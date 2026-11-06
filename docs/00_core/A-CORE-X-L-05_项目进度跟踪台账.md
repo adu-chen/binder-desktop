@@ -253,9 +253,10 @@ G 阶段口径沿用 APC §5：
 
 | Plan Item | 当前状态 | 证据 | 阻断/下一步 |
 |---|---|---|---|
-| PI-PRV-01 多格式预览 | partial | A-CORE-X-L-03 PI-BE-08~10/PI-FE-22~25 G4；A-PRV-X-L-01 未标 G4 | 模块计划回填、全格式保真/失败态验证 |
+| PI-PRV-01 多格式预览 | partial | A-CORE-X-L-03 PI-BE-08~10/PI-FE-22~25 G4；A-PRV-X-L-01 v1.2 已回填原生 docx/pptx 预览 | 音视频格式清单实现期优化 |
 | PI-PRV-02 打印与导出 | partial | A-CORE-X-L-03 PI-BE-09+FE-23 G4；A-PRV-X-L-01 未标 G4 | 导出格式清单、workspace 限界验证 |
 | PRV 专项（08-05~07）：PRV-PREVIEW-OPT-01 / PRV-TOOLBAR-ADAPTIVE-01 | partial | A-PRV-M-T-01 / A-PRV-I-P-01；PrvToolbar 测试通过 | 全格式保真/失败态验证待做 |
+| PRV 原生预览专项（11-06）：PRV-PPTX-NATIVE-PREVIEW-01 / PRV-DOCX-NATIVE-PREVIEW-01 | done | `PptxPreview` + `DocxPreview` 零 LO 前端原生只读预览落地；前端 689 项测试 + `test:governance` + `governance:audit` 全绿；桌面端人工验证通过（`.governance/issues/PRV-DOCX-NATIVE-PREVIEW-01.md`） | 已闭合 |
 
 ### 5.14 ACCT
 
@@ -307,6 +308,7 @@ G 阶段口径沿用 APC §5：
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-06 | v1.3 | PRV-PPTX-NATIVE-PREVIEW-01 / PRV-DOCX-NATIVE-PREVIEW-01：§5.13 PRV 新增「PRV 原生预览专项（11-06）」行（`done`），记录原生 `.pptx`（`PptxPreview`）与原生 `.docx`（`DocxPreview`）零 LibreOffice 只读预览完成并经桌面端手动验证通过。 |
 | 2026-08-07 | v1.2 | DOC-SYNC-01 回填 08-05~08-07 课题进度：§5.3 WS 新增专项行（WS-NEW-BUTTON-01 / WS-DIR-DELETE-01 / WS-SAVE-TIMELINE-01）；§5.4 ED 新增专项行（工具栏/本地字体库/高亮收敛/txt 工具栏/选区持久化与拖动）；§5.7 AG 新增专项行（MODEL-CONFIG-01）；§5.13 PRV 新增专项行（PRV-PREVIEW-OPT-01 / PRV-TOOLBAR-ADAPTIVE-01）；§2.4 BYOK 发布行注明客户端已实现（云 GW 仍阻断）；同步功能明细台账与产品能力图谱（function-ledger 147 行、注册表 19 变体） |
 | 2026-07-17 | v1.1 | 接入 1.0 Experience Preview 发布切片：来源新增 A-CORE-X-L-06；新增 §2.4 发布视图，按上线阻断项重排当前状态；§6 新增 BLK-07 云端最小闭环阻断 |
 | 2026-07-15 | v1.0 | 初版：建立项目进度跟踪台账；定义状态枚举、P0-P5/G1-G6 总览、端侧/云侧/模型调用视图、15 个客户端模块 + CLOUD 明细、跨模块阻断清单与维护规则；明确本文不定义规则、不承接 REQ_MAP、不作为代码追溯来源 |

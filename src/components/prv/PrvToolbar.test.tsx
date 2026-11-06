@@ -2,9 +2,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import JSZip from "../../../.p1-spike/node_modules/jszip";
+import { buildBlankDocx } from "../../../.p1-spike/vendor/docx-engine/src/index";
 import { PrvToolbar, exportTargetsForPreview } from "./PrvToolbar";
 import { PptxPreview } from "./PptxPreview";
 import { createBlankPptx, isPptxFile, openPptxForPreview } from "./pptxEngineBridge";
+import { DocxPreview } from "./DocxPreview";
+import { isDocxPreviewFile, parseDocxBytesForPreview, resolveDocxFontStack } from "./docxEngineBridge";
 
 afterEach(cleanup);
 
@@ -28,13 +31,21 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(exportTargetsForPreview("a.mp4")).toEqual([]);
   });
 
-  it("pdf（原生 docx）：创建草稿 + 导出(PDF/MD) + 打印；无缩放", () => {
-    render(<PrvToolbar mode="pdf" path="note.docx" {...base} />);
+  it("pdf / docx（原生 docx）：创建草稿 + 导出(PDF/MD) + 打印；docx 模式同时支持缩放控件", () => {
+    const { unmount } = render(<PrvToolbar mode="pdf" path="note.docx" {...base} />);
     expect(screen.getByTitle("创建草稿进行编辑")).toBeTruthy();
     expect(screen.getByTitle("导出文档")).toBeTruthy();
     expect(screen.getByTitle("打印")).toBeTruthy();
     expect(screen.queryByTitle("缩小")).toBeNull();
     expect(screen.queryByTitle("放大")).toBeNull();
+    unmount();
+
+    render(<PrvToolbar mode="docx" path="note.docx" {...base} />);
+    expect(screen.getByTitle("创建草稿进行编辑")).toBeTruthy();
+    expect(screen.getByTitle("导出文档")).toBeTruthy();
+    expect(screen.getByTitle("打印")).toBeTruthy();
+    expect(screen.getByTitle("缩小")).toBeTruthy();
+    expect(screen.getByTitle("放大")).toBeTruthy();
   });
 
   it("pdf（xlsx/pptx）：导出(PDF) + 打印；无创建草稿", () => {
@@ -44,10 +55,13 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(screen.getByTitle("打印")).toBeTruthy();
   });
 
-  it("pdf 未就绪与 pptx 未就绪时打印禁用（BR-PRV-DATA-002 失败态不静默）", () => {
+  it("pdf / docx / pptx 未就绪时打印禁用（BR-PRV-DATA-002 失败态不静默）", () => {
     const { unmount } = render(<PrvToolbar mode="pdf" path="note.docx" {...base} status="loading" />);
     expect((screen.getByTitle("打印") as HTMLButtonElement).disabled).toBe(true);
     unmount();
+    const docxView = render(<PrvToolbar mode="docx" path="note.docx" {...base} status="loading" />);
+    expect((screen.getByTitle("打印") as HTMLButtonElement).disabled).toBe(true);
+    docxView.unmount();
     render(<PrvToolbar mode="pptx" path="slides.pptx" {...base} status="loading" />);
     expect((screen.getByTitle("打印") as HTMLButtonElement).disabled).toBe(true);
   });
@@ -250,7 +264,7 @@ describe("PptxPreview · 前端原生只读预览（方案A：左侧缩略图 + 
     expect(container.querySelectorAll("input, textarea, [contenteditable='true']").length).toBe(0);
   });
 
-  it("空白 PPTX 模板解析正常，损坏或非法的 PPTX 数据源呈现明确失败态（BR-PRV-DATA-002）", async () => {
+  it("空白 PPTX / DOCX 模板解析正常，损坏或非法的 PPTX / DOCX 数据源呈现明确失败态（BR-PRV-DATA-002）", async () => {
     const blankBytes = await createBlankPptx();
     const { unmount } = render(
       <PptxPreview
@@ -264,7 +278,7 @@ describe("PptxPreview · 前端原生只读预览（方案A：左侧缩略图 + 
     unmount();
 
     const statusSpy = vi.fn();
-    render(
+    const corruptPptx = render(
       <PptxPreview
         path="corrupt.pptx"
         customBytesLoader={async () => new Uint8Array([1, 2, 3, 4])}
@@ -275,5 +289,88 @@ describe("PptxPreview · 前端原生只读预览（方案A：左侧缩略图 + 
       expect(screen.getByText(/预览失败：/)).toBeTruthy();
     });
     expect(statusSpy).toHaveBeenCalledWith("error", expect.any(String));
+    corruptPptx.unmount();
+
+    // 验证原生 DOCX 与 BDocx 的路由判定：仅非草稿原生 .docx 走 PRV 只读预览
+    expect(isDocxPreviewFile("docs/report.docx")).toBe(true);
+    expect(isDocxPreviewFile("docs/REPORT.DOCX")).toBe(true);
+    expect(isDocxPreviewFile("docs/report.draft.docx")).toBe(false);
+    expect(isDocxPreviewFile("docs/slides.pptx")).toBe(false);
+
+    // 验证 DOCX 中文字体族与字重后缀解析
+    const xinweiStack = resolveDocxFontStack("华文新魏");
+    expect(xinweiStack.fontFamily).toContain("Kaiti SC");
+    const lightStack = resolveDocxFontStack("思源黑体 CN Light");
+    expect(lightStack.fontWeight).toBe(300);
+
+    // 构造多块带显式分页、标题、列表与表格的原生 DOCX 验证 A4 纸张与 4 段分页缝
+    const blankDocx = await buildBlankDocx({
+      title: "年度研发总结报告",
+      header: "Binder 原生预览验证",
+      footer: "内部资料",
+      pageNumbers: true,
+    });
+    const docxZip = await JSZip.loadAsync(blankDocx);
+    const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const docXml =
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<w:document xmlns:w="${NS_W}"><w:body>` +
+      `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>一、项目背景与核心目标</w:t></w:r></w:p>` +
+      `<w:p><w:r><w:rPr><w:rFonts w:ascii="华文新魏" w:eastAsia="华文新魏"/></w:rPr><w:t>正常原生 DOCX 点击直接进入只读预览模式，不调用 LibreOffice。</w:t></w:r></w:p>` +
+      `<w:tbl>` +
+      `<w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr>` +
+      `<w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>` +
+      `<w:tr><w:tc><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>模块名称</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>验收结论</w:t></w:r></w:p></w:tc></w:tr>` +
+      `<w:tr><w:tc><w:p><w:r><w:t>PRV 原生预览</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>零 LibreOffice 进程</w:t></w:r></w:p></w:tc></w:tr>` +
+      `</w:tbl>` +
+      `<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>二、第二页分页缝与页码验证</w:t></w:r></w:p>` +
+      `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="851" w:footer="992" w:gutter="0"/></w:sectPr>` +
+      `</w:body></w:document>`;
+    docxZip.file("word/document.xml", docXml);
+    const richDocxBytes = await docxZip.generateAsync({ type: "uint8array" });
+
+    const parsedDocx = await parseDocxBytesForPreview(richDocxBytes);
+    expect(parsedDocx.visibleBlocks.length).toBe(4);
+
+    const docxStatusSpy = vi.fn();
+    const docxView = render(
+      <DocxPreview
+        path="annual_report.docx"
+        zoom={1}
+        customBytesLoader={async () => richDocxBytes}
+        onStatusChange={docxStatusSpy}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("docx-preview")).toBeTruthy();
+    });
+    expect(docxStatusSpy).toHaveBeenCalledWith("ready");
+
+    const paperSheet = screen.getByTestId("docx-paper-sheet");
+    expect(paperSheet.textContent).toContain("一、项目背景与核心目标");
+    expect(paperSheet.textContent).toContain("正常原生 DOCX 点击直接进入只读预览模式，不调用 LibreOffice。");
+    expect(paperSheet.textContent).toContain("PRV 原生预览");
+    expect(paperSheet.textContent).toContain("二、第二页分页缝与页码验证");
+    // 验证正文在可见纸张流中仅渲染一次（不重复挂载整篇文档）
+    expect(paperSheet.textContent?.split("一、项目背景与核心目标").length).toBe(2);
+    // 验证显式分页产生了 4 段式分页缝与 2 页指示
+    expect(screen.getAllByTestId("docx-page-seam").length).toBe(1);
+    expect(screen.getByTestId("docx-bottom-bar").textContent).toContain("第 1 / 2 页");
+    // 只读硬边界：无任何可编辑控件
+    expect(docxView.container.querySelectorAll("input, textarea, [contenteditable='true']").length).toBe(0);
+    docxView.unmount();
+
+    const corruptDocxStatusSpy = vi.fn();
+    render(
+      <DocxPreview
+        path="corrupt.docx"
+        customBytesLoader={async () => new Uint8Array([9, 8, 7, 6])}
+        onStatusChange={corruptDocxStatusSpy}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/预览失败：/)).toBeTruthy();
+    });
+    expect(corruptDocxStatusSpy).toHaveBeenCalledWith("error", expect.any(String));
   });
 });

@@ -941,3 +941,4 @@ npx tsx -e "... openPptx ..."
 | 日期 | 版本 | 变更内容 |
 |---|---|---|
 | 2026-11-04 | v1.0 | 首版：LO 依赖专项审计——8 类职责、9 个 REQ 的影响矩阵、全量代码/资源/构建/测试/文档触点、当前健康度与证据冲突、原生替换能力缺口、A–E 方案取舍、目标架构、P0–P5 迁移路线、治理变更清单、验收语料与安全计划、风险与 D1–D9 决策门 |
+| 2026-11-06 | v1.1 | PRV 原生预览落地回填（`PRV-PPTX-NATIVE-PREVIEW-01` / `PRV-DOCX-NATIVE-PREVIEW-01`）：① `.pptx` 原生幻灯片只读预览（`PptxPreview` + `pptx-engine`，含 DrawingML 几何/渐变/表格/图表、旋转镜像修复与 CJK 字体别名回退栈）已落地并经桌面端验证通过；② 原生 `.docx`（`is_bdocx = false`）只读预览（`DocxPreview` + `docx-engine` + `docs-renderer` 100% 隐藏测量流 + 4 带通栏分页隔断 + 行级/表格行级切分）已落地并经桌面端手动验证通过，确立「原生 `.docx` 唯一走 `PRV` 零 LO 只读预览、`BDocx`（`is_bdocx = true`）直接走 `ED` 编辑」的终局双路径边界。 |

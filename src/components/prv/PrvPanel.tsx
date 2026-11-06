@@ -5,6 +5,8 @@ import { TablePreview } from "./TablePreview";
 import { isTableFile } from "../../services/tableData";
 import { PptxPreview } from "./PptxPreview";
 import { isPptxFile } from "./pptxEngineBridge";
+import { DocxPreview } from "./DocxPreview";
+import { isDocxPreviewFile } from "./docxEngineBridge";
 import { createDocxDraft } from "../../services/docService";
 import { openDocument } from "../../services/edService";
 import { PrvToolbar } from "./PrvToolbar";
@@ -23,7 +25,7 @@ const VIDEO = new Set(["mp4", "webm", "mov", "m4v", "ogv"]);
 const AUDIO = new Set(["mp3", "wav", "ogg", "m4a", "flac", "aac"]);
 const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "ico"]);
 
-type Mode = "pdf" | "video" | "audio" | "image" | "table" | "pptx";
+type Mode = "pdf" | "video" | "audio" | "image" | "table" | "pptx" | "docx";
 function modeOf(path: string): Mode {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   if (VIDEO.has(ext)) return "video";
@@ -31,6 +33,7 @@ function modeOf(path: string): Mode {
   if (IMAGE.has(ext)) return "image";
   if (isTableFile(path)) return "table";
   if (isPptxFile(path)) return "pptx";
+  if (isDocxPreviewFile(path)) return "docx";
   return "pdf";
 }
 
@@ -68,7 +71,7 @@ export function PrvPanel({ path }: { path: string }) {
   // 只作用于 CSS zoom 视图态（--prv-zoom），无文档模型变更、无脏态（BR-PRV-DATA-001）。
   // pdf 模式不在此列：iframe 内 WKWebView 原生查看器自持缩放（悬浮条 + 原生捏合）。
   useEffect(() => {
-    if (mode !== "image" && mode !== "table" && mode !== "pptx") return;
+    if (mode !== "image" && mode !== "table" && mode !== "pptx" && mode !== "docx") return;
     const el = bodyRef.current;
     if (!el) return;
     const onWheel = (event: WheelEvent) => {
@@ -97,7 +100,7 @@ export function PrvPanel({ path }: { path: string }) {
 
   const print = () => {
     if (mode === "pdf") frameRef.current?.contentWindow?.print();
-    else if (mode === "table" || mode === "pptx") window.print();
+    else if (mode === "table" || mode === "pptx" || mode === "docx") window.print();
   };
 
   // docx 成熟流程：原生 docx 预览 →"创建草稿进行编辑"→ 复制为 *.draft.docx → 打开草稿进编辑态（HTML）。
@@ -137,7 +140,7 @@ export function PrvPanel({ path }: { path: string }) {
 
   useEffect(() => {
     let alive = true;
-    if (mode === "table" || mode === "pptx") return; // 表格与 PPTX 预览由各自组件自管数据加载
+    if (mode === "table" || mode === "pptx" || mode === "docx") return; // 表格、PPTX 与 DOCX 预览由各自组件自管数据加载
     setStatus("loading");
     setUrl(null);
     const loader = isNativePdf(path) ? mediaSrc(path) : mode === "pdf" ? previewDoc(path) : mediaSrc(path);
@@ -175,14 +178,22 @@ export function PrvPanel({ path }: { path: string }) {
       <div
         ref={bodyRef}
         className="prv-body"
-        style={{ "--prv-zoom": mode === "pptx" ? "1" : String(zoom) } as React.CSSProperties}
+        style={{ "--prv-zoom": mode === "pptx" || mode === "docx" ? "1" : String(zoom) } as React.CSSProperties}
       >
         {mode === "table" && <TablePreview path={path} />}
         {mode === "pptx" && <PptxPreview path={path} zoom={zoom} onStatusChange={setStatus} />}
-        {mode !== "table" && mode !== "pptx" && status === "loading" && (
+        {mode === "docx" && (
+          <DocxPreview
+            path={path}
+            zoom={zoom}
+            onZoomChange={setZoom}
+            onStatusChange={setStatus}
+          />
+        )}
+        {mode !== "table" && mode !== "pptx" && mode !== "docx" && status === "loading" && (
           <p className="muted">{mode === "pdf" && !isNativePdf(path) ? "渲染预览中…（首次启动 LibreOffice 可能稍慢）" : "加载中…"}</p>
         )}
-        {mode !== "pptx" && status === "error" && (
+        {mode !== "pptx" && mode !== "docx" && status === "error" && (
           <p className="prv-error">
             预览失败：{errMsg}
             {errMsg.includes("LIBREOFFICE") || errMsg.includes("soffice") ? "（请确认已安装 LibreOffice）" : ""}

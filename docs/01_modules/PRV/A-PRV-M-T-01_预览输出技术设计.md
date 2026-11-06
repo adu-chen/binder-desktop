@@ -27,8 +27,8 @@ REQ-CORE-004/009 + v1 冻结 → REQ-PRV-001~005（PRV L1）→ 本文（SSOT）
 
 | 内容类型 | 转换/解码 | 归属与理由 |
 |---|---|---|
-| docx | LibreOffice→PDF | **DOC 预览链**（既有，A-DOC-M-T-01 §2） |
-| PPT | LibreOffice→PDF | **DOC 预览链扩展**——LibreOffice 能力已布点于 DOC，复用避免双布点、统一受 X-SEQ-004（二进制转换唯一通道）约束 |
+| docx（原生 `.docx`，`is_bdocx = false`） | **前端原生分页只读预览**（2026-11-06 `PRV-DOCX-NATIVE-PREVIEW-01` 落地）：经 `prv.media_src` 读取 workspace 内字节流 → `genoffice/docx-engine`（`parseDocx`）+ `docs-renderer`（`measureBlocks` + `sliceWithLineSplit` 100% 隐藏测量流 + 4 带通栏分页隔断 + 行级/表格行级切分）→ `DocxPreview` A4/分节纸张画布呈现（正文 DOM 仅渲染 1 次，零 LibreOffice 调用） | **PRV 原生预览呈现**（全产品唯一原生 DOCX 预览场景；工具栏保留 `[创建草稿进行编辑]`、`[导出 v]`、`[- 100% +]`、`[打印]`、`[本地打开]`；点击创建草稿生成 `BDocx` 进入 `ED`） |
+| PPT（`.pptx`） | **前端原生幻灯片只读预览**（2026-11-06 `PRV-PPTX-NATIVE-PREVIEW-01` 落地）：经 `prv.media_src` 读取字节流 → `genoffice/pptx-engine`（`openPptx` + DrawingML 几何/渐变/表格/图表/行内样式/三维与旋转变换 + CJK 字体别名回退栈）→ `PptxPreview` 左侧缩略图导航 + 右侧自适应画布 + 备注栏呈现（零 LibreOffice 调用） | **PRV 原生预览呈现**（只读硬边界 BR-PRV-DATA-001，无任何编辑入口；旧 `.ppt` 仍保留 `prv.preview` 兼容通道） |
 | Excel / csv / tsv | **表格式预览**（2026-07-03 兑现 §9「保真不达另议管线」）：xlsx/xls 经 DOC calamine 解析（X-SEQ-004 通道内）→ 结构化 sheet 数据 → 前端 HTML 表格（行列/多 sheet/可选中复制，只读无编辑面）；csv/tsv 为文本格式前端直接解析（不经 DOC）。值投影不含样式（列宽/颜色/合并），需要完整样式时可导出 PDF，保真度另行实测 | 原 LibreOffice→PDF 实测丢失表格基础特征（不可选中复制/无行列语义），按 §9 预设通道另议 |
 | 音视频 | 系统解码（macOS AVFoundation） | **PRV 自带呈现**——播放解码非"文档格式转换"职责，不经 DOC；系统解码优先、不自带解码器 |
 
@@ -140,8 +140,7 @@ status: mapped
 
 - ~~Excel 经 LibreOffice 的保真度需实测（不达另议管线）~~ → **已兑现（2026-07-03）**：实测 PDF 形态
   丢失表格基础特征，Excel/csv 另议为表格式预览管线（§2 决策表更新；xlsx 解析经 DOC calamine，
-  X-SEQ-004 合规）。**PPT 维持 LibreOffice→PDF**；其保真度（字体替换表已补全至旧项目全集）与
-  超大文件表现仍待实测。表格式预览的样式保真（列宽/颜色/合并单元格）为值投影边界外，登记 A 类。
+  X-SEQ-004 合规）。**原生 `.docx` 与 `.pptx` 已于 2026-11-06 兑现前端原生只读预览**（`DocxPreview` 与 `PptxPreview`，零 LibreOffice 调用，手动桌面端验证通过）；旧 `prv.preview`（LO→PDF）仅作为非原生格式的兼容后备保留。表格式预览的样式保真（列宽/颜色/合并单元格）为值投影边界外，登记 A 类。
 - 音视频支持格式清单随系统解码能力在实现期界定（PRV-02 余项）。
 - 导出格式清单与打印管线细节延实现期（PRV-03 余项）。
 - ~~预览缓存策略延实现期（引入缓存重建编排则触发 §5 豁免失效条件）~~ → **已兑现（2026-08-05，
@@ -163,3 +162,4 @@ status: mapped
 | 2026-07-21 | v1.2 | 审计修正：公开预览入口统一为 `prv.preview`，DOC 只提供内部转换能力；LO 工具、启动、字体覆盖与转换错误统一转为显式预览失败态，并将 PDF 表述收敛为语料实测的只读保真目标。 |
 | 2026-08-05 | v1.3 | PRV-TOOLBAR-ADAPTIVE-01：预览模式工具栏（PrvToolbar）按内容类型自适应工具集——pdf（原生 docx）创建草稿+导出(PDF/MD)+打印、pdf（xlsx/pptx）导出(PDF)+打印、table 导出(PDF)+打印+缩放、image 缩放、video/audio 无额外工具；不提供关闭工具（TabStrip 标签 × 承担）；缩放为 CSS zoom 视图态不产脏态、pdf 缩放由 iframe 内 WKWebView 原生查看器控制；只读硬边界（BR-PRV-DATA-001）不弱化。 |
 | 2026-08-05 | v1.4 | PRV-PREVIEW-OPT-01：`prv.preview` 缓存落盘 + asset 授权（不再字节回传，iframe 直接加载 asset URL，同文件重复预览命中缓存）；新增 `prv.open_external`（系统默认应用打开，X-FORBID-004 守界）；预览背景统一为应用色（--bg-page）；§5 缓存编排状态机豁免复核（维持豁免）、§9 缓存债务兑现。渲染层（iframe + WKWebView）保持，WebKit 悬浮工具栏按人类决策接受现状。 |
+| 2026-11-06 | v1.5 | PRV-PPTX-NATIVE-PREVIEW-01 / PRV-DOCX-NATIVE-PREVIEW-01：§2 预览管线更新——原生 `.docx`（`is_bdocx = false`）切入 `DocxPreview`（`docx-engine` + `docs-renderer` 100% 隐藏测量流 + 4 带通栏隔断 + 行级/表格行级切分，正文 DOM 仅渲染 1 次，零 LO 调用），工具栏完整保留 `[创建草稿进行编辑]`、`[导出 v]`、`[- 100% +]`、`[打印]`、`[本地打开]`；`.pptx` 切入 `PptxPreview`（`pptx-engine` 原生幻灯片只读预览，含三维/旋转变换与 CJK 字体回退栈）；桌面端手动验证通过。 |

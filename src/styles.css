@@ -693,6 +693,119 @@ button:disabled { opacity: 0.5; cursor: default; }
   min-width: 84px; text-align: center;
 }
 
+/* DOCX 原生只读预览（A4/分节纸张画布 + 4 段式分页缝 + 行级/表行级分页 · BR-PRV-DATA-001 只读硬边界）。 */
+.docx-preview {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.docx-preview-hint { padding: var(--sp-6); }
+.docx-preview-canvas {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px 24px 36px;
+  background: var(--bg-sunken);
+}
+.docx-paper-sheet-flow {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  position: relative;
+  box-shadow: 0 2px 14px rgba(14, 12, 10, 0.14), 0 0 0 0.5px rgba(14, 12, 10, 0.08);
+  color: #1f2328;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.docx-page-seam {
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+.docx-page-seam-gutter {
+  box-shadow: inset 0 2px 6px rgba(14, 12, 10, 0.08);
+}
+.docx-watermark {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-32deg);
+  font-size: 54px;
+  font-weight: 700;
+  color: rgba(0, 0, 0, 0.06);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 0;
+}
+.docx-notes-drawer {
+  flex-shrink: 0;
+  max-height: 120px;
+  overflow-y: auto;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--bg-card);
+  border-top: 0.5px solid var(--rule);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.docx-notes-group + .docx-notes-group { margin-top: var(--sp-2); }
+.docx-notes-title {
+  font-size: 10px;
+  color: var(--ink-4);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.docx-notes-item { line-height: 1.45; }
+.docx-notes-id { font-family: var(--font-mono); color: var(--rust); margin-right: 4px; }
+.docx-bottom-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px var(--sp-4);
+  background: var(--bg-elevated);
+  border-top: 0.5px solid var(--rule);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.docx-bottom-nav,
+.docx-bottom-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.docx-nav-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  border: 0.5px solid var(--rule);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.docx-nav-btn:hover:not(:disabled) {
+  background: var(--bg-overlay);
+  color: var(--ink);
+}
+.docx-nav-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.docx-page-indicator {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  min-width: 96px;
+  text-align: center;
+}
+
 /* DiffCard 样式变更摘要（PI-ED-11 · D-3 方案A）：样式 op 人读标签行。 */
 .diffcard-styles { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--sp-1); }
 .diffcard-style-tag {

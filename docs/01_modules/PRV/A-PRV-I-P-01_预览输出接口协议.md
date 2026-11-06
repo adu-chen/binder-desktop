@@ -26,7 +26,7 @@ docx/Excel/PPT 预览 → prv.preview → DOC 内部预览转换能力；音视�
 | `prv.preview`（唯一公开预览入口） | relPath（docx/Excel/PPT） | 缓存 PDF 文件绝对路径 + 逐文件 asset 协议授权（iframe 直接加载 asset URL；缓存键=路径+size+mtime，命中跳过 LO 转换——DOC 产物复用不绕过 X-SEQ-004；2026-08-05 由字节回传改为路径返回） | 既有错误语义（DOC_TOOL_INVALID / DOC_PREVIEW_START_FAILED / DOC_PREVIEW_FAIL 等）+ `PRV_SCOPE_FAILED` / `PRV_IO_ERROR`；不支持格式→明确提示（不静默空白） | BR-PRV-DATA-002（管线归属决策）；**只读无编辑交互** |
 | `prv.print` | DocRef 或预览句柄 | 打印任务（系统打印服务） | — | BR-PRV-DATA-001（编辑文档打印分页呈现归 ED） |
 | `prv.export` | DocRef、目标格式、落点（workspace 内） | 导出文件 | 越界落点拒绝（X-FORBID-004）；格式不支持 | BR-PRV-DATA-002 |
-| `prv.media_src` | relPath（音视频） | 单文件 asset 协议授权 + 绝对路径（流式播放不进内存） | PRV_NOT_FOUND / PRV_SCOPE_FAILED | BR-PRV-DATA-002（既有实现补登记，2026-07-03） |
+| `prv.media_src` | relPath（音视频 / 原生 `.docx` / `.pptx`） | 单文件 asset 协议授权 + 绝对路径（音视频流式播放不进内存；原生 `.docx` 与 `.pptx` 前端通过受控 asset URL 流式读取二进制 Buffer 交由 `DocxPreview` / `PptxPreview` 零 LO 原生解析呈现） | PRV_NOT_FOUND / PRV_SCOPE_FAILED | BR-PRV-DATA-002（既有实现补登记，2026-07-03；2026-11-06 扩展承载原生 docx/pptx 只读预览字节流读取，X-FORBID-004 守界） |
 | `prv.table_data` | relPath（xlsx/xls） | {sheets:[{name,rows}], truncated} 结构化表格数据（值投影，超限截断明示） | PRV_TABLE_PARSE_FAIL / PRV_NOT_FOUND | 表格式预览（2026-07-03 #1，BR-PRV-DATA-001 只读；解析经 DOC calamine，X-SEQ-004；csv/tsv 文本由前端解析不经此） |
 | `prv.open_external` | relPath（workspace 内文件） | {opened:true}——以系统默认应用打开（只读查看不写回） | PRV_NOT_FOUND / PRV_OPEN_FAILED | 本地打开（2026-08-05，BR-PRV-DATA-002 只读边界 + X-FORBID-004 守界） |
 
@@ -54,3 +54,4 @@ docx/Excel/PPT 预览 → prv.preview → DOC 内部预览转换能力；音视�
 | 2026-07-03 | v1.1 | §2 补登记 prv.media_src（既有实现文档滞后）+ 新增 prv.table_data（表格式预览，兑现 A-PRV-M-T-01 §9 另议管线：xlsx/xls → 结构化 sheet 数据只读值投影、超限明示；csv/tsv 文本格式前端解析不经 command） |
 | 2026-07-21 | v1.2 | 审计修正：删除对 `doc.render_preview` 的公开调用表述，明确 `prv.preview` 是唯一公开入口；PI-DOC-03 完成后 DOC 工具、headless、字体覆盖和转换错误均以可识别失败态向调用方呈现。 |
 | 2026-08-05 | v1.3 | PRV-PREVIEW-OPT-01：`prv.preview` 结果改为缓存 PDF 绝对路径 + asset 授权（iframe 直接加载，不再字节回传）；新增 `prv.open_external`（系统默认应用打开，只读不写回，X-FORBID-004 守界）；§4 兑现 PRV-04 缓存债务。 |
+| 2026-11-06 | v1.4 | PRV-PPTX-NATIVE-PREVIEW-01 / PRV-DOCX-NATIVE-PREVIEW-01：`prv.media_src` 扩展承载 workspace 内原生 `.docx` 与 `.pptx` 的单文件 asset 授权与字节流读取，供前端 `DocxPreview` 与 `PptxPreview` 零 LibreOffice 原生只读预览消费。 |

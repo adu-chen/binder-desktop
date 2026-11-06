@@ -3,7 +3,7 @@ import { ZOOM, stepZoom, formatZoom } from "../ed/zoom";
 import { TbBtn, Sep, ToolbarMenu } from "../ed/edToolbarParts";
 import { isNativeDocxPreview } from "../../services/docService";
 
-type PreviewMode = "pdf" | "video" | "audio" | "image" | "table" | "pptx";
+type PreviewMode = "pdf" | "video" | "audio" | "image" | "table" | "pptx" | "docx";
 type ExportFormat = "pdf" | "docx" | "md";
 
 /** 预览工具栏的导出能力矩阵：按扩展名决定可导出目标（复用 prv.export；csv/tsv 后端未确认前不暴露）。 */
@@ -58,12 +58,12 @@ export function PrvToolbar({
   const [exportMessage, setExportMessage] = useState("");
 
   const exportTargets = exportTargetsForPreview(path);
-  const canCreate = mode === "pdf" && canCreateDraft(path);
-  // pdf/table/pptx 均可打印；未就绪（转换中/解析中/失败）时禁用，不静默（BR-PRV-DATA-002 失败态明确）。
-  const canPrint = mode === "pdf" || mode === "table" || mode === "pptx";
-  const printDisabled = (mode === "pdf" || mode === "pptx") && status !== "ready";
-  // 缩放对 image/table/pptx 生效（视图态缩放）；pdf 由 iframe 内 WKWebView 原生查看器控制。
-  const canZoom = mode === "image" || mode === "table" || mode === "pptx";
+  const canCreate = (mode === "pdf" || mode === "docx") && canCreateDraft(path);
+  // pdf/table/pptx/docx 均可打印；未就绪（转换中/解析中/失败）时禁用，不静默（BR-PRV-DATA-002 失败态明确）。
+  const canPrint = mode === "pdf" || mode === "table" || mode === "pptx" || mode === "docx";
+  const printDisabled = (mode === "pdf" || mode === "pptx" || mode === "docx") && status !== "ready";
+  // 缩放对 image/table/pptx/docx 生效（视图态缩放）；pdf 由 iframe 内 WKWebView 原生查看器控制。
+  const canZoom = mode === "image" || mode === "table" || mode === "pptx" || mode === "docx";
 
   const runExport = async (format: ExportFormat) => {
     if (exportState === "exporting") return;

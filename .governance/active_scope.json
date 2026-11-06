@@ -5,6 +5,50 @@
   "title": "Agent 闭合审计修复",
   "status": "BLOCKED",
   "confirmation": "YES",
+  "prv_docx_pptx_native_preview_work_package": {
+    "id": "PRV-DOCX-NATIVE-PREVIEW-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "READY",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-11-06 人类澄清并确认原生 DOCX 与 BDocx 双路径唯一边界（原生 docx 点击进入 PRV 只读预览为唯一原生预览场景，零 LibreOffice；BDocx 点击直接进入 ED 编辑），授权执行 PRV 原生 DOCX 只读预览规划落地，并在桌面端手动验证通过后闭合任务、同步治理系统与项目文档。",
+    "issue_trace": ".governance/issues/PRV-DOCX-NATIVE-PREVIEW-01.md",
+    "allowed_files": [
+      "src/components/prv/docxEngineBridge.ts",
+      "src/components/prv/DocxPreview.tsx",
+      "src/components/prv/PrvToolbar.tsx",
+      "src/components/prv/PrvPanel.tsx",
+      "src/components/prv/PrvToolbar.test.tsx",
+      "src/styles.css",
+      ".governance/issues/PRV-DOCX-NATIVE-PREVIEW-01.md",
+      ".governance/active_scope.json",
+      "docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md",
+      "docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md",
+      "docs/01_modules/PRV/A-PRV-I-P-01_预览输出接口协议.md",
+      "docs/01_modules/PRV/A-PRV-X-L-01_预览输出开发计划.md",
+      "docs/00_core/A-CORE-X-R-05_LO依赖审计与原生替换准备.md",
+      "docs/00_core/A-CORE-X-L-05_项目进度跟踪台账.md",
+      "原生DOCX预览-情况说明-2026-11-06.md"
+    ],
+    "constraints": [
+      "原生 docx（is_bdocx = false）点击进入 PRV 原生只读预览（DocxPreview），全程零 LibreOffice 调用、绝不直接修改用户原始 docx。",
+      "BDocx（is_bdocx = true，草稿或 Binder 创建的 docx）点击直接进入 ED 编辑；不在 BDocx 上建立重复的 ED 只读预览入口。",
+      "预览工具栏完整保留 [创建草稿进行编辑]、[导出 v]（PDF / Markdown）、[- 100% +]、[打印]、[本地打开]。",
+      "测量流固定 100%（zoomFactor=1），4 带通栏隔断与行级/表格行级切分保证正文仅渲染一次（1x）。"
+    ],
+    "runtime_report": ".governance/issues/PRV-DOCX-NATIVE-PREVIEW-01.md §5",
+    "validation": {
+      "tsc_no_emit": "passed (0 errors)",
+      "prv_toolbar_tests": "12/12 passed",
+      "frontend_full_tests": "27 files / 689 tests passed",
+      "test_governance": "29/29 passed",
+      "governance_audit": "passed (0 findings)",
+      "real_window_manual_verification": "passed (2026-11-06 人类桌面端手动验证通过)"
+    },
+    "unresolved_items": [
+      "旧 LO→PDF 代码分支保留在 src-tauri/src/prv/ 作为非 docx/pptx/xlsx 兼容后备；待 BDocx 原生编辑切换完成后统一清理 Pandoc/LO 遗产。"
+    ]
+  },
   "proposal_effect_recovery_work_package": {
     "id": "AG-PROPOSAL-EFFECT-RECOVERY-01",
     "task_type": "CODE_CHANGE",

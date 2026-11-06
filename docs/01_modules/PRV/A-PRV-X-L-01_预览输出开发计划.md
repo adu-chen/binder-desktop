@@ -66,3 +66,4 @@ audit 绿；@GOV 追溯 BR-PRV-*；`// covers: BR-PRV-*`（2 条）有断言；�
 |------|------|---------|
 | 2026-06-12 | v1.0 | 初版（G3，P4 收尾）：PRV 2 条 Plan Item（多格式预览只读 / 打印导出），承接 PRV-VIEW + 2 规则；无状态机（豁免维持，§3 复核）；全产品无 Excel/PPT 编辑入口 G4/G5 强制核验；docx/Excel/PPT 经 DOC、音视频系统解码；文件范围/@GOV/验收齐 |
 | 2026-07-21 | v1.1 | 审计修正：PI-PRV-01 移除不存在的 `doc.render_preview`，外部预览统一走 `prv.preview` 并消费 DOC 内部能力；预览保真改以语料实测为准，工具/启动/字体/转换错误必须呈现明确失败态。 |
+| 2026-11-06 | v1.2 | PRV-PPTX-NATIVE-PREVIEW-01 / PRV-DOCX-NATIVE-PREVIEW-01：PI-PRV-01 完成原生 `.pptx`（`PptxPreview`）与原生 `.docx`（`DocxPreview`）零 LibreOffice 前端只读预览落地与桌面端手动验收；确认原生 `.docx`（`is_bdocx = false`）仅走 `PRV` 预览、`BDocx`（`is_bdocx = true`）直接进 `ED` 编辑的终局边界。 |

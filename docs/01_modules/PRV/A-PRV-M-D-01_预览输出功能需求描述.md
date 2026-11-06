@@ -32,9 +32,10 @@ PRV 是**预览与输出模块**：承载多格式只读预览（docx 以 LO 语
 | P-J4 | 打印与导出：预览内容的打印输出与格式导出 | REQ-CORE-004 |
 | P-J5 | 离线可用：预览/打印/导出不依赖在线 | REQ-CORE-009 |
 
-> 边界澄清：**预览与编辑完全分离**：PRV 只读呈现，原生 DOCX 没有编辑入口；只有用户裁决后创建的
-> BDocx 编辑副本才由 ED 进入 HTML 编辑。Excel/PPT **不存在编辑入口**（v1 冻结验收项）。docx 预览转换归 DOC；
-> Excel/PPT/音视频的转换/解码归属（DOC 扩展预览链 vs PRV 自带）为 DOC-03 联合项（§7 PRV-01）。
+> 边界澄清：**预览与编辑完全分离（2026-11-06 人类终局架构确认）**：
+> 1. **原生 DOCX（`is_bdocx = false`，用户原始 `.docx`）**：点击直接进入 `PRV` 原生只读预览（`DocxPreview`，零 LibreOffice 调用，绝不直接修改用户原文件），这是全产品**唯一的原生 DOCX 预览场景**；工具栏提供 **`[创建草稿进行编辑]`**，点击后创建/打开受控 `BDocx` 草稿（`*.draft.docx`）并切入 `ED` 编辑器。
+> 2. **BDocx（`is_bdocx = true`，通过原生 DOCX 创建的编辑草稿或通过 Binder 直接创建的 `.docx`）**：点击直接进入 `ED` 编辑模式（不设独立的“ED 原生只读查看”右键菜单）。
+> 3. **Excel / PPT**：**全产品不存在编辑入口**（v1 冻结验收项）；`.pptx` 采用 `PRV` 前端原生幻灯片只读预览（`PptxPreview`），`.xlsx/.xls/.csv/.tsv` 采用表格式只读预览。
 
 ## §3 能力范围（PRV v1）
 
@@ -144,3 +145,4 @@ open_issues: 无
 | 2026-06-11 | v1.0 | 初版（P4，五模块 L1 收尾）：PRV 预览与输出模块级 L1；声明 REQ-PRV-001~005（docx 全保真预览 / Excel·PPT 预览无编辑入口 / 音视频预览 / 打印导出 / 离线可用），承接 REQ-CORE-004/009 与 v1 范围冻结；只读硬边界与双链分离承接；G1 暴露清单 PRV-01~05（Excel/PPT 转换归属联合 DOC-03） |
 | 2026-07-21 | v1.1 | 审计修正：REQ-PRV-001 的“全保真”改为以 LO 语料实测为准的只读预览目标，明确不构成对任意 Office 文档的无条件承诺；DOC 工具、启动、字体覆盖和转换故障均须显式呈现。 |
 | 2026-08-13 | v1.2 | AG-1.0-R3-REQUIREMENTS-01：原生 DOCX 固定为只读预览/分析，编辑请求离开预览链并创建 BDocx 编辑副本；修正原生 DOCX 可编辑的遗留表述。 |
+| 2026-11-06 | v1.3 | PRV-DOCX-NATIVE-PREVIEW-01 / PRV-PPTX-NATIVE-PREVIEW-01：按人类确认的终局双路径边界更新 §2 边界澄清——原生 `.docx`（`is_bdocx = false`）点击进入 `PRV` 原生分页只读预览（`DocxPreview`，零 LibreOffice 调用，全产品唯一原生 DOCX 预览场景），通过 `[创建草稿进行编辑]` 转入 `BDocx`；`BDocx`（`is_bdocx = true`）点击直接进入 `ED` 编辑；`.pptx` 采用 `PRV` 原生幻灯片只读预览（`PptxPreview`）。 |
