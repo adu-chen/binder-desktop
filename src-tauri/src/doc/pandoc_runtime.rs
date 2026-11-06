@@ -97,8 +97,16 @@ pub fn docx_to_markdown(docx: &[u8]) -> Result<String, IpcError> {
 pub fn markdown_to_docx(markdown: &str) -> Result<Vec<u8>, IpcError> {
     let pandoc = tool_runtime::pandoc_path().map_err(|_| dep_missing())?;
     let output = temp_path("docx");
-    let mut child = Command::new(pandoc)
-        .args(["-f", "markdown", "-t", "docx", "-o"])
+    let mut cmd = Command::new(pandoc);
+    cmd.args(["-f", "markdown", "-t", "docx"]);
+    if let Ok(res_dir) = tool_runtime::resource_dir() {
+        let reference = res_dir.join("reference.docx");
+        if reference.is_file() {
+            cmd.arg("--reference-doc").arg(reference);
+        }
+    }
+    let mut child = cmd
+        .arg("-o")
         .arg(&output)
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())

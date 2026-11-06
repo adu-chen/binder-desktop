@@ -141,9 +141,15 @@ export function PrvPanel({ path }: { path: string }) {
   useEffect(() => {
     let alive = true;
     if (mode === "table" || mode === "pptx" || mode === "docx") return; // 表格、PPTX 与 DOCX 预览由各自组件自管数据加载
+    const ext = path.split(".").pop()?.toLowerCase() ?? "";
+    if (ext === "doc" || ext === "ppt") {
+      setStatus("error");
+      setErrMsg(`不支持内置预览旧版二进制格式（.${ext}），请点击上方「本地打开」使用系统默认应用查看，或转换为 .docx / .pptx 格式。`);
+      return;
+    }
     setStatus("loading");
     setUrl(null);
-    const loader = isNativePdf(path) ? mediaSrc(path) : mode === "pdf" ? previewDoc(path) : mediaSrc(path);
+    const loader = isNativePdf(path) ? mediaSrc(path) : previewDoc(path);
     loader
       .then((u) => {
         if (!alive) return;
@@ -191,12 +197,11 @@ export function PrvPanel({ path }: { path: string }) {
           />
         )}
         {mode !== "table" && mode !== "pptx" && mode !== "docx" && status === "loading" && (
-          <p className="muted">{mode === "pdf" && !isNativePdf(path) ? "渲染预览中…（首次启动 LibreOffice 可能稍慢）" : "加载中…"}</p>
+          <p className="muted">加载中…</p>
         )}
         {mode !== "pptx" && mode !== "docx" && status === "error" && (
           <p className="prv-error">
             预览失败：{errMsg}
-            {errMsg.includes("LIBREOFFICE") || errMsg.includes("soffice") ? "（请确认已安装 LibreOffice）" : ""}
           </p>
         )}
         {status === "ready" && url && mode === "pdf" && (

@@ -161,54 +161,18 @@
 > 本节登记**发布/打包期硬阻断项**，区别于 §4–§8 的 G2/G3 债务。标记项在 **G6 打包发布前必须满足，
 > 打包流程不得绕过、不得静默降级**。AI 与 CI 在打包路径上遇到本节任一项未满足时**应阻断打包并报错**。
 
-### BLOCK-REL-LO-001　内置 LibreOffice 预览链必须打包在应用内（不得调用设备本地 LO）
+### BLOCK-REL-LO-001　内置 LibreOffice 预览链必须打包在应用内（已闭合 / 原生替代终结）
 
-- **需求**：预览链（docx/xlsx/pptx→PDF）须使用**应用内打包的受控 LibreOffice**（发布版须为经验证的
-  Binder 定制构建）；其他设备安装后
-  **不依赖、不调用设备本地 LO，不静默降级到系统 LO**（系统兜底仅为开发期便利，发布版须命中内置）。
-- **阻断点（打包不得绕过任一项）**：
-  1. **部署前置**：`scripts/deploy_lo.sh` 必须在 `tauri build` **之前**执行，使
-     `src-tauri/resources/libreoffice/LibreOffice.app`（受控产物）就位；否则包内仅占位 README、无真 LO。
-     建议接入 `beforeBuildCommand` / CI，构建即校验内置 LO 存在（soffice 可执行），缺失即**中断打包**。
-  2. **打包路径核对**：须以真 `tauri build` 产物核对内置路径解析（`doc::libreoffice_runtime::resolve_soffice_path`
-     方法 2 `Contents/Resources/libreoffice/...`）实际命中；建议改用 Tauri `resource_dir()` API 避免布局假设。
-  3. **签名 + 公证**：嵌套的 `LibreOffice.app`（`soffice` + 全部 `.dylib`/Frameworks）必须随主 app
-     **一并代码签名 + 公证**，否则其他设备 macOS Gatekeeper 拦截内置 soffice，预览不可用。最终定制构建
-     必须来自稳定源码 tag，禁止发布 LibreOfficeDev/alpha 产物。
-- **性质**：G6 发布工程硬门（承 A-CORE-X-L-02 P5/§5、APC §5.2）。
-- **⚠️ 债务登记（2026-07-03 复测确认，A 类·已生效挂起）**：**pptx 字体随机 = 字形级回退（GlyphFallback），
-  现有补丁不覆盖**。复测实证：命中内置 LO + BINDER_FORCE_DEFAULT_FONTS=1 已激活（[binder:lo] 日志确认）
-  仍随机 → 排除启用问题，确认为字形级。**按人类指示（2026-07-03）停止本项优化、挂起待专项排期**。
-  修复方案指引（专项时执行）：改 vcl/quartz/salgdi.cxx CoreTextGlyphFallbackSubstititution::
-  FindFontSubstitute——字形回退前优先尝试 BINDER_DEFAULT_CJK_FONT（含所需字形时直接采用），
-  仿 PhysicalFontCollection 补丁的门控模式；改后重建优化版 LO（配方见 deploy_lo.sh）并重验签名链。
-  背景（原候审分析）：**字形级回退（GlyphFallback）不在现有补丁覆盖范围**
-  ——补丁只拦 family 匹配失败；字体存在但**缺 CJK 字形**时（如替换目标 Arial 无中文），每个缺字走
-  CoreText 字形级回退逐字挑字体（随机感来源之二）。旧项目对该链路（vcl/quartz/salgdi.cxx
-  CoreTextGlyphFallbackSubstititution）**只加日志未改行为**，即旧补丁本就不覆盖。若激活 family 补丁
-  后复测仍随机 → 即此因，**需 LO 源码二次改造**（FindFontSubstitute 优先尝试 Binder 默认字体）+
-  重建 687M 优化版——成本高，按人类指示（2026-07-03）**停止本项优化、挂起为债务**，待专项排期。
-  运行时已加命中日志（[binder:lo] 行）供复测分流「未走内置」vs「字形级」。
-- **状态校正（2026-07-22）**：上述 `BINDER_FORCE_DEFAULT_FONTS` / PhysicalFontCollection 表述是历史
-  自定义构建的候审记录，不是当前 `25.8.7.3` 官方稳定验证产物的已实现能力；当前运行时不得以该环境变量
-  声称字体债务已解决。专项以 Font Trace 先确认华文魏碑、微软雅黑等来源字体的实际请求与最终嵌入字体，
-  再由稳定源码重建后的 `FindFontSubstitute` 策略关闭宿主随机回退。
-- **构建配方补充（2026-07-03）**：优化版 LO 含 **Binder VCL 字体回退源码补丁**（PhysicalFontCollection.cxx
-  +147 / salgdi.cxx +11，BINDER_FORCE_DEFAULT_FONTS 门控，运行时激活见 doc/libreoffice_runtime.rs）——
-  缺失字体统一回退默认字体（pptx 字体随机匹配根治）。**重建 LO 必须移植该补丁**（补丁在旧项目
-  libreoffice/core 源码树未提交改动，deploy_lo.sh 注释有完整说明），否则字体随机匹配回归。
-- **验证（G6 出口）**：在**无系统 LO 的干净设备**安装发布版后，预览 docx→PDF 实际通过（命中内置 LO）。
-- **状态**：标记登记（2026-06-22）；运行时与部署设施已就位（`libreoffice_runtime.rs` + `deploy_lo.sh` +
-  `tauri.conf.json bundle.resources`），**签名/公证 + CI 前置校验待 G6 发布工程落实**。
-- **专项接管（2026-07-21）**：`DOC-BUNDLED-RUNTIME-01` 已接管 Pandoc/LibreOffice 内置运行时治理：
-  删除系统工具回退、构建前校验包内资源、Pandoc 3.10 arm64 manifest 锁定。LO 当前 headless `docx→PDF`
-  实测仍 `Abort trap: 6`；GlyphFallback 源码修复与重建不在本仓，继续作为本标记的发布阻断，不得用系统 LO 规避。
+- **状态终结（2026-11-06，DOC-PRV-LO-REMOVAL-01）**：**已彻底闭合并终结该发布阻断**。项目已全面切除 LibreOffice 依赖并物理删除 `LibreOffice.app`（安装包体积减少 380MB）；原生只读预览由前端原生查看器（`DocxPreview` / `PptxPreview`）、calamine 表格值投影（`TablePreview`）及系统原生 PDF 查看器完全承接；PDF 导出收敛为系统打印服务；旧二进制格式声明不受内置支持。所有内置 LO 相关的打包、签名、公证及 AppKit 注册崩溃阻断风险彻底终结，不再构成 G6 发布阻断。
+- **历史需求回顾**：原预览链（docx/xlsx/pptx→PDF）曾拟使用应用内打包的受控 LibreOffice；现已由原生查看方案完全替代。
+- **性质**：原 G6 发布工程硬门（已随原生方案闭合）。
 
-### DOC-PLAT-001　macOS 版本与双架构发布兼容（暂缓，不进入本轮修复）
+### DOC-PLAT-001　macOS 版本与双架构发布兼容（LO 切除后纯化）
 
-- **现状**：当前包内 Pandoc 与 LibreOffice 都只有 arm64 资源；macOS 最低版本、Intel 产物、通用二进制
-  策略、双架构签名/公证和真实机器矩阵均未验收。
-- **本轮决定**：仅登记债务，不以设备本地 Pandoc/LibreOffice 作为补救，也不在本轮修改运行时或打包策略。
+- **现状**：LibreOffice 已全面切除，不再存在 LO 的 x86_64/arm64 架构打包、字形回退及嵌套公证阻断；包内仅保留 Pandoc 单一编译二进制（arm64）。macOS 最低版本、Intel 产物及双架构策略待后续发布工程矩阵验证。
+- **本轮决定**：仅登记债务，不以设备本地 Pandoc 作为补救，也不在本轮修改打包策略。
+- **后续出口**：确定 Binder 支持的最低 macOS 版本后，交付独立签名的 arm64/x86_64 发布包（或验证的
+  universal 产物），在每个目标系统的无本地工具干净环境中验证转换与签名链。
 - **后续出口**：确定 Binder 支持的最低 macOS 版本后，交付独立签名的 arm64/x86_64 发布包（或验证的
   universal 产物），在每个目标系统的无本地工具干净环境中验证转换与签名链。
 
@@ -309,3 +273,4 @@ BR-SYS-DATA-004（云端，§5 C 类）。~~BR-ED-DATA-003~~ 已于 2026-07-02 �
 | 2026-07-21 | v2.0 | DOC-BUNDLED-RUNTIME-01：§9 记录包内 Pandoc 供应链已落地、系统回退已移除；实测包内 LibreOffice 的 docx→PDF 进程以 SIGABRT 退出，GlyphFallback 源码修复、稳定重建、嵌套签名与公证仍为 BLOCK-REL-LO-001 的未解除条件。 |
 | 2026-07-21 | v2.1 | DOC-LO-RELIABILITY-FONT-PLAN-01：新增 DOC-PLAT-001，登记 macOS 最低版本、arm64/x86_64 资源与发布矩阵债务；人类决定暂不处理，不得以设备本地工具替代。 |
 | 2026-07-22 | v2.2 | BLOCK-REL-LO-001 状态校正：当前 25.8.7.3 为官方稳定验证产物，历史 BINDER_FORCE_DEFAULT_FONTS/自定义补丁不得视为当前已实现能力；人类确认继续 LO 源码融合，新增 Font Trace 先行与无 GUI可行性停止门。 |
+| 2026-11-06 | v2.3 | DOC-PRV-LO-REMOVAL-01：BLOCK-REL-LO-001 状态终结为「已闭合/原生替代终结」；全线切除 LibreOffice 依赖并物理删除受控 app，全面改由前端原生预览与系统打印承接；DOC-PLAT-001 纯化为仅关注 Pandoc。 |

@@ -1,9 +1,9 @@
-//! PI-DOC-* · 编辑链Pandoc/预览链LibreOffice/样式子集 · DOC-CONVERT / X-SEQ-004
+//! PI-DOC-* · 编辑链Pandoc/原生预览链/样式子集 · DOC-CONVERT / X-SEQ-004
 //!
 //! G4 已落（后端纯逻辑/守卫，全 4 规则）：PI-DOC-02 style_subset（样式三级子集 + 损失告知，
 //! BR-DOC-DATA-002）、PI-DOC-01 convert（SM-DOC-01 转换生命周期 BR-DOC-STATE-001 + 双链分离/依赖守卫
 //! BR-DOC-DATA-001）、PI-DOC-03 block_backfill（blockId 兜底 + 往返保留度评估 BR-DOC-DATA-003）。
-//! Pandoc/LibreOffice 实际子进程调用与 Lua 过滤器为实现期（A 类）。承接 L2 见 A-DOC-M-T-01 / A-DOC-M-S-01。
+//! Pandoc 实际子进程调用与 Lua 过滤器为实现期（A 类）。承接 L2 见 A-DOC-M-T-01 / A-DOC-M-S-01。
 
 /// PI-DOC-02 · 样式子集三级执行契约（BR-DOC-DATA-002）。
 pub mod style_subset;
@@ -32,15 +32,10 @@ pub mod docx_image_layout;
 /// DOCX `w:tcPr/w:shd` 与编辑器 TableCellShading 属性的显式往返适配层。
 pub mod docx_cell_shading;
 
-/// PI-DOC-01/03（实现期续接）· LibreOffice 预览链运行时（docx/xlsx/pptx→PDF；移植旧项目处理逻辑，
-/// BR-DOC-DATA-001）。
-pub mod libreoffice_runtime;
-pub mod lo_worker;
-
 /// DOC-LO-RELIABILITY-FONT-IMPLEMENT-01 · 原生 Office 只读字体取证与通用 FontPlan。
 pub mod font_trace;
 
-/// DOC-BUNDLED-RUNTIME-01 · 包内 Pandoc / LibreOffice 的唯一资源解析与完整性校验。
+/// DOC-BUNDLED-RUNTIME-01 · 包内 Pandoc / FontPlan 的唯一资源解析与完整性校验。
 pub mod tool_runtime;
 
 /// Tauri command 适配与转换链编排。

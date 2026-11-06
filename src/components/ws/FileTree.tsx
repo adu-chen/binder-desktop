@@ -291,12 +291,11 @@ export function FileTree() {
     }
   };
 
-  // 按源类型给出可导出目标格式。
+  // 按源类型给出可导出目标格式（PDF 导出已收敛至打印；旧版二进制格式声明不支持）。
   const exportTargets = (path: string): ("pdf" | "docx" | "md")[] => {
     const ext = path.split(".").pop()?.toLowerCase();
     if (ext === "md" || ext === "markdown" || ext === "txt") return ["docx"];
-    if (ext === "docx" || ext === "doc") return ["pdf", "md"];
-    if (["xlsx", "xls", "pptx", "ppt"].includes(ext ?? "")) return ["pdf"];
+    if (ext === "docx") return ["md"];
     return [];
   };
 

@@ -5,7 +5,7 @@
 
 - Pandoc 3.10 arm64：从 Pandoc 官方 GitHub Release 获取；使用
   `PANDOC_ARCHIVE=/absolute/path/pandoc-3.10-arm64-macOS.zip bash scripts/prepare_bundled_tools.sh` 准备。
-- LibreOffice：使用经 Binder 补丁、签名的优化版部署到 `resources/libreoffice/LibreOffice.app`；当前仍受
-  `BLOCK-REL-LO-001` 发布阻断，系统 LibreOffice 不得作为替代。
+- Font Plan：跨平台字体映射与通用回退清单，供字体身份取证与规范化。
 
+项目已全面转向前端原生渲染器（DOCX / PPTX）与 Rust `calamine`（XLSX / XLS / CSV / TSV），彻底剥离 LibreOffice 依赖。
 二进制不纳入 Git 普通对象；发布/CI 必须先准备受 manifest 校验的资产，再执行构建。

@@ -2,7 +2,7 @@
 文档编号：DOC-M-T-01
 文档状态：A
 负责模块：DOC
-文档职责：DOC 文档转换模块级 L2 技术设计（规则 SSOT）——docx 双向转换管线（编辑链 Pandoc / 预览链 LibreOffice，双链分离）、样式子集五档执行契约、blockId 转换层兜底、本地转换运行时边界；承接 REQ-DOC-001~005
+文档职责：DOC 文档转换模块级 L2 技术设计（规则 SSOT）——docx 转换管线（编辑链 Pandoc / 预览链原生化前端引擎与 calamine，双链分离）、样式子集五档执行契约、blockId 转换层兜底、本地转换运行时边界；承接 REQ-DOC-001~005
 上游约束：A-DOC-M-D-01_文档转换功能需求描述.md（REQ-DOC-001~005、DOC-01~05）、A-CORE-C-P-01_APC.md（§4.1、§6、§9）、A-ED-M-T-01_编辑器技术设计.md（BR-ED-DATA-002 分工锁定、§11.1 样式子集与 blockId 选型记录）、A-WS-M-T-01_工作台技术设计.md（BR-WS-PERSIST-001 原子落盘、X-FORBID-004）、A-SYS-I-P-02_IPC协议.md（统一错误形状）、A-SYS-M-S-01_状态机总图.md（docx 开/存核心链、X-SEQ-003/X-INTER-001）、ADU.md（§3 格式）
 直接承接：本文 RULE/CHAIN/CONSTRAINT/TERM 为 DOC 规则 SSOT，代码经 @GOV 映射；SM-DOC-01 在 A-DOC-M-S-01 定义并登记总图；样式子集契约被 ED（编辑模型承载）与 PRV（预览补偿）消费
 使用边界：本文是 DOC 规则 SSOT；不定义编辑模型内部（归 ED）、不定义预览呈现（归 PRV）、不做文件落盘（经 WS）；工具具体版本由受控 manifest 锁定，状态机内部归 A-DOC-M-S-01
@@ -72,7 +72,7 @@ b-docx 是 Binder 内可编辑的 docx 类文档，区别于原生 `.docx`。它
 字节转换为 HTML / ProseMirror 统一编辑模型，ED 只编辑该 HTML 模型，保存时再由 DOC 转回 docx
 字节并经 WS 落盘。来源包括：原生 docx 经 `doc.create_draft` 生成的 EditDraft（`*.draft.docx`）、
 文件树新建的 docx 文档、Agent 创建的 docx 文档。原生 `.docx` 不是 b-docx，在当前项目中只走
-LibreOffice→PDF 预览路径；必须先转成 b-docx 后才能进入编辑链。
+PRV 原生只读预览路径；必须先转成 b-docx 后才能进入编辑链。
 
 ## §1 文档定位
 
@@ -83,9 +83,8 @@ REQ-CORE-004 → REQ-DOC-001~005（DOC L1）→ 本文 RULE/CHAIN/CONSTRAINT/TER
 本文样式子集契约 →供→ ED（编辑模型承载）/ PRV（预览补偿）消费
 ```
 
-技术方案采纳旧版实证（R-ED-M-R-01 v2.0 终案 + R-ED-M-R-23，台账 §4.5 P1 原料，按 APC §8 重新
-声明）：**编辑链 Pandoc、预览链 LibreOffice→PDF、双链完全分离**。两个工具、Lua 过滤器、参考样式
-文档和默认回退字体均为 Binder 包内受控资源，版本、架构、哈希与许可证在 `resources/tools/manifest.json`
+技术方案采纳实证原则：**编辑链 Pandoc、预览链原生化（前端原生 DOCX/PPTX 引擎与 Rust calamine 表格直出，彻底剥离 LibreOffice）、双链完全分离**。Pandoc 工具、Lua 过滤器、参考样式
+文档和通用 FontPlan 均为 Binder 包内受控资源，版本、架构、哈希与许可证在 `resources/tools/manifest.json`
 锁定；运行时不得以系统工具作为候选。
 
 ## §2 转换管线架构（双链分离）
@@ -93,11 +92,13 @@ REQ-CORE-004 → REQ-DOC-001~005（DOC L1）→ 本文 RULE/CHAIN/CONSTRAINT/TER
 ```
 打开编辑   b-docx ──Pandoc(+Lua 过滤器)──→ HTML/统一编辑模型 ──注入缺失 data-block-id──→ ED 装载
 保存往返   ED 编辑模型(HTML) ──Pandoc──→ docx 字节流 ──经 WS 原子落盘──→ 文件
-只读预览   docx ──LibreOffice──→ PDF（以 LO 语料实测为准）──→ PRV 呈现
+只读预览   原生 docx/pptx ──前端原生渲染引擎──→ PRV 呈现（零 LibreOffice）
+           xlsx/xls       ──Rust calamine──→ TablePreview 呈现
+           旧版 doc/ppt   ──声明不支持──→ 引导「本地打开」/ 外部转换
 ```
 
 - 编辑链与预览链**完全分离**：无共享中间态、无功能黏连；预览链失败不影响编辑链，反之亦然。
-- 转换全程**本地执行**（Pandoc/LibreOffice 包内依赖），离线可用，内容不上行（REQ-DOC-005）。
+- 转换全程**本地执行**（Pandoc 包内依赖与 FontPlan），离线可用，内容不上行（REQ-DOC-005）。
 - 工具解析唯一经 Tauri `resource_dir()`：运行时只接受经过 manifest 校验的包内绝对路径；`PATH`、
   `/Applications`、当前工作目录和设备字体均不得作为转换依赖或兜底。
 - 文件读写经 WS（X-FORBID-004）；转换中间产物仅在 `app_data_dir/doc-runtime/<request-id>/` 生命周期内管理，
@@ -236,11 +237,11 @@ rule_id: BR-DOC-DATA-001
 主链路: DOC-CONVERT
 域: DATA
 -->
-docx 等二进制文档格式的解析与生成必经 DOC 转换管线（编辑链 Pandoc / 预览链 LibreOffice），
-其他模块不得内置二进制格式处理路径（与 BR-ED-DATA-002 对偶；X-SEQ-004）；编辑链与预览链完全
-分离，不得共享中间态或互相依赖；转换全程本地执行，文档内容不得因转换经网络上行；Pandoc、
-LibreOffice 与默认回退字体必须随 Binder 发布包交付，运行时仅执行 manifest 校验通过的包内路径；
-依赖缺失、损坏或版本不符时回统一错误，不探测、不调用也不静默降级到系统工具。
+docx 等二进制文档格式的解析与生成必经 DOC 转换管线（编辑链 Pandoc / 预览链 NativePreview），
+其他模块不得内置未经管辖的二进制格式处理路径（与 BR-ED-DATA-002 对偶；X-SEQ-004）；编辑链与预览链完全
+分离，不得共享中间态或互相依赖；转换全程本地执行，文档内容不得因转换经网络上行；Pandoc
+与通用 FontPlan 必须随 Binder 发布包交付，运行时仅执行 manifest 校验通过的包内路径；
+依赖缺失、损坏或版本不符时回统一错误，不探测、不调用也不静默降级到系统工具；旧版二进制格式（.doc/.ppt）声明不支持。
 
 <!-- RULE
 rule_id: BR-DOC-STATE-001
@@ -464,3 +465,4 @@ status: mapped
 | 2026-07-28 | v2.9 | BDOCX-IMAGE-INTERACTION-01：BR-DOC-DATA-002 收紧 image=Verified 的解释，增加图片文档流顺序和删除结果的真实 Pandoc/HTML 重开证据；确认 data-display 丢失并将浮动/绝对定位继续列为明确不处理。 |
 | 2026-07-29 | v2.10 | BDOCX-IMAGE-AGENT-EDIT-01：BR-DOC-DATA-002 增加 workspace 项目图片格式/magic/SHA-256 校验、baseline 稳定媒体物化、来源/hash 草稿重建与源文件只读边界。 |
 | 2026-07-29 | v2.11 | BDOCX-IMAGE-ADVANCED-AGENT-OPS-01：保存链增加图片数量、媒体内容、wp:extent、文档流顺序与独立图片段落 w:jc 对齐联合验证。 |
+| 2026-11-06 | v2.12 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖，原生预览由前端原生引擎（DOCX/PPTX）与 Rust calamine（表格）承载，解除 BLOCK-REL-LO-001 阻断；旧版二进制格式（.doc/.ppt）声明不支持，导出 PDF 收敛至原生打印。 |

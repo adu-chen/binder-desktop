@@ -22,16 +22,17 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     onPrint: vi.fn(),
   };
 
-  it("导出能力矩阵：docx→PDF/MD；xlsx/pptx→PDF；csv/图片/音视频→无导出", () => {
-    expect(exportTargetsForPreview("a.docx")).toEqual(["pdf", "md"]);
-    expect(exportTargetsForPreview("a.xlsx")).toEqual(["pdf"]);
-    expect(exportTargetsForPreview("a.pptx")).toEqual(["pdf"]);
+  it("导出能力矩阵：docx→MD（PDF收敛至打印）；xlsx/pptx/csv/图片/音视频→无独立文件导出", () => {
+    expect(exportTargetsForPreview("a.docx")).toEqual(["md"]);
+    expect(exportTargetsForPreview("a.doc")).toEqual([]);
+    expect(exportTargetsForPreview("a.xlsx")).toEqual([]);
+    expect(exportTargetsForPreview("a.pptx")).toEqual([]);
     expect(exportTargetsForPreview("a.csv")).toEqual([]);
     expect(exportTargetsForPreview("a.png")).toEqual([]);
     expect(exportTargetsForPreview("a.mp4")).toEqual([]);
   });
 
-  it("pdf / docx（原生 docx）：创建草稿 + 导出(PDF/MD) + 打印；docx 模式同时支持缩放控件", () => {
+  it("pdf / docx（原生 docx）：创建草稿 + 导出(MD) + 打印；docx 模式同时支持缩放控件", () => {
     const { unmount } = render(<PrvToolbar mode="pdf" path="note.docx" {...base} />);
     expect(screen.getByTitle("创建草稿进行编辑")).toBeTruthy();
     expect(screen.getByTitle("导出文档")).toBeTruthy();
@@ -48,10 +49,10 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(screen.getByTitle("放大")).toBeTruthy();
   });
 
-  it("pdf（xlsx/pptx）：导出(PDF) + 打印；无创建草稿", () => {
+  it("pdf（xlsx/pptx）：打印可用；无创建草稿与导出（PDF收敛至打印）", () => {
     render(<PrvToolbar mode="pdf" path="sheet.xlsx" {...base} />);
     expect(screen.queryByTitle("创建草稿进行编辑")).toBeNull();
-    expect(screen.getByTitle("导出文档")).toBeTruthy();
+    expect(screen.queryByTitle("导出文档")).toBeNull();
     expect(screen.getByTitle("打印")).toBeTruthy();
   });
 
@@ -66,9 +67,9 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect((screen.getByTitle("打印") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("table（xlsx/csv）与 pptx：导出能力、打印与缩放；无创建草稿（BR-PRV-DATA-001 只读边界）", () => {
+  it("table（xlsx/csv）与 pptx：打印与缩放；无创建草稿与导出（BR-PRV-DATA-001 只读边界）", () => {
     const { unmount } = render(<PrvToolbar mode="table" path="data.xlsx" {...base} />);
-    expect(screen.getByTitle("导出文档")).toBeTruthy();
+    expect(screen.queryByTitle("导出文档")).toBeNull();
     expect(screen.getByTitle("打印")).toBeTruthy();
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
@@ -82,7 +83,7 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
 
     render(<PrvToolbar mode="pptx" path="slides.pptx" {...base} />);
     expect(screen.queryByTitle("创建草稿进行编辑")).toBeNull();
-    expect(screen.getByTitle("导出文档")).toBeTruthy();
+    expect(screen.queryByTitle("导出文档")).toBeNull();
     expect(screen.getByTitle("打印")).toBeTruthy();
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
@@ -119,10 +120,10 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
   });
 
   it("导出菜单项按能力显示，导出回调带格式", async () => {
-    render(<PrvToolbar mode="pdf" path="note.docx" {...base} />);
+    render(<PrvToolbar mode="docx" path="note.docx" {...base} />);
     fireEvent.click(screen.getByTitle("导出文档"));
-    fireEvent.click(screen.getByTitle("导出为 PDF"));
-    expect(base.onExport).toHaveBeenCalledWith("pdf");
+    fireEvent.click(screen.getByTitle("导出为 MD"));
+    expect(base.onExport).toHaveBeenCalledWith("md");
   });
 
   it("pdf 本地打开：传 onOpenExternal 时显示按钮并回调", () => {
@@ -305,10 +306,7 @@ describe("PptxPreview · 前端原生只读预览（方案A：左侧缩略图 + 
 
     // 构造多块带显式分页、标题、列表与表格的原生 DOCX 验证 A4 纸张与 4 段分页缝
     const blankDocx = await buildBlankDocx({
-      title: "年度研发总结报告",
-      header: "Binder 原生预览验证",
-      footer: "内部资料",
-      pageNumbers: true,
+      eastAsiaFont: "SimSun",
     });
     const docxZip = await JSZip.loadAsync(blankDocx);
     const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";

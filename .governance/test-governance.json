@@ -317,8 +317,6 @@
         "AUTOMATION_GAP-03: frontend LogicalState rollback evidence composes with the same Mock Webview rejection→unchanged DiskState→no timeline harness"
       ],
       "execution_constraints": [
-        "macOS bundled LibreOffice E2E requires a process environment that permits AppKit application registration",
-        "DOC_PREVIEW_WORKER_CRASH signal=6 inside a restricted sandbox must be reproduced in a non-sandbox macOS process before product-defect adjudication",
         "a non-sandbox automation pass does not replace the real Tauri/WKWebView system scenarios"
       ],
       "exit_criteria": [

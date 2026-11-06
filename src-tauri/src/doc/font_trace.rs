@@ -536,7 +536,7 @@ mod tests {
     fn s2_three_way_font_decision_with_real_policy() {
         // 加载真实的 font-plan.json
         let policy_path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/libreoffice/font-plan.json");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/tools/font-plan.json");
         let policy_bytes = std::fs::read(&policy_path).expect("font-plan.json 必须可读");
         let policy: FontPolicy =
             serde_json::from_slice(&policy_bytes).expect("font-plan.json 必须合法");

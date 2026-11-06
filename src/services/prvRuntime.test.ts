@@ -39,11 +39,11 @@ describe("prvService 只读预览边界（PRV-VIEW）", () => {
   it("只读硬边界：预览/媒体/导出命令面全为只读或转换，无原地写命令；导出落新文件不改源", async () => {
     invokeMock.mockResolvedValueOnce(ok({ format: "pdf", bytes: [37, 80, 68, 70] })); // previewDoc
     invokeMock.mockResolvedValueOnce(ok({ abs_path: "/ws/a.png" })); // mediaSrc
-    invokeMock.mockResolvedValueOnce(ok({ rel_path: "out/a.pdf" })); // exportDoc
+    invokeMock.mockResolvedValueOnce(ok({ rel_path: "out/a.md" })); // exportDoc
     await previewDoc("a.docx");
     await mediaSrc("a.png");
-    const dest = await exportDoc("a.docx", "pdf");
-    expect(dest).toBe("out/a.pdf"); // 导出到新路径（不原地改源）
+    const dest = await exportDoc("a.docx", "md");
+    expect(dest).toBe("out/a.md"); // 导出到新路径（不原地改源）
     for (const call of invokeMock.mock.calls) {
       expect(READONLY_CMDS.has(cmd(call))).toBe(true);
     }

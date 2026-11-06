@@ -67,7 +67,7 @@ pub(crate) fn is_readable_reference_doc(rel_path: &str) -> bool {
     let ext = reference::resolve::infer_doc_type(rel_path);
     matches!(
         ext.as_str(),
-        "md" | "markdown" | "docx" | "doc" | "html" | "htm" | "txt" | "rtf"
+        "md" | "markdown" | "docx" | "html" | "htm" | "txt" | "rtf"
     )
 }
 

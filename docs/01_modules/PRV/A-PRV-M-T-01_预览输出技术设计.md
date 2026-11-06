@@ -28,14 +28,12 @@ REQ-CORE-004/009 + v1 冻结 → REQ-PRV-001~005（PRV L1）→ 本文（SSOT）
 | 内容类型 | 转换/解码 | 归属与理由 |
 |---|---|---|
 | docx（原生 `.docx`，`is_bdocx = false`） | **前端原生分页只读预览**（2026-11-06 `PRV-DOCX-NATIVE-PREVIEW-01` 落地）：经 `prv.media_src` 读取 workspace 内字节流 → `genoffice/docx-engine`（`parseDocx`）+ `docs-renderer`（`measureBlocks` + `sliceWithLineSplit` 100% 隐藏测量流 + 4 带通栏分页隔断 + 行级/表格行级切分）→ `DocxPreview` A4/分节纸张画布呈现（正文 DOM 仅渲染 1 次，零 LibreOffice 调用） | **PRV 原生预览呈现**（全产品唯一原生 DOCX 预览场景；工具栏保留 `[创建草稿进行编辑]`、`[导出 v]`、`[- 100% +]`、`[打印]`、`[本地打开]`；点击创建草稿生成 `BDocx` 进入 `ED`） |
-| PPT（`.pptx`） | **前端原生幻灯片只读预览**（2026-11-06 `PRV-PPTX-NATIVE-PREVIEW-01` 落地）：经 `prv.media_src` 读取字节流 → `genoffice/pptx-engine`（`openPptx` + DrawingML 几何/渐变/表格/图表/行内样式/三维与旋转变换 + CJK 字体别名回退栈）→ `PptxPreview` 左侧缩略图导航 + 右侧自适应画布 + 备注栏呈现（零 LibreOffice 调用） | **PRV 原生预览呈现**（只读硬边界 BR-PRV-DATA-001，无任何编辑入口；旧 `.ppt` 仍保留 `prv.preview` 兼容通道） |
-| Excel / csv / tsv | **表格式预览**（2026-07-03 兑现 §9「保真不达另议管线」）：xlsx/xls 经 DOC calamine 解析（X-SEQ-004 通道内）→ 结构化 sheet 数据 → 前端 HTML 表格（行列/多 sheet/可选中复制，只读无编辑面）；csv/tsv 为文本格式前端直接解析（不经 DOC）。值投影不含样式（列宽/颜色/合并），需要完整样式时可导出 PDF，保真度另行实测 | 原 LibreOffice→PDF 实测丢失表格基础特征（不可选中复制/无行列语义），按 §9 预设通道另议 |
+| PPT（`.pptx`） | **前端原生幻灯片只读预览**（2026-11-06 `PRV-PPTX-NATIVE-PREVIEW-01` 落地）：经 `prv.media_src` 读取字节流 → `genoffice/pptx-engine`（`openPptx` + DrawingML 几何/渐变/表格/图表/行内样式/三维与旋转变换 + CJK 字体别名回退栈）→ `PptxPreview` 左侧缩略图导航 + 右侧自适应画布 + 备注栏呈现（零 LibreOffice 调用） | **PRV 原生预览呈现**（只读硬边界 BR-PRV-DATA-001，无任何编辑入口） |
+| Excel / csv / tsv | **表格式预览**（2026-07-03 兑现 §9「保真不达另议管线」）：xlsx/xls 经 DOC calamine 解析（X-SEQ-004 通道内）→ 结构化 sheet 数据 → 前端 HTML 表格（行列/多 sheet/可选中复制，只读无编辑面）；csv/tsv 为文本格式前端直接解析（不经 DOC） | 原 LibreOffice→PDF 实测丢失表格基础特征（不可选中复制/无行列语义），按 §9 预设通道另议 |
+| 旧版格式（`.doc` / `.ppt`） | **声明不支持**（2026-11-06 架构裁决）：不支持内置转换预览或编辑草稿创建，PrvPanel 呈现明确提示，引导点击 `[本地打开]` 调用系统默认应用查看，或转换为 `.docx` / `.pptx` | **明确不支持态**，零重型外部依赖 |
 | 音视频 | 系统解码（macOS AVFoundation） | **PRV 自带呈现**——播放解码非"文档格式转换"职责，不经 DOC；系统解码优先、不自带解码器 |
 
-**公开入口与失败边界**：外部调用只使用 `prv.preview`；PRV 在内部消费 DOC 预览转换能力，不存在公开
-`doc.render_preview`。DOC 工具不可用、headless 启动失败、字体无覆盖或转换失败均由 `prv.preview` 转为明确
-失败态；不得启动完整 LO GUI，不得改走系统工具。PDF 是以 LO 语料实测为准的只读保真目标，不是对任意
-Office 文档无条件全保真承诺。
+**公开入口与失败边界**：外部调用使用 `prv.preview` / `prv.media_src` / `prv.table_data` / `prv.open_external` / `prv.export`。原生格式由前端引擎与 Rust calamine 解析呈现；旧版二进制格式声明不支持并提供「本地打开」；已彻底剥离 LibreOffice 依赖。
 
 <!-- CHAIN
 chain_id: PRV-VIEW
@@ -50,8 +48,7 @@ rule_id: BR-PRV-DATA-002
 主链路: PRV-VIEW
 域: DATA
 -->
-预览管线归属必须遵守：docx/Excel/PPT 等文档格式的预览转换一律经 DOC 预览链（X-SEQ-004，PRV 不
-内置文档转换库）；音视频经本地系统解码呈现（系统能力优先，不自带解码器；不支持格式明确提示）；
+预览管线归属必须遵守：原生 docx/pptx/xlsx 经前端原生引擎与 Rust calamine 解析直出，原生 PDF 直出 asset 供系统渲染；音视频经本地系统解码呈现；旧版二进制格式声明不支持并引导「本地打开」；已剥离 LibreOffice 依赖；
 预览/打印/导出全链离线可用、内容不上行；转换/解码失败呈现明确失败态，不静默空白；导出文件落点
 限 workspace 内（X-FORBID-004），打印走系统打印服务。
 

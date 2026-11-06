@@ -14,7 +14,7 @@
 
 ## §1 文档定位
 
-DOC 是 P2 docx 双链转换（编辑链 Pandoc / 预览链 LibreOffice）。本计划承接 A-DOC-M-T-01 已锁的
+DOC 是 P2 docx 转换（编辑链 Pandoc，预览链已原生化并切除 LibreOffice）。本计划承接 A-DOC-M-T-01 已锁的
 双链分离方向，A 类是版本选型与往返实测。
 
 ## §2 Plan Item 清单
@@ -51,18 +51,15 @@ DOC 是 P2 docx 双链转换（编辑链 Pandoc / 预览链 LibreOffice）。本
   编辑器 HTML、LO PDF 三层断言后才可升档；`data-custom-style` 与字号单位在 ED 未验证前必须报告为尽力保留
   或差异项，不处理项清单公开。
 
-### PI-DOC-03　预览链转换（供 PRV）
+### PI-DOC-03　预览链与外部工具管理（切除 LibreOffice）
 - **承接**：REQ-DOC-004 / BR-DOC-DATA-001（双链分离）/ BR-PRV-DATA-002（管线归属）。
-- **文件范围**：`src-tauri/src/doc/libreoffice_runtime.rs`、`tool_runtime.rs`、`src-tauri/src/prv/mod.rs` 与
-  `prv.preview`；不存在 `doc.render_preview` 公开 command。
+- **文件范围**：`src-tauri/src/doc/tool_runtime.rs`、`src-tauri/src/prv/mod.rs` 与
+  `prv.preview`；`libreoffice_runtime.rs` 与 `lo_worker.rs` 已彻底移除；不存在 `doc.render_preview` 公开 command。
 - **@GOV**：预览链与编辑链分离 `BR-DOC-DATA-001`。
-- **A 类债务**：LibreOffice 稳定版本、包内默认字体、GlyphFallback 源码补丁、嵌套签名/公证（BLOCK-REL-LO-001）；
-  **Excel/PPT 经 LibreOffice 保真度与大文件表现
-  实测（不达另议管线，回写本文与 PRV）**；预览缓存（实现期）。
-- **专项实施顺序（不得倒置）**：
-  1. 启动期工具校验改为静态校验，移除裸 `soffice --version`；工具无效时仅禁用 DOC command、Binder 其余
-     功能仍可启动；CI/预览仅以应用缓存内隔离 profile 的严格 headless 参数启动，且不继承宿主动态库路径。
-  2. 以固定稳定 LO 源码 tag 重建，复现并消除 SIGABRT；只在无系统 LO 的干净环境验收。
+- **A 类债务**：LibreOffice 依赖彻底切除，BLOCK-REL-LO-001 已闭合；原生只读预览由前端与 calamine 承接。
+- **专项实施结论**：
+  1. 彻底移除包内 `LibreOffice.app`，移除打包与补丁脚本，消除一切 AppKit/GUI/SIGABRT 进程隐患。
+  2. 原生 docx/pptx 预览走前端原生引擎，Excel 走 calamine 表格数据，旧格式明确引导本地打开。
   3. **已实现（2026-07-24）**：在 LO 的 `SystemFontList` 字体枚举阶段注册 CoreText 英文名（层1）和 Office 缺失字体别名（层2）。详见决策文档 A-DOC-X-R-02。
   4. **已放弃**：追踪证实 `FindFontSubstitute` 不在 CJK 字体选择热路径上（单次转换仅调用 4 次）。替代方案见上一步。
      而非 family 名称或单码点选择确定性候选；发布清单校验整个嵌套 app 的 Frameworks/dylib/字体，随后重建、嵌套签名、公证。
@@ -222,3 +219,4 @@ audit 绿；@GOV 追溯 BR-DOC-*；SM-DOC-01 矩阵全覆盖；`// covers: BR-DO
 | 2026-07-29 | v1.22 | BDOCX-IMAGE-AGENT-EDIT-01：PI-DOC-01 增加 workspace 项目图片校验/物化、来源 hash 草稿重建、源文件保护及保存重开验证。 |
 | 2026-07-22 | v1.16 | S1 可行性实测回写：确认 Xcode/LODE/配置链正常，非目标数据库、条码和求解器组件可关闭；`--without-fonts` 后只允许 Binder 受控字体集进入最终运行时。默认全格式 build 仍受历史依赖供应链影响，未到编译阶段，保持 S1 未完成。 |
 | 2026-07-22 | v1.17 | S1 精简配置与镜像补丁修正：关闭不参与 Office→PDF 预览的开发、PDF 输入、遥控、目录/远程服务与历史过滤器组件；保留 PDF 导出。修复损坏的归档镜像回退 patch，仍以 LO 锁定 SHA-256 裁决下载内容；已复核缓存的 libmwaw、mythes、NSS、libodfgen、OpenSSL、liborcus 均匹配该锁定哈希。 |
+| 2026-11-06 | v1.23 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖，原生预览由前端原生引擎（DOCX/PPTX）与 Rust calamine（表格）承载，解除 BLOCK-REL-LO-001 阻断；旧版二进制格式（.doc/.ppt）声明不支持，导出 PDF 收敛至原生打印。 |

@@ -23,7 +23,7 @@ fn doc_type_of(rel_path: &str) -> String {
 }
 
 fn is_docx_rel_path(rel_path: &str) -> bool {
-    matches!(doc_type_of(rel_path).as_str(), "docx" | "doc")
+    doc_type_of(rel_path) == "docx"
 }
 
 fn can_accept_background_diff(rel_path: &str, is_new_doc: bool) -> bool {

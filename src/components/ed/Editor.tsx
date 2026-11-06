@@ -163,7 +163,7 @@ function jumpToLine(editor: NonNullable<ReturnType<typeof useEditor>>, line: num
 function exportTargetsForPath(relPath: string | null): Array<"pdf" | "docx" | "md"> {
   const ext = relPath?.split(".").pop()?.toLowerCase();
   if (ext === "md" || ext === "markdown" || ext === "txt") return ["docx"];
-  if (ext === "docx" || ext === "doc") return ["pdf", "md"];
+  if (ext === "docx") return ["md"];
   return [];
 }
 

@@ -24,7 +24,7 @@ fn doc_type_of(rel_path: &str) -> String {
 }
 
 fn is_docx_rel_path(rel_path: &str) -> bool {
-    matches!(doc_type_of(rel_path).as_str(), "docx" | "doc")
+    doc_type_of(rel_path) == "docx"
 }
 
 fn escape_html_text(raw: &str) -> String {

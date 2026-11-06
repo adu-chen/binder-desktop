@@ -39,28 +39,28 @@ R-ED-M-R-23（样式子集），原料不为权威，REQ 重新撰写（APC §8�
 | D-J1 | BDocx 编辑副本预览转换：原生 DOCX 来源 → HTML 编辑模型（Pandoc），用于新副本的预览与 ED 编辑 | REQ-CORE-004 |
 | D-J2 | BDocx 编辑副本保存转换：HTML 编辑模型 → 新副本 DOCX，经 WS 原子落盘 | REQ-CORE-004 |
 | D-J3 | 样式能力契约：按已确认的“格式 × 操作 × 保真等级”向用户明示支持、尽力保留与不处理边界；每项实现后真实验证 | REQ-CORE-004、A-ED-M-T-01 §11.1 |
-| D-J4 | 预览转换服务：docx 等 → PDF（LibreOffice 预览链），供 PRV 以语料实测为准的只读预览 | REQ-CORE-004 |
-| D-J5 | 本地转换运行时：转换全程本地执行（Pandoc/LibreOffice 本地依赖），离线可用、内容不上行 | REQ-CORE-001/009 |
+| D-J4 | 预览转换服务：供 PRV 的原生只读预览支持（前端原生 DOCX/PPTX 引擎与 Rust calamine 表格引擎，全面剥离 LibreOffice） | REQ-CORE-004 |
+| D-J5 | 本地转换运行时：转换全程本地执行（包内受控 Pandoc 依赖与 FontPlan），离线可用、内容不上行 | REQ-CORE-001/009 |
 | D-J6 | 最小文本转换：TXT→Markdown、Markdown→TXT 的目标副本内容转换与保真/损失告知 | REQ-CORE-013 |
 
-> 边界澄清：**编辑链与预览链完全分离**：原生 DOCX 只走 LibreOffice→PDF 的只读预览链；只有创建后的
+> 边界澄清：**编辑链与预览链完全分离**：原生 DOCX/PPTX 走前端原生只读预览链（零 LibreOffice）；只有创建后的
 > BDocx 编辑副本才走 Pandoc 编辑链（DOCX→HTML→DOCX）。编辑呈现归 ED、预览呈现与打印导出归 PRV、落盘归 WS；
 > DOC 只做转换。BDocx 编辑副本的开/存为状态化核心链（A-SYS-M-S-01 §3，owner=DOC），DOC G2 建机。
 
 ## §3 能力范围（DOC v1）
 
 **IN（DOC 承载）**：
-- 原生 DOCX → PDF 的只读预览转换；原生 DOCX 来源 → HTML（用于 BDocx 编辑副本预览）、HTML → 新副本 DOCX（保存转换）。
+- 原生 DOCX 来源 → HTML（用于 BDocx 编辑副本预览）、HTML → 新副本 DOCX（保存转换）。
 - TXT→Markdown 与 Markdown→TXT 的本地内容转换，供新的目标副本提案使用；前者不推断语义，后者明确有损。
 - 样式子集三级契约的执行与转换告知（哪些保真/尽力/不处理）。
-- docx 等格式 → PDF 的预览转换（供 PRV）。
+- Pandoc 导出支持（md/markdown/txt → docx、docx → md）。
 - 转换过程中 blockId 锚定的协同（转换层兜底注入 data-block-id，A-ED-M-T-01 §11.1）。
-- 本地转换运行时与依赖（Pandoc / LibreOffice）的打包集成边界。
+- 本地转换运行时与包内依赖（Pandoc / FontPlan）的打包集成边界。
 
 **OUT（非 DOC）**：
 - 富文本编辑运行时——归 ED；预览呈现/打印/导出管线——归 PRV；文件 I/O 与落盘——归 WS。
-- Excel/PPT 编辑——v1 确认不做；Excel/PPT/音视频预览呈现——归 PRV（其转换服务需求待 PRV G1/G2
-  暴露后联合，本文不预占，见 §7 DOC-03）。
+- Excel/PPT 编辑——v1 确认不做；Excel/PPT/音视频预览呈现——归 PRV（前端原生 PPTX 渲染与 Rust calamine 表格直出，零 LibreOffice）。
+- 旧版二进制格式（.doc / .ppt）——明确声明不支持，不进入 DOC 转换链。
 - md 解析装载——归 ED（md 为编辑模型原生格式，无需 DOC 转换）。
 - Markdown↔HTML、HTML↔TXT、原生 DOCX 与 TXT/Markdown/HTML 的通用互转、批量/原地转换——不属于 DOC 1.0 的 REQ-DOC-006；BDocx 编辑副本不因此变为通用转换。
 - 转换器具体版本锁定、缓存策略——归 DOC L2/实现期。
@@ -81,11 +81,11 @@ R-ED-M-R-23（样式子集），原料不为权威，REQ 重新撰写（APC §8�
 | 1 | ED | BDocx 副本 HTML 编辑模型 + save 意图 | DOC 将编辑模型转换为副本 DOCX | docx 字节流 | 2 | 转换失败→统一错误形状，原生 DOCX 与副本既有落盘版本均不动 |
 | 2 | WS | 副本 docx 字节流 | 经 WS 原子落盘（SM-WS-01） | 已保存的副本 | 终态 | 落盘失败归 WS 错误路径，可重试 |
 
-**D3 · 预览转换**（D-J4）
+**D3 · 预览与导出支持**（D-J4）
 
 | step | actor | input | action | output | next | exception |
 |---|---|---|---|---|---|---|
-| 1 | PRV | docx 预览请求 | DOC 经 LibreOffice 转换为 PDF | PDF（以语料实测为准） | 终态 | 工具无效、启动、字体覆盖或转换失败→统一错误形状，PRV 呈现失败态 |
+| 1 | PRV | docx/md 导出请求 | DOC 经 Pandoc 执行 md↔docx 格式转换 | 转换后文件字节（落盘限 workspace 内） | 终态 | 格式不支持、依赖缺失或转换失败→统一错误形状，PRV 呈现明确失败态；PDF 导出收敛至打印 |
 
 **D4 · 最小文本转换**（D-J6）
 
@@ -131,13 +131,13 @@ open_issues: 字体可用性、替代与 BDocx 保存重开保真等级；已确
 
 <!-- REQ
 req_id: REQ-DOC-004
-title: 预览转换服务（供 PRV）
+title: 原生预览与导出支持服务（供 PRV）
 owner_module: DOC
 status: active
-summary: 提供原生 docx→PDF 的本地预览转换（LibreOffice 预览链），与 BDocx 编辑链完全分离，供 PRV 以 LO 语料实测为准的只读预览
+summary: 提供原生 docx/pptx/xlsx 的原生只读预览支持与 Pandoc md↔docx 导出服务，与 BDocx 编辑链完全分离；已彻底剥离 LibreOffice 依赖，导出 PDF 收敛至原生打印
 source_doc: REQ-CORE-004、APC §4.1（PRV 职责分界）
-acceptance: 原生 DOCX 可经 DOC 转换为以 LO 语料实测为准的只读 PDF 供 PRV 呈现；预览链与 BDocx 编辑链无功能黏连；工具无效、启动、字体覆盖和转换失败均为明确失败态
-open_issues: Excel/PPT/其他格式的预览转换是否归 DOC 待 PRV G1 暴露后联合确认（§7 DOC-03）
+acceptance: 原生 DOCX/PPTX/XLSX 走前端原生渲染与 Rust calamine 表格直出；Pandoc 支持 md↔docx 导出；预览链与 BDocx 编辑链无功能黏连；旧版二进制 .doc/.ppt 声明不支持并引导「本地打开」
+open_issues: 无
 -->
 
 <!-- REQ
@@ -145,10 +145,10 @@ req_id: REQ-DOC-005
 title: 本地转换运行时与离线边界
 owner_module: DOC
 status: active
-summary: 转换全程在本地执行，Pandoc/LibreOffice 与默认回退字体必须随 Binder 发布包内置；运行时只能执行经校验的包内工具，离线可用，文档内容不因转换上行云端；包内依赖缺失、版本不符或失效时 Binder 仍可启动，但 DOC command 必须明确报错并禁用相关入口，绝不探测或降级到设备本地工具
+summary: 转换全程在本地执行，Pandoc 与 FontPlan 必须随 Binder 发布包内置；运行时只能执行经校验的包内工具，离线可用，文档内容不因转换上行云端；包内依赖缺失、版本不符或失效时 Binder 仍可启动，但 DOC command 必须明确报错并禁用相关入口，绝不探测或降级到设备本地工具
 source_doc: REQ-CORE-001、REQ-CORE-009、APC §9
-acceptance: 断网时 docx 开/存/预览转换可用；无网络传输文档内容；真实发布包只调用自身资源目录内的 Pandoc/LibreOffice；包内依赖缺失时 Binder 其余功能可启动、DOC command 返回明确错误且不调用 PATH、/Applications 或用户安装工具
-open_issues: 工具版本、架构、许可证、哈希与按需加载策略归 DOC L2/实现期；LibreOffice GlyphFallback 字体债务受发布阻断项管理；DOC-PLAT-001（macOS 最低版本与 arm64/x86_64 发布矩阵）已登记为暂缓债务，不以本地工具补救
+acceptance: 断网时 docx 开/存/Pandoc 转换可用；无网络传输文档内容；真实发布包只调用自身资源目录内的 Pandoc 与 FontPlan；包内依赖缺失时 Binder 其余功能可启动、DOC command 返回明确错误且不调用 PATH、/Applications 或用户安装工具
+open_issues: 工具版本、架构、许可证、哈希与按需加载策略归 DOC L2/实现期；已剥离 LibreOffice 依赖，解除 BLOCK-REL-LO-001 阻断
 -->
 
 <!-- REQ
@@ -213,3 +213,4 @@ open_issues: 文本编码、换行、空白、具体 Markdown 语法降级/序�
 | 2026-08-13 | v2.1 | R3 自检收紧：删除文字颜色等旧有“已闭合”样式承诺；样式操作须先获 R3 矩阵确认并专项验证，才可进入 OOXML 保存保证。 |
 | 2026-08-14 | v2.2 | AG-1.0-R3-STYLE-REQUIREMENTS-01：R3 确认样式子集进入 DOC L1；字符基础样式 P0，颜色/突出显示、段落样式、字号与字体族 P1，字体族含 BDocx；真实验证是实现后的开放门槛。 |
 | 2026-08-14 | v2.3 | AG-1.0-R4-CONVERSION-REQUIREMENTS-01：新增 REQ-DOC-006；仅 TXT→Markdown、Markdown→TXT 承接为本地目标副本转换，前者不推断语义、后者明示有损；HTML 与通用 DOCX 转换仍排除，BDocx 保持专用编辑副本链。 |
+| 2026-11-06 | v2.4 | DOC-PRV-LO-REMOVAL-01：全面剥离包内 LibreOffice 依赖，原生预览转向前端原生渲染器（DOCX/PPTX）与 Rust calamine 表格直出，解除 BLOCK-REL-LO-001 阻断；声明旧版二进制格式（.doc/.ppt）不支持，导出 PDF 收敛至原生打印。 |

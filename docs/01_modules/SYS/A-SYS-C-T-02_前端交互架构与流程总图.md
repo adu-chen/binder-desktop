@@ -217,7 +217,7 @@ flowchart TD
 ```mermaid
 flowchart TD
   OP[打开 docx 类文件] --> KIND{原生 docx?}
-  KIND -- 是 --> CV[prv.preview → DOC 内部 LibreOffice→PDF 只读预览]
+  KIND -- 是 --> CV[PRV 原生 DocxPreview 只读预览]
   CV --> PV[预览面板只读呈现]
   PV --> MK{创建 b-docx 进行编辑?}
   MK -- 是 --> DR[doc.create_draft → *.draft.docx / BDocx]
@@ -230,7 +230,7 @@ flowchart TD
   CV -. 转换失败 .-> ER2[预览失败态 不空白]
 ```
 
-> 编辑链（Pandoc，子集化可改）与预览链（LibreOffice→PDF，以 LO 语料实测为准的只读预览）**完全分离**
+> 编辑链（Pandoc，子集化可改）与预览链（PRV 原生 DocxPreview 零 LibreOffice 只读呈现）**完全分离**
 > （BR-DOC-DATA-001）；原生 docx 不直接进入编辑区，b-docx 才进入 ED 编辑态。b-docx 来源包括
 > EditDraft、文件树新建和 Agent 创建。前端文件树不得只靠文件名猜测 docx 路由，必须消费
 > `ws.list_docs.is_bdocx`：`true` 进入 ED/DOC 编辑链，`false` 进入 PRV 只读预览链；`*.draft.docx`
@@ -495,3 +495,4 @@ status: mapped
 | 2026-08-07 | v1.25 | AG-MSG-RENDER-01：TERM-DE-003 DiffCard 归属语义由"对应 assistant 消息后方"细化为"按回合内事件时序内嵌于 assistant 消息流"（消息片段 TERM-AG-011 / BR-AG-UI-001） |
 | 2026-09-03 | v1.26 | AG-ADAPTIVE-RUNTIME-DESIGN-01：前端对话主链接入 ProposalBatch 多卡投影；按可独立裁决连续块组逐卡呈现与裁决；同文档结构化多卡收齐后一次 ED 前向事务、逐卡局部反向；修正 open_session 预览后禁用裁决的旧表述。 |
 | 2026-09-03 | v1.27 | AG-ADAPTIVE-RUNTIME-DESIGN-01：移除 Agent 1.0 前端骨架中的编辑/构建双模式和 active CBT 接管流程；SM-CBT-01 仅保留为 P2 路线资产；关闭自动记忆/知识/模板和工作流委托投影，仅保留用户显式项目记忆引用，并同步状态机总数口径。 |
+| 2026-11-06 | v1.28 | DOC-PRV-LO-REMOVAL-01：§4.4 原生 docx 预览流程图及说明同步更新——切除 LibreOffice，原生 docx 采用 PRV 原生 DocxPreview 零 LO 只读呈现。 |

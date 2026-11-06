@@ -23,12 +23,12 @@ export interface TreeNode {
   children?: TreeNode[];
 }
 
-/** 仅预览不可编辑的类型（APC §1：Excel/PPT 仅预览；2026-07-03 #1 补 csv/tsv——表格式只读预览，
- *  修复 csv 误入编辑态；2026-08-22 补 pdf——原生 PDF 是二进制，点击走 PRV 只读预览，杜绝 WS_NOT_UTF8 误当文本打开）。
- *  点击 → PRV 预览（xlsx/csv 走 TablePreview，pptx 走 PDF 转换；pdf 原生直出 asset 供 WKWebView 查看）。
- *  注：docx/doc 可编辑——经 DOC 编辑链（doc.open_for_edit/save_from_edit）打开进 TipTap，点击 → 编辑。
+/** 仅预览不可编辑的类型（APC §1：Excel/PPT 仅预览；旧版二进制 .doc/.ppt 声明不支持内置编辑并走预览提示；
+ *  2026-07-03 #1 补 csv/tsv——表格式只读预览，修复 csv 误入编辑态；
+ *  2026-08-22 补 pdf——原生 PDF 是二进制，点击走 PRV 只读预览，杜绝 WS_NOT_UTF8 误当文本打开）。
+ *  点击 → PRV 预览（xlsx/csv/tsv 走 TablePreview，docx/pptx 走前端原生预览，doc/ppt 走不支持提示；pdf 原生直出 asset）。
  *  导出供 FileTree 新建后按类型分流（WS-NEW-BUTTON-01，单一来源）。 */
-export const PREVIEW_ONLY = new Set(["xlsx", "xls", "pptx", "ppt", "csv", "tsv", "pdf"]);
+export const PREVIEW_ONLY = new Set(["xlsx", "xls", "pptx", "ppt", "doc", "csv", "tsv", "pdf"]);
 
 /** 音视频/图片类型（asset 协议预览）；可点击预览。 */
 const MEDIA_TYPES = new Set([
@@ -145,7 +145,7 @@ export function FileTreeNode({
   // docx 成熟流程：原生 docx 点击 → 只读预览（经"创建 b-docx"进编辑）；BDocx（草稿/文件树新建/Agent 创建）
   //   点击 → 直接编辑（与 md 一致）。Excel/PPT/CSV/媒体/图片恒只读预览。
   const dt = node.docType ?? "";
-  const isDocx = dt === "docx" || dt === "doc";
+  const isDocx = dt === "docx";
   const isEditableDocx = isDocx && (node.isBDocx || node.name.toLowerCase().includes(".draft."));
   const nativeDocx = isDocx && !isEditableDocx;
   const officePreview = PREVIEW_ONLY.has(dt) || nativeDocx;

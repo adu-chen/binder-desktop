@@ -369,21 +369,19 @@
 
 ---
 
-### PI-BE-08+FE-22　PRV 预览（prv.preview + 只读预览面板）　✅ G4 已实现（2026-06-23，cargo test 112 + tsc + vitest 58 + build + scoped audit 绿）
-- **承接**：A-PRV-I-P-01 §2 / A-PRV-M-T-01（BR-PRV-DATA-002 管线归属、只读硬边界）/ PRV-VIEW / DOC libreoffice_runtime / X-FORBID-004 / X-FORBID-007。接已就绪的 DOC 预览链。
-- **文件范围**：`prv/mod.rs`（render_preview：扩展名→PreviewKind→convert_to_pdf→PDF 字节，@GOV BR-PRV-DATA-002）、`lib.rs`（prv.preview 路由，字节回传）、`prvService`/`prvStore`/`PrvPanel`（字节→blob iframe 只读）、`FileTreeNode`（预览类型可点）、`FileTree`（onPreviewFile）、`Workbench`（center 预览/编辑切换）。
-- **实现要点**：点 docx/Excel/PPT → DOC 预览链出 PDF（LibreOffice），字节回传组 blob URL 以 iframe 只读呈现；不支持格式/LibreOffice 缺失/渲染失败各有明确态；只读无编辑（PRV 硬边界）；守界 X-FORBID-004。
-- **A 类债务**：大 PDF 字节走 JSON 数组（base64/流式优化延后）；音视频预览/导出/打印延后；切换 workspace 未自动关预览。
-- **验收**：点预览类型文件出 PDF（或无 LibreOffice 时明确失败态）；只读；vitest 58/cargo 112 全过；scoped 门禁无越界。
+### PI-BE-08+FE-22　PRV 预览（prv.preview + 只读预览面板）　✅ G4 已实现（2026-06-23 初版；2026-11-06 原生化收敛，切除 LibreOffice）
+- **承接**：A-PRV-I-P-01 §2 / A-PRV-M-T-01（BR-PRV-DATA-002 管线归属、只读硬边界）/ PRV-VIEW / X-FORBID-004 / X-FORBID-007。
+- **文件范围**：`prv/mod.rs`（render_preview 仅承接 PDF，其余原生渲染或不支持）、`PrvPanel`（原生 docx/pptx 预览、calamine 表格预览、PDF 预览、旧二进制格式提示与本地打开）、`FileTreeNode`（预览类型路由）。
+- **实现要点**：原生 docx/pptx 前端原生解析渲染，xlsx 经 calamine 结构化数据，PDF 原生加载；旧格式 .doc/.ppt 声明不支持并引导本地打开；彻底切除 LibreOffice；只读无编辑（PRV 硬边界）；守界 X-FORBID-004。
+- **验收**：点预览类型文件正常呈现；旧格式明确不支持态；只读；scoped 门禁无越界。
 
 ---
 
-### PI-BE-09+FE-23　PRV 导出 + 打印　✅ G4 已实现（2026-06-23，cargo build + tsc + vitest 58 + build + scoped audit 绿）
-- **承接**：A-PRV-I-P-01 §2（prv.export/print）/ BR-PRV-DATA-002 / PRV-VIEW / DOC pandoc/libreoffice / X-FORBID-004。
-- **文件范围**：`prv/mod.rs`（export：md/txt→docx、docx→md（pandoc）、office→pdf（libreoffice），@GOV BR-PRV-DATA-002）、`lib.rs`（prv.export 路由，落点守界）、`prvService`（exportDoc）、`PrvPanel`（打印当前预览 iframe.print）、`FileTree`（右键按源类型导出菜单）。
-- **实现要点**：导出落点=同目录同名换扩展（workspace 内守界）；前端右键 md→DOCX / docx→PDF·MD / xls·ppt→PDF，导出后刷新树+提示；打印用 iframe 系统打印对话框（前端 prv.print）。
-- **A 类债务**：音视频预览另起（需 asset 协议）；md→pdf（需 latex）未做；导出覆盖同名不二次确认；编辑器内打印未做。
-- **验收**：导出生成目标文件并刷新树（有 pandoc/libreoffice 时）；预览打印唤起；scoped 门禁无越界。
+### PI-BE-09+FE-23　PRV 导出 + 打印　✅ G4 已实现（2026-06-23 初版；2026-11-06 导出收敛）
+- **承接**：A-PRV-I-P-01 §2（prv.export/print）/ BR-PRV-DATA-002 / PRV-VIEW / DOC pandoc / X-FORBID-004。
+- **文件范围**：`prv/mod.rs`（export：仅支持 Pandoc md/txt→docx、docx→md，拒绝 PDF 及旧二进制格式，@GOV BR-PRV-DATA-002）、`prvService`（exportDoc）、`PrvToolbar` / `PrvPanel`（打印当前预览 window.print()）、`FileTree` / `Editor`（导出菜单）。
+- **实现要点**：导出落点=同目录同名换扩展（workspace 内守界）；导出 PDF 收敛至原生预览打印（系统打印转 PDF）；export 仅提供 md↔docx 互转；旧二进制格式显式拒绝。
+- **验收**：导出生成目标文件并刷新树；原生预览打印唤起；scoped 门禁无越界。
 
 ---
 
@@ -520,3 +518,4 @@ npm run governance:generate
 | 2026-07-03 | v1.2 | PI-FE-14（富文本 Markdown 往返）行为撤销（人类裁定 B，2026-07-03）：md 回归纯文本忠实编辑（同 txt，textToDoc/getText），tiptap-markdown 移除——实测其解析把中文段首缩进（4空格/Tab）渲染为代码块、序列化向正文注入转义反斜杠污染文件；对齐旧项目形态（md/txt 均纯文本，should_inject_block_ids_for_plain_text 同源实证）。md 富文本可视化如需求再起，按三态模型做显示态预览（不碰逻辑态） |
 | 2026-07-16 | v1.3 | 同步 PI-FE-04 文件树只读预览视觉优化：移除 `not_supported` 灰禁用语义，将只读预览改为可叠加 `preview_only` 模式标记，保留 open/dirty/pending 等会话状态的互斥视觉 |
 | 2026-07-18 | v1.4 | 人类新裁决启动 ED-MARKDOWN-RICH-ROUNDTRIP-01 / PI-ED-14，正式替代 v1.2 的 Markdown 纯文本实现结论：采用官方 TipTap Markdown Codec + 终态富文本 + 无静默丢失门禁；v1.2 的缩进/转义失败原因保留为回归 fixtures，不删除历史 |
+| 2026-11-06 | v1.5 | DOC-PRV-LO-REMOVAL-01：全面切除 LibreOffice；PI-BE-08 预览收敛为前端原生预览（DOCX/PPTX）、calamine 表格与原生 PDF，旧格式显式拒绝并引导本地打开；PI-BE-09 导出 PDF 收敛为原生打印，prv.export 纯化为 Pandoc md/docx 互转。 |

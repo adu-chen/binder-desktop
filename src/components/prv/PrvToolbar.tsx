@@ -6,11 +6,10 @@ import { isNativeDocxPreview } from "../../services/docService";
 type PreviewMode = "pdf" | "video" | "audio" | "image" | "table" | "pptx" | "docx";
 type ExportFormat = "pdf" | "docx" | "md";
 
-/** 预览工具栏的导出能力矩阵：按扩展名决定可导出目标（复用 prv.export；csv/tsv 后端未确认前不暴露）。 */
+/** 预览工具栏的导出能力矩阵：按扩展名决定可导出目标（复用 prv.export；PDF 导出已收敛至打印）。 */
 export function exportTargetsForPreview(path: string): ExportFormat[] {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  if (ext === "docx" || ext === "doc") return ["pdf", "md"];
-  if (ext === "xlsx" || ext === "xls" || ext === "pptx" || ext === "ppt") return ["pdf"];
+  if (ext === "docx") return ["md"];
   return [];
 }
 

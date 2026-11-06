@@ -396,10 +396,10 @@ export async function createDocxDraft(relPath: string): Promise<string> {
   return res.rel_path;
 }
 
-/** 是否 docx 文件（docx/doc）。 */
+/** 是否 docx 文件（仅原生 .docx，旧版二进制 .doc 声明不支持）。 */
 function isDocxFile(relPath: string): boolean {
   const ext = relPath.toLowerCase().split(".").pop() ?? "";
-  return ext === "docx" || ext === "doc";
+  return ext === "docx";
 }
 
 function isKnownBDocx(relPath: string): boolean {

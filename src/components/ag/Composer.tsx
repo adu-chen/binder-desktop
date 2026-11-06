@@ -201,8 +201,8 @@ function safeFocusEditor(editor: TipTapEditor) {
   }
 }
 
-// F7：@ 候选仅可读文档（md/markdown/docx/doc/html/txt/rtf），资源文件不进入引用候选。
-const READABLE_DOC_EXT = new Set(["md", "markdown", "docx", "doc", "html", "htm", "txt", "rtf"]);
+// F7：@ 候选仅可读文档（md/markdown/docx/html/txt/rtf），资源文件不进入引用候选。
+const READABLE_DOC_EXT = new Set(["md", "markdown", "docx", "html", "htm", "txt", "rtf"]);
 // ExternalContentRef（TERM-REF-005 / BR-SYS-DATA-007）：有可用只读解析路径（Web File API 纯文本）的扩展名。
 const EXTERNAL_READABLE_EXT = new Set(["md", "markdown", "txt", "html", "htm", "rtf"]);
 /** 外部文件内容注入上限（防御性截断；仅当前回合 data-only，不落盘/不转存）。 */

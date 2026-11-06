@@ -942,3 +942,4 @@ npx tsx -e "... openPptx ..."
 |---|---|---|
 | 2026-11-04 | v1.0 | 首版：LO 依赖专项审计——8 类职责、9 个 REQ 的影响矩阵、全量代码/资源/构建/测试/文档触点、当前健康度与证据冲突、原生替换能力缺口、A–E 方案取舍、目标架构、P0–P5 迁移路线、治理变更清单、验收语料与安全计划、风险与 D1–D9 决策门 |
 | 2026-11-06 | v1.1 | PRV 原生预览落地回填（`PRV-PPTX-NATIVE-PREVIEW-01` / `PRV-DOCX-NATIVE-PREVIEW-01`）：① `.pptx` 原生幻灯片只读预览（`PptxPreview` + `pptx-engine`，含 DrawingML 几何/渐变/表格/图表、旋转镜像修复与 CJK 字体别名回退栈）已落地并经桌面端验证通过；② 原生 `.docx`（`is_bdocx = false`）只读预览（`DocxPreview` + `docx-engine` + `docs-renderer` 100% 隐藏测量流 + 4 带通栏分页隔断 + 行级/表格行级切分）已落地并经桌面端手动验证通过，确立「原生 `.docx` 唯一走 `PRV` 零 LO 只读预览、`BDocx`（`is_bdocx = true`）直接走 `ED` 编辑」的终局双路径边界。 |
+| 2026-11-06 | v1.2 | LO 彻底切除与格式收敛落地回填（`DOC-PRV-LO-REMOVAL-01`）：① 彻底物理删除 LibreOffice.app（体积缩减 380MB）、libreoffice_runtime.rs、lo_worker.rs 以及相关打包/补丁脚本；② 导出 PDF 收敛至原生预览打印（系统打印转 PDF），prv.export 聚焦 Pandoc md/docx 双向互转，拒绝导出 PDF 及旧二进制格式；③ 明确声明旧二进制格式 .doc / .ppt 不受内置支持，引导本地默认应用打开；④ 阻断债务 BLOCK-REL-LO-001 彻底闭合。 |

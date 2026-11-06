@@ -1,6 +1,6 @@
 //! DOC-BUNDLED-RUNTIME-01 · DOC 转换工具的包内唯一解析与完整性校验。
 //!
-//! Pandoc、LibreOffice 只能从 Tauri resource_dir 中由 manifest 锁定的路径执行。这里刻意没有 PATH、
+//! Pandoc 与 FontPlan 只能从 Tauri resource_dir 中由 manifest 锁定的路径执行/读取。这里刻意没有 PATH、
 //! /Applications、当前工作目录或系统字体的回退逻辑：资源失效必须让转换明确失败，不能改变输出来源。
 
 use crate::ipc::IpcError;
@@ -23,7 +23,6 @@ static TEST_TOOL_RUNTIME: OnceLock<DocToolRuntime> = OnceLock::new();
 #[derive(Debug, Deserialize)]
 struct ToolManifest {
     pandoc: ToolSpec,
-    libreoffice: ToolSpec,
     font_plan: ToolSpec,
 }
 
@@ -38,7 +37,6 @@ struct ToolSpec {
 pub struct DocToolRuntime {
     resource_dir: PathBuf,
     pandoc: PathBuf,
-    soffice: PathBuf,
     font_plan: PathBuf,
 }
 
@@ -120,9 +118,9 @@ impl DocToolRuntime {
      * type:     GUARD
      * chain:    DOC-CONVERT
      * rules:    BR-DOC-DATA-001
-     * boundary: in=binderResourceDirAndToolManifest | out=verifiedBundledPandocAndLibreOffice(noPathOrSystemFallback)
+     * boundary: in=binderResourceDirAndToolManifest | out=verifiedBundledPandocAndFontPlan(noPathOrSystemFallback)
      */
-    /// 从 Tauri 的资源目录读取 manifest 并一次性校验两个工具；成功后才允许转换调用取得路径。
+    /// 从 Tauri 的资源目录读取 manifest 并一次性校验包内工具与资产；成功后才允许转换调用取得路径。
     pub fn from_resource_dir(resource_dir: &Path) -> Result<Self, IpcError> {
         let manifest_path = resource_dir.join("tools/manifest.json");
         let manifest_bytes = std::fs::read(&manifest_path)
@@ -130,22 +128,16 @@ impl DocToolRuntime {
         let manifest: ToolManifest = serde_json::from_slice(&manifest_bytes)
             .map_err(|e| invalid(format!("包内工具清单无效: {e}")))?;
         let pandoc = validate_tool(resource_dir, "Pandoc", &manifest.pandoc)?;
-        let soffice = validate_tool(resource_dir, "LibreOffice", &manifest.libreoffice)?;
         let font_plan = validate_resource_file(resource_dir, "FontPlan", &manifest.font_plan)?;
         Ok(Self {
             resource_dir: resource_dir.to_path_buf(),
             pandoc,
-            soffice,
             font_plan,
         })
     }
 
     pub fn pandoc_path(&self) -> &Path {
         &self.pandoc
-    }
-
-    pub fn soffice_path(&self) -> &Path {
-        &self.soffice
     }
 
     pub fn font_plan_path(&self) -> &Path {
@@ -157,7 +149,7 @@ impl DocToolRuntime {
     }
 }
 
-/// 在 Tauri setup 阶段静态校验包内工具。失败只禁用 DOC command，绝不阻断 Binder 启动，也不启动 soffice。
+/// 在 Tauri setup 阶段静态校验包内工具。失败只禁用 DOC command，绝不阻断 Binder 启动。
 pub fn initialize(app: &AppHandle) {
     let resource_dir = app
         .path()
@@ -203,10 +195,6 @@ pub fn pandoc_path() -> Result<&'static Path, IpcError> {
     Ok(runtime()?.pandoc_path())
 }
 
-pub fn soffice_path() -> Result<&'static Path, IpcError> {
-    Ok(runtime()?.soffice_path())
-}
-
 pub fn resource_dir() -> Result<&'static Path, IpcError> {
     Ok(runtime()?.resource_dir())
 }
@@ -232,7 +220,6 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources");
         let runtime = DocToolRuntime::from_resource_dir(&root).expect("包内工具必须完整可校验");
         assert!(runtime.pandoc_path().starts_with(&root));
-        assert!(runtime.soffice_path().starts_with(&root));
         assert!(runtime.font_plan_path().starts_with(&root));
     }
 

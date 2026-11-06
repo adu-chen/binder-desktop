@@ -11,7 +11,7 @@ fn doc_type_of(rel_path: &str) -> String {
 }
 
 fn is_docx_rel_path(rel_path: &str) -> bool {
-    matches!(doc_type_of(rel_path).as_str(), "docx" | "doc")
+    doc_type_of(rel_path) == "docx"
 }
 
 /// 路由 `doc.create_draft`（旧版成熟流程）：原生 docx → 同目录草稿副本 `{stem}.draft.{ext}`（守界
@@ -22,6 +22,14 @@ pub(crate) fn route_create_draft(
     state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    if !is_docx_rel_path(&rel_path) {
+        return Err(IpcError::new(
+            "DOC_UNSUPPORTED_LEGACY_FORMAT",
+            "旧版二进制格式不支持创建编辑草稿，请先转换为 .docx",
+            false,
+            false,
+        ));
+    }
     let p = std::path::Path::new(&rel_path);
     let stem = p
         .file_stem()

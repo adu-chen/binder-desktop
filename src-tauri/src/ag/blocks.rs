@@ -410,7 +410,7 @@ fn doc_type_of_rel(rel_path: &str) -> String {
 }
 
 fn is_docx_rel_path(rel_path: &str) -> bool {
-    matches!(doc_type_of_rel(rel_path).as_str(), "docx" | "doc")
+    doc_type_of_rel(rel_path) == "docx"
 }
 
 fn editable_kind(rel_path: &str, content_is_html: bool) -> String {

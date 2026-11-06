@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 发布前硬门：只校验 Binder 资源目录内已锁定的二进制，绝不通过 PATH 或 /Applications 探测系统工具。
+# 发布前硬门：只校验 Binder 资源目录内已锁定的二进制与字体计划，绝不通过 PATH 或 /Applications 探测系统工具。
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 RESOURCE_DIR="$PROJECT_DIR/src-tauri/resources"
@@ -26,7 +26,16 @@ verify_tool() {
     *) echo "Bundled $tool version mismatch: $actual_version" >&2; exit 1 ;;
   esac
 }
+verify_resource() {
+  local resource="$1"
+  local file_path expected_sha actual_sha
+  file_path="$RESOURCE_DIR/$(json_value "$resource" path)"
+  expected_sha="$(json_value "$resource" sha256)"
+  [ -f "$file_path" ] || { echo "Missing bundled $resource: $file_path" >&2; exit 1; }
+  actual_sha="$(shasum -a 256 "$file_path" | awk '{print $1}')"
+  [ "$actual_sha" = "$expected_sha" ] || { echo "Bundled $resource SHA-256 mismatch" >&2; exit 1; }
+}
 
 verify_tool pandoc
-verify_tool libreoffice
+verify_resource font_plan
 echo "Bundled DOC tools verified from $RESOURCE_DIR"

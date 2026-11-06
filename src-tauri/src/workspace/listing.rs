@@ -85,7 +85,7 @@ fn write_bdocx_manifest(root: &Path, manifest: &BDocxManifest) -> Result<(), Ipc
 }
 
 fn is_docx_doc_type(doc_type: &str) -> bool {
-    matches!(doc_type, "docx" | "doc")
+    doc_type == "docx"
 }
 
 fn is_draft_bdocx_rel(rel_path: &str, doc_type: &str) -> bool {

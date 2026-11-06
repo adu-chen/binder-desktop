@@ -18,18 +18,18 @@
 产品概述(REQ-CORE-004/009) + v1 范围冻结 → 本文(REQ-PRV-*) → REQ_MAP → PRV L2 规则(SSOT) → 代码(@GOV)
 ```
 
-PRV 是**预览与输出模块**：承载多格式只读预览（docx 以 LO 语料实测为准、Excel/PPT、音视频）与打印/导出
+PRV 是**预览与输出模块**：承载多格式只读预览（原生 DOCX/PPTX 前端原生引擎、Excel/表格 calamine 结构化解析、音视频系统解码）与打印/导出
 （APC §4.1）。v1 冻结边界（2026-06-09 人类确认）：**音视频预览纳入 v1；Excel/PPT 仅预览 +
-打印/导出，确认不做编辑**。PRV 依赖 WS（文件边界）并消费 DOC 预览转换。取材台账 §4.7。
+打印/导出，确认不做编辑；全面剥离 LibreOffice 依赖，导出 PDF 收敛至原生打印**。PRV 依赖 WS（文件边界）。取材台账 §4.7。
 
 ## §2 模块定位与职责
 
 | # | 职责 | 锚定 |
 |---|---|---|
-| P-J1 | docx 语料实测只读预览：消费 DOC 预览链（LibreOffice→PDF）只读呈现 | REQ-CORE-004、A-DOC-M-T-01 |
-| P-J2 | Excel / PPT 预览：只读预览，**无编辑入口** | REQ-CORE-004、v1 冻结 |
+| P-J1 | 原生 docx 只读预览：前端原生分页引擎（DocxPreview）只读呈现，零 LibreOffice 调用 | REQ-CORE-004、A-DOC-M-T-01 |
+| P-J2 | Excel / PPT 预览：前端原生 PPTX 预览与表格式只读预览，**无编辑入口** | REQ-CORE-004、v1 冻结 |
 | P-J3 | 音视频预览：workspace 内音视频资源的播放预览 | v1 冻结（纳入） |
-| P-J4 | 打印与导出：预览内容的打印输出与格式导出 | REQ-CORE-004 |
+| P-J4 | 打印与导出：预览内容原生打印输出（`window.print`）与 Pandoc 文档导出（md↔docx） | REQ-CORE-004 |
 | P-J5 | 离线可用：预览/打印/导出不依赖在线 | REQ-CORE-009 |
 
 > 边界澄清：**预览与编辑完全分离（2026-11-06 人类终局架构确认）**：
@@ -39,10 +39,9 @@ PRV 是**预览与输出模块**：承载多格式只读预览（docx 以 LO 语
 
 ## §3 能力范围（PRV v1）
 
-**IN**：docx 以 LO 语料实测为准的只读预览（PDF 呈现）；Excel/PPT 只读预览；音视频播放预览；打印输出；导出
-（格式清单 G2 定）；以上全部离线可用。
+**IN**：原生 DOCX 前端原生分页只读预览；PPTX 前端原生只读预览；Excel/表格只读预览；音视频播放预览；打印输出；Pandoc 格式导出（md↔docx）；以上全部离线可用。
 
-**OUT**：任何编辑能力（Markdown、HTML 与 BDocx 编辑副本归 ED；原生 DOCX、Excel/PPT 无编辑入口）；docx 预览转换（DOC）；
+**OUT**：任何编辑能力（Markdown、HTML 与 BDocx 编辑副本归 ED；原生 DOCX、Excel/PPT 无编辑入口）；旧版二进制格式（.doc/.ppt，声明不支持并引导「本地打开」）；
 格式转换管线（DOC，归属边界 PRV-01 联合）；文件 I/O（经 WS）。
 
 ## §4 代表性流程（契约级，APC §7）
@@ -51,8 +50,8 @@ PRV 是**预览与输出模块**：承载多格式只读预览（docx 以 LO 语
 
 | step | actor | input | action | output | next | exception |
 |---|---|---|---|---|---|---|
-| 1 | 用户 | 选定 workspace 内文件 | PRV 按格式路由预览管线（docx 经 DOC→PDF；Excel/PPT/音视频按 PRV-01 归属管线） | 只读预览呈现 | 2 | 转换/解码失败→明确失败态呈现，不静默空白 |
-| 2 | 用户 | 打印/导出意图 | PRV 执行打印输出/导出 | 打印任务/导出文件 | 终态 | 导出目标在 workspace 内（越界拒绝）；失败回统一错误形状 |
+| 1 | 用户 | 选定 workspace 内文件 | PRV 按格式路由预览管线（原生 docx/pptx 走前端原生引擎；xlsx/csv/tsv 走表格预览；媒体直出；.doc/.ppt 显式提示不支持） | 只读预览呈现 | 2 | 转换/解码/不支持→明确失败/提示态呈现，不静默空白 |
+| 2 | 用户 | 打印/导出意图 | PRV 执行打印输出/导出（PDF 收敛至打印） | 打印任务/导出文件 | 终态 | 导出目标在 workspace 内（越界拒绝）；失败回统一错误形状 |
 
 > Excel/PPT 预览呈现中**不提供任何编辑交互**（v1 冻结验收：无编辑入口）。
 
@@ -60,13 +59,13 @@ PRV 是**预览与输出模块**：承载多格式只读预览（docx 以 LO 语
 
 <!-- REQ
 req_id: REQ-PRV-001
-title: docx 语料实测只读预览
+title: 原生 docx 只读预览（零 LibreOffice）
 owner_module: PRV
 status: active
-summary: 消费 DOC 预览链（LibreOffice→PDF）对原生 docx 做以 LO 语料实测为准的只读预览；用户或 Agent 的编辑请求不在预览链内执行，而是另行创建 BDocx 编辑副本 Proposal；工具无效、启动、字体覆盖或转换失败均呈现明确失败态
+summary: 原生 docx 由前端原生分页渲染引擎（DocxPreview）只读呈现，零 LibreOffice 调用；用户编辑意图通过「创建草稿进行编辑」创建并切入 BDocx 编辑副本；解析失败呈现明确失败态
 source_doc: REQ-CORE-004、A-DOC-M-T-01（BR-DOC-DATA-001 双链分离、REQ-DOC-004）
-acceptance: 原生 DOCX 可按 LO 语料实测结果只读预览、读取和分析，且没有直接编辑/保存入口；编辑请求只离开预览链并以新副本 Proposal 表达；预览与 BDocx 编辑链无功能黏连；工具无效、启动、字体覆盖和转换失败态明确
-open_issues: 预览缓存与刷新策略归 PRV G2
+acceptance: 原生 DOCX 直接进入原生只读预览，零 LibreOffice 调用且不修改原文件；提供「创建草稿进行编辑」入口；预览与 BDocx 编辑链无功能黏连；失败态明确
+open_issues: 无
 -->
 
 <!-- REQ
@@ -146,3 +145,4 @@ open_issues: 无
 | 2026-07-21 | v1.1 | 审计修正：REQ-PRV-001 的“全保真”改为以 LO 语料实测为准的只读预览目标，明确不构成对任意 Office 文档的无条件承诺；DOC 工具、启动、字体覆盖和转换故障均须显式呈现。 |
 | 2026-08-13 | v1.2 | AG-1.0-R3-REQUIREMENTS-01：原生 DOCX 固定为只读预览/分析，编辑请求离开预览链并创建 BDocx 编辑副本；修正原生 DOCX 可编辑的遗留表述。 |
 | 2026-11-06 | v1.3 | PRV-DOCX-NATIVE-PREVIEW-01 / PRV-PPTX-NATIVE-PREVIEW-01：按人类确认的终局双路径边界更新 §2 边界澄清——原生 `.docx`（`is_bdocx = false`）点击进入 `PRV` 原生分页只读预览（`DocxPreview`，零 LibreOffice 调用，全产品唯一原生 DOCX 预览场景），通过 `[创建草稿进行编辑]` 转入 `BDocx`；`BDocx`（`is_bdocx = true`）点击直接进入 `ED` 编辑；`.pptx` 采用 `PRV` 原生幻灯片只读预览（`PptxPreview`）。 |
+| 2026-11-06 | v1.4 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖；旧版二进制格式（.doc/.ppt）声明不支持，导出 PDF 收敛至原生打印。 |

@@ -78,8 +78,7 @@ terminal_states: Idle
 
 ## §4 不独立建机的转换链（豁免说明，APC §6）
 
-- **预览链转换**（docx→PDF，LibreOffice）：单次无状态转换调用（请求→成功/失败），无多步状态化
-  生命周期与跨模块状态耦合，按 APC §6 豁免不建机；失败回统一错误形状由 PRV 呈现失败态
+- **预览链转换**：原生预览（DOCX/PPTX/XLSX）走前端原生与 Rust calamine 表格直出，已彻底剥离 LibreOffice 依赖；为单次无状态调用，按 APC §6 豁免不建机；失败回统一错误形状由 PRV 呈现失败态
   （BR-DOC-DATA-001 约束其分离性）。若后续暴露排队/增量转换等状态化需求，再补机登记。
 
 ## §5 测试与验收（强制转移测试矩阵，APC §6/§10）
@@ -123,3 +122,4 @@ terminal_states: Idle
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
 | 2026-06-11 | v1.0 | 初版（DOC G2 状态机件）：定义 SM-DOC-01 docx 开/存机（Idle/OpenConverting/Ready/SaveConverting/OpenError/SaveError，含 APC §6 全部必备字段；失败不破坏原文件、无半成品、可重试）；DOC↔ED 装载与 DOC↔WS 落盘 X-INTER-001 转移契约；预览链单次无状态调用豁免说明；满足 X-SEQ-003；测试矩阵与债务（并发/取消/豁免复核条件） |
+| 2026-11-06 | v1.1 | DOC-PRV-LO-REMOVAL-01：剥离 LibreOffice 依赖，预览全面收敛至前端原生渲染器与 Rust calamine 表格，豁免条款同步刷新。 |

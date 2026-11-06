@@ -145,7 +145,7 @@ BR-ED-DATA-003 已有的纯呈现分页缝，可用于选择、前后翻页和�
 改变保存结果。
 
 导出不属于编辑命令：工具栏只向 PRV 已支持的 `prv.export` 发起当前已保存源文件的格式转换。文本和
-Markdown 可导出 DOCX；BDocx 可导出 PDF 或 Markdown；无支持组合时不展示入口。**编辑态不提供打印**；
+Markdown 可导出 DOCX；BDocx 可导出 Markdown；导出 PDF 收敛至原生预览打印（系统打印转 PDF）；无支持组合时不展示入口。**编辑态不提供打印**；
 打印只在 PRV 只读预览成功后触发，避免把编辑应用壳、未保存内容或未收敛分页作为打印产物。
 
 ### §3.2 文档工具增强与对象上下文（ED-DOCUMENT-TOOL-ENRICHMENT-01）
@@ -784,7 +784,7 @@ status: mapped
   **必需子集**（标题 H1-H6 / 段落对齐 / 粗斜下 / 有序无序列表 / 基础表格 / 嵌入图片，实证复现率
   ≥95%）为编辑模型承诺承载；**部分支持**（文本颜色 / 字体 / 字号，Pandoc+Lua 实证 30–50%）尽力
   保留并对用户明示；**明确不处理**（页眉页脚 / 文本框 / SmartArt / VBA 宏 / 复杂样式继承链 /
-  合并单元格等复杂表格格式）。完整往返保真由 PRV 预览（LibreOffice→PDF 全保真）补偿查看需求。
+  合并单元格等复杂表格格式）。完整往返保真由 PRV 预览（原生预览方案）补偿查看需求。
   转换管线归 DOC（DOC L2 为该子集契约的执行 SSOT，本文为编辑模型侧承载声明）。
   嵌入图片在 `BDOCX-IMAGE-MEDIA-FOUNDATION-01` 已完成资源、alt、宽高与重开证据：TipTap Image 节点
   同时保留稳定媒体身份，并把 Pandoc 的 px/in/cm/mm/pt/pc 长度按 96dpi 规范为 width/height px 属性；
@@ -915,3 +915,4 @@ status: mapped
 | 2026-08-06 | v1.60 | ED-FONT-LOCAL-LIBRARY-01 锁死缺陷修复：fontService.listLocalFonts 移除 attempted 永久锁死——dev 启动期 Rust backend 未就绪的瞬时 IPC 失败只影响当次调用，下次调用自动重试；仅成功结果进入 cachedFamilies 缓存（此前一次失败后本会话永远回退常用子集，表现为"本地字体突然消失"）。观测定位：Rust CoreText 枚举 212 族、document.fonts.check 全通过，唯一失败点即该锁死。 |
 | 2026-07-30 | v1.49 | AG-RICH-BLOCK-STRUCTURED-EDIT-01：活动富文档块投影直接来自 ProseMirror 层级节点；容器/原子块只读，内容子块独立写；BlockOperation 批原子应用及 fingerprint 冲突安全的 exact node 回滚取代 HTML 字符串替换。 |
 | 2026-08-13 | v1.64 | DIFF-STATE-COMPASS-01：BR-ED-STATE-001 与 REQ-ED-010 映射 BR-CORE-STATE-001/003；已有或 pending 后打开迁移的同一 payload 都经受控预览进入 LogicalState、显示绿色增量并保留卡片裁决。 |
+| 2026-11-06 | v1.65 | DOC-PRV-LO-REMOVAL-01：LibreOffice 彻底切除；§3.1 导出菜单收敛——BDocx 移除直接导出 PDF 选项，PDF 输出收敛至原生预览打印（系统打印转 PDF）；§11.1 更新查看补偿为 PRV 原生预览方案。 |

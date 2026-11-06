@@ -17,7 +17,7 @@
 ```
 A-SYS-I-P-02（骨架）→ 本文（DOC 转换 command）→ 实现 + @GOV(追溯 A-DOC-M-T-01)
 编辑链：ed.open_session(docx) → doc.open_for_edit → 编辑模型；save → doc.save_from_edit → docx → ws 落盘
-预览链：PRV `prv.preview` → DOC 内部预览转换能力 → PDF（与编辑链完全分离，BR-DOC-DATA-001）
+预览与导出链：原生 DOCX/PPTX/XLSX/PDF 走前端原生与 Rust calamine 表格预览（零 LibreOffice）；导出经 prv.export 调用 Pandoc 执行 md↔docx 互转，PDF 导出收敛至原生打印（window.print）
 ```
 
 X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command，其他模块无二进制转换入口。
@@ -52,14 +52,15 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 > 本地拖入图片的绝对路径只作为本次系统授权输入。持久文档只保存受控项目相对 sourcePath、SHA-256
 > 与稳定 mediaRef；重复内容复用既有导入资产，撤销文档插入不回收项目资产。
 
-## §3 预览链转换（PRV-VIEW 消费 / BR-DOC-DATA-001）
+## §3 预览与导出链（PRV-VIEW 消费 / BR-DOC-DATA-002）
 
-| 能力（非公开 IPC command） | 参数（语义） | 结果 | 特有错误 | 归属 |
+| 能力 / 命令 | 参数（语义） | 结果 | 特有错误 | 归属 |
 |---|---|---|---|---|
-| DOC 预览转换能力（仅由 `prv.preview` 消费） | DocRef（docx / Excel / PPT）、格式 | 以 LO 语料实测为准的只读 PDF | 当前错误维持既有语义；PI-DOC-03 完成后细分为 `DOC_TOOL_INVALID`（工具不可用）、`DOC_PREVIEW_START_FAILED`（headless 未启动）、`DOC_FONT_COVERAGE_MISSING`（包内字体无覆盖）、`DOC_PREVIEW_FAIL`（转换失败），PRV 呈现明确失败态 | LibreOffice 预览链；Excel/PPT 归 DOC 预览链扩展（A-PRV-M-T-01 §2 决策） |
+| 原生预览能力（前端原生 + Rust calamine） | DocRef（docx / pptx / xlsx / xls / pdf） | 只读渲染（前端 DOM 纸张 / 幻灯片画布 / 表格组件） | `PRV_UNSUPPORTED`（旧版二进制 .doc/.ppt 声明不支持并引导「本地打开」） | 前端原生预览引擎 + `prv.table_data` |
+| `prv.export`（Pandoc 导出） | 源路径、目标格式（`md` ↔ `docx`） | 导出文件落地在 workspace 内 | `PRV_EXPORT_UNSUPPORTED`（PDF 导出已收敛至打印；旧版二进制格式不支持直接导出） | Pandoc 导出链 |
 
-> 预览链与编辑链**完全分离**：`prv.preview` 所消费的转换能力失败不影响编辑链，反之亦然（BR-DOC-DATA-001）；
-> 音视频不经 DOC（PRV 系统解码，A-PRV-M-T-01 §2）。预览为单次无状态转换（SM-DOC-01 §4 豁免）。
+> 预览链与编辑链**完全分离**：原生预览与导出失败不影响编辑链，反之亦然（BR-DOC-DATA-001）；
+> 音视频不经 DOC（PRV 系统解码，A-PRV-M-T-01 §2）。预览为单次无状态呈现。
 
 ## §4 跨模块对接小结（仅索引）
 
@@ -67,26 +68,22 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 |---|---|---|
 | docx 装载/重启恢复 | `ed.open_session(docx)` → `doc.open_for_edit`；持久镜像 → `doc.restore_edit_media` → ED 装载 | A-ED-I-P-01 §2 / SM-DOC-01 §3 |
 | docx 落盘 | `doc.save_from_edit`（HTML→docx）→ WS 保存机 baseline guard + 原子落盘 | A-WS-I-P-01 §3 / SM-DOC-01 §3 |
-| 预览 | PRV `prv.preview` → DOC 内部预览转换能力 → PDF | A-PRV-M-T-01 §2 |
+| 原生预览 | PRV 前端渲染（DOCX / PPTX / 媒体）+ `prv.table_data`（表格） | A-PRV-M-T-01 §2 |
+| 导出 | PRV `prv.export` → Pandoc 执行 md↔docx 互转（PDF 收敛至打印） | A-PRV-M-T-01 §3 |
 
 ## §5 测试与验收
 
 - `doc.open_for_edit` 成功装载 + 子集告知、失败 OpenError 会话不建立；`doc.save_from_edit` 往返
   必需子集保真、文本颜色/单元格纯色底纹/嵌入图片的 OOXML 与重开 HTML 语义一致；图片缓存重启
   恢复、资源缺失、越界引用、Pandoc 资源警告、图片计数下降、文档流顺序和删除结果均有定向测试；
-  `data-display` 丢失有明确排除断言；转换失败时原文件不变；双链分离（`prv.preview` 的内部预览转换失败不影响编辑链，静态+联调）；
+  `data-display` 丢失有明确排除断言；转换失败时原文件不变；双链分离；
   X-SEQ-004（除 DOC 外无二进制转换入口，静态可查）；blockId 兜底注入；与 ED/WS/PRV G5 联调。
 
 ## §6 债务与盲区
 
-- Pandoc/LibreOffice 只能从 Binder resource_dir 的 manifest 受控资源解析；系统工具永不参与候选或兜底。
-- Pandoc arm64 版本、Lua 过滤器与打包清单已锁定；x86_64 与发布 CI 待补。LibreOffice 源码级 GlyphFallback
-  修复、稳定构建、签名与公证仍受 BLOCK-REL-LO-001 阻断。
-- DOC-PLAT-001（macOS 最低版本、arm64/x86_64 矩阵）仅登记暂缓，本轮不以宿主工具或宿主字体回退解决。
-- LO 专项先消除启动期 GUI 与 headless SIGABRT，再通过 CoreText 注册包内字体和 GlyphFallback 源码策略实现
-  确定性回退；宿主字体仅可用于开发诊断。
-- data-block-id 往返保留度实测（DOC-02）→ 不达启用重建锚降级（回写本文与 ED）。
-- Excel/PPT 经 LibreOffice 的保真度与大文件表现实测（PRV G2 联合，不达另议管线）。
+- Pandoc 只能从 Binder resource_dir 的 manifest 受控资源解析；系统工具永不参与候选或兜底。
+- LibreOffice 依赖已彻底剥离，解除 BLOCK-REL-LO-001 阻断。
+- 旧版二进制格式（.doc / .ppt）明确不支持，不进入 DOC 转换链。
 - 当前告知形态为 ED 状态栏的“样式提示：N”，完整告知通过 `title`/无障碍标签可读；弹层或报告面板仍可作为后续产品增强。
 
 ## 变更记录
@@ -108,4 +105,5 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 | 2026-07-29 | v1.12 | BDOCX-IMAGE-AGENT-EDIT-01：新增项目图片内部物化契约与来源/hash 草稿重建；明确稳定 mediaRef、越界/格式/magic/哈希错误和项目源文件保护。 |
 | 2026-07-29 | v1.13 | BDOCX-IMAGE-ADVANCED-AGENT-OPS-01：`save_from_edit` 图片门禁从计数扩展为实例数、媒体内容与顺序、`wp:extent` 及独立图片段落 `w:jc` 核验；失败继续保持原 DOCX 不变。 |
 | 2026-07-29 | v1.14 | BDOCX-IMAGE-COMPOSITE-IMPORT-01：新增 `doc.import_project_image`，锁定受控根复用/原子复制、格式 magic、大小、SHA-256、去重、源文件保护和 baseline 媒体物化。 |
+| 2026-11-06 | v1.15 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖，PRV 预览收敛至前端原生（DOCX/PPTX）与 Rust calamine 表格，导出 PDF 收敛至打印，声明旧版 .doc/.ppt 不支持。 |
 | 2026-07-30 | v1.15 | BDOCX-IMAGE-COMPOSITE-IMPORT-01 人工入口闭合：`doc.import_project_image` 同时接受系统绝对路径、项目文件树规范相对路径或剪贴板 PNG/JPEG data URL；所有来源统一做大小、magic、哈希、去重和原子复制。 |
