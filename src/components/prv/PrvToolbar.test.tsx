@@ -1,9 +1,11 @@
 /** @vitest-environment jsdom */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import JSZip from "../../../.p1-spike/node_modules/jszip";
 import { buildBlankDocx } from "../../../.p1-spike/vendor/docx-engine/src/index";
 import { PrvToolbar, exportTargetsForPreview } from "./PrvToolbar";
+import { PrvPanel } from "./PrvPanel";
+import * as prvService from "../../services/prvService";
 import { PptxPreview } from "./PptxPreview";
 import { createBlankPptx, isPptxFile, openPptxForPreview } from "./pptxEngineBridge";
 import { DocxPreview } from "./DocxPreview";
@@ -370,5 +372,78 @@ describe("PptxPreview · 前端原生只读预览（方案A：左侧缩略图 + 
       expect(screen.getByText(/预览失败：/)).toBeTruthy();
     });
     expect(corruptDocxStatusSpy).toHaveBeenCalledWith("error", expect.any(String));
+  });
+});
+
+// covers: BR-PRV-DATA-001, BR-PRV-DATA-002
+describe("PrvPanel · 图片、音视频与文档预览分流（PRV-VIEW）", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("图片格式（png/jpg/webp/svg等）走 mediaSrc 授权并挂载 img.prv-image", async () => {
+    const mediaSpy = vi.spyOn(prvService, "mediaSrc").mockResolvedValue("asset://localhost/ws/photo.png");
+    const previewSpy = vi.spyOn(prvService, "previewDoc");
+
+    const { container } = render(<PrvPanel path="images/photo.png" />);
+    await waitFor(() => {
+      const img = container.querySelector("img.prv-image") as HTMLImageElement;
+      expect(img).toBeTruthy();
+      expect(img.getAttribute("src")).toBe("asset://localhost/ws/photo.png");
+    });
+    expect(mediaSpy).toHaveBeenCalledWith("images/photo.png");
+    expect(previewSpy).not.toHaveBeenCalled();
+  });
+
+  it("视频格式（mp4/mov/webm等）走 mediaSrc 授权并挂载 video.prv-media", async () => {
+    const mediaSpy = vi.spyOn(prvService, "mediaSrc").mockResolvedValue("asset://localhost/ws/clip.mp4");
+    const previewSpy = vi.spyOn(prvService, "previewDoc");
+
+    const { container } = render(<PrvPanel path="media/clip.mp4" />);
+    await waitFor(() => {
+      const video = container.querySelector("video.prv-media") as HTMLVideoElement;
+      expect(video).toBeTruthy();
+      expect(video.getAttribute("src")).toBe("asset://localhost/ws/clip.mp4");
+    });
+    expect(mediaSpy).toHaveBeenCalledWith("media/clip.mp4");
+    expect(previewSpy).not.toHaveBeenCalled();
+  });
+
+  it("音频格式（mp3/wav/flac等）走 mediaSrc 授权并挂载 audio.prv-audio", async () => {
+    const mediaSpy = vi.spyOn(prvService, "mediaSrc").mockResolvedValue("asset://localhost/ws/song.mp3");
+    const previewSpy = vi.spyOn(prvService, "previewDoc");
+
+    const { container } = render(<PrvPanel path="audio/song.mp3" />);
+    await waitFor(() => {
+      const audio = container.querySelector("audio.prv-audio") as HTMLAudioElement;
+      expect(audio).toBeTruthy();
+      expect(audio.getAttribute("src")).toBe("asset://localhost/ws/song.mp3");
+    });
+    expect(mediaSpy).toHaveBeenCalledWith("audio/song.mp3");
+    expect(previewSpy).not.toHaveBeenCalled();
+  });
+
+  it("PDF 格式走 previewDoc 预览入口并挂载 iframe.prv-frame", async () => {
+    const previewSpy = vi.spyOn(prvService, "previewDoc").mockResolvedValue("asset://localhost/ws/doc.pdf");
+    const mediaSpy = vi.spyOn(prvService, "mediaSrc");
+
+    const { container } = render(<PrvPanel path="docs/doc.pdf" />);
+    await waitFor(() => {
+      const iframe = container.querySelector("iframe.prv-frame") as HTMLIFrameElement;
+      expect(iframe).toBeTruthy();
+      expect(iframe.getAttribute("src")).toBe("asset://localhost/ws/doc.pdf");
+    });
+    expect(previewSpy).toHaveBeenCalledWith("docs/doc.pdf");
+    expect(mediaSpy).not.toHaveBeenCalled();
+  });
+
+  it("旧版二进制 .doc / .ppt 格式直接进入不支持提示态，不发起加载", async () => {
+    const previewSpy = vi.spyOn(prvService, "previewDoc");
+    const mediaSpy = vi.spyOn(prvService, "mediaSrc");
+
+    const { container } = render(<PrvPanel path="legacy.doc" />);
+    expect(container.textContent).toContain("不支持内置预览旧版二进制格式（.doc）");
+    expect(previewSpy).not.toHaveBeenCalled();
+    expect(mediaSpy).not.toHaveBeenCalled();
   });
 });

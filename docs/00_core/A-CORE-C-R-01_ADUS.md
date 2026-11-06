@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-11-06T17:22:11.769Z -->
+<!-- 最后生成时间：2026-11-06T17:44:31.316Z -->
 
 ### 模块编码表
 
@@ -1096,7 +1096,7 @@
 
 | codes                                                                    | type  | rules                            | 文件                                 | 行号 | consumer_chains |
 | ------------------------------------------------------------------------ | ----- | -------------------------------- | ---------------------------------- | -- | --------------- |
-| BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003                                   | GUARD | BR-PRV-DATA-001                  | src/components/prv/PrvPanel.tsx    | 47 | -               |
+| BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003                                   | GUARD | BR-PRV-DATA-001                  | src/components/prv/PrvPanel.tsx    | 41 | -               |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB    | BR-PRV-DATA-001, BR-PRV-DATA-002 | src/components/prv/PrvToolbar.tsx  | 22 | -               |
 | BR-PRV-DATA-002-IO-PRV-PRV-VIEW-004                                      | IO    | BR-PRV-DATA-002                  | src-tauri/src/doc/table_preview.rs | 48 | -               |
 | BR-PRV-DATA-002-IO-PRV-PRV-VIEW-001                                      | IO    | BR-PRV-DATA-002                  | src-tauri/src/prv/mod.rs           | 19 | -               |
@@ -2100,7 +2100,7 @@
 
 | codes                                                                    | type  | chain    | 文件                                | 行号 |
 | ------------------------------------------------------------------------ | ----- | -------- | --------------------------------- | -- |
-| BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003                                   | GUARD | PRV-VIEW | src/components/prv/PrvPanel.tsx   | 47 |
+| BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003                                   | GUARD | PRV-VIEW | src/components/prv/PrvPanel.tsx   | 41 |
 | BR-PRV-DATA-001-RB-PRV-PRV-VIEW-004, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-004 | RB    | PRV-VIEW | src/components/prv/PrvToolbar.tsx | 22 |
 
 #### BR-PRV-DATA-002
@@ -2977,7 +2977,7 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 26；Rust 内联测试文件 84；Rust 集成测试文件 2；测试用例约 1207。
+动态发现：前端测试文件 26；Rust 内联测试文件 84；Rust 集成测试文件 2；测试用例约 1212。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
@@ -2989,7 +2989,7 @@
 | AG | critical | 43 | 540 | component:2, integration:1, service:1, state:1, unit:38 | 3/3 → 3 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
 | DOC | critical | 14 | 87 | service:1, unit:13 | 1/1 → 1 |
-| PRV | high | 4 | 24 | component:1, service:1, unit:2 | 2/2 → 2 |
+| PRV | high | 4 | 29 | component:1, service:1, unit:2 | 2/2 → 2 |
 | REF | high | 9 | 193 | component:1, service:2, unit:6 | 1/1 → 1 |
 | AST | high | 3 | 8 | unit:3 | 0/0 → 0 |
 | KB | high | 2 | 5 | unit:2 | 0/0 → 0 |

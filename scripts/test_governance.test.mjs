@@ -225,7 +225,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.PRV.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(19);
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(24); // PRV-MEDIA-PREVIEW-RESTORE-01：PrvToolbar.test.tsx +5（PrvPanel 图片/音视频/PDF/旧格式分流装配断言，19→24）
     expect(inventory.assets.every((asset) => asset.owner && asset.layer !== 'unclassified')).toBe(true);
     expect(auditTestGovernance(DEFAULT_ROOT, registry, inventory).status).toBe('passed');
   }, 10_000);

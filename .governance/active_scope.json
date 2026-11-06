@@ -5,6 +5,34 @@
   "title": "Agent 闭合审计修复",
   "status": "BLOCKED",
   "confirmation": "YES",
+  "prv_media_preview_restore_work_package": {
+    "id": "PRV-MEDIA-PREVIEW-RESTORE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "READY",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-11-06 人类指示：「按方案修复」",
+    "issue_trace": ".governance/issues/PRV-MEDIA-PREVIEW-RESTORE-01.md",
+    "allowed_files": [
+      "src/components/prv/PrvPanel.tsx",
+      "src/components/prv/PrvToolbar.test.tsx",
+      ".governance/issues/PRV-MEDIA-PREVIEW-RESTORE-01.md",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "图片（png/jpg/webp/svg等）、音频（mp3/wav等）、视频（mp4/webm等）必须走受控 mediaSrc asset 直出，不得错走 prv.preview",
+      "PDF 格式走 prv.preview 预览入口",
+      "补齐 PrvPanel 对应格式的组件级测试，防止后续分流回归"
+    ],
+    "runtime_report": ".governance/issues/PRV-MEDIA-PREVIEW-RESTORE-01.md §12",
+    "validation": {
+      "tsc_no_emit": "passed (0 errors)",
+      "prv_toolbar_tests": "passed (17/17 passed)",
+      "frontend_tests": "passed (694/694 passed)",
+      "test_governance": "passed (29/29 passed)",
+      "governance_audit": "passed (0 findings, 0 warnings)"
+    }
+  },
   "lo_removal_work_package": {
     "id": "DOC-PRV-LO-REMOVAL-01",
     "task_type": "CODE_CHANGE",

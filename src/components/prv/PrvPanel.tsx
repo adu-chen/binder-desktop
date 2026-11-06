@@ -37,12 +37,6 @@ function modeOf(path: string): Mode {
   return "pdf";
 }
 
-/** 原生 PDF（非 office 转换产物）：已是 PDF，无需 LibreOffice 预览链，asset 直出交由 iframe 内
- *  WKWebView 原生查看器渲染（2026-08-22：修复原生 pdf 误入文本编辑/预览转换双死路）。 */
-function isNativePdf(path: string): boolean {
-  return path.toLowerCase().endsWith(".pdf");
-}
-
 /**
  * @GOV
  * codes:    BR-PRV-DATA-001-GUARD-PRV-PRV-VIEW-003
@@ -149,7 +143,10 @@ export function PrvPanel({ path }: { path: string }) {
     }
     setStatus("loading");
     setUrl(null);
-    const loader = isNativePdf(path) ? mediaSrc(path) : previewDoc(path);
+    // 媒体格式（图片/音视频）走受控 asset 协议直出（mediaSrc）；PDF 走 prv.preview 预览入口
+    const loader = (mode === "image" || mode === "video" || mode === "audio")
+      ? mediaSrc(path)
+      : previewDoc(path);
     loader
       .then((u) => {
         if (!alive) return;
