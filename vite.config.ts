@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 // Tauri 2 前端构建配置。X-SEQ-002：前端经 Service→command 触达后端，不跨层直连。
@@ -9,5 +9,8 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
     watch: { ignored: ["**/src-tauri/**"] },
+  },
+  test: {
+    exclude: ["**/node_modules/**", "**/dist/**", "**/.p1-spike/**", "**/.claude/**"],
   },
 });
