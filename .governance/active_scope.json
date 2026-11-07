@@ -5,6 +5,47 @@
   "title": "Agent 闭合审计修复",
   "status": "BLOCKED",
   "confirmation": "YES",
+  "docx_native_engine_work_package": {
+    "id": "DOCX-NATIVE-ENGINE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "READY",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-11-06 人类确认 GenOffice 架构融合与成熟编辑工具栏/画布高保真升级方案并指示：「方案符合预期。开发实现」",
+    "issue_trace": ".governance/issues/DOCX-NATIVE-ENGINE-01.md",
+    "allowed_files": [
+      "src-tauri/src/doc/native_docx.rs",
+      "src-tauri/src/doc/mod.rs",
+      "src-tauri/src/doc/edit_chain.rs",
+      "src-tauri/src/doc/routes.rs",
+      "src/components/ed/Editor.tsx",
+      "src/components/ed/EditorToolbar.tsx",
+      "src/components/ed/EditorControls.test.tsx",
+      "src/components/ed/extensions/index.ts",
+      "src/components/ed/extensions/BlockIdExtension.ts",
+      "src/components/ed/extensions/TableIdExtension.ts",
+      "src/components/ed/extensions/EditorExtensions.test.ts",
+      "src/store/edViewPrefsStore.ts",
+      "src/styles.css",
+      "scripts/test_governance.test.mjs",
+      ".governance/issues/DOCX-NATIVE-ENGINE-01.md",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "严格保留原生 .docx（is_bdocx = false，只读预览）与 BDocx（is_bdocx = true，可编辑）双轨产品语义",
+      "BDocx 创建、打开、编辑、保存（手动与 Agent 全链路）采用纯 Rust 原生 OOXML 解析与块级局部写回引擎（native_docx），零 Pandoc 子进程、零 BINDER_* 文本走私标记",
+      "未改动块与非正文 OOXML 部件（headers/footers/sectPr/styles/themes/numbering/charts/OMML 等）100% 字节级保留",
+      "保留 prv::export（md/txt ↔ docx 导出）与 window.print() PDF 打印导出能力不受影响"
+    ],
+    "runtime_report": ".governance/issues/DOCX-NATIVE-ENGINE-01.md §12",
+    "validation": {
+      "tsc_no_emit": "passed (0 errors)",
+      "frontend_tests": "passed (27 files, 697/697 passed)",
+      "rust_doc_tests": "passed (53/53 passed)",
+      "test_governance": "passed (29/29 passed)",
+      "governance_audit": "passed (0 findings, 0 warnings)"
+    }
+  },
   "prv_media_preview_restore_work_package": {
     "id": "PRV-MEDIA-PREVIEW-RESTORE-01",
     "task_type": "CODE_CHANGE",

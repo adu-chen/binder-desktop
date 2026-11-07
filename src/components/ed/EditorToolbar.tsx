@@ -1,17 +1,93 @@
 import { useEffect, useReducer, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { ZOOM, formatZoom } from "./zoom";
-import type { PaperKind, PaperOrientation } from "../../store/edViewPrefsStore";
+import {
+  MARGIN_PRESETS,
+  type EdViewPrefs,
+  type MarginPreset,
+  type PaperKind,
+  type PaperOrientation,
+} from "../../store/edViewPrefsStore";
 import type { EditFormat } from "../../store/edStore";
 import { triggerActiveSave } from "../../services/edLocate";
 import { TbBtn, Sep, ToolbarMenu } from "./edToolbarParts";
 import { listLocalFonts } from "../../services/fontService";
 
 const PAPER_KINDS: PaperKind[] = ["A4", "A3", "A5", "Letter"];
-const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 36] as const;
-// 常用子集（固定优先项，仅本地可用时展示）：保证下拉至少保留常用字体入口。
-const COMMON_FONT_FAMILIES = ["Arial", "Helvetica", "Georgia", "Times New Roman", "Courier New"] as const;
+const FONT_SIZES = [9, 10, 10.5, 11, 12, 14, 15, 16, 18, 20, 22, 24, 26, 28, 36, 42, 48, 72] as const;
+const LINE_SPACINGS = ["1", "1.15", "1.5", "2", "2.5", "3"] as const;
+const SPACE_PT_OPTIONS = ["0pt", "4pt", "6pt", "8pt", "12pt", "18pt", "24pt"] as const;
+const THEME_COLOR_SWATCHES = [
+  { label: "墨黑", hex: "#000000" },
+  { label: "深海蓝 (标题)", hex: "#0F4761" },
+  { label: "商务蓝", hex: "#156082" },
+  { label: "正红", hex: "#C00000" },
+  { label: "活力橙", hex: "#E97132" },
+  { label: "森林绿", hex: "#196B24" },
+  { label: "科技青", hex: "#0070C0" },
+  { label: "典雅紫", hex: "#7030A0" },
+  { label: "中性灰", hex: "#595959" },
+] as const;
+const HIGHLIGHT_SWATCHES = [
+  { label: "荧光黄", hex: "#FEF08A" },
+  { label: "薄荷绿", hex: "#BBF7D0" },
+  { label: "晴空蓝", hex: "#BAE6FD" },
+  { label: "樱花粉", hex: "#FBCFE8" },
+  { label: "丁香紫", hex: "#E9D5FF" },
+] as const;
+const PARAGRAPH_SHADING_SWATCHES = [
+  { label: "无底纹", hex: "" },
+  { label: "极简灰", hex: "#F8FAFC" },
+  { label: "浅云蓝", hex: "#EFF6FF" },
+  { label: "暖米黄", hex: "#FEFCE8" },
+  { label: "浅竹绿", hex: "#F0FDF4" },
+  { label: "浅珊红", hex: "#FEF2F2" },
+] as const;
+const PAGE_COLOR_PRESETS = [
+  { label: "默认纯白", hex: "" },
+  { label: "护眼米黄", hex: "#FAF8F5" },
+  { label: "羊皮纸暖色", hex: "#FDF6E3" },
+  { label: "豆沙护眼绿", hex: "#EBF5EE" },
+  { label: "极简浅灰", hex: "#F4F6F8" },
+] as const;
+const WATERMARK_PRESETS = ["", "机密", "内部资料", "草稿", "样本", "严禁复制"] as const;
+const SPECIAL_SYMBOLS = [
+  "§", "©", "®", "™", "¥", "$", "€", "£", "±", "×", "÷", "≠",
+  "≤", "≥", "∞", "√", "∑", "∏", "Δ", "π", "α", "β", "γ", "λ",
+  "★", "☆", "✓", "✗", "→", "←", "↑", "↓", "①", "②", "③", "④", "⑤", "⑥",
+] as const;
+
+// 常用子集（固定优先项，仅本地可用时展示）：涵盖中英文主流办公字体。
+const COMMON_FONT_FAMILIES = [
+  "Arial",
+  "Helvetica",
+  "Georgia",
+  "Times New Roman",
+  "Courier New",
+  "等线",
+  "等线 Light",
+  "微软雅黑",
+  "宋体",
+  "黑体",
+  "楷体",
+  "仿宋",
+] as const;
 type ExportFormat = "pdf" | "docx" | "md";
+
+interface FormatBrushSnapshot {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  color?: string;
+  highlight?: string;
+  fontSize?: string;
+  fontFamily?: string;
+  textAlign?: string;
+  lineHeight?: string | null;
+  textIndent?: string | null;
+  backgroundColor?: string | null;
+}
 
 /**
  * 字体名 → CSS font-family 值（ED-FONT-LOCAL-LIBRARY-01）。
@@ -80,6 +156,8 @@ export function EditorToolbar({
   orientation,
   onPaperChange,
   onOrientationChange,
+  viewPrefs,
+  onUpdateViewPrefs,
   localImageDropOnly = false,
   editFormat,
   sourceView,
@@ -99,6 +177,8 @@ export function EditorToolbar({
   orientation?: PaperOrientation;
   onPaperChange?: (paper: PaperKind) => void;
   onOrientationChange?: (orientation: PaperOrientation) => void;
+  viewPrefs?: EdViewPrefs;
+  onUpdateViewPrefs?: (patch: Partial<EdViewPrefs>) => void;
   localImageDropOnly?: boolean;
   editFormat?: EditFormat;
   sourceView?: boolean;
@@ -120,6 +200,8 @@ export function EditorToolbar({
   const [pageInfo, setPageInfo] = useState({ current: 1, total: 0 });
   const [exportState, setExportState] = useState<"idle" | "exporting" | "success" | "error">("idle");
   const [exportMessage, setExportMessage] = useState("");
+  const [formatBrush, setFormatBrush] = useState<FormatBrushSnapshot | null>(null);
+  const [ribbonSectionFilter, setRibbonSectionFilter] = useState<"all" | "home" | "insert" | "design" | "view">("all");
   // 本地字体库（ED-FONT-LOCAL-LIBRARY-01）：懒加载 + 可用性过滤；失败回退常用子集，不阻塞编辑。
   const [localFamilies, setLocalFamilies] = useState<string[] | null>(null);
   useEffect(() => {
@@ -147,6 +229,33 @@ export function EditorToolbar({
       editor.off("transaction", refresh);
     };
   }, [editor]);
+
+  // 格式刷一次性自动应用：当用户激活格式刷并完成下次选区变化时，将捕获的内联与段落格式应用到目标选区。
+  useEffect(() => {
+    if (!editor || !formatBrush) return;
+    const onSelectionUpdate = () => {
+      let c = editor.chain().focus().unsetAllMarks();
+      if (formatBrush.bold) c = c.setBold();
+      if (formatBrush.italic) c = c.setItalic();
+      if (formatBrush.underline) c = c.setUnderline();
+      if (formatBrush.strike) c = c.setStrike();
+      if (formatBrush.color) c = c.setColor(formatBrush.color);
+      if (formatBrush.highlight) c = c.setHighlight({ color: formatBrush.highlight });
+      if (formatBrush.fontSize) c = c.setFontSize(formatBrush.fontSize);
+      if (formatBrush.fontFamily) c = c.setFontFamily(formatBrush.fontFamily);
+      if (formatBrush.textAlign) c = c.setTextAlign(formatBrush.textAlign);
+      c.updateAttributes("paragraph", {
+        lineHeight: formatBrush.lineHeight ?? null,
+        textIndent: formatBrush.textIndent ?? null,
+        backgroundColor: formatBrush.backgroundColor ?? null,
+      }).run();
+      setFormatBrush(null);
+    };
+    editor.on("selectionUpdate", onSelectionUpdate);
+    return () => {
+      editor.off("selectionUpdate", onSelectionUpdate);
+    };
+  }, [editor, formatBrush]);
 
   useEffect(() => {
     if (!editor) return;
@@ -194,13 +303,10 @@ export function EditorToolbar({
   const isSourceView = isMarkdown && sourceView;
 
   // 字体下拉列表（ED-FONT-LOCAL-LIBRARY-01）：常用子集置顶（仅可用展示）+ 本地可用字体追加。
-  // localFamilies === null → 枚举进行中/未尝试，先用常用子集（可用性未知时按可用展示，避免列表空白）；
-  // localFamilies === [] → 枚举失败或确实为空，回退常用子集（仅展示可用）。
   const checkFontAvailable = (family: string): boolean => {
     try {
       return typeof document !== "undefined" && document.fonts?.check(`16px ${toCssFontFamily(family)}`);
     } catch {
-      // WKWebView 字体 API 异常时按可用处理，避免误隐藏。
       return true;
     }
   };
@@ -227,15 +333,276 @@ export function EditorToolbar({
   const currentSize = rawSize ? String(parseFloat(rawSize)) : "";
   const currentFontFamily = (editor.getAttributes("textStyle").fontFamily as string | undefined) ?? "";
   const activeHeading = [1, 2, 3, 4, 5, 6].find((level) => editor.isActive("heading", { level }));
+  const paraAttrs = editor.getAttributes(activeHeading ? "heading" : "paragraph") as Record<string, unknown>;
+  const activeStyleRole = (paraAttrs?.docxStyleRole as string | undefined) ?? "";
+  const currentLineHeight = (paraAttrs?.lineHeight as string | undefined) ?? "";
+  const currentSpaceBefore = (paraAttrs?.marginTop as string | undefined) ?? "";
+  const currentSpaceAfter = (paraAttrs?.marginBottom as string | undefined) ?? "";
+  const currentTextIndent = (paraAttrs?.textIndent as string | undefined) ?? "";
+  const currentParaShading = (paraAttrs?.backgroundColor as string | undefined) ?? "";
+  const currentParaBorder = (paraAttrs?.borderBottom as string | undefined) ?? "";
 
-  const setHeading = (value: string) => {
-    if (value === "p") chain().setParagraph().run();
-    else chain().toggleHeading({ level: Number(value.slice(1)) as never }).run();
+  const currentBlockValue = activeHeading
+    ? "h" + activeHeading
+    : activeStyleRole === "title"
+      ? "title"
+      : activeStyleRole === "subtitle"
+        ? "subtitle"
+        : "p";
+
+  const applyBlockStylePreset = (value: string) => {
+    if (value === "p") {
+      chain()
+        .setParagraph()
+        .updateAttributes("paragraph", {
+          docxStyleId: null,
+          docxStyleRole: null,
+          styleColor: null,
+          styleFontSize: null,
+          styleFontFamily: null,
+        })
+        .run();
+      return;
+    }
+    if (value === "title") {
+      chain()
+        .setParagraph()
+        .setTextAlign("center")
+        .updateAttributes("paragraph", {
+          docxStyleId: "Title",
+          docxStyleRole: "title",
+          styleColor: null,
+          styleFontSize: "28pt",
+          styleFontFamily: "等线 Light",
+        })
+        .run();
+      return;
+    }
+    if (value === "subtitle") {
+      chain()
+        .setParagraph()
+        .setTextAlign("center")
+        .updateAttributes("paragraph", {
+          docxStyleId: "Subtitle",
+          docxStyleRole: "subtitle",
+          styleColor: "#595959",
+          styleFontSize: "15pt",
+          styleFontFamily: null,
+        })
+        .run();
+      return;
+    }
+    if (value === "quote") {
+      chain().toggleBlockquote().run();
+      return;
+    }
+    if (value === "callout") {
+      chain()
+        .setParagraph()
+        .updateAttributes("paragraph", {
+          backgroundColor: "#EFF6FF",
+          borderBottom: "2px solid #0284C7",
+          marginTop: "6pt",
+          marginBottom: "6pt",
+        })
+        .run();
+      return;
+    }
+    if (value.startsWith("h")) {
+      const level = Number(value.slice(1));
+      chain().toggleHeading({ level: level as never }).run();
+    }
   };
+
   const setFontSize = (value: string) => {
     if (!value) chain().unsetFontSize().run();
     else chain().setFontSize(value + "pt").run();
   };
+
+  const stepFontSize = (delta: 1 | -1) => {
+    const numeric = currentSize ? parseFloat(currentSize) : 12;
+    const idx = FONT_SIZES.findIndex((s) => s >= numeric);
+    const baseIdx = idx === -1 ? FONT_SIZES.length - 1 : idx;
+    const nextIdx = Math.max(0, Math.min(FONT_SIZES.length - 1, baseIdx + delta));
+    setFontSize(String(FONT_SIZES[nextIdx]));
+  };
+
+  const updateCurrentBlockFormatting = (patch: Record<string, unknown>) => {
+    const targetType = activeHeading ? "heading" : "paragraph";
+    chain().updateAttributes(targetType, patch).run();
+  };
+
+  const adjustParagraphIndent = (deltaPt: number) => {
+    const rawLeft = (paraAttrs?.marginLeft as string | undefined) ?? "0pt";
+    const curPt = parseFloat(rawLeft) || 0;
+    const nextPt = Math.max(0, Math.min(240, curPt + deltaPt));
+    updateCurrentBlockFormatting({ marginLeft: nextPt > 0 ? `${nextPt}pt` : null });
+  };
+
+  const toggleFormatBrush = () => {
+    if (formatBrush) {
+      setFormatBrush(null);
+      return;
+    }
+    const ts = editor.getAttributes("textStyle") as Record<string, string | undefined>;
+    const hl = editor.getAttributes("highlight") as Record<string, string | undefined>;
+    const align = ["left", "center", "right", "justify"].find((a) => editor.isActive({ textAlign: a }));
+    setFormatBrush({
+      bold: editor.isActive("bold"),
+      italic: editor.isActive("italic"),
+      underline: editor.isActive("underline"),
+      strike: editor.isActive("strike"),
+      color: ts.color,
+      highlight: hl.color,
+      fontSize: ts.fontSize,
+      fontFamily: ts.fontFamily,
+      textAlign: align,
+      lineHeight: (paraAttrs?.lineHeight as string | null) ?? null,
+      textIndent: (paraAttrs?.textIndent as string | null) ?? null,
+      backgroundColor: (paraAttrs?.backgroundColor as string | null) ?? null,
+    });
+  };
+
+  const transformSelectionCase = (mode: "upper" | "lower" | "title") => {
+    const { from, to, empty } = editor.state.selection;
+    if (empty) return;
+    const selected = editor.state.doc.textBetween(from, to, "\n");
+    if (!selected) return;
+    const next =
+      mode === "upper"
+        ? selected.toUpperCase()
+        : mode === "lower"
+          ? selected.toLowerCase()
+          : selected.replace(/\b\w/g, (ch) => ch.toUpperCase());
+    editor.view.dispatch(editor.state.tr.insertText(next, from, to));
+    editor.commands.focus();
+  };
+
+  const insertCoverPage = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    chain()
+      .insertContentAt(0, [
+        {
+          type: "paragraph",
+          attrs: {
+            docxStyleId: "Title",
+            docxStyleRole: "title",
+            styleFontSize: "28pt",
+            styleFontFamily: "等线 Light",
+            textAlign: "center",
+            marginTop: "24pt",
+            marginBottom: "8pt",
+          },
+          content: [{ type: "text", text: "文档标题" }],
+        },
+        {
+          type: "paragraph",
+          attrs: {
+            docxStyleId: "Subtitle",
+            docxStyleRole: "subtitle",
+            styleColor: "#595959",
+            styleFontSize: "15pt",
+            textAlign: "center",
+            marginBottom: "24pt",
+          },
+          content: [{ type: "text", text: `副标题 · ${today}` }],
+        },
+        {
+          type: "paragraph",
+          attrs: {
+            pageBreakBefore: "before",
+          },
+        },
+      ])
+      .run();
+  };
+
+  const insertPageBreak = () => {
+    chain()
+      .insertContent({
+        type: "paragraph",
+        attrs: { pageBreakBefore: "before" },
+      })
+      .run();
+  };
+
+  const insertCalloutBox = () => {
+    chain()
+      .insertContent({
+        type: "paragraph",
+        attrs: {
+          backgroundColor: "#EFF6FF",
+          borderBottom: "2px solid #0284C7",
+          marginTop: "6pt",
+          marginBottom: "6pt",
+          marginLeft: "12pt",
+          marginRight: "12pt",
+        },
+        content: [{ type: "text", text: "💡 重点提示：在此输入高亮文本框内容…" }],
+      })
+      .run();
+  };
+
+  const insertTableOfContents = () => {
+    const headings: Array<{ level: number; text: string }> = [];
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === "heading" && node.textContent.trim()) {
+        headings.push({
+          level: Number(node.attrs.level ?? 1),
+          text: node.textContent.trim(),
+        });
+      }
+      return true;
+    });
+    const items = headings.length > 0
+      ? headings.map((h, i) => `${"　".repeat(Math.max(0, h.level - 1))}${i + 1}. ${h.text}`)
+      : ["1. 第一章 概述", "2. 第二章 核心内容", "3. 第三章 总结与展望"];
+    chain()
+      .insertContent([
+        {
+          type: "heading",
+          attrs: { level: 2, textAlign: "center" },
+          content: [{ type: "text", text: "目 录" }],
+        },
+        ...items.map((line) => ({
+          type: "paragraph",
+          attrs: { backgroundColor: "#F8FAFC", borderBottom: "1px dashed #CBD5E1" },
+          content: [{ type: "text", text: line }],
+        })),
+      ])
+      .run();
+  };
+
+  // 实时字数/段落/表格统计（仅在查看统计面板或状态显示时轻量计算）
+  const docStats = (() => {
+    const text = isSourceView ? (sourceText ?? "") : (editor.state?.doc?.textContent ?? "");
+    const charsWithSpaces = text.length;
+    const charsNoSpaces = text.replace(/\s+/g, "").length;
+    const cjkMatches = text.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g);
+    const cjkCount = cjkMatches ? cjkMatches.length : 0;
+    const latinWords = text
+      .replace(/[\u4e00-\u9fff\u3400-\u4dbf]/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+    let paragraphs = 0;
+    let tables = 0;
+    editor.state?.doc?.descendants((node) => {
+      if (node.type?.name === "paragraph" || node.type?.name === "heading") paragraphs += 1;
+      else if (node.type?.name === "table") tables += 1;
+      return true;
+    });
+    return {
+      totalWords: cjkCount + latinWords,
+      charsWithSpaces,
+      charsNoSpaces,
+      cjkCount,
+      latinWords,
+      paragraphs,
+      tables,
+    };
+  })();
+
   const promptLink = () => {
     const previous = (editor.getAttributes("link").href as string | undefined) ?? "";
     const href = window.prompt("链接地址（留空移除）", previous);
@@ -372,6 +739,11 @@ export function EditorToolbar({
     setExportMessage(outcome.message ?? (outcome.ok ? "导出完成" : "导出失败"));
   };
 
+  const showHomeGroup = ribbonSectionFilter === "all" || ribbonSectionFilter === "home";
+  const showInsertGroup = ribbonSectionFilter === "all" || ribbonSectionFilter === "insert";
+  const showDesignGroup = ribbonSectionFilter === "all" || ribbonSectionFilter === "design";
+  const showViewGroup = ribbonSectionFilter === "all" || ribbonSectionFilter === "view";
+
   return (
     <div className="ed-toolbar" role="toolbar" aria-label="编辑工具栏">
       <div className="ed-tb-row ed-tb-row-editor" aria-label="编辑器工具">
@@ -381,6 +753,11 @@ export function EditorToolbar({
           </TbBtn>
           <TbBtn title="撤销 ⌘Z" onClick={() => chain().undo().run()} disabled={!editor.can().undo()}>↶</TbBtn>
           <TbBtn title="重做 ⇧⌘Z" onClick={() => chain().redo().run()} disabled={!editor.can().redo()}>↷</TbBtn>
+          {!isPlainText && !isSourceView && (
+            <TbBtn title="格式刷" active={Boolean(formatBrush)} onClick={toggleFormatBrush}>
+              格式刷
+            </TbBtn>
+          )}
         </div>
         {saveState !== "idle" && (
           <span className={"ed-tb-save-state " + saveState} role="status">
@@ -388,6 +765,32 @@ export function EditorToolbar({
           </span>
         )}
         <Sep />
+        {!isPlainText && !isSourceView && (
+          <>
+            <div className="ed-tb-ribbon-tabs" role="tablist" aria-label="功能区分类">
+              {([
+                { id: "all", label: "全部" },
+                { id: "home", label: "开始" },
+                { id: "insert", label: "插入" },
+                { id: "design", label: "设计/布局" },
+                { id: "view", label: "视图" },
+              ] as const).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={ribbonSectionFilter === tab.id}
+                  className={"ed-tb-ribbon-tab" + (ribbonSectionFilter === tab.id ? " active" : "")}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => setRibbonSectionFilter(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <Sep />
+          </>
+        )}
         <ToolbarMenu label="查找" title="查找和替换">
           <label className="ed-tb-field ed-tb-search-field">
             <span>查找</span>
@@ -409,6 +812,16 @@ export function EditorToolbar({
           </label>
           <TbBtn title={isSourceView || isPlainText ? "跳转到行号" : "跳转到段落"} onClick={jumpToLocation}>跳转</TbBtn>
           {jumpMessage && <span className="ed-tb-action-state" role="status">{jumpMessage}</span>}
+        </ToolbarMenu>
+        <ToolbarMenu label="字数统计" title="文档字数统计">
+          <div className="ed-tb-stats-grid">
+            <span>总字数：<b>{docStats.totalWords}</b></span>
+            <span>字符（不计空格）：<b>{docStats.charsNoSpaces}</b></span>
+            <span>字符（含空格）：<b>{docStats.charsWithSpaces}</b></span>
+            <span>中文字符：<b>{docStats.cjkCount}</b></span>
+            <span>西文词数：<b>{docStats.latinWords}</b></span>
+            <span>段落 / 表格：<b>{docStats.paragraphs} / {docStats.tables}</b></span>
+          </div>
         </ToolbarMenu>
         {pageInfo.total > 0 && (
           <ToolbarMenu label={`第 ${pageInfo.current}/${pageInfo.total} 页`} title="分页导航">
@@ -465,101 +878,260 @@ export function EditorToolbar({
           <span className="ed-tb-mode-note" role="status">Markdown 源码模式：格式操作请使用 Markdown 语法</span>
         ) : (
           <>
-            <ToolbarMenu label="样式" title="段落和标题样式">
-              <label className="ed-tb-field">
-                <span>块类型</span>
-                <select value={activeHeading ? "h" + activeHeading : "p"} onChange={(event) => setHeading(event.target.value)}>
-                  <option value="p">正文</option>
-                  {[1, 2, 3, 4, 5, 6].map((level) => <option key={level} value={"h" + level}>标题 {level}</option>)}
-                </select>
-              </label>
-            </ToolbarMenu>
-
-            <ToolbarMenu label="文字" title="文字格式">
-              <TbBtn title="加粗 ⌘B" active={editor.isActive("bold")} onClick={() => chain().toggleBold().run()}><b>B</b></TbBtn>
-              <TbBtn title="斜体 ⌘I" active={editor.isActive("italic")} onClick={() => chain().toggleItalic().run()}><i>I</i></TbBtn>
-              <TbBtn title="删除线" active={editor.isActive("strike")} onClick={() => chain().toggleStrike().run()}><s>S</s></TbBtn>
-              {isMarkdown ? (
-                <>
-                  <TbBtn title="行内代码" active={editor.isActive("code")} onClick={() => chain().toggleCode().run()}>代码</TbBtn>
-                </>
-              ) : (
-                <>
-                  <TbBtn title="下划线 ⌘U" active={editor.isActive("underline")} onClick={() => chain().toggleUnderline().run()}><u>U</u></TbBtn>
-                  <label className="ed-tb-color-field">
-                    <span>文字颜色</span>
-                    <input
-                      type="color"
-                      aria-label="文字颜色"
-                      value={(editor.getAttributes("textStyle").color as string | undefined) ?? "#000000"}
-                      onChange={(event) => chain().setColor(event.target.value).run()}
-                    />
-                  </label>
-                  <label className="ed-tb-color-field">
-                    <span>文字背景</span>
-                    <input
-                      type="color"
-                      aria-label="文字背景"
-                      value={(editor.getAttributes("highlight").color as string | undefined) ?? "#FDE68A"}
-                      onChange={(event) => chain().toggleHighlight({ color: event.target.value }).run()}
-                    />
-                  </label>
-                  <TbBtn title="上标" active={editor.isActive("superscript")} onClick={() => chain().toggleSuperscript().run()}>X<sup>2</sup></TbBtn>
-                  <TbBtn title="下标" active={editor.isActive("subscript")} onClick={() => chain().toggleSubscript().run()}>X<sub>2</sub></TbBtn>
+            {showHomeGroup && (
+              <>
+                <ToolbarMenu label="样式" title="段落和标题样式">
                   <label className="ed-tb-field">
-                    <span>字号</span>
-                    <select value={currentSize} onChange={(event) => setFontSize(event.target.value)}>
-                      <option value="">默认</option>
-                      {FONT_SIZES.map((size) => <option key={size} value={size}>{size} pt</option>)}
+                    <span>块类型</span>
+                    <select value={currentBlockValue} onChange={(event) => applyBlockStylePreset(event.target.value)}>
+                      <option value="p">正文</option>
+                      {!isMarkdown && (
+                        <>
+                          <option value="title">文档标题 (Title)</option>
+                          <option value="subtitle">副标题 (Subtitle)</option>
+                        </>
+                      )}
+                      {[1, 2, 3, 4, 5, 6].map((level) => <option key={level} value={"h" + level}>标题 {level}</option>)}
                     </select>
                   </label>
-                  <label className="ed-tb-field">
-                    <span>字体</span>
-                    <select
-                      value={currentFontFamily}
-                      onChange={(event) => {
-                        if (event.target.value) chain().setFontFamily(toCssFontFamily(event.target.value)).run();
-                        else chain().unsetFontFamily().run();
+                  {!isMarkdown && (
+                    <div className="ed-tb-style-gallery" role="group" aria-label="快速样式画廊">
+                      <TbBtn title="样式：正文" active={currentBlockValue === "p"} onClick={() => applyBlockStylePreset("p")}>正文</TbBtn>
+                      <TbBtn title="样式：文档标题 (28pt 居中)" active={currentBlockValue === "title"} onClick={() => applyBlockStylePreset("title")}>文档标题</TbBtn>
+                      <TbBtn title="样式：副标题 (15pt 居中)" active={currentBlockValue === "subtitle"} onClick={() => applyBlockStylePreset("subtitle")}>副标题</TbBtn>
+                      <TbBtn title="样式：标题 1" active={currentBlockValue === "h1"} onClick={() => applyBlockStylePreset("h1")}>标题 1</TbBtn>
+                      <TbBtn title="样式：标题 2" active={currentBlockValue === "h2"} onClick={() => applyBlockStylePreset("h2")}>标题 2</TbBtn>
+                      <TbBtn title="样式：标题 3" active={currentBlockValue === "h3"} onClick={() => applyBlockStylePreset("h3")}>标题 3</TbBtn>
+                      <TbBtn title="样式：高亮提示框" onClick={() => applyBlockStylePreset("callout")}>提示框</TbBtn>
+                    </div>
+                  )}
+                </ToolbarMenu>
+
+                <ToolbarMenu label="文字" title="文字格式">
+                  <TbBtn title="加粗 ⌘B" active={editor.isActive("bold")} onClick={() => chain().toggleBold().run()}><b>B</b></TbBtn>
+                  <TbBtn title="斜体 ⌘I" active={editor.isActive("italic")} onClick={() => chain().toggleItalic().run()}><i>I</i></TbBtn>
+                  <TbBtn title="删除线" active={editor.isActive("strike")} onClick={() => chain().toggleStrike().run()}><s>S</s></TbBtn>
+                  {isMarkdown ? (
+                    <>
+                      <TbBtn title="行内代码" active={editor.isActive("code")} onClick={() => chain().toggleCode().run()}>代码</TbBtn>
+                    </>
+                  ) : (
+                    <>
+                      <TbBtn title="下划线 ⌘U" active={editor.isActive("underline")} onClick={() => chain().toggleUnderline().run()}><u>U</u></TbBtn>
+                      <TbBtn title="行内代码" active={editor.isActive("code")} onClick={() => chain().toggleCode().run()}><code>{"<>"}</code></TbBtn>
+                      <label className="ed-tb-color-field">
+                        <span>文字颜色</span>
+                        <input
+                          type="color"
+                          aria-label="文字颜色"
+                          value={(editor.getAttributes("textStyle").color as string | undefined) ?? "#000000"}
+                          onChange={(event) => chain().setColor(event.target.value).run()}
+                        />
+                      </label>
+                      <div className="ed-tb-swatch-group" role="group" aria-label="主题色板">
+                        {THEME_COLOR_SWATCHES.map((swatch) => (
+                          <button
+                            key={swatch.hex}
+                            type="button"
+                            className="ed-tb-swatch"
+                            title={`文字颜色：${swatch.label} (${swatch.hex})`}
+                            style={{ backgroundColor: swatch.hex }}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => chain().setColor(swatch.hex).run()}
+                          />
+                        ))}
+                      </div>
+                      <label className="ed-tb-color-field">
+                        <span>文字背景</span>
+                        <input
+                          type="color"
+                          aria-label="文字背景"
+                          value={(editor.getAttributes("highlight").color as string | undefined) ?? "#FDE68A"}
+                          onChange={(event) => chain().toggleHighlight({ color: event.target.value }).run()}
+                        />
+                      </label>
+                      <div className="ed-tb-swatch-group" role="group" aria-label="突出显示色板">
+                        {HIGHLIGHT_SWATCHES.map((swatch) => (
+                          <button
+                            key={swatch.hex}
+                            type="button"
+                            className="ed-tb-swatch"
+                            title={`突出显示：${swatch.label}`}
+                            style={{ backgroundColor: swatch.hex }}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => chain().setHighlight({ color: swatch.hex }).run()}
+                          />
+                        ))}
+                        <TbBtn title="取消文字背景填充" onClick={() => chain().unsetHighlight().run()}>无填充</TbBtn>
+                      </div>
+                      <TbBtn title="上标" active={editor.isActive("superscript")} onClick={() => chain().toggleSuperscript().run()}>X<sup>2</sup></TbBtn>
+                      <TbBtn title="下标" active={editor.isActive("subscript")} onClick={() => chain().toggleSubscript().run()}>X<sub>2</sub></TbBtn>
+                      <label className="ed-tb-field">
+                        <span>字号</span>
+                        <select value={currentSize} onChange={(event) => setFontSize(event.target.value)}>
+                          <option value="">默认</option>
+                          {FONT_SIZES.map((size) => <option key={size} value={size}>{size} pt</option>)}
+                        </select>
+                      </label>
+                      <TbBtn title="增大字号" onClick={() => stepFontSize(1)}>A▲</TbBtn>
+                      <TbBtn title="减小字号" onClick={() => stepFontSize(-1)}>A▼</TbBtn>
+                      <label className="ed-tb-field">
+                        <span>字体</span>
+                        <select
+                          value={currentFontFamily}
+                          onChange={(event) => {
+                            if (event.target.value) chain().setFontFamily(toCssFontFamily(event.target.value)).run();
+                            else chain().unsetFontFamily().run();
+                          }}
+                        >
+                          <option value="">默认</option>
+                          {fontOptions.map((option) => <option key={option.name} value={option.name}>{option.name}</option>)}
+                        </select>
+                      </label>
+                      <TbBtn title="转换为全大写" onClick={() => transformSelectionCase("upper")}>AA</TbBtn>
+                      <TbBtn title="转换为全小写" onClick={() => transformSelectionCase("lower")}>aa</TbBtn>
+                      <TbBtn title="首字母大写" onClick={() => transformSelectionCase("title")}>Aa</TbBtn>
+                    </>
+                  )}
+                  <TbBtn title="清除文字格式（保留段落结构）" onClick={() => chain().unsetAllMarks().run()}>清除格式</TbBtn>
+                </ToolbarMenu>
+
+                <ToolbarMenu label="段落" title="段落工具">
+                  {!isMarkdown && (
+                    <>
+                      <TbBtn title="左对齐" active={editor.isActive({ textAlign: "left" })} onClick={() => chain().setTextAlign("left").run()}>左</TbBtn>
+                      <TbBtn title="居中" active={editor.isActive({ textAlign: "center" })} onClick={() => chain().setTextAlign("center").run()}>中</TbBtn>
+                      <TbBtn title="右对齐" active={editor.isActive({ textAlign: "right" })} onClick={() => chain().setTextAlign("right").run()}>右</TbBtn>
+                      <TbBtn title="两端对齐" active={editor.isActive({ textAlign: "justify" })} onClick={() => chain().setTextAlign("justify").run()}>齐</TbBtn>
+                      <Sep />
+                      <label className="ed-tb-field">
+                        <span>行距</span>
+                        <select
+                          aria-label="行距"
+                          value={currentLineHeight}
+                          onChange={(event) => updateCurrentBlockFormatting({ lineHeight: event.target.value || null })}
+                        >
+                          <option value="">默认</option>
+                          {LINE_SPACINGS.map((ls) => <option key={ls} value={ls}>{ls} 倍</option>)}
+                        </select>
+                      </label>
+                      <label className="ed-tb-field">
+                        <span>段前</span>
+                        <select
+                          aria-label="段前间距"
+                          value={currentSpaceBefore}
+                          onChange={(event) => updateCurrentBlockFormatting({ marginTop: event.target.value || null })}
+                        >
+                          <option value="">默认</option>
+                          {SPACE_PT_OPTIONS.map((sp) => <option key={sp} value={sp}>{sp}</option>)}
+                        </select>
+                      </label>
+                      <label className="ed-tb-field">
+                        <span>段后</span>
+                        <select
+                          aria-label="段后间距"
+                          value={currentSpaceAfter}
+                          onChange={(event) => updateCurrentBlockFormatting({ marginBottom: event.target.value || null })}
+                        >
+                          <option value="">默认</option>
+                          {SPACE_PT_OPTIONS.map((sp) => <option key={sp} value={sp}>{sp}</option>)}
+                        </select>
+                      </label>
+                      <TbBtn
+                        title="首行缩进 2字符"
+                        active={currentTextIndent === "2em" || currentTextIndent === "24pt"}
+                        onClick={() => updateCurrentBlockFormatting({
+                          textIndent: currentTextIndent === "2em" || currentTextIndent === "24pt" ? null : "2em",
+                        })}
+                      >
+                        首行缩进
+                      </TbBtn>
+                      <TbBtn title="减少段落缩进" onClick={() => adjustParagraphIndent(-21)}>⇤缩进</TbBtn>
+                      <TbBtn title="增加段落缩进" onClick={() => adjustParagraphIndent(21)}>⇥缩进</TbBtn>
+                      <label className="ed-tb-field">
+                        <span>段落底纹</span>
+                        <select
+                          aria-label="段落底纹"
+                          value={currentParaShading}
+                          onChange={(event) => updateCurrentBlockFormatting({ backgroundColor: event.target.value || null })}
+                        >
+                          {PARAGRAPH_SHADING_SWATCHES.map((s) => (
+                            <option key={s.label} value={s.hex}>{s.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <TbBtn
+                        title="段落底边框"
+                        active={Boolean(currentParaBorder)}
+                        onClick={() => updateCurrentBlockFormatting({
+                          borderBottom: currentParaBorder ? null : "1px solid #94A3B8",
+                        })}
+                      >
+                        底边框
+                      </TbBtn>
+                    </>
+                  )}
+                  <TbBtn title="引用" active={editor.isActive("blockquote")} onClick={() => chain().toggleBlockquote().run()}>引用</TbBtn>
+                  <TbBtn title="代码块" active={editor.isActive("codeBlock")} onClick={() => chain().toggleCodeBlock().run()}>代码块</TbBtn>
+                  <TbBtn title="插入分隔线" onClick={() => chain().setHorizontalRule().run()}>分隔线</TbBtn>
+                </ToolbarMenu>
+
+                <ToolbarMenu label="列表" title="列表工具">
+                  <TbBtn title="无序列表" active={editor.isActive("bulletList")} onClick={() => chain().toggleBulletList().run()}>• 列表</TbBtn>
+                  <TbBtn title="有序列表" active={editor.isActive("orderedList")} onClick={() => chain().toggleOrderedList().run()}>1. 列表</TbBtn>
+                  {isMarkdown && <TbBtn title="任务列表" active={editor.isActive("taskList")} onClick={() => chain().toggleTaskList().run()}>☐ 任务</TbBtn>}
+                  <TbBtn title="降低列表层级" disabled={!editor.isActive("listItem")} onClick={() => chain().liftListItem("listItem").run()}>左移</TbBtn>
+                  <TbBtn title="提高列表层级" disabled={!editor.isActive("listItem")} onClick={() => chain().sinkListItem("listItem").run()}>右移</TbBtn>
+                </ToolbarMenu>
+              </>
+            )}
+
+            {showInsertGroup && (
+              <ToolbarMenu label="插入" title="插入内容">
+                {!localImageDropOnly && <TbBtn title="链接" active={editor.isActive("link")} onClick={promptLink}>链接</TbBtn>}
+                {localImageDropOnly && <TbBtn title="超链接" active={editor.isActive("link")} onClick={promptLink}>超链接</TbBtn>}
+                <TbBtn title={localImageDropOnly ? "请将本地 PNG/JPEG 图片拖入文档" : "插入图片"} disabled={localImageDropOnly} onClick={promptImage}>图片</TbBtn>
+                <TbBtn title="插入表格（3×3）" onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>表格</TbBtn>
+                {!isMarkdown && (
+                  <>
+                    <TbBtn title="插入 2×2 表格" onClick={() => chain().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run()}>2×2 表</TbBtn>
+                    <TbBtn title="插入 4×4 表格" onClick={() => chain().insertTable({ rows: 4, cols: 4, withHeaderRow: true }).run()}>4×4 表</TbBtn>
+                    <TbBtn title="插入 5×4 表格" onClick={() => chain().insertTable({ rows: 5, cols: 4, withHeaderRow: true }).run()}>5×4 表</TbBtn>
+                    <Sep />
+                    <TbBtn title="插入分页符" onClick={insertPageBreak}>分页符</TbBtn>
+                    <TbBtn title="插入封面" onClick={insertCoverPage}>封面页</TbBtn>
+                    <TbBtn title="插入文本框" onClick={insertCalloutBox}>文本框</TbBtn>
+                    <TbBtn title="插入目录" onClick={insertTableOfContents}>生成目录</TbBtn>
+                    <TbBtn title="插入当前日期" onClick={() => chain().insertContent(new Date().toISOString().slice(0, 10)).run()}>日期</TbBtn>
+                    <TbBtn
+                      title="插入数学公式"
+                      onClick={() => {
+                        const expr = window.prompt("输入公式或数学表达式", "E = mc²") ?? "E = mc²";
+                        if (expr) chain().insertContent(` ${expr} `).run();
                       }}
                     >
-                      <option value="">默认</option>
-                      {fontOptions.map((option) => <option key={option.name} value={option.name}>{option.name}</option>)}
-                    </select>
-                  </label>
-                </>
-              )}
-              <TbBtn title="清除文字格式（保留段落结构）" onClick={() => chain().unsetAllMarks().run()}>清除格式</TbBtn>
-            </ToolbarMenu>
+                      公式 ∑
+                    </TbBtn>
+                    <div className="ed-tb-symbol-palette" role="group" aria-label="特殊符号">
+                      {SPECIAL_SYMBOLS.slice(0, 16).map((sym) => (
+                        <button
+                          key={sym}
+                          type="button"
+                          className="ed-tb-symbol-btn"
+                          title={`插入符号 ${sym}`}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => chain().insertContent(sym).run()}
+                        >
+                          {sym}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </ToolbarMenu>
+            )}
 
-            <ToolbarMenu label="段落" title="段落工具">
-              {!isMarkdown && (
-                <>
-                  <TbBtn title="左对齐" active={editor.isActive({ textAlign: "left" })} onClick={() => chain().setTextAlign("left").run()}>左</TbBtn>
-                  <TbBtn title="居中" active={editor.isActive({ textAlign: "center" })} onClick={() => chain().setTextAlign("center").run()}>中</TbBtn>
-                  <TbBtn title="右对齐" active={editor.isActive({ textAlign: "right" })} onClick={() => chain().setTextAlign("right").run()}>右</TbBtn>
-                  <TbBtn title="两端对齐" active={editor.isActive({ textAlign: "justify" })} onClick={() => chain().setTextAlign("justify").run()}>齐</TbBtn>
-                </>
-              )}
-              <TbBtn title="引用" active={editor.isActive("blockquote")} onClick={() => chain().toggleBlockquote().run()}>引用</TbBtn>
-              <TbBtn title="代码块" active={editor.isActive("codeBlock")} onClick={() => chain().toggleCodeBlock().run()}>代码块</TbBtn>
-              <TbBtn title="插入分隔线" onClick={() => chain().setHorizontalRule().run()}>分隔线</TbBtn>
-            </ToolbarMenu>
-
-            <ToolbarMenu label="列表" title="列表工具">
-              <TbBtn title="无序列表" active={editor.isActive("bulletList")} onClick={() => chain().toggleBulletList().run()}>• 列表</TbBtn>
-              <TbBtn title="有序列表" active={editor.isActive("orderedList")} onClick={() => chain().toggleOrderedList().run()}>1. 列表</TbBtn>
-              {isMarkdown && <TbBtn title="任务列表" active={editor.isActive("taskList")} onClick={() => chain().toggleTaskList().run()}>☐ 任务</TbBtn>}
-              <TbBtn title="降低列表层级" disabled={!editor.isActive("listItem")} onClick={() => chain().liftListItem("listItem").run()}>左移</TbBtn>
-              <TbBtn title="提高列表层级" disabled={!editor.isActive("listItem")} onClick={() => chain().sinkListItem("listItem").run()}>右移</TbBtn>
-            </ToolbarMenu>
-
-            <ToolbarMenu label="插入" title="插入内容">
-              {!localImageDropOnly && <TbBtn title="链接" active={editor.isActive("link")} onClick={promptLink}>链接</TbBtn>}
-              <TbBtn title={localImageDropOnly ? "请将本地 PNG/JPEG 图片拖入文档" : "插入图片"} disabled={localImageDropOnly} onClick={promptImage}>图片</TbBtn>
-              <TbBtn title="插入表格（3×3）" onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>表格</TbBtn>
-            </ToolbarMenu>
-
-            {paper !== undefined && (
+            {paper !== undefined && (showDesignGroup || showViewGroup) && (
               <ToolbarMenu label="页面视图" title="页面视图">
                 <label className="ed-tb-field">
                   <span>纸张</span>
@@ -570,6 +1142,111 @@ export function EditorToolbar({
                 <TbBtn title={orientation === "landscape" ? "切换为竖向视图" : "切换为横向视图"} active={orientation === "landscape"} onClick={() => onOrientationChange?.(orientation === "landscape" ? "portrait" : "landscape")}>
                   {orientation === "landscape" ? "横向" : "竖向"}
                 </TbBtn>
+                {onUpdateViewPrefs && (
+                  <>
+                    <label className="ed-tb-field">
+                      <span>页边距</span>
+                      <select
+                        aria-label="页边距"
+                        value={viewPrefs?.marginPreset ?? "normal"}
+                        onChange={(event) => onUpdateViewPrefs({ marginPreset: event.target.value as MarginPreset })}
+                      >
+                        {(Object.keys(MARGIN_PRESETS) as MarginPreset[]).map((preset) => (
+                          <option key={preset} value={preset}>{MARGIN_PRESETS[preset].label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="ed-tb-field">
+                      <span>分栏</span>
+                      <select
+                        aria-label="分栏"
+                        value={viewPrefs?.columns ?? 1}
+                        onChange={(event) => onUpdateViewPrefs({ columns: Number(event.target.value) as 1 | 2 | 3 })}
+                      >
+                        <option value={1}>一栏</option>
+                        <option value={2}>两栏</option>
+                        <option value={3}>三栏</option>
+                      </select>
+                    </label>
+                    <label className="ed-tb-field">
+                      <span>页面背景</span>
+                      <select
+                        aria-label="页面背景"
+                        value={viewPrefs?.pageColor ?? ""}
+                        onChange={(event) => onUpdateViewPrefs({ pageColor: event.target.value })}
+                      >
+                        {PAGE_COLOR_PRESETS.map((p) => (
+                          <option key={p.label} value={p.hex}>{p.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="ed-tb-field">
+                      <span>页面水印</span>
+                      <select
+                        aria-label="页面水印"
+                        value={viewPrefs?.watermarkText ?? ""}
+                        onChange={(event) => onUpdateViewPrefs({ watermarkText: event.target.value })}
+                      >
+                        {WATERMARK_PRESETS.map((wm) => (
+                          <option key={wm || "none"} value={wm}>{wm || "无水印"}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="ed-tb-field">
+                      <span>页眉</span>
+                      <input
+                        aria-label="页眉文本"
+                        placeholder="输入页眉…"
+                        value={viewPrefs?.headerText ?? ""}
+                        onChange={(event) => onUpdateViewPrefs({ headerText: event.target.value })}
+                      />
+                    </label>
+                    <label className="ed-tb-field">
+                      <span>页脚</span>
+                      <input
+                        aria-label="页脚文本"
+                        placeholder="输入页脚…"
+                        value={viewPrefs?.footerText ?? ""}
+                        onChange={(event) => onUpdateViewPrefs({ footerText: event.target.value })}
+                      />
+                    </label>
+                    <TbBtn
+                      title="显示页码"
+                      active={Boolean(viewPrefs?.showPageNumbers)}
+                      onClick={() => onUpdateViewPrefs({ showPageNumbers: !viewPrefs?.showPageNumbers })}
+                    >
+                      页码
+                    </TbBtn>
+                    <TbBtn
+                      title="显示水平标尺"
+                      active={Boolean(viewPrefs?.showRuler)}
+                      onClick={() => onUpdateViewPrefs({ showRuler: !viewPrefs?.showRuler })}
+                    >
+                      标尺
+                    </TbBtn>
+                    <TbBtn
+                      title="显示文档网格线"
+                      active={Boolean(viewPrefs?.showGridlines)}
+                      onClick={() => onUpdateViewPrefs({ showGridlines: !viewPrefs?.showGridlines })}
+                    >
+                      网格线
+                    </TbBtn>
+                    <TbBtn
+                      title="显示段落标记 ¶"
+                      active={Boolean(viewPrefs?.showFormattingMarks)}
+                      onClick={() => onUpdateViewPrefs({ showFormattingMarks: !viewPrefs?.showFormattingMarks })}
+                    >
+                      ¶ 标记
+                    </TbBtn>
+                    <TbBtn
+                      title="深色纸张模式"
+                      active={Boolean(viewPrefs?.darkPage)}
+                      onClick={() => onUpdateViewPrefs({ darkPage: !viewPrefs?.darkPage })}
+                    >
+                      深色纸张
+                    </TbBtn>
+                  </>
+                )}
               </ToolbarMenu>
             )}
           </>

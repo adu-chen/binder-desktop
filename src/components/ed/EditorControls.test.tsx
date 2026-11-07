@@ -338,6 +338,102 @@ describe("EditorToolbar · 格式工具集", () => {
     fireEvent.focusIn(document.body);
     expect(findMenu().open).toBe(false);
   });
+
+  it("支持 Office 风格 Ribbon 分类切换、文档标题/副标题快速样式、字号增减、段落行距/缩进与分页视图偏好", () => {
+    const chain: Record<string, (...args: unknown[]) => unknown> = {};
+    const setParagraph = vi.fn(() => chain);
+    const updateAttributes = vi.fn(() => chain);
+    const setTextAlign = vi.fn(() => chain);
+    const setFontSize = vi.fn(() => chain);
+    const insertContent = vi.fn(() => chain);
+    for (const name of [
+      "focus", "undo", "redo", "toggleHeading", "unsetFontSize",
+      "toggleBold", "toggleItalic", "toggleUnderline", "toggleStrike", "toggleSuperscript",
+      "toggleSubscript", "setColor", "toggleHighlight", "toggleBulletList", "toggleOrderedList",
+      "toggleBlockquote", "toggleCodeBlock", "insertTable",
+    ]) chain[name] = () => chain;
+    chain.setParagraph = setParagraph;
+    chain.updateAttributes = updateAttributes;
+    chain.setTextAlign = setTextAlign;
+    chain.setFontSize = setFontSize;
+    chain.insertContent = insertContent;
+    chain.run = () => true;
+    const editor = {
+      chain: () => chain,
+      isActive: () => false,
+      getAttributes: () => ({}),
+      can: () => ({ undo: () => true, redo: () => true }),
+      on: vi.fn(),
+      off: vi.fn(),
+    } as unknown as Editor;
+    const onViewPrefsChange = vi.fn();
+
+    render(
+      <EditorToolbar
+        editor={editor}
+        zoom={1}
+        onZoomIn={vi.fn()}
+        onZoomOut={vi.fn()}
+        onZoomReset={vi.fn()}
+        paper="A4"
+        orientation="portrait"
+        viewPrefs={{
+          zoom: 1,
+          paper: "A4",
+          orientation: "portrait",
+          marginPreset: "normal",
+          columns: 1,
+          pageColor: "",
+          watermarkText: "",
+          headerText: "",
+          footerText: "",
+          showPageNumbers: true,
+          showRuler: true,
+          showGridlines: false,
+          showFormattingMarks: false,
+          darkPage: false,
+        }}
+        onUpdateViewPrefs={onViewPrefsChange}
+      />,
+    );
+
+    // 快速样式切换为文档标题 (Title)
+    fireEvent.change(screen.getByLabelText("块类型"), { target: { value: "title" } });
+    expect(setParagraph).toHaveBeenCalled();
+    expect(updateAttributes).toHaveBeenCalledWith(
+      "paragraph",
+      expect.objectContaining({
+        docxStyleId: "Title",
+        docxStyleRole: "title",
+        styleFontSize: "28pt",
+      }),
+    );
+
+    // 字号增大按钮
+    fireEvent.click(screen.getByTitle("增大字号"));
+    expect(setFontSize).toHaveBeenCalledWith("14pt");
+
+    // 段落行距与首行缩进
+    fireEvent.change(screen.getByLabelText("行距"), { target: { value: "1.5" } });
+    expect(updateAttributes).toHaveBeenCalledWith("paragraph", { lineHeight: "1.5" });
+    fireEvent.click(screen.getByTitle("首行缩进 2字符"));
+    expect(updateAttributes).toHaveBeenCalledWith("paragraph", { textIndent: "2em" });
+
+    // 插入分页符
+    fireEvent.click(screen.getByTitle("插入分页符"));
+    expect(insertContent).toHaveBeenCalled();
+
+    // 页面视图偏好：切换页边距预设与双栏
+    fireEvent.change(screen.getByLabelText("页边距"), { target: { value: "narrow" } });
+    expect(onViewPrefsChange).toHaveBeenCalledWith({ marginPreset: "narrow" });
+    fireEvent.change(screen.getByLabelText("分栏"), { target: { value: "2" } });
+    expect(onViewPrefsChange).toHaveBeenCalledWith({ columns: 2 });
+
+    // Ribbon 分类筛选：切换到“插入”时仅展示插入组，隐藏文字/段落组
+    fireEvent.click(screen.getByRole("tab", { name: "插入" }));
+    expect(screen.getAllByLabelText("插入内容").length).toBeGreaterThan(0);
+    expect(screen.queryAllByLabelText("文字格式")).toHaveLength(0);
+  });
 });
 }
 

@@ -1516,7 +1516,7 @@ export function Editor() {
     // 防止恢复链与视图偏好链分别重置几何；纯呈现层——不触发脏态（仅 setMeta，docChanged=false）。
     if (editFormat === "html" && openPath) {
       const p = edViewPrefsStore.getPrefs(openPath);
-      editor.commands.syncPaginationLayout(true, getPageGeometry(p.paper, p.orientation));
+      editor.commands.syncPaginationLayout(true, getPageGeometry(p.paper, p.orientation, p.marginPreset));
     } else {
       editor.commands.syncPaginationLayout(false);
       setSettledLoadSeq(loadSeq);
@@ -1641,8 +1641,8 @@ export function Editor() {
   // 纸张偏好变化（工具栏切换）→ 实时应用分页几何（PI-ED-06，仅分页文档）。
   useEffect(() => {
     if (!editor || editFormat !== "html" || !paperPrefs) return;
-    editor.commands.setPageGeometry(getPageGeometry(paperPrefs.paper, paperPrefs.orientation));
-  }, [editor, editFormat, paperPrefs?.paper, paperPrefs?.orientation]); // eslint-disable-line react-hooks/exhaustive-deps -- paperPrefs 对象按字段依赖
+    editor.commands.setPageGeometry(getPageGeometry(paperPrefs.paper, paperPrefs.orientation, paperPrefs.marginPreset));
+  }, [editor, editFormat, paperPrefs?.paper, paperPrefs?.orientation, paperPrefs?.marginPreset]); // eslint-disable-line react-hooks/exhaustive-deps -- paperPrefs 对象按字段依赖
 
   // #10 滚轮/触摸板缩放：ctrl+wheel（macOS 捏合手势合成 ctrlKey）→ 步进缩放；passive:false 以阻止页面缩放。
   useEffect(() => {
@@ -2143,6 +2143,8 @@ export function Editor() {
         orientation={editFormat === "html" && paperPrefs ? paperPrefs.orientation : undefined}
         onPaperChange={(p) => openPath && edViewPrefsStore.setPaper(openPath, p)}
         onOrientationChange={(o) => openPath && edViewPrefsStore.setOrientation(openPath, o)}
+        viewPrefs={editFormat === "html" && paperPrefs ? paperPrefs : undefined}
+        onUpdateViewPrefs={(patch) => openPath && edViewPrefsStore.patchPrefs(openPath, patch)}
         localImageDropOnly={editFormat === "html"}
         editFormat={editFormat}
         sourceView={sourceView}
@@ -2160,16 +2162,57 @@ export function Editor() {
         onExport={exportCurrent}
       />
       <div
-        className={`editor-paper${imageDropActive ? " editor-paper-image-drop-active" : ""}`}
+        className={
+          `editor-paper${imageDropActive ? " editor-paper-image-drop-active" : ""}`
+          + (editFormat === "html" && paperPrefs?.showGridlines ? " ed-show-gridlines" : "")
+          + (editFormat === "html" && paperPrefs?.showFormattingMarks ? " ed-show-pilcrow" : "")
+          + (editFormat === "html" && paperPrefs?.darkPage ? " ed-dark-page" : "")
+          + (editFormat === "html" && paperPrefs?.columns === 2 ? " ed-cols-2" : "")
+          + (editFormat === "html" && paperPrefs?.columns === 3 ? " ed-cols-3" : "")
+        }
         ref={paperRef}
         aria-busy={loading}
-        style={{ "--ed-zoom": String(zoom) } as CSSProperties}
+        style={
+          {
+            "--ed-zoom": String(zoom),
+            ...(editFormat === "html" && paperPrefs?.pageColor ? { "--ed-page-bg": paperPrefs.pageColor } : {}),
+          } as CSSProperties
+        }
         onContextMenu={onEditorContextMenu}
         onDragEnterCapture={handlePaperImageDrag}
         onDragOverCapture={handlePaperImageDrag}
         onDragLeaveCapture={handlePaperImageDragLeave}
         onDropCapture={handlePaperImageDrop}
       >
+        {editFormat === "html" && paperPrefs?.showRuler && (() => {
+          const geo = getPageGeometry(paperPrefs.paper, paperPrefs.orientation, paperPrefs.marginPreset);
+          const cmCount = Math.floor(geo.width / 37.8);
+          return (
+            <div
+              className="ed-paper-ruler"
+              aria-label="水平标尺"
+              style={{ width: geo.width, "--ed-ruler-margin-x": `${geo.marginX}px` } as CSSProperties}
+            >
+              <div className="ed-paper-ruler-margin left" style={{ width: geo.marginX }} />
+              <div className="ed-paper-ruler-body">
+                {Array.from({ length: cmCount }, (_, idx) => (
+                  <span key={idx + 1} className="ed-paper-ruler-tick">{idx + 1}</span>
+                ))}
+              </div>
+              <div className="ed-paper-ruler-margin right" style={{ width: geo.marginX }} />
+            </div>
+          );
+        })()}
+        {editFormat === "html" && paperPrefs?.headerText && (
+          <div className="ed-paper-header-banner" aria-label="文档页眉">
+            {paperPrefs.headerText}
+          </div>
+        )}
+        {editFormat === "html" && paperPrefs?.watermarkText && (
+          <div className="ed-paper-watermark" aria-hidden="true">
+            <span>{paperPrefs.watermarkText}</span>
+          </div>
+        )}
         {sourceView && editFormat === "markdown" ? (
           <textarea
             className="editor-source-view"
@@ -2183,6 +2226,12 @@ export function Editor() {
           />
         ) : (
           <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
+        )}
+        {editFormat === "html" && (paperPrefs?.footerText || paperPrefs?.showPageNumbers) && (
+          <div className="ed-paper-footer-banner" aria-label="文档页脚">
+            <span>{paperPrefs?.footerText ?? ""}</span>
+            {paperPrefs?.showPageNumbers && <span className="ed-paper-footer-pgnum">— 第 1 页 —</span>}
+          </div>
         )}
         {loading && (
           <div className="editor-loading" role="status" aria-live="polite">

@@ -1,5 +1,6 @@
 import StarterKit from "@tiptap/starter-kit";
 import { Extension, type Extensions } from "@tiptap/core";
+import { Code } from "@tiptap/extension-code";
 import { Link } from "@tiptap/extension-link";
 import { ResizableImage } from "./ResizableImage";
 import { TextStyle } from "@tiptap/extension-text-style";
@@ -172,8 +173,9 @@ const TableResizeAffordance = Extension.create({
  */
 export function buildEditorExtensions(): Extensions {
   return [
-    // 基础富文本；禁用 v3 StarterKit 自带 link/underline，改用下方独立配置（避免重复扩展报错）。
-    StarterKit.configure({ link: false, underline: false }),
+    // 基础富文本；禁用 v3 StarterKit 自带 link/underline/code，改用下方独立配置（避免重复扩展报错，并解除 code 的排他性）。
+    StarterKit.configure({ link: false, underline: false, code: false }),
+    Code.extend({ excludes: "" }),
     // 官方 TipTap Markdown 与当前 3.27.1 扩展栈对齐；缩进遵循 CommonMark（四空格/Tab 为代码块）。
     // Markdown 保存前仍须经过 markdownCodec 的能力与语义往返校验，不能直接把 getMarkdown() 写盘。
     Markdown.configure({ indentation: { style: "space", size: 2 }, markedOptions: { gfm: true } }),
@@ -193,7 +195,31 @@ export function buildEditorExtensions(): Extensions {
     Underline,
     Subscript,
     Superscript,
-    Highlight.configure({ multicolor: true }),
+    Highlight.extend({
+      parseHTML() {
+        return [
+          { tag: "mark" },
+          {
+            tag: "span[style]",
+            getAttrs: (element) => {
+              if (!(element instanceof HTMLElement)) return false;
+              const bg = element.style.backgroundColor?.trim().toLowerCase();
+              if (
+                !bg ||
+                bg === "transparent" ||
+                bg === "inherit" ||
+                bg === "initial" ||
+                bg === "none" ||
+                bg === "rgba(0, 0, 0, 0)"
+              ) {
+                return false;
+              }
+              return {};
+            },
+          },
+        ];
+      },
+    }).configure({ multicolor: true }),
     // 表格族（docx 基础表格，必需子集）。
     // 列宽只支持直接拖拽：放大热区以保证可发现性；数值输入、均分列和行高不在本期范围。
     Table.configure({ resizable: true, handleWidth: 8, lastColumnResizable: true }),

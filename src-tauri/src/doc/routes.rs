@@ -415,7 +415,14 @@ pub(crate) fn route_save_from_edit(
         emit_doc01(app, &rel_path, st);
         return Err(error);
     }
-    let docx_bytes = match doc::edit_chain::html_to_docx(html, Some(&media_dir)) {
+    let existing_docx = std::fs::read(&abs).ok();
+    let convert_res = match existing_docx.as_deref() {
+        Some(base_bytes) => {
+            doc::edit_chain::patch_docx_with_html(base_bytes, html, Some(&media_dir))
+        }
+        None => doc::edit_chain::html_to_docx(html, Some(&media_dir)),
+    };
+    let docx_bytes = match convert_res {
         Ok(b) => b,
         Err(e) => {
             let st =

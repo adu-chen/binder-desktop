@@ -556,6 +556,69 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .ed-tb-zoom:hover { background: var(--bg-overlay); color: var(--ink); }
 
+/* GenOffice 风格 Office Ribbon 分类切换胶囊、快速样式画廊、主题色板、符号面板与字数统计 */
+.ed-tb-ribbon-tabs {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 1px 2px; border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  background: var(--bg-sunken); margin-right: 4px;
+}
+.ed-tb-ribbon-tab {
+  height: 22px; padding: 0 7px; font-size: 11px; line-height: 1;
+  border: 0.5px solid transparent; border-radius: var(--r-1);
+  background: transparent; color: var(--ink-3); cursor: pointer;
+}
+.ed-tb-ribbon-tab:hover { color: var(--ink); background: var(--bg-overlay); }
+.ed-tb-ribbon-tab.active {
+  background: var(--bg-card); color: var(--ink); font-weight: 600;
+  border-color: var(--rule);
+}
+.ed-tb-menu-panel-wide {
+  min-width: 248px; max-width: min(420px, calc(100vw - 24px));
+}
+.ed-tb-style-gallery {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px; width: 100%; margin-bottom: 4px;
+}
+.ed-tb-style-card {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 30px; padding: 3px 6px; text-align: center;
+  border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  background: var(--bg-card); color: var(--ink-2); font-size: 11px; cursor: pointer;
+}
+.ed-tb-style-card:hover { border-color: var(--rule-strong); background: var(--bg-overlay); }
+.ed-tb-style-card.active {
+  border-color: var(--rust); background: var(--rust-bg); color: var(--ink); font-weight: 600;
+}
+.ed-tb-style-card-title { font-size: 13px; font-weight: 400; color: var(--ink); }
+.ed-tb-style-card-subtitle { font-size: 11px; color: var(--ink-4); }
+.ed-tb-style-card-h1 { font-size: 12px; font-weight: 700; color: #0F4761; }
+.ed-tb-style-card-h2 { font-size: 11px; font-weight: 600; color: #0F4761; }
+.ed-tb-style-card-callout {
+  background: #FFFDF6; border-left: 3px solid #D97706; color: var(--ink-2);
+}
+.ed-tb-swatch-group {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 3px; width: 100%; padding: 2px 4px;
+}
+.ed-tb-swatch-label { font-size: 10px; color: var(--ink-4); margin-right: 2px; min-width: 34px; }
+.ed-tb-swatch {
+  width: 16px; height: 16px; padding: 0;
+  border: 0.5px solid var(--rule-strong); border-radius: 3px; cursor: pointer;
+}
+.ed-tb-swatch:hover { transform: scale(1.12); border-color: var(--ink); }
+.ed-tb-symbol-palette {
+  display: flex; flex-wrap: wrap; gap: 2px; width: 100%; padding: 2px 0;
+  border-top: 0.5px dashed var(--rule); margin-top: 2px;
+}
+.ed-tb-symbol-btn {
+  min-width: 24px; height: 22px; padding: 0 4px; font-size: 12px;
+}
+.ed-tb-stats-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(96px, 1fr));
+  gap: 4px 10px; width: 100%; padding: 4px 6px;
+  font-size: 11px; color: var(--ink-2);
+}
+.ed-tb-stats-grid strong { font-family: var(--font-mono); color: var(--ink); }
+
 /* 编辑器底部状态栏（PI-ED-07 #4）：字数/块数/光标位 + 保存态。 */
 .ed-statusbar {
   display: flex; align-items: center; gap: var(--sp-3);
@@ -941,7 +1004,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .editor-paper {
   position: relative;
   flex: 1; overflow: auto; overflow-anchor: none;
-  display: flex; justify-content: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
   padding: var(--sp-8) var(--sp-6);
 }
 .editor-paper-image-drop-active {
@@ -950,7 +1013,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 /* EditorContent 包装 div（2026-07-03 修复：内容极少时 flex item shrink-to-fit 使纸张塌缩成窄条）——
    占满可用宽、内部再居中；纸张宽度恒由 .ProseMirror 自身规则决定（常规 max-width / 分页固定纸宽）。 */
-.editor-paper > div { width: 100%; display: flex; justify-content: center; align-items: flex-start; }
+.editor-paper > div:not(.ed-paper-ruler):not(.ed-paper-header-banner):not(.ed-paper-footer-banner):not(.ed-paper-watermark):not(.editor-loading):not(.editor-image-drop-error) {
+  width: 100%; display: flex; justify-content: center; align-items: flex-start;
+}
 /* Markdown 源码视图：等宽字体全高编辑区，深色背景增强对比。 */
 .editor-source-view {
   width: 100%; height: 100%; min-height: 60vh;
@@ -1082,7 +1147,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* 分页呈现（BR-ED-DATA-003）：docx 编辑开 A4 纸张观感；几何变量由 PaginationExtension 写入（TS 常量为源）。
    分页缝为 Decoration.widget（纯呈现、不改模型不产脏态、不阻挡编辑，X-FORBID-005）。 */
-.editor-paper:has(.ProseMirror.rm-paginated) { background: var(--bg-sunken); align-items: flex-start; }
+.editor-paper:has(.ProseMirror.rm-paginated) { background: var(--bg-sunken); justify-content: flex-start; align-items: center; }
 .editor-paper .ProseMirror.rm-paginated {
   width: var(--rm-page-width);
   max-width: var(--rm-page-width);
@@ -1092,7 +1157,7 @@ button:disabled { opacity: 0.5; cursor: default; }
    * 放在本规则块内以覆盖 padding 简写；不能用 end-fill 直接替换 margin-y。 */
   padding-bottom: calc(var(--rm-page-margin-y) + var(--rm-page-end-fill, 0px));
   min-height: var(--rm-page-height);
-  background: var(--bg-card);
+  background: var(--ed-page-bg, var(--bg-card));
   border: none;
   border-radius: 0;
   box-shadow: 0 1px 10px rgba(14, 12, 10, 0.14);
@@ -1102,7 +1167,7 @@ button:disabled { opacity: 0.5; cursor: default; }
    但显式建立独立 block 盒，避免继承段落字号/行高后额外放大分页缝。 */
 .ProseMirror.rm-paginated .rm-page-gap {
   margin: 0 calc(-1 * var(--rm-page-margin-x));
-  background: var(--bg-card);
+  background: var(--ed-page-bg, var(--bg-card));
   user-select: none;
   -webkit-user-select: none;
   pointer-events: none;
@@ -1129,7 +1194,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .ProseMirror.rm-paginated .rm-page-gap-fill {
   height: var(--rm-page-fill, 0px);
-  background: var(--bg-card);
+  background: var(--ed-page-bg, var(--bg-card));
 }
 .ProseMirror.rm-paginated .rm-page-gap-gutter {
   position: relative;
@@ -1147,6 +1212,155 @@ button:disabled { opacity: 0.5; cursor: default; }
   font-family: var(--font-mono);
   font-size: 10px;
   color: var(--ink-4);
+}
+
+/* 原生 DOCX 文档标题 / 副标题 / 分页符保真样式与页面标尺、页眉页脚、水印、网格线、格式标记 */
+.editor-paper .ProseMirror p[data-docx-style-role="title"] {
+  font-size: 28pt;
+  line-height: 1.25;
+  margin: 12pt 0 6pt;
+}
+.editor-paper .ProseMirror p[data-docx-style-role="subtitle"] {
+  font-size: 14pt;
+  color: #595959;
+  line-height: 1.35;
+  margin: 4pt 0 12pt;
+}
+.editor-paper .ProseMirror [data-page-break="before"] {
+  page-break-before: always;
+  break-before: page;
+  position: relative;
+}
+.editor-paper .ProseMirror [data-page-break="before"]::before {
+  content: "——— 分页符 (Page Break) ———";
+  display: block;
+  width: 100%;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--ink-4);
+  border-top: 1px dashed var(--rule-strong);
+  padding-top: 2px;
+  margin-bottom: 6px;
+  pointer-events: none;
+  user-select: none;
+}
+.ed-paper-ruler {
+  width: var(--rm-page-width, 794px);
+  max-width: 100%;
+  height: 22px;
+  margin-bottom: 6px;
+  background: var(--bg-elevated);
+  border: 0.5px solid var(--rule);
+  border-radius: var(--r-1);
+  flex: none;
+  user-select: none;
+  pointer-events: none;
+}
+.ed-paper-ruler-track {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 100%;
+  padding: 0 8px;
+}
+.ed-paper-ruler-margin-left,
+.ed-paper-ruler-margin-right {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(14, 12, 10, 0.06);
+}
+.ed-paper-ruler-margin-left {
+  left: 0;
+  border-right: 1px solid var(--rust);
+}
+.ed-paper-ruler-margin-right {
+  right: 0;
+  border-left: 1px solid var(--rust);
+}
+.ed-paper-ruler-tick {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ink-4);
+  line-height: 1.2;
+}
+.ed-paper-header-banner,
+.ed-paper-footer-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--rm-page-width, 794px);
+  max-width: 100%;
+  padding: 4px var(--rm-page-margin-x, 96px);
+  font-size: 11px;
+  color: var(--ink-4);
+  background: var(--ed-page-bg, var(--bg-card));
+  border-bottom: 0.5px dashed var(--rule);
+  flex: none;
+  user-select: none;
+}
+.ed-paper-footer-banner {
+  border-bottom: none;
+  border-top: 0.5px dashed var(--rule);
+}
+.ed-paper-page-num {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-4);
+}
+.ed-paper-watermark {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-32deg);
+  font-size: 56px;
+  font-weight: 700;
+  color: rgba(14, 12, 10, 0.065);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+}
+.editor-paper.ed-show-gridlines .ProseMirror {
+  background-image:
+    linear-gradient(to right, rgba(14, 12, 10, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(14, 12, 10, 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.editor-paper.ed-show-pilcrow .ProseMirror p::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h1::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h2::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h3::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h4::after {
+  content: " ¶";
+  color: var(--ink-5);
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  pointer-events: none;
+  user-select: none;
+}
+.editor-paper.ed-dark-page .ProseMirror {
+  background-color: #1e1e22 !important;
+  color: #e6e4df !important;
+}
+.editor-paper.ed-dark-page .ProseMirror .rm-page-gap,
+.editor-paper.ed-dark-page .ProseMirror .rm-page-gap-fill {
+  background-color: #1e1e22 !important;
+}
+.editor-paper.ed-cols-2 .ProseMirror {
+  column-count: 2;
+  column-gap: 28px;
+  column-rule: 0.5px solid var(--rule);
+}
+.editor-paper.ed-cols-3 .ProseMirror {
+  column-count: 3;
+  column-gap: 22px;
+  column-rule: 0.5px solid var(--rule);
 }
 
 .chat {

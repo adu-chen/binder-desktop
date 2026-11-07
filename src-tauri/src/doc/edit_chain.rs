@@ -17,15 +17,14 @@
 //! preserve-styles.lua 经 bundle.resources 打包，路径解析内置优先。
 
 #[cfg(test)]
+use crate::doc::image_media;
+#[cfg(test)]
 use crate::doc::pandoc_runtime::pandoc_available;
-use crate::doc::{
-    docx_cell_shading, docx_color, docx_image_layout, image_media, style_subset, tool_runtime,
-};
+use crate::doc::{native_docx, style_subset};
 use crate::ipc::IpcError;
+#[cfg(test)]
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// 编辑模式 HTML 上限（移植旧项目：超限拒绝，防大文档崩溃）。
 const MAX_EDIT_HTML_BYTES: usize = 15 * 1024 * 1024;
@@ -37,14 +36,6 @@ pub struct EditHtml {
     pub style_report: style_subset::StyleReport,
 }
 
-fn dep_missing(detail: &str) -> IpcError {
-    IpcError::new(
-        "DOC_EDIT_DEP_MISSING",
-        &format!("编辑链依赖缺失: {detail}（不静默降级）"),
-        true,
-        false,
-    )
-}
 fn convert_fail(detail: &str) -> IpcError {
     IpcError::new(
         "DOC_EDIT_CONVERT_FAIL",
@@ -92,65 +83,30 @@ pub fn resolve_resource(filename: &str) -> Option<PathBuf> {
  * rules:    BR-DOC-DATA-002, BR-DOC-DATA-003
  * boundary: in=docxFileAndWorkdir | out=editableHtml(stylesPreservedBlockIdBackfilledViaStylesExtAndLuaFilterCapped)
  */
-/// 打开 docx 为可编辑 HTML（BR-DOC-DATA-002 样式子集保留 / BR-DOC-DATA-001 本地不上行）：经 pandoc
-/// `docx+styles → html+raw_html+native_divs+native_spans` + preserve-styles.lua 过滤器，必需子集往返、
-/// 部分支持（颜色/字体/字号）保留为内联样式供 TipTap 编辑；`--extract-media` 至 work_dir 使图片可见；
-/// 转换后补齐块级 data-block-id（BR-DOC-DATA-003）；HTML 超 15MB 拒绝。依赖/资源缺失回统一错误不静默降级。
+/// 打开 docx 为可编辑 HTML（BR-DOC-DATA-002 样式子集保留 / BR-DOC-DATA-001 本地不上行）：
+/// 由原生 OOXML 解析引擎直接提取顶层块（带 `data-docx-index` 与 `data-block-id`）及内联样式、表格合并/底纹与图片媒体。
 pub fn docx_to_html(docx_path: &Path, work_dir: &Path) -> Result<String, IpcError> {
     Ok(docx_to_edit_html(docx_path, work_dir)?.html)
 }
 
-/// 打开 docx 为编辑 HTML，并对 OOXML 直接颜色执行恢复、生成本次转换的样式报告。
+/// 打开 docx 为编辑 HTML，并生成本次转换的样式报告（零外部子进程依赖）。
 pub fn docx_to_edit_html(docx_path: &Path, work_dir: &Path) -> Result<EditHtml, IpcError> {
-    let pandoc = tool_runtime::pandoc_path().map_err(|_| dep_missing("包内 pandoc"))?;
     if !docx_path.exists() {
         return Err(convert_fail(&format!("输入 docx 不存在: {docx_path:?}")));
     }
-    let lua = resolve_resource("preserve-styles.lua")
-        .ok_or_else(|| dep_missing("preserve-styles.lua（样式保留过滤器）"))?;
-    std::fs::create_dir_all(work_dir).map_err(|e| convert_fail(&e.to_string()))?;
-    let out = Command::new(pandoc)
-        .arg(docx_path)
-        .args(["--from", "docx+styles"])
-        .args(["--to", "html+raw_html+native_divs+native_spans"])
-        .args(["--wrap=none", "--extract-media=.", "--preserve-tabs"])
-        .arg("--lua-filter")
-        .arg(&lua)
-        .current_dir(work_dir) // --extract-media=. 解压到此，图片可被编辑器找到
-        .output()
-        .map_err(|_| dep_missing("pandoc"))?;
-    if !out.status.success() {
-        return Err(convert_fail(&String::from_utf8_lossy(&out.stderr)));
-    }
-    let html = String::from_utf8(out.stdout).map_err(|e| convert_fail(&e.to_string()))?;
-    // Pandoc 不保证把 w:color 读成 HTML CSS；从同一份 OOXML 恢复颜色，并记录不能匹配的片段。
-    let source_docx = std::fs::read(docx_path).map_err(|e| convert_fail(&e.to_string()))?;
-    let (html, color_recovery) = docx_color::restore_html_colors(&source_docx, &html)?;
-    let (html, cell_shading_recovery) =
-        docx_cell_shading::restore_html_cell_shading(&source_docx, &html)?;
-    let html = docx_image_layout::restore_html_image_layouts(&source_docx, &html)?;
-    let html = crate::doc::block_backfill::inject_missing_data_block_ids(&html);
-    let image_recovery = image_media::inspect_recovery(&source_docx, &html, work_dir)?;
-    if html.len() > MAX_EDIT_HTML_BYTES {
+    let result = native_docx::docx_to_edit_html(docx_path, work_dir)?;
+    if result.html.len() > MAX_EDIT_HTML_BYTES {
         return Err(IpcError::new(
             "DOC_EDIT_TOO_LARGE",
             &format!(
                 "文档转换后 HTML 过大（{} MB），超编辑模式上限 15MB",
-                html.len() / 1024 / 1024
+                result.html.len() / 1024 / 1024
             ),
             false,
             false,
         ));
     }
-    Ok(EditHtml {
-        style_report: style_subset::inspect_html(
-            &html,
-            color_recovery,
-            cell_shading_recovery,
-            image_recovery,
-        ),
-        html,
-    })
+    Ok(result)
 }
 
 /**
@@ -161,10 +117,7 @@ pub fn docx_to_edit_html(docx_path: &Path, work_dir: &Path) -> Result<EditHtml, 
  * rules:    BR-DOC-DATA-002
  * boundary: in=editedHtml | out=docxBytes(referenceDocStyledRoundTripLocalNoUplink)
  */
-/// Pandoc 子进程超时（秒）。大文档 HTML→docx 通常 < 30s；预留 60s 上限。
-const PANDOC_TIMEOUT_SECS: u64 = 60;
-static OUTPUT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-
+#[allow(dead_code)]
 fn has_resource_loss_warning(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     lower.contains("could not fetch resource")
@@ -172,151 +125,24 @@ fn has_resource_loss_warning(stderr: &str) -> bool {
         || lower.contains("could not find image")
 }
 
-/// 保存可编辑 HTML 为 docx（BR-DOC-DATA-002 往返保真 / BR-DOC-DATA-001 本地不上行）：经 pandoc
-/// `html → docx --reference-doc reference.docx`（参考文档统一样式），html 经 stdin、docx 写临时文件读回
-/// 字节，即用即清。依赖/资源缺失回统一错误不静默降级。
-///
-/// **审计修复（2026-07-24）**：
-/// - 显式 drop stdin 确保 Pandoc 收到 EOF，避免死锁（P0）
-/// - 新增 wait_timeout 超时控制，防止 Pandoc 挂死（P1）
-/// - 设置 current_dir 为文档父目录，使 <img src> 相对路径可解析（P1，图片保存路径断裂）
+/// 保存可编辑 HTML 为 docx（BR-DOC-DATA-002 往返保真 / BR-DOC-DATA-001 本地不上行）：
+/// 由原生 OOXML 生成引擎直接生成合规 `.docx` 字节并执行图片媒体与尺寸校验。
 pub fn html_to_docx(html: &str, media_dir: Option<&Path>) -> Result<Vec<u8>, IpcError> {
-    use std::io::Write;
-    let pandoc = tool_runtime::pandoc_path().map_err(|_| dep_missing("包内 pandoc"))?;
-    let reference = resolve_resource("reference.docx")
-        .ok_or_else(|| dep_missing("reference.docx（参考样式文档）"))?;
-    let resources = image_media::inspect_html_resources(html, media_dir)?;
-    if !resources.missing_resources.is_empty() {
-        return Err(IpcError::new(
-            "DOC_IMAGE_RESOURCE_MISSING",
-            &format!(
-                "BDocx 图片资源缺失：{}；已拒绝覆盖原文档",
-                resources.missing_resources.join("、")
-            ),
-            true,
-            false,
-        ));
-    }
-    let output_id = OUTPUT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let out_path = std::env::temp_dir().join(format!(
-        "binder_edit_{}_{}.docx",
-        std::process::id(),
-        output_id
-    ));
-    let mut cmd = Command::new(pandoc);
-    cmd.args(["--from", "html", "--to", "docx"])
-        .arg("--reference-doc")
-        .arg(&reference)
-        .arg("-o")
-        .arg(&out_path)
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped());
-    // 相对图片只在来源 baseline 派生的媒体目录解析；禁止退回 DOCX 父目录猜测资源位置。
-    if let Some(dir) = media_dir {
-        cmd.current_dir(dir);
-    }
-    let mut child = cmd.spawn().map_err(|_| dep_missing("pandoc"))?;
-    let mut stderr = child
-        .stderr
-        .take()
-        .ok_or_else(|| convert_fail("无法读取 pandoc stderr"))?;
-    let stderr_reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let result = stderr.read_to_end(&mut bytes);
-        (result, bytes)
-    });
+    native_docx::html_to_docx(html, media_dir)
+}
 
-    // 写入 stdin 后显式 drop，确保 Pandoc 收到 EOF
-    let write_result = (|| -> Result<(), IpcError> {
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| convert_fail("无法写入 stdin"))?;
-        // Pandoc 本身不可靠地将 CSS color 写为 w:color：先写入仅本次转换使用的标记，生成 DOCX 后
-        // 再由 docx_color 直接物化为 OOXML 字体色，最终包中不保留标记文本。
-        let marked_html = docx_image_layout::mark_html_image_layouts(html);
-        let marked_html = docx_cell_shading::mark_html_cell_shading(&marked_html);
-        let marked_html = docx_color::mark_html_colors(&marked_html);
-        stdin
-            .write_all(marked_html.as_bytes())
-            .map_err(|e| convert_fail(&e.to_string()))?;
-        // drop(stdin) 关闭管道，Pandoc 收到 EOF
-        Ok(())
-    })();
-    if let Err(error) = write_result {
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = stderr_reader.join();
-        let _ = std::fs::remove_file(&out_path);
-        return Err(error);
-    }
+/// 基于既有 `.docx` 字节执行块级手术式 Patch 保存：未修改块保持原始 OOXML 字节切片与全部包内附加部件不变。
+pub fn patch_docx_with_html(
+    base_docx: &[u8],
+    html: &str,
+    media_dir: Option<&Path>,
+) -> Result<Vec<u8>, IpcError> {
+    native_docx::patch_docx_with_html(base_docx, html, media_dir)
+}
 
-    // 子进程保留在当前线程轮询，超时时可以真实 kill；stderr 并发排空，避免大量警告填满管道死锁。
-    let started_at = std::time::Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None)
-                if started_at.elapsed() < std::time::Duration::from_secs(PANDOC_TIMEOUT_SECS) =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = stderr_reader.join();
-                let _ = std::fs::remove_file(&out_path);
-                return Err(convert_fail(&format!(
-                    "pandoc 转换超时（>{PANDOC_TIMEOUT_SECS}s）"
-                )));
-            }
-            Err(error) => {
-                let _ = stderr_reader.join();
-                let _ = std::fs::remove_file(&out_path);
-                return Err(convert_fail(&error.to_string()));
-            }
-        }
-    };
-    let stderr_bytes = match stderr_reader.join() {
-        Ok((Ok(_), bytes)) => bytes,
-        Ok((Err(error), _)) => {
-            let _ = std::fs::remove_file(&out_path);
-            return Err(convert_fail(&format!("读取 pandoc stderr 失败: {error}")));
-        }
-        Err(_) => {
-            let _ = std::fs::remove_file(&out_path);
-            return Err(convert_fail("读取 pandoc stderr 的线程异常退出"));
-        }
-    };
-    let stderr_text = String::from_utf8_lossy(&stderr_bytes);
-
-    if !status.success() {
-        let _ = std::fs::remove_file(&out_path);
-        return Err(convert_fail(&format!(
-            "pandoc 非零退出: {}",
-            stderr_text.trim()
-        )));
-    }
-    if has_resource_loss_warning(&stderr_text) {
-        let _ = std::fs::remove_file(&out_path);
-        return Err(IpcError::new(
-            "DOC_IMAGE_RESOURCE_MISSING",
-            &format!(
-                "Pandoc 未能读取图片资源，已拒绝覆盖原文档: {}",
-                stderr_text.trim()
-            ),
-            true,
-            false,
-        ));
-    }
-    let bytes = std::fs::read(&out_path).map_err(|e| convert_fail(&e.to_string()));
-    let _ = std::fs::remove_file(&out_path);
-    let bytes = docx_color::materialize_marked_colors(&bytes?)?;
-    let bytes = docx_cell_shading::materialize_marked_cell_shading(&bytes)?;
-    let bytes = docx_image_layout::materialize_marked_image_layouts(&bytes)?;
-    image_media::verify_docx_images(html, &bytes, media_dir)?;
-    docx_image_layout::verify_docx_image_layouts(html, &bytes)?;
-    Ok(bytes)
+/// 生成合规空白 `.docx` 字节（零外部子进程与外部模板文件依赖）。
+pub fn build_blank_docx_bytes() -> Result<Vec<u8>, IpcError> {
+    native_docx::build_blank_docx_bytes()
 }
 
 #[cfg(test)]

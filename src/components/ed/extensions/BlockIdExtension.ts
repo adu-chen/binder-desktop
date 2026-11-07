@@ -92,6 +92,27 @@ export function reconcileBlockIds(
 
 const blockIdPluginKey = new PluginKey("blockId");
 
+const PARAGRAPH_STYLE_BLOCK_TYPES = ["paragraph", "heading", "blockquote"];
+
+function extractRawStyleProp(el: Element, propName: string): string | null {
+  const rawStyle = el.getAttribute("style");
+  if (rawStyle) {
+    const target = propName.toLowerCase();
+    for (const part of rawStyle.split(";")) {
+      const idx = part.indexOf(":");
+      if (idx <= 0) continue;
+      const key = part.slice(0, idx).trim().toLowerCase();
+      if (key === target) {
+        const val = part.slice(idx + 1).trim();
+        if (val) return val;
+      }
+    }
+  }
+  const htmlEl = el as HTMLElement;
+  const computed = htmlEl.style?.getPropertyValue?.(propName)?.trim();
+  return computed || null;
+}
+
 /**
  * @GOV
  * codes:    BR-ED-DATA-001-DATA-ED-ED-EDIT-001
@@ -118,6 +139,110 @@ export const BlockIdExtension = Extension.create({
             renderHTML: (attrs) =>
               attrs.blockId ? { "data-block-id": attrs.blockId } : {},
           },
+          docxIndex: {
+            default: null,
+            // 原生 OOXML 块级手术式 Patch 锚点（DOCX-NATIVE-ENGINE-01）：记录来源 word/document.xml 顶层块序号。
+            parseHTML: (el) => el.getAttribute("data-docx-index"),
+            renderHTML: (attrs) =>
+              attrs.docxIndex !== null && attrs.docxIndex !== undefined && attrs.docxIndex !== ""
+                ? { "data-docx-index": String(attrs.docxIndex) }
+                : {},
+          },
+          docxProtected: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-docx-protected"),
+            renderHTML: (attrs) =>
+              attrs.docxProtected ? { "data-docx-protected": String(attrs.docxProtected) } : {},
+          },
+        },
+      },
+      {
+        types: PARAGRAPH_STYLE_BLOCK_TYPES,
+        attributes: {
+          docxStyleId: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-docx-style-id"),
+            renderHTML: (attrs) =>
+              attrs.docxStyleId ? { "data-docx-style-id": String(attrs.docxStyleId) } : {},
+          },
+          docxStyleRole: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-docx-style-role"),
+            renderHTML: (attrs) =>
+              attrs.docxStyleRole ? { "data-docx-style-role": String(attrs.docxStyleRole) } : {},
+          },
+          styleColor: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "color"),
+            renderHTML: (attrs) =>
+              attrs.styleColor ? { style: `color: ${attrs.styleColor}` } : {},
+          },
+          styleFontSize: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "font-size"),
+            renderHTML: (attrs) =>
+              attrs.styleFontSize ? { style: `font-size: ${attrs.styleFontSize}` } : {},
+          },
+          styleFontFamily: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "font-family"),
+            renderHTML: (attrs) =>
+              attrs.styleFontFamily ? { style: `font-family: ${attrs.styleFontFamily}` } : {},
+          },
+          lineHeight: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "line-height"),
+            renderHTML: (attrs) =>
+              attrs.lineHeight ? { style: `line-height: ${attrs.lineHeight}` } : {},
+          },
+          marginTop: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "margin-top"),
+            renderHTML: (attrs) =>
+              attrs.marginTop ? { style: `margin-top: ${attrs.marginTop}` } : {},
+          },
+          marginBottom: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "margin-bottom"),
+            renderHTML: (attrs) =>
+              attrs.marginBottom ? { style: `margin-bottom: ${attrs.marginBottom}` } : {},
+          },
+          marginLeft: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "margin-left"),
+            renderHTML: (attrs) =>
+              attrs.marginLeft ? { style: `margin-left: ${attrs.marginLeft}` } : {},
+          },
+          marginRight: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "margin-right"),
+            renderHTML: (attrs) =>
+              attrs.marginRight ? { style: `margin-right: ${attrs.marginRight}` } : {},
+          },
+          textIndent: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "text-indent"),
+            renderHTML: (attrs) =>
+              attrs.textIndent ? { style: `text-indent: ${attrs.textIndent}` } : {},
+          },
+          backgroundColor: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "background-color"),
+            renderHTML: (attrs) =>
+              attrs.backgroundColor ? { style: `background-color: ${attrs.backgroundColor}` } : {},
+          },
+          borderBottom: {
+            default: null,
+            parseHTML: (el) => extractRawStyleProp(el, "border-bottom"),
+            renderHTML: (attrs) =>
+              attrs.borderBottom ? { style: `border-bottom: ${attrs.borderBottom}` } : {},
+          },
+          pageBreakBefore: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-page-break"),
+            renderHTML: (attrs) =>
+              attrs.pageBreakBefore ? { "data-page-break": String(attrs.pageBreakBefore) } : {},
+          },
         },
       },
     ];
@@ -128,23 +253,30 @@ export const BlockIdExtension = Extension.create({
       new Plugin({
         key: blockIdPluginKey,
         // 文档变更后补齐缺失 / 去重 blockId：缺失即赋新；重复（复制/分裂）令后出现者改取新 id，
-        // 保证既有块 id 稳定、删除不复用、全文唯一。
+        // 同时清除分裂/复制产生的副本上的 docxIndex，保证既有块 id 与 docxIndex 稳定唯一。
         appendTransaction: (_transactions, _oldState, newState) => {
           // 收集文档顺序的块位置与当前 id，交纯逻辑 reconcileBlockIds 判定修复。
-          const slots: { pos: number; id: string | null }[] = [];
+          const slots: { pos: number; id: string | null; isDuplicateId: boolean }[] = [];
+          const seenIds = new Set<string>();
           newState.doc.descendants((node, pos) => {
             if (!BINDER_BLOCK_TYPES.includes(node.type.name)) return;
-            slots.push({ pos, id: node.attrs.blockId ?? null });
+            const id: string | null = node.attrs.blockId ?? null;
+            const isDuplicateId = id !== null && seenIds.has(id);
+            if (id !== null) seenIds.add(id);
+            slots.push({ pos, id, isDuplicateId });
           });
           const fixes = reconcileBlockIds(slots.map((s) => s.id));
           if (fixes.every((f) => f === null)) return null;
           const tr = newState.tr;
           fixes.forEach((newId, i) => {
             if (newId === null) return;
-            const { pos } = slots[i];
+            const { pos, isDuplicateId } = slots[i];
             const node = tr.doc.nodeAt(pos);
             if (!node) return;
-            tr.setNodeMarkup(pos, undefined, { ...node.attrs, blockId: newId });
+            const nextAttrs = isDuplicateId
+              ? { ...node.attrs, blockId: newId, docxIndex: null, docxProtected: null }
+              : { ...node.attrs, blockId: newId };
+            tr.setNodeMarkup(pos, undefined, nextAttrs);
           });
           tr.setMeta("addToHistory", false); // id 维护不进撤销栈
           return tr;

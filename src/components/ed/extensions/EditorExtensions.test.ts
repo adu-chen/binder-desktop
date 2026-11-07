@@ -7,7 +7,8 @@ import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableHeader } from "@tiptap/extension-table-header";
 import { TableCell } from "@tiptap/extension-table-cell";
-import { reconcileBlockIds } from "./BlockIdExtension";
+import { BlockIdExtension, reconcileBlockIds } from "./BlockIdExtension";
+import { TableIdExtension } from "./TableIdExtension";
 import {
   selectDecorations,
   selectPreviewWidgets,
@@ -74,6 +75,95 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     const out = reconcileBlockIds(["x", null], collidingGen);
     expect(out[0]).toBeNull(); // 既有 x 稳定
     expect(out[1]).toBe("y"); // 跳过冲突的 "x"，取 "y"
+  });
+
+  it("真实 TipTap schema 保留 data-docx-index 与 data-docx-protected，并在块分裂复制时清除副本上的 docxIndex", () => {
+    const editor = new Editor({
+      extensions: [
+        StarterKit,
+        Table,
+        TableRow,
+        TableHeader,
+        TableCell,
+        BlockIdExtension,
+        TableIdExtension,
+      ],
+      content:
+        '<p data-block-id="b_0" data-docx-index="0">首段</p>' +
+        '<p data-block-id="b_1" data-docx-index="1" data-docx-protected="1">[复杂对象]</p>' +
+        '<table data-block-id="b_2" data-table-id="table_1" data-docx-index="2"><tbody><tr><td><p data-block-id="b_3">单元格</p></td></tr></tbody></table>',
+    });
+    const initialHtml = editor.getHTML();
+    expect(initialHtml).toContain('data-docx-index="0"');
+    expect(initialHtml).toContain('data-docx-index="1"');
+    expect(initialHtml).toContain('data-docx-protected="1"');
+    expect(initialHtml).toContain('data-docx-index="2"');
+
+    // 模拟段落分裂/复制：插入一个与 b_0 具有相同 blockId 和 docxIndex 的副本段落
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: "paragraph",
+      attrs: { blockId: "b_0", docxIndex: "0", docxProtected: "1" },
+      content: [{ type: "text", text: "分裂出的新段" }],
+    });
+
+    const paragraphs: { blockId: string | null; docxIndex: string | null; text: string }[] = [];
+    editor.state.doc.forEach((node) => {
+      if (node.type.name === "paragraph") {
+        paragraphs.push({
+          blockId: node.attrs.blockId,
+          docxIndex: node.attrs.docxIndex,
+          text: node.textContent,
+        });
+      }
+    });
+    expect(paragraphs[0]).toMatchObject({ blockId: "b_0", docxIndex: "0", text: "首段" });
+    const splitCopy = paragraphs.find((p) => p.text === "分裂出的新段");
+    expect(splitCopy).toBeDefined();
+    expect(splitCopy?.blockId).not.toBe("b_0");
+    expect(splitCopy?.docxIndex).toBeNull();
+    editor.destroy();
+  });
+
+  it("真实 TipTap schema 保留原生 DOCX 样式元数据与段落富排版属性（Title/Heading/行高/缩进/底纹/分页符）", () => {
+    const editor = new Editor({
+      extensions: [
+        StarterKit,
+        BlockIdExtension,
+      ],
+      content:
+        '<p data-block-id="b_0" data-docx-index="0" data-docx-style-id="Title" data-docx-style-role="title" style="font-size: 28pt; font-family: \'等线 Light\'">新文档</p>' +
+        '<h1 data-block-id="b_1" data-docx-index="1" data-docx-style-id="1" style="color: #0F4761; font-size: 20pt; line-height: 1.5; margin-top: 12pt; margin-bottom: 6pt">新文档</h1>' +
+        '<p data-block-id="b_2" data-docx-index="2" data-page-break="before" style="text-indent: 2em; margin-left: 24pt; background-color: #FEFCE8; border-bottom: 1px solid #cbd5e1">正文段落</p>',
+    });
+    const h1Attrs = editor.state.doc.child(1).attrs;
+    expect(h1Attrs.docxStyleId).toBe("1");
+    expect(h1Attrs.styleColor).toBe("#0F4761");
+    expect(h1Attrs.styleFontSize).toBe("20pt");
+    expect(h1Attrs.lineHeight).toBe("1.5");
+    expect(h1Attrs.marginTop).toBe("12pt");
+    expect(h1Attrs.marginBottom).toBe("6pt");
+
+    const p2Attrs = editor.state.doc.child(2).attrs;
+    expect(p2Attrs.pageBreakBefore).toBe("before");
+    expect(p2Attrs.textIndent).toBe("2em");
+    expect(p2Attrs.marginLeft).toBe("24pt");
+    expect(p2Attrs.backgroundColor).toBe("#FEFCE8");
+
+    const html = editor.getHTML();
+    expect(html).toContain('data-docx-style-id="Title"');
+    expect(html).toContain('data-docx-style-role="title"');
+    expect(html).toContain('font-size: 28pt');
+    expect(html).toContain('color: rgb(15, 71, 97)');
+    expect(html).toContain('font-size: 20pt');
+    expect(html).toContain('line-height: 1.5');
+    expect(html).toContain('margin-top: 12pt');
+    expect(html).toContain('margin-bottom: 6pt');
+    expect(html).toContain('data-page-break="before"');
+    expect(html).toContain('text-indent: 2em');
+    expect(html).toContain('margin-left: 24pt');
+    expect(html).toContain('background-color: rgb(254, 252, 232)');
+    expect(html).toContain('border-bottom: 1px solid rgb(203, 213, 225)');
+    editor.destroy();
   });
 });
 }

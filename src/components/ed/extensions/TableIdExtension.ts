@@ -26,6 +26,19 @@ export const TableIdExtension = Extension.create({
           parseHTML: (element) => element.getAttribute("data-table-id"),
           renderHTML: (attrs) => attrs.tableId ? { "data-table-id": attrs.tableId } : {},
         },
+        blockId: {
+          default: null,
+          parseHTML: (element) => element.getAttribute("data-block-id"),
+          renderHTML: (attrs) => attrs.blockId ? { "data-block-id": attrs.blockId } : {},
+        },
+        docxIndex: {
+          default: null,
+          parseHTML: (element) => element.getAttribute("data-docx-index"),
+          renderHTML: (attrs) =>
+            attrs.docxIndex !== null && attrs.docxIndex !== undefined && attrs.docxIndex !== ""
+              ? { "data-docx-index": String(attrs.docxIndex) }
+              : {},
+        },
       },
     }];
   },
@@ -34,23 +47,27 @@ export const TableIdExtension = Extension.create({
     return [new Plugin({
       key: tableIdPluginKey,
       appendTransaction: (_transactions, _oldState, newState) => {
-        const missing: number[] = [];
+        const missing: { pos: number; isDuplicate: boolean }[] = [];
         const used = new Set<string>();
         newState.doc.descendants((node, pos) => {
           if (node.type.name !== "table") return;
           const id = typeof node.attrs.tableId === "string" ? node.attrs.tableId : "";
-          if (!id || used.has(id)) missing.push(pos);
+          const isDuplicate = Boolean(id && used.has(id));
+          if (!id || isDuplicate) missing.push({ pos, isDuplicate });
           else used.add(id);
         });
         if (!missing.length) return null;
         const tr = newState.tr;
-        for (const pos of missing) {
+        for (const { pos, isDuplicate } of missing) {
           const node = tr.doc.nodeAt(pos);
           if (!node) continue;
           let id = makeTableId();
           while (used.has(id)) id = makeTableId();
           used.add(id);
-          tr.setNodeMarkup(pos, undefined, { ...node.attrs, tableId: id });
+          const nextAttrs = isDuplicate
+            ? { ...node.attrs, tableId: id, docxIndex: null }
+            : { ...node.attrs, tableId: id };
+          tr.setNodeMarkup(pos, undefined, nextAttrs);
         }
         tr.setMeta("addToHistory", false);
         return tr;

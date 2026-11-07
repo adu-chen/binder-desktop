@@ -18,8 +18,10 @@ pub mod block_backfill;
 /// PI-DOC-01（实现期续接）· Pandoc 编辑链运行时（真实 docx↔markdown 子进程，BR-DOC-DATA-001）。
 pub mod pandoc_runtime;
 
-/// PI-DOC-01（实现期续接）· docx 编辑链 docx↔HTML（移植旧项目处理逻辑：docx+styles + preserve-styles.lua
-/// + reference.docx，保留样式子集供 TipTap，BR-DOC-DATA-002）。
+/// DOCX-NATIVE-ENGINE-01 · 原生 OOXML 创建、解析与手术式块级 Patch 引擎。
+pub mod native_docx;
+
+/// PI-DOC-01（实现期续接）· docx 编辑链 docx↔HTML（原生 OOXML 引擎承载，保留样式子集供 TipTap，BR-DOC-DATA-002）。
 pub mod edit_chain;
 
 /// BDocx 图片媒体身份、资源校验与往返恢复报告。
