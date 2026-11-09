@@ -2,10 +2,10 @@
 文档编号：DOC-I-P-01
 文档状态：A
 负责模块：DOC
-文档职责：DOC 文档转换模块级接口协议（L2 接口层）——按 A-SYS-I-P-02 骨架声明 docx 打开/保存转换 command、供 PRV 消费的内部预览转换能力、样式子集告知接口；双链分离（编辑链 Pandoc / 预览链 LibreOffice）的接口面
-上游约束：A-SYS-I-P-02_IPC协议.md（骨架）、A-DOC-M-T-01_文档转换技术设计.md（BR-DOC-* 规则、DOC-CONVERT、X-SEQ-004、TERM-DOC-001、样式能力模型）、A-DOC-M-S-01_文档转换状态机设计.md（SM-DOC-01）、A-WS-I-P-01_工作台接口协议.md（read/save 落盘复用）、A-ED-I-P-01_编辑器接口协议.md（装载对接 open_session）、ADU.md
-直接承接：实现期 DOC command 注册（Pandoc/LibreOffice 包内受控依赖）；ED 经 open 转换装载、save 经转换回 docx 落盘 WS；PRV 经预览转换取 PDF
-使用边界：本文声明 DOC 接口语义级签名；文件落盘经 WS（不重复）；编辑呈现归 ED；预览呈现归 PRV；不新增 RULE/CHAIN/CONSTRAINT/TERM；转换器版本/Lua 过滤器延实现期
+文档职责：DOC 文档转换模块级接口协议（L2 接口层）——按 A-SYS-I-P-02 骨架声明 docx 草稿创建、打开/保存转换 command、样式子集告知、原生预览协作与纯 Rust `md/txt↔docx` 导出接口；双链分离（编辑链纯 Rust OOXML / 预览链 PRV 前端 GenOffice + calamine）的接口面
+上游约束：A-SYS-I-P-02_IPC协议.md（骨架）、A-DOC-M-T-01_文档转换技术设计.md（BR-DOC-* 规则、DOC-CONVERT、X-SEQ-004、TERM-DOC-001/002/003/005、样式能力模型）、A-DOC-M-S-01_文档转换状态机设计.md（SM-DOC-01）、A-WS-I-P-01_工作台接口协议.md（read/save 落盘复用）、A-ED-I-P-01_编辑器接口协议.md（装载对接 open_session）、ADU.md
+直接承接：实现期 DOC command 注册（纯 Rust OOXML 引擎，零 Pandoc/LibreOffice 外部二进制）；ED 经 `create_draft` / `open_for_edit` 装载、`save_from_edit` 经转换回 BDocx 落盘 WS；PRV 经纯 Rust `prv.export` 执行 `md/txt↔docx`
+使用边界：本文声明 DOC 接口语义级签名；文件落盘经 WS（不重复）；编辑呈现归 ED；预览呈现归 PRV；不新增 RULE/CHAIN/CONSTRAINT/TERM；缓存策略归实现期
 变更要求：转换接口语义变更复核 SM-DOC-01 与 ED/PRV 调用方；样式子集清单变更回写 A-DOC-M-T-01 §4 并复核 ED/PRV；blockId 兜底接口变更联动 ED
 治理成熟度：draft
 ---
@@ -16,8 +16,8 @@
 
 ```
 A-SYS-I-P-02（骨架）→ 本文（DOC 转换 command）→ 实现 + @GOV(追溯 A-DOC-M-T-01)
-编辑链：ed.open_session(docx) → doc.open_for_edit → 编辑模型；save → doc.save_from_edit → docx → ws 落盘
-预览与导出链：原生 DOCX/PPTX/XLSX/PDF 走前端原生与 Rust calamine 表格预览（零 LibreOffice）；导出经 prv.export 调用 Pandoc 执行 md↔docx 互转，PDF 导出收敛至原生打印（window.print）
+编辑链：原生 .docx → doc.create_draft(overwrite=false) → BDocx；ed.open_session(b-docx) → doc.open_for_edit（纯 Rust native_docx）→ 编辑模型；save → doc.save_from_edit → BDocx → ws 落盘
+预览与导出链：原生 DOCX/PPTX/XLSX/PDF 走前端 GenOffice 原生与 Rust calamine 表格预览（零 LibreOffice）；导出经 prv.export 调用纯 Rust DOC 引擎执行 md/txt↔docx 互转（零 Pandoc），PDF 导出收敛至原生打印（window.print）
 ```
 
 X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command，其他模块无二进制转换入口。
@@ -26,23 +26,18 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 
 | command | 参数（语义） | 结果 | 特有错误/状态 | 归属 |
 |---|---|---|---|---|
-| `doc.open_for_edit` | DocRef（b-docx） | 统一编辑模型（HTML）+ 注入 data-block-id + baseline 媒体目录 + 同次 `style_report`（五档检测、颜色/单元格底纹/图片恢复统计、风险告知） | **convert_failed**（→SM-DOC-01 OpenError，会话不建立，对接 ed loadFail/parseFail）；媒体授权失败；依赖缺失 | BR-DOC-DATA-001/002/003、BR-DOC-STATE-001 |
-| `doc.restore_edit_media` | DocRef、规范 HTML、持久快照 baseline | 媒体目录显示授权 + baseline；必要时从同基线 DOCX 重建媒体 | `DOC_IMAGE_MEDIA_RESTORE_CONFLICT`（旧缓存缺失且磁盘已偏离基线）；`DOC_IMAGE_RESOURCE_MISSING`；媒体授权失败 | BR-DOC-DATA-002/003；BR-WS-OBS-001 |
+| `doc.create_draft` | sourcePath（原生 `.docx`）、`overwrite`（可选 bool，默认 `false`） | 创建或直接返回同目录 `{stem}.draft.docx`（EditDraft / b-docx）路径与 `alreadyExisted` 标记 | `DOC_DRAFT_SOURCE_IS_BDOCX`（禁止对既有 `*.draft.docx` 或 `is_bdocx = true` 二次套娃）；目标已存在且 `overwrite=false` 返回既有草稿不覆盖；守界 X-FORBID-004 | TERM-DOC-002/003、BR-DOC-DATA-001 |
+| `doc.open_for_edit` | DocRef（强校验 `b-docx`） | 统一编辑模型（HTML，含 Callout / `<w:sdt>` 封面目录 / `<m:oMath>` / PageSetup 元数据 / 受保护 OOXML 只读标记）+ 会话级 `data-block-id` & `data-docx-index` + `app_data_dir/doc-runtime/` baseline 媒体目录 + 同次 `style_report`（含五档检测、`fontSubstitutions`、保护块计数） | 拒绝非 BDocx；**convert_failed**（→SM-DOC-01 OpenError，会话不建立，对接 ed loadFail/parseFail）；媒体授权失败 | BR-DOC-DATA-001/002/003、BR-DOC-STATE-001 |
+| `doc.restore_edit_media` | DocRef、规范 HTML、持久快照 baseline | `app_data_dir/doc-runtime/` 媒体目录授权 + baseline；必要时从同基线 DOCX 重建媒体 | `DOC_IMAGE_MEDIA_RESTORE_CONFLICT`（旧缓存缺失且磁盘已偏离基线）；`DOC_IMAGE_RESOURCE_MISSING`；媒体授权失败 | BR-DOC-DATA-002/003；BR-WS-OBS-001 |
 | `doc.import_project_image` | 活动 BDocx DocRef、baseline，以及三选一人工来源：系统拖放绝对 sourcePath、项目文件树规范相对 sourcePath、剪贴板 sourceName+PNG/JPEG base64 data URL | 受控项目 assetId/sourcePath/sourceHash + baseline mediaRef/显示授权；受控根内复用，否则复制到首个配置图片根的 `imported/` | 来源多选/缺失、相对路径越界、data URL 类型/编码无效、非普通文件/符号链接/空文件/超限/扩展名与 PNG/JPEG magic 不匹配/复制失败明确拒绝 | BR-DOC-DATA-002；BR-WS-DATA-001；源文件不移动、不删除、不改写；data URL 不进入 LogicalState |
 | `doc.materialize_project_image`（内部服务） | workspace root、项目相对路径、预期 SHA-256、BDocx baseline | baseline 媒体目录内稳定 mediaRef + 已验证来源元数据 | `DOC_PROJECT_IMAGE_INVALID/CHANGED`；越界/符号链接/格式或 magic 不匹配 | BR-DOC-DATA-002；BR-WS-DATA-001；TERM-ED-008 |
-| `doc.save_from_edit` | DocRef、编辑模型（规范相对图片引用的 HTML）、加载基线（必填）、override（默认 false） | 新基线哈希（docx 字节内容哈希，IPC 十进制字符串）+ 新 baseline 媒体显示授权 | `DOC_BASELINE_REQUIRED`；convert_failed（→SaveError，原文件不变）；`DOC_IMAGE_RESOURCE_INVALID/MISSING`；`DOC_IMAGE_ROUNDTRIP_LOSS`（图片数量、嵌入媒体内容/顺序或 `wp:extent` 不一致）；**WS_SAVE_CONFLICT**（磁盘≠基线且未 override，原文件不变） | SM-DOC-01 SaveConverting；BR-DOC-DATA-002；BR-DOC-STATE-001；BR-WS-OBS-001 |
-| `doc.get_style_report` | DocRef（b-docx） | 独立取得同一转换逻辑的五档报告：实际命中特性、已实测保证/必需待扩展/尽力/模板继承/不处理、颜色/单元格底纹/图片实例/资源/尺寸检测与恢复计数及风险告知 | `DOC_EDIT_COLOR_PROCESS_FAIL`；`DOC_EDIT_CELL_SHADING_PROCESS_FAIL`；`DOC_IMAGE_OOXML_INVALID`；转换依赖错误 | TERM-DOC-001 StyleSubset；TERM-DOC-005 TableCellShading；用户可知 |
+| `doc.save_from_edit` | DocRef（强校验 `b-docx`）、编辑模型（规范 HTML + PageSetup）、加载基线（必填）、override（默认 false） | 新基线哈希（docx 字节内容哈希，IPC 十进制字符串）+ 新 baseline 媒体显示授权 | 拒绝非 BDocx；`DOC_BASELINE_REQUIRED`；convert_failed（→SaveError，原文件不变）；`DOC_IMAGE_RESOURCE_INVALID/MISSING`；`DOC_IMAGE_ROUNDTRIP_LOSS`（图片数量、嵌入媒体内容/顺序或 `wp:extent` 不一致）；**WS_SAVE_CONFLICT**（磁盘≠基线且未 override，原文件不变） | SM-DOC-01 SaveConverting；BR-DOC-DATA-002；BR-DOC-STATE-001；BR-WS-OBS-001 |
+| `doc.get_style_report` | DocRef（b-docx） | 独立取得同一转换逻辑的四方对齐五档报告：实际命中特性、`fontSubstitutions`、受保护复杂 OOXML 统计、颜色/单元格底纹/图片恢复计数及风险告知 | `DOC_EDIT_COLOR_PROCESS_FAIL`；`DOC_EDIT_CELL_SHADING_PROCESS_FAIL`；`DOC_IMAGE_OOXML_INVALID`；OOXML 解析错误 | TERM-DOC-001 StyleSubset；TERM-DOC-005 TableCellShading；用户可知 |
 
-> md 不经 DOC（编辑模型原生格式，ED 直载）；docx 往返中 blockId 经 data-block-id 与 data-docx-index 注入，在 native_docx 原生手术式 Patch 引擎下未改动块 100% 字节级无损保留。
-> 保存时 HTML 的 `data-binder-cell-shading` / `background-color` 接受不透明 `#RRGGBB` 与基于主题色的映射，由 DOC
-> 适配器物化为 `<w:shd w:val="clear" w:fill="RRGGBB"/>`；重开时恢复显式纯色与 `w:themeFill` 主题色填充。渐变、
-> 图案与嵌套表格不进入已实测保证集，命中时计入 `cell_shading_recovery.unrecovered_cells`。
-> 图片 HTML 以相对 `src` + `data-binder-media-src` 为稳定身份；`asset://` 仅是 ED 显示投影，不得进入
-> 保存输入。`style_report.image_recovery` 分别报告来源图片实例、嵌入资源与显式尺寸的 detected /
-> restored / unrecovered 数量以及缺失相对资源。图片段落顺序和删除结果由规范 HTML 结构进入保存；
-> `data-display` 不进入持久契约，浮动/绝对定位不受支持。保存端还必须读取 Pandoc stderr，并按 HTML
-> 图片顺序核对最终 OOXML 图片数、嵌入媒体 SHA-256 与显式宽高对应的 `wp:extent`；独立图片段落
-> left/center/right 另核对 `w:jc`。任一不一致均在原文件覆盖前失败。
+> md 不经 DOC（编辑模型原生格式，ED 直载）；docx 往返中 `block_backfill` 分配会话级 `data-block-id` 并结合 `data-docx-index` 驱动 `native_docx` 手术式 Patch（未改动块与受保护复杂 OOXML 节点 100% 字节级无损保留）。
+> 保存时 HTML 的 `data-binder-cell-shading` / `background-color` 接受 `#RRGGBB` 与基于主题色的映射，由 `native_docx` 物化为 `<w:shd>`；重开时恢复显式纯色与 `w:themeFill` 主题色填充。渐变、图案与嵌套表格计入未恢复统计。
+> 图片 HTML 以相对 `src` + `data-binder-media-src` 为稳定身份；`asset://` 仅是 ED 显示投影，不得进入保存输入。
+> `native_docx` 区分独立图片段落（`<w:p><w:r><w:drawing>`）与行内图片（`<w:r><w:drawing>`），不再使用历史 `BINDER_IMAGE_LAYOUT_` 文本标记走私或 `Pandoc stderr`；浮动/绝对定位仍不受支持。保存端按 HTML 图片顺序核对最终 OOXML 图片数、嵌入媒体 SHA-256、显式宽高对应的 `wp:extent` 及独立图片段落 `w:jc`，任一不一致均在原文件覆盖前失败。
 > 代理插入的项目图片同时保留 workspace 相对来源与 SHA-256。缓存缺失时
 > `doc.restore_edit_media` 先按该来源/hash 重建，再检查原 baseline DOCX；来源文件永不因文档图片
 > 删除而删除或改写。保存转换成功后，当前 HTML 实际引用的普通媒体文件会复制到新 baseline 的隔离
@@ -55,8 +50,8 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 
 | 能力 / 命令 | 参数（语义） | 结果 | 特有错误 | 归属 |
 |---|---|---|---|---|
-| 原生预览能力（前端原生 + Rust calamine） | DocRef（docx / pptx / xlsx / xls / pdf） | 只读渲染（前端 DOM 纸张 / 幻灯片画布 / 表格组件） | `PRV_UNSUPPORTED`（旧版二进制 .doc/.ppt 声明不支持并引导「本地打开」） | 前端原生预览引擎 + `prv.table_data` |
-| `prv.export`（Pandoc 导出） | 源路径、目标格式（`md` ↔ `docx`） | 导出文件落地在 workspace 内 | `PRV_EXPORT_UNSUPPORTED`（PDF 导出已收敛至打印；旧版二进制格式不支持直接导出） | Pandoc 导出链 |
+| 原生预览能力（前端 GenOffice 原生 + Rust calamine） | DocRef（docx / pptx / xlsx / xls / pdf） | 只读渲染（前端 DOM 纸张 / 幻灯片画布 / 表格组件） | `PRV_UNSUPPORTED`（旧版二进制 .doc/.ppt 声明不支持并引导「本地打开」） | 前端原生预览引擎 + `prv.table_data` |
+| `prv.export`（纯 Rust 导出） | 源路径、目标格式（`md` / `txt` ↔ `docx`） | 导出文件落地在 workspace 内（零 Pandoc） | `PRV_EXPORT_UNSUPPORTED`（PDF 导出已收敛至打印；旧版二进制格式不支持直接导出） | 纯 Rust DOC 导出链 |
 
 > 预览链与编辑链**完全分离**：原生预览与导出失败不影响编辑链，反之亦然（BR-DOC-DATA-001）；
 > 音视频不经 DOC（PRV 系统解码，A-PRV-M-T-01 §2）。预览为单次无状态呈现。
@@ -68,22 +63,17 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 | docx 装载/重启恢复 | `ed.open_session(docx)` → `doc.open_for_edit`；持久镜像 → `doc.restore_edit_media` → ED 装载 | A-ED-I-P-01 §2 / SM-DOC-01 §3 |
 | docx 落盘 | `doc.save_from_edit`（HTML→docx）→ WS 保存机 baseline guard + 原子落盘 | A-WS-I-P-01 §3 / SM-DOC-01 §3 |
 | 原生预览 | PRV 前端渲染（DOCX / PPTX / 媒体）+ `prv.table_data`（表格） | A-PRV-M-T-01 §2 |
-| 导出 | PRV `prv.export` → Pandoc 执行 md↔docx 互转（PDF 收敛至打印） | A-PRV-M-T-01 §3 |
+| 导出 | PRV `prv.export` → 纯 Rust DOC 引擎执行 `md/txt↔docx` 互转（PDF 收敛至打印） | A-PRV-M-T-01 §3 |
 
 ## §5 测试与验收
 
-- `doc.open_for_edit` 成功装载 + 子集告知、失败 OpenError 会话不建立；`doc.save_from_edit` 往返
-  必需子集保真、文本颜色/单元格纯色底纹/嵌入图片的 OOXML 与重开 HTML 语义一致；图片缓存重启
-  恢复、资源缺失、越界引用、Pandoc 资源警告、图片计数下降、文档流顺序和删除结果均有定向测试；
-  `data-display` 丢失有明确排除断言；转换失败时原文件不变；双链分离；
-  X-SEQ-004（除 DOC 外无二进制转换入口，静态可查）；blockId 兜底注入；与 ED/WS/PRV G5 联调。
+- `doc.create_draft(overwrite=false)` 对原生 `.docx` 创建/直接打开草稿（不静默覆盖，拒套娃）；`doc.open_for_edit`/`doc.save_from_edit` 强校验 `is_bdocx`、成功装载 + 四方对齐报告与只读保护统计、失败 OpenError 会话不建立；真实 Word/WPS OOXML 样本往返断言覆盖必需样式/表格/列宽/Callout/SDT/OMML/页面设置/图片；图片缓存重启恢复、资源缺失、越界引用、图片计数下降、文档流顺序和删除结果均有定向测试；转换失败时原文件不变；双链分离；`prv.export` 纯 Rust 测试通过；X-SEQ-004（除 DOC 与 PRV 原生只读预览外无二进制转换入口，静态可查）；会话级 `block_backfill` 兜底注入；与 ED/WS/PRV 联调。
 
 ## §6 债务与盲区
 
-- Pandoc 只能从 Binder resource_dir 的 manifest 受控资源解析；系统工具永不参与候选或兜底。
-- LibreOffice 依赖已彻底剥离，解除 BLOCK-REL-LO-001 阻断。
+- Pandoc、`FontPlan`、LibreOffice、`reference.docx` 与 `preserve-styles.lua` 已按 `DOCX-NATIVE-ALIGNMENT-01` 纳入退场切割计划，零外部工具探测或兜底。
 - 旧版二进制格式（.doc / .ppt）明确不支持，不进入 DOC 转换链。
-- 当前告知形态为 ED 状态栏的“样式提示：N”，完整告知通过 `title`/无障碍标签可读；弹层或报告面板仍可作为后续产品增强。
+- 当前告知形态为 ED 状态栏的“样式提示：N”与缺字替代/受保护节点只读徽标；完整报告面板仍可作为后续产品增强。
 
 ## 变更记录
 
@@ -107,3 +97,4 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 | 2026-11-06 | v1.15 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖，PRV 预览收敛至前端原生（DOCX/PPTX）与 Rust calamine 表格，导出 PDF 收敛至打印，声明旧版 .doc/.ppt 不支持。 |
 | 2026-07-30 | v1.15 | BDOCX-IMAGE-COMPOSITE-IMPORT-01 人工入口闭合：`doc.import_project_image` 同时接受系统绝对路径、项目文件树规范相对路径或剪贴板 PNG/JPEG data URL；所有来源统一做大小、magic、哈希、去重和原子复制。 |
 | 2026-11-07 | v1.16 | DOCX-NATIVE-ENGINE-01：`doc.open_for_edit` 与 `doc.save_from_edit` 全面接入纯 Rust native_docx 原生 OOXML 手术式 Patch 引擎；闭合 blockId 往返保留（未改动块 100% 字节级无损保留）；支持单元格主题底纹（w:themeFill）与字符高亮底色双向往返。 |
+| 2026-11-09 | v1.17 | DOCX-NATIVE-ALIGNMENT-01：补齐 `doc.create_draft(overwrite=false)` 防静默覆盖/禁套娃契约、`is_bdocx` 开存强校验、`app_data_dir/doc-runtime/` 临时目录收敛、纯 Rust `prv.export`（`md/txt↔docx`，零 Pandoc）、受保护复杂 OOXML 节点锁定、Callout/SDT/OMML/PageSetup/列宽及原生 `<w:drawing>` 块/行内图片契约，移除历史 Pandoc/LO 残留表述。 |

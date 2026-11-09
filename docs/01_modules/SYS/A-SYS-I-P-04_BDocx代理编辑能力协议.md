@@ -80,7 +80,7 @@ BDocx 代理编辑的“可用”不是单一布尔值。一项编辑器 UI 能�
 唯一允许值为 `verified / required_pending / best_effort / template_inherited / unsupported`，逐项对齐
 `BR-DOC-DATA-002`。未知特性必须保守为 `unsupported`。
 
-## §4 当前能力基线（manifest 1.5.0）
+## §4 当前能力基线与收口目标（当前 manifest 1.6.0）
 
 ### §4.1 文本与块
 
@@ -112,7 +112,10 @@ BDocx 代理编辑的“可用”不是单一布尔值。一项编辑器 UI 能�
 `String.length`、ProseMirror 位置换算一致），要求 `0 <= start < end <= block.text.length`。一个批次
 任一项出现未知 mark、未知 attrs、非法参数、blockId 缺失或范围越界，整批必须在 PendingDiff 生成前拒绝。
 
-往返等级按具体特性声明，不按“StyleOp 整体”笼统承诺：加粗（bold）、斜体（italic）、下划线（underline）、删除线（strike）、上标（superscript）、下标（subscript）、代码（code）、链接（link）、文字颜色（text_color）、荧光高亮与字符底纹（highlight）当前在纯 Rust 原生 OOXML 引擎及测试套件中全量为 verified；字体字号（font_size/font_family）与段落对齐/行距/缩进为 verified；样式 Diff 当前提供结构化与 summary 结合呈现。
+往返等级按具体特性逐项由 `bdocx-agent-capabilities.json`、`style_subset.rs`、`native_docx.rs` 与本协议**四方严格对齐**，不得按“StyleOp 整体”笼统承诺或未经实测擅自升档：
+
+- **当前清单（v1.6.0）事实基线**：`bold` 与 `text_color` 为 `verified`；`italic`、`underline` 与块级 `paragraph_align` 在 v1.6.0 清单中仍登记为 `required_pending`；`font_size`、`font_family` 与 `custom_style` 为 `best_effort`；`strike`、`highlight`、`subscript`、`superscript`、`code` 与 `link` 在 v1.6.0 中仍标为 `unsupported`（尽管 `native_docx.rs` 与 `style_subset.rs` 已提前实现部分能力，构成四方能力矩阵撕裂）。
+- **收口对齐目标（`DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 完成后升版）**：经真实 Word/WPS 生成 OOXML 语料完成往返自动化测试闭环后，再同步更新 `style_subset.rs`、`bdocx-agent-capabilities.json` 与本文对应等级；未闭环前保守维持实测等级，样式 Diff 当前仍为 `summary`。
 
 ### §4.3 TableOperation
 
@@ -129,7 +132,7 @@ set_cell_text / set_cell_background / move_table`。
 4. `set_cell_text` 只允许 `plain_text` 单元格；`set_cell_background` 只接受合并单元格左上锚。
 5. 任一项失败不得生成 PendingDiff。
 
-表格 Diff 当前为 structured。基础表格结构、纯色单元格底纹、跨行跨列合并单元格（gridSpan / vMerge）均已由 native_docx 原生引擎及自动化测试全量覆盖为 verified。
+表格 Diff 当前为 `structured`。当前清单（v1.6.0）中 `table_cell_shading` 已标为 `verified`，`basic_table` 仍标为 `required_pending`，`merged_cells` 仍标为 `unsupported`；Phase 2–5 完成 `native_docx` 表格结构、列宽（`colwidth ↔ tblGrid/tcW`）及合并单元格的真实 Word/WPS OOXML 往返测试闭环后，再同步将已实测闭环项在四方矩阵升档，未开放给代理的列宽/高新能力维持 `manualOnly`。
 
 ### §4.4 ImageOperation
 
@@ -155,21 +158,18 @@ BDocx HTML 编辑器开放：
    视觉识别；workspace 内非受控 PNG/JPEG 可经 `import_image_asset` 复制准备，无法安全提案时用
    `edit_blocked` 结构化报告阻断。
 
-图片 Diff 为 structured；受支持的嵌入图片资源、alt、显式尺寸、实例数量和文档流位置/删除结果的
-DOCX 往返等级为 verified。图片段落对齐只有在 HTML→DOCX→HTML 与 OOXML `w:jc` 证据闭合后才可
-由 `required_pending` 升为 `verified` 并进入 `set_image_layout`；该等级不包含文字环绕、行内混排
-重排、浮动/绝对定位、任意坐标拖放、裁剪、旋转或独立高度。用户从系统拖入本地 PNG/JPEG 时，文件
-先经 DOC 受控复制/复用进入项目图片根，再以独立图片段落插入；源文件保持不变。
+图片 Diff 为 `structured`；受支持的嵌入图片资源、alt、显式尺寸、实例数量、文档流位置/删除及独立图片段落左中右对齐的 DOCX 往返等级为 `verified`（Phase 2–5 将对齐与段落属性写入完全迁入原生 `<w:p><w:r><w:drawing>` 与 `<w:r><w:drawing>` 内联语义，并退役 `docx_image_layout.rs` 的历史 `BINDER_IMAGE_LAYOUT_` 文本标记机制）。`verified` 等级不包含文字环绕、浮动/绝对定位、任意坐标拖放、裁剪、旋转或独立高度。用户通过工具栏受控图片选择器或从系统拖入 workspace 内 PNG/JPEG 时，文件先经 DOC 受控复制/复用进入项目图片根，再以独立图片段落插入；源文件保持不变。
 
 ### §4.5 人工专属能力
 
 以下能力可在编辑器人工入口存在，但不开放给代理：
 
-- 拖拽调整列宽。
-- 图片文字环绕、行内混排重排、浮动/绝对定位、任意坐标拖放、裁剪、旋转与独立高度设置。
+- 拖拽调整列宽与列宽数值输入。
+- 图片文字环绕、浮动/绝对定位、任意坐标拖放、裁剪、旋转与独立高度设置。
 - 标题节点类型切换、列表/引用/代码块结构切换。
-- 删除整张表格。
-- 表格任意位置拖动、浮动/绝对定位、列宽数值输入/均分列、行高。
+- 删除整张表格、表格任意位置拖动、浮动/绝对定位、均分列与行高。
+- 边框底纹框（Callout，`<w:pBdr> + <w:shd> + <w:ind>`）、封面页（`<w:sdt>` cover）、生成目录（`<w:sdt>` TOC）、数学公式（`MathNode ↔ <m:oMath>`）与页面设置（`w:pgSz/pgMar/cols/background/header/footer/watermark`）的人工 UI 操作；在显式纳入 manifest 并更新本文前，不得隐式开放给代理。
+- 受保护复杂 OOXML 节点（`w:ins`、`w:del`、`w:commentReference`、`w:footnoteReference`、`w:endnoteReference`、`w:txbxContent`、`v:textbox`、非图片 `<w:drawing>`/`<mc:AlternateContent>`）强制只读锁定，代理工具不得修改或替换。
 
 人工专属项必须进入当前 BDocx 能力提示，使模型知道“用户可手工操作但代理不能执行”，同时不得进入
 `propose_edit` 的操作 enum。
@@ -249,3 +249,4 @@ status: mapped
 | 2026-07-30 | v1.5 | 图片代理编辑闭合审计：当前能力基线标题对齐机器清单 1.4.0；人工确认本地拖入、保存、关闭及重编译重开链路正常，未扩大 ImageOperation 支持子集。 |
 | 2026-07-30 | v1.6 | AG-RICH-BLOCK-STRUCTURED-EDIT-01：机器清单升至 1.5.0；BDocx 内容写入由 HTML replace_block/replace_document 收敛为活动 ProseMirror LogicalState 的 `block_ops`，登记层级块投影、动态写能力、基线/指纹/节点 Schema 整批校验、结构化 Diff 与精确节点回滚。 |
 | 2026-11-07 | v1.7 | DOCX-NATIVE-ENGINE-01：更新能力基线等级，加粗/斜体/下划线/删除线/上下标/代码/链接/高亮底纹及合并表格单元格全面实测闭合为 verified，对齐 bdocx-agent-capabilities.json。 |
+| 2026-11-09 | v1.8 | DOCX-NATIVE-ALIGNMENT-01：诚实消除 v1.7 与 `bdocx-agent-capabilities.json`（v1.6.0）之间的四方撕裂，明确当前 `manifest 1.6.0` 实况基线与 Phase 2–5 四方对齐/真实语料往返测试闭环后的升档条件，补充受保护复杂 OOXML 与新原生 OOXML 能力的 `manualOnly` 边界，并声明退役历史图片布局标记机制。 |

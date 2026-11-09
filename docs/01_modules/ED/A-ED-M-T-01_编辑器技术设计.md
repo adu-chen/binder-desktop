@@ -5,7 +5,7 @@
 文档职责：ED 编辑器模块级 L2 技术设计（规则 SSOT）——富文本编辑运行时（TipTap）与编辑会话、block 模型与稳定 blockId 定位、md/docx 统一编辑模型、分页与图文媒体的呈现层纯化、编辑器装饰层（decoration）接口契约；承接 REQ-ED-001~009
 上游约束：A-ED-M-D-01_编辑器功能需求描述.md（REQ-ED-001~009、ED-01~06）、A-CORE-C-P-01_APC.md（§4.1 ED 职责、§6 状态机阈值、§9 文件系统/离线边界）、A-SYS-C-T-01_系统总体架构.md（§4 ED→WS、X-SEQ-002）、A-SYS-I-P-01_数据结构定义.md（DocRef、X-SHARED-001）、A-SYS-I-P-02_IPC协议.md（统一错误形状 BR-SYS-OBS-002）、A-WS-M-T-01_工作台技术设计.md（BR-WS-DATA-001、BR-WS-PERSIST-001、X-FORBID-004）、A-WS-M-S-01_工作台状态机设计.md（SM-WS-01）、ADU.md（§3 RULE/CHAIN/CONSTRAINT/TERM 格式）
 直接承接：本文 RULE/CHAIN/CONSTRAINT/TERM 为 ED 规则 SSOT，代码经 @GOV 映射；文档编辑会话状态机在 A-ED-M-S-01 定义并登记 A-SYS-M-S-01 总图；decoration 接口契约供 DE（diff 呈现）/ AG（局部修改呈现）G2 承接
-使用边界：本文是 ED 规则 SSOT；不定义 diff 生成与终态（归 DE）、不定义 DOCX/Pandoc 二进制转换（归 DOC）、不做文件 I/O 与落盘（归 WS，ED 经 WS）、不锁定 TipTap/ProseMirror 具体版本与扩展集（延实现期选型记录）、状态机内部归 A-ED-M-S-01；inline-assist/autocomplete 业务归 AG（2026-06-11 人类确认），本文定义草稿编辑接口与 decoration 承载面
+使用边界：本文是 ED 规则 SSOT；不定义 diff 生成与终态（归 DE）、不定义 DOCX OOXML 解析写回或纯 Rust 二进制转换（归 DOC）、不做文件 I/O 与落盘（归 WS，ED 经 WS）、不锁定 TipTap/ProseMirror 具体版本与扩展集（延实现期选型记录）、状态机内部归 A-ED-M-S-01；inline-assist/autocomplete 业务归 AG（2026-06-11 人类确认），本文定义草稿编辑接口与 decoration 承载面
 变更要求：blockId 稳定性语义变更须与 DE（diff 定位）联合复核；decoration 接口契约变更须复核 DE/AG 消费方；跨模块共享结构变更回写 A-SYS-I-P-01（X-SHARED-001）；TERM 一经被 term_ref 引用其 en 不可更改（ADU §3.0）
 治理成熟度：draft
 ---
@@ -150,22 +150,22 @@ Markdown 可导出 DOCX；BDocx 可导出 Markdown；导出 PDF 收敛至原生�
 
 ### §3.2 文档工具增强与对象上下文（ED-DOCUMENT-TOOL-ENRICHMENT-01）
 
-第二行的文字分组在 BDocx 与 HTML 中提供文字颜色、删除线、高亮、上标和下标；不再单独建立颜色分组。
+第二行的文字分组在 BDocx 与 HTML 中提供文字颜色、删除线、文字背景、上标和下标；不再单独建立颜色分组。
 高亮收敛为「文字背景」（ED-HIGHLIGHT-BACKGROUND-01）：与文字颜色同款取色器，去除颜色即去除背景，移除
-五色预设与清除高亮独立入口。它们都属于编辑器扩展能力；
-但 BDocx 的删除线、高亮、上标和下标当前不构成转换保真承诺，具体等级以工具栏兼容性清单为准。Markdown 不展示
-该组能力，避免其写盘后静默丢失。列表分组只允许当前 `listItem` 升降层级；插入分组可插入水平分隔线，
-但其是文档节点，不得被解释为分页、页面设置或输出指令。
+五色预设与清除高亮独立入口。当前 `bdocx-agent-capabilities.json` 为 `1.6.0`（删除线/文字背景/上标/下标/合并单元格尚标为 `unsupported`），`DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 将把工具栏真实能力、四方清单与 Word/WPS 真实 OOXML 往返测试逐项对齐收口。Markdown 不展示该组非子集能力，避免写盘后静默丢失。列表分组只允许当前 `listItem` 升降层级；插入分组可插入水平分隔线，但其是文档节点，不得被解释为分页、页面设置或输出指令。
+
+`DOCX-NATIVE-ALIGNMENT-01` 工具栏与画布收口规则（Phase 2–5 约束）：
+- **格式刷（`formatBrush`）**：提取并应用格式时必须覆盖标题（`heading`）并保留段落左右边距与边框属性。
+- **结构扩展真实化（`裁决 2.1/2.2`）**：原「文本框」更名为**「边框底纹框（Callout）」**（双向映射 4 边 `<w:pBdr> + <w:shd> + <w:ind w:left w:right>` 与 `marginRight`/`indent_right_twips`；外来 `<w:txbxContent>`/`<v:textbox>` 在编辑器保持 `data-docx-protected` 只读锁定）；**封面页**使用 `<w:sdt>` 封面结构与 `<w:sectPr><w:titlePg/></w:sectPr>` 声明（移除硬编码 `"等线 Light"` 依赖）；**生成目录**使用 `TocBlock` + `<w:sdt>` + `TOC \o "1-3" \h \z \u` + `TOC1..9` 双向映射；**数学公式**使用 `MathNode` 双向映射 `<m:oMath>`（OMML ↔ LaTeX）。
+- **页面设置 vs 阅读视图偏好严格隔离（`Q3=3A`）**：写入 OOXML 的页面设置（`pgSz`/`pgMar`/`cols`/`background`/简单页眉页脚/水印）与仅影响阅读体验的视图偏好（标尺、网格线、格式标记、深色纸张，严格归 `edViewPrefsStore`）必须在工具栏分区呈现，禁止混淆；页间/页脚分隔显示真实计算分页页码，禁止硬编码 `"— 第 1 页 —"`。
+- **受控图片与受保护块（`5A/5B`）**：工具栏提供工作区图片选择器调用 `doc.import_project_image` 受控插图；含 `data-docx-protected` 的未纳入可编辑复杂 OOXML 节点渲染明确只读锁徽标并阻断误修改；移除编辑器遗留 `"正在转换文档…"` 旧提示文案。
 
 图片和表格继续使用选中对象附近的临时工具组。独立图片段落可在 left/center/right 间切换，并只修改
 承载图片段落的 `textAlign`；行内图片不提供此入口。表格合并要求当前矩形单元格选择，拆分只对已合并
-单元格启用，二者复用现有表格 capability 与 ProseMirror 命令。图片本地替换必须走受控导入、媒体身份
-和加载基线校验；在没有可复用入口前不得以文件路径、Data URL 或直接 `src` 替换的方式伪造此能力。
+单元格启用，列宽拖拽 `colwidth` 在 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 目标双向写入 `w:tblGrid/w:tcW`。图片本地插入/替换走受控导入（工具栏工作区选择器 / 拖入 / 粘贴）、媒体身份与加载基线校验，禁止未受控本地路径或 Data URL 直连。
 
 当前工具栏的完整功能矩阵、格式适配和转换风险见
-`A-ED-X-R-03_编辑器工具栏功能与兼容性清单.md`。其中 capability manifest 标为 `unsupported` 的入口只
-能视为会话内能力，不构成 BDocx 保存、重开或导出保真承诺；后续应以该清单的风险台账决定隐藏、警告或补齐
-转换链。
+`A-ED-X-R-03_编辑器工具栏功能与兼容性清单.md`。其中 capability manifest 仍标为 `unsupported` 的入口在未完成对应 Phase 2–5 真实 OOXML 往返测试闭环前不构成保存/重开保真承诺。
 
 <!-- CHAIN
 chain_id: ED-EDIT
@@ -263,8 +263,8 @@ rule_id: BR-ED-DATA-004
 ## §5 md / b-docx / html 统一编辑模型（ED-EDIT）
 
 Markdown、b-docx 与 **.html**（裁定 D-1，REQ-ED-008）在 ED 内共用**同一结构化编辑模型与交互**：Markdown 经统一 Markdown Codec 解析
-装载；原生 `.docx` 不进入 ED 编辑态，只走 DOC/PRV 预览链；b-docx 由 DOC 转换为统一编辑模型后进入
-编辑，存盘时经 DOC 转换回 docx（DOCX 往返，REQ-CORE-004）；.html 为文本格式直接解析装载、
+装载；原生 `.docx` 不进入 ED 编辑态，只走 PRV 前端入库 `packages/genoffice/` 原生只读预览链（经 `doc.create_draft(overwrite=false)` 即时创建或打开 EditDraft `*.draft.docx` 后才可进 ED）；b-docx 由 DOC `native_docx` 转换为统一编辑模型后进入
+编辑，存盘时经 DOC `native_docx` 块级写回 docx（DOCX 往返，REQ-CORE-004）；.html 为文本格式直接解析装载、
 序列化 HTML 往返（读写经 WS 文本路径，**不经 DOC 二进制管线**，X-SEQ-004 无涉），且 .html 源可
 落盘 `data-block-id`（blockId 跨保存稳定，锚定强于 md 不注入策略）。ED 不含 docx 二进制解析/生成代码。
 
@@ -280,7 +280,7 @@ rule_id: BR-ED-DATA-002
 -->
 Markdown、b-docx 与 .html 必须共用同一结构化编辑模型（内容块模型，§4），纯文本继续使用 text 模型：Markdown 的 DiskState 必须经 Markdown Codec 进入 ProseMirror LogicalState，保存时从 LogicalState 经同一 Codec 序列化为 Markdown；b-docx 的 docx 字节解析与
 生成全部归 DOC，ED 仅编辑 DOC 转换后的统一模型，ED 代码不得包含 docx 二进制处理路径；原生 docx
-不得直接进入 ED 统一编辑模型，必须先由 DOC 转成 b-docx 或走 PRV 只读预览；.html 为文本格式经 WS
+不得直接进入 ED 统一编辑模型，必须先经 `doc.create_draft(overwrite=false)` 转成 EditDraft（b-docx）或走 PRV 只读预览；.html 为文本格式经 WS
 文本读写路径直接解析/序列化往返，不引入独立转换管线；docx 往返中编辑模型与样式子集的承载范围以
 本文与 DOC L2 的联合契约为准（ED-04/ED-05 延 DOC G2 联合敲定，本规则先锁分工：转换归 DOC、
 编辑归 ED）。`editFormat` 与 `contentFormat` 必须分离并经 SYS OpenDocSnapshot 契约共享，AG/DE/会话恢复不得按文件扩展名猜测 LogicalState 编码。
@@ -499,9 +499,7 @@ ProseMirror 规划语义并整批原子成功。
   `mousemove/mouseup`，空拖动不产生事务。只有顶层且段落仅含一个图片的媒体 Block 可与相邻顶层 Block
   交换位置，交换时保持段落 blockId、图片媒体身份和 NodeSelection；混排图片不提供块移动方向。
   删除独立图片时删除其段落，文档仅剩该段时保留空段落；混排图片只删除图片节点。
-- **inline/block 边界**：真实 Pandoc 探针确认 `data-display` 在 HTML→DOCX→HTML 后丢失。BDocx 中
-  行内图片与独立图片只由段落结构区分，不提供虚假的 inline/block 持久切换；旧 `data-display` 仅用于
-  会话 HTML 显示兼容。浮动、绝对定位和任意位置拖放不在当前支持集。
+- **inline/block 边界**：BDocx 中行内图片（`<w:r><w:drawing>`）与独立图片段落（`<w:p><w:r><w:drawing>`）由段落结构及原生 OOXML 节点形态区分并往返保留，不提供虚假的 inline/block 持久切换；旧 `data-display` 仅用于会话 HTML 显示兼容，不再使用 `BINDER_IMAGE_LAYOUT_` 文本走私标记（`DOCX-NATIVE-ALIGNMENT-01` 退役 `docx_image_layout.rs`）。浮动、绝对定位和任意位置拖放不在当前支持集。
 
 <!-- RULE
 rule_id: BR-ED-DATA-003
@@ -743,7 +741,7 @@ status: mapped
 - **图片人工交互**（BR-ED-DATA-001/003、BR-ED-STATE-001，REQ-ED-004 验收）：真实 NodeView +
   document 捕获鼠标事件在 zoom 下可拖宽，空拖动不产生事务；独立图片段落可移动并保持 blockId、媒体
   属性和选中态；混排图片移动被拒且同段文字不变；删除后的 LogicalState、HTML 序列化和 BDocx
-  保存重开图片数量/顺序一致。`data-display` 丢失测试作为明确排除证据，不得转写为已支持。
+  保存重开图片数量/顺序一致。独立图片段落（`<w:p><w:r><w:drawing>`）与行内图片（`<w:r><w:drawing>`）结构区分测试作为形态边界证据，不得转写为浮动布局支持。
 - **图片代理操作**（BR-ED-DATA-001/003、BR-ED-STATE-001，REQ-ED-004 验收）：ImageOperation
   必须校验当前 session/content 基线、Block/image fingerprint 和项目来源哈希；插入只形成稳定 Block
   前后的独立图片段落；删除、缩放、上下移动和 left/center/right 对齐服从稳定 imageId、当前
@@ -780,28 +778,19 @@ status: mapped
   时为缺失 `data-block-id` 的块注入（旧版 `inject_missing_data_block_ids` 模式，归 DOC/WS
   转换缓存层）。**md 源文件不注入 blockId**（不污染纯文本源），md 的跨会话锚定经内容哈希辅助
   重建——此点为推荐而非实证，实现期与 DE 定位联合验证后转锁定。
-- **docx 样式子集（解除 ED-04/ED-05 的 ED 侧）**：采纳旧版三级子集契约（R-ED-M-R-23 实证）——
-  **必需子集**（标题 H1-H6 / 段落对齐 / 粗斜下 / 有序无序列表 / 基础表格 / 嵌入图片，实证复现率
-  ≥95%）为编辑模型承诺承载；**部分支持**（文本颜色 / 字体 / 字号，Pandoc+Lua 实证 30–50%）尽力
-  保留并对用户明示；**明确不处理**（页眉页脚 / 文本框 / SmartArt / VBA 宏 / 复杂样式继承链 /
-  合并单元格等复杂表格格式）。完整往返保真由 PRV 预览（原生预览方案）补偿查看需求。
+- **docx 样式子集（解除 ED-04/ED-05 的 ED 侧）**：采纳五档能力分层契约（`bdocx-agent-capabilities.json` / `A-SYS-I-P-04`，见 `A-DOC-M-T-01 §4`）——**已验证（verified）**与经 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 真实 Word/WPS OOXML 往返测试闭环升档的特性为编辑模型承诺承载；**尽力保留**（字体 / 字号 / custom-style）保留并对用户明示替代提示；**明确只读保护/不处理**（修订 `w:ins/w:del`、批注、`w:txbxContent`/`v:textbox`、SmartArt、VBA 宏、非图片绘图）注入 `data-docx-protected` 锁定不可编辑；边框底纹框（Callout）与 `<w:sdt>` 封面/目录、`<m:oMath>` 公式、OOXML 页面设置（`pgSz`/`pgMar`/`cols`/`background`/简单页眉页脚/水印）及表格 `colwidth ↔ tblGrid/tcW` 纳入 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 原生往返目标，完整复杂原文档保真仍由 PRV 原生预览（入库 `packages/genoffice/` `DocxPreview`）承载。
   转换管线归 DOC（DOC L2 为该子集契约的执行 SSOT，本文为编辑模型侧承载声明）。
   嵌入图片在 `BDOCX-IMAGE-MEDIA-FOUNDATION-01` 已完成资源、alt、宽高与重开证据：TipTap Image 节点
-  同时保留稳定媒体身份，并把 Pandoc 的 px/in/cm/mm/pt/pc 长度按 96dpi 规范为 width/height px 属性；
+  同时保留稳定媒体身份，并把 OOXML EMU/`wp:extent` 及物理长度单位按 96dpi 规范为 width/height px 属性；
   `BDOCX-IMAGE-INTERACTION-01` 进一步完成 WebKit document 捕获拖宽、独立图片段落文档流移动和人工
-  删除；拖宽提交新 width 时清除来源固定 height，由浏览器按固有比例重算。浮动/绝对定位、任意位置
-  拖放与外部图片导入仍不属于当前支持集。`BDOCX-IMAGE-AGENT-EDIT-01` 只新增 workspace 项目图片的
-  代理独立段落插入和文档节点删除，不开放代理缩放/移动。
+  删除；拖宽提交新 width 时清除来源固定 height，由浏览器按固有比例重算。浮动/绝对定位与任意位置
+  拖放仍不属于当前支持集；工具栏新增工作区图片选择器（`doc.import_project_image`）配合项目树/Finder 拖入与剪贴板粘贴受控插入图片。`BDOCX-IMAGE-AGENT-EDIT-01` / `ADVANCED-AGENT-OPS-01` 开放受控图片插入、删除、缩放、上下移动与独立段落对齐。
 
 ### §11.2 仍开放的债务
 
 - **decoration 与 AG 局部修改的业务契约**：归属已确认 AG（2026-06-11），具体接口契约待 AG G2
   联合承接。
-- ~~blockId 跨 docx 往返的保持（待实测）~~ → **已终结闭合（DOCX-NATIVE-ENGINE-01，2026-11-07）**：
-  历史 Pandoc 引擎导致 `data-block-id` 丢失的缺陷已被纯 Rust 原生 OOXML 手术式 Patch 引擎彻底解决。
-  通过 `BlockIdExtension` / `TableIdExtension` 注入 `data-docx-index` 与 `data-docx-protected`，
-  未修改块在保存时 100% 字节级复用来源 OOXML 切片，blockId 与样式无损保留；分裂/复制自动去重；
-  会话内持续有效，关闭重开由原生解析器保证文档块结构稳定映射。
+- **blockId 会话生命周期与关闭重开重建（BR-ED-DATA-004 / 裁决 10a，更正 v1.66 口径）**：OOXML 源文件不持久化 Binder 私有 `data-block-id`；`native_docx` 与 `BlockIdExtension` / `TableIdExtension` 通过 `data-docx-index` 与 `data-docx-protected` 保证编辑会话内 `blockId` 稳定及未改动块 100% 字节级切片复用，分裂/复制自动去重并清除副本 `docxIndex`。文档关闭重开后由 `block_backfill` 按确定性块序重建会话级 `blockId`（与 `BR-ED-DATA-004`「锚有效期 = 编辑会话内、重开重建」一致；跨会话持久 `blockId` 不纳入当前方案）。
 - ~~分页光标/遮罩具体实现待敲定~~ → **已实现（PI-ED-15，2026-07-26）**：当前控制权、输入期冻结、
   光标激活周期与首帧揭示以 §6 为准；人类已确认当前发布需求并闭合 `SCROLL-JUMP-PAGINATION-01`，
   后续分页算法修改必须继续满足该课题的滚动稳定性回归门槛。
@@ -822,7 +811,7 @@ status: mapped
 
 光标位于 BDocx 表格内时，编辑器必须提供独立、可见的表格工具组：行列增删、首行表头、合并/拆分、
 文档流上移/下移及删除表格。合并操作以当前矩形单元格选择为前提；移动仅限顶层文档流中相邻的非表格
-块，边界或相邻表格时禁用。列宽允许通过可见列边界拖拽调整，当前会话列宽进入表格快照；不提供数值
+块，边界或相邻表格时禁用。列宽允许通过可见列边界拖拽调整，当前会话列宽进入表格快照（`DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 目标实现 `colwidth ↔ w:tblGrid/w:tcW` 双向写回）；不提供数值
 列宽、均分列、行高、浮动定位或自由拖放。
 
 富内容单元格的人工编辑保持既有富文本能力，但代理纯文本 `set_cell_text` 必须拒绝，避免覆盖标记或
@@ -915,3 +904,4 @@ status: mapped
 | 2026-08-13 | v1.64 | DIFF-STATE-COMPASS-01：BR-ED-STATE-001 与 REQ-ED-010 映射 BR-CORE-STATE-001/003；已有或 pending 后打开迁移的同一 payload 都经受控预览进入 LogicalState、显示绿色增量并保留卡片裁决。 |
 | 2026-11-06 | v1.65 | DOC-PRV-LO-REMOVAL-01：LibreOffice 彻底切除；§3.1 导出菜单收敛——BDocx 移除直接导出 PDF 选项，PDF 输出收敛至原生预览打印（系统打印转 PDF）；§11.1 更新查看补偿为 PRV 原生预览方案。 |
 | 2026-11-07 | v1.66 | DOCX-NATIVE-ENGINE-01：终结 §11.2 中 DOCX 往返 blockId 保留率 0% 的历史债务；BlockIdExtension/TableIdExtension 注入 data-docx-index/protected，配合纯 Rust native_docx 原生手术式 Patch 引擎实现未修改块 100% 字节级无损保留与分裂去重。 |
+| 2026-11-09 | v1.67 | DOCX-NATIVE-ALIGNMENT-01：更正 `§11.2` v1.66 对 `blockId` 的过头声明，对齐 `BR-ED-DATA-004` 与裁决 `10a`（OOXML 不持久 `data-block-id`，关闭重开后由 `block_backfill` 重建会话级 `blockId`）；更新 `§3.2` / `§5` / `§6` / `§11.1` / `§11.3`（四方能力清单真实对齐目标、Callout 更名与 `marginRight`、`<w:sdt>` 封面/目录、`MathNode`/OMML、OOXML 页面设置 vs `edViewPrefsStore` 严格隔离、`formatBrush` 标题与边框修复、真实分页页码、工具栏工作区图片选择器、`data-docx-protected` 只读锁定呈现、移除 Pandoc/走私标记遗留）。 |

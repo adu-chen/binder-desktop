@@ -116,7 +116,7 @@
 
 | 类型 | 代表项 | 承接去向 |
 |---|---|---|
-| 版本/选型 | TipTap v3 次版本 lock、Pandoc/LibreOffice 版本、检索选型(关键词/向量) | 各模块 G3 Plan Item + 选型记录回填 L2 |
+| 版本/选型 | TipTap v3 次版本 lock、GenOffice 原生包版本与 DOCX/OOXML 引擎能力、检索选型(关键词/向量) | 各模块 G3 Plan Item + 选型记录回填 L2 |
 | 参数阈值 | 节流窗口、循环上限、超时时长、相关性权重、保留期 | G3 Plan Item，G5 标定 |
 | 并发/调度 | 多会话/多 docx/多 diff 并发隔离、嵌套取消传播 | 实现期运行时调度 |
 | 序列化 | payload_ref/before_snapshot 编码、报文格式、ID 算法 | 实现期，错误码总表 SYS 补遗 |
@@ -167,14 +167,11 @@
 - **历史需求回顾**：原预览链（docx/xlsx/pptx→PDF）曾拟使用应用内打包的受控 LibreOffice；现已由原生查看方案完全替代。
 - **性质**：原 G6 发布工程硬门（已随原生方案闭合）。
 
-### DOC-PLAT-001　macOS 版本与双架构发布兼容（LO 切除后纯化）
+### DOC-PLAT-001　macOS 平台矩阵、纯原生引擎交付与外部工具彻底退场（规划终结）
 
-- **现状**：LibreOffice 已全面切除，不再存在 LO 的 x86_64/arm64 架构打包、字形回退及嵌套公证阻断；包内仅保留 Pandoc 单一编译二进制（arm64）。macOS 最低版本、Intel 产物及双架构策略待后续发布工程矩阵验证。
-- **本轮决定**：仅登记债务，不以设备本地 Pandoc 作为补救，也不在本轮修改打包策略。
-- **后续出口**：确定 Binder 支持的最低 macOS 版本后，交付独立签名的 arm64/x86_64 发布包（或验证的
-  universal 产物），在每个目标系统的无本地工具干净环境中验证转换与签名链。
-- **后续出口**：确定 Binder 支持的最低 macOS 版本后，交付独立签名的 arm64/x86_64 发布包（或验证的
-  universal 产物），在每个目标系统的无本地工具干净环境中验证转换与签名链。
+- **现状**：LibreOffice 已全面切除，不再存在 LO 打包、字形回退及嵌套公证阻断；包内仍暂留 arm64 Pandoc 单一编译二进制及历史 `reference.docx` / `preserve-styles.lua` 资产。按 `DOCX-NATIVE-ALIGNMENT-01`（2026-11-09 人类裁决：直接切割、彻底解耦），将在 Phase 2–5 将 `.p1-spike/vendor/` 收归入库 `packages/genoffice/`，并以纯 Rust 原生 OOXML 引擎重写 `prv.export`（`md/txt ↔ docx`），全面移除 Pandoc 二进制、`FontPlan`、Lua 与 `reference.docx` 模板依赖（`archive/lo-pandoc-legacy` tag 保留历史基线）。
+- **本轮决定**：不在 Phase 1 直接删改二进制/代码，先完成规则与范围锁定；严禁以设备本地第三方工具作为运行时兜底。
+- **后续出口**：`DOCX-NATIVE-ALIGNMENT-01` 完成后验证纯 Rust + 入库 `packages/genoffice/` 在无外部工具干净 macOS 环境中的签名、CSP 离线渲染、构建复现与 dual-architecture 打包。
 
 ## §10 前端治理可追溯闭合（PI-FE-30，2026-06-26 追加）
 
@@ -275,3 +272,4 @@ BR-SYS-DATA-004（云端，§5 C 类）。~~BR-ED-DATA-003~~ 已于 2026-07-02 �
 | 2026-07-22 | v2.2 | BLOCK-REL-LO-001 状态校正：当前 25.8.7.3 为官方稳定验证产物，历史 BINDER_FORCE_DEFAULT_FONTS/自定义补丁不得视为当前已实现能力；人类确认继续 LO 源码融合，新增 Font Trace 先行与无 GUI可行性停止门。 |
 | 2026-11-06 | v2.3 | DOC-PRV-LO-REMOVAL-01：BLOCK-REL-LO-001 状态终结为「已闭合/原生替代终结」；全线切除 LibreOffice 依赖并物理删除受控 app，全面改由前端原生预览与系统打印承接；DOC-PLAT-001 纯化为仅关注 Pandoc。 |
 | 2026-11-07 | v2.4 | DOCX-NATIVE-ENGINE-01：DOC-02 债务终结——纯 Rust 原生 OOXML 手术式 Patch 引擎闭环，未修改块 100% 字节级无损保留，BlockIdExtension/TableIdExtension 注入 data-docx-index/protected 消除属性丢失；DOC-04 样式子集由 native_docx StyleReport 报告承接；字符背景高亮与字符底纹双轨保真。 |
+| 2026-11-09 | v2.5 | DOCX-NATIVE-ALIGNMENT-01：同步 §6 选型条目与 §9 DOC-PLAT-001，登记 Phase 2–5 彻底切割 Pandoc/FontPlan/Lua/`reference.docx` 并入库 `packages/genoffice/` 路线（修复原 DOC-PLAT-001 重复行）。 |

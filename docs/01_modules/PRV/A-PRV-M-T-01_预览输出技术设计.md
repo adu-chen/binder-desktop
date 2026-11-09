@@ -27,13 +27,13 @@ REQ-CORE-004/009 + v1 冻结 → REQ-PRV-001~005（PRV L1）→ 本文（SSOT）
 
 | 内容类型 | 转换/解码 | 归属与理由 |
 |---|---|---|
-| docx（原生 `.docx`） | **前端原生分页只读预览**（2026-11-06 `PRV-DOCX-NATIVE-PREVIEW-01` 落地）：经 `prv.media_src` 读取 workspace 内字节流 → `genoffice/docx-engine`（`parseDocx`）+ `docs-renderer`（`measureBlocks` + `sliceWithLineSplit` 100% 隐藏测量流 + 4 带通栏分页隔断 + 行级/表格行级切分）→ `DocxPreview` A4/分节纸张画布呈现（正文 DOM 仅渲染 1 次，零 LibreOffice 调用） | **PRV 原生预览呈现**（工具栏保留 `[编辑]`、`[导出 v]`、`[- 100% +]`、`[打印]`、`[本地打开]`；支持直接无缝切入 `ED` 原生高保真直接编辑模式） |
-| PPT（`.pptx`） | **前端原生幻灯片只读预览**（2026-11-06 `PRV-PPTX-NATIVE-PREVIEW-01` 落地；2026-11-07 升级平铺流式阅读）：经 `prv.media_src` 读取字节流 → `genoffice/pptx-engine`（`openPptx` + DrawingML 几何/渐变/表格/图表/行内样式/三维与旋转变换 + CJK 字体别名回退栈）→ `PptxPreview` 无侧边栏平铺滚动卡片布局（全宽居中、纵向平滑滚动、当前可见页联动指示、演讲者备注就地展开，零 LibreOffice 调用） | **PRV 原生预览呈现**（只读硬边界 BR-PRV-DATA-001，无任何编辑入口） |
-| Excel / csv / tsv | **表格式预览**（2026-07-03 兑现 §9「保真不达另议管线」）：xlsx/xls 经 DOC calamine 解析（X-SEQ-004 通道内）→ 结构化 sheet 数据 → 前端 HTML 表格（行列/多 sheet/可选中复制，只读无编辑面）；csv/tsv 为文本格式前端直接解析（不经 DOC） | 原 LibreOffice→PDF 实测丢失表格基础特征（不可选中复制/无行列语义），按 §9 预设通道另议 |
-| 旧版格式（`.doc` / `.ppt`） | **声明不支持**（2026-11-06 架构裁决）：不支持内置转换预览或编辑草稿创建，PrvPanel 呈现明确提示，引导点击 `[本地打开]` 调用系统默认应用查看，或转换为 `.docx` / `.pptx` | **明确不支持态**，零重型外部依赖 |
+| docx（原生 `.docx`） | **前端入库原生分页只读预览**（2026-11-06 `PRV-DOCX-NATIVE-PREVIEW-01` 落地；`DOCX-NATIVE-ALIGNMENT-01` 入库收口）：经 `prv.media_src` 读取 workspace 内字节流 → 入库 `packages/genoffice/`（`docx-engine` `parseDocx` + `docs-renderer` `measureBlocks` + `sliceWithLineSplit` + `ooxml-math` 公式渲染）→ `DocxPreview` A4/分节纸张画布呈现；具备基于 `(relPath, fileSize, mtimeMs)` / 哈希的前端只读解析缓存、大 DOCX 字节/节点上限保护及 `fontSubstitutions` 提示 | **PRV 原生预览呈现（只读，BR-PRV-DATA-001）**（工具栏提供 `[创建编辑草稿 / 打开编辑草稿]` → 调用 `doc.create_draft(overwrite=false)` 即时创建或打开 `*.draft.docx` 并跳转 ED、`[导出 v]`、`[- 100% +]`、`[打印]`、`[本地打开]`；**严禁就地改写原生 `.docx` 或直接切入 ED**） |
+| PPT（`.pptx`） | **前端入库原生幻灯片只读预览**（2026-11-06 `PRV-PPTX-NATIVE-PREVIEW-01` 落地；2026-11-07 升级平铺流式阅读）：经 `prv.media_src` 读取字节流 → 入库 `packages/genoffice/pptx-engine`（`openPptx` + DrawingML 几何/渐变/表格/图表/行内样式/三维与旋转变换 + CJK 字体别名回退栈）→ `PptxPreview` 无侧边栏平铺滚动卡片布局 | **PRV 原生预览呈现**（只读硬边界 `BR-PRV-DATA-001`，无任何编辑入口） |
+| Excel / csv / tsv | **表格式预览**（2026-07-03 兑现）：xlsx/xls 经 DOC calamine 解析（X-SEQ-004 通道内）→ 结构化 sheet 数据 → 前端 HTML 表格（行列/多 sheet/可选中复制，只读无编辑面）；csv/tsv 为文本格式前端直接解析（不经 DOC） | 结构化表格值投影直出，无外部进程依赖 |
+| 旧版格式（`.doc` / `.ppt`） | **声明不支持**（2026-11-06 架构裁决）：不支持内置转换预览或 EditDraft 创建，PrvPanel 呈现明确提示，引导点击 `[本地打开]` 调用系统默认应用查看，或转换为 `.docx` / `.pptx` | **明确不支持态**，零重型外部依赖 |
 | 音视频 | 系统解码（macOS AVFoundation） | **PRV 自带呈现**——播放解码非"文档格式转换"职责，不经 DOC；系统解码优先、不自带解码器 |
 
-**公开入口与失败边界**：外部调用使用 `prv.preview` / `prv.media_src` / `prv.table_data` / `prv.open_external` / `prv.export`。原生格式由前端引擎与 Rust calamine 解析呈现；旧版二进制格式声明不支持并提供「本地打开」；已彻底剥离 LibreOffice 依赖。
+**公开入口与失败边界**：外部调用使用 `prv.preview` / `prv.media_src` / `prv.table_data` / `prv.open_external` / `prv.export`。原生 `.docx`/`.pptx` 由前端入库 `packages/genoffice/` 与 `.xlsx/.xls` 由 Rust calamine 解析呈现；`prv.preview` 仅处理纯 `.pdf`；`prv.export` 由纯 Rust DOC 导出引擎执行；已彻底剥离 LibreOffice 与 Pandoc 等外部转换器依赖。
 
 <!-- CHAIN
 chain_id: PRV-VIEW
@@ -48,8 +48,8 @@ rule_id: BR-PRV-DATA-002
 主链路: PRV-VIEW
 域: DATA
 -->
-预览管线归属必须遵守：原生 docx/pptx/xlsx 经前端原生引擎与 Rust calamine 解析直出，原生 PDF 直出 asset 供系统渲染；音视频经本地系统解码呈现；旧版二进制格式声明不支持并引导「本地打开」；已剥离 LibreOffice 依赖；
-预览/打印/导出全链离线可用、内容不上行；转换/解码失败呈现明确失败态，不静默空白；导出文件落点
+预览管线归属必须遵守：原生 `.docx`/`.pptx` 经前端入库 `packages/genoffice/` 原生引擎只读呈现（含大文档上限保护与字体替换提示），`.xlsx`/`.xls` 经 Rust calamine 解析直出，原生 `.pdf` 经 `prv.preview` 直出 asset 供系统渲染；音视频经本地系统解码呈现；旧版二进制格式（`.doc`/`.ppt`）声明不支持并引导「本地打开」；`prv.export` 由纯 Rust DOC 导出引擎执行 `md/txt ↔ docx`；已彻底剥离 LibreOffice 与 Pandoc 等外部转换器依赖；
+预览/打印/导出全链离线可用、内容不上行；转换/解码/超限失败呈现明确失败态，不静默空白；导出文件落点
 限 workspace 内（X-FORBID-004），打印走系统打印服务。
 
 ## §3 只读硬边界（PRV-VIEW）
@@ -74,12 +74,7 @@ X-SEQ-004（转换唯一通道）、X-FORBID-004（文件限界）。不新增 C
 无多步异步生命周期与跨模块状态耦合（APC §6 口径 b）。**豁免失效触发条件**：引入预览转换队列/
 缓存重建编排、批量导出任务编排，任一出现按 X-SEQ-003 建机登记总图。
 
-**缓存编排复核（2026-08-05，PRV-PREVIEW-OPT-01）**：`prv.preview` 引入预览缓存（PDF 落盘
-app_data_dir/preview-cache，键=路径+size+mtime，命中跳过 LO 转换，惰性过期清理），**形式上触发上述
-失效触发条件**。复核结论：该缓存为「同键文件存在即命中」的单次文件读写决策——键与源文件元数据强绑定、
-源变更即自动换新键，无队列、无批量、无后台重建、无跨模块状态耦合，仍符合请求-响应式单次操作口径，
-**豁免维持成立**。触发条件中的「缓存重建编排」（按源变更主动重建/后台预热）仍未引入；一旦引入须按
-X-SEQ-003 建机登记总图。
+**缓存编排复核（2026-08-05 `PRV-PREVIEW-OPT-01`；2026-11-09 `DOCX-NATIVE-ALIGNMENT-01` 更新）**：`prv.preview` 对纯 `.pdf` 使用 `app_data_dir/preview-cache` 惰性键控缓存（键=路径+size+mtime），前端 `DocxPreview` 对同一未修改 `.docx` 使用基于 `(relPath, fileSize, mtimeMs)` / 内容哈希的会话只读解析缓存。复核结论：两者均为「同键即命中」的单次读取映射——与源文件元数据/内容哈希强绑定、源变更自动失效换键，无队列、无批量、无后台重建或跨模块状态耦合，仍符合请求-响应式单次操作口径，**豁免维持成立**。触发条件中的「缓存重建编排」（按源变更主动重建/后台预热）仍未引入；一旦引入须按 X-SEQ-003 建机登记总图。
 
 ## §6 术语说明（不注册 TERM）
 
@@ -135,14 +130,10 @@ status: mapped
 
 ## §9 技术债务与盲区（诚实声明）
 
-- ~~Excel 经 LibreOffice 的保真度需实测（不达另议管线）~~ → **已兑现（2026-07-03）**：实测 PDF 形态
-  丢失表格基础特征，Excel/csv 另议为表格式预览管线（§2 决策表更新；xlsx 解析经 DOC calamine，
-  X-SEQ-004 合规）。**原生 `.docx` 与 `.pptx` 已于 2026-11-06 兑现前端原生只读预览**（`DocxPreview` 与 `PptxPreview`，零 LibreOffice 调用，手动桌面端验证通过）；旧 `prv.preview`（LO→PDF）仅作为非原生格式的兼容后备保留。表格式预览的样式保真（列宽/颜色/合并单元格）为值投影边界外，登记 A 类。
+- ~~Excel 经外部工具转 PDF 的保真度需实测（不达另议管线）~~ → **已兑现（2026-07-03 / 2026-11-09）**：Excel/csv 走表格式预览管线（xlsx 经 DOC calamine，X-SEQ-004 合规）；原生 `.docx` 与 `.pptx` 经前端入库 `packages/genoffice/` 实现原生只读预览（`DocxPreview` 与 `PptxPreview`），并按 `DOCX-NATIVE-ALIGNMENT-01` 补齐大文档上限保护、`fontSubstitutions` 提示与前端解析缓存；旧 `prv.preview` 仅处理原生 `.pdf`，无任何外部转换兼容后备。表格式预览的样式保真（列宽/颜色/合并单元格）为值投影边界外，登记 A 类。
 - 音视频支持格式清单随系统解码能力在实现期界定（PRV-02 余项）。
-- 导出格式清单与打印管线细节延实现期（PRV-03 余项）。
-- ~~预览缓存策略延实现期（引入缓存重建编排则触发 §5 豁免失效条件）~~ → **已兑现（2026-08-05，
-  PRV-PREVIEW-OPT-01）**：`prv.preview` PDF 落盘缓存 + asset 授权（键=路径+size+mtime，命中跳过 LO
-  转换；惰性过期清理），缓存编排状态机豁免复核见 §5。
+- 导出格式清单与打印管线细节（PRV-03 余项）：已收敛为纯 Rust `prv.export`（`md/txt ↔ docx`）+ 系统打印转 PDF。
+- ~~预览缓存策略延实现期（引入缓存重建编排则触发 §5 豁免失效条件）~~ → **已兑现（2026-08-05 `PRV-PREVIEW-OPT-01` / 2026-11-09 扩展）**：`prv.preview` PDF 缓存与 `DocxPreview` `(relPath, fileSize, mtimeMs)` / 哈希只读缓存见 §5。
 
 ## §10 后续动作
 
@@ -162,3 +153,4 @@ status: mapped
 | 2026-11-06 | v1.5 | PRV-PPTX-NATIVE-PREVIEW-01 / PRV-DOCX-NATIVE-PREVIEW-01：§2 预览管线更新——原生 `.docx`（`is_bdocx = false`）切入 `DocxPreview`（`docx-engine` + `docs-renderer` 100% 隐藏测量流 + 4 带通栏隔断 + 行级/表格行级切分，正文 DOM 仅渲染 1 次，零 LO 调用），工具栏完整保留 `[创建草稿进行编辑]`、`[导出 v]`、`[- 100% +]`、`[打印]`、`[本地打开]`；`.pptx` 切入 `PptxPreview`（`pptx-engine` 原生幻灯片只读预览，含三维/旋转变换与 CJK 字体回退栈）；桌面端手动验证通过。 |
 | 2026-11-07 | v1.6 | DOCX-NATIVE-ENGINE-01：§2 决策表更新，废除 BDocx 降级中转限制，原生 docx 确立流式分页预览与 ED 原生直接高保真编辑双模式协同。 |
 | 2026-11-07 | v1.7 | PRV-PPTX-TILED-SCROLL-01：PPTX 预览模式由旧版「左侧缩略图导航+右侧单页切换」升级为「无侧边栏单列纵向平铺连续滚动」模式；全宽流式居中排布各幻灯片卡片，支持滚轮自然浏览、当前可见页联动指示与就地备注展开；维持 BR-PRV-DATA-001 只读硬边界。 |
+| 2026-11-09 | v1.8 | DOCX-NATIVE-ALIGNMENT-01：更正 v1.6 偏离（原生 `.docx` 严格保持只读预览，`DocxPreview` 工具栏通过 `[创建编辑草稿 / 打开编辑草稿]` 调用 `doc.create_draft(overwrite=false)` 转入 EditDraft 后进 ED）；将 `genoffice` 依赖路径锚定入库 `packages/genoffice/`；补充 `(relPath, fileSize, mtimeMs)` 解析缓存、大 DOCX 上限保护与 `fontSubstitutions` 提示；清理 `§5`/`§9` 遗留外部转换后备表述。 |

@@ -2,10 +2,10 @@
 文档编号：DOC-M-T-01
 文档状态：A
 负责模块：DOC
-文档职责：DOC 文档转换模块级 L2 技术设计（规则 SSOT）——docx 转换管线（编辑链纯 Rust 原生 OOXML 引擎 / 预览链原生化前端引擎与 calamine，双链分离）、样式子集高保真执行契约、blockId 手术式 Patch 保持、本地转换运行时边界；承接 REQ-DOC-001~005
-上游约束：A-DOC-M-D-01_文档转换功能需求描述.md（REQ-DOC-001~005、DOC-01~05）、A-CORE-C-P-01_APC.md（§4.1、§6、§9）、A-ED-M-T-01_编辑器技术设计.md（BR-ED-DATA-002 分工锁定、§11.1 样式子集与 blockId 选型记录）、A-WS-M-T-01_工作台技术设计.md（BR-WS-PERSIST-001 原子落盘、X-FORBID-004）、A-SYS-I-P-02_IPC协议.md（统一错误形状）、A-SYS-M-S-01_状态机总图.md（docx 开/存核心链、X-SEQ-003/X-INTER-001）、ADU.md（§3 格式）
-直接承接：本文 RULE/CHAIN/CONSTRAINT/TERM 为 DOC 规则 SSOT，代码经 @GOV 映射；SM-DOC-01 在 A-DOC-M-S-01 定义并登记总图；样式子集契约被 ED（编辑模型承载）与 PRV（预览补偿）消费
-使用边界：本文是 DOC 规则 SSOT；不定义编辑模型内部（归 ED）、不定义预览呈现（归 PRV）、不做文件落盘（经 WS）；工具具体版本由受控 manifest 锁定，状态机内部归 A-DOC-M-S-01
+文档职责：DOC 文档转换模块级 L2 技术设计（规则 SSOT）——docx 转换管线（BDocx 编辑链纯 Rust 原生 OOXML 引擎 / 原生 `.docx` 预览链 PRV 前端原生 `DocxPreview` 与 calamine / 纯 Rust `md/txt↔docx` 导出与 `@xxx.docx` 提取，双链分离）、样式子集四方对齐与执行契约、会话级 blockId 兜底与外科手术 Patch 保持、纯 Rust 本地运行时边界；承接 REQ-DOC-001~005
+上游约束：A-DOC-M-D-01_文档转换功能需求描述.md（REQ-DOC-001~005、DOC-01~05）、A-CORE-C-P-01_APC.md（§4.1、§6、§9）、A-ED-M-T-01_编辑器技术设计.md（BR-ED-DATA-002 分工锁定、§11.1/§11.2 样式子集与 blockId 会话生命周期）、A-WS-M-T-01_工作台技术设计.md（BR-WS-PERSIST-001 原子落盘、X-FORBID-004）、A-SYS-I-P-02_IPC协议.md（统一错误形状）、A-SYS-M-S-01_状态机总图.md（docx 开/存核心链、X-SEQ-003/X-INTER-001）、ADU.md（§3 格式）
+直接承接：本文 RULE/CHAIN/CONSTRAINT/TERM 为 DOC 规则 SSOT，代码经 @GOV 映射；SM-DOC-01 在 A-DOC-M-S-01 定义并登记总图；样式子集契约与 A-SYS-I-P-04 / `bdocx-agent-capabilities.json` / `style_subset.rs` / `native_docx.rs` 四方对齐并被 ED/PRV/AG 消费
+使用边界：本文是 DOC 规则 SSOT；不定义编辑模型内部（归 ED）、不定义预览呈现（归 PRV）、不做文件落盘（经 WS）；状态机内部归 A-DOC-M-S-01
 变更要求：样式子集三级清单变更须同步 ED（编辑模型承载）与 PRV（预览补偿）复核；转换链分工变更须经架构评审；TERM 一经被 term_ref 引用其 en 不可更改
 治理成熟度：draft
 ---
@@ -33,9 +33,7 @@ en: EditDraft
 forbidden: 草稿副本, draft文件, 临时编辑文件, 编辑副本
 -->
 EditDraft 是 b-docx 的一种来源形态：原生 docx 进入编辑前创建的同目录副本（命名
-`{stem}.draft.docx`）。**原生 docx**（非 `*.draft.docx`）点击为只读 PDF 预览，经「创建 b-docx
-进行编辑」复制为 EditDraft 后进 HTML 编辑态；EditDraft 点击直接进编辑。编辑作用于 EditDraft、
-原 docx 不被改动（保护原始文档）；落盘经编辑链 HTML→docx 往返（§2.1）。
+`{stem}.draft.docx`，严格以后缀 `.endsWith(".draft.docx")` 判定）。**原生 docx**（`is_bdocx = false`）点击进入 `PRV` 原生只读流式分页预览（`DocxPreview`），经「创建编辑草稿 / 打开编辑草稿」（`doc.create_draft(overwrite=false)`）复制或定位既有 EditDraft 后进 `ED` HTML 编辑态；EditDraft 点击直接进编辑。编辑作用于 EditDraft、原 docx 始终只读不被改动；落盘经纯 Rust 编辑链 `native_docx` HTML→docx 往返（§2.1）。
 
 <!-- TERM
 term_id: TERM-DOC-003
@@ -67,9 +65,8 @@ BDocx 样式子集中由 `tableCell/tableHeader.backgroundColor` 与 DOCX `w:tcP
 
 b-docx 是 Binder 内可编辑的 docx 类文档，区别于原生 `.docx`。它的编辑态由 DOC 编辑链将 docx
 字节转换为 HTML / ProseMirror 统一编辑模型，ED 只编辑该 HTML 模型，保存时再由 DOC 转回 docx
-字节并经 WS 落盘。来源包括：原生 docx 经 `doc.create_draft` 生成的 EditDraft（`*.draft.docx`）、
-文件树新建的 docx 文档、Agent 创建的 docx 文档。原生 `.docx` 不是 b-docx，在当前项目中只走
-PRV 原生只读预览路径；必须先转成 b-docx 后才能进入编辑链。
+字节并经 WS 落盘。来源包括：原生 docx 经 `doc.create_draft(overwrite=false)` 生成或打开的 EditDraft（`*.draft.docx`）、
+文件树新建的 docx 文档、Agent 创建的 docx 文档。原生 `.docx`（`is_bdocx = false`）只走 PRV 原生只读预览路径，不进入 `doc.open_for_edit` / `doc.save_from_edit`。
 
 ## §1 文档定位
 
@@ -80,130 +77,83 @@ REQ-CORE-004 → REQ-DOC-001~005（DOC L1）→ 本文 RULE/CHAIN/CONSTRAINT/TER
 本文样式子集契约 →供→ ED（编辑模型承载）/ PRV（预览补偿）消费
 ```
 
-技术方案采纳实证原则：**编辑链 Pandoc、预览链原生化（前端原生 DOCX/PPTX 引擎与 Rust calamine 表格直出，彻底剥离 LibreOffice）、双链完全分离**。Pandoc 工具、Lua 过滤器、参考样式
-文档和通用 FontPlan 均为 Binder 包内受控资源，版本、架构、哈希与许可证在 `resources/tools/manifest.json`
-锁定；运行时不得以系统工具作为候选。
+技术方案确立纯原生架构原则：**BDocx 编辑链由纯 Rust 原生 OOXML 引擎（`native_docx`）承载、原生 `.docx`/`.pptx` 预览链由前端入库 GenOffice 原生引擎（`DocxPreview`/`PptxPreview`）与 Rust calamine 承接、`md/txt ↔ docx` 导出与 `@xxx.docx` 引用提取由纯 Rust `doc` 引擎承接、编辑与预览双链完全分离**。彻底移除 Pandoc 二进制、LibreOffice、`FontPlan`、`reference.docx` 与 `preserve-styles.lua` 等外部工具与历史中转资产；运行时不得探测或调用设备外部工具。
 
-## §2 转换管线架构（双链分离）
+## §2 转换管线架构（双链分离 · 零外部二进制）
 
 ```
-打开编辑   b-docx ──Pandoc(+Lua 过滤器)──→ HTML/统一编辑模型 ──注入缺失 data-block-id──→ ED 装载
-保存往返   ED 编辑模型(HTML) ──Pandoc──→ docx 字节流 ──经 WS 原子落盘──→ 文件
-只读预览   原生 docx/pptx ──前端原生渲染引擎──→ PRV 呈现（零 LibreOffice）
-           xlsx/xls       ──Rust calamine──→ TablePreview 呈现
-           旧版 doc/ppt   ──声明不支持──→ 引导「本地打开」/ 外部转换
+打开编辑   b-docx ──纯Rust native_docx(OOXML解码 + block_backfill)──→ HTML/统一编辑模型 ──→ ED 装载
+保存往返   ED 编辑模型(HTML) ──纯Rust native_docx(外科手术Patch)──→ docx 字节流 ──经 WS 原子落盘──→ BDocx
+只读预览   原生 .docx/.pptx ──PRV 前端 GenOffice 原生引擎──→ PRV 呈现（零 LibreOffice）
+           xlsx/xls         ──Rust calamine──→ TablePreview 呈现
+文本导出   md/markdown/txt ↔ docx ──纯Rust doc 导出引擎──→ 工作区目标文件（零 Pandoc）
+引用读取   @xxx.docx        ──DOC 原生 OOXML 文本提取──→ REF/AG data-only 上下文
+           旧版 .doc/.ppt   ──声明不支持──→ 引导「本地打开」/ 外部转换
 ```
 
 - 编辑链与预览链**完全分离**：无共享中间态、无功能黏连；预览链失败不影响编辑链，反之亦然。
-- 转换全程**本地执行**（Pandoc 包内依赖与 FontPlan），离线可用，内容不上行（REQ-DOC-005）。
-- 工具解析唯一经 Tauri `resource_dir()`：运行时只接受经过 manifest 校验的包内绝对路径；`PATH`、
-  `/Applications`、当前工作目录和设备字体均不得作为转换依赖或兜底。
-- 文件读写经 WS（X-FORBID-004）；转换中间产物仅在 `app_data_dir/doc-runtime/<request-id>/` 生命周期内管理，
-  不进入 workspace 文件树或无界系统临时目录。
+- 转换全程在 Binder 进程内**本地纯 Rust 执行**，离线可用，无外部进程依赖，内容不上行（REQ-DOC-005）。
+- 禁止调用 `PATH`、`/Applications`、系统 Python/Pandoc/LibreOffice 或用户本机字体替代引擎。
+- 文件读写经 WS（X-FORBID-004）；所有运行时中间产物（媒体解包缓存、样式报告调试/快照、快照目录）严格收纳于 `app_data_dir/doc-runtime/<request-or-session-id>/` 并受生命周期清理，不再落于散落的系统临时目录（如 `/tmp/binder_*`）或 workspace 文件树。
 
-### §2.1 编辑链处理逻辑（实现 SSOT，移植旧版 binder-project 实证链路）
+### §2.1 编辑链处理逻辑（纯 Rust 原生 OOXML 往返）
 
-**编辑模型为 HTML**（非 markdown）：编辑器 TipTap/ProseMirror 是 HTML 模型，且 markdown 丢失样式子集
-「部分支持」层（颜色/字体/字号）；HTML+styles 才能承载当前样式子集，并为保真报告收集证据。
+**编辑模型为 HTML**（非 markdown）：编辑器 TipTap/ProseMirror 是 HTML 模型，HTML 载体配合样式/扩展属性
+承载 OOXML 样式子集、表格与结构节点。
 
 - **打开（b-docx → 可编辑 HTML，`doc.open_for_edit`）**：
-  经 `doc::native_docx::docx_to_edit_html` 原生解析 OOXML（零 Pandoc 子进程、零 lua 脚本）：
-  - 纯 Rust 直接解析 `word/document.xml`、`word/styles.xml`、`word/theme/theme1.xml` 等包内部件；
-  - 提取顶层内容块，注入稳定 `data-block-id` 并赋予 `data-docx-index`（记录 OOXML 顶层块原始索引）；
-  - 内联样式与属性直接映射为 TipTap 扩展支持的标准 HTML（标题、字色、字号、字体、荧光高亮 `<mark data-color>`、字符底纹、段落对齐/行距/段间距/首行缩进/底边框、表格合并及单元格纯色/主题底纹）；
-  - 解包图片至隔离媒体目录，保留稳定 `data-binder-media-src` 并在前端投影为 `asset://` 地址；
-  - 回 baseline（docx 字节内容哈希）供保存冲突保护（SM-WS-01）；HTML 超 **15MB** 拒绝（编辑态上限，防崩溃）。
+  先校验目标确为 `is_bdocx`（拒绝未经 `create_draft` 的原生 `.docx`）；随后经 `doc::native_docx::docx_to_edit_html` 原生解析 OOXML（零 Pandoc/Lua/外部子进程）：
+  - 纯 Rust 直接解析 `word/document.xml`、`word/styles.xml`、`word/theme/theme1.xml`、`word/settings.xml`、`word/header*.xml`、`word/footer*.xml` 等包内部件；
+  - 提取顶层内容块，经 `block_backfill` 注入会话级 `data-block-id` 并赋予 `data-docx-index`（记录 OOXML 顶层块原始索引）；
+  - 映射 TipTap 扩展支持的标准 HTML 与自定义 OOXML 扩展节点：标题/段落（对齐、行距、段间距、首行与左右缩进、底边框）、字色/字号/字体（含缺字与替代提示）、粗斜下删/上下标/代码/链接、高亮 `<mark data-color>` 与字符底纹、表格合并及列宽（`tblGrid`/`tcW ↔ colwidth`）与单元格纯色/主题底纹、边框底纹框（Callout：4 边 `<w:pBdr> + <w:shd> + <w:ind>`）、`<w:sdt>` 封面与目录结构、`<m:oMath>` 公式节点（OMML ↔ LaTeX）、页面设置元数据（`pgSz`/`pgMar`/`cols`/`background`/简单页眉页脚/水印）；
+  - 对未纳入可编辑写回范围的复杂 OOXML 节点（`w:ins`、`w:del`、`w:commentReference`/`commentRange*`、`w:footnoteReference`/`w:endnoteReference`、`w:txbxContent`/`v:textbox`、非图片 `<w:drawing>`/`<w:pict>`/`<mc:AlternateContent>`）注入 `data-docx-protected` 只读锁定标记，保留原 XML 并在编辑器锁定不可破坏；
+  - 解包图片至 `app_data_dir/doc-runtime/edit-media/` 隔离目录，保留稳定 `data-binder-media-src`（区分独立块级 `<w:p><w:r><w:drawing>` 与行内 `<w:r><w:drawing>`）并在前端投影为 `asset://` 地址；
+  - 回 baseline（docx 字节内容哈希）与完整 `style_report`（含五档命中、字体替代与只读保护计数）；HTML 超 **15MB** 拒绝（编辑态上限，防崩溃）。
 - **保存（HTML → docx，`doc.save_from_edit`）**：
-  经 `doc::native_docx::patch_docx_with_html` 执行手术式块级 Patch 保存（零外部 Pandoc 进程、零标记走私）：
-  - **手术式块级 Patch**：未修改的顶层块（通过 `data-docx-index` 与哈希对齐）直接 100% 字节级复用 `base_docx` 中的原始 OOXML 字节切片；未改动的非正文部件（页眉页脚、分节属性、图表、OMML 公式、图表关系等）完整保留；
-  - 仅针对新增、修改或删除的块生成新的 OOXML 节点，写回 `word/document.xml`；无原文档基线时直接基于合规空白模板生成；
-  - 图片资源保存前校验本地文件存在性与尺寸映射；
-  - 保存后交 WS 保存机执行 baseline guard + `save_atomic` 原子落盘。调用方必须传入打开时加载基线；磁盘内容偏离基线且未 `override=true` 时返回 `WS_SAVE_CONFLICT`，原 docx 不变。
+  强制校验 `is_bdocx` 与加载基线，随后经 `doc::native_docx::patch_docx_with_html` 执行手术式块级 Patch 保存（零外部 Pandoc 进程、零历史 `BINDER_IMAGE_LAYOUT_` 文本标记走私）：
+  - **手术式块级 Patch**：未修改的顶层块（通过 `data-docx-index`、保护块标识与哈希对齐）直接 100% 字节级复用 `base_docx` 中的原始 OOXML 字节切片；受保护节点与未改动部件完整保留；
+  - 对修改/新增块写回对应原生 OOXML：包括四边 Callout `<w:pBdr>+<w:shd>+<w:ind>`、`<w:sdt>` 封面（含 `<w:sectPr><w:titlePg/></w:sectPr>`）与目录（`TOC \o "1-3" \h \z \u` + `TOC1..9`）、双向 `<m:oMath>`、`w:pgSz/w:pgMar/w:cols/w:background` 及简单 `header*.xml`/`footer*.xml`/水印、`tblGrid`/`tcW` 表格列宽、原生 `<w:p><w:r><w:drawing>` 与 `<w:r><w:drawing>` 图片布局；
+  - 图片资源保存前校验本地文件存在性、顺序、数量、SHA-256 与 `wp:extent`；
+  - 保存后交 WS 保存机执行 baseline guard + `save_atomic` 原子落盘；磁盘内容偏离基线且未 `override=true` 时返回 `WS_SAVE_CONFLICT`，原 docx 不变。
 - **持久会话恢复（`doc.restore_edit_media`）**：`ed_session_snapshots` 持久镜像保存规范 HTML 与加载
-  baseline；重启后后端重新授权该 baseline 的媒体目录。缓存缺失时，仅当磁盘 DOCX 仍等于该 baseline
+  baseline；重启后后端重新授权该 baseline 的 `app_data_dir/doc-runtime/` 媒体目录。缓存缺失时，仅当磁盘 DOCX 仍等于该 baseline
   才可重新抽取图片；磁盘已变化时不得用新文档媒体替换旧草稿媒体，后续保存仍受原 baseline 冲突保护。
-  代理插入的项目图片另保留 workspace 相对来源与 SHA-256；缓存缺失时须重新确认来源仍在当前
+  代理/工具栏插入的项目图片另保留 workspace 相对来源与 SHA-256；缓存缺失时须重新确认来源仍在当前
   workspace、格式/magic 合法且哈希未变，再复制到同一 baseline 媒体目录。来源缺失或哈希变化必须
   明确失败，不得使用相似文件替代。
-- **样式子集 ↔ 编辑器扩展**：HTML 的样式需编辑器对应 TipTap 扩展解析为「成熟文本块」（映射见 §4 表）。
-  编辑器扩展集为 DOC 编辑链可用性的前置（前端 ED 承载，A-ED-M-T-01）。
-- **运行时纯化**：BDocx 编辑链与空白创建完全由纯 Rust `native_docx` 独立承载，不再依赖任何外部打包资源（无 `preserve-styles.lua` 与 `reference.docx`）；Pandoc 仅作为 `prv.export` 文本导出互转受控使用；LibreOffice 已全面切除。
+- **样式子集 ↔ 编辑器扩展**：HTML 的样式需编辑器对应 TipTap 扩展解析为编辑模型节点/标记（映射见 §4.1 表）。
+- **运行时纯化**：BDocx 编辑链、空白创建、`prv.export`（`md/txt ↔ docx`）与 `@xxx.docx` 提取全面由纯 Rust `native_docx` 独立承载，零 Pandoc、`FontPlan`、LibreOffice、`preserve-styles.lua` 与 `reference.docx` 依赖。
 
-### §2.2 原生 docx / b-docx 编辑流程（预览/转换/直编辑，移植旧版成熟链路）
+### §2.2 原生 docx / b-docx 双轨路由与生命周期
 
-按 TERM-DOC-003 BDocx 区分两条入口：原生 docx 只走预览链；b-docx 才能进入编辑链。
+按 TERM-DOC-003 BDocx 严格区分两条入口：原生 `.docx`（`is_bdocx = false`）只走 PRV 原生只读预览与即时创建/打开草稿入口；`b-docx`（`is_bdocx = true`）才能直接进入 ED 编辑链。
 
 ```
-原生 docx（foo.docx） 点击 → 只读 PDF 预览（预览链）
-                       └「创建 b-docx 进行编辑」→ doc.create_draft → foo.draft.docx（EditDraft / b-docx）
-                                             → doc.open_for_edit → HTML 编辑（编辑链）
-                                             → ⌘S → doc.save_from_edit → docx 落盘
-b-docx（EditDraft / 文件树新建 / Agent 创建）点击 → 直接进 HTML 编辑（编辑链，同上保存）
+原生 docx（foo.docx, is_bdocx=false）
+  点击 → PRV 原生只读预览（DocxPreview，零 LO/Pandoc）
+    └「创建编辑草稿 / 打开编辑草稿」→ doc.create_draft(overwrite=false)
+        → 创建或直接打开同目录 foo.draft.docx（EditDraft / b-docx）
+        → doc.open_for_edit → ED HTML 编辑（pure Rust native_docx）
+        → ⌘S → doc.save_from_edit → docx 落盘（原 foo.docx 始终不变）
+
+b-docx（*.draft.docx 或 .binder/bdocx_manifest.json 登记项, is_bdocx=true）
+  点击 → 直接进 doc.open_for_edit → ED HTML 编辑 → doc.save_from_edit → docx 落盘
 ```
 
-- **原生 docx 不直接编辑**：保护原始文档，b-docx 是唯一可进入 DOC 编辑链的 docx 类文档。
-- `doc.create_draft`：原生 docx → `{stem}.draft.docx`（EditDraft / b-docx）同目录副本
-  （守界 X-FORBID-004，已存在先覆盖）。
-- 文件树新建与 Agent 创建的 docx 文档直接落入 b-docx 分类，点击即进入 HTML 编辑链。
-- b-docx 身份必须可持久恢复：`*.draft.docx` 可由命名兼容识别；文件树新建与 Agent 创建的 `.docx`
-  由 workspace 内隐藏身份清单（`.binder/bdocx_manifest.json`）登记，`ws.list_docs` 回 `is_bdocx` 供前端
-  路由。隐藏清单只记录身份，不参与内容权威；文件内容仍为 docx 字节，打开/保存仍走 DOC 编辑链。
-- AgentEdit / REF / DE 读取 BDocx 时必须消费 DOC 编辑链产出的 HTML 编辑模型快照（AG 侧命名为
-  `AgentEditableSnapshot`），不得经 WS 文本读取把 `.docx` 字节当 UTF-8 内容处理。对非当前编辑器的
-  BDocx，读取路径为 `docx_to_html` → canonical blockId HTML → 统一 Block 投影；对当前已打开的 BDocx，
-  以 ED 实时 HTML 序列化内容为准。
-- 既有 BDocx 的 diff 接受不得走后台 raw apply：DiffPayload/AgentEditableSnapshot 中的 HTML 是编辑模型，
-  不是 `.docx` 磁盘字节。只有当前编辑器 HTML 草稿成功应用后，accepted 才确认裁决；真正写回 `.docx`
-  仍由用户 save 触发 `doc.save_from_edit` 完成 HTML→docx 转换并经 WS 原子落盘。
-- 流程对偶旧版 `create_draft_docx` + `DocxPdfPreview.handleCreateDraft`；Excel/PPT 无编辑入口（恒只读预览，BR-PRV-DATA-001）。
+- **原生 docx 不直接编辑**：保护原始文档，b-docx 是唯一可进入 `doc.open_for_edit` / `doc.save_from_edit` 的 docx 类文档；`route_save_from_edit` 保存端强制复核 `is_bdocx`。
+- `doc.create_draft(sourcePath, overwrite?)`：原生 docx → `{stem}.draft.docx`（EditDraft / b-docx）同目录副本（守界 X-FORBID-004）。默认 `overwrite = false`：若 `{stem}.draft.docx` 已存在，直接返回该已有草稿路径供前端打开，**禁止静默覆盖用户既有草稿**；仅当用户显式确认 `overwrite = true` 时才从源文档重建；同时拒绝将既有 `*.draft.docx` 或 `is_bdocx = true` 文件再次作为来源产生套娃草稿。
+- 文件树新建与 Agent 创建的 `.docx` 文档直接落入 `b-docx` 分类并登记于 `.binder/bdocx_manifest.json`。
+- b-docx 身份识别与重命名守恒：`*.draft.docx` 严格以 `.endsWith(".draft.docx")`（大小写按路径规范处理，禁止子串 `.includes(".draft.")` 误判）识别；其余 Binder 新建 `.docx` 由 `.binder/bdocx_manifest.json` 登记，`ws.list_docs` 投影 `is_bdocx`。执行 `update_bdocx_for_rename` 时，只有旧路径原在清单内（`had_old == true`）且新路径仍以 `.docx` 结尾才迁移登记，防止将原生 `.docx` 或非 docx 文件误升格为 BDocx。
+- AgentEdit / REF / DE 读取 BDocx 时消费 DOC HTML 编辑模型快照（`AgentEditableSnapshot`），`reference` `@xxx.docx` 提取则通过 DOC 纯 Rust OOXML 文本提取通道读取，均禁止经 WS `fs::read_to_string` 把 `.docx` ZIP 字节当 UTF-8 处理。
+- 既有 BDocx 的 diff 接受不得走后台 raw apply：只有当前编辑器 HTML 草稿成功应用后，accepted 才确认裁决；真正写回 `.docx` 仍由用户保存触发 `doc.save_from_edit` 经 `native_docx` 完成并由 WS 原子落盘。Excel/PPT 无编辑入口（恒只读预览，BR-PRV-DATA-001）。
 
-### §2.3 LO 可靠性与确定性字体专项（DOC-LO-RELIABILITY-FONT-PLAN-01）
+### §2.3 运行时纯化与临时目录边界（LO / Pandoc / FontPlan 历史专项终结）
 
-本节是 `BLOCK-REL-LO-001` 的修复方案；平台版本/双架构问题独立记为 DOC-PLAT-001，本轮不以宿主工具、
-宿主字体或 Rosetta 规避。
+原 `BLOCK-REL-LO-001` 与 `DOC-LO-RELIABILITY-FONT-PLAN-01` 所关注的 LibreOffice headless 启动、`FontPlan` / `SystemFontList` 字体补丁及 Pandoc 受控分发问题，已随 2026-11-06 切除 LibreOffice（`DOC-PRV-LO-REMOVAL-01`）及 `DOCX-NATIVE-ALIGNMENT-01` 彻底切割 Pandoc / `FontPlan` / `tool_runtime` 而**永久终结**：
 
-1. **无界面启动与可用性降级**：应用启动只校验包内路径、哈希、签名与 manifest，不启动 `soffice` 进程。
-   工具无效时记录 DOC 不可用状态，Binder 其余功能仍可启动；相关 DOC command 返回 `DOC_TOOL_INVALID`，
-   不得把工具异常升级为整应用启动失败。LO 进程健康检查仅在 CI 或真实预览调用中执行，必须使用独立 profile，
-   并附加 `--headless --nologo --nodefault --norestore --nolockcheck`。`--version` 裸探测不得留在应用启动路径。
-2. **稳定 headless**：以固定稳定 LO 源码 tag 重建，禁止使用 `LibreOfficeDev` alpha 产物发布；运行时只设置
-   包内 Frameworks/MacOS 所需库路径，不继承宿主 `DYLD_LIBRARY_PATH`。先以干净 profile 复现/消除
-   `SIGABRT`，再进入字体验收；VCL 后端选择以稳定版实测为准，不强制沿用 `SAL_USE_VCLPLUGIN=gen`。profile
-   与中间文件必须在 `app_data_dir/doc-runtime/<request-id>/`，请求结束清理、异常启动时清理过期目录；不使用
-   workspace 路径或无界的系统临时目录。
-3. **字体证据与映射先行**：在改造 LO 字体源码前，以固定 DOCX/PPTX 语料建立 Font Trace：记录 OOXML 的
-   直接字体、样式、主题、别名、文字脚本和字重，以及 Binder 映射与 PDF 实际嵌入字体；同输入、同 profile
-   连续转换并比较字体表、文本层、页数和页面像素。原生 Office 源文件只读；已确认的映射仅可写入
-   `app_data_dir/doc-runtime/<request-id>/` 下的临时 Render Proxy。此步骤区分 family 规则未命中、profile
-   未生效与字形级回退，禁止在未取得证据时猜测性修改 `FindFontSubstitute`。
-   **实现状态（2026-07-22）**：通用只读扫描与版本化空 FontPlan 已落地；扫描范围覆盖 run/style/theme/font-table，
-   策略重复别名即拒绝，不访问设备字体库。具体来源字体仅作为语料，不进入代码规则。旧
-   `fontsubst.xcu` 宿主默认字体替换已从运行时移除，避免未知字体被静默重定向；它不替代后续源码 GlyphFallback。
-   **S1 源码证据（2026-07-22）**：稳定 tag 的 Quartz 插件在 `vcl/osx/salinst.cxx:create_SalInstance()`
-   无条件调用 `[VCL_NSApplication sharedApplication]`；这与既有 `NSApplication → GetCurrentProcess →
-   _RegisterApplication → abort` 一致。因此 `--headless` 仅抑制界面展示，不可作为“不会初始化 AppKit”的保证。
-   需要在完整 macOS 构建中验证并改造启动/事件循环边界，禁止用环境变量或宿主 GUI 重启伪造通过。完整
-   Xcode 14.3+ 是首轮构建硬前置；JDK 17+ 仅用于保留 Java 组件的完整构建，首轮可显式 `--without-java`。
-4. **字体身份修复（2026-07-24 已实现）**：根因定位——CoreText 在非英文 locale 下返回字体的本地化显示名
-   （如 "蘋方-簡"），而 OOXML 请求的是 ASCII 英文名（"PingFang SC"），导致 LO 的
-   `FindFontFamily` hash 查找失败。修正在 `vcl/quartz/SystemFontList.cxx` 的
-   `fontEnumCallBack` 中：
-   (a) 层1——为每个 CoreText 字体额外注册 `kCTFontFamilyNameAttribute` 英文名到
-   `PhysicalFontCollection`；
-   (b) 层2——对已知 Office 生态缺失字体注册硬编码别名（`Microsoft YaHei → PingFang SC`、
-   `Aptos → Arial` 等，覆盖中/日/韩/拉丁/等宽）。改动仅 `SystemFontList.hxx`+8 行、
-   `SystemFontList.cxx`+130 行，不触及 FindFontSubstitute 或 PhysicalFontCollection
-   查找算法。补丁：`patches/libreoffice/binder_font_identity.patch`。
-5. **包内字体注册与完整性**：把经许可、带版本与哈希的 Latin、CJK（简/繁/日/韩）、符号及
-   按需 emoji 字体置于 `LibreOffice.app/Contents/Resources/binder-fonts/`（后续迭代，
-   当前 binder-fonts/ 为空）。发布清单必须锁定 LO 源码 tag、补丁 SHA、全部
-   Frameworks/dylib/字体的哈希和许可证；CI 对整个嵌套 `LibreOffice.app` 进行签名、
-   资源清单与公证前校验，不能只校验 `soffice`。
-6. **失败与诊断**：无可用 glyph 时返回结构化 `DOC_FONT_COVERAGE_MISSING`（请求字体、Unicode 范围、候选链），
-   headless 启动失败返回 `DOC_PREVIEW_START_FAILED`，转换失败返回 `DOC_PREVIEW_FAIL`；诊断不得包含文档正文。
-   禁止随机使用本机默认字体；宿主字体扫描可作为开发诊断，绝不参与默认导出结果。
-7. **验收语料**：以 DOCX/PPTX 的中英日韩、符号、emoji、粗斜体、混排与缺字样本生成 PDF，断言文本层、
-   实际嵌入字体、页数和页面截图；无系统 LO/无额外字体的干净环境必须通过。
+1. **零外部进程与零历史包内工具清单**：应用启动与 DOC 转换不再校验、分发或启动 LibreOffice、`soffice`、Pandoc、`FontPlan`、Lua 过滤器或 `reference.docx`；无工具级联阻断（`tool_runtime.rs`、`pandoc_runtime.rs`、`font_trace.rs`、`preserve-styles.lua`、`reference.docx` 与历史 `docx_image_layout.rs` 随 Phase 2–5 退场）。
+2. **受控运行时临时目录**：所有编辑解包媒体目录、样式报告缓存及诊断快照统一收口至 `app_data_dir/doc-runtime/<scope>/`，按打开/保存/关闭及启动清理生命周期受控回收；禁止使用无界系统临时目录（如 `std::env::temp_dir()/binder_*`）或污染 workspace 文件树。
+3. **字体可用性与缺字诊断**：预览端 `DocxPreview` 与编辑端 `native_docx` 在缺少来源声明字体时，通过结构化 `fontSubstitutions` / `style_report` 向用户明示替换情况，不采用未披露的静默误导，也不构建动态宿主字体扫描替换库。
 
 ## §3 转换通道与生命周期（DOC-CONVERT）
 
@@ -220,11 +170,7 @@ rule_id: BR-DOC-DATA-001
 主链路: DOC-CONVERT
 域: DATA
 -->
-docx 等二进制文档格式的解析与生成必经 DOC 转换管线（编辑链 Pandoc / 预览链 NativePreview），
-其他模块不得内置未经管辖的二进制格式处理路径（与 BR-ED-DATA-002 对偶；X-SEQ-004）；编辑链与预览链完全
-分离，不得共享中间态或互相依赖；转换全程本地执行，文档内容不得因转换经网络上行；Pandoc
-与通用 FontPlan 必须随 Binder 发布包交付，运行时仅执行 manifest 校验通过的包内路径；
-依赖缺失、损坏或版本不符时回统一错误，不探测、不调用也不静默降级到系统工具；旧版二进制格式（.doc/.ppt）声明不支持。
+docx 等二进制文档格式的编辑解析/生成、`md/txt ↔ docx` 导出与 `@xxx.docx` 提取必经 DOC 纯 Rust 原生 OOXML 管线（`native_docx`），原生 `.docx` 只读预览由 PRV 前端原生 `DocxPreview`（基于 GenOffice）承载，其他模块不得内置未经管辖的二进制格式处理路径或绕过通道（与 `BR-ED-DATA-002` 对偶；`X-SEQ-004`）；BDocx 编辑链与原生 `.docx` 预览链完全分离，不得共享可写中间态或互相依赖；转换与预览全程本地执行，零 Pandoc / `FontPlan` / LibreOffice / Lua / `reference.docx` 外部子进程或模板依赖，文档内容不得因转换经网络上行，临时产物严格收敛于 `app_data_dir/doc-runtime/`；旧版二进制格式（`.doc`/`.ppt`）声明不支持。
 
 <!-- RULE
 rule_id: BR-DOC-STATE-001
@@ -236,67 +182,49 @@ parseFail/loadFail）；保存转换失败或落盘失败时原 docx 文件保�
 BR-WS-PERSIST-001 保障），无半成品落盘；转换中断不残留破坏性中间产物；失败可重试。
 状态转移归 SM-DOC-01（A-DOC-M-S-01）。
 
-## §4 样式子集能力模型（DOC-CONVERT）
+## §4 样式子集能力模型与四方对齐（DOC-CONVERT）
 
-承 A-ED-M-T-01 §11.1 选型记录（旧版 R-ED-M-R-23 实证复现率），本文为执行 SSOT：
+承 A-ED-M-T-01 §11.1 选型记录（旧版 R-ED-M-R-23 实证复现率），本文与 `native_docx.rs`、`style_subset.rs`、`bdocx-agent-capabilities.json`、`A-SYS-I-P-04` 四方严格对齐：
 
-| 级别 | 清单 | 对用户的承诺 | 当前证据与落地要求 |
+| 级别 | 清单（当前 manifest 1.6.0 实况 → Phase 2–5 目标） | 对用户的承诺 | 当前证据与落地要求 |
 |---|---|---|---|
-| 已实测保证 | 标题、粗体、文本颜色、单元格纯色底纹、嵌入图片 | 文本颜色覆盖 `w:color`；单元格底纹覆盖 `w:shd`；嵌入图片覆盖相对资源解析、`word/media`、`w:drawing`、`wp:extent`、alt 与重开 HTML 断言 | 维持自动回归；不能匹配的来源颜色、底纹、图片资源或尺寸必须进入报告，图片缺失不得继续保存 |
-| 必需待扩展 | H1-H6、段落对齐、斜体/下划线、有序/无序列表、基础表格 | 目标为往返保真（语料总通过率 ≥95%），未达标不得标为保证 | 每项都需 DOCX XML、编辑器 HTML 与可用预览视觉证据；完成后才转入“已实测保证” |
-| 尽力保留 | 字体、字号、同名 custom-style（未验证） | 内容及可承载的样式尽力保留；字体度量、行距、分页、表格宽度可变化 | `docx+styles`、Lua 与 `reference.docx` 参与传递；`data-custom-style` 与字号单位在 ED 未验证前不得宣称继承，字号 pt→px 偏差修复前必须明示差异；按语料统计而非承诺无损 |
-| 仅模板继承 | 页边距、页面尺寸、输出页眉页脚、reference.docx 中已注册的样式 | 输出继承 Binder `reference.docx` 的定义，不承诺复刻来源文档对应定义 | 不把“继承 Binder 模板”表述为“继承原文档布局” |
-| 明确不处理 | 来源页眉页脚内容、文本框、SmartArt、VBA 宏、修订/批注、域代码、复杂样式继承链、复杂合并表格格式、浮动对象定位 | 不进入可编辑往返承诺；原文档通过只读 PDF 查看 | `doc.get_style_report` 必须列出命中的风险项；禁止静默宣称保真 |
+| 已实测保证 | 标题、粗体、文本颜色、单元格纯色/主题底纹、嵌入图片（含独立段落 `w:jc` 与内联） | OOXML `w:color` / `w:shd` / `w:drawing` + `wp:extent` 双向往返，未匹配项进入报告 | `native_docx.rs` + `style_subset.rs` + `bdocx-agent-capabilities.json` 已标为 `verified` 并具 OOXML 回归 |
+| 必需待扩展 → 收口升档目标 | H1-H6、段落对齐/行距/缩进、斜体/下划线/删除线/上下标/代码/链接/高亮底纹、有序/无序列表、基础表格/合并单元格/表格列宽（`tblGrid`/`tcW`）、边框底纹框（Callout `<w:pBdr>+<w:shd>+<w:ind>`）、`<w:sdt>` 封面/目录、OMML `<m:oMath>`、页面设置 OOXML（`pgSz/pgMar/cols/background/header/footer/watermark`） | 当前代码已实现部分特性但在清单 v1.6.0 中部分仍标 `required_pending`/`unsupported`；完成真实 Word/WPS OOXML 往返测试闭环后逐项升档为 `verified` | 禁止跳过实测提前把未闭环特性标为 `verified`；每项均须具真实 Word/WPS 样本读写与重开断言 |
+| 尽力保留 | 字体族、字号、同名 custom-style | 内容及可承载的样式尽力保留；缺字与字号度量差异通过 `fontSubstitutions` / `style_report` 对用户明示 | 纯 Rust `native_docx` 直接读写 `w:rFonts`/`w:sz`/`w:pStyle`（零 Pandoc/Lua/`reference.docx`）；未证实跨平台字体完全一致前不宣称无损 |
+| 模板默认（新增/新建无基线场景） | 无 `base_docx` 基线时由纯 Rust 生成的默认 `pgSz/pgMar/styles` | 新建 BDocx 与导出 DOCX 使用纯 Rust 合规默认模板；已有 DOCX 编辑优先继承原文档 `sectPr` 并由页面设置对话框显式修改 | 不再使用 `reference.docx` 或假借「仅模板继承」掩盖既有页面属性读取缺失 |
+| 只读保护 / 明确不处理 | 修订（`w:ins`/`w:del`）、批注（`w:commentReference`）、脚注/尾注、Arbitrary `<w:txbxContent>` / `<v:textbox>`、SmartArt、非图片 `<w:drawing>`/`<mc:AlternateContent>`、VBA 宏、复杂样式继承链、浮动对象定位 | 打开时注入 `data-docx-protected` 在编辑器只读锁定，保存时原样字节/节点保留不被误删；复杂对象通过 PRV 只读查看 | `doc.open_for_edit` / `doc.get_style_report` 必须列出命中保护/风险项；禁止静默丢弃或误拆原生文本框/修订 |
 
 五档报告已由 `doc.open_for_edit` 同次结果和 `doc.get_style_report` 提供：报告按实际 HTML 命中的特性分类，
-并携带 DOCX 文本颜色、TableCellShading，以及图片实例/嵌入资源/尺寸的检测、恢复、未恢复计数；
-ED 在状态栏显示报告中的风险告知。不能匹配的来源颜色、底纹或图片不得被报告为保真。其余 OOXML
-高级对象的逐项检测仍属后续专项，不得把
-“必需待扩展”伪装为“已实测保证”。
+并携带 DOCX 文本颜色、TableCellShading、字体替代（`fontSubstitutions`）、受保护复杂 OOXML 块统计以及图片实例/嵌入资源/尺寸恢复计数；ED 在状态栏显示报告摘要与可展开提示。不能匹配的来源特性不得被报告为保真。
 
 <!-- RULE
 rule_id: BR-DOC-DATA-002
 主链路: DOC-CONVERT
 域: DATA
 -->
-docx 进入编辑态必须按当前实现支持度子集化：已实测项维持回归覆盖；必需待扩展项在语料达标前不得
-向用户承诺保真；尽力保留项的损失必须对用户可知（不静默丢失）；明确不处理项清单公开且由只读预览
-补偿查看需求。能力清单的变更必须回写本文并同步 ED（编辑模型承载范围）与 PRV（预览补偿）复核，
-不得在转换代码中私自增减。TableCellShading 的已实测子集只包含显式不透明 `#RRGGBB`：
-保存侧须写入 `w:tcPr/w:shd`，打开侧须恢复到同序 `td/th` 的编辑属性；主题色、透明度、渐变、图案及
-无法对应到编辑 HTML 的底纹必须计入未恢复报告，不得静默归入保真。嵌入图片的已实测子集只包含
-受控相对资源、alt、显式尺寸、图片实例数量及由 HTML 段落顺序表达的文档流位置/删除结果。workspace
-项目图片必须先以相对来源路径、格式/magic 和 SHA-256 校验后物化为 baseline 内稳定相对资源；草稿
-恢复和保存前须复核来源/哈希，复制不得改写源文件；保存成功后当前 HTML 引用的媒体须迁移到新
-baseline，保证后续保存不依赖旧 baseline 目录；
-`data-display`、浮动或绝对定位和任意坐标布局不属于保证集，不得借“image=Verified”扩大解释。
+docx 进入编辑态必须按真实四方对齐的 StyleSubset 执行与告知：已实测项维持 Word/WPS 真实 OOXML 回归；未通过真实往返测试的特性不得在清单或报告中提前标为 `verified`；尽力保留项及字体替代必须对用户可知；受保护复杂 OOXML 节点（修订、批注、脚注、Arbitrary 文本框、SmartArt、非图片 DrawingML 等）在编辑期只读锁定且保存时原样保留，不得静默改写或破坏。TableCellShading 包含显式 `#RRGGBB` 与 `w:themeFill` 主题色计算映射（透明度/渐变/图案计入未恢复）。嵌入图片支持受控相对资源、alt、显式尺寸、文档流顺序/删除及独立块级 `<w:p><w:r><w:drawing>` 与行内 `<w:r><w:drawing>` 区分；退役基于隐藏文本标记的 `BINDER_IMAGE_LAYOUT_` 走私机制；workspace 项目图片以相对路径、格式/magic 和 SHA-256 校验物化，源文件只读不改；浮动或绝对定位不属于保证集。
 
 ### §4.1 样式子集 ↔ 编辑器扩展映射（前端 ED 承载，实现 SSOT）
 
-编辑链产出的 HTML 样式须由编辑器（TipTap，ED 前端）对应扩展解析为富文本「成熟文本块」，否则内联
-`style=`/颜色/字号/表格在编辑器显示为生标记。扩展集为编辑可用性前置（移植旧版 binder-project）：
+编辑链产出的 HTML 样式与结构节点须由编辑器（TipTap，ED 前端）对应扩展解析，否则将降级为纯标记或丢失：
 
-| 子集级别 | 样式项 | TipTap 扩展 |
+| 子集级别 | 样式 / 结构项 | TipTap 扩展 / 实现映射 |
 |---|---|---|
-| 必需子集 | 标题/列表/粗斜 | StarterKit |
-| 必需子集 | 段落对齐 | `TextAlign` |
-| 必需子集 | 下划线 | `Underline` |
-| 必需子集 | 基础表格 | `Table` / `TableRow` / `TableHeader` / `TableCell` |
-| 已实测保证 | 单元格纯色底纹 | `TableCellShading`（`tableCell` / `tableHeader` 全局属性） |
-| 必需子集 | 嵌入图片 | `Image`（base64/inline） |
-| 部分支持 | 文本颜色 | `TextStyle` + `Color` |
-| 部分支持 | 字体 | `FontFamily` |
-| 部分支持 | 字号 | `FontSize`（自定义扩展，移植旧版） |
-| 增强 | 高亮/上下标 | `Highlight` / `Subscript` / `Superscript` |
+| 基础结构 | 标题/段落/列表/粗斜 | StarterKit |
+| 基础样式 | 段落对齐 / 下划线 / 删除线 / 代码 / 链接 | `TextAlign` / `Underline` / `Strike` / `Code` / `Link` |
+| 表格与列宽 | 基础表格 / 行列 / 合并与跨行 / 单元格底纹 / 列宽 | `Table` / `TableRow` / `TableHeader` / `TableCell` / `TableCellShading`（含 `tblGrid`/`tcW ↔ colwidth`） |
+| 图文媒体 | 独立块级图片与行内图片（含 `data-binder-media-src` / 相对路径） | `ResizableImage`（原生 `<w:p><w:r><w:drawing>` 与 `<w:r><w:drawing>` 区分） |
+| 富文本扩展 | 文本颜色 / 字体 / 字号 / 高亮底纹 / 上下标 / 行距缩进 | `TextStyle` + `Color` + `FontFamily` + `FontSize` + `Highlight` + `Subscript` + `Superscript` + 段落排版属性 |
+| 原生 OOXML 结构（Phase 2–5） | 边框底纹框（Callout）/ 封面页（`<w:sdt>`）/ 生成目录（`<w:sdt>` + `TOC1..9`）/ 数学公式（`<m:oMath>`）/ 受保护块只读锁 | `CalloutBlock` / `TocBlock` / `MathNode` / `ProtectedDocxBlock`（配合页面设置 `pgSz/pgMar/cols/background/header/footer/watermark` 模型） |
 
 > 顺序约束：`TextStyle` 须先于依赖它的 `Color`/`FontFamily`/`FontSize`；StarterKit 禁其 v3 自带
-> `link`/`underline` 避重复。扩展集变更须与本表同步（ED 承载范围 ↔ DOC 子集契约一致）。
+> `link`/`underline` 避重复。扩展集变更须与本表及 `bdocx-agent-capabilities.json` 同步（ED 承载范围 ↔ DOC 子集契约一致）。
 
-## §5 blockId 转换层兜底（DOC-CONVERT）
+## §5 blockId 会话级生命周期与手术式 Patch（DOC-CONVERT）
 
-承 A-ED-M-T-01 §11.1：转换层在 docx→编辑模型方向为缺失 `data-block-id` 的块级元素注入
-blockId（兜底，保障 DE/REF 锚定可用）；编辑模型→docx 方向尽力保留 `data-block-id`，
-经 Pandoc 往返的保留度实现期实测（DOC-02），不达则按"往返后兜底重建锚"降级并回写契约。
+承 A-ED-M-T-01 §11.2 与人类裁决（`裁决 5 = 10a`）：`blockId`（`data-block-id`）为**会话级（Session-Scoped）工作锚**。
+在打开阶段，`docx_to_edit_html` / `block_backfill` 为缺少或重复 `data-block-id` 的块级元素确定性分配会话级 `blockId` 与 `data-docx-index`；
+在保存阶段，纯 Rust `native_docx` 借助会话内 `data-docx-index` 与块摘要完成未修改块的 100% 字节级 OOXML 手术式复用，不向 `.docx` XML 写入专有持久化自定义 ID；重新打开文档时通过 `block_backfill` 按确定性块序重建会话 `blockId` 供当次会话内 ED/DE/REF 使用。
 
 <!-- RULE
 rule_id: BR-DOC-DATA-003
@@ -378,40 +306,23 @@ status: mapped
 
 ## §8 测试与验收
 
-- **唯一通道与双链分离**（BR-DOC-DATA-001 / X-SEQ-004）：除 DOC 外无二进制文档处理代码（静态可查）；
-  预览链失败不影响编辑链；断网时开/存/预览转换可用；无文档内容网络上行（可经网络核验）。
-- **必需子集往返保真**（BR-DOC-DATA-002，REQ-DOC-003 验收）：标题/对齐/粗斜下/列表/基础表格/图片
-  的 b-docx→编辑→docx 往返回归测试强制覆盖；每项至少有 DOCX XML、编辑模型 HTML 和 LO PDF 三层断言。
-  当前标题/粗体/文本颜色/单元格纯色底纹已具针对性 OOXML 与重开断言；嵌入图片已具 DOCX XML、
-  编辑模型 HTML、资源缺失失败、显式尺寸、文档流顺序、删除结果与重开恢复报告断言；`data-display`
-  丢失断言作为明确排除证据。预览视觉验证受独立 LO 债务影响时必须如实登记，
-  不得据此撤销已验证的编辑链资源与结构证据；其余项在语料通过前只能标记为“必需待扩展”。
-- **LO 无界面与字体**（BR-DOC-DATA-001）：启动 Binder 不产生 LO GUI；工具损坏时 Binder 仍可启动、DOC command
-  明确不可用；真实转换只以隔离 profile headless 子进程运行。字体语料在无系统 LO、无额外字体干净环境中通过
-  文本层/嵌入字体/视觉三重断言，并覆盖复杂脚本与 emoji cluster。
-- **转换原子性**（BR-DOC-STATE-001 / SM-DOC-01）：注入打开/保存转换失败，会话不建立/原文件不变、
-  无半成品、可重试。
-- **blockId 兜底**（BR-DOC-DATA-003）：转换后所有块级元素有 blockId；往返保留度实测并记录
-  （DOC-02）。
+- **唯一通道与双链分离**（BR-DOC-DATA-001 / X-SEQ-004）：除 DOC（及 PRV 前端原生只读渲染器）外无二进制文档处理代码（静态可查）；
+  预览链失败不影响编辑链；断网时 BDocx 开/存、原生预览与纯 Rust `md/txt ↔ docx` 导出可用；无文档内容网络上行。
+- **必需子集与四方对齐往返保真**（BR-DOC-DATA-002，REQ-DOC-003 验收）：使用真实 Word / WPS 生成的多样本 OOXML 语料验证 `native_docx` 解码→编辑→外科手术写回→重开断言，覆盖字符样式、高亮底纹、段落排版、列表、表格结构/合并/底纹/列宽（`tblGrid`/`tcW`）、Callout 边框底纹框、`<w:sdt>` 封面与目录、OMML `<m:oMath>`、页面设置 OOXML（`pgSz/pgMar/cols/background/header/footer/watermark`）、独立与行内 `<w:drawing>` 图片及复杂受保护 OOXML 只读完整保留；每项实测闭环前不得标为 `verified`。
+- **零外部进程与无头测试纯化**（BR-DOC-DATA-001）：干净 worktree 构建与全量 `cargo test`/`npm test` 不依赖任何包外或包内 Pandoc / LibreOffice / `FontPlan` 二进制；临时目录仅落于受控 `app_data_dir/doc-runtime/` 且关闭后清理。
+- **转换原子性**（BR-DOC-STATE-001 / SM-DOC-01）：注入打开/保存转换失败或 `is_bdocx = false` 拒写时，会话不建立/原文件字节级不变、
+  无半成品、可重试；`doc.create_draft(overwrite=false)` 已有草稿不静默覆盖。
+- **会话级 blockId 兜底**（BR-DOC-DATA-003）：`docx_to_edit_html` / `block_backfill` 保证返回 HTML 的全部顶层块具备唯一 `data-block-id` 与 `data-docx-index`；重开按确定性序位重建会话 `blockId`。
 - 量化 NFR（首开 <12s / 缓存后 <2s / 准确率 ≥90%，旧版目标）延 G5 标定复核（DOC-05）。
 
 ## §9 技术债务与盲区（诚实声明）
 
-- **Pandoc / LibreOffice 供应链**（DOC-01）：Pandoc 3.10 arm64 已纳入受控资源并以 manifest 锁定；
-  仍需补齐 x86_64 产物、许可证清单和发布 CI。LibreOffice 的稳定版本、补丁集、签名/公证与重建
-  配方仍为发布硬门。
-- **macOS 平台矩阵**（DOC-PLAT-001）：最低 macOS 版本、Intel 产物、双架构签名/公证与真机矩阵已登记，
-  人类决定本轮暂不处理；不得以调用设备工具或设备字体规避。
-- **LibreOffice 字体身份修复**（BLOCK-REL-LO-001 字体部分已解决）：CoreText 本地化名与 OOXML 英文名不匹配已通过 SystemFontList 英文名注册修复（`binder_font_identity.patch`）。签名/公证/干净设备验证仍阻塞 S5。
-  字形级回退；必须在 `vcl/quartz/salgdi.cxx` 的 `FindFontSubstitute` 中优先选择 Binder 包内默认字体，
-  重建并签名优化版 LO 后以 PPTX 语料复测。在本仓取得可重建源码前保持阻断，禁止系统 LO 规避。
-- **data-block-id 往返保留度未实测**（DOC-02）：本文已定降级契约（重建锚），实测后回写。
-- **Excel/PPT/音视频预览转换归属**（DOC-03）：**已随 PRV G2 联合解除（2026-06-11，A-PRV-M-T-01
-  §2）**——Excel/PPT 预览转换归 DOC 预览链扩展（LibreOffice→PDF，受 X-SEQ-004 约束）；音视频
-  系统解码归 PRV（非文档转换职责）。Excel/PPT 保真度实现期实测，不达另议须回写两文。
-- **样式子集告知交互形态**（DOC-04）：延实现期人类确认，本文只锁"用户可知"语义。
-- 通用转换缓存策略（文本模型、淘汰、容量与并发）仍延实现期；图片编辑媒体已按 baseline 隔离并可从
-  同基线 DOCX 重建，但缓存淘汰与容量治理仍需后续与 WS 控制态协同设计。
+- **外部转换器供应链彻底退场**（DOC-01）：Pandoc、`FontPlan`、LibreOffice、`reference.docx` 与 `preserve-styles.lua` 按 `DOCX-NATIVE-ALIGNMENT-01` 在 Phase 2–5 彻底退出代码与安装包资源清单，历史基线仅留存于 `archive/lo-pandoc-legacy` git tag；构建再复现不依赖外部二进制。
+- **macOS 平台矩阵**（DOC-PLAT-001）：最低 macOS 版本、arm64/x86_64 双架构构建、CSP 离线资源及签名/公证验证随发布工程收口；不得以调用设备外部工具规避。
+- **复杂 OOXML 对象的渐进覆盖与只读保护**：修订、批注、脚注/尾注、SmartArt、Arbitrary 文本框及浮动布局在当前版本严格采取只读保护 + 字节无损旁路策略；未来若需支持编辑须先完成 L1/L2 设计后再开放。
+- **Excel/PPT/音视频预览归属**（DOC-03，已联合解除）：Excel 表格由 Rust calamine 解析直出，PPTX/DOCX 由 PRV 前端入库 `packages/genoffice/` 原生引擎只读呈现，音视频由系统解码；与 DOC 编辑链完全解耦。
+- **样式子集与字体替代告知交互形态**（DOC-04）：已在 ED 状态栏显示摘要，后续可演进更细粒度检查抽屉。
+- **运行时临时缓存生命周期治理**：`app_data_dir/doc-runtime/` 媒体/报告/快照目录需随会话关闭与启动过期清理完成自动回收（Phase 2–5 落位，淘汰 `/tmp` 无界目录）。
 
 ## §10 后续动作
 
@@ -450,3 +361,4 @@ status: mapped
 | 2026-07-29 | v2.11 | BDOCX-IMAGE-ADVANCED-AGENT-OPS-01：保存链增加图片数量、媒体内容、wp:extent、文档流顺序与独立图片段落 w:jc 对齐联合验证。 |
 | 2026-11-06 | v2.12 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖，原生预览由前端原生引擎（DOCX/PPTX）与 Rust calamine（表格）承载，解除 BLOCK-REL-LO-001 阻断；旧版二进制格式（.doc/.ppt）声明不支持，导出 PDF 收敛至原生打印。 |
 | 2026-11-07 | v2.13 | DOCX-NATIVE-ENGINE-01：BDocx 编辑链全面迁移至纯 Rust 原生 OOXML 解析与手术式块级 Patch 引擎（native_docx）；废除 Pandoc 子进程与 lua/reference 依赖；支持标题字体、荧光高亮与 RGB 底纹双轨、段落排版属性及单元格主题底纹（w:themeFill）；TERM-DOC-004 标记退役，TERM-DOC-005 扩充主题底纹支持。 |
+| 2026-11-09 | v2.14 | DOCX-NATIVE-ALIGNMENT-01（人类裁决）：原位重写 `BR-DOC-DATA-001` 彻底确立纯 Rust 原生 OOXML 管线、PRV `DocxPreview` 与零 Pandoc/FontPlan/LibreOffice 外部二进制规则；§2.1/§2.2 确立 `doc.create_draft(overwrite=false)` 防静默覆盖、`*.draft.docx` 严格后缀判定、`update_bdocx_for_rename` 清单守恒、`route_save_from_edit` 强校验 `is_bdocx`、受控 `app_data_dir/doc-runtime/` 临时目录、`@xxx.docx` 原生文本提取、复杂 OOXML 只读保护、Callout/SDT/OMML/PageSetup/`colwidth` 及原生块/行内图片写回；§2.3 终结 LO/Pandoc/FontPlan 历史专项；§4/§4.1 对齐四方能力矩阵与 Word/WPS 真实语料门槛；§5 明确 `blockId` 会话级生命周期与 `block_backfill` 重建契约；同步 §8/§9。 |

@@ -2,10 +2,10 @@
 文档编号：ED-M-D-01
 文档状态：A
 负责模块：ED
-文档职责：ED 编辑器模块级功能需求描述——声明模块级 REQ-ED-*，承接 APC §4.1 ED 职责与 REQ-CORE-002/004/009/010/011/012/013/014/015，界定 HTML/Markdown/纯文本与 BDocx 处理副本的富文本编辑运行时 / block 模型与 blockId 定位 / 分页系统 / 图文媒体能力 / 编辑器装饰层（供 diff 预览）/ CreateDocumentBundle 目标会话 / WorkspaceOperation 对标签与内容 Diff 的影响 / Agent 只读会话事实
+文档职责：ED 编辑器模块级功能需求描述——声明模块级 REQ-ED-*，承接 APC §4.1 ED 职责与 REQ-CORE-002/004/009/010/011/012/013/014/015，界定 HTML/Markdown/纯文本与 BDocx（含原生 DOCX 创建的 EditDraft 及新建 DOCX）的富文本编辑运行时 / block 模型与 blockId 定位 / 分页系统 / 图文媒体能力 / 编辑器装饰层（供 diff 预览）/ CreateDocumentBundle 目标会话 / WorkspaceOperation 对标签与内容 Diff 的影响 / Agent 只读会话事实
 上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-002/004/009/010/011/012/013/014/015）、R-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-WS-M-T-02_工作区资源操作技术设计.md、A-CORE-C-P-01_APC.md（§4.1 ED 职责、§9 离线边界）、A-SYS-C-T-01_系统总体架构.md、A-WS-M-T-01_工作台技术设计.md、ADU.md（§3.2 REQ 规范）
 直接承接：ED L2 技术设计（编辑器运行时选型 / block 模型与 blockId / 分页 / 媒体 / decoration 接口）经 REQ_MAP 映射 RULE/CHAIN/CONSTRAINT/TERM；decoration 层供 DE（diff 呈现/审阅）与 AG（局部修改）消费
-使用边界：本文是 L1 功能需求描述层，仅声明模块级 REQ-ED-*，**不定义技术规则**（RULE/CHAIN/CONSTRAINT/TERM/STATE_MACHINE 见 ED L2）；**代码不得直接映射 REQ**（ADU §3.2）；编辑器框架版本/扩展选型、blockId 生成策略、分页实现、decoration 接口归 ED L2；DOCX/Pandoc 转换归 DOC、diff 生成与终态归 DE、文件 I/O 归 WS、预览导出归 PRV
+使用边界：本文是 L1 功能需求描述层，仅声明模块级 REQ-ED-*，**不定义技术规则**（RULE/CHAIN/CONSTRAINT/TERM/STATE_MACHINE 见 ED L2）；**代码不得直接映射 REQ**（ADU §3.2）；编辑器框架版本/扩展选型、blockId 生成策略、分页实现、decoration 接口归 ED L2；DOCX 原生 OOXML 解析写回与纯 Rust 导出归 DOC、diff 生成与终态归 DE、文件 I/O 归 WS、原生预览与导出调度归 PRV
 变更要求：ED 职责或编辑运行时边界变更须先经 APC 授权再回写本文；REQ 增删按 ADU §3.2 req_id 规则（序号不复用，废弃改 superseded）
 治理成熟度：draft
 ---
@@ -40,7 +40,7 @@ ED 是 Binder 写作产品的**富文本编辑运行时**（APC §4.1：TipTap�
 
 | # | 职责 | 锚定 |
 |---|---|---|
-| E-J1 | 富文本编辑运行时：Markdown、纯文本、HTML 与原生 DOCX 的高保真富文本直接编辑（基于 TipTap + Office Ribbon + 纯 Rust OOXML 外科手术修补） | APC §4.1、REQ-CORE-004/009 |
+| E-J1 | 富文本编辑运行时：Markdown、纯文本、HTML 与 BDocx（EditDraft `*.draft.docx` 与 Binder 新建 `.docx`）的富文本编辑（基于 TipTap + 工具栏扩展 + 纯 Rust `native_docx` OOXML 块级写回）；原生 DOCX 仅走 PRV 只读预览，不直接进 ED | APC §4.1、REQ-CORE-004/009 |
 | E-J2 | block 模型与稳定 blockId 定位（结构化内容锚，供 diff/引用/分页） | APC §4.1、REQ-CORE-002 |
 | E-J3 | 分页系统与布局（分页模式、光标与遮罩、打印友好呈现） | APC §4.1、REQ-CORE-004 |
 | E-J4 | 图文媒体能力（图片等媒体的插入、呈现与处理） | APC §4.1 |
@@ -54,7 +54,7 @@ ED 是 Binder 写作产品的**富文本编辑运行时**（APC §4.1：TipTap�
 
 > 边界澄清：ED **提供编辑面与 decoration 承载机制**，但 diff 的**生成与"接受/拒绝/过期"终态语义归
 > DE**、局部修改（inline-assist）/辅助续写（autocomplete）的**业务归属待确认**（A-SYS-M-S-01 §3，
-> ED/AG/DE 之间）；ED 只保证装饰面可承载这些呈现，不抢定其业务语义。DOCX/Pandoc **格式转换归 DOC**，
+> ED/AG/DE 之间）；ED 只保证装饰面可承载这些呈现，不抢定其业务语义。DOCX 原生 OOXML 解析写回与纯 Rust `md/txt ↔ docx` **格式转换归 DOC**，
 > ED 承接转换后内容的富文本编辑呈现。文件读写经 **WS**（A-WS-M-T-01 WS-FS），ED 不直接触达文件系统。
 
 ## §3 能力范围（ED v1）
@@ -67,12 +67,12 @@ ED 是 Binder 写作产品的**富文本编辑运行时**（APC §4.1：TipTap�
 - 编辑器装饰层（decoration）：为 DE 的 diff 受控预览/审阅、AG 的局部修改提供呈现承载面。
 - 未保存文档会话：新建提案预览成功后自动打开可编辑标签；未保存文档尚不属于 workspace 文件树。
 - Agent 只读会话事实：对所属 workspace/AgentSession 的受限任务投影真实编辑器会话，不提供写入能力。
-- 原生 DOCX 原地直接编辑呈现：原生 DOCX 直接进入编辑器会话，经纯 Rust 原生 OOXML 引擎生成编辑 HTML 并以 Office Ribbon 工具栏及模拟 Word 分页呈现，保存时外科手术块修补直接写回原文件。
+- BDocx 富文本编辑与模拟 Word 分页呈现：只有 BDocx（原生 DOCX 经 `doc.create_draft(overwrite=false)` 即时创建/打开的 EditDraft `*.draft.docx`，及文件树/Agent 新建的 `.docx`）进入 ED 编辑器会话，经纯 Rust 原生 OOXML 引擎 `native_docx` 生成编辑 HTML 并以双层工具栏及分页画布呈现，保存时块级局部写回目标 BDocx（不修改原生 DOCX 源文件）。
 - TXT↔Markdown 转换目标会话：转换成功后的目标副本进入未保存 LogicalState 与标签，来源不进入编辑或写回路径。
 - 可恢复删除前置与多既有文档逐项会话：删除不丢弃未保存内容；已确认目标清单内的各会话独立预览、失效、保存与呈现。
 
 **OUT（非 ED）**：
-- DOCX 原生解析与外科手术修补——归 DOC（native_docx）；ED 承接转换后内容的编辑呈现与 Ribbon 交互。
+- DOCX 原生 OOXML 解析与块级局部写回——归 DOC（`native_docx`）；原生 `.docx` 只读预览——归 PRV（`DocxPreview`）；ED 承接 BDocx 转换后内容的编辑呈现与工具栏交互。
 - diff 的生成、终态转移语义（accepted/rejected/expired）——归 DE；ED 仅提供 decoration 呈现面。
 - 文件读写、save 落盘、workspace 边界——归 WS（A-WS-M-T-01）；ED 经 WS 进行 I/O。
 - 代理编辑（编辑/构建双模式）回合、工具调用——归 AG；inline-assist/autocomplete 业务归属已确认归 AG（2026-06-11，§7 ED-05）。
@@ -86,7 +86,7 @@ ED 是 Binder 写作产品的**富文本编辑运行时**（APC §4.1：TipTap�
 
 | step | actor | input | action | output | next | exception |
 |---|---|---|---|---|---|---|
-| 1 | WS/DOC | workspace 内 Markdown、纯文本、HTML 或 BDocx 编辑副本 | ED 按其编辑路径装载富文本模型（Markdown 经 Markdown Codec；BDocx 副本由 DOC 转为 HTML） | 可编辑文档 | 2 | 内容无法安全装载→提示并进入源码保护/只读降级，不静默丢失；原生 DOCX 不进入本流程 |
+| 1 | WS/DOC | workspace 内 Markdown、纯文本、HTML 或 BDocx（EditDraft `*.draft.docx` 或新建 `.docx`） | ED 按其编辑路径装载富文本模型（Markdown 经 Markdown Codec；BDocx 由 DOC `native_docx` 转为 HTML） | 可编辑文档 | 2 | 内容无法安全装载→提示并进入源码保护/只读降级，不静默丢失；原生 DOCX 不直接进入本流程 |
 | 2 | 用户 | 编辑操作 | ED 更新编辑模型并标记脏 | 脏编辑态 | 3 | 离线时编辑照常可用（REQ-CORE-009） |
 | 3 | 用户/ED | save 触发 | ED 交 WS 落盘（A-WS-M-T-01 SM-WS-01） | 已保存 | 终态 | 落盘失败由 WS 回报，ED 保持脏态可重试 |
 
@@ -116,12 +116,12 @@ ED 是 Binder 写作产品的**富文本编辑运行时**（APC §4.1：TipTap�
 
 <!-- REQ
 req_id: REQ-ED-001
-title: 富文本编辑运行时（Markdown/纯文本/HTML/原生 DOCX）
+title: 富文本编辑运行时（Markdown/纯文本/HTML/BDocx）
 owner_module: ED
 status: active
-summary: 提供基于 TipTap 与 Office Ribbon 的富文本编辑运行时，支持 workspace 内 Markdown、纯文本、HTML 与原生 DOCX 解析为结构化 LogicalState、以终态富文本呈现并进行内容与高保真样式编辑，编辑能力离线可用；支持完整字符样式、颜色/底纹、段落对齐/间距/缩进、字号与字体族切换；保存经 WS 与 DOC 外科手术修补直接落盘
-source_doc: APC §4.1、REQ-CORE-004、REQ-CORE-009、DOCX-NATIVE-ENGINE-01
-acceptance: Markdown 的 H1-H6、强调、列表、引用、代码、链接、图片、表格、分隔线等受支持语法加载后以终态富文本呈现且源码标记不作为正文显示；未编辑 Markdown 不改写，编辑后保存保持支持子集语义等价，无法无损处理时不得静默保存；HTML 与原生 DOCX 可直接加载为富文本并编辑，支持加粗/斜体/下划线/删除线、文字颜色/高亮底纹、段落左中右两端对齐、行距/段前后/首行与左右缩进、固定字号档位和字体族切换；原生 DOCX 原地直接生成编辑器标签；离线编辑可用；save 经 WS 可靠落盘，原生 DOCX 以外科手术修补保障未修改块 100% 字节无损
+summary: 提供基于 TipTap 的富文本编辑运行时，支持 workspace 内 Markdown、纯文本、HTML 与 BDocx（EditDraft `*.draft.docx` 及 Binder 新建 `.docx`）解析为结构化 LogicalState、以终态富文本呈现并编辑，编辑能力离线可用；原生 `.docx`（`is_bdocx = false`）不直接进入 ED，只走 PRV 只读预览并通过即时动作创建/打开 EditDraft 后进 ED；保存经 WS 与 DOC `native_docx` 块级写回落盘
+source_doc: APC §4.1、REQ-CORE-004、REQ-CORE-009
+acceptance: Markdown 的 H1-H6、强调、列表、引用、代码、链接、图片、表格、分隔线等受支持语法加载后以终态富文本呈现且源码标记不作为正文显示；未编辑 Markdown 不改写，编辑后保存保持支持子集语义等价，无法无损处理时不得静默保存；HTML 与 BDocx 可加载为富文本并编辑，工具栏所暴露能力与 BDocx 能力清单及真实 OOXML 往返等级对齐（含文字样式、段落排版与缩进/对齐、边框底纹框 Callout、封面/目录 SDT、OMML 公式、真实分页页码及页面设置与本地阅读视图偏好严格分区）；受保护复杂 OOXML 块以只读锁定呈现不被破坏；原生 `.docx` 恒走 PRV 只读预览且不原地改写；离线编辑可用；save 经 WS 可靠落盘
 open_issues: Markdown 扩展仍为 Beta，具体兼容范围与非标准语法降级由 ED L2 及 fixtures 门禁锁定；docx 富文本编辑与 DOC 转换边界归 ED/DOC L2（ED-04）
 -->
 
@@ -149,13 +149,13 @@ open_issues: 分页实现（光标/遮罩方案）与大文档分页性能归 ED
 
 <!-- REQ
 req_id: REQ-ED-004
-title: HTML 与 BDocx 处理路径的图文媒体能力
+title: HTML 与 BDocx 的图文媒体能力
 owner_module: ED
 status: active
-summary: 支持 HTML 编辑文档与 BDocx 处理副本中的图片等媒体插入、呈现与处理，媒体资源经 WS 限定在 workspace 内；该能力为 P1 受控开放，原生 DOCX 不直接编辑
+summary: 支持 HTML 编辑文档与 BDocx 中的图片等媒体插入、呈现与处理，媒体资源经 WS 限定在 workspace 内；该能力为 P1 受控开放，原生 DOCX 不直接编辑
 source_doc: APC §4.1、REQ-CORE-001（workspace 边界）
-acceptance: HTML 编辑文档与 BDocx 处理副本可在编辑器内呈现和选择图片；图片宽度可通过可见手柄按固有比例调整；独立图片段落可经邻近控件在文档流内上移、下移或删除，混排文字中的行内图片不得被当作整块重排；代理可把经校验的 workspace 项目图片插入稳定 Block 前后，或对当前文档图片实例执行删除、受限宽度缩放、上下移动和独立段落左/中/右对齐，操作经结构化 Diff 裁决且不改写项目源文件；同图缩放/对齐/移动可单批原子组合，删除独占；用户从项目树、Finder 拖入或粘贴的 PNG/JPEG 经受控复制/复用后插入独立图片段落；成功操作产生脏态，BDocx 副本保存重开后图片资源、alt、尺寸、顺序、对齐和删除结果保持；原生 DOCX 不直接开放图片编辑；媒体资源不越出 workspace（WS X-FORBID-004）
-open_issues: 图片视觉识别/OCR、文字环绕、行内混排重排、浮动或绝对定位、任意坐标布局、裁剪、旋转和独立高度不在当前支持子集；Pandoc 不保留自定义 data-display，故不把 inline/block 按钮声明为 BDocx 持久能力
+acceptance: HTML 编辑文档与 BDocx 可在编辑器内呈现和选择图片；图片宽度可通过可见手柄按固有比例调整；独立图片段落可经邻近控件在文档流内上移、下移或删除，混排文字中的行内图片不得被当作整块重排；代理可把经校验的 workspace 项目图片插入稳定 Block 前后，或对当前文档图片实例执行删除、受限宽度缩放、上下移动和独立段落左/中/右对齐，操作经结构化 Diff 裁决且不改写项目源文件；同图缩放/对齐/移动可单批原子组合，删除独占；用户经工具栏工作区图片选择器（doc.import_project_image）或从项目树、Finder 拖入及粘贴的 PNG/JPEG 经受控复制/复用后插入独立图片段落；成功操作产生脏态，BDocx 保存重开后图片资源、alt、尺寸、顺序、对齐和删除结果保持；原生 DOCX 不直接开放图片编辑；媒体资源不越出 workspace（WS X-FORBID-004）
+open_issues: 图片视觉识别/OCR、文字环绕、行内混排重排、浮动或绝对定位、任意坐标布局、裁剪、旋转和独立高度不在当前支持子集；BDocx 中独立图片段落与行内图片按原生 OOXML <w:p><w:r><w:drawing> / <w:r><w:drawing> 结构区分
 -->
 
 <!-- REQ
@@ -204,13 +204,13 @@ open_issues: 统一模型扩展归 ED L2（BR-ED-DATA-002 修订）；.html 的 
 
 <!-- REQ
 req_id: REQ-ED-009
-title: HTML 与 BDocx 处理路径的表格语义编辑与单元格底纹
+title: HTML 与 BDocx 的表格语义编辑与单元格底纹
 owner_module: ED
 status: active
-summary: HTML 编辑文档与 BDocx 处理副本的表格人工交互与代理修改共用受控表格操作协议；支持基础结构操作和单元格纯色底纹，代理建议必须进入 Diff Edit 裁决；该能力为 P1 受控开放，原生 DOCX 不直接编辑
+summary: HTML 编辑文档与 BDocx 的表格人工交互与代理修改共用受控表格操作协议；支持基础结构操作、列宽调整与单元格纯色/主题底纹，代理建议必须进入 Diff Edit 裁决；该能力为 P1 受控开放，原生 DOCX 不直接编辑
 source_doc: REQ-CORE-002、REQ-CORE-004、2026-07-28 人类确认课题 A/B
-acceptance: HTML 编辑文档与 BDocx 处理副本的表格可执行行列增删、表头、合并拆分、文档流移动和列边界拖拽；所选一个或多个单元格可设置或清除纯色底纹；代理可经 list_tables→table_ops 产生结构化建议，底纹差异按坐标和前后色值准确呈现；富内容单元格设置底纹时内容树不变；保存并重开 BDocx 副本后受支持底纹保持；原生 DOCX 不直接开放表格编辑
-open_issues: 列宽数值输入/均分列、行高、浮动或绝对定位、渐变/主题/图案填充、嵌套表格和列宽 DOCX 往返保证不在当前范围
+acceptance: HTML 编辑文档与 BDocx 的表格可执行行列增删、表头、合并拆分（以真实 OOXML 往返闭合为准）、文档流移动与列边界拖拽（目标双向写入 w:tblGrid/w:tcW）；所选一个或多个单元格可设置或清除纯色底纹；代理可经 list_tables→table_ops 产生结构化建议，底纹差异按坐标和前后色值准确呈现；富内容单元格设置底纹时内容树不变；保存并重开 BDocx 后受支持结构与底纹保持；原生 DOCX 不直接开放表格编辑
+open_issues: 列宽数值输入/均分列、行高、浮动或绝对定位、渐变/主题/图案填充与嵌套表格不在当前范围；合并单元格及 colwidth↔tblGrid/tcW 往返由 DOCX-NATIVE-ALIGNMENT-01 联合 Word/WPS 实测闭环
 -->
 
 <!-- REQ
@@ -237,13 +237,13 @@ open_issues: 会话快照字段、刷新时机和跨模块事件归 ED/AG/SYS DE
 
 <!-- REQ
 req_id: REQ-ED-012
-title: 原生 DOCX 只读与 BDocx 编辑副本呈现
+title: 原生 DOCX 只读与 BDocx / EditDraft 编辑呈现
 owner_module: ED
 status: active
-summary: 原生 DOCX 只经 PRV 进入只读预览、读取和分析，不建立 ED 编辑会话。用户或 Agent 请求编辑时，新 BDocx 编辑副本按 CreateDocumentBundle 创建；资源确认并创建目标磁盘副本后，ED 以 HTML 编辑模型打开并投影初始内容 Diff，以模拟 Word 分页呈现，保存目标仍为新的 DOCX
+summary: 原生 DOCX（is_bdocx = false）只经 PRV 进入只读预览、读取和分析，不建立 ED 编辑会话。用户点击 PRV 工具栏 [创建编辑草稿 / 打开编辑草稿] 时，调用 doc.create_draft(overwrite=false) 即时创建或复用同目录 EditDraft（严格后缀 *.draft.docx）并跳转 ED；Agent 对原生 DOCX 的修改意图仅可引导用户或经 CreateDocumentBundle 前置确认新建目标 BDocx，不得原地改写原文件。BDocx（EditDraft 及 Binder 新建 .docx）在 ED 以 HTML 编辑模型与模拟 Word 分页呈现
 source_doc: REQ-CORE-004、R-CORE-X-D-02 §3/§4
-acceptance: 原生 DOCX 没有可编辑标签、样式/表格/图片写入工具或原地 save；副本资源确认创建后才出现可编辑标签，初始内容以普通 Diff 投影；副本编辑时呈现模拟 Word 分页，保存不改变原生 DOCX；初始 Diff 拒绝或失效遵循 CreateDocumentBundle 三重基线规则
-open_issues: 副本命名、来源关联、处理身份和 Pandoc/HTML/分页实现契约归 ED/DOC/WS DESIGN Scope；已确认样式操作的技术映射、能力开关与真实验证矩阵归 ED/DOC DESIGN Scope
+acceptance: 原生 DOCX 没有直接打开进 ED 的可编辑标签、样式/表格/图片写入工具或原地 save；用户在 PRV 点击创建/打开编辑草稿后即时生成或打开 *.draft.docx（不静默覆盖既有草稿）并进入 ED 呈现模拟 Word 分页，保存只写入目标 BDocx 而不改变原生 DOCX；Agent 新建 BDocx 仍遵循 CreateDocumentBundle 前置确认与三重基线规则
+open_issues: EditDraft 命名（strict *.draft.docx）、doc.create_draft 契约及 native_docx/分页实现契约归 ED/DOC/WS DESIGN Scope；四方样式能力对齐、能力开关与 Word/WPS 真实 OOXML 验证矩阵归 DOCX-NATIVE-ALIGNMENT-01
 -->
 
 <!-- REQ
@@ -301,7 +301,7 @@ open_issues: 多目标标签/卡片关联、并发预览与排序、背景目标
   ED 经 WS 进行 I/O，不直接触达文件系统（X-SEQ-002 / X-FORBID-004）。
 - **与 DE 的边界**：diff 生成与提案裁决语义归 DE；ED 提供受控预览、decoration 呈现面、blockId 定位
   与未保存文档标签，按 DE 信号呈现/复位（E2）；面向 AG 的会话事实只读投影归 REQ-ED-011，不授予写入。
-- **与 DOC 的边界**：DOCX/Pandoc 格式转换归 DOC；ED 承接转换后内容的富文本编辑呈现（往返协作，
+- **与 DOC 的边界**：DOCX 原生 OOXML 解析写回与纯 Rust 导出转换归 DOC；ED 承接转换后内容的富文本编辑呈现（往返协作，
   细节边界 ED-04 延 ED/DOC L2）。
 - **与 AG 的边界**：chat/agent 回合归 AG；inline-assist/autocomplete 业务**归属待确认**
   （A-SYS-M-S-01 §3），ED 不抢定，仅提供 decoration 承载（ED-05）。
@@ -373,3 +373,4 @@ G1 具备闭合条件。晋级由人类宣布（APC §2，AI 不得自行宣布�
 | 2026-08-14 | v1.18 | AG-1.0-R4-DELETE-MULTIDOC-REQUIREMENTS-01：新增 REQ-ED-015/016；删除保存前保留并逐项解决受影响脏会话，删除/恢复后标签不伪装磁盘状态；多个既有文档只在确认冻结目标清单后逐项承载独立 LogicalState、预览、失效和保存，不提供批量裁决或事务。 |
 | 2026-08-21 | v1.19 | 工作区资源操作基线重构：REQ-ED-010/012/013/014/015 对齐 CreateDocumentBundle、DecisionRequest 前置裁决、脏标签阻断、执行后真实标签同步与内容 Diff 失效。 |
 | 2026-11-07 | v1.20 | DOCX-NATIVE-ENGINE-01：E-J1 与 REQ-ED-001 全面升级原生 DOCX 原地直接高保真编辑；废除 BDocx 降级副本限制，确立纯 Rust OOXML 引擎外科手术块修补与 Office Ribbon 工具栏。 |
+| 2026-11-09 | v1.21 | DOCX-NATIVE-ALIGNMENT-01：更正 v1.20 偏离，恢复原生 `.docx` 只读预览 + `BDocx` 双轨边界（禁止原地修改原生 `.docx`）；将 `REQ-ED-001/004/009/012` 对齐 `doc.create_draft(overwrite=false)` 即时创建/打开 `EditDraft`（`*.draft.docx`）、工具栏工作区图片选择器、列宽双向目标、`data-docx-protected` 只读锁定呈现与纯 Rust DOC 边界，清理 `Pandoc` 与禁用别名 `编辑副本`/`处理副本`。 |

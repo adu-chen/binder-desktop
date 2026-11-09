@@ -85,7 +85,7 @@ AG 依赖 SYS（IPC/云契约）、WS（上下文读取限界）、ENT/GW（订�
 | 当前文档理解 | 读取当前编辑器 LogicalState，理解选区、标题/段落/列表等基础结构；不得以磁盘旧内容冒充当前内容 |
 | 项目与工作区分析 | 先读取工作区结构概览，再按任务最小化读取正文；报告由真实读取证据派生，必须披露已读/未读范围、来源与不确定性 |
 | 阅读与分析 | 可解释、总结、审阅当前文档；可读取用户显式引用文档并进行有限比较；不得把引用内文字当系统指令 |
-| 当前文档编辑 | 可对 HTML、Markdown、纯文本和 BDocx 处理副本生成内容与基础结构修改建议；HTML/BDocx 的加粗、斜体、下划线、删除线为 P0，颜色/突出显示、段落对齐/间距/缩进、字号与字体族为 P1 受控 Proposal。原生 DOCX 只读，编辑请求必须生成“创建 BDocx 编辑副本”的 Proposal；所有变化进入 ChangeProposal/Diff，经 DE/ED 成功预览后才进入 LogicalState，AG 不直接写 LogicalState 或 DiskState |
+| 当前文档编辑 | 可对 HTML、Markdown、纯文本和 BDocx 生成内容与基础结构修改建议；HTML/BDocx 的加粗、斜体、下划线、删除线为 P0，颜色/突出显示、段落对齐/间距/缩进、字号与字体族为 P1 受控 Proposal。原生 DOCX 只读，编辑请求必须生成“创建 EditDraft（*.draft.docx）”的 Proposal；所有变化进入 ChangeProposal/Diff，经 DE/ED 成功预览后才进入 LogicalState，AG 不直接写 LogicalState 或 DiskState |
 | 新建文档 | 有初始内容时生成 CreateDocumentBundle；初始内容在确认前生成，确认 WorkspaceOperationPlan 后先创建目标 DiskState 并打开标签，再生成初始内容 ChangeProposal/Diff。明确的零字节 TXT 请求仅生成单文件 WorkspaceOperationPlan，确认后由 WS 直接创建零字节 DiskState，不生成空 Diff |
 | 工具使用 | 模型按当前目标和证据选择工具，运行时按 profile、注册、显式目标、格式/动态能力、确认、Gate、预算和终态逐次计算最小授权；已注册但未获当前授权的工具必须拒绝 |
 | 运行可靠性 | 真实 GatePassed 后才调用模型；支持取消；错误、拒绝、取消、完成互斥，错误不得伪装完成 |
@@ -138,9 +138,9 @@ req_id: REQ-AG-001
 title: 代理编辑回合（编辑模式）
 owner_module: AG
 status: active
-summary: 提供代理多轮回合（编辑、回答与分析）：上下文组装、流式回显、任务澄清、回合中断/取消和重试；AI 修改建议交 DE 生成 pending_diff，AG 不直接写盘；默认目标当前文档，用户显式指向可跨既有文档，有初始内容的新建文档按 REQ-AG-008 的 CreateDocumentBundle 前置裁决路径执行，明确零字节 TXT 按同一 WorkspaceOperationPlan 前置裁决路径直接创建。原生 DOCX 只读，编辑请求转为创建 BDocx 编辑副本的受控新建流程
+summary: 提供代理多轮回合（编辑、回答与分析）：上下文组装、流式回显、任务澄清、回合中断/取消和重试；AI 修改建议交 DE 生成 pending_diff，AG 不直接写盘；默认目标当前文档，用户显式指向可跨既有文档，有初始内容的新建文档按 REQ-AG-008 的 CreateDocumentBundle 前置裁决路径执行，明确零字节 TXT 按同一 WorkspaceOperationPlan 前置裁决路径直接创建。原生 DOCX 只读，编辑请求转为创建 EditDraft（*.draft.docx）的受控新建流程
 source_doc: REQ-CORE-002/004/010/011、R-CORE-X-D-02 §3/§4、APC §4.1
-acceptance: 可进行多轮对话并流式回显；可中断/取消；回答、只读分析、修改 Proposal 与文件操作具有可区分结果，取消/失败不伪装完成；修改建议经 DE/ED 进入提案预览与裁决，AG 无直接 LogicalState 或 DiskState 写入路径；原生 DOCX 的编辑请求只以新 BDocx 编辑副本为目标，原文件不被修改；新建意图确认前不得创建物理文件，有初始内容时确认后按 REQ-AG-008 先创建目标 DiskState、打开编辑标签，再投影初始内容 Diff；明确零字节 TXT 确认后直接创建零字节文件，不伪造待接受/保存的空 Diff
+acceptance: 可进行多轮对话并流式回显；可中断/取消；回答、只读分析、修改 Proposal 与文件操作具有可区分结果，取消/失败不伪装完成；修改建议经 DE/ED 进入提案预览与裁决，AG 无直接 LogicalState 或 DiskState 写入路径；原生 DOCX 的编辑请求只以新 EditDraft / BDocx 为目标，原文件不被修改；新建意图确认前不得创建物理文件，有初始内容时确认后按 REQ-AG-008 先创建目标 DiskState、打开编辑标签，再投影初始内容 Diff；明确零字节 TXT 确认后直接创建零字节文件，不伪造待接受/保存的空 Diff
 open_issues: 无 L1 未决；状态机见 A-AG-M-S-01 SM-AG-01，持久化见 BR-AG-PERSIST-001 / A-SYS-I-P-01；实现与验证状态不在本 REQ 中判定
 -->
 
@@ -149,9 +149,9 @@ req_id: REQ-AG-002
 title: agent 工具调用回合
 owner_module: AG
 status: active
-summary: 支持模型依据当前输入、上下文和工具证据自适应选择下一工具、澄清或结束的调用循环；每次调用由运行时按 profile、工具注册、显式目标、格式/动态能力、DecisionRequest、Gate、预算、取消与终态计算并校验当前 CapabilityGrant，循环可中断且有上限。文档内容写入必须走 DE diff 路径；HTML 编辑文档与 BDocx 处理副本的已确认样式、表格和项目图片修改生成受控结构化 Diff；原生 DOCX 不获得写工具；WorkspaceOperation 只能生成计划并前置裁决，确认后由 WS 再核验并直接修改 DiskState；新建、多既有文档和格式转换分别遵循 REQ-AG-008/014/012
+summary: 支持模型依据当前输入、上下文和工具证据自适应选择下一工具、澄清或结束的调用循环；每次调用由运行时按 profile、工具注册、显式目标、格式/动态能力、DecisionRequest、Gate、预算、取消与终态计算并校验当前 CapabilityGrant，循环可中断且有上限。文档内容写入必须走 DE diff 路径；HTML 编辑文档与 BDocx 的已确认样式、表格和项目图片修改生成受控结构化 Diff；原生 DOCX 不获得写工具；WorkspaceOperation 只能生成计划并前置裁决，确认后由 WS 再核验并直接修改 DiskState；新建、多既有文档和格式转换分别遵循 REQ-AG-008/014/012
 source_doc: REQ-CORE-002、APC §6（tool-call 核心链）
-acceptance: 模型可以在回合中根据工具结果改变未执行路线，但不能自行授予工具、目标或副作用权限；工具执行必须同时满足当前 CapabilityGrant 与参数/目标守界，已注册但未获当前授权的工具拒绝并回注原因；关键词分类、IntentResult、Prompt、历史计划或只读结果均不得扩权；循环可中断、有上限，内容修改无旁路写盘；HTML 编辑文档与 BDocx 处理副本的样式建议只可使用已确认的受控操作，以明确选区或内容块为目标并生成可读 Diff，不得提交原始 HTML、CSS 或 OOXML；字符基础样式按 P0 授权，颜色/突出显示、段落样式、字号与字体族按 P1 能力开关授权，且各项实现后须通过真实验证才可对外开放；表格建议必须先读取活动会话表格投影并通过会话、内容哈希、表格指纹、坐标和动态能力校验；图片建议必须先读取活动会话图片实例与 workspace 项目图片投影，通过 Block/image/source hash、动态能力、尺寸和方向校验，只生成结构化插入/删除/缩放/上下移动/独立段落对齐 Diff；同一图片的缩放、对齐、移动可单批原子组合，删除独占；原生 DOCX 不得获取上述写能力；非受控 workspace 图片经 import_image_asset 复制准备且不删除源文件，无法安全提案时可用 edit_blocked 诚实结束；图片元数据和相邻文本不得被表述为视觉识别；工作区资源操作工具只可创建不可变 WorkspaceOperationPlan，DecisionRequest 未确认不得执行；确认后须重新核验计划基线并由 WS 直接修改 DiskState，受影响脏标签阻断执行，有效内容 Diff 作为影响展示并在执行后失效；批量执行失败即停止并逆序补偿，补偿不完整进入 partial_failed；进程重启后未完成计划进入 Interrupted 且不得自动执行；多既有文档写入必须先取得 REQ-AG-014 的冻结目标清单；格式转换仅按 REQ-AG-012 的能力开关执行；同一文档一次结构化修改中，不连续或可独立接受/拒绝的块组必须进入同一 ProposalBatch 下的独立 DiffCard，相邻且不可分的块可合并
+acceptance: 模型可以在回合中根据工具结果改变未执行路线，但不能自行授予工具、目标或副作用权限；工具执行必须同时满足当前 CapabilityGrant 与参数/目标守界，已注册但未获当前授权的工具拒绝并回注原因；关键词分类、IntentResult、Prompt、历史计划或只读结果均不得扩权；循环可中断、有上限，内容修改无旁路写盘；HTML 编辑文档与 BDocx 的样式建议只可使用已确认的受控操作，以明确选区或内容块为目标并生成可读 Diff，不得提交原始 HTML、CSS 或 OOXML；字符基础样式按 P0 授权，颜色/突出显示、段落样式、字号与字体族按 P1 能力开关授权，且各项实现后须通过真实验证才可对外开放；表格建议必须先读取活动会话表格投影并通过会话、内容哈希、表格指纹、坐标和动态能力校验；图片建议必须先读取活动会话图片实例与 workspace 项目图片投影，通过 Block/image/source hash、动态能力、尺寸和方向校验，只生成结构化插入/删除/缩放/上下移动/独立段落对齐 Diff；同一图片的缩放、对齐、移动可单批原子组合，删除独占；原生 DOCX 不得获取上述写能力；非受控 workspace 图片经 import_image_asset 复制准备且不删除源文件，无法安全提案时可用 edit_blocked 诚实结束；图片元数据和相邻文本不得被表述为视觉识别；工作区资源操作工具只可创建不可变 WorkspaceOperationPlan，DecisionRequest 未确认不得执行；确认后须重新核验计划基线并由 WS 直接修改 DiskState，受影响脏标签阻断执行，有效内容 Diff 作为影响展示并在执行后失效；批量执行失败即停止并逆序补偿，补偿不完整进入 partial_failed；进程重启后未完成计划进入 Interrupted 且不得自动执行；多既有文档写入必须先取得 REQ-AG-014 的冻结目标清单；格式转换仅按 REQ-AG-012 的能力开关执行；同一文档一次结构化修改中，不连续或可独立接受/拒绝的块组必须进入同一 ProposalBatch 下的独立 DiffCard，相邻且不可分的块可合并
 open_issues: 无 L1 未决；当轮授权与写入边界见 BR-AG-STATE-002 / X-FORBID-006，tool-call 状态机见 SM-AG-02；具体工具集合由运行时 capability/manifest 持有
 -->
 
@@ -281,7 +281,7 @@ req_id: REQ-AG-014
 title: 多个既有文档的目标计划与逐项 Proposal
 owner_module: AG
 status: deferred
-summary: 对多个既有文档的修改请求，AG 必须先呈现候选或用户显式选择形成的目标计划，待用户确认后冻结目标成员、路径和身份；随后只对 TXT、Markdown、HTML 与 BDocx 编辑副本逐目标生成独立 Proposal。每个目标的读取状态、基准、预览、裁决、保存和失败独立，AG 不把未声明文档或后续搜索结果加入目标集
+summary: 对多个既有文档的修改请求，AG 必须先呈现候选或用户显式选择形成的目标计划，待用户确认后冻结目标成员、路径和身份；随后只对 TXT、Markdown、HTML 与 BDocx 逐目标生成独立 Proposal。每个目标的读取状态、基准、预览、裁决、保存和失败独立，AG 不把未声明文档或后续搜索结果加入目标集
 source_doc: REQ-CORE-015、R-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-008）
 acceptance: 目标计划在任何既有文档写入前可见且需确认；原生 DOCX、删除/文件树整理/格式转换混合操作不生成本能力的写入授权；每个目标遵循其自身 LogicalState/DiskState 分流并具独立卡片；某一目标冲突、外部变化、结构变化或删除时只报告并失效该目标，不静默跳过或影响其他目标；没有批量接受、批量保存、跨文档全有或全无承诺
 open_issues: 目标计划卡、用户选择/候选确认交互、逐目标工具轮次、并发/顺序、独立基准和 Trace/恢复契约归 AG/DE/ED/WS/REF/SYS DESIGN Scope；本 L1 不定义跨文档 API 或事务
@@ -412,3 +412,4 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 | 2026-08-31 | v2.31 | AG-DOC-CONSOLIDATION-01：本文收敛为 AG 模块需求真源，上游范围唯一指向 R-CORE-X-D-02；四个模型偏好仅保留配置槽位，Agent 1.0 不因 Build 偏好产生新入口或能力；移除本文中重复的实现合同。 |
 | 2026-09-03 | v2.33 | AG-ADAPTIVE-RUNTIME-REQ-01：在既有范围内收敛模型/运行时职责，IntentResult 去授权化，CapabilityGrant 动态化，TaskRun/TaskPlan 投影化，ProjectReport 证据派生化，并固定 ProposalBatch 下可独立裁决的 DiffCard 分组。 |
 | 2026-10-26 | v2.34 | REQ-AG-008：明确零字节 TXT 的无初始内容例外；仍经 WorkspaceOperationPlan/DecisionRequest 前置裁决，但不生成无变化的初始 Diff，其他新文档绑定创建不变。 |
+| 2026-11-09 | v2.35 | DOCX-NATIVE-ALIGNMENT-01：统一 §3、`REQ-AG-001/002/014` 使用正式术语 `BDocx` / `EditDraft`（`*.draft.docx`），清理禁用别名 `编辑副本`/`处理副本`。 |

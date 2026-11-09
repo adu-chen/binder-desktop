@@ -83,7 +83,7 @@ description: 项目蓝图与多文件文档项目构建、构建中断、构建�
 <!-- MODULE
 module_code: DOC
 module_name: 文档转换
-description: DOCX/Pandoc 格式转换
+description: 原生 OOXML 文档解析、生成、块级写回与受控文本格式转换
 -->
 <!-- MODULE
 module_code: PRV
@@ -207,3 +207,4 @@ status: mapped
 |------|------|---------|
 | 2026-06-10 | v1.0 | 初版（SYS G2）：分层架构；注册 15 客户端模块编码（MODULE SSOT，承接 REQ-SYS-004）；模块依赖图（无环、SYS 底座）；跨模块结构约束 X-SEQ-002/X-FORBID-003；REQ_MAP；测试验收与债务盲区 |
 | 2026-07-04 | v1.1 | 术语沿革回写（人类裁决）：MODULE 注册块更名——DE=Diff Edit（旧称对话编辑退役）、AG=代理（Agent）、CBT=构建（Build）；AG/CBT description 按代理编辑双模式与构建移交语义更新（module_code 均不变，ADUS 经 generate 刷新） |
+| 2026-11-09 | v1.2 | DOCX-NATIVE-ALIGNMENT-01：同步 §3 DOC `MODULE` 注册块 description 为「原生 OOXML 文档解析、生成、块级写回与受控文本格式转换」，去除 Pandoc 残留描述（module_code 不变，ADUS 经 generate 刷新）。 |

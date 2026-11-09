@@ -2,8 +2,8 @@
 文档编号：DOC-M-D-01
 文档状态：A
 负责模块：DOC
-文档职责：DOC 文档转换模块级功能需求描述——声明模块级 REQ-DOC-*，承接产品级 REQ-CORE-001/004/009/013，界定原生 DOCX 只读预览转换 / BDocx 编辑副本的打开与保存转换 / TXT↔Markdown 的最小副本转换 / 样式子集契约与用户明示 / 预览转换服务（供 PRV）/ 本地转换运行时与离线边界
-上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-001/004/009/013）、R-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-CORE-C-P-01_APC.md（§4.1 DOC 职责「DOCX/Pandoc 转换」）、A-SYS-C-T-01_系统总体架构.md（§4 DOC→WS,ED 依赖）、A-ED-M-T-01_编辑器技术设计.md（BR-ED-DATA-002 转换归 DOC、§11.1 样式子集选型记录）、A-WS-M-T-01_工作台技术设计.md（X-FORBID-004、save 经 WS）、A-SYS-M-S-01_状态机总图.md（docx 开/存核心链 owner=DOC）、ADU.md（§3.2 REQ 规范）
+文档职责：DOC 文档转换模块级功能需求描述——声明模块级 REQ-DOC-*，承接产品级 REQ-CORE-001/004/009/013，界定 BDocx 原生 OOXML 打开/保存转换、纯 Rust md/txt↔docx 导出、@xxx.docx 引用提取、TXT↔Markdown 最小副本转换、样式子集契约与本地纯 Rust 运行时边界
+上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-001/004/009/013）、R-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-CORE-C-P-01_APC.md（§4.1 DOC 模块边界）、A-SYS-C-T-01_系统总体架构.md（§4 DOC→WS,ED 依赖）、A-ED-M-T-01_编辑器技术设计.md（BR-ED-DATA-002 转换归 DOC、§11.1 样式子集选型记录）、A-WS-M-T-01_工作台技术设计.md（X-FORBID-004、save 经 WS）、A-SYS-M-S-01_状态机总图.md（docx 开/存核心链 owner=DOC）、ADU.md（§3.2 REQ 规范）
 直接承接：DOC L2 技术设计（转换管线 / 样式子集执行契约 / docx 开存状态机）经 REQ_MAP 映射 RULE/CHAIN/CONSTRAINT/TERM；解除 A-SYS-M-S-01 §3 docx 开/存 planned 行
 使用边界：本文是 L1 功能需求描述层，仅声明模块级 REQ-DOC-*，**不定义技术规则**（见 DOC L2）；**代码不得直接映射 REQ**（ADU §3.2）；转换器选型细节、管线实现、缓存策略归 DOC L2/实现期；富文本编辑归 ED；预览呈现与打印导出归 PRV；文件落盘归 WS
 变更要求：DOC 职责或转换边界变更须先经 APC 授权再回写本文；REQ 增删按 ADU §3.2 req_id 规则
@@ -20,9 +20,7 @@
 产品概述(REQ-CORE-*) + APC §4.1 → 本文(REQ-DOC-*) → REQ_MAP → DOC L2 规则(SSOT) → 代码(@GOV)
 ```
 
-DOC 是 Binder 的**文档格式转换模块**（APC §4.1：DOCX/Pandoc 转换）：承载原生 DOCX 的只读预览转换，
-以及仅针对 BDocx 编辑副本的 DOCX 与统一编辑模型之间的双向转换（REQ-CORE-004）、样式子集契约的执行，
-并供 PRV 消费预览转换服务。
+DOC 是 Binder 的**文档转换与原生 OOXML 解析生成模块**（APC §4.1）：承载 `BDocx`（原生 DOCX 衍生的编辑草稿及文件树/Agent 新建的 `.docx`）在 OOXML 与统一编辑模型之间的纯 Rust 双向转换（REQ-CORE-004）、样式子集契约的执行、`md/txt ↔ docx` 纯 Rust 导出及 `@xxx.docx` 引用纯文本提取；原生 `.docx` 保持只读并由 PRV 原生只读预览引擎承接。
 DOC 依赖 WS（文件经 WS 读写）与 ED（转换目标为 ED 统一编辑模型），被 ED/PRV 消费
 （A-SYS-C-T-01 §4：`DOC→WS,ED`）。取材旧版 R-ED-M-R-01 v2.0（DOCX 现状主源，台账 §4.5 P1）与
 R-ED-M-R-23（样式子集），原料不为权威，REQ 重新撰写（APC §8）。
@@ -36,56 +34,56 @@ R-ED-M-R-23（样式子集），原料不为权威，REQ 重新撰写（APC §8�
 
 | # | 职责 | 锚定 |
 |---|---|---|
-| D-J1 | BDocx 编辑副本打开转换：原生 DOCX 来源 → HTML 编辑模型（纯 Rust 原生 OOXML 引擎，零外部子进程），用于 BDocx 的加载与 ED 编辑 | REQ-CORE-004 |
-| D-J2 | BDocx 编辑副本保存转换：HTML 编辑模型 → 新副本 DOCX（原生 OOXML 手术式块级 Patch 引擎，未修改块 100% 字节级保留），经 WS 原子落盘 | REQ-CORE-004 |
-| D-J3 | 样式能力契约：按已确认的“格式 × 操作 × 保真等级”向用户明示支持、尽力保留与不处理边界；每项实现后真实验证 | REQ-CORE-004、A-ED-M-T-01 §11.1 |
-| D-J4 | 预览转换服务：供 PRV 的原生只读预览支持（前端原生 DOCX/PPTX 引擎与 Rust calamine 表格引擎，全面剥离 LibreOffice） | REQ-CORE-004 |
-| D-J5 | 本地转换运行时：转换全程本地执行（BDocx 编辑与空白创建由纯 Rust native_docx 承载；导出 md↔docx 由受控 Pandoc 承载），离线可用、内容不上行 | REQ-CORE-001/009 |
+| D-J1 | BDocx 打开转换：BDocx（编辑草稿 `*.draft.docx` 与 Binder 新建 `.docx`）→ HTML 编辑模型（纯 Rust 原生 OOXML 引擎，零外部子进程），用于 ED 编辑加载；兼支持 `@xxx.docx` 引用纯文本提取 | REQ-CORE-004 |
+| D-J2 | BDocx 保存转换：HTML 编辑模型 → BDocx（原生 OOXML 手术式块级 Patch 引擎，未修改块字节级保留），经 WS 原子落盘 | REQ-CORE-004 |
+| D-J3 | 样式能力契约：按已确认的“格式 × 操作 × 保真等级”四方对齐声明并向用户明示支持、尽力保留与不处理边界；每项由真实 OOXML 往返测试验证后升级 | REQ-CORE-004、A-ED-M-T-01 §11.1 |
+| D-J4 | 原生预览协作与纯 Rust 导出服务：原生 `.docx`/`.pptx`/`Excel` 由 PRV 原生引擎直读渲染（零 LibreOffice）；DOC 提供纯 Rust 的 `md/txt ↔ docx` 导出转换（零 Pandoc） | REQ-CORE-004 |
+| D-J5 | 纯 Rust 本地转换运行时：DOCX 编辑、空白创建、导出转换与引用提取全程由纯 Rust 原生引擎承载，零 Pandoc / FontPlan / LibreOffice 等外部二进制依赖，离线可用、内容不上行 | REQ-CORE-001/009 |
 | D-J6 | 最小文本转换：TXT→Markdown、Markdown→TXT 的目标副本内容转换与保真/损失告知 | REQ-CORE-013 |
 
-> 边界澄清：**编辑链与预览链完全分离**：原生 DOCX/PPTX 走前端原生只读预览链（零 LibreOffice）；创建后的
-> BDocx 编辑副本走纯 Rust 原生 OOXML 编辑链（DOCX↔HTML，零外部进程）。编辑呈现归 ED、预览呈现与打印导出归 PRV、落盘归 WS；
-> DOC 只做转换。BDocx 编辑副本的开/存为状态化核心链（A-SYS-M-S-01 §3，owner=DOC），DOC G2 建机。
+> 边界澄清：**编辑链与预览链完全分离**：原生 `.docx`（`is_bdocx = false`）只走 PRV 原生只读预览链（`DocxPreview`，零 LibreOffice）并通过即时 `doc.create_draft(overwrite=false)` 衍生编辑草稿（EditDraft）；`BDocx`（`is_bdocx = true`）走纯 Rust 原生 OOXML 编辑链（`native_docx` DOCX↔HTML，零外部子进程）。编辑呈现归 ED、预览呈现与打印触发归 PRV、落盘归 WS；
+> DOC 只做转换与导出。BDocx 的开/存为状态化核心链（A-SYS-M-S-01 §3，owner=DOC），DOC G2 建机。
 
 ## §3 能力范围（DOC v1）
 
 **IN（DOC 承载）**：
-- 原生 DOCX 来源 → HTML（用于 BDocx 编辑副本预览）、HTML → 新副本 DOCX（保存转换）。
+- `doc.create_draft`（从原生 DOCX 只读来源创建或打开同目录 `*.draft.docx` 编辑草稿，默认不静默覆盖既有草稿）与 `BDocx` ↔ HTML 编辑模型的纯 Rust 原生 OOXML 双向转换。
+- `@xxx.docx` 等工作区 DOCX 引用的原生 OOXML 纯文本提取（经 DOC，不得误用 UTF-8 文本直读）。
 - TXT→Markdown 与 Markdown→TXT 的本地内容转换，供新的目标副本提案使用；前者不推断语义，后者明确有损。
-- 样式子集三级契约的执行与转换告知（哪些保真/尽力/不处理）。
-- Pandoc 导出支持（md/markdown/txt → docx、docx → md）。
-- 转换过程中 blockId 锚定的协同（转换层兜底注入 data-block-id，A-ED-M-T-01 §11.1）。
-- 本地转换运行时与包内依赖（Pandoc / FontPlan）的打包集成边界。
+- 样式子集四方对齐契约的执行与转换告知（哪些保真/尽力/只读保护/不处理）。
+- 纯 Rust 本地导出转换（`md/markdown/txt → docx`、`docx → md`，零 Pandoc）。
+- 转换过程中会话级 blockId 锚定协同（打开时由 `block_backfill` 补锚/去重 `data-block-id`，A-ED-M-T-01 §11.2）。
+- 纯 Rust 本地运行时与受控 `app_data_dir/doc-runtime/` 临时目录生命周期管理（零外部二进制依赖）。
 
 **OUT（非 DOC）**：
-- 富文本编辑运行时——归 ED；预览呈现/打印/导出管线——归 PRV；文件 I/O 与落盘——归 WS。
+- 富文本编辑运行时——归 ED；预览呈现/打印/导出交互入口——归 PRV；文件 I/O 与落盘——归 WS。
 - Excel/PPT 编辑——v1 确认不做；Excel/PPT/音视频预览呈现——归 PRV（前端原生 PPTX 渲染与 Rust calamine 表格直出，零 LibreOffice）。
 - 旧版二进制格式（.doc / .ppt）——明确声明不支持，不进入 DOC 转换链。
 - md 解析装载——归 ED（md 为编辑模型原生格式，无需 DOC 转换）。
-- Markdown↔HTML、HTML↔TXT、原生 DOCX 与 TXT/Markdown/HTML 的通用互转、批量/原地转换——不属于 DOC 1.0 的 REQ-DOC-006；BDocx 编辑副本不因此变为通用转换。
-- 转换器具体版本锁定、缓存策略——归 DOC L2/实现期。
+- Markdown↔HTML、HTML↔TXT、原生 DOCX 与 TXT/Markdown/HTML 的通用互转、批量/原地转换——不属于 DOC 1.0 的 REQ-DOC-006；BDocx 不因此变为通用转换。
+- 转换器缓存淘汰策略——归 DOC L2/实现期。
 
 ## §4 代表性流程（契约级，APC §7）
 
-**D1 · BDocx 编辑副本打开转换**（D-J1/D-J3）
+**D1 · BDocx 打开转换（含原生 DOCX 创建编辑草稿）**（D-J1/D-J3）
 
 | step | actor | input | action | output | next | exception |
 |---|---|---|---|---|---|---|
-| 1 | AG/DE/ED/用户 | “创建 BDocx 编辑副本”Proposal 与原生 DOCX 来源 | DOC 经 WS 只读读取来源，Pandoc 转换为 HTML 编辑模型 | 新副本候选内容（样式子集化） | 2 | 转换失败→统一错误形状，不产生副本 LogicalState；原生 DOCX 不进入编辑会话 |
-| 2 | DE/ED | 预览成功的副本候选内容 | 建立未保存的新副本 LogicalState 与标签，注入缺失 data-block-id（兜底）并告知子集化范围 | 可编辑副本 + 子集告知 | 终态 | 不支持样式静默丢弃前必须用户可知；尚不写入文件 |
+| 1 | ED/PRV/AG/用户 | 原生 DOCX「创建/打开编辑草稿」请求或直接打开 BDocx | 若为原生 DOCX，经 `doc.create_draft(overwrite=false)` 创建或定位同目录 `*.draft.docx`（拒绝已有草稿/BDocx 二次套娃）；随后 `doc.open_for_edit` 经 WS 校验 `is_bdocx` 并用纯 Rust `native_docx` 解析 OOXML 为 HTML 编辑模型 | 编辑模型 HTML + 样式与只读保护报告 | 2 | 非 BDocx、转换失败或策略拒绝→统一错误形状，原生 DOCX 不进入编辑会话或被覆盖 |
+| 2 | ED/DE | 转换成功的 HTML 与报告 | 建立或加载 ED 编辑会话，按需由 `block_backfill` 兜底注入会话级 `data-block-id` 并向用户告知子集与只读保护范围 | 可编辑会话 + 样式/保护告知 | 终态 | 复杂 OOXML 块（修订/批注/脚注/Arbitrary Textbox/SmartArt）只读锁定；尚不改写原盘 |
 
-**D2 · BDocx 编辑副本保存转换（往返）**（D-J2）
-
-| step | actor | input | action | output | next | exception |
-|---|---|---|---|---|---|---|
-| 1 | ED | BDocx 副本 HTML 编辑模型 + save 意图 | DOC 将编辑模型转换为副本 DOCX | docx 字节流 | 2 | 转换失败→统一错误形状，原生 DOCX 与副本既有落盘版本均不动 |
-| 2 | WS | 副本 docx 字节流 | 经 WS 原子落盘（SM-WS-01） | 已保存的副本 | 终态 | 落盘失败归 WS 错误路径，可重试 |
-
-**D3 · 预览与导出支持**（D-J4）
+**D2 · BDocx 保存转换（往返）**（D-J2）
 
 | step | actor | input | action | output | next | exception |
 |---|---|---|---|---|---|---|
-| 1 | PRV | docx/md 导出请求 | DOC 经 Pandoc 执行 md↔docx 格式转换 | 转换后文件字节（落盘限 workspace 内） | 终态 | 格式不支持、依赖缺失或转换失败→统一错误形状，PRV 呈现明确失败态；PDF 导出收敛至打印 |
+| 1 | ED | BDocx HTML 编辑模型 + 加载基线 + save 意图 | DOC 核验 `is_bdocx` 后以 `native_docx` 执行外科手术式块级 Patch 写回 | 更新后的 docx 字节流 | 2 | 非 BDocx 或转换失败→统一错误形状，原生 DOCX 与当前 BDocx 既有落盘版本均不动 |
+| 2 | WS | BDocx docx 字节流 | 经 WS 基线守卫与原子落盘（SM-WS-01） | 已保存的 BDocx | 终态 | 落盘失败或冲突归 WS 错误路径，可重试 |
+
+**D3 · 纯 Rust 导出转换支持**（D-J4）
+
+| step | actor | input | action | output | next | exception |
+|---|---|---|---|---|---|---|
+| 1 | PRV | docx/md/txt 导出请求 | DOC 经纯 Rust 原生 OOXML/文本引擎执行 `md/txt ↔ docx` 格式转换（零 Pandoc） | 转换后文件字节（落盘限 workspace 内） | 终态 | 格式不支持或转换失败→统一错误形状，PRV 呈现明确失败态；PDF 导出收敛至打印 |
 
 **D4 · 最小文本转换**（D-J6）
 
@@ -98,57 +96,57 @@ R-ED-M-R-23（样式子集），原料不为权威，REQ 重新撰写（APC §8�
 
 <!-- REQ
 req_id: REQ-DOC-001
-title: BDocx 编辑副本打开转换（DOCX→HTML 编辑模型）
+title: BDocx 打开转换与原生 OOXML 解码（DOCX→HTML 编辑模型）
 owner_module: DOC
 status: active
-summary: 对“创建 BDocx 编辑副本”Proposal，仅读取原生 DOCX 来源并经本地 Pandoc 转换为 ED 的 HTML 编辑模型，应用样式子集契约；预览成功才建立新副本的 LogicalState。原生 DOCX 不走编辑链，转换失败回统一错误形状且不建立编辑会话
-source_doc: REQ-CORE-004、APC §4.1、A-ED-M-T-01（BR-ED-DATA-002）
-acceptance: 只有 BDocx 编辑副本可转换进入编辑；原生 DOCX 不产生编辑会话；转换失败不产生半成品会话或副本文件；预览成功后只生成未保存副本 LogicalState；转换全程本地执行
-open_issues: Pandoc 版本与 Lua 过滤器集归 DOC L2/实现期；转换缓存策略延实现期
+summary: 仅对 BDocx（原生 DOCX 经 `doc.create_draft(overwrite=false)` 即时创建或打开的编辑草稿 `*.draft.docx`，及文件树/Agent 新建的 `.docx`）执行纯 Rust 原生 OOXML 解码（`native_docx`），输出规范编辑 HTML（注入会话级 `data-block-id`/`data-docx-index`）、只读保护标记与样式/字体报告；原生 DOCX 保持只读预览不直接进入编辑会话
+source_doc: REQ-CORE-004、APC §4.1、A-ED-M-T-01（BR-ED-DATA-002）、DOCX-NATIVE-ALIGNMENT-01
+acceptance: 只有 `is_bdocx = true` 文档进入 `doc.open_for_edit`；`doc.create_draft(overwrite=false)` 已存在草稿时直接打开而不静默覆盖，并拒绝 `*.draft.docx` 或 `BDocx` 二次套娃；原生 DOCX 不直接建立编辑会话或写回原盘；解码全程由纯 Rust 本地执行，零外部子进程；转换失败回统一错误形状且不产生半成品会话
+open_issues: 复杂 OOXML 节点只读保护清单与样式表持续演进归 DOC L2
 -->
 
 <!-- REQ
 req_id: REQ-DOC-002
-title: BDocx 编辑副本保存转换（HTML 编辑模型→DOCX）
+title: BDocx 保存转换与外科手术式 OOXML 写回（HTML 编辑模型→DOCX）
 owner_module: DOC
 status: active
-summary: 将 BDocx 编辑副本的 HTML 编辑模型转换回其副本 DOCX 并经 WS 原子落盘；转换或落盘失败时原生 DOCX 与副本既有文件均保持不变
-source_doc: REQ-CORE-004、A-WS-M-T-01（BR-WS-PERSIST-001）
-acceptance: BDocx 编辑副本可往返保存；失败不破坏原生 DOCX 或副本既有文件；样式子集固定为 P0 加粗/斜体/下划线/删除线，以及 P1 颜色/突出显示、段落对齐/间距/缩进、字号与字体族；表格/图片的已确认 P1 操作在专项验证后方可开放；只有经确认并验证的样式、表格或图片操作才可写入对应 OOXML，重开后恢复到统一编辑模型；字体族切换须处理可用性与替代，并完成真实保存重开验证；嵌入图片以及经校验物化的 workspace 项目图片，其资源、alt、显式尺寸、文档流顺序与删除结果在保存重开后保持
-open_issues: blockId（data-block-id）经 Pandoc 往返的保留度需实测（A-ED-M-T-01 §11.2），不达则兜底重建
+summary: 将 BDocx 的 HTML 编辑模型通过纯 Rust `native_docx` 外科手术块级 Patch 引擎写回当前 BDocx 并经 WS 原子落盘；未修改顶层块与非正文部件字节级保留；转换或落盘失败时原生 DOCX 与 BDocx 既有落盘文件均保持不变
+source_doc: REQ-CORE-004、A-WS-M-T-01（BR-WS-PERSIST-001）、DOCX-NATIVE-ALIGNMENT-01
+acceptance: 保存端强制校验 `is_bdocx` 与加载基线；失败不破坏原生 DOCX 或 BDocx 既有文件；支持已验证样式与结构特性（字体字号/字色/粗斜下删/上下标/代码/链接/高亮底纹/对齐/行距/缩进/列表/表格结构与合并及列宽 `tblGrid`/`tcW`、单元格底纹、边框底纹框 Callout `<w:pBdr>+<w:shd>+<w:ind>`、`<w:sdt>` 封面与目录、OMML `<m:oMath>` 公式、页面设置及工作区受控图片原生 `<w:p><w:r><w:drawing>`/`<w:r><w:drawing>`），并在每项完成真实 Word/WPS OOXML 往返测试后进入保证集；退役旧式图片文本标记走私机制；字体族切换处理可用性与替代并完成真实重开验证
+open_issues: 会话级 `blockId` 于重开时经 `block_backfill` 确定性重建（见 A-ED-M-T-01 §11.2），不依赖在 `.docx` XML 内写入非标准持久化 `blockId`
 -->
 
 <!-- REQ
 req_id: REQ-DOC-003
-title: 样式能力契约与用户明示
+title: 样式能力契约、四方对齐与用户明示
 owner_module: DOC
 status: active
-summary: 对 BDocx 编辑副本，按 R3 已确认的样式子集建立用户可知的支持、尽力保留与明确不处理边界：字符基础样式为 P0；颜色/突出显示、段落对齐/间距/缩进、字号与字体族为 P1；页面级布局、页眉页脚、复杂样式继承和任意定位不纳入 1.0。已确认能力必须实现，真实验证是对外开放门槛，不是是否支持的待决条件
-source_doc: REQ-CORE-004、A-ED-M-T-01 §11.1（选型记录）、旧版 R-ED-M-R-23（实证原料）
-acceptance: 每项必须声明适用处理路径、作用范围、Diff 表达、保存重开保真等级与失败告知；HTML 与 BDocx 均实现已确认的 P0/P1 集合，字体族切换不因 BDocx 处理路径而被排除；每项实现后以真实样例完成保存重开验证，未验证不得对外开放；部分支持项的损失必须对用户明示；P1 图片仅覆盖受控资源、alt、显式尺寸、实例数量和文档流顺序/删除结果，项目图片草稿缓存缺失时可按 workspace 相对来源与内容哈希重新物化；不处理项清单明确且预览链可按 LO 语料实测结果只读查看
-open_issues: 字体可用性、替代与 BDocx 保存重开保真等级；已确认 StyleOp 的 HTML/OOXML 映射、逐项检测与用户告知归 DOC L2 与实现期；`data-display`、浮动/绝对定位和任意位置布局不在图片保证集
+summary: 对 BDocx 建立 `native_docx.rs`、`style_subset.rs`、`bdocx-agent-capabilities.json` 与 `A-SYS-I-P-04` 四方严格一致的样式能力分级（已实测保证 / 必需待扩展 / 尽力保留 / 明确不处理或只读保护）：未通过真实 OOXML 往返自动化测试的特性不得标为 verified；受保护复杂 OOXML 节点与字体替代/样式降级风险必须对用户可读明示
+source_doc: REQ-CORE-004、A-ED-M-T-01 §11.1（选型记录）、DOCX-NATIVE-ALIGNMENT-01
+acceptance: 每项特性在四方矩阵中的可用性、往返等级与检测口径一致；所有已标为 verified 的样式、表格、图片、Callout、SDT、OMML、页面设置与列宽特性须有真实 OOXML 往返测试闭环；受保护复杂 OOXML（修订/批注/脚注/SmartArt/任意文本框）在前端呈只读锁定且原 XML 节点零破坏保存；部分支持或字体替代通过报告与状态栏对用户明示；不处理项通过 PRV 原生只读预览查看
+open_issues: 高级 OOXML 扩展特性的逐步覆盖范围随 DOC L2 与真实语料回归同步推进
 -->
 
 <!-- REQ
 req_id: REQ-DOC-004
-title: 原生预览与导出支持服务（供 PRV）
+title: 原生预览协作与纯 Rust 导出服务（供 PRV）
 owner_module: DOC
 status: active
-summary: 提供原生 docx/pptx/xlsx 的原生只读预览支持与 Pandoc md↔docx 导出服务，与 BDocx 编辑链完全分离；已彻底剥离 LibreOffice 依赖，导出 PDF 收敛至原生打印
-source_doc: REQ-CORE-004、APC §4.1（PRV 职责分界）
-acceptance: 原生 DOCX/PPTX/XLSX 走前端原生渲染与 Rust calamine 表格直出；Pandoc 支持 md↔docx 导出；预览链与 BDocx 编辑链无功能黏连；旧版二进制 .doc/.ppt 声明不支持并引导「本地打开」
+summary: 原生 `.docx`/`.pptx`/表格由 PRV 原生预览引擎只读直出（零 LibreOffice），与 BDocx 编辑链完全分离；DOC 提供纯 Rust 实现的 `md/markdown/txt → docx` 与 `docx → md` 本地导出转换（零 Pandoc），导出 PDF 收敛至原生打印
+source_doc: REQ-CORE-004、APC §4.1（PRV 职责分界）、DOCX-NATIVE-ALIGNMENT-01
+acceptance: 原生 DOCX/PPTX/XLSX 走 PRV 原生渲染与 Rust calamine 表格直出；DOC 纯 Rust 导出引擎支持 `md/txt ↔ docx` 且零外部进程；预览链与 BDocx 编辑链无功能黏连；旧版二进制 `.doc`/`.ppt` 声明不支持并引导「本地打开」
 open_issues: 无
 -->
 
 <!-- REQ
 req_id: REQ-DOC-005
-title: 本地转换运行时与离线边界
+title: 纯 Rust 本地转换运行时与离线边界
 owner_module: DOC
 status: active
-summary: 转换全程在本地执行，Pandoc 与 FontPlan 必须随 Binder 发布包内置；运行时只能执行经校验的包内工具，离线可用，文档内容不因转换上行云端；包内依赖缺失、版本不符或失效时 Binder 仍可启动，但 DOC command 必须明确报错并禁用相关入口，绝不探测或降级到设备本地工具
-source_doc: REQ-CORE-001、REQ-CORE-009、APC §9
-acceptance: 断网时 docx 开/存/Pandoc 转换可用；无网络传输文档内容；真实发布包只调用自身资源目录内的 Pandoc 与 FontPlan；包内依赖缺失时 Binder 其余功能可启动、DOC command 返回明确错误且不调用 PATH、/Applications 或用户安装工具
-open_issues: 工具版本、架构、许可证、哈希与按需加载策略归 DOC L2/实现期；已剥离 LibreOffice 依赖，解除 BLOCK-REL-LO-001 阻断
+summary: 转换全程在 Binder 进程内由纯 Rust 原生引擎本地执行，不打包也不调用 Pandoc、FontPlan、LibreOffice 等外部二进制或系统工具，不访问设备字体库作隐藏转换，离线可用且文档内容不上行云端；临时报告/媒体目录严格收敛于受控 `app_data_dir/doc-runtime/` 生命周期内
+source_doc: REQ-CORE-001、REQ-CORE-009、APC §9、DOCX-NATIVE-ALIGNMENT-01
+acceptance: 断网时 BDocx 开/存与纯 Rust `md/txt ↔ docx` 导出、`.docx` 引用提取可用；无网络传输文档内容；安装包与运行时零 Pandoc/FontPlan/LibreOffice 依赖，不探测 PATH、`/Applications` 或用户本地工具；临时目录与缓存只落在受控 `app_data_dir/doc-runtime/` 内并按生命周期清理
+open_issues: 临时缓存容量与过期清理阈值随 DOC L2 收敛
 -->
 
 <!-- REQ
@@ -158,7 +156,7 @@ owner_module: DOC
 status: active
 summary: 仅对已确认的 TXT→Markdown、Markdown→TXT 目标副本 Proposal 在本地转换来源内容。TXT→Markdown 只保留文本和换行，不自动推断标题、列表、任务或其他 Markdown 语义；Markdown→TXT 是有损转换，输出可读纯文本但不承诺样式、结构、表格、图片或可逆往返。DOC 只处理内容转换，不改写来源、不创建目标文件或标签
 source_doc: REQ-CORE-013、R-CORE-X-D-02 §3/§4、A-AG-M-D-01（REQ-AG-012）
-acceptance: 仅支持两条已确认方向且全部本地执行；转换结果随 Proposal 提供输入/输出格式及保真或损失说明；TXT→Markdown 不注入未在来源表达的 Markdown 语义；Markdown→TXT 不伪称无损或可逆；不支持的格式、来源读取失败或转换失败返回明确失败且不产生目标 LogicalState 或磁盘文件；HTML 互转、通用 DOCX 互转、批量/原地转换无入口，BDocx 仍仅遵循 REQ-DOC-001/002 的专用编辑副本链
+acceptance: 仅支持两条已确认方向且全部本地执行；转换结果随 Proposal 提供输入/输出格式及保真或损失说明；TXT→Markdown 不注入未在来源表达的 Markdown 语义；Markdown→TXT 不伪称无损或可逆；不支持的格式、来源读取失败或转换失败返回明确失败且不产生目标 LogicalState 或磁盘文件；HTML 互转、通用 DOCX 互转、批量/原地转换无入口，BDocx 仍仅遵循 REQ-DOC-001/002 的专用编辑链
 open_issues: 文本编码、换行、空白、具体 Markdown 语法降级/序列化规则、转换错误形状、能力检测和测试语料归 DOC/ED/WS/DE DESIGN Scope；本 L1 不定义算法、工具或接口
 -->
 
@@ -167,21 +165,21 @@ open_issues: 文本编码、换行、空白、具体 Markdown 语法降级/序�
 - **职责边界**：DOC 只做格式转换（§2 D-J1–D-J6）；不编辑、不呈现、不落盘、不预览展示。
 - **唯一转换通道**：docx 等二进制格式的解析/生成必经 DOC（ED 无二进制代码，BR-ED-DATA-002 对偶），
   DOC L2 以 CONSTRAINT 锁定。
-- **双链分离**：原生 DOCX 预览链（LibreOffice→PDF）与 BDocx 编辑链（Pandoc）完全分离，无功能黏连。
-- **文件边界**：DOC 读写文档经 WS（X-FORBID-004 路径守护）；转换中间产物仅位于应用数据目录的受控请求生命周期内，
+- **双链分离**：原生 DOCX 只读预览链（PRV `DocxPreview`，零 LibreOffice）与 BDocx 编辑链（纯 Rust `native_docx`，零 Pandoc）完全分离，无功能黏连。
+- **文件边界**：DOC 读写文档经 WS（X-FORBID-004 路径守护）；转换中间产物仅位于 `app_data_dir/doc-runtime/` 受控请求生命周期内，
   不进入 workspace 文件树或无界系统临时目录。
 - **状态机边界**：docx 开/存为状态化核心链（X-SEQ-003），DOC G2 建机（SM-DOC-01）并登记总图。
-- **L4 原料边界**：取材台账 §4.5 docx 子节（A-ED-M-T-04、R-ED-M-R-01 P1 主源、R-ED-M-R-23），
+- **L4 原料边界**：取材台账 §4.6 docx 子节（A-ED-M-T-04、R-ED-M-R-01 P1 主源、R-ED-M-R-23），
   原料不为权威。
 
 ## §7 G1 问题暴露清单
 
 | 编号 | 分类 | 状态 | 处置 |
 |---|---|---|---|
-| DOC-01 | BOUNDARY_OPEN | 显式延期 | Pandoc/LibreOffice 版本锁定、Lua 过滤器集、打包体积与按需加载归 DOC L2/实现期 |
-| DOC-02 | DESIGN_RISK | 显式延期 | data-block-id 经 Pandoc 往返保留度未实测（影响 DE/REF 锚定），DOC G2 定兜底契约、实现期实测（联动 A-ED-M-T-01 §11.2） |
-| DOC-03 | BOUNDARY_OPEN | 显式延期 | Excel/PPT/音视频预览的转换服务归属（DOC 抑或 PRV 自带）待 PRV G1 暴露后联合确认 |
-| DOC-04 | NEEDS_HUMAN_DECISION | 显式延期（不阻断 G1） | 样式子集告知交互形态（打开时弹层/状态栏标识）属产品体验决策，延 G2/实现期人类确认 |
+| DOC-01 | BOUNDARY_OPEN | 已闭合规划终结（`DOCX-NATIVE-ALIGNMENT-01`） | Pandoc/LibreOffice/FontPlan/Lua/`reference.docx` 在 Phase 2–5 全面退场，由纯 Rust 原生 OOXML 与入库 `packages/genoffice/` 承接 |
+| DOC-02 | DESIGN_RISK | 已闭合收口 | `blockId` 确认为会话级生命周期（裁决 5 = 10a），打开时经 `block_backfill` 重建，编辑会内由 `data-docx-index` 支撑手术式修补，不再向 XML 写入持久化 custom ID（联动 A-ED-M-T-01 §11.2） |
+| DOC-03 | BOUNDARY_OPEN | 已联合解除 | Excel 表格经 Rust calamine 直出（DOC/PRV），PPTX/DOCX 走前端原生只读预览（PRV），音视频由系统解码（PRV） |
+| DOC-04 | NEEDS_HUMAN_DECISION | 已收敛实现，随能力扩展演进 | 样式子集告知与字体替代提示通过状态栏摘要与可展开面板呈现，四方能力矩阵实时对齐 |
 | DOC-05 | ACCEPTANCE_MISSING | 部分关闭 | 定性验收已入 §5；量化指标（转换耗时：旧版目标首开 <12s/缓存 <2s、准确率 ≥90%）延 G5 标定复核 |
 | DOC-06 | PLATFORM_DEFERRED | 已登记，暂不处理 | macOS 最低版本与 arm64/x86_64 发布矩阵见 DOC-PLAT-001；本轮不扩大为跨架构实现 |
 | DOC-07 | DESIGN_RISK | 已识别，待 G2 | TXT↔Markdown 的编码/换行、语法降级、保真/损失表达、失败形状和语料验证须按 REQ-DOC-006 联合 AG/DE/ED/WS 设计；不得把现有 BDocx 或内部转换函数泛化为已支持格式矩阵。 |
@@ -191,7 +189,7 @@ open_issues: 文本编码、换行、空白、具体 Markdown 语法降级/序�
 ## §8 后续动作
 
 1. 待人类宣布 DOC G1 闭合后进入 DOC G2：转换管线规则 SSOT、样式子集执行契约、SM-DOC-01
-   BDocx 编辑副本开/存状态机（解除总图 planned 行）、与 ED/WS 的 X-INTER-001 转移点登记。
+   BDocx 开/存状态机（解除总图 planned 行）、与 ED/WS 的 X-INTER-001 转移点登记。
 2. G2 经 REQ_MAP 把 REQ-DOC-001~006 映射为 RULE/CHAIN/CONSTRAINT/TERM。
 3. PRV G1 时联合确认 DOC-03（预览转换服务归属）。
 
@@ -215,3 +213,4 @@ open_issues: 文本编码、换行、空白、具体 Markdown 语法降级/序�
 | 2026-08-14 | v2.3 | AG-1.0-R4-CONVERSION-REQUIREMENTS-01：新增 REQ-DOC-006；仅 TXT→Markdown、Markdown→TXT 承接为本地目标副本转换，前者不推断语义、后者明示有损；HTML 与通用 DOCX 转换仍排除，BDocx 保持专用编辑副本链。 |
 | 2026-11-06 | v2.4 | DOC-PRV-LO-REMOVAL-01：全面剥离包内 LibreOffice 依赖，原生预览转向前端原生渲染器（DOCX/PPTX）与 Rust calamine 表格直出，解除 BLOCK-REL-LO-001 阻断；声明旧版二进制格式（.doc/.ppt）不支持，导出 PDF 收敛至原生打印。 |
 | 2026-11-07 | v2.5 | DOCX-NATIVE-ENGINE-01：BDocx 编辑链全面升级为纯 Rust 原生 OOXML 解析与手术式块级 Patch 引擎（native_docx），彻底剥离 Pandoc 子进程与 lua 过滤器依赖，未改动块与非正文部件 100% 字节级保留；更新 D-J1/D-J2/D-J5 职责与边界。 |
+| 2026-11-09 | v2.6 | DOCX-NATIVE-ALIGNMENT-01（人类裁决）：统一双轨语义（原生 DOCX 只读预览 + `doc.create_draft(overwrite=false)` 即时创建/打开编辑草稿；BDocx 直接纯 Rust 编辑）；确立纯 Rust `md/txt↔docx` 导出与 `@xxx.docx` 提取、零 Pandoc/FontPlan/LibreOffice 外部二进制目标；消除四方能力矩阵撕裂与禁用别名残留；明确 `blockId` 会话级语义及 `app_data_dir/doc-runtime/` 边界。 |

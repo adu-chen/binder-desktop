@@ -159,8 +159,7 @@ BDocx 表格修改使用 `table_ops` 专用载荷：`{table_id, fingerprint, ope
 | 文档内图片复制粘贴 | 复制选区包含已有 image | 保留 ProseMirror 富剪贴板和 `data-binder-media-src`，粘贴时复用既有媒体身份 | 含图片选区不得降级为 SelectionRef 叶子占位字符 |
 
 邻近按钮通过 portal 直接挂到选中 `.ed-img-view`，由 DOM 归属自然跟随滚动、缩放、选区和事务；按钮
-位于图片上方，不覆盖图片主体。BDocx 不提供 inline/block 切换：`data-display` 经 Pandoc 往返丢失，
-独立与行内只按段落结构区分。
+位于图片上方，不覆盖图片主体。BDocx 不提供 inline/block 持久切换：`native_docx` 按独立图片段落 `<w:p><w:r><w:drawing>` 与行内 `<w:r><w:drawing>` 原生 OOXML 结构区分；此外，工具栏可通过受控工作区图片选择器调用 `doc.import_project_image` 将 workspace 图片以独立图片段落插入，受 `X-FORBID-004` 守界且不损伤源文件。对携带 `data-docx-protected` 的未纳入可写复杂 OOXML 块，ED 呈现只读锁定标记并拒绝改写，同时不再展示遗留的「正在转换文档…」过渡文案。
 
 ### §4.5 BDocx ImageOperation
 
@@ -241,3 +240,4 @@ ED 会话订阅 `ws.external_change` 事件的逻辑契约：无脏态自动重�
 | 2026-07-30 | v1.14 | BDOCX-IMAGE-COMPOSITE-IMPORT-01 人工入口闭合：系统拖入增加可见反馈和错误提示；项目文件树拖入、剪贴板 PNG/JPEG、文档内图片复制粘贴统一进入受控媒体与 Block 锚链。 |
 | 2026-07-30 | v1.15 | 拖放运行时冲突修复：关闭 Tauri 内部 drag-drop handler，WKWebView DOM 纸张容器成为 Finder Files、项目 DocRef 与 ProseMirror 内部图片拖动的单一事件入口；外部图片捕获阶段分流，内部拖动不被接管；空白/分页间隙按最近稳定 Block 降级。 |
 | 2026-07-30 | v1.16 | AG-RICH-BLOCK-STRUCTURED-EDIT-01：新增活动富文档 BlockOperation 单事务接口、整批基线/锚/类型/指纹/Schema 校验与精确节点反向恢复；非活动富文档及 HTML replace_block/replace_document 不再支持。 |
+| 2026-11-09 | v1.18 | DOCX-NATIVE-ALIGNMENT-01：移除 `§4.4` 对 Pandoc 的归因，明确按 `native_docx` 原生 `<w:p><w:r><w:drawing>` 与 `<w:r><w:drawing>` 结构区分独立/行内图片；补充工具栏受控工作区图片选择器（`doc.import_project_image`）、`data-docx-protected` 只读锁定呈现与移除旧过渡提示文案。 |

@@ -107,9 +107,9 @@ req_id: REQ-DE-002
 title: diff 审阅呈现
 owner_module: DE
 status: active
-summary: 经 ED 装饰层或 DiffCard 按 ProposalBatch 中的独立裁决单元呈现文本、已确认样式以及 HTML 编辑文档/BDocx 处理副本的表格语义修改对比和接受/拒绝控件，用户交互由 ED 转达 DE 裁决；字符基础样式为 P0，颜色/突出显示、段落样式、字号与字体族为 P1；原生 DOCX 不作为可修改目标；终态后装饰复位不残留
+summary: 经 ED 装饰层或 DiffCard 按 ProposalBatch 中的独立裁决单元呈现文本、已确认样式以及 HTML 编辑文档/BDocx 的表格语义修改对比和接受/拒绝控件，用户交互由 ED 转达 DE 裁决；字符基础样式为 P0，颜色/突出显示、段落样式、字号与字体族为 P1；原生 DOCX 不作为可修改目标；终态后装饰复位不残留
 source_doc: REQ-CORE-002、A-ED-M-T-01（ED-DECOR、BR-ED-STATE-002）
-acceptance: diff 可视呈现于编辑器目标位置，同批多卡显示共同批次关系、各自目标范围和独立接受/拒绝状态，不以一个总裁决替代独立裁决；HTML 编辑文档与 BDocx 处理副本的样式操作必须展示目标范围、操作名称和修改前后结果，不显示原始 HTML、CSS 或 OOXML；HTML 编辑文档与 BDocx 处理副本的表格操作按坐标/参数展示，单元格底纹显示修改前后色块与十六进制色值；原生 DOCX 的编辑请求只可展示“创建 BDocx 编辑副本”的新文档 Proposal；裁决控件交互可达；终态后呈现复位
+acceptance: diff 可视呈现于编辑器目标位置，同批多卡显示共同批次关系、各自目标范围和独立接受/拒绝状态，不以一个总裁决替代独立裁决；HTML 编辑文档与 BDocx 的样式操作必须展示目标范围、操作名称和修改前后结果，不显示原始 HTML、CSS 或 OOXML；HTML 编辑文档与 BDocx 的表格操作按坐标/参数展示，单元格底纹显示修改前后色块与十六进制色值；原生 DOCX 的编辑请求只可展示“创建 EditDraft（*.draft.docx）”的新草稿 Proposal；裁决控件交互可达；终态后呈现复位
 open_issues: 审阅 UI 形态（逐条/批量/侧栏）归 DE G2/实现期（§7 DE-04）
 -->
 
@@ -129,7 +129,7 @@ req_id: REQ-DE-004
 title: diff 内容载荷形状
 owner_module: DE
 status: active
-summary: 定义 ProposalBatch 与 payload_ref 所指 diff 内容载荷的结构（批次身份、分组顺序、独立裁决单元、修改前后内容、已确认样式操作、HTML 编辑文档/BDocx 处理副本的 TableOperation 与 ImageOperation、定位信息、来源元数据），为 A-SYS-I-P-01 显式留归 DE 的占位补形；原生 DOCX 编辑请求的载荷目标是新副本 Proposal；载荷形状版本化以支持迁移
+summary: 定义 ProposalBatch 与 payload_ref 所指 diff 内容载荷的结构（批次身份、分组顺序、独立裁决单元、修改前后内容、已确认样式操作、HTML 编辑文档/BDocx 的 TableOperation 与 ImageOperation、定位信息、来源元数据），为 A-SYS-I-P-01 显式留归 DE 的占位补形；原生 DOCX 编辑请求的载荷目标是新 EditDraft Proposal；载荷形状版本化以支持迁移
 source_doc: A-SYS-I-P-01 §3（payload 形状归 DE）
 acceptance: 载荷形状有单一定义且 WS 持久化/恢复后可完整重建 ProposalBatch 关系、每张卡的连续目标组、独立裁决状态以及文本、样式、表格与图片审阅呈现；已确认样式操作保留其目标范围、操作和前后结果，不退化为原始 HTML、CSS 或 OOXML 替换；table_ops 保留操作和前后 TableSnapshot，image_ops 保留操作、项目来源、锚和前后 ImageSnapshot，不退化为原始 HTML 替换
 open_issues: 载荷具体结构与版本化策略归 DE G2
@@ -251,3 +251,4 @@ open_issues: TaskRun/步骤/Proposal 关联、基准版本与失效原因、展�
 | 2026-08-14 | v1.16 | AG-1.0-R5B-TASK-ORCHESTRATION-REQUIREMENTS-01：新增 REQ-DE-009，固定复合任务中连续 Proposal 必须以最新 LogicalState 接力、后预览使前卡基准推进失效；禁止旧 payload 续编、补丁堆叠和任务级回滚，background pending 先迁移或裁决才可继续。 |
 | 2026-08-21 | v1.17 | 工作区资源操作基线重构：REQ-DE-006 改为 CreateDocumentBundle 创建磁盘目标后的初始内容 Diff；REQ-DE-007 明确资源操作不生成 DiffCard，DE 仅提供影响清单并接收资源基线变化导致的内容卡失效。 |
 | 2026-09-03 | v1.18 | AG-ADAPTIVE-RUNTIME-REQ-01：REQ-DE-001/002/004/009 引入 ProposalBatch 与可独立裁决连续块组；不连续块分卡、相邻不可分块可合并，同批关系不捆绑裁决。 |
+| 2026-11-09 | v1.20 | DOCX-NATIVE-ALIGNMENT-01：统一 `REQ-DE-002/004` 使用正式术语 `BDocx` 与 `EditDraft`（`*.draft.docx`），清理禁用别名 `编辑副本`/`处理副本`。 |

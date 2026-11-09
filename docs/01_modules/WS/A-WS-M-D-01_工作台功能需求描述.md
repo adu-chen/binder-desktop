@@ -2,7 +2,7 @@
 文档编号：WS-M-D-01
 文档状态：A
 负责模块：WS
-文档职责：WS 工作台模块级功能需求描述——声明模块级 REQ-WS-*，承接产品级 REQ-CORE-001/002/004/007/010/011/012/013/014/015，界定 workspace 生命周期 / 文件 I/O 与显式 save / 工作区概览与受限 DiskState 读取 / WorkspaceOperation 前置裁决与直接磁盘执行 / CreateDocumentBundle / WorkspaceTimeline / 多文档逐项保存 / 原生 DOCX 来源保护与 BDocx 编辑副本落盘 / 提案控制态 / 控制态缓存与重启可恢复
+文档职责：WS 工作台模块级功能需求描述——声明模块级 REQ-WS-*，承接产品级 REQ-CORE-001/002/004/007/010/011/012/013/014/015，界定 workspace 生命周期 / 文件 I/O 与显式 save / 工作区概览与受限 DiskState 读取 / WorkspaceOperation 前置裁决与直接磁盘执行 / CreateDocumentBundle / WorkspaceTimeline / 多文档逐项保存 / 原生 DOCX 来源保护与 EditDraft / BDocx 落盘 / 提案控制态 / 控制态缓存与重启可恢复
 上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-001/002/004/007/010/011/012/013/014/015）、R-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-WS-M-T-02_工作区资源操作技术设计.md、A-WS-M-S-02_工作区资源操作状态机设计.md、A-CORE-C-P-01_APC.md（§4.1 WS 职责、§6 save 状态机、§9 文件系统安全边界）、A-SYS-I-P-01_数据结构定义.md、A-SYS-M-S-01_状态机总图.md、ADU.md（§3.2 REQ 规范）
 直接承接：WS L2 技术设计（workspace 模型 / 文件系统 / 时间轴 / workspace.db 完整 schema / save·落盘·还原状态机）经 REQ_MAP 映射 RULE/CHAIN/CONSTRAINT/TERM；解除 SYS 侧 SY-03（workspace.db 完整列）与 SY-04（save 状态机）
 使用边界：本文是 L1 功能需求描述层，仅声明模块级 REQ-WS-*，**不定义技术规则**（RULE/CHAIN/CONSTRAINT/TERM/STATE_MACHINE 见 WS L2）；**代码不得直接映射 REQ**（ADU §3.2）；workspace.db 具体表结构、时间轴存储模型、状态机枚举、缓存策略归 WS L2；diff 终态转移语义归 DE（WS 只负责持久化与落盘执行）
@@ -40,7 +40,7 @@ WS L2。未被 APC / 产品概述 / SYS 契约支撑的判断一律进 §7 暴�
 | W-J3 | 提案控制态持久化与分流写盘：已有 LogicalState 的裁决不写文件；无 LogicalState 的接受原子写盘 | REQ-CORE-002/010、A-SYS-I-P-01 |
 | W-J4 | 统一 WorkspaceTimeline：文档内容历史与工作区资源操作历史的类型化回溯 / 还原 | REQ-CORE-007/014 |
 | W-J5 | 控制态缓存与重启可恢复（workspace.db，联合 SYS） | A-SYS-I-P-01 BR-SYS-PERSIST-001 |
-| W-J6 | 原生 DOCX 来源保护与 BDocx 编辑副本落盘：原文件只读，新副本按 CreateDocumentBundle 创建并保存 | REQ-CORE-004 |
+| W-J6 | 原生 DOCX 来源保护与 EditDraft / BDocx 落盘：原文件只读；用户 UI 经 `doc.create_draft(overwrite=false)` 即时创建或打开 `*.draft.docx`，Agent 新建按 CreateDocumentBundle 创建并保存 | REQ-CORE-004 |
 | W-J7 | 工作区资源操作：WorkspaceOperationPlan 前置裁决、确认时再核验、直接 DiskState 执行、失败补偿 | REQ-CORE-012 |
 | W-J8 | 最小格式转换目标副本保存：转换来源不变，目标 LogicalState 仅在显式保存后写入目标文件 | REQ-CORE-013 |
 | W-J9 | 可恢复删除与恢复：前置裁决、类型化资源快照、WorkspaceTimeline 统一恢复 | REQ-CORE-014 |
@@ -176,13 +176,13 @@ open_issues: 无；详细对象、状态与补偿见 A-WS-M-T-02 / A-WS-M-S-02
 
 <!-- REQ
 req_id: REQ-WS-007
-title: 原生 DOCX 来源保护与 BDocx 编辑副本保存
+title: 原生 DOCX 来源保护与 EditDraft / BDocx 保存
 owner_module: WS
 status: active
-summary: 原生 DOCX 仅作为预览、读取、分析和创建 BDocx 编辑副本的只读来源；创建副本 Proposal 在预览成功后仅产生未保存 LogicalState，用户显式保存才在 workspace 中生成新的 DOCX。任何编辑、接受、拒绝、失效或保存失败都不得改写原生 DOCX
+summary: 原生 DOCX 仅作为只读预览、读取、分析和创建 EditDraft（`*.draft.docx`）的只读来源；用户即时创建/打开草稿经 `doc.create_draft(overwrite=false)` 生成或复用同目录 `*.draft.docx`（不静默覆盖既有草稿），Agent 创建副本 Proposal 经 CreateDocumentBundle 确认保存后才写入新的 DOCX。任何编辑、接受、拒绝、失效、保存失败或重命名都不得改写原生 DOCX，且 `update_bdocx_for_rename` 仅在 `had_old=true` 且新路径以 `.docx` 结尾时保留 BDocx 身份
 source_doc: REQ-CORE-004、REQ-CORE-010、R-CORE-X-D-02 §3/§4
-acceptance: 编辑原生 DOCX 的请求没有原地写盘路径；副本 Proposal 的接受不创建物理文件，保存成功才创建新的 DOCX 并记入时间轴；拒绝有效 Proposal 或关闭未保存副本不影响原文件；转换/保存失败保留副本 LogicalState 且原文件、既有副本均不变
-open_issues: 副本命名、来源关联、冲突策略及 DOC 转换与 WS 保存的状态机/接口归 DOC/WS/DE/ED DESIGN Scope
+acceptance: 编辑原生 DOCX 的请求没有原地写盘路径；`doc.create_draft(overwrite=false)` 已存在草稿时直接打开而不静默覆盖；Agent 副本 Proposal 接受不破坏原文件，保存成功才创建新的 DOCX 并记入时间轴；非 BDocx 重命名为 `.docx` 不伪造加入 `.binder/bdocx_manifest.json`；任何失败均保留原文件不变
+open_issues: EditDraft 命名（strict `*.draft.docx`）、`update_bdocx_for_rename` 规则及 DOC 转换与 WS 保存接口见 `A-DOC-M-T-01 §2.2`
 -->
 
 <!-- REQ
@@ -299,3 +299,4 @@ G1 具备闭合条件。晋级由人类宣布（APC §2，AI 不得自行宣布�
 | 2026-08-14 | v1.9 | AG-1.0-R4-DELETE-MULTIDOC-REQUIREMENTS-01：新增 REQ-WS-010/011；删除/恢复先进入红色逻辑暂存，单项显式保存且递归/来源/脏会话再核验后才改变磁盘，永久删除不纳入；多个既有文档按确认冻结目标清单逐项保存并隔离失败，不提供批量保存或事务。 |
 | 2026-08-21 | v1.10 | 工作区资源操作基线重构：REQ-WS-006/008/009/010 改为 CreateDocumentBundle、WorkspaceOperationPlan + DecisionRequest 前置裁决、确认后直接 DiskState 执行、fail-fast 逆序补偿与统一 WorkspaceTimeline。 |
 | 2026-08-22 | v1.11 | WS-RESOURCE-WRITE-GUARD-01：REQ-WS-008/010 acceptance 补充人工文件树入口口径——保持直写但删除/重命名遵守 BR-WS-STATE-009（dirty 阻断、快照/时间轴可恢复、Diff 失效）。 |
+| 2026-11-09 | v1.12 | DOCX-NATIVE-ALIGNMENT-01：更新 `W-J6` 与 `REQ-WS-007` 对齐双轨入口（用户 UI `doc.create_draft(overwrite=false)` 即时创建/复用 `*.draft.docx`、Agent `CreateDocumentBundle` 与 `update_bdocx_for_rename` 守恒规则），清理禁用别名 `编辑副本`。 |

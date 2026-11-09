@@ -45,12 +45,12 @@ terminal_states: Idle
 
 | from | event | guard | to | action |
 |---|---|---|---|---|
-| Idle | openDocx | 路径在 workspace root 内（WS 侧守护） | OpenConverting | 经 WS 读取，Pandoc 转换为编辑模型 |
-| OpenConverting | convertOk | — | Ready | 注入缺失 data-block-id；样式子集告知；交 SM-ED-01 装载（X-INTER-001） |
+| Idle | openDocx | 路径在 workspace root 内且满足 `is_bdocx`（WS 侧守护） | OpenConverting | 经 WS 读取，纯 Rust `native_docx` 引擎原生解析 OOXML 为编辑模型 |
+| OpenConverting | convertOk | — | Ready | 经 `block_backfill` 注入缺失会话级 `data-block-id`；样式与只读保护告知；交 SM-ED-01 装载（X-INTER-001） |
 | OpenConverting | convertFail | — | OpenError | 统一错误形状；编辑会话不建立（对接 SM-ED-01 loadFail/parseFail） |
 | OpenError | retry | — | OpenConverting | 重试转换 |
 | OpenError | close | — | Idle | 放弃打开 |
-| Ready | saveDocx | — | SaveConverting | 编辑模型→Pandoc→docx 字节流 |
+| Ready | saveDocx | 强校验 `is_bdocx` 与加载基线 | SaveConverting | 编辑模型→纯 Rust `native_docx` 外科手术块级 Patch→docx 字节流 |
 | SaveConverting | saveConvertOk | WS 原子落盘成功（SM-WS-01 Saved，X-INTER-001） | Ready | 往返完成，原文件被新内容原子替换 |
 | SaveConverting | saveConvertFail | — | SaveError | 统一错误形状；原 docx 文件保持不变 |
 | SaveError | retry | — | SaveConverting | 重试保存转换 |
@@ -106,7 +106,7 @@ terminal_states: Idle
 
 ## §8 技术债务与盲区（诚实声明）
 
-- **转换并发**：多 docx 同时打开/保存的并发实例隔离与转换器进程池策略延实现期。
+- **转换并发**：多 docx 同时打开/保存的并发实例与 `app_data_dir/doc-runtime/` 运行时目录隔离策略随实现收口。
 - **大文件转换的进度与取消**：当前机无转换中取消事件；实现期如需取消（大文件长转换），补
   cancel 事件与中断终态（对齐 BR-SYS-STATE-002 中断语义）后回填本文。
 - 预览链豁免依据基于"单次无状态调用"判断，实现期若引入排队/缓存状态则失效，须复核（§4）。
@@ -123,3 +123,4 @@ terminal_states: Idle
 |------|------|---------|
 | 2026-06-11 | v1.0 | 初版（DOC G2 状态机件）：定义 SM-DOC-01 docx 开/存机（Idle/OpenConverting/Ready/SaveConverting/OpenError/SaveError，含 APC §6 全部必备字段；失败不破坏原文件、无半成品、可重试）；DOC↔ED 装载与 DOC↔WS 落盘 X-INTER-001 转移契约；预览链单次无状态调用豁免说明；满足 X-SEQ-003；测试矩阵与债务（并发/取消/豁免复核条件） |
 | 2026-11-06 | v1.1 | DOC-PRV-LO-REMOVAL-01：剥离 LibreOffice 依赖，预览全面收敛至前端原生渲染器与 Rust calamine 表格，豁免条款同步刷新。 |
+| 2026-11-09 | v1.2 | DOCX-NATIVE-ALIGNMENT-01：同步 §2 `SM-DOC-01` 转换动作至纯 Rust `native_docx` 原生 OOXML 解析与外科手术 Patch，强化 `is_bdocx` 守卫并清除历史 Pandoc 进程池残留表述。 |

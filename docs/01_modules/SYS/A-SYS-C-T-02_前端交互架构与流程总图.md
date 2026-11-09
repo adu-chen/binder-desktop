@@ -103,11 +103,11 @@ UI 组件（界面分区，§3）
 | 窗口标题栏 | SYS | Tauri macOS overlay 标题栏；保留系统 traffic lights，只显示当前标题（当前标签名 / workspace 名 / Binder），通过 `data-tauri-drag-region="deep"` 承载窗口拖拽区，不承载 Logo、路径、账号或订阅入口 |
 | 模块栏 | SYS（导航）+ WS/AST/KB/TPL | WS/OL/ME/KN/TM/TL 模块入口；顶部 Binder Logo 承载 workspace 菜单（切换最近 / 打开其他文件夹 / 返回欢迎页），具体动作仍走 WS command 与脏态守卫 |
 | 侧边栏 | WS | 文件树 / 搜索（ws.list_docs/search）；只读预览文件保持正常可点击文件行，叠加轻量 `VIEW` 模式标记，不以灰禁用表达 |
-| 编辑区 | ED | md / b-docx / .html 富文本编辑、分页、装饰层（diff/局部修改呈现挂载点）；原生 docx 只读预览 |
+| 编辑区 | ED | md / b-docx / .html 富文本编辑、分页、装饰层（diff/局部修改呈现挂载点） |
 | 对话区（代理编辑面板） | AG | `agent-edit-1.0` 单一 RuntimeProfile：回合输入与流式回显（ag.start_turn/turn_stream）；每轮 ProposalBatch 产出的一个或多个 DiffCard 按事件顺序插入对应 assistant 消息流；不展示 BuildMode 或 CBT 接管入口 |
 | diff 审阅 | DE（+ED 装饰层） | diff 高亮（编辑区内联）+ 裁决控件（接受/拒绝） |
 | 时间轴面板 | WS | 文档历史节点浏览/预览/还原（ws.list_timeline/restore） |
-| 预览面板 | PRV | docx/Excel/PPT 的 LO 语料实测只读预览、音视频（`prv.preview`，独立面板/标签，与编辑分离） |
+| 预览面板 | PRV | 原生 `.docx`（`DocxPreview`）/ `.pptx`（`PptxPreview`）/ Excel（`TablePreview`）/ `.pdf`（`prv.preview`）/ 音视频（`prv.media_src`）只读预览（独立面板/标签，与编辑分离，零 LibreOffice/Pandoc） |
 | 构建视图 | CBT | P2 路线资产；不属于 Agent 1.0 当前界面骨架，不展示入口、进度或接管状态 |
 | 资产面板 | AST/KB/TPL | 记忆/知识库/模板管理 |
 | @mention 触发 | REF | 编辑/对话输入内的引用候选浮层（前端进程内，经 ED 扩展点） |
@@ -212,23 +212,26 @@ flowchart TD
 > 局部修改/辅助续写（SM-AG-03）走旁路：编辑区触发→候选装饰呈现→**采纳=用户编辑**
 > （ed.apply_edit 进 §4.2 写作流），不经 diff 裁决。
 
-### 4.4 原生 docx 原地高保真编辑与流式多页预览（投影 SM-DOC-01 + SM-ED-01）
+### 4.4 原生 docx 只读预览与 BDocx 双轨编辑（投影 SM-DOC-01 + SM-ED-01）
 
 ```mermaid
 flowchart TD
-  OP[打开 docx 文件] --> VIEW_MODE{展示模式}
-  VIEW_MODE -- 预览模式 --> CV[PRV 原生 DocxPreview 流式分页预览]
-  VIEW_MODE -- 编辑模式 --> CE[doc.open_for_edit 纯Rust native_docx OOXML解码]
-  CV --> PV[预览面板流式多页纸张呈现]
-  PV --> TO_ED[切换至编辑模式] --> CE
+  OP[打开 docx 文件] --> CHK{ws.list_docs.is_bdocx?}
+  CHK -- false 原生 .docx --> CV[PRV 原生 DocxPreview 流式分页只读预览]
+  CV --> PV[预览面板多页纸张呈现 · 原文件只读不改]
+  PV --> BTN[用户触发「创建编辑草稿 / 打开编辑草稿」]
+  BTN --> CD[doc.create_draft overwrite=false 创建或打开同目录 *.draft.docx]
+  CD --> CE[doc.open_for_edit 纯 Rust native_docx OOXML 解码]
+  CHK -- true 编辑草稿/Binder 新建 BDocx --> CE
   CE --> PSET[ED setContent + 当前 loadSeq 首轮分页 settled]
-  PSET --> ED2[Office Ribbon 工具栏 + 真实高保真画布编辑]
-  ED2 --> SVD[doc.save_from_edit native_docx 外科手术块修补 → ws.save_doc 100%未修改块字节无损写回]
+  PSET --> ED2[ED BDocx 工具栏与画布编辑]
+  ED2 --> SVD[doc.save_from_edit native_docx 外科手术块修补 → ws.save_doc 未修改块字节保留]
   CE -. 转换失败 .-> ER[失败态 会话不建立]
   CV -. 预览失败 .-> ER2[预览失败态 明确错误提示]
+  CD -. 目标已是 BDocx 或拒绝覆盖 .-> ER3[返回既有草稿或显式错误]
 ```
 
-> DOCX 编辑链（纯 Rust 原生 OOXML 引擎，零外部 Pandoc 进程，外科手术块修补保留未修改块 100% 字节）与流式分页预览链（PRV 原生 DocxPreview 零 LibreOffice 依赖）深度统一；原生 docx 支持原地直接打开高保真编辑与流式分页预览双模式，彻底废除旧 BDocx 降级副本中转机制。当前 `loadSeq` 完成 `setContent` 与首轮分页 settled 前保持加载遮罩，同时保留隐藏的真实编辑 DOM 供布局测量，避免把中间回填帧揭示给用户。
+> **双轨分离与零外部二进制**：原生 `.docx`（`is_bdocx = false`）只进 `PRV DocxPreview`（基于 GenOffice）做只读流式分页预览，保护原生源文件不被直接修改；通过 `[创建编辑草稿 / 打开编辑草稿]` 调用 `doc.create_draft`（默认 `overwrite = false`，已有草稿直接打开而非静默覆盖）即时生成并打开 `*.draft.docx`（`is_bdocx = true`）跳转 `ED`。`BDocx`（`EditDraft` 及通过文件树/Agent 新建的 `.docx`）直接进入 `ED`，由纯 Rust `native_docx` 引擎完成 OOXML 解码与外科手术级块修补保存（零 Pandoc、零 LibreOffice、`reference.docx` 与 Lua 过滤器）。当前 `loadSeq` 完成 `setContent` 与首轮分页 settled 前保持加载遮罩，同时保留隐藏的真实编辑 DOM 供布局测量，避免把中间回填帧揭示给用户。
 
 ## §4bis 次级交互流程（主干之外，贴各模块 G4 再细化）
 
@@ -490,3 +493,4 @@ status: mapped
 | 2026-09-03 | v1.27 | AG-ADAPTIVE-RUNTIME-DESIGN-01：移除 Agent 1.0 前端骨架中的编辑/构建双模式和 active CBT 接管流程；SM-CBT-01 仅保留为 P2 路线资产；关闭自动记忆/知识/模板和工作流委托投影，仅保留用户显式项目记忆引用，并同步状态机总数口径。 |
 | 2026-11-06 | v1.28 | DOC-PRV-LO-REMOVAL-01：§4.4 原生 docx 预览流程图及说明同步更新——切除 LibreOffice，原生 docx 采用 PRV 原生 DocxPreview 零 LO 只读呈现。 |
 | 2026-11-07 | v1.29 | DOCX-NATIVE-ENGINE-01：重构 §4.4 流程图，抹除 Pandoc 转换框与 BDocx 降级副本分支；确立纯 Rust native_docx 原生打开编辑、外科手术修补保存与流式分页预览统一链路。 |
+| 2026-11-09 | v1.30 | DOCX-NATIVE-ALIGNMENT-01（人类裁决 1a/Q7）：同步 §3 预览面板/编辑区职责（原生 `.docx`/`.pptx`/Excel 零 LO/Pandoc）与 §4.4 流程图，恢复「原生 `.docx` 只读预览 + `doc.create_draft(overwrite=false)` 即时创建/打开编辑草稿」与「`BDocx` 直接原生 OOXML 编辑」清晰双轨。 |

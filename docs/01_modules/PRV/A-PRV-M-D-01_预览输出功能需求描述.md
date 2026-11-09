@@ -3,9 +3,9 @@
 文档状态：A
 负责模块：PRV
 文档职责：PRV 预览与输出模块级功能需求描述——声明模块级 REQ-PRV-*，承接产品级 REQ-CORE-004/009 与 v1 范围冻结（音视频预览纳入、Excel/PPT 仅预览不编辑），界定原生 docx 语料实测只读预览 / Excel·PPT 预览 / 音视频预览 / 打印与导出
-上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-004/009）、R-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-CORE-C-P-01_APC.md（§4.1 PRV 职责、§9）、A-CORE-X-L-01_总体开发路线图.md（§2 v1 范围冻结：音视频纳入、Excel/PPT 编辑确认不做）、A-SYS-C-T-01_系统总体架构.md（§4 PRV→WS）、A-DOC-M-T-01_文档转换技术设计.md（预览链 LibreOffice→PDF、BR-DOC-DATA-001 双链分离、DOC-03 归属待联合）、A-WS-M-T-01_工作台技术设计.md（X-FORBID-004）、ADU.md（§3.2）
-直接承接：PRV L2 技术设计（预览呈现契约 / 打印导出管线）经 REQ_MAP 映射 RULE/CHAIN/CONSTRAINT/TERM；与 DOC 联合解除 DOC-03（Excel/PPT 等预览转换归属）
-使用边界：本文是 L1 功能需求描述层，仅声明 REQ-PRV-*；**代码不得直接映射 REQ**（ADU §3.2）；docx 预览转换归 DOC（PRV 消费 PDF）；编辑归 ED；文件读取经 WS；Excel/PPT/音视频的转换/解码归属在 §7 暴露联合确认
+上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-004/009）、R-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-CORE-C-P-01_APC.md（§4.1 PRV 职责、§9）、A-CORE-X-L-01_总体开发路线图.md（§2 v1 范围冻结：音视频纳入、Excel/PPT 编辑确认不做）、A-SYS-C-T-01_系统总体架构.md（§4 PRV→WS）、A-DOC-M-T-01_文档转换技术设计.md（PRV 原生预览与 DOC 编辑链双链分离、`BR-DOC-DATA-001`、纯 Rust `prv.export`、DOC-03 联合闭合）、A-WS-M-T-01_工作台技术设计.md（X-FORBID-004）、ADU.md（§3.2）
+直接承接：PRV L2 技术设计（预览呈现契约 / 打印导出管线）经 REQ_MAP 映射 RULE/CHAIN/CONSTRAINT/TERM；与 DOC 联合闭合 DOC-03（原生 docx/pptx 归 PRV 入库原生引擎呈现，xlsx/xls 解析与纯 Rust 导出归 DOC）
+使用边界：本文是 L1 功能需求描述层，仅声明 REQ-PRV-*；**代码不得直接映射 REQ**（ADU §3.2）；原生 docx/pptx 只读预览归 PRV 前端入库 GenOffice 原生引擎（`packages/genoffice/`），`.pdf` 经 `prv.preview` 直出，xlsx/xls 结构化解析与 `md/txt ↔ docx` 纯 Rust 导出归 DOC；BDocx 编辑归 ED；文件读取经 WS
 变更要求：PRV 职责或预览范围变更（尤其涉 v1 冻结项）须先经 APC 授权再回写本文；REQ 增删按 ADU §3.2
 治理成熟度：draft
 ---
@@ -18,30 +18,30 @@
 产品概述(REQ-CORE-004/009) + v1 范围冻结 → 本文(REQ-PRV-*) → REQ_MAP → PRV L2 规则(SSOT) → 代码(@GOV)
 ```
 
-PRV 是**预览与输出模块**：承载多格式只读预览（原生 DOCX/PPTX 前端原生引擎、Excel/表格 calamine 结构化解析、音视频系统解码）与打印/导出
-（APC §4.1）。v1 冻结边界（2026-06-09 人类确认）：**音视频预览纳入 v1；Excel/PPT 仅预览 +
-打印/导出，确认不做编辑；全面剥离 LibreOffice 依赖，导出 PDF 收敛至原生打印**。PRV 依赖 WS（文件边界）。取材台账 §4.7。
+PRV 是**预览与输出模块**：承载多格式只读预览（基于入库 `packages/genoffice/` 的原生 DOCX/PPTX 前端原生引擎、Excel/表格 calamine 结构化解析、音视频系统解码）与打印/导出
+（APC §4.1）。v1 冻结边界（2026-06-09 人类确认，2026-11-09 `DOCX-NATIVE-ALIGNMENT-01` 收口）：**音视频预览纳入 v1；Excel/PPT 仅预览 + 打印/导出，确认不做编辑；全面剥离 LibreOffice 与 Pandoc 等外部转换器依赖，导出 PDF 收敛至原生打印**。PRV 依赖 WS（文件边界）。取材台账 §4.7。
 
 ## §2 模块定位与职责
 
 | # | 职责 | 锚定 |
 |---|---|---|
-| P-J1 | 原生 docx 只读预览：前端原生分页引擎（DocxPreview）只读呈现，零 LibreOffice 调用 | REQ-CORE-004、A-DOC-M-T-01 |
-| P-J2 | Excel / PPT 预览：前端原生 PPTX 预览与表格式只读预览，**无编辑入口** | REQ-CORE-004、v1 冻结 |
+| P-J1 | 原生 docx 只读预览：前端入库原生分页引擎（`DocxPreview` / `packages/genoffice/`）只读呈现，零外部转换器调用且不改写原文件 | REQ-CORE-004、A-DOC-M-T-01 |
+| P-J2 | Excel / PPT 预览：前端入库原生 PPTX 预览与表格式只读预览，**无编辑入口** | REQ-CORE-004、v1 冻结 |
 | P-J3 | 音视频预览：workspace 内音视频资源的播放预览 | v1 冻结（纳入） |
-| P-J4 | 打印与导出：预览内容原生打印输出（`window.print`）与 Pandoc 文档导出（md↔docx） | REQ-CORE-004 |
+| P-J4 | 打印与导出：预览内容原生打印输出（`window.print`）与纯 Rust 文档导出（`md/txt ↔ docx`，零 Pandoc） | REQ-CORE-004 |
 | P-J5 | 离线可用：预览/打印/导出不依赖在线 | REQ-CORE-009 |
 
-> 边界澄清：**预览呈现与编辑模式协同（2026-11-07 架构确认）**：
-> 1. **原生 DOCX**：点击可直接进入 `PRV` 原生流式分页预览（`DocxPreview`，零 LibreOffice 调用），也可在文件树/标签栏直接切换进入 `ED` 原生高保真编辑模式，由纯 Rust OOXML 引擎外科手术级写回原文件；预览工具栏提供 `[进入编辑]`、`[导出]`、`[打印]`、`[本地打开]` 等操作。
-> 2. **Excel / PPT**：**全产品不存在编辑入口**（v1 冻结验收项）；`.pptx` 采用 `PRV` 前端原生幻灯片只读预览（`PptxPreview`），`.xlsx/.xls/.csv/.tsv` 采用表格式只读预览。
+> 边界澄清：**原生 DOCX 只读预览与 BDocx 双轨入口（2026-11-09 `DOCX-NATIVE-ALIGNMENT-01` 架构裁决）**：
+> 1. **原生 DOCX（`is_bdocx = false`）**：点击直接进入 `PRV` 原生流式分页只读预览（`DocxPreview`，基于入库 `packages/genoffice/`，零 LibreOffice/Pandoc 调用；支持基于 `(relPath, fileSize, mtimeMs)` / 内容哈希缓存、大 DOCX 字节/节点上限保护及字体替换/公式呈现反馈），原文件严格只读不写回；预览工具栏提供 `[创建编辑草稿]` / `[打开编辑草稿]`（调用 `doc.create_draft(overwrite=false)` 即时创建或打开同目录 `*.draft.docx` 并跳转 ED）、`[导出 v]`、`[- 100% +]`、`[打印]`、`[本地打开]`。
+> 2. **BDocx（`is_bdocx = true`）**：原生 DOCX 的 EditDraft（严格后缀 `*.draft.docx`）及通过 Binder 文件树/Agent 新建的 `.docx` 点击直接进入 `ED` 富文本编辑；`BDocx` 由纯 Rust OOXML 引擎 `native_docx` 解码与块级写回。
+> 3. **Excel / PPT**：**全产品不存在编辑入口**（v1 冻结验收项）；`.pptx` 采用 `PRV` 前端原生幻灯片只读预览（`PptxPreview`），`.xlsx/.xls/.csv/.tsv` 采用表格式只读预览。
 
 ## §3 能力范围（PRV v1）
 
-**IN**：原生 DOCX 前端原生分页只读预览；PPTX 前端原生只读预览；Excel/表格只读预览；音视频播放预览；打印输出；Pandoc 格式导出（md↔docx）；以上全部离线可用。
+**IN**：原生 DOCX 前端原生分页只读预览；PPTX 前端原生只读预览；Excel/表格只读预览；音视频播放预览；打印输出；纯 Rust 文本格式导出（`md/markdown/txt ↔ docx`，零 Pandoc）；以上全部离线可用。
 
-**OUT**：任何编辑能力（由 ED 承载，原生 DOCX 编辑归 ED，Excel/PPT 全产品无编辑入口）；旧版二进制格式（.doc/.ppt，声明不支持并引导「本地打开」）；
-格式转换管线（DOC，归属边界 PRV-01 联合）；文件 I/O（经 WS）。
+**OUT**：任何编辑能力（由 ED 承载；原生 DOCX 通过即时创建/打开 EditDraft 转入 ED 编辑，Excel/PPT 全产品无编辑入口）；旧版二进制格式（`.doc`/`.ppt`，声明不支持并引导「本地打开」）；
+DOCX 编辑态解析写回、calamine 表格解析与纯 Rust 导出内核（DOC，DOC-03 联合边界）；文件 I/O（经 WS）。
 
 ## §4 代表性流程（契约级，APC §7）
 
@@ -58,12 +58,12 @@ PRV 是**预览与输出模块**：承载多格式只读预览（原生 DOCX/PPT
 
 <!-- REQ
 req_id: REQ-PRV-001
-title: 原生 docx 只读预览（零 LibreOffice）
+title: 原生 docx 只读预览与 EditDraft 入口分流
 owner_module: PRV
 status: active
-summary: 原生 docx 由前端原生分页渲染引擎（DocxPreview）只读呈现，零 LibreOffice 调用；支持流式纸张排版与分页指示，提供直达编辑模式入口；解析失败呈现明确失败态
+summary: 原生 docx（is_bdocx = false）由前端入库 GenOffice 分页渲染引擎（DocxPreview）只读呈现，零外部转换器调用；支持流式纸张排版、分页指示、大文档上限保护与字体替换提示，并提供 [创建编辑草稿 / 打开编辑草稿]（doc.create_draft(overwrite=false)）即时转入 EditDraft 进 ED；解析失败呈现明确失败态
 source_doc: REQ-CORE-004、A-DOC-M-T-01（BR-DOC-DATA-001 双链分离、REQ-DOC-004）
-acceptance: 原生 DOCX 直接进入原生只读预览，零 LibreOffice 调用且不修改原文件；支持与 ED 高保真编辑模式无缝切换；失败态明确
+acceptance: 原生 DOCX 直接进入原生只读预览，零外部转换器调用且不修改原文件；工具栏可即时创建或打开同目录 EditDraft（*.draft.docx）并跳转 ED；大文档超限与解析失败态明确
 open_issues: 无
 -->
 
@@ -114,7 +114,7 @@ open_issues: 无
 ## §6 模块边界与约束（边界闭合）
 
 - **只读硬边界**：PRV 无编辑能力；Excel/PPT 全产品无编辑入口（v1 冻结，G4/G5 验收强制核验）。
-- **双链分离承接**：docx 预览消费 DOC 预览链，与编辑链无黏连（BR-DOC-DATA-001）。
+- **双链分离承接**：原生 docx 由 PRV 前端入库 `packages/genoffice/` 只读呈现，Excel 消费 DOC calamine 解析，BDocx 编辑归纯 Rust `native_docx` + ED，预览链与编辑链无功能黏连（`BR-DOC-DATA-001`）。
 - **文件边界**：读取与导出落点均经 WS、限 workspace 内（X-FORBID-004）。
 - **状态机阈值预判**：预览/打印为请求-响应式呈现，预判豁免建机，G2 复核（若引入预览缓存编排/
   长转换队列则评估建机）。
@@ -146,3 +146,4 @@ open_issues: 无
 | 2026-11-06 | v1.3 | PRV-DOCX-NATIVE-PREVIEW-01 / PRV-PPTX-NATIVE-PREVIEW-01：按人类确认的终局双路径边界更新 §2 边界澄清——原生 `.docx`（`is_bdocx = false`）点击进入 `PRV` 原生分页只读预览（`DocxPreview`，零 LibreOffice 调用，全产品唯一原生 DOCX 预览场景），通过 `[创建草稿进行编辑]` 转入 `BDocx`；`BDocx`（`is_bdocx = true`）点击直接进入 `ED` 编辑；`.pptx` 采用 `PRV` 原生幻灯片只读预览（`PptxPreview`）。 |
 | 2026-11-06 | v1.4 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖；旧版二进制格式（.doc/.ppt）声明不支持，导出 PDF 收敛至原生打印。 |
 | 2026-11-07 | v1.5 | DOCX-NATIVE-ENGINE-01：修订 REQ-PRV-001 与边界澄清，废除 BDocx 降级中转概念，确立原生 DOCX 原生流式多页预览与 ED 原生直接编辑双模式协同。 |
+| 2026-11-09 | v1.6 | DOCX-NATIVE-ALIGNMENT-01：修正 v1.5 偏离，恢复原生 `.docx`（只读预览 + `[创建编辑草稿 / 打开编辑草稿]` `doc.create_draft(overwrite=false)`）与 `BDocx` 双轨边界；预览引擎锚定入库 `packages/genoffice/`，补充大文档上限保护、缓存与字体替换提示；`prv.export` 从 Pandoc 切换为纯 Rust DOC 导出引擎。 |

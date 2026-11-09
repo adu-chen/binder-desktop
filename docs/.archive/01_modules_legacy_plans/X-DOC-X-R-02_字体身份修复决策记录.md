@@ -1,6 +1,6 @@
 ---
 文档编号：DOC-X-R-02
-文档状态：A
+文档状态：X
 负责模块：DOC
 文档职责：PI-DOC-03 字体专项期间的技术决策记录——CoreText 本地化名→英文名注册、Office 缺失字体别名静态表、放弃 FindFontSubstitute 深度改造方案
 上游约束：A-CORE-C-P-01_APC.md、A-DOC-X-L-01_文档转换开发计划.md（PI-DOC-03 S2/S3）
@@ -64,3 +64,4 @@ PingFang TC、Hiragino Sans、Apple SD Gothic Neo、Arial（`PhysicalFontCollect
 |------|------|---------|
 | 2026-07-24 | v1.0 | 登记字体专项的方案取舍和验证证据 |
 | 2026-08-01 | v2.0 | 更名为技术决策记录；退出 triage 和 audit 豁免体系，决策内容保持不变 |
+| 2026-11-09 | v2.1 | DOCX-NATIVE-ALIGNMENT-01：随 LibreOffice 彻底切除与 Pandoc/`FontPlan` 退场，本文档（LO 字体身份补丁决策记录）置为 `X`（废弃）并归档至 `docs/.archive/`。 |
