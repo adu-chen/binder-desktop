@@ -3,7 +3,7 @@
 文档状态：A
 负责模块：DOC
 文档职责：DOC 文档转换模块级功能需求描述——声明模块级 REQ-DOC-*，承接产品级 REQ-CORE-001/004/009/013，界定原生 DOCX 只读预览转换 / BDocx 编辑副本的打开与保存转换 / TXT↔Markdown 的最小副本转换 / 样式子集契约与用户明示 / 预览转换服务（供 PRV）/ 本地转换运行时与离线边界
-上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-001/004/009/013）、A-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-CORE-C-P-01_APC.md（§4.1 DOC 职责「DOCX/Pandoc 转换」）、A-SYS-C-T-01_系统总体架构.md（§4 DOC→WS,ED 依赖）、A-ED-M-T-01_编辑器技术设计.md（BR-ED-DATA-002 转换归 DOC、§11.1 样式子集选型记录）、A-WS-M-T-01_工作台技术设计.md（X-FORBID-004、save 经 WS）、A-SYS-M-S-01_状态机总图.md（docx 开/存核心链 owner=DOC）、ADU.md（§3.2 REQ 规范）
+上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-001/004/009/013）、R-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-CORE-C-P-01_APC.md（§4.1 DOC 职责「DOCX/Pandoc 转换」）、A-SYS-C-T-01_系统总体架构.md（§4 DOC→WS,ED 依赖）、A-ED-M-T-01_编辑器技术设计.md（BR-ED-DATA-002 转换归 DOC、§11.1 样式子集选型记录）、A-WS-M-T-01_工作台技术设计.md（X-FORBID-004、save 经 WS）、A-SYS-M-S-01_状态机总图.md（docx 开/存核心链 owner=DOC）、ADU.md（§3.2 REQ 规范）
 直接承接：DOC L2 技术设计（转换管线 / 样式子集执行契约 / docx 开存状态机）经 REQ_MAP 映射 RULE/CHAIN/CONSTRAINT/TERM；解除 A-SYS-M-S-01 §3 docx 开/存 planned 行
 使用边界：本文是 L1 功能需求描述层，仅声明模块级 REQ-DOC-*，**不定义技术规则**（见 DOC L2）；**代码不得直接映射 REQ**（ADU §3.2）；转换器选型细节、管线实现、缓存策略归 DOC L2/实现期；富文本编辑归 ED；预览呈现与打印导出归 PRV；文件落盘归 WS
 变更要求：DOC 职责或转换边界变更须先经 APC 授权再回写本文；REQ 增删按 ADU §3.2 req_id 规则
@@ -36,15 +36,15 @@ R-ED-M-R-23（样式子集），原料不为权威，REQ 重新撰写（APC §8�
 
 | # | 职责 | 锚定 |
 |---|---|---|
-| D-J1 | BDocx 编辑副本预览转换：原生 DOCX 来源 → HTML 编辑模型（Pandoc），用于新副本的预览与 ED 编辑 | REQ-CORE-004 |
-| D-J2 | BDocx 编辑副本保存转换：HTML 编辑模型 → 新副本 DOCX，经 WS 原子落盘 | REQ-CORE-004 |
+| D-J1 | BDocx 编辑副本打开转换：原生 DOCX 来源 → HTML 编辑模型（纯 Rust 原生 OOXML 引擎，零外部子进程），用于 BDocx 的加载与 ED 编辑 | REQ-CORE-004 |
+| D-J2 | BDocx 编辑副本保存转换：HTML 编辑模型 → 新副本 DOCX（原生 OOXML 手术式块级 Patch 引擎，未修改块 100% 字节级保留），经 WS 原子落盘 | REQ-CORE-004 |
 | D-J3 | 样式能力契约：按已确认的“格式 × 操作 × 保真等级”向用户明示支持、尽力保留与不处理边界；每项实现后真实验证 | REQ-CORE-004、A-ED-M-T-01 §11.1 |
 | D-J4 | 预览转换服务：供 PRV 的原生只读预览支持（前端原生 DOCX/PPTX 引擎与 Rust calamine 表格引擎，全面剥离 LibreOffice） | REQ-CORE-004 |
-| D-J5 | 本地转换运行时：转换全程本地执行（包内受控 Pandoc 依赖与 FontPlan），离线可用、内容不上行 | REQ-CORE-001/009 |
+| D-J5 | 本地转换运行时：转换全程本地执行（BDocx 编辑与空白创建由纯 Rust native_docx 承载；导出 md↔docx 由受控 Pandoc 承载），离线可用、内容不上行 | REQ-CORE-001/009 |
 | D-J6 | 最小文本转换：TXT→Markdown、Markdown→TXT 的目标副本内容转换与保真/损失告知 | REQ-CORE-013 |
 
-> 边界澄清：**编辑链与预览链完全分离**：原生 DOCX/PPTX 走前端原生只读预览链（零 LibreOffice）；只有创建后的
-> BDocx 编辑副本才走 Pandoc 编辑链（DOCX→HTML→DOCX）。编辑呈现归 ED、预览呈现与打印导出归 PRV、落盘归 WS；
+> 边界澄清：**编辑链与预览链完全分离**：原生 DOCX/PPTX 走前端原生只读预览链（零 LibreOffice）；创建后的
+> BDocx 编辑副本走纯 Rust 原生 OOXML 编辑链（DOCX↔HTML，零外部进程）。编辑呈现归 ED、预览呈现与打印导出归 PRV、落盘归 WS；
 > DOC 只做转换。BDocx 编辑副本的开/存为状态化核心链（A-SYS-M-S-01 §3，owner=DOC），DOC G2 建机。
 
 ## §3 能力范围（DOC v1）
@@ -157,7 +157,7 @@ title: 最小文本格式转换与保真/损失告知
 owner_module: DOC
 status: active
 summary: 仅对已确认的 TXT→Markdown、Markdown→TXT 目标副本 Proposal 在本地转换来源内容。TXT→Markdown 只保留文本和换行，不自动推断标题、列表、任务或其他 Markdown 语义；Markdown→TXT 是有损转换，输出可读纯文本但不承诺样式、结构、表格、图片或可逆往返。DOC 只处理内容转换，不改写来源、不创建目标文件或标签
-source_doc: REQ-CORE-013、A-CORE-X-D-02 §3/§4、A-AG-M-D-01（REQ-AG-012）
+source_doc: REQ-CORE-013、R-CORE-X-D-02 §3/§4、A-AG-M-D-01（REQ-AG-012）
 acceptance: 仅支持两条已确认方向且全部本地执行；转换结果随 Proposal 提供输入/输出格式及保真或损失说明；TXT→Markdown 不注入未在来源表达的 Markdown 语义；Markdown→TXT 不伪称无损或可逆；不支持的格式、来源读取失败或转换失败返回明确失败且不产生目标 LogicalState 或磁盘文件；HTML 互转、通用 DOCX 互转、批量/原地转换无入口，BDocx 仍仅遵循 REQ-DOC-001/002 的专用编辑副本链
 open_issues: 文本编码、换行、空白、具体 Markdown 语法降级/序列化规则、转换错误形状、能力检测和测试语料归 DOC/ED/WS/DE DESIGN Scope；本 L1 不定义算法、工具或接口
 -->
@@ -214,3 +214,4 @@ open_issues: 文本编码、换行、空白、具体 Markdown 语法降级/序�
 | 2026-08-14 | v2.2 | AG-1.0-R3-STYLE-REQUIREMENTS-01：R3 确认样式子集进入 DOC L1；字符基础样式 P0，颜色/突出显示、段落样式、字号与字体族 P1，字体族含 BDocx；真实验证是实现后的开放门槛。 |
 | 2026-08-14 | v2.3 | AG-1.0-R4-CONVERSION-REQUIREMENTS-01：新增 REQ-DOC-006；仅 TXT→Markdown、Markdown→TXT 承接为本地目标副本转换，前者不推断语义、后者明示有损；HTML 与通用 DOCX 转换仍排除，BDocx 保持专用编辑副本链。 |
 | 2026-11-06 | v2.4 | DOC-PRV-LO-REMOVAL-01：全面剥离包内 LibreOffice 依赖，原生预览转向前端原生渲染器（DOCX/PPTX）与 Rust calamine 表格直出，解除 BLOCK-REL-LO-001 阻断；声明旧版二进制格式（.doc/.ppt）不支持，导出 PDF 收敛至原生打印。 |
+| 2026-11-07 | v2.5 | DOCX-NATIVE-ENGINE-01：BDocx 编辑链全面升级为纯 Rust 原生 OOXML 解析与手术式块级 Patch 引擎（native_docx），彻底剥离 Pandoc 子进程与 lua 过滤器依赖，未改动块与非正文部件 100% 字节级保留；更新 D-J1/D-J2/D-J5 职责与边界。 |

@@ -120,7 +120,7 @@ function extractRawStyleProp(el: Element, propName: string): string | null {
  * chain:    ED-EDIT
  * rules:    BR-ED-DATA-001
  * term_ref: TERM-ED-001
- * boundary: in=editorBlockNode | out=stableBlockId(unchangedOnEdit,invalidatedOnDeleteNoReuse)
+ * boundary: in=editorBlockNode | out=stableBlockIdAndDocxIndexAttrs(unchangedOnEdit,invalidatedOnDeleteNoReuse,docxSurgicalPreserved)
  */
 /// 内容块稳定 blockId 守则（BR-ED-DATA-001）：每个块创建即赋不透明 blockId；不删除该块的普通编辑
 /// 不改变 blockId；块删除则其 id 失效不复用；分裂/复制产生的重复 id 由新块改取新 id（原块保持稳定）。

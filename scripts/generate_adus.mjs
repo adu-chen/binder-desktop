@@ -60,7 +60,7 @@ const OUTPUT    = join(ROOT, govConfig.adus_path.trim());
 const AUTO_MARKER = '## 【自动生成区】';
 
 // 跳过的目录（源代码扫描）
-const SKIP_DIRS = new Set(['node_modules', 'generated', 'build', 'dist', '__mocks__', 'target']);
+const SKIP_DIRS = new Set(['node_modules', 'generated', 'build', 'dist', '__mocks__', 'target', '.archive', 'archive']);
 
 // 治理控制文档本身不扫描；APC 是宪章文档、ADUS 是自动生成索引，两者不含业务标注块，同样排除
 const GOVERNANCE_FILES = new Set(['ADU.md', 'adu.md', 'ADUS.md', 'adus.md', 'ADP.md', 'AGENTS.md', 'CLAUDE.md']);

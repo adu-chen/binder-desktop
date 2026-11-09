@@ -103,6 +103,7 @@ function collectFiles(relDir, predicate, results = []) {
     const fullPath = join(ROOT, relPath);
     const stat = statSync(fullPath);
     if (stat.isDirectory()) {
+      if (entry === '.archive' || entry === 'archive' || entry === 'node_modules' || entry === 'target') continue;
       collectFiles(relPath, predicate, results);
     } else if (predicate(relPath)) {
       results.push(relPath);

@@ -797,13 +797,11 @@ status: mapped
 
 - **decoration 与 AG 局部修改的业务契约**：归属已确认 AG（2026-06-11），具体接口契约待 AG G2
   联合承接。
-- ~~blockId 跨 docx 往返的保持（待实测）~~ → **已实测（PI-ED-09，2026-07-03）：保留率 0%，不达**——
-  Pandoc `html→docx` 侧不落自定义属性（`data-block-id` 全丢），回读全量重建。**按既定降级执行**：
-  兜底重建（前端 `reconcileBlockIds` appendTransaction 补缺已等效承载，重开后全量重发 id）。
-  **契约语义锁定**：blockId/字符锚**有效期 = 编辑会话内**（保存不打断内存模型、id 持续有效；
-  关闭重开必换锚）——与 2026-07-03 人类裁定 D-2 一致，agent 跨重开须重新取块（ag.list_blocks）。
-  附带实测发现（DOC 侧既有"部分支持"债务佐证，登记不扩范围）：保存侧 color/text-align 内联样式
-  衰减、`data-custom-style` div 包裹残留。
+- ~~blockId 跨 docx 往返的保持（待实测）~~ → **已终结闭合（DOCX-NATIVE-ENGINE-01，2026-11-07）**：
+  历史 Pandoc 引擎导致 `data-block-id` 丢失的缺陷已被纯 Rust 原生 OOXML 手术式 Patch 引擎彻底解决。
+  通过 `BlockIdExtension` / `TableIdExtension` 注入 `data-docx-index` 与 `data-docx-protected`，
+  未修改块在保存时 100% 字节级复用来源 OOXML 切片，blockId 与样式无损保留；分裂/复制自动去重；
+  会话内持续有效，关闭重开由原生解析器保证文档块结构稳定映射。
 - ~~分页光标/遮罩具体实现待敲定~~ → **已实现（PI-ED-15，2026-07-26）**：当前控制权、输入期冻结、
   光标激活周期与首帧揭示以 §6 为准；人类已确认当前发布需求并闭合 `SCROLL-JUMP-PAGINATION-01`，
   后续分页算法修改必须继续满足该课题的滚动稳定性回归门槛。
@@ -916,3 +914,4 @@ status: mapped
 | 2026-07-30 | v1.49 | AG-RICH-BLOCK-STRUCTURED-EDIT-01：活动富文档块投影直接来自 ProseMirror 层级节点；容器/原子块只读，内容子块独立写；BlockOperation 批原子应用及 fingerprint 冲突安全的 exact node 回滚取代 HTML 字符串替换。 |
 | 2026-08-13 | v1.64 | DIFF-STATE-COMPASS-01：BR-ED-STATE-001 与 REQ-ED-010 映射 BR-CORE-STATE-001/003；已有或 pending 后打开迁移的同一 payload 都经受控预览进入 LogicalState、显示绿色增量并保留卡片裁决。 |
 | 2026-11-06 | v1.65 | DOC-PRV-LO-REMOVAL-01：LibreOffice 彻底切除；§3.1 导出菜单收敛——BDocx 移除直接导出 PDF 选项，PDF 输出收敛至原生预览打印（系统打印转 PDF）；§11.1 更新查看补偿为 PRV 原生预览方案。 |
+| 2026-11-07 | v1.66 | DOCX-NATIVE-ENGINE-01：终结 §11.2 中 DOCX 往返 blockId 保留率 0% 的历史债务；BlockIdExtension/TableIdExtension 注入 data-docx-index/protected，配合纯 Rust native_docx 原生手术式 Patch 引擎实现未修改块 100% 字节级无损保留与分裂去重。 |

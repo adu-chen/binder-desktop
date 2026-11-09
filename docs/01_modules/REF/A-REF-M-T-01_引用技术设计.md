@@ -183,7 +183,7 @@ rule_id: BR-REF-VERIFY-001
 
 ### 6.1 外部内容引用契约（ExternalContentRef，2026-08-14 D3 登记）
 
-承接 R5-C（A-CORE-X-D-02 §4.5）与 BR-SYS-DATA-007（D1）：外部文件内容仅在用户显式附加且存在可用
+承接 R5-C（R-CORE-X-D-02 §4.5）与 BR-SYS-DATA-007（D1）：外部文件内容仅在用户显式附加且存在可用
 只读解析路径时，作为当前任务的一次性 data-only 内容引用。REF 侧契约：
 
 | 契约项 | 语义 | 承接 |

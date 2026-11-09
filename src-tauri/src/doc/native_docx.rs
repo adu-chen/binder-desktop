@@ -221,6 +221,14 @@ const BLANK_DOCUMENT_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standal
   </w:body>
 </w:document>"#;
 
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-017
+ * type:     IO
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=void | out=validBlankDocxBytes(zeroSubprocessStandardOOXML)
+ */
 /// 生成合规空白 `.docx` 二进制字节（零外部进程依赖）。
 pub fn build_blank_docx_bytes() -> Result<Vec<u8>, IpcError> {
     let mut buf = Cursor::new(Vec::new());
@@ -2721,6 +2729,14 @@ fn parse_docx_bytes_to_raw_html_and_context(
     Ok((raw_html, ctx, elements, metrics))
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-018, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-018
+ * type:     IO
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002, BR-DOC-DATA-003
+ * boundary: in=docxFilePathAndWorkdir | out=editableHtmlWithStylesAndMetrics(nativeOOXMLZeroPandoc)
+ */
 /// 原生打开侧：解析 `.docx` 并生成编辑器 HTML 与样式恢复报告（零 Pandoc 进程）。
 pub fn docx_to_edit_html(docx_path: &Path, work_dir: &Path) -> Result<EditHtml, IpcError> {
     std::fs::create_dir_all(work_dir).map_err(|e| convert_fail(e.to_string()))?;
@@ -4190,6 +4206,14 @@ fn ensure_content_types_extensions(content_types_xml: &str, ensure_numbering: bo
     xml
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-019, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-019
+ * type:     IO
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002, BR-DOC-DATA-003
+ * boundary: in=baseDocxBytesAndHtmlAndMediaDir | out=patchedDocxBytesSurgicalBlockPreserved(unmodifiedBlocksBytePreserved)
+ */
 /// 基于 `base_docx` 对编辑后的 `html` 执行手术式块级 Patch 保存。
 ///
 /// - 若所有块与 `base_docx` 初始块在语义和顺序上完全一致，直接返回 `base_docx.to_vec()`（100% 字节恒等）；
@@ -4467,6 +4491,14 @@ pub fn patch_docx_with_html(
     Ok(bytes)
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-020
+ * type:     IO
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=editedHtmlAndOptionalMediaDir | out=validDocxBytesNativeOOXML(builtFromBlankDocx)
+ */
 /// 无原文档基线时，将编辑器 HTML 直接转换为标准 `.docx` 字节（零 Pandoc 进程）。
 pub fn html_to_docx(html: &str, media_dir: Option<&Path>) -> Result<Vec<u8>, IpcError> {
     let blank = build_blank_docx_bytes()?;

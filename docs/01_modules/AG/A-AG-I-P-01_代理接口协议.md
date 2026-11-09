@@ -638,7 +638,7 @@ beforeNode/afterNode 投影给 DE/ED，不生成替换后的 HTML 字符串。
 | 未打开文档 | DiskState 读取结果 / `AgentEditableSnapshot` | 本文 §2.1、A-WS-I-P-01 §3、A-DOC-M-T-01 §2 |
 | 输入引用 | REF ReferencePayload / 注入载荷 | A-REF-M-T-01 §4、A-REF-I-P-01 §2.1 |
 | 用户明确选择的项目记忆 | REF/AST 归一的 data-only ReferencePayload | A-AST-M-D-01、A-REF-M-T-01 |
-| 知识库/模板 | `agent-edit-1.0` 不自动召回、不自动注入 | A-CORE-X-D-02 §3 |
+| 知识库/模板 | `agent-edit-1.0` 不自动召回、不自动注入 | R-CORE-X-D-02 §3 |
 
 > 本文只定义 AG 消费入口；项目记忆必须有当前 workspace 的用户明确选择事实，工具注册或存在资产不构成注入授权。
 

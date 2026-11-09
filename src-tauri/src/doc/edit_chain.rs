@@ -81,7 +81,7 @@ pub fn resolve_resource(filename: &str) -> Option<PathBuf> {
  * type:     IO
  * chain:    DOC-CONVERT
  * rules:    BR-DOC-DATA-002, BR-DOC-DATA-003
- * boundary: in=docxFileAndWorkdir | out=editableHtml(stylesPreservedBlockIdBackfilledViaStylesExtAndLuaFilterCapped)
+ * boundary: in=docxFileAndWorkdir | delegate=native_docx::docx_to_edit_html | out=editableHtml(stylesPreservedBlockIdBackfilledViaNativeOOXML)
  */
 /// 打开 docx 为可编辑 HTML（BR-DOC-DATA-002 样式子集保留 / BR-DOC-DATA-001 本地不上行）：
 /// 由原生 OOXML 解析引擎直接提取顶层块（带 `data-docx-index` 与 `data-block-id`）及内联样式、表格合并/底纹与图片媒体。
@@ -109,14 +109,6 @@ pub fn docx_to_edit_html(docx_path: &Path, work_dir: &Path) -> Result<EditHtml, 
     Ok(result)
 }
 
-/**
- * @GOV
- * codes:    BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-004
- * type:     IO
- * chain:    DOC-CONVERT
- * rules:    BR-DOC-DATA-002
- * boundary: in=editedHtml | out=docxBytes(referenceDocStyledRoundTripLocalNoUplink)
- */
 #[allow(dead_code)]
 fn has_resource_loss_warning(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
@@ -125,12 +117,28 @@ fn has_resource_loss_warning(stderr: &str) -> bool {
         || lower.contains("could not find image")
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-004
+ * type:     IO
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002
+ * boundary: in=editedHtml | delegate=native_docx::html_to_docx | out=docxBytesNativeOOXML(stylesPreservedLocalNoUplink)
+ */
 /// 保存可编辑 HTML 为 docx（BR-DOC-DATA-002 往返保真 / BR-DOC-DATA-001 本地不上行）：
 /// 由原生 OOXML 生成引擎直接生成合规 `.docx` 字节并执行图片媒体与尺寸校验。
 pub fn html_to_docx(html: &str, media_dir: Option<&Path>) -> Result<Vec<u8>, IpcError> {
     native_docx::html_to_docx(html, media_dir)
 }
 
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-021, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-021
+ * type:     IO
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002, BR-DOC-DATA-003
+ * boundary: in=baseDocxBytesAndHtmlAndMediaDir | delegate=native_docx::patch_docx_with_html | out=patchedDocxBytesSurgicalBlockPreserved
+ */
 /// 基于既有 `.docx` 字节执行块级手术式 Patch 保存：未修改块保持原始 OOXML 字节切片与全部包内附加部件不变。
 pub fn patch_docx_with_html(
     base_docx: &[u8],

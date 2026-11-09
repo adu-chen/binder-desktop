@@ -14,6 +14,15 @@ function makeTableId() {
   return `table_${crypto.randomUUID()}`;
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002
+ * type:     DATA
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001, BR-ED-DATA-007
+ * term_ref: TERM-ED-001, TERM-ED-007
+ * boundary: in=editorTableNode | out=stableTableIdAndDocxProtectedAttrs(sessionScopedAnchor,docxSurgicalPreserved)
+ */
 export const TableIdExtension = Extension.create({
   name: "tableId",
 

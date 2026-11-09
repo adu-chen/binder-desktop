@@ -1224,6 +1224,14 @@ function DocxBlockView({
   );
 }
 
+/**
+ * @GOV
+ * codes:    BR-PRV-DATA-001-RB-PRV-PRV-VIEW-005, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-005
+ * type:     RB
+ * chain:    PRV-VIEW
+ * rules:    BR-PRV-DATA-001, BR-PRV-DATA-002
+ * boundary: in=docRelativePathAndZoom | out=paginatedA4CanvasRendered(readOnlyZeroLibreOffice)
+ */
 export function DocxPreview({
   path,
   zoom = 1,

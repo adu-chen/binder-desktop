@@ -668,68 +668,46 @@ button:disabled { opacity: 0.5; cursor: default; }
   color: var(--gold); background: var(--gold-bg); border-top: 0.5px solid var(--gold);
 }
 
-/* PPTX 原生只读预览（方案A：左侧缩略图导航栏 + 右侧单页主画布 · BR-PRV-DATA-001 只读硬边界）。 */
+/* PPTX 原生只读预览（无侧边栏平铺滚动模式 · BR-PRV-DATA-001 只读硬边界）。 */
 .pptxpreview {
-  display: flex; width: 100%; height: 100%; min-height: 0;
-  background: var(--bg-page); overflow: hidden;
+  display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0;
+  background: var(--bg-page); overflow: hidden; position: relative;
 }
 .pptxpreview-hint { padding: var(--sp-6); }
-.pptxpreview-sidebar {
-  width: 204px; flex-shrink: 0; display: flex; flex-direction: column;
-  background: var(--bg-sunken); border-right: 0.5px solid var(--rule);
-  min-height: 0; user-select: none; -webkit-user-select: none;
+.pptxpreview-viewport {
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: auto;
+  display: flex; justify-content: center; outline: none;
 }
-.pptxpreview-sidebar-header {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: var(--sp-2) var(--sp-3); font-size: 11px; color: var(--ink-3);
-  border-bottom: 0.5px solid var(--rule); flex-shrink: 0;
+.pptxpreview-deck {
+  display: flex; flex-direction: column; align-items: center;
+  gap: var(--sp-6); padding: var(--sp-6) var(--sp-4) var(--sp-8);
+  width: fit-content; min-width: 100%; box-sizing: border-box;
 }
-.pptxpreview-count {
+.pptxpreview-slide-wrapper {
+  display: flex; flex-direction: column; align-items: center;
+  position: relative; transition: transform 120ms ease;
+}
+.pptxpreview-slide-meta {
+  width: 100%; display: flex; align-items: center; justify-content: flex-start;
+  margin-bottom: 6px; user-select: none; -webkit-user-select: none;
+}
+.pptxpreview-slide-number {
   font-family: var(--font-mono); font-size: 11px; color: var(--ink-4);
-  background: var(--bg-elevated); padding: 1px 6px; border-radius: var(--r-1);
+  background: var(--bg-elevated); border: 0.5px solid var(--rule);
+  padding: 1px 8px; border-radius: var(--r-1);
 }
-.pptxpreview-thumb-list {
-  flex: 1; overflow-y: auto; padding: var(--sp-2);
-  display: flex; flex-direction: column; gap: var(--sp-2);
-}
-.pptxpreview-thumb-item {
-  display: flex; align-items: flex-start; gap: 6px; width: 100%;
-  padding: 6px; border: 1px solid transparent; border-radius: var(--r-1);
-  background: transparent; cursor: pointer; text-align: left;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-.pptxpreview-thumb-item:hover { background: var(--bg-overlay); }
-.pptxpreview-thumb-item.active {
-  background: var(--bg-card); border-color: var(--gold, #b8860b);
-}
-.pptxpreview-thumb-index {
-  min-width: 18px; font-family: var(--font-mono); font-size: 11px;
-  color: var(--ink-4); line-height: 1.4; padding-top: 2px;
-}
-.pptxpreview-thumb-item.active .pptxpreview-thumb-index {
-  color: var(--ink); font-weight: 600;
-}
-.pptxpreview-thumb-frame {
-  border: 0.5px solid var(--rule); border-radius: 2px; overflow: hidden;
-  background: #ffffff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-}
-.pptxpreview-main {
-  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
-  background: var(--bg-page);
-}
-.pptxpreview-stage {
-  flex: 1; min-height: 0; overflow: auto;
-  display: flex; align-items: center; justify-content: center;
-  padding: var(--sp-4);
+.pptxpreview-slide-wrapper.current-slide .pptxpreview-slide-number {
+  color: var(--ink); border-color: var(--gold, #b8860b); font-weight: 600;
 }
 .pptxpreview-slide-card {
-  background: #ffffff; border: 0.5px solid var(--rule); border-radius: 3px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12); overflow: hidden; flex-shrink: 0;
+  background: #ffffff; border: 0.5px solid var(--rule); border-radius: 4px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.10); overflow: hidden; flex-shrink: 0;
 }
-.pptxpreview-notes {
-  flex-shrink: 0; max-height: 110px; overflow-y: auto;
+.pptxpreview-slide-notes {
+  margin-top: 8px; width: 100%; box-sizing: border-box;
   padding: var(--sp-2) var(--sp-4); background: var(--bg-card);
-  border-top: 0.5px solid var(--rule); font-size: 12px; color: var(--ink-2);
+  border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  font-size: 12px; color: var(--ink-2);
 }
 .pptxpreview-notes-title {
   font-size: 10px; color: var(--ink-4); margin-bottom: 2px; font-weight: 600;
@@ -739,6 +717,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
   padding: 6px var(--sp-4); background: var(--bg-elevated);
   border-top: 0.5px solid var(--rule); font-size: 12px; color: var(--ink-3);
+  z-index: 2;
 }
 .pptxpreview-nav { display: flex; align-items: center; gap: var(--sp-2); }
 .pptxpreview-nav-btn, .pptxpreview-notes-toggle {

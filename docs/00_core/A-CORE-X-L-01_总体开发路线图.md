@@ -83,7 +83,7 @@ Excel/PPT 编辑。
 1.0 EP 非阻断项：CBT、AST、KB、TPL、自部署 Binder 预设模型、多模态模型矩阵、复杂 ModelRouter、
 深度专业领域适配与企业级组织权限。上述能力继续按完整路线推进，不因非阻断而取消或停止开发。
 
-详细发布切片、验收线与后续演进见 `A-CORE-X-L-06_1.0体验版发布范围与验收计划.md`。
+详细发布切片、验收线与后续演进已统一收口至本文；历史专项计划见 `docs/.archive/00_core_legacy_plans/X-CORE-X-L-06_1.0体验版发布范围与验收计划.md`。
 
 ## §3 模块清单与依赖关系
 
@@ -189,29 +189,16 @@ docs/
 | A-CORE-C-P-01 | L0 | APC（宪章） | 已建 |
 | A-CORE-C-R-01 | L0 | ADUS（派生索引） | 已建 |
 | A-CORE-C-R-02 | L4路由 | 文档去重分层台账 | 已建 |
-| A-CORE-X-L-01 | L3 | 本路线图 | 已建 |
-| A-CORE-X-L-06 | L3发布切片 | 1.0 Experience Preview 发布范围与验收计划 | 已建（1.0 EP 阻断项/非阻断项/验收线） |
-| A-CORE-C-D-01 | L1 | 产品概述（产品级 REQ 根） | 已建（G1 闭合条件具备） |
-| A-SYS-M-D-01 | L1 | 系统底座功能需求描述（REQ-SYS-*） | 已建（G1 待人类宣布闭合） |
+| A-CORE-X-L-01 | L3 | 本路线图 | 现行单一开发路线图与里程碑编排统一源 |
+| X-CORE-X-L-02~06 | L3 历史 | 原总开发实施计划/前端计划/状态机修复/进度台账/1.0验收计划 | 已归档（统一收口至本文，见 docs/.archive/00_core_legacy_plans/） |
+| A-CORE-C-D-01 | L1 | 产品概述（产品级 REQ 根） | 已建（G1 闭合） |
+| A-SYS-M-D-01 | L1 | 系统底座功能需求描述（REQ-SYS-*） | 已建 |
 | A-SYS-I-P-03 | L2 | 云接口契约（认证/订阅门禁/网关） | 已建（G2，规则已 generate 注册进 ADUS） |
 | A-SYS-C-T-01 | L2 | 系统总体架构（含 MODULE 注册块） | 已建（G2，15 模块编码已 generate 注册进 ADUS） |
 | A-SYS-I-P-01 | L2 | 数据结构定义 | 已建（G2，规则/链路/约束已 generate 注册进 ADUS） |
 | A-SYS-I-P-02 | L2 | IPC / Tauri command 协议 | 已建（G2，规则/链路已 generate 注册；流式传输 SY-02 延实现期选型） |
 | A-SYS-M-S-01 | L2 | 状态机总图与清单 | 已建（G2，X-SEQ-003/X-INTER-001 已注册；除 SM-SYS-01 余核心链 planned，待各模块 G2 回填 SY-04） |
-| A-SYS-X-L-01 | L3 | 系统底座开发计划（5 条 Plan Item） | 已建（G3 首件；确立 Plan Item 结构） |
-| A-WS-X-L-01 | L3 | 工作台开发计划（5 PI，含 save 冲突保护） | 已建（G3，P2 编码起点） |
-| A-ED-X-L-01 | L3 | 编辑器开发计划（5 PI，承接 TipTap/blockId 选型） | 已建（G3） |
-| A-DOC-X-L-01 | L3 | 文档转换开发计划（3 PI，双链/子集≥95%回归） | 已建（G3） |
-| A-DE-X-L-01 | L3 | Diff Edit 开发计划（3 PI，核心交互 DE 侧） | 已建（G3） |
-| X-AG-X-L-01/02/03 | L3 历史 | AG 早期开发、集成与发布切片计划 | 已过期；当前唯一 Active 计划为 A-AG-X-L-04 |
-| A-REF-X-L-01 | L3 | 引用开发计划（2 PI，无状态机豁免） | 已建（G3） |
-| A-CBT-X-L-01 | L3 | 构建开发计划（3 PI，接管依赖 AG B-3） | 已建（G3，P4） |
-| A-AST-X-L-01 | L3 | 记忆协同开发计划（3 PI，写入依赖 AG B-2） | 已建（G3） |
-| A-KB-X-L-01 | L3 | 知识库开发计划（2 PI，本地检索硬边界） | 已建（G3） |
-| A-TPL-X-L-01 | L3 | 模板工作流开发计划（2 PI，工作流执行机） | 已建（G3） |
-| A-PRV-X-L-01 | L3 | 预览输出开发计划（2 PI，只读硬边界） | 已建（G3，P4 收尾） |
-| A-ACCT-X-L-01 | L3 | 账号会话开发计划（2 PI，云端打桩） | 已建（G3） |
-| A-ENT-X-L-01 | L3 | 订阅门控开发计划（2 PI，商业化关键路径） | 已建（G3，**G3 末件——14 模块 Plan Item 齐备**） |
+| X-*-X-L-01 (14模块) | L3 历史 | 各模块初始开发计划（SYS/WS/ED/DOC/DE/REF/CBT/AST/KB/TPL/PRV/ACCT/ENT） | 已归档废止（见 docs/.archive/01_modules_legacy_plans/） |
 | A-SYS-C-T-02 | L2视图 | 前端交互架构与流程总图（视图层 SSOT，含欢迎页） | 已建（X-FORBID-007 前端状态投影约束已注册；四条主干流程总图） |
 
 ### 6.3 每模块标准文档三件套（WS/ED/DE/AG/CBT/DOC/PRV/REF/AST/KB/TPL/ACCT/ENT）
@@ -357,7 +344,7 @@ UI 稿仅描述界面形态，界面规则的 SSOT 仍在各模块 L2 技术设�
 1. 进入 **P1**：先建 `A-CORE-C-D-01_产品概述`（L1 根）与 SYS 底座设计 + 云接口契约（L2），各走 G1→G2。
 2. 各模块按 §6.3 三件套产出，严守 L1→L2→L3 顺序与 SSOT。
 3. 每里程碑声明承接的 REQ/CHAIN、门禁状态、NFR 达标（APC §11）。
-4. 1.0 EP 以 `A-CORE-X-L-06` 为发布切片入口；模块规则仍回到各模块 L1/L2/L3，不另立规则源。
+4. 1.0 EP 以 `X-CORE-X-L-06` 为发布切片入口；模块规则仍回到各模块 L1/L2/L3，不另立规则源。
 5. 本路线图随 P1/P2 暴露的真实依赖回写调整。
 6. UI 板块按 §9：先固化设计系统种子，其余线框/交互贴模块 G1/L2 随取随做；
    沿用参考稿处须逐条过 §9.3 架构对齐改写清单。
@@ -396,9 +383,9 @@ UI 稿仅描述界面形态，界面规则的 SSOT 仍在各模块 L2 技术设�
 | 2026-06-12 | v1.27 | 实现前置件续（AI 调用面 + 文档往返面）：A-AG-I-P-01 对话代理接口协议（chat 回合 4 含门禁不变量内建、工具回注 1、内联辅助 1 静默失败、上下文组装对接索引 WS/REF/AST/KB；X-SEQ-001 门禁前置固化为接口不变量、产出唯一经 de.generate_diff）；A-DOC-I-P-01 文档转换接口协议（编辑链 3 open/save/style_report、预览链 1 render_preview 双链分离、X-SEQ-004 二进制唯一入口）；至此核心 AI 链（AG 门禁→网关→产出→裁决→落盘）与文档往返（DOC↔ED↔WS）command 面完整；零新增注册项，ADUS 计数不变 |
 | 2026-06-12 | v1.28 | 实现前置件 I-P 全量收齐（剩余 8 份）：REF/CBT/AST/KB/TPL/PRV/ACCT/ENT 接口协议建成——REF（候选/锚校验/注入组装）、CBT（构建回合+接管双向回执）、AST（自动写入+供给，隔离）、KB（入库+本地检索硬边界）、TPL（模板+工作流委托 AG/CBT）、PRV（多格式预览只读+导出）、ACCT（会话段承接，令牌不经 command 回传）、ENT（invoke_model 门禁前置唯一通道+BYOK 零残留+门户跳转）；**13 个有 command 面的客户端模块 I-P 全部齐备（CORE/SYS 除外）**；全部零新增注册项，ADUS 计数不变（15/60/22/12/23），audit 发现项均为「无代码」预期空 |
 | 2026-06-12 | v1.29 | 补前端交互收口空白（回应 Q3）：A-SYS-M-D-01 新增 REQ-SYS-006（前端交互架构与一致性）；A-SYS-C-T-02 前端交互架构与流程总图建成（视图层 SSOT）——应用外壳两阶段（**欢迎页/主工作台**，投影 workspace 活动态）、界面分区→模块归属映射、四条核心流程总图（启动欢迎页/写作保存含冲突/对话→diff→裁决→落盘/docx 开编预览存）、跨模块界面协作点 5 项；注册约束 X-FORBID-007（前端状态投影、不另立权威，防与后端状态机漂移）；ADUS 约束 12→13；audit 发现项均为「无代码」预期空 |
-| 2026-06-12 | v1.30 | 进入 L3：A-CORE-X-L-02 总开发实施计划建成（程序级，与本路线图分工——L-01 排顺序/列文档，L-02 排实施/定验收）；P0–P5 逐阶段范围/前置/产出/可核验验收标准/门禁映射（对齐 APC §5 G1–G6、M0–M5）；横切验收 6 项（audit 硬阻断/@GOV 追溯/状态机矩阵/covers/前端投影/契约一致）；关键路径与风险 5 项；§6 待人类动作（逐模块宣布 G1/G2 解锁 G3、云端立项解锁 P5、挂起决策、NFR 标定）；纯计划不放注册块，ADUS 计数不变 |
+| 2026-06-12 | v1.30 | 进入 L3：X-CORE-X-L-02 总开发实施计划建成（程序级，与本路线图分工——L-01 排顺序/列文档，L-02 排实施/定验收）；P0–P5 逐阶段范围/前置/产出/可核验验收标准/门禁映射（对齐 APC §5 G1–G6、M0–M5）；横切验收 6 项（audit 硬阻断/@GOV 追溯/状态机矩阵/covers/前端投影/契约一致）；关键路径与风险 5 项；§6 待人类动作（逐模块宣布 G1/G2 解锁 G3、云端立项解锁 P5、挂起决策、NFR 标定）；纯计划不放注册块，ADUS 计数不变 |
 | 2026-06-12 | v1.31 | G2 闭合前债务分类盘点（回应人类「齐备≠闭合」）：A-CORE-X-R-01 门禁闭合债务分类台账建成——全模块 ~70 项 G2 后债务分 A/B/C（A ~52 实现期 G3 兜底 / B 6 设计缺口 / C ~12 待决策）；核心发现：B 类真缺口仅 4 项且全集中在 AG 模块跨模块对接（提示词组装/记忆写入触发/接管 AG 侧建模/跨文档产出边界），余 12 模块无 B 类；判定唯 AG 需补 4 项 + 回填 2 项留痕滞后后，13 客户端模块即具备 G2 闭合条件；纯报告不放注册块，ADUS 计数不变 |
-| 2026-06-12 | v1.32 | **人类宣布全部客户端模块 G1/G2 闭合，正式进入 G3 开发计划**：AG 4 项 B 类（提示词组装/记忆写入触发/接管 AG 侧建模/跨文档边界）经人类决定降级为 G3 强制承接（留痕 A-CORE-X-L-02 §1 + A-CORE-X-R-01 §7/§8），G4 实现前补齐（B-4 DE 复核）；其余 12 模块无 B 类直接闭合；ACCT/ENT 客户端侧闭合（C 类随云端立项解）；G3 首件 A-SYS-X-L-01 系统底座开发计划建成（5 条 Plan Item：IPC 信封/共享类型/workspace.db 迁移/会话门禁状态机/前端外壳含欢迎页，确立 Plan Item 结构）；纯计划不放注册块，ADUS 计数不变 |
+| 2026-06-12 | v1.32 | **人类宣布全部客户端模块 G1/G2 闭合，正式进入 G3 开发计划**：AG 4 项 B 类（提示词组装/记忆写入触发/接管 AG 侧建模/跨文档边界）经人类决定降级为 G3 强制承接（留痕 X-CORE-X-L-02 §1 + A-CORE-X-R-01 §7/§8），G4 实现前补齐（B-4 DE 复核）；其余 12 模块无 B 类直接闭合；ACCT/ENT 客户端侧闭合（C 类随云端立项解）；G3 首件 A-SYS-X-L-01 系统底座开发计划建成（5 条 Plan Item：IPC 信封/共享类型/workspace.db 迁移/会话门禁状态机/前端外壳含欢迎页，确立 Plan Item 结构）；纯计划不放注册块，ADUS 计数不变 |
 | 2026-06-12 | v1.33 | G3 续（P2 编码核心计划）：A-WS-X-L-01（5 PI：生命周期与 IO 边界/save 含外部变更冲突/diff 落盘/时间轴/控制态）、A-ED-X-L-01（5 PI：运行时与会话含 Conflicted/blockId/md·docx 统一模型/分页媒体/装饰层，承接 §11.1 已定选型）、A-DOC-X-L-01（3 PI：编辑链开存机/样式子集 ≥95% 回归/预览链）建成；各 PI 承接链路+规则+约束+状态机，明确文件范围/@GOV 落点/A 类债务/强制验收（状态机矩阵）；A 类债务正式落 Plan Item 接管；纯计划不放注册块，ADUS 计数不变 |
 | 2026-06-12 | v1.34 | G3 续（P3 对话编辑与 Agent 计划）：A-DE-X-L-01（3 PI：生成与载荷/终态机与裁决/过期与冲突，accept 唯一触发落盘不可逆，DE-04 审阅 UI C 类留扩展位）、A-AG-X-L-01（**含门禁例外**：§2bis 单列 4 项 B 类强制承接条目 B-1~B-4 先补设计后实现+人类授权+B-4 DE 复核；6 PI：回合机与门禁前置/工具/门禁通道/辅助/记忆对接/接管对接，门禁不可绕过 G4 强制核验）、A-REF-X-L-01（2 PI：触发解析/锚校验注入，无状态机豁免维持）建成；纯计划不放注册块，ADUS 计数不变 |
 | 2026-06-12 | v1.35 | G3 续（P4 上层能力计划，五件）：A-CBT-X-L-01（3 PI：构建回合机/产物 diff 化/接管对接，接管依赖 AG B-3）、A-AST-X-L-01（3 PI：存储隔离/自动写入机/注入供给，写入触发依赖 AG B-2）、A-KB-X-L-01（2 PI：入库/检索本地硬边界网络核验，无状态机豁免）、A-TPL-X-L-01（2 PI：模板实例化/工作流执行机）、A-PRV-X-L-01（2 PI：多格式预览只读/打印导出，无 Excel·PPT 编辑入口 G4 强制，无状态机豁免）建成；P4 与 AG 跨模块对接点（B-2 记忆写入、B-3 接管）在各计划标注依赖；纯计划不放注册块，ADUS 计数不变 |
@@ -427,4 +414,5 @@ UI 稿仅描述界面形态，界面规则的 SSOT 仍在各模块 L2 技术设�
 | 2026-06-22 | v1.58 | G4 续：AST-03 收尾（AST 全 3 闭合）+ ENT 补 BR-SYS-OBS-001——supply.rs（仅 active+workspace 隔离/类型分级优先 preference·style>其它>session_context/origin_turn 可溯源/空集不注入，QUERY BR-AST-DATA-002）；ent/gateway.rs 新增 cloud_error 统一云错误形状（认证/门禁/网关三类失败统一 码+消息+可重试+需重认证，DATA BR-SYS-OBS-001，submit_for_verdict 错误改经此）；3 covers；cargo test 84 passed、OWNER_MISSING 15→13。**客户端后端可验证规则全部落地 50/63**。剩 13：ED 6（TipTap 前端）/DOC 4（Pandoc·LibreOffice 外部工具）/PRV 2（前端预览+导出）属前端·外部工具阶段；BR-SYS-DATA-004（网关内容不留存）为云端 GW 服务端责任（云端独立 APC owner），客户端无可落 @GOV，OWNER_MISSING 属正确（详见 A-CORE-X-R-01 §C 类） |
 | 2026-06-24 | v1.59 | 实现期：DOC 双链 + docx 编辑全链落地（文档·设计·代码同步，移植旧版 binder-project 跑通链路）。后端：style_subset/convert(SM-DOC-01)/block_backfill + pandoc_runtime(docx↔md) + edit_chain(docx↔HTML：docx+styles+preserve-styles.lua+native_divs/spans / html→docx --reference-doc) + libreoffice_runtime(docx→PDF 预览，优化版 LO 内置打包)；命令 doc.open_for_edit/save_from_edit/create_draft（lib.rs）。前端：docService + Editor/edStore/edService docx HTML 载入保存 + FileTreeNode 路由 + PrvPanel「创建草稿进行编辑」+ 富文本扩展集（TextStyle/Color/TextAlign/FontFamily/FontSize/Underline/Table*/Image/Highlight/Sub·Superscript，解析样式子集为成熟文本块）。成熟流程：原生 docx→预览→建草稿(*.draft.docx)→HTML 编辑→存回 docx；草稿/生成 docx→直编辑。部署：scripts/deploy_lo.sh + bundle.resources（优化版 LO ~687M 减 30%，签名/公证 G6 阻断 BLOCK-REL-LO-001 A-CORE-X-R-01 §9）。文档同步：A-DOC-M-T-01 v1.2（§2.1 编辑链处理逻辑/§2.2 编辑流程草稿/§4.1 扩展↔子集映射/TERM-DOC-002 EditDraft）、A-DOC-I-P-01 v1.1~v1.3。集成测试 tests/core_chain.rs（AG→DE→WS→生命周期端到端）。covers 审计扩展扫描 src-tauri Rust 内联。验证：cargo test 114、tsc 0、vitest 63、build ✓。术语注册表 +TERM-DOC-002、规则链映射经 generate 刷新（规则 65/链路 22，DOC 规则链稳定无新增） |
 | 2026-07-04 | v1.60 | 术语统一清扫（承 2026-07-04 人类三轮裁决）：正文禁用别名替换——内联辅助→局部修改、自动补全→辅助续写、对话编辑→Diff Edit、Chat↔Build 接管→构建移交/回落、chat/chat-agent 回合→代理回合；文件名与变更记录历史行不改写 |
-| 2026-07-17 | v1.61 | 新增 1.0 Experience Preview 发布切片：完整 v1 IN/OUT 不变，全功能开发不暂停；§2.1 定义 1.0 EP 发布阻断项与非阻断项；§5 插入 M2.5 体验版里程碑；§6.2 登记 A-CORE-X-L-06；§10 后续动作明确 1.0 EP 只作为发布切片入口，不作为模块规则源 |
+| 2026-07-17 | v1.61 | 新增 1.0 Experience Preview 发布切片：完整 v1 IN/OUT 不变，全功能开发不暂停；§2.1 定义 1.0 EP 发布阻断项与非阻断项；§5 插入 M2.5 体验版里程碑；§6.2 登记 X-CORE-X-L-06；§10 后续动作明确 1.0 EP 只作为发布切片入口，不作为模块规则源 |
+| 2026-11-07 | v1.62 | 系统性文档治理：收口单一里程碑编排源；整合已陈旧的实施计划与进度台账，将 X-CORE-X-L-02~06 及 14 个模块历史开发计划归档至 docs/.archive/；更新 §2.1 与 §6.2 索引状态 |

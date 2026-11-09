@@ -3,7 +3,7 @@
 文档状态：A
 负责模块：CORE
 文档职责：三态模型（DiskState / LogicalState / DisplayState）跨模块权威定义——三态命名与正式中英文定义、每一态的唯一持有者与转换触发条件、单向数据流契约、术语映射表、审计发现 D2~D5 的决议与落地约束
-上游约束：A-CORE-C-P-01_APC.md（§6 状态机阈值）、A-SYS-C-T-01_系统总体架构.md（§2 分层、X-SEQ-002）、A-SYS-C-T-02_前端交互架构与流程总图.md（X-FORBID-007 前端投影）、A-ED-M-T-01_编辑器技术设计.md（ED-EDIT/ED-DECOR）、A-WS-M-T-01_工作台技术设计.md（WS-FS/WS-SAVE）、A-WS-M-T-02_工作区资源操作技术设计.md（WS-OPERATION）、A-DE-M-T-01_DiffEdit技术设计.md（DE-DIFF）、A-DE-M-S-01_DiffEdit状态机设计.md（SM-DE-01）、A-ED-M-S-01_编辑器状态机设计.md（SM-ED-01）、A-WS-M-S-01_工作台状态机设计.md（SM-WS-01/02）、A-WS-M-S-02_工作区资源操作状态机设计.md（SM-WS-04）、A-CORE-X-R-03_需求实现对齐审计与补全计划.md
+上游约束：A-CORE-C-P-01_APC.md（§6 状态机阈值）、A-SYS-C-T-01_系统总体架构.md（§2 分层、X-SEQ-002）、A-SYS-C-T-02_前端交互架构与流程总图.md（X-FORBID-007 前端投影）、A-ED-M-T-01_编辑器技术设计.md（ED-EDIT/ED-DECOR）、A-WS-M-T-01_工作台技术设计.md（WS-FS/WS-SAVE）、A-WS-M-T-02_工作区资源操作技术设计.md（WS-OPERATION）、A-DE-M-T-01_DiffEdit技术设计.md（DE-DIFF）、A-DE-M-S-01_DiffEdit状态机设计.md（SM-DE-01）、A-ED-M-S-01_编辑器状态机设计.md（SM-ED-01）、A-WS-M-S-01_工作台状态机设计.md（SM-WS-01/02）、A-WS-M-S-02_工作区资源操作状态机设计.md（SM-WS-04）、R-CORE-X-R-03_需求实现对齐审计与补全计划.md
 直接承接：三态全局规则 X-FORBID-008 经本文件定义，供下游 ALL 模块引用；TERM-CORE-001/002/003 术语供全模块 @GOV term_ref 引用；所有涉及"保存/脏态/缓存/渲染/装饰/落盘"的代码与设计文档以此文档为权威命名与约束源
 使用边界：本文是跨模块公共概念定义层（L2.5），定义三态契约与术语映射，不替代各模块 L2 状态机/规则细节（SM-* 内部转移仍归各 M-S，本文只标注每态归属）；不新增模块级业务规则；不定义具体 IPC payload 字段
 变更要求：三态任一态的持有者或转换触发条件变更须架构评审；TERM 一经被 term_ref 引用其 en 不可更改（ADU §3.0）

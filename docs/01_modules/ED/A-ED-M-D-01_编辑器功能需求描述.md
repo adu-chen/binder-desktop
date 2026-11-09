@@ -3,7 +3,7 @@
 文档状态：A
 负责模块：ED
 文档职责：ED 编辑器模块级功能需求描述——声明模块级 REQ-ED-*，承接 APC §4.1 ED 职责与 REQ-CORE-002/004/009/010/011/012/013/014/015，界定 HTML/Markdown/纯文本与 BDocx 处理副本的富文本编辑运行时 / block 模型与 blockId 定位 / 分页系统 / 图文媒体能力 / 编辑器装饰层（供 diff 预览）/ CreateDocumentBundle 目标会话 / WorkspaceOperation 对标签与内容 Diff 的影响 / Agent 只读会话事实
-上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-002/004/009/010/011/012/013/014/015）、A-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-WS-M-T-02_工作区资源操作技术设计.md、A-CORE-C-P-01_APC.md（§4.1 ED 职责、§9 离线边界）、A-SYS-C-T-01_系统总体架构.md、A-WS-M-T-01_工作台技术设计.md、ADU.md（§3.2 REQ 规范）
+上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-002/004/009/010/011/012/013/014/015）、R-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-WS-M-T-02_工作区资源操作技术设计.md、A-CORE-C-P-01_APC.md（§4.1 ED 职责、§9 离线边界）、A-SYS-C-T-01_系统总体架构.md、A-WS-M-T-01_工作台技术设计.md、ADU.md（§3.2 REQ 规范）
 直接承接：ED L2 技术设计（编辑器运行时选型 / block 模型与 blockId / 分页 / 媒体 / decoration 接口）经 REQ_MAP 映射 RULE/CHAIN/CONSTRAINT/TERM；decoration 层供 DE（diff 呈现/审阅）与 AG（局部修改）消费
 使用边界：本文是 L1 功能需求描述层，仅声明模块级 REQ-ED-*，**不定义技术规则**（RULE/CHAIN/CONSTRAINT/TERM/STATE_MACHINE 见 ED L2）；**代码不得直接映射 REQ**（ADU §3.2）；编辑器框架版本/扩展选型、blockId 生成策略、分页实现、decoration 接口归 ED L2；DOCX/Pandoc 转换归 DOC、diff 生成与终态归 DE、文件 I/O 归 WS、预览导出归 PRV
 变更要求：ED 职责或编辑运行时边界变更须先经 APC 授权再回写本文；REQ 增删按 ADU §3.2 req_id 规则（序号不复用，废弃改 superseded）
@@ -40,7 +40,7 @@ ED 是 Binder 写作产品的**富文本编辑运行时**（APC §4.1：TipTap�
 
 | # | 职责 | 锚定 |
 |---|---|---|
-| E-J1 | 富文本编辑运行时：Markdown、纯文本、HTML 与 BDocx 处理副本的富文本编辑（基于 TipTap）；原生 DOCX 不进入编辑会话 | APC §4.1、REQ-CORE-004/009 |
+| E-J1 | 富文本编辑运行时：Markdown、纯文本、HTML 与原生 DOCX 的高保真富文本直接编辑（基于 TipTap + Office Ribbon + 纯 Rust OOXML 外科手术修补） | APC §4.1、REQ-CORE-004/009 |
 | E-J2 | block 模型与稳定 blockId 定位（结构化内容锚，供 diff/引用/分页） | APC §4.1、REQ-CORE-002 |
 | E-J3 | 分页系统与布局（分页模式、光标与遮罩、打印友好呈现） | APC §4.1、REQ-CORE-004 |
 | E-J4 | 图文媒体能力（图片等媒体的插入、呈现与处理） | APC §4.1 |
@@ -67,12 +67,12 @@ ED 是 Binder 写作产品的**富文本编辑运行时**（APC §4.1：TipTap�
 - 编辑器装饰层（decoration）：为 DE 的 diff 受控预览/审阅、AG 的局部修改提供呈现承载面。
 - 未保存文档会话：新建提案预览成功后自动打开可编辑标签；未保存文档尚不属于 workspace 文件树。
 - Agent 只读会话事实：对所属 workspace/AgentSession 的受限任务投影真实编辑器会话，不提供写入能力。
-- 原生 DOCX 只读边界与 BDocx 编辑副本呈现：原生 DOCX 由 PRV 只读预览；其副本才转为 HTML 编辑模型，并以模拟 Word 分页呈现。
+- 原生 DOCX 原地直接编辑呈现：原生 DOCX 直接进入编辑器会话，经纯 Rust 原生 OOXML 引擎生成编辑 HTML 并以 Office Ribbon 工具栏及模拟 Word 分页呈现，保存时外科手术块修补直接写回原文件。
 - TXT↔Markdown 转换目标会话：转换成功后的目标副本进入未保存 LogicalState 与标签，来源不进入编辑或写回路径。
 - 可恢复删除前置与多既有文档逐项会话：删除不丢弃未保存内容；已确认目标清单内的各会话独立预览、失效、保存与呈现。
 
 **OUT（非 ED）**：
-- DOCX / Pandoc 格式转换——归 DOC；ED 承接转换后内容的编辑呈现。
+- DOCX 原生解析与外科手术修补——归 DOC（native_docx）；ED 承接转换后内容的编辑呈现与 Ribbon 交互。
 - diff 的生成、终态转移语义（accepted/rejected/expired）——归 DE；ED 仅提供 decoration 呈现面。
 - 文件读写、save 落盘、workspace 边界——归 WS（A-WS-M-T-01）；ED 经 WS 进行 I/O。
 - 代理编辑（编辑/构建双模式）回合、工具调用——归 AG；inline-assist/autocomplete 业务归属已确认归 AG（2026-06-11，§7 ED-05）。
@@ -116,12 +116,12 @@ ED 是 Binder 写作产品的**富文本编辑运行时**（APC §4.1：TipTap�
 
 <!-- REQ
 req_id: REQ-ED-001
-title: 富文本编辑运行时（Markdown/纯文本/HTML/BDocx 编辑副本）
+title: 富文本编辑运行时（Markdown/纯文本/HTML/原生 DOCX）
 owner_module: ED
 status: active
-summary: 提供基于 TipTap 的富文本编辑运行时，支持 workspace 内 Markdown、纯文本、HTML 与 BDocx 编辑副本按处理路径解析为结构化 LogicalState、以终态富文本呈现并进行内容与基础结构编辑，编辑能力离线可用；HTML/BDocx 的字符基础样式为 P0，颜色/突出显示、段落对齐/间距/缩进、字号与字体族为 P1 受控实现。原生 DOCX 只读，不建立编辑会话；落盘经 WS
-source_doc: APC §4.1、REQ-CORE-004、REQ-CORE-009
-acceptance: Markdown 的 H1-H6、强调、列表、引用、代码、链接、图片、表格、分隔线等受支持语法加载后以终态富文本呈现且源码标记不作为正文显示；未编辑 Markdown 不改写，编辑后保存保持支持子集语义等价，无法无损处理时不得静默保存；HTML 与 BDocx 编辑副本可加载为富文本并编辑，且均支持 P0 加粗/斜体/下划线/删除线，以及 P1 文字颜色/突出显示、段落左中右两端对齐、行距/段前后/首行与左右缩进、固定字号档位和字体族切换；所有 P0/P1 项均须在实现后以真实样例完成保存重开验证，未验证前不对外开放；纯文本（.txt 等）提供段落级结构内容编辑工具栏（引用/代码块/分隔线，内容可保存），文字级样式（字体/字号/颜色等）不展示（txt 保存为纯文本不持久化，ED-TXT-TOOLBAR-01）；原生 DOCX 不生成编辑器标签；离线编辑可用；save 经 WS 可靠落盘（A-WS-M-T-01）
+summary: 提供基于 TipTap 与 Office Ribbon 的富文本编辑运行时，支持 workspace 内 Markdown、纯文本、HTML 与原生 DOCX 解析为结构化 LogicalState、以终态富文本呈现并进行内容与高保真样式编辑，编辑能力离线可用；支持完整字符样式、颜色/底纹、段落对齐/间距/缩进、字号与字体族切换；保存经 WS 与 DOC 外科手术修补直接落盘
+source_doc: APC §4.1、REQ-CORE-004、REQ-CORE-009、DOCX-NATIVE-ENGINE-01
+acceptance: Markdown 的 H1-H6、强调、列表、引用、代码、链接、图片、表格、分隔线等受支持语法加载后以终态富文本呈现且源码标记不作为正文显示；未编辑 Markdown 不改写，编辑后保存保持支持子集语义等价，无法无损处理时不得静默保存；HTML 与原生 DOCX 可直接加载为富文本并编辑，支持加粗/斜体/下划线/删除线、文字颜色/高亮底纹、段落左中右两端对齐、行距/段前后/首行与左右缩进、固定字号档位和字体族切换；原生 DOCX 原地直接生成编辑器标签；离线编辑可用；save 经 WS 可靠落盘，原生 DOCX 以外科手术修补保障未修改块 100% 字节无损
 open_issues: Markdown 扩展仍为 Beta，具体兼容范围与非标准语法降级由 ED L2 及 fixtures 门禁锁定；docx 富文本编辑与 DOC 转换边界归 ED/DOC L2（ED-04）
 -->
 
@@ -164,7 +164,7 @@ title: 编辑器装饰层（供 diff 呈现与局部修改）
 owner_module: ED
 status: active
 summary: 提供编辑器装饰层（decoration），按 blockId 承载 diff 的受控预览、审阅与局部修改的可视呈现；已有 LogicalState 的预览成功后候选内容进入该 LogicalState，背景 pending 在打开目标文档时也必须以同一 payload 建立并进入 LogicalState，提案裁决归 DE，ED 不直接写 DiskState
-source_doc: REQ-CORE-002/010、A-CORE-X-D-02 §3/§4
+source_doc: REQ-CORE-002/010、R-CORE-X-D-02 §3/§4
 acceptance: decoration 可按 blockId 定位呈现 diff；成功预览准确投影到已有或 pending 打开后新建的 LogicalState 并显示绿色增量；卡片在预览/迁移后仍为 pending，显式接受不重复应用预览内容，保存有效 pending 预览会一并裁决为接受，拒绝只在基准有效时复原；基准推进后旧提案不得错位回滚或继续裁决
 open_issues: decoration 与 DE diff/AG inline-assist 的接口契约归 ED L2 + DE/AG 联合（ED-05）
 -->
@@ -219,7 +219,7 @@ title: CreateDocumentBundle 的编辑器会话
 owner_module: ED
 status: active
 summary: CreateDocumentBundle 的 DecisionRequest 确认且 WS 创建目标 DiskState 后，ED 自动打开真实目标标签；随后承载初始内容 Diff 的受控预览、LogicalState、继续手动或代理编辑与普通未保存提示。确认前不得出现目标标签
-source_doc: REQ-CORE-010、A-CORE-X-D-02 §3/§4、A-WS-M-T-02 §6
+source_doc: REQ-CORE-010、R-CORE-X-D-02 §3/§4、A-WS-M-T-02 §6
 acceptance: 确认后标签对应真实磁盘节点；初始内容投影后可继续编辑；三重基线有效的拒绝由 WS 删除目标后 ED 自动关闭标签，任一手动/代理编辑或磁盘变化使卡片失效且标签保留；显式保存写入既有目标，关闭脏标签仍提示未保存；创建或投影失败不显示幽灵标签
 open_issues: 无；详细顺序与补偿见 A-WS-M-T-02 / A-WS-M-S-02
 -->
@@ -230,7 +230,7 @@ title: Agent 可感知的编辑器会话事实
 owner_module: ED
 status: active
 summary: 为 Agent 1.0 的 P0 阅读、分析和提案提供受限编辑器会话事实：当前 workspace 内的活动文档、已打开标签、每个标签的格式/脏态/保存基准、任务所需的选区或焦点、当前 LogicalState 版本以及关联 Proposal 状态。ED 只提供真实会话投影，不把显示态或磁盘旧内容伪装成当前编辑内容
-source_doc: REQ-CORE-011、A-CORE-X-D-02 §3/§4、REQ-AG-009
+source_doc: REQ-CORE-011、R-CORE-X-D-02 §3/§4、REQ-AG-009
 acceptance: 用户在 A 文档产生未保存修改、切换至 B 后，Agent 仍可按任务读取 A 的 LogicalState、脏态和保存基准，且不会把 B 或 A 的 DiskState 混入；选区仅在任务需要时供给并带所属文档/锚；关联 Proposal 的 pending、冲突、失效与保存状态可被如实呈现；跨 workspace 或跨 AgentSession 不泄露标签、选区或未保存内容
 open_issues: 会话快照字段、刷新时机和跨模块事件归 ED/AG/SYS DESIGN Scope；本 L1 不定义 store、IPC 或序列化结构
 -->
@@ -241,7 +241,7 @@ title: 原生 DOCX 只读与 BDocx 编辑副本呈现
 owner_module: ED
 status: active
 summary: 原生 DOCX 只经 PRV 进入只读预览、读取和分析，不建立 ED 编辑会话。用户或 Agent 请求编辑时，新 BDocx 编辑副本按 CreateDocumentBundle 创建；资源确认并创建目标磁盘副本后，ED 以 HTML 编辑模型打开并投影初始内容 Diff，以模拟 Word 分页呈现，保存目标仍为新的 DOCX
-source_doc: REQ-CORE-004、A-CORE-X-D-02 §3/§4
+source_doc: REQ-CORE-004、R-CORE-X-D-02 §3/§4
 acceptance: 原生 DOCX 没有可编辑标签、样式/表格/图片写入工具或原地 save；副本资源确认创建后才出现可编辑标签，初始内容以普通 Diff 投影；副本编辑时呈现模拟 Word 分页，保存不改变原生 DOCX；初始 Diff 拒绝或失效遵循 CreateDocumentBundle 三重基线规则
 open_issues: 副本命名、来源关联、处理身份和 Pandoc/HTML/分页实现契约归 ED/DOC/WS DESIGN Scope；已确认样式操作的技术映射、能力开关与真实验证矩阵归 ED/DOC DESIGN Scope
 -->
@@ -252,7 +252,7 @@ title: WorkspaceOperation 执行前置与标签协调
 owner_module: ED
 status: active
 summary: WorkspaceOperationPlan 进入 DecisionRequest 时，ED 提供受影响打开标签、脏态、LogicalState 与有效内容 Diff 清单；删除、重命名或移动涉及脏标签时阻断执行。确认并成功修改 DiskState 后，ED 才按真实结果关闭标签或更新路径，并使相关内容 Diff 失效
-source_doc: REQ-CORE-012、A-CORE-X-D-02 §3/§4、A-WS-M-D-01（REQ-WS-008）
+source_doc: REQ-CORE-012、R-CORE-X-D-02 §3/§4、A-WS-M-D-01（REQ-WS-008）
 acceptance: 确认前标签路径不变；脏标签存在时资源操作不得执行；有效内容 Diff 作为确认影响展示但在确认前不失效；成功后标签路径/关闭状态与磁盘一致，受影响内容 Diff 以 resource_baseline_changed 失效；执行失败或补偿完成时标签按最终真实状态同步，不得显示暂定路径冒充磁盘结果
 open_issues: 无；事件与状态机见 A-WS-M-T-02 / A-WS-M-S-02
 -->
@@ -263,7 +263,7 @@ title: 最小格式转换目标副本的编辑器会话
 owner_module: ED
 status: active
 summary: TXT→Markdown、Markdown→TXT 的转换目标副本经 CreateDocumentBundle 确认并创建磁盘目标后，ED 自动打开标签并投影转换结果初始内容 Diff；来源文档不被改写或关闭。目标标签清晰呈现输入/输出格式、目标路径和 Markdown→TXT 的有损提示
-source_doc: REQ-CORE-013、A-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-006）、A-DOC-M-D-01（REQ-DOC-006）
+source_doc: REQ-CORE-013、R-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-006）、A-DOC-M-D-01（REQ-DOC-006）
 acceptance: 确认或资源创建失败时不出现目标标签；资源创建后目标立即是已存在的磁盘节点，初始内容 Diff 接受不再次创建文件，保存写入既有目标；Markdown→TXT 的有损边界可见；目标手动或后续代理编辑使旧卡失效但目标标签/LogicalState 保留；HTML、通用 DOCX、批量或原地转换不产生本会话
 open_issues: 转换目标的标签标识、格式/路径/损失提示、来源快照呈现、提案失效事件与保存失败同步归 ED/DE/DOC/WS/AG/SYS DESIGN Scope；本 L1 不定义 UI、状态字段或接口
 -->
@@ -274,7 +274,7 @@ title: 删除/恢复前置裁决与受影响标签处理
 owner_module: ED
 status: active
 summary: 对已保存文件/文件夹删除或恢复，ED 在 WorkspaceOperationPlan 决策前提供受影响标签事实；任一受影响会话有未保存内容即阻断删除/重命名/移动。DecisionRequest 确认并由 WS 成功修改 DiskState 后，ED 按真实磁盘结果关闭、重建或更新标签
-source_doc: REQ-CORE-014、A-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-007）
+source_doc: REQ-CORE-014、R-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-007）
 acceptance: 确认前不关闭标签、不丢内容；任何脏会话未决时不得执行；成功删除后标签、路径和可编辑性不伪装目标仍存在，成功恢复后按真实资源重建会话；恢复冲突不自动覆盖；执行失败或补偿后标签严格同步最终磁盘状态；CreateDocumentBundle 初始 Diff 的安全拒绝继续按 REQ-ED-010
 open_issues: 无；受影响标签和事件契约见 A-WS-M-T-02 / A-WS-M-S-02
 -->
@@ -285,7 +285,7 @@ title: 多个既有文档的独立编辑器会话
 owner_module: ED
 status: active
 summary: 对已确认并冻结的多既有文档目标清单，ED 为每个已打开目标独立承载 LogicalState、受控预览、绿色差异、脏态、卡片失效和显式保存结果；ED 不因一个目标冲突、外部变化、结构变化或删除而改写、关闭或阻断其他目标会话。背景目标打开后仍按其自身三分流迁移为 LogicalState 预览
-source_doc: REQ-CORE-015、A-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-008）
+source_doc: REQ-CORE-015、R-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-008）
 acceptance: 编辑器只为确认冻结清单中的可编辑目标显示多文档写入预览；每个目标的绿增、脏态、保存基准、Proposal 终态与失败提示可独立识别；任一目标失效仅禁用该目标卡，不静默跳过、回滚或污染其他目标；不提供跨文档一键接受、一键保存或共同事务呈现；原生 DOCX 与删除/文件树整理/格式转换混合操作不进入本会话
 open_issues: 多目标标签/卡片关联、并发预览与排序、背景目标迁移、逐项保存回执、独立失败/恢复和跨模块事件归 ED/DE/AG/WS/REF/SYS DESIGN Scope；本 L1 不定义 UI、状态字段、批处理或事务接口
 -->
@@ -372,3 +372,4 @@ G1 具备闭合条件。晋级由人类宣布（APC §2，AI 不得自行宣布�
 | 2026-08-14 | v1.17 | AG-1.0-R4-CONVERSION-REQUIREMENTS-01：新增 REQ-ED-014；TXT→Markdown、Markdown→TXT 的目标副本预览成功后打开未保存标签，接受不写盘、目标继续编辑使旧卡失效；Markdown→TXT 的有损提示可见，HTML 与通用 DOCX 转换不进入会话。 |
 | 2026-08-14 | v1.18 | AG-1.0-R4-DELETE-MULTIDOC-REQUIREMENTS-01：新增 REQ-ED-015/016；删除保存前保留并逐项解决受影响脏会话，删除/恢复后标签不伪装磁盘状态；多个既有文档只在确认冻结目标清单后逐项承载独立 LogicalState、预览、失效和保存，不提供批量裁决或事务。 |
 | 2026-08-21 | v1.19 | 工作区资源操作基线重构：REQ-ED-010/012/013/014/015 对齐 CreateDocumentBundle、DecisionRequest 前置裁决、脏标签阻断、执行后真实标签同步与内容 Diff 失效。 |
+| 2026-11-07 | v1.20 | DOCX-NATIVE-ENGINE-01：E-J1 与 REQ-ED-001 全面升级原生 DOCX 原地直接高保真编辑；废除 BDocx 降级副本限制，确立纯 Rust OOXML 引擎外科手术块修补与 Office Ribbon 工具栏。 |

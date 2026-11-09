@@ -1,8 +1,8 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 
 /**
- * PRV Service（X-SEQ-002）：只读预览经 prv.preview 触达 DOC 预览链（LibreOffice → PDF 字节）。
- * 字节回传 → 前端组 blob URL 呈现；只读无编辑（PRV 硬边界，A-PRV-M-T-01）。
+ * PRV Service（X-SEQ-002）：只读预览经 prv.media_src 直出或 prv.preview 触达原生资产预览。
+ * 前端原生引擎呈现（DocxPreview/PptxPreview/TablePreview），只读无编辑（PRV 硬边界，A-PRV-M-T-01）。
  */
 
 interface CommandResponse<T> {

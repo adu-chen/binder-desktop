@@ -33,10 +33,9 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 | `doc.save_from_edit` | DocRef、编辑模型（规范相对图片引用的 HTML）、加载基线（必填）、override（默认 false） | 新基线哈希（docx 字节内容哈希，IPC 十进制字符串）+ 新 baseline 媒体显示授权 | `DOC_BASELINE_REQUIRED`；convert_failed（→SaveError，原文件不变）；`DOC_IMAGE_RESOURCE_INVALID/MISSING`；`DOC_IMAGE_ROUNDTRIP_LOSS`（图片数量、嵌入媒体内容/顺序或 `wp:extent` 不一致）；**WS_SAVE_CONFLICT**（磁盘≠基线且未 override，原文件不变） | SM-DOC-01 SaveConverting；BR-DOC-DATA-002；BR-DOC-STATE-001；BR-WS-OBS-001 |
 | `doc.get_style_report` | DocRef（b-docx） | 独立取得同一转换逻辑的五档报告：实际命中特性、已实测保证/必需待扩展/尽力/模板继承/不处理、颜色/单元格底纹/图片实例/资源/尺寸检测与恢复计数及风险告知 | `DOC_EDIT_COLOR_PROCESS_FAIL`；`DOC_EDIT_CELL_SHADING_PROCESS_FAIL`；`DOC_IMAGE_OOXML_INVALID`；转换依赖错误 | TERM-DOC-001 StyleSubset；TERM-DOC-005 TableCellShading；用户可知 |
 
-> md 不经 DOC（编辑模型原生格式，ED 直载）；docx 往返中 blockId 经 data-block-id 兜底注入与
-> 尽力保留（往返保留度实现期实测，DOC-02，不达走重建锚降级）。
-> 保存时 HTML 的 `data-binder-cell-shading` / `background-color` 仅接受不透明 `#RRGGBB`，由 DOC
-> 适配器物化为 `<w:shd w:val="clear" w:fill="RRGGBB"/>`；重开时仅恢复显式纯色填充。主题、渐变、
+> md 不经 DOC（编辑模型原生格式，ED 直载）；docx 往返中 blockId 经 data-block-id 与 data-docx-index 注入，在 native_docx 原生手术式 Patch 引擎下未改动块 100% 字节级无损保留。
+> 保存时 HTML 的 `data-binder-cell-shading` / `background-color` 接受不透明 `#RRGGBB` 与基于主题色的映射，由 DOC
+> 适配器物化为 `<w:shd w:val="clear" w:fill="RRGGBB"/>`；重开时恢复显式纯色与 `w:themeFill` 主题色填充。渐变、
 > 图案与嵌套表格不进入已实测保证集，命中时计入 `cell_shading_recovery.unrecovered_cells`。
 > 图片 HTML 以相对 `src` + `data-binder-media-src` 为稳定身份；`asset://` 仅是 ED 显示投影，不得进入
 > 保存输入。`style_report.image_recovery` 分别报告来源图片实例、嵌入资源与显式尺寸的 detected /
@@ -107,3 +106,4 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 | 2026-07-29 | v1.14 | BDOCX-IMAGE-COMPOSITE-IMPORT-01：新增 `doc.import_project_image`，锁定受控根复用/原子复制、格式 magic、大小、SHA-256、去重、源文件保护和 baseline 媒体物化。 |
 | 2026-11-06 | v1.15 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖，PRV 预览收敛至前端原生（DOCX/PPTX）与 Rust calamine 表格，导出 PDF 收敛至打印，声明旧版 .doc/.ppt 不支持。 |
 | 2026-07-30 | v1.15 | BDOCX-IMAGE-COMPOSITE-IMPORT-01 人工入口闭合：`doc.import_project_image` 同时接受系统绝对路径、项目文件树规范相对路径或剪贴板 PNG/JPEG data URL；所有来源统一做大小、magic、哈希、去重和原子复制。 |
+| 2026-11-07 | v1.16 | DOCX-NATIVE-ENGINE-01：`doc.open_for_edit` 与 `doc.save_from_edit` 全面接入纯 Rust native_docx 原生 OOXML 手术式 Patch 引擎；闭合 blockId 往返保留（未改动块 100% 字节级无损保留）；支持单元格主题底纹（w:themeFill）与字符高亮底色双向往返。 |

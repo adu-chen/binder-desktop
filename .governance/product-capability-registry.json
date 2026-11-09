@@ -131,11 +131,11 @@
           "terms": ["TERM-DOC-002", "TERM-DOC-003", "TERM-DOC-001"],
           "acceptance": [
             "编辑草稿可加载为富文本并保存回 DOCX",
-            "支持文字颜色、单元格底纹及受控图片基础往返",
-            "浮动布局、任意 OOXML 和高级样式不在保证集"
+            "纯 Rust 原生 OOXML 引擎支持标题、文字字号/字体/颜色/高亮底纹、段落对齐/行距/段间距/首行缩进/底边框、基础与合并表格、单元格底纹（含主题色）及受控图片往返",
+            "未修改块与非正文 OOXML 部件（headers/footers/sectPr/styles/numbering 等）手术式 Patch 字节级保留"
           ],
           "evidence": {
-            "tests": ["src-tauri/src/doc/edit_chain.rs", "src/services/edRuntime.test.ts"],
+            "tests": ["src-tauri/src/doc/native_docx.rs", "src-tauri/src/doc/edit_chain.rs", "src/services/edRuntime.test.ts"],
             "validations": ["VAL-CORE-EDIT-DIFF-SAVE"]
           },
           "state": {
@@ -634,7 +634,7 @@
           "actor": "user",
           "formats": ["markdown", "html", "bdocx"],
           "operation": "highlight_as_text_background",
-          "support": "partial",
+          "support": "supported",
           "side_effect": false,
           "internal_source": "ED-HIGHLIGHT-BACKGROUND-01",
           "requirements": [],
@@ -642,16 +642,16 @@
           "terms": ["TERM-ED-001"],
           "acceptance": [
             "高亮收敛为文字背景（与文字颜色同款取色器），移除五色预设与清除独立入口（ED-HIGHLIGHT-BACKGROUND-01）",
-            "BDocx 明确不支持，禁用或明确提示而非静默失败"
+            "BDocx 原生支持标准 16 色荧光高亮与任意 RGB 字符底纹双向无损往返（DOCX-NATIVE-ENGINE-01）"
           ],
           "evidence": {
-            "tests": ["src/components/ed/EditorControls.test.tsx"],
+            "tests": ["src/components/ed/EditorControls.test.tsx", "src/components/ed/extensions/EditorExtensions.test.ts", "src-tauri/src/doc/native_docx.rs"],
             "validations": []
           },
           "state": {
             "definition": "confirmed",
             "delivery": "implemented",
-            "automation": "partial",
+            "automation": "passed",
             "system_validation": "pending",
             "release": "not_ready"
           }

@@ -3,9 +3,9 @@ import { wsStore } from "../store/wsStore";
 
 /**
  * DOC 编辑链 Service（X-SEQ-002 / A-DOC-I-P-01 §2）：docx 打开/保存经 DOC 编辑链 command。
- * 与预览链（prvService）完全分离（BR-DOC-DATA-001）：编辑链 Pandoc（docx↔HTML，保留样式子集），
- * 预览链 LibreOffice（docx→PDF 只读）。docx 编辑模型为 **HTML**（TipTap 原生），非 markdown——
- * markdown 丢失样式子集「部分支持」层（颜色/字体/字号），故编辑链产出 HTML。
+ * 与预览链（prvService）完全分离（BR-DOC-DATA-001）：编辑链采用纯 Rust 原生 OOXML 引擎（native_docx，
+ * docx↔HTML，保留高保真样式子集与手术式块级 Patch），预览链走前端原生 DocxPreview 只读分页渲染。
+ * docx 编辑模型为 **HTML**（TipTap 原生），非 markdown——以完整承载富文本排版、颜色与底纹样式。
  */
 
 interface CommandResponse<T> {

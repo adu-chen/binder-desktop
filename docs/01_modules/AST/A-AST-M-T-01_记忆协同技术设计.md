@@ -108,7 +108,7 @@ A-SYS-I-P-01（X-SHARED-001，参照 RefInjection 模式另立 MemoryInjection �
 
 ### 4.1 显式记忆选择契约与 1.0 不自动写入边界（2026-08-14 D3 登记）
 
-承接 R5-C（A-CORE-X-D-02 §4.6）与 BR-SYS-DATA-007（D1）：项目长期记忆是用户管理的 workspace 本地
+承接 R5-C（R-CORE-X-D-02 §4.6）与 BR-SYS-DATA-007（D1）：项目长期记忆是用户管理的 workspace 本地
 资产，Agent 1.0 **只允许用户显式选择的条目进入当前回合**（MemorySelectionRef）：
 
 | 契约项 | 1.0 语义 | 承接 |

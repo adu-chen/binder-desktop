@@ -3,9 +3,9 @@
 文档状态：A
 负责模块：CORE
 文档职责：G2 闭合前债务分类盘点台账（程序级报告）——把全部模块 G2 后未决项分 A/B/C 三类，识别真设计缺口（B 类）作为各模块 G2 闭合的前置，A 类转 G3 Plan Item、C 类挂起；为人类逐模块宣布晋级提供依据
-上游约束：A-CORE-C-P-01_APC.md（§5 G1–G4 门禁完成标准、显式延期合法性）、A-CORE-X-L-02_总开发实施计划.md（A/B/C 判据来源）、各模块 L2/I-P 债务声明、各 M-D §7 G1 暴露清单
+上游约束：A-CORE-C-P-01_APC.md（§5 G1–G4 门禁完成标准、显式延期合法性）、X-CORE-X-L-02_总开发实施计划.md（A/B/C 判据来源）、各模块 L2/I-P 债务声明、各 M-D §7 G1 暴露清单
 直接承接：B 类缺口补齐后各模块宣布 G2 闭合；A 类项写入各模块 G3 Plan Item 承接清单；C 类项挂起到人类/云端决策
-使用边界：本文是盘点报告（程序级 L4），**不定义 RULE/CHAIN/MODULE/TERM/CONSTRAINT，不承接 REQ_MAP，代码不得追溯本文**；分类判据引用 A-CORE-X-L-02，不另立标准；晋级由人类宣布（APC §2）
+使用边界：本文是盘点报告（程序级 L4），**不定义 RULE/CHAIN/MODULE/TERM/CONSTRAINT，不承接 REQ_MAP，代码不得追溯本文**；分类判据引用 X-CORE-X-L-02，不另立标准；晋级由人类宣布（APC §2）
 变更要求：B 类补齐后更新本表状态；盘点为时点快照（2026-06-12），后续债务变动追加而非覆盖
 治理成熟度：draft
 ---
@@ -21,7 +21,7 @@
 **门禁原则**（APC §5）：闭合标准不是"零未决"，而是"无未经显式处理的未决"——**显式延期是合法
 闭合手段**。故盘点的关键不是消灭未决，而是确保每项被正确分类。
 
-## §2 分类判据（承 A-CORE-X-L-02 §3）
+## §2 分类判据（承 X-CORE-X-L-02 §3）
 
 | 类 | 定义 | 处置 | 阻断 G2 闭合? |
 |---|---|---|---|
@@ -120,7 +120,7 @@
 | 参数阈值 | 节流窗口、循环上限、超时时长、相关性权重、保留期 | G3 Plan Item，G5 标定 |
 | 并发/调度 | 多会话/多 docx/多 diff 并发隔离、嵌套取消传播 | 实现期运行时调度 |
 | 序列化 | payload_ref/before_snapshot 编码、报文格式、ID 算法 | 实现期，错误码总表 SYS 补遗 |
-| 实测验证 | docx 往返 blockId 保留度(DOC-02)、Excel/PPT 保真度 | G4 实测，不达走已定降级 |
+| 实测验证 | docx 往返 blockId 保留度(DOC-02，已由 DOCX-NATIVE-ENGINE-01 闭合：原生 OOXML 手术式 Patch 引擎使未改动块 100% 字节级保留)、Excel/PPT 保真度 | 原生引擎已闭合 DOC-02；Excel/PPT 前端原生与 calamine 承接 |
 | NFR | 全部量化指标（延迟/吞吐/恢复/性能预算） | G5 统一标定 |
 | UI 控件级 | confirmDiscard 形态、装饰呈现 schema、分页光标遮罩、界面布局 | 贴各模块 G4 just-in-time（A-SYS-C-T-02 §9） |
 | 豁免复核 | REF/KB/PRV 状态机豁免的失效触发条件复核 | 各模块 G2 末/实现期复核 |
@@ -139,7 +139,7 @@
 **核心结论**：G2 闭合的唯一实质障碍曾是 **AG 模块的 4 项跨模块对接缺口**（提示词组装、记忆写入
 触发、接管 AG 侧建模、跨文档产出边界）。**人类于 2026-06-12 决定不在 G2 前补，宣布全部客户端
 模块 G2 闭合、进入 G3，AG 4 项降级为 G3 强制承接**（写入 AG Plan Item、G4 实现前补齐并经 DE
-复核 B-4）。此为人类承担的门禁例外，已留痕于本台账与 A-CORE-X-L-02。
+复核 B-4）。此为人类承担的门禁例外，已留痕于本台账与 X-CORE-X-L-02。
 
 ## §8 待办登记（仅记录，补与否由人类逐项授权——不自动执行）
 
@@ -264,7 +264,7 @@ BR-SYS-DATA-004（云端，§5 C 类）。~~BR-ED-DATA-003~~ 已于 2026-07-02 �
 | 2026-06-12 | v1.1 | AG 4 项 B 类已补齐（人类授权，门禁例外闭合）：B-1 提示词组装架构（A-AG-M-T-01 §5.1 + BR-AG-DATA-002）/ B-2 记忆写入触发（§5.2 + BR-AG-STATE-004 + 总图 §5 转移登记）/ B-3 接管 AG 侧建模（SM-AG-01 takeover/fallbackIn/HandedOver + 总图 §5）/ B-4 跨文档产出边界（§3 + BR-AG-DATA-003，DE 协同校验落 PI-DE-01）；新增 3 规则已 generate 注册（60→63），AG 计划 §2bis 状态改「已补齐」；AG 全部 PI 的 G4 阻挡解除（B-5/B-6 留痕滞后仍登记未补） |
 | 2026-06-22 | v1.2 | 新增 §9 发布期阻断标记：BLOCK-REL-LO-001 内置 LibreOffice 预览链必须打包在应用内（不调用设备本地 LO）——阻断点 deploy 前置 + 打包路径核对 + 签名/公证，G6 打包不得绕过、不得静默降级到系统 LO；运行时与部署设施已就位，签名/公证 + CI 前置校验待 G6 落实 |
 | 2026-06-26 | v1.3 | 新增 §10 前端治理可追溯闭合（PI-FE-30）：为已实现的 BR-ED-STATE-003/BR-ED-DATA-002/BR-PRV-DATA-001 补 @GOV owner、为该 3 项 + BR-PRV-DATA-002 补 covers（referenced 58→64、covered 57→62）；BR-ED-DATA-003 分页未实现，如实登记延后（承 §6 A 类分页 Plan Item，待人类决策），audit OWNER_MISSING/uncovered 属预期 |
-| 2026-07-02 | v1.4 | §10 回填（G-7，人类授权执行 A-CORE-X-R-03 §7 补全计划）：BR-ED-DATA-003 已实现闭合——分页呈现层（块边界分页缝 Decoration，纯呈现不产脏态）+ docx 图文呈现（asset 协议逐文件授权 + 相对 src 改写），2 @GOV owner + covers，audit 清零；剩余 failed 项更新为 BR-AG-DATA-004/005 与 BR-SYS-DATA-004 |
+| 2026-07-02 | v1.4 | §10 回填（G-7，人类授权执行 R-CORE-X-R-03 §7 补全计划）：BR-ED-DATA-003 已实现闭合——分页呈现层（块边界分页缝 Decoration，纯呈现不产脏态）+ docx 图文呈现（asset 协议逐文件授权 + 相对 src 改写），2 @GOV owner + covers，audit 清零；剩余 failed 项更新为 BR-AG-DATA-004/005 与 BR-SYS-DATA-004 |
 | 2026-07-03 | v1.5 | §9 BLOCK-REL-LO-001 构建配方补充：Binder VCL 字体回退源码补丁（环境变量门控，运行时已激活）为优化版 LO 必备组成，重建须移植否则字体随机匹配回归 |
 | 2026-07-03 | v1.6 | §9 追加字形级回退债务候审登记（复测分流）：GlyphFallback 不在 family 级补丁范围，若激活后复测仍随机则需 LO 二次改造+重建，按人类指示挂起为债务；运行时加 soffice 命中/激活日志辅助分流 |
 | 2026-07-03 | v1.7 | 字形级回退债务转正（复测实证：内置 LO 命中+激活确认仍随机）：pptx 字体随机根因锁定为 GlyphFallback，按人类指示停止优化挂起，附专项修复方案指引（salgdi.cxx FindFontSubstitute 改造+重建） |
@@ -274,3 +274,4 @@ BR-SYS-DATA-004（云端，§5 C 类）。~~BR-ED-DATA-003~~ 已于 2026-07-02 �
 | 2026-07-21 | v2.1 | DOC-LO-RELIABILITY-FONT-PLAN-01：新增 DOC-PLAT-001，登记 macOS 最低版本、arm64/x86_64 资源与发布矩阵债务；人类决定暂不处理，不得以设备本地工具替代。 |
 | 2026-07-22 | v2.2 | BLOCK-REL-LO-001 状态校正：当前 25.8.7.3 为官方稳定验证产物，历史 BINDER_FORCE_DEFAULT_FONTS/自定义补丁不得视为当前已实现能力；人类确认继续 LO 源码融合，新增 Font Trace 先行与无 GUI可行性停止门。 |
 | 2026-11-06 | v2.3 | DOC-PRV-LO-REMOVAL-01：BLOCK-REL-LO-001 状态终结为「已闭合/原生替代终结」；全线切除 LibreOffice 依赖并物理删除受控 app，全面改由前端原生预览与系统打印承接；DOC-PLAT-001 纯化为仅关注 Pandoc。 |
+| 2026-11-07 | v2.4 | DOCX-NATIVE-ENGINE-01：DOC-02 债务终结——纯 Rust 原生 OOXML 手术式 Patch 引擎闭环，未修改块 100% 字节级无损保留，BlockIdExtension/TableIdExtension 注入 data-docx-index/protected 消除属性丢失；DOC-04 样式子集由 native_docx StyleReport 报告承接；字符背景高亮与字符底纹双轨保真。 |

@@ -3,7 +3,7 @@
 文档状态：A
 负责模块：CORE
 文档职责：Agent 1.0 唯一验证卡与证据状态入口——把冻结需求、设计、状态机和实施工作包映射为可复核的自动化与真实系统证据
-上游约束：A-CORE-X-D-02、A-AG-M-D-01、A-AG-M-T-01、A-AG-M-T-02、A-AG-M-S-01、A-AG-I-P-01、A-SYS-I-P-01、A-DE-M-T-01/A-DE-M-S-01/A-DE-I-P-01、A-ED-M-T-01/A-ED-M-S-01/A-ED-I-P-01、A-WS-M-T-02/A-WS-M-S-02/A-WS-I-P-01
+上游约束：R-CORE-X-D-02、A-AG-M-D-01、A-AG-M-T-01、A-AG-M-T-02、A-AG-M-S-01、A-AG-I-P-01、A-SYS-I-P-01、A-DE-M-T-01/A-DE-M-S-01/A-DE-I-P-01、A-ED-M-T-01/A-ED-M-S-01/A-ED-I-P-01、A-WS-M-T-02/A-WS-M-S-02/A-WS-I-P-01
 直接承接：A-AG-X-L-04、WP-AG10-01～09 IMPLEMENTATION Scope、G5 系统验证、产品能力 system_validation 回填
 使用边界：卡状态只能由对应提交的实际 Runtime Report 与可复核证据推进；历史实现、旧测试数量、代码存在、计划完成或单层 mock 均不能提升当前状态；本文不新增产品需求、规则、术语或状态机
 变更要求：冻结语义、状态机、协议或证据门禁变化时必须回写；未实际执行不得写 PASS

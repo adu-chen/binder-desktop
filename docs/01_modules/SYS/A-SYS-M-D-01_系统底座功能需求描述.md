@@ -113,7 +113,7 @@ title: 跨模块共享数据结构与持久化 schema 基线
 owner_module: SYS
 status: active
 summary: 定义跨模块传递的共享实体/类型与 workspace.db 持久化 schema 基线及迁移契约框架，支撑内容提案、LogicalState、WorkspaceOperationPlan、WorkspaceOperationEntry、CreateDocumentBundle、统一 WorkspaceTimeline、AgentTurn、编辑器会话事实和引用快照等跨模块协作
-source_doc: REQ-CORE-001/002/007/010/011/012/014、APC §4.1、§9、A-CORE-X-D-02 §3/§4、A-WS-M-T-02
+source_doc: REQ-CORE-001/002/007/010/011/012/014、APC §4.1、§9、R-CORE-X-D-02 §3/§4、A-WS-M-T-02
 acceptance: 跨模块共享类型有单一契约来源；LogicalState、ProposalState、WorkspaceOperationPlan/Entry、CreateDocumentBundle、AgentTurn/IntentResult/CapabilityGrant、编辑器会话事实与引用快照职责可追溯；内容 Diff 与资源操作状态不得混用；workspace.db schema 有版本化迁移契约；重启后未完成资源操作进入 Interrupted 且不自动执行，partial_failed 收据和 WorkspaceTimeline 恢复载荷可取回
 open_issues: 具体字段、表结构、可恢复范围与 WS/AG/DE/ED/REF 协作确定，归 A-SYS-I-P-01 + 各 owner G2
 -->
@@ -124,7 +124,7 @@ title: 状态机总图与注册
 owner_module: SYS
 status: active
 summary: 提供 APC §6 核心链状态机的总图框架与注册入口，汇总跨模块转移契约；须覆盖 AgentTurn、内容 Diff 预览/裁决/失效、WorkspaceOperation 前置裁决/重新核验/磁盘执行/补偿、CreateDocumentBundle 及显式保存链路，具体状态机由各 owner 模块在其 M-S 定义
-source_doc: REQ-CORE-002/003/010、APC §6、A-CORE-X-D-02 §3/§4
+source_doc: REQ-CORE-002/003/010、APC §6、R-CORE-X-D-02 §3/§4
 acceptance: 核心链状态机可在总图注册并可追溯 owner；内容 Diff 预览、基准推进失效、裁决与显式保存，以及 WorkspaceOperation 前置裁决、dirty 阻断、fail-fast 补偿、Interrupted 恢复和 CreateDocumentBundle 安全拒绝均有跨模块契约登记；未注册状态机的状态化链路被阻断进入实现
 open_issues: 总图清单完整枚举依赖各模块 G2 暴露真实链路，SYS 提供框架并随后回填
 -->
@@ -179,7 +179,7 @@ title: Agent 文档生命周期共享契约
 owner_module: SYS
 status: active
 summary: 为 Agent 文档协作定义共享边界：提案的基准身份、LogicalState 与 DiskState 的分离、未保存文档元数据、AgentTurn 关联、引用快照、提案失效与显式保存的跨模块事件。实现 owner 仍分别是 AG/DE/ED/WS/REF，SYS 只定义可互操作的契约和总图登记入口
-source_doc: REQ-CORE-002/010、A-CORE-X-D-02 §3/§4
+source_doc: REQ-CORE-002/010、R-CORE-X-D-02 §3/§4
 acceptance: 跨模块传递必须明确区分三条 Diff 分流：已有 LogicalState 时 pending 直接预览、显式接受只改变卡片生命周期，而保存有效 pending 预览会同时裁决并写盘；无 LogicalState 时 pending 只临时挂载、接受才原子写盘；pending 期间打开目标文档时迁移为已有 LogicalState 分流并保留绿色增量。未保存文档默认不泄露给无关联会话；每个跨模块事件可追溯到 AgentTurn 或用户操作
 open_issues: 结构字段、状态枚举、持久化/异常退出策略和 privacy 规则归 SYS 与 AG/DE/ED/WS/REF G2 联合定义
 -->
@@ -201,7 +201,7 @@ title: Agent 运行时共享身份、事件与恢复隔离
 owner_module: SYS
 status: active
 summary: 为 Agent 1.0 声明模型主导、运行时受控的跨模块边界：模型维护可更新 IntentResult、选择工具并依据证据调整路线；运行时维护唯一 Runtime Profile、AgentTurn/AgentSession 身份、事实快照、动态 CapabilityGrant、Gate、预算、副作用、取消与终态。AgentTurn 的 append-only 事件是状态事实源，界面、TaskRun/TaskPlan、ProjectReport 与恢复状态均由事件和工具证据投影。仅 `agent-edit-1.0` 可启动；未知或缺失 profile 在 Gate、provider、工具与 Proposal 前失败关闭；AgentSession 是展示、持久化和恢复隔离边界
-source_doc: REQ-CORE-016、REQ-AG-007、A-CORE-X-D-02 §3/§4
+source_doc: REQ-CORE-016、REQ-AG-007、R-CORE-X-D-02 §3/§4
 acceptance: 共享契约可区分 profile、workspace、AgentSession、AgentTurn、可更新意图、目标候选、副作用、所需上下文、歧义、确认点、CapabilityGrant、工具证据、结构化事件与终态原因；IntentResult 不得包含或等价承载允许工具，任一工具调用都按当时 profile/注册/目标/格式/动态能力/DecisionRequest/Gate/预算/终态重新校验；缺失/未知 profile 不产生 Gate/provider/工具/Proposal 事件；澄清不是完成，取消可从任一活动阶段进入终态，首个终态后迟到事件/工具无副作用；跨 workspace/AgentSession 不串消息、任务事件、工具卡、Diff、引用、未保存上下文或本地事实历史；投影可重建且不包含模型内部推理，恢复不伪造成功或自动续跑
 open_issues: Runtime Profile 兼容迁移、状态机枚举和终态锁存、共享字段/事件形状、IPC、数据库 schema、会话管理、历史容量、异常恢复、脱敏 Trace 与跨模块投影归 SYS/AG DESIGN Scope；本 L1 不定义协议或实现
 -->
@@ -212,7 +212,7 @@ title: 受限任务链、真实进度与连续 Proposal 共享契约
 owner_module: SYS
 status: active
 summary: 为 Agent 1.0 的复合任务声明共享投影边界：复杂或跨执行片段目标才创建 TaskRun，其 TaskPlan 表达模型当前路线，并与 AgentTurn、工具证据、等待点和 ProposalBatch 关联；事件事实投影真实执行、等待、中断与终态。TaskRun/TaskPlan 不是静态调度器、未来工具授权或后台队列，模型可根据新证据更新未执行路线但不能跨确认点自动续跑。连续同文档 Proposal 以当前 LogicalState 接力，前卡因基准推进失效；background pending Proposal 未建立 LogicalState 前不得作为后续编辑输入
-source_doc: REQ-CORE-017、REQ-AG-015、REQ-DE-009、A-CORE-X-D-02 §3/§4
+source_doc: REQ-CORE-017、REQ-AG-015、REQ-DE-009、R-CORE-X-D-02 §3/§4
 acceptance: 共享契约可追溯复杂用户目标、模型当前路线、路线修订、AgentTurn、真实工具证据、ProposalBatch/DiffCard、确认点及执行/等待/中断/终态原因；TaskPlan 只能由模型表达和 append-only 事件投影更新，不能触发未由当前模型调用选择的工具或授予未来权限；仅活跃 provider/工具事件可声明工作中，等待补充、卡片 pending、失败、取消或完成不伪装执行；连续 Proposal 不使用旧 payload 作为新基准，后预览可使前卡失效，background pending 必须迁移或裁决后才可继续；中断重启不自动续跑，用户重试产生新 AgentTurn 并重新校验；跨 workspace/AgentSession 的任务、事件、卡片、引用和未保存上下文不串线
 open_issues: TaskRun/步骤/Proposal 链的身份与状态、事件字段、IPC、数据库 schema、并发、恢复/重试、Trace、实际工作检测和 UI 投影归 SYS/AG/DE DESIGN Scope；TaskRun 正式 TERM 注册待 L2；本 L1 不定义队列、接口、状态机或实现
 -->

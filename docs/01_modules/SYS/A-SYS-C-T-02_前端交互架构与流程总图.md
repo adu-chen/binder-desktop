@@ -212,30 +212,23 @@ flowchart TD
 > 局部修改/辅助续写（SM-AG-03）走旁路：编辑区触发→候选装饰呈现→**采纳=用户编辑**
 > （ed.apply_edit 进 §4.2 写作流），不经 diff 裁决。
 
-### 4.4 原生 docx 预览 / b-docx 编辑 / 存（投影 SM-DOC-01 + SM-ED-01）
+### 4.4 原生 docx 原地高保真编辑与流式多页预览（投影 SM-DOC-01 + SM-ED-01）
 
 ```mermaid
 flowchart TD
-  OP[打开 docx 类文件] --> KIND{原生 docx?}
-  KIND -- 是 --> CV[PRV 原生 DocxPreview 只读预览]
-  CV --> PV[预览面板只读呈现]
-  PV --> MK{创建 b-docx 进行编辑?}
-  MK -- 是 --> DR[doc.create_draft → *.draft.docx / BDocx]
-  DR --> CE[doc.open_for_edit Pandoc→HTML 编辑模型 + 子集告知]
-  KIND -- 否（b-docx） --> CE
+  OP[打开 docx 文件] --> VIEW_MODE{展示模式}
+  VIEW_MODE -- 预览模式 --> CV[PRV 原生 DocxPreview 流式分页预览]
+  VIEW_MODE -- 编辑模式 --> CE[doc.open_for_edit 纯Rust native_docx OOXML解码]
+  CV --> PV[预览面板流式多页纸张呈现]
+  PV --> TO_ED[切换至编辑模式] --> CE
   CE --> PSET[ED setContent + 当前 loadSeq 首轮分页 settled]
-  PSET --> ED2[揭示编辑区并进入编辑]
-  ED2 --> SVD[doc.save_from_edit Pandoc→docx → ws.save_doc]
+  PSET --> ED2[Office Ribbon 工具栏 + 真实高保真画布编辑]
+  ED2 --> SVD[doc.save_from_edit native_docx 外科手术块修补 → ws.save_doc 100%未修改块字节无损写回]
   CE -. 转换失败 .-> ER[失败态 会话不建立]
-  CV -. 转换失败 .-> ER2[预览失败态 不空白]
+  CV -. 预览失败 .-> ER2[预览失败态 明确错误提示]
 ```
 
-> 编辑链（Pandoc，子集化可改）与预览链（PRV 原生 DocxPreview 零 LibreOffice 只读呈现）**完全分离**
-> （BR-DOC-DATA-001）；原生 docx 不直接进入编辑区，b-docx 才进入 ED 编辑态。b-docx 来源包括
-> EditDraft、文件树新建和 Agent 创建。前端文件树不得只靠文件名猜测 docx 路由，必须消费
-> `ws.list_docs.is_bdocx`：`true` 进入 ED/DOC 编辑链，`false` 进入 PRV 只读预览链；`*.draft.docx`
-> 仅作为兼容识别来源。BDocx 的转换结果到达不等于编辑区可见就绪；当前 `loadSeq` 完成 `setContent`
-> 与首轮分页 settled 前保持加载遮罩，同时保留隐藏的真实编辑 DOM 供布局测量，避免把中间回填帧揭示给用户。
+> DOCX 编辑链（纯 Rust 原生 OOXML 引擎，零外部 Pandoc 进程，外科手术块修补保留未修改块 100% 字节）与流式分页预览链（PRV 原生 DocxPreview 零 LibreOffice 依赖）深度统一；原生 docx 支持原地直接打开高保真编辑与流式分页预览双模式，彻底废除旧 BDocx 降级副本中转机制。当前 `loadSeq` 完成 `setContent` 与首轮分页 settled 前保持加载遮罩，同时保留隐藏的真实编辑 DOM 供布局测量，避免把中间回填帧揭示给用户。
 
 ## §4bis 次级交互流程（主干之外，贴各模块 G4 再细化）
 
@@ -496,3 +489,4 @@ status: mapped
 | 2026-09-03 | v1.26 | AG-ADAPTIVE-RUNTIME-DESIGN-01：前端对话主链接入 ProposalBatch 多卡投影；按可独立裁决连续块组逐卡呈现与裁决；同文档结构化多卡收齐后一次 ED 前向事务、逐卡局部反向；修正 open_session 预览后禁用裁决的旧表述。 |
 | 2026-09-03 | v1.27 | AG-ADAPTIVE-RUNTIME-DESIGN-01：移除 Agent 1.0 前端骨架中的编辑/构建双模式和 active CBT 接管流程；SM-CBT-01 仅保留为 P2 路线资产；关闭自动记忆/知识/模板和工作流委托投影，仅保留用户显式项目记忆引用，并同步状态机总数口径。 |
 | 2026-11-06 | v1.28 | DOC-PRV-LO-REMOVAL-01：§4.4 原生 docx 预览流程图及说明同步更新——切除 LibreOffice，原生 docx 采用 PRV 原生 DocxPreview 零 LO 只读呈现。 |
+| 2026-11-07 | v1.29 | DOCX-NATIVE-ENGINE-01：重构 §4.4 流程图，抹除 Pandoc 转换框与 BDocx 降级副本分支；确立纯 Rust native_docx 原生打开编辑、外科手术修补保存与流式分页预览统一链路。 |

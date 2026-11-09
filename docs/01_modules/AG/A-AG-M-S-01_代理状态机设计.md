@@ -115,7 +115,7 @@ terminal_states: Completed, Cancelled, Denied, TurnError
 
 ### 2.1 澄清非终态与首终态契约（REQ-AG-007 / BR-SYS-STATE-007）
 
-承接冻结基线 R5-A（A-CORE-X-D-02 §4.2）与 BR-SYS-STATE-007（A-SYS-I-P-01 §3.1）：
+承接冻结基线 R5-A（R-CORE-X-D-02 §4.2）与 BR-SYS-STATE-007（A-SYS-I-P-01 §3.1）：
 
 | 场景 | SM-AG-01 语义 | 说明 |
 |---|---|---|

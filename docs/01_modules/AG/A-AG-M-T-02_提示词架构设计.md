@@ -3,7 +3,7 @@
 文档状态：A
 负责模块：AG
 文档职责：AG 提示词架构 L3 专项设计——定义分层装配、当前轮意图、数据可信边界、上下文截断与 1.0 Prompt Runtime 最小契约
-上游约束：A-AG-M-D-01_代理功能需求描述.md（REQ-AG-004/007/017）、A-CORE-X-D-02_Agent1.0冻结能力基线.md、A-AG-M-T-01_代理技术设计.md（§2.1/§5/§5.1 BR-AG-DATA-001/002、BR-AG-STATE-002）、A-CORE-C-P-01_APC.md（云薄端、§13 不绕门禁）、A-SYS-I-P-03_云接口契约.md（X-SEQ-001 门禁前置）
+上游约束：A-AG-M-D-01_代理功能需求描述.md（REQ-AG-004/007/017）、R-CORE-X-D-02_Agent1.0冻结能力基线.md、A-AG-M-T-01_代理技术设计.md（§2.1/§5/§5.1 BR-AG-DATA-001/002、BR-AG-STATE-002）、A-CORE-C-P-01_APC.md（云薄端、§13 不绕门禁）、A-SYS-I-P-03_云接口契约.md（X-SEQ-001 门禁前置）
 直接承接：本文唯一持有 IntentCarryover（TERM-AG-005 / BR-AG-DATA-004）与数据隔离/截断序（BR-AG-DATA-005）的专项真源，组装骨架仍归 A-AG-M-T-01 BR-AG-DATA-002；A-AG-X-L-04 承接实现与验证，R-AG-X-R-01 仅作调研参考
 使用边界：本文是 M-T-01 §5.1 的 L3 细化，不重定义组装骨架（归 BR-AG-DATA-002）与来源裁剪语义（归 BR-AG-DATA-001）；不锁定提示词文本/措辞/模型档或预算数值（实现期运营配置）；不定义门禁/网关契约（归 SYS I-P-03）、diff 生成（归 DE）、@mention 解析（归 REF）；Build/CBT、自动记忆/知识/模板不属于 `agent-edit-1.0`；§6 结构示例为非规范说明，不构成被锁文本
 变更要求：新增/调整提示词层或截断序须同步 BR-AG-DATA-004/005 并回写 M-T-01 §5.1 交叉引用；TERM-AG-005 一经 term_ref 引用其 en 不可更改；落地后须 npm run governance:generate 注册
@@ -75,8 +75,8 @@ v2 的 P0 是已激活必需内容的保留义务，不是所有请求的全量�
 | 当前对话层 | 用户输入层 | 当前轮 user 输入 + IntentResult（结构化决策不替代原文） | AG | P0 信号源 | BR-AG-DATA-004（本文） |
 | 历史对话层 | （由 messages[] 承载） | 既往轮次，默认弱化 | AG | P1/弱 | BR-AG-DATA-004（本文） |
 | 显式项目记忆层 | 上下文注入层 | 用户在当前 workspace 明确选择的既有记忆条目；按显式引用归一，data-only | AST/REF | P1 | BR-AG-STATE-004 / REQ-AG-017 |
-| 知识补强层 | 上下文注入层 | P2 保留层；`agent-edit-1.0` 不自动检索或注入 | KB | inactive | A-CORE-X-D-02 §3 |
-| 模板补强层 | 上下文注入层 | P2 保留层；`agent-edit-1.0` 不自动执行或注入 | TPL | inactive | A-CORE-X-D-02 §3 |
+| 知识补强层 | 上下文注入层 | P2 保留层；`agent-edit-1.0` 不自动检索或注入 | KB | inactive | R-CORE-X-D-02 §3 |
+| 模板补强层 | 上下文注入层 | P2 保留层；`agent-edit-1.0` 不自动执行或注入 | TPL | inactive | R-CORE-X-D-02 §3 |
 | 工作区依赖层 | 上下文注入层 | 文件依赖图、pending diff 状态 | WS | P3 按需 | BR-AG-DATA-005（本文） |
 | 展示层（输出侧） | —（非输入层） | 流式 chunk / 工具卡片 / diff 卡片，与模型输入解耦 | AG/前端 | — | 归 DE/前端，见 R-AG-X-R-01 §6 |
 

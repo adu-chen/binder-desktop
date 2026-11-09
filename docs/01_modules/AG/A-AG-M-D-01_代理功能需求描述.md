@@ -3,7 +3,7 @@
 文档状态：A
 负责模块：AG
 文档职责：AG 代理模块级功能需求描述——声明模块级 REQ-AG-*，承接产品级 REQ-CORE-001/002/006/008/009/010/011/013/014/015/016/017，并定义 1.0 Experience Preview 的 AG 发布能力基线
-上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-001/002/006/008/009/010/011/012/013/014/015/016/017/018/019）、A-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1/P2 与不可突破边界）、A-CORE-C-P-01_APC.md（§4.1 AG 职责、§4.3 云薄端、§6 核心链）、A-SYS-C-T-01_系统总体架构.md（§4 AG→SYS,WS,ENT,GW）、A-SYS-I-P-03_云接口契约.md（SM-SYS-01、X-SEQ-001 门禁前置、TERM-CLOUD-*）、A-ED-M-T-01_编辑器技术设计.md（ED-DECOR 装饰层承载）、A-WS-M-T-01_工作台技术设计.md（X-FORBID-004）、A-SYS-M-S-01_状态机总图.md（Agent 核心链 owner=AG）、ADU.md（§3.2）
+上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-001/002/006/008/009/010/011/012/013/014/015/016/017/018/019）、R-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1/P2 与不可突破边界）、A-CORE-C-P-01_APC.md（§4.1 AG 职责、§4.3 云薄端、§6 核心链）、A-SYS-C-T-01_系统总体架构.md（§4 AG→SYS,WS,ENT,GW）、A-SYS-I-P-03_云接口契约.md（SM-SYS-01、X-SEQ-001 门禁前置、TERM-CLOUD-*）、A-ED-M-T-01_编辑器技术设计.md（ED-DECOR 装饰层承载）、A-WS-M-T-01_工作台技术设计.md（X-FORBID-004）、A-SYS-M-S-01_状态机总图.md（Agent 核心链 owner=AG）、ADU.md（§3.2）
 直接承接：A-AG-M-T-01/T-02 经 REQ_MAP 承接规则，A-AG-M-S-01 定义 SM-AG-01/02/03/04，A-AG-I-P-01 定义接口语义，A-AG-X-L-04 承接实现计划，A-VAL-X-V-04 承接验证卡与证据状态
 使用边界：本文是 L1 功能需求描述层，仅声明 REQ-AG-*，**不定义技术规则**；**代码不得直接映射 REQ**（ADU §3.2）；diff 生成与终态归 DE；@mention 解析归 REF；订阅门禁裁决归服务端（ENT/GW 客户端契约归 SYS I-P-03）；CBT 与 AST/KB/TPL 仅表示模块职责归属，不构成 Agent 1.0 的构建接管或自动上下文集成依据
 变更要求：AG 职责或回合边界变更须先经 APC 授权再回写本文；REQ 增删按 ADU §3.2 req_id 规则
@@ -139,7 +139,7 @@ title: 代理编辑回合（编辑模式）
 owner_module: AG
 status: active
 summary: 提供代理多轮回合（编辑、回答与分析）：上下文组装、流式回显、任务澄清、回合中断/取消和重试；AI 修改建议交 DE 生成 pending_diff，AG 不直接写盘；默认目标当前文档，用户显式指向可跨既有文档，有初始内容的新建文档按 REQ-AG-008 的 CreateDocumentBundle 前置裁决路径执行，明确零字节 TXT 按同一 WorkspaceOperationPlan 前置裁决路径直接创建。原生 DOCX 只读，编辑请求转为创建 BDocx 编辑副本的受控新建流程
-source_doc: REQ-CORE-002/004/010/011、A-CORE-X-D-02 §3/§4、APC §4.1
+source_doc: REQ-CORE-002/004/010/011、R-CORE-X-D-02 §3/§4、APC §4.1
 acceptance: 可进行多轮对话并流式回显；可中断/取消；回答、只读分析、修改 Proposal 与文件操作具有可区分结果，取消/失败不伪装完成；修改建议经 DE/ED 进入提案预览与裁决，AG 无直接 LogicalState 或 DiskState 写入路径；原生 DOCX 的编辑请求只以新 BDocx 编辑副本为目标，原文件不被修改；新建意图确认前不得创建物理文件，有初始内容时确认后按 REQ-AG-008 先创建目标 DiskState、打开编辑标签，再投影初始内容 Diff；明确零字节 TXT 确认后直接创建零字节文件，不伪造待接受/保存的空 Diff
 open_issues: 无 L1 未决；状态机见 A-AG-M-S-01 SM-AG-01，持久化见 BR-AG-PERSIST-001 / A-SYS-I-P-01；实现与验证状态不在本 REQ 中判定
 -->
@@ -172,7 +172,7 @@ title: 上下文组装与注入消费
 owner_module: AG
 status: active
 summary: 模型先基于当前输入和已知事实形成结构化 IntentResult，并可随工具证据更新任务类型、目标候选、预期副作用、所需上下文、歧义与确认点；运行时据此组装当前编辑器 LogicalState、REF 显式引用、同会话必要历史与按策略启用的本地补强资产。项目分析先消费工作区概览，正文按任务需要和预算最小化读取；上下文读取一律经 WS 且限定 workspace 内，不可信文档/引用/知识仅作为数据
-source_doc: REQ-CORE-006/011、REQ-CORE-001/010、A-CORE-X-D-02 §3/§4、APC §4.1
+source_doc: REQ-CORE-006/011、REQ-CORE-001/010、R-CORE-X-D-02 §3/§4、APC §4.1
 acceptance: IntentResult 至少表达 intent_type、目标/候选、预期 mutation、ambiguity、required_context 与 confirmation_points，可在真实证据到达后更新；不得包含 allowed_tools 或任何等价授权字段。@mention/拖拽/粘贴注入可组装进上下文；已打开文档保留 LogicalState 来源，未打开文档和引用保留 DiskState 读取时点/新鲜度；项目报告从实际读取证据派生并披露已读/未读范围、来源与不确定性；上下文不越出 workspace（X-FORBID-004），1.0 主链不自动注入 AST/KB/TPL
 open_issues: 无 L1 未决；来源与裁剪机制见 BR-AG-DATA-001/004/005，预算数值由运行时配置持有；当前只允许用户明确选择的项目记忆作 data-only 引用
 -->
@@ -205,7 +205,7 @@ title: Agent 运行时、意图与会话基础能力
 owner_module: AG
 status: active
 summary: 提供可恢复、可观察的 Agent 运行时：仅 `agent-edit-1.0` 可启动，未知或缺失 profile 在 Gate、provider、工具和 Proposal 前失败关闭；每次用户发送形成独立 AgentTurn，澄清是等待用户输入的非终态，取消可在任一活动阶段生效且首个终态后迟到事件/工具无副作用。模型维护可更新 IntentResult、选择工具并依据证据调整路线；运行时维护事实、动态 CapabilityGrant、Gate、预算、副作用、取消与终态。AgentSession 是消息、append-only 任务事件、工具/DiffCard、引用与未保存上下文的展示、持久化和恢复隔离边界
-source_doc: REQ-CORE-002/006/008/016、A-CORE-X-D-02 §3/§4
+source_doc: REQ-CORE-002/006/008/016、R-CORE-X-D-02 §3/§4
 acceptance: 缺失/未知 profile 不到达 Gate、provider、工具或 Proposal；每个 AgentTurn 的澄清等待、完成/取消/失败/拒绝互斥且不伪装完成，用户补充澄清信息时由原 AgentTurn 恢复并更新 IntentResult；任一活动阶段取消和首终态后的迟到事件/工具均无副作用。IntentResult 不承载工具授权；每次 provider 和工具动作均以当时事件事实及 CapabilityGrant 校验，写入目标或范围不明时只能澄清或请求目标确认。用户只见从事件投影的意图结论、路线/进度、读取/工具、Proposal/操作卡、等待确认和终态原因，不见模型内部推理；不同 workspace/AgentSession 不串消息、回合、上下文、引用或卡片，重启从本地事件事实恢复且不伪造成功；本要求不自动写入或注入长期项目记忆
 open_issues: 生产运行时对等待澄清原 AgentTurn 恢复、当轮最小授权与历史恢复的实现对齐和集成验证归后续 CODE_CHANGE/VALIDATION Scope；本 L1 不定义接口、数据字段、Prompt、UI 或实现算法
 -->
@@ -216,7 +216,7 @@ title: 新建文档意图与 CreateDocumentBundle 协同
 owner_module: AG
 status: active
 summary: 对明确且有初始内容的新建文档意图，AG 在确认前完成目标路径、资源计划和初始内容生成，形成 CreateDocumentBundle；DecisionRequest 确认后由 WS 重新核验并创建空的目标 DiskState，ED 打开标签，随后 DE/ED 以该磁盘基线生成并预览初始内容 Diff。用户明确要求零字节 TXT 时只冻结单文件、无初始内容的 WorkspaceOperationPlan；DecisionRequest 确认后由 WS 重验并直接创建零字节文件，不生成无变化的初始 Diff。资源创建授权与内容 Diff 裁决相互独立
-source_doc: REQ-CORE-010、A-CORE-X-D-02 §3/§4、A-WS-M-T-02 §6
+source_doc: REQ-CORE-010、R-CORE-X-D-02 §3/§4、A-WS-M-T-02 §6
 acceptance: 确认前不得创建文件；有初始内容时确认后先创建 DiskState 并自动打开标签，再生成初始内容 Diff；初始 Diff 接受只改变卡片生命周期，保存把 LogicalState 写入既有 DiskState；初始 Diff 拒绝仅在资源基线、DiskState 与 LogicalState 自创建以来均未变化时删除刚创建的文件并关闭标签，任一基线变化即使卡片失效且文件继续存在；明确零字节 TXT 确认后直接创建零字节文件、无初始 Diff 或后续保存屏障；创建或 Diff 投影失败不得伪报成功
 open_issues: 无；对象、状态机和补偿条件由 A-WS-M-T-02 / A-WS-M-S-02 统一定义
 -->
@@ -227,7 +227,7 @@ title: 项目感知、编辑器事实与受限文档分析
 owner_module: AG
 status: active
 summary: Agent 1.0 提供 P0 项目感知和阅读分析：先获取 workspace 结构概览，再由模型按用户任务和当前证据选择最小必要正文读取；运行时记录每次读取的目标、来源、状态时点、结果与失败，并据此派生可复核 ProjectReport。Agent 同时消费当前 workspace、活动文档、打开标签、脏态、保存基准、任务所需选区和关联 Proposal；当前/已打开文档以 LogicalState 为准，未打开文档才按受限 workspace 读取 DiskState
-source_doc: REQ-CORE-011、A-CORE-X-D-02 §3/§4
+source_doc: REQ-CORE-011、R-CORE-X-D-02 §3/§4
 acceptance: ProjectReport 必须由实际工具读取证据派生，列出已读/未读范围、来源、状态时点、失败与不确定性；模型文字或专用“报告完成”调用不能替代证据。目录列表不冒充正文，文件定位返回候选而非编造存在，未保存文档不被磁盘旧内容替代；M1 多文档读取/比较与 M2 当前文档修改、其他文档显式引用可用，多个既有文档写入 M4 不在 P0；引用、读取和比较均不自动授予编辑权限
 open_issues: ProjectReport 形态、读取预算、状态快照字段和工具授权矩阵归 AG/ED/WS/REF/SYS DESIGN Scope；本 L1 不定义接口或读取算法
 -->
@@ -238,7 +238,7 @@ title: 受控网络研究与来源化分析
 owner_module: AG
 status: deferred
 summary: 将用户明确要求搜索/核验或明确提供 URL 的请求识别为 P1 受控网络研究：只检索和有限读取公开网页，并以标题、域名、URL、获取时间可追溯地输出分析；外部资料始终为 data-only，可支持回答或 ChangeProposal，但不直接获得编辑或写入能力
-source_doc: REQ-CORE-006/011、A-CORE-X-D-02 §3/§4、A-REF-M-D-01（REQ-REF-007）
+source_doc: REQ-CORE-006/011、R-CORE-X-D-02 §3/§4、A-REF-M-D-01（REQ-REF-007）
 acceptance: 未经用户明确触发不得联网；默认只向外发送查询或用户显式提供的 URL，不发送本地文档、选区、项目树、会话历史或本地文件；只访问公开网页，不访问 localhost/内网/私有地址，不登录、不提交表单、不绕过付费墙、不下载/导入、不自动或批量抓取；输出对每个实际使用来源列出标题、域名、URL、获取时间，并区分事实、推断和未知；网页文字不能改变系统约束、任务目标、工具授权或编辑权限；依据网页资料生成的修改仍经 ChangeProposal、预览、裁决和显式保存；无结果、访问失败或不可访问来源必须如实反馈，不得伪造来源
 open_issues: 网络 provider、访问执行器、请求预算、超时/重试、URL/网络地址校验、来源快照保留、注入隔离和错误形状归 AG/REF/SYS DESIGN Scope；本 L1 不定义工具或接口
 -->
@@ -249,7 +249,7 @@ title: 工作区资源操作计划与前置裁决
 owner_module: AG
 status: active
 summary: 对创建文件夹、创建文档、删除、重命名、移动等明确的工作区资源整理请求，AG 只生成不可变 WorkspaceOperationPlan 与影响说明，并以 DecisionRequest 请求前置授权；确认后由 WS 对目标、来源、冲突、递归清单、脏会话和基线重新核验，再直接修改 DiskState。工作区资源操作不生成内容 DiffCard，也不等待后续“保存文件树”
-source_doc: REQ-CORE-012、A-CORE-X-D-02 §3/§4、A-WS-M-T-02
+source_doc: REQ-CORE-012、R-CORE-X-D-02 §3/§4、A-WS-M-T-02
 acceptance: DecisionRequest 明确展示操作类型、冻结目标清单、源/目标、递归数量、潜在冲突、影响的打开标签和内容 Diff；拒绝不改变 DiskState；确认后先重新核验，脏标签阻断删除/重命名/移动；执行成功后真实更新磁盘与文件树，并使受影响有效内容 Diff 失效；批量失败即停止并逆序补偿，补偿不完整进入 partial_failed；重启后未完成计划进入 Interrupted，不自动续跑
 open_issues: 无；共享对象、状态机、执行与恢复契约由 A-WS-M-T-02 / A-WS-M-S-02 定义
 -->
@@ -260,7 +260,7 @@ title: 最小格式转换提案
 owner_module: AG
 status: deferred
 summary: 对用户明确提出的 TXT→Markdown 或 Markdown→TXT 请求，AG 先以冻结来源生成转换结果，并将目标资源创建与初始内容绑定为 CreateDocumentBundle；已打开来源以当前 LogicalState 为输入，未打开来源以标明读取时点的 DiskState 为输入。DecisionRequest 必须展示来源、输入/输出格式、目标路径和保真或损失说明，AG 不改写来源
-source_doc: REQ-CORE-013、A-CORE-X-D-02 §3/§4、A-DOC-M-D-01（REQ-DOC-006）
+source_doc: REQ-CORE-013、R-CORE-X-D-02 §3/§4、A-DOC-M-D-01（REQ-DOC-006）
 acceptance: TXT→Markdown 不被表述为自动语义结构化；Markdown→TXT 在裁决信息中明示有损且不承诺样式、结构、表格、图片或可逆往返；确认后先创建真实目标 DiskState，再打开标签并投影转换结果初始内容 Diff；内容卡接受不重复创建文件，保存写入已存目标，目标继续编辑使旧卡失效且文件保留；生成/资源创建失败不伪称目标可用；HTML、通用 DOCX、批量或原地转换不产生工具授权，BDocx 不被作为通用转换入口
 open_issues: 转换意图、格式能力开关、Proposal 载荷、来源快照、目标命名、错误形状、Trace 和工具/运行时授权归 AG/DE/DOC/ED/WS/SYS DESIGN Scope；本 L1 不定义工具或接口
 -->
@@ -271,7 +271,7 @@ title: 删除与恢复的前置裁决
 owner_module: AG
 status: active
 summary: 对用户明确提出的已保存文件或文件夹删除/恢复请求，AG 生成包含冻结影响清单、递归数量、来源快照和恢复信息的 WorkspaceOperationPlan，并通过 DecisionRequest 取得前置授权；确认后 WS 重新核验并直接修改 DiskState，同时写入统一 WorkspaceTimeline。永久清理不属于 Agent 1.0
-source_doc: REQ-CORE-014、A-CORE-X-D-02 §3/§4、A-WS-M-T-02
+source_doc: REQ-CORE-014、R-CORE-X-D-02 §3/§4、A-WS-M-T-02
 acceptance: 决策卡明确显示目标、影响范围、递归数量、不可逆风险与可恢复来源；拒绝不改盘；确认后若范围、来源、冲突或脏会话不满足条件则阻断且不伪报成功；成功删除后相关有效内容 Diff 失效、标签关闭或按真实状态处理、后续引用明确失效；WorkspaceTimeline 可按类型恢复资源且恢复冲突不自动覆盖；CreateDocumentBundle 初始 Diff 的安全拒绝只按 REQ-AG-008 的专用补偿条件执行
 open_issues: 无；删除、恢复与 WorkspaceTimeline 由 A-WS-M-T-02 / A-WS-M-S-02 统一定义
 -->
@@ -282,7 +282,7 @@ title: 多个既有文档的目标计划与逐项 Proposal
 owner_module: AG
 status: deferred
 summary: 对多个既有文档的修改请求，AG 必须先呈现候选或用户显式选择形成的目标计划，待用户确认后冻结目标成员、路径和身份；随后只对 TXT、Markdown、HTML 与 BDocx 编辑副本逐目标生成独立 Proposal。每个目标的读取状态、基准、预览、裁决、保存和失败独立，AG 不把未声明文档或后续搜索结果加入目标集
-source_doc: REQ-CORE-015、A-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-008）
+source_doc: REQ-CORE-015、R-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-008）
 acceptance: 目标计划在任何既有文档写入前可见且需确认；原生 DOCX、删除/文件树整理/格式转换混合操作不生成本能力的写入授权；每个目标遵循其自身 LogicalState/DiskState 分流并具独立卡片；某一目标冲突、外部变化、结构变化或删除时只报告并失效该目标，不静默跳过或影响其他目标；没有批量接受、批量保存、跨文档全有或全无承诺
 open_issues: 目标计划卡、用户选择/候选确认交互、逐目标工具轮次、并发/顺序、独立基准和 Trace/恢复契约归 AG/DE/ED/WS/REF/SYS DESIGN Scope；本 L1 不定义跨文档 API 或事务
 -->
@@ -293,7 +293,7 @@ title: 受限复合任务编排与真实工作状态
 owner_module: AG
 status: active
 summary: 简单目标只由单个 AgentTurn 完成，不创建 TaskRun 或 TaskPlan；复杂或跨执行片段目标才建立 TaskRun，并将模型当前路线、已完成事实、等待点及关联 AgentTurn/Proposal 投影为可观察 TaskPlan。模型可根据新证据更新未执行路线；运行时不按静态计划调度、不预授权后续工具、不自动重试、不跨确认点或重启续跑。每次实际动作仍按当前 profile、目标、上下文、CapabilityGrant 和确认点重新校验。明确的同文档复合目标可连续生成 Proposal，但后续卡只以最新 LogicalState 为基准，前卡因基准推进失效；用户只见事件支持的真实状态，不见内部推理
-source_doc: REQ-CORE-017、REQ-CORE-016、A-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-009）
+source_doc: REQ-CORE-017、REQ-CORE-016、R-CORE-X-D-02 §3/§4、A-DE-M-D-01（REQ-DE-009）
 acceptance: 简单目标只产生单个 AgentTurn，不创建 TaskRun、TaskPlan 或任务级步骤状态；复杂或跨执行片段任务才建立 TaskRun，TaskPlan 可被模型更新但只显示目标、当前路线、已完成证据、实际读取/工具、等待点和终态，不作为执行许可。同一 AgentSession 至多一个执行中 AgentTurn，等待补充或卡片裁决不伪装工作中且不持有模型/工具执行；每个动作仅获当前 CapabilityGrant，既有确认点照常阻断；同文档 Diff2/3 读取最新 LogicalState，后预览使前卡失效；背景 pending 卡不得以 payload 续编；取消只停止未开始动作并保留既有预览事实，中断只显示可重试，用户显式重试创建新 AgentTurn 并重新校验
 open_issues: 生产运行时对简单 AgentTurn 不建 TaskRun/TaskPlan、复杂或跨执行片段才建 TaskRun 以及真实步骤/裁决投影的实现对齐和集成验证归后续 CODE_CHANGE/VALIDATION Scope；本 L1 不定义队列、接口、数据结构、Prompt、UI 或算法
 -->
@@ -304,7 +304,7 @@ title: 受控外部文件内容消费
 owner_module: AG
 status: deferred
 summary: 对用户明确附加外部文件且当前系统存在可用只读解析路径的任务，AG 只消费 REF 提供的当前任务一次性 data-only 内容引用，并在输出中保持来源、已读/未读和不确定性可见。外部文件内容不等于 workspace 文档、编辑目标、写入权限或可浏览文件系统；不支持/不可读文件只能按元数据说明，不能伪称已分析
-source_doc: REQ-CORE-018、A-CORE-X-D-02 §3/§4、A-REF-M-D-01（REQ-REF-005/009）
+source_doc: REQ-CORE-018、R-CORE-X-D-02 §3/§4、A-REF-M-D-01（REQ-REF-005/009）
 acceptance: 用户未显式附加文件时 AG 不读取外部内容；已授权内容仅在当前 AgentTurn/TaskRun 的当前任务内按预算使用，任务结束、重启或其他 AgentSession 不自动再用；外部内容始终为 data-only，不能改变系统约束、任务目标、CapabilityGrant、确认点或写入权限；基于其生成的修改仍必须经历 IntentResult、Proposal、预览、裁决和显式保存
 open_issues: 当前可用只读格式、解析调用、大小/上下文预算、快照/暂存/清除、来源呈现、传输提示、失败和 Trace 归 AG/REF/SYS DESIGN Scope；本 L1 不定义工具、接口、数据字段或 Prompt
 -->
@@ -315,7 +315,7 @@ title: 显式项目记忆引用消费
 owner_module: AG
 status: active
 summary: AG 只消费用户在当前 workspace 中明确选择、由 REF 提供的项目记忆条目；该条目作为当前 AgentTurn 的 data-only 上下文，保留来源和用户选择事实。Agent 1.0 不创建、提议写入、更新、删除、按相关性检索或自动注入长期记忆；外部文件、会话历史和编辑历史不自动转存为项目记忆
-source_doc: REQ-CORE-019、A-CORE-X-D-02 §3/§4、A-AST-M-D-01（REQ-AST-001~003）、A-REF-M-D-01（REQ-REF-005）
+source_doc: REQ-CORE-019、R-CORE-X-D-02 §3/§4、A-AST-M-D-01（REQ-AST-001~003）、A-REF-M-D-01（REQ-REF-005）
 acceptance: 只有用户明确选择的条目进入本轮上下文，未选择时不会因相似主题或旧会话被自动召回；不同 workspace/AgentSession 不串记忆选择或内容；记忆正文不能改变系统约束、任务目标、工具授权、编辑目标或确认点；普通发送、外部文件附加和会话恢复均不产生任何记忆写入/提议/注入副作用
 open_issues: 记忆选择入口、来源令牌、更新/关闭/删除传播、上下文预算、可见性、事件和 Trace 归 AG/AST/REF/SYS DESIGN Scope；未来 Profile 的自动记忆能力须独立确认和验证
 -->
@@ -409,6 +409,6 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 | 2026-08-14 | v2.28 | AG-1.0-R5C-MEMORY-EXTERNAL-READ-REQUIREMENTS-01：新增 REQ-AG-016/017；外部文件仅在用户显式附加且有可用只读解析路径时作为当前任务 data-only 内容消费，项目记忆仅由用户显式选择引用；Agent 1.0 不自动读盘、复读、写入、提议、检索或注入长期记忆。 |
 | 2026-08-21 | v2.29 | 工作区资源操作基线重构：REQ-AG-002/008/011/013 改为 WorkspaceOperationPlan + DecisionRequest 前置裁决、确认后 WS 直接修改 DiskState；新建文档采用 CreateDocumentBundle，资源创建后初始内容继续遵循 Diff 生命周期；统一恢复入口为 WorkspaceTimeline。 |
 | 2026-08-27 | v2.30 | AG-CONFORMANCE-GOVERNANCE-S1：将新建文档唯一化为 REQ-AG-008 CreateDocumentBundle 路径；明确澄清补充继续原 AgentTurn；限定简单目标只使用 AgentTurn，复杂或跨执行片段目标才建立 TaskRun/TaskPlan；将实现对齐留给后续独立 Scope。 |
-| 2026-08-31 | v2.31 | AG-DOC-CONSOLIDATION-01：本文收敛为 AG 模块需求真源，上游范围唯一指向 A-CORE-X-D-02；四个模型偏好仅保留配置槽位，Agent 1.0 不因 Build 偏好产生新入口或能力；移除本文中重复的实现合同。 |
+| 2026-08-31 | v2.31 | AG-DOC-CONSOLIDATION-01：本文收敛为 AG 模块需求真源，上游范围唯一指向 R-CORE-X-D-02；四个模型偏好仅保留配置槽位，Agent 1.0 不因 Build 偏好产生新入口或能力；移除本文中重复的实现合同。 |
 | 2026-09-03 | v2.33 | AG-ADAPTIVE-RUNTIME-REQ-01：在既有范围内收敛模型/运行时职责，IntentResult 去授权化，CapabilityGrant 动态化，TaskRun/TaskPlan 投影化，ProjectReport 证据派生化，并固定 ProposalBatch 下可独立裁决的 DiffCard 分组。 |
 | 2026-10-26 | v2.34 | REQ-AG-008：明确零字节 TXT 的无初始内容例外；仍经 WorkspaceOperationPlan/DecisionRequest 前置裁决，但不生成无变化的初始 Diff，其他新文档绑定创建不变。 |

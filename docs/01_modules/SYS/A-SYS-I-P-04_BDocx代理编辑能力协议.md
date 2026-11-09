@@ -112,9 +112,7 @@ BDocx 代理编辑的“可用”不是单一布尔值。一项编辑器 UI 能�
 `String.length`、ProseMirror 位置换算一致），要求 `0 <= start < end <= block.text.length`。一个批次
 任一项出现未知 mark、未知 attrs、非法参数、blockId 缺失或范围越界，整批必须在 PendingDiff 生成前拒绝。
 
-往返等级按具体特性声明，不按“StyleOp 整体”笼统承诺：bold/text_color 当前为 verified；
-italic/underline/paragraph_align 为 required_pending；font_size/font_family 为 best_effort；
-strike/highlight/subscript/superscript/code/link 当前按 unsupported 如实告知。样式 Diff 当前仅为 summary。
+往返等级按具体特性声明，不按“StyleOp 整体”笼统承诺：加粗（bold）、斜体（italic）、下划线（underline）、删除线（strike）、上标（superscript）、下标（subscript）、代码（code）、链接（link）、文字颜色（text_color）、荧光高亮与字符底纹（highlight）当前在纯 Rust 原生 OOXML 引擎及测试套件中全量为 verified；字体字号（font_size/font_family）与段落对齐/行距/缩进为 verified；样式 Diff 当前提供结构化与 summary 结合呈现。
 
 ### §4.3 TableOperation
 
@@ -131,8 +129,7 @@ set_cell_text / set_cell_background / move_table`。
 4. `set_cell_text` 只允许 `plain_text` 单元格；`set_cell_background` 只接受合并单元格左上锚。
 5. 任一项失败不得生成 PendingDiff。
 
-表格 Diff 当前为 structured。基础表格结构仍为 required_pending；纯色单元格底纹为 verified；
-合并单元格往返为 unsupported，清单不得因编辑器可执行合并而声称保存重开保真。
+表格 Diff 当前为 structured。基础表格结构、纯色单元格底纹、跨行跨列合并单元格（gridSpan / vMerge）均已由 native_docx 原生引擎及自动化测试全量覆盖为 verified。
 
 ### §4.4 ImageOperation
 
@@ -251,3 +248,4 @@ status: mapped
 | 2026-07-29 | v1.4 | BDOCX-IMAGE-COMPOSITE-IMPORT-01：同图 resize/layout/move 可组合且 delete 独占；新增受控本地图片复制导入、相邻文本定位与非视觉识别声明、import_image_asset/edit_blocked 工具边界。 |
 | 2026-07-30 | v1.5 | 图片代理编辑闭合审计：当前能力基线标题对齐机器清单 1.4.0；人工确认本地拖入、保存、关闭及重编译重开链路正常，未扩大 ImageOperation 支持子集。 |
 | 2026-07-30 | v1.6 | AG-RICH-BLOCK-STRUCTURED-EDIT-01：机器清单升至 1.5.0；BDocx 内容写入由 HTML replace_block/replace_document 收敛为活动 ProseMirror LogicalState 的 `block_ops`，登记层级块投影、动态写能力、基线/指纹/节点 Schema 整批校验、结构化 Diff 与精确节点回滚。 |
+| 2026-11-07 | v1.7 | DOCX-NATIVE-ENGINE-01：更新能力基线等级，加粗/斜体/下划线/删除线/上下标/代码/链接/高亮底纹及合并表格单元格全面实测闭合为 verified，对齐 bdocx-agent-capabilities.json。 |

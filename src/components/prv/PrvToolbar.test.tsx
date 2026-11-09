@@ -138,7 +138,7 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
 });
 
 // covers: BR-PRV-DATA-001, BR-PRV-DATA-002
-describe("PptxPreview · 前端原生只读预览（方案A：左侧缩略图 + 右侧主画布）", () => {
+describe("PptxPreview · 前端原生只读预览（无侧边栏平铺滚动模式）", () => {
   async function buildMultiSlideTestPptx(): Promise<Uint8Array> {
     const base = await createBlankPptx();
     const zip = await JSZip.loadAsync(base);
@@ -208,7 +208,7 @@ describe("PptxPreview · 前端原生只读预览（方案A：左侧缩略图 + 
     return zip.generateAsync({ type: "uint8array" });
   }
 
-  it("多页业务 PPTX 前端解析与方案A缩略图+主画布切换、零编辑入口", async () => {
+  it("多页业务 PPTX 前端解析与无侧边栏平铺滚动浏览、零编辑入口", async () => {
     expect(isPptxFile("deck/report.pptx")).toBe(true);
     expect(isPptxFile("deck/REPORT.PPTX")).toBe(true);
     expect(isPptxFile("deck/doc.docx")).toBe(false);
@@ -233,17 +233,19 @@ describe("PptxPreview · 前端原生只读预览（方案A：左侧缩略图 + 
     });
     expect(statusSpy).toHaveBeenCalledWith("ready");
 
-    // 左侧缩略图导航栏与页数断言
-    const tabs = screen.getAllByRole("tab");
-    expect(tabs.length).toBe(2);
-    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+    // 验证左侧缩略图导航栏已彻底移除（无侧边栏）
+    expect(container.querySelector(".pptxpreview-sidebar")).toBeNull();
+
+    // 验证多张幻灯片卡片自上而下平铺呈现，正文均在视口文档中呈现
+    const slideWrappers = container.querySelectorAll(".pptxpreview-slide-wrapper");
+    expect(slideWrappers.length).toBe(2);
     expect(screen.getByRole("status").textContent).toContain("第 1 / 2 页");
     expect(screen.getAllByText("季度经营汇报封面").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("核心指标达成率 108%").length).toBeGreaterThanOrEqual(1);
 
     // 点击「下一页 ›」切换到第 2 页
     const nextBtn = screen.getByTitle("下一张幻灯片");
     fireEvent.click(nextBtn);
-    expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("status").textContent).toContain("第 2 / 2 页");
     const metricSpans = screen.getAllByText("核心指标达成率 108%");
     expect(metricSpans.length).toBeGreaterThanOrEqual(1);
@@ -261,7 +263,7 @@ describe("PptxPreview · 前端原生只读预览（方案A：左侧缩略图 + 
 
     // 键盘 ArrowUp 切回第 1 页
     fireEvent.keyDown(window, { key: "ArrowUp" });
-    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("status").textContent).toContain("第 1 / 2 页");
 
     // 只读硬边界：无任何可编辑控件（input / textarea / contenteditable）
     expect(container.querySelectorAll("input, textarea, [contenteditable='true']").length).toBe(0);
