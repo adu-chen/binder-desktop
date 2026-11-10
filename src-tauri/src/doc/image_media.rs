@@ -1,8 +1,8 @@
 //! BDocx 嵌入图片的编辑媒体身份、资源校验与往返恢复报告。
 //!
-//! Pandoc 打开 DOCX 时把嵌入图片抽取为相对 `media/...` 引用。该相对引用才是编辑模型中的稳定
+//! 原生 OOXML 打开 DOCX 时把嵌入图片抽取为相对 `media/...` 引用。该相对引用才是编辑模型中的稳定
 //! 身份；`asset://` 只是 WebView 的显示投影。保存时必须在同一 DOCX baseline 派生的目录解析这些
-//! 引用，并在写盘前核对输出 OOXML 中的图片实例数，避免 Pandoc 以 alt 文本替代缺失资源却返回成功。
+//! 引用，并在写盘前核对输出 OOXML 中的图片实例数，防止缺失图片资源却静默返回成功。
 
 use crate::ipc::IpcError;
 use sha2::{Digest, Sha256};
@@ -11,10 +11,12 @@ use std::io::{Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 use zip::ZipArchive;
 
-const EDIT_MEDIA_DIR_NAME: &str = "binder_edit_media";
 const SNAPSHOT_BASELINE_PREFIX: &str = "\u{001e}binder-docx-snapshot-v1:";
 const SNAPSHOT_BASELINE_END: char = '\u{001f}';
 const PROJECT_IMAGE_MAX_BYTES: u64 = 50 * 1024 * 1024;
+pub(crate) const MAX_ZIP_PARTS: usize = 10_000;
+pub(crate) const MAX_PART_UNCOMPRESSED_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -72,11 +74,10 @@ fn fail(code: &str, detail: impl AsRef<str>) -> IpcError {
     )
 }
 
-/// 编辑媒体缓存只由来源 DOCX baseline 派生；前端不得传入绝对缓存路径。
+/// 编辑媒体缓存只由来源 DOCX baseline 派生；统一落在受控运行时 `doc-runtime/edit-media/`；
+/// 前端不得传入绝对缓存路径。
 pub fn edit_media_dir(baseline: u64) -> PathBuf {
-    std::env::temp_dir()
-        .join(EDIT_MEDIA_DIR_NAME)
-        .join(format!("{baseline:x}"))
+    crate::doc::runtime_sub_dir("edit-media").join(format!("{baseline:x}"))
 }
 
 /// `ed_session_snapshots` 现有 schema 没有独立 baseline 列。仅在数据库 content 列内部使用短 envelope
@@ -829,7 +830,7 @@ pub fn carry_html_media_forward(
     Ok(())
 }
 
-/// 检查编辑 HTML 的全部图片引用。远程/内联图片由 Pandoc 转换与最终 OOXML 计数继续校验；
+/// 检查编辑 HTML 的全部图片引用。远程/内联图片由 OOXML 序列化与最终计数继续校验；
 /// 本地引用必须是受控媒体目录内存在的普通文件。
 pub fn inspect_html_resources(
     html: &str,
@@ -894,9 +895,429 @@ pub fn inspect_html_resources(
     })
 }
 
-fn read_document_xml(docx: &[u8]) -> Result<(String, usize), IpcError> {
-    let mut archive = ZipArchive::new(Cursor::new(docx))
-        .map_err(|error| fail("DOC_IMAGE_OOXML_INVALID", error.to_string()))?;
+pub(crate) fn open_bounded_zip_archive<'a>(
+    bytes: &'a [u8],
+    err_code: &str,
+) -> Result<ZipArchive<Cursor<&'a [u8]>>, IpcError> {
+    let archive =
+        ZipArchive::new(Cursor::new(bytes)).map_err(|error| fail(err_code, error.to_string()))?;
+    if archive.len() > MAX_ZIP_PARTS {
+        return Err(fail(
+            err_code,
+            format!("OOXML 归档条目数量超出安全上限 {}", MAX_ZIP_PARTS),
+        ));
+    }
+    Ok(archive)
+}
+
+pub(crate) fn read_bounded_zip_file_bytes(
+    entry: &mut zip::read::ZipFile<'_>,
+    name: &str,
+    total_bytes: &mut u64,
+    err_code: &str,
+) -> Result<Vec<u8>, IpcError> {
+    if entry.size() > MAX_PART_UNCOMPRESSED_BYTES {
+        return Err(fail(
+            err_code,
+            format!("OOXML 条目 {name} 解压大小超出安全上限 {MAX_PART_UNCOMPRESSED_BYTES}"),
+        ));
+    }
+    if total_bytes.saturating_add(entry.size()) > MAX_TOTAL_UNCOMPRESSED_BYTES {
+        return Err(fail(
+            err_code,
+            format!("OOXML 总解压大小超出安全上限 {MAX_TOTAL_UNCOMPRESSED_BYTES}"),
+        ));
+    }
+    let mut data = Vec::new();
+    entry
+        .take(MAX_PART_UNCOMPRESSED_BYTES + 1)
+        .read_to_end(&mut data)
+        .map_err(|error| fail(err_code, format!("读取 {name} 失败: {error}")))?;
+    let actual_len = data.len() as u64;
+    if actual_len > MAX_PART_UNCOMPRESSED_BYTES {
+        return Err(fail(
+            err_code,
+            format!("OOXML 条目 {name} 实际解压体积超出安全上限 {MAX_PART_UNCOMPRESSED_BYTES}"),
+        ));
+    }
+    let next_total = total_bytes.saturating_add(actual_len);
+    if next_total > MAX_TOTAL_UNCOMPRESSED_BYTES {
+        return Err(fail(
+            err_code,
+            format!("OOXML 实际总解压体积超出安全上限 {MAX_TOTAL_UNCOMPRESSED_BYTES}"),
+        ));
+    }
+    *total_bytes = next_total;
+    Ok(data)
+}
+
+pub(crate) fn read_bounded_zip_by_name(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    total_bytes: &mut u64,
+    err_code: &str,
+) -> Result<Vec<u8>, IpcError> {
+    let mut entry = archive
+        .by_name(name)
+        .map_err(|error| fail(err_code, format!("缺少 OOXML 条目 {name}: {error}")))?;
+    read_bounded_zip_file_bytes(&mut entry, name, total_bytes, err_code)
+}
+
+pub(crate) fn read_bounded_zip_by_name_string(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    total_bytes: &mut u64,
+    err_code: &str,
+) -> Result<String, IpcError> {
+    let bytes = read_bounded_zip_by_name(archive, name, total_bytes, err_code)?;
+    String::from_utf8(bytes)
+        .map_err(|error| fail(err_code, format!("OOXML 条目 {name} UTF-8 无效: {error}")))
+}
+
+pub(crate) fn normalize_word_rel_target(target: &str) -> Result<String, IpcError> {
+    let trimmed = target.trim().replace('\\', "/");
+    if trimmed.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.starts_with("//")
+        || trimmed.contains('\0')
+        || trimmed.contains("://")
+        || trimmed
+            .split('/')
+            .next()
+            .is_some_and(|segment| segment.contains(':'))
+    {
+        return Err(fail(
+            "DOC_IMAGE_OOXML_INVALID",
+            format!("非法 OOXML 关系目标路径: {target}"),
+        ));
+    }
+    let mut stack: Vec<&str> = vec!["word"];
+    for segment in trimmed.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                if stack.pop().is_none() {
+                    return Err(fail(
+                        "DOC_IMAGE_OOXML_INVALID",
+                        format!("OOXML 关系目标路径越出归档根: {target}"),
+                    ));
+                }
+            }
+            other => stack.push(other),
+        }
+    }
+    if stack.is_empty() {
+        return Err(fail(
+            "DOC_IMAGE_OOXML_INVALID",
+            format!("OOXML 关系目标路径指向归档根: {target}"),
+        ));
+    }
+    Ok(stack.join("/"))
+}
+
+#[derive(Debug, Clone)]
+struct XmlSpan {
+    name: String,
+    open_start: usize,
+    open_end: usize,
+    inner_start: usize,
+    inner_end: usize,
+    self_closing: bool,
+}
+
+impl XmlSpan {
+    fn open_tag<'a>(&self, xml: &'a str) -> &'a str {
+        &xml[self.open_start..self.open_end]
+    }
+    fn inner_xml<'a>(&self, xml: &'a str) -> &'a str {
+        if self.self_closing {
+            ""
+        } else {
+            &xml[self.inner_start..self.inner_end]
+        }
+    }
+}
+
+fn find_xml_tag_end(xml: &str, open_pos: usize) -> Option<usize> {
+    let mut quote: Option<char> = None;
+    for (offset, ch) in xml[open_pos..].char_indices() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch == '>' => return Some(open_pos + offset + 1),
+            None => {}
+        }
+    }
+    None
+}
+
+fn extract_xml_tag_name(open_tag: &str) -> &str {
+    let body = open_tag
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .trim_end_matches('/');
+    let trimmed = body.trim_start_matches('/');
+    let end = trimmed
+        .find(|c: char| c.is_whitespace() || c == '/' || c == '>')
+        .unwrap_or(trimmed.len());
+    &trimmed[..end]
+}
+
+fn direct_xml_children(xml: &str) -> Vec<XmlSpan> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while let Some(rel_lt) = xml[pos..].find('<') {
+        let lt = pos + rel_lt;
+        let rest = &xml[lt..];
+        if rest.starts_with("<!--") {
+            pos = rest.find("-->").map_or(xml.len(), |e| lt + e + 3);
+            continue;
+        }
+        if rest.starts_with("<?") || rest.starts_with("<!") {
+            pos = rest.find('>').map_or(xml.len(), |e| lt + e + 1);
+            continue;
+        }
+        let Some(tag_end) = find_xml_tag_end(xml, lt) else {
+            break;
+        };
+        let open_tag = &xml[lt..tag_end];
+        if open_tag.starts_with("</") {
+            pos = tag_end;
+            continue;
+        }
+        let name = extract_xml_tag_name(open_tag).to_string();
+        if open_tag.trim_end().ends_with("/>") {
+            out.push(XmlSpan {
+                name,
+                open_start: lt,
+                open_end: tag_end,
+                inner_start: tag_end,
+                inner_end: tag_end,
+                self_closing: true,
+            });
+            pos = tag_end;
+            continue;
+        }
+        let mut depth = 1usize;
+        let mut cursor = tag_end;
+        let mut matched_inner_end = xml.len();
+        let mut matched_close_end = xml.len();
+        while let Some(next_rel) = xml[cursor..].find('<') {
+            let next_lt = cursor + next_rel;
+            let next_rest = &xml[next_lt..];
+            if next_rest.starts_with("<!--") {
+                cursor = next_rest.find("-->").map_or(xml.len(), |e| next_lt + e + 3);
+                continue;
+            }
+            if next_rest.starts_with("<?") || next_rest.starts_with("<!") {
+                cursor = next_rest.find('>').map_or(xml.len(), |e| next_lt + e + 1);
+                continue;
+            }
+            let Some(next_end) = find_xml_tag_end(xml, next_lt) else {
+                break;
+            };
+            let next_tag = &xml[next_lt..next_end];
+            let next_name = extract_xml_tag_name(next_tag);
+            if next_tag.starts_with("</") {
+                if next_name == name {
+                    depth -= 1;
+                    if depth == 0 {
+                        matched_inner_end = next_lt;
+                        matched_close_end = next_end;
+                        break;
+                    }
+                }
+            } else if !next_tag.trim_end().ends_with("/>") && next_name == name {
+                depth += 1;
+            }
+            cursor = next_end;
+        }
+        out.push(XmlSpan {
+            name,
+            open_start: lt,
+            open_end: tag_end,
+            inner_start: tag_end,
+            inner_end: matched_inner_end,
+            self_closing: false,
+        });
+        pos = matched_close_end;
+    }
+    out
+}
+
+fn is_protected_image_subtree(tag_name: &str) -> bool {
+    matches!(
+        tag_name,
+        "w:txbxContent"
+            | "v:textbox"
+            | "c:chart"
+            | "w:ins"
+            | "w:del"
+            | "w:commentReference"
+            | "w:commentRangeStart"
+            | "w:commentRangeEnd"
+            | "w:footnoteReference"
+            | "w:endnoteReference"
+            | "mc:AlternateContent"
+            | "w:fldSimple"
+            | "w:sdt"
+            | "w:customXml"
+            | "w:instrText"
+    ) || tag_name.starts_with("dgm:")
+        || tag_name.starts_with("w:customXml")
+}
+
+#[derive(Debug, Clone)]
+struct BodyImageRef {
+    rel_id: String,
+    width_emu: Option<u64>,
+    height_emu: Option<u64>,
+    has_extent: bool,
+}
+
+fn find_non_protected_tag(xml: &str, target_name: &str) -> Option<String> {
+    for child in direct_xml_children(xml) {
+        if is_protected_image_subtree(&child.name) {
+            continue;
+        }
+        if child.name == target_name {
+            return Some(child.open_tag(xml).to_string());
+        }
+        if let Some(found) = find_non_protected_tag(child.inner_xml(xml), target_name) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn extract_image_from_drawing_or_pict(
+    container_inner_xml: &str,
+    is_pict: bool,
+) -> Option<BodyImageRef> {
+    let target_tag = if is_pict { "v:imagedata" } else { "a:blip" };
+    let img_tag = find_non_protected_tag(container_inner_xml, target_tag)?;
+    let rel_id = if is_pict {
+        attribute(&img_tag, "r:id").or_else(|| attribute(&img_tag, "r:embed"))?
+    } else {
+        attribute(&img_tag, "r:embed").or_else(|| attribute(&img_tag, "r:id"))?
+    };
+    let extent = find_non_protected_tag(container_inner_xml, "wp:extent");
+    Some(BodyImageRef {
+        rel_id,
+        width_emu: extent
+            .as_deref()
+            .and_then(|tag| attribute(tag, "cx"))
+            .and_then(|value| value.parse().ok()),
+        height_emu: extent
+            .as_deref()
+            .and_then(|tag| attribute(tag, "cy"))
+            .and_then(|value| value.parse().ok()),
+        has_extent: extent.is_some(),
+    })
+}
+
+fn collect_paragraph_body_images(p_inner_xml: &str, out: &mut Vec<BodyImageRef>) {
+    for child in direct_xml_children(p_inner_xml) {
+        if is_protected_image_subtree(&child.name) {
+            continue;
+        }
+        match child.name.as_str() {
+            "w:r" => {
+                let r_inner = child.inner_xml(p_inner_xml);
+                let mut r_has_protected = false;
+                for sub in direct_xml_children(r_inner) {
+                    if is_protected_image_subtree(&sub.name) {
+                        r_has_protected = true;
+                        break;
+                    }
+                }
+                if r_has_protected {
+                    continue;
+                }
+                for sub in direct_xml_children(r_inner) {
+                    if sub.name == "w:drawing" || sub.name == "w:pict" {
+                        if let Some(img) = extract_image_from_drawing_or_pict(
+                            sub.inner_xml(r_inner),
+                            sub.name == "w:pict",
+                        ) {
+                            out.push(img);
+                        }
+                    }
+                }
+            }
+            "w:hyperlink" => {
+                let link_inner = child.inner_xml(p_inner_xml);
+                collect_paragraph_body_images(link_inner, out);
+            }
+            "w:drawing" | "w:pict" => {
+                if let Some(img) = extract_image_from_drawing_or_pict(
+                    child.inner_xml(p_inner_xml),
+                    child.name == "w:pict",
+                ) {
+                    out.push(img);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_table_body_images(tbl_inner_xml: &str, out: &mut Vec<BodyImageRef>) {
+    for tr in direct_xml_children(tbl_inner_xml) {
+        if is_protected_image_subtree(&tr.name) || tr.name != "w:tr" {
+            continue;
+        }
+        let tr_inner = tr.inner_xml(tbl_inner_xml);
+        for tc in direct_xml_children(tr_inner) {
+            if is_protected_image_subtree(&tc.name) || tc.name != "w:tc" {
+                continue;
+            }
+            let tc_inner = tc.inner_xml(tr_inner);
+            for cell_child in direct_xml_children(tc_inner) {
+                if is_protected_image_subtree(&cell_child.name) {
+                    continue;
+                }
+                if cell_child.name == "w:p" {
+                    collect_paragraph_body_images(cell_child.inner_xml(tc_inner), out);
+                }
+            }
+        }
+    }
+}
+
+fn extract_body_images(document_xml: &str) -> Result<Vec<BodyImageRef>, IpcError> {
+    let doc_el = direct_xml_children(document_xml)
+        .into_iter()
+        .find(|el| el.name == "w:document" || el.name.ends_with(":document"))
+        .ok_or_else(|| {
+            fail(
+                "DOC_IMAGE_OOXML_INVALID",
+                "word/document.xml 缺少 w:document",
+            )
+        })?;
+    let doc_inner = doc_el.inner_xml(document_xml);
+    let body_el = direct_xml_children(doc_inner)
+        .into_iter()
+        .find(|el| el.name == "w:body" || el.name.ends_with(":body"))
+        .ok_or_else(|| fail("DOC_IMAGE_OOXML_INVALID", "word/document.xml 缺少 w:body"))?;
+    let body_inner = body_el.inner_xml(doc_inner);
+    let mut out = Vec::new();
+    for child in direct_xml_children(body_inner) {
+        if is_protected_image_subtree(&child.name) {
+            continue;
+        }
+        match child.name.as_str() {
+            "w:p" => collect_paragraph_body_images(child.inner_xml(body_inner), &mut out),
+            "w:tbl" => collect_table_body_images(child.inner_xml(body_inner), &mut out),
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+fn read_document_xml_and_media_count(docx: &[u8]) -> Result<(String, usize), IpcError> {
+    let mut archive = open_bounded_zip_archive(docx, "DOC_IMAGE_OOXML_INVALID")?;
     let media_resources = (0..archive.len())
         .filter_map(|index| {
             archive
@@ -906,17 +1327,14 @@ fn read_document_xml(docx: &[u8]) -> Result<(String, usize), IpcError> {
         })
         .filter(|name| name.starts_with("word/media/") && !name.ends_with('/'))
         .count();
-    let mut document_xml = String::new();
-    archive
-        .by_name("word/document.xml")
-        .map_err(|error| fail("DOC_IMAGE_OOXML_INVALID", error.to_string()))?
-        .read_to_string(&mut document_xml)
-        .map_err(|error| fail("DOC_IMAGE_OOXML_INVALID", error.to_string()))?;
+    let mut total_bytes = 0u64;
+    let document_xml = read_bounded_zip_by_name_string(
+        &mut archive,
+        "word/document.xml",
+        &mut total_bytes,
+        "DOC_IMAGE_OOXML_INVALID",
+    )?;
     Ok((document_xml, media_resources))
-}
-
-fn occurrences(haystack: &str, needle: &str) -> usize {
-    haystack.match_indices(needle).count()
 }
 
 #[derive(Debug)]
@@ -926,83 +1344,79 @@ struct DocxImageOccurrence {
     height_emu: Option<u64>,
 }
 
-fn xml_elements<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
-    let mut elements = Vec::new();
-    let needle = format!("<{name}");
-    let mut cursor = 0usize;
-    while let Some(relative) = xml[cursor..].find(&needle) {
-        let start = cursor + relative;
-        let Some(end_relative) = xml[start..].find('>') else {
-            break;
+fn parse_rels_targets(rels_xml: &str) -> Result<BTreeMap<String, (String, bool)>, IpcError> {
+    let mut relationships = BTreeMap::new();
+    let root = direct_xml_children(rels_xml)
+        .into_iter()
+        .find(|el| el.name.ends_with("Relationships"))
+        .ok_or_else(|| {
+            fail(
+                "DOC_IMAGE_OOXML_INVALID",
+                "document.xml.rels 缺少 Relationships",
+            )
+        })?;
+    let root_inner = root.inner_xml(rels_xml);
+    for el in direct_xml_children(root_inner) {
+        if !el.name.ends_with("Relationship") {
+            continue;
+        }
+        let open = el.open_tag(root_inner);
+        let Some(id) = attribute(open, "Id") else {
+            continue;
         };
-        let end = start + end_relative + 1;
-        elements.push(&xml[start..end]);
-        cursor = end;
+        let Some(target) = attribute(open, "Target") else {
+            continue;
+        };
+        let is_external = attribute(open, "TargetMode")
+            .is_some_and(|mode| mode.trim().eq_ignore_ascii_case("External"));
+        relationships.insert(id, (target, is_external));
     }
-    elements
+    Ok(relationships)
 }
 
 fn docx_image_occurrences(docx: &[u8]) -> Result<Vec<DocxImageOccurrence>, IpcError> {
-    let mut archive = ZipArchive::new(Cursor::new(docx))
-        .map_err(|error| fail("DOC_IMAGE_OOXML_INVALID", error.to_string()))?;
-    let mut document_xml = String::new();
-    archive
-        .by_name("word/document.xml")
-        .map_err(|error| fail("DOC_IMAGE_OOXML_INVALID", error.to_string()))?
-        .read_to_string(&mut document_xml)
-        .map_err(|error| fail("DOC_IMAGE_OOXML_INVALID", error.to_string()))?;
-    let mut rels_xml = String::new();
-    archive
-        .by_name("word/_rels/document.xml.rels")
-        .map_err(|error| fail("DOC_IMAGE_OOXML_INVALID", error.to_string()))?
-        .read_to_string(&mut rels_xml)
-        .map_err(|error| fail("DOC_IMAGE_OOXML_INVALID", error.to_string()))?;
-    let relationships = xml_elements(&rels_xml, "Relationship")
-        .into_iter()
-        .filter_map(|element| Some((attribute(element, "Id")?, attribute(element, "Target")?)))
-        .collect::<BTreeMap<_, _>>();
-
-    let mut result = Vec::new();
-    let mut cursor = 0usize;
-    while let Some(relative) = document_xml[cursor..].find("<w:drawing") {
-        let start = cursor + relative;
-        let Some(end_relative) = document_xml[start..].find("</w:drawing>") else {
-            return Err(fail("DOC_IMAGE_OOXML_INVALID", "图片 drawing 节点未闭合"));
-        };
-        let end = start + end_relative + "</w:drawing>".len();
-        let drawing = &document_xml[start..end];
-        let relationship_id = attribute(drawing, "r:embed")
-            .ok_or_else(|| fail("DOC_IMAGE_OOXML_INVALID", "图片 drawing 缺少 r:embed 关系"))?;
-        let target = relationships.get(&relationship_id).ok_or_else(|| {
+    let mut archive = open_bounded_zip_archive(docx, "DOC_IMAGE_OOXML_INVALID")?;
+    let mut total_bytes = 0u64;
+    let document_xml = read_bounded_zip_by_name_string(
+        &mut archive,
+        "word/document.xml",
+        &mut total_bytes,
+        "DOC_IMAGE_OOXML_INVALID",
+    )?;
+    let rels_xml = read_bounded_zip_by_name_string(
+        &mut archive,
+        "word/_rels/document.xml.rels",
+        &mut total_bytes,
+        "DOC_IMAGE_OOXML_INVALID",
+    )?;
+    let relationships = parse_rels_targets(&rels_xml)?;
+    let body_images = extract_body_images(&document_xml)?;
+    let mut result = Vec::with_capacity(body_images.len());
+    for img in body_images {
+        let (target, is_external) = relationships.get(&img.rel_id).ok_or_else(|| {
             fail(
                 "DOC_IMAGE_OOXML_INVALID",
-                format!("图片关系不存在: {relationship_id}"),
+                format!("图片关系不存在: {}", img.rel_id),
             )
         })?;
-        let normalized_target = target.trim_start_matches("../");
-        let media_name = format!("word/{normalized_target}");
-        let mut media = Vec::new();
-        archive
-            .by_name(&media_name)
-            .map_err(|error| {
-                fail(
-                    "DOC_IMAGE_OOXML_INVALID",
-                    format!("图片关系目标不存在 {media_name}: {error}"),
-                )
-            })?
-            .read_to_end(&mut media)
-            .map_err(|error| fail("DOC_IMAGE_OOXML_INVALID", error.to_string()))?;
-        let extent = xml_elements(drawing, "wp:extent").into_iter().next();
+        if *is_external {
+            return Err(fail(
+                "DOC_IMAGE_OOXML_INVALID",
+                format!("图片关系禁止外部引用: {}", img.rel_id),
+            ));
+        }
+        let media_name = normalize_word_rel_target(target)?;
+        let media = read_bounded_zip_by_name(
+            &mut archive,
+            &media_name,
+            &mut total_bytes,
+            "DOC_IMAGE_OOXML_INVALID",
+        )?;
         result.push(DocxImageOccurrence {
             content_hash: sha256_hex(&media),
-            width_emu: extent
-                .and_then(|element| attribute(element, "cx"))
-                .and_then(|value| value.parse().ok()),
-            height_emu: extent
-                .and_then(|element| attribute(element, "cy"))
-                .and_then(|value| value.parse().ok()),
+            width_emu: img.width_emu,
+            height_emu: img.height_emu,
         });
-        cursor = end;
     }
     Ok(result)
 }
@@ -1048,16 +1462,16 @@ fn expected_dimension(tag: &str, name: &str) -> Option<u64> {
         .or_else(|| style_dimension(tag, name))
 }
 
-/// 从来源 OOXML 与同次 Pandoc HTML 生成图片实例、资源、尺寸三组恢复统计。
+/// 从来源 OOXML 与同次原生编辑 HTML 生成图片实例、资源、尺寸三组恢复统计。
 pub fn inspect_recovery(
     source_docx: &[u8],
     html: &str,
     media_dir: &Path,
 ) -> Result<ImageRecovery, IpcError> {
-    let (document_xml, detected_resources) = read_document_xml(source_docx)?;
-    let detected_images =
-        occurrences(&document_xml, "<w:drawing") + occurrences(&document_xml, "<w:pict");
-    let detected_sized_images = occurrences(&document_xml, "<wp:extent");
+    let (document_xml, detected_resources) = read_document_xml_and_media_count(source_docx)?;
+    let body_images = extract_body_images(&document_xml)?;
+    let detected_images = body_images.len();
+    let detected_sized_images = body_images.iter().filter(|img| img.has_extent).count();
     let resources = inspect_html_resources(html, Some(media_dir))?;
     let restored_resources = resources
         .relative_resources
@@ -1099,21 +1513,14 @@ pub fn verify_docx_images(
     if expected == 0 {
         return Ok(());
     }
-    let (document_xml, media_resources) = read_document_xml(output_docx)?;
-    let actual = occurrences(&document_xml, "<w:drawing") + occurrences(&document_xml, "<w:pict");
-    if actual != expected || media_resources == 0 {
+    let output = docx_image_occurrences(output_docx)?;
+    if output.len() != expected {
         return Err(fail(
             "DOC_IMAGE_ROUNDTRIP_LOSS",
             format!(
-                "转换前有 {expected} 个图片实例，输出 DOCX 有 {actual} 个图片对象、{media_resources} 个嵌入资源；已拒绝覆盖原文档"
+                "转换前有 {expected} 个图片实例，输出 DOCX 主体含 {} 个图片对象；已拒绝覆盖原文档",
+                output.len()
             ),
-        ));
-    }
-    let output = docx_image_occurrences(output_docx)?;
-    if output.len() != tags.len() {
-        return Err(fail(
-            "DOC_IMAGE_ROUNDTRIP_LOSS",
-            "输出 DOCX 图片关系数量与编辑 HTML 不一致",
         ));
     }
     for (index, (tag, occurrence)) in tags.iter().zip(&output).enumerate() {
@@ -1232,7 +1639,7 @@ mod tests {
     #[test]
     fn media_dir_is_stable_for_baseline() {
         assert_eq!(edit_media_dir(0x1234), edit_media_dir(0x1234));
-        assert!(edit_media_dir(0x1234).ends_with("binder_edit_media/1234"));
+        assert!(edit_media_dir(0x1234).ends_with(std::path::Path::new("edit-media").join("1234")));
     }
 
     #[test]
@@ -1468,5 +1875,73 @@ mod tests {
             .exists());
         let _ = std::fs::remove_dir_all(old_dir);
         let _ = std::fs::remove_dir_all(edit_media_dir(new_baseline));
+    }
+
+    fn build_synthetic_docx(
+        doc_xml: &str,
+        rels_xml: &str,
+        extra_parts: &[(&str, &[u8])],
+    ) -> Vec<u8> {
+        use std::io::Write;
+        use zip::write::FileOptions;
+        use zip::{CompressionMethod, ZipWriter};
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut zip = ZipWriter::new(&mut buf);
+            let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
+            zip.start_file("word/document.xml", options).unwrap();
+            zip.write_all(doc_xml.as_bytes()).unwrap();
+            zip.start_file("word/_rels/document.xml.rels", options)
+                .unwrap();
+            zip.write_all(rels_xml.as_bytes()).unwrap();
+            for (name, bytes) in extra_parts {
+                zip.start_file(*name, options).unwrap();
+                zip.write_all(bytes).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    #[test]
+    fn structural_image_walker_ignores_protected_shapes_and_blocks_traversal_rels() {
+        let png = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 9, 8, 7];
+        let doc_xml = concat!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">"#,
+            r#"<w:body>"#,
+            r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="914400" cy="457200"/><a:blip r:embed="rIdBody"/></wp:inline></w:drawing></w:r></w:p>"#,
+            // Non-image shape drawing with wp:extent must NOT count as sized image
+            r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="100" cy="100"/></wp:inline></w:drawing></w:r></w:p>"#,
+            // Protected AlternateContent & Textbox & ins images must be skipped
+            r#"<w:p><w:r><mc:AlternateContent><mc:Choice><w:drawing><wp:inline><wp:extent cx="10" cy="10"/><a:blip r:embed="rIdBody"/></wp:inline></w:drawing></mc:Choice></mc:AlternateContent></w:r></w:p>"#,
+            r#"<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:drawing><a:blip r:embed="rIdBody"/></w:drawing></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>"#,
+            r#"<w:p><w:ins><w:r><w:drawing><a:blip r:embed="rIdBody"/></w:drawing></w:r></w:ins></w:p>"#,
+            r#"<w:sectPr/></w:body></w:document>"#,
+        );
+        let rels_xml = concat!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+            r#"<Relationship Id="rIdBody" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/ok.png"/>"#,
+            r#"</Relationships>"#,
+        );
+        let docx = build_synthetic_docx(doc_xml, rels_xml, &[("word/media/ok.png", &png)]);
+        let dir = edit_media_dir(0xb123);
+        std::fs::create_dir_all(dir.join("media")).unwrap();
+        std::fs::write(dir.join("media/ok.png"), &png).unwrap();
+        let html = r#"<p><img src="media/ok.png" style="width:1in;height:0.5in"></p>"#;
+        let report = inspect_recovery(&docx, html, &dir).unwrap();
+        assert_eq!(report.detected_images, 1);
+        assert_eq!(report.detected_sized_images, 1);
+        assert_eq!(report.restored_images, 1);
+        verify_docx_images(html, &docx, Some(&dir)).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+
+        // Traversal rels rejection
+        assert!(normalize_word_rel_target("../../etc/passwd").is_err());
+        assert!(normalize_word_rel_target("/word/media/a.png").is_err());
+        assert!(normalize_word_rel_target("https://evil.test/a.png").is_err());
+        assert_eq!(
+            normalize_word_rel_target("./media/a.png").unwrap(),
+            "word/media/a.png"
+        );
     }
 }

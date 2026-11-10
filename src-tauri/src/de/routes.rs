@@ -278,6 +278,47 @@ pub(crate) fn route_promote_pending_diff_on_open(
     Ok(serde_json::json!({ "diff_id": diff_id, "pending": true }))
 }
 
+fn extract_page_setup_from_style_ops(
+    style_ops_json: Option<&str>,
+) -> Result<Option<doc::native_docx::PageSetupMeta>, IpcError> {
+    let Some(raw) = style_ops_json else {
+        return Ok(None);
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return Ok(None);
+    };
+    let ps_val = value
+        .get("pageSetup")
+        .or_else(|| value.get("payload").and_then(|p| p.get("pageSetup")));
+    match ps_val {
+        Some(v) if !v.is_null() => serde_json::from_value(v.clone()).map(Some).map_err(|e| {
+            IpcError::new(
+                "DOC_PAGE_SETUP_INVALID",
+                &format!("页面设置参数无效: {e}"),
+                false,
+                false,
+            )
+        }),
+        _ => Ok(None),
+    }
+}
+
+fn render_docx_bytes_from_stored_diff(
+    after_content: &[u8],
+    style_ops_json: Option<&str>,
+) -> Result<Vec<u8>, IpcError> {
+    let html = std::str::from_utf8(after_content).map_err(|e| {
+        IpcError::new(
+            "DOC_HTML_INVALID",
+            &format!("docx 修改载荷必须是 UTF-8 HTML: {e}"),
+            false,
+            false,
+        )
+    })?;
+    let page_setup = extract_page_setup_from_style_ops(style_ops_json)?;
+    doc::edit_chain::html_to_docx_with_page_setup(html, None, page_setup.as_ref())
+}
+
 /// 路由 `de.accept_diff`：后台/整篇 diff 经 SM-DE-01 守护（仅 Pending 可接受，三终态不可逆）
 /// → ws.apply_diff 落盘 → 广播 SM-DE-01 转移；当前编辑器草稿路径使用 `de.accept_draft_diff`。
 /// 既有 BDocx 不允许走后台接受，避免绕过当前编辑器 HTML 草稿与 DOC 保存链。
@@ -331,7 +372,7 @@ pub(crate) fn route_accept_diff(
     if !can_accept_background_diff(&rel_path, stored.is_new_doc) {
         return Err(IpcError::new(
             "DE_BDOCX_DRAFT_REQUIRED",
-            "既有 b-docx 修改必须先应用到当前编辑器草稿后接受，不能经后台 accept_diff 写入 docx。",
+            "既有 BDocx 修改必须先应用到当前编辑器草稿后接受，不能经后台 accept_diff 写入 docx。",
             false,
             false,
         ));
@@ -354,19 +395,8 @@ pub(crate) fn route_accept_diff(
         .expect("SM-DOC-01: Ready+SaveDocx→SaveConverting");
         emit_doc01(app, &rel_path, saving);
         docx_saving = Some(saving);
-        let html = std::str::from_utf8(&stored.after_content).map_err(|e| {
-            let st =
-                doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
-                    .expect("SaveConverting+SaveConvertFail→SaveError");
-            emit_doc01(app, &rel_path, st);
-            IpcError::new(
-                "DOC_HTML_INVALID",
-                &format!("docx 修改载荷必须是 UTF-8 HTML: {e}"),
-                false,
-                false,
-            )
-        })?;
-        match doc::edit_chain::html_to_docx(html, None) {
+        match render_docx_bytes_from_stored_diff(&stored.after_content, stored.style_ops.as_deref())
+        {
             Ok(bytes) => bytes,
             Err(e) => {
                 let st = doc::convert::transition(
@@ -933,5 +963,44 @@ mod image_diff_history_tests {
         assert!(!can_accept_background_diff("notes/a.draft.docx", false));
         assert!(can_accept_background_diff("notes/new.docx", true));
         assert!(can_accept_background_diff("notes/a.md", false));
+    }
+
+    // covers: BR-DOC-DATA-002
+    #[test]
+    fn background_docx_diff_render_forwards_page_setup_from_style_ops() {
+        let style_ops = serde_json::json!({
+            "kind": "create_document_initial",
+            "pageSetup": {
+                "paperSize": "Letter",
+                "orientation": "landscape",
+                "marginTopMm": 20.0,
+                "marginRightMm": 18.0,
+                "marginBottomMm": 20.0,
+                "marginLeftMm": 18.0,
+                "columns": 2,
+                "headerText": "后台新建页眉",
+                "watermark": "DRAFT"
+            }
+        })
+        .to_string();
+        let bytes = render_docx_bytes_from_stored_diff(
+            b"<h1>\xe6\x96\xb0\xe5\xbb\xba</h1><p>\xe6\xad\xa3\xe6\x96\x87</p>",
+            Some(&style_ops),
+        )
+        .unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mut doc_xml = String::new();
+        std::io::Read::read_to_string(
+            &mut archive.by_name("word/document.xml").unwrap(),
+            &mut doc_xml,
+        )
+        .unwrap();
+        assert!(doc_xml.contains(r#"w:orient="landscape""#));
+        assert!(doc_xml.contains(r#"<w:cols w:num="2""#));
+
+        let bad_style_ops = serde_json::json!({ "pageSetup": "invalid" }).to_string();
+        let err =
+            render_docx_bytes_from_stored_diff(b"<p>x</p>", Some(&bad_style_ops)).unwrap_err();
+        assert_eq!(err.code, "DOC_PAGE_SETUP_INVALID");
     }
 }

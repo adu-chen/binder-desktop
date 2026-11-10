@@ -78,6 +78,10 @@ function hasProtectedAncestor(doc: PMNode, pos: number): boolean {
   return false;
 }
 
+function isDocxProtectedBlock(node: PMNode): boolean {
+  return node.attrs?.docxProtected === "1";
+}
+
 function containsProtectedDescendant(node: PMNode): boolean {
   let protectedNode = false;
   node.descendants((child) => {
@@ -131,6 +135,7 @@ export function projectAgentEditableBlocks(editor: Editor | null): AgentEditable
     const parent = nearestParentBlock(editor.state.doc, pos);
     const role = node.isAtom ? "atom" : node.isTextblock ? "content" : "container";
     const writable = role === "content"
+      && !isDocxProtectedBlock(node)
       && !hasProtectedAncestor(editor.state.doc, pos)
       && !containsProtectedDescendant(node);
     const nodeJson = node.toJSON() as Record<string, unknown>;
@@ -486,6 +491,7 @@ function prepareStructuredBlockOperations(
     if (operation.op === "delete_node") {
       if (
         !found.node.isTextblock
+        || isDocxProtectedBlock(found.node)
         || hasProtectedAncestor(editor.state.doc, found.pos)
         || containsProtectedDescendant(found.node)
       ) {
@@ -509,6 +515,7 @@ function prepareStructuredBlockOperations(
     }
     if (
       !found.node.isTextblock
+      || isDocxProtectedBlock(found.node)
       || hasProtectedAncestor(editor.state.doc, found.pos)
       || containsProtectedDescendant(found.node)
     ) {

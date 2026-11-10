@@ -211,7 +211,7 @@
       "code": "PRV",
       "risk": "high",
       "source_globs": [
-        "src/components/prv/**", "src/services/prvService*", "src/services/tableData*",
+        "packages/genoffice/**", "src/components/prv/**", "src/services/prvService*", "src/services/tableData*",
         "src-tauri/src/prv/**", "docs/01_modules/PRV/**"
       ],
       "test_globs": ["src/services/prvRuntime.test.ts", "src/components/prv/**/*.test.tsx"],

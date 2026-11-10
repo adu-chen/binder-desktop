@@ -5,7 +5,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
  * TableIdExtension（BDOCX-TABLE-AGENT-EDIT-01）。
  *
  * tableId 是编辑会话内的表格语义锚：代理 TableOperation 与表格 Diff 只可引用此 id，不能以
- * “第 N 个表”或单元格文本猜测目标。Pandoc 导出不保证保留 data-table-id，因此重开会话会重新补发；
+ * “第 N 个表”或单元格文本猜测目标。native_docx 导出不依赖 data-table-id 写回文档，因此重开会话会重新补发；
  * 旧会话的操作依靠 sessionVersion/contentHash 过期，不会跨会话错放。
  */
 const tableIdPluginKey = new PluginKey("binderTableId");

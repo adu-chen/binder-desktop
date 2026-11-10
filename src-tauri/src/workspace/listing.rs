@@ -61,7 +61,7 @@ fn write_bdocx_manifest(root: &Path, manifest: &BDocxManifest) -> Result<(), Ipc
     std::fs::create_dir_all(&dir).map_err(|e| {
         IpcError::new(
             "WS_BDOCX_MANIFEST_WRITE_FAILED",
-            &format!("创建 b-docx 身份目录失败: {e}"),
+            &format!("创建 BDocx 身份目录失败: {e}"),
             true,
             false,
         )
@@ -69,7 +69,7 @@ fn write_bdocx_manifest(root: &Path, manifest: &BDocxManifest) -> Result<(), Ipc
     let bytes = serde_json::to_vec_pretty(manifest).map_err(|e| {
         IpcError::new(
             "WS_BDOCX_MANIFEST_WRITE_FAILED",
-            &format!("序列化 b-docx 身份清单失败: {e}"),
+            &format!("序列化 BDocx 身份清单失败: {e}"),
             true,
             false,
         )
@@ -77,7 +77,7 @@ fn write_bdocx_manifest(root: &Path, manifest: &BDocxManifest) -> Result<(), Ipc
     std::fs::write(bdocx_manifest_path(root), bytes).map_err(|e| {
         IpcError::new(
             "WS_BDOCX_MANIFEST_WRITE_FAILED",
-            &format!("写入 b-docx 身份清单失败: {e}"),
+            &format!("写入 BDocx 身份清单失败: {e}"),
             true,
             false,
         )
@@ -89,7 +89,7 @@ fn is_docx_doc_type(doc_type: &str) -> bool {
 }
 
 fn is_draft_bdocx_rel(rel_path: &str, doc_type: &str) -> bool {
-    is_docx_doc_type(doc_type) && rel_path.to_ascii_lowercase().contains(".draft.")
+    is_docx_doc_type(doc_type) && rel_path.to_ascii_lowercase().ends_with(".draft.docx")
 }
 
 fn is_bdocx_rel(rel_path: &str, doc_type: &str, registered: &HashSet<String>) -> bool {
@@ -120,9 +120,8 @@ pub fn is_bdocx(root: &Path, rel_path: &str) -> bool {
     is_bdocx_rel(&rel_path, &doc_type, &registered)
 }
 
-/// 文件重命名时同步更新 bdocx_manifest：若旧路径已注册为 BDocx，移除旧路径；
-/// 若新路径是 docx 类型，注册为新 BDocx。
-/// 审计修复（2026-07-24）：之前 rename 不更新清单，导致旧 BDocx 路径残留、新路径未注册。
+/// 文件重命名时同步更新 bdocx_manifest：仅当旧路径已登记为 BDocx 且新路径仍为 docx 类型时
+/// 延续 BDocx 身份；原生 docx 重命名不得提升为 BDocx；旧路径非 BDocx 时不写 manifest。
 pub fn update_bdocx_for_rename(root: &Path, old_rel: &str, new_rel: &str) -> Result<(), IpcError> {
     let old = normalize_rel_path(old_rel);
     let new = normalize_rel_path(new_rel);
@@ -130,14 +129,15 @@ pub fn update_bdocx_for_rename(root: &Path, old_rel: &str, new_rel: &str) -> Res
     let had_old = paths.iter().any(|p| p == &old);
     // 移除旧路径
     paths.retain(|p| p != &old);
-    // 若旧路径是 BDocx 或新路径是 docx 类型，注册新路径
+    // 仅当旧路径本身为已登记 BDocx 且新路径为 docx 类型时，保留新路径的 BDocx 身份
     let new_doc_type = doc_type_of(Path::new(&new));
-    if (had_old || is_docx_doc_type(&new_doc_type)) && !paths.iter().any(|p| p == &new) {
+    let keep_bdocx = had_old && is_docx_doc_type(&new_doc_type);
+    if keep_bdocx && !paths.iter().any(|p| p == &new) {
         paths.push(new);
     }
     paths.sort();
     paths.dedup();
-    if had_old || is_docx_doc_type(&new_doc_type) {
+    if had_old {
         write_bdocx_manifest(root, &BDocxManifest { paths })
     } else {
         Ok(())
@@ -1019,6 +1019,41 @@ mod tests {
         // 无命中：清单不变（cleanup 无关目录后 keep 仍注册）
         cleanup_bdocx_under(&tmp, "other").unwrap();
         assert!(is_bdocx(&tmp, "keep.docx"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    // covers: BR-WS-DATA-001
+    // BDocx 身份：仅严格 `.draft.docx` 后缀或显式清单条目为 BDocx；重命名不提升原生 docx。
+    #[test]
+    fn bdocx_suffix_and_rename_conserve_native_vs_bdocx_identity() {
+        let tmp = std::env::temp_dir().join(format!("binder_bdocx_rename_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("my.draft.backup.docx"), b"PK").unwrap();
+        fs::write(tmp.join("native.docx"), b"PK").unwrap();
+        fs::write(tmp.join("native-renamed.docx"), b"PK").unwrap();
+        fs::write(tmp.join("created.docx"), b"PK").unwrap();
+
+        assert!(
+            !is_bdocx(&tmp, "my.draft.backup.docx"),
+            "仅含 .draft. 非 .draft.docx 结尾不得误判为 BDocx"
+        );
+
+        // 重命名原生 docx 不得写 manifest 或提升为 BDocx
+        update_bdocx_for_rename(&tmp, "native.docx", "native-renamed.docx").unwrap();
+        assert!(!bdocx_manifest_path(&tmp).exists());
+        assert!(!is_bdocx(&tmp, "native-renamed.docx"));
+
+        // 重命名已登记 BDocx -> docx：延续身份；BDocx -> md：移除身份
+        mark_bdocx(&tmp, "created.docx").unwrap();
+        update_bdocx_for_rename(&tmp, "created.docx", "moved.docx").unwrap();
+        assert!(!is_bdocx(&tmp, "created.docx"));
+        assert!(is_bdocx(&tmp, "moved.docx"));
+
+        update_bdocx_for_rename(&tmp, "moved.docx", "moved.md").unwrap();
+        assert!(!is_bdocx(&tmp, "moved.docx"));
+        assert!(!is_bdocx(&tmp, "moved.md"));
+
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

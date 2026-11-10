@@ -1,39 +1,31 @@
-//! PI-DOC-01（实现期续接）· docx 编辑链 docx↔HTML · DOC-CONVERT / BR-DOC-DATA-001 / BR-DOC-DATA-002
+//! PI-DOC-01 · docx 纯 Rust 原生 OOXML 编辑链 docx↔HTML 与 md/txt↔docx · DOC-CONVERT / BR-DOC-DATA-001 / BR-DOC-DATA-002
 //!
-//! 移植旧项目 binder-project 的 DOC 编辑处理逻辑（同一处理逻辑）：编辑链产出**HTML**（非 markdown），
-//! 因 TipTap/ProseMirror 是 HTML 模型、且 markdown 丢失样式子集的「部分支持」层（颜色/字体/字号）。
-//! 处理逻辑：
-//! - **打开（docx→可编辑 HTML）**：`pandoc <docx> --from docx+styles --to
-//!   html+raw_html+native_divs+native_spans --wrap=none --extract-media=. --preserve-tabs
-//!   （**不加 --standalone**：只输出 <body> 正文片段，不含 <head>/<style> CSS——否则前端会把那坨 CSS
-//!    当文本/代码块渲染。前端再以 generateJSON 按 HTML 解析，绕过 markdown 扩展，渲染为成熟文本块）
-//!   --lua-filter preserve-styles.lua`（`docx+styles` 读取扩展保留样式；`native_divs/spans` 把样式落为
-//!   内联 `style=`/`data-custom-style`；Lua 过滤器强制保留对齐/颜色/字号；`--extract-media` 解出图片）。
-//!   工作目录设为文档父目录使图片可被编辑器找到；HTML 超 15MB 拒绝（编辑模式上限，防崩溃）。
-//! - **保存（HTML→docx）**：`pandoc --from html --to docx --reference-doc reference.docx`（参考文档统一
-//!   样式，往返保真）。
-//! 必需子集往返保真 + 部分支持保留并明示由此达成（BR-DOC-DATA-002）；本地子进程内容不上行
-//! （BR-DOC-DATA-001）；依赖（pandoc / 资源）缺失回统一错误不静默降级。资源 reference.docx /
-//! preserve-styles.lua 经 bundle.resources 打包，路径解析内置优先。
+//! 架构契约：编辑链产出**HTML**（因 TipTap/ProseMirror 是 HTML 模型，且 markdown 会丢失样式子集），
+//! 全程由纯 Rust 原生 OOXML 引擎 `native_docx` 进程内完成，零外部 Pandoc / LibreOffice 子进程依赖：
+//! - **打开（docx→可编辑 HTML）**：解析 `word/document.xml` / `styles.xml` / `numbering.xml` /
+//!   `header/footer` / `media/*` 为正文片段 HTML 与 `PageSetupMeta`、`StyleReport`（超 15MB 拒绝防崩溃）；
+//! - **保存（HTML→docx）**：存在基线 `base_docx` 时执行块级手术式 Patch，完整保留未改动块原始 XML
+//!   切片、样式、主题、受保护复杂对象及页面设置。
+//! 必需子集往返保真 + 部分支持保留并明示由此达成（BR-DOC-DATA-002）；全流程本地执行不上行
+//! （BR-DOC-DATA-001）；转换或媒体异常回统一错误形状不静默降级。
 
 #[cfg(test)]
 use crate::doc::image_media;
-#[cfg(test)]
-use crate::doc::pandoc_runtime::pandoc_available;
 use crate::doc::{native_docx, style_subset};
 use crate::ipc::IpcError;
 #[cfg(test)]
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// 编辑模式 HTML 上限（移植旧项目：超限拒绝，防大文档崩溃）。
+/// 编辑模式 HTML 上限（超限拒绝，防大文档崩溃）。
 const MAX_EDIT_HTML_BYTES: usize = 15 * 1024 * 1024;
 
-/// 打开编辑链的完整产物：HTML 与同一份实际转换结果的样式报告必须一起返回，防止报告和内容脱节。
+/// 打开编辑链的完整产物：HTML、样式报告与双向 OOXML 页面设置必须一起返回，防止报告/页面与内容脱节。
 #[derive(Debug, Clone)]
 pub struct EditHtml {
     pub html: String,
     pub style_report: style_subset::StyleReport,
+    pub page_setup: Option<native_docx::PageSetupMeta>,
 }
 
 fn convert_fail(detail: &str) -> IpcError {
@@ -43,36 +35,6 @@ fn convert_fail(detail: &str) -> IpcError {
         true,
         false,
     )
-}
-
-/// 解析打包资源（reference.docx / preserve-styles.lua）路径：内置优先（TAURI_RESOURCE_DIR → 打包
-/// .app/Contents/Resources → 开发 src-tauri/resources / resources）。移植旧项目资源解析顺序。
-pub fn resolve_resource(filename: &str) -> Option<PathBuf> {
-    if let Ok(res) = std::env::var("TAURI_RESOURCE_DIR") {
-        let p = PathBuf::from(res).join(filename);
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(contents) = exe.parent().and_then(|p| p.parent()) {
-            if contents.ends_with("Contents") {
-                let p = contents.join("Resources").join(filename);
-                if p.exists() {
-                    return Some(p);
-                }
-            }
-        }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        for d in [cwd.join("src-tauri/resources"), cwd.join("resources")] {
-            let p = d.join(filename);
-            if p.exists() {
-                return Some(p);
-            }
-        }
-    }
-    None
 }
 
 /**
@@ -109,14 +71,6 @@ pub fn docx_to_edit_html(docx_path: &Path, work_dir: &Path) -> Result<EditHtml, 
     Ok(result)
 }
 
-#[allow(dead_code)]
-fn has_resource_loss_warning(stderr: &str) -> bool {
-    let lower = stderr.to_ascii_lowercase();
-    lower.contains("could not fetch resource")
-        || lower.contains("replacing image with description")
-        || lower.contains("could not find image")
-}
-
 /**
  * @GOV
  * codes:    BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-004
@@ -129,6 +83,15 @@ fn has_resource_loss_warning(stderr: &str) -> bool {
 /// 由原生 OOXML 生成引擎直接生成合规 `.docx` 字节并执行图片媒体与尺寸校验。
 pub fn html_to_docx(html: &str, media_dir: Option<&Path>) -> Result<Vec<u8>, IpcError> {
     native_docx::html_to_docx(html, media_dir)
+}
+
+/// 带页面设置的无基线 HTML → docx 生成。
+pub fn html_to_docx_with_page_setup(
+    html: &str,
+    media_dir: Option<&Path>,
+    page_setup: Option<&native_docx::PageSetupMeta>,
+) -> Result<Vec<u8>, IpcError> {
+    native_docx::html_to_docx_with_page_setup(html, media_dir, page_setup)
 }
 
 /**
@@ -148,9 +111,50 @@ pub fn patch_docx_with_html(
     native_docx::patch_docx_with_html(base_docx, html, media_dir)
 }
 
+/// 带双向页面设置同步的块级手术式 Patch 保存。
+pub fn patch_docx_with_html_and_page_setup(
+    base_docx: &[u8],
+    html: &str,
+    media_dir: Option<&Path>,
+    page_setup: Option<&native_docx::PageSetupMeta>,
+) -> Result<Vec<u8>, IpcError> {
+    native_docx::patch_docx_with_html_and_page_setup(base_docx, html, media_dir, page_setup)
+}
+
 /// 生成合规空白 `.docx` 字节（零外部子进程与外部模板文件依赖）。
 pub fn build_blank_docx_bytes() -> Result<Vec<u8>, IpcError> {
     native_docx::build_blank_docx_bytes()
+}
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-001-IO-DOC-DOC-CONVERT-001
+ * type:     IO
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-001
+ * boundary: in=docxBytes | delegate=native_docx::docx_to_markdown | out=markdownTextOrConvertError(pureRustZeroSubprocess)
+ */
+/// 纯 Rust 将 `.docx` 字节导出为 Markdown（供 `prv.export` 使用，零外部子进程依赖）。
+pub fn docx_to_markdown(docx_bytes: &[u8]) -> Result<String, IpcError> {
+    native_docx::docx_to_markdown(docx_bytes)
+}
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-001-IO-DOC-DOC-CONVERT-002
+ * type:     IO
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-001
+ * boundary: in=markdownOrPlainText | delegate=native_docx::markdown_to_docx | out=docxBytesNativeOOXML(pureRustZeroSubprocess)
+ */
+/// 纯 Rust 将 Markdown / 纯文本导出为合规 `.docx` 字节（供 `prv.export` 使用，零外部子进程依赖）。
+pub fn markdown_to_docx(md: &str) -> Result<Vec<u8>, IpcError> {
+    native_docx::markdown_to_docx(md)
+}
+
+/// 纯 Rust 提取 `.docx` 纯文本内容（供 `ref.build_injection` 读取只读 `.docx` 引用目标）。
+pub fn extract_plain_text(docx_path: &Path) -> Result<String, IpcError> {
+    native_docx::extract_plain_text(docx_path)
 }
 
 #[cfg(test)]
@@ -163,27 +167,35 @@ mod tests {
         0, 5, 0, 1, 255, 137, 153, 61, 29, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
     ];
 
-    // covers: BR-DOC-DATA-002
-    // 编辑链资源解析：开发模式从 src-tauri/resources 找到 reference.docx / preserve-styles.lua。
+    // covers: BR-DOC-DATA-001, BR-DOC-DATA-002
+    // 纯 Rust 原生空白文档、Markdown ↔ DOCX 互转及纯文本提取不依赖任何外部子进程或模板文件。
     #[test]
-    fn resolves_edit_chain_resources() {
-        // 在仓库根运行 cargo test 时，cwd=src-tauri，resources/ 下应有这两个资源
-        assert!(
-            resolve_resource("preserve-styles.lua").is_some(),
-            "preserve-styles.lua 应可解析（已拷入 resources）"
-        );
-        assert!(
-            resolve_resource("reference.docx").is_some(),
-            "reference.docx 应可解析"
-        );
-        assert!(resolve_resource("不存在的资源.xyz").is_none());
+    fn native_blank_markdown_and_plain_text_work_without_external_tools() {
+        let blank = build_blank_docx_bytes().expect("空白 docx 生成");
+        assert!(&blank[..2] == b"PK");
+
+        let md = "# 一级标题\n\n正文包含 **加粗** 与 $E=mc^2$。\n\n- 列表项 A\n- 列表项 B\n";
+        let docx = markdown_to_docx(md).expect("markdown → docx");
+        assert!(&docx[..2] == b"PK");
+        let back_md = docx_to_markdown(&docx).expect("docx → markdown");
+        assert!(back_md.contains("# 一级标题"));
+        assert!(back_md.contains("加粗"));
+        assert!(back_md.contains("列表项 A"));
+
+        let base = std::env::temp_dir().join(format!("binder_native_txt_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let path = base.join("plain.docx");
+        std::fs::write(&path, &docx).unwrap();
+        let plain = extract_plain_text(&path).expect("extract_plain_text");
+        assert!(plain.contains("一级标题") && plain.contains("列表项 B"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     // covers: BR-DOC-DATA-002
     // 端到端编辑链往返：颜色必须在保存侧写为 `w:color`，并在打开侧恢复为编辑器 HTML CSS。
     #[test]
-    fn html_docx_roundtrip_preserves_subset_when_pandoc_available() {
-        assert!(pandoc_available(), "必须使用已校验的包内 Pandoc");
+    fn html_docx_roundtrip_preserves_subset_natively() {
         let html = r##"<h1>编辑标题</h1><p><strong>加粗</strong> 与 <span style="color:#ff0000">红字</span></p><table><tbody><tr><td data-binder-cell-shading="#FFE699" style="background-color:#FFE699"><p>底纹单元格</p></td></tr></tbody></table>"##;
         let docx = html_to_docx(html, None).expect("html→docx");
         assert!(!docx.is_empty() && &docx[..2] == b"PK", "docx 为 OOXML zip");
@@ -232,8 +244,7 @@ mod tests {
     // covers: BR-DOC-DATA-002, BR-DOC-DATA-003
     // 图片必须从 baseline 媒体目录嵌入，数量/资源/尺寸经最终 OOXML 和重开报告双重验证。
     #[test]
-    fn image_roundtrip_preserves_resource_alt_and_dimensions_when_pandoc_available() {
-        assert!(pandoc_available(), "必须使用已校验的包内 Pandoc");
+    fn image_roundtrip_preserves_resource_alt_and_dimensions_natively() {
         let root =
             std::env::temp_dir().join(format!("binder_image_roundtrip_{}", std::process::id()));
         let media_dir = root.join("source");
@@ -288,10 +299,9 @@ mod tests {
     }
 
     // covers: BR-DOC-DATA-002
-    // 图片人工操作落入 HTML 后，DOC 转换必须保持次序、尺寸与删除结果；自定义 data-display 不属于保证集。
+    // 图片人工操作落入 HTML 后，DOC 转换必须保持次序、尺寸与删除结果；block/inline 布局由原生 OOXML 解析支持。
     #[test]
-    fn image_interaction_results_roundtrip_in_document_flow_when_pandoc_available() {
-        assert!(pandoc_available(), "必须使用已校验的包内 Pandoc");
+    fn image_interaction_results_roundtrip_in_document_flow_natively() {
         let root = std::env::temp_dir().join(format!(
             "binder_image_interaction_roundtrip_{}",
             std::process::id()
@@ -320,10 +330,6 @@ mod tests {
             moved.html.contains("width:1.5in"),
             "144px 图片宽度必须重开为等价 1.5in"
         );
-        assert!(
-            !moved.html.contains("data-display"),
-            "Pandoc 不保留 data-display，不能把它声明为 BDocx 持久能力"
-        );
         assert_eq!(moved.style_report.image_recovery.detected_images, 2);
         assert_eq!(moved.style_report.image_recovery.restored_images, 2);
 
@@ -345,7 +351,6 @@ mod tests {
     // covers: BR-DOC-DATA-002, BR-DOC-DATA-003, BR-WS-DATA-001
     #[test]
     fn agent_project_image_insert_roundtrips_resource_alt_width_and_block_position() {
-        assert!(pandoc_available(), "必须使用已校验的包内 Pandoc");
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -414,10 +419,9 @@ mod tests {
     }
 
     // covers: BR-DOC-DATA-002, BR-DOC-DATA-003, BR-WS-PERSIST-001
-    // 代理多图片操作的最终 LogicalState 必须经真实 Pandoc/OOXML 保存重开；转换失败发生在原子写盘前。
+    // 代理多图片操作的最终 LogicalState 必须经真实纯 Rust OOXML 保存重开；转换失败发生在原子写盘前。
     #[test]
     fn agent_image_operation_batch_saves_reopens_and_failed_conversion_keeps_original() {
-        assert!(pandoc_available(), "必须使用已校验的包内 Pandoc");
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -508,18 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn pandoc_resource_loss_warning_is_never_treated_as_success() {
-        assert!(has_resource_loss_warning(
-            "[WARNING] Could not fetch resource media/image.png: replacing image with description"
-        ));
-        assert!(!has_resource_loss_warning(
-            "[WARNING] This is an unrelated formatting warning"
-        ));
-    }
-
-    #[test]
     fn output_image_count_drop_is_rejected() {
-        assert!(pandoc_available(), "必须使用已校验的包内 Pandoc");
         let image_less = html_to_docx("<p>只有文字</p>", None).expect("生成无图 DOCX");
         let error = image_media::verify_docx_images(
             r#"<p><img src="data:image/png;base64,AAAA"></p>"#,
@@ -532,7 +525,6 @@ mod tests {
 
     #[test]
     fn output_image_media_order_and_extent_mismatch_are_rejected() {
-        assert!(pandoc_available(), "必须使用已校验的包内 Pandoc");
         let root = std::env::temp_dir().join(format!("binder_image_verify_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("media")).unwrap();

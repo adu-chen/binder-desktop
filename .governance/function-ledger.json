@@ -582,22 +582,22 @@
    "l3": "格式路由",
    "l4": "BDocx 编辑",
    "l5": "打开 Binder 文档",
-   "detail": "BDocx 使用完整两行工具栏，支持分页导航、PDF/Markdown 导出；页面尺寸和缩放当前为呈现语义。",
+   "detail": "BDocx 使用完整两行工具栏，支持分页导航、Markdown 导出（PDF 经原生打印）、文档级 PageSetup（写入 OOXML <w:sectPr> 与 SQLite ed_session_snapshots）及纯本地视图辅助（edViewPrefsStore）。",
    "status": "已实现 · 待核验 · EP",
-   "acceptance": "工具栏、分页与导出入口可用，受限能力明确标注。",
-   "note": "ED-X-R-03；REQ-ED-001 / REQ-ED-009。"
+   "acceptance": "工具栏、分页、页面设置持久化与导出入口可用，受保护对象与支持边界明确标注。",
+   "note": "ED-X-R-03；REQ-ED-001 / REQ-ED-009；DOCX-NATIVE-ALIGNMENT-01。"
   },
   {
    "id": "F-ED-006",
    "l1": "WB-01",
    "l2": "编辑器",
    "l3": "格式路由",
-   "l4": "原生 DOCX 编辑",
-   "l5": "转换为统一编辑模型",
-   "detail": "DOCX 经本地 Pandoc 编辑链转换至统一编辑模型；仅承诺样式子集，失败不建立错误编辑会话。",
-   "status": "待审计 · EP",
-   "acceptance": "可编辑文档经转换打开；失败有明确错误且原文件不被改写。",
-   "note": "REQ-DOC-001 / REQ-DOC-003。"
+   "l4": "原生 DOCX / EditDraft",
+   "l5": "双轨预览与纯 Rust 原生打开",
+   "detail": "原生 .docx（is_bdocx=false）先进入 PRV 只读预览并经 doc.create_draft(overwrite=false) 即时生成/打开 *.draft.docx；BDocx（EditDraft 或 Binder 新建 .docx）经纯 Rust native_docx 引擎解码为统一编辑模型，零 Pandoc/LO 子进程。",
+   "status": "已实现 · 待核验 · EP",
+   "acceptance": "原生 .docx 不被直接改写；BDocx 原生 OOXML 打开并在失败时明确报错且不建立错误会话。",
+   "note": "REQ-DOC-001 / REQ-DOC-003；DOCX-NATIVE-ALIGNMENT-01。"
   },
   {
    "id": "F-ED-007",
@@ -606,10 +606,10 @@
    "l3": "格式路由",
    "l4": "原生 DOCX 预览",
    "l5": "查看只读高保真预览",
-   "detail": "DOCX 的 LibreOffice→PDF 预览链与编辑转换链分离，用于只读查看；预览优化：缓存落盘 + 本地打开 + 背景统一 + 缩放手势适配；转换失败应显式提示。",
+   "detail": "原生 DOCX 由前端仓内 packages/genoffice/ DocxPreview（含离线 MIT KaTeX OMML 渲染与跨页重复表头 vMerge 修复）做零 LO/Pandoc 流式分页只读预览；支持字节/节点上限保护、(relPath, fileSize, mtimeMs)/内容哈希缓存、本地打开与 fontSubstitutions 提示。",
    "status": "已实现 · 待核验 · EP",
-   "acceptance": "预览可显示或明确失败；不把预览误当作编辑会话。",
-   "note": "REQ-DOC-004 / REQ-PRV-001；PRV-PREVIEW-OPT-01。"
+   "acceptance": "预览可显示或明确失败；不把预览误当作编辑会话，且提供 Create/Open EditDraft 分流。",
+   "note": "REQ-DOC-004 / REQ-PRV-001；PRV-PREVIEW-OPT-01；DOCX-NATIVE-ALIGNMENT-01。"
   },
   {
    "id": "F-ED-055",
@@ -665,11 +665,11 @@
    "l2": "编辑器",
    "l3": "保存与状态",
    "l4": "导出",
-   "l5": "导出为 PDF / Markdown",
-   "detail": "从编辑器导出当前文档为 PDF 或 Markdown；导出文件落在工作区内，越界写入被拒绝。",
-   "status": "待审计 · EP",
-   "acceptance": "导出文件内容与当前文档一致，目标路径合规。",
-   "note": "REQ-ED-001 / REQ-PRV-004；F-ED-005 已声明该能力，独立登记。"
+   "l5": "导出为 DOCX / Markdown",
+   "detail": "从编辑器与文件树调用纯 Rust prv.export（MD/TXT → DOCX、BDocx/DOCX → Markdown，零 Pandoc 子进程；PDF 通过原生打印）；导出文件落在工作区内，越界写入被拒绝。",
+   "status": "已实现 · 待核验 · EP",
+   "acceptance": "导出文件内容与当前文档一致，目标路径合规，非 workspace 路径被拒绝。",
+   "note": "REQ-ED-001 / REQ-PRV-004；DOCX-NATIVE-ALIGNMENT-01。"
   },
   {
    "id": "F-ED-011",
@@ -882,10 +882,10 @@
    "l3": "两行工具栏",
    "l4": "字符格式",
    "l5": "设置背景高亮",
-   "detail": "高亮收敛为文字背景（与文字颜色同款取色器），移除五色预设与清除高亮独立入口；当前 BDocx 明确不支持，必须是禁用或明确提示而非静默失败。",
+   "detail": "高亮收敛为文字背景（与文字颜色同款取色器，含无填充复位）；Markdown/HTML 与 BDocx 均已支持，其中 BDocx 原生双向往返 16 色 <w:highlight> 与任意 RGB 字符底纹 <w:shd> 并暴露 Agent bdocx.style.highlight。",
    "status": "已实现 · 待核验 · EP",
-   "acceptance": "支持格式能应用/撤销；BDocx 不出现伪成功。",
-   "note": "ED-X-R-03；ED-HIGHLIGHT-BACKGROUND-01。"
+   "acceptance": "文字背景可设置、清除并随 BDocx 保存重开保真，不出现静默失效。",
+   "note": "ED-X-R-03；ED-HIGHLIGHT-BACKGROUND-01；DOCX-NATIVE-ALIGNMENT-01。"
   },
   {
    "id": "F-ED-024",
@@ -1002,10 +1002,10 @@
    "l3": "两行工具栏",
    "l4": "链接",
    "l5": "插入或编辑超链接",
-   "detail": "Markdown/HTML 支持链接；BDocx 当前不支持，应显式受限。",
+   "detail": "Markdown/HTML/BDocx 均支持经内联 URL 表单（无原生 window.prompt）插入与编辑超链接；BDocx 原生双向往返 <w:hyperlink> 关系并暴露 Agent bdocx.style.link。",
    "status": "已实现 · 待核验 · EP",
-   "acceptance": "支持格式插入的链接可读取；不支持格式不可伪成功。",
-   "note": "ED-X-R-03。"
+   "acceptance": "插入的超链接可读、可取消链接且在 BDocx 保存重开后完整保留。",
+   "note": "ED-X-R-03；DOCX-NATIVE-ALIGNMENT-01。"
   },
   {
    "id": "F-ED-030",
@@ -1036,12 +1036,12 @@
    "l1": "WB-01",
    "l2": "编辑器",
    "l3": "两行工具栏",
-   "l4": "页面呈现",
-   "l5": "选择纸张和方向",
-   "detail": "BDocx 的纸张尺寸、方向与缩放当前用于页面呈现；不等同完整页边距或打印排版编辑。",
+   "l4": "页面设置与视图辅助",
+   "l5": "设置纸张、边距、分栏、页眉页脚与水印",
+   "detail": "BDocx 文档级页面设置（纸张 A4/A3/A5/Letter、方向、页边距、1..4 栏、页面底色、水印、简单页眉页脚、页码）实时同步至 SQLite ed_session_snapshots.page_setup_json（Migration 21）并写回 OOXML <w:sectPr>；标尺/网格线/¶ 标记/深色纸张属于仅本地视图辅助（edViewPrefsStore），不写入文档。",
    "status": "已实现 · 待核验 · EP",
-   "acceptance": "页面视图随设置变化；不承诺未登记的排版能力。",
-   "note": "ED-X-R-03；页边距/页眉页脚未提供。"
+   "acceptance": "文档级 PageSetup 写入文件及会话快照、重开保留；纯本地视图辅助不误标文档脏态。",
+   "note": "ED-X-R-03；DOCX-NATIVE-ALIGNMENT-01（多节/奇偶页复杂页眉页脚仍为受保护只读）。"
   },
   {
    "id": "F-ED-033",
@@ -1170,10 +1170,10 @@
    "l3": "对象上下文",
    "l4": "表格结构",
    "l5": "合并单元格",
-   "detail": "按支持度合并单元格；BDocx 当前明确不支持，不显示伪能力。",
+   "detail": "Markdown/HTML/BDocx 支持选定连续单元格合并；BDocx 原生双向往返 <w:gridSpan> 与 <w:vMerge> 并暴露 Agent bdocx.table.merge_cells，保存重开不丢合并结构。",
    "status": "已实现 · 待核验 · EP",
-   "acceptance": "支持格式操作后结构正确；BDocx 不显示伪能力。",
-   "note": "ED-X-R-03。"
+   "acceptance": "合并操作后行列结构与列宽正确，BDocx 保存重开保持跨行/跨列语义。",
+   "note": "ED-X-R-03；DOCX-NATIVE-ALIGNMENT-01。"
   },
   {
    "id": "F-ED-054",
@@ -1182,10 +1182,10 @@
    "l3": "对象上下文",
    "l4": "表格结构",
    "l5": "拆分单元格",
-   "detail": "按支持度拆分单元格；BDocx 当前明确不支持，不显示伪能力。",
+   "detail": "Markdown/HTML/BDocx 支持拆分已合并单元格并同步调整表格列网格；BDocx 暴露 Agent bdocx.table.split_cell 并保留单元格底纹与边框。",
    "status": "已实现 · 待核验 · EP",
-   "acceptance": "支持格式操作后结构正确；BDocx 不显示伪能力。",
-   "note": "ED-X-R-03；拆分自 F-ED-039。"
+   "acceptance": "拆分后单元格网格与内容正确，BDocx 保存重开结构稳定。",
+   "note": "ED-X-R-03；拆分自 F-ED-039；DOCX-NATIVE-ALIGNMENT-01。"
   },
   {
    "id": "F-ED-040",
@@ -1193,11 +1193,11 @@
    "l2": "编辑器",
    "l3": "编辑边界",
    "l4": "明确不提供",
-   "l5": "高级排版与打印编辑",
-   "detail": "当前不提供编辑器内打印、页眉页脚、自动页码、脚注、页边距编辑及高级图片/表格布局。",
+   "l5": "复杂 OOXML 高级对象可编辑能力",
+   "detail": "V1 不提供可编辑真文本框（<w:txbxContent>/<v:textbox>，工具栏显式区分「边框底纹框（Callout）」）、多节差异页眉/页脚（首页/奇偶页节级复杂页眉）、脚注/尾注编辑、浮动图文绕排、SmartArt、样式继承链重构及 VBA 宏编辑；上述外部复杂 OOXML 对象仅作为 data-docx-protected=1 只读保护切片原样保留，PDF 输出经系统打印实现。",
    "status": "明确不提供 · V1",
-   "acceptance": "产品入口与文档均不将这些能力描述为已支持。",
-   "note": "ED-X-R-03；作为防误解的负能力登记。"
+   "acceptance": "产品入口与文档均不将这些受保护复杂对象描述为可编辑；保存时不损毁原生 XML 切片。",
+   "note": "ED-X-R-03；作为防误解的负能力登记（style_subset Unsupported 与 Protected 对齐）。"
   },
   {
    "id": "F-PRV-001",

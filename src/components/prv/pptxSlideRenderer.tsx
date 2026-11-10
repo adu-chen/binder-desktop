@@ -13,7 +13,7 @@ import type {
   TextBody,
   TextElement,
   TextRun,
-} from "../../../.p1-spike/vendor/pptx-engine/src/types";
+} from "../../../packages/genoffice/pptx-engine/src/types";
 import { buildPresetShapePath } from "./pptxPresetShapes";
 import { PptxChartView } from "./pptxChartRenderer";
 

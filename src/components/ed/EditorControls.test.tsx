@@ -1,7 +1,9 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Editor as CoreEditor } from "@tiptap/core";
 import type { Editor } from "@tiptap/react";
+import { buildEditorExtensions } from "./extensions";
 
 vi.mock("../../services/edTableOps", () => ({
   activeTableSnapshot: vi.fn(() => ({
@@ -119,6 +121,19 @@ describe("EditorToolbar · 格式工具集", () => {
     // 选择多词字体 → setFontFamily 收到带引号 CSS 值。
     fireEvent.change(select, { target: { value: "Times New Roman" } });
     expect(setFontFamily).toHaveBeenCalledWith("'Times New Roman'");
+
+    // 回显带引号/fallback 字体（如 "'Times New Roman', serif"）时下拉框仍正确选中规范名称。
+    cleanup();
+    const quotedEditor = {
+      chain: () => chain,
+      isActive: () => false,
+      getAttributes: (name: string) => (name === "textStyle" ? { fontFamily: "'Times New Roman', serif" } : {}),
+      can: () => ({ undo: () => true, redo: () => true }),
+      on: vi.fn(),
+      off: vi.fn(),
+    } as unknown as Editor;
+    render(<EditorToolbar editor={quotedEditor} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="html" />);
+    await waitFor(() => expect((screen.getByLabelText("字体") as HTMLSelectElement).value).toBe("Times New Roman"));
   });
   // covers: BR-ED-STATE-003
   it("保存失败展示具体原因，重试成功清除错误", async () => {
@@ -423,16 +438,237 @@ describe("EditorToolbar · 格式工具集", () => {
     fireEvent.click(screen.getByTitle("插入分页符"));
     expect(insertContent).toHaveBeenCalled();
 
-    // 页面视图偏好：切换页边距预设与双栏
+    // 页面视图偏好：切换页边距预设、双栏与四栏
     fireEvent.change(screen.getByLabelText("页边距"), { target: { value: "narrow" } });
     expect(onViewPrefsChange).toHaveBeenCalledWith({ marginPreset: "narrow" });
     fireEvent.change(screen.getByLabelText("分栏"), { target: { value: "2" } });
     expect(onViewPrefsChange).toHaveBeenCalledWith({ columns: 2 });
+    fireEvent.change(screen.getByLabelText("分栏"), { target: { value: "4" } });
+    expect(onViewPrefsChange).toHaveBeenCalledWith({ columns: 4 });
+
+    // 标题切换清除残留 docxStyleId/docxStyleRole
+    fireEvent.change(screen.getByLabelText("块类型"), { target: { value: "h2" } });
+    expect(updateAttributes).toHaveBeenCalledWith(
+      "heading",
+      expect.objectContaining({ docxStyleId: null, docxStyleRole: null }),
+    );
 
     // Ribbon 分类筛选：切换到“插入”时仅展示插入组，隐藏文字/段落组
     fireEvent.click(screen.getByRole("tab", { name: "插入" }));
     expect(screen.getAllByLabelText("插入内容").length).toBeGreaterThan(0);
     expect(screen.queryAllByLabelText("文字格式")).toHaveLength(0);
+  });
+
+  it("原生 OOXML 插入控件（封面/目录/边框底纹框/公式）、受控插图选择、字体禁用清单与页面设置/视图辅助边界隔离", async () => {
+    Object.defineProperty(document, "fonts", {
+      value: { check: vi.fn(() => true), ready: Promise.resolve() },
+      configurable: true,
+    });
+    const chain: Record<string, (...args: unknown[]) => unknown> = {};
+    const insertContent = vi.fn(() => chain);
+    const insertContentAt = vi.fn(() => chain);
+    const setLink = vi.fn(() => chain);
+    for (const name of [
+      "focus", "undo", "redo", "setParagraph", "toggleHeading", "unsetFontSize", "setFontSize",
+      "toggleBold", "toggleItalic", "toggleUnderline", "toggleStrike", "toggleSuperscript",
+      "toggleSubscript", "setColor", "toggleHighlight", "toggleBulletList", "toggleOrderedList",
+      "toggleBlockquote", "toggleCodeBlock", "setTextAlign", "insertTable", "setFontFamily", "unsetFontFamily",
+      "extendMarkRange", "unsetLink",
+    ]) chain[name] = () => chain;
+    chain.insertContent = insertContent;
+    chain.insertContentAt = insertContentAt;
+    chain.setLink = setLink;
+    chain.run = () => true;
+    const editor = {
+      chain: () => chain,
+      isActive: () => false,
+      getAttributes: () => ({}),
+      can: () => ({ undo: () => true, redo: () => true }),
+      on: vi.fn(),
+      off: vi.fn(),
+    } as unknown as Editor;
+
+    const onInsertWorkspaceImage = vi.fn();
+    const onPickLocalImageFile = vi.fn();
+    const onUpdatePageSetup = vi.fn();
+    const onUpdateViewPrefs = vi.fn();
+
+    const { container } = render(
+      <EditorToolbar
+        editor={editor}
+        zoom={1}
+        onZoomIn={vi.fn()}
+        onZoomOut={vi.fn()}
+        onZoomReset={vi.fn()}
+        editFormat="html"
+        localImageDropOnly
+        workspaceImages={["assets/fig.png", "photos/chart.jpg"]}
+        onInsertWorkspaceImage={onInsertWorkspaceImage}
+        onPickLocalImageFile={onPickLocalImageFile}
+        pageSetup={{
+          paperSize: "A4",
+          orientation: "portrait",
+          marginTopMm: 25.4,
+          marginRightMm: 31.7,
+          marginBottomMm: 25.4,
+          marginLeftMm: 31.7,
+          columns: 1,
+          pageColor: null,
+          watermark: null,
+          headerText: null,
+          footerText: null,
+          showPageNumber: false,
+        }}
+        onUpdatePageSetup={onUpdatePageSetup}
+        viewPrefs={{
+          zoom: 1,
+          paper: "A4",
+          orientation: "portrait",
+          marginPreset: "normal",
+          columns: 1,
+          pageColor: "",
+          watermarkText: "",
+          headerText: "",
+          footerText: "",
+          showPageNumbers: false,
+          showRuler: false,
+          showGridlines: false,
+          showFormattingMarks: false,
+          darkPage: false,
+        }}
+        onUpdateViewPrefs={onUpdateViewPrefs}
+      />,
+    );
+
+    // 常用字体清单移除“等线 Light”，保留“等线”
+    const fontSelect = screen.getByLabelText("字体") as HTMLSelectElement;
+    const fontValues = Array.from(fontSelect.options).map((opt) => opt.value);
+    expect(fontValues).toContain("等线");
+    expect(fontValues).not.toContain("等线 Light");
+
+    // 封面页 / 边框底纹框 / 生成目录 / LaTeX 公式插入
+    fireEvent.click(screen.getByTitle("插入封面"));
+    expect(insertContentAt).toHaveBeenCalledWith(0, expect.objectContaining({ type: "coverPage" }));
+    fireEvent.click(screen.getByTitle("插入边框底纹框"));
+    expect(insertContent).toHaveBeenCalledWith(expect.objectContaining({ type: "callout" }));
+    fireEvent.click(screen.getByTitle("插入目录"));
+    expect(insertContent).toHaveBeenCalledWith(expect.objectContaining({ type: "tocBlock" }));
+
+    fireEvent.change(screen.getByLabelText("LaTeX 公式输入"), { target: { value: "\\frac{a}{b}" } });
+    fireEvent.change(screen.getByLabelText("公式显示方式"), { target: { value: "block" } });
+    fireEvent.click(screen.getByTitle("插入数学公式"));
+    expect(insertContent).toHaveBeenCalledWith({
+      type: "math",
+      attrs: { latex: "\\frac{a}{b}", display: "block" },
+    });
+
+    // BDocx 受控插图：工作区图片列表选择 + 本地图片导入回调
+    fireEvent.click(screen.getByTitle("从工作区选择图片"));
+    const picker = screen.getByRole("group", { name: "工作区图片列表" });
+    expect(picker.textContent).toContain("assets/fig.png");
+    fireEvent.click(screen.getByTitle("插入 assets/fig.png"));
+    expect(onInsertWorkspaceImage).toHaveBeenCalledWith("assets/fig.png");
+
+    const fileInput = container.querySelector('input[type="file"][accept="image/png,image/jpeg"]') as HTMLInputElement;
+    expect(fileInput).toBeTruthy();
+    const imgFile = new File([new Uint8Array([137, 80, 78, 71])], "diagram.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [imgFile] } });
+    expect(onPickLocalImageFile).toHaveBeenCalledWith(imgFile);
+
+    // 页面设置（写入文档）触发 onUpdatePageSetup
+    fireEvent.change(screen.getByLabelText("纸张"), { target: { value: "Letter" } });
+    expect(onUpdatePageSetup).toHaveBeenCalledWith({ paperSize: "Letter" });
+    fireEvent.change(screen.getByLabelText("页眉文本"), { target: { value: "机密报告" } });
+    expect(onUpdatePageSetup).toHaveBeenCalledWith({ headerText: "机密报告" });
+    fireEvent.change(screen.getByLabelText("页面水印"), { target: { value: "内部资料" } });
+    expect(onUpdatePageSetup).toHaveBeenCalledWith({ watermark: "内部资料" });
+    fireEvent.click(screen.getByTitle("显示页码"));
+    expect(onUpdatePageSetup).toHaveBeenCalledWith({ showPageNumber: true });
+
+    // 视图辅助（仅本地）绝不误写 PageSetup
+    onUpdatePageSetup.mockClear();
+    onUpdateViewPrefs.mockClear();
+    expect(screen.getByRole("group", { name: "视图辅助（仅本地）" })).toBeTruthy();
+    fireEvent.click(screen.getByTitle("显示水平标尺"));
+    fireEvent.click(screen.getByTitle("显示文档网格线"));
+    fireEvent.click(screen.getByTitle("显示段落标记 ¶"));
+    fireEvent.click(screen.getByTitle("深色纸张模式"));
+    expect(onUpdateViewPrefs).toHaveBeenCalledTimes(4);
+    expect(onUpdatePageSetup).not.toHaveBeenCalled();
+
+    // 超链接内联输入表单（不调用 window.prompt）
+    const promptSpy = vi.spyOn(window, "prompt");
+    fireEvent.click(screen.getByTitle("超链接"));
+    const linkInput = screen.getByLabelText("链接 URL 输入") as HTMLInputElement;
+    fireEvent.change(linkInput, { target: { value: "https://example.com/spec" } });
+    fireEvent.submit(linkInput.closest("form")!);
+    expect(setLink).toHaveBeenCalledWith({ href: "https://example.com/spec" });
+    expect(promptSpy).not.toHaveBeenCalled();
+    promptSpy.mockRestore();
+
+    // 文档已有封面页时，「封面页」按钮禁用（避免重复封面）
+    cleanup();
+    const editorWithCover = {
+      ...editor,
+      state: {
+        doc: {
+          descendants: (fn: (node: { type: { name: string } }) => boolean | void) => {
+            fn({ type: { name: "coverPage" } });
+          },
+        },
+      },
+    } as unknown as Editor;
+    render(<EditorToolbar editor={editorWithCover} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="html" />);
+    expect((screen.getByTitle("文档已含封面页") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("格式刷在标题块上捕获并一次性复制 marginLeft / backgroundColor / borderBottom / textAlign", () => {
+    Object.defineProperty(document, "fonts", {
+      value: { check: vi.fn(() => true), ready: Promise.resolve() },
+      configurable: true,
+    });
+    const core = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: "<h2>源标题</h2><h2>目标标题</h2>",
+    });
+    core.commands.setTextSelection({ from: 1, to: 4 });
+    core.commands.setBold();
+    core.commands.setTextAlign("center");
+    core.commands.updateAttributes("heading", {
+      marginLeft: "42pt",
+      backgroundColor: "#EFF6FF",
+      borderBottom: "1px solid #94A3B8",
+    });
+
+    const { unmount } = render(
+      <EditorToolbar
+        editor={core as unknown as Editor}
+        zoom={1}
+        onZoomIn={vi.fn()}
+        onZoomOut={vi.fn()}
+        onZoomReset={vi.fn()}
+        editFormat="html"
+      />,
+    );
+
+    try {
+      const brushBtn = screen.getByTitle("格式刷");
+      fireEvent.click(brushBtn);
+      expect(brushBtn.className).toContain("active");
+
+      const secondFrom = core.state.doc.child(0).nodeSize + 1;
+      core.commands.setTextSelection({ from: secondFrom, to: secondFrom + 4 });
+
+      const targetAttrs = core.state.doc.child(1).attrs;
+      expect(targetAttrs.textAlign).toBe("center");
+      expect(targetAttrs.marginLeft).toBe("42pt");
+      expect(targetAttrs.backgroundColor).toBe("#EFF6FF");
+      expect(targetAttrs.borderBottom).toBe("1px solid #94A3B8");
+      expect(core.isActive("bold")).toBe(true);
+    } finally {
+      unmount();
+      core.destroy();
+    }
   });
 });
 }
@@ -458,6 +694,7 @@ describe("ImageMoveControls", () => {
     const transaction = { setNodeMarkup };
     setNodeMarkup.mockReturnValue(transaction);
     const dispatch = vi.fn();
+    const updateAttributes = vi.fn(() => ({ run: () => true }));
     const imageParagraph = { attrs: { blockId: "image-block" }, type: { name: "paragraph" } };
     const editor = {
       state: {
@@ -469,6 +706,7 @@ describe("ImageMoveControls", () => {
         nodeDOM: () => imageView,
         dispatch,
       },
+      chain: () => ({ focus: () => ({ updateAttributes }) }),
       on: vi.fn(),
       off: vi.fn(),
     } as unknown as Editor;
@@ -498,6 +736,16 @@ describe("ImageMoveControls", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "图片上移一块" }));
     expect(moveActiveImage).toHaveBeenCalledWith(editor, "up");
+
+    // Alt 替代文本内联表单（无 window.prompt）
+    const promptSpy = vi.spyOn(window, "prompt");
+    fireEvent.click(screen.getByRole("button", { name: "编辑图片替代文本" }));
+    const altInput = screen.getByLabelText("图片替代文本输入") as HTMLInputElement;
+    fireEvent.change(altInput, { target: { value: "系统结构图" } });
+    fireEvent.click(screen.getByRole("button", { name: "确定图片替代文本" }));
+    expect(updateAttributes).toHaveBeenCalledWith("image", { alt: "系统结构图" });
+    expect(promptSpy).not.toHaveBeenCalled();
+    promptSpy.mockRestore();
 
     fireEvent.click(screen.getByRole("button", { name: "删除图片" }));
     expect(deleteActiveImage).toHaveBeenCalledWith(editor);

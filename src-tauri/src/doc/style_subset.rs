@@ -22,7 +22,7 @@ pub enum StyleTier {
     Unsupported,       // 明确不处理
 }
 
-// 三级清单（A-DOC-M-T-01 §4 SSOT，与文档逐项对应）。
+// 五档清单（A-DOC-M-T-01 §4 / A-SYS-I-P-04 / bdocx-agent-capabilities.json 四方对齐 SSOT）。
 const VERIFIED: &[&str] = &[
     "heading",
     "bold",
@@ -34,19 +34,32 @@ const REQUIRED_PENDING: &[&str] = &[
     "paragraph_align",
     "italic",
     "underline",
+    "strike",
+    "highlight",
+    "subscript",
+    "superscript",
+    "code",
+    "link",
     "ordered_list",
     "unordered_list",
     "basic_table",
+    "merged_cells",
+    "table_col_width",
+    "callout",
+    "cover_page",
+    "toc",
+    "formula_omml",
+    "page_setup",
 ];
 const BEST_EFFORT: &[&str] = &["font_family", "font_size", "custom_style"];
-const TEMPLATE_INHERITED: &[&str] = &["page_margin", "page_size", "output_header_footer"];
+const TEMPLATE_INHERITED: &[&str] = &[];
 const UNSUPPORTED: &[&str] = &[
     "header_footer",
     "text_box",
     "smartart",
     "vba_macro",
     "complex_style_inheritance",
-    "merged_cells",
+    "protected_complex_preserve",
 ];
 
 /**
@@ -113,14 +126,53 @@ fn has_style_property(html: &str, property: &str) -> bool {
     html.to_ascii_lowercase().contains(&format!("{property}:"))
 }
 
+fn has_html_tag(lower: &str, name: &str) -> bool {
+    let exact = format!("<{name}>");
+    let with_space = format!("<{name} ");
+    lower.contains(&exact) || lower.contains(&with_space)
+}
+
 fn detected_features(html: &str) -> Vec<&'static str> {
     let lower = html.to_ascii_lowercase();
     let mut found = Vec::new();
     if (1..=6).any(|level| lower.contains(&format!("<h{level}"))) {
         found.push("heading");
     }
-    if lower.contains("<strong") || lower.contains("<b>") {
+    if has_html_tag(&lower, "strong") || has_html_tag(&lower, "b") {
         found.push("bold");
+    }
+    if has_html_tag(&lower, "em") || has_html_tag(&lower, "i") {
+        found.push("italic");
+    }
+    if has_html_tag(&lower, "u") {
+        found.push("underline");
+    }
+    if has_html_tag(&lower, "s") || has_html_tag(&lower, "strike") || has_html_tag(&lower, "del") {
+        found.push("strike");
+    }
+    if has_html_tag(&lower, "mark") {
+        found.push("highlight");
+    }
+    if has_html_tag(&lower, "sub") {
+        found.push("subscript");
+    }
+    if has_html_tag(&lower, "sup") {
+        found.push("superscript");
+    }
+    if has_html_tag(&lower, "code") {
+        found.push("code");
+    }
+    if lower.contains("<a ") {
+        found.push("link");
+    }
+    if has_html_tag(&lower, "ol") {
+        found.push("ordered_list");
+    }
+    if has_html_tag(&lower, "ul") {
+        found.push("unordered_list");
+    }
+    if has_style_property(html, "text-align") {
+        found.push("paragraph_align");
     }
     if has_style_property(html, "color") {
         found.push("text_color");
@@ -140,8 +192,29 @@ fn detected_features(html: &str) -> Vec<&'static str> {
     if lower.contains("<table") {
         found.push("basic_table");
     }
+    if lower.contains("colspan=") || lower.contains("rowspan=") {
+        found.push("merged_cells");
+    }
     if lower.contains("data-binder-cell-shading=") {
         found.push("table_cell_shading");
+    }
+    if lower.contains("colwidth=") {
+        found.push("table_col_width");
+    }
+    if lower.contains("data-type=\"callout\"") {
+        found.push("callout");
+    }
+    if lower.contains("data-type=\"cover-page\"") {
+        found.push("cover_page");
+    }
+    if lower.contains("data-type=\"toc\"") {
+        found.push("toc");
+    }
+    if lower.contains("data-type=\"math\"") {
+        found.push("formula_omml");
+    }
+    if lower.contains("data-docx-protected=") {
+        found.push("protected_complex_preserve");
     }
     found
 }
@@ -198,6 +271,16 @@ pub fn inspect_html(
             }
         ));
     }
+    if report
+        .detected_features
+        .iter()
+        .any(|f| f == "protected_complex_preserve")
+    {
+        report.notices.push(
+            "检测到只读受保护的原生 OOXML 复杂对象（修订/批注/脚注/尾注/文本框/图表等），编辑保存时将原样无损保留。"
+                .to_string(),
+        );
+    }
     if !report.best_effort.is_empty()
         || !report.required_pending.is_empty()
         || !report.unsupported.is_empty()
@@ -214,17 +297,59 @@ mod tests {
     use super::*;
 
     // covers: BR-DOC-DATA-002
-    // 三级归类正确；未知特性保守归 Unsupported（不静默当作保真）。
+    // 五档归类与 SSOT 一致；未知特性保守归 Unsupported（不静默当作保真）。
     #[test]
     fn classify_three_tiers_unknown_conservative() {
         assert_eq!(classify_style("heading"), StyleTier::Verified);
-        assert_eq!(classify_style("basic_table"), StyleTier::RequiredPending);
-        assert_eq!(classify_style("font_size"), StyleTier::BestEffort);
+        assert_eq!(classify_style("bold"), StyleTier::Verified);
         assert_eq!(classify_style("text_color"), StyleTier::Verified);
         assert_eq!(classify_style("table_cell_shading"), StyleTier::Verified);
         assert_eq!(classify_style("image"), StyleTier::Verified);
+
+        for feature in [
+            "paragraph_align",
+            "italic",
+            "underline",
+            "strike",
+            "highlight",
+            "subscript",
+            "superscript",
+            "code",
+            "link",
+            "ordered_list",
+            "unordered_list",
+            "basic_table",
+            "merged_cells",
+            "table_col_width",
+            "callout",
+            "cover_page",
+            "toc",
+            "formula_omml",
+            "page_setup",
+        ] {
+            assert_eq!(
+                classify_style(feature),
+                StyleTier::RequiredPending,
+                "{feature} 必须归入 RequiredPending"
+            );
+        }
+
+        assert_eq!(classify_style("font_family"), StyleTier::BestEffort);
+        assert_eq!(classify_style("font_size"), StyleTier::BestEffort);
+        assert_eq!(classify_style("custom_style"), StyleTier::BestEffort);
+
+        assert_eq!(classify_style("header_footer"), StyleTier::Unsupported);
+        assert_eq!(classify_style("text_box"), StyleTier::Unsupported);
+        assert_eq!(classify_style("smartart"), StyleTier::Unsupported);
         assert_eq!(classify_style("vba_macro"), StyleTier::Unsupported);
-        assert_eq!(classify_style("merged_cells"), StyleTier::Unsupported);
+        assert_eq!(
+            classify_style("complex_style_inheritance"),
+            StyleTier::Unsupported
+        );
+        assert_eq!(
+            classify_style("protected_complex_preserve"),
+            StyleTier::Unsupported
+        );
         // 未知特性 → 保守 Unsupported
         assert_eq!(classify_style("某种未登记特效"), StyleTier::Unsupported);
     }
@@ -283,5 +408,25 @@ mod tests {
             .notices
             .iter()
             .any(|notice| notice.contains("来源单元格底纹")));
+    }
+
+    #[test]
+    fn protected_complex_preserve_notice_fires_from_detected_features() {
+        let report = inspect_html(
+            r#"<div data-docx-protected="1" data-docx-index="0"><p>文本框占位</p></div>"#,
+            ColorRecovery::default(),
+            CellShadingRecovery::default(),
+            ImageRecovery::default(),
+        );
+        assert!(report
+            .unsupported
+            .contains(&"protected_complex_preserve".to_string()));
+        assert!(!report
+            .verified
+            .contains(&"protected_complex_preserve".to_string()));
+        assert!(report
+            .notices
+            .iter()
+            .any(|notice| notice.contains("只读受保护的原生 OOXML 复杂对象")));
     }
 }

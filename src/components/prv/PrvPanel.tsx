@@ -9,14 +9,20 @@ import { DocxPreview } from "./DocxPreview";
 import { isDocxPreviewFile } from "./docxEngineBridge";
 import { createDocxDraft } from "../../services/docService";
 import { openDocument } from "../../services/edService";
+import { loadDocs } from "../../services/wsService";
+import { edStore } from "../../store/edStore";
+import { wsStore } from "../../store/wsStore";
 import { PrvToolbar } from "./PrvToolbar";
+import { invalidateDocxPreviewCache } from "./docxEngineBridge";
 import { ZOOM, stepZoom, clampZoom } from "../ed/zoom";
 
 /**
  * PRV 预览面板（PRV-VIEW · 只读硬边界 · PI-FE-22/24 · 2026-07-03 #1 表格式预览 · PRV-PREVIEW-OPT-01 缓存链路）。
  * 按扩展名分流：
- * - docx/PPT → prv.preview（DOC 链）出 PDF，缓存落盘 + asset 授权 → iframe 直接加载 asset URL；
+ * - docx → DocxPreview 前端原生流式分页只读预览（Zero LibreOffice）；
+ * - pptx → PptxPreview 前端原生只读幻灯片预览；
  * - csv/tsv/xlsx/xls → 表格式预览（TablePreview：行列/多 sheet/可选中复制）；
+ * - pdf → prv.preview 预览入口，缓存落盘 + asset 授权 → iframe 直接加载 asset URL；
  * - 音视频 → prv.media_src（asset 协议）流式喂 <video>/<audio>（不进内存，系统解码）。
  * 加载/失败/不支持各有明确态（不静默空白，BR-PRV-DATA-002）；无任何编辑入口。
  */
@@ -46,7 +52,7 @@ function modeOf(path: string): Mode {
  * boundary: in=previewablePath | out=readOnlyRender(noInPlaceEditEntryDraftSpawnsSeparateEditSession)
  */
 /// 预览只读硬边界守则（BR-PRV-DATA-001）：预览面板纯只读呈现（PDF/图片/音视频），不提供任何原地内容
-/// 修改交互、不产生文档模型变更与脏态；Excel/PPT 无编辑入口（v1 冻结）。原生 docx 的「创建草稿进行编辑」
+/// 修改交互、不产生文档模型变更与脏态；Excel/PPT 无编辑入口（v1 冻结）。原生 docx 的「创建编辑草稿 / 打开编辑草稿」
 /// 不改预览源——复制为 *.draft.docx 后另起独立编辑会话（DOC 编辑链），预览与编辑链不黏连（承 BR-DOC-DATA-001）。
 export function PrvPanel({ path }: { path: string }) {
   const mode = modeOf(path);
@@ -54,6 +60,7 @@ export function PrvPanel({ path }: { path: string }) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errMsg, setErrMsg] = useState("");
   const [zoom, setZoom] = useState<number>(ZOOM.default);
+  const [docReloadKey, setDocReloadKey] = useState(0);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef(zoom);
@@ -97,18 +104,38 @@ export function PrvPanel({ path }: { path: string }) {
     else if (mode === "table" || mode === "pptx" || mode === "docx") window.print();
   };
 
-  // docx 成熟流程：原生 docx 预览 →"创建草稿进行编辑"→ 复制为 *.draft.docx → 打开草稿进编辑态（HTML）。
+  // docx 成熟流程（Q7）：原生 docx 预览 →「创建编辑草稿 / 打开编辑草稿」→ doc.create_draft(overwrite=false)
+  // 若草稿已存在则返回 alreadyExisted=true 直接打开，绝不静默覆盖既有草稿；若草稿尚未打开会话则载入。
   const enterEdit = async () => {
     try {
-      const draftPath = await createDocxDraft(path);
+      const { relPath: draftPath, alreadyExisted } = await createDocxDraft(path);
+      if (!alreadyExisted || !wsStore.getSnapshot().docs.some((d) => d.relPath === draftPath)) {
+        await loadDocs();
+      }
+      const hasSession = Boolean(edStore.getSnapshot().sessions[draftPath]);
       tabsStore.openDoc(draftPath); // 切到编辑 tab（Workbench 渲染 Editor）
-      await openDocument(draftPath); // 经 doc.open_for_edit 载入编辑器（docx→HTML 保留样式子集）
+      if (!hasSession) {
+        await openDocument(draftPath); // 经 doc.open_for_edit 载入编辑器（docx→HTML 保留样式子集）
+      }
     } catch (e) {
       const err = e as { code?: string; message?: string };
       setErrMsg(err?.message ? `[${err.code ?? "?"}] ${err.message}` : String(e));
       setStatus("error");
     }
   };
+
+  useEffect(() => {
+    if (mode !== "docx") return;
+    const onSaved = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string }>).detail;
+      if (!detail?.path || detail.path === path) {
+        invalidateDocxPreviewCache(path);
+        setDocReloadKey((k) => k + 1);
+      }
+    };
+    window.addEventListener("binder:doc-saved", onSaved);
+    return () => window.removeEventListener("binder:doc-saved", onSaved);
+  }, [mode, path]);
 
   // 导出复用 prv.export（落 workspace 内，X-FORBID-004）；失败回错误不静默降级。
   const exportCurrent = async (format: "pdf" | "docx" | "md") => {
@@ -189,6 +216,7 @@ export function PrvPanel({ path }: { path: string }) {
           <DocxPreview
             path={path}
             zoom={zoom}
+            reloadKey={docReloadKey}
             onZoomChange={setZoom}
             onStatusChange={setStatus}
           />

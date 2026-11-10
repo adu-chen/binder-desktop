@@ -80,11 +80,24 @@ pub(crate) fn route_persist_session_snapshot(
     // 复用内部 envelope，读取时解包，不让存储元数据进入 LogicalState。
     let persisted_content =
         doc::image_media::encode_snapshot_content(&snapshot.content, snapshot_baseline);
+    let page_setup_json = snapshot
+        .page_setup
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| {
+            IpcError::new(
+                "ED_SESSION_SNAPSHOT_INVALID",
+                &format!("OpenDocSnapshot pageSetup 序列化失败: {e}"),
+                false,
+                false,
+            )
+        })?;
     let conn = lock_db(state)?;
     conn.execute(
         "INSERT OR REPLACE INTO ed_session_snapshots \
-         (workspace_id, rel_path, content, edit_format, content_format, dirty, session_version, content_hash, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         (workspace_id, rel_path, content, edit_format, content_format, dirty, session_version, content_hash, page_setup_json, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         rusqlite::params![
             ws.workspace_id,
             snapshot.rel_path,
@@ -94,6 +107,7 @@ pub(crate) fn route_persist_session_snapshot(
             if snapshot.dirty { 1 } else { 0 },
             session_version,
             snapshot.content_hash,
+            page_setup_json,
             now_millis(),
         ],
     )
@@ -108,7 +122,7 @@ pub(crate) fn route_list_session_snapshots(
     let conn = lock_db(state)?;
     let mut stmt = conn
         .prepare(
-            "SELECT rel_path, content, edit_format, content_format, dirty, session_version, content_hash, updated_at \
+            "SELECT rel_path, content, edit_format, content_format, dirty, session_version, content_hash, page_setup_json, updated_at \
              FROM ed_session_snapshots WHERE workspace_id = ?1 ORDER BY updated_at ASC",
         )
         .map_err(|e| IpcError::new("ED_SESSION_DB_ERROR", &e.to_string(), true, false))?;
@@ -118,7 +132,10 @@ pub(crate) fn route_list_session_snapshots(
             let (content, baseline) = doc::image_media::decode_snapshot_content(&stored_content);
             let dirty: i64 = r.get(4)?;
             let session_version: i64 = r.get(5)?;
-            let updated_at: i64 = r.get(7)?;
+            let page_setup_json: Option<String> = r.get(7)?;
+            let page_setup = page_setup_json
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+            let updated_at: i64 = r.get(8)?;
             Ok(serde_json::json!({
                 "relPath": r.get::<_, String>(0)?,
                 "content": content,
@@ -129,6 +146,7 @@ pub(crate) fn route_list_session_snapshots(
                 "dirty": dirty != 0,
                 "sessionVersion": session_version.max(0),
                 "contentHash": r.get::<_, String>(6)?,
+                "pageSetup": page_setup,
                 "capturedAt": updated_at,
             }))
         })

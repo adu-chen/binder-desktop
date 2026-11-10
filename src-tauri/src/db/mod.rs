@@ -504,6 +504,11 @@ const MIGRATIONS: &[Migration] = &[
         // v19 已在真实库执行；以新版本修复七列旧表，不能依赖重跑 v19。
         sql: "",
     },
+    Migration {
+        version: 21,
+        // BDocx 会话快照持久化 per-doc 页面设置，重启恢复时不串档不丢失。
+        sql: "ALTER TABLE ed_session_snapshots ADD COLUMN page_setup_json TEXT;",
+    },
 ];
 
 fn now_millis() -> i64 {
@@ -1134,5 +1139,40 @@ mod tests {
             assert_eq!(version_rows, latest());
         }
         let _ = std::fs::remove_file(&path);
+    }
+
+    // covers: BR-SYS-PERSIST-001
+    #[test]
+    fn migration_v21_adds_page_setup_json_column_to_ed_session_snapshots() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_to(&mut conn, 20);
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws1','/w',1,0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ed_session_snapshots (workspace_id, rel_path, content, edit_format, content_format, dirty, session_version, content_hash, updated_at) VALUES ('ws1','a.docx','<p>x</p>','html','html',1,1,'h1',10)",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(migrate(&mut conn).unwrap(), latest());
+        let page_setup_col_exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('ed_session_snapshots') WHERE name='page_setup_json'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(page_setup_col_exists, 1);
+        let legacy_ps: Option<String> = conn
+            .query_row(
+                "SELECT page_setup_json FROM ed_session_snapshots WHERE workspace_id='ws1' AND rel_path='a.docx'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(legacy_ps, None);
     }
 }

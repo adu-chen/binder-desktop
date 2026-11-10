@@ -88,6 +88,7 @@ fn bdocx_route_context(
             block_snapshots: Vec::new(),
             table_snapshots,
             image_snapshots,
+            page_setup: None,
         }],
     )
     .unwrap()

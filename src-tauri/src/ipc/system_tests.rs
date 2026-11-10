@@ -175,6 +175,63 @@ mod edit_persistence_system_tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    // covers: BR-ED-DATA-008
+    #[test]
+    fn bdocx_snapshot_persists_and_restores_page_setup_through_ipc() {
+        let (root, _) = temp_workspace("bdocx_page_setup_snapshot", "");
+        let app = app_for(&root);
+        let webview =
+            tauri::WebviewWindowBuilder::new(&app, "page-setup-snapshot-test", Default::default())
+                .build()
+                .unwrap();
+        let page_setup = serde_json::json!({
+            "paperSize": "Letter",
+            "orientation": "landscape",
+            "marginTopMm": 20.0,
+            "marginRightMm": 18.0,
+            "marginBottomMm": 20.0,
+            "marginLeftMm": 18.0,
+            "columns": 2,
+            "pageColor": "#FEF3C7",
+            "headerText": "草稿页眉",
+            "footerText": "草稿页脚",
+            "showPageNumber": true,
+            "watermark": "DRAFT"
+        });
+        invoke(
+            &webview,
+            "ed.persist_session_snapshot",
+            serde_json::json!({
+                "snapshot": {
+                    "relPath": "notes/a.draft.docx",
+                    "content": "<p>BDocx 未保存草稿</p>",
+                    "baseline": "998877",
+                    "editFormat": "bdocx",
+                    "contentFormat": "html",
+                    "source": "open_editor_session",
+                    "dirty": true,
+                    "sessionVersion": 3,
+                    "contentHash": "bdocx-draft-hash",
+                    "pageSetup": page_setup,
+                    "capturedAt": 1
+                }
+            }),
+        );
+        let restored = invoke(&webview, "ed.list_session_snapshots", serde_json::json!({}));
+        let snapshot = restored["snapshots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["relPath"] == "notes/a.draft.docx")
+            .unwrap();
+        assert_eq!(snapshot["pageSetup"], page_setup);
+        assert_eq!(snapshot["baseline"], "998877");
+        assert_eq!(snapshot["editFormat"], "bdocx");
+        drop(webview);
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     fn generate_diff(
         webview: &tauri::WebviewWindow<MockRuntime>,
         before_snapshot: &str,

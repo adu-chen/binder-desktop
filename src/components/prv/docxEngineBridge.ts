@@ -6,6 +6,7 @@ import {
   readPageColor,
   computeListMarkerInfos,
   decodeSymbolText,
+  ommlToLatex,
   PAGE_MARK,
   TOTAL_PAGES_MARK,
   type ParsedDoc,
@@ -18,7 +19,7 @@ import {
   type SectionInfo,
   type ListMarkerInfo,
   type EmbeddedFont,
-} from "../../../.p1-spike/vendor/docx-engine/src/index";
+} from "../../../packages/genoffice/docx-engine/src/index";
 
 /**
  * PRV-VIEW · BR-PRV-DATA-001, BR-PRV-DATA-002
@@ -29,6 +30,7 @@ import {
 
 export {
   decodeSymbolText,
+  ommlToLatex,
   PAGE_MARK,
   TOTAL_PAGES_MARK,
   type ParsedDoc,
@@ -62,6 +64,8 @@ export interface DocxDefaultTypography {
   spaceBeforeTwips: number;
   spaceAfterTwips: number;
 }
+
+export const MAX_DOCX_BYTES = 32 * 1024 * 1024;
 
 export interface DocxPreviewDocument {
   parsed: ParsedDoc;
@@ -344,6 +348,10 @@ export async function parseDocxBytesForPreview(bytes: Uint8Array): Promise<DocxP
   if (!bytes || bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
     throw new Error("PRV_DOCX_INVALID_ZIP: 文件不是有效的 DOCX (OOXML ZIP) 归档");
   }
+  if (bytes.byteLength > MAX_DOCX_BYTES) {
+    const mb = (bytes.byteLength / (1024 * 1024)).toFixed(1);
+    throw new Error(`PRV_DOCX_TOO_LARGE: DOCX 文件体积过大（${mb} MB，只读预览上限 32 MB），请点击「本地打开」查看`);
+  }
   const parsed = await parseDocx(bytes);
   const pageColor = readPageColor(parsed);
   const sections = readSections(parsed);
@@ -396,9 +404,14 @@ export async function parseDocxBytesForPreview(bytes: Uint8Array): Promise<DocxP
   };
 }
 
-/** 内存 LRU 缓存（上限 8），避免同会话反复切换标签时重复解压解析。 */
+interface CachedDocxEntry {
+  doc: DocxPreviewDocument;
+  signature: string;
+}
+
+/** 内存 LRU 缓存（上限 8），避免同会话反复切换标签时重复解压解析；记录 `(relPath, fileSize, mtime)` 签名。 */
 class DocxPreviewCache {
-  private readonly entries = new Map<string, DocxPreviewDocument>();
+  private readonly entries = new Map<string, CachedDocxEntry>();
   constructor(private readonly maxEntries = 8) {}
 
   get(key: string): DocxPreviewDocument | undefined {
@@ -406,17 +419,30 @@ class DocxPreviewCache {
     if (hit !== undefined) {
       this.entries.delete(key);
       this.entries.set(key, hit);
+      return hit.doc;
     }
-    return hit;
+    return undefined;
   }
 
-  put(key: string, doc: DocxPreviewDocument): void {
+  getSignature(key: string): string | undefined {
+    return this.entries.get(key)?.signature;
+  }
+
+  put(key: string, doc: DocxPreviewDocument, signature = ""): void {
     if (this.entries.has(key)) this.entries.delete(key);
-    this.entries.set(key, doc);
+    this.entries.set(key, { doc, signature });
     while (this.entries.size > this.maxEntries) {
       const oldest = this.entries.keys().next().value;
       if (oldest === undefined) break;
       this.entries.delete(oldest);
+    }
+  }
+
+  delete(path: string): void {
+    for (const key of Array.from(this.entries.keys())) {
+      if (key === path || key.startsWith(`${path}#`)) {
+        this.entries.delete(key);
+      }
     }
   }
 
@@ -427,11 +453,22 @@ class DocxPreviewCache {
 
 export const docxPreviewCache = new DocxPreviewCache(8);
 
+/** 失效指定路径（或全部）DOCX 预览缓存，供保存后重渲染使用。 */
+export function invalidateDocxPreviewCache(path?: string): void {
+  if (path) docxPreviewCache.delete(path);
+  else docxPreviewCache.clear();
+}
+
 /**
  * 通过 `prv.media_src` 读取工作区内的 `.docx` 文件并在前端完成原生解析。
  */
-export async function loadDocxForPreview(path: string, signal?: AbortSignal): Promise<DocxPreviewDocument> {
-  const cached = docxPreviewCache.get(path);
+export async function loadDocxForPreview(
+  path: string,
+  signal?: AbortSignal,
+  reloadKey = 0,
+): Promise<DocxPreviewDocument> {
+  const cacheKey = reloadKey ? `${path}#${reloadKey}` : path;
+  const cached = docxPreviewCache.get(cacheKey);
   if (cached) return cached;
 
   const assetUrl = await mediaSrc(path);
@@ -442,11 +479,18 @@ export async function loadDocxForPreview(path: string, signal?: AbortSignal): Pr
   if (!response.ok) {
     throw new Error(`PRV_DOCX_FETCH_FAILED: 无法读取 DOCX 资源 (${response.status})`);
   }
+  const declaredLenHeader = response.headers?.get("content-length");
+  const declaredLen = declaredLenHeader ? Number(declaredLenHeader) : NaN;
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_DOCX_BYTES) {
+    const mb = (declaredLen / (1024 * 1024)).toFixed(1);
+    throw new Error(`PRV_DOCX_TOO_LARGE: DOCX 文件体积过大（${mb} MB，只读预览上限 32 MB），请点击「本地打开」查看`);
+  }
   const buffer = await response.arrayBuffer();
   if (signal?.aborted) {
     throw new DOMException("Aborted", "AbortError");
   }
+  const lastMod = response.headers?.get("last-modified") ?? "";
   const doc = await parseDocxBytesForPreview(new Uint8Array(buffer));
-  docxPreviewCache.put(path, doc);
+  docxPreviewCache.put(cacheKey, doc, `${buffer.byteLength}:${lastMod}`);
   return doc;
 }

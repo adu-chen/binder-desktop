@@ -30,6 +30,7 @@ interface TabsState {
 }
 
 let state: TabsState = { tabs: [], activeTabId: null };
+let pendingCloseTabId: string | null = null;
 const listeners = new Set<() => void>();
 function emit() {
   for (const l of listeners) l();
@@ -98,15 +99,20 @@ export const tabsStore = {
     if (tab?.kind === "doc") edStore.setActivePath(tab.path);
   },
 
-  /** 关闭标签；激活相邻。关闭文档标签 → 销毁其编辑会话；若相邻激活的是文档标签则切其活动会话。 */
+  /** 关闭标签；激活相邻。关闭文档标签 → 销毁其编辑会话；若相邻激活的是文档标签则切其活动会话。
+   *  非强制关闭脏文档时挂起到 pendingCloseTabId，交由 TabStrip 内联确认（禁止原生 confirm 弹窗）。 */
   close(id: string, options: { force?: boolean } = {}): boolean {
     const idx = state.tabs.findIndex((t) => t.id === id);
     if (idx === -1) return false;
     const closing = state.tabs[idx];
     const session = closing.kind === "doc" ? edStore.getSnapshot().sessions[closing.path] : undefined;
     if (!options.force && session && isDirtyTabState(session.tabState)) {
-      const accepted = globalThis.confirm(`“${closing.path}”有未保存修改，关闭将丢失这些修改。仍要关闭吗？`);
-      if (!accepted) return false;
+      pendingCloseTabId = closing.id;
+      emit();
+      return false;
+    }
+    if (pendingCloseTabId === id) {
+      pendingCloseTabId = null;
     }
     const wasActive = state.activeTabId === id;
     const tabs = state.tabs.filter((t) => t.id !== id);
@@ -124,6 +130,26 @@ export const tabsStore = {
       if (next?.kind === "doc") edStore.setActivePath(next.path);
     }
     return true;
+  },
+
+  getPendingCloseTabId(): string | null {
+    return pendingCloseTabId;
+  },
+
+  cancelPendingClose() {
+    if (pendingCloseTabId === null) return;
+    pendingCloseTabId = null;
+    emit();
+  },
+
+  confirmPendingClose(): boolean {
+    const targetId = pendingCloseTabId;
+    pendingCloseTabId = null;
+    if (!targetId) {
+      emit();
+      return false;
+    }
+    return this.close(targetId, { force: true });
   },
 
   /** 拖动排序（PI-ED-07 #5）：把 fromId 标签移到 toId 标签之前（toId=null → 移到末尾）。
@@ -165,10 +191,15 @@ export const tabsStore = {
 
   /** 切换/关闭 workspace 时清空全部标签。 */
   reset() {
+    pendingCloseTabId = null;
     setState({ tabs: [], activeTabId: null });
   },
 };
 
 export function useTabsStore(): TabsState {
   return useSyncExternalStore(tabsStore.subscribe, tabsStore.getSnapshot);
+}
+
+export function usePendingCloseTabId(): string | null {
+  return useSyncExternalStore(tabsStore.subscribe, tabsStore.getPendingCloseTabId);
 }

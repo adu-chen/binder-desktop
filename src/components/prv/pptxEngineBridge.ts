@@ -1,28 +1,28 @@
-import { PackageArchive, resolveTarget } from "../../../.p1-spike/vendor/pptx-engine/src/zip";
-import { parseClrMap, parseTheme, type Theme } from "../../../.p1-spike/vendor/pptx-engine/src/theme";
+import { PackageArchive, resolveTarget } from "../../../packages/genoffice/pptx-engine/src/zip";
+import { parseClrMap, parseTheme, type Theme } from "../../../packages/genoffice/pptx-engine/src/theme";
 import {
   parseSlide,
   parseDecorations,
   type ParseContext,
-} from "../../../.p1-spike/vendor/pptx-engine/src/parse";
+} from "../../../packages/genoffice/pptx-engine/src/parse";
 import {
   parsePlaceholderMap,
   parseMasterTextStyles,
   parseDefaultTextStyle,
   type TextStyleLevels,
-} from "../../../.p1-spike/vendor/pptx-engine/src/placeholder";
+} from "../../../packages/genoffice/pptx-engine/src/placeholder";
 import {
   listEmbeddedFonts,
   type EmbeddedFontFace,
-} from "../../../.p1-spike/vendor/pptx-engine/src/embedded-fonts";
-import { getSlideNotes } from "../../../.p1-spike/vendor/pptx-engine/src/notes";
-import { createBlankPptx } from "../../../.p1-spike/vendor/pptx-engine/src/blank";
+} from "../../../packages/genoffice/pptx-engine/src/embedded-fonts";
+import { getSlideNotes } from "../../../packages/genoffice/pptx-engine/src/notes";
+import { createBlankPptx } from "../../../packages/genoffice/pptx-engine/src/blank";
 import type {
   Slide,
   SlideDeck,
   SlideElement,
   SlideSize,
-} from "../../../.p1-spike/vendor/pptx-engine/src/types";
+} from "../../../packages/genoffice/pptx-engine/src/types";
 import { mediaSrc } from "../../services/prvService";
 
 export type {

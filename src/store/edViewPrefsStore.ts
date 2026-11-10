@@ -1,10 +1,13 @@
 import { useSyncExternalStore } from "react";
+import type { PageSetupMeta } from "../services/docService";
 
 /**
  * ED 视图偏好 store（PI-ED-06/07 · 视图层，非 X-FORBID-007 限制的权威业务态）。
- * 按文档路径保存呈现偏好：纸张（分页几何）与方向；zoom 迁移入本仓（PI-ED-07）。
- * 偏好持久化 localStorage（跨会话保留），**不进文档模型、不落盘文档**（BR-ED-DATA-003 呈现层纯化）。
- * 几何计算为纯函数（横排=交换宽高），与 DOM/store 解耦可单测。
+ * 明确区分两类配置边界：
+ * 1) 纯本地阅读/视图辅助态（`zoom` / `showRuler` / `showGridlines` / `showFormattingMarks` / `darkPage`
+ *    以及非 BDocx 文档的本地排版预览）：按路径持久化 localStorage，**不写入 OOXML 磁盘文件**；
+ * 2) BDocx 文档级页面设置（纸张 / 方向 / 页边距 / 分栏 / 页面背景色 / 页眉页脚 / 页码 / 水印）：
+ *    由 `edStore.pageSetup`（`PageSetupMeta`）持有，随 `doc.save_from_edit` 持久化到 `<w:sectPr>` / header / footer。
  */
 
 export type PaperKind = "A4" | "A3" | "A5" | "Letter";
@@ -56,13 +59,87 @@ export function pageContentHeight(geo: PageGeometry): number {
   return geo.height - geo.marginY * 2;
 }
 
+const MM_TO_PX = 96 / 25.4;
+
+export function defaultPageSetup(): PageSetupMeta {
+  return {
+    paperSize: "A4",
+    orientation: "portrait",
+    marginTopMm: 25.4,
+    marginRightMm: 25.4,
+    marginBottomMm: 25.4,
+    marginLeftMm: 25.4,
+    columns: 1,
+    pageColor: null,
+    headerText: null,
+    footerText: null,
+    showPageNumber: false,
+    watermark: null,
+  };
+}
+
+export function paperKindFromPageSetup(paperSize?: string | null): PaperKind {
+  switch (paperSize) {
+    case "A3":
+      return "A3";
+    case "A5":
+      return "A5";
+    case "Letter":
+      return "Letter";
+    default:
+      return "A4";
+  }
+}
+
+export function marginPresetFromMm(
+  ps: Pick<PageSetupMeta, "marginLeftMm" | "marginRightMm" | "marginTopMm" | "marginBottomMm">,
+): MarginPreset {
+  const left = ps.marginLeftMm;
+  if (left <= 14.5) return "narrow";
+  if (left <= 18.0) return "moderate";
+  if (left >= 27.5) return "wide";
+  return "normal";
+}
+
+export function marginPresetToMm(preset: MarginPreset): {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+} {
+  switch (preset) {
+    case "narrow":
+      return { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 };
+    case "moderate":
+      return { top: 19.1, right: 16.5, bottom: 19.1, left: 16.5 };
+    case "wide":
+      return { top: 25.4, right: 31.8, bottom: 25.4, left: 31.8 };
+    default:
+      return { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 };
+  }
+}
+
+export function pageSetupToGeometry(ps: PageSetupMeta): PageGeometry {
+  const base =
+    ps.paperSize === "Legal"
+      ? { width: 816, height: 1344 }
+      : PAPERS[paperKindFromPageSetup(ps.paperSize)];
+  const orientation: PaperOrientation = ps.orientation === "landscape" ? "landscape" : "portrait";
+  const [width, height] = orientation === "landscape" ? [base.height, base.width] : [base.width, base.height];
+  const avgHorizMm = Math.max(8, (ps.marginLeftMm + ps.marginRightMm) / 2);
+  const avgVertMm = Math.max(8, (ps.marginTopMm + ps.marginBottomMm) / 2);
+  const marginX = Math.min(Math.round(avgHorizMm * MM_TO_PX), Math.floor(width / 3));
+  const marginY = Math.min(Math.round(avgVertMm * MM_TO_PX), Math.floor(height / 3));
+  return { width, height, marginX, marginY, gap: GAP };
+}
+
 export interface EdViewPrefs {
   paper: PaperKind;
   orientation: PaperOrientation;
   /** 编辑预览区缩放（1 = 100%）；PI-ED-07 迁移（#10 per-doc 持久）。 */
   zoom: number;
   marginPreset?: MarginPreset;
-  columns?: 1 | 2 | 3;
+  columns?: 1 | 2 | 3 | 4;
   pageColor?: string;
   watermarkText?: string;
   headerText?: string;
@@ -97,7 +174,7 @@ function loadPrefs(path: string): EdViewPrefs {
       zoom: typeof p.zoom === "number" && Number.isFinite(p.zoom) ? p.zoom : DEFAULT_PREFS.zoom,
     };
     if (isMarginPreset(p.marginPreset)) base.marginPreset = p.marginPreset;
-    if (p.columns === 1 || p.columns === 2 || p.columns === 3) base.columns = p.columns;
+    if (p.columns === 1 || p.columns === 2 || p.columns === 3 || p.columns === 4) base.columns = p.columns;
     if (typeof p.pageColor === "string") base.pageColor = p.pageColor;
     if (typeof p.watermarkText === "string") base.watermarkText = p.watermarkText;
     if (typeof p.headerText === "string") base.headerText = p.headerText;
@@ -162,7 +239,7 @@ export const edViewPrefsStore = {
   setMarginPreset(path: string, marginPreset: MarginPreset) {
     update(path, { marginPreset });
   },
-  setColumns(path: string, columns: 1 | 2 | 3) {
+  setColumns(path: string, columns: 1 | 2 | 3 | 4) {
     update(path, { columns });
   },
   setPageColor(path: string, pageColor: string) {

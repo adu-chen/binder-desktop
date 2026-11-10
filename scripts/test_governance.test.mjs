@@ -205,7 +205,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(11);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(250); // ED-TEXT-SAVE-REPAIR-01：旧草稿保存恢复 +2，错误展示重试 +1；AG-ASSIST 采纳 seam +4；DOCX-NATIVE-ENGINE-01：EditorExtensions.test.ts +2、EditorControls.test.tsx +1（247→250）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(259); // ED-TEXT-SAVE-REPAIR-01：旧草稿保存恢复 +2，错误展示重试 +1；AG-ASSIST 采纳 seam +4；DOCX-NATIVE-ENGINE-01：EditorExtensions.test.ts +2、EditorControls.test.tsx +1（247→250）；DOCX-NATIVE-ALIGNMENT-01：EditorExtensions.test.ts +5、EditorControls.test.tsx +3、edOperations.test.ts +1（250→259）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
@@ -213,7 +213,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.WS.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'WS')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(42); // 2026-08-22 PDF 预览路由回归 +1（WorkspaceUI：pdf 走只读预览，修复 WS_NOT_UTF8 误开二进制，人类批准基线调整 40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（WorkspaceUI：BR-WS-STATE-009 dirty 会话空目录删除确认提示，人类批准基线调整 41→42）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(43); // 2026-08-22 PDF 预览路由回归 +1（40→41）；2026-08-24 WS-RESOURCE-WRITE-GUARD-01 +1（41→42）；2026-11-09 DOCX-NATIVE-ALIGNMENT-01 +1（WorkspaceUI：原生 DOCX 直达 EditDraft 创建与已有草稿/会话复用分流，42→43）
     expect(inventory.modules.DE.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'DE')
@@ -225,7 +225,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.PRV.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(24); // PRV-MEDIA-PREVIEW-RESTORE-01：PrvToolbar.test.tsx +5（PrvPanel 图片/音视频/PDF/旧格式分流装配断言，19→24）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(28); // PRV-MEDIA-PREVIEW-RESTORE-01：PrvToolbar.test.tsx +5（19→24）；DOCX-NATIVE-ALIGNMENT-01：PrvToolbar.test.tsx +4（MAX_DOCX_BYTES 字节/响应头拒止、LRU 缓存键、MAX_DOCX_BLOCKS/字体替代提示横幅、doc-saved 重载与 enterEdit 去重，24→28）
     expect(inventory.assets.every((asset) => asset.owner && asset.layer !== 'unclassified')).toBe(true);
     expect(auditTestGovernance(DEFAULT_ROOT, registry, inventory).status).toBe('passed');
   }, 10_000);

@@ -338,7 +338,7 @@ describe("TabStrip · 标签右键（CTX-MENU-01）", () => {
 
   it("右键标签弹出「关闭标签」菜单项，触发后关闭标签", () => {
     tabsStore.openDoc("notes/a.md");
-    const { container } = render(<TabStrip />);
+    const { container, unmount } = render(<TabStrip />);
     const tab = container.querySelector("[data-tab-id]") as HTMLElement;
 
     fireEvent.contextMenu(tab);
@@ -347,6 +347,24 @@ describe("TabStrip · 标签右键（CTX-MENU-01）", () => {
 
     fireEvent.mouseDown(item);
     expect(screen.queryByRole("tablist")).toBeNull(); // 唯一标签关闭后标签栏隐藏
+    unmount();
+
+    // 未保存（dirty）标签关闭触发内联确认条而非阻塞弹窗，取消保留、确认则关闭
+    tabsStore.openDoc("notes/dirty.md");
+    edStore.loadDoc("notes/dirty.md", "草稿内容", "new");
+    edStore.setTabState("notes/dirty.md", "dirty");
+    const dirtyRender = render(<TabStrip />);
+    fireEvent.click(dirtyRender.container.querySelector(".tab-close") as HTMLElement);
+    const confirmBar = screen.getByRole("alertdialog", { name: "关闭未保存标签确认" });
+    expect(confirmBar.textContent).toContain("notes/dirty.md");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("alertdialog", { name: "关闭未保存标签确认" })).toBeNull();
+    expect(tabsStore.getSnapshot().tabs).toHaveLength(1);
+
+    fireEvent.click(dirtyRender.container.querySelector(".tab-close") as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: "放弃修改并关闭" }));
+    expect(tabsStore.getSnapshot().tabs).toHaveLength(0);
+    expect(edStore.getSnapshot().sessions["notes/dirty.md"]).toBeUndefined();
   });
 
   it("右键不触发标签激活/拖动", () => {

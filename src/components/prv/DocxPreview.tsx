@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import katex from "katex";
 import {
   loadDocxForPreview,
   parseDocxBytesForPreview,
   resolveDocxFontStack,
   decodeSymbolText,
+  ommlToLatex,
   PAGE_MARK,
   TOTAL_PAGES_MARK,
   type DocxPreviewDocument,
@@ -24,16 +26,16 @@ import type {
   TextboxDisplay,
   ChartDisplay,
   DiagramDisplay,
-} from "../../../.p1-spike/vendor/docx-engine/src/types";
-import { measureBlocks } from "../../../.p1-spike/vendor/docs-renderer/pagination-measure";
+} from "../../../packages/genoffice/docx-engine/src/types";
+import { measureBlocks } from "../../../packages/genoffice/docs-renderer/pagination-measure";
 import {
   assignSections,
   effectiveBottomPx,
   effectiveTopPx,
   sectionGeoms,
   sectionPageBox,
-} from "../../../.p1-spike/vendor/docs-renderer/pagination-sections";
-import { sliceWithLineSplit } from "../../../.p1-spike/vendor/docs-renderer/pagination-lines";
+} from "../../../packages/genoffice/docs-renderer/pagination-sections";
+import { sliceWithLineSplit } from "../../../packages/genoffice/docs-renderer/pagination-lines";
 
 /**
  * PRV-VIEW · BR-PRV-DATA-001, BR-PRV-DATA-002
@@ -45,11 +47,27 @@ import { sliceWithLineSplit } from "../../../.p1-spike/vendor/docs-renderer/pagi
  */
 
 const twipsToPx = (twips: number | undefined): number => ((twips ?? 0) * 96) / 1440;
+export const MAX_DOCX_BLOCKS = 12000;
 
 function normalizeHexColor(hex: string | undefined): string | undefined {
   if (!hex || hex === "auto") return undefined;
   const cleaned = hex.replace(/^#/, "").trim();
   return /^[0-9a-f]{6}$/i.test(cleaned) ? `#${cleaned}` : undefined;
+}
+
+function renderKatexHtml(latex: string, displayMode: boolean): string | null {
+  const trimmed = latex.trim();
+  if (!trimmed) return null;
+  try {
+    return katex.renderToString(trimmed, {
+      displayMode,
+      throwOnError: false,
+      strict: "ignore",
+      output: "htmlAndMathml",
+    });
+  } catch {
+    return null;
+  }
 }
 
 const HIGHLIGHT_COLOR_MAP: Record<string, string> = {
@@ -338,6 +356,26 @@ function renderRunNode(
 
   if (run.vertAlign === "superscript" || run.vertAlign === "subscript") {
     style.fontSize = `${Math.max(6, fontSizePt * 0.72)}pt`;
+  }
+
+  if (run.math) {
+    const inlineLatex = run.math.omml ? ommlToLatex(run.math.omml) : null;
+    const html = inlineLatex ? renderKatexHtml(inlineLatex, false) : null;
+    if (html) {
+      return (
+        <span
+          key={key}
+          className="docx-formula-inline"
+          style={{ fontSize: style.fontSize }}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      );
+    }
+    return (
+      <span key={key} className="docx-formula-inline" style={{ ...style, fontStyle: "italic" }}>
+        {displayText}
+      </span>
+    );
   }
 
   if (run.noteRef) {
@@ -708,19 +746,24 @@ function DocxTableView({
 
   // 组装本片需要渲染的行下标列表（续表自动带上 repeatHeaderRows 表头行）
   const rowIndices: number[] = [];
+  let repeatCount = 0;
   if (includeRepeatHeaders && startRow > 0 && table.repeatHeaderRows) {
     for (let r = 0; r < startRow; r++) {
-      if (table.repeatHeaderRows[r]) rowIndices.push(r);
+      if (table.repeatHeaderRows[r]) {
+        rowIndices.push(r);
+        repeatCount += 1;
+      }
     }
   }
   for (let r = startRow; r < finalEndRow; r++) {
     rowIndices.push(r);
   }
 
-  // 计算本分片内的纵向合并 rowSpan（基于 vMerge: 'restart' | 'continue'）
+  // 计算本分片内的纵向合并 rowSpan（基于 vMerge: 'restart' | 'continue'；重复表头段与正文切片各自独立闭合）
   const computeRowSpan = (listPos: number, colIdx: number): number => {
+    const limitPos = listPos < repeatCount ? repeatCount : rowIndices.length;
     let span = 1;
-    for (let nextPos = listPos + 1; nextPos < rowIndices.length; nextPos++) {
+    for (let nextPos = listPos + 1; nextPos < limitPos; nextPos++) {
       const nextRow = table.rows[rowIndices[nextPos]];
       const nextCell = nextRow?.[colIdx];
       if (nextCell?.vMerge === "continue") {
@@ -779,12 +822,13 @@ function DocxTableView({
               }}
             >
               {row.map((cell: TableCell, ci: number) => {
+                const isFirstBodyRow = listPos === repeatCount;
                 // 若当前单元格是 vMerge: 'continue' 且本分片上方已有起始行，则由上方 rowSpan 覆盖
-                if (cell.vMerge === "continue" && listPos > 0) {
+                if (cell.vMerge === "continue" && listPos > 0 && !isFirstBodyRow) {
                   return null;
                 }
                 const rowSpan =
-                  cell.vMerge === "restart" || (cell.vMerge === "continue" && listPos === 0)
+                  cell.vMerge === "restart" || (cell.vMerge === "continue" && (listPos === 0 || isFirstBodyRow))
                     ? computeRowSpan(listPos, ci)
                     : 1;
 
@@ -1052,6 +1096,20 @@ function DocxBlockView({
       );
     }
     if (block.formulaDisplay) {
+      const latex =
+        block.formulaDisplay.latex ||
+        (block.formulaDisplay.omml ? ommlToLatex(block.formulaDisplay.omml) : null);
+      const html = latex ? renderKatexHtml(latex, true) : null;
+      if (html) {
+        return (
+          <div
+            data-idx={dataIdx}
+            className="docx-formula-block docx-formula-katex"
+            style={{ textAlign: "center", margin: "8px 0" }}
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
+        );
+      }
       return (
         <div data-idx={dataIdx} className="docx-formula-block" style={{ textAlign: "center", margin: "8px 0", fontStyle: "italic" }}>
           {block.formulaDisplay.tokens.join(" ")}
@@ -1235,16 +1293,21 @@ function DocxBlockView({
 export function DocxPreview({
   path,
   zoom = 1,
+  reloadKey = 0,
   customBytesLoader,
   onZoomChange,
   onStatusChange,
+  maxBlocks = MAX_DOCX_BLOCKS,
 }: {
   path: string;
   zoom?: number;
+  reloadKey?: number;
   customBytesLoader?: (path: string, signal?: AbortSignal) => Promise<Uint8Array>;
   onZoomChange?: (zoom: number) => void;
   onStatusChange?: (status: "loading" | "ready" | "error", message?: string) => void;
+  maxBlocks?: number;
 }) {
+  const effectiveMaxBlocks = Math.max(1, maxBlocks);
   const [doc, setDoc] = useState<DocxPreviewDocument | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errMsg, setErrMsg] = useState("");
@@ -1272,13 +1335,14 @@ export function DocxPreview({
       JSON.stringify({
         event: "load_start",
         path,
+        reloadKey,
         renderer: "frontend-docx-engine",
       }),
     );
 
     const loaderPromise = customBytesLoader
       ? customBytesLoader(path, controller.signal).then((bytes) => parseDocxBytesForPreview(bytes))
-      : loadDocxForPreview(path, controller.signal);
+      : loadDocxForPreview(path, controller.signal, reloadKey);
 
     loaderPromise
       .then((loaded) => {
@@ -1291,10 +1355,13 @@ export function DocxPreview({
           JSON.stringify({
             event: "load_ready",
             path,
+            reloadKey,
             blocks: loaded.visibleBlocks.length,
+            rendered_blocks: Math.min(loaded.visibleBlocks.length, effectiveMaxBlocks),
             sections: loaded.sections.length,
             styles: loaded.parsed.styles.size,
             embedded_fonts: loaded.parsed.embeddedFonts?.length ?? 0,
+            font_substitutions: loaded.fontSubstitutions.size,
             elapsed_ms: Math.round(performance.now() - startedAt),
           }),
         );
@@ -1310,6 +1377,7 @@ export function DocxPreview({
           JSON.stringify({
             event: "load_error",
             path,
+            reloadKey,
             error: msg,
           }),
         );
@@ -1319,7 +1387,15 @@ export function DocxPreview({
       alive = false;
       controller.abort();
     };
-  }, [path, customBytesLoader]);
+  }, [path, reloadKey, customBytesLoader]);
+
+  const renderedBlocks = useMemo<Block[]>(() => {
+    if (!doc) return [];
+    return doc.visibleBlocks.length > effectiveMaxBlocks
+      ? doc.visibleBlocks.slice(0, effectiveMaxBlocks)
+      : doc.visibleBlocks;
+  }, [doc, effectiveMaxBlocks]);
+  const isBlockCapped = Boolean(doc && doc.visibleBlocks.length > effectiveMaxBlocks);
 
   const primarySection = useMemo<SectionInfo | null>(() => {
     if (!doc || doc.sections.length === 0) return null;
@@ -1362,7 +1438,7 @@ export function DocxPreview({
         // jsdom 或尚未完成首帧布局时：识别显式分页符（pageBreakBefore / fieldDisplay.pageBreak）以保证测试与首帧分页可判定
         const explicitBreaks: PageSeamBreak[] = [];
         let pageNum = 1;
-        doc.visibleBlocks.forEach((b, vi) => {
+        renderedBlocks.forEach((b, vi) => {
           const styleDisp = b.styleId ? doc.parsed.styles.get(b.styleId)?.display : undefined;
           const hasExplicitBreak =
             vi > 0 &&
@@ -1393,7 +1469,7 @@ export function DocxPreview({
         measured.totalHeight,
         1,
         (docxIdx) => {
-          const match = doc.visibleBlocks.find((b, vi) => (b.docxIndex ?? vi) === docxIdx);
+          const match = renderedBlocks.find((b, vi) => (b.docxIndex ?? vi) === docxIdx);
           if (!match) return undefined;
           const styleDisp = match.styleId ? doc.parsed.styles.get(match.styleId)?.display : undefined;
           const fmt = match.format;
@@ -1431,8 +1507,8 @@ export function DocxPreview({
         let matched = false;
         for (let bi = 0; bi < measured.blocks.length; bi++) {
           const mb = measured.blocks[bi];
-          const visIndex = Math.min(bi, doc.visibleBlocks.length - 1);
-          const vBlock = doc.visibleBlocks[visIndex];
+          const visIndex = Math.min(bi, renderedBlocks.length - 1);
+          const vBlock = renderedBlocks[visIndex];
 
           // 1) 块前边界换页
           if (Math.abs(mb.top - cutY) <= 2 || (mb.top > cutY - 2 && (bi === 0 || measured.blocks[bi - 1].top + measured.blocks[bi - 1].height <= cutY + 2))) {
@@ -1490,20 +1566,20 @@ export function DocxPreview({
               fill,
               sectionIndex: secIdx,
               kind: "block",
-              blockIndex: Math.min(doc.visibleBlocks.length - 1, visIndex + 1),
+              blockIndex: Math.min(renderedBlocks.length - 1, visIndex + 1),
             });
             matched = true;
             break;
           }
         }
 
-        if (!matched && doc.visibleBlocks.length > 0) {
+        if (!matched && renderedBlocks.length > 0) {
           breaks.push({
             pageNumber,
             fill,
             sectionIndex: secIdx,
             kind: "block",
-            blockIndex: doc.visibleBlocks.length - 1,
+            blockIndex: renderedBlocks.length - 1,
           });
         }
       }
@@ -1530,7 +1606,7 @@ export function DocxPreview({
     return () => {
       cancelled = true;
     };
-  }, [doc, measureTick]);
+  }, [doc, renderedBlocks, measureTick]);
 
   // 监听画布滚动，自动高亮当前所在页码
   const handleCanvasScroll = () => {
@@ -1613,9 +1689,9 @@ export function DocxPreview({
   }
 
   const visibleChildren: ReactNode[] = [];
-  doc.visibleBlocks.forEach((block, index) => {
-    const prevBlock = index > 0 ? doc.visibleBlocks[index - 1] : undefined;
-    const nextBlock = index + 1 < doc.visibleBlocks.length ? doc.visibleBlocks[index + 1] : undefined;
+  renderedBlocks.forEach((block, index) => {
+    const prevBlock = index > 0 ? renderedBlocks[index - 1] : undefined;
+    const nextBlock = index + 1 < renderedBlocks.length ? renderedBlocks[index + 1] : undefined;
     const fullIdx = blockToFullIndex.get(block) ?? index;
     const blockBreaks = breaksByBlock.get(index) ?? [];
 
@@ -1749,6 +1825,7 @@ export function DocxPreview({
   });
 
   const allNotes = [...(doc.parsed.footnotes ?? []), ...(doc.parsed.endnotes ?? [])];
+  const substitutionEntries = Array.from(doc.fontSubstitutions.entries());
 
   return (
     <div
@@ -1757,6 +1834,17 @@ export function DocxPreview({
       role="region"
       aria-label="原生 DOCX 只读预览"
     >
+      {isBlockCapped && (
+        <div className="docx-preview-banner" role="status">
+          文档内容较多（共 {doc.visibleBlocks.length} 块），为保障只读预览性能仅展示前 {effectiveMaxBlocks} 块；完整浏览请点击「本地打开」。
+        </div>
+      )}
+      {substitutionEntries.length > 0 && (
+        <div className="docx-preview-substitutions" role="status">
+          字体替代：{substitutionEntries.slice(0, 6).map(([from, to]) => `${from} → ${to}`).join("；")}
+          {substitutionEntries.length > 6 ? "…" : ""}
+        </div>
+      )}
       {/* 隐藏的 100% 基准测量流：不受外层缩放与分页缝干扰，提供稳定精确的 DOM 行盒与表格行几何 */}
       <div
         ref={measureFlowRef}
@@ -1773,12 +1861,12 @@ export function DocxPreview({
         }}
         onLoadCapture={() => setMeasureTick((t) => t + 1)}
       >
-        {doc.visibleBlocks.map((block, index) => (
+        {renderedBlocks.map((block, index) => (
           <DocxBlockView
             key={`measure-${index}`}
             block={block}
-            prevBlock={index > 0 ? doc.visibleBlocks[index - 1] : undefined}
-            nextBlock={index + 1 < doc.visibleBlocks.length ? doc.visibleBlocks[index + 1] : undefined}
+            prevBlock={index > 0 ? renderedBlocks[index - 1] : undefined}
+            nextBlock={index + 1 < renderedBlocks.length ? renderedBlocks[index + 1] : undefined}
             fullBlockIndex={blockToFullIndex.get(block) ?? index}
             doc={doc}
             dataIdx={block.docxIndex ?? index}

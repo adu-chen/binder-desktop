@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { PageSetupMeta } from "../services/docService";
 
 /**
  * ED 编辑会话状态投影层（ED-EDIT · SM-ED-01 · X-FORBID-007）。
@@ -93,6 +94,8 @@ export interface OpenDocSnapshot {
   sessionVersion: number;
   contentHash: string;
   capturedAt: number;
+  /** BDocx 文档级 OOXML 页面设置（持久化至会话快照及 docx sectPr）。 */
+  pageSetup?: PageSetupMeta | null;
   /** 仅活动富文档编辑器提供，直接从同次 ProseMirror LogicalState 投影。 */
   blockSnapshots?: AgentEditableBlockSnapshot[];
 }
@@ -111,6 +114,8 @@ export interface LoadDocOptions {
   activate?: boolean;
   /** DOCX 转换时实际检测到的样式风险，随会话切换而切换。 */
   styleNotices?: string[];
+  /** DOCX 打开时从 `<w:sectPr>` / 页眉 / 页脚 / 水印解析出的文档级页面设置。 */
+  pageSetup?: PageSetupMeta | null;
 }
 
 export function hashLogicalContent(content: string): string {
@@ -136,6 +141,7 @@ function makeSession(
   version = content === null ? 0 : 1,
   converting = false,
   styleNotices: string[] = [],
+  pageSetup?: PageSetupMeta | null,
 ): EditSession {
   return {
     content,
@@ -145,6 +151,7 @@ function makeSession(
     contentFormat,
     converting,
     styleNotices,
+    ...(pageSetup !== undefined ? { pageSetup } : {}),
     sessionVersion: version,
     contentHash: content === null ? "" : hashLogicalContent(content),
   };
@@ -175,6 +182,8 @@ export interface EditSession {
   converting?: boolean;
   /** 当前文档的样式风险告知；仅来自 DOCX 转换报告。 */
   styleNotices?: string[];
+  /** 当前 BDocx 的文档级 OOXML 页面设置（随保存回写 `<w:sectPr>`）。 */
+  pageSetup?: PageSetupMeta | null;
   /** Markdown 文档的源码视图开关（仅 editFormat=markdown 有效）。true=显示 Markdown 源码，false=WYSIWYG 富文本。 */
   sourceView?: boolean;
 }
@@ -202,6 +211,8 @@ interface EdState {
   converting: boolean;
   /** 活动会话的 DOCX 样式风险告知。 */
   styleNotices: string[];
+  /** 活动 BDocx 会话的文档级 OOXML 页面设置。 */
+  pageSetup: PageSetupMeta | null;
   /** Markdown 文档当前是否在源码视图（仅 editFormat=markdown 时有效）。 */
   sourceView: boolean;
 }
@@ -221,6 +232,7 @@ function derive(core: Core): Omit<EdState, keyof Core> {
     contentFormat: sess?.contentFormat ?? "text",
     converting: sess?.converting ?? false,
     styleNotices: sess?.styleNotices ?? [],
+    pageSetup: sess?.pageSetup ?? null,
     sourceView: sess?.sourceView ?? false,
   };
 }
@@ -304,7 +316,17 @@ export const edStore = {
     commit({
       sessions: {
         ...state.sessions,
-        [path]: makeSession(content, baseline, "saved", editFormat, contentFormat, 1, false, options.styleNotices),
+        [path]: makeSession(
+          content,
+          baseline,
+          "saved",
+          editFormat,
+          contentFormat,
+          1,
+          false,
+          options.styleNotices,
+          options.pageSetup,
+        ),
       },
       activePath: activate ? path : state.activePath,
       loadSeq: activate ? state.loadSeq + 1 : state.loadSeq,
@@ -320,6 +342,13 @@ export const edStore = {
       loadSeq: state.loadSeq + 1,
       jumpLine: null,
     });
+  },
+  /** 更新 BDocx 文档级 OOXML 页面设置（写入会话并按需标记脏态，保存时随 save_from_edit 回写 sectPr）。 */
+  setPageSetup(path: string, pageSetup: PageSetupMeta | null, markDirty = true) {
+    const cur = state.sessions[path];
+    if (!cur) return;
+    const nextTab = markDirty && cur.tabState !== "pending_diff" ? "dirty" : cur.tabState;
+    patchSession(path, { pageSetup, tabState: nextTab });
   },
   /** Markdown 文档切换源码/富文本视图（仅 editFormat=markdown 时有效）。 */
   setSourceView(path: string, sourceView: boolean) {
@@ -369,6 +398,7 @@ export const edStore = {
           sessionVersion: sess.sessionVersion,
           contentHash: sess.contentHash,
           capturedAt,
+          ...(sess.pageSetup !== undefined ? { pageSetup: sess.pageSetup } : {}),
         } satisfies OpenDocSnapshot];
       });
   },
@@ -384,6 +414,7 @@ export const edStore = {
     }
     const sessions = { ...state.sessions };
     for (const snap of snapshots) {
+      const restoredPageSetup = snap.pageSetup ?? sessions[snap.relPath]?.pageSetup;
       sessions[snap.relPath] = {
         content: snap.content,
         baseline: snap.baseline ?? sessions[snap.relPath]?.baseline ?? null,
@@ -391,6 +422,7 @@ export const edStore = {
         tabState: snap.dirty ? "dirty" : "saved",
         editFormat: snap.editFormat,
         contentFormat: snap.contentFormat ?? (snap.editFormat === "html" || snap.editFormat === "html_file" ? "html" : "text"),
+        ...(restoredPageSetup !== undefined ? { pageSetup: restoredPageSetup } : {}),
         sessionVersion: snap.sessionVersion,
         contentHash: snap.contentHash || hashLogicalContent(snap.content),
       };

@@ -52,9 +52,13 @@ Agent 回合和 WKWebView 编辑器；因此这些证据只构成系统验证的
   生产 `CommandRegistry` 和 Wry/Mock 共用路由，使用真实 SQLite 与临时文件；它证明 IPC 到 DiskState
   和第二次读取，不证明真实 WKWebView DOM、焦点或视觉反馈。
 - 数据：独立测试数据与临时文件，不依赖用户 workspace，不得把测试 fixture 当作真实工作区观察结果。
-- 原生工具：包内 LibreOffice 的 macOS Quartz 进程即使以 `--headless` 转换也会执行 AppKit 应用注册。
-  该 E2E 与 `test:full` 必须在允许此注册的非沙箱 macOS 进程环境执行；受控沙箱内的 signal 6 只构成
-  环境诊断，必须经同一测试的非沙箱对照复跑后才能裁决，不能被直接忽略。
+- 进程内原生引擎与沙箱边界：LibreOffice 与 Pandoc 外部子进程已彻底从仓库与运行时剥离；`.docx`
+  只读预览由前端 `packages/genoffice/` `DocxPreview`（含离线 MIT KaTeX OMML 渲染）完成，`BDocx`
+  编辑/保存/md↔docx 导出由纯 Rust `native_docx` 在进程内完成（历史 `VAL-G5-REG-001` 的 LibreOffice
+  AppKit 崩溃原因已随切割退出）。SQLite `ed_session_snapshots.page_setup_json`（`Migration 21`）
+  在自动化持久层中负责保存/恢复未落盘的页面设置会话状态。此外，Rust `cargo test` 含本地 `127.0.0.1`
+  loopback HTTP fixture 用例，在禁止环回网络的受控沙箱执行时需独立放行网络测试，不代表业务回归；
+  自动化全绿仍不替代真实 macOS WKWebView 与 Word/WPS OOXML 样本的人工系统验证（G5 保持 `NOT_READY`）。
 
 ### 3.2 真实系统环境
 
@@ -200,3 +204,4 @@ G5 缺口关闭，且自动化回归、治理审计与相关 NFR 均通过后，
 | 2026-08-08 | v1.3 | AG-1.0-IMPLEMENTATION-01：登记 AG Runtime/Intent/Context/Prompt/CapabilityGrant、唯一终态、真实取消与新建空基准提案证据；非沙箱 related/full 全绿；AUTOMATION_GAP-02 因尚无单一确定性 Agent→DiffCard harness 继续 open，G5 结论保持 NOT_READY |
 | 2026-08-13 | v1.4 | AG-STRATEGY-05：新增 S6，登记同锚点 block_ops 插入/替换与精确 reverse、动态 BDocx 整篇改写 guard、proposal→preview→accept→save 状态和无正文预览 trace 的定向自动化证据；新增真实 WKWebView 串联缺口 AUTOMATION_GAP-04，G5 结论仍为 NOT_READY。 |
 | 2026-08-21 | v1.5 | WorkspaceOperation 基线证据裁决：2026-08-08 空基准新建证据降为历史链证据，不满足 CreateDocumentBundle；新建与资源操作必须按 A-VAL-X-V-04 V-C1~C3/V-R1~R2 重新验证，G5 仍为 NOT_READY。 |
+| 2026-11-10 | v1.6 | `DOCX-NATIVE-ALIGNMENT-01` Turn 10 A2 同步：§3.1 登记 LibreOffice/Pandoc 外部子进程已彻底剥离、`.docx` 预览（`packages/genoffice/`）与 `BDocx`（纯 Rust `native_docx` + SQLite `Migration 21` `page_setup_json`）均在进程内完成，说明 `127.0.0.1` loopback fixture 沙箱环境前提；保留 §5/§6 历史证据与 `VAL-G5-REG-001` 史料，G5 仍维持 `NOT_READY`（待实机 WKWebView 与 OOXML 语料人工验收）。 |

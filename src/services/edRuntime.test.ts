@@ -529,6 +529,63 @@ describe("edService openDocument 路由（BR-ED-DATA-002 md/docx 统一编辑模
     });
   });
 
+  it("BDocx openDocument 与 saveDocxDocument 保留并转发文档级 pageSetup", async () => {
+    edStore.reset();
+    const initialSetup = {
+      paperSize: "A4",
+      orientation: "portrait",
+      marginTopMm: 25.4,
+      marginRightMm: 25.4,
+      marginBottomMm: 25.4,
+      marginLeftMm: 25.4,
+      columns: 1,
+      pageColor: null,
+      headerText: "初始页眉",
+      footerText: null,
+      showPageNumber: false,
+      watermark: null,
+    };
+    invokeMock.mockResolvedValueOnce(ok({
+      format: "docx",
+      html: "<p>正文</p>",
+      baseline: 30,
+      style_report: { notices: [] },
+      page_setup: initialSetup,
+    }));
+    invokeMock.mockResolvedValueOnce(ok({}));
+
+    await openDocument("notes/layout.draft.docx");
+    expect(edStore.getSnapshot().pageSetup).toEqual(initialSetup);
+    expect(invokeMock.mock.calls[1][1]).toMatchObject({
+      request: {
+        command: "ed.persist_session_snapshot",
+        params: {
+          snapshot: expect.objectContaining({
+            relPath: "notes/layout.draft.docx",
+            pageSetup: initialSetup,
+          }),
+        },
+      },
+    });
+
+    const updatedSetup = { ...initialSetup, orientation: "landscape", columns: 2, showPageNumber: true };
+    edStore.setPageSetup("notes/layout.draft.docx", updatedSetup);
+    invokeMock.mockResolvedValueOnce(ok({ baseline: 31 }));
+    invokeMock.mockResolvedValueOnce(ok({}));
+
+    const outcome = await saveDocxDocument("<p>正文</p>");
+    expect(outcome).toEqual({ ok: true });
+    expect(invokeMock.mock.calls[2][1]).toMatchObject({
+      request: {
+        command: "doc.save_from_edit",
+        params: expect.objectContaining({
+          relPath: "notes/layout.draft.docx",
+          pageSetup: updatedSetup,
+        }),
+      },
+    });
+  });
+
   it(".html 独立文件 → ws.read_doc 富文本模型（editFormat=html_file）", async () => {
     edStore.reset();
     invokeMock.mockResolvedValue(ok({ content: '<p data-block-id="b1">页面</p>', baseline: 33 }));

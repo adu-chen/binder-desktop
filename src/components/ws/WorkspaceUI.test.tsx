@@ -26,9 +26,17 @@ vi.mock("../../services/agService", () => ({
   resolveDecision: vi.fn().mockResolvedValue({ taskRunId: "task", status: "cancelled" }),
   resolveDecisionAndContinue: vi.fn(),
 }));
+vi.mock("../../services/docService", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../services/docService")>();
+  return {
+    ...actual,
+    createDocxDraft: vi.fn().mockResolvedValue({ relPath: "native.draft.docx", alreadyExisted: false }),
+  };
+});
 
-import { createDoc, createFolder, deleteFolder } from "../../services/wsService";
+import { createDoc, createFolder, deleteFolder, loadDocs } from "../../services/wsService";
 import { openDocument } from "../../services/edService";
+import { createDocxDraft } from "../../services/docService";
 import { resolveDecisionAndContinue } from "../../services/agService";
 import { agStore } from "../../store/agStore";
 import { DecisionBar } from "../ag/DecisionBar";
@@ -41,16 +49,20 @@ function assertUnsavedTabCloseGuard() {
   edStore.loadDoc("draft.md", "尚未保存", "new-file");
   edStore.setTabState("draft.md", "dirty");
   const tab = tabsStore.getSnapshot().tabs[0];
-  const confirm = vi.spyOn(globalThis, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
 
   expect(tabsStore.close(tab.id)).toBe(false);
+  expect(tabsStore.getPendingCloseTabId()).toBe(tab.id);
+  tabsStore.cancelPendingClose();
+  expect(tabsStore.getPendingCloseTabId()).toBeNull();
   expect(tabsStore.getSnapshot().tabs).toHaveLength(1);
   expect(edStore.getSnapshot().sessions["draft.md"]).toBeDefined();
-  expect(tabsStore.close(tab.id)).toBe(true);
+
+  expect(tabsStore.close(tab.id)).toBe(false);
+  expect(tabsStore.getPendingCloseTabId()).toBe(tab.id);
+  expect(tabsStore.confirmPendingClose()).toBe(true);
+  expect(tabsStore.getPendingCloseTabId()).toBeNull();
   expect(tabsStore.getSnapshot().tabs).toHaveLength(0);
   expect(edStore.getSnapshot().sessions["draft.md"]).toBeUndefined();
-  expect(confirm).toHaveBeenCalledTimes(2);
-  confirm.mockRestore();
 }
 
 async function assertWorkspaceOperationDecisionProjection() {
@@ -284,7 +296,7 @@ describe("FileTreeNode 状态与只读预览模式标记", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("原生 docx 走只读预览，BDocx 走编辑打开", () => {
+  it("原生 docx 走只读预览，BDocx 走编辑打开；区分 .draft.docx 与复合后缀 .draft.md.docx", () => {
     const open = vi.fn();
     const preview = vi.fn();
     const native = renderNode({
@@ -297,6 +309,20 @@ describe("FileTreeNode 状态与只读预览模式标记", () => {
     expect(open).not.toHaveBeenCalled();
     expect(native.container.querySelector(".ftn-mode svg")).toBeTruthy();
     native.unmount();
+
+    // 形如 foo.draft.md.docx 不是 BDocx EditDraft，仍走原生只读预览并保留编辑入口按钮
+    preview.mockClear();
+    const deceptive = renderNode({
+      node: fileNode("docx", { name: "foo.draft.md.docx", path: "foo.draft.md.docx", isBDocx: false }),
+      onOpenFile: open,
+      onPreviewFile: preview,
+      onEditDocx: vi.fn(),
+    });
+    expect(deceptive.container.querySelector(".ftn-mode-edit")).toBeTruthy();
+    fireEvent.click(deceptive.container.querySelector(".ftn-file") as HTMLButtonElement);
+    expect(preview).toHaveBeenCalledWith("foo.draft.md.docx");
+    expect(open).not.toHaveBeenCalled();
+    deceptive.unmount();
 
     const bdocx = renderNode({
       node: fileNode("docx", { name: "generated.docx", path: "generated.docx", isBDocx: true }),
@@ -555,21 +581,20 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
   it("目录右键「删除」：空目录直接删（mode=empty，无确认）", () => {
     const { container } = renderFileTree([dir("empty"), doc("a.md")]);
     fireEvent.contextMenu(container.querySelector(".ftn-dir-row")!, { clientX: 1, clientY: 2 });
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     clickMenuItem(container, "删除");
-    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(container.querySelector(".ftn-confirm")).toBeNull();
     expect(mockedDeleteFolder).toHaveBeenCalledWith("empty", "empty");
-    confirmSpy.mockRestore();
   });
 
   it("目录右键「删除」：非空目录确认后递归删（mode=recursive）", async () => {
     const { container } = renderFileTree([dir("notes"), doc("notes/b.md"), doc("a.md")]);
     fireEvent.contextMenu(container.querySelector(".ftn-dir-row")!, { clientX: 1, clientY: 2 });
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     clickMenuItem(container, "删除");
-    expect(confirmSpy).toHaveBeenCalled();
+    expect(mockedDeleteFolder).not.toHaveBeenCalled();
+    const confirmDialog = container.querySelector(".ftn-confirm")!;
+    expect(confirmDialog).toBeTruthy();
+    fireEvent.click(confirmDialog.querySelector(".ftn-confirm-danger")!);
     expect(mockedDeleteFolder).toHaveBeenCalledWith("notes", "recursive");
-    confirmSpy.mockRestore();
     assertUnsavedTabCloseGuard();
     cleanup();
     await assertWorkspaceOperationDecisionProjection();
@@ -581,15 +606,16 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
     tabsStore.openDoc("notes/x.md");
     edStore.loadDoc("notes/x.md", "未保存", "new-file");
     edStore.setTabState("notes/x.md", "dirty");
-    // notes 在磁盘投影中为空目录（无前缀条目）→ 旧逻辑不确认；dirty 会话存在 → 新逻辑必须提示。
+    // notes 在磁盘投影中为空目录（无前缀条目）→ 旧逻辑不确认；dirty 会话存在 → 新逻辑必须内联确认提示。
     const { container } = renderFileTree([dir("notes")]);
     fireEvent.contextMenu(container.querySelector(".ftn-dir-row")!, { clientX: 1, clientY: 2 });
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     clickMenuItem(container, "删除");
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(String(confirmSpy.mock.calls[0]?.[0])).toContain("未保存");
+    expect(mockedDeleteFolder).not.toHaveBeenCalled();
+    const confirmDialog = container.querySelector(".ftn-confirm")!;
+    expect(confirmDialog).toBeTruthy();
+    expect(confirmDialog.textContent).toContain("未保存");
+    fireEvent.click(confirmDialog.querySelector(".ftn-confirm-danger")!);
     expect(mockedDeleteFolder).toHaveBeenCalledWith("notes", "empty");
-    confirmSpy.mockRestore();
     tabsStore.reset();
     edStore.reset();
   });
@@ -614,6 +640,48 @@ describe("FileTree 文档打开失败日志", () => {
       error_message: "文件不存在",
     }));
     errorSpy.mockRestore();
+  });
+});
+
+// covers: BR-WS-DATA-001
+// covers: BR-DOC-DATA-001
+describe("FileTree 原生 DOCX 直达 EditDraft 编辑入口", () => {
+  it("首次创建 EditDraft 时刷新工作区列表并打开编辑器；已存在 EditDraft 与会话时直接激活标签不重复打开", async () => {
+    edStore.reset();
+    tabsStore.reset();
+    const mockedCreateDraft = vi.mocked(createDocxDraft);
+    const mockedLoadDocs = vi.mocked(loadDocs);
+
+    // 场景 1：首次创建 EditDraft（按钮标题为“创建编辑草稿”）
+    mockedCreateDraft.mockResolvedValueOnce({ relPath: "native.draft.docx", alreadyExisted: false });
+    const firstView = renderFileTree([{ relPath: "native.docx", docType: "docx", isDir: false, isBDocx: false }]);
+    const firstEditBtn = firstView.container.querySelector(".ftn-mode-edit") as HTMLElement;
+    expect(firstEditBtn.getAttribute("title")).toBe("创建编辑草稿");
+    fireEvent.click(firstEditBtn);
+    await act(async () => {});
+
+    expect(mockedCreateDraft).toHaveBeenCalledWith("native.docx");
+    expect(mockedLoadDocs).toHaveBeenCalledTimes(1);
+    expect(mockedOpenDocument).toHaveBeenCalledWith("native.draft.docx");
+    expect(tabsStore.getSnapshot().tabs.some((t) => t.kind === "doc" && t.path === "native.draft.docx")).toBe(true);
+    firstView.unmount();
+
+    // 场景 2：EditDraft 已存在于工作区且 edStore 已有会话（按钮标题自动切换为“打开编辑草稿”）
+    vi.clearAllMocks();
+    edStore.loadDoc("native.draft.docx", "<p>已有未保存内容</p>", "1", null, "html", "html");
+    mockedCreateDraft.mockResolvedValueOnce({ relPath: "native.draft.docx", alreadyExisted: true });
+    const secondView = renderFileTree([
+      { relPath: "native.docx", docType: "docx", isDir: false, isBDocx: false },
+      { relPath: "native.draft.docx", docType: "docx", isDir: false, isBDocx: true },
+    ]);
+    const secondEditBtn = secondView.container.querySelector(".ftn-mode-edit") as HTMLElement;
+    expect(secondEditBtn.getAttribute("title")).toBe("打开编辑草稿");
+    fireEvent.click(secondEditBtn);
+    await act(async () => {});
+
+    expect(mockedCreateDraft).toHaveBeenCalledWith("native.docx");
+    expect(mockedLoadDocs).not.toHaveBeenCalled();
+    expect(mockedOpenDocument).not.toHaveBeenCalled();
   });
 });
 }

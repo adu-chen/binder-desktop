@@ -20,12 +20,17 @@ export function AgentPanel() {
   const { sessions, activeSessionId, sending } = useAgStore();
   const [histOpen, setHistOpen] = useState(false);
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const historyMenuRef = useRef<HTMLDivElement>(null);
   const open = sessions.filter((s) => !s.archived);
   const history = [...sessions].sort((a, b) => b.createdAt - a.createdAt);
 
   useEffect(() => {
-    if (!histOpen) return;
+    if (!histOpen) {
+      setConfirmDelete(null);
+      return;
+    }
     function handleDocumentMouseDown(event: MouseEvent) {
       const target = event.target;
       if (target instanceof Node && historyMenuRef.current?.contains(target)) return;
@@ -35,21 +40,25 @@ export function AgentPanel() {
     return () => document.removeEventListener("mousedown", handleDocumentMouseDown);
   }, [histOpen]);
 
-  async function handleDeleteSession(sessionId: string, title: string) {
+  async function executeDeleteSession(sessionId: string) {
     if (deletingSessionId || sending) return;
-    const confirmed = window.confirm(
-      `确认删除会话“${title}”？该操作会删除此会话已持久化的聊天记录，待裁决修改不会被删除。`,
-    );
-    if (!confirmed) return;
     setDeletingSessionId(sessionId);
+    setDeleteError(null);
+    setConfirmDelete(null);
     try {
       await deleteAgentSession(sessionId);
     } catch (e) {
       console.error(`ag.delete_session failed ${JSON.stringify(e)}`);
-      window.alert("删除代理编辑会话失败，请稍后重试。");
+      setDeleteError("删除代理编辑会话失败，请稍后重试。");
     } finally {
       setDeletingSessionId(null);
     }
+  }
+
+  function requestDeleteSession(sessionId: string, title: string) {
+    if (deletingSessionId || sending) return;
+    setDeleteError(null);
+    setConfirmDelete({ id: sessionId, title });
   }
 
   return (
@@ -139,13 +148,40 @@ export function AgentPanel() {
                       disabled={Boolean(deletingSessionId) || sending}
                       onClick={(e) => {
                         e.stopPropagation();
-                        void handleDeleteSession(s.id, s.title);
+                        requestDeleteSession(s.id, s.title);
                       }}
                     >
                       {deletingSessionId === s.id ? "..." : "×"}
                     </button>
                   </div>
                 ))}
+                {confirmDelete && (
+                  <div className="agtabs-confirm" role="alertdialog" aria-label="确认删除会话">
+                    <p className="agtabs-confirm-msg">
+                      确认删除会话“{confirmDelete.title}”？该操作会删除此会话已持久化的聊天记录，待裁决修改不会被删除。
+                    </p>
+                    <div className="agtabs-confirm-actions">
+                      <button
+                        type="button"
+                        className="agtabs-confirm-danger"
+                        onClick={() => void executeDeleteSession(confirmDelete.id)}
+                      >
+                        确认删除
+                      </button>
+                      <button type="button" onClick={() => setConfirmDelete(null)}>
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {deleteError && (
+                  <div className="agtabs-confirm is-error" role="alert">
+                    <span>{deleteError}</span>
+                    <button type="button" className="agtab-x" aria-label="关闭提示" onClick={() => setDeleteError(null)}>
+                      ×
+                    </button>
+                  </div>
+                )}
                 <p className="muted agtabs-history-note">
                   历史保存在本地 workspace.db；未打开标签点击后加载内容
                 </p>
@@ -154,6 +190,14 @@ export function AgentPanel() {
           </div>
         </div>
       </div>
+      {!histOpen && deleteError && (
+        <div className="agtabs-confirm is-error" role="alert">
+          <span>{deleteError}</span>
+          <button type="button" className="agtab-x" aria-label="关闭提示" onClick={() => setDeleteError(null)}>
+            ×
+          </button>
+        </div>
+      )}
 
       <div className="chatpanel-scroll">
         <MessageList />

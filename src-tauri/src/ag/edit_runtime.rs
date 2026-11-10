@@ -191,7 +191,7 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
     {
         return Err(IpcError::new(
             "AG_BDOCX_EDIT_REQUIRES_OPEN_EDITOR",
-            "b-docx 修改必须先打开为编辑器会话后生成，避免后台裁决把 HTML 当 docx 字节写入。",
+            "BDocx 修改必须先打开为编辑器会话后生成，避免后台裁决把 HTML 当 docx 字节写入。",
             false,
             false,
         ));

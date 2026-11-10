@@ -115,6 +115,10 @@ ADUS        项目级派生检索索引（每个项目一份，机器生成）�
             自动生成区禁止人工编辑。
 ```
 
+项目另有一份机器可读的**测试治理注册表**，路径由
+`governance.config.json.test_governance_path` 声明。它不替代上述五份控制文档，负责持久化模块源码/
+测试路径、风险等级、直接消费者、文件基线与整合目标；当前测试资产清单由脚本动态发现。
+
 ## 5. 会话启动
 
 每次会话开始：
@@ -125,8 +129,10 @@ ADUS        项目级派生检索索引（每个项目一份，机器生成）�
 4. 读取 governance.config.json 的 apc_path，读取 APC 文件，确认项目 AI 执行边界和 audit 阻断策略。
 5. 读取 governance.config.json 的 adus_path，检查该路径下的 ADUS 中相关链路、规则、模块和代码块状态。
    同时读取 ADUS 术语注册表（§ 术语注册表），建立禁用别名 → 正式名称（en 字段）的映射表，供本次会话使用。
-6. 读取 ADP.md。
-7. 开始任何开发任务前，进入 ADP INTAKE Gate，确定 task_type。
+6. 若任务涉及代码或测试，读取 test_governance_path 指向的注册表和 ADUS 测试能力索引，确认模块风险、
+   测试 owner、layer、文件基线及已登记直接消费者。
+7. 读取 ADP.md。
+8. 开始任何开发任务前，进入 ADP INTAKE Gate，确定 task_type。
 
 本文件的治理路由部分只负责进入正确协议，不展开 ADU 规则细节，也不展开 ADP Gate 细节。
 
@@ -136,7 +142,8 @@ ADUS        项目级派生检索索引（每个项目一份，机器生成）�
 
 ```
 范围：改动是否都在请求 / Scope 范围内？无未请求的附带修改？
-验证：相关测试与 governance:audit 是否真实运行且通过？（非"应该通过"）
+验证：是否以实际 changed_files 运行 test:plan/test:related；所选测试与 governance:audit 是否真实通过？
+证据：Runtime Report 是否区分自动化测试结果与需求/系统验证结果？
 完整：无半成品、无占位实现、无被注释掉的逻辑？
 诚实：无绕过检查、无造假通过（见 §2）？
 留痕：未解决项是否已写入 unresolved_items / triage？
@@ -179,6 +186,10 @@ ADUS.md 自动生成区模块编码表为空
 | rules:[] 分类和 triage 报告 | ADU.md §5 |
 | 链路日志覆盖要求 | ADU.md §5.5 |
 | 测试覆盖注释 | ADU.md §5.6 |
+| 测试来源、层级、动态发现与失败关闭 | ADU.md §5.6 |
+| 项目模块风险、路径归属、直接消费者与文件预算 | test_governance_path 指向的注册表 |
+| 变更影响测试的运行时选择与留痕 | ADP.md §5 / §6 |
+| 项目测试深度与测试/验证边界 | APC §10 |
 | Issue Trace 触发条件和十一项内容 | ADU.md §6 |
 | Issue Trace 执行时序和 Scope Lock | ADP.md TRACE_GATE / Scope Lock |
 | 任务类型、Gate、状态推进、豁免 | ADP.md |
@@ -195,10 +206,20 @@ ADUS.md 自动生成区模块编码表为空
 ```
 npm run governance:generate
 npm run governance:audit
+npm run test:inventory
+npm run test:plan -- --files [changed_files]
+npm run test:related -- --files [changed_files]
+npm run test:governance
+npm run test:full
 ```
 
 `governance:generate` 用于刷新 ADUS（路径由 governance.config.json 的 adus_path 字段声明）。
 `governance:audit` 必须是只读审计，不得写入文件。
+`test:inventory` 动态列出当前测试能力；`test:plan` 只生成影响计划；`test:related` 执行同一计划；
+`test:governance` 验证注册表与选择器本身；`test:full` 执行前端与 Rust 全量测试。
+
+AI 不得凭感觉缩减选择器给出的命令。选择器无法映射可执行变更时必须停止并修复模块登记或静态定义；
+不能用手选测试、`skip` / `only` / `#[ignore]` 或只报告局部通过来替代。
 
 CLAUDE.md 不硬编码 generate_adus.mjs 的具体路径；脚本路径由 package.json 和 ADU.md 接入规范约束。
 
@@ -375,3 +396,4 @@ controlled 触发条件：项目进入生产或对外发布
 | 2026-06-09 | v1.12 | 自审计修正：§8 新概念提示限定作用域为讨论/发现阶段（软提示）；明确进入 CODE_CHANGE 且代码实际用 term_ref 引用未注册术语时改由 ADP §3.1/SC-02 硬阻断接管 |
 | 2026-06-09 | v1.13 | 结构性减负：§5 绝对禁止补充「比例与豁免说明」（轻量路径不等于绕过，引用 ADP §1.2；人类可显式豁免须留痕）；§3 路由表新增变更比例原则、@GOV 强制标注范围、紧凑版 Runtime Report 三条目 |
 | 2026-06-09 | v1.14 | 系统性优化（通用化）：新增 §0 本文件定位、§1 通用工作准则、§2 反 AI 编码惯性条款、§3 开发全流程与阶段意识、§5.1 进入 READY 前自检清单；文档重排为「准则前置」，原 §0–§8 顺延为 §4–§12；§9 绝对禁止锐化「不得绕过」涵盖行为式绕过；§7 路由表补充通用准则条目；同步 ADP.md §3.1 对 CLAUDE.md 术语章节的引用编号 |
+| 2026-08-01 | v1.15 | TEST-GOVERNANCE-01（对齐 `AGENTS.md v1.15`）：会话启动读取测试治理注册表与能力索引；READY 自检加入 `changed_files` 影响计划和测试/验证分证据；补充测试治理脚本入口与防绕过规则 |

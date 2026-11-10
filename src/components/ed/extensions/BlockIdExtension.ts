@@ -1,5 +1,6 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import type { Node as PMNode } from "@tiptap/pm/model";
 
 /**
  * BlockIdExtension（ED-EDIT · PI-FE-05）。
@@ -154,6 +155,35 @@ export const BlockIdExtension = Extension.create({
             renderHTML: (attrs) =>
               attrs.docxProtected ? { "data-docx-protected": String(attrs.docxProtected) } : {},
           },
+          docxProtectedKind: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-docx-protected-kind"),
+            renderHTML: (attrs) =>
+              attrs.docxProtectedKind ? { "data-docx-protected-kind": String(attrs.docxProtectedKind) } : {},
+          },
+        },
+      },
+      {
+        types: ["horizontalRule"],
+        attributes: {
+          dataPageBreak: {
+            default: null,
+            parseHTML: (el) =>
+              el.getAttribute("data-page-break")
+              ?? (el.classList?.contains("ed-page-break") ? "1" : null),
+            renderHTML: (attrs) =>
+              attrs.dataPageBreak
+                ? { "data-page-break": String(attrs.dataPageBreak), class: "ed-page-break" }
+                : {},
+          },
+          docxIndex: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-docx-index"),
+            renderHTML: (attrs) =>
+              attrs.docxIndex !== null && attrs.docxIndex !== undefined && attrs.docxIndex !== ""
+                ? { "data-docx-index": String(attrs.docxIndex) }
+                : {},
+          },
         },
       },
       {
@@ -252,8 +282,56 @@ export const BlockIdExtension = Extension.create({
     return [
       new Plugin({
         key: blockIdPluginKey,
+        // 只读锁定保护：拒绝非授权事务直接篡改或部分破坏 data-docx-protected="1" 复杂 OOXML 块，
+        // 允许整篇替换（setContent / replace_document）及紧邻外部块插入（from === to 落在块外）。
+        filterTransaction: (tr: Transaction, state) => {
+          if (!tr.docChanged) return true;
+          if (tr.getMeta("allowProtectedMutation")) return true;
+          let runningDoc: PMNode = state.doc;
+          for (const step of tr.steps) {
+            const protectedRanges: Array<{ from: number; to: number }> = [];
+            runningDoc.descendants((node, pos) => {
+              if (node.attrs?.docxProtected === "1") {
+                protectedRanges.push({ from: pos, to: pos + node.nodeSize });
+                return false;
+              }
+              return true;
+            });
+            if (protectedRanges.length > 0) {
+              const stepRecord = step as unknown as { from?: number; to?: number; pos?: number };
+              if (typeof stepRecord.from === "number" && typeof stepRecord.to === "number") {
+                const isFullDocReplace = stepRecord.from === 0 && stepRecord.to === runningDoc.content.size;
+                if (!isFullDocReplace) {
+                  for (const range of protectedRanges) {
+                    const pureInsertStrictlyInside =
+                      stepRecord.from === stepRecord.to
+                      && stepRecord.from > range.from
+                      && stepRecord.from < range.to;
+                    const overlapsProtected =
+                      stepRecord.from < stepRecord.to
+                      && stepRecord.from < range.to
+                      && stepRecord.to > range.from;
+                    if (pureInsertStrictlyInside || overlapsProtected) {
+                      return false;
+                    }
+                  }
+                }
+              } else if (typeof stepRecord.pos === "number") {
+                for (const range of protectedRanges) {
+                  if (stepRecord.pos >= range.from && stepRecord.pos < range.to) {
+                    return false;
+                  }
+                }
+              }
+            }
+            const applied = step.apply(runningDoc);
+            if (!applied.doc) break;
+            runningDoc = applied.doc;
+          }
+          return true;
+        },
         // 文档变更后补齐缺失 / 去重 blockId：缺失即赋新；重复（复制/分裂）令后出现者改取新 id，
-        // 同时清除分裂/复制产生的副本上的 docxIndex，保证既有块 id 与 docxIndex 稳定唯一。
+        // 同时清除分裂/复制产生的副本上的 docxIndex / docxProtected，保证既有块唯一稳定。
         appendTransaction: (_transactions, _oldState, newState) => {
           // 收集文档顺序的块位置与当前 id，交纯逻辑 reconcileBlockIds 判定修复。
           const slots: { pos: number; id: string | null; isDuplicateId: boolean }[] = [];
@@ -274,10 +352,17 @@ export const BlockIdExtension = Extension.create({
             const node = tr.doc.nodeAt(pos);
             if (!node) return;
             const nextAttrs = isDuplicateId
-              ? { ...node.attrs, blockId: newId, docxIndex: null, docxProtected: null }
+              ? {
+                  ...node.attrs,
+                  blockId: newId,
+                  docxIndex: null,
+                  docxProtected: null,
+                  docxProtectedKind: null,
+                }
               : { ...node.attrs, blockId: newId };
             tr.setNodeMarkup(pos, undefined, nextAttrs);
           });
+          tr.setMeta("allowProtectedMutation", true);
           tr.setMeta("addToHistory", false); // id 维护不进撤销栈
           return tr;
         },

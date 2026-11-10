@@ -3,10 +3,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { Schema } from "@tiptap/pm/model";
 import { edStore } from "./edStore";
 import {
-  getPageGeometry,
-  pageContentHeight,
+  defaultPageSetup,
   edViewPrefsStore,
+  getPageGeometry,
+  marginPresetFromMm,
+  marginPresetToMm,
+  pageContentHeight,
+  pageSetupToGeometry,
   PAPERS,
+  paperKindFromPageSetup,
 } from "./edViewPrefsStore";
 import { extractOutline, sameOutline, outlineStore } from "./outlineStore";
 
@@ -204,6 +209,42 @@ describe("edStore · 多文档会话 (PI-FE-27)", () => {
     }).not.toThrow();
     expect(edStore.getSnapshot().sessions["a.md"]?.tabState).toBe("dirty");
   });
+
+  it("setPageSetup 推进 saved→dirty、保留 pending_diff，并随快照导出与恢复往返", () => {
+    const setupA = {
+      ...defaultPageSetup(),
+      paperSize: "Letter",
+      orientation: "landscape" as const,
+      columns: 2,
+      watermark: "机密",
+    };
+    edStore.loadDoc("doc.draft.docx", "<p>正文</p>", 10, null, "html", "html", { pageSetup: defaultPageSetup() });
+    expect(edStore.getSnapshot().tabState).toBe("saved");
+
+    // markDirty=false 不应弄脏会话
+    edStore.setPageSetup("doc.draft.docx", setupA, false);
+    expect(edStore.getSnapshot().tabState).toBe("saved");
+    expect(edStore.getSnapshot().pageSetup).toEqual(setupA);
+
+    // 默认 markDirty=true：saved → dirty
+    const setupB = { ...setupA, headerText: "页眉文本" };
+    edStore.setPageSetup("doc.draft.docx", setupB);
+    expect(edStore.getSnapshot().tabState).toBe("dirty");
+    expect(edStore.getSnapshot().pageSetup).toEqual(setupB);
+
+    // pending_diff 状态下修改页面设置不降级待裁决态
+    edStore.setTabState("doc.draft.docx", "pending_diff");
+    const setupC = { ...setupB, footerText: "页脚文本" };
+    edStore.setPageSetup("doc.draft.docx", setupC, true);
+    expect(edStore.getSnapshot().tabState).toBe("pending_diff");
+
+    // 快照序列化与 restoreSnapshots 完整保留 pageSetup
+    const snaps = edStore.getOpenSnapshots("active_editor_session");
+    edStore.reset();
+    edStore.restoreSnapshots(snaps, "doc.draft.docx");
+    expect(edStore.getSnapshot().pageSetup).toEqual(setupC);
+    expect(edStore.getSnapshot().sessions["doc.draft.docx"]?.pageSetup).toEqual(setupC);
+  });
 });
 }
 
@@ -272,6 +313,29 @@ describe("edViewPrefsStore · 持久化与订阅", () => {
     edViewPrefsStore.setPaper(path, "A5");
     expect(n).toBe(1);
     unsub();
+  });
+
+  it("PageSetup 纯函数转换与几何计算与预设边距对齐", () => {
+    const base = defaultPageSetup();
+    expect(base).toMatchObject({ paperSize: "A4", orientation: "portrait", columns: 1, showPageNumber: false });
+    expect(paperKindFromPageSetup("Letter")).toBe("Letter");
+    expect(paperKindFromPageSetup("Unknown")).toBe("A4");
+
+    for (const preset of ["normal", "narrow", "moderate", "wide"] as const) {
+      const mm = marginPresetToMm(preset);
+      expect(marginPresetFromMm({
+        marginTopMm: mm.top,
+        marginRightMm: mm.right,
+        marginBottomMm: mm.bottom,
+        marginLeftMm: mm.left,
+      })).toBe(preset);
+    }
+
+    const geo = pageSetupToGeometry({ ...base, paperSize: "Legal", orientation: "landscape" });
+    expect(geo.width).toBe(1344);
+    expect(geo.height).toBe(816);
+    expect(geo.marginX).toBeGreaterThan(0);
+    expect(geo.marginY).toBeGreaterThan(0);
   });
 });
 }

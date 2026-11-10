@@ -1,11 +1,12 @@
 {
   "name": "binder",
   "version": "0.1.0",
+  "license": "UNLICENSED",
   "type": "module",
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "npm run verify:bundled-tools && tsc && vite build",
+    "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:governance": "vitest run scripts/test_governance.test.mjs && node scripts/test_governance.mjs audit",
@@ -19,8 +20,7 @@
     "product:audit": "node scripts/audit_product_capability.mjs",
     "tauri": "tauri",
     "governance:generate": "node scripts/generate_adus.mjs",
-    "governance:audit": "node scripts/audit_taskflow_governance.mjs",
-    "verify:bundled-tools": "bash scripts/verify_bundled_tools.sh"
+    "governance:audit": "node scripts/audit_taskflow_governance.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -45,11 +45,15 @@
     "@tiptap/pm": "^3.27.1",
     "@tiptap/react": "^3.27.1",
     "@tiptap/starter-kit": "^3.27.1",
+    "fast-xml-parser": "^5.3.4",
+    "jszip": "^3.10.1",
+    "katex": "^0.16.47",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "^10.1.0",
     "rehype-sanitize": "^6.0.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "utif2": "^4.1.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",

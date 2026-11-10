@@ -2051,6 +2051,7 @@ mod tests {
                 block_snapshots: Vec::new(),
                 table_snapshots: Vec::new(),
                 image_snapshots: Vec::new(),
+                page_setup: None,
             }],
         )
         .unwrap();
@@ -2084,6 +2085,7 @@ mod tests {
                     serde_json::json!({ "tableId": "table_1", "rows": 1, "columns": 1 }),
                 ],
                 image_snapshots: Vec::new(),
+                page_setup: None,
             }],
         )
         .unwrap();
@@ -2152,6 +2154,7 @@ mod tests {
                     "ordinal": 0,
                     "standalone": true
                 })],
+                page_setup: None,
             }],
         )
         .unwrap();

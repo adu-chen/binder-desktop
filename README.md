@@ -2,7 +2,7 @@
 
 **本地优先的 AI 原生写作工作台。** 文档、记忆、知识库都放在你自己选定的本地目录里；AI 的每次修改都以 diff 提案出现，写不写入由你裁决。
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: Proprietary (UNLICENSED)](https://img.shields.io/badge/License-Proprietary%20(UNLICENSED)-lightgrey.svg)](LICENSE)
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB)](https://tauri.app)
 [![Rust ≥ 1.77](https://img.shields.io/badge/Rust-%E2%89%A5%201.77-000000?logo=rust)](src-tauri/Cargo.toml)
 [![Platform](https://img.shields.io/badge/platform-macOS%20arm64-lightgrey)](#运行要求)
@@ -48,8 +48,8 @@ Binder 面向**用 AI 协同完成严肃写作与多文件文档构建的个人�
 | DE | Diff Edit：diff 生成、审阅、接受/拒绝/过期终态 |
 | AG | 代理：回合基建、工具调用、续写与局部修改 |
 | CBT | 项目蓝图与多文件文档项目构建 |
-| DOC | DOCX/Pandoc 转换与内置工具运行时 |
-| PRV | 预览与输出：Office/PDF/音视频预览、打印/导出 |
+| DOC | 纯 Rust 原生 OOXML 转换引擎（编辑链解析与回写、md/txt↔docx 导出、引用提取） |
+| PRV | 预览与输出：原生 `.docx` / `.pptx` / Excel / PDF / 音视频只读预览（零 LibreOffice/Pandoc）、打印/导出 |
 | REF | 引用（@mention）解析与注入 |
 | AST / KB / TPL | 本地记忆协同 / 知识库 / 模板与工作流 |
 | ACCT / ENT | 账号认证客户端 / 订阅门控与 AI 网关客户端 |
@@ -57,12 +57,13 @@ Binder 面向**用 AI 协同完成严肃写作与多文件文档构建的个人�
 ## 仓库结构
 
 ```
-src/                    前端（React + TypeScript，TipTap 编辑器）
-src-tauri/src/          Rust 后端（Tauri commands、workspace、DOC、AG、DE、PRV…）
-src-tauri/resources/    运行期资源：工具 manifest、reference.docx、字体方案（Pandoc/LO 二进制不入库）
+src/                    前端（React + TypeScript，TipTap 编辑器、PRV 预览面板）
+packages/genoffice/     仓内托管的 GenOffice 原生 DOCX/PPTX 预览与分页引擎（Apache-2.0）
+src-tauri/src/          Rust 后端（Tauri commands、workspace、纯 Rust DOC/native_docx、AG、DE、PRV…）
+src-tauri/resources/    运行期资源：bdocx-agent-capabilities.json（BDocx 结构化能力清单）
 cloud/dev-gateway/      本地开发用 AI 网关（临时脚手架，非生产）
 docs/                   需求 / 设计 / 计划 / 验证 + 治理索引
-scripts/                治理、测试选择与构建脚本
+scripts/                治理、产品能力图谱与测试选择脚本
 ADU.md ADP.md AGENTS.md CLAUDE.md   治理控制文档
 ```
 
@@ -94,17 +95,14 @@ node server.mjs          # 需要 Node ≥ 22.5，以及你自己的 provider ke
 
 配置方式、端点与支持的 provider 见 [cloud/dev-gateway/README.md](cloud/dev-gateway/README.md)。
 
-### 打包与内置工具
+### 构建与打包
 
-`npm run build` 会先执行 `scripts/verify_bundled_tools.sh`，校验 `src-tauri/resources/tools/manifest.json` 中锁定的 SHA-256：
+DOCX 预览（`packages/genoffice/` + 离线 MIT `katex` 数学公式渲染）与 `BDocx` 双向 OOXML 编辑/导出（纯 Rust `native_docx`）全部在进程内完成，**不依赖也不随包分发 Pandoc、LibreOffice 二进制或 `reference.docx` / Lua 过滤器**；[src-tauri/tauri.conf.json](src-tauri/tauri.conf.json) 配置严格离线 CSP。
 
 ```bash
-PANDOC_ARCHIVE=/path/to/pandoc-3.10-arm64-macOS.zip bash scripts/prepare_bundled_tools.sh
-bash scripts/deploy_lo.sh          # 部署精简版 LibreOffice（约 380MB，不入库）
-npm run tauri build
+npm run build           # tsc && vite build
+npm run tauri build     # macOS 桌面应用打包
 ```
-
-内置工具不随仓库分发，遵循各自许可证：Pandoc（GPL-2.0-or-later）、LibreOffice（MPL-2.0）。
 
 ## 测试与治理
 
@@ -138,4 +136,4 @@ npm run tauri build
 
 ## 许可证
 
-代码以 [MIT](LICENSE) 许可。仓库不包含 Pandoc / LibreOffice 二进制，它们按各自许可证分发。
+本项目为私有闭源软件（`UNLICENSED`，当前暂不开源），版权归权利人所有，详见 [LICENSE](LICENSE)。仓内托管的第三方预览组件 `packages/genoffice/` 保留 Apache-2.0 等上游许可与声明，详见 [GENOFFICE-NOTICE](packages/genoffice/GENOFFICE-NOTICE)；仓库不包含 Pandoc 或 LibreOffice 二进制。

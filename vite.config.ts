@@ -11,6 +11,6 @@ export default defineConfig({
     watch: { ignored: ["**/src-tauri/**"] },
   },
   test: {
-    exclude: ["**/node_modules/**", "**/dist/**", "**/.p1-spike/**", "**/.claude/**"],
+    exclude: ["**/node_modules/**", "**/dist/**", "**/packages/genoffice/**", "**/.claude/**"],
   },
 });

@@ -54,7 +54,7 @@ export function EditorStatusBar({
       <span className="ed-sb-item">行数：{lineCount}</span>
       <span className="ed-sb-item">{cursorLine}:{cursorCol}</span>
       <span className="ed-sb-spacer" aria-hidden="true" />
-      {converting && <span className="ed-sb-item ed-sb-loading">正在转换文档…</span>}
+      {converting && <span className="ed-sb-item ed-sb-loading">正在解析文档…</span>}
       {styleNotices.length > 0 && (
         <span className="ed-sb-item" title={styleNotices.join("\n")} aria-label={`样式提示：${styleNotices.join("；")}`}>
           样式提示：{styleNotices.length}

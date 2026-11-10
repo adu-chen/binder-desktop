@@ -25,6 +25,26 @@ async function callCommand<T>(command: string, params: Record<string, unknown>):
   return response.result;
 }
 
+export interface PageSetupMeta {
+  paperSize: string;
+  orientation: string;
+  marginTopMm: number;
+  marginRightMm: number;
+  marginBottomMm: number;
+  marginLeftMm: number;
+  columns: number;
+  pageColor?: string | null;
+  headerText?: string | null;
+  footerText?: string | null;
+  showPageNumber: boolean;
+  watermark?: string | null;
+}
+
+export interface DocxDraftResult {
+  relPath: string;
+  alreadyExisted: boolean;
+}
+
 export interface DocxEditModel {
   /** 可编辑 HTML（含内联样式/data-custom-style，供 TipTap setContent(html)）。 */
   html: string;
@@ -32,6 +52,8 @@ export interface DocxEditModel {
   baseline: number | string;
   /** 与当前 HTML 同次转换得出的样式检测/风险报告。 */
   styleReport: DocxStyleReport;
+  /** 从 OOXML `<w:sectPr>` / 页眉 / 页脚 / 水印解析出的文档级页面设置。 */
+  pageSetup?: PageSetupMeta | null;
 }
 
 export interface DocxStyleReport {
@@ -142,7 +164,7 @@ export function rewriteMediaSrc(
 }
 
 /** assetUrl → 相对路径（供保存时反向映射回原始 src）。
- *  审计修复（2026-07-26 · D12）：保存 DOCX 前将 asset:// 还原为相对路径，Pandoc 可据此找到媒体文件。 */
+ *  保存 DOCX 前将 asset:// 还原为相对路径，纯 Rust 原生 OOXML 保存链据此打包媒体文件。 */
 const assetUrlToRelative = new Map<string, string>();
 const mediaBaseByRelPath = new Map<string, {
   mediaBase: string;
@@ -352,16 +374,22 @@ export async function openDocxForEdit(relPath: string): Promise<DocxEditModel> {
     baseline: number | string;
     media_base?: string;
     style_report: DocxStyleReport;
+    page_setup?: PageSetupMeta | null;
   }>(
     "doc.open_for_edit",
     { relPath },
   );
   if (res.media_base) registerDocumentMediaBase(relPath, res.media_base, res.baseline);
   const html = res.media_base ? rewriteMediaSrc(res.html, res.media_base) : res.html;
-  return { html, baseline: res.baseline, styleReport: res.style_report };
+  return {
+    html,
+    baseline: res.baseline,
+    styleReport: res.style_report,
+    pageSetup: res.page_setup ?? null,
+  };
 }
 
-/** 读取 b-docx 的独立样式报告。通常编辑器直接使用 open_for_edit 同次结果；本接口供刷新/诊断页调用。 */
+/** 读取 BDocx 的独立样式报告。通常编辑器直接使用 open_for_edit 同次结果；本接口供刷新/诊断页调用。 */
 export async function getDocxStyleReport(relPath: string): Promise<DocxStyleReport> {
   const res = await callCommand<{ style_report: DocxStyleReport }>("doc.get_style_report", { relPath });
   return res.style_report;
@@ -376,24 +404,33 @@ export async function saveDocxFromEdit(
   html: string,
   baseline: number | string | null,
   override = false,
+  pageSetup: PageSetupMeta | null = null,
 ): Promise<number | string> {
-  const res = await callCommand<{ baseline: number | string; media_base?: string }>("doc.save_from_edit", {
+  const params: Record<string, unknown> = {
     relPath,
     html,
     baseline,
     override,
-  });
+  };
+  if (pageSetup) params.pageSetup = pageSetup;
+  const res = await callCommand<{ baseline: number | string; media_base?: string }>("doc.save_from_edit", params);
   if (res.media_base) registerDocumentMediaBase(relPath, res.media_base, res.baseline);
   return res.baseline;
 }
 
 /**
- * 创建草稿（doc.create_draft，旧版成熟流程）：原生 docx → 同目录 `{stem}.draft.docx` 草稿副本。
- * 原生 docx 点击为只读预览，"创建草稿进行编辑"后草稿直接进编辑态。返回草稿 relPath。
+ * 创建草稿（doc.create_draft）：原生 docx → 同目录 `{stem}.draft.docx` 草稿副本。
+ * 默认 overwrite=false：若草稿已存在则不静默覆盖，返回 `{ relPath, alreadyExisted: true }` 供直接打开。
  */
-export async function createDocxDraft(relPath: string): Promise<string> {
-  const res = await callCommand<{ rel_path: string }>("doc.create_draft", { relPath });
-  return res.rel_path;
+export async function createDocxDraft(relPath: string, overwrite = false): Promise<DocxDraftResult> {
+  const res = await callCommand<{ rel_path: string; alreadyExisted?: boolean }>("doc.create_draft", {
+    relPath,
+    overwrite,
+  });
+  return {
+    relPath: res.rel_path,
+    alreadyExisted: Boolean(res.alreadyExisted),
+  };
 }
 
 /** 是否 docx 文件（仅原生 .docx，旧版二进制 .doc 声明不支持）。 */
@@ -407,9 +444,9 @@ function isKnownBDocx(relPath: string): boolean {
   return Boolean(wsStore.getSnapshot().docs.find((doc) => doc.relPath === normalized)?.isBDocx);
 }
 
-/** 是否 BDocx（草稿/文件树新建/Agent 创建）：直接进 DOC 编辑链；原生 docx 保持预览。 */
+/** 是否 BDocx（严格 *.draft.docx 草稿或清单内文件树/Agent 创建文档）：直接进 DOC 编辑链；原生 docx 保持预览。 */
 export function isDocxEditable(relPath: string): boolean {
-  return isDocxFile(relPath) && (relPath.toLowerCase().includes(".draft.") || isKnownBDocx(relPath));
+  return isDocxFile(relPath) && (relPath.toLowerCase().endsWith(".draft.docx") || isKnownBDocx(relPath));
 }
 
 /** 是否原生 docx（docx/doc 但非草稿）：点击走只读预览，经"创建草稿"进编辑（旧版成熟流程）。 */

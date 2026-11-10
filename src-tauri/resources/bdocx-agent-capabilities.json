@@ -60,7 +60,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "strike",
-        "roundtripTier": "unsupported",
+        "roundtripTier": "required_pending",
         "requireAnyAttribute": false,
         "attributes": []
       },
@@ -70,7 +70,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "highlight",
-        "roundtripTier": "unsupported",
+        "roundtripTier": "required_pending",
         "requireAnyAttribute": false,
         "attributes": [
           {
@@ -86,7 +86,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "subscript",
-        "roundtripTier": "unsupported",
+        "roundtripTier": "required_pending",
         "requireAnyAttribute": false,
         "attributes": []
       },
@@ -96,7 +96,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "superscript",
-        "roundtripTier": "unsupported",
+        "roundtripTier": "required_pending",
         "requireAnyAttribute": false,
         "attributes": []
       },
@@ -106,7 +106,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "code",
-        "roundtripTier": "unsupported",
+        "roundtripTier": "required_pending",
         "requireAnyAttribute": false,
         "attributes": []
       },
@@ -116,7 +116,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "link",
-        "roundtripTier": "unsupported",
+        "roundtripTier": "required_pending",
         "requireAnyAttribute": true,
         "attributes": [
           {
@@ -235,7 +235,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "merged_cells",
-        "roundtripTier": "unsupported",
+        "roundtripTier": "required_pending",
         "fields": [
           { "name": "from", "kind": "coordinate", "required": true },
           { "name": "to", "kind": "coordinate", "required": true }
@@ -247,7 +247,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "merged_cells",
-        "roundtripTier": "unsupported",
+        "roundtripTier": "required_pending",
         "fields": [
           { "name": "at", "kind": "coordinate", "required": true }
         ]
@@ -392,6 +392,16 @@
       "capabilityId": "bdocx.manual.advanced_table_layout",
       "label": "表格任意位置、浮动、数值列宽、均分列与行高",
       "reason": "Outside the supported BDocx editor subset."
+    },
+    {
+      "capabilityId": "bdocx.manual.rich_layout_and_ooxml_structures",
+      "label": "封面、目录、提示框、数学公式、表格列宽与页面设置的高级编辑",
+      "reason": "Available in the manual editor and synced via native OOXML, outside the verified agent tool subset."
+    },
+    {
+      "capabilityId": "bdocx.manual.protected_complex_ooxml",
+      "label": "页眉页脚、文本框、SmartArt、VBA 宏与受保护复杂 OOXML 对象",
+      "reason": "Unsupported for direct agent editing; preserved read-only during native BDocx roundtrip."
     }
   ],
   "diffFidelity": {
@@ -407,30 +417,34 @@
     { "feature": "bold", "tier": "verified" },
     { "feature": "text_color", "tier": "verified" },
     { "feature": "table_cell_shading", "tier": "verified" },
+    { "feature": "image", "tier": "verified" },
     { "feature": "paragraph_align", "tier": "required_pending" },
     { "feature": "italic", "tier": "required_pending" },
     { "feature": "underline", "tier": "required_pending" },
+    { "feature": "strike", "tier": "required_pending" },
+    { "feature": "highlight", "tier": "required_pending" },
+    { "feature": "subscript", "tier": "required_pending" },
+    { "feature": "superscript", "tier": "required_pending" },
+    { "feature": "code", "tier": "required_pending" },
+    { "feature": "link", "tier": "required_pending" },
     { "feature": "ordered_list", "tier": "required_pending" },
     { "feature": "unordered_list", "tier": "required_pending" },
     { "feature": "basic_table", "tier": "required_pending" },
-    { "feature": "image", "tier": "verified" },
+    { "feature": "merged_cells", "tier": "required_pending" },
+    { "feature": "table_col_width", "tier": "required_pending" },
+    { "feature": "callout", "tier": "required_pending" },
+    { "feature": "cover_page", "tier": "required_pending" },
+    { "feature": "toc", "tier": "required_pending" },
+    { "feature": "formula_omml", "tier": "required_pending" },
+    { "feature": "page_setup", "tier": "required_pending" },
     { "feature": "font_family", "tier": "best_effort" },
     { "feature": "font_size", "tier": "best_effort" },
     { "feature": "custom_style", "tier": "best_effort" },
-    { "feature": "page_margin", "tier": "template_inherited" },
-    { "feature": "page_size", "tier": "template_inherited" },
-    { "feature": "output_header_footer", "tier": "template_inherited" },
     { "feature": "header_footer", "tier": "unsupported" },
     { "feature": "text_box", "tier": "unsupported" },
     { "feature": "smartart", "tier": "unsupported" },
     { "feature": "vba_macro", "tier": "unsupported" },
     { "feature": "complex_style_inheritance", "tier": "unsupported" },
-    { "feature": "merged_cells", "tier": "unsupported" },
-    { "feature": "strike", "tier": "unsupported" },
-    { "feature": "highlight", "tier": "unsupported" },
-    { "feature": "subscript", "tier": "unsupported" },
-    { "feature": "superscript", "tier": "unsupported" },
-    { "feature": "code", "tier": "unsupported" },
-    { "feature": "link", "tier": "unsupported" }
+    { "feature": "protected_complex_preserve", "tier": "unsupported" }
   ]
 }

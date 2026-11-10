@@ -2,14 +2,14 @@ import { Image } from "@tiptap/extension-image";
 
 /**
  * 可交互图片（PI-ED-08）：width/height/media identity 都是图片节点属性；NodeView 只提供选中态与
- * 拖宽手柄。`data-display` 仅兼容旧会话 HTML，不属于 BDocx 持久能力：Pandoc 会在 DOCX 往返时丢弃
+ * 拖宽手柄。`data-display` 仅兼容旧会话 HTML，不属于 BDocx 持久能力：OOXML DOCX 往返不保留
  * 该自定义属性，独立图片改由“段落仅含图片”的真实文档结构识别。
  */
 
 /** 拖拽调宽的最小宽度（px）。 */
 const MIN_WIDTH = 40;
 
-/** Pandoc 会把 DOCX `wp:extent` 序列化成 CSS 物理长度；编辑器统一换算为 96dpi CSS px。 */
+/** OOXML `wp:extent` 解析为 CSS 物理长度；编辑器统一换算为 96dpi CSS px。 */
 export function imageCssLengthToPx(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const match = raw.trim().match(/^([0-9]+(?:\.[0-9]+)?)(px|in|cm|mm|pt|pc)?$/i);
@@ -73,7 +73,7 @@ export const ResizableImage = Image.extend({
         parseHTML: (el) => styleDimension(el as HTMLElement, "height"),
         renderHTML: (attrs) => (attrs.height ? { height: attrs.height } : {}),
       },
-      /** 可持久的 Pandoc 相对媒体身份；src=asset:// 只是当前进程显示投影。 */
+      /** 可持久的 BDocx 相对媒体身份（`word/media/*`）；src=asset:// 只是当前进程显示投影。 */
       binderMediaSrc: {
         default: null as string | null,
         parseHTML: (el) => el.getAttribute("data-binder-media-src"),

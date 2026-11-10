@@ -1,5 +1,5 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -230,6 +230,13 @@ export const paginationKey = new PluginKey<PaginationState>("pagination");
 /** Editor 生命周期只消费 settled 信号，不读取分页插件内部状态。 */
 export function isPaginationSettledTransaction(transaction: Transaction): boolean {
   return (transaction.getMeta(paginationKey) as PaginationMeta | undefined)?.settled === true;
+}
+
+/** 从当前 PaginationState 计算页数（关闭分页时返回 0）。 */
+export function getPaginationPageCount(state: EditorState): number {
+  const ps = paginationKey.getState(state);
+  if (!ps?.enabled) return 0;
+  return (ps.plan?.breaks?.length ?? 0) + 1;
 }
 
 /** 分页缝 widget：Block 断点用 div，普通段落行间断点用 span，均为纯呈现且不可交互。 */

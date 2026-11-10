@@ -1,4 +1,4 @@
-import type { ChartModel, ChartSeries } from "../../../.p1-spike/vendor/pptx-engine/src/chart";
+import type { ChartModel, ChartSeries } from "../../../packages/genoffice/pptx-engine/src/chart";
 
 const DEFAULT_PALETTE = [
   "#4472C4",

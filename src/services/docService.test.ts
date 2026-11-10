@@ -5,11 +5,15 @@ vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string) => `asset://localhost/${path}`,
 }));
 import { invoke } from "@tauri-apps/api/core";
+import { wsStore } from "../store/wsStore";
 import {
+  createDocxDraft,
   ensureDocumentMediaDisplayBase,
   getDocxStyleReport,
   importProjectImage,
   importProjectImageData,
+  isDocxEditable,
+  isNativeDocxPreview,
   openDocxForEdit,
   prepareDocxSnapshotHtml,
   projectDocumentMediaDisplaySrc,
@@ -22,7 +26,10 @@ import {
 
 const invokeMock = vi.mocked(invoke);
 
-beforeEach(() => invokeMock.mockReset());
+beforeEach(() => {
+  invokeMock.mockReset();
+  wsStore.reset();
+});
 
 // covers: BR-ED-DATA-003
 // 图文呈现：编辑链 HTML 相对 <img src> 改写为 asset URL；绝对/内联/已处理 src 原样保留；不改正文文本。
@@ -289,5 +296,131 @@ describe("docService · DOCX 样式报告", () => {
     expect(invokeMock).toHaveBeenCalledWith("dispatch", expect.objectContaining({
       request: expect.objectContaining({ command: "doc.get_style_report", params: { relPath: "x.draft.docx" } }),
     }));
+  });
+});
+
+// covers: BR-DOC-DATA-001
+// covers: BR-DOC-DATA-002
+describe("docService · EditDraft 创建、BDocx 路由与 PageSetup 透传", () => {
+  it("createDocxDraft 默认 overwrite=false，并透传 alreadyExisted 复用状态", async () => {
+    invokeMock.mockResolvedValueOnce({
+      correlation_id: "c1",
+      result: { rel_path: "docs/report.draft.docx", alreadyExisted: true },
+    });
+    await expect(createDocxDraft("docs/report.docx")).resolves.toEqual({
+      relPath: "docs/report.draft.docx",
+      alreadyExisted: true,
+    });
+    expect(invokeMock).toHaveBeenCalledWith("dispatch", expect.objectContaining({
+      request: expect.objectContaining({
+        command: "doc.create_draft",
+        params: { relPath: "docs/report.docx", overwrite: false },
+      }),
+    }));
+
+    invokeMock.mockResolvedValueOnce({
+      correlation_id: "c2",
+      result: { rel_path: "docs/report.draft.docx", alreadyExisted: false },
+    });
+    await expect(createDocxDraft("docs/report.docx", true)).resolves.toEqual({
+      relPath: "docs/report.draft.docx",
+      alreadyExisted: false,
+    });
+    expect(invokeMock).toHaveBeenLastCalledWith("dispatch", expect.objectContaining({
+      request: expect.objectContaining({
+        command: "doc.create_draft",
+        params: { relPath: "docs/report.docx", overwrite: true },
+      }),
+    }));
+  });
+
+  it("isDocxEditable 与 isNativeDocxPreview 严格区分 *.draft.docx / isBDocx 与原生 DOCX", () => {
+    expect(isDocxEditable("docs/report.draft.docx")).toBe(true);
+    expect(isNativeDocxPreview("docs/report.draft.docx")).toBe(false);
+
+    // 仅含 .draft. 前缀但非 .draft.docx 结尾的原名不视为 EditDraft
+    expect(isDocxEditable("docs/report.draft.md.docx")).toBe(false);
+    expect(isNativeDocxPreview("docs/report.draft.md.docx")).toBe(true);
+
+    // 旧版 .doc 与非 docx 均不进入原生 DOCX 路由
+    expect(isDocxEditable("docs/legacy.doc")).toBe(false);
+    expect(isNativeDocxPreview("docs/legacy.doc")).toBe(false);
+
+    // wsStore 登记 isBDocx=true 的新建 .docx 直接进入 DOC 编辑链
+    wsStore._projectDocs([
+      { relPath: "docs/generated.docx", docType: "docx", isDir: false, isBDocx: true },
+      { relPath: "docs/external.docx", docType: "docx", isDir: false, isBDocx: false },
+    ]);
+    expect(isDocxEditable("docs/generated.docx")).toBe(true);
+    expect(isNativeDocxPreview("docs/generated.docx")).toBe(false);
+    expect(isDocxEditable("docs/external.docx")).toBe(false);
+    expect(isNativeDocxPreview("docs/external.docx")).toBe(true);
+  });
+
+  it("openDocxForEdit 与 saveDocxFromEdit 往返透传 pageSetup", async () => {
+    const samplePageSetup = {
+      paperSize: "Letter",
+      orientation: "landscape",
+      marginTopMm: 12.7,
+      marginRightMm: 12.7,
+      marginBottomMm: 12.7,
+      marginLeftMm: 12.7,
+      columns: 2,
+      pageColor: "#FAF8F5",
+      headerText: "机密报告",
+      footerText: "第 1 节",
+      showPageNumber: true,
+      watermark: "内部资料",
+    };
+
+    invokeMock.mockResolvedValueOnce({
+      correlation_id: "c1",
+      result: {
+        format: "html",
+        html: "<p>正文</p>",
+        baseline: "21",
+        style_report: { notices: [] },
+        page_setup: samplePageSetup,
+      },
+    });
+    const opened = await openDocxForEdit("docs/generated.docx");
+    expect(opened.pageSetup).toEqual(samplePageSetup);
+
+    invokeMock.mockResolvedValueOnce({
+      correlation_id: "c2",
+      result: {
+        format: "html",
+        html: "<p>无页面设置</p>",
+        baseline: "22",
+        style_report: { notices: [] },
+      },
+    });
+    const openedWithoutPageSetup = await openDocxForEdit("docs/plain.draft.docx");
+    expect(openedWithoutPageSetup.pageSetup).toBeNull();
+
+    invokeMock.mockResolvedValueOnce({
+      correlation_id: "c3",
+      result: { baseline: "23" },
+    });
+    await saveDocxFromEdit("docs/generated.docx", "<p>正文</p>", "21", false, samplePageSetup);
+    expect(invokeMock).toHaveBeenLastCalledWith("dispatch", expect.objectContaining({
+      request: expect.objectContaining({
+        command: "doc.save_from_edit",
+        params: expect.objectContaining({
+          relPath: "docs/generated.docx",
+          pageSetup: samplePageSetup,
+        }),
+      }),
+    }));
+
+    invokeMock.mockResolvedValueOnce({
+      correlation_id: "c4",
+      result: { baseline: "24" },
+    });
+    await saveDocxFromEdit("docs/generated.docx", "<p>正文</p>", "23", false, null);
+    const lastCallParams = (invokeMock.mock.calls[invokeMock.mock.calls.length - 1]?.[1] as {
+      request: { params: Record<string, unknown> };
+    }).request.params;
+    expect(lastCallParams).not.toHaveProperty("pageSetup");
   });
 });

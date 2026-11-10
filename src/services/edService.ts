@@ -7,6 +7,7 @@ import {
   restoreDocxEditMedia,
   restoreMediaSrc,
   saveDocxFromEdit,
+  type PageSetupMeta,
 } from "./docService";
 import { edStore, hashLogicalContent, type ContentFormat, type EditFormat, type OpenDocSnapshot } from "../store/edStore";
 import type { PersistedOpenDocTab } from "../store/tabsStore";
@@ -229,6 +230,7 @@ export function makePersistedSnapshot(
     sessionVersion: sessionVersion ?? edStore.getSnapshot().sessions[relPath]?.sessionVersion ?? 1,
     contentHash: session?.contentHash ?? hashLogicalContent(content),
     capturedAt: Date.now(),
+    ...(session?.pageSetup !== undefined ? { pageSetup: session.pageSetup } : {}),
   };
 }
 
@@ -259,10 +261,15 @@ function applyOpenResult(
   editFormat: EditFormat,
   contentFormat?: ContentFormat,
   styleNotices?: string[],
+  pageSetup?: PageSetupMeta | null,
 ): boolean {
   if (!isLatestOpenRequest(relPath, requestId)) return false;
   const activate = edStore.getSnapshot().activePath === relPath;
-  edStore.loadDoc(relPath, content, baseline, jumpLine, editFormat, contentFormat, { activate, styleNotices });
+  edStore.loadDoc(relPath, content, baseline, jumpLine, editFormat, contentFormat, {
+    activate,
+    styleNotices,
+    pageSetup,
+  });
   return true;
 }
 
@@ -283,8 +290,22 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
   if (!hadSession) edStore.openDoc(relPath);
   try {
     if (isDocxEditable(relPath)) {
-      const { html, baseline, styleReport } = await openDocxForEdit(relPath);
-      if (!applyOpenResult(relPath, requestId, html, baseline, jumpLine, "html", "html", styleReport.notices)) return;
+      const { html, baseline, styleReport, pageSetup } = await openDocxForEdit(relPath);
+      if (
+        !applyOpenResult(
+          relPath,
+          requestId,
+          html,
+          baseline,
+          jumpLine,
+          "html",
+          "html",
+          styleReport.notices,
+          pageSetup,
+        )
+      ) {
+        return;
+      }
       const sess = edStore.getSnapshot().sessions[relPath];
       if (sess) {
         await persistSessionSnapshot(makePersistedSnapshot(relPath, html, "html", false, sess.sessionVersion, "html"));
@@ -401,13 +422,14 @@ export async function saveMarkdownDocument(
  * 保存 docx 文档（⌘S，编辑链）：编辑 HTML → doc.save_from_edit。
  */
 export async function saveDocxDocument(html: string, override = false): Promise<SaveOutcome> {
-  const { openPath, baseline } = edStore.getSnapshot();
+  const { openPath, baseline, sessions } = edStore.getSnapshot();
   if (!openPath) return { ok: false, message: "无打开的文档" };
   const path = openPath;
+  const pageSetup = sessions[path]?.pageSetup ?? null;
   try {
     await acceptAppliedPendingDiffsForSave(path, html);
     const restored = restoreMediaSrc(html);
-    const newBaseline = await saveDocxFromEdit(path, restored, baseline, override);
+    const newBaseline = await saveDocxFromEdit(path, restored, baseline, override, pageSetup);
     edStore.updateContent(path, html);
     edStore.setBaseline(path, newBaseline);
     const sess = edStore.getSnapshot().sessions[path];

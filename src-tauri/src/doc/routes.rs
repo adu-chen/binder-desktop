@@ -14,9 +14,10 @@ fn is_docx_rel_path(rel_path: &str) -> bool {
     doc_type_of(rel_path) == "docx"
 }
 
-/// 路由 `doc.create_draft`（旧版成熟流程）：原生 docx → 同目录草稿副本 `{stem}.draft.{ext}`（守界
-/// X-FORBID-004）。原生 docx 点击为只读预览，"创建草稿进行编辑"后草稿直接进编辑模式（doc.open_for_edit）。
-/// 返回草稿 rel_path。已存在草稿先覆盖。
+/// 路由 `doc.create_draft`：原生 `.docx` → 同目录草稿副本 `{stem}.draft.docx`（守界 X-FORBID-004）。
+/// 默认 `overwrite=false`：若草稿已存在则不静默覆盖，直接返回 `{ rel_path, alreadyExisted: true }`；
+/// 显式传入 `overwrite=true` 时才从原 `.docx` 重建。源路径若已是 BDocx（`*.draft.docx` 或已在清单中）
+/// 则拒绝重复创建草稿（`DOC_DRAFT_SOURCE_IS_BDOCX`）。
 pub(crate) fn route_create_draft(
     request: &CommandRequest,
     state: &AppState,
@@ -30,6 +31,7 @@ pub(crate) fn route_create_draft(
             false,
         ));
     }
+    let overwrite = bool_param(request, "overwrite", false);
     let p = std::path::Path::new(&rel_path);
     let stem = p
         .file_stem()
@@ -45,11 +47,29 @@ pub(crate) fn route_create_draft(
         None => format!("{stem}.draft.{ext}"),
     };
     let (ws, abs_src) = resolve_active(state, &rel_path)?;
+    let ws_root = std::path::Path::new(&ws.root_path);
+    if workspace::listing::is_bdocx(ws_root, &rel_path) {
+        return Err(IpcError::new(
+            "DOC_DRAFT_SOURCE_IS_BDOCX",
+            "当前文档已是可编辑 BDocx，无需重复创建编辑草稿",
+            false,
+            false,
+        ));
+    }
     let (_, abs_draft) = resolve_active(state, &draft_rel)?;
     if !abs_src.exists() {
         return Err(IpcError::new("DOC_NOT_FOUND", "原文档不存在", false, false));
     }
-    let _ = std::fs::remove_file(&abs_draft); // 已存在草稿先覆盖
+    if abs_draft.exists() && !overwrite {
+        workspace::listing::mark_bdocx(ws_root, &draft_rel)?;
+        return Ok(serde_json::json!({
+            "rel_path": draft_rel,
+            "alreadyExisted": true,
+        }));
+    }
+    if abs_draft.exists() {
+        let _ = std::fs::remove_file(&abs_draft);
+    }
     std::fs::copy(&abs_src, &abs_draft).map_err(|e| {
         IpcError::new(
             "DOC_DRAFT_FAILED",
@@ -58,13 +78,16 @@ pub(crate) fn route_create_draft(
             false,
         )
     })?;
-    workspace::listing::mark_bdocx(std::path::Path::new(&ws.root_path), &draft_rel)?;
-    Ok(serde_json::json!({ "rel_path": draft_rel }))
+    workspace::listing::mark_bdocx(ws_root, &draft_rel)?;
+    Ok(serde_json::json!({
+        "rel_path": draft_rel,
+        "alreadyExisted": false,
+    }))
 }
 
 /// 广播 SM-DOC-01 docx 开/存机转移（rel_path 为实例，A-CORE-X-L-04 Task 2-DOC）。循环机无终态。
-pub(crate) fn emit_doc01(
-    app: &tauri::AppHandle,
+pub(crate) fn emit_doc01<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     rel_path: &str,
     st: doc::convert::DocConvertState,
 ) {
@@ -74,13 +97,13 @@ pub(crate) fn emit_doc01(
     );
 }
 
-/// 路由 `doc.open_for_edit`（A-DOC-I-P-01 §2 编辑链）：docx → 可编辑 HTML（DOC 编辑链 docx+styles +
-/// preserve-styles.lua，保留样式子集供 TipTap）；回 baseline（docx 字节内容哈希）供保存冲突保护
+/// 路由 `doc.open_for_edit`（A-DOC-I-P-01 §2 编辑链）：docx → 可编辑 HTML 与 `page_setup`（纯 Rust
+/// 原生 OOXML 解析，保留样式子集供 TipTap）；回 baseline（docx 字节内容哈希）供保存冲突保护
 /// （SM-WS-01）。转换失败回 convert_failed 不建会话（对接 SM-DOC-01 OpenError / ed loadFail）。
-pub(crate) fn route_open_for_edit(
+pub(crate) fn route_open_for_edit<R: tauri::Runtime>(
     request: &CommandRequest,
     state: &AppState,
-    app: &tauri::AppHandle,
+    app: &tauri::AppHandle<R>,
 ) -> Result<serde_json::Value, IpcError> {
     use doc::convert::{transition, DocConvertEvent, DocConvertState};
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
@@ -90,7 +113,7 @@ pub(crate) fn route_open_for_edit(
     {
         return Err(IpcError::new(
             "DOC_NOT_BDOCX",
-            "原生 docx 不能直接编辑，请先创建 b-docx",
+            "原生 docx 不能直接编辑，请先创建 BDocx",
             false,
             false,
         ));
@@ -132,6 +155,7 @@ pub(crate) fn route_open_for_edit(
                 "baseline": baseline.to_string(),
                 "media_base": work_dir.to_string_lossy(),
                 "style_report": edit_model.style_report,
+                "page_setup": edit_model.page_setup,
             }))
         }
         Err(e) => {
@@ -147,10 +171,10 @@ pub(crate) fn route_open_for_edit(
 /// 恢复持久化 BDocx LogicalState 的显示媒体：前端只回稳定 HTML 相对引用和原加载 baseline，
 /// 后端据此授权同一媒体目录。缓存缺失时，只有磁盘仍与该 baseline 相同才允许重新抽取；磁盘已变化
 /// 则保留保存冲突，不用新文档媒体替换旧草稿媒体。
-pub(crate) fn route_restore_edit_media(
+pub(crate) fn route_restore_edit_media<R: tauri::Runtime>(
     request: &CommandRequest,
     state: &AppState,
-    app: &tauri::AppHandle,
+    app: &tauri::AppHandle<R>,
 ) -> Result<serde_json::Value, IpcError> {
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let html = request
@@ -236,10 +260,10 @@ pub(crate) fn route_restore_edit_media(
     }))
 }
 
-pub(crate) fn route_import_project_image(
+pub(crate) fn route_import_project_image<R: tauri::Runtime>(
     request: &CommandRequest,
     state: &AppState,
-    app: &tauri::AppHandle,
+    app: &tauri::AppHandle<R>,
 ) -> Result<serde_json::Value, IpcError> {
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let baseline =
@@ -353,7 +377,7 @@ pub(crate) fn route_get_style_report(
     {
         return Err(IpcError::new(
             "DOC_NOT_BDOCX",
-            "原生 docx 不能进入可编辑样式报告，请先创建 b-docx",
+            "原生 docx 不能进入可编辑样式报告，请先创建 BDocx",
             false,
             false,
         ));
@@ -366,20 +390,19 @@ pub(crate) fn route_get_style_report(
             false,
         )
     })?;
-    let work_dir = std::env::temp_dir()
-        .join("binder_style_report")
+    let work_dir = doc::runtime_sub_dir("style-report")
         .join(format!("{:x}", workspace::save::content_hash(&source)));
     let edit_model = doc::edit_chain::docx_to_edit_html(&abs, &work_dir)?;
     Ok(serde_json::json!({ "style_report": edit_model.style_report }))
 }
 
-/// 路由 `doc.save_from_edit`（A-DOC-I-P-01 §2 编辑链）：编辑 HTML → docx（--reference-doc 统一样式）→
-/// 交 WS 原子落盘（SM-WS-01，baseline 校验外部变更、原文件不变保护）。转换失败回 convert_failed
-/// （SM-DOC-01 SaveError，原 docx 不变）。
-pub(crate) fn route_save_from_edit(
+/// 路由 `doc.save_from_edit`（A-DOC-I-P-01 §2 编辑链）：写前强制校验 BDocx 身份，经纯 Rust 原生
+/// OOXML 手术式 Patch 写回（含可选 `pageSetup`），再交 WS 原子落盘（SM-WS-01，baseline 校验
+/// 外部变更、原文件不变保护）。转换失败回 convert_failed（SM-DOC-01 SaveError，原 docx 不变）。
+pub(crate) fn route_save_from_edit<R: tauri::Runtime>(
     request: &CommandRequest,
     state: &AppState,
-    app: &tauri::AppHandle,
+    app: &tauri::AppHandle<R>,
 ) -> Result<serde_json::Value, IpcError> {
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let html = request
@@ -397,7 +420,64 @@ pub(crate) fn route_save_from_edit(
             )
         })?;
     let override_confirmed = bool_param(request, "override", false);
+    let page_setup: Option<doc::native_docx::PageSetupMeta> = match request.params.get("pageSetup")
+    {
+        Some(v) if !v.is_null() => Some(serde_json::from_value(v.clone()).map_err(|e| {
+            IpcError::new(
+                "DOC_PAGE_SETUP_INVALID",
+                &format!("页面设置参数无效: {e}"),
+                false,
+                false,
+            )
+        })?),
+        _ => None,
+    };
     let (ws, abs) = resolve_active(state, &rel_path)?;
+    if !is_docx_rel_path(&rel_path)
+        || !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
+    {
+        return Err(IpcError::new(
+            "DOC_NOT_BDOCX",
+            "原生 docx 不能通过编辑链写回，请先创建编辑草稿（BDocx）",
+            false,
+            false,
+        ));
+    }
+    let existing_docx = std::fs::read(&abs).map_err(|e| {
+        IpcError::new(
+            "WS_READ_FAILED",
+            &format!("保存前读取当前磁盘内容失败: {e}"),
+            true,
+            false,
+        )
+    })?;
+    if !override_confirmed && workspace::save::content_hash(&existing_docx) != baseline {
+        let ws_saving = workspace::save::transition(
+            workspace::save::SaveState::Dirty,
+            workspace::save::SaveEvent::Save,
+        )
+        .expect("SM-WS-01: Dirty+Save→Saving");
+        emit_ws01(app, &rel_path, ws_saving);
+        let ws_err = workspace::save::transition(ws_saving, workspace::save::SaveEvent::SaveFail)
+            .expect("SM-WS-01: Saving+SaveFail→SaveError");
+        emit_ws01(app, &rel_path, ws_err);
+        let doc_saving = doc::convert::transition(
+            doc::convert::DocConvertState::Ready,
+            doc::convert::DocConvertEvent::SaveDocx,
+        )
+        .expect("SM-DOC-01: Ready+SaveDocx→SaveConverting");
+        emit_doc01(app, &rel_path, doc_saving);
+        let doc_err =
+            doc::convert::transition(doc_saving, doc::convert::DocConvertEvent::SaveConvertFail)
+                .expect("SM-DOC-01: SaveConverting+SaveConvertFail→SaveError");
+        emit_doc01(app, &rel_path, doc_err);
+        return Err(IpcError::new(
+            "WS_SAVE_CONFLICT",
+            "磁盘内容已在打开后变化，请确认覆盖或重载",
+            false,
+            false,
+        ));
+    }
     let saving = doc::convert::transition(
         doc::convert::DocConvertState::Ready,
         doc::convert::DocConvertEvent::SaveDocx,
@@ -415,13 +495,12 @@ pub(crate) fn route_save_from_edit(
         emit_doc01(app, &rel_path, st);
         return Err(error);
     }
-    let existing_docx = std::fs::read(&abs).ok();
-    let convert_res = match existing_docx.as_deref() {
-        Some(base_bytes) => {
-            doc::edit_chain::patch_docx_with_html(base_bytes, html, Some(&media_dir))
-        }
-        None => doc::edit_chain::html_to_docx(html, Some(&media_dir)),
-    };
+    let convert_res = doc::edit_chain::patch_docx_with_html_and_page_setup(
+        &existing_docx,
+        html,
+        Some(&media_dir),
+        page_setup.as_ref(),
+    );
     let docx_bytes = match convert_res {
         Ok(b) => b,
         Err(e) => {
@@ -514,5 +593,291 @@ pub(crate) fn route_save_from_edit(
             emit_doc01(app, &rel_path, st);
             Err(e)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
+
+    fn temp_ws(tag: &str) -> std::path::PathBuf {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("binder_doc_routes_{tag}_{unique}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn setup_state_and_app(root: &std::path::Path) -> (AppState, tauri::App<MockRuntime>) {
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        workspace::lifecycle::open_workspace(&mut conn, &root.to_string_lossy()).unwrap();
+        let state = AppState {
+            db: std::sync::Arc::new(Mutex::new(conn)),
+            registry: build_registry(),
+            assist_terminals: std::sync::Arc::new(Mutex::new(HashMap::new())),
+            active_agent_turns: Arc::new(Mutex::new(HashMap::new())),
+        };
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        (state, app)
+    }
+
+    fn req(command: &str, params: serde_json::Value) -> CommandRequest {
+        CommandRequest {
+            command: command.to_string(),
+            correlation_id: "doc-routes-test".to_string(),
+            params,
+        }
+    }
+
+    // covers: BR-WS-DATA-001, BR-DOC-STATE-001
+    // doc.create_draft(overwrite=false) 首次创建草稿并标记 BDocx；草稿已存在时不静默覆盖而是直接返回；
+    // 显式 overwrite=true 才重建；禁止对 BDocx / *.draft.docx 再次创建草稿。
+    #[test]
+    fn create_draft_preserves_existing_unless_overwrite_and_rejects_bdocx_source() {
+        let root = temp_ws("draft");
+        let native_bytes = doc::edit_chain::html_to_docx("<p>原版正文</p>", None).unwrap();
+        std::fs::write(root.join("report.docx"), &native_bytes).unwrap();
+        let (state, _app) = setup_state_and_app(&root);
+
+        let first = route_create_draft(
+            &req(
+                "doc.create_draft",
+                serde_json::json!({ "relPath": "report.docx" }),
+            ),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(first["rel_path"], "report.draft.docx");
+        assert_eq!(first["alreadyExisted"], false);
+        assert!(workspace::listing::is_bdocx(&root, "report.draft.docx"));
+        assert!(!workspace::listing::is_bdocx(&root, "report.docx"));
+
+        // 模拟用户在草稿上已有修改；再次 create_draft(overwrite=false) 必须打开现有草稿，不能覆盖。
+        let edited_draft_bytes = doc::edit_chain::html_to_docx("<p>草稿已修改</p>", None).unwrap();
+        std::fs::write(root.join("report.draft.docx"), &edited_draft_bytes).unwrap();
+        let reopen_existing = route_create_draft(
+            &req(
+                "doc.create_draft",
+                serde_json::json!({ "relPath": "report.docx" }),
+            ),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(reopen_existing["rel_path"], "report.draft.docx");
+        assert_eq!(reopen_existing["alreadyExisted"], true);
+        assert_eq!(
+            std::fs::read(root.join("report.draft.docx")).unwrap(),
+            edited_draft_bytes
+        );
+
+        // 显式 overwrite=true 才以原版覆盖重建。
+        let rebuilt = route_create_draft(
+            &req(
+                "doc.create_draft",
+                serde_json::json!({ "relPath": "report.docx", "overwrite": true }),
+            ),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(rebuilt["alreadyExisted"], false);
+        assert_eq!(
+            std::fs::read(root.join("report.draft.docx")).unwrap(),
+            native_bytes
+        );
+
+        // *.draft.docx 与清单内 BDocx 不能作为 create_draft 源。
+        let err_draft = route_create_draft(
+            &req(
+                "doc.create_draft",
+                serde_json::json!({ "relPath": "report.draft.docx" }),
+            ),
+            &state,
+        )
+        .unwrap_err();
+        assert_eq!(err_draft.code, "DOC_DRAFT_SOURCE_IS_BDOCX");
+
+        std::fs::write(root.join("created.docx"), &native_bytes).unwrap();
+        workspace::listing::mark_bdocx(&root, "created.docx").unwrap();
+        let err_bdocx = route_create_draft(
+            &req(
+                "doc.create_draft",
+                serde_json::json!({ "relPath": "created.docx" }),
+            ),
+            &state,
+        )
+        .unwrap_err();
+        assert_eq!(err_bdocx.code, "DOC_DRAFT_SOURCE_IS_BDOCX");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-DOC-DATA-001, BR-DOC-DATA-002, X-FORBID-004
+    // save_from_edit 写前强校验 is_bdocx（原生 .docx 不可被写入）；BDocx 打开→保存→重开持久化 page_setup。
+    #[test]
+    fn save_from_edit_blocks_native_docx_and_roundtrips_bdocx_page_setup() {
+        let root = temp_ws("save-guard");
+        let native_bytes = doc::edit_chain::html_to_docx("<p>受保护原件</p>", None).unwrap();
+        std::fs::write(root.join("native.docx"), &native_bytes).unwrap();
+        let (state, app) = setup_state_and_app(&root);
+
+        let err = route_save_from_edit(
+            &req(
+                "doc.save_from_edit",
+                serde_json::json!({
+                    "relPath": "native.docx",
+                    "html": "<p>篡改内容</p>",
+                    "baseline": "12345"
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "DOC_NOT_BDOCX");
+        assert_eq!(
+            std::fs::read(root.join("native.docx")).unwrap(),
+            native_bytes
+        );
+
+        let draft = route_create_draft(
+            &req(
+                "doc.create_draft",
+                serde_json::json!({ "relPath": "native.docx" }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let draft_rel = draft["rel_path"].as_str().unwrap().to_string();
+        let opened = route_open_for_edit(
+            &req(
+                "doc.open_for_edit",
+                serde_json::json!({ "relPath": draft_rel }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        let baseline = opened["baseline"].as_str().unwrap().to_string();
+        assert_eq!(opened["page_setup"]["paperSize"], "A4");
+
+        let next_ps = serde_json::json!({
+            "paperSize": "Letter",
+            "orientation": "landscape",
+            "marginTopMm": 20.0,
+            "marginRightMm": 15.0,
+            "marginBottomMm": 20.0,
+            "marginLeftMm": 15.0,
+            "columns": 2,
+            "pageColor": "#F8FAFC",
+            "headerText": "页眉测试",
+            "footerText": "页脚测试",
+            "showPageNumber": true,
+            "watermark": "INTERNAL"
+        });
+        let saved = route_save_from_edit(
+            &req(
+                "doc.save_from_edit",
+                serde_json::json!({
+                    "relPath": draft_rel,
+                    "html": "<p>已编辑草稿</p>",
+                    "baseline": baseline,
+                    "pageSetup": next_ps
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        assert!(saved["baseline"].as_str().is_some());
+
+        let reopened = route_open_for_edit(
+            &req(
+                "doc.open_for_edit",
+                serde_json::json!({ "relPath": draft_rel }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        assert!(reopened["html"].as_str().unwrap().contains("已编辑草稿"));
+        assert_eq!(reopened["page_setup"]["paperSize"], "Letter");
+        assert_eq!(reopened["page_setup"]["orientation"], "landscape");
+        assert_eq!(reopened["page_setup"]["columns"], 2);
+        assert_eq!(reopened["page_setup"]["pageColor"], "#F8FAFC");
+        assert_eq!(reopened["page_setup"]["headerText"], "页眉测试");
+        assert_eq!(reopened["page_setup"]["footerText"], "页脚测试");
+        assert_eq!(reopened["page_setup"]["showPageNumber"], true);
+        assert_eq!(reopened["page_setup"]["watermark"], "INTERNAL");
+        // 原件保持只读未改
+        assert_eq!(
+            std::fs::read(root.join("native.docx")).unwrap(),
+            native_bytes
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-WS-OBS-001, BR-DOC-DATA-002
+    #[test]
+    fn save_from_edit_rejects_conflict_before_creating_next_media_dir() {
+        let root = temp_ws("save-conflict");
+        let initial_bytes = doc::edit_chain::html_to_docx("<p>初始草稿</p>", None).unwrap();
+        let disk_changed_bytes =
+            doc::edit_chain::html_to_docx("<p>外部已修改磁盘内容</p>", None).unwrap();
+        let draft_rel = "conflict.draft.docx";
+        std::fs::write(root.join(draft_rel), &initial_bytes).unwrap();
+        workspace::listing::mark_bdocx(&root, draft_rel).unwrap();
+        let (state, app) = setup_state_and_app(&root);
+
+        let opened = route_open_for_edit(
+            &req(
+                "doc.open_for_edit",
+                serde_json::json!({ "relPath": draft_rel }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        let stale_baseline = opened["baseline"].as_str().unwrap().to_string();
+
+        // Simulate external modification after open_for_edit
+        std::fs::write(root.join(draft_rel), &disk_changed_bytes).unwrap();
+
+        let edited_html = "<p>冲突后试图保存的正文</p>";
+        let would_be_next_bytes =
+            doc::edit_chain::patch_docx_with_html(&initial_bytes, edited_html, None).unwrap();
+        let next_media_dir =
+            doc::image_media::edit_media_dir(workspace::save::content_hash(&would_be_next_bytes));
+        let _ = std::fs::remove_dir_all(&next_media_dir);
+
+        let err = route_save_from_edit(
+            &req(
+                "doc.save_from_edit",
+                serde_json::json!({
+                    "relPath": draft_rel,
+                    "html": edited_html,
+                    "baseline": stale_baseline,
+                    "override": false
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "WS_SAVE_CONFLICT");
+        assert_eq!(
+            std::fs::read(root.join(draft_rel)).unwrap(),
+            disk_changed_bytes
+        );
+        assert!(
+            !next_media_dir.exists(),
+            "发生保存冲突前不得预先创建 next_media_dir"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

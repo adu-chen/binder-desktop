@@ -210,14 +210,30 @@ pub(crate) fn route_ref_build_injection(
     };
     let anchor = to_reference_anchor(&param);
     reference::inject::verify_anchor(&anchor, path_exists, locate)?;
-    let content = std::fs::read_to_string(root.join(&param.rel_path)).map_err(|e| {
-        IpcError::new(
-            "REF_READ_FAILED",
-            &format!("读取引用目标失败: {e}"),
-            true,
-            false,
-        )
-    })?;
+    let target_abs = root.join(&param.rel_path);
+    let is_docx = std::path::Path::new(&param.rel_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("docx"));
+    let content = if is_docx {
+        crate::doc::native_docx::extract_plain_text(&target_abs).map_err(|e| {
+            IpcError::new(
+                "REF_READ_FAILED",
+                &format!("读取 .docx 引用目标失败: {}", e.message),
+                e.retriable,
+                false,
+            )
+        })?
+    } else {
+        std::fs::read_to_string(&target_abs).map_err(|e| {
+            IpcError::new(
+                "REF_READ_FAILED",
+                &format!("读取引用目标失败: {e}"),
+                true,
+                false,
+            )
+        })?
+    };
     let block_suffix = match &param.block_ids {
         Some(ids) if !ids.is_empty() => format!("#{}", ids.join(",")),
         _ => String::new(),
@@ -415,6 +431,36 @@ mod ref_route_tests {
         )
         .unwrap_err();
         assert_eq!(block.code, "REF_ANCHOR_INVALID");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-REF-DATA-002
+    // build_injection 支持原生 .docx 与 BDocx 只读纯文本提取，不再因 read_to_string 读二进制失败。
+    #[test]
+    fn build_injection_extracts_plain_text_from_docx_without_upgrading_write_scope() {
+        let root = temp_root("inject-docx");
+        let docx_bytes = crate::doc::native_docx::html_to_docx(
+            "<h1>项目章程</h1><p>核心约束内容</p><table><tbody><tr><td>单元格A</td><td>单元格B</td></tr></tbody></table>",
+            None,
+        )
+        .expect("生成 docx");
+        std::fs::write(root.join("spec.docx"), &docx_bytes).expect("写入 docx");
+        let state = state_with_ws(&root);
+
+        let out = route_ref_build_injection(
+            &request(
+                "ref.build_injection",
+                serde_json::json!({ "anchor": { "workspaceId": "ws-ref", "relPath": "spec.docx" } }),
+            ),
+            &state,
+        )
+        .expect("提取 docx 纯文本引用内容");
+        let content = out["content"].as_str().unwrap();
+        assert!(content.contains("项目章程"));
+        assert!(content.contains("核心约束内容"));
+        assert!(content.contains("单元格A\t单元格B"));
+        assert_eq!(out["originLabel"], "@spec.docx");
+        assert!(!crate::workspace::listing::is_bdocx(&root, "spec.docx"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

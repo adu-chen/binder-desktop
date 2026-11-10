@@ -1,15 +1,30 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
-import JSZip from "../../../.p1-spike/node_modules/jszip";
-import { buildBlankDocx } from "../../../.p1-spike/vendor/docx-engine/src/index";
+import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import JSZip from "jszip";
+import { buildBlankDocx } from "../../../packages/genoffice/docx-engine/src/index";
 import { PrvToolbar, exportTargetsForPreview } from "./PrvToolbar";
 import { PrvPanel } from "./PrvPanel";
 import * as prvService from "../../services/prvService";
+import * as docService from "../../services/docService";
+import * as edService from "../../services/edService";
+import * as wsService from "../../services/wsService";
+import { edStore } from "../../store/edStore";
+import { tabsStore } from "../../store/tabsStore";
+import { wsStore } from "../../store/wsStore";
 import { PptxPreview } from "./PptxPreview";
 import { createBlankPptx, isPptxFile, openPptxForPreview } from "./pptxEngineBridge";
-import { DocxPreview } from "./DocxPreview";
-import { isDocxPreviewFile, parseDocxBytesForPreview, resolveDocxFontStack } from "./docxEngineBridge";
+import { DocxPreview, MAX_DOCX_BLOCKS } from "./DocxPreview";
+import * as docxEngineBridge from "./docxEngineBridge";
+import {
+  MAX_DOCX_BYTES,
+  docxPreviewCache,
+  invalidateDocxPreviewCache,
+  isDocxPreviewFile,
+  loadDocxForPreview,
+  parseDocxBytesForPreview,
+  resolveDocxFontStack,
+} from "./docxEngineBridge";
 
 afterEach(cleanup);
 
@@ -34,9 +49,9 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(exportTargetsForPreview("a.mp4")).toEqual([]);
   });
 
-  it("pdf / docx（原生 docx）：创建草稿 + 导出(MD) + 打印；docx 模式同时支持缩放控件", () => {
+  it("pdf / docx（原生 docx）：创建编辑草稿 + 导出(MD) + 打印；docx 模式同时支持缩放控件", () => {
     const { unmount } = render(<PrvToolbar mode="pdf" path="note.docx" {...base} />);
-    expect(screen.getByTitle("创建草稿进行编辑")).toBeTruthy();
+    expect(screen.getByTitle("创建编辑草稿")).toBeTruthy();
     expect(screen.getByTitle("导出文档")).toBeTruthy();
     expect(screen.getByTitle("打印")).toBeTruthy();
     expect(screen.queryByTitle("缩小")).toBeNull();
@@ -44,16 +59,19 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     unmount();
 
     render(<PrvToolbar mode="docx" path="note.docx" {...base} />);
-    expect(screen.getByTitle("创建草稿进行编辑")).toBeTruthy();
+    expect(screen.getByTitle("创建编辑草稿")).toBeTruthy();
     expect(screen.getByTitle("导出文档")).toBeTruthy();
     expect(screen.getByTitle("打印")).toBeTruthy();
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
+    const readonlyBadge = screen.getByTitle("原生 DOCX 只读预览，绝不改写源文件");
+    expect(readonlyBadge.className).toContain("prv-readonly-badge");
+    expect(readonlyBadge.textContent).toBe("只读预览");
   });
 
-  it("pdf（xlsx/pptx）：打印可用；无创建草稿与导出（PDF收敛至打印）", () => {
+  it("pdf（xlsx/pptx）：打印可用；无创建编辑草稿与导出（PDF收敛至打印）", () => {
     render(<PrvToolbar mode="pdf" path="sheet.xlsx" {...base} />);
-    expect(screen.queryByTitle("创建草稿进行编辑")).toBeNull();
+    expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
     expect(screen.queryByTitle("导出文档")).toBeNull();
     expect(screen.getByTitle("打印")).toBeTruthy();
   });
@@ -84,20 +102,20 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     csvView.unmount();
 
     render(<PrvToolbar mode="pptx" path="slides.pptx" {...base} />);
-    expect(screen.queryByTitle("创建草稿进行编辑")).toBeNull();
+    expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
     expect(screen.queryByTitle("导出文档")).toBeNull();
     expect(screen.getByTitle("打印")).toBeTruthy();
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
   });
 
-  it("image：仅缩放，无导出/打印/创建草稿", () => {
+  it("image：仅缩放，无导出/打印/创建编辑草稿", () => {
     render(<PrvToolbar mode="image" path="photo.png" {...base} />);
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
     expect(screen.queryByTitle("导出文档")).toBeNull();
     expect(screen.queryByTitle("打印")).toBeNull();
-    expect(screen.queryByTitle("创建草稿进行编辑")).toBeNull();
+    expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
   });
 
   it("video/audio：无额外工具，且工具栏不提供关闭工具（关闭由 TabStrip 标签 × 承担）", () => {
@@ -105,7 +123,7 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(screen.queryByTitle("导出文档")).toBeNull();
     expect(screen.queryByTitle("打印")).toBeNull();
     expect(screen.queryByTitle("缩小")).toBeNull();
-    expect(screen.queryByTitle("创建草稿进行编辑")).toBeNull();
+    expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
     expect(screen.queryByTitle("关闭")).toBeNull();
     expect(screen.queryByText("关闭")).toBeNull();
     unmount();
@@ -314,11 +332,13 @@ describe("PptxPreview · 前端原生只读预览（无侧边栏平铺滚动模�
     });
     const docxZip = await JSZip.loadAsync(blankDocx);
     const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const NS_M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
     const docXml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-      `<w:document xmlns:w="${NS_W}"><w:body>` +
+      `<w:document xmlns:w="${NS_W}" xmlns:m="${NS_M}"><w:body>` +
       `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>一、项目背景与核心目标</w:t></w:r></w:p>` +
       `<w:p><w:r><w:rPr><w:rFonts w:ascii="华文新魏" w:eastAsia="华文新魏"/></w:rPr><w:t>正常原生 DOCX 点击直接进入只读预览模式，不调用 LibreOffice。</w:t></w:r></w:p>` +
+      `<w:p><m:oMathPara><m:oMath><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:oMath></m:oMathPara></w:p>` +
       `<w:tbl>` +
       `<w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr>` +
       `<w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>` +
@@ -332,7 +352,7 @@ describe("PptxPreview · 前端原生只读预览（无侧边栏平铺滚动模�
     const richDocxBytes = await docxZip.generateAsync({ type: "uint8array" });
 
     const parsedDocx = await parseDocxBytesForPreview(richDocxBytes);
-    expect(parsedDocx.visibleBlocks.length).toBe(4);
+    expect(parsedDocx.visibleBlocks.length).toBe(5);
 
     const docxStatusSpy = vi.fn();
     const docxView = render(
@@ -353,6 +373,8 @@ describe("PptxPreview · 前端原生只读预览（无侧边栏平铺滚动模�
     expect(paperSheet.textContent).toContain("正常原生 DOCX 点击直接进入只读预览模式，不调用 LibreOffice。");
     expect(paperSheet.textContent).toContain("PRV 原生预览");
     expect(paperSheet.textContent).toContain("二、第二页分页缝与页码验证");
+    // 验证 OMML 公式通过 KaTeX 渲染出结构化公式节点（非纯空格平铺）
+    expect(paperSheet.querySelector(".docx-formula-katex .katex")).toBeTruthy();
     // 验证正文在可见纸张流中仅渲染一次（不重复挂载整篇文档）
     expect(paperSheet.textContent?.split("一、项目背景与核心目标").length).toBe(2);
     // 验证显式分页产生了 4 段式分页缝与 2 页指示
@@ -377,7 +399,8 @@ describe("PptxPreview · 前端原生只读预览（无侧边栏平铺滚动模�
   });
 });
 
-// covers: BR-PRV-DATA-001, BR-PRV-DATA-002
+// covers: BR-PRV-DATA-001
+// covers: BR-PRV-DATA-002
 describe("PrvPanel · 图片、音视频与文档预览分流（PRV-VIEW）", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -447,5 +470,218 @@ describe("PrvPanel · 图片、音视频与文档预览分流（PRV-VIEW）", ()
     expect(container.textContent).toContain("不支持内置预览旧版二进制格式（.doc）");
     expect(previewSpy).not.toHaveBeenCalled();
     expect(mediaSpy).not.toHaveBeenCalled();
+  });
+});
+
+// covers: BR-PRV-DATA-001
+// covers: BR-PRV-DATA-002
+describe("docxEngineBridge · 大文件限制与预览 LRU 缓存边界", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    invalidateDocxPreviewCache();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    invalidateDocxPreviewCache();
+  });
+
+  it("体积超过 MAX_DOCX_BYTES 时在字节与响应头两处显式拒绝（PRV_DOCX_TOO_LARGE）", async () => {
+    const huge = new Uint8Array(MAX_DOCX_BYTES + 1);
+    huge[0] = 0x50;
+    huge[1] = 0x4b;
+    huge[2] = 0x03;
+    huge[3] = 0x04;
+    await expect(parseDocxBytesForPreview(huge)).rejects.toThrow("PRV_DOCX_TOO_LARGE");
+
+    vi.spyOn(prvService, "mediaSrc").mockResolvedValue("asset://localhost/ws/huge.docx");
+    const arrayBufferSpy = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-length": String(MAX_DOCX_BYTES + 1024) }),
+      arrayBuffer: arrayBufferSpy,
+    })));
+    await expect(loadDocxForPreview("huge.docx")).rejects.toThrow("PRV_DOCX_TOO_LARGE");
+    expect(arrayBufferSpy).not.toHaveBeenCalled();
+  });
+
+  it("loadDocxForPreview 命中缓存跳过重复加载，reloadKey 强制刷新，invalidateDocxPreviewCache 按路径清理", async () => {
+    const blankBytes = await buildBlankDocx();
+    const mediaSpy = vi.spyOn(prvService, "mediaSrc").mockResolvedValue("asset://localhost/ws/note.docx");
+    const fetchSpy = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "last-modified": "Mon, 09 Nov 2026 00:00:00 GMT" }),
+      arrayBuffer: async () => blankBytes.buffer.slice(
+        blankBytes.byteOffset,
+        blankBytes.byteOffset + blankBytes.byteLength,
+      ),
+    }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const first = await loadDocxForPreview("note.docx");
+    const second = await loadDocxForPreview("note.docx");
+    expect(second).toBe(first);
+    expect(mediaSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(docxPreviewCache.getSignature("note.docx")).toBe(
+      `${blankBytes.byteLength}:Mon, 09 Nov 2026 00:00:00 GMT`,
+    );
+
+    // 传入新 reloadKey 时使用独立 key 触发重载
+    await loadDocxForPreview("note.docx", undefined, 1);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(docxPreviewCache.get("note.docx#1")).toBeDefined();
+
+    // invalidateDocxPreviewCache(path) 清理 path 及全部 path#* 变体
+    invalidateDocxPreviewCache("note.docx");
+    expect(docxPreviewCache.get("note.docx")).toBeUndefined();
+    expect(docxPreviewCache.get("note.docx#1")).toBeUndefined();
+  });
+});
+
+// covers: BR-PRV-DATA-001
+// covers: BR-PRV-DATA-002
+describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    invalidateDocxPreviewCache();
+    edStore.reset();
+    wsStore.reset();
+    tabsStore.reset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    invalidateDocxPreviewCache();
+    edStore.reset();
+    wsStore.reset();
+    tabsStore.reset();
+  });
+
+  it("存在字体替代（altName）且块数超出上限时分别展示状态告知与截断横幅", async () => {
+    expect(MAX_DOCX_BLOCKS).toBe(12000);
+    const baseBytes = await buildBlankDocx();
+    const zip = await JSZip.loadAsync(baseBytes);
+    const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    zip.file(
+      "word/fontTable.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<w:fonts xmlns:w="${NS_W}">` +
+        `<w:font w:name="CustomSerif"><w:altName w:val="Songti SC"/></w:font>` +
+        `</w:fonts>`,
+    );
+    const bodyParas = Array.from(
+      { length: 5 },
+      (_, idx) => `<w:p><w:r><w:t>预览段落 ${idx + 1}</w:t></w:r></w:p>`,
+    ).join("");
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<w:document xmlns:w="${NS_W}"><w:body>${bodyParas}` +
+        `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="851" w:footer="992" w:gutter="0"/></w:sectPr>` +
+        `</w:body></w:document>`,
+    );
+    const largeBytes = await zip.generateAsync({ type: "uint8array" });
+
+    const { container } = render(
+      <DocxPreview
+        path="capped_with_font_sub.docx"
+        zoom={1}
+        maxBlocks={3}
+        customBytesLoader={async () => largeBytes}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector(".docx-preview-banner")).toBeTruthy();
+      expect(container.querySelector(".docx-preview-substitutions")).toBeTruthy();
+    });
+    expect(container.querySelector(".docx-preview-banner")!.textContent).toContain(
+      "共 5 块",
+    );
+    expect(container.querySelector(".docx-preview-banner")!.textContent).toContain(
+      "仅展示前 3 块",
+    );
+    expect(container.querySelector(".docx-preview-substitutions")!.textContent).toContain(
+      "customserif → Songti SC",
+    );
+    const sheetText = screen.getByTestId("docx-paper-sheet").textContent ?? "";
+    expect(sheetText).toContain("预览段落 1");
+    expect(sheetText).toContain("预览段落 3");
+    expect(sheetText).not.toContain("预览段落 4");
+  });
+
+  it("PrvPanel(docx) 收到 binder:doc-saved 时清缓存并递增 reloadKey 重载；enterEdit 按已有草稿/会话状态去重触发", async () => {
+    const blankBytes = await buildBlankDocx();
+    vi.spyOn(prvService, "mediaSrc").mockResolvedValue("asset://localhost/ws/note.docx");
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "last-modified": "v1" }),
+      arrayBuffer: async () => blankBytes.buffer.slice(
+        blankBytes.byteOffset,
+        blankBytes.byteOffset + blankBytes.byteLength,
+      ),
+    })));
+    const invalidateSpy = vi.spyOn(docxEngineBridge, "invalidateDocxPreviewCache");
+    const loadSpy = vi.spyOn(docxEngineBridge, "loadDocxForPreview");
+
+    render(<PrvPanel path="note.docx" />);
+    await waitFor(() => {
+      expect(screen.getByTestId("docx-preview")).toBeTruthy();
+    });
+    expect(loadSpy).toHaveBeenCalledWith("note.docx", expect.any(Object), 0);
+
+    // 保存完成事件触发缓存清理并重新加载新版本
+    act(() => {
+      window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path: "note.docx" } }));
+    });
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith("note.docx");
+      expect(loadSpy).toHaveBeenCalledWith("note.docx", expect.any(Object), 1);
+    });
+
+    // enterEdit 场景一：已存在 draft + wsStore 已列出 + edStore 已有 session → 工具栏显示「打开编辑草稿」，直接切 tab
+    act(() => {
+      wsStore._projectDocs([
+        { relPath: "note.docx", docType: "docx", isDir: false, isBDocx: false },
+        { relPath: "note.draft.docx", docType: "docx", isDir: false, isBDocx: true },
+      ]);
+      edStore.loadDoc("note.draft.docx", "<p>已编辑草稿</p>", "5", null, "html", "html");
+    });
+    const createDraftSpy = vi.spyOn(docService, "createDocxDraft").mockResolvedValueOnce({
+      relPath: "note.draft.docx",
+      alreadyExisted: true,
+    });
+    const loadDocsSpy = vi.spyOn(wsService, "loadDocs").mockResolvedValue(undefined);
+    const openDocSpy = vi.spyOn(edService, "openDocument").mockResolvedValue(undefined);
+
+    fireEvent.click(screen.getByTitle("打开编辑草稿"));
+    await waitFor(() => {
+      expect(createDraftSpy).toHaveBeenCalledWith("note.docx");
+      expect(tabsStore.getSnapshot().tabs.some((t) => t.kind === "doc" && t.path === "note.draft.docx")).toBe(true);
+    });
+    expect(loadDocsSpy).not.toHaveBeenCalled();
+    expect(openDocSpy).not.toHaveBeenCalled();
+
+    // enterEdit 场景二：尚无 draft → 工具栏显示「创建编辑草稿」，创建后刷新文件树并打开 DOC 编辑会话
+    act(() => {
+      wsStore._projectDocs([
+        { relPath: "note.docx", docType: "docx", isDir: false, isBDocx: false },
+      ]);
+      edStore.reset();
+      tabsStore.reset();
+    });
+    createDraftSpy.mockResolvedValueOnce({
+      relPath: "note.draft.docx",
+      alreadyExisted: false,
+    });
+    fireEvent.click(screen.getByTitle("创建编辑草稿"));
+    await waitFor(() => {
+      expect(loadDocsSpy).toHaveBeenCalledTimes(1);
+      expect(openDocSpy).toHaveBeenCalledWith("note.draft.docx");
+    });
   });
 });

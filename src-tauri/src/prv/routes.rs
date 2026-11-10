@@ -16,9 +16,7 @@ pub(crate) fn route_preview(
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("");
-    eprintln!(
-        "[prv-route] command=prv.preview rel_path={rel_path} ext={ext} pipeline=native_pdf"
-    );
+    eprintln!("[prv-route] command=prv.preview rel_path={rel_path} ext={ext} pipeline=native_pdf");
     let pdf_path = prv::render_preview(&abs, ext)?;
     app.asset_protocol_scope()
         .allow_file(&pdf_path)

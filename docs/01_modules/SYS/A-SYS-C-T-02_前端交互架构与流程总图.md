@@ -103,7 +103,7 @@ UI 组件（界面分区，§3）
 | 窗口标题栏 | SYS | Tauri macOS overlay 标题栏；保留系统 traffic lights，只显示当前标题（当前标签名 / workspace 名 / Binder），通过 `data-tauri-drag-region="deep"` 承载窗口拖拽区，不承载 Logo、路径、账号或订阅入口 |
 | 模块栏 | SYS（导航）+ WS/AST/KB/TPL | WS/OL/ME/KN/TM/TL 模块入口；顶部 Binder Logo 承载 workspace 菜单（切换最近 / 打开其他文件夹 / 返回欢迎页），具体动作仍走 WS command 与脏态守卫 |
 | 侧边栏 | WS | 文件树 / 搜索（ws.list_docs/search）；只读预览文件保持正常可点击文件行，叠加轻量 `VIEW` 模式标记，不以灰禁用表达 |
-| 编辑区 | ED | md / b-docx / .html 富文本编辑、分页、装饰层（diff/局部修改呈现挂载点） |
+| 编辑区 | ED | md / .txt / BDocx / .html 富文本编辑、分页、装饰层（diff/局部修改呈现挂载点） |
 | 对话区（代理编辑面板） | AG | `agent-edit-1.0` 单一 RuntimeProfile：回合输入与流式回显（ag.start_turn/turn_stream）；每轮 ProposalBatch 产出的一个或多个 DiffCard 按事件顺序插入对应 assistant 消息流；不展示 BuildMode 或 CBT 接管入口 |
 | diff 审阅 | DE（+ED 装饰层） | diff 高亮（编辑区内联）+ 裁决控件（接受/拒绝） |
 | 时间轴面板 | WS | 文档历史节点浏览/预览/还原（ws.list_timeline/restore） |
@@ -159,6 +159,8 @@ flowchart TD
   R --> E
   SV --> E
 ```
+
+> **非阻塞内联确认交互**：保存外部冲突选择、脏标签关闭、非空目录/时间轴/Agent 会话删除、链接/图片替代文本输入均采用前端内联 React 确认条与受控表单完成，禁止调用阻塞 WKWebView 主线程的原生 `window.alert` / `window.confirm` / `window.prompt`。
 
 ### 4.3 对话→diff→LogicalState/保存或未打开后台落盘（投影 SM-AG-01 + SM-DE-01 + SM-ED-01 + SM-WS-01）
 
@@ -231,7 +233,7 @@ flowchart TD
   CD -. 目标已是 BDocx 或拒绝覆盖 .-> ER3[返回既有草稿或显式错误]
 ```
 
-> **双轨分离与零外部二进制**：原生 `.docx`（`is_bdocx = false`）只进 `PRV DocxPreview`（基于 GenOffice）做只读流式分页预览，保护原生源文件不被直接修改；通过 `[创建编辑草稿 / 打开编辑草稿]` 调用 `doc.create_draft`（默认 `overwrite = false`，已有草稿直接打开而非静默覆盖）即时生成并打开 `*.draft.docx`（`is_bdocx = true`）跳转 `ED`。`BDocx`（`EditDraft` 及通过文件树/Agent 新建的 `.docx`）直接进入 `ED`，由纯 Rust `native_docx` 引擎完成 OOXML 解码与外科手术级块修补保存（零 Pandoc、零 LibreOffice、`reference.docx` 与 Lua 过滤器）。当前 `loadSeq` 完成 `setContent` 与首轮分页 settled 前保持加载遮罩，同时保留隐藏的真实编辑 DOM 供布局测量，避免把中间回填帧揭示给用户。
+> **双轨分离与零外部二进制**：原生 `.docx`（`is_bdocx = false`）只进 `PRV DocxPreview`（基于 `packages/genoffice/`，内含离线 MIT KaTeX OMML 公式渲染与跨页重复表头 `vMerge` 修复）做只读流式分页预览，保护原生源文件不被直接修改；通过 `[创建编辑草稿 / 打开编辑草稿]` 调用 `doc.create_draft`（默认 `overwrite = false`，已有草稿直接打开而非静默覆盖）即时生成并打开 `*.draft.docx`（`is_bdocx = true`）跳转 `ED`。`BDocx`（`EditDraft` 及通过文件树/Agent 新建的 `.docx`）直接进入 `ED`，由纯 Rust `native_docx` 引擎完成 OOXML 解码与外科手术级块修补保存（零 Pandoc、零 LibreOffice、`reference.docx` 与 Lua 过滤器），并在 SQLite `ed_session_snapshots.page_setup_json`（`Migration 21`）中持久化与 `<w:sectPr>` 同步的页面设置会话快照。当前 `loadSeq` 完成 `setContent` 与首轮分页 settled 前保持加载遮罩，同时保留隐藏的真实编辑 DOM 供布局测量，避免把中间回填帧揭示给用户。
 
 ## §4bis 次级交互流程（主干之外，贴各模块 G4 再细化）
 
@@ -494,3 +496,4 @@ status: mapped
 | 2026-11-06 | v1.28 | DOC-PRV-LO-REMOVAL-01：§4.4 原生 docx 预览流程图及说明同步更新——切除 LibreOffice，原生 docx 采用 PRV 原生 DocxPreview 零 LO 只读呈现。 |
 | 2026-11-07 | v1.29 | DOCX-NATIVE-ENGINE-01：重构 §4.4 流程图，抹除 Pandoc 转换框与 BDocx 降级副本分支；确立纯 Rust native_docx 原生打开编辑、外科手术修补保存与流式分页预览统一链路。 |
 | 2026-11-09 | v1.30 | DOCX-NATIVE-ALIGNMENT-01（人类裁决 1a/Q7）：同步 §3 预览面板/编辑区职责（原生 `.docx`/`.pptx`/Excel 零 LO/Pandoc）与 §4.4 流程图，恢复「原生 `.docx` 只读预览 + `doc.create_draft(overwrite=false)` 即时创建/打开编辑草稿」与「`BDocx` 直接原生 OOXML 编辑」清晰双轨。 |
+| 2026-11-10 | v1.31 | DOCX-NATIVE-ALIGNMENT-01（Turn 10 A1/A2 收口）：§3 编辑区标明 `md / .txt / BDocx / .html`；§4.2 明确全工作台采用内联 React 确认条/受控表单替代原生 `window.alert/confirm/prompt`；§4.4 登记 SQLite `ed_session_snapshots.page_setup_json`（`Migration 21`）会话持久化与 `DocxPreview` 离线 MIT KaTeX OMML 渲染。 |

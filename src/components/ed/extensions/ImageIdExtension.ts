@@ -26,7 +26,7 @@ export function reconcileImageIds(
 }
 
 /**
- * ImageOperation 的会话内稳定图片锚。Pandoc 不保证保留自定义属性，因此重开编辑会话会重新分配；
+ * ImageOperation 的会话内稳定图片锚。OOXML 往返不保证持久保留编辑器临时属性，因此重开编辑会话会重新分配；
  * sessionVersion/contentHash 会使旧操作过期，避免跨会话错绑。
  */
 export const ImageIdExtension = Extension.create({

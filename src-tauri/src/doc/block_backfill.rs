@@ -6,7 +6,7 @@
 //! id 生成算法与 ED 对齐（占位实现，实现期换 ULID；A 类）。
 //!
 //! **已知限制（2026-07-24 审计）**：HTML 解析使用手工字符串扫描（非 HTML parser），不处理注释、
-//! CDATA、`<script>`/`<style>` 标签内的 `<`。当前适用场景的 HTML 均来自 Pandoc/TipTap 可控产出，
+//! CDATA、`<script>`/`<style>` 标签内的 `<`。当前适用场景的 HTML 均来自 native_docx / TipTap 可控产出，
 //! 无上述结构。正式 HTML parser 替代记为 1.0-post 债务（DOC-BLOCK-BACKFILL-PARSER-01）。
 
 use std::sync::atomic::{AtomicU64, Ordering};

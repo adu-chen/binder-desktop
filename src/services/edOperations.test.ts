@@ -401,6 +401,73 @@ describe("applyStructuredBlockOperations", () => {
       .toEqual({ ok: false, reason: "ED_BLOCK_OPERATION_FINGERPRINT_CHANGED" });
     editor.destroy();
   });
+
+  it("docxProtected=1 块在投影层收紧 capabilities 为空，且 replace_node / delete_node 均返回 ED_BLOCK_OPERATION_TARGET_READONLY", () => {
+    const editor = editorWith(
+      '<p data-block-id="p-safe">可写正文</p>' +
+      '<p data-block-id="p-prot" data-docx-index="1" data-docx-protected="1" data-docx-protected-kind="sdt">[受保护对象]</p>',
+    );
+    const projected = projectAgentEditableBlocks(editor);
+    const protBlock = projected.find((item) => item.blockId === "p-prot");
+    const safeBlock = projected.find((item) => item.blockId === "p-safe");
+    expect(protBlock?.capabilities).toEqual([]);
+    expect(safeBlock?.capabilities).toEqual(["replace_node", "style_ops", "delete_node"]);
+
+    const replacePayload: StructuredBlockEditPayload = {
+      payloadVersion: 1,
+      base: { sessionVersion: 7, contentHash: "base-hash" },
+      operations: [{
+        op: "replace_node",
+        blockId: "p-prot",
+        fingerprint: protBlock!.fingerprint,
+        expectedNodeType: "paragraph",
+        beforeNode: protBlock!.nodeJson,
+        afterNode: {
+          ...protBlock!.nodeJson,
+          content: [{ type: "text", text: "非法覆写" }],
+        },
+      }],
+    };
+    expect(validateStructuredBlockOperations(
+      editor,
+      replacePayload,
+      "forward",
+      { sessionVersion: 7, contentHash: "base-hash" },
+    )).toEqual({ ok: false, reason: "ED_BLOCK_OPERATION_TARGET_READONLY" });
+    expect(applyStructuredBlockOperations(
+      editor,
+      replacePayload,
+      "forward",
+      { sessionVersion: 7, contentHash: "base-hash" },
+    )).toEqual({ ok: false, reason: "ED_BLOCK_OPERATION_TARGET_READONLY" });
+
+    const deletePayload: StructuredBlockEditPayload = {
+      payloadVersion: 1,
+      base: { sessionVersion: 7, contentHash: "base-hash" },
+      operations: [{
+        op: "delete_node",
+        blockId: "p-prot",
+        fingerprint: protBlock!.fingerprint,
+        expectedNodeType: "paragraph",
+        beforeNode: protBlock!.nodeJson,
+        afterNode: null,
+      }],
+    };
+    expect(validateStructuredBlockOperations(
+      editor,
+      deletePayload,
+      "forward",
+      { sessionVersion: 7, contentHash: "base-hash" },
+    )).toEqual({ ok: false, reason: "ED_BLOCK_OPERATION_TARGET_READONLY" });
+    expect(applyStructuredBlockOperations(
+      editor,
+      deletePayload,
+      "forward",
+      { sessionVersion: 7, contentHash: "base-hash" },
+    )).toEqual({ ok: false, reason: "ED_BLOCK_OPERATION_TARGET_READONLY" });
+    expect(editor.getText()).toContain("[受保护对象]");
+    editor.destroy();
+  });
 });
 }
 
@@ -516,7 +583,7 @@ describe("edImageOps · 图片文档流操作", () => {
     expect(runtime.focus).toHaveBeenCalled();
   });
 
-  it("Pandoc 图片段落中的空白和换行不应把上下移动误判为混排", () => {
+  it("OOXML 图片段落中的空白和换行不应把上下移动误判为混排", () => {
     const initial = selectImage(EditorState.create({
       schema,
       doc: schema.nodes.doc.create(null, [
@@ -1057,6 +1124,29 @@ describe("edStyleOps · planStyleOps（批内原子）", () => {
     expect(planStyleOps(doc, [
       { op: "set_mark", blockId: "b1", start: 0, end: 1, mark: { type: "bold", attrs: { color: "#FF0000" } } },
     ]).ok).toBe(false);
+  });
+
+  it("docxProtected=1 目标块禁止 set_mark 与 set_block_attr 样式改写（target_readonly）", () => {
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: '<p data-block-id="b_prot" data-docx-index="0" data-docx-protected="1">[受保护对象]</p>',
+    });
+    const markPlan = planStyleOps(editor.state.doc, [
+      { op: "set_mark", blockId: "b_prot", start: 0, end: 2, mark: { type: "bold" } },
+    ]);
+    expect(markPlan.ok).toBe(false);
+    if (!markPlan.ok) {
+      expect(markPlan.reason).toContain("target_readonly:");
+    }
+
+    const attrPlan = planStyleOps(editor.state.doc, [
+      { op: "set_block_attr", blockId: "b_prot", attrs: { textAlign: "center" } },
+    ]);
+    expect(attrPlan.ok).toBe(false);
+    if (!attrPlan.ok) {
+      expect(attrPlan.reason).toContain("target_readonly:");
+    }
+    editor.destroy();
   });
 });
 

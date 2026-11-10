@@ -4,10 +4,8 @@
 //! 承接 A-DOC-M-S-01 SM-DOC-01：打开转换失败→OpenError **不建立编辑会话**（对接 SM-ED-01 loadFail/
 //! parseFail）；保存转换/落盘失败→SaveError **原 docx 保持不变**（原子经 WS BR-WS-PERSIST-001）、无半成品；
 //! 失败可重试；Idle 为起止态（循环生命周期）。BR-DOC-DATA-001：docx 解析/生成必经 DOC 管线——**编辑链
-//! （Pandoc）与预览链（NativePreview）完全分离**、不共享中间态；转换全程本地不上行；**依赖缺失回统一错误
-//! 形状、不静默降级**。Pandoc 实际子进程调用与 Lua 过滤器为实现期（DOC-01/05，A 类）。
-
-use crate::ipc::IpcError;
+//! （NativeOoxml 纯 Rust 引擎）与预览链（NativePreview 只读引擎）完全分离**、不共享中间态；转换全程本地不上行；
+//! **异常回统一错误形状、不静默降级**。
 
 /// SM-DOC-01 状态（A-DOC-M-S-01）。Idle 为起止态（循环，无破坏性残留）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,17 +31,17 @@ pub enum DocConvertEvent {
     Close,
 }
 
-/// 转换链（双链分离：编辑链 Pandoc / 预览链 NativePreview，不共享中间态）。
+/// 转换链（双链分离：编辑链 NativeOoxml / 预览链 NativePreview，不共享中间态）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConvertChain {
-    Edit,    // 编辑链 → Pandoc
+    Edit,    // 编辑链 → NativeOoxml
     Preview, // 预览链 → NativePreview
 }
 
 /// 转换工具。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConvertTool {
-    Pandoc,
+    NativeOoxml,
     NativePreview,
 }
 
@@ -91,30 +89,12 @@ pub fn transition(state: DocConvertState, event: DocConvertEvent) -> Option<DocC
  * type:     GUARD
  * chain:    DOC-CONVERT
  * rules:    BR-DOC-DATA-001
- * boundary: in=convertChainDependency | out=toolPermitOrUnifiedError(missingDepNoSilentDegrade)
+ * boundary: in=ConvertChain | out=ConvertTool(editNativeOoxmlPreviewNativePreviewZeroSilentFallback)
  */
-/// 转换依赖守卫（BR-DOC-DATA-001）：编辑链必经 Pandoc、预览链必经 NativePreview（**双链分离**，工具唯一
-/// 对应）；依赖不可用时回**统一错误形状、不静默降级**（不回退到其他链或纯文本）。available 由调用方探测。
-pub fn ensure_chain_dependency(
-    chain: ConvertChain,
-    available: bool,
-) -> Result<ConvertTool, IpcError> {
-    let tool = tool_for(chain); // 双链分离：编辑→Pandoc，预览→NativePreview
-    if !available {
-        return Err(IpcError::new(
-            "DOC_DEP_MISSING",
-            &format!("转换依赖缺失（{tool:?}），明确报错不静默降级"),
-            true, // 安装后可重试
-            false,
-        ));
-    }
-    Ok(tool)
-}
-
-/// 双链分离的工具映射（编辑链 Pandoc / 预览链 NativePreview，互不共享）。
+/// 双链分离的工具映射（BR-DOC-DATA-001）：编辑链 NativeOoxml、预览链 NativePreview，职责唯一对应、互不共享。
 pub fn tool_for(chain: ConvertChain) -> ConvertTool {
     match chain {
-        ConvertChain::Edit => ConvertTool::Pandoc,
+        ConvertChain::Edit => ConvertTool::NativeOoxml,
         ConvertChain::Preview => ConvertTool::NativePreview,
     }
 }
@@ -157,24 +137,14 @@ mod tests {
     }
 
     // covers: BR-DOC-DATA-001
-    // 双链分离：编辑链→Pandoc、预览链→NativePreview；依赖缺失统一错误不静默降级。
+    // 双链分离：编辑链→NativeOoxml、预览链→NativePreview，互不共享。
     #[test]
-    fn chain_separation_and_missing_dep_errors() {
-        assert_eq!(tool_for(ConvertChain::Edit), ConvertTool::Pandoc);
+    fn chain_separation_routes_edit_and_preview_independently() {
+        assert_eq!(tool_for(ConvertChain::Edit), ConvertTool::NativeOoxml);
         assert_eq!(tool_for(ConvertChain::Preview), ConvertTool::NativePreview);
-        // 双链工具互不相同（分离）
         assert_ne!(
             tool_for(ConvertChain::Edit),
             tool_for(ConvertChain::Preview)
         );
-        // 可用 → 放行对应工具
-        assert_eq!(
-            ensure_chain_dependency(ConvertChain::Edit, true).unwrap(),
-            ConvertTool::Pandoc
-        );
-        // 缺失 → 统一错误形状，不静默降级
-        let err = ensure_chain_dependency(ConvertChain::Preview, false).unwrap_err();
-        assert_eq!(err.code, "DOC_DEP_MISSING");
-        assert!(err.retriable);
     }
 }

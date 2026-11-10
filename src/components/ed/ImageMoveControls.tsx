@@ -53,6 +53,7 @@ export function ImageMoveControls({
   const [view, setView] = useState<ImageControlView | null>(null);
   // 图片右键（CTX-MENU-01）：删除图片快捷入口（stopPropagation 避免冒泡到编辑器右键）。
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  const [altDraft, setAltDraft] = useState<{ open: boolean; value: string }>({ open: false, value: "" });
 
   const update = useCallback(() => {
     if (!enabled || !editor) {
@@ -123,11 +124,20 @@ export function ImageMoveControls({
   const ctxMenuItems: ContextMenuDef[] | null = ctxMenu
     ? [{ type: "item", id: "delete", label: "删除图片", danger: true, onSelect: remove }]
     : null;
-  const setAlt = () => {
-    const alt = window.prompt("图片替代文本（留空清除）", view.alt ?? "");
-    if (alt === null) return;
-    editor?.chain().focus().updateAttributes("image", { alt: alt || null }).run();
+  const openAltEditor = () => {
+    setAltDraft((prev) => ({
+      open: !prev.open,
+      value: view.alt ?? "",
+    }));
+  };
+  const commitAlt = () => {
+    const trimmed = altDraft.value.trim();
+    editor?.chain().focus().updateAttributes("image", { alt: trimmed || null }).run();
+    setAltDraft({ open: false, value: "" });
     requestAnimationFrame(update);
+  };
+  const cancelAlt = () => {
+    setAltDraft({ open: false, value: "" });
   };
   const resetWidth = () => {
     editor?.chain().focus().updateAttributes("image", { width: null, height: null }).run();
@@ -156,6 +166,10 @@ export function ImageMoveControls({
       data-standalone={view.standalone ? "true" : "false"}
       onContextMenu={onContextMenu}
       onMouseDown={(event) => {
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+          event.stopPropagation();
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
       }}
@@ -165,10 +179,37 @@ export function ImageMoveControls({
         type="button"
         aria-label="编辑图片替代文本"
         title="编辑图片替代文本"
-        onClick={setAlt}
+        aria-expanded={altDraft.open}
+        onClick={openAltEditor}
       >
         Alt
       </button>
+      {altDraft.open && (
+        <form
+          className="ed-inline-popover-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            commitAlt();
+          }}
+        >
+          <input
+            autoFocus
+            type="text"
+            aria-label="图片替代文本输入"
+            placeholder="替代文本（留空清除）"
+            value={altDraft.value}
+            onChange={(event) => setAltDraft((prev) => ({ ...prev, value: event.target.value }))}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                cancelAlt();
+              }
+            }}
+          />
+          <button type="submit" aria-label="确定图片替代文本">确定</button>
+          <button type="button" aria-label="取消图片替代文本" onClick={cancelAlt}>取消</button>
+        </form>
+      )}
       <button
         type="button"
         aria-label="恢复图片原始宽度"

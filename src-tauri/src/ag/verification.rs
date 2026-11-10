@@ -1350,6 +1350,7 @@ pub(crate) async fn ag_verify_run<R: tauri::Runtime>(
             block_snapshots: blocks,
             table_snapshots: vec![],
             image_snapshots: vec![],
+            page_setup: None,
         })
     } else {
         None

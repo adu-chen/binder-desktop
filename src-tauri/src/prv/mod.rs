@@ -2,9 +2,9 @@
 //!
 //! 承接 A-PRV-I-P-01 §2 `prv.preview` 与 A-PRV-M-T-01（管线归属决策、只读硬边界）：
 //! 原生 DOCX / PPTX / XLSX / PDF / 媒体在前端原生或系统解码展示；旧版二进制格式声明不支持并引导本地打开；
-//! 导出 PDF 收敛至原生「打印」，格式互转仅保留 Pandoc 的 md/txt ↔ docx。
+//! 导出 PDF 收敛至原生「打印」，格式互转由纯 Rust 原生 OOXML 引擎承担 md/txt ↔ docx。
 
-use crate::doc::pandoc_runtime::{docx_to_markdown, markdown_to_docx};
+use crate::doc::edit_chain::{docx_to_markdown, markdown_to_docx};
 use crate::ipc::IpcError;
 
 /// Tauri command 适配层。
@@ -29,7 +29,12 @@ fn io_error(context: &str, e: std::io::Error) -> IpcError {
 pub fn render_preview(abs_path: &Path, ext: &str) -> Result<PathBuf, IpcError> {
     if ext.eq_ignore_ascii_case("pdf") {
         if !abs_path.is_file() {
-            return Err(IpcError::new("PRV_NOT_FOUND", "PDF 文件不存在", false, false));
+            return Err(IpcError::new(
+                "PRV_NOT_FOUND",
+                "PDF 文件不存在",
+                false,
+                false,
+            ));
         }
         return Ok(abs_path.to_path_buf());
     }
@@ -49,7 +54,7 @@ pub fn render_preview(abs_path: &Path, ext: &str) -> Result<PathBuf, IpcError> {
  * rules:    BR-PRV-DATA-002
  * boundary: in=sourceAndTargetFormatAndDest | out=exportedFile(withinWorkspaceOrUnsupportedRejected)
  */
-/// 导出管线归属编排（BR-PRV-DATA-002）：md/txt→docx（pandoc）、docx→md（pandoc）；
+/// 导出管线归属编排（BR-PRV-DATA-002）：md/txt→docx（纯 Rust）、docx→md（纯 Rust）；
 /// PDF 导出已全面收敛至原生预览与编辑器的「打印」功能（window.print / 存储为 PDF），不再依赖 LibreOffice。
 /// 转换运行时归 DOC，本模块只做格式编排 + 落点写入（落点守界由调用方 resolve_in_workspace 保证，
 /// X-FORBID-004）。不支持的源→目标组合明确拒绝（不静默产出空文件）。

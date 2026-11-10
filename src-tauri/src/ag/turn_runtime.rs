@@ -2221,6 +2221,7 @@ mod tests {
             block_snapshots: vec![],
             table_snapshots: vec![],
             image_snapshots: vec![],
+            page_setup: None,
         };
         let parse = |v| {
             parse_agent_context_facts(
@@ -5275,6 +5276,7 @@ mod tests {
             block_snapshots: Vec::new(),
             table_snapshots: Vec::new(),
             image_snapshots: Vec::new(),
+            page_setup: None,
         };
         let doc_fact = crate::types::AgentContextDocumentFactV1 {
             rel_path: "a.md".to_string(),

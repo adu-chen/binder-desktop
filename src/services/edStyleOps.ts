@@ -268,6 +268,9 @@ export function planStyleOps(doc: PMNode, ops: StyleOp[]): PlanResult {
   for (const op of ops) {
     const hit = index.get(op.blockId);
     if (!hit) return { ok: false, reason: `anchor_lost: 块不存在 ${op.blockId}` };
+    if (hit.node.attrs?.docxProtected === "1") {
+      return { ok: false, reason: `target_readonly: 受保护 DOCX 对象禁止修改样式 ${op.blockId}` };
+    }
     if (op.op === "set_block_attr") {
       if (!Object.prototype.hasOwnProperty.call(hit.node.attrs, "textAlign")) {
         return { ok: false, reason: `style_operation_invalid: 块不支持 textAlign ${op.blockId}` };

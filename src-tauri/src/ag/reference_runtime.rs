@@ -532,6 +532,7 @@ mod ag_reference_context_tests {
                 block_snapshots: Vec::new(),
                 table_snapshots: Vec::new(),
                 image_snapshots: Vec::new(),
+                page_setup: None,
             }],
         )
         .unwrap();
@@ -615,6 +616,7 @@ mod ag_reference_context_tests {
                 }],
                 table_snapshots: Vec::new(),
                 image_snapshots: Vec::new(),
+                page_setup: None,
             }],
         )
         .unwrap();

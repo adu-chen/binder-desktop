@@ -731,27 +731,31 @@ describe("AgentPanel migrated suite", () => {
     });
 
     it("历史菜单会话行确认后删除对应代理编辑会话", async () => {
-      vi.spyOn(window, "confirm").mockReturnValue(true);
-      vi.spyOn(window, "alert").mockImplementation(() => undefined);
       vi.mocked(deleteAgentSession).mockResolvedValue();
 
       render(<AgentPanel />);
       fireEvent.click(screen.getByTitle("历史会话"));
       fireEvent.click(screen.getByRole("button", { name: "删除会话 引用这段会话" }));
 
-      expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("确认删除会话"));
+      const dialog = screen.getByRole("alertdialog", { name: "确认删除会话" });
+      expect(dialog.textContent).toContain("确认删除会话");
+      expect(deleteAgentSession).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
       await waitFor(() => expect(deleteAgentSession).toHaveBeenCalledTimes(1));
       expect(deleteAgentSession).toHaveBeenCalledWith(agStore.getSnapshot().activeSessionId);
     });
 
     it("历史菜单删除会话取消确认时不调用删除服务", () => {
-      vi.spyOn(window, "confirm").mockReturnValue(false);
       vi.mocked(deleteAgentSession).mockResolvedValue();
 
       render(<AgentPanel />);
       fireEvent.click(screen.getByTitle("历史会话"));
       fireEvent.click(screen.getByRole("button", { name: "删除会话 引用这段会话" }));
 
+      expect(screen.getByRole("alertdialog", { name: "确认删除会话" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "取消" }));
+      expect(screen.queryByRole("alertdialog", { name: "确认删除会话" })).toBeNull();
       expect(deleteAgentSession).not.toHaveBeenCalled();
     });
 

@@ -130,12 +130,22 @@
           "rules": ["BR-ED-DATA-002", "BR-ED-DATA-003"],
           "terms": ["TERM-DOC-002", "TERM-DOC-003", "TERM-DOC-001"],
           "acceptance": [
-            "编辑草稿可加载为富文本并保存回 DOCX",
-            "纯 Rust 原生 OOXML 引擎支持标题、文字字号/字体/颜色/高亮底纹、段落对齐/行距/段间距/首行缩进/底边框、基础与合并表格、单元格底纹（含主题色）及受控图片往返",
-            "未修改块与非正文 OOXML 部件（headers/footers/sectPr/styles/numbering 等）手术式 Patch 字节级保留"
+            "EditDraft（*.draft.docx）及新建 BDocx 可加载为富文本并由纯 Rust 原生 OOXML 引擎保存重开",
+            "纯 Rust native_docx 双向支持标题、文字字号/字体/颜色/高亮底纹、超链接（<w:hyperlink>）、段落对齐/行距/缩进/底边框、边框底纹框（Callout：<w:pBdr>+<w:shd>+<w:ind>）、封面与目录（<w:sdt>/<w:titlePg>/<w:toc>）、OMML↔LaTeX（<m:oMath>）、页面设置（pgSz/pgMar/cols 1..4/background/简单页眉页脚/页码/水印，同步 SQLite ed_session_snapshots.page_setup_json Migration 21）、合并拆分单元格与列宽（gridSpan/vMerge/tblGrid/tcW）、TableCellShading（含主题色）及原生 <w:drawing> 块/行内图片往返",
+            "未修改顶层块与复杂多节页眉/页脚、styles/numbering 等未改部件手术式 Patch 字节级保留；外部复杂 OOXML 对象以 data-docx-protected=1 只读保护不丢失"
           ],
           "evidence": {
-            "tests": ["src-tauri/src/doc/native_docx.rs", "src-tauri/src/doc/edit_chain.rs", "src/services/edRuntime.test.ts"],
+            "tests": [
+              "src-tauri/src/doc/native_docx.rs",
+              "src-tauri/src/doc/edit_chain.rs",
+              "src-tauri/src/doc/routes.rs",
+              "src-tauri/src/ipc/system_tests.rs",
+              "src/components/ed/extensions/EditorExtensions.test.ts",
+              "src/components/ed/EditorControls.test.tsx",
+              "src/services/docService.test.ts",
+              "src/services/edOperations.test.ts",
+              "src/services/edRuntime.test.ts"
+            ],
             "validations": ["VAL-CORE-EDIT-DIFF-SAVE"]
           },
           "state": {
@@ -148,29 +158,36 @@
         },
         {
           "id": "VAR-OPEN-NATIVE-DOCX-PREVIEW",
-          "name": "打开原生 DOCX 并创建可编辑草稿",
+          "name": "打开原生 DOCX 只读预览并创建 EditDraft",
           "stage": "打开与理解",
           "actor": "user",
           "formats": ["docx"],
           "operation": "preview_and_create_edit_draft",
-          "support": "partial",
+          "support": "supported",
           "side_effect": false,
           "requirements": ["REQ-DOC-001", "REQ-DOC-004"],
-          "rules": ["BR-ED-DATA-002"],
+          "rules": ["BR-ED-DATA-002", "BR-DOC-DATA-001", "BR-PRV-DATA-001", "BR-WS-DATA-001"],
           "terms": ["TERM-DOC-002", "TERM-DOC-003"],
           "acceptance": [
-            "原生 DOCX 以只读预览进入",
-            "用户创建 BDocx 编辑草稿后才进入可编辑路径",
-            "原生 DOCX 不承诺直接富文本编辑"
+            "原生 DOCX（is_bdocx = false）直接进入 PRV 前端入库 packages/genoffice/ 原生只读预览，零 LibreOffice/Pandoc 调用且不改写原文件",
+            "通过 [创建编辑草稿 / 打开编辑草稿] 经 doc.create_draft(overwrite=false) 即时创建或打开同目录 *.draft.docx（不静默覆盖既有 EditDraft）并进入 ED，拒绝 *.draft.docx / BDocx 二次创建",
+            "strict *.draft.docx 后缀判定（拒绝 *.draft.* 误判）与 update_bdocx_for_rename 清单守恒（仅已有 BDocx 重命名保留身份）；save_from_edit 写前强制校验 is_bdocx"
           ],
           "evidence": {
-            "tests": ["src-tauri/src/doc/edit_chain.rs"],
+            "tests": [
+              "src/components/prv/PrvToolbar.test.tsx",
+              "src/services/docService.test.ts",
+              "src/components/ws/WorkspaceUI.test.tsx",
+              "src-tauri/src/doc/routes.rs",
+              "src-tauri/src/doc/edit_chain.rs",
+              "src-tauri/src/workspace/listing.rs"
+            ],
             "validations": []
           },
           "state": {
             "definition": "confirmed",
             "delivery": "implemented",
-            "automation": "partial",
+            "automation": "passed",
             "system_validation": "pending",
             "release": "not_ready"
           }
@@ -245,10 +262,16 @@
           "acceptance": [
             "原始 HTML 和整篇覆盖不作为 BDocx 代理修改通道",
             "样式、表格和图片操作经动态能力、指纹和结构化 Diff 校验",
-            "图片仅处理受控 workspace 资源，保存重开保持受支持结果"
+            "图片仅处理受控 workspace 资源，保存重开保持受支持结果",
+            "带 data-docx-protected=1 的复杂 OOXML 节点能力收紧为只读（无通用写/删除/替换能力，触发 ED_BLOCK_OPERATION_TARGET_READONLY）"
           ],
           "evidence": {
-            "tests": ["src-tauri/src/ag/bdocx_capabilities.rs", "src-tauri/src/doc/edit_chain.rs", "src/services/deRuntime.test.ts"],
+            "tests": [
+              "src-tauri/src/ag/bdocx_capabilities.rs",
+              "src-tauri/src/doc/edit_chain.rs",
+              "src/services/edOperations.test.ts",
+              "src/services/deRuntime.test.ts"
+            ],
             "validations": ["VAL-CORE-EDIT-DIFF-SAVE"]
           },
           "state": {
@@ -312,11 +335,16 @@
           "rules": ["BR-WS-DATA-001"],
           "terms": ["TERM-WS-001"],
           "acceptance": [
-            "空目录直接删除（无确认），非空目录确认后递归（WS-DIR-DELETE-01）",
-            "删除后 BDocx 清单无陈旧路径；被删目录下打开会话关闭；文件树刷新"
+            "空目录直接删除（无确认），非空目录通过内联 React 确认条确认后递归删除（无原生 window.confirm，WS-DIR-DELETE-01）",
+            "删除后 BDocx 清单无陈旧路径；被删目录下打开会话关闭；文件树刷新；脏标签、时间轴与 Agent 会话删除均采用非阻塞内联确认"
           ],
           "evidence": {
-            "tests": ["src/components/ws/WorkspaceUI.test.tsx", "src/services/workspaceRuntime.test.ts"],
+            "tests": [
+              "src/components/ws/WorkspaceUI.test.tsx",
+              "src/services/workspaceRuntime.test.ts",
+              "src/components/shell/ShellComponents.test.tsx",
+              "src/components/ag/AgentUI.test.tsx"
+            ],
             "validations": []
           },
           "state": {
@@ -416,20 +444,27 @@
           "side_effect": true,
           "canonical_chain": "PRV-VIEW",
           "requirements": ["REQ-PRV-001", "REQ-PRV-005"],
-          "rules": ["BR-PRV-DATA-001"],
+          "rules": ["BR-PRV-DATA-001", "BR-PRV-DATA-002"],
           "terms": [],
           "acceptance": [
-            "预览结果缓存落盘可本地打开；预览背景统一、缩放手势适配（PRV-PREVIEW-OPT-01）",
-            "断网或未认证仍可打开已缓存预览（REQ-PRV-005 离线边界）"
+            "原生 DOCX/PPTX 经前端入库 packages/genoffice/ 只读呈现（含 DocxPreview 离线 MIT KaTeX OMML 渲染、跨页重复表头 vMerge 合并修复、大文档字节/节点上限保护、基于 (relPath, fileSize, mtimeMs)/内容哈希缓存及 fontSubstitutions 提示），xlsx/xls 经 Rust calamine 直出，PDF 缓存落盘可本地打开（PRV-PREVIEW-OPT-01）",
+            "prv.export 经纯 Rust DOC 引擎执行 md/txt ↔ docx 导出并落盘于 workspace 内；PDF 导出收敛至原生打印",
+            "断网或未认证仍可打开已缓存或本地原生预览，零 LibreOffice / Pandoc 子进程（REQ-PRV-005 离线边界）"
           ],
           "evidence": {
-            "tests": ["src/components/prv/PrvToolbar.test.tsx"],
+            "tests": [
+              "src/components/prv/PrvToolbar.test.tsx",
+              "src/services/prvRuntime.test.ts",
+              "src-tauri/src/prv/mod.rs",
+              "src-tauri/src/doc/native_docx.rs",
+              "src-tauri/src/doc/table_preview.rs"
+            ],
             "validations": []
           },
           "state": {
             "definition": "confirmed",
             "delivery": "implemented",
-            "automation": "partial",
+            "automation": "passed",
             "system_validation": "pending",
             "release": "not_ready"
           }
@@ -444,20 +479,23 @@
           "support": "supported",
           "side_effect": false,
           "requirements": ["REQ-PRV-004"],
-          "rules": [],
+          "rules": ["BR-PRV-DATA-001", "BR-PRV-DATA-002"],
           "terms": [],
           "acceptance": [
-            "预览工具栏按内容类型自适应工具集（创建草稿/导出/缩放/打印），只读边界不弱化（PRV-TOOLBAR-ADAPTIVE-01）",
+            "预览工具栏按内容类型自适应工具集（原生 DOCX 提供「创建/打开 EditDraft」去重触发 + 纯 Rust 导出 + 缩放 + 打印 + 本地打开；PPTX/Excel 严禁编辑入口），只读边界不弱化（PRV-TOOLBAR-ADAPTIVE-01）",
             "工具栏抽取共享组件 edToolbarParts，编辑器工具栏行为不变"
           ],
           "evidence": {
-            "tests": ["src/components/prv/PrvToolbar.test.tsx"],
+            "tests": [
+              "src/components/prv/PrvToolbar.test.tsx",
+              "src/services/prvRuntime.test.ts"
+            ],
             "validations": []
           },
           "state": {
             "definition": "confirmed",
             "delivery": "implemented",
-            "automation": "partial",
+            "automation": "passed",
             "system_validation": "pending",
             "release": "not_ready"
           }
@@ -580,20 +618,25 @@
           "side_effect": false,
           "internal_source": "ED-TOOLBAR-CONTEXTUAL-GROUPS-01",
           "requirements": [],
-          "rules": [],
+          "rules": ["BR-ED-DATA-003", "BR-ED-DATA-007"],
           "terms": ["TERM-ED-001"],
           "acceptance": [
-            "工具栏按上下文分组；编辑操作（保存/撤销/查找/格式定位等）富化（ED-TOOLBAR-CONTEXTUAL-GROUPS-01 / ED-EDITOR-OPERATIONS-01 / ED-DOCUMENT-TOOL-ENRICHMENT-01）",
-            "图片/表格对象上下文工具就近呈现，Markdown 不暴露不支持的样式"
+            "工具栏按上下文分组并消除伪功能：提供「边框底纹框（Callout）」、封面页、生成目录、LaTeX/OMML 公式、内联 URL/Alt 表单（零 window.prompt/alert/confirm）、工作区受控图片选择器与修复后的跨标题/边框格式刷（ED-TOOLBAR-CONTEXTUAL-GROUPS-01 / ED-EDITOR-OPERATIONS-01 / ED-DOCUMENT-TOOL-ENRICHMENT-01）",
+            "明确分离文档级 OOXML 页面设置（PageSetup，含 1..4 栏与 SQLite Migration 21 持久化）与纯本地视图辅助（edViewPrefsStore）；图片/表格对象上下文工具就近呈现，Markdown 不暴露不支持的样式"
           ],
           "evidence": {
-            "tests": ["src/components/ed/EditorControls.test.tsx"],
+            "tests": [
+              "src/components/ed/EditorControls.test.tsx",
+              "src/components/ed/extensions/EditorExtensions.test.ts",
+              "src/services/edOperations.test.ts",
+              "src/store/edState.test.ts"
+            ],
             "validations": []
           },
           "state": {
             "definition": "confirmed",
             "delivery": "implemented",
-            "automation": "partial",
+            "automation": "passed",
             "system_validation": "pending",
             "release": "not_ready"
           }
@@ -613,6 +656,7 @@
           "terms": ["TERM-ED-001"],
           "acceptance": [
             "常用字体子集置顶（仅可用展示）+ macOS 本地已装字体追加（CoreText 枚举）；不可用字体不渲染（ED-FONT-LOCAL-LIBRARY-01）",
+            "过滤已知不可用伪字体项（如排除“等线 Light”，保留“等线”），字体度量/替换通过状态栏可感知",
             "枚举失败/瞬时 IPC 失败自动重试，不锁死本地字体（ED-FONT-RETRY-01）"
           ],
           "evidence": {
@@ -622,7 +666,7 @@
           "state": {
             "definition": "confirmed",
             "delivery": "implemented",
-            "automation": "partial",
+            "automation": "passed",
             "system_validation": "pending",
             "release": "not_ready"
           }

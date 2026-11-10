@@ -425,13 +425,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            doc::tool_runtime::initialize(&app.handle());
             #[cfg(target_os = "macos")]
             macos_exit_guard::install(&app.handle())
                 .map_err(std::io::Error::other)?;
-            // workspace.db 落应用数据目录（控制态，非用户正文；承 BR-SYS-PERSIST-001 迁移框架）。
+            // workspace.db 与 doc-runtime 落应用数据目录（控制态与运行期工作目录，非用户正文；承 BR-SYS-PERSIST-001）。
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            doc::init_runtime_root(&data_dir.join("doc-runtime"));
             let conn = db::open_and_migrate(&data_dir.join("workspace.db"))?;
             // 异常退出清算（BR-SYS-STATE-005）：必须先于任何 workspace/会话/历史恢复执行——残留
             // pending diff 一律过期，残留未保存内容一律丢弃，不得被当作可信态复活（APP-CLOSE-DIFF-LIFECYCLE-01）。

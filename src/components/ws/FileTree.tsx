@@ -98,6 +98,10 @@ export function FileTree() {
   const { diffs } = useDeStore();
   const [openPath, setOpenPath] = useState<string | null>(null);
   const tree = useMemo(() => buildTree(docs), [docs]);
+  const draftPaths = useMemo(
+    () => new Set(docs.filter((d) => !d.isDir && /\.draft\.docx$/i.test(d.relPath)).map((d) => d.relPath)),
+    [docs],
+  );
 
   // 投影每个已打开文档会话的真实态到对应节点（优先级 external > pending > dirty；X-FORBID-007）。
   const { stateOverride, pendingCount } = useMemo(() => {
@@ -137,10 +141,16 @@ export function FileTree() {
     return () => window.clearTimeout(id);
   }, [query]);
 
-  // 右键菜单（文件：重命名/导出/删除/复制路径；目录：在此新建文件）+ 内联输入（新建/重命名）状态。
+  // 右键菜单（文件：重命名/导出/删除/复制路径；目录：在此新建文件）+ 内联输入（新建/重命名）+ 非阻塞内联确认/提示条。
   const [menu, setMenu] = useState<{ path: string; x: number; y: number; kind: "dir" | "file" } | null>(null);
   const [input, setInput] = useState<{ mode: "create" | "rename"; path?: string; format?: CreateFormatKey } | null>(null);
   const [value, setValue] = useState("");
+  const [notice, setNotice] = useState<{ kind: "info" | "error"; text: string } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   // 「＋」新建：当前激活区域（WS-NEW-BUTTON-01）。"" = 根目录；目录行点击即激活；头部可回根目录。
   const [activeDir, setActiveDir] = useState("");
@@ -181,29 +191,32 @@ export function FileTree() {
     tabsStore.openPreview(path);
   };
 
-  // 原生 docx「创建草稿并编辑」按钮（2026-08-04）：跳过预览直达草稿编辑。
-  // 草稿路径 {stem}.draft.{ext} 已存在（docs 投影）→ 直接打开既有草稿（不重建，保留草稿编辑）；
-  // 不存在 → doc.create_draft 基于原 docx 复制草稿后再打开编辑 tab（doc.open_for_edit 载入）。
+  // 原生 docx「创建草稿并编辑」按钮（2026-08-04 / Q7）：即时创建或复用既有草稿并直接进入编辑。
+  // 调用 doc.create_draft(overwrite=false)：若 `{stem}.draft.docx` 已存在则返回 `alreadyExisted=true`
+  // 不静默覆盖，直接激活已有草稿标签（仅无会话时调用 openDocument 避免覆盖未保存编辑）。
   const handleEditDocx = (path: string) => {
-    const dot = path.lastIndexOf(".");
-    const draftRel = dot > 0 ? `${path.slice(0, dot)}.draft${path.slice(dot)}` : path;
-    const hasDraft = wsStore
-      .getSnapshot()
-      .docs.some((d) => d.relPath === draftRel);
+    setNotice(null);
     void (async () => {
-      if (!hasDraft) {
-        try {
-          await createDocxDraft(path);
+      let targetRel: string;
+      let alreadyExisted = false;
+      try {
+        const res = await createDocxDraft(path);
+        targetRel = res.relPath;
+        alreadyExisted = res.alreadyExisted;
+        if (!alreadyExisted || !wsStore.getSnapshot().docs.some((d) => d.relPath === targetRel)) {
           await loadDocs(); // 文件树同步显示草稿节点
-        } catch (e) {
-          const err = e as { code?: string; message?: string };
-          window.alert(`创建草稿失败：${err?.message ?? String(e)}`);
-          return;
         }
+      } catch (e) {
+        const err = e as { code?: string; message?: string };
+        setNotice({ kind: "error", text: `创建草稿失败：${err?.message ?? String(e)}` });
+        return;
       }
-      setOpenPath(draftRel);
-      tabsStore.openDoc(draftRel); // 切/跳转到编辑 tab（已有则激活既有标签）
-      await openDocument(draftRel);
+      setOpenPath(targetRel);
+      const hasSession = Boolean(edStore.getSnapshot().sessions[targetRel]);
+      tabsStore.openDoc(targetRel); // 切/跳转到编辑 tab（已有则激活既有标签）
+      if (!hasSession) {
+        await openDocument(targetRel);
+      }
     })();
   };
 
@@ -231,6 +244,7 @@ export function FileTree() {
     }
     const rel = (dirPath ? `${dirPath}/${fileName}` : fileName).trim();
     if (!rel) return;
+    setNotice(null);
     try {
       if (format === "folder") {
         await createFolder(rel);
@@ -247,23 +261,15 @@ export function FileTree() {
       else await openDocument(created);
     } catch (e) {
       const err = e as { code?: string; message?: string };
-      window.alert(`新建失败：${err?.message ?? String(e)}`);
+      setNotice({ kind: "error", text: `新建失败：${err?.message ?? String(e)}` });
     }
     closeOverlays();
   };
 
   // 重命名：ws.rename_doc → 刷新；若重命名的是当前打开文档则重开新路径。
-  // WS-RESOURCE-WRITE-GUARD-01（F3）：源路径存在 dirty 会话时先提示（未保存编辑将丢失）；后端另有硬阻断。
-  const submitRename = async (from: string, name: string) => {
-    const to = name.trim();
-    if (!to || to === from) return closeOverlays();
-    const dirtyPaths = dirtyDocTabsUnder(from);
-    if (
-      dirtyPaths.length &&
-      !window.confirm(`「${from}」有未保存修改的会话：${dirtyPaths.join("、")}。重命名将丢失这些未保存修改，仍继续？`)
-    ) {
-      return;
-    }
+  // WS-RESOURCE-WRITE-GUARD-01（F3）：源路径存在 dirty 会话时走内联确认；后端另有硬阻断。
+  const executeRename = async (from: string, to: string) => {
+    setNotice(null);
     try {
       const renamed = await renameDoc(from, to);
       await loadDocs();
@@ -273,21 +279,37 @@ export function FileTree() {
       }
     } catch (e) {
       const err = e as { code?: string; message?: string };
-      window.alert(`重命名失败：${err?.message ?? String(e)}`);
+      setNotice({ kind: "error", text: `重命名失败：${err?.message ?? String(e)}` });
     }
-    closeOverlays();
   };
 
-  // 导出：prv.export → 刷新文件树 + 提示落点。
+  const submitRename = async (from: string, name: string) => {
+    const to = name.trim();
+    if (!to || to === from) return closeOverlays();
+    const dirtyPaths = dirtyDocTabsUnder(from);
+    closeOverlays();
+    if (dirtyPaths.length) {
+      setPendingConfirm({
+        message: `「${from}」有未保存修改的会话：${dirtyPaths.join("、")}。重命名将丢失这些未保存修改，仍继续？`,
+        confirmLabel: "确认重命名",
+        onConfirm: () => executeRename(from, to),
+      });
+      return;
+    }
+    await executeRename(from, to);
+  };
+
+  // 导出：prv.export → 刷新文件树 + 内联状态告知落点。
   const doExport = async (path: string, format: "pdf" | "docx" | "md") => {
     setMenu(null);
+    setNotice(null);
     try {
       const dest = await exportDoc(path, format);
       await loadDocs();
-      window.alert(`已导出：${dest}`);
+      setNotice({ kind: "info", text: `已导出：${dest}` });
     } catch (e) {
       const err = e as { code?: string; message?: string };
-      window.alert(`导出失败：${err?.message ?? String(e)}`);
+      setNotice({ kind: "error", text: `导出失败：${err?.message ?? String(e)}` });
     }
   };
 
@@ -299,37 +321,38 @@ export function FileTree() {
     return [];
   };
 
-  // 删除：确认 → ws.delete_doc → 刷新；若删的是当前打开文档则清空编辑器。
+  // 删除：内联确认 → ws.delete_doc → 刷新；若删的是当前打开文档则清空编辑器。
   // WS-RESOURCE-WRITE-GUARD-01（F3）：删除前提示 dirty 会话（未保存修改将丢失）；删除已记录
   // 可恢复快照（后端写 WorkspaceTimeline），不再表述为"不可撤销"；后端另有 WS_DELETE_DIRTY_TARGET 硬阻断。
-  const doDelete = async (path: string) => {
-    setMenu(null);
-    const dirtyPaths = dirtyDocTabsUnder(path);
-    const message = dirtyPaths.length
-      ? `删除「${path}」？有未保存修改的会话：${dirtyPaths.join("、")}，删除将丢失这些修改（文件快照会保留在时间轴）。`
-      : `删除「${path}」？此操作会记录到工作区时间轴，可从时间轴恢复。`;
-    if (!window.confirm(message)) return;
+  const executeDeleteDoc = async (path: string) => {
+    setNotice(null);
     try {
       await deleteDoc(path);
       if (edStore.getSnapshot().openPath === path) edStore.reset();
       await loadDocs();
     } catch (e) {
       const err = e as { code?: string; message?: string };
-      window.alert(`删除失败：${err?.message ?? String(e)}`);
+      setNotice({ kind: "error", text: `删除失败：${err?.message ?? String(e)}` });
     }
   };
 
-  // 删除目录（WS-DIR-DELETE-01，两级）：空目录直接删（mode=empty，无需确认）；非空目录确认后递归删。
-  // 空判断基于 docs 投影（无 dir/ 前缀条目）；删除后精确关闭被删目录下的标签与编辑器会话（不误伤其他目录未保存编辑）。
-  // WS-RESOURCE-WRITE-GUARD-01（F3）：删除前提示目录下 dirty 会话（未保存修改将丢失）；快照保留在时间轴。
-  const doDeleteFolder = async (path: string) => {
+  const doDelete = (path: string) => {
     setMenu(null);
-    const isEmpty = !docs.some((d) => d.relPath.startsWith(`${path}/`));
     const dirtyPaths = dirtyDocTabsUnder(path);
     const message = dirtyPaths.length
-      ? `将删除文件夹「${path}」及其中所有内容？有未保存修改的会话：${dirtyPaths.join("、")}，删除将丢失这些修改（快照保留在时间轴）。`
-      : `将删除文件夹「${path}」及其中所有内容？此操作会记录到工作区时间轴，可从时间轴恢复。`;
-    if ((!isEmpty || dirtyPaths.length) && !window.confirm(message)) return;
+      ? `删除「${path}」？有未保存修改的会话：${dirtyPaths.join("、")}，删除将丢失这些修改（文件快照会保留在时间轴）。`
+      : `删除「${path}」？此操作会记录到工作区时间轴，可从时间轴恢复。`;
+    setPendingConfirm({
+      message,
+      confirmLabel: "确认删除",
+      onConfirm: () => executeDeleteDoc(path),
+    });
+  };
+
+  // 删除目录（WS-DIR-DELETE-01，两级）：空目录且无脏会话时直接删（mode=empty，无需确认）；非空或有脏会话走内联确认。
+  // 空判断基于 docs 投影（无 dir/ 前缀条目）；删除后精确关闭被删目录下的标签与编辑器会话（不误伤其他目录未保存编辑）。
+  const executeDeleteFolder = async (path: string, isEmpty: boolean) => {
+    setNotice(null);
     try {
       await deleteFolder(path, isEmpty ? "empty" : "recursive");
       const prefix = `${path}/`;
@@ -340,8 +363,26 @@ export function FileTree() {
       await loadDocs();
     } catch (e) {
       const err = e as { code?: string; message?: string };
-      window.alert(`删除失败：${err?.message ?? String(e)}`);
+      setNotice({ kind: "error", text: `删除失败：${err?.message ?? String(e)}` });
     }
+  };
+
+  const doDeleteFolder = async (path: string) => {
+    setMenu(null);
+    const isEmpty = !docs.some((d) => d.relPath.startsWith(`${path}/`));
+    const dirtyPaths = dirtyDocTabsUnder(path);
+    if (isEmpty && !dirtyPaths.length) {
+      await executeDeleteFolder(path, true);
+      return;
+    }
+    const message = dirtyPaths.length
+      ? `将删除文件夹「${path}」及其中所有内容？有未保存修改的会话：${dirtyPaths.join("、")}，删除将丢失这些修改（快照保留在时间轴）。`
+      : `将删除文件夹「${path}」及其中所有内容？此操作会记录到工作区时间轴，可从时间轴恢复。`;
+    setPendingConfirm({
+      message,
+      confirmLabel: "确认删除",
+      onConfirm: () => executeDeleteFolder(path, isEmpty),
+    });
   };
 
   // 复制路径（CTX-MENU-01）：写剪贴板在用户手势内可用；失败静默（便利功能不阻断）。
@@ -561,6 +602,7 @@ export function FileTree() {
             onPreviewFile={handlePreviewFile}
             onContextMenu={(path, x, y, kind) => setMenu({ path, x, y, kind })}
             onEditDocx={handleEditDocx}
+            draftPaths={draftPaths}
             stateOverride={stateOverride}
             pendingCount={pendingCount}
             activeDir={activeDir}
@@ -571,12 +613,48 @@ export function FileTree() {
     );
   }
 
+  const confirmBanner = pendingConfirm && (
+    <div className="ftn-confirm" role="alertdialog" aria-label="工作区操作确认">
+      <p className="ftn-confirm-msg">{pendingConfirm.message}</p>
+      <div className="ftn-confirm-actions">
+        <button
+          type="button"
+          className="ftn-confirm-danger"
+          onClick={() => {
+            const action = pendingConfirm.onConfirm;
+            setPendingConfirm(null);
+            void action();
+          }}
+        >
+          {pendingConfirm.confirmLabel}
+        </button>
+        <button type="button" onClick={() => setPendingConfirm(null)}>
+          取消
+        </button>
+      </div>
+    </div>
+  );
+
+  const noticeBanner = notice && (
+    <div
+      className={`ftn-notice${notice.kind === "error" ? " is-error" : ""}`}
+      role={notice.kind === "error" ? "alert" : "status"}
+    >
+      <span>{notice.text}</span>
+      <button type="button" className="ghost" aria-label="关闭提示" onClick={() => setNotice(null)}>
+        ×
+      </button>
+    </div>
+  );
+
   return (
     <>
       <div className="ftn-top">
         {header}
         {searchBox}
         {inputRow}
+        {confirmBanner}
+        {noticeBanner}
       </div>
       {body}
       {contextMenu}

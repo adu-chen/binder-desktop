@@ -135,6 +135,9 @@ pub struct OpenDocSnapshot {
     /// 必须和同次 sessionVersion/contentHash 捕获。
     #[serde(default)]
     pub image_snapshots: Vec<serde_json::Value>,
+    /// BDocx 会话关联的页面设置（仅会话持久化/恢复路径消费，不改变 LogicalState 块语义）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_setup: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -555,8 +558,8 @@ pub fn read_editable_snapshot(
             active_format.map(str::to_string),
         )
     } else if is_docx_rel_path(rel_path) {
-        // AG-DOCX-RO-01：原生 docx 也复用 DOC 转换链只读读取（pandoc 只读源文件、写临时 work_dir），
-        // 与 b-docx 转换同链路，不新增解析器；源文件不变。原生 docx 标记 doc_convert_readonly 且
+        // AG-DOCX-RO-01：原生 docx 也复用纯 Rust DOC 编辑链只读读取（源文件不变），
+        // 与 BDocx 转换同链路，不新增外部解析器。原生 docx 标记 doc_convert_readonly 且
         // editable_kind 覆盖为 "html"（≠bdocx）→ 不注入 BDocx 编辑能力声明、无 replace_node → 结构性只读。
         let is_native_docx = !crate::workspace::listing::is_bdocx(root, rel_path);
         let bytes = std::fs::read(abs).map_err(|e| {
@@ -568,9 +571,7 @@ pub fn read_editable_snapshot(
             )
         })?;
         let baseline = crate::workspace::save::content_hash(&bytes);
-        let work_dir = std::env::temp_dir()
-            .join("binder_ag_snapshot")
-            .join(format!("{baseline:x}"));
+        let work_dir = crate::doc::runtime_sub_dir("ag-snapshot").join(format!("{baseline:x}"));
         (
             crate::doc::edit_chain::docx_to_html(abs, &work_dir)?,
             if is_native_docx {
@@ -1220,38 +1221,36 @@ mod tests {
     }
 
     // covers: BR-DOC-DATA-002, X-FORBID-004
-    // AG-DOCX-RO-01：原生 .docx（非 b-docx）可只读读取——复用 DOC 转换链，
+    // AG-DOCX-RO-01：原生 .docx（非 BDocx）可只读读取——复用纯 Rust DOC 转换链，
     // editable_kind≠"bdocx"、source=doc_convert_readonly、capabilities=[]（无 replace_node）。
     #[test]
     fn native_docx_reads_as_readonly_projection_without_bdocx_capabilities() {
         use crate::doc::edit_chain::html_to_docx;
-        if crate::doc::pandoc_runtime::pandoc_available() {
-            let root = std::env::temp_dir().join(format!("ag-native-docx-{}", std::process::id()));
-            let _ = std::fs::create_dir_all(&root);
-            let docx_bytes =
-                html_to_docx("<h1>第二章</h1><p>正文内容</p>", None).expect("生成测试 docx");
-            std::fs::write(root.join("原版.docx"), &docx_bytes).expect("写入原生 docx");
+        let root = std::env::temp_dir().join(format!("ag-native-docx-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let docx_bytes =
+            html_to_docx("<h1>第二章</h1><p>正文内容</p>", None).expect("生成测试 docx");
+        std::fs::write(root.join("原版.docx"), &docx_bytes).expect("写入原生 docx");
 
-            let snapshot =
-                read_editable_snapshot(&root, "原版.docx", &root.join("原版.docx"), None, None)
-                    .expect("原生 docx 应可只读读取");
-            assert_ne!(snapshot.editable_kind, "bdocx");
-            assert_eq!(snapshot.source, "doc_convert_readonly");
-            assert_eq!(snapshot.content_format, "html");
-            // 只读投影：所有块无 replace_node 能力。
-            assert!(
-                snapshot
-                    .blocks
-                    .iter()
-                    .all(|b| !b.capabilities.contains(&"replace_node".to_string())),
-                "原生 docx 只读投影不得暴露 replace_node"
-            );
-            assert!(
-                snapshot.blocks.iter().any(|b| b.text.contains("第二章")),
-                "转换内容应包含正文"
-            );
-            let _ = std::fs::remove_dir_all(root);
-        }
+        let snapshot =
+            read_editable_snapshot(&root, "原版.docx", &root.join("原版.docx"), None, None)
+                .expect("原生 docx 应可只读读取");
+        assert_ne!(snapshot.editable_kind, "bdocx");
+        assert_eq!(snapshot.source, "doc_convert_readonly");
+        assert_eq!(snapshot.content_format, "html");
+        // 只读投影：所有块无 replace_node 能力。
+        assert!(
+            snapshot
+                .blocks
+                .iter()
+                .all(|b| !b.capabilities.contains(&"replace_node".to_string())),
+            "原生 docx 只读投影不得暴露 replace_node"
+        );
+        assert!(
+            snapshot.blocks.iter().any(|b| b.text.contains("第二章")),
+            "转换内容应包含正文"
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1288,6 +1287,7 @@ mod tests {
                 block_snapshots: Vec::new(),
                 table_snapshots: Vec::new(),
                 image_snapshots: Vec::new(),
+                page_setup: None,
             }],
         )
         .unwrap();
@@ -1342,6 +1342,7 @@ mod tests {
                 ],
                 table_snapshots: Vec::new(),
                 image_snapshots: Vec::new(),
+                page_setup: None,
             }],
         )
         .unwrap();
@@ -1382,6 +1383,7 @@ mod tests {
                 block_snapshots: Vec::new(),
                 table_snapshots: Vec::new(),
                 image_snapshots: Vec::new(),
+                page_setup: None,
             }],
         )
         .unwrap();

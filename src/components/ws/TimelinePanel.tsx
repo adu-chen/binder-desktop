@@ -15,6 +15,8 @@ export function TimelinePanel() {
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [selected, setSelected] = useState<string | null>(null);
   const [preview, setPreview] = useState<string>("");
+  const [confirmRestoreNode, setConfirmRestoreNode] = useState<TimelineEntryDto | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setStatus("loading");
@@ -46,6 +48,8 @@ export function TimelinePanel() {
 
   const select = async (entryId: string) => {
     setSelected(entryId);
+    setConfirmRestoreNode(null);
+    setRestoreError(null);
     try {
       setPreview(await previewNode(entryId));
     } catch (e) {
@@ -54,8 +58,9 @@ export function TimelinePanel() {
     }
   };
 
-  const restore = async (node: TimelineEntryDto) => {
-    if (node.entry_kind === "document" && !window.confirm("还原到此版本？当前内容将被该版本覆盖（会记录一个新的时间轴节点，历史不丢失）。")) return;
+  const executeRestore = async (node: TimelineEntryDto) => {
+    setRestoreError(null);
+    setConfirmRestoreNode(null);
     try {
       const result = await restoreNode(
         node.entry_id,
@@ -76,8 +81,17 @@ export function TimelinePanel() {
       await load();
     } catch (e) {
       const err = e as { message?: string };
-      window.alert(`还原失败：${err?.message ?? e}`);
+      setRestoreError(`还原失败：${err?.message ?? e}`);
     }
+  };
+
+  const requestRestore = (node: TimelineEntryDto) => {
+    setRestoreError(null);
+    if (node.entry_kind === "document") {
+      setConfirmRestoreNode(node);
+      return;
+    }
+    void executeRestore(node);
   };
 
   return (
@@ -111,7 +125,7 @@ export function TimelinePanel() {
               disabled={nodes.find((node) => node.entry_id === selected)?.recoverable === false}
               onClick={() => {
                 const node = nodes.find((candidate) => candidate.entry_id === selected);
-                if (node) void restore(node);
+                if (node) requestRestore(node);
               }}
             >
               {nodes.find((node) => node.entry_id === selected)?.entry_kind === "workspace_operation"
@@ -119,6 +133,33 @@ export function TimelinePanel() {
                 : "还原此版本"}
             </button>
           </div>
+          {confirmRestoreNode?.entry_id === selected && (
+            <div className="ftn-confirm" role="alertdialog" aria-label="确认还原历史版本">
+              <p className="ftn-confirm-msg">
+                还原到此版本？当前内容将被该版本覆盖（会记录一个新的时间轴节点，历史不丢失）。
+              </p>
+              <div className="ftn-confirm-actions">
+                <button
+                  type="button"
+                  className="ftn-confirm-danger"
+                  onClick={() => void executeRestore(confirmRestoreNode)}
+                >
+                  确认还原
+                </button>
+                <button type="button" onClick={() => setConfirmRestoreNode(null)}>
+                  取消
+                </button>
+              </div>
+            </div>
+          )}
+          {restoreError && (
+            <div className="ftn-notice is-error" role="alert">
+              <span>{restoreError}</span>
+              <button type="button" className="ghost" aria-label="关闭提示" onClick={() => setRestoreError(null)}>
+                ×
+              </button>
+            </div>
+          )}
           <pre className="tl-preview-body">{preview}</pre>
         </div>
       )}

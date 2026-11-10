@@ -1246,7 +1246,7 @@ fn common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "search_text",
-                "description": "在当前工作区内按关键词搜索文档内容，返回命中的文件、block_id/block_index 与片段。已知标题或占位句时用此工具定位块，再以 read_doc(blocks) 读取完整节点；无需遍历 list_blocks。b-docx 会按 DOC 编辑模型转 HTML 后搜索块文本。",
+                "description": "在当前工作区内按关键词搜索文档内容，返回命中的文件、block_id/block_index 与片段。已知标题或占位句时用此工具定位块，再以 read_doc(blocks) 读取完整节点；无需遍历 list_blocks。BDocx 会按 DOC 编辑模型转 HTML 后搜索块文本。",
                 "parameters": {
                     "type": "object",
                     "properties": { "query": { "type": "string", "description": "搜索关键词" } },

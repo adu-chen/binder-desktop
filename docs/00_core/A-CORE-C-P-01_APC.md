@@ -14,8 +14,8 @@
 
 ## §1 项目身份
 
-Binder 是一款 AI 原生的桌面写作应用（AI writing），目标商业化上线运营，采用 Open Core
-商业模式（当前不开源）。首发 macOS，经官网门户以 DMG 分发，不走 Mac App Store。
+Binder 是一款 AI 原生的桌面写作应用（AI writing），目标商业化上线运营，定位私有闭源
+商业软件（当前不开源，开源版本与开源策略暂搁置）。首发 macOS，经官网门户以 DMG 分发，不走 Mac App Store。
 
 - 形态：Tauri 2 + React + TypeScript（前端）+ Rust（后端）桌面客户端。
 - 本地优先：用户内容（文档、记忆、模板、聊天历史、知识库、引用）全部本地存储；
@@ -83,8 +83,8 @@ ADUS 仅由 `npm run governance:generate` 生成，禁止人工编辑自动生�
 | DE   | Diff Edit（2026-07-04 定名，无中文名；旧称「对话编辑」退役）：diff 生成、审阅、接受/拒绝/过期终态 |
 | AG   | 代理（Agent）：代理编辑面板（编辑/构建双模式）回合基建、工具调用回合、辅助续写与局部修改 |
 | CBT  | 构建（Build，旧称 Chat Build 弃用）：项目蓝图与多文件文档项目构建、构建中断、构建移交/回落 |
-| DOC  | DOCX/Pandoc 转换 |
-| PRV  | 预览与输出：Excel/PPT 预览、音视频预览 + 打印/导出 |
+| DOC  | 纯 Rust 原生 OOXML 转换引擎（编辑链解析与回写、md/txt↔docx 导出、引用提取） |
+| PRV  | 预览与输出：原生 `.docx`/PPTX（`packages/genoffice`）、Excel/PDF/音视频只读预览（零 LibreOffice）+ 打印/纯 Rust 导出 |
 | REF  | 引用（@mention）解析与注入 |
 | AST  | 记忆协同（本地） |
 | KB   | 知识库（本地） |
@@ -268,3 +268,5 @@ APC 被新版取代时旧版改为 X。治理成熟度只能由人类推进。
 | 2026-06-09 | v1.0 | bootstrap 初版，经多轮人类确认落地（商业 Open Core / 桌面客户端主体 + 云契约 / 六级门禁 / 状态机驱动 / 上线节奏） |
 | 2026-06-09 | v1.1 | 人类确认 v1 范围：纳入文档级时间轴/历史回溯（WS）与音视频预览（PRV），确认 Excel/PPT 仅预览不编辑；同步 §1 范围与"明确不做"、§4.1 WS/PRV 模块职责 |
 | 2026-07-04 | v1.2 | 术语沿革澄清回写（人类三轮陈述+裁决，module_code 均不变）：§4.1 AG=「代理（Agent）」（代理编辑面板双模式）、DE=「Diff Edit」（无中文名，旧称「对话编辑」退役为 TERM-AG-008 禁用别名）、CBT=「构建（Build）」（弃 Chat Build）；§1/§6/§10 措辞同步（chat-agent→代理编辑/代理回合，Chat↔Build 接管→构建移交/回落） |
+| 2026-11-09 | v1.7 | `DOCX-NATIVE-ALIGNMENT-01` 人类授权同步：§4.1 `DOC` 职责由「DOCX/Pandoc 转换」更新为「纯 Rust 原生 OOXML 转换引擎（编辑链解析与回写、md/txt↔docx 导出、引用提取）」，彻底退出 Pandoc / FontPlan / LibreOffice 路线。 |
+| 2026-11-10 | v1.8 | `DOCX-NATIVE-ALIGNMENT-01` 人类 Turn 10 A2 授权同步：§1 明确产品定位为私有闭源商业软件（暂搁置开源策略与开源版本）；§4.1 `PRV` 职责细化为原生 `.docx`/PPTX（`packages/genoffice`）、Excel/PDF/音视频只读预览（零 LibreOffice）与纯 Rust 导出。 |

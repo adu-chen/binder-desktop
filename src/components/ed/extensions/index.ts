@@ -29,6 +29,10 @@ import { PaginationExtension } from "./Pagination";
 import { FontSize } from "./FontSize";
 import { TableCellShading } from "./TableCellShading";
 import { ImageIdExtension } from "./ImageIdExtension";
+import { Callout } from "./Callout";
+import { CoverPage } from "./CoverPage";
+import { TocBlock } from "./TocBlock";
+import { MathNode } from "./MathNode";
 
 const tableResizeAffordanceKey = new PluginKey("binderTableResizeAffordance");
 
@@ -161,13 +165,70 @@ const TableResizeAffordance = Extension.create({
   },
 });
 
+function parseTableCellColwidth(element: Element): number[] | null {
+  const raw = element.getAttribute("colwidth");
+  if (raw) {
+    const parsed = raw
+      .split(",")
+      .map((w) => Number.parseInt(w.trim(), 10))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (parsed.length > 0) return parsed;
+  }
+  const table = element.closest("table");
+  const row = element.parentElement;
+  if (!table || !row) return null;
+  const cols = table.querySelectorAll("colgroup > col");
+  if (!cols.length) return null;
+  let colIdx = 0;
+  for (const sibling of Array.from(row.children)) {
+    if (sibling === element) break;
+    const cs = Number.parseInt(sibling.getAttribute("colspan") || "1", 10);
+    colIdx += Number.isFinite(cs) && cs > 0 ? cs : 1;
+  }
+  const colspan = Number.parseInt(element.getAttribute("colspan") || "1", 10);
+  const span = Number.isFinite(colspan) && colspan > 0 ? colspan : 1;
+  const widths: number[] = [];
+  for (let i = 0; i < span; i += 1) {
+    const colEl = cols[colIdx + i] as HTMLElement | undefined;
+    if (!colEl) break;
+    const cssWidth = colEl.style?.width || colEl.getAttribute("width") || "";
+    const px = Number.parseInt(cssWidth, 10);
+    if (Number.isFinite(px) && px > 0) widths.push(px);
+  }
+  return widths.length === span ? widths : null;
+}
+
+const BinderTableCell = TableCell.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      colwidth: {
+        default: null,
+        parseHTML: (element) => parseTableCellColwidth(element),
+      },
+    };
+  },
+});
+
+const BinderTableHeader = TableHeader.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      colwidth: {
+        default: null,
+        parseHTML: (element) => parseTableCellColwidth(element),
+      },
+    };
+  },
+});
+
 /**
  * ED 编辑器扩展注册入口（PI-FE-05）。统一组装 TipTap 扩展集，固定初始化顺序。
  *
- * docx 编辑链（A-DOC-I-P-01 §2）：docx → HTML（docx+styles + preserve-styles.lua）的样式子集需对应扩展
- * 解析为富文本「成熟文本块」，否则内联 style/颜色/字号/表格在编辑器显示为生标记。三级子集 ↔ 扩展：
+ * docx 编辑链（A-DOC-M-T-01）：由纯 Rust OOXML 引擎（native_docx）解析/写回样式子集与结构节点，
+ * 编辑器提供对称扩展：
  *  - 必需子集（往返保真）：标题/段落对齐(TextAlign)/粗斜下划线(StarterKit+Underline)/有序无序列表(StarterKit)
- *    /基础表格(Table*)/嵌入图片(Image)；
+ *    /基础表格(Table*)/嵌入图片(Image)/分页符(HorizontalRule data-page-break)/Callout/CoverPage/TocBlock/MathNode；
  *  - 部分支持（保留并明示）：文本颜色(TextStyle+Color)/字体(FontFamily)/字号(FontSize)；
  *  - 增强：高亮/上下标(Highlight/Sub/Superscript)。
  */
@@ -181,6 +242,10 @@ export function buildEditorExtensions(): Extensions {
     Markdown.configure({ indentation: { style: "space", size: 2 }, markedOptions: { gfm: true } }),
     TaskList,
     TaskItem.configure({ nested: true }),
+    Callout,
+    CoverPage,
+    TocBlock,
+    MathNode,
     // 图片（docx 嵌入图，允许 base64/inline）；PI-ED-08：拖拽调宽 + inline/block 嵌入切换（NodeView）。
     ResizableImage.configure({ inline: true, allowBase64: true, HTMLAttributes: { class: "editor-image" } }),
     // ImageOperation 会话锚；宽度、顺序与对齐变化只更新 fingerprint，不改变 imageId。
@@ -224,8 +289,8 @@ export function buildEditorExtensions(): Extensions {
     // 列宽只支持直接拖拽：放大热区以保证可发现性；数值输入、均分列和行高不在本期范围。
     Table.configure({ resizable: true, handleWidth: 8, lastColumnResizable: true }),
     TableRow,
-    TableHeader,
-    TableCell,
+    BinderTableHeader,
+    BinderTableCell,
     // TableCellShading：td/th 的不透明纯色属性，供人工操作、TableOperation 与 DOCX w:shd 往返共用。
     TableCellShading,
     // 常驻列边界 widget：仅在选中表格时显示，以兼容 WebKit 的鼠标事件链写入 colwidth。

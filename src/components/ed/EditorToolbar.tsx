@@ -1,13 +1,17 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { ZOOM, formatZoom } from "./zoom";
 import {
   MARGIN_PRESETS,
+  marginPresetFromMm,
+  marginPresetToMm,
+  paperKindFromPageSetup,
   type EdViewPrefs,
   type MarginPreset,
   type PaperKind,
   type PaperOrientation,
 } from "../../store/edViewPrefsStore";
+import type { PageSetupMeta } from "../../services/docService";
 import type { EditFormat } from "../../store/edStore";
 import { triggerActiveSave } from "../../services/edLocate";
 import { TbBtn, Sep, ToolbarMenu } from "./edToolbarParts";
@@ -65,7 +69,6 @@ const COMMON_FONT_FAMILIES = [
   "Times New Roman",
   "Courier New",
   "等线",
-  "等线 Light",
   "微软雅黑",
   "宋体",
   "黑体",
@@ -85,8 +88,12 @@ interface FormatBrushSnapshot {
   fontFamily?: string;
   textAlign?: string;
   lineHeight?: string | null;
+  marginTop?: string | null;
+  marginBottom?: string | null;
   textIndent?: string | null;
+  marginLeft?: string | null;
   backgroundColor?: string | null;
+  borderBottom?: string | null;
 }
 
 /**
@@ -156,9 +163,14 @@ export function EditorToolbar({
   orientation,
   onPaperChange,
   onOrientationChange,
+  pageSetup,
+  onUpdatePageSetup,
   viewPrefs,
   onUpdateViewPrefs,
   localImageDropOnly = false,
+  workspaceImages = [],
+  onInsertWorkspaceImage,
+  onPickLocalImageFile,
   editFormat,
   sourceView,
   onToggleSourceView,
@@ -177,9 +189,14 @@ export function EditorToolbar({
   orientation?: PaperOrientation;
   onPaperChange?: (paper: PaperKind) => void;
   onOrientationChange?: (orientation: PaperOrientation) => void;
+  pageSetup?: PageSetupMeta | null;
+  onUpdatePageSetup?: (patch: Partial<PageSetupMeta>) => void;
   viewPrefs?: EdViewPrefs;
   onUpdateViewPrefs?: (patch: Partial<EdViewPrefs>) => void;
   localImageDropOnly?: boolean;
+  workspaceImages?: string[];
+  onInsertWorkspaceImage?: (relPath: string) => void;
+  onPickLocalImageFile?: (file: File) => void;
   editFormat?: EditFormat;
   sourceView?: boolean;
   onToggleSourceView?: () => void;
@@ -202,6 +219,12 @@ export function EditorToolbar({
   const [exportMessage, setExportMessage] = useState("");
   const [formatBrush, setFormatBrush] = useState<FormatBrushSnapshot | null>(null);
   const [ribbonSectionFilter, setRibbonSectionFilter] = useState<"all" | "home" | "insert" | "design" | "view">("all");
+  const [formulaLatex, setFormulaLatex] = useState("E = mc^2");
+  const [formulaDisplay, setFormulaDisplay] = useState<"inline" | "block">("inline");
+  const [showWorkspaceImagePicker, setShowWorkspaceImagePicker] = useState(false);
+  const [linkDraft, setLinkDraft] = useState<{ open: boolean; value: string; error?: string }>({ open: false, value: "" });
+  const [imageUrlDraft, setImageUrlDraft] = useState<{ open: boolean; value: string; error?: string }>({ open: false, value: "" });
+  const localImageInputRef = useRef<HTMLInputElement>(null);
   // 本地字体库（ED-FONT-LOCAL-LIBRARY-01）：懒加载 + 可用性过滤；失败回退常用子集，不阻塞编辑。
   const [localFamilies, setLocalFamilies] = useState<string[] | null>(null);
   useEffect(() => {
@@ -230,10 +253,11 @@ export function EditorToolbar({
     };
   }, [editor]);
 
-  // 格式刷一次性自动应用：当用户激活格式刷并完成下次选区变化时，将捕获的内联与段落格式应用到目标选区。
+  // 格式刷一次性自动应用：当用户激活格式刷并完成下次选区变化时，将捕获的内联与当前块级（段落/标题）格式应用到目标选区。
   useEffect(() => {
     if (!editor || !formatBrush) return;
     const onSelectionUpdate = () => {
+      const targetBlockType = editor.isActive("heading") ? "heading" : "paragraph";
       let c = editor.chain().focus().unsetAllMarks();
       if (formatBrush.bold) c = c.setBold();
       if (formatBrush.italic) c = c.setItalic();
@@ -244,10 +268,14 @@ export function EditorToolbar({
       if (formatBrush.fontSize) c = c.setFontSize(formatBrush.fontSize);
       if (formatBrush.fontFamily) c = c.setFontFamily(formatBrush.fontFamily);
       if (formatBrush.textAlign) c = c.setTextAlign(formatBrush.textAlign);
-      c.updateAttributes("paragraph", {
+      c.updateAttributes(targetBlockType, {
         lineHeight: formatBrush.lineHeight ?? null,
+        marginTop: formatBrush.marginTop ?? null,
+        marginBottom: formatBrush.marginBottom ?? null,
         textIndent: formatBrush.textIndent ?? null,
+        marginLeft: formatBrush.marginLeft ?? null,
         backgroundColor: formatBrush.backgroundColor ?? null,
+        borderBottom: formatBrush.borderBottom ?? null,
       }).run();
       setFormatBrush(null);
     };
@@ -331,7 +359,15 @@ export function EditorToolbar({
     : documentMatches(editor, findQuery);
   const rawSize = (editor.getAttributes("textStyle").fontSize as string | undefined) ?? "";
   const currentSize = rawSize ? String(parseFloat(rawSize)) : "";
-  const currentFontFamily = (editor.getAttributes("textStyle").fontFamily as string | undefined) ?? "";
+  const rawFontFamily = (editor.getAttributes("textStyle").fontFamily as string | undefined) ?? "";
+  const primaryFontToken = (rawFontFamily.split(",")[0] ?? "")
+    .trim()
+    .replace(/^(['"])(.*)\1$/, "$2")
+    .replace(/\\(['"])/g, "$1")
+    .trim();
+  const currentFontFamily =
+    fontOptions.find((o) => o.name === primaryFontToken || o.name.toLowerCase() === primaryFontToken.toLowerCase())?.name ??
+    primaryFontToken;
   const activeHeading = [1, 2, 3, 4, 5, 6].find((level) => editor.isActive("heading", { level }));
   const paraAttrs = editor.getAttributes(activeHeading ? "heading" : "paragraph") as Record<string, unknown>;
   const activeStyleRole = (paraAttrs?.docxStyleRole as string | undefined) ?? "";
@@ -373,7 +409,7 @@ export function EditorToolbar({
           docxStyleRole: "title",
           styleColor: null,
           styleFontSize: "28pt",
-          styleFontFamily: "等线 Light",
+          styleFontFamily: null,
         })
         .run();
       return;
@@ -397,20 +433,37 @@ export function EditorToolbar({
       return;
     }
     if (value === "callout") {
-      chain()
-        .setParagraph()
-        .updateAttributes("paragraph", {
-          backgroundColor: "#EFF6FF",
-          borderBottom: "2px solid #0284C7",
-          marginTop: "6pt",
-          marginBottom: "6pt",
-        })
-        .run();
+      const ch = chain() as unknown as Record<string, ((...args: unknown[]) => unknown) | undefined>;
+      if (typeof ch.toggleWrap === "function") {
+        (ch.toggleWrap("callout", { borderColor: "#2563EB", bgColor: "#EFF6FF" }) as { run: () => void }).run();
+      } else {
+        chain().insertContent({
+          type: "callout",
+          attrs: { borderColor: "#2563EB", bgColor: "#EFF6FF" },
+          content: [{ type: "paragraph", content: [{ type: "text", text: "重点提示：在此输入边框底纹框内容…" }] }],
+        }).run();
+      }
       return;
     }
     if (value.startsWith("h")) {
       const level = Number(value.slice(1));
-      chain().toggleHeading({ level: level as never }).run();
+      const turningOff = editor.isActive("heading", { level });
+      const targetType = turningOff ? "paragraph" : "heading";
+      const nextChain = chain().toggleHeading({ level: level as never }) as unknown as {
+        updateAttributes?: (type: string, attrs: Record<string, unknown>) => { run: () => void };
+        run: () => void;
+      };
+      if (typeof nextChain.updateAttributes === "function") {
+        nextChain.updateAttributes(targetType, {
+          docxStyleId: null,
+          docxStyleRole: null,
+          styleColor: null,
+          styleFontSize: null,
+          styleFontFamily: null,
+        }).run();
+      } else {
+        nextChain.run();
+      }
     }
   };
 
@@ -458,8 +511,12 @@ export function EditorToolbar({
       fontFamily: ts.fontFamily,
       textAlign: align,
       lineHeight: (paraAttrs?.lineHeight as string | null) ?? null,
+      marginTop: (paraAttrs?.marginTop as string | null) ?? null,
+      marginBottom: (paraAttrs?.marginBottom as string | null) ?? null,
       textIndent: (paraAttrs?.textIndent as string | null) ?? null,
+      marginLeft: (paraAttrs?.marginLeft as string | null) ?? null,
       backgroundColor: (paraAttrs?.backgroundColor as string | null) ?? null,
+      borderBottom: (paraAttrs?.borderBottom as string | null) ?? null,
     });
   };
 
@@ -478,50 +535,39 @@ export function EditorToolbar({
     editor.commands.focus();
   };
 
+  const hasCoverPage = (() => {
+    let found = false;
+    editor.state?.doc?.descendants?.((node) => {
+      if (node.type?.name === "coverPage") {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  })();
+
   const insertCoverPage = () => {
+    if (hasCoverPage) return;
     const today = new Date().toISOString().slice(0, 10);
     chain()
-      .insertContentAt(0, [
-        {
-          type: "paragraph",
-          attrs: {
-            docxStyleId: "Title",
-            docxStyleRole: "title",
-            styleFontSize: "28pt",
-            styleFontFamily: "等线 Light",
-            textAlign: "center",
-            marginTop: "24pt",
-            marginBottom: "8pt",
-          },
-          content: [{ type: "text", text: "文档标题" }],
+      .insertContentAt(0, {
+        type: "coverPage",
+        attrs: {
+          title: "文档标题",
+          subtitle: "副标题",
+          author: "作者",
+          date: today,
         },
-        {
-          type: "paragraph",
-          attrs: {
-            docxStyleId: "Subtitle",
-            docxStyleRole: "subtitle",
-            styleColor: "#595959",
-            styleFontSize: "15pt",
-            textAlign: "center",
-            marginBottom: "24pt",
-          },
-          content: [{ type: "text", text: `副标题 · ${today}` }],
-        },
-        {
-          type: "paragraph",
-          attrs: {
-            pageBreakBefore: "before",
-          },
-        },
-      ])
+      })
       .run();
   };
 
   const insertPageBreak = () => {
     chain()
       .insertContent({
-        type: "paragraph",
-        attrs: { pageBreakBefore: "before" },
+        type: "horizontalRule",
+        attrs: { dataPageBreak: "1" },
       })
       .run();
   };
@@ -529,49 +575,74 @@ export function EditorToolbar({
   const insertCalloutBox = () => {
     chain()
       .insertContent({
-        type: "paragraph",
+        type: "callout",
         attrs: {
-          backgroundColor: "#EFF6FF",
-          borderBottom: "2px solid #0284C7",
-          marginTop: "6pt",
-          marginBottom: "6pt",
-          marginLeft: "12pt",
-          marginRight: "12pt",
+          borderColor: "#2563EB",
+          bgColor: "#EFF6FF",
         },
-        content: [{ type: "text", text: "💡 重点提示：在此输入高亮文本框内容…" }],
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "重点提示：在此输入边框底纹框内容…" }],
+          },
+        ],
       })
       .run();
   };
 
   const insertTableOfContents = () => {
-    const headings: Array<{ level: number; text: string }> = [];
-    editor.state.doc.descendants((node) => {
-      if (node.type.name === "heading" && node.textContent.trim()) {
-        headings.push({
-          level: Number(node.attrs.level ?? 1),
+    const entries: Array<{ level: number; text: string }> = [];
+    editor.state?.doc?.descendants?.((node) => {
+      if (node.type?.name === "heading" && node.textContent.trim()) {
+        entries.push({
+          level: Math.min(6, Math.max(1, Number(node.attrs?.level ?? 1))),
           text: node.textContent.trim(),
         });
       }
       return true;
     });
-    const items = headings.length > 0
-      ? headings.map((h, i) => `${"　".repeat(Math.max(0, h.level - 1))}${i + 1}. ${h.text}`)
-      : ["1. 第一章 概述", "2. 第二章 核心内容", "3. 第三章 总结与展望"];
     chain()
-      .insertContent([
-        {
-          type: "heading",
-          attrs: { level: 2, textAlign: "center" },
-          content: [{ type: "text", text: "目 录" }],
+      .insertContent({
+        type: "tocBlock",
+        attrs: {
+          tocTitle: "目录",
+          maxLevel: 3,
+          entriesJson: JSON.stringify(entries),
         },
-        ...items.map((line) => ({
-          type: "paragraph",
-          attrs: { backgroundColor: "#F8FAFC", borderBottom: "1px dashed #CBD5E1" },
-          content: [{ type: "text", text: line }],
-        })),
-      ])
+      })
       .run();
   };
+
+  const insertMathFormula = () => {
+    const latex = formulaLatex.trim() || "E = mc^2";
+    chain()
+      .insertContent({
+        type: "math",
+        attrs: {
+          latex,
+          display: formulaDisplay,
+        },
+      })
+      .run();
+  };
+
+  const effectivePaper: PaperKind | undefined = pageSetup
+    ? paperKindFromPageSetup(pageSetup.paperSize)
+    : paper;
+  const effectiveOrientation: PaperOrientation | undefined = pageSetup
+    ? (pageSetup.orientation === "landscape" ? "landscape" : "portrait")
+    : orientation;
+  const effectiveMarginPreset: MarginPreset = pageSetup
+    ? marginPresetFromMm(pageSetup)
+    : (viewPrefs?.marginPreset ?? "normal");
+  const effectiveColumns: 1 | 2 | 3 | 4 = pageSetup
+    ? (Math.max(1, Math.min(4, Math.round(pageSetup.columns || 1))) as 1 | 2 | 3 | 4)
+    : (viewPrefs?.columns ?? 1);
+  const effectivePageColor = pageSetup ? (pageSetup.pageColor ?? "") : (viewPrefs?.pageColor ?? "");
+  const effectiveWatermark = pageSetup ? (pageSetup.watermark ?? "") : (viewPrefs?.watermarkText ?? "");
+  const effectiveHeaderText = pageSetup ? (pageSetup.headerText ?? "") : (viewPrefs?.headerText ?? "");
+  const effectiveFooterText = pageSetup ? (pageSetup.footerText ?? "") : (viewPrefs?.footerText ?? "");
+  const effectiveShowPageNumbers = pageSetup ? Boolean(pageSetup.showPageNumber) : Boolean(viewPrefs?.showPageNumbers);
 
   // 实时字数/段落/表格统计（仅在查看统计面板或状态显示时轻量计算）
   const docStats = (() => {
@@ -603,16 +674,50 @@ export function EditorToolbar({
     };
   })();
 
-  const promptLink = () => {
+  const openLinkPopover = () => {
+    if (linkDraft.open) {
+      setLinkDraft({ open: false, value: "" });
+      return;
+    }
     const previous = (editor.getAttributes("link").href as string | undefined) ?? "";
-    const href = window.prompt("链接地址（留空移除）", previous);
-    if (href === null) return;
-    if (href === "") chain().extendMarkRange("link").unsetLink().run();
-    else chain().extendMarkRange("link").setLink({ href }).run();
+    setImageUrlDraft({ open: false, value: "" });
+    setLinkDraft({ open: true, value: previous });
   };
-  const promptImage = () => {
-    const src = window.prompt("图片地址（URL）");
-    if (src) chain().setImage({ src }).run();
+  const submitLinkDraft = () => {
+    const trimmed = linkDraft.value.trim();
+    if (!trimmed) {
+      chain().extendMarkRange("link").unsetLink().run();
+      setLinkDraft({ open: false, value: "" });
+      return;
+    }
+    if (/^\s*(javascript|vbscript|data):/i.test(trimmed)) {
+      setLinkDraft({ ...linkDraft, error: "不支持 javascript:/data:/vbscript: 协议链接" });
+      return;
+    }
+    chain().extendMarkRange("link").setLink({ href: trimmed }).run();
+    setLinkDraft({ open: false, value: "" });
+  };
+  const openImagePopover = () => {
+    if (localImageDropOnly) return;
+    if (imageUrlDraft.open) {
+      setImageUrlDraft({ open: false, value: "" });
+      return;
+    }
+    setLinkDraft({ open: false, value: "" });
+    setImageUrlDraft({ open: true, value: "" });
+  };
+  const submitImageUrlDraft = () => {
+    const trimmed = imageUrlDraft.value.trim();
+    if (!trimmed) {
+      setImageUrlDraft({ open: false, value: "" });
+      return;
+    }
+    if (/^\s*(javascript|vbscript):/i.test(trimmed)) {
+      setImageUrlDraft({ ...imageUrlDraft, error: "不支持该图片 URL 协议" });
+      return;
+    }
+    chain().setImage({ src: trimmed }).run();
+    setImageUrlDraft({ open: false, value: "" });
   };
   const saveCurrent = async () => {
     if (saveState === "saving") return;
@@ -1088,9 +1193,113 @@ export function EditorToolbar({
 
             {showInsertGroup && (
               <ToolbarMenu label="插入" title="插入内容">
-                {!localImageDropOnly && <TbBtn title="链接" active={editor.isActive("link")} onClick={promptLink}>链接</TbBtn>}
-                {localImageDropOnly && <TbBtn title="超链接" active={editor.isActive("link")} onClick={promptLink}>超链接</TbBtn>}
-                <TbBtn title={localImageDropOnly ? "请将本地 PNG/JPEG 图片拖入文档" : "插入图片"} disabled={localImageDropOnly} onClick={promptImage}>图片</TbBtn>
+                {!localImageDropOnly && <TbBtn title="链接" active={editor.isActive("link") || linkDraft.open} onClick={openLinkPopover}>链接</TbBtn>}
+                {localImageDropOnly && <TbBtn title="超链接" active={editor.isActive("link") || linkDraft.open} onClick={openLinkPopover}>超链接</TbBtn>}
+                <TbBtn title={localImageDropOnly ? "请将本地 PNG/JPEG 图片拖入文档" : "插入图片"} disabled={localImageDropOnly} active={imageUrlDraft.open} onClick={openImagePopover}>图片</TbBtn>
+                {linkDraft.open && (
+                  <form
+                    className="ed-inline-popover-form ed-tb-inline-popover"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      submitLinkDraft();
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      type="text"
+                      aria-label="链接 URL 输入"
+                      placeholder="https://example.com（留空移除）"
+                      value={linkDraft.value}
+                      onChange={(event) => setLinkDraft({ open: true, value: event.target.value })}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          setLinkDraft({ open: false, value: "" });
+                        }
+                      }}
+                    />
+                    <button type="submit">确定</button>
+                    <button type="button" onClick={() => setLinkDraft({ open: false, value: "" })}>取消</button>
+                    {linkDraft.error && <span className="ed-tb-action-state error" role="alert">{linkDraft.error}</span>}
+                  </form>
+                )}
+                {!localImageDropOnly && imageUrlDraft.open && (
+                  <form
+                    className="ed-inline-popover-form ed-tb-inline-popover"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      submitImageUrlDraft();
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      type="text"
+                      aria-label="图片 URL 输入"
+                      placeholder="https://example.com/image.png"
+                      value={imageUrlDraft.value}
+                      onChange={(event) => setImageUrlDraft({ open: true, value: event.target.value })}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          setImageUrlDraft({ open: false, value: "" });
+                        }
+                      }}
+                    />
+                    <button type="submit">插入</button>
+                    <button type="button" onClick={() => setImageUrlDraft({ open: false, value: "" })}>取消</button>
+                    {imageUrlDraft.error && <span className="ed-tb-action-state error" role="alert">{imageUrlDraft.error}</span>}
+                  </form>
+                )}
+                {localImageDropOnly && onInsertWorkspaceImage && (
+                  <TbBtn
+                    title="从工作区选择图片"
+                    active={showWorkspaceImagePicker}
+                    onClick={() => setShowWorkspaceImagePicker((open) => !open)}
+                  >
+                    工作区图片
+                  </TbBtn>
+                )}
+                {localImageDropOnly && onPickLocalImageFile && (
+                  <>
+                    <input
+                      ref={localImageInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      hidden
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) onPickLocalImageFile(file);
+                        event.target.value = "";
+                      }}
+                    />
+                    <TbBtn title="选择本地 PNG/JPEG 图片导入" onClick={() => localImageInputRef.current?.click()}>
+                      导入本地图
+                    </TbBtn>
+                  </>
+                )}
+                {localImageDropOnly && showWorkspaceImagePicker && onInsertWorkspaceImage && (
+                  <div className="ed-tb-image-picker" role="group" aria-label="工作区图片列表">
+                    {workspaceImages.length === 0 ? (
+                      <span className="ed-tb-action-state">工作区暂无 PNG/JPEG 图片</span>
+                    ) : (
+                      workspaceImages.slice(0, 12).map((imgPath) => (
+                        <button
+                          key={imgPath}
+                          type="button"
+                          className="ed-tb-image-item"
+                          title={`插入 ${imgPath}`}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => {
+                            onInsertWorkspaceImage(imgPath);
+                            setShowWorkspaceImagePicker(false);
+                          }}
+                        >
+                          {imgPath}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
                 <TbBtn title="插入表格（3×3）" onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>表格</TbBtn>
                 {!isMarkdown && (
                   <>
@@ -1099,19 +1308,34 @@ export function EditorToolbar({
                     <TbBtn title="插入 5×4 表格" onClick={() => chain().insertTable({ rows: 5, cols: 4, withHeaderRow: true }).run()}>5×4 表</TbBtn>
                     <Sep />
                     <TbBtn title="插入分页符" onClick={insertPageBreak}>分页符</TbBtn>
-                    <TbBtn title="插入封面" onClick={insertCoverPage}>封面页</TbBtn>
-                    <TbBtn title="插入文本框" onClick={insertCalloutBox}>文本框</TbBtn>
+                    <TbBtn title={hasCoverPage ? "文档已含封面页" : "插入封面"} disabled={hasCoverPage} onClick={insertCoverPage}>封面页</TbBtn>
+                    <TbBtn title="插入边框底纹框" onClick={insertCalloutBox}>边框底纹框</TbBtn>
                     <TbBtn title="插入目录" onClick={insertTableOfContents}>生成目录</TbBtn>
                     <TbBtn title="插入当前日期" onClick={() => chain().insertContent(new Date().toISOString().slice(0, 10)).run()}>日期</TbBtn>
-                    <TbBtn
-                      title="插入数学公式"
-                      onClick={() => {
-                        const expr = window.prompt("输入公式或数学表达式", "E = mc²") ?? "E = mc²";
-                        if (expr) chain().insertContent(` ${expr} `).run();
-                      }}
-                    >
-                      公式 ∑
-                    </TbBtn>
+                    <div className="ed-tb-formula-bar" role="group" aria-label="插入公式">
+                      <input
+                        aria-label="LaTeX 公式输入"
+                        className="ed-tb-formula-input"
+                        placeholder="E = mc^2"
+                        value={formulaLatex}
+                        onChange={(event) => setFormulaLatex(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            insertMathFormula();
+                          }
+                        }}
+                      />
+                      <select
+                        aria-label="公式显示方式"
+                        value={formulaDisplay}
+                        onChange={(event) => setFormulaDisplay(event.target.value === "block" ? "block" : "inline")}
+                      >
+                        <option value="inline">行内</option>
+                        <option value="block">独立块</option>
+                      </select>
+                      <TbBtn title="插入数学公式" onClick={insertMathFormula}>公式 ∑</TbBtn>
+                    </div>
                     <div className="ed-tb-symbol-palette" role="group" aria-label="特殊符号">
                       {SPECIAL_SYMBOLS.slice(0, 16).map((sym) => (
                         <button
@@ -1131,92 +1355,148 @@ export function EditorToolbar({
               </ToolbarMenu>
             )}
 
-            {paper !== undefined && (showDesignGroup || showViewGroup) && (
+            {effectivePaper !== undefined && (showDesignGroup || showViewGroup) && (
               <ToolbarMenu label="页面视图" title="页面视图">
-                <label className="ed-tb-field">
-                  <span>纸张</span>
-                  <select value={paper} onChange={(event) => onPaperChange?.(event.target.value as PaperKind)}>
-                    {PAPER_KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
-                  </select>
-                </label>
-                <TbBtn title={orientation === "landscape" ? "切换为竖向视图" : "切换为横向视图"} active={orientation === "landscape"} onClick={() => onOrientationChange?.(orientation === "landscape" ? "portrait" : "landscape")}>
-                  {orientation === "landscape" ? "横向" : "竖向"}
-                </TbBtn>
-                {onUpdateViewPrefs && (
-                  <>
-                    <label className="ed-tb-field">
-                      <span>页边距</span>
-                      <select
-                        aria-label="页边距"
-                        value={viewPrefs?.marginPreset ?? "normal"}
-                        onChange={(event) => onUpdateViewPrefs({ marginPreset: event.target.value as MarginPreset })}
-                      >
-                        {(Object.keys(MARGIN_PRESETS) as MarginPreset[]).map((preset) => (
-                          <option key={preset} value={preset}>{MARGIN_PRESETS[preset].label}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="ed-tb-field">
-                      <span>分栏</span>
-                      <select
-                        aria-label="分栏"
-                        value={viewPrefs?.columns ?? 1}
-                        onChange={(event) => onUpdateViewPrefs({ columns: Number(event.target.value) as 1 | 2 | 3 })}
-                      >
-                        <option value={1}>一栏</option>
-                        <option value={2}>两栏</option>
-                        <option value={3}>三栏</option>
-                      </select>
-                    </label>
-                    <label className="ed-tb-field">
-                      <span>页面背景</span>
-                      <select
-                        aria-label="页面背景"
-                        value={viewPrefs?.pageColor ?? ""}
-                        onChange={(event) => onUpdateViewPrefs({ pageColor: event.target.value })}
-                      >
-                        {PAGE_COLOR_PRESETS.map((p) => (
-                          <option key={p.label} value={p.hex}>{p.label}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="ed-tb-field">
-                      <span>页面水印</span>
-                      <select
-                        aria-label="页面水印"
-                        value={viewPrefs?.watermarkText ?? ""}
-                        onChange={(event) => onUpdateViewPrefs({ watermarkText: event.target.value })}
-                      >
-                        {WATERMARK_PRESETS.map((wm) => (
-                          <option key={wm || "none"} value={wm}>{wm || "无水印"}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="ed-tb-field">
-                      <span>页眉</span>
-                      <input
-                        aria-label="页眉文本"
-                        placeholder="输入页眉…"
-                        value={viewPrefs?.headerText ?? ""}
-                        onChange={(event) => onUpdateViewPrefs({ headerText: event.target.value })}
-                      />
-                    </label>
-                    <label className="ed-tb-field">
-                      <span>页脚</span>
-                      <input
-                        aria-label="页脚文本"
-                        placeholder="输入页脚…"
-                        value={viewPrefs?.footerText ?? ""}
-                        onChange={(event) => onUpdateViewPrefs({ footerText: event.target.value })}
-                      />
-                    </label>
-                    <TbBtn
-                      title="显示页码"
-                      active={Boolean(viewPrefs?.showPageNumbers)}
-                      onClick={() => onUpdateViewPrefs({ showPageNumbers: !viewPrefs?.showPageNumbers })}
+                <div className="ed-tb-subsection" role="group" aria-label="页面设置（写入文档）">
+                  <span className="ed-tb-subsection-label">页面设置（写入文档）</span>
+                  <label className="ed-tb-field">
+                    <span>纸张</span>
+                    <select
+                      value={effectivePaper}
+                      onChange={(event) => {
+                        const next = event.target.value as PaperKind;
+                        onPaperChange?.(next);
+                        onUpdatePageSetup?.({ paperSize: next });
+                      }}
                     >
-                      页码
-                    </TbBtn>
+                      {PAPER_KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+                    </select>
+                  </label>
+                  <TbBtn
+                    title={effectiveOrientation === "landscape" ? "切换为竖向视图" : "切换为横向视图"}
+                    active={effectiveOrientation === "landscape"}
+                    onClick={() => {
+                      const next: PaperOrientation = effectiveOrientation === "landscape" ? "portrait" : "landscape";
+                      onOrientationChange?.(next);
+                      onUpdatePageSetup?.({ orientation: next });
+                    }}
+                  >
+                    {effectiveOrientation === "landscape" ? "横向" : "竖向"}
+                  </TbBtn>
+                  {(onUpdateViewPrefs || onUpdatePageSetup) && (
+                    <>
+                      <label className="ed-tb-field">
+                        <span>页边距</span>
+                        <select
+                          aria-label="页边距"
+                          value={effectiveMarginPreset}
+                          onChange={(event) => {
+                            const preset = event.target.value as MarginPreset;
+                            onUpdateViewPrefs?.({ marginPreset: preset });
+                            if (onUpdatePageSetup) {
+                              const mm = marginPresetToMm(preset);
+                              onUpdatePageSetup({
+                                marginTopMm: mm.top,
+                                marginRightMm: mm.right,
+                                marginBottomMm: mm.bottom,
+                                marginLeftMm: mm.left,
+                              });
+                            }
+                          }}
+                        >
+                          {(Object.keys(MARGIN_PRESETS) as MarginPreset[]).map((preset) => (
+                            <option key={preset} value={preset}>{MARGIN_PRESETS[preset].label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="ed-tb-field">
+                        <span>分栏</span>
+                        <select
+                          aria-label="分栏"
+                          value={effectiveColumns}
+                          onChange={(event) => {
+                            const cols = Math.max(1, Math.min(4, Number(event.target.value) || 1)) as 1 | 2 | 3 | 4;
+                            onUpdateViewPrefs?.({ columns: cols });
+                            onUpdatePageSetup?.({ columns: cols });
+                          }}
+                        >
+                          <option value={1}>一栏</option>
+                          <option value={2}>两栏</option>
+                          <option value={3}>三栏</option>
+                          <option value={4}>四栏</option>
+                        </select>
+                      </label>
+                      <label className="ed-tb-field">
+                        <span>页面背景</span>
+                        <select
+                          aria-label="页面背景"
+                          value={effectivePageColor}
+                          onChange={(event) => {
+                            onUpdateViewPrefs?.({ pageColor: event.target.value });
+                            onUpdatePageSetup?.({ pageColor: event.target.value || null });
+                          }}
+                        >
+                          {PAGE_COLOR_PRESETS.map((p) => (
+                            <option key={p.label} value={p.hex}>{p.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="ed-tb-field">
+                        <span>页面水印</span>
+                        <select
+                          aria-label="页面水印"
+                          value={effectiveWatermark}
+                          onChange={(event) => {
+                            onUpdateViewPrefs?.({ watermarkText: event.target.value });
+                            onUpdatePageSetup?.({ watermark: event.target.value || null });
+                          }}
+                        >
+                          {WATERMARK_PRESETS.map((wm) => (
+                            <option key={wm || "none"} value={wm}>{wm || "无水印"}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="ed-tb-field">
+                        <span>页眉</span>
+                        <input
+                          aria-label="页眉文本"
+                          placeholder="输入页眉…"
+                          value={effectiveHeaderText}
+                          onChange={(event) => {
+                            onUpdateViewPrefs?.({ headerText: event.target.value });
+                            onUpdatePageSetup?.({ headerText: event.target.value || null });
+                          }}
+                        />
+                      </label>
+                      <label className="ed-tb-field">
+                        <span>页脚</span>
+                        <input
+                          aria-label="页脚文本"
+                          placeholder="输入页脚…"
+                          value={effectiveFooterText}
+                          onChange={(event) => {
+                            onUpdateViewPrefs?.({ footerText: event.target.value });
+                            onUpdatePageSetup?.({ footerText: event.target.value || null });
+                          }}
+                        />
+                      </label>
+                      <TbBtn
+                        title="显示页码"
+                        active={effectiveShowPageNumbers}
+                        onClick={() => {
+                          const next = !effectiveShowPageNumbers;
+                          onUpdateViewPrefs?.({ showPageNumbers: next });
+                          onUpdatePageSetup?.({ showPageNumber: next });
+                        }}
+                      >
+                        页码
+                      </TbBtn>
+                    </>
+                  )}
+                </div>
+                {onUpdateViewPrefs && (
+                  <div className="ed-tb-subsection" role="group" aria-label="视图辅助（仅本地）">
+                    <span className="ed-tb-subsection-label">视图辅助（仅本地）</span>
                     <TbBtn
                       title="显示水平标尺"
                       active={Boolean(viewPrefs?.showRuler)}
@@ -1245,7 +1525,7 @@ export function EditorToolbar({
                     >
                       深色纸张
                     </TbBtn>
-                  </>
+                  </div>
                 )}
               </ToolbarMenu>
             )}

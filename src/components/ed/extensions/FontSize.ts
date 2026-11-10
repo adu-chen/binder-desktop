@@ -16,7 +16,7 @@ export function parseFontSize(element: HTMLElement): string | null {
 }
 
 /** 正规化字号值：去除空格、去除 ".0" 后缀、统一 pt 单位格式。
- *  审计修复（2026-07-24）：Pandoc 产出的 "12.0pt" 与手动设置的 "12pt" 应视为同一字号，
+ *  审计修复（2026-07-24）：OOXML / native_docx 解析产出的 "12.0pt" 与手动设置的 "12pt" 应视为同一字号，
  *  否则 sameMark 的 JSON 比较会认为它们是不同的 attrs，阻止 mark 段合并。 */
 function normalizeFontSize(raw: string): string {
   let s = raw.trim().toLowerCase();

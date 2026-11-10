@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -7,7 +7,12 @@ import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableHeader } from "@tiptap/extension-table-header";
 import { TableCell } from "@tiptap/extension-table-cell";
+import { buildEditorExtensions } from "./index";
 import { BlockIdExtension, reconcileBlockIds } from "./BlockIdExtension";
+import { Callout } from "./Callout";
+import { CoverPage } from "./CoverPage";
+import { TocBlock, extractTocEntries } from "./TocBlock";
+import { MathNode } from "./MathNode";
 import { TableIdExtension } from "./TableIdExtension";
 import {
   selectDecorations,
@@ -165,6 +170,182 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     expect(html).toContain('border-bottom: 1px solid rgb(203, 213, 225)');
     editor.destroy();
   });
+
+  it("BlockIdExtension filterTransaction 拦截对 docxProtected=1 节点的直改/删改，放行相邻插入/整篇替换/授权事务，去重时清除保护属性", () => {
+    const editor = new Editor({
+      extensions: [StarterKit, BlockIdExtension],
+      content:
+        '<p data-block-id="b0">前段</p>' +
+        '<p data-block-id="b1" data-docx-index="1" data-docx-protected="1" data-docx-protected-kind="sdt">[复杂对象]</p>' +
+        '<p data-block-id="b2">后段</p>',
+    });
+
+    let protectedFrom = -1;
+    let protectedSize = 0;
+    editor.state.doc.forEach((node, pos) => {
+      if (node.attrs.blockId === "b1") {
+        protectedFrom = pos;
+        protectedSize = node.nodeSize;
+      }
+    });
+    expect(protectedFrom).toBeGreaterThan(0);
+    const protectedTo = protectedFrom + protectedSize;
+
+    // 1. 严格落在受保护节点内部的插入被拦截
+    editor.view.dispatch(editor.state.tr.insertText("擅改", protectedFrom + 2, protectedFrom + 2));
+    expect(editor.state.doc.child(1).textContent).toBe("[复杂对象]");
+
+    // 2. 重叠或删除受保护节点的事务被拦截
+    editor.view.dispatch(editor.state.tr.delete(protectedFrom, protectedTo));
+    expect(editor.state.doc.childCount).toBe(3);
+
+    // 3. 紧邻受保护节点外部（后段内）的插入放行
+    const afterPos = protectedTo + 1;
+    editor.view.dispatch(editor.state.tr.insertText("新", afterPos, afterPos));
+    expect(editor.state.doc.child(2).textContent).toContain("新");
+
+    // 4. 重复 blockId（复制/分裂）在 appendTransaction 去重时清零 docxIndex/docxProtected/docxProtectedKind
+    const dupTr = editor.state.tr.insert(
+      editor.state.doc.content.size,
+      editor.state.schema.nodes.paragraph.create(
+        { blockId: "b1", docxIndex: "1", docxProtected: "1", docxProtectedKind: "sdt" },
+        [editor.state.schema.text("复制受保护段")],
+      ),
+    );
+    dupTr.setMeta("allowProtectedMutation", true);
+    editor.view.dispatch(dupTr);
+    const copyNode = editor.state.doc.child(3);
+    expect(copyNode.textContent).toBe("复制受保护段");
+    expect(copyNode.attrs.blockId).not.toBe("b1");
+    expect(copyNode.attrs.docxIndex).toBeNull();
+    expect(copyNode.attrs.docxProtected).toBeNull();
+    expect(copyNode.attrs.docxProtectedKind).toBeNull();
+    // 原受保护节点保持完整属性
+    expect(editor.state.doc.child(1).attrs).toMatchObject({
+      blockId: "b1",
+      docxIndex: "1",
+      docxProtected: "1",
+      docxProtectedKind: "sdt",
+    });
+
+    // 5. allowProtectedMutation 元数据放行定向维护；setContent 整篇替换放行
+    const authTr = editor.state.tr.insertText("授权", protectedFrom + 1, protectedFrom + 1);
+    authTr.setMeta("allowProtectedMutation", true);
+    editor.view.dispatch(authTr);
+    expect(editor.state.doc.child(1).textContent).toContain("授权");
+
+    editor.commands.setContent('<p data-block-id="b_new">整篇替换后</p>');
+    expect(editor.state.doc.childCount).toBe(1);
+    expect(editor.getText()).toContain("整篇替换后");
+    editor.destroy();
+  });
+
+  it("Callout / CoverPage / TocBlock / MathNode / Pagination HR / Table colgroup 扩展往返与离线 NodeView 交互正常（无原生系统弹窗）", () => {
+    const promptSpy = vi.spyOn(window, "prompt");
+    const element = document.createElement("div");
+    document.body.append(element);
+
+    const editor = new Editor({
+      element,
+      extensions: buildEditorExtensions(),
+      content:
+        '<div data-type="toc" data-toc-title="目录" data-max-level="2" data-entries-json=\'[{"level":1,"text":"旧条目"}]\'></div>' +
+        '<h1>第一章 实测标题</h1>' +
+        '<div data-type="callout" data-border-color="#C00000" data-bg-color="#FEF2F2" data-docx-index="3"><p>警示正文</p></div>' +
+        '<hr data-page-break="1" class="ed-page-break">' +
+        '<table><colgroup><col style="width: 120px"><col style="width: 240px"><col style="width: 80px"></colgroup><tbody><tr><td colspan="2"><p>跨列格</p></td><td><p>末格</p></td></tr></tbody></table>',
+    });
+
+    let openDocChanged = 0;
+    editor.on("transaction", ({ transaction }) => {
+      if (transaction.docChanged) openDocChanged += 1;
+    });
+
+    // TocBlock 打开文档仅静态呈现，不触发 docChanged 造成假脏态
+    expect(openDocChanged).toBe(0);
+    expect(element.querySelector(".ed-toc-list")?.textContent).toContain("旧条目");
+
+    // 点击 TocBlock 的「刷新目录」按钮更新为当前标题
+    const refreshBtn = element.querySelector(".ed-toc-refresh") as HTMLButtonElement;
+    refreshBtn.click();
+    expect(element.querySelector(".ed-toc-list")?.textContent).toContain("第一章 实测标题");
+    expect(element.querySelector(".ed-toc-list")?.textContent).not.toContain("旧条目");
+
+    // 切换目录级别下拉并测试 extractTocEntries / 移除
+    const levelSelect = element.querySelector(".ed-toc-level-select") as HTMLSelectElement;
+    levelSelect.value = "1";
+    levelSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(extractTocEntries(editor.state.doc, 1)).toEqual([{ level: 1, text: "第一章 实测标题" }]);
+
+    // 分页符 HR 与表格 <colgroup><col> 列宽映射
+    const htmlAfterOpen = editor.getHTML();
+    expect(htmlAfterOpen).toContain('data-page-break="1"');
+    expect(htmlAfterOpen).toContain('class="ed-page-break"');
+    const tableNode = editor.state.doc.child(4);
+    expect(tableNode.type.name).toBe("table");
+    const firstRow = tableNode.child(0);
+    expect(firstRow.child(0).attrs.colwidth).toEqual([120, 240]);
+    expect(firstRow.child(1).attrs.colwidth).toEqual([80]);
+
+    // CoverPage 插入与内联表单更新（无系统弹窗，绝不注入“等线 Light”，且禁止重复插入多个封面页）
+    expect(editor.commands.insertCoverPage({
+      title: "年度报告",
+      subtitle: "原生引擎版",
+      author: "研发组",
+      date: "2026-11-09",
+    })).toBe(true);
+    expect(editor.commands.insertCoverPage({ title: "重复封面" })).toBe(false);
+    expect(element.querySelectorAll(".ed-cover-page")).toHaveLength(1);
+    const titleInput = element.querySelector('input[aria-label="封面主标题"]') as HTMLInputElement;
+    expect(titleInput.value).toBe("年度报告");
+    titleInput.value = "年度总结终稿";
+    titleInput.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(editor.getHTML()).toContain('data-title="年度总结终稿"');
+    expect(editor.getHTML()).not.toContain("等线 Light");
+
+    // Callout 命令插入与边框/底纹往返（把光标移至文档末尾，避免覆盖封面页选区）
+    editor.commands.focus("end");
+    expect(editor.commands.insertCalloutBox({ borderColor: "#2563EB", bgColor: "#EFF6FF", text: "补充说明" })).toBe(true);
+    expect(editor.getHTML()).toContain('data-type="callout"');
+    expect(editor.getHTML()).toContain("补充说明");
+
+    // MathNode 离线 KaTeX 渲染与内联弹窗编辑（在独立末尾段落中插入，无系统弹窗）
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: "paragraph",
+      content: [{ type: "text", text: "公式：" }],
+    });
+    editor.commands.focus("end");
+    expect(editor.commands.insertMathNode({ latex: "a^2 + b^2 = c^2", display: "block" })).toBe(true);
+    const mathPreview = element.querySelector(".ed-math-render") as HTMLElement;
+    expect(mathPreview.querySelector(".katex")).toBeTruthy();
+    mathPreview.click();
+    const mathEditor = element.querySelector(".ed-math-editor") as HTMLElement;
+    expect(mathEditor.hidden).toBe(false);
+    const mathInput = element.querySelector('input[aria-label="公式 LaTeX 源码"]') as HTMLInputElement;
+    const mathMode = element.querySelector('select[aria-label="公式显示模式"]') as HTMLSelectElement;
+    mathInput.value = "\\alpha + \\beta";
+    mathMode.value = "inline";
+    (element.querySelector(".ed-math-apply") as HTMLButtonElement).click();
+    expect(mathEditor.hidden).toBe(true);
+    expect(editor.getHTML()).toContain('data-latex="\\alpha + \\beta"');
+
+    // TocBlock / CoverPage 移除按钮验证
+    (element.querySelector(".ed-cover-page-remove") as HTMLButtonElement).click();
+    expect(element.querySelector(".ed-cover-page")).toBeNull();
+    (element.querySelector(".ed-toc-remove") as HTMLButtonElement).click();
+    expect(element.querySelector(".ed-toc")).toBeNull();
+
+    // Standalone extensions compile cleanly without throwing
+    expect(Callout.name).toBe("callout");
+    expect(CoverPage.name).toBe("coverPage");
+    expect(TocBlock.name).toBe("tocBlock");
+    expect(MathNode.name).toBe("math");
+    expect(promptSpy).not.toHaveBeenCalled();
+
+    promptSpy.mockRestore();
+    editor.destroy();
+    element.remove();
+  });
 });
 }
 
@@ -292,7 +473,7 @@ describe("ImageIdExtension", () => {
 // covers: BR-ED-DATA-003
 // covers: BR-ED-STATE-001
 describe("ResizableImage · BDocx 图片属性恢复", () => {
-  it("把 Pandoc 物理长度按 96dpi 规范为 px", () => {
+  it("把 OOXML 物理长度按 96dpi 规范为 px", () => {
     expect(imageCssLengthToPx("1.25in")).toBe("120");
     expect(imageCssLengthToPx("72pt")).toBe("96");
     expect(imageCssLengthToPx("2.54cm")).toBe("96");

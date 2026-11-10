@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { tabsStore, useTabsStore, type OpenTab } from "../../store/tabsStore";
+import { tabsStore, usePendingCloseTabId, useTabsStore, type OpenTab } from "../../store/tabsStore";
 import { useEdStore } from "../../store/edStore";
 import { useDeStore } from "../../store/deStore";
 import { startReferenceDrag } from "../../services/referenceDrag";
@@ -16,6 +16,7 @@ const base = (p: string) => p.split("/").pop() ?? p;
 
 export function TabStrip() {
   const { tabs, activeTabId } = useTabsStore();
+  const pendingCloseTabId = usePendingCloseTabId();
   const { sessions } = useEdStore();
   const { diffs } = useDeStore();
   const stripRef = useRef<HTMLDivElement>(null);
@@ -108,46 +109,74 @@ export function TabStrip() {
     ? [{ type: "item", id: "close", label: "关闭标签", onSelect: () => tabsStore.close(ctxMenu.tabId) }]
     : null;
 
+  const pendingCloseTab = pendingCloseTabId
+    ? tabs.find((t) => t.id === pendingCloseTabId) ?? null
+    : null;
+
   return (
-    <div className="tabstrip" role="tablist" ref={stripRef}>
-      {tabs.map((tab) => (
-        <div
-          key={tab.id}
-          data-tab-id={tab.id}
-          className={`tab${tab.id === activeTabId ? " active" : ""}${tab.id === dragId ? " dragging" : ""}${
-            dropBefore === tab.id && dragId !== null ? " drop-before" : ""
-          }`}
-          role="tab"
-          aria-selected={tab.id === activeTabId}
-          draggable
-          onDragStart={(e) => startReferenceDrag(e.dataTransfer, makeDocReference(tab.path))}
-          onClick={() => dragId === null && tabsStore.activate(tab.id)}
-          onContextMenu={(e) => onContextMenu(e, tab.id)}
-          onPointerDown={(e) => onPointerDown(e, tab.id)}
-          onPointerMove={onPointerMove}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
-          title={tab.path}
-        >
-          <span className="tab-glyph">{tab.kind === "preview" ? "◳" : "M↓"}</span>
-          <span className="tab-name">{base(tab.path)}</span>
-          {marker(tab)}
-          <button
-            className="tab-close"
-            title="关闭"
-            onClick={(e) => {
-              e.stopPropagation();
-              tabsStore.close(tab.id);
-            }}
+    <div className="tabstrip-wrap">
+      <div className="tabstrip" role="tablist" ref={stripRef}>
+        {tabs.map((tab) => (
+          <div
+            key={tab.id}
+            data-tab-id={tab.id}
+            className={`tab${tab.id === activeTabId ? " active" : ""}${tab.id === dragId ? " dragging" : ""}${
+              dropBefore === tab.id && dragId !== null ? " drop-before" : ""
+            }`}
+            role="tab"
+            aria-selected={tab.id === activeTabId}
+            draggable
+            onDragStart={(e) => startReferenceDrag(e.dataTransfer, makeDocReference(tab.path))}
+            onClick={() => dragId === null && tabsStore.activate(tab.id)}
+            onContextMenu={(e) => onContextMenu(e, tab.id)}
+            onPointerDown={(e) => onPointerDown(e, tab.id)}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            title={tab.path}
           >
-            ×
-          </button>
+            <span className="tab-glyph">{tab.kind === "preview" ? "◳" : "M↓"}</span>
+            <span className="tab-name">{base(tab.path)}</span>
+            {marker(tab)}
+            <button
+              className="tab-close"
+              title="关闭"
+              onClick={(e) => {
+                e.stopPropagation();
+                tabsStore.close(tab.id);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        {/* 末尾落点指示（拖到最右） */}
+        {dragId !== null && dropBefore === null && <span className="tab-drop-end" aria-hidden="true" />}
+        {ctxMenu && ctxMenuItems && (
+          <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />
+        )}
+      </div>
+      {pendingCloseTab && (
+        <div className="tabstrip-confirm" role="alertdialog" aria-label="关闭未保存标签确认">
+          <span className="tabstrip-confirm-text">
+            “{pendingCloseTab.path}”有未保存修改，关闭将丢失这些修改。
+          </span>
+          <div className="tabstrip-confirm-actions">
+            <button
+              type="button"
+              className="tabstrip-confirm-danger"
+              onClick={() => tabsStore.confirmPendingClose()}
+            >
+              放弃修改并关闭
+            </button>
+            <button
+              type="button"
+              onClick={() => tabsStore.cancelPendingClose()}
+            >
+              取消
+            </button>
+          </div>
         </div>
-      ))}
-      {/* 末尾落点指示（拖到最右） */}
-      {dragId !== null && dropBefore === null && <span className="tab-drop-end" aria-hidden="true" />}
-      {ctxMenu && ctxMenuItems && (
-        <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />
       )}
     </div>
   );
