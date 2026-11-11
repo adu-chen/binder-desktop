@@ -96,6 +96,7 @@ export interface OpenDocSnapshot {
   capturedAt: number;
   /** BDocx 文档级 OOXML 页面设置（持久化至会话快照及 docx sectPr）。 */
   pageSetup?: PageSetupMeta | null;
+  layoutRecoveryError?: string;
   /** 仅活动富文档编辑器提供，直接从同次 ProseMirror LogicalState 投影。 */
   blockSnapshots?: AgentEditableBlockSnapshot[];
 }
@@ -116,6 +117,7 @@ export interface LoadDocOptions {
   styleNotices?: string[];
   /** DOCX 打开时从 `<w:sectPr>` / 页眉 / 页脚 / 水印解析出的文档级页面设置。 */
   pageSetup?: PageSetupMeta | null;
+  layoutRecoveryError?: string;
 }
 
 export function hashLogicalContent(content: string): string {
@@ -184,6 +186,7 @@ export interface EditSession {
   styleNotices?: string[];
   /** 当前 BDocx 的文档级 OOXML 页面设置（随保存回写 `<w:sectPr>`）。 */
   pageSetup?: PageSetupMeta | null;
+  layoutRecoveryError?: string;
   /** Markdown 文档的源码视图开关（仅 editFormat=markdown 有效）。true=显示 Markdown 源码，false=WYSIWYG 富文本。 */
   sourceView?: boolean;
 }
@@ -348,7 +351,7 @@ export const edStore = {
     const cur = state.sessions[path];
     if (!cur) return;
     const nextTab = markDirty && cur.tabState !== "pending_diff" ? "dirty" : cur.tabState;
-    patchSession(path, { pageSetup, tabState: nextTab });
+    patchSession(path, { pageSetup, tabState: nextTab, sessionVersion: cur.sessionVersion + 1 });
   },
   /** Markdown 文档切换源码/富文本视图（仅 editFormat=markdown 时有效）。 */
   setSourceView(path: string, sourceView: boolean) {
@@ -417,12 +420,14 @@ export const edStore = {
       const restoredPageSetup = snap.pageSetup ?? sessions[snap.relPath]?.pageSetup;
       sessions[snap.relPath] = {
         content: snap.content,
+        layoutRecoveryError: snap.layoutRecoveryError,
+        styleNotices: snap.layoutRecoveryError ? [snap.layoutRecoveryError] : [],
         baseline: snap.baseline ?? sessions[snap.relPath]?.baseline ?? null,
         requiresBaselineConfirmation: snap.baseline == null && sessions[snap.relPath]?.baseline == null && snap.editFormat !== "html",
         tabState: snap.dirty ? "dirty" : "saved",
         editFormat: snap.editFormat,
         contentFormat: snap.contentFormat ?? (snap.editFormat === "html" || snap.editFormat === "html_file" ? "html" : "text"),
-        ...(restoredPageSetup !== undefined ? { pageSetup: restoredPageSetup } : {}),
+        ...(restoredPageSetup !== undefined ? { pageSetup: snap.layoutRecoveryError ? null : restoredPageSetup } : {}),
         sessionVersion: snap.sessionVersion,
         contentHash: snap.contentHash || hashLogicalContent(snap.content),
       };

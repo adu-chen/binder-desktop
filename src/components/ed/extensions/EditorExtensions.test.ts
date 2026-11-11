@@ -234,10 +234,74 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     editor.view.dispatch(authTr);
     expect(editor.state.doc.child(1).textContent).toContain("授权");
 
-    editor.commands.setContent('<p data-block-id="b_new">整篇替换后</p>');
+    editor.commands.selectAll();
+    editor.commands.deleteSelection();
+    expect(editor.state.doc.child(1).attrs.docxProtected).toBe("1");
+    editor.chain().setMeta("allowProtectedMutation", true).setContent('<p data-block-id="b_new">整篇替换后</p>').run();
     expect(editor.state.doc.childCount).toBe(1);
     expect(editor.getText()).toContain("整篇替换后");
     editor.destroy();
+
+    const partial = new Editor({
+      extensions: buildEditorExtensions(),
+      content: '<div data-block-id="hybrid" data-docx-index="0" data-docx-protected="1" data-docx-protected-kind="revision" data-docx-text-layout="1">'
+        + '<p data-docx-protected-line="1"><span data-docx-text-slot="0">正文</span><span data-docx-locked-run="insert" data-docx-revision-id="2">修订</span></p></div>'
+        + '<p data-block-id="chart" data-docx-index="1" data-docx-protected="1" data-docx-protected-kind="chart">图表</p>'
+        + '<div data-block-id="box" data-docx-index="2" data-docx-protected="1" data-docx-protected-kind="textbox" data-docx-text-layout="1" style="width:200pt">'
+        + '<p data-docx-protected-line="1"><span data-docx-text-slot="0">框内文字</span></p></div>',
+    });
+    expect(partial.state.doc.firstChild?.type.name, JSON.stringify(partial.getJSON())).toBe("protectedDocxObject");
+    const shell = () => partial.state.doc.firstChild!;
+    expect(shell().childCount, JSON.stringify(partial.getJSON())).toBe(1);
+    const editAt = 4;
+    partial.view.dispatch(partial.state.tr.insertText("新", editAt));
+    expect(shell().firstChild!.firstChild!.textContent).toBe("正新文");
+    const revisionAt = 2 + shell().firstChild!.firstChild!.nodeSize + 1;
+    partial.view.dispatch(partial.state.tr.insertText("禁止", revisionAt));
+    expect(shell().firstChild!.lastChild!.textContent).toBe("修订");
+    expect(partial.getHTML()).toContain('data-docx-text-slot="0">正新文</span>');
+    partial.commands.setTextSelection({ from: editAt, to: editAt + 1 });
+    expect(partial.view.serializeForClipboard(partial.state.selection.content()).text).toBe("新");
+    partial.commands.undo();
+    expect(shell().textContent).toBe("正文修订");
+    partial.commands.redo();
+    expect(shell().textContent).toBe("正新文修订");
+    partial.commands.setNodeSelection(0);
+    partial.commands.deleteSelection();
+    expect(shell().attrs.blockId).toBe("hybrid");
+    const chart = partial.view.nodeDOM(shell().nodeSize) as HTMLElement;
+    chart.querySelector<HTMLElement>(".ed-protected-object-body")!.click();
+    expect(partial.state.selection).toBeInstanceOf(NodeSelection);
+    expect(chart.classList.contains("ed-protected-object-selected")).toBe(true);
+    const revision = () => partial.view.dom.querySelector<HTMLElement>('[data-docx-revision-id="2"]')!;
+    const choose = (label: string) => {
+      revision().click();
+      Array.from(partial.view.dom.querySelectorAll<HTMLButtonElement>(".ed-docx-revision-actions button"))
+        .find((button) => button.textContent === label)!.click();
+    };
+    choose("接受修订");
+    expect(revision().dataset.docxRevisionDecision).toBe("accept");
+    expect(revision().hasAttribute("contenteditable")).toBe(false);
+    partial.view.dispatch(partial.state.tr.insertText("改", revisionAt));
+    expect(revision().textContent).toBe("改修订");
+    partial.commands.undo();
+    expect(revision().textContent).toBe("修订");
+    partial.commands.undo();
+    expect(revision().dataset.docxRevisionDecision).toBeUndefined();
+    partial.commands.redo();
+    expect(revision().dataset.docxRevisionDecision).toBe("accept");
+    partial.commands.undo();
+    choose("拒绝修订");
+    expect(revision().dataset.docxRevisionDecision).toBe("reject");
+    expect(revision().hidden).toBe(true);
+    partial.commands.undo();
+    expect(revision().textContent).toBe("修订");
+    const edge = partial.view.dom.querySelector<HTMLButtonElement>(".ed-textbox-edge-left")!;
+    edge.click();
+    expect(partial.state.selection).toBeInstanceOf(NodeSelection);
+    expect((partial.state.selection as NodeSelection).node.attrs.blockId).toBe("box");
+    expect(edge.closest(".ed-protected-object")!.classList.contains("ed-protected-object-selected")).toBe(true);
+    partial.destroy();
   });
 
   it("Callout / CoverPage / TocBlock / MathNode / Pagination HR / Table colgroup 扩展往返与离线 NodeView 交互正常（无原生系统弹窗）", () => {
@@ -296,11 +360,14 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     })).toBe(true);
     expect(editor.commands.insertCoverPage({ title: "重复封面" })).toBe(false);
     expect(element.querySelectorAll(".ed-cover-page")).toHaveLength(1);
-    const titleInput = element.querySelector('input[aria-label="封面主标题"]') as HTMLInputElement;
-    expect(titleInput.value).toBe("年度报告");
-    titleInput.value = "年度总结终稿";
-    titleInput.dispatchEvent(new Event("change", { bubbles: true }));
+    const coverTitle = element.querySelector<HTMLElement>(".ed-cover-page-paper h1")!;
+    expect(coverTitle.textContent).toBe("年度报告");
+    expect(coverTitle.closest('[contenteditable="false"]')).toBeNull();
+    expect(element.querySelector(".ed-cover-page input")).toBeNull();
+    const firstLine = editor.state.doc.firstChild!.firstChild!;
+    editor.view.dispatch(editor.state.tr.insertText("年度总结终稿", 2, 2 + firstLine.content.size));
     expect(editor.getHTML()).toContain('data-title="年度总结终稿"');
+    expect(element.querySelector(".ed-cover-page-paper h1")?.textContent).toBe("年度总结终稿");
     expect(editor.getHTML()).not.toContain("等线 Light");
 
     // Callout 命令插入与边框/底纹往返（把光标移至文档末尾，避免覆盖封面页选区）
@@ -309,7 +376,7 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     expect(editor.getHTML()).toContain('data-type="callout"');
     expect(editor.getHTML()).toContain("补充说明");
 
-    // MathNode 离线 KaTeX 渲染与内联弹窗编辑（在独立末尾段落中插入，无系统弹窗）
+    // 公式离线渲染，编辑提交保留显示模式并进入文档历史。
     editor.commands.insertContentAt(editor.state.doc.content.size, {
       type: "paragraph",
       content: [{ type: "text", text: "公式：" }],
@@ -318,19 +385,35 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     expect(editor.commands.insertMathNode({ latex: "a^2 + b^2 = c^2", display: "block" })).toBe(true);
     const mathPreview = element.querySelector(".ed-math-render") as HTMLElement;
     expect(mathPreview.querySelector(".katex")).toBeTruthy();
-    mathPreview.click();
-    const mathEditor = element.querySelector(".ed-math-editor") as HTMLElement;
-    expect(mathEditor.hidden).toBe(false);
-    const mathInput = element.querySelector('input[aria-label="公式 LaTeX 源码"]') as HTMLInputElement;
-    const mathMode = element.querySelector('select[aria-label="公式显示模式"]') as HTMLSelectElement;
-    mathInput.value = "\\alpha + \\beta";
-    mathMode.value = "inline";
-    (element.querySelector(".ed-math-apply") as HTMLButtonElement).click();
-    expect(mathEditor.hidden).toBe(true);
+    expect(mathPreview.hidden).toBe(false);
+    expect(mathPreview.getAttribute("aria-readonly")).toBe("false");
+    let formulaPos = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "math") formulaPos = pos;
+    });
+    expect(formulaPos).toBeGreaterThan(0);
+    const formula = editor.state.doc.nodeAt(formulaPos)!;
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(formulaPos, undefined, {
+      ...formula.attrs,
+      latex: "\\alpha + \\beta",
+    }));
     expect(editor.getHTML()).toContain('data-latex="\\alpha + \\beta"');
+    expect(editor.getHTML()).toContain('data-display="block"');
+    expect(mathPreview.querySelector(".katex")).toBeTruthy();
+
+    // 受保护源公式仍可阅读，点击不进入编辑。
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(formulaPos, undefined, {
+      ...editor.state.doc.nodeAt(formulaPos)!.attrs,
+      sourceReadOnly: true,
+    }));
+    expect(mathPreview.getAttribute("aria-readonly")).toBe("true");
+    mathPreview.click();
+    expect(element.querySelector("math-field")).toBeNull();
+    expect(editor.getHTML()).toContain('data-math-readonly="1"');
 
     // TocBlock / CoverPage 移除按钮验证
-    (element.querySelector(".ed-cover-page-remove") as HTMLButtonElement).click();
+    editor.commands.setNodeSelection(0);
+    editor.commands.deleteSelection();
     expect(element.querySelector(".ed-cover-page")).toBeNull();
     (element.querySelector(".ed-toc-remove") as HTMLButtonElement).click();
     expect(element.querySelector(".ed-toc")).toBeNull();

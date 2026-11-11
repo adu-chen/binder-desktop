@@ -1,3 +1,6 @@
+import { previewMetadata } from "../documentLayout/previewAdapter";
+import { buildBlankDocx, parseDocx, readSections } from "../../packages/genoffice/docx-engine/src/index";
+import { defaultPageSetup } from "../store/edViewPrefsStore";
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Schema } from "@tiptap/pm/model";
@@ -653,6 +656,8 @@ describe("edService openDocument 路由（BR-ED-DATA-002 md/docx 统一编辑模
 describe("edService BDocx 持久会话媒体恢复", () => {
   it("先读取规范快照，再按原 baseline 恢复媒体显示地址", async () => {
     edStore.reset();
+    const parsedLayout=await parseDocx(await buildBlankDocx());
+    const restoredPageSetup={...defaultPageSetup(),layout:previewMetadata(parsedLayout,readSections(parsedLayout))};
     invokeMock.mockImplementation((_command, args) => {
       const request = (args as { request: { command: string } }).request;
       if (request.command === "ed.list_session_snapshots") {
@@ -673,7 +678,7 @@ describe("edService BDocx 持久会话媒体恢复", () => {
         }));
       }
       if (request.command === "doc.restore_edit_media") {
-        return Promise.resolve(ok({ baseline: "81", media_base: "/cache/81" }));
+        return Promise.resolve(ok({ baseline: "81", media_base: "/cache/81", page_setup: restoredPageSetup }));
       }
       throw new Error(`unexpected command ${request.command}`);
     });
@@ -684,10 +689,13 @@ describe("edService BDocx 持久会话媒体恢复", () => {
     expect(snapshots[0].content).not.toContain("binder-docx-media-baseline");
   });
 
-  it("无图片 BDocx 同样恢复持久 baseline，且不做空媒体授权调用", async () => {
+  it("已迁移且无图片的 BDocx 恢复持久 baseline，无需再次读取源文档", async () => {
+    const parsedLayout=await parseDocx(await buildBlankDocx());
+    const restoredPageSetup={...defaultPageSetup(),layout:previewMetadata(parsedLayout,readSections(parsedLayout))};
     invokeMock.mockResolvedValue(ok({
       snapshots: [{
         relPath: "notes/text-only.draft.docx",
+        pageSetup: restoredPageSetup,
         content: "<p>正文</p>",
         baseline: "91",
         editFormat: "html",
@@ -729,4 +737,97 @@ describe("edService BDocx 持久会话媒体恢复", () => {
     consoleError.mockRestore();
   });
 });
+// covers: BR-ED-DATA-003, BR-DOC-DATA-002
+describe("versioned page metadata recovery and saved provenance",()=>{
+  const snapshot=()=>({relPath:"layout.draft.docx",content:"<p>未保存文字</p>",baseline:"91",editFormat:"html",contentFormat:"html",source:"open_editor_session",dirty:true,sessionVersion:4,contentHash:"original",capturedAt:1});
+  async function setup(){const parsed=await parseDocx(await buildBlankDocx());return {...defaultPageSetup(),layout:previewMetadata(parsed,readSections(parsed))};}
+  it("migrates a text-only legacy snapshot from the matching source baseline",async()=>{
+    const pageSetup=await setup();
+    invokeMock.mockResolvedValueOnce(ok({snapshots:[{...snapshot(),pageSetup:{...defaultPageSetup(),marginTopMm:20}}]})).mockResolvedValueOnce(ok({baseline:"91",media_base:"/cache/91",page_setup:pageSetup}));
+    const [restored]=await restoreSessionSnapshots();
+    expect(restored.content).toBe("<p>未保存文字</p>");expect(restored.pageSetup?.layout?.sections[0].settings.marginTopMm).toBe(20);
+    expect(restored.layoutRecoveryError).toBeUndefined();expect(invokeMock).toHaveBeenCalledTimes(2);
+    const draftCover = '<div data-type="cover-page" data-docx-index="0" data-title="未保存封面"></div>';
+    const originalCover = '<div data-type="cover-page" data-docx-index="0" data-cover-page-break="0" data-title="旧封面"><div data-cover-field="title" data-cover-editable="1"><p style="text-align:center">旧封面</p></div></div>';
+    for (const baseline of ["91", "92"]) {
+      invokeMock.mockReset();
+      invokeMock.mockResolvedValueOnce(ok({ snapshots: [{ ...snapshot(), pageSetup, content: draftCover }] }))
+        .mockResolvedValueOnce(ok({ html: originalCover, baseline, page_setup: pageSetup }));
+      const [cover] = await restoreSessionSnapshots();
+      expect(cover.content).toContain('data-title="未保存封面"');
+      if (baseline === "91") {
+        expect(cover.content).toContain('data-cover-page-break="0"');
+        expect(cover.content).toContain('style="text-align:center"');
+        expect(cover.layoutRecoveryError).toBeUndefined();
+      } else {
+        expect(cover.content).toBe(draftCover);
+        expect(cover.layoutRecoveryError).toContain("来源基线已不同");
+      }
+    }
+    const legacyText = '<p data-docx-index="0" data-block-id="kept" data-docx-protected="1" data-docx-protected-kind="textbox">原始文本</p>';
+    const currentText = '<div data-docx-index="1" data-block-id="source" data-docx-protected="1" data-docx-protected-kind="textbox" data-docx-text-layout="1"><p data-docx-protected-line="1"><span data-docx-text-slot="0">原始文本</span></p></div>';
+    const anchored = { ...pageSetup, layout: { ...pageSetup.layout, sourceAnchors: { kept: 1 } } };
+    for (const baseline of ["91", "92"]) {
+      invokeMock.mockReset();
+      invokeMock.mockResolvedValueOnce(ok({ snapshots: [{ ...snapshot(), pageSetup: anchored, content: snapshot().content + legacyText }] }))
+        .mockResolvedValueOnce(ok({ html: currentText, baseline, page_setup: anchored }));
+      const [restoredText] = await restoreSessionSnapshots();
+      expect(restoredText.content).toContain(snapshot().content);
+      expect(restoredText.content).toContain('data-block-id="kept"');
+      expect(restoredText.content.includes('data-docx-text-slot="0"')).toBe(baseline === "91");
+    }
+    const revisionStart = '<div data-docx-index="1" data-block-id="kept" data-docx-protected="1" data-docx-protected-kind="revision" data-docx-text-layout="1"';
+    const localRevision = revisionStart + '><p><span data-docx-text-slot="0">本地未保存文字</span><span data-docx-locked-run="insert">修订</span></p></div>';
+    const nativeRevision = revisionStart + ' data-docx-revision-model="1"><p><span data-docx-text-slot="0">来源正文</span><span data-docx-locked-run="insert" data-docx-revision-id="2">修订</span></p></div>';
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValueOnce(ok({ snapshots: [{ ...snapshot(), pageSetup: anchored, content: localRevision }] }))
+      .mockResolvedValueOnce(ok({ html: nativeRevision, baseline: "91", page_setup: anchored }));
+    const [recoveredRevision] = await restoreSessionSnapshots();
+    expect(recoveredRevision.content).toContain("本地未保存文字");
+    expect(recoveredRevision.content).toContain('data-docx-revision-id="2"');
+    expect(recoveredRevision.content).not.toContain("来源正文");
+  });
+  it("preserves original text on ambiguous multi-section migration and unknown schema",async()=>{
+    const pageSetup=await setup();pageSetup.layout.sections.push({...pageSetup.layout.sections[0],id:"section-1",startIndex:1});
+    invokeMock.mockResolvedValueOnce(ok({snapshots:[{...snapshot(),pageSetup:defaultPageSetup()}]})).mockResolvedValueOnce(ok({baseline:"91",media_base:"/cache/91",page_setup:pageSetup}));
+    const [ambiguous]=await restoreSessionSnapshots();expect(ambiguous.layoutRecoveryError).toContain("DOC_LAYOUT_MIGRATION_CONFLICT");expect(ambiguous.content).toBe(snapshot().content);
+    invokeMock.mockReset();invokeMock.mockResolvedValueOnce(ok({snapshots:[{...snapshot(),pageSetup:{...pageSetup,layout:{...pageSetup.layout,schemaVersion:99}}}]}));
+    const [unknown]=await restoreSessionSnapshots();expect(unknown.layoutRecoveryError).toContain("DOC_LAYOUT_INVALID");expect(unknown.content).toBe(snapshot().content);expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+  it("rebases save source indices while retaining blockId and persists the new provenance",async()=>{
+    const pageSetup=await setup();pageSetup.layout.sourceAnchors={stable:2};
+    const html='<p data-block-id="stable" data-docx-index="0">正文</p>';
+    edStore.loadDoc("layout.draft.docx",html,"91",null,"html","html",{pageSetup});
+    invokeMock.mockImplementation((_cmd,args)=>{const request=(args as {request:{command:string;params:Record<string,unknown>}}).request;
+      if(request.command==="doc.save_from_edit") {expect(request.params.html).toContain('data-docx-index="2"');expect(request.params.html).toContain('data-block-id="stable"');return Promise.resolve(ok({baseline:"92",page_setup:pageSetup,source_anchors:{stable:3}}));}
+      if(request.command==="ed.persist_session_snapshot")return Promise.resolve(ok({}));
+      throw new Error(request.command);
+    });
+    expect(await saveDocxDocument(html)).toEqual({ok:true});
+    expect(edStore.getSnapshot().sessions["layout.draft.docx"].pageSetup?.layout?.sourceAnchors).toEqual({stable:3});
+    expect(edStore.getSnapshot().sessions["layout.draft.docx"].content).toBe(html);
+
+    const decision = '<div data-block-id="stable" data-docx-index="3"><p><span data-docx-revision-decision="accept">已接受</span></p></div>';
+    const paragraph = '<p data-docx-index="3">已接受</p>';
+    const untouched = '<p data-block-id="other">其他段落</p>';
+    edStore.updateContent("layout.draft.docx", decision + untouched);
+    invokeMock.mockImplementation((_cmd, args) => {
+      const request = (args as {request:{command:string}}).request;
+      if (request.command === "doc.save_from_edit") {
+        return Promise.resolve(ok({baseline:"93",page_setup:pageSetup,source_anchors:{stable:3},revision_blocks:{stable:paragraph}}));
+      }
+      if (request.command === "ed.persist_session_snapshot") return Promise.resolve(ok({}));
+      throw new Error(request.command);
+    });
+    const onRebase = vi.fn();
+    expect(await saveDocxDocument(decision + untouched, false, onRebase)).toEqual({ok:true});
+    expect(onRebase.mock.calls[0][0].get("stable")).toContain('data-block-id="stable"');
+    const saved = edStore.getSnapshot().sessions["layout.draft.docx"];
+    expect(saved.baseline).toBe("93");
+    expect(saved.content).toContain(untouched);
+    expect(saved.content).toContain("已接受");
+    expect(saved.content).not.toContain("data-docx-revision-decision");
+  });
+});
+
 }

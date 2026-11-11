@@ -1,3 +1,5 @@
+import { htmlWithSavedSourceAnchors } from "../documentLayout/semantics";
+import { assertLayout, updateSectionSettings } from "../documentLayout/semantics";
 import { invoke } from "@tauri-apps/api/core";
 import { readDoc, saveDoc } from "./wsService";
 import {
@@ -169,31 +171,120 @@ export async function flushOpenEditorSessionSnapshots(): Promise<void> {
   )));
 }
 
+/** Recover source-backed editing markup in older session snapshots. */
+async function restoreLegacySourceMarkup(snapshot: OpenDocSnapshot, baseline: number | string | null): Promise<string> {
+  if (!snapshot.content.includes("data-docx-index")
+    || !/cover-page|data-docx-protected-kind/.test(snapshot.content)) return snapshot.content;
+  const draft = document.createElement("template");
+  draft.innerHTML = snapshot.content;
+  const covers = Array.from(draft.content.querySelectorAll(
+    '[data-type="cover-page"][data-docx-index]:not([data-cover-page-break])',
+  ));
+  const protectedObjects = Array.from(draft.content.querySelectorAll(
+    ':is([data-docx-protected-kind="textbox"], [data-docx-protected-kind="revision"], [data-docx-protected-kind="comment"])'
+      + '[data-docx-protected="1"][data-docx-index]:not([data-docx-text-layout])',
+  ));
+  const oldRevisions = Array.from(draft.content.querySelectorAll(
+    '[data-docx-protected-kind="revision"][data-docx-text-layout="1"]:not([data-docx-revision-model])',
+  ));
+  if (!covers.length && !protectedObjects.length && !oldRevisions.length) return snapshot.content;
+  if (baseline === null) {
+    if (covers.length) throw new Error("旧封面快照缺少来源基线，请重新打开文档");
+    return snapshot.content;
+  }
+  const original = await openDocxForEdit(snapshot.relPath);
+  if (String(original.baseline) !== String(baseline)) {
+    if (covers.length) throw new Error("旧封面快照与磁盘文档的来源基线已不同，请先处理恢复冲突");
+    return snapshot.content;
+  }
+  const source = document.createElement("template");
+  source.innerHTML = original.html;
+  function sourceIndexFor(node: Element) {
+    const blockId = node.getAttribute("data-block-id");
+    const rebased = blockId ? snapshot.pageSetup?.layout?.sourceAnchors?.[blockId] : undefined;
+    return rebased === undefined ? node.getAttribute("data-docx-index") : String(rebased);
+  }
+
+  const sourceCovers = Array.from(source.content.querySelectorAll('[data-type="cover-page"][data-cover-page-break]'));
+  for (const cover of covers) {
+    const sourceIndex = sourceIndexFor(cover);
+    const matches = sourceCovers.filter((candidate) => candidate.getAttribute("data-docx-index") === sourceIndex);
+    if (matches.length !== 1) throw new Error("无法定位旧快照的原始封面，请先处理恢复冲突");
+    const sourceCover = matches[0];
+    for (const name of ["title", "subtitle", "author", "date"]) {
+      const draftText = cover.getAttribute(`data-${name}`) ?? cover.getAttribute(`data-cover-${name}`);
+      const sourceText = sourceCover.getAttribute(`data-${name}`);
+      const writable = sourceCover.querySelector(`[data-cover-field="${name}"][data-cover-editable="1"]`);
+      if (draftText !== null && draftText !== sourceText && !writable) {
+        throw new Error("旧封面快照修改了无法安全写回的字段，请先处理恢复冲突");
+      }
+    }
+    cover.setAttribute("data-cover-page-break", sourceCover.getAttribute("data-cover-page-break")!);
+    cover.replaceChildren(...Array.from(sourceCover.children, (row) => row.cloneNode(true)));
+  }
+  const sourceObjects = Array.from(source.content.querySelectorAll(
+    '[data-docx-protected="1"][data-docx-index][data-docx-text-layout]',
+  ));
+  for (const object of protectedObjects) {
+    const sourceIndex = sourceIndexFor(object);
+    const kind = object.getAttribute("data-docx-protected-kind");
+    const matches = sourceObjects.filter((candidate) => candidate.getAttribute("data-docx-index") === sourceIndex
+      && candidate.getAttribute("data-docx-protected-kind") === kind);
+    if (matches.length !== 1) continue;
+    const upgraded = matches[0].cloneNode(true) as Element;
+    for (const attribute of ["data-block-id", "data-docx-index", "data-layout-section"]) {
+      const value = object.getAttribute(attribute);
+      if (value !== null) upgraded.setAttribute(attribute, value);
+    }
+    object.replaceWith(upgraded);
+  }
+  for (const object of oldRevisions) {
+    const index = sourceIndexFor(object);
+    const matches = sourceObjects.filter((candidate) => candidate.getAttribute("data-docx-index") === index
+      && candidate.getAttribute("data-docx-revision-model") === "1");
+    if (matches.length !== 1) continue;
+    const originalRuns = Array.from(matches[0].querySelectorAll("[data-docx-locked-run]"));
+    const savedRuns = Array.from(object.querySelectorAll("[data-docx-locked-run]"));
+    if (originalRuns.length !== savedRuns.length || originalRuns.some((run, i) =>
+      run.getAttribute("data-docx-locked-run") !== savedRuns[i].getAttribute("data-docx-locked-run")
+      || run.textContent !== savedRuns[i].textContent)) continue;
+    originalRuns.forEach((run, i) => savedRuns[i].replaceWith(run.cloneNode(true)));
+    object.setAttribute("data-docx-revision-model", "1");
+  }
+  return draft.innerHTML;
+}
+
 export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
   const res = await callCommand<{ snapshots: OpenDocSnapshot[] }>("ed.list_session_snapshots", {});
   return Promise.all(res.snapshots.map(async (snapshot) => {
-    if (snapshot.editFormat !== "html") return snapshot;
+    if (snapshot.editFormat !== "html" || snapshot.layoutRecoveryError) return snapshot;
     const persistedBaseline = snapshot.baseline ?? null;
     if (snapshot.dirty && persistedBaseline === null) {
       console.error(
         `docx session snapshot lacks baseline ${snapshot.relPath}; media restore and save remain blocked until reload`,
       );
-      return { ...snapshot, baseline: null };
-    }
-    if (!/<img\b/i.test(snapshot.content)) {
-      return { ...snapshot, baseline: persistedBaseline };
+      return { ...snapshot, baseline: null, layoutRecoveryError:"旧文档快照缺少文件基线，正文已保留；请先解决恢复冲突" };
     }
     try {
+      if (snapshot.pageSetup?.layout) assertLayout(snapshot.pageSetup.layout);
+      const content = await restoreLegacySourceMarkup(snapshot, persistedBaseline);
+      if (snapshot.pageSetup?.layout && !/<img\b/i.test(content)) return { ...snapshot, content, baseline: persistedBaseline };
       const restored = await restoreDocxEditMedia(
         snapshot.relPath,
-        snapshot.content,
+        content,
         persistedBaseline,
       );
-      return { ...snapshot, content: restored.html, baseline: restored.baseline };
+      let pageSetup = snapshot.pageSetup;
+      if(!pageSetup?.layout && restored.pageSetup?.layout) {
+        if(restored.pageSetup.layout.sections.length>1) throw new Error("DOC_LAYOUT_MIGRATION_CONFLICT: 旧快照为多分节文档，不能自动套用文档级设置。正文已保留，请核对页面设置。");
+        pageSetup = pageSetup ? updateSectionSettings(restored.pageSetup, undefined, pageSetup) : restored.pageSetup;
+      }
+      if(!pageSetup?.layout) throw new Error("DOC_LAYOUT_MIGRATION_CONFLICT: 文件基线变化，无法安全恢复页面结构；正文快照已保留。");
+      return { ...snapshot, content: restored.html, baseline: restored.baseline, pageSetup };
     } catch (error) {
       // 草稿正文仍须恢复；图片媒体错误保持为明确日志，baseline 继续保留，使后续保存不能绕过冲突。
       console.error(`docx edit media restore failed ${snapshot.relPath}: ${String(error)}`);
-      return { ...snapshot, baseline: persistedBaseline };
+      return { ...snapshot, baseline: persistedBaseline, layoutRecoveryError: String(error) };
     }
   }));
 }
@@ -418,23 +509,77 @@ export async function saveMarkdownDocument(
   }
 }
 
+function applySavedRevisionBlocks(
+  html: string,
+  blocks: Record<string, string>,
+  submittedHtml: string,
+): { content: string; markup: ReadonlyMap<string, string> } {
+  const documentTemplate = document.createElement("template");
+  documentTemplate.innerHTML = html;
+  const submitted = document.createElement("template");
+  submitted.innerHTML = submittedHtml;
+  const submittedById = new Map(Array.from(submitted.content.children)
+    .map((block) => [block.getAttribute("data-block-id"), block.outerHTML]));
+  const markup = new Map<string, string>();
+  for (const current of Array.from(documentTemplate.content.children)) {
+    const id = current.getAttribute("data-block-id");
+    if (!id || !Object.prototype.hasOwnProperty.call(blocks, id)) continue;
+    if (current.outerHTML !== submittedById.get(id)) {
+      throw new Error("修订已写盘，但会话中的目标段落发生变化。请重新打开文档。");
+    }
+    const canonical = document.createElement("template");
+    canonical.innerHTML = blocks[id];
+    const replacement = canonical.content.firstElementChild;
+    if (!replacement || canonical.content.children.length !== 1) {
+      throw new Error("修订已写盘，但无法同步保存后的段落。请重新打开文档。");
+    }
+    replacement.setAttribute("data-block-id", id);
+    markup.set(id, replacement.outerHTML);
+    current.replaceWith(replacement);
+  }
+  if (markup.size !== Object.keys(blocks).length) {
+    throw new Error("修订已写盘，但会话中的目标段落发生变化。请重新打开文档。");
+  }
+  return { content: documentTemplate.innerHTML, markup };
+}
+
 /**
  * 保存 docx 文档（⌘S，编辑链）：编辑 HTML → doc.save_from_edit。
  */
-export async function saveDocxDocument(html: string, override = false): Promise<SaveOutcome> {
+export async function saveDocxDocument(
+  html: string,
+  override = false,
+  onRebase?: (blocks: ReadonlyMap<string, string>) => string | undefined,
+): Promise<SaveOutcome> {
   const { openPath, baseline, sessions } = edStore.getSnapshot();
   if (!openPath) return { ok: false, message: "无打开的文档" };
   const path = openPath;
+  if(sessions[path]?.layoutRecoveryError) return {ok:false,message:sessions[path].layoutRecoveryError};
   const pageSetup = sessions[path]?.pageSetup ?? null;
   try {
     await acceptAppliedPendingDiffsForSave(path, html);
-    const restored = restoreMediaSrc(html);
-    const newBaseline = await saveDocxFromEdit(path, restored, baseline, override, pageSetup);
-    edStore.updateContent(path, html);
-    edStore.setBaseline(path, newBaseline);
+    const version = sessions[path]?.sessionVersion;
+    const restored = restoreMediaSrc(htmlWithSavedSourceAnchors(html,pageSetup?.layout));
+    const saved = await saveDocxFromEdit(path, restored, baseline, override, pageSetup);
+    const current=edStore.getSnapshot().sessions[path];
+    const unchanged=current?.sessionVersion===version;
+    if (current && saved.revisionBlocks && Object.keys(saved.revisionBlocks).length) {
+      const rebased = applySavedRevisionBlocks(unchanged ? html : current.content ?? html, saved.revisionBlocks, html);
+      edStore.updateContent(path, onRebase?.(rebased.markup) ?? rebased.content);
+      if (!unchanged && current.tabState !== "pending_diff") edStore.setTabState(path, "dirty");
+    } else if (unchanged) {
+      edStore.updateContent(path, html);
+    }
+    if(saved.pageSetup?.layout && current) {
+      const canonical=saved.pageSetup;
+      canonical.layout={...canonical.layout!,sourceAnchors:saved.sourceAnchors};
+      const next=unchanged?canonical:current.pageSetup?.layout?{...current.pageSetup,layout:{...current.pageSetup.layout,sourceAnchors:saved.sourceAnchors,sections:current.pageSetup.layout.sections.map((section,i)=>({...section,startIndex:canonical.layout!.sections[i].startIndex,endIndex:canonical.layout!.sections[i].endIndex}))}}:canonical;
+      edStore.setPageSetup(path,next,false);
+    }
+    edStore.setBaseline(path, saved.baseline);
     const sess = edStore.getSnapshot().sessions[path];
     if (sess) {
-      await persistSessionSnapshot(makePersistedSnapshot(path, html, sess.editFormat, false, sess.sessionVersion));
+      await persistSessionSnapshot(makePersistedSnapshot(path, sess.content ?? html, sess.editFormat, !unchanged, sess.sessionVersion));
     }
     deStore.markDraftSaved(path);
     emitDocSaved(path);

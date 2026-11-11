@@ -136,7 +136,7 @@
           ],
           "evidence": {
             "tests": [
-              "src-tauri/src/doc/native_docx.rs",
+              "src-tauri/src/doc/native_docx/tests.rs",
               "src-tauri/src/doc/edit_chain.rs",
               "src-tauri/src/doc/routes.rs",
               "src-tauri/src/ipc/system_tests.rs",
@@ -456,7 +456,7 @@
               "src/components/prv/PrvToolbar.test.tsx",
               "src/services/prvRuntime.test.ts",
               "src-tauri/src/prv/mod.rs",
-              "src-tauri/src/doc/native_docx.rs",
+              "src-tauri/src/doc/native_docx/tests.rs",
               "src-tauri/src/doc/table_preview.rs"
             ],
             "validations": []
@@ -689,7 +689,7 @@
             "BDocx 原生支持标准 16 色荧光高亮与任意 RGB 字符底纹双向无损往返（DOCX-NATIVE-ENGINE-01）"
           ],
           "evidence": {
-            "tests": ["src/components/ed/EditorControls.test.tsx", "src/components/ed/extensions/EditorExtensions.test.ts", "src-tauri/src/doc/native_docx.rs"],
+            "tests": ["src/components/ed/EditorControls.test.tsx", "src/components/ed/extensions/EditorExtensions.test.ts", "src-tauri/src/doc/native_docx/tests.rs"],
             "validations": []
           },
           "state": {

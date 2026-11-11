@@ -1,5 +1,13 @@
+import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
+import { docxLineHeight } from "../../documentLayout/fonts";
+import { bumpLineSampleFontEpoch } from "../../../packages/genoffice/docs-renderer/pagination-lines";
+import { Fragment } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { awaitLayoutResources } from "../../documentLayout/resources";
+import { measurePreviewPages } from "../../documentLayout/previewAdapter";
+import { LayoutRun, sectionColumnGeometry } from "../../documentLayout/engine";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import katex from "katex";
+import { renderKatexHtml } from "../../documentLayout/formula";
 import {
   loadDocxForPreview,
   parseDocxBytesForPreview,
@@ -27,22 +35,17 @@ import type {
   ChartDisplay,
   DiagramDisplay,
 } from "../../../packages/genoffice/docx-engine/src/types";
-import { measureBlocks } from "../../../packages/genoffice/docs-renderer/pagination-measure";
 import {
-  assignSections,
-  effectiveBottomPx,
-  effectiveTopPx,
-  sectionGeoms,
   sectionPageBox,
 } from "../../../packages/genoffice/docs-renderer/pagination-sections";
-import { sliceWithLineSplit } from "../../../packages/genoffice/docs-renderer/pagination-lines";
+import { type PageFrame } from "../../documentLayout/engine";
 
 /**
  * PRV-VIEW · BR-PRV-DATA-001, BR-PRV-DATA-002
  * 原生 DOCX 只读预览组件：
  * - 真实 A4/分节纸张画布（含页眉、页脚、页码、水印、页边距）
  * - 基于 `docs-renderer` (`measureBlocks` + `sliceWithLineSplit`) 的行级与表格行级精确切页
- * - 四段式全出血分页缝（页尾白底补足 + 当页页脚 + 桌面装订灰缝 + 下页页眉），正文仅渲染一次（跨页选区连续不重复）
+ * - 固定页面消费共享布局片段；页眉页脚按分节变体逐页呈现
  * - 独立滚动视口 + 单次缩放控制 + 底部页码导航栏
  */
 
@@ -53,21 +56,6 @@ function normalizeHexColor(hex: string | undefined): string | undefined {
   if (!hex || hex === "auto") return undefined;
   const cleaned = hex.replace(/^#/, "").trim();
   return /^[0-9a-f]{6}$/i.test(cleaned) ? `#${cleaned}` : undefined;
-}
-
-function renderKatexHtml(latex: string, displayMode: boolean): string | null {
-  const trimmed = latex.trim();
-  if (!trimmed) return null;
-  try {
-    return katex.renderToString(trimmed, {
-      displayMode,
-      throwOnError: false,
-      strict: "ignore",
-      output: "htmlAndMathml",
-    });
-  } catch {
-    return null;
-  }
 }
 
 const HIGHLIGHT_COLOR_MAP: Record<string, string> = {
@@ -104,133 +92,102 @@ function borderCss(b: CellBorder | undefined): string | undefined {
   return `${ lineStyle === "double" ? Math.max(3, widthPt * 2) : widthPt }pt ${lineStyle} ${color}`;
 }
 
-/** 将段落的 runs 按字符偏移切分为前后两段（用于跨页段落按精确行盒边界拆行，保持正文仅渲染一次）。 */
-function sliceRunsByCharOffset(runs: Run[], startChar: number, endChar?: number): Run[] {
-  const out: Run[] = [];
-  let cursor = 0;
-  const limit = endChar ?? Number.POSITIVE_INFINITY;
-  for (const run of runs) {
-    if (run.vanish) continue;
-    const len = run.image ? 1 : run.text.length;
-    const runStart = cursor;
-    const runEnd = cursor + len;
-    cursor = runEnd;
-    if (runEnd <= startChar || runStart >= limit) continue;
-    if (run.image) {
-      out.push(run);
-      continue;
-    }
-    const localStart = Math.max(0, startChar - runStart);
-    const localEnd = Math.min(run.text.length, limit - runStart);
-    if (localEnd > localStart) {
-      out.push({
-        ...run,
-        text: run.text.slice(localStart, localEnd),
-      });
-    }
-  }
-  return out;
-}
-
-/** 在测量 DOM 块内用 Range 二分查找给定相对 Y 坐标对应的字符偏移量。 */
-function findCharOffsetAtRelativeY(blockEl: HTMLElement, targetRelY: number): number | null {
-  if (typeof document === "undefined" || typeof document.createRange !== "function") return null;
-  const blockRect = blockEl.getBoundingClientRect();
-  if (blockRect.height <= 0) return null;
-  const targetScreenY = blockRect.top + targetRelY;
-
-  // 收集正文文本节点（跳过 data-docx-list-marker 列表符号）
-  const textNodes: Array<{ node: Text; start: number; end: number }> = [];
-  let totalChars = 0;
-  const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const parent = node.parentElement;
-      if (parent?.closest("[data-docx-list-marker]")) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
-    },
-  });
-  let current: Node | null = walker.nextNode();
-  while (current) {
-    const textNode = current as Text;
-    const len = textNode.data.length;
-    if (len > 0) {
-      textNodes.push({ node: textNode, start: totalChars, end: totalChars + len });
-      totalChars += len;
-    }
-    current = walker.nextNode();
-  }
-  if (totalChars <= 1 || textNodes.length === 0) return null;
-
-  const range = document.createRange();
-  const charRectAt = (charIndex: number): DOMRect | null => {
-    const clamped = Math.max(0, Math.min(totalChars - 1, charIndex));
-    const entry = textNodes.find((t) => clamped >= t.start && clamped < t.end);
-    if (!entry) return null;
-    const offset = clamped - entry.start;
-    try {
-      range.setStart(entry.node, offset);
-      range.setEnd(entry.node, Math.min(entry.node.data.length, offset + 1));
-      const rect = range.getClientRects().item(0) ?? range.getBoundingClientRect();
-      return rect.height > 0 || rect.width > 0 ? rect : null;
-    } catch {
-      return null;
-    }
-  };
-
-  let low = 1;
-  let high = totalChars - 1;
-  let best: number | null = null;
-  while (low <= high) {
-    const mid = (low + high) >> 1;
-    const rect = charRectAt(mid);
-    if (!rect) break;
-    if (rect.top >= targetScreenY - 1.5) {
-      best = mid;
-      high = mid - 1;
-    } else {
-      low = mid + 1;
-    }
-  }
-  range.detach?.();
-  if (best === null || best <= 0 || best >= totalChars) return null;
-  return best;
-}
-
-/** 在测量表格 DOM 内查找跨页边界对应的行下标。 */
-function findTableRowSplitAtRelativeY(tableEl: HTMLElement, targetRelY: number, totalRows: number): number | null {
-  const tableRect = tableEl.getBoundingClientRect();
-  if (tableRect.height <= 0) return null;
-  const targetScreenY = tableRect.top + targetRelY;
-  const rows = Array.from(tableEl.querySelectorAll(":scope > tbody > tr, :scope > tr")) as HTMLElement[];
-  if (rows.length <= 1) return null;
-  for (let r = 1; r < Math.min(rows.length, totalRows); r++) {
-    const rowRect = rows[r].getBoundingClientRect();
-    if (rowRect.top >= targetScreenY - 2) {
-      return r;
-    }
-  }
-  return null;
-}
-
-interface PageSeamBreak {
-  /** 切页后进入的新页码（2..N） */
-  pageNumber: number;
-  /** 上一页剩余留白高度（CSS px） */
-  fill: number;
-  /** 切页所在的节下标 */
-  sectionIndex: number;
-  /** block = 块前换页；para = 段内按字符偏移换页；table = 表格按行换页 */
-  kind: "block" | "para" | "table";
-  /** 在 visibleBlocks 中的下标 */
-  blockIndex: number;
-  /** 当 kind === "para" 时的字符偏移；当 kind === "table" 时的行下标 */
-  splitOffset?: number;
+/** Read-only paper projection for a source object already verified against the editing baseline. */
+export function renderProtectedDocxObject(
+  doc: DocxPreviewDocument,
+  sourceIndex: number,
+  kind: string,
+): string | null {
+  const index = doc.editorSourceBlocks.get(sourceIndex);
+  if (index === undefined) return null;
+  const block = doc.parsed.blocks[index];
+  if (!block) return null;
+  const matches = block.type === "table"
+    || (kind === "chart" && Boolean(block.chartDisplay))
+    || (kind === "textbox" && Boolean(block.textboxes?.length))
+    || (kind === "smartart" && Boolean(block.diagramDisplay))
+    || ((kind === "revision" || kind === "comment") && Boolean(block.runs?.some((run) => run.ins || run.del || run.commentIds?.length)));
+  if (!matches) return null;
+  return renderToStaticMarkup(<DocxBlockView block={block} doc={doc} fullBlockIndex={index} />);
 }
 
 interface ComputedLayout {
-  breaks: PageSeamBreak[];
-  lastFill: number;
+  frames: PageFrame[];
   totalPages: number;
+  sourceBlocks: Array<{top:number;height:number;el:HTMLElement}>;
+}
+
+/** Materialize only the selected line band, so clipped-away text is not duplicated in copy/selection. */
+function clonePageFragment(source: HTMLElement, from: number, to: number): {el: HTMLElement; shift: number} {
+  const rect=source.getBoundingClientRect();
+  if(from<=0.01&&to>=rect.height-0.01)return {el:source.cloneNode(true) as HTMLElement,shift:0};
+  let firstOriginal:number|undefined,firstKept:number|undefined;
+  const clone=(node:Node):Node|null=>{
+    if(node.nodeType===Node.TEXT_NODE) {
+      const text=node.textContent??"";if(!text)return null;
+      const range=document.createRange();
+      const at=(i:number)=>{range.setStart(node,i);range.setEnd(node,i+1);return range.getBoundingClientRect();};
+      const initial=at(0);if(firstOriginal===undefined&&initial.height>0)firstOriginal=initial.top;
+      let low=0,high=text.length;
+      while(low<high){const mid=(low+high)>>>1;if(at(mid).bottom<=rect.top+from+.1)low=mid+1;else high=mid;}
+      const start=low;high=text.length;
+      while(low<high){const mid=(low+high)>>>1;if(at(mid).top<rect.top+to-.1)low=mid+1;else high=mid;}
+      if(low<=start)return null;
+      if(firstKept===undefined)firstKept=at(start).top;
+      return document.createTextNode(text.slice(start,low));
+    }
+    if(!(node instanceof Element))return node.cloneNode(false);
+    if(node.matches("img,svg,canvas,.docx-formula-inline")) {
+      const box=node.getBoundingClientRect();
+      if (node.matches(".docx-formula-inline")) {
+        if (firstOriginal === undefined) firstOriginal = box.top;
+        const center = (box.top + box.bottom) / 2;
+        if (center < rect.top + from || center >= rect.top + to) return null;
+        if (firstKept === undefined) firstKept = box.top;
+        return node.cloneNode(true);
+      }
+      return box.bottom>rect.top+from&&box.top<rect.top+to?node.cloneNode(true):null;
+    }
+    const cloned=node.cloneNode(false) as Element;
+    for(const child of Array.from(node.childNodes)){const part=clone(child);if(part)cloned.appendChild(part);}
+    if(!cloned.childNodes.length&&!node.matches("br,col,colgroup"))return null;
+    if(from>0 && cloned instanceof HTMLElement)cloned.style.textIndent="0";
+    return cloned;
+  };
+  return {el:(clone(source)??source.cloneNode(false)) as HTMLElement,shift:firstOriginal!==undefined&&firstKept!==undefined?firstKept-firstOriginal:0};
+}
+
+function FrozenPageBody({frame,sourceBlocks,doc}:{frame:PageFrame;sourceBlocks:ComputedLayout["sourceBlocks"];doc:DocxPreviewDocument}) {
+  const ref=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const root=ref.current;if(!root)return;root.replaceChildren();
+    const columns=frame.slice.regions??[{top:0,height:frame.height-frame.top-frame.bottom,section:frame.section,columns:[{start:frame.slice.start,end:frame.slice.end}]}];
+    for(const region of columns) {
+      const { width: colW, gap } = sectionColumnGeometry(doc.metadata.sections[region.section]);
+      region.columns.forEach((column,c)=>{
+        const clip=document.createElement("div");clip.className="docx-page-column";
+        Object.assign(clip.style,{position:"absolute",overflow:"hidden",left:`${c*(colW+gap)}px`,top:`${region.top}px`,width:`${colW}px`,height:`${Math.min(region.height,frame.height-frame.top-frame.bottom-region.top)}px`});
+        const repeated=column.repeatHeader??(c===0?frame.slice.repeatHeader:undefined);
+        if(repeated) {
+          const headerClip=document.createElement("div");Object.assign(headerClip.style,{position:"absolute",top:"0",height:`${repeated.height}px`,width:"100%",overflow:"hidden"});
+          for(const source of sourceBlocks) {
+            if(source.top>=repeated.top+repeated.height||source.top+source.height<=repeated.top)continue;
+            const copy=source.el.cloneNode(true) as HTMLElement;Object.assign(copy.style,{position:"absolute",top:`${source.top-repeated.top}px`,width:`${colW}px`});headerClip.appendChild(copy);
+          }
+          clip.appendChild(headerClip);
+        }
+        for(const source of sourceBlocks) {
+          if(source.top>=column.end-0.01 || source.top+source.height<=column.start+0.01)continue;
+          const wrapper=document.createElement("div");
+          const fragment=clonePageFragment(source.el,Math.max(0,column.start-source.top),Math.min(source.height,column.end-source.top));
+          Object.assign(wrapper.style,{position:"absolute",left:"0",top:`${source.top-column.start+fragment.shift+(repeated?.height??0)}px`,width:`${colW}px`});
+          wrapper.appendChild(fragment.el);clip.appendChild(wrapper);
+        }
+        root.appendChild(clip);
+      });
+    }
+  },[frame,sourceBlocks,doc]);
+  return <div ref={ref} className="docx-fixed-page-body" style={{position:"absolute",left:frame.left,top:frame.top,width:frame.width-frame.left-frame.right,height:frame.height-frame.top-frame.bottom}}/>;
 }
 
 function renderRunNode(
@@ -242,7 +199,7 @@ function renderRunNode(
   paraItalic: boolean | undefined,
   paraColor: string | undefined,
   doc: DocxPreviewDocument,
-  pageNumber?: number,
+  pageNumber?: number|string,
   totalPages?: number,
 ): ReactNode {
   if (run.vanish) return null;
@@ -298,6 +255,7 @@ function renderRunNode(
     rawFont,
     doc.defaults.eastAsiaFont,
     doc.fontSubstitutions,
+    doc.embeddedFontAliases,
   );
 
   const sizeHalfPoints = run.sizeHalfPoints ?? charStyle?.sizeHalfPoints;
@@ -333,7 +291,8 @@ function renderRunNode(
 
   const decorations: string[] = [];
   if (isUnderline || run.link) decorations.push("underline");
-  if (isStrike) decorations.push("line-through");
+  if (isStrike || run.del) decorations.push("line-through");
+  if (run.ins && !decorations.includes("underline")) decorations.push("underline");
 
   const style: CSSProperties = {
     fontFamily,
@@ -341,7 +300,7 @@ function renderRunNode(
     fontWeight: isBold ? 700 : suffixWeight ?? 400,
     fontStyle: isItalic ? "italic" : undefined,
     color: run.link && !run.color ? "#1677ff" : rawColor,
-    backgroundColor: highlightBg ?? shadingBg,
+    backgroundColor: highlightBg ?? shadingBg ?? (run.del ? "#fee2e2" : run.ins ? "#dcfce7" : run.commentIds?.length ? "#fef3c7" : undefined),
     textDecoration: decorations.length > 0 ? decorations.join(" ") : undefined,
     textTransform: caps === "all" ? "uppercase" : undefined,
     fontVariant: caps === "small" ? "small-caps" : undefined,
@@ -402,7 +361,7 @@ function renderRunNode(
 
   return (
     <span key={key} style={style} title={run.link?.tooltip || run.link?.href}>
-      {displayText}
+      {displayText.split("\f").map((part,index)=><Fragment key={index}>{index>0&&<br className="doc-page-br"/>}{part}</Fragment>)}
     </span>
   );
 }
@@ -418,7 +377,7 @@ function HeaderFooterStrip({
   paras?: HfParagraph[] | null;
   fallbackText?: string | null;
   doc: DocxPreviewDocument;
-  pageNumber: number;
+  pageNumber: number|string;
   totalPages: number;
   kind: "header" | "footer";
 }) {
@@ -430,12 +389,12 @@ function HeaderFooterStrip({
     .join(String(totalPages))
     .trim();
 
-  if (!hasParas && !cleanFallback && kind === "header") {
+  if (!hasParas && !cleanFallback) {
     return null;
   }
 
   return (
-    <div className={`docx-hf-strip docx-hf-${kind}`} aria-hidden="true">
+    <div className={`docx-hf-strip docx-hf-${kind}`} aria-hidden="true" style={{fontFamily:resolveDocxFontStack(doc.defaults.eastAsiaFont,undefined,doc.fontSubstitutions,doc.embeddedFontAliases).fontFamily,fontSize:"9pt",lineHeight:1.35}}>
       {hasParas ? (
         paras!.map((p, idx) => (
           <div
@@ -458,112 +417,17 @@ function HeaderFooterStrip({
           {cleanFallback}
         </div>
       ) : null}
-      {kind === "footer" && !hasParas && !cleanFallback && (
-        <div className="docx-hf-page-num">
-          {pageNumber} / {totalPages}
-        </div>
-      )}
+
     </div>
   );
 }
 
-function DocxPageSeam({
-  pageNumber,
-  totalPages,
-  fill,
-  section,
-  doc,
-}: {
-  pageNumber: number;
-  totalPages: number;
-  fill: number;
-  section: SectionInfo;
-  doc: DocxPreviewDocument;
-}) {
-  const settings = section.settings;
-  const marginLeft = twipsToPx(settings.marginLeft);
-  const marginRight = twipsToPx(settings.marginRight);
-  const marginTop = effectiveTopPx(settings, 0);
-  const marginBottom = effectiveBottomPx(settings, 0);
-  const prevPage = pageNumber - 1;
-
-  return (
-    <div
-      className="docx-page-seam page-gap"
-      data-testid="docx-page-seam"
-      data-docx-page-seam={pageNumber}
-      aria-label={`第 ${pageNumber} 页分隔`}
-      style={{
-        marginLeft: -marginLeft,
-        marginRight: -marginRight,
-      }}
-    >
-      {/* 1. 当页剩余内容高度补足（纯白纸面，保证每页视觉高度恒等于标准纸张） */}
-      <div
-        className="docx-page-seam-fill"
-        style={{
-          height: Math.max(0, fill),
-          background: doc.pageColor ? `#${doc.pageColor}` : "#ffffff",
-        }}
-      />
-      {/* 2. 当页底部页边距与页脚区 */}
-      <div
-        className="docx-page-seam-footer"
-        style={{
-          minHeight: Math.max(36, marginBottom),
-          paddingLeft: marginLeft,
-          paddingRight: marginRight,
-          background: doc.pageColor ? `#${doc.pageColor}` : "#ffffff",
-        }}
-      >
-        <HeaderFooterStrip
-          paras={doc.parsed.footerParas}
-          fallbackText={doc.parsed.footerText}
-          doc={doc}
-          pageNumber={prevPage}
-          totalPages={totalPages}
-          kind="footer"
-        />
-      </div>
-      {/* 3. 两张纸之间的桌面装订灰缝 */}
-      <div
-        className="docx-page-seam-gutter"
-        style={{
-          height: 22,
-          background: "var(--bg-sunken, #e7e5e4)",
-          borderTop: "1px solid rgba(15, 23, 42, 0.14)",
-          borderBottom: "1px solid rgba(15, 23, 42, 0.14)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          paddingRight: 16,
-          fontSize: 11,
-          color: "var(--ink-4, #78716c)",
-        }}
-      >
-        <span className="docx-page-seam-badge">第 {pageNumber} 页</span>
-      </div>
-      {/* 4. 下一页顶部页边距与页眉区 */}
-      <div
-        className="docx-page-seam-header"
-        style={{
-          minHeight: Math.max(36, marginTop),
-          paddingLeft: marginLeft,
-          paddingRight: marginRight,
-          background: doc.pageColor ? `#${doc.pageColor}` : "#ffffff",
-        }}
-      >
-        <HeaderFooterStrip
-          paras={doc.parsed.headerParas}
-          fallbackText={doc.parsed.headerText}
-          doc={doc}
-          pageNumber={pageNumber}
-          totalPages={totalPages}
-          kind="header"
-        />
-      </div>
-    </div>
-  );
+function PageHeaderFooter({frame,kind,doc,totalPages}:{frame?:PageFrame;kind:"header"|"footer";doc:DocxPreviewDocument;totalPages:number}) {
+  if(!frame)return null;
+  const content=kind==="header"?frame.header:frame.footer;
+  if(!content)return null;
+  const part=doc.parsed.hfParts?.[content.part];
+  return <HeaderFooterStrip paras={part?.paras} fallbackText={content.pageNumber && !content.text.includes(PAGE_MARK) ? `${content.text} ${PAGE_MARK}` : content.text} doc={doc} pageNumber={frame.displayNumber} totalPages={totalPages} kind={kind}/>;
 }
 
 function renderTextboxDisplay(tb: TextboxDisplay, idx: number, doc: DocxPreviewDocument): ReactNode {
@@ -625,6 +489,69 @@ function renderChartDisplay(chart: ChartDisplay, doc: DocxPreviewDocument): Reac
     "#dc2626",
     "#7c3aed",
   ];
+  if (chart.kind === "bar" && !chart.grouping && chart.categories.length && chart.series.length) {
+    const width = 600;
+    const height = 340;
+    const horizontal = chart.horizontal === true;
+    const left = horizontal ? 104 : 52;
+    const right = width - 24;
+    const top = chart.title ? 42 : 18;
+    const bottom = height - (chart.legendPos ? 68 : 46);
+    const categories = chart.categories.slice(0, 64);
+    const values = chart.series.flatMap((series) => series.values.slice(0, categories.length).filter((value): value is number => value !== null && Number.isFinite(value)));
+    const min = values.reduce((limit, value) => Math.min(limit, value), 0);
+    const max = values.reduce((limit, value) => Math.max(limit, value), 1);
+    const valuePosition = (value: number) => horizontal
+      ? left + (value - min) / (max - min) * (right - left)
+      : bottom - (value - min) / (max - min) * (bottom - top);
+    const zero = valuePosition(0);
+    const band = (horizontal ? bottom - top : right - left) / categories.length;
+    const bar = band * 0.76 / chart.series.length;
+    const seriesColor = (index: number) => normalizeHexColor(chart.series[index].color) ?? palette[index % palette.length] ?? "#2563eb";
+    return (
+      <div className="docx-chart-card" style={{ width: chart.widthPx ? `${chart.widthPx}px` : "100%", maxWidth: "100%", margin: "0 auto" }}>
+        <svg role="img" aria-label={chart.title ?? "柱状图"} viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="xMidYMid meet" style={{ display: "block", width: "100%", aspectRatio: chart.widthPx && chart.heightPx ? `${chart.widthPx} / ${chart.heightPx}` : `${width} / ${height}` }}>
+          {chart.title && <text x={width / 2} y={25} textAnchor="middle" fontSize="17" fill={doc.defaults.color}>{chart.title}</text>}
+          {[0, 1, 2, 3, 4].map((step) => {
+            const value = min + (max - min) * step / 4;
+            const at = valuePosition(value);
+            return horizontal
+              ? <g key={step}><line x1={at} x2={at} y1={top} y2={bottom} stroke="#d7dee6" /><text x={at} y={bottom + 17} textAnchor="middle" fontSize="11">{Number(value.toPrecision(4))}</text></g>
+              : <g key={step}><line x1={left} x2={right} y1={at} y2={at} stroke="#d7dee6" /><text x={left - 7} y={at + 4} textAnchor="end" fontSize="11">{Number(value.toPrecision(4))}</text></g>;
+          })}
+          {categories.map((category, index) => {
+            const start = (horizontal ? top : left) + index * band;
+            return (
+              <g key={index}>
+                {chart.series.map((series, seriesIndex) => {
+                  const value = series.values[index];
+                  if (value == null || !Number.isFinite(value)) return null;
+                  const at = valuePosition(value);
+                  const axis = start + band * 0.12 + seriesIndex * bar;
+                  return <rect key={seriesIndex} x={horizontal ? Math.min(zero, at) : axis}
+                    y={horizontal ? axis : Math.min(zero, at)}
+                    width={horizontal ? Math.abs(at - zero) : bar}
+                    height={horizontal ? bar : Math.abs(at - zero)} fill={seriesColor(seriesIndex)}>
+                    <title>{`${category} · ${series.name ?? ""} ${value}`}</title>
+                  </rect>;
+                })}
+                {(categories.length <= 14 || index % Math.ceil(categories.length / 14) === 0) && (
+                  horizontal
+                    ? <text x={left - 7} y={start + band / 2 + 4} textAnchor="end" fontSize="11">{category.slice(0, 14)}</text>
+                    : <text x={start + band / 2} y={bottom + 17} textAnchor="middle" fontSize="11">{category.slice(0, 14)}</text>
+                )}
+              </g>
+            );
+          })}
+          {chart.legendPos && chart.series.slice(0, 5).map((series, index) => {
+            const x = 56 + index * (width - 104) / Math.min(chart.series.length, 5);
+            return <g key={index}><rect x={x} y={height - 21} width={10} height={10} fill={seriesColor(index)} /><text x={x + 14} y={height - 12} fontSize="11">{series.name?.slice(0, 12)}</text></g>;
+          })}
+        </svg>
+      </div>
+    );
+  }
   return (
     <div
       className="docx-chart-card"
@@ -961,9 +888,6 @@ function DocxBlockView({
   nextBlock,
   fullBlockIndex,
   doc,
-  runsOverride,
-  isContinuation = false,
-  suppressBottomMargin = false,
   dataIdx,
 }: {
   block: Block;
@@ -971,9 +895,6 @@ function DocxBlockView({
   nextBlock?: Block;
   fullBlockIndex: number;
   doc: DocxPreviewDocument;
-  runsOverride?: Run[];
-  isContinuation?: boolean;
-  suppressBottomMargin?: boolean;
   dataIdx?: number;
 }) {
   if (block.type === "table" && block.table) {
@@ -1141,6 +1062,7 @@ function DocxBlockView({
     paraFontName,
     doc.defaults.eastAsiaFont,
     doc.fontSubstitutions,
+    doc.embeddedFontAliases,
   );
 
   const defaultHeadingHalfPts =
@@ -1171,20 +1093,18 @@ function DocxBlockView({
   const sameStyleAsNext = Boolean(contextualSpacing && nextBlock && nextBlock.styleId === block.styleId);
 
   const spaceBeforeTwips =
-    isContinuation || sameStyleAsPrev
+    sameStyleAsPrev
       ? 0
       : fmt?.spaceBefore ?? styleDisp?.spaceBeforeTwips ?? doc.defaults.spaceBeforeTwips;
   const spaceAfterTwips =
-    suppressBottomMargin || sameStyleAsNext
+    sameStyleAsNext
       ? 0
       : fmt?.spaceAfter ?? styleDisp?.spaceAfterTwips ?? doc.defaults.spaceAfterTwips;
 
-  const markerInfo = !isContinuation ? doc.listMarkers.get(fullBlockIndex) : undefined;
+  const markerInfo = doc.listMarkers.get(fullBlockIndex);
   const indentLeftTwips = fmt?.indentLeft ?? styleDisp?.indentLeftTwips ?? markerInfo?.indentLeft ?? 0;
   const indentRightTwips = fmt?.indentRight ?? styleDisp?.indentRightTwips ?? 0;
-  const indentFirstLineTwips = isContinuation
-    ? 0
-    : fmt?.indentFirstLine ??
+  const indentFirstLineTwips = fmt?.indentFirstLine ??
       styleDisp?.indentFirstLineTwips ??
       (markerInfo?.hanging ? -markerInfo.hanging : markerInfo?.firstLine ?? 0);
 
@@ -1199,12 +1119,7 @@ function DocxBlockView({
     color: paraColor,
     textAlign: align === "distribute" ? "justify" : align,
     textAlignLast: align === "distribute" ? "justify" : undefined,
-    lineHeight:
-      lineRule === "exact" && lineRawTwips
-        ? `${twipsToPx(lineRawTwips)}px`
-        : lineRule === "atLeast" && lineRawTwips
-          ? `max(${twipsToPx(lineRawTwips)}px, ${lineSpacing ?? 1.2})`
-          : lineSpacing ?? 1.25,
+    lineHeight: docxLineHeight(lineRule,lineRawTwips,lineSpacing,paraSizePt),
     marginTop: twipsToPx(spaceBeforeTwips),
     marginBottom: twipsToPx(spaceAfterTwips),
     marginLeft: twipsToPx(indentLeftTwips),
@@ -1220,14 +1135,14 @@ function DocxBlockView({
     minHeight: "1.2em",
   };
 
-  const runs = runsOverride ?? block.runs ?? [];
+  const runs = block.runs ?? [];
   const visibleRuns = runs.filter((r) => !r.vanish);
 
   const markerText = markerInfo
     ? markerInfo.font
       ? decodeSymbolText(markerInfo.font, markerInfo.text) ?? markerInfo.text
       : markerInfo.text
-    : block.type === "listItem" && !isContinuation
+    : block.type === "listItem"
       ? "•"
       : null;
 
@@ -1251,10 +1166,9 @@ function DocxBlockView({
             renderRunNode(run, ri, paraFontName, paraSizePt, paraBold, paraItalic, paraColor, doc),
           )
         : "\u00a0"}
-      {!isContinuation &&
-        block.textboxes?.map((tb, idx) => renderTextboxDisplay(tb, idx, doc))}
-      {!isContinuation && block.chartDisplay && renderChartDisplay(block.chartDisplay, doc)}
-      {!isContinuation && block.diagramDisplay && renderDiagramDisplay(block.diagramDisplay)}
+      {block.textboxes?.map((tb, idx) => renderTextboxDisplay(tb, idx, doc))}
+      {block.chartDisplay && renderChartDisplay(block.chartDisplay, doc)}
+      {block.diagramDisplay && renderDiagramDisplay(block.diagramDisplay)}
     </>
   );
 
@@ -1263,7 +1177,7 @@ function DocxBlockView({
       <h2
         data-idx={dataIdx}
         aria-level={block.level ?? 2}
-        className={fmt?.pageBreakBefore && !isContinuation ? "prv-page-break-before" : undefined}
+        className={fmt?.pageBreakBefore ? "prv-page-break-before" : undefined}
         style={paraStyle}
       >
         {content}
@@ -1274,7 +1188,7 @@ function DocxBlockView({
   return (
     <p
       data-idx={dataIdx}
-      className={fmt?.pageBreakBefore && !isContinuation ? "prv-page-break-before" : undefined}
+      className={fmt?.pageBreakBefore ? "prv-page-break-before" : undefined}
       style={paraStyle}
     >
       {content}
@@ -1288,7 +1202,7 @@ function DocxBlockView({
  * type:     RB
  * chain:    PRV-VIEW
  * rules:    BR-PRV-DATA-001, BR-PRV-DATA-002
- * boundary: in=docRelativePathAndZoom | out=paginatedA4CanvasRendered(readOnlyZeroLibreOffice)
+ * boundary: in=docRelativePathAndZoom | out=fixedSectionPagesOrExplicitLayoutFailure(readOnlyZeroLibreOffice) | delegate=measurePreviewPages
  */
 export function DocxPreview({
   path,
@@ -1311,7 +1225,7 @@ export function DocxPreview({
   const [doc, setDoc] = useState<DocxPreviewDocument | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errMsg, setErrMsg] = useState("");
-  const [layout, setLayout] = useState<ComputedLayout>({ breaks: [], lastFill: 0, totalPages: 1 });
+  const [layout, setLayout] = useState<ComputedLayout>({ frames: [], sourceBlocks: [], totalPages: 1 });
   const [currentPage, setCurrentPage] = useState(1);
   const [notesOpen, setNotesOpen] = useState(false);
 
@@ -1319,6 +1233,9 @@ export function DocxPreview({
   const canvasRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
   const [measureTick, setMeasureTick] = useState(0);
+  const layoutRun = useRef(new LayoutRun());
+  const statusCallback = useRef(onStatusChange);
+  statusCallback.current = onStatusChange;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1327,7 +1244,7 @@ export function DocxPreview({
     setErrMsg("");
     setDoc(null);
     setCurrentPage(1);
-    setLayout({ breaks: [], lastFill: 0, totalPages: 1 });
+    setLayout({ frames: [], sourceBlocks: [], totalPages: 1 });
     onStatusChange?.("loading");
     const startedAt = performance.now();
     console.info(
@@ -1349,7 +1266,7 @@ export function DocxPreview({
         if (!alive) return;
         setDoc(loaded);
         setStatus("ready");
-        onStatusChange?.("ready");
+
         console.info(
           "[prv-docx]",
           JSON.stringify({
@@ -1389,6 +1306,8 @@ export function DocxPreview({
     };
   }, [path, reloadKey, customBytesLoader]);
 
+  useLayoutEffect(()=>doc?retainEmbeddedFonts(doc.embeddedFontFaces):undefined,[doc]);
+
   const renderedBlocks = useMemo<Block[]>(() => {
     if (!doc) return [];
     return doc.visibleBlocks.length > effectiveMaxBlocks
@@ -1422,191 +1341,40 @@ export function DocxPreview({
     if (!doc || !flowEl || doc.sections.length === 0) return;
 
     let cancelled = false;
+    const token = layoutRun.current.begin();
     const computeLayout = () => {
       if (cancelled || !measureFlowRef.current) return;
+      layoutRun.current.advance(token, "Measuring");
       const el = measureFlowRef.current;
-      const origin = el.getBoundingClientRect().top;
-      const measured = measureBlocks(el, origin, 1);
-      assignSections(measured.blocks, doc.sections);
-      const geoms = sectionGeoms(doc.sections);
-      const primaryBudget = geoms[0]?.contentHeight ?? 930;
-
-      if (
-        primaryBudget <= 0 ||
-        (measured.totalHeight <= 0 && measured.blocks.every((b) => b.height <= 0))
-      ) {
-        // jsdom 或尚未完成首帧布局时：识别显式分页符（pageBreakBefore / fieldDisplay.pageBreak）以保证测试与首帧分页可判定
-        const explicitBreaks: PageSeamBreak[] = [];
-        let pageNum = 1;
-        renderedBlocks.forEach((b, vi) => {
-          const styleDisp = b.styleId ? doc.parsed.styles.get(b.styleId)?.display : undefined;
-          const hasExplicitBreak =
-            vi > 0 &&
-            (Boolean(b.format?.pageBreakBefore ?? styleDisp?.pageBreakBefore) ||
-              b.fieldDisplay?.kind === "pageBreak");
-          if (hasExplicitBreak) {
-            pageNum += 1;
-            explicitBreaks.push({
-              pageNumber: pageNum,
-              fill: Math.max(0, primaryBudget),
-              sectionIndex: 0,
-              kind: "block",
-              blockIndex: vi,
-            });
-          }
-        });
-        setLayout({
-          breaks: explicitBreaks,
-          lastFill: 0,
-          totalPages: pageNum,
-        });
-        return;
-      }
-
-      const slices = sliceWithLineSplit(
-        measured.blocks,
-        geoms,
-        measured.totalHeight,
-        1,
-        (docxIdx) => {
-          const match = renderedBlocks.find((b, vi) => (b.docxIndex ?? vi) === docxIdx);
-          if (!match) return undefined;
-          const styleDisp = match.styleId ? doc.parsed.styles.get(match.styleId)?.display : undefined;
-          const fmt = match.format;
-          return {
-            keepNext: fmt?.keepNext ?? styleDisp?.keepNext,
-            keepLines: fmt?.keepLines ?? styleDisp?.keepLines,
-            breakBefore: fmt?.pageBreakBefore ?? styleDisp?.pageBreakBefore,
-            ...(fmt?.widowControl === false ? { widowControl: false as const } : {}),
-          };
-        },
-      );
-
-      if (slices.length <= 1) {
-        const used = slices[0] ? Math.max(0, slices[0].end - slices[0].start) : measured.totalHeight;
-        setLayout({
-          breaks: [],
-          lastFill: Math.max(0, primaryBudget - used),
-          totalPages: 1,
-        });
-        return;
-      }
-
-      const breaks: PageSeamBreak[] = [];
-      for (let p = 0; p < slices.length - 1; p++) {
-        const curSlice = slices[p];
-        const nextSlice = slices[p + 1];
-        const cutY = nextSlice.start;
-        const secIdx = Math.max(0, Math.min(doc.sections.length - 1, nextSlice.section));
-        const secBudget = geoms[ curSlice.section ]?.contentHeight ?? primaryBudget;
-        const usedOnPage = Math.max(0, curSlice.end - curSlice.start);
-        const fill = Math.max(0, secBudget - usedOnPage);
-        const pageNumber = p + 2;
-
-        // 定位 cutY 落在哪个测量块上
-        let matched = false;
-        for (let bi = 0; bi < measured.blocks.length; bi++) {
-          const mb = measured.blocks[bi];
-          const visIndex = Math.min(bi, renderedBlocks.length - 1);
-          const vBlock = renderedBlocks[visIndex];
-
-          // 1) 块前边界换页
-          if (Math.abs(mb.top - cutY) <= 2 || (mb.top > cutY - 2 && (bi === 0 || measured.blocks[bi - 1].top + measured.blocks[bi - 1].height <= cutY + 2))) {
-            breaks.push({
-              pageNumber,
-              fill,
-              sectionIndex: secIdx,
-              kind: "block",
-              blockIndex: visIndex,
-            });
-            matched = true;
-            break;
-          }
-
-          // 2) 块内部换页（跨页段落或跨页表格）
-          if (cutY > mb.top + 2 && cutY < mb.top + mb.height - 2 && mb.el && vBlock) {
-            const relY = cutY - mb.top;
-            if (vBlock.type === "table" && vBlock.table) {
-              const splitRow = findTableRowSplitAtRelativeY(mb.el, relY, vBlock.table.rows.length);
-              if (splitRow !== null && splitRow > 0 && splitRow < vBlock.table.rows.length) {
-                breaks.push({
-                  pageNumber,
-                  fill,
-                  sectionIndex: secIdx,
-                  kind: "table",
-                  blockIndex: visIndex,
-                  splitOffset: splitRow,
-                });
-                matched = true;
-                break;
-              }
-            } else if (
-              (vBlock.type === "paragraph" || vBlock.type === "heading" || vBlock.type === "listItem") &&
-              vBlock.runs &&
-              vBlock.runs.length > 0
-            ) {
-              const splitChar = findCharOffsetAtRelativeY(mb.el, relY);
-              if (splitChar !== null && splitChar > 0) {
-                breaks.push({
-                  pageNumber,
-                  fill,
-                  sectionIndex: secIdx,
-                  kind: "para",
-                  blockIndex: visIndex,
-                  splitOffset: splitChar,
-                });
-                matched = true;
-                break;
-              }
-            }
-
-            // 若无法在块内找到行/表格行切点，回退为在该块或下一块前换页
-            breaks.push({
-              pageNumber,
-              fill,
-              sectionIndex: secIdx,
-              kind: "block",
-              blockIndex: Math.min(renderedBlocks.length - 1, visIndex + 1),
-            });
-            matched = true;
-            break;
-          }
-        }
-
-        if (!matched && renderedBlocks.length > 0) {
-          breaks.push({
-            pageNumber,
-            fill,
-            sectionIndex: secIdx,
-            kind: "block",
-            blockIndex: renderedBlocks.length - 1,
-          });
-        }
-      }
-
-      const lastSlice = slices[slices.length - 1];
-      const lastBudget = geoms[lastSlice.section]?.contentHeight ?? primaryBudget;
-      const lastUsed = Math.max(0, lastSlice.end - lastSlice.start);
-      setLayout({
-        breaks,
-        lastFill: Math.max(0, lastBudget - lastUsed),
-        totalPages: slices.length,
-      });
+      const result=measurePreviewPages(doc,renderedBlocks,el,`${path}:${reloadKey}:${token}`,
+        (content,kind,number,total)=>renderToStaticMarkup(<HeaderFooterStrip paras={doc.parsed.hfParts?.[content.part]?.paras} fallbackText={content.pageNumber&&!content.text.includes(PAGE_MARK)?`${content.text} ${PAGE_MARK}`:content.text} doc={doc} pageNumber={number} totalPages={total} kind={kind}/>),
+        ()=>{layoutRun.current.advance(token,"Planning");});
+      if (!layoutRun.current.advance(token, "Stable")) return;
+      statusCallback.current?.("ready");
+      setLayout(result);
     };
 
-    computeLayout();
-    const fontsReady =
-      typeof document !== "undefined" && "fonts" in document && document.fonts?.ready
-        ? document.fonts.ready
-        : Promise.resolve();
-    void fontsReady.then(() => {
+    const controller = new AbortController();
+    void awaitLayoutResources(flowEl, controller.signal).then(() => {
       if (!cancelled) computeLayout();
+    }).catch((error: unknown) => {
+      if (cancelled || !layoutRun.current.advance(token, "Failed")) return;
+      const message = error instanceof Error ? error.message : String(error);
+      setLayout({ frames: [], sourceBlocks: [], totalPages: 1 });
+      setErrMsg(message);
+      setStatus("error");
+      statusCallback.current?.("error", message);
     });
+    return () => { cancelled = true; controller.abort(); layoutRun.current.cancel(); };
 
-    return () => {
-      cancelled = true;
-    };
   }, [doc, renderedBlocks, measureTick]);
+
+  useEffect(()=>{
+    const fonts=document.fonts;
+    const changed=()=>{bumpLineSampleFontEpoch();setMeasureTick(t=>t+1);};
+    fonts?.addEventListener?.("loadingdone",changed);
+    return ()=>fonts?.removeEventListener?.("loadingdone",changed);
+  },[]);
 
   // 监听画布滚动，自动高亮当前所在页码
   const handleCanvasScroll = () => {
@@ -1641,7 +1409,7 @@ export function DocxPreview({
       return;
     }
     const seam = paper.querySelector<HTMLElement>(`[data-docx-page-seam="${clamped}"]`);
-    const header = seam?.querySelector<HTMLElement>(".docx-page-seam-header") ?? seam;
+    const header = paper.querySelector<HTMLElement>(`[data-layout-page="${clamped}"]`) ?? seam;
     if (header && typeof header.scrollIntoView === "function") {
       header.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -1649,9 +1417,10 @@ export function DocxPreview({
 
   const fitPageWidth = () => {
     const canvas = canvasRef.current;
-    if (!canvas || !onZoomChange || pageBox.width <= 0) return;
+    const width=layout.frames[currentPage-1]?.width??pageBox.width;
+    if (!canvas || !onZoomChange || width <= 0) return;
     const availW = Math.max(320, canvas.clientWidth - 48);
-    const ratio = Math.round((availW / pageBox.width) * 20) / 20;
+    const ratio = Math.round((availW / width) * 20) / 20;
     onZoomChange(Math.max(0.5, Math.min(2, ratio)));
   };
 
@@ -1672,157 +1441,6 @@ export function DocxPreview({
       </div>
     );
   }
-
-  const settings = primarySection?.settings;
-  const marginLeft = settings ? twipsToPx(settings.marginLeft) : 90;
-  const marginRight = settings ? twipsToPx(settings.marginRight) : 90;
-  const marginTop = settings ? effectiveTopPx(settings, 0) : 96;
-  const marginBottom = settings ? effectiveBottomPx(settings, 0) : 96;
-  const paperBg = doc.pageColor ? `#${doc.pageColor}` : "#ffffff";
-
-  // 按 layout.breaks 组装可见分页流（每个字符/单元格只渲染一次）
-  const breaksByBlock = new Map<number, PageSeamBreak[]>();
-  for (const brk of layout.breaks) {
-    const list = breaksByBlock.get(brk.blockIndex) ?? [];
-    list.push(brk);
-    breaksByBlock.set(brk.blockIndex, list);
-  }
-
-  const visibleChildren: ReactNode[] = [];
-  renderedBlocks.forEach((block, index) => {
-    const prevBlock = index > 0 ? renderedBlocks[index - 1] : undefined;
-    const nextBlock = index + 1 < renderedBlocks.length ? renderedBlocks[index + 1] : undefined;
-    const fullIdx = blockToFullIndex.get(block) ?? index;
-    const blockBreaks = breaksByBlock.get(index) ?? [];
-
-    // 1. 在该块起始前的换页缝
-    for (const brk of blockBreaks.filter((b) => b.kind === "block")) {
-      const sec = doc.sections[brk.sectionIndex] ?? primarySection!;
-      visibleChildren.push(
-        <DocxPageSeam
-          key={`seam-block-${brk.pageNumber}-${index}`}
-          pageNumber={brk.pageNumber}
-          totalPages={layout.totalPages}
-          fill={brk.fill}
-          section={sec}
-          doc={doc}
-        />,
-      );
-    }
-
-    // 2. 段内按字符偏移切分的跨页段落
-    const paraBreaks = blockBreaks
-      .filter((b) => b.kind === "para" && typeof b.splitOffset === "number")
-      .sort((a, b) => (a.splitOffset ?? 0) - (b.splitOffset ?? 0));
-
-    // 3. 表格内按行下标切分的跨页表格
-    const tableBreaks = blockBreaks
-      .filter((b) => b.kind === "table" && typeof b.splitOffset === "number")
-      .sort((a, b) => (a.splitOffset ?? 0) - (b.splitOffset ?? 0));
-
-    if (paraBreaks.length > 0 && block.runs && block.runs.length > 0) {
-      let charCursor = 0;
-      paraBreaks.forEach((brk, partIdx) => {
-        const splitAt = brk.splitOffset!;
-        const partRuns = sliceRunsByCharOffset(block.runs!, charCursor, splitAt);
-        visibleChildren.push(
-          <DocxBlockView
-            key={`block-${index}-part-${partIdx}`}
-            block={block}
-            prevBlock={prevBlock}
-            nextBlock={nextBlock}
-            fullBlockIndex={fullIdx}
-            doc={doc}
-            runsOverride={partRuns}
-            isContinuation={partIdx > 0}
-            suppressBottomMargin
-            dataIdx={partIdx === 0 ? block.docxIndex ?? index : undefined}
-          />,
-        );
-        const sec = doc.sections[brk.sectionIndex] ?? primarySection!;
-        visibleChildren.push(
-          <DocxPageSeam
-            key={`seam-para-${brk.pageNumber}-${index}`}
-            pageNumber={brk.pageNumber}
-            totalPages={layout.totalPages}
-            fill={brk.fill}
-            section={sec}
-            doc={doc}
-          />,
-        );
-        charCursor = splitAt;
-      });
-      const tailRuns = sliceRunsByCharOffset(block.runs, charCursor);
-      visibleChildren.push(
-        <DocxBlockView
-          key={`block-${index}-tail`}
-          block={block}
-          prevBlock={prevBlock}
-          nextBlock={nextBlock}
-          fullBlockIndex={fullIdx}
-          doc={doc}
-          runsOverride={tailRuns}
-          isContinuation
-        />,
-      );
-      return;
-    }
-
-    if (tableBreaks.length > 0 && block.type === "table" && block.table) {
-      let rowCursor = 0;
-      tableBreaks.forEach((brk, partIdx) => {
-        const splitRow = brk.splitOffset!;
-        visibleChildren.push(
-          <DocxTableView
-            key={`table-${index}-part-${partIdx}`}
-            block={block}
-            table={block.table!}
-            startRow={rowCursor}
-            endRow={splitRow}
-            includeRepeatHeaders={partIdx > 0}
-            doc={doc}
-            dataIdx={partIdx === 0 ? block.docxIndex ?? index : undefined}
-          />,
-        );
-        const sec = doc.sections[brk.sectionIndex] ?? primarySection!;
-        visibleChildren.push(
-          <DocxPageSeam
-            key={`seam-table-${brk.pageNumber}-${index}`}
-            pageNumber={brk.pageNumber}
-            totalPages={layout.totalPages}
-            fill={brk.fill}
-            section={sec}
-            doc={doc}
-          />,
-        );
-        rowCursor = splitRow;
-      });
-      visibleChildren.push(
-        <DocxTableView
-          key={`table-${index}-tail`}
-          block={block}
-          table={block.table}
-          startRow={rowCursor}
-          endRow={block.table.rows.length}
-          includeRepeatHeaders
-          doc={doc}
-        />,
-      );
-      return;
-    }
-
-    visibleChildren.push(
-      <DocxBlockView
-        key={`block-${index}`}
-        block={block}
-        prevBlock={prevBlock}
-        nextBlock={nextBlock}
-        fullBlockIndex={fullIdx}
-        doc={doc}
-        dataIdx={block.docxIndex ?? index}
-      />,
-    );
-  });
 
   const allNotes = [...(doc.parsed.footnotes ?? []), ...(doc.parsed.endnotes ?? [])];
   const substitutionEntries = Array.from(doc.fontSubstitutions.entries());
@@ -1861,113 +1479,35 @@ export function DocxPreview({
         }}
         onLoadCapture={() => setMeasureTick((t) => t + 1)}
       >
-        {renderedBlocks.map((block, index) => (
-          <DocxBlockView
-            key={`measure-${index}`}
-            block={block}
-            prevBlock={index > 0 ? renderedBlocks[index - 1] : undefined}
-            nextBlock={index + 1 < renderedBlocks.length ? renderedBlocks[index + 1] : undefined}
-            fullBlockIndex={blockToFullIndex.get(block) ?? index}
-            doc={doc}
-            dataIdx={block.docxIndex ?? index}
-          />
-        ))}
+        {renderedBlocks.map((block,index)=>{
+          const sourceIndex=block.docxIndex??index;
+          const section=doc.metadata.sections.find(s=>sourceIndex>=s.startIndex&&(s.endIndex===null||sourceIndex<=s.endIndex))??doc.metadata.sections[0];
+          const { width } = sectionColumnGeometry(section);
+          return <div key={`measure-${index}`} data-idx={sourceIndex} style={{width,display:"flow-root"}}>
+            <DocxBlockView block={block} prevBlock={renderedBlocks[index-1]} nextBlock={renderedBlocks[index+1]} fullBlockIndex={blockToFullIndex.get(block)??index} doc={doc}/>
+          </div>;
+        })}
       </div>
 
-      {/* 独立滚动视口 */}
+      {/* Fixed pages consume the measured fragments; zoom never reflows their text. */}
       <div ref={canvasRef} className="docx-preview-canvas" onScroll={handleCanvasScroll}>
-        <div
-          className="docx-paper-zoom-host"
-          style={{
-            zoom: zoom > 0 ? zoom : 1,
-          } as CSSProperties}
-        >
-          <article
-            ref={paperRef}
-            className="docx-paper-sheet-flow"
-            data-testid="docx-paper-sheet"
-            style={{
-              width: `${pageBox.width}px`,
-              minHeight: `${pageBox.height}px`,
-              paddingLeft: `${marginLeft}px`,
-              paddingRight: `${marginRight}px`,
-              paddingTop: 0,
-              paddingBottom: 0,
-              backgroundColor: paperBg,
-              position: "relative",
-              boxSizing: "border-box",
-            }}
-          >
-            {/* 首页顶部页边距与页眉 */}
-            <div
-              className="docx-first-page-header"
-              style={{
-                minHeight: Math.max(36, marginTop),
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "flex-end",
-                paddingBottom: 8,
-                boxSizing: "border-box",
-              }}
-            >
-              <HeaderFooterStrip
-                paras={doc.parsed.headerParas}
-                fallbackText={doc.parsed.headerText}
-                doc={doc}
-                pageNumber={1}
-                totalPages={layout.totalPages}
-                kind="header"
-              />
-            </div>
-
-            {/* 水印层 */}
-            {doc.watermarkText && (
-              <div className="docx-watermark" aria-hidden="true">
-                {doc.watermarkText}
-              </div>
-            )}
-
-            {/* 正文与四段式分页缝 */}
-            <div className="docx-body-content">
-              {visibleChildren.length > 0 ? (
-                visibleChildren
-              ) : (
-                <p className="muted" style={{ minHeight: "1.5em" }}>
-                  {"\u00a0"}
-                </p>
-              )}
-            </div>
-
-            {/* 末页剩余留白补足 + 末页页脚 */}
-            <div
-              className="docx-last-page-fill"
-              style={{
-                height: Math.max(0, layout.lastFill),
-              }}
-            />
-            <div
-              className="docx-last-page-footer"
-              style={{
-                minHeight: Math.max(36, marginBottom),
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "flex-start",
-                paddingTop: 8,
-                boxSizing: "border-box",
-              }}
-            >
-              <HeaderFooterStrip
-                paras={doc.parsed.footerParas}
-                fallbackText={doc.parsed.footerText}
-                doc={doc}
-                pageNumber={layout.totalPages}
-                totalPages={layout.totalPages}
-                kind="footer"
-              />
-            </div>
+        <div className="docx-paper-zoom-host" style={{width:Math.max(pageBox.width,...layout.frames.map(f=>f.width))*zoom,height:layout.frames.reduce((sum,f)=>sum+f.height+22,0)*zoom}}>
+          <article ref={paperRef} data-testid="docx-paper-sheet" style={{transform:`scale(${zoom>0?zoom:1})`,transformOrigin:"top left",width:Math.max(pageBox.width,...layout.frames.map(f=>f.width))}}>
+            {layout.frames.map((frame,index)=>{
+              const watermark = frame.header?.watermark ?? frame.footer?.watermark;
+              return <Fragment key={index}>
+              {index>0&&<div data-testid="docx-page-seam" data-docx-page-seam={index+1} style={{height:22}}/>}
+              <section className="docx-paper-sheet-flow" data-layout-page={index+1} style={{position:"relative",marginLeft:"auto",marginRight:"auto",width:frame.width,height:frame.height,overflow:"hidden",backgroundColor:doc.pageColor?`#${doc.pageColor}`:"#fff"}}>
+                <div style={{position:"absolute",left:frame.left,top:twipsToPx(doc.metadata.sections[frame.section].headerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="header" doc={doc} totalPages={layout.totalPages}/></div>
+                {watermark&&<div className="docx-watermark" aria-hidden="true">{watermark}</div>}
+                <FrozenPageBody frame={frame} sourceBlocks={layout.sourceBlocks} doc={doc}/>
+                <div style={{position:"absolute",left:frame.left,bottom:twipsToPx(doc.metadata.sections[frame.section].footerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="footer" doc={doc} totalPages={layout.totalPages}/></div>
+              </section>
+            </Fragment>;})}
           </article>
         </div>
       </div>
+
 
       {/* 脚注/尾注折叠抽屉（当文档含脚注/尾注时可展开查看） */}
       {allNotes.length > 0 && notesOpen && (

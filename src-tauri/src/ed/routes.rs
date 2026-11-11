@@ -133,8 +133,13 @@ pub(crate) fn route_list_session_snapshots(
             let dirty: i64 = r.get(4)?;
             let session_version: i64 = r.get(5)?;
             let page_setup_json: Option<String> = r.get(7)?;
-            let page_setup = page_setup_json
-                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+            let (page_setup, layout_error) = match page_setup_json {
+                None => (None,None),
+                Some(raw) => match serde_json::from_str::<doc::native_docx::PageSetupMeta>(&raw) {
+                    Ok(p) => (Some(serde_json::to_value(p).map_err(|e|rusqlite::Error::FromSqlConversionFailure(7,rusqlite::types::Type::Text,Box::new(e)))?),None),
+                    Err(e) => (None,Some(format!("DOC_LAYOUT_RECOVERY_FAILED: {e}；正文快照已保留，未重置页面设置"))),
+                },
+            };
             let updated_at: i64 = r.get(8)?;
             Ok(serde_json::json!({
                 "relPath": r.get::<_, String>(0)?,
@@ -147,6 +152,7 @@ pub(crate) fn route_list_session_snapshots(
                 "sessionVersion": session_version.max(0),
                 "contentHash": r.get::<_, String>(6)?,
                 "pageSetup": page_setup,
+                "layoutRecoveryError": layout_error,
                 "capturedAt": updated_at,
             }))
         })

@@ -905,16 +905,9 @@ button:disabled { opacity: 0.5; cursor: default; }
   user-select: text;
   -webkit-user-select: text;
 }
-.docx-page-seam {
-  user-select: none;
-  -webkit-user-select: none;
-  pointer-events: none;
-}
-.docx-page-seam-gutter {
-  box-shadow: inset 0 2px 6px rgba(14, 12, 10, 0.08);
-}
 .docx-watermark {
   position: absolute;
+  top: 50%;
   left: 50%;
   transform: translate(-50%, -50%) rotate(-32deg);
   font-size: 54px;
@@ -926,13 +919,15 @@ button:disabled { opacity: 0.5; cursor: default; }
   -webkit-user-select: none;
   z-index: 0;
 }
-.docx-formula-inline {
+.docx-formula-inline,
+.ed-math-inline {
   display: inline-flex;
   align-items: baseline;
   vertical-align: baseline;
   margin: 0 1px;
 }
-.docx-formula-katex .katex-display {
+.docx-formula-katex .katex-display,
+.ed-math-block .katex-display {
   margin: 4px 0;
 }
 .docx-notes-drawer {
@@ -1199,9 +1194,26 @@ button:disabled { opacity: 0.5; cursor: default; }
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--rust) 75%, transparent);
   background: color-mix(in srgb, var(--rust) 4%, transparent);
 }
+.editor-paper > .ed-docx-scaled-host {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  margin-inline: auto;
+  overflow: clip;
+}
+.ed-docx-scaled-stage {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: max-content;
+  transform: scale(var(--ed-zoom, 1));
+  transform-origin: top left;
+}
+.editor-paper .ed-docx-scaled-stage .ProseMirror { zoom: 1; }
+.editor-paper .ed-docx-scaled-stage > .editor-content-loading { visibility: hidden; pointer-events: none; }
+
 /* EditorContent 包装 div（2026-07-03 修复：内容极少时 flex item shrink-to-fit 使纸张塌缩成窄条）——
    占满可用宽、内部再居中；纸张宽度恒由 .ProseMirror 自身规则决定（常规 max-width / 分页固定纸宽）。 */
-.editor-paper > div:not(.ed-paper-ruler):not(.ed-paper-header-banner):not(.ed-paper-footer-banner):not(.ed-paper-watermark):not(.editor-loading):not(.editor-image-drop-error) {
+.editor-paper > div:not(.ed-docx-scaled-host):not(.ed-paper-ruler):not(.editor-loading):not(.editor-image-drop-error) {
   width: 100%; display: flex; justify-content: center; align-items: flex-start;
 }
 /* Markdown 源码视图：等宽字体全高编辑区，深色背景增强对比。 */
@@ -1342,10 +1354,10 @@ button:disabled { opacity: 0.5; cursor: default; }
   width: var(--rm-page-width);
   max-width: var(--rm-page-width);
   flex: none;
-  padding: var(--rm-page-margin-y) var(--rm-page-margin-x);
+  padding: var(--rm-page-margin-top, var(--rm-page-margin-y)) var(--rm-page-margin-right, var(--rm-page-margin-x)) var(--rm-page-margin-bottom, var(--rm-page-margin-y)) var(--rm-page-margin-left, var(--rm-page-margin-x));
   /* 末页补白必须叠加原有底部页边距：top margin + content + end-fill + bottom margin = 纸张高度。
    * 放在本规则块内以覆盖 padding 简写；不能用 end-fill 直接替换 margin-y。 */
-  padding-bottom: calc(var(--rm-page-margin-y) + var(--rm-page-end-fill, 0px));
+  padding-bottom: calc(var(--rm-page-margin-bottom, var(--rm-page-margin-y)) + var(--rm-page-end-fill, 0px));
   min-height: var(--rm-page-height);
   background: var(--ed-page-bg, var(--bg-card));
   border: none;
@@ -1356,7 +1368,7 @@ button:disabled { opacity: 0.5; cursor: default; }
    白色上页边，全宽出血覆盖左右页边距。Block 断点使用 div；普通段落行间断点使用 span widget，
    但显式建立独立 block 盒，避免继承段落字号/行高后额外放大分页缝。 */
 .ProseMirror.rm-paginated .rm-page-gap {
-  margin: 0 calc(-1 * var(--rm-page-margin-x));
+  margin: 0 calc(-1 * var(--rm-page-margin-right, var(--rm-page-margin-x))) 0 calc(-1 * var(--rm-page-margin-left, var(--rm-page-margin-x)));
   background: var(--ed-page-bg, var(--bg-card));
   user-select: none;
   -webkit-user-select: none;
@@ -1470,29 +1482,25 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .editor-paper .ProseMirror .ed-callout > *:last-child { margin-bottom: 0; }
 
-.editor-paper .ProseMirror .ed-cover-page {
-  margin: var(--sp-4) 0 var(--sp-6);
-  padding: var(--sp-6) var(--sp-6);
-  border: 1px solid rgba(14, 12, 10, 0.14);
-  border-top: 4px solid #0F4761;
-  border-radius: var(--r-2);
-  background: #FAFBFD;
+.editor-paper .ProseMirror .ed-cover-page,
+.editor-paper .ProseMirror .ed-toc {
+  position: relative;
 }
-.ed-cover-page-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--sp-4);
+.ed-cover-page-paper { display: flow-root; }
+.editor-paper .ProseMirror .ed-cover-page-paper :is(p,h1,h2,h3,h4,h5,h6) {
+  margin: 0;
+  font: inherit;
 }
-.ed-cover-page-badge {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: #0F4761;
-  background: rgba(15, 71, 97, 0.08);
-  padding: 2px 6px;
-  border-radius: var(--r-1);
+.ed-toc-actions {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 0;
+  z-index: 5;
+  opacity: 0;
 }
-.ed-cover-page-remove,
+.ed-toc:hover .ed-toc-actions,
+.ed-toc:focus-within .ed-toc-actions { opacity: 1; }
+.ed-toc-actions[hidden] { display: none; }
 .ed-toc-refresh,
 .ed-toc-remove {
   height: 22px;
@@ -1504,61 +1512,17 @@ button:disabled { opacity: 0.5; cursor: default; }
   color: var(--ink-2);
   cursor: pointer;
 }
-.ed-cover-page-remove:hover,
 .ed-toc-remove:hover { color: var(--rust); border-color: var(--rust); }
 .ed-toc-refresh:hover { background: var(--bg-overlay); color: var(--ink); }
-.ed-cover-page-fields {
-  display: grid;
-  gap: var(--sp-3);
-}
-.ed-cover-page-field {
-  display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: 12px;
-  color: var(--ink-3);
-}
-.ed-cover-page-field input {
-  width: 100%;
-  padding: 5px 8px;
-  border: 0.5px solid var(--rule);
-  border-radius: var(--r-1);
-  background: var(--bg-card);
-  color: var(--ink);
-  font-size: 13px;
-}
-.ed-cover-title-field input {
-  font-size: 20px;
-  font-weight: 600;
-  color: #0F4761;
-}
-
-.editor-paper .ProseMirror .ed-toc {
-  margin: var(--sp-4) 0;
-  padding: var(--sp-3) var(--sp-4);
-  border: 0.5px solid var(--rule-strong);
-  border-radius: var(--r-1);
-  background: #F8FAFC;
-}
-.ed-toc-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding-bottom: var(--sp-2);
-  margin-bottom: var(--sp-2);
-  border-bottom: 0.5px solid var(--rule);
-}
+.editor-paper .ProseMirror .ed-toc-bar { margin: 0 0 4px; }
 .ed-toc-title {
-  font-size: 14px;
   font-weight: 650;
-  color: var(--ink);
+  color: #0f4761;
 }
 .ed-toc-actions {
   display: inline-flex;
-  align-items: center;
   gap: 6px;
+  background: var(--bg-card);
 }
 .ed-toc-level-select {
   height: 22px;
@@ -1569,65 +1533,64 @@ button:disabled { opacity: 0.5; cursor: default; }
   font-size: 11px;
   color: var(--ink-2);
 }
-.ed-toc-list { display: flex; flex-direction: column; gap: 3px; }
 .ed-toc-entry {
-  margin: 0 !important;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ink-2);
-}
-.ed-toc-level-2 { padding-left: 16px; }
-.ed-toc-level-3 { padding-left: 32px; font-size: 12px; color: var(--ink-3); }
-.ed-toc-level-4,
-.ed-toc-level-5,
-.ed-toc-level-6 { padding-left: 48px; font-size: 12px; color: var(--ink-4); }
-.ed-toc-empty { margin: 0 !important; font-size: 12px; color: var(--ink-4); font-style: italic; }
-
-.ed-math {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 4px;
-  margin: 0 2px;
-  border-radius: 3px;
-  background: rgba(15, 71, 97, 0.05);
-  cursor: pointer;
-}
-.ed-math-block {
   display: flex;
-  justify-content: center;
-  margin: var(--sp-3) 0;
-  padding: var(--sp-2) var(--sp-3);
+  align-items: baseline;
+  margin: 0 0 4px !important;
 }
-.ed-math-render { display: inline-flex; align-items: center; }
-.ed-math-editor {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
+.ed-toc-entry::after {
+  content: "";
+  flex: 1;
+  margin-inline-start: .5em;
+  border-bottom: 1px dotted var(--rule-strong);
+}
+.ed-toc-level-2 { padding-inline-start: 1em; }
+.ed-toc-level-3 { padding-inline-start: 2em; }
+.ed-toc-level-4 { padding-inline-start: 3em; }
+.ed-toc-level-5 { padding-inline-start: 4em; }
+.ed-toc-level-6 { padding-inline-start: 5em; }
+.ed-toc-empty { margin: 0 !important; color: var(--ink-4); font-style: italic; }
+
+.ed-math { position: relative; }
+.ed-math-render { cursor: pointer; }
+.ed-math-render[aria-readonly="true"] { cursor: default; }
+.ed-math-block {
+  display: block;
+  text-align: center;
+}
+.ed-math-block .ed-math-render { display: block; }
+.ed-math-render[hidden],
+.ed-math-notice[hidden] { display: none; }
+.ed-math-field {
+  display: inline-block;
+  font-size: 1em;
+  color: inherit;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  vertical-align: baseline;
+  --padding: 0;
+  --contains-highlight-background-color: rgba(37, 99, 235, 0.05);
+  --selection-background-color: rgba(37, 99, 235, 0.14);
+  --selection-color: currentColor;
+}
+.ed-math-inline .ed-math-field::part(container),
+.ed-math-inline .ed-math-field::part(content) { padding: 0; }
+.ed-math-field:focus-within {
+  outline: 1px solid var(--blue, #2563eb);
+  outline-offset: 2px;
+}
+.ed-math-field::part(menu-toggle),
+.ed-math-field::part(virtual-keyboard-toggle) { display: none; }
+.ed-math-notice {
+  position: absolute;
+  inset: 100% auto auto 0;
+  z-index: 6;
+  white-space: nowrap;
+  padding: 4px 6px;
   background: var(--bg-card);
-  border: 1px solid #2563EB;
-  border-radius: var(--r-1);
-}
-.ed-math-input {
-  min-width: 140px;
-  height: 22px;
-  padding: 0 5px;
-  border: 0.5px solid var(--rule);
-  border-radius: var(--r-1);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-.ed-math-mode,
-.ed-math-apply,
-.ed-math-cancel {
-  height: 22px;
-  padding: 0 6px;
-  font-size: 11px;
-  border: 0.5px solid var(--rule);
-  border-radius: var(--r-1);
-  background: var(--bg-elevated);
   color: var(--ink);
-  cursor: pointer;
 }
 
 /* 原生 DOCX 复杂对象只读保护块（textbox / chart / smartart / revision / field 等无损透传回写） */
@@ -1708,43 +1671,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   color: var(--ink-4);
   line-height: 1.2;
 }
-.ed-paper-header-banner,
-.ed-paper-footer-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: var(--rm-page-width, 794px);
-  max-width: 100%;
-  padding: 4px var(--rm-page-margin-x, 96px);
-  font-size: 11px;
-  color: var(--ink-4);
-  background: var(--ed-page-bg, var(--bg-card));
-  border-bottom: 0.5px dashed var(--rule);
-  flex: none;
-  user-select: none;
-}
-.ed-paper-footer-banner {
-  border-bottom: none;
-  border-top: 0.5px dashed var(--rule);
-}
-.ed-paper-page-num {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--ink-4);
-}
-.ed-paper-watermark {
-  position: absolute;
-  top: 42%;
-  left: 50%;
-  transform: translate(-50%, -50%) rotate(-32deg);
-  font-size: 56px;
-  font-weight: 700;
-  color: rgba(14, 12, 10, 0.065);
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-  z-index: 2;
-}
 .editor-paper.ed-show-gridlines .ProseMirror {
   background-image:
     linear-gradient(to right, rgba(14, 12, 10, 0.045) 1px, transparent 1px),
@@ -1771,14 +1697,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .editor-paper.ed-dark-page .ProseMirror .rm-page-gap-fill {
   background-color: #1e1e22 !important;
 }
-.editor-paper.ed-dark-page .ed-paper-header-banner,
-.editor-paper.ed-dark-page .ed-paper-footer-banner {
-  background-color: #1e1e22 !important;
-  color: #a1a1aa;
-  border-color: rgba(230, 228, 223, 0.16);
-}
-.editor-paper.ed-dark-page .ed-paper-page-num { color: #a1a1aa; }
-.editor-paper.ed-dark-page .ed-paper-watermark { color: rgba(230, 228, 223, 0.08); }
 .editor-paper.ed-dark-page .ProseMirror h6 { color: #c7c5bf; }
 .editor-paper.ed-dark-page .ProseMirror p[data-docx-style-role="subtitle"] { color: #b4b2ac; }
 .editor-paper.ed-dark-page .ProseMirror blockquote {
@@ -1788,26 +1706,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .editor-paper.ed-dark-page .ProseMirror .ed-callout {
   background-color: rgba(37, 99, 235, 0.16) !important;
   color: #e6e4df;
-}
-.editor-paper.ed-dark-page .ProseMirror .ed-cover-page {
-  background: #25262b;
-  border-color: rgba(230, 228, 223, 0.18);
-  border-top-color: #5b9bd5;
-}
-.editor-paper.ed-dark-page .ed-cover-page-badge {
-  color: #93c5fd;
-  background: rgba(91, 155, 213, 0.18);
-}
-.editor-paper.ed-dark-page .ed-cover-page-field { color: #b4b2ac; }
-.editor-paper.ed-dark-page .ed-cover-page-field input {
-  background: #1b1c20;
-  border-color: rgba(230, 228, 223, 0.2);
-  color: #e6e4df;
-}
-.editor-paper.ed-dark-page .ed-cover-title-field input { color: #93c5fd; }
-.editor-paper.ed-dark-page .ProseMirror .ed-toc {
-  background: #25262b;
-  border-color: rgba(230, 228, 223, 0.2);
 }
 .editor-paper.ed-dark-page .ed-toc-title,
 .editor-paper.ed-dark-page .ed-toc-entry { color: #e6e4df; }
@@ -1842,44 +1740,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .editor-paper.ed-dark-page .ProseMirror [data-docx-protected="1"]::before {
   color: #fcd34d;
-}
-.editor-paper.ed-dark-page .ProseMirror .ed-math {
-  background: rgba(147, 197, 253, 0.12);
-}
-.editor-paper.ed-cols-2 .ProseMirror {
-  column-count: 2;
-  column-gap: 28px;
-  column-rule: 0.5px solid var(--rule);
-}
-.editor-paper.ed-cols-3 .ProseMirror {
-  column-count: 3;
-  column-gap: 22px;
-  column-rule: 0.5px solid var(--rule);
-}
-.editor-paper.ed-cols-4 .ProseMirror {
-  column-count: 4;
-  column-gap: 18px;
-  column-rule: 0.5px solid var(--rule);
-}
-.editor-paper.ed-cols-2 .ProseMirror .ed-cover-page,
-.editor-paper.ed-cols-3 .ProseMirror .ed-cover-page,
-.editor-paper.ed-cols-4 .ProseMirror .ed-cover-page,
-.editor-paper.ed-cols-2 .ProseMirror .ed-toc,
-.editor-paper.ed-cols-3 .ProseMirror .ed-toc,
-.editor-paper.ed-cols-4 .ProseMirror .ed-toc,
-.editor-paper.ed-cols-2 .ProseMirror hr.ed-page-break,
-.editor-paper.ed-cols-3 .ProseMirror hr.ed-page-break,
-.editor-paper.ed-cols-4 .ProseMirror hr.ed-page-break,
-.editor-paper.ed-cols-2 .ProseMirror hr[data-page-break="1"],
-.editor-paper.ed-cols-3 .ProseMirror hr[data-page-break="1"],
-.editor-paper.ed-cols-4 .ProseMirror hr[data-page-break="1"],
-.editor-paper.ed-cols-2 .ProseMirror .rm-page-gap,
-.editor-paper.ed-cols-3 .ProseMirror .rm-page-gap,
-.editor-paper.ed-cols-4 .ProseMirror .rm-page-gap,
-.editor-paper.ed-cols-2 .ProseMirror [data-docx-protected="1"],
-.editor-paper.ed-cols-3 .ProseMirror [data-docx-protected="1"],
-.editor-paper.ed-cols-4 .ProseMirror [data-docx-protected="1"] {
-  column-span: all;
 }
 
 .chat {
@@ -2955,7 +2815,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   .docx-preview-substitutions,
   .pptxpreview-footer,
   .rm-page-gap-gutter,
-  .docx-page-seam {
+  [data-docx-page-seam] {
     display: none !important;
   }
   .workbench,
@@ -2987,4 +2847,163 @@ button:disabled { opacity: 0.5; cursor: default; }
     border: none !important;
     margin: 0 auto !important;
   }
+}
+
+/* Page objects are attached to the shared layout result, never document-wide banners. */
+.rm-page-header, .rm-page-footer { position: absolute; display: block; font: 9pt/1.35 var(--rm-doc-font,serif); color: #64748b; white-space: pre-wrap; text-align: center; pointer-events: none; user-select: none; }
+.rm-page-gap-fill, .rm-page-gap-gutter { position: relative; }
+.rm-last-footer-anchor { display: block; position: relative; height: 0; }
+
+/* Physical page frames are derived from the shared result, including mixed paper sizes. */
+.editor-paper .ProseMirror.rm-paginated { position:relative; isolation:isolate; background:transparent; box-shadow:none; }
+.rm-page-backdrop { position:absolute; left:0; display:block; pointer-events:none; z-index:-1; background:var(--ed-page-bg,var(--bg-card)); box-shadow:0 1px 10px rgba(14,12,10,.14); }
+.rm-page-watermark { position:absolute; left:10%; top:45%; width:80%; text-align:center; transform:rotate(-30deg); font:64px serif; color:rgba(80,80,80,.12); }
+
+/* Native document defaults, shared with preview; explicit paragraph/run styles retain precedence. */
+.editor-paper .ProseMirror.rm-paginated { font-family:var(--rm-doc-font,serif); font-size:var(--rm-doc-font-size,10.5pt); line-height:var(--rm-doc-line-height,1.15); color:var(--rm-doc-color,#1f2328); }
+.editor-paper .ProseMirror.rm-paginated :is(p,h1,h2,h3,h4,h5,h6) { margin-top:var(--rm-doc-space-before,0px); margin-bottom:var(--rm-doc-space-after,0px); }
+.editor-paper .ProseMirror.rm-paginated h1 { font-size:16pt; }
+.editor-paper .ProseMirror.rm-paginated h2 { font-size:14pt; }
+.editor-paper .ProseMirror.rm-paginated h3 { font-size:12pt; }
+.editor-paper .ProseMirror.rm-paginated :is(h4,h5,h6) { font-size:10.5pt; }
+
+@media print {
+  @page binder-docx { margin: 0; }
+  .docx-measure-flow { display:none !important; }
+  .docx-paper-zoom-host { width:auto !important; height:auto !important; }
+  .docx-paper-zoom-host > article { transform:none !important; }
+  .editor-paper > .ed-docx-scaled-host { width:auto !important; height:auto !important; overflow:visible; }
+  .ed-docx-scaled-stage { position:static; transform:none !important; }
+  .docx-paper-sheet-flow { page:binder-docx; break-after:page; break-inside:avoid; }
+  .docx-paper-sheet-flow:last-child { break-after:auto; }
+  .editor-paper .ProseMirror.rm-paginated { page:binder-docx; --rm-page-gap:0px !important; }
+  .rm-page-gap-gutter { display:block !important; height:0 !important; background:transparent !important; border:0 !important; }
+}
+
+
+.editor-paper .ProseMirror .ed-protected-object-rendered[data-docx-protected="1"] {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  cursor: default;
+}
+.editor-paper .ProseMirror .ed-protected-object-rendered[data-docx-protected="1"]::before {
+  content: none;
+}
+
+/* The table stays a single editable model; only the visual seam occupies a display row. */
+.editor-paper .ProseMirror.rm-paginated :is(.tableWrapper, table):has(.ed-table-page-seam) { overflow: visible; }
+.ProseMirror.rm-paginated .ed-table-page-seam { pointer-events: none; }
+.ProseMirror.rm-paginated .ed-table-page-seam > td {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  background: none;
+}
+.ProseMirror.rm-paginated .ed-table-page-repeat {
+  width: calc(100% - var(--rm-page-margin-left) - var(--rm-page-margin-right));
+  margin: 0 var(--rm-page-margin-right) 0 var(--rm-page-margin-left);
+}
+
+.editor-paper .ProseMirror .ed-protected-object-editable[data-docx-protected="1"] {
+  position: relative;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: text;
+  user-select: text;
+}
+
+.editor-paper .ProseMirror .ed-protected-object-editable[data-docx-protected="1"]::before {
+  content: none;
+}
+
+.editor-paper .ProseMirror .ed-protected-object-selected[data-docx-protected="1"]:not(:has(> .ed-textbox-frame)) {
+  outline: 2px solid var(--blue, #2563eb);
+  outline-offset: 2px;
+}
+
+.editor-paper .ProseMirror .ed-protected-object-editable [data-docx-protected-line] {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.ed-protected-object-editable[data-docx-protected-kind="textbox"] .ed-protected-object-body {
+  max-width: 100%;
+  box-sizing: border-box;
+  border-style: solid;
+  padding: 6pt 8pt;
+}
+
+.ed-protected-object-editable [data-docx-locked-run="insert"]:not([data-docx-revision-decision]) {
+  background: #d9f2e3;
+  text-decoration: underline;
+}
+
+.ed-protected-object-editable [data-docx-locked-run="delete"]:not([data-docx-revision-decision]) {
+  background: #f5d8da;
+  text-decoration: line-through;
+}
+
+.ed-textbox-frame {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.ed-textbox-outline {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ed-textbox-edge {
+  appearance: none;
+  position: absolute;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.ed-textbox-edge-top, .ed-textbox-edge-bottom { left: 0; right: 0; height: 5px; }
+.ed-textbox-edge-top { top: -2px; }
+.ed-textbox-edge-bottom { bottom: -2px; }
+.ed-textbox-edge-left, .ed-textbox-edge-right { top: 0; bottom: 0; width: 5px; }
+.ed-textbox-edge-left { left: -2px; }
+.ed-textbox-edge-right { right: -2px; }
+
+.ed-protected-object-selected > .ed-textbox-frame > .ed-textbox-outline {
+  outline: 2px solid var(--blue, #2563eb);
+  outline-offset: 3px;
+}
+
+.ed-protected-object-selected > .ed-textbox-frame > .ed-textbox-outline::before,
+.ed-protected-object-selected > .ed-textbox-frame > .ed-textbox-outline::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--blue, #2563eb);
+  background: var(--bg-card, #fff);
+}
+
+.ed-textbox-outline::before { top: -7px; left: -7px; }
+.ed-textbox-outline::after { bottom: -7px; right: -7px; }
+
+.ed-protected-object-editable [data-docx-revision-id]:not([data-docx-revision-decision]) { cursor: pointer; }
+
+.ed-docx-revision-actions {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg-card, #fff);
+  border: 1px solid var(--rule, #b8b8b8);
+  z-index: 2;
+  font: 12px system-ui, sans-serif;
 }

@@ -21,6 +21,7 @@ export interface PageGeometry {
   marginX: number;
   marginY: number;
   gap: number;
+  margins?: {left:number;right:number;top:number;bottom:number};
 }
 
 /** 纸张预设（竖排基准尺寸，px @96dpi；ISO 216 / US Letter）。 */
@@ -120,6 +121,11 @@ export function marginPresetToMm(preset: MarginPreset): {
 }
 
 export function pageSetupToGeometry(ps: PageSetupMeta): PageGeometry {
+  if(ps.layout?.sections.length) {
+    const section=ps.layout.sections[0], p=section.settings;
+    const margins={left:p.marginLeftMm*MM_TO_PX,right:p.marginRightMm*MM_TO_PX,top:p.marginTopMm*MM_TO_PX,bottom:p.marginBottomMm*MM_TO_PX};
+    return {width:section.pageWidth/15,height:section.pageHeight/15,marginX:margins.left,marginY:margins.top,gap:GAP,margins};
+  }
   const base =
     ps.paperSize === "Legal"
       ? { width: 816, height: 1344 }

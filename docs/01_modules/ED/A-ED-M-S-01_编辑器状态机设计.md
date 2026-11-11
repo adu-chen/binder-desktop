@@ -177,7 +177,16 @@ SM-WS-01 内部（Idle/Dirty/Saving/Saved/SaveError）归 A-WS-M-S-01，本文�
   无独立业务状态——其"状态"即消费方状态机的投影，按 APC §6 纯展示豁免不建机；约束由
   BR-ED-STATE-002 承载，挂载/复位正确性入 §5 测试。若后续暴露独立状态（如批量 diff 呈现编排），
   再补机并登记总图。
-- **分页布局**：纯呈现层重排（BR-ED-DATA-003），无跨层副作用，按 APC §6 豁免。
+- **分页布局**：纯呈现层重排（BR-ED-DATA-003），无跨层业务副作用，继续沿用 APC §6 豁免，不新增业务状态机或 IPC 状态真值。内部异步调度必须遵守以下可测试的派生运行阶段；ED 与 PRV 共用 LayoutRun：
+
+  | 当前阶段 | 允许后继 | 触发 |
+  |---|---|---|
+  | WaitingResources | Measuring / Failed | 有界等待字体、图片；失败明确显示 |
+  | Measuring | Planning / Failed | 取得未缩放行盒或实测失败 |
+  | Planning | Stable / Measuring / Failed | 规划完成、有界复测或规划失败 |
+  | Stable / Failed | 新任务 WaitingResources | 文档/资源版本失效或主动重试 |
+
+  begin 分配新 revision，取消使旧 revision 立即失效；旧任务不得提交任何后继。阶段跳跃抛错。任务调度和页面结果均不写正文、selection、history 或 dirty。字体/图片等待最长 15 秒；ED 缺失待测装饰最多复测 2 次；共享切页有收敛上限，超限明确失败而非堆叠正文。失败保留内容、撤下旧布局并提示重试。该阶段表承接人类确认的 G2 提案，不改变 SM-ED-01 的业务转移。
 - **inline-assist / autocomplete**：归属已确认为 AG（2026-06-11 人类确认，A-SYS-M-S-01 §3），
   其状态机由 AG G2 在 AG M-S 定义，ED 不建机、只提供 decoration 承载面。
 
@@ -244,3 +253,5 @@ SM-WS-01 内部（Idle/Dirty/Saving/Saved/SaveError）归 A-WS-M-S-01，本文�
 | 2026-08-13 | v1.7 | DIFF-STATE-COMPASS-01：SM-ED-01 增 `pendingDiffPromoted` 并承接 BR-CORE-STATE-001/003；已打开与 pending 后打开迁移的 diff 都在预览后保持 pending、绿色增量和用户裁决入口。 |
 | 2026-08-14 | v1.8 | AG-1.0-D2-DE-ED-WS-STATEMACHINE-01：新增 §2.1 未保存新建文档与转换目标会话承接（D-NEW-001~008 / REQ-ED-010/014）——预览开标签、接受只裁决、拒绝丢弃、保存才建文件、保存失败保留；补 REQ-ED-010/014 的 REQ_MAP（BR-CORE-STATE-001/003、BR-SYS-STATE-008）；登记未保存身份迁移债务。 |
 | 2026-08-21 | v1.9 | WorkspaceOperation 基线同步：§2.1 替换为 CreateDocumentBundle 真实磁盘目标会话；确认后先创建、再开标签并投影初始内容 Diff，安全拒绝由 WS 补偿，保存不再承担创建语义。 |
+
+| 2026-11-10 | layout-v1 | 补齐派生布局阶段、取消和失败合同及测试要求 |

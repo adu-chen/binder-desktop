@@ -161,6 +161,8 @@ export interface PageRegion {
 
 /** Content range [start, end) shown on one page; height ≤ the owning section's page content height */
 export interface PageSlice {
+  /** Displayed page number after section restarts and physical parity blanks. */
+  pageNumber?: number
   start: number
   end: number
   /** owning section index of this page */
@@ -203,6 +205,9 @@ export interface SectionGeom {
    *  header/footer variant push-down); pages render per-variant margins, so
    *  slicing with the default capacity clips/underfills the first page */
   firstContentHeight?: number
+  /** Binder: measured even-page capacity and section page-number restart. */
+  evenContentHeight?: number
+  pageNumberStart?: number
   /** content width (px, page width minus side margins); optional so height-only callers/tests can omit it */
   contentWidth?: number
   /** content-area top offset from the page edge (px, header-expanded top margin);

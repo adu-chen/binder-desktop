@@ -254,7 +254,9 @@ pub(crate) fn route_restore_edit_media<R: tauri::Runtime>(
         })?;
     }
     doc::image_media::authorize_media_files(app, &work_dir)?;
+    let page_setup = if current_baseline == baseline { Some(doc::native_docx::read_page_setup(&current)?) } else { None };
     Ok(serde_json::json!({
+        "page_setup": page_setup,
         "baseline": baseline.to_string(),
         "media_base": work_dir.to_string_lossy(),
     }))
@@ -451,7 +453,17 @@ pub(crate) fn route_save_from_edit<R: tauri::Runtime>(
             false,
         )
     })?;
-    if !override_confirmed && workspace::save::content_hash(&existing_docx) != baseline {
+    let resolving_revisions = html.contains("data-docx-revision-decision=");
+    let baseline_changed = workspace::save::content_hash(&existing_docx) != baseline;
+    if resolving_revisions && baseline_changed {
+        return Err(IpcError::new(
+            "DOCX_REVISION_BASELINE_CHANGED",
+            "磁盘文档已变化，无法在其他版本上处理原修订。请重新打开后核对修订。",
+            false,
+            false,
+        ));
+    }
+    if !override_confirmed && baseline_changed {
         let ws_saving = workspace::save::transition(
             workspace::save::SaveState::Dirty,
             workspace::save::SaveEvent::Save,
@@ -511,6 +523,16 @@ pub(crate) fn route_save_from_edit<R: tauri::Runtime>(
             return Err(e);
         }
     };
+    let (saved_page_setup, revision_blocks) =
+        match doc::native_docx::saved_edit_state(&docx_bytes, html, resolving_revisions) {
+            Ok(saved) => saved,
+            Err(error) => {
+                let st = doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
+                    .expect("SaveConverting+SaveConvertFail→SaveError");
+                emit_doc01(app, &rel_path, st);
+                return Err(error);
+            }
+        };
     let next_baseline = workspace::save::content_hash(&docx_bytes);
     if let Err(error) = doc::image_media::carry_html_media_forward(html, baseline, next_baseline) {
         let st = doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
@@ -541,7 +563,7 @@ pub(crate) fn route_save_from_edit<R: tauri::Runtime>(
         &abs,
         &docx_bytes,
         Some(baseline),
-        override_confirmed,
+        override_confirmed && !resolving_revisions,
     ) {
         Ok(saved) => {
             let st = doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertOk)
@@ -584,6 +606,9 @@ pub(crate) fn route_save_from_edit<R: tauri::Runtime>(
             Ok(serde_json::json!({
                 "baseline": saved.baseline.to_string(),
                 "media_base": next_media_dir.to_string_lossy(),
+                "page_setup": saved_page_setup,
+                "source_anchors": doc::native_docx::saved_source_anchors(&html),
+                "revision_blocks": revision_blocks,
             }))
         }
         Err(e) => {

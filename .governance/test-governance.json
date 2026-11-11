@@ -7,11 +7,33 @@
     "validation_source": "requirements_acceptance_and_human_observation",
     "baseline_policy": "freeze_growth_then_consolidate",
     "phase_layers": {
-      "G2": ["unit", "state"],
-      "G3": ["unit", "state", "service"],
-      "G4": ["unit", "state", "service", "component"],
-      "G5": ["unit", "state", "service", "component", "integration", "system"],
-      "G6": ["full_regression", "release_validation"]
+      "G2": [
+        "unit",
+        "state"
+      ],
+      "G3": [
+        "unit",
+        "state",
+        "service"
+      ],
+      "G4": [
+        "unit",
+        "state",
+        "service",
+        "component"
+      ],
+      "G5": [
+        "unit",
+        "state",
+        "service",
+        "component",
+        "integration",
+        "system"
+      ],
+      "G6": [
+        "full_regression",
+        "release_validation"
+      ]
     }
   },
   "capability_governance": {
@@ -28,10 +50,22 @@
     "ongoing_policy": "closed means the governance capability is operational, not frozen; inventory and impact plans are recomputed from current files, while new gaps remain governed by system_validation cards"
   },
   "discovery": {
-    "frontend_roots": ["src", "scripts"],
+    "frontend_roots": [
+      "src",
+      "scripts"
+    ],
     "rust_source_root": "src-tauri/src",
     "rust_integration_root": "src-tauri/tests",
-    "skip_directories": [".git", "node_modules", "target", "dist", "build", "generated", "__mocks__", "buildbot"],
+    "skip_directories": [
+      ".git",
+      "node_modules",
+      "target",
+      "dist",
+      "build",
+      "generated",
+      "__mocks__",
+      "buildbot"
+    ],
     "ignored_change_globs": [
       "buildbot/**",
       "dist/**",
@@ -79,22 +113,65 @@
     ]
   },
   "layer_rules": [
-    { "layer": "governance", "globs": ["scripts/**/*.test.mjs"] },
-    { "layer": "integration", "globs": ["src-tauri/tests/**/*.rs"] },
-    { "layer": "state", "globs": ["src/store/**/*.test.ts", "src/store/**/*.test.tsx"] },
-    { "layer": "service", "globs": ["src/services/**/*.test.ts", "src/services/**/*.test.tsx"] },
-    { "layer": "component", "globs": ["src/components/**/*.test.tsx", "src/shell/**/*.test.tsx"] },
-    { "layer": "unit", "globs": ["src/components/**/*.test.ts", "src/**/*.test.ts", "src-tauri/src/**/*.rs"] }
+    {
+      "layer": "governance",
+      "globs": [
+        "scripts/**/*.test.mjs"
+      ]
+    },
+    {
+      "layer": "integration",
+      "globs": [
+        "src-tauri/tests/**/*.rs"
+      ]
+    },
+    {
+      "layer": "state",
+      "globs": [
+        "src/store/**/*.test.ts",
+        "src/store/**/*.test.tsx"
+      ]
+    },
+    {
+      "layer": "service",
+      "globs": [
+        "src/services/**/*.test.ts",
+        "src/services/**/*.test.tsx"
+      ]
+    },
+    {
+      "layer": "component",
+      "globs": [
+        "src/components/**/*.test.tsx",
+        "src/shell/**/*.test.tsx"
+      ]
+    },
+    {
+      "layer": "unit",
+      "globs": [
+        "src/components/**/*.test.ts",
+        "src/**/*.test.ts",
+        "src-tauri/src/**/*.rs"
+      ]
+    }
   ],
   "modules": [
     {
       "code": "CORE",
       "risk": "high",
       "source_globs": [
-        "ADU.md", "ADP.md", "AGENTS.md", "CLAUDE.md", "governance.config.json",
-        ".governance/**", "scripts/**", "docs/00_core/**"
+        "ADU.md",
+        "ADP.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "governance.config.json",
+        ".governance/**",
+        "scripts/**",
+        "docs/00_core/**"
       ],
-      "test_globs": ["scripts/**/*.test.mjs"],
+      "test_globs": [
+        "scripts/**/*.test.mjs"
+      ],
       "downstream": [],
       "baseline_frontend_test_files": 1,
       "target_frontend_test_files": 1,
@@ -104,19 +181,48 @@
       "code": "SYS",
       "risk": "critical",
       "source_globs": [
-        "src/main.tsx", "src/styles.css", "src/types/**", "src/shell/**", "src/components/shell/**",
-        "src/components/brand/**", "src/services/closeService*", "src/services/smListeners*",
-        "src/store/closeStore*", "src/store/layoutStore*", "src/store/tabsStore*",
-        "src-tauri/src/db/**", "src-tauri/src/ipc/**", "src-tauri/src/session/**",
-        "src-tauri/src/types/**", "src-tauri/src/sm_events.rs", "src-tauri/src/main.rs", "src-tauri/src/lib.rs",
+        "src/main.tsx",
+        "src/styles.css",
+        "src/types/**",
+        "src/shell/**",
+        "src/components/shell/**",
+        "src/components/brand/**",
+        "src/services/closeService*",
+        "src/services/smListeners*",
+        "src/store/closeStore*",
+        "src/store/layoutStore*",
+        "src/store/tabsStore*",
+        "src-tauri/src/db/**",
+        "src-tauri/src/ipc/**",
+        "src-tauri/src/session/**",
+        "src-tauri/src/types/**",
+        "src-tauri/src/sm_events.rs",
+        "src-tauri/src/main.rs",
+        "src-tauri/src/lib.rs",
         "docs/01_modules/SYS/**"
       ],
       "test_globs": [
         "src/components/shell/ShellComponents.test.tsx",
-        "src/services/systemRuntime.test.ts", "src/store/systemState.test.ts",
-        "src-tauri/tests/core_chain.rs", "src-tauri/tests/sm_broadcast.rs"
+        "src/services/systemRuntime.test.ts",
+        "src/store/systemState.test.ts",
+        "src-tauri/tests/core_chain.rs",
+        "src-tauri/tests/sm_broadcast.rs"
       ],
-      "downstream": ["WS", "ED", "DE", "AG", "CBT", "DOC", "PRV", "REF", "AST", "KB", "TPL", "ACCT", "ENT"],
+      "downstream": [
+        "WS",
+        "ED",
+        "DE",
+        "AG",
+        "CBT",
+        "DOC",
+        "PRV",
+        "REF",
+        "AST",
+        "KB",
+        "TPL",
+        "ACCT",
+        "ENT"
+      ],
       "baseline_frontend_test_files": 3,
       "target_frontend_test_files": 3,
       "requires_rust_on_related": true
@@ -125,14 +231,25 @@
       "code": "WS",
       "risk": "critical",
       "source_globs": [
-        "src/components/ws/**", "src/services/wsService*", "src/services/workspaceService*",
-        "src/store/wsStore*", "src/store/workspaceShell*", "src-tauri/src/workspace/**", "docs/01_modules/WS/**"
+        "src/components/ws/**",
+        "src/services/wsService*",
+        "src/services/workspaceService*",
+        "src/store/wsStore*",
+        "src/store/workspaceShell*",
+        "src-tauri/src/workspace/**",
+        "docs/01_modules/WS/**"
       ],
       "test_globs": [
-        "src/components/ws/WorkspaceUI.test.tsx", "src/services/workspaceRuntime.test.ts",
+        "src/components/ws/WorkspaceUI.test.tsx",
+        "src/services/workspaceRuntime.test.ts",
         "src-tauri/tests/core_chain.rs"
       ],
-      "downstream": ["ED", "DE", "AG", "SYS"],
+      "downstream": [
+        "ED",
+        "DE",
+        "AG",
+        "SYS"
+      ],
       "baseline_frontend_test_files": 2,
       "target_frontend_test_files": 2,
       "requires_rust_on_related": true
@@ -141,15 +258,33 @@
       "code": "ED",
       "risk": "critical",
       "source_globs": [
-        "src/components/ed/**", "src/services/ed*", "src/services/fontService*", "src/store/ed*", "src/store/outlineStore*",
-        "src-tauri/src/fonts/**", "src-tauri/src/ed/**", "docs/01_modules/ED/**"
+        "src/components/ed/**",
+        "src/services/ed*",
+        "src/services/fontService*",
+        "src/store/ed*",
+        "src/store/outlineStore*",
+        "src-tauri/src/fonts/**",
+        "src-tauri/src/ed/**",
+        "docs/01_modules/ED/**",
+        "src/documentLayout/**"
       ],
       "test_globs": [
-        "src/components/ed/**/*.test.ts", "src/components/ed/**/*.test.tsx",
-        "src/services/ed*.test.ts", "src/services/fontService.test.ts", "src/store/ed*.test.ts", "src/store/outlineStore.test.ts"
+        "src/components/ed/**/*.test.ts",
+        "src/components/ed/**/*.test.tsx",
+        "src/services/ed*.test.ts",
+        "src/services/fontService.test.ts",
+        "src/store/ed*.test.ts",
+        "src/store/outlineStore.test.ts"
       ],
-      "test_exclude_globs": ["src/components/ed/assistPlacement.test.ts"],
-      "downstream": ["DE", "AG", "SYS"],
+      "test_exclude_globs": [
+        "src/components/ed/assistPlacement.test.ts"
+      ],
+      "downstream": [
+        "DE",
+        "AG",
+        "SYS",
+        "PRV"
+      ],
       "baseline_frontend_test_files": 11,
       "target_frontend_test_files": 11,
       "requires_rust_on_related": true
@@ -158,14 +293,21 @@
       "code": "DE",
       "risk": "critical",
       "source_globs": [
-        "src/components/de/**", "src/services/deService*", "src/store/deStore*",
-        "src-tauri/src/de/**", "docs/01_modules/DE/**"
+        "src/components/de/**",
+        "src/services/deService*",
+        "src/store/deStore*",
+        "src-tauri/src/de/**",
+        "docs/01_modules/DE/**"
       ],
       "test_globs": [
-        "src/components/de/DiffReview.test.tsx", "src/services/deRuntime.test.ts",
+        "src/components/de/DiffReview.test.tsx",
+        "src/services/deRuntime.test.ts",
         "src-tauri/tests/core_chain.rs"
       ],
-      "downstream": ["AG", "SYS"],
+      "downstream": [
+        "AG",
+        "SYS"
+      ],
       "baseline_frontend_test_files": 2,
       "target_frontend_test_files": 2,
       "requires_rust_on_related": true
@@ -174,15 +316,25 @@
       "code": "AG",
       "risk": "critical",
       "source_globs": [
-        "src/components/ag/**", "src/services/agService*", "src/store/agStore*", "src/store/assistStore*",
-        "src/components/ed/assistPlacement*", "src/store/modelStore*", "src-tauri/src/ag/**", "docs/01_modules/AG/**"
+        "src/components/ag/**",
+        "src/services/agService*",
+        "src/store/agStore*",
+        "src/store/assistStore*",
+        "src/components/ed/assistPlacement*",
+        "src/store/modelStore*",
+        "src-tauri/src/ag/**",
+        "docs/01_modules/AG/**"
       ],
       "test_globs": [
-        "src/components/ag/AgentUI.test.tsx", "src/services/agRuntime.test.ts",
-        "src/store/assistRuntime.test.ts", "src-tauri/tests/core_chain.rs",
+        "src/components/ag/AgentUI.test.tsx",
+        "src/services/agRuntime.test.ts",
+        "src/store/assistRuntime.test.ts",
+        "src-tauri/tests/core_chain.rs",
         "src-tauri/src/ag/edit_runtime_tests.rs"
       ],
-      "downstream": ["SYS"],
+      "downstream": [
+        "SYS"
+      ],
       "baseline_frontend_test_files": 3,
       "target_frontend_test_files": 3,
       "requires_rust_on_related": true
@@ -190,9 +342,15 @@
     {
       "code": "CBT",
       "risk": "critical",
-      "source_globs": ["src-tauri/src/cbt/**", "docs/01_modules/CBT/**"],
+      "source_globs": [
+        "src-tauri/src/cbt/**",
+        "docs/01_modules/CBT/**"
+      ],
       "test_globs": [],
-      "downstream": ["AG", "SYS"],
+      "downstream": [
+        "AG",
+        "SYS"
+      ],
       "baseline_frontend_test_files": 0,
       "target_frontend_test_files": 0,
       "requires_rust_on_related": true
@@ -200,9 +358,20 @@
     {
       "code": "DOC",
       "risk": "critical",
-      "source_globs": ["src/services/docService*", "src-tauri/src/doc/**", "docs/01_modules/DOC/**"],
-      "test_globs": ["src/services/docService.test.ts"],
-      "downstream": ["ED", "PRV", "AG", "SYS"],
+      "source_globs": [
+        "src/services/docService*",
+        "src-tauri/src/doc/**",
+        "docs/01_modules/DOC/**"
+      ],
+      "test_globs": [
+        "src/services/docService.test.ts"
+      ],
+      "downstream": [
+        "ED",
+        "PRV",
+        "AG",
+        "SYS"
+      ],
       "baseline_frontend_test_files": 1,
       "target_frontend_test_files": 1,
       "requires_rust_on_related": true
@@ -211,11 +380,20 @@
       "code": "PRV",
       "risk": "high",
       "source_globs": [
-        "packages/genoffice/**", "src/components/prv/**", "src/services/prvService*", "src/services/tableData*",
-        "src-tauri/src/prv/**", "docs/01_modules/PRV/**"
+        "packages/genoffice/**",
+        "src/components/prv/**",
+        "src/services/prvService*",
+        "src/services/tableData*",
+        "src-tauri/src/prv/**",
+        "docs/01_modules/PRV/**"
       ],
-      "test_globs": ["src/services/prvRuntime.test.ts", "src/components/prv/**/*.test.tsx"],
-      "downstream": ["SYS"],
+      "test_globs": [
+        "src/services/prvRuntime.test.ts",
+        "src/components/prv/**/*.test.tsx"
+      ],
+      "downstream": [
+        "SYS"
+      ],
       "baseline_frontend_test_files": 2,
       "target_frontend_test_files": 2,
       "requires_rust_on_related": true
@@ -223,9 +401,18 @@
     {
       "code": "REF",
       "risk": "high",
-      "source_globs": ["src/services/referencePayload*", "src-tauri/src/reference/**", "docs/01_modules/REF/**"],
-      "test_globs": ["src/services/referencePayload.test.ts"],
-      "downstream": ["AG", "SYS"],
+      "source_globs": [
+        "src/services/referencePayload*",
+        "src-tauri/src/reference/**",
+        "docs/01_modules/REF/**"
+      ],
+      "test_globs": [
+        "src/services/referencePayload.test.ts"
+      ],
+      "downstream": [
+        "AG",
+        "SYS"
+      ],
       "baseline_frontend_test_files": 1,
       "target_frontend_test_files": 1,
       "requires_rust_on_related": true
@@ -233,9 +420,14 @@
     {
       "code": "AST",
       "risk": "high",
-      "source_globs": ["src-tauri/src/ast/**", "docs/01_modules/AST/**"],
+      "source_globs": [
+        "src-tauri/src/ast/**",
+        "docs/01_modules/AST/**"
+      ],
       "test_globs": [],
-      "downstream": ["AG"],
+      "downstream": [
+        "AG"
+      ],
       "baseline_frontend_test_files": 0,
       "target_frontend_test_files": 0,
       "requires_rust_on_related": true
@@ -243,9 +435,14 @@
     {
       "code": "KB",
       "risk": "high",
-      "source_globs": ["src-tauri/src/kb/**", "docs/01_modules/KB/**"],
+      "source_globs": [
+        "src-tauri/src/kb/**",
+        "docs/01_modules/KB/**"
+      ],
       "test_globs": [],
-      "downstream": ["AG"],
+      "downstream": [
+        "AG"
+      ],
       "baseline_frontend_test_files": 0,
       "target_frontend_test_files": 0,
       "requires_rust_on_related": true
@@ -253,9 +450,15 @@
     {
       "code": "TPL",
       "risk": "high",
-      "source_globs": ["src-tauri/src/tpl/**", "docs/01_modules/TPL/**"],
+      "source_globs": [
+        "src-tauri/src/tpl/**",
+        "docs/01_modules/TPL/**"
+      ],
       "test_globs": [],
-      "downstream": ["CBT", "AG"],
+      "downstream": [
+        "CBT",
+        "AG"
+      ],
       "baseline_frontend_test_files": 0,
       "target_frontend_test_files": 0,
       "requires_rust_on_related": true
@@ -263,9 +466,16 @@
     {
       "code": "ACCT",
       "risk": "critical",
-      "source_globs": ["src-tauri/src/acct/**", "docs/01_modules/ACCT/**"],
+      "source_globs": [
+        "src-tauri/src/acct/**",
+        "docs/01_modules/ACCT/**"
+      ],
       "test_globs": [],
-      "downstream": ["ENT", "AG", "SYS"],
+      "downstream": [
+        "ENT",
+        "AG",
+        "SYS"
+      ],
       "baseline_frontend_test_files": 0,
       "target_frontend_test_files": 0,
       "requires_rust_on_related": true
@@ -273,9 +483,15 @@
     {
       "code": "ENT",
       "risk": "critical",
-      "source_globs": ["src-tauri/src/ent/**", "docs/01_modules/ENT/**"],
+      "source_globs": [
+        "src-tauri/src/ent/**",
+        "docs/01_modules/ENT/**"
+      ],
       "test_globs": [],
-      "downstream": ["AG", "SYS"],
+      "downstream": [
+        "AG",
+        "SYS"
+      ],
       "baseline_frontend_test_files": 0,
       "target_frontend_test_files": 0,
       "requires_rust_on_related": true
@@ -284,7 +500,13 @@
   "system_validation": [
     {
       "id": "VAL-CORE-EDIT-DIFF-SAVE",
-      "modules": ["ED", "DE", "AG", "WS", "SYS"],
+      "modules": [
+        "ED",
+        "DE",
+        "AG",
+        "WS",
+        "SYS"
+      ],
       "phase": "G5",
       "automation": "partial",
       "scenario_card": "docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md",
@@ -299,7 +521,12 @@
         "REQ-WS-002",
         "REQ-WS-003"
       ],
-      "constraints": ["X-FORBID-006", "X-FORBID-008", "X-INTER-001", "X-SEQ-002"],
+      "constraints": [
+        "X-FORBID-006",
+        "X-FORBID-008",
+        "X-INTER-001",
+        "X-SEQ-002"
+      ],
       "automated_evidence": [
         "src-tauri/src/lib.rs",
         "src-tauri/tests/core_chain.rs",
@@ -329,10 +556,18 @@
     },
     {
       "id": "VAL-CORE-CLOSE-RECOVERY",
-      "modules": ["SYS", "ED", "DE", "WS"],
+      "modules": [
+        "SYS",
+        "ED",
+        "DE",
+        "WS"
+      ],
       "phase": "G5",
       "automation": "partial",
-      "automated_evidence": ["src/services/systemRuntime.test.ts", "src/components/shell/ShellComponents.test.tsx"],
+      "automated_evidence": [
+        "src/services/systemRuntime.test.ts",
+        "src/components/shell/ShellComponents.test.tsx"
+      ],
       "manual_evidence": "真实窗口关闭、失败恢复与强制退出",
       "status": "deferred"
     }

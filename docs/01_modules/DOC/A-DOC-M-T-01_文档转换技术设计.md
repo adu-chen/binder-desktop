@@ -113,6 +113,7 @@ REQ-CORE-004 → REQ-DOC-001~005（DOC L1）→ 本文 RULE/CHAIN/CONSTRAINT/TER
   强制校验 `is_bdocx` 与加载基线，随后经 `doc::native_docx::patch_docx_with_html` 执行手术式块级 Patch 保存（零外部 Pandoc 进程、零历史 `BINDER_IMAGE_LAYOUT_` 文本标记走私）：
   - **手术式块级 Patch**：未修改的顶层块（通过 `data-docx-index`、保护块标识与哈希对齐）直接 100% 字节级复用 `base_docx` 中的原始 OOXML 字节切片；受保护节点与未改动部件完整保留；
   - 对修改/新增块写回对应原生 OOXML：包括四边 Callout `<w:pBdr>+<w:shd>+<w:ind>`、`<w:sdt>` 封面（含 `<w:sectPr><w:titlePg/></w:sectPr>`）与目录（`TOC \o "1-3" \h \z \u` + `TOC1..9`）、双向 `<m:oMath>`、`w:pgSz/w:pgMar/w:cols/w:background` 及简单 `header*.xml`/`footer*.xml`/水印、`tblGrid`/`tcW` 表格列宽、原生 `<w:p><w:r><w:drawing>` 与 `<w:r><w:drawing>` 图片布局；
+  - 修改公式时，仅将受支持的 LaTeX 结构转换为 OMML。同段未改动的原公式优先复用源 XML。无法安全定位的相同公式、只读源结构和无法编码的公式输入通过保存错误显式拒绝；
   - 图片资源保存前校验本地文件存在性、顺序、数量、SHA-256 与 `wp:extent`；
   - 保存后交 WS 保存机执行 baseline guard + `save_atomic` 原子落盘；磁盘内容偏离基线且未 `override=true` 时返回 `WS_SAVE_CONFLICT`，原 docx 不变。
 - **持久会话恢复（`doc.restore_edit_media`）**：`ed_session_snapshots` 持久镜像保存规范 HTML 与加载
@@ -123,6 +124,25 @@ REQ-CORE-004 → REQ-DOC-001~005（DOC L1）→ 本文 RULE/CHAIN/CONSTRAINT/TER
   明确失败，不得使用相似文件替代。
 - **样式子集 ↔ 编辑器扩展**：HTML 的样式需编辑器对应 TipTap 扩展解析为编辑模型节点/标记（映射见 §4.1 表）。
 - **运行时纯化**：BDocx 编辑链、空白创建、`prv.export`（`md/txt ↔ docx`）与 `@xxx.docx` 提取全面由纯 Rust `native_docx` 独立承载，零 Pandoc、`FontPlan`、LibreOffice、`preserve-styles.lua` 与 `reference.docx` 依赖。
+
+### §2.1.1 原生引擎实现组织（DOC-NATIVE-MODULARIZATION-01）
+
+`src-tauri/src/doc/native_docx.rs` 保留公开入口与 `PageSetupMeta`，内部实现迁入 `native_docx/`：
+
+| 职责 | 实现 |
+|---|---|
+| XML 切片、转义、单位与颜色转换 | `xml.rs`、`units.rs` |
+| 主题、样式、编号、正文切片 | `styles.rs`、`body.rs` |
+| OMML/LaTeX、封面与目录 | `math.rs`、`sdt.rs` |
+| 字符/段落/表格解码与打开编排 | `read_runs.rs`、`read_paragraphs.rs`、`read_tables.rs`、`read.rs` |
+| 编辑 HTML 规范化、段落与表格生成 | `html.rs`、`write_blocks.rs` |
+| 页面、页眉页脚、关系与媒体登记 | `sections.rs`、`package.rs` |
+| 空白模板、归档读写、保存编排、图片校验 | `blank.rs`、`archive.rs`、`patch.rs`、`images.rs` |
+| Markdown/文本投影、行为回归 | `markdown.rs`、`tests.rs` |
+
+归档层只读取受限 ZIP 条目和序列化部件更新；保存编排持有块复用、页面更新与结果校验。
+实现拆分不新增转换通道，不改变公开调用路径、序列化结构、业务规则、样式能力分级或保存协议；
+测试从原内联模块迁移，原断言保留。内部共享符号限定 `pub(super)`，调用方不直接访问子模块。
 
 ### §2.2 原生 docx / b-docx 双轨路由与生命周期
 
@@ -332,6 +352,25 @@ status: mapped
    X-INTER-001 转移点（DOC↔ED 装载、DOC↔WS 落盘）。
 3. 待人类宣布 DOC G2 闭合；PRV G1 时联合解除 DOC-03。
 
+
+## 页面布局替换合同（DOC-PAGE-LAYOUT-REPLACEMENT-01）
+
+2026-11-10 人类确认的 G2/G3 替换设计；承接既有 DOC-CONVERT / ED-EDIT / PRV-VIEW 与 BR-DOC-DATA-002/003、BR-ED-DATA-003、BR-PRV-DATA-002。
+
+- 页面语义使用 schemaVersion=1 的分节元数据，按正文来源边界保存纸张、边距、分栏、节起始、页码与 default/first/even 页眉页脚引用。缺失引用继承，引用空部件表示明确为空。文档级底色与各节页面设置分别承载。
+- 文档快照中的旧扁平 pageSetup 只能作迁移输入和当前节 UI 投影；版本化语义与内容随同一 sessionVersion 持久化。旧快照升级必须校验加载基线；多节有歧义时保留旧内容并报恢复冲突，不自动套用全部节。未知版本失败关闭。
+- 原生 DOCX 解析与当前 BDocx 编辑内容经两个适配器生成共同布局输入，不改变原生只读/BDocx 编辑身份。
+- 共享规划器消费未缩放的视觉片段、段落分页/保持约束及分节容量，输出页面切片、页码、来源映射和页尾留白。ED 保留单编辑器与真实可见 DOM 测量，布局装饰不写正文/磁盘/撤销记录。
+- PRV 与 ED 不再各自决定分页；逐页选择首页/偶数页/默认页眉页脚；其高度纳入正文容量。封面必须具有显式页面边界，不能以卡片高度撑页。缩放只改变显示坐标，不改变文档语义。
+- 任务状态：WaitingResources → Measuring → Planning → Stable；必要复测 Planning → Measuring；异常 → Failed；新版本取消旧任务进入 WaitingResources。单任务 Cancelled 为终态。旧任务不得提交；不能失败后回退旧分页；复测有界且不读取自身分页装饰造成反馈。
+- 页框、正文框、正文片段与来源映射为派生结果，不成为第四份正文真值。字体/图片资源变化使测量版本失效。
+- 替换顺序：P1 静态合同与范围；P2 分节语义/IPC/会话迁移；P3 共享布局及 PRV 接管；P4 ED 接管；P5 删除旧分支/CSS/监听及完整验证。旧结果只在测试对照，不设生产 fallback。
+- 验收：固定字体的 50/100/150% 行末字符、页数与断点一致；封面/显式分页/分节/首页与奇偶页/页码重启；编辑、会话恢复与保存重开；跨页输入、选区、撤销、IME、表格与 Diff 锚定不退化。自动化与 WKWebView/Word/WPS 验证分开记录。
+
+### 2026-11-10 后续修复约束
+
+页眉页脚变更以现有分节与变体引用为目标。已有部件按可证明的 XML 位置局部修改文字及 PAGE 字段，保留未选字段、段落、格式和关系。多处文字目标不明确、字段跨越不受支持的结构或关系无法安全迁移时拒绝写回，并保留未保存会话。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -362,3 +401,20 @@ status: mapped
 | 2026-11-06 | v2.12 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖，原生预览由前端原生引擎（DOCX/PPTX）与 Rust calamine（表格）承载，解除 BLOCK-REL-LO-001 阻断；旧版二进制格式（.doc/.ppt）声明不支持，导出 PDF 收敛至原生打印。 |
 | 2026-11-07 | v2.13 | DOCX-NATIVE-ENGINE-01：BDocx 编辑链全面迁移至纯 Rust 原生 OOXML 解析与手术式块级 Patch 引擎（native_docx）；废除 Pandoc 子进程与 lua/reference 依赖；支持标题字体、荧光高亮与 RGB 底纹双轨、段落排版属性及单元格主题底纹（w:themeFill）；TERM-DOC-004 标记退役，TERM-DOC-005 扩充主题底纹支持。 |
 | 2026-11-09 | v2.14 | DOCX-NATIVE-ALIGNMENT-01（人类裁决）：原位重写 `BR-DOC-DATA-001` 彻底确立纯 Rust 原生 OOXML 管线、PRV `DocxPreview` 与零 Pandoc/FontPlan/LibreOffice 外部二进制规则；§2.1/§2.2 确立 `doc.create_draft(overwrite=false)` 防静默覆盖、`*.draft.docx` 严格后缀判定、`update_bdocx_for_rename` 清单守恒、`route_save_from_edit` 强校验 `is_bdocx`、受控 `app_data_dir/doc-runtime/` 临时目录、`@xxx.docx` 原生文本提取、复杂 OOXML 只读保护、Callout/SDT/OMML/PageSetup/`colwidth` 及原生块/行内图片写回；§2.3 终结 LO/Pandoc/FontPlan 历史专项；§4/§4.1 对齐四方能力矩阵与 Word/WPS 真实语料门槛；§5 明确 `blockId` 会话级生命周期与 `block_backfill` 重建契约；同步 §8/§9。 |
+| 2026-11-10 | v2.15 | DOC-NATIVE-MODULARIZATION-01：记录原生引擎职责拆分、公开入口保留、归档读写与保存编排分离及测试迁移；业务规则不变。 |
+
+| 2026-11-10 | layout-v1 | 人类确认统一页面语义/布局替换合同、运行状态及新旧交接验收 |
+
+### 封面、公式和目录来源保真
+
+BR-DOC-DATA-002：封面 SDT 的纸面段落沿用普通段落解析。现有封面的字段写回按源 XML 定位，仅替换目标文字节点，无法可靠定位的改动明确拒绝。目录打开时读取原有条目缓存。正文公式写回可依据当前来源段落中的公式位置及内容，复用未修改的 OMML。
+
+### 受保护来源的保存门禁
+
+BR-DOC-DATA-002：保存时校验每个受保护顶层来源唯一且仍在编辑提交中。表格含无法安全重建的后代时保留整表 XML，任何不包含该来源的保存均被拒绝。
+
+可写的 VML 文本框与修订/批注段落仍属于受保护来源。DOC 从源 XML 识别普通文字位置，保存只修改可定位的 w:t，保留对象结构、修订及批注元数据。无法确定安全位置的对象继续只读。
+
+### 行内插入与删除修订
+
+可定位的单文字节点行内修订按加载基线、段落与修订 ID 接受或拒绝。保留内容时保留源文字格式，删除修订恢复为普通文字时转换删除文字节点。批注边界及未处理修订保留，返回该段落保存后可重新编辑的规范内容。

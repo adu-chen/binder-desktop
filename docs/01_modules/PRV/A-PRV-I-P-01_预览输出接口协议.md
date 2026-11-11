@@ -47,6 +47,12 @@ PDF 预览 → prv.preview；原生 docx/pptx 预览 → prv.media_src + 前端�
   逐文件 asset 授权；缓存编排的状态机豁免复核记录于 A-PRV-M-T-01 §5。
 - **外部转换器彻底切除与格式收敛（DOC-PRV-LO-REMOVAL-01 + DOCX-NATIVE-ALIGNMENT-01）**：LibreOffice 与 Pandoc 均彻底退出实现与协议；`prv.preview` 仅处理纯 `.pdf` 预览；`prv.export` 由纯 Rust DOC 导出引擎承接 `md/txt ↔ docx`，导出 PDF 收敛为系统打印转 PDF。
 
+## 原生 DOCX 页面结果合同（2026-11-10）
+
+DocxPreview 的 ready 回调以资源就绪、测量及共享规划完成为准，解析完成不等同于页面稳定。字体或图片失败、测量异常进入明确 error；不复用旧分页结果。每页以固定纸张坐标呈现正文片段和页眉页脚变体，缩放只变换页面容器。
+
+文件缓存先校验来源字节，按授权绝对来源及内容摘要隔离；路径失效清理所有对应入口。页面结果不跨文档复用。正文片段只物化所属行带，表格续页重复表头另行呈现。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -58,3 +64,5 @@ PDF 预览 → prv.preview；原生 docx/pptx 预览 → prv.media_src + 前端�
 | 2026-11-06 | v1.4 | PRV-PPTX-NATIVE-PREVIEW-01 / PRV-DOCX-NATIVE-PREVIEW-01：`prv.media_src` 扩展承载 workspace 内原生 `.docx` 与 `.pptx` 的单文件 asset 授权与字节流读取，供前端 `DocxPreview` 与 `PptxPreview` 零 LibreOffice 原生只读预览消费。 |
 | 2026-11-06 | v1.5 | DOC-PRV-LO-REMOVAL-01：全面切除 LibreOffice 依赖；`prv.preview` 收敛为纯 PDF 预览；`prv.export` 移除 `office→pdf` 转换，收敛为 Pandoc md/docx 双向互转并显式拒绝旧二进制格式，导出 PDF 统一由系统打印（Print-to-PDF）承接；`.doc`/`.ppt` 旧二进制格式声明不受内置支持并指引本地打开。 |
 | 2026-11-09 | v1.6 | DOCX-NATIVE-ALIGNMENT-01：`prv.export` 从 Pandoc 切换为纯 Rust DOC 导出引擎；`prv.media_src` 原生预览渲染引擎锚定入库 `packages/genoffice/`。 |
+
+| 2026-11-10 | layout-v1 | 同步经人类确认的页面语义、来源映射和布局失败接口 |

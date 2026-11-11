@@ -1,3 +1,5 @@
+import { isHistoryTransaction } from "@tiptap/pm/history";
+import { permitsProtectedTextChange, protectedRevisionDecision } from "./ProtectedDocxObject";
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -15,13 +17,13 @@ import type { Node as PMNode } from "@tiptap/pm/model";
  */
 
 /** 内容块：直接包含内联内容，是分页/样式/光标定位的基本单元。 */
-const CONTENT_BLOCK_TYPES = ["paragraph", "heading", "blockquote", "codeBlock", "listItem", "tableCell", "tableHeader"];
+const CONTENT_BLOCK_TYPES = ["paragraph", "heading", "blockquote", "codeBlock", "listItem", "tableCell", "tableHeader", "protectedDocxObject"];
 
 /** 容器块：包含其他块，对分页/投影透明但可寻址。 */
 const CONTAINER_BLOCK_TYPES = ["orderedList", "bulletList"];
 
 /** 所有应获得 blockId 的块类型（内容块 + 容器块）。 */
-const BINDER_BLOCK_TYPES = [...CONTENT_BLOCK_TYPES, ...CONTAINER_BLOCK_TYPES];
+const BINDER_BLOCK_TYPES = [...CONTENT_BLOCK_TYPES, ...CONTAINER_BLOCK_TYPES, "table", "coverPage", "tocBlock"];
 
 /** 内容块类型集合（导出供其他模块使用）。 */
 export const CONTENT_BLOCK_SET = new Set(CONTENT_BLOCK_TYPES);
@@ -130,9 +132,18 @@ export const BlockIdExtension = Extension.create({
 
   addGlobalAttributes() {
     return [
+      { types: ["hardBreak"], attributes: {
+        docxPageBreak: { default: false, parseHTML: el => el.getAttribute("data-docx-page-break")==="1", renderHTML: a => a.docxPageBreak ? {"data-docx-page-break":"1"} : {} },
+      } },
       {
         types: BINDER_BLOCK_TYPES,
         attributes: {
+          keepNext: {default:null,parseHTML:el=>el.hasAttribute("data-layout-keep-next") ? el.getAttribute("data-layout-keep-next")==="1" : null,renderHTML:a=>a.keepNext===null?{}:{"data-layout-keep-next":a.keepNext?"1":"0"}},
+          keepLines: {default:null,parseHTML:el=>el.hasAttribute("data-layout-keep-lines") ? el.getAttribute("data-layout-keep-lines")==="1" : null,renderHTML:a=>a.keepLines===null?{}:{"data-layout-keep-lines":a.keepLines?"1":"0"}},
+          widowControl: {default:null,parseHTML:el=>el.hasAttribute("data-layout-widow-control") ? el.getAttribute("data-layout-widow-control")==="1" : null,renderHTML:a=>a.widowControl===null?{}:{"data-layout-widow-control":a.widowControl?"1":"0"}},
+          layoutSection: { default: null, parseHTML: el => el.getAttribute("data-layout-section"), renderHTML: a => a.layoutSection ? {"data-layout-section": a.layoutSection} : {} },
+          layoutSectionEnd: { default: null, parseHTML: el => el.getAttribute("data-layout-section-end"), renderHTML: a => a.layoutSectionEnd ? {"data-layout-section-end": a.layoutSectionEnd} : {} },
+          pageBreakBefore: { default: null, parseHTML: el => (el.getAttribute("data-page-break-before") === "1" || el.getAttribute("data-page-break") === "before" || (el as HTMLElement).style.breakBefore === "page") ? "before" : null, renderHTML: a => a.pageBreakBefore ? {"data-page-break":"before"} : {} },
           blockId: {
             default: null,
             // 持久化到 DOM/序列化，使普通编辑期间 id 随节点稳定保留。
@@ -267,12 +278,7 @@ export const BlockIdExtension = Extension.create({
             renderHTML: (attrs) =>
               attrs.borderBottom ? { style: `border-bottom: ${attrs.borderBottom}` } : {},
           },
-          pageBreakBefore: {
-            default: null,
-            parseHTML: (el) => el.getAttribute("data-page-break"),
-            renderHTML: (attrs) =>
-              attrs.pageBreakBefore ? { "data-page-break": String(attrs.pageBreakBefore) } : {},
-          },
+
         },
       },
     ];
@@ -282,51 +288,35 @@ export const BlockIdExtension = Extension.create({
     return [
       new Plugin({
         key: blockIdPluginKey,
-        // 只读锁定保护：拒绝非授权事务直接篡改或部分破坏 data-docx-protected="1" 复杂 OOXML 块，
-        // 允许整篇替换（setContent / replace_document）及紧邻外部块插入（from === to 落在块外）。
+        // 普通编辑事务只允许修改原生对象中已识别的文字，保留原生结构及来源锚点。
         filterTransaction: (tr: Transaction, state) => {
-          if (!tr.docChanged) return true;
-          if (tr.getMeta("allowProtectedMutation")) return true;
+          if (!tr.docChanged || tr.getMeta("allowProtectedMutation")) return true;
+          const revisionTransaction = tr.getMeta(protectedRevisionDecision) === true || isHistoryTransaction(tr);
+          const savingRevisions = this.editor.storage.protectedDocxObject?.savingRevisions;
           let runningDoc: PMNode = state.doc;
           for (const step of tr.steps) {
-            const protectedRanges: Array<{ from: number; to: number }> = [];
-            runningDoc.descendants((node, pos) => {
-              if (node.attrs?.docxProtected === "1") {
-                protectedRanges.push({ from: pos, to: pos + node.nodeSize });
-                return false;
-              }
-              return true;
-            });
-            if (protectedRanges.length > 0) {
-              const stepRecord = step as unknown as { from?: number; to?: number; pos?: number };
-              if (typeof stepRecord.from === "number" && typeof stepRecord.to === "number") {
-                const isFullDocReplace = stepRecord.from === 0 && stepRecord.to === runningDoc.content.size;
-                if (!isFullDocReplace) {
-                  for (const range of protectedRanges) {
-                    const pureInsertStrictlyInside =
-                      stepRecord.from === stepRecord.to
-                      && stepRecord.from > range.from
-                      && stepRecord.from < range.to;
-                    const overlapsProtected =
-                      stepRecord.from < stepRecord.to
-                      && stepRecord.from < range.to
-                      && stepRecord.to > range.from;
-                    if (pureInsertStrictlyInside || overlapsProtected) {
-                      return false;
-                    }
-                  }
-                }
-              } else if (typeof stepRecord.pos === "number") {
-                for (const range of protectedRanges) {
-                  if (stepRecord.pos >= range.from && stepRecord.pos < range.to) {
-                    return false;
-                  }
-                }
-              }
-            }
             const applied = step.apply(runningDoc);
-            if (!applied.doc) break;
-            runningDoc = applied.doc;
+            const nextDoc = applied.doc;
+            if (!nextDoc) return false;
+            const positions = step as unknown as { from?: number; to?: number; pos?: number };
+            let protectedContentIntact = true;
+            runningDoc.descendants((node, pos) => {
+              if (!protectedContentIntact) return false;
+              if (node.attrs?.docxProtected !== "1") return true;
+              const end = pos + node.nodeSize;
+              const { from, to } = positions;
+              if (typeof from === "number" && typeof to === "number") {
+                if (from === to ? from > pos && from < end : from < end && to > pos) {
+                  protectedContentIntact = !savingRevisions?.has(node.attrs.blockId) && from > pos && to < end
+                    && permitsProtectedTextChange(node, nextDoc.nodeAt(step.getMap().map(pos)), revisionTransaction);
+                }
+              } else if (typeof positions.pos === "number" && positions.pos >= pos && positions.pos < end) {
+                protectedContentIntact = false;
+              }
+              return false;
+            });
+            if (!protectedContentIntact) return false;
+            runningDoc = nextDoc;
           }
           return true;
         },
@@ -356,6 +346,8 @@ export const BlockIdExtension = Extension.create({
                   ...node.attrs,
                   blockId: newId,
                   docxIndex: null,
+                  layoutSectionEnd: null,
+                  layoutSection: null,
                   docxProtected: null,
                   docxProtectedKind: null,
                 }

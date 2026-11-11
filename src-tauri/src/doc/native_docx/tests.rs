@@ -1,0 +1,1554 @@
+//! DOC-CONVERT · 原生 OOXML 行为回归（从原文件迁移，断言保留）。
+//! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
+
+use super::blank::{
+    build_blank_docx_bytes, BLANK_APP_XML, BLANK_CONTENT_TYPES_XML, BLANK_CORE_XML,
+    BLANK_DOC_RELS_XML, BLANK_NUMBERING_XML, BLANK_ROOT_RELS_XML, BLANK_STYLES_XML,
+};
+use super::images::verify_docx_image_layouts;
+use super::math::{latex_to_omml, omml_to_latex};
+use super::patch::{
+    html_to_docx, html_to_docx_with_page_setup, patch_docx_with_html,
+    patch_docx_with_html_and_page_setup,
+};
+use super::read::docx_to_edit_html;
+use super::{saved_edit_state, PageSetupMeta};
+use std::io::Cursor;
+use zip::write::FileOptions;
+use zip::CompressionMethod;
+use zip::ZipWriter;
+
+use std::io::{Read, Write};
+use zip::ZipArchive;
+
+fn read_zip_entry(docx: &[u8], entry_name: &str) -> String {
+    let mut archive = ZipArchive::new(Cursor::new(docx)).expect("valid docx zip");
+    let mut content = String::new();
+    archive
+        .by_name(entry_name)
+        .unwrap_or_else(|_| panic!("missing zip entry {entry_name}"))
+        .read_to_string(&mut content)
+        .expect("utf-8 zip entry");
+    content
+}
+
+fn build_complex_test_docx() -> Vec<u8> {
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
+
+        let doc_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+  <w:body>
+    <w:p><w:pPr><w:spacing w:before="360" w:after="240"/><w:ind w:firstLine="480"/></w:pPr><w:bookmarkStart w:id="99" w:name="ImportantAnchor"/><w:r><w:t>第一段保持未改动</w:t></w:r><w:bookmarkEnd w:id="99"/></w:p>
+    <w:p><w:pPr><w:spacing w:before="180" w:after="120"/></w:pPr><w:r><w:t>第二段将被修改</w:t></w:r></w:p>
+    <w:p><m:oMathPara><m:oMath><m:r><m:t>E=mc^2</m:t></m:r></m:oMath></m:oMathPara></w:p>
+    <w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders><w:top w:val="double" w:sz="12" w:space="0" w:color="1F4E79"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/><w:shd w:val="clear" w:fill="FFE699"/></w:tcPr><w:p><w:r><w:t>合并表头</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>左格</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>右格</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+    <w:sectPr><w:headerReference w:type="default" r:id="rIdHeader1"/><w:footerReference w:type="default" r:id="rIdFooter1"/><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/></w:sectPr>
+  </w:body>
+</w:document>"#;
+
+        for (name, content) in [
+                ("[Content_Types].xml", BLANK_CONTENT_TYPES_XML),
+                ("_rels/.rels", BLANK_ROOT_RELS_XML),
+                ("docProps/core.xml", BLANK_CORE_XML),
+                ("docProps/app.xml", BLANK_APP_XML),
+                ("word/_rels/document.xml.rels", BLANK_DOC_RELS_XML),
+                ("word/styles.xml", BLANK_STYLES_XML),
+                ("word/numbering.xml", BLANK_NUMBERING_XML),
+                ("word/header1.xml", "<w:hdr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:p><w:r><w:t>机密页眉</w:t></w:r></w:p></w:hdr>"),
+                ("word/footer1.xml", "<w:ftr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:p><w:r><w:t>第 1 页</w:t></w:r></w:p></w:ftr>"),
+                ("word/charts/chart1.xml", "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"/>"),
+                ("word/document.xml", doc_xml),
+            ] {
+                zip.start_file(name, options).unwrap();
+                zip.write_all(content.as_bytes()).unwrap();
+            }
+        zip.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+// covers: BR-DOC-DATA-001, BR-DOC-DATA-002, BR-DOC-DATA-003
+#[test]
+fn blank_docx_creation_and_roundtrip_without_external_tools() {
+    let blank = build_blank_docx_bytes().expect("生成空白 docx");
+    assert!(&blank[..2] == b"PK");
+    let dir = std::env::temp_dir().join(format!("binder_native_blank_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("blank.docx");
+    std::fs::write(&path, &blank).unwrap();
+
+    let opened = docx_to_edit_html(&path, &dir.join("work")).expect("打开空白 docx");
+    assert!(opened.html.contains("data-block-id="));
+    assert!(opened.html.contains("data-docx-index=\"0\""));
+
+    let saved = patch_docx_with_html(&blank, &opened.html, None).expect("未改动保存");
+    assert_eq!(saved, blank, "未修改保存必须 100% 字节恒等");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+#[test]
+fn surgical_patch_preserves_unmodified_blocks_and_package_parts_byte_for_byte() {
+    let complex = build_complex_test_docx();
+    let dir = std::env::temp_dir().join(format!("binder_native_surgical_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("complex.docx");
+    std::fs::write(&path, &complex).unwrap();
+
+    let opened = docx_to_edit_html(&path, &dir.join("work")).expect("打开复杂 docx");
+    // 1. 完全未修改时保存 -> 100% 字节恒等
+    let untouched = patch_docx_with_html(&complex, &opened.html, None).expect("无改动保存");
+    assert_eq!(untouched, complex, "复杂文档打开后无改动保存必须字节恒等");
+
+    // 2. 仅修改第 2 段（data-docx-index="1"），模拟 TipTap 输出
+    let edited_html = opened.html.replace(
+        "第二段将被修改",
+        r##"第二段已修改为<strong>加粗</strong>与<span style="color:#008000">绿字</span>"##,
+    );
+    let patched =
+        patch_docx_with_html(&complex, &edited_html, None).expect("手术式单段 Patch 保存");
+
+    // 页眉、页脚、图表等附加部件必须 100% 原样保留
+    assert_eq!(
+        read_zip_entry(&patched, "word/header1.xml"),
+        read_zip_entry(&complex, "word/header1.xml"),
+        "页眉部件必须无损保留"
+    );
+    assert_eq!(
+        read_zip_entry(&patched, "word/footer1.xml"),
+        read_zip_entry(&complex, "word/footer1.xml"),
+        "页脚部件必须无损保留"
+    );
+    assert_eq!(
+        read_zip_entry(&patched, "word/charts/chart1.xml"),
+        read_zip_entry(&complex, "word/charts/chart1.xml"),
+        "内嵌图表部件必须无损保留"
+    );
+
+    let patched_doc_xml = read_zip_entry(&patched, "word/document.xml");
+    // 未改动的第 0 段书签与缩进必须逐字节保留
+    assert!(
+        patched_doc_xml.contains(r#"<w:bookmarkStart w:id="99" w:name="ImportantAnchor"/>"#),
+        "未改动段落内的书签必须原样保留"
+    );
+    // 修改的第 1 段仍保留其原有的段前段后间距 <w:spacing w:before="180" w:after="120"/>
+    assert!(
+        patched_doc_xml.contains(r#"<w:spacing w:before="180" w:after="120"/>"#),
+        "被修改段落的原有段前段后间距属性必须保留"
+    );
+    assert!(
+        patched_doc_xml.contains("第二段已修改为")
+            && patched_doc_xml.contains(r#"<w:color w:val="008000"/>"#),
+        "被修改段落的新文本与样式必须写入"
+    );
+    // 第 2 段受保护的 OMML 公式必须原样保留
+    assert!(
+        patched_doc_xml
+            .contains("<m:oMathPara><m:oMath><m:r><m:t>E=mc^2</m:t></m:r></m:oMath></m:oMathPara>"),
+        "OMML 公式块必须原样保留"
+    );
+    // 第 3 段未改动的复杂表格（双线边框 + 合并单元格）必须原样保留
+    assert!(
+        patched_doc_xml
+            .contains(r#"<w:top w:val="double" w:sz="12" w:space="0" w:color="1F4E79"/>"#),
+        "未改动表格的自定义边框必须原样保留"
+    );
+    // 分节符与横向纸张设置必须原样保留
+    assert!(
+        patched_doc_xml.contains(r#"<w:headerReference w:type="default" r:id="rIdHeader1"/>"#)
+            && patched_doc_xml.contains(r#"w:orient="landscape""#),
+        "文档末尾 sectPr 必须原样保留"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+#[test]
+fn full_formatting_subset_roundtrip_covers_headings_marks_lists_links_and_merged_tables() {
+    let rich_html = concat!(
+        r##"<h1 style="text-align: center">一级居中标题</h1>"##,
+        r##"<h2>二级标题</h2>"##,
+        r##"<p style="text-align: justify">正文含<strong>粗体</strong>、<em>斜体</em>、<u>下划线</u>、<s>删除线</s>、<sup>上标</sup>、<sub>下标</sub>、<code>行内代码</code>、<mark data-color="#ffff00">高亮</mark>、<span style="color:#FF0000;font-size:16pt;font-family:SimHei">红字黑体十六磅</span>以及<a href="https://example.com/docs">超链接</a>。</p>"##,
+        r##"<blockquote><p>引用段落内容</p></blockquote>"##,
+        r##"<ul><li><p>无序第一项</p></li><li><p>无序第二项</p></li></ul>"##,
+        r##"<ol><li><p>有序第一项</p></li><li><p>有序第二项</p></li></ol>"##,
+        r##"<table><tbody>"##,
+        r##"<tr><th colspan="2" data-binder-cell-shading="#FFE699" style="background-color:#FFE699"><p>横向合并表头</p></th></tr>"##,
+        r##"<tr><td rowspan="2" data-binder-cell-shading="#DDEBF7" style="background-color:#DDEBF7"><p>纵向合并左列</p></td><td><p>右上单元格</p></td></tr>"##,
+        r##"<tr><td><p>右下单元格</p></td></tr>"##,
+        r##"</tbody></table>"##
+    );
+
+    let docx = html_to_docx(rich_html, None).expect("富格式 HTML -> DOCX");
+    let doc_xml = read_zip_entry(&docx, "word/document.xml");
+    assert!(doc_xml.contains(r#"<w:pStyle w:val="Heading1"/>"#));
+    assert!(doc_xml.contains(r#"<w:pStyle w:val="Heading2"/>"#));
+    assert!(doc_xml.contains(r#"<w:jc w:val="center"/>"#));
+    assert!(doc_xml.contains(r#"<w:jc w:val="both"/>"#));
+    assert!(doc_xml.contains("<w:b/>"));
+    assert!(doc_xml.contains("<w:i/>"));
+    assert!(doc_xml.contains(r#"<w:u w:val="single"/>"#));
+    assert!(doc_xml.contains("<w:strike/>"));
+    assert!(doc_xml.contains(r#"<w:vertAlign w:val="superscript"/>"#));
+    assert!(doc_xml.contains(r#"<w:vertAlign w:val="subscript"/>"#));
+    assert!(doc_xml.contains(r#"<w:highlight w:val="yellow"/>"#));
+    assert!(doc_xml.contains(r#"<w:color w:val="FF0000"/>"#));
+    assert!(doc_xml.contains(r#"<w:sz w:val="32"/>"#));
+    assert!(doc_xml.contains(r#"w:eastAsia="SimHei""#));
+    assert!(doc_xml.contains("<w:hyperlink "));
+    assert!(doc_xml.contains(r#"<w:gridSpan w:val="2"/>"#));
+    assert!(doc_xml.contains(r#"<w:vMerge w:val="restart"/>"#));
+    assert!(doc_xml.contains("<w:vMerge/>"));
+    assert!(doc_xml.contains(r#"<w:shd w:val="clear" w:fill="FFE699"/>"#));
+    assert!(doc_xml.contains(r#"<w:shd w:val="clear" w:fill="DDEBF7"/>"#));
+
+    let dir = std::env::temp_dir().join(format!("binder_native_rich_rt_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("rich.docx");
+    std::fs::write(&path, &docx).unwrap();
+
+    let reopened = docx_to_edit_html(&path, &dir.join("work")).expect("重开富格式 DOCX");
+    let h = &reopened.html;
+    assert!(h.contains("<h1") && h.contains("一级居中标题"));
+    assert!(h.contains("<h2") && h.contains("二级标题"));
+    assert!(h.contains("<strong>粗体</strong>"));
+    assert!(h.contains("<em>斜体</em>"));
+    assert!(h.contains("<u>下划线</u>"));
+    assert!(h.contains("<s>删除线</s>"));
+    assert!(h.contains("<sup>上标</sup>"));
+    assert!(h.contains("<sub>下标</sub>"));
+    assert!(h.contains("<code>行内代码</code>"));
+    assert!(h.contains("<mark data-color=\"#ffff00\">高亮</mark>"));
+    assert!(h.contains("color:#FF0000"));
+    assert!(h.contains("font-size:16pt"));
+    assert!(h.contains("font-family:SimHei"));
+    assert!(h.contains(r#"<a href="https://example.com/docs">超链接</a>"#));
+    assert!(h.contains("<blockquote") && h.contains("引用段落内容"));
+    assert!(h.contains("<ul") && h.contains("无序第一项") && h.contains("无序第二项"));
+    assert!(h.contains("<ol") && h.contains("有序第一项") && h.contains("有序第二项"));
+    assert!(h.contains(r#"colspan="2""#));
+    assert!(h.contains(r#"rowspan="2""#));
+    assert!(h.contains(r##"data-binder-cell-shading="#FFE699""##));
+    assert!(h.contains(r##"data-binder-cell-shading="#DDEBF7""##));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+#[test]
+fn top_level_bookmarks_and_theme_linked_styles_decode_with_full_fidelity() {
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
+
+        // 模拟 WPS / Word 真实文档：顶层 <w:bookmarkStart/>、<w:bookmarkEnd/>，以及带 basedOn/link 与 themeColor/themeShade 的 styles.xml + theme1.xml
+        let doc_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    <w:p><w:pPr><w:pStyle w:val="3"/></w:pPr><w:r><w:t>新文档</w:t></w:r></w:p>
+    <w:bookmarkStart w:id="0" w:name="_Toc13956"/>
+    <w:p><w:pPr><w:pStyle w:val="2"/><w:jc w:val="center"/></w:pPr><w:r><w:t>新文档</w:t></w:r></w:p>
+    <w:bookmarkStart w:id="1" w:name="_GoBack"/>
+    <w:bookmarkEnd w:id="0"/>
+    <w:bookmarkEnd w:id="1"/>
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
+  </w:body>
+</w:document>"#;
+
+        let styles_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:default="1" w:styleId="1">
+    <w:name w:val="Normal"/>
+    <w:pPr><w:jc w:val="both"/></w:pPr>
+    <w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:eastAsiaTheme="minorEastAsia"/><w:sz w:val="21"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="2">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="1"/>
+    <w:link w:val="10"/>
+    <w:pPr><w:outlineLvl w:val="0"/></w:pPr>
+    <w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="majorEastAsia"/><w:color w:val="0F4761" w:themeColor="accent1" w:themeShade="BF"/><w:sz w:val="40"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="3">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="1"/>
+    <w:link w:val="11"/>
+    <w:pPr><w:jc w:val="center"/></w:pPr>
+    <w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="majorEastAsia"/><w:sz w:val="56"/></w:rPr>
+  </w:style>
+  <w:style w:type="character" w:styleId="10">
+    <w:name w:val="标题 1 字符"/>
+    <w:link w:val="2"/>
+    <w:rPr><w:color w:val="0F4761" w:themeColor="accent1" w:themeShade="BF"/><w:sz w:val="40"/></w:rPr>
+  </w:style>
+  <w:style w:type="character" w:styleId="11">
+    <w:name w:val="标题 字符"/>
+    <w:link w:val="3"/>
+    <w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="majorEastAsia"/><w:sz w:val="56"/></w:rPr>
+  </w:style>
+</w:styles>"#;
+
+        let theme_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office 主题">
+  <a:themeElements>
+    <a:clrScheme name="Office">
+      <a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>
+      <a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
+      <a:dk2><a:srgbClr val="0E2841"/></a:dk2>
+      <a:lt2><a:srgbClr val="E8E8E8"/></a:lt2>
+      <a:accent1><a:srgbClr val="156082"/></a:accent1>
+    </a:clrScheme>
+    <a:fontScheme name="Office">
+      <a:majorFont>
+        <a:latin typeface="Aptos Display"/>
+        <a:ea typeface=""/>
+        <a:font script="Hans" typeface="等线 Light"/>
+      </a:majorFont>
+      <a:minorFont>
+        <a:latin typeface="Aptos"/>
+        <a:ea typeface=""/>
+        <a:font script="Hans" typeface="等线"/>
+      </a:minorFont>
+    </a:fontScheme>
+  </a:themeElements>
+</a:theme>"#;
+
+        for (name, content) in [
+            ("[Content_Types].xml", BLANK_CONTENT_TYPES_XML),
+            ("_rels/.rels", BLANK_ROOT_RELS_XML),
+            ("docProps/core.xml", BLANK_CORE_XML),
+            ("docProps/app.xml", BLANK_APP_XML),
+            ("word/_rels/document.xml.rels", BLANK_DOC_RELS_XML),
+            ("word/styles.xml", styles_xml),
+            ("word/theme/theme1.xml", theme_xml),
+            ("word/document.xml", doc_xml),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let sample_docx = buf.into_inner();
+    let dir = std::env::temp_dir().join(format!("binder_native_wps_title_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sample.docx");
+    std::fs::write(&path, &sample_docx).unwrap();
+
+    let opened =
+        docx_to_edit_html(&path, &dir.join("work")).expect("打开含顶层书签与主题样式的 docx");
+    // 1. 绝不能把顶层 <w:bookmarkStart/> / <w:bookmarkEnd/> 渲染为 [复杂块]
+    assert!(
+        !opened.html.contains("[复杂块]"),
+        "顶层书签标记不得生成 [复杂块]，实际 HTML: {}",
+        opened.html
+    );
+    // 2. Title 段落还原：居中 + 28pt + 等线 Light + data-docx-style-role="title"
+    assert!(
+        opened.html.contains(r#"data-docx-style-role="title""#)
+            && opened.html.contains("font-size: 28pt")
+            && opened.html.contains("font-family: 等线 Light")
+            && opened.html.contains("text-align: center"),
+        "Title 样式未完整还原: {}",
+        opened.html
+    );
+    // 3. Heading 1 段落还原：<h1> + 居中 + #0F4761 + 20pt
+    assert!(
+        opened.html.contains("<h1")
+            && opened.html.contains("color: #0F4761")
+            && opened.html.contains("font-size: 20pt"),
+        "Heading 1 样式未完整还原: {}",
+        opened.html
+    );
+
+    // 4. 未修改保存 100% 字节恒等，顶层书签无损保留
+    let untouched = patch_docx_with_html(&sample_docx, &opened.html, None).expect("未改动保存");
+    assert_eq!(untouched, sample_docx, "未修改保存必须 100% 字节恒等");
+
+    // 5. 修改 Heading 1 文本后保存，顶层书签与样式 ID 依然保留
+    let edited_html = opened
+        .html
+        .replacen(">新文档</h1>", ">新文档（标题已更新）</h1>", 1);
+    let patched = patch_docx_with_html(&sample_docx, &edited_html, None).expect("修改后保存");
+    let patched_doc_xml = read_zip_entry(&patched, "word/document.xml");
+    assert!(patched_doc_xml.contains("新文档（标题已更新）"));
+    assert!(patched_doc_xml.contains(r#"<w:pStyle w:val="2"/>"#));
+    assert!(patched_doc_xml.contains(r#"<w:bookmarkStart w:id="0" w:name="_Toc13956"/>"#));
+    assert!(patched_doc_xml.contains(r#"<w:bookmarkStart w:id="1" w:name="_GoBack"/>"#));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+#[test]
+fn style_fidelity_text_highlight_and_paragraph_formatting_roundtrip() {
+    let input_html = concat!(
+        r##"<p style="background-color: #E8F4FD; border-bottom: 1px solid #1F4E79; line-height: 1.50; margin-top: 12pt; margin-bottom: 6pt; text-indent: 24pt">"##,
+        r##"文本包含<mark data-color="#ffff00">标准荧光黄</mark>、"##,
+        r##"<mark data-color="#bbf7d0">自定义柔和背景绿</mark>，以及"##,
+        r##"<span style="background-color:#FEF08A">行内背景浅黄</span>。"##,
+        r##"</p>"##
+    );
+
+    let docx_bytes = html_to_docx(input_html, None).expect("生成带丰富背景与段落样式的 docx");
+    let doc_xml = read_zip_entry(&docx_bytes, "word/document.xml");
+
+    // 验证段落样式写回
+    assert!(
+        doc_xml.contains(r#"<w:shd w:val="clear" w:color="auto" w:fill="E8F4FD"/>"#),
+        "段落底纹必须写回"
+    );
+    assert!(
+        doc_xml.contains(
+            r#"<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="1F4E79"/></w:pBdr>"#
+        ),
+        "段落底边框必须写回"
+    );
+    assert!(
+        doc_xml.contains(r#"w:before="240""#) && doc_xml.contains(r#"w:after="120""#),
+        "段前段后间距必须写回"
+    );
+    assert!(doc_xml.contains(r#"w:line="360""#), "行距必须写回");
+    assert!(doc_xml.contains(r#"w:firstLine="480""#), "首行缩进必须写回");
+
+    // 验证字符背景色写回：标准色写 highlight，自定义色写字符 shd
+    assert!(
+        doc_xml.contains(r#"<w:highlight w:val="yellow"/>"#),
+        "标准黄应写 highlight"
+    );
+    assert!(
+        doc_xml.contains(r#"<w:shd w:val="clear" w:color="auto" w:fill="BBF7D0"/>"#),
+        "自定义柔和绿应无损写字符 shd"
+    );
+    assert!(
+        doc_xml.contains(r#"<w:shd w:val="clear" w:color="auto" w:fill="FEF08A"/>"#),
+        "span 背景黄应无损写字符 shd"
+    );
+
+    // 重开验证：打开侧完整还原到 HTML
+    let dir = std::env::temp_dir().join(format!("binder_native_style_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("styles.docx");
+    std::fs::write(&path, &docx_bytes).unwrap();
+
+    let reopened = docx_to_edit_html(&path, &dir.join("work")).expect("重新打开验证还原度");
+    let h = &reopened.html;
+
+    assert!(
+        h.contains("background-color: #E8F4FD"),
+        "段落底色在重新打开时必须还原: {h}"
+    );
+    assert!(
+        h.contains("border-bottom: 1px solid #1F4E79"),
+        "段落边框在重新打开时必须还原: {h}"
+    );
+    assert!(
+        h.contains("line-height: 1.50"),
+        "段落行距在重新打开时必须还原: {h}"
+    );
+    assert!(
+        h.contains("margin-top: 12pt"),
+        "段前距在重新打开时必须还原: {h}"
+    );
+    assert!(
+        h.contains("margin-bottom: 6pt"),
+        "段后距在重新打开时必须还原: {h}"
+    );
+    assert!(
+        h.contains("text-indent: 24pt"),
+        "首行缩进在重新打开时必须还原: {h}"
+    );
+
+    assert!(
+        h.contains(r##"<mark data-color="#ffff00">标准荧光黄</mark>"##),
+        "标准黄背景必须还原: {h}"
+    );
+    assert!(
+        h.contains(r##"<mark data-color="#BBF7D0">自定义柔和背景绿</mark>"##),
+        "字符底纹必须还原为 mark: {h}"
+    );
+    assert!(
+        h.contains(r##"<mark data-color="#FEF08A">行内背景浅黄</mark>"##),
+        "span 底纹必须还原为 mark: {h}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn unique_test_dir(tag: &str) -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("binder_native_align_{tag}_{nanos}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+// covers: BR-DOC-DATA-002
+// 边框底纹框（Callout）与 OOXML 四边 pBdr + shd + ind 双向往返。
+#[test]
+fn callout_box_roundtrips_bidirectionally_with_ooxml_p_bdr_shd_ind() {
+    let html = r##"<div data-type="callout" data-border-color="#2563EB" data-bg-color="#EFF6FF"><p><strong>重点提示</strong>：遵循原生 OOXML 边框底纹映射。</p></div>"##;
+    let docx = html_to_docx(html, None).expect("callout → docx");
+    let doc_xml = read_zip_entry(&docx, "word/document.xml");
+    assert!(doc_xml.contains("<w:pBdr>"), "必须生成四边 pBdr: {doc_xml}");
+    assert!(doc_xml.contains(r#"<w:left w:val="single" w:sz="24""#));
+    assert!(doc_xml.contains(r#"w:color="2563EB""#));
+    assert!(doc_xml.contains(r#"<w:shd w:val="clear" w:color="auto" w:fill="EFF6FF"/>"#));
+    assert!(doc_xml.contains(r#"<w:ind w:left="240" w:right="240"/>"#));
+
+    let dir = unique_test_dir("callout");
+    let path = dir.join("callout.docx");
+    std::fs::write(&path, &docx).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("work")).unwrap();
+    assert!(
+        reopened.html.contains(r#"data-type="callout""#),
+        "{}",
+        reopened.html
+    );
+    assert!(reopened.html.contains(r##"data-border-color="#2563EB""##));
+    assert!(reopened.html.contains(r##"data-bg-color="#EFF6FF""##));
+    assert!(reopened.html.contains("重点提示"));
+    assert!(reopened
+        .style_report
+        .required_pending
+        .contains(&"callout".to_string()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002
+// 封面（w:sdt + w:titlePg，清除等线 Light 硬编码）与目录（w:sdt TOC 字段）双向往返。
+#[test]
+fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
+    let html = concat!(
+        r#"<div data-type="cover-page" data-cover-title="产品设计规范" data-cover-subtitle="2026 年度版" data-cover-author="Binder 架构组" data-cover-date="2026-11-09"></div>"#,
+        r#"<div data-type="toc" data-toc-title="文档目录" data-toc-max-level="3" data-toc-entries="[{&quot;level&quot;:1,&quot;text&quot;:&quot;第一章 架构总览&quot;},{&quot;level&quot;:2,&quot;text&quot;:&quot;1.1 数据流&quot;}]"></div>"#,
+        r#"<h1>第一章 架构总览</h1><h2>1.1 数据流</h2><p>正文内容</p>"#,
+    );
+    let docx = html_to_docx(html, None).expect("cover+toc → docx");
+    let doc_xml = read_zip_entry(&docx, "word/document.xml");
+    assert!(doc_xml.contains(r#"<w:docPartGallery w:val="Cover Pages"/>"#));
+    assert!(doc_xml.contains("<w:titlePg/>"));
+    assert!(doc_xml.contains(r#"<w:docPartGallery w:val="Table of Contents"/>"#));
+    assert!(doc_xml.contains(r#"TOC \o "1-3""#));
+    assert!(
+        !doc_xml.contains("等线 Light"),
+        "新建样式/封面不得注入等线 Light"
+    );
+
+    let dir = unique_test_dir("cover_toc");
+    let path = dir.join("cover_toc.docx");
+    std::fs::write(&path, &docx).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("work")).unwrap();
+    assert!(
+        reopened.html.contains(r#"data-type="cover-page""#),
+        "{}",
+        reopened.html
+    );
+    assert!(reopened.html.contains(r#"data-cover-page-break="1""#));
+    assert!(reopened
+        .html
+        .contains(r#"data-cover-field="title" data-cover-editable="1""#));
+    assert!(reopened.html.contains("text-align: center"));
+    let patched_cover = reopened.html.replacen(
+        r#"data-title="产品设计规范""#,
+        r#"data-title="产品 &amp; 设计规范""#,
+        1,
+    );
+    let patched = patch_docx_with_html_and_page_setup(
+        &docx,
+        &patched_cover,
+        None,
+        reopened.page_setup.as_ref(),
+    )
+    .unwrap();
+    assert_eq!(
+        read_zip_entry(&patched, "word/document.xml"),
+        doc_xml.replacen("产品设计规范", "产品 &amp; 设计规范", 1),
+    );
+    assert!(reopened.html.contains("产品设计规范"));
+    assert!(
+        reopened.html.contains(r#"data-type="toc""#),
+        "{}",
+        reopened.html
+    );
+    assert!(reopened
+        .html
+        .contains("&quot;level&quot;:2,&quot;text&quot;:&quot;1.1 数据流&quot;"));
+    assert!(reopened.html.contains("第一章 架构总览"));
+    assert!(reopened
+        .style_report
+        .required_pending
+        .contains(&"cover_page".to_string()));
+    assert!(reopened
+        .style_report
+        .required_pending
+        .contains(&"toc".to_string()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002
+// 双向 OMML (<m:oMath> / <m:oMathPara>) ↔ LaTeX 往返（分式/上下标/根号/求和/矩阵，行内与块级）。
+#[test]
+fn omml_and_latex_roundtrip_bidirectionally_for_math_nodes() {
+    let html = concat!(
+        r#"<p>行内能量公式 <span data-type="math" data-latex="E=m c^2 + H_2" data-display="inline">E=m c^2 + H_2</span> 结束。</p>"#,
+        r#"<p><span data-type="math" data-latex="\frac{a+b}{c} + \sqrt{x} + \sum_{i=1}^{n} i + \begin{matrix}1&amp;2\\3&amp;4\end{matrix}" data-display="block">math</span></p>"#,
+    );
+    let docx = html_to_docx(html, None).expect("math → docx");
+    let doc_xml = read_zip_entry(&docx, "word/document.xml");
+    assert!(doc_xml.contains("<m:oMath>"));
+    assert!(doc_xml.contains("<m:oMathPara>"));
+    assert!(doc_xml.contains("<m:f>"));
+    assert!(doc_xml.contains("<m:rad>"));
+    assert!(doc_xml.contains("<m:nary>"));
+    assert!(doc_xml.contains("<m:m>"));
+
+    let dir = unique_test_dir("math");
+    let path = dir.join("math.docx");
+    std::fs::write(&path, &docx).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("work")).unwrap();
+    assert!(
+        reopened.html.contains(r#"data-type="math""#),
+        "{}",
+        reopened.html
+    );
+    let edited = reopened.html.replacen("行内能量公式", "正文改动", 1);
+    let patched =
+        patch_docx_with_html_and_page_setup(&docx, &edited, None, reopened.page_setup.as_ref())
+            .unwrap();
+    let patched_xml = read_zip_entry(&patched, "word/document.xml");
+    let original_math = doc_xml
+        .split_once("<m:oMath>")
+        .unwrap()
+        .1
+        .split_once("</m:oMath>")
+        .unwrap()
+        .0;
+    assert_eq!(
+        patched_xml
+            .split_once("<m:oMath>")
+            .unwrap()
+            .1
+            .split_once("</m:oMath>")
+            .unwrap()
+            .0,
+        original_math,
+    );
+    assert!(patched_xml.contains("正文改动"));
+    let changed_formula = reopened.html.replace(r"\frac{a+b}{c}", r"\frac{a+b}{3c}");
+    assert_ne!(changed_formula, reopened.html);
+    let saved = patch_docx_with_html_and_page_setup(
+        &docx,
+        &changed_formula,
+        None,
+        reopened.page_setup.as_ref(),
+    )
+    .unwrap();
+    let saved_xml = read_zip_entry(&saved, "word/document.xml");
+    assert!(saved_xml.contains(&format!("<m:oMath>{original_math}</m:oMath>")));
+    assert!(saved_xml.contains("<m:den><m:r><m:t>3c</m:t></m:r></m:den>"));
+    std::fs::write(&path, &saved).unwrap();
+    let reopened_after_math_edit = docx_to_edit_html(&path, &dir.join("work")).unwrap();
+    assert!(reopened_after_math_edit.html.contains(r"\frac{a+b}{3c}"));
+    assert!(reopened.html.contains(r#"data-display="inline""#));
+    assert!(reopened.html.contains(r#"data-display="block""#));
+    assert!(reopened.html.contains(r"\frac{"), "{}", reopened.html);
+    assert!(reopened.html.contains(r"\sqrt{"), "{}", reopened.html);
+    assert!(reopened.html.contains(r"\sum"), "{}", reopened.html);
+    assert!(
+        reopened.html.contains(r"\begin{matrix}"),
+        "{}",
+        reopened.html
+    );
+    assert!(reopened
+        .style_report
+        .required_pending
+        .contains(&"formula_omml".to_string()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002
+// 双向 PageSetupMeta（纸张/方向/边距/分栏/页面背景色/简单页眉页脚/页码/VML 水印）与 OOXML 互转。
+#[test]
+fn page_setup_roundtrips_bidirectionally_with_ooxml_parts() {
+    let initial_ps = PageSetupMeta {
+        layout: None,
+        paper_size: "Letter".to_string(),
+        orientation: "landscape".to_string(),
+        margin_top_mm: 20.0,
+        margin_right_mm: 18.0,
+        margin_bottom_mm: 22.0,
+        margin_left_mm: 24.0,
+        columns: 2,
+        page_color: Some("#FEF3C7".to_string()),
+        header_text: Some("内部评审页眉".to_string()),
+        footer_text: Some("机密文件请勿外传".to_string()),
+        show_page_number: true,
+        watermark: Some("DRAFT".to_string()),
+    };
+    let docx = html_to_docx_with_page_setup("<p>正文段落</p>", None, Some(&initial_ps))
+        .expect("html + page_setup → docx");
+    let doc_xml = read_zip_entry(&docx, "word/document.xml");
+    let hdr_xml = read_zip_entry(&docx, "word/header1.xml");
+    let ftr_xml = read_zip_entry(&docx, "word/footer1.xml");
+    assert!(doc_xml.contains(r#"w:orient="landscape""#));
+    assert!(doc_xml.contains(r#"<w:cols w:num="2""#));
+    assert!(doc_xml.contains(r#"<w:background w:color="FEF3C7"/>"#));
+    assert!(hdr_xml.contains("内部评审页眉") && hdr_xml.contains(r#"string="DRAFT""#));
+    assert!(ftr_xml.contains("机密文件请勿外传") && ftr_xml.contains("PAGE"));
+
+    let dir = unique_test_dir("pagesetup");
+    let path = dir.join("pagesetup.docx");
+    std::fs::write(&path, &docx).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("work")).unwrap();
+    let ps = reopened.page_setup.expect("必须解析出 page_setup");
+    assert_eq!(ps.paper_size, "Letter");
+    assert_eq!(ps.orientation, "landscape");
+    assert_eq!(ps.columns, 2);
+    assert_eq!(ps.page_color.as_deref(), Some("#FEF3C7"));
+    assert_eq!(ps.header_text.as_deref(), Some("内部评审页眉"));
+    assert_eq!(ps.footer_text.as_deref(), Some("机密文件请勿外传"));
+    assert!(ps.show_page_number);
+    assert_eq!(ps.watermark.as_deref(), Some("DRAFT"));
+    assert!((ps.margin_top_mm - 20.0).abs() < 0.25);
+    assert!((ps.margin_left_mm - 24.0).abs() < 0.25);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002
+// 表格 colwidth ↔ <w:tblGrid> + <w:tcW w:type="dxa"/>，受保护文本框切片无损保留。
+#[test]
+fn table_col_widths_and_protected_slices_preserve_ooxml_fidelity() {
+    let html = r#"<table><tbody><tr><td colwidth="160"><p>左列</p></td><td colwidth="240"><p>右列</p></td></tr></tbody></table>"#;
+    let docx = html_to_docx(html, None).unwrap();
+    let doc_xml = read_zip_entry(&docx, "word/document.xml");
+    assert!(
+        doc_xml.contains("<w:gridCol w:w=\"2400\"/>"),
+        "160px = 2400 dxa: {doc_xml}"
+    );
+    assert!(
+        doc_xml.contains("<w:gridCol w:w=\"3600\"/>"),
+        "240px = 3600 dxa: {doc_xml}"
+    );
+
+    let dir = unique_test_dir("colwidth_prot");
+    let path = dir.join("colwidth.docx");
+    std::fs::write(&path, &docx).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("work")).unwrap();
+    assert!(
+        reopened.html.contains(r#"colwidth="160""#),
+        "{}",
+        reopened.html
+    );
+    assert!(
+        reopened.html.contains(r#"colwidth="240""#),
+        "{}",
+        reopened.html
+    );
+    assert!(reopened
+        .style_report
+        .required_pending
+        .contains(&"table_col_width".to_string()));
+
+    // 验证原生复杂块（含文本框 w:txbxContent）带保护标记并在部分段落修改时保持原切片。
+    let protected_p = r#"<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>外部原生文本框</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>"#;
+    let protected_table = format!("<w:tbl><w:tr><w:tc>{protected_p}</w:tc></w:tr></w:tbl>");
+    let protected_revision = concat!(
+        r#"<w:p><w:commentRangeStart w:id="3"/><w:r><w:t>普通文字</w:t></w:r>"#,
+        r#"<w:ins w:id="1"><w:r><w:t>新增</w:t></w:r></w:ins>"#,
+        r#"<w:del w:id="2"><w:r><w:delText>原文</w:delText></w:r></w:del>"#,
+        r#"<w:commentRangeEnd w:id="3"/><w:r><w:commentReference w:id="3"/></w:r></w:p>"#,
+    );
+    let raw_doc_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml"><w:body><w:p><w:r><w:t>普通段落</w:t></w:r></w:p>{protected_p}{protected_table}{protected_revision}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>"#
+    );
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
+        for (name, content) in [
+            ("[Content_Types].xml", BLANK_CONTENT_TYPES_XML),
+            ("_rels/.rels", BLANK_ROOT_RELS_XML),
+            ("docProps/core.xml", BLANK_CORE_XML),
+            ("docProps/app.xml", BLANK_APP_XML),
+            ("word/_rels/document.xml.rels", BLANK_DOC_RELS_XML),
+            ("word/styles.xml", BLANK_STYLES_XML),
+            ("word/document.xml", raw_doc_xml.as_str()),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let sample = buf.into_inner();
+    let sample_path = dir.join("protected.docx");
+    std::fs::write(&sample_path, &sample).unwrap();
+    let opened_prot = docx_to_edit_html(&sample_path, &dir.join("work_prot")).unwrap();
+    assert!(
+        opened_prot.html.contains(r#"data-docx-protected="1""#),
+        "{}",
+        opened_prot.html
+    );
+    assert!(opened_prot.html.contains("外部原生文本框"));
+
+    let unchanged = patch_docx_with_html(&sample, &opened_prot.html, None).unwrap();
+    assert_eq!(unchanged, sample);
+    let modified_textbox =
+        opened_prot
+            .html
+            .replacen("外部原生文本框", " 新 &amp; &lt;文本&gt; ", 1);
+    let edited_html = modified_textbox.replacen("普通文字", "已编辑文字", 1);
+    let modified = patch_docx_with_html(&sample, &edited_html, None).unwrap();
+    let expected_box = protected_p.replace(
+        "<w:t>外部原生文本框</w:t>",
+        r#"<w:t xml:space="preserve"> 新 &amp; &lt;文本&gt; </w:t>"#,
+    );
+    let modified_xml = read_zip_entry(&modified, "word/document.xml");
+    assert!(modified_xml.contains(&expected_box), "{modified_xml}");
+    assert!(modified_xml.contains(&protected_table));
+    assert!(modified_xml.contains(&protected_revision.replace("普通文字", "已编辑文字")));
+    let insert = r#"<w:ins w:id="1"><w:r><w:t>新增</w:t></w:r></w:ins>"#;
+    let delete = r#"<w:del w:id="2"><w:r><w:delText>原文</w:delText></w:r></w:del>"#;
+    for (id, kind, decision, xml_before, html_text, xml_after) in [
+        (
+            "1",
+            "insert",
+            "accept",
+            insert,
+            "改过 &amp; ",
+            r#"<w:r><w:t xml:space="preserve">改过 &amp; </w:t></w:r>"#,
+        ),
+        ("1", "insert", "reject", insert, "", ""),
+        ("2", "delete", "accept", delete, "", ""),
+        (
+            "2",
+            "delete",
+            "reject",
+            delete,
+            "原文",
+            "<w:r><w:t>原文</w:t></w:r>",
+        ),
+    ] {
+        let previous = if kind == "insert" { "新增" } else { "原文" };
+        let from = format!(
+            r#"data-docx-locked-run="{kind}" data-docx-revision-id="{id}" style="">{previous}</span>"#
+        );
+        let to = format!(
+            r#"data-docx-locked-run="{kind}" data-docx-revision-id="{id}" data-docx-revision-decision="{decision}">{html_text}</span>"#
+        );
+        assert!(opened_prot.html.contains(&from));
+        let submitted = opened_prot.html.replace(&from, &to);
+        let bytes = patch_docx_with_html(&sample, &submitted, None).unwrap();
+        let xml = read_zip_entry(&bytes, "word/document.xml");
+        assert!(
+            xml.contains(&protected_revision.replace(xml_before, xml_after)),
+            "{xml}"
+        );
+        let (_, canonical) = saved_edit_state(&bytes, &submitted, true).unwrap();
+        assert_eq!(canonical.len(), 1);
+        let block = canonical.values().next().unwrap();
+        assert!(block.contains(if id == "1" {
+            r#"data-docx-revision-id="2""#
+        } else {
+            r#"data-docx-revision-id="1""#
+        }));
+        assert!(!block.contains("data-docx-revision-decision"));
+        let filename = dir.join("after-review.docx");
+        std::fs::write(&filename, &bytes).unwrap();
+        let reopened = docx_to_edit_html(&filename, &dir.join("after_review")).unwrap();
+        assert_eq!(
+            patch_docx_with_html(&bytes, &reopened.html, None).unwrap(),
+            bytes
+        );
+    }
+    let bogus = opened_prot.html.replace(
+        r#"data-docx-revision-id="1""#,
+        r#"data-docx-revision-id="999" data-docx-revision-decision="accept""#,
+    );
+    assert_eq!(
+        patch_docx_with_html(&sample, &bogus, None)
+            .unwrap_err()
+            .code,
+        "DOCX_PROTECTED_TEXT_CHANGED"
+    );
+
+    let malformed = modified_textbox.replacen(
+        r#"data-docx-text-slot="0""#,
+        r#"data-docx-text-slot="3""#,
+        1,
+    );
+    assert_eq!(
+        patch_docx_with_html(&sample, &malformed, None)
+            .unwrap_err()
+            .code,
+        "DOCX_PROTECTED_TEXT_CHANGED"
+    );
+
+    let modified_html = opened_prot.html.replacen("普通段落", "已修改普通段落", 1);
+    let patched = patch_docx_with_html(&sample, &modified_html, None).unwrap();
+    let patched_xml = read_zip_entry(&patched, "word/document.xml");
+    assert!(patched_xml.contains("已修改普通段落"));
+    assert!(
+        patched_xml.contains(protected_p),
+        "受保护文本框原始切片必须无损保留"
+    );
+
+    assert!(opened_prot
+        .html
+        .contains(r#"<table data-docx-protected="1""#));
+    assert!(read_zip_entry(&patched, "word/document.xml").contains(&protected_table));
+    let missing = patch_docx_with_html_and_page_setup(
+        &sample,
+        "<p>整篇清空</p>",
+        None,
+        opened_prot.page_setup.as_ref(),
+    )
+    .expect_err("整篇编辑不可隐式删除受保护源");
+    assert_eq!(missing.code, "DOCX_PROTECTED_SOURCE_CHANGED");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn p0_1_standalone_image_alignment_uses_structural_dom_ignoring_text_and_mixed_runs() {
+    let dir = unique_test_dir("p0_1_img_align");
+    let media_dir = dir.join("media");
+    std::fs::create_dir_all(&media_dir).unwrap();
+    const TINY_PNG: &[u8] = &[
+        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D',
+        b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, b'I', b'D', b'A', b'T', 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, b'I',
+        b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82,
+    ];
+    std::fs::write(media_dir.join("sample.png"), TINY_PNG).unwrap();
+
+    let html = concat!(
+        r#"<p>文本说明中出现字面量 &lt;p style="text-align: center"&gt; 且不影响解析。</p>"#,
+        r#"<p style="text-align: center"><img src="media/sample.png" alt="c" style="width:1in"></p>"#,
+        r#"<table><tbody><tr><td><p style="text-align: right"><img src="media/sample.png" alt="r" style="width:1in"></p><p style="text-align: center">前文 <img src="media/sample.png" alt="m" style="width:1in"> 后文</p></td></tr></tbody></table>"#,
+    );
+    let docx = html_to_docx(html, Some(&dir)).expect("P0-1 结构化图片对齐校验通过");
+    verify_docx_image_layouts(html, &docx).expect("复检应继续通过");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn p0_3_preserves_custom_header2_first_even_refs_and_writes_settings_display_bg_and_sectpr_order() {
+    let mut buf = Cursor::new(Vec::new());
+    let first_hdr = r#"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>首页专属页眉</w:t></w:r></w:p></w:hdr>"#;
+    let even_hdr = r#"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>偶数页页眉</w:t></w:r></w:p></w:hdr>"#;
+    let def_hdr2 = r#"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pBdr><w:bottom w:val="double"/></w:pBdr></w:pPr><w:r><w:t>原默认 header2 富样式</w:t></w:r></w:p></w:hdr>"#;
+    let ftr_literal_page = r#"<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>PAGE NOTES</w:t></w:r></w:p></w:ftr>"#;
+    let rels_xml = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+        r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#,
+        r#"<Relationship Id="rIdH1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>"#,
+        r#"<Relationship Id="rIdH2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>"#,
+        r#"<Relationship Id="rIdH3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header3.xml"/>"#,
+        r#"<Relationship Id="rIdF1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>"#,
+        r#"</Relationships>"#,
+    );
+    let doc_xml = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">"#,
+        r#"<w:body><w:p><w:r><w:t>正文</w:t></w:r></w:p>"#,
+        r#"<w:sectPr>"#,
+        r#"<w:headerReference w:type="first" r:id="rIdH1"/>"#,
+        r#"<w:headerReference w:type="default" r:id="rIdH2"/>"#,
+        r#"<w:headerReference w:type="even" r:id="rIdH3"/>"#,
+        r#"<w:footerReference w:type="default" r:id="rIdF1"/>"#,
+        r#"<w:pgSz w:w="11906" w:h="16838"/>"#,
+        r#"<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="851" w:footer="992" w:gutter="142"/>"#,
+        r#"<w:titlePg/>"#,
+        r#"</w:sectPr></w:body></w:document>"#,
+    );
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
+        for (name, content) in [
+            ("[Content_Types].xml", BLANK_CONTENT_TYPES_XML),
+            ("_rels/.rels", BLANK_ROOT_RELS_XML),
+            ("docProps/core.xml", BLANK_CORE_XML),
+            ("docProps/app.xml", BLANK_APP_XML),
+            ("word/_rels/document.xml.rels", rels_xml),
+            ("word/styles.xml", BLANK_STYLES_XML),
+            ("word/header1.xml", first_hdr),
+            ("word/header2.xml", def_hdr2),
+            ("word/header3.xml", even_hdr),
+            ("word/footer1.xml", ftr_literal_page),
+            ("word/document.xml", doc_xml),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let sample = buf.into_inner();
+    let dir = unique_test_dir("p0_3_sect");
+    let path = dir.join("sample.docx");
+    std::fs::write(&path, &sample).unwrap();
+
+    let opened = docx_to_edit_html(&path, &dir.join("work")).unwrap();
+    let orig_ps = opened.page_setup.clone().unwrap();
+    assert_eq!(
+        orig_ps.header_text.as_deref(),
+        Some("原默认 header2 富样式")
+    );
+    assert_eq!(orig_ps.footer_text.as_deref(), Some("PAGE NOTES"));
+    assert!(
+        !orig_ps.show_page_number,
+        "普通文本 PAGE 不得误判为 show_page_number"
+    );
+
+    // 1. 仅修改边距 + 页面底色：不得覆盖 word/header2.xml，也不得丢掉 first/even 引用和 gutter
+    let mut margin_ps = orig_ps.clone();
+    margin_ps.layout = None; // This test explicitly exercises the legacy single-section input migration.
+    margin_ps.margin_top_mm = 30.0;
+    margin_ps.page_color = Some("#E0F2FE".to_string());
+    let patched1 =
+        patch_docx_with_html_and_page_setup(&sample, &opened.html, None, Some(&margin_ps)).unwrap();
+    assert_eq!(read_zip_entry(&patched1, "word/header2.xml"), def_hdr2);
+    assert_eq!(read_zip_entry(&patched1, "word/header1.xml"), first_hdr);
+    assert_eq!(read_zip_entry(&patched1, "word/header3.xml"), even_hdr);
+    let p1_doc = read_zip_entry(&patched1, "word/document.xml");
+    assert!(p1_doc.contains(r#"<w:headerReference w:type="first" r:id="rIdH1"/>"#));
+    assert!(p1_doc.contains(r#"<w:headerReference w:type="even" r:id="rIdH3"/>"#));
+    assert!(p1_doc.contains(r#"w:header="851" w:footer="992" w:gutter="142""#));
+    assert!(p1_doc.contains("<w:titlePg/>"));
+    let hdr_pos = p1_doc.find("<w:headerReference").unwrap();
+    let pgsz_pos = p1_doc.find("<w:pgSz").unwrap();
+    assert!(
+        hdr_pos < pgsz_pos,
+        "CT_SectPr 中 headerReference 必须在 pgSz 之前"
+    );
+    assert!(read_zip_entry(&patched1, "word/settings.xml").contains("displayBackgroundShape"));
+    assert!(read_zip_entry(&patched1, "[Content_Types].xml").contains("/word/settings.xml"));
+
+    // 2. 修改页眉文本并清空 page_color：应仅写 word/header2.xml（不动 header1/header3），并清除 displayBackgroundShape
+    let mut hdr_ps = margin_ps.clone();
+    hdr_ps.header_text = Some("更新后的默认页眉".to_string());
+    hdr_ps.page_color = None;
+    let patched2 =
+        patch_docx_with_html_and_page_setup(&patched1, &opened.html, None, Some(&hdr_ps)).unwrap();
+    assert!(read_zip_entry(&patched2, "word/header2.xml").contains("更新后的默认页眉"));
+    assert_eq!(read_zip_entry(&patched2, "word/header1.xml"), first_hdr);
+    assert_eq!(read_zip_entry(&patched2, "word/header3.xml"), even_hdr);
+    assert!(!read_zip_entry(&patched2, "word/settings.xml").contains("displayBackgroundShape"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn heading_toggle_strips_stale_style_id_and_preserves_matching_style_id() {
+    let styles_xml = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:style w:type="paragraph" w:styleId="CustomH1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>"#,
+        r#"</w:styles>"#,
+    );
+    let doc_xml = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:body>"#,
+        r#"<w:p><w:pPr><w:pStyle w:val="CustomH1"/></w:pPr><w:r><w:t>原标题将变正文</w:t></w:r></w:p>"#,
+        r#"<w:p><w:pPr><w:pStyle w:val="CustomH1"/></w:pPr><w:r><w:t>保留同级标题样式</w:t></w:r></w:p>"#,
+        r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#,
+        r#"</w:body></w:document>"#,
+    );
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
+        for (name, content) in [
+            ("[Content_Types].xml", BLANK_CONTENT_TYPES_XML),
+            ("_rels/.rels", BLANK_ROOT_RELS_XML),
+            ("docProps/core.xml", BLANK_CORE_XML),
+            ("docProps/app.xml", BLANK_APP_XML),
+            ("word/_rels/document.xml.rels", BLANK_DOC_RELS_XML),
+            ("word/styles.xml", styles_xml),
+            ("word/document.xml", doc_xml),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let sample = buf.into_inner();
+    let dir = unique_test_dir("heading_toggle");
+    let path = dir.join("heading_toggle.docx");
+    std::fs::write(&path, &sample).unwrap();
+
+    let opened = docx_to_edit_html(&path, &dir.join("work")).unwrap();
+    // 第一段从 <h1> 切为 <p>（即便 DOM 仍带着 stale data-docx-style-id="CustomH1"）；第二段仅改文本保留 CustomH1
+    let edited_html = opened
+        .html
+        .replacen("<h1", "<p", 1)
+        .replacen("原标题将变正文</h1>", "已切为正文段落</p>", 1)
+        .replace("保留同级标题样式", "同级标题文案微调");
+    let patched = patch_docx_with_html(&sample, &edited_html, None).unwrap();
+    let patched_doc = read_zip_entry(&patched, "word/document.xml");
+    let first_p_end = patched_doc.find("</w:p>").unwrap();
+    let first_p = &patched_doc[..first_p_end];
+    let second_p = &patched_doc[first_p_end..];
+    assert!(first_p.contains("已切为正文段落"));
+    assert!(!first_p.contains("CustomH1"), "切回正文不得残留 CustomH1");
+    assert!(
+        second_p.contains(r#"<w:pStyle w:val="CustomH1"/>"#),
+        "同级标题编辑应保留 CustomH1"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn multi_para_callout_blockquote_and_negative_hanging_indent_roundtrip() {
+    let html = concat!(
+        r##"<div data-type="callout" data-border-color="#2563EB" data-bg-color="#EFF6FF"><p>提示第一段</p><p>提示第二段</p></div>"##,
+        r#"<blockquote><p>引用第一段</p><p>引用第二段</p></blockquote>"#,
+        r#"<p style="margin-left: 18pt; text-indent: -18pt">悬挂缩进段落</p>"#,
+    );
+    let docx = html_to_docx(html, None).expect("多段 callout/blockquote/hanging → docx");
+    let doc_xml = read_zip_entry(&docx, "word/document.xml");
+    assert!(
+        doc_xml.contains(r#"w:hanging="360""#),
+        "负首行缩进必须生成 w:hanging: {doc_xml}"
+    );
+
+    let dir = unique_test_dir("multi_callout_quote");
+    let path = dir.join("multi.docx");
+    std::fs::write(&path, &docx).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("work")).unwrap();
+    assert!(reopened.html.contains("提示第一段") && reopened.html.contains("提示第二段"));
+    assert!(reopened.html.contains("引用第一段") && reopened.html.contains("引用第二段"));
+    assert!(
+        reopened.html.contains("text-indent: -18pt"),
+        "悬挂缩进必须往返还原: {}",
+        reopened.html
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn omml_nested_left_right_operatorname_and_text_styles_roundtrip() {
+    let latex = r#"\left(\frac{a}{b} + \left[c\right]\right) + \operatorname{argmax}_{x} \mathbf{F}\text{ unit}"#;
+    let oxml = latex_to_omml(latex, false).unwrap();
+    assert!(oxml.contains("<m:d>"), "应生成 OMML 定界符 <m:d>: {oxml}");
+    assert!(oxml.contains("<m:func>"), "应生成 <m:func>: {oxml}");
+    assert!(
+        oxml.contains(r#"<m:sty m:val="b"/>"#),
+        "应保留 bold: {oxml}"
+    );
+    assert!(
+        oxml.contains(r#"<m:sty m:val="p"/>"#),
+        "应保留 plain: {oxml}"
+    );
+    let back = omml_to_latex(&oxml);
+    assert!(back.contains(r"\frac{"), "{back}");
+    assert!(back.contains(r"\operatorname{argmax}"), "{back}");
+    assert_eq!(
+        latex_to_omml(r"\binom{n}{k}", false).unwrap_err().code,
+        "DOCX_MATH_INPUT_UNSUPPORTED"
+    );
+    assert_eq!(
+        latex_to_omml(r"\frac{n}", false).unwrap_err().code,
+        "DOCX_MATH_INPUT_UNSUPPORTED"
+    );
+    let angled = latex_to_omml(r"\left\langle x\right\rangle", false).unwrap();
+    assert!(angled.contains(r#"<m:begChr m:val="⟨"/><m:endChr m:val="⟩"/>"#));
+    assert_eq!(
+        latex_to_omml(r"\left\unknown x\right)", false)
+            .unwrap_err()
+            .code,
+        "DOCX_MATH_INPUT_UNSUPPORTED"
+    );
+    let stacked_no_bar = r#"<m:oMath><m:f><m:fPr><m:type m:val="noBar"/></m:fPr><m:num><m:r><m:t>n</m:t></m:r></m:num><m:den><m:r><m:t>k</m:t></m:r></m:den></m:f></m:oMath>"#;
+    assert!(
+        super::math::render_omml_html(stacked_no_bar, false).contains(r#"data-math-readonly="1""#)
+    );
+}
+
+// covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+#[test]
+fn metrics_track_unrecovered_theme_color_and_patterned_shading() {
+    let doc_xml = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:body>"#,
+        r#"<w:p><w:r><w:rPr><w:color w:themeColor="accent5"/></w:rPr><w:t>默认主题色恢复</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:rPr><w:color w:themeColor="customUnknown"/></w:rPr><w:t>未映射主题色</w:t></w:r></w:p>"#,
+        r#"<w:tbl><w:tr><w:tc><w:tcPr><w:shd w:val="pct25" w:fill="FFFFFF"/></w:tcPr><w:p><w:r><w:t>网纹底纹</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#,
+        r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#,
+        r#"</w:body></w:document>"#,
+    );
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
+        for (name, content) in [
+            ("[Content_Types].xml", BLANK_CONTENT_TYPES_XML),
+            ("_rels/.rels", BLANK_ROOT_RELS_XML),
+            ("docProps/core.xml", BLANK_CORE_XML),
+            ("docProps/app.xml", BLANK_APP_XML),
+            ("word/_rels/document.xml.rels", BLANK_DOC_RELS_XML),
+            ("word/styles.xml", BLANK_STYLES_XML),
+            ("word/document.xml", doc_xml),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let sample = buf.into_inner();
+    let dir = unique_test_dir("unrecovered_metrics");
+    let path = dir.join("unrecovered.docx");
+    std::fs::write(&path, &sample).unwrap();
+    let opened = docx_to_edit_html(&path, &dir.join("work")).unwrap();
+    assert!(opened.html.contains("#A02B93"), "{}", opened.html);
+    assert_eq!(opened.style_report.color_recovery.detected_colored_runs, 2);
+    assert_eq!(opened.style_report.color_recovery.restored_runs, 1);
+    assert_eq!(opened.style_report.color_recovery.unrecovered_runs, 1);
+    assert_eq!(
+        opened.style_report.cell_shading_recovery.unrecovered_cells,
+        1
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+#[test]
+fn layout_metadata_tracks_sections_inheritance_and_local_patch_without_rewriting_other_sections() {
+    let base = build_blank_docx_bytes().unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(&base)).unwrap();
+    let xml = concat!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>"#,
+        r#"<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="layoutH"/><w:headerReference w:type="first" r:id="layoutFirst"/><w:headerReference w:type="even" r:id="layoutEven"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:titlePg/><w:pgNumType w:start="3"/></w:sectPr></w:pPr><w:r><w:t>第一节</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t>第二节</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="13000" w:h="9000" w:orient="landscape"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/><w:type w:val="oddPage"/></w:sectPr></w:body></w:document>"#
+    );
+    let mut out = Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut out);
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).unwrap();
+            let name = entry.name().to_string();
+            let mut content = Vec::new();
+            entry.read_to_end(&mut content).unwrap();
+            if name == "word/document.xml" {
+                content = xml.as_bytes().to_vec()
+            };
+            if name == "word/_rels/document.xml.rels" {
+                content=String::from_utf8(content).unwrap().replace("</Relationships>",r#"<Relationship Id="layoutH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="layout-h.xml"/><Relationship Id="layoutFirst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="layout-first.xml"/><Relationship Id="layoutEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="layout-even.xml"/></Relationships>"#).into_bytes();
+            }
+            writer.start_file(name, FileOptions::default()).unwrap();
+            writer.write_all(&content).unwrap();
+        }
+        for (name, text) in [
+            ("word/layout-h.xml", "默认页眉"),
+            ("word/layout-first.xml", ""),
+            ("word/layout-even.xml", "偶数页眉"),
+        ] {
+            writer.start_file(name, FileOptions::default()).unwrap();
+            writer.write_all(format!(r#"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:hdr>"#).as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+    let bytes = out.into_inner();
+    let dir = unique_test_dir("layout_sections");
+    let path = dir.join("sample.docx");
+    std::fs::write(&path, &bytes).unwrap();
+    let opened = docx_to_edit_html(&path, &dir.join("media")).unwrap();
+    let ps = opened.page_setup.unwrap();
+    let layout = ps.layout.as_ref().unwrap();
+    assert_eq!(
+        layout.sections[0].headers.default.as_ref().unwrap().text,
+        "默认页眉"
+    );
+    assert_eq!(
+        layout.sections[1].headers.default,
+        layout.sections[0].headers.default
+    );
+    assert_eq!(layout.sections[1].headers.first.as_ref().unwrap().text, "");
+    assert_eq!(
+        layout.sections[1].headers.even.as_ref().unwrap().text,
+        "偶数页眉"
+    );
+    assert_eq!(layout.schema_version, 1);
+    assert_eq!(layout.sections.len(), 2);
+    assert_eq!(layout.sections[0].end_index, Some(0));
+    assert_eq!(layout.sections[1].start_index, 1);
+    assert!(layout.sections[0].title_page);
+    assert_eq!(layout.sections[0].page_number_start, Some(3));
+    assert_eq!(layout.sections[1].start_type, "oddPage");
+    assert_eq!(layout.sections[1].page_width, 13000);
+    assert!(opened.html.contains("data-layout-section=\"section-0\""));
+    assert!(opened.html.contains("data-layout-section=\"section-1\""));
+    assert_eq!(
+        patch_docx_with_html_and_page_setup(&bytes, &opened.html, None, Some(&ps)).unwrap(),
+        bytes,
+        "no-op preserves all bytes"
+    );
+    // Global color must not run the retired document-wide geometry rewrite over a custom section.
+    let mut colored = ps.clone();
+    colored.page_color = Some("#F8FAFC".into());
+    let colored_bytes =
+        patch_docx_with_html_and_page_setup(&bytes, &opened.html, None, Some(&colored)).unwrap();
+    assert_eq!(
+        super::body::split_document_body(&read_zip_entry(&colored_bytes, "word/document.xml"))
+            .unwrap()
+            .2,
+        super::body::split_document_body(xml).unwrap().2
+    );
+    assert_eq!(
+        super::read_page_setup(&colored_bytes)
+            .unwrap()
+            .layout
+            .unwrap()
+            .sections,
+        layout.sections
+    );
+    let mut linked = ps.clone();
+    for section in &mut linked.layout.as_mut().unwrap().sections {
+        section.headers.default.as_mut().unwrap().text = "共同页眉".into();
+    }
+    let shared =
+        patch_docx_with_html_and_page_setup(&bytes, &opened.html, None, Some(&linked)).unwrap();
+    let shared_meta = super::read_page_setup(&shared).unwrap().layout.unwrap();
+    assert_eq!(
+        shared_meta.sections[0].headers.default,
+        shared_meta.sections[1].headers.default
+    );
+    assert_eq!(
+        shared_meta.sections[1]
+            .headers
+            .default
+            .as_ref()
+            .unwrap()
+            .text,
+        "共同页眉"
+    );
+    assert_eq!(
+        read_zip_entry(&shared, "word/document.xml")
+            .matches(r#"<w:headerReference w:type="default""#)
+            .count(),
+        1,
+        "inherited reference must remain inherited"
+    );
+    let mut local = ps.clone();
+    local.layout.as_mut().unwrap().sections[0]
+        .headers
+        .default
+        .as_mut()
+        .unwrap()
+        .text = "仅第一节".into();
+    let local_bytes =
+        patch_docx_with_html_and_page_setup(&bytes, &opened.html, None, Some(&local)).unwrap();
+    let local_layout = super::read_page_setup(&local_bytes)
+        .unwrap()
+        .layout
+        .unwrap();
+    assert_eq!(
+        local_layout.sections[0]
+            .headers
+            .default
+            .as_ref()
+            .unwrap()
+            .text,
+        "仅第一节"
+    );
+    assert_eq!(
+        local_layout.sections[1].headers.default,
+        layout.sections[1].headers.default
+    );
+    let mut edited = ps.clone();
+    edited.layout.as_mut().unwrap().sections[1]
+        .settings
+        .margin_top_mm = 32.0;
+    edited.layout.as_mut().unwrap().sections[1]
+        .headers
+        .default
+        .as_mut()
+        .unwrap()
+        .text = "第二节页眉".into();
+    edited.layout.as_mut().unwrap().even_and_odd_headers = true;
+    let changed =
+        patch_docx_with_html_and_page_setup(&bytes, &opened.html, None, Some(&edited)).unwrap();
+    let parsed = super::read_page_setup(&changed).unwrap();
+    let parsed_layout = parsed.layout.unwrap();
+    assert!(parsed_layout.even_and_odd_headers);
+    let parts = parsed_layout.sections;
+    assert_eq!(parts[0], layout.sections[0]);
+    assert_eq!(
+        parts[1].headers.default.as_ref().unwrap().text,
+        "第二节页眉"
+    );
+    assert_eq!(
+        read_zip_entry(&changed, "word/layout-h.xml"),
+        read_zip_entry(&bytes, "word/layout-h.xml")
+    );
+    assert_eq!(parts[1].settings.margin_top_mm, 32.0);
+    assert_eq!(parts[1].page_width, 13000);
+    assert_eq!(parts[1].page_height, 9000);
+    assert_eq!(
+        read_zip_entry(&changed, "word/styles.xml"),
+        read_zip_entry(&bytes, "word/styles.xml")
+    );
+    // Insertion rebases source provenance and section ranges for the next save without changing blockId.
+    let inserted = format!("<p data-block-id=\"new-block\">插入段落</p>{}", opened.html);
+    let first_save =
+        patch_docx_with_html_and_page_setup(&bytes, &inserted, None, Some(&ps)).unwrap();
+    let canonical = super::read_page_setup(&first_save).unwrap();
+    assert_eq!(
+        canonical.layout.as_ref().unwrap().sections[0].end_index,
+        Some(1)
+    );
+    assert_eq!(
+        super::saved_source_anchors(&inserted).get("new-block"),
+        Some(&0)
+    );
+    let rebased = inserted
+        .replace("data-docx-index=\"1\"", "data-docx-index=\"2\"")
+        .replace("data-docx-index=\"0\"", "data-docx-index=\"1\"")
+        .replace("第二节", "第二节再次编辑");
+    let second_save =
+        patch_docx_with_html_and_page_setup(&first_save, &rebased, None, Some(&canonical)).unwrap();
+    let second_xml = read_zip_entry(&second_save, "word/document.xml");
+    assert!(second_xml.contains("第一节"));
+    assert!(second_xml.contains("第二节再次编辑"));
+    assert!(second_xml.contains("插入段落"));
+    let mut unknown = ps.clone();
+    unknown.layout.as_mut().unwrap().schema_version = 99;
+    assert!(
+        patch_docx_with_html_and_page_setup(&bytes, &opened.html, None, Some(&unknown)).is_err()
+    );
+    assert!(
+        patch_docx_with_html_and_page_setup(&bytes, "<p>删除分节边界</p>", None, Some(&ps))
+            .is_err()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn page_break_characters_are_inline_semantics_and_survive_text_edits() {
+    let html = r#"<p data-block-id="cover">封面<br data-docx-page-break="1"/>正文</p>"#;
+    let bytes = html_to_docx(html, None).unwrap();
+    assert!(read_zip_entry(&bytes, "word/document.xml").contains(r#"<w:br w:type="page"/>"#));
+    let dir = unique_test_dir("inline_page_break");
+    let path = dir.join("sample.docx");
+    std::fs::write(&path, &bytes).unwrap();
+    let opened = docx_to_edit_html(&path, &dir.join("media")).unwrap();
+    assert!(opened.html.contains(r#"<br data-docx-page-break="1" />"#));
+    assert!(!opened.html.contains("<hr"));
+    let changed = patch_docx_with_html_and_page_setup(
+        &bytes,
+        &opened.html.replace("正文", "已改正文"),
+        None,
+        opened.page_setup.as_ref(),
+    )
+    .unwrap();
+    let xml = read_zip_entry(&changed, "word/document.xml");
+    assert!(xml.contains("已改正文"));
+    assert!(xml.contains(r#"<w:br w:type="page"/>"#));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn toggling_page_field_does_not_regenerate_footer_or_unrelated_section_properties() {
+    let source = build_complex_test_docx();
+    let mut archive = ZipArchive::new(Cursor::new(source)).unwrap();
+    let footer = concat!(
+        r#"<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>第 </w:t></w:r>"#,
+        r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>"#,
+        r#"<w:r><w:t> 页 / 共 </w:t></w:r><w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>3</w:t></w:r></w:fldSimple>"#,
+        r#"<w:r><w:t> 页</w:t></w:r></w:p></w:ftr>"#
+    );
+    let mut out = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut out);
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).unwrap();
+            let name = entry.name().to_string();
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            if name == "word/footer1.xml" {
+                bytes = footer.as_bytes().to_vec();
+            }
+            if name == "word/_rels/document.xml.rels" {
+                bytes = String::from_utf8(bytes).unwrap().replace("</Relationships>", concat!(
+                    r#"<Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>"#,
+                    "</Relationships>"
+                )).into_bytes();
+            }
+            zip.start_file(name, FileOptions::default()).unwrap();
+            zip.write_all(&bytes).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let bytes = out.into_inner();
+    let dir = unique_test_dir("local_page_field");
+    let path = dir.join("sample.docx");
+    std::fs::write(&path, &bytes).unwrap();
+    let opened = docx_to_edit_html(&path, &dir.join("media")).unwrap();
+    let mut setup = opened.page_setup.unwrap();
+    let part = setup.layout.as_mut().unwrap().sections[0]
+        .footers
+        .default
+        .as_mut()
+        .unwrap();
+    assert!(part.page_number);
+    part.page_number = false;
+    let saved =
+        patch_docx_with_html_and_page_setup(&bytes, &opened.html, None, Some(&setup)).unwrap();
+    let reopened = super::read_page_setup(&saved).unwrap();
+    let part = reopened
+        .layout
+        .unwrap()
+        .sections
+        .remove(0)
+        .footers
+        .default
+        .unwrap();
+    assert!(!part.page_number);
+    assert_eq!(
+        read_zip_entry(&saved, &part.part),
+        footer.replace(
+            r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>"#,
+            ""
+        )
+    );
+    let original_xml = read_zip_entry(&bytes, "word/document.xml");
+    let saved_xml = read_zip_entry(&saved, "word/document.xml");
+    let original_props = super::body::split_document_body(&original_xml).unwrap().2;
+    let saved_props = super::body::split_document_body(&saved_xml).unwrap().2;
+    let without_footer = |xml: &str| {
+        let pos = xml.find("<w:footerReference").unwrap();
+        let end = xml[pos..].find("/>").unwrap() + pos + 2;
+        format!("{}{}", &xml[..pos], &xml[end..])
+    };
+    assert_eq!(
+        without_footer(&saved_props),
+        without_footer(&original_props)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

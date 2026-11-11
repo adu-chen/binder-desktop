@@ -26,6 +26,7 @@ async function callCommand<T>(command: string, params: Record<string, unknown>):
 }
 
 export interface PageSetupMeta {
+  layout?: import("../documentLayout/semantics").DocumentLayoutMetadata;
   paperSize: string;
   orientation: string;
   marginTopMm: number;
@@ -37,7 +38,12 @@ export interface PageSetupMeta {
   headerText?: string | null;
   footerText?: string | null;
   showPageNumber: boolean;
+  showHeaderPageNumber?: boolean;
   watermark?: string | null;
+  titlePage?: boolean;
+  evenAndOddHeaders?: boolean;
+  pageNumberStart?: number | null;
+  pageNumberFormat?: string;
 }
 
 export interface DocxDraftResult {
@@ -349,15 +355,16 @@ export async function restoreDocxEditMedia(
   relPath: string,
   snapshotHtml: string,
   snapshotBaseline: number | string | null = null,
-): Promise<{ html: string; baseline: number | string | null }> {
+): Promise<{ html: string; baseline: number | string | null; pageSetup?: PageSetupMeta | null }> {
   const canonical = restoreMediaSrc(snapshotHtml);
-  const res = await callCommand<{ baseline: number | string; media_base: string }>(
+  const res = await callCommand<{ baseline: number | string; media_base: string; page_setup?: PageSetupMeta | null }>(
     "doc.restore_edit_media",
     { relPath, html: canonical, baseline: snapshotBaseline },
   );
   registerDocumentMediaBase(relPath, res.media_base, res.baseline);
   return {
     html: rewriteMediaSrc(canonical, res.media_base),
+    pageSetup: res.page_setup,
     baseline: res.baseline,
   };
 }
@@ -405,7 +412,7 @@ export async function saveDocxFromEdit(
   baseline: number | string | null,
   override = false,
   pageSetup: PageSetupMeta | null = null,
-): Promise<number | string> {
+): Promise<{baseline: number | string; pageSetup?: PageSetupMeta; sourceAnchors?: Record<string,number>; revisionBlocks?: Record<string,string>}> {
   const params: Record<string, unknown> = {
     relPath,
     html,
@@ -413,9 +420,9 @@ export async function saveDocxFromEdit(
     override,
   };
   if (pageSetup) params.pageSetup = pageSetup;
-  const res = await callCommand<{ baseline: number | string; media_base?: string }>("doc.save_from_edit", params);
+  const res = await callCommand<{ baseline: number | string; media_base?: string; page_setup?: PageSetupMeta; source_anchors?: Record<string,number>; revision_blocks?: Record<string,string> }>("doc.save_from_edit", params);
   if (res.media_base) registerDocumentMediaBase(relPath, res.media_base, res.baseline);
-  return res.baseline;
+  return { baseline: res.baseline, pageSetup: res.page_setup, sourceAnchors: res.source_anchors, revisionBlocks: res.revision_blocks };
 }
 
 /**

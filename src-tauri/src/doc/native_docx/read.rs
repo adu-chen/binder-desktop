@@ -1,0 +1,321 @@
+//! DOC-CONVERT · 受限 ZIP 读取、编辑 HTML 与恢复报告编排。
+//! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
+
+use super::body::{
+    assemble_top_blocks_html, detect_protected_kind, protected_kind_label, split_document_body,
+    OpenMetrics, RawBodyElement, RenderedTopBlock,
+};
+use super::math::render_omml_html;
+use super::read_paragraphs::render_paragraph_top_block;
+use super::read_runs::extract_plain_text_from_w_t;
+use super::read_tables::{protected_table_kind, render_table_top_block};
+use super::sdt::{try_render_cover_page_sdt, try_render_toc_sdt};
+use super::sections::extract_page_setup;
+use super::styles::{
+    parse_numbering_xml, parse_rels_xml, parse_styles_xml_with_theme, parse_theme_xml,
+    DocxPackageContext,
+};
+use super::xml::escape_html_text;
+use super::{convert_fail, PageSetupMeta};
+use crate::doc::block_backfill;
+use crate::doc::docx_cell_shading::CellShadingRecovery;
+use crate::doc::docx_color::ColorRecovery;
+use crate::doc::edit_chain::EditHtml;
+use crate::doc::image_media;
+use crate::doc::image_media::ImageRecovery;
+use crate::doc::style_subset;
+use crate::ipc::IpcError;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+pub(super) fn is_safe_media_entry_name(rel_media: &str) -> bool {
+    !rel_media.is_empty()
+        && !rel_media.contains('\\')
+        && !rel_media.contains('\0')
+        && Path::new(rel_media)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-020
+ * type: RB
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=docxArchiveBytesAndOptionalMediaDirectory | out=editHtmlPackageContextOriginalSlicesAndOpenMetrics | consumer=docx_to_edit_html
+ */
+pub(super) fn parse_docx_bytes_to_raw_html_and_context(
+    source_docx: &[u8],
+    work_dir: Option<&Path>,
+) -> Result<
+    (
+        String,
+        DocxPackageContext,
+        Vec<RawBodyElement>,
+        OpenMetrics,
+        PageSetupMeta,
+        String,
+    ),
+    IpcError,
+> {
+    let mut archive = image_media::open_bounded_zip_archive(source_docx, "DOC_CONVERT_FAILED")?;
+    let mut total_bytes = 0u64;
+
+    let mut document_xml = String::new();
+    let mut styles_xml = String::new();
+    let mut theme_xml = String::new();
+    let mut numbering_xml = String::new();
+    let mut rels_xml = String::new();
+    let mut parts_xml: BTreeMap<String, String> = BTreeMap::new();
+    let mut detected_resources = 0usize;
+
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| convert_fail(format!("读取 docx 条目失败: {e}")))?;
+        let name = entry.name().to_string();
+        if name == "word/document.xml" {
+            let bytes = image_media::read_bounded_zip_file_bytes(
+                &mut entry,
+                &name,
+                &mut total_bytes,
+                "DOC_CONVERT_FAILED",
+            )?;
+            document_xml = String::from_utf8(bytes)
+                .map_err(|e| convert_fail(format!("word/document.xml UTF-8 无效: {e}")))?;
+        } else if name == "word/styles.xml" {
+            let bytes = image_media::read_bounded_zip_file_bytes(
+                &mut entry,
+                &name,
+                &mut total_bytes,
+                "DOC_CONVERT_FAILED",
+            )?;
+            if let Ok(s) = String::from_utf8(bytes) {
+                styles_xml = s;
+            }
+        } else if name == "word/theme/theme1.xml" {
+            let bytes = image_media::read_bounded_zip_file_bytes(
+                &mut entry,
+                &name,
+                &mut total_bytes,
+                "DOC_CONVERT_FAILED",
+            )?;
+            if let Ok(s) = String::from_utf8(bytes) {
+                theme_xml = s;
+            }
+        } else if name == "word/numbering.xml" {
+            let bytes = image_media::read_bounded_zip_file_bytes(
+                &mut entry,
+                &name,
+                &mut total_bytes,
+                "DOC_CONVERT_FAILED",
+            )?;
+            if let Ok(s) = String::from_utf8(bytes) {
+                numbering_xml = s;
+            }
+        } else if name == "word/_rels/document.xml.rels" {
+            let bytes = image_media::read_bounded_zip_file_bytes(
+                &mut entry,
+                &name,
+                &mut total_bytes,
+                "DOC_CONVERT_FAILED",
+            )?;
+            if let Ok(s) = String::from_utf8(bytes) {
+                rels_xml = s;
+            }
+        } else if name.starts_with("word/")
+            && !name.starts_with("word/media/")
+            && name.ends_with(".xml")
+        {
+            let bytes = image_media::read_bounded_zip_file_bytes(
+                &mut entry,
+                &name,
+                &mut total_bytes,
+                "DOC_CONVERT_FAILED",
+            )?;
+            if let Ok(s) = String::from_utf8(bytes) {
+                parts_xml.insert(name, s);
+            }
+        } else if name.starts_with("word/media/") && !name.ends_with('/') {
+            let rel_media = name.trim_start_matches("word/");
+            if !is_safe_media_entry_name(rel_media) {
+                return Err(convert_fail(format!("非法 docx 媒体条目路径: {name}")));
+            }
+            detected_resources += 1;
+            let media_bytes = image_media::read_bounded_zip_file_bytes(
+                &mut entry,
+                &name,
+                &mut total_bytes,
+                "DOC_CONVERT_FAILED",
+            )?;
+            if let Some(dir) = work_dir {
+                let dest = dir.join(rel_media);
+                if let Some(parent) = dest.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| convert_fail(format!("创建媒体目录失败: {e}")))?;
+                }
+                std::fs::write(&dest, &media_bytes)
+                    .map_err(|e| convert_fail(format!("写入媒体资源 {name} 失败: {e}")))?;
+            }
+        }
+    }
+
+    if document_xml.is_empty() {
+        return Err(convert_fail("docx 缺少 word/document.xml"));
+    }
+
+    let theme = parse_theme_xml(&theme_xml);
+    let styles = parse_styles_xml_with_theme(&styles_xml, &theme);
+    let (numbering_kind, default_bullet_num_id, default_ordered_num_id, numbering_presentation) =
+        parse_numbering_xml(&numbering_xml);
+    let relationships = parse_rels_xml(&rels_xml);
+    let default_paragraph_style =
+        super::styles::default_paragraph_style(&styles_xml, &theme, &styles);
+    let ctx = DocxPackageContext {
+        default_paragraph_style,
+        theme,
+        styles,
+        numbering_kind,
+        numbering_presentation,
+        default_bullet_num_id,
+        default_ordered_num_id,
+        relationships,
+    };
+
+    let (_prefix, elements, sect_pr_xml, _suffix) = split_document_body(&document_xml)?;
+    let mut page_setup = extract_page_setup(&document_xml, &sect_pr_xml, &ctx, &parts_xml);
+    let mut metrics = OpenMetrics {
+        color: ColorRecovery::default(),
+        cell_shading: CellShadingRecovery::default(),
+        detected_images: 0,
+        restored_images: 0,
+        detected_sized_images: 0,
+        restored_sized_images: 0,
+        detected_resources,
+    };
+
+    let mut rendered_blocks = Vec::with_capacity(elements.len());
+    for elem in &elements {
+        match elem.name.as_str() {
+            "w:p" => {
+                rendered_blocks.push(render_paragraph_top_block(
+                    elem.docx_index,
+                    &elem.raw_xml,
+                    &ctx,
+                    &mut metrics,
+                ));
+            }
+            "w:tbl" => {
+                let mut table =
+                    render_table_top_block(elem.docx_index, &elem.raw_xml, &ctx, &mut metrics);
+                if let Some(kind) = protected_table_kind(&elem.raw_xml) {
+                    table = table.replacen(
+                        "<table ",
+                        &format!(
+                            r#"<table data-docx-protected="1" data-docx-protected-kind="{kind}" data-docx-text-layout="locked" "#
+                        ),
+                        1,
+                    );
+                }
+                rendered_blocks.push(RenderedTopBlock::Normal(table));
+            }
+            "w:sdt" => {
+                if let Some(cover_html) =
+                    try_render_cover_page_sdt(elem.docx_index, &elem.raw_xml, &ctx, &mut metrics)
+                {
+                    rendered_blocks.push(RenderedTopBlock::Normal(cover_html));
+                } else if let Some(toc_html) = try_render_toc_sdt(elem.docx_index, &elem.raw_xml) {
+                    rendered_blocks.push(RenderedTopBlock::Normal(toc_html));
+                } else {
+                    let kind = detect_protected_kind("w:sdt", &elem.raw_xml).unwrap_or("sdt");
+                    let fallback_text = extract_plain_text_from_w_t(&elem.raw_xml);
+                    let display = if fallback_text.trim().is_empty() {
+                        protected_kind_label(kind).to_string()
+                    } else {
+                        escape_html_text(&fallback_text)
+                    };
+                    rendered_blocks.push(RenderedTopBlock::Normal(format!(
+                        r#"<p data-docx-index="{}" data-docx-protected="1" data-docx-protected-kind="{kind}" data-docx-text-layout="locked">{display}</p>"#,
+                        elem.docx_index
+                    )));
+                }
+            }
+            "m:oMathPara" | "m:oMath" => {
+                let math = render_omml_html(&elem.raw_xml, elem.name == "m:oMathPara");
+                rendered_blocks.push(RenderedTopBlock::Normal(format!(
+                    r#"<p data-docx-index="{}">{math}</p>"#,
+                    elem.docx_index,
+                )));
+            }
+            _ => {
+                let kind = detect_protected_kind(&elem.name, &elem.raw_xml).unwrap_or("sdt");
+                let fallback_text = extract_plain_text_from_w_t(&elem.raw_xml);
+                let display = if fallback_text.trim().is_empty() {
+                    protected_kind_label(kind).to_string()
+                } else {
+                    escape_html_text(&fallback_text)
+                };
+                rendered_blocks.push(RenderedTopBlock::Normal(format!(
+                    r#"<p data-docx-index="{}" data-docx-protected="1" data-docx-protected-kind="{kind}" data-docx-text-layout="locked">{display}</p>"#,
+                    elem.docx_index
+                )));
+            }
+        }
+    }
+
+    metrics.color.unrecovered_runs = metrics
+        .color
+        .detected_colored_runs
+        .saturating_sub(metrics.color.restored_runs);
+    metrics.cell_shading.unrecovered_cells = metrics
+        .cell_shading
+        .detected_shaded_cells
+        .saturating_sub(metrics.cell_shading.restored_cells);
+    let layout =
+        super::layout::extract_layout(&document_xml, &elements, &sect_pr_xml, &ctx, &parts_xml);
+    let raw_html = super::layout::annotate_html(assemble_top_blocks_html(rendered_blocks), &layout);
+    page_setup.layout = Some(layout);
+    Ok((raw_html, ctx, elements, metrics, page_setup, sect_pr_xml))
+}
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-193, BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-193
+ * type:     RB
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-002, BR-DOC-DATA-003
+ * boundary: in=docxFilePathAndWorkdir | out=editableHtmlWithStylesAndMetrics | consumer=edit_chain::docx_to_edit_html
+ */
+/// 原生打开侧：解析 `.docx` 并生成编辑器 HTML、页面设置与样式恢复报告（零 Pandoc 进程）。
+pub fn docx_to_edit_html(docx_path: &Path, work_dir: &Path) -> Result<EditHtml, IpcError> {
+    std::fs::create_dir_all(work_dir).map_err(|e| convert_fail(e.to_string()))?;
+    let source_docx = std::fs::read(docx_path).map_err(|e| convert_fail(e.to_string()))?;
+    let (raw_html, _ctx, _elements, metrics, page_setup, _sect_pr_xml) =
+        parse_docx_bytes_to_raw_html_and_context(&source_docx, Some(work_dir))?;
+
+    let html = block_backfill::inject_missing_data_block_ids(&raw_html);
+    let image_recovery = image_media::inspect_recovery(&source_docx, &html, work_dir)
+        .unwrap_or_else(|_| ImageRecovery {
+            detected_images: metrics.detected_images,
+            restored_images: metrics.restored_images,
+            unrecovered_images: metrics
+                .detected_images
+                .saturating_sub(metrics.restored_images),
+            detected_resources: metrics.detected_resources,
+            restored_resources: metrics.restored_images,
+            detected_sized_images: metrics.detected_sized_images,
+            restored_sized_images: metrics.restored_sized_images,
+            unrecovered_sized_images: metrics
+                .detected_sized_images
+                .saturating_sub(metrics.restored_sized_images),
+            missing_resources: Vec::new(),
+        });
+    let style_report =
+        style_subset::inspect_html(&html, metrics.color, metrics.cell_shading, image_recovery);
+    Ok(EditHtml {
+        html,
+        style_report,
+        page_setup: Some(page_setup),
+    })
+}

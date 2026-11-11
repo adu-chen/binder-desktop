@@ -1,0 +1,198 @@
+import { measureBlocks } from "../../packages/genoffice/docs-renderer/pagination-measure";
+import { assignSections } from "../../packages/genoffice/docs-renderer/pagination-sections";
+import { planDocumentPages } from "./engine";
+import type { Block } from "../../packages/genoffice/docx-engine/src/types";
+import type {
+  ParsedDoc,
+  SectionInfo,
+  HfPartInfo,
+} from "../../packages/genoffice/docx-engine/src/types";
+import type {
+  DocumentLayoutMetadata,
+  HeaderFooterContent,
+  HeaderFooterVariants,
+} from "./semantics";
+export function previewMetadata(
+  parsed: ParsedDoc,
+  sections: SectionInfo[],
+  watermarks: ReadonlyMap<string, string> = new Map(),
+): DocumentLayoutMetadata {
+  const resolve = (
+    rid: string | undefined,
+    previous: HeaderFooterContent | null,
+    fallback?: HfPartInfo | null,
+  ): HeaderFooterContent | null => {
+    const part = rid ? parsed.hfParts?.[rid] : fallback;
+    return rid || fallback
+      ? {
+          part: rid ?? "default",
+          text: part?.text ?? "",
+          pageNumber: part?.hasPageNumber ?? false,
+          watermark: rid ? watermarks.get(rid) ?? null : null,
+        }
+      : previous;
+  };
+  let headers: HeaderFooterVariants = {
+      default: null,
+      first: null,
+      even: null,
+    },
+    footers = { ...headers };
+  return {
+    schemaVersion: 1,
+    evenAndOddHeaders: parsed.evenAndOddHeaders ?? false,
+    sections: sections.map((s, i) => {
+      const p = s.settings,
+        mm = (n: number) => (n / 1440) * 25.4;
+      headers = {
+        default: resolve(
+          s.headerRefs.default,
+          headers.default,
+          i === 0 && parsed.headerText
+            ? {
+                text: parsed.headerText,
+                hasPageNumber: parsed.headerHasPageNumber ?? false,
+                paras: parsed.headerParas ?? [],
+              }
+            : null,
+        ),
+        first: resolve(
+          s.headerRefs.first,
+          headers.first,
+          i === 0 ? parsed.headerFirst : null,
+        ),
+        even: resolve(
+          s.headerRefs.even,
+          headers.even,
+          i === 0 ? parsed.headerEven : null,
+        ),
+      };
+      footers = {
+        default: resolve(
+          s.footerRefs.default,
+          footers.default,
+          i === 0 && parsed.footerText
+            ? {
+                text: parsed.footerText,
+                hasPageNumber: parsed.footerHasPageNumber ?? false,
+                paras: parsed.footerParas ?? [],
+              }
+            : null,
+        ),
+        first: resolve(
+          s.footerRefs.first,
+          footers.first,
+          i === 0 ? parsed.footerFirst : null,
+        ),
+        even: resolve(
+          s.footerRefs.even,
+          footers.even,
+          i === 0 ? parsed.footerEven : null,
+        ),
+      };
+      return {
+        id: `section-${i}`,
+        startIndex: s.firstBlockIndex,
+        endIndex: i === sections.length - 1 ? null : s.lastBlockIndex,
+        pageWidth: p.pageWidth,
+        pageHeight: p.pageHeight,
+        columnGap: p.colSpace ?? 720,
+        headerDistance: p.headerDist ?? 720,
+        footerDistance: p.footerDist ?? 720,
+        titlePage: s.titlePg,
+        startType: s.startType,
+        pageNumberStart: s.pageNumberStart ?? null,
+        pageNumberFormat: s.pageNumberFmt ?? "decimal",
+        headers: { ...headers },
+        footers: { ...footers },
+        settings: {
+          paperSize: "A4",
+          orientation: p.orientation,
+          marginTopMm: mm(p.marginTop),
+          marginRightMm: mm(p.marginRight),
+          marginBottomMm: mm(p.marginBottom),
+          marginLeftMm: mm(p.marginLeft),
+          columns: p.columns,
+        },
+      };
+    }),
+  };
+}
+
+/**
+ * @GOV
+ * codes: BR-PRV-DATA-002-RB-PRV-PRV-VIEW-031
+ * type: RB
+ * chain: PRV-VIEW
+ * rules: BR-PRV-DATA-002
+ * boundary: in=parsedDocxSectionsAndUnscaledRenderedBlocks | out=sharedPageFramesAndSourceFragments | delegate=planMeasuredPages
+ */
+export function measurePreviewPages(
+  doc: {
+    parsed: ParsedDoc;
+    metadata: DocumentLayoutMetadata;
+    sections: SectionInfo[];
+  },
+  renderedBlocks: Block[],
+  el: HTMLElement,
+  version: string,
+  renderPageObject: (
+    part: HeaderFooterContent,
+    kind: "header" | "footer",
+    number: string,
+    total: number,
+  ) => string,
+  onPlanning?: () => void,
+) {
+  const origin = el.getBoundingClientRect().top;
+  const measured = measureBlocks(el, origin, 1);
+  if (
+    !measured.blocks.length &&
+    renderedBlocks.some((b) => b.runs?.some((r) => r.text?.trim()))
+  )
+    throw new Error("DOC_LAYOUT_MEASUREMENT_EMPTY: 未取得正文行盒");
+  assignSections(measured.blocks, doc.sections);
+
+  measured.blocks.forEach((b) => {
+    const block = renderedBlocks.find(
+      (v, i) => (v.docxIndex ?? i) === b.docxIndex,
+    );
+    if (block?.fieldDisplay?.kind === "pageBreak") {
+      b.breakAfter = true;
+      b.breakForce = true;
+    }
+  });
+  const layout = planDocumentPages(
+    measured.blocks,
+    measured.totalHeight,
+    version,
+    doc.metadata,
+    renderPageObject,
+    (docxIdx) => {
+      const match = renderedBlocks.find(
+        (b, vi) => (b.docxIndex ?? vi) === docxIdx,
+      );
+      if (!match) return undefined;
+      const styleDisp = match.styleId
+        ? doc.parsed.styles.get(match.styleId)?.display
+        : undefined;
+      const fmt = match.format;
+      return {
+        keepNext: fmt?.keepNext ?? styleDisp?.keepNext,
+        keepLines: fmt?.keepLines ?? styleDisp?.keepLines,
+        breakBefore: fmt?.pageBreakBefore ?? styleDisp?.pageBreakBefore,
+        ...(fmt?.widowControl === false
+          ? { widowControl: false as const }
+          : {}),
+      };
+    },
+    onPlanning,
+  );
+  return {
+    frames: layout.pages,
+    totalPages: layout.slices.length,
+    sourceBlocks: measured.blocks
+      .filter((b): b is typeof b & { el: HTMLElement } => Boolean(b.el))
+      .map((b) => ({ top: b.top, height: b.height, el: b.el })),
+  };
+}

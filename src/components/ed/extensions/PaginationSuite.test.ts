@@ -3,6 +3,7 @@ import { Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import {
   computePageBreaks,
+  lineFragmentHeights,
   gapHeightBeforePosition,
   isPaginationSettledTransaction,
   isNaturalLineReset,
@@ -25,7 +26,7 @@ import {
 import {
   createPaginationFlowPlanner,
   type RenderedFlowBlock,
-} from "./paginationFlow";
+} from "../../../documentLayout/editorAdapter";
 import {
   computeClientViewportRect,
   computeClampedViewportScrollTop,
@@ -421,8 +422,9 @@ describe("Pagination · natural paragraph line boundary", () => {
     const schema = new Schema({
       nodes: {
         doc: { content: "paragraph+" },
-        paragraph: { content: "(text | hardBreak)*" },
-        hardBreak: { group: "inline", inline: true },
+        paragraph: { content: "(text | hardBreak | math)*" },
+        math: { inline: true, atom: true, attrs: { display: { default: "inline" } } },
+        hardBreak: { group: "inline", inline: true,attrs:{docxPageBreak:{default:false}} },
         text: {},
       },
     });
@@ -436,6 +438,13 @@ describe("Pagination · natural paragraph line boundary", () => {
         schema.text("后半"),
       ]),
     )).toBe(false);
+    for (const display of ["inline", "block"]) {
+      const paragraph = schema.node("paragraph", null, [
+        schema.text("公式"), schema.node("math", { display }), schema.text("之后"),
+      ]);
+      expect(isParagraphEligibleForNaturalLineSplit(paragraph)).toBe(display === "inline");
+    }
+    expect(isParagraphEligibleForNaturalLineSplit(schema.node("paragraph",null,[schema.text("封面"),schema.node("hardBreak",{docxPageBreak:true}),schema.text("正文")]))).toBe(true);
   });
 });
 }
@@ -478,7 +487,7 @@ function plan(budget: number, blocks: RenderedFlowBlock[]) {
 }
 
 // covers: BR-ED-DATA-003
-describe("paginationFlow · position 分页规划", () => {
+describe("shared layout adapter · position 分页规划", () => {
   it("原子 Block 与旧规则等价，并保留精确满页语义", () => {
     expect(plan(100, [atomic(0, 60), atomic(10, 60)])).toEqual({
       breaks: [{ id: "pg-2", pos: 10, kind: "block", fill: 40 }],
@@ -837,3 +846,81 @@ describe("ed/zoom · formatZoom", () => {
   });
 });
 }
+
+// covers: BR-ED-DATA-003
+// Shared core: capacity comes from the actual page variant, not a document-wide height.
+describe("shared layout · page variants",()=>{
+  it("default, even and first page capacities are applied to the same continuous flow",async()=>{
+    const {planMeasuredPages}=await import("../../../documentLayout/engine");
+    const blocks=Array.from({length:7},(_,i)=>({top:i*30,height:30,section:0}));
+    const result=planMeasuredPages(blocks,[{contentHeight:100,evenContentHeight:60,firstContentHeight:30,forceBreak:false}],210,"variant-test");
+    expect(result.slices.map(s=>s.end-s.start)).toEqual([30,60,90,30]);
+    expect(result.slices.map(s=>s.start)).toEqual([0,30,90,180]);
+  });
+  it("model break after forces a page even while all contents otherwise fit",async()=>{
+    const {planMeasuredPages}=await import("../../../documentLayout/engine");
+    const result=planMeasuredPages([{top:0,height:10,breakAfter:true},{top:10,height:10}],[{contentHeight:100,forceBreak:false}],20,"cover");
+    expect(result.slices.map(s=>[s.start,s.end])).toEqual([[0,10],[10,20]]);
+    const inline=createPaginationFlowPlanner(100);
+    inline.append({blockPos:0,endPos:12,kind:"paragraph",forcedLinePositions:[5],fragments:[{pos:0,height:20,kind:"block",blockPos:0,lineIndex:0,lineCount:2},{pos:6,height:20,kind:"paragraph-line",blockPos:0,lineIndex:1,lineCount:2}]});
+    expect(inline.finish().breaks).toMatchObject([{pos:6,kind:"paragraph-line",fill:80}]);
+  });
+});
+
+// covers: BR-ED-DATA-003
+it("layout revisions reject stale commits and invalid stage transitions",async()=>{
+  const {LayoutRun}=await import("../../../documentLayout/engine");const run=new LayoutRun();
+  const old=run.begin(),current=run.begin();expect(run.advance(old,"Measuring")).toBe(false);
+  expect(()=>run.advance(current,"Stable")).toThrow("DOC_LAYOUT_PHASE_INVALID");
+  expect(run.advance(current,"Measuring")).toBe(true);expect(run.advance(current,"Planning")).toBe(true);expect(run.advance(current,"Stable")).toBe(true);
+  run.cancel();expect(run.advance(current,"Failed")).toBe(false);
+});
+// covers: BR-ED-DATA-003
+it("odd-section parity blanks are allocated before choosing subsequent even-page capacity",async()=>{
+  const {planMeasuredPages}=await import("../../../documentLayout/engine");
+  const blocks=[{top:0,height:20,section:0},...Array.from({length:5},(_,i)=>({top:20+i*30,height:30,section:1}))];
+  const result=planMeasuredPages(blocks,[{contentHeight:100,forceBreak:false},{contentHeight:90,evenContentHeight:30,forceBreak:true,startType:"oddPage"}],170,"parity");
+  expect(result.slices.map(s=>[s.start,s.end,s.pageNumber])).toEqual([[0,20,1],[20,20,2],[20,110,3],[110,140,4],[140,170,5]]);
+});
+
+// covers: BR-ED-DATA-003, BR-DOC-DATA-002
+it("section edits retain linked header identity while preserving explicit empty first-page content",async()=>{
+  const {updateSectionSettings,formatPageNumber,sectionsForBlockMarks,sectionSettings,projectPageSetup}=await import("../../../documentLayout/semantics");
+  const {defaultPageSetup}=await import("../../../store/edViewPrefsStore");
+  const header={part:"word/header.xml",text:"原页眉",pageNumber:false,watermark:null};
+  const blank={...header,part:"word/first.xml",text:""};
+  const section={id:"s0",startIndex:0,endIndex:0,settings:sectionSettings(defaultPageSetup()),pageWidth:11906,pageHeight:16838,headerDistance:720,footerDistance:720,titlePage:true,startType:"nextPage",pageNumberStart:1,pageNumberFormat:"lowerRoman",headers:{default:header,first:blank,even:null},footers:{default:null,first:null,even:null}};
+  const setup={...defaultPageSetup(),layout:{schemaVersion:1 as const,evenAndOddHeaders:false,sections:[section,{...section,id:"s1",startIndex:1,endIndex:null}]}};
+  const changed=updateSectionSettings(setup,"s0",{headerText:"新页眉",marginTopMm:32});
+  expect(changed.layout?.sections.map(s=>s.headers.default?.text)).toEqual(["新页眉","新页眉"]);
+  expect(changed.layout?.sections[1].headers.first?.text).toBe("");
+  expect(changed.layout?.sections[1].settings.marginTopMm).toBe(25.4);
+  expect(sectionsForBlockMarks(setup.layout,[{sectionEnd:"s0"},{},{}])).toEqual(["s0","s1","s1"]);
+  expect(()=>sectionsForBlockMarks(setup.layout,[{},{}])).toThrow("DOC_LAYOUT_BOUNDARY_CONFLICT");
+  expect(projectPageSetup(updateSectionSettings(changed,"s0",{watermark:"内部"}),"s1").watermark).toBe("内部");
+  expect(formatPageNumber(4,"lowerRoman")).toBe("iv");expect(formatPageNumber(27,"upperLetter")).toBe("AA");
+});
+
+// covers: BR-ED-DATA-003
+it("tight document line spacing is independent of glyph bounds above the paragraph box",()=>{
+  const heights=lineFragmentHeights([-2,16.4,34.8],55.2);
+  expect(heights).toHaveLength(3);for(const height of heights)expect(height).toBeCloseTo(18.4,8);
+  expect(heights.reduce((sum,height)=>sum+height,0)).toBeCloseTo(55.2,8);
+});
+
+// covers: BR-ED-DATA-003, BR-PRV-DATA-002
+it("a continuous change of paper size has one shared page-break decision", async () => {
+  const { planMeasuredPages, sectionGeometries } = await import("../../../documentLayout/engine");
+  const { sectionSettings } = await import("../../../documentLayout/semantics");
+  const { defaultPageSetup } = await import("../../../store/edViewPrefsStore");
+  const variants = { default: null, first: null, even: null };
+  const section = { id: "s1", startIndex: 0, endIndex: 0, settings: sectionSettings(defaultPageSetup()),
+    pageWidth: 11906, pageHeight: 16838, headerDistance: 720, footerDistance: 720, titlePage: false,
+    startType: "nextPage", pageNumberStart: null, pageNumberFormat: "decimal", headers: variants, footers: variants };
+  const metadata = { schemaVersion: 1 as const, evenAndOddHeaders: false, sections: [section, {
+    ...section, id: "s2", startIndex: 1, endIndex: null, startType: "continuous", pageWidth: 16838, pageHeight: 11906,
+  }] };
+  const blocks = [{ top: 0, height: 100, section: 0 }, { top: 100, height: 100, section: 1 }];
+  const layout = planMeasuredPages(blocks, sectionGeometries(metadata), 200, "mixed-paper", metadata);
+  expect(layout.pages.map(p => [p.section, p.width, p.slice.start])).toEqual([[0, 11906 / 15, 0], [1, 16838 / 15, 100]]);
+});

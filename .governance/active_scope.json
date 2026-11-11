@@ -407,7 +407,9 @@
       "contract": "固定HTTP传输配真实AG核心生成唯一确认卡且确认前无文件；真实WS路由与原执行器确认后创建零字节TXT、无CreateDocumentBundle，取消确认后仍无文件；非空与错误标记路径保持验证。",
       "system": "未做真实模型或用户窗口创建/确认验证；父G5继续BLOCKED。"
     },
-    "unresolved_items": ["真实Binder窗口与Provider自主选择createEmpty参数尚未验证；需在更新应用后核对确认卡及零字节磁盘结果。"]
+    "unresolved_items": [
+      "真实Binder窗口与Provider自主选择createEmpty参数尚未验证；需在更新应用后核对确认卡及零字节磁盘结果。"
+    ]
   },
   "preset_frontend_sync_work_package": {
     "id": "AG-PRESET-FRONTEND-SYNC-01",
@@ -416,15 +418,27 @@
     "status": "READY",
     "authorization": "2026-10-25 用户在前端缺少 DeepSeek Flash 的诊断后要求同步前端，并明确选择保留旧选择、由用户手动切换；不解除父 G5 BLOCKED。",
     "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.72",
-    "allowed_files": ["src/store/modelStore.ts", "src/components/ag/Composer.tsx", "src/components/ag/AgentUI.test.tsx", "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md", ".governance/active_scope.json"],
-    "constraints": ["保留已保存 deepseek-chat 与其他选项；Flash 只由用户显式点击后用于 Agent。", "不修改后端、云端、密钥、用户数据、权限、预算和实际工具执行。", "保留仓库全部既有未提交改动；自动化与实际窗口验证分开报告。"],
+    "allowed_files": [
+      "src/store/modelStore.ts",
+      "src/components/ag/Composer.tsx",
+      "src/components/ag/AgentUI.test.tsx",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "保留已保存 deepseek-chat 与其他选项；Flash 只由用户显式点击后用于 Agent。",
+      "不修改后端、云端、密钥、用户数据、权限、预算和实际工具执行。",
+      "保留仓库全部既有未提交改动；自动化与实际窗口验证分开报告。"
+    ],
     "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.72",
     "validation": {
       "automated": "最终49文件test:plan/test:related通过：前端673/673、TypeScript、Rust lib502/502、core_chain5/5、sm_broadcast4/4、governance:audit；生产build与diff检查通过。",
       "contract": "菜单打开刷新云端清单，保留旧Chat选择，点击Flash才改代理编辑偏好；刷新失败提示且不自动发回合。",
       "system": "未重启用户Binder或网关、未做实际窗口切换与真实Provider调用；父G5保持BLOCKED。"
     },
-    "unresolved_items": ["真实窗口菜单、运行中网关返回清单以及Flash实际调用待用户更新应用后核验；这不是代码切片自动化通过的推论。"]
+    "unresolved_items": [
+      "真实窗口菜单、运行中网关返回清单以及Flash实际调用待用户更新应用后核验；这不是代码切片自动化通过的推论。"
+    ]
   },
   "deepseek_capacity_work_package": {
     "id": "AG-DEEPSEEK-CAPACITY-01",
@@ -433,15 +447,37 @@
     "status": "READY",
     "authorization": "2026-10-25 用户在服务契约、额度与超时审计方案后要求按顺序实施优化，并再次要求继续；本独立工作包不解除父 G5 阻断，不改变原 confirmation 字段。",
     "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.71",
-    "allowed_files": ["cloud/dev-gateway/server.mjs", "cloud/dev-gateway/providers.mjs", "cloud/dev-gateway/providers.test.mjs", "src-tauri/src/ag/prompt_runtime.rs", "src-tauri/src/ag/turn_prompt.rs", "src-tauri/src/ag/turn_runtime.rs", "src-tauri/src/ag/turn_tool_loop.rs", "src-tauri/src/ag/turn_events.rs", "src-tauri/src/ent/gateway.rs", "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md", "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md", "scripts/test_governance.test.mjs", ".governance/active_scope.json"],
-    "constraints": ["保留现有 deepseek-chat 用户默认与存储，不迁移已保存模型。", "不改权限/确认/保存或工具调用次数上限；不自动重放副作用、半截 JSON 或旧失败回合。", "新增模型的容量是服务侧有界策略，不宣称精确 tokenizer、真实供应商成功率或 G5 闭合。", "保留全部既有未提交改动；禁止读取或输出密钥、用户文档正文。"],
+    "allowed_files": [
+      "cloud/dev-gateway/server.mjs",
+      "cloud/dev-gateway/providers.mjs",
+      "cloud/dev-gateway/providers.test.mjs",
+      "src-tauri/src/ag/prompt_runtime.rs",
+      "src-tauri/src/ag/turn_prompt.rs",
+      "src-tauri/src/ag/turn_runtime.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/turn_events.rs",
+      "src-tauri/src/ent/gateway.rs",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+      "scripts/test_governance.test.mjs",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "保留现有 deepseek-chat 用户默认与存储，不迁移已保存模型。",
+      "不改权限/确认/保存或工具调用次数上限；不自动重放副作用、半截 JSON 或旧失败回合。",
+      "新增模型的容量是服务侧有界策略，不宣称精确 tokenizer、真实供应商成功率或 G5 闭合。",
+      "保留全部既有未提交改动；禁止读取或输出密钥、用户文档正文。"
+    ],
     "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.71",
     "validation": {
       "automated": "最终47文件test:plan/test:related均通过：前端673/673、TypeScript、Rust lib502/502、core_chain5/5、sm_broadcast4/4、main/doc-tests及governance:audit通过；test:governance21/21、build、格式/语法/diff检查通过。",
       "contract": "云端适配17/17；本地HTTP夹具证明Flash请求max_tokens=16384、整轮1200000ms和静默90000ms；无内容工具参数进度及审计白名单有测试，旧预设不迁移。",
       "system": "未请求真实DeepSeek；本地网关未运行且当前shell无平台凭据；用户窗口长任务与历史超时归因仍待实测。父G5保持BLOCKED。"
     },
-    "unresolved_items": ["真实 DeepSeek 长篇请求与用户窗口验证尚未执行；本地网关在本工作包启动时未运行。", "容量仍为估算 token 与有界策略，不保证任意长任务单轮完成；若真实供应商拒绝，应先依据安全用量和日志复核。"]
+    "unresolved_items": [
+      "真实 DeepSeek 长篇请求与用户窗口验证尚未执行；本地网关在本工作包启动时未运行。",
+      "容量仍为估算 token 与有界策略，不保证任意长任务单轮完成；若真实供应商拒绝，应先依据安全用量和日志复核。"
+    ]
   },
   "output_capacity_recovery_work_package": {
     "id": "AG-OUTPUT-CAPACITY-RECOVERY-01",
@@ -450,15 +486,40 @@
     "status": "READY",
     "authorization": "2026-10-25 用户在最新length截断、输出预算未接线、失败正文恢复和日志缺片分析后明确要求修复；沿用已确认文件范围，confirmation保持YES，父G5保持BLOCKED。",
     "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.70",
-    "allowed_files": ["src-tauri/src/ag/prompt_runtime.rs","src-tauri/src/ag/turn_events.rs","src-tauri/src/ag/turn_runtime.rs","src-tauri/src/ent/gateway.rs","cloud/dev-gateway/server.mjs","cloud/dev-gateway/providers.mjs","cloud/dev-gateway/providers.test.mjs","src/services/agService.ts","src/services/agRuntime.test.ts","scripts/test_governance.test.mjs","docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md","docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md","docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md","docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md","docs/00_core/A-CORE-C-R-01_ADUS.md",".governance/active_scope.json"],
-    "constraints": ["不改用户文件或数据库、不新增Provider付费调用；不重启用户应用、不重放旧任务。", "保留Gate、grant、12模型/16工具/2纠错及确认保存屏障；长度截断不执行半截参数，不增加降级或备用执行链。", "统一48k完整请求容量与8k显式输出预留；这是有界开发策略，不宣称适配任意BYOK模型的真实tokenizer或全部长任务。", "敏感明文仅沿显式开发日志开关写入独立0600临时文件；普通持久事件只保存脱敏数值与摘要。"],
+    "allowed_files": [
+      "src-tauri/src/ag/prompt_runtime.rs",
+      "src-tauri/src/ag/turn_events.rs",
+      "src-tauri/src/ag/turn_runtime.rs",
+      "src-tauri/src/ent/gateway.rs",
+      "cloud/dev-gateway/server.mjs",
+      "cloud/dev-gateway/providers.mjs",
+      "cloud/dev-gateway/providers.test.mjs",
+      "src/services/agService.ts",
+      "src/services/agRuntime.test.ts",
+      "scripts/test_governance.test.mjs",
+      "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+      "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "不改用户文件或数据库、不新增Provider付费调用；不重启用户应用、不重放旧任务。",
+      "保留Gate、grant、12模型/16工具/2纠错及确认保存屏障；长度截断不执行半截参数，不增加降级或备用执行链。",
+      "统一48k完整请求容量与8k显式输出预留；这是有界开发策略，不宣称适配任意BYOK模型的真实tokenizer或全部长任务。",
+      "敏感明文仅沿显式开发日志开关写入独立0600临时文件；普通持久事件只保存脱敏数值与摘要。"
+    ],
     "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.70",
     "validation": {
       "automated": "最终实际47文件test:plan/test:related均exit0：前端671/671、TypeScript、Rust lib499/499、core_chain5/5、sm_broadcast4/4、main/doc-tests及governance:audit通过；独立test:governance21/21、生产build、Rust格式、JS语法与diff检查通过。",
       "contract": "实际出站HTTP包含max_tokens=8192；固定上游字节验证usage尾帧、length与待定参数不可执行、私有日志、错误正文保存与只读恢复；不mock运行核心或权限。",
       "system": "未向真实Provider发送本工作包新请求，未重启用户进程或操作真实文档/数据库；按OC01/OC02等待新构建实际窗口验证。父G5仍BLOCKED。"
     },
-    "unresolved_items": ["真实Provider长HTML创建及实际用户确认/保存需要用户重启后验证，不以固定传输自动化冒充。", "8192输出限额无法保证任意长生成单轮完成；若真实模型仍返回length，需依据实际usage及脱敏参数摘要继续归因。"]
+    "unresolved_items": [
+      "真实Provider长HTML创建及实际用户确认/保存需要用户重启后验证，不以固定传输自动化冒充。",
+      "8192输出限额无法保证任意长生成单轮完成；若真实模型仍返回length，需依据实际usage及脱敏参数摘要继续归因。"
+    ]
   },
   "completion_evidence_work_package": {
     "id": "AG-COMPLETION-EVIDENCE-01",
@@ -472,7 +533,27 @@
       "正文完整性仅结构风险提示，不用标点或模型自述证明完整，不新增强制结尾封套；真实Provider提前stop的历史根因仍待原始证据。",
       "先完成代码和确定性验证；实际Binder/网关重启及真实窗口接受保存由用户显式操作，不读取或输出凭据。"
     ],
-    "allowed_files": ["src-tauri/src/ag/task.rs","src-tauri/src/ag/task_runtime.rs","src-tauri/src/ag/model_output.rs","src-tauri/src/ag/turn_runtime.rs","src-tauri/src/ag/turn_tool_loop.rs","src-tauri/src/ag/turn_events.rs","src-tauri/src/ent/gateway.rs","cloud/dev-gateway/server.mjs","cloud/dev-gateway/providers.mjs","cloud/dev-gateway/providers.test.mjs","src/components/ag/MessageList.tsx","src/components/ag/AgentUI.test.tsx","scripts/test_governance.test.mjs","docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md","docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md","docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md","docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md","docs/00_core/A-CORE-C-R-01_ADUS.md",".governance/active_scope.json"],
+    "allowed_files": [
+      "src-tauri/src/ag/task.rs",
+      "src-tauri/src/ag/task_runtime.rs",
+      "src-tauri/src/ag/model_output.rs",
+      "src-tauri/src/ag/turn_runtime.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/turn_events.rs",
+      "src-tauri/src/ent/gateway.rs",
+      "cloud/dev-gateway/server.mjs",
+      "cloud/dev-gateway/providers.mjs",
+      "cloud/dev-gateway/providers.test.mjs",
+      "src/components/ag/MessageList.tsx",
+      "src/components/ag/AgentUI.test.tsx",
+      "scripts/test_governance.test.mjs",
+      "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+      "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/active_scope.json"
+    ],
     "runtime_report": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.69",
     "validation": {
       "automated": "最终实际45文件test:plan/test:related均exit0：前端665/665（含网关11）、TypeScript、Rust lib496/496、core_chain5/5、sm_broadcast4/4、doc-tests及governance:audit通过；test:governance21/21、生产build、JS语法/Rust格式/diff检查通过。",
@@ -493,32 +574,132 @@
     "status": "READY",
     "authorization": "用户在9999.html真实日志分析后要求修复，沿用父任务已确认文件范围；不解除父G5 BLOCKED。",
     "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.68",
-    "constraints": ["不改用户文档/数据库、不新增付费模型请求或执行器，不放宽权限/接受/保存及未知效果保护。", "仅统一创建参数契约、失败回注及原链有限纠错；修复已复现上游静默丢帧与诊断长行截断。", "真实Provider成功率与实际窗口另列未验证；全部既有改动保留。"],
+    "constraints": [
+      "不改用户文档/数据库、不新增付费模型请求或执行器，不放宽权限/接受/保存及未知效果保护。",
+      "仅统一创建参数契约、失败回注及原链有限纠错；修复已复现上游静默丢帧与诊断长行截断。",
+      "真实Provider成功率与实际窗口另列未验证；全部既有改动保留。"
+    ],
     "validation": {
       "automated": "最终实际45个changed_files的test:plan/test:related均exit0：前端663/663（含网关10/10）、TypeScript、Rust lib492/492、core_chain5/5、sm_broadcast4/4、doc-tests及governance:audit通过；test:governance21/21、生产build、Rust格式/JS语法/diff检查通过。",
       "contract": "真实核心+临时目录/内存库/固定HTTP：空创建参数拒绝→无文本控制响应隔离→同链纠错后唯一真实确认等待；连续三次参数拒绝触顶；无资源落盘或内容Diff。SSE逐字节/多字节/畸形/截断/处理异常与>64KiB日志分片重组及缺/重复检测通过。",
       "retry_record": "补强磁盘和waiting回执断言后的首次最终重跑在前端治理inventory用例发生10秒超时及worker onTaskUpdate超时，未报告Agent业务断言失败。原配置治理21/21、该用例223ms复跑通过；随后同一最终45文件test:plan/test:related全部exit0。没有调整超时、并发配置或断言；测试运行超时的系统级根因未确认，不将失败记录删除。",
       "system": "未调用真实Provider、未执行本版窗口/实际HTML编辑器接受保存，不把固定传输等同于生产语义成功率；父G5仍BLOCKED。"
     },
-    "unresolved_items": ["真实Provider与窗口最小复验按VAL CT05另行执行；历史batch_json_invalid不能由本包回溯确定根因。", "日志分片避免单行64KiB截断并能检测缺片，但不保证第三方采集器或人工复制不丢整条记录；本机明文调试默认关闭，不公开或提交。"]
+    "unresolved_items": [
+      "真实Provider与窗口最小复验按VAL CT05另行执行；历史batch_json_invalid不能由本包回溯确定根因。",
+      "日志分片避免单行64KiB截断并能检测缺片，但不保证第三方采集器或人工复制不丢整条记录；本机明文调试默认关闭，不公开或提交。"
+    ]
   },
   "workflow_completion_work_package": {
     "id": "AG-WORKFLOW-COMPLETION-01",
     "task_type": "CODE_CHANGE",
     "governance_phase": "VALIDATION",
     "status": "READY",
-    "preview_lifecycle_validation": {"automated":"最终40个实际改动文件test:plan/test:related均exit0：前端657/657、TypeScript、Rust492/492、core_chain5/5、sm_broadcast4/4、doc-tests和governance:audit通过。前端定向139/139、test:governance21/21、build、Rust格式及diff检查通过；112测试资产/1138动态用例。","scope":"单独/组合创建15分支；真实预览入口4分支；原模型/会话/快照、无虚构用户发言、原消息锚、内部回复缓存与历史恢复、等待态不误报重试。","system":"实际窗口工具两次启动失败，未执行最终窗口补验，不引用先前窗口通过记录替代本版证据；未新增真实Provider调用，父G5仍BLOCKED。"},
-    "history_projection_dependency": {"file":"src-tauri/src/ag/history.rs","basis":"该文件已在父任务人类确认allowed_files内。本次只投影原turn_started内部续片段来源，修复重新打开会话后虚假用户消息复现；不修改数据库schema、用户数据或历史终态，不恢复执行权。"},
-    "preview_lifecycle_iteration": {"authorization":"用户在最新真实创建/预览交互审计后要求执行修复。","issue_trace":"docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.67","constraints":["带初始内容的单独创建与组合创建共用原保存屏障及原确认续行；不伪造用户消息，不复活已结束回合。","普通预览仍走现有检查点续片段，绑定原请求/模型/会话；不新增执行器或降级链路，不自动接受/保存。","不修改用户文件/数据库、不新增真实Provider调用；保留父BLOCKED与全部既有改动。"]},
-    "focused_iteration": {"authorization":"用户要求集中链路修复，不新增并行或降级链路。","issue_trace":"docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.66","files":["src-tauri/src/ag/model_output.rs","src-tauri/src/ag/turn_tool_loop.rs","src-tauri/src/ag/turn_events.rs","src-tauri/src/ag/turn_runtime.rs","src-tauri/src/ag/verification.rs","docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md","docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md","docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",".governance/active_scope.json","docs/00_core/A-CORE-C-R-01_ADUS.md"],"constraints":["仅修同一批次解析、回注、有限纠错、原执行器链；不新增恢复执行器、协议回退或能力。","保持12模型/16工具/2纠错额度和真实副作用/未知效果防重放；仅真实同身份拒绝且未执行回执可排除效果风险。","不新增付费模型调用，不改用户数据库或文档；字段诊断只输出schema固定路径/类别，不输出未知键名或正文。"]},
+    "preview_lifecycle_validation": {
+      "automated": "最终40个实际改动文件test:plan/test:related均exit0：前端657/657、TypeScript、Rust492/492、core_chain5/5、sm_broadcast4/4、doc-tests和governance:audit通过。前端定向139/139、test:governance21/21、build、Rust格式及diff检查通过；112测试资产/1138动态用例。",
+      "scope": "单独/组合创建15分支；真实预览入口4分支；原模型/会话/快照、无虚构用户发言、原消息锚、内部回复缓存与历史恢复、等待态不误报重试。",
+      "system": "实际窗口工具两次启动失败，未执行最终窗口补验，不引用先前窗口通过记录替代本版证据；未新增真实Provider调用，父G5仍BLOCKED。"
+    },
+    "history_projection_dependency": {
+      "file": "src-tauri/src/ag/history.rs",
+      "basis": "该文件已在父任务人类确认allowed_files内。本次只投影原turn_started内部续片段来源，修复重新打开会话后虚假用户消息复现；不修改数据库schema、用户数据或历史终态，不恢复执行权。"
+    },
+    "preview_lifecycle_iteration": {
+      "authorization": "用户在最新真实创建/预览交互审计后要求执行修复。",
+      "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.67",
+      "constraints": [
+        "带初始内容的单独创建与组合创建共用原保存屏障及原确认续行；不伪造用户消息，不复活已结束回合。",
+        "普通预览仍走现有检查点续片段，绑定原请求/模型/会话；不新增执行器或降级链路，不自动接受/保存。",
+        "不修改用户文件/数据库、不新增真实Provider调用；保留父BLOCKED与全部既有改动。"
+      ]
+    },
+    "focused_iteration": {
+      "authorization": "用户要求集中链路修复，不新增并行或降级链路。",
+      "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.66",
+      "files": [
+        "src-tauri/src/ag/model_output.rs",
+        "src-tauri/src/ag/turn_tool_loop.rs",
+        "src-tauri/src/ag/turn_events.rs",
+        "src-tauri/src/ag/turn_runtime.rs",
+        "src-tauri/src/ag/verification.rs",
+        "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+        "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+        "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+        ".governance/active_scope.json",
+        "docs/00_core/A-CORE-C-R-01_ADUS.md"
+      ],
+      "constraints": [
+        "仅修同一批次解析、回注、有限纠错、原执行器链；不新增恢复执行器、协议回退或能力。",
+        "保持12模型/16工具/2纠错额度和真实副作用/未知效果防重放；仅真实同身份拒绝且未执行回执可排除效果风险。",
+        "不新增付费模型调用，不改用户数据库或文档；字段诊断只输出schema固定路径/类别，不输出未知键名或正文。"
+      ]
+    },
     "confirmation_basis": "2026-10-24 用户在完整F1–F7/P0–P5方案后要求完成修复，授权本次AG/WS/DE/ED确认、组合资源安全、结果收尾与响应级协议契约实现；父G5仍BLOCKED。",
-    "allowed_files": ["src-tauri/src/ag/model_output.rs", "src-tauri/src/ag/tool_registry.rs", "src-tauri/src/ag/turn_prompt.rs", "src-tauri/src/ag/prompts.rs", "src-tauri/src/ag/turn_tool_loop.rs", "src-tauri/src/ag/turn_runtime.rs", "src-tauri/src/ag/turn_events.rs", "src-tauri/src/ag/turn_control.rs", "src-tauri/src/ag/task.rs", "src-tauri/src/ag/task_runtime.rs", "src-tauri/src/ag/verification.rs", "src-tauri/src/ag/turn.rs", "src-tauri/src/types/mod.rs", "src-tauri/src/workspace/operation.rs", "src-tauri/src/workspace/routes.rs", "src-tauri/src/ipc/mod.rs", "src-tauri/src/ipc/system_tests.rs", "src/services/agService.ts", "src/services/agRuntime.test.ts", "src/services/edService.ts", "src/services/edRuntime.test.ts", "src/store/agStore.ts", "src/components/ag/DecisionBar.tsx", "src/components/ag/MessageList.tsx", "src/components/ag/AgentVerificationPanel.tsx", "src/components/ag/AgentUI.test.tsx", "scripts/test_governance.test.mjs", "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md", "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md", "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md", "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md", "docs/01_modules/WS/A-WS-M-T-02_工作区资源操作技术设计.md", "docs/01_modules/WS/A-WS-M-S-02_工作区资源操作状态机设计.md", "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md", "docs/00_core/A-CORE-C-R-01_ADUS.md", ".governance/active_scope.json"],
+    "allowed_files": [
+      "src-tauri/src/ag/model_output.rs",
+      "src-tauri/src/ag/tool_registry.rs",
+      "src-tauri/src/ag/turn_prompt.rs",
+      "src-tauri/src/ag/prompts.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/turn_runtime.rs",
+      "src-tauri/src/ag/turn_events.rs",
+      "src-tauri/src/ag/turn_control.rs",
+      "src-tauri/src/ag/task.rs",
+      "src-tauri/src/ag/task_runtime.rs",
+      "src-tauri/src/ag/verification.rs",
+      "src-tauri/src/ag/turn.rs",
+      "src-tauri/src/types/mod.rs",
+      "src-tauri/src/workspace/operation.rs",
+      "src-tauri/src/workspace/routes.rs",
+      "src-tauri/src/ipc/mod.rs",
+      "src-tauri/src/ipc/system_tests.rs",
+      "src/services/agService.ts",
+      "src/services/agRuntime.test.ts",
+      "src/services/edService.ts",
+      "src/services/edRuntime.test.ts",
+      "src/store/agStore.ts",
+      "src/components/ag/DecisionBar.tsx",
+      "src/components/ag/MessageList.tsx",
+      "src/components/ag/AgentVerificationPanel.tsx",
+      "src/components/ag/AgentUI.test.tsx",
+      "scripts/test_governance.test.mjs",
+      "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+      "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+      "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/01_modules/WS/A-WS-M-T-02_工作区资源操作技术设计.md",
+      "docs/01_modules/WS/A-WS-M-S-02_工作区资源操作状态机设计.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/active_scope.json"
+    ],
     "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.65",
-    "documentation_dependency": {"file":"docs/01_modules/SYS/A-SYS-M-S-01_状态机总图.md","basis":"WS状态机原有变更要求指定同步总图；仅登记本次已批准保存屏障及失败回流的跨模块转移，不改SYS通用规则或新增状态机。"},
-    "dispatch_dependency": {"file":"src-tauri/src/lib.rs","basis":"本轮完整交互闭合需要在客户端切工作区/后处理失败时通知后端原回合；仅注册和接线ag.finish_operation_interaction，不提供模型工具、不执行资源、不改变已有终态。该组合根亦在父已确认Scope内。"},
-    "constraints": ["不改用户文档或数据库，不更换DOCX/编辑器，不新增依赖；保留全部既有改动。", "不提升权限/额度，不自动接受或保存，不以TaskRun展示状态授予执行资格；历史终态不可覆盖。", "测试使用真实生产路由/临时文件；固定模型只替代传输，不替代核心逻辑。真实模型外发只在已有明确额度授权内进行，否则单列未验证。"],
-    "scope_refinement": {"files":["src-tauri/src/ag/context.rs","src-tauri/src/ag/capability_runtime.rs","src-tauri/src/de/routes.rs","src/services/deService.ts"],"basis":"同一响应级协议必须在实际发送投影和预算计量处一致；保存屏障的已知资源效果必须进入既有owned-execution事实；拒绝初始内容必须结束原等待而非遗留draft。均为本次完整工作流的直接消费者，不增加能力或授权。"},
-    "progress": ["P0–P5及用户要求的同批次主链集中迭代完成；§14.66修复原纠错回注不一致、被拒包装器误触发效果保护和批次诊断抹平。没有新增并行/降级执行器或协议回退。","仅本工作包READY；父AG-CLOSURE-REPAIR-01与G5继续BLOCKED，不将业务失败改判成功。"],
+    "documentation_dependency": {
+      "file": "docs/01_modules/SYS/A-SYS-M-S-01_状态机总图.md",
+      "basis": "WS状态机原有变更要求指定同步总图；仅登记本次已批准保存屏障及失败回流的跨模块转移，不改SYS通用规则或新增状态机。"
+    },
+    "dispatch_dependency": {
+      "file": "src-tauri/src/lib.rs",
+      "basis": "本轮完整交互闭合需要在客户端切工作区/后处理失败时通知后端原回合；仅注册和接线ag.finish_operation_interaction，不提供模型工具、不执行资源、不改变已有终态。该组合根亦在父已确认Scope内。"
+    },
+    "constraints": [
+      "不改用户文档或数据库，不更换DOCX/编辑器，不新增依赖；保留全部既有改动。",
+      "不提升权限/额度，不自动接受或保存，不以TaskRun展示状态授予执行资格；历史终态不可覆盖。",
+      "测试使用真实生产路由/临时文件；固定模型只替代传输，不替代核心逻辑。真实模型外发只在已有明确额度授权内进行，否则单列未验证。"
+    ],
+    "scope_refinement": {
+      "files": [
+        "src-tauri/src/ag/context.rs",
+        "src-tauri/src/ag/capability_runtime.rs",
+        "src-tauri/src/de/routes.rs",
+        "src/services/deService.ts"
+      ],
+      "basis": "同一响应级协议必须在实际发送投影和预算计量处一致；保存屏障的已知资源效果必须进入既有owned-execution事实；拒绝初始内容必须结束原等待而非遗留draft。均为本次完整工作流的直接消费者，不增加能力或授权。"
+    },
+    "progress": [
+      "P0–P5及用户要求的同批次主链集中迭代完成；§14.66修复原纠错回注不一致、被拒包装器误触发效果保护和批次诊断抹平。没有新增并行/降级执行器或协议回退。",
+      "仅本工作包READY；父AG-CLOSURE-REPAIR-01与G5继续BLOCKED，不将业务失败改判成功。"
+    ],
     "validation": [
       "§14.66最终实际39文件test:plan/test:related均exit0：前端657/657、TypeScript、Rust491/491、core_chain5/5、sm_broadcast4/4、doc-tests及audit。AG专项253/253；test:governance21/21、build、fmt、diff检查通过。",
       "同一最终Binder进程25098两轮实际窗口31/31、关键契约14/14；加深原native场景为5模型/3业务成功/2执行前拒绝后恢复。缺失/冲突/跨身份/未知效果回执不能解除保护，第三次拒绝仍触及原累计上限；新增2项Rust测试，不新增物理测试资产。",
@@ -535,17 +716,38 @@
     ]
   },
   "tool_control_compatibility_work_package": {
-    "id":"AG-TOOL-CONTROL-COMPAT-01", "task_type":"CODE_CHANGE", "governance_phase":"VALIDATION", "status":"READY",
-    "confirmation_basis":"用户在本轮持久事件溯源与控制源/描述差异/精准诊断/累计上限修复建议后明确要求修复；沿用同会话已确认核心Scope，不解除父G5 BLOCKED。",
-    "allowed_files":["src-tauri/src/ag/model_output.rs","src-tauri/src/ag/turn_tool_loop.rs","src-tauri/src/ag/turn_events.rs","src-tauri/src/ag/turn_runtime.rs","src-tauri/src/ag/verification.rs","src-tauri/src/ipc/mod.rs","src/components/ag/AgentVerificationPanel.tsx","src/components/ag/AgentUI.test.tsx","docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md","docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md","docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md","docs/00_core/A-CORE-C-R-01_ADUS.md",".governance/active_scope.json"],
-    "issue_trace":"docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.64",
-    "constraints":["仅兼容goal/route.summary/route.steps描述差异；控制源固定，动作/类型/目标/副作用/歧义/上下文/确认约束仍严格，所有副本先独立校验。", "不调大12/16/2额度，不对成功清零；不重放写操作、不改用户文档/数据库、不新增Provider请求或依赖。", "日志只记录固定原因/字段路径/来源/工具序号及计数，不记录原值/未知键名/Prompt/正文。"],
-    "validation":[
+    "id": "AG-TOOL-CONTROL-COMPAT-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "READY",
+    "confirmation_basis": "用户在本轮持久事件溯源与控制源/描述差异/精准诊断/累计上限修复建议后明确要求修复；沿用同会话已确认核心Scope，不解除父G5 BLOCKED。",
+    "allowed_files": [
+      "src-tauri/src/ag/model_output.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/turn_events.rs",
+      "src-tauri/src/ag/turn_runtime.rs",
+      "src-tauri/src/ag/verification.rs",
+      "src-tauri/src/ipc/mod.rs",
+      "src/components/ag/AgentVerificationPanel.tsx",
+      "src/components/ag/AgentUI.test.tsx",
+      "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/active_scope.json"
+    ],
+    "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.64",
+    "constraints": [
+      "仅兼容goal/route.summary/route.steps描述差异；控制源固定，动作/类型/目标/副作用/歧义/上下文/确认约束仍严格，所有副本先独立校验。",
+      "不调大12/16/2额度，不对成功清零；不重放写操作、不改用户文档/数据库、不新增Provider请求或依赖。",
+      "日志只记录固定原因/字段路径/来源/工具序号及计数，不记录原值/未知键名/Prompt/正文。"
+    ],
+    "validation": [
       "最终实际23文件test:plan/test:related均exit0，未缩减命令：前端654/654、tsc、Rust485/485、core_chain5/5、sm_broadcast4/4、doc-tests与governance:audit通过；test:governance21/21、build、rustfmt及diff检查通过。",
       "最终版本真实Binder窗口由AI运行现有隔离批量入口，30/30终态匹配，回执深核验13/13；新增三工具描述差异场景3次真实只读成功/2次模型/0拒绝，累计纠错场景4次模型/1次成功/3次固定原因诊断，分类model_protocol。",
       "新增5个Rust测试并增强既有共享控制与入口断言：动作/类型/目标/歧义/副作用/上下文/确认差异仍拒绝；未知键、坏枚举/类型/组合及畸形副本不被兼容；字段/来源日志不泄露原值。旧断言按用户批准契约更新并以实质冲突负向矩阵加强，不删除安全断言。"
     ],
-    "unresolved_items":[
+    "unresolved_items": [
       "历史回合两次INVALID只保留错误码，不能回溯确定具体坏字段；本包修复已证实描述误冲突，并补未来拒绝诊断，不伪称所有历史根因已确定。",
       "serde无具体字段路径时显式记录$control，不推断未知位置或输出原值；供应商仍可返回真正非法协议或实质矛盾，保留有界失败，不提高纠错上限。未新增真实Provider请求。",
       "父G5保持BLOCKED；窗口为固定传输+真实核心/临时数据，不替代真实模型语义成功率及专业编辑/接受/保存验收。"
@@ -557,9 +759,37 @@
     "governance_phase": "VALIDATION",
     "status": "READY",
     "confirmation_basis": "2026-10-23 用户在完整动作交接、额度预留及安全续办方案后明确要求执行修复；父G5保持BLOCKED，不扩大专业编辑或真实模型外发授权。",
-    "allowed_files": ["src-tauri/src/ag/model_output.rs", "src-tauri/src/ag/prompts.rs", "src-tauri/src/ag/tool_registry.rs", "src-tauri/src/ag/prompt_runtime.rs", "src-tauri/src/ag/turn_prompt.rs", "src-tauri/src/ag/turn_events.rs", "src-tauri/src/ag/turn_runtime.rs", "src-tauri/src/ag/turn_tool_loop.rs", "src-tauri/src/ag/verification.rs", "src/services/agService.ts", "src/services/agRuntime.test.ts", "src/store/agStore.ts", "src/components/ag/MessageList.tsx", "src/components/ag/AgentUI.test.tsx", "src/components/ag/AgentVerificationPanel.tsx", "scripts/test_governance.test.mjs", "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md", "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md", "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md", "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md", "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md", "docs/00_core/A-CORE-C-R-01_ADUS.md", ".governance/active_scope.json"],
+    "allowed_files": [
+      "src-tauri/src/ag/model_output.rs",
+      "src-tauri/src/ag/prompts.rs",
+      "src-tauri/src/ag/tool_registry.rs",
+      "src-tauri/src/ag/prompt_runtime.rs",
+      "src-tauri/src/ag/turn_prompt.rs",
+      "src-tauri/src/ag/turn_events.rs",
+      "src-tauri/src/ag/turn_runtime.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/verification.rs",
+      "src/services/agService.ts",
+      "src/services/agRuntime.test.ts",
+      "src/store/agStore.ts",
+      "src/components/ag/MessageList.tsx",
+      "src/components/ag/AgentUI.test.tsx",
+      "src/components/ag/AgentVerificationPanel.tsx",
+      "scripts/test_governance.test.mjs",
+      "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+      "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+      "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/active_scope.json"
+    ],
     "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.63",
-    "constraints": ["不删除完成条件、授权、版本或防重放守卫；模型文字不授予权限；分析清单不自动建文件。", "默认模型12次、工具16次、共享纠错2次；模型预留2次收尾；每回合冻结并持久计数，等待不重置。保留低额度反例，不放宽断言。", "仅临时夹具及固定模型传输；不改用户文档/数据库、不新增付费模型调用、不改DOCX或编辑器、不新增依赖。"],
+    "constraints": [
+      "不删除完成条件、授权、版本或防重放守卫；模型文字不授予权限；分析清单不自动建文件。",
+      "默认模型12次、工具16次、共享纠错2次；模型预留2次收尾；每回合冻结并持久计数，等待不重置。保留低额度反例，不放宽断言。",
+      "仅临时夹具及固定模型传输；不改用户文档/数据库、不新增付费模型调用、不改DOCX或编辑器、不新增依赖。"
+    ],
     "validation": [
       "最终精确22文件test:plan/test:related均exit0，未缩减选择器：前端654/654、tsc、Rust480/480、core_chain5/5、sm_broadcast4/4、doc-tests及governance:audit通过。test:governance21/21、build、rustfmt和diff检查通过。",
       "真实Binder最新开发窗口由AI经Accessibility运行28项隔离批量验收，28/28终态匹配；逐项深核验原8项和新增3项契约11/11，长历史6请求标记符合。确认卡由隔离入口自动裁决，不是用户点击布局或真实Provider成功率验收。",
@@ -578,10 +808,39 @@
     "status": "READY",
     "confirmation_basis": "2026-10-23 用户明确要求执行历史装配修复，并客观审计各口径限额、必要时调整；沿用本会话已确认核心文件范围，不解除父 G5 BLOCKED。",
     "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.62",
-    "allowed_files": ["src-tauri/src/ag/context.rs", "src-tauri/src/ag/prompt_runtime.rs", "src-tauri/src/ag/turn_prompt.rs", "src-tauri/src/ag/turn_events.rs", "src-tauri/src/ag/turn_runtime.rs", "src-tauri/src/ag/turn_tool_loop.rs", "src-tauri/src/ag/verification.rs", "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md", "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md", "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md", "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md", "docs/00_core/A-CORE-C-R-01_ADUS.md", ".governance/active_scope.json"],
-    "constraints": ["保留所有既有改动、父任务 BLOCKED、权限/版本/裁决/防重放及六次模型/工具累计预算。", "不改用户数据库、文档或编辑器/DOCX；不新增真实模型请求、依赖或测试文件。", "历史始终为带来源的 DATA-ONLY；摘录明确标记缺失，不伪造语义摘要；当前输入、显式引用和同回合执行回执不得静默裁剪。"],
-    "validation": ["最终精确13文件test:plan/test:related均exit0，未缩减选择器命令：前端652/652、Rust474/474、core_chain5/5、sm_broadcast4/4、doc-tests和governance:audit通过；包含最后用户请求优先/零额度/禁止孤立回答边界修正。", "生产装配覆盖2868/3863/12000字符回答、Unicode转义/摘录hash/原件保留、引用及同回合回执不可裁剪；真实核心只读后续行历史可见，必需输入超限零Gate/模型调用；不同会话仍拒绝。", "合成活动HTML正文40000字符四页、五次真实核心模型请求，100000字符历史压力下每次保留用户需求及助手首尾；估算35933/40520/43904/43904/43904，无虚假全文升级。仅模型传输固定，不模拟被测核心。", "真实Binder现有隔离窗口批量25/25、原8恢复契约8/8和长历史六请求布尔检查通过；最后两项极限边界修正前的窗口证据单列，最终源码窗口已重编译启动但因审批服务额度不可用未重验。", "前端build、Rust格式和diff空白检查通过；首次测试构造编译失败和旧24000配置断言失败保留于计划，修正后最终全量通过，未弱化超限/零证据断言。"],
-    "unresolved_items": ["真实Provider自主语义及更小上下文BYOK模型仍需独立标定；开发预算不是供应商上下文容量承诺，未新增付费请求。", "最终边界修正后的窗口重验因审批服务额度限制未执行；最终自动化已覆盖，不绕过审批；原窗口验证不充当最终窗口或真实Provider验收。", "历史中段摘录不保证语义召回；同回合必需内容仍可能超限，六次模型/工具额度不变；不承诺无限文档、历史或所有工具永不失败。", "父AG-CLOSURE-REPAIR-01保持BLOCKED，不提升G5或专业编辑/接受/保存状态，保留全部既有未提交修改。"]
+    "allowed_files": [
+      "src-tauri/src/ag/context.rs",
+      "src-tauri/src/ag/prompt_runtime.rs",
+      "src-tauri/src/ag/turn_prompt.rs",
+      "src-tauri/src/ag/turn_events.rs",
+      "src-tauri/src/ag/turn_runtime.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/verification.rs",
+      "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+      "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "保留所有既有改动、父任务 BLOCKED、权限/版本/裁决/防重放及六次模型/工具累计预算。",
+      "不改用户数据库、文档或编辑器/DOCX；不新增真实模型请求、依赖或测试文件。",
+      "历史始终为带来源的 DATA-ONLY；摘录明确标记缺失，不伪造语义摘要；当前输入、显式引用和同回合执行回执不得静默裁剪。"
+    ],
+    "validation": [
+      "最终精确13文件test:plan/test:related均exit0，未缩减选择器命令：前端652/652、Rust474/474、core_chain5/5、sm_broadcast4/4、doc-tests和governance:audit通过；包含最后用户请求优先/零额度/禁止孤立回答边界修正。",
+      "生产装配覆盖2868/3863/12000字符回答、Unicode转义/摘录hash/原件保留、引用及同回合回执不可裁剪；真实核心只读后续行历史可见，必需输入超限零Gate/模型调用；不同会话仍拒绝。",
+      "合成活动HTML正文40000字符四页、五次真实核心模型请求，100000字符历史压力下每次保留用户需求及助手首尾；估算35933/40520/43904/43904/43904，无虚假全文升级。仅模型传输固定，不模拟被测核心。",
+      "真实Binder现有隔离窗口批量25/25、原8恢复契约8/8和长历史六请求布尔检查通过；最后两项极限边界修正前的窗口证据单列，最终源码窗口已重编译启动但因审批服务额度不可用未重验。",
+      "前端build、Rust格式和diff空白检查通过；首次测试构造编译失败和旧24000配置断言失败保留于计划，修正后最终全量通过，未弱化超限/零证据断言。"
+    ],
+    "unresolved_items": [
+      "真实Provider自主语义及更小上下文BYOK模型仍需独立标定；开发预算不是供应商上下文容量承诺，未新增付费请求。",
+      "最终边界修正后的窗口重验因审批服务额度限制未执行；最终自动化已覆盖，不绕过审批；原窗口验证不充当最终窗口或真实Provider验收。",
+      "历史中段摘录不保证语义召回；同回合必需内容仍可能超限，六次模型/工具额度不变；不承诺无限文档、历史或所有工具永不失败。",
+      "父AG-CLOSURE-REPAIR-01保持BLOCKED，不提升G5或专业编辑/接受/保存状态，保留全部既有未提交修改。"
+    ]
   },
   "bounded_reading_work_package": {
     "id": "AG-BOUNDED-READING-01",
@@ -591,11 +850,46 @@
     "confirmation": "YES",
     "confirmation_basis": "2026-10-23 用户明确要求按上一轮分析优化实现并审计、适当精简工具定义与提示词；延续既有已授权文件范围和能力内工具失败修复授权，不解除父任务 BLOCKED。",
     "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.61",
-    "test_compatibility_extension": {"files":["src-tauri/src/ag/turn_runtime.rs"],"basis":"该文件已在父任务已确认 allowed_files 内；本次仅将原超大结构读取的既有测试显式指定view=structure，继续断言真实失败、零成功证据和失败后收尾；默认正文分页由新增生产核心场景另验，不删除旧断言。"},
-    "allowed_files": ["src-tauri/src/ag/blocks.rs", "src-tauri/src/ag/tool_exec.rs", "src-tauri/src/ag/tool_registry.rs", "src-tauri/src/ag/prompt_runtime.rs", "src-tauri/src/ag/prompts.rs", "src-tauri/src/ag/turn_prompt.rs", "src-tauri/src/ag/turn_tool_loop.rs", "src-tauri/src/ag/turn_events.rs", "src-tauri/src/ag/verification.rs", "src-tauri/src/ipc/mod.rs", "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md", "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md", "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md", "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md", "docs/00_core/A-CORE-C-R-01_ADUS.md", ".governance/active_scope.json"],
-    "constraints": ["保留现有全部未提交修改，不修改用户文档或数据库，不改编辑器/DOCX引擎。", "保留 Gate、单次结果与总预算、取消/期限、版本及写操作防重放守卫，不新增真实模型费用或发送用户数据。", "新增正文分页只在同版本下连续读取；页尾不升级全文证据；结构读取仍完整返回或明确失败。"],
-    "validation": ["最终精确15文件test:plan/test:related均exit0，未缩减选择器命令：前端652/652、Rust470/470、core_chain5/5、sm_broadcast4/4、doc-tests及governance:audit通过。", "真实生产核心+合成活动HTML：16250字符正文两次同版本分页、三次Gate/模型请求、无遗漏重复、无假全文证据；九工具输入预算保持原上限内。最终schema33092字符（原42739），完整动态能力分支保持原约束。", "真实Binder窗口现有隔离批量25/25、原8项恢复回执8/8；是固定传输与隔离数据，不是新正文场景的真实Provider自主决策或专业编辑器验收。", "前端build、Rust格式与diff空白检查通过；新增读取容量/范围日志只含固定字段、数值、哈希，不输出正文或完整Prompt。"],
-    "unresolved_items": ["本包未新发起真实Provider调用，不能承诺模型不提前final或网络/订阅永不失败。", "分页账本保持保守覆盖，不自动把末页或多页升级为全文；整体快照仍在内存，不承诺任意大文档/畸形HTML/视觉表格布局重建。", "父任务BLOCKED和专业接受/保存、G5发布状态不提升；其余列表过大、真实权限或专业上下文不可用仍明确失败。"]
+    "test_compatibility_extension": {
+      "files": [
+        "src-tauri/src/ag/turn_runtime.rs"
+      ],
+      "basis": "该文件已在父任务已确认 allowed_files 内；本次仅将原超大结构读取的既有测试显式指定view=structure，继续断言真实失败、零成功证据和失败后收尾；默认正文分页由新增生产核心场景另验，不删除旧断言。"
+    },
+    "allowed_files": [
+      "src-tauri/src/ag/blocks.rs",
+      "src-tauri/src/ag/tool_exec.rs",
+      "src-tauri/src/ag/tool_registry.rs",
+      "src-tauri/src/ag/prompt_runtime.rs",
+      "src-tauri/src/ag/prompts.rs",
+      "src-tauri/src/ag/turn_prompt.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/turn_events.rs",
+      "src-tauri/src/ag/verification.rs",
+      "src-tauri/src/ipc/mod.rs",
+      "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+      "docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "保留现有全部未提交修改，不修改用户文档或数据库，不改编辑器/DOCX引擎。",
+      "保留 Gate、单次结果与总预算、取消/期限、版本及写操作防重放守卫，不新增真实模型费用或发送用户数据。",
+      "新增正文分页只在同版本下连续读取；页尾不升级全文证据；结构读取仍完整返回或明确失败。"
+    ],
+    "validation": [
+      "最终精确15文件test:plan/test:related均exit0，未缩减选择器命令：前端652/652、Rust470/470、core_chain5/5、sm_broadcast4/4、doc-tests及governance:audit通过。",
+      "真实生产核心+合成活动HTML：16250字符正文两次同版本分页、三次Gate/模型请求、无遗漏重复、无假全文证据；九工具输入预算保持原上限内。最终schema33092字符（原42739），完整动态能力分支保持原约束。",
+      "真实Binder窗口现有隔离批量25/25、原8项恢复回执8/8；是固定传输与隔离数据，不是新正文场景的真实Provider自主决策或专业编辑器验收。",
+      "前端build、Rust格式与diff空白检查通过；新增读取容量/范围日志只含固定字段、数值、哈希，不输出正文或完整Prompt。"
+    ],
+    "unresolved_items": [
+      "本包未新发起真实Provider调用，不能承诺模型不提前final或网络/订阅永不失败。",
+      "分页账本保持保守覆盖，不自动把末页或多页升级为全文；整体快照仍在内存，不承诺任意大文档/畸形HTML/视觉表格布局重建。",
+      "父任务BLOCKED和专业接受/保存、G5发布状态不提升；其余列表过大、真实权限或专业上下文不可用仍明确失败。"
+    ]
   },
   "read_contract_recovery_work_package": {
     "id": "AG-READ-CONTRACT-RECOVERY-01",
@@ -605,11 +899,46 @@
     "confirmation": "YES",
     "confirmation_basis": "2026-10-22 用户明确授权系统审计并解决能力内、权限内工具调用及交互中断，不限定阶段性修复；保留父任务 BLOCKED 与全部既有改动。",
     "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.60",
-    "allowed_files": ["src-tauri/src/ag/tool_exec.rs", "src-tauri/src/ag/tool_registry.rs", "src-tauri/src/ag/turn_tool_loop.rs", "src-tauri/src/ag/turn_prompt.rs", "src-tauri/src/ag/turn_events.rs", "src-tauri/src/ag/verification.rs", "src-tauri/src/ipc/mod.rs", "src/components/ag/AgentVerificationPanel.tsx", "src/components/ag/AgentUI.test.tsx", "scripts/test_governance.test.mjs", ".governance/active_scope.json", "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md", "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md", "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md", "docs/00_core/A-CORE-C-R-01_ADUS.md"],
-    "frontend_validation_extension": {"files":["src/components/ag/AgentVerificationPanel.tsx","src/components/ag/AgentUI.test.tsx","scripts/test_governance.test.mjs"],"basis":"用户本轮终极目标和既有自行前端窗口验证授权；已确认运行中 Binder 已重编译且 Accessibility 可用。仅把8个本轮生产核心场景接入现有隔离下拉框/批量入口，不新增调试平台或操作用户文档。新增1个AG入口测试使已有inventory精确断言154→155，必须同步而不取消断言，不改测试治理规则或选择器。"},
-    "constraints": ["不改用户数据库/文档、编辑器或 DOCX 引擎；不放宽授权/版本校验/结果安全限制。", "不以自动重放写操作恢复；所有恢复受原模型/Gate/工具预算、取消与期限控制。", "诊断只记录固定分类及布尔值，不记录工具原始参数、Prompt、正文或凭据。"],
-    "validation": ["精确15文件 test:plan/test:related 均通过且未缩减命令：前端652/652、tsc、Rust466/466、core_chain5/5、sm_broadcast4/4、doc-tests、governance:audit。另 test:governance21/21、build、Rust格式、diff空白检查通过。", "真实Binder新编译窗口由AI经Accessibility运行隔离批量入口，25/25终态匹配；逐项从实际窗口的回执核对新增8场景的错误码、执行状态、调用计数、native工具冻结/恢复及证据保留，8/8符合要求。不是实际专业编辑或真实Gate验收。", "用户独立授权最多8个真实DeepSeek合成请求；收紧最终工具清单前7/8合约匹配，1/8在final-only请求中选择edit_blocked，不伪记全通过；该响应形状已通过生产核心回放，最终收尾native清单为空且不执行。"],
-    "unresolved_items": ["旧日志未保存具体offset数字，不能回溯模型为何选择该参数，不能宣称所有历史样本已完整复现。", "8次真实Provider探针不是最终完整AgentTurn成功率统计；最终清单收紧后未新增真实请求抽样，不保证模型/网络永不失败。", "父G5及实际专业编辑、接受/保存验收不提升；本包只签收已证实读取中断链的修复及自动/真实窗口隔离验证。"]
+    "allowed_files": [
+      "src-tauri/src/ag/tool_exec.rs",
+      "src-tauri/src/ag/tool_registry.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/turn_prompt.rs",
+      "src-tauri/src/ag/turn_events.rs",
+      "src-tauri/src/ag/verification.rs",
+      "src-tauri/src/ipc/mod.rs",
+      "src/components/ag/AgentVerificationPanel.tsx",
+      "src/components/ag/AgentUI.test.tsx",
+      "scripts/test_governance.test.mjs",
+      ".governance/active_scope.json",
+      "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
+      "docs/01_modules/AG/A-AG-M-S-01_代理状态机设计.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md"
+    ],
+    "frontend_validation_extension": {
+      "files": [
+        "src/components/ag/AgentVerificationPanel.tsx",
+        "src/components/ag/AgentUI.test.tsx",
+        "scripts/test_governance.test.mjs"
+      ],
+      "basis": "用户本轮终极目标和既有自行前端窗口验证授权；已确认运行中 Binder 已重编译且 Accessibility 可用。仅把8个本轮生产核心场景接入现有隔离下拉框/批量入口，不新增调试平台或操作用户文档。新增1个AG入口测试使已有inventory精确断言154→155，必须同步而不取消断言，不改测试治理规则或选择器。"
+    },
+    "constraints": [
+      "不改用户数据库/文档、编辑器或 DOCX 引擎；不放宽授权/版本校验/结果安全限制。",
+      "不以自动重放写操作恢复；所有恢复受原模型/Gate/工具预算、取消与期限控制。",
+      "诊断只记录固定分类及布尔值，不记录工具原始参数、Prompt、正文或凭据。"
+    ],
+    "validation": [
+      "精确15文件 test:plan/test:related 均通过且未缩减命令：前端652/652、tsc、Rust466/466、core_chain5/5、sm_broadcast4/4、doc-tests、governance:audit。另 test:governance21/21、build、Rust格式、diff空白检查通过。",
+      "真实Binder新编译窗口由AI经Accessibility运行隔离批量入口，25/25终态匹配；逐项从实际窗口的回执核对新增8场景的错误码、执行状态、调用计数、native工具冻结/恢复及证据保留，8/8符合要求。不是实际专业编辑或真实Gate验收。",
+      "用户独立授权最多8个真实DeepSeek合成请求；收紧最终工具清单前7/8合约匹配，1/8在final-only请求中选择edit_blocked，不伪记全通过；该响应形状已通过生产核心回放，最终收尾native清单为空且不执行。"
+    ],
+    "unresolved_items": [
+      "旧日志未保存具体offset数字，不能回溯模型为何选择该参数，不能宣称所有历史样本已完整复现。",
+      "8次真实Provider探针不是最终完整AgentTurn成功率统计；最终清单收紧后未新增真实请求抽样，不保证模型/网络永不失败。",
+      "父G5及实际专业编辑、接受/保存验收不提升；本包只签收已证实读取中断链的修复及自动/真实窗口隔离验证。"
+    ]
   },
   "confirmation_basis": "2026-09-08 人类明确授权根据需求与审计结果按步骤修复并逐项自检验证；纳入已有 db/mod.rs 与 agService.ts 未提交修改。2026-09-15 人类在本会话明确确认 P00 五份设计文件、原计划/验证卡、Scope 记录及脚本生成 ADUS 的范围扩展；既有 confirmation=YES 保持不变。",
   "gateway_trace_work_package": {
@@ -736,13 +1065,18 @@
       "普通前置说明不作为语义来源；明确损坏或冲突控制仍整批拒绝；纠错不重置调用计数和已执行证据。"
     ],
     "issue_trace": "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md §14.59",
-    "phase_gate": {"status":"passed","evidence":"沿用 BR-AG-STATE-001/002、BR-AG-DATA-004/005、BR-AG-OBS-001、X-SEQ-001；同步既有状态机，不引入专业能力。"},
+    "phase_gate": {
+      "status": "passed",
+      "evidence": "沿用 BR-AG-STATE-001/002、BR-AG-DATA-004/005、BR-AG-OBS-001、X-SEQ-001；同步既有状态机，不引入专业能力。"
+    },
     "validation": [
       "精确12文件 test:plan 通过；最终同输入 test:related exit 0：前端651/651、Rust464/464、core_chain5/5、sm_broadcast4/4、doc-tests、governance:audit通过。",
       "生产入口固定传输新增18场景覆盖正文缺失/非法/不完整/空回答后的纠正、前置说明+原生工具、显式损坏控制拒绝、纠错耗尽、已有读取证据、确认后正文/工具协议防重放、参数/控制共享计数、六次模型上限，以及纠错中Gate拒绝/取消/断流/HTTP402。所有场景验证同回合唯一终态、Gate/模型次数、零非法工具执行及无未验证正文泄漏。",
       "test:governance21/21、npm run build（含TypeScript）、7个Rust文件rustfmt --check、git diff --check通过。首次沙箱内定向生产测试因环回端口Operation not permitted失败，获准本机测试权限后定向及多轮完整关联回归通过，环境失败不计通过。"
     ],
-    "unresolved_items": ["HTTP_402 为独立供应商余额问题，本包不更改账号、密钥或计费配置；不保证真实模型永远输出合规响应。"]
+    "unresolved_items": [
+      "HTTP_402 为独立供应商余额问题，本包不更改账号、密钥或计费配置；不保证真实模型永远输出合规响应。"
+    ]
   },
   "tool_reliability_work_package": {
     "id": "AG-TOOL-RELIABILITY-01",
@@ -788,7 +1122,12 @@
         "docs/01_modules/AG/A-AG-X-L-04_代理1.0开发与验证计划.md",
         "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md"
       ],
-      "selection": ["frontend-full", "typescript", "rust-full", "governance:audit"]
+      "selection": [
+        "frontend-full",
+        "typescript",
+        "rust-full",
+        "governance:audit"
+      ]
     },
     "validation": [
       "精确八文件 test:plan 通过；首次受限 test:related 保留为失败证据（前端 651/651，通过；Rust 因本机环回权限及 LibreOffice signal 6 未通过，不计 pass）。获准本机测试服务后，同一 test:related exit 0：前端 651/651、Rust 464/464、core_chain 5/5、sm_broadcast 4/4、doc-tests、TypeScript、governance:audit 通过。",
@@ -1738,235 +2077,366 @@
     ]
   },
   "control_envelope_contract_work_package": {
-      "id": "AG-CONTROL-ENVELOPE-CONTRACT-01",
-      "task_type": "CODE_CHANGE",
-      "governance_phase": "IMPLEMENTATION",
-      "status": "READY",
-      "confirmation": "YES",
-      "authorization": "2026-10-29 人类在核对 turn 6 连续三次 AG_MODEL_CONTROL_MISSING -> AG_MODEL_CORRECTION_LIMIT 的证据后，要求按建议获取授权完成修复，并明确要求不留残留。",
-      "issue_trace": "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md 工具传输契约",
-      "allowed_files": [
-        "src-tauri/src/ag/model_output.rs",
-        "src-tauri/src/ag/turn_tool_loop.rs",
-        "src-tauri/src/ag/turn_prompt.rs",
-        "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
-        ".governance/active_scope.json"
-      ],
-      "constraints": [
-        "只收敛新回合(native-business-tool-v1)的控制封套契约；旧批次回合按冻结协议续行的兼容路径不动。",
-        "不删除旧批次解析与历史投影；删除会违反 A-AG-I-P-01 版本契约。",
-        "不改提案、计划、执行器、预算与用户数据。",
-        "所有改动必须先有可复现测试，再报告完成。"
-      ],
-      "runtime_report": "本工作包 validation 字段",
-      "validation": {
-        "cargo_fmt_check": "passed",
-        "ag_module_tests": "270/270 passed",
-        "npm_test": "676/676 passed (27 files)",
-        "cargo_test_full": "passed (exit 0)",
-        "governance_audit": "passed (exit 0)",
-        "test_plan": "passed; selected npm test, full cargo test and governance:audit",
-        "real_window": "not verified after rebuild"
-      },
-      "unresolved_items": [
-        "运行中的客户端仍是旧二进制；需重新构建并重启后，在真实窗口复验一次续写链路。",
-        "缺少控制时的原始 arguments 仍不落库（只有 sha256 与字节数），本次无法还原被拒参数的具体形状；后续若再出现同类拒绝，仍需靠字节比对推断。"
-      ]
+    "id": "AG-CONTROL-ENVELOPE-CONTRACT-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "IMPLEMENTATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-10-29 人类在核对 turn 6 连续三次 AG_MODEL_CONTROL_MISSING -> AG_MODEL_CORRECTION_LIMIT 的证据后，要求按建议获取授权完成修复，并明确要求不留残留。",
+    "issue_trace": "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md 工具传输契约",
+    "allowed_files": [
+      "src-tauri/src/ag/model_output.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/turn_prompt.rs",
+      "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "只收敛新回合(native-business-tool-v1)的控制封套契约；旧批次回合按冻结协议续行的兼容路径不动。",
+      "不删除旧批次解析与历史投影；删除会违反 A-AG-I-P-01 版本契约。",
+      "不改提案、计划、执行器、预算与用户数据。",
+      "所有改动必须先有可复现测试，再报告完成。"
+    ],
+    "runtime_report": "本工作包 validation 字段",
+    "validation": {
+      "cargo_fmt_check": "passed",
+      "ag_module_tests": "270/270 passed",
+      "npm_test": "676/676 passed (27 files)",
+      "cargo_test_full": "passed (exit 0)",
+      "governance_audit": "passed (exit 0)",
+      "test_plan": "passed; selected npm test, full cargo test and governance:audit",
+      "real_window": "not verified after rebuild"
     },
+    "unresolved_items": [
+      "运行中的客户端仍是旧二进制；需重新构建并重启后，在真实窗口复验一次续写链路。",
+      "缺少控制时的原始 arguments 仍不落库（只有 sha256 与字节数），本次无法还原被拒参数的具体形状；后续若再出现同类拒绝，仍需靠字节比对推断。"
+    ]
+  },
   "block_ops_batch_limit_work_package": {
-      "id": "AG-BLOCKOPS-LIMIT-ALIGN-01",
-      "task_type": "CODE_CHANGE",
-      "governance_phase": "IMPLEMENTATION",
-      "status": "READY",
-      "confirmation": "YES",
-      "authorization": "2026-10-29 人类在核对最近四轮日志（单批 102/25/29 被拒、schema 声明 32 而运行时 24）后，明确要求按 64 块实施，并按建议一并修复单一来源、字节门禁与提示词投影。",
-      "issue_trace": "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md 历史实现登记（2026-08-11 AG-TASK-01）",
-      "allowed_files": [
-        "src-tauri/src/ag/edit_support.rs",
-        "src-tauri/src/ag/bdocx_capabilities.rs",
-        "src-tauri/src/ag/edit_runtime_tests.rs",
-        ".governance/active_scope.json"
-      ],
-      "constraints": [
-        "上限只保留一个来源（edit_support 常量），schema 与运行时判定都引用它，不得再出现两处数字。",
-        "按人类决定取 64 块；另加序列化字节门禁，防止单批 payload 撑爆上下文。",
-        "不改 DiffCard、提案批次、执行器与确认语义。",
-        "设计文档已声明不得在文档另设数字，因此不再向文档写入具体数值。"
-      ],
-      "runtime_report": "本工作包 validation 字段",
-      "validation": {
-        "block_ops_limit": "64，单一来源 edit_support::MAX_BLOCK_OPS_PER_BATCH，schema maxItems 与运行时判定共用",
-        "block_ops_byte_gate": "序列化 operations <= 65536 字节",
-        "ag_module_tests": "271/271 passed",
-        "cargo_lib_tests": "518 passed, 0 failed",
-        "npm_test": "676/676 passed (27 files)",
-        "cargo_fmt_check": "passed",
-        "governance_audit": "passed (exit 0)",
-        "test_plan": "passed; npm test + full cargo test + governance:audit",
-        "real_window": "not verified after rebuild"
-      },
-      "unresolved_items": [
-        "运行中的客户端仍是上一版二进制；需重启后复验一次续写（新构建号见报告）。",
-        "字节上限 64KiB 为首次取值，缺真实大章节样本；若正常一章超过该值，需要按证据调整而不是放宽数量上限。"
-      ]
+    "id": "AG-BLOCKOPS-LIMIT-ALIGN-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "IMPLEMENTATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-10-29 人类在核对最近四轮日志（单批 102/25/29 被拒、schema 声明 32 而运行时 24）后，明确要求按 64 块实施，并按建议一并修复单一来源、字节门禁与提示词投影。",
+    "issue_trace": "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md 历史实现登记（2026-08-11 AG-TASK-01）",
+    "allowed_files": [
+      "src-tauri/src/ag/edit_support.rs",
+      "src-tauri/src/ag/bdocx_capabilities.rs",
+      "src-tauri/src/ag/edit_runtime_tests.rs",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "上限只保留一个来源（edit_support 常量），schema 与运行时判定都引用它，不得再出现两处数字。",
+      "按人类决定取 64 块；另加序列化字节门禁，防止单批 payload 撑爆上下文。",
+      "不改 DiffCard、提案批次、执行器与确认语义。",
+      "设计文档已声明不得在文档另设数字，因此不再向文档写入具体数值。"
+    ],
+    "runtime_report": "本工作包 validation 字段",
+    "validation": {
+      "block_ops_limit": "64，单一来源 edit_support::MAX_BLOCK_OPS_PER_BATCH，schema maxItems 与运行时判定共用",
+      "block_ops_byte_gate": "序列化 operations <= 65536 字节",
+      "ag_module_tests": "271/271 passed",
+      "cargo_lib_tests": "518 passed, 0 failed",
+      "npm_test": "676/676 passed (27 files)",
+      "cargo_fmt_check": "passed",
+      "governance_audit": "passed (exit 0)",
+      "test_plan": "passed; npm test + full cargo test + governance:audit",
+      "real_window": "not verified after rebuild"
     },
-"long_text_edit_flow_work_package": {
-      "id": "AG-LONG-TEXT-EDIT-FLOW-01",
-      "task_type": "CODE_CHANGE",
-      "governance_phase": "VALIDATION",
-      "status": "READY",
-      "confirmation": "YES",
-      "authorization": "2026-10-29 人类在指出“反复门禁、额度误报、缺少拆分能力”后，明确要求按 1-5 顺序完整修复。",
-      "issue_trace": "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
-      "allowed_files": [
-        "src-tauri/src/ag/turn_prompt.rs",
-        "src-tauri/src/ag/turn_tool_loop.rs",
-        "src-tauri/src/ag/bdocx_capabilities.rs",
-        "src-tauri/src/ag/edit_support.rs",
-        "src-tauri/src/ag/edit_runtime_tests.rs",
-        "src-tauri/src/ag/prompts.rs",
-        ".governance/active_scope.json",
-        "src-tauri/src/ag/block_ops.rs",
-        "src-tauri/src/ent/gateway.rs"
-      ],
-      "constraints": [
-        "1-3 只改提示词/消息与门禁文案，不改执行与确认语义。",
-        "4 的真实自动拆批会改动 propose_edit 返回契约与 DiffCard 批量语义，未获授权前不实施。",
-        "5 的跨回合续办需要新的持久化与状态机设计，先设计后实现。"
-      ],
-      "validation": {
-        "item_1_budget": "done：预算文案明确“剩余即可用次数”，并禁止在剩余>0 时声称额度用尽；completion_stage 落 remainingToolCalls/remainingRounds",
-        "item_2_append": "done：能力声明与重写路由明确尾部多段追加用 append，禁止同锚点重复 insert_after",
-        "item_3_granularity": "done：schema description 投影“每批建议上限 + 写完一章立即提交”",
-        "item_4_autosplit": "done：单次上限 320（5×64），超限给区间；同章 adjudicationGroup 合成一张卡；90 段整章实测 1 卡/90 卡两种形态",
-        "item_5_resume": "done：新回合从 proposal_facts 投影 [EDIT RESUME]（仅本会话 pending 且未 saved），提示先核对、不重读全文、不重复提案",
-        "cargo_test": "521 passed",
-        "npm_test": "676 passed",
-        "governance_audit": "passed",
-        "real_window": "not verified after rebuild; expected clientBuildId cc6d360a130d5bc61e1925c8a2f1bb5ac67f3e3d7717c290a6bdcf406366b7d5",
-        "block_ops_tests": "7 passed",
-        "build_id": "9b0314b7f8b2966513e6404aefa2dfc95b5798b06ba0871f47babcce3be6b4c9",
-        "turn_prompt_tests": "7 passed（含 resume 投影用例）"
-      },
-      "unresolved_items": [
-        "真实窗口未复验：需要重启 tauri dev 后确认 clientBuildId=9b0314b7…，并跑一次续写确认一次成卡。"
-      ]
+    "unresolved_items": [
+      "运行中的客户端仍是上一版二进制；需重启后复验一次续写（新构建号见报告）。",
+      "字节上限 64KiB 为首次取值，缺真实大章节样本；若正常一章超过该值，需要按证据调整而不是放宽数量上限。"
+    ]
+  },
+  "long_text_edit_flow_work_package": {
+    "id": "AG-LONG-TEXT-EDIT-FLOW-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-10-29 人类在指出“反复门禁、额度误报、缺少拆分能力”后，明确要求按 1-5 顺序完整修复。",
+    "issue_trace": "docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md",
+    "allowed_files": [
+      "src-tauri/src/ag/turn_prompt.rs",
+      "src-tauri/src/ag/turn_tool_loop.rs",
+      "src-tauri/src/ag/bdocx_capabilities.rs",
+      "src-tauri/src/ag/edit_support.rs",
+      "src-tauri/src/ag/edit_runtime_tests.rs",
+      "src-tauri/src/ag/prompts.rs",
+      ".governance/active_scope.json",
+      "src-tauri/src/ag/block_ops.rs",
+      "src-tauri/src/ent/gateway.rs"
+    ],
+    "constraints": [
+      "1-3 只改提示词/消息与门禁文案，不改执行与确认语义。",
+      "4 的真实自动拆批会改动 propose_edit 返回契约与 DiffCard 批量语义，未获授权前不实施。",
+      "5 的跨回合续办需要新的持久化与状态机设计，先设计后实现。"
+    ],
+    "validation": {
+      "item_1_budget": "done：预算文案明确“剩余即可用次数”，并禁止在剩余>0 时声称额度用尽；completion_stage 落 remainingToolCalls/remainingRounds",
+      "item_2_append": "done：能力声明与重写路由明确尾部多段追加用 append，禁止同锚点重复 insert_after",
+      "item_3_granularity": "done：schema description 投影“每批建议上限 + 写完一章立即提交”",
+      "item_4_autosplit": "done：单次上限 320（5×64），超限给区间；同章 adjudicationGroup 合成一张卡；90 段整章实测 1 卡/90 卡两种形态",
+      "item_5_resume": "done：新回合从 proposal_facts 投影 [EDIT RESUME]（仅本会话 pending 且未 saved），提示先核对、不重读全文、不重复提案",
+      "cargo_test": "521 passed",
+      "npm_test": "676 passed",
+      "governance_audit": "passed",
+      "real_window": "not verified after rebuild; expected clientBuildId cc6d360a130d5bc61e1925c8a2f1bb5ac67f3e3d7717c290a6bdcf406366b7d5",
+      "block_ops_tests": "7 passed",
+      "build_id": "9b0314b7f8b2966513e6404aefa2dfc95b5798b06ba0871f47babcce3be6b4c9",
+      "turn_prompt_tests": "7 passed（含 resume 投影用例）"
     },
+    "unresolved_items": [
+      "真实窗口未复验：需要重启 tauri dev 后确认 clientBuildId=9b0314b7…，并跑一次续写确认一次成卡。"
+    ]
+  },
   "docx_native_alignment_work_package": {
-      "id": "DOCX-NATIVE-ALIGNMENT-01",
-      "task_type": "CODE_CHANGE",
-      "governance_phase": "VALIDATION",
+    "id": "DOCX-NATIVE-ALIGNMENT-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "2026-11-09 人类确认 Q1-Q11 与裁决 1-6，Confirmation Gate、SC-01 及 Turn 10 收口扩展（A1 SQLite pageSetup Migration 21 与 IPC 测试 src-tauri/src/ipc/system_tests.rs + 20 处原生弹窗移除；A2 同步 README/APC/A-VAL-X-V-02/A-SYS-C-T-02/CLAUDE.md、LICENSE/GENOFFICE-NOTICE 与台账注册表，禁止修改 A-SYS-C-T-01 与 AGENTS/ADU/ADP）。",
+    "issue_trace": ".governance/issues/DOCX-NATIVE-ALIGNMENT-01.md",
+    "runtime_report": ".governance/issues/DOCX-NATIVE-ALIGNMENT-01.md §12",
+    "allowed_files": [
+      "packages/genoffice/**",
+      "package.json",
+      "package-lock.json",
+      "vite.config.ts",
+      "tsconfig.json",
+      ".gitignore",
+      "LICENSE",
+      "README.md",
+      "CLAUDE.md",
+      ".p1-spike/**",
+      "src-tauri/Cargo.toml",
+      "src-tauri/Cargo.lock",
+      "src-tauri/tauri.conf.json",
+      "src-tauri/src/lib.rs",
+      "src-tauri/src/db/mod.rs",
+      "src-tauri/src/ed/routes.rs",
+      "src-tauri/src/ipc/system_tests.rs",
+      "src-tauri/src/doc/**",
+      "src-tauri/src/prv/**",
+      "src-tauri/src/reference/**",
+      "src-tauri/src/workspace/**",
+      "src-tauri/src/ag/**",
+      "src-tauri/src/de/**",
+      "src-tauri/tests/**",
+      "src-tauri/resources/**",
+      "scripts/prepare_bundled_tools.sh",
+      "scripts/verify_bundled_tools.sh",
+      "scripts/test_governance.test.mjs",
+      "src/components/prv/**",
+      "src/components/ed/**",
+      "src/components/ag/AgentPanel.tsx",
+      "src/components/ag/AgentUI.test.tsx",
+      "src/components/ws/FileTree.tsx",
+      "src/components/ws/FileTreeNode.tsx",
+      "src/components/ws/TimelinePanel.tsx",
+      "src/components/ws/WorkspaceUI.test.tsx",
+      "src/components/shell/TabStrip.tsx",
+      "src/components/shell/ShellComponents.test.tsx",
+      "src/services/docService.ts",
+      "src/services/docService.test.ts",
+      "src/services/edService.ts",
+      "src/services/edBlockOps.ts",
+      "src/services/edImageOps.ts",
+      "src/services/edStyleOps.ts",
+      "src/services/edTableOps.ts",
+      "src/services/edRuntime.test.ts",
+      "src/services/edOperations.test.ts",
+      "src/services/prvService.ts",
+      "src/services/prvRuntime.test.ts",
+      "src/services/workspaceRuntime.test.ts",
+      "src/services/referencePayload.test.ts",
+      "src/store/edViewPrefsStore.ts",
+      "src/store/edStore.ts",
+      "src/store/edState.test.ts",
+      "src/store/tabsStore.ts",
+      "src/store/systemState.test.ts",
+      "src/styles.css",
+      "src/main.tsx",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      "docs/00_core/generated/**",
+      "docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md",
+      "docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md",
+      ".governance/product-capability-registry.json",
+      ".governance/test-governance.json",
+      ".governance/function-ledger.json",
+      ".governance/issues/DOCX-NATIVE-ALIGNMENT-01.md",
+      ".governance/active_scope.json"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "docs/01_modules/SYS/A-SYS-C-T-01_系统总体架构.md",
+      "src-tauri/src/acct/**",
+      "src-tauri/src/ent/**",
+      "src-tauri/src/ast/**",
+      "src-tauri/src/kb/**",
+      "src-tauri/src/tpl/**",
+      "src-tauri/src/cbt/**",
+      "docs/research/**",
+      "docs/binder_ui/**",
+      "docs/.archive/**"
+    ],
+    "constraints": [
+      "严格执行双轨语义：原生 .docx（is_bdocx = false）只读预览 + doc.create_draft(overwrite=false) 即时建草稿打开（绝不静默覆盖既有草稿）；BDocx（strict *.draft.docx 或 bdocx_manifest）直接进入 ED 局部写回。",
+      "彻底切割 Pandoc/FontPlan/Lua/reference.docx 与 .p1-spike/；packages/genoffice/ 保留 Apache-2.0（及 vendor MPL-2.0/MIT/Unicode-3.0）第三方声明，Binder 保持闭源与离线 CSP。",
+      "Callout 命名「边框底纹框（Callout）」，原生 <w:txbxContent>/<v:textbox> 与复杂 XML 节点保护只读不丢失；session blockId 由 block_backfill 重建而不写入 OOXML XML。",
+      "前端新增测试全部合入既有 26 个物理测试文件（遵守 module baseline_frontend_test_files 预算）。",
+      "Turn 10 明确未批准修改 A-SYS-C-T-01，保持冻结；不得宣称 G5 实机验收已通过。"
+    ],
+    "stop_conditions": [],
+    "validation": {
+      "npm_test": "passed: 27 files, 714/714 tests",
+      "cargo_test": "passed: 537/537 lib + 5/5 core_chain + 4/4 sm_broadcast (546/546, BypassSandbox for 127.0.0.1 loopback fixtures)",
+      "test_governance": "passed: 29/29 tests, 108 assets, 1240 tests, 0 findings",
+      "product_audit_and_test": "passed: 7 capabilities, 19 variants, 0 findings; product:test 13 passed | 16 skipped (29)",
+      "governance_audit_with_issue": "passed: 0 governance_findings, Scope Lock & Issue Trace scope passed",
+      "tsc_and_vite_build": "passed: tsc 0 errors, Vite 598 modules built with offline KaTeX fonts",
+      "working_tree_entries": "412 total (303 packages/genoffice + 109 non-genoffice paths; 26 physical *.test.* files)",
+      "g5_manual_validation": "pending: Word/WPS OOXML corpus + macOS WKWebView real-window CSP & interaction not yet manually verified (release=not_ready)"
+    },
+    "unresolved_items": [
+      "G5 真实 OOXML 样本语料（Word/WPS 生成的复杂样本）及 macOS Tauri WKWebView 实机离线 CSP 与交互闭环尚未人工实机验收（system_validation=pending, release=not_ready）。",
+      "git working tree 保留于 fix/docx-native-alignment 分支未提交，等待人类显式 commit 授权后执行统一提交。"
+    ]
+  },
+  "doc_native_modularization_work_package": {
+    "id": "DOC-NATIVE-MODULARIZATION-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "本侧对话人类：按照建议优化治理这个文件，并且对齐规则映射，对代码进行标注。",
+    "issue_trace": ".governance/issues/DOC-NATIVE-MODULARIZATION-01.md",
+    "allowed_files": [
+      "src-tauri/src/doc/native_docx.rs",
+      "src-tauri/src/doc/native_docx/**",
+      ".governance/issues/DOC-NATIVE-MODULARIZATION-01.md",
+      ".governance/active_scope.json",
+      "docs/01_modules/DOC/DOC_triage.md",
+      "docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md",
+      ".governance/product-capability-registry.json",
+      ".governance/function-ledger.json",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      "docs/00_core/generated/**"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "src/components/**"
+    ],
+    "runtime_report": ".governance/issues/DOC-NATIVE-MODULARIZATION-01.md §Runtime Report",
+    "validation": {
+      "related": "passed: frontend 714/714; Rust 537+5+4; governance tests 29/29",
+      "governance_audit": "passed: 0 findings",
+      "product_audit": "passed: 0 findings",
+      "public_api": "existing module paths preserved",
+      "test_preservation": "16 functions / 174 assertions retained; function bodies token-identical"
+    },
+    "unresolved_items": [
+      "既有 DOCX 产品缺陷与 WKWebView/Word/WPS 系统验收不在本内部重构范围，未标为已修复。"
+    ]
+  },
+  "doc_page_layout_replacement_work_package": {
+    "id": "DOC-PAGE-LAYOUT-REPLACEMENT-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "IMPLEMENTATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "主会话人类确认 G2/G3 设计与替换清单；人类批准四个受托管分页核心文件及现有测试回归",
+    "issue_trace": ".governance/issues/DOC-PAGE-LAYOUT-REPLACEMENT-01.md",
+    "allowed_files": [
+      "package.json",
+      "package-lock.json",
+      "src-tauri/src/doc/**",
+      "src-tauri/src/ed/**",
+      "src-tauri/src/db/mod.rs",
+      "src-tauri/src/types/**",
+      "src-tauri/src/ipc/system_tests.rs",
+      "src/services/docService*",
+      "src/services/edService*",
+      "src/store/ed*",
+      "src/components/ed/**",
+      "src/components/prv/**",
+      "src/documentLayout/**",
+      "src/styles.css",
+      "docs/01_modules/DOC/**",
+      "docs/01_modules/ED/**",
+      "docs/01_modules/PRV/**",
+      "docs/01_modules/SYS/A-SYS-I-P-01*",
+      ".governance/**",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      "docs/00_core/generated/**",
+      "packages/genoffice/docs-renderer/pagination-types.ts",
+      "packages/genoffice/docs-renderer/pagination-slices.ts",
+      "packages/genoffice/docs-renderer/pagination-lines.ts",
+      "packages/genoffice/docs-renderer/pagination-sections.ts",
+      "scripts/test_governance.test.mjs",
+      "src/services/docService.ts",
+      "src/services/docService.test.ts",
+      "src/services/edService.ts",
+      "src/services/edRuntime.test.ts",
+      "src/store/edStore.ts",
+      "src/store/edViewPrefsStore.ts"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "docs/00_core/A-CORE-C-P-01_APC.md",
+      "governance.config.json"
+    ],
+    "runtime_report": ".governance/issues/DOC-PAGE-LAYOUT-REPLACEMENT-01.md §Task Runtime Report",
+    "validation": {
+      "test_related": "passed: frontend 723; Rust 539 + 5 + 4; test governance 29; TypeScript",
+      "production_build": "passed",
+      "issue_audit": "passed in isolated change set; unrelated concurrent research artifacts left in workspace",
+      "product_audit": "passed",
+      "browser": "preview/editor zoom line endings, cover, inline break, two columns, input undo, embedded font resources verified using fixtures"
+    },
+    "unresolved_items": [
+      "原始样本的 WKWebView、Word/WPS 对照、真实打印、IME 与复杂对象系统验收待执行"
+    ],
+    "followup": {
+      "status": "VALIDATING",
+      "implementation_validation": "passed: test:related, production build, issue audit on 70 scoped files, targeted WKWebView",
+      "runtime_report": ".governance/issues/DOC-PAGE-LAYOUT-REPLACEMENT-01.md §后续修复实施与验证记录",
+      "unresolved_items": [
+        "页眉页脚设置撤销历史",
+        "复杂对象与富页眉页脚跨模式版式一致",
+        "原始 DOCX 的 WKWebView、Word/WPS、输入法验收"
+      ]
+    },
+    "content_projection_followup": {
       "status": "READY",
       "confirmation": "YES",
-      "authorization": "2026-11-09 人类确认 Q1-Q11 与裁决 1-6，Confirmation Gate、SC-01 及 Turn 10 收口扩展（A1 SQLite pageSetup Migration 21 与 IPC 测试 src-tauri/src/ipc/system_tests.rs + 20 处原生弹窗移除；A2 同步 README/APC/A-VAL-X-V-02/A-SYS-C-T-02/CLAUDE.md、LICENSE/GENOFFICE-NOTICE 与台账注册表，禁止修改 A-SYS-C-T-01 与 AGENTS/ADU/ADP）。",
-      "issue_trace": ".governance/issues/DOCX-NATIVE-ALIGNMENT-01.md",
-      "runtime_report": ".governance/issues/DOCX-NATIVE-ALIGNMENT-01.md §12",
-      "allowed_files": [
-        "packages/genoffice/**",
-        "package.json",
-        "package-lock.json",
-        "vite.config.ts",
-        "tsconfig.json",
-        ".gitignore",
-        "LICENSE",
-        "README.md",
-        "CLAUDE.md",
-        ".p1-spike/**",
-        "src-tauri/Cargo.toml",
-        "src-tauri/Cargo.lock",
-        "src-tauri/tauri.conf.json",
-        "src-tauri/src/lib.rs",
-        "src-tauri/src/db/mod.rs",
-        "src-tauri/src/ed/routes.rs",
-        "src-tauri/src/ipc/system_tests.rs",
-        "src-tauri/src/doc/**",
-        "src-tauri/src/prv/**",
-        "src-tauri/src/reference/**",
-        "src-tauri/src/workspace/**",
-        "src-tauri/src/ag/**",
-        "src-tauri/src/de/**",
-        "src-tauri/tests/**",
-        "src-tauri/resources/**",
-        "scripts/prepare_bundled_tools.sh",
-        "scripts/verify_bundled_tools.sh",
-        "scripts/test_governance.test.mjs",
-        "src/components/prv/**",
-        "src/components/ed/**",
-        "src/components/ag/AgentPanel.tsx",
-        "src/components/ag/AgentUI.test.tsx",
-        "src/components/ws/FileTree.tsx",
-        "src/components/ws/FileTreeNode.tsx",
-        "src/components/ws/TimelinePanel.tsx",
-        "src/components/ws/WorkspaceUI.test.tsx",
-        "src/components/shell/TabStrip.tsx",
-        "src/components/shell/ShellComponents.test.tsx",
-        "src/services/docService.ts",
-        "src/services/docService.test.ts",
-        "src/services/edService.ts",
-        "src/services/edBlockOps.ts",
-        "src/services/edImageOps.ts",
-        "src/services/edStyleOps.ts",
-        "src/services/edTableOps.ts",
-        "src/services/edRuntime.test.ts",
-        "src/services/edOperations.test.ts",
-        "src/services/prvService.ts",
-        "src/services/prvRuntime.test.ts",
-        "src/services/workspaceRuntime.test.ts",
-        "src/services/referencePayload.test.ts",
-        "src/store/edViewPrefsStore.ts",
-        "src/store/edStore.ts",
-        "src/store/edState.test.ts",
-        "src/store/tabsStore.ts",
-        "src/store/systemState.test.ts",
-        "src/styles.css",
-        "src/main.tsx",
-        "docs/00_core/A-CORE-C-P-01_APC.md",
-        "docs/00_core/A-CORE-C-R-01_ADUS.md",
-        "docs/00_core/generated/**",
-        "docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md",
-        "docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md",
-        ".governance/product-capability-registry.json",
-        ".governance/test-governance.json",
-        ".governance/function-ledger.json",
-        ".governance/issues/DOCX-NATIVE-ALIGNMENT-01.md",
-        ".governance/active_scope.json"
-      ],
-      "forbidden_files": [
-        "ADU.md",
-        "ADP.md",
-        "AGENTS.md",
-        "docs/01_modules/SYS/A-SYS-C-T-01_系统总体架构.md",
-        "src-tauri/src/acct/**",
-        "src-tauri/src/ent/**",
-        "src-tauri/src/ast/**",
-        "src-tauri/src/kb/**",
-        "src-tauri/src/tpl/**",
-        "src-tauri/src/cbt/**",
-        "docs/research/**",
-        "docs/binder_ui/**",
-        "docs/.archive/**"
-      ],
-      "constraints": [
-        "严格执行双轨语义：原生 .docx（is_bdocx = false）只读预览 + doc.create_draft(overwrite=false) 即时建草稿打开（绝不静默覆盖既有草稿）；BDocx（strict *.draft.docx 或 bdocx_manifest）直接进入 ED 局部写回。",
-        "彻底切割 Pandoc/FontPlan/Lua/reference.docx 与 .p1-spike/；packages/genoffice/ 保留 Apache-2.0（及 vendor MPL-2.0/MIT/Unicode-3.0）第三方声明，Binder 保持闭源与离线 CSP。",
-        "Callout 命名「边框底纹框（Callout）」，原生 <w:txbxContent>/<v:textbox> 与复杂 XML 节点保护只读不丢失；session blockId 由 block_backfill 重建而不写入 OOXML XML。",
-        "前端新增测试全部合入既有 26 个物理测试文件（遵守 module baseline_frontend_test_files 预算）。",
-        "Turn 10 明确未批准修改 A-SYS-C-T-01，保持冻结；不得宣称 G5 实机验收已通过。"
-      ],
-      "stop_conditions": [],
-      "validation": {
-        "npm_test": "passed: 27 files, 714/714 tests",
-        "cargo_test": "passed: 537/537 lib + 5/5 core_chain + 4/4 sm_broadcast (546/546, BypassSandbox for 127.0.0.1 loopback fixtures)",
-        "test_governance": "passed: 29/29 tests, 108 assets, 1240 tests, 0 findings",
-        "product_audit_and_test": "passed: 7 capabilities, 19 variants, 0 findings; product:test 13 passed | 16 skipped (29)",
-        "governance_audit_with_issue": "passed: 0 governance_findings, Scope Lock & Issue Trace scope passed",
-        "tsc_and_vite_build": "passed: tsc 0 errors, Vite 598 modules built with offline KaTeX fonts",
-        "working_tree_entries": "412 total (303 packages/genoffice + 109 non-genoffice paths; 26 physical *.test.* files)",
-        "g5_manual_validation": "pending: Word/WPS OOXML corpus + macOS WKWebView real-window CSP & interaction not yet manually verified (release=not_ready)"
-      },
+      "validation": "77-path test:related, production build, 75-path isolated issue audit, original 02 WKWebView, XML round trip, synthetic formula pagination",
+      "runtime_report": ".governance/issues/DOC-PAGE-LAYOUT-REPLACEMENT-01.md §后续修复：封面、公式与目录的正文投影",
       "unresolved_items": [
-        "G5 真实 OOXML 样本语料（Word/WPS 生成的复杂样本）及 macOS Tauri WKWebView 实机离线 CSP 与交互闭环尚未人工实机验收（system_validation=pending, release=not_ready）。",
-        "git working tree 保留于 fix/docx-native-alignment 分支未提交，等待人类显式 commit 授权后执行统一提交。"
+        "复杂封面模板及复杂公式按已支持的 OOXML 结构限制编辑",
+        "旧快照目录缓存没有自动补写",
+        "重建表格时的公式来源定位与 Word/WPS 全文逐页比较"
+      ]
+    },
+    "editor_interaction_followup": {
+      "status": "READY",
+      "confirmation": "YES",
+      "validation": "81-path impact suite, production build, 79-path Issue audit, original 01 mouse and geometry verification, original 02 27 browser assertions, source package round trips",
+      "runtime_report": ".governance/issues/DOC-PAGE-LAYOUT-REPLACEMENT-01.md §后续修复：编辑交互、对象投影与保存保护",
+      "unresolved_items": [
+        "复杂对象或公式表格的细粒度编辑与写回",
+        "复杂图表显示、表格行内跨页和复杂浮动对象组合",
+        "Word/WPS 全文逐页对照和输入法候选"
       ]
     }
+  }
 }

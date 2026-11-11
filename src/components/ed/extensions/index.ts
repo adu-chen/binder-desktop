@@ -19,7 +19,7 @@ import { TableMap } from "@tiptap/pm/tables";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { CharacterCount } from "@tiptap/extension-character-count";
-import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import { Markdown } from "@tiptap/markdown";
 import { BlockIdExtension } from "./BlockIdExtension";
 import { TableIdExtension } from "./TableIdExtension";
@@ -30,8 +30,9 @@ import { FontSize } from "./FontSize";
 import { TableCellShading } from "./TableCellShading";
 import { ImageIdExtension } from "./ImageIdExtension";
 import { Callout } from "./Callout";
-import { CoverPage } from "./CoverPage";
+import { CoverLine, CoverPage } from "./CoverPage";
 import { TocBlock } from "./TocBlock";
+import { ProtectedDocxLine, ProtectedDocxObject, ProtectedDocxRun } from "./ProtectedDocxObject";
 import { MathNode } from "./MathNode";
 
 const tableResizeAffordanceKey = new PluginKey("binderTableResizeAffordance");
@@ -235,7 +236,25 @@ const BinderTableHeader = TableHeader.extend({
 export function buildEditorExtensions(): Extensions {
   return [
     // 基础富文本；禁用 v3 StarterKit 自带 link/underline/code，改用下方独立配置（避免重复扩展报错，并解除 code 的排他性）。
-    StarterKit.configure({ link: false, underline: false, code: false }),
+    StarterKit.configure({
+      link: false, underline: false, code: false, orderedList: false,
+      trailingNode: { notAfter: ["protectedDocxObject"] },
+    }),
+    OrderedList.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          type: {
+            default: null,
+            parseHTML: (el) => {
+              const value = el.getAttribute("type");
+              return value && /^[1aAiI]$/.test(value) ? value : null;
+            },
+            renderHTML: (attrs) => attrs.type ? { type: attrs.type } : {},
+          },
+        };
+      },
+    }),
     Code.extend({ excludes: "" }),
     // 官方 TipTap Markdown 与当前 3.27.1 扩展栈对齐；缩进遵循 CommonMark（四空格/Tab 为代码块）。
     // Markdown 保存前仍须经过 markdownCodec 的能力与语义往返校验，不能直接把 getMarkdown() 写盘。
@@ -244,6 +263,10 @@ export function buildEditorExtensions(): Extensions {
     TaskItem.configure({ nested: true }),
     Callout,
     CoverPage,
+    CoverLine,
+    ProtectedDocxObject,
+    ProtectedDocxLine,
+    ProtectedDocxRun,
     TocBlock,
     MathNode,
     // 图片（docx 嵌入图，允许 base64/inline）；PI-ED-08：拖拽调宽 + inline/block 嵌入切换（NodeView）。
@@ -288,7 +311,18 @@ export function buildEditorExtensions(): Extensions {
     // 表格族（docx 基础表格，必需子集）。
     // 列宽只支持直接拖拽：放大热区以保证可发现性；数值输入、均分列和行高不在本期范围。
     Table.configure({ resizable: true, handleWidth: 8, lastColumnResizable: true }),
-    TableRow,
+    TableRow.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          repeatHeader: {
+            default: null,
+            parseHTML: (element) => element.hasAttribute("data-repeat-header") ? element.getAttribute("data-repeat-header") === "1" : null,
+            renderHTML: (attrs) => attrs.repeatHeader === null ? {} : { "data-repeat-header": attrs.repeatHeader ? "1" : "0" },
+          },
+        };
+      },
+    }),
     BinderTableHeader,
     BinderTableCell,
     // TableCellShading：td/th 的不透明纯色属性，供人工操作、TableOperation 与 DOCX w:shd 往返共用。

@@ -1,3 +1,4 @@
+const { webcrypto } = await import("node:" + "crypto");
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
@@ -26,6 +27,25 @@ import {
   resolveDocxFontStack,
 } from "./docxEngineBridge";
 
+const originalRangeRects = Object.getOwnPropertyDescriptor(Range.prototype, "getClientRects");
+function mockDocxGeometry() {
+    // jsdom has no layout engine: supply DOM geometry, not a fake pagination result.
+    Object.defineProperty(Range.prototype, "getClientRects", {configurable:true,writable:true,value:function(this: Range) {
+      const parent=this.startContainer instanceof Element?this.startContainer:this.startContainer.parentElement;
+      const idx=Number(parent?.closest("[data-idx]")?.getAttribute("data-idx")??0);
+      return [{x:0,y:idx*24,top:idx*24,left:0,right:600,bottom:idx*24+20,width:600,height:20}] as unknown as DOMRectList;
+    }});
+    // jsdom has no layout engine: supply block geometry while exercising the production planner.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+      const idx=Number(this.getAttribute("data-idx") ?? 0);
+      const top=idx*24;
+      return {x:0,y:top,top,left:0,right:600,bottom:top+24,width:600,height:24,toJSON:()=>({})} as DOMRect;
+    });
+ }
+afterEach(() => {
+  if (originalRangeRects) Object.defineProperty(Range.prototype,"getClientRects",originalRangeRects);
+  else Reflect.deleteProperty(Range.prototype,"getClientRects");
+});
 afterEach(cleanup);
 
 // covers: BR-PRV-DATA-001, BR-PRV-DATA-002
@@ -354,6 +374,7 @@ describe("PptxPreview · 前端原生只读预览（无侧边栏平铺滚动模�
     const parsedDocx = await parseDocxBytesForPreview(richDocxBytes);
     expect(parsedDocx.visibleBlocks.length).toBe(5);
 
+    mockDocxGeometry();
     const docxStatusSpy = vi.fn();
     const docxView = render(
       <DocxPreview
@@ -506,7 +527,8 @@ describe("docxEngineBridge · 大文件限制与预览 LRU 缓存边界", () => 
     expect(arrayBufferSpy).not.toHaveBeenCalled();
   });
 
-  it("loadDocxForPreview 命中缓存跳过重复加载，reloadKey 强制刷新，invalidateDocxPreviewCache 按路径清理", async () => {
+  it("预览缓存验证源字节后复用解析，按绝对来源隔离工作区并支持路径清理", async () => {
+    vi.stubGlobal("crypto",webcrypto);
     const blankBytes = await buildBlankDocx();
     const mediaSpy = vi.spyOn(prvService, "mediaSrc").mockResolvedValue("asset://localhost/ws/note.docx");
     const fetchSpy = vi.fn(async () => ({
@@ -523,21 +545,28 @@ describe("docxEngineBridge · 大文件限制与预览 LRU 缓存边界", () => 
     const first = await loadDocxForPreview("note.docx");
     const second = await loadDocxForPreview("note.docx");
     expect(second).toBe(first);
-    expect(mediaSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(docxPreviewCache.getSignature("note.docx")).toBe(
-      `${blankBytes.byteLength}:Mon, 09 Nov 2026 00:00:00 GMT`,
-    );
+    expect(mediaSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const digest=Array.from(new Uint8Array(await webcrypto.subtle.digest("SHA-256",blankBytes))).map(b=>b.toString(16).padStart(2,"0")).join("");
+    expect(docxPreviewCache.getSignature("asset://localhost/ws/note.docx")).toBe(`${blankBytes.byteLength}:Mon, 09 Nov 2026 00:00:00 GMT:${digest}`);
+    mediaSpy.mockResolvedValueOnce("asset://localhost/other-workspace/note.docx");
+    const other=await loadDocxForPreview("note.docx");expect(other).not.toBe(first);
 
     // 传入新 reloadKey 时使用独立 key 触发重载
     await loadDocxForPreview("note.docx", undefined, 1);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-    expect(docxPreviewCache.get("note.docx#1")).toBeDefined();
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    expect(docxPreviewCache.get("asset://localhost/ws/note.docx#1")).toBeDefined();
 
     // invalidateDocxPreviewCache(path) 清理 path 及全部 path#* 变体
     invalidateDocxPreviewCache("note.docx");
-    expect(docxPreviewCache.get("note.docx")).toBeUndefined();
-    expect(docxPreviewCache.get("note.docx#1")).toBeUndefined();
+    expect(docxPreviewCache.get("asset://localhost/ws/note.docx")).toBeUndefined();
+    expect(docxPreviewCache.get("asset://localhost/ws/note.docx#1")).toBeUndefined();
+
+    let baseline = 0xcbf29ce484222325n;
+    for (const byte of blankBytes) baseline = BigInt.asUintN(64, (baseline ^ BigInt(byte)) * 0x100000001b3n);
+    const editSource = await loadDocxForPreview("note.docx", undefined, 0, baseline.toString());
+    expect(editSource.editorSourceBlocks.get(0)).toBe(0);
+    await expect(loadDocxForPreview("note.docx", undefined, 0, "0")).rejects.toThrow("DOCX_PROTECTED_SOURCE_DRIFT");
   });
 });
 
@@ -585,6 +614,7 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
     );
     const largeBytes = await zip.generateAsync({ type: "uint8array" });
 
+    mockDocxGeometry();
     const { container } = render(
       <DocxPreview
         path="capped_with_font_sub.docx"
@@ -607,6 +637,7 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
     expect(container.querySelector(".docx-preview-substitutions")!.textContent).toContain(
       "customserif → Songti SC",
     );
+    await waitFor(() => expect(screen.getByTestId("docx-paper-sheet").textContent).toContain("预览段落 3"));
     const sheetText = screen.getByTestId("docx-paper-sheet").textContent ?? "";
     expect(sheetText).toContain("预览段落 1");
     expect(sheetText).toContain("预览段落 3");

@@ -4,7 +4,6 @@ import { rangeSlot } from './dom-range'
 import { applyBlockMeta } from './pagination-measure'
 import {
   computeSectionedSlicesF2,
-  insertParityBlanks,
   sectionFirstPages,
 } from './pagination-slices'
 import type {
@@ -48,7 +47,7 @@ export function sliceWithLineSplit(
     if (!changed) break
     slices = computeSectionedSlicesF2(blocks, geoms, totalHeight, out)
   }
-  return insertParityBlanks(slices, geoms)
+  return slices
 }
 
 /**

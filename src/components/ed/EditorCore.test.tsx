@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Editor } from "@tiptap/core";
+import { Editor } from "@tiptap/core";
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
@@ -8,11 +8,13 @@ import {
   applyPendingImageDiffToEditor,
   clipboardImageDataSourcesFromHtml,
   clipboardImageFiles,
+  copyEditorSelection,
   imageDropAnchorAtClientPoint,
   imageDropTransferKind,
   imagePasteAnchorAtSelection,
   isEditorContentReady,
   isManagedImageClipboardHtml,
+  pasteFormulaClipboard,
   selectionContainsImage,
 } from "./Editor";
 import {
@@ -20,10 +22,72 @@ import {
   type AssistAdoptionDeps,
   type AssistAdoptionTarget,
 } from "./assistAdoption";
-import { DOC_REF_MIME } from "../../services/edLocate";
+import { DOC_REF_MIME, SELECTION_REF_MIME, registerEditor } from "../../services/edLocate";
+import { buildEditorExtensions } from "./extensions";
+import { MATH_CLIPBOARD_MIME } from "./extensions/MathNode";
 import { projectDocumentImages } from "../../services/edImageOps";
 import { deStore, type DiffView } from "../../store/deStore";
 import { edStore } from "../../store/edStore";
+
+// covers: BR-ED-DATA-003, BR-ED-DATA-004
+it("公式富文本粘贴保留显示模式，选区引用同时可用", () => {
+  const editor = new Editor({
+    element: document.createElement("div"),
+    extensions: buildEditorExtensions(),
+    content: '<p data-block-id="source" data-docx-index="7" data-layout-section="source-section"><span data-type="math" data-latex="x^2" data-display="block"></span></p><p>目标</p>',
+  });
+  registerEditor(editor);
+  try {
+    editor.commands.setNodeSelection(1);
+    const formats = new Map<string, string>();
+    const event = { clipboardData: { setData: formats.set.bind(formats) }, preventDefault: vi.fn() };
+    expect(copyEditorSelection(editor.view, event as unknown as ClipboardEvent)).toBe(true);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(JSON.parse(formats.get(SELECTION_REF_MIME)!).blockId).toBe("source");
+    expect(formats.get("text/plain")).toBe("\\[ x^2 \\]");
+
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    editor.view.pasteHTML(formats.get("text/html")!, {} as ClipboardEvent);
+    expect(editor.state.doc.lastChild?.lastChild?.attrs).toMatchObject({ latex: "x^2", display: "block" });
+    expect(editor.state.doc.lastChild?.textContent).toBe("目标");
+
+    editor.commands.setNodeSelection(0);
+    expect(copyEditorSelection(editor.view, event as unknown as ClipboardEvent)).toBe(true);
+    expect(formats.get("text/html")).toContain('<p data-pm-slice');
+    expect(formats.get("text/html")).toContain('data-type="math"');
+    expect(formats.get("text/html")).not.toMatch(/data-(block-id|docx-index|layout-section)/);
+  } finally {
+    registerEditor(null);
+    editor.destroy();
+  }
+});
+
+// covers: BR-ED-DATA-003
+it("正文粘贴 MathLive 剪贴板片段为可编辑行内公式", () => {
+  const editor = new Editor({
+    element: document.createElement("div"),
+    extensions: buildEditorExtensions(),
+    content: "<p>目标</p>",
+  });
+  try {
+    const latex = "\\frac{1}{2}";
+    editor.commands.setTextSelection(3);
+    const getData = (type: string) => type === MATH_CLIPBOARD_MIME ? latex : "";
+    expect(pasteFormulaClipboard(editor.view, { getData })).toBe(true);
+    expect(editor.state.doc.firstChild?.lastChild?.attrs).toMatchObject({ latex, display: "inline" });
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.state.doc.firstChild?.childCount).toBe(1);
+    expect(pasteFormulaClipboard(editor.view, {
+      getData: (type) => type === "text/plain" ? "\\[ x^2 \\]" : "",
+    })).toBe(true);
+    expect(editor.state.doc.firstChild?.lastChild?.attrs).toMatchObject({ latex: "x^2", display: "block" });
+    expect(pasteFormulaClipboard(editor.view, {
+      getData: (type) => type === "text/plain" ? "价格 $15" : "",
+    })).toBe(false);
+  } finally {
+    editor.destroy();
+  }
+});
 
 // Migrated intact from src/components/ed/Editor.imageDrop.test.tsx
 {

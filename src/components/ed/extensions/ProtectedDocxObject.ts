@@ -1,0 +1,316 @@
+import { Node, mergeAttributes, type Editor, type Range } from "@tiptap/core";
+import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
+import { closeHistory } from "@tiptap/pm/history";
+
+interface ProtectedPresentation {
+  update: (presentations: ReadonlyMap<string, string>) => void;
+}
+
+declare module "@tiptap/core" {
+  interface Storage {
+    protectedDocxObject: {
+      presentations: ReadonlyMap<string, string>;
+      mounted: Set<ProtectedPresentation>;
+      savingRevisions: Set<string>;
+    };
+  }
+}
+
+export function setProtectedDocxPresentations(editor: Editor, presentations: ReadonlyMap<string, string>) {
+  const storage = editor.storage.protectedDocxObject;
+  storage.presentations = presentations;
+  storage.mounted.forEach((view) => view.update(presentations));
+}
+
+function presentationStyle(properties: string[]) {
+  return {
+    default: "",
+    parseHTML: (el: HTMLElement) => properties.map((property) => {
+      const value = el.style.getPropertyValue(property);
+      return value && !/[;{}]/.test(value) ? `${property}:${value}` : "";
+    }).filter(Boolean).join(";"),
+    renderHTML: (attrs: Record<string, string>) => attrs.paperStyle ? { style: attrs.paperStyle } : {},
+  };
+}
+
+type RevisionDecision = "accept" | "reject";
+export const protectedRevisionDecision = "protectedRevisionDecision";
+
+function keepsRevision(kind: string, decision: RevisionDecision) {
+  return (decision === "accept") === (kind === "insert");
+}
+
+function dataAttribute(name: string) {
+  return {
+    default: null,
+    parseHTML: (el: HTMLElement) => el.getAttribute(name),
+  };
+}
+
+export const ProtectedDocxRun = Node.create({
+  name: "protectedDocxRun",
+  inline: true,
+  content: "text*",
+  marks: "",
+
+  addAttributes() {
+    return {
+      slot: {
+        default: null,
+        parseHTML: (el) => el.getAttribute("data-docx-text-slot"),
+        renderHTML: (attrs) => attrs.slot === null ? {} : { "data-docx-text-slot": attrs.slot },
+      },
+      locked: { ...dataAttribute("data-docx-locked-run"), rendered: false },
+      revisionId: { ...dataAttribute("data-docx-revision-id"), rendered: false },
+      decision: { ...dataAttribute("data-docx-revision-decision"), rendered: false },
+      paperStyle: presentationStyle(["color", "background-color", "font-family", "font-size",
+        "font-weight", "font-style", "text-decoration", "vertical-align"]),
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: "span[data-docx-text-slot], span[data-docx-locked-run]", preserveWhitespace: "full", priority: 100 }];
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    const { locked, revisionId, decision } = node.attrs;
+    if (!locked) return ["span", HTMLAttributes, 0];
+    return ["span", {
+      ...HTMLAttributes,
+      "data-docx-locked-run": locked,
+      ...(revisionId === null ? {} : { "data-docx-revision-id": revisionId }),
+      ...(decision ? { "data-docx-revision-decision": decision } : {}),
+      ...(decision && keepsRevision(locked, decision) ? {} : { contenteditable: "false" }),
+      ...(revisionId !== null && !decision ? { tabindex: 0, role: "button", "aria-label": locked === "insert" ? "插入修订" : "删除修订" } : {}),
+      ...(decision && !keepsRevision(locked, decision) ? { hidden: "" } : {}),
+    }, 0];
+  },
+});
+
+export const ProtectedDocxLine = Node.create({
+  name: "protectedDocxLine",
+  content: "protectedDocxRun*",
+  marks: "",
+  addAttributes() { return { paperStyle: presentationStyle(["text-align"]) }; },
+  parseHTML() { return [{ tag: 'p[data-docx-protected-line="1"]', preserveWhitespace: "full", priority: 100 }]; },
+  renderHTML({ HTMLAttributes }) { return ["p", { ...HTMLAttributes, "data-docx-protected-line": "1" }, 0]; },
+});
+
+/** Keep the original paragraph/run boundaries and immutable revision content. */
+export function permitsProtectedTextChange(before: PMNode, after: PMNode | null, revisionTransaction: boolean) {
+  if (before.type.name !== "protectedDocxObject" || before.attrs.editLayout !== "1"
+    || !after || !before.sameMarkup(after) || before.childCount !== after.childCount) return false;
+  for (let i = 0; i < before.childCount; i += 1) {
+    const line = before.child(i);
+    const nextLine = after.child(i);
+    if (!line.sameMarkup(nextLine) || line.childCount !== nextLine.childCount) return false;
+    for (let j = 0; j < line.childCount; j += 1) {
+      const run = line.child(j);
+      const nextRun = nextLine.child(j);
+      if (run.sameMarkup(nextRun)) {
+        const writable = run.attrs.slot !== null
+          || (run.attrs.decision && keepsRevision(run.attrs.locked, run.attrs.decision));
+        if (!writable && !run.eq(nextRun)) return false;
+      } else {
+        const { revisionId, locked, decision } = nextRun.attrs;
+        if (!revisionTransaction || revisionId === null || !locked
+          || (decision !== null && decision !== "accept" && decision !== "reject")
+          || (decision && !keepsRevision(locked, decision) && nextRun.content.size !== 0)
+          || !run.hasMarkup(nextRun.type, { ...nextRun.attrs, decision: run.attrs.decision }, nextRun.marks)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+export const ProtectedDocxObject = Node.create({
+  name: "protectedDocxObject",
+  group: "block",
+  content: "protectedDocxLine*",
+  selectable: true,
+  draggable: false,
+
+  addStorage() {
+    return { presentations: new Map<string, string>(), mounted: new Set<ProtectedPresentation>(), savingRevisions: new Set<string>() };
+  },
+
+  addAttributes() {
+    return {
+      fallback: {
+        default: "", rendered: false,
+        parseHTML: (el) => el.getAttribute("data-docx-text-layout") === "1" ? "" : el.textContent ?? "",
+      },
+      editLayout: {
+        default: null,
+        parseHTML: (el) => el.getAttribute("data-docx-text-layout"),
+        renderHTML: (attrs) => attrs.editLayout ? { "data-docx-text-layout": attrs.editLayout } : {},
+      },
+      revisionModel: {
+        ...dataAttribute("data-docx-revision-model"),
+        renderHTML: (attrs) => attrs.revisionModel ? { "data-docx-revision-model": attrs.revisionModel } : {},
+      },
+      paperStyle: presentationStyle(["width", "min-height", "background-color", "border-color", "border-width"]),
+    };
+  },
+
+  parseHTML() {
+    return [
+      { tag: '[data-docx-protected="1"][data-docx-index][data-docx-text-layout="1"]', priority: 80 },
+      { tag: '[data-docx-protected="1"][data-docx-index]', priority: 70, getContent: () => Fragment.empty },
+    ];
+  },
+
+  renderText({ node, range, pos }: { node: PMNode; range?: Range; pos: number }) {
+    if (node.attrs.editLayout !== "1") return String(node.attrs.fallback);
+    const from = range ? Math.max(0, range.from - pos - 1) : 0;
+    const to = range ? Math.min(node.content.size, range.to - pos - 1) : node.content.size;
+    return node.textBetween(from, to, "\n");
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    return node.attrs.editLayout === "1"
+      ? ["div", HTMLAttributes, 0]
+      : ["p", mergeAttributes(HTMLAttributes), node.attrs.fallback];
+  },
+
+  addNodeView() {
+    return ({ node, editor, getPos }) => {
+      let current = node;
+      let currentHtml: string | undefined;
+      const editable = node.attrs.editLayout === "1";
+      const storage = editor.storage.protectedDocxObject;
+      const dom = document.createElement("div");
+      dom.className = "ed-protected-object";
+      dom.dataset.docxProtected = "1";
+      if (editable) dom.classList.add("ed-protected-object-editable");
+      else dom.contentEditable = "false";
+      const body = document.createElement("div");
+      body.className = "ed-protected-object-body";
+      const select = (event: MouseEvent) => {
+        const position = getPos();
+        if (!editor.isEditable || typeof position !== "number") return;
+        event.preventDefault();
+        editor.view.focus();
+        editor.commands.setNodeSelection(position);
+      };
+      const textbox = node.attrs.docxProtectedKind === "textbox";
+      let panel: HTMLDivElement | null = null;
+      const closePanel = () => { panel?.remove(); panel = null; };
+      const revisionTrigger = (target: EventTarget | null) => target instanceof Element
+        ? target.closest<HTMLElement>("[data-docx-revision-id]:not([data-docx-revision-decision])") : null;
+      const chooseRevision = (id: string, decision: RevisionDecision) => {
+        const position = getPos();
+        if (!editor.isEditable || typeof position !== "number" || storage.savingRevisions.has(current.attrs.blockId)) return;
+        current.descendants((run, offset) => {
+          if (run.attrs.revisionId !== id || !run.attrs.locked || run.attrs.decision) return;
+          const replacement = run.type.create({ ...run.attrs, decision }, keepsRevision(run.attrs.locked, decision) ? run.content : null);
+          const start = position + 1 + offset;
+          const tr = closeHistory(editor.state.tr.replaceWith(start, start + run.nodeSize, replacement));
+          editor.view.dispatch(tr.setMeta(protectedRevisionDecision, true));
+          editor.view.dispatch(closeHistory(editor.state.tr));
+          return false;
+        });
+      };
+      const openPanel = (trigger: HTMLElement) => {
+        const id = trigger.dataset.docxRevisionId;
+        if (!id || !editor.isEditable || storage.savingRevisions.has(current.attrs.blockId)) return;
+        closePanel();
+        const controls = document.createElement("div");
+        controls.className = "ed-docx-revision-actions";
+        controls.contentEditable = "false";
+        controls.setAttribute("role", "group");
+        controls.setAttribute("aria-label", trigger.getAttribute("aria-label") ?? "修订");
+        for (const [decision, label] of [["accept", "接受修订"], ["reject", "拒绝修订"]] as const) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = label;
+          button.addEventListener("mousedown", (event) => event.preventDefault());
+          button.addEventListener("click", () => {
+            chooseRevision(id, decision);
+            closePanel();
+            editor.view.focus();
+          });
+          controls.append(button);
+        }
+        controls.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          closePanel();
+          trigger.focus();
+        });
+        controls.addEventListener("focusout", (event) => {
+          if (!(event.relatedTarget instanceof globalThis.Node) || !controls.contains(event.relatedTarget)) closePanel();
+        });
+        panel = controls;
+        dom.append(controls);
+        controls.querySelector("button")?.focus();
+      };
+      body.addEventListener("click", (event) => {
+        if (!editable) select(event);
+        const trigger = revisionTrigger(event.target);
+        if (trigger) openPanel(trigger);
+        else if (event.target instanceof Element && event.target.closest("a")) event.preventDefault();
+      });
+      body.addEventListener("keydown", (event) => {
+        const trigger = revisionTrigger(event.target);
+        if (!trigger || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault();
+        openPanel(trigger);
+      });
+      dom.append(body);
+      if (editable && textbox) {
+        const outline = document.createElement("div");
+        outline.className = "ed-textbox-outline";
+        outline.contentEditable = "false";
+        for (const edge of ["top", "right", "bottom", "left"]) {
+          const target = document.createElement("button");
+          target.type = "button";
+          target.className = `ed-textbox-edge ed-textbox-edge-${edge}`;
+          target.setAttribute("aria-label", "选中文本框");
+          if (edge !== "top") target.tabIndex = -1;
+          target.addEventListener("mousedown", (event) => event.preventDefault());
+          target.addEventListener("click", select);
+          outline.append(target);
+        }
+        const frame = document.createElement("div");
+        frame.className = "ed-textbox-frame";
+        frame.append(body, outline);
+        dom.append(frame);
+      }
+      const view = {
+        update(presentations: ReadonlyMap<string, string>) {
+          dom.dataset.docxProtectedKind = current.attrs.docxProtectedKind ?? "";
+          if (editable) {
+            body.style.cssText = current.attrs.paperStyle;
+            return;
+          }
+          dom.setAttribute("aria-label", "原生对象，可整块选中");
+          const html = presentations.get(String(current.attrs.blockId));
+          dom.classList.toggle("ed-protected-object-rendered", Boolean(html));
+          if (html && html !== currentHtml) body.innerHTML = html;
+          if (!html && body.textContent !== current.attrs.fallback) body.textContent = current.attrs.fallback;
+          currentHtml = html;
+        },
+      };
+      if (!editable) storage.mounted.add(view);
+      view.update(storage.presentations);
+      return {
+        dom,
+        ...(editable ? { contentDOM: body } : {}),
+        update(next) {
+          if (next.type !== node.type || (next.attrs.editLayout === "1") !== editable) return false;
+          const presentationChanged = !current.sameMarkup(next);
+          current = next;
+          if (presentationChanged) view.update(storage.presentations);
+          return true;
+        },
+        selectNode: () => dom.classList.add("ed-protected-object-selected"),
+        deselectNode: () => dom.classList.remove("ed-protected-object-selected"),
+        ignoreMutation: (mutation) => !editable || (mutation.type !== "selection"
+          && (mutation.target === body ? mutation.type === "attributes" : !body.contains(mutation.target))),
+        stopEvent: (event) => event.target instanceof Element && Boolean(event.target.closest(".ed-textbox-outline, .ed-docx-revision-actions, [data-docx-revision-id]:not([data-docx-revision-decision]), a")),
+        destroy: () => { closePanel(); storage.mounted.delete(view); },
+      };
+    };
+  },
+});

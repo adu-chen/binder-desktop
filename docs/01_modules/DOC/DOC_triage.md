@@ -1,0 +1,50 @@
+---
+文档编号：DOC-X-R-03
+文档状态：A
+负责模块：DOC
+文档职责：原生引擎空规则工具分类
+上游约束：ADU.md、A-DOC-M-T-01
+直接承接：native_docx XML 工具标注
+使用边界：仅登记现存空规则代码块
+变更要求：符号或路径迁移须同步记录
+---
+
+# DOC triage
+
+codes: UTIL-DOC-DOC-CONVERT-001
+文件: src-tauri/src/doc/native_docx/xml.rs
+分类: VALID_EMPTY
+原因: escape_xml_text 仅执行字符转义或 XML 切片/属性提取，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-002
+文件: src-tauri/src/doc/native_docx/xml.rs
+分类: VALID_EMPTY
+原因: escape_html_text 仅执行字符转义或 XML 切片/属性提取，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-003
+文件: src-tauri/src/doc/native_docx/xml.rs
+分类: VALID_EMPTY
+原因: xml_attr 仅执行字符转义或 XML 切片/属性提取，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+codes: UTIL-DOC-DOC-CONVERT-004
+文件: src-tauri/src/doc/native_docx/xml.rs
+分类: VALID_EMPTY
+原因: direct_child_elements 仅执行字符转义或 XML 切片/属性提取，无文档业务策略所有权。
+已采取动作: 保留纯工具标注；文档行为规则归编解码调用方。
+需要人类介入: 否
+已解决: 否
+
+## 变更记录
+
+| 日期 | 版本 | 变更内容 |
+|---|---|---|
+| 2026-11-10 | v1.0 | 登记原生引擎 XML 辅助工具分类 |

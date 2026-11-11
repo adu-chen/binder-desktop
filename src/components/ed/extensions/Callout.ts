@@ -73,6 +73,18 @@ export const Callout = Node.create<CalloutOptions>({
           "data-bg-color": normalizeColor(attrs.bgColor as string | undefined, "#EFF6FF"),
         }),
       },
+      paperStyle: {
+        default: null,
+        rendered: false,
+        parseHTML: (el) => {
+          const style = (el as HTMLElement).style;
+          const properties = ["top", "right", "bottom", "left"].flatMap((side) => [`border-${side}`, `padding-${side}`])
+            .concat("margin-left", "margin-right");
+          return properties.map((property) => [property, style.getPropertyValue(property)])
+            .filter(([, value]) => value && !/[;{}]/.test(value))
+            .map(([property, value]) => `${property}: ${value}`).join("; ") || null;
+        },
+      },
       docxIndex: {
         default: null,
         parseHTML: (el) => el.getAttribute("data-docx-index"),
@@ -96,7 +108,9 @@ export const Callout = Node.create<CalloutOptions>({
       mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
         "data-type": "callout",
         class: "ed-callout",
-        style: `border: 1px solid ${borderColor}; border-left: 4px solid ${borderColor}; background-color: ${bgColor}; padding: 10px 14px; border-radius: 4px`,
+        style: node.attrs.paperStyle
+          ? `${node.attrs.paperStyle}; background-color: ${bgColor}; border-radius: 0`
+          : `border: 1px solid ${borderColor}; border-left: 4px solid ${borderColor}; background-color: ${bgColor}; padding: 10px 14px; border-radius: 4px`,
       }),
       0,
     ];

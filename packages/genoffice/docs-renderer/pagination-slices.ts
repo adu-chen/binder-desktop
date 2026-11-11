@@ -255,7 +255,7 @@ export function computeSectionedSlicesF2(
 
   type ColEntry = { y: number; repeatHeader?: { top: number; height: number } }
   type Region = { top: number; height: number; section: number; cols: number; entries: ColEntry[] }
-  const pages: Array<{ section: number; regions: Region[] }> = []
+  const pages: Array<{ section: number; regions: Region[]; number: number }> = []
 
   let pageStart = 0 // starting Y of the current page (absolute)
   let curSection = initSection
@@ -286,13 +286,9 @@ export function computeSectionedSlicesF2(
   let pendingBandBottom = 0
   let curBlockNotes = false
 
-  // Safety net: a document legitimately needs at most a few column turns per
-  // block (forced breaks, line/row splits) — far beyond that means a placement
-  // loop stopped converging. Degrade by treating everything as fitting (the
-  // rest piles onto the current page, with a warning) instead of looping forever.
+  // Bound placement work. A non-convergent plan fails explicitly; never present piled-up content as a stable page.
   const maxColumnTurns = Math.max(65536, blocks.length * 8)
   let columnTurns = 0
-  let runaway = false
 
   // first block index of the current region (balancing walks this range for line boundaries)
   let regionStartBi = 0
@@ -304,12 +300,7 @@ export function computeSectionedSlicesF2(
   let curBi = 0
 
   const pushColumn = (y: number, headerH = 0, headerTop = 0) => {
-    if (++columnTurns > maxColumnTurns && !runaway) {
-      runaway = true
-      console.warn(
-        `[pagination] column-turn limit ${maxColumnTurns} exceeded at y=${y}; placing remaining content without page breaks`,
-      )
-    }
+    if (++columnTurns > maxColumnTurns) throw new Error(`DOC_LAYOUT_DID_NOT_CONVERGE: ${maxColumnTurns}`)
     const page = pages[pages.length - 1]
     page.regions[page.regions.length - 1].entries.push({
       y,
@@ -334,6 +325,13 @@ export function computeSectionedSlicesF2(
     pushColumn(y, headerH, headerTop)
   }
   const startPage = (y: number, section: number, headerH = 0, headerTop = 0) => {
+    const previous = pages[pages.length - 1]
+    const startType = geomOf(section).startType
+    const ordinal = pages.length + 1
+    if (previous && previous.section !== section &&
+      ((startType === 'evenPage' && ordinal % 2 === 1) || (startType === 'oddPage' && ordinal % 2 === 0))) {
+      pages.push({section: previous.section, number: previous.number + 1, regions: []})
+    }
     // a bandKeep block overflowed the closing page: the next page starts below
     // the true box bottom, or the preview window would cut the box and re-pin it
     if (pendingBandBottom > 0) {
@@ -346,8 +344,9 @@ export function computeSectionedSlicesF2(
     // gets its own capacity (same "first page" rule as sectionFirstPages)
     const firstOfSection = pages.length === 0 || pages[pages.length - 1].section !== section
     const g = geomOf(section)
-    contentH = Math.max((firstOfSection ? g.firstContentHeight : undefined) ?? g.contentHeight, 1)
-    pages.push({ section, regions: [] })
+    const number = firstOfSection && g.pageNumberStart !== undefined ? g.pageNumberStart : (pages[pages.length-1]?.number ?? 0)+1
+    contentH = Math.max((firstOfSection ? g.firstContentHeight : undefined) ?? (number%2===0 ? g.evenContentHeight : undefined) ?? g.contentHeight, 1)
+    pages.push({ section, regions: [], number })
     openRegion(y, section, headerH, headerTop)
     pageNoteSepPx = curBlockNotes ? FOOTNOTE_SEPARATOR_H : 0
     pageFloatBottom = 0
@@ -375,7 +374,7 @@ export function computeSectionedSlicesF2(
   const tryBalanceRegion = (endBi: number, endY: number): number | null => {
     const page = pages[pages.length - 1]
     const region = page.regions[page.regions.length - 1]
-    if (region.cols <= 1 || regionBroke || runaway) return null
+    if (region.cols <= 1 || regionBroke) return null
     const startY = region.entries[0]?.y
     if (startY === undefined || region.entries[0].repeatHeader) return null
     // boundary units: block tops always cuttable; in-block line starts cuttable
@@ -448,12 +447,12 @@ export function computeSectionedSlicesF2(
     const g = geomOf(curSection)
     const fresh =
       pages[pages.length - 1]?.section === curSection
-        ? colH
-        : Math.max(g.firstContentHeight ?? g.contentHeight, 1)
+        ? (colIdx+1<colCount ? colH : Math.max(((pages[pages.length-1].number+1)%2===0 ? g.evenContentHeight : undefined) ?? g.contentHeight,1))
+        : Math.max(g.firstContentHeight ?? (g.pageNumberStart !== undefined && g.pageNumberStart%2===0 ? g.evenContentHeight : undefined) ?? g.contentHeight, 1)
     return fresh - (curBlockNotes ? FOOTNOTE_SEPARATOR_H : 0)
   }
-  // whether height h fits in the current column (runaway degrade: everything fits)
-  const fits = (h: number): boolean => runaway || usedInCol + h <= capColH() + 0.01
+  // whether height h fits in the current column
+  const fits = (h: number): boolean => usedInCol + h <= capColH() + 0.01
   // whether the current column is empty (just changed columns or at column top)
   const colEmpty = () => usedInCol <= 0.01
   // whether the current page is entirely blank (guards forced breaks against empty pages)
@@ -514,7 +513,7 @@ export function computeSectionedSlicesF2(
         const page = pages[pages.length - 1]
         page.section = bSection
         page.regions.pop()
-        contentH = Math.max(g.firstContentHeight ?? g.contentHeight, 1)
+        contentH = Math.max(g.firstContentHeight ?? (pages[pages.length-1].number%2===0 ? g.evenContentHeight : undefined) ?? g.contentHeight, 1)
         openRegion(block.top, bSection)
       } else if (newCols !== colCount) {
         // continuous section changing column count: balance the closed multi-column
@@ -890,7 +889,7 @@ export function computeSectionedSlicesF2(
           // column. (Retesting the full block height after each turn never
           // fits a block taller than one column and used to loop forever.)
           let offset = 0
-          while (block.height - offset > capColH() - usedInCol + 0.01 && !runaway) {
+          while (block.height - offset > capColH() - usedInCol + 0.01) {
             offset += Math.max(capColH() - usedInCol, 1)
             advance(block.top + Math.min(offset, block.height), curSection)
           }
@@ -943,7 +942,11 @@ export function computeSectionedSlicesF2(
   const endOf = new Map<ColEntry, number>()
   flat.forEach((e, i) => endOf.set(e, i + 1 < flat.length ? flat[i + 1].y : flowEnd))
 
-  return pages.map((p) => {
+  return pages.map((p, i) => {
+    if (!p.regions.length) {
+      const next = pages.slice(i + 1).flatMap(page => page.regions).flatMap(region => region.entries)[0]
+      return {start: next?.y ?? flowEnd, end: next?.y ?? flowEnd, section: p.section, pageNumber: p.number}
+    }
     const entries = p.regions.flatMap((r) => r.entries)
     const first = entries[0]
     const multiCol = p.regions.length > 1 || p.regions.some((r) => r.cols > 1)
@@ -956,6 +959,7 @@ export function computeSectionedSlicesF2(
       start: first.y,
       end: endOf.get(entries[entries.length - 1])!,
       section: p.section,
+      pageNumber: p.number,
       ...(first.repeatHeader ? { repeatHeader: first.repeatHeader } : {}),
       ...(multiCol
         ? {

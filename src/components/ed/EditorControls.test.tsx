@@ -466,7 +466,7 @@ describe("EditorToolbar · 格式工具集", () => {
     });
     const chain: Record<string, (...args: unknown[]) => unknown> = {};
     const insertContent = vi.fn(() => chain);
-    const insertContentAt = vi.fn(() => chain);
+    const insertCoverPage = vi.fn(() => chain);
     const setLink = vi.fn(() => chain);
     for (const name of [
       "focus", "undo", "redo", "setParagraph", "toggleHeading", "unsetFontSize", "setFontSize",
@@ -476,7 +476,7 @@ describe("EditorToolbar · 格式工具集", () => {
       "extendMarkRange", "unsetLink",
     ]) chain[name] = () => chain;
     chain.insertContent = insertContent;
-    chain.insertContentAt = insertContentAt;
+    chain.insertCoverPage = insertCoverPage;
     chain.setLink = setLink;
     chain.run = () => true;
     const editor = {
@@ -548,7 +548,7 @@ describe("EditorToolbar · 格式工具集", () => {
 
     // 封面页 / 边框底纹框 / 生成目录 / LaTeX 公式插入
     fireEvent.click(screen.getByTitle("插入封面"));
-    expect(insertContentAt).toHaveBeenCalledWith(0, expect.objectContaining({ type: "coverPage" }));
+    expect(insertCoverPage).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByTitle("插入边框底纹框"));
     expect(insertContent).toHaveBeenCalledWith(expect.objectContaining({ type: "callout" }));
     fireEvent.click(screen.getByTitle("插入目录"));
@@ -584,6 +584,7 @@ describe("EditorToolbar · 格式工具集", () => {
     expect(onUpdatePageSetup).toHaveBeenCalledWith({ watermark: "内部资料" });
     fireEvent.click(screen.getByTitle("显示页码"));
     expect(onUpdatePageSetup).toHaveBeenCalledWith({ showPageNumber: true });
+    expect(onUpdateViewPrefs).not.toHaveBeenCalled();
 
     // 视图辅助（仅本地）绝不误写 PageSetup
     onUpdatePageSetup.mockClear();

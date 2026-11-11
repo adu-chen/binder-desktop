@@ -75,6 +75,12 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 - 旧版二进制格式（.doc / .ppt）明确不支持，不进入 DOC 转换链。
 - 当前告知形态为 ED 状态栏的“样式提示：N”与缺字替代/受保护节点只读徽标；完整报告面板仍可作为后续产品增强。
 
+## 页面布局替换接口（2026-11-10）
+
+`doc.open_for_edit.page_setup.layout` 为 schemaVersion=1 的分节载荷，含有序 sections、来源范围、纸张 twips、首页/奇偶页规则、页码规则和页眉页脚变体。载荷同时提供文档默认 typography 与分栏间距。复杂页眉页脚对象修改返回 DOC_LAYOUT_PAGE_OBJECT_PROTECTED，不能将其静默改成纯文本。根层扁平字段只作旧输入迁移；新界面通过当前节投影读写。版本不支持或分节边界冲突时拒绝保存，原文件不变。
+
+`doc.restore_edit_media` 仅在请求 baseline 与来源文件一致时返回 `page_setup`，用于旧快照迁移，不以磁盘正文替换编辑内容。`doc.save_from_edit` 在落盘前校验最终布局，成功回传 baseline、page_setup 与 source_anchors（blockId → 新文件块位置）。调用方只更新来源映射与布局基线，不重建正文或 blockId；后续保存用该映射适配来源索引。映射随版本化快照保存。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -98,3 +104,7 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 | 2026-07-30 | v1.15 | BDOCX-IMAGE-COMPOSITE-IMPORT-01 人工入口闭合：`doc.import_project_image` 同时接受系统绝对路径、项目文件树规范相对路径或剪贴板 PNG/JPEG data URL；所有来源统一做大小、magic、哈希、去重和原子复制。 |
 | 2026-11-07 | v1.16 | DOCX-NATIVE-ENGINE-01：`doc.open_for_edit` 与 `doc.save_from_edit` 全面接入纯 Rust native_docx 原生 OOXML 手术式 Patch 引擎；闭合 blockId 往返保留（未改动块 100% 字节级无损保留）；支持单元格主题底纹（w:themeFill）与字符高亮底色双向往返。 |
 | 2026-11-09 | v1.17 | DOCX-NATIVE-ALIGNMENT-01：补齐 `doc.create_draft(overwrite=false)` 防静默覆盖/禁套娃契约、`is_bdocx` 开存强校验、`app_data_dir/doc-runtime/` 临时目录收敛、纯 Rust `prv.export`（`md/txt↔docx`，零 Pandoc）、受保护复杂 OOXML 节点锁定、Callout/SDT/OMML/PageSetup/列宽及原生 `<w:drawing>` 块/行内图片契约，移除历史 Pandoc/LO 残留表述。 |
+
+| 2026-11-10 | layout-v1 | 同步经人类确认的页面语义、来源映射和布局失败接口 |
+
+`doc.save_from_edit` 的 `revision_blocks` 以段落 blockId 为键返回处理修订后从新文档投影的段落 HTML。普通保存返回空映射。处理修订时要求磁盘基线与加载基线一致，冲突返回 `DOCX_REVISION_BASELINE_CHANGED`。

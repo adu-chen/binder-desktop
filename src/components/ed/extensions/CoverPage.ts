@@ -1,15 +1,16 @@
 import { Node, mergeAttributes } from "@tiptap/core";
+import { DOMSerializer, Fragment, type DOMOutputSpec, type Node as PMNode, type Schema } from "@tiptap/pm/model";
+import { Plugin } from "@tiptap/pm/state";
 
-export interface CoverPageOptions {
-  HTMLAttributes: Record<string, unknown>;
-}
+const fields = ["title", "subtitle", "author", "date"] as const;
+type CoverField = typeof fields[number];
+type CoverContent = string | [string, { style?: string }, ...CoverContent[]];
 
 export interface CoverPageAttrs {
   title: string;
   subtitle: string;
   author: string;
   date: string;
-  docxIndex?: string | null;
 }
 
 declare module "@tiptap/core" {
@@ -20,234 +21,198 @@ declare module "@tiptap/core" {
   }
 }
 
-function readCoverTextFallback(el: HTMLElement, kind: "title" | "subtitle" | "author" | "date"): string {
-  if (kind === "title") {
-    return el.querySelector("h1")?.textContent?.trim() ?? "";
-  }
-  const paragraphs = Array.from(el.querySelectorAll("p"));
-  const index = kind === "subtitle" ? 0 : kind === "author" ? 1 : 2;
-  return paragraphs[index]?.textContent?.trim() ?? "";
+const styleProperties = [
+  "text-align", "color", "font-size", "font-family", "font-weight", "font-style",
+  "background-color", "border-bottom", "line-height", "margin-top", "margin-bottom",
+  "margin-left", "margin-right", "text-indent", "text-decoration", "vertical-align",
+];
+
+function coverContent(node: globalThis.Node): CoverContent {
+  if (!(node instanceof HTMLElement)) return node.textContent ?? "";
+  const tag = node.tagName.toLowerCase();
+  const safeTag = /^(p|h[1-6]|span|strong|b|em|i|u|s|sub|sup|code|mark|br)$/.test(tag) ? tag : "span";
+  const style = styleProperties
+    .map((property) => [property, node.style.getPropertyValue(property)])
+    .filter(([, value]) => value && !/[;{}]/.test(value))
+    .map(([property, value]) => `${property}: ${value}`)
+    .join("; ");
+  return [safeTag, style ? { style } : {}, ...Array.from(node.childNodes, coverContent)];
 }
 
-/**
- * 原生 OOXML 封面页节点（`<w:sdt>` + `<w:titlePg>` · BR-DOC-DATA-002）。
- * 结构化存储 title / subtitle / author / date，避免拼凑零散段落与注入“等线 Light”。
- */
-export const CoverPage = Node.create<CoverPageOptions>({
-  name: "coverPage",
-  group: "block",
-  atom: true,
-  selectable: true,
-  draggable: true,
+// Measurements of the native template for newly inserted covers.
+const templateStyles = [
+  "margin-top:72pt;margin-bottom:12pt;font-size:28pt;font-weight:bold;color:#0F172A",
+  "margin-bottom:24pt;font-size:14pt;color:#475569",
+  "margin-top:48pt;margin-bottom:6pt;font-size:12pt;color:#334155",
+  "margin-bottom:12pt;font-size:11pt;color:#64748B",
+];
 
-  addOptions() {
+function buildCoverLine(schema: Schema, field: CoverField | null, editable: boolean, presentation: CoverContent, text: string) {
+  return schema.nodes.coverLine.create({ field, editable, presentation }, text ? schema.text(text) : null);
+}
+
+function templateCover(schema: Schema, values: CoverPageAttrs) {
+  return fields.map((field, index) => buildCoverLine(schema, field, true, [
+    index === 0 ? "h1" : "p", { style: `text-align:center;${templateStyles[index]}` }, "",
+  ], values[field]));
+}
+
+function readCover(element: HTMLElement, schema: Schema): Fragment {
+  const sourceRows = Array.from(element.children).filter((row) => row.hasAttribute("data-cover-field") && row.firstElementChild);
+  const fieldValue = (name: CoverField) => element.getAttribute(`data-${name}`) ?? element.getAttribute(`data-cover-${name}`);
+  if (!sourceRows.length && !element.hasAttribute("data-cover-page-break")) {
+    const text = Array.from(element.children, (el) => el.textContent ?? "");
+    return Fragment.fromArray(templateCover(schema, {
+      title: fieldValue("title") ?? text[0] ?? "文档标题",
+      subtitle: fieldValue("subtitle") ?? text[1] ?? "",
+      author: fieldValue("author") ?? text[2] ?? "",
+      date: fieldValue("date") ?? text[3] ?? "",
+    }));
+  }
+  return Fragment.fromArray(sourceRows.map((row) => {
+    const field = fields.find((key) => key === row.getAttribute("data-cover-field")) ?? null;
+    const editable = field !== null && row.getAttribute("data-cover-editable") === "1";
+    const paragraph = row.firstElementChild!;
+    const text = editable && field ? fieldValue(field) ?? paragraph.textContent : paragraph.textContent;
+    return buildCoverLine(schema, field, editable, coverContent(paragraph), text ?? "");
+  }));
+}
+
+/** Keep the source run wrapper around the editable text slot. */
+function lineSpec(node: PMNode): DOMOutputSpec {
+  const editable: boolean = node.attrs.editable;
+  const presentation = node.attrs.presentation as CoverContent;
+  let found = false;
+  const render = (content: CoverContent): string | 0 | DOMOutputSpec => {
+    if (typeof content === "string") {
+      if (!editable || found) return content;
+      found = true;
+      return 0;
+    }
+    const [tag, attrs, ...children] = content;
+    const output = children.map(render);
+    if (editable && !children.length && !found) {
+      found = true;
+      output.push(0);
+    }
+    return [tag, { ...attrs }, ...output];
+  };
+  return ["div", {
+    "data-cover-field": node.attrs.field ?? "",
+    "data-cover-editable": editable ? "1" : "0",
+  }, render(presentation)];
+}
+
+export const CoverLine = Node.create({
+  name: "coverLine",
+  content: "text*",
+  marks: "",
+  defining: true,
+  addAttributes() {
     return {
-      HTMLAttributes: {},
+      field: { default: null },
+      editable: { default: false },
+      presentation: { default: ["p", {}, ""] },
     };
   },
+  renderHTML({ node }) { return lineSpec(node); },
+  addNodeView() {
+    return ({ node }) => {
+      const result = DOMSerializer.renderSpec(document, lineSpec(node));
+      const dom = result.dom as HTMLElement;
+      if (!node.attrs.editable) dom.contentEditable = "false";
+      return { dom, contentDOM: result.contentDOM };
+    };
+  },
+});
+
+/** The cover is a source SDT containing editable text fields in their original paragraph order. */
+export const CoverPage = Node.create({
+  name: "coverPage",
+  group: "block",
+  content: "coverLine*",
+  isolating: true,
 
   addAttributes() {
     return {
-      title: {
-        default: "文档标题",
-        parseHTML: (el) => {
-          const explicit = el.getAttribute("data-title") ?? el.getAttribute("data-cover-title");
-          if (explicit !== null) return explicit;
-          return readCoverTextFallback(el as HTMLElement, "title") || "文档标题";
-        },
-      },
-      subtitle: {
-        default: "",
-        parseHTML: (el) => {
-          const explicit = el.getAttribute("data-subtitle") ?? el.getAttribute("data-cover-subtitle");
-          if (explicit !== null) return explicit;
-          return readCoverTextFallback(el as HTMLElement, "subtitle");
-        },
-      },
-      author: {
-        default: "",
-        parseHTML: (el) => {
-          const explicit = el.getAttribute("data-author") ?? el.getAttribute("data-cover-author");
-          if (explicit !== null) return explicit;
-          return readCoverTextFallback(el as HTMLElement, "author");
-        },
-      },
-      date: {
-        default: "",
-        parseHTML: (el) => {
-          const explicit = el.getAttribute("data-date") ?? el.getAttribute("data-cover-date");
-          if (explicit !== null) return explicit;
-          return readCoverTextFallback(el as HTMLElement, "date");
-        },
-      },
-      docxIndex: {
-        default: null,
-        parseHTML: (el) => el.getAttribute("data-docx-index"),
+      breakAfter: {
+        default: true,
+        rendered: false,
+        parseHTML: (el) => el.getAttribute("data-cover-page-break") !== "0",
       },
     };
   },
 
   parseHTML() {
-    return [{ tag: 'div[data-type="cover-page"]' }];
+    return [{ tag: 'div[data-type="cover-page"]', getContent: (el, schema) => readCover(el as HTMLElement, schema) }];
   },
 
   renderHTML({ node, HTMLAttributes }) {
-    const title = String(node.attrs.title ?? "");
-    const subtitle = String(node.attrs.subtitle ?? "");
-    const author = String(node.attrs.author ?? "");
-    const date = String(node.attrs.date ?? "");
-    const docxIndex = node.attrs.docxIndex;
-    return [
-      "div",
-      mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
-        "data-type": "cover-page",
-        class: "ed-cover-page",
-        "data-title": title,
-        "data-subtitle": subtitle,
-        "data-author": author,
-        "data-date": date,
-        ...(docxIndex !== null && docxIndex !== undefined && docxIndex !== ""
-          ? { "data-docx-index": String(docxIndex) }
-          : {}),
-      }),
-      ["h1", {}, title],
-      ["p", {}, subtitle],
-      ["p", {}, author],
-      ["p", {}, date],
-    ];
+    const values: CoverPageAttrs = { title: "", subtitle: "", author: "", date: "" };
+    node.forEach((line) => {
+      const field = line.attrs.field as CoverField | null;
+      if (field) values[field] = line.textContent;
+    });
+    return ["div", mergeAttributes(HTMLAttributes, {
+      "data-type": "cover-page",
+      "data-cover-page-break": node.attrs.breakAfter ? "1" : "0",
+      class: "ed-cover-page ed-cover-page-paper",
+      "data-title": values.title,
+      "data-subtitle": values.subtitle,
+      "data-author": values.author,
+      "data-date": values.date,
+    }), 0];
   },
 
   addCommands() {
     return {
-      insertCoverPage:
-        (attrs) =>
-        ({ state, commands }) => {
-          let exists = false;
-          state.doc.descendants((node) => {
-            if (node.type.name === this.name) {
-              exists = true;
-              return false;
-            }
-            return true;
-          });
-          if (exists) return false;
-          const today = new Date().toISOString().slice(0, 10);
-          return commands.insertContentAt(0, {
-            type: this.name,
-            attrs: {
-              title: attrs?.title ?? "文档标题",
-              subtitle: attrs?.subtitle ?? "副标题",
-              author: attrs?.author ?? "作者",
-              date: attrs?.date ?? today,
-            },
-          });
-        },
+      insertCoverPage: (attrs) => ({ state, commands }) => {
+        let exists = false;
+        state.doc.forEach((node) => { if (node.type.name === this.name) exists = true; });
+        if (exists) return false;
+        const rows = templateCover(state.schema, {
+          title: attrs?.title ?? "文档标题",
+          subtitle: attrs?.subtitle ?? "副标题",
+          author: attrs?.author ?? "作者",
+          date: attrs?.date ?? new Date().toISOString().slice(0, 10),
+        });
+        return commands.insertContentAt(0, this.type.create(null, rows).toJSON());
+      },
     };
   },
 
-  addNodeView() {
-    return ({ node, editor, getPos }) => {
-      let currentNode = node;
-      const dom = document.createElement("div");
-      dom.className = "ed-cover-page";
-      dom.setAttribute("data-type", "cover-page");
-      dom.setAttribute("contenteditable", "false");
-
-      const header = document.createElement("div");
-      header.className = "ed-cover-page-bar";
-      const badge = document.createElement("span");
-      badge.className = "ed-cover-page-badge";
-      badge.textContent = "封面页 · Cover Page";
-      const removeBtn = document.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.className = "ed-cover-page-remove";
-      removeBtn.textContent = "移除";
-      removeBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!editor.isEditable) return;
-        const pos = typeof getPos === "function" ? getPos() : undefined;
-        if (typeof pos !== "number") return;
-        editor.view.dispatch(editor.state.tr.delete(pos, pos + currentNode.nodeSize));
-      });
-      header.append(badge, removeBtn);
-
-      const fields = document.createElement("div");
-      fields.className = "ed-cover-page-fields";
-
-      const makeInput = (
-        labelText: string,
-        key: "title" | "subtitle" | "author" | "date",
-        className: string,
-        placeholder: string,
-      ) => {
-        const label = document.createElement("label");
-        label.className = `ed-cover-page-field ${className}`;
-        const span = document.createElement("span");
-        span.textContent = labelText;
-        const input = document.createElement("input");
-        input.type = "text";
-        input.placeholder = placeholder;
-        input.setAttribute("aria-label", `封面${labelText}`);
-        input.addEventListener("change", () => {
-          if (!editor.isEditable) return;
-          const pos = typeof getPos === "function" ? getPos() : undefined;
-          if (typeof pos !== "number") return;
-          const nextAttrs = { ...currentNode.attrs, [key]: input.value };
-          editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, nextAttrs));
-        });
-        label.append(span, input);
-        fields.append(label);
-        return input;
-      };
-
-      const titleInput = makeInput("主标题", "title", "ed-cover-title-field", "输入文档标题");
-      const subtitleInput = makeInput("副标题", "subtitle", "ed-cover-subtitle-field", "输入副标题");
-      const authorInput = makeInput("作者", "author", "ed-cover-author-field", "输入作者或团队");
-      const dateInput = makeInput("日期", "date", "ed-cover-date-field", "YYYY-MM-DD");
-
-      const sync = (n: typeof node) => {
-        currentNode = n;
-        const t = String(n.attrs.title ?? "");
-        const s = String(n.attrs.subtitle ?? "");
-        const a = String(n.attrs.author ?? "");
-        const d = String(n.attrs.date ?? "");
-        dom.setAttribute("data-title", t);
-        dom.setAttribute("data-subtitle", s);
-        dom.setAttribute("data-author", a);
-        dom.setAttribute("data-date", d);
-        if (n.attrs.docxIndex) dom.setAttribute("data-docx-index", String(n.attrs.docxIndex));
-        else dom.removeAttribute("data-docx-index");
-        if (titleInput.value !== t) titleInput.value = t;
-        if (subtitleInput.value !== s) subtitleInput.value = s;
-        if (authorInput.value !== a) authorInput.value = a;
-        if (dateInput.value !== d) dateInput.value = d;
-        const editable = editor.isEditable;
-        titleInput.disabled = !editable;
-        subtitleInput.disabled = !editable;
-        authorInput.disabled = !editable;
-        dateInput.disabled = !editable;
-        removeBtn.hidden = !editable;
-      };
-
-      dom.append(header, fields);
-      sync(node);
-
-      return {
-        dom,
-        update(updatedNode) {
-          if (updatedNode.type.name !== node.type.name) return false;
-          sync(updatedNode);
-          return true;
-        },
-        stopEvent(event) {
-          const target = event.target;
-          return target instanceof HTMLInputElement || target instanceof HTMLButtonElement;
-        },
-        ignoreMutation() {
-          return true;
-        },
-      };
+  addKeyboardShortcuts() {
+    return {
+      Enter: () => this.editor.isActive("coverLine"),
+      "Shift-Enter": () => this.editor.isActive("coverLine"),
     };
+  },
+
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      filterTransaction(tr, state) {
+        if (!tr.docChanged || tr.getMeta("allowProtectedMutation")) return true;
+        let valid = true;
+        state.doc.forEach((cover, pos) => {
+          if (cover.type.name !== "coverPage") return;
+          const mapped = tr.mapping.mapResult(pos, 1);
+          const next = tr.doc.nodeAt(mapped.pos);
+          if (next?.type !== cover.type) {
+            // An explicit whole-block replacement may remove the cover.
+            if (!mapped.deleted || state.selection.from > pos || state.selection.to < pos + cover.nodeSize) valid = false;
+            return;
+          }
+          if (next.childCount !== cover.childCount) {
+            valid = false;
+            return;
+          }
+          cover.forEach((line, _, index) => {
+            const revised = next.child(index);
+            if (!line.sameMarkup(revised) || (!line.attrs.editable && !line.eq(revised))) valid = false;
+          });
+        });
+        return valid;
+      },
+    })];
   },
 });

@@ -202,7 +202,7 @@ export const TocBlock = Node.create<TocBlockOptions>({
       const header = document.createElement("div");
       header.className = "ed-toc-bar";
 
-      const titleEl = document.createElement("span");
+      const titleEl = document.createElement("p");
       titleEl.className = "ed-toc-title";
 
       const actions = document.createElement("div");
@@ -287,6 +287,7 @@ export const TocBlock = Node.create<TocBlockOptions>({
         titleEl.textContent = tocTitle;
         levelSelect.value = String(maxLevel);
         const editable = editor.isEditable;
+        actions.hidden = !editable;
         levelSelect.disabled = !editable;
         refreshBtn.hidden = !editable;
         removeBtn.hidden = !editable;

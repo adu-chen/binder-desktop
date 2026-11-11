@@ -218,6 +218,12 @@ ED 会话订阅 `ws.external_change` 事件的逻辑契约：无脏态自动重�
 - `ed.apply_session_diff(style_ops)` 依赖无头 StyleOp 事务；若本轮代码只覆盖文本/块/整篇替换，样式类
   自动应用必须明确失败并让 DiffCard 失效。
 
+## 页面布局会话合同（2026-11-10）
+
+正文与 pageSetup.layout 随同一 sessionVersion 持久化。未知 schema、缺少 baseline 或旧扁平数据与多节来源存在歧义时，保留原快照内容并携带 layoutRecoveryError；显示恢复冲突，禁止覆盖保存。
+
+分页命令 syncPaginationLayout 接收开关、基础几何与版本化分节语义。派生计划不进入内容、撤销历史或 dirty；布局失败清除旧页面装饰并发出明确错误，界面保留正文及重试入口。当前节投影按选区来源节确定。保存成功的 sourceAnchors 仅在保存边界重定位来源，不改变 blockId 和 Diff 字符偏移。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -241,3 +247,5 @@ ED 会话订阅 `ws.external_change` 事件的逻辑契约：无脏态自动重�
 | 2026-07-30 | v1.15 | 拖放运行时冲突修复：关闭 Tauri 内部 drag-drop handler，WKWebView DOM 纸张容器成为 Finder Files、项目 DocRef 与 ProseMirror 内部图片拖动的单一事件入口；外部图片捕获阶段分流，内部拖动不被接管；空白/分页间隙按最近稳定 Block 降级。 |
 | 2026-07-30 | v1.16 | AG-RICH-BLOCK-STRUCTURED-EDIT-01：新增活动富文档 BlockOperation 单事务接口、整批基线/锚/类型/指纹/Schema 校验与精确节点反向恢复；非活动富文档及 HTML replace_block/replace_document 不再支持。 |
 | 2026-11-09 | v1.18 | DOCX-NATIVE-ALIGNMENT-01：移除 `§4.4` 对 Pandoc 的归因，明确按 `native_docx` 原生 `<w:p><w:r><w:drawing>` 与 `<w:r><w:drawing>` 结构区分独立/行内图片；补充工具栏受控工作区图片选择器（`doc.import_project_image`）、`data-docx-protected` 只读锁定呈现与移除旧过渡提示文案。 |
+
+| 2026-11-10 | layout-v1 | 同步经人类确认的页面语义、来源映射和布局失败接口 |

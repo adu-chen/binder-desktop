@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-10T06:50:50.968Z",
+  "generated_at": "2026-11-10T11:05:20.084Z",
   "summary": {
     "product_areas": 1,
     "journeys": 1,
@@ -221,7 +221,7 @@
       ],
       "evidence": {
         "tests": [
-          "src-tauri/src/doc/native_docx.rs",
+          "src-tauri/src/doc/native_docx/tests.rs",
           "src-tauri/src/doc/edit_chain.rs",
           "src-tauri/src/doc/routes.rs",
           "src-tauri/src/ipc/system_tests.rs",
@@ -714,7 +714,7 @@
           "src/components/prv/PrvToolbar.test.tsx",
           "src/services/prvRuntime.test.ts",
           "src-tauri/src/prv/mod.rs",
-          "src-tauri/src/doc/native_docx.rs",
+          "src-tauri/src/doc/native_docx/tests.rs",
           "src-tauri/src/doc/table_preview.rs"
         ],
         "validations": []
@@ -1064,7 +1064,7 @@
         "tests": [
           "src/components/ed/EditorControls.test.tsx",
           "src/components/ed/extensions/EditorExtensions.test.ts",
-          "src-tauri/src/doc/native_docx.rs"
+          "src-tauri/src/doc/native_docx/tests.rs"
         ],
         "validations": []
       },

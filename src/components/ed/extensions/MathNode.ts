@@ -1,5 +1,15 @@
 import { Node, mergeAttributes } from "@tiptap/core";
-import katex from "katex";
+import { closeHistory } from "@tiptap/pm/history";
+import { DOMSerializer } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
+import type { MathfieldElement } from "mathlive";
+import { renderKatexHtml } from "../../../documentLayout/formula";
+
+export const MATH_CLIPBOARD_MIME = "application/x-latex";
+
+export function mathClipboardText(latex: string, display: "inline" | "block"): string {
+  return display === "block" ? "\\[ " + latex + " \\]" : "\\( " + latex + " \\)";
+}
 
 export interface MathNodeOptions {
   HTMLAttributes: Record<string, unknown>;
@@ -13,9 +23,24 @@ declare module "@tiptap/core" {
   }
 }
 
+let mathfieldModule: Promise<typeof import("mathlive")> | undefined;
+
+function loadMathfield() {
+  mathfieldModule ??= Promise.all([import("mathlive"), import("mathlive/fonts.css")])
+    .then(([module]) => {
+      module.MathfieldElement.fontsDirectory = null;
+      module.MathfieldElement.soundsDirectory = null;
+      return module;
+    }).catch((error: unknown) => {
+      mathfieldModule = undefined;
+      throw error;
+    });
+  return mathfieldModule;
+}
+
 /**
  * 原生 OOXML 数学公式节点（`<m:oMath>` / `<m:oMathPara>` ↔ LaTeX · BR-DOC-DATA-002）。
- * 使用离线打包的 KaTeX 渲染（零外网请求），并在节点内提供不依赖 window.prompt 的轻量内联编辑框（适配 WKWebView）。
+ * 使用离线打包的 KaTeX 渲染（零外网请求），并在原公式位置按需挂载 MathLive 进行结构编辑。
  */
 export const MathNode = Node.create<MathNodeOptions>({
   name: "math",
@@ -35,6 +60,11 @@ export const MathNode = Node.create<MathNodeOptions>({
       latex: {
         default: "",
         parseHTML: (el) => el.getAttribute("data-latex") ?? el.textContent?.trim() ?? "",
+      },
+      sourceReadOnly: {
+        default: false,
+        parseHTML: (el) => el.getAttribute("data-math-readonly") === "1",
+        renderHTML: (attrs) => attrs.sourceReadOnly ? { "data-math-readonly": "1" } : {},
       },
       display: {
         default: "inline",
@@ -86,155 +116,193 @@ export const MathNode = Node.create<MathNodeOptions>({
   addNodeView() {
     return ({ node, editor, getPos }) => {
       let currentNode = node;
-      let editing = false;
+      let field: MathfieldElement | undefined;
+      let opening = false;
+      let destroyed = false;
+      let changed = false;
+      let synchronizedValue = "";
 
       const dom = document.createElement("span");
       dom.setAttribute("data-type", "math");
-      dom.setAttribute("contenteditable", "false");
+      dom.contentEditable = "false";
 
       const preview = document.createElement("span");
       preview.className = "ed-math-render";
-      preview.title = "点击编辑 LaTeX 公式";
 
-      const editorPopover = document.createElement("span");
-      editorPopover.className = "ed-math-editor";
-      editorPopover.hidden = true;
+      const notice = document.createElement("span");
+      notice.className = "ed-math-notice";
+      notice.setAttribute("role", "status");
+      notice.hidden = true;
+      dom.append(preview, notice);
 
-      const input = document.createElement("input");
-      input.type = "text";
-      input.className = "ed-math-input";
-      input.setAttribute("aria-label", "公式 LaTeX 源码");
+      const canEdit = () => editor.isEditable && !currentNode.attrs.sourceReadOnly
+        && !dom.closest('[data-docx-protected="1"]');
 
-      const modeSelect = document.createElement("select");
-      modeSelect.className = "ed-math-mode";
-      modeSelect.setAttribute("aria-label", "公式显示模式");
-      const optInline = document.createElement("option");
-      optInline.value = "inline";
-      optInline.textContent = "行内";
-      const optBlock = document.createElement("option");
-      optBlock.value = "block";
-      optBlock.textContent = "独立块";
-      modeSelect.append(optInline, optBlock);
+      const renderFormula = () => {
+        const latex = String(currentNode.attrs.latex ?? "");
+        const block = currentNode.attrs.display === "block";
+        dom.className = block ? "ed-math ed-math-block" : "ed-math ed-math-inline";
+        dom.dataset.latex = latex;
+        dom.dataset.display = block ? "block" : "inline";
+        preview.setAttribute("aria-readonly", String(Boolean(currentNode.attrs.sourceReadOnly)));
+        preview.title = currentNode.attrs.sourceReadOnly ? "源公式结构仅支持查看" : "点击在公式内编辑";
+        if (field) return;
+        const html = renderKatexHtml(latex || "\\square", block);
+        if (html) preview.innerHTML = html;
+        else preview.textContent = latex;
+      };
 
-      const applyBtn = document.createElement("button");
-      applyBtn.type = "button";
-      applyBtn.className = "ed-math-apply";
-      applyBtn.textContent = "应用";
-
-      const cancelBtn = document.createElement("button");
-      cancelBtn.type = "button";
-      cancelBtn.className = "ed-math-cancel";
-      cancelBtn.textContent = "取消";
-
-      const commitEdit = () => {
-        editing = false;
-        editorPopover.hidden = true;
+      const closeField = (direction?: -1 | 1, recordHistory = true) => {
+        // MathLive emits input asynchronously. A paste followed by immediate blur must still commit.
+        if (recordHistory && !destroyed && !editor.isDestroyed) onInput();
+        if (!field) return;
+        const hadChanges = changed;
+        const previous = field;
+        field = undefined;
+        changed = false;
+        previous.remove();
         preview.hidden = false;
-        if (!editor.isEditable) return;
-        const pos = typeof getPos === "function" ? getPos() : undefined;
+        renderFormula();
+        if (!recordHistory || destroyed || editor.isDestroyed) return;
+        const pos = getPos();
+        if (direction && typeof pos === "number") {
+          const anchor = pos + (direction === 1 ? currentNode.nodeSize : 0);
+          const tr = editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(anchor), direction));
+          editor.view.dispatch(hadChanges ? closeHistory(tr) : tr);
+          editor.view.focus();
+        } else if (hadChanges) {
+          editor.view.dispatch(closeHistory(editor.state.tr));
+        }
+      };
+
+      const onInput = () => {
+        if (!field || !canEdit()) return;
+        const latex = field.value;
+        if (latex === synchronizedValue) return;
+        synchronizedValue = latex;
+        if (latex === currentNode.attrs.latex) return;
+        const pos = getPos();
         if (typeof pos !== "number") return;
-        const nextLatex = input.value.trim();
-        if (!nextLatex) {
-          editor.view.dispatch(editor.state.tr.delete(pos, pos + currentNode.nodeSize));
-          return;
-        }
-        const nextDisplay = modeSelect.value === "block" ? "block" : "inline";
-        editor.view.dispatch(
-          editor.state.tr.setNodeMarkup(pos, undefined, {
-            ...currentNode.attrs,
-            latex: nextLatex,
-            display: nextDisplay,
-          }),
-        );
+        const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...currentNode.attrs, latex });
+        editor.view.dispatch(changed ? tr : closeHistory(tr));
+        changed = true;
       };
 
-      const cancelEdit = () => {
-        editing = false;
-        editorPopover.hidden = true;
-        preview.hidden = false;
-      };
-
-      const openEdit = () => {
-        if (!editor.isEditable || editing) return;
-        editing = true;
-        input.value = String(currentNode.attrs.latex ?? "");
-        modeSelect.value = currentNode.attrs.display === "block" ? "block" : "inline";
-        preview.hidden = true;
-        editorPopover.hidden = false;
-        input.focus();
-        input.select();
-      };
-
-      preview.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openEdit();
-      });
-
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          commitEdit();
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          cancelEdit();
-        }
-      });
-
-      applyBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        commitEdit();
-      });
-
-      cancelBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        cancelEdit();
-      });
-
-      editorPopover.append(input, modeSelect, applyBtn, cancelBtn);
-      dom.append(preview, editorPopover);
-
-      const renderFormula = (n: typeof node) => {
-        currentNode = n;
-        const latex = String(n.attrs.latex ?? "");
-        const display = n.attrs.display === "block" ? "block" : "inline";
-        dom.className = display === "block" ? "ed-math ed-math-block" : "ed-math ed-math-inline";
-        dom.setAttribute("data-latex", latex);
-        dom.setAttribute("data-display", display);
+      const openField = async (point?: { x: number; y: number }) => {
+        if (opening || field || !canEdit()) return;
+        opening = true;
+        notice.hidden = true;
         try {
-          katex.render(latex || "\\square", preview, {
-            displayMode: display === "block",
-            throwOnError: false,
-            strict: "ignore",
-            output: "htmlAndMathml",
+          const { MathfieldElement } = await loadMathfield();
+          if (destroyed || editor.isDestroyed || !dom.isConnected || !canEdit()) return;
+
+          const active = new MathfieldElement();
+          active.className = "ed-math-field";
+          active.setAttribute("aria-label", "编辑数学公式");
+          active.defaultMode = currentNode.attrs.display === "block" ? "math" : "inline-math";
+          active.mathVirtualKeyboardPolicy = "manual";
+          active.value = String(currentNode.attrs.latex ?? "");
+          active.addEventListener("input", onInput);
+          active.addEventListener("copy", (event) => {
+            const clipboard = event.clipboardData;
+            const latex = clipboard?.getData(MATH_CLIPBOARD_MIME);
+            if (!clipboard || !latex) return;
+            // WebKit can transfer standard HTML even when it strips MathLive's custom types.
+            const { schema } = editor.state;
+            const fragment = schema.nodes.math.create({ latex, display: "inline" });
+            const html = DOMSerializer.fromSchema(schema).serializeNode(fragment) as HTMLElement;
+            clipboard.setData("text/html", html.outerHTML);
           });
-        } catch {
-          preview.textContent = latex;
+          active.addEventListener("blur", () => closeField());
+          active.addEventListener("move-out", (event) => {
+            if (event.detail.direction === "forward" || event.detail.direction === "backward") {
+              event.preventDefault();
+              closeField(event.detail.direction === "forward" ? 1 : -1);
+            }
+          });
+          active.addEventListener("keydown", (event) => {
+            if (event.isComposing) return;
+            if (event.key === "Escape" || event.key === "Enter") {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              closeField(1);
+            } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              if (event.shiftKey) editor.commands.redo();
+              else editor.commands.undo();
+            }
+          }, true);
+          const paperBounds = preview.querySelector(".katex-html")?.getBoundingClientRect();
+          preview.hidden = true;
+          field = active;
+          dom.insertBefore(active, notice);
+          synchronizedValue = active.value;
+          active.onExport = (_field, latex) => mathClipboardText(latex, "inline");
+          active.menuItems = [];
+          active.focus();
+          if (point) {
+            const initialPosition = active.position;
+            // MathLive's first interactive paint supplies the atom bounds for hit testing.
+            requestAnimationFrame(() => {
+              if (field !== active || changed || active.position !== initialPosition) return;
+              const editBounds = active.shadowRoot?.querySelector('[part="content"]')?.getBoundingClientRect();
+              let { x, y } = point;
+              // Inline math starts at a text baseline, while display math shares the paper's center.
+              if (currentNode.attrs.display !== "block" && editBounds && paperBounds?.width && paperBounds.height) {
+                x = editBounds.left + (x - paperBounds.left) * editBounds.width / paperBounds.width;
+                y = editBounds.top + (y - paperBounds.top) * editBounds.height / paperBounds.height;
+              }
+              const offset = active.getOffsetFromPoint(x, y);
+              if (offset >= 0) active.position = offset;
+            });
+          }
+        } catch (error) {
+          console.warn("无法启动纸面公式编辑器", error);
+          if (!destroyed) {
+            closeField();
+            notice.textContent = "公式编辑器未能加载，请再次点击重试";
+            notice.hidden = false;
+          }
+        } finally {
+          opening = false;
         }
       };
 
-      renderFormula(node);
+      preview.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        void openField({ x: event.clientX, y: event.clientY });
+      });
+
+      renderFormula();
 
       return {
         dom,
         update(updatedNode) {
-          if (updatedNode.type.name !== node.type.name) return false;
-          renderFormula(updatedNode);
+          if (updatedNode.type !== currentNode.type) return false;
+          currentNode = updatedNode;
+          if (field) {
+            if (updatedNode.attrs.sourceReadOnly) closeField(undefined, false);
+            else if (field.value !== updatedNode.attrs.latex) {
+              field.setValue(updatedNode.attrs.latex, { silenceNotifications: true });
+              synchronizedValue = field.value;
+            }
+          }
+          renderFormula();
           return true;
         },
         stopEvent(event) {
-          if (!editing) return false;
-          const target = event.target;
-          return (
-            target instanceof HTMLInputElement
-            || target instanceof HTMLSelectElement
-            || target instanceof HTMLButtonElement
-          );
+          return Boolean(field && event.composedPath().includes(field));
         },
         ignoreMutation() {
           return true;
+        },
+        destroy() {
+          destroyed = true;
+          const previous = field;
+          field = undefined;
+          previous?.remove();
         },
       };
     };

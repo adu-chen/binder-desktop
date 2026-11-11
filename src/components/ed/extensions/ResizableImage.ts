@@ -40,6 +40,11 @@ function styleDimension(element: HTMLElement, property: "width" | "height"): str
 }
 
 function editorZoom(element: HTMLElement): number {
+  if (element.closest(".ed-docx-scaled-stage")) {
+    const width = element.offsetWidth;
+    const scale = width > 0 ? element.getBoundingClientRect().width / width : 0;
+    if (Number.isFinite(scale) && scale > 0) return scale;
+  }
   const inlineZoom = Number.parseFloat(element.style.zoom);
   if (Number.isFinite(inlineZoom) && inlineZoom > 0) return inlineZoom;
   const zoom = Number.parseFloat(window.getComputedStyle(element).zoom);
@@ -118,7 +123,7 @@ export const ResizableImage = Image.extend({
       const img = document.createElement("img");
       img.className = "editor-image";
       const syncImg = () => {
-        img.src = current.attrs.src as string;
+        if (img.getAttribute("src") !== current.attrs.src) img.src = current.attrs.src as string;
         if (current.attrs.alt) img.alt = current.attrs.alt as string;
         if (current.attrs.width) img.setAttribute("width", String(current.attrs.width));
         else img.removeAttribute("width");

@@ -1,5 +1,10 @@
+import { setProtectedDocxPresentations } from "./extensions/ProtectedDocxObject";
+import { loadDocxForPreview } from "../prv/docxEngineBridge";
+import { renderProtectedDocxObject } from "../prv/DocxPreview";
+import { projectPageSetup, updateSectionSettings } from "../../documentLayout/semantics";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -7,14 +12,14 @@ import {
 } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { EditorView } from "@tiptap/pm/view";
-import type { Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { generateJSON, type Editor as TiptapEditor } from "@tiptap/core";
 import { buildEditorExtensions } from "./extensions";
 import { applyAssistAdoption } from "./assistAdoption";
 import {
-  getPaginationPageCount,
   isPaginationSettledTransaction,
+  paginationFailure,
   PAGINATION_VIEWPORT_CORRECTION_EVENT,
 } from "./extensions/Pagination";
 import {
@@ -25,6 +30,7 @@ import {
   type ViewportRect,
 } from "./extensions/paginationViewportAnchor";
 import { isContainerBlock } from "./extensions/BlockIdExtension";
+import { MATH_CLIPBOARD_MIME, mathClipboardText } from "./extensions/MathNode";
 import { applyGreenReview, type GreenReviewValue } from "./extensions/DiffDecorationExtension";
 import {
   clearPersistedSelection,
@@ -294,6 +300,7 @@ function clientViewportRectFor(paper: HTMLElement): ViewportRect | null {
  * 把相对位移映射回屏幕像素。只用于相对差，不改变绝对坐标。
  */
 function renderedCaretDeltaScale(editorDOM: HTMLElement): number {
+  if (editorDOM.closest(".ed-docx-scaled-stage")) return 1;
   const cssZoom = parseFloat(window.getComputedStyle(editorDOM).zoom);
   const safeZoom = Number.isFinite(cssZoom) && cssZoom > 0 ? cssZoom : 1;
   const rectWidth = editorDOM.getBoundingClientRect().width;
@@ -521,6 +528,88 @@ export function selectionContainsImage(doc: PMNode, from: number, to: number): b
   return contains;
 }
 
+export function copyEditorSelection(view: EditorView, event: ClipboardEvent): boolean {
+  const { selection } = view.state;
+  const clipboard = event.clipboardData;
+  if (!clipboard || selection.empty || selectionContainsImage(view.state.doc, selection.from, selection.to)) return false;
+  const ref = getSelectionRef();
+
+  const slice = selection.content();
+  let hasMath = false;
+  let hasProtectedBlock = false;
+  slice.content.descendants((node) => {
+    if (node.type.name === "math") hasMath = true;
+    if (node.attrs.docxProtected === "1") hasProtectedBlock = true;
+  });
+  const copyRichMath = hasMath && !hasProtectedBlock;
+  if (!ref && !copyRichMath) return false;
+  if (ref) writeSelectionRefData(clipboard, { ...ref, path: edStore.getSnapshot().openPath ?? "" });
+  if (copyRichMath) {
+    // Copied blocks are new content in the destination, including when pasted into another DOCX.
+    const copyContent = (content: Fragment): Fragment => {
+      const nodes: PMNode[] = [];
+      content.forEach((node) => {
+        if (node.isText) {
+          nodes.push(node);
+          return;
+        }
+        const attrs = { ...node.attrs };
+        for (const key of ["blockId", "docxIndex", "layoutSection", "layoutSectionEnd"]) {
+          if (key in attrs) attrs[key] = null;
+        }
+        nodes.push(node.type.create(attrs, copyContent(node.content), node.marks));
+      });
+      return Fragment.fromArray(nodes);
+    };
+    const { dom } = view.serializeForClipboard(new Slice(copyContent(slice.content), slice.openStart, slice.openEnd));
+    clipboard.setData("text/html", dom.innerHTML);
+    clipboard.setData("text/plain", slice.content.textBetween(0, slice.content.size, "\n\n", (node) => {
+      if (node.type.name !== "math") return "";
+      return mathClipboardText(String(node.attrs.latex ?? ""), node.attrs.display);
+    }));
+  }
+  event.preventDefault();
+  return true;
+}
+
+export function pasteFormulaClipboard(view: EditorView, clipboard: Pick<DataTransfer, "getData">): boolean {
+  if (clipboard.getData("text/html") || view.state.selection.$from.parent.type.spec.code) return false;
+  const math = view.state.schema.nodes.math;
+  if (!math) return false;
+  const mimeLatex = clipboard.getData(MATH_CLIPBOARD_MIME).trim();
+  const wrapped = clipboard.getData("text/plain").trim().match(/^\\\(([\s\S]+)\\\)$|^\\\[([\s\S]+)\\\]$/);
+  const latex = mimeLatex || (wrapped?.[1] ?? wrapped?.[2])?.trim();
+  if (!latex || (!mimeLatex && /\\[()[\]]/.test(latex))) return false;
+  const display = !mimeLatex && wrapped?.[2] ? "block" : "inline";
+  view.dispatch(view.state.tr.replaceSelectionWith(math.create({ latex, display }), false)
+    .scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"));
+  return true;
+}
+
+async function readEditorClipboard(): Promise<DataTransfer> {
+  const transfer = new DataTransfer();
+  const clipboard = navigator.clipboard;
+  if (!clipboard) return transfer;
+  if (typeof clipboard.read === "function") {
+    try {
+      const types = ["text/html", MATH_CLIPBOARD_MIME, "text/plain"];
+      const item = (await clipboard.read()).find((entry) => types.some((type) => entry.types.includes(type)));
+      if (item) {
+        for (const type of types) {
+          if (item.types.includes(type)) transfer.setData(type, await (await item.getType(type)).text());
+        }
+      }
+      if (transfer.types.length) return transfer;
+    } catch {
+      // Some hosts allow text reads even when the rich clipboard API is unavailable.
+      if (transfer.types.length) return transfer;
+    }
+  }
+  const text = await clipboard.readText();
+  if (text) transfer.setData("text/plain", text);
+  return transfer;
+}
+
 /** 剪贴板只接收可由 DOC magic 再校验的 PNG/JPEG File；其他图片格式不进入受控导入链。 */
 export function clipboardImageFiles(dataTransfer: DataTransfer): File[] {
   const files = Array.from(dataTransfer.files ?? []);
@@ -738,14 +827,25 @@ function isSyntheticAfter(after: string): boolean {
 const scrollMemo = new Map<string, number>();
 const ASSIST_ANCHOR_CONTEXT_CHARS = 80;
 
+function selectedSectionId(editor:TiptapEditor, ps:PageSetupMeta|null):string|undefined {
+  let id=ps?.layout?.sections[0]?.id;
+  editor.state.doc.nodesBetween(0,editor.state.selection.from,(node,pos)=>{if(node.attrs.layoutSectionEnd==="1"&&pos+node.nodeSize<=editor.state.selection.from){const section=ps?.layout?.sections.findIndex(s=>s.id===node.attrs.layoutSection)??-1;if(section>=0)id=ps?.layout?.sections[section+1]?.id??id;}});
+  return id;
+}
+
 export function Editor() {
-  const { openPath, tabState, loadSeq, loadedContent, editFormat, contentFormat, converting, styleNotices, sourceView, pageSetup } = useEdStore();
+  const { openPath, tabState, loadSeq, loadedContent, baseline, editFormat, contentFormat, converting, styleNotices, sourceView, pageSetup } = useEdStore();
   const { diffs } = useDeStore(); // GreenReview 同步用（标签状态投影已移至 center TabStrip）
   const { docs: wsDocs } = useWsStore();
   const hostRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
+  const zoomHostRef = useRef<HTMLDivElement>(null);
+  const zoomStageRef = useRef<HTMLDivElement>(null);
   const [settledLoadSeq, setSettledLoadSeq] = useState(0);
-  const [livePageCount, setLivePageCount] = useState(1);
+  const [activeSectionId,setActiveSectionId]=useState<string|undefined>();
+  const [pageVariant, setPageVariant] = useState<"default" | "first" | "even">("default");
+  const [pageObjectScope, setPageObjectScope] = useState<"section" | "shared">("section");
+  const [layoutError, setLayoutError] = useState<string | null>(null);
   const [imageDropError, setImageDropError] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [conflictConfirm, setConflictConfirm] = useState<{
@@ -779,6 +879,22 @@ export function Editor() {
   const setZoom = (z: number) => {
     if (openPath) edViewPrefsStore.setZoom(openPath, z);
   };
+
+  useLayoutEffect(() => {
+    const host = zoomHostRef.current;
+    const stage = zoomStageRef.current;
+    if (!host || !stage) return;
+    const resize = () => {
+      const rect = stage.getBoundingClientRect();
+      host.style.width = `${rect.width}px`;
+      host.style.height = `${rect.height}px`;
+    };
+    resize();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(resize);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [editFormat, openPath, zoom]);
 
   const restorePendingScroll = (path: string, seq: number) => {
     const pending = pendingScrollRestoreRef.current;
@@ -1166,18 +1282,8 @@ export function Editor() {
           dragStartSelectionRef = null;
           return false;
         },
-        copy: (view, event) => {
-          if (selectionContainsImage(view.state.doc, view.state.selection.from, view.state.selection.to)) {
-            return false;
-          }
-          const ref = getSelectionRef();
-          if (!ref || !event.clipboardData) return false;
-          const path = edStore.getSnapshot().openPath ?? "";
-          writeSelectionRefData(event.clipboardData, { ...ref, path });
-          event.preventDefault();
-          return true;
-        },
-        paste: (_view, event) => {
+        copy: copyEditorSelection,
+        paste: (view, event) => {
           const dataTransfer = event.clipboardData;
           if (!dataTransfer) return false;
           const imageFiles = clipboardImageFiles(dataTransfer);
@@ -1202,6 +1308,10 @@ export function Editor() {
             if (/<img\b/i.test(html)) {
               event.preventDefault();
               setImageDropError("不能直接粘贴远程或未受控图片；请复制本地 PNG/JPEG 文件或图片像素");
+              return true;
+            }
+            if (pasteFormulaClipboard(view, dataTransfer)) {
+              event.preventDefault();
               return true;
             }
             return false;
@@ -1478,27 +1588,14 @@ export function Editor() {
     };
   }, [editor]);
 
-  // 实时页数同步（供页脚分页统计展示，不制造假“第 1 页”）。
-  useEffect(() => {
-    if (!editor) {
-      setLivePageCount(1);
-      return;
-    }
-    const syncCount = () => {
-      setLivePageCount(getPaginationPageCount(editor.state));
-    };
-    syncCount();
-    editor.on("transaction", syncCount);
-    return () => {
-      editor.off("transaction", syncCount);
-    };
-  }, [editor]);
-
   // BDocx 首轮分页 settled 门禁：只接受当前活动 loadSeq；迟到的旧测量不能揭示新文档。
   useEffect(() => {
     if (!editor) return;
     const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+      const failed = paginationFailure(transaction);
+      if (failed) { setLayoutError(failed); return; }
       if (!isPaginationSettledTransaction(transaction)) return;
+      setLayoutError(null);
       const pendingLoadSeq = pendingPaginationLoadSeqRef.current;
       const current = edStore.getSnapshot();
       if (
@@ -1540,26 +1637,29 @@ export function Editor() {
       clearActiveEditorBinding();
       return;
     }
-    const waitsForPagination = editFormat === "html";
+    setProtectedDocxPresentations(editor, new Map());
+    const recoveryError = edStore.getSnapshot().sessions[openPath]?.layoutRecoveryError;
+    setLayoutError(recoveryError ?? null);
+    const waitsForPagination = editFormat === "html" && !recoveryError;
     pendingPaginationLoadSeqRef.current = waitsForPagination ? loadSeq : 0;
     if (editFormat === "html" || editFormat === "html_file" || (editFormat === "markdown" && contentFormat === "html")) {
       // docx 编辑链 / .html 独立文件（PI-ED-13）：loadedContent 为 HTML，用 generateJSON 按 HTML 解析为
       // ProseMirror JSON；样式子集经扩展（TextAlign/Color/FontSize/Table 等）解析。
       // .html 源含 data-block-id 时经 BlockIdExtension parseHTML 恢复（blockId 跨保存稳定，REQ-ED-008）。
-      editor.commands.setContent(generateJSON(loadedContent, buildEditorExtensions()), { emitUpdate: false });
+      editor.chain().setMeta("allowProtectedMutation", true).setContent(generateJSON(loadedContent, buildEditorExtensions()), { emitUpdate: false }).run();
     } else {
       // 纯文本或无法无损处理的 Markdown：源码保护，按行装载，不丢失原始语句。
-      editor.commands.setContent(textToDoc(loadedContent), { emitUpdate: false });
+      editor.chain().setMeta("allowProtectedMutation", true).setContent(textToDoc(loadedContent), { emitUpdate: false }).run();
     }
     bindActiveEditorDocument({ relPath: openPath, loadSeq, editFormat, contentFormat });
     // 分页呈现（BR-ED-DATA-003）：内容装载后只经一个命令同步开关/纸张并丢弃上一文档 plan。
     // 防止恢复链与视图偏好链分别重置几何；纯呈现层——不触发脏态（仅 setMeta，docChanged=false）。
-    if (editFormat === "html" && openPath) {
+    if (editFormat === "html" && openPath && !recoveryError) {
       const sess = edStore.getSnapshot().sessions[openPath];
       const ps = sess?.pageSetup;
       const p = edViewPrefsStore.getPrefs(openPath);
       const geo = ps ? pageSetupToGeometry(ps) : getPageGeometry(p.paper, p.orientation, p.marginPreset);
-      editor.commands.syncPaginationLayout(true, geo);
+      editor.commands.syncPaginationLayout(true, geo, ps?.layout);
     } else {
       editor.commands.syncPaginationLayout(false);
       setSettledLoadSeq(loadSeq);
@@ -1583,6 +1683,36 @@ export function Editor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 loadSeq 驱动载入；openPath/loadedContent/editFormat 在 loadSeq 变更时同步刷新，单独入依赖会引发重复 setContent
   }, [editor, loadSeq]);
 
+  useEffect(() => {
+    if (!editor || !openPath || editFormat !== "html" || baseline === null) return;
+    const controller = new AbortController();
+    const sources: Array<{ id: string; index: number; kind: string }> = [];
+    const page = edStore.getSnapshot().sessions[openPath]?.pageSetup;
+    editor.state.doc.forEach((node) => {
+      if (node.type.name !== "protectedDocxObject" || node.attrs.editLayout === "1" || !node.attrs.blockId) return;
+      const source = page?.layout?.sourceAnchors?.[node.attrs.blockId] ?? node.attrs.docxIndex;
+      if (source !== null && source !== undefined && /^\d+$/.test(String(source))) {
+        sources.push({ id: node.attrs.blockId, index: Number(source), kind: node.attrs.docxProtectedKind });
+      }
+    });
+    if (!sources.length) return;
+    void loadDocxForPreview(openPath, controller.signal, 0, baseline).then((doc) => {
+      if (controller.signal.aborted || editor.isDestroyed) return;
+      const presentations = new Map<string, string>();
+      for (const source of sources) {
+        const html = renderProtectedDocxObject(doc, source.index, source.kind);
+        if (html) presentations.set(source.id, html);
+      }
+      setProtectedDocxPresentations(editor, presentations);
+      if (presentations.size && page) {
+        editor.commands.syncPaginationLayout(true, pageSetupToGeometry(page), page.layout, { retry: true });
+      }
+    }).catch((error) => {
+      if (!controller.signal.aborted) console.error("[ed-protected-docx]", String(error));
+    });
+    return () => controller.abort();
+  }, [editor, openPath, loadSeq, editFormat, baseline]);
+
   // 源码/富文本视图切换：进入源码模式时序列化当前编辑内容为 Markdown
   const prevSourceViewRef = useRef(sourceView);
   useEffect(() => {
@@ -1605,7 +1735,7 @@ export function Editor() {
         const edited = sourceViewTextRef.current;
         const result = parseMarkdownForEditing(edited);
         if (result.ok && result.contentFormat === "html") {
-          editor.commands.setContent(generateJSON(result.html!, buildEditorExtensions()), { emitUpdate: false });
+          editor.chain().setMeta("allowProtectedMutation", true).setContent(generateJSON(result.html!, buildEditorExtensions()), { emitUpdate: false }).run();
           if (openPath) edStore.updateContent(openPath, result.html!);
         } else {
           // 源码含不支持语法 → 保留在源码模式，提示用户
@@ -1630,7 +1760,38 @@ export function Editor() {
     }
     const saveSerialized = async (override = false) => {
       if (editFormat === "html") {
-        return saveDocxDocument(serialize(editor, "html", "html", openPath), override);
+        const saving = editor.storage.protectedDocxObject.savingRevisions;
+        const revisionBlocks = new Set<string>();
+        editor.state.doc.forEach((block) => {
+          if (block.type.name !== "protectedDocxObject" || !block.attrs.blockId) return;
+          block.descendants((run) => {
+            if (run.type.name === "protectedDocxRun" && run.attrs.decision) revisionBlocks.add(block.attrs.blockId);
+          });
+        });
+        if (Array.from(revisionBlocks).some((id) => saving.has(id))) {
+          return { ok: false as const, message: "修订正在保存，请等待当前保存完成" };
+        }
+        revisionBlocks.forEach((id) => saving.add(id));
+        try {
+          return await saveDocxDocument(serialize(editor, "html", "html", openPath), override, (blocks) => {
+            if (editor.isDestroyed || edStore.getSnapshot().openPath !== openPath || lastPathRef.current !== openPath) return;
+            const tr = editor.state.tr;
+            const extensions = buildEditorExtensions();
+            editor.state.doc.forEach((block, pos) => {
+              const markup = blocks.get(block.attrs.blockId);
+              if (!markup) return;
+              const replacement = editor.schema.nodeFromJSON(generateJSON(markup, extensions).content![0]);
+              tr.replaceWith(tr.mapping.map(pos), tr.mapping.map(pos + block.nodeSize), replacement);
+            });
+            if (tr.docChanged) {
+              editor.view.dispatch(tr.setMeta("allowProtectedMutation", true)
+                .setMeta("addToHistory", false).setMeta("preventUpdate", true));
+              return editor.getHTML();
+            }
+          });
+        } finally {
+          revisionBlocks.forEach((id) => saving.delete(id));
+        }
       }
       if (editFormat === "html_file") {
         return saveDocument(serialize(editor, "html_file", "html", openPath), override);
@@ -1703,13 +1864,13 @@ export function Editor() {
 
   // 纸张偏好及文档级 PageSetup 变化（工具栏切换）→ 实时应用分页几何（PI-ED-06，仅分页文档）。
   useEffect(() => {
-    if (!editor || editFormat !== "html") return;
+    if (!editor || editFormat !== "html" || (openPath && edStore.getSnapshot().sessions[openPath]?.layoutRecoveryError)) return;
     const geo = pageSetup
       ? pageSetupToGeometry(pageSetup)
       : paperPrefs
         ? getPageGeometry(paperPrefs.paper, paperPrefs.orientation, paperPrefs.marginPreset)
         : null;
-    if (geo) editor.commands.setPageGeometry(geo);
+    if (geo) editor.commands.syncPaginationLayout(true, geo, pageSetup?.layout, { reset: false });
   }, [editor, editFormat, pageSetup, paperPrefs?.paper, paperPrefs?.orientation, paperPrefs?.marginPreset]); // eslint-disable-line react-hooks/exhaustive-deps -- paperPrefs 对象按字段依赖
 
   // #10 滚轮/触摸板缩放：ctrl+wheel（macOS 捏合手势合成 ctrlKey）→ 步进缩放；passive:false 以阻止页面缩放。
@@ -2132,6 +2293,13 @@ export function Editor() {
   const dismissAssist = () => finishCurrentAssist("dismiss");
 
   // 未打开真实文档 → 诚实空态（不显示可编辑的假 untitled.md）。
+  useEffect(()=>{
+    if(!editor)return;
+    const update=()=>setActiveSectionId(selectedSectionId(editor,pageSetup));
+    update();editor.on("selectionUpdate",update);
+    return ()=>{editor.off("selectionUpdate",update);};
+  },[editor,pageSetup,loadSeq]);
+
   if (!openPath) {
     return (
       <div className="editor-host editor-empty">
@@ -2141,7 +2309,7 @@ export function Editor() {
   }
 
   // 会话已建但内容未载入（大 docx 转换中）→ 加载骨架，立即反馈不阻塞交互（PI-ED-07 #7）。
-  const loading = !isEditorContentReady(loadedContent, loadSeq, settledLoadSeq);
+  const loading = !layoutError && !isEditorContentReady(loadedContent, loadSeq, settledLoadSeq);
 
   // 编辑器右键（CTX-MENU-01）：富文本模式在正文区弹出上下文菜单；sourceView（textarea）保持无右键
   // （原生 ⌘C/⌘V 可用，避免选区读取与 TipTap 状态不一致）。选区态在触发瞬间读取——contextmenu 后
@@ -2154,7 +2322,7 @@ export function Editor() {
   };
 
   // 剪切/复制经 ProseMirror 剪贴板处理路径（execCommand 触发 PM 的 copy/cut 事件，X-FORBID-005
-  // 不绕过编辑接口）；粘贴经 Web Clipboard API 读取后 insertContent 进编辑模型
+  // 不绕过编辑接口）；右键粘贴读取剪贴板后交回同一个 paste 事件处理器
   // （WKWebView 可用性为 G4 实测项，失败静默并保留 ⌘V 快捷键路径）。
   const doCut = () => {
     if (!editor) return;
@@ -2168,10 +2336,12 @@ export function Editor() {
   };
   const doPaste = () => {
     if (!editor) return;
-    void navigator.clipboard
-      .readText()
-      .then((text) => {
-        if (text) editor.chain().focus().insertContent(text).run();
+    const { loadSeq } = edStore.getSnapshot();
+    void readEditorClipboard()
+      .then((clipboardData) => {
+        if (editor.isDestroyed || loadSeq !== edStore.getSnapshot().loadSeq || !clipboardData.types.length) return;
+        editor.view.focus();
+        editor.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
       })
       .catch(() => {
         // 静默：读剪贴板失败不打断用户（保留 ⌘V 快捷键路径）。
@@ -2205,19 +2375,30 @@ export function Editor() {
           ? getPageGeometry(paperPrefs.paper, paperPrefs.orientation, paperPrefs.marginPreset)
           : null)
     : null;
-  const effectiveColumns = pageSetup
-    ? (Math.max(1, Math.min(4, Math.round(pageSetup.columns || 1))) as 1 | 2 | 3 | 4)
-    : (paperPrefs?.columns ?? 1);
   const effectivePageColor = pageSetup ? (pageSetup.pageColor ?? "") : (paperPrefs?.pageColor ?? "");
-  const effectiveWatermark = pageSetup ? (pageSetup.watermark ?? "") : (paperPrefs?.watermarkText ?? "");
-  const effectiveHeaderText = pageSetup ? (pageSetup.headerText ?? "") : (paperPrefs?.headerText ?? "");
-  const effectiveFooterText = pageSetup ? (pageSetup.footerText ?? "") : (paperPrefs?.footerText ?? "");
-  const effectiveShowPageNumbers = pageSetup ? Boolean(pageSetup.showPageNumber) : Boolean(paperPrefs?.showPageNumbers);
+
+
+
+  const currentLayout = pageSetup?.layout;
+  const currentSectionIndex = currentLayout ? Math.max(0, currentLayout.sections.findIndex(section => section.id === activeSectionId)) : 0;
+  const currentSection = currentLayout?.sections[currentSectionIndex];
+  const headerPart = currentSection?.headers[pageVariant];
+  const footerPart = currentSection?.footers[pageVariant];
+  const canEditPagePart = (part: typeof headerPart, field: "text" | "page") => {
+    if (!part?.part) return true;
+    if (!part.paragraphs) return false;
+    const runs = part.paragraphs.flatMap(paragraph => paragraph.runs);
+    if (field === "page") return runs.filter(run => run.field === "page").length <= 1;
+    return !part.text || runs.filter(run => !run.field && run.text.trim() === part.text).length === 1;
+  };
 
   const updateActivePageSetup = (patch: Partial<PageSetupMeta>) => {
     if (!openPath) return;
     const cur = edStore.getSnapshot().sessions[openPath]?.pageSetup ?? defaultPageSetup();
-    edStore.setPageSetup(openPath, { ...cur, ...patch }, true);
+    const sectionId=editor?selectedSectionId(editor,cur):activeSectionId;
+    const next = updateSectionSettings(cur, sectionId, patch, { variant: pageVariant, scope: pageObjectScope });
+    if (JSON.stringify(next) === JSON.stringify(cur)) return;
+    edStore.setPageSetup(openPath, next, true);
     scheduleEditorSessionSnapshotPersist(openPath);
   };
 
@@ -2277,11 +2458,31 @@ export function Editor() {
         onZoomIn={() => setZoom(stepZoom(zoom, ZOOM.step))}
         onZoomOut={() => setZoom(stepZoom(zoom, -ZOOM.step))}
         onZoomReset={() => setZoom(ZOOM.default)}
+        onFitWidth={activeGeometry ? () => {
+          const paper = paperRef.current;
+          if (!paper) return;
+          const style = window.getComputedStyle(paper);
+          const width = paper.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          const section = pageSetup?.layout?.sections.find(s => s.id === activeSectionId);
+          const ratio = width / (section ? section.pageWidth / 15 : activeGeometry.width);
+          setZoom(Math.max(ZOOM.min, Math.min(ZOOM.max, ratio)));
+        } : undefined}
         paper={editFormat === "html" && paperPrefs ? paperPrefs.paper : undefined}
         orientation={editFormat === "html" && paperPrefs ? paperPrefs.orientation : undefined}
         onPaperChange={(p) => openPath && edViewPrefsStore.setPaper(openPath, p)}
         onOrientationChange={(o) => openPath && edViewPrefsStore.setOrientation(openPath, o)}
-        pageSetup={editFormat === "html" ? pageSetup : undefined}
+        pageSetup={editFormat === "html" && pageSetup ? projectPageSetup(pageSetup,activeSectionId,pageVariant) : undefined}
+        pageObjectTarget={currentSection ? {
+          section: currentSectionIndex + 1,
+          variant: pageVariant,
+          scope: pageObjectScope,
+          headerTextEditable: canEditPagePart(headerPart, "text"),
+          footerTextEditable: canEditPagePart(footerPart, "text"),
+          headerPageEditable: canEditPagePart(headerPart, "page"),
+          footerPageEditable: canEditPagePart(footerPart, "page"),
+        } : undefined}
+        onPageObjectVariantChange={setPageVariant}
+        onPageObjectScopeChange={setPageObjectScope}
         onUpdatePageSetup={editFormat === "html" ? updateActivePageSetup : undefined}
         viewPrefs={editFormat === "html" && paperPrefs ? paperPrefs : undefined}
         onUpdateViewPrefs={(patch) => openPath && edViewPrefsStore.patchPrefs(openPath, patch)}
@@ -2304,6 +2505,13 @@ export function Editor() {
         exportTargets={exportTargetsForPath(openPath)}
         onExport={exportCurrent}
       />
+      {layoutError && <div className="ed-inline-banner" role="alert">
+        <span>页面布局不可用：{layoutError}。编辑内容已保留。</span>
+        {!(openPath && edStore.getSnapshot().sessions[openPath]?.layoutRecoveryError) && <button type="button" onClick={() => {
+          setLayoutError(null);
+          if (editor && pageSetup) editor.commands.syncPaginationLayout(true, pageSetupToGeometry(pageSetup), pageSetup.layout, { retry: true });
+        }}>重试布局</button>}
+      </div>}
       {conflictConfirm && (
         <div className="ed-inline-confirm" role="alertdialog" aria-label="保存冲突确认">
           <span>{conflictConfirm.message}</span>
@@ -2329,9 +2537,6 @@ export function Editor() {
           + (editFormat === "html" && paperPrefs?.showGridlines ? " ed-show-gridlines" : "")
           + (editFormat === "html" && paperPrefs?.showFormattingMarks ? " ed-show-pilcrow" : "")
           + (editFormat === "html" && paperPrefs?.darkPage ? " ed-dark-page" : "")
-          + (editFormat === "html" && effectiveColumns === 2 ? " ed-cols-2" : "")
-          + (editFormat === "html" && effectiveColumns === 3 ? " ed-cols-3" : "")
-          + (editFormat === "html" && effectiveColumns === 4 ? " ed-cols-4" : "")
         }
         ref={paperRef}
         aria-busy={loading}
@@ -2347,36 +2552,32 @@ export function Editor() {
         onDragLeaveCapture={handlePaperImageDragLeave}
         onDropCapture={handlePaperImageDrop}
       >
-        {editFormat === "html" && paperPrefs?.showRuler && activeGeometry && (() => {
-          const geo = activeGeometry;
-          const cmCount = Math.floor(geo.width / 37.8);
-          return (
-            <div
-              className="ed-paper-ruler"
-              aria-label="水平标尺"
-              style={{ width: geo.width, "--ed-ruler-margin-x": `${geo.marginX}px` } as CSSProperties}
-            >
-              <div className="ed-paper-ruler-track">
-                <div className="ed-paper-ruler-margin-left" style={{ width: geo.marginX }} />
-                {Array.from({ length: cmCount }, (_, idx) => (
-                  <span key={idx + 1} className="ed-paper-ruler-tick">{idx + 1}</span>
-                ))}
-                <div className="ed-paper-ruler-margin-right" style={{ width: geo.marginX }} />
-              </div>
+        {editFormat === "html" ? (
+          <div className="ed-docx-scaled-host" ref={zoomHostRef}>
+            <div className="ed-docx-scaled-stage" ref={zoomStageRef}>
+              {paperPrefs?.showRuler && activeGeometry && (() => {
+                const geo = activeGeometry;
+                const cmCount = Math.floor(geo.width / 37.8);
+                return (
+                  <div
+                    className="ed-paper-ruler"
+                    aria-label="水平标尺"
+                    style={{ width: geo.width, "--ed-ruler-margin-x": `${geo.marginX}px` } as CSSProperties}
+                  >
+                    <div className="ed-paper-ruler-track">
+                      <div className="ed-paper-ruler-margin-left" style={{ width: geo.marginX }} />
+                      {Array.from({ length: cmCount }, (_, idx) => (
+                        <span key={idx + 1} className="ed-paper-ruler-tick">{idx + 1}</span>
+                      ))}
+                      <div className="ed-paper-ruler-margin-right" style={{ width: geo.marginX }} />
+                    </div>
+                  </div>
+                );
+              })()}
+              <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
             </div>
-          );
-        })()}
-        {editFormat === "html" && effectiveHeaderText && (
-          <div className="ed-paper-header-banner" aria-label="文档页眉">
-            {effectiveHeaderText}
           </div>
-        )}
-        {editFormat === "html" && effectiveWatermark && (
-          <div className="ed-paper-watermark" aria-hidden="true">
-            <span>{effectiveWatermark}</span>
-          </div>
-        )}
-        {sourceView && editFormat === "markdown" ? (
+        ) : sourceView && editFormat === "markdown" ? (
           <textarea
             className="editor-source-view"
             value={sourceViewText}
@@ -2389,14 +2590,6 @@ export function Editor() {
           />
         ) : (
           <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
-        )}
-        {editFormat === "html" && (effectiveFooterText || effectiveShowPageNumbers) && (
-          <div className="ed-paper-footer-banner" aria-label="文档页脚">
-            <span>{effectiveFooterText}</span>
-            {effectiveShowPageNumbers && (
-              <span className="ed-paper-page-num">— 共 {livePageCount} 页 —</span>
-            )}
-          </div>
         )}
         {loading && (
           <div className="editor-loading" role="status" aria-live="polite">

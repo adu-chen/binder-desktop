@@ -159,12 +159,16 @@ export function EditorToolbar({
   onZoomIn,
   onZoomOut,
   onZoomReset,
+  onFitWidth,
   paper,
   orientation,
   onPaperChange,
   onOrientationChange,
   pageSetup,
   onUpdatePageSetup,
+  pageObjectTarget,
+  onPageObjectVariantChange,
+  onPageObjectScopeChange,
   viewPrefs,
   onUpdateViewPrefs,
   localImageDropOnly = false,
@@ -185,12 +189,24 @@ export function EditorToolbar({
   onZoomIn: () => void;
   onZoomOut: () => void;
   onZoomReset: () => void;
+  onFitWidth?: () => void;
   paper?: PaperKind;
   orientation?: PaperOrientation;
   onPaperChange?: (paper: PaperKind) => void;
   onOrientationChange?: (orientation: PaperOrientation) => void;
   pageSetup?: PageSetupMeta | null;
   onUpdatePageSetup?: (patch: Partial<PageSetupMeta>) => void;
+  pageObjectTarget?: {
+    section: number;
+    variant: "default" | "first" | "even";
+    scope: "section" | "shared";
+    headerTextEditable: boolean;
+    footerTextEditable: boolean;
+    headerPageEditable: boolean;
+    footerPageEditable: boolean;
+  };
+  onPageObjectVariantChange?: (variant: "default" | "first" | "even") => void;
+  onPageObjectScopeChange?: (scope: "section" | "shared") => void;
   viewPrefs?: EdViewPrefs;
   onUpdateViewPrefs?: (patch: Partial<EdViewPrefs>) => void;
   localImageDropOnly?: boolean;
@@ -548,19 +564,7 @@ export function EditorToolbar({
   })();
 
   const insertCoverPage = () => {
-    if (hasCoverPage) return;
-    const today = new Date().toISOString().slice(0, 10);
-    chain()
-      .insertContentAt(0, {
-        type: "coverPage",
-        attrs: {
-          title: "文档标题",
-          subtitle: "副标题",
-          author: "作者",
-          date: today,
-        },
-      })
-      .run();
+    if (!hasCoverPage) chain().insertCoverPage().run();
   };
 
   const insertPageBreak = () => {
@@ -967,6 +971,7 @@ export function EditorToolbar({
             {formatZoom(zoom)}
           </button>
           <TbBtn title="放大" onClick={onZoomIn} disabled={zoom >= ZOOM.max}>+</TbBtn>
+          {onFitWidth && <TbBtn title="适应页面宽度" onClick={onFitWidth}>适应宽度</TbBtn>}
         </div>
       </div>
 
@@ -1365,8 +1370,8 @@ export function EditorToolbar({
                       value={effectivePaper}
                       onChange={(event) => {
                         const next = event.target.value as PaperKind;
-                        onPaperChange?.(next);
-                        onUpdatePageSetup?.({ paperSize: next });
+                        if (onUpdatePageSetup) onUpdatePageSetup({ paperSize: next });
+                        else onPaperChange?.(next);
                       }}
                     >
                       {PAPER_KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
@@ -1377,8 +1382,8 @@ export function EditorToolbar({
                     active={effectiveOrientation === "landscape"}
                     onClick={() => {
                       const next: PaperOrientation = effectiveOrientation === "landscape" ? "portrait" : "landscape";
-                      onOrientationChange?.(next);
-                      onUpdatePageSetup?.({ orientation: next });
+                      if (onUpdatePageSetup) onUpdatePageSetup({ orientation: next });
+                      else onOrientationChange?.(next);
                     }}
                   >
                     {effectiveOrientation === "landscape" ? "横向" : "竖向"}
@@ -1392,7 +1397,6 @@ export function EditorToolbar({
                           value={effectiveMarginPreset}
                           onChange={(event) => {
                             const preset = event.target.value as MarginPreset;
-                            onUpdateViewPrefs?.({ marginPreset: preset });
                             if (onUpdatePageSetup) {
                               const mm = marginPresetToMm(preset);
                               onUpdatePageSetup({
@@ -1401,7 +1405,7 @@ export function EditorToolbar({
                                 marginBottomMm: mm.bottom,
                                 marginLeftMm: mm.left,
                               });
-                            }
+                            } else onUpdateViewPrefs?.({ marginPreset: preset });
                           }}
                         >
                           {(Object.keys(MARGIN_PRESETS) as MarginPreset[]).map((preset) => (
@@ -1416,8 +1420,8 @@ export function EditorToolbar({
                           value={effectiveColumns}
                           onChange={(event) => {
                             const cols = Math.max(1, Math.min(4, Number(event.target.value) || 1)) as 1 | 2 | 3 | 4;
-                            onUpdateViewPrefs?.({ columns: cols });
-                            onUpdatePageSetup?.({ columns: cols });
+                            if (onUpdatePageSetup) onUpdatePageSetup({ columns: cols });
+                            else onUpdateViewPrefs?.({ columns: cols });
                           }}
                         >
                           <option value={1}>一栏</option>
@@ -1432,8 +1436,8 @@ export function EditorToolbar({
                           aria-label="页面背景"
                           value={effectivePageColor}
                           onChange={(event) => {
-                            onUpdateViewPrefs?.({ pageColor: event.target.value });
-                            onUpdatePageSetup?.({ pageColor: event.target.value || null });
+                            if (onUpdatePageSetup) onUpdatePageSetup({ pageColor: event.target.value || null });
+                            else onUpdateViewPrefs?.({ pageColor: event.target.value });
                           }}
                         >
                           {PAGE_COLOR_PRESETS.map((p) => (
@@ -1447,8 +1451,8 @@ export function EditorToolbar({
                           aria-label="页面水印"
                           value={effectiveWatermark}
                           onChange={(event) => {
-                            onUpdateViewPrefs?.({ watermarkText: event.target.value });
-                            onUpdatePageSetup?.({ watermark: event.target.value || null });
+                            if (onUpdatePageSetup) onUpdatePageSetup({ watermark: event.target.value || null });
+                            else onUpdateViewPrefs?.({ watermarkText: event.target.value });
                           }}
                         >
                           {WATERMARK_PRESETS.map((wm) => (
@@ -1456,15 +1460,59 @@ export function EditorToolbar({
                           ))}
                         </select>
                       </label>
+                      {pageObjectTarget && <>
+                        <label className="ed-tb-field">
+                          <span>第 {pageObjectTarget.section} 节页眉页脚</span>
+                          <select aria-label="页眉页脚变体" value={pageObjectTarget.variant} onChange={event =>
+                            onPageObjectVariantChange?.(event.target.value as "default" | "first" | "even")}>
+                            <option value="default">默认页</option>
+                            <option value="first">首页</option>
+                            <option value="even">偶数页</option>
+                          </select>
+                        </label>
+                        <label className="ed-tb-field">
+                          <span>编辑范围</span>
+                          <select aria-label="页眉页脚编辑范围" value={pageObjectTarget.scope} onChange={event =>
+                            onPageObjectScopeChange?.(event.target.value as "section" | "shared")}>
+                            <option value="section">仅此节</option>
+                            <option value="shared">所有链接节</option>
+                          </select>
+                        </label>
+                        <TbBtn title="首页不同" active={pageSetup?.titlePage} onClick={() =>
+                          onUpdatePageSetup?.({ titlePage: !pageSetup?.titlePage })}>首页不同</TbBtn>
+                        <TbBtn title="奇偶页不同" active={pageSetup?.evenAndOddHeaders} onClick={() =>
+                          onUpdatePageSetup?.({ evenAndOddHeaders: !pageSetup?.evenAndOddHeaders })}>奇偶页不同</TbBtn>
+                        <label className="ed-tb-field">
+                          <span>起始页码</span>
+                          <input aria-label="起始页码" type="number" min={0} max={4294967295} placeholder="续前节"
+                            value={pageSetup?.pageNumberStart ?? ""} onChange={event => {
+                              const value = event.target.value;
+                              const parsed = Number(value);
+                              if (!value || (Number.isInteger(parsed) && parsed >= 0 && parsed <= 4294967295)) {
+                                onUpdatePageSetup?.({ pageNumberStart: value ? parsed : null });
+                              }
+                            }} />
+                        </label>
+                        <label className="ed-tb-field">
+                          <span>编号格式</span>
+                          <select aria-label="页码编号格式" value={pageSetup?.pageNumberFormat ?? "decimal"}
+                            onChange={event => onUpdatePageSetup?.({ pageNumberFormat: event.target.value })}>
+                            <option value="decimal">1, 2, 3</option><option value="upperRoman">I, II, III</option>
+                            <option value="lowerRoman">i, ii, iii</option><option value="upperLetter">A, B, C</option>
+                            <option value="lowerLetter">a, b, c</option>
+                          </select>
+                        </label>
+                      </>}
                       <label className="ed-tb-field">
                         <span>页眉</span>
                         <input
                           aria-label="页眉文本"
+                          disabled={pageObjectTarget?.headerTextEditable === false}
                           placeholder="输入页眉…"
                           value={effectiveHeaderText}
                           onChange={(event) => {
-                            onUpdateViewPrefs?.({ headerText: event.target.value });
-                            onUpdatePageSetup?.({ headerText: event.target.value || null });
+                            if (onUpdatePageSetup) onUpdatePageSetup({ headerText: event.target.value || null });
+                            else onUpdateViewPrefs?.({ headerText: event.target.value });
                           }}
                         />
                       </label>
@@ -1472,25 +1520,34 @@ export function EditorToolbar({
                         <span>页脚</span>
                         <input
                           aria-label="页脚文本"
+                          disabled={pageObjectTarget?.footerTextEditable === false}
                           placeholder="输入页脚…"
                           value={effectiveFooterText}
                           onChange={(event) => {
-                            onUpdateViewPrefs?.({ footerText: event.target.value });
-                            onUpdatePageSetup?.({ footerText: event.target.value || null });
+                            if (onUpdatePageSetup) onUpdatePageSetup({ footerText: event.target.value || null });
+                            else onUpdateViewPrefs?.({ footerText: event.target.value });
                           }}
                         />
                       </label>
+                      {pageObjectTarget && <TbBtn title="页眉页码"
+                        disabled={!pageObjectTarget.headerPageEditable}
+                        active={pageSetup?.showHeaderPageNumber} onClick={() =>
+                          onUpdatePageSetup?.({ showHeaderPageNumber: !pageSetup?.showHeaderPageNumber })}>页眉页码</TbBtn>}
                       <TbBtn
                         title="显示页码"
+                        disabled={pageObjectTarget?.footerPageEditable === false}
                         active={effectiveShowPageNumbers}
                         onClick={() => {
                           const next = !effectiveShowPageNumbers;
-                          onUpdateViewPrefs?.({ showPageNumbers: next });
-                          onUpdatePageSetup?.({ showPageNumber: next });
+                          if (onUpdatePageSetup) onUpdatePageSetup({ showPageNumber: next });
+                          else onUpdateViewPrefs?.({ showPageNumbers: next });
                         }}
                       >
-                        页码
+                        {pageObjectTarget ? "页脚页码" : "页码"}
                       </TbBtn>
+                      {pageObjectTarget && (!pageObjectTarget.headerTextEditable || !pageObjectTarget.footerTextEditable ||
+                        !pageObjectTarget.headerPageEditable || !pageObjectTarget.footerPageEditable) &&
+                        <span className="ed-tb-subsection-label">部分内容含复杂格式，Binder 会保留原内容。</span>}
                     </>
                   )}
                 </div>
