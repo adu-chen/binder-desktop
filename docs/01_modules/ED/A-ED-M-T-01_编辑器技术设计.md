@@ -156,7 +156,7 @@ Markdown 可导出 DOCX；BDocx 可导出 Markdown；导出 PDF 收敛至原生�
 
 `DOCX-NATIVE-ALIGNMENT-01` 工具栏与画布收口规则（Phase 2–5 约束）：
 - **格式刷（`formatBrush`）**：提取并应用格式时必须覆盖标题（`heading`）并保留段落左右边距与边框属性。
-- **结构扩展真实化（`裁决 2.1/2.2`）**：原「文本框」更名为**「边框底纹框（Callout）」**（双向映射 4 边 `<w:pBdr> + <w:shd> + <w:ind w:left w:right>` 与 `marginRight`/`indent_right_twips`；外来 `<w:txbxContent>`/`<v:textbox>` 在编辑器保持 `data-docx-protected` 只读锁定）；**封面页**使用 `<w:sdt>` 封面结构与 `<w:sectPr><w:titlePg/></w:sectPr>` 声明（移除硬编码 `"等线 Light"` 依赖）；**生成目录**使用 `TocBlock` + `<w:sdt>` + `TOC \o "1-3" \h \z \u` + `TOC1..9` 双向映射；**数学公式**使用 `MathNode` 双向映射 `<m:oMath>`（OMML ↔ LaTeX）。
+- **结构扩展真实化（`裁决 2.1/2.2`）**：原「文本框」更名为**「边框底纹框（Callout）」**（双向映射 4 边 `<w:pBdr> + <w:shd> + <w:ind w:left w:right>` 与 `marginRight`/`indent_right_twips`；外来 `<w:txbxContent>`/`<v:textbox>` 保留来源结构，能安全定位的 VML 文本框开放普通文字编辑）；**封面页**使用 `<w:sdt>` 封面结构与 `<w:sectPr><w:titlePg/></w:sectPr>` 声明（移除硬编码 `"等线 Light"` 依赖）；**生成目录**使用 `TocBlock` + `<w:sdt>` + `TOC \o "1-3" \h \z \u` + `TOC1..9` 双向映射；**数学公式**使用 `MathNode` 双向映射 `<m:oMath>`（OMML ↔ LaTeX）。
 - **页面设置 vs 阅读视图偏好严格隔离（`Q3=3A`）**：写入 OOXML 的页面设置（`pgSz`/`pgMar`/`cols`/`background`/简单页眉页脚/水印）与仅影响阅读体验的视图偏好（标尺、网格线、格式标记、深色纸张，严格归 `edViewPrefsStore`）必须在工具栏分区呈现，禁止混淆；页间/页脚分隔显示真实计算分页页码，禁止硬编码 `"— 第 1 页 —"`。
 - **受控图片与受保护块（`5A/5B`）**：工具栏提供工作区图片选择器调用 `doc.import_project_image` 受控插图；含 `data-docx-protected` 的未纳入可编辑复杂 OOXML 节点渲染明确只读锁徽标并阻断误修改；移除编辑器遗留 `"正在转换文档…"` 旧提示文案。
 
@@ -172,7 +172,7 @@ chain_id: ED-EDIT
 主责模块: ED
 status: active
 risk_tier: P1
-integration_test: deferred: phase-5
+integration_test: src/components/ed/extensions/EditorExtensions.test.ts::Callout / CoverPage / TocBlock / MathNode / Pagination HR / Table colgroup 扩展往返与离线 NodeView 交互正常（无原生系统弹窗）
 -->
 
 <!-- RULE
@@ -517,6 +517,10 @@ ED 不得自行写入媒体文件。图片宽度、文档流位置与删除必�
 能力、锚或来源哈希失效时必须整批拒绝，且不得删除或改写项目源文件。所有操作必须保持未删除图片的
 稳定媒体身份。打印/导出管线归 PRV，ED 仅提供打印友好的分页呈现。
 
+自动目录的跳转与预览复用标题定位规则，页码来自已提交的分节分页结果。分页结算只更新显示态；用户明确生成或更新目录后，保存可以把有效页码写为目录字段缓存。
+
+不等宽分栏的来源列宽进入共享语义。当前行盒测量无法精确跨不同列宽续行时，编辑器明确报告分页限制，正文和源分栏设置保留。BDocx 保存回执按提交时的会话身份和版本结算；在途编辑保留脏态，同一路径只允许一次提交在途。
+
 ## §7 编辑器装饰层接口契约（ED-DECOR）
 
 装饰层（EditorDecoration，TERM-ED-002）是 ED 供上层呈现非正文内容的唯一受控表面：
@@ -778,7 +782,7 @@ status: mapped
   时为缺失 `data-block-id` 的块注入（旧版 `inject_missing_data_block_ids` 模式，归 DOC/WS
   转换缓存层）。**md 源文件不注入 blockId**（不污染纯文本源），md 的跨会话锚定经内容哈希辅助
   重建——此点为推荐而非实证，实现期与 DE 定位联合验证后转锁定。
-- **docx 样式子集（解除 ED-04/ED-05 的 ED 侧）**：采纳五档能力分层契约（`bdocx-agent-capabilities.json` / `A-SYS-I-P-04`，见 `A-DOC-M-T-01 §4`）——**已验证（verified）**与经 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 真实 Word/WPS OOXML 往返测试闭环升档的特性为编辑模型承诺承载；**尽力保留**（字体 / 字号 / custom-style）保留并对用户明示替代提示；**明确只读保护/不处理**（修订 `w:ins/w:del`、批注、`w:txbxContent`/`v:textbox`、SmartArt、VBA 宏、非图片绘图）注入 `data-docx-protected` 锁定不可编辑；边框底纹框（Callout）与 `<w:sdt>` 封面/目录、`<m:oMath>` 公式、OOXML 页面设置（`pgSz`/`pgMar`/`cols`/`background`/简单页眉页脚/水印）及表格 `colwidth ↔ tblGrid/tcW` 纳入 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 原生往返目标，完整复杂原文档保真仍由 PRV 原生预览（入库 `packages/genoffice/` `DocxPreview`）承载。
+- **docx 样式子集（解除 ED-04/ED-05 的 ED 侧）**：采纳五档能力分层契约（`bdocx-agent-capabilities.json` / `A-SYS-I-P-04`，见 `A-DOC-M-T-01 §4`）——**已验证（verified）**与经 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 真实 Word/WPS OOXML 往返测试闭环升档的特性为编辑模型承诺承载；**尽力保留**（字体 / 字号 / custom-style）保留并对用户明示替代提示；**受保护来源**（修订、批注、文本框、SmartArt、VBA 宏、非图片绘图）保留原结构。可编辑的普通文字与逐条修订处理按 BR-DOC-DATA-002 约束，其余内容保持只读；边框底纹框（Callout）与 `<w:sdt>` 封面/目录、`<m:oMath>` 公式、OOXML 页面设置（`pgSz`/`pgMar`/`cols`/`background`/简单页眉页脚/水印）及表格 `colwidth ↔ tblGrid/tcW` 纳入 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 原生往返目标，完整复杂原文档保真仍由 PRV 原生预览（入库 `packages/genoffice/` `DocxPreview`）承载。
   转换管线归 DOC（DOC L2 为该子集契约的执行 SSOT，本文为编辑模型侧承载声明）。
   嵌入图片在 `BDOCX-IMAGE-MEDIA-FOUNDATION-01` 已完成资源、alt、宽高与重开证据：TipTap Image 节点
   同时保留稳定媒体身份，并把 OOXML EMU/`wp:extent` 及物理长度单位按 96dpi 规范为 width/height px 属性；

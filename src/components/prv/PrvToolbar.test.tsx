@@ -589,6 +589,23 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
     tabsStore.reset();
   });
 
+  // covers: BR-PRV-DATA-002, BR-ED-DATA-003
+  it("不等宽分栏保留来源列宽并报告分页边界", async () => {
+    const zip = await JSZip.loadAsync(await buildBlankDocx());
+    zip.file("word/document.xml", `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+      <w:p><w:r><w:t>不等宽分栏</w:t></w:r></w:p><w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/><w:cols w:num="2" w:equalWidth="0">
+        <w:col w:w="3500" w:space="500"/><w:col w:w="5026"/>
+      </w:cols></w:sectPr></w:body></w:document>`);
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+    const doc = await parseDocxBytesForPreview(bytes);
+    expect(doc.metadata.sections[0].columnWidths).toEqual([3500, 5026]);
+    mockDocxGeometry();
+    render(<DocxPreview path="unequal-columns.docx" zoom={1} customBytesLoader={async () => bytes} />);
+    await waitFor(() => expect(screen.getByText(/当前分页不支持不等宽分栏/)).toBeTruthy());
+    expect(screen.queryByTestId("docx-paper-sheet")).toBeNull();
+  });
+
   it("存在字体替代（altName）且块数超出上限时分别展示状态告知与截断横幅", async () => {
     expect(MAX_DOCX_BLOCKS).toBe(12000);
     const baseBytes = await buildBlankDocx();

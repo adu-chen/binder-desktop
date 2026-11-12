@@ -9,7 +9,6 @@ use super::{REL_TYPE_HYPERLINK, REL_TYPE_IMAGE, REL_TYPE_NUMBERING};
 use crate::ipc::IpcError;
 use std::collections::BTreeMap;
 use std::path::Path;
-use zip::CompressionMethod;
 
 pub(super) struct PackageBuilderState {
     pub(super) styles: BTreeMap<String, DocxStyleDef>,
@@ -213,8 +212,6 @@ pub(super) const DEFAULT_SETTINGS_XML: &str = r#"<?xml version="1.0" encoding="U
 pub(super) fn ensure_content_types_extensions(
     content_types_xml: &str,
     ensure_numbering: bool,
-    header_zip_path: Option<&str>,
-    footer_zip_path: Option<&str>,
     ensure_settings: bool,
 ) -> String {
     let mut xml = content_types_xml.to_string();
@@ -237,23 +234,11 @@ pub(super) fn ensure_content_types_extensions(
             }
         }
     }
-    let header_part = header_zip_path.map(|p| format!("/{}", p.trim_start_matches('/')));
-    let footer_part = footer_zip_path.map(|p| format!("/{}", p.trim_start_matches('/')));
     let overrides: Vec<(bool, &str, &str)> = vec![
         (
             ensure_numbering,
             "/word/numbering.xml",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
-        ),
-        (
-            header_part.is_some(),
-            header_part.as_deref().unwrap_or("/word/header1.xml"),
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
-        ),
-        (
-            footer_part.is_some(),
-            footer_part.as_deref().unwrap_or("/word/footer1.xml"),
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml",
         ),
         (
             ensure_settings,
@@ -296,21 +281,4 @@ pub(super) fn register_package_rel_if_absent(
         },
     );
     id
-}
-
-pub(super) fn choose_default_part_zip_path(
-    orig_default: Option<&(String, String)>,
-    zip_entries: &[(String, CompressionMethod, Vec<u8>)],
-    prefix: &str,
-) -> String {
-    if let Some((_, existing_path)) = orig_default {
-        return existing_path.clone();
-    }
-    for n in 1u32..=99 {
-        let candidate = format!("word/{prefix}{n}.xml");
-        if !zip_entries.iter().any(|(name, _, _)| name == &candidate) {
-            return candidate;
-        }
-    }
-    format!("word/{prefix}1.xml")
 }

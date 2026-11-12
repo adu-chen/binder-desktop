@@ -182,7 +182,7 @@ chain_id: DOC-CONVERT
 主责模块: DOC
 status: active
 risk_tier: P1
-integration_test: deferred: phase-5
+integration_test: src-tauri/src/doc/routes.rs::save_from_edit_blocks_native_docx_and_roundtrips_bdocx_page_setup
 -->
 
 <!-- RULE
@@ -222,7 +222,9 @@ rule_id: BR-DOC-DATA-002
 主链路: DOC-CONVERT
 域: DATA
 -->
-docx 进入编辑态必须按真实四方对齐的 StyleSubset 执行与告知：已实测项维持 Word/WPS 真实 OOXML 回归；未通过真实往返测试的特性不得在清单或报告中提前标为 `verified`；尽力保留项及字体替代必须对用户可知；受保护复杂 OOXML 节点（修订、批注、脚注、Arbitrary 文本框、SmartArt、非图片 DrawingML 等）在编辑期只读锁定且保存时原样保留，不得静默改写或破坏。TableCellShading 包含显式 `#RRGGBB` 与 `w:themeFill` 主题色计算映射（透明度/渐变/图案计入未恢复）。嵌入图片支持受控相对资源、alt、显式尺寸、文档流顺序/删除及独立块级 `<w:p><w:r><w:drawing>` 与行内 `<w:r><w:drawing>` 区分；退役基于隐藏文本标记的 `BINDER_IMAGE_LAYOUT_` 走私机制；workspace 项目图片以相对路径、格式/magic 和 SHA-256 校验物化，源文件只读不改；浮动或绝对定位不属于保证集。
+docx 进入编辑态必须按真实四方对齐的 StyleSubset 执行与告知：已实测项维持 Word/WPS 真实 OOXML 回归；未通过真实往返测试的特性不得在清单或报告中提前标为 `verified`；尽力保留项及字体替代必须对用户可知；受保护 OOXML 以磁盘态来源为准。可唯一定位的 VML 文本框与修订或批注段落允许修改普通 `w:t`；可唯一定位的单文字节点行内插入和删除修订允许按同一加载基线、段落和修订 ID 逐条接受或拒绝。未处理的修订、批注边界和对象结构必须保留。无法安全定位的内容、脚注、复杂文本框、SmartArt、非图片 DrawingML 仅保留并限制编辑，不得静默改写。TableCellShading 包含显式 `#RRGGBB` 与 `w:themeFill` 主题色计算映射（透明度/渐变/图案计入未恢复）。嵌入图片支持受控相对资源、alt、显式尺寸、文档流顺序/删除及独立块级 `<w:p><w:r><w:drawing>` 与行内 `<w:r><w:drawing>` 区分；退役基于隐藏文本标记的 `BINDER_IMAGE_LAYOUT_` 走私机制；workspace 项目图片以相对路径、格式/magic 和 SHA-256 校验物化，源文件只读不改；浮动或绝对定位不属于保证集。
+
+旧版单节页面配置先迁移到有效分节配置，仅映射发生变化的字段；无法定位目标节的旧配置拒绝写入。没有旧页面设置的快照可沿用同基线磁盘文件的分节设置。保存先核对来源分节边界的唯一性和顺序，正文、目录和页对象基于同一份有效配置准备部件后统一封包。旋转自定义纸张保留原始尺寸，页边距等变更局部修改对应节属性，保留未涉及的列宽和 XML。已有页眉页脚只按安全目标局部更新，保留未涉及的页码字段、格式及继承关系；只回收已失去引用的 Binder 生成页对象部件。Binder 自动目录的制表位随所属节正文宽度单独更新，保留条目缓存和导入目录的自定义制表位。
 
 ### §4.1 样式子集 ↔ 编辑器扩展映射（前端 ED 承载，实现 SSOT）
 

@@ -97,6 +97,15 @@ pub(crate) fn emit_doc01<R: tauri::Runtime>(
     );
 }
 
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-202, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-202
+ * type: IO
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002, BR-DOC-DATA-003
+ * term_ref: TERM-DOC-001, TERM-DOC-002, TERM-DOC-003
+ * boundary: in=BDocxOrEditDraftOpenRequest | out=EditableHtmlWithStyleSubsetAndPageSetupAndDiskBaseline | delegate=edit_chain::docx_to_edit_html
+ */
 /// 路由 `doc.open_for_edit`（A-DOC-I-P-01 §2 编辑链）：docx → 可编辑 HTML 与 `page_setup`（纯 Rust
 /// 原生 OOXML 解析，保留样式子集供 TipTap）；回 baseline（docx 字节内容哈希）供保存冲突保护
 /// （SM-WS-01）。转换失败回 convert_failed 不建会话（对接 SM-DOC-01 OpenError / ed loadFail）。
@@ -398,6 +407,14 @@ pub(crate) fn route_get_style_report(
     Ok(serde_json::json!({ "style_report": edit_model.style_report }))
 }
 
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-203, BR-DOC-DATA-003-EFFECT-DOC-DOC-CONVERT-203
+ * type: EFFECT
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002, BR-DOC-DATA-003
+ * boundary: in=BDocxSaveRequestAndDiskBaseline | out=SavedBaselineAndCanonicalEditProjection | delegate=patch_docx_with_html_and_page_setup,save_atomic_sm
+ */
 /// 路由 `doc.save_from_edit`（A-DOC-I-P-01 §2 编辑链）：写前强制校验 BDocx 身份，经纯 Rust 原生
 /// OOXML 手术式 Patch 写回（含可选 `pageSetup`），再交 WS 原子落盘（SM-WS-01，baseline 校验
 /// 外部变更、原文件不变保护）。转换失败回 convert_failed（SM-DOC-01 SaveError，原 docx 不变）。

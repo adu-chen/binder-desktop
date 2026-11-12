@@ -791,8 +791,51 @@ describe("versioned page metadata recovery and saved provenance",()=>{
     const pageSetup=await setup();pageSetup.layout.sections.push({...pageSetup.layout.sections[0],id:"section-1",startIndex:1});
     invokeMock.mockResolvedValueOnce(ok({snapshots:[{...snapshot(),pageSetup:defaultPageSetup()}]})).mockResolvedValueOnce(ok({baseline:"91",media_base:"/cache/91",page_setup:pageSetup}));
     const [ambiguous]=await restoreSessionSnapshots();expect(ambiguous.layoutRecoveryError).toContain("DOC_LAYOUT_MIGRATION_CONFLICT");expect(ambiguous.content).toBe(snapshot().content);
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValueOnce(ok({ snapshots: [snapshot()] }))
+      .mockResolvedValueOnce(ok({ baseline: "91", media_base: "/cache/91", page_setup: pageSetup }));
+    const [withoutSettings] = await restoreSessionSnapshots();
+    expect(withoutSettings).toMatchObject({ content: snapshot().content, pageSetup });
+    expect(withoutSettings.layoutRecoveryError).toBeUndefined();
     invokeMock.mockReset();invokeMock.mockResolvedValueOnce(ok({snapshots:[{...snapshot(),pageSetup:{...pageSetup,layout:{...pageSetup.layout,schemaVersion:99}}}]}));
     const [unknown]=await restoreSessionSnapshots();expect(unknown.layoutRecoveryError).toContain("DOC_LAYOUT_INVALID");expect(unknown.content).toBe(snapshot().content);expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+  it("settles BDocx save against the submitted session revision", async () => {
+    const path = "layout.draft.docx";
+    const html = "<p>提交时的正文</p>";
+    const latest = "<p>保存期间的输入</p>";
+    edStore.loadDoc(path, html, "91", null, "html");
+    edStore.setTabState(path, "dirty");
+    let release!: () => void;
+    let started!: () => void;
+    const sent = new Promise<void>(resolve => { started = resolve; });
+    const complete = new Promise<void>(resolve => { release = resolve; });
+    invokeMock.mockImplementation(async (_command, args) => {
+      const { request } = args as { request: { command: string; params: { snapshot?: unknown } } };
+      if (request.command === "doc.save_from_edit") {
+        edStore.applyWsSaveState(path, "Saving");
+        started();
+        await complete;
+        edStore.applyWsSaveState(path, "Saved");
+        return ok({ baseline: "92" });
+      }
+      if (request.command === "ed.persist_session_snapshot") {
+        expect(request.params.snapshot).toMatchObject({ dirty: true, content: latest });
+        return ok({});
+      }
+      throw new Error(request.command);
+    });
+    const pending = saveDocxDocument(html);
+    await sent;
+    edStore.updateContent(path, latest);
+    edStore.markDirty();
+    expect(await saveDocxDocument(latest)).toMatchObject({ ok: false });
+    release();
+    expect(await pending).toEqual({ ok: true });
+    edStore.applyWsSaveState(path, "Saved");
+    expect(edStore.getSnapshot().sessions[path]).toMatchObject({
+      content: latest, baseline: "92", tabState: "dirty",
+    });
   });
   it("rebases save source indices while retaining blockId and persists the new provenance",async()=>{
     const pageSetup=await setup();pageSetup.layout.sourceAnchors={stable:2};

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { pageContentHeight } from "../../../store/edViewPrefsStore";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import {
-  computePageBreaks,
   lineFragmentHeights,
   gapHeightBeforePosition,
   isPaginationSettledTransaction,
@@ -20,7 +20,7 @@ import {
   shouldRenderPageBreak,
   diffExtents,
   diffExtentsWithoutPageGaps,
-  PAGE_CONTENT_HEIGHT,
+  PAGE_GEOMETRY,
   type PageBreakPlan,
 } from "./Pagination";
 import {
@@ -40,6 +40,25 @@ import {
   shouldSuppressPointerActivatedInputScroll,
 } from "./paginationViewportAnchor";
 import { clampZoom, stepZoom, formatZoom, ZOOM } from "../zoom";
+
+function computePageBreaks(blockHeights: number[], budget: number): PageBreakPlan {
+  const planner = createPaginationFlowPlanner(budget);
+  blockHeights.forEach((height, index) => {
+    planner.append({
+      blockPos: index,
+      kind: "atomic",
+      fragments: [{
+        pos: index,
+        height,
+        kind: "block",
+        blockPos: index,
+        lineIndex: 0,
+        lineCount: 1,
+      }],
+    });
+  });
+  return planner.finish();
+}
 
 // Migrated intact from src/components/ed/extensions/Pagination.test.ts
 {
@@ -112,7 +131,7 @@ describe("Pagination · computePageBreaks (BR-ED-DATA-003 · PI-ED-06)", () => {
   });
 
   it("A4 内容高度常量为正（几何自洽）", () => {
-    expect(PAGE_CONTENT_HEIGHT).toBeGreaterThan(0);
+    expect(pageContentHeight(PAGE_GEOMETRY)).toBeGreaterThan(0);
   });
 });
 

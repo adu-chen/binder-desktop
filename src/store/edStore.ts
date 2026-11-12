@@ -146,6 +146,7 @@ function makeSession(
   pageSetup?: PageSetupMeta | null,
 ): EditSession {
   return {
+    instance: Symbol(),
     content,
     baseline,
     tabState,
@@ -164,6 +165,8 @@ function makeSession(
  *  非激活打开文档的 content 是该 session 当前 LogicalState 的序列化持有者。
  *  sessionVersion/contentHash 用于 AG/DE 基线校验，禁止已打开文档退回 DiskState。 */
 export interface EditSession {
+  /** In-memory identity of this loaded session, stable across content edits and tab switches. */
+  instance: symbol;
   /** 文档 LogicalState 序列化内容；编码由 contentFormat 声明。null=已建会话但未载入内容（占位）。
    *  归属：激活文档为 LogicalState 派生缓存；非激活打开文档为序列化 LogicalState。 */
   content: string | null;
@@ -419,6 +422,7 @@ export const edStore = {
     for (const snap of snapshots) {
       const restoredPageSetup = snap.pageSetup ?? sessions[snap.relPath]?.pageSetup;
       sessions[snap.relPath] = {
+        instance: Symbol(),
         content: snap.content,
         layoutRecoveryError: snap.layoutRecoveryError,
         styleNotices: snap.layoutRecoveryError ? [snap.layoutRecoveryError] : [],
@@ -506,13 +510,13 @@ export const edStore = {
   /**
    * 投影后端 SM-WS-01 保存机转移（A-CORE-X-L-04 Task 2-C · X-FORBID-007）：由 smListeners 监听
    * `sm:SM-WS-01:state_changed` 调用。仅保存动作态：Saving→saving、Saved→saved（按 path 锁定）。
-   * pending_diff 为更高优先呈现态，不被保存动作广播覆盖。
+   * pending_diff 为更高优先呈现态。BDocx 由携带会话版本的保存响应结算，路径广播没有版本信息。
    */
   applyWsSaveState(relPath: string, saveState: RustSaveState) {
     const tab = mapSaveState(saveState);
     if (!tab) return;
     const cur = state.sessions[relPath];
-    if (!cur || cur.tabState === "pending_diff") return;
+    if (!cur || cur.editFormat === "html" || cur.tabState === "pending_diff") return;
     patchSession(relPath, { tabState: tab });
   },
   /**

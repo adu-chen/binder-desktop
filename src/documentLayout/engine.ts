@@ -163,6 +163,9 @@ export function planDocumentPages(
   metaOf?: BlockMetaOf,
   onPlanning?: () => void,
 ): PageLayoutResult & { metrics: PageObjectHeights[] } {
+  if (metadata.sections.some(section => section.columnWidths != null)) {
+    throw new Error("DOC_LAYOUT_UNEQUAL_COLUMNS: 当前分页不支持不等宽分栏，原文档分栏设置已保留");
+  }
   let metrics = measurePageObjects(metadata, renderPageObject);
   onPlanning?.();
   for (let attempt = 0; attempt < 3; attempt++) {

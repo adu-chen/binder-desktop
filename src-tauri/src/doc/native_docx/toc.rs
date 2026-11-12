@@ -2,13 +2,13 @@
 
 use super::body::RawBodyElement;
 use super::html::{NormalizedBlockContent, ParsedHtmlTopBlock};
+use super::layout::LayoutSection;
 use super::read_runs::extract_plain_text_from_w_t;
 use super::sdt::paragraph_style;
 use super::xml::{
     direct_child_elements, escape_html_attr, escape_html_text, escape_xml_attr, escape_xml_text,
     find_first_child, find_xml_tag_end, unescape_entities, xml_attr,
 };
-use super::PageSetupMeta;
 use crate::ipc::IpcError;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -246,48 +246,26 @@ pub(super) fn try_render_toc_sdt(docx_index: usize, raw_xml: &str) -> Option<Str
     ))
 }
 
-pub(super) fn toc_tab_stop(
-    original: &PageSetupMeta,
-    requested: Option<&PageSetupMeta>,
-    source_index: Option<usize>,
-    position: usize,
-) -> u32 {
-    let effective = requested.unwrap_or(original);
-    if let Some(layout) = effective.layout.as_ref().or(original.layout.as_ref()) {
-        let index = source_index.unwrap_or(position);
-        if let Some(section) = layout
-            .sections
-            .iter()
-            .rev()
-            .find(|section| section.start_index <= index)
-        {
-            let s = &section.settings;
-            let columns = s.columns.max(1);
-            let margins = ((s.margin_left_mm + s.margin_right_mm) * 1440.0 / 25.4).round() as u32;
-            let gaps = section
-                .column_gap
-                .unwrap_or(720)
-                .saturating_mul(columns - 1);
-            return section
-                .page_width
-                .saturating_sub(margins)
-                .saturating_sub(gaps)
-                .max(columns)
-                / columns;
-        }
+pub(super) fn toc_tab_stop(section: &LayoutSection) -> u32 {
+    if let Some(first) = section
+        .column_widths
+        .as_ref()
+        .and_then(|widths| widths.first())
+    {
+        return *first;
     }
-    let (width, height) = super::sections::paper_size_portrait_twips(&effective.paper_size);
-    let width = if effective.orientation == "landscape" {
-        height
-    } else {
-        width
-    };
-    let margins =
-        ((effective.margin_left_mm + effective.margin_right_mm) * 1440.0 / 25.4).round() as u32;
-    let columns = effective.columns.max(1);
-    width
+    let s = &section.settings;
+    let columns = s.columns.max(1);
+    let margins = super::sections::mm_to_twips(s.margin_left_mm)
+        .saturating_add(super::sections::mm_to_twips(s.margin_right_mm));
+    let gaps = section
+        .column_gap
+        .unwrap_or(720)
+        .saturating_mul(columns - 1);
+    section
+        .page_width
         .saturating_sub(margins)
-        .saturating_sub(720u32.saturating_mul(columns - 1))
+        .saturating_sub(gaps)
         .max(columns)
         / columns
 }
@@ -312,7 +290,7 @@ pub(super) fn generate_toc_sdt_ooxml(
         entries,
         &[r"\h".into(), r"\z".into(), r"\u".into()],
         None,
-        tab_stop,
+        (tab_stop, tab_stop),
     );
     format!(
         concat!(
@@ -330,7 +308,7 @@ fn render_toc_body(
     entries: &[TocEntryItem],
     flags: &[String],
     source: Option<&str>,
-    tab_stop: u32,
+    (previous_tab_stop, tab_stop): (u32, u32),
 ) -> String {
     let clamped = max_level.clamp(1, 6);
     let instruction = format!(r#" TOC \o "1-{clamped}" {} "#, flags.join(" "));
@@ -377,8 +355,7 @@ fn render_toc_body(
     for (index, entry) in entries.iter().enumerate() {
         let level = entry.level.clamp(1, 6);
         let style = format!("TOC{level}");
-        let tabs =
-            format!(r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="{tab_stop}"/></w:tabs>"#);
+        let tabs = format!("<w:tabs>{}</w:tabs>", generated_tab(tab_stop));
         let default_props = format!(r#"<w:pPr><w:pStyle w:val="{style}"/>{tabs}</w:pPr>"#);
         let mut matching = templates.iter().filter(|(level, text, anchor, _, _)| {
             level.eq_ignore_ascii_case(&style)
@@ -391,6 +368,15 @@ fn render_toc_body(
                 .find(|(level, ..)| level.eq_ignore_ascii_case(&style))
         });
         let mut props = template.map_or(default_props, |template| template.3.to_owned());
+        // Move only the generated right-aligned tab when it still matches the prior column edge.
+        // Other positions and tab settings belong to the source directory.
+        if previous_tab_stop != tab_stop {
+            props = props.replacen(
+                &generated_tab(previous_tab_stop),
+                &generated_tab(tab_stop),
+                1,
+            );
+        }
         if entry.anchor.is_some() && !props.contains("<w:tabs") {
             let offset = direct_child_elements(&props).first().map(|root| {
                 let inner = root.inner_xml(&props);
@@ -470,6 +456,46 @@ fn toc_title_paragraph(content: &str) -> Option<&str> {
     })
 }
 
+fn generated_tab(stop: u32) -> String {
+    format!(r#"<w:tab w:val="right" w:leader="dot" w:pos="{stop}"/>"#)
+}
+
+fn toc_entry_properties(content: &str) -> impl Iterator<Item = &str> {
+    toc_paragraphs(content).filter_map(|paragraph| {
+        let root = direct_child_elements(paragraph).into_iter().next()?;
+        let inner = root.inner_xml(paragraph);
+        let style = paragraph_style(inner)?;
+        style
+            .to_ascii_uppercase()
+            .strip_prefix("TOC")?
+            .parse::<u8>()
+            .ok()?;
+        Some(find_first_child(inner, "w:pPr")?.full_xml(inner))
+    })
+}
+
+fn binder_toc(inner: &str) -> bool {
+    find_first_child(inner, "w:sdtPr").is_some_and(|props| {
+        let content = props.inner_xml(inner);
+        find_first_child(content, "w:tag").is_some_and(|tag| {
+            xml_attr(tag.open_tag(content), "w:val").as_deref() == Some("binder-toc")
+        })
+    })
+}
+
+pub(super) fn has_generated_toc_tab(raw: &str, stop: u32) -> bool {
+    let tab = generated_tab(stop);
+    direct_child_elements(raw).first().is_some_and(|root| {
+        let inner = root.inner_xml(raw);
+        binder_toc(inner)
+            && find_first_child(inner, "w:sdtContent").is_some_and(|body| {
+                let content = body.inner_xml(inner);
+                toc_options(content).is_some()
+                    && toc_entry_properties(content).any(|props| props.contains(&tab))
+            })
+    })
+}
+
 fn replace_toc_title(content: &str, title: &str) -> Option<String> {
     let paragraph = toc_title_paragraph(content)?;
     let mut hits = paragraph.match_indices("<w:t").filter(|(start, _)| {
@@ -490,6 +516,14 @@ fn replace_toc_title(content: &str, title: &str) -> Option<String> {
     Some(result)
 }
 
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-205
+ * type: RB
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=SourceTocFieldAndHeadingEntriesAndSectionTabStops | out=LocallyPatchedTocFieldOrUnsupportedFieldError
+ */
 pub(super) fn patch_toc_sdt(
     raw: &str,
     title: &str,
@@ -497,7 +531,7 @@ pub(super) fn patch_toc_sdt(
     entries: &[TocEntryItem],
     title_changed: bool,
     entries_changed: bool,
-    tab_stop: u32,
+    tab_stops: (u32, u32),
 ) -> Result<String, IpcError> {
     let invalid = || {
         IpcError::new(
@@ -519,9 +553,29 @@ pub(super) fn patch_toc_sdt(
     } else {
         content.to_owned()
     };
+    let tab_stops = if binder_toc(inner) {
+        tab_stops
+    } else {
+        (tab_stops.1, tab_stops.1)
+    };
     let replacement = if entries_changed {
         let flags = toc_options(content).ok_or_else(invalid)?;
-        render_toc_body(title, max_level, entries, &flags, Some(&renamed), tab_stop)
+        render_toc_body(title, max_level, entries, &flags, Some(&renamed), tab_stops)
+    } else if tab_stops.0 != tab_stops.1 && toc_options(content).is_some() {
+        let old = generated_tab(tab_stops.0);
+        let new = generated_tab(tab_stops.1);
+        let replacements: Vec<_> = toc_entry_properties(&renamed)
+            .filter_map(|props| {
+                let index =
+                    props.find(&old)? + (props.as_ptr() as usize - renamed.as_ptr() as usize);
+                Some(index)
+            })
+            .collect();
+        let mut result = renamed;
+        for index in replacements.into_iter().rev() {
+            result.replace_range(index..index + old.len(), &new);
+        }
+        result
     } else {
         renamed
     };
@@ -554,6 +608,14 @@ pub(super) fn paragraph_bookmark_names(xml: &str) -> Vec<String> {
         .collect()
 }
 
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-206
+ * type: RB
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=SubmittedTocHeadingReferencesAndSourceBookmarks | out=HeadingBookmarkInsertionsOrAmbiguousSourceError
+ */
 pub(super) fn bookmark_requests(
     blocks: &mut [ParsedHtmlTopBlock],
     source: &BTreeMap<usize, &RawBodyElement>,

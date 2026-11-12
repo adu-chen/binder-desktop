@@ -425,6 +425,14 @@ pub(super) fn submitted_text(html: &str) -> Option<ProtectedTextEdits> {
     })
 }
 
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-204
+ * type: RB
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=ProtectedParagraphXmlAndTextSlotsAndRevisionDecisions | out=LocallyPatchedParagraphXmlOrProtectedSourceError | does_not=replaceUnrelatedRevisionOrComment
+ */
 pub(super) fn patch(
     raw: &str,
     submitted: Option<&ProtectedTextEdits>,

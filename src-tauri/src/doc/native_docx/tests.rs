@@ -624,6 +624,23 @@ fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
     assert!(update_xml.contains(r#"w:name="_TocBAuditOne""#));
     assert!(update_xml.contains(r#"w:anchor="_TocBAuditTwo""#));
     assert!(update_xml.contains(r#"PAGEREF _TocBAuditTwo \h"#));
+    let mut combined_setup = reopened.page_setup.clone().unwrap();
+    let effective = &mut combined_setup.layout.as_mut().unwrap().sections[0];
+    let original_tab_stop = super::toc::toc_tab_stop(effective);
+    effective.settings.margin_left_mm += 15.0;
+    let expected_tab_stop = super::toc::toc_tab_stop(effective);
+    let expected_left_margin = effective.settings.margin_left_mm;
+    assert!(expected_tab_stop < original_tab_stop);
+    let combined =
+        patch_docx_with_html_and_page_setup(&docx, &update_html, None, Some(&combined_setup))
+            .unwrap();
+    let combined_xml = read_zip_entry(&combined, "word/document.xml");
+    assert!(combined_xml.contains(&format!(r#"w:leader="dot" w:pos="{expected_tab_stop}""#)));
+    assert!(!combined_xml.contains(&format!(r#"w:leader="dot" w:pos="{original_tab_stop}""#)));
+    assert!(
+        (super::read_page_setup(&combined).unwrap().margin_left_mm - expected_left_margin).abs()
+            < 0.05
+    );
     let toc_file = dir.join("linked-toc.docx");
     std::fs::write(&toc_file, &update_docx).unwrap();
     let linked = docx_to_edit_html(&toc_file, &dir.join("linked")).unwrap();
@@ -639,6 +656,26 @@ fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
         .unwrap(),
         update_docx
     );
+    let margin_only = patch_docx_with_html_and_page_setup(
+        &update_docx,
+        &linked.html,
+        None,
+        Some(&combined_setup),
+    )
+    .unwrap();
+    let margin_only_xml = read_zip_entry(&margin_only, "word/document.xml");
+    assert_eq!(
+        margin_only_xml
+            .replace(
+                &format!(r#"w:leader="dot" w:pos="{expected_tab_stop}""#),
+                &format!(r#"w:leader="dot" w:pos="{original_tab_stop}""#),
+            )
+            .split("<w:sectPr")
+            .next(),
+        update_xml.split("<w:sectPr").next(),
+        "geometry-only saves update the Binder tab without rewriting directory entries",
+    );
+    assert!(margin_only_xml.contains(&format!(r#"w:leader="dot" w:pos="{expected_tab_stop}""#)));
 
     let renamed = linked.html.replacen(
         r#"data-toc-title="文档目录""#,
@@ -676,13 +713,13 @@ fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
         .unwrap()
         .contains(r#"data-toc-refreshable="0""#));
     assert_eq!(
-        super::toc::patch_toc_sdt(&custom, "索引", 3, &[], false, true, 8640)
+        super::toc::patch_toc_sdt(&custom, "索引", 3, &[], false, true, (8640, 8640))
             .unwrap_err()
             .code,
         "DOCX_TOC_UNSUPPORTED"
     );
     assert_eq!(
-        super::toc::patch_toc_sdt(&custom, "索引", 3, &[], true, false, 8640).unwrap(),
+        super::toc::patch_toc_sdt(&custom, "索引", 3, &[], true, false, (8640, 8640)).unwrap(),
         custom.replace("文档目录", "索引")
     );
 
@@ -792,8 +829,10 @@ fn page_setup_roundtrips_bidirectionally_with_ooxml_parts() {
     let docx = html_to_docx_with_page_setup("<p>正文段落</p>", None, Some(&initial_ps))
         .expect("html + page_setup → docx");
     let doc_xml = read_zip_entry(&docx, "word/document.xml");
-    let hdr_xml = read_zip_entry(&docx, "word/header1.xml");
-    let ftr_xml = read_zip_entry(&docx, "word/footer1.xml");
+    let page = super::read_page_setup(&docx).unwrap();
+    let section = &page.layout.as_ref().unwrap().sections[0];
+    let hdr_xml = read_zip_entry(&docx, &section.headers.default.as_ref().unwrap().part);
+    let ftr_xml = read_zip_entry(&docx, &section.footers.default.as_ref().unwrap().part);
     assert!(doc_xml.contains(r#"w:orient="landscape""#));
     assert!(doc_xml.contains(r#"<w:cols w:num="2""#));
     assert!(doc_xml.contains(r#"<w:background w:color="FEF3C7"/>"#));
@@ -1131,13 +1170,24 @@ fn p0_3_preserves_custom_header2_first_even_refs_and_writes_settings_display_bg_
     assert!(read_zip_entry(&patched1, "word/settings.xml").contains("displayBackgroundShape"));
     assert!(read_zip_entry(&patched1, "[Content_Types].xml").contains("/word/settings.xml"));
 
-    // 2. 修改页眉文本并清空 page_color：应仅写 word/header2.xml（不动 header1/header3），并清除 displayBackgroundShape
+    // 2. 修改默认页眉并清空 page_color：新引用指向局部更新的副本，保留原部件和其他变体。
     let mut hdr_ps = margin_ps.clone();
     hdr_ps.header_text = Some("更新后的默认页眉".to_string());
     hdr_ps.page_color = None;
     let patched2 =
         patch_docx_with_html_and_page_setup(&patched1, &opened.html, None, Some(&hdr_ps)).unwrap();
-    assert!(read_zip_entry(&patched2, "word/header2.xml").contains("更新后的默认页眉"));
+    let saved_setup = super::read_page_setup(&patched2).unwrap();
+    let saved_header = &saved_setup.layout.as_ref().unwrap().sections[0]
+        .headers
+        .default
+        .as_ref()
+        .unwrap()
+        .part;
+    assert_eq!(
+        read_zip_entry(&patched2, saved_header),
+        def_hdr2.replace("原默认 header2 富样式", "更新后的默认页眉")
+    );
+    assert_eq!(read_zip_entry(&patched2, "word/header2.xml"), def_hdr2);
     assert_eq!(read_zip_entry(&patched2, "word/header1.xml"), first_hdr);
     assert_eq!(read_zip_entry(&patched2, "word/header3.xml"), even_hdr);
     assert!(!read_zip_entry(&patched2, "word/settings.xml").contains("displayBackgroundShape"));
@@ -1443,6 +1493,26 @@ fn layout_metadata_tracks_sections_inheritance_and_local_patch_without_rewriting
         1,
         "inherited reference must remain inherited"
     );
+    let mut shared_edit = super::read_page_setup(&shared).unwrap();
+    let shared_part = shared_meta.sections[1].headers.default.as_ref().unwrap();
+    shared_edit.layout.as_mut().unwrap().sections[0]
+        .headers
+        .default
+        .as_mut()
+        .unwrap()
+        .text = "共享页眉分离后仅第一节改动".into();
+    let split =
+        patch_docx_with_html_and_page_setup(&shared, &opened.html, None, Some(&shared_edit))
+            .unwrap();
+    let split_meta = super::read_page_setup(&split).unwrap().layout.unwrap();
+    assert_eq!(
+        split_meta.sections[1].headers.default.as_ref(),
+        Some(shared_part)
+    );
+    assert_eq!(
+        read_zip_entry(&split, &shared_part.part),
+        read_zip_entry(&shared, &shared_part.part)
+    );
     let mut local = ps.clone();
     local.layout.as_mut().unwrap().sections[0]
         .headers
@@ -1537,6 +1607,58 @@ fn layout_metadata_tracks_sections_inheritance_and_local_patch_without_rewriting
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+#[test]
+fn rejects_reordered_section_sources_and_locally_patches_custom_page_geometry() {
+    let mut package = super::archive::read_package(&build_blank_docx_bytes().unwrap()).unwrap();
+    let xml = concat!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>"#,
+        r#"<w:p><w:pPr><w:sectPr w:rsidR="00112233"><w:pgSz w:w="13000" w:h="9000" w:orient="landscape"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1441" w:gutter="600"/><w:cols w:num="2" w:equalWidth="0"><w:col w:w="4000" w:space="500"/><w:col w:w="5619"/></w:cols></w:sectPr></w:pPr><w:r><w:t>A</w:t></w:r></w:p>"#,
+        r#"<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:pPr><w:r><w:t>B</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t>C</w:t></w:r></w:p><w:sectPr/></w:body></w:document>"#,
+    );
+    package
+        .zip_entries
+        .iter_mut()
+        .find(|(name, _, _)| name == "word/document.xml")
+        .unwrap()
+        .2 = xml.as_bytes().to_vec();
+    let bytes = super::archive::write_package(package.zip_entries).unwrap();
+    let (_, _, _, _, mut setup, _) =
+        super::read::parse_docx_bytes_to_raw_html_and_context(&bytes, None).unwrap();
+    let section = &mut setup.layout.as_mut().unwrap().sections[0];
+    assert_eq!(section.column_widths.as_deref(), Some(&[4000, 5619][..]));
+    section.settings.orientation = "portrait".into();
+    section.settings.margin_top_mm = 30.0;
+    let a = r#"<p data-docx-index="0">A</p>"#;
+    let b = r#"<p data-docx-index="1">B</p>"#;
+    let c = r#"<p data-docx-index="2">C</p>"#;
+    for invalid in [
+        format!("{b}{a}{c}"),
+        format!("{a}{a}{b}{c}"),
+        format!("{a}{c}"),
+    ] {
+        assert!(
+            patch_docx_with_html_and_page_setup(&bytes, &invalid, None, Some(&setup))
+                .unwrap_err()
+                .message
+                .contains("DOC_LAYOUT_CONFLICT")
+        );
+    }
+    let saved =
+        patch_docx_with_html_and_page_setup(&bytes, &format!("{a}{b}{c}"), None, Some(&setup))
+            .unwrap();
+    let written = read_zip_entry(&saved, "word/document.xml");
+    assert!(written.contains(r#"w:rsidR="00112233""#));
+    assert!(written.contains(r#"w:gutter="600""#));
+    assert!(written.contains(r#"w:left="1441""#));
+    assert!(written.contains(r#"w:equalWidth="0""#));
+    let reopened = super::read_page_setup(&saved).unwrap().layout.unwrap();
+    let section = &reopened.sections[0];
+    assert_eq!((section.page_width, section.page_height), (9000, 13000));
+    assert_eq!(section.column_widths.as_deref(), Some(&[4000, 5619][..]));
+}
+
 // covers: BR-DOC-DATA-002
 #[test]
 fn page_break_characters_are_inline_semantics_and_survive_text_edits() {
@@ -1602,6 +1724,17 @@ fn toggling_page_field_does_not_regenerate_footer_or_unrelated_section_propertie
     std::fs::write(&path, &bytes).unwrap();
     let opened = docx_to_edit_html(&path, &dir.join("media")).unwrap();
     let mut setup = opened.page_setup.unwrap();
+    let mut legacy = setup.clone();
+    legacy.layout = None;
+    legacy.show_page_number = false;
+    let legacy_saved =
+        patch_docx_with_html_and_page_setup(&bytes, &opened.html, None, Some(&legacy)).unwrap();
+    let legacy_setup = super::read_page_setup(&legacy_saved).unwrap();
+    let legacy_footer = legacy_setup.layout.as_ref().unwrap().sections[0]
+        .footers
+        .default
+        .as_ref()
+        .unwrap();
     let part = setup.layout.as_mut().unwrap().sections[0]
         .footers
         .default
@@ -1628,6 +1761,11 @@ fn toggling_page_field_does_not_regenerate_footer_or_unrelated_section_propertie
             ""
         )
     );
+    assert_eq!(
+        read_zip_entry(&legacy_saved, &legacy_footer.part),
+        read_zip_entry(&saved, &part.part)
+    );
+    assert!(read_zip_entry(&legacy_saved, &legacy_footer.part).contains("NUMPAGES"));
     let original_xml = read_zip_entry(&bytes, "word/document.xml");
     let saved_xml = read_zip_entry(&saved, "word/document.xml");
     let original_props = super::body::split_document_body(&original_xml).unwrap().2;
@@ -1641,5 +1779,32 @@ fn toggling_page_field_does_not_regenerate_footer_or_unrelated_section_propertie
         without_footer(&saved_props),
         without_footer(&original_props)
     );
+    let mut next_setup = super::read_page_setup(&saved).unwrap();
+    next_setup.layout.as_mut().unwrap().sections[0]
+        .footers
+        .default
+        .as_mut()
+        .unwrap()
+        .page_number = true;
+    let next =
+        patch_docx_with_html_and_page_setup(&saved, &opened.html, None, Some(&next_setup)).unwrap();
+    let next_part = super::read_page_setup(&next)
+        .unwrap()
+        .layout
+        .unwrap()
+        .sections
+        .remove(0)
+        .footers
+        .default
+        .unwrap();
+    assert!(read_zip_entry(&next, &next_part.part).contains("NUMPAGES"));
+    assert_eq!(read_zip_entry(&next, "word/footer1.xml"), footer);
+    assert!(ZipArchive::new(Cursor::new(&next))
+        .unwrap()
+        .by_name(&part.part)
+        .is_err());
+    assert!(!read_zip_entry(&next, "[Content_Types].xml").contains(&part.part));
+    assert!(!read_zip_entry(&next, "word/_rels/document.xml.rels")
+        .contains(part.part.trim_start_matches("word/")));
     let _ = std::fs::remove_dir_all(dir);
 }

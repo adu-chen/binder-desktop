@@ -1,29 +1,21 @@
 //! DOC-CONVERT · 原始块复用、部件更新与 ZIP 写回编排。
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
-use super::archive::{read_package, write_package, LoadedDocxPackage, PackagePartUpdates};
+use super::archive::{
+    prepare_package, read_package, write_package, LoadedDocxPackage, PackagePartUpdates,
+};
 use super::blank::build_blank_docx_bytes;
 use super::body::{split_document_body, RawBodyElement};
 use super::html::{parse_html_to_top_blocks, NormalizedBlockContent};
 use super::images::verify_docx_image_layouts;
-use super::package::{
-    choose_default_part_zip_path, register_package_rel_if_absent, PackageBuilderState,
-};
+use super::package::{register_package_rel_if_absent, PackageBuilderState};
 use super::read::parse_docx_bytes_to_raw_html_and_context;
 use super::sdt::{generate_cover_page_sdt_ooxml, patch_cover_page_sdt};
-use super::sections::{
-    apply_page_color_to_body_prefix, build_footer_xml, build_header_xml, build_or_update_sect_pr,
-    find_default_sect_ref_rid_and_target, page_setup_equivalent,
-    sync_settings_display_background_shape, DefaultRefAction,
-};
+use super::sections::{apply_page_color_to_body_prefix, sync_settings_display_background_shape};
 use super::toc::generate_toc_sdt_ooxml;
 use super::units::normalize_hex_color;
 use super::write_blocks::{generate_paragraph_ooxml, generate_table_ooxml};
-use super::xml::direct_child_elements;
-use super::{
-    PageSetupMeta, NS_A, NS_M, NS_PIC, NS_R, NS_WP, REL_TYPE_FOOTER, REL_TYPE_HEADER,
-    REL_TYPE_SETTINGS,
-};
+use super::{PageSetupMeta, NS_A, NS_M, NS_PIC, NS_R, NS_WP, REL_TYPE_SETTINGS};
 use crate::doc::image_media;
 use crate::ipc::IpcError;
 use std::collections::BTreeMap;
@@ -49,40 +41,6 @@ pub fn patch_docx_with_html_and_page_setup(
     media_dir: Option<&Path>,
     page_setup: Option<&PageSetupMeta>,
 ) -> Result<Vec<u8>, IpcError> {
-    let (_, _, _, _, original, _) = parse_docx_bytes_to_raw_html_and_context(base_docx, None)?;
-    if let Some(requested) = page_setup.and_then(|p| p.layout.as_ref()) {
-        let mut global = original.clone();
-        global.page_color = page_setup.and_then(|p| p.page_color.clone());
-        let bytes = patch_document_package(base_docx, html, media_dir, Some(&global), true)?;
-        return super::layout::patch_layout(
-            &bytes,
-            original
-                .layout
-                .as_ref()
-                .ok_or_else(|| super::convert_fail("DOC_LAYOUT_MISSING"))?,
-            requested,
-        );
-    }
-    if original
-        .layout
-        .as_ref()
-        .is_some_and(|l| l.sections.len() > 1)
-        && page_setup.is_some_and(|p| !page_setup_equivalent(p, &original))
-    {
-        return Err(super::convert_fail(
-            "DOC_LAYOUT_MIGRATION_REQUIRED: 旧页面快照涉及多节，无法安全自动套用",
-        ));
-    }
-    patch_document_package(base_docx, html, media_dir, page_setup, false)
-}
-
-fn patch_document_package(
-    base_docx: &[u8],
-    html: &str,
-    media_dir: Option<&Path>,
-    page_setup: Option<&PageSetupMeta>,
-    preserve_section_layout: bool,
-) -> Result<Vec<u8>, IpcError> {
     // 1. 保存前校验 HTML 中引用的本地图片资源必须存在
     let preflight = image_media::inspect_html_resources(html, media_dir)?;
     if !preflight.missing_resources.is_empty() {
@@ -98,8 +56,22 @@ fn patch_document_package(
     }
 
     // 2. 解析 base_docx 的原始块与初始 HTML 块
-    let (orig_raw_html, ctx, orig_elements, _metrics, orig_page_setup, orig_sect_pr_xml) =
+    let (orig_raw_html, ctx, orig_elements, _metrics, orig_page_setup, _orig_sect_pr_xml) =
         parse_docx_bytes_to_raw_html_and_context(base_docx, None)?;
+    let original_layout = orig_page_setup
+        .layout
+        .as_ref()
+        .ok_or_else(|| super::convert_fail("DOC_LAYOUT_MISSING"))?;
+    let mut effective_layout =
+        super::layout::normalize_requested_layout(&orig_page_setup, page_setup)?;
+    let page_color = page_setup.map_or(orig_page_setup.page_color.as_deref(), |ps| {
+        ps.page_color.as_deref()
+    });
+    let page_color_changed = page_color.and_then(normalize_hex_color)
+        != orig_page_setup
+            .page_color
+            .as_deref()
+            .and_then(normalize_hex_color);
     let orig_parsed_blocks = parse_html_to_top_blocks(&orig_raw_html);
     let mut orig_by_index: BTreeMap<usize, &NormalizedBlockContent> = BTreeMap::new();
     let mut orig_elem_by_index: BTreeMap<usize, &RawBodyElement> = BTreeMap::new();
@@ -114,6 +86,25 @@ fn patch_document_package(
 
     // 3. 解析当前编辑后的 HTML 块
     let mut edited_blocks = parse_html_to_top_blocks(html);
+    let boundary_indices: BTreeSet<_> = original_layout
+        .sections
+        .iter()
+        .filter_map(|s| s.end_index)
+        .collect();
+    let expected_boundaries = || original_layout.sections.iter().filter_map(|s| s.end_index);
+    let validate_boundaries = |blocks: &[super::html::ParsedHtmlTopBlock]| {
+        let submitted = blocks
+            .iter()
+            .filter_map(|b| b.docx_index)
+            .filter(|index| boundary_indices.contains(index));
+        if !submitted.eq(expected_boundaries()) {
+            return Err(super::convert_fail(
+                "DOC_LAYOUT_CONFLICT: 分节边界被删除、复制或重排",
+            ));
+        }
+        Ok(())
+    };
+    validate_boundaries(&edited_blocks)?;
 
     // 去重 data-docx-index：若段落拆分导致两个块共享同一 docx_index，仅保留与原块匹配者或首个块，后续副本视为新块
     let mut index_counts: BTreeMap<usize, usize> = BTreeMap::new();
@@ -151,6 +142,7 @@ fn patch_document_package(
             }
         }
     }
+    validate_boundaries(&edited_blocks)?;
 
     // Legacy snapshots lacked a repeat-header flag. Carry it forward when
     // the table still has the source row and cell structure.
@@ -218,28 +210,84 @@ fn patch_document_package(
         BTreeMap::new()
     };
 
-    let has_cover_page = edited_blocks
+    if page_setup
+        .and_then(|settings| settings.layout.as_ref())
+        .is_none()
+        && edited_blocks
+            .iter()
+            .any(|block| matches!(block.content, NormalizedBlockContent::CoverPage { .. }))
+        && !orig_parsed_blocks
+            .iter()
+            .any(|block| matches!(block.content, NormalizedBlockContent::CoverPage { .. }))
+    {
+        if let Some(last) = effective_layout.sections.last_mut() {
+            last.title_page = true;
+        }
+    }
+    let layout_changed = effective_layout.sections != original_layout.sections
+        || effective_layout.even_and_odd_headers != original_layout.even_and_odd_headers;
+    let mut section_index = 0;
+    let block_sections: Vec<_> = edited_blocks
         .iter()
-        .any(|b| matches!(b.content, NormalizedBlockContent::CoverPage { .. }));
-    let page_setup_changed = page_setup
-        .is_some_and(|ps| !page_setup_equivalent(ps, &orig_page_setup))
-        || (!preserve_section_layout && has_cover_page && !orig_sect_pr_xml.contains("<w:titlePg"));
+        .map(|block| {
+            let section = section_index;
+            if block
+                .docx_index
+                .is_some_and(|index| boundary_indices.contains(&index))
+            {
+                section_index += 1;
+            }
+            section
+        })
+        .collect();
+    let toc_tab_stops = |index: usize, position: usize| {
+        let source_section = original_layout
+            .sections
+            .iter()
+            .rev()
+            .find(|section| section.start_index <= index)
+            .unwrap_or(&original_layout.sections[0]);
+        (
+            super::toc::toc_tab_stop(source_section),
+            super::toc::toc_tab_stop(&effective_layout.sections[block_sections[position]]),
+        )
+    };
+    let needs_toc_geometry = |position: usize, block: &super::html::ParsedHtmlTopBlock| {
+        matches!(block.content, NormalizedBlockContent::Toc { .. })
+            && block.docx_index.is_some_and(|index| {
+                let (before, after) = toc_tab_stops(index, position);
+                before != after
+                    && orig_elem_by_index.get(&index).is_some_and(|element| {
+                        super::toc::has_generated_toc_tab(&element.raw_xml, before)
+                    })
+            })
+    };
 
     // 4. 快速路径：若块数量一致、每个块的 docx_index == 0..N 且内容与页面设置均未变，直接返回 base_docx 原始字节！
-    if !page_setup_changed
+    if !page_color_changed
         && toc_bookmarks.is_empty()
         && edited_blocks.len() == orig_elements.len()
         && edited_blocks.iter().enumerate().all(|(i, b)| {
             b.docx_index == Some(i)
+                && !needs_toc_geometry(i, b)
                 && (matches!(b.content, NormalizedBlockContent::Protected)
                     || orig_by_index
                         .get(&i)
                         .is_some_and(|orig_c| *orig_c == &b.content))
         })
     {
-        image_media::verify_docx_images(html, base_docx, media_dir)?;
-        verify_docx_image_layouts(html, base_docx)?;
-        return Ok(base_docx.to_vec());
+        let bytes = if layout_changed {
+            let mut entries = toc_package
+                .map_or_else(|| read_package(base_docx), Ok)?
+                .zip_entries;
+            super::layout::patch_layout(&mut entries, original_layout, &effective_layout)?;
+            write_package(entries)?
+        } else {
+            base_docx.to_vec()
+        };
+        image_media::verify_docx_images(html, &bytes, media_dir)?;
+        verify_docx_image_layouts(html, &bytes)?;
+        return Ok(bytes);
     }
 
     // 5. 读取 base_docx 中的所有 ZIP 条目与既有媒体（使用统一边界限制）
@@ -253,7 +301,7 @@ fn patch_document_package(
         None => read_package(base_docx)?,
     };
 
-    let (mut body_prefix, _orig_elems, mut sect_pr_xml, body_suffix) =
+    let (mut body_prefix, _orig_elems, sect_pr_xml, body_suffix) =
         split_document_body(&base_document_xml)?;
     // 确保 <w:document> 声明了绘图与公式所需的命名空间
     for (ns_prefix, ns_uri) in [
@@ -281,6 +329,11 @@ fn patch_document_package(
         new_body_inner.push_str("<w:p></w:p>");
     } else {
         for (position, block) in edited_blocks.iter().enumerate() {
+            let orig_el = block
+                .docx_index
+                .and_then(|idx| orig_elem_by_index.get(&idx).copied());
+            let orig_slice = orig_el.map(|el| el.raw_xml.as_str());
+            let section = &effective_layout.sections[block_sections[position]];
             let bookmarks = toc_bookmarks
                 .get(&position)
                 .map(Vec::as_slice)
@@ -291,8 +344,8 @@ fn patch_document_package(
                     || orig_by_index
                         .get(&idx)
                         .is_some_and(|orig_c| *orig_c == &block.content);
-                if is_unmodified {
-                    if let Some(orig_el) = orig_elem_by_index.get(&idx) {
+                if is_unmodified && !needs_toc_geometry(position, block) {
+                    if let Some(orig_el) = orig_el {
                         if bookmarks.is_empty() {
                             new_body_inner.push_str(&orig_el.full_slice_with_markers());
                         } else {
@@ -307,10 +360,6 @@ fn patch_document_package(
                 }
             }
 
-            let orig_el = block
-                .docx_index
-                .and_then(|idx| orig_elem_by_index.get(&idx).copied());
-            let orig_slice = orig_el.map(|el| el.raw_xml.as_str());
             if let Some(el) = orig_el {
                 new_body_inner.push_str(&el.leading_markers);
             }
@@ -349,13 +398,9 @@ fn patch_document_package(
                     max_level,
                     entries,
                 } => {
-                    let tab_stop = super::toc::toc_tab_stop(
-                        &orig_page_setup,
-                        page_setup,
-                        block.docx_index,
-                        position,
-                    );
+                    let tab_stop = super::toc::toc_tab_stop(section);
                     if let (
+                        Some(original_index),
                         Some(raw),
                         Some(NormalizedBlockContent::Toc {
                             title: source_title,
@@ -363,6 +408,7 @@ fn patch_document_package(
                             entries: source_entries,
                         }),
                     ) = (
+                        block.docx_index,
                         orig_slice,
                         block
                             .docx_index
@@ -375,7 +421,7 @@ fn patch_document_package(
                             entries,
                             title != source_title,
                             max_level != source_level || entries != source_entries,
-                            tab_stop,
+                            toc_tab_stops(original_index, position),
                         )?);
                     } else {
                         new_body_inner.push_str(&generate_toc_sdt_ooxml(
@@ -416,132 +462,47 @@ fn patch_document_package(
         }
     }
 
-    let mut updated_header_xml: Option<String> = None;
-    let mut header_target_zip_path: Option<String> = None;
-    let mut updated_footer_xml: Option<String> = None;
-    let mut footer_target_zip_path: Option<String> = None;
-    let mut updated_settings_xml: Option<String> = None;
-
-    if page_setup_changed {
-        let effective_ps = page_setup.unwrap_or(&orig_page_setup);
-        let opt_str = |s: &Option<String>| {
-            s.as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_string)
-        };
-        let opt_color = |s: &Option<String>| s.as_deref().and_then(normalize_hex_color);
-
-        let want_page_color = opt_color(&effective_ps.page_color).is_some();
-        let page_color_changed =
-            opt_color(&effective_ps.page_color) != opt_color(&orig_page_setup.page_color);
-        if page_color_changed {
-            body_prefix =
-                apply_page_color_to_body_prefix(&body_prefix, effective_ps.page_color.as_deref());
-        }
-
-        let orig_settings_xml = zip_entries
+    let updated_settings_xml = if page_color_changed {
+        body_prefix = apply_page_color_to_body_prefix(&body_prefix, page_color);
+        let settings = zip_entries
             .iter()
             .find(|(name, _, _)| name == "word/settings.xml")
-            .and_then(|(_, _, data)| String::from_utf8(data.clone()).ok());
-        let needs_settings_sync = page_color_changed
-            || (want_page_color
-                && orig_settings_xml
-                    .as_deref()
-                    .is_none_or(|s| !s.contains("displayBackgroundShape")));
-        if needs_settings_sync {
-            updated_settings_xml = sync_settings_display_background_shape(
-                orig_settings_xml.as_deref(),
-                want_page_color,
-            );
-            if updated_settings_xml.is_some() {
-                register_package_rel_if_absent(&mut state, REL_TYPE_SETTINGS, "settings.xml");
-            }
-        }
-
-        let orig_sect_inner = direct_child_elements(&orig_sect_pr_xml)
-            .into_iter()
-            .next()
-            .map(|el| el.inner_xml(&orig_sect_pr_xml))
-            .unwrap_or("");
-        let orig_default_header = find_default_sect_ref_rid_and_target(
-            orig_sect_inner,
-            "w:headerReference",
-            &ctx,
-            "word/header1.xml",
+            .and_then(|(_, _, data)| std::str::from_utf8(data).ok());
+        let updated = sync_settings_display_background_shape(
+            settings,
+            page_color.and_then(normalize_hex_color).is_some(),
         );
-        let orig_default_footer = find_default_sect_ref_rid_and_target(
-            orig_sect_inner,
-            "w:footerReference",
-            &ctx,
-            "word/footer1.xml",
-        );
-
-        let header_or_watermark_changed = opt_str(&effective_ps.header_text)
-            != opt_str(&orig_page_setup.header_text)
-            || opt_str(&effective_ps.watermark) != opt_str(&orig_page_setup.watermark);
-        let footer_changed = opt_str(&effective_ps.footer_text)
-            != opt_str(&orig_page_setup.footer_text)
-            || effective_ps.show_page_number != orig_page_setup.show_page_number;
-
-        let hdr_rid_owned: String;
-        let header_action = if !header_or_watermark_changed {
-            DefaultRefAction::KeepOriginal
-        } else if let Some(hdr_xml) = build_header_xml(effective_ps) {
-            let zip_path =
-                choose_default_part_zip_path(orig_default_header.as_ref(), &zip_entries, "header");
-            let rel_target = zip_path.trim_start_matches("word/");
-            let rid = register_package_rel_if_absent(&mut state, REL_TYPE_HEADER, rel_target);
-            header_target_zip_path = Some(zip_path);
-            updated_header_xml = Some(hdr_xml);
-            hdr_rid_owned = rid;
-            DefaultRefAction::SetDefault(&hdr_rid_owned)
-        } else {
-            DefaultRefAction::RemoveDefault
-        };
-
-        let ftr_rid_owned: String;
-        let footer_action = if !footer_changed {
-            DefaultRefAction::KeepOriginal
-        } else if let Some(ftr_xml) = build_footer_xml(effective_ps) {
-            let zip_path =
-                choose_default_part_zip_path(orig_default_footer.as_ref(), &zip_entries, "footer");
-            let rel_target = zip_path.trim_start_matches("word/");
-            let rid = register_package_rel_if_absent(&mut state, REL_TYPE_FOOTER, rel_target);
-            footer_target_zip_path = Some(zip_path);
-            updated_footer_xml = Some(ftr_xml);
-            ftr_rid_owned = rid;
-            DefaultRefAction::SetDefault(&ftr_rid_owned)
-        } else {
-            DefaultRefAction::RemoveDefault
-        };
-
-        if !preserve_section_layout {
-            sect_pr_xml = build_or_update_sect_pr(
-                &sect_pr_xml,
-                effective_ps,
-                has_cover_page,
-                header_action,
-                footer_action,
-            );
+        if updated.is_some() {
+            register_package_rel_if_absent(&mut state, REL_TYPE_SETTINGS, "settings.xml");
         }
-    }
+        updated
+    } else {
+        None
+    };
 
     new_body_inner.push_str(&sect_pr_xml);
     let new_document_xml = format!("{body_prefix}{new_body_inner}{body_suffix}");
-    let bytes = write_package(
+    if !layout_changed {
+        let (_, resulting_elements, _, _) = split_document_body(&new_document_xml)?;
+        if super::layout::section_count(&resulting_elements) != effective_layout.sections.len() {
+            return Err(super::convert_fail(
+                "DOC_LAYOUT_CONFLICT: 分节边界已被编辑删除，不能自动合并页面设置",
+            ));
+        }
+    }
+    let mut entries = prepare_package(
         zip_entries,
-        &state,
+        state,
         has_numbering_xml,
         PackagePartUpdates {
             new_document_xml,
-            header_target_zip_path,
-            updated_header_xml,
-            footer_target_zip_path,
-            updated_footer_xml,
             updated_settings_xml,
         },
-    )?;
+    );
+    if layout_changed {
+        super::layout::patch_layout(&mut entries, original_layout, &effective_layout)?;
+    }
+    let bytes = write_package(entries)?;
     image_media::verify_docx_images(html, &bytes, media_dir)?;
     verify_docx_image_layouts(html, &bytes)?;
     Ok(bytes)

@@ -53,10 +53,6 @@ const REL_TYPE_HYPERLINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const REL_TYPE_NUMBERING: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
-const REL_TYPE_HEADER: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
-const REL_TYPE_FOOTER: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
 const REL_TYPE_SETTINGS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings";
 
@@ -119,7 +115,7 @@ fn convert_fail(msg: impl Into<String>) -> IpcError {
 
 /// Read versioned page semantics without materializing media or replacing editor contents.
 pub fn read_page_setup(bytes: &[u8]) -> Result<PageSetupMeta, IpcError> {
-    Ok(read::parse_docx_bytes_to_raw_html_and_context(bytes, None)?.4)
+    read::read_page_metadata(bytes)
 }
 
 /// Source provenance for the just-saved HTML; never changes block identities.
@@ -149,11 +145,11 @@ pub fn saved_edit_state(
     submitted: &str,
     resolving_revisions: bool,
 ) -> Result<(PageSetupMeta, std::collections::BTreeMap<String, String>), IpcError> {
+    if !resolving_revisions {
+        return Ok((read_page_setup(bytes)?, std::collections::BTreeMap::new()));
+    }
     let (raw, _, _, _, page_setup, _) = read::parse_docx_bytes_to_raw_html_and_context(bytes, None)?;
     let mut blocks = std::collections::BTreeMap::new();
-    if !resolving_revisions {
-        return Ok((page_setup, blocks));
-    }
     let rendered: std::collections::BTreeMap<usize, &str> = xml::direct_child_elements(&raw)
         .iter()
         .filter_map(|el| {

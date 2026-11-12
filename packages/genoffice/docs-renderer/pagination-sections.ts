@@ -115,6 +115,22 @@ export function sectionColumns(s: SectionInfo): number {
   return Math.max(1, s.settings.columns ?? 1)
 }
 
+function explicitSectionColumns(section: SectionInfo) {
+  const xml = section.sectPrXml ?? ''
+  const opening = /<w:cols\b[^>]*>/.exec(xml)?.[0]
+  if (!opening || !/\bw:equalWidth\s*=\s*["'](?:0|false|off)["']/.test(opening)) return null
+  const body = /<w:cols\b[^>]*>([\s\S]*?)<\/w:cols>/.exec(xml)?.[1] ?? ''
+  return Array.from(body.matchAll(/<w:col\b([^>]*)\/?>/g), ([, attrs]) => ({
+    width: Number(/\bw:w\s*=\s*["'](\d+)["']/.exec(attrs)?.[1] ?? 0),
+    space: Number(/\bw:space\s*=\s*["'](\d+)["']/.exec(attrs)?.[1] ?? 0),
+  }))
+}
+
+/** null denotes the standard equal-width layout; an empty list is an invalid explicit layout. */
+export function explicitSectionColumnWidths(section: SectionInfo): number[] | null {
+  return explicitSectionColumns(section)?.map(column => column.width) ?? null
+}
+
 /** Section column geometry (px). Equal-width columns divide evenly per w:cols
  *  w:space (default 720 twips); w:equalWidth="0" reads the explicit w:col
  *  width/space list (falling back to even division when the list is absent). */
@@ -137,17 +153,11 @@ export function sectionColGeom(s: SectionInfo): {
   let equalWidth = true
   let widths = Array.from({ length: cols }, () => even)
   let gaps = Array.from({ length: Math.max(cols - 1, 0) }, () => gapPx)
-  if (cols > 1 && /<w:cols[^>]*w:equalWidth="0"/.test(s.sectPrXml ?? '')) {
-    const colsXml = /<w:cols\b[^>]*>([\s\S]*?)<\/w:cols>/.exec(s.sectPrXml ?? '')?.[1] ?? ''
-    const list = Array.from(colsXml.matchAll(/<w:col\b([^>]*)\/?>/g), (m) => ({
-      w: twipsToPx(parseInt(/w:w="(\d+)"/.exec(m[1])?.[1] ?? '0', 10)),
-      space: twipsToPx(parseInt(/w:space="(\d+)"/.exec(m[1])?.[1] ?? '0', 10)),
-    }))
-    if (list.length === cols && list.every((c) => c.w > 0)) {
-      equalWidth = false
-      widths = list.map((c) => c.w)
-      gaps = list.slice(0, -1).map((c) => c.space)
-    }
+  const explicit = explicitSectionColumns(s)
+  if (cols > 1 && explicit?.length === cols && explicit.every(c => c.width > 0)) {
+    equalWidth = false
+    widths = explicit.map(c => twipsToPx(c.width))
+    gaps = explicit.slice(0, -1).map(c => twipsToPx(c.space))
   }
   return { cols, gapPx, colWidthPx: widths[0] ?? contentW, equalWidth, widths, gaps }
 }

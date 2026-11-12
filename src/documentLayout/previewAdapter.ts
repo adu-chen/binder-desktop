@@ -1,5 +1,5 @@
 import { measureBlocks } from "../../packages/genoffice/docs-renderer/pagination-measure";
-import { assignSections } from "../../packages/genoffice/docs-renderer/pagination-sections";
+import { assignSections, explicitSectionColumnWidths } from "../../packages/genoffice/docs-renderer/pagination-sections";
 import { planDocumentPages } from "./engine";
 import type { Block } from "../../packages/genoffice/docx-engine/src/types";
 import type {
@@ -97,6 +97,7 @@ export function previewMetadata(
         pageWidth: p.pageWidth,
         pageHeight: p.pageHeight,
         columnGap: p.colSpace ?? 720,
+        columnWidths: explicitSectionColumnWidths(s),
         headerDistance: p.headerDist ?? 720,
         footerDistance: p.footerDist ?? 720,
         titlePage: s.titlePg,

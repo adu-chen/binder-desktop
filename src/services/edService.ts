@@ -268,7 +268,12 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
     try {
       if (snapshot.pageSetup?.layout) assertLayout(snapshot.pageSetup.layout);
       const content = await restoreLegacySourceMarkup(snapshot, persistedBaseline);
-      if (snapshot.pageSetup?.layout && !/<img\b/i.test(content)) return { ...snapshot, content, baseline: persistedBaseline };
+      const snapshotLayout = snapshot.pageSetup?.layout;
+      const needsColumnMetadata = snapshotLayout?.sections.some(s =>
+        s.settings.columns > 1 && s.columnWidths === undefined);
+      if (snapshotLayout && !needsColumnMetadata && !/<img\b/i.test(content)) {
+        return { ...snapshot, content, baseline: persistedBaseline };
+      }
       const restored = await restoreDocxEditMedia(
         snapshot.relPath,
         content,
@@ -276,8 +281,22 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
       );
       let pageSetup = snapshot.pageSetup;
       if(!pageSetup?.layout && restored.pageSetup?.layout) {
-        if(restored.pageSetup.layout.sections.length>1) throw new Error("DOC_LAYOUT_MIGRATION_CONFLICT: 旧快照为多分节文档，不能自动套用文档级设置。正文已保留，请核对页面设置。");
+        if(pageSetup && restored.pageSetup.layout.sections.length>1) throw new Error("DOC_LAYOUT_MIGRATION_CONFLICT: 旧快照为多分节文档，不能自动套用文档级设置。正文已保留，请核对页面设置。");
         pageSetup = pageSetup ? updateSectionSettings(restored.pageSetup, undefined, pageSetup) : restored.pageSetup;
+      }
+      if (pageSetup?.layout && needsColumnMetadata) {
+        const source = restored.pageSetup?.layout;
+        if (!source || source.sections.length !== pageSetup.layout.sections.length
+          || pageSetup.layout.sections.some((section, i) => section.id !== source.sections[i].id
+            || section.startIndex !== source.sections[i].startIndex || section.endIndex !== source.sections[i].endIndex)) {
+          throw new Error("DOC_LAYOUT_MIGRATION_CONFLICT: 无法确认旧快照的分栏来源，正文已保留");
+        }
+        pageSetup = { ...pageSetup, layout: { ...pageSetup.layout, sections: pageSetup.layout.sections.map((section, i) => {
+          if (section.columnWidths !== undefined) return section;
+          const original = source.sections[i];
+          return { ...section, columnWidths: section.settings.columns === original.settings.columns
+            ? original.columnWidths ?? null : null };
+        }) } };
       }
       if(!pageSetup?.layout) throw new Error("DOC_LAYOUT_MIGRATION_CONFLICT: 文件基线变化，无法安全恢复页面结构；正文快照已保留。");
       return { ...snapshot, content: restored.html, baseline: restored.baseline, pageSetup };
@@ -543,6 +562,16 @@ function applySavedRevisionBlocks(
   return { content: documentTemplate.innerHTML, markup };
 }
 
+const activeDocxSaves = new Set<string>();
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044
+ * type: EFFECT
+ * chain: ED-EDIT
+ * rules: BR-DOC-DATA-002, BR-ED-DATA-003
+ * boundary: in=EditorHtmlAndBDocxSessionBaseline | out=SaveOutcomeAndRebasedSession | effect=IPC | delegate=doc.save_from_edit | does_not=mark_newer_session_content_saved
+ */
 /**
  * 保存 docx 文档（⌘S，编辑链）：编辑 HTML → doc.save_from_edit。
  */
@@ -555,29 +584,36 @@ export async function saveDocxDocument(
   const { openPath, baseline, sessions } = edStore.getSnapshot();
   if (!openPath) return { ok: false, message: "无打开的文档" };
   const path = openPath;
-  if(sessions[path]?.layoutRecoveryError) return {ok:false,message:sessions[path].layoutRecoveryError};
-  const pageSetup = sessions[path]?.pageSetup ?? null;
+  const submitted = sessions[path];
+  if (!submitted) return { ok: false, message: "编辑会话已关闭" };
+  if (submitted.layoutRecoveryError) return { ok: false, message: submitted.layoutRecoveryError };
+  if (activeDocxSaves.has(path)) return { ok: false, message: "正在保存此文档" };
+  activeDocxSaves.add(path);
+  const pageSetup = submitted.pageSetup ?? null;
+  if (submitted.tabState !== "pending_diff") edStore.setTabState(path, "saving");
   try {
     await acceptAppliedPendingDiffsForSave(path, html);
-    const version = sessions[path]?.sessionVersion;
     const restored = restoreMediaSrc(htmlWithSavedSourceAnchors(writeHtml,pageSetup?.layout));
     const saved = await saveDocxFromEdit(path, restored, baseline, override, pageSetup);
-    const current=edStore.getSnapshot().sessions[path];
-    const unchanged=current?.sessionVersion===version;
-    if (current && saved.revisionBlocks && Object.keys(saved.revisionBlocks).length) {
+    const current = edStore.getSnapshot().sessions[path];
+    if (current?.instance !== submitted.instance) return { ok: true };
+    const unchanged = current.sessionVersion === submitted.sessionVersion;
+    if (saved.revisionBlocks && Object.keys(saved.revisionBlocks).length) {
       const rebased = applySavedRevisionBlocks(unchanged ? html : current.content ?? html, saved.revisionBlocks, html);
       edStore.updateContent(path, onRebase?.(rebased.markup) ?? rebased.content);
-      if (!unchanged && current.tabState !== "pending_diff") edStore.setTabState(path, "dirty");
     } else if (unchanged) {
       edStore.updateContent(path, html);
     }
-    if(saved.pageSetup?.layout && current) {
+    if(saved.pageSetup?.layout) {
       const canonical=saved.pageSetup;
       canonical.layout={...canonical.layout!,sourceAnchors:saved.sourceAnchors};
       const next=unchanged?canonical:current.pageSetup?.layout?{...current.pageSetup,layout:{...current.pageSetup.layout,sourceAnchors:saved.sourceAnchors,sections:current.pageSetup.layout.sections.map((section,i)=>({...section,startIndex:canonical.layout!.sections[i].startIndex,endIndex:canonical.layout!.sections[i].endIndex}))}}:canonical;
       edStore.setPageSetup(path,next,false);
     }
     edStore.setBaseline(path, saved.baseline);
+    if (current.tabState !== "pending_diff") {
+      edStore.setTabState(path, unchanged ? "saved" : "dirty");
+    }
     const sess = edStore.getSnapshot().sessions[path];
     if (sess) {
       await persistSessionSnapshot(makePersistedSnapshot(path, sess.content ?? html, sess.editFormat, !unchanged, sess.sessionVersion));
@@ -587,8 +623,12 @@ export async function saveDocxDocument(
     return { ok: true };
   } catch (e) {
     const err = e as IpcLikeError;
-    edStore.setTabState(path, "dirty");
+    if (edStore.getSnapshot().sessions[path]?.instance === submitted.instance) {
+      edStore.setTabState(path, "dirty");
+    }
     return { ok: false, message: err.message ?? String(e), conflict: isSaveConflict(err) };
+  } finally {
+    activeDocxSaves.delete(path);
   }
 }
 

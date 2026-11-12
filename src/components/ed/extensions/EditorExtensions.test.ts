@@ -12,6 +12,7 @@ import { BlockIdExtension, reconcileBlockIds } from "./BlockIdExtension";
 import { Callout } from "./Callout";
 import { CoverPage } from "./CoverPage";
 import { TocBlock, extractTocEntries } from "./TocBlock";
+import { resolveTocHeading } from "../../../documentLayout/tocNavigation";
 import { MathNode } from "./MathNode";
 import { TableIdExtension } from "./TableIdExtension";
 import {
@@ -433,6 +434,14 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     expect(links[0].textContent).toBe(links[1].textContent);
     links[1].click();
     expect(editor.state.selection.$from.parent.attrs.blockId).toBe("b_same_2");
+    const first = { text: "同名　标题", level: 1, bookmarks: ["_Toc1"], blockId: "b_same_1" };
+    const second = { text: "同名 标题", level: 1, bookmarks: ["_Toc2"], blockId: "b_same_2" };
+    const reference = { text: "同名 标题", level: 1 };
+    expect(resolveTocHeading(reference, [first])).toBe(first);
+    expect(resolveTocHeading(reference, [first, second])).toBeUndefined();
+    expect(resolveTocHeading({ ...reference, anchor: "_Toc2" }, [first, second])).toBe(second);
+    expect(resolveTocHeading({ ...reference, anchor: "_TocMissing" }, [first])).toBeUndefined();
+    expect(resolveTocHeading({ ...reference, targetBlockId: "b_same_2", anchor: "_Toc1" }, [first, second])).toBe(second);
     expect(editor.getHTML()).not.toContain('&quot;text&quot;:&quot;超出目录层级&quot;');
     const name = element.querySelector<HTMLInputElement>(".ed-toc-title-input")!;
     name.value = "手动编辑名称";

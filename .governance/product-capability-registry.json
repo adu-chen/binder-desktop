@@ -127,12 +127,13 @@
           "side_effect": true,
           "canonical_chain": "DOC-CONVERT",
           "requirements": ["REQ-ED-001", "REQ-DOC-001", "REQ-DOC-002"],
-          "rules": ["BR-ED-DATA-002", "BR-ED-DATA-003"],
+          "rules": ["BR-DOC-DATA-002", "BR-ED-DATA-002", "BR-ED-DATA-003"],
           "terms": ["TERM-DOC-002", "TERM-DOC-003", "TERM-DOC-001"],
           "acceptance": [
             "EditDraft（*.draft.docx）及新建 BDocx 可加载为富文本并由纯 Rust 原生 OOXML 引擎保存重开",
             "纯 Rust native_docx 双向支持标题、文字字号/字体/颜色/高亮底纹、超链接（<w:hyperlink>）、段落对齐/行距/缩进/底边框、边框底纹框（Callout：<w:pBdr>+<w:shd>+<w:ind>）、封面与目录（<w:sdt>/<w:titlePg>/<w:toc>）、OMML↔LaTeX（<m:oMath>）、页面设置（pgSz/pgMar/cols 1..4/background/简单页眉页脚/页码/水印，同步 SQLite ed_session_snapshots.page_setup_json Migration 21）、合并拆分单元格与列宽（gridSpan/vMerge/tblGrid/tcW）、TableCellShading（含主题色）及原生 <w:drawing> 块/行内图片往返",
-            "未修改顶层块与复杂多节页眉/页脚、styles/numbering 等未改部件手术式 Patch 字节级保留；外部复杂 OOXML 对象以 data-docx-protected=1 只读保护不丢失"
+            "未修改顶层块与复杂多节页眉/页脚、styles/numbering 等未改部件手术式 Patch 字节级保留；外部复杂 OOXML 保留来源；可唯一定位的普通文字与单文字节点行内修订可受控处理，保留未处理修订、批注边界与非目标结构",
+            "保存校验分节来源和顺序，回执仅结算提交时的会话版本。不等宽分栏的源设置保留，当前纸面分页明确报告限制"
           ],
           "evidence": {
             "tests": [
@@ -449,7 +450,8 @@
           "acceptance": [
             "原生 DOCX/PPTX 经前端入库 packages/genoffice/ 只读呈现（含 DocxPreview 离线 MIT KaTeX OMML 渲染、跨页重复表头 vMerge 合并修复、大文档字节/节点上限保护、基于 (relPath, fileSize, mtimeMs)/内容哈希缓存及 fontSubstitutions 提示），xlsx/xls 经 Rust calamine 直出，PDF 缓存落盘可本地打开（PRV-PREVIEW-OPT-01）",
             "prv.export 经纯 Rust DOC 引擎执行 md/txt ↔ docx 导出并落盘于 workspace 内；PDF 导出收敛至原生打印",
-            "断网或未认证仍可打开已缓存或本地原生预览，零 LibreOffice / Pandoc 子进程（REQ-PRV-005 离线边界）"
+            "断网或未认证仍可打开已缓存或本地原生预览，零 LibreOffice / Pandoc 子进程（REQ-PRV-005 离线边界）",
+            "遇到不等宽 DOCX 分栏时报告分页限制，保留源文档的分栏设置"
           ],
           "evidence": {
             "tests": [

@@ -2,6 +2,7 @@ import { Node, mergeAttributes } from "@tiptap/core";
 import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Editor, EditorEvents } from "@tiptap/core";
+import { resolveTocHeading, type TocHeading } from "../../../documentLayout/tocNavigation";
 import { isPaginationSettledTransaction, pageNumberAtPosition, paginationKey } from "./Pagination";
 
 export interface TocEntry {
@@ -52,18 +53,18 @@ export function parseTocEntriesJson(raw: string | null | undefined): TocEntry[] 
 }
 
 function headingTargets(doc: PMNode) {
-  const headings: Array<{ entry: TocEntry; pos: number; bookmarks: string[] }> = [];
+  const headings: Array<TocHeading & { pos: number }> = [];
   doc.forEach((node, pos) => {
-    if (node.type.name !== "heading" || !node.textContent.trim()) return;
+    if (node.type.name !== "heading") return;
+    const text = node.textContent.trim();
+    if (!text) return;
     const { blockId, tocBookmarks } = node.attrs;
     const bookmarks: string[] = Array.isArray(tocBookmarks) ? tocBookmarks : [];
     headings.push({
-      entry: {
-        level: clampTocLevel(node.attrs.level),
-        text: node.textContent.trim(),
-        ...(blockId ? { targetBlockId: blockId } : {}),
-      },
       pos,
+      blockId: blockId ?? undefined,
+      text,
+      level: clampTocLevel(node.attrs.level),
       bookmarks,
     });
   });
@@ -71,21 +72,14 @@ function headingTargets(doc: PMNode) {
 }
 
 export function extractTocEntries(doc: PMNode, maxLevel = 3): TocEntry[] {
-  return headingTargets(doc).filter(({ entry }) => entry.level <= clampTocLevel(maxLevel)).map(({ entry, bookmarks }) => {
+  const limit = clampTocLevel(maxLevel);
+  return headingTargets(doc).filter(({ level }) => level <= limit).map(({ level, text, blockId, bookmarks }) => {
     const existing = bookmarks.find((name) => /^_Toc[a-z0-9_]{0,36}$/i.test(name));
-    const id = entry.targetBlockId?.match(/^block_([a-f0-9-]{36})$/i)?.[1].replace(/-/g, "")
-      ?? entry.targetBlockId?.match(/^(b_[a-z0-9_]{1,32})$/i)?.[1];
+    const id = blockId?.match(/^block_([a-f0-9-]{36})$/i)?.[1].replace(/-/g, "")
+      ?? blockId?.match(/^(b_[a-z0-9_]{1,32})$/i)?.[1];
     const anchor = existing ?? (id ? `_TocB${id}` : undefined);
-    return anchor ? { ...entry, anchor } : entry;
+    return { level, text, ...(blockId ? { targetBlockId: blockId } : {}), ...(anchor ? { anchor } : {}) };
   });
-}
-
-function resolveEntry(entry: TocEntry, headings: ReturnType<typeof headingTargets>) {
-  const candidates = headings.filter((heading) => entry.targetBlockId
-    ? heading.entry.targetBlockId === entry.targetBlockId
-    : entry.anchor ? heading.bookmarks.includes(entry.anchor)
-    : heading.entry.level === entry.level && heading.entry.text === entry.text);
-  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 /** Wait briefly for generated directory page caches when a save follows an edit immediately. */
@@ -110,6 +104,14 @@ export function awaitTocPagination(editor: Editor): Promise<void> | undefined {
   });
 }
 
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-RB-ED-ED-EDIT-042, BR-ED-DATA-003-RB-ED-ED-EDIT-042
+ * type: RB
+ * chain: ED-EDIT
+ * rules: BR-DOC-DATA-002, BR-ED-DATA-003
+ * boundary: in=EditableHtmlAndCommittedHeadingPages | out=DocxSaveHtmlWithTocPageCaches | does_not=mutateProseMirrorDocument
+ */
 export function serializeTocPages(editor: Editor, html: string): string {
   if (!html.includes('data-toc-generated="1"')) return html;
   const template = document.createElement("template");
@@ -117,7 +119,7 @@ export function serializeTocPages(editor: Editor, html: string): string {
   const headings = headingTargets(editor.state.doc);
   for (const toc of template.content.querySelectorAll('[data-type="toc"][data-toc-generated="1"]')) {
     const entries = parseTocEntriesJson(toc.getAttribute("data-entries-json")).map((entry) => {
-      const target = resolveEntry(entry, headings);
+      const target = resolveTocHeading(entry, headings);
       const page = target ? pageNumberAtPosition(editor.state, target.pos) : undefined;
       return page ? { ...entry, page } : entry;
     });
@@ -186,10 +188,6 @@ export const TocBlock = Node.create<TocBlockOptions>({
         parseHTML: (el) => el.getAttribute("data-toc-refreshable") !== "0",
         renderHTML: (attrs) => attrs.canRefresh ? {} : { "data-toc-refreshable": "0" },
       },
-      docxIndex: {
-        default: null,
-        parseHTML: (el) => el.getAttribute("data-docx-index"),
-      },
     };
   },
 
@@ -202,7 +200,6 @@ export const TocBlock = Node.create<TocBlockOptions>({
     const maxLevel = clampTocLevel(node.attrs.maxLevel ?? 3);
     const entries = parseTocEntriesJson(node.attrs.entriesJson as string | undefined);
     const entriesJson = JSON.stringify(entries);
-    const docxIndex = node.attrs.docxIndex;
 
     const children = entries.length
       ? entries.map((e) => [
@@ -220,9 +217,6 @@ export const TocBlock = Node.create<TocBlockOptions>({
         "data-toc-title": tocTitle,
         "data-max-level": String(maxLevel),
         "data-entries-json": entriesJson,
-        ...(docxIndex !== null && docxIndex !== undefined && docxIndex !== ""
-          ? { "data-docx-index": String(docxIndex) }
-          : {}),
       }),
       ["p", { class: "ed-toc-title" }, tocTitle],
       ...children,
@@ -349,7 +343,7 @@ export const TocBlock = Node.create<TocBlockOptions>({
         const headings = headingTargets(editor.state.doc);
         const paragraphs = [{ text: String(currentNode.attrs.tocTitle), level: 1 },
           ...parseTocEntriesJson(currentNode.attrs.entriesJson).map((entry) => {
-            const target = resolveEntry(entry, headings);
+            const target = resolveTocHeading(entry, headings);
             const page = (target && pageNumberAtPosition(editor.state, target.pos)) || entry.page;
             return { level: entry.level, text: page ? `${entry.text}  ${page}` : entry.text };
           })];
@@ -395,10 +389,10 @@ export const TocBlock = Node.create<TocBlockOptions>({
 
         const headings = headingTargets(editor.state.doc);
         const presentation = entries.map((entry) => {
-          const target = resolveEntry(entry, headings);
+          const target = resolveTocHeading(entry, headings);
           return { entry, target: Boolean(target), page: (target && pageNumberAtPosition(editor.state, target.pos)) || entry.page };
         });
-        const currentTitles = headings.filter((heading) => heading.entry.level <= maxLevel).map(({ entry }) => [entry.level, entry.text]);
+        const currentTitles = headings.filter(({ level }) => level <= maxLevel).map(({ level, text }) => [level, text]);
         const stale = JSON.stringify(entries.map((entry) => [entry.level, entry.text])) !== JSON.stringify(currentTitles);
         refreshBtn.textContent = !n.attrs.canRefresh ? "保留源目录" : stale ? "更新目录 · 标题有变化" : "更新目录";
         const signature = JSON.stringify(presentation);
@@ -423,7 +417,7 @@ export const TocBlock = Node.create<TocBlockOptions>({
             title.type = "button";
             title.title = "跳转到正文标题";
             title.addEventListener("click", () => {
-              const heading = resolveEntry(entry, headingTargets(editor.state.doc));
+              const heading = resolveTocHeading(entry, headingTargets(editor.state.doc));
               if (heading) editor.chain().focus().setTextSelection(heading.pos + 1).scrollIntoView().run();
             });
           }

@@ -43,8 +43,17 @@ codes: UTIL-DOC-DOC-CONVERT-004
 需要人类介入: 否
 已解决: 否
 
+codes: UTIL-DOC-DOC-CONVERT-207
+文件: src-tauri/src/doc/native_docx/archive.rs
+分类: VALID_EMPTY
+原因: write_package 只序列化已准备好的 ZIP 条目，不决定文档内容与部件引用。
+已采取动作: 登记内存 ZIP 序列化工具，写回规则归部件准备与保存编排。
+需要人类介入: 否
+已解决: 否
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |---|---|---|
 | 2026-11-10 | v1.0 | 登记原生引擎 XML 辅助工具分类 |
+| 2026-11-12 | v1.1 | 登记内存 ZIP 序列化工具分类 |

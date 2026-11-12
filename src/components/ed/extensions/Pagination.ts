@@ -50,9 +50,6 @@ export type { PageBreak, PageBreakKind, PageBreakPlan } from "../../../documentL
 /** 默认几何：A4 竖排（向后兼容导出；动态几何经 syncPaginationLayout）。 */
 export const PAGE_GEOMETRY: PageGeometry = getPageGeometry("A4", "portrait");
 
-/** 默认每页可用内容高度（A4 竖排预算；动态值从当前几何算）。 */
-export const PAGE_CONTENT_HEIGHT = pageContentHeight(PAGE_GEOMETRY);
-
 /** 连续内容输入静默期：期间保持旧 break plan，避免慢速输入逐字触发真实分页。 */
 export const PAGINATION_INPUT_SETTLE_MS = 450;
 
@@ -119,30 +116,6 @@ function sectionGeometryDecorations(doc: PMNode, metadata?: DocumentLayoutMetada
     return Decoration.node(pos, pos + node.nodeSize, { style });
   });
   return DecorationSet.create(doc, decorations);
-}
-
-/**
- * 原子 Block 分页兼容入口（供既有回归测试共用）。生产测量使用 `planMeasuredPages` 的 position 断点；
- * 此处用数组下标作为合成 position，规则仍与旧 Block 分页完全等价。
- * **不变量：非溢出页 used + fill = 预算**（每页视觉高度恒等所选纸张内容区）。空序列 → 无缝 + 满页 fill。
- */
-export function computePageBreaks(blockHeights: number[], budget: number): PageBreakPlan {
-  const planner = createPaginationFlowPlanner(budget);
-  blockHeights.forEach((height, index) => {
-    planner.append({
-      blockPos: index,
-      kind: "atomic",
-      fragments: [{
-        pos: index,
-        height,
-        kind: "block",
-        blockPos: index,
-        lineIndex: 0,
-        lineCount: 1,
-      }],
-    });
-  });
-  return planner.finish();
 }
 
 /** 两个方案的分页缝结构是否相等。fill 是稳定 widget 上的 CSS 值，不属于 Decoration 身份。 */
@@ -290,6 +263,14 @@ const EMPTY_PLAN: PageBreakPlan = { breaks: [], lastFill: 0 };
 
 export const paginationKey = new PluginKey<PaginationState>("pagination");
 
+/**
+ * @GOV
+ * codes: BR-ED-DATA-003-QUERY-ED-ED-EDIT-043
+ * type: QUERY
+ * chain: ED-EDIT
+ * rules: BR-ED-DATA-003
+ * boundary: in=ProseMirrorPositionAndCommittedPagePlan | out=PrintedSectionPageLabelOrUnsettled
+ */
 /** Printed page label for a position in the current committed layout. */
 export function pageNumberAtPosition(state: EditorState, pos: number): string | undefined {
   const pagination = paginationKey.getState(state);

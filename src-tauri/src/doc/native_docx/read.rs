@@ -49,17 +49,28 @@ pub(super) fn is_safe_media_entry_name(rel_media: &str) -> bool {
 pub(super) fn parse_docx_bytes_to_raw_html_and_context(
     source_docx: &[u8],
     work_dir: Option<&Path>,
-) -> Result<
-    (
-        String,
-        DocxPackageContext,
-        Vec<RawBodyElement>,
-        OpenMetrics,
-        PageSetupMeta,
-        String,
-    ),
-    IpcError,
-> {
+) -> Result<DocxProjection, IpcError> {
+    read_docx_projection(source_docx, work_dir, true)
+}
+
+pub(super) fn read_page_metadata(bytes: &[u8]) -> Result<PageSetupMeta, IpcError> {
+    Ok(read_docx_projection(bytes, None, false)?.4)
+}
+
+type DocxProjection = (
+    String,
+    DocxPackageContext,
+    Vec<RawBodyElement>,
+    OpenMetrics,
+    PageSetupMeta,
+    String,
+);
+
+fn read_docx_projection(
+    source_docx: &[u8],
+    work_dir: Option<&Path>,
+    project_body: bool,
+) -> Result<DocxProjection, IpcError> {
     let mut archive = image_media::open_bounded_zip_archive(source_docx, "DOC_CONVERT_FAILED")?;
     let mut total_bytes = 0u64;
 
@@ -196,6 +207,19 @@ pub(super) fn parse_docx_bytes_to_raw_html_and_context(
         detected_resources,
     };
 
+    let layout =
+        super::layout::extract_layout(&document_xml, &elements, &sect_pr_xml, &ctx, &parts_xml);
+    if !project_body {
+        page_setup.layout = Some(layout);
+        return Ok((
+            String::new(),
+            ctx,
+            elements,
+            metrics,
+            page_setup,
+            sect_pr_xml,
+        ));
+    }
     let mut rendered_blocks = Vec::with_capacity(elements.len());
     for elem in &elements {
         match elem.name.as_str() {
@@ -273,8 +297,6 @@ pub(super) fn parse_docx_bytes_to_raw_html_and_context(
         .cell_shading
         .detected_shaded_cells
         .saturating_sub(metrics.cell_shading.restored_cells);
-    let layout =
-        super::layout::extract_layout(&document_xml, &elements, &sect_pr_xml, &ctx, &parts_xml);
     let raw_html = super::layout::annotate_html(assemble_top_blocks_html(rendered_blocks), &layout);
     page_setup.layout = Some(layout);
     Ok((raw_html, ctx, elements, metrics, page_setup, sect_pr_xml))

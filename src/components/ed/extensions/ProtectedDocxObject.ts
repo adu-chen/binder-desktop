@@ -97,6 +97,14 @@ export const ProtectedDocxLine = Node.create({
 });
 
 /** Keep the original paragraph/run boundaries and immutable revision content. */
+/**
+ * @GOV
+ * codes: BR-ED-DATA-003-GUARD-ED-ED-EDIT-041, BR-DOC-DATA-002-GUARD-ED-ED-EDIT-041
+ * type: GUARD
+ * chain: ED-EDIT
+ * rules: BR-ED-DATA-003, BR-DOC-DATA-002
+ * boundary: in=ProtectedDocxObjectBeforeAndAfterAndRevisionTransaction | out=ProtectedSourceTransactionPermission
+ */
 export function permitsProtectedTextChange(before: PMNode, after: PMNode | null, revisionTransaction: boolean) {
   if (before.type.name !== "protectedDocxObject" || before.attrs.editLayout !== "1"
     || !after || !before.sameMarkup(after) || before.childCount !== after.childCount) return false;

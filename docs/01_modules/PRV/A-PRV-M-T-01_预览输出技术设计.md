@@ -40,7 +40,7 @@ chain_id: PRV-VIEW
 主责模块: PRV
 status: active
 risk_tier: P1
-integration_test: deferred: phase-5
+integration_test: src/components/prv/PrvToolbar.test.tsx::PrvPanel(docx) 收到 binder:doc-saved 时清缓存并递增 reloadKey 重载；enterEdit 按已有草稿/会话状态去重触发
 -->
 
 <!-- RULE
@@ -51,6 +51,10 @@ rule_id: BR-PRV-DATA-002
 预览管线归属必须遵守：原生 `.docx`/`.pptx` 经前端入库 `packages/genoffice/` 原生引擎只读呈现（含大文档上限保护与字体替换提示），`.xlsx`/`.xls` 经 Rust calamine 解析直出，原生 `.pdf` 经 `prv.preview` 直出 asset 供系统渲染；音视频经本地系统解码呈现；旧版二进制格式（`.doc`/`.ppt`）声明不支持并引导「本地打开」；`prv.export` 由纯 Rust DOC 导出引擎执行 `md/txt ↔ docx`；已彻底剥离 LibreOffice 与 Pandoc 等外部转换器依赖；
 预览/打印/导出全链离线可用、内容不上行；转换/解码/超限失败呈现明确失败态，不静默空白；导出文件落点
 限 workspace 内（X-FORBID-004），打印走系统打印服务。
+
+目录跳转与编辑端共用标题定位规则。显式目标 ID 或源书签无法唯一定位时保持未解析；没有标识时，只允许按规范化文字和标题层级唯一匹配。跳转与页码投影不改写磁盘态。
+
+不等宽分栏沿用共享页面布局的支持边界。预览保留解析得到的列宽，在当前引擎无法可靠分页时明确报告该限制。
 
 ## §3 只读硬边界（PRV-VIEW）
 

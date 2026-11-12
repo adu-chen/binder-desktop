@@ -1,3 +1,4 @@
+import { resolveTocHeading } from "../../documentLayout/tocNavigation";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { docxLineHeight } from "../../documentLayout/fonts";
 import { bumpLineSampleFontEpoch } from "../../../packages/genoffice/docs-renderer/pagination-lines";
@@ -1337,22 +1338,22 @@ export function DocxPreview({
   }, [doc]);
 
   const tocTargets = useMemo(() => {
-    const headings = renderedBlocks.filter((block) => block.type === "heading");
+    const headings = renderedBlocks.flatMap((block, index) => block.type === "heading" ? [{
+      index: block.docxIndex ?? index,
+      text: (block.runs ?? []).filter((run) => !run.vanish).map((run) => run.text ?? "").join(""),
+      level: block.level ?? 1,
+      bookmarks: [...block.hiddenBookmarks ?? [], ...block.bookmarks ?? []],
+    }] : []);
     const targets = new Map<Block, number>();
-    const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
     for (const block of renderedBlocks) {
       const field = block.fieldDisplay;
       if (field?.kind !== "tocLine") continue;
-      const text = normalize([field.num, field.left].filter(Boolean).join(" "));
-      const matches = headings.filter((heading) => {
-        if (field.anchor) return [...heading.hiddenBookmarks ?? [], ...heading.bookmarks ?? []].includes(field.anchor);
-        return heading.level === (field.level ?? 1)
-          && normalize((heading.runs ?? []).filter((run) => !run.vanish).map((run) => run.text ?? "").join("")) === text;
-      });
-      if (matches.length === 1) {
-        const heading = matches[0];
-        targets.set(block, heading.docxIndex ?? renderedBlocks.indexOf(heading));
-      }
+      const heading = resolveTocHeading({
+        text: [field.num, field.left].filter(Boolean).join(" "),
+        anchor: field.anchor,
+        level: field.level ?? 1,
+      }, headings);
+      if (heading) targets.set(block, heading.index);
     }
     return targets;
   }, [renderedBlocks]);

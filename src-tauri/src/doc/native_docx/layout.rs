@@ -5,7 +5,7 @@ use super::sections::{extract_header_footer_non_field_text, extract_page_setup};
 use super::styles::{parse_rels_xml, DocxPackageContext};
 use super::xml::{direct_child_elements, find_first_child, xml_attr};
 use super::PageSetupMeta;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -101,6 +101,8 @@ pub struct LayoutSection {
     pub page_height: u32,
     #[serde(default)]
     pub column_gap: Option<u32>,
+    #[serde(default)]
+    pub column_widths: Option<Vec<u32>>,
     pub header_distance: u32,
     pub footer_distance: u32,
     pub title_page: bool,
@@ -159,6 +161,30 @@ fn flag_on(xml: &str, name: &str) -> bool {
             )
         })
     })
+}
+
+fn explicit_column_widths(section: &str) -> Option<Vec<u32>> {
+    let root = direct_child_elements(section).into_iter().next()?;
+    let inner = root.inner_xml(section);
+    let cols = find_first_child(inner, "w:cols")?;
+    if !matches!(
+        xml_attr(cols.open_tag(inner), "w:equalWidth").as_deref(),
+        Some("0" | "false" | "off")
+    ) {
+        return None;
+    }
+    let content = cols.inner_xml(inner);
+    Some(
+        direct_child_elements(content)
+            .iter()
+            .filter(|col| col.name == "w:col")
+            .map(|col| {
+                xml_attr(col.open_tag(content), "w:w")
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0)
+            })
+            .collect(),
+    )
 }
 
 fn variant_refs(
@@ -245,6 +271,7 @@ pub(super) fn extract_layout(
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(11906),
             column_gap: attr(xml, "w:cols", "w:space").and_then(|s| s.parse().ok()),
+            column_widths: explicit_column_widths(xml),
             page_height: attr(xml, "w:pgSz", "w:h")
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(16838),
@@ -347,8 +374,12 @@ fn replace_child(xml: &str, name: &str, replacement: &str) -> String {
     };
     let inner = root.inner_xml(xml);
     if let Some(c) = find_first_child(inner, name) {
-        let old = c.full_xml(inner);
-        return xml.replacen(old, replacement, 1);
+        let mut result = xml.to_owned();
+        result.replace_range(
+            root.inner_start + c.open_start..root.inner_start + c.close_end,
+            replacement,
+        );
+        return result;
     }
     if root.open_tag(xml).trim_end().ends_with("/>") {
         return format!(
@@ -394,11 +425,9 @@ fn replace_child(xml: &str, name: &str, replacement: &str) -> String {
                     .position(|n| *n == e.name)
                     .is_some_and(|r| r > rank)
             })
-            .map(|e| e.full_xml(inner))
+            .map(|e| root.inner_start + e.open_start)
     });
-    let at = before
-        .and_then(|child| xml.find(child))
-        .unwrap_or_else(|| xml.rfind("</").unwrap_or(xml.len()));
+    let at = before.unwrap_or(root.inner_end);
     let mut result = xml.to_string();
     result.insert_str(at, replacement);
     result
@@ -432,46 +461,379 @@ fn insert_section_reference(
     Ok(result)
 }
 
+fn same_section_identity(a: &LayoutSection, b: &LayoutSection) -> bool {
+    a.id == b.id && a.start_index == b.start_index && a.end_index == b.end_index
+}
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-201
+ * type: RB
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=originalPageSetupAndRequestedPageSetup | out=effectiveSectionMetadataOrLayoutConflict | consumer=patch_docx_with_html_and_page_setup
+ */
+pub(super) fn normalize_requested_layout(
+    original: &PageSetupMeta,
+    requested: Option<&PageSetupMeta>,
+) -> Result<DocumentLayoutMetadata, crate::ipc::IpcError> {
+    let base = original
+        .layout
+        .as_ref()
+        .ok_or_else(|| super::convert_fail("DOC_LAYOUT_MISSING"))?;
+    let mut effective = base.clone();
+    if let Some(requested) = requested {
+        if let Some(layout) = &requested.layout {
+            if layout.schema_version != 1
+                || layout.sections.len() != base.sections.len()
+                || !layout
+                    .sections
+                    .iter()
+                    .zip(&base.sections)
+                    .all(|(a, b)| same_section_identity(a, b))
+            {
+                return Err(super::convert_fail(
+                    "DOC_LAYOUT_CONFLICT: 未知页面版本或分节边界不一致，已保留编辑内容并拒绝保存",
+                ));
+            }
+            effective = layout.clone();
+        } else {
+            let mut flat = requested.clone();
+            flat.page_color.clone_from(&original.page_color);
+            if !super::sections::page_setup_equivalent(&flat, original) {
+                let [section] = effective.sections.as_mut_slice() else {
+                    return Err(super::convert_fail(
+                        "DOC_LAYOUT_MIGRATION_REQUIRED: 旧页面快照涉及多节，无法安全自动套用",
+                    ));
+                };
+                // Apply only changed legacy fields to their canonical targets. Clearing a
+                // text field leaves the surrounding part (including other fields) in place.
+                let clean = |value: &Option<String>| {
+                    value
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                };
+                if flat.paper_size != original.paper_size {
+                    section.settings.paper_size = flat.paper_size;
+                }
+                if flat.orientation != original.orientation {
+                    section.settings.orientation = flat.orientation;
+                }
+                for (setting, before, after) in [
+                    (
+                        &mut section.settings.margin_top_mm,
+                        original.margin_top_mm,
+                        flat.margin_top_mm,
+                    ),
+                    (
+                        &mut section.settings.margin_right_mm,
+                        original.margin_right_mm,
+                        flat.margin_right_mm,
+                    ),
+                    (
+                        &mut section.settings.margin_bottom_mm,
+                        original.margin_bottom_mm,
+                        flat.margin_bottom_mm,
+                    ),
+                    (
+                        &mut section.settings.margin_left_mm,
+                        original.margin_left_mm,
+                        flat.margin_left_mm,
+                    ),
+                ] {
+                    if (before - after).abs() >= 0.25 {
+                        *setting = after;
+                    }
+                }
+                if flat.columns.max(1) != original.columns.max(1) {
+                    section.settings.columns = flat.columns.clamp(1, 4);
+                }
+                let empty_part = || HeaderFooterContent {
+                    part: String::new(),
+                    text: String::new(),
+                    page_number: false,
+                    watermark: None,
+                    paragraphs: None,
+                };
+                if clean(&flat.header_text) != clean(&original.header_text)
+                    || clean(&flat.watermark) != clean(&original.watermark)
+                {
+                    let header = section.headers.default.get_or_insert_with(empty_part);
+                    if clean(&flat.header_text) != clean(&original.header_text) {
+                        header.text = clean(&flat.header_text).unwrap_or_default();
+                    }
+                    if clean(&flat.watermark) != clean(&original.watermark) {
+                        header.watermark = clean(&flat.watermark);
+                    }
+                }
+                if clean(&flat.footer_text) != clean(&original.footer_text)
+                    || flat.show_page_number != original.show_page_number
+                {
+                    let footer = section.footers.default.get_or_insert_with(empty_part);
+                    if clean(&flat.footer_text) != clean(&original.footer_text) {
+                        footer.text = clean(&flat.footer_text).unwrap_or_default();
+                    }
+                    if flat.show_page_number != original.show_page_number {
+                        footer.page_number = flat.show_page_number;
+                    }
+                }
+            }
+        }
+    }
+    for (before, after) in base.sections.iter().zip(&mut effective.sections) {
+        after.column_widths = if before.settings.columns == after.settings.columns {
+            before.column_widths.clone()
+        } else {
+            None
+        };
+        let geometry_changed = before.settings.paper_size != after.settings.paper_size
+            || before.settings.orientation != after.settings.orientation;
+        if before.settings.paper_size != after.settings.paper_size {
+            (after.page_width, after.page_height) =
+                super::sections::paper_size_portrait_twips(&after.settings.paper_size);
+        }
+        if geometry_changed
+            || before.page_width != after.page_width
+            || before.page_height != after.page_height
+        {
+            let landscape = after.settings.orientation == "landscape";
+            if (landscape && after.page_width < after.page_height)
+                || (!landscape && after.page_width > after.page_height)
+            {
+                std::mem::swap(&mut after.page_width, &mut after.page_height);
+            }
+        }
+    }
+    Ok(effective)
+}
+
+pub(super) fn section_count(elements: &[RawBodyElement]) -> usize {
+    1 + elements
+        .iter()
+        .filter(|element| section_xml(&element.raw_xml).is_some())
+        .count()
+}
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-017
+ * type: RB
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=SourceSectPrAndChangedPagePropertyAttributes | out=LocallyPatchedSectPr | does_not=rebuild_other_section_children
+ */
+fn patch_section_attributes(
+    xml: &str,
+    name: &str,
+    changes: &[(&str, String)],
+    discard_children: bool,
+) -> Result<String, crate::ipc::IpcError> {
+    use quick_xml::events::BytesStart;
+    let root = direct_child_elements(xml)
+        .into_iter()
+        .next()
+        .ok_or_else(|| super::convert_fail("DOC_LAYOUT_CONFLICT: 缺少分节属性"))?;
+    let inner = root.inner_xml(xml);
+    let element = find_first_child(inner, name);
+    let mut tag = BytesStart::new(name);
+    if let Some(element) = &element {
+        let open = element.open_tag(inner);
+        let content = open.trim_end_matches('>').trim_end_matches('/').trim_end();
+        for attribute in BytesStart::from_content(&content[1..], name.len()).attributes() {
+            let attribute = attribute.map_err(|e| super::convert_fail(e.to_string()))?;
+            if !changes
+                .iter()
+                .any(|(key, _)| key.as_bytes() == attribute.key.as_ref())
+            {
+                tag.push_attribute(attribute);
+            }
+        }
+    }
+    for (key, value) in changes {
+        tag.push_attribute((*key, value.as_str()));
+    }
+    let tag = std::str::from_utf8(&tag).map_err(|e| super::convert_fail(e.to_string()))?;
+    let content = element.as_ref().map_or("", |e| e.inner_xml(inner));
+    let replacement = if discard_children || content.is_empty() {
+        format!("<{tag}/>")
+    } else {
+        format!("<{tag}>{content}</{name}>")
+    };
+    Ok(replace_child(xml, name, &replacement))
+}
+
+fn remove_package_xml_children(xml: &str, remove: impl Fn(&str) -> bool) -> String {
+    let Some(root) = direct_child_elements(xml).into_iter().next() else {
+        return xml.to_owned();
+    };
+    let inner = root.inner_xml(xml);
+    let mut result = xml.to_owned();
+    for child in direct_child_elements(inner).into_iter().rev() {
+        if remove(child.open_tag(inner)) {
+            result.replace_range(
+                root.inner_start + child.open_start..root.inner_start + child.close_end,
+                "",
+            );
+        }
+    }
+    result
+}
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-208
+ * type: RB
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=PreparedDocxPackageWithReplacedPageObjectReferences | out=DocxPackageWithoutUnreferencedBinderPageObjects | does_not=remove_imported_parts_or_shared_resources
+ */
+fn remove_retired_page_objects(entries: &mut Vec<super::archive::PackageEntry>) {
+    const DOCUMENT_RELS: &str = "word/_rels/document.xml.rels";
+    let Some(document) = entries
+        .iter()
+        .find(|(name, _, _)| name == "word/document.xml")
+        .and_then(|(_, _, bytes)| std::str::from_utf8(bytes).ok())
+    else {
+        return;
+    };
+    let Some((_, _, relationships)) = entries.iter().find(|(name, _, _)| name == DOCUMENT_RELS)
+    else {
+        return;
+    };
+    let Ok(relationships) = std::str::from_utf8(relationships) else {
+        return;
+    };
+    let rels = parse_rels_xml(relationships);
+    let referenced_ids: BTreeSet<_> = document
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|token| token.starts_with("binderLayout"))
+        .collect();
+    let candidates: BTreeMap<_, _> = rels
+        .iter()
+        .filter_map(|(id, rel)| {
+            let uuid = id.strip_prefix("binderLayout")?;
+            if uuid.len() != 32
+                || uuid::Uuid::parse_str(uuid).is_err()
+                || referenced_ids.contains(id.as_str())
+            {
+                return None;
+            }
+            let kind = rel.rel_type.rsplit('/').next()?;
+            if !matches!(kind, "header" | "footer") {
+                return None;
+            }
+            let part = resolve_word_rel_zip_path(rel)?;
+            let basename = part.strip_prefix("word/")?;
+            let stem = basename
+                .strip_prefix(&format!("binder-layout-{kind}-"))?
+                .strip_suffix(".xml")?;
+            if stem.contains('/')
+                || uuid::Uuid::parse_str(stem.split_once('-')?.1.split_once('-')?.1).is_err()
+            {
+                return None;
+            }
+            Some((id.as_str(), part))
+        })
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let mut retained_names = BTreeSet::new();
+    for (name, _, data) in entries
+        .iter()
+        .filter(|(name, _, _)| name.ends_with(".rels"))
+    {
+        let Ok(xml) = std::str::from_utf8(data) else {
+            return;
+        };
+        for rel in parse_rels_xml(xml).values() {
+            if name == DOCUMENT_RELS && candidates.contains_key(rel.id.as_str()) {
+                continue;
+            }
+            if rel
+                .target_mode
+                .as_deref()
+                .is_some_and(|mode| mode.eq_ignore_ascii_case("external"))
+            {
+                continue;
+            }
+            // Encoded targets may alias the generated part. Leave it intact when that cannot be resolved safely.
+            if rel.target.contains('%') {
+                return;
+            }
+            if let Some(basename) = rel
+                .target
+                .split(['/', '\\', '#', '?'])
+                .rfind(|s| s.to_ascii_lowercase().ends_with(".xml"))
+            {
+                retained_names.insert(basename.to_ascii_lowercase());
+            }
+        }
+    }
+    let removed: BTreeSet<_> = candidates
+        .values()
+        .filter(|part| {
+            part.rsplit('/')
+                .next()
+                .is_some_and(|name| !retained_names.contains(&name.to_ascii_lowercase()))
+        })
+        .map(String::as_str)
+        .collect();
+    let removed_sidecars: BTreeSet<_> = removed
+        .iter()
+        .filter_map(|part| {
+            part.strip_prefix("word/")
+                .map(|name| format!("word/_rels/{name}.rels"))
+        })
+        .collect();
+    entries.retain(|(name, _, _)| {
+        !removed.contains(name.as_str()) && !removed_sidecars.contains(name)
+    });
+    for (name, _, data) in entries {
+        if name != DOCUMENT_RELS && name != "[Content_Types].xml" {
+            continue;
+        }
+        let Ok(xml) = std::str::from_utf8(data) else {
+            continue;
+        };
+        if name == DOCUMENT_RELS {
+            *data = remove_package_xml_children(xml, |tag| {
+                xml_attr(tag, "Id").is_some_and(|id| candidates.contains_key(id.as_str()))
+            })
+            .into_bytes();
+        } else if name == "[Content_Types].xml" && !removed.is_empty() {
+            *data = remove_package_xml_children(xml, |tag| {
+                xml_attr(tag, "PartName")
+                    .is_some_and(|part| removed.contains(part.trim_start_matches('/')))
+            })
+            .into_bytes();
+        }
+    }
+}
+
 /**
  * @GOV
  * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-197
  * type: RB
  * chain: DOC-CONVERT
  * rules: BR-DOC-DATA-002
- * boundary: in=patchedDocxBytesAndOriginalAndRequestedSectionMetadata | out=sectionPatchedDocxBytesOrLayoutConflict | consumer=patch_docx_with_html_and_page_setup
+ * boundary: in=preparedDocxPackageEntriesAndEffectiveSectionMetadata | out=sectionPatchedPackageEntriesOrLayoutConflict | consumer=patch_docx_with_html_and_page_setup
  */
 pub(super) fn patch_layout(
-    bytes: &[u8],
+    entries: &mut Vec<super::archive::PackageEntry>,
     original: &DocumentLayoutMetadata,
     requested: &DocumentLayoutMetadata,
-) -> Result<Vec<u8>, crate::ipc::IpcError> {
-    use super::archive::read_package;
+) -> Result<(), crate::ipc::IpcError> {
     use super::convert_fail;
-    use super::sections::{
-        build_footer_xml, build_header_xml, build_or_update_sect_pr, patch_existing_page_object,
-        DefaultRefAction,
-    };
+    use super::sections::{build_footer_xml, build_header_xml, patch_existing_page_object};
     use super::xml::escape_xml_attr;
-    use std::io::{Cursor, Write};
-    use zip::{write::FileOptions, ZipWriter};
-    if requested.schema_version != 1
-        || requested.sections.is_empty()
-        || requested.sections.len() != original.sections.len()
-        || requested
-            .sections
-            .iter()
-            .zip(&original.sections)
-            .any(|(a, b)| {
-                a.id != b.id || a.start_index != b.start_index || a.end_index != b.end_index
-            })
-    {
-        return Err(convert_fail(
-            "DOC_LAYOUT_CONFLICT: 未知页面版本或分节边界不一致，已保留编辑内容并拒绝保存",
-        ));
-    }
-
-    let package = read_package(bytes)?;
-    let document = &package.base_document_xml;
+    let document = entries
+        .iter()
+        .find(|(name, _, _)| name == "word/document.xml")
+        .and_then(|(_, _, data)| std::str::from_utf8(data).ok())
+        .ok_or_else(|| convert_fail("DOC_LAYOUT_CONFLICT: 无法读取正文 XML"))?;
     let (_, elements, last, _) = split_document_body(document)?;
     let sections: Vec<&str> = elements
         .iter()
@@ -483,26 +845,19 @@ pub(super) fn patch_layout(
             "DOC_LAYOUT_CONFLICT: 分节边界已被编辑删除，不能自动合并页面设置",
         ));
     }
-    if requested.sections == original.sections
-        && requested.even_and_odd_headers == original.even_and_odd_headers
-    {
-        return Ok(bytes.to_vec());
-    }
     let mut replacements = Vec::new();
     let mut extra: BTreeMap<String, String> = BTreeMap::new();
     let mut new_rels = String::new();
     let mut new_types = String::new();
     let mut changed_parts: BTreeMap<String, String> = BTreeMap::new();
-    let original_rels = package
-        .zip_entries
+    let original_rels = entries
         .iter()
         .find(|(name, _, _)| name == "word/_rels/document.xml.rels")
         .and_then(|(_, _, bytes)| std::str::from_utf8(bytes).ok())
         .map(parse_rels_xml)
         .unwrap_or_default();
     if requested.even_and_odd_headers != original.even_and_odd_headers
-        && !package
-            .zip_entries
+        && !entries
             .iter()
             .any(|(name, _, _)| name == "word/settings.xml")
     {
@@ -517,87 +872,75 @@ pub(super) fn patch_layout(
         .zip(sections)
         .enumerate()
     {
-        let mut updated = if before.settings != after.settings {
-            build_or_update_sect_pr(
-                xml,
-                &after.settings.page_setup(),
-                after.title_page,
-                DefaultRefAction::KeepOriginal,
-                DefaultRefAction::KeepOriginal,
-            )
-        } else if xml.is_empty() {
-            "<w:sectPr/>".to_string()
+        let mut updated = if xml.is_empty() {
+            "<w:sectPr/>".into()
         } else {
-            xml.to_string()
+            xml.to_owned()
         };
-        if before.settings != after.settings {
-            if let Some(root) = direct_child_elements(xml).into_iter().next() {
-                let inner = root.inner_xml(xml);
-                for (tag, changed) in [
-                    (
-                        "w:pgMar",
-                        before.settings.margin_top_mm != after.settings.margin_top_mm
-                            || before.settings.margin_left_mm != after.settings.margin_left_mm
-                            || before.settings.margin_right_mm != after.settings.margin_right_mm
-                            || before.settings.margin_bottom_mm != after.settings.margin_bottom_mm,
-                    ),
-                    ("w:cols", before.settings.columns != after.settings.columns),
-                ] {
-                    if !changed {
-                        let raw = find_first_child(inner, tag)
-                            .map(|el| el.full_xml(inner))
-                            .unwrap_or("");
-                        updated = replace_child(&updated, tag, raw);
-                    }
+        let margins = [
+            (
+                "w:top",
+                before.settings.margin_top_mm,
+                after.settings.margin_top_mm,
+            ),
+            (
+                "w:right",
+                before.settings.margin_right_mm,
+                after.settings.margin_right_mm,
+            ),
+            (
+                "w:bottom",
+                before.settings.margin_bottom_mm,
+                after.settings.margin_bottom_mm,
+            ),
+            (
+                "w:left",
+                before.settings.margin_left_mm,
+                after.settings.margin_left_mm,
+            ),
+        ];
+        if margins.iter().any(|(_, a, b)| a != b) {
+            let mut changes: Vec<_> = margins
+                .into_iter()
+                .filter(|(key, a, b)| a != b || attr(xml, "w:pgMar", key).is_none())
+                .map(|(key, _, b)| (key, super::sections::mm_to_twips(b).to_string()))
+                .collect();
+            for (key, value) in [
+                ("w:header", after.header_distance),
+                ("w:footer", after.footer_distance),
+                ("w:gutter", 0),
+            ] {
+                if attr(xml, "w:pgMar", key).is_none() {
+                    changes.push((key, value.to_string()));
                 }
             }
+            updated = patch_section_attributes(&updated, "w:pgMar", &changes, false)?;
         }
-        // Preserve custom dimensions when only margins/other section properties changed.
-        let (w, h) = if after.settings.paper_size == before.settings.paper_size
-            && after.settings.orientation == before.settings.orientation
-        {
-            (after.page_width, after.page_height)
-        } else {
-            match after.settings.paper_size.as_str() {
-                "Letter" => (12240, 15840),
-                "Legal" => (12240, 20160),
-                "A3" => (16838, 23811),
-                "A5" => (8391, 11906),
-                _ => (11906, 16838),
-            }
-        };
-        let (w, h) = if after.settings.orientation == "landscape" && w < h {
-            (h, w)
-        } else if after.settings.orientation == "portrait" && w > h {
-            (h, w)
-        } else {
-            (w, h)
-        };
+        if before.settings.columns != after.settings.columns {
+            updated = patch_section_attributes(
+                &updated,
+                "w:cols",
+                &[
+                    ("w:num", after.settings.columns.clamp(1, 4).to_string()),
+                    ("w:equalWidth", "1".into()),
+                ],
+                true,
+            )?;
+        }
         if before.page_width != after.page_width
             || before.page_height != after.page_height
-            || before.settings.paper_size != after.settings.paper_size
             || before.settings.orientation != after.settings.orientation
         {
-            updated = replace_child(
+            updated = patch_section_attributes(
                 &updated,
                 "w:pgSz",
-                &format!(
-                    r#"<w:pgSz w:w="{w}" w:h="{h}" w:orient="{}"/>"#,
-                    escape_xml_attr(&after.settings.orientation)
-                ),
-            );
-        } else if before.settings != after.settings {
-            let raw = direct_child_elements(xml)
-                .first()
-                .map(|root| root.inner_xml(xml))
-                .unwrap_or("");
-            updated = replace_child(
-                &updated,
-                "w:pgSz",
-                find_first_child(raw, "w:pgSz")
-                    .map(|el| el.full_xml(raw))
-                    .unwrap_or(""),
-            );
+                &[
+                    ("w:w", after.page_width.to_string()),
+                    ("w:h", after.page_height.to_string()),
+                    ("w:orient", after.settings.orientation.clone()),
+                ],
+                false,
+            )?;
         }
         if before.start_type != after.start_type {
             updated = replace_child(
@@ -718,10 +1061,8 @@ pub(super) fn patch_layout(
                 let cache_key = format!("{kind}:{a:?}:{b:?}");
                 let mut source_xml = None;
                 if let Some(content) = a {
-                    if let Some((_, _, bytes)) = package
-                        .zip_entries
-                        .iter()
-                        .find(|(name, _, _)| name == &content.part)
+                    if let Some((_, _, bytes)) =
+                        entries.iter().find(|(name, _, _)| name == &content.part)
                     {
                         let raw = std::str::from_utf8(bytes).map_err(|_| {
                             convert_fail(
@@ -773,10 +1114,8 @@ pub(super) fn patch_layout(
                             )
                         })?;
                         let source_relationships = format!("{parent}/_rels/{name}.rels");
-                        if let Some((_, _, relationships)) = package
-                            .zip_entries
-                            .iter()
-                            .find(|(n, _, _)| n == &source_relationships)
+                        if let Some((_, _, relationships)) =
+                            entries.iter().find(|(n, _, _)| n == &source_relationships)
                         {
                             if parent != "word" {
                                 return Err(convert_fail("DOC_LAYOUT_PAGE_OBJECT_PROTECTED: 不支持移动依赖关系跨目录的页眉页脚"));
@@ -817,7 +1156,7 @@ pub(super) fn patch_layout(
         }
         replacements.push((xml.to_string(), updated));
     }
-    let mut new_document = document.clone();
+    let mut new_document = document.to_owned();
     // Replace from document order, retaining every other byte and unknown property.
     let mut search = 0;
     for (old, new) in replacements {
@@ -833,36 +1172,36 @@ pub(super) fn patch_layout(
             return Err(convert_fail("DOC_LAYOUT_CONFLICT: 找不到来源节属性"));
         }
     }
-    let mut out = Cursor::new(Vec::new());
-    {
-        let mut writer = ZipWriter::new(&mut out);
-        let mut has_rels = false;
-        for (name, compression, data) in package.zip_entries {
-            let mut data = data;
-            if name == "word/document.xml" {
-                data = new_document.as_bytes().to_vec()
+    let mut has_rels = false;
+    let mut document_bytes = Some(new_document.into_bytes());
+    let xml_part = |data: &mut Vec<u8>| {
+        String::from_utf8(std::mem::take(data)).map_err(|e| convert_fail(e.to_string()))
+    };
+    for (name, _, data) in entries.iter_mut() {
+        match name.as_str() {
+            "word/document.xml" => {
+                *data = document_bytes
+                    .take()
+                    .ok_or_else(|| convert_fail("DOC_LAYOUT_CONFLICT: 正文部件重复"))?;
             }
-            if name == "word/_rels/document.xml.rels" {
+            "word/_rels/document.xml.rels" => {
                 has_rels = true;
                 if !new_rels.is_empty() {
-                    data = String::from_utf8(data)
-                        .map_err(|e| convert_fail(e.to_string()))?
+                    *data = xml_part(data)?
                         .replace("</Relationships>", &format!("{new_rels}</Relationships>"))
-                        .into_bytes()
+                        .into_bytes();
                 }
             }
-            if name == "[Content_Types].xml" && !new_types.is_empty() {
-                data = String::from_utf8(data)
-                    .map_err(|e| convert_fail(e.to_string()))?
+            "[Content_Types].xml" if !new_types.is_empty() => {
+                *data = xml_part(data)?
                     .replace("</Types>", &format!("{new_types}</Types>"))
-                    .into_bytes()
+                    .into_bytes();
             }
-            if name == "word/settings.xml"
-                && requested.even_and_odd_headers != original.even_and_odd_headers
+            "word/settings.xml"
+                if requested.even_and_odd_headers != original.even_and_odd_headers =>
             {
-                let raw = String::from_utf8(data).map_err(|e| convert_fail(e.to_string()))?;
-                data = replace_child(
-                    &raw,
+                *data = replace_child(
+                    &xml_part(data)?,
                     "w:evenAndOddHeaders",
                     if requested.even_and_odd_headers {
                         "<w:evenAndOddHeaders/>"
@@ -870,30 +1209,21 @@ pub(super) fn patch_layout(
                         ""
                     },
                 )
-                .into_bytes()
+                .into_bytes();
             }
-            writer
-                .start_file(name, FileOptions::default().compression_method(compression))
-                .map_err(|e| convert_fail(e.to_string()))?;
-            writer
-                .write_all(&data)
-                .map_err(|e| convert_fail(e.to_string()))?;
+            _ => {}
         }
-        if !new_rels.is_empty() && !has_rels {
-            extra.insert("word/_rels/document.xml.rels".into(),format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{new_rels}</Relationships>"#));
-        }
-        for (name, data) in extra {
-            writer
-                .start_file(
-                    name,
-                    FileOptions::default().compression_method(zip::CompressionMethod::Deflated),
-                )
-                .map_err(|e| convert_fail(e.to_string()))?;
-            writer
-                .write_all(data.as_bytes())
-                .map_err(|e| convert_fail(e.to_string()))?;
-        }
-        writer.finish().map_err(|e| convert_fail(e.to_string()))?;
     }
-    Ok(out.into_inner())
+    if !new_rels.is_empty() && !has_rels {
+        extra.insert("word/_rels/document.xml.rels".into(), format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{new_rels}</Relationships>"#
+        ));
+    }
+    entries.extend(
+        extra
+            .into_iter()
+            .map(|(name, data)| (name, zip::CompressionMethod::Deflated, data.into_bytes())),
+    );
+    remove_retired_page_objects(entries);
+    Ok(())
 }

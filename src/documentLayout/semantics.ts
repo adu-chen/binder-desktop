@@ -52,6 +52,7 @@ export interface LayoutSection {
   pageWidth: number;
   pageHeight: number;
   columnGap?: number | null;
+  columnWidths?: number[] | null;
   headerDistance: number;
   footerDistance: number;
   titlePage: boolean;
@@ -158,8 +159,8 @@ export function projectPageSetup(
 }
 /**
  * @GOV
- * codes: BR-DOC-DATA-002-DATA-ED-ED-EDIT-030
- * type: DATA
+ * codes: BR-DOC-DATA-002-RB-ED-ED-EDIT-030
+ * type: RB
  * chain: ED-EDIT
  * rules: BR-DOC-DATA-002
  * boundary: in=sessionPageSetupSectionIdAndSettingsPatch | out=versionedSectionSettings | does_not=write_document_or_change_block_ids
@@ -226,6 +227,8 @@ export function updateSectionSettings(
           pageWidth: width,
           pageHeight: height,
           settings: sectionSettings({ ...s.settings, ...patch }),
+          columnWidths: patch.columns !== undefined && patch.columns !== s.settings.columns
+            ? null : s.columnWidths,
           titlePage: patch.titlePage ?? s.titlePage,
           pageNumberStart: patch.pageNumberStart !== undefined ? patch.pageNumberStart : s.pageNumberStart,
           pageNumberFormat: patch.pageNumberFormat ?? s.pageNumberFormat,

@@ -17,7 +17,7 @@ fn twips_to_mm_round1(twips: u32) -> f64 {
     ((twips as f64 * 25.4 / 1440.0) * 10.0).round() / 10.0
 }
 
-fn mm_to_twips(mm: f64) -> u32 {
+pub(super) fn mm_to_twips(mm: f64) -> u32 {
     (mm.clamp(0.0, 200.0) * 1440.0 / 25.4).round() as u32
 }
 
@@ -31,6 +31,8 @@ fn classify_paper_size(w_twips: u32, h_twips: u32) -> &'static str {
         "Legal"
     } else if near(short, long, 16838, 23811) {
         "A3"
+    } else if near(short, long, 8391, 11906) {
+        "A5"
     } else {
         "A4"
     }
@@ -41,6 +43,7 @@ pub(super) fn paper_size_portrait_twips(paper: &str) -> (u32, u32) {
         "Letter" => (12240, 15840),
         "Legal" => (12240, 20160),
         "A3" => (16838, 23811),
+        "A5" => (8391, 11906),
         _ => (11906, 16838),
     }
 }
@@ -719,13 +722,6 @@ pub(super) fn sync_settings_display_background_shape(
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(super) enum DefaultRefAction<'a> {
-    KeepOriginal,
-    RemoveDefault,
-    SetDefault(&'a str),
-}
-
 /**
  * @GOV
  * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-018
@@ -838,150 +834,4 @@ pub(super) fn apply_page_color_to_body_prefix(
         }
     }
     prefix
-}
-
-/**
- * @GOV
- * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-017
- * type: RB
- * chain: DOC-CONVERT
- * rules: BR-DOC-DATA-002
- * boundary: in=originalSectPrPageSetupAndDefaultReferenceActions | out=sectPrXml | consumer=patch_docx_with_html_and_page_setup
- */
-pub(super) fn build_or_update_sect_pr(
-    orig_sect_pr: &str,
-    ps: &PageSetupMeta,
-    has_cover_page: bool,
-    header_action: DefaultRefAction<'_>,
-    footer_action: DefaultRefAction<'_>,
-) -> String {
-    let (mut w, mut h) = paper_size_portrait_twips(&ps.paper_size);
-    let orient_attr = if ps.orientation.eq_ignore_ascii_case("landscape") {
-        std::mem::swap(&mut w, &mut h);
-        r#" w:orient="landscape""#
-    } else {
-        ""
-    };
-    let top = mm_to_twips(ps.margin_top_mm);
-    let right = mm_to_twips(ps.margin_right_mm);
-    let bottom = mm_to_twips(ps.margin_bottom_mm);
-    let left = mm_to_twips(ps.margin_left_mm);
-    let cols = ps.columns.clamp(1, 4);
-
-    // 按 ECMA-376 Part 1 §17.6.17 CT_SectPr 严格顺序收集子节点
-    let mut header_refs = String::new();
-    let mut footer_refs = String::new();
-    let mut has_non_default_ref = false;
-    let mut notes_pr = String::new();
-    let mut sect_type = String::new();
-    let mut mid_pg = String::new();
-    let mut post_cols = String::new();
-    let mut had_orig_title_pg = false;
-    let mut after_title_pg = String::new();
-    let mut pgmar_header = "720".to_string();
-    let mut pgmar_footer = "720".to_string();
-    let mut pgmar_gutter = "0".to_string();
-    let mut cols_space = "425".to_string();
-
-    if let Some(sect_el) = direct_child_elements(orig_sect_pr).into_iter().next() {
-        let s_inner = sect_el.inner_xml(orig_sect_pr);
-        for child in direct_child_elements(s_inner) {
-            let open = child.open_tag(s_inner);
-            match child.name.as_str() {
-                "w:headerReference" => {
-                    let is_default =
-                        xml_attr(open, "w:type").is_none_or(|t| t.eq_ignore_ascii_case("default"));
-                    if !is_default {
-                        has_non_default_ref = true;
-                        header_refs.push_str(child.full_xml(s_inner));
-                    } else if matches!(header_action, DefaultRefAction::KeepOriginal) {
-                        header_refs.push_str(child.full_xml(s_inner));
-                    }
-                }
-                "w:footerReference" => {
-                    let is_default =
-                        xml_attr(open, "w:type").is_none_or(|t| t.eq_ignore_ascii_case("default"));
-                    if !is_default {
-                        has_non_default_ref = true;
-                        footer_refs.push_str(child.full_xml(s_inner));
-                    } else if matches!(footer_action, DefaultRefAction::KeepOriginal) {
-                        footer_refs.push_str(child.full_xml(s_inner));
-                    }
-                }
-                "w:footnotePr" | "w:endnotePr" => notes_pr.push_str(child.full_xml(s_inner)),
-                "w:type" => sect_type.push_str(child.full_xml(s_inner)),
-                "w:pgSz" => {}
-                "w:pgMar" => {
-                    if let Some(v) = xml_attr(open, "w:header") {
-                        pgmar_header = v;
-                    }
-                    if let Some(v) = xml_attr(open, "w:footer") {
-                        pgmar_footer = v;
-                    }
-                    if let Some(v) = xml_attr(open, "w:gutter") {
-                        pgmar_gutter = v;
-                    }
-                }
-                "w:paperSrc" | "w:pgBorders" | "w:lnNumType" | "w:pgNumType" => {
-                    mid_pg.push_str(child.full_xml(s_inner));
-                }
-                "w:cols" => {
-                    if let Some(v) = xml_attr(open, "w:space") {
-                        cols_space = v;
-                    }
-                }
-                "w:formProt" | "w:vAlign" | "w:noEndnote" => {
-                    post_cols.push_str(child.full_xml(s_inner));
-                }
-                "w:titlePg" => {
-                    had_orig_title_pg = true;
-                }
-                _ => after_title_pg.push_str(child.full_xml(s_inner)),
-            }
-        }
-    }
-
-    if let DefaultRefAction::SetDefault(rid) = header_action {
-        header_refs.push_str(&format!(
-            r#"<w:headerReference w:type="default" r:id="{}"/>"#,
-            escape_xml_attr(rid)
-        ));
-    }
-    if let DefaultRefAction::SetDefault(rid) = footer_action {
-        footer_refs.push_str(&format!(
-            r#"<w:footerReference w:type="default" r:id="{}"/>"#,
-            escape_xml_attr(rid)
-        ));
-    }
-
-    let mut parts = String::new();
-    parts.push_str(&header_refs);
-    parts.push_str(&footer_refs);
-    parts.push_str(&notes_pr);
-    parts.push_str(&sect_type);
-    parts.push_str(&format!(r#"<w:pgSz w:w="{w}" w:h="{h}"{orient_attr}/>"#));
-    parts.push_str(&format!(
-        r#"<w:pgMar w:top="{top}" w:right="{right}" w:bottom="{bottom}" w:left="{left}" w:header="{}" w:footer="{}" w:gutter="{}"/>"#,
-        escape_xml_attr(&pgmar_header),
-        escape_xml_attr(&pgmar_footer),
-        escape_xml_attr(&pgmar_gutter),
-    ));
-    parts.push_str(&mid_pg);
-    if cols > 1 {
-        parts.push_str(&format!(
-            r#"<w:cols w:num="{cols}" w:space="{}"/>"#,
-            escape_xml_attr(&cols_space)
-        ));
-    } else {
-        parts.push_str(&format!(
-            r#"<w:cols w:space="{}"/>"#,
-            escape_xml_attr(&cols_space)
-        ));
-    }
-    parts.push_str(&post_cols);
-    if has_cover_page || (had_orig_title_pg && has_non_default_ref) {
-        parts.push_str("<w:titlePg/>");
-    }
-    parts.push_str(&after_title_pg);
-    format!("<w:sectPr>{parts}</w:sectPr>")
 }
