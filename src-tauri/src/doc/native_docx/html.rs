@@ -2,7 +2,7 @@
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
 use super::read_runs::find_descendant_tag;
-use super::sdt::TocEntryItem;
+use super::toc::TocEntryItem;
 use super::styles::ListKind;
 use super::units::{css_font_size_to_half_pt, css_length_to_emu, normalize_hex_color};
 use super::xml::{
@@ -943,6 +943,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                                 list.push(TocEntryItem {
                                     level: lvl,
                                     text: t,
+                                    ..TocEntryItem::default()
                                 });
                             }
                             list

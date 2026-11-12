@@ -21,6 +21,7 @@ mod read_paragraphs;
 mod read_runs;
 mod read_tables;
 mod sdt;
+mod toc;
 mod sections;
 mod styles;
 mod units;

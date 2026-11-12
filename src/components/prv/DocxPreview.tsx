@@ -157,7 +157,7 @@ function clonePageFragment(source: HTMLElement, from: number, to: number): {el: 
   return {el:(clone(source)??source.cloneNode(false)) as HTMLElement,shift:firstOriginal!==undefined&&firstKept!==undefined?firstKept-firstOriginal:0};
 }
 
-function FrozenPageBody({frame,sourceBlocks,doc}:{frame:PageFrame;sourceBlocks:ComputedLayout["sourceBlocks"];doc:DocxPreviewDocument}) {
+function FrozenPageBody({frame,sourceBlocks,doc,tocPageLabels}:{frame:PageFrame;sourceBlocks:ComputedLayout["sourceBlocks"];doc:DocxPreviewDocument;tocPageLabels:ReadonlyMap<number,string>}) {
   const ref=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
     const root=ref.current;if(!root)return;root.replaceChildren();
@@ -181,12 +181,17 @@ function FrozenPageBody({frame,sourceBlocks,doc}:{frame:PageFrame;sourceBlocks:C
           const wrapper=document.createElement("div");
           const fragment=clonePageFragment(source.el,Math.max(0,column.start-source.top),Math.min(source.height,column.end-source.top));
           Object.assign(wrapper.style,{position:"absolute",left:"0",top:`${source.top-column.start+fragment.shift+(repeated?.height??0)}px`,width:`${colW}px`});
+          for (const entry of fragment.el.querySelectorAll<HTMLElement>("[data-docx-toc-target]")) {
+            const label = tocPageLabels.get(Number(entry.dataset.docxTocTarget));
+            const page = entry.querySelector<HTMLElement>(".docx-toc-page");
+            if (label && page) page.textContent = label;
+          }
           wrapper.appendChild(fragment.el);clip.appendChild(wrapper);
         }
         root.appendChild(clip);
       });
     }
-  },[frame,sourceBlocks,doc]);
+  },[frame,sourceBlocks,doc,tocPageLabels]);
   return <div ref={ref} className="docx-fixed-page-body" style={{position:"absolute",left:frame.left,top:frame.top,width:frame.width-frame.left-frame.right,height:frame.height-frame.top-frame.bottom}}/>;
 }
 
@@ -889,6 +894,7 @@ function DocxBlockView({
   fullBlockIndex,
   doc,
   dataIdx,
+  tocTarget,
 }: {
   block: Block;
   prevBlock?: Block;
@@ -896,6 +902,7 @@ function DocxBlockView({
   fullBlockIndex: number;
   doc: DocxPreviewDocument;
   dataIdx?: number;
+  tocTarget?: number;
 }) {
   if (block.type === "table" && block.table) {
     return <DocxTableView block={block} table={block.table} doc={doc} dataIdx={dataIdx} />;
@@ -975,8 +982,10 @@ function DocxBlockView({
       }
       if (fd.kind === "tocLine") {
         const levelIndent = ((fd.level ?? 1) - 1) * 18;
+        const Row = tocTarget === undefined ? "div" : "button";
         return (
-          <div
+          <Row
+            {...(tocTarget === undefined ? {} : { type: "button", "data-docx-toc-target": tocTarget })}
             data-idx={dataIdx}
             className="docx-toc-line"
             style={{
@@ -989,18 +998,10 @@ function DocxBlockView({
               margin: "2px 0",
             }}
           >
-            {fd.num && <span style={{ marginRight: 6 }}>{fd.num}</span>}
-            <span>{fd.left}</span>
-            <span
-              style={{
-                flex: 1,
-                borderBottom: "1px dotted #9ca3af",
-                margin: "0 8px",
-                minWidth: 16,
-              }}
-            />
-            <span style={{ fontVariantNumeric: "tabular-nums" }}>{fd.right}</span>
-          </div>
+            <span className="docx-toc-text">{fd.num ? `${fd.num} ` : ""}{fd.left}</span>
+            <span className="ed-toc-leader" aria-hidden="true">{" "}</span>
+            <span className="ed-toc-page docx-toc-page">{fd.right || " "}</span>
+          </Row>
         );
       }
       return (
@@ -1335,6 +1336,38 @@ export function DocxPreview({
     return map;
   }, [doc]);
 
+  const tocTargets = useMemo(() => {
+    const headings = renderedBlocks.filter((block) => block.type === "heading");
+    const targets = new Map<Block, number>();
+    const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+    for (const block of renderedBlocks) {
+      const field = block.fieldDisplay;
+      if (field?.kind !== "tocLine") continue;
+      const text = normalize([field.num, field.left].filter(Boolean).join(" "));
+      const matches = headings.filter((heading) => {
+        if (field.anchor) return [...heading.hiddenBookmarks ?? [], ...heading.bookmarks ?? []].includes(field.anchor);
+        return heading.level === (field.level ?? 1)
+          && normalize((heading.runs ?? []).filter((run) => !run.vanish).map((run) => run.text ?? "").join("")) === text;
+      });
+      if (matches.length === 1) {
+        const heading = matches[0];
+        targets.set(block, heading.docxIndex ?? renderedBlocks.indexOf(heading));
+      }
+    }
+    return targets;
+  }, [renderedBlocks]);
+
+  const tocPageLabels = useMemo(() => {
+    const labels = new Map<number, string>();
+    for (const target of new Set(tocTargets.values())) {
+      const source = layout.sourceBlocks.find((block) => Number(block.el.dataset.idx) === target);
+      const page = source && layout.frames.find((frame) =>
+        source.top >= frame.slice.start - 0.01 && source.top < frame.slice.end - 0.01);
+      if (page) labels.set(target, page.displayNumber);
+    }
+    return labels;
+  }, [tocTargets, layout]);
+
   // 在未缩放（100%）隐藏测量流上执行 measureBlocks + sliceWithLineSplit，计算行级/表格行级精确分页
   useLayoutEffect(() => {
     const flowEl = measureFlowRef.current;
@@ -1484,13 +1517,20 @@ export function DocxPreview({
           const section=doc.metadata.sections.find(s=>sourceIndex>=s.startIndex&&(s.endIndex===null||sourceIndex<=s.endIndex))??doc.metadata.sections[0];
           const { width } = sectionColumnGeometry(section);
           return <div key={`measure-${index}`} data-idx={sourceIndex} style={{width,display:"flow-root"}}>
-            <DocxBlockView block={block} prevBlock={renderedBlocks[index-1]} nextBlock={renderedBlocks[index+1]} fullBlockIndex={blockToFullIndex.get(block)??index} doc={doc}/>
+            <DocxBlockView block={block} prevBlock={renderedBlocks[index-1]} nextBlock={renderedBlocks[index+1]} fullBlockIndex={blockToFullIndex.get(block)??index} doc={doc} tocTarget={tocTargets.get(block)}/>
           </div>;
         })}
       </div>
 
       {/* Fixed pages consume the measured fragments; zoom never reflows their text. */}
-      <div ref={canvasRef} className="docx-preview-canvas" onScroll={handleCanvasScroll}>
+      <div ref={canvasRef} className="docx-preview-canvas" onScroll={handleCanvasScroll} onClick={(event) => {
+        if (!(event.target instanceof Element)) return;
+        const entry = event.target.closest<HTMLElement>("[data-docx-toc-target]");
+        const target = entry?.dataset.docxTocTarget;
+        if (target === undefined) return;
+        paperRef.current?.querySelector<HTMLElement>(`[data-idx="${target}"]`)
+          ?.scrollIntoView({ block: "start", behavior: "smooth" });
+      }}>
         <div className="docx-paper-zoom-host" style={{width:Math.max(pageBox.width,...layout.frames.map(f=>f.width))*zoom,height:layout.frames.reduce((sum,f)=>sum+f.height+22,0)*zoom}}>
           <article ref={paperRef} data-testid="docx-paper-sheet" style={{transform:`scale(${zoom>0?zoom:1})`,transformOrigin:"top left",width:Math.max(pageBox.width,...layout.frames.map(f=>f.width))}}>
             {layout.frames.map((frame,index)=>{
@@ -1500,7 +1540,7 @@ export function DocxPreview({
               <section className="docx-paper-sheet-flow" data-layout-page={index+1} style={{position:"relative",marginLeft:"auto",marginRight:"auto",width:frame.width,height:frame.height,overflow:"hidden",backgroundColor:doc.pageColor?`#${doc.pageColor}`:"#fff"}}>
                 <div style={{position:"absolute",left:frame.left,top:twipsToPx(doc.metadata.sections[frame.section].headerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="header" doc={doc} totalPages={layout.totalPages}/></div>
                 {watermark&&<div className="docx-watermark" aria-hidden="true">{watermark}</div>}
-                <FrozenPageBody frame={frame} sourceBlocks={layout.sourceBlocks} doc={doc}/>
+                <FrozenPageBody frame={frame} sourceBlocks={layout.sourceBlocks} doc={doc} tocPageLabels={tocPageLabels}/>
                 <div style={{position:"absolute",left:frame.left,bottom:twipsToPx(doc.metadata.sections[frame.section].footerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="footer" doc={doc} totalPages={layout.totalPages}/></div>
               </section>
             </Fragment>;})}

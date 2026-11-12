@@ -339,7 +339,7 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     const levelSelect = element.querySelector(".ed-toc-level-select") as HTMLSelectElement;
     levelSelect.value = "1";
     levelSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(extractTocEntries(editor.state.doc, 1)).toEqual([{ level: 1, text: "第一章 实测标题" }]);
+    expect(extractTocEntries(editor.state.doc, 1)).toMatchObject([{ level: 1, text: "第一章 实测标题" }]);
 
     // 分页符 HR 与表格 <colgroup><col> 列宽映射
     const htmlAfterOpen = editor.getHTML();
@@ -423,6 +423,27 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     expect(CoverPage.name).toBe("coverPage");
     expect(TocBlock.name).toBe("tocBlock");
     expect(MathNode.name).toBe("math");
+    editor.chain().setMeta("allowProtectedMutation", true).setContent(
+      '<h1 data-block-id="b_same_1">同名标题</h1><h1 data-block-id="b_same_2">同名标题</h1><h4>超出目录层级</h4>',
+    ).run();
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    editor.commands.insertTocBlock();
+    const links = element.querySelectorAll<HTMLButtonElement>(".ed-toc-link");
+    expect(links).toHaveLength(2);
+    expect(links[0].textContent).toBe(links[1].textContent);
+    links[1].click();
+    expect(editor.state.selection.$from.parent.attrs.blockId).toBe("b_same_2");
+    expect(editor.getHTML()).not.toContain('&quot;text&quot;:&quot;超出目录层级&quot;');
+    const name = element.querySelector<HTMLInputElement>(".ed-toc-title-input")!;
+    name.value = "手动编辑名称";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(element.querySelector(".ed-toc-title")?.textContent).toBe("手动编辑名称");
+    Array.from(element.querySelectorAll<HTMLButtonElement>(".ed-toc-actions button"))
+      .find((button) => button.textContent === "转为手动目录")!.click();
+    expect(element.querySelector(".ed-toc")).toBeNull();
+    expect(Array.from(element.querySelectorAll("p")).some((p) => p.textContent === "手动编辑名称")).toBe(true);
+    editor.commands.undo();
+    expect(element.querySelector(".ed-toc-title")?.textContent).toBe("手动编辑名称");
     expect(promptSpy).not.toHaveBeenCalled();
 
     promptSpy.mockRestore();

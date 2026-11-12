@@ -36,7 +36,7 @@ fn classify_paper_size(w_twips: u32, h_twips: u32) -> &'static str {
     }
 }
 
-fn paper_size_portrait_twips(paper: &str) -> (u32, u32) {
+pub(super) fn paper_size_portrait_twips(paper: &str) -> (u32, u32) {
     match paper {
         "Letter" => (12240, 15840),
         "Legal" => (12240, 20160),

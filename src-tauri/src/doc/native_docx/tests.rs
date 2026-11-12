@@ -595,6 +595,97 @@ fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
         .style_report
         .required_pending
         .contains(&"toc".to_string()));
+    let heading_ids: Vec<_> = super::html::parse_html_to_top_blocks(&reopened.html)
+        .into_iter()
+        .filter_map(|block| match block.content {
+            super::html::NormalizedBlockContent::Paragraph(p) if p.heading_level.is_some() => {
+                block.block_id
+            }
+            _ => None,
+        })
+        .collect();
+    let updated_entries = format!(
+        r#"[{{"level":1,"text":"第一章 架构总览","anchor":"_TocBAuditOne","page":"iii","targetBlockId":"{}"}},{{"level":2,"text":"1.1 数据流","anchor":"_TocBAuditTwo","page":"iv","targetBlockId":"{}"}}]"#,
+        heading_ids[0], heading_ids[1]
+    );
+    let mut update_html = reopened.html.clone();
+    let start =
+        update_html.find(r#"data-entries-json=""#).unwrap() + r#"data-entries-json=""#.len();
+    let end = start + update_html[start..].find('"').unwrap();
+    update_html.replace_range(start..end, &super::xml::escape_html_attr(&updated_entries));
+    let update_docx = patch_docx_with_html_and_page_setup(
+        &docx,
+        &update_html,
+        None,
+        reopened.page_setup.as_ref(),
+    )
+    .unwrap();
+    let update_xml = read_zip_entry(&update_docx, "word/document.xml");
+    assert!(update_xml.contains(r#"w:name="_TocBAuditOne""#));
+    assert!(update_xml.contains(r#"w:anchor="_TocBAuditTwo""#));
+    assert!(update_xml.contains(r#"PAGEREF _TocBAuditTwo \h"#));
+    let toc_file = dir.join("linked-toc.docx");
+    std::fs::write(&toc_file, &update_docx).unwrap();
+    let linked = docx_to_edit_html(&toc_file, &dir.join("linked")).unwrap();
+    assert!(linked.html.contains("&quot;page&quot;:&quot;iv&quot;"));
+    assert!(linked.html.contains("data-docx-toc-bookmarks"));
+    assert_eq!(
+        patch_docx_with_html_and_page_setup(
+            &update_docx,
+            &linked.html,
+            None,
+            linked.page_setup.as_ref()
+        )
+        .unwrap(),
+        update_docx
+    );
+
+    let renamed = linked.html.replacen(
+        r#"data-toc-title="文档目录""#,
+        r#"data-toc-title="索引""#,
+        1,
+    );
+    let renamed_docx = patch_docx_with_html_and_page_setup(
+        &update_docx,
+        &renamed,
+        None,
+        linked.page_setup.as_ref(),
+    )
+    .unwrap();
+    assert_eq!(
+        read_zip_entry(&renamed_docx, "word/document.xml"),
+        update_xml.replacen("文档目录", "索引", 1)
+    );
+
+    let root = super::xml::direct_child_elements(&update_xml)
+        .into_iter()
+        .next()
+        .unwrap();
+    let document = root.inner_xml(&update_xml);
+    let body = super::xml::find_first_child(document, "w:body")
+        .unwrap()
+        .inner_xml(document);
+    let raw_toc = super::xml::direct_child_elements(body)
+        .into_iter()
+        .filter(|element| element.name == "w:sdt")
+        .nth(1)
+        .unwrap()
+        .full_xml(body);
+    let custom = raw_toc.replace(r#"\h \z \u"#, r#"\h \z \u \t "Caption,1""#);
+    assert!(super::toc::try_render_toc_sdt(1, &custom)
+        .unwrap()
+        .contains(r#"data-toc-refreshable="0""#));
+    assert_eq!(
+        super::toc::patch_toc_sdt(&custom, "索引", 3, &[], false, true, 8640)
+            .unwrap_err()
+            .code,
+        "DOCX_TOC_UNSUPPORTED"
+    );
+    assert_eq!(
+        super::toc::patch_toc_sdt(&custom, "索引", 3, &[], true, false, 8640).unwrap(),
+        custom.replace("文档目录", "索引")
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -290,6 +290,18 @@ const EMPTY_PLAN: PageBreakPlan = { breaks: [], lastFill: 0 };
 
 export const paginationKey = new PluginKey<PaginationState>("pagination");
 
+/** Printed page label for a position in the current committed layout. */
+export function pageNumberAtPosition(state: EditorState, pos: number): string | undefined {
+  const pagination = paginationKey.getState(state);
+  if (!pagination?.enabled || pagination.error || pagination.settledRevision !== pagination.measureRevision) return undefined;
+  let page = 0;
+  for (const boundary of pagination.plan.breaks) {
+    if (boundary.pos > pos) break;
+    page += 1;
+  }
+  return pagination.plan.pages?.[page]?.displayNumber ?? String(page + 1);
+}
+
 /** Editor 生命周期只消费 settled 信号，不读取分页插件内部状态。 */
 export function isPaginationSettledTransaction(transaction: Transaction): boolean {
   return (transaction.getMeta(paginationKey) as PaginationMeta | undefined)?.settled === true;

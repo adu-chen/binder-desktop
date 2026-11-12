@@ -550,6 +550,7 @@ export async function saveDocxDocument(
   html: string,
   override = false,
   onRebase?: (blocks: ReadonlyMap<string, string>) => string | undefined,
+  writeHtml = html,
 ): Promise<SaveOutcome> {
   const { openPath, baseline, sessions } = edStore.getSnapshot();
   if (!openPath) return { ok: false, message: "无打开的文档" };
@@ -559,7 +560,7 @@ export async function saveDocxDocument(
   try {
     await acceptAppliedPendingDiffsForSave(path, html);
     const version = sessions[path]?.sessionVersion;
-    const restored = restoreMediaSrc(htmlWithSavedSourceAnchors(html,pageSetup?.layout));
+    const restored = restoreMediaSrc(htmlWithSavedSourceAnchors(writeHtml,pageSetup?.layout));
     const saved = await saveDocxFromEdit(path, restored, baseline, override, pageSetup);
     const current=edStore.getSnapshot().sessions[path];
     const unchanged=current?.sessionVersion===version;

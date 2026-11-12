@@ -1,3 +1,4 @@
+import { awaitTocPagination, serializeTocPages } from "./extensions/TocBlock";
 import { setProtectedDocxPresentations } from "./extensions/ProtectedDocxObject";
 import { loadDocxForPreview } from "../prv/docxEngineBridge";
 import { renderProtectedDocxObject } from "../prv/DocxPreview";
@@ -1760,6 +1761,14 @@ export function Editor() {
     }
     const saveSerialized = async (override = false) => {
       if (editFormat === "html") {
+        const pendingPages = awaitTocPagination(editor);
+        if (pendingPages) {
+          await pendingPages;
+          if (editor.isDestroyed || edStore.getSnapshot().openPath !== openPath
+            || !isActiveEditorBoundTo(openPath, loadSeq, editFormat, contentFormat)) {
+            return { ok: false as const, message: "目录分页期间已切换文档，请重新保存" };
+          }
+        }
         const saving = editor.storage.protectedDocxObject.savingRevisions;
         const revisionBlocks = new Set<string>();
         editor.state.doc.forEach((block) => {
@@ -1773,7 +1782,8 @@ export function Editor() {
         }
         revisionBlocks.forEach((id) => saving.add(id));
         try {
-          return await saveDocxDocument(serialize(editor, "html", "html", openPath), override, (blocks) => {
+          const html = serialize(editor, "html", "html", openPath);
+          return await saveDocxDocument(html, override, (blocks) => {
             if (editor.isDestroyed || edStore.getSnapshot().openPath !== openPath || lastPathRef.current !== openPath) return;
             const tr = editor.state.tr;
             const extensions = buildEditorExtensions();
@@ -1788,7 +1798,7 @@ export function Editor() {
                 .setMeta("addToHistory", false).setMeta("preventUpdate", true));
               return editor.getHTML();
             }
-          });
+          }, serializeTocPages(editor, html));
         } finally {
           revisionBlocks.forEach((id) => saving.delete(id));
         }

@@ -132,6 +132,15 @@ export const BlockIdExtension = Extension.create({
 
   addGlobalAttributes() {
     return [
+      { types: ["heading"], attributes: {
+        tocBookmarks: {
+          default: null,
+          parseHTML: (el) => {
+            try { return JSON.parse(el.getAttribute("data-docx-toc-bookmarks") ?? "null"); } catch { return null; }
+          },
+          renderHTML: (attrs) => attrs.tocBookmarks?.length ? { "data-docx-toc-bookmarks": JSON.stringify(attrs.tocBookmarks) } : {},
+        },
+      } },
       { types: ["hardBreak"], attributes: {
         docxPageBreak: { default: false, parseHTML: el => el.getAttribute("data-docx-page-break")==="1", renderHTML: a => a.docxPageBreak ? {"data-docx-page-break":"1"} : {} },
       } },
@@ -346,6 +355,7 @@ export const BlockIdExtension = Extension.create({
                   ...node.attrs,
                   blockId: newId,
                   docxIndex: null,
+                  ...(node.type.name === "heading" ? { tocBookmarks: null } : {}),
                   layoutSectionEnd: null,
                   layoutSection: null,
                   docxProtected: null,

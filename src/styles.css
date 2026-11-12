@@ -1538,12 +1538,45 @@ button:disabled { opacity: 0.5; cursor: default; }
   align-items: baseline;
   margin: 0 0 4px !important;
 }
-.ed-toc-entry::after {
-  content: "";
+.ed-toc-leader {
   flex: 1;
+  min-width: .5em;
   margin-inline-start: .5em;
   border-bottom: 1px dotted var(--rule-strong);
 }
+.ed-toc-page {
+  flex: 0 0 5ch;
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ed-toc-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+button.ed-toc-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button.ed-toc-link:hover { text-decoration: underline; }
+button.docx-toc-line {
+  width: 100%;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
+.docx-toc-text { min-width: 0; overflow-wrap: anywhere; }
+.ed-toc-title-input { width: 7em; font: inherit; }
 .ed-toc-level-2 { padding-inline-start: 1em; }
 .ed-toc-level-3 { padding-inline-start: 2em; }
 .ed-toc-level-4 { padding-inline-start: 3em; }

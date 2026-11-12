@@ -9,12 +9,13 @@ use super::math::render_omml_html;
 use super::read_paragraphs::render_paragraph_top_block;
 use super::read_runs::extract_plain_text_from_w_t;
 use super::read_tables::{protected_table_kind, render_table_top_block};
-use super::sdt::{try_render_cover_page_sdt, try_render_toc_sdt};
+use super::sdt::try_render_cover_page_sdt;
 use super::sections::extract_page_setup;
 use super::styles::{
     parse_numbering_xml, parse_rels_xml, parse_styles_xml_with_theme, parse_theme_xml,
     DocxPackageContext,
 };
+use super::toc::try_render_toc_sdt;
 use super::xml::escape_html_text;
 use super::{convert_fail, PageSetupMeta};
 use crate::doc::block_backfill;

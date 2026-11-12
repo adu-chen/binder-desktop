@@ -383,6 +383,16 @@ pub(super) fn render_paragraph_top_block(
     }
 
     let mut attr_str = format!(r#" data-docx-index="{docx_index}""#);
+    if ppr.heading_level.is_some() {
+        let bookmarks = super::toc::paragraph_bookmark_names(raw_p_xml);
+        if !bookmarks.is_empty() {
+            let json = serde_json::to_string(&bookmarks).unwrap_or_default();
+            attr_str.push_str(&format!(
+                r#" data-docx-toc-bookmarks="{}""#,
+                escape_html_attr(&json)
+            ));
+        }
+    }
     if let Some(value) = ppr.keep_next {
         attr_str.push_str(&format!(
             r#" data-layout-keep-next="{}""#,

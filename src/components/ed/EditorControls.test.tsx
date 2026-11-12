@@ -467,6 +467,7 @@ describe("EditorToolbar · 格式工具集", () => {
     const chain: Record<string, (...args: unknown[]) => unknown> = {};
     const insertContent = vi.fn(() => chain);
     const insertCoverPage = vi.fn(() => chain);
+    const insertTocBlock = vi.fn(() => chain);
     const setLink = vi.fn(() => chain);
     for (const name of [
       "focus", "undo", "redo", "setParagraph", "toggleHeading", "unsetFontSize", "setFontSize",
@@ -477,6 +478,7 @@ describe("EditorToolbar · 格式工具集", () => {
     ]) chain[name] = () => chain;
     chain.insertContent = insertContent;
     chain.insertCoverPage = insertCoverPage;
+    chain.insertTocBlock = insertTocBlock;
     chain.setLink = setLink;
     chain.run = () => true;
     const editor = {
@@ -552,7 +554,7 @@ describe("EditorToolbar · 格式工具集", () => {
     fireEvent.click(screen.getByTitle("插入边框底纹框"));
     expect(insertContent).toHaveBeenCalledWith(expect.objectContaining({ type: "callout" }));
     fireEvent.click(screen.getByTitle("插入目录"));
-    expect(insertContent).toHaveBeenCalledWith(expect.objectContaining({ type: "tocBlock" }));
+    expect(insertTocBlock).toHaveBeenCalledOnce();
 
     fireEvent.change(screen.getByLabelText("LaTeX 公式输入"), { target: { value: "\\frac{a}{b}" } });
     fireEvent.change(screen.getByLabelText("公式显示方式"), { target: { value: "block" } });

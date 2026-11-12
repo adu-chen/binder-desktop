@@ -594,28 +594,7 @@ export function EditorToolbar({
       .run();
   };
 
-  const insertTableOfContents = () => {
-    const entries: Array<{ level: number; text: string }> = [];
-    editor.state?.doc?.descendants?.((node) => {
-      if (node.type?.name === "heading" && node.textContent.trim()) {
-        entries.push({
-          level: Math.min(6, Math.max(1, Number(node.attrs?.level ?? 1))),
-          text: node.textContent.trim(),
-        });
-      }
-      return true;
-    });
-    chain()
-      .insertContent({
-        type: "tocBlock",
-        attrs: {
-          tocTitle: "目录",
-          maxLevel: 3,
-          entriesJson: JSON.stringify(entries),
-        },
-      })
-      .run();
-  };
+  const insertTableOfContents = () => chain().insertTocBlock().run();
 
   const insertMathFormula = () => {
     const latex = formulaLatex.trim() || "E = mc^2";

@@ -1,4 +1,4 @@
-//! DOC-CONVERT · 封面与目录 SDT 编解码。
+//! DOC-CONVERT · 封面 SDT 编解码。
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
 use super::body::{OpenMetrics, RenderedTopBlock};
@@ -9,19 +9,12 @@ use std::ops::Range;
 
 use super::read_runs::extract_plain_text_from_w_t;
 use super::xml::{
-    direct_child_elements, escape_html_attr, escape_html_text, escape_xml_text, find_first_child,
-    xml_attr,
+    direct_child_elements, escape_html_attr, escape_xml_text, find_first_child, xml_attr,
 };
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) struct TocEntryItem {
-    pub(super) level: u8,
-    pub(super) text: String,
-}
 
 const COVER_FIELDS: [&str; 4] = ["title", "subtitle", "author", "date"];
 
-fn paragraph_style(inner: &str) -> Option<String> {
+pub(super) fn paragraph_style(inner: &str) -> Option<String> {
     let properties = find_first_child(inner, "w:pPr")?.inner_xml(inner);
     let style = find_first_child(properties, "w:pStyle")?;
     xml_attr(style.open_tag(properties), "w:val")
@@ -218,106 +211,6 @@ pub(super) fn patch_cover_page_sdt(raw: &str, values: [&str; 4]) -> Result<Strin
     Ok(patched)
 }
 
-fn toc_paragraphs(content: &str) -> impl Iterator<Item = &str> {
-    let mut pending = vec![direct_child_elements(content)
-        .into_iter()
-        .map(|element| element.full_xml(content))
-        .collect::<Vec<_>>()
-        .into_iter()];
-    std::iter::from_fn(move || loop {
-        let Some(next) = pending.last_mut()?.next() else {
-            pending.pop();
-            continue;
-        };
-        let Some(element) = direct_child_elements(next).into_iter().next() else {
-            continue;
-        };
-        if element.name == "w:p" {
-            return Some(next);
-        }
-        if element.name == "w:sdt" {
-            let inner = element.inner_xml(next);
-            if let Some(body) = find_first_child(inner, "w:sdtContent") {
-                let xml = body.inner_xml(inner);
-                pending.push(
-                    direct_child_elements(xml)
-                        .into_iter()
-                        .map(|item| item.full_xml(xml))
-                        .collect::<Vec<_>>()
-                        .into_iter(),
-                );
-            }
-        }
-    })
-}
-
-/**
- * @GOV
- * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-013
- * type: RB
- * chain: DOC-CONVERT
- * rules: BR-DOC-DATA-002
- * boundary: in=structuredDocumentTagXml | out=tocHtmlOrNone | consumer=parse_docx_bytes_to_raw_html_and_context
- */
-pub(super) fn try_render_toc_sdt(docx_index: usize, raw_xml: &str) -> Option<String> {
-    let sdt_el = direct_child_elements(raw_xml).into_iter().next()?;
-    let inner = sdt_el.inner_xml(raw_xml);
-    let sdt_pr = find_first_child(inner, "w:sdtPr")?;
-    let sdt_pr_xml = sdt_pr.inner_xml(inner);
-    let has_binder_tag = find_first_child(sdt_pr_xml, "w:tag")
-        .and_then(|t| xml_attr(t.open_tag(sdt_pr_xml), "w:val"))
-        .is_some_and(|v| v == "binder-toc");
-    let has_toc_gallery = raw_xml.contains(r#"docPartGallery w:val="Table of Contents""#)
-        || raw_xml.contains(r#"docPartGallery val="Table of Contents""#);
-    if !has_binder_tag && !has_toc_gallery {
-        return None;
-    }
-    let content = find_first_child(inner, "w:sdtContent")?;
-    let content_inner = content.inner_xml(inner);
-    let mut title = "目录".to_string();
-    let mut max_level = 3u8;
-    let mut entries: Vec<TocEntryItem> = Vec::new();
-    if let Some(pos) = content_inner.find(r#"TOC \o "1-"#) {
-        let tail = &content_inner[pos + r#"TOC \o "1-"#.len()..];
-        if let Some(ch) = tail.chars().next().and_then(|c| c.to_digit(10)) {
-            max_level = (ch as u8).clamp(1, 6);
-        }
-    }
-    for p_xml in toc_paragraphs(content_inner) {
-        let p_inner = direct_child_elements(p_xml)[0].inner_xml(p_xml);
-        let style_val = paragraph_style(p_inner).unwrap_or_default();
-        let text = extract_plain_text_from_w_t(p_xml).trim().to_string();
-        if style_val.eq_ignore_ascii_case("TOCHeading") && !text.is_empty() {
-            title = text;
-        } else if let Some(lvl_str) = style_val.to_ascii_lowercase().strip_prefix("toc") {
-            if let Ok(lvl) = lvl_str.trim().parse::<u8>() {
-                if !text.is_empty() && text != "暂无标题，插入标题后自动更新" {
-                    entries.push(TocEntryItem {
-                        level: lvl.clamp(1, 6),
-                        text,
-                    });
-                }
-            }
-        }
-    }
-    let entries_json = serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string());
-    let summary_html = if entries.is_empty() {
-        "<p>暂无标题</p>".to_string()
-    } else {
-        entries
-            .iter()
-            .map(|e| format!("<p>{}</p>", escape_html_text(&e.text)))
-            .collect::<Vec<_>>()
-            .join("")
-    };
-    Some(format!(
-        r#"<div data-type="toc" data-docx-index="{docx_index}" data-toc-title="{}" data-max-level="{max_level}" data-entries-json="{}"><p>{}</p>{summary_html}</div>"#,
-        escape_html_attr(&title),
-        escape_html_attr(&entries_json),
-        escape_html_text(&title),
-    ))
-}
-
 /**
  * @GOV
  * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-014
@@ -349,72 +242,5 @@ pub(super) fn generate_cover_page_sdt_ooxml(
         escape_xml_text(subtitle),
         escape_xml_text(author),
         escape_xml_text(date),
-    )
-}
-
-/**
- * @GOV
- * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-015
- * type: RB
- * chain: DOC-CONVERT
- * rules: BR-DOC-DATA-002
- * boundary: in=tocTitleDepthAndEntries | out=tocSdtXml | consumer=patch_docx_with_html_and_page_setup
- */
-pub(super) fn generate_toc_sdt_ooxml(
-    title: &str,
-    max_level: u8,
-    entries: &[TocEntryItem],
-) -> String {
-    let clamped = max_level.clamp(1, 6);
-    let effective_title = if title.trim().is_empty() {
-        "目录"
-    } else {
-        title.trim()
-    };
-    let mut body = format!(
-        r#"<w:p><w:pPr><w:pStyle w:val="TOCHeading"/></w:pPr><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
-        escape_xml_text(effective_title),
-    );
-    if entries.is_empty() {
-        body.push_str(&format!(
-            concat!(
-                r#"<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>"#,
-                r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
-                r#"<w:r><w:instrText xml:space="preserve"> TOC \o "1-{clamped}" \h \z \u </w:instrText></w:r>"#,
-                r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
-                "<w:r><w:t>暂无标题，插入标题后自动更新</w:t></w:r>",
-                r#"<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
-            ),
-            clamped = clamped,
-        ));
-    } else {
-        for (idx, entry) in entries.iter().enumerate() {
-            let lvl = entry.level.clamp(1, 6);
-            let mut runs = String::new();
-            if idx == 0 {
-                runs.push_str(&format!(
-                    r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o "1-{clamped}" \h \z \u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#
-                ));
-            }
-            runs.push_str(&format!(
-                r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r>"#,
-                escape_xml_text(&entry.text)
-            ));
-            if idx + 1 == entries.len() {
-                runs.push_str(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#);
-            }
-            body.push_str(&format!(
-                r#"<w:p><w:pPr><w:pStyle w:val="TOC{lvl}"/></w:pPr>{runs}</w:p>"#
-            ));
-        }
-    }
-    format!(
-        concat!(
-            "<w:sdt><w:sdtPr>",
-            r#"<w:tag w:val="binder-toc"/>"#,
-            r#"<w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj>"#,
-            "</w:sdtPr><w:sdtContent>{body}</w:sdtContent></w:sdt>",
-        ),
-        body = body,
     )
 }

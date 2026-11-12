@@ -10,12 +10,13 @@ use super::package::{
     choose_default_part_zip_path, register_package_rel_if_absent, PackageBuilderState,
 };
 use super::read::parse_docx_bytes_to_raw_html_and_context;
-use super::sdt::{generate_cover_page_sdt_ooxml, generate_toc_sdt_ooxml, patch_cover_page_sdt};
+use super::sdt::{generate_cover_page_sdt_ooxml, patch_cover_page_sdt};
 use super::sections::{
     apply_page_color_to_body_prefix, build_footer_xml, build_header_xml, build_or_update_sect_pr,
     find_default_sect_ref_rid_and_target, page_setup_equivalent,
     sync_settings_display_background_shape, DefaultRefAction,
 };
+use super::toc::generate_toc_sdt_ooxml;
 use super::units::normalize_hex_color;
 use super::write_blocks::{generate_paragraph_ooxml, generate_table_ooxml};
 use super::xml::direct_child_elements;
@@ -201,6 +202,22 @@ fn patch_document_package(
         ));
     }
 
+    let has_toc_targets = edited_blocks.iter().any(|block| {
+        matches!(&block.content, NormalizedBlockContent::Toc { entries, .. } if entries.iter().any(|entry| entry.target_block_id.is_some()))
+    });
+    let toc_package = has_toc_targets
+        .then(|| read_package(base_docx))
+        .transpose()?;
+    let toc_bookmarks = if let Some(package) = &toc_package {
+        super::toc::bookmark_requests(
+            &mut edited_blocks,
+            &orig_elem_by_index,
+            &package.base_document_xml,
+        )?
+    } else {
+        BTreeMap::new()
+    };
+
     let has_cover_page = edited_blocks
         .iter()
         .any(|b| matches!(b.content, NormalizedBlockContent::CoverPage { .. }));
@@ -210,6 +227,7 @@ fn patch_document_package(
 
     // 4. 快速路径：若块数量一致、每个块的 docx_index == 0..N 且内容与页面设置均未变，直接返回 base_docx 原始字节！
     if !page_setup_changed
+        && toc_bookmarks.is_empty()
         && edited_blocks.len() == orig_elements.len()
         && edited_blocks.iter().enumerate().all(|(i, b)| {
             b.docx_index == Some(i)
@@ -230,7 +248,10 @@ fn patch_document_package(
         existing_media,
         base_document_xml,
         has_numbering_xml,
-    } = read_package(base_docx)?;
+    } = match toc_package {
+        Some(package) => package,
+        None => read_package(base_docx)?,
+    };
 
     let (mut body_prefix, _orig_elems, mut sect_pr_xml, body_suffix) =
         split_document_body(&base_document_xml)?;
@@ -259,7 +280,11 @@ fn patch_document_package(
     if edited_blocks.is_empty() {
         new_body_inner.push_str("<w:p></w:p>");
     } else {
-        for block in &edited_blocks {
+        for (position, block) in edited_blocks.iter().enumerate() {
+            let bookmarks = toc_bookmarks
+                .get(&position)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
             // 手术式复用判定：有唯一 docx_index 且（protected 或 规范化内容未变）
             if let Some(idx) = block.docx_index {
                 let is_unmodified = matches!(block.content, NormalizedBlockContent::Protected)
@@ -268,7 +293,15 @@ fn patch_document_package(
                         .is_some_and(|orig_c| *orig_c == &block.content);
                 if is_unmodified {
                     if let Some(orig_el) = orig_elem_by_index.get(&idx) {
-                        new_body_inner.push_str(&orig_el.full_slice_with_markers());
+                        if bookmarks.is_empty() {
+                            new_body_inner.push_str(&orig_el.full_slice_with_markers());
+                        } else {
+                            let mut raw = orig_el.raw_xml.clone();
+                            super::toc::add_paragraph_bookmarks(&mut raw, bookmarks);
+                            new_body_inner.push_str(&orig_el.leading_markers);
+                            new_body_inner.push_str(&raw);
+                            new_body_inner.push_str(&orig_el.trailing_markers);
+                        }
                         continue;
                     }
                 }
@@ -283,9 +316,13 @@ fn patch_document_package(
             }
             match &block.content {
                 NormalizedBlockContent::Paragraph(p) => {
-                    new_body_inner.push_str(&generate_paragraph_ooxml(
-                        p, orig_slice, &mut state, media_dir,
-                    )?);
+                    let mut paragraph =
+                        generate_paragraph_ooxml(p, orig_slice, &mut state, media_dir)?;
+                    if let Some(raw) = orig_slice {
+                        super::toc::restore_toc_bookmarks(&mut paragraph, raw);
+                    }
+                    super::toc::add_paragraph_bookmarks(&mut paragraph, bookmarks);
+                    new_body_inner.push_str(&paragraph);
                 }
                 NormalizedBlockContent::Table(tbl) => {
                     new_body_inner.push_str(&generate_table_ooxml(
@@ -312,7 +349,39 @@ fn patch_document_package(
                     max_level,
                     entries,
                 } => {
-                    new_body_inner.push_str(&generate_toc_sdt_ooxml(title, *max_level, entries));
+                    let tab_stop = super::toc::toc_tab_stop(
+                        &orig_page_setup,
+                        page_setup,
+                        block.docx_index,
+                        position,
+                    );
+                    if let (
+                        Some(raw),
+                        Some(NormalizedBlockContent::Toc {
+                            title: source_title,
+                            max_level: source_level,
+                            entries: source_entries,
+                        }),
+                    ) = (
+                        orig_slice,
+                        block
+                            .docx_index
+                            .and_then(|index| orig_by_index.get(&index).copied()),
+                    ) {
+                        new_body_inner.push_str(&super::toc::patch_toc_sdt(
+                            raw,
+                            title,
+                            *max_level,
+                            entries,
+                            title != source_title,
+                            max_level != source_level || entries != source_entries,
+                            tab_stop,
+                        )?);
+                    } else {
+                        new_body_inner.push_str(&generate_toc_sdt_ooxml(
+                            title, *max_level, entries, tab_stop,
+                        ));
+                    }
                 }
                 NormalizedBlockContent::ProtectedText { kind, edits } => {
                     if let Some(raw) = orig_slice {
