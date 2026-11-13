@@ -91,6 +91,15 @@ export interface DocProjectionTableRow {
   cells: DocProjectionTableCell[];
 }
 
+/** 封面的一行：字段绑定 + 行标签/样式/文本。 */
+export interface DocProjectionCoverLine {
+  field?: string;
+  editable: boolean;
+  tag: string;
+  style: string;
+  text: string;
+}
+
 /** 受保护对象的版面片段：`kind=text` 为可编辑槽，`kind=locked` 为修订/锁定内容。 */
 export interface DocProjectionProtectedRun {
   kind: "text" | "locked";
@@ -136,7 +145,14 @@ export interface DocProjectionBlock {
   style?: Record<string, string | boolean>;
   runs?: DocProjectionRun[];
   table?: { colWidthsPx: Array<number | null>; rows: DocProjectionTableRow[] };
-  cover?: { title: string; subtitle: string; author: string; date: string };
+  cover?: {
+    title: string;
+    subtitle: string;
+    author: string;
+    date: string;
+    pageBreak?: boolean;
+    lines?: DocProjectionCoverLine[];
+  };
   toc?: { title: string; maxLevel: number; entries: Array<Record<string, unknown>> };
   protectedKind?: string;
   protectedLayout?: DocProjectionProtectedLayout;

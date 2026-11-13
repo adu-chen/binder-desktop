@@ -101,7 +101,12 @@ fn block_for_element(
                 )
             }
         }
-        "w:sdt" => super::sdt::render_cover_block(element.docx_index, &element.raw_xml)
+        "w:sdt" => super::sdt::render_cover_block(
+            element.docx_index,
+            &element.raw_xml,
+            ctx,
+            metrics,
+        )
             .or_else(|| super::toc::render_toc_block(element.docx_index, &element.raw_xml))
             // 既非封面也非目录的 SDT，打开侧回退为受保护只读块。
             .or_else(|| Some(protected_marker(element.docx_index))),

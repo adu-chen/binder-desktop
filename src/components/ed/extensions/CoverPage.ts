@@ -71,7 +71,8 @@ function readCover(element: HTMLElement, schema: Schema): Fragment {
   }
   return Fragment.fromArray(sourceRows.map((row) => {
     const field = fields.find((key) => key === row.getAttribute("data-cover-field")) ?? null;
-    const editable = field !== null && row.getAttribute("data-cover-editable") === "1";
+    // 可编辑性以来源声明为准：字段行与非字段行只要写回能安全定位文本，都应可编辑。
+    const editable = row.getAttribute("data-cover-editable") === "1";
     const paragraph = row.firstElementChild!;
     const text = editable && field ? fieldValue(field) ?? paragraph.textContent : paragraph.textContent;
     return buildCoverLine(schema, field, editable, coverContent(paragraph), text ?? "");

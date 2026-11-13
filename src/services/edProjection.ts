@@ -30,7 +30,6 @@ export class ProjectionUnsupportedBlockError extends Error {
 }
 
 const UNSUPPORTED_BLOCK_KINDS = new Set([
-  "coverPage",
   "toc",
   // 仅受保护的「非文本布局」对象（如受保护表格）仍无结构可装载：它只有降级文本，没有行/片段。
   "protected",
@@ -200,6 +199,8 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
       return tableToNode(block);
     case "protectedText":
       return protectedTextToNode(block);
+    case "coverPage":
+      return coverPageToNode(block);
     case "paragraph":
       return { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) };
     default:
@@ -315,6 +316,64 @@ function marksToNodes(run: DocProjectionRun): MarkJSON[] {
   if (marks.verticalAlign === "superscript") out.push({ type: "superscript" });
   else if (marks.verticalAlign === "subscript") out.push({ type: "subscript" });
   return out;
+}
+
+const COVER_STYLE_PROPS = [
+  "text-align",
+  "color",
+  "font-size",
+  "font-family",
+  "font-weight",
+  "font-style",
+  "background-color",
+  "border-bottom",
+  "line-height",
+  "margin-top",
+  "margin-bottom",
+  "margin-left",
+  "margin-right",
+  "text-indent",
+  "text-decoration",
+  "vertical-align",
+];
+
+/**
+ * 封面行样式：与 `CoverPage.coverContent` 的白名单与拼接格式（`prop: value` / `"; "`）一致，
+ * 否则同一份封面在两条装载路径下会得到不同的 presentation。
+ */
+function normalizeCoverStyle(style: string): string {
+  if (!style) return "";
+  const probe = document.createElement("span");
+  probe.setAttribute("style", style);
+  return COVER_STYLE_PROPS.map((property) => [property, probe.style.getPropertyValue(property)] as const)
+    .filter(([, value]) => value && !/[;{}]/.test(value))
+    .map(([property, value]) => `${property}: ${value}`)
+    .join("; ");
+}
+
+/** 封面：由行模型重建 `coverPage > coverLine*`；presentation 只承载标签/样式，文本作为内容占位。 */
+function coverPageToNode(block: DocProjectionBlock): JSONContent {
+  const cover = block.cover;
+  if (!cover) throw new ProjectionUnsupportedBlockError("coverPage");
+  return {
+    type: "coverPage",
+    attrs: {
+      ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
+      breakAfter: cover.pageBreak ?? true,
+    },
+    content: (cover.lines ?? []).map((line) => {
+      const style = normalizeCoverStyle(line.style);
+      return {
+        type: "coverLine",
+        attrs: {
+          field: line.field ?? null,
+          editable: line.editable,
+          presentation: [line.tag, style ? { style } : {}, line.text],
+        },
+        content: line.text ? [{ type: "text" as const, text: line.text }] : [],
+      };
+    }),
+  };
 }
 
 const OBJECT_STYLE_PROPS = ["width", "min-height", "background-color", "border-color", "border-width"];

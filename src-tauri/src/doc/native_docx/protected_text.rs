@@ -295,6 +295,10 @@ fn parse<'a>(raw: &'a str, kind: &str, ctx: &DocxPackageContext) -> Option<Prote
         .then_some(ProtectedText { lines, box_style })
 }
 
+pub(super) fn is_binder_authored_textbox(raw: &str) -> bool {
+    raw.contains("id=\"BinderTextBox") || raw.contains("id='BinderTextBox")
+}
+
 pub(super) fn render(
     raw: &str,
     index: usize,
@@ -302,13 +306,15 @@ pub(super) fn render(
     ctx: &DocxPackageContext,
 ) -> Option<String> {
     let content = parse(raw, kind, ctx)?;
+    let authored = kind == "textbox" && is_binder_authored_textbox(raw);
     let mut html = format!(
-        r#"<div data-docx-index="{index}" data-docx-protected="1" data-docx-protected-kind="{kind}" data-docx-text-layout="1"{} style="{}">"#,
+        r#"<div data-docx-index="{index}" data-docx-protected="1" data-docx-protected-kind="{kind}" data-docx-text-layout="1"{}{} style="{}">"#,
         if kind == "revision" {
             r#" data-docx-revision-model="1""#
         } else {
             ""
         },
+        if authored { r#" data-binder-authored="1""# } else { "" },
         escape_html_attr(&content.box_style),
     );
     let mut slot = 0;

@@ -1,7 +1,7 @@
 //! DOC-CONVERT · 段落、字符与表格 OOXML 生成。
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
-use super::blocks::{NormalizedParagraph, NormalizedRun, NormalizedTable};
+use super::blocks::{NormalizedParagraph, NormalizedRun, NormalizedTable, ProtectedTextLayout, ProtectedTextRun};
 use super::math::{latex_to_omml, omml_is_editable, omml_local_name, omml_to_latex};
 use super::package::PackageBuilderState;
 use super::styles::{
@@ -776,4 +776,155 @@ pub(super) fn generate_table_ooxml(
     }
 
     Ok(format!("<w:tbl>{tbl_pr}{tbl_grid}{rows_xml}</w:tbl>"))
+}
+
+
+/// 生成 Binder 创建的浮动文本框（VML textbox，`position:absolute`）。
+/// 结构与 `protected_text::parse` 的 textbox 分支严格对应：外层 w:p > w:r > w:pict >
+/// v:shape > v:textbox > w:txbxContent，文本仍落在普通 w:r/w:t 中，供后续受保护文本 patch 定位。
+pub(super) fn generate_floating_text_box_ooxml(
+    layout: &ProtectedTextLayout,
+    block_id: Option<&str>,
+    fallback_index: usize,
+) -> Result<String, IpcError> {
+    let (width, height, left, top) = text_box_geometry(&layout.box_style);
+    let raw_id = block_id.unwrap_or("textbox");
+    let id_suffix: String = raw_id
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .take(40)
+        .collect();
+    let shape_id = if id_suffix.is_empty() {
+        format!("BinderTextBox{fallback_index}")
+    } else {
+        format!("BinderTextBox{id_suffix}")
+    };
+    let mut paragraphs = String::new();
+    for line in &layout.lines {
+        let align = line.align.as_deref().unwrap_or("");
+        let mut ppr = String::new();
+        if matches!(align, "left" | "center" | "right" | "justify") {
+            ppr.push_str(&format!(r#"<w:pPr><w:jc w:val="{align}"/></w:pPr>"#));
+        }
+        let mut runs = String::new();
+        for run in &line.runs {
+            let (text, style) = match run {
+                ProtectedTextRun::Text { text, style, .. } => (text, style),
+                ProtectedTextRun::Locked { text, style, .. } => (text, style),
+            };
+            if text.is_empty() {
+                continue;
+            }
+            let props = text_box_run_properties(style);
+            let preserve = if text.trim() != text {
+                r#" xml:space="preserve""#
+            } else {
+                ""
+            };
+            runs.push_str(&format!(
+                "<w:r>{props}<w:t{preserve}>{}</w:t></w:r>",
+                escape_xml_text(text)
+            ));
+        }
+        if runs.is_empty() {
+            paragraphs.push_str(&format!("<w:p>{ppr}</w:p>"));
+        } else {
+            paragraphs.push_str(&format!("<w:p>{ppr}{runs}</w:p>"));
+        }
+    }
+    let style = format!(
+        "position:absolute;margin-left:{left}pt;margin-top:{top}pt;width:{width}pt;height:{height}pt;z-index:251659264;mso-position-horizontal-relative:page;mso-position-vertical-relative:page"
+    );
+    Ok(format!(
+        concat!(
+            r#"<w:p><w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">"#,
+            r#"<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>"#,
+            r##"<v:shape id="{}" type="#_x0000_t202" style="{}" fillcolor="#FFFFFF" strokecolor="#B8B8B8" strokeweight="0.75pt">"##,
+            r#"<v:textbox inset="7.2pt,3.6pt,7.2pt,3.6pt"><w:txbxContent>{}</w:txbxContent></v:textbox>"#,
+            r#"</v:shape></w:pict></w:r></w:p>"#
+        ),
+        escape_xml_attr(&shape_id),
+        escape_xml_attr(&style),
+        paragraphs,
+    ))
+}
+
+fn text_box_geometry(box_style: &str) -> (f64, f64, f64, f64) {
+    let read = |name: &str| -> Option<f64> {
+        box_style
+            .split(';')
+            .filter_map(|declaration| declaration.split_once(':'))
+            .find_map(|(key, value)| {
+                (key.trim().eq_ignore_ascii_case(name)).then(|| {
+                    value
+                        .trim()
+                        .strip_suffix("pt")
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite() && *v > 0.0)
+                })?
+            })
+    };
+    let width = read("width").unwrap_or(240.0).clamp(36.0, 1000.0);
+    let height = read("min-height").or_else(|| read("height")).unwrap_or(96.0).clamp(24.0, 1000.0);
+    let left = read("left").or_else(|| read("margin-left")).unwrap_or(72.0).clamp(0.0, 2000.0);
+    let top = read("top").or_else(|| read("margin-top")).unwrap_or(96.0).clamp(0.0, 2000.0);
+    (width, height, left, top)
+}
+
+fn text_box_run_properties(style: &str) -> String {
+    let prop = |name: &str| -> Option<&str> {
+        style.split(';').find_map(|declaration| {
+            let (key, value) = declaration.split_once(':')?;
+            key.trim().eq_ignore_ascii_case(name).then(|| value.trim())
+        })
+    };
+    let mut out = String::new();
+    if prop("font-weight").is_some_and(|value| value.eq_ignore_ascii_case("bold") || value == "700") {
+        out.push_str("<w:b/>");
+    }
+    if prop("font-style").is_some_and(|value| value.eq_ignore_ascii_case("italic")) {
+        out.push_str("<w:i/>");
+    }
+    if prop("text-decoration").is_some_and(|value| value.contains("underline")) {
+        out.push_str(r#"<w:u w:val="single"/>"#);
+    }
+    if prop("text-decoration").is_some_and(|value| value.contains("line-through")) {
+        out.push_str("<w:strike/>");
+    }
+    if let Some(color) = prop("color").and_then(normalize_hex_color) {
+        out.push_str(&format!(r#"<w:color w:val="{color}"/>"#));
+    }
+    if let Some(size) = prop("font-size")
+        .and_then(|value| value.strip_suffix("pt"))
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|value| value.is_finite() && *value > 0.0)
+    {
+        out.push_str(&format!(r#"<w:sz w:val="{}"/>"#, (size * 2.0).round() as u32));
+    }
+    if let Some(font) = prop("font-family") {
+        let font = font.trim_matches(['"', '\'']).trim();
+        if !font.is_empty() && !font.contains(['"', '<', '>', '&']) {
+            out.push_str(&format!(
+                r#"<w:rFonts w:ascii="{}" w:hAnsi="{}" w:eastAsia="{}"/>"#,
+                escape_xml_attr(font),
+                escape_xml_attr(font),
+                escape_xml_attr(font),
+            ));
+        }
+    }
+    if let Some(background) = prop("background-color").and_then(normalize_hex_color) {
+        out.push_str(&format!(
+            r#"<w:shd w:val="clear" w:color="auto" w:fill="{background}"/>"#
+        ));
+    }
+    if prop("vertical-align").is_some_and(|value| value.eq_ignore_ascii_case("super")) {
+        out.push_str(r#"<w:vertAlign w:val="superscript"/>"#);
+    } else if prop("vertical-align").is_some_and(|value| value.eq_ignore_ascii_case("sub")) {
+        out.push_str(r#"<w:vertAlign w:val="subscript"/>"#);
+    }
+    if out.is_empty() {
+        String::new()
+    } else {
+        format!("<w:rPr>{out}</w:rPr>")
+    }
 }

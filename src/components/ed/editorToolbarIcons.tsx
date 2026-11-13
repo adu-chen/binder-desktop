@@ -10,7 +10,7 @@ export type ToolIconName =
   | "bullets" | "numbering" | "outdent" | "indent" | "alignLeft" | "alignCenter"
   | "alignRight" | "alignJustify" | "lineSpacing" | "spacing" | "shading" | "border"
   | "quote" | "codeBlock" | "listMoveLeft" | "listMoveRight"
-  | "link" | "image" | "table" | "pageBreak" | "cover" | "callout" | "toc" | "date"
+  | "link" | "image" | "table" | "pageBreak" | "cover" | "callout" | "textBox" | "toc" | "date"
   | "formula" | "symbol" | "field"
   | "paper" | "portrait" | "landscape" | "margins" | "columns" | "pageColor" | "watermark"
   | "header" | "footer" | "pageNumber" | "firstPage" | "evenPages"
@@ -59,6 +59,7 @@ const PATHS: Record<ToolIconName, string> = {
   pageBreak: '<path d="M6 3h8l5 5v5H6zM6 16h13v5H6z"/><path d="M3 12h18" stroke-dasharray="2 2"/>',
   cover: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 9h6M9 13h6"/>',
   callout: '<path d="M5 5h14v10H9l-4 4z"/><path d="M8 9h8M8 12h5"/>',
+  textBox: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M7 9h10M7 12h10M7 15h6"/>',
   toc: '<path d="M4 6h10M4 12h10M4 18h10M18 6h2M18 12h2M18 18h2"/>',
   date: '<rect x="4" y="5" width="16" height="15" rx="1"/><path d="M8 3v4M16 3v4M4 10h16M8 14h2M14 14h2M8 17h2"/>',
   formula: '<path d="M5 19 11 5h7M9 12h6"/>',

@@ -164,6 +164,8 @@ export const ProtectedDocxObject = Node.create({
   parseHTML() {
     return [
       { tag: '[data-docx-protected="1"][data-docx-index][data-docx-text-layout="1"]', priority: 80 },
+      // Binder 新建文本框首次保存前没有 docx-index；仍应作为可编辑文本布局在标签切换/重载后存活。
+      { tag: '[data-docx-protected="1"][data-docx-text-layout="1"][data-docx-protected-kind="textbox"]', priority: 80 },
       { tag: '[data-docx-protected="1"][data-docx-index]', priority: 70, getContent: () => Fragment.empty },
     ];
   },

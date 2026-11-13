@@ -595,11 +595,8 @@ fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
         .html
         .contains(r#"data-cover-field="title" data-cover-editable="1""#));
     assert!(reopened.html.contains("text-align: center"));
-    let patched_cover = reopened.html.replacen(
-        r#"data-title="产品设计规范""#,
-        r#"data-title="产品 &amp; 设计规范""#,
-        1,
-    );
+    // 封面按「行文本」补丁：编辑标题行会把 data-title 与行内文本一起改掉。
+    let patched_cover = reopened.html.replace("产品设计规范", "产品与设计规范");
     let patched = patch_docx_with_html_and_page_setup(
         &docx,
         &patched_cover,
@@ -609,7 +606,7 @@ fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
     .unwrap();
     assert_eq!(
         read_zip_entry(&patched, "word/document.xml"),
-        doc_xml.replacen("产品设计规范", "产品 &amp; 设计规范", 1),
+        doc_xml.replacen("产品设计规范", "产品与设计规范", 1),
     );
     assert!(reopened.html.contains("产品设计规范"));
     assert!(
@@ -2134,3 +2131,119 @@ fn native_projection_matches_html_derived_projection() {
 
 
 
+
+// covers: BR-DOC-DATA-002
+// Binder 新建浮动文本框：无 docx-index 的受保护文本布局写入 VML textbox；重开后可编辑并 patch 回原 XML。
+#[test]
+fn binder_floating_textbox_insert_and_ooxml_roundtrip() {
+    let html = concat!(
+        r#"<div data-docx-protected="1" data-docx-protected-kind="textbox" data-docx-text-layout="1" data-block-id="box-new" style="width:240pt; min-height:96pt">"#,
+        r#"<p data-docx-protected-line="1"><span data-docx-text-slot="0">浮动文本框内容</span></p></div>"#
+    );
+    let docx = html_to_docx(html, None).expect("文本框插入生成 DOCX");
+    let xml = read_zip_entry(&docx, "word/document.xml");
+    assert!(xml.contains("<w:txbxContent>"), "{xml}");
+    assert!(xml.contains("position:absolute"), "{xml}");
+    assert!(xml.contains("BinderTextBox"), "{xml}");
+    assert!(xml.contains("浮动文本框内容"), "{xml}");
+
+    let dir = unique_test_dir("floating-textbox");
+    let path = dir.join("floating.docx");
+    std::fs::write(&path, &docx).unwrap();
+    let opened = docx_to_edit_html(&path, &dir.join("work")).expect("重开文本框");
+    assert!(opened.html.contains("data-docx-protected-kind=\"textbox\""), "{}", opened.html);
+    assert!(opened.html.contains("data-binder-authored=\"1\""), "{}", opened.html);
+    assert!(opened.html.contains("浮动文本框内容"), "{}", opened.html);
+
+    let edited = opened.html.replacen("浮动文本框内容", "已编辑的文本框", 1);
+    let patched = patch_docx_with_html(&docx, &edited, None).expect("文本框 patch");
+    let patched_xml = read_zip_entry(&patched, "word/document.xml");
+    assert!(patched_xml.contains("已编辑的文本框"), "{patched_xml}");
+    assert!(patched_xml.contains("position:absolute"), "{patched_xml}");
+    assert!(patched_xml.contains("BinderTextBox"), "{patched_xml}");
+    // Binder 新建的文本框不属于来源保护对象，允许整块删除。
+    let deleted = patch_docx_with_html(&docx, "<p></p>", None).expect("删除文本框");
+    let deleted_xml = read_zip_entry(&deleted, "word/document.xml");
+    assert!(!deleted_xml.contains("w:txbxContent"), "{deleted_xml}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+/// 含「非字段封面行」的文档：用于验证 A-2 的行级文本编辑与样式字节保留。
+fn build_cover_rows_test_docx() -> Vec<u8> {
+    let cover = concat!(
+        r#"<w:sdt><w:sdtPr><w:tag w:val="binder-cover-page"/>"#,
+        r#"<w:docPartObj><w:docPartGallery w:val="Cover Pages"/><w:docPartUnique/></w:docPartObj></w:sdtPr>"#,
+        r#"<w:sdtContent>"#,
+        r#"<w:p><w:pPr><w:pStyle w:val="Title"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="56"/></w:rPr><w:t>产品设计规范</w:t></w:r></w:p>"#,
+        r#"<w:p><w:pPr><w:pStyle w:val="Subtitle"/></w:pPr><w:r><w:t>2026 年度版</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t>作者甲</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t>2026-11-09</w:t></w:r></w:p>"#,
+        r#"<w:p><w:pPr><w:spacing w:before="240"/></w:pPr><w:r><w:t>内部资料</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#,
+        r#"</w:sdtContent></w:sdt>"#,
+    );
+    let raw_doc_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml"><w:body>{cover}<w:p><w:r><w:t>正文</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>"#
+    );
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
+        for (name, content) in [
+            ("[Content_Types].xml", BLANK_CONTENT_TYPES_XML),
+            ("_rels/.rels", BLANK_ROOT_RELS_XML),
+            ("docProps/core.xml", BLANK_CORE_XML),
+            ("docProps/app.xml", BLANK_APP_XML),
+            ("word/_rels/document.xml.rels", BLANK_DOC_RELS_XML),
+            ("word/styles.xml", BLANK_STYLES_XML),
+            ("word/document.xml", raw_doc_xml.as_str()),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+// covers: BR-DOC-DATA-002
+// A-2：封面的非字段行也可编辑；保存按行补丁文本，未改动的行与样式字节保留。
+#[test]
+fn cover_non_field_rows_are_editable_and_patched_by_line() {
+    let docx = build_cover_rows_test_docx();
+    let dir = unique_test_dir("cover-rows");
+    let path = dir.join("cover.draft.docx");
+    std::fs::write(&path, &docx).unwrap();
+    let opened = docx_to_edit_html(&path, &dir.join("work")).expect("打开含封面的文档");
+
+    assert!(
+        opened.html.contains(r#"data-cover-field="" data-cover-editable="1""#),
+        "非字段行必须可编辑: {}",
+        opened.html
+    );
+    assert!(opened.html.contains("内部资料"));
+
+    let edited = opened.html.replace("内部资料", "对外公开");
+    let saved = patch_docx_with_html_and_page_setup(
+        &docx,
+        &edited,
+        None,
+        opened.page_setup.as_ref(),
+    )
+    .expect("保存封面文本修改");
+
+    let saved_dir = dir.join("reopen");
+    std::fs::create_dir_all(&saved_dir).unwrap();
+    let saved_path = saved_dir.join("cover.docx");
+    std::fs::write(&saved_path, &saved).unwrap();
+    let reopened = docx_to_edit_html(&saved_path, &dir.join("work2")).expect("重开");
+    assert!(reopened.html.contains("对外公开"), "非字段行文本必须落盘");
+    assert!(!reopened.html.contains("内部资料"));
+    assert!(reopened.html.contains("产品设计规范"), "字段行不受影响");
+
+    // 样式字节保留：Title 段的加粗与字号仍在原始 OOXML 中。
+    let xml = read_zip_entry(&saved, "word/document.xml");
+    assert!(xml.contains(r#"<w:b/>"#) && xml.contains(r#"w:val="56""#), "封面样式必须保留");
+    let _ = std::fs::remove_dir_all(dir);
+}

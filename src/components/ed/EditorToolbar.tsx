@@ -788,6 +788,36 @@ export function EditorToolbar({
       .run();
   };
 
+  // Binder 新建浮动文本框：先以无 docxIndex 的受保护文本布局进入编辑器，
+  // 保存时由 native_docx 生成 VML textbox；重开后沿用可编辑受保护文本布局。
+  const insertFloatingTextBox = () => {
+    chain()
+      .insertContent({
+        type: "protectedDocxObject",
+        attrs: {
+          docxProtected: "1",
+          docxProtectedKind: "textbox",
+          binderAuthored: "1",
+          editLayout: "1",
+          fallback: "",
+          paperStyle: "width:240pt; min-height:96pt",
+        },
+        content: [
+          {
+            type: "protectedDocxLine",
+            content: [
+              {
+                type: "protectedDocxRun",
+                attrs: { slot: 0 },
+                content: [{ type: "text", text: "请输入文本框内容" }],
+              },
+            ],
+          },
+        ],
+      })
+      .run();
+  };
+
   const insertTableOfContents = () => chain().insertTocBlock().run();
 
   const insertMathFormula = () => {
@@ -1589,6 +1619,7 @@ export function EditorToolbar({
                             <RibbonBigButton icon="pageBreak" label="分页符" title="插入分页符" onClick={insertPageBreak} />
                             <RibbonBigButton icon="cover" label="封面" title={hasCoverPage ? "文档已含封面页" : "插入封面"} disabled={hasCoverPage} onClick={insertCoverPage} />
                             <RibbonBigButton icon="callout" label="提示框" title="插入边框底纹框" onClick={insertCalloutBox} />
+                            <RibbonBigButton icon="textBox" label="文本框" title="插入浮动文本框" onClick={insertFloatingTextBox} />
                             <RibbonBigButton icon="toc" label="目录" title="插入目录" onClick={insertTableOfContents} />
                           </>
                         )}

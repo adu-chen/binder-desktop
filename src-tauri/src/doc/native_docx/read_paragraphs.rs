@@ -541,10 +541,11 @@ pub(super) fn render_paragraph_block(
             },
             None => super::blocks::NormalizedBlockContent::Protected,
         };
+        let authored = kind == "textbox" && super::protected_text::is_binder_authored_textbox(raw_p_xml);
         return Some(super::blocks::NormalizedTopBlock {
             block_id: None,
             docx_index: Some(docx_index),
-            protected: true,
+            protected: !authored,
             content,
         });
     }

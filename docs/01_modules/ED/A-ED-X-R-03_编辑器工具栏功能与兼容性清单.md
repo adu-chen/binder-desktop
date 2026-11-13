@@ -86,6 +86,7 @@
 | 插入 | 图片 | URL 提示 | HTML / BDocx 已实现＋Phase 2–5 增强 | BDocx 图片拖入/粘贴与资源往返为 `verified`；**Phase 2–5（5A）新增工具栏工作区图片选择器**（调用 `doc.import_project_image`），仍禁用不受控路径/Data URL。 |
 | 插入 | 表格（3×3 / 扩展矩阵） | 已实现 | 已实现 | `basic_table` 当前 `required_pending`；**Phase 2–5（Q3=3A）补齐 `colwidth ↔ tblGrid/tcW` 双向写回**及真实 OOXML 往返测试闭环。 |
 | 插入 | **边框底纹框（Callout）**（原「文本框」） | 不显示 | **Phase 2–5 重构** | **裁决 2.1（2a）**：由「文本框」更名为 Callout，双向映射 4 边 `<w:pBdr> + <w:shd> + <w:ind>` 与 `marginRight`/`indent_right_twips`；外来 `<w:txbxContent>`/`<v:textbox>` 以 `data-docx-protected` 只读锁定。 |
+| 插入 | **文本框（Binder 新建浮动文本框）** | 不显示 | **2026-11-13 新增** | Binder 创建的文本框以 VML `<w:pict><v:shape>` + `<w:textbox>`/`<w:txbxContent>` 写入，`position:absolute` 相对页面浮动；重开后可编辑框内普通文字并由受保护文本 patch 写回 `w:t`。外来任意 `<w:txbxContent>`/`<v:textbox>` 仍只读保护。 |
 | 插入 | **封面页 / 生成目录（TOC）** | 不显示 | **Phase 2–5 真实化** | **裁决 2.1**：封面页通过 `<w:sdt>` + `<w:sectPr><w:titlePg/></w:sectPr>` 声明（移除硬编码 `"等线 Light"`）；目录通过 `TocBlock` + `<w:sdt>` + `TOC \o "1-3" \h \z \u` + `TOC1..9` 双向映射。 |
 | 插入 | **数学公式（MathNode）** | 不显示 | **Phase 2–5 新增** | **裁决 2.2（2d）**：TipTap `MathNode` 双向映射 `<m:oMath>`（OMML ↔ LaTeX），离线本地渲染。 |
 | 页面设置 | **纸张 / 页边距 / 分栏 / 页面背景 / 简单页眉页脚 / 水印** | 不显示 | **Phase 2–5 OOXML 双向** | **Q3 = 3A**：真实写入与读取 `w:pgSz`/`pgMar`/`cols`/`background`/简单 `header*.xml`/`footer*.xml`/水印，与下方本地阅读偏好严格分区。 |
@@ -129,7 +130,7 @@
 ## §7 已知不提供的能力
 
 - 编辑态打印、原生 `blockId` 写入 DOCX XML（维持会话内生命周期，重开经 `block_backfill` 确定性重建）、原生 `.docx` 就地直接编辑。
-- 对外来的任意浮动文本框（`<w:txbxContent>`/`<v:textbox>`）、修订（`w:ins`/`w:del`）、批注、脚注/尾注、SmartArt 与 VBA 宏的直接编辑（均受 `data-docx-protected` 只读保护并无损旁路保留）。
+- 对**外来的**任意浮动文本框（`<w:txbxContent>`/`<v:textbox>`）、修订（`w:ins`/`w:del`）、批注、脚注/尾注、SmartArt 与 VBA 宏的直接编辑（均受 `data-docx-protected` 只读保护并无损旁路保留）。
 - 表格的行高、数值列宽输入框、均分列、嵌套表格与复杂艺术边框样式；图片字体文字环绕、裁剪、旋转与远程 URL 直插。
 - Markdown 无法无损表达的富文本样式：颜色、高亮、下划线、上标、下标、字体和字号等。
 - 查找替换的正则、大小写、全词、跨文档及格式查找。

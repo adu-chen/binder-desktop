@@ -420,6 +420,48 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     (element.querySelector(".ed-toc-remove") as HTMLButtonElement).click();
     expect(element.querySelector(".ed-toc")).toBeNull();
 
+    // Binder 浮动文本框：无 docxIndex 的受保护文本布局进入编辑器，保存时由 DOC 转为 VML textbox。
+    editor.commands.focus("end");
+    expect(editor.commands.insertContent({
+      type: "protectedDocxObject",
+      attrs: {
+        docxProtected: "1",
+        docxProtectedKind: "textbox",
+        binderAuthored: "1",
+        editLayout: "1",
+        fallback: "",
+        paperStyle: "width:240pt; min-height:96pt",
+      },
+      content: [{
+        type: "protectedDocxLine",
+        content: [{
+          type: "protectedDocxRun",
+          attrs: { slot: 0 },
+          content: [{ type: "text", text: "请输入文本框内容" }],
+        }],
+      }],
+    })).toBe(true);
+    const textBoxHtml = editor.getHTML();
+    expect(textBoxHtml).toContain('data-docx-protected="1"');
+    expect(textBoxHtml).toContain('data-docx-protected-kind="textbox"');
+    expect(textBoxHtml).toContain('data-docx-text-layout="1"');
+    expect(textBoxHtml).toContain("请输入文本框内容");
+    expect(textBoxHtml).toContain("width: 240pt");
+    // 首次保存前没有 docx-index，标签切换/内容重载仍必须保持同一可编辑文本框节点。
+    editor.chain().setMeta("allowProtectedMutation", true).setContent(textBoxHtml, { emitUpdate: false }).run();
+    const docChildren = editor.state.doc.content.content;
+    const reloadedTextBox = docChildren[docChildren.length - 1];
+    expect(reloadedTextBox?.type.name).toBe("protectedDocxObject");
+    expect(reloadedTextBox?.attrs.docxProtectedKind).toBe("textbox");
+    expect(reloadedTextBox?.attrs.binderAuthored).toBe("1");
+    expect(reloadedTextBox?.textContent).toBe("请输入文本框内容");
+    // Binder 新建文本框可整块删除；外来文本框仍受来源保护。
+    const textBoxPos = editor.state.doc.content.size - reloadedTextBox!.nodeSize;
+    editor.commands.setNodeSelection(textBoxPos);
+    editor.commands.deleteSelection();
+    const remaining = editor.state.doc.content.content;
+    expect(remaining[remaining.length - 1]?.attrs?.docxProtectedKind).not.toBe("textbox");
+
     // Standalone extensions compile cleanly without throwing
     expect(Callout.name).toBe("callout");
     expect(CoverPage.name).toBe("coverPage");

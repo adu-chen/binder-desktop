@@ -181,6 +181,12 @@ export const BlockIdExtension = Extension.create({
             renderHTML: (attrs) =>
               attrs.docxProtectedKind ? { "data-docx-protected-kind": String(attrs.docxProtectedKind) } : {},
           },
+          binderAuthored: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-binder-authored"),
+            renderHTML: (attrs) =>
+              attrs.binderAuthored ? { "data-binder-authored": String(attrs.binderAuthored) } : {},
+          },
         },
       },
       {
@@ -311,7 +317,8 @@ export const BlockIdExtension = Extension.create({
             let protectedContentIntact = true;
             runningDoc.descendants((node, pos) => {
               if (!protectedContentIntact) return false;
-              if (node.attrs?.docxProtected !== "1") return true;
+              // Binder 自己插入的文本框不属于来源保护对象，允许整块删除/移动。
+              if (node.attrs?.docxProtected !== "1" || node.attrs?.binderAuthored === "1") return true;
               const end = pos + node.nodeSize;
               const { from, to } = positions;
               if (typeof from === "number" && typeof to === "number") {

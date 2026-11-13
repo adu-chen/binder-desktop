@@ -767,11 +767,30 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
         let open = el.open_tag(html);
         let docx_index = xml_attr(open, "data-docx-index").and_then(|v| v.parse::<usize>().ok());
         let protected = xml_attr(open, "data-docx-protected").as_deref() == Some("1");
+        // Binder 插入的浮动文本框：首次保存无 docx_index，转换为受保护文本块并由写入侧生成 VML 文本盒。
+        if protected
+            && docx_index.is_none()
+            && xml_attr(open, "data-docx-protected-kind").as_deref() == Some("textbox")
+            && xml_attr(open, "data-docx-text-layout").as_deref() == Some("1")
+        {
+            out.push(NormalizedTopBlock {
+                block_id: xml_attr(open, "data-block-id"),
+                docx_index: None,
+                protected: false,
+                content: NormalizedBlockContent::ProtectedText {
+                    kind: "textbox".to_string(),
+                    edits: super::protected_text::submitted_text(el.inner_xml(html)),
+                    layout: super::protected_text::layout_from_html(open, el.inner_xml(html)),
+                },
+            });
+            continue;
+        }
         if protected && docx_index.is_some() {
+            let binder_authored = xml_attr(open, "data-binder-authored").as_deref() == Some("1");
             out.push(NormalizedTopBlock {
                 block_id: xml_attr(open, "data-block-id"),
                 docx_index,
-                protected: true,
+                protected: !binder_authored,
                 content: if xml_attr(open, "data-docx-text-layout").as_deref() == Some("1") {
                     NormalizedBlockContent::ProtectedText {
                         kind: xml_attr(open, "data-docx-protected-kind").unwrap_or_default(),
@@ -828,6 +847,34 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                             author = it.next();
                             date = it.next();
                         }
+                        let mut lines = Vec::new();
+                        for row in direct_child_elements(inner) {
+                            if !row.name.eq_ignore_ascii_case("div") {
+                                continue;
+                            }
+                            let row_open = row.open_tag(inner);
+                            let Some(field) = xml_attr(row_open, "data-cover-field") else {
+                                continue;
+                            };
+                            let row_inner = row.inner_xml(inner);
+                            let Some(child) = direct_child_elements(row_inner).into_iter().next()
+                            else {
+                                continue;
+                            };
+                            let child_open = child.open_tag(row_inner);
+                            lines.push(super::blocks::CoverLine {
+                                field: (!field.is_empty()).then_some(field),
+                                editable: xml_attr(row_open, "data-cover-editable").as_deref()
+                                    == Some("1"),
+                                tag: child.name.to_ascii_lowercase(),
+                                style: xml_attr(child_open, "style").unwrap_or_default(),
+                                text: strip_html_tags_plain(child.inner_xml(row_inner))
+                                    .trim()
+                                    .to_string(),
+                            });
+                        }
+                        let page_break = xml_attr(open, "data-cover-page-break").as_deref()
+                            != Some("0");
                         out.push(NormalizedTopBlock {
                             block_id: xml_attr(open, "data-block-id"),
                             docx_index,
@@ -837,6 +884,8 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                 subtitle: subtitle.unwrap_or_default(),
                                 author: author.unwrap_or_default(),
                                 date: date.unwrap_or_default(),
+                                lines,
+                                page_break,
                             },
                         });
                     }

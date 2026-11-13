@@ -604,6 +604,15 @@ describe("EditorToolbar · 格式工具集", () => {
     expect(insertCoverPage).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByTitle("插入边框底纹框"));
     expect(insertContent).toHaveBeenCalledWith(expect.objectContaining({ type: "callout" }));
+    fireEvent.click(screen.getByTitle("插入浮动文本框"));
+    expect(insertContent).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: "protectedDocxObject",
+      attrs: expect.objectContaining({
+        docxProtected: "1",
+        docxProtectedKind: "textbox",
+        editLayout: "1",
+      }),
+    }));
     fireEvent.click(screen.getByTitle("插入目录"));
     expect(insertTocBlock).toHaveBeenCalledOnce();
 

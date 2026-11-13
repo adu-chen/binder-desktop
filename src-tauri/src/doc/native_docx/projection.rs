@@ -266,6 +266,19 @@ pub(super) struct ProjectedCover {
     pub(super) subtitle: String,
     pub(super) author: String,
     pub(super) date: String,
+    pub(super) page_break: bool,
+    pub(super) lines: Vec<ProjectedCoverLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ProjectedCoverLine {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) field: Option<String>,
+    pub(super) editable: bool,
+    pub(super) tag: String,
+    pub(super) style: String,
+    pub(super) text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -293,6 +306,16 @@ pub(super) fn project_blocks(blocks: &[NormalizedTopBlock]) -> DocProjection {
         schema_version: PROJECTION_SCHEMA_VERSION,
         block_count: projected.len(),
         blocks: projected,
+    }
+}
+
+fn project_cover_line(line: &super::blocks::CoverLine) -> ProjectedCoverLine {
+    ProjectedCoverLine {
+        field: line.field.clone(),
+        editable: line.editable,
+        tag: line.tag.clone(),
+        style: line.style.clone(),
+        text: line.text.clone(),
     }
 }
 
@@ -326,6 +349,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             subtitle,
             author,
             date,
+            lines,
+            page_break,
         } => ProjectedBlock {
             block_id: block.block_id.clone(),
             docx_index: block.docx_index,
@@ -342,6 +367,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
                 subtitle: subtitle.clone(),
                 author: author.clone(),
                 date: date.clone(),
+                page_break: *page_break,
+                lines: lines.iter().map(project_cover_line).collect(),
             }),
             toc: None,
             protected_kind: None,
@@ -394,7 +421,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             block_id: block.block_id.clone(),
             docx_index: block.docx_index,
             kind: "protectedText",
-            protected: true,
+            protected: block.protected,
             heading_level: None,
             list: None,
             callout: None,

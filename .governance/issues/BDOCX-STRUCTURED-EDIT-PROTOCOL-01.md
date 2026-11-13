@@ -747,3 +747,66 @@ unresolved_items（S7b-2 新增）:
   - 选项 A：把每行 presentation 结构化进契约（工作量大，且本质是把行内 HTML 换个形状搬运）；
   - 选项 B：装载时按文档回退——投影含适配器不支持的块时，整篇回退 HTML 装载并记诊断。
     这样含封面的文档继续走旧路径，其余文档可先切投影；封面后续再补。
+
+## 封面原生行模型（A-1 / A-2）
+
+人类决策：封面走 **A**（行模型 = 段落，不做文本框），并要求顺带实现可编辑。
+
+### A-1：结构
+
+- 块 IR `CoverPage` 增加 `lines: Vec<CoverLine>` 与 `page_break`；
+  `CoverLine { field?, editable, tag, style, text }`。
+- 原生侧与 HTML 侧都产出同一组行：原生复用段落渲染器再拆解（过渡桥，保证与 HTML 同源）。
+- 投影输出 `cover { pageBreak, lines[] }`；适配器合成 `coverPage > coverLine*`，
+  `presentation` 由行模型生成，样式过滤与 `CoverPage.coverContent` 同规则（16 属性 / `prop: value` / `"; "`）。
+- 结果：`adapter-invalid: coverPage` 消失，封面可被投影装载。
+
+### A-2：可编辑
+
+- 可编辑性判据从"是不是 4 个字段"改成"该行文本能否安全写回"（唯一 `w:t`）：
+  渲染侧对所有此类行输出 `data-cover-editable="1"`，编辑器 `readCover` 不再要求 `field !== null`。
+- 保存由"补丁 4 个字段"改为"按行补丁文本"：`patch_cover_page_sdt(raw, &[String])`
+  按行序替换文本，样式与其余 XML 字节保留；行数不一致或行不可定位时显式拒绝。
+- 新增测试：含非字段行（第 5 行）的封面 → 编辑该行 → 保存 → 重开，文本落盘且 Title 段
+  `<w:b/>`/`<w:sz w:val="56"/>` 仍在；既有封面往返测试改为编辑标题行文本。
+
+### 边界
+
+- 只支持**文本编辑**：`coverLine` 是 `content: "text*"`，行内富文本会被拍平，
+  因此不做样式编辑也不承诺行内混合格式。
+- 多 run 的行（无法唯一定位文本）保持锁定，不做静默丢弃。
+- 封面写回仍是"原 SDT 内文本补丁"，不整块重生成——避免破坏导入文档的封面设计。
+
+## A-3 设计（封面样式可编辑）与前置条件
+
+A-3 与 A-1/A-2 不同：它同时要改**编辑器节点模型**与**保存写回**，且两者必须同批上线，
+否则会出现"能改样式但存不回去"的中间态。
+
+### 必然要动的两处
+
+1. **coverLine 节点模型**
+   - 现状：`content: "text*"` + `marks: ""` + `presentation`（白名单 DOM 树）。
+   - 目标：`content: "inline*"`（允许 marks）+ 段落级 attrs（textAlign/段距/行高/字体字号颜色）；
+     `presentation` 由 attrs 与 marks 合成，或直接移除。
+   - 影响：`CoverPage.ts` 的 `readCover`／`lineSpec`／nodeView 重写；工具栏需要把 `coverLine`
+     纳入可格式化目标。
+
+2. **封面写回改为"行级重生成"**
+   - 现状：按行补丁文本（A-2），样式字节保留。
+   - 目标：对每行解析成 `NormalizedParagraph`，与原始行 IR 比较：
+     未变化 → 保留原始 XML 字节；变化 → 用 `generate_paragraph_ooxml` 重生成该段落。
+   - 影响：`CoverLine` 需携带解析后的段落；`cover_source` 需暴露每段在 raw 中的字节范围；
+     `patch_cover_page_sdt` 从"文本补丁"改为"按行替换/保留"。
+
+### 保真边界
+
+- 未改动的行字节保留；改动的行按我们的样式子集重生成——**行内未被建模的 Word 私有属性会丢失**。
+- 这正是之前建议"按归属分治"的原因：Binder 生成的封面（`binder-cover-page`）可以安全重生成；
+  Office 导入的封面重生成会改写原作者的设计。建议 A-3 只对 owned 生效，导入封面维持 A-2 的文本补丁。
+
+### 前置条件（当前未满足）
+
+工作区存在并行的文本框实现，且与本任务落在同一批文件
+（`html.rs`/`patch.rs`/`write_blocks.rs`/`protected_text.rs`/`tests.rs`）与同一批 ED 文件；
+前端当前 `tsc` 因该实现处于中间态而失败。A-3 需要先让工作区回到可编译、可提交的状态，
+否则无法验证"改样式 → 保存 → 重开"的闭环，也无法给出可信的回归结论。

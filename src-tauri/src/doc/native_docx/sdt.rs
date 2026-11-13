@@ -165,7 +165,10 @@ pub(super) fn try_render_cover_page_sdt(
                 u8::from(paragraph.text_range.is_some()),
             ));
         } else {
-            body.push_str(&format!(r#"<div data-cover-field="">{html}</div>"#));
+            body.push_str(&format!(
+                r#"<div data-cover-field="" data-cover-editable="{}">{html}</div>"#,
+                u8::from(paragraph.text_range.is_some()),
+            ));
         }
     }
     let attrs: String = COVER_FIELDS
@@ -179,30 +182,27 @@ pub(super) fn try_render_cover_page_sdt(
     ))
 }
 
-pub(super) fn patch_cover_page_sdt(raw: &str, values: [&str; 4]) -> Result<String, IpcError> {
+pub(super) fn patch_cover_page_sdt(raw: &str, values: &[String]) -> Result<String, IpcError> {
     let ambiguous = || {
         IpcError::new(
             "DOCX_COVER_FIELD_UNSUPPORTED",
-            "无法在原封面中安全定位要修改的字段",
+            "无法在原封面中安全定位要修改的文本",
             true,
             false,
         )
     };
     let (paragraphs, _) = cover_source(raw).ok_or_else(ambiguous)?;
-    let mut present = [false; 4];
-    let mut edits = Vec::new();
-    for paragraph in paragraphs {
-        let Some(field) = paragraph.field else {
-            continue;
-        };
-        present[field] = true;
-        if values[field] != paragraph.text {
-            let range = paragraph.text_range.ok_or_else(ambiguous)?;
-            edits.push((range, escape_xml_text(values[field])));
-        }
-    }
-    if (0..4).any(|field| !present[field] && !values[field].is_empty()) {
+    if paragraphs.len() != values.len() {
         return Err(ambiguous());
+    }
+    let mut edits = Vec::new();
+    for (paragraph, value) in paragraphs.iter().zip(values) {
+        if *value == paragraph.text {
+            continue;
+        }
+        // 只有文本落在唯一 w:t 里的行才能安全替换；其余行保持原样（改了就拒绝，不静默丢失）。
+        let range = paragraph.text_range.clone().ok_or_else(ambiguous)?;
+        edits.push((range, escape_xml_text(value)));
     }
     let mut patched = raw.to_string();
     for (range, replacement) in edits.into_iter().rev() {
@@ -257,13 +257,32 @@ pub(super) fn generate_cover_page_sdt_ooxml(
 pub(super) fn render_cover_block(
     docx_index: usize,
     raw_xml: &str,
+    ctx: &DocxPackageContext,
+    metrics: &mut OpenMetrics,
 ) -> Option<super::blocks::NormalizedTopBlock> {
-    let (paragraphs, _page_break) = cover_source(raw_xml)?;
+    let (paragraphs, page_break) = cover_source(raw_xml)?;
     let mut values: [String; 4] = Default::default();
+    let mut lines = Vec::new();
     for paragraph in paragraphs {
-        if let Some(field) = paragraph.field {
-            values[field] = paragraph.text;
+        // 行标签与样式必须与打开侧 HTML 完全一致，因此复用同一个段落渲染器再拆解；
+        // 这是过渡桥（单个段落片段），封面行模型稳定后由段落样式发射器直接产出。
+        let html = match render_paragraph_top_block(docx_index, paragraph.xml, ctx, metrics) {
+            RenderedTopBlock::Normal(html) => html,
+            _ => return None,
+        };
+        let element = direct_child_elements(&html).into_iter().next()?;
+        let open = element.open_tag(&html);
+        let field = paragraph.field;
+        if let Some(field) = field {
+            values[field] = paragraph.text.clone();
         }
+        lines.push(super::blocks::CoverLine {
+            field: field.map(|index| COVER_FIELDS[index].to_string()),
+            editable: paragraph.text_range.is_some(),
+            tag: element.name.to_ascii_lowercase(),
+            style: xml_attr(open, "style").unwrap_or_default(),
+            text: paragraph.text,
+        });
     }
     let [title, subtitle, author, date] = values;
     Some(super::blocks::NormalizedTopBlock {
@@ -275,6 +294,8 @@ pub(super) fn render_cover_block(
             subtitle,
             author,
             date,
+            lines,
+            page_break,
         },
     })
 }

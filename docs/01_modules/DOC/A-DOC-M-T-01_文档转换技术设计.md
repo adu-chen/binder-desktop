@@ -212,7 +212,7 @@ BR-WS-PERSIST-001 保障），无半成品落盘；转换中断不残留破坏�
 | 必需待扩展 → 收口升档目标 | H1-H6、段落对齐/行距/缩进、斜体/下划线/删除线/上下标/代码/链接/高亮底纹、有序/无序列表、基础表格/合并单元格/表格列宽（`tblGrid`/`tcW`）、边框底纹框（Callout `<w:pBdr>+<w:shd>+<w:ind>`）、`<w:sdt>` 封面/目录、OMML `<m:oMath>`、页面设置 OOXML（`pgSz/pgMar/cols/background/header/footer/watermark`） | 当前代码已实现部分特性但在清单 v1.6.0 中部分仍标 `required_pending`/`unsupported`；完成真实 Word/WPS OOXML 往返测试闭环后逐项升档为 `verified` | 禁止跳过实测提前把未闭环特性标为 `verified`；每项均须具真实 Word/WPS 样本读写与重开断言 |
 | 尽力保留 | 字体族、字号、同名 custom-style | 内容及可承载的样式尽力保留；缺字与字号度量差异通过 `fontSubstitutions` / `style_report` 对用户明示 | 纯 Rust `native_docx` 直接读写 `w:rFonts`/`w:sz`/`w:pStyle`（零 Pandoc/Lua/`reference.docx`）；未证实跨平台字体完全一致前不宣称无损 |
 | 模板默认（新增/新建无基线场景） | 无 `base_docx` 基线时由纯 Rust 生成的默认 `pgSz/pgMar/styles` | 新建 BDocx 与导出 DOCX 使用纯 Rust 合规默认模板；已有 DOCX 编辑优先继承原文档 `sectPr` 并由页面设置对话框显式修改 | 不再使用 `reference.docx` 或假借「仅模板继承」掩盖既有页面属性读取缺失 |
-| 只读保护 / 明确不处理 | 修订（`w:ins`/`w:del`）、批注（`w:commentReference`）、脚注/尾注、Arbitrary `<w:txbxContent>` / `<v:textbox>`、SmartArt、非图片 `<w:drawing>`/`<mc:AlternateContent>`、VBA 宏、复杂样式继承链、浮动对象定位 | 打开时注入 `data-docx-protected` 在编辑器只读锁定，保存时原样字节/节点保留不被误删；复杂对象通过 PRV 只读查看 | `doc.open_for_edit` / `doc.get_style_report` 必须列出命中保护/风险项；禁止静默丢弃或误拆原生文本框/修订 |
+| 只读保护 / 明确不处理 | 修订（`w:ins`/`w:del`）、批注（`w:commentReference`）、脚注/尾注、**外来** Arbitrary `<w:txbxContent>` / `<v:textbox>`、SmartArt、非图片 `<w:drawing>`/`<mc:AlternateContent>`、VBA 宏、复杂样式继承链、外来浮动对象定位 | 打开时注入 `data-docx-protected` 在编辑器只读锁定，保存时原样字节/节点保留不被误删；复杂对象通过 PRV 只读查看 | `doc.open_for_edit` / `doc.get_style_report` 必须列出命中保护/风险项；禁止静默丢弃或误拆原生文本框/修订 |
 
 五档报告已由 `doc.open_for_edit` 同次结果和 `doc.get_style_report` 提供：报告按实际 HTML 命中的特性分类，
 并携带 DOCX 文本颜色、TableCellShading、字体替代（`fontSubstitutions`）、受保护复杂 OOXML 块统计以及图片实例/嵌入资源/尺寸恢复计数；ED 在状态栏显示报告摘要与可展开提示。不能匹配的来源特性不得被报告为保真。
@@ -222,7 +222,7 @@ rule_id: BR-DOC-DATA-002
 主链路: DOC-CONVERT
 域: DATA
 -->
-docx 进入编辑态必须按真实四方对齐的 StyleSubset 执行与告知：已实测项维持 Word/WPS 真实 OOXML 回归；未通过真实往返测试的特性不得在清单或报告中提前标为 `verified`；尽力保留项及字体替代必须对用户可知；受保护 OOXML 以磁盘态来源为准。可唯一定位的 VML 文本框与修订或批注段落允许修改普通 `w:t`；可唯一定位的单文字节点行内插入和删除修订允许按同一加载基线、段落和修订 ID 逐条接受或拒绝。未处理的修订、批注边界和对象结构必须保留。无法安全定位的内容、脚注、复杂文本框、SmartArt、非图片 DrawingML 仅保留并限制编辑，不得静默改写。TableCellShading 包含显式 `#RRGGBB` 与 `w:themeFill` 主题色计算映射（透明度/渐变/图案计入未恢复）。嵌入图片支持受控相对资源、alt、显式尺寸、文档流顺序/删除及独立块级 `<w:p><w:r><w:drawing>` 与行内 `<w:r><w:drawing>` 区分；退役基于隐藏文本标记的 `BINDER_IMAGE_LAYOUT_` 走私机制；workspace 项目图片以相对路径、格式/magic 和 SHA-256 校验物化，源文件只读不改；浮动或绝对定位不属于保证集。
+docx 进入编辑态必须按真实四方对齐的 StyleSubset 执行与告知：已实测项维持 Word/WPS 真实 OOXML 回归；未通过真实往返测试的特性不得在清单或报告中提前标为 `verified`；尽力保留项及字体替代必须对用户可知；受保护 OOXML 以磁盘态来源为准。可唯一定位的 VML 文本框（包括 Binder 新建的浮动文本框）与修订或批注段落允许修改普通 `w:t`；可唯一定位的单文字节点行内插入和删除修订允许按同一加载基线、段落和修订 ID 逐条接受或拒绝。未处理的修订、批注边界和对象结构必须保留。无法安全定位的内容、脚注、复杂文本框、SmartArt、非图片 DrawingML 仅保留并限制编辑，不得静默改写。TableCellShading 包含显式 `#RRGGBB` 与 `w:themeFill` 主题色计算映射（透明度/渐变/图案计入未恢复）。嵌入图片支持受控相对资源、alt、显式尺寸、文档流顺序/删除及独立块级 `<w:p><w:r><w:drawing>` 与行内 `<w:r><w:drawing>` 区分；退役基于隐藏文本标记的 `BINDER_IMAGE_LAYOUT_` 走私机制；workspace 项目图片以相对路径、格式/magic 和 SHA-256 校验物化，源文件只读不改；浮动或绝对定位不属于保证集。
 
 旧版单节页面配置先迁移到有效分节配置，仅映射发生变化的字段；无法定位目标节的旧配置拒绝写入。没有旧页面设置的快照可沿用同基线磁盘文件的分节设置。保存先核对来源分节边界的唯一性和顺序，正文、目录和页对象基于同一份有效配置准备部件后统一封包。旋转自定义纸张保留原始尺寸，页边距等变更局部修改对应节属性，保留未涉及的列宽和 XML。已有页眉页脚只按安全目标局部更新，保留未涉及的页码字段、格式及继承关系；只回收已失去引用的 Binder 生成页对象部件。Binder 自动目录的制表位随所属节正文宽度单独更新，保留条目缓存和导入目录的自定义制表位。
 
@@ -341,7 +341,7 @@ status: mapped
 
 - **外部转换器供应链彻底退场**（DOC-01）：Pandoc、`FontPlan`、LibreOffice、`reference.docx` 与 `preserve-styles.lua` 按 `DOCX-NATIVE-ALIGNMENT-01` 在 Phase 2–5 彻底退出代码与安装包资源清单，历史基线仅留存于 `archive/lo-pandoc-legacy` git tag；构建再复现不依赖外部二进制。
 - **macOS 平台矩阵**（DOC-PLAT-001）：最低 macOS 版本、arm64/x86_64 双架构构建、CSP 离线资源及签名/公证验证随发布工程收口；不得以调用设备外部工具规避。
-- **复杂 OOXML 对象的渐进覆盖与只读保护**：修订、批注、脚注/尾注、SmartArt、Arbitrary 文本框及浮动布局在当前版本严格采取只读保护 + 字节无损旁路策略；未来若需支持编辑须先完成 L1/L2 设计后再开放。
+- **复杂 OOXML 对象的渐进覆盖与只读保护**：修订、批注、脚注/尾注、SmartArt、**外来** Arbitrary 文本框及外来浮动布局采取只读保护 + 字节无损旁路策略；Binder 自己新建的浮动文本框例外，按受保护文本布局生成 VML `<w:textbox>` 并允许编辑框内普通 `w:t`。
 - **Excel/PPT/音视频预览归属**（DOC-03，已联合解除）：Excel 表格由 Rust calamine 解析直出，PPTX/DOCX 由 PRV 前端入库 `packages/genoffice/` 原生引擎只读呈现，音视频由系统解码；与 DOC 编辑链完全解耦。
 - **样式子集与字体替代告知交互形态**（DOC-04）：已在 ED 状态栏显示摘要，后续可演进更细粒度检查抽屉。
 - **运行时临时缓存生命周期治理**：`app_data_dir/doc-runtime/` 媒体/报告/快照目录需随会话关闭与启动过期清理完成自动回收（Phase 2–5 落位，淘汰 `/tmp` 无界目录）。

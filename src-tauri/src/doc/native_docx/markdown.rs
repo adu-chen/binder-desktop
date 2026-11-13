@@ -485,6 +485,7 @@ pub fn docx_to_markdown(docx_bytes: &[u8]) -> Result<String, IpcError> {
                 subtitle,
                 author,
                 date,
+                ..
             } => {
                 ordered_idx = 0;
                 if !title.is_empty() {

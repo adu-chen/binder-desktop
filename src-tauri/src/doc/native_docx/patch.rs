@@ -423,10 +423,13 @@ fn patch_docx_blocks(
                     subtitle,
                     author,
                     date,
+                    lines,
+                    ..
                 } => {
                     if let Some(raw) = orig_slice {
-                        new_body_inner
-                            .push_str(&patch_cover_page_sdt(raw, [title, subtitle, author, date])?);
+                        let texts: Vec<String> =
+                            lines.iter().map(|line| line.text.clone()).collect();
+                        new_body_inner.push_str(&patch_cover_page_sdt(raw, &texts)?);
                     } else {
                         new_body_inner.push_str(&generate_cover_page_sdt_ooxml(
                             title, subtitle, author, date,
@@ -469,7 +472,7 @@ fn patch_docx_blocks(
                         ));
                     }
                 }
-                NormalizedBlockContent::ProtectedText { kind, edits, .. } => {
+                NormalizedBlockContent::ProtectedText { kind, edits, layout } => {
                     if let Some(raw) = orig_slice {
                         let source_kind = super::body::detect_protected_kind("w:p", raw);
                         if source_kind != Some(kind.as_str())
@@ -488,6 +491,27 @@ fn patch_docx_blocks(
                             kind,
                             &ctx,
                         )?);
+                    } else if kind == "textbox" {
+                        let layout = layout.as_ref().ok_or_else(|| {
+                            IpcError::new(
+                                "DOCX_TEXTBOX_INVALID",
+                                "无法解析文本框内容，已拒绝保存",
+                                true,
+                                false,
+                            )
+                        })?;
+                        new_body_inner.push_str(&super::write_blocks::generate_floating_text_box_ooxml(
+                            layout,
+                            block.block_id.as_deref(),
+                            position,
+                        )?);
+                    } else {
+                        return Err(IpcError::new(
+                            "DOCX_PROTECTED_TEXT_CHANGED",
+                            "缺少受保护对象的来源 XML",
+                            true,
+                            false,
+                        ));
                     }
                 }
                 NormalizedBlockContent::Protected => {

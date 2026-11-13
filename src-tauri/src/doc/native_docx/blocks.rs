@@ -93,6 +93,10 @@ pub(super) enum NormalizedBlockContent {
         subtitle: String,
         author: String,
         date: String,
+        /// 封面行（文档顺序）：字段绑定 + 行标签/样式/文本，编辑器据此还原封面版式。
+        lines: Vec<CoverLine>,
+        /// 封面后是否插入分页（`data-cover-page-break`）。
+        page_break: bool,
     },
     Toc {
         title: String,
@@ -106,6 +110,16 @@ pub(super) enum NormalizedBlockContent {
         /// 受保护对象的版面结构：打开侧据此生成 HTML，投影据此重建编辑器节点。
         layout: Option<ProtectedTextLayout>,
     },
+}
+
+/// 封面的一行：标签/样式/文本 + 可选字段绑定。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct CoverLine {
+    pub(super) field: Option<String>,
+    pub(super) editable: bool,
+    pub(super) tag: String,
+    pub(super) style: String,
+    pub(super) text: String,
 }
 
 /// 受保护对象的版面结构（文本框/修订/批注的盒子样式与行内片段）。

@@ -160,7 +160,7 @@ Markdown 可导出 DOCX；BDocx 可导出 Markdown；导出 PDF 收敛至原生�
 
 `DOCX-NATIVE-ALIGNMENT-01` 工具栏与画布收口规则（Phase 2–5 约束）：
 - **格式刷（`formatBrush`）**：提取并应用格式时必须覆盖标题（`heading`）并保留段落左右边距与边框属性。
-- **结构扩展真实化（`裁决 2.1/2.2`）**：原「文本框」更名为**「边框底纹框（Callout）」**（双向映射 4 边 `<w:pBdr> + <w:shd> + <w:ind w:left w:right>` 与 `marginRight`/`indent_right_twips`；外来 `<w:txbxContent>`/`<v:textbox>` 保留来源结构，能安全定位的 VML 文本框开放普通文字编辑）；**封面页**使用 `<w:sdt>` 封面结构与 `<w:sectPr><w:titlePg/></w:sectPr>` 声明（移除硬编码 `"等线 Light"` 依赖）；**生成目录**使用 `TocBlock` + `<w:sdt>` + `TOC \o "1-3" \h \z \u` + `TOC1..9` 双向映射；**数学公式**使用 `MathNode` 双向映射 `<m:oMath>`（OMML ↔ LaTeX）。
+- **结构扩展真实化（`裁决 2.1/2.2`）**：原「文本框」更名为**「边框底纹框（Callout）」**（双向映射 4 边 `<w:pBdr> + <w:shd> + <w:ind w:left w:right>` 与 `marginRight`/`indent_right_twips`；外来 `<w:txbxContent>`/`<v:textbox>` 保留来源结构，能安全定位的 VML 文本框开放普通文字编辑；Binder 工具栏新建的浮动文本框按同一受保护文本布局生成，并允许整块删除）；**封面页**使用 `<w:sdt>` 封面结构与 `<w:sectPr><w:titlePg/></w:sectPr>` 声明（移除硬编码 `"等线 Light"` 依赖）；**生成目录**使用 `TocBlock` + `<w:sdt>` + `TOC \o "1-3" \h \z \u` + `TOC1..9` 双向映射；**数学公式**使用 `MathNode` 双向映射 `<m:oMath>`（OMML ↔ LaTeX）。
 - **页面设置 vs 阅读视图偏好严格隔离（`Q3=3A`）**：写入 OOXML 的页面设置（`pgSz`/`pgMar`/`cols`/`background`/简单页眉页脚/水印）与仅影响阅读体验的视图偏好（标尺、网格线、格式标记、深色纸张，严格归 `edViewPrefsStore`）必须在工具栏分区呈现，禁止混淆；页间/页脚分隔显示真实计算分页页码，禁止硬编码 `"— 第 1 页 —"`。
 - **受控图片与受保护块（`5A/5B`）**：工具栏提供工作区图片选择器调用 `doc.import_project_image` 受控插图；含 `data-docx-protected` 的未纳入可编辑复杂 OOXML 节点渲染明确只读锁徽标并阻断误修改；移除编辑器遗留 `"正在转换文档…"` 旧提示文案。
 
