@@ -901,3 +901,20 @@ IR 只带 `list_kind/level/type/start`，丢了 `num_id`；适配器无从判断
 
 注：`data-list-id` 只用于打开与对照；编辑器序列化后该属性会丢失，但投影是打开时由原生块生成的，
 不依赖会话 HTML，因此不影响投影正确性。
+
+## 真实文档影子采集 · 第六轮（2026-11-13）
+
+已收敛：`智能餐饮机器人…商业计划书` 在列表编号分组修复后 `equal: true`。
+
+处置:
+  1. 高亮大小写（`#ffff00` vs `#FFFF00`）—— 大小写取决于 HTML 原文，不存在"统一正确值"。
+     移到比较器处理：mark 的十六进制颜色在比较时统一大写，语义相同不再算差异。
+  2. TOC 条目 JSON 键序不同（`level,text,anchor,page` vs `anchor,level,page,text`）——
+     适配器改为按 `parseTocEntriesJson` 的归一化规则重建（键序、层级裁剪、空文本过滤）。
+  3. 标题缺 `tocBookmarks` —— IR 增加 `toc_bookmarks`（原生取段落书签；HTML 侧反解
+     `data-docx-toc-bookmarks`），投影输出、适配器写回 `tocBookmarks`。
+  4. 属性差异消息补上节点类型（形如 `$.content[5](paragraph).marginLeft`），
+     为剩余的 `marginLeft: null ≠ "18pt"` 提供定位信息。
+
+待确认: `01_原生DOCX只读预览_全要素样本` 还剩 `marginLeft: null ≠ "18pt"`（4 处），
+下一轮由节点类型定位。

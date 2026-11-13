@@ -120,6 +120,9 @@ pub(super) struct ProjectedStyle {
     pub(super) style_font_size: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) style_font_family: Option<String>,
+    /// 标题上的目录书签（编辑器用于目录跳转）。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) toc_bookmarks: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) line_height: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -571,6 +574,7 @@ fn project_style(paragraph: &NormalizedParagraph) -> ProjectedStyle {
         style_color: paragraph.style_color.as_ref().map(|hex| hash_hex(hex)),
         style_font_size: paragraph.style_font_size_half_pt.map(format_half_pt_as_css_pt),
         style_font_family: paragraph.style_font_family.clone(),
+        toc_bookmarks: paragraph.toc_bookmarks.clone(),
         line_height: paragraph
             .line_height_240
             .map(|value| format!("{:.2}", f64::from(value) / 240.0)),

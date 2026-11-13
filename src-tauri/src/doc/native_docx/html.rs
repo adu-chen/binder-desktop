@@ -433,6 +433,9 @@ fn extract_paragraph_base_from_open_tag(open_tag: &str) -> NormalizedParagraph {
                 .or_else(|| Some("CBD5E1".to_string()))
         }
     });
+    let toc_bookmarks = xml_attr(open_tag, "data-docx-toc-bookmarks")
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .unwrap_or_default();
     let page_break_before = xml_attr(open_tag, "data-page-break").is_some_and(|v| {
         v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("before")
     }) || extract_css_prop(open_tag, "page-break-before")
@@ -457,6 +460,7 @@ fn extract_paragraph_base_from_open_tag(open_tag: &str) -> NormalizedParagraph {
         shading_hex,
         border_bottom_color,
         page_break_before,
+        toc_bookmarks,
         ..NormalizedParagraph::default()
     }
 }

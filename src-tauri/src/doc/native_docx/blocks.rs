@@ -57,6 +57,8 @@ pub(super) struct NormalizedParagraph {
     pub(super) list_start: Option<u32>,
     /// 编号定义 id：相邻但编号定义不同的列表必须保持为两个列表，不能合并。
     pub(super) list_group: Option<String>,
+    /// 标题段落上的书签名，供目录条目跳转使用。
+    pub(super) toc_bookmarks: Vec<String>,
     pub(super) align: Option<String>,
     pub(super) line_height_240: Option<u32>,
     pub(super) space_before_twips: Option<u32>,

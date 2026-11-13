@@ -152,6 +152,8 @@ function normalizeBlock(node: Json): Json {
   return {
     ...node,
     ...(normalizedAttrs ? { attrs: normalizedAttrs } : {}),
+    // 颜色只差大小写不算差异：编辑器按 HTML 原文保留，投影按 IR 归一，两者语义相同。
+    ...(node.marks ? { marks: node.marks.map(normalizeMark) } : {}),
     ...(node.content ? { content: node.content.map(normalizeBlock) } : {}),
   };
 }
@@ -186,6 +188,18 @@ function typeHistogramDiff(left: Json[], right: Json[]): string {
   return parts.length ? `（${parts.join("，")}）` : "";
 }
 
+function normalizeMark(mark: { type: string; attrs?: Record<string, unknown> }): {
+  type: string;
+  attrs?: Record<string, unknown>;
+} {
+  if (!mark.attrs) return mark;
+  const attrs = { ...mark.attrs };
+  if (typeof attrs.color === "string" && /^#[0-9a-fA-F]{6}$/.test(attrs.color)) {
+    attrs.color = attrs.color.toUpperCase();
+  }
+  return { ...mark, attrs };
+}
+
 function diffNode(left: Json, right: Json, path: string, diffs: string[]): void {
   if (diffs.length >= MAX_DIFFS) return;
   if (left.type !== right.type) {
@@ -216,7 +230,7 @@ function diffNode(left: Json, right: Json, path: string, diffs: string[]): void 
   for (const key of new Set([...Object.keys(leftAttrs), ...Object.keys(rightAttrs)])) {
     const a = JSON.stringify(leftAttrs[key] ?? null);
     const b = JSON.stringify(rightAttrs[key] ?? null);
-    if (a !== b) diffs.push(`${path}.${key}: ${a} ≠ ${b}`);
+    if (a !== b) diffs.push(`${path}(${left.type}).${key}: ${a} ≠ ${b}`);
     if (diffs.length >= MAX_DIFFS) return;
   }
 

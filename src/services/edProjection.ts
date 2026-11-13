@@ -243,6 +243,8 @@ function blockAttrs(block: DocProjectionBlock): Record<string, unknown> {
     if (typeof value === "boolean") attrs[key] = value;
   }
   if (style.pageBreakBefore === true) attrs.pageBreakBefore = "before";
+  const bookmarks = style.tocBookmarks;
+  if (Array.isArray(bookmarks) && bookmarks.length) attrs.tocBookmarks = bookmarks;
   return attrs;
 }
 
@@ -323,6 +325,28 @@ function marksToNodes(run: DocProjectionRun): MarkJSON[] {
   return out;
 }
 
+/**
+ * 与 `TocBlock.parseTocEntriesJson` 同规则地重建条目 JSON（键序、裁剪、空文本过滤），
+ * 否则同一目录在两路径下条目串不同。
+ */
+function normalizeTocEntries(entries: Array<Record<string, unknown>> | undefined): Array<Record<string, unknown>> {
+  return (entries ?? [])
+    .filter((item) => item && typeof item === "object")
+    .map((item) => {
+      const level = Number(item.level ?? 1);
+      return {
+        level: Number.isInteger(level) ? Math.min(6, Math.max(1, level)) : 1,
+        text: typeof item.text === "string" ? item.text.trim() : "",
+        ...(typeof item.anchor === "string" && item.anchor ? { anchor: item.anchor } : {}),
+        ...(typeof item.targetBlockId === "string" && item.targetBlockId
+          ? { targetBlockId: item.targetBlockId }
+          : {}),
+        ...(typeof item.page === "string" && item.page ? { page: item.page } : {}),
+      };
+    })
+    .filter((item) => Boolean(item.text));
+}
+
 /** 目录：原子节点，条目以 JSON 承载（与 `TocBlock.entriesJson` 同形）。 */
 function tocBlockToNode(block: DocProjectionBlock): JSONContent {
   const toc = block.toc;
@@ -333,7 +357,7 @@ function tocBlockToNode(block: DocProjectionBlock): JSONContent {
       ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
       tocTitle: toc.title || "目录",
       maxLevel: toc.maxLevel ?? 3,
-      entriesJson: JSON.stringify(toc.entries ?? []),
+      entriesJson: JSON.stringify(normalizeTocEntries(toc.entries)),
       generated: false,
       canRefresh: toc.refreshable ?? true,
     },

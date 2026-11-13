@@ -628,6 +628,11 @@ pub(super) fn render_paragraph_block(
             list_type,
             list_start,
             list_group,
+            toc_bookmarks: if ppr.heading_level.is_some() {
+                super::toc::paragraph_bookmark_names(raw_p_xml)
+            } else {
+                Vec::new()
+            },
             align: ppr.align,
             // 固定行距在 HTML 往返里会丢（`line-height: 12pt` 无法解析回 240），此处与之一致。
             line_height_240: match ppr.line_rule.as_deref() {
