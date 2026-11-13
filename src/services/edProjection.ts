@@ -165,9 +165,13 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
         content: runsToContent(block.runs),
       };
     case "blockquote":
+      // 打开侧 `<blockquote data-docx-index><p style=…>`：缩进等块级样式只在内层段落上，
+      // 引用节点自身只承接来源索引。
       return {
         type: "blockquote",
-        attrs: blockAttrs(block),
+        attrs: {
+          ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
+        },
         content: [
           { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) },
         ],
