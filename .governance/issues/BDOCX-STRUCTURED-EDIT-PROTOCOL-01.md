@@ -846,3 +846,18 @@ validation:
 unresolved_items（A-3）:
   - "导入封面的行内格式不可编辑（避免能改但存不回去）；如需支持，需先决定导入封面的保真策略。"
   - "封面段落级样式（对齐/段距）在编辑器里仍不可改：coverLine 不是 textblock，工具栏未纳入。"
+
+## 真实文档影子采集 · 第四轮（2026-11-13）
+
+处置:
+  1. `adapter-invalid: toc` —— 目录适配器未实现（上一轮只做了封面）。已补：
+     IR `Toc` 增加 `refreshable`；投影输出 `toc.refreshable`；适配器生成 `tocBlock` 原子节点
+     （tocTitle/maxLevel/entriesJson/generated/canRefresh）。共享样例加入目录块，等价测试覆盖。
+  2. `textStyle(color="")+code` vs `textStyle(fontFamily="Consolas")+code` —— Color 扩展对未声明
+     颜色的 span 解析出空串，适配器此前给 null。已改为空串默认，与编辑器一致。
+  3. 代码块文本差异与「子节点数 211 ≠ 209」—— 信息不足（控制台截断）。比较器的文本差异改为
+     「长度 + 首个差异窗口」，下一轮可直接定位；结构差异仍输出路径与子节点数。
+
+待下一轮确认:
+  - 代码块（`+code`）的文本切分是否与 HTML 路径一致（换行/hardBreak 表示）。
+  - `智能炒饭机器人…商业计划书` 少 2 个顶层节点：疑似列表嵌套或受保护对象的归并差异。

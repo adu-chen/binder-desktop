@@ -157,7 +157,7 @@ export interface DocProjectionBlock {
     owned?: boolean;
     lines?: DocProjectionCoverLine[];
   };
-  toc?: { title: string; maxLevel: number; entries: Array<Record<string, unknown>> };
+  toc?: { title: string; maxLevel: number; entries: Array<Record<string, unknown>>; refreshable?: boolean };
   protectedKind?: string;
   protectedLayout?: DocProjectionProtectedLayout;
   revisionModel?: boolean;

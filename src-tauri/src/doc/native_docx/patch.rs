@@ -455,6 +455,7 @@ fn patch_docx_blocks(
                     title,
                     max_level,
                     entries,
+                    ..
                 } => {
                     let tab_stop = super::toc::toc_tab_stop(section);
                     if let (
@@ -464,6 +465,7 @@ fn patch_docx_blocks(
                             title: source_title,
                             max_level: source_level,
                             entries: source_entries,
+                            ..
                         }),
                     ) = (
                         block.docx_index,

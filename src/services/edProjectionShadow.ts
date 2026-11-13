@@ -183,8 +183,18 @@ function diffNode(left: Json, right: Json, path: string, diffs: string[]): void 
     diffs.push(`${path}: type ${left.type} ≠ ${right.type}`);
     return;
   }
-  if ((left.text ?? "") !== (right.text ?? "")) {
-    diffs.push(`${path}: text "${left.text ?? ""}" ≠ "${right.text ?? ""}"`);
+  const leftText = left.text ?? "";
+  const rightText = right.text ?? "";
+  if (leftText !== rightText) {
+    let offset = 0;
+    while (offset < leftText.length && offset < rightText.length && leftText[offset] === rightText[offset]) {
+      offset += 1;
+    }
+    // 代码块/长段落整段打印会被控制台截断，这里只给出长度与首个差异窗口。
+    diffs.push(
+      `${path}: text 长度 ${leftText.length}≠${rightText.length}，首个差异 @${offset}: `
+        + `${JSON.stringify(leftText.slice(offset, offset + 24))} ≠ ${JSON.stringify(rightText.slice(offset, offset + 24))}`,
+    );
   }
   const leftMarks = JSON.stringify(left.marks ?? []);
   const rightMarks = JSON.stringify(right.marks ?? []);

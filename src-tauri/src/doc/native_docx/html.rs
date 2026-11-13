@@ -932,6 +932,8 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                             }
                             list
                         };
+                        let refreshable =
+                            xml_attr(open, "data-toc-refreshable").as_deref() != Some("0");
                         out.push(NormalizedTopBlock {
                             block_id: xml_attr(open, "data-block-id"),
                             docx_index,
@@ -940,6 +942,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                 title,
                                 max_level,
                                 entries,
+                                refreshable,
                             },
                         });
                     }

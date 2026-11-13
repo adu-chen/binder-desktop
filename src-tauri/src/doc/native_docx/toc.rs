@@ -278,6 +278,7 @@ pub(super) fn render_toc_block(
             title: data.title,
             max_level: data.max_level,
             entries: data.entries,
+            refreshable: data.refreshable,
         },
     })
 }

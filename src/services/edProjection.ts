@@ -15,7 +15,7 @@ import type {
  * 约定：投影与 `BlockIdExtension` 全局属性同名同值；`docxIndex` 在编辑器里是字符串 attr，
  * 图片宽高是 `imageCssLengthToPx` 归一后的无单位 px 字符串。
  *
- * 未覆盖的块类型（封面/目录/受保护对象）显式抛 `ProjectionUnsupportedBlockError`，
+ * 未覆盖的块类型（仅受保护的「非文本布局」对象）显式抛 `ProjectionUnsupportedBlockError`，
  * 由调用方回退到 v1 HTML 装载，不静默降级成空块。
  */
 
@@ -30,7 +30,6 @@ export class ProjectionUnsupportedBlockError extends Error {
 }
 
 const UNSUPPORTED_BLOCK_KINDS = new Set([
-  "toc",
   // 仅受保护的「非文本布局」对象（如受保护表格）仍无结构可装载：它只有降级文本，没有行/片段。
   "protected",
 ]);
@@ -201,6 +200,8 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
       return protectedTextToNode(block);
     case "coverPage":
       return coverPageToNode(block);
+    case "toc":
+      return tocBlockToNode(block);
     case "paragraph":
       return { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) };
     default:
@@ -311,11 +312,29 @@ function marksToNodes(run: DocProjectionRun): MarkJSON[] {
   const fontFamily = typeof marks.fontFamily === "string" ? marks.fontFamily : "";
   if (color || fontSize || fontFamily) {
     // FontFamily 扩展对未声明的 span 解析出空串（而非 null），装载时必须保持一致才能等价。
-    out.push({ type: "textStyle", attrs: { color: color || null, fontSize: fontSize || null, fontFamily } });
+    // Color 扩展对未声明颜色的 span 解析出空串（FontSize 是自定义扩展，缺省为 null）。
+    out.push({ type: "textStyle", attrs: { color, fontSize: fontSize || null, fontFamily } });
   }
   if (marks.verticalAlign === "superscript") out.push({ type: "superscript" });
   else if (marks.verticalAlign === "subscript") out.push({ type: "subscript" });
   return out;
+}
+
+/** 目录：原子节点，条目以 JSON 承载（与 `TocBlock.entriesJson` 同形）。 */
+function tocBlockToNode(block: DocProjectionBlock): JSONContent {
+  const toc = block.toc;
+  if (!toc) throw new ProjectionUnsupportedBlockError("toc");
+  return {
+    type: "tocBlock",
+    attrs: {
+      ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
+      tocTitle: toc.title || "目录",
+      maxLevel: toc.maxLevel ?? 3,
+      entriesJson: JSON.stringify(toc.entries ?? []),
+      generated: false,
+      canRefresh: toc.refreshable ?? true,
+    },
+  };
 }
 
 function coverPageToNode(block: DocProjectionBlock): JSONContent {

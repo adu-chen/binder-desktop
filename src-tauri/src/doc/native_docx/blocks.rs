@@ -104,6 +104,8 @@ pub(super) enum NormalizedBlockContent {
         title: String,
         max_level: u8,
         entries: Vec<TocEntryItem>,
+        /// 目录是否可刷新（`data-toc-refreshable`）；false 时编辑器不显示刷新入口。
+        refreshable: bool,
     },
     Protected,
     ProtectedText {

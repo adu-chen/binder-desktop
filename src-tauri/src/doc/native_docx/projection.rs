@@ -291,6 +291,7 @@ pub(super) struct ProjectedToc {
     pub(super) title: String,
     pub(super) max_level: u8,
     pub(super) entries: Vec<TocEntryItem>,
+    pub(super) refreshable: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -386,6 +387,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             title,
             max_level,
             entries,
+            refreshable,
         } => ProjectedBlock {
             block_id: block.block_id.clone(),
             docx_index: block.docx_index,
@@ -402,6 +404,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
                 title: title.clone(),
                 max_level: *max_level,
                 entries: entries.clone(),
+                refreshable: *refreshable,
             }),
             protected_kind: None,
             protected_layout: None,
