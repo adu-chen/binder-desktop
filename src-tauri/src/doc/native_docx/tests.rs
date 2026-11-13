@@ -2130,3 +2130,4 @@ fn native_projection_matches_html_derived_projection() {
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
 }
+

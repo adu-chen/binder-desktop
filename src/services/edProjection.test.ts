@@ -20,11 +20,25 @@ describe("BDocx 结构化投影装载", () => {
   });
 
   it("未支持的块类型显式失败，不静默降级", () => {
-    const projection = {
+    for (const kind of ["coverPage", "toc", "protected"]) {
+      const projection = {
+        schemaVersion: 1,
+        blockCount: 1,
+        blocks: [{ kind, protected: true }],
+      } as unknown as DocProjection;
+      expect(() => projectionToDocJSON(projection)).toThrow(ProjectionUnsupportedBlockError);
+    }
+    // protectedText 已有结构，必须能装载而不是继续失败。
+    const text = {
       schemaVersion: 1,
       blockCount: 1,
-      blocks: [{ kind: "coverPage", protected: false }],
+      blocks: [{
+        kind: "protectedText",
+        protected: true,
+        protectedKind: "textbox",
+        protectedLayout: { boxStyle: "width: 320px", lines: [{ runs: [{ kind: "text", slot: 0, text: "内容", style: "font-weight:bold" }] }] },
+      }],
     } as unknown as DocProjection;
-    expect(() => projectionToDocJSON(projection)).toThrow(ProjectionUnsupportedBlockError);
+    expect(projectionToDocJSON(text).content?.[0]?.type).toBe("protectedDocxObject");
   });
 });

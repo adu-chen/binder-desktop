@@ -66,6 +66,10 @@ pub(super) struct ProjectedBlock {
     pub(super) toc: Option<ProjectedToc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) protected_kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) protected_layout: Option<ProjectedProtectedLayout>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) revision_model: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -219,6 +223,37 @@ pub(super) struct ProjectedTableCell {
     pub(super) blocks: Vec<ProjectedBlock>,
 }
 
+/// 受保护对象的版面结构（文本框/修订/批注）；与编辑器 `protectedDocxObject` 子树同构。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ProjectedProtectedLayout {
+    pub(super) box_style: String,
+    pub(super) lines: Vec<ProjectedProtectedLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ProjectedProtectedLine {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) align: Option<String>,
+    pub(super) runs: Vec<ProjectedProtectedRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ProjectedProtectedRun {
+    /// text | locked
+    pub(super) kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) slot: Option<usize>,
+    pub(super) text: String,
+    pub(super) style: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) locked: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) revision_id: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ProjectedCover {
@@ -278,6 +313,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             cover: None,
             toc: None,
             protected_kind: None,
+            protected_layout: None,
+            revision_model: None,
         },
         NormalizedBlockContent::CoverPage {
             title,
@@ -303,6 +340,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             }),
             toc: None,
             protected_kind: None,
+            protected_layout: None,
+            revision_model: None,
         },
         NormalizedBlockContent::Toc {
             title,
@@ -326,6 +365,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
                 entries: entries.clone(),
             }),
             protected_kind: None,
+            protected_layout: None,
+            revision_model: None,
         },
         NormalizedBlockContent::Protected => ProjectedBlock {
             block_id: block.block_id.clone(),
@@ -341,8 +382,10 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             cover: None,
             toc: None,
             protected_kind: None,
+            protected_layout: None,
+            revision_model: None,
         },
-        NormalizedBlockContent::ProtectedText { kind, .. } => ProjectedBlock {
+        NormalizedBlockContent::ProtectedText { kind, layout, .. } => ProjectedBlock {
             block_id: block.block_id.clone(),
             docx_index: block.docx_index,
             kind: "protectedText",
@@ -356,7 +399,53 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             cover: None,
             toc: None,
             protected_kind: Some(kind.clone()),
+            protected_layout: layout.as_ref().map(project_protected_layout),
+            revision_model: Some(kind == "revision"),
         },
+    }
+}
+
+fn project_protected_layout(
+    layout: &super::blocks::ProtectedTextLayout,
+) -> ProjectedProtectedLayout {
+    ProjectedProtectedLayout {
+        box_style: layout.box_style.clone(),
+        lines: layout
+            .lines
+            .iter()
+            .map(|line| ProjectedProtectedLine {
+                align: line.align.clone(),
+                runs: line
+                    .runs
+                    .iter()
+                    .map(|run| match run {
+                        super::blocks::ProtectedTextRun::Text { slot, text, style } => {
+                            ProjectedProtectedRun {
+                                kind: "text",
+                                slot: Some(*slot),
+                                text: text.clone(),
+                                style: style.clone(),
+                                locked: None,
+                                revision_id: None,
+                            }
+                        }
+                        super::blocks::ProtectedTextRun::Locked {
+                            kind,
+                            text,
+                            style,
+                            revision_id,
+                        } => ProjectedProtectedRun {
+                            kind: "locked",
+                            slot: None,
+                            text: text.clone(),
+                            style: style.clone(),
+                            locked: Some(kind.clone()),
+                            revision_id: revision_id.clone(),
+                        },
+                    })
+                    .collect(),
+            })
+            .collect(),
     }
 }
 
@@ -407,6 +496,8 @@ fn project_paragraph(
         cover: None,
         toc: None,
         protected_kind: None,
+        protected_layout: None,
+        revision_model: None,
     }
 }
 

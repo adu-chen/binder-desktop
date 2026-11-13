@@ -646,3 +646,36 @@ validation:
 unresolved_items（S8 新增）:
   - "投影仍不含内容指纹/哈希；跨端规范化规则与共享样例仍未定义。"
   - "受保护对象在投影里仍只有 protectedKind，S7b-2 才补 layout 与适配器映射。"
+
+## S7b-2 Task Runtime Report — 受保护对象进入投影契约
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+changed_files:
+  - src-tauri/src/doc/native_docx/projection.rs # 新增 ProjectedProtectedLayout/Line/Run，块输出 protectedLayout 与 revisionModel
+  - src/services/docService.ts # 投影类型补充 protectedLayout/revisionModel 与子类型
+  - src/services/edProjection.ts # protectedText → protectedDocxObject 子树；新增 pickPresentationStyle；fail-closed 集合收窄为 opaque protected
+  - src/services/edProjection.test.ts # 失败关闭用例覆盖 coverPage/toc/protected，并断言 protectedText 可装载
+  - src/services/__fixtures__/bdocx-projection-v1.json # 样例增加文本框受保护块
+  - docs/01_modules/DOC/A-DOC-I-P-01_文档转换接口协议.md # v1.20 契约说明
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（737 tests；样例变严，计数不变）
+  - cargo test --lib doc:: # passed（62 项）
+  - npm run test:plan / test:related -- --files [changed] # passed（exit 0）
+  - npm run governance:audit # passed
+
+验收结论：文本框类受保护对象可由投影装载，且与 HTML 装载得到同一编辑器文档；
+`paperStyle` 的白名单过滤在适配器内与 `ProtectedDocxObject.presentationStyle` 同规则，由等价测试守住。
+
+fail-closed 集合从 4 类收窄为 1 类：
+  - 仍不支持：受保护「非文本布局」对象（如受保护表格）——它只有降级文本，没有行/片段结构。
+  - 已支持：封面、目录（S7a 契约 + 适配器）、protectedText（本次）。
+
+unresolved_items（S7b-2 新增）:
+  - "受保护表格等 opaque 对象需要在 IR 侧补 `fallback` 文本才能装载；当前装载侧失败关闭。"
+  - "修订决策（accept/reject）仍只存在于提交侧，投影不带 decisions；装载出的修订节点 decision 为 null。"

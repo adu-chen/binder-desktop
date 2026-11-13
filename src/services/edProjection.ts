@@ -32,8 +32,8 @@ export class ProjectionUnsupportedBlockError extends Error {
 const UNSUPPORTED_BLOCK_KINDS = new Set([
   "coverPage",
   "toc",
+  // 仅受保护的「非文本布局」对象（如受保护表格）仍无结构可装载：它只有降级文本，没有行/片段。
   "protected",
-  "protectedText",
 ]);
 
 /** 列表容器类型：投影按扁平 listItem + level 描述，装载时还原成嵌套列表。 */
@@ -167,6 +167,8 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
     case "table":
       if (!block.table) throw new ProjectionUnsupportedBlockError("table");
       return tableToNode(block);
+    case "protectedText":
+      return protectedTextToNode(block);
     case "paragraph":
       return { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) };
     default:
@@ -282,6 +284,71 @@ function marksToNodes(run: DocProjectionRun): MarkJSON[] {
   if (marks.verticalAlign === "superscript") out.push({ type: "superscript" });
   else if (marks.verticalAlign === "subscript") out.push({ type: "subscript" });
   return out;
+}
+
+const OBJECT_STYLE_PROPS = ["width", "min-height", "background-color", "border-color", "border-width"];
+const LINE_STYLE_PROPS = ["text-align"];
+const RUN_STYLE_PROPS = [
+  "color",
+  "background-color",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "text-decoration",
+  "vertical-align",
+];
+
+/**
+ * 与 `ProtectedDocxObject.presentationStyle` 同规则：只用 CSSOM 取白名单属性并按 `prop:value` 拼接。
+ * 两边必须一致，否则同一文档会因装载路径不同而得到不同的 paperStyle（等价测试会守住）。
+ */
+export function pickPresentationStyle(style: string, properties: string[]): string {
+  if (!style) return "";
+  const probe = document.createElement("span");
+  probe.setAttribute("style", style);
+  return properties
+    .map((property) => {
+      const value = probe.style.getPropertyValue(property);
+      return value && !/[;{}]/.test(value) ? `${property}:${value}` : "";
+    })
+    .filter(Boolean)
+    .join(";");
+}
+
+/** 受保护对象：由投影的行/片段结构重建 `protectedDocxObject` 子树。 */
+function protectedTextToNode(block: DocProjectionBlock): JSONContent {
+  const layout = block.protectedLayout;
+  if (!layout) throw new ProjectionUnsupportedBlockError(block.kind);
+  return {
+    type: "protectedDocxObject",
+    attrs: {
+      ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
+      docxProtected: "1",
+      ...(block.protectedKind ? { docxProtectedKind: block.protectedKind } : {}),
+      editLayout: "1",
+      revisionModel: block.revisionModel ? "1" : null,
+      fallback: "",
+      paperStyle: pickPresentationStyle(layout.boxStyle, OBJECT_STYLE_PROPS),
+    },
+    content: layout.lines.map((line) => ({
+      type: "protectedDocxLine",
+      attrs: {
+        paperStyle: pickPresentationStyle(line.align ? `text-align:${line.align}` : "", LINE_STYLE_PROPS),
+      },
+      content: line.runs.map((run) => ({
+        type: "protectedDocxRun",
+        attrs: {
+          slot: run.kind === "text" && run.slot !== undefined ? String(run.slot) : null,
+          locked: run.kind === "locked" ? (run.locked ?? null) : null,
+          revisionId: run.revisionId ?? null,
+          decision: null,
+          paperStyle: pickPresentationStyle(run.style, RUN_STYLE_PROPS),
+        },
+        content: run.text ? [{ type: "text", text: run.text }] : [],
+      })),
+    })),
+  };
 }
 
 function tableToNode(block: DocProjectionBlock): JSONContent {

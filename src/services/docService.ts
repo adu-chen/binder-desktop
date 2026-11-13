@@ -91,6 +91,26 @@ export interface DocProjectionTableRow {
   cells: DocProjectionTableCell[];
 }
 
+/** 受保护对象的版面片段：`kind=text` 为可编辑槽，`kind=locked` 为修订/锁定内容。 */
+export interface DocProjectionProtectedRun {
+  kind: "text" | "locked";
+  slot?: number;
+  text: string;
+  style: string;
+  locked?: string;
+  revisionId?: string;
+}
+
+export interface DocProjectionProtectedLine {
+  align?: string;
+  runs: DocProjectionProtectedRun[];
+}
+
+export interface DocProjectionProtectedLayout {
+  boxStyle: string;
+  lines: DocProjectionProtectedLine[];
+}
+
 /**
  * BDocx 结构化投影的块（版本 1）。`style` 与 `BlockIdExtension` 全局属性同名，值为 CSS 字符串；
  * `blockId` 是打开链注入的会话内锚，跨打开不稳定；`docxIndex` 是 OOXML 正文来源索引。
@@ -119,6 +139,8 @@ export interface DocProjectionBlock {
   cover?: { title: string; subtitle: string; author: string; date: string };
   toc?: { title: string; maxLevel: number; entries: Array<Record<string, unknown>> };
   protectedKind?: string;
+  protectedLayout?: DocProjectionProtectedLayout;
+  revisionModel?: boolean;
 }
 
 export interface DocProjection {

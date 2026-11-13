@@ -42,6 +42,8 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 > 投影由读取侧**原生块**直接产出（打开链一次读取同时得到 HTML 与块），不再二次解析编辑 HTML；
 > 会话内 `blockId` 由编辑器装载时生成，不进入投影（HTML 路径的 id 由 `block_backfill` 注入，两者不互通）。
 > 契约版本只允许增量字段；内容指纹尚未纳入，补齐前不得以投影替代 `html` 作为装载输入。
+> 受保护对象（文本框/修订/批注）除 `protectedKind` 外还输出 `protectedLayout`（盒样式 + 行 + 片段）
+> 与 `revisionModel`，供编辑器重建只读节点；受保护的「非文本布局」对象仍只有类型，装载侧保持失败关闭。
 > 投影不读盘、不物化媒体、不进入保存链。
 
 > md 不经 DOC（编辑模型原生格式，ED 直载）；docx 往返中 `block_backfill` 分配会话级 `data-block-id` 并结合 `data-docx-index` 驱动 `native_docx` 手术式 Patch（未改动块与受保护复杂 OOXML 节点 100% 字节级无损保留）。
@@ -113,6 +115,7 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 | 2026-11-06 | v1.15 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖，PRV 预览收敛至前端原生（DOCX/PPTX）与 Rust calamine 表格，导出 PDF 收敛至打印，声明旧版 .doc/.ppt 不支持。 |
 | 2026-07-30 | v1.15 | BDOCX-IMAGE-COMPOSITE-IMPORT-01 人工入口闭合：`doc.import_project_image` 同时接受系统绝对路径、项目文件树规范相对路径或剪贴板 PNG/JPEG data URL；所有来源统一做大小、magic、哈希、去重和原子复制。 |
 | 2026-11-07 | v1.16 | DOCX-NATIVE-ENGINE-01：`doc.open_for_edit` 与 `doc.save_from_edit` 全面接入纯 Rust native_docx 原生 OOXML 手术式 Patch 引擎；闭合 blockId 往返保留（未改动块 100% 字节级无损保留）；支持单元格主题底纹（w:themeFill）与字符高亮底色双向往返。 |
+| 2026-11-13 | v1.20 | BDOCX-STRUCTURED-EDIT-PROTOCOL-01 S7b-2：投影为受保护对象增加 `protectedLayout`（盒样式/行/片段）与 `revisionModel`，编辑器适配器据此重建只读节点；受保护「非文本布局」对象仍失败关闭 |
 | 2026-11-13 | v1.19 | BDOCX-STRUCTURED-EDIT-PROTOCOL-01 S8：投影改由读取侧原生块直接产出（打开链一次读取同时得到 HTML 与块），不再二次解析编辑 HTML；明确会话内 blockId 不进入投影 |
 | 2026-11-13 | v1.18 | BDOCX-STRUCTURED-EDIT-PROTOCOL-01：`doc.open_for_edit` 新增可选 `projection` 只读结构化投影（`schemaVersion=1`，编辑器语义取值、块身份与来源索引显式化），默认关闭且不改变既有字段；明确投影在标题行内样式与内容指纹补齐前不得替代 `html` 作为装载真值 |
 | 2026-11-09 | v1.17 | DOCX-NATIVE-ALIGNMENT-01：补齐 `doc.create_draft(overwrite=false)` 防静默覆盖/禁套娃契约、`is_bdocx` 开存强校验、`app_data_dir/doc-runtime/` 临时目录收敛、纯 Rust `prv.export`（`md/txt↔docx`，零 Pandoc）、受保护复杂 OOXML 节点锁定、Callout/SDT/OMML/PageSetup/列宽及原生 `<w:drawing>` 块/行内图片契约，移除历史 Pandoc/LO 残留表述。 |
