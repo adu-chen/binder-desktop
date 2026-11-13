@@ -1,10 +1,9 @@
 import { Node, mergeAttributes } from "@tiptap/core";
-import { DOMSerializer, Fragment, type DOMOutputSpec, type Node as PMNode, type Schema } from "@tiptap/pm/model";
+import { DOMSerializer, DOMParser as PMDOMParser, Fragment, type DOMOutputSpec, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 
 const fields = ["title", "subtitle", "author", "date"] as const;
 type CoverField = typeof fields[number];
-type CoverContent = string | [string, { style?: string }, ...CoverContent[]];
 
 export interface CoverPageAttrs {
   title: string;
@@ -21,23 +20,7 @@ declare module "@tiptap/core" {
   }
 }
 
-const styleProperties = [
-  "text-align", "color", "font-size", "font-family", "font-weight", "font-style",
-  "background-color", "border-bottom", "line-height", "margin-top", "margin-bottom",
-  "margin-left", "margin-right", "text-indent", "text-decoration", "vertical-align",
-];
 
-function coverContent(node: globalThis.Node): CoverContent {
-  if (!(node instanceof HTMLElement)) return node.textContent ?? "";
-  const tag = node.tagName.toLowerCase();
-  const safeTag = /^(p|h[1-6]|span|strong|b|em|i|u|s|sub|sup|code|mark|br)$/.test(tag) ? tag : "span";
-  const style = styleProperties
-    .map((property) => [property, node.style.getPropertyValue(property)])
-    .filter(([, value]) => value && !/[;{}]/.test(value))
-    .map(([property, value]) => `${property}: ${value}`)
-    .join("; ");
-  return [safeTag, style ? { style } : {}, ...Array.from(node.childNodes, coverContent)];
-}
 
 // Measurements of the native template for newly inserted covers.
 const templateStyles = [
@@ -47,13 +30,23 @@ const templateStyles = [
   "margin-bottom:12pt;font-size:11pt;color:#64748B",
 ];
 
-function buildCoverLine(schema: Schema, field: CoverField | null, editable: boolean, presentation: CoverContent, text: string) {
-  return schema.nodes.coverLine.create({ field, editable, presentation }, text ? schema.text(text) : null);
+function buildCoverLine(
+  schema: Schema,
+  field: CoverField | null,
+  editable: boolean,
+  presentation: [string, { style?: string }],
+  content: Fragment | PMNode[] | string,
+) {
+  const inline = typeof content === "string"
+    ? (content ? [schema.text(content)] : [])
+    : content;
+  return schema.nodes.coverLine.create({ field, editable, presentation }, inline);
 }
 
 function templateCover(schema: Schema, values: CoverPageAttrs) {
   return fields.map((field, index) => buildCoverLine(schema, field, true, [
-    index === 0 ? "h1" : "p", { style: `text-align:center;${templateStyles[index]}` }, "",
+    index === 0 ? "h1" : "p",
+    { style: `text-align:center;${templateStyles[index]}` },
   ], values[field]));
 }
 
@@ -69,51 +62,44 @@ function readCover(element: HTMLElement, schema: Schema): Fragment {
       date: fieldValue("date") ?? text[3] ?? "",
     }));
   }
+  const owned = element.getAttribute("data-cover-source") === "binder";
   return Fragment.fromArray(sourceRows.map((row) => {
     const field = fields.find((key) => key === row.getAttribute("data-cover-field")) ?? null;
     // 可编辑性以来源声明为准：字段行与非字段行只要写回能安全定位文本，都应可编辑。
     const editable = row.getAttribute("data-cover-editable") === "1";
-    const paragraph = row.firstElementChild!;
-    const text = editable && field ? fieldValue(field) ?? paragraph.textContent : paragraph.textContent;
-    return buildCoverLine(schema, field, editable, coverContent(paragraph), text ?? "");
+    const paragraph = row.firstElementChild as HTMLElement;
+    const tag = paragraph.tagName.toLowerCase();
+    const style = paragraph.getAttribute("style") ?? "";
+    // Binder 生成的封面支持行内格式：内容从 DOM 解析为 inline 节点（保留 marks）；
+    // 导入封面维持纯文本，避免"能改样式但存不回去"。
+    // 取解析结果里那个段落/标题节点的行内内容（block 节点不能直接放进 coverLine）。
+    const parsedBlock = owned && editable
+      ? PMDOMParser.fromSchema(schema).parse(paragraph).firstChild
+      : null;
+    const content = parsedBlock ? parsedBlock.content : (paragraph.textContent ?? "");
+    return buildCoverLine(schema, field, editable, [tag, style ? { style } : {}], content);
   }));
 }
 
 /** Keep the source run wrapper around the editable text slot. */
 function lineSpec(node: PMNode): DOMOutputSpec {
   const editable: boolean = node.attrs.editable;
-  const presentation = node.attrs.presentation as CoverContent;
-  let found = false;
-  const render = (content: CoverContent): string | 0 | DOMOutputSpec => {
-    if (typeof content === "string") {
-      if (!editable || found) return content;
-      found = true;
-      return 0;
-    }
-    const [tag, attrs, ...children] = content;
-    const output = children.map(render);
-    if (editable && !children.length && !found) {
-      found = true;
-      output.push(0);
-    }
-    return [tag, { ...attrs }, ...output];
-  };
+  const [tag, attrs] = node.attrs.presentation as [string, Record<string, unknown>?];
   return ["div", {
     "data-cover-field": node.attrs.field ?? "",
     "data-cover-editable": editable ? "1" : "0",
-  }, render(presentation)];
+  }, [tag, { ...(attrs ?? {}) }, 0]];
 }
 
 export const CoverLine = Node.create({
   name: "coverLine",
-  content: "text*",
-  marks: "",
+  content: "inline*",
   defining: true,
   addAttributes() {
     return {
       field: { default: null },
       editable: { default: false },
-      presentation: { default: ["p", {}, ""] },
+      presentation: { default: ["p", {}] },
     };
   },
   renderHTML({ node }) { return lineSpec(node); },
@@ -140,6 +126,11 @@ export const CoverPage = Node.create({
         default: true,
         rendered: false,
         parseHTML: (el) => el.getAttribute("data-cover-page-break") !== "0",
+      },
+      owned: {
+        default: false,
+        parseHTML: (el) => el.getAttribute("data-cover-source") === "binder",
+        renderHTML: (attrs) => (attrs.owned ? { "data-cover-source": "binder" } : {}),
       },
     };
   },

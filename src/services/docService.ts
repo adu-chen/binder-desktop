@@ -98,6 +98,8 @@ export interface DocProjectionCoverLine {
   tag: string;
   style: string;
   text: string;
+  /** 行内内容（Binder 生成的封面可带 marks）。 */
+  runs?: DocProjectionRun[];
 }
 
 /** 受保护对象的版面片段：`kind=text` 为可编辑槽，`kind=locked` 为修订/锁定内容。 */
@@ -151,6 +153,8 @@ export interface DocProjectionBlock {
     author: string;
     date: string;
     pageBreak?: boolean;
+    /** true = Binder 生成；false = Office 导入。 */
+    owned?: boolean;
     lines?: DocProjectionCoverLine[];
   };
   toc?: { title: string; maxLevel: number; entries: Array<Record<string, unknown>> };

@@ -1,7 +1,7 @@
 {
   "note": "BDocx 结构化投影契约样例（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）。html 与 projection 成对维护：Rust 测试断言真实投影等于 projection，TS 测试断言 html 装载与 projection 装载得到同一编辑器文档。",
   "schemaVersion": 1,
-  "html": "<h1 data-docx-index=\"0\" data-docx-style-id=\"Heading1\" data-docx-style-role=\"heading\" style=\"text-align: center; margin-top: 12pt; color: #1F4E79; font-size: 18pt; font-family: 宋体\">季度总结</h1><p data-docx-index=\"1\" style=\"margin-left: 24pt; text-indent: 12pt\">正文<strong>加粗</strong><em>斜体</em><span style=\"color: #FF0000\">红字</span><a href=\"https://example.com\">链接</a></p><ul><li data-docx-index=\"2\"><p data-docx-index=\"2\">要点一</p></li></ul><ol type=\"a\" start=\"3\"><li data-docx-index=\"3\"><p data-docx-index=\"3\">步骤一</p></li></ol><table data-docx-index=\"4\"><colgroup><col style=\"width: 120px\"><col style=\"width: 80px\"></colgroup><tbody><tr><th data-binder-cell-shading=\"#FFE699\" style=\"background-color: #FFE699\"><p>表头</p></th><td><p>单元格</p></td></tr></tbody></table><p data-docx-index=\"5\"><img src=\"media/a.png\" alt=\"图\" style=\"width: 144px\"></p><div data-docx-index=\"6\" data-docx-protected=\"1\" data-docx-protected-kind=\"textbox\" data-docx-text-layout=\"1\" style=\"width: 320px; min-height: 48px\"><p data-docx-protected-line=\"1\" style=\"text-align:center\"><span data-docx-text-slot=\"0\" style=\"font-weight:bold\">文本框内容</span></p></div><p data-docx-index=\"7\"><span style=\"color:#FF0000;background-color:#FFE500\">高亮红字</span></p><div data-type=\"callout\" data-docx-index=\"8\" data-border-color=\"#10B981\" data-bg-color=\"#ECFDF5\" style=\"border-top: 1pt solid #10B981; padding-top: 6pt; margin-left: 12pt\"><p data-docx-index=\"8\" style=\"text-align:center\">提示内容</p></div><div data-type=\"cover-page\" data-docx-index=\"9\" data-cover-page-break=\"1\" data-title=\"产品设计规范\" data-subtitle=\"2026 年度版\" data-author=\"Binder 架构组\" data-date=\"2026-11-09\"><div data-cover-field=\"title\" data-cover-editable=\"1\"><h1 style=\"text-align: center; font-size: 28pt; color: #0F172A\">产品设计规范</h1></div><div data-cover-field=\"subtitle\" data-cover-editable=\"1\"><p style=\"text-align: center; font-size: 14pt\">2026 年度版</p></div></div>",
+  "html": "<h1 data-docx-index=\"0\" data-docx-style-id=\"Heading1\" data-docx-style-role=\"heading\" style=\"text-align: center; margin-top: 12pt; color: #1F4E79; font-size: 18pt; font-family: 宋体\">季度总结</h1><p data-docx-index=\"1\" style=\"margin-left: 24pt; text-indent: 12pt\">正文<strong>加粗</strong><em>斜体</em><span style=\"color: #FF0000\">红字</span><a href=\"https://example.com\">链接</a></p><ul><li data-docx-index=\"2\"><p data-docx-index=\"2\">要点一</p></li></ul><ol type=\"a\" start=\"3\"><li data-docx-index=\"3\"><p data-docx-index=\"3\">步骤一</p></li></ol><table data-docx-index=\"4\"><colgroup><col style=\"width: 120px\"><col style=\"width: 80px\"></colgroup><tbody><tr><th data-binder-cell-shading=\"#FFE699\" style=\"background-color: #FFE699\"><p>表头</p></th><td><p>单元格</p></td></tr></tbody></table><p data-docx-index=\"5\"><img src=\"media/a.png\" alt=\"图\" style=\"width: 144px\"></p><div data-docx-index=\"6\" data-docx-protected=\"1\" data-docx-protected-kind=\"textbox\" data-docx-text-layout=\"1\" style=\"width: 320px; min-height: 48px\"><p data-docx-protected-line=\"1\" style=\"text-align:center\"><span data-docx-text-slot=\"0\" style=\"font-weight:bold\">文本框内容</span></p></div><p data-docx-index=\"7\"><span style=\"color:#FF0000;background-color:#FFE500\">高亮红字</span></p><div data-type=\"callout\" data-docx-index=\"8\" data-border-color=\"#10B981\" data-bg-color=\"#ECFDF5\" style=\"border-top: 1pt solid #10B981; padding-top: 6pt; margin-left: 12pt\"><p data-docx-index=\"8\" style=\"text-align:center\">提示内容</p></div><div data-type=\"cover-page\" data-docx-index=\"9\" data-cover-page-break=\"1\" data-cover-source=\"binder\" data-title=\"产品设计规范\" data-subtitle=\"2026 年度版\" data-author=\"Binder 架构组\" data-date=\"2026-11-09\"><div data-cover-field=\"title\" data-cover-editable=\"1\"><h1 style=\"text-align: center; font-size: 28pt; color: #0F172A\"><strong>产品设计规范</strong></h1></div><div data-cover-field=\"subtitle\" data-cover-editable=\"1\"><p style=\"text-align: center; font-size: 14pt\">2026 年度版</p></div><div data-cover-field=\"\" data-cover-editable=\"1\"><p style=\"text-align: center\">内部资料</p></div></div>",
   "projection": {
     "blockCount": 10,
     "blocks": [
@@ -233,6 +233,15 @@
             {
               "editable": true,
               "field": "title",
+              "runs": [
+                {
+                  "kind": "text",
+                  "marks": {
+                    "bold": true
+                  },
+                  "text": "产品设计规范"
+                }
+              ],
               "style": "text-align: center; font-size: 28pt; color: #0F172A",
               "tag": "h1",
               "text": "产品设计规范"
@@ -240,11 +249,30 @@
             {
               "editable": true,
               "field": "subtitle",
+              "runs": [
+                {
+                  "kind": "text",
+                  "text": "2026 年度版"
+                }
+              ],
               "style": "text-align: center; font-size: 14pt",
               "tag": "p",
               "text": "2026 年度版"
+            },
+            {
+              "editable": true,
+              "runs": [
+                {
+                  "kind": "text",
+                  "text": "内部资料"
+                }
+              ],
+              "style": "text-align: center",
+              "tag": "p",
+              "text": "内部资料"
             }
           ],
+          "owned": true,
           "pageBreak": true,
           "subtitle": "2026 年度版",
           "title": "产品设计规范"

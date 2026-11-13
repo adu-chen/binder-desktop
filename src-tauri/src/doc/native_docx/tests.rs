@@ -597,6 +597,21 @@ fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
     assert!(reopened.html.contains("text-align: center"));
     // 封面按「行文本」补丁：编辑标题行会把 data-title 与行内文本一起改掉。
     let patched_cover = reopened.html.replace("产品设计规范", "产品与设计规范");
+    // 未改动 → 封面整块原样保留（零字节变化）。
+    let untouched = patch_docx_with_html_and_page_setup(
+        &docx,
+        &reopened.html,
+        None,
+        reopened.page_setup.as_ref(),
+    )
+    .unwrap();
+    assert_eq!(
+        read_zip_entry(&untouched, "word/document.xml"),
+        doc_xml,
+        "未改动封面必须字节保留"
+    );
+
+    // 改动标题文本 → Binder 生成的封面整块重生成；重开后文本与样式仍在。
     let patched = patch_docx_with_html_and_page_setup(
         &docx,
         &patched_cover,
@@ -604,9 +619,24 @@ fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
         reopened.page_setup.as_ref(),
     )
     .unwrap();
-    assert_eq!(
-        read_zip_entry(&patched, "word/document.xml"),
-        doc_xml.replacen("产品设计规范", "产品与设计规范", 1),
+    let patched_dir = dir.join("patched");
+    std::fs::create_dir_all(&patched_dir).unwrap();
+    let patched_path = patched_dir.join("cover.docx");
+    std::fs::write(&patched_path, &patched).unwrap();
+    let repatched = docx_to_edit_html(&patched_path, &dir.join("work_patched")).unwrap();
+    assert!(
+        repatched.html.contains("产品与设计规范"),
+        "重生成后标题文本必须落盘: {}",
+        repatched.html
+    );
+    let patched_xml = read_zip_entry(&patched, "word/document.xml");
+    assert!(
+        patched_xml.contains(r#"<w:b/>"#) && patched_xml.contains(r#"w:val="56""#),
+        "封面标题样式必须保留"
+    );
+    assert!(
+        patched_xml.contains(r#"<w:br w:type="page"/>"#),
+        "封面后的分页必须保留"
     );
     assert!(reopened.html.contains("产品设计规范"));
     assert!(
@@ -2242,8 +2272,22 @@ fn cover_non_field_rows_are_editable_and_patched_by_line() {
     assert!(!reopened.html.contains("内部资料"));
     assert!(reopened.html.contains("产品设计规范"), "字段行不受影响");
 
-    // 样式字节保留：Title 段的加粗与字号仍在原始 OOXML 中。
+    // 样式保留：未改动行的加粗与字号仍在重生成结果中。
     let xml = read_zip_entry(&saved, "word/document.xml");
     assert!(xml.contains(r#"<w:b/>"#) && xml.contains(r#"w:val="56""#), "封面样式必须保留");
+
+    // A-3：给非字段行加粗（模拟编辑器应用 marks）→ owned 封面整块重生成后必须带粗体 run。
+    let styled = opened.html.replace("内部资料", "<strong>对外公开</strong>");
+    let styled_saved =
+        patch_docx_with_html_and_page_setup(&docx, &styled, None, opened.page_setup.as_ref())
+            .expect("保存封面样式修改");
+    let styled_xml = read_zip_entry(&styled_saved, "word/document.xml");
+    assert!(styled_xml.contains("对外公开"), "样式编辑后的文本必须落盘");
+    assert!(
+        styled_xml.matches("<w:b/>").count() >= 2,
+        "新增的粗体必须写入 OOXML: {styled_xml}"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+

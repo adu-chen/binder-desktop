@@ -27,7 +27,7 @@ struct CoverParagraph<'a> {
     text_range: Option<Range<usize>>,
 }
 
-fn cover_source(raw: &str) -> Option<(Vec<CoverParagraph<'_>>, bool)> {
+fn cover_source(raw: &str) -> Option<(Vec<CoverParagraph<'_>>, bool, bool)> {
     let sdt = direct_child_elements(raw).into_iter().next()?;
     if sdt.name != "w:sdt" {
         return None;
@@ -131,7 +131,7 @@ fn cover_source(raw: &str) -> Option<(Vec<CoverParagraph<'_>>, bool)> {
             paragraph.field = remaining.next();
         }
     }
-    Some((paragraphs, page_break))
+    Some((paragraphs, page_break, binder))
 }
 
 /**
@@ -148,7 +148,7 @@ pub(super) fn try_render_cover_page_sdt(
     ctx: &DocxPackageContext,
     metrics: &mut OpenMetrics,
 ) -> Option<String> {
-    let (paragraphs, page_break) = cover_source(raw_xml)?;
+    let (paragraphs, page_break, owned) = cover_source(raw_xml)?;
     let mut values = [String::new(), String::new(), String::new(), String::new()];
     let mut body = String::new();
     for paragraph in paragraphs {
@@ -177,8 +177,9 @@ pub(super) fn try_render_cover_page_sdt(
         .map(|(name, value)| format!(r#" data-{name}="{}""#, escape_html_attr(&value)))
         .collect();
     Some(format!(
-        r#"<div data-type="cover-page" data-docx-index="{docx_index}" data-cover-page-break="{}"{attrs}>{body}</div>"#,
+        r#"<div data-type="cover-page" data-docx-index="{docx_index}" data-cover-page-break="{}" data-cover-source="{}"{attrs}>{body}</div>"#,
         u8::from(page_break),
+        if owned { "binder" } else { "office" },
     ))
 }
 
@@ -191,7 +192,7 @@ pub(super) fn patch_cover_page_sdt(raw: &str, values: &[String]) -> Result<Strin
             false,
         )
     };
-    let (paragraphs, _) = cover_source(raw).ok_or_else(ambiguous)?;
+    let (paragraphs, _, _) = cover_source(raw).ok_or_else(ambiguous)?;
     if paragraphs.len() != values.len() {
         return Err(ambiguous());
     }
@@ -260,7 +261,7 @@ pub(super) fn render_cover_block(
     ctx: &DocxPackageContext,
     metrics: &mut OpenMetrics,
 ) -> Option<super::blocks::NormalizedTopBlock> {
-    let (paragraphs, page_break) = cover_source(raw_xml)?;
+    let (paragraphs, page_break, owned) = cover_source(raw_xml)?;
     let mut values: [String; 4] = Default::default();
     let mut lines = Vec::new();
     for paragraph in paragraphs {
@@ -276,12 +277,26 @@ pub(super) fn render_cover_block(
         if let Some(field) = field {
             values[field] = paragraph.text.clone();
         }
+        // 行内段落：直接由 OOXML 产出，供保存侧在格式变化时重生成该行。
+        let row_paragraph = match super::read_paragraphs::render_paragraph_block(
+            docx_index,
+            paragraph.xml,
+            ctx,
+            metrics,
+        ) {
+            Some(super::blocks::NormalizedTopBlock {
+                content: super::blocks::NormalizedBlockContent::Paragraph(row_paragraph),
+                ..
+            }) => row_paragraph,
+            _ => return None,
+        };
         lines.push(super::blocks::CoverLine {
             field: field.map(|index| COVER_FIELDS[index].to_string()),
             editable: paragraph.text_range.is_some(),
             tag: element.name.to_ascii_lowercase(),
             style: xml_attr(open, "style").unwrap_or_default(),
             text: paragraph.text,
+            paragraph: row_paragraph,
         });
     }
     let [title, subtitle, author, date] = values;
@@ -296,6 +311,61 @@ pub(super) fn render_cover_block(
             date,
             lines,
             page_break,
+            owned,
         },
     })
+}
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-218
+ * type: RB
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=coverLinesAndPackageState | out=regeneratedCoverSdtXml | consumer=patch::patch_submitted_blocks
+ */
+/// Binder 生成的封面整块重生成：行模型 → 段落 OOXML，外层 SDT 沿用 Binder 模板标记。
+/// 仅对 `owned` 封面使用；Office 导入封面仍走文本补丁以保留原作者设计。
+pub(super) fn generate_cover_sdt_from_lines(
+    lines: &[super::blocks::CoverLine],
+    page_break: bool,
+    state: &mut super::package::PackageBuilderState,
+    media_dir: Option<&std::path::Path>,
+) -> Result<String, IpcError> {
+    let mut body = String::new();
+    for line in lines {
+        body.push_str(&super::write_blocks::generate_paragraph_ooxml(
+            &line.paragraph,
+            None,
+            state,
+            media_dir,
+        )?);
+    }
+    if page_break {
+        body.push_str(r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#);
+    }
+    Ok(format!(
+        concat!(
+            r#"<w:sdt><w:sdtPr><w:tag w:val="binder-cover-page"/>"#,
+            r#"<w:docPartObj><w:docPartGallery w:val="Cover Pages"/><w:docPartUnique/></w:docPartObj>"#,
+            "</w:sdtPr><w:sdtContent>",
+            "{}",
+            "</w:sdtContent></w:sdt>",
+        ),
+        body
+    ))
+}
+
+/// 提交的封面行文本是否与原封面完全一致（一致则整块原样保留，避免无谓重写）。
+pub(super) fn cover_texts_unchanged(raw: &str, texts: &[String]) -> Result<bool, IpcError> {
+    let Some((paragraphs, _, _)) = cover_source(raw) else {
+        return Ok(false);
+    };
+    if paragraphs.len() != texts.len() {
+        return Ok(false);
+    }
+    Ok(paragraphs
+        .iter()
+        .zip(texts)
+        .all(|(paragraph, text)| paragraph.text == *text))
 }

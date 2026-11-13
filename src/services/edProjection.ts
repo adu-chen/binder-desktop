@@ -318,40 +318,6 @@ function marksToNodes(run: DocProjectionRun): MarkJSON[] {
   return out;
 }
 
-const COVER_STYLE_PROPS = [
-  "text-align",
-  "color",
-  "font-size",
-  "font-family",
-  "font-weight",
-  "font-style",
-  "background-color",
-  "border-bottom",
-  "line-height",
-  "margin-top",
-  "margin-bottom",
-  "margin-left",
-  "margin-right",
-  "text-indent",
-  "text-decoration",
-  "vertical-align",
-];
-
-/**
- * 封面行样式：与 `CoverPage.coverContent` 的白名单与拼接格式（`prop: value` / `"; "`）一致，
- * 否则同一份封面在两条装载路径下会得到不同的 presentation。
- */
-function normalizeCoverStyle(style: string): string {
-  if (!style) return "";
-  const probe = document.createElement("span");
-  probe.setAttribute("style", style);
-  return COVER_STYLE_PROPS.map((property) => [property, probe.style.getPropertyValue(property)] as const)
-    .filter(([, value]) => value && !/[;{}]/.test(value))
-    .map(([property, value]) => `${property}: ${value}`)
-    .join("; ");
-}
-
-/** 封面：由行模型重建 `coverPage > coverLine*`；presentation 只承载标签/样式，文本作为内容占位。 */
 function coverPageToNode(block: DocProjectionBlock): JSONContent {
   const cover = block.cover;
   if (!cover) throw new ProjectionUnsupportedBlockError("coverPage");
@@ -360,17 +326,22 @@ function coverPageToNode(block: DocProjectionBlock): JSONContent {
     attrs: {
       ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
       breakAfter: cover.pageBreak ?? true,
+      owned: cover.owned ?? false,
     },
     content: (cover.lines ?? []).map((line) => {
-      const style = normalizeCoverStyle(line.style);
       return {
         type: "coverLine",
         attrs: {
           field: line.field ?? null,
           editable: line.editable,
-          presentation: [line.tag, style ? { style } : {}, line.text],
+          // presentation 的样式沿用打开侧原串，与 CoverPage.readCover 的取值一致。
+          presentation: [line.tag, line.style ? { style: line.style } : {}],
         },
-        content: line.text ? [{ type: "text" as const, text: line.text }] : [],
+        content: line.runs?.length
+          ? runsToContent(line.runs)
+          : line.text
+            ? [{ type: "text" as const, text: line.text }]
+            : [],
       };
     }),
   };

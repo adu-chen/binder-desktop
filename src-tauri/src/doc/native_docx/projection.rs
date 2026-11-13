@@ -267,6 +267,8 @@ pub(super) struct ProjectedCover {
     pub(super) author: String,
     pub(super) date: String,
     pub(super) page_break: bool,
+    /// true = Binder 生成（可整块重生成）；false = Office 导入（保持字节保留）。
+    pub(super) owned: bool,
     pub(super) lines: Vec<ProjectedCoverLine>,
 }
 
@@ -279,6 +281,8 @@ pub(super) struct ProjectedCoverLine {
     pub(super) tag: String,
     pub(super) style: String,
     pub(super) text: String,
+    /// 行内内容：owned 封面可带格式（marks），导入封面为纯文本。
+    pub(super) runs: Vec<ProjectedRun>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -316,6 +320,7 @@ fn project_cover_line(line: &super::blocks::CoverLine) -> ProjectedCoverLine {
         tag: line.tag.clone(),
         style: line.style.clone(),
         text: line.text.clone(),
+        runs: line.paragraph.runs.iter().map(project_run).collect(),
     }
 }
 
@@ -351,6 +356,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             date,
             lines,
             page_break,
+            owned,
         } => ProjectedBlock {
             block_id: block.block_id.clone(),
             docx_index: block.docx_index,
@@ -368,6 +374,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
                 author: author.clone(),
                 date: date.clone(),
                 page_break: *page_break,
+                owned: *owned,
                 lines: lines.iter().map(project_cover_line).collect(),
             }),
             toc: None,

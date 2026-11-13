@@ -424,12 +424,27 @@ fn patch_docx_blocks(
                     author,
                     date,
                     lines,
+                    page_break,
+                    owned,
                     ..
                 } => {
                     if let Some(raw) = orig_slice {
-                        let texts: Vec<String> =
-                            lines.iter().map(|line| line.text.clone()).collect();
-                        new_body_inner.push_str(&patch_cover_page_sdt(raw, &texts)?);
+                        let texts: Vec<String> = lines.iter().map(|line| line.text.clone()).collect();
+                        // 文本未变 → 原样保留（含未改动封面零字节变化）；文本或格式有变 →
+                        // Binder 生成的封面整块重生成，导入封面仍按行补丁文本。
+                        let unchanged = super::sdt::cover_texts_unchanged(raw, &texts)?;
+                        if unchanged {
+                            new_body_inner.push_str(raw);
+                        } else if *owned {
+                            new_body_inner.push_str(&super::sdt::generate_cover_sdt_from_lines(
+                                lines,
+                                *page_break,
+                                &mut state,
+                                media_dir,
+                            )?);
+                        } else {
+                            new_body_inner.push_str(&patch_cover_page_sdt(raw, &texts)?);
+                        }
                     } else {
                         new_body_inner.push_str(&generate_cover_page_sdt_ooxml(
                             title, subtitle, author, date,

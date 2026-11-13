@@ -862,6 +862,12 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                 continue;
                             };
                             let child_open = child.open_tag(row_inner);
+                            let mut paragraph = extract_paragraph_base_from_open_tag(child_open);
+                            parse_inline_html(
+                                child.inner_xml(row_inner),
+                                &ActiveInlineMarks::default(),
+                                &mut paragraph.runs,
+                            );
                             lines.push(super::blocks::CoverLine {
                                 field: (!field.is_empty()).then_some(field),
                                 editable: xml_attr(row_open, "data-cover-editable").as_deref()
@@ -871,10 +877,13 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                 text: strip_html_tags_plain(child.inner_xml(row_inner))
                                     .trim()
                                     .to_string(),
+                                paragraph,
                             });
                         }
                         let page_break = xml_attr(open, "data-cover-page-break").as_deref()
                             != Some("0");
+                        let owned = xml_attr(open, "data-cover-source").as_deref()
+                            == Some("binder");
                         out.push(NormalizedTopBlock {
                             block_id: xml_attr(open, "data-block-id"),
                             docx_index,
@@ -886,6 +895,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                 date: date.unwrap_or_default(),
                                 lines,
                                 page_break,
+                                owned,
                             },
                         });
                     }

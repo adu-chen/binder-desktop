@@ -810,3 +810,39 @@ A-3 与 A-1/A-2 不同：它同时要改**编辑器节点模型**与**保存写�
 （`html.rs`/`patch.rs`/`write_blocks.rs`/`protected_text.rs`/`tests.rs`）与同一批 ED 文件；
 前端当前 `tsc` 因该实现处于中间态而失败。A-3 需要先让工作区回到可编译、可提交的状态，
 否则无法验证"改样式 → 保存 → 重开"的闭环，也无法给出可信的回归结论。
+
+## A-3 Task Runtime Report — 封面样式可编辑
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+changed_files:
+  - src-tauri/src/doc/native_docx/blocks.rs # CoverLine 增加 paragraph；CoverPage 增加 owned
+  - src-tauri/src/doc/native_docx/sdt.rs # cover_source 返回归属；渲染输出 data-cover-source；新增 generate_cover_sdt_from_lines/cover_texts_unchanged
+  - src-tauri/src/doc/native_docx/html.rs # 行内容解析为段落、解析 data-cover-source
+  - src-tauri/src/doc/native_docx/patch.rs # 未改动→字节保留；owned→整块重生成；导入→按行文本补丁
+  - src-tauri/src/doc/native_docx/projection.rs # 封面行输出 owned 与 runs
+  - src/components/ed/extensions/CoverPage.ts # coverLine 改 inline* 并允许 marks；readCover 解析行内内容；新增 owned 属性
+  - src/services/docService.ts / edProjection.ts # 契约字段与适配器映射
+  - src/services/__fixtures__/bdocx-projection-v1.json # 样例封面改为 owned 且含粗体行
+  - docs/01_modules/DOC/A-DOC-I-P-01_文档转换接口协议.md # v1.21
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（29 files / 737 tests）
+  - cargo test --lib（全量）# passed（550 项）
+  - cargo test --lib doc:: # passed（64 项）
+  - 新增断言：非字段行加粗 → owned 封面重生成后 `<w:b/>` 数增加、文本落盘
+  - 新增断言：未改动封面 → document.xml 字节不变
+  - npm run governance:generate / test:plan / test:related / governance:audit # passed
+
+行为口径:
+  - `owned=true`（Binder 生成）：行内可编辑且可加格式，保存整块重生成 SDT。
+  - `owned=false`（Office 导入）：行内纯文本，保存按行补丁文本，样式与其他 XML 字节保留。
+  - 未改动（所有行文本与原文一致）：整块字节保留，不做任何重写。
+
+unresolved_items（A-3）:
+  - "导入封面的行内格式不可编辑（避免能改但存不回去）；如需支持，需先决定导入封面的保真策略。"
+  - "封面段落级样式（对齐/段距）在编辑器里仍不可改：coverLine 不是 textblock，工具栏未纳入。"

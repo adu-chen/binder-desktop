@@ -97,6 +97,8 @@ pub(super) enum NormalizedBlockContent {
         lines: Vec<CoverLine>,
         /// 封面后是否插入分页（`data-cover-page-break`）。
         page_break: bool,
+        /// 是否由 Binder 生成（`binder-cover-page` 标签）：owned 可整块重生成，导入封面保持字节保留。
+        owned: bool,
     },
     Toc {
         title: String,
@@ -120,6 +122,8 @@ pub(super) struct CoverLine {
     pub(super) tag: String,
     pub(super) style: String,
     pub(super) text: String,
+    /// 该行的段落模型：保存时若行内格式发生变化，用它重生成 OOXML。
+    pub(super) paragraph: NormalizedParagraph,
 }
 
 /// 受保护对象的版面结构（文本框/修订/批注的盒子样式与行内片段）。
