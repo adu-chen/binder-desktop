@@ -74,8 +74,10 @@ function buildList(
   blocks: DocProjectionBlock[],
   start: number,
 ): { node: JSONContent; next: number } {
-  const baseKind = blocks[start].list?.kind ?? "bullet";
-  const baseLevel = blocks[start].list?.level ?? 0;
+  const baseList = blocks[start].list;
+  const baseKind = baseList?.kind ?? "bullet";
+  const baseLevel = baseList?.level ?? 0;
+  const baseGroup = baseList?.group;
   const root: JSONContent = {
     type: listNodeType(baseKind),
     ...(baseKind === "ordered" ? orderedListAttrs(blocks[start]) : {}),
@@ -88,6 +90,8 @@ function buildList(
     const block = blocks[index];
     if (block.kind !== "listItem" || !block.list) break;
     if (block.list.kind !== baseKind) break;
+    // 编号定义不同 = 两个独立列表；只在同层比较，避免嵌套列表提前截断外层。
+    if (block.list.level === baseLevel && block.list.group !== baseGroup) break;
     const level = Math.max(baseLevel, block.list.level);
 
     while (stack.length > 1 && level < stack[stack.length - 1].level) stack.pop();

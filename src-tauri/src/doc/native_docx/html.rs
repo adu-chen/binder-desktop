@@ -651,6 +651,7 @@ fn parse_html_list_items(
     level: u8,
     list_type: Option<&str>,
     list_start: Option<u32>,
+    list_group: Option<&str>,
     out: &mut Vec<NormalizedTopBlock>,
 ) {
     for li_el in direct_child_elements(list_inner_html) {
@@ -684,6 +685,7 @@ fn parse_html_list_items(
                         p.list_type = list_type.map(str::to_string);
                         p.list_start = list_start;
                     }
+                    p.list_group = list_group.map(str::to_string);
                     parse_inline_html(
                         child.inner_xml(li_inner),
                         &ActiveInlineMarks::default(),
@@ -697,12 +699,14 @@ fn parse_html_list_items(
                         content: NormalizedBlockContent::Paragraph(p),
                     });
                 } else if cname == "ul" {
+                    let child_open = child.open_tag(li_inner);
                     parse_html_list_items(
                         child.inner_xml(li_inner),
                         ListKind::Bullet,
                         (level + 1).min(8),
                         None,
                         None,
+                        xml_attr(child_open, "data-list-id").as_deref(),
                         out,
                     );
                 } else if cname == "ol" {
@@ -713,6 +717,7 @@ fn parse_html_list_items(
                         (level + 1).min(8),
                         xml_attr(child_open, "type").as_deref(),
                         xml_attr(child_open, "start").and_then(|v| v.parse().ok()),
+                        xml_attr(child_open, "data-list-id").as_deref(),
                         out,
                     );
                 }
@@ -725,6 +730,7 @@ fn parse_html_list_items(
                 p.list_type = list_type.map(str::to_string);
                 p.list_start = list_start;
             }
+            p.list_group = list_group.map(str::to_string);
             parse_inline_html(li_inner, &ActiveInlineMarks::default(), &mut p.runs);
             out.push(NormalizedTopBlock {
                 block_id: xml_attr(li_open, "data-block-id"),
@@ -1235,7 +1241,15 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                 });
             }
             "ul" => {
-                parse_html_list_items(inner, ListKind::Bullet, 0, None, None, &mut out);
+                parse_html_list_items(
+                    inner,
+                    ListKind::Bullet,
+                    0,
+                    None,
+                    None,
+                    xml_attr(open, "data-list-id").as_deref(),
+                    &mut out,
+                );
             }
             "ol" => {
                 parse_html_list_items(
@@ -1244,6 +1258,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                     0,
                     xml_attr(open, "type").as_deref(),
                     xml_attr(open, "start").and_then(|v| v.parse().ok()),
+                    xml_attr(open, "data-list-id").as_deref(),
                     &mut out,
                 );
             }

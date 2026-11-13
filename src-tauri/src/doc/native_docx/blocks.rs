@@ -55,6 +55,8 @@ pub(super) struct NormalizedParagraph {
     /// 有序列表标记类型（`<ol type>`）与起始序号（`<ol start>`）；无序列表为空。
     pub(super) list_type: Option<String>,
     pub(super) list_start: Option<u32>,
+    /// 编号定义 id：相邻但编号定义不同的列表必须保持为两个列表，不能合并。
+    pub(super) list_group: Option<String>,
     pub(super) align: Option<String>,
     pub(super) line_height_240: Option<u32>,
     pub(super) space_before_twips: Option<u32>,

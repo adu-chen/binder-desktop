@@ -308,9 +308,9 @@ pub(super) fn assemble_top_blocks_html(blocks: Vec<RenderedTopBlock>) -> String 
                 }
                 if open_list.len() == depth {
                     if kind == ListKind::Bullet {
-                        out.push_str("<ul>");
+                        out.push_str(&format!(r#"<ul data-list-id="{num_id}">"#));
                     } else {
-                        out.push_str("<ol");
+                        out.push_str(&format!(r#"<ol data-list-id="{num_id}""#));
                         if let Some(marker) = presentation.list_type {
                             out.push_str(&format!(r#" type="{marker}""#));
                         }

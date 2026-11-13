@@ -566,7 +566,7 @@ pub(super) fn render_paragraph_block(
         super::read_runs::read_paragraph_children(p_inner, ctx, metrics),
     );
 
-    let (list_kind, list_level, list_type, list_start) = match ppr.list_info.as_ref() {
+    let (list_kind, list_level, list_type, list_start, list_group) = match ppr.list_info.as_ref() {
         Some((kind, level, num_id)) => {
             let presentation = ctx
                 .numbering_presentation
@@ -578,9 +578,10 @@ pub(super) fn render_paragraph_block(
                 *level,
                 presentation.list_type.map(str::to_string),
                 presentation.start.filter(|value| *value != 1).and_then(|value| u32::try_from(value).ok()),
+                Some(num_id.clone()),
             )
         }
-        None => (None, 0, None, None),
+        None => (None, 0, None, None, None),
     };
 
     // 与打开侧 HTML 的取值条件保持一致：只有非 Normal/非引用段才写出样式 id。
@@ -626,6 +627,7 @@ pub(super) fn render_paragraph_block(
             list_level,
             list_type,
             list_start,
+            list_group,
             align: ppr.align,
             // 固定行距在 HTML 往返里会丢（`line-height: 12pt` 无法解析回 240），此处与之一致。
             line_height_240: match ppr.line_rule.as_deref() {

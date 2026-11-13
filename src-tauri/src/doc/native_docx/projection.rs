@@ -87,6 +87,9 @@ pub(super) struct ProjectedList {
     /// 有序列表起始序号；缺省即 1。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) start: Option<u32>,
+    /// 编号定义 id：相邻但不同编号定义的列表必须保持为两个列表。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) group: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -540,6 +543,7 @@ fn project_paragraph(
             level: paragraph.list_level,
             ordered_type: paragraph.list_type.clone(),
             start: paragraph.list_start,
+            group: paragraph.list_group.clone(),
         }),
         callout,
         style: project_style(paragraph),
