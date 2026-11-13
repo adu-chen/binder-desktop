@@ -124,13 +124,6 @@ export function runProjectionShadowCompare(
   reports.push(report);
   if (reports.length > MAX_REPORTS) reports.shift();
   // 采集用：把最近报告挂到全局，便于在开发者工具里一次性复制，而不是逐条翻告警。
-  try {
-    const scope = globalThis as unknown as Record<string, unknown>;
-    scope.__bdocxProjectionShadow = reports;
-    scope.__bdocxProjectionShadowSummary = summarizeProjectionShadowReports;
-  } catch {
-    // 只读/受限宿主环境忽略，不影响比较本身。
-  }
   if (!report.equal) {
     console.warn(
       `[bdocx-projection-shadow] ${relPath} 投影装载与 HTML 装载存在差异（${diffs.length} 处）`,
@@ -221,4 +214,14 @@ function diffNode(left: Json, right: Json, path: string, diffs: string[]): void 
     diffNode(leftContent[index], rightContent[index], `${path}.content[${index}]`, diffs);
     if (diffs.length >= MAX_DIFFS) return;
   }
+}
+
+// 采集入口：模块加载时即挂载。挂在"记录报告"处会导致没触发过比对时函数不存在，
+// 采集者无法先确认工具是否可用。
+try {
+  const scope = globalThis as unknown as Record<string, unknown>;
+  scope.__bdocxProjectionShadow = reports;
+  scope.__bdocxProjectionShadowSummary = summarizeProjectionShadowReports;
+} catch {
+  // 只读/受限宿主环境忽略，不影响比较本身。
 }

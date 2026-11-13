@@ -76,5 +76,9 @@ describe("影子报告汇总", () => {
     expect(summarizeProjectionShadowReports()).toEqual({
       documents: 0, equal: 0, different: 0, totalDiffs: 0, entries: [],
     });
+    // 采集入口必须在模块加载时就可探测，不能等到第一次比对之后。
+    const scope = globalThis as unknown as Record<string, unknown>;
+    expect(typeof scope.__bdocxProjectionShadowSummary).toBe("function");
+    expect(Array.isArray(scope.__bdocxProjectionShadow)).toBe(true);
   });
 });
