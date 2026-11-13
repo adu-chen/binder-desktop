@@ -170,6 +170,22 @@ function markSignature(marks: Json["marks"]): string {
     .join("+");
 }
 
+/** 顶层子树按类型计数，只输出有差异的类型，便于定位"少的 2 个是什么"。 */
+function typeHistogramDiff(left: Json[], right: Json[]): string {
+  const histogram = (nodes: Json[]) => {
+    const counts = new Map<string, number>();
+    for (const node of nodes) counts.set(String(node.type), (counts.get(String(node.type)) ?? 0) + 1);
+    return counts;
+  };
+  const leftCounts = histogram(left);
+  const rightCounts = histogram(right);
+  const types = new Set([...leftCounts.keys(), ...rightCounts.keys()]);
+  const parts = [...types]
+    .filter((type) => (leftCounts.get(type) ?? 0) !== (rightCounts.get(type) ?? 0))
+    .map((type) => `${type} ${leftCounts.get(type) ?? 0}≠${rightCounts.get(type) ?? 0}`);
+  return parts.length ? `（${parts.join("，")}）` : "";
+}
+
 function diffNode(left: Json, right: Json, path: string, diffs: string[]): void {
   if (diffs.length >= MAX_DIFFS) return;
   if (left.type !== right.type) {
@@ -207,7 +223,10 @@ function diffNode(left: Json, right: Json, path: string, diffs: string[]): void 
   const leftContent = left.content ?? [];
   const rightContent = right.content ?? [];
   if (leftContent.length !== rightContent.length) {
-    diffs.push(`${path}: 子节点数 ${leftContent.length} ≠ ${rightContent.length}`);
+    // 只给总数无法定位，附上顶层类型直方图差异（paragraph 180≠178 这类）。
+    diffs.push(
+      `${path}: 子节点数 ${leftContent.length} ≠ ${rightContent.length}${typeHistogramDiff(leftContent, rightContent)}`,
+    );
     return;
   }
   for (let index = 0; index < leftContent.length; index += 1) {
