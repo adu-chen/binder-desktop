@@ -203,6 +203,17 @@ ProjectedBlock {
 列表项除对齐外的块级样式、非标题段落的行内 color/font-size/font-family、超链接内的下划线与默认蓝色。
 恢复这三处保真应作为独立变更，不在迁移中夹带。
 
+## S6：原生表格块
+
+人类授权原文：「继续下一步」（承接 S5 的 S6：表格是最后一个高频块）。
+
+- `read_tables` 拆出 `parse_table_raw` / `resolve_table_columns` / `cell_rowspan`，
+  HTML 渲染与块产出共用同一份解析；`render_table_block` 直接产出 `NormalizedTable`
+  （colspan/rowspan/列宽/底纹/表头/单元格段落）。
+- `read::read_docx_blocks` 取代只覆盖段落的版本，按文档顺序产出段落与表格。
+- 双跑对照测试扩展到表格，并断言语料至少覆盖一个表格块（防「测试通过但没测表格」）。
+- 单元格段落只保留打开侧 HTML 同样承载的对齐与底纹；其余块级样式仍按既有缺口对齐。
+
 ## Scope Lock
 
 ```yaml
@@ -215,6 +226,7 @@ allowed_files:
   - src-tauri/src/doc/native_docx/read.rs
   - src-tauri/src/doc/native_docx/read_paragraphs.rs
   - src-tauri/src/doc/native_docx/read_runs.rs
+  - src-tauri/src/doc/native_docx/read_tables.rs
   - src-tauri/src/doc/native_docx/math.rs
   - src-tauri/src/doc/native_docx/tests.rs
   - src-tauri/src/doc/routes.rs
@@ -456,3 +468,31 @@ validation:
 unresolved_items（S5 新增）:
   - "表格/封面/目录/受保护对象尚无原生产出，投影仍从 HTML 派生；S6 才可能让投影脱离 HTML。"
   - "行距的双跑对照只做 ±2 twips 容差，未定位具体舍入边界。"
+
+## S6 Task Runtime Report — 原生表格块
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+changed_files:
+  - src-tauri/src/doc/native_docx/read_tables.rs # 拆出 parse_table_raw/resolve_table_columns/cell_rowspan，新增 render_table_block
+  - src-tauri/src/doc/native_docx/read.rs # read_docx_paragraph_blocks → read_docx_blocks（段落 + 表格）
+  - src-tauri/src/doc/native_docx/read_runs.rs # 链接分支去掉未使用绑定
+  - src-tauri/src/doc/native_docx/tests.rs # 双跑对照扩展到表格，并断言语料至少含一个表格
+
+validation:
+  - cargo test --lib doc:: # passed（61 项）
+  - cargo test # passed（547 + 5 + 4）
+  - npm test（选择器定向 28 文件）# passed
+  - npm run governance:generate # passed（@GOV 447）
+  - npm run test:plan / test:related -- --files [changed] # passed（exit 0）
+  - npm run governance:audit # passed（0 findings）
+
+验收结论：两套语料上，原生块（段落 + 表格）与「HTML→块」派生块逐块相等；
+覆盖 colspan/rowspan/列宽/表头/单元格底纹与单元格段落。测试显式断言语料含表格，防止空跑。
+
+unresolved_items（S6 新增）:
+  - "封面（w:sdt cover）、目录（w:sdt TOC）与受保护对象仍无原生产出，是投影改接原生块的最后一组缺口。"
+  - "受保护段落含修订编辑模型（ProtectedTextEdits），其结构目前由 HTML 反解，原生路径需要独立建模。"

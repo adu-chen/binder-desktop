@@ -319,7 +319,7 @@ pub(super) fn flatten_paragraph_children(children: Vec<ParagraphChild>) -> Vec<N
                 for (_, runs) in runs {
                     for run in runs {
                         out.push(match run {
-                            NormalizedRun::Text { text, bold, italic, underline, strike, vert_align, code, color, highlight, font_size_half_pt, font_family, .. } => {
+                            NormalizedRun::Text { text, bold, italic, strike, vert_align, code, color, highlight, font_size_half_pt, font_family, .. } => {
                                 // 与打开侧 HTML 的链接渲染规则一致：链接自带下划线与默认蓝色，
                                 // 不再重复包裹/着色，否则装载后会多出 underline 与 color 两个 mark。
                                 NormalizedRun::Text {

@@ -2456,6 +2456,7 @@
       "src-tauri/src/doc/native_docx/read.rs",
       "src-tauri/src/doc/native_docx/read_paragraphs.rs",
       "src-tauri/src/doc/native_docx/read_runs.rs",
+      "src-tauri/src/doc/native_docx/read_tables.rs",
       "src-tauri/src/doc/native_docx/math.rs",
       "src-tauri/src/doc/native_docx/tests.rs",
       "src-tauri/src/doc/routes.rs",

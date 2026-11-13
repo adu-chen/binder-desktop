@@ -1954,7 +1954,7 @@ fn paragraph_line_height(block: &super::blocks::NormalizedTopBlock) -> Option<u3
 // S5 迁移前置：读取侧直接从 OOXML 产出的段落块，必须与「HTML → 块」的派生结果一致；
 // 不一致说明原生投影还不能替换 HTML 解析。行距允许 ±2 twips（HTML 只输出两位小数）。
 #[test]
-fn native_paragraph_blocks_match_html_derived_blocks() {
+fn native_blocks_match_html_derived_blocks() {
     let corpus: Vec<(&str, Vec<u8>)> = vec![
         ("complex", build_complex_test_docx()),
         (
@@ -1966,6 +1966,7 @@ fn native_paragraph_blocks_match_html_derived_blocks() {
             .expect("生成富文本 docx"),
         ),
     ];
+    let mut compared_tables = 0usize;
     for (name, docx) in corpus {
         let work = unique_test_dir(&format!("native-para-{name}")).join("work");
         std::fs::create_dir_all(&work).unwrap();
@@ -1973,16 +1974,24 @@ fn native_paragraph_blocks_match_html_derived_blocks() {
         let derived: Vec<_> = super::html::parse_html_to_top_blocks(&edit.html)
             .into_iter()
             .filter(|block| {
-                matches!(block.content, super::blocks::NormalizedBlockContent::Paragraph(_))
+                matches!(
+                    block.content,
+                    super::blocks::NormalizedBlockContent::Paragraph(_)
+                        | super::blocks::NormalizedBlockContent::Table(_)
+                )
             })
             .collect();
-        let native = super::read::read_docx_paragraph_blocks(&docx).expect("docx → 段落块");
-        assert_eq!(native.len(), derived.len(), "{name}: 段落块数量不一致");
+        let native = super::read::read_docx_blocks(&docx).expect("docx → 原生块");
+        assert_eq!(native.len(), derived.len(), "{name}: 原生块与派生块数量不一致");
+        compared_tables += native
+            .iter()
+            .filter(|block| matches!(block.content, super::blocks::NormalizedBlockContent::Table(_)))
+            .count();
         for (offset, (left, right)) in native.iter().zip(derived.iter()).enumerate() {
             assert_eq!(
                 comparable_paragraph(left),
                 comparable_paragraph(right),
-                "{name}: 第 {offset} 个段落块与 HTML 派生结果不一致"
+                "{name}: 第 {offset} 个块与 HTML 派生结果不一致"
             );
             if let (Some(a), Some(b)) = (
                 paragraph_line_height(left),
@@ -1996,4 +2005,5 @@ fn native_paragraph_blocks_match_html_derived_blocks() {
         }
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
+    assert!(compared_tables > 0, "语料必须至少覆盖一个表格块，否则表格路径未被验证");
 }
