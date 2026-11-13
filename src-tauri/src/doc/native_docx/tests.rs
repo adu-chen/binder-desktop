@@ -1965,8 +1965,22 @@ fn native_blocks_match_html_derived_blocks() {
             )
             .expect("生成富文本 docx"),
         ),
+        (
+            "cover-toc",
+            html_to_docx(
+                concat!(
+                    r#"<div data-type="cover-page" data-cover-title="产品设计规范" data-cover-subtitle="2026 年度版" data-cover-author="Binder 架构组" data-cover-date="2026-11-09"></div>"#,
+                    r#"<div data-type="toc" data-toc-title="文档目录" data-toc-max-level="3" data-toc-entries="[{&quot;level&quot;:1,&quot;text&quot;:&quot;第一章 架构总览&quot;},{&quot;level&quot;:2,&quot;text&quot;:&quot;1.1 数据流&quot;}]"></div>"#,
+                    r#"<h1>第一章 架构总览</h1><h2>1.1 数据流</h2><p>正文内容</p>"#,
+                ),
+                None,
+            )
+            .expect("生成封面+目录 docx"),
+        ),
     ];
     let mut compared_tables = 0usize;
+    let mut compared_covers = 0usize;
+    let mut compared_tocs = 0usize;
     for (name, docx) in corpus {
         let work = unique_test_dir(&format!("native-para-{name}")).join("work");
         std::fs::create_dir_all(&work).unwrap();
@@ -1978,6 +1992,8 @@ fn native_blocks_match_html_derived_blocks() {
                     block.content,
                     super::blocks::NormalizedBlockContent::Paragraph(_)
                         | super::blocks::NormalizedBlockContent::Table(_)
+                        | super::blocks::NormalizedBlockContent::CoverPage { .. }
+                        | super::blocks::NormalizedBlockContent::Toc { .. }
                 )
             })
             .collect();
@@ -1986,6 +2002,16 @@ fn native_blocks_match_html_derived_blocks() {
         compared_tables += native
             .iter()
             .filter(|block| matches!(block.content, super::blocks::NormalizedBlockContent::Table(_)))
+            .count();
+        compared_covers += native
+            .iter()
+            .filter(|block| {
+                matches!(block.content, super::blocks::NormalizedBlockContent::CoverPage { .. })
+            })
+            .count();
+        compared_tocs += native
+            .iter()
+            .filter(|block| matches!(block.content, super::blocks::NormalizedBlockContent::Toc { .. }))
             .count();
         for (offset, (left, right)) in native.iter().zip(derived.iter()).enumerate() {
             assert_eq!(
@@ -2006,4 +2032,6 @@ fn native_blocks_match_html_derived_blocks() {
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
     assert!(compared_tables > 0, "语料必须至少覆盖一个表格块，否则表格路径未被验证");
+    assert!(compared_covers > 0, "语料必须至少覆盖一个封面块");
+    assert!(compared_tocs > 0, "语料必须至少覆盖一个目录块");
 }

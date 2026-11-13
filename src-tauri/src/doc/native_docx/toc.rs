@@ -179,7 +179,14 @@ fn toc_row_content(paragraph: &str) -> (String, Option<String>, Option<String>) 
  * rules: BR-DOC-DATA-002
  * boundary: in=structuredDocumentTagXml | out=tocHtmlOrNone | consumer=parse_docx_bytes_to_raw_html_and_context
  */
-pub(super) fn try_render_toc_sdt(docx_index: usize, raw_xml: &str) -> Option<String> {
+struct TocData {
+    title: String,
+    max_level: u8,
+    entries: Vec<TocEntryItem>,
+    refreshable: bool,
+}
+
+fn parse_toc(raw_xml: &str) -> Option<TocData> {
     let sdt_el = direct_child_elements(raw_xml).into_iter().next()?;
     let inner = sdt_el.inner_xml(raw_xml);
     let sdt_pr = find_first_child(inner, "w:sdtPr")?;
@@ -223,6 +230,13 @@ pub(super) fn try_render_toc_sdt(docx_index: usize, raw_xml: &str) -> Option<Str
             }
         }
     }
+    let refreshable = toc_options(content_inner).is_some();
+    Some(TocData { title, max_level, entries, refreshable })
+}
+
+pub(super) fn try_render_toc_sdt(docx_index: usize, raw_xml: &str) -> Option<String> {
+    let data = parse_toc(raw_xml)?;
+    let TocData { title, max_level, entries, refreshable } = data;
     let entries_json = serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string());
     let summary_html = if entries.is_empty() {
         "<p>暂无标题</p>".to_string()
@@ -237,13 +251,35 @@ pub(super) fn try_render_toc_sdt(docx_index: usize, raw_xml: &str) -> Option<Str
         r#"<div data-type="toc" data-docx-index="{docx_index}" data-toc-title="{}" data-max-level="{max_level}" data-entries-json="{}"{}><p>{}</p>{summary_html}</div>"#,
         escape_html_attr(&title),
         escape_html_attr(&entries_json),
-        if toc_options(content_inner).is_some() {
-            ""
-        } else {
-            r#" data-toc-refreshable="0""#
-        },
+        if refreshable { "" } else { r#" data-toc-refreshable="0""# },
         escape_html_text(&title),
     ))
+}
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-214
+ * type: QUERY
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=rawTocSdtXml | out=normalizedTocBlockOrNone | consumer=read::read_docx_blocks
+ */
+/// 从目录 SDT 直接产出块 IR（不经 HTML）。标题、层级与条目与打开侧 `data-*` 属性同源。
+pub(super) fn render_toc_block(
+    docx_index: usize,
+    raw_xml: &str,
+) -> Option<super::blocks::NormalizedTopBlock> {
+    let data = parse_toc(raw_xml)?;
+    Some(super::blocks::NormalizedTopBlock {
+        block_id: None,
+        docx_index: Some(docx_index),
+        protected: false,
+        content: super::blocks::NormalizedBlockContent::Toc {
+            title: data.title,
+            max_level: data.max_level,
+            entries: data.entries,
+        },
+    })
 }
 
 pub(super) fn toc_tab_stop(section: &LayoutSection) -> u32 {

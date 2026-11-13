@@ -66,7 +66,7 @@ pub(super) fn read_page_metadata(bytes: &[u8]) -> Result<PageSetupMeta, IpcError
  * boundary: in=docxBytes | out=topLevelParagraphBlocksFromOOXML | consumer=native_projection_migration
  */
 /// 直接从 `word/document.xml` 产出顶层块（不经整篇 HTML）。
-/// 覆盖段落与表格；封面、目录与受保护对象仍走既有渲染链，本函数不伪造它们。
+/// 覆盖段落、表格、封面与目录；受保护对象仍走既有渲染链，本函数不伪造它们。
 pub(super) fn read_docx_blocks(
     bytes: &[u8],
 ) -> Result<Vec<super::blocks::NormalizedTopBlock>, IpcError> {
@@ -87,6 +87,8 @@ pub(super) fn read_docx_blocks(
                 &source.context,
                 &mut metrics,
             ),
+            "w:sdt" => super::sdt::render_cover_block(element.docx_index, &element.raw_xml)
+                .or_else(|| super::toc::render_toc_block(element.docx_index, &element.raw_xml)),
             _ => None,
         };
         if let Some(block) = block {

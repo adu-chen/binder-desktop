@@ -244,3 +244,37 @@ pub(super) fn generate_cover_page_sdt_ooxml(
         escape_xml_text(date),
     )
 }
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-213
+ * type: QUERY
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=rawCoverSdtXml | out=normalizedCoverPageBlockOrNone | consumer=read::read_docx_blocks
+ */
+/// 从封面 SDT 直接产出块 IR（不经 HTML）。字段取值与打开侧写出的 `data-*` 属性同源。
+pub(super) fn render_cover_block(
+    docx_index: usize,
+    raw_xml: &str,
+) -> Option<super::blocks::NormalizedTopBlock> {
+    let (paragraphs, _page_break) = cover_source(raw_xml)?;
+    let mut values: [String; 4] = Default::default();
+    for paragraph in paragraphs {
+        if let Some(field) = paragraph.field {
+            values[field] = paragraph.text;
+        }
+    }
+    let [title, subtitle, author, date] = values;
+    Some(super::blocks::NormalizedTopBlock {
+        block_id: None,
+        docx_index: Some(docx_index),
+        protected: false,
+        content: super::blocks::NormalizedBlockContent::CoverPage {
+            title,
+            subtitle,
+            author,
+            date,
+        },
+    })
+}

@@ -214,6 +214,15 @@ ProjectedBlock {
 - 双跑对照测试扩展到表格，并断言语料至少覆盖一个表格块（防「测试通过但没测表格」）。
 - 单元格段落只保留打开侧 HTML 同样承载的对齐与底纹；其余块级样式仍按既有缺口对齐。
 
+## S7a：原生封面与目录块
+
+人类授权原文：「继续」（承接 S6 的 S7a：先做封面与目录，受保护对象另拆）。
+
+- `sdt::render_cover_block`：复用 `cover_source` 的封面段落模型，产出 `CoverPage{title,subtitle,author,date}`。
+- `toc::parse_toc` 从 `try_render_toc_sdt` 中抽出，HTML 渲染与块产出共用；`render_toc_block` 产出 `Toc{title,max_level,entries}`。
+- `read::read_docx_blocks` 的 `w:sdt` 分派：先试封面，再试目录，都不是则留空给既有渲染链。
+- 双跑对照语料增加「封面 + 目录 + 标题」文档，并断言三类块（表格/封面/目录）都至少覆盖一次。
+
 ## Scope Lock
 
 ```yaml
@@ -227,6 +236,8 @@ allowed_files:
   - src-tauri/src/doc/native_docx/read_paragraphs.rs
   - src-tauri/src/doc/native_docx/read_runs.rs
   - src-tauri/src/doc/native_docx/read_tables.rs
+  - src-tauri/src/doc/native_docx/sdt.rs
+  - src-tauri/src/doc/native_docx/toc.rs
   - src-tauri/src/doc/native_docx/math.rs
   - src-tauri/src/doc/native_docx/tests.rs
   - src-tauri/src/doc/routes.rs
@@ -496,3 +507,31 @@ validation:
 unresolved_items（S6 新增）:
   - "封面（w:sdt cover）、目录（w:sdt TOC）与受保护对象仍无原生产出，是投影改接原生块的最后一组缺口。"
   - "受保护段落含修订编辑模型（ProtectedTextEdits），其结构目前由 HTML 反解，原生路径需要独立建模。"
+
+## S7a Task Runtime Report — 原生封面与目录块
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+changed_files:
+  - src-tauri/src/doc/native_docx/sdt.rs # 新增 render_cover_block（复用 cover_source）
+  - src-tauri/src/doc/native_docx/toc.rs # 抽出 parse_toc，新增 render_toc_block，HTML 渲染改为消费同一份解析
+  - src-tauri/src/doc/native_docx/read.rs # w:sdt 分派：封面 → 目录 → 既有渲染链
+  - src-tauri/src/doc/native_docx/tests.rs # 语料增加封面+目录文档；断言表格/封面/目录各至少覆盖一次
+
+validation:
+  - cargo test --lib doc:: # passed（61 项，含既有封面+目录往返测试）
+  - cargo test # passed（547 + 5 + 4）
+  - npm test（选择器定向 28 文件）# passed
+  - npm run governance:generate # passed（@GOV 449）
+  - npm run test:plan / test:related -- --files [changed] # passed（exit 0）
+  - npm run governance:audit # passed（0 findings）
+
+验收结论：三套语料上，原生块（段落/表格/封面/目录）与「HTML→块」派生块逐块相等。
+目录侧把解析从渲染函数里抽出来共用，避免 HTML 与块两条路径各写一份 SDT 解析。
+
+unresolved_items（S7a 新增）:
+  - "受保护对象（文本框/修订/批注）仍无原生产出，是投影改接原生块的最后一组缺口。"
+  - "受保护段落的修订编辑模型（ProtectedTextEdits）目前由 HTML 反解，原生路径需要独立建模——S7b 的核心难点。"
