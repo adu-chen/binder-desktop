@@ -48,6 +48,8 @@ pub(super) struct NormalizedParagraph {
     pub(super) is_quote: bool,
     pub(super) is_callout: bool,
     pub(super) callout_border_color: Option<String>,
+    /// callout 的边框/内边距声明串（编辑器 `paperStyle` 的来源），不含背景色与缩进。
+    pub(super) callout_border_styles: Option<String>,
     pub(super) list_kind: Option<ListKind>,
     pub(super) list_level: u8,
     /// 有序列表标记类型（`<ol type>`）与起始序号（`<ol start>`）；无序列表为空。

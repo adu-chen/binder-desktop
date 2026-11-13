@@ -610,6 +610,7 @@ pub(super) fn render_paragraph_block(
             is_quote: ppr.is_quote,
             is_callout: ppr.is_callout,
             callout_border_color: ppr.callout_border_color,
+            callout_border_styles: ppr.callout_border_styles,
             list_kind,
             list_level,
             list_type,

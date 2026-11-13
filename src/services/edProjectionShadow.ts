@@ -133,6 +133,20 @@ function normalizeBlock(node: Json): Json {
   };
 }
 
+/** marks 差异需要可诊断，但完整 JSON 在控制台会被截断；这里压成 `type(attrs)` 的短签名。 */
+function markSignature(marks: Json["marks"]): string {
+  if (!marks?.length) return "∅";
+  return marks
+    .map((mark) => {
+      const attrs = Object.entries(mark.attrs ?? {})
+        .filter(([, value]) => value !== null && value !== undefined)
+        .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+        .join(",");
+      return attrs ? `${mark.type}(${attrs})` : mark.type;
+    })
+    .join("+");
+}
+
 function diffNode(left: Json, right: Json, path: string, diffs: string[]): void {
   if (diffs.length >= MAX_DIFFS) return;
   if (left.type !== right.type) {
@@ -145,7 +159,7 @@ function diffNode(left: Json, right: Json, path: string, diffs: string[]): void 
   const leftMarks = JSON.stringify(left.marks ?? []);
   const rightMarks = JSON.stringify(right.marks ?? []);
   if (leftMarks !== rightMarks) {
-    diffs.push(`${path}: marks ${leftMarks} ≠ ${rightMarks}`);
+    diffs.push(`${path}: marks ${markSignature(left.marks)} ≠ ${markSignature(right.marks)}`);
   }
 
   const leftAttrs = left.attrs ?? {};

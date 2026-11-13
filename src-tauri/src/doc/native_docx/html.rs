@@ -905,6 +905,26 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                     })
                             })
                             .or_else(|| Some("3B82F6".to_string()));
+                        let border_styles = xml_attr(open, "style").map(|style| {
+                            style
+                                .split(';')
+                                .map(str::trim)
+                                .filter(|declaration| {
+                                    let key = declaration
+                                        .split_once(':')
+                                        .map(|(key, _)| key.trim().to_ascii_lowercase())
+                                        .unwrap_or_default();
+                                    key.starts_with("border-") || key.starts_with("padding-")
+                                })
+                                .collect::<Vec<_>>()
+                                .join("; ")
+                        }).filter(|styles| !styles.is_empty());
+                        // callout 的左右缩进写在容器 div 上，段落本身只有对齐；这里补回段落级缩进，
+                        // 使原生块（来自 w:ind）与 HTML 派生块一致。
+                        let callout_indent_left =
+                            extract_css_prop(open, "margin-left").and_then(|v| css_length_to_twips(&v));
+                        let callout_indent_right =
+                            extract_css_prop(open, "margin-right").and_then(|v| css_length_to_twips(&v));
                         let bg_color = xml_attr(open, "data-bg-color")
                             .or_else(|| extract_css_prop(open, "background-color"))
                             .and_then(|v| normalize_hex_color(&v));
@@ -924,6 +944,9 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                 shading_hex: bg_color,
                                 is_callout: true,
                                 callout_border_color: border_color,
+                                callout_border_styles: border_styles,
+                                indent_left_twips: callout_indent_left,
+                                indent_right_twips: callout_indent_right,
                                 ..NormalizedParagraph::default()
                             };
                             parse_inline_html(inner, &ActiveInlineMarks::default(), &mut p.runs);
@@ -942,6 +965,13 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                 let mut p = extract_paragraph_base_from_open_tag(c_open);
                                 p.is_callout = true;
                                 p.callout_border_color = border_color.clone();
+                                p.callout_border_styles = border_styles.clone();
+                                if p.indent_left_twips.is_none() {
+                                    p.indent_left_twips = callout_indent_left;
+                                }
+                                if p.indent_right_twips.is_none() {
+                                    p.indent_right_twips = callout_indent_right;
+                                }
                                 if p.shading_hex.is_none() {
                                     p.shading_hex = bg_color.clone();
                                 }

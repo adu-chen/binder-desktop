@@ -93,6 +93,9 @@ pub(super) struct ProjectedCallout {
     pub(super) border_color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) bg_color: Option<String>,
+    /// 边框/内边距声明串；编辑器据此还原 `paperStyle`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) border_styles: Option<String>,
 }
 
 /// 与 `BlockIdExtension` 全局属性同名；值为 CSS 字符串，可直接进入编辑器 attrs。
@@ -466,6 +469,7 @@ fn project_paragraph(
                     .as_ref()
                     .map(|hex| hash_hex(hex)),
                 bg_color: paragraph.shading_hex.as_ref().map(|hex| hash_hex(hex)),
+                border_styles: paragraph.callout_border_styles.clone(),
             }),
         )
     } else if paragraph.list_kind.is_some() {

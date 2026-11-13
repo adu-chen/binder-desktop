@@ -126,6 +126,26 @@ function buildList(
   return { node: root, next: index };
 }
 
+const CALLOUT_PAPER_PROPS = ["top", "right", "bottom", "left"]
+  .flatMap((side) => [`border-${side}`, `padding-${side}`])
+  .concat("margin-left", "margin-right");
+
+/**
+ * callout 的 `paperStyle`：边框/内边距声明 + 两侧缩进，交给与 `Callout.presentationStyle`
+ * 同一套 CSSOM 白名单过滤。两条装载路径必须得到同一个串，否则排版会漂移。
+ */
+function calloutPaperStyle(block: DocProjectionBlock): string | null {
+  const style = block.style ?? {};
+  const declarations = [
+    block.callout?.borderStyles ?? "",
+    typeof style.marginLeft === "string" && style.marginLeft ? `margin-left:${style.marginLeft}` : "",
+    typeof style.marginRight === "string" && style.marginRight ? `margin-right:${style.marginRight}` : "",
+  ].filter(Boolean);
+  if (!declarations.length) return null;
+  // Callout 用 ": " / "; " 拼接，与 ProtectedDocxObject 的 ":" / ";" 不同。
+  return pickPresentationStyle(declarations.join(";"), CALLOUT_PAPER_PROPS, { colon: ": ", join: "; " }) || null;
+}
+
 /** 有序列表标记类型与起始序号；必须包在 `attrs` 内，否则会覆盖节点的 `type` 字段。 */
 function orderedListAttrs(block: DocProjectionBlock): { attrs?: Record<string, unknown> } {
   const attrs: Record<string, unknown> = {};
@@ -153,13 +173,15 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
           { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) },
         ],
       };
-    case "callout":
+    case "callout": {
+      const paperStyle = calloutPaperStyle(block);
       return {
         type: "callout",
         attrs: {
           ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
           ...(block.callout?.borderColor ? { borderColor: block.callout.borderColor } : {}),
           ...(block.callout?.bgColor ? { bgColor: block.callout.bgColor } : {}),
+          ...(paperStyle ? { paperStyle } : {}),
         },
         content: [
           {
@@ -172,6 +194,7 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
           },
         ],
       };
+    }
     case "table":
       if (!block.table) throw new ProjectionUnsupportedBlockError("table");
       return tableToNode(block);
@@ -311,17 +334,23 @@ const RUN_STYLE_PROPS = [
  * 与 `ProtectedDocxObject.presentationStyle` 同规则：只用 CSSOM 取白名单属性并按 `prop:value` 拼接。
  * 两边必须一致，否则同一文档会因装载路径不同而得到不同的 paperStyle（等价测试会守住）。
  */
-export function pickPresentationStyle(style: string, properties: string[]): string {
+export function pickPresentationStyle(
+  style: string,
+  properties: string[],
+  separators: { colon?: string; join?: string } = {},
+): string {
   if (!style) return "";
+  const colon = separators.colon ?? ":";
+  const join = separators.join ?? ";";
   const probe = document.createElement("span");
   probe.setAttribute("style", style);
   return properties
     .map((property) => {
       const value = probe.style.getPropertyValue(property);
-      return value && !/[;{}]/.test(value) ? `${property}:${value}` : "";
+      return value && !/[;{}]/.test(value) ? `${property}${colon}${value}` : "";
     })
     .filter(Boolean)
-    .join(";");
+    .join(join);
 }
 
 /** 受保护对象：由投影的行/片段结构重建 `protectedDocxObject` 子树。 */

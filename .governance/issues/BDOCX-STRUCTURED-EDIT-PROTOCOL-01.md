@@ -723,3 +723,27 @@ unresolved_items（S7b-2 新增）:
   - 文本框 / 修订 / 批注；
   - 含缩放的图片；
   - 超长文档（>20 页）。
+
+## 真实文档影子采集 · 第三轮（2026-11-13）
+
+人类确认的范围调整：**批注不做**（Binder 的 docx 编辑不兼容批注）、**修订跳过**（不是原生修订，
+而是与 Binder Diff 结合的新逻辑）、**文本框只能来自导入文档**（无插入工具，低优先）。
+封面确认存在，且是当前唯一阻断项。
+
+第三轮差异与处置:
+  1. `adapter-invalid: coverPage` —— 封面适配器未实现（已知缺口，待决策）。
+  2. `callout.paperStyle` ← 已修：
+     - IR 增加 `callout_border_styles`；HTML 侧从容器 style 反解 border-*/padding-*，
+       原生侧取 `ParagraphProps.callout_border_styles`；
+     - callout 的左右缩进写在容器 div 上，HTML 侧此前未回填到段落，已补；
+     - 投影新增 `callout.borderStyles`；适配器按 `Callout.paperStyle` 的 `": "`/`"; "` 拼接规则合成，
+       注意与 `ProtectedDocxObject` 的 `":"`/`";"` 不同，`pickPresentationStyle` 已支持两种分隔符。
+  3. `marks`（code + Consolas）与 `content[5].marginLeft` —— 待下一轮定位；
+     比较器的 marks 差异已改为 `type(attrs)` 短签名，避免控制台截断。
+
+封面契约的取舍（待人类确认）:
+  - 封面在编辑器里是 `coverPage > coverLine*`，每行的 `presentation` 是 DOMOutputSpec 结构，
+    由该行自己的段落 HTML 生成；投影当前只保留 title/subtitle/author/date 四个字段，行结构已丢失。
+  - 选项 A：把每行 presentation 结构化进契约（工作量大，且本质是把行内 HTML 换个形状搬运）；
+  - 选项 B：装载时按文档回退——投影含适配器不支持的块时，整篇回退 HTML 装载并记诊断。
+    这样含封面的文档继续走旧路径，其余文档可先切投影；封面后续再补。

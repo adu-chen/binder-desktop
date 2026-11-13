@@ -132,7 +132,7 @@ export interface DocProjectionBlock {
   protected: boolean;
   headingLevel?: number;
   list?: { kind: "bullet" | "ordered"; level: number; type?: string; start?: number };
-  callout?: { borderColor?: string; bgColor?: string };
+  callout?: { borderColor?: string; bgColor?: string; borderStyles?: string };
   style?: Record<string, string | boolean>;
   runs?: DocProjectionRun[];
   table?: { colWidthsPx: Array<number | null>; rows: DocProjectionTableRow[] };
