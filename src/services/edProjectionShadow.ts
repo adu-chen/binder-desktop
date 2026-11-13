@@ -53,6 +53,34 @@ export function clearProjectionShadowReports(): void {
   reports.length = 0;
 }
 
+export interface ProjectionShadowSummary {
+  /** 参与比对的文档数（同一文档多次打开只取最后一次）。 */
+  documents: number;
+  equal: number;
+  different: number;
+  totalDiffs: number;
+  entries: Array<{ relPath: string; equal: boolean; diffs: string[] }>;
+}
+
+/** 按文档去重并汇总，供采集时一次性取回；不改变内部报告顺序。 */
+export function summarizeProjectionShadowReports(): ProjectionShadowSummary {
+  const latest = new Map<string, ProjectionShadowReport>();
+  for (const report of reports) latest.set(report.relPath, report);
+  const entries = [...latest.values()].map((report) => ({
+    relPath: report.relPath,
+    equal: report.equal,
+    diffs: report.diffs,
+  }));
+  const different = entries.filter((entry) => !entry.equal).length;
+  return {
+    documents: entries.length,
+    equal: entries.length - different,
+    different,
+    totalDiffs: entries.reduce((sum, entry) => sum + entry.diffs.length, 0),
+    entries,
+  };
+}
+
 /** 投影装载与现行编辑器文档的差异路径列表；空数组表示等价。 */
 export function compareProjectionLoad(
   schema: Schema,
@@ -97,7 +125,9 @@ export function runProjectionShadowCompare(
   if (reports.length > MAX_REPORTS) reports.shift();
   // 采集用：把最近报告挂到全局，便于在开发者工具里一次性复制，而不是逐条翻告警。
   try {
-    (globalThis as unknown as Record<string, unknown>).__bdocxProjectionShadow = reports;
+    const scope = globalThis as unknown as Record<string, unknown>;
+    scope.__bdocxProjectionShadow = reports;
+    scope.__bdocxProjectionShadowSummary = summarizeProjectionShadowReports;
   } catch {
     // 只读/受限宿主环境忽略，不影响比较本身。
   }

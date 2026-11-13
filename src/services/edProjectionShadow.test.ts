@@ -66,3 +66,15 @@ describe("BDocx 投影影子装载比较", () => {
     expect(isProjectionShadowEnabled()).toBe(true);
   });
 });
+
+describe("影子报告汇总", () => {
+  it("按文档去重并给出通过/失败统计", async () => {
+    const { clearProjectionShadowReports, summarizeProjectionShadowReports } = await import(
+      "./edProjectionShadow"
+    );
+    clearProjectionShadowReports();
+    expect(summarizeProjectionShadowReports()).toEqual({
+      documents: 0, equal: 0, different: 0, totalDiffs: 0, entries: [],
+    });
+  });
+});
