@@ -3,6 +3,7 @@
 //! 保存仍由 DOC 返回字节，落盘与身份/基线守卫仍由现有路由和 WS 持有。
 
 use crate::ipc::IpcError;
+use std::path::Path;
 
 mod archive;
 mod blank;
@@ -40,6 +41,7 @@ pub use patch::{
     patch_docx_with_html_and_page_setup,
 };
 pub use read::docx_to_edit_html;
+pub(crate) use projection::DocProjection;
 pub(crate) use read::docx_bytes_to_edit_html;
 
 const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -128,7 +130,18 @@ pub fn read_page_setup(bytes: &[u8]) -> Result<PageSetupMeta, IpcError> {
  * rules: BR-DOC-DATA-002
  * boundary: in=editorHtml | out=versionedDocProjection | consumer=doc.open_for_edit
  */
-/// 把打开侧产出的编辑 HTML 投影为版本化结构（只读影子契约，BDOCX-STRUCTURED-EDIT-PROTOCOL-01）。
+/// 打开链一次读取同时产出编辑 HTML 与原生块投影（投影不再解析 HTML）。
+pub(crate) fn docx_to_edit_html_with_projection(
+    docx_path: &Path,
+    work_dir: &Path,
+) -> Result<(super::edit_chain::EditHtml, DocProjection), IpcError> {
+    let bytes = std::fs::read(docx_path)
+        .map_err(|e| IpcError::new("DOC_CONVERT_FAILED", &format!("读 docx 失败: {e}"), true, false))?;
+    read::docx_bytes_to_edit_html_with_projection(&bytes, work_dir)
+}
+
+/// 把打开侧产出的编辑 HTML 投影为版本化结构（HTML 派生路径，仅保留给旧快照与对照测试）。
+#[cfg(test)]
 ///
 /// 纯函数且无副作用：不读盘、不物化媒体、不改写 HTML、不进入保存链。
 /// 与保存侧共用同一 HTML 解析（`html::parse_html_to_top_blocks`），不复制第二套解析逻辑。

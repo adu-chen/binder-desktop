@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-11-13T17:58:28.438Z -->
+<!-- 最后生成时间：2026-11-13T18:03:19.224Z -->
 
 ### 模块编码表
 
@@ -995,10 +995,10 @@
 | BR-DOC-DATA-001-GUARD-DOC-DOC-CONVERT-001                                              | GUARD  | BR-DOC-DATA-001                                                                     | src-tauri/src/doc/convert.rs                     | 87   | -               |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-008                                               | DATA   | BR-DOC-DATA-002 term_ref: TERM-DOC-005                                              | src-tauri/src/doc/docx_cell_shading.rs           | 7    | -               |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-016, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-016         | IO     | BR-DOC-DATA-002, BR-DOC-DATA-003                                                    | src-tauri/src/doc/edit_chain.rs                  | 41   | -               |
-| BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-004                                                 | IO     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/edit_chain.rs                  | 82   | -               |
-| BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-021, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-021         | IO     | BR-DOC-DATA-002, BR-DOC-DATA-003                                                    | src-tauri/src/doc/edit_chain.rs                  | 105  | -               |
-| BR-DOC-DATA-001-IO-DOC-DOC-CONVERT-001                                                 | IO     | BR-DOC-DATA-001                                                                     | src-tauri/src/doc/edit_chain.rs                  | 137  | -               |
-| BR-DOC-DATA-001-IO-DOC-DOC-CONVERT-002                                                 | IO     | BR-DOC-DATA-001                                                                     | src-tauri/src/doc/edit_chain.rs                  | 150  | -               |
+| BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-004                                                 | IO     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/edit_chain.rs                  | 94   | -               |
+| BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-021, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-021         | IO     | BR-DOC-DATA-002, BR-DOC-DATA-003                                                    | src-tauri/src/doc/edit_chain.rs                  | 117  | -               |
+| BR-DOC-DATA-001-IO-DOC-DOC-CONVERT-001                                                 | IO     | BR-DOC-DATA-001                                                                     | src-tauri/src/doc/edit_chain.rs                  | 149  | -               |
+| BR-DOC-DATA-001-IO-DOC-DOC-CONVERT-002                                                 | IO     | BR-DOC-DATA-001                                                                     | src-tauri/src/doc/edit_chain.rs                  | 162  | -               |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-009, BR-DOC-DATA-003-DATA-DOC-DOC-CONVERT-009     | DATA   | BR-DOC-DATA-002, BR-DOC-DATA-003                                                    | src-tauri/src/doc/image_media.rs                 | 39   | -               |
 | BR-DOC-DATA-002-GUARD-DOC-DOC-CONVERT-011, BR-WS-DATA-001-GUARD-DOC-DOC-CONVERT-011    | GUARD  | BR-DOC-DATA-002, BR-WS-DATA-001 term_ref: TERM-ED-008, TERM-WS-001                  | src-tauri/src/doc/image_media.rs                 | 335  | -               |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-015, BR-WS-DATA-001-IO-DOC-DOC-CONVERT-015          | IO     | BR-DOC-DATA-002, BR-WS-DATA-001 term_ref: TERM-ED-008, TERM-WS-001                  | src-tauri/src/doc/image_media.rs                 | 569  | -               |
@@ -1031,7 +1031,8 @@
 | BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-216                                              | QUERY  | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/protected_text.rs  | 612  | -               |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-020                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/read.rs            | 42   | -               |
 | BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-211                                              | QUERY  | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/read.rs            | 61   | -               |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-193, BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-193         | RB     | BR-DOC-DATA-002, BR-DOC-DATA-003                                                    | src-tauri/src/doc/native_docx/read.rs            | 437  | -               |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-193, BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-193         | RB     | BR-DOC-DATA-002, BR-DOC-DATA-003                                                    | src-tauri/src/doc/native_docx/read.rs            | 442  | -               |
+| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-217                                              | QUERY  | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/read.rs            | 499  | -               |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-010                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/read_paragraphs.rs | 325  | -               |
 | BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-210                                              | QUERY  | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/read_paragraphs.rs | 519  | -               |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-009                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/read_runs.rs       | 305  | -               |
@@ -1058,12 +1059,12 @@
 | UTIL-DOC-DOC-CONVERT-002                                                               | UTIL   | []                                                                                  | src-tauri/src/doc/native_docx/xml.rs             | 41   | -               |
 | UTIL-DOC-DOC-CONVERT-003                                                               | UTIL   | []                                                                                  | src-tauri/src/doc/native_docx/xml.rs             | 104  | -               |
 | UTIL-DOC-DOC-CONVERT-004                                                               | UTIL   | []                                                                                  | src-tauri/src/doc/native_docx/xml.rs             | 195  | -               |
-| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-012                                               | DATA   | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx.rs                 | 63   | -               |
-| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-209                                              | QUERY  | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx.rs                 | 124  | -               |
-| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-198                                               | DATA   | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx.rs                 | 177  | -               |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-200                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx.rs                 | 190  | -               |
+| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-012                                               | DATA   | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx.rs                 | 66   | -               |
+| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-209                                              | QUERY  | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx.rs                 | 127  | -               |
+| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-198                                               | DATA   | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx.rs                 | 190  | -               |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-200                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx.rs                 | 203  | -               |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-202, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-202         | IO     | BR-DOC-DATA-002, BR-DOC-DATA-003 term_ref: TERM-DOC-001, TERM-DOC-002, TERM-DOC-003 | src-tauri/src/doc/routes.rs                      | 101  | -               |
-| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-203, BR-DOC-DATA-003-EFFECT-DOC-DOC-CONVERT-203 | EFFECT | BR-DOC-DATA-002, BR-DOC-DATA-003                                                    | src-tauri/src/doc/routes.rs                      | 431  | -               |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-203, BR-DOC-DATA-003-EFFECT-DOC-DOC-CONVERT-203 | EFFECT | BR-DOC-DATA-002, BR-DOC-DATA-003                                                    | src-tauri/src/doc/routes.rs                      | 435  | -               |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-001                                               | DATA   | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/style_subset.rs                | 66   | -               |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-002                                               | DATA   | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/style_subset.rs                | 92   | -               |
 
@@ -1884,8 +1885,8 @@
 | codes                                     | type  | chain       | 文件                                        | 行号  |
 | ----------------------------------------- | ----- | ----------- | ----------------------------------------- | --- |
 | BR-DOC-DATA-001-GUARD-DOC-DOC-CONVERT-001 | GUARD | DOC-CONVERT | src-tauri/src/doc/convert.rs              | 87  |
-| BR-DOC-DATA-001-IO-DOC-DOC-CONVERT-001    | IO    | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs           | 137 |
-| BR-DOC-DATA-001-IO-DOC-DOC-CONVERT-002    | IO    | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs           | 150 |
+| BR-DOC-DATA-001-IO-DOC-DOC-CONVERT-001    | IO    | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs           | 149 |
+| BR-DOC-DATA-001-IO-DOC-DOC-CONVERT-002    | IO    | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs           | 162 |
 | BR-DOC-DATA-001-QUERY-DOC-DOC-CONVERT-002 | QUERY | DOC-CONVERT | src-tauri/src/doc/native_docx/markdown.rs | 19  |
 | BR-DOC-DATA-001-RB-DOC-DOC-CONVERT-025    | RB    | DOC-CONVERT | src-tauri/src/doc/native_docx/markdown.rs | 165 |
 | BR-DOC-DATA-001-RB-DOC-DOC-CONVERT-026    | RB    | DOC-CONVERT | src-tauri/src/doc/native_docx/markdown.rs | 412 |
@@ -1899,8 +1900,8 @@
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-030                                                      | RB     | ED-EDIT     | src/documentLayout/semantics.ts                     | 161 |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044            | EFFECT | ED-EDIT     | src/services/edService.ts                           | 580 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-016, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-016         | IO     | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs                     | 41  |
-| BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-004                                                 | IO     | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs                     | 82  |
-| BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-021, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-021         | IO     | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs                     | 105 |
+| BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-004                                                 | IO     | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs                     | 94  |
+| BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-021, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-021         | IO     | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs                     | 117 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-009, BR-DOC-DATA-003-DATA-DOC-DOC-CONVERT-009     | DATA   | DOC-CONVERT | src-tauri/src/doc/image_media.rs                    | 39  |
 | BR-DOC-DATA-002-GUARD-DOC-DOC-CONVERT-011, BR-WS-DATA-001-GUARD-DOC-DOC-CONVERT-011    | GUARD  | DOC-CONVERT | src-tauri/src/doc/image_media.rs                    | 335 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-015, BR-WS-DATA-001-IO-DOC-DOC-CONVERT-015          | IO     | DOC-CONVERT | src-tauri/src/doc/image_media.rs                    | 569 |
@@ -1927,7 +1928,8 @@
 | BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-216                                              | QUERY  | DOC-CONVERT | src-tauri/src/doc/native_docx/protected_text.rs     | 612 |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-020                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/read.rs               | 42  |
 | BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-211                                              | QUERY  | DOC-CONVERT | src-tauri/src/doc/native_docx/read.rs               | 61  |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-193, BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-193         | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/read.rs               | 437 |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-193, BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-193         | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/read.rs               | 442 |
+| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-217                                              | QUERY  | DOC-CONVERT | src-tauri/src/doc/native_docx/read.rs               | 499 |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-010                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/read_paragraphs.rs    | 325 |
 | BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-210                                              | QUERY  | DOC-CONVERT | src-tauri/src/doc/native_docx/read_paragraphs.rs    | 519 |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-009                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/read_runs.rs          | 305 |
@@ -1950,12 +1952,12 @@
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-206                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/toc.rs                | 648 |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-022                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/write_blocks.rs       | 302 |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-023                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/write_blocks.rs       | 566 |
-| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-012                                               | DATA   | DOC-CONVERT | src-tauri/src/doc/native_docx.rs                    | 63  |
-| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-209                                              | QUERY  | DOC-CONVERT | src-tauri/src/doc/native_docx.rs                    | 124 |
-| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-198                                               | DATA   | DOC-CONVERT | src-tauri/src/doc/native_docx.rs                    | 177 |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-200                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx.rs                    | 190 |
+| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-012                                               | DATA   | DOC-CONVERT | src-tauri/src/doc/native_docx.rs                    | 66  |
+| BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-209                                              | QUERY  | DOC-CONVERT | src-tauri/src/doc/native_docx.rs                    | 127 |
+| BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-198                                               | DATA   | DOC-CONVERT | src-tauri/src/doc/native_docx.rs                    | 190 |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-200                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx.rs                    | 203 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-202, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-202         | IO     | DOC-CONVERT | src-tauri/src/doc/routes.rs                         | 101 |
-| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-203, BR-DOC-DATA-003-EFFECT-DOC-DOC-CONVERT-203 | EFFECT | DOC-CONVERT | src-tauri/src/doc/routes.rs                         | 431 |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-203, BR-DOC-DATA-003-EFFECT-DOC-DOC-CONVERT-203 | EFFECT | DOC-CONVERT | src-tauri/src/doc/routes.rs                         | 435 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-001                                               | DATA   | DOC-CONVERT | src-tauri/src/doc/style_subset.rs                   | 66  |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-002                                               | DATA   | DOC-CONVERT | src-tauri/src/doc/style_subset.rs                   | 92  |
 
@@ -1980,11 +1982,11 @@
 | BR-DOC-DATA-003-DATA-DOC-DOC-CONVERT-003                                               | DATA   | DOC-CONVERT | src-tauri/src/doc/block_backfill.rs    | 212 |
 | BR-DOC-DATA-003-GUARD-DOC-DOC-CONVERT-015                                              | GUARD  | DOC-CONVERT | src-tauri/src/doc/block_backfill.rs    | 259 |
 | BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-016, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-016         | IO     | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs        | 41  |
-| BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-021, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-021         | IO     | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs        | 105 |
+| BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-021, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-021         | IO     | DOC-CONVERT | src-tauri/src/doc/edit_chain.rs        | 117 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-009, BR-DOC-DATA-003-DATA-DOC-DOC-CONVERT-009     | DATA   | DOC-CONVERT | src-tauri/src/doc/image_media.rs       | 39  |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-194, BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-194         | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/patch.rs | 28  |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-193, BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-193         | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/read.rs  | 437 |
-| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-203, BR-DOC-DATA-003-EFFECT-DOC-DOC-CONVERT-203 | EFFECT | DOC-CONVERT | src-tauri/src/doc/routes.rs            | 431 |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-193, BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-193         | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/read.rs  | 442 |
+| BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-203, BR-DOC-DATA-003-EFFECT-DOC-DOC-CONVERT-203 | EFFECT | DOC-CONVERT | src-tauri/src/doc/routes.rs            | 435 |
 
 #### BR-DOC-DATA-003 term_ref: TERM-DOC-001
 

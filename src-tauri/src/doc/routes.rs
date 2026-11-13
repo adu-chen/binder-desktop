@@ -144,8 +144,16 @@ pub(crate) fn route_open_for_edit<R: tauri::Runtime>(
     emit_doc01(app, &rel_path, opening);
     // 编辑链：docx → HTML；extract-media 工作目录按文档隔离（图片解出供编辑器；缓存策略实现期）。
     let work_dir = doc::image_media::edit_media_dir(baseline);
-    match doc::edit_chain::docx_to_edit_html(&abs, &work_dir) {
-        Ok(edit_model) => {
+    // 需要投影时走一次读取同时产出 HTML + 原生块投影的入口；否则保持既有打开路径与耗时。
+    let want_projection = bool_param(request, "projection", false);
+    let opened = if want_projection {
+        doc::edit_chain::docx_to_edit_with_projection(&abs, &work_dir)
+            .map(|(edit_model, projection)| (edit_model, Some(projection)))
+    } else {
+        doc::edit_chain::docx_to_edit_html(&abs, &work_dir).map(|edit_model| (edit_model, None))
+    };
+    match opened {
+        Ok((edit_model, projection)) => {
             if let Err(error) = doc::image_media::authorize_media_files(app, &work_dir) {
                 let st = transition(opening, DocConvertEvent::ConvertFail)
                     .expect("OpenConverting+ConvertFail→OpenError");
@@ -159,20 +167,16 @@ pub(crate) fn route_open_for_edit<R: tauri::Runtime>(
             // 隔离），HTML 内为相对 `media/…` 路径。逐文件授权入 asset 协议 scope（最小暴露，同 prv.media_src，
             // X-FORBID-004 守界由后端把关）；回 media_base 供前端将相对 <img src> 改写为 asset URL（只读呈现）。
             // 结构化投影为可选只读附加字段（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）：默认关闭时响应与既有形状逐字段一致。
-            let projection = if bool_param(request, "projection", false) {
-                Some(
-                    serde_json::to_value(doc::native_docx::project_edit_document(&edit_model.html))
-                        .map_err(|e| {
-                            IpcError::new(
-                                "DOC_PROJECTION_FAILED",
-                                &format!("结构化投影序列化失败: {e}"),
-                                false,
-                                false,
-                            )
-                        })?,
-                )
-            } else {
-                None
+            let projection = match projection {
+                Some(projection) => Some(serde_json::to_value(projection).map_err(|e| {
+                    IpcError::new(
+                        "DOC_PROJECTION_FAILED",
+                        &format!("结构化投影序列化失败: {e}"),
+                        false,
+                        false,
+                    )
+                })?),
+                None => None,
             };
             let mut response = serde_json::json!({
                 "format": "html",

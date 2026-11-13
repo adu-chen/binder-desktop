@@ -611,3 +611,38 @@ OOXML ──parse()──> ProtectedText{lines, box_style} ──render()──>
 - 不在 S7b-1 里改动 `submitted_text` 与 patch 行为：保存链保持现状，避免「打开契约」与
   「保存真值」同时变动而无法归因。
 - 不把 `decisions` 放进打开侧：它属于用户裁决，不能从 OOXML 推导。
+
+## S8 Task Runtime Report — 投影改接原生块
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+changed_files:
+  - src-tauri/src/doc/native_docx/read.rs # 抽出 block_for_element；新增 docx_bytes_to_edit_html_with_projection（一次读取，块解析用独立指标实例）
+  - src-tauri/src/doc/native_docx/projection.rs # 新增 project_blocks（由块 IR 直接投影）
+  - src-tauri/src/doc/native_docx.rs # 新增 docx_to_edit_html_with_projection 门面，导出 DocProjection
+  - src-tauri/src/doc/edit_chain.rs # 新增 docx_to_edit_with_projection
+  - src-tauri/src/doc/routes.rs # 请求投影时走一次读取入口，否则保持原路径
+  - src-tauri/src/doc/native_docx/tests.rs # 抽出语料；新增「原生投影 == HTML 派生投影」验收
+  - docs/01_modules/DOC/A-DOC-I-P-01_文档转换接口协议.md # v1.19 说明生产路径与 blockId 归属
+
+validation:
+  - cargo test --lib doc:: # passed（62 项，含新增 S8 验收）
+  - cargo test # passed（548 + 5 + 4）
+  - npm test（选择器定向 28 文件）# passed
+  - npm run governance:generate # passed（@GOV 452）
+  - npm run test:plan / test:related -- --files [changed] # passed（exit 0）
+  - npm run governance:audit # passed（0 findings）
+
+验收结论：打开链在请求投影时只读取并解析一次 OOXML，同时得到编辑 HTML 与结构化投影；
+原生投影与「HTML → 块 → 投影」逐字段一致（会话内 blockId 除外）。默认打开路径未变、耗时未变。
+
+对既有描述的修正:
+  - 早期记的「投影原样透传 block_backfill 注入的 blockId」不再成立：原生块不经 HTML，投影不含会话内 id；
+    编辑器装载时自行生成，HTML 路径的 id 与投影不互通。已同步 A-DOC-I-P-01 v1.19。
+
+unresolved_items（S8 新增）:
+  - "投影仍不含内容指纹/哈希；跨端规范化规则与共享样例仍未定义。"
+  - "受保护对象在投影里仍只有 protectedKind，S7b-2 才补 layout 与适配器映射。"

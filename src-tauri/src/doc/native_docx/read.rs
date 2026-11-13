@@ -76,63 +76,70 @@ fn protected_marker(docx_index: usize) -> super::blocks::NormalizedTopBlock {
     }
 }
 
+fn block_for_element(
+    element: &RawBodyElement,
+    ctx: &DocxPackageContext,
+    metrics: &mut OpenMetrics,
+) -> Option<super::blocks::NormalizedTopBlock> {
+    match element.name.as_str() {
+        "w:p" => super::read_paragraphs::render_paragraph_block(
+            element.docx_index,
+            &element.raw_xml,
+            ctx,
+            metrics,
+        ),
+        "w:tbl" => {
+            // 受保护表格在打开侧被整体标记为受保护对象，块层必须与之一致，不能展开成普通表格。
+            if super::read_tables::protected_table_kind(&element.raw_xml).is_some() {
+                Some(protected_marker(element.docx_index))
+            } else {
+                super::read_tables::render_table_block(
+                    element.docx_index,
+                    &element.raw_xml,
+                    ctx,
+                    metrics,
+                )
+            }
+        }
+        "w:sdt" => super::sdt::render_cover_block(element.docx_index, &element.raw_xml)
+            .or_else(|| super::toc::render_toc_block(element.docx_index, &element.raw_xml))
+            // 既非封面也非目录的 SDT，打开侧回退为受保护只读块。
+            .or_else(|| Some(protected_marker(element.docx_index))),
+        "m:oMathPara" | "m:oMath" => {
+            let formula =
+                super::math::project_formula(&element.raw_xml, element.name == "m:oMathPara");
+            (!formula.latex.is_empty()).then(|| super::blocks::NormalizedTopBlock {
+                block_id: None,
+                docx_index: Some(element.docx_index),
+                protected: false,
+                content: super::blocks::NormalizedBlockContent::Paragraph(
+                    super::blocks::NormalizedParagraph {
+                        runs: vec![super::blocks::NormalizedRun::Math {
+                            latex: formula.latex,
+                            display: formula.display,
+                        }],
+                        ..Default::default()
+                    },
+                ),
+            })
+        }
+        // 其余顶层对象在打开侧一律回退为受保护只读块。
+        _ => Some(protected_marker(element.docx_index)),
+    }
+}
+
+/// 双跑对照专用：独立读取 docx 并产出块列表，供测试与原生投影逐块比较。
+#[cfg(test)]
 pub(super) fn read_docx_blocks(
     bytes: &[u8],
 ) -> Result<Vec<super::blocks::NormalizedTopBlock>, IpcError> {
     let source = read_docx_source(bytes, None)?;
     let mut metrics = empty_open_metrics(source.detected_resources);
-    let mut out = Vec::new();
-    for element in &source.elements {
-        let block = match element.name.as_str() {
-            "w:p" => super::read_paragraphs::render_paragraph_block(
-                element.docx_index,
-                &element.raw_xml,
-                &source.context,
-                &mut metrics,
-            ),
-            "w:tbl" => {
-                // 受保护表格在打开侧被整体标记为受保护对象，块层必须与之一致，不能展开成普通表格。
-                if super::read_tables::protected_table_kind(&element.raw_xml).is_some() {
-                    Some(protected_marker(element.docx_index))
-                } else {
-                    super::read_tables::render_table_block(
-                        element.docx_index,
-                        &element.raw_xml,
-                        &source.context,
-                        &mut metrics,
-                    )
-                }
-            }
-            "w:sdt" => super::sdt::render_cover_block(element.docx_index, &element.raw_xml)
-                .or_else(|| super::toc::render_toc_block(element.docx_index, &element.raw_xml))
-                // 既非封面也非目录的 SDT，打开侧回退为受保护只读块。
-                .or_else(|| Some(protected_marker(element.docx_index))),
-            "m:oMathPara" | "m:oMath" => {
-                let formula =
-                    super::math::project_formula(&element.raw_xml, element.name == "m:oMathPara");
-                (!formula.latex.is_empty()).then(|| super::blocks::NormalizedTopBlock {
-                    block_id: None,
-                    docx_index: Some(element.docx_index),
-                    protected: false,
-                    content: super::blocks::NormalizedBlockContent::Paragraph(
-                        super::blocks::NormalizedParagraph {
-                            runs: vec![super::blocks::NormalizedRun::Math {
-                                latex: formula.latex,
-                                display: formula.display,
-                            }],
-                            ..Default::default()
-                        },
-                    ),
-                })
-            }
-            // 其余顶层对象在打开侧一律回退为受保护只读块。
-            _ => Some(protected_marker(element.docx_index)),
-        };
-        if let Some(block) = block {
-            out.push(block);
-        }
-    }
-    Ok(out)
+    Ok(source
+        .elements
+        .iter()
+        .filter_map(|element| block_for_element(element, &source.context, &mut metrics))
+        .collect())
 }
 
 pub(super) fn read_saved_revision_paragraphs(
@@ -447,11 +454,13 @@ pub fn docx_to_edit_html(docx_path: &Path, work_dir: &Path) -> Result<EditHtml, 
     docx_bytes_to_edit_html(&source_docx, work_dir)
 }
 
-pub(crate) fn docx_bytes_to_edit_html(source_docx: &[u8], work_dir: &Path) -> Result<EditHtml, IpcError> {
-    std::fs::create_dir_all(work_dir).map_err(|e| convert_fail(e.to_string()))?;
-    let (raw_html, _ctx, _elements, metrics, page_setup, _sect_pr_xml) =
-        parse_docx_bytes_to_raw_html_and_context(source_docx, Some(work_dir))?;
-
+fn assemble_edit_html(
+    raw_html: String,
+    metrics: OpenMetrics,
+    page_setup: PageSetupMeta,
+    source_docx: &[u8],
+    work_dir: &Path,
+) -> Result<EditHtml, IpcError> {
     let html = block_backfill::inject_missing_data_block_ids(&raw_html);
     let image_recovery = image_media::inspect_recovery(source_docx, &html, work_dir)
         .unwrap_or_else(|_| ImageRecovery {
@@ -476,4 +485,40 @@ pub(crate) fn docx_bytes_to_edit_html(source_docx: &[u8], work_dir: &Path) -> Re
         style_report,
         page_setup: Some(page_setup),
     })
+}
+
+pub(crate) fn docx_bytes_to_edit_html(
+    source_docx: &[u8],
+    work_dir: &Path,
+) -> Result<EditHtml, IpcError> {
+    std::fs::create_dir_all(work_dir).map_err(|e| convert_fail(e.to_string()))?;
+    let (raw_html, _ctx, _elements, metrics, page_setup, _sect_pr_xml) =
+        parse_docx_bytes_to_raw_html_and_context(source_docx, Some(work_dir))?;
+    assemble_edit_html(raw_html, metrics, page_setup, source_docx, work_dir)
+}
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-217
+ * type: QUERY
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=docxBytesAndWorkdir | out=editableHtmlAndNativeBlockProjection | consumer=doc.open_for_edit
+ */
+/// 一次读取同时产出编辑 HTML 与结构化投影：投影由原生块直接生成，不再解析 HTML。
+/// 块解析使用独立的指标实例，打开侧的样式恢复统计不受影响。
+pub(crate) fn docx_bytes_to_edit_html_with_projection(
+    source_docx: &[u8],
+    work_dir: &Path,
+) -> Result<(EditHtml, super::projection::DocProjection), IpcError> {
+    std::fs::create_dir_all(work_dir).map_err(|e| convert_fail(e.to_string()))?;
+    let (raw_html, ctx, elements, metrics, page_setup, _sect_pr_xml) =
+        parse_docx_bytes_to_raw_html_and_context(source_docx, Some(work_dir))?;
+    let mut block_metrics = empty_open_metrics(0);
+    let blocks: Vec<super::blocks::NormalizedTopBlock> = elements
+        .iter()
+        .filter_map(|element| block_for_element(element, &ctx, &mut block_metrics))
+        .collect();
+    let edit_html = assemble_edit_html(raw_html, metrics, page_setup, source_docx, work_dir)?;
+    Ok((edit_html, super::projection::project_blocks(&blocks)))
 }

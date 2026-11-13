@@ -1964,6 +1964,33 @@ fn structured_projection_matches_shared_contract_fixture() {
 
 
 
+fn dual_run_corpus() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("complex", build_complex_test_docx()),
+        (
+            "rich",
+            html_to_docx(
+                r#"<h1>标题</h1><p>正文<strong>粗</strong><em>斜</em><a href="https://example.com">链接</a></p><ul><li>项目一</li><li>项目二</li></ul><blockquote><p>引用</p></blockquote>"#,
+                None,
+            )
+            .expect("生成富文本 docx"),
+        ),
+        ("protected", build_protected_test_docx()),
+        (
+            "cover-toc",
+            html_to_docx(
+                concat!(
+                    r#"<div data-type="cover-page" data-cover-title="产品设计规范" data-cover-subtitle="2026 年度版" data-cover-author="Binder 架构组" data-cover-date="2026-11-09"></div>"#,
+                    r#"<div data-type="toc" data-toc-title="文档目录" data-toc-max-level="3" data-toc-entries="[{&quot;level&quot;:1,&quot;text&quot;:&quot;第一章 架构总览&quot;},{&quot;level&quot;:2,&quot;text&quot;:&quot;1.1 数据流&quot;}]"></div>"#,
+                    r#"<h1>第一章 架构总览</h1><h2>1.1 数据流</h2><p>正文内容</p>"#,
+                ),
+                None,
+            )
+            .expect("生成封面+目录 docx"),
+        ),
+    ]
+}
+
 /// 行距在 HTML 往返里只保留两位小数，比较时先剔除再单独按容差检查。
 fn comparable_paragraph(
     block: &super::blocks::NormalizedTopBlock,
@@ -1996,30 +2023,7 @@ fn paragraph_line_height(block: &super::blocks::NormalizedTopBlock) -> Option<u3
 // 不一致说明原生投影还不能替换 HTML 解析。行距允许 ±2 twips（HTML 只输出两位小数）。
 #[test]
 fn native_blocks_match_html_derived_blocks() {
-    let corpus: Vec<(&str, Vec<u8>)> = vec![
-        ("complex", build_complex_test_docx()),
-        (
-            "rich",
-            html_to_docx(
-                r#"<h1>标题</h1><p>正文<strong>粗</strong><em>斜</em><a href="https://example.com">链接</a></p><ul><li>项目一</li><li>项目二</li></ul><blockquote><p>引用</p></blockquote>"#,
-                None,
-            )
-            .expect("生成富文本 docx"),
-        ),
-        ("protected", build_protected_test_docx()),
-        (
-            "cover-toc",
-            html_to_docx(
-                concat!(
-                    r#"<div data-type="cover-page" data-cover-title="产品设计规范" data-cover-subtitle="2026 年度版" data-cover-author="Binder 架构组" data-cover-date="2026-11-09"></div>"#,
-                    r#"<div data-type="toc" data-toc-title="文档目录" data-toc-max-level="3" data-toc-entries="[{&quot;level&quot;:1,&quot;text&quot;:&quot;第一章 架构总览&quot;},{&quot;level&quot;:2,&quot;text&quot;:&quot;1.1 数据流&quot;}]"></div>"#,
-                    r#"<h1>第一章 架构总览</h1><h2>1.1 数据流</h2><p>正文内容</p>"#,
-                ),
-                None,
-            )
-            .expect("生成封面+目录 docx"),
-        ),
-    ];
+    let corpus = dual_run_corpus();
     let mut compared_tables = 0usize;
     let mut compared_covers = 0usize;
     let mut compared_protected = 0usize;
@@ -2087,4 +2091,42 @@ fn native_blocks_match_html_derived_blocks() {
         compared_protected > 0,
         "语料必须至少覆盖一个受保护对象，否则受保护路径未被验证"
     );
+}
+
+/// 会话内 blockId 由打开链的 block_backfill 注入、每次打开重新生成，不属于投影契约。
+fn strip_block_ids(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.remove("blockId");
+            for child in map.values_mut() {
+                strip_block_ids(child);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                strip_block_ids(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+// covers: BR-DOC-DATA-002
+// S8 验收：打开链一次读取产出的投影，必须与「HTML → 块 → 投影」的派生结果逐字段一致。
+// 一致性成立才说明投影可以脱离 HTML 解析，而不改变对外契约。
+#[test]
+fn native_projection_matches_html_derived_projection() {
+    for (name, docx) in dual_run_corpus() {
+        let work = unique_test_dir(&format!("native-projection-{name}")).join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let (edit_html, projection) = super::read::docx_bytes_to_edit_html_with_projection(&docx, &work)
+            .expect("一次读取产出 HTML 与投影");
+        let mut native = serde_json::to_value(&projection).expect("原生投影可序列化");
+        let mut derived = serde_json::to_value(super::projection::project_edit_html(&edit_html.html))
+            .expect("派生投影可序列化");
+        strip_block_ids(&mut native);
+        strip_block_ids(&mut derived);
+        assert_eq!(native, derived, "{name}: 原生投影与 HTML 派生投影不一致");
+        let _ = std::fs::remove_dir_all(work.parent().unwrap());
+    }
 }

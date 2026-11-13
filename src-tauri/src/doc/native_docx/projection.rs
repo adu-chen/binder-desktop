@@ -16,6 +16,7 @@
 use super::blocks::{
     NormalizedBlockContent, NormalizedParagraph, NormalizedRun, NormalizedTable, NormalizedTopBlock,
 };
+#[cfg(test)]
 use super::html::parse_html_to_top_blocks;
 use super::read_runs::format_half_pt_as_css_pt;
 use super::styles::ListKind;
@@ -23,6 +24,7 @@ use super::toc::TocEntryItem;
 use serde::Serialize;
 
 /// 投影契约版本。字段只允许增量新增；改变既有字段语义必须升版。
+/// 生产路径：`read` 原生块 → `project_blocks`；HTML 派生仅保留给旧快照与对照测试。
 pub(super) const PROJECTION_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -238,16 +240,19 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// 投影编辑 HTML 为版本化结构。纯函数：同一输入必得同一输出。
+/// 投影编辑 HTML 为版本化结构。纯函数：同一输入必得同一输出。仅供旧快照与对照测试。
+#[cfg(test)]
 pub(super) fn project_edit_html(html: &str) -> DocProjection {
-    let blocks: Vec<ProjectedBlock> = parse_html_to_top_blocks(html)
-        .iter()
-        .map(project_block)
-        .collect();
+    project_blocks(&parse_html_to_top_blocks(html))
+}
+
+/// 由块 IR 直接投影（不经过 HTML）。打开链在原生读取时即产出块，投影因此不再二次解析 HTML。
+pub(super) fn project_blocks(blocks: &[NormalizedTopBlock]) -> DocProjection {
+    let projected: Vec<ProjectedBlock> = blocks.iter().map(project_block).collect();
     DocProjection {
         schema_version: PROJECTION_SCHEMA_VERSION,
-        block_count: blocks.len(),
-        blocks,
+        block_count: projected.len(),
+        blocks: projected,
     }
 }
 
