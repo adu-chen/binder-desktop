@@ -173,6 +173,21 @@ ProjectedBlock {
   忽略会话级 `blockId` 与版面 `layoutSection`/`layoutSectionEnd`（后者由 pageSetup 提供）。
 - 差异报告含首个差异路径，便于逐条收敛到零差异后再切换默认装载。
 
+## S4：补齐字段级缺口（标题行内样式、有序列表标记）
+
+人类授权原文：「继续下一步」（承接 S3 后按方案 B 方向先补字段级缺口）。
+
+目标：把真实文档影子采集最可能命中的字段缺口在 IR 层闭合，而不是等采集后再补。
+
+- `NormalizedParagraph` 增加 `style_color` / `style_font_size_half_pt` / `style_font_family`
+  与 `list_type` / `list_start`，由 HTML 导入侧填充；保存侧不消费这些字段，行为不变。
+- 投影输出 `styleColor` / `styleFontSize` / `styleFontFamily` 与有序列表 `type` / `start`；
+  适配器映射到编辑器同名属性。
+- 共享样例扩充为「带行内样式的标题 + `type=a start=3` 的有序列表」，Rust 与 TS 两侧测试自动覆盖。
+
+顺带修掉一个真实缺陷：适配器曾把有序列表的 `type` 直接展开到节点对象上，覆盖了节点自身的 `type`，
+导致 TipTap 报 `Unknown node type: a`；已改为包在 `attrs` 内，并由等价测试守住。
+
 ## Scope Lock
 
 ```yaml
@@ -181,6 +196,7 @@ allowed_files:
   - src-tauri/src/doc/native_docx/projection.rs
   - src-tauri/src/doc/native_docx.rs
   - src-tauri/src/doc/native_docx/blocks.rs
+  - src-tauri/src/doc/native_docx/html.rs
   - src-tauri/src/doc/native_docx/tests.rs
   - src-tauri/src/doc/routes.rs
   - src/services/docService.ts
@@ -353,3 +369,34 @@ unresolved_items（S3 新增）:
   - "Editor 装配点未被自动化覆盖：需要挂载完整编辑器并预置投影缓存；当前只验证了比较器本身与开关默认关闭。"
   - "尚未在真实文档上跑过影子采集：需要在应用内设置 localStorage binder.bdocxProjectionShadow=1 后打开 BDocx，观察结构化告警并按路径收敛差异。"
   - "投影缓存以 relPath 为键、进程内有效，重开覆盖；不是会话真值，不参与保存。"
+
+## S4 Task Runtime Report — 字段级缺口闭合
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+changed_files:
+  - src-tauri/src/doc/native_docx/blocks.rs # 增加 style_color/style_font_size_half_pt/style_font_family/list_type/list_start
+  - src-tauri/src/doc/native_docx/html.rs # 从 open tag 填充上述字段；有序列表 type/start 逐层透传
+  - src-tauri/src/doc/native_docx/projection.rs # 输出 styleColor/styleFontSize/styleFontFamily 与 list.type/list.start
+  - src/services/docService.ts # 投影 list 类型补 type/start
+  - src/services/edProjection.ts # 映射标题行内样式与有序列表属性；修正 type 覆盖节点 type 的缺陷
+  - src/services/__fixtures__/bdocx-projection-v1.json # 样例扩充为带行内样式标题 + type=a start=3 有序列表
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（29 files / 737 tests，计数未变，仅样例变严）
+  - cargo test # passed（546 + 5 + 4）
+  - cargo test --lib doc:: # passed（60 项）
+  - npm run test:plan / test:related -- --files [changed] # passed（exit 0）
+  - npm run governance:audit # passed（0 findings）
+
+缺陷修正（由等价测试捕获）:
+  - 适配器把有序列表的 `type` 标记直接展开到节点对象，覆盖了节点自身的 `type`，TipTap 报
+    `Unknown node type: a`；已改为包在 `attrs` 内。没有这条等价测试，该缺陷会以「列表静默消失」的形式进入产品。
+
+unresolved_items（S4 新增）:
+  - "公式的 `data-math-readonly`（sourceReadOnly）仍不进投影。"
+  - "嵌套有序列表的 type/start 已按各自 level 透传，但样例只覆盖单层。"

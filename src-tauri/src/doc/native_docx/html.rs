@@ -411,6 +411,12 @@ fn extract_paragraph_base_from_open_tag(open_tag: &str) -> NormalizedParagraph {
         extract_css_prop(open_tag, "margin-right").and_then(|v| css_length_to_twips(&v));
     let indent_first_line_twips =
         extract_css_prop(open_tag, "text-indent").and_then(|v| css_signed_length_to_twips(&v));
+    let style_color = extract_css_prop(open_tag, "color").and_then(|v| normalize_hex_color(&v));
+    let style_font_size_half_pt =
+        extract_css_prop(open_tag, "font-size").and_then(|v| css_font_size_to_half_pt(&v));
+    let style_font_family = extract_css_prop(open_tag, "font-family")
+        .map(|v| v.trim().trim_matches('"').trim_matches('\'').to_string())
+        .filter(|v| !v.is_empty());
     let shading_hex =
         extract_css_prop(open_tag, "background-color").and_then(|v| normalize_hex_color(&v));
     let border_bottom_color = extract_css_prop(open_tag, "border-bottom").and_then(|v| {
@@ -438,6 +444,9 @@ fn extract_paragraph_base_from_open_tag(open_tag: &str) -> NormalizedParagraph {
         widow_control: xml_attr(open_tag, "data-layout-widow-control").map(|v| v == "1"),
         style_id,
         style_role,
+        style_color,
+        style_font_size_half_pt,
+        style_font_family,
         align,
         line_height_240,
         space_before_twips,
@@ -640,6 +649,8 @@ fn parse_html_list_items(
     list_inner_html: &str,
     kind: ListKind,
     level: u8,
+    list_type: Option<&str>,
+    list_start: Option<u32>,
     out: &mut Vec<NormalizedTopBlock>,
 ) {
     for li_el in direct_child_elements(list_inner_html) {
@@ -669,6 +680,10 @@ fn parse_html_list_items(
                     }
                     p.list_kind = Some(kind);
                     p.list_level = level;
+                    if matches!(kind, ListKind::Ordered) {
+                        p.list_type = list_type.map(str::to_string);
+                        p.list_start = list_start;
+                    }
                     parse_inline_html(
                         child.inner_xml(li_inner),
                         &ActiveInlineMarks::default(),
@@ -686,13 +701,18 @@ fn parse_html_list_items(
                         child.inner_xml(li_inner),
                         ListKind::Bullet,
                         (level + 1).min(8),
+                        None,
+                        None,
                         out,
                     );
                 } else if cname == "ol" {
+                    let child_open = child.open_tag(li_inner);
                     parse_html_list_items(
                         child.inner_xml(li_inner),
                         ListKind::Ordered,
                         (level + 1).min(8),
+                        xml_attr(child_open, "type").as_deref(),
+                        xml_attr(child_open, "start").and_then(|v| v.parse().ok()),
                         out,
                     );
                 }
@@ -701,6 +721,10 @@ fn parse_html_list_items(
             let mut p = extract_paragraph_base_from_open_tag(li_open);
             p.list_kind = Some(kind);
             p.list_level = level;
+            if matches!(kind, ListKind::Ordered) {
+                p.list_type = list_type.map(str::to_string);
+                p.list_start = list_start;
+            }
             parse_inline_html(li_inner, &ActiveInlineMarks::default(), &mut p.runs);
             out.push(NormalizedTopBlock {
                 block_id: xml_attr(li_open, "data-block-id"),
@@ -1115,10 +1139,17 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                 });
             }
             "ul" => {
-                parse_html_list_items(inner, ListKind::Bullet, 0, &mut out);
+                parse_html_list_items(inner, ListKind::Bullet, 0, None, None, &mut out);
             }
             "ol" => {
-                parse_html_list_items(inner, ListKind::Ordered, 0, &mut out);
+                parse_html_list_items(
+                    inner,
+                    ListKind::Ordered,
+                    0,
+                    xml_attr(open, "type").as_deref(),
+                    xml_attr(open, "start").and_then(|v| v.parse().ok()),
+                    &mut out,
+                );
             }
             "table" => {
                 out.push(NormalizedTopBlock {

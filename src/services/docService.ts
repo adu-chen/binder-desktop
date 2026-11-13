@@ -111,7 +111,7 @@ export interface DocProjectionBlock {
     | "protectedText";
   protected: boolean;
   headingLevel?: number;
-  list?: { kind: "bullet" | "ordered"; level: number };
+  list?: { kind: "bullet" | "ordered"; level: number; type?: string; start?: number };
   callout?: { borderColor?: string };
   style?: Record<string, string | boolean>;
   runs?: DocProjectionRun[];

@@ -1927,3 +1927,5 @@ fn structured_projection_matches_shared_contract_fixture() {
     let actual = serde_json::to_value(super::project_edit_document(html)).expect("投影可序列化");
     assert_eq!(actual, expected, "Rust 投影必须与前后端共享样例逐字段一致");
 }
+
+

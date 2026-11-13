@@ -72,6 +72,12 @@ pub(super) struct ProjectedList {
     /// bullet | ordered
     pub(super) kind: &'static str,
     pub(super) level: u8,
+    /// 有序列表标记类型（1/a/A/i/I）；无序列表为空。
+    #[serde(skip_serializing_if = "Option::is_none", rename = "type")]
+    pub(super) ordered_type: Option<String>,
+    /// 有序列表起始序号；缺省即 1。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) start: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -91,6 +97,12 @@ pub(super) struct ProjectedStyle {
     pub(super) docx_style_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) docx_style_role: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) style_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) style_font_size: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) style_font_family: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) line_height: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -380,6 +392,8 @@ fn project_paragraph(
                 ListKind::Ordered => "ordered",
             },
             level: paragraph.list_level,
+            ordered_type: paragraph.list_type.clone(),
+            start: paragraph.list_start,
         }),
         callout,
         style: project_style(paragraph),
@@ -401,6 +415,9 @@ fn project_style(paragraph: &NormalizedParagraph) -> ProjectedStyle {
             .cloned(),
         docx_style_id: paragraph.style_id.clone(),
         docx_style_role: paragraph.style_role.clone(),
+        style_color: paragraph.style_color.as_ref().map(|hex| format!("#{hex}")),
+        style_font_size: paragraph.style_font_size_half_pt.map(format_half_pt_as_css_pt),
+        style_font_family: paragraph.style_font_family.clone(),
         line_height: paragraph
             .line_height_240
             .map(|value| format!("{:.2}", f64::from(value) / 240.0)),

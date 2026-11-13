@@ -81,7 +81,11 @@ function buildList(
 ): { node: JSONContent; next: number } {
   const baseKind = blocks[start].list?.kind ?? "bullet";
   const baseLevel = blocks[start].list?.level ?? 0;
-  const root: JSONContent = { type: listNodeType(baseKind), content: [] };
+  const root: JSONContent = {
+    type: listNodeType(baseKind),
+    ...(baseKind === "ordered" ? orderedListAttrs(blocks[start]) : {}),
+    content: [],
+  };
   const stack: ListFrame[] = [{ level: baseLevel, list: root, lastItem: null }];
   let index = start;
 
@@ -95,7 +99,11 @@ function buildList(
     const frame = stack[stack.length - 1];
     if (level > frame.level) {
       if (!frame.lastItem) break;
-      const nested: JSONContent = { type: listNodeType(baseKind), content: [] };
+      const nested: JSONContent = {
+        type: listNodeType(baseKind),
+        ...(baseKind === "ordered" ? orderedListAttrs(block) : {}),
+        content: [],
+      };
       frame.lastItem.content = [...(frame.lastItem.content ?? []), nested];
       stack.push({ level, list: nested, lastItem: null });
     }
@@ -116,6 +124,14 @@ function buildList(
   }
 
   return { node: root, next: index };
+}
+
+/** 有序列表标记类型与起始序号；必须包在 `attrs` 内，否则会覆盖节点的 `type` 字段。 */
+function orderedListAttrs(block: DocProjectionBlock): { attrs?: Record<string, unknown> } {
+  const attrs: Record<string, unknown> = {};
+  if (block.list?.type) attrs.type = block.list.type;
+  if (block.list?.start !== undefined) attrs.start = block.list.start;
+  return Object.keys(attrs).length ? { attrs } : {};
 }
 
 function blockToNode(block: DocProjectionBlock): JSONContent {
@@ -177,6 +193,9 @@ function blockAttrs(block: DocProjectionBlock): Record<string, unknown> {
     "textIndent",
     "backgroundColor",
     "borderBottom",
+    "styleColor",
+    "styleFontSize",
+    "styleFontFamily",
   ]) {
     const value = style[key];
     if (typeof value === "string" && value) attrs[key] = value;

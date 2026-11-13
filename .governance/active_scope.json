@@ -2452,6 +2452,7 @@
       "src-tauri/src/doc/native_docx/projection.rs",
       "src-tauri/src/doc/native_docx.rs",
       "src-tauri/src/doc/native_docx/blocks.rs",
+      "src-tauri/src/doc/native_docx/html.rs",
       "src-tauri/src/doc/native_docx/tests.rs",
       "src-tauri/src/doc/routes.rs",
       "src/services/docService.ts",
