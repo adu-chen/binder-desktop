@@ -60,6 +60,29 @@ describe("BDocx 投影影子装载比较", () => {
     expect(diffs).toEqual([]);
   });
 
+  it("十六进制与 rgb() 视为同一颜色", () => {
+    const html = fixture.html.replace(
+      '<p data-docx-index="1" style="margin-left: 24pt; text-indent: 12pt">',
+      '<p data-docx-index="1" style="margin-left: 24pt; text-indent: 12pt; border-bottom: 1px solid #CBD5E1">',
+    );
+    const editor = liveEditor(html);
+    const json = editor.getJSON() as Record<string, unknown>;
+    // 模拟 HTML 侧被 CSSOM 归一成 rgb()。
+    const content = json.content as Array<Record<string, unknown>>;
+    const attrs = content[1].attrs as Record<string, unknown>;
+    attrs.borderBottom = "1px solid rgb(203, 213, 225)";
+    const diffs = compareProjectionLoad(editor.schema, json, {
+      ...projection,
+      blocks: projection.blocks.map((block, index) =>
+        index === 1
+          ? { ...block, style: { ...block.style, borderBottom: "1px solid #CBD5E1" } }
+          : block,
+      ),
+    } as unknown as DocProjection);
+    editor.destroy();
+    expect(diffs).toEqual([]);
+  });
+
   it("影子开关默认关闭，只在显式置位时开启", () => {
     expect(isProjectionShadowEnabled()).toBe(false);
     globalThis.localStorage.setItem(PROJECTION_SHADOW_STORAGE_KEY, "1");

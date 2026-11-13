@@ -208,10 +208,26 @@ export function runProjectionShadowCompare(
 
 type Json = JSONContent & { content?: Json[] };
 
+/** 浏览器 CSSOM 会把 `#CBD5E1` 归一成 `rgb(203, 213, 225)`；比较前统一回十六进制。 */
+function normalizeColorTokens(value: string): string {
+  return value.replace(
+    /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*[\d.]+)?\s*\)/gi,
+    (_match, r: string, g: string, b: string) => {
+      const hex = (channel: string) => Number(channel).toString(16).padStart(2, "0").toUpperCase();
+      return `#${hex(r)}${hex(g)}${hex(b)}`;
+    },
+  );
+}
+
 function normalizeBlock(node: Json): Json {
   const attrs = node.attrs ? { ...node.attrs } : undefined;
   if (attrs) {
     for (const key of IGNORED_ATTRS) delete attrs[key];
+    for (const [key, value] of Object.entries(attrs)) {
+      if (typeof value === "string" && value.includes("rgb")) {
+        attrs[key] = normalizeColorTokens(value);
+      }
+    }
   }
   let normalizedAttrs = attrs;
   if (node.type === "image" && attrs) {
