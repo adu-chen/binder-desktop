@@ -1,9 +1,9 @@
 {
   "note": "BDocx 结构化投影契约样例（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）。html 与 projection 成对维护：Rust 测试断言真实投影等于 projection，TS 测试断言 html 装载与 projection 装载得到同一编辑器文档。",
   "schemaVersion": 1,
-  "html": "<h1 data-docx-index=\"0\" data-docx-style-id=\"Heading1\" data-docx-style-role=\"heading\" style=\"text-align: center; margin-top: 12pt; color: #1F4E79; font-size: 18pt; font-family: 宋体\">季度总结</h1><p data-docx-index=\"1\" style=\"margin-left: 24pt; text-indent: 12pt\">正文<strong>加粗</strong><em>斜体</em><span style=\"color: #FF0000\">红字</span><a href=\"https://example.com\">链接</a></p><ul><li data-docx-index=\"2\"><p data-docx-index=\"2\">要点一</p></li></ul><ol type=\"a\" start=\"3\"><li data-docx-index=\"3\"><p data-docx-index=\"3\">步骤一</p></li></ol><table data-docx-index=\"4\"><colgroup><col style=\"width: 120px\"><col style=\"width: 80px\"></colgroup><tbody><tr><th data-binder-cell-shading=\"#FFE699\" style=\"background-color: #FFE699\"><p>表头</p></th><td><p>单元格</p></td></tr></tbody></table><p data-docx-index=\"5\"><img src=\"media/a.png\" alt=\"图\" style=\"width: 144px\"></p><div data-docx-index=\"6\" data-docx-protected=\"1\" data-docx-protected-kind=\"textbox\" data-docx-text-layout=\"1\" style=\"width: 320px; min-height: 48px\"><p data-docx-protected-line=\"1\" style=\"text-align:center\"><span data-docx-text-slot=\"0\" style=\"font-weight:bold\">文本框内容</span></p></div>",
+  "html": "<h1 data-docx-index=\"0\" data-docx-style-id=\"Heading1\" data-docx-style-role=\"heading\" style=\"text-align: center; margin-top: 12pt; color: #1F4E79; font-size: 18pt; font-family: 宋体\">季度总结</h1><p data-docx-index=\"1\" style=\"margin-left: 24pt; text-indent: 12pt\">正文<strong>加粗</strong><em>斜体</em><span style=\"color: #FF0000\">红字</span><a href=\"https://example.com\">链接</a></p><ul><li data-docx-index=\"2\"><p data-docx-index=\"2\">要点一</p></li></ul><ol type=\"a\" start=\"3\"><li data-docx-index=\"3\"><p data-docx-index=\"3\">步骤一</p></li></ol><table data-docx-index=\"4\"><colgroup><col style=\"width: 120px\"><col style=\"width: 80px\"></colgroup><tbody><tr><th data-binder-cell-shading=\"#FFE699\" style=\"background-color: #FFE699\"><p>表头</p></th><td><p>单元格</p></td></tr></tbody></table><p data-docx-index=\"5\"><img src=\"media/a.png\" alt=\"图\" style=\"width: 144px\"></p><div data-docx-index=\"6\" data-docx-protected=\"1\" data-docx-protected-kind=\"textbox\" data-docx-text-layout=\"1\" style=\"width: 320px; min-height: 48px\"><p data-docx-protected-line=\"1\" style=\"text-align:center\"><span data-docx-text-slot=\"0\" style=\"font-weight:bold\">文本框内容</span></p></div><p data-docx-index=\"7\"><span style=\"color:#FF0000;background-color:#FFE500\">高亮红字</span></p>",
   "projection": {
-    "blockCount": 7,
+    "blockCount": 8,
     "blocks": [
       {
         "docxIndex": 0,
@@ -188,6 +188,21 @@
           ]
         },
         "revisionModel": false
+      },
+      {
+        "docxIndex": 7,
+        "kind": "paragraph",
+        "protected": false,
+        "runs": [
+          {
+            "kind": "text",
+            "marks": {
+              "color": "#FF0000",
+              "highlight": "#FFE500"
+            },
+            "text": "高亮红字"
+          }
+        ]
       }
     ],
     "schemaVersion": 1

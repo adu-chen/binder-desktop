@@ -349,6 +349,12 @@ pub(super) fn flatten_paragraph_children(children: Vec<ParagraphChild>) -> Vec<N
             }
         }
     }
+    // 与 HTML 派生路径对齐：高亮色在 IR 中统一为小写（原生读取侧产出大写）。
+    for run in &mut out {
+        if let NormalizedRun::Text { highlight: Some(highlight), .. } = run {
+            *highlight = highlight.to_ascii_lowercase();
+        }
+    }
     out
 }
 

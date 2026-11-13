@@ -1970,7 +1970,7 @@ fn dual_run_corpus() -> Vec<(&'static str, Vec<u8>)> {
         (
             "rich",
             html_to_docx(
-                r#"<h1>标题</h1><p>正文<strong>粗</strong><em>斜</em><a href="https://example.com">链接</a></p><ul><li>项目一</li><li>项目二</li></ul><blockquote><p>引用</p></blockquote>"#,
+                r#"<h1>标题</h1><p>正文<strong>粗</strong><em>斜</em><a href="https://example.com">链接</a></p><p><span style="color:#FF0000;background-color:#FFE500">高亮红字</span></p><ul><li>项目一</li><li>项目二</li></ul><blockquote><p>引用</p></blockquote>"#,
                 None,
             )
             .expect("生成富文本 docx"),
@@ -2130,4 +2130,5 @@ fn native_projection_matches_html_derived_projection() {
         let _ = std::fs::remove_dir_all(work.parent().unwrap());
     }
 }
+
 

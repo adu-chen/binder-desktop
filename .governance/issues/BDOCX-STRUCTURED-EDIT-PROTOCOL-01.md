@@ -705,3 +705,21 @@ unresolved_items（S7b-2 新增）:
      丢失了封面行结构，需要契约扩展。
   2. **callout.paperStyle**：HTML 从 div style 取边框/内边距，IR 未承载 `callout_border_styles`。
   3. `$.content[5].marginLeft` 一类差异：疑似 callout/引用段落的同类归属问题，待下一轮确认。
+
+## 真实文档影子采集 · 第二轮（2026-11-13）
+
+样本：同 4 份文档重跑。差异从 6 条收敛到 1 条，且该条定位到根因后已修复。
+
+残留差异根因：`$.content[0].content[0]: marks ... "color":"##FFE500"`
+  - 原生读取侧把高亮色产出为大写带 `#`（`#FFE500`），HTML 派生侧为小写（`#ffe500`）；
+  - 投影对 IR 值无条件补 `#`，于是原生路径变成 `##FFE500`。
+修复：
+  1. `flatten_paragraph_children` 统一把 highlight 转小写，与 HTML 派生路径一致；
+  2. 投影新增 `hash_hex()`（先剥前缀再补一个 `#`），IR 里 `color` 无前缀、`highlight` 带前缀都能得到单 `#`。
+加固：双跑语料与共享契约样例都加入「红字 + 高亮」段落，该类回归会被自动拦住。
+
+仍未采集到的场景（下一轮补齐）:
+  - 封面/目录文档（适配器仍 fail-closed，属已知缺口）；
+  - 文本框 / 修订 / 批注；
+  - 含缩放的图片；
+  - 超长文档（>20 页）。

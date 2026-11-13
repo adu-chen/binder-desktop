@@ -464,8 +464,8 @@ fn project_paragraph(
                 border_color: paragraph
                     .callout_border_color
                     .as_ref()
-                    .map(|hex| format!("#{hex}")),
-                bg_color: paragraph.shading_hex.as_ref().map(|hex| format!("#{hex}")),
+                    .map(|hex| hash_hex(hex)),
+                bg_color: paragraph.shading_hex.as_ref().map(|hex| hash_hex(hex)),
             }),
         )
     } else if paragraph.list_kind.is_some() {
@@ -514,7 +514,7 @@ fn project_style(paragraph: &NormalizedParagraph) -> ProjectedStyle {
             .cloned(),
         docx_style_id: paragraph.style_id.clone(),
         docx_style_role: paragraph.style_role.clone(),
-        style_color: paragraph.style_color.as_ref().map(|hex| format!("#{hex}")),
+        style_color: paragraph.style_color.as_ref().map(|hex| hash_hex(hex)),
         style_font_size: paragraph.style_font_size_half_pt.map(format_half_pt_as_css_pt),
         style_font_family: paragraph.style_font_family.clone(),
         line_height: paragraph
@@ -540,11 +540,11 @@ fn project_style(paragraph: &NormalizedParagraph) -> ProjectedStyle {
             .indent_first_line_twips
             .filter(|twips| *twips != 0)
             .map(signed_pt_from_twips),
-        background_color: paragraph.shading_hex.as_ref().map(|hex| format!("#{hex}")),
+        background_color: paragraph.shading_hex.as_ref().map(|hex| hash_hex(hex)),
         border_bottom: paragraph
             .border_bottom_color
             .as_ref()
-            .map(|hex| format!("1px solid #{hex}")),
+            .map(|hex| format!("1px solid {}", hash_hex(hex))),
         page_break_before: paragraph.page_break_before.then_some(true),
         keep_next: paragraph.keep_next,
         keep_lines: paragraph.keep_lines,
@@ -556,6 +556,11 @@ fn project_style(paragraph: &NormalizedParagraph) -> ProjectedStyle {
 fn format_emu_as_px(emu: u64) -> String {
     let px = ((emu as f64) / 914_400.0 * 96.0).round().max(1.0);
     format!("{px}")
+}
+
+/// IR 里 `color` 无前缀、`highlight` 带前缀，投影统一成单 `#`，避免出现 `##RRGGBB`。
+fn hash_hex(value: &str) -> String {
+    format!("#{}", value.trim_start_matches('#'))
 }
 
 fn pt_from_twips(twips: u32) -> String {
@@ -589,8 +594,8 @@ fn project_run(run: &NormalizedRun) -> ProjectedRun {
                 strike: *strike,
                 code: *code,
                 vertical_align: vert_align.clone(),
-                color: color.as_ref().map(|hex| format!("#{hex}")),
-                highlight: highlight.as_ref().map(|hex| format!("#{hex}")),
+                color: color.as_ref().map(|hex| hash_hex(hex)),
+                highlight: highlight.as_ref().map(|hex| hash_hex(hex)),
                 font_size: font_size_half_pt.map(format_half_pt_as_css_pt),
                 font_family: font_family.clone(),
                 link: link_href.clone(),
@@ -674,7 +679,7 @@ fn project_table(table: &NormalizedTable) -> ProjectedTable {
                         is_header: cell.is_header,
                         colspan: cell.colspan,
                         rowspan: cell.rowspan,
-                        shading: cell.shading_hex.as_ref().map(|hex| format!("#{hex}")),
+                        shading: cell.shading_hex.as_ref().map(|hex| hash_hex(hex)),
                         blocks: cell
                             .paragraphs
                             .iter()
