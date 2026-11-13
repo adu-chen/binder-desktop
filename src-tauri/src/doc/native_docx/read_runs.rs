@@ -309,6 +309,49 @@ fn read_run(
  * rules: BR-DOC-DATA-002
  * boundary: in=wordRunXmlAndDocxPackageContext | out=styledInlineHtml | consumer=render_paragraph_children_html
  */
+/// 把读取侧行内结构摊平为块 IR 的 runs：超链接下沉为 `Text.link_href`，公式转 `Math`。
+pub(super) fn flatten_paragraph_children(children: Vec<ParagraphChild>) -> Vec<NormalizedRun> {
+    let mut out = Vec::new();
+    for child in children {
+        match child {
+            ParagraphChild::Run((_, runs)) => out.extend(runs),
+            ParagraphChild::Link { href, runs } => {
+                for (_, runs) in runs {
+                    for run in runs {
+                        out.push(match run {
+                            NormalizedRun::Text { text, bold, italic, underline, strike, vert_align, code, color, highlight, font_size_half_pt, font_family, .. } => {
+                                // 与打开侧 HTML 的链接渲染规则一致：链接自带下划线与默认蓝色，
+                                // 不再重复包裹/着色，否则装载后会多出 underline 与 color 两个 mark。
+                                NormalizedRun::Text {
+                                    text,
+                                    bold,
+                                    italic,
+                                    underline: false,
+                                    strike,
+                                    vert_align,
+                                    code,
+                                    color: color.filter(|hex| hex != "0563C1"),
+                                    highlight,
+                                    font_size_half_pt,
+                                    font_family,
+                                    link_href: Some(href.clone()),
+                                }
+                            }
+                            other => other,
+                        });
+                    }
+                }
+            }
+            ParagraphChild::Formula(formula) => {
+                if !formula.latex.is_empty() {
+                    out.push(NormalizedRun::Math { latex: formula.latex, display: formula.display });
+                }
+            }
+        }
+    }
+    out
+}
+
 fn render_run_element_html(
     run: (RunProps, Vec<NormalizedRun>),
     metrics: &mut OpenMetrics,
@@ -389,13 +432,13 @@ fn render_run_element_html(
     out
 }
 
-enum ParagraphChild {
+pub(super) enum ParagraphChild {
     Run((RunProps, Vec<NormalizedRun>)),
     Link { href: String, runs: Vec<(RunProps, Vec<NormalizedRun>)> },
     Formula(FormulaProjection),
 }
 
-fn read_paragraph_children(
+pub(super) fn read_paragraph_children(
     xml: &str,
     context: &DocxPackageContext,
     metrics: &mut OpenMetrics,

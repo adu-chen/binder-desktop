@@ -188,6 +188,21 @@ ProjectedBlock {
 顺带修掉一个真实缺陷：适配器曾把有序列表的 `type` 直接展开到节点对象上，覆盖了节点自身的 `type`，
 导致 TipTap 报 `Unknown node type: a`；已改为包在 `attrs` 内，并由等价测试守住。
 
+## S5：读取侧原生产出段落块（HTML 与会话解耦的第一步）
+
+人类授权原文：「继续」（承接 S4 后的 S5：让 read.rs 产出块结构，用双跑对照验收）。
+
+目标：证明「不经整篇 HTML 也能得到同样的块结构」，为投影脱离 HTML 派生、最终让 HTML 离开打开链铺路。
+
+- `read_paragraphs::render_paragraph_block` 直接从 `word/document.xml` 的 `w:p` 产出 `NormalizedTopBlock`；
+  行内内容复用读取侧既有结构（`read_paragraph_children` → `NormalizedRun`），不重写行内解析。
+- `read::read_docx_paragraph_blocks` 只覆盖段落；表格/封面/目录/受保护对象仍走既有渲染链，不伪造。
+- 验收：`native_paragraph_blocks_match_html_derived_blocks` 对两套语料逐块比对原生块与「HTML→块」派生块。
+
+为保持「切换装载路径时行为不变」，原生实现**刻意对齐了打开侧 HTML 的三处已知丢失**（均已注释）：
+列表项除对齐外的块级样式、非标题段落的行内 color/font-size/font-family、超链接内的下划线与默认蓝色。
+恢复这三处保真应作为独立变更，不在迁移中夹带。
+
 ## Scope Lock
 
 ```yaml
@@ -197,6 +212,10 @@ allowed_files:
   - src-tauri/src/doc/native_docx.rs
   - src-tauri/src/doc/native_docx/blocks.rs
   - src-tauri/src/doc/native_docx/html.rs
+  - src-tauri/src/doc/native_docx/read.rs
+  - src-tauri/src/doc/native_docx/read_paragraphs.rs
+  - src-tauri/src/doc/native_docx/read_runs.rs
+  - src-tauri/src/doc/native_docx/math.rs
   - src-tauri/src/doc/native_docx/tests.rs
   - src-tauri/src/doc/routes.rs
   - src/services/docService.ts
@@ -400,3 +419,40 @@ validation:
 unresolved_items（S4 新增）:
   - "公式的 `data-math-readonly`（sourceReadOnly）仍不进投影。"
   - "嵌套有序列表的 type/start 已按各自 level 透传，但样例只覆盖单层。"
+
+## S5 Task Runtime Report — 原生段落块与双跑对照
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+changed_files:
+  - src-tauri/src/doc/native_docx/read_paragraphs.rs # 新增 render_paragraph_block（OOXML 段落 → 块 IR）
+  - src-tauri/src/doc/native_docx/read.rs # 新增 read_docx_paragraph_blocks（只覆盖段落）
+  - src-tauri/src/doc/native_docx/read_runs.rs # 暴露段落行内结构 + flatten_paragraph_children
+  - src-tauri/src/doc/native_docx/blocks.rs # NormalizedTopBlock 增加 PartialEq（测试比较用）
+  - src-tauri/src/doc/native_docx/math.rs # FormulaProjection 字段对 crate 可见
+  - src-tauri/src/doc/native_docx/tests.rs # 新增原生块 ↔ HTML 派生块双跑对照
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test（选择器定向 28 文件）# passed（688 tests）
+  - cargo test # passed（547 lib + 5 core_chain + 4 sm_broadcast）
+  - cargo test --lib doc:: # passed（61 项，含新增双跑对照）
+  - npm run governance:generate # passed（@GOV 446）
+  - npm run test:plan / test:related -- --files [changed] # passed（exit 0）
+  - npm run governance:audit # passed（0 findings）
+
+验收结论：两套语料（手工构造的复杂 docx + 生成的多元素 docx）上，原生段落块与「HTML→块」派生块
+逐块相等；差异仅有行距 ±2 twips（HTML 只保留两位小数）与 block_backfill 注入的会话内 id。
+
+为「切换装载路径时行为不变」而刻意对齐的三处打开侧丢失（均已在代码注释标明）:
+  1. 列表项：HTML 只保留对齐，块级样式（样式 id/段距/缩进/底纹/行距）在打开链上本就丢失。
+  2. 非标题段落：行内 color/font-size/font-family 只对标题写出，普通段落由样式表承担。
+  3. 超链接内的下划线与默认蓝（0563C1）：HTML 由 `<a>` 承担呈现，不重复包裹。
+三者都属于既有 HTML 表示的缺口，恢复保真应作为独立变更，不在迁移里夹带。
+
+unresolved_items（S5 新增）:
+  - "表格/封面/目录/受保护对象尚无原生产出，投影仍从 HTML 派生；S6 才可能让投影脱离 HTML。"
+  - "行距的双跑对照只做 ±2 twips 容差，未定位具体舍入边界。"

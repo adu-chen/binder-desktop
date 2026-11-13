@@ -57,6 +57,38 @@ pub(super) fn read_page_metadata(bytes: &[u8]) -> Result<PageSetupMeta, IpcError
     Ok(read_docx_source(bytes, None)?.page_setup)
 }
 
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-211
+ * type: QUERY
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=docxBytes | out=topLevelParagraphBlocksFromOOXML | consumer=native_projection_migration
+ */
+/// 直接从 `word/document.xml` 产出顶层段落块（不经整篇 HTML）。
+/// 只覆盖段落：表格、封面、目录与受保护对象仍走既有渲染链，本函数不伪造它们。
+pub(super) fn read_docx_paragraph_blocks(
+    bytes: &[u8],
+) -> Result<Vec<super::blocks::NormalizedTopBlock>, IpcError> {
+    let source = read_docx_source(bytes, None)?;
+    let mut metrics = empty_open_metrics(source.detected_resources);
+    let mut out = Vec::new();
+    for element in &source.elements {
+        if element.name != "w:p" {
+            continue;
+        }
+        if let Some(block) = super::read_paragraphs::render_paragraph_block(
+            element.docx_index,
+            &element.raw_xml,
+            &source.context,
+            &mut metrics,
+        ) {
+            out.push(block);
+        }
+    }
+    Ok(out)
+}
+
 pub(super) fn read_saved_revision_paragraphs(
     bytes: &[u8],
     indices: impl IntoIterator<Item = usize>,

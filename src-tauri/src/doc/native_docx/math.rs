@@ -353,9 +353,9 @@ pub(super) fn omml_is_editable(xml: &str) -> bool {
 }
 
 pub(super) struct FormulaProjection {
-    latex: String,
-    display: bool,
-    read_only: bool,
+    pub(super) latex: String,
+    pub(super) display: bool,
+    pub(super) read_only: bool,
 }
 
 pub(super) fn project_formula(xml: &str, display: bool) -> FormulaProjection {

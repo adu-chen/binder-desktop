@@ -514,3 +514,131 @@ pub(super) fn render_paragraph_top_block(
     }
     RenderedTopBlock::Normal(format!("<p{attr_str}>{inner_html}</p>"))
 }
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-210
+ * type: QUERY
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=rawParagraphXmlAndPackageContext | out=normalizedTopBlockOrNone | consumer=read::read_docx_paragraph_blocks
+ */
+/// 从 OOXML 段落直接产出块 IR（不经 HTML）。受保护段落与无法定位的段落返回 `None`，
+/// 由调用方决定回退，不在此处静默伪造结构。
+pub(super) fn render_paragraph_block(
+    docx_index: usize,
+    raw_p_xml: &str,
+    ctx: &DocxPackageContext,
+    metrics: &mut OpenMetrics,
+) -> Option<super::blocks::NormalizedTopBlock> {
+    if detect_protected_kind("w:p", raw_p_xml).is_some() {
+        return None;
+    }
+    let p_span = direct_child_elements(raw_p_xml).into_iter().next()?;
+    let p_inner = p_span.inner_xml(raw_p_xml);
+    let ppr = read_paragraph_properties(p_inner, ctx);
+    let runs = super::read_runs::flatten_paragraph_children(
+        super::read_runs::read_paragraph_children(p_inner, ctx, metrics),
+    );
+
+    let (list_kind, list_level, list_type, list_start) = match ppr.list_info.as_ref() {
+        Some((kind, level, num_id)) => {
+            let presentation = ctx
+                .numbering_presentation
+                .get(&(num_id.clone(), *level))
+                .cloned()
+                .unwrap_or_default();
+            (
+                Some(*kind),
+                *level,
+                presentation.list_type.map(str::to_string),
+                presentation.start.filter(|value| *value != 1).and_then(|value| u32::try_from(value).ok()),
+            )
+        }
+        None => (None, 0, None, None),
+    };
+
+    // 与打开侧 HTML 的取值条件保持一致：只有非 Normal/非引用段才写出样式 id。
+    let style_id = if ppr.is_title {
+        Some(ppr.style_id.clone().unwrap_or_else(|| "Title".to_string()))
+    } else if ppr.is_subtitle {
+        Some(ppr.style_id.clone().unwrap_or_else(|| "Subtitle".to_string()))
+    } else {
+        ppr.style_id
+            .clone()
+            .filter(|sid| {
+                !sid.eq_ignore_ascii_case("Normal")
+                    && !sid.eq_ignore_ascii_case("a")
+                    && !ppr.is_quote
+            })
+    };
+    let style_role = if ppr.is_title {
+        Some("title".to_string())
+    } else if ppr.is_subtitle {
+        Some("subtitle".to_string())
+    } else {
+        None
+    };
+
+    // 打开侧 HTML 只在标题/副标题/标题级别上写行内 color/font-size/font-family；
+    // 普通段落与引用的这层样式由样式表承担，原生实现先与之一致。
+    let emits_inline_style = ppr.is_title || ppr.is_subtitle || ppr.heading_level.is_some();
+    let mut paragraph = super::blocks::NormalizedParagraph {
+            keep_next: ppr.keep_next,
+            keep_lines: ppr.keep_lines,
+            widow_control: ppr.widow_control,
+            style_id,
+            style_role,
+            style_color: if emits_inline_style { ppr.style_color } else { None },
+            style_font_size_half_pt: if emits_inline_style { ppr.style_font_size_half_pt } else { None },
+            style_font_family: if emits_inline_style { ppr.style_font_family } else { None },
+            heading_level: ppr.heading_level,
+            is_quote: ppr.is_quote,
+            is_callout: ppr.is_callout,
+            callout_border_color: ppr.callout_border_color,
+            list_kind,
+            list_level,
+            list_type,
+            list_start,
+            align: ppr.align,
+            // 固定行距在 HTML 往返里会丢（`line-height: 12pt` 无法解析回 240），此处与之一致。
+            line_height_240: match ppr.line_rule.as_deref() {
+                Some("exact") => None,
+                _ => ppr.line_spacing_twips,
+            },
+            space_before_twips: ppr.space_before_twips,
+            space_after_twips: ppr.space_after_twips,
+            indent_left_twips: ppr.indent_left_twips.filter(|value| *value > 0).map(|value| value as u32),
+            indent_right_twips: ppr.indent_right_twips.filter(|value| *value > 0).map(|value| value as u32),
+            indent_first_line_twips: ppr.indent_first_line_twips,
+            shading_hex: ppr.shading_hex,
+            border_bottom_color: ppr.border_bottom_color,
+            page_break_before: ppr.page_break_before,
+            runs,
+        };
+
+    // 列表项在打开侧 HTML 里是 `<li><p data-docx-index style="text-align">`，除对齐外不承载
+    // 任何块级样式。原生实现先与之一致，保证切换装载路径时行为不变；恢复这层保真作为独立变更。
+    if paragraph.list_kind.is_some() {
+        paragraph.style_id = None;
+        paragraph.keep_next = None;
+        paragraph.keep_lines = None;
+        paragraph.widow_control = None;
+        paragraph.line_height_240 = None;
+        paragraph.space_before_twips = None;
+        paragraph.space_after_twips = None;
+        paragraph.indent_left_twips = None;
+        paragraph.indent_right_twips = None;
+        paragraph.indent_first_line_twips = None;
+        paragraph.shading_hex = None;
+        paragraph.border_bottom_color = None;
+        paragraph.page_break_before = false;
+    }
+
+    Some(super::blocks::NormalizedTopBlock {
+        block_id: None,
+        docx_index: Some(docx_index),
+        protected: false,
+        content: super::blocks::NormalizedBlockContent::Paragraph(paragraph),
+    })
+}

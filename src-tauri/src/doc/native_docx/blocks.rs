@@ -104,7 +104,7 @@ pub(super) enum NormalizedBlockContent {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct NormalizedTopBlock {
     pub(super) block_id: Option<String>,
     pub(super) docx_index: Option<usize>,

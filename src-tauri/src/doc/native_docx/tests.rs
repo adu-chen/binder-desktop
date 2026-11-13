@@ -1929,3 +1929,71 @@ fn structured_projection_matches_shared_contract_fixture() {
 }
 
 
+
+/// 行距在 HTML 往返里只保留两位小数，比较时先剔除再单独按容差检查。
+fn comparable_paragraph(
+    block: &super::blocks::NormalizedTopBlock,
+) -> super::blocks::NormalizedTopBlock {
+    let mut cloned = block.clone();
+    // blockId 由打开链的 block_backfill 注入，不属于 OOXML 结构本身。
+    cloned.block_id = None;
+    if let super::blocks::NormalizedBlockContent::Paragraph(ref mut paragraph) = cloned.content {
+        paragraph.line_height_240 = None;
+    }
+    cloned
+}
+
+fn paragraph_line_height(block: &super::blocks::NormalizedTopBlock) -> Option<u32> {
+    match &block.content {
+        super::blocks::NormalizedBlockContent::Paragraph(paragraph) => paragraph.line_height_240,
+        _ => None,
+    }
+}
+
+// covers: BR-DOC-DATA-002
+// S5 迁移前置：读取侧直接从 OOXML 产出的段落块，必须与「HTML → 块」的派生结果一致；
+// 不一致说明原生投影还不能替换 HTML 解析。行距允许 ±2 twips（HTML 只输出两位小数）。
+#[test]
+fn native_paragraph_blocks_match_html_derived_blocks() {
+    let corpus: Vec<(&str, Vec<u8>)> = vec![
+        ("complex", build_complex_test_docx()),
+        (
+            "rich",
+            html_to_docx(
+                r#"<h1>标题</h1><p>正文<strong>粗</strong><em>斜</em><a href="https://example.com">链接</a></p><ul><li>项目一</li><li>项目二</li></ul><blockquote><p>引用</p></blockquote>"#,
+                None,
+            )
+            .expect("生成富文本 docx"),
+        ),
+    ];
+    for (name, docx) in corpus {
+        let work = unique_test_dir(&format!("native-para-{name}")).join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let edit = super::read::docx_bytes_to_edit_html(&docx, &work).expect("docx → 编辑 HTML");
+        let derived: Vec<_> = super::html::parse_html_to_top_blocks(&edit.html)
+            .into_iter()
+            .filter(|block| {
+                matches!(block.content, super::blocks::NormalizedBlockContent::Paragraph(_))
+            })
+            .collect();
+        let native = super::read::read_docx_paragraph_blocks(&docx).expect("docx → 段落块");
+        assert_eq!(native.len(), derived.len(), "{name}: 段落块数量不一致");
+        for (offset, (left, right)) in native.iter().zip(derived.iter()).enumerate() {
+            assert_eq!(
+                comparable_paragraph(left),
+                comparable_paragraph(right),
+                "{name}: 第 {offset} 个段落块与 HTML 派生结果不一致"
+            );
+            if let (Some(a), Some(b)) = (
+                paragraph_line_height(left),
+                paragraph_line_height(right),
+            ) {
+                assert!(
+                    a.abs_diff(b) <= 2,
+                    "{name}: 第 {offset} 个段落行距偏差过大 {a} vs {b}"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(work.parent().unwrap());
+    }
+}
