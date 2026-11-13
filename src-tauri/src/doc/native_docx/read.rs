@@ -67,6 +67,15 @@ pub(super) fn read_page_metadata(bytes: &[u8]) -> Result<PageSetupMeta, IpcError
  */
 /// 直接从 `word/document.xml` 产出顶层块（不经整篇 HTML）。
 /// 覆盖段落、表格、封面与目录；受保护对象仍走既有渲染链，本函数不伪造它们。
+fn protected_marker(docx_index: usize) -> super::blocks::NormalizedTopBlock {
+    super::blocks::NormalizedTopBlock {
+        block_id: None,
+        docx_index: Some(docx_index),
+        protected: true,
+        content: super::blocks::NormalizedBlockContent::Protected,
+    }
+}
+
 pub(super) fn read_docx_blocks(
     bytes: &[u8],
 ) -> Result<Vec<super::blocks::NormalizedTopBlock>, IpcError> {
@@ -81,15 +90,43 @@ pub(super) fn read_docx_blocks(
                 &source.context,
                 &mut metrics,
             ),
-            "w:tbl" => super::read_tables::render_table_block(
-                element.docx_index,
-                &element.raw_xml,
-                &source.context,
-                &mut metrics,
-            ),
+            "w:tbl" => {
+                // 受保护表格在打开侧被整体标记为受保护对象，块层必须与之一致，不能展开成普通表格。
+                if super::read_tables::protected_table_kind(&element.raw_xml).is_some() {
+                    Some(protected_marker(element.docx_index))
+                } else {
+                    super::read_tables::render_table_block(
+                        element.docx_index,
+                        &element.raw_xml,
+                        &source.context,
+                        &mut metrics,
+                    )
+                }
+            }
             "w:sdt" => super::sdt::render_cover_block(element.docx_index, &element.raw_xml)
-                .or_else(|| super::toc::render_toc_block(element.docx_index, &element.raw_xml)),
-            _ => None,
+                .or_else(|| super::toc::render_toc_block(element.docx_index, &element.raw_xml))
+                // 既非封面也非目录的 SDT，打开侧回退为受保护只读块。
+                .or_else(|| Some(protected_marker(element.docx_index))),
+            "m:oMathPara" | "m:oMath" => {
+                let formula =
+                    super::math::project_formula(&element.raw_xml, element.name == "m:oMathPara");
+                (!formula.latex.is_empty()).then(|| super::blocks::NormalizedTopBlock {
+                    block_id: None,
+                    docx_index: Some(element.docx_index),
+                    protected: false,
+                    content: super::blocks::NormalizedBlockContent::Paragraph(
+                        super::blocks::NormalizedParagraph {
+                            runs: vec![super::blocks::NormalizedRun::Math {
+                                latex: formula.latex,
+                                display: formula.display,
+                            }],
+                            ..Default::default()
+                        },
+                    ),
+                })
+            }
+            // 其余顶层对象在打开侧一律回退为受保护只读块。
+            _ => Some(protected_marker(element.docx_index)),
         };
         if let Some(block) = block {
             out.push(block);

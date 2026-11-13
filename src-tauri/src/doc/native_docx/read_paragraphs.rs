@@ -531,8 +531,22 @@ pub(super) fn render_paragraph_block(
     ctx: &DocxPackageContext,
     metrics: &mut OpenMetrics,
 ) -> Option<super::blocks::NormalizedTopBlock> {
-    if detect_protected_kind("w:p", raw_p_xml).is_some() {
-        return None;
+    if let Some(kind) = detect_protected_kind("w:p", raw_p_xml) {
+        let layout = super::protected_text::render_layout(raw_p_xml, kind, ctx);
+        let content = match layout {
+            Some(layout) => super::blocks::NormalizedBlockContent::ProtectedText {
+                kind: kind.to_string(),
+                edits: None,
+                layout: Some(layout),
+            },
+            None => super::blocks::NormalizedBlockContent::Protected,
+        };
+        return Some(super::blocks::NormalizedTopBlock {
+            block_id: None,
+            docx_index: Some(docx_index),
+            protected: true,
+            content,
+        });
     }
     let p_span = direct_child_elements(raw_p_xml).into_iter().next()?;
     let p_inner = p_span.inner_xml(raw_p_xml);

@@ -32,6 +32,40 @@ fn read_zip_entry(docx: &[u8], entry_name: &str) -> String {
     content
 }
 
+/// 受保护对象语料：文本框段落 + 受保护表格 + 含修订/批注的段落。
+fn build_protected_test_docx() -> Vec<u8> {
+    let protected_p = r#"<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>外部原生文本框</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>"#;
+    let protected_table = format!("<w:tbl><w:tr><w:tc>{protected_p}</w:tc></w:tr></w:tbl>");
+    let protected_revision = concat!(
+        r#"<w:p><w:commentRangeStart w:id="3"/><w:r><w:t>普通文字</w:t></w:r>"#,
+        r#"<w:ins w:id="1"><w:r><w:t>新增</w:t></w:r></w:ins>"#,
+        r#"<w:del w:id="2"><w:r><w:delText>原文</w:delText></w:r></w:del>"#,
+        r#"<w:commentRangeEnd w:id="3"/><w:r><w:commentReference w:id="3"/></w:r></w:p>"#,
+    );
+    let raw_doc_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml"><w:body><w:p><w:r><w:t>普通段落</w:t></w:r></w:p>{protected_p}{protected_table}{protected_revision}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>"#
+    );
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
+        for (name, content) in [
+            ("[Content_Types].xml", BLANK_CONTENT_TYPES_XML),
+            ("_rels/.rels", BLANK_ROOT_RELS_XML),
+            ("docProps/core.xml", BLANK_CORE_XML),
+            ("docProps/app.xml", BLANK_APP_XML),
+            ("word/_rels/document.xml.rels", BLANK_DOC_RELS_XML),
+            ("word/styles.xml", BLANK_STYLES_XML),
+            ("word/document.xml", raw_doc_xml.as_str()),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
 fn build_complex_test_docx() -> Vec<u8> {
     let mut buf = Cursor::new(Vec::new());
     {
@@ -1937,8 +1971,15 @@ fn comparable_paragraph(
     let mut cloned = block.clone();
     // blockId 由打开链的 block_backfill 注入，不属于 OOXML 结构本身。
     cloned.block_id = None;
-    if let super::blocks::NormalizedBlockContent::Paragraph(ref mut paragraph) = cloned.content {
-        paragraph.line_height_240 = None;
+    match cloned.content {
+        super::blocks::NormalizedBlockContent::Paragraph(ref mut paragraph) => {
+            paragraph.line_height_240 = None;
+        }
+        // edits 是保存侧的裁决记录（打开时本为空），不属于打开结构，双跑时忽略。
+        super::blocks::NormalizedBlockContent::ProtectedText { ref mut edits, .. } => {
+            *edits = None;
+        }
+        _ => {}
     }
     cloned
 }
@@ -1965,6 +2006,7 @@ fn native_blocks_match_html_derived_blocks() {
             )
             .expect("生成富文本 docx"),
         ),
+        ("protected", build_protected_test_docx()),
         (
             "cover-toc",
             html_to_docx(
@@ -1980,6 +2022,7 @@ fn native_blocks_match_html_derived_blocks() {
     ];
     let mut compared_tables = 0usize;
     let mut compared_covers = 0usize;
+    let mut compared_protected = 0usize;
     let mut compared_tocs = 0usize;
     for (name, docx) in corpus {
         let work = unique_test_dir(&format!("native-para-{name}")).join("work");
@@ -1994,6 +2037,8 @@ fn native_blocks_match_html_derived_blocks() {
                         | super::blocks::NormalizedBlockContent::Table(_)
                         | super::blocks::NormalizedBlockContent::CoverPage { .. }
                         | super::blocks::NormalizedBlockContent::Toc { .. }
+                        | super::blocks::NormalizedBlockContent::Protected
+                        | super::blocks::NormalizedBlockContent::ProtectedText { .. }
                 )
             })
             .collect();
@@ -2008,6 +2053,10 @@ fn native_blocks_match_html_derived_blocks() {
             .filter(|block| {
                 matches!(block.content, super::blocks::NormalizedBlockContent::CoverPage { .. })
             })
+            .count();
+        compared_protected += native
+            .iter()
+            .filter(|block| block.protected)
             .count();
         compared_tocs += native
             .iter()
@@ -2034,4 +2083,8 @@ fn native_blocks_match_html_derived_blocks() {
     assert!(compared_tables > 0, "语料必须至少覆盖一个表格块，否则表格路径未被验证");
     assert!(compared_covers > 0, "语料必须至少覆盖一个封面块");
     assert!(compared_tocs > 0, "语料必须至少覆盖一个目录块");
+    assert!(
+        compared_protected > 0,
+        "语料必须至少覆盖一个受保护对象，否则受保护路径未被验证"
+    );
 }

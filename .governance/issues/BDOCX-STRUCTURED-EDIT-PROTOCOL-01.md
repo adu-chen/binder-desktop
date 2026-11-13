@@ -223,7 +223,39 @@ ProjectedBlock {
 - `read::read_docx_blocks` 的 `w:sdt` 分派：先试封面，再试目录，都不是则留空给既有渲染链。
 - 双跑对照语料增加「封面 + 目录 + 标题」文档，并断言三类块（表格/封面/目录）都至少覆盖一次。
 
-## Scope Lock
+## S7b-1 Task Runtime Report — 受保护对象结构外化
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+changed_files:
+  - src-tauri/src/doc/native_docx/blocks.rs # 新增 ProtectedTextLayout/Line/Run，ProtectedText 增加 layout
+  - src-tauri/src/doc/native_docx/protected_text.rs # 新增 render_layout（由 parse 产出）与 layout_from_html（提交侧对称反解）
+  - src-tauri/src/doc/native_docx/html.rs # 受保护分支同时反解 layout
+  - src-tauri/src/doc/native_docx/read_paragraphs.rs # 受保护段落产出 Protected/ProtectedText + layout
+  - src-tauri/src/doc/native_docx/read.rs # 受保护表格、未知 SDT、公式段落与其余顶层对象的原生分派
+  - src-tauri/src/doc/native_docx/patch.rs # 模式匹配补 `..`（保存行为不变）
+  - src-tauri/src/doc/native_docx/tests.rs # 语料增加受保护对象文档，断言受保护块至少覆盖一次
+
+validation:
+  - cargo test --lib doc:: # passed（61 项）
+  - cargo test # passed（547 + 5 + 4）
+  - npm test（选择器定向 28 文件）# passed
+  - npm run governance:generate # passed（@GOV 451）
+  - npm run test:plan / test:related -- --files [changed] # passed（exit 0）
+  - npm run governance:audit # passed（0 findings）
+
+验收结论：受保护对象（文本框 / 修订+批注 / 受保护表格）在打开侧现在有与 HTML 完全等价的结构化版面；
+双跑对照覆盖段落/表格/封面/目录/受保护对象/公式，且受保护块与表格、封面、目录一样有"至少命中一次"的断言。
+
+保存链未改动：`patch` 仍消费 `edits`，本次只是让 `ProtectedText` 多带一份 layout（保存侧以 `..` 忽略）。
+
+unresolved_items（S7b-1 新增）:
+  - "图层已外化，但投影契约仍只暴露 protectedKind；S7b-2 需要把 layout 与 revisionModel 加进投影并由适配器映射。"
+  - "受保护表格在打开侧整体是一个受保护对象，单元格内容不可编辑；原生分派已与之一致，未改变该语义。"
+
 
 ```yaml
 task_type: CODE_CHANGE
@@ -237,6 +269,7 @@ allowed_files:
   - src-tauri/src/doc/native_docx/read_runs.rs
   - src-tauri/src/doc/native_docx/read_tables.rs
   - src-tauri/src/doc/native_docx/sdt.rs
+  - src-tauri/src/doc/native_docx/protected_text.rs
   - src-tauri/src/doc/native_docx/toc.rs
   - src-tauri/src/doc/native_docx/math.rs
   - src-tauri/src/doc/native_docx/tests.rs

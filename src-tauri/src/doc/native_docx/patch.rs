@@ -469,7 +469,7 @@ fn patch_docx_blocks(
                         ));
                     }
                 }
-                NormalizedBlockContent::ProtectedText { kind, edits } => {
+                NormalizedBlockContent::ProtectedText { kind, edits, .. } => {
                     if let Some(raw) = orig_slice {
                         let source_kind = super::body::detect_protected_kind("w:p", raw);
                         if source_kind != Some(kind.as_str())

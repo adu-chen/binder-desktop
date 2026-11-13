@@ -551,3 +551,121 @@ fn apply_changes(raw: &str, mut changes: Vec<(Range<usize>, String)>) -> String 
     }
     patched
 }
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-215
+ * type: QUERY
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=rawProtectedXmlAndKindAndContext | out=protectedTextLayoutOrNone | consumer=read_paragraphs::render_paragraph_block
+ */
+/// 由 OOXML 直接产出受保护对象的版面结构（与 `render` 消费同一份 `parse()` 结果）。
+pub(super) fn render_layout(
+    raw: &str,
+    kind: &str,
+    ctx: &DocxPackageContext,
+) -> Option<super::blocks::ProtectedTextLayout> {
+    let content = parse(raw, kind, ctx)?;
+    let mut slot = 0usize;
+    let mut lines = Vec::new();
+    for line in content.lines {
+        let mut runs = Vec::new();
+        for run in line.runs {
+            match run {
+                Run::Text(text) => {
+                    runs.push(super::blocks::ProtectedTextRun::Text {
+                        slot,
+                        text: unescape_entities(text.xml),
+                        style: text.style,
+                    });
+                    slot += 1;
+                }
+                Run::Revision { kind, text, source } => {
+                    let (style, revision_id) = match source {
+                        Some(source) => {
+                            let style = child(source.run, "w:r")
+                                .map(|inner| run_style(inner, ctx))
+                                .unwrap_or_default();
+                            (style, Some(source.id))
+                        }
+                        None => (String::new(), None),
+                    };
+                    runs.push(super::blocks::ProtectedTextRun::Locked {
+                        kind: kind.to_string(),
+                        text,
+                        style,
+                        revision_id,
+                    });
+                }
+            }
+        }
+        lines.push(super::blocks::ProtectedTextLine { align: line.align, runs });
+    }
+    Some(super::blocks::ProtectedTextLayout {
+        box_style: content.box_style,
+        lines,
+    })
+}
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-216
+ * type: QUERY
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=protectedDivOpenTagAndInnerHtml | out=protectedTextLayoutOrNone | consumer=html::parse_html_to_top_blocks
+ */
+/// 从提交侧 HTML 反解受保护对象的版面结构，作为 `render_layout` 的对称实现（双跑对照用）。
+pub(super) fn layout_from_html(
+    open: &str,
+    inner: &str,
+) -> Option<super::blocks::ProtectedTextLayout> {
+    let box_style = xml_attr(open, "style").unwrap_or_default();
+    let mut lines = Vec::new();
+    for line in direct_child_elements(inner) {
+        if line.name != "p" {
+            return None;
+        }
+        let line_inner = line.inner_xml(inner);
+        let align = xml_attr(line.open_tag(inner), "style")
+            .and_then(|style| css_prop(&style, "text-align"));
+        let mut runs = Vec::new();
+        for run in direct_child_elements(line_inner) {
+            if run.name != "span" {
+                return None;
+            }
+            let run_open = run.open_tag(line_inner);
+            let text = unescape_entities(run.inner_xml(line_inner));
+            let style = xml_attr(run_open, "style").unwrap_or_default();
+            if let Some(slot) = xml_attr(run_open, "data-docx-text-slot") {
+                runs.push(super::blocks::ProtectedTextRun::Text {
+                    slot: slot.parse().ok()?,
+                    text,
+                    style,
+                });
+            } else if let Some(kind) = xml_attr(run_open, "data-docx-locked-run") {
+                runs.push(super::blocks::ProtectedTextRun::Locked {
+                    kind,
+                    text,
+                    style,
+                    revision_id: xml_attr(run_open, "data-docx-revision-id"),
+                });
+            } else {
+                return None;
+            }
+        }
+        lines.push(super::blocks::ProtectedTextLine { align, runs });
+    }
+    Some(super::blocks::ProtectedTextLayout { box_style, lines })
+}
+
+/// 从内联样式串中取单个声明的值。
+fn css_prop(style: &str, name: &str) -> Option<String> {
+    style.split(';').find_map(|declaration| {
+        let (key, value) = declaration.split_once(':')?;
+        (key.trim().eq_ignore_ascii_case(name))
+            .then(|| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    })
+}

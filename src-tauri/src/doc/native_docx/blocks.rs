@@ -101,6 +101,36 @@ pub(super) enum NormalizedBlockContent {
     ProtectedText {
         kind: String,
         edits: Option<super::protected_text::ProtectedTextEdits>,
+        /// 受保护对象的版面结构：打开侧据此生成 HTML，投影据此重建编辑器节点。
+        layout: Option<ProtectedTextLayout>,
+    },
+}
+
+/// 受保护对象的版面结构（文本框/修订/批注的盒子样式与行内片段）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct ProtectedTextLayout {
+    pub(super) box_style: String,
+    pub(super) lines: Vec<ProtectedTextLine>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct ProtectedTextLine {
+    pub(super) align: Option<String>,
+    pub(super) runs: Vec<ProtectedTextRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ProtectedTextRun {
+    Text {
+        slot: usize,
+        text: String,
+        style: String,
+    },
+    Locked {
+        kind: String,
+        text: String,
+        style: String,
+        revision_id: Option<String>,
     },
 }
 

@@ -776,6 +776,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                     NormalizedBlockContent::ProtectedText {
                         kind: xml_attr(open, "data-docx-protected-kind").unwrap_or_default(),
                         edits: super::protected_text::submitted_text(el.inner_xml(html)),
+                        layout: super::protected_text::layout_from_html(open, el.inner_xml(html)),
                     }
                 } else {
                     NormalizedBlockContent::Protected
