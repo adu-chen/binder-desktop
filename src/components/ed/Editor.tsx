@@ -89,6 +89,7 @@ import { startReferenceDrag } from "../../services/referenceDrag";
 // dragstart 执行 clearData() 之后）回写到 DataTransfer，规避自定义 MIME 被清除。
 let dragStartSelectionRef: ReturnType<typeof getSelectionRef> = null;
 import { applyStyleOps } from "../../services/edStyleOps";
+import { runProjectionShadowCompare } from "../../services/edProjectionShadow";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
   applyImageOperations,
@@ -1653,6 +1654,9 @@ export function Editor() {
       // ProseMirror JSON；样式子集经扩展（TextAlign/Color/FontSize/Table 等）解析。
       // .html 源含 data-block-id 时经 BlockIdExtension parseHTML 恢复（blockId 跨保存稳定，REQ-ED-008）。
       editor.chain().setMeta("allowProtectedMutation", true).setContent(generateJSON(loadedContent, buildEditorExtensions()), { emitUpdate: false }).run();
+      // 影子装载比较（BDOCX-STRUCTURED-EDIT-PROTOCOL-01 S3）：默认关闭；开启后只读比对投影装载结果，
+      // 差异只记录，不改文档、不阻塞首帧、不向装载链路抛错。
+      if (editFormat === "html") queueMicrotask(() => runProjectionShadowCompare(editor, openPath));
     } else {
       // 纯文本或无法无损处理的 Markdown：源码保护，按行装载，不丢失原始语句。
       editor.chain().setMeta("allowProtectedMutation", true).setContent(textToDoc(loadedContent), { emitUpdate: false }).run();

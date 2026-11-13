@@ -242,6 +242,20 @@ const mediaBaseByRelPath = new Map<string, {
   baseline: string;
 }>();
 
+/** 结构化投影的进程内缓存（BDOCX-STRUCTURED-EDIT-PROTOCOL-01 S3）。
+ *  只服务影子比较：不是会话真值，重开即覆盖；未请求投影时不写入。 */
+const docProjectionByRelPath = new Map<string, DocProjection>();
+
+function registerDocProjection(relPath: string, projection: DocProjection | null | undefined): void {
+  if (projection) docProjectionByRelPath.set(relPath, projection);
+  else docProjectionByRelPath.delete(relPath);
+}
+
+/** 取当前进程最近一次打开得到的结构化投影；未请求或已切换文档时为空。 */
+export function getDocProjection(relPath: string): DocProjection | null {
+  return docProjectionByRelPath.get(relPath) ?? null;
+}
+
 function baselineKey(baseline: number | string | null): string {
   return baseline === null ? "" : String(baseline);
 }
@@ -459,6 +473,7 @@ export async function openDocxForEdit(
     params,
   );
   if (res.media_base) registerDocumentMediaBase(relPath, res.media_base, res.baseline);
+  registerDocProjection(relPath, res.projection ?? null);
   const html = res.media_base ? rewriteMediaSrc(res.html, res.media_base) : res.html;
   return {
     html,

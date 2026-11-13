@@ -1,0 +1,156 @@
+import type { Editor, JSONContent } from "@tiptap/core";
+import type { Schema } from "@tiptap/pm/model";
+import type { DocProjection } from "./docService";
+import { getDocProjection } from "./docService";
+import { projectionToDocJSON } from "./edProjection";
+
+/**
+ * BDocx 结构化投影的影子装载比较（BDOCX-STRUCTURED-EDIT-PROTOCOL-01 S3）。
+ *
+ * 定位：在真实文档上收集「投影装载」与「HTML 装载」的差异，为切换默认装载路径提供证据。
+ * 默认关闭；开启后只在内容装载完成后做一次只读比对，差异只记录，绝不改写文档、不阻塞首帧。
+ *
+ * 归一规则（差异只应来自投影缺字段，不应来自展示层）：
+ * - 图片 `src` 用稳定相对引用比较（`binderMediaSrc ?? src`），因为打开链会把 src 改写成 asset URL；
+ * - 忽略会话级 `blockId` 与版面 `layoutSection` / `layoutSectionEnd`（版面分节由 pageSetup 提供）。
+ */
+
+export const PROJECTION_SHADOW_STORAGE_KEY = "binder.bdocxProjectionShadow";
+
+const MAX_REPORTS = 20;
+const MAX_DIFFS = 20;
+const IGNORED_ATTRS = new Set(["blockId", "layoutSection", "layoutSectionEnd"]);
+
+export interface ProjectionShadowReport {
+  relPath: string;
+  equal: boolean;
+  diffs: string[];
+  capturedAt: number;
+}
+
+const reports: ProjectionShadowReport[] = [];
+
+/** 影子开关默认关闭；只在显式开启时请求投影与做比对。 */
+export function isProjectionShadowEnabled(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(PROJECTION_SHADOW_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function listProjectionShadowReports(): readonly ProjectionShadowReport[] {
+  return reports;
+}
+
+export function clearProjectionShadowReports(): void {
+  reports.length = 0;
+}
+
+/** 投影装载与现行编辑器文档的差异路径列表；空数组表示等价。 */
+export function compareProjectionLoad(
+  schema: Schema,
+  liveJSON: JSONContent,
+  projection: DocProjection,
+): string[] {
+  let expected: JSONContent;
+  try {
+    expected = schema.nodeFromJSON(projectionToDocJSON(projection) as never).toJSON() as JSONContent;
+  } catch (error) {
+    return [`$: adapter-invalid (${error instanceof Error ? error.message : String(error)})`];
+  }
+  const diffs: string[] = [];
+  diffNode(normalizeBlock(liveJSON), normalizeBlock(expected), "$", diffs);
+  return diffs;
+}
+
+/**
+ * 在活动编辑器上跑一次影子比较。返回 null 表示未开启或没有投影；任何异常都收敛成差异记录，
+ * 不向装载链路抛出。
+ */
+export function runProjectionShadowCompare(
+  editor: Pick<Editor, "schema" | "getJSON">,
+  relPath: string,
+): ProjectionShadowReport | null {
+  if (!isProjectionShadowEnabled()) return null;
+  const projection = getDocProjection(relPath);
+  if (!projection) return null;
+  let diffs: string[];
+  try {
+    diffs = compareProjectionLoad(editor.schema, editor.getJSON() as JSONContent, projection);
+  } catch (error) {
+    diffs = [`$: shadow-failed (${error instanceof Error ? error.message : String(error)})`];
+  }
+  const report: ProjectionShadowReport = {
+    relPath,
+    equal: diffs.length === 0,
+    diffs: diffs.slice(0, MAX_DIFFS),
+    capturedAt: Date.now(),
+  };
+  reports.push(report);
+  if (reports.length > MAX_REPORTS) reports.shift();
+  if (!report.equal) {
+    console.warn(
+      `[bdocx-projection-shadow] ${relPath} 投影装载与 HTML 装载存在差异（${diffs.length} 处）`,
+      report.diffs,
+    );
+  }
+  return report;
+}
+
+type Json = JSONContent & { content?: Json[] };
+
+function normalizeBlock(node: Json): Json {
+  const attrs = node.attrs ? { ...node.attrs } : undefined;
+  if (attrs) {
+    for (const key of IGNORED_ATTRS) delete attrs[key];
+  }
+  let normalizedAttrs = attrs;
+  if (node.type === "image" && attrs) {
+    normalizedAttrs = {
+      src: (attrs.binderMediaSrc as string | null) ?? (attrs.src as string | null) ?? null,
+      alt: attrs.alt ?? null,
+      width: attrs.width ?? null,
+      height: attrs.height ?? null,
+    };
+  }
+  return {
+    ...node,
+    ...(normalizedAttrs ? { attrs: normalizedAttrs } : {}),
+    ...(node.content ? { content: node.content.map(normalizeBlock) } : {}),
+  };
+}
+
+function diffNode(left: Json, right: Json, path: string, diffs: string[]): void {
+  if (diffs.length >= MAX_DIFFS) return;
+  if (left.type !== right.type) {
+    diffs.push(`${path}: type ${left.type} ≠ ${right.type}`);
+    return;
+  }
+  if ((left.text ?? "") !== (right.text ?? "")) {
+    diffs.push(`${path}: text "${left.text ?? ""}" ≠ "${right.text ?? ""}"`);
+  }
+  const leftMarks = JSON.stringify(left.marks ?? []);
+  const rightMarks = JSON.stringify(right.marks ?? []);
+  if (leftMarks !== rightMarks) diffs.push(`${path}: marks 不一致`);
+
+  const leftAttrs = left.attrs ?? {};
+  const rightAttrs = right.attrs ?? {};
+  for (const key of new Set([...Object.keys(leftAttrs), ...Object.keys(rightAttrs)])) {
+    const a = JSON.stringify(leftAttrs[key] ?? null);
+    const b = JSON.stringify(rightAttrs[key] ?? null);
+    if (a !== b) diffs.push(`${path}.${key}: ${a} ≠ ${b}`);
+    if (diffs.length >= MAX_DIFFS) return;
+  }
+
+  const leftContent = left.content ?? [];
+  const rightContent = right.content ?? [];
+  if (leftContent.length !== rightContent.length) {
+    diffs.push(`${path}: 子节点数 ${leftContent.length} ≠ ${rightContent.length}`);
+    return;
+  }
+  for (let index = 0; index < leftContent.length; index += 1) {
+    diffNode(leftContent[index], rightContent[index], `${path}.content[${index}]`, diffs);
+    if (diffs.length >= MAX_DIFFS) return;
+  }
+}

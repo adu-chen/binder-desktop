@@ -11,6 +11,7 @@ import {
   saveDocxFromEdit,
   type PageSetupMeta,
 } from "./docService";
+import { isProjectionShadowEnabled } from "./edProjectionShadow";
 import { edStore, hashLogicalContent, type ContentFormat, type EditFormat, type OpenDocSnapshot } from "../store/edStore";
 import type { PersistedOpenDocTab } from "../store/tabsStore";
 import { deStore } from "../store/deStore";
@@ -400,7 +401,9 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
   if (!hadSession) edStore.openDoc(relPath);
   try {
     if (isDocxEditable(relPath)) {
-      const { html, baseline, styleReport, pageSetup } = await openDocxForEdit(relPath);
+      const { html, baseline, styleReport, pageSetup } = await openDocxForEdit(relPath, {
+        projection: isProjectionShadowEnabled(),
+      });
       if (
         !applyOpenResult(
           relPath,

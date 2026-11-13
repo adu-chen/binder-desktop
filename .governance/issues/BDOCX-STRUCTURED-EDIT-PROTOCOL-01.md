@@ -159,6 +159,20 @@ ProjectedBlock {
 - 已知不纳入本片等价验收：`blockId`（列表项在 IR 中只承载内层 p 的 id）、`layoutSection`（来自 pageSetup，
   不属于块投影）、封面/目录/受保护块（结构复杂，先 fail-closed）。
 
+## S3：真实编辑器里的影子装载
+
+人类授权原文：「继续下一步」（承接 S2 描述的 S3：在 Editor 装载时同时用 HTML 与投影建文档做对比）。
+
+目标：在真实文档上收集「投影装载 vs HTML 装载」的差异，而不是只在样例上验证。
+
+- 默认关闭（`binder.bdocxProjectionShadow=1` 开启），开启时才向 `doc.open_for_edit` 请求投影；
+  关闭时装载路径、请求参数与耗时与现状一致。
+- 影子比较在内容装载后异步执行：用投影适配器产出 JSON，与活动编辑器 `getJSON()` 比对；
+  差异只记录（有界环缓冲 + 结构化告警），绝不改写文档、不阻塞首帧、不抛错到编辑器。
+- 比较前做两类归一：图片 `src` 用稳定相对引用（`binderMediaSrc ?? src`）比较；
+  忽略会话级 `blockId` 与版面 `layoutSection`/`layoutSectionEnd`（后者由 pageSetup 提供）。
+- 差异报告含首个差异路径，便于逐条收敛到零差异后再切换默认装载。
+
 ## Scope Lock
 
 ```yaml
@@ -170,8 +184,12 @@ allowed_files:
   - src-tauri/src/doc/native_docx/tests.rs
   - src-tauri/src/doc/routes.rs
   - src/services/docService.ts
+  - src/services/edService.ts
   - src/services/edProjection.ts
   - src/services/edProjection.test.ts
+  - src/services/edProjectionShadow.ts
+  - src/services/edProjectionShadow.test.ts
+  - src/components/ed/Editor.tsx
   - src/services/__fixtures__/bdocx-projection-v1.json
   - scripts/test_governance.test.mjs
   - .governance/test-governance.json
@@ -184,7 +202,11 @@ forbidden_files:
   - ADP.md
   - AGENTS.md
   - CLAUDE.md
-  - src/components/**
+  - src/components/ag/**
+  - src/components/de/**
+  - src/components/prv/**
+  - src/components/ws/**
+  - src/components/shell/**
   - src/store/**
   - src-tauri/src/ag/**
   - src-tauri/src/de/**
@@ -301,3 +323,33 @@ unresolved_items（S2 新增）:
   - "投影未承载列表容器 id 与 layoutSection：列表项只带内层 p 的来源索引，版面分节仍由 pageSetup 提供。"
   - "封面/目录/受保护块在适配器中显式抛 ProjectionUnsupportedBlockError，尚未映射。"
   - "投影未承载公式只读标记与有序列表标记类型（type/start），等价验收样例暂不覆盖。"
+
+## S3 Task Runtime Report — 真实编辑器影子装载比较
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY（自动化未覆盖装配点，见 unresolved_items）
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+changed_files:
+  - src/services/edProjectionShadow.ts # 新增：开关、归一比较、差异记录（有界 20 条）
+  - src/services/edProjectionShadow.test.ts # 新增：等价/差异捕获/src 归一/忽略属性/开关 5 项
+  - src/services/docService.ts # 投影进程内缓存与读取；打开时登记
+  - src/services/edService.ts # 仅在影子开关开启时向 open_for_edit 请求投影
+  - src/components/ed/Editor.tsx # HTML 装载后异步只读比较，不改文档、不阻塞
+  - scripts/test_governance.test.mjs # ED 资产 12→13、用例 276→281
+  - .governance/test-governance.json # ED 测试文件预算 12→13
+  - docs/00_core/A-CORE-C-R-01_ADUS.md # 派生索引（测试资产 111 / 用例 1248）
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（29 files / 737 tests）
+  - cargo test # passed（546 + 5 + 4）
+  - npm run test:governance # passed（29 项）
+  - npm run test:plan / test:related -- --files [changed] # passed（exit 0）
+  - npm run governance:audit # passed（0 findings）
+
+unresolved_items（S3 新增）:
+  - "Editor 装配点未被自动化覆盖：需要挂载完整编辑器并预置投影缓存；当前只验证了比较器本身与开关默认关闭。"
+  - "尚未在真实文档上跑过影子采集：需要在应用内设置 localStorage binder.bdocxProjectionShadow=1 后打开 BDocx，观察结构化告警并按路径收敛差异。"
+  - "投影缓存以 relPath 为键、进程内有效，重开覆盖；不是会话真值，不参与保存。"
