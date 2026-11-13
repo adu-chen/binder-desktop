@@ -535,3 +535,46 @@ validation:
 unresolved_items（S7a 新增）:
   - "受保护对象（文本框/修订/批注）仍无原生产出，是投影改接原生块的最后一组缺口。"
   - "受保护段落的修订编辑模型（ProtectedTextEdits）目前由 HTML 反解，原生路径需要独立建模——S7b 的核心难点。"
+
+## S7b 设计（受保护对象：为什么不能照搬前几片）
+
+前三类块都是「OOXML → 结构 → 渲染」的单向关系；受保护对象不是：
+
+```
+OOXML ──parse()──> ProtectedText{lines, box_style} ──render()──> HTML
+                                                        │
+                                          submitted_text() ◀── 反解回 edits（保存侧真值）
+```
+
+现状有三个耦合点，任何一处单独改都会制造两套真值：
+
+1. **保存侧真值来自 HTML 反解**：`ProtectedTextEdits{slots, decisions}` 是 `submitted_text(html)`
+   从编辑器提交的 HTML 反解出来的。`decisions`（接受/拒绝修订）只存在于提交侧，OOXML 里没有。
+2. **打开侧结构只活在字符串里**：`ProtectedText{lines, box_style}` 生成 HTML 后即丢弃，
+   块 IR 只保留 `kind` 与 `edits`，投影因此只能拿到 `protectedKind`。
+3. **编辑器节点属性面宽**：`protectedDocxObject` 需要 kind/locked/revisionId/decision/paperStyle/
+   slot/textLayout/editLayout 等，只靠 `kind` 无法重建。
+
+### 建议的落地顺序（每步都可单独验收）
+
+**S7b-1（结构外化，不动保存链）**
+- 块 IR 增加 `ProtectedTextLayout{ box_style, lines[{align, runs}] }`，
+  `runs` 为 `Text{slot,text,style}` / `Locked{kind,text,style,revisionId?}`；
+- 打开侧：`protected_text::render_layout()` 由 `parse()` 直接产出（复用同一份模型）；
+- 提交侧：`html.rs` 从受保护 div 反解出同样的 layout，保证两条路径可比；
+- 验收：双跑语料加入「文本框 + 修订/批注 + 受保护表格」文档，逐块比对 layout；
+  `edits` 在比对中显式忽略（它是保存侧决策记录，打开时本就为空）。
+
+**S7b-2（投影契约扩展）**
+- 投影 `protected` 块增加 `layout` 字段与 `revisionModel` 标记；
+- TS 适配器把 layout 映射为 `protectedDocxObject` + 行/run 子节点，撤销当前的 fail-closed。
+
+**S7b-3（保存侧切换，最后做）**
+- `patch` 的修订写回改为消费 layout + decisions 的合并结果，`submitted_text` 退役；
+- 需要单独的保存重开回归（含 `data-docx-revision-decision` 的接受/拒绝往返）。
+
+### 不做什么
+
+- 不在 S7b-1 里改动 `submitted_text` 与 patch 行为：保存链保持现状，避免「打开契约」与
+  「保存真值」同时变动而无法归因。
+- 不把 `decisions` 放进打开侧：它属于用户裁决，不能从 OOXML 推导。
