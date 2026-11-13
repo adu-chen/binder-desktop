@@ -935,3 +935,18 @@ IR 只带 `list_kind/level/type/start`，丢了 `num_id`；适配器无从判断
 - `03_伪草稿误判边界_报告` → equal
 - `01_原生DOCX只读预览_全要素样本` → 本修复后预期 equal
 - `06_函数图像示范_象限示意` → 仅代码块空白（已按人类决策 B 接受）
+
+## 真实文档影子采集 · 收敛结论（2026-11-13）
+
+最终一轮：5 份真实 BDocx，`documents: 5 / equal: 4 / different: 1 / totalDiffs: 4`。
+
+| 文档 | 结果 |
+|---|---|
+| 01_原生DOCX只读预览_全要素样本.draft.docx | equal |
+| 02_BDocx直接编辑与双向保真.draft.docx | equal |
+| 03_伪草稿误判边界_报告.draft.preview.draft.docx | equal |
+| 04_纯Rust导出对比源.draft.docx | equal |
+| 06_函数图像示范_象限示意.docx | 4 处，均为代码块换行（人类决策 B：接受投影更保真） |
+
+结论：**除已接受的代码块空白外，这批真实文档上「投影装载」与「HTML 装载」等价。**
+装载路径切换的前置条件成立；写入侧仍提交 HTML，本次切换只改"读"，不改"写"。
