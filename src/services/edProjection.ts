@@ -157,11 +157,19 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
       return {
         type: "callout",
         attrs: {
+          ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
           ...(block.callout?.borderColor ? { borderColor: block.callout.borderColor } : {}),
-          ...blockAttrs(block),
+          ...(block.callout?.bgColor ? { bgColor: block.callout.bgColor } : {}),
         },
         content: [
-          { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) },
+          {
+            type: "paragraph",
+            attrs: {
+              ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
+              ...(typeof block.style?.textAlign === "string" ? { textAlign: block.style.textAlign } : {}),
+            },
+            content: runsToContent(block.runs),
+          },
         ],
       };
     case "table":

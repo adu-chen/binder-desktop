@@ -686,3 +686,22 @@ unresolved_items（S7b-2 新增）:
   便于在开发者工具里一次性复制，而不是逐条翻告警。
 - 开关 `binder.bdocxProjectionShadow=1` 在**每次打开文档时**读取；设置后重新打开文档即生效，无需重启应用。
 - 该镜像只含报告（relPath / equal / diffs / capturedAt），不含文档内容；受限宿主下写入失败被忽略。
+
+## 真实文档影子采集 · 第一轮（2026-11-13）
+
+样本：4 份真实 BDocx（合同流程 / BDOCX 说明 / 边界报告 / 导出对比源）。
+结论：比对链路在真实文档上可用；暴露出 6 类问题，其中 4 类当场修复，2 类需要契约扩展。
+
+已修复（本轮）:
+  1. 空 `alt`：投影输出 `""` 而 HTML 侧为 `null` → 空 alt 不再输出。
+  2. 会话内 id 噪声：`tableId`/`imageId` 与 `blockId` 一样由装载时生成，比较器统一忽略。
+  3. `marks` 差异不可诊断：比较器改为输出两侧 marks JSON。
+  4. callout 归属错误：块级样式（margin/背景）被同时套到 callout 节点与内层段落，
+     HTML 侧内层 `<p>` 只有对齐 → 内层段落只承接 docxIndex 与 textAlign；callout 增加 bgColor。
+
+仍需处理（按优先级）:
+  1. **封面/目录适配器未实现**（我的遗漏）：S7a 只把两者加进 Rust 契约，TS 侧仍 fail-closed。
+     目录可映射（tocTitle/maxLevel/entriesJson）；封面不可——投影只保留 4 个字段值，
+     丢失了封面行结构，需要契约扩展。
+  2. **callout.paperStyle**：HTML 从 div style 取边框/内边距，IR 未承载 `callout_border_styles`。
+  3. `$.content[5].marginLeft` 一类差异：疑似 callout/引用段落的同类归属问题，待下一轮确认。

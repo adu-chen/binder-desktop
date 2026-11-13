@@ -91,6 +91,8 @@ pub(super) struct ProjectedList {
 pub(super) struct ProjectedCallout {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) border_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) bg_color: Option<String>,
 }
 
 /// 与 `BlockIdExtension` 全局属性同名；值为 CSS 字符串，可直接进入编辑器 attrs。
@@ -463,6 +465,7 @@ fn project_paragraph(
                     .callout_border_color
                     .as_ref()
                     .map(|hex| format!("#{hex}")),
+                bg_color: paragraph.shading_hex.as_ref().map(|hex| format!("#{hex}")),
             }),
         )
     } else if paragraph.list_kind.is_some() {
@@ -649,7 +652,7 @@ fn project_run(run: &NormalizedRun) -> ProjectedRun {
             latex: None,
             display: None,
             src: Some(src.clone()),
-            alt: Some(alt.clone()),
+            alt: (!alt.is_empty()).then(|| alt.clone()),
             width: width_emu.map(format_emu_as_px),
             height: height_emu.map(format_emu_as_px),
         },

@@ -19,7 +19,13 @@ export const PROJECTION_SHADOW_STORAGE_KEY = "binder.bdocxProjectionShadow";
 
 const MAX_REPORTS = 20;
 const MAX_DIFFS = 20;
-const IGNORED_ATTRS = new Set(["blockId", "layoutSection", "layoutSectionEnd"]);
+const IGNORED_ATTRS = new Set([
+  "blockId",
+  "tableId",
+  "imageId",
+  "layoutSection",
+  "layoutSectionEnd",
+]);
 
 export interface ProjectionShadowReport {
   relPath: string;
@@ -138,7 +144,9 @@ function diffNode(left: Json, right: Json, path: string, diffs: string[]): void 
   }
   const leftMarks = JSON.stringify(left.marks ?? []);
   const rightMarks = JSON.stringify(right.marks ?? []);
-  if (leftMarks !== rightMarks) diffs.push(`${path}: marks 不一致`);
+  if (leftMarks !== rightMarks) {
+    diffs.push(`${path}: marks ${leftMarks} ≠ ${rightMarks}`);
+  }
 
   const leftAttrs = left.attrs ?? {};
   const rightAttrs = right.attrs ?? {};
