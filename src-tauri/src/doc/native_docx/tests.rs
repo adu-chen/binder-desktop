@@ -2068,7 +2068,7 @@ fn native_blocks_match_html_derived_blocks() {
                         | super::blocks::NormalizedBlockContent::Table(_)
                         | super::blocks::NormalizedBlockContent::CoverPage { .. }
                         | super::blocks::NormalizedBlockContent::Toc { .. }
-                        | super::blocks::NormalizedBlockContent::Protected
+                        | super::blocks::NormalizedBlockContent::Protected { .. }
                         | super::blocks::NormalizedBlockContent::ProtectedText { .. }
                 )
             })
@@ -2289,6 +2289,9 @@ fn cover_non_field_rows_are_editable_and_patched_by_line() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+
+
 
 
 

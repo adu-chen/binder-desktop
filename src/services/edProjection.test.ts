@@ -19,26 +19,23 @@ describe("BDocx 结构化投影装载", () => {
     expect(editorJSON(projectionToDocJSON(projection))).toEqual(editorJSON(fixture.html));
   });
 
-  it("未支持的块类型显式失败，不静默降级", () => {
-    for (const kind of ["coverPage", "toc", "protected"]) {
-      const projection = {
-        schemaVersion: 1,
-        blockCount: 1,
-        blocks: [{ kind, protected: true }],
-      } as unknown as DocProjection;
-      expect(() => projectionToDocJSON(projection)).toThrow(ProjectionUnsupportedBlockError);
-    }
-    // protectedText 已有结构，必须能装载而不是继续失败。
-    const text = {
+  it("未知块类型显式失败，已知块类型都能装载", () => {
+    const unknown = {
       schemaVersion: 1,
       blockCount: 1,
-      blocks: [{
-        kind: "protectedText",
-        protected: true,
-        protectedKind: "textbox",
-        protectedLayout: { boxStyle: "width: 320px", lines: [{ runs: [{ kind: "text", slot: 0, text: "内容", style: "font-weight:bold" }] }] },
-      }],
+      blocks: [{ kind: "nonsense", protected: false }],
     } as unknown as DocProjection;
-    expect(projectionToDocJSON(text).content?.[0]?.type).toBe("protectedDocxObject");
+    expect(() => projectionToDocJSON(unknown)).toThrow(ProjectionUnsupportedBlockError);
+
+    const known = [
+      { kind: "coverPage", protected: false, cover: { title: "", subtitle: "", author: "", date: "", pageBreak: true, owned: false, lines: [] } },
+      { kind: "toc", protected: false, toc: { title: "目录", maxLevel: 3, entries: [], refreshable: true } },
+      { kind: "protected", protected: true, protectedKind: "chart", protectedFallback: "[图表]" },
+      { kind: "protectedText", protected: true, protectedKind: "textbox", protectedLayout: { boxStyle: "width: 320px", lines: [{ runs: [{ kind: "text", slot: 0, text: "内容", style: "" }] }] } },
+    ] as unknown as DocProjection["blocks"];
+    for (const block of known) {
+      const projection = { schemaVersion: 1, blockCount: 1, blocks: [block] } as unknown as DocProjection;
+      expect(() => projectionToDocJSON(projection)).not.toThrow();
+    }
   });
 });

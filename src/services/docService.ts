@@ -159,6 +159,8 @@ export interface DocProjectionBlock {
   };
   toc?: { title: string; maxLevel: number; entries: Array<Record<string, unknown>>; refreshable?: boolean };
   protectedKind?: string;
+  /** opaque 受保护对象的只读降级文本。 */
+  protectedFallback?: string;
   protectedLayout?: DocProjectionProtectedLayout;
   revisionModel?: boolean;
 }

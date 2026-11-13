@@ -29,10 +29,7 @@ export class ProjectionUnsupportedBlockError extends Error {
   }
 }
 
-const UNSUPPORTED_BLOCK_KINDS = new Set([
-  // 仅受保护的「非文本布局」对象（如受保护表格）仍无结构可装载：它只有降级文本，没有行/片段。
-  "protected",
-]);
+const UNSUPPORTED_BLOCK_KINDS = new Set<string>();
 
 /** 列表容器类型：投影按扁平 listItem + level 描述，装载时还原成嵌套列表。 */
 type ListKind = "bullet" | "ordered";
@@ -198,6 +195,8 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
       return tableToNode(block);
     case "protectedText":
       return protectedTextToNode(block);
+    case "protected":
+      return opaqueProtectedToNode(block);
     case "coverPage":
       return coverPageToNode(block);
     case "toc":
@@ -334,6 +333,23 @@ function tocBlockToNode(block: DocProjectionBlock): JSONContent {
       generated: false,
       canRefresh: toc.refreshable ?? true,
     },
+  };
+}
+
+/** opaque 受保护对象：只有类型与降级文本，没有行结构。 */
+function opaqueProtectedToNode(block: DocProjectionBlock): JSONContent {
+  return {
+    type: "protectedDocxObject",
+    attrs: {
+      ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
+      docxProtected: "1",
+      ...(block.protectedKind ? { docxProtectedKind: block.protectedKind } : {}),
+      // 打开侧对非文本布局对象写 locked，编辑器据此走"整段只读 + 降级文本"分支。
+      editLayout: "locked",
+      revisionModel: null,
+      fallback: block.protectedFallback ?? "",
+    },
+    content: [],
   };
 }
 

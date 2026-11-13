@@ -539,7 +539,17 @@ pub(super) fn render_paragraph_block(
                 edits: None,
                 layout: Some(layout),
             },
-            None => super::blocks::NormalizedBlockContent::Protected,
+            None => {
+                let fallback = extract_plain_text_from_w_t(raw_p_xml);
+                super::blocks::NormalizedBlockContent::Protected {
+                    kind: kind.to_string(),
+                    fallback: if fallback.trim().is_empty() {
+                        protected_kind_label(kind).to_string()
+                    } else {
+                        fallback
+                    },
+                }
+            }
         };
         let authored = kind == "textbox" && super::protected_text::is_binder_authored_textbox(raw_p_xml);
         return Some(super::blocks::NormalizedTopBlock {

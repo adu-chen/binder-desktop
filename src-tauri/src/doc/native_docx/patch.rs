@@ -312,7 +312,7 @@ fn patch_docx_blocks(
         && edited_blocks.iter().enumerate().all(|(i, b)| {
             b.docx_index == Some(i)
                 && !needs_toc_geometry(i, b)
-                && (matches!(b.content, NormalizedBlockContent::Protected)
+                && (matches!(b.content, NormalizedBlockContent::Protected { .. })
                     || orig_by_index
                         .get(&i)
                         .is_some_and(|orig_c| *orig_c == &b.content))
@@ -380,7 +380,7 @@ fn patch_docx_blocks(
                 .unwrap_or_default();
             // 手术式复用判定：有唯一 docx_index 且（protected 或 规范化内容未变）
             if let Some(idx) = block.docx_index {
-                let is_unmodified = matches!(block.content, NormalizedBlockContent::Protected)
+                let is_unmodified = matches!(block.content, NormalizedBlockContent::Protected { .. })
                     || orig_by_index
                         .get(&idx)
                         .is_some_and(|orig_c| *orig_c == &block.content);
@@ -531,7 +531,7 @@ fn patch_docx_blocks(
                         ));
                     }
                 }
-                NormalizedBlockContent::Protected => {
+                NormalizedBlockContent::Protected { .. } => {
                     if let Some(raw_slice) = orig_slice {
                         new_body_inner.push_str(raw_slice);
                     }

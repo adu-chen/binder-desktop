@@ -511,7 +511,7 @@ pub fn docx_to_markdown(docx_bytes: &[u8]) -> Result<String, IpcError> {
                 }
                 out_blocks.push(toc_lines.join("\n"));
             }
-            NormalizedBlockContent::Protected | NormalizedBlockContent::ProtectedText { .. } => {
+            NormalizedBlockContent::Protected { .. } | NormalizedBlockContent::ProtectedText { .. } => {
                 ordered_idx = 0;
             }
         }

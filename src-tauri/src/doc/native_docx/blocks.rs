@@ -107,7 +107,12 @@ pub(super) enum NormalizedBlockContent {
         /// 目录是否可刷新（`data-toc-refreshable`）；false 时编辑器不显示刷新入口。
         refreshable: bool,
     },
-    Protected,
+    Protected {
+        /// 受保护对象类型（textbox/chart/smartart/sdt/…）。
+        kind: String,
+        /// 只读降级文本：编辑器无结构时的显示内容。
+        fallback: String,
+    },
     ProtectedText {
         kind: String,
         edits: Option<super::protected_text::ProtectedTextEdits>,

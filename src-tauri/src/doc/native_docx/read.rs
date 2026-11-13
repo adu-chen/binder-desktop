@@ -67,12 +67,31 @@ pub(super) fn read_page_metadata(bytes: &[u8]) -> Result<PageSetupMeta, IpcError
  */
 /// 直接从 `word/document.xml` 产出顶层块（不经整篇 HTML）。
 /// 覆盖段落、表格、封面与目录；受保护对象仍走既有渲染链，本函数不伪造它们。
-fn protected_marker(docx_index: usize) -> super::blocks::NormalizedTopBlock {
+fn protected_marker(
+    docx_index: usize,
+    kind_xml: &str,
+    text_xml: &str,
+    allow_label: bool,
+) -> super::blocks::NormalizedTopBlock {
+    let kind = super::body::detect_protected_kind("w:sdt", kind_xml).unwrap_or("object");
+    let text = super::read_runs::extract_plain_text_from_w_t(text_xml);
     super::blocks::NormalizedTopBlock {
         block_id: None,
         docx_index: Some(docx_index),
         protected: true,
-        content: super::blocks::NormalizedBlockContent::Protected,
+        content: super::blocks::NormalizedBlockContent::Protected {
+            kind: kind.to_string(),
+            fallback: if text.trim().is_empty() {
+                // 打开侧对表格不写占位标签（渲染为空表体），只有 SDT/其它对象回退为类型标签。
+                if allow_label {
+                    super::body::protected_kind_label(kind).to_string()
+                } else {
+                    String::new()
+                }
+            } else {
+                text
+            },
+        },
     }
 }
 
@@ -91,7 +110,13 @@ fn block_for_element(
         "w:tbl" => {
             // 受保护表格在打开侧被整体标记为受保护对象，块层必须与之一致，不能展开成普通表格。
             if super::read_tables::protected_table_kind(&element.raw_xml).is_some() {
-                Some(protected_marker(element.docx_index))
+                Some(protected_marker(
+                    element.docx_index,
+                    &element.raw_xml,
+                    // 受保护表格在打开侧渲染为空表体（嵌套文本框内容不展开），fallback 与之一致。
+                    "",
+                    false,
+                ))
             } else {
                 super::read_tables::render_table_block(
                     element.docx_index,
@@ -109,7 +134,12 @@ fn block_for_element(
         )
             .or_else(|| super::toc::render_toc_block(element.docx_index, &element.raw_xml))
             // 既非封面也非目录的 SDT，打开侧回退为受保护只读块。
-            .or_else(|| Some(protected_marker(element.docx_index))),
+            .or_else(|| Some(protected_marker(
+                element.docx_index,
+                &element.raw_xml,
+                &element.raw_xml,
+                true,
+            ))),
         "m:oMathPara" | "m:oMath" => {
             let formula =
                 super::math::project_formula(&element.raw_xml, element.name == "m:oMathPara");
@@ -129,7 +159,12 @@ fn block_for_element(
             })
         }
         // 其余顶层对象在打开侧一律回退为受保护只读块。
-        _ => Some(protected_marker(element.docx_index)),
+        _ => Some(protected_marker(
+            element.docx_index,
+            &element.raw_xml,
+            &element.raw_xml,
+            true,
+        )),
     }
 }
 

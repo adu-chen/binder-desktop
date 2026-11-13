@@ -66,6 +66,9 @@ pub(super) struct ProjectedBlock {
     pub(super) toc: Option<ProjectedToc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) protected_kind: Option<String>,
+    /// 受保护对象的只读降级文本（opaque 对象装载时显示）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) protected_fallback: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) protected_layout: Option<ProjectedProtectedLayout>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -347,6 +350,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             cover: None,
             toc: None,
             protected_kind: None,
+            protected_fallback: None,
             protected_layout: None,
             revision_model: None,
         },
@@ -380,6 +384,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             }),
             toc: None,
             protected_kind: None,
+            protected_fallback: None,
             protected_layout: None,
             revision_model: None,
         },
@@ -407,10 +412,11 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
                 refreshable: *refreshable,
             }),
             protected_kind: None,
+            protected_fallback: None,
             protected_layout: None,
             revision_model: None,
         },
-        NormalizedBlockContent::Protected => ProjectedBlock {
+        NormalizedBlockContent::Protected { kind, fallback } => ProjectedBlock {
             block_id: block.block_id.clone(),
             docx_index: block.docx_index,
             kind: "protected",
@@ -423,7 +429,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             table: None,
             cover: None,
             toc: None,
-            protected_kind: None,
+            protected_kind: Some(kind.clone()),
+            protected_fallback: Some(fallback.clone()),
             protected_layout: None,
             revision_model: None,
         },
@@ -441,6 +448,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             cover: None,
             toc: None,
             protected_kind: Some(kind.clone()),
+            protected_fallback: None,
             protected_layout: layout.as_ref().map(project_protected_layout),
             revision_model: Some(kind == "revision"),
         },
@@ -540,6 +548,7 @@ fn project_paragraph(
         cover: None,
         toc: None,
         protected_kind: None,
+        protected_fallback: None,
         protected_layout: None,
         revision_model: None,
     }

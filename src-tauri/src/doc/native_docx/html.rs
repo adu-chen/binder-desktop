@@ -169,7 +169,7 @@ pub(super) fn parse_inline_html(
                 let color = xml_attr(open_tag, "data-color")
                     .or_else(|| extract_css_prop(open_tag, "background-color"))
                     .unwrap_or_else(|| "#ffff00".to_string());
-                next_marks.highlight = Some(color.to_ascii_lowercase());
+                next_marks.highlight = Some(color.to_ascii_uppercase());
             }
             "a" => {
                 if let Some(href) = xml_attr(open_tag, "href") {
@@ -189,7 +189,7 @@ pub(super) fn parse_inline_html(
                         "transparent" | "inherit" | "initial" | "none" | "rgba(0, 0, 0, 0)"
                     ) {
                         if next_marks.highlight.is_none() {
-                            next_marks.highlight = Some(bg);
+                            next_marks.highlight = Some(bg.to_ascii_uppercase());
                         }
                     }
                 }
@@ -798,7 +798,10 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                         layout: super::protected_text::layout_from_html(open, el.inner_xml(html)),
                     }
                 } else {
-                    NormalizedBlockContent::Protected
+                    NormalizedBlockContent::Protected {
+                        kind: xml_attr(open, "data-docx-protected-kind").unwrap_or_default(),
+                        fallback: strip_html_tags_plain(el.inner_xml(html)).trim().to_string(),
+                    }
                 },
             });
             continue;
