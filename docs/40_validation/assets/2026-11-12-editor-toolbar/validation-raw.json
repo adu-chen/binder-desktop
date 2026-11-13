@@ -1,0 +1,963 @@
+{
+  "phase1": {
+    "startedAt": "2026-11-13T02:32:35.170Z",
+    "viewport": {
+      "width": 1200,
+      "height": 800,
+      "dpr": 2
+    },
+    "docx": {
+      "topActions": [
+        {
+          "label": "保存 ⌘S",
+          "tag": "button",
+          "result": "clicked",
+          "delta": 0,
+          "menuOpened": false,
+          "paletteOpened": false
+        },
+        {
+          "label": "导出文档",
+          "tag": "summary",
+          "result": "clicked",
+          "delta": 0,
+          "menuOpened": true,
+          "paletteOpened": false
+        },
+        {
+          "label": "打印（占位）",
+          "tag": "button",
+          "result": "clicked",
+          "delta": 0,
+          "menuOpened": false,
+          "paletteOpened": false
+        }
+      ],
+      "tabs": [
+        {
+          "tab": "开始",
+          "buttons": [
+            {
+              "label": "格式刷",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "清除文字格式（保留段落结构）",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "增大字号",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "减小字号",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "加粗 ⌘B",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "斜体 ⌘I",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "下划线 ⌘U",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "删除线",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "上标",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "下标",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "字体颜色",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": true
+            },
+            {
+              "label": "突出显示 / 背景色",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": true
+            },
+            {
+              "label": "转换为全大写",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "转换为全小写",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "首字母大写",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "行内代码",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "左对齐",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "居中",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "右对齐",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "两端对齐",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "无序列表",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 2,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "有序列表",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "降低列表层级",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "提高列表层级",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "段落间距 / 边框",
+              "tag": "summary",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": true,
+              "paletteOpened": false
+            },
+            {
+              "label": "首行缩进 2字符",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "减少段落缩进",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "增加段落缩进",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "引用",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "代码块",
+              "tag": "button",
+              "result": "clicked",
+              "delta": -1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入分隔线",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 2,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "样式：正文",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "样式：文档标题 (28pt 居中)",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "样式：标题 1",
+              "tag": "button",
+              "result": "clicked",
+              "delta": -1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "样式：标题 2",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "样式：标题 3",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "样式：高亮提示框",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "固定工具栏",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            }
+          ]
+        },
+        {
+          "tab": "插入",
+          "buttons": [
+            {
+              "label": "超链接",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入图片",
+              "tag": "summary",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": true,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入表格",
+              "tag": "summary",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": true,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入分页符",
+              "tag": "button",
+              "result": "clicked",
+              "delta": -1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入封面",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 27,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入边框底纹框",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 19,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入目录",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 26,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入当前日期",
+              "tag": "button",
+              "result": "clicked",
+              "delta": -14,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入数学公式",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 20,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 §",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ©",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ®",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ™",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ¥",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 $",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 €",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 £",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ±",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ×",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ÷",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ≠",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ≤",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ≥",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 ∞",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "插入符号 √",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 1,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "取消固定工具栏",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            }
+          ]
+        },
+        {
+          "tab": "页面",
+          "buttons": [
+            {
+              "label": "切换为横向视图",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 64,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "首页不同",
+              "tag": "button",
+              "result": "clicked",
+              "delta": -8,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "奇偶页不同",
+              "tag": "button",
+              "result": "clicked",
+              "delta": -59,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "页眉页码",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 17,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "显示页码",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "固定工具栏",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            }
+          ]
+        },
+        {
+          "tab": "审阅",
+          "buttons": [
+            {
+              "label": "查找和替换",
+              "tag": "summary",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": true,
+              "paletteOpened": false
+            },
+            {
+              "label": "跳转段落",
+              "tag": "summary",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": true,
+              "paletteOpened": false
+            },
+            {
+              "label": "文档字数统计",
+              "tag": "summary",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": true,
+              "paletteOpened": false
+            },
+            {
+              "label": "分页导航",
+              "tag": "summary",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": true,
+              "paletteOpened": false
+            },
+            {
+              "label": "取消固定工具栏",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            }
+          ]
+        },
+        {
+          "tab": "视图",
+          "buttons": [
+            {
+              "label": "显示水平标尺",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "显示文档网格线",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "显示段落标记 ¶",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "深色纸张模式",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "适应页面宽度",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            },
+            {
+              "label": "分页导航",
+              "tag": "summary",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": true,
+              "paletteOpened": false
+            },
+            {
+              "label": "固定工具栏",
+              "tag": "button",
+              "result": "clicked",
+              "delta": 0,
+              "menuOpened": false,
+              "paletteOpened": false
+            }
+          ]
+        }
+      ],
+      "statusBar": [
+        {
+          "label": "保存状态（点击保存 ⌘S）",
+          "tag": "button",
+          "result": "clicked",
+          "delta": 0,
+          "menuOpened": false,
+          "paletteOpened": false
+        },
+        {
+          "label": "缩小",
+          "tag": "button",
+          "result": "clicked",
+          "delta": 0,
+          "menuOpened": false,
+          "paletteOpened": false
+        },
+        {
+          "label": "重置缩放（100%）",
+          "tag": "button",
+          "result": "clicked",
+          "delta": 0,
+          "menuOpened": false,
+          "paletteOpened": false
+        },
+        {
+          "label": "放大",
+          "tag": "button",
+          "result": "clicked",
+          "delta": 0,
+          "menuOpened": false,
+          "paletteOpened": false
+        },
+        {
+          "label": "更多状态",
+          "tag": "summary",
+          "result": "clicked",
+          "delta": 0,
+          "menuOpened": true,
+          "paletteOpened": false
+        }
+      ]
+    },
+    "preview": [
+      {
+        "file": "公司章程.docx",
+        "readOnly": "只读预览",
+        "buttons": [
+          {
+            "label": "打开编辑草稿",
+            "tag": "button",
+            "result": "clicked",
+            "delta": -1,
+            "menuOpened": false,
+            "paletteOpened": false
+          },
+          {
+            "label": "缩小",
+            "tag": "button",
+            "result": "clicked",
+            "delta": 176,
+            "menuOpened": false,
+            "paletteOpened": false
+          },
+          {
+            "label": "重置缩放（100%）",
+            "tag": "button",
+            "result": "clicked",
+            "delta": 5828,
+            "menuOpened": false,
+            "paletteOpened": false
+          },
+          {
+            "label": "放大",
+            "tag": "button",
+            "result": "clicked",
+            "delta": 0,
+            "menuOpened": false,
+            "paletteOpened": false
+          },
+          {
+            "label": "在本地应用中打开",
+            "result": "skipped-manual"
+          }
+        ]
+      },
+      {
+        "file": "工具栏对照表.xlsx",
+        "readOnly": "只读预览",
+        "buttons": [
+          {
+            "label": "缩小",
+            "tag": "button",
+            "result": "clicked",
+            "delta": 0,
+            "menuOpened": false,
+            "paletteOpened": false
+          },
+          {
+            "label": "重置缩放（100%）",
+            "tag": "button",
+            "result": "clicked",
+            "delta": 0,
+            "menuOpened": false,
+            "paletteOpened": false
+          },
+          {
+            "label": "放大",
+            "tag": "button",
+            "result": "clicked",
+            "delta": 0,
+            "menuOpened": false,
+            "paletteOpened": false
+          },
+          {
+            "label": "在本地应用中打开",
+            "result": "skipped-manual"
+          }
+        ]
+      },
+      {
+        "file": "商务汇报.pptx",
+        "readOnly": "只读预览",
+        "buttons": [
+          {
+            "label": "缩小",
+            "tag": "button",
+            "result": "clicked",
+            "delta": 0,
+            "menuOpened": false,
+            "paletteOpened": false
+          },
+          {
+            "label": "重置缩放（100%）",
+            "tag": "button",
+            "result": "clicked",
+            "delta": 0,
+            "menuOpened": false,
+            "paletteOpened": false
+          },
+          {
+            "label": "放大",
+            "tag": "button",
+            "result": "clicked",
+            "delta": 0,
+            "menuOpened": false,
+            "paletteOpened": false
+          },
+          {
+            "label": "在本地应用中打开",
+            "result": "skipped-manual"
+          }
+        ]
+      }
+    ],
+    "errors": [],
+    "notes": [],
+    "coverage": {
+      "clicked": 100,
+      "skipped": 3,
+      "failed": 0
+    },
+    "finishedAt": "2026-11-13T02:32:51.516Z"
+  },
+  "phase2": {
+    "phase": "preview-regression",
+    "startedAt": "2026-11-13T02:35:22.325Z",
+    "preview": [
+      {
+        "file": "公司章程.docx",
+        "opened": true,
+        "tab": "公司章程.docx",
+        "readOnly": "只读预览",
+        "toolbarLabels": [
+          "打开编辑草稿",
+          "缩小",
+          "重置缩放（100%）",
+          "放大",
+          "在本地应用中打开"
+        ],
+        "zoom": {
+          "before": "100%",
+          "minus": "clicked",
+          "afterMinus": "90%",
+          "reset": "clicked",
+          "afterReset": "100%",
+          "plus": "clicked",
+          "afterPlus": "110%"
+        }
+      },
+      {
+        "file": "工具栏对照表.xlsx",
+        "opened": true,
+        "tab": "工具栏对照表.xlsx",
+        "readOnly": "只读预览",
+        "toolbarLabels": [
+          "缩小",
+          "重置缩放（100%）",
+          "放大",
+          "在本地应用中打开"
+        ],
+        "zoom": {
+          "before": "100%",
+          "minus": "clicked",
+          "afterMinus": "90%",
+          "reset": "clicked",
+          "afterReset": "100%",
+          "plus": "clicked",
+          "afterPlus": "110%"
+        }
+      },
+      {
+        "file": "商务汇报.pptx",
+        "opened": true,
+        "tab": "商务汇报.pptx",
+        "readOnly": "只读预览",
+        "toolbarLabels": [
+          "缩小",
+          "重置缩放（100%）",
+          "放大",
+          "在本地应用中打开"
+        ],
+        "zoom": {
+          "before": "100%",
+          "minus": "clicked",
+          "afterMinus": "90%",
+          "reset": "clicked",
+          "afterReset": "100%",
+          "plus": "clicked",
+          "afterPlus": "110%"
+        }
+      }
+    ],
+    "errors": [],
+    "draftTransition": {
+      "click": "clicked",
+      "beforeTab": "公司章程.docx",
+      "afterTab": "公司章程.draft.docx",
+      "editorPresent": true
+    },
+    "finishedAt": "2026-11-13T02:35:33.921Z",
+    "checkpoint": "done",
+    "at": "2026-11-13T02:35:33.921Z"
+  }
+}

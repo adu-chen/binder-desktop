@@ -139,11 +139,24 @@ export function pageSetupToGeometry(ps: PageSetupMeta): PageGeometry {
   return { width, height, marginX, marginY, gap: GAP };
 }
 
+export type ContentWidth = number | "full";
+
+/** 流式格式的阅读列宽（px）；full=适应窗口。默认 720，与现有阅读基线一致。 */
+export const CONTENT_WIDTH_OPTIONS: Array<{ value: ContentWidth; label: string; title: string }> = [
+  { value: 600, label: "窄", title: "窄阅读宽度（600px）" },
+  { value: 720, label: "标准", title: "标准阅读宽度（720px）" },
+  { value: 880, label: "宽", title: "宽阅读宽度（880px）" },
+  { value: "full", label: "适应", title: "适应窗口宽度" },
+];
+export const DEFAULT_CONTENT_WIDTH = 720;
+
 export interface EdViewPrefs {
   paper: PaperKind;
   orientation: PaperOrientation;
   /** 编辑预览区缩放（1 = 100%）；PI-ED-07 迁移（#10 per-doc 持久）。 */
   zoom: number;
+  /** 流式格式（HTML/Markdown/TXT）的内容宽度；DOCX 使用纸张设置，忽略此字段。 */
+  contentWidth?: ContentWidth;
   marginPreset?: MarginPreset;
   columns?: 1 | 2 | 3 | 4;
   pageColor?: string;
@@ -157,7 +170,7 @@ export interface EdViewPrefs {
   darkPage?: boolean;
 }
 
-const DEFAULT_PREFS: EdViewPrefs = { paper: "A4", orientation: "portrait", zoom: 1 };
+const DEFAULT_PREFS: EdViewPrefs = { paper: "A4", orientation: "portrait", zoom: 1, contentWidth: DEFAULT_CONTENT_WIDTH };
 const LS_PREFIX = "binder.ed.viewprefs.";
 
 function isPaperKind(v: unknown): v is PaperKind {
@@ -178,6 +191,10 @@ function loadPrefs(path: string): EdViewPrefs {
       paper: isPaperKind(p.paper) ? p.paper : DEFAULT_PREFS.paper,
       orientation: p.orientation === "landscape" ? "landscape" : "portrait",
       zoom: typeof p.zoom === "number" && Number.isFinite(p.zoom) ? p.zoom : DEFAULT_PREFS.zoom,
+      contentWidth:
+        p.contentWidth === "full" || (typeof p.contentWidth === "number" && Number.isFinite(p.contentWidth) && p.contentWidth >= 480 && p.contentWidth <= 1200)
+          ? p.contentWidth
+          : DEFAULT_CONTENT_WIDTH,
     };
     if (isMarginPreset(p.marginPreset)) base.marginPreset = p.marginPreset;
     if (p.columns === 1 || p.columns === 2 || p.columns === 3 || p.columns === 4) base.columns = p.columns;
@@ -241,6 +258,9 @@ export const edViewPrefsStore = {
   },
   setZoom(path: string, zoom: number) {
     update(path, { zoom });
+  },
+  setContentWidth(path: string, contentWidth: ContentWidth) {
+    update(path, { contentWidth });
   },
   setMarginPreset(path: string, marginPreset: MarginPreset) {
     update(path, { marginPreset });

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Binder UI · 工具栏 / 状态栏原型</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+
+  <link rel="stylesheet" href="app-styles.css" />
+  <link rel="stylesheet" href="toolbar-statusbar.css" />
+</head>
+<body>
+  <main class="ts-page">
+    <header class="ts-head">
+      <div class="ts-kicker">Binder UI · Component Prototype · 2026-11-12</div>
+
+      <div class="ts-head-row">
+        <div>
+          <h1>编辑器工具栏 / 状态栏</h1>
+          <p>
+            只构建截图红框区域：3 个顶层图标（保存 / 导出 / 打印）+ 5 个居中的组名（开始 / 插入 / 页面 / 审阅 / 视图）+ WPS 式分区带 + 状态栏。AI 不再单独成组，收进「开始」右侧。
+            组默认关闭，点击组名展开；内容区只用纸张示意比例，不是本次原型范围。
+          </p>
+        </div>
+        <div class="ts-controls">
+          <span class="ts-control-label">主题</span>
+          <div class="ts-seg" id="themeSeg">
+            <button type="button" data-theme="light" class="on">浅色</button>
+            <button type="button" data-theme="dark">深色</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ts-states" id="stateBar">
+        <span>预览状态</span>
+        <button type="button" class="ts-state on" data-state="closed">默认（全关）</button>
+        <button type="button" class="ts-state" data-state="start">开始</button>
+        <button type="button" class="ts-state" data-state="insert">插入</button>
+        <button type="button" class="ts-state" data-state="page">页面</button>
+        <button type="button" class="ts-state" data-state="review">审阅</button>
+        <button type="button" class="ts-state" data-state="view">视图</button>
+        <button type="button" class="ts-state" data-state="overflow">状态栏溢出</button>
+      </div>
+    </header>
+
+    <section class="ts-stage">
+      <div class="ts-window" id="appWindow">
+        <div class="ts-titlebar">
+          <div class="ts-lights" aria-hidden="true">
+            <span class="ts-light r"></span>
+            <span class="ts-light y"></span>
+            <span class="ts-light g"></span>
+          </div>
+          <span class="ts-path"><b>青岛市社保证明查询及打印.docx</b> · workspace / 方案</span>
+          <span class="ts-title-meta">DOCX · 编辑 · ⌘S</span>
+        </div>
+
+        <div class="ts-toolbar" role="toolbar" aria-label="编辑器工具栏">
+          <div class="ts-tb-left">
+            <button type="button" class="ts-act" data-act="save" title="保存 ⌘S" aria-label="保存">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 4h11l3 3v13H5z" />
+                <path d="M8 4v6h8V4" />
+                <path d="M8 20v-6h8v6" />
+              </svg>
+            </button>
+            <button type="button" class="ts-act" data-act="export" title="导出 / 转换" aria-label="导出">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 15V3" />
+                <path d="M7 8l5-5 5 5" />
+                <path d="M4 14v6h16v-6" />
+              </svg>
+            </button>
+            <button type="button" class="ts-act" data-act="print" title="打印" aria-label="打印">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 8V3h10v5" />
+                <path d="M5 8h14v8H5z" />
+                <path d="M7 16h10v5H7z" />
+                <path d="M8 11h.01" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="ts-tb-center" role="tablist" aria-label="工具组">
+            <button type="button" class="ts-tab" data-group="start" role="tab" aria-selected="false" aria-controls="ribbonHost">开始</button>
+            <button type="button" class="ts-tab" data-group="insert" role="tab" aria-selected="false" aria-controls="ribbonHost">插入</button>
+            <button type="button" class="ts-tab" data-group="page" role="tab" aria-selected="false" aria-controls="ribbonHost">页面</button>
+            <button type="button" class="ts-tab" data-group="review" role="tab" aria-selected="false" aria-controls="ribbonHost">审阅</button>
+            <button type="button" class="ts-tab" data-group="view" role="tab" aria-selected="false" aria-controls="ribbonHost">视图</button>
+          </div>
+
+          <div class="ts-tb-right">
+            <span class="ts-hint">⌘S 保存 · ⌘F 查找 · ESC 关闭</span>
+          </div>
+        </div>
+
+        <div class="ts-ribbon" id="ribbonHost" hidden>
+          <div class="ts-ribbon-scroll">
+            <div class="ts-ribbon-inner" id="ribbonInner"></div>
+          </div>
+          <button type="button" class="ts-pin" id="pinBtn" title="固定工具栏" aria-label="固定工具栏">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 4h6v5l3 3H6l3-3z" />
+              <path d="M12 12v8" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="ts-doc">
+          <article class="ts-paper">
+            <div class="ts-paper-kicker">内容区示意 · 不是本次原型范围</div>
+            <h2>青岛市社保证明查询及打印</h2>
+            <p>查询入口：https://hrss.qingdao.gov.cn/</p>
+            <p>1、进入青岛市人力资源和社会保障局官网，选择“社会保险”模块的“查看更多”。</p>
+            <div class="ts-skeleton w90"></div>
+            <div class="ts-skeleton w80"></div>
+            <div class="ts-skeleton w60"></div>
+            <div class="ts-skeleton w90"></div>
+            <div class="ts-skeleton w80"></div>
+          </article>
+        </div>
+
+        <div class="ts-status" id="statusBar" role="status" aria-label="状态栏">
+          <div class="ts-sb-left">
+            <button type="button" class="ts-sb-item" data-save id="sbSave" title="保存状态">
+              <span class="ts-dot" id="saveDot"></span>
+              <b id="saveLabel">已保存</b>
+              <span class="muted" id="saveTime">14:32</span>
+            </button>
+            <button type="button" class="ts-sb-item" data-pop="page" title="定位页">第 1/1 页</button>
+            <button type="button" class="ts-sb-item" data-pop="words" title="字数统计">字数 214</button>
+            <span class="ts-sb-item" title="光标位置（逻辑行列）">12:1</span>
+            <button type="button" class="ts-sb-item ts-sb-format" data-pop="format" title="会话格式">DOCX</button>
+          </div>
+
+          <div class="ts-sb-mid" id="sbMessage">就绪</div>
+
+          <div class="ts-sb-right">
+            <button type="button" class="ts-sb-item" data-pop="pending" title="待裁决修改">
+              <span class="ts-dot gold"></span>
+              <span id="pendingLabel">待裁决 2</span>
+            </button>
+            <button type="button" class="ts-sb-item ts-sb-track on" data-track id="sbTrack" title="修订开关">
+              <span class="ts-dot"></span>
+              <span id="trackLabel">修订:开</span>
+            </button>
+            <button type="button" class="ts-sb-item" data-pop="mode" title="文档模式">编辑</button>
+            <button type="button" class="ts-sb-item" data-ai title="打开「开始」里的 AI 快捷入口">
+              <span class="ts-dot"></span>
+              <span>AI 就绪</span>
+            </button>
+            <div class="ts-zoom" aria-label="缩放">
+              <button type="button" data-zoom="-10" aria-label="缩小">−</button>
+              <input type="range" id="zoomSlider" min="50" max="200" step="10" value="100" aria-label="缩放比例" />
+              <span data-pop="zoom" id="zoomValue">100%</span>
+              <button type="button" data-zoom="10" aria-label="放大">+</button>
+            </div>
+            <button type="button" class="ts-sb-item ts-sb-more" data-pop="more" title="更多状态">···</button>
+          </div>
+        </div>
+
+        <div class="ts-pop-layer" id="popLayer"></div>
+      </div>
+    </section>
+
+    <footer class="ts-foot">
+      <span>只构建：顶层图标 + 5 个居中组名 + WPS 式分区带 + 图钉固定 + 状态栏。组默认全关；点击组名展开，一次只开一个；Esc / 点击外部关闭。</span>
+      <span>3 ACTIONS · 5 GROUPS · 24PX STATUS BAR</span>
+    </footer>
+  </main>
+
+  <div class="ts-toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="toolbar-statusbar.js"></script>
+
+  <!-- Load web fonts after the prototype script: offline/file:// must not block interactions. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" />
+</body>
+</html>

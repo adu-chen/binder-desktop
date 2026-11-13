@@ -34,7 +34,7 @@ export async function openExternal(relPath: string): Promise<void> {
 }
 
 /** 导出文档为目标格式（落 workspace 内，守界）；回导出文件 rel_path。 */
-export async function exportDoc(relPath: string, format: "pdf" | "docx" | "md"): Promise<string> {
+export async function exportDoc(relPath: string, format: "docx" | "html" | "md" | "txt"): Promise<string> {
   const res = await callCommand<{ rel_path: string }>("prv.export", { relPath, format });
   return res.rel_path;
 }

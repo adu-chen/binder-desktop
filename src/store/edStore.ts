@@ -118,6 +118,8 @@ export interface LoadDocOptions {
   /** DOCX 打开时从 `<w:sectPr>` / 页眉 / 页脚 / 水印解析出的文档级页面设置。 */
   pageSetup?: PageSetupMeta | null;
   layoutRecoveryError?: string;
+  /** Markdown 打开时保留的磁盘原文；源码视图优先使用。 */
+  markdownSource?: string;
 }
 
 export function hashLogicalContent(content: string): string {
@@ -144,6 +146,7 @@ function makeSession(
   converting = false,
   styleNotices: string[] = [],
   pageSetup?: PageSetupMeta | null,
+  markdownSource?: string,
 ): EditSession {
   return {
     instance: Symbol(),
@@ -155,6 +158,7 @@ function makeSession(
     converting,
     styleNotices,
     ...(pageSetup !== undefined ? { pageSetup } : {}),
+    ...(markdownSource !== undefined ? { markdownSource } : {}),
     sessionVersion: version,
     contentHash: content === null ? "" : hashLogicalContent(content),
   };
@@ -192,6 +196,8 @@ export interface EditSession {
   layoutRecoveryError?: string;
   /** Markdown 文档的源码视图开关（仅 editFormat=markdown 有效）。true=显示 Markdown 源码，false=WYSIWYG 富文本。 */
   sourceView?: boolean;
+  /** 打开时磁盘上的 Markdown 原文；源码视图优先展示它，避免从受保护/有损 LogicalState 反序列化。 */
+  markdownSource?: string;
 }
 
 interface EdState {
@@ -221,6 +227,8 @@ interface EdState {
   pageSetup: PageSetupMeta | null;
   /** Markdown 文档当前是否在源码视图（仅 editFormat=markdown 时有效）。 */
   sourceView: boolean;
+  /** 活动 Markdown 会话的磁盘原文（源码视图优先）。 */
+  markdownSource?: string;
 }
 
 type Core = Pick<EdState, "sessions" | "activePath" | "loadSeq" | "jumpLine">;
@@ -240,6 +248,7 @@ function derive(core: Core): Omit<EdState, keyof Core> {
     styleNotices: sess?.styleNotices ?? [],
     pageSetup: sess?.pageSetup ?? null,
     sourceView: sess?.sourceView ?? false,
+    markdownSource: sess?.markdownSource,
   };
 }
 
@@ -332,6 +341,7 @@ export const edStore = {
           false,
           options.styleNotices,
           options.pageSetup,
+          options.markdownSource,
         ),
       },
       activePath: activate ? path : state.activePath,
@@ -367,6 +377,12 @@ export const edStore = {
     const cur = state.sessions[path];
     if (!cur || cur.contentFormat === contentFormat) return;
     patchSession(path, { contentFormat });
+  },
+  /** 记录 Markdown 磁盘原文，供源码视图优先展示（不触发 loadSeq / 不改变脏态）。 */
+  setMarkdownSource(path: string, markdownSource: string) {
+    const cur = state.sessions[path];
+    if (!cur || cur.editFormat !== "markdown" || cur.markdownSource === markdownSource) return;
+    patchSession(path, { markdownSource });
   },
   /** 暂存某会话的当前编辑内容（切换标签前由编辑器序列化回写 → 不丢草稿）；不触发 loadSeq/不改脏态。 */
   updateContent(path: string, content: string) {
@@ -431,6 +447,9 @@ export const edStore = {
         tabState: snap.dirty ? "dirty" : "saved",
         editFormat: snap.editFormat,
         contentFormat: snap.contentFormat ?? (snap.editFormat === "html" || snap.editFormat === "html_file" ? "html" : "text"),
+        ...(snap.editFormat === "markdown" && snap.contentFormat === "text"
+          ? { sourceView: true, markdownSource: snap.content }
+          : {}),
         ...(restoredPageSetup !== undefined ? { pageSetup: snap.layoutRecoveryError ? null : restoredPageSetup } : {}),
         sessionVersion: snap.sessionVersion,
         contentHash: snap.contentHash || hashLogicalContent(snap.content),

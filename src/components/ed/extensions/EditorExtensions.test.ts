@@ -8,6 +8,7 @@ import { TableRow } from "@tiptap/extension-table-row";
 import { TableHeader } from "@tiptap/extension-table-header";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { buildEditorExtensions } from "./index";
+import { PaginationExtension, paginationKey } from "./Pagination";
 import { BlockIdExtension, reconcileBlockIds } from "./BlockIdExtension";
 import { Callout } from "./Callout";
 import { CoverPage } from "./CoverPage";
@@ -808,6 +809,11 @@ describe("Markdown Codec", () => {
   });
 
   it("HTML 注释进入源码保护，不构造有损富文本", () => {
+    // 代码围栏中的 HTML/注释/冒号块是示例文本，不触发源码保护
+    const fenced = "# 示例\n\n```html\n<div class=\"x\">内容</div>\n<!-- 示例注释 -->\n::: note\n```\n\n正文";
+    expect(inspectMarkdownSource(fenced)).toEqual([]);
+    expect(parseMarkdownForEditing(fenced)).toMatchObject({ ok: true, sourceProtected: false });
+
     const source = "---\ntitle: x\n---\n\n正文\n\n<!-- keep -->";
     expect(inspectMarkdownSource(source)).toEqual(["comment"]);
     expect(parseMarkdownForEditing(source)).toMatchObject({ ok: false, sourceProtected: true, contentFormat: "text", source });
@@ -825,3 +831,38 @@ describe("Markdown Codec", () => {
   });
 });
 }
+
+
+// covers: BR-ED-DATA-003
+it("keeps both page footers fixed to their page coordinates while edits move the body", () => {
+  const editor = new Editor({
+    extensions: [StarterKit, PaginationExtension],
+    content: "<p>First page</p><p>Last page</p>",
+  });
+  try {
+    const footer = { part: "footer", text: "Footer", pageNumber: false, watermark: null };
+    const pages = [0, 1].map(index => ({
+      index, width: 600, height: 800, left: 50, right: 50, top: 50, bottom: 50,
+      headerDistance: 20, footerDistance: 24, displayNumber: String(index + 1),
+      header: null, footer,
+    }));
+    const boundary = editor.state.doc.firstChild!.nodeSize;
+    editor.view.dispatch(editor.state.tr.setMeta(paginationKey, {
+      enabled: true,
+      plan: { pages, breaks: [{ id: "pg-2", pos: boundary, kind: "block", fill: 200 }], lastFill: 300 },
+    }));
+    const root = editor.view.dom;
+    const footers = Array.from(root.querySelectorAll<HTMLElement>(".rm-page-footer"));
+    expect(footers.map(node => node.style.top)).toEqual([
+      "calc(776px + 0 * var(--rm-page-gap))",
+      "calc(1576px + 1 * var(--rm-page-gap))",
+    ]);
+    for (let i = 0; i < 12; i++) {
+      editor.commands.insertContentAt(1, "<p>New line</p>");
+      expect(Array.from(root.querySelectorAll(".rm-page-footer"))).toEqual(footers);
+    }
+    expect(root.querySelector(".rm-page-gap .rm-page-footer, .rm-last-footer-anchor .rm-page-footer")).toBeNull();
+  } finally {
+    editor.destroy();
+  }
+});

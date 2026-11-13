@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useWsStore, wsStore, type DocRefView } from "../../store/wsStore";
+import { useWsStore, type DocRefView } from "../../store/wsStore";
 import { loadDocs, createDoc, createFolder, renameDoc, deleteDoc, deleteFolder, searchDocs, type SearchHitDto } from "../../services/wsService";
 import { openDocument } from "../../services/edService";
-import { createDocxDraft } from "../../services/docService";
+import { isNativeDocxPreview } from "../../services/docService";
+import { nativeDocxDraftPath, openNativeDocxDraft } from "../../services/edDraft";
 import { edStore, isDirtyTabState, useEdStore } from "../../store/edStore";
 import { useDeStore } from "../../store/deStore";
 import { tabsStore } from "../../store/tabsStore";
@@ -197,25 +198,12 @@ export function FileTree() {
   const handleEditDocx = (path: string) => {
     setNotice(null);
     void (async () => {
-      let targetRel: string;
-      let alreadyExisted = false;
       try {
-        const res = await createDocxDraft(path);
-        targetRel = res.relPath;
-        alreadyExisted = res.alreadyExisted;
-        if (!alreadyExisted || !wsStore.getSnapshot().docs.some((d) => d.relPath === targetRel)) {
-          await loadDocs(); // 文件树同步显示草稿节点
-        }
+        const { draftPath } = await openNativeDocxDraft(path);
+        setOpenPath(draftPath);
       } catch (e) {
         const err = e as { code?: string; message?: string };
         setNotice({ kind: "error", text: `创建草稿失败：${err?.message ?? String(e)}` });
-        return;
-      }
-      setOpenPath(targetRel);
-      const hasSession = Boolean(edStore.getSnapshot().sessions[targetRel]);
-      tabsStore.openDoc(targetRel); // 切/跳转到编辑 tab（已有则激活既有标签）
-      if (!hasSession) {
-        await openDocument(targetRel);
       }
     })();
   };
@@ -300,7 +288,7 @@ export function FileTree() {
   };
 
   // 导出：prv.export → 刷新文件树 + 内联状态告知落点。
-  const doExport = async (path: string, format: "pdf" | "docx" | "md") => {
+  const doExport = async (path: string, format: "docx" | "html" | "md" | "txt") => {
     setMenu(null);
     setNotice(null);
     try {
@@ -313,12 +301,12 @@ export function FileTree() {
     }
   };
 
-  // 按源类型给出可导出目标格式（PDF 导出已收敛至打印；旧版二进制格式声明不支持）。
-  const exportTargets = (path: string): ("pdf" | "docx" | "md")[] => {
-    const ext = path.split(".").pop()?.toLowerCase();
-    if (ext === "md" || ext === "markdown" || ext === "txt") return ["docx"];
-    if (ext === "docx") return ["md"];
-    return [];
+  // 按源类型给出可导出目标格式（DOCX/HTML/Markdown/TXT 互转；PDF 走工具栏系统打印）。
+  const exportTargets = (path: string): ("docx" | "html" | "md" | "txt")[] => {
+    const raw = path.split(".").pop()?.toLowerCase() ?? "";
+    const source = raw === "markdown" ? "md" : raw === "htm" ? "html" : raw;
+    if (!["docx", "html", "md", "txt"].includes(source)) return [];
+    return (["docx", "html", "md", "txt"] as const).filter((format) => format !== source);
   };
 
   // 删除：内联确认 → ws.delete_doc → 刷新；若删的是当前打开文档则清空编辑器。
@@ -432,6 +420,16 @@ export function FileTree() {
         },
       },
     ];
+    if (isNativeDocxPreview(menu.path)) {
+      const draftPath = nativeDocxDraftPath(menu.path);
+      const hasDraft = draftPaths.has(draftPath);
+      items.push({
+        type: "item",
+        id: "edit-draft",
+        label: hasDraft ? "打开编辑草稿" : "创建编辑草稿",
+        onSelect: () => void handleEditDocx(menu.path),
+      });
+    }
     for (const fmt of exportTargets(menu.path)) {
       items.push({
         type: "item",
@@ -447,7 +445,7 @@ export function FileTree() {
     );
     return items;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- menu 为唯一依赖；setInput/setValue 为稳定 setter。
-  }, [menu]);
+  }, [menu, draftPaths]);
 
   // 仅 idle 时自动加载（启动恢复预置 / 切换重置会置 idle）；避免覆盖已预置结果。
   useEffect(() => {

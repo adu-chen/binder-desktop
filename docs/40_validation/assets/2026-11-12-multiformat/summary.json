@@ -1,0 +1,101 @@
+{
+  "validation": "VAL-ED-MULTIFORMAT-REALBUILD-01",
+  "builtAt": "2026-11-12T21:01:00-06:00",
+  "app": "Binder debug .app",
+  "html": {
+    "visibleButtonsClicked": 76,
+    "pageTab": false,
+    "hasPageBreak": false,
+    "hasCover": false,
+    "hasToc": false,
+    "hasCallout": false,
+    "statusLine": "行 11",
+    "pageStatus": false,
+    "errors": 0
+  },
+  "markdown": {
+    "visibleButtonsClicked": 35,
+    "sourceToggle": 1,
+    "pageTab": false,
+    "hasFont": false,
+    "hasHighlight": false,
+    "hasSuperscript": false,
+    "hasFormatBrush": false,
+    "sourceMode": {
+      "textarea": true,
+      "modeNote": "Markdown 源码模式",
+      "returned": true
+    },
+    "statusLine": "行 8",
+    "pageStatus": false,
+    "errors": 0
+  },
+  "text": {
+    "quickAndStatusButtons": 8,
+    "staticReviewMenus": 3,
+    "tabs": 0,
+    "hasQuote": false,
+    "hasCodeBlock": false,
+    "hasRule": false,
+    "statusLine": "行 7",
+    "pageStatus": false,
+    "errors": 0
+  },
+  "preview": [
+    {
+      "file": "工具栏对照表.xlsx",
+      "readOnly": "只读预览",
+      "zoom": [
+        "100%",
+        "90%",
+        "100%",
+        "110%"
+      ],
+      "errors": 0
+    },
+    {
+      "file": "商务汇报.pptx",
+      "readOnly": "只读预览",
+      "zoom": [
+        "100%",
+        "90%",
+        "100%",
+        "110%"
+      ],
+      "contentLoaded": true,
+      "errors": 0
+    },
+    {
+      "file": "验证说明.pdf",
+      "readOnly": "只读预览",
+      "buttons": [
+        "在本地应用中打开"
+      ],
+      "contentLoaded": true,
+      "errors": 0
+    },
+    {
+      "file": "示例图片.png",
+      "readOnly": "只读预览",
+      "zoom": [
+        "100%",
+        "90%",
+        "100%",
+        "110%"
+      ],
+      "contentLoaded": true,
+      "errors": 0
+    }
+  ],
+  "coverage": {
+    "editClicks": 119,
+    "sourceToggle": 1,
+    "textStaticMenus": 3,
+    "failed": 0
+  },
+  "exceptions": [
+    "预览本地打开未自动点击",
+    "实际导出/打印未执行",
+    "格式命令语义未逐项断言"
+  ]
+}

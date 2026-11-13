@@ -426,13 +426,21 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
     let logicalContent = content;
     let editFormat: EditFormat = isHtmlFile(relPath) ? "html_file" : "text";
     let contentFormat: ContentFormat = isHtmlFile(relPath) ? "html" : "text";
+    let markdownSourceProtected = false;
     if (isMarkdownFile(relPath)) {
       editFormat = "markdown";
       const parsed = parseMarkdownForEditing(content);
       logicalContent = parsed.ok ? parsed.html : parsed.source;
       contentFormat = parsed.contentFormat;
+      markdownSourceProtected = !parsed.ok;
     }
     if (!applyOpenResult(relPath, requestId, logicalContent, baseline, jumpLine, editFormat, contentFormat)) return;
+    if (editFormat === "markdown") {
+      edStore.setMarkdownSource(relPath, content);
+      // 含当前富文本模型无法承载的结构：直接进入源码视图，避免把 Markdown 语法
+      // 当作普通段落显示成“代码符号与正文混合”的伪富文本。
+      if (markdownSourceProtected) edStore.setSourceView(relPath, true);
+    }
     const sess = edStore.getSnapshot().sessions[relPath];
     if (sess) {
       await persistSessionSnapshot(makePersistedSnapshot(relPath, logicalContent, editFormat, false, sess.sessionVersion, contentFormat));
@@ -511,6 +519,7 @@ export async function saveMarkdownDocument(
     await acceptAppliedPendingDiffsForSave(path, logicalContent);
     const newBaseline = await saveTextWithBaseline(path, markdown, baseline, override);
     edStore.updateContent(path, logicalContent);
+    edStore.setMarkdownSource(path, markdown);
     edStore.setBaseline(path, newBaseline);
     const sess = edStore.getSnapshot().sessions[path];
     if (sess) {

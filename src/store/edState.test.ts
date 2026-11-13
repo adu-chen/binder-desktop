@@ -284,18 +284,20 @@ describe("edViewPrefsStore · 持久化与订阅", () => {
     localStorage.clear();
   });
 
-  it("未存偏好回默认（A4 竖排 100%）", () => {
+  it("未存偏好回默认（A4 竖排 100% / 标准 720）", () => {
     const p = edViewPrefsStore.getPrefs("fresh-" + Math.random());
-    expect(p).toEqual({ paper: "A4", orientation: "portrait", zoom: 1 });
+    expect(p).toEqual({ paper: "A4", orientation: "portrait", zoom: 1, contentWidth: 720 });
   });
 
   it("setPaper/setOrientation 写穿 localStorage 并可回读", () => {
     const path = "docs/t1.docx";
     edViewPrefsStore.setPaper(path, "A3");
     edViewPrefsStore.setOrientation(path, "landscape");
+    edViewPrefsStore.setContentWidth(path, 880);
     const raw = JSON.parse(localStorage.getItem("binder.ed.viewprefs." + path)!);
     expect(raw.paper).toBe("A3");
     expect(raw.orientation).toBe("landscape");
+    expect(raw.contentWidth).toBe(880);
     expect(edViewPrefsStore.getPrefs(path).paper).toBe("A3");
   });
 
@@ -303,7 +305,7 @@ describe("edViewPrefsStore · 持久化与订阅", () => {
     const path = "docs/t2.docx";
     localStorage.setItem("binder.ed.viewprefs." + path, '{"paper":"B5","orientation":"diagonal","zoom":"x"}');
     const p = edViewPrefsStore.getPrefs(path);
-    expect(p).toEqual({ paper: "A4", orientation: "portrait", zoom: 1 });
+    expect(p).toEqual({ paper: "A4", orientation: "portrait", zoom: 1, contentWidth: 720 });
   });
 
   it("subscribe 在变更时通知", () => {

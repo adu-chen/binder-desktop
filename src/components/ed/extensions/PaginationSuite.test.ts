@@ -265,13 +265,13 @@ describe("Pagination · measurement invalidation", () => {
     expect(shouldMeasurePagination({ wasEnabled: true, enabled: true, docChanged: false, geometryChanged: false, layoutReset: true })).toBe(true);
   });
 
-  it("普通内容输入等待 450ms 静默期，首次/几何/载入重置立即结算", () => {
+  it("内容输入、首次启用、几何和载入重置均在下一可用测量帧结算", () => {
     expect(paginationMeasureDelay({
       wasEnabled: true,
       enabled: true,
       docChanged: true,
       geometryChanged: false,
-    })).toBe(450);
+    })).toBe(0);
     expect(paginationMeasureDelay({
       wasEnabled: false,
       enabled: true,

@@ -1,0 +1,73 @@
+{
+  "startedAt": "2026-11-13T12:30:18.275Z",
+  "steps": [
+    {
+      "md": {
+        "opened": true,
+        "rich": {
+          "status": "已保存\n行 11\n字数 123\n11:1\nMD\n就绪\n−\n100%\n+\n···",
+          "h1": true
+        },
+        "sourceButton": true,
+        "source": {
+          "textarea": true,
+          "toolsHidden": true,
+          "value": "# 源码验证\n\n这是一个普通 Markdown 文档，包含 **加粗**、*斜体* 和 `行内代码`。\n\n## 代码示例\n\n```html\n<div class=\"demo\">示例 HTML</div>\n<!-- 代码里的注释 -->\n```\n\n## 列表\n\n- 第一项\n- 第二项\n\n> 引用块\n\n```js\nconsole.log(\"binder\");\n```\n\n"
+        },
+        "returned": true,
+        "returnedState": {
+          "textarea": false,
+          "h1": true
+        }
+      }
+    },
+    {
+      "prot": {
+        "opened": true,
+        "initial": {
+          "textarea": true,
+          "value": "---\ntitle: 保护源码\n---\n\n正文段落。\n\n<!-- 这是一条文档级 HTML 注释 -->\n",
+          "error": ""
+        },
+        "tryRich": true,
+        "after": {
+          "textarea": true,
+          "error": "当前源码含富文本模式暂不能承载的语法；请调整后再切换，或保持源码模式保存。"
+        }
+      }
+    },
+    {
+      "txt": {
+        "opened": true,
+        "hidden": true,
+        "openTools": true,
+        "labels": [
+          "查找和替换",
+          "跳转行号",
+          "文档字数统计"
+        ]
+      }
+    },
+    {
+      "html": {
+        "opened": true,
+        "menuLabels": [
+          "导出为 DOCX",
+          "导出为 MD",
+          "导出为 TXT",
+          "输出 PDF（系统打印）"
+        ],
+        "md": {
+          "ok": true,
+          "message": "已导出：转换源.md"
+        },
+        "txt": {
+          "ok": true,
+          "message": "已导出：转换源.txt"
+        }
+      }
+    }
+  ],
+  "errors": [],
+  "checkpoint": "done"
+}

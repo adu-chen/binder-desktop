@@ -3,6 +3,9 @@ import { tabsStore, usePendingCloseTabId, useTabsStore, type OpenTab } from "../
 import { useEdStore } from "../../store/edStore";
 import { useDeStore } from "../../store/deStore";
 import { startReferenceDrag } from "../../services/referenceDrag";
+import { isNativeDocxPreview } from "../../services/docService";
+import { nativeDocxDraftPath, openNativeDocxDraft } from "../../services/edDraft";
+import { wsStore } from "../../store/wsStore";
 import { makeDocReference } from "../../services/referencePayload";
 import { ContextMenu, type ContextMenuDef } from "./ContextMenu";
 
@@ -26,6 +29,7 @@ export function TabStrip() {
   const pointerDown = useRef<{ id: string; x: number } | null>(null);
   // 标签右键（CTX-MENU-01）：关闭标签（视图层导航态，X-FORBID-007 允许）。
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
+  const [ctxNotice, setCtxNotice] = useState<string | null>(null);
 
   // #12 纵向滚轮 → 横向滚动（passive:false 以 preventDefault 阻止页面滚动）。
   useEffect(() => {
@@ -106,7 +110,32 @@ export function TabStrip() {
     setCtxMenu({ x: event.clientX, y: event.clientY, tabId: id });
   };
   const ctxMenuItems: ContextMenuDef[] | null = ctxMenu
-    ? [{ type: "item", id: "close", label: "关闭标签", onSelect: () => tabsStore.close(ctxMenu.tabId) }]
+    ? (() => {
+        const tab = tabs.find((t) => t.id === ctxMenu.tabId);
+        const items: ContextMenuDef[] = [
+          { type: "item", id: "close", label: "关闭标签", onSelect: () => tabsStore.close(ctxMenu.tabId) },
+        ];
+        if (tab?.kind === "preview" && isNativeDocxPreview(tab.path)) {
+          const draftPath = nativeDocxDraftPath(tab.path);
+          const hasDraft = wsStore.getSnapshot().docs.some((doc) => !doc.isDir && doc.relPath === draftPath);
+          items.push(
+            { type: "separator", id: "sep-edit-draft" },
+            {
+              type: "item",
+              id: "edit-draft",
+              label: hasDraft ? "打开编辑草稿" : "创建编辑草稿",
+              onSelect: () => {
+                setCtxNotice(null);
+                void openNativeDocxDraft(tab.path).catch((error: unknown) => {
+                  const err = error as { code?: string; message?: string };
+                  setCtxNotice(`打开编辑草稿失败：${err?.message ?? String(error)}`);
+                });
+              },
+            },
+          );
+        }
+        return items;
+      })()
     : null;
 
   const pendingCloseTab = pendingCloseTabId
@@ -156,6 +185,12 @@ export function TabStrip() {
           <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />
         )}
       </div>
+      {ctxNotice && (
+        <div className="tabstrip-notice" role="alert">
+          <span>{ctxNotice}</span>
+          <button type="button" aria-label="关闭编辑草稿提示" onClick={() => setCtxNotice(null)}>×</button>
+        </div>
+      )}
       {pendingCloseTab && (
         <div className="tabstrip-confirm" role="alertdialog" aria-label="关闭未保存标签确认">
           <span className="tabstrip-confirm-text">

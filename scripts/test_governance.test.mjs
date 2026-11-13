@@ -205,7 +205,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(11);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(272); // 保存版本冲突回归 +1（271→272）；DOC-PAGE-LAYOUT-REPLACEMENT-01 公式富文本与 MathLive 剪贴板回归 +2（269→271）；后续：混合纸张共享换页 +1（268→269）；原替换：共享容量/显式分页/阶段取消/奇偶补页/页眉继承/紧行距字形边界 +6，迁移/恢复/来源映射 +3（259→268）；ED-TEXT-SAVE-REPAIR-01：旧草稿保存恢复 +2，错误展示重试 +1；AG-ASSIST 采纳 seam +4；DOCX-NATIVE-ENGINE-01：EditorExtensions.test.ts +2、EditorControls.test.tsx +1（247→250）；DOCX-NATIVE-ALIGNMENT-01：EditorExtensions.test.ts +5、EditorControls.test.tsx +3、edOperations.test.ts +1（250→259）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(273); // 页脚锚定回归 +1（272→273）；保存版本冲突回归 +1（271→272）；DOC-PAGE-LAYOUT-REPLACEMENT-01 公式富文本与 MathLive 剪贴板回归 +2（269→271）；后续：混合纸张共享换页 +1（268→269）；原替换：共享容量/显式分页/阶段取消/奇偶补页/页眉继承/紧行距字形边界 +6，迁移/恢复/来源映射 +3（259→268）；ED-TEXT-SAVE-REPAIR-01：旧草稿保存恢复 +2，错误展示重试 +1；AG-ASSIST 采纳 seam +4；DOCX-NATIVE-ENGINE-01：EditorExtensions.test.ts +2、EditorControls.test.tsx +1（247→250）；DOCX-NATIVE-ALIGNMENT-01：EditorExtensions.test.ts +5、EditorControls.test.tsx +3、edOperations.test.ts +1（250→259）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')

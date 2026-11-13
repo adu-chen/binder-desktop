@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import JSZip from "jszip";
 import { buildBlankDocx } from "../../../packages/genoffice/docx-engine/src/index";
-import { PrvToolbar, exportTargetsForPreview } from "./PrvToolbar";
+import { PrvToolbar, canCreateDraft, draftPathForNativeDocx } from "./PrvToolbar";
 import { PrvPanel } from "./PrvPanel";
 import * as prvService from "../../services/prvService";
 import * as docService from "../../services/docService";
@@ -51,104 +51,91 @@ afterEach(cleanup);
 // covers: BR-PRV-DATA-001, BR-PRV-DATA-002
 describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
   const base = {
-    status: "ready" as const,
     zoom: 1,
     onZoomChange: vi.fn(),
     onEnterEdit: vi.fn(),
-    onExport: vi.fn(async () => ({ ok: true as const, message: "已导出：out.pdf" })),
-    onPrint: vi.fn(),
   };
 
-  it("导出能力矩阵：docx→MD（PDF收敛至打印）；xlsx/pptx/csv/图片/音视频→无独立文件导出", () => {
-    expect(exportTargetsForPreview("a.docx")).toEqual(["md"]);
-    expect(exportTargetsForPreview("a.doc")).toEqual([]);
-    expect(exportTargetsForPreview("a.xlsx")).toEqual([]);
-    expect(exportTargetsForPreview("a.pptx")).toEqual([]);
-    expect(exportTargetsForPreview("a.csv")).toEqual([]);
-    expect(exportTargetsForPreview("a.png")).toEqual([]);
-    expect(exportTargetsForPreview("a.mp4")).toEqual([]);
+  it("所有预览统一只读徽标；不提供导出/打印/关闭", () => {
+    for (const [mode, path] of [
+      ["docx", "note.docx"],
+      ["pdf", "note.pdf"],
+      ["table", "data.xlsx"],
+      ["pptx", "slides.pptx"],
+      ["image", "photo.png"],
+      ["video", "clip.mp4"],
+      ["audio", "song.mp3"],
+    ] as const) {
+      const { unmount } = render(<PrvToolbar mode={mode} path={path} {...base} />);
+      const badge = screen.getByTitle("只读预览，绝不改写源文件");
+      expect(badge.className).toContain("prv-readonly-badge");
+      expect(badge.textContent).toBe("只读预览");
+      expect(screen.queryByTitle("导出文档")).toBeNull();
+      expect(screen.queryByTitle("打印")).toBeNull();
+      expect(screen.queryByText("关闭")).toBeNull();
+      unmount();
+    }
   });
 
-  it("pdf / docx（原生 docx）：创建编辑草稿 + 导出(MD) + 打印；docx 模式同时支持缩放控件", () => {
-    const { unmount } = render(<PrvToolbar mode="pdf" path="note.docx" {...base} />);
-    expect(screen.getByTitle("创建编辑草稿")).toBeTruthy();
-    expect(screen.getByTitle("导出文档")).toBeTruthy();
-    expect(screen.getByTitle("打印")).toBeTruthy();
-    expect(screen.queryByTitle("缩小")).toBeNull();
-    expect(screen.queryByTitle("放大")).toBeNull();
-    unmount();
+  it("canCreateDraft 只对原生 docx 为真，*.draft.docx 不再创建草稿", () => {
+    expect(canCreateDraft("docs/report.docx")).toBe(true);
+    expect(canCreateDraft("docs/REPORT.DOCX")).toBe(true);
+    expect(canCreateDraft("docs/report.draft.docx")).toBe(false);
+    expect(canCreateDraft("docs/report.doc")).toBe(false);
+    expect(canCreateDraft("docs/slides.pptx")).toBe(false);
+  });
 
+  it("draftPathForNativeDocx 计算同目录草稿路径", () => {
+    expect(draftPathForNativeDocx("docs/report.docx")).toBe("docs/report.draft.docx");
+    expect(draftPathForNativeDocx("report.DOCX")).toBe("report.draft.docx");
+  });
+
+  it("已有草稿时按钮文案为打开编辑草稿", () => {
+    render(<PrvToolbar mode="docx" path="note.docx" hasDraft {...base} />);
+    expect(screen.getByTitle("打开编辑草稿")).toBeTruthy();
+    expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
+  });
+
+  it("原生 docx：保留过渡期创建/打开编辑草稿入口，并支持缩放", () => {
     render(<PrvToolbar mode="docx" path="note.docx" {...base} />);
     expect(screen.getByTitle("创建编辑草稿")).toBeTruthy();
-    expect(screen.getByTitle("导出文档")).toBeTruthy();
-    expect(screen.getByTitle("打印")).toBeTruthy();
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
-    const readonlyBadge = screen.getByTitle("原生 DOCX 只读预览，绝不改写源文件");
-    expect(readonlyBadge.className).toContain("prv-readonly-badge");
-    expect(readonlyBadge.textContent).toBe("只读预览");
   });
 
-  it("pdf（xlsx/pptx）：打印可用；无创建编辑草稿与导出（PDF收敛至打印）", () => {
-    render(<PrvToolbar mode="pdf" path="sheet.xlsx" {...base} />);
+  it("PDF/表格/PPTX：无编辑草稿入口；表格与 PPTX 支持缩放", () => {
+    const pdf = render(<PrvToolbar mode="pdf" path="note.pdf" {...base} />);
     expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
-    expect(screen.queryByTitle("导出文档")).toBeNull();
-    expect(screen.getByTitle("打印")).toBeTruthy();
-  });
+    expect(screen.queryByTitle("缩小")).toBeNull();
+    pdf.unmount();
 
-  it("pdf / docx / pptx 未就绪时打印禁用（BR-PRV-DATA-002 失败态不静默）", () => {
-    const { unmount } = render(<PrvToolbar mode="pdf" path="note.docx" {...base} status="loading" />);
-    expect((screen.getByTitle("打印") as HTMLButtonElement).disabled).toBe(true);
-    unmount();
-    const docxView = render(<PrvToolbar mode="docx" path="note.docx" {...base} status="loading" />);
-    expect((screen.getByTitle("打印") as HTMLButtonElement).disabled).toBe(true);
-    docxView.unmount();
-    render(<PrvToolbar mode="pptx" path="slides.pptx" {...base} status="loading" />);
-    expect((screen.getByTitle("打印") as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("table（xlsx/csv）与 pptx：打印与缩放；无创建草稿与导出（BR-PRV-DATA-001 只读边界）", () => {
-    const { unmount } = render(<PrvToolbar mode="table" path="data.xlsx" {...base} />);
-    expect(screen.queryByTitle("导出文档")).toBeNull();
-    expect(screen.getByTitle("打印")).toBeTruthy();
+    const table = render(<PrvToolbar mode="table" path="data.xlsx" {...base} />);
+    expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
-    unmount();
-
-    const csvView = render(<PrvToolbar mode="table" path="data.csv" {...base} />);
-    expect(screen.queryByTitle("导出文档")).toBeNull();
-    expect(screen.getByTitle("打印")).toBeTruthy();
-    expect(screen.getByTitle("缩小")).toBeTruthy();
-    csvView.unmount();
+    table.unmount();
 
     render(<PrvToolbar mode="pptx" path="slides.pptx" {...base} />);
     expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
-    expect(screen.queryByTitle("导出文档")).toBeNull();
-    expect(screen.getByTitle("打印")).toBeTruthy();
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
   });
 
-  it("image：仅缩放，无导出/打印/创建编辑草稿", () => {
+  it("image：仅只读徽标与缩放，无编辑草稿/导出/打印", () => {
     render(<PrvToolbar mode="image" path="photo.png" {...base} />);
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
-    expect(screen.queryByTitle("导出文档")).toBeNull();
-    expect(screen.queryByTitle("打印")).toBeNull();
     expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
   });
 
-  it("video/audio：无额外工具，且工具栏不提供关闭工具（关闭由 TabStrip 标签 × 承担）", () => {
-    const { unmount } = render(<PrvToolbar mode="video" path="clip.mp4" {...base} />);
-    expect(screen.queryByTitle("导出文档")).toBeNull();
-    expect(screen.queryByTitle("打印")).toBeNull();
+  it("video/audio：只有只读徽标；不提供缩放、编辑、导出、打印、关闭", () => {
+    const video = render(<PrvToolbar mode="video" path="clip.mp4" {...base} />);
     expect(screen.queryByTitle("缩小")).toBeNull();
     expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
-    expect(screen.queryByTitle("关闭")).toBeNull();
-    expect(screen.queryByText("关闭")).toBeNull();
-    unmount();
+    video.unmount();
     render(<PrvToolbar mode="audio" path="song.mp3" {...base} />);
-    expect(screen.queryByTitle("打印")).toBeNull();
+    expect(screen.queryByTitle("缩小")).toBeNull();
+    expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
   });
 
   it("缩放按钮步进并钳制（复用 zoom.ts 语义，纯视图态）", () => {
@@ -159,16 +146,9 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(base.onZoomChange).toHaveBeenCalledWith(0.9);
   });
 
-  it("导出菜单项按能力显示，导出回调带格式", async () => {
-    render(<PrvToolbar mode="docx" path="note.docx" {...base} />);
-    fireEvent.click(screen.getByTitle("导出文档"));
-    fireEvent.click(screen.getByTitle("导出为 MD"));
-    expect(base.onExport).toHaveBeenCalledWith("md");
-  });
-
-  it("pdf 本地打开：传 onOpenExternal 时显示按钮并回调", () => {
+  it("本地打开：传 onOpenExternal 时显示按钮并回调", () => {
     const onOpenExternal = vi.fn();
-    render(<PrvToolbar mode="pdf" path="note.docx" {...base} onOpenExternal={onOpenExternal} />);
+    render(<PrvToolbar mode="pdf" path="note.pdf" {...base} onOpenExternal={onOpenExternal} />);
     expect(screen.getByTitle("在本地应用中打开")).toBeTruthy();
     fireEvent.click(screen.getByTitle("在本地应用中打开"));
     expect(onOpenExternal).toHaveBeenCalledOnce();

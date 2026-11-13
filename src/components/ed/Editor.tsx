@@ -108,11 +108,13 @@ import {
 import { InlineAssistPopover } from "../ag/InlineAssistPopover";
 import { AutocompleteOverlay } from "../ag/AutocompleteOverlay";
 import { EditorToolbar } from "./EditorToolbar";
+import { exportTargetsForPath } from "./exportTargets";
 import { EditorStatusBar } from "./EditorStatusBar";
 import { TableMoveControls } from "./TableMoveControls";
 import { ImageMoveControls } from "./ImageMoveControls";
 import { ZOOM, stepZoom } from "./zoom";
 import {
+  DEFAULT_CONTENT_WIDTH,
   defaultPageSetup,
   edViewPrefsStore,
   getPageGeometry,
@@ -179,12 +181,7 @@ function jumpToLine(editor: NonNullable<ReturnType<typeof useEditor>>, line: num
   editor.chain().focus().setTextSelection(pos).scrollIntoView().run();
 }
 
-function exportTargetsForPath(relPath: string | null): Array<"pdf" | "docx" | "md"> {
-  const ext = relPath?.split(".").pop()?.toLowerCase();
-  if (ext === "md" || ext === "markdown" || ext === "txt") return ["docx"];
-  if (ext === "docx") return ["md"];
-  return [];
-}
+
 
 /** 纯文本或源码保护 Markdown → ProseMirror doc（每行一段落，原文可编辑）。 */
 function textToDoc(text: string) {
@@ -835,7 +832,7 @@ function selectedSectionId(editor:TiptapEditor, ps:PageSetupMeta|null):string|un
 }
 
 export function Editor() {
-  const { openPath, tabState, loadSeq, loadedContent, baseline, editFormat, contentFormat, converting, styleNotices, sourceView, pageSetup } = useEdStore();
+  const { openPath, tabState, loadSeq, loadedContent, baseline, editFormat, contentFormat, converting, styleNotices, sourceView, markdownSource, pageSetup } = useEdStore();
   const { diffs } = useDeStore(); // GreenReview 同步用（标签状态投影已移至 center TabStrip）
   const { docs: wsDocs } = useWsStore();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -857,6 +854,7 @@ export function Editor() {
   const [imageDropActive, setImageDropActive] = useState(false);
   const [sourceViewText, setSourceViewText] = useState<string>("");
   const sourceViewTextRef = useRef<string>("");
+  const [sourceError, setSourceError] = useState<string | null>(null);
   // 编辑器右键菜单（CTX-MENU-01）：选区态决定菜单项集（有选区→剪切/复制/局部修改；无选区→粘贴/辅助续写）。
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; hasSelection: boolean } | null>(null);
   const editorInstanceRef = useRef<TiptapEditor | null>(null);
@@ -877,6 +875,7 @@ export function Editor() {
   const paperPrefs = openPath ? (viewPrefs[openPath] ?? edViewPrefsStore.getPrefs(openPath)) : null;
   // 缩放（#10 per-doc 持久）：从视图偏好读；无文档回默认。
   const zoom = paperPrefs?.zoom ?? ZOOM.default;
+  const contentWidth = paperPrefs?.contentWidth ?? DEFAULT_CONTENT_WIDTH;
   const setZoom = (z: number) => {
     if (openPath) edViewPrefsStore.setZoom(openPath, z);
   };
@@ -1716,20 +1715,28 @@ export function Editor() {
 
   // 源码/富文本视图切换：进入源码模式时序列化当前编辑内容为 Markdown
   const prevSourceViewRef = useRef(sourceView);
+  const sourcePathRef = useRef<string | null>(openPath);
   useEffect(() => {
     if (!editor || editFormat !== "markdown") return;
-    if (sourceView && !prevSourceViewRef.current) {
-      // 切换到源码视图：序列化当前 ProseMirror JSON 为 Markdown
-      try {
-        const result = serializeMarkdownDocument(editor.getJSON());
-        const md = result.ok ? result.markdown : editor.getText();
-        setSourceViewText(md);
-        sourceViewTextRef.current = md;
-      } catch {
-        // Markdown 序列化失败 → 退回到纯文本
-        setSourceViewText(editor.getText());
-        sourceViewTextRef.current = editor.getText();
+    const pathChanged = sourcePathRef.current !== openPath;
+    sourcePathRef.current = openPath;
+    const enteringSource = sourceView && (pathChanged || !prevSourceViewRef.current || !sourceViewTextRef.current);
+    if (enteringSource) {
+      // 源码视图优先展示磁盘原文：受保护/有损模型不能反向序列化成“伪 Markdown”。
+      let md = "";
+      if (contentFormat === "text" && markdownSource !== undefined) {
+        md = markdownSource;
+      } else {
+        try {
+          const result = serializeMarkdownDocument(editor.getJSON());
+          md = result.ok ? result.markdown : (markdownSource ?? editor.getText());
+        } catch {
+          md = markdownSource ?? editor.getText();
+        }
       }
+      setSourceViewText(md);
+      sourceViewTextRef.current = md;
+      setSourceError(null);
     } else if (!sourceView && prevSourceViewRef.current && sourceViewTextRef.current) {
       // 从源码视图切回富文本：解析 Markdown 并重载
       try {
@@ -1737,18 +1744,40 @@ export function Editor() {
         const result = parseMarkdownForEditing(edited);
         if (result.ok && result.contentFormat === "html") {
           editor.chain().setMeta("allowProtectedMutation", true).setContent(generateJSON(result.html!, buildEditorExtensions()), { emitUpdate: false }).run();
-          if (openPath) edStore.updateContent(openPath, result.html!);
+          if (openPath) {
+            edStore.updateContent(openPath, result.html!);
+            edStore.setContentFormat(openPath, "html");
+          }
+          setSourceError(null);
         } else {
-          // 源码含不支持语法 → 保留在源码模式，提示用户
-          console.warn("[Editor] Markdown 源码含不支持语法，无法切回富文本视图");
+          setSourceError("当前源码包含富文本模式暂不能承载的语法；请保持源码模式或先调整内容。");
+          if (openPath) edStore.setSourceView(openPath, true);
         }
       } catch {
-        console.warn("[Editor] 切回富文本失败");
+        setSourceError("切回富文本失败；源码已保留，可继续编辑后重试。");
+        if (openPath) edStore.setSourceView(openPath, true);
       }
     }
     prevSourceViewRef.current = sourceView;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 sourceView 变化时触发
-  }, [sourceView]);
+  }, [sourceView, loadSeq, openPath]);
+
+  const toggleSourceView = () => {
+    if (!openPath) return;
+    if (!sourceView) {
+      setSourceError(null);
+      edStore.setSourceView(openPath, true);
+      return;
+    }
+    const source = sourceViewTextRef.current || markdownSource || "";
+    const parsed = parseMarkdownForEditing(source);
+    if (!parsed.ok) {
+      setSourceError("当前源码含富文本模式暂不能承载的语法；请调整后再切换，或保持源码模式保存。");
+      return;
+    }
+    setSourceError(null);
+    edStore.setSourceView(openPath, false);
+  };
 
   const saveCurrent = async (): Promise<{ ok: boolean; message?: string; conflict?: boolean }> => {
     setSaveNotice(null);
@@ -1811,7 +1840,8 @@ export function Editor() {
           const source = sourceViewTextRef.current;
           const parsed = parseMarkdownForEditing(source);
           if (!parsed.ok || !parsed.html) {
-            return { ok: false as const, message: "Markdown 源码包含当前富文本模式无法承载的语法，请保持源码模式后另存" };
+            // 源码含富文本不支持的结构时，仍允许按源码文本保存；不伪造可编辑的富文本模型。
+            return saveMarkdownDocument(source, source, "text", override);
           }
           return saveMarkdownDocument(source, parsed.html, "html", override);
         }
@@ -1849,10 +1879,18 @@ export function Editor() {
     conflictResolveRef.current?.(false);
   }, []);
 
-  const exportCurrent = async (format: "pdf" | "docx" | "md") => {
+  const exportCurrent = async (format: "pdf" | "docx" | "html" | "md" | "txt") => {
     const saved = await saveCurrent();
     if (!saved.ok) return { ok: false, message: saved.message ?? "请先完成保存后再导出" };
     if (!openPath) return { ok: false, message: "没有可导出的文档" };
+    if (format === "pdf") {
+      try {
+        window.print();
+        return { ok: true, message: "已打开系统打印，请选择「存储为 PDF」" };
+      } catch (error) {
+        return { ok: false, message: (error as { message?: string })?.message ?? "无法打开系统打印" };
+      }
+    }
     try {
       const destination = await exportDoc(openPath, format);
       return { ok: true, message: `已导出：${destination}` };
@@ -2431,6 +2469,19 @@ export function Editor() {
     void imageIngressRef.current([{ kind: "path", sourcePath: relPath }], anchor);
   };
 
+  const insertWorkspaceImageAsSrc = (relPath: string) => {
+    const activeEditor = editorInstanceRef.current;
+    if (!activeEditor) return;
+    if (!/\.(png|jpe?g)$/i.test(relPath)) {
+      setImageDropError("仅支持插入 PNG、JPG 或 JPEG 图片");
+      return;
+    }
+    activeEditor.chain().focus().setImage({
+      src: relPath,
+      alt: relPath.split("/").pop() ?? "",
+    }).run();
+  };
+
   const insertLocalImageFile = (file: File) => {
     const activeEditor = editorInstanceRef.current;
     if (!activeEditor) return;
@@ -2497,12 +2548,21 @@ export function Editor() {
         viewPrefs={editFormat === "html" && paperPrefs ? paperPrefs : undefined}
         onUpdateViewPrefs={(patch) => openPath && edViewPrefsStore.patchPrefs(openPath, patch)}
         localImageDropOnly={editFormat === "html"}
-        workspaceImages={editFormat === "html" ? workspaceImages : undefined}
-        onInsertWorkspaceImage={editFormat === "html" ? insertWorkspaceImageByPath : undefined}
+        workspaceImages={editFormat === "text" ? undefined : workspaceImages}
+        onInsertWorkspaceImage={
+          editFormat === "html"
+            ? insertWorkspaceImageByPath
+            : editFormat === "html_file" || editFormat === "markdown"
+              ? insertWorkspaceImageAsSrc
+              : undefined
+        }
         onPickLocalImageFile={editFormat === "html" ? insertLocalImageFile : undefined}
         editFormat={editFormat}
+        tabState={tabState}
         sourceView={sourceView}
-        onToggleSourceView={openPath ? () => edStore.setSourceView(openPath, !sourceView) : undefined}
+        onToggleSourceView={openPath ? toggleSourceView : undefined}
+        contentWidth={contentWidth}
+        onContentWidthChange={editFormat === "html" ? undefined : (width) => openPath && edViewPrefsStore.setContentWidth(openPath, width)}
         sourceText={sourceView ? sourceViewText : undefined}
         onSourceTextChange={(text) => {
           setSourceViewText(text);
@@ -2553,6 +2613,7 @@ export function Editor() {
         style={
           {
             "--ed-zoom": String(zoom),
+            "--ed-content-width": contentWidth === "full" ? "none" : `${contentWidth}px`,
             ...(editFormat === "html" && effectivePageColor ? { "--ed-page-bg": effectivePageColor } : {}),
           } as CSSProperties
         }
@@ -2588,16 +2649,23 @@ export function Editor() {
             </div>
           </div>
         ) : sourceView && editFormat === "markdown" ? (
-          <textarea
-            className="editor-source-view"
+          <>
+            {sourceError && (
+              <div className="editor-source-error" role="alert">
+                {sourceError}
+              </div>
+            )}
+            <textarea
+              className="editor-source-view"
             value={sourceViewText}
             onChange={(e) => {
               setSourceViewText(e.target.value);
               sourceViewTextRef.current = e.target.value;
             }}
             spellCheck={false}
-            aria-label="Markdown 源码编辑区"
-          />
+              aria-label="Markdown 源码编辑区"
+            />
+          </>
         ) : (
           <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
         )}
@@ -2628,6 +2696,14 @@ export function Editor() {
         tabState={tabState}
         converting={converting}
         styleNotices={styleNotices}
+        zoom={zoom}
+        onZoomIn={() => setZoom(stepZoom(zoom, ZOOM.step))}
+        onZoomOut={() => setZoom(stepZoom(zoom, -ZOOM.step))}
+        onZoomReset={() => setZoom(ZOOM.default)}
+        onZoomChange={(value) => setZoom(value)}
+        editFormat={editFormat}
+        sourceView={sourceView}
+        onSave={() => { void saveCurrent(); }}
       />
       <InlineAssistPopover onGenerate={generateInline} onApply={applyInline} onDismiss={dismissAssist} />
       <AutocompleteOverlay

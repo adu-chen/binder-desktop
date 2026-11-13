@@ -60,14 +60,23 @@ function markdownManager(): MarkdownManager {
   return manager;
 }
 
+function markdownProseOnly(markdown: string): string {
+  // 代码围栏/行内代码中的 HTML、注释、冒号块是示例文本，不是文档级 Markdown 结构。
+  return markdown
+    .replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, "")
+    .replace(/^~~~[^\n]*\n[\s\S]*?^~~~[ \t]*$/gm, "")
+    .replace(/`[^`\n]*`/g, "");
+}
+
 export function inspectMarkdownSource(markdown: string): MarkdownSupportReason[] {
   const reasons = new Set<MarkdownSupportReason>();
+  const prose = markdownProseOnly(markdown);
   // Front matter 已支持：提取后只读保留，不拒绝
-  if (/<!--[\s\S]*?-->/.test(markdown)) reasons.add("comment");
-  if (/^\[\^[^\]]+\]:|\[\^[^\]]+\]/m.test(markdown)) reasons.add("footnote");
+  if (/<!--[\s\S]*?-->/.test(prose)) reasons.add("comment");
+  if (/^\[\^[^\]]+\]:|\[\^[^\]]+\]/m.test(prose)) reasons.add("footnote");
   // 数学公式已支持：`$$` 块公式和 `$` 行内公式作为文本保留，不拒绝
-  if (/^\s*:::/m.test(markdown)) reasons.add("admonition");
-  if (/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?>/.test(markdown)) reasons.add("embedded_html");
+  if (/^\s*:::/m.test(prose)) reasons.add("admonition");
+  if (/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?>/.test(prose)) reasons.add("embedded_html");
   return [...reasons];
 }
 

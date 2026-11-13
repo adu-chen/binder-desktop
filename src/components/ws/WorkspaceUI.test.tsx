@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { REFERENCE_MIME } from "../../services/referencePayload";
 import { workspaceShell } from "../../store/workspaceShell";
 import { wsStore, type DocRefView } from "../../store/wsStore";
@@ -657,6 +657,10 @@ describe("FileTree 原生 DOCX 直达 EditDraft 编辑入口", () => {
     const firstView = renderFileTree([{ relPath: "native.docx", docType: "docx", isDir: false, isBDocx: false }]);
     const firstEditBtn = firstView.container.querySelector(".ftn-mode-edit") as HTMLElement;
     expect(firstEditBtn.getAttribute("title")).toBe("创建编辑草稿");
+    // 右键菜单也覆盖同一草稿入口（ED-X-D-01 §13：文件树 + 标签页 + 预览三处）
+    fireEvent.contextMenu(firstView.container.querySelector(".ftn-file") as HTMLElement);
+    expect(screen.getByRole("menuitem", { name: "创建编辑草稿" })).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.click(firstEditBtn);
     await act(async () => {});
 

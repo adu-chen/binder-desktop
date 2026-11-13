@@ -38,6 +38,7 @@ import { listLocalFonts } from "../../services/fontService";
 
 import { EditorStatusBar } from "./EditorStatusBar";
 import { EditorToolbar } from "./EditorToolbar";
+import { exportTargetsForPath } from "./exportTargets";
 import {
   activeImageSnapshot,
   deleteActiveImage,
@@ -47,6 +48,11 @@ import { ImageMoveControls } from "./ImageMoveControls";
 import { activeTableSnapshot, moveActiveTable } from "../../services/edTableOps";
 import { TableMoveControls } from "./TableMoveControls";
 import { triggerActiveSave } from "../../services/edLocate";
+
+/** 新功能区默认收起；测试按分组名称展开。 */
+function openRibbonTab(name: "开始" | "插入" | "页面" | "审阅" | "视图") {
+  fireEvent.click(screen.getByRole("tab", { name }));
+}
 
 // Migrated intact from src/components/ed/EditorStatusBar.test.tsx
 {
@@ -75,6 +81,12 @@ describe("EditorStatusBar · DOCX 样式风险告知", () => {
   it("无风险时不显示样式提示", () => {
     render(<EditorStatusBar editor={editor} tabState="saved" converting={false} />);
     expect(screen.queryByText(/样式提示：/)).toBeNull();
+    // DOCX 显示真实分页位；TXT 改用行数，不显示假页码
+    expect(screen.getByText("第 1/1 页")).toBeTruthy();
+    cleanup();
+    render(<EditorStatusBar editor={editor} tabState="saved" converting={false} editFormat="text" />);
+    expect(screen.getByText(/行 1/)).toBeTruthy();
+    expect(screen.queryByText("第 1/1 页")).toBeNull();
   });
 });
 }
@@ -108,6 +120,7 @@ describe("EditorToolbar · 格式工具集", () => {
       off: vi.fn(),
     } as unknown as Editor;
     render(<EditorToolbar editor={editor} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="html" />);
+    openRibbonTab("开始");
     await waitFor(() => expect(listLocalFonts).toHaveBeenCalledOnce());
     const select = screen.getByLabelText("字体") as HTMLSelectElement;
     const options = Array.from(select.options).map((o) => o.value);
@@ -133,6 +146,7 @@ describe("EditorToolbar · 格式工具集", () => {
       off: vi.fn(),
     } as unknown as Editor;
     render(<EditorToolbar editor={quotedEditor} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="html" />);
+    openRibbonTab("开始");
     await waitFor(() => expect((screen.getByLabelText("字体") as HTMLSelectElement).value).toBe("Times New Roman"));
   });
   // covers: BR-ED-STATE-003
@@ -174,17 +188,28 @@ describe("EditorToolbar · 格式工具集", () => {
         onZoomOut={vi.fn()}
         onZoomReset={vi.fn()}
         editFormat="text"
+        contentWidth={720}
+        onContentWidthChange={vi.fn()}
         onJumpToLine={jumpToLine}
         exportTargets={["docx"]}
         onExport={exportDocument}
       />,
     );
+    expect(exportTargetsForPath("note.docx")).toEqual(["html", "md", "txt", "pdf"]);
+    expect(exportTargetsForPath("note.html")).toEqual(["docx", "md", "txt", "pdf"]);
+    expect(exportTargetsForPath("note.md")).toEqual(["docx", "html", "txt", "pdf"]);
+    expect(exportTargetsForPath("note.txt")).toEqual(["docx", "html", "md", "pdf"]);
     expect(screen.getByLabelText("编辑器工具")).toBeTruthy();
+    // 源码/TXT 的稀疏审阅工具默认隐藏，显式展开后才出现第二条功能带
+    expect(screen.queryByLabelText("文档工具")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "工具" }));
     expect(screen.getByLabelText("文档工具")).toBeTruthy();
+    expect(screen.getByTitle("标准阅读宽度（720px）")).toBeTruthy();
     expect(screen.queryByText(/仅提供段落级结构工具/)).toBeNull();
-    expect(screen.getByTitle("引用")).toBeTruthy();
-    expect(screen.getByTitle("代码块")).toBeTruthy();
-    expect(screen.getByTitle("插入分隔线")).toBeTruthy();
+    // TXT 不再显示无法持久化的段落结构入口（ED-X-D-01 §6/§13）
+    expect(screen.queryByTitle("引用")).toBeNull();
+    expect(screen.queryByTitle("代码块")).toBeNull();
+    expect(screen.queryByTitle("插入分隔线")).toBeNull();
     expect(screen.queryByTitle("无序列表")).toBeNull();
     expect(screen.queryByTitle("加粗 ⌘B")).toBeNull();
     expect(screen.queryByLabelText("插入内容")).toBeNull();
@@ -226,6 +251,7 @@ describe("EditorToolbar · 格式工具集", () => {
       off: vi.fn(),
     } as unknown as Editor;
     render(<EditorToolbar editor={searchableEditor} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="text" />);
+    fireEvent.click(screen.getByRole("button", { name: "工具" }));
     fireEvent.change(screen.getByLabelText("查找内容"), { target: { value: "alpha" } });
     fireEvent.change(screen.getByLabelText("替换内容"), { target: { value: "beta" } });
     fireEvent.click(screen.getByTitle("替换全部匹配"));
@@ -265,6 +291,7 @@ describe("EditorToolbar · 格式工具集", () => {
         onZoomReset={vi.fn()}
       />,
     );
+    openRibbonTab("开始");
 
     expect(screen.queryByTitle("切换为行内嵌入")).toBeNull();
     expect(screen.queryByTitle("切换为独占块")).toBeNull();
@@ -282,6 +309,20 @@ describe("EditorToolbar · 格式工具集", () => {
     expect(screen.getByTitle("插入分隔线")).toBeTruthy();
     expect(screen.getByTitle("降低列表层级")).toBeTruthy();
     expect(screen.getByTitle("提高列表层级")).toBeTruthy();
+
+    // Markdown 只保留可持久化子集：字体/字号/颜色/高亮/上下标/格式刷不出现
+    cleanup();
+    render(<EditorToolbar editor={editor} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="markdown" />);
+    openRibbonTab("开始");
+    expect(screen.getByTitle("加粗 ⌘B")).toBeTruthy();
+    expect(screen.getByTitle("删除线")).toBeTruthy();
+    expect(screen.queryByLabelText("字体")).toBeNull();
+    expect(screen.queryByLabelText("字号")).toBeNull();
+    expect(screen.queryByTitle("字体颜色")).toBeNull();
+    expect(screen.queryByTitle("突出显示 / 背景色")).toBeNull();
+    expect(screen.queryByTitle("上标")).toBeNull();
+    expect(screen.queryByTitle("下标")).toBeNull();
+    expect(screen.queryByTitle("格式刷")).toBeNull();
   });
 
   it("BDocx 禁止远程 URL 插图并提示使用受控本地拖入", () => {
@@ -312,6 +353,7 @@ describe("EditorToolbar · 格式工具集", () => {
         localImageDropOnly
       />,
     );
+    openRibbonTab("插入");
 
     expect((screen.getByRole("button", {
       name: "请将本地 PNG/JPEG 图片拖入文档",
@@ -332,6 +374,7 @@ describe("EditorToolbar · 格式工具集", () => {
     } as unknown as Editor;
 
     render(<EditorToolbar editor={editor} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="text" />);
+    fireEvent.click(screen.getByRole("button", { name: "工具" }));
 
     const findMenu = () => {
       const summary = screen.getAllByLabelText("查找和替换").find((element) => element.tagName === "SUMMARY");
@@ -412,6 +455,8 @@ describe("EditorToolbar · 格式工具集", () => {
       />,
     );
 
+    openRibbonTab("开始");
+
     // 快速样式切换为文档标题 (Title)
     fireEvent.change(screen.getByLabelText("块类型"), { target: { value: "title" } });
     expect(setParagraph).toHaveBeenCalled();
@@ -434,11 +479,13 @@ describe("EditorToolbar · 格式工具集", () => {
     fireEvent.click(screen.getByTitle("首行缩进 2字符"));
     expect(updateAttributes).toHaveBeenCalledWith("paragraph", { textIndent: "2em" });
 
-    // 插入分页符
+    // 插入分页符（插入分组）
+    openRibbonTab("插入");
     fireEvent.click(screen.getByTitle("插入分页符"));
     expect(insertContent).toHaveBeenCalled();
 
-    // 页面视图偏好：切换页边距预设、双栏与四栏
+    // 页面设置（页面分组）
+    openRibbonTab("页面");
     fireEvent.change(screen.getByLabelText("页边距"), { target: { value: "narrow" } });
     expect(onViewPrefsChange).toHaveBeenCalledWith({ marginPreset: "narrow" });
     fireEvent.change(screen.getByLabelText("分栏"), { target: { value: "2" } });
@@ -447,6 +494,7 @@ describe("EditorToolbar · 格式工具集", () => {
     expect(onViewPrefsChange).toHaveBeenCalledWith({ columns: 4 });
 
     // 标题切换清除残留 docxStyleId/docxStyleRole
+    openRibbonTab("开始");
     fireEvent.change(screen.getByLabelText("块类型"), { target: { value: "h2" } });
     expect(updateAttributes).toHaveBeenCalledWith(
       "heading",
@@ -542,13 +590,16 @@ describe("EditorToolbar · 格式工具集", () => {
       />,
     );
 
+    openRibbonTab("开始");
+
     // 常用字体清单移除“等线 Light”，保留“等线”
     const fontSelect = screen.getByLabelText("字体") as HTMLSelectElement;
     const fontValues = Array.from(fontSelect.options).map((opt) => opt.value);
     expect(fontValues).toContain("等线");
     expect(fontValues).not.toContain("等线 Light");
 
-    // 封面页 / 边框底纹框 / 生成目录 / LaTeX 公式插入
+    // 插入分组：封面页 / 边框底纹框 / 生成目录 / LaTeX 公式插入
+    openRibbonTab("插入");
     fireEvent.click(screen.getByTitle("插入封面"));
     expect(insertCoverPage).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByTitle("插入边框底纹框"));
@@ -578,6 +629,7 @@ describe("EditorToolbar · 格式工具集", () => {
     expect(onPickLocalImageFile).toHaveBeenCalledWith(imgFile);
 
     // 页面设置（写入文档）触发 onUpdatePageSetup
+    openRibbonTab("页面");
     fireEvent.change(screen.getByLabelText("纸张"), { target: { value: "Letter" } });
     expect(onUpdatePageSetup).toHaveBeenCalledWith({ paperSize: "Letter" });
     fireEvent.change(screen.getByLabelText("页眉文本"), { target: { value: "机密报告" } });
@@ -591,6 +643,7 @@ describe("EditorToolbar · 格式工具集", () => {
     // 视图辅助（仅本地）绝不误写 PageSetup
     onUpdatePageSetup.mockClear();
     onUpdateViewPrefs.mockClear();
+    openRibbonTab("视图");
     expect(screen.getByRole("group", { name: "视图辅助（仅本地）" })).toBeTruthy();
     fireEvent.click(screen.getByTitle("显示水平标尺"));
     fireEvent.click(screen.getByTitle("显示文档网格线"));
@@ -600,6 +653,7 @@ describe("EditorToolbar · 格式工具集", () => {
     expect(onUpdatePageSetup).not.toHaveBeenCalled();
 
     // 超链接内联输入表单（不调用 window.prompt）
+    openRibbonTab("插入");
     const promptSpy = vi.spyOn(window, "prompt");
     fireEvent.click(screen.getByTitle("超链接"));
     const linkInput = screen.getByLabelText("链接 URL 输入") as HTMLInputElement;
@@ -622,7 +676,29 @@ describe("EditorToolbar · 格式工具集", () => {
       },
     } as unknown as Editor;
     render(<EditorToolbar editor={editorWithCover} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="html" />);
+    openRibbonTab("插入");
     expect((screen.getByTitle("文档已含封面页") as HTMLButtonElement).disabled).toBe(true);
+
+    // HTML 文件：没有页面标签，不显示分页符/封面/目录；保留日期
+    cleanup();
+    const htmlExport = vi.fn(() => Promise.resolve({ ok: true, message: "已导出" }));
+    const onContentWidthChange = vi.fn();
+    render(<EditorToolbar editor={editor} zoom={1} onZoomIn={vi.fn()} onZoomOut={vi.fn()} onZoomReset={vi.fn()} editFormat="html_file" contentWidth={720} onContentWidthChange={onContentWidthChange} exportTargets={["docx", "md", "txt", "pdf"]} onExport={htmlExport} />);
+    expect(screen.queryByRole("tab", { name: "页面" })).toBeNull();
+    openRibbonTab("视图");
+    expect(screen.getByTitle("标准阅读宽度（720px）")).toBeTruthy();
+    fireEvent.click(screen.getByTitle("宽阅读宽度（880px）"));
+    expect(onContentWidthChange).toHaveBeenCalledWith(880);
+    fireEvent.click(screen.getByTitle("导出文档"));
+    expect(screen.getByTitle("导出为 DOCX")).toBeTruthy();
+    expect(screen.getByTitle("导出为 MD")).toBeTruthy();
+    expect(screen.getByTitle("导出为 TXT")).toBeTruthy();
+    expect(screen.getByTitle("输出 PDF（系统打印）")).toBeTruthy();
+    openRibbonTab("插入");
+    expect(screen.queryByTitle("插入分页符")).toBeNull();
+    expect(screen.queryByTitle("插入封面")).toBeNull();
+    expect(screen.queryByTitle("插入目录")).toBeNull();
+    expect(screen.getByTitle("插入当前日期")).toBeTruthy();
   });
 
   it("格式刷在标题块上捕获并一次性复制 marginLeft / backgroundColor / borderBottom / textAlign", () => {
@@ -655,6 +731,7 @@ describe("EditorToolbar · 格式工具集", () => {
     );
 
     try {
+      openRibbonTab("开始");
       const brushBtn = screen.getByTitle("格式刷");
       fireEvent.click(brushBtn);
       expect(brushBtn.className).toContain("active");

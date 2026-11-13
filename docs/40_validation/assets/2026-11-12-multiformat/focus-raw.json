@@ -1,0 +1,57 @@
+{
+  "startedAt": "2026-11-13T03:14:02.090Z",
+  "steps": [
+    {
+      "markdown": {
+        "opened": true,
+        "active": "验证文档.md",
+        "viewTabFound": true,
+        "activeTab": "视图",
+        "ribbonText": "标尺\n网格线\n标记\n深色纸张\n源码",
+        "controls": [
+          "显示水平标尺",
+          "显示文档网格线",
+          "显示段落标记 ¶",
+          "深色纸张模式",
+          "切换到 Markdown 源码视图",
+          "固定工具栏"
+        ],
+        "sourceButton": "切换到 Markdown 源码视图",
+        "source": {
+          "modeNote": "Markdown 源码模式",
+          "textarea": true,
+          "tabs": []
+        },
+        "returned": true
+      }
+    },
+    {
+      "text": {
+        "opened": true,
+        "active": "验证文档.txt",
+        "controls": [
+          "查找和替换",
+          "跳转行号",
+          "文档字数统计"
+        ],
+        "ribbonText": "",
+        "openedMenus": [
+          {
+            "label": "查找和替换",
+            "open": true
+          },
+          {
+            "label": "跳转行号",
+            "open": true
+          },
+          {
+            "label": "文档字数统计",
+            "open": true
+          }
+        ]
+      }
+    }
+  ],
+  "errors": [],
+  "checkpoint": "done"
+}

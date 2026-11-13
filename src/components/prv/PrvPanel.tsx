@@ -1,19 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { tabsStore } from "../../store/tabsStore";
-import { previewDoc, mediaSrc, exportDoc, openExternal } from "../../services/prvService";
+import { previewDoc, mediaSrc, openExternal } from "../../services/prvService";
 import { TablePreview } from "./TablePreview";
 import { isTableFile } from "../../services/tableData";
 import { PptxPreview } from "./PptxPreview";
 import { isPptxFile } from "./pptxEngineBridge";
 import { DocxPreview } from "./DocxPreview";
 import { isDocxPreviewFile } from "./docxEngineBridge";
-import { createDocxDraft } from "../../services/docService";
-import { openDocument } from "../../services/edService";
-import { loadDocs } from "../../services/wsService";
-import { edStore } from "../../store/edStore";
-import { wsStore } from "../../store/wsStore";
 import { PrvToolbar } from "./PrvToolbar";
 import { invalidateDocxPreviewCache } from "./docxEngineBridge";
+import { openNativeDocxDraft } from "../../services/edDraft";
 import { ZOOM, stepZoom, clampZoom } from "../ed/zoom";
 
 /**
@@ -61,7 +56,6 @@ export function PrvPanel({ path }: { path: string }) {
   const [errMsg, setErrMsg] = useState("");
   const [zoom, setZoom] = useState<number>(ZOOM.default);
   const [docReloadKey, setDocReloadKey] = useState(0);
-  const frameRef = useRef<HTMLIFrameElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
@@ -99,24 +93,11 @@ export function PrvPanel({ path }: { path: string }) {
     };
   }, [mode]);
 
-  const print = () => {
-    if (mode === "pdf") frameRef.current?.contentWindow?.print();
-    else if (mode === "table" || mode === "pptx" || mode === "docx") window.print();
-  };
-
   // docx 成熟流程（Q7）：原生 docx 预览 →「创建编辑草稿 / 打开编辑草稿」→ doc.create_draft(overwrite=false)
   // 若草稿已存在则返回 alreadyExisted=true 直接打开，绝不静默覆盖既有草稿；若草稿尚未打开会话则载入。
   const enterEdit = async () => {
     try {
-      const { relPath: draftPath, alreadyExisted } = await createDocxDraft(path);
-      if (!alreadyExisted || !wsStore.getSnapshot().docs.some((d) => d.relPath === draftPath)) {
-        await loadDocs();
-      }
-      const hasSession = Boolean(edStore.getSnapshot().sessions[draftPath]);
-      tabsStore.openDoc(draftPath); // 切到编辑 tab（Workbench 渲染 Editor）
-      if (!hasSession) {
-        await openDocument(draftPath); // 经 doc.open_for_edit 载入编辑器（docx→HTML 保留样式子集）
-      }
+      await openNativeDocxDraft(path);
     } catch (e) {
       const err = e as { code?: string; message?: string };
       setErrMsg(err?.message ? `[${err.code ?? "?"}] ${err.message}` : String(e));
@@ -136,17 +117,6 @@ export function PrvPanel({ path }: { path: string }) {
     window.addEventListener("binder:doc-saved", onSaved);
     return () => window.removeEventListener("binder:doc-saved", onSaved);
   }, [mode, path]);
-
-  // 导出复用 prv.export（落 workspace 内，X-FORBID-004）；失败回错误不静默降级。
-  const exportCurrent = async (format: "pdf" | "docx" | "md") => {
-    try {
-      const destination = await exportDoc(path, format);
-      return { ok: true as const, message: `已导出：${destination}` };
-    } catch (e) {
-      const err = e as { code?: string; message?: string };
-      return { ok: false as const, message: err?.message ?? "导出失败" };
-    }
-  };
 
   // 本地打开：系统默认应用打开 workspace 内文件（只读查看，X-FORBID-004 守界）
   const openLocal = async () => {
@@ -197,12 +167,9 @@ export function PrvPanel({ path }: { path: string }) {
       <PrvToolbar
         mode={mode}
         path={path}
-        status={status}
         zoom={zoom}
         onZoomChange={setZoom}
         onEnterEdit={() => void enterEdit()}
-        onExport={exportCurrent}
-        onPrint={print}
         onOpenExternal={() => void openLocal()}
       />
       <div
@@ -230,7 +197,7 @@ export function PrvPanel({ path }: { path: string }) {
           </p>
         )}
         {status === "ready" && url && mode === "pdf" && (
-          <iframe ref={frameRef} className="prv-frame" src={url} title="文档预览" />
+          <iframe className="prv-frame" src={url} title="文档预览" />
         )}
         {status === "ready" && url && mode === "video" && (
           <video className="prv-media" src={url} controls />

@@ -378,7 +378,17 @@ describe("TabStrip · 标签右键（CTX-MENU-01）", () => {
     // 菜单打开但激活标签未变
     expect(tabsStore.getSnapshot().activeTabId).toBe(activeBefore);
     expect(screen.getByRole("menuitem", { name: "关闭标签" })).toBeTruthy();
+
+    // 原生 DOCX 预览标签额外提供编辑草稿入口（ED-X-D-01 §13）
+    tabsStore.reset();
+    tabsStore.openPreview("docs/native.docx");
+    const previewView = render(<TabStrip />);
+    const previewTab = previewView.container.querySelector("[data-tab-id]") as HTMLElement;
+    fireEvent.contextMenu(previewTab);
+    expect(screen.getByRole("menuitem", { name: "创建编辑草稿" })).toBeTruthy();
+    previewView.unmount();
   });
+
 });
 
 describe("ContextMenu 统一右键菜单（CTX-MENU-01）", () => {

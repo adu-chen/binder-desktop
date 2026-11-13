@@ -51,7 +51,6 @@ export type { PageBreak, PageBreakKind, PageBreakPlan } from "../../../documentL
 export const PAGE_GEOMETRY: PageGeometry = getPageGeometry("A4", "portrait");
 
 /** 连续内容输入静默期：期间保持旧 break plan，避免慢速输入逐字触发真实分页。 */
-export const PAGINATION_INPUT_SETTLE_MS = 450;
 
 /** 分页测量相等判定使用的亚像素容差；布局值本身不再逐页取整。 */
 export const PAGINATION_PLAN_EPSILON = 0.5;
@@ -209,7 +208,7 @@ export function shouldMeasurePagination(input: {
   return (!input.wasEnabled && input.enabled) || input.docChanged || input.geometryChanged || input.layoutReset === true;
 }
 
-/** 内容编辑等待静默窗口；首次启用、载入重置和纸张几何变化立即结算。 */
+/** 在下一次可用的测量帧结算布局失效。 */
 export function paginationMeasureDelay(input: {
   wasEnabled: boolean;
   enabled: boolean;
@@ -218,8 +217,7 @@ export function paginationMeasureDelay(input: {
   layoutReset?: boolean;
 }): number | null {
   if (!shouldMeasurePagination(input)) return null;
-  const immediate = !input.wasEnabled || input.geometryChanged || input.layoutReset === true;
-  return immediate ? 0 : PAGINATION_INPUT_SETTLE_MS;
+  return 0;
 }
 
 /** 纸张几何是视图状态；相同值不得重置分页方案。 */
@@ -240,7 +238,7 @@ interface PaginationState {
   measuringNaturalLines: boolean;
   /** 外部输入使布局失效时递增；plan 提交本身不能递增。 */
   measureRevision: number;
-  /** 本轮失效应等待的静默期；内容输入为 450ms，首次/几何等布局输入为 0。 */
+  /** 本轮布局测量的调度延迟。 */
   measureDelay: number;
   settledRevision?: number;
 }
@@ -323,15 +321,9 @@ function renderGap(pageNumber: number, pageBreak: PageBreak, pages?: PageFrame[]
   gap.appendChild(filler);
   const gutter = document.createElement(childTag);
   gutter.className = "rm-page-gap-gutter";
-  const num = document.createElement("span");
-  num.className = "rm-page-gap-num";
-  num.textContent = String(pageNumber);
-  gutter.appendChild(num);
   gap.appendChild(gutter);
   const before=pages?.[pageNumber-2], after=pages?.[pageNumber-1];
   if(before && after) {gutter.style.marginTop=`${before.bottom}px`;gutter.style.marginBottom=`${after.top}px`;}
-  if(before) {const footer=pageStrip(before,"footer",pages?.length); footer.style.bottom=`${before.footerDistance-before.bottom}px`; filler.appendChild(footer);}
-  if(after) {const header=pageStrip(after,"header",pages?.length); header.style.top=`calc(var(--rm-page-gap) + ${after.headerDistance}px)`; gutter.appendChild(header);}
   return gap;
 }
 
@@ -413,7 +405,6 @@ function buildDecorations(
     );
   });
   if(plan.pages?.length) {
-    const first=plan.pages[0],last=plan.pages[plan.pages.length-1];
     decos.push(Decoration.widget(0,()=>{
       const group=document.createElement("span");group.contentEditable="false";group.setAttribute("aria-hidden","true");
       let y=0;
@@ -422,13 +413,26 @@ function buildDecorations(
         Object.assign(paper.style,{top:`calc(${y}px + ${page.index} * var(--rm-page-gap))`,width:`${page.width}px`,height:`${page.height}px`});
         const text=page.header?.watermark??page.footer?.watermark;
         if(text) {const watermark=document.createElement("span");watermark.className="rm-page-watermark";watermark.textContent=text;paper.appendChild(watermark);}
-        group.appendChild(paper); y+=page.height;
+        group.appendChild(paper);
+        for (const kind of ["header", "footer"] as const) {
+          if (!page[kind]) continue;
+          const strip = pageStrip(page, kind, plan.pages?.length);
+          const offset = kind === "header" ? page.headerDistance : page.height - page.footerDistance;
+          strip.style.top = `calc(${y + offset}px + ${page.index} * var(--rm-page-gap))`;
+          if (kind === "footer") strip.style.transform = "translateY(-100%)";
+          strip.style.zIndex = "1";
+          group.appendChild(strip);
+        }
+        y += page.height;
       }
       return group;
-    },{side:-1,key:JSON.stringify(["layout-paper-frames",plan.pages.map(p=>[p.width,p.height,p.header?.watermark,p.footer?.watermark])]),ignoreSelection:true}));
-    decos.push(Decoration.widget(0,()=>{const el=pageStrip(first,"header",plan.pages?.length);el.style.top=`${first.headerDistance}px`;return el;},{side:-1,key:JSON.stringify(["layout-first-header",plan.pages?.length,first.header,first.displayNumber,first.left,first.width,first.right,first.headerDistance]),ignoreSelection:true}));
-    decos.push(Decoration.widget(doc.content.size,()=>{const el=document.createElement("span");el.className="rm-last-footer-anchor";const strip=pageStrip(last,"footer",plan.pages?.length);strip.style.top=`calc(var(--rm-page-end-fill) + ${last.bottom-last.footerDistance}px)`;
-      el.style.display="block";el.style.marginTop="calc(-1 * var(--rm-page-end-compression,0px))";strip.style.transform="translateY(-100%)";el.appendChild(strip);return el;},{side:1,key:JSON.stringify(["layout-last-footer",plan.pages?.length,last.footer,last.displayNumber,last.left,last.width,last.right,last.footerDistance,last.bottom]),ignoreSelection:true}));
+    },{side:-1,key:JSON.stringify(["layout-paper-frames",plan.pages], (key, value) => key === "slice" ? undefined : value),ignoreSelection:true}));
+    decos.push(Decoration.widget(doc.content.size, () => {
+      const anchor = document.createElement("span");
+      anchor.className = "rm-last-footer-anchor";
+      anchor.style.marginTop = "calc(-1 * var(--rm-page-end-compression,0px))";
+      return anchor;
+    }, {side:1,key:"layout-end-compression",ignoreSelection:true}));
   }
   return DecorationSet.create(doc, decos);
 }
@@ -1294,7 +1298,7 @@ export const PaginationExtension = Extension.create({
               error,
               enabled,
               plan,
-              // 正常输入只映射现有 widget，维持 450ms 冻结；仅断点被删除/降级时按映射后计划收口。
+              // 输入事务先映射 widget，下一测量帧按当前正文结算。
               decorations: tr.docChanged && plan.breaks.length !== prev.plan.breaks.length
                 ? buildDecorations(newState.doc, plan, measuringNaturalLines)
                 : mappedDecorations,
@@ -1435,7 +1439,9 @@ export const PaginationExtension = Extension.create({
               }
             });
           };
-          const scheduleMeasure = (view: EditorView, delay: number) => {
+          const scheduleMeasure = (view: EditorView, delay: number, reusePending = false) => {
+            // A queued frame measures the latest editor state, including edits received since it was queued.
+            if (reusePending && (measureDebounce !== null || measureFrame !== null)) return;
             const epoch = run.begin();
             measureEpoch = epoch;
             clearScheduledMeasure();
@@ -1469,7 +1475,7 @@ export const PaginationExtension = Extension.create({
             measureEpoch += 1;
             clearScheduledMeasure();
           };
-          const onCompositionEnd = () => scheduleMeasure(initialView, PAGINATION_INPUT_SETTLE_MS);
+          const onCompositionEnd = () => scheduleMeasure(initialView, 0);
           const fontSet = typeof document !== "undefined" ? document.fonts : undefined;
           initialView.dom.addEventListener("load", onExternalLayoutChange, true);
           initialView.dom.addEventListener("error", onExternalLayoutChange, true);
@@ -1510,7 +1516,7 @@ export const PaginationExtension = Extension.create({
               }
               applyEndFill(view.dom as HTMLElement, st?.enabled ? (st.plan.lastFill || 0) : 0);
               if (st?.enabled && st.measureRevision !== previous?.measureRevision) {
-                scheduleMeasure(view, st.measureDelay);
+                scheduleMeasure(view, st.measureDelay, view.state.doc !== previousState.doc);
               }
             },
           };

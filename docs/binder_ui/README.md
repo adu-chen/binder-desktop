@@ -241,6 +241,9 @@ TimelineNode
 | `binder-showcase.jsx` | §02 Diff Card 8 状态 |
 | `binder-showcase-2.jsx` | §03 Tool · §04 Tab/Node · §05 Green Review · §06 浮层 |
 | `binder-showcase-3.jsx` | §07 链路 A~H · §08 空/加载/错误态 · §09 Tokens |
+| `toolbar-statusbar.html` | **单页原型**：5 个居中组名 + 可展开 WPS 分区带 + 图钉 + 状态栏 |
+| `toolbar-statusbar.css` | 单页原型的工具条 / 分区带 / 状态栏样式 |
+| `toolbar-statusbar.js` | 单页原型交互：组开合、图钉固定、状态弹层、保存 / 缩放 / 修订 |
 
 **阅读顺序建议**：先读本 README → `app-styles.css` 拿 token →
 `binder-app.jsx` 看主布局组合 → 按需深入各组件文件。
@@ -256,3 +259,26 @@ TimelineNode
 3. **TipTap 集成**：用 ProseMirror Decoration 实现 Green Review，确保装饰层不阻挡编辑、与右侧 Diff Card 双向同步
 4. 三种 AI 入口（⌘J / ⌘K / Chat Diff）的行为差异不能混淆，尤其 **⌘K 不产出 Diff**
 5. 异常链路（C/D/G/H）容易被忽略，但它们决定产品"可信赖"的体感，请完整实现
+
+
+---
+
+## 13. 单页原型：工具栏 / 状态栏
+
+只构建编辑器的两块区域：顶部工具条 + 底部状态栏；正文只保留纸张示意，不扩成完整编辑器。
+组内小标签和分区带底部组名行都取消；改成 WPS 同款紧凑分区带，原面板控件保留，部分以 toast 示意。
+分区带高度 74px；第一组的大按钮是「格式刷」，粘贴 / 剪切 / 复制收成小图标；字体颜色、突出显示点击打开 12 色盘。
+AI 不再单列一组：开始右侧保留 AI 总结 / 润色 / 排版 三个高频入口；审阅只保留 diff 动作。
+
+| 项 | 说明 |
+|----|------|
+| 文件 | [toolbar-statusbar.html](toolbar-statusbar.html) |
+| 结构 | 3 个顶层图标（保存 / 导出 / 打印）+ 5 个居中组名（开始 / 插入 / 页面 / 审阅 / 视图）+ WPS 式分区带；AI 入口在「开始」右侧 |
+| 默认态 | 5 个组全部关闭；点击组名展开分区带，一次只开一个；再次点击当前组 / Esc / 点击外部关闭。分区带右上角图钉可固定，默认不固定 |
+| 状态栏 | 保存态、页码、字数、光标、格式、消息、待裁决、修订、文档模式、AI、缩放滑杆、更多状态 |
+| 图标 | 统一 24×24 viewBox / 1.7px stroke SVG；小工具 24×24 按钮 + 16px 图标；重要动作 56×56 大按钮 + 22px 图标和文字 |
+| 交互 | 组切换、分区带控件、图钉固定、颜色盘、状态弹层、导出菜单、保存态、缩放滑杆/按钮、修订开关、浅/深主题 |
+| 深链 | `?group=start`、`?group=start&pin=1`、`?group=start&color=font`、`?pop=words`、`?menu=export`、`?theme=dark`（用于评审截图） |
+
+打开方式：直接双击 `toolbar-statusbar.html`；或在 `docs/binder_ui/` 下起一个静态服务器
+（例如 `python3 -m http.server 8080`）后访问 `/toolbar-statusbar.html`。
