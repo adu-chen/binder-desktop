@@ -285,8 +285,8 @@
         "SYS",
         "PRV"
       ],
-      "baseline_frontend_test_files": 11,
-      "target_frontend_test_files": 11,
+      "baseline_frontend_test_files": 12,
+      "target_frontend_test_files": 12,
       "requires_rust_on_related": true
     },
     {

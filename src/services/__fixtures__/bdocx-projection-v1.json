@@ -1,0 +1,167 @@
+{
+  "note": "BDocx 结构化投影契约样例（BDOCX-STRUCTURED-EDIT-PROTOCOL-01 S2）。html 与 projection 成对维护：Rust 测试断言真实投影等于 projection，TS 测试断言 html 装载与 projection 装载得到同一编辑器文档。",
+  "schemaVersion": 1,
+  "html": "<h1 data-docx-index=\"0\" data-docx-style-id=\"Heading1\" data-docx-style-role=\"heading\" style=\"text-align: center; margin-top: 12pt\">季度总结</h1><p data-docx-index=\"1\" style=\"margin-left: 24pt; text-indent: 12pt\">正文<strong>加粗</strong><em>斜体</em><span style=\"color: #FF0000\">红字</span><a href=\"https://example.com\">链接</a></p><ul><li data-docx-index=\"2\"><p data-docx-index=\"2\">要点一</p></li></ul><ol><li data-docx-index=\"3\"><p data-docx-index=\"3\">步骤一</p></li></ol><table data-docx-index=\"4\"><colgroup><col style=\"width: 120px\"><col style=\"width: 80px\"></colgroup><tbody><tr><th data-binder-cell-shading=\"#FFE699\" style=\"background-color: #FFE699\"><p>表头</p></th><td><p>单元格</p></td></tr></tbody></table><p data-docx-index=\"5\"><img src=\"media/a.png\" alt=\"图\" style=\"width: 144px\"></p>",
+  "projection": {
+    "blockCount": 6,
+    "blocks": [
+      {
+        "docxIndex": 0,
+        "headingLevel": 1,
+        "kind": "heading",
+        "protected": false,
+        "runs": [
+          {
+            "kind": "text",
+            "text": "季度总结"
+          }
+        ],
+        "style": {
+          "docxStyleId": "Heading1",
+          "docxStyleRole": "heading",
+          "marginTop": "12pt",
+          "textAlign": "center"
+        }
+      },
+      {
+        "docxIndex": 1,
+        "kind": "paragraph",
+        "protected": false,
+        "runs": [
+          {
+            "kind": "text",
+            "text": "正文"
+          },
+          {
+            "kind": "text",
+            "marks": {
+              "bold": true
+            },
+            "text": "加粗"
+          },
+          {
+            "kind": "text",
+            "marks": {
+              "italic": true
+            },
+            "text": "斜体"
+          },
+          {
+            "kind": "text",
+            "marks": {
+              "color": "#FF0000"
+            },
+            "text": "红字"
+          },
+          {
+            "kind": "text",
+            "marks": {
+              "link": "https://example.com"
+            },
+            "text": "链接"
+          }
+        ],
+        "style": {
+          "marginLeft": "24pt",
+          "textIndent": "12pt"
+        }
+      },
+      {
+        "docxIndex": 2,
+        "kind": "listItem",
+        "list": {
+          "kind": "bullet",
+          "level": 0
+        },
+        "protected": false,
+        "runs": [
+          {
+            "kind": "text",
+            "text": "要点一"
+          }
+        ]
+      },
+      {
+        "docxIndex": 3,
+        "kind": "listItem",
+        "list": {
+          "kind": "ordered",
+          "level": 0
+        },
+        "protected": false,
+        "runs": [
+          {
+            "kind": "text",
+            "text": "步骤一"
+          }
+        ]
+      },
+      {
+        "docxIndex": 4,
+        "kind": "table",
+        "protected": false,
+        "table": {
+          "colWidthsPx": [
+            120,
+            80
+          ],
+          "rows": [
+            {
+              "cells": [
+                {
+                  "blocks": [
+                    {
+                      "kind": "paragraph",
+                      "protected": false,
+                      "runs": [
+                        {
+                          "kind": "text",
+                          "text": "表头"
+                        }
+                      ]
+                    }
+                  ],
+                  "colspan": 1,
+                  "isHeader": true,
+                  "rowspan": 1,
+                  "shading": "#FFE699"
+                },
+                {
+                  "blocks": [
+                    {
+                      "kind": "paragraph",
+                      "protected": false,
+                      "runs": [
+                        {
+                          "kind": "text",
+                          "text": "单元格"
+                        }
+                      ]
+                    }
+                  ],
+                  "colspan": 1,
+                  "isHeader": false,
+                  "rowspan": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "docxIndex": 5,
+        "kind": "paragraph",
+        "protected": false,
+        "runs": [
+          {
+            "alt": "图",
+            "kind": "image",
+            "src": "media/a.png",
+            "width": "144"
+          }
+        ]
+      }
+    ],
+    "schemaVersion": 1
+  }
+}

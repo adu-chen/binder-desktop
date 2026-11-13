@@ -20,7 +20,6 @@ use super::html::parse_html_to_top_blocks;
 use super::read_runs::format_half_pt_as_css_pt;
 use super::styles::ListKind;
 use super::toc::TocEntryItem;
-use super::units::format_emu_as_in;
 use serde::Serialize;
 
 /// 投影契约版本。字段只允许增量新增；改变既有字段语义必须升版。
@@ -437,6 +436,12 @@ fn project_style(paragraph: &NormalizedParagraph) -> ProjectedStyle {
     }
 }
 
+/// 与编辑器 `imageCssLengthToPx` 对齐：物理长度按 96dpi 归一为整数 px 字符串（编辑器 attr 无单位）。
+fn format_emu_as_px(emu: u64) -> String {
+    let px = ((emu as f64) / 914_400.0 * 96.0).round().max(1.0);
+    format!("{px}")
+}
+
 fn pt_from_twips(twips: u32) -> String {
     format!("{}pt", f64::from(twips) / 20.0)
 }
@@ -532,8 +537,8 @@ fn project_run(run: &NormalizedRun) -> ProjectedRun {
             display: None,
             src: Some(src.clone()),
             alt: Some(alt.clone()),
-            width: width_emu.map(format_emu_as_in),
-            height: height_emu.map(format_emu_as_in),
+            width: width_emu.map(format_emu_as_px),
+            height: height_emu.map(format_emu_as_px),
         },
     }
 }

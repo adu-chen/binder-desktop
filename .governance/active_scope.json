@@ -29,6 +29,7 @@
       "src/store/edViewPrefsStore.ts",
       "src/styles.css",
       "scripts/test_governance.test.mjs",
+      ".governance/test-governance.json",
       ".governance/issues/DOCX-NATIVE-ENGINE-01.md",
       ".governance/active_scope.json"
     ],
@@ -2454,6 +2455,10 @@
       "src-tauri/src/doc/native_docx/tests.rs",
       "src-tauri/src/doc/routes.rs",
       "src/services/docService.ts",
+      "src/services/edProjection.ts",
+      "src/services/edProjection.test.ts",
+      "src/services/__fixtures__/bdocx-projection-v1.json",
+      "scripts/test_governance.test.mjs",
       "docs/01_modules/DOC/A-DOC-I-P-01_文档转换接口协议.md",
       ".governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md",
       "docs/00_core/A-CORE-C-R-01_ADUS.md",

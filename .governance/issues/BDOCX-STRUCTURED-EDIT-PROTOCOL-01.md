@@ -144,6 +144,21 @@ ProjectedBlock {
    投影原样透传、不重造 id，因此「重开后沿用同一身份」仍未解决（方案第 ③ 步的身份连续性议题）。
    `docxIndex` 是稳定来源索引，投影与保存回流的锚点都以它为准。
 
+## S2：装载适配器与前后端共享契约样例
+
+人类授权原文：「提交，继续下一步」（承接 S1 已提交结果，进入方案第 ② 步的装载侧）。
+
+目标：证明「同一份文档，用 HTML 装载与用投影装载得到同一个编辑器文档」，这是把 HTML 从装载链上摘掉的判据。
+
+- 新增 `src/services/edProjection.ts`：`projectionToDocJSON(projection)`，把投影映射为 TipTap 文档 JSON
+  （段落/标题/引用/列表/表格/图片/公式/marks）。语义未知的块类型显式抛
+  `ProjectionUnsupportedBlockError`，不静默降级。
+- 新增共享契约样例 `src/services/__fixtures__/bdocx-projection-v1.json`：`{html, projection}` 成对，
+  Rust 测试断言真实投影与样例逐字段一致，TS 测试断言 HTML 装载与投影装载的 `editor.getJSON()` 一致。
+  两边共用同一份样例，避免各自维护标注。
+- 已知不纳入本片等价验收：`blockId`（列表项在 IR 中只承载内层 p 的 id）、`layoutSection`（来自 pageSetup，
+  不属于块投影）、封面/目录/受保护块（结构复杂，先 fail-closed）。
+
 ## Scope Lock
 
 ```yaml
@@ -155,6 +170,11 @@ allowed_files:
   - src-tauri/src/doc/native_docx/tests.rs
   - src-tauri/src/doc/routes.rs
   - src/services/docService.ts
+  - src/services/edProjection.ts
+  - src/services/edProjection.test.ts
+  - src/services/__fixtures__/bdocx-projection-v1.json
+  - scripts/test_governance.test.mjs
+  - .governance/test-governance.json
   - docs/01_modules/DOC/A-DOC-I-P-01_文档转换接口协议.md
   - .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
   - docs/00_core/A-CORE-C-R-01_ADUS.md
@@ -246,3 +266,38 @@ unresolved_items:
   - "内容指纹与 contentHash 未定义：跨端规范化规则与共享样例未落地前不发布哈希（方案第 ③ 步前提）。"
   - "blockId 由 block_backfill 每次打开重新生成，跨打开不稳定；身份延续规则仍待第 ③ 步解决。"
   - "TS 侧 projection→节点映射（装载适配器）与保存侧块级变更未实现，投影目前无消费者。"
+
+## S2 Task Runtime Report — 装载适配器与前后端共享样例
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+changed_files:
+  - src/services/edProjection.ts # 新增：投影 → TipTap 文档 JSON 适配器（未支持块显式失败）
+  - src/services/edProjection.test.ts # 新增：投影装载与 HTML 装载的等价验收
+  - src/services/__fixtures__/bdocx-projection-v1.json # 新增：前后端共享契约样例（html+projection）
+  - src-tauri/src/doc/native_docx/projection.rs # 图片宽高改为编辑器语义的 px 字符串
+  - src-tauri/src/doc/native_docx/tests.rs # 新增样例一致性测试，调整宽高断言
+  - scripts/test_governance.test.mjs # ED 前端测试资产 11→12、用例 274→276
+  - .governance/test-governance.json # ED 前端测试文件预算 11→12
+  - docs/00_core/A-CORE-C-R-01_ADUS.md # governance:generate 派生索引（测试资产 110 / 用例 1243）
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（28 files / 732 tests）
+  - cargo test --manifest-path src-tauri/Cargo.toml # passed（546 lib + 5 core_chain + 4 sm_broadcast）
+  - cargo test --lib doc:: # passed（60 项）
+  - npm run test:governance # passed（29 项）
+  - npm run governance:generate # passed
+  - npm run test:plan / test:related -- --files [changed] # passed（exit 0，选择器判为 npm test + tsc + 全量 cargo + audit）
+  - npm run governance:audit # passed（0 findings，0 warnings）
+
+验收结论：同一份文档用 v1 HTML 装载与用结构化投影装载，`editor.getJSON()` 完全一致
+（标题/段落/marks/链接/颜色/无序与有序列表/表头 + 单元格底纹 + 列宽/图片）。这是「HTML 可以离开装载链」的第一份可执行证据。
+
+unresolved_items（S2 新增）:
+  - "投影未承载列表容器 id 与 layoutSection：列表项只带内层 p 的来源索引，版面分节仍由 pageSetup 提供。"
+  - "封面/目录/受保护块在适配器中显式抛 ProjectionUnsupportedBlockError，尚未映射。"
+  - "投影未承载公式只读标记与有序列表标记类型（type/start），等价验收样例暂不覆盖。"

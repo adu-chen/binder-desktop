@@ -1855,7 +1855,7 @@ fn structured_projection_preserves_kinds_anchors_styles_and_runs() {
     assert_eq!(runs[2]["kind"], "image");
     assert_eq!(runs[2]["src"], "media/a.png");
     assert_eq!(runs[2]["alt"], "图");
-    assert_eq!(runs[2]["width"], "1.5in");
+    assert_eq!(runs[2]["width"], "144");
 
     assert_eq!(blocks[2]["kind"], "listItem");
     assert_eq!(blocks[2]["list"]["kind"], "bullet");
@@ -1911,4 +1911,19 @@ fn structured_projection_of_reopened_docx_keeps_source_anchor_order() {
         "投影块数必须与编辑 HTML 的顶层来源锚点数一致"
     );
     let _ = std::fs::remove_dir_all(dir);
+}
+
+
+// covers: BR-DOC-DATA-002
+// 前后端共享同一份投影契约样例：Rust 投影必须与样例逐字段一致，避免 TS 适配器对着手写桩做断言。
+#[test]
+fn structured_projection_matches_shared_contract_fixture() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../src/services/__fixtures__/bdocx-projection-v1.json");
+    let raw = std::fs::read_to_string(&path).expect("读取共享投影契约样例");
+    let fixture: serde_json::Value = serde_json::from_str(&raw).expect("样例 JSON 合法");
+    let html = fixture["html"].as_str().expect("样例必须含 html");
+    let expected = fixture["projection"].clone();
+    let actual = serde_json::to_value(super::project_edit_document(html)).expect("投影可序列化");
+    assert_eq!(actual, expected, "Rust 投影必须与前后端共享样例逐字段一致");
 }

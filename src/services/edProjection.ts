@@ -1,0 +1,315 @@
+import type { JSONContent } from "@tiptap/core";
+import type {
+  DocProjection,
+  DocProjectionBlock,
+  DocProjectionRun,
+  DocProjectionTableCell,
+} from "./docService";
+
+/**
+ * BDocx 结构化投影的装载适配器（BDOCX-STRUCTURED-EDIT-PROTOCOL-01 S2）。
+ *
+ * 职责边界：把 Rust 产出的**编辑器语义投影**映射成 TipTap 文档 JSON，让装载不再依赖整篇 HTML 解析。
+ * 本模块只做纯数据映射：不碰 IPC、不读盘、不改 v1 HTML 装载路径。
+ *
+ * 约定：投影与 `BlockIdExtension` 全局属性同名同值；`docxIndex` 在编辑器里是字符串 attr，
+ * 图片宽高是 `imageCssLengthToPx` 归一后的无单位 px 字符串。
+ *
+ * 未覆盖的块类型（封面/目录/受保护对象）显式抛 `ProjectionUnsupportedBlockError`，
+ * 由调用方回退到 v1 HTML 装载，不静默降级成空块。
+ */
+
+export class ProjectionUnsupportedBlockError extends Error {
+  readonly kind: string;
+
+  constructor(kind: string) {
+    super(`结构化投影暂不支持装载该块类型：${kind}`);
+    this.name = "ProjectionUnsupportedBlockError";
+    this.kind = kind;
+  }
+}
+
+const UNSUPPORTED_BLOCK_KINDS = new Set([
+  "coverPage",
+  "toc",
+  "protected",
+  "protectedText",
+]);
+
+/** 列表容器类型：投影按扁平 listItem + level 描述，装载时还原成嵌套列表。 */
+type ListKind = "bullet" | "ordered";
+
+interface ListFrame {
+  level: number;
+  list: JSONContent;
+  lastItem: JSONContent | null;
+}
+
+function listNodeType(kind: ListKind): string {
+  return kind === "bullet" ? "bulletList" : "orderedList";
+}
+
+/** 投影 → TipTap 文档 JSON。调用方用 `editor.commands.setContent(json)` 装载。 */
+export function projectionToDocJSON(projection: DocProjection): JSONContent {
+  return { type: "doc", content: blocksToContent(projection.blocks) };
+}
+
+function blocksToContent(blocks: DocProjectionBlock[]): JSONContent[] {
+  const out: JSONContent[] = [];
+  let index = 0;
+  while (index < blocks.length) {
+    const block = blocks[index];
+    if (block.kind === "listItem" && block.list) {
+      const { node, next } = buildList(blocks, index);
+      out.push(node);
+      index = next;
+      continue;
+    }
+    out.push(blockToNode(block));
+    index += 1;
+  }
+  return out;
+}
+
+/**
+ * 把连续的 listItem 还原成嵌套列表。同层同类型合并；遇到类型或层级回退即结束当前列表，
+ * 层级跳跃（>1）按当前层级+1 收敛，避免生成非法嵌套。
+ */
+function buildList(
+  blocks: DocProjectionBlock[],
+  start: number,
+): { node: JSONContent; next: number } {
+  const baseKind = blocks[start].list?.kind ?? "bullet";
+  const baseLevel = blocks[start].list?.level ?? 0;
+  const root: JSONContent = { type: listNodeType(baseKind), content: [] };
+  const stack: ListFrame[] = [{ level: baseLevel, list: root, lastItem: null }];
+  let index = start;
+
+  while (index < blocks.length) {
+    const block = blocks[index];
+    if (block.kind !== "listItem" || !block.list) break;
+    if (block.list.kind !== baseKind) break;
+    const level = Math.max(baseLevel, block.list.level);
+
+    while (stack.length > 1 && level < stack[stack.length - 1].level) stack.pop();
+    const frame = stack[stack.length - 1];
+    if (level > frame.level) {
+      if (!frame.lastItem) break;
+      const nested: JSONContent = { type: listNodeType(baseKind), content: [] };
+      frame.lastItem.content = [...(frame.lastItem.content ?? []), nested];
+      stack.push({ level, list: nested, lastItem: null });
+    }
+
+    // 列表项在投影里只有一个来源索引：容器 li 只承接 docxIndex，blockId 归内层段落，
+    // 与打开链注入「li/p 各一个 id」的差异记为已知缺口（见 Issue Trace）。
+    const item: JSONContent = {
+      type: "listItem",
+      attrs: block.docxIndex === undefined ? {} : { docxIndex: String(block.docxIndex) },
+      content: [
+        { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) },
+      ],
+    };
+    const current = stack[stack.length - 1];
+    current.list.content = [...(current.list.content ?? []), item];
+    current.lastItem = item;
+    index += 1;
+  }
+
+  return { node: root, next: index };
+}
+
+function blockToNode(block: DocProjectionBlock): JSONContent {
+  if (UNSUPPORTED_BLOCK_KINDS.has(block.kind)) {
+    throw new ProjectionUnsupportedBlockError(block.kind);
+  }
+  switch (block.kind) {
+    case "heading":
+      return {
+        type: "heading",
+        attrs: { level: block.headingLevel ?? 1, ...blockAttrs(block) },
+        content: runsToContent(block.runs),
+      };
+    case "blockquote":
+      return {
+        type: "blockquote",
+        attrs: blockAttrs(block),
+        content: [
+          { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) },
+        ],
+      };
+    case "callout":
+      return {
+        type: "callout",
+        attrs: {
+          ...(block.callout?.borderColor ? { borderColor: block.callout.borderColor } : {}),
+          ...blockAttrs(block),
+        },
+        content: [
+          { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) },
+        ],
+      };
+    case "table":
+      if (!block.table) throw new ProjectionUnsupportedBlockError("table");
+      return tableToNode(block);
+    case "paragraph":
+      return { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) };
+    default:
+      throw new ProjectionUnsupportedBlockError(block.kind);
+  }
+}
+
+/** 块级属性：只映射投影真正承载的字段，其余交给扩展默认值。 */
+function blockAttrs(block: DocProjectionBlock): Record<string, unknown> {
+  const attrs: Record<string, unknown> = {};
+  if (block.blockId) attrs.blockId = block.blockId;
+  if (block.docxIndex !== undefined) attrs.docxIndex = String(block.docxIndex);
+  const style = block.style;
+  if (!style) return attrs;
+  if (style.textAlign) attrs.textAlign = style.textAlign;
+  if (style.docxStyleId) attrs.docxStyleId = style.docxStyleId;
+  if (style.docxStyleRole) attrs.docxStyleRole = style.docxStyleRole;
+  for (const key of [
+    "lineHeight",
+    "marginTop",
+    "marginBottom",
+    "marginLeft",
+    "marginRight",
+    "textIndent",
+    "backgroundColor",
+    "borderBottom",
+  ]) {
+    const value = style[key];
+    if (typeof value === "string" && value) attrs[key] = value;
+  }
+  for (const key of ["keepNext", "keepLines", "widowControl"]) {
+    const value = style[key];
+    if (typeof value === "boolean") attrs[key] = value;
+  }
+  if (style.pageBreakBefore === true) attrs.pageBreakBefore = "before";
+  return attrs;
+}
+
+function runsToContent(runs: DocProjectionRun[] | undefined): JSONContent[] {
+  if (!runs?.length) return [];
+  const out: JSONContent[] = [];
+  for (const run of runs) {
+    if (run.kind === "text") {
+      const marks = marksToNodes(run);
+      out.push({
+        type: "text",
+        ...(run.text ? { text: run.text } : {}),
+        ...(marks.length ? { marks } : {}),
+      });
+      continue;
+    }
+    if (run.kind === "lineBreak") {
+      out.push({ type: "hardBreak" });
+      continue;
+    }
+    if (run.kind === "pageBreak") {
+      out.push({ type: "hardBreak", attrs: { docxPageBreak: true } });
+      continue;
+    }
+    if (run.kind === "math") {
+      out.push({
+        type: "math",
+        attrs: {
+          latex: run.latex ?? "",
+          display: run.display ? "block" : "inline",
+        },
+      });
+      continue;
+    }
+    if (run.kind === "image") {
+      out.push({
+        type: "image",
+        attrs: {
+          ...(run.src ? { src: run.src } : {}),
+          ...(run.alt !== undefined ? { alt: run.alt } : {}),
+          ...(run.width ? { width: run.width } : {}),
+          ...(run.height ? { height: run.height } : {}),
+        },
+      });
+    }
+  }
+  return out;
+}
+
+type MarkJSON = { type: string; attrs?: Record<string, unknown> };
+
+/** marks 映射：文本样式三项合入一个 textStyle，其余各自成 mark。 */
+function marksToNodes(run: DocProjectionRun): MarkJSON[] {
+  const marks = run.marks;
+  if (!marks) return [];
+  const out: MarkJSON[] = [];
+  if (marks.bold) out.push({ type: "bold" });
+  if (marks.italic) out.push({ type: "italic" });
+  if (marks.underline) out.push({ type: "underline" });
+  if (marks.strike) out.push({ type: "strike" });
+  if (marks.code) out.push({ type: "code" });
+  if (typeof marks.link === "string" && marks.link) {
+    out.push({ type: "link", attrs: { href: marks.link } });
+  }
+  if (typeof marks.highlight === "string" && marks.highlight) {
+    out.push({ type: "highlight", attrs: { color: marks.highlight } });
+  }
+  const color = typeof marks.color === "string" ? marks.color : "";
+  const fontSize = typeof marks.fontSize === "string" ? marks.fontSize : "";
+  const fontFamily = typeof marks.fontFamily === "string" ? marks.fontFamily : "";
+  if (color || fontSize || fontFamily) {
+    // FontFamily 扩展对未声明的 span 解析出空串（而非 null），装载时必须保持一致才能等价。
+    out.push({ type: "textStyle", attrs: { color: color || null, fontSize: fontSize || null, fontFamily } });
+  }
+  if (marks.verticalAlign === "superscript") out.push({ type: "superscript" });
+  else if (marks.verticalAlign === "subscript") out.push({ type: "subscript" });
+  return out;
+}
+
+function tableToNode(block: DocProjectionBlock): JSONContent {
+  const table = block.table;
+  if (!table) throw new ProjectionUnsupportedBlockError("table");
+  const colWidths = table.colWidthsPx ?? [];
+  const activeRowspans: number[] = [];
+  const rows = table.rows.map((row) => {
+    const cells: JSONContent[] = [];
+    let cursor = 0;
+    for (const cell of row.cells) {
+      while ((activeRowspans[cursor] ?? 0) > 0) {
+        activeRowspans[cursor] -= 1;
+        cursor += 1;
+      }
+      const span = Math.max(1, cell.colspan || 1);
+      const widths = colWidths.slice(cursor, cursor + span);
+      const colwidth =
+        widths.length === span && widths.every((width) => typeof width === "number")
+          ? (widths as number[])
+          : null;
+      cells.push(cellToNode(cell, colwidth));
+      if (cell.rowspan > 1) {
+        for (let offset = 0; offset < span; offset += 1) {
+          activeRowspans[cursor + offset] = cell.rowspan - 1;
+        }
+      }
+      cursor += span;
+    }
+    return {
+      type: "tableRow",
+      ...(row.repeatHeader !== undefined ? { attrs: { repeatHeader: row.repeatHeader } } : {}),
+      content: cells,
+    };
+  });
+  return { type: "table", attrs: blockAttrs(block), content: rows };
+}
+
+function cellToNode(cell: DocProjectionTableCell, colwidth: number[] | null): JSONContent {
+  return {
+    type: cell.isHeader ? "tableHeader" : "tableCell",
+    attrs: {
+      colspan: Math.max(1, cell.colspan || 1),
+      rowspan: Math.max(1, cell.rowspan || 1),
+      ...(colwidth ? { colwidth } : {}),
+      ...(cell.shading ? { backgroundColor: cell.shading } : {}),
+    },
+    content: blocksToContent(cell.blocks),
+  };
+}
