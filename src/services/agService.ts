@@ -1148,8 +1148,10 @@ async function hydrateDiffRefsForTurns(turns: AgentTurnDto[]): Promise<void> {
 
 export async function persistAgentSessionsMetadata(): Promise<void> {
   const { sessions, activeSessionId } = agStore.getSnapshot();
+  const persistedSessions = sessions.filter((s) => !s.placeholder);
+  if (!persistedSessions.length) return;
   await Promise.all(
-    sessions.map((s, index) =>
+    persistedSessions.map((s, index) =>
       dispatchCall("ag.save_session", {
         sessionId: s.id,
         title: s.title,
@@ -2078,8 +2080,7 @@ export async function hydrateAgentHistory(): Promise<void> {
   try {
     const res = await dispatchCall<AgentSessionsResponse>("ag.list_sessions", {});
     if (!res.sessions.length) {
-      agStore.reset();
-      await persistAgentSessionsMetadata();
+      agStore.resetEmpty();
       return;
     }
     await loadPersistedDiffs();
@@ -2365,6 +2366,12 @@ async function startTurnWithOptions(
   const trimmed = prompt.trim();
   const submittedReferences = opts?.references ?? [];
   if (!trimmed && submittedReferences.length === 0) return;
+  // 无会话空态直接发送：在执行回合前创建真实会话，避免把占位会话发给后端。
+  if (!opts?.retryOf && !opts?.continuation && !opts?.autoContinue) {
+    const current = agStore.getSnapshot();
+    const active = current.sessions.find((session) => session.id === current.activeSessionId);
+    if (active?.placeholder) newAgentSession();
+  }
   // 用户以“继续/接着/往下/续写”发起的新消息，自动接回当前 active TaskRun；
   // 不再要求用户先接受已预览卡，也不新建一个无任务身份的空回合。
   if (!opts?.continuation && !opts?.retryOf) {

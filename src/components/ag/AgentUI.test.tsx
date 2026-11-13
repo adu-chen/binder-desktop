@@ -715,7 +715,22 @@ describe("AgentPanel migrated suite", () => {
 
   describe("AgentPanel · 会话标签引用", () => {
     it("拖拽会话标签时写入 session ReferencePayload", () => {
+      // 初始无对话：不显示占位「新对话」标签，只显示空态；新建/历史调出后才进入会话。
+      act(() => agStore.resetEmpty());
+      const emptyView = render(<AgentPanel />);
+      expect(screen.getByText("还没有对话")).toBeTruthy();
+      expect(screen.queryByRole("tab")).toBeNull();
+      expect(screen.getByRole("textbox", { name: "Agent 输入" })).toBeTruthy();
+      emptyView.unmount();
+      act(() => {
+        agStore.reset();
+        const id = agStore.newSession();
+        agStore.pushMessage(id, { id: "u1", role: "user", content: "引用这段会话" });
+        agStore.pushMessage(id, { id: "a1", role: "assistant", content: "可以" });
+      });
+
       render(<AgentPanel />);
+      expect(screen.queryByText("开发验证（隔离环境）")).toBeNull();
       const tab = screen.getByRole("tab", { selected: true });
       const { values, dataTransfer } = dragData();
 
@@ -739,6 +754,9 @@ describe("AgentPanel migrated suite", () => {
 
       const dialog = screen.getByRole("alertdialog", { name: "确认删除会话" });
       expect(dialog.textContent).toContain("确认删除会话");
+      // 确认框紧随被操作的历史会话行，而不是固定挂在菜单底部。
+      expect(dialog.previousElementSibling?.classList.contains("agtabs-history-item")).toBe(true);
+      expect(dialog.previousElementSibling?.textContent).toContain("引用这段会话");
       expect(deleteAgentSession).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByRole("button", { name: "确认删除" }));

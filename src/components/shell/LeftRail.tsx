@@ -37,7 +37,7 @@ interface LeftRailProps {
 
 export function LeftRail({ active, onChange, onOpenSettings }: LeftRailProps) {
   return (
-    <nav className="rail" aria-label="模块导航">
+    <nav className="rail" aria-label="模块导航" data-tauri-drag-region>
       <div className="rail-logo">
         <WorkspaceMenu
           placement="rail"
@@ -59,7 +59,7 @@ export function LeftRail({ active, onChange, onOpenSettings }: LeftRailProps) {
         </button>
       ))}
       <div className="rail-spacer" />
-      <button className="rail-btn" title="设置" onClick={onOpenSettings}>
+      <button className="rail-btn rail-settings" title="设置" onClick={onOpenSettings}>
         <span className="rail-btn-glyph">·</span>
         <span className="rail-btn-num">SET</span>
       </button>

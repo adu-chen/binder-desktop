@@ -143,8 +143,8 @@ export function TabStrip() {
     : null;
 
   return (
-    <div className="tabstrip-wrap">
-      <div className="tabstrip" role="tablist" ref={stripRef}>
+    <div className="tabstrip-wrap" data-tauri-drag-region>
+      <div className="tabstrip" role="tablist" ref={stripRef} data-tauri-drag-region>
         {tabs.map((tab) => (
           <div
             key={tab.id}

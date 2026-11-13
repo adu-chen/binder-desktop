@@ -289,6 +289,8 @@ export interface AgSession {
   archived: boolean;
   /** 回合内容是否已经加载；历史恢复时仅活动会话 eager-load，其余点击懒加载。 */
   turnsLoaded: boolean;
+  /** 仅为占位会话：应用尚未创建/恢复任何对话，不显示标签、不持久化。 */
+  placeholder?: boolean;
   /** 输入框草稿是标签级运行时状态，不随历史元数据持久化。 */
   composerDraft?: AgentComposerDraft;
   /** 会话 TaskRun 事件投影：仅复杂目标存在。 */
@@ -337,7 +339,7 @@ function withComposerDraft(s: AgSession): AgSession {
   return { ...s, composerDraft: s.composerDraft ?? emptyComposerDraft() };
 }
 
-function blankSession(): AgSession {
+function blankSession(placeholder = false): AgSession {
   return {
     id: sid(),
     title: "新对话",
@@ -347,11 +349,12 @@ function blankSession(): AgSession {
     createdAt: Date.now(),
     archived: false,
     turnsLoaded: true,
+    ...(placeholder ? { placeholder: true } : {}),
     composerDraft: emptyComposerDraft(),
   };
 }
 
-const initial = blankSession();
+const initial = blankSession(true);
 let state: AgState = {
   sessions: [initial],
   activeSessionId: initial.id,
@@ -389,6 +392,21 @@ export const agStore = {
     return state;
   },
 
+  /** 无对话空态：保留一个不显示/不持久化的占位会话，等待用户新建或从历史打开。 */
+  resetEmpty() {
+    const fresh = blankSession(true);
+    setState({
+      sessions: [fresh],
+      activeSessionId: fresh.id,
+      sending: false,
+      activeTurn: null,
+      turnEventProjection: {},
+      currentAction: null,
+      pendingDecision: null,
+      projectReports: {},
+    });
+  },
+
   reset() {
     const fresh = blankSession();
     setState({
@@ -404,7 +422,8 @@ export const agStore = {
   },
 
   hydrateSessions(sessions: AgSession[], activeSessionId?: string) {
-    const next = sessions.length ? sessions.map(withComposerDraft) : [blankSession()];
+    const loaded = sessions.filter((s) => !s.placeholder).map(withComposerDraft);
+    const next = loaded.length ? loaded : [blankSession(true)];
     const active =
       (activeSessionId && next.some((s) => s.id === activeSessionId) && activeSessionId) ||
       next.find((s) => !s.archived)?.id ||
@@ -428,20 +447,27 @@ export const agStore = {
   /** 新建会话并激活；返回会话 id。 */
   newSession(): string {
     const s = blankSession();
-    setState({ sessions: [...state.sessions, s], activeSessionId: s.id });
+    setState({
+      sessions: [...state.sessions.filter((session) => !session.placeholder), s],
+      activeSessionId: s.id,
+    });
     return s.id;
   },
   /** 切换/重开会话（归档的自动取消归档回到标签栏）。 */
   switchSession(id: string) {
     if (!state.sessions.some((s) => s.id === id)) return;
     setState({
-      sessions: state.sessions.map((s) => (s.id === id ? { ...s, archived: false } : s)),
+      sessions: state.sessions
+        .filter((s) => !s.placeholder || s.id === id)
+        .map((s) => (s.id === id ? { ...s, archived: false, placeholder: undefined } : s)),
       activeSessionId: id,
     });
   },
   /** 关闭标签=归档（历史可重开）；关闭活动标签切换到最近的打开标签，无剩余则新建。 */
   closeSession(id: string) {
-    const sessions = state.sessions.map((s) => (s.id === id ? { ...s, archived: true } : s));
+    const sessions = state.sessions
+      .filter((s) => !s.placeholder)
+      .map((s) => (s.id === id ? { ...s, archived: true } : s));
     let activeSessionId = state.activeSessionId;
     if (activeSessionId === id) {
       const open = sessions.filter((s) => !s.archived);
@@ -449,7 +475,7 @@ export const agStore = {
         activeSessionId = open[open.length - 1].id;
         setState({ sessions, activeSessionId });
       } else {
-        const fresh = blankSession();
+        const fresh = blankSession(true);
         setState({ sessions: [...sessions, fresh], activeSessionId: fresh.id });
       }
       return;
@@ -460,7 +486,7 @@ export const agStore = {
   deleteSession(id: string) {
     const sessions = state.sessions.filter((s) => s.id !== id);
     if (!sessions.length) {
-      const fresh = blankSession();
+      const fresh = blankSession(true);
       setState({ sessions: [fresh], activeSessionId: fresh.id, sending: false });
       return;
     }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useWsStore, type DocRefView } from "../../store/wsStore";
 import { loadDocs, createDoc, createFolder, renameDoc, deleteDoc, deleteFolder, searchDocs, type SearchHitDto } from "../../services/wsService";
 import { openDocument } from "../../services/edService";
@@ -6,7 +6,7 @@ import { isNativeDocxPreview } from "../../services/docService";
 import { nativeDocxDraftPath, openNativeDocxDraft } from "../../services/edDraft";
 import { edStore, isDirtyTabState, useEdStore } from "../../store/edStore";
 import { useDeStore } from "../../store/deStore";
-import { tabsStore } from "../../store/tabsStore";
+import { tabsStore, useTabsStore } from "../../store/tabsStore";
 import { exportDoc } from "../../services/prvService";
 import { FileTreeNode, PREVIEW_ONLY, type TreeNode, type FileNodeState } from "./FileTreeNode";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
@@ -96,6 +96,8 @@ type CreateFormatKey = (typeof CREATE_FORMATS)[number]["key"];
 export function FileTree() {
   const { docs, status, error } = useWsStore();
   const { sessions } = useEdStore();
+  const { tabs, activeTabId } = useTabsStore();
+  const activeTabPath = tabs.find((tab) => tab.id === activeTabId)?.path ?? null;
   const { diffs } = useDeStore();
   const [openPath, setOpenPath] = useState<string | null>(null);
   const tree = useMemo(() => buildTree(docs), [docs]);
@@ -118,10 +120,19 @@ export function FileTree() {
     return { stateOverride: override, pendingCount: counts };
   }, [sessions, diffs]);
 
-  // 全文搜索（ws.search，防抖）：有查询时结果列表替代文件树。
+  // 全文搜索（ws.search，防抖）：搜索框默认隐藏，点击顶部搜索按钮展开。
+  const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchHitDto[]>([]);
   const [searching, setSearching] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  // 搜索结果显示结果列表时豁免 reveal；退出搜索后自动恢复活动标签的定位。
+  const revealPath = query.trim() ? null : (activeTabPath ?? openPath);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    searchInputRef.current?.focus();
+  }, [searchOpen]);
 
   useEffect(() => {
     const q = query.trim();
@@ -455,15 +466,25 @@ export function FileTree() {
   const header = (
     <div className="filetree-hd">
       <span className="label">工作区</span>
-      <span className="ftn-active-dir" title="当前新建位置">
-        {activeDir ? `${activeDir}/` : "根目录"}
-        {activeDir && (
-          <button className="ghost ftn-active-reset" onClick={() => setActiveDir("")} title="回到根目录新建">
-            ↖
-          </button>
-        )}
-      </span>
       <span className="filetree-hd-actions">
+        <button
+          className={"ghost ftn-refresh ftn-search-toggle" + (searchOpen ? " active" : "")}
+          aria-label={searchOpen ? "关闭搜索" : "搜索文件"}
+          aria-expanded={searchOpen}
+          onClick={() => {
+            setSearchOpen((open) => {
+              if (!open) return true;
+              setQuery("");
+              return false;
+            });
+          }}
+          title={searchOpen ? "关闭搜索" : "搜索文件"}
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m16.2 16.2 4.2 4.2" />
+          </svg>
+        </button>
         <button
           className="ghost ftn-refresh"
           onClick={(e) => {
@@ -534,9 +555,10 @@ export function FileTree() {
     <ContextMenu items={menuItems} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />
   );
 
-  const searchBox = (
+  const searchBox = searchOpen ? (
     <div className="ftn-search">
       <input
+        ref={searchInputRef}
         className="ftn-search-input"
         placeholder="全文搜索…"
         value={query}
@@ -546,7 +568,7 @@ export function FileTree() {
         <button className="ftn-search-clear" onClick={() => setQuery("")} title="清空">×</button>
       )}
     </div>
-  );
+  ) : null;
 
   // 有查询 → 搜索结果列表替代文件树。
   const searchResults = (
@@ -595,7 +617,8 @@ export function FileTree() {
             key={n.path}
             node={n}
             depth={0}
-            openPath={openPath}
+            openPath={activeTabPath ?? openPath}
+            revealPath={revealPath}
             onOpenFile={handleOpenFile}
             onPreviewFile={handlePreviewFile}
             onContextMenu={(path, x, y, kind) => setMenu({ path, x, y, kind })}

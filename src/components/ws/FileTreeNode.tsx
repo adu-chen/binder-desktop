@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { startReferenceDrag } from "../../services/referenceDrag";
 import { makeDocReference } from "../../services/referencePayload";
 
@@ -68,6 +68,8 @@ interface FileTreeNodeProps {
   node: TreeNode;
   depth: number;
   openPath: string | null;
+  /** 当前活动标签路径：展开祖先并滚动到可见范围；搜索态为 null。 */
+  revealPath?: string | null;
   onOpenFile: (path: string) => void;
   /** 后续 PI 注入的动态状态覆盖（dirty_open/pending_diff），按 path 查。 */
   stateOverride?: Record<string, FileNodeState>;
@@ -91,6 +93,7 @@ export function FileTreeNode({
   node,
   depth,
   openPath,
+  revealPath,
   onOpenFile,
   stateOverride,
   pendingCount,
@@ -103,6 +106,14 @@ export function FileTreeNode({
 }: FileTreeNodeProps) {
   const [expanded, setExpanded] = useState(true);
   const indent = { paddingLeft: `${depth * 12 + 8}px` };
+
+  // 活动标签切换时展开其所有祖先目录；用户之后仍可手动折叠。
+  useEffect(() => {
+    if (!revealPath) return;
+    if (revealPath === node.path || revealPath.startsWith(`${node.path}/`)) {
+      setExpanded(true);
+    }
+  }, [revealPath, node.path]);
 
   if (node.kind === "dir") {
     return (
@@ -130,6 +141,7 @@ export function FileTreeNode({
               node={c}
               depth={depth + 1}
               openPath={openPath}
+              revealPath={revealPath}
               onOpenFile={onOpenFile}
               stateOverride={stateOverride}
               pendingCount={pendingCount}
@@ -161,9 +173,24 @@ export function FileTreeNode({
   const isOpen = openPath === node.path;
   const nodeState: FileNodeState = overridden ?? (isOpen ? "open" : "normal");
   const badge = pendingCount?.[node.path];
+  const rowRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!revealPath || revealPath !== node.path) return;
+    const row = rowRef.current;
+    if (!row) return;
+    const frame = requestAnimationFrame(() => {
+      if (typeof row.scrollIntoView === "function") {
+        row.scrollIntoView({ block: "center", inline: "nearest" });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealPath, node.path]);
 
   return (
     <button
+      ref={rowRef}
+      data-ftn-path={node.path}
       className={`ftn-row ftn-file ftn-${nodeState}${previewable ? " ftn-preview_only" : ""}`}
       style={indent}
       draggable

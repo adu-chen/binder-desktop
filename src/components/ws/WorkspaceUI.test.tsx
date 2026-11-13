@@ -508,9 +508,9 @@ function clickMenuItem(container: HTMLElement, label: string) {
   fireEvent.mouseDown(item);
 }
 
-function renderFileTree(docs: DocRefView[]) {
+function renderFileTree(docs: DocRefView[], props: Record<string, unknown> = {}) {
   wsStore._projectDocs(docs);
-  return render(<FileTree />);
+  return render(<FileTree {...props} />);
 }
 
 beforeEach(() => {
@@ -541,12 +541,16 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
     expect(mockedCreateDoc).not.toHaveBeenCalled();
   });
 
-  it("目录行点击激活区域（高亮 + 头部显示），Markdown 新建自动补扩展名并落在激活目录", () => {
+  it("目录行点击激活区域（高亮；头部不再显示路径），Markdown 新建自动补扩展名并落在激活目录", () => {
     const { container } = renderFileTree([dir("notes"), doc("notes/b.md"), doc("a.md")]);
     const dirRow = container.querySelector(".ftn-dir-row") as HTMLButtonElement;
     fireEvent.click(dirRow);
     expect(dirRow.className).toContain("ftn-dir-active");
-    expect(container.querySelector(".ftn-active-dir")!.textContent).toContain("notes");
+    expect(container.querySelector(".ftn-active-dir")).toBeNull();
+    // 搜索框默认隐藏，点击搜索按钮才出现
+    expect(container.querySelector(".ftn-search")).toBeNull();
+    fireEvent.click(container.querySelector('button[title="搜索文件"]')!);
+    expect(container.querySelector(".ftn-search")).toBeTruthy();
     // ＋ → Markdown：命名输入预填激活目录前缀，提交落点在激活目录
     fireEvent.click(container.querySelector('button[title="新建文件"]')!);
     clickMenuItem(container, "Markdown (.md)");
@@ -555,6 +559,13 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
     fireEvent.change(input, { target: { value: "笔记" } });
     fireEvent.submit(input.closest("form")!);
     expect(mockedCreateDoc).toHaveBeenCalledWith("notes/笔记.md");
+
+    // 标签激活是文件树选中态来源：中央标签切换后文件行同步高亮
+    tabsStore.reset();
+    tabsStore.openDoc("notes/b.md");
+    const synced = renderFileTree([dir("notes"), doc("notes/b.md"), doc("a.md")]);
+    const activeRow = synced.container.querySelector('[data-ftn-path="notes/b.md"]');
+    expect(activeRow?.className).toContain("ftn-open");
   });
 
   it("固定格式已有扩展名不重复追加；自定义格式保留任意扩展名", async () => {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useAgStore } from "../../store/agStore";
 import { MessageList } from "./MessageList";
 import { Composer } from "./Composer";
@@ -7,7 +7,12 @@ import { DiffAllActionsBar } from "../de/DiffAllActionsBar";
 import { startReferenceDrag } from "../../services/referenceDrag";
 import { closeAgentSession, deleteAgentSession, newAgentSession, switchAgentSession } from "../../services/agService";
 
-const VerificationPanel = import.meta.env.DEV ? lazy(() => import("./AgentVerificationPanel").then((m) => ({ default: m.AgentVerificationPanel }))) : null;
+// 开发验证入口默认隐藏；仅显式设置 VITE_ENABLE_AGENT_VERIFICATION=1 时在 dev 构建中恢复。
+const VERIFICATION_ENTRY_ENABLED =
+  import.meta.env.DEV && import.meta.env.VITE_ENABLE_AGENT_VERIFICATION === "1";
+const VerificationPanel = VERIFICATION_ENTRY_ENABLED
+  ? lazy(() => import("./AgentVerificationPanel").then((m) => ({ default: m.AgentVerificationPanel })))
+  : null;
 
 /**
  * 代理编辑面板 AgentPanel（A-SYS-C-T-02 §3 · PI-FE-06 / PI-AG-UI-01）。
@@ -23,8 +28,9 @@ export function AgentPanel() {
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const historyMenuRef = useRef<HTMLDivElement>(null);
-  const open = sessions.filter((s) => !s.archived);
-  const history = [...sessions].sort((a, b) => b.createdAt - a.createdAt);
+  const open = sessions.filter((s) => !s.archived && !s.placeholder);
+  const history = sessions.filter((s) => !s.placeholder).sort((a, b) => b.createdAt - a.createdAt);
+  const showEmpty = open.length === 0;
 
   useEffect(() => {
     if (!histOpen) {
@@ -64,8 +70,8 @@ export function AgentPanel() {
   return (
     <div className="chatpanel">
       {VerificationPanel && <Suspense fallback={null}><VerificationPanel /></Suspense>}
-      <div className="agtabs">
-        <div className="agtabs-list" role="tablist">
+      <div className="agtabs" data-tauri-drag-region>
+        <div className="agtabs-list" role="tablist" data-tauri-drag-region>
           {open.map((s) => (
             <div
               key={s.id}
@@ -114,66 +120,69 @@ export function AgentPanel() {
             </button>
             {histOpen && (
               <div className="agtabs-history">
+                {history.length === 0 && <p className="muted agtabs-history-note">暂无历史对话</p>}
                 {history.map((s) => (
-                  <div key={s.id} className="agtabs-history-item">
-                    <button
-                      type="button"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: "var(--sp-2)",
-                        flex: 1,
-                        minWidth: 0,
-                        border: "none",
-                        background: "transparent",
-                        color: "inherit",
-                        textAlign: "left",
-                        padding: 0,
-                        cursor: "pointer",
-                      }}
-                      onClick={() => {
-                        switchAgentSession(s.id);
-                        setHistOpen(false);
-                      }}
-                    >
-                      <span className="agtabs-history-title">{s.title}</span>
-                      <span className="label">
-                        {s.id === activeSessionId ? "当前" : s.archived ? "已关闭" : "打开中"}
-                      </span>
-                    </button>
-                    <button
-                      className="agtab-x"
-                      aria-label={`删除会话 ${s.title}`}
-                      disabled={Boolean(deletingSessionId) || sending}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        requestDeleteSession(s.id, s.title);
-                      }}
-                    >
-                      {deletingSessionId === s.id ? "..." : "×"}
-                    </button>
-                  </div>
-                ))}
-                {confirmDelete && (
-                  <div className="agtabs-confirm" role="alertdialog" aria-label="确认删除会话">
-                    <p className="agtabs-confirm-msg">
-                      确认删除会话“{confirmDelete.title}”？该操作会删除此会话已持久化的聊天记录，待裁决修改不会被删除。
-                    </p>
-                    <div className="agtabs-confirm-actions">
+                  <Fragment key={s.id}>
+                    <div className="agtabs-history-item">
                       <button
                         type="button"
-                        className="agtabs-confirm-danger"
-                        onClick={() => void executeDeleteSession(confirmDelete.id)}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "var(--sp-2)",
+                          flex: 1,
+                          minWidth: 0,
+                          border: "none",
+                          background: "transparent",
+                          color: "inherit",
+                          textAlign: "left",
+                          padding: 0,
+                          cursor: "pointer",
+                        }}
+                        onClick={() => {
+                          switchAgentSession(s.id);
+                          setHistOpen(false);
+                        }}
                       >
-                        确认删除
+                        <span className="agtabs-history-title">{s.title}</span>
+                        <span className="label">
+                          {s.id === activeSessionId ? "当前" : s.archived ? "已关闭" : "打开中"}
+                        </span>
                       </button>
-                      <button type="button" onClick={() => setConfirmDelete(null)}>
-                        取消
+                      <button
+                        className="agtab-x"
+                        aria-label={`删除会话 ${s.title}`}
+                        disabled={Boolean(deletingSessionId) || sending}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          requestDeleteSession(s.id, s.title);
+                        }}
+                      >
+                        {deletingSessionId === s.id ? "..." : "×"}
                       </button>
                     </div>
-                  </div>
-                )}
+                    {confirmDelete?.id === s.id && (
+                      <div className="agtabs-confirm agtabs-confirm-inline" role="alertdialog" aria-label="确认删除会话">
+                        <p className="agtabs-confirm-msg">
+                          确认删除会话“{confirmDelete.title}”？该操作会删除此会话已持久化的聊天记录，待裁决修改不会被删除。
+                        </p>
+                        <div className="agtabs-confirm-actions">
+                          <button
+                            type="button"
+                            className="agtabs-confirm-danger"
+                            onClick={() => void executeDeleteSession(confirmDelete.id)}
+                          >
+                            确认删除
+                          </button>
+                          <button type="button" onClick={() => setConfirmDelete(null)}>
+                            取消
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </Fragment>
+                ))}
                 {deleteError && (
                   <div className="agtabs-confirm is-error" role="alert">
                     <span>{deleteError}</span>
@@ -199,15 +208,37 @@ export function AgentPanel() {
         </div>
       )}
 
-      <div className="chatpanel-scroll">
-        <MessageList />
-      </div>
+      {showEmpty ? (
+        <div className="agent-empty-state" role="status">
+          <div className="agent-empty-mark" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+          <h2>还没有对话</h2>
+          <p className="muted">直接输入内容发送，或新建对话、从历史会话继续。</p>
+          <div className="agent-empty-actions">
+            <button type="button" className="agent-empty-primary" onClick={() => newAgentSession()}>
+              新建对话
+            </button>
+            <button type="button" onClick={() => setHistOpen(true)}>
+              历史会话
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="chatpanel-scroll">
+            <MessageList />
+          </div>
 
-      {/* AG-1.0-DECISION-CARD-01：任务级裁决独立固定区（Composer 上方，待裁决时呈现）。 */}
-      <DecisionBar />
+          {/* AG-1.0-DECISION-CARD-01：任务级裁决独立固定区（Composer 上方，待裁决时呈现）。 */}
+          <DecisionBar />
 
-      {/* diffedit 批量裁决条（PI-AG-UI-01 需求3）：仅在有待裁决/应用中呈现，组件内自隐藏。 */}
-      <DiffAllActionsBar />
+          {/* diffedit 批量裁决条（PI-AG-UI-01 需求3）：仅在有待裁决/应用中呈现，组件内自隐藏。 */}
+          <DiffAllActionsBar />
+        </>
+      )}
 
       <Composer />
     </div>
