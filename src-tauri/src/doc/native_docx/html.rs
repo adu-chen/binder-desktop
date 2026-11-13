@@ -9,107 +9,7 @@ use super::xml::{
     direct_child_elements, extract_tag_name, find_xml_tag_end, unescape_entities, xml_attr,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum NormalizedRun {
-    Text {
-        text: String,
-        bold: bool,
-        italic: bool,
-        underline: bool,
-        strike: bool,
-        vert_align: Option<String>,
-        code: bool,
-        color: Option<String>,
-        highlight: Option<String>,
-        font_size_half_pt: Option<u32>,
-        font_family: Option<String>,
-        link_href: Option<String>,
-    },
-    LineBreak,
-    PageBreak,
-    Math {
-        latex: String,
-        display: bool,
-    },
-    Image {
-        src: String,
-        alt: String,
-        width_emu: Option<u64>,
-        height_emu: Option<u64>,
-    },
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct NormalizedParagraph {
-    pub(super) keep_next: Option<bool>,
-    pub(super) keep_lines: Option<bool>,
-    pub(super) widow_control: Option<bool>,
-    pub(super) style_id: Option<String>,
-    pub(super) style_role: Option<String>,
-    pub(super) heading_level: Option<u8>,
-    pub(super) is_quote: bool,
-    pub(super) is_callout: bool,
-    pub(super) callout_border_color: Option<String>,
-    pub(super) list_kind: Option<ListKind>,
-    pub(super) list_level: u8,
-    pub(super) align: Option<String>,
-    pub(super) line_height_240: Option<u32>,
-    pub(super) space_before_twips: Option<u32>,
-    pub(super) space_after_twips: Option<u32>,
-    pub(super) indent_left_twips: Option<u32>,
-    pub(super) indent_right_twips: Option<u32>,
-    pub(super) indent_first_line_twips: Option<i32>,
-    pub(super) shading_hex: Option<String>,
-    pub(super) border_bottom_color: Option<String>,
-    pub(super) page_break_before: bool,
-    pub(super) runs: Vec<NormalizedRun>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct NormalizedTableCell {
-    pub(super) is_header: bool,
-    pub(super) colspan: usize,
-    pub(super) rowspan: usize,
-    pub(super) shading_hex: Option<String>,
-    pub(super) paragraphs: Vec<NormalizedParagraph>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct NormalizedTable {
-    pub(super) row_headers: Vec<Option<bool>>,
-    pub(super) col_widths_px: Vec<Option<u32>>,
-    pub(super) rows: Vec<Vec<NormalizedTableCell>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum NormalizedBlockContent {
-    Paragraph(NormalizedParagraph),
-    Table(NormalizedTable),
-    CoverPage {
-        title: String,
-        subtitle: String,
-        author: String,
-        date: String,
-    },
-    Toc {
-        title: String,
-        max_level: u8,
-        entries: Vec<TocEntryItem>,
-    },
-    Protected,
-    ProtectedText {
-        kind: String,
-        edits: Option<super::protected_text::ProtectedTextEdits>,
-    },
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct ParsedHtmlTopBlock {
-    pub(super) block_id: Option<String>,
-    pub(super) docx_index: Option<usize>,
-    pub(super) protected: bool,
-    pub(super) content: NormalizedBlockContent,
-}
+use super::blocks::{NormalizedBlockContent, NormalizedParagraph, NormalizedRun, NormalizedTable, NormalizedTableCell, NormalizedTopBlock};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct ActiveInlineMarks {
@@ -740,7 +640,7 @@ fn parse_html_list_items(
     list_inner_html: &str,
     kind: ListKind,
     level: u8,
-    out: &mut Vec<ParsedHtmlTopBlock>,
+    out: &mut Vec<NormalizedTopBlock>,
 ) {
     for li_el in direct_child_elements(list_inner_html) {
         if !li_el.name.eq_ignore_ascii_case("li") {
@@ -774,7 +674,7 @@ fn parse_html_list_items(
                         &ActiveInlineMarks::default(),
                         &mut p.runs,
                     );
-                    out.push(ParsedHtmlTopBlock {
+                    out.push(NormalizedTopBlock {
                         block_id: xml_attr(p_open, "data-block-id")
                             .or_else(|| xml_attr(li_open, "data-block-id")),
                         docx_index,
@@ -802,7 +702,7 @@ fn parse_html_list_items(
             p.list_kind = Some(kind);
             p.list_level = level;
             parse_inline_html(li_inner, &ActiveInlineMarks::default(), &mut p.runs);
-            out.push(ParsedHtmlTopBlock {
+            out.push(NormalizedTopBlock {
                 block_id: xml_attr(li_open, "data-block-id"),
                 docx_index: li_docx_index,
                 protected: false,
@@ -820,13 +720,13 @@ fn parse_html_list_items(
  * rules: BR-DOC-DATA-002
  * boundary: in=editHtml | out=normalizedParagraphTableCoverTocAndProtectedBlocks | consumer=patch_docx_with_html_and_page_setup
  */
-pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
+pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
     let mut out = Vec::new();
     let top_elements = direct_child_elements(html);
     if top_elements.is_empty() && !html.trim().is_empty() {
         let mut runs = Vec::new();
         parse_inline_html(html, &ActiveInlineMarks::default(), &mut runs);
-        out.push(ParsedHtmlTopBlock {
+        out.push(NormalizedTopBlock {
             block_id: None,
             docx_index: None,
             protected: false,
@@ -844,7 +744,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
         let docx_index = xml_attr(open, "data-docx-index").and_then(|v| v.parse::<usize>().ok());
         let protected = xml_attr(open, "data-docx-protected").as_deref() == Some("1");
         if protected && docx_index.is_some() {
-            out.push(ParsedHtmlTopBlock {
+            out.push(NormalizedTopBlock {
                 block_id: xml_attr(open, "data-block-id"),
                 docx_index,
                 protected: true,
@@ -903,7 +803,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                             author = it.next();
                             date = it.next();
                         }
-                        out.push(ParsedHtmlTopBlock {
+                        out.push(NormalizedTopBlock {
                             block_id: xml_attr(open, "data-block-id"),
                             docx_index,
                             protected: false,
@@ -948,7 +848,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                             }
                             list
                         };
-                        out.push(ParsedHtmlTopBlock {
+                        out.push(NormalizedTopBlock {
                             block_id: xml_attr(open, "data-block-id"),
                             docx_index,
                             protected: false,
@@ -1002,7 +902,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                                 ..NormalizedParagraph::default()
                             };
                             parse_inline_html(inner, &ActiveInlineMarks::default(), &mut p.runs);
-                            out.push(ParsedHtmlTopBlock {
+                            out.push(NormalizedTopBlock {
                                 block_id: xml_attr(open, "data-block-id"),
                                 docx_index,
                                 protected: false,
@@ -1025,7 +925,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                                     &ActiveInlineMarks::default(),
                                     &mut p.runs,
                                 );
-                                out.push(ParsedHtmlTopBlock {
+                                out.push(NormalizedTopBlock {
                                     block_id: xml_attr(c_open, "data-block-id")
                                         .or_else(|| xml_attr(open, "data-block-id")),
                                     docx_index: c_docx_index,
@@ -1046,7 +946,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                                 display: true,
                             });
                         }
-                        out.push(ParsedHtmlTopBlock {
+                        out.push(NormalizedTopBlock {
                             block_id: xml_attr(open, "data-block-id"),
                             docx_index,
                             protected: false,
@@ -1056,7 +956,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                     _ => {
                         let mut p = extract_paragraph_base_from_open_tag(open);
                         parse_inline_html(inner, &ActiveInlineMarks::default(), &mut p.runs);
-                        out.push(ParsedHtmlTopBlock {
+                        out.push(NormalizedTopBlock {
                             block_id: xml_attr(open, "data-block-id"),
                             docx_index,
                             protected: false,
@@ -1081,7 +981,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                         }
                     }
                 }
-                out.push(ParsedHtmlTopBlock {
+                out.push(NormalizedTopBlock {
                     block_id: xml_attr(open, "data-block-id"),
                     docx_index,
                     protected: false,
@@ -1093,7 +993,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                 let mut p = extract_paragraph_base_from_open_tag(open);
                 p.heading_level = Some(lvl);
                 parse_inline_html(inner, &ActiveInlineMarks::default(), &mut p.runs);
-                out.push(ParsedHtmlTopBlock {
+                out.push(NormalizedTopBlock {
                     block_id: xml_attr(open, "data-block-id"),
                     docx_index,
                     protected: false,
@@ -1116,7 +1016,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                     let mut p = bq_base;
                     p.is_quote = true;
                     parse_inline_html(inner, &ActiveInlineMarks::default(), &mut p.runs);
-                    out.push(ParsedHtmlTopBlock {
+                    out.push(NormalizedTopBlock {
                         block_id: xml_attr(open, "data-block-id"),
                         docx_index,
                         protected: false,
@@ -1165,7 +1065,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                             &ActiveInlineMarks::default(),
                             &mut p.runs,
                         );
-                        out.push(ParsedHtmlTopBlock {
+                        out.push(NormalizedTopBlock {
                             block_id: xml_attr(c_open, "data-block-id")
                                 .or_else(|| xml_attr(open, "data-block-id")),
                             docx_index: c_docx_index,
@@ -1187,7 +1087,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                 marks.code = true;
                 let mut runs = Vec::new();
                 parse_inline_html(code_inner, &marks, &mut runs);
-                out.push(ParsedHtmlTopBlock {
+                out.push(NormalizedTopBlock {
                     block_id: xml_attr(open, "data-block-id"),
                     docx_index,
                     protected: false,
@@ -1207,7 +1107,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                 } else {
                     p.border_bottom_color = Some("CBD5E1".to_string());
                 }
-                out.push(ParsedHtmlTopBlock {
+                out.push(NormalizedTopBlock {
                     block_id: xml_attr(open, "data-block-id"),
                     docx_index,
                     protected: false,
@@ -1221,7 +1121,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
                 parse_html_list_items(inner, ListKind::Ordered, 0, &mut out);
             }
             "table" => {
-                out.push(ParsedHtmlTopBlock {
+                out.push(NormalizedTopBlock {
                     block_id: xml_attr(open, "data-block-id"),
                     docx_index,
                     protected: false,
@@ -1231,7 +1131,7 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<ParsedHtmlTopBlock> {
             _ => {
                 let mut runs = Vec::new();
                 parse_inline_html(el.full_xml(html), &ActiveInlineMarks::default(), &mut runs);
-                out.push(ParsedHtmlTopBlock {
+                out.push(NormalizedTopBlock {
                     block_id: xml_attr(open, "data-block-id"),
                     docx_index,
                     protected: false,

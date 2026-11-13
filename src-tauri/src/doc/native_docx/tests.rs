@@ -598,7 +598,7 @@ fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
     let heading_ids: Vec<_> = super::html::parse_html_to_top_blocks(&reopened.html)
         .into_iter()
         .filter_map(|block| match block.content {
-            super::html::NormalizedBlockContent::Paragraph(p) if p.heading_level.is_some() => {
+            super::blocks::NormalizedBlockContent::Paragraph(p) if p.heading_level.is_some() => {
                 block.block_id
             }
             _ => None,
@@ -987,7 +987,7 @@ fn table_col_widths_and_protected_slices_preserve_ooxml_fidelity() {
             xml.contains(&protected_revision.replace(xml_before, xml_after)),
             "{xml}"
         );
-        let (_, canonical) = saved_edit_state(&bytes, &submitted, true).unwrap();
+        let (receipt_layout, canonical) = saved_edit_state(&bytes, &submitted, true).unwrap();
         assert_eq!(canonical.len(), 1);
         let block = canonical.values().next().unwrap();
         assert!(block.contains(if id == "1" {
@@ -999,6 +999,18 @@ fn table_col_widths_and_protected_slices_preserve_ooxml_fidelity() {
         let filename = dir.join("after-review.docx");
         std::fs::write(&filename, &bytes).unwrap();
         let reopened = docx_to_edit_html(&filename, &dir.join("after_review")).unwrap();
+        let (reopened_markup, _, _, _, reopened_layout, _) =
+            super::read::parse_docx_bytes_to_raw_html_and_context(&bytes, None).unwrap();
+        assert!(
+            super::xml::direct_child_elements(&reopened_markup)
+                .iter()
+                .any(|element| element.full_xml(&reopened_markup) == block),
+            "targeted revision receipt diverged from the full OOXML projection"
+        );
+        assert_eq!(
+            serde_json::to_value(receipt_layout).unwrap(),
+            serde_json::to_value(reopened_layout).unwrap()
+        );
         assert_eq!(
             patch_docx_with_html(&bytes, &reopened.html, None).unwrap(),
             bytes
@@ -1806,5 +1818,97 @@ fn toggling_page_field_does_not_regenerate_footer_or_unrelated_section_propertie
     assert!(!read_zip_entry(&next, "[Content_Types].xml").contains(&part.part));
     assert!(!read_zip_entry(&next, "word/_rels/document.xml.rels")
         .contains(part.part.trim_start_matches("word/")));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// covers: BR-DOC-DATA-002
+// 结构化投影（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）必须与保存侧共用同一 HTML 解析，
+// 块类型、来源索引、样式取值与行内 marks 与现行编辑 HTML 语义一致。
+#[test]
+fn structured_projection_preserves_kinds_anchors_styles_and_runs() {
+    let html = r##"<h1 data-docx-index="0" data-docx-style-role="heading" style="text-align: center; line-height: 1.50; margin-top: 12pt">总标题</h1><p data-docx-index="1" style="margin-left: 24pt; text-indent: 12pt; background-color: #FFE699; border-bottom: 1px solid #CBD5E1">正文<strong>加粗</strong><img src="media/a.png" alt="图" width="1.5in"></p><ul><li data-docx-index="2">列表项</li></ul><table data-docx-index="3"><tbody><tr><td colspan="2" data-binder-cell-shading="#FFE699"><p>单元格</p></td></tr></tbody></table>"##;
+    let projection = super::project_edit_document(html);
+    let json = serde_json::to_value(&projection).expect("投影可序列化");
+    assert_eq!(json["schemaVersion"], 1);
+    assert_eq!(json["blockCount"], 4);
+    let blocks = json["blocks"].as_array().expect("blocks 为数组");
+
+    assert_eq!(blocks[0]["kind"], "heading");
+    assert_eq!(blocks[0]["headingLevel"], 1);
+    assert_eq!(blocks[0]["docxIndex"], 0);
+    assert_eq!(blocks[0]["style"]["textAlign"], "center");
+    assert_eq!(blocks[0]["style"]["lineHeight"], "1.50");
+    assert_eq!(blocks[0]["style"]["marginTop"], "12pt");
+    assert_eq!(blocks[0]["style"]["docxStyleRole"], "heading");
+
+    assert_eq!(blocks[1]["kind"], "paragraph");
+    assert_eq!(blocks[1]["style"]["marginLeft"], "24pt");
+    assert_eq!(blocks[1]["style"]["textIndent"], "12pt");
+    assert_eq!(blocks[1]["style"]["backgroundColor"], "#FFE699");
+    assert_eq!(blocks[1]["style"]["borderBottom"], "1px solid #CBD5E1");
+    let runs = blocks[1]["runs"].as_array().expect("runs 为数组");
+    assert_eq!(runs[0]["kind"], "text");
+    assert_eq!(runs[0]["text"], "正文");
+    assert!(runs[0].get("marks").is_none(), "无格式文本不得携带空 marks");
+    assert_eq!(runs[1]["text"], "加粗");
+    assert_eq!(runs[1]["marks"]["bold"], true);
+    assert_eq!(runs[2]["kind"], "image");
+    assert_eq!(runs[2]["src"], "media/a.png");
+    assert_eq!(runs[2]["alt"], "图");
+    assert_eq!(runs[2]["width"], "1.5in");
+
+    assert_eq!(blocks[2]["kind"], "listItem");
+    assert_eq!(blocks[2]["list"]["kind"], "bullet");
+    assert_eq!(blocks[2]["list"]["level"], 0);
+
+    assert_eq!(blocks[3]["kind"], "table");
+    let cell = &blocks[3]["table"]["rows"][0]["cells"][0];
+    assert_eq!(cell["colspan"], 2);
+    assert_eq!(cell["shading"], "#FFE699");
+    assert_eq!(cell["blocks"][0]["runs"][0]["text"], "单元格");
+}
+
+// covers: BR-DOC-DATA-002
+// 投影是纯函数：同一 HTML 连续投影必须完全相同，避免前端把不稳定结构当作文档真值。
+#[test]
+fn structured_projection_is_deterministic_for_the_same_html() {
+    let html = r#"<h2 data-docx-index="0">标题</h2><p data-docx-index="1">正文<em>斜体</em></p><p data-docx-index="2"><span style="color: #FF0000">红字</span></p>"#;
+    let first = serde_json::to_value(super::project_edit_document(html)).expect("首次投影");
+    let second = serde_json::to_value(super::project_edit_document(html)).expect("再次投影");
+    assert_eq!(first, second);
+    assert_eq!(first["blockCount"], 3);
+}
+
+// covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+// 端到端：真实 docx 打开后，投影的来源索引必须覆盖全部顶层块且严格递增，作为保存回流的锚点前提。
+#[test]
+fn structured_projection_of_reopened_docx_keeps_source_anchor_order() {
+    let source_html = "<h1>标题</h1><p>正文甲</p><p>正文乙</p><table><tbody><tr><td>单元格</td></tr></tbody></table>";
+    let docx = html_to_docx(source_html, None).expect("生成测试 docx");
+    let dir = unique_test_dir("structured-projection");
+    let path = dir.join("doc.docx");
+    std::fs::write(&path, &docx).expect("写入测试 docx");
+    let reopened = docx_to_edit_html(&path, &dir.join("work")).expect("重开 docx");
+
+    let projection = serde_json::to_value(super::project_edit_document(&reopened.html))
+        .expect("投影可序列化");
+    let blocks = projection["blocks"].as_array().expect("blocks 为数组");
+    let indexes: Vec<u64> = blocks
+        .iter()
+        .map(|block| {
+            block["docxIndex"]
+                .as_u64()
+                .expect("打开投影必须携带来源索引")
+        })
+        .collect();
+    let mut sorted = indexes.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted, indexes, "来源索引必须严格递增且唯一");
+    assert_eq!(
+        blocks.len(),
+        reopened.html.matches("data-docx-index=").count(),
+        "投影块数必须与编辑 HTML 的顶层来源锚点数一致"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }

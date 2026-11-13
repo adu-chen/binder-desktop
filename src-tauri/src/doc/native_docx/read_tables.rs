@@ -2,7 +2,7 @@
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
 use super::body::OpenMetrics;
-use super::read_paragraphs::parse_paragraph_props;
+use super::read_paragraphs::read_paragraph_properties;
 use super::read_runs::render_paragraph_children_html;
 use super::styles::{resolve_shading_color_from_open_tag, DocxPackageContext};
 use super::xml::{direct_child_elements, find_first_child, xml_attr};
@@ -191,9 +191,7 @@ pub(super) fn render_table_top_block(
             for p_el in direct_child_elements(tc_inner) {
                 if p_el.name == "w:p" {
                     let p_inner = p_el.inner_xml(tc_inner);
-                    let ppr = find_first_child(p_inner, "w:pPr")
-                        .map(|el| parse_paragraph_props(el.inner_xml(p_inner), ctx))
-                        .unwrap_or_default();
+                    let ppr = read_paragraph_properties(p_inner, ctx);
                     let p_html = render_paragraph_children_html(p_inner, ctx, metrics);
                     let mut p_styles = Vec::new();
                     if let Some(ref a) = ppr.align {

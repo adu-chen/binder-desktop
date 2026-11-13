@@ -56,7 +56,14 @@ pub fn docx_to_edit_html(docx_path: &Path, work_dir: &Path) -> Result<EditHtml, 
     if !docx_path.exists() {
         return Err(convert_fail(&format!("输入 docx 不存在: {docx_path:?}")));
     }
-    let result = native_docx::docx_to_edit_html(docx_path, work_dir)?;
+    checked_edit_html(native_docx::docx_to_edit_html(docx_path, work_dir)?)
+}
+
+pub(crate) fn docx_bytes_to_html(bytes: &[u8], work_dir: &Path) -> Result<String, IpcError> {
+    Ok(checked_edit_html(native_docx::docx_bytes_to_edit_html(bytes, work_dir)?)?.html)
+}
+
+fn checked_edit_html(result: EditHtml) -> Result<EditHtml, IpcError> {
     if result.html.len() > MAX_EDIT_HTML_BYTES {
         return Err(IpcError::new(
             "DOC_EDIT_TOO_LARGE",

@@ -104,7 +104,7 @@ pub(crate) fn emit_doc01<R: tauri::Runtime>(
  * chain: DOC-CONVERT
  * rules: BR-DOC-DATA-002, BR-DOC-DATA-003
  * term_ref: TERM-DOC-001, TERM-DOC-002, TERM-DOC-003
- * boundary: in=BDocxOrEditDraftOpenRequest | out=EditableHtmlWithStyleSubsetAndPageSetupAndDiskBaseline | delegate=edit_chain::docx_to_edit_html
+ * boundary: in=BDocxOrEditDraftOpenRequest | out=EditableHtmlWithStyleSubsetAndPageSetupAndDiskBaseline(andOptionalStructuredProjection) | delegate=edit_chain::docx_to_edit_html,native_docx::project_edit_document
  */
 /// 路由 `doc.open_for_edit`（A-DOC-I-P-01 §2 编辑链）：docx → 可编辑 HTML 与 `page_setup`（纯 Rust
 /// 原生 OOXML 解析，保留样式子集供 TipTap）；回 baseline（docx 字节内容哈希）供保存冲突保护
@@ -158,14 +158,34 @@ pub(crate) fn route_open_for_edit<R: tauri::Runtime>(
             // 图文呈现（BR-DOC-DATA-002 嵌入图片必需子集）：extract-media 把图片解到 work_dir（按 baseline
             // 隔离），HTML 内为相对 `media/…` 路径。逐文件授权入 asset 协议 scope（最小暴露，同 prv.media_src，
             // X-FORBID-004 守界由后端把关）；回 media_base 供前端将相对 <img src> 改写为 asset URL（只读呈现）。
-            Ok(serde_json::json!({
+            // 结构化投影为可选只读附加字段（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）：默认关闭时响应与既有形状逐字段一致。
+            let projection = if bool_param(request, "projection", false) {
+                Some(
+                    serde_json::to_value(doc::native_docx::project_edit_document(&edit_model.html))
+                        .map_err(|e| {
+                            IpcError::new(
+                                "DOC_PROJECTION_FAILED",
+                                &format!("结构化投影序列化失败: {e}"),
+                                false,
+                                false,
+                            )
+                        })?,
+                )
+            } else {
+                None
+            };
+            let mut response = serde_json::json!({
                 "format": "html",
                 "html": edit_model.html,
                 "baseline": baseline.to_string(),
                 "media_base": work_dir.to_string_lossy(),
                 "style_report": edit_model.style_report,
                 "page_setup": edit_model.page_setup,
-            }))
+            });
+            if let (Some(projection), Some(object)) = (projection, response.as_object_mut()) {
+                object.insert("projection".to_string(), projection);
+            }
+            Ok(response)
         }
         Err(e) => {
             // 转换失败：不建编辑会话，OpenError（原文件不受影响）。
@@ -524,9 +544,11 @@ pub(crate) fn route_save_from_edit<R: tauri::Runtime>(
         emit_doc01(app, &rel_path, st);
         return Err(error);
     }
-    let convert_res = doc::edit_chain::patch_docx_with_html_and_page_setup(
+    let submitted = doc::native_docx::SubmittedEdit::parse(html);
+    let source_anchors = submitted.source_anchors();
+    let revision_targets = if resolving_revisions { submitted.revision_targets() } else { Vec::new() };
+    let convert_res = submitted.patch(
         &existing_docx,
-        html,
         Some(&media_dir),
         page_setup.as_ref(),
     );
@@ -541,7 +563,7 @@ pub(crate) fn route_save_from_edit<R: tauri::Runtime>(
         }
     };
     let (saved_page_setup, revision_blocks) =
-        match doc::native_docx::saved_edit_state(&docx_bytes, html, resolving_revisions) {
+        match doc::native_docx::saved_edit_state_from_targets(&docx_bytes, &revision_targets, resolving_revisions) {
             Ok(saved) => saved,
             Err(error) => {
                 let st = doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
@@ -624,7 +646,7 @@ pub(crate) fn route_save_from_edit<R: tauri::Runtime>(
                 "baseline": saved.baseline.to_string(),
                 "media_base": next_media_dir.to_string_lossy(),
                 "page_setup": saved_page_setup,
-                "source_anchors": doc::native_docx::saved_source_anchors(&html),
+                "source_anchors": source_anchors,
                 "revision_blocks": revision_blocks,
             }))
         }
@@ -920,6 +942,66 @@ mod tests {
             !next_media_dir.exists(),
             "发生保存冲突前不得预先创建 next_media_dir"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-DOC-DATA-002
+    // 结构化投影是可选只读附加字段（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）：
+    // 未请求时响应形状不变；请求时只追加 projection，html/page_setup/baseline 全部守恒。
+    #[test]
+    fn open_for_edit_projection_is_opt_in_and_additive() {
+        let root = temp_ws("open-projection");
+        let bytes = doc::edit_chain::html_to_docx("<h1>标题</h1><p>正文</p>", None).unwrap();
+        std::fs::write(root.join("source.docx"), &bytes).unwrap();
+        let (state, app) = setup_state_and_app(&root);
+        let draft = route_create_draft(
+            &req(
+                "doc.create_draft",
+                serde_json::json!({ "relPath": "source.docx" }),
+            ),
+            &state,
+        )
+        .unwrap();
+        let draft_rel = draft["rel_path"].as_str().unwrap().to_string();
+
+        let plain = route_open_for_edit(
+            &req(
+                "doc.open_for_edit",
+                serde_json::json!({ "relPath": draft_rel }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        assert!(
+            plain.get("projection").is_none(),
+            "未请求投影时响应不得出现 projection 字段"
+        );
+
+        let projected = route_open_for_edit(
+            &req(
+                "doc.open_for_edit",
+                serde_json::json!({ "relPath": draft_rel, "projection": true }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        let projection = projected.get("projection").expect("请求投影时必须返回");
+        assert_eq!(projection["schemaVersion"], 1);
+        assert!(projection["blockCount"].as_u64().unwrap() >= 2);
+        assert_eq!(projection["blocks"][0]["kind"], "heading");
+        assert_eq!(projected["format"], "html");
+        // 打开链每次注入新的会话内 blockId（block_backfill），故此处比对顶层锚点数量而非 HTML 字面量。
+        let plain_html = plain["html"].as_str().unwrap();
+        let projected_html = projected["html"].as_str().unwrap();
+        assert_eq!(
+            plain_html.matches("data-docx-index=").count(),
+            projected_html.matches("data-docx-index=").count()
+        );
+        assert!(projected_html.contains("标题") && projected_html.contains("正文"));
+        assert_eq!(projected["baseline"], plain["baseline"]);
+        assert_eq!(projected["page_setup"], plain["page_setup"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

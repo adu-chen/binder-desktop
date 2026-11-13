@@ -1,0 +1,107 @@
+//! Normalized document blocks shared by OOXML writers and input adapters.
+
+use super::styles::ListKind;
+use super::toc::TocEntryItem;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum NormalizedRun {
+    Text {
+        text: String,
+        bold: bool,
+        italic: bool,
+        underline: bool,
+        strike: bool,
+        vert_align: Option<String>,
+        code: bool,
+        color: Option<String>,
+        highlight: Option<String>,
+        font_size_half_pt: Option<u32>,
+        font_family: Option<String>,
+        link_href: Option<String>,
+    },
+    LineBreak,
+    PageBreak,
+    Math {
+        latex: String,
+        display: bool,
+    },
+    Image {
+        src: String,
+        alt: String,
+        width_emu: Option<u64>,
+        height_emu: Option<u64>,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct NormalizedParagraph {
+    pub(super) keep_next: Option<bool>,
+    pub(super) keep_lines: Option<bool>,
+    pub(super) widow_control: Option<bool>,
+    pub(super) style_id: Option<String>,
+    pub(super) style_role: Option<String>,
+    pub(super) heading_level: Option<u8>,
+    pub(super) is_quote: bool,
+    pub(super) is_callout: bool,
+    pub(super) callout_border_color: Option<String>,
+    pub(super) list_kind: Option<ListKind>,
+    pub(super) list_level: u8,
+    pub(super) align: Option<String>,
+    pub(super) line_height_240: Option<u32>,
+    pub(super) space_before_twips: Option<u32>,
+    pub(super) space_after_twips: Option<u32>,
+    pub(super) indent_left_twips: Option<u32>,
+    pub(super) indent_right_twips: Option<u32>,
+    pub(super) indent_first_line_twips: Option<i32>,
+    pub(super) shading_hex: Option<String>,
+    pub(super) border_bottom_color: Option<String>,
+    pub(super) page_break_before: bool,
+    pub(super) runs: Vec<NormalizedRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct NormalizedTableCell {
+    pub(super) is_header: bool,
+    pub(super) colspan: usize,
+    pub(super) rowspan: usize,
+    pub(super) shading_hex: Option<String>,
+    pub(super) paragraphs: Vec<NormalizedParagraph>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct NormalizedTable {
+    pub(super) row_headers: Vec<Option<bool>>,
+    pub(super) col_widths_px: Vec<Option<u32>>,
+    pub(super) rows: Vec<Vec<NormalizedTableCell>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum NormalizedBlockContent {
+    Paragraph(NormalizedParagraph),
+    Table(NormalizedTable),
+    CoverPage {
+        title: String,
+        subtitle: String,
+        author: String,
+        date: String,
+    },
+    Toc {
+        title: String,
+        max_level: u8,
+        entries: Vec<TocEntryItem>,
+    },
+    Protected,
+    ProtectedText {
+        kind: String,
+        edits: Option<super::protected_text::ProtectedTextEdits>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct NormalizedTopBlock {
+    pub(super) block_id: Option<String>,
+    pub(super) docx_index: Option<usize>,
+    pub(super) protected: bool,
+    pub(super) content: NormalizedBlockContent,
+}
+

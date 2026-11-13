@@ -1503,13 +1503,44 @@ pub fn inspect_recovery(
  * boundary: in=CanonicalBDocxHtmlBaselineMediaAndConvertedDocxBytes | out=ImageCountMediaOrderExtentVerifiedOrSaveRejection
  */
 /// 保存转换完成后的最终校验：图片实例、媒体内容、顺序及显式尺寸必须与编辑 HTML 一致。
+#[cfg(test)]
 pub fn verify_docx_images(
     html: &str,
     output_docx: &[u8],
     media_dir: Option<&Path>,
 ) -> Result<(), IpcError> {
-    let tags = image_tags(html);
-    let expected = tags.len();
+    verify_docx_image_occurrences(&expected_docx_images(html)?, output_docx, media_dir)
+}
+
+pub(crate) fn expected_docx_images(html: &str) -> Result<Vec<ExpectedDocxImage>, IpcError> {
+    image_tags(html)
+        .iter()
+        .map(|tag| {
+            Ok(ExpectedDocxImage {
+                src: attribute(tag, "src").ok_or_else(|| {
+                    fail("DOC_IMAGE_RESOURCE_INVALID", "检测到缺少 src 的图片节点，不能安全保存")
+                })?,
+                project_hash: attribute(tag, "data-binder-project-hash"),
+                width_emu: expected_dimension(tag, "width"),
+                height_emu: expected_dimension(tag, "height"),
+            })
+        })
+        .collect()
+}
+
+pub(crate) struct ExpectedDocxImage {
+    src: String,
+    project_hash: Option<String>,
+    width_emu: Option<u64>,
+    height_emu: Option<u64>,
+}
+
+pub(crate) fn verify_docx_image_occurrences(
+    images: &[ExpectedDocxImage],
+    output_docx: &[u8],
+    media_dir: Option<&Path>,
+) -> Result<(), IpcError> {
+    let expected = images.len();
     if expected == 0 {
         return Ok(());
     }
@@ -1523,16 +1554,10 @@ pub fn verify_docx_images(
             ),
         ));
     }
-    for (index, (tag, occurrence)) in tags.iter().zip(&output).enumerate() {
-        let src = attribute(tag, "src").ok_or_else(|| {
-            fail(
-                "DOC_IMAGE_RESOURCE_INVALID",
-                "检测到缺少 src 的图片节点，不能安全保存",
-            )
-        })?;
-        let expected_hash = if let Some(hash) = attribute(tag, "data-binder-project-hash") {
-            Some(hash)
-        } else if is_remote_or_inline(&src) {
+    for (index, (image, occurrence)) in images.iter().zip(&output).enumerate() {
+        let expected_hash = if let Some(hash) = image.project_hash.as_deref() {
+            Some(hash.to_owned())
+        } else if is_remote_or_inline(&image.src) {
             None
         } else {
             let base = media_dir.ok_or_else(|| {
@@ -1541,7 +1566,7 @@ pub fn verify_docx_images(
                     format!("第 {} 张图片缺少媒体基准目录", index + 1),
                 )
             })?;
-            let relative = safe_relative_path(&src)?;
+            let relative = safe_relative_path(&image.src)?;
             let bytes = std::fs::read(base.join(relative)).map_err(|error| {
                 fail(
                     "DOC_IMAGE_RESOURCE_MISSING",
@@ -1559,12 +1584,12 @@ pub fn verify_docx_images(
         for (name, expected_emu, actual_emu) in [
             (
                 "宽度",
-                expected_dimension(tag, "width"),
+                image.width_emu,
                 occurrence.width_emu,
             ),
             (
                 "高度",
-                expected_dimension(tag, "height"),
+                image.height_emu,
                 occurrence.height_emu,
             ),
         ] {

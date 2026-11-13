@@ -7,6 +7,7 @@ use crate::ipc::IpcError;
 mod archive;
 mod blank;
 mod body;
+mod blocks;
 mod html;
 mod images;
 mod markdown;
@@ -15,6 +16,7 @@ mod layout;
 pub use layout::{SectionSettings, DocumentTypography, DocumentLayoutMetadata, LayoutSection, HeaderFooterContent, HeaderFooterVariants};
 mod package;
 mod patch;
+mod projection;
 mod protected_text;
 mod read;
 mod read_paragraphs;
@@ -32,13 +34,13 @@ mod xml;
 mod tests;
 
 pub use blank::build_blank_docx_bytes;
-pub use images::verify_docx_image_layouts;
 pub use markdown::{docx_to_markdown, extract_plain_text, markdown_to_docx};
 pub use patch::{
     html_to_docx, html_to_docx_with_page_setup, patch_docx_with_html,
     patch_docx_with_html_and_page_setup,
 };
 pub use read::docx_to_edit_html;
+pub(crate) use read::docx_bytes_to_edit_html;
 
 const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const NS_WP: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
@@ -118,6 +120,58 @@ pub fn read_page_setup(bytes: &[u8]) -> Result<PageSetupMeta, IpcError> {
     read::read_page_metadata(bytes)
 }
 
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-209
+ * type: QUERY
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=editorHtml | out=versionedDocProjection | consumer=doc.open_for_edit
+ */
+/// 把打开侧产出的编辑 HTML 投影为版本化结构（只读影子契约，BDOCX-STRUCTURED-EDIT-PROTOCOL-01）。
+///
+/// 纯函数且无副作用：不读盘、不物化媒体、不改写 HTML、不进入保存链。
+/// 与保存侧共用同一 HTML 解析（`html::parse_html_to_top_blocks`），不复制第二套解析逻辑。
+pub(crate) fn project_edit_document(html: &str) -> projection::DocProjection {
+    projection::project_edit_html(html)
+}
+
+pub(crate) struct SubmittedEdit<'a> {
+    html: &'a str,
+    blocks: Vec<blocks::NormalizedTopBlock>,
+}
+
+impl<'a> SubmittedEdit<'a> {
+    pub(crate) fn parse(html: &'a str) -> Self {
+        Self { html, blocks: html::parse_html_to_top_blocks(html) }
+    }
+
+    pub(crate) fn patch(
+        self,
+        base: &[u8],
+        media_dir: Option<&std::path::Path>,
+        page_setup: Option<&PageSetupMeta>,
+    ) -> Result<Vec<u8>, IpcError> {
+        patch::patch_submitted_blocks(base, self.html, self.blocks, media_dir, page_setup)
+    }
+
+    pub(crate) fn source_anchors(&self) -> std::collections::BTreeMap<String, usize> {
+        self.blocks.iter().enumerate()
+            .filter_map(|(index, block)| block.block_id.clone().map(|id| (id, index)))
+            .collect()
+    }
+
+    pub(crate) fn revision_targets(&self) -> Vec<(usize, Option<String>)> {
+        self.blocks.iter().enumerate().filter_map(|(index, block)| {
+            match &block.content {
+                blocks::NormalizedBlockContent::ProtectedText { edits: Some(edits), .. }
+                    if !edits.decisions.is_empty() => Some((index, block.block_id.clone())),
+                _ => None,
+            }
+        }).collect()
+    }
+}
+
 /// Source provenance for the just-saved HTML; never changes block identities.
 /**
  * @GOV
@@ -127,8 +181,9 @@ pub fn read_page_setup(bytes: &[u8]) -> Result<PageSetupMeta, IpcError> {
  * rules: BR-DOC-DATA-002
  * boundary: in=savedEditorHtml | out=blockIdToSavedSourceIndexMap | consumer=doc.save_from_edit
  */
+#[cfg(test)]
 pub fn saved_source_anchors(html: &str) -> std::collections::BTreeMap<String,usize> {
-    html::parse_html_to_top_blocks(html).iter().enumerate().filter_map(|(i,b)|b.block_id.clone().map(|id|(id,i))).collect()
+    SubmittedEdit::parse(html).source_anchors()
 }
 
 /**
@@ -140,33 +195,30 @@ pub fn saved_source_anchors(html: &str) -> std::collections::BTreeMap<String,usi
  * boundary: in=patchedDocxArchiveAndSubmittedEditorHtml | out=PageSetupMetaAndCanonicalRevisionParagraphs | consumer=doc.save_from_edit
  */
 /// Reproject paragraphs whose revision state changed, using their saved source positions.
+#[cfg(test)]
 pub fn saved_edit_state(
     bytes: &[u8],
     submitted: &str,
     resolving_revisions: bool,
 ) -> Result<(PageSetupMeta, std::collections::BTreeMap<String, String>), IpcError> {
+    saved_edit_state_from_targets(bytes, &SubmittedEdit::parse(submitted).revision_targets(), resolving_revisions)
+}
+
+pub(crate) fn saved_edit_state_from_targets(
+    bytes: &[u8],
+    targets: &[(usize, Option<String>)],
+    resolving_revisions: bool,
+) -> Result<(PageSetupMeta, std::collections::BTreeMap<String, String>), IpcError> {
     if !resolving_revisions {
         return Ok((read_page_setup(bytes)?, std::collections::BTreeMap::new()));
     }
-    let (raw, _, _, _, page_setup, _) = read::parse_docx_bytes_to_raw_html_and_context(bytes, None)?;
+    let (page_setup, rendered) =
+        read::read_saved_revision_paragraphs(bytes, targets.iter().map(|(index, _)| *index))?;
     let mut blocks = std::collections::BTreeMap::new();
-    let rendered: std::collections::BTreeMap<usize, &str> = xml::direct_child_elements(&raw)
-        .iter()
-        .filter_map(|el| {
-            let index = xml::xml_attr(el.open_tag(&raw), "data-docx-index")?.parse().ok()?;
-            Some((index, el.full_xml(&raw)))
-        })
-        .collect();
-    for (index, block) in html::parse_html_to_top_blocks(submitted).into_iter().enumerate() {
-        let html::NormalizedBlockContent::ProtectedText { edits: Some(edits), .. } = block.content else {
-            continue;
-        };
-        if edits.decisions.is_empty() {
-            continue;
-        }
-        let id = block.block_id.ok_or_else(|| convert_fail("处理修订的段落缺少编辑器标识"))?;
-        let markup = rendered.get(&index).ok_or_else(|| convert_fail("无法定位保存后的修订段落"))?;
-        if blocks.insert(id, (*markup).to_owned()).is_some() {
+    for (index, id) in targets {
+        let id = id.clone().ok_or_else(|| convert_fail("处理修订的段落缺少编辑器标识"))?;
+        let markup = rendered.get(index).ok_or_else(|| convert_fail("无法定位保存后的修订段落"))?;
+        if blocks.insert(id, markup.clone()).is_some() {
             return Err(convert_fail("处理修订的段落标识重复"));
         }
     }

@@ -1,8 +1,9 @@
 //! DOC-CONVERT · 字符样式、图片与段内 HTML 解码。
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
+use super::blocks::NormalizedRun;
 use super::body::OpenMetrics;
-use super::math::{omml_local_name, render_omml_html, resolve_word_rel_zip_path};
+use super::math::{omml_local_name, project_formula, render_formula_html, resolve_word_rel_zip_path, FormulaProjection};
 use super::styles::{
     resolve_color_from_open_tag, resolve_font_from_open_tag, resolve_shading_color_from_open_tag,
     DocxPackageContext,
@@ -51,11 +52,11 @@ pub(super) fn extract_plain_text_from_w_t(xml: &str) -> String {
     out
 }
 
-fn render_run_drawing_html(
+fn read_run_image(
     drawing_xml: &str,
     ctx: &DocxPackageContext,
     metrics: &mut OpenMetrics,
-) -> Option<String> {
+) -> Option<NormalizedRun> {
     let blip_tag = find_descendant_tag(drawing_xml, "a:blip")
         .or_else(|| find_descendant_tag(drawing_xml, "v:imagedata"))?;
     let r_id = xml_attr(&blip_tag, "r:embed").or_else(|| xml_attr(&blip_tag, "r:id"))?;
@@ -85,9 +86,17 @@ fn render_run_drawing_html(
         .and_then(|tag| xml_attr(&tag, "descr").or_else(|| xml_attr(&tag, "title")))
         .unwrap_or_default();
 
-    let mut attrs = format!(r#"src="{}""#, escape_html_attr(&src));
+    if cx.is_some() || cy.is_some() {
+        metrics.restored_sized_images += 1;
+    }
+    metrics.restored_images += 1;
+    Some(NormalizedRun::Image { src, alt, width_emu: cx, height_emu: cy })
+}
+
+fn render_image_html(src: &str, alt: &str, cx: Option<u64>, cy: Option<u64>) -> String {
+    let mut attrs = format!(r#"src="{}""#, escape_html_attr(src));
     if !alt.is_empty() {
-        attrs.push_str(&format!(r#" alt="{}""#, escape_html_attr(&alt)));
+        attrs.push_str(&format!(r#" alt="{}""#, escape_html_attr(alt)));
     }
     let mut styles = Vec::new();
     if let Some(cx_val) = cx {
@@ -97,11 +106,9 @@ fn render_run_drawing_html(
         styles.push(format!("height:{}", format_emu_as_in(cy_val)));
     }
     if !styles.is_empty() {
-        metrics.restored_sized_images += 1;
         attrs.push_str(&format!(r#" style="{}""#, styles.join(";")));
     }
-    metrics.restored_images += 1;
-    Some(format!("<img {attrs}>"))
+    format!("<img {attrs}>")
 }
 
 pub(super) fn find_descendant_tag(xml: &str, tag_name: &str) -> Option<String> {
@@ -246,6 +253,54 @@ pub(super) fn format_half_pt_as_css_pt(half_pt: u32) -> String {
     }
 }
 
+fn read_run(
+    xml: &str,
+    context: &DocxPackageContext,
+    metrics: &mut OpenMetrics,
+) -> (RunProps, Vec<NormalizedRun>) {
+    let mut properties = RunProps::default();
+    let mut content = Vec::new();
+    let children = direct_child_elements(xml);
+    for child in &children {
+        if child.name == "w:rPr" {
+            properties = parse_run_props(child.inner_xml(xml), context);
+        }
+    }
+    for child in children {
+        let run = match child.name.as_str() {
+            "w:t" | "w:tab" => NormalizedRun::Text {
+                text: if child.name == "w:tab" {
+                    "\t".to_owned()
+                } else {
+                    unescape_entities(child.inner_xml(xml))
+                },
+                bold: properties.bold,
+                italic: properties.italic,
+                underline: properties.underline,
+                strike: properties.strike,
+                vert_align: properties.vert_align.clone(),
+                code: properties.code,
+                color: properties.color.clone(),
+                highlight: properties.highlight.clone(),
+                font_size_half_pt: properties.font_size_half_pt,
+                font_family: properties.font_family.clone(),
+                link_href: None,
+            },
+            "w:br" if xml_attr(child.open_tag(xml), "w:type").as_deref() == Some("page") => {
+                NormalizedRun::PageBreak
+            }
+            "w:br" => NormalizedRun::LineBreak,
+            "w:drawing" | "w:pict" => {
+                content.extend(read_run_image(child.full_xml(xml), context, metrics));
+                continue;
+            }
+            _ => continue,
+        };
+        content.push(run);
+    }
+    (properties, content)
+}
+
 /**
  * @GOV
  * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-009
@@ -255,42 +310,21 @@ pub(super) fn format_half_pt_as_css_pt(half_pt: u32) -> String {
  * boundary: in=wordRunXmlAndDocxPackageContext | out=styledInlineHtml | consumer=render_paragraph_children_html
  */
 fn render_run_element_html(
-    run_inner_xml: &str,
-    ctx: &DocxPackageContext,
+    run: (RunProps, Vec<NormalizedRun>),
     metrics: &mut OpenMetrics,
     in_hyperlink: bool,
 ) -> String {
-    let mut rpr = RunProps::default();
+    let (rpr, children) = run;
     let mut content_html = String::new();
-
-    for child in direct_child_elements(run_inner_xml) {
-        match child.name.as_str() {
-            "w:rPr" => {
-                rpr = parse_run_props(child.inner_xml(run_inner_xml), ctx);
+    for child in children {
+        match child {
+            NormalizedRun::Text { text, .. } => content_html.push_str(&escape_html_text(&text)),
+            NormalizedRun::PageBreak => content_html.push_str(r#"<br data-docx-page-break="1" />"#),
+            NormalizedRun::LineBreak => content_html.push_str("<br>"),
+            NormalizedRun::Image { src, alt, width_emu, height_emu } => {
+                content_html.push_str(&render_image_html(&src, &alt, width_emu, height_emu));
             }
-            "w:t" => {
-                let text = unescape_entities(child.inner_xml(run_inner_xml));
-                content_html.push_str(&escape_html_text(&text));
-            }
-            "w:br" => {
-                let open = child.open_tag(run_inner_xml);
-                if xml_attr(open, "w:type").as_deref() == Some("page") {
-                    content_html.push_str(r#"<br data-docx-page-break="1" />"#);
-                } else {
-                    content_html.push_str("<br>");
-                }
-            }
-            "w:tab" => {
-                content_html.push('\t');
-            }
-            "w:drawing" | "w:pict" => {
-                if let Some(img_html) =
-                    render_run_drawing_html(child.full_xml(run_inner_xml), ctx, metrics)
-                {
-                    content_html.push_str(&img_html);
-                }
-            }
-            _ => {}
+            NormalizedRun::Math { .. } => unreachable!("formula nodes are read at paragraph level"),
         }
     }
 
@@ -355,64 +389,70 @@ fn render_run_element_html(
     out
 }
 
+enum ParagraphChild {
+    Run((RunProps, Vec<NormalizedRun>)),
+    Link { href: String, runs: Vec<(RunProps, Vec<NormalizedRun>)> },
+    Formula(FormulaProjection),
+}
+
+fn read_paragraph_children(
+    xml: &str,
+    context: &DocxPackageContext,
+    metrics: &mut OpenMetrics,
+) -> Vec<ParagraphChild> {
+    direct_child_elements(xml).into_iter().filter_map(|child| {
+        match child.name.as_str() {
+            "w:r" => Some(ParagraphChild::Run(read_run(child.inner_xml(xml), context, metrics))),
+            "w:hyperlink" => {
+                let open = child.open_tag(xml);
+                let href = xml_attr(open, "r:id")
+                    .and_then(|id| context.relationships.get(&id).map(|rel| rel.target.clone()))
+                    .or_else(|| xml_attr(open, "w:anchor").map(|anchor| format!("#{anchor}")))
+                    .unwrap_or_else(|| "#".to_owned());
+                let inner = child.inner_xml(xml);
+                let runs = direct_child_elements(inner).into_iter()
+                    .filter(|element| element.name == "w:r")
+                    .map(|element| read_run(element.inner_xml(inner), context, metrics))
+                    .collect();
+                Some(ParagraphChild::Link { href, runs })
+            }
+            "w:drawing" | "w:pict" => read_run_image(child.full_xml(xml), context, metrics)
+                .map(|image| ParagraphChild::Run((RunProps::default(), vec![image]))),
+            name if matches!(omml_local_name(name), "oMathPara" | "oMath") => {
+                Some(ParagraphChild::Formula(project_formula(
+                    child.full_xml(xml),
+                    omml_local_name(name) == "oMathPara",
+                )))
+            }
+            _ => None,
+        }
+    }).collect()
+}
+
 pub(super) fn render_paragraph_children_html(
     p_inner_xml: &str,
     ctx: &DocxPackageContext,
     metrics: &mut OpenMetrics,
 ) -> String {
     let mut out = String::new();
-    for child in direct_child_elements(p_inner_xml) {
-        let local = omml_local_name(&child.name);
-        match child.name.as_str() {
-            "w:r" => {
-                out.push_str(&render_run_element_html(
-                    child.inner_xml(p_inner_xml),
-                    ctx,
-                    metrics,
-                    false,
-                ));
+    for child in read_paragraph_children(p_inner_xml, ctx, metrics) {
+        match child {
+            ParagraphChild::Run(run) => {
+                out.push_str(&render_run_element_html(run, metrics, false));
             }
-            "w:hyperlink" => {
-                let open = child.open_tag(p_inner_xml);
-                let r_id = xml_attr(open, "r:id");
-                let anchor = xml_attr(open, "w:anchor");
-                let href = r_id
-                    .and_then(|id| ctx.relationships.get(&id).map(|r| r.target.clone()))
-                    .or_else(|| anchor.map(|a| format!("#{a}")))
-                    .unwrap_or_else(|| "#".to_string());
-                let link_inner = child.inner_xml(p_inner_xml);
-                let mut link_content = String::new();
-                for sub in direct_child_elements(link_inner) {
-                    if sub.name == "w:r" {
-                        link_content.push_str(&render_run_element_html(
-                            sub.inner_xml(link_inner),
-                            ctx,
-                            metrics,
-                            true,
-                        ));
-                    }
+            ParagraphChild::Link { href, runs } => {
+                let mut content = String::new();
+                for run in runs {
+                    content.push_str(&render_run_element_html(run, metrics, true));
                 }
-                if !link_content.is_empty() {
+                if !content.is_empty() {
                     out.push_str(&format!(
-                        r#"<a href="{}">{link_content}</a>"#,
-                        escape_html_attr(&href)
+                        r#"<a href="{}">{content}</a>"#,
+                        escape_html_attr(&href),
                     ));
                 }
             }
-            "w:drawing" | "w:pict" => {
-                if let Some(img_html) =
-                    render_run_drawing_html(child.full_xml(p_inner_xml), ctx, metrics)
-                {
-                    out.push_str(&img_html);
-                }
-            }
-            _ if matches!(local, "oMathPara" | "oMath") => {
-                out.push_str(&render_omml_html(
-                    child.full_xml(p_inner_xml),
-                    local == "oMathPara",
-                ));
-            }
-            _ => {}
+            ParagraphChild::Formula(formula) => out.push_str(&render_formula_html(formula)),
         }
     }
     out

@@ -1,7 +1,7 @@
 //! DOC-CONVERT · 段落、字符与表格 OOXML 生成。
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
-use super::html::{NormalizedParagraph, NormalizedRun, NormalizedTable};
+use super::blocks::{NormalizedParagraph, NormalizedRun, NormalizedTable};
 use super::math::{latex_to_omml, omml_is_editable, omml_local_name, omml_to_latex};
 use super::package::PackageBuilderState;
 use super::styles::{

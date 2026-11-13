@@ -3,7 +3,8 @@
 
 use super::body::split_document_body;
 use super::convert_fail;
-use super::html::{parse_html_to_top_blocks, NormalizedBlockContent, NormalizedRun};
+use super::blocks::{NormalizedBlockContent, NormalizedRun};
+use super::html::parse_html_to_top_blocks;
 use super::patch::html_to_docx;
 use super::read::parse_docx_bytes_to_raw_html_and_context;
 use super::read_runs::extract_plain_text_from_w_t;

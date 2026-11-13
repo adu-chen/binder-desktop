@@ -50,11 +50,44 @@ pub(super) fn parse_docx_bytes_to_raw_html_and_context(
     source_docx: &[u8],
     work_dir: Option<&Path>,
 ) -> Result<DocxProjection, IpcError> {
-    read_docx_projection(source_docx, work_dir, true)
+    read_docx_projection(source_docx, work_dir)
 }
 
 pub(super) fn read_page_metadata(bytes: &[u8]) -> Result<PageSetupMeta, IpcError> {
-    Ok(read_docx_projection(bytes, None, false)?.4)
+    Ok(read_docx_source(bytes, None)?.page_setup)
+}
+
+pub(super) fn read_saved_revision_paragraphs(
+    bytes: &[u8],
+    indices: impl IntoIterator<Item = usize>,
+) -> Result<(PageSetupMeta, BTreeMap<usize, String>), IpcError> {
+    let indices: std::collections::BTreeSet<_> = indices.into_iter().collect();
+    let source = read_docx_source(bytes, None)?;
+    let layout = source.page_setup.layout.as_ref().ok_or_else(|| convert_fail("DOC_LAYOUT_MISSING"))?;
+    let mut metrics = empty_open_metrics(source.detected_resources);
+    let mut paragraphs = BTreeMap::new();
+    for &index in &indices {
+        let element = source.elements.get(index)
+            .filter(|element| element.docx_index == index && element.name == "w:p")
+            .ok_or_else(|| convert_fail("无法定位保存后的修订段落"))?;
+        let RenderedTopBlock::Normal(markup) =
+            render_paragraph_top_block(index, &element.raw_xml, &source.context, &mut metrics)
+        else {
+            // Grouped paragraphs need the same surrounding context as a full reopen.
+            let (html, _) = render_docx_source(&source)?;
+            let paragraphs = super::xml::direct_child_elements(&html)
+                .into_iter()
+                .filter_map(|element| {
+                    let index = super::xml::xml_attr(element.open_tag(&html), "data-docx-index")?
+                        .parse().ok()?;
+                    indices.contains(&index).then(|| (index, element.full_xml(&html).to_owned()))
+                })
+                .collect();
+            return Ok((source.page_setup, paragraphs));
+        };
+        paragraphs.insert(index, super::layout::annotate_html(markup, layout));
+    }
+    Ok((source.page_setup, paragraphs))
 }
 
 type DocxProjection = (
@@ -66,11 +99,18 @@ type DocxProjection = (
     String,
 );
 
-fn read_docx_projection(
+struct DocxSource {
+    context: DocxPackageContext,
+    elements: Vec<RawBodyElement>,
+    page_setup: PageSetupMeta,
+    section_properties: String,
+    detected_resources: usize,
+}
+
+fn read_docx_source(
     source_docx: &[u8],
     work_dir: Option<&Path>,
-    project_body: bool,
-) -> Result<DocxProjection, IpcError> {
+) -> Result<DocxSource, IpcError> {
     let mut archive = image_media::open_bounded_zip_archive(source_docx, "DOC_CONVERT_FAILED")?;
     let mut total_bytes = 0u64;
 
@@ -197,7 +237,20 @@ fn read_docx_projection(
 
     let (_prefix, elements, sect_pr_xml, _suffix) = split_document_body(&document_xml)?;
     let mut page_setup = extract_page_setup(&document_xml, &sect_pr_xml, &ctx, &parts_xml);
-    let mut metrics = OpenMetrics {
+    page_setup.layout = Some(super::layout::extract_layout(
+        &document_xml, &elements, &sect_pr_xml, &ctx, &parts_xml,
+    ));
+    Ok(DocxSource {
+        context: ctx,
+        elements,
+        page_setup,
+        section_properties: sect_pr_xml,
+        detected_resources,
+    })
+}
+
+fn empty_open_metrics(detected_resources: usize) -> OpenMetrics {
+    OpenMetrics {
         color: ColorRecovery::default(),
         cell_shading: CellShadingRecovery::default(),
         detected_images: 0,
@@ -205,35 +258,35 @@ fn read_docx_projection(
         detected_sized_images: 0,
         restored_sized_images: 0,
         detected_resources,
-    };
-
-    let layout =
-        super::layout::extract_layout(&document_xml, &elements, &sect_pr_xml, &ctx, &parts_xml);
-    if !project_body {
-        page_setup.layout = Some(layout);
-        return Ok((
-            String::new(),
-            ctx,
-            elements,
-            metrics,
-            page_setup,
-            sect_pr_xml,
-        ));
     }
-    let mut rendered_blocks = Vec::with_capacity(elements.len());
-    for elem in &elements {
+}
+
+fn read_docx_projection(
+    source_docx: &[u8],
+    work_dir: Option<&Path>,
+) -> Result<DocxProjection, IpcError> {
+    let source = read_docx_source(source_docx, work_dir)?;
+    let (html, metrics) = render_docx_source(&source)?;
+    Ok((html, source.context, source.elements, metrics, source.page_setup, source.section_properties))
+}
+
+fn render_docx_source(source: &DocxSource) -> Result<(String, OpenMetrics), IpcError> {
+    let ctx = &source.context;
+    let mut metrics = empty_open_metrics(source.detected_resources);
+    let mut rendered_blocks = Vec::with_capacity(source.elements.len());
+    for elem in &source.elements {
         match elem.name.as_str() {
             "w:p" => {
                 rendered_blocks.push(render_paragraph_top_block(
                     elem.docx_index,
                     &elem.raw_xml,
-                    &ctx,
+                    ctx,
                     &mut metrics,
                 ));
             }
             "w:tbl" => {
                 let mut table =
-                    render_table_top_block(elem.docx_index, &elem.raw_xml, &ctx, &mut metrics);
+                    render_table_top_block(elem.docx_index, &elem.raw_xml, ctx, &mut metrics);
                 if let Some(kind) = protected_table_kind(&elem.raw_xml) {
                     table = table.replacen(
                         "<table ",
@@ -247,7 +300,7 @@ fn read_docx_projection(
             }
             "w:sdt" => {
                 if let Some(cover_html) =
-                    try_render_cover_page_sdt(elem.docx_index, &elem.raw_xml, &ctx, &mut metrics)
+                    try_render_cover_page_sdt(elem.docx_index, &elem.raw_xml, ctx, &mut metrics)
                 {
                     rendered_blocks.push(RenderedTopBlock::Normal(cover_html));
                 } else if let Some(toc_html) = try_render_toc_sdt(elem.docx_index, &elem.raw_xml) {
@@ -297,9 +350,9 @@ fn read_docx_projection(
         .cell_shading
         .detected_shaded_cells
         .saturating_sub(metrics.cell_shading.restored_cells);
-    let raw_html = super::layout::annotate_html(assemble_top_blocks_html(rendered_blocks), &layout);
-    page_setup.layout = Some(layout);
-    Ok((raw_html, ctx, elements, metrics, page_setup, sect_pr_xml))
+    let layout = source.page_setup.layout.as_ref().ok_or_else(|| convert_fail("DOC_LAYOUT_MISSING"))?;
+    let raw_html = super::layout::annotate_html(assemble_top_blocks_html(rendered_blocks), layout);
+    Ok((raw_html, metrics))
 }
 
 /**
@@ -312,13 +365,17 @@ fn read_docx_projection(
  */
 /// 原生打开侧：解析 `.docx` 并生成编辑器 HTML、页面设置与样式恢复报告（零 Pandoc 进程）。
 pub fn docx_to_edit_html(docx_path: &Path, work_dir: &Path) -> Result<EditHtml, IpcError> {
-    std::fs::create_dir_all(work_dir).map_err(|e| convert_fail(e.to_string()))?;
     let source_docx = std::fs::read(docx_path).map_err(|e| convert_fail(e.to_string()))?;
+    docx_bytes_to_edit_html(&source_docx, work_dir)
+}
+
+pub(crate) fn docx_bytes_to_edit_html(source_docx: &[u8], work_dir: &Path) -> Result<EditHtml, IpcError> {
+    std::fs::create_dir_all(work_dir).map_err(|e| convert_fail(e.to_string()))?;
     let (raw_html, _ctx, _elements, metrics, page_setup, _sect_pr_xml) =
-        parse_docx_bytes_to_raw_html_and_context(&source_docx, Some(work_dir))?;
+        parse_docx_bytes_to_raw_html_and_context(source_docx, Some(work_dir))?;
 
     let html = block_backfill::inject_missing_data_block_ids(&raw_html);
-    let image_recovery = image_media::inspect_recovery(&source_docx, &html, work_dir)
+    let image_recovery = image_media::inspect_recovery(source_docx, &html, work_dir)
         .unwrap_or_else(|_| ImageRecovery {
             detected_images: metrics.detected_images,
             restored_images: metrics.restored_images,

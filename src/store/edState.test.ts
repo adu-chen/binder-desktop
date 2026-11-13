@@ -397,3 +397,34 @@ describe("outlineStore · sameOutline / set", () => {
   });
 });
 }
+
+// covers: BR-ED-STATE-001
+it("materializes only the current BDocx revision when a snapshot needs HTML", () => {
+  edStore.loadDoc("large.draft.docx", "<p>Base</p>", 1, null, "html", "html");
+  const base = edStore.getSnapshot().sessions["large.draft.docx"];
+  let reads = 0;
+  edStore.updateEditorRevision("large.draft.docx", () => {
+    reads++;
+    return "<p>First edit</p>";
+  });
+  edStore.updateEditorRevision("large.draft.docx", () => {
+    reads++;
+    return "<p>Latest edit</p>";
+  });
+  const current = edStore.getSnapshot().sessions["large.draft.docx"];
+  expect(current.tabState).toBe("dirty");
+  expect(current.sessionVersion).toBe(base.sessionVersion + 2);
+  expect(reads).toBe(0);
+  edStore.loadDoc("other.draft.docx", "<p>Other</p>", 2, null, "html", "html");
+  let unrelatedReads = 0;
+  edStore.updateEditorRevision("other.draft.docx", () => {
+    unrelatedReads++;
+    return "<p>Unrelated edit</p>";
+  });
+  const [snapshot] = edStore.getOpenSnapshots("active_editor", "large.draft.docx");
+  expect(unrelatedReads).toBe(0);
+  expect(snapshot.content).toBe("<p>Latest edit</p>");
+  expect(snapshot.contentHash).not.toBe(base.contentHash);
+  expect(edStore.getSnapshot().sessions["large.draft.docx"].content).toBe(snapshot.content);
+  expect(reads).toBe(1);
+});

@@ -642,15 +642,15 @@ function collectAgentContextV2(
           const content = getActiveDocumentContent(session.editFormat, session.contentFormat);
           if (content !== null) {
             edStore.updateContent(relPath, content);
-            snapshot = attachActiveStructuredSnapshots(edStore.getOpenSnapshots().filter((s) => s.relPath === relPath), relPath)[0];
+            snapshot = attachActiveStructuredSnapshots(edStore.getOpenSnapshots("active_editor", relPath), relPath)[0];
           } else { availability = "unavailable"; reasonCode = "AG_ACTIVE_SNAPSHOT_REQUIRED"; }
         } else if (session.contentFormat === "html") {
           availability = "loading"; reasonCode = "AG_ACTIVE_SESSION_LOADING";
         } else {
-          snapshot = edStore.getOpenSnapshots("active_editor_session").find((s) => s.relPath === relPath);
+          snapshot = edStore.getOpenSnapshots("active_editor_session", relPath)[0];
         }
       } else {
-        snapshot = edStore.getOpenSnapshots("active_editor_session").find((s) => s.relPath === relPath);
+        snapshot = edStore.getOpenSnapshots("active_editor_session", relPath)[0];
       }
       if (snapshot) availability = "ready";
     }

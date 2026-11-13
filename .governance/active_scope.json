@@ -2438,5 +2438,45 @@
         "Word/WPS 全文逐页对照和输入法候选"
       ]
     }
+  },
+  "bdocx_structured_edit_protocol_work_package": {
+    "id": "BDOCX-STRUCTURED-EDIT-PROTOCOL-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "IMPLEMENTATION",
+    "status": "READY",
+    "confirmation": "YES",
+    "authorization": "人类授权原文「按照建议进行」，并在本轮选择方案 A（编辑器语义投影）与「确认，按清单执行」",
+    "issue_trace": ".governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md",
+    "allowed_files": [
+      "src-tauri/src/doc/native_docx/projection.rs",
+      "src-tauri/src/doc/native_docx.rs",
+      "src-tauri/src/doc/native_docx/blocks.rs",
+      "src-tauri/src/doc/native_docx/tests.rs",
+      "src-tauri/src/doc/routes.rs",
+      "src/services/docService.ts",
+      "docs/01_modules/DOC/A-DOC-I-P-01_文档转换接口协议.md",
+      ".governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/active_scope.json"
+    ],
+    "forbidden_files": [
+      "ADU.md",
+      "ADP.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "src/components/**",
+      "src/store/**",
+      "src-tauri/src/ag/**",
+      "src-tauri/src/de/**",
+      "src-tauri/src/ws/**"
+    ],
+    "constraints": [
+      "只读影子投影：不读盘、不物化媒体、不改写 HTML、不进入保存链",
+      "未请求 projection 时 doc.open_for_edit 响应形状与耗时保持既有行为",
+      "投影使用编辑器语义（CSS 字符串），与保存侧 OOXML 单位通过既有换算规则对齐",
+      "不切换会话真值、不改 Agent/Diff 载荷、不改 v1 html 字段"
+    ],
+    "runtime_report": ".governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md §Task Runtime Report"
   }
+
 }

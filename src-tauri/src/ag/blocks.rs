@@ -573,7 +573,7 @@ pub fn read_editable_snapshot(
         let baseline = crate::workspace::save::content_hash(&bytes);
         let work_dir = crate::doc::runtime_sub_dir("ag-snapshot").join(format!("{baseline:x}"));
         (
-            crate::doc::edit_chain::docx_to_html(abs, &work_dir)?,
+            crate::doc::edit_chain::docx_bytes_to_html(&bytes, &work_dir)?,
             if is_native_docx {
                 "doc_convert_readonly".to_string()
             } else {

@@ -27,12 +27,20 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 | command | 参数（语义） | 结果 | 特有错误/状态 | 归属 |
 |---|---|---|---|---|
 | `doc.create_draft` | sourcePath（原生 `.docx`）、`overwrite`（可选 bool，默认 `false`） | 创建或直接返回同目录 `{stem}.draft.docx`（EditDraft / b-docx）路径与 `alreadyExisted` 标记 | `DOC_DRAFT_SOURCE_IS_BDOCX`（禁止对既有 `*.draft.docx` 或 `is_bdocx = true` 二次套娃）；目标已存在且 `overwrite=false` 返回既有草稿不覆盖；守界 X-FORBID-004 | TERM-DOC-002/003、BR-DOC-DATA-001 |
-| `doc.open_for_edit` | DocRef（强校验 `b-docx`） | 统一编辑模型（HTML，含 Callout / `<w:sdt>` 封面目录 / `<m:oMath>` / PageSetup 元数据 / 受保护 OOXML 只读标记）+ 会话级 `data-block-id` & `data-docx-index` + `app_data_dir/doc-runtime/` baseline 媒体目录 + 同次 `style_report`（含五档检测、`fontSubstitutions`、保护块计数） | 拒绝非 BDocx；**convert_failed**（→SM-DOC-01 OpenError，会话不建立，对接 ed loadFail/parseFail）；媒体授权失败 | BR-DOC-DATA-001/002/003、BR-DOC-STATE-001 |
+| `doc.open_for_edit` | DocRef（强校验 `b-docx`）、`projection`（可选 bool，默认 `false`，只读影子投影开关） | 统一编辑模型（HTML，含 Callout / `<w:sdt>` 封面目录 / `<m:oMath>` / PageSetup 元数据 / 受保护 OOXML 只读标记）+ 会话级 `data-block-id` & `data-docx-index` + `app_data_dir/doc-runtime/` baseline 媒体目录 + 同次 `style_report`（含五档检测、`fontSubstitutions`、保护块计数）；`projection=true` 时**附加** `projection`（`schemaVersion=1` 的版本化结构投影） | 拒绝非 BDocx；**convert_failed**（→SM-DOC-01 OpenError，会话不建立，对接 ed loadFail/parseFail）；媒体授权失败 | BR-DOC-DATA-001/002/003、BR-DOC-STATE-001 |
 | `doc.restore_edit_media` | DocRef、规范 HTML、持久快照 baseline | `app_data_dir/doc-runtime/` 媒体目录授权 + baseline；必要时从同基线 DOCX 重建媒体 | `DOC_IMAGE_MEDIA_RESTORE_CONFLICT`（旧缓存缺失且磁盘已偏离基线）；`DOC_IMAGE_RESOURCE_MISSING`；媒体授权失败 | BR-DOC-DATA-002/003；BR-WS-OBS-001 |
 | `doc.import_project_image` | 活动 BDocx DocRef、baseline，以及三选一人工来源：系统拖放绝对 sourcePath、项目文件树规范相对 sourcePath、剪贴板 sourceName+PNG/JPEG base64 data URL | 受控项目 assetId/sourcePath/sourceHash + baseline mediaRef/显示授权；受控根内复用，否则复制到首个配置图片根的 `imported/` | 来源多选/缺失、相对路径越界、data URL 类型/编码无效、非普通文件/符号链接/空文件/超限/扩展名与 PNG/JPEG magic 不匹配/复制失败明确拒绝 | BR-DOC-DATA-002；BR-WS-DATA-001；源文件不移动、不删除、不改写；data URL 不进入 LogicalState |
 | `doc.materialize_project_image`（内部服务） | workspace root、项目相对路径、预期 SHA-256、BDocx baseline | baseline 媒体目录内稳定 mediaRef + 已验证来源元数据 | `DOC_PROJECT_IMAGE_INVALID/CHANGED`；越界/符号链接/格式或 magic 不匹配 | BR-DOC-DATA-002；BR-WS-DATA-001；TERM-ED-008 |
 | `doc.save_from_edit` | DocRef（强校验 `b-docx`）、编辑模型（规范 HTML + PageSetup）、加载基线（必填）、override（默认 false） | 新基线哈希（docx 字节内容哈希，IPC 十进制字符串）+ 新 baseline 媒体显示授权 | 拒绝非 BDocx；`DOC_BASELINE_REQUIRED`；convert_failed（→SaveError，原文件不变）；`DOC_IMAGE_RESOURCE_INVALID/MISSING`；`DOC_IMAGE_ROUNDTRIP_LOSS`（图片数量、嵌入媒体内容/顺序或 `wp:extent` 不一致）；**WS_SAVE_CONFLICT**（磁盘≠基线且未 override，原文件不变） | SM-DOC-01 SaveConverting；BR-DOC-DATA-002；BR-DOC-STATE-001；BR-WS-OBS-001 |
 | `doc.get_style_report` | DocRef（b-docx） | 独立取得同一转换逻辑的四方对齐五档报告：实际命中特性、`fontSubstitutions`、受保护复杂 OOXML 统计、颜色/单元格底纹/图片恢复计数及风险告知 | `DOC_EDIT_COLOR_PROCESS_FAIL`；`DOC_EDIT_CELL_SHADING_PROCESS_FAIL`；`DOC_IMAGE_OOXML_INVALID`；OOXML 解析错误 | TERM-DOC-001 StyleSubset；TERM-DOC-005 TableCellShading；用户可知 |
+
+> 结构化投影（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）是 `doc.open_for_edit` 的**只读附加字段**，不是装载真值：
+> 未请求时不返回，请求时与 `html`、`page_setup`、`baseline`、`style_report` 同次产出且不改变这些字段。
+> 投影以**编辑器语义**取值（`lineHeight: "1.50"`、`marginLeft: "12pt"`、`backgroundColor: "#FFE699"`、
+> `fontSize: "12pt"`），与 ED `BlockIdExtension` 全局属性同名同值；`blockId` 原样透传 `block_backfill`
+> 注入的会话内锚（每次打开重新生成，跨打开不稳定），`docxIndex` 为 OOXML 正文来源索引。
+> 契约版本只允许增量字段；标题/副标题行内 `color`/`font-size`/`font-family` 与内容指纹尚未纳入，
+> 补齐前不得以投影替代 `html` 作为装载输入。投影不读盘、不物化媒体、不进入保存链。
 
 > md 不经 DOC（编辑模型原生格式，ED 直载）；docx 往返中 `block_backfill` 分配会话级 `data-block-id` 并结合 `data-docx-index` 驱动 `native_docx` 手术式 Patch（未改动块与受保护复杂 OOXML 节点 100% 字节级无损保留）。
 > 保存时 HTML 的 `data-binder-cell-shading` / `background-color` 接受 `#RRGGBB` 与基于主题色的映射，由 `native_docx` 物化为 `<w:shd>`；重开时恢复显式纯色与 `w:themeFill` 主题色填充。渐变、图案与嵌套表格计入未恢复统计。
@@ -103,6 +111,7 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 | 2026-11-06 | v1.15 | DOC-PRV-LO-REMOVAL-01：全面剥离 LibreOffice 依赖，PRV 预览收敛至前端原生（DOCX/PPTX）与 Rust calamine 表格，导出 PDF 收敛至打印，声明旧版 .doc/.ppt 不支持。 |
 | 2026-07-30 | v1.15 | BDOCX-IMAGE-COMPOSITE-IMPORT-01 人工入口闭合：`doc.import_project_image` 同时接受系统绝对路径、项目文件树规范相对路径或剪贴板 PNG/JPEG data URL；所有来源统一做大小、magic、哈希、去重和原子复制。 |
 | 2026-11-07 | v1.16 | DOCX-NATIVE-ENGINE-01：`doc.open_for_edit` 与 `doc.save_from_edit` 全面接入纯 Rust native_docx 原生 OOXML 手术式 Patch 引擎；闭合 blockId 往返保留（未改动块 100% 字节级无损保留）；支持单元格主题底纹（w:themeFill）与字符高亮底色双向往返。 |
+| 2026-11-13 | v1.18 | BDOCX-STRUCTURED-EDIT-PROTOCOL-01：`doc.open_for_edit` 新增可选 `projection` 只读结构化投影（`schemaVersion=1`，编辑器语义取值、块身份与来源索引显式化），默认关闭且不改变既有字段；明确投影在标题行内样式与内容指纹补齐前不得替代 `html` 作为装载真值 |
 | 2026-11-09 | v1.17 | DOCX-NATIVE-ALIGNMENT-01：补齐 `doc.create_draft(overwrite=false)` 防静默覆盖/禁套娃契约、`is_bdocx` 开存强校验、`app_data_dir/doc-runtime/` 临时目录收敛、纯 Rust `prv.export`（`md/txt↔docx`，零 Pandoc）、受保护复杂 OOXML 节点锁定、Callout/SDT/OMML/PageSetup/列宽及原生 `<w:drawing>` 块/行内图片契约，移除历史 Pandoc/LO 残留表述。 |
 
 | 2026-11-10 | layout-v1 | 同步经人类确认的页面语义、来源映射和布局失败接口 |

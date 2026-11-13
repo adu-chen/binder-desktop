@@ -6,12 +6,14 @@ use super::archive::{
 };
 use super::blank::build_blank_docx_bytes;
 use super::body::{split_document_body, RawBodyElement};
-use super::html::{parse_html_to_top_blocks, NormalizedBlockContent};
-use super::images::verify_docx_image_layouts;
+use super::blocks::{NormalizedBlockContent, NormalizedTopBlock};
+use super::html::parse_html_to_top_blocks;
+use super::images::{collect_standalone_image_paragraph_alignments, verify_docx_image_alignments};
 use super::package::{register_package_rel_if_absent, PackageBuilderState};
 use super::read::parse_docx_bytes_to_raw_html_and_context;
 use super::sdt::{generate_cover_page_sdt_ooxml, patch_cover_page_sdt};
 use super::sections::{apply_page_color_to_body_prefix, sync_settings_display_background_shape};
+use super::styles::DocxPackageContext;
 use super::toc::generate_toc_sdt_ooxml;
 use super::units::normalize_hex_color;
 use super::write_blocks::{generate_paragraph_ooxml, generate_table_ooxml};
@@ -41,6 +43,16 @@ pub fn patch_docx_with_html_and_page_setup(
     media_dir: Option<&Path>,
     page_setup: Option<&PageSetupMeta>,
 ) -> Result<Vec<u8>, IpcError> {
+    patch_submitted_blocks(base_docx, html, parse_html_to_top_blocks(html), media_dir, page_setup)
+}
+
+pub(super) fn patch_submitted_blocks(
+    base_docx: &[u8],
+    html: &str,
+    edited_blocks: Vec<NormalizedTopBlock>,
+    media_dir: Option<&Path>,
+    page_setup: Option<&PageSetupMeta>,
+) -> Result<Vec<u8>, IpcError> {
     // 1. 保存前校验 HTML 中引用的本地图片资源必须存在
     let preflight = image_media::inspect_html_resources(html, media_dir)?;
     if !preflight.missing_resources.is_empty() {
@@ -55,9 +67,42 @@ pub fn patch_docx_with_html_and_page_setup(
         ));
     }
 
-    // 2. 解析 base_docx 的原始块与初始 HTML 块
-    let (orig_raw_html, ctx, orig_elements, _metrics, orig_page_setup, _orig_sect_pr_xml) =
+    let expected_images = image_media::expected_docx_images(html)?;
+    let expected_alignments = collect_standalone_image_paragraph_alignments(html);
+    let (original_html, context, elements, _, original_page_setup, _) =
         parse_docx_bytes_to_raw_html_and_context(base_docx, None)?;
+    let original = OriginalBlocks {
+        context,
+        elements,
+        blocks: parse_html_to_top_blocks(&original_html),
+        page_setup: original_page_setup,
+    };
+    let bytes = patch_docx_blocks(base_docx, original, edited_blocks, media_dir, page_setup)?;
+    image_media::verify_docx_image_occurrences(&expected_images, &bytes, media_dir)?;
+    verify_docx_image_alignments(&expected_alignments, &bytes)?;
+    Ok(bytes)
+}
+
+struct OriginalBlocks {
+    context: DocxPackageContext,
+    elements: Vec<RawBodyElement>,
+    blocks: Vec<NormalizedTopBlock>,
+    page_setup: PageSetupMeta,
+}
+
+fn patch_docx_blocks(
+    base_docx: &[u8],
+    original: OriginalBlocks,
+    mut edited_blocks: Vec<NormalizedTopBlock>,
+    media_dir: Option<&Path>,
+    page_setup: Option<&PageSetupMeta>,
+) -> Result<Vec<u8>, IpcError> {
+    let OriginalBlocks {
+        context: ctx,
+        elements: orig_elements,
+        blocks: orig_parsed_blocks,
+        page_setup: orig_page_setup,
+    } = original;
     let original_layout = orig_page_setup
         .layout
         .as_ref()
@@ -72,7 +117,6 @@ pub fn patch_docx_with_html_and_page_setup(
             .page_color
             .as_deref()
             .and_then(normalize_hex_color);
-    let orig_parsed_blocks = parse_html_to_top_blocks(&orig_raw_html);
     let mut orig_by_index: BTreeMap<usize, &NormalizedBlockContent> = BTreeMap::new();
     let mut orig_elem_by_index: BTreeMap<usize, &RawBodyElement> = BTreeMap::new();
     for el in &orig_elements {
@@ -84,15 +128,13 @@ pub fn patch_docx_with_html_and_page_setup(
         }
     }
 
-    // 3. 解析当前编辑后的 HTML 块
-    let mut edited_blocks = parse_html_to_top_blocks(html);
     let boundary_indices: BTreeSet<_> = original_layout
         .sections
         .iter()
         .filter_map(|s| s.end_index)
         .collect();
     let expected_boundaries = || original_layout.sections.iter().filter_map(|s| s.end_index);
-    let validate_boundaries = |blocks: &[super::html::ParsedHtmlTopBlock]| {
+    let validate_boundaries = |blocks: &[super::blocks::NormalizedTopBlock]| {
         let submitted = blocks
             .iter()
             .filter_map(|b| b.docx_index)
@@ -252,7 +294,7 @@ pub fn patch_docx_with_html_and_page_setup(
             super::toc::toc_tab_stop(&effective_layout.sections[block_sections[position]]),
         )
     };
-    let needs_toc_geometry = |position: usize, block: &super::html::ParsedHtmlTopBlock| {
+    let needs_toc_geometry = |position: usize, block: &super::blocks::NormalizedTopBlock| {
         matches!(block.content, NormalizedBlockContent::Toc { .. })
             && block.docx_index.is_some_and(|index| {
                 let (before, after) = toc_tab_stops(index, position);
@@ -285,8 +327,6 @@ pub fn patch_docx_with_html_and_page_setup(
         } else {
             base_docx.to_vec()
         };
-        image_media::verify_docx_images(html, &bytes, media_dir)?;
-        verify_docx_image_layouts(html, &bytes)?;
         return Ok(bytes);
     }
 
@@ -502,10 +542,7 @@ pub fn patch_docx_with_html_and_page_setup(
     if layout_changed {
         super::layout::patch_layout(&mut entries, original_layout, &effective_layout)?;
     }
-    let bytes = write_package(entries)?;
-    image_media::verify_docx_images(html, &bytes, media_dir)?;
-    verify_docx_image_layouts(html, &bytes)?;
-    Ok(bytes)
+    write_package(entries)
 }
 
 pub fn patch_docx_with_html(

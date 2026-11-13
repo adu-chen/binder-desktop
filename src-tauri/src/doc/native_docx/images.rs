@@ -2,7 +2,8 @@
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
 use super::body::detect_protected_kind;
-use super::html::{extract_html_align, parse_inline_html, ActiveInlineMarks, NormalizedRun};
+use super::blocks::{NormalizedRun};
+use super::html::{extract_html_align, parse_inline_html, ActiveInlineMarks};
 use super::xml::{direct_child_elements, find_first_child, xml_attr};
 use crate::doc::image_media;
 use crate::ipc::IpcError;
@@ -66,7 +67,7 @@ fn collect_html_image_alignments_recursive(fragment: &str, found: &mut Vec<Optio
     }
 }
 
-fn collect_standalone_image_paragraph_alignments(html: &str) -> Vec<Option<&'static str>> {
+pub(super) fn collect_standalone_image_paragraph_alignments(html: &str) -> Vec<Option<&'static str>> {
     let mut found = Vec::new();
     collect_html_image_alignments_recursive(html, &mut found);
     found
@@ -234,8 +235,12 @@ fn collect_docx_image_drawing_alignments(doc_xml: &str) -> Vec<&'static str> {
  * rules: BR-DOC-DATA-002
  * boundary: in=editHtmlAndDocxArchiveBytes | out=imageAlignmentCheckOrIpcError | consumer=patch_docx_with_html_and_page_setup
  */
+#[cfg(test)]
 pub fn verify_docx_image_layouts(html: &str, docx: &[u8]) -> Result<(), IpcError> {
-    let expected = collect_standalone_image_paragraph_alignments(html);
+    verify_docx_image_alignments(&collect_standalone_image_paragraph_alignments(html), docx)
+}
+
+pub(super) fn verify_docx_image_alignments(expected: &[Option<&'static str>], docx: &[u8]) -> Result<(), IpcError> {
     let mut archive = image_media::open_bounded_zip_archive(docx, "DOC_IMAGE_LAYOUT_INVALID")?;
     let mut total_bytes = 0u64;
     let doc_xml = image_media::read_bounded_zip_by_name_string(

@@ -240,7 +240,7 @@ function derive(core: Core): Omit<EdState, keyof Core> {
     openPath: core.activePath,
     tabState: sess?.tabState ?? "normal",
     pendingDiffCount: 0,
-    loadedContent: sess?.content ?? null,
+    get loadedContent() { return sess?.content ?? null; },
     baseline: sess?.baseline ?? null,
     editFormat: sess?.editFormat ?? "text",
     contentFormat: sess?.contentFormat ?? "text",
@@ -266,15 +266,19 @@ function emit() {
 }
 /** 提交核心态 → 重算派生投影 → 通知。 */
 function commit(core: Core) {
-  state = { ...core, ...derive(core) };
+  state = Object.defineProperties({ ...core } as EdState, Object.getOwnPropertyDescriptors(derive(core)));
   emit();
 }
 /** 修改指定路径会话的部分字段（会话不存在时为空操作）。异步保存/外部变更轮询按 path 锁定的基础。 */
 function patchSession(path: string, patch: Partial<EditSession>) {
   const cur = state.sessions[path];
   if (!cur) return;
+  const next = Object.defineProperties({} as EditSession, {
+    ...Object.getOwnPropertyDescriptors(cur),
+    ...Object.getOwnPropertyDescriptors(patch),
+  });
   commit({
-    sessions: { ...state.sessions, [path]: { ...cur, ...patch } },
+    sessions: { ...state.sessions, [path]: next },
     activePath: state.activePath,
     loadSeq: state.loadSeq,
     jumpLine: state.jumpLine,
@@ -404,11 +408,24 @@ export const edStore = {
       jumpLine: state.jumpLine,
     });
   },
-  getOpenSnapshots(activeSource: Extract<OpenDocSnapshotSource, "active_editor" | "active_editor_session"> = "active_editor"): OpenDocSnapshot[] {
+  /** Capture an immutable editor revision; legacy consumers materialize it on first read. */
+  updateEditorRevision(path: string, readContent: () => string) {
+    const cur = state.sessions[path];
+    if (!cur || cur.editFormat !== "html") return;
+    let content: string | undefined;
+    let hash: string | undefined;
+    patchSession(path, {
+      sessionVersion: cur.sessionVersion + 1,
+      tabState: "dirty",
+      get content() { return content ??= readContent(); },
+      get contentHash() { return hash ??= hashLogicalContent(content ??= readContent()); },
+    });
+  },
+  getOpenSnapshots(activeSource: Extract<OpenDocSnapshotSource, "active_editor" | "active_editor_session"> = "active_editor", onlyPath?: string): OpenDocSnapshot[] {
     const capturedAt = Date.now();
     return Object.entries(state.sessions)
       .flatMap(([path, sess]) => {
-        if (sess.content === null) return [];
+        if ((onlyPath !== undefined && path !== onlyPath) || sess.content === null) return [];
         return [{
           relPath: path,
           content: sess.content,

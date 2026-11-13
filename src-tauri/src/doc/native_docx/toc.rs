@@ -1,7 +1,7 @@
 //! DOC-CONVERT · Native table of contents fields, cached entries, and heading bookmarks.
 
 use super::body::RawBodyElement;
-use super::html::{NormalizedBlockContent, ParsedHtmlTopBlock};
+use super::blocks::{NormalizedBlockContent, NormalizedTopBlock};
 use super::layout::LayoutSection;
 use super::read_runs::extract_plain_text_from_w_t;
 use super::sdt::paragraph_style;
@@ -617,7 +617,7 @@ pub(super) fn paragraph_bookmark_names(xml: &str) -> Vec<String> {
  * boundary: in=SubmittedTocHeadingReferencesAndSourceBookmarks | out=HeadingBookmarkInsertionsOrAmbiguousSourceError
  */
 pub(super) fn bookmark_requests(
-    blocks: &mut [ParsedHtmlTopBlock],
+    blocks: &mut [NormalizedTopBlock],
     source: &BTreeMap<usize, &RawBodyElement>,
     document: &str,
 ) -> Result<BTreeMap<usize, Vec<String>>, IpcError> {

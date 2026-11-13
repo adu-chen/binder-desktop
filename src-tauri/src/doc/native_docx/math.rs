@@ -352,13 +352,31 @@ pub(super) fn omml_is_editable(xml: &str) -> bool {
     true
 }
 
+pub(super) struct FormulaProjection {
+    latex: String,
+    display: bool,
+    read_only: bool,
+}
+
+pub(super) fn project_formula(xml: &str, display: bool) -> FormulaProjection {
+    FormulaProjection {
+        latex: omml_to_latex(xml),
+        display,
+        read_only: !omml_is_editable(xml),
+    }
+}
+
 pub(super) fn render_omml_html(xml: &str, display: bool) -> String {
-    let latex = omml_to_latex(xml);
+    render_formula_html(project_formula(xml, display))
+}
+
+pub(super) fn render_formula_html(formula: FormulaProjection) -> String {
+    let FormulaProjection { latex, display, read_only } = formula;
     let mode = if display { "block" } else { "inline" };
-    let readonly = if omml_is_editable(xml) {
-        ""
-    } else {
+    let readonly = if read_only {
         r#" data-math-readonly="1""#
+    } else {
+        ""
     };
     format!(
         r#"<span data-type="math" data-latex="{}" data-display="{mode}"{readonly}>{}</span>"#,

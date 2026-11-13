@@ -60,6 +60,71 @@ export interface DocxEditModel {
   styleReport: DocxStyleReport;
   /** 从 OOXML `<w:sectPr>` / 页眉 / 页脚 / 水印解析出的文档级页面设置。 */
   pageSetup?: PageSetupMeta | null;
+  /** 可选结构化投影（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）。仅显式请求时存在，尚不参与装载。 */
+  projection?: DocProjection | null;
+}
+
+/** 结构化投影的行内片段。`marks` 的键与编辑器 mark 属性同名。 */
+export interface DocProjectionRun {
+  kind: "text" | "lineBreak" | "pageBreak" | "math" | "image";
+  text?: string;
+  marks?: Record<string, string | boolean>;
+  latex?: string;
+  display?: boolean;
+  src?: string;
+  alt?: string;
+  width?: string;
+  height?: string;
+}
+
+/** 结构化投影的表格单元格：嵌套块沿用同一投影结构。 */
+export interface DocProjectionTableCell {
+  isHeader: boolean;
+  colspan: number;
+  rowspan: number;
+  shading?: string;
+  blocks: DocProjectionBlock[];
+}
+
+export interface DocProjectionTableRow {
+  repeatHeader?: boolean;
+  cells: DocProjectionTableCell[];
+}
+
+/**
+ * BDocx 结构化投影的块（版本 1）。`style` 与 `BlockIdExtension` 全局属性同名，值为 CSS 字符串；
+ * `blockId` 是打开链注入的会话内锚，跨打开不稳定；`docxIndex` 是 OOXML 正文来源索引。
+ */
+export interface DocProjectionBlock {
+  blockId?: string;
+  docxIndex?: number;
+  kind:
+    | "paragraph"
+    | "heading"
+    | "blockquote"
+    | "callout"
+    | "listItem"
+    | "table"
+    | "coverPage"
+    | "toc"
+    | "protected"
+    | "protectedText";
+  protected: boolean;
+  headingLevel?: number;
+  list?: { kind: "bullet" | "ordered"; level: number };
+  callout?: { borderColor?: string };
+  style?: Record<string, string | boolean>;
+  runs?: DocProjectionRun[];
+  table?: { colWidthsPx: Array<number | null>; rows: DocProjectionTableRow[] };
+  cover?: { title: string; subtitle: string; author: string; date: string };
+  toc?: { title: string; maxLevel: number; entries: Array<Record<string, unknown>> };
+  protectedKind?: string;
+}
+
+export interface DocProjection {
+  schemaVersion: number;
+  blockCount: number;
+  blocks: DocProjectionBlock[];
 }
 
 export interface DocxStyleReport {
@@ -374,7 +439,13 @@ export async function restoreDocxEditMedia(
  * media_base 存在时将相对 <img src> 改写为 asset URL（图文呈现，BR-ED-DATA-003）。
  * 失败抛 IpcError（convert_failed/依赖缺失）——调用方据此不建立编辑会话（SM-DOC-01 OpenError）。
  */
-export async function openDocxForEdit(relPath: string): Promise<DocxEditModel> {
+export async function openDocxForEdit(
+  relPath: string,
+  options?: { projection?: boolean },
+): Promise<DocxEditModel> {
+  const params: Record<string, unknown> = { relPath };
+  // 只读影子投影：默认不请求，打开路径与响应形状保持既有行为。
+  if (options?.projection) params.projection = true;
   const res = await callCommand<{
     format: string;
     html: string;
@@ -382,9 +453,10 @@ export async function openDocxForEdit(relPath: string): Promise<DocxEditModel> {
     media_base?: string;
     style_report: DocxStyleReport;
     page_setup?: PageSetupMeta | null;
+    projection?: DocProjection | null;
   }>(
     "doc.open_for_edit",
-    { relPath },
+    params,
   );
   if (res.media_base) registerDocumentMediaBase(relPath, res.media_base, res.baseline);
   const html = res.media_base ? rewriteMediaSrc(res.html, res.media_base) : res.html;
@@ -393,6 +465,7 @@ export async function openDocxForEdit(relPath: string): Promise<DocxEditModel> {
     baseline: res.baseline,
     styleReport: res.style_report,
     pageSetup: res.page_setup ?? null,
+    ...(res.projection ? { projection: res.projection } : {}),
   };
 }
 

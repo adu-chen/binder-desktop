@@ -13,9 +13,9 @@ import {
 } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { EditorView } from "@tiptap/pm/view";
-import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
+import { DOMParser as ProseMirrorDOMParser, Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
-import { generateJSON, type Editor as TiptapEditor } from "@tiptap/core";
+import { generateJSON, getHTMLFromFragment, type Editor as TiptapEditor } from "@tiptap/core";
 import { buildEditorExtensions } from "./extensions";
 import { applyAssistAdoption } from "./assistAdoption";
 import {
@@ -832,7 +832,7 @@ function selectedSectionId(editor:TiptapEditor, ps:PageSetupMeta|null):string|un
 }
 
 export function Editor() {
-  const { openPath, tabState, loadSeq, loadedContent, baseline, editFormat, contentFormat, converting, styleNotices, sourceView, markdownSource, pageSetup } = useEdStore();
+  const { openPath, tabState, loadSeq, baseline, editFormat, contentFormat, converting, styleNotices, sourceView, markdownSource, pageSetup } = useEdStore();
   const { diffs } = useDeStore(); // GreenReview 同步用（标签状态投影已移至 center TabStrip）
   const { docs: wsDocs } = useWsStore();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -1224,10 +1224,15 @@ export function Editor() {
     content: SEED_CONTENT,
     onUpdate: ({ editor: activeEditor }) => {
       const ed = edStore.getSnapshot();
-      if (ed.openPath) {
-        edStore.updateContent(ed.openPath, serialize(activeEditor, ed.editFormat, ed.contentFormat, ed.openPath));
+      if (ed.openPath && ed.editFormat === "html") {
+        const { doc, schema } = activeEditor.state;
+        edStore.updateEditorRevision(ed.openPath, () => getHTMLFromFragment(doc.content, schema));
+      } else {
+        if (ed.openPath) {
+          edStore.updateContent(ed.openPath, serialize(activeEditor, ed.editFormat, ed.contentFormat, ed.openPath));
+        }
+        edStore.markDirty();
       }
-      edStore.markDirty();
       if (ed.openPath) scheduleEditorSessionSnapshotPersist(ed.openPath);
       if (assistStore.getSnapshot().kind !== "none") finishCurrentAssist("dismiss");
     },
@@ -1631,6 +1636,7 @@ export function Editor() {
     // 选区持久化生命周期（ED-SELECTION-PERSIST-01）：持久化绑定文档——切走/加载其他文档即清除
     // 上文档的 lastNonEmpty 记录，避免残留位置错误渲染到新 doc（view 仍在旧 doc，清后 setContent）。
     clearPersistedSelection(editor.view);
+    const { loadedContent } = edStore.getSnapshot();
     if (!openPath || loadedContent === null) {
       pendingPaginationLoadSeqRef.current = 0;
       pendingScrollRestoreRef.current = null;
@@ -1815,11 +1821,17 @@ export function Editor() {
           return await saveDocxDocument(html, override, (blocks) => {
             if (editor.isDestroyed || edStore.getSnapshot().openPath !== openPath || lastPathRef.current !== openPath) return;
             const tr = editor.state.tr;
-            const extensions = buildEditorExtensions();
+            const parser = ProseMirrorDOMParser.fromSchema(editor.schema);
             editor.state.doc.forEach((block, pos) => {
               const markup = blocks.get(block.attrs.blockId);
               if (!markup) return;
-              const replacement = editor.schema.nodeFromJSON(generateJSON(markup, extensions).content![0]);
+              const template = document.createElement("template");
+              template.innerHTML = markup;
+              const parsed = parser.parse(template.content);
+              if (parsed.childCount !== 1) {
+                throw new Error("修订已写盘，但无法同步保存后的段落。请重新打开文档。");
+              }
+              const replacement = parsed.child(0);
               tr.replaceWith(tr.mapping.map(pos), tr.mapping.map(pos + block.nodeSize), replacement);
             });
             if (tr.docChanged) {
@@ -2357,7 +2369,7 @@ export function Editor() {
   }
 
   // 会话已建但内容未载入（大 docx 转换中）→ 加载骨架，立即反馈不阻塞交互（PI-ED-07 #7）。
-  const loading = !layoutError && !isEditorContentReady(loadedContent, loadSeq, settledLoadSeq);
+  const loading = !layoutError && (loadSeq === 0 || settledLoadSeq !== loadSeq);
 
   // 编辑器右键（CTX-MENU-01）：富文本模式在正文区弹出上下文菜单；sourceView（textarea）保持无右键
   // （原生 ⌘C/⌘V 可用，避免选区读取与 TipTap 状态不一致）。选区态在触发瞬间读取——contextmenu 后

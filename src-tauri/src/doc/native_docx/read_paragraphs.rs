@@ -312,6 +312,15 @@ pub(super) fn parse_paragraph_props(ppr_xml: &str, ctx: &DocxPackageContext) -> 
     props
 }
 
+pub(super) fn read_paragraph_properties(
+    paragraph_body: &str,
+    context: &DocxPackageContext,
+) -> ParagraphProps {
+    find_first_child(paragraph_body, "w:pPr")
+        .map(|element| parse_paragraph_props(element.inner_xml(paragraph_body), context))
+        .unwrap_or_default()
+}
+
 /**
  * @GOV
  * codes: BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-010
@@ -345,9 +354,7 @@ pub(super) fn render_paragraph_top_block(
         return RenderedTopBlock::Normal(format!(r#"<p data-docx-index="{docx_index}"></p>"#));
     };
     let p_inner = p_span.inner_xml(raw_p_xml);
-    let ppr = find_first_child(p_inner, "w:pPr")
-        .map(|el| parse_paragraph_props(el.inner_xml(p_inner), ctx))
-        .unwrap_or_default();
+    let ppr = read_paragraph_properties(p_inner, ctx);
     let inner_html = render_paragraph_children_html(p_inner, ctx, metrics);
 
     if ppr.is_callout {
