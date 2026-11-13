@@ -679,3 +679,10 @@ fail-closed 集合从 4 类收窄为 1 类：
 unresolved_items（S7b-2 新增）:
   - "受保护表格等 opaque 对象需要在 IR 侧补 `fallback` 文本才能装载；当前装载侧失败关闭。"
   - "修订决策（accept/reject）仍只存在于提交侧，投影不带 decisions；装载出的修订节点 decision 为 null。"
+
+## 影子采集可用性（S3 增强）
+
+- `runProjectionShadowCompare` 记录后把最近报告挂到 `globalThis.__bdocxProjectionShadow`（最多 20 条），
+  便于在开发者工具里一次性复制，而不是逐条翻告警。
+- 开关 `binder.bdocxProjectionShadow=1` 在**每次打开文档时**读取；设置后重新打开文档即生效，无需重启应用。
+- 该镜像只含报告（relPath / equal / diffs / capturedAt），不含文档内容；受限宿主下写入失败被忽略。

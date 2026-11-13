@@ -89,6 +89,12 @@ export function runProjectionShadowCompare(
   };
   reports.push(report);
   if (reports.length > MAX_REPORTS) reports.shift();
+  // 采集用：把最近报告挂到全局，便于在开发者工具里一次性复制，而不是逐条翻告警。
+  try {
+    (globalThis as unknown as Record<string, unknown>).__bdocxProjectionShadow = reports;
+  } catch {
+    // 只读/受限宿主环境忽略，不影响比较本身。
+  }
   if (!report.equal) {
     console.warn(
       `[bdocx-projection-shadow] ${relPath} 投影装载与 HTML 装载存在差异（${diffs.length} 处）`,
