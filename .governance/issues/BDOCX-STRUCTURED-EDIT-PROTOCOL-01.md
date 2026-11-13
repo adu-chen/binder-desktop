@@ -950,3 +950,39 @@ IR 只带 `list_kind/level/type/start`，丢了 `num_id`；适配器无从判断
 
 结论：**除已接受的代码块空白外，这批真实文档上「投影装载」与「HTML 装载」等价。**
 装载路径切换的前置条件成立；写入侧仍提交 HTML，本次切换只改"读"，不改"写"。
+
+## S9 Task Runtime Report — 默认装载切到结构化投影
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+issue_trace: .governance/issues/BDOCX-STRUCTURED-EDIT-PROTOCOL-01.md
+
+人类授权：确认「默认开启 + 失败回退 HTML」「接受代码块换行恢复」「真实文档人工验收」。
+
+changed_files:
+  - src/components/ed/Editor.tsx # BDocx 装载优先走投影，异常回退 HTML；切换后影子比对改为与 HTML 解析结果比
+  - src/services/edProjection.ts # 装载选项 resolveMediaSrc；图片同时写 src（显示地址）与 binderMediaSrc（稳定引用）
+  - src/services/edProjectionShadow.ts # 装载开关/诊断（binder.bdocxProjectionLoadDisable）、runLoadedSnapshotShadow
+  - src/services/edService.ts # 开启装载时也请求投影
+  - src/services/__fixtures__/bdocx-projection-v1.json # 图片补 data-binder-media-src，贴合真实打开链
+  - src/services/edProjection.test.ts # 新增媒体地址投影用例
+  - scripts/test_governance.test.mjs # ED 前端用例 282→283
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（29 files / 739 tests）
+  - npm run test:governance # passed（29 项）
+  - cargo test --lib # passed（550 项）
+  - npm run governance:audit # passed（0 findings）
+
+行为口径:
+  - 默认：BDocx 装载用结构化投影；任何异常（适配器抛错/投影缺失）回退 HTML 并计数。
+  - 应急：`localStorage.binder.bdocxProjectionLoadDisable = "1"` 强制回退 HTML，无需发版。
+  - 诊断：`window.__bdocxProjectionLoad()` → `{used, fallback, lastReason}`。
+  - 写侧不变：会话内容、版本、保存仍以 HTML 为准；本次只改"读"。
+  - 影子比较保留：开关开启时，用 HTML 解析结果作参考与当前文档比对（切换后仍有效）。
+
+unresolved_items（S9）:
+  - "真实文档的打开/编辑/保存/重开与图片、表格、封面、目录的实际呈现需人工验收。"
+  - "首帧与分页稳定时间的对比测量尚未执行（方案第 4 步）。"

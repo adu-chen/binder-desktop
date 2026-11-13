@@ -89,7 +89,15 @@ import { startReferenceDrag } from "../../services/referenceDrag";
 // dragstart 执行 clearData() 之后）回写到 DataTransfer，规避自定义 MIME 被清除。
 let dragStartSelectionRef: ReturnType<typeof getSelectionRef> = null;
 import { applyStyleOps } from "../../services/edStyleOps";
-import { runProjectionShadowCompare } from "../../services/edProjectionShadow";
+import {
+  isProjectionLoadEnabled,
+  isProjectionShadowEnabled,
+  recordProjectionLoad,
+  runLoadedSnapshotShadow,
+  runProjectionShadowCompare,
+} from "../../services/edProjectionShadow";
+import { projectionToDocJSON } from "../../services/edProjection";
+import { getDocProjection, projectDocumentMediaDisplaySrc } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
   applyImageOperations,
@@ -1653,10 +1661,36 @@ export function Editor() {
       // docx 编辑链 / .html 独立文件（PI-ED-13）：loadedContent 为 HTML，用 generateJSON 按 HTML 解析为
       // ProseMirror JSON；样式子集经扩展（TextAlign/Color/FontSize/Table 等）解析。
       // .html 源含 data-block-id 时经 BlockIdExtension parseHTML 恢复（blockId 跨保存稳定，REQ-ED-008）。
-      editor.chain().setMeta("allowProtectedMutation", true).setContent(generateJSON(loadedContent, buildEditorExtensions()), { emitUpdate: false }).run();
-      // 影子装载比较（BDOCX-STRUCTURED-EDIT-PROTOCOL-01 S3）：默认关闭；开启后只读比对投影装载结果，
-      // 差异只记录，不改文档、不阻塞首帧、不向装载链路抛错。
-      if (editFormat === "html") queueMicrotask(() => runProjectionShadowCompare(editor, openPath));
+      // 打开链已能产出结构化投影：优先用投影装载，失败则回退 HTML（诊断可查）。
+      // 写侧（会话内容/保存）仍以 HTML 为准，本次切换只改"读"。
+      const projection = editFormat === "html" ? getDocProjection(openPath) : null;
+      let loadedFromProjection = false;
+      if (projection && isProjectionLoadEnabled()) {
+        try {
+          const json = projectionToDocJSON(projection, {
+            resolveMediaSrc: (mediaRef) => projectDocumentMediaDisplaySrc(openPath, mediaRef),
+          });
+          editor.chain().setMeta("allowProtectedMutation", true).setContent(json, { emitUpdate: false }).run();
+          loadedFromProjection = true;
+          recordProjectionLoad(true);
+        } catch (error) {
+          recordProjectionLoad(false, error instanceof Error ? error.message : String(error));
+        }
+      }
+      if (!loadedFromProjection) {
+        editor.chain().setMeta("allowProtectedMutation", true).setContent(generateJSON(loadedContent, buildEditorExtensions()), { emitUpdate: false }).run();
+      }
+      // 影子装载比较（默认关闭）：开启后只读比对，差异只记录，不改文档、不阻塞首帧、不抛错。
+      if (editFormat === "html") {
+        if (loadedFromProjection) {
+          if (isProjectionShadowEnabled()) {
+            const reference = generateJSON(loadedContent, buildEditorExtensions());
+            queueMicrotask(() => runLoadedSnapshotShadow(editor, openPath, reference));
+          }
+        } else {
+          queueMicrotask(() => runProjectionShadowCompare(editor, openPath));
+        }
+      }
     } else {
       // 纯文本或无法无损处理的 Markdown：源码保护，按行装载，不丢失原始语句。
       editor.chain().setMeta("allowProtectedMutation", true).setContent(textToDoc(loadedContent), { emitUpdate: false }).run();

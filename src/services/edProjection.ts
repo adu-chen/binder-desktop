@@ -44,23 +44,41 @@ function listNodeType(kind: ListKind): string {
   return kind === "bullet" ? "bulletList" : "orderedList";
 }
 
-/** 投影 → TipTap 文档 JSON。调用方用 `editor.commands.setContent(json)` 装载。 */
-export function projectionToDocJSON(projection: DocProjection): JSONContent {
-  return { type: "doc", content: blocksToContent(projection.blocks) };
+export interface ProjectionLoadOptions {
+  /** 把稳定相对媒体引用投影成当前进程可显示地址；返回 null 时保留相对路径。 */
+  resolveMediaSrc?: (mediaRef: string) => string | null;
 }
 
-function blocksToContent(blocks: DocProjectionBlock[]): JSONContent[] {
+/** 投影 → TipTap 文档 JSON。调用方用 `editor.commands.setContent(json)` 装载。 */
+export function projectionToDocJSON(
+  projection: DocProjection,
+  options?: ProjectionLoadOptions,
+): JSONContent {
+  return { type: "doc", content: blocksToContent(projection.blocks, options) };
+}
+
+/** 当前装载使用的选项；由入口设置一次，避免逐层透传。 */
+let loadOptions: ProjectionLoadOptions = {};
+
+function activeOptions(): ProjectionLoadOptions {
+  return loadOptions;
+}
+
+function blocksToContent(
+  blocks: DocProjectionBlock[],
+  options: ProjectionLoadOptions = activeOptions(),
+): JSONContent[] {
   const out: JSONContent[] = [];
   let index = 0;
   while (index < blocks.length) {
     const block = blocks[index];
     if (block.kind === "listItem" && block.list) {
-      const { node, next } = buildList(blocks, index);
+      const { node, next } = buildList(blocks, index, options);
       out.push(node);
       index = next;
       continue;
     }
-    out.push(blockToNode(block));
+    out.push(blockToNode(block, options));
     index += 1;
   }
   return out;
@@ -73,6 +91,7 @@ function blocksToContent(blocks: DocProjectionBlock[]): JSONContent[] {
 function buildList(
   blocks: DocProjectionBlock[],
   start: number,
+  options: ProjectionLoadOptions,
 ): { node: JSONContent; next: number } {
   const baseList = blocks[start].list;
   const baseKind = baseList?.kind ?? "bullet";
@@ -113,7 +132,7 @@ function buildList(
       type: "listItem",
       attrs: block.docxIndex === undefined ? {} : { docxIndex: String(block.docxIndex) },
       content: [
-        { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) },
+        { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs, options) },
       ],
     };
     const current = stack[stack.length - 1];
@@ -153,7 +172,7 @@ function orderedListAttrs(block: DocProjectionBlock): { attrs?: Record<string, u
   return Object.keys(attrs).length ? { attrs } : {};
 }
 
-function blockToNode(block: DocProjectionBlock): JSONContent {
+function blockToNode(block: DocProjectionBlock, options: ProjectionLoadOptions): JSONContent {
   if (UNSUPPORTED_BLOCK_KINDS.has(block.kind)) {
     throw new ProjectionUnsupportedBlockError(block.kind);
   }
@@ -162,7 +181,7 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
       return {
         type: "heading",
         attrs: { level: block.headingLevel ?? 1, ...blockAttrs(block) },
-        content: runsToContent(block.runs),
+        content: runsToContent(block.runs, options),
       };
     case "blockquote":
       // 打开侧 `<blockquote data-docx-index><p style=…>`：缩进等块级样式只在内层段落上，
@@ -173,7 +192,7 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
           ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
         },
         content: [
-          { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) },
+          { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs, options) },
         ],
       };
     case "callout": {
@@ -193,7 +212,7 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
               ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
               ...(typeof block.style?.textAlign === "string" ? { textAlign: block.style.textAlign } : {}),
             },
-            content: runsToContent(block.runs),
+            content: runsToContent(block.runs, options),
           },
         ],
       };
@@ -210,7 +229,11 @@ function blockToNode(block: DocProjectionBlock): JSONContent {
     case "toc":
       return tocBlockToNode(block);
     case "paragraph":
-      return { type: "paragraph", attrs: blockAttrs(block), content: runsToContent(block.runs) };
+      return {
+        type: "paragraph",
+        attrs: blockAttrs(block),
+        content: runsToContent(block.runs, options),
+      };
     default:
       throw new ProjectionUnsupportedBlockError(block.kind);
   }
@@ -252,7 +275,10 @@ function blockAttrs(block: DocProjectionBlock): Record<string, unknown> {
   return attrs;
 }
 
-function runsToContent(runs: DocProjectionRun[] | undefined): JSONContent[] {
+function runsToContent(
+  runs: DocProjectionRun[] | undefined,
+  options: ProjectionLoadOptions,
+): JSONContent[] {
   if (!runs?.length) return [];
   const out: JSONContent[] = [];
   for (const run of runs) {
@@ -284,10 +310,16 @@ function runsToContent(runs: DocProjectionRun[] | undefined): JSONContent[] {
       continue;
     }
     if (run.kind === "image") {
+      const mediaRef = run.src ?? "";
+      // 与打开侧 HTML 一致：src 是可显示地址，稳定相对引用放在 binderMediaSrc。
+      const displaySrc = mediaRef
+        ? (options.resolveMediaSrc?.(mediaRef) ?? mediaRef)
+        : undefined;
       out.push({
         type: "image",
         attrs: {
-          ...(run.src ? { src: run.src } : {}),
+          ...(displaySrc ? { src: displaySrc } : {}),
+          ...(mediaRef ? { binderMediaSrc: mediaRef } : {}),
           ...(run.alt !== undefined ? { alt: run.alt } : {}),
           ...(run.width ? { width: run.width } : {}),
           ...(run.height ? { height: run.height } : {}),
@@ -405,7 +437,7 @@ function coverPageToNode(block: DocProjectionBlock): JSONContent {
           presentation: [line.tag, line.style ? { style: line.style } : {}],
         },
         content: line.runs?.length
-          ? runsToContent(line.runs)
+          ? runsToContent(line.runs, {})
           : line.text
             ? [{ type: "text" as const, text: line.text }]
             : [],

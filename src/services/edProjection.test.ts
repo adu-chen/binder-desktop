@@ -19,6 +19,27 @@ describe("BDocx 结构化投影装载", () => {
     expect(editorJSON(projectionToDocJSON(projection))).toEqual(editorJSON(fixture.html));
   });
 
+  it("装载时按注入的解析把媒体引用投影为显示地址", () => {
+    const projection = {
+      schemaVersion: 1,
+      blockCount: 1,
+      blocks: [
+        {
+          kind: "paragraph",
+          protected: false,
+          runs: [{ kind: "image", src: "media/a.png", alt: "图", width: "144" }],
+        },
+      ],
+    } as unknown as DocProjection;
+    const json = projectionToDocJSON(projection, {
+      resolveMediaSrc: (ref) => (ref === "media/a.png" ? "asset://localhost/media/a.png" : null),
+    });
+    const image = (json.content?.[0]?.content ?? [])[0];
+    expect(image?.type).toBe("image");
+    expect(image?.attrs?.src).toBe("asset://localhost/media/a.png");
+    expect(image?.attrs?.binderMediaSrc).toBe("media/a.png");
+  });
+
   it("未知块类型显式失败，已知块类型都能装载", () => {
     const unknown = {
       schemaVersion: 1,

@@ -16,6 +16,37 @@ import { projectionToDocJSON } from "./edProjection";
  */
 
 export const PROJECTION_SHADOW_STORAGE_KEY = "binder.bdocxProjectionShadow";
+/** 应急开关：置 1 时装载强制回退 HTML（投影装载默认开启）。 */
+export const PROJECTION_LOAD_DISABLE_KEY = "binder.bdocxProjectionLoadDisable";
+
+export interface ProjectionLoadDiagnostic {
+  used: number;
+  fallback: number;
+  lastReason: string | null;
+}
+
+const loadDiagnostic: ProjectionLoadDiagnostic = { used: 0, fallback: 0, lastReason: null };
+
+/** 默认开启；只有显式置 1 才停用，便于线上出问题时一键回退。 */
+export function isProjectionLoadEnabled(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(PROJECTION_LOAD_DISABLE_KEY) !== "1";
+  } catch {
+    return true;
+  }
+}
+
+export function recordProjectionLoad(ok: boolean, reason?: string): void {
+  if (ok) loadDiagnostic.used += 1;
+  else {
+    loadDiagnostic.fallback += 1;
+    loadDiagnostic.lastReason = reason ?? "unknown";
+  }
+}
+
+export function projectionLoadSnapshot(): ProjectionLoadDiagnostic {
+  return { ...loadDiagnostic };
+}
 
 const MAX_REPORTS = 20;
 const MAX_DIFFS = 20;
@@ -47,6 +78,49 @@ export function isProjectionShadowEnabled(): boolean {
 
 export function listProjectionShadowReports(): readonly ProjectionShadowReport[] {
   return reports;
+}
+
+function pushReport(report: ProjectionShadowReport): void {
+  reports.push(report);
+  if (reports.length > MAX_REPORTS) reports.shift();
+}
+
+/**
+ * 装载已走投影时使用：拿「HTML 解析出的参考 JSON」与当前编辑器文档比对，
+ * 让影子比较在切换后仍然有效（否则会自己跟自己比）。
+ */
+export function runLoadedSnapshotShadow(
+  editor: Pick<Editor, "schema" | "getJSON">,
+  relPath: string,
+  referenceJSON: JSONContent,
+): ProjectionShadowReport | null {
+  if (!isProjectionShadowEnabled()) return null;
+  let reference: JSONContent;
+  try {
+    reference = editor.schema.nodeFromJSON(referenceJSON as never).toJSON() as JSONContent;
+  } catch (error) {
+    reference = referenceJSON;
+  }
+  const diffs: string[] = [];
+  try {
+    diffNode(normalizeBlock(editor.getJSON() as Json), normalizeBlock(reference as Json), "$", diffs);
+  } catch (error) {
+    diffs.push(`$: shadow-failed (${error instanceof Error ? error.message : String(error)})`);
+  }
+  const report: ProjectionShadowReport = {
+    relPath,
+    equal: diffs.length === 0,
+    diffs: diffs.slice(0, MAX_DIFFS),
+    capturedAt: Date.now(),
+  };
+  pushReport(report);
+  if (!report.equal) {
+    console.warn(
+      `[bdocx-projection-shadow] ${relPath} 投影装载与 HTML 解析存在差异（${diffs.length} 处）`,
+      report.diffs,
+    );
+  }
+  return report;
 }
 
 export function clearProjectionShadowReports(): void {
@@ -121,8 +195,7 @@ export function runProjectionShadowCompare(
     diffs: diffs.slice(0, MAX_DIFFS),
     capturedAt: Date.now(),
   };
-  reports.push(report);
-  if (reports.length > MAX_REPORTS) reports.shift();
+  pushReport(report);
   // 采集用：把最近报告挂到全局，便于在开发者工具里一次性复制，而不是逐条翻告警。
   if (!report.equal) {
     console.warn(
@@ -255,6 +328,7 @@ try {
   const scope = globalThis as unknown as Record<string, unknown>;
   scope.__bdocxProjectionShadow = reports;
   scope.__bdocxProjectionShadowSummary = summarizeProjectionShadowReports;
+  scope.__bdocxProjectionLoad = projectionLoadSnapshot;
 } catch {
   // 只读/受限宿主环境忽略，不影响比较本身。
 }
