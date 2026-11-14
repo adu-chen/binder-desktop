@@ -2612,3 +2612,19 @@ fn exact_line_rule_round_trips_through_html() {
 
 
 
+
+#[test]
+fn list_item_keeps_line_height_and_spacing() {
+    let dir = unique_test_dir("list-style");
+    std::fs::create_dir_all(&dir).unwrap();
+    let html = r#"<ul><li><p style="line-height: 2; margin-top: 12pt">条目</p></li></ul>"#;
+    let docx = html_to_docx(html, None).unwrap();
+    let path = dir.join("list.docx");
+    std::fs::write(&path, &docx).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("w")).unwrap();
+    assert!(reopened.html.contains("line-height"), "列表项行高丢失: {}", reopened.html);
+    assert!(reopened.html.contains("margin-top"), "列表项段距丢失: {}", reopened.html);
+    // 列表结构仍在（li > p）
+    assert!(reopened.html.contains("<li"), "列表结构丢失");
+    let _ = std::fs::remove_dir_all(dir);
+}

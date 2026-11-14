@@ -372,22 +372,15 @@ pub(super) fn render_paragraph_top_block(
         };
     }
 
-    if let Some((kind, level, num_id)) = ppr.list_info {
+    // 列表项与普通段落共用属性串（行高/段距一并落位），渲染延后到样式组装之后。
+    let list_render = ppr.list_info.map(|(kind, level, num_id)| {
         let presentation = ctx
             .numbering_presentation
             .get(&(num_id.clone(), level))
             .cloned()
             .unwrap_or_default();
-        return RenderedTopBlock::ListItem {
-            kind,
-            level,
-            num_id,
-            presentation,
-            docx_index,
-            align: ppr.align,
-            inner_html,
-        };
-    }
+        (kind, level, num_id, presentation)
+    });
 
     let mut attr_str = format!(r#" data-docx-index="{docx_index}""#);
     if ppr.heading_level.is_some() {
@@ -431,7 +424,12 @@ pub(super) fn render_paragraph_top_block(
             escape_html_attr(sid)
         ));
     } else if let Some(ref sid) = ppr.style_id {
-        if !sid.eq_ignore_ascii_case("Normal") && !sid.eq_ignore_ascii_case("a") && !ppr.is_quote {
+        // 列表项的样式 id 在 IR 中按打开侧规则清空，属性串保持同源。
+        if list_render.is_none()
+            && !sid.eq_ignore_ascii_case("Normal")
+            && !sid.eq_ignore_ascii_case("a")
+            && !ppr.is_quote
+        {
             attr_str.push_str(&format!(
                 r#" data-docx-style-id="{}""#,
                 escape_html_attr(sid)
@@ -484,14 +482,17 @@ pub(super) fn render_paragraph_top_block(
             block_styles.push(format!("margin-bottom: {}pt", after as f64 / 20.0));
         }
     }
-    if let Some(left) = ppr.indent_left_twips {
-        if left > 0 {
-            block_styles.push(format!("margin-left: {}pt", left as f64 / 20.0));
+    // 列表项的缩进由编号层级决定，不写进段落样式（避免与列表缩进叠加）。
+    if list_render.is_none() {
+        if let Some(left) = ppr.indent_left_twips {
+            if left > 0 {
+                block_styles.push(format!("margin-left: {}pt", left as f64 / 20.0));
+            }
         }
-    }
-    if let Some(right) = ppr.indent_right_twips {
-        if right > 0 {
-            block_styles.push(format!("margin-right: {}pt", right as f64 / 20.0));
+        if let Some(right) = ppr.indent_right_twips {
+            if right > 0 {
+                block_styles.push(format!("margin-right: {}pt", right as f64 / 20.0));
+            }
         }
     }
     if let Some(first) = ppr.indent_first_line_twips {
@@ -505,6 +506,17 @@ pub(super) fn render_paragraph_top_block(
     attr_str.push_str(&block_extra_attrs);
     if !block_styles.is_empty() {
         attr_str.push_str(&format!(r#" style="{}""#, block_styles.join("; ")));
+    }
+    if let Some((kind, level, num_id, presentation)) = list_render {
+        return RenderedTopBlock::ListItem {
+            kind,
+            level,
+            num_id,
+            presentation,
+            docx_index,
+            attr_str,
+            inner_html,
+        };
     }
     if let Some(lvl) = ppr.heading_level {
         let lvl = lvl.clamp(1, 6);
@@ -660,10 +672,7 @@ pub(super) fn render_paragraph_block(
         paragraph.keep_next = None;
         paragraph.keep_lines = None;
         paragraph.widow_control = None;
-        paragraph.line_height_240 = None;
-        paragraph.line_rule = None;
-        paragraph.space_before_twips = None;
-        paragraph.space_after_twips = None;
+        // 列表项保留行高与段距（按原文档显示）；缩进仍由编号层级决定，不叠加段落缩进。
         paragraph.indent_left_twips = None;
         paragraph.indent_right_twips = None;
         paragraph.indent_first_line_twips = None;

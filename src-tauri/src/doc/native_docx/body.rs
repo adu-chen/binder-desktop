@@ -39,7 +39,8 @@ pub(super) enum RenderedTopBlock {
         num_id: String,
         presentation: ListPresentation,
         docx_index: usize,
-        align: Option<String>,
+        /// 段落级属性串（含 data-* 与 style），与普通段落同源。
+        attr_str: String,
         inner_html: String,
     },
     CalloutPara {
@@ -275,7 +276,7 @@ pub(super) fn assemble_top_blocks_html(blocks: Vec<RenderedTopBlock>) -> String 
                 num_id,
                 presentation,
                 docx_index,
-                align,
+                attr_str,
                 inner_html,
             } => {
                 if open_list.is_empty() {
@@ -321,13 +322,8 @@ pub(super) fn assemble_top_blocks_html(blocks: Vec<RenderedTopBlock>) -> String 
                     }
                     open_list.push((kind, num_id));
                 }
-                let align_attr = align
-                    .as_deref()
-                    .filter(|a| *a != "left")
-                    .map(|a| format!(r#" style="text-align: {a}""#))
-                    .unwrap_or_default();
                 out.push_str(&format!(
-                    r#"<li data-docx-index="{docx_index}"><p data-docx-index="{docx_index}"{align_attr}>{inner_html}</p>"#
+                    r#"<li data-docx-index="{docx_index}"><p{attr_str}>{inner_html}</p>"#
                 ));
             }
             RenderedTopBlock::CalloutPara {

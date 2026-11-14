@@ -1,0 +1,1007 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Binder UI · 单 Agent 任务编排与自动继续</title>
+  <style>
+    :root {
+      --bg-page:        #F4F1EA;
+      --bg-elevated:    #F8F5EC;
+      --bg-sunken:      #E6E2D8;
+      --bg-card:        #FFFFFF;
+      --bg-overlay:     rgba(14, 12, 10, 0.04);
+
+      --ink:            #0E0C0A;
+      --ink-2:          #221F1A;
+      --ink-3:          rgba(14, 12, 10, 0.70);
+      --ink-4:          rgba(14, 12, 10, 0.50);
+      --ink-5:          rgba(14, 12, 10, 0.30);
+      --ink-6:          rgba(14, 12, 10, 0.16);
+
+      --rule:           rgba(14, 12, 10, 0.10);
+      --rule-strong:    rgba(14, 12, 10, 0.22);
+      --rule-faint:     rgba(14, 12, 10, 0.06);
+
+      --rust:           #C24A2A;
+      --rust-2:         #A33C20;
+      --rust-bg:        rgba(194, 74, 42, 0.10);
+
+      --forest:         #2E6F4A;
+      --forest-bg:      rgba(46, 111, 74, 0.10);
+
+      --gold:           #B58A2E;
+      --gold-bg:        rgba(181, 138, 46, 0.14);
+
+      --font-sans:      "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif;
+      --font-mono:      "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    }
+
+    .theme-dark {
+      --bg-page:        #0E0C0A;
+      --bg-elevated:    #171513;
+      --bg-sunken:      #080705;
+      --bg-card:        #1C1A16;
+      --bg-overlay:     rgba(244, 241, 234, 0.05);
+
+      --ink:            #F4F1EA;
+      --ink-2:          #DCD7CB;
+      --ink-3:          rgba(244, 241, 234, 0.70);
+      --ink-4:          rgba(244, 241, 234, 0.50);
+      --ink-5:          rgba(244, 241, 234, 0.30);
+      --ink-6:          rgba(244, 241, 234, 0.16);
+
+      --rule:           rgba(244, 241, 234, 0.10);
+      --rule-strong:    rgba(244, 241, 234, 0.22);
+      --rule-faint:     rgba(244, 241, 234, 0.06);
+
+      --rust:           #D85E3A;
+      --rust-bg:        rgba(216, 94, 58, 0.14);
+
+      --forest:         #5BAA76;
+      --forest-bg:      rgba(91, 170, 118, 0.14);
+
+      --gold:           #D1A33E;
+      --gold-bg:        rgba(209, 163, 62, 0.14);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-sunken);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .topbar {
+      background: var(--bg-card);
+      border: 0.5px solid var(--rule);
+      border-radius: 6px;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .topbar-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+    .topbar-sub { font-size: 12px; color: var(--ink-4); margin-top: 3px; }
+    .topbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+    .scen-btn {
+      padding: 5px 10px;
+      font-size: 12px;
+      border-radius: 4px;
+      border: 0.5px solid var(--rule);
+      background: var(--bg-page);
+      color: var(--ink-2);
+    }
+    .scen-btn.active {
+      background: var(--ink);
+      color: var(--bg-page);
+      border-color: var(--ink);
+      font-weight: 600;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 450px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 920px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .agent-panel {
+      background: var(--bg-page);
+      border: 0.5px solid var(--rule-strong);
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      height: 740px;
+    }
+
+    /* Copied from Binder app-styles.css */
+    .chat-hd {
+      padding: 10px 12px;
+      border-bottom: 0.5px solid var(--rule);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-sunken);
+      flex-shrink: 0;
+    }
+    .mode-toggle {
+      display: inline-flex;
+      border: 0.5px solid var(--rule-strong);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .mode-toggle button {
+      padding: 4px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-4);
+    }
+    .mode-toggle button.active {
+      background: var(--ink);
+      color: var(--bg-page);
+    }
+    .chat-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 1;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .chat-tab {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-4);
+      border-radius: 2px;
+      white-space: nowrap;
+    }
+    .chat-tab.active {
+      background: var(--bg-card);
+      color: var(--ink);
+      border: 0.5px solid var(--rule);
+    }
+    .chat-add {
+      width: 22px;
+      height: 22px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--ink-4);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 3px;
+    }
+    .chat-add:hover { background: var(--bg-overlay); color: var(--ink); }
+
+    /* Orchestration dock */
+    .orch-dock {
+      background: var(--bg-elevated);
+      border-bottom: 0.5px solid var(--rule);
+      padding: 9px 12px;
+      flex-shrink: 0;
+    }
+    .orch-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .orch-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+    .badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .badge-active { background: var(--forest); }
+    .badge-waiting { background: var(--gold); }
+    .badge-done { background: var(--ink-3); }
+    .orch-goal {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .orch-ops { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .mini-btn {
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      border: 0.5px solid var(--rule);
+      background: var(--bg-card);
+      color: var(--ink-2);
+    }
+    .mini-btn:hover { background: var(--bg-overlay); }
+    .rev-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 5px;
+      border: 0.5px solid var(--rust);
+      color: var(--rust);
+      border-radius: 3px;
+    }
+    .progress-track {
+      height: 3px;
+      background: var(--rule-faint);
+      border-radius: 2px;
+      margin-top: 7px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--forest);
+      transition: width 0.25s ease;
+    }
+    .orch-body {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .note-box {
+      font-size: 12px;
+      padding: 6px 8px;
+      background: var(--bg-card);
+      border-left: 2px solid var(--rust);
+      color: var(--ink-2);
+    }
+    .note-box.warn { border-left-color: var(--gold); }
+    .step-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .step-col {
+      background: var(--bg-card);
+      border: 0.5px solid var(--rule-faint);
+      border-radius: 4px;
+      padding: 6px 8px;
+    }
+    .step-col-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-4);
+      margin-bottom: 4px;
+    }
+    .step-row {
+      font-size: 12px;
+      display: flex;
+      gap: 4px;
+      margin-bottom: 3px;
+      line-height: 1.4;
+      color: var(--ink-3);
+    }
+    .step-row.done { color: var(--ink-4); text-decoration: line-through; }
+    .step-row.active { color: var(--ink); font-weight: 600; }
+
+    /* Message stream */
+    .stream {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--bg-page);
+    }
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 2px 0;
+    }
+    .divider-line { flex: 1; height: 1px; background: var(--rule-faint); }
+    .divider-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-4);
+      padding: 2px 8px;
+      border: 0.5px solid var(--rule-faint);
+      border-radius: 10px;
+      background: var(--bg-elevated);
+    }
+    .msg-user-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 3px;
+    }
+    .msg-user {
+      max-width: 88%;
+      background: var(--ink);
+      color: var(--bg-page);
+      padding: 8px 11px;
+      border-radius: 6px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .diag-toggle { font-size: 11px; color: var(--ink-4); }
+    .diag-box {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-4);
+      background: var(--bg-elevated);
+      border: 0.5px solid var(--rule-faint);
+      padding: 4px 8px;
+      border-radius: 4px;
+    }
+    .msg-ai {
+      background: var(--bg-card);
+      border: 0.5px solid var(--rule);
+      border-radius: 6px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .msg-ai-hd {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-4);
+    }
+    .tg-box {
+      border: 0.5px solid var(--rule);
+      border-radius: 4px;
+      background: var(--bg-page);
+    }
+    .tg-btn {
+      width: 100%;
+      padding: 6px 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--ink-2);
+    }
+    .tg-list {
+      border-top: 0.5px solid var(--rule-faint);
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .tg-item {
+      font-size: 12px;
+      padding-bottom: 4px;
+      border-bottom: 0.5px dashed var(--rule-faint);
+    }
+    .tg-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .diff-inline {
+      border: 0.5px solid var(--rule);
+      border-left: 2px solid var(--rust);
+      border-radius: 4px;
+      padding: 6px 8px;
+      background: var(--bg-page);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .diff-inline.accepted { border-left-color: var(--forest); }
+    .diff-accept-btn {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 3px;
+      background: var(--forest);
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .diff-accept-btn.done {
+      background: var(--bg-elevated);
+      color: var(--forest);
+      border: 0.5px solid var(--rule);
+    }
+
+    /* Action Dock + Composer */
+    .action-dock {
+      border-top: 0.5px solid var(--rule);
+      background: var(--bg-elevated);
+      padding: 10px 12px;
+      flex-shrink: 0;
+    }
+    .composer {
+      border-top: 0.5px solid var(--rule);
+      padding: 10px;
+      background: var(--bg-card);
+      flex-shrink: 0;
+    }
+    .composer-box {
+      border: 0.5px solid var(--rule);
+      border-radius: 5px;
+      padding: 8px;
+      background: var(--bg-page);
+    }
+    .composer-input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      resize: none;
+      font: inherit;
+      font-size: 13px;
+      color: var(--ink);
+    }
+    .composer-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 0.5px solid var(--rule-faint);
+    }
+    .send-btn {
+      font-size: 12px;
+      padding: 4px 10px;
+      background: var(--ink);
+      color: var(--bg-page);
+      border-radius: 4px;
+    }
+
+    /* Right column */
+    .side-col { display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--bg-card);
+      border: 0.5px solid var(--rule);
+      border-radius: 6px;
+      padding: 16px;
+    }
+    .card-title { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 10px; }
+    .notes { display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+    .log-list {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-3);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .log-item { padding-bottom: 4px; border-bottom: 0.5px solid var(--rule-faint); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <div class="topbar-title">Binder UI · 单 Agent 任务编排与自动继续设计稿</div>
+        <div class="topbar-sub">DiffCard 裁决与保存独立于 Agent 生命周期；LogicalState 正文永不因历史卡失效而置灰锁定</div>
+      </div>
+      <div class="topbar-actions" id="topbar-actions"></div>
+    </div>
+
+    <div class="grid">
+      <div class="agent-panel">
+        <div class="chat-hd">
+          <div class="mode-toggle">
+            <button type="button">Chat</button>
+            <button type="button" class="active">Agent</button>
+          </div>
+          <div class="chat-tabs">
+            <span class="chat-tab active">重构第三章技术方案</span>
+            <span class="chat-tab">附录引用核对</span>
+          </div>
+          <button type="button" class="chat-add" title="新建对话">+</button>
+        </div>
+
+        <div id="orch-dock" class="orch-dock"></div>
+        <div id="stream" class="stream"></div>
+        <div id="action-dock"></div>
+
+        <div class="composer">
+          <div class="composer-box">
+            <textarea id="composer-input" class="composer-input" rows="2" placeholder="输入指令，或用 @ 引用文档/选区…"></textarea>
+            <div class="composer-foot">
+              <div style="display:flex; gap:6px; align-items:center;">
+                <span class="mini-btn" style="cursor:default;">编辑模式</span>
+                <button type="button" id="auto-toggle" class="mini-btn"></button>
+              </div>
+              <button type="button" id="send-btn" class="send-btn">发送</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="side-col">
+        <div class="card">
+          <div class="card-title">当前场景设计要点</div>
+          <div id="notes" class="notes"></div>
+        </div>
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <div class="card-title" style="margin-bottom:0;">模拟事件流（agStore 投影）</div>
+            <button type="button" id="reset-btn" class="mini-btn">重置</button>
+          </div>
+          <div id="logs" class="log-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SCENARIOS = [
+      {
+        id: 'auto_continue',
+        label: '1. 自动继续中',
+        notes: [
+          '• 任务编排常驻化：顶部面板直接消费 TaskRunView，清晰区分「已完成（observedSteps）」与「待执行（candidateSteps）」，不再沉在消息流底部。',
+          '• 自动继续可见可控：面板显示「自动继续中 · 第 2/4 轮」，用户可随时点击「暂停续跑」让本轮结束后停下来检查。',
+          '• 内部续跑降噪：agService 自动发起的 internalContinuation 不再显示“继续完成当前任务…”用户气泡，而是用轻量分割线衔接。',
+          '• 工具组折叠：连续只读工具调用默认折叠成一条摘要，点击可展开查看 ToolCallReceipt。'
+        ]
+      },
+      {
+        id: 'route_revision',
+        label: '2. 路线动态修订',
+        notes: [
+          '• routeRevision 变化可解释：当模型发现第 3 节缺少术语表引用而修订路线（v1 → v2）时，编排面板高亮「修订 v2」并说明原因。',
+          '• 历史与候选严格隔离：已执行的 2 步保留在 observedSteps 中不变，只有后续 candidateSteps 被替换为新路线。'
+        ]
+      },
+      {
+        id: 'paused_no_progress',
+        label: '3. 自动继续暂停（无进展）',
+        notes: [
+          '• Diff 裁决独立于 Agent：已生成的 DiffCard（无论待裁决、已接受还是未保存）都不阻断 Agent 继续执行，也不要求用户先裁决或保存。',
+          '• 仅因 Agent 自身状态暂停：当检测到连续轮次无新进展或用户主动暂停时，Composer 上方出现恢复引导卡，提供「手动继续下一轮」或「结束当前任务」。'
+        ]
+      },
+      {
+        id: 'decision_bar',
+        label: '4. 任务级裁决（WaitingConfirm）',
+        notes: [
+          '• 独立裁决区（DecisionBar）：回合进入 WaitingConfirm 时，任务自动暂停，Composer 上方展示影响范围（如受影响的文档与引用），支持「确认并继续 / 取消」。',
+          '• 输入门控透明：存在待裁决项时，输入框提示先完成上方裁决，避免用户误以为卡死。'
+        ]
+      }
+    ];
+
+    const state = {
+      scenario: 'auto_continue',
+      dark: false,
+      dockExpanded: true,
+      pausedByUser: false,
+      autoContinuePref: true,
+      resumed: false,
+      diffAccepted: false,
+      decisionResolved: null,
+      expandedTG: {},
+      expandedDiag: {},
+      logs: ['[init] 初始化单 Agent 任务编排设计稿']
+    };
+
+    function pushLog(msg) {
+      const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      state.logs.unshift(`[${t}] ${msg}`);
+      if (state.logs.length > 20) state.logs.pop();
+    }
+
+    function getPayload() {
+      if (state.scenario === 'auto_continue') {
+        return {
+          status: state.pausedByUser ? 'waiting' : 'active',
+          statusText: state.pausedByUser ? '已设暂停（本轮后停下）' : '自动继续中 · 第 2/4 轮',
+          goal: '重构第三章技术方案，并统一全文术语命名',
+          revision: 1,
+          revisionNote: '',
+          waitingOn: state.pausedByUser ? ['用户请求本轮结束后暂停'] : [],
+          observedSteps: [
+            { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
+            { id: 's2', label: '定位 5 处旧术语与结构断层', status: 'completed' },
+            { id: 's3', label: '生成第 3.1 节改写 Diff（Batch 1）', status: 'completed' }
+          ],
+          candidateSteps: [
+            { id: 's4', label: '生成第 3.2 节改写 Diff（Batch 2）', status: 'active' },
+            { id: 's5', label: '校验全文交叉引用一致性', status: 'candidate' }
+          ],
+          messages: [
+            {
+              id: 'm1', role: 'user',
+              content: '帮我重构 @03_architecture.md 的第三章，顺便把里面不统一的术语按 @glossary.md 对齐。',
+              diagnostic: 'turnId=t-801 · observedAt=finalizing · tokens=1,420'
+            },
+            {
+              id: 'm2', role: 'assistant', round: 1,
+              toolGroup: {
+                id: 'tg1', summary: '已读取 3 项上下文（耗时 0.8s）',
+                tools: [
+                  { name: 'read_document', detail: '03_architecture.md (L1-L240)', state: 'done', receipt: 'effectStatus=not_applicable · nextAction=none' },
+                  { name: 'read_document', detail: 'glossary.md (术语表 18 条)', state: 'done', receipt: 'effectStatus=not_applicable · nextAction=none' },
+                  { name: 'search_references', detail: '检索第三章交叉引用', state: 'done', receipt: 'effectStatus=not_applicable · nextAction=none' }
+                ]
+              },
+              text: '已完成结构与术语核查。共发现 5 处旧术语，第三章篇幅较长，我将分两批生成修改建议。第 1 批（3.1 节）Diff 已生成。',
+              diff: { title: '03_architecture.md · §3.1 核心流程重写', stats: '+18 -11', accepted: state.diffAccepted }
+            },
+            { id: 'm3', role: 'divider', label: '自动继续 · 第 2 轮（基于最新 LogicalState）' },
+            {
+              id: 'm4', role: 'assistant', round: 2, streaming: true,
+              toolGroup: {
+                id: 'tg2', summary: '正在执行第 3.2 节上下文校验（1/2）',
+                tools: [
+                  { name: 'read_document', detail: '03_architecture.md (L241-L410)', state: 'done', receipt: 'effectStatus=not_applicable' },
+                  { name: 'propose_edit', detail: '生成 §3.2 接口约束改写建议', state: 'executing', receipt: '进行中…' }
+                ]
+              },
+              text: '正在继续处理第 3.2 节：把「异步回调队列」统一替换为术语表中的「事件投影游标」，并补充幂等边界说明…'
+            }
+          ],
+          actionDock: null
+        };
+      }
+
+      if (state.scenario === 'route_revision') {
+        return {
+          status: 'active',
+          statusText: '执行中 · 路线已修订',
+          goal: '重构第三章技术方案，并统一全文术语命名',
+          revision: 2,
+          revisionNote: '修订原因：检测到 §3.2 引用了尚未登记的新概念「投影游标」，已插入术语校验步骤。',
+          waitingOn: [],
+          observedSteps: [
+            { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
+            { id: 's2', label: '定位 5 处旧术语与结构断层', status: 'completed' }
+          ],
+          candidateSteps: [
+            { id: 's2b', label: '核对新概念是否需先在术语表补登（新增）', status: 'active' },
+            { id: 's3', label: '生成第 3.1-3.2 节改写 Diff', status: 'candidate' },
+            { id: 's4', label: '汇总修改并生成说明', status: 'candidate' }
+          ],
+          messages: [
+            {
+              id: 'm1', role: 'user',
+              content: '帮我重构 @03_architecture.md 的第三章，顺便把里面不统一的术语按 @glossary.md 对齐。',
+              diagnostic: 'turnId=t-802 · routeRevision=2'
+            },
+            {
+              id: 'm2', role: 'assistant', round: 1,
+              toolGroup: {
+                id: 'tg-rev', summary: '已执行 2 个核查工具',
+                tools: [
+                  { name: 'read_document', detail: '03_architecture.md', state: 'done', receipt: 'effectStatus=not_applicable' },
+                  { name: 'check_terminology', detail: '发现未登记词条「投影游标」', state: 'done', receipt: 'effectStatus=not_applicable' }
+                ]
+              },
+              text: '在分析第 3.2 节时发现文档引入了新概念「投影游标」，但术语表中尚无对应正式词条。我已将后续路线修订为 v2：先核对术语归属，再生成改写 Diff。'
+            }
+          ],
+          actionDock: null
+        };
+      }
+
+      if (state.scenario === 'paused_no_progress') {
+        return {
+          status: state.resumed ? 'active' : 'waiting',
+          statusText: state.resumed ? '已恢复 · 自动继续中' : '已暂停 · 连续轮次无新进展',
+          goal: '重构第三章技术方案，并统一全文术语命名',
+          revision: 1,
+          revisionNote: '',
+          waitingOn: state.resumed ? [] : ['autoContinue 检测到连续轮次无新进展，已自动停下等待指令'],
+          observedSteps: [
+            { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
+            { id: 's2', label: '生成第 3.1 节改写 Diff（Batch 1）', status: 'completed' }
+          ],
+          candidateSteps: [
+            { id: 's3', label: '生成第 3.2 节改写 Diff（Batch 2）', status: state.resumed ? 'active' : 'waiting' },
+            { id: 's4', label: '校验全文交叉引用一致性', status: 'candidate' }
+          ],
+          messages: [
+            {
+              id: 'm1', role: 'user',
+              content: '帮我重构 @03_architecture.md 的第三章。',
+              diagnostic: 'turnId=t-803 · stopReason=partial'
+            },
+            {
+              id: 'm2', role: 'assistant', round: 1,
+              text: '第 3.1 节的修改建议已生成（右侧可独立裁决与保存，不影响 Agent 继续执行）。尝试续跑第 3.2 节时未产生新进展，已暂停等待你的指示。',
+              diff: { title: '03_architecture.md · §3.1 核心流程重写', stats: '+18 -11', accepted: state.diffAccepted }
+            }
+          ],
+          actionDock: state.resumed ? null : {
+            kind: 'recovery',
+            title: '自动继续已暂停：本轮未检测到新进展',
+            detail: '已生成的 DiffCard 可随时独立裁决与保存；你可以直接让 Agent 再试一轮，或在下方补充更具体的目标约束。'
+          }
+        };
+      }
+
+      return {
+        status: state.decisionResolved ? 'done' : 'waiting',
+        statusText: state.decisionResolved
+          ? (state.decisionResolved === 'confirm' ? '已授权并继续完成' : '已取消该操作')
+          : '等待裁决 · 需要权限确认',
+        goal: '归档旧版设计草稿并重命名第三章文件',
+        revision: 1,
+        revisionNote: '',
+        waitingOn: state.decisionResolved ? [] : ['workspace_operation: 移动并重命名 2 个工作区文档'],
+        observedSteps: [
+          { id: 's1', label: '扫描 docs/drafts/ 下关联引用', status: 'completed' },
+          { id: 's2', label: '提交工作区重命名与移动计划', status: state.decisionResolved ? 'completed' : 'waiting' }
+        ],
+        candidateSteps: state.decisionResolved ? [] : [{ id: 's3', label: '执行文件移动并更新引用索引', status: 'candidate' }],
+        messages: [
+          {
+            id: 'm1', role: 'user',
+            content: '把 @docs/drafts/old_ch3.md 归档，并把 @03_architecture.md 改名为 03_agent_architecture.md。',
+            diagnostic: 'turnId=t-804 · WaitingConfirm'
+          },
+          {
+            id: 'm2', role: 'assistant', round: 1,
+            text: state.decisionResolved
+              ? (state.decisionResolved === 'confirm'
+                  ? '已根据你的确认执行文件归档与重命名，并同步更新了 2 处引用。'
+                  : '已取消文件移动与重命名操作，工作区文件保持原样。')
+              : '我已检查引用影响范围，此次操作涉及工作区文件移动与重命名，需要你前置确认后再执行。'
+          }
+        ],
+        actionDock: state.decisionResolved ? null : { kind: 'decision' }
+      };
+    }
+
+    function render() {
+      document.documentElement.classList.toggle('theme-dark', state.dark);
+      const data = getPayload();
+
+      // Topbar buttons
+      const topActions = document.getElementById('topbar-actions');
+      topActions.innerHTML = SCENARIOS.map(s =>
+        `<button type="button" data-scen="${s.id}" class="scen-btn ${state.scenario === s.id ? 'active' : ''}">${s.label}</button>`
+      ).join('') + `<button type="button" id="theme-btn" class="scen-btn">${state.dark ? '浅色' : '深色'}</button>`;
+
+      topActions.querySelectorAll('[data-scen]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.scenario = btn.dataset.scen;
+          state.pausedByUser = false;
+          state.resumed = false;
+          state.diffAccepted = false;
+          state.decisionResolved = null;
+          pushLog(`切换场景 → ${state.scenario}`);
+          render();
+        });
+      });
+      document.getElementById('theme-btn').addEventListener('click', () => {
+        state.dark = !state.dark;
+        render();
+      });
+
+      // Orchestration dock
+      const total = data.observedSteps.length + data.candidateSteps.length;
+      const done = data.observedSteps.length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      const badgeCls = data.status === 'active' ? 'badge-active' : data.status === 'waiting' ? 'badge-waiting' : 'badge-done';
+
+      const orch = document.getElementById('orch-dock');
+      orch.innerHTML = `
+        <div class="orch-head">
+          <div class="orch-left">
+            <span class="badge ${badgeCls}">${data.statusText}</span>
+            <span class="orch-goal">${data.goal}</span>
+          </div>
+          <div class="orch-ops">
+            ${data.revision > 1 ? `<span class="rev-pill">修订 v${data.revision}</span>` : ''}
+            ${state.scenario === 'auto_continue' ? `<button type="button" id="pause-btn" class="mini-btn">${state.pausedByUser ? '恢复续跑' : '暂停续跑'}</button>` : ''}
+            <button type="button" id="expand-btn" class="mini-btn">${state.dockExpanded ? '收起 ▴' : `展开 (${done}/${total}) ▾`}</button>
+          </div>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+        ${state.dockExpanded ? `
+          <div class="orch-body">
+            ${data.revisionNote ? `<div class="note-box">${data.revisionNote}</div>` : ''}
+            ${data.waitingOn.length ? `<div class="note-box warn"><strong>当前阻塞：</strong>${data.waitingOn.join('；')}</div>` : ''}
+            <div class="step-cols">
+              <div class="step-col">
+                <div class="step-col-title">已完成 (observed)</div>
+                ${data.observedSteps.map(s => `<div class="step-row done"><span>✓</span><span>${s.label}</span></div>`).join('')}
+              </div>
+              <div class="step-col">
+                <div class="step-col-title">待执行 (candidate)</div>
+                ${data.candidateSteps.length
+                  ? data.candidateSteps.map(s => `<div class="step-row ${s.status === 'active' ? 'active' : ''}"><span>${s.status === 'active' ? '●' : s.status === 'waiting' ? '⏸' : '○'}</span><span>${s.label}</span></div>`).join('')
+                  : '<div class="step-row">无后续步骤</div>'}
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+      document.getElementById('expand-btn').addEventListener('click', () => { state.dockExpanded = !state.dockExpanded; render(); });
+      document.getElementById('pause-btn')?.addEventListener('click', () => {
+        state.pausedByUser = !state.pausedByUser;
+        pushLog(state.pausedByUser ? '用户暂停 autoContinue（本轮结束后停下）' : '用户恢复 autoContinue');
+        render();
+      });
+
+      // Stream
+      const stream = document.getElementById('stream');
+      stream.innerHTML = data.messages.map(m => {
+        if (m.role === 'divider') {
+          return `<div class="divider"><div class="divider-line"></div><span class="divider-pill">${m.label}</span><div class="divider-line"></div></div>`;
+        }
+        if (m.role === 'user') {
+          const open = !!state.expandedDiag[m.id];
+          return `
+            <div class="msg-user-wrap">
+              <div class="msg-user">${m.content}</div>
+              <button type="button" class="diag-toggle" data-diag="${m.id}">${open ? '收起运行详情' : '运行详情'}</button>
+              ${open ? `<div class="diag-box">${m.diagnostic}</div>` : ''}
+            </div>
+          `;
+        }
+        const tg = m.toolGroup;
+        const tgOpen = tg ? !!state.expandedTG[tg.id] : false;
+        return `
+          <div class="msg-ai">
+            <div class="msg-ai-hd">
+              <span>AGENT${m.round ? ` · ROUND ${m.round}` : ''}</span>
+              ${m.streaming ? '<span style="color:var(--forest);">STREAMING…</span>' : ''}
+            </div>
+            ${tg ? `
+              <div class="tg-box">
+                <button type="button" class="tg-btn" data-tg="${tg.id}">
+                  <span>▸ ${tg.summary}</span>
+                  <span style="font-size:11px; color:var(--ink-4);">${tgOpen ? '收起 ▴' : '回执 ▾'}</span>
+                </button>
+                ${tgOpen ? `
+                  <div class="tg-list">
+                    ${tg.tools.map(t => `
+                      <div class="tg-item">
+                        <div style="display:flex; justify-content:space-between; font-family:var(--font-mono);">
+                          <strong>${t.name}</strong>
+                          <span style="color:${t.state === 'done' ? 'var(--forest)' : 'var(--gold)'};">${t.state === 'done' ? 'DONE' : 'EXECUTING'}</span>
+                        </div>
+                        <div style="color:var(--ink-3); margin-top:2px;">${t.detail}</div>
+                        <div style="font-family:var(--font-mono); font-size:11px; color:var(--ink-4); margin-top:1px;">${t.receipt}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            ` : ''}
+            <div style="font-size:13px; line-height:1.55;">${m.text}</div>
+            ${m.diff ? `
+              <div class="diff-inline ${m.diff.accepted ? 'accepted' : ''}">
+                <div style="min-width:0;">
+                  <div style="font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${m.diff.title}</div>
+                  <div style="font-family:var(--font-mono); font-size:11px; color:var(--ink-4);">${m.diff.stats} · 独立生命周期</div>
+                </div>
+                <button type="button" class="diff-accept-btn ${m.diff.accepted ? 'done' : ''}" id="diff-btn">${m.diff.accepted ? '已接受 ✓' : '接受'}</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+      stream.querySelectorAll('[data-diag]').forEach(b => b.addEventListener('click', () => {
+        state.expandedDiag[b.dataset.diag] = !state.expandedDiag[b.dataset.diag];
+        render();
+      }));
+      stream.querySelectorAll('[data-tg]').forEach(b => b.addEventListener('click', () => {
+        state.expandedTG[b.dataset.tg] = !state.expandedTG[b.dataset.tg];
+        render();
+      }));
+      document.getElementById('diff-btn')?.addEventListener('click', () => {
+        state.diffAccepted = true;
+        pushLog('用户独立接受 DiffCard（不影响 Agent 执行状态）');
+        render();
+      });
+
+      // Action dock
+      const dock = document.getElementById('action-dock');
+      if (!data.actionDock) {
+        dock.innerHTML = '';
+      } else if (data.actionDock.kind === 'recovery') {
+        dock.innerHTML = `
+          <div class="action-dock">
+            <div style="font-size:12px; font-weight:600; margin-bottom:4px;">${data.actionDock.title}</div>
+            <div style="font-size:12px; color:var(--ink-3); margin-bottom:8px;">${data.actionDock.detail}</div>
+            <div style="display:flex; gap:8px;">
+              <button type="button" id="rec-go" style="font-size:12px; padding:5px 10px; background:var(--ink); color:var(--bg-page); border-radius:4px;">手动继续下一轮</button>
+              <button type="button" id="rec-stop" class="mini-btn" style="padding:5px 10px; font-size:12px;">结束当前任务</button>
+            </div>
+          </div>
+        `;
+        document.getElementById('rec-go').addEventListener('click', () => { state.resumed = true; pushLog('用户手动触发继续下一轮'); render(); });
+        document.getElementById('rec-stop').addEventListener('click', () => { pushLog('用户选择结束当前任务'); render(); });
+      } else {
+        dock.innerHTML = `
+          <div class="action-dock">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <span class="badge badge-waiting">需要权限 · 工作区操作</span>
+              <span style="font-family:var(--font-mono); font-size:11px; color:var(--ink-4);">DecisionBar</span>
+            </div>
+            <div style="font-size:12px; font-weight:600; margin-bottom:6px;">确认执行 2 项工作区文件变更？</div>
+            <div style="font-size:12px; color:var(--ink-3); background:var(--bg-card); border:0.5px solid var(--rule-faint); border-radius:4px; padding:6px 8px; margin-bottom:8px;">
+              <div>• 移动：docs/drafts/old_ch3.md → docs/archive/old_ch3.md</div>
+              <div>• 重命名：03_architecture.md → 03_agent_architecture.md</div>
+              <div>• 受影响引用：当前会话草稿 1 处，关联文档 2 处（可恢复）</div>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button type="button" id="dec-yes" style="font-size:12px; padding:5px 10px; background:var(--forest); color:#fff; border-radius:4px;">确认并继续</button>
+              <button type="button" id="dec-no" class="mini-btn" style="padding:5px 10px; font-size:12px;">取消操作</button>
+            </div>
+          </div>
+        `;
+        document.getElementById('dec-yes').addEventListener('click', () => { state.decisionResolved = 'confirm'; pushLog('DecisionBar → confirm'); render(); });
+        document.getElementById('dec-no').addEventListener('click', () => { state.decisionResolved = 'cancel'; pushLog('DecisionBar → cancel'); render(); });
+      }
+
+      // Composer + notes + logs
+      const autoBtn = document.getElementById('auto-toggle');
+      autoBtn.textContent = state.autoContinuePref ? '● 自动继续：开' : '○ 自动继续：每步确认';
+      autoBtn.style.color = state.autoContinuePref ? 'var(--forest)' : 'var(--ink-4)';
+
+      const input = document.getElementById('composer-input');
+      input.placeholder = data.actionDock?.kind === 'decision'
+        ? '存在待裁决请求，请先在上方确认或取消…'
+        : '输入指令，或用 @ 引用文档/选区…';
+
+      const notes = SCENARIOS.find(s => s.id === state.scenario).notes;
+      document.getElementById('notes').innerHTML = notes.map(n => `<div>${n}</div>`).join('');
+      document.getElementById('logs').innerHTML = state.logs.map(l => `<div class="log-item">${l}</div>`).join('');
+    }
+
+    document.getElementById('auto-toggle').addEventListener('click', () => {
+      state.autoContinuePref = !state.autoContinuePref;
+      pushLog(`切换自动继续偏好 → ${state.autoContinuePref ? '开' : '每步确认'}`);
+      render();
+    });
+    document.getElementById('send-btn').addEventListener('click', () => {
+      const input = document.getElementById('composer-input');
+      const v = input.value.trim();
+      if (!v) return;
+      pushLog(`发送用户指令：${v}`);
+      input.value = '';
+      render();
+    });
+    document.getElementById('reset-btn').addEventListener('click', () => {
+      state.pausedByUser = false;
+      state.resumed = false;
+      state.diffAccepted = false;
+      state.decisionResolved = null;
+      state.expandedTG = {};
+      state.expandedDiag = {};
+      state.logs = ['[reset] 已重置原型状态'];
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>

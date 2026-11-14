@@ -1463,3 +1463,19 @@ validation:
   - Binder 生成封面的行内格式已可用（读取解析行内节点 + 保存整块重生成）。
 
 结论：此项关闭，不再排期。
+
+## ED-X-R-06 #4 · 列表项段落样式保真（已完成）
+
+人类已确认接受可见变化：列表项按原文档显示段距与行高。
+
+changed_files:
+  - body.rs # RenderedTopBlock::ListItem 用 attr_str 承载段落属性（替换仅 align）
+  - read_paragraphs.rs # 列表项与普通段落共用属性串；保留行高/段距；缩进与样式 id 仍按打开侧清空
+  - tests.rs # 用例：li>p 的行高与段距在往返后保留
+
+口径:
+  - 列表项保留：行高（含 exact 规则）、段前/段后距；
+  - 列表项仍清空：段落缩进（由编号层级决定，避免双重缩进）、样式 id（与打开侧一致）；
+  - 该改动会改变现有列表外观（更贴近原文档），属**已确认的可见变更**。
+
+validation: cargo test --lib 563 passed；npm test 756 passed；governance:audit passed。
