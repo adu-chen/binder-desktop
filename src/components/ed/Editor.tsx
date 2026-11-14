@@ -98,6 +98,7 @@ import {
 } from "../../services/edProjectionShadow";
 import { projectionToDocJSON } from "../../services/edProjection";
 import { mark as markTiming } from "../../services/edTiming";
+import { annotateLayoutSections } from "../../services/edLayoutSections";
 import { getDocProjection, projectDocumentMediaDisplaySrc } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
@@ -1685,6 +1686,13 @@ export function Editor() {
       }
       if (!loadedFromProjection) {
         editor.chain().setMeta("allowProtectedMutation", true).setContent(generateJSON(loadedContent, buildEditorExtensions()), { emitUpdate: false }).run();
+      }
+      // 恢复会话的 HTML 可能没有分节标注：按版面元数据补齐，避免分页把整篇当成一节。
+      if (editFormat === "html" && openPath) {
+        annotateLayoutSections(
+          editor,
+          edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sections ?? undefined,
+        );
       }
       markTiming("load:content");
       // 影子装载比较（默认关闭）：开启后只读比对，差异只记录，不改文档、不阻塞首帧、不抛错。

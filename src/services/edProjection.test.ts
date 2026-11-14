@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
 import { buildEditorExtensions } from "../components/ed/extensions";
+import { annotateLayoutSections } from "./edLayoutSections";
 import { ProjectionUnsupportedBlockError, projectionToDocJSON } from "./edProjection";
 import fixture from "./__fixtures__/bdocx-projection-v1.json";
 import type { DocProjection } from "./docService";
@@ -98,5 +99,38 @@ describe("BDocx 结构化投影装载", () => {
       const projection = { schemaVersion: 1, blockCount: 1, blocks: [block] } as unknown as DocProjection;
       expect(() => projectionToDocJSON(projection)).not.toThrow();
     }
+  });
+});
+
+describe("分节归属补全", () => {
+  function makeEditor(html: string) {
+    return new Editor({ extensions: buildEditorExtensions(), content: html });
+  }
+
+  it("按 docxIndex 给缺少 layoutSection 的节点补齐", () => {
+    const editor = makeEditor(
+      '<p data-docx-index="0">第一段</p><p data-docx-index="1">第二段</p><p data-docx-index="2">第三段</p>',
+    );
+    const added = annotateLayoutSections(editor, [
+      { id: "section-0", startIndex: 0, endIndex: 1 },
+      { id: "section-1", startIndex: 2, endIndex: null },
+    ]);
+    expect(added).toBe(3);
+    const sections: Array<[string, string | null]> = [];
+    editor.state.doc.forEach((node) => sections.push([node.attrs.layoutSection, node.attrs.layoutSectionEnd]));
+    expect(sections).toEqual([
+      ["section-0", null],
+      ["section-0", "1"],
+      ["section-1", null],
+    ]);
+    editor.destroy();
+  });
+
+  it("已有分节或没有元数据时不改文档", () => {
+    const editor = makeEditor('<p data-docx-index="0">段落</p>');
+    const before = editor.getJSON();
+    expect(annotateLayoutSections(editor, null)).toBe(0);
+    expect(editor.getJSON()).toEqual(before);
+    editor.destroy();
   });
 });

@@ -1,0 +1,48 @@
+/**
+ * 分节归属补全：把版面元数据里的 sections 映射到打开侧没带 `layoutSection` 的节点上。
+ *
+ * 打开链有两条：投影装载（Rust 已按 docxIndex 写 layoutSection）与 HTML 装载
+ * （恢复已保存会话时用）。旧会话 HTML 可能不含 `data-layout-section`，分页就会把整篇当成
+ * 一节，表现为错页与大片空白。这里按 docxIndex 兜底补齐，两条路径结果一致。
+ */
+import type { Editor } from "@tiptap/core";
+
+export interface LayoutSectionLike {
+  id: string;
+  startIndex: number;
+  endIndex?: number | null;
+}
+
+/** 返回补齐的节点数；没有需要补的就完全不碰文档。 */
+export function annotateLayoutSections(
+  editor: Editor,
+  sections: LayoutSectionLike[] | undefined | null,
+): number {
+  if (!sections?.length) return 0;
+  const pending: Array<{ pos: number; attrs: Record<string, unknown> }> = [];
+  editor.state.doc.descendants((node, pos) => {
+    const index = Number(node.attrs.docxIndex);
+    if (!Number.isInteger(index) || node.attrs.layoutSection) return;
+    const section = sections.find(
+      (item) => index >= item.startIndex && index <= (item.endIndex ?? Number.MAX_SAFE_INTEGER),
+    );
+    if (!section) return;
+    pending.push({
+      pos,
+      attrs: {
+        ...node.attrs,
+        layoutSection: section.id,
+        ...(section.endIndex === index ? { layoutSectionEnd: "1" } : {}),
+      },
+    });
+  });
+  if (!pending.length) return 0;
+  // 位置从后往前改，避免前面的节点变更导致后面的 pos 失效。
+  let tr = editor.state.tr;
+  for (const item of pending.reverse()) {
+    tr = tr.setNodeMarkup(item.pos, undefined, item.attrs);
+  }
+  if (!tr.docChanged) return 0;
+  editor.view.dispatch(tr.setMeta("addToHistory", false));
+  return pending.length;
+}
