@@ -98,7 +98,7 @@ import {
 } from "../../services/edProjectionShadow";
 import { projectionToDocJSON } from "../../services/edProjection";
 import { mark as markTiming } from "../../services/edTiming";
-import { annotateLayoutSections } from "../../services/edLayoutSections";
+import { annotateLayoutSections, layoutDiagnostic } from "../../services/edLayoutSections";
 import { getDocProjection, projectDocumentMediaDisplaySrc } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
@@ -1693,6 +1693,15 @@ export function Editor() {
           editor,
           edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sections ?? undefined,
         );
+      }
+      try {
+        const scope = globalThis as unknown as Record<string, unknown>;
+        const sections = openPath
+          ? edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sections
+          : undefined;
+        scope.__bdocxLayout = () => layoutDiagnostic(editor, sections);
+      } catch {
+        // 诊断不可用不影响装载。
       }
       markTiming("load:content");
       // 影子装载比较（默认关闭）：开启后只读比对，差异只记录，不改文档、不阻塞首帧、不抛错。

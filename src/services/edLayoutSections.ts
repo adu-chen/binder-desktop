@@ -50,3 +50,38 @@ export function annotateLayoutSections(
   editor.view.dispatch(tr.setMeta("addToHistory", false));
   return pending.length;
 }
+
+export interface LayoutDiagnostic {
+  totalBlocks: number;
+  sections: Array<{ id: string; startIndex: number; endIndex: number | null }>;
+  /** 每个分节实际落到多少个节点上（含嵌套节点）。 */
+  blockCounts: Record<string, number>;
+  /** 没有任何分节归属的顶层块数。 */
+  missing: number;
+}
+
+/** 分页诊断：把版面分节与实际节点归属放在一起看，确认索引是否对得上。 */
+export function layoutDiagnostic(
+  editor: Editor,
+  sections: LayoutSectionLike[] | undefined | null,
+): LayoutDiagnostic {
+  const blockCounts: Record<string, number> = {};
+  let missing = 0;
+  editor.state.doc.descendants((node) => {
+    const id = node.attrs.layoutSection;
+    if (typeof id === "string" && id) blockCounts[id] = (blockCounts[id] ?? 0) + 1;
+  });
+  editor.state.doc.forEach((node) => {
+    if (!node.attrs.layoutSection) missing += 1;
+  });
+  return {
+    totalBlocks: editor.state.doc.childCount,
+    sections: (sections ?? []).map((section) => ({
+      id: section.id,
+      startIndex: section.startIndex,
+      endIndex: section.endIndex ?? null,
+    })),
+    blockCounts,
+    missing,
+  };
+}
