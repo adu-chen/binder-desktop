@@ -99,6 +99,7 @@ import {
 import { projectionToDocJSON } from "../../services/edProjection";
 import { mark as markTiming } from "../../services/edTiming";
 import { annotateLayoutSections, layoutDiagnostic } from "../../services/edLayoutSections";
+import { paginationKey } from "../../components/ed/extensions/Pagination";
 import { getDocProjection, projectDocumentMediaDisplaySrc } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
@@ -1700,6 +1701,19 @@ export function Editor() {
           ? edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sections
           : undefined;
         scope.__bdocxLayout = () => layoutDiagnostic(editor, sections);
+        // 分页计划摘要：页数、每页起始块与断点位置，用于定位"白条/错页"。
+        scope.__bdocxPages = () => {
+          const state = paginationKey.getState(editor.state);
+          const plan = state?.plan;
+          if (!plan) return { enabled: state?.enabled ?? false, pages: 0 };
+          const breaks = (plan.breaks ?? []).slice(0, 12);
+          return {
+            enabled: state?.enabled ?? false,
+            pages: plan.pages?.length ?? 0,
+            breaks,
+            lastFill: plan.lastFill ?? null,
+          };
+        };
       } catch {
         // 诊断不可用不影响装载。
       }
