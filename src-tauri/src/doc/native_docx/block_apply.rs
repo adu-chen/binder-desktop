@@ -532,6 +532,27 @@ fn run_to_normalized(run: &Value) -> Result<NormalizedRun, IpcError> {
                 link_href: text_of("link"),
             })
         }
+        "image" => {
+            let src = run.get("src").and_then(Value::as_str).unwrap_or("").to_string();
+            if src.is_empty() {
+                return Err(convert_fail("DOC_BLOCK_IMAGE_SRC_MISSING"));
+            }
+            let px_to_emu = |value: &Value| -> Option<u64> {
+                value
+                    .as_str()?
+                    .trim()
+                    .trim_end_matches("px")
+                    .parse::<f64>()
+                    .ok()
+                    .map(|px| (px * 9525.0).round().max(1.0) as u64)
+            };
+            Ok(NormalizedRun::Image {
+                src,
+                alt: run.get("alt").and_then(Value::as_str).unwrap_or("").to_string(),
+                width_emu: run.get("width").and_then(px_to_emu),
+                height_emu: run.get("height").and_then(px_to_emu),
+            })
+        }
         "lineBreak" => Ok(NormalizedRun::LineBreak),
         "pageBreak" => Ok(NormalizedRun::PageBreak),
         "math" => Ok(NormalizedRun::Math {

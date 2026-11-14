@@ -1402,3 +1402,19 @@ changed_files:
 用法: `__bdocxStructuredSave()` → `{ attempts, succeeded, fallbacks, lastReason }`
 
 validation: npm test 756 passed；governance:audit passed。
+
+## ED-X-R-06 #2 · 图片 run 写回（部分完成，仍有阻塞）
+
+已做:
+  - Rust `run_to_normalized` 支持 `image`（src/alt/宽高，px→EMU）；
+  - IPC 路由传入编辑媒体目录（`edit_media_dir(baseline)`），与保存路径同源。
+
+阻塞（未完成）:
+  - 写回时被媒体资源校验拒绝：`DOC_IMAGE_RESOURCE_MISSING: 检测到缺失的图片资源（media/sample.png），
+    已拒绝覆盖原文档`。该校验发生在打包/图片复检阶段，需要与保存路径的媒体授权/物化流程对齐
+    （`authorize_media_files` / `materialize_project_images`），否则含图段落仍会回退 HTML。
+  - 因此当前行为与改造前一致（回退），**尚不能宣称图片写回可用**；尝试性影子用例已移除。
+
+下一步:
+  - 在 `apply_block_changes` 前补齐媒体物化与授权（与 `route_save_from_edit` 相同顺序），
+    再恢复"含图段落文本编辑"影子用例。

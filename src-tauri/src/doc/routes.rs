@@ -755,7 +755,10 @@ pub(crate) fn route_apply_block_changes<R: tauri::Runtime>(
     )
     .expect("SM-DOC-01: Ready+SaveDocx→SaveConverting");
     emit_doc01(app, &rel_path, saving);
-    let docx_bytes = match doc::native_docx::apply_block_changes(&existing_docx, &changes, None) {
+    // 含图段落需要能读到编辑媒体目录（与保存路径同一取值）。
+    let media_dir = doc::image_media::edit_media_dir(baseline);
+    let docx_bytes =
+        match doc::native_docx::apply_block_changes(&existing_docx, &changes, Some(&media_dir)) {
         Ok(bytes) => bytes,
         Err(error) => {
             let st =

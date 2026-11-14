@@ -2555,3 +2555,4 @@ fn save_shadow_binder_cover_edit() {
     assert!(xml.contains("docPartGallery") || xml.contains("binder-cover-page"), "封面结构丢失");
     let _ = std::fs::remove_dir_all(dir);
 }
+
