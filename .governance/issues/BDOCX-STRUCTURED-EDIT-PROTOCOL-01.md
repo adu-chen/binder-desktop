@@ -1380,3 +1380,12 @@ changed_files:
   - 回退开关：localStorage.setItem("binder.bdocxStructuredSave", "0") 后重载即可回到整篇 HTML 保存。
 
 validation: npm test 755 passed；governance:audit passed。
+
+## 迁移收口后的缺口盘点（2026-11-14）
+
+人类决定与取舍已记入 docs/01_modules/ED/A-ED-X-R-06_编辑器对象能力与修复项规划.md：
+  - 批注：不做（记录保留）；修订/Agent：待 Agent 收口后处理；
+  - 分页缝页码、预览/编辑器纸型不一致、`docx edit media restore failed`：合并归因为原始文档
+    格式问题，暂放；
+  - 待做：图片写回、回退计数、固定行距、列表样式、封面行内格式、表格交互、文本框插入、形状、
+    图表、函数象限图；对象编辑交互按"浮动条 + 右键 + 属性面板 + 工具栏插入"分层方案推进。
