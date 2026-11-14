@@ -1418,3 +1418,18 @@ validation: npm test 756 passed；governance:audit passed。
 下一步:
   - 在 `apply_block_changes` 前补齐媒体物化与授权（与 `route_save_from_edit` 相同顺序），
     再恢复"含图段落文本编辑"影子用例。
+
+## ED-X-R-06 #2 · 图片 run 写回（已完成）
+
+前一次记录的"被媒体资源校验阻塞"实为**测试准备步骤的媒体目录传参错误**（`html_to_docx` 预检
+按 `media_dir.join(src)` 解析，src 已含 `media/` 前缀，故应传测试根目录）。
+
+修复与验证:
+  - Rust `run_to_normalized` 支持 `image`（src/alt/宽高，px→EMU）；
+  - IPC 路由传入编辑媒体目录（`edit_media_dir(baseline)`）；
+  - 新增影子用例 `save_shadow_paragraph_with_image_text_edit`：含图段落改文本后重开，
+    文本已更新且图片仍在。
+
+validation: cargo test --lib 561 passed；npm test 756 passed；governance:audit passed。
+
+结论：含图段落的文本编辑不再触发回退。

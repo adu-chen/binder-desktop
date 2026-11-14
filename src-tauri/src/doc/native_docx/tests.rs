@@ -2556,3 +2556,38 @@ fn save_shadow_binder_cover_edit() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+
+#[test]
+fn save_shadow_paragraph_with_image_text_edit() {
+    let dir = unique_test_dir("shadow-image");
+    let media = dir.join("media");
+    std::fs::create_dir_all(&media).unwrap();
+    const PNG: &[u8] = &[
+        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D',
+        b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, b'I', b'D', b'A', b'T', 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, b'I',
+        b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82,
+    ];
+    std::fs::write(media.join("sample.png"), PNG).unwrap();
+    // 媒体路径相对测试根目录（media/sample.png），因此 media_dir 传 dir。
+    let original = r#"<p>前文 <img src="media/sample.png" alt="图"> 后文</p>"#;
+    let docx = html_to_docx(original, Some(&dir)).unwrap();
+    let changes = serde_json::json!({ "changes": [
+        { "op": "update", "docxIndex": 0, "block": {
+            "kind": "paragraph",
+            "runs": [
+                { "kind": "text", "text": "前文改" },
+                { "kind": "image", "src": "media/sample.png", "alt": "图" },
+                { "kind": "text", "text": " 后文" }
+            ]
+        }}
+    ]});
+    let bytes = super::block_apply::apply_block_changes(&docx, &changes, Some(&dir)).unwrap();
+    let path = dir.join("img.docx");
+    std::fs::write(&path, &bytes).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("w")).unwrap();
+    assert!(reopened.html.contains("前文改"), "文本未更新: {}", reopened.html);
+    assert!(reopened.html.contains("<img"), "图片未保留: {}", reopened.html);
+    let _ = std::fs::remove_dir_all(dir);
+}
