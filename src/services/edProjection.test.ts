@@ -7,6 +7,19 @@ import { ProjectionUnsupportedBlockError, projectionToDocJSON } from "./edProjec
 import fixture from "./__fixtures__/bdocx-projection-v1.json";
 import type { DocProjection } from "./docService";
 
+function stripBlockIds(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripBlockIds);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (key === "blockId") continue;
+      out[key] = stripBlockIds(child);
+    }
+    return out;
+  }
+  return value;
+}
+
 function editorJSON(content: unknown): unknown {
   const editor = new Editor({ extensions: buildEditorExtensions(), content: content as never });
   const json = editor.getJSON();
@@ -17,7 +30,10 @@ function editorJSON(content: unknown): unknown {
 describe("BDocx 结构化投影装载", () => {
   it("投影装载与 HTML 装载得到同一个编辑器文档", () => {
     const projection = fixture.projection as unknown as DocProjection;
-    expect(editorJSON(projectionToDocJSON(projection))).toEqual(editorJSON(fixture.html));
+    // blockId 是会话内生成的身份，不属于装载契约（HTML 侧由回填插件在编辑后补），比较前剔除。
+    expect(stripBlockIds(editorJSON(projectionToDocJSON(projection)))).toEqual(
+      stripBlockIds(editorJSON(fixture.html)),
+    );
   });
 
   it("装载时按注入的解析把媒体引用投影为显示地址", () => {

@@ -49,12 +49,50 @@ export interface ProjectionLoadOptions {
   resolveMediaSrc?: (mediaRef: string) => string | null;
 }
 
+/** 需要 blockId 的块类型（与 BlockIdExtension 的 BINDER_BLOCK_TYPES 对齐）。 */
+const BLOCK_ID_TYPES = new Set([
+  "paragraph", "heading", "blockquote", "codeBlock", "listItem",
+  "tableCell", "tableHeader", "protectedDocxObject",
+  "orderedList", "bulletList", "table", "coverPage", "tocBlock",
+]);
+
+/**
+ * 装载前补齐 blockId 与分节归属。
+ *
+ * 投影不带会话级 blockId；若留给 BlockIdExtension 补，它会返回一个补齐事务，
+ * 触发整篇重渲染（浏览器上代价极高：803 块文档实测多出约 3.5s）。
+ * 这里在装载前一次性写好，同时把顶层块的分节继承给子节点，避免装载后再跑一遍补全事务。
+ */
+function prepareNodes(node: JSONContent, context: { counter: number; section?: string }): JSONContent {
+  const out: JSONContent = { ...node };
+  const attrs: Record<string, unknown> = { ...(out.attrs ?? {}) };
+  if (typeof out.type === "string" && BLOCK_ID_TYPES.has(out.type) && !attrs.blockId) {
+    context.counter += 1;
+    attrs.blockId = `b_p${context.counter}`;
+  }
+  if (attrs.layoutSection) context.section = attrs.layoutSection as string;
+  else if (context.section && typeof out.type === "string" && BLOCK_ID_TYPES.has(out.type)) {
+    attrs.layoutSection = context.section;
+  }
+  if (Object.keys(attrs).length) out.attrs = attrs;
+  if (Array.isArray(out.content)) out.content = out.content.map((child) => prepareNodes(child, context));
+  return out;
+}
+
 /** 投影 → TipTap 文档 JSON。调用方用 `editor.commands.setContent(json)` 装载。 */
 export function projectionToDocJSON(
   projection: DocProjection,
   options?: ProjectionLoadOptions,
 ): JSONContent {
-  return { type: "doc", content: blocksToContent(projection.blocks, options) };
+  const context = { counter: 0, section: undefined as string | undefined };
+  return {
+    type: "doc",
+    content: blocksToContent(projection.blocks, options).map((node) => {
+      // 每个顶层块重新开始继承分节；blockId 计数跨块共享，保证全篇唯一。
+      context.section = undefined;
+      return prepareNodes(node, context);
+    }),
+  };
 }
 
 /** 当前装载使用的选项；由入口设置一次，避免逐层透传。 */

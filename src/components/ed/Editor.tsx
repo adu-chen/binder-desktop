@@ -1699,7 +1699,8 @@ export function Editor() {
         markTiming("load:set:end");
       }
       // 恢复会话的 HTML 可能没有分节标注：按版面元数据补齐，避免分页把整篇当成一节。
-      if (editFormat === "html" && openPath) {
+      // 投影装载已在适配器里继承分节，无需再补；HTML 恢复会话时仍需补齐。
+      if (editFormat === "html" && openPath && !loadedFromProjection) {
         markTiming("load:annotate:begin");
         annotateLayoutSections(
           editor,
