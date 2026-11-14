@@ -1,0 +1,151 @@
+/**
+ * 函数图像生成器（SVG）：把表达式采样成折线，绘制坐标轴、刻度与曲线。
+ *
+ * 定位：作为"插入图片"的一种来源。生成结果可下载为 .svg 或经图片插入链写入文档；
+ * 本模块只负责生成，不接触编辑器与文件系统。
+ */
+
+export interface FunctionPlotOptions {
+  /** 表达式，变量为 x；如 "x^2"、"sin(x)"、"1/x"。 */
+  expressions: string[];
+  xMin: number;
+  xMax: number;
+  yMin?: number;
+  yMax?: number;
+  width?: number;
+  height?: number;
+  /** 采样点数，默认 480。 */
+  samples?: number;
+}
+
+const ALLOWED = /^[0-9xX+\-*/^().,\s a-z]*$/i;
+
+/** 把表达式编译为 f(x)。仅允许数学字符与常量/函数名，拒绝其它语法。 */
+function compile(expression: string): (x: number) => number {
+  const trimmed = expression.trim();
+  if (!trimmed) throw new Error("表达式为空");
+  const normalized = trimmed.replace(/\^/g, "**").replace(/([0-9])(?=[a-zA-Z(])/g, "$1*");
+  if (!ALLOWED.test(trimmed)) throw new Error(`表达式包含非法字符：${expression}`);
+  if (/\b(window|document|globalThis|Function|eval|fetch|import)\b/.test(normalized)) {
+    throw new Error(`表达式包含不允许的标识符：${expression}`);
+  }
+  const body = `"use strict"; const {sin,cos,tan,asin,acos,atan,sqrt,abs,exp,log,log10,log2,pow,PI,E,floor,ceil,round,sign,min,max}=Math; return (${normalized});`;
+  let fn: (x: number) => number;
+  try {
+    fn = new Function("x", body) as (x: number) => number;
+  } catch {
+    throw new Error(`表达式无法解析：${expression}`);
+  }
+  return (x: number) => {
+    const value = fn(x);
+    return typeof value === "number" ? value : Number.NaN;
+  };
+}
+
+function niceStep(span: number): number {
+  const raw = span / 8;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(raw)));
+  const normalized = raw / magnitude;
+  const step = normalized >= 5 ? 5 : normalized >= 2 ? 2 : 1;
+  return step * magnitude;
+}
+
+const COLORS = ["#1D4ED8", "#C2410C", "#15803D", "#7C3AED", "#BE123C"];
+
+/** 生成函数图像 SVG（含坐标轴、刻度与多条曲线）。 */
+export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
+  const width = options.width ?? 480;
+  const height = options.height ?? 360;
+  const samples = options.samples ?? 480;
+  const xMin = options.xMin;
+  const xMax = options.xMax;
+  if (!(xMax > xMin)) throw new Error("x 范围无效：xMax 必须大于 xMin");
+  const fns = options.expressions.map(compile);
+  if (!fns.length) throw new Error("至少需要一个表达式");
+
+  const xs: number[] = [];
+  for (let index = 0; index <= samples; index += 1) {
+    xs.push(xMin + ((xMax - xMin) * index) / samples);
+  }
+  const series = fns.map((fn) => xs.map((x) => fn(x)));
+
+  const finite = series.flat().filter((value) => Number.isFinite(value));
+  if (!finite.length) throw new Error("该表达式在给定范围内没有实数值");
+  let yMin = options.yMin ?? Math.min(...finite);
+  let yMax = options.yMax ?? Math.max(...finite);
+  if (!(yMax > yMin)) {
+    yMin -= 1;
+    yMax += 1;
+  } else {
+    const pad = (yMax - yMin) * 0.08;
+    if (options.yMin === undefined) yMin -= pad;
+    if (options.yMax === undefined) yMax += pad;
+  }
+
+  const margin = { left: 44, right: 16, top: 16, bottom: 32 };
+  const plotW = width - margin.left - margin.right;
+  const plotH = height - margin.top - margin.bottom;
+  const toX = (x: number) => margin.left + ((x - xMin) / (xMax - xMin)) * plotW;
+  const toY = (y: number) => margin.top + ((yMax - y) / (yMax - yMin)) * plotH;
+
+  const parts: string[] = [];
+  parts.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Helvetica, Arial, sans-serif" font-size="11">`,
+  );
+  parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff"/>`);
+
+  // 网格与刻度
+  const stepX = niceStep(xMax - xMin);
+  const stepY = niceStep(yMax - yMin);
+  const grid: string[] = [];
+  for (let x = Math.ceil(xMin / stepX) * stepX; x <= xMax + 1e-9; x += stepX) {
+    const px = toX(x);
+    grid.push(`<line x1="${px.toFixed(1)}" y1="${margin.top}" x2="${px.toFixed(1)}" y2="${(margin.top + plotH).toFixed(1)}" stroke="#E5E7EB"/>`);
+    grid.push(`<text x="${px.toFixed(1)}" y="${(margin.top + plotH + 14).toFixed(1)}" text-anchor="middle" fill="#6B7280">${Number(x.toFixed(2))}</text>`);
+  }
+  for (let y = Math.ceil(yMin / stepY) * stepY; y <= yMax + 1e-9; y += stepY) {
+    const py = toY(y);
+    grid.push(`<line x1="${margin.left}" y1="${py.toFixed(1)}" x2="${(margin.left + plotW).toFixed(1)}" y2="${py.toFixed(1)}" stroke="#E5E7EB"/>`);
+    grid.push(`<text x="${(margin.left - 6).toFixed(1)}" y="${(py + 4).toFixed(1)}" text-anchor="end" fill="#6B7280">${Number(y.toFixed(2))}</text>`);
+  }
+  parts.push(...grid);
+
+  // 坐标轴（越过 0 的位置）
+  const axisY = yMin <= 0 && yMax >= 0 ? toY(0) : margin.top + plotH;
+  const axisX = xMin <= 0 && xMax >= 0 ? toX(0) : margin.left;
+  parts.push(`<line x1="${margin.left}" y1="${axisY.toFixed(1)}" x2="${(margin.left + plotW).toFixed(1)}" y2="${axisY.toFixed(1)}" stroke="#111827" stroke-width="1.2"/>`);
+  parts.push(`<line x1="${axisX.toFixed(1)}" y1="${margin.top}" x2="${axisX.toFixed(1)}" y2="${(margin.top + plotH).toFixed(1)}" stroke="#111827" stroke-width="1.2"/>`);
+  parts.push(`<text x="${(margin.left + plotW - 4).toFixed(1)}" y="${(axisY - 6).toFixed(1)}" text-anchor="end" fill="#111827">x</text>`);
+  parts.push(`<text x="${(axisX + 6).toFixed(1)}" y="${(margin.top + 12).toFixed(1)}" fill="#111827">y</text>`);
+
+  // 曲线：连续有效点连成路径，遇到 NaN/越界断开
+  series.forEach((values, index) => {
+    const color = COLORS[index % COLORS.length];
+    let path = "";
+    let open = false;
+    values.forEach((value, sampleIndex) => {
+      if (!Number.isFinite(value) || value < yMin || value > yMax) {
+        open = false;
+        return;
+      }
+      const px = toX(xs[sampleIndex]);
+      const py = toY(value);
+      path += `${open ? "L" : "M"}${px.toFixed(1)},${py.toFixed(1)} `;
+      open = true;
+    });
+    if (path) {
+      parts.push(`<path d="${path.trim()}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`);
+    }
+  });
+
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+/** 简易统计：用于诊断与测试（是否含曲线、是否越界采样）。 */
+export function plotStats(svg: string): { paths: number; hasAxes: boolean } {
+  return {
+    paths: (svg.match(/<path /g) ?? []).length,
+    hasAxes: svg.includes(">x<") && svg.includes(">y<"),
+  };
+}

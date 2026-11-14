@@ -1479,3 +1479,21 @@ changed_files:
   - 该改动会改变现有列表外观（更贴近原文档），属**已确认的可见变更**。
 
 validation: cargo test --lib 563 passed；npm test 756 passed；governance:audit passed。
+
+## ED-X-R-06 #11 · 函数象限图生成器（SVG，核心完成）
+
+changed_files:
+  - src/services/edFunctionPlot.ts # 表达式 → 采样 → SVG（坐标轴/刻度/网格/多曲线）
+  - src/services/edProjection.test.ts # 3 例：单曲线、多曲线与无 0 区间、非法输入报错
+  - scripts/test_governance.test.mjs # 测试计数 299→302
+
+能力:
+  - 支持 "x^2 - 4"、"sin(x)"、"1/x" 等表达式；多头曲线按颜色区分；
+  - 自动 y 范围与留白；NaN/越界采样自动断线；坐标轴过 0 位置自适应；
+  - 表达式白名单校验（拒绝 eval/window 等标识符与非数学字符）。
+
+未做（下一步）:
+  - 插入链：把生成的 SVG 变成文档图片（需要媒体文件落盘 + 图片插入入口 + 对话框）。
+  - 文件命名遵循 ED 模块 source_globs（`src/services/ed*`），未改动治理注册表。
+
+validation: npm test 759 passed；test:governance 29 passed；governance:audit passed。

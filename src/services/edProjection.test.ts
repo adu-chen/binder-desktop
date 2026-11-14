@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
 import { buildEditorExtensions } from "../components/ed/extensions";
 import { annotateLayoutSections } from "./edLayoutSections";
+import { buildFunctionPlotSvg, plotStats } from "./edFunctionPlot";
 import { buildBlockChangeSet, editorDocToBlocks } from "./edBlockModel";
 import {
   captureEditorBaseline,
@@ -356,5 +357,32 @@ describe("结构化保存观测（回退计数）", () => {
     expect(after.succeeded).toBe(before.succeeded + 1);
     expect(after.fallbacks).toBe(before.fallbacks + 2);
     expect(after.lastReason).toBe("UnsupportedEditorBlockError: math");
+  });
+});
+
+describe("函数图像生成（SVG）", () => {
+  it("生成坐标轴、刻度与曲线", () => {
+    const svg = buildFunctionPlotSvg({ expressions: ["x^2 - 4"], xMin: -6, xMax: 6, yMin: -6, yMax: 8 });
+    const stats = plotStats(svg);
+    expect(stats.paths).toBe(1);
+    expect(stats.hasAxes).toBe(true);
+    expect(svg).toContain("<svg");
+    expect(svg).not.toContain("NaN");
+  });
+
+  it("多函数与不含 0 的区间也能渲染", () => {
+    const svg = buildFunctionPlotSvg({
+      expressions: ["sin(x)", "1/x"],
+      xMin: -4,
+      xMax: 4,
+    });
+    expect(plotStats(svg).paths).toBe(2);
+    expect(svg).not.toContain("NaN");
+  });
+
+  it("非法表达式与空区间显式报错", () => {
+    expect(() => buildFunctionPlotSvg({ expressions: ["x;process.exit(1)"], xMin: -1, xMax: 1 })).toThrow();
+    expect(() => buildFunctionPlotSvg({ expressions: ["x"], xMin: 2, xMax: 2 })).toThrow();
+    expect(() => buildFunctionPlotSvg({ expressions: ["sqrt(-1)"], xMin: -1, xMax: 1 })).toThrow();
   });
 });

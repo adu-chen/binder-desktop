@@ -227,9 +227,11 @@
       color: #fff;
       flex-shrink: 0;
     }
-    .badge-active { background: var(--forest); }
-    .badge-waiting { background: var(--gold); }
-    .badge-done { background: var(--ink-3); }
+    /* 状态色是语义而不是装饰：执行中 / 需要你 / 失败中断 / 已结束 */
+    .badge-run  { background: var(--forest); }
+    .badge-need { background: var(--gold); }
+    .badge-fail { background: var(--rust); }
+    .badge-end  { background: var(--ink-4); }
     .orch-goal {
       font-size: 12px;
       font-weight: 600;
@@ -248,12 +250,13 @@
       color: var(--ink-2);
     }
     .mini-btn:hover { background: var(--bg-overlay); }
+    /* 路线修订是结构性信息，用中性色，不占用警示色 */
     .rev-pill {
       font-family: var(--font-mono);
       font-size: 11px;
       padding: 1px 5px;
-      border: 0.5px solid var(--rust);
-      color: var(--rust);
+      border: 0.5px solid var(--rule-strong);
+      color: var(--ink-3);
       border-radius: 3px;
     }
     .progress-track {
@@ -278,10 +281,11 @@
       font-size: 12px;
       padding: 6px 8px;
       background: var(--bg-card);
-      border-left: 2px solid var(--rust);
+      border-left: 2px solid var(--ink-5);
       color: var(--ink-2);
     }
     .note-box.warn { border-left-color: var(--gold); }
+    .note-box.fail { border-left-color: var(--rust); }
     .step-cols {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -307,8 +311,11 @@
       line-height: 1.4;
       color: var(--ink-3);
     }
-    .step-row.done { color: var(--ink-4); text-decoration: line-through; }
+    /* 完成态只降饱和，不用删除线：删除线在编辑器语义里表示“已删除” */
+    .step-row.completed { color: var(--ink-4); }
     .step-row.active { color: var(--ink); font-weight: 600; }
+    .step-row.failed { color: var(--rust); }
+    .step-row.cancelled { color: var(--ink-5); }
 
     /* Message stream */
     .stream {
@@ -473,6 +480,49 @@
       background: var(--ink);
       color: var(--bg-page);
       border-radius: 4px;
+      min-width: 58px;
+    }
+    .send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .stop-glyph {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      margin-right: 5px;
+      background: currentColor;
+      vertical-align: 1px;
+    }
+    .policy-note { font-size: 11px; color: var(--ink-4); }
+
+    /* 运行时结束提示：只陈述事实，不伪造完成 */
+    .stream-note {
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--ink-4);
+      text-align: center;
+      padding: 6px 8px;
+      border: 0.5px dashed var(--rule);
+      border-radius: 4px;
+      background: var(--bg-elevated);
+    }
+
+    /* 状态色语义图例 */
+    .legend { display: flex; flex-direction: column; gap: 7px; font-size: 12px; color: var(--ink-2); }
+    .legend-row { display: flex; align-items: center; gap: 8px; }
+    .legend-row b { font-weight: 600; min-width: 56px; }
+    .legend-row span:last-child { color: var(--ink-4); font-size: 11px; }
+    .swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+    .swatch-run  { background: var(--forest); }
+    .swatch-need { background: var(--gold); }
+    .swatch-fail { background: var(--rust); }
+    .swatch-end  { background: var(--ink-4); }
+    .swatch-info { background: transparent; border: 1px solid var(--rule-strong); }
+    .legend-note {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 0.5px solid var(--rule-faint);
+      font-size: 11px;
+      line-height: 1.6;
+      color: var(--ink-4);
     }
 
     /* Right column */
@@ -503,7 +553,7 @@
     <div class="topbar">
       <div>
         <div class="topbar-title">Binder UI · 单 Agent 任务编排与自动继续设计稿</div>
-        <div class="topbar-sub">DiffCard 裁决与保存独立于 Agent 生命周期；LogicalState 正文永不因历史卡失效而置灰锁定</div>
+        <div class="topbar-sub">DiffCard 裁决与保存独立于 Agent 生命周期；控制面只保留两个动作：发送指令、停止运行时。自动继续是默认行为，不设开关</div>
       </div>
       <div class="topbar-actions" id="topbar-actions"></div>
     </div>
@@ -530,11 +580,11 @@
           <div class="composer-box">
             <textarea id="composer-input" class="composer-input" rows="2" placeholder="输入指令，或用 @ 引用文档/选区…"></textarea>
             <div class="composer-foot">
-              <div style="display:flex; gap:6px; align-items:center;">
+              <div style="display:flex; gap:8px; align-items:center;">
                 <span class="mini-btn" style="cursor:default;">编辑模式</span>
-                <button type="button" id="auto-toggle" class="mini-btn"></button>
+                <span class="policy-note">自动继续 · 默认开启</span>
               </div>
-              <button type="button" id="send-btn" class="send-btn">发送</button>
+              <button type="button" id="primary-btn" class="send-btn">发送</button>
             </div>
           </div>
         </div>
@@ -544,6 +594,20 @@
         <div class="card">
           <div class="card-title">当前场景设计要点</div>
           <div id="notes" class="notes"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">状态色语义（本次修订）</div>
+          <div class="legend">
+            <div class="legend-row"><span class="swatch swatch-run"></span><b>执行中</b><span>运行时有活动：步骤、工具或生成中</span></div>
+            <div class="legend-row"><span class="swatch swatch-need"></span><b>需要你</b><span>等待裁决或无进展暂停，运行已停止</span></div>
+            <div class="legend-row"><span class="swatch swatch-fail"></span><b>失败 / 中断</b><span>非用户意图的停止，可重试或重新计划</span></div>
+            <div class="legend-row"><span class="swatch swatch-end"></span><b>已结束</b><span>完成、拒绝或用户停止运行时</span></div>
+            <div class="legend-row"><span class="swatch swatch-info"></span><b>修订 / 信息</b><span>路线修订是结构性信息，不是异常</span></div>
+          </div>
+          <div class="legend-note">
+            完成步骤用 ✓ + 降饱和呈现，不再使用删除线（删除线在本产品语义里表示“已删除”）。
+            警示色只留给“需要你”和“失败/中断”，路线修订改用中性色。
+          </div>
         </div>
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -562,34 +626,48 @@
         id: 'auto_continue',
         label: '1. 自动继续中',
         notes: [
-          '• 任务编排常驻化：顶部面板直接消费 TaskRunView，清晰区分「已完成（observedSteps）」与「待执行（candidateSteps）」，不再沉在消息流底部。',
-          '• 自动继续可见可控：面板显示「自动继续中 · 第 2/4 轮」，用户可随时点击「暂停续跑」让本轮结束后停下来检查。',
-          '• 内部续跑降噪：agService 自动发起的 internalContinuation 不再显示“继续完成当前任务…”用户气泡，而是用轻量分割线衔接。',
-          '• 工具组折叠：连续只读工具调用默认折叠成一条摘要，点击可展开查看 ToolCallReceipt。'
+          '• 编排坞默认折叠成一行：状态徽标 / 目标 / 已完成步数 + 进度条；展开后才看 observed 与 candidate 两栏。',
+          '• 控制面只有两个动作：发送指令、停止运行时。没有自动继续开关，也没有暂停/恢复——续跑是默认行为。',
+          '• 运行中 Composer 主按钮原位变成「停止」，点击即结束当前 TaskRun；停止后已生成内容与修改建议保持原样。',
+          '• 内部续跑（internalContinuation）不伪造用户气泡，用分割线衔接；连续只读工具折叠成一条摘要，展开可看回执。',
+          '• 坞绑定当前会话的活动 TaskRun：无 TaskRun 的会话（以及 Chat 模式）不显示坞。'
         ]
       },
       {
         id: 'route_revision',
         label: '2. 路线动态修订',
         notes: [
-          '• routeRevision 变化可解释：当模型发现第 3 节缺少术语表引用而修订路线（v1 → v2）时，编排面板高亮「修订 v2」并说明原因。',
-          '• 历史与候选严格隔离：已执行的 2 步保留在 observedSteps 中不变，只有后续 candidateSteps 被替换为新路线。'
+          '• revision v1 → v2 可解释：坞内出现中性色的「修订 v2」与原因说明，不再占用警示色。',
+          '• 历史与候选严格隔离：已执行的 2 步保留在 observedSteps 不变，只有 candidateSteps 被整批替换。',
+          '• 进度按「已完成 / 当前计划步数」显示：插入新候选后分母会变、进度可能回退，这是诚实的计划完成度，不是任务完成度。'
         ]
       },
       {
         id: 'paused_no_progress',
-        label: '3. 自动继续暂停（无进展）',
+        label: '3. 无进展暂停',
         notes: [
-          '• Diff 裁决独立于 Agent：已生成的 DiffCard（无论待裁决、已接受还是未保存）都不阻断 Agent 继续执行，也不要求用户先裁决或保存。',
-          '• 仅因 Agent 自身状态暂停：当检测到连续轮次无新进展或用户主动暂停时，Composer 上方出现恢复引导卡，提供「手动继续下一轮」或「结束当前任务」。'
+          '• 暂停只来自 Agent 自身状态（连续轮次无新进展）；DiffCard 不构成阻塞：待裁决、已接受、未保存都不影响续跑。',
+          '• 没有「手动继续」按钮：补充更具体的指令即自动继续，恢复不是一种模式切换。',
+          '• 「需要你」用琥珀、「失败/中断」用红，两者不再共用同一个颜色。'
         ]
       },
       {
         id: 'decision_bar',
-        label: '4. 任务级裁决（WaitingConfirm）',
+        label: '4. 等待裁决',
         notes: [
-          '• 独立裁决区（DecisionBar）：回合进入 WaitingConfirm 时，任务自动暂停，Composer 上方展示影响范围（如受影响的文档与引用），支持「确认并继续 / 取消」。',
-          '• 输入门控透明：存在待裁决项时，输入框提示先完成上方裁决，避免用户误以为卡死。'
+          '• WaitingConfirm 时运行已停止；DecisionBar 独立成区展示影响范围，按钮按裁决类型给语义：确认并执行 / 拒绝。',
+          '• 输入门控一致：placeholder 与主按钮同时禁用，不再只改提示文案。',
+          '• 阻塞叙述只出现一次：细节归 DecisionBar，坞里只留一行等待原因，不重复。'
+        ]
+      },
+      {
+        id: 'failed',
+        label: '5. 失败与重试',
+        notes: [
+          '• 补齐失败态：失败步骤用 ✕ + 红色，属于「已发生的事实」，放在 observed 栏而不是候选栏。',
+          '• 失败卡给出错误码与可重试性；重试是恢复动作，不是「手动继续」。',
+          '• 应用重启后的中断复用同一布局，文案改为「已中断 · 需要重新计划」，不自动重放旧确认（§7.3）。',
+          '• 失败与已生成的 Diff 解耦：第 3.1 节的修改建议仍可独立裁决与保存。'
         ]
       }
     ];
@@ -597,15 +675,33 @@
     const state = {
       scenario: 'auto_continue',
       dark: false,
-      dockExpanded: true,
-      pausedByUser: false,
-      autoContinuePref: true,
-      resumed: false,
+      dockExpanded: false,
+      stopped: false,
+      retried: false,
       diffAccepted: false,
       decisionResolved: null,
       expandedTG: {},
       expandedDiag: {},
-      logs: ['[init] 初始化单 Agent 任务编排设计稿']
+      logs: ['[init] 初始化单 Agent 任务编排设计稿（坞默认折叠）']
+    };
+
+    const STATUS_STYLE = {
+      active:    { badge: 'badge-run',  bar: 'var(--forest)' },
+      waiting:   { badge: 'badge-need', bar: 'var(--gold)' },
+      failed:    { badge: 'badge-fail', bar: 'var(--rust)' },
+      cancelled: { badge: 'badge-end',  bar: 'var(--ink-4)' },
+      completed: { badge: 'badge-end',  bar: 'var(--ink-4)' }
+    };
+
+    const TOOL_STATE = {
+      done:      ['DONE', 'var(--forest)'],
+      executing: ['EXECUTING', 'var(--gold)'],
+      failed:    ['FAILED', 'var(--rust)'],
+      cancelled: ['CANCELLED', 'var(--ink-4)']
+    };
+
+    const STEP_ICON = {
+      completed: '✓', active: '●', waiting: '⏸', candidate: '○', failed: '✕', cancelled: '—'
     };
 
     function pushLog(msg) {
@@ -614,149 +710,202 @@
       if (state.logs.length > 20) state.logs.pop();
     }
 
+    const GOAL = '重构第三章技术方案，并统一全文术语命名';
+    const DEFAULT_PLACEHOLDER = '输入指令，或用 @ 引用文档/选区…';
+
     function getPayload() {
-      if (state.scenario === 'auto_continue') {
-        return {
-          status: state.pausedByUser ? 'waiting' : 'active',
-          statusText: state.pausedByUser ? '已设暂停（本轮后停下）' : '自动继续中 · 第 2/4 轮',
-          goal: '重构第三章技术方案，并统一全文术语命名',
-          revision: 1,
-          revisionNote: '',
-          waitingOn: state.pausedByUser ? ['用户请求本轮结束后暂停'] : [],
-          observedSteps: [
-            { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
-            { id: 's2', label: '定位 5 处旧术语与结构断层', status: 'completed' },
-            { id: 's3', label: '生成第 3.1 节改写 Diff（Batch 1）', status: 'completed' }
-          ],
-          candidateSteps: [
-            { id: 's4', label: '生成第 3.2 节改写 Diff（Batch 2）', status: 'active' },
-            { id: 's5', label: '校验全文交叉引用一致性', status: 'candidate' }
-          ],
-          messages: [
-            {
-              id: 'm1', role: 'user',
-              content: '帮我重构 @03_architecture.md 的第三章，顺便把里面不统一的术语按 @glossary.md 对齐。',
-              diagnostic: 'turnId=t-801 · observedAt=finalizing · tokens=1,420'
-            },
-            {
-              id: 'm2', role: 'assistant', round: 1,
-              toolGroup: {
-                id: 'tg1', summary: '已读取 3 项上下文（耗时 0.8s）',
-                tools: [
-                  { name: 'read_document', detail: '03_architecture.md (L1-L240)', state: 'done', receipt: 'effectStatus=not_applicable · nextAction=none' },
-                  { name: 'read_document', detail: 'glossary.md (术语表 18 条)', state: 'done', receipt: 'effectStatus=not_applicable · nextAction=none' },
-                  { name: 'search_references', detail: '检索第三章交叉引用', state: 'done', receipt: 'effectStatus=not_applicable · nextAction=none' }
-                ]
-              },
-              text: '已完成结构与术语核查。共发现 5 处旧术语，第三章篇幅较长，我将分两批生成修改建议。第 1 批（3.1 节）Diff 已生成。',
-              diff: { title: '03_architecture.md · §3.1 核心流程重写', stats: '+18 -11', accepted: state.diffAccepted }
-            },
-            { id: 'm3', role: 'divider', label: '自动继续 · 第 2 轮（基于最新 LogicalState）' },
-            {
-              id: 'm4', role: 'assistant', round: 2, streaming: true,
-              toolGroup: {
-                id: 'tg2', summary: '正在执行第 3.2 节上下文校验（1/2）',
-                tools: [
-                  { name: 'read_document', detail: '03_architecture.md (L241-L410)', state: 'done', receipt: 'effectStatus=not_applicable' },
-                  { name: 'propose_edit', detail: '生成 §3.2 接口约束改写建议', state: 'executing', receipt: '进行中…' }
-                ]
-              },
-              text: '正在继续处理第 3.2 节：把「异步回调队列」统一替换为术语表中的「事件投影游标」，并补充幂等边界说明…'
-            }
-          ],
-          actionDock: null
-        };
-      }
+      if (state.scenario === 'auto_continue') return sceneAutoContinue();
+      if (state.scenario === 'route_revision') return sceneRouteRevision();
+      if (state.scenario === 'paused_no_progress') return scenePaused();
+      if (state.scenario === 'decision_bar') return sceneDecision();
+      return sceneFailed();
+    }
 
-      if (state.scenario === 'route_revision') {
-        return {
-          status: 'active',
-          statusText: '执行中 · 路线已修订',
-          goal: '重构第三章技术方案，并统一全文术语命名',
-          revision: 2,
-          revisionNote: '修订原因：检测到 §3.2 引用了尚未登记的新概念「投影游标」，已插入术语校验步骤。',
-          waitingOn: [],
-          observedSteps: [
-            { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
-            { id: 's2', label: '定位 5 处旧术语与结构断层', status: 'completed' }
-          ],
-          candidateSteps: [
-            { id: 's2b', label: '核对新概念是否需先在术语表补登（新增）', status: 'active' },
-            { id: 's3', label: '生成第 3.1-3.2 节改写 Diff', status: 'candidate' },
-            { id: 's4', label: '汇总修改并生成说明', status: 'candidate' }
-          ],
-          messages: [
-            {
-              id: 'm1', role: 'user',
-              content: '帮我重构 @03_architecture.md 的第三章，顺便把里面不统一的术语按 @glossary.md 对齐。',
-              diagnostic: 'turnId=t-802 · routeRevision=2'
-            },
-            {
-              id: 'm2', role: 'assistant', round: 1,
-              toolGroup: {
-                id: 'tg-rev', summary: '已执行 2 个核查工具',
-                tools: [
-                  { name: 'read_document', detail: '03_architecture.md', state: 'done', receipt: 'effectStatus=not_applicable' },
-                  { name: 'check_terminology', detail: '发现未登记词条「投影游标」', state: 'done', receipt: 'effectStatus=not_applicable' }
-                ]
-              },
-              text: '在分析第 3.2 节时发现文档引入了新概念「投影游标」，但术语表中尚无对应正式词条。我已将后续路线修订为 v2：先核对术语归属，再生成改写 Diff。'
-            }
-          ],
-          actionDock: null
-        };
-      }
-
-      if (state.scenario === 'paused_no_progress') {
-        return {
-          status: state.resumed ? 'active' : 'waiting',
-          statusText: state.resumed ? '已恢复 · 自动继续中' : '已暂停 · 连续轮次无新进展',
-          goal: '重构第三章技术方案，并统一全文术语命名',
-          revision: 1,
-          revisionNote: '',
-          waitingOn: state.resumed ? [] : ['autoContinue 检测到连续轮次无新进展，已自动停下等待指令'],
-          observedSteps: [
-            { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
-            { id: 's2', label: '生成第 3.1 节改写 Diff（Batch 1）', status: 'completed' }
-          ],
-          candidateSteps: [
-            { id: 's3', label: '生成第 3.2 节改写 Diff（Batch 2）', status: state.resumed ? 'active' : 'waiting' },
-            { id: 's4', label: '校验全文交叉引用一致性', status: 'candidate' }
-          ],
-          messages: [
-            {
-              id: 'm1', role: 'user',
-              content: '帮我重构 @03_architecture.md 的第三章。',
-              diagnostic: 'turnId=t-803 · stopReason=partial'
-            },
-            {
-              id: 'm2', role: 'assistant', round: 1,
-              text: '第 3.1 节的修改建议已生成（右侧可独立裁决与保存，不影响 Agent 继续执行）。尝试续跑第 3.2 节时未产生新进展，已暂停等待你的指示。',
-              diff: { title: '03_architecture.md · §3.1 核心流程重写', stats: '+18 -11', accepted: state.diffAccepted }
-            }
-          ],
-          actionDock: state.resumed ? null : {
-            kind: 'recovery',
-            title: '自动继续已暂停：本轮未检测到新进展',
-            detail: '已生成的 DiffCard 可随时独立裁决与保存；你可以直接让 Agent 再试一轮，或在下方补充更具体的目标约束。'
-          }
-        };
-      }
-
+    function sceneAutoContinue() {
+      const stopped = state.stopped;
       return {
-        status: state.decisionResolved ? 'done' : 'waiting',
-        statusText: state.decisionResolved
-          ? (state.decisionResolved === 'confirm' ? '已授权并继续完成' : '已取消该操作')
-          : '等待裁决 · 需要权限确认',
+        status: stopped ? 'cancelled' : 'active',
+        statusText: stopped ? '已结束 · 已停止运行时' : '自动继续中 · 第 2 轮',
+        goal: GOAL,
+        revision: 1,
+        revisionNote: '',
+        waitingOn: [],
+        observedSteps: [
+          { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
+          { id: 's2', label: '定位 5 处旧术语与结构断层', status: 'completed' },
+          { id: 's3', label: '生成第 3.1 节改写 Diff（Batch 1）', status: 'completed' }
+        ],
+        candidateSteps: stopped
+          ? [
+              { id: 's4', label: '生成第 3.2 节改写 Diff（Batch 2）', status: 'cancelled' },
+              { id: 's5', label: '校验全文交叉引用一致性', status: 'cancelled' }
+            ]
+          : [
+              { id: 's4', label: '生成第 3.2 节改写 Diff（Batch 2）', status: 'active' },
+              { id: 's5', label: '校验全文交叉引用一致性', status: 'candidate' }
+            ],
+        messages: [
+          {
+            id: 'm1', role: 'user',
+            content: '帮我重构 @03_architecture.md 的第三章，顺便把里面不统一的术语按 @glossary.md 对齐。',
+            diagnostic: 'turnId=t-801 · observedAt=finalizing · tokens=1,420'
+          },
+          {
+            id: 'm2', role: 'assistant', round: 1,
+            toolGroup: {
+              id: 'tg1', summary: '已读取 3 项上下文（耗时 0.8s）',
+              tools: [
+                { name: 'read_document', detail: '03_architecture.md (L1-L240)', state: 'done', receipt: 'effectStatus=not_applicable · nextAction=none' },
+                { name: 'read_document', detail: 'glossary.md（术语表 18 条）', state: 'done', receipt: 'effectStatus=not_applicable · nextAction=none' },
+                { name: 'search_references', detail: '检索第三章交叉引用', state: 'done', receipt: 'effectStatus=not_applicable · nextAction=none' }
+              ]
+            },
+            text: '已完成结构与术语核查。共发现 5 处旧术语，第三章篇幅较长，我将分两批生成修改建议。第 1 批（3.1 节）Diff 已生成。',
+            diff: { title: '03_architecture.md · §3.1 核心流程重写', stats: '+18 -11', accepted: state.diffAccepted }
+          },
+          { id: 'm3', role: 'divider', label: '自动继续 · 第 2 轮（基于最新 LogicalState）' },
+          {
+            id: 'm4', role: 'assistant', round: 2, streaming: !stopped,
+            toolGroup: {
+              id: 'tg2',
+              summary: stopped ? '随运行停止而取消（1/2）' : '正在执行第 3.2 节上下文校验（1/2）',
+              tools: [
+                { name: 'read_document', detail: '03_architecture.md (L241-L410)', state: 'done', receipt: 'effectStatus=not_applicable' },
+                {
+                  name: 'propose_edit', detail: '生成 §3.2 接口约束改写建议',
+                  state: stopped ? 'cancelled' : 'executing',
+                  receipt: stopped ? '已随运行停止而取消，未生成修改建议' : '进行中…'
+                }
+              ]
+            },
+            text: '正在继续处理第 3.2 节：把「异步回调队列」统一替换为术语表中的「事件投影游标」，并补充幂等边界说明…'
+          }
+        ],
+        stoppedNote: stopped,
+        actionDock: null,
+        composer: stopped
+          ? { placeholder: '运行时已结束；发送新指令将开始新的运行', primary: 'send' }
+          : { placeholder: DEFAULT_PLACEHOLDER, primary: 'stop' }
+      };
+    }
+
+    function sceneRouteRevision() {
+      const stopped = state.stopped;
+      return {
+        status: stopped ? 'cancelled' : 'active',
+        statusText: stopped ? '已结束 · 已停止运行时' : '执行中 · 路线已修订',
+        goal: GOAL,
+        revision: 2,
+        revisionNote: '检测到 §3.2 引用了尚未登记的新概念「投影游标」，已插入术语校验步骤。',
+        waitingOn: [],
+        observedSteps: [
+          { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
+          { id: 's2', label: '定位 5 处旧术语与结构断层', status: 'completed' }
+        ],
+        candidateSteps: stopped
+          ? [
+              { id: 's2b', label: '核对新概念是否需先在术语表补登', status: 'cancelled' },
+              { id: 's3', label: '生成第 3.1-3.2 节改写 Diff', status: 'cancelled' },
+              { id: 's4', label: '汇总修改并生成说明', status: 'cancelled' }
+            ]
+          : [
+              { id: 's2b', label: '核对新概念是否需先在术语表补登（新增）', status: 'active' },
+              { id: 's3', label: '生成第 3.1-3.2 节改写 Diff', status: 'candidate' },
+              { id: 's4', label: '汇总修改并生成说明', status: 'candidate' }
+            ],
+        messages: [
+          {
+            id: 'm1', role: 'user',
+            content: '帮我重构 @03_architecture.md 的第三章，顺便把里面不统一的术语按 @glossary.md 对齐。',
+            diagnostic: 'turnId=t-802 · routeRevision=2'
+          },
+          {
+            id: 'm2', role: 'assistant', round: 1,
+            toolGroup: {
+              id: 'tg-rev', summary: '已执行 2 个核查工具',
+              tools: [
+                { name: 'read_document', detail: '03_architecture.md', state: 'done', receipt: 'effectStatus=not_applicable' },
+                { name: 'check_terminology', detail: '发现未登记词条「投影游标」', state: 'done', receipt: 'effectStatus=not_applicable' }
+              ]
+            },
+            text: '在分析第 3.2 节时发现文档引入了新概念「投影游标」，但术语表中尚无正式词条。我已将后续路线修订为 v2：先核对术语归属，再生成改写 Diff。'
+          }
+        ],
+        stoppedNote: stopped,
+        actionDock: null,
+        composer: stopped
+          ? { placeholder: '运行时已结束；发送新指令将开始新的运行', primary: 'send' }
+          : { placeholder: DEFAULT_PLACEHOLDER, primary: 'stop' }
+      };
+    }
+
+    function scenePaused() {
+      return {
+        status: 'waiting',
+        statusText: '已暂停 · 连续轮次无新进展',
+        goal: GOAL,
+        revision: 1,
+        revisionNote: '',
+        waitingOn: ['连续 2 轮没有产生新的进展；补充更具体的指令后会自动继续'],
+        observedSteps: [
+          { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
+          { id: 's2', label: '生成第 3.1 节改写 Diff（Batch 1）', status: 'completed' }
+        ],
+        candidateSteps: [
+          { id: 's3', label: '生成第 3.2 节改写 Diff（Batch 2）', status: 'waiting' },
+          { id: 's4', label: '校验全文交叉引用一致性', status: 'candidate' }
+        ],
+        messages: [
+          {
+            id: 'm1', role: 'user',
+            content: '帮我重构 @03_architecture.md 的第三章。',
+            diagnostic: 'turnId=t-803 · stopReason=partial'
+          },
+          {
+            id: 'm2', role: 'assistant', round: 1,
+            text: '第 3.1 节的修改建议已生成（可随时独立裁决与保存，不影响运行）。尝试续跑第 3.2 节时未产生新进展，已暂停；补充更具体的指令后会自动继续。',
+            diff: { title: '03_architecture.md · §3.1 核心流程重写', stats: '+18 -11', accepted: state.diffAccepted }
+          }
+        ],
+        stoppedNote: false,
+        actionDock: null,
+        composer: { placeholder: '补充更具体的指令，或调整目标约束…', primary: 'send' }
+      };
+    }
+
+    function sceneDecision() {
+      const resolved = state.decisionResolved;
+      return {
+        status: resolved ? 'completed' : 'waiting',
+        statusText: resolved === 'confirm'
+          ? '已结束 · 已执行并完成'
+          : resolved === 'reject'
+            ? '已结束 · 已拒绝'
+            : '等待裁决 · 工作区操作',
         goal: '归档旧版设计草稿并重命名第三章文件',
         revision: 1,
         revisionNote: '',
-        waitingOn: state.decisionResolved ? [] : ['workspace_operation: 移动并重命名 2 个工作区文档'],
-        observedSteps: [
-          { id: 's1', label: '扫描 docs/drafts/ 下关联引用', status: 'completed' },
-          { id: 's2', label: '提交工作区重命名与移动计划', status: state.decisionResolved ? 'completed' : 'waiting' }
-        ],
-        candidateSteps: state.decisionResolved ? [] : [{ id: 's3', label: '执行文件移动并更新引用索引', status: 'candidate' }],
+        waitingOn: resolved ? [] : ['工作区操作：移动并重命名 2 个文档（影响范围见下方裁决区）'],
+        observedSteps: resolved === 'reject'
+          ? [
+              { id: 's1', label: '扫描 docs/drafts/ 下关联引用', status: 'completed' },
+              { id: 's2', label: '提交工作区重命名与移动计划', status: 'completed' }
+            ]
+          : resolved
+            ? [
+                { id: 's1', label: '扫描 docs/drafts/ 下关联引用', status: 'completed' },
+                { id: 's2', label: '提交工作区重命名与移动计划', status: 'completed' },
+                { id: 's3', label: '执行文件移动并更新引用索引', status: 'completed' }
+              ]
+            : [
+                { id: 's1', label: '扫描 docs/drafts/ 下关联引用', status: 'completed' },
+                { id: 's2', label: '提交工作区重命名与移动计划', status: 'completed' }
+              ],
+        candidateSteps: resolved === 'reject'
+          ? [{ id: 's3', label: '执行文件移动并更新引用索引', status: 'cancelled' }]
+          : resolved
+            ? []
+            : [{ id: 's3', label: '执行文件移动并更新引用索引', status: 'candidate' }],
         messages: [
           {
             id: 'm1', role: 'user',
@@ -765,22 +914,116 @@
           },
           {
             id: 'm2', role: 'assistant', round: 1,
-            text: state.decisionResolved
-              ? (state.decisionResolved === 'confirm'
-                  ? '已根据你的确认执行文件归档与重命名，并同步更新了 2 处引用。'
-                  : '已取消文件移动与重命名操作，工作区文件保持原样。')
-              : '我已检查引用影响范围，此次操作涉及工作区文件移动与重命名，需要你前置确认后再执行。'
+            text: resolved === 'confirm'
+              ? '已按你的确认执行文件归档与重命名，并同步更新了 2 处引用。'
+              : resolved === 'reject'
+                ? '已拒绝文件移动与重命名，工作区文件保持原样；如仍需归档，请给出新的指令。'
+                : '我已检查引用影响范围。此次操作涉及工作区文件移动与重命名，需要你前置裁决后再执行。'
           }
         ],
-        actionDock: state.decisionResolved ? null : { kind: 'decision' }
+        stoppedNote: false,
+        actionDock: resolved ? null : { kind: 'decision' },
+        composer: resolved
+          ? { placeholder: '运行时已结束；发送新指令可开始新的任务', primary: 'send' }
+          : { placeholder: '存在待裁决请求，请先在上方确认或拒绝…', primary: 'disabled' }
       };
+    }
+
+    function sceneFailed() {
+      const retried = state.retried;
+      return {
+        status: retried ? 'active' : 'failed',
+        statusText: retried ? '重试中 · 第 3 轮' : '执行失败 · 可重试',
+        goal: GOAL,
+        revision: 1,
+        revisionNote: '',
+        waitingOn: [],
+        observedSteps: retried
+          ? [
+              { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
+              { id: 's2', label: '定位 5 处旧术语与结构断层', status: 'completed' },
+              { id: 's3', label: '生成第 3.1 节改写 Diff（Batch 1）', status: 'completed' }
+            ]
+          : [
+              { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
+              { id: 's2', label: '定位 5 处旧术语与结构断层', status: 'completed' },
+              { id: 's3', label: '生成第 3.1 节改写 Diff（Batch 1）', status: 'completed' },
+              { id: 's4', label: '生成第 3.2 节改写 Diff（Batch 2）', status: 'failed' }
+            ],
+        candidateSteps: retried
+          ? [
+              { id: 's4', label: '生成第 3.2 节改写 Diff（Batch 2）', status: 'active' },
+              { id: 's5', label: '校验全文交叉引用一致性', status: 'candidate' }
+            ]
+          : [{ id: 's5', label: '校验全文交叉引用一致性', status: 'candidate' }],
+        messages: [
+          {
+            id: 'm1', role: 'user',
+            content: '帮我重构 @03_architecture.md 的第三章，顺便把里面不统一的术语按 @glossary.md 对齐。',
+            diagnostic: 'turnId=t-805 · stopReason=error · code=AG_TOOL_ARG'
+          },
+          {
+            id: 'm2', role: 'assistant', round: 1,
+            toolGroup: {
+              id: 'tg-f1', summary: '已读取 2 项上下文',
+              tools: [
+                { name: 'read_document', detail: '03_architecture.md (L1-L240)', state: 'done', receipt: 'effectStatus=not_applicable' },
+                { name: 'read_document', detail: 'glossary.md（术语表 18 条）', state: 'done', receipt: 'effectStatus=not_applicable' }
+              ]
+            },
+            text: '已完成结构与术语核查。第 1 批（3.1 节）Diff 已生成。',
+            diff: { title: '03_architecture.md · §3.1 核心流程重写', stats: '+18 -11', accepted: state.diffAccepted }
+          },
+          {
+            id: 'm3', role: 'assistant', round: 2,
+            toolGroup: {
+              id: 'tg-f2', summary: '第 3.2 节改写建议生成失败',
+              tools: [
+                { name: 'read_document', detail: '03_architecture.md (L241-L410)', state: 'done', receipt: 'effectStatus=not_applicable' },
+                { name: 'propose_edit', detail: '生成 §3.2 接口约束改写建议', state: 'failed', receipt: 'success=false · code=AG_TOOL_ARG · retriable=true' }
+              ]
+            },
+            text: '生成第 3.2 节改写建议时工具参数校验未通过（AG_TOOL_ARG），本步失败。已生成的第 3.1 节修改建议不受影响。'
+          }
+        ].concat(retried
+          ? [
+              { id: 'm4', role: 'divider', label: '重试 · 第 3 轮（仅重跑失败步骤）' },
+              {
+                id: 'm5', role: 'assistant', round: 3, streaming: true,
+                toolGroup: {
+                  id: 'tg-f3', summary: '正在重跑 §3.2 改写建议（1/2）',
+                  tools: [
+                    { name: 'read_document', detail: '03_architecture.md (L241-L410)', state: 'done', receipt: 'effectStatus=not_applicable' },
+                    { name: 'propose_edit', detail: '生成 §3.2 接口约束改写建议', state: 'executing', receipt: '进行中…' }
+                  ]
+                },
+                text: '正在按更完整的块范围重跑第 3.2 节改写建议…'
+              }
+            ]
+          : []),
+        stoppedNote: false,
+        actionDock: retried ? null : { kind: 'failed' },
+        composer: retried
+          ? { placeholder: DEFAULT_PLACEHOLDER, primary: 'stop' }
+          : { placeholder: '可重试本步，或发送指令调整目标…', primary: 'send' }
+      };
+    }
+
+    function stepRow(step) {
+      const cls = step.status === 'candidate' || step.status === 'waiting' ? '' : step.status;
+      return `<div class="step-row ${cls}"><span>${STEP_ICON[step.status] || '○'}</span><span>${step.label}</span></div>`;
+    }
+
+    function escapeAttr(text) {
+      return text.replace(/"/g, '&quot;');
     }
 
     function render() {
       document.documentElement.classList.toggle('theme-dark', state.dark);
       const data = getPayload();
+      const style = STATUS_STYLE[data.status] || STATUS_STYLE.active;
 
-      // Topbar buttons
+      // Topbar
       const topActions = document.getElementById('topbar-actions');
       topActions.innerHTML = SCENARIOS.map(s =>
         `<button type="button" data-scen="${s.id}" class="scen-btn ${state.scenario === s.id ? 'active' : ''}">${s.label}</button>`
@@ -789,8 +1032,8 @@
       topActions.querySelectorAll('[data-scen]').forEach(btn => {
         btn.addEventListener('click', () => {
           state.scenario = btn.dataset.scen;
-          state.pausedByUser = false;
-          state.resumed = false;
+          state.stopped = false;
+          state.retried = false;
           state.diffAccepted = false;
           state.decisionResolved = null;
           pushLog(`切换场景 → ${state.scenario}`);
@@ -802,49 +1045,45 @@
         render();
       });
 
-      // Orchestration dock
+      // Orchestration dock：默认折叠，只留状态、目标、步数与进度
+      const completed = data.observedSteps.filter(s => s.status === 'completed').length;
       const total = data.observedSteps.length + data.candidateSteps.length;
-      const done = data.observedSteps.length;
-      const pct = total ? Math.round((done / total) * 100) : 0;
-      const badgeCls = data.status === 'active' ? 'badge-active' : data.status === 'waiting' ? 'badge-waiting' : 'badge-done';
+      const pct = total ? Math.round((completed / total) * 100) : 0;
+      const expandLabel = state.dockExpanded ? '收起 ▴' : `展开 · ${completed}/${total} 步 ▾`;
 
       const orch = document.getElementById('orch-dock');
       orch.innerHTML = `
         <div class="orch-head">
           <div class="orch-left">
-            <span class="badge ${badgeCls}">${data.statusText}</span>
-            <span class="orch-goal">${data.goal}</span>
+            <span class="badge ${style.badge}">${data.statusText}</span>
+            <span class="orch-goal" title="${escapeAttr(data.goal)}">${data.goal}</span>
           </div>
           <div class="orch-ops">
             ${data.revision > 1 ? `<span class="rev-pill">修订 v${data.revision}</span>` : ''}
-            ${state.scenario === 'auto_continue' ? `<button type="button" id="pause-btn" class="mini-btn">${state.pausedByUser ? '恢复续跑' : '暂停续跑'}</button>` : ''}
-            <button type="button" id="expand-btn" class="mini-btn">${state.dockExpanded ? '收起 ▴' : `展开 (${done}/${total}) ▾`}</button>
+            <button type="button" id="expand-btn" class="mini-btn">${expandLabel}</button>
           </div>
         </div>
-        <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+        <div class="progress-track"><div class="progress-fill" style="width:${pct}%; background:${style.bar};"></div></div>
         ${state.dockExpanded ? `
           <div class="orch-body">
-            ${data.revisionNote ? `<div class="note-box">${data.revisionNote}</div>` : ''}
-            ${data.waitingOn.length ? `<div class="note-box warn"><strong>当前阻塞：</strong>${data.waitingOn.join('；')}</div>` : ''}
+            ${data.revisionNote ? `<div class="note-box"><strong>路线修订 v${data.revision}：</strong>${data.revisionNote}</div>` : ''}
+            ${data.waitingOn.length ? `<div class="note-box"><strong>等待：</strong>${data.waitingOn.join('；')}</div>` : ''}
             <div class="step-cols">
               <div class="step-col">
-                <div class="step-col-title">已完成 (observed)</div>
-                ${data.observedSteps.map(s => `<div class="step-row done"><span>✓</span><span>${s.label}</span></div>`).join('')}
+                <div class="step-col-title">已完成 · ${data.observedSteps.length}</div>
+                ${data.observedSteps.map(stepRow).join('') || '<div class="step-row cancelled">暂无</div>'}
               </div>
               <div class="step-col">
-                <div class="step-col-title">待执行 (candidate)</div>
-                ${data.candidateSteps.length
-                  ? data.candidateSteps.map(s => `<div class="step-row ${s.status === 'active' ? 'active' : ''}"><span>${s.status === 'active' ? '●' : s.status === 'waiting' ? '⏸' : '○'}</span><span>${s.label}</span></div>`).join('')
-                  : '<div class="step-row">无后续步骤</div>'}
+                <div class="step-col-title">待执行 · ${data.candidateSteps.length}</div>
+                ${data.candidateSteps.map(stepRow).join('') || '<div class="step-row cancelled">无后续步骤</div>'}
               </div>
             </div>
           </div>
         ` : ''}
       `;
-      document.getElementById('expand-btn').addEventListener('click', () => { state.dockExpanded = !state.dockExpanded; render(); });
-      document.getElementById('pause-btn')?.addEventListener('click', () => {
-        state.pausedByUser = !state.pausedByUser;
-        pushLog(state.pausedByUser ? '用户暂停 autoContinue（本轮结束后停下）' : '用户恢复 autoContinue');
+      document.getElementById('expand-btn').addEventListener('click', () => {
+        state.dockExpanded = !state.dockExpanded;
+        pushLog(state.dockExpanded ? '展开任务编排坞' : '收起任务编排坞');
         render();
       });
 
@@ -853,6 +1092,9 @@
       stream.innerHTML = data.messages.map(m => {
         if (m.role === 'divider') {
           return `<div class="divider"><div class="divider-line"></div><span class="divider-pill">${m.label}</span><div class="divider-line"></div></div>`;
+        }
+        if (m.role === 'note') {
+          return `<div class="stream-note">${m.text}</div>`;
         }
         if (m.role === 'user') {
           const open = !!state.expandedDiag[m.id];
@@ -880,16 +1122,19 @@
                 </button>
                 ${tgOpen ? `
                   <div class="tg-list">
-                    ${tg.tools.map(t => `
-                      <div class="tg-item">
-                        <div style="display:flex; justify-content:space-between; font-family:var(--font-mono);">
-                          <strong>${t.name}</strong>
-                          <span style="color:${t.state === 'done' ? 'var(--forest)' : 'var(--gold)'};">${t.state === 'done' ? 'DONE' : 'EXECUTING'}</span>
+                    ${tg.tools.map(t => {
+                      const [stateLabel, stateColor] = TOOL_STATE[t.state] || TOOL_STATE.done;
+                      return `
+                        <div class="tg-item">
+                          <div style="display:flex; justify-content:space-between; font-family:var(--font-mono);">
+                            <strong>${t.name}</strong>
+                            <span style="color:${stateColor};">${stateLabel}</span>
+                          </div>
+                          <div style="color:var(--ink-3); margin-top:2px;">${t.detail}</div>
+                          <div style="font-family:var(--font-mono); font-size:11px; color:var(--ink-4); margin-top:1px;">${t.receipt}</div>
                         </div>
-                        <div style="color:var(--ink-3); margin-top:2px;">${t.detail}</div>
-                        <div style="font-family:var(--font-mono); font-size:11px; color:var(--ink-4); margin-top:1px;">${t.receipt}</div>
-                      </div>
-                    `).join('')}
+                      `;
+                    }).join('')}
                   </div>
                 ` : ''}
               </div>
@@ -906,7 +1151,9 @@
             ` : ''}
           </div>
         `;
-      }).join('');
+      }).join('') + (data.stoppedNote
+        ? '<div class="stream-note">运行时已停止：已生成内容、修改建议与消息保持原样，仍可独立裁决与保存。</div>'
+        : '');
 
       stream.querySelectorAll('[data-diag]').forEach(b => b.addEventListener('click', () => {
         state.expandedDiag[b.dataset.diag] = !state.expandedDiag[b.dataset.diag];
@@ -918,32 +1165,19 @@
       }));
       document.getElementById('diff-btn')?.addEventListener('click', () => {
         state.diffAccepted = true;
-        pushLog('用户独立接受 DiffCard（不影响 Agent 执行状态）');
+        pushLog('用户独立接受 DiffCard（与运行时状态无关）');
         render();
       });
 
-      // Action dock
+      // Action dock：只有裁决与失败恢复两种卡片
       const dock = document.getElementById('action-dock');
       if (!data.actionDock) {
         dock.innerHTML = '';
-      } else if (data.actionDock.kind === 'recovery') {
-        dock.innerHTML = `
-          <div class="action-dock">
-            <div style="font-size:12px; font-weight:600; margin-bottom:4px;">${data.actionDock.title}</div>
-            <div style="font-size:12px; color:var(--ink-3); margin-bottom:8px;">${data.actionDock.detail}</div>
-            <div style="display:flex; gap:8px;">
-              <button type="button" id="rec-go" style="font-size:12px; padding:5px 10px; background:var(--ink); color:var(--bg-page); border-radius:4px;">手动继续下一轮</button>
-              <button type="button" id="rec-stop" class="mini-btn" style="padding:5px 10px; font-size:12px;">结束当前任务</button>
-            </div>
-          </div>
-        `;
-        document.getElementById('rec-go').addEventListener('click', () => { state.resumed = true; pushLog('用户手动触发继续下一轮'); render(); });
-        document.getElementById('rec-stop').addEventListener('click', () => { pushLog('用户选择结束当前任务'); render(); });
-      } else {
+      } else if (data.actionDock.kind === 'decision') {
         dock.innerHTML = `
           <div class="action-dock">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-              <span class="badge badge-waiting">需要权限 · 工作区操作</span>
+              <span class="badge badge-need">需要权限 · 工作区操作</span>
               <span style="font-family:var(--font-mono); font-size:11px; color:var(--ink-4);">DecisionBar</span>
             </div>
             <div style="font-size:12px; font-weight:600; margin-bottom:6px;">确认执行 2 项工作区文件变更？</div>
@@ -953,36 +1187,76 @@
               <div>• 受影响引用：当前会话草稿 1 处，关联文档 2 处（可恢复）</div>
             </div>
             <div style="display:flex; gap:8px;">
-              <button type="button" id="dec-yes" style="font-size:12px; padding:5px 10px; background:var(--forest); color:#fff; border-radius:4px;">确认并继续</button>
-              <button type="button" id="dec-no" class="mini-btn" style="padding:5px 10px; font-size:12px;">取消操作</button>
+              <button type="button" id="dec-yes" style="font-size:12px; padding:5px 10px; background:var(--forest); color:#fff; border-radius:4px;">确认并执行</button>
+              <button type="button" id="dec-no" class="mini-btn" style="padding:5px 10px; font-size:12px;">拒绝</button>
             </div>
           </div>
         `;
-        document.getElementById('dec-yes').addEventListener('click', () => { state.decisionResolved = 'confirm'; pushLog('DecisionBar → confirm'); render(); });
-        document.getElementById('dec-no').addEventListener('click', () => { state.decisionResolved = 'cancel'; pushLog('DecisionBar → cancel'); render(); });
+        document.getElementById('dec-yes').addEventListener('click', () => {
+          state.decisionResolved = 'confirm';
+          pushLog('DecisionBar → 确认并执行');
+          render();
+        });
+        document.getElementById('dec-no').addEventListener('click', () => {
+          state.decisionResolved = 'reject';
+          pushLog('DecisionBar → 拒绝');
+          render();
+        });
+      } else {
+        dock.innerHTML = `
+          <div class="action-dock">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <span class="badge badge-fail">执行失败 · 可重试</span>
+              <span style="font-family:var(--font-mono); font-size:11px; color:var(--ink-4);">AG_TOOL_ARG</span>
+            </div>
+            <div style="font-size:12px; font-weight:600; margin-bottom:4px;">第 3.2 节改写建议生成失败</div>
+            <div style="font-size:12px; color:var(--ink-3); margin-bottom:8px;">
+              工具参数校验未通过，不是网络问题。已生成的第 3.1 节修改建议不受影响，仍可独立裁决与保存。
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button type="button" id="retry-btn" class="send-btn">重试本步</button>
+            </div>
+          </div>
+        `;
+        document.getElementById('retry-btn').addEventListener('click', () => {
+          state.retried = true;
+          pushLog('重试失败步骤（仅重跑第 3.2 节，不重复已生成批次）');
+          render();
+        });
       }
 
-      // Composer + notes + logs
-      const autoBtn = document.getElementById('auto-toggle');
-      autoBtn.textContent = state.autoContinuePref ? '● 自动继续：开' : '○ 自动继续：每步确认';
-      autoBtn.style.color = state.autoContinuePref ? 'var(--forest)' : 'var(--ink-4)';
+      // Composer：主按钮在运行中就是停止键
+      const primary = document.getElementById('primary-btn');
+      if (data.composer.primary === 'stop') {
+        primary.disabled = false;
+        primary.innerHTML = '<span class="stop-glyph"></span>停止';
+        primary.title = '停止当前运行时：结束 TaskRun，已生成内容与修改建议保留';
+      } else if (data.composer.primary === 'disabled') {
+        primary.disabled = true;
+        primary.textContent = '发送';
+        primary.title = '请先完成上方裁决';
+      } else {
+        primary.disabled = false;
+        primary.textContent = '发送';
+        primary.title = '';
+      }
+      document.getElementById('composer-input').placeholder = data.composer.placeholder;
 
-      const input = document.getElementById('composer-input');
-      input.placeholder = data.actionDock?.kind === 'decision'
-        ? '存在待裁决请求，请先在上方确认或取消…'
-        : '输入指令，或用 @ 引用文档/选区…';
-
+      // Right column
       const notes = SCENARIOS.find(s => s.id === state.scenario).notes;
       document.getElementById('notes').innerHTML = notes.map(n => `<div>${n}</div>`).join('');
       document.getElementById('logs').innerHTML = state.logs.map(l => `<div class="log-item">${l}</div>`).join('');
     }
 
-    document.getElementById('auto-toggle').addEventListener('click', () => {
-      state.autoContinuePref = !state.autoContinuePref;
-      pushLog(`切换自动继续偏好 → ${state.autoContinuePref ? '开' : '每步确认'}`);
-      render();
-    });
-    document.getElementById('send-btn').addEventListener('click', () => {
+    document.getElementById('primary-btn').addEventListener('click', () => {
+      const data = getPayload();
+      if (data.composer.primary === 'stop') {
+        state.stopped = true;
+        pushLog('用户点击停止 → 结束当前运行时（TaskRun 结算为已停止）');
+        render();
+        return;
+      }
+      if (data.composer.primary === 'disabled') return;
       const input = document.getElementById('composer-input');
       const v = input.value.trim();
       if (!v) return;
@@ -990,14 +1264,16 @@
       input.value = '';
       render();
     });
+
     document.getElementById('reset-btn').addEventListener('click', () => {
-      state.pausedByUser = false;
-      state.resumed = false;
+      state.stopped = false;
+      state.retried = false;
       state.diffAccepted = false;
       state.decisionResolved = null;
+      state.dockExpanded = false;
       state.expandedTG = {};
       state.expandedDiag = {};
-      state.logs = ['[reset] 已重置原型状态'];
+      state.logs = ['[reset] 已重置原型状态（坞回到折叠）'];
       render();
     });
 
