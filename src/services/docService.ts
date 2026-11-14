@@ -540,6 +540,25 @@ export async function getDocxStyleReport(relPath: string): Promise<DocxStyleRepo
  * 保存编辑回 docx（doc.save_from_edit）：编辑 HTML → docx → WS 原子落盘。
  * 返回新内容哈希。
  */
+/**
+ * S10-3c：按结构化块变更集写回 BDocx（未接入默认保存路径）。
+ * `changes` 为 { changes: [{ op, docxIndex?, afterDocxIndex?, block }] }；冲突与基线校验同保存。
+ */
+export async function applyBlockChanges(
+  relPath: string,
+  changes: { changes: unknown[] },
+  baseline: number | string | null,
+  override = false,
+): Promise<{ baseline: number | string }> {
+  const res = await callCommand<{ baseline: number | string }>("doc.apply_block_changes", {
+    relPath,
+    changes,
+    baseline,
+    override,
+  });
+  return { baseline: res.baseline };
+}
+
 export async function saveDocxFromEdit(
   relPath: string,
   html: string,

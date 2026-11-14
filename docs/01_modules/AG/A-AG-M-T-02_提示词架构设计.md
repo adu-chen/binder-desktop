@@ -379,10 +379,17 @@ length/max_tokens保持未完成：记录实际输出限额、供应商安全用
 
 新回合直接业务工具提示只要求首项提交完整 `_binderTurn`；同响应后续独立只读项可省略该字段，以减少重复任务语义的生成与冲突。有副作用项仍独立提交并保持 schema 必填。运行时只对已确认只读的直接工具组观察合法副本的差异，主控制、业务参数及 CapabilityGrant 不被副本改变；旧冻结协议维持严格校验。已知占位文字先用 `search_text` 取块身份，再以 `read_doc(blocks)` 获取完整编辑投影；需要目录全貌时才分页 `list_blocks`，只复制实际 `next_cursor`。该提示路由不代替运行时非法游标、版本及授权守卫。
 
+### 极简基线提示词同相净化（2026-11-13；AG-BASELINE-CONVERGENCE-01）
+
+1. **剥离控制封套八股**：`SYSTEM_PROMPT_CHAT` 与 `RuntimeControl` 动态层不再要求模型生成 `<binder-turn-control>` XML 封套、`_binderTurn` 参数顶层对象、`binder_tool_batch` 或 `executionReceipt` 字段；模型只需直接调用原生业务工具或直接输出自然语言回复。
+2. **工具说明单一化**：提示词中移除独立的 `write_content` 说明及富文档 `replace_block` 提及，统一收敛为 `propose_edit` 单一编辑入口说明。
+3. **单 Turn 预览同步续写指令**：移除跨回合伪造续写提示，明确「每次 `propose_edit` 调用后，预览内容立即写入编辑器 `LogicalState`，工具结果会直接返回更新后的 `sessionVersion`、`contentHash` 与新建 `createdBlockIds`；若长文或多处修改需分批完成，请在同一回合直接基于最新返回的 `blockId` 与版本继续调用 `propose_edit`」。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-13 | v1.48 | AG-BASELINE-CONVERGENCE-01：提示词与代码同相净化——移除 `<binder-turn-control>` / `_binderTurn` 控制封套八股、合并 `write_content` 说明入 `propose_edit`、对齐单 Turn 内置预览同步握手连续编辑指令。 |
 | 2026-11-01 | v1.47 | PI-AG-LENGTH-25：所有回合注入 CHUNK BUDGET（6–8 块/批）；长度截断自动缩小批次重试。 |
 | 2026-11-01 | v1.46 | PI-AG-PROMPT-23：清理 diff 生命周期声明；工具描述与模型 facts 投影不再暴露 accepted/saved/state。 |
 | 2026-11-01 | v1.45 | PI-AG-CONTEXT-22：pendingPreviews previewed 时直接继续；单卡不等于完成。 |

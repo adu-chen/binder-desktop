@@ -740,10 +740,17 @@ list_tables 返回值为准，ImageOperation 仍以 list_images 的当前基线�
 
 失败正文与`payload.failure`分开保存，错误消息不得替代先前正文；旧错误缓存可从同turnId、单调seq、首终态之前的chunk只读恢复，重复或终态后事件不参与。恢复展示不恢复执行资格，不将错误诊断当作后续模型正文。
 
+### Agent 1.0 极简基线协议收敛（AG-BASELINE-CONVERGENCE-01，2026-11-13）
+
+- **单一原生工具协议与零控制封套**：新回合统一采用 `native-business-tool-v1` 原生工具调用；业务工具 Schema 不再强制注入必填 `_binderTurn`，纯文本直接回复无需包裹 `<binder-turn-control>` XML 封套即可识别为合法 `final` 回复（历史或可选携带的 `<binder-turn-control>` / `_binderTurn` 仍做静默提取兼容，不污染可见正文、不触发 `AG_MODEL_CONTROL_MISSING` 死循环纠错）。
+- **工具集正交单一化**：新回合模型可见工具清单下线独立的 `write_content`，统一收敛至 `propose_edit`（后端保留 `write_content` 参数结构向 `propose_edit(block_ops)` 的内部归一兼容）；富文档（`.docx` / `.md` / `.html`）移除 `replace_block` 遗留分支。
+- **单 Turn 内置预览同步握手（In-Loop Preview Handshake）**：模型调用 `propose_edit` 产出 Diff 卡后，遵循 `BR-CORE-STATE-001` 立即修改前端 `LogicalState` 并由 `ag_ack_preview` 回传最新 `sessionVersion`、`contentHash` 与 `createdBlockIds`；后端在工具循环内原地刷新 `read_ctx` 并将最新基线与新建块 ID 作为 `propose_edit` ToolResult 返回模型，支持在同一 `AgentTurn` 内无缝连续发起下一批 `propose_edit`，下线前端伪造用户消息开启新 Turn 的跨回合轮询续跑。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-13 | v1.53 | AG-BASELINE-CONVERGENCE-01：确立 Agent 1.0 极简基线协议——免除新回合 `_binderTurn` 必填与 `<binder-turn-control>` XML 封套强制校验、`write_content` 并入 `propose_edit`、建立单 Turn 内置预览同步握手与 `read_ctx` 原地刷新契约。 |
 | 2026-10-31 | v1.52 | PI-AG-LIMIT-REMOVE-14：删除模型轮次/只读/写入/纠错/收尾额度与 budget_exhausted；仅保留上下文、原子块操作与副作用边界。 |
 | 2026-10-31 | v1.51 | PI-AG-CONTROL-10：控制冲突诊断增脱敏 expected/actual（枚举/数量；文本省略）与修正建议，仍不回显用户目标、路径、正文或澄清问题。 |
 | 2026-10-31 | v1.50 | PI-AG-BUDGET-08：CapabilityGrantV2.budgets 拆为只读/写入四项；模型可见额度只保留预算行，grant budgets 不进入模型上下文；默认只读 100 / 写入 5，TaskControl 不计写入，旧在途保持 6/6。 |

@@ -411,10 +411,16 @@ terminal_states: Accepted, Dismissed
 | EDGE-AG-013 | AG ToolResult(proposal) | proposalRecorded | DE-DIFF pending_diff | BR-AG-STATE-002, BR-DE-DATA-001 | edit_runtime |
 | EDGE-AG-014 | SM-AG-04 Projected/Active | terminalObserved | TaskRun terminal | BR-SYS-STATE-008, BR-AG-STATE-001 | task_runtime |
 
+### 单 Turn 内置预览握手与零封套状态机收敛（2026-11-13；AG-BASELINE-CONVERGENCE-01）
+
+- **SM-AG-01 / SM-AG-02 单 Turn 连续提案循环**：`propose_edit` 在 `SM-AG-02`（`proposalRecorded -> LoopCompleted`）回归 `SM-AG-01`（`toolRoundCompleted -> Assembling`）时，不再强制以 `waiting_preview` 结束当前 `AgentTurn`，而是通过内置预览同步握手原地更新 `read_ctx` 的 `sessionVersion`/`contentHash`/`blocks` 快照，并在同一 `AgentTurn` 内继续 `Assembling -> AwaitingGate -> Streaming` 下一批修改，直至模型发出 `modelFinal` 或 `modelClarification`。
+- **零封套直通**：新回合无工具调用的非空自然语言回复直接触发 `finalAnswer -> LoopCompleted -> modelFinal`，无需 `<binder-turn-control>` XML 封套；原生工具调用无需携带 `_binderTurn` 即可进入 `ToolValidating`。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-13 | v2.40 | AG-BASELINE-CONVERGENCE-01：SM-AG-01/02 对齐单 Turn 内置预览同步握手连续提案循环与零封套直通语义，下线跨 Turn 伪造 Prompt 续跑依赖。 |
 | 2026-10-30 | v2.37 | 补齐 SM-AG-02 同批多 ToolCall 转移：新增 nextToolCall（ResultRecording→ModelStreaming），中间项保持同一激活，最后一项 recorded 完成；明确每次 provider continuation 经 SM-AG-01 Gate 后开启新激活；禁止直接赋值状态绕过转移引擎。 |
 | 2026-10-25 | v2.36 | 正常停止与正文结构风险分离，保留既有Completed转移及TaskRun真实未完成语义；裁决恢复消费真实效果。 |
 | 2026-10-24 | v2.35 | 单独创建与组合操作共用原保存等待；预览续片段不生成用户消息，绑定原请求/模型和入场新快照，不复活旧终态。 |

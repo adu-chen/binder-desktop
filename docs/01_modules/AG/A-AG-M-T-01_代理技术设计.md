@@ -1192,11 +1192,17 @@ status: mapped
 1. Active 规则、状态机与接口的现有差异在对应 DESIGN Scope 内修正，并以本文件、A-AG-M-S-01、A-AG-I-P-01 分层持有真值。
 2. REQ-AG-010/012/014/016 只能在各自独立 DESIGN Scope 补齐 REQ_MAP、状态/接口（如需要）和验证卡；在此之前保持 `DESIGN_PENDING`。
 3. Build/CBT、自动记忆/知识、模板工作流等 P2 路线不得复用本节作为启用依据，必须先回到 REQUIREMENT Scope。
+4. **Agent 1.0 极简基线架构收敛（AG-BASELINE-CONVERGENCE-01，2026-11-13）**：
+   - 固守「模型返回 Diff -> 立即修改前端 `LogicalState`（受控预览直接进入 `LogicalState`）」核心铁律（`BR-CORE-STATE-001`），不引入影子层；
+   - 新回合协议免除 `_binderTurn` 工具顶层必填与 `<binder-turn-control>` XML 封套强制校验（由原生工具调用与文本回复直接派生默认 `IntentResult` 与 `ModelTurnControl`）；
+   - `write_content` 合并入 `propose_edit`，富文档移除 `replace_block` 分支；
+   - `propose_edit` 通过单 Turn 内置预览同步握手原地刷新后端 `read_ctx` 快照（不再将自身提案演进误判为 `AG_CONTEXT_RESOURCE_STALE`），在同一 `AgentTurn` 内连续完成多批修改，下线前端伪造用户消息开启新 Turn 续跑。
 
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-13 | v2.87 | AG-BASELINE-CONVERGENCE-01：收敛 Agent 1.0 极简基线——协议零封套化、`write_content` 并入 `propose_edit`、单 Turn 内置预览同步握手与 `read_ctx` 原地刷新、下线前端伪造 Prompt 跨 Turn 续跑，代码与提示词同步净化。 |
 | 2026-11-01 | v2.86 | PI-AG-TASKRUN-27：仅 awaiting_ack 阻止完成；interrupted 可凭 checkpoint/锚点恢复；acknowledged 不参与完成判定。 |
 | 2026-11-01 | v2.85 | PI-AG-DEADLOCK-26：锚点注入先释放 DB 锁再 record_internal，避免自锁。 |
 | 2026-11-01 | v2.84 | PI-AG-LENGTH-25：单次输出预算全回合注入；AG_GW_STREAM_INCOMPLETE(length) 缩小批次重试一次。 |

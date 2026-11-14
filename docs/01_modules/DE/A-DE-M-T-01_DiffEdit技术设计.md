@@ -465,11 +465,17 @@ DiffCard 对插入须显示来源相对路径、目标 Block 前/后、alt、受
 1. 规则、术语、链路或映射变化后运行 `npm run governance:generate`，不得人工修改 ADUS 自动生成区。
 2. A-DE-M-S-01 是逐卡状态机真源，A-DE-I-P-01 是接口真源；分组字段变化须同步 SYS 共享结构和 WS 批次持久化。
 3. 实现与验证按同块多操作、单块、相邻不可分、相邻可独立、不连续和跨文档样本覆盖 1/N 分组及独立终态。
+4. **局部块基线、前后卡重叠即失效与局部精准回退（AG-BASELINE-CONVERGENCE-01，2026-11-13）**：
+   - 固守「模型返回 Diff -> 立即修改前端 `LogicalState`（受控预览直接进入 `LogicalState`）」核心铁律（`BR-CORE-STATE-001`），不引入影子层；
+   - **块级局部基线（Block-Scoped Baseline）**：每张已预览 `pending` Diff 卡仅锚定自身目标 `blockId` 集合及对应块指纹，非重叠块的人工编辑或其他 Diff 卡操作不触发本卡失效（废除全文档 `baseSessionVersion` 一刀切误杀）；
+   - **重叠立即失效（Overlap Immediate Expiration）**：当后序 Diff 卡写入 `LogicalState`（或人工编辑）与前序 `pending` 卡的目标 `blockId` 发生重叠或破坏其局部指纹时，前序卡**立即转入 `expired` 终态**并移除过期装饰、锁死裁决按钮；
+   - **局部精准回退与 Undo 隔离**：废除 `rejectDiff` 中基于 `draftBaseContent` 的 `replace_document` 全文快照覆盖回退，以及表格/图片操作的 `tr.replace(0, doc.content.size, ...)` 全文替换，统一采用目标节点级局部替换与局部回退；所有受控预览事务强制设置 `addToHistory: false`。
 
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-13 | v1.25 | AG-BASELINE-CONVERGENCE-01：明确块级局部指纹基线、后卡重叠前卡立即转 `expired` 终态、废除 `replace_document` 全文覆盖回滚与表格/图片 `tr.replace(0, size)` 全文替换、受控预览事务隔离 Undo 栈（`addToHistory: false`）。 |
 | 2026-09-03 | v1.24 | AG-ADAPTIVE-RUNTIME-DESIGN-01：注册 ProposalBatch；BR-DE-DATA-001 锁定可独立裁决连续块组的默认拆分/受控合并、整批预检与原子持久化；同文档同批结构化卡共享基线并聚合为一次 ED 前向事务，逐卡以目标 after fingerprint 独立裁决。 |
 | 2026-08-30 | v1.23 | AG-CONFORMANCE-CODE-S4A：在 BR-DE-DATA-001 下补充当前 AgentSession ProposalFact 投影边界，携带裁决/效果/保存态但不携带内容，不引入新近义规则。 |
 | 2026-07-21 | v1.12 | 收紧跨会话边界：pending 仅在产生它的连续运行期内可裁决；任一启动清算均把残留 pending 转 expired、残留 awaiting_save 转 discarded_on_abnormal_exit，之后只恢复终态只读历史。 |

@@ -9,6 +9,8 @@ mod archive;
 mod blank;
 #[allow(dead_code)] // S10-3b：已实现并测试，IPC 接线在下一片
 mod block_apply;
+
+pub(crate) use block_apply::apply_block_changes;
 mod body;
 mod blocks;
 mod html;

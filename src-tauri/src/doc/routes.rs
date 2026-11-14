@@ -664,6 +664,151 @@ pub(crate) fn route_save_from_edit<R: tauri::Runtime>(
     }
 }
 
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-260
+ * type: RB
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-003
+ * boundary: in=bdocxBaselineAndBlockChangeSet | out=savedDocxWithBytesPreservedUnchangedBlocks
+ * summary: 按结构化块变更集写回 BDocx；未改动块保持字节不变，冲突与状态机沿用保存路径
+ */
+pub(crate) fn route_apply_block_changes<R: tauri::Runtime>(
+    request: &CommandRequest,
+    state: &AppState,
+    app: &tauri::AppHandle<R>,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let changes = request
+        .params
+        .get("changes")
+        .filter(|value| value.is_object())
+        .cloned()
+        .ok_or_else(|| {
+            IpcError::new(
+                "DOC_BLOCK_CHANGES_REQUIRED",
+                "缺少 changes 参数",
+                false,
+                false,
+            )
+        })?;
+    let baseline =
+        optional_u64_param(request, "baseline", "DOC_BASELINE_INVALID")?.ok_or_else(|| {
+            IpcError::new(
+                "DOC_BASELINE_REQUIRED",
+                "写回 BDocx 必须携带打开或持久恢复时的加载基线",
+                false,
+                false,
+            )
+        })?;
+    let override_confirmed = bool_param(request, "override", false);
+    let (ws, abs) = resolve_active(state, &rel_path)?;
+    if !is_docx_rel_path(&rel_path)
+        || !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
+    {
+        return Err(IpcError::new(
+            "DOC_NOT_BDOCX",
+            "原生 docx 不能通过编辑链写回，请先创建编辑草稿（BDocx）",
+            false,
+            false,
+        ));
+    }
+    let existing_docx = std::fs::read(&abs).map_err(|e| {
+        IpcError::new(
+            "WS_READ_FAILED",
+            &format!("写回前读取当前磁盘内容失败: {e}"),
+            true,
+            false,
+        )
+    })?;
+   let baseline_changed = workspace::save::content_hash(&existing_docx) != baseline;
+    if !override_confirmed && baseline_changed {
+        let ws_saving = workspace::save::transition(
+            workspace::save::SaveState::Dirty,
+            workspace::save::SaveEvent::Save,
+        )
+        .expect("SM-WS-01: Dirty+Save→Saving");
+        emit_ws01(app, &rel_path, ws_saving);
+        let ws_err = workspace::save::transition(ws_saving, workspace::save::SaveEvent::SaveFail)
+            .expect("SM-WS-01: Saving+SaveFail→SaveError");
+        emit_ws01(app, &rel_path, ws_err);
+        let doc_saving = doc::convert::transition(
+            doc::convert::DocConvertState::Ready,
+            doc::convert::DocConvertEvent::SaveDocx,
+        )
+        .expect("SM-DOC-01: Ready+SaveDocx→SaveConverting");
+        emit_doc01(app, &rel_path, doc_saving);
+        let doc_err =
+            doc::convert::transition(doc_saving, doc::convert::DocConvertEvent::SaveConvertFail)
+                .expect("SM-DOC-01: SaveConverting+SaveConvertFail→SaveError");
+        emit_doc01(app, &rel_path, doc_err);
+        return Err(IpcError::new(
+            "WS_SAVE_CONFLICT",
+            "磁盘内容已在打开后变化，请确认覆盖或重载",
+            false,
+            false,
+        ));
+    }
+    let saving = doc::convert::transition(
+        doc::convert::DocConvertState::Ready,
+        doc::convert::DocConvertEvent::SaveDocx,
+    )
+    .expect("SM-DOC-01: Ready+SaveDocx→SaveConverting");
+    emit_doc01(app, &rel_path, saving);
+    let docx_bytes = match doc::native_docx::apply_block_changes(&existing_docx, &changes, None) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let st =
+                doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
+                    .expect("SaveConverting+SaveConvertFail→SaveError");
+            emit_doc01(app, &rel_path, st);
+            return Err(error);
+        }
+    };
+    match save_atomic_sm(app, &rel_path, &abs, &docx_bytes, Some(baseline), override_confirmed) {
+        Ok(saved) => {
+            let st =
+                doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertOk)
+                    .expect("SaveConverting+SaveConvertOk→Ready");
+            emit_doc01(app, &rel_path, st);
+            let conn = lock_db(state)?;
+            let doc = crate::types::DocRef {
+                workspace_id: ws.workspace_id,
+                doc_type: doc_type_of(&rel_path),
+                rel_path,
+            };
+            workspace::timeline::record_save_node(&conn, &doc, &docx_bytes).map_err(|e| {
+                IpcError::new(
+                    "WS_DB_ERROR",
+                    &format!("文件已保存，但时间轴节点记录失败: {e}"),
+                    true,
+                    false,
+                )
+            })?;
+            de::lifecycle::flip_awaiting_save_to_saved(&conn, &doc.workspace_id, &doc.rel_path)
+                .map_err(|e| {
+                    IpcError::new(
+                        "DE_EFFECT_STATUS_SYNC_FAILED",
+                        &format!("文件已保存，但 diff 效果状态同步失败: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+            Ok(serde_json::json!({
+                "baseline": saved.baseline.to_string(),
+            }))
+        }
+        Err(e) => {
+            let st =
+                doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
+                    .expect("SaveConverting+SaveConvertFail→SaveError");
+            emit_doc01(app, &rel_path, st);
+            Err(e)
+        }
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
