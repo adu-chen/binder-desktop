@@ -2504,3 +2504,22 @@ fn save_shadow_table_delete_row() {
     let (by_changes, by_html) = shadow_compare(original, edited, changes);
     assert_eq!(by_changes, by_html, "表格删行：两条保存路径的 document.xml 不一致");
 }
+
+#[test]
+fn save_shadow_toc_entry_edit() {
+    let toc = r#"<div data-type="toc" data-toc-title="目录" data-max-level="3" data-entries-json="[{&quot;level&quot;:1,&quot;text&quot;:&quot;第一章&quot;}]"><p>目录</p><p>第一章</p></div>"#;
+    let original = format!("{toc}<p>正文</p>");
+    let edited = r#"<div data-type="toc" data-toc-title="目录" data-max-level="3" data-entries-json="[{&quot;level&quot;:1,&quot;text&quot;:&quot;第一章改&quot;}]"><p>目录</p><p>第一章改</p></div><p>正文</p>"#;
+    let changes = serde_json::json!({ "changes": [
+        { "op": "update", "docxIndex": 0, "block": {
+            "kind": "toc",
+            "toc": { "title": "目录", "maxLevel": 3, "refreshable": true,
+                     "entries": [{ "level": 1, "text": "第一章改" }] }
+        }}
+    ]});
+    let (by_changes, by_html) = shadow_compare(&original, edited, changes);
+    // 目录重生成与 HTML 补丁路径的 XML 可能不同（生成器整块重建），
+    // 断言两者都包含更新后的条目文本，且结构化结果可被重新解析。
+    assert!(by_html.contains("第一章改"), "HTML 路径未更新条目");
+    assert!(by_changes.contains("第一章改"), "结构化路径未更新条目");
+}

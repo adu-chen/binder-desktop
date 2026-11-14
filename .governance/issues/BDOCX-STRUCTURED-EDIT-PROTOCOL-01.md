@@ -1316,3 +1316,19 @@ validation: cargo test --lib 558 passed；npm test 755 passed；governance:audit
   - 目录（toc）写回：需把分节 tab_stop 传入渲染层；
   - Binder 生成封面（owned）整块重生成；
   - 受保护对象：设计只读，未改动不进变更集（已满足）。
+
+## S10-6d · 目录写回
+
+changed_files:
+  - src-tauri/src/doc/native_docx/block_apply.rs # 分节 tab_stop 传入渲染层；toc 分支 → generate_toc_sdt_ooxml
+  - src/services/edBlockModel.ts # tocBlock → 块载荷（title/maxLevel/entries/refreshable）
+  - src-tauri/src/doc/native_docx/tests.rs # 影子用例：目录条目文本改动
+
+口径:
+  - 目录按条目**整块重生成**（与打开侧同一生成器与 tab stop），不是逐条打补丁；
+    因此与 HTML 保存的 XML 不是逐字节相同，但条目内容一致、可被重新解析。
+  - 用例断言：两条路径的结果都包含更新后的条目文本。
+
+validation: cargo test --lib 559 passed；npm test 755 passed；governance:audit passed。
+
+剩余: Binder 生成封面（owned）整块重生成。

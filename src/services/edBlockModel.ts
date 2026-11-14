@@ -220,6 +220,31 @@ function coverToProjection(node: PMNode): DocProjectionBlock {
   };
 }
 
+/** 目录：原子节点 → 块载荷（条目 JSON 解析回对象数组）。 */
+function tocToProjection(node: PMNode): DocProjectionBlock {
+  const attrs = node.attrs as Record<string, unknown>;
+  let entries: Array<Record<string, unknown>> = [];
+  try {
+    const parsed = JSON.parse(String(attrs.entriesJson ?? "[]"));
+    if (Array.isArray(parsed)) entries = parsed as Array<Record<string, unknown>>;
+  } catch {
+    entries = [];
+  }
+  const maxLevel = Number(attrs.maxLevel ?? 3);
+  return {
+    kind: "toc",
+    protected: false,
+    ...(attrs.docxIndex ? { docxIndex: Number(attrs.docxIndex) } : {}),
+    style: {},
+    toc: {
+      title: String(attrs.tocTitle ?? "目录") || "目录",
+      maxLevel: Number.isFinite(maxLevel) ? Math.min(6, Math.max(1, maxLevel)) : 3,
+      entries,
+      refreshable: attrs.canRefresh !== false,
+    },
+  };
+}
+
 function textBlockToProjection(node: PMNode, kind: DocProjectionBlock["kind"]): DocProjectionBlock {
   const attrs = node.attrs as Record<string, unknown>;
   const block: DocProjectionBlock = {
@@ -299,6 +324,9 @@ export function editorDocToBlocks(doc: PMNode): DocProjectionBlock[] {
         return;
       case "coverPage":
         blocks.push(coverToProjection(node));
+        return;
+      case "tocBlock":
+        blocks.push(tocToProjection(node));
         return;
       case "blockquote": {
         let inner: PMNode | null = null;

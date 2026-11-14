@@ -30,11 +30,18 @@ pub(crate) fn apply_block_changes(
     media_dir: Option<&Path>,
 ) -> Result<Vec<u8>, IpcError> {
     let loaded = read_package(base_docx)?;
-    let (_raw, ctx, _elements, _metrics, _page_setup, _sect_pr) =
+    let (_raw, ctx, _elements, _metrics, page_setup, _sect_pr) =
         parse_docx_bytes_to_raw_html_and_context(base_docx, media_dir)?;
     let (body_prefix, elements, sect_pr_xml, body_suffix) =
         split_document_body(&loaded.base_document_xml)?;
     let mut state = PackageBuilderState::new(&ctx, loaded.existing_media.clone());
+    // 目录重生成需要分节 tab stop（与打开链同一取值）。
+    let toc_tab_stop = page_setup
+        .layout
+        .as_ref()
+        .and_then(|layout| layout.sections.first())
+        .map(super::toc::toc_tab_stop)
+        .unwrap_or(8306);
 
     let total = elements.len();
     let mut updates: HashMap<usize, Value> = HashMap::new();
@@ -77,14 +84,14 @@ pub(crate) fn apply_block_changes(
     let mut body_inner = String::new();
     if let Some(blocks) = inserts_after.get(&None) {
         for block in blocks {
-            body_inner.push_str(&render_block(block, None, &mut state, media_dir)?);
+            body_inner.push_str(&render_block(block, None, &mut state, media_dir, toc_tab_stop)?);
         }
     }
     for (index, element) in elements.iter().enumerate() {
         if !deletes.contains(&index) {
             match updates.get(&index) {
                 Some(block) => {
-                    let generated = render_block(block, Some(&element.raw_xml), &mut state, media_dir)?;
+                    let generated = render_block(block, Some(&element.raw_xml), &mut state, media_dir, toc_tab_stop)?;
                     body_inner.push_str(&element.leading_markers);
                     body_inner.push_str(&generated);
                     body_inner.push_str(&element.trailing_markers);
@@ -94,7 +101,7 @@ pub(crate) fn apply_block_changes(
         }
         if let Some(blocks) = inserts_after.get(&Some(index)) {
             for block in blocks {
-                body_inner.push_str(&render_block(block, None, &mut state, media_dir)?);
+                body_inner.push_str(&render_block(block, None, &mut state, media_dir, toc_tab_stop)?);
             }
         }
     }
@@ -132,7 +139,11 @@ fn render_block(
     original_xml: Option<&str>,
     state: &mut PackageBuilderState,
     media_dir: Option<&Path>,
+    toc_tab_stop: u32,
 ) -> Result<String, IpcError> {
+    if block.get("kind").and_then(Value::as_str) == Some("toc") {
+        return render_toc(block, toc_tab_stop);
+    }
     if block.get("kind").and_then(Value::as_str) == Some("coverPage") {
         return render_cover(block, original_xml);
     }
@@ -142,6 +153,30 @@ fn render_block(
     }
     let paragraph = block_to_paragraph(block)?;
     generate_paragraph_ooxml(&paragraph, original_xml, state, media_dir)
+}
+
+/// 目录：按条目整块重生成（与打开侧同一生成器与 tab stop）。
+fn render_toc(block: &Value, tab_stop: u32) -> Result<String, IpcError> {
+    let toc = block
+        .get("toc")
+        .ok_or_else(|| convert_fail("DOC_BLOCK_TOC_PAYLOAD_MISSING"))?;
+    let title = toc.get("title").and_then(Value::as_str).unwrap_or("目录");
+    let max_level = toc
+        .get("maxLevel")
+        .and_then(Value::as_u64)
+        .unwrap_or(3)
+        .clamp(1, 6) as u8;
+    let entries: Vec<super::toc::TocEntryItem> = toc
+        .get("entries")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| serde_json::from_value(item.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(super::toc::generate_toc_sdt_ooxml(title, max_level, &entries, tab_stop))
 }
 
 /// 封面：导入封面按行打文本补丁（与 HTML 保存同一策略）；Binder 生成封面需整块重生成，暂回退。
