@@ -1720,10 +1720,21 @@ export function Editor() {
             }
           };
           const breaks = (plan.breaks ?? []).slice(0, 12).map(describe);
+          // 页框：确认页码编号与页高是否自洽（页脚位置由帧决定）。
+          const frames = (plan.pages ?? []).slice(0, 5).map((frame) => ({
+            index: frame.index,
+            number: frame.number,
+            displayNumber: frame.displayNumber,
+            height: Math.round(frame.height * 10) / 10,
+            footerDistance: frame.footerDistance,
+            hasFooter: Boolean(frame.footer),
+            hasHeader: Boolean(frame.header),
+          }));
           return {
             enabled: state?.enabled ?? false,
             pages: plan.pages?.length ?? 0,
             breaks,
+            frames,
             lastFill: plan.lastFill ?? null,
           };
         };
