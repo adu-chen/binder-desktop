@@ -1247,7 +1247,7 @@ async function waitForPreviewApplied(taskRunId: string, timeoutMs: number): Prom
   return false;
 }
 
-/** TaskRun 调度器（前端过渡版）：片段以 partial/waiting_preview 结束且仍有 active TaskRun 时，
+/** TaskRun 调度器（前端过渡版）：片段以 partial 结束且仍有 active TaskRun 时，
  * 自动以同一 TaskRun 开下一片段。用户对 DiffCard 的接受/保存不是触发条件；
  * 无新 diff/候选步骤时暂停，避免无进展循环。 */
 async function maybeAutoContinueTask(
@@ -1256,7 +1256,7 @@ async function maybeAutoContinueTask(
   stopReason: string,
   relPath: string | null | undefined,
 ): Promise<void> {
-  if (stopReason !== "partial" && stopReason !== "waiting_preview") return;
+  if (stopReason !== "partial") return;
   const readActive = () => agStore.getSnapshot().sessions
     .find((candidate) => candidate.id === sessionId)
     ?.taskRuns?.find((candidate) => candidate.status === "active");
@@ -1278,7 +1278,7 @@ async function maybeAutoContinueTask(
     });
     return;
   }
-  const previewApplied = await waitForPreviewApplied(run.taskRunId, stopReason === "waiting_preview" ? 15_000 : 10_000);
+  const previewApplied = await waitForPreviewApplied(run.taskRunId, 10_000);
   if (!previewApplied) {
     agStore.setCurrentAction({
       sessionId,
@@ -1675,7 +1675,6 @@ const previewAckEffectUnknown = new Set<string>();
 const previewAckInFlight = new Set<string>();
 const resumedTaskRunIds = new Set<string>();
 const autoContinueProgress = new Map<string, string>();
-const previewContinuations = new Map<string, ClarifyingTurnIdentity & { workspaceId: string }>();
 
 /**
  * @GOV
@@ -2484,15 +2483,10 @@ async function startTurnWithOptions(
   const decision = opts?.autoContinue && opts.continuation?.decisionRequestId
     ? decisionTurns.get(opts.continuation.decisionRequestId)
     : undefined;
-  const preview = opts?.autoContinue && opts.continuation?.previewDiffId
-    ? previewContinuations.get(opts.continuation.previewDiffId)
-    : undefined;
-  if (opts?.continuation?.previewDiffId && (!preview
-    || preview.workspaceId !== workspaceShell.getSnapshot().activeWorkspace?.workspaceId
-    || !snap.sessions.some((candidate) => candidate.id === preview.sessionId))) {
+  if (opts?.continuation?.previewDiffId) {
     throw new Error("AG_PREVIEW_CONTEXT_CHANGED：预览所属会话已失效，未继续执行。");
   }
-  const sessionId = decision?.sessionId ?? preview?.sessionId ?? snap.activeSessionId;
+  const sessionId = decision?.sessionId ?? snap.activeSessionId;
   const session = snap.sessions.find((s) => s.id === sessionId);
   const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   if (!workspaceId) throw new Error("AG_CONTEXT_FACTS_WORKSPACE_REQUIRED");
@@ -2501,31 +2495,31 @@ async function startTurnWithOptions(
     throw new Error("澄清恢复不能与任务裁决或预览续片段混用");
   }
   const turnId = clarification?.turnId ?? decision?.turnId ?? `t-${Date.now()}-${(seq += 1)}`;
-  const selectedModel = clarification?.modelBinding ?? decision?.modelBinding ?? preview?.modelBinding
-    ?? (clarification || decision || preview ? undefined : (opts?.provider && opts?.model
+  const selectedModel = clarification?.modelBinding ?? decision?.modelBinding
+    ?? (clarification || decision ? undefined : (opts?.provider && opts?.model
       ? { provider: opts.provider, model: opts.model }
       : modelStore.resolveFor("agentEdit")));
-  if (!clarification && !decision && !preview && !selectedModel) throw new Error("AG_MODEL_SELECTION_INVALID：模型未选定，未发起请求。");
-  if (!clarification && !decision && !preview && Boolean(opts?.provider) !== Boolean(opts?.model)) {
+  if (!clarification && !decision && !selectedModel) throw new Error("AG_MODEL_SELECTION_INVALID：模型未选定，未发起请求。");
+  if (!clarification && !decision && Boolean(opts?.provider) !== Boolean(opts?.model)) {
     throw new Error("AG_MODEL_SELECTION_INVALID：provider 与 model 必须同时指定。");
   }
-  const effectivePrompt = decision?.prompt ?? preview?.prompt ?? (clarification?.pendingInput
+  const effectivePrompt = decision?.prompt ?? (clarification?.pendingInput
     ? `${clarification.pendingInput}${trimmed ? `\n\n${trimmed}` : ""}`
     : trimmed);
   const references = mergeReferencePayloads(
-    clarification?.references ?? decision?.references ?? preview?.references ?? [],
+    clarification?.references ?? decision?.references ?? [],
     submittedReferences,
   );
   const mentions = [...new Set([
-    ...(clarification?.mentions ?? decision?.mentions ?? preview?.mentions ?? []),
+    ...(clarification?.mentions ?? decision?.mentions ?? []),
     ...(opts?.mentions ?? []),
   ])];
   const blockRefs = mergeLegacyBlockRefs(
-    clarification?.blockRefs ?? decision?.blockRefs ?? preview?.blockRefs ?? [],
+    clarification?.blockRefs ?? decision?.blockRefs ?? [],
     opts?.blockRefs ?? [],
   );
   const turnEd = edStore.getSnapshot();
-  const turnActiveDocTarget: ActiveDocTarget = decision?.activeTarget ?? clarification?.activeTarget ?? preview?.activeTarget ?? {
+  const turnActiveDocTarget: ActiveDocTarget = decision?.activeTarget ?? clarification?.activeTarget ?? {
     relPath: turnEd.openPath,
     loadSeq: turnEd.loadSeq,
     editFormat: turnEd.editFormat,
@@ -2564,9 +2558,9 @@ async function startTurnWithOptions(
   } else if (decision) {
     assistantId = decision.assistantMessageId;
   } else {
-    // A preview or internal TaskRun continuation is an internal continuation of the original request,
+    // An internal TaskRun continuation is an internal continuation of the original request,
     // not user input. Keep its new execution identity without fabricating a role=user message.
-    const internalTurn = Boolean(preview || opts?.internalContinuation);
+    const internalTurn = Boolean(opts?.internalContinuation);
     if (!internalTurn) agStore.pushMessage(sessionId, {
       id: uid(),
       role: "user",
@@ -2593,7 +2587,7 @@ async function startTurnWithOptions(
 
   const onEvent = new Channel<AgTurnEvent>();
   const requestSnapshot = clarification?.requestSnapshot ?? decision?.requestSnapshot
-    ?? ((preview || opts?.internalContinuation) ? { id: `u-${turnId}`, role: "user" as const, content: effectivePrompt } : undefined);
+    ?? (opts?.internalContinuation ? { id: `u-${turnId}`, role: "user" as const, content: effectivePrompt } : undefined);
   const saveCurrentTurn = (status: AgentTurnStatus, relPath?: string | null, failure?: ChatMessage["turnFailure"]) =>
     enqueueTurnSave(sessionId, turnId, status, relPath, failure, requestSnapshot);
 
@@ -2659,8 +2653,11 @@ async function startTurnWithOptions(
     };
 
     let eventWork = Promise.resolve();
+    let diffProposedInFlight = 0;
     const consumeEvent = (ev: AgTurnEvent) => {
+      if (ev.type === "diff_proposed") diffProposedInFlight += 1;
       eventWork = eventWork.then(async () => {
+        try {
         if (terminalSeen || pausedForClarification || pausedForDecision) return;
         if (ev.turnId !== turnId || !agStore.acceptTurnEvent(turnId, ev.seq, ev.type)) return;
         // Receipt of a versioned event is not proof that a component rendered or a file was saved.
@@ -2713,16 +2710,7 @@ async function startTurnWithOptions(
           void refreshSessionTaskRuns(sessionId);
           // AG-1.0-TASKRUN-REWORK-INTENT-01：回合终态后刷新任务计划（复杂目标已建 plan）。
           void refreshSessionPlans(sessionId);
-          if (ev.stopReason === "waiting_preview") {
-            agStore.setCurrentAction({
-              sessionId,
-              turnId,
-              action: "previewing",
-              label: "等待编辑器应用修改建议",
-            });
-          } else {
-            agStore.clearTurnAction(sessionId, turnId);
-          }
+          agStore.clearTurnAction(sessionId, turnId);
           finish();
           void maybeAutoContinueTask(sessionId, turnId, ev.stopReason, turnActiveDocPath)
             .catch((error) => console.error("[ag-task] auto continue failed", error));
@@ -2898,14 +2886,6 @@ async function startTurnWithOptions(
             state = "error";
             errorCode = "AG_IMAGE_OPERATION_INVALID";
           }
-          if (projection?.preview_checkpoint_required === true) {
-            previewContinuations.set(ev.diffId, {
-              sessionId, turnId, assistantMessageId: assistantId, workspaceId,
-              prompt: effectivePrompt, references, mentions, blockRefs,
-              activeTarget: turnActiveDocTarget, contextRevision,
-              modelBinding: selectedModel ? { ...selectedModel } : undefined,
-            });
-          }
           deStore.addDiff({
             diffId: ev.diffId,
             sessionId,
@@ -2954,7 +2934,8 @@ async function startTurnWithOptions(
           // 旧卡是否还能安全裁决由 accept/save 路径按实际基线校验，不在生成时静默改写生命周期。
           // 已打开非激活文档在 diff 返回时即受控预览到其 LogicalState；预览不自动接受。
           if (projection?.draft_mode === "open_session" && state === "pending") {
-            void applyOpenSessionDiff(ev.diffId).then(() => void acknowledgePreview(ev.diffId));
+            await applyOpenSessionDiff(ev.diffId);
+            void acknowledgePreview(ev.diffId);
           }
           // 消息片段（TERM-AG-011）：DiffCard 内嵌于回合内时序位置（紧随其产出工具/正文）。
           agStore.addDiffSegment(sessionId, assistantId, ev.diffId);
@@ -3001,6 +2982,11 @@ async function startTurnWithOptions(
         }
           default:
             break;
+        }
+        } finally {
+          if (ev.type === "diff_proposed") {
+            diffProposedInFlight = Math.max(0, diffProposedInFlight - 1);
+          }
         }
       }).catch(interruptStart);
     };
@@ -3050,7 +3036,7 @@ async function startTurnWithOptions(
       const onContextRequest = new Channel<AgentContextRequest>();
       const admissionRevision = agentContextFacts.contextRevision;
       let contextInventory = agentContextFacts;
-      onContextRequest.onmessage = (request) => {
+      const supplyContextNow = (request: AgentContextRequest) => {
         if (settled || terminalSeen || request.workspaceId !== workspaceId || request.sessionId !== sessionId || request.turnId !== turnId) return;
         if (!Number.isSafeInteger(request.contextRevision) || request.contextRevision <= admissionRevision) return;
         try {
@@ -3066,6 +3052,28 @@ async function startTurnWithOptions(
           console.warn("Agent context collection failed", error);
           void invoke("ag_cancel_turn", { sessionId, turnId }).catch((cancelError) => console.warn("Agent context cancellation failed", cancelError));
         }
+      };
+      onContextRequest.onmessage = (request) => {
+        const hasQueuedCurrentEditorPreview = () =>
+          getActiveEditor() !== null
+          && deStore.getSnapshot().diffs.some((diff) =>
+            diff.turnId === turnId
+            && diff.state === "pending"
+            && diff.draftMode === "current_editor"
+            && diff.draftPreviewState === "queued",
+          );
+        if (diffProposedInFlight > 0 || hasQueuedCurrentEditorPreview()) {
+          void (async () => {
+            await eventWork.catch(() => undefined);
+            const deadline = Date.now() + 300;
+            while (hasQueuedCurrentEditorPreview() && Date.now() < deadline) {
+              await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+            supplyContextNow(request);
+          })();
+          return;
+        }
+        supplyContextNow(request);
       };
       backendInvocationStarted = true;
       if (clarification) clarifyingTurns.delete(sessionId);

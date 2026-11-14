@@ -2466,3 +2466,41 @@ fn save_shadow_table_cell_edit() {
     let (by_changes, by_html) = shadow_compare(original, edited, changes);
     assert_eq!(by_changes, by_html, "表格单元格编辑：两条保存路径的 document.xml 不一致");
 }
+
+#[test]
+fn save_shadow_table_add_row() {
+    let original = r#"<table><tbody><tr><td><p>甲</p></td></tr><tr><td><p>乙</p></td></tr></tbody></table>"#;
+    let edited = r#"<table><tbody><tr><td><p>甲</p></td></tr><tr><td><p>乙</p></td></tr><tr><td><p>丙</p></td></tr></tbody></table>"#;
+    let changes = serde_json::json!({ "changes": [
+        { "op": "update", "docxIndex": 0, "block": {
+            "kind": "table",
+            "table": { "colWidthsPx": [null], "rows": [
+                { "cells": [ { "isHeader": false, "colspan": 1, "rowspan": 1, "blocks": [
+                    { "kind": "paragraph", "runs": [{ "kind": "text", "text": "甲" }] } ] } ] },
+                { "cells": [ { "isHeader": false, "colspan": 1, "rowspan": 1, "blocks": [
+                    { "kind": "paragraph", "runs": [{ "kind": "text", "text": "乙" }] } ] } ] },
+                { "cells": [ { "isHeader": false, "colspan": 1, "rowspan": 1, "blocks": [
+                    { "kind": "paragraph", "runs": [{ "kind": "text", "text": "丙" }] } ] } ] }
+            ]}
+        }}
+    ]});
+    let (by_changes, by_html) = shadow_compare(original, edited, changes);
+    assert_eq!(by_changes, by_html, "表格加行：两条保存路径的 document.xml 不一致");
+}
+
+#[test]
+fn save_shadow_table_delete_row() {
+    let original = r#"<table><tbody><tr><td><p>甲</p></td></tr><tr><td><p>乙</p></td></tr></tbody></table>"#;
+    let edited = r#"<table><tbody><tr><td><p>甲</p></td></tr></tbody></table>"#;
+    let changes = serde_json::json!({ "changes": [
+        { "op": "update", "docxIndex": 0, "block": {
+            "kind": "table",
+            "table": { "colWidthsPx": [null], "rows": [
+                { "cells": [ { "isHeader": false, "colspan": 1, "rowspan": 1, "blocks": [
+                    { "kind": "paragraph", "runs": [{ "kind": "text", "text": "甲" }] } ] } ] }
+            ]}
+        }}
+    ]});
+    let (by_changes, by_html) = shadow_compare(original, edited, changes);
+    assert_eq!(by_changes, by_html, "表格删行：两条保存路径的 document.xml 不一致");
+}

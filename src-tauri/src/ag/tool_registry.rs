@@ -1412,6 +1412,15 @@ pub fn compile_write_content_params(
         .get("blocks")
         .and_then(|value| value.as_array())
         .ok_or_else(|| invalid("write_content 缺少 blocks"))?;
+    if blocks.is_empty() {
+        return Err(invalid("write_content.blocks 不能为空"));
+    }
+    if blocks.len() > 24 {
+        return Err(invalid(
+            "write_content 单次最多 24 个内容块；请拆分为多次写入，后续批次可在同一回合继续",
+        ));
+    }
+    let mut total_chars = 0usize;
     let mut operations = Vec::with_capacity(blocks.len());
     for block in blocks {
         let block_type = block
@@ -1424,6 +1433,10 @@ pub fn compile_write_content_params(
             .unwrap_or("");
         if !matches!(block_type, "paragraph" | "heading") || text.trim().is_empty() {
             return Err(invalid("write_content.blocks 含不支持的块或空文本"));
+        }
+        total_chars += text.chars().count();
+        if total_chars > 12_000 {
+            return Err(invalid("write_content 单次正文超过 12000 字符；请拆分为多次写入"));
         }
         let mut attrs = serde_json::Map::new();
         if block_type == "heading" {
@@ -2752,5 +2765,24 @@ mod tests {
         .unwrap();
         assert_eq!(compiled["operation"], "block_ops");
         assert_eq!(compiled["operations"].as_array().unwrap().len(), 1);
+        assert!(compile_write_content_params(&serde_json::json!({
+            "path": "notes/a.docx",
+            "operation": "block_ops",
+            "base": { "sessionVersion": 2, "contentHash": "h2" },
+            "action": "append",
+            "blocks": []
+        }))
+        .is_err());
+        let too_many_blocks = (0..25)
+            .map(|_| serde_json::json!({ "type": "paragraph", "text": "段" }))
+            .collect::<Vec<_>>();
+        assert!(compile_write_content_params(&serde_json::json!({
+            "path": "notes/a.docx",
+            "operation": "block_ops",
+            "base": { "sessionVersion": 2, "contentHash": "h2" },
+            "action": "append",
+            "blocks": too_many_blocks
+        }))
+        .is_err());
     }
 }

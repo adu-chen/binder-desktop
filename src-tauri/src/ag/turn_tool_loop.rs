@@ -700,7 +700,7 @@ fn proposal_result_projection(
         .collect::<Vec<_>>();
     let created_block_ids = created_block_ids(projections);
     serde_json::json!({
-        "summary": format!("已生成 {group_count} 张可独立裁决的修改卡（proposal_batch_id={proposal_batch_id}）。本结果仅确认建议卡已生成；尚未收到编辑器预览、用户接受或文件保存的回执。回复请使用「已提出建议，待确认」，不得声称已应用或已保存。分块续写时，created_block_ids 是本次新建块；下一块应以其中最后一个块作为 insert_after 锚点，并使用预览回执后的新 base。"),
+        "summary": format!("已生成 {group_count} 张可独立裁决的修改卡（proposal_batch_id={proposal_batch_id}）。本结果仅确认建议卡已生成；尚未收到用户接受或文件保存的回执。回复请使用「已提出建议，待确认」，不得声称已应用或已保存。分块续写时，created_block_ids 是本次新建块；下一批次应以其中最后一个块作为 insert_after 锚点，并直接使用 currentDocument 的最新 base。"),
         "proposal_batch_id": proposal_batch_id,
         "diff_ids": diff_ids,
         "rel_path": rel_path,
@@ -4362,9 +4362,9 @@ async fn run_one_tool_call<R: tauri::Runtime>(
     }
     let ToolCallAuthState {
         task_run_id,
-        agent_context_facts,
-        read_ctx,
-        active_snapshot,
+        mut agent_context_facts,
+        mut read_ctx,
+        mut active_snapshot,
         capability_use_tracker,
         tool_loop_state,
     } = auth.state;
@@ -4434,6 +4434,24 @@ async fn run_one_tool_call<R: tauri::Runtime>(
     let end_after_diff_proposal = exec.end_after_diff_proposal;
     let decision_event_after_tool = exec.decision;
     let repeated_read_failure = exec.repeated_read_failure;
+    if success
+        && matches!(c.name.as_str(), "propose_edit" | "write_content")
+        && on_context_request.is_some()
+    {
+        let _ = refresh_tool_context(
+            &event_emitter,
+            on_context_request,
+            &mut agent_context_facts,
+            &mut read_ctx,
+            &mut active_snapshot,
+            active_doc_path.as_deref(),
+            &c.id,
+            "post_propose_edit",
+            &params,
+            cancelled.clone(),
+        )
+        .await?;
+    }
     finalize_tool_call(
         &app,
         &event_emitter,

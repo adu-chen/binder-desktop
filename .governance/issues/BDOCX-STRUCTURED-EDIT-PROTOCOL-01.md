@@ -1299,3 +1299,20 @@ validation: cargo test --lib doc:: 70 passed；npm test 755 passed；governance:
 未做:
   - Binder 生成封面（owned）的整块重生成写回；
   - 目录（toc）写回；表格结构变更；受保护对象（设计上只读）。
+
+## S10-6c · 表格结构变更（已验证，无需新代码）
+
+结论：写回采用**整表重生成**（`generate_table_ooxml`），因此增删行/列不需要额外逻辑。
+新增两个影子用例验证：
+
+  - `save_shadow_table_add_row`：2 行 → 3 行；
+  - `save_shadow_table_delete_row`：2 行 → 1 行。
+
+两者与 HTML 保存产出的 `document.xml` **完全一致**（连同 S10-6a 的单元格编辑共 3 例）。
+
+validation: cargo test --lib 558 passed；npm test 755 passed；governance:audit passed。
+
+剩余覆盖（按价值递减）:
+  - 目录（toc）写回：需把分节 tab_stop 传入渲染层；
+  - Binder 生成封面（owned）整块重生成；
+  - 受保护对象：设计只读，未改动不进变更集（已满足）。
