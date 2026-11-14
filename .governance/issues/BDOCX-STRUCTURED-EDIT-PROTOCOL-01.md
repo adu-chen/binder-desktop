@@ -1011,3 +1011,12 @@ unresolved_items（S9）:
 - `__bdocxLayout()` → 分节元数据与实际归属
 - `__bdocxPages()` → 分页计划（页数/断点/末页填充）
 - `__bdocxTiming()` → `{load.content, load.pagination, load.total, save.total}`
+
+## 分页缝页码差异 · 处置结论（2026-11-13）
+
+- 人类判定：**记录差异，暂定通过**，不阻塞结构化投影迁移。
+- 记录文档：docs/01_modules/ED/A-ED-X-R-04_分页缝页码错位情况说明.md
+- 已确认事实：同一 docx 在只读预览按 Letter（816×1056 @96dpi）渲染、在编辑器按 A4（794×1123）渲染，
+  原因是该文档缺 `w:pgSz`/`w:pgMar`，两链各取不同缺省（宽差 22px、高差约 71px/页）。
+- 未确认：页码落位与纸型差异无数据支撑的因果关系；`__bdocxPages().frames` 未取得。
+- 后续候选：统一缺省纸型（A4 或 Letter）、缺 `pgSz` 时提示；均未实施。
