@@ -1433,3 +1433,20 @@ validation: npm test 756 passed；governance:audit passed。
 validation: cargo test --lib 561 passed；npm test 756 passed；governance:audit passed。
 
 结论：含图段落的文本编辑不再触发回退。
+
+## ED-X-R-06 #3 · 固定行距（lineRule=exact）保真（已完成）
+
+changed_files:
+  - blocks.rs # NormalizedParagraph 增 line_rule（None=auto）
+  - read_paragraphs.rs # exact 时保留 line_height_240，并在 HTML 上追加 data-docx-line-rule="exact"
+  - html.rs # 解析该标记 → twips + 规则（无标记时仍按倍数 ×240）
+  - write_blocks.rs # line_rule 为 exact/atLeast 时写入对应 w:lineRule
+  - projection.rs # 固定行距投影为 "12pt"，倍数仍为 "1.50"
+  - block_apply.rs # 载荷的 "12pt" → twips + exact；倍数走 ×240
+
+validation:
+  - 新增用例 `exact_line_rule_round_trips_through_html`：HTML(12pt+exact) → docx 写出
+    `w:line="240" w:lineRule="exact"` → 重开仍带 exact 标记与 12pt；
+  - cargo test --lib 562 passed；npm test 756 passed；governance:audit passed。
+
+效果：改动含固定行距的段落后，保存不再把它退化成默认/倍数行距。

@@ -399,7 +399,12 @@ pub(super) fn generate_paragraph_ooxml(
             sp_attrs.push_str(&format!(r#" w:after="{after}""#));
         }
         if let Some(line) = p.line_height_240 {
-            sp_attrs.push_str(&format!(r#" w:line="{line}" w:lineRule="auto""#));
+            let rule = match p.line_rule.as_deref() {
+                Some("exact") => "exact",
+                Some("atLeast") => "atLeast",
+                _ => "auto",
+            };
+            sp_attrs.push_str(&format!(r#" w:line="{line}" w:lineRule="{rule}""#));
         }
         ppr_parts.push_str(&format!("<w:spacing{sp_attrs}/>"));
     }

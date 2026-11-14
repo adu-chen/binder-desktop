@@ -61,6 +61,8 @@ pub(super) struct NormalizedParagraph {
     pub(super) toc_bookmarks: Vec<String>,
     pub(super) align: Option<String>,
     pub(super) line_height_240: Option<u32>,
+    /// 行距规则（auto/exact/atLeast）；None 等价 auto。
+    pub(super) line_rule: Option<String>,
     pub(super) space_before_twips: Option<u32>,
     pub(super) space_after_twips: Option<u32>,
     pub(super) indent_left_twips: Option<u32>,

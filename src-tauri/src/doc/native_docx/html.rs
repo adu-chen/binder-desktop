@@ -398,8 +398,17 @@ fn extract_paragraph_base_from_open_tag(open_tag: &str) -> NormalizedParagraph {
     let style_id = xml_attr(open_tag, "data-docx-style-id").filter(|s| !s.trim().is_empty());
     let style_role = xml_attr(open_tag, "data-docx-style-role").filter(|s| !s.trim().is_empty());
     let align = extract_html_align(open_tag);
-    let line_height_240 =
-        extract_css_prop(open_tag, "line-height").and_then(|v| css_line_height_to_240(&v));
+    // 固定行距：`line-height: 12pt` 无法回推为 240 的倍数，靠 data 标记精确还原。
+    let exact_line_twips = if xml_attr(open_tag, "data-docx-line-rule").as_deref() == Some("exact") {
+        extract_css_prop(open_tag, "line-height")
+            .and_then(|value| css_length_to_twips(&value))
+    } else {
+        None
+    };
+    let line_height_240 = exact_line_twips.or_else(|| {
+        extract_css_prop(open_tag, "line-height").and_then(|v| css_line_height_to_240(&v))
+    });
+    let line_rule = exact_line_twips.map(|_| "exact".to_string());
     let space_before_twips =
         extract_css_prop(open_tag, "margin-top").and_then(|v| css_length_to_twips(&v));
     let space_after_twips =
@@ -452,6 +461,7 @@ fn extract_paragraph_base_from_open_tag(open_tag: &str) -> NormalizedParagraph {
         style_font_family,
         align,
         line_height_240,
+        line_rule,
         space_before_twips,
         space_after_twips,
         indent_left_twips,

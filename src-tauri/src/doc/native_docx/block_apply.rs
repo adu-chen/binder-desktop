@@ -416,9 +416,18 @@ fn block_to_paragraph(block: &Value) -> Result<NormalizedParagraph, IpcError> {
             .get("styleFontFamily")
             .and_then(Value::as_str)
             .map(str::to_string);
-        paragraph.line_height_240 = style.get("lineHeight").and_then(as_f64).map(|value| {
-            (value * 240.0).round().max(0.0) as u32
-        });
+        if let Some(line_height) = style.get("lineHeight") {
+            let raw = line_height.as_str().unwrap_or("").trim().to_string();
+            if let Some(pt) = raw.strip_suffix("pt") {
+                // 固定行距：pt → twips，并带上 exact 规则。
+                paragraph.line_height_240 = pt.trim().parse::<f64>().ok().map(|value| {
+                    (value * 20.0).round().max(0.0) as u32
+                });
+                paragraph.line_rule = Some("exact".to_string());
+            } else if let Some(value) = as_f64(line_height) {
+                paragraph.line_height_240 = Some((value * 240.0).round().max(0.0) as u32);
+            }
+        }
         paragraph.space_before_twips = style
             .get("marginTop")
             .and_then(Value::as_str)

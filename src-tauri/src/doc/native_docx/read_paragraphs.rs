@@ -439,6 +439,10 @@ pub(super) fn render_paragraph_top_block(
         }
     }
 
+    let mut block_extra_attrs = String::new();
+    if ppr.line_rule.as_deref() == Some("exact") {
+        block_extra_attrs.push_str(r#" data-docx-line-rule="exact""#);
+    }
     let mut block_styles = Vec::new();
     if let Some(ref align) = ppr.align {
         if align != "left" {
@@ -498,6 +502,7 @@ pub(super) fn render_paragraph_top_block(
     if ppr.page_break_before {
         attr_str.push_str(r#" data-page-break="before""#);
     }
+    attr_str.push_str(&block_extra_attrs);
     if !block_styles.is_empty() {
         attr_str.push_str(&format!(r#" style="{}""#, block_styles.join("; ")));
     }
@@ -635,10 +640,8 @@ pub(super) fn render_paragraph_block(
             },
             align: ppr.align,
             // 固定行距在 HTML 往返里会丢（`line-height: 12pt` 无法解析回 240），此处与之一致。
-            line_height_240: match ppr.line_rule.as_deref() {
-                Some("exact") => None,
-                _ => ppr.line_spacing_twips,
-            },
+            line_height_240: ppr.line_spacing_twips,
+            line_rule: ppr.line_rule.clone(),
             space_before_twips: ppr.space_before_twips,
             space_after_twips: ppr.space_after_twips,
             indent_left_twips: ppr.indent_left_twips.filter(|value| *value > 0).map(|value| value as u32),
@@ -658,6 +661,7 @@ pub(super) fn render_paragraph_block(
         paragraph.keep_lines = None;
         paragraph.widow_control = None;
         paragraph.line_height_240 = None;
+        paragraph.line_rule = None;
         paragraph.space_before_twips = None;
         paragraph.space_after_twips = None;
         paragraph.indent_left_twips = None;

@@ -2591,3 +2591,21 @@ fn save_shadow_paragraph_with_image_text_edit() {
     assert!(reopened.html.contains("<img"), "图片未保留: {}", reopened.html);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn exact_line_rule_round_trips_through_html() {
+    let dir = unique_test_dir("exact-line");
+    std::fs::create_dir_all(&dir).unwrap();
+    let html = r#"<p data-docx-line-rule="exact" style="line-height: 12pt">正文</p>"#;
+    let docx = html_to_docx(html, None).unwrap();
+    let xml = read_zip_entry(&docx, "word/document.xml");
+    assert!(xml.contains(r#"w:lineRule="exact""#), "未写入 exact 行距规则: {xml}");
+    assert!(xml.contains(r#"w:line="240""#), "固定行距值未落盘: {xml}");
+
+    let path = dir.join("exact.docx");
+    std::fs::write(&path, &docx).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("w")).unwrap();
+    assert!(reopened.html.contains(r#"data-docx-line-rule="exact""#), "重开后丢失 exact 标记");
+    assert!(reopened.html.contains("line-height: 12pt"), "重开后丢失固定行距值");
+    let _ = std::fs::remove_dir_all(dir);
+}

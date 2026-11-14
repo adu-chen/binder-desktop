@@ -613,9 +613,14 @@ fn project_style(paragraph: &NormalizedParagraph) -> ProjectedStyle {
         style_font_size: paragraph.style_font_size_half_pt.map(format_half_pt_as_css_pt),
         style_font_family: paragraph.style_font_family.clone(),
         toc_bookmarks: paragraph.toc_bookmarks.clone(),
-        line_height: paragraph
-            .line_height_240
-            .map(|value| format!("{:.2}", f64::from(value) / 240.0)),
+        line_height: paragraph.line_height_240.map(|value| {
+            // 固定行距直传 pt（编辑器按 CSS 原样渲染），倍数行距仍用倍数。
+            if paragraph.line_rule.as_deref() == Some("exact") {
+                format!("{}pt", f64::from(value) / 20.0)
+            } else {
+                format!("{:.2}", f64::from(value) / 240.0)
+            }
+        }),
         margin_top: paragraph
             .space_before_twips
             .filter(|twips| *twips > 0)
