@@ -1332,3 +1332,22 @@ changed_files:
 validation: cargo test --lib 559 passed；npm test 755 passed；governance:audit passed。
 
 剩余: Binder 生成封面（owned）整块重生成。
+
+## S10-6e · Binder 生成封面（owned）整块重生成
+
+changed_files:
+  - src-tauri/src/doc/native_docx/block_apply.rs # owned 封面：行模型 + presentation CSS 反解 → 段落样式，
+                                                 # 经 generate_cover_sdt_from_lines 整块重生成
+  - src-tauri/src/doc/native_docx/tests.rs # 用例：改封面标题后重开，标题更新且封面结构仍在
+
+口径与限制:
+  - 行 presentation 的 CSS（对齐/字号/字体/颜色/底纹/间距/缩进/行高）反解为段落样式；
+  - 封面整块重生成，**不保证与 HTML 保存逐字节一致**（生成器可能把字号等写入样式定义而非行内 run）；
+    用例因此断言"标题已更新 + 封面结构仍在"，而非字节相等；
+  - 文本以外的封面样式保真需真实文档人工核对（建议在 02 上再验一次）。
+
+validation: cargo test --lib 560 passed；npm test 755 passed；governance:audit passed。
+
+至此 S10 全部覆盖项落地：
+  段落/标题/引用/提示框/列表项、表格（内容+结构）、导入封面、Binder 封面、目录；
+  受保护对象按设计只读（未改动不进变更集）。

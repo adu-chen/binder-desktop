@@ -145,7 +145,7 @@ fn render_block(
         return render_toc(block, toc_tab_stop);
     }
     if block.get("kind").and_then(Value::as_str) == Some("coverPage") {
-        return render_cover(block, original_xml);
+        return render_cover(block, original_xml, state, media_dir);
     }
     if block.get("kind").and_then(Value::as_str) == Some("table") {
         let table = block_to_table(block)?;
@@ -180,12 +180,26 @@ fn render_toc(block: &Value, tab_stop: u32) -> Result<String, IpcError> {
 }
 
 /// 封面：导入封面按行打文本补丁（与 HTML 保存同一策略）；Binder 生成封面需整块重生成，暂回退。
-fn render_cover(block: &Value, original_xml: Option<&str>) -> Result<String, IpcError> {
+fn render_cover(
+    block: &Value,
+    original_xml: Option<&str>,
+    state: &mut PackageBuilderState,
+    media_dir: Option<&Path>,
+) -> Result<String, IpcError> {
     let cover = block
         .get("cover")
         .ok_or_else(|| convert_fail("DOC_BLOCK_COVER_PAYLOAD_MISSING"))?;
     if cover.get("owned").and_then(Value::as_bool).unwrap_or(false) {
-        return Err(convert_fail("DOC_BLOCK_COVER_OWNED_UNSUPPORTED"));
+        // Binder 生成封面：按行模型整块重生成（样式由行 presentation 反解）。
+        let lines = cover_lines(cover)?;
+        if lines.is_empty() {
+            return Err(convert_fail("DOC_BLOCK_COVER_LINES_MISSING"));
+        }
+        let page_break = cover
+            .get("pageBreak")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        return super::sdt::generate_cover_sdt_from_lines(&lines, page_break, state, media_dir);
     }
     let raw = original_xml.ok_or_else(|| convert_fail("DOC_BLOCK_COVER_ORIGINAL_MISSING"))?;
     let texts: Vec<String> = cover
@@ -199,6 +213,82 @@ fn render_cover(block: &Value, original_xml: Option<&str>) -> Result<String, Ipc
         })
         .unwrap_or_default();
     super::sdt::patch_cover_page_sdt(raw, &texts)
+}
+
+/// 行 presentation 的 CSS 声明 → 段落样式（对齐/字号/颜色/间距/行高）。
+fn apply_cover_style(paragraph: &mut NormalizedParagraph, style: &str) {
+    for part in style.split(';') {
+        let Some(colon) = part.find(':') else { continue };
+        let key = part[..colon].trim().to_ascii_lowercase();
+        let value = part[colon + 1..].trim();
+        if value.is_empty() {
+            continue;
+        }
+        match key.as_str() {
+            "text-align" if value != "left" => paragraph.align = Some(value.to_string()),
+            "font-size" => paragraph.style_font_size_half_pt = pt_to_half_pt(value),
+            "font-family" => paragraph.style_font_family = Some(value.trim_matches('"').to_string()),
+            "color" => paragraph.style_color = hex_of(value),
+            "background-color" => paragraph.shading_hex = hex_of(value),
+            "margin-top" => paragraph.space_before_twips = pt_to_twips(value),
+            "margin-bottom" => paragraph.space_after_twips = pt_to_twips(value),
+            "margin-left" => paragraph.indent_left_twips = pt_to_twips(value),
+            "text-indent" => {
+                paragraph.indent_first_line_twips = pt_to_twips(value).map(|twips| twips as i32)
+            }
+            "line-height" => {
+                paragraph.line_height_240 = as_f64(&Value::String(value.to_string()))
+                    .map(|mult| (mult * 240.0).round().max(0.0) as u32)
+            }
+            _ => {}
+        }
+    }
+}
+
+fn cover_lines(cover: &Value) -> Result<Vec<super::blocks::CoverLine>, IpcError> {
+    let mut lines: Vec<super::blocks::CoverLine> = Vec::new();
+    for line in cover
+        .get("lines")
+        .and_then(Value::as_array)
+        .unwrap_or(&Vec::new())
+    {
+        let style = line.get("style").and_then(Value::as_str).unwrap_or("");
+        let mut paragraph = NormalizedParagraph::default();
+        apply_cover_style(&mut paragraph, style);
+        if let Some(runs) = line.get("runs").and_then(Value::as_array) {
+            for run in runs {
+                paragraph.runs.push(run_to_normalized(run)?);
+            }
+        }
+        if paragraph.runs.is_empty() {
+            let text = line.get("text").and_then(Value::as_str).unwrap_or("");
+            if !text.is_empty() {
+                paragraph.runs.push(NormalizedRun::Text {
+                    text: text.to_string(),
+                    bold: false,
+                    italic: false,
+                    underline: false,
+                    strike: false,
+                    vert_align: None,
+                    code: false,
+                    color: None,
+                    highlight: None,
+                    font_size_half_pt: None,
+                    font_family: None,
+                    link_href: None,
+                });
+            }
+        }
+        lines.push(super::blocks::CoverLine {
+            field: line.get("field").and_then(Value::as_str).map(str::to_string),
+            editable: line.get("editable").and_then(Value::as_bool).unwrap_or(false),
+            tag: line.get("tag").and_then(Value::as_str).unwrap_or("p").to_string(),
+            style: style.to_string(),
+            text: line.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+            paragraph,
+        });
+    }
+    Ok(lines)
 }
 
 fn block_to_table(block: &Value) -> Result<NormalizedTable, IpcError> {

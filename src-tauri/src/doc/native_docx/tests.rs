@@ -2523,3 +2523,35 @@ fn save_shadow_toc_entry_edit() {
     assert!(by_html.contains("第一章改"), "HTML 路径未更新条目");
     assert!(by_changes.contains("第一章改"), "结构化路径未更新条目");
 }
+
+#[test]
+fn save_shadow_binder_cover_edit() {
+    // Binder 生成的封面（binder-cover-page 标签）：文本改动后整块重生成。
+    let docx = {
+        let html = r#"<div data-cover-source="binder" data-cover-page-break="1" data-title="旧标题" data-subtitle="" data-author="" data-date=""><div data-cover-field="title" data-cover-editable="1"><p style="text-align: center; font-size: 28pt"><strong>旧标题</strong></p></div></div><p>正文</p>"#;
+        let with_tag = html.replace("<div data-cover-source=\"binder\"", "<div data-cover-source=\"binder\"");
+        html_to_docx(&with_tag, None).unwrap()
+    };
+    let dir = unique_test_dir("shadow-cover-owned");
+    std::fs::create_dir_all(&dir).unwrap();
+    let changes = serde_json::json!({ "changes": [
+        { "op": "update", "docxIndex": 0, "block": {
+            "kind": "coverPage",
+            "cover": { "title": "新标题", "subtitle": "", "author": "", "date": "",
+                       "pageBreak": true, "owned": true,
+                       "lines": [{ "field": "title", "editable": true, "tag": "p",
+                                   "style": "text-align: center; font-size: 28pt",
+                                   "text": "新标题",
+                                   "runs": [{ "kind": "text", "text": "新标题", "marks": { "bold": true } }] }] }
+        }}
+    ]});
+    let bytes = super::block_apply::apply_block_changes(&docx, &changes, Some(&dir.join("m"))).unwrap();
+    let path = dir.join("cover.docx");
+    std::fs::write(&path, &bytes).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("w")).unwrap();
+    assert!(reopened.html.contains("新标题"), "封面标题未更新: {}", reopened.html);
+    let xml = read_zip_entry(&bytes, "word/document.xml");
+    // 字号可能落到样式定义而非行内 run（生成器行为），此处只断言封面 SDT 仍在。
+    assert!(xml.contains("docPartGallery") || xml.contains("binder-cover-page"), "封面结构丢失");
+    let _ = std::fs::remove_dir_all(dir);
+}
