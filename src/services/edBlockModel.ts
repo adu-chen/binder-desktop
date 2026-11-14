@@ -215,3 +215,55 @@ export function editorDocToBlocks(doc: PMNode): DocProjectionBlock[] {
   });
   return blocks;
 }
+
+export interface WireBlockChange {
+  op: "update" | "delete" | "insert";
+  docxIndex?: number;
+  afterDocxIndex?: number | null;
+  block?: DocProjectionBlock;
+}
+
+function blockSignature(block: DocProjectionBlock): string {
+  const { blockId: _ignored, ...rest } = block as DocProjectionBlock & { blockId?: string };
+  return JSON.stringify(rest);
+}
+
+/**
+ * 由"打开时的块基线"与"当前文档回算块"生成线上变更集。
+ *
+ * 规则：有 docxIndex 的块按索引对齐（签名不同=update，基线有而当前无=delete）；
+ * 没有 docxIndex 的块视为新增，锚点为它前一个已存在块的 docxIndex（无则文首）。
+ */
+export function buildBlockChangeSet(
+  baseline: DocProjectionBlock[],
+  current: DocProjectionBlock[],
+): WireBlockChange[] {
+  const changes: WireBlockChange[] = [];
+  const baselineByIndex = new Map<number, DocProjectionBlock>();
+  for (const block of baseline) {
+    if (block.docxIndex !== undefined) baselineByIndex.set(block.docxIndex, block);
+  }
+  const seen = new Set<number>();
+  let anchor: number | null = null;
+
+  for (const block of current) {
+    const index = block.docxIndex;
+    if (index === undefined) {
+      changes.push({ op: "insert", afterDocxIndex: anchor, block });
+      continue;
+    }
+    seen.add(index);
+    const before = baselineByIndex.get(index);
+    if (!before) {
+      // 已存在但基线里没有该索引：按新增处理（锚点为前一个块）。
+      changes.push({ op: "insert", afterDocxIndex: anchor, block });
+    } else if (blockSignature(before) !== blockSignature(block)) {
+      changes.push({ op: "update", docxIndex: index, block });
+    }
+    anchor = index;
+  }
+  for (const index of baselineByIndex.keys()) {
+    if (!seen.has(index)) changes.push({ op: "delete", docxIndex: index });
+  }
+  return changes;
+}

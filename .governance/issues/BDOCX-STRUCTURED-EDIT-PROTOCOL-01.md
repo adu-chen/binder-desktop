@@ -1145,3 +1145,26 @@ validation:
 未做（S10-3c）:
   - IPC 命令 `doc.apply_block_changes` 与 TS 侧接线（含基线校验、保存状态机、回退开关）；
   - 表格/封面/目录/受保护对象的回算与写回；image run 的写回。
+
+## S10-4a · 线上变更集生成器与保存开关
+
+changed_files:
+  - src/services/edBlockModel.ts # buildBlockChangeSet：基线块 + 当前块 → update/delete/insert（含锚点）
+  - src/services/edStructuredSnapshot.ts # isStructuredSaveEnabled()：binder.bdocxStructuredSave，默认关闭
+  - src/services/edProjection.test.ts # 2 例：三类操作齐全、未改动为空
+  - scripts/test_governance.test.mjs # 计数 296→298
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（29 files / 754 tests）
+  - npm run governance:audit # passed
+
+行为口径:
+  - 开关默认关闭；未接线，保存链仍为整篇 HTML。
+  - 变更集规则：按 docxIndex 对齐；签名不同=update；基线有当前无=delete；
+    无 docxIndex=insert，锚点为前一个已存在块的 docxIndex（无则文首）。
+
+未做（S10-4b）:
+  - 保存入口接线：编辑器事务后生成变更集 → doc.apply_block_changes；
+    需镜像 saveDocxDocument 的会话/基线/媒体/修订回灌记账，异常一律回退 HTML。
+  - S10-5 保存影子：同一编辑分别走两条路径，比较 document.xml。

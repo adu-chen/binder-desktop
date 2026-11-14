@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
 import { buildEditorExtensions } from "../components/ed/extensions";
 import { annotateLayoutSections } from "./edLayoutSections";
-import { editorDocToBlocks, UnsupportedEditorBlockError } from "./edBlockModel";
+import { buildBlockChangeSet, editorDocToBlocks, UnsupportedEditorBlockError } from "./edBlockModel";
 import {
   captureEditorBaseline,
   normalizeEditorBlocks,
@@ -300,5 +300,30 @@ describe("编辑器文档回算块模型（S10-3 载荷）", () => {
     );
     expect(() => editorDocToBlocks(editor.state.doc)).toThrow(UnsupportedEditorBlockError);
     editor.destroy();
+  });
+});
+
+describe("线上变更集生成（S10-4 载荷）", () => {
+  const block = (text: string, docxIndex?: number) => ({
+    kind: "paragraph" as const,
+    protected: false,
+    ...(docxIndex === undefined ? {} : { docxIndex }),
+    style: {},
+    runs: [{ kind: "text" as const, text }],
+  });
+
+  it("改动→update、缺失→delete、无索引→insert（锚点为前一块）", () => {
+    const baseline = [block("一", 0), block("二", 1)];
+    const current = [block("一改", 0), block("新增")];
+    expect(buildBlockChangeSet(baseline, current)).toEqual([
+      { op: "update", docxIndex: 0, block: block("一改", 0) },
+      { op: "insert", afterDocxIndex: 0, block: block("新增") },
+      { op: "delete", docxIndex: 1 },
+    ]);
+  });
+
+  it("未改动时变更集为空", () => {
+    const blocks = [block("一", 0), block("二", 1)];
+    expect(buildBlockChangeSet(blocks, blocks)).toEqual([]);
   });
 });

@@ -16,6 +16,17 @@ export interface StructuredSnapshot {
   capturedAt: number;
 }
 
+/** S10-4 开关：默认关闭；置 1 才用结构化变更集保存，异常回退 HTML。 */
+export const STRUCTURED_SAVE_KEY = "binder.bdocxStructuredSave";
+
+export function isStructuredSaveEnabled(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(STRUCTURED_SAVE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 const snapshots = new Map<string, StructuredSnapshot>();
 
 /** FNV-1a 32 位，稳定且够用于"同一份块模型"判定。 */
