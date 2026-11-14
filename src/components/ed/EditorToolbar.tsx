@@ -14,7 +14,9 @@ import {
   type PaperOrientation,
 } from "../../store/edViewPrefsStore";
 import type { PageSetupMeta } from "../../services/docService";
-import type { EditFormat, TabState } from "../../store/edStore";
+import { edStore, type EditFormat, type TabState } from "../../store/edStore";
+import { FunctionPlotDialog } from "./FunctionPlotDialog";
+import { writeEditMedia } from "../../services/docService";
 import { triggerActiveSave } from "../../services/edLocate";
 import { TbBtn } from "./edToolbarParts";
 import { listLocalFonts } from "../../services/fontService";
@@ -373,6 +375,7 @@ export function EditorToolbar({
   const [showWorkspaceImagePicker, setShowWorkspaceImagePicker] = useState(false);
   const [linkDraft, setLinkDraft] = useState<{ open: boolean; value: string; error?: string }>({ open: false, value: "" });
   const [imageUrlDraft, setImageUrlDraft] = useState<{ open: boolean; value: string; error?: string }>({ open: false, value: "" });
+  const [showFunctionPlot, setShowFunctionPlot] = useState(false);
   const localImageInputRef = useRef<HTMLInputElement>(null);
   // 本地字体库（ED-FONT-LOCAL-LIBRARY-01）：懒加载 + 可用性过滤；失败回退常用子集，不阻塞编辑。
   const [localFamilies, setLocalFamilies] = useState<string[] | null>(null);
@@ -925,6 +928,18 @@ export function EditorToolbar({
     }
     chain().setImage({ src: trimmed }).run();
     setImageUrlDraft({ open: false, value: "" });
+  };
+  const insertFunctionPlot = async (svg: string) => {
+    const snapshot = edStore.getSnapshot();
+    if (!snapshot.openPath) throw new Error("没有打开的文档");
+    const bytes = new TextEncoder().encode(svg);
+    const { src } = await writeEditMedia(
+      snapshot.openPath,
+      `function-plot-${Date.now()}.svg`,
+      bytes,
+      snapshot.baseline,
+    );
+    chain().setImage({ src }).run();
   };
   const saveCurrent = async () => {
     if (saveState === "saving") return;
@@ -1519,6 +1534,18 @@ export function EditorToolbar({
                           onClick={openLinkPopover}
                         />
                         <RibbonMenu icon="image" title="插入图片" label="图片" big>
+                          <TbBtn
+                            title="插入函数图像（生成 SVG 图片）"
+                            active={showFunctionPlot}
+                            onClick={() => setShowFunctionPlot(true)}
+                          >
+                            函数图像
+                          </TbBtn>
+                          <FunctionPlotDialog
+                            open={showFunctionPlot}
+                            onClose={() => setShowFunctionPlot(false)}
+                            onInsert={insertFunctionPlot}
+                          />
                           {localImageDropOnly ? (
                             <TbBtn title="请将本地 PNG/JPEG 图片拖入文档" disabled onClick={() => undefined}>
                               请将本地 PNG/JPEG 图片拖入文档

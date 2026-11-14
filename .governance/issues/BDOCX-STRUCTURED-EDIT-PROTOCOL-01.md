@@ -1566,3 +1566,18 @@ changed_files:
 validation: cargo check passed；npx tsc 无错误；governance:audit passed。
 
 未做: 插入对话框（表达式/范围/预览）与工具栏入口。
+
+## ED-X-R-06 #11-3 · 插入对话框（函数图像）
+
+changed_files:
+  - src/components/ed/FunctionPlotDialog.tsx # 表达式/范围输入 + 实时 SVG 预览 + 插入
+  - src/components/ed/EditorToolbar.tsx # 「插入 → 图片」菜单新增「函数图像」入口；插入时写媒体并 setImage
+  - src/components/ed/EditorControls.test.tsx # 用例：预览渲染、非法表达式报错
+
+流程: 表达式 → buildFunctionPlotSvg → 预览 → writeEditMedia(生成 .svg) → setImage({ src })
+
+validation: npm test 768 passed；governance:audit passed。
+
+未验证（需应用内人工验收）:
+  - 对话框在真实工具栏中的定位与关闭行为；
+  - 插入后的显示、保存（走图片写回）与重开一致性。

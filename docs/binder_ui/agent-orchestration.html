@@ -28,6 +28,7 @@
       --rust-bg:        rgba(194, 74, 42, 0.10);
 
       --forest:         #2E6F4A;
+      --forest-2:       #1F5235;
       --forest-bg:      rgba(46, 111, 74, 0.10);
 
       --gold:           #B58A2E;
@@ -224,6 +225,7 @@
     .badge {
       font-family: var(--font-mono);
       font-size: 11px;
+      font-weight: 600;
       padding: 2px 6px;
       border-radius: 3px;
       color: #fff;
@@ -455,17 +457,33 @@
     }
     .diff-summary-preview {
       margin-top: 2px;
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
       font-family: var(--font-mono);
       font-size: 10.5px;
       line-height: 1.5;
+      min-width: 0;
+    }
+    .diff-summary-before,
+    .diff-summary-after {
+      min-width: 0;
+      max-width: 46%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .diff-summary-before { color: var(--rust-2); text-decoration: line-through; opacity: 0.82; }
+    .diff-summary-arrow { color: var(--ink-5); flex-shrink: 0; }
+    .diff-summary-after { color: var(--forest-2); }
+    .diff-summary-meta {
+      margin-top: 2px;
+      font-size: 10px;
+      color: var(--ink-4);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .diff-summary-before { color: var(--rust-2); text-decoration: line-through; opacity: 0.82; }
-    .diff-summary-arrow { color: var(--ink-5); }
-    .diff-summary-after { color: var(--forest-2); }
-    .diff-summary-meta { margin-top: 2px; font-size: 10px; color: var(--ink-4); }
     .diff-accept-btn {
       font-size: 11px;
       padding: 3px 8px;
@@ -555,7 +573,6 @@
     .swatch-run  { background: var(--gold); }
     .swatch-need { background: var(--rust); }
     .swatch-done { background: var(--forest); }
-    .swatch-fail { background: var(--rust); }
     .swatch-end  { background: var(--ink-4); }
     .swatch-info { background: transparent; border: 1px solid var(--rule-strong); }
     .legend-note {
@@ -685,7 +702,7 @@
       flex: 1 1 auto;
       min-width: 0;
       text-align: right;
-      font-size: 9.5px;
+      font-size: 10px;
       color: var(--ink-4);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -780,8 +797,7 @@
     .compare-table th {
       font-family: var(--font-mono);
       font-size: 10px;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
+      letter-spacing: 0.04em;
       color: var(--ink-4);
       font-weight: 500;
       white-space: nowrap;
@@ -862,7 +878,7 @@
           <div class="legend">
             <div class="legend-row"><span class="swatch swatch-run"></span><b>进行中</b><span>自动继续、工具执行、预览应用</span></div>
             <div class="legend-row"><span class="swatch swatch-need"></span><b>需要你</b><span>等待裁决；失败与中断同色，靠文案和图标区分</span></div>
-            <div class="legend-row"><span class="swatch swatch-done"></span><b>已完成</b><span>步骤完成、Diff 已接受、已保存</span></div>
+            <div class="legend-row"><span class="swatch swatch-done"></span><b>已完成</b><span>步骤完成、Diff 已接受并保存；已接受待保存仍是进行中</span></div>
             <div class="legend-row"><span class="swatch swatch-end"></span><b>已结束</b><span>拒绝、用户停止、过期</span></div>
             <div class="legend-row"><span class="swatch swatch-info"></span><b>修订 / 信息</b><span>路线修订是结构性信息，不是异常</span></div>
           </div>
@@ -1028,6 +1044,8 @@
         location: '03_architecture.md · §3.1 核心流程',
         before: '客户端通过异步回调队列接收事件，并在回调中执行业务处理。',
         after: '客户端通过事件投影游标接收事件，游标只前进不后退，业务处理按幂等键去重。',
+        beforeShort: '异步回调队列',
+        afterShort: '事件投影游标',
         detailBefore: '### 3.1 核心流程\n\n客户端通过异步回调队列接收事件，\n在回调中执行业务处理。\n\n失败时由回调重试。',
         detailAfter: '### 3.1 核心流程\n\n客户端通过事件投影游标接收事件，\n游标只前进不后退，业务处理按幂等键去重。\n\n失败时由游标重放，不重复已处理事件。',
         ops: ['替换 2 个段落', '调整 1 处交叉引用']
@@ -1039,6 +1057,8 @@
         location: '03_architecture.md · §3.1 术语',
         before: '回调队列（callback queue）',
         after: '事件投影游标（event projection cursor）',
+        beforeShort: '回调队列',
+        afterShort: '事件投影游标',
         detailBefore: '术语：回调队列（callback queue）\n首次出现：§3.1',
         detailAfter: '术语：事件投影游标（event projection cursor）\n首次出现：§3.1',
         ops: ['替换术语出现 3 处']
@@ -1423,7 +1443,7 @@
         <div class="diff-inline ${cls}" data-diff-id="${id}">
           <div style="min-width:0; flex:1;">
             <div class="diff-summary-title">${d.title} ${batch}</div>
-            <div class="diff-summary-preview"><span class="diff-summary-before">${short(d.before, 24)}</span><span class="diff-summary-arrow"> → </span><span class="diff-summary-after">${short(d.after, 24)}</span></div>
+            <div class="diff-summary-preview"><span class="diff-summary-before">${d.beforeShort || short(d.before, 24)}</span><span class="diff-summary-arrow"> → </span><span class="diff-summary-after">${d.afterShort || short(d.after, 24)}</span></div>
             <div class="diff-summary-meta">独立生命周期 · ${d.location}${dec === 'accepted' ? ' · 已接受' : dec === 'rejected' ? ' · 已拒绝' : ''}</div>
           </div>
           ${action}
@@ -1627,8 +1647,9 @@
         render();
       }));
       stream.querySelectorAll('[data-diff-action]').forEach((b) => b.addEventListener('click', () => {
-        state.diffDecisions[b.dataset.diffId] = b.dataset.diffAction;
-        pushLog(`DiffCard ${b.dataset.diffId} → ${b.dataset.diffAction}`);
+        const next = b.dataset.diffAction === 'accept' ? 'accepted' : 'rejected';
+        state.diffDecisions[b.dataset.diffId] = next;
+        pushLog(`DiffCard ${b.dataset.diffId} → ${next}`);
         render();
       }));
       stream.querySelectorAll('[data-diff-expand]').forEach((b) => b.addEventListener('click', () => {

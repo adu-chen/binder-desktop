@@ -1029,3 +1029,18 @@ describe("TableMoveControls", () => {
   });
 });
 }
+
+describe("函数图像插入对话框（#11）", () => {
+  it("输入表达式生成预览，非法表达式给出错误", async () => {
+    const { render, screen, fireEvent } = await import("@testing-library/react");
+    const { FunctionPlotDialog } = await import("./FunctionPlotDialog");
+    const { container } = render(
+      <FunctionPlotDialog open onClose={() => undefined} onInsert={() => undefined} />,
+    );
+    expect(container.querySelector("img")).toBeTruthy();
+    const input = container.querySelector("textarea")!;
+    fireEvent.change(input, { target: { value: "x;" } });
+    expect(container.textContent).toContain("非法字符");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+});
