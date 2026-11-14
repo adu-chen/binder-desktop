@@ -21,7 +21,11 @@ export function annotateLayoutSections(
   if (!sections?.length) return 0;
   const pending: Array<{ pos: number; attrs: Record<string, unknown> }> = [];
   editor.state.doc.descendants((node, pos) => {
-    const index = Number(node.attrs.docxIndex);
+    // 只有真实带来源锚点的节点才补：合成节点（列表容器、表格外层）docxIndex 为 null，
+    // 而 Number(null) === 0 会把它们错当成第 0 块，导致分页多出分节边界。
+    const anchor = node.attrs.docxIndex;
+    if (anchor === null || anchor === undefined || anchor === "") return;
+    const index = Number(anchor);
     if (!Number.isInteger(index) || node.attrs.layoutSection) return;
     const section = sections.find(
       (item) => index >= item.startIndex && index <= (item.endIndex ?? Number.MAX_SAFE_INTEGER),

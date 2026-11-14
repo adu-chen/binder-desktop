@@ -126,6 +126,18 @@ describe("分节归属补全", () => {
     editor.destroy();
   });
 
+  it("合成节点（docxIndex 为 null 的列表容器）不被误补", () => {
+    const editor = makeEditor(
+      '<ul><li data-docx-index="0"><p data-docx-index="0">条目</p></li></ul>',
+    );
+    annotateLayoutSections(editor, [{ id: "section-0", startIndex: 0, endIndex: null }]);
+    const list = (editor.getJSON().content?.[0] ?? {}) as Record<string, unknown>;
+    expect((list.attrs as Record<string, unknown> | undefined)?.layoutSection ?? null).toBeNull();
+    const item = ((list.content as Array<Record<string, unknown>> | undefined) ?? [])[0];
+    expect((item?.attrs as Record<string, unknown> | undefined)?.layoutSection).toBe("section-0");
+    editor.destroy();
+  });
+
   it("已有分节或没有元数据时不改文档", () => {
     const editor = makeEditor('<p data-docx-index="0">段落</p>');
     const before = editor.getJSON();
