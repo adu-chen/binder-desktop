@@ -1673,10 +1673,14 @@ export function Editor() {
       let loadedFromProjection = false;
       if (projection && isProjectionLoadEnabled()) {
         try {
+          markTiming("load:parse:begin");
           const json = projectionToDocJSON(projection, {
             resolveMediaSrc: (mediaRef) => projectDocumentMediaDisplaySrc(openPath, mediaRef),
           });
+          markTiming("load:parse:end");
+          markTiming("load:set:begin");
           editor.chain().setMeta("allowProtectedMutation", true).setContent(json, { emitUpdate: false }).run();
+          markTiming("load:set:end");
           loadedFromProjection = true;
           recordProjectionLoad(true, undefined, {
             blocks: projection.blocks.length,
@@ -1687,14 +1691,21 @@ export function Editor() {
         }
       }
       if (!loadedFromProjection) {
-        editor.chain().setMeta("allowProtectedMutation", true).setContent(generateJSON(loadedContent, buildEditorExtensions()), { emitUpdate: false }).run();
+        markTiming("load:parse:begin");
+        const parsed = generateJSON(loadedContent, buildEditorExtensions());
+        markTiming("load:parse:end");
+        markTiming("load:set:begin");
+        editor.chain().setMeta("allowProtectedMutation", true).setContent(parsed, { emitUpdate: false }).run();
+        markTiming("load:set:end");
       }
       // 恢复会话的 HTML 可能没有分节标注：按版面元数据补齐，避免分页把整篇当成一节。
       if (editFormat === "html" && openPath) {
+        markTiming("load:annotate:begin");
         annotateLayoutSections(
           editor,
           edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sections ?? undefined,
         );
+        markTiming("load:annotate:end");
       }
       try {
         const scope = globalThis as unknown as Record<string, unknown>;
