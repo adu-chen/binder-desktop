@@ -1529,9 +1529,9 @@ changed_files:
   - `selectNearestObject` 命令供后续浮动条/右键菜单调用；
   - 删除/复制/上移下移不在本片实现，逐步接入对象能力注册表。
 
-未完成（记录）:
-  - 命令与快捷键的自动化断言在 jsdom 下不稳定（`editor.commands.selectNearestObject()` 返回 false，
-    而同样的定位函数在测试中可直接命中表格）。当前只对定位逻辑做自动化覆盖，
-    命令与 Esc 行为需在应用内手动验证；下一片排查 jsdom 下的命令上下文差异。
+根因（已查明）:
+  - jsdom 把 `NodeSelection` 派发后重置回 `TextSelection`（DOM 选区能力限制），
+    所以断言"派发后的 editor.state.selection"必然失败；命令本身是正确的。
+  - 用例改为断言**派发的事务**（`view.dispatch` 的 spy）：事务 selection 为 NodeSelection 且指向表格。
 
 validation: npm test 764 passed；governance:audit passed。

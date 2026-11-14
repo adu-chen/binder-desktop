@@ -932,3 +932,23 @@ describe("统一对象选中模型（#6b）", () => {
     editor.destroy();
   });
 });
+
+describe("统一对象选中模型 · 命令（#6b）", () => {
+  it("selectNearestObject 派发的事务携带整对象选区", () => {
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<table><tbody><tr><td><p>格</p></td></tr></tbody></table>",
+    });
+    let tablePos = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "table") tablePos = pos;
+    });
+    editor.commands.setTextSelection(tablePos + 3);
+    const dispatch = vi.spyOn(editor.view, "dispatch");
+    expect(editor.commands.selectNearestObject()).toBe(true);
+    const tr = dispatch.mock.calls[0]?.[0];
+    expect(tr?.selection instanceof NodeSelection).toBe(true);
+    expect((tr?.selection as NodeSelection).node.type.name).toBe("table");
+    editor.destroy();
+  });
+});
