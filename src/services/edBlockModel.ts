@@ -1,0 +1,217 @@
+/**
+ * S10-3（结构化载荷）：把编辑器文档回算为投影同形的块模型。
+ *
+ * 与 `edProjection`（块模型 → 编辑器）互逆；用于只提交变更块，写回不经过 HTML。
+ * 当前覆盖段落/标题/引用/提示框/列表项与全部行内 run；表格、封面、目录、受保护对象
+ * 尚未覆盖，遇到时抛 `UnsupportedEditorBlockError`，由调用方回退整篇 HTML 保存。
+ */
+import type { Node as PMNode } from "@tiptap/pm/model";
+import type { DocProjectionBlock, DocProjectionRun } from "./docService";
+
+export class UnsupportedEditorBlockError extends Error {
+  constructor(readonly blockType: string) {
+    super(`结构化保存暂不支持该块类型：${blockType}`);
+    this.name = "UnsupportedEditorBlockError";
+  }
+}
+
+const LIST_TYPES = new Set(["bulletList", "orderedList"]);
+
+/** 投影风格字段 ←→ 编辑器属性名的对应关系（与 edProjection.blockAttrs 互逆）。 */
+const STRING_STYLE_KEYS = [
+  "lineHeight",
+  "marginTop",
+  "marginBottom",
+  "marginLeft",
+  "marginRight",
+  "textIndent",
+  "backgroundColor",
+  "borderBottom",
+  "styleColor",
+  "styleFontSize",
+  "styleFontFamily",
+] as const;
+
+function styleOf(node: PMNode): Record<string, string | boolean | unknown[]> {
+  const attrs = node.attrs as Record<string, unknown>;
+  const style: Record<string, string | boolean | unknown[]> = {};
+  if (typeof attrs.textAlign === "string" && attrs.textAlign) style.textAlign = attrs.textAlign;
+  if (typeof attrs.docxStyleId === "string" && attrs.docxStyleId) style.docxStyleId = attrs.docxStyleId;
+  if (typeof attrs.docxStyleRole === "string" && attrs.docxStyleRole) style.docxStyleRole = attrs.docxStyleRole;
+  for (const key of STRING_STYLE_KEYS) {
+    const value = attrs[key];
+    if (typeof value === "string" && value) style[key] = value;
+  }
+  for (const key of ["keepNext", "keepLines", "widowControl"] as const) {
+    if (typeof attrs[key] === "boolean") style[key] = attrs[key];
+  }
+  if (attrs.pageBreakBefore === "before") style.pageBreakBefore = true;
+  if (Array.isArray(attrs.tocBookmarks) && attrs.tocBookmarks.length) {
+    style.tocBookmarks = attrs.tocBookmarks;
+  }
+  return style;
+}
+
+function marksOf(node: PMNode): DocProjectionRun["marks"] | undefined {
+  const marks: Record<string, string | boolean> = {};
+  for (const mark of node.marks) {
+    switch (mark.type.name) {
+      case "bold": marks.bold = true; break;
+      case "italic": marks.italic = true; break;
+      case "underline": marks.underline = true; break;
+      case "strike": marks.strike = true; break;
+      case "code": marks.code = true; break;
+      case "highlight": {
+        const color = String(mark.attrs.color ?? "").trim();
+        if (color) marks.highlight = color.toUpperCase();
+        break;
+      }
+      case "textStyle": {
+        const color = String(mark.attrs.color ?? "").trim();
+        const fontSize = String(mark.attrs.fontSize ?? "").trim();
+        const fontFamily = String(mark.attrs.fontFamily ?? "").trim();
+        if (color) marks.color = color.toUpperCase();
+        if (fontSize) marks.fontSize = fontSize;
+        if (fontFamily) marks.fontFamily = fontFamily;
+        break;
+      }
+      case "link": {
+        const href = String(mark.attrs.href ?? "").trim();
+        if (href) marks.link = href;
+        break;
+      }
+      default: break;
+    }
+  }
+  return Object.keys(marks).length ? marks : undefined;
+}
+
+function runsOf(node: PMNode): DocProjectionRun[] {
+  const runs: DocProjectionRun[] = [];
+  node.forEach((child) => {
+    if (child.isText) {
+      const text = child.text ?? "";
+      if (!text) return;
+      const marks = marksOf(child);
+      runs.push({ kind: "text", text, ...(marks ? { marks } : {}) });
+      return;
+    }
+    switch (child.type.name) {
+      case "hardBreak": {
+        runs.push({ kind: "pageBreak" } as DocProjectionRun);
+        break;
+      }
+      case "mathInline":
+      case "mathBlock": {
+        runs.push({ kind: "math", latex: String(child.attrs.latex ?? ""), display: child.type.name === "mathBlock" } as DocProjectionRun);
+        break;
+      }
+      case "image": {
+        const src = String(child.attrs.binderMediaSrc ?? child.attrs.src ?? "");
+        runs.push({
+          kind: "image",
+          ...(src ? { src } : {}),
+          ...(typeof child.attrs.alt === "string" && child.attrs.alt ? { alt: child.attrs.alt } : {}),
+          ...(child.attrs.width ? { width: String(child.attrs.width) } : {}),
+          ...(child.attrs.height ? { height: String(child.attrs.height) } : {}),
+        } as DocProjectionRun);
+        break;
+      }
+      default:
+        throw new UnsupportedEditorBlockError(child.type.name);
+    }
+  });
+  return runs;
+}
+
+function textBlockToProjection(node: PMNode, kind: DocProjectionBlock["kind"]): DocProjectionBlock {
+  const attrs = node.attrs as Record<string, unknown>;
+  const block: DocProjectionBlock = {
+    kind,
+    protected: false,
+    ...(attrs.docxIndex ? { docxIndex: Number(attrs.docxIndex) } : {}),
+    ...(attrs.layoutSection ? { layoutSection: String(attrs.layoutSection) } : {}),
+    ...(attrs.layoutSectionEnd ? { layoutSectionEnd: true } : {}),
+    // tocBookmarks 在契约里是数组，但 style 的声明是 string|boolean（沿用既有类型）。
+    style: styleOf(node) as Record<string, string | boolean>,
+    runs: runsOf(node),
+  };
+  if (kind === "heading") block.headingLevel = Number(attrs.level ?? 1);
+  if (kind === "callout") {
+    const borderColor = String(attrs.borderColor ?? "");
+    const bgColor = String(attrs.bgColor ?? "");
+    block.callout = {
+      ...(borderColor ? { borderColor } : {}),
+      ...(bgColor ? { bgColor } : {}),
+    };
+  }
+  return block;
+}
+
+/** 列表项：容器透明，按嵌套深度给出 level。 */
+function collectListItems(
+  list: PMNode,
+  level: number,
+  out: DocProjectionBlock[],
+): void {
+  const kind = list.type.name === "orderedList" ? "ordered" : "bullet";
+  const attrs = list.attrs as Record<string, unknown>;
+  list.forEach((item) => {
+    if (item.type.name !== "listItem") throw new UnsupportedEditorBlockError(item.type.name);
+    let block: DocProjectionBlock | null = null;
+    item.forEach((child) => {
+      if (LIST_TYPES.has(child.type.name)) {
+        collectListItems(child, level + 1, out);
+        return;
+      }
+      if (child.type.name === "paragraph") {
+        if (!block) {
+          block = textBlockToProjection(child, "listItem");
+          block.list = {
+            kind,
+            level,
+            ...(typeof attrs.type === "string" && attrs.type ? { type: attrs.type } : {}),
+            ...(typeof attrs.start === "number" ? { start: attrs.start } : {}),
+          };
+          out.push(block);
+        }
+        return;
+      }
+      throw new UnsupportedEditorBlockError(child.type.name);
+    });
+  });
+}
+
+/** 编辑器文档 → 投影块序列。遇到未覆盖的块类型抛错，由调用方回退。 */
+export function editorDocToBlocks(doc: PMNode): DocProjectionBlock[] {
+  const blocks: DocProjectionBlock[] = [];
+  doc.forEach((node) => {
+    const name = node.type.name;
+    if (LIST_TYPES.has(name)) {
+      collectListItems(node, 0, blocks);
+      return;
+    }
+    switch (name) {
+      case "paragraph":
+        blocks.push(textBlockToProjection(node, node.attrs.borderColor || node.attrs.bgColor ? "callout" : "paragraph"));
+        return;
+      case "heading":
+        blocks.push(textBlockToProjection(node, "heading"));
+        return;
+      case "blockquote": {
+        let inner: PMNode | null = null;
+        node.forEach((child) => {
+          if (!inner) inner = child;
+        });
+        if (!inner) throw new UnsupportedEditorBlockError("blockquote(empty)");
+        const block = textBlockToProjection(inner, "blockquote");
+        block.style = styleOf(inner) as Record<string, string | boolean>;
+        blocks.push(block);
+        return;
+      }
+      default:
+        throw new UnsupportedEditorBlockError(name);
+    }
+  });
+  return blocks;
+}

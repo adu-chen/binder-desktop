@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
 import { buildEditorExtensions } from "../components/ed/extensions";
 import { annotateLayoutSections } from "./edLayoutSections";
+import { editorDocToBlocks, UnsupportedEditorBlockError } from "./edBlockModel";
 import {
   captureEditorBaseline,
   normalizeEditorBlocks,
@@ -260,6 +261,44 @@ describe("块级变更集（S10-2）", () => {
     const report = reportBlockChanges("t.docx", editor.state.doc);
     expect(report.changes.some((change) => change.op === "delete")).toBe(true);
     expect(report.changes.some((change) => change.op === "insert")).toBe(true);
+    editor.destroy();
+  });
+});
+
+describe("编辑器文档回算块模型（S10-3 载荷）", () => {
+  const projection = {
+    schemaVersion: 1,
+    blockCount: 6,
+    blocks: [
+      { kind: "paragraph", protected: false, style: { marginTop: "12pt" },
+        runs: [{ kind: "text", text: "第一段", marks: { bold: true } }, { kind: "text", text: "普通" }] },
+      { kind: "heading", protected: false, headingLevel: 2, style: { textAlign: "center" },
+        runs: [{ kind: "text", text: "标题" }] },
+      { kind: "listItem", protected: false, style: {}, list: { kind: "bullet", level: 0 },
+        runs: [{ kind: "text", text: "条目一" }] },
+      { kind: "listItem", protected: false, style: {}, list: { kind: "bullet", level: 1 },
+        runs: [{ kind: "text", text: "子条目" }] },
+      { kind: "blockquote", protected: false, style: { marginLeft: "18pt" },
+        runs: [{ kind: "text", text: "引用" }] },
+      { kind: "paragraph", protected: false, style: {},
+        runs: [{ kind: "text", text: "前" }, { kind: "pageBreak" }, { kind: "text", text: "后" }] },
+    ],
+  } as unknown as DocProjection;
+
+  it("装载后再回算得到同一份块模型", () => {
+    const editor = new Editor({ extensions: buildEditorExtensions() });
+    editor.commands.setContent(projectionToDocJSON(projection) as never, { emitUpdate: false });
+    expect(editorDocToBlocks(editor.state.doc)).toEqual(projection.blocks);
+    editor.destroy();
+  });
+
+  it("未覆盖的块类型显式抛错（由调用方回退 HTML）", () => {
+    const editor = new Editor({ extensions: buildEditorExtensions() });
+    editor.commands.setContent(
+      "<table><tbody><tr><td><p>单元格</p></td></tr></tbody></table>",
+      { emitUpdate: false },
+    );
+    expect(() => editorDocToBlocks(editor.state.doc)).toThrow(UnsupportedEditorBlockError);
     editor.destroy();
   });
 });

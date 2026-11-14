@@ -1094,3 +1094,28 @@ validation:
 
 未做（后续切片）:
   - 变更集应用到 Rust（S10-3）、保存切换（S10-4）、保存影子对照（S10-5）。
+
+## S10-3a · 编辑器文档 → 块模型（结构化载荷前置）
+
+人类裁决：变更块采用**结构化模型**（不经过 HTML），见 S10-3 选定 B。
+
+changed_files:
+  - src/services/edBlockModel.ts # 新增：编辑器文档回算投影同形块模型（未覆盖类型显式抛错）
+  - src/services/edProjection.test.ts # 2 例：装载→回算同一份块模型；表格显式抛错
+
+覆盖范围（本切片）:
+  - 块：paragraph / heading / blockquote / callout / listItem（含嵌套层级）
+  - 行内：text（bold/italic/underline/strike/code/highlight/color/fontSize/fontFamily/link）、
+    hardBreak→pageBreak、math、image（src 取 binderMediaSrc）
+  - 样式：textAlign、docxStyleId/Role、行高、四向间距、首行缩进、底色、下边框、
+    keepNext/keepLines/widowControl、pageBreakBefore、tocBookmarks
+
+未覆盖（抛 UnsupportedEditorBlockError，调用方回退 HTML）:
+  - table / coverPage / tocBlock / protectedDocxObject
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（29 files / 752 tests）
+  - npm run governance:audit # passed
+
+后续: S10-3b（Rust 按变更集写回 + byte 级对照）、补齐表格/封面/目录/受保护对象的回算。
