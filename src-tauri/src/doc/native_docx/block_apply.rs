@@ -133,12 +133,37 @@ fn render_block(
     state: &mut PackageBuilderState,
     media_dir: Option<&Path>,
 ) -> Result<String, IpcError> {
+    if block.get("kind").and_then(Value::as_str) == Some("coverPage") {
+        return render_cover(block, original_xml);
+    }
     if block.get("kind").and_then(Value::as_str) == Some("table") {
         let table = block_to_table(block)?;
         return generate_table_ooxml(&table, original_xml, state, media_dir);
     }
     let paragraph = block_to_paragraph(block)?;
     generate_paragraph_ooxml(&paragraph, original_xml, state, media_dir)
+}
+
+/// 封面：导入封面按行打文本补丁（与 HTML 保存同一策略）；Binder 生成封面需整块重生成，暂回退。
+fn render_cover(block: &Value, original_xml: Option<&str>) -> Result<String, IpcError> {
+    let cover = block
+        .get("cover")
+        .ok_or_else(|| convert_fail("DOC_BLOCK_COVER_PAYLOAD_MISSING"))?;
+    if cover.get("owned").and_then(Value::as_bool).unwrap_or(false) {
+        return Err(convert_fail("DOC_BLOCK_COVER_OWNED_UNSUPPORTED"));
+    }
+    let raw = original_xml.ok_or_else(|| convert_fail("DOC_BLOCK_COVER_ORIGINAL_MISSING"))?;
+    let texts: Vec<String> = cover
+        .get("lines")
+        .and_then(Value::as_array)
+        .map(|lines| {
+            lines
+                .iter()
+                .map(|line| line.get("text").and_then(Value::as_str).unwrap_or("").to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    super::sdt::patch_cover_page_sdt(raw, &texts)
 }
 
 fn block_to_table(block: &Value) -> Result<NormalizedTable, IpcError> {

@@ -1280,3 +1280,22 @@ validation:
   - 表格块的**内容编辑**（单元格段落）现在走结构化写回，与 HTML 保存 byte 级一致；
   - 表格结构变更（增删行列）暂未覆盖，仍由原生显式拒绝并回退 HTML；
   - 封面/目录/受保护对象仍是回退路径（下一片处理）。
+
+## S10-6b · 封面写回（导入封面按行补丁）
+
+changed_files:
+  - src/services/edBlockModel.ts # coverToProjection：封面行模型（字段/标签/样式/文本）→ 块载荷
+  - src-tauri/src/doc/native_docx/block_apply.rs # coverPage 分支：导入封面 patch_cover_page_sdt；
+                                                 # Binder 生成封面显式拒绝（DOC_BLOCK_COVER_OWNED_UNSUPPORTED）→ 回退
+  - src/services/edProjection.test.ts # 用例更新：封面为真实载荷（不再是不透明块）
+
+行为口径:
+  - 导入封面（owned=false）：行文本改动按行打补丁，与 HTML 保存同一策略；
+  - Binder 生成封面（owned=true）：需要整块重生成（含段落样式重建），当前显式拒绝并回退 HTML；
+  - 封面未改动时签名一致，不进入变更集，不影响其它块的编辑。
+
+validation: cargo test --lib doc:: 70 passed；npm test 755 passed；governance:audit passed。
+
+未做:
+  - Binder 生成封面（owned）的整块重生成写回；
+  - 目录（toc）写回；表格结构变更；受保护对象（设计上只读）。

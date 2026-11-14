@@ -183,6 +183,43 @@ function tableToProjection(node: PMNode): DocProjectionBlock {
   };
 }
 
+/** 封面：行模型（字段、标签、样式、文本）→ 块载荷；未改动时签名一致，不进入变更集。 */
+function coverToProjection(node: PMNode): DocProjectionBlock {
+  const attrs = node.attrs as Record<string, unknown>;
+  const lines: Array<Record<string, unknown>> = [];
+  const fields: Record<string, string> = { title: "", subtitle: "", author: "", date: "" };
+  node.forEach((line) => {
+    const lineAttrs = line.attrs as Record<string, unknown>;
+    const field = typeof lineAttrs.field === "string" ? lineAttrs.field : null;
+    const presentation = (lineAttrs.presentation ?? ["p", {}]) as [string, { style?: string }];
+    const text = line.textContent;
+    if (field && field in fields) fields[field] = text;
+    lines.push({
+      ...(field ? { field } : {}),
+      editable: Boolean(lineAttrs.editable),
+      tag: presentation[0] ?? "p",
+      style: presentation[1]?.style ?? "",
+      text,
+      ...(typeof lineAttrs.editable === "boolean" && lineAttrs.editable ? { runs: runsOf(line) } : {}),
+    });
+  });
+  return {
+    kind: "coverPage",
+    protected: Boolean(attrs.owned) === false,
+    ...(attrs.docxIndex ? { docxIndex: Number(attrs.docxIndex) } : {}),
+    style: {},
+    cover: {
+      title: fields.title,
+      subtitle: fields.subtitle,
+      author: fields.author,
+      date: fields.date,
+      pageBreak: attrs.breakAfter !== false,
+      owned: Boolean(attrs.owned),
+      lines: lines as never,
+    },
+  };
+}
+
 function textBlockToProjection(node: PMNode, kind: DocProjectionBlock["kind"]): DocProjectionBlock {
   const attrs = node.attrs as Record<string, unknown>;
   const block: DocProjectionBlock = {
@@ -259,6 +296,9 @@ export function editorDocToBlocks(doc: PMNode): DocProjectionBlock[] {
         return;
       case "table":
         blocks.push(tableToProjection(node));
+        return;
+      case "coverPage":
+        blocks.push(coverToProjection(node));
         return;
       case "blockquote": {
         let inner: PMNode | null = null;

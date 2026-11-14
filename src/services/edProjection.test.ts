@@ -308,10 +308,11 @@ describe("编辑器文档回算块模型（S10-3 载荷）", () => {
       type: "doc",
       content: [{ type: "coverPage", attrs: { breakAfter: true, owned: false }, content: [] }],
     } as never, { emitUpdate: false });
-    const opaque = editorDocToBlocks(cover.state.doc).find((block) => block.kind === "coverPage");
-    expect(opaque).toBeTruthy();
-    expect(opaque?.protected).toBe(true);
-    expect(String(opaque?.runs?.[0]?.text ?? "")).toContain("opaque:");
+    const mapped = editorDocToBlocks(cover.state.doc).find((block) => block.kind === "coverPage");
+    expect(mapped).toBeTruthy();
+    // 封面改为真实载荷：行模型 + 归属；Binder 生成封面在原生侧显式回退。
+    expect(mapped?.cover?.owned).toBe(false);
+    expect(Array.isArray(mapped?.cover?.lines)).toBe(true);
     cover.destroy();
   });
 });
