@@ -1041,3 +1041,30 @@ unresolved_items（S9）:
 投影装载跳过 `annotateLayoutSections`。等价测试比较前剔除 `blockId`（会话级身份，不入装载契约）。
 
 结论：切换后投影装载在长文档上比 HTML 装载快约 21%（222ms vs 281ms），短文档两者持平。
+
+## S10-1 · 会话结构化快照（并行保存）
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+
+changed_files:
+  - src/services/edStructuredSnapshot.ts # 新增：捕获/存取/序列化/指纹/诊断
+  - src/services/edService.ts # 打开 docx 时并行保存快照（无投影则清除）
+  - src/services/edProjection.test.ts # 3 个用例（round-trip / 非法载荷 / 指纹判定）
+  - scripts/test_governance.test.mjs # 测试计数 288→291
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（29 files / 747 tests）
+  - npm run governance:audit # passed
+
+行为口径:
+  - 只读留底：会话真值、保存链、渲染路径均未改动。
+  - 无投影（HTML 回退 / 非 docx）时不写入快照，并清除该路径旧快照。
+  - 指纹为块模型的 FNV-1a 32 位，用于 S10-2 判定"是否需要重算变更集"。
+  - 诊断：window.__bdocxSnapshot() 列出当前快照路径/块数/指纹。
+
+未做（后续切片）:
+  - 快照持久化到磁盘（当前仅进程内）；持久化随 S10-2 一起定格式。
+  - 从编辑器文档回算块模型（S10-2）。

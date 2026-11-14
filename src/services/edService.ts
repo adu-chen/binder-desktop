@@ -3,6 +3,7 @@ import { assertLayout, updateSectionSettings } from "../documentLayout/semantics
 import { invoke } from "@tauri-apps/api/core";
 import { readDoc, saveDoc } from "./wsService";
 import {
+  getDocProjection,
   isDocxEditable,
   openDocxForEdit,
   prepareDocxSnapshotHtml,
@@ -13,6 +14,11 @@ import {
 } from "./docService";
 import { isProjectionLoadEnabled, isProjectionShadowEnabled } from "./edProjectionShadow";
 import { mark as markTiming } from "./edTiming";
+import {
+  captureStructuredSnapshot,
+  clearStructuredSnapshot,
+  setStructuredSnapshot,
+} from "./edStructuredSnapshot";
 import { edStore, hashLogicalContent, type ContentFormat, type EditFormat, type OpenDocSnapshot } from "../store/edStore";
 import type { PersistedOpenDocTab } from "../store/tabsStore";
 import { deStore } from "../store/deStore";
@@ -407,6 +413,13 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
         projection: isProjectionLoadEnabled() || isProjectionShadowEnabled(),
       });
       markTiming("open:end");
+      // S10-1：并行保存结构化快照（只读留底，不改会话真值与保存路径）。
+      const projection = getDocProjection(relPath);
+      if (projection) {
+        setStructuredSnapshot(relPath, captureStructuredSnapshot(projection.blocks));
+      } else {
+        clearStructuredSnapshot(relPath);
+      }
       if (
         !applyOpenResult(
           relPath,

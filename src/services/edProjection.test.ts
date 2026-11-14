@@ -3,6 +3,15 @@ import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
 import { buildEditorExtensions } from "../components/ed/extensions";
 import { annotateLayoutSections } from "./edLayoutSections";
+import {
+  captureStructuredSnapshot,
+  clearStructuredSnapshot,
+  deserializeStructuredSnapshot,
+  getStructuredSnapshot,
+  serializeStructuredSnapshot,
+  setStructuredSnapshot,
+  structuredSnapshotMatches,
+} from "./edStructuredSnapshot";
 import { ProjectionUnsupportedBlockError, projectionToDocJSON } from "./edProjection";
 import fixture from "./__fixtures__/bdocx-projection-v1.json";
 import type { DocProjection } from "./docService";
@@ -160,5 +169,34 @@ describe("分节归属补全", () => {
     expect(annotateLayoutSections(editor, null)).toBe(0);
     expect(editor.getJSON()).toEqual(before);
     editor.destroy();
+  });
+});
+
+describe("结构化会话快照（S10-1）", () => {
+  const blocks = (fixture.projection as unknown as DocProjection).blocks;
+
+  it("捕获后可序列化并原样恢复", () => {
+    const snapshot = captureStructuredSnapshot(blocks);
+    expect(snapshot.blockCount).toBe(blocks.length);
+    expect(snapshot.hash).toMatch(/^[0-9a-f]{8}$/);
+    const restored = deserializeStructuredSnapshot(serializeStructuredSnapshot(snapshot));
+    expect(restored?.hash).toBe(snapshot.hash);
+    expect(restored?.blocks).toEqual(blocks);
+  });
+
+  it("非法载荷返回 null（调用方可回退，不抛错）", () => {
+    expect(deserializeStructuredSnapshot("not json")).toBeNull();
+    expect(deserializeStructuredSnapshot(JSON.stringify({ schemaVersion: 9 }))).toBeNull();
+    expect(deserializeStructuredSnapshot(null)).toBeNull();
+  });
+
+  it("按路径存取，指纹一致时判定为未变化", () => {
+    const snapshot = captureStructuredSnapshot(blocks);
+    setStructuredSnapshot("a.docx", snapshot);
+    expect(getStructuredSnapshot("a.docx")?.hash).toBe(snapshot.hash);
+    expect(structuredSnapshotMatches("a.docx", blocks)).toBe(true);
+    expect(structuredSnapshotMatches("a.docx", blocks.slice(1))).toBe(false);
+    clearStructuredSnapshot("a.docx");
+    expect(getStructuredSnapshot("a.docx")).toBeNull();
   });
 });
