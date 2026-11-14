@@ -32,6 +32,7 @@ export function timingSnapshot(): TimingSnapshot {
     ["load:content", "pagination:settled", "load.pagination"],
     ["load:begin", "pagination:settled", "load.total"],
     ["save:begin", "save:end", "save.total"],
+    ["shadow:begin", "shadow:end", "shadow.total"],
   ];
   for (const [from, to, label] of pairs) {
     const value = delta(from, to);

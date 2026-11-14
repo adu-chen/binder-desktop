@@ -1748,10 +1748,18 @@ export function Editor() {
         if (loadedFromProjection) {
           if (isProjectionShadowEnabled()) {
             const reference = generateJSON(loadedContent, buildEditorExtensions());
-            queueMicrotask(() => runLoadedSnapshotShadow(editor, openPath, reference));
+            queueMicrotask(() => {
+              markTiming("shadow:begin");
+              runLoadedSnapshotShadow(editor, openPath, reference);
+              markTiming("shadow:end");
+            });
           }
         } else {
-          queueMicrotask(() => runProjectionShadowCompare(editor, openPath));
+          queueMicrotask(() => {
+            markTiming("shadow:begin");
+            runProjectionShadowCompare(editor, openPath);
+            markTiming("shadow:end");
+          });
         }
       }
     } else {
