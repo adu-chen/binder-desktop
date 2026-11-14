@@ -98,12 +98,17 @@ function runsOf(node: PMNode): DocProjectionRun[] {
     }
     switch (child.type.name) {
       case "hardBreak": {
-        runs.push({ kind: "pageBreak" } as DocProjectionRun);
+        // 分页符与软换行都落在 hardBreak 上，靠 docxPageBreak 属性区分。
+        runs.push({ kind: child.attrs.docxPageBreak ? "pageBreak" : "lineBreak" } as DocProjectionRun);
         break;
       }
-      case "mathInline":
-      case "mathBlock": {
-        runs.push({ kind: "math", latex: String(child.attrs.latex ?? ""), display: child.type.name === "mathBlock" } as DocProjectionRun);
+      case "math": {
+        // 打开侧把 display 写成 "block"/"inline"，回算时还原成布尔。
+        runs.push({
+          kind: "math",
+          latex: String(child.attrs.latex ?? ""),
+          display: child.attrs.display === "block",
+        } as DocProjectionRun);
         break;
       }
       case "image": {

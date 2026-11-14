@@ -1230,3 +1230,13 @@ validation:
 validation:
   - npx tsc --noEmit / npm test # passed（29 files / 755 tests）
   - npm run governance:audit # passed
+
+## S10-4d · 行内节点补齐（公式 / 软换行）
+
+真实文档验收又发现两处回算缺口：
+  - 数学公式节点名是 `math`（不是 mathInline/mathBlock），回算时会抛 UnsupportedEditorBlockError
+    → 整篇回退。已改为读取 `attrs.latex` 与 `display === "block"`。
+  - `hardBreak` 被一律当作分页符：软换行会被写成 `w:br w:type="page"`（**会产生错误分页**）。
+    已按 `docxPageBreak` 属性区分 pageBreak / lineBreak。
+
+validation: npm test 755 passed；npm run governance:audit passed。
