@@ -162,7 +162,7 @@ pub(super) fn prepare_turn_prompt(
     let chunk_budget_messages = vec![serde_json::json!({
         "role": "system",
         "content": format!(
-            "[CHUNK BUDGET — DATA ONLY] 当前模型单次输出预算约 {} tokens。write_content 建议 6–8 个内容块、约 {} 个中文字符；24 块是硬上限，不是建议批次。参数 JSON、base 与控制封套同样占预算；长文按章节拆批，同一回合继续提交下一批，不要等待用户接受。",
+            "[CHUNK BUDGET — DATA ONLY] 单次输出预算约 {} tokens（建议每批 6–8 块、约 {} 字，24 块硬上限）。长文按章节拆批并在同一回合继续提交下一批，无需等待用户接受。",
             capacity.output_tokens, suggested_chars
         ),
     })];

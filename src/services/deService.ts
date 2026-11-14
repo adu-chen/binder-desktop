@@ -122,6 +122,64 @@ async function expireDiff(diffId: string, reason: ExpiredReason, errorCode: stri
   deStore.expireLocal(diffId, { expiredReason: reason, errorCode });
 }
 
+export function extractDiffTargetBlockIds(diff: DiffView): string[] {
+  const ids = new Set<string>();
+  if (diff.blockId?.trim()) ids.add(diff.blockId.trim());
+  if (diff.blockOpsPayload?.operations) {
+    for (const op of diff.blockOpsPayload.operations) {
+      if (op.blockId?.trim()) ids.add(op.blockId.trim());
+      const afterAttrs = op.afterNode && typeof op.afterNode === "object"
+        ? (op.afterNode as { attrs?: { blockId?: unknown } }).attrs
+        : undefined;
+      if (typeof afterAttrs?.blockId === "string" && afterAttrs.blockId.trim()) {
+        ids.add(afterAttrs.blockId.trim());
+      }
+    }
+  }
+  if (diff.styleOpsPayload) {
+    for (const op of diff.styleOpsPayload) {
+      if (op.blockId?.trim()) ids.add(op.blockId.trim());
+    }
+  }
+  if (diff.imageAffectedBlockIds) {
+    for (const id of diff.imageAffectedBlockIds) {
+      if (id?.trim()) ids.add(id.trim());
+    }
+  }
+  if (diff.tableOpsPayload?.tableId?.trim()) {
+    ids.add(diff.tableOpsPayload.tableId.trim());
+  }
+  return [...ids];
+}
+
+/**
+ * 块级重叠即时覆盖失效：当同文档上后序 DiffCard 命中与前序 pending DiffCard 重叠的 blockId
+ * （或任一方为 replace_document）并写入 LogicalState 时，前序重叠 pending DiffCard 立即进入 expired，
+ * 清理其旧绿底并锁定接受/拒绝按钮；互不重叠的独立块 pending DiffCard 保持并存。
+ */
+export async function expireOverlappingPendingDiffs(
+  relPath: string,
+  exceptDiffIds: string[],
+  targetBlockIds: string[],
+  isFullDocumentReplace = false,
+): Promise<void> {
+  if (!isFullDocumentReplace && targetBlockIds.length === 0) return;
+  const exceptSet = new Set(exceptDiffIds);
+  const targetSet = new Set(targetBlockIds);
+  const diffs = deStore.getSnapshot().diffs;
+  for (const d of diffs) {
+    if (exceptSet.has(d.diffId)) continue;
+    if (d.relPath !== relPath || d.state !== "pending") continue;
+    const candidateIds = extractDiffTargetBlockIds(d);
+    const overlaps = isFullDocumentReplace
+      || d.patchKind === "replace_document"
+      || candidateIds.some((id) => targetSet.has(id));
+    if (overlaps) {
+      await expireDiff(d.diffId, "document_revision_advanced", "DE_OVERLAPPING_BLOCK_SUPERSEDED");
+    }
+  }
+}
+
 /**
  * @GOV
  * codes:    BR-SYS-STATE-008-EFFECT-DE-DE-DIFF-008
@@ -283,8 +341,12 @@ export async function applyOpenSessionDiff(diffId: string): Promise<void> {
   // 不调用 de.accept_draft_diff。accept 由后续用户操作驱动。
   await persistSessionSnapshot(applied.snapshot);
   deStore.markDraftApplied(diffId, session.content, session.tabState, nextContent);
-  // 预览推进基准不再自动失效同文档其他 pending 卡：多块任务必须允许并存，
-  // 接受/保存时再由实际基线检验，不在预览时静默改写其他卡的生命周期。
+  await expireOverlappingPendingDiffs(
+    diff.relPath,
+    [diffId],
+    extractDiffTargetBlockIds(diff),
+    diff.patchKind === "replace_document",
+  );
 }
 
 /**

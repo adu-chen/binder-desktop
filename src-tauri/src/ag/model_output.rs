@@ -395,12 +395,12 @@ pub fn decorate_tool_definitions(tools: &mut serde_json::Value) -> Result<(), Ip
             })?;
         let mut response_control_schema = control_schema();
         response_control_schema["description"] = serde_json::Value::String(if read_only {
-            "响应级语义控制：每次只读工具调用的 arguments 顶层都必须提供完整 _binderTurn；同一响应内各调用语义一致，运行时保留首个为主控制。不得嵌套进 params、calls 或任何传输封套。".to_string()
+            "响应级语义控制：同一响应首个调用的 arguments 顶层提供 _binderTurn（同批后续只读调用可省略或保持一致）；不得嵌套进子对象。".to_string()
         } else {
-            "响应级语义控制：有副作用工具须单独提交，并在 arguments 顶层提供完整 _binderTurn；不得嵌套进 params、calls 或任何传输封套。".to_string()
+            "响应级语义控制：有副作用工具须单独提交，并在 arguments 顶层提供 _binderTurn；不得嵌套进子对象。".to_string()
         });
         properties.insert("_binderTurn".to_string(), response_control_schema);
-        let required = parameters
+        let _required = parameters
             .entry("required")
             .or_insert_with(|| serde_json::json!([]))
             .as_array_mut()
@@ -412,14 +412,6 @@ pub fn decorate_tool_definitions(tools: &mut serde_json::Value) -> Result<(), Ip
                     false,
                 )
             })?;
-        // JSON Schema describes one call, not its position in a response-level group. The
-        // model-visible contract must therefore be position-independent: every business call
-        // carries the control, and the runtime keeps the first one as canonical. Keeping the
-        // field optional for read-only tools is what let a lone read-only call be accepted by
-        // the schema and rejected by the runtime, so it is no longer optional.
-        if !required.iter().any(|field| field == "_binderTurn") {
-            required.push(serde_json::Value::String("_binderTurn".to_string()));
-        }
     }
     Ok(())
 }
@@ -1231,12 +1223,11 @@ final可选阶段说明：completion={\"status\":\"report_only\",\"reason\":\"�
 /// supplied, but no transport function or calls[] wrapper is model-visible.
 pub fn direct_protocol_prompt() -> &'static str {
     "[BINDER TURN OUTPUT PROTOCOL — DIRECT BUSINESS TOOLS]\n\
-无原生 tool_calls 的回复必须先输出一个 <binder-turn-control>合法 JSON 对象</binder-turn-control>，再输出正文。final/clarify 的控制仍包含 version、nextAction、intent、route；所有属性和字符串使用双引号，不输出占位符或 Markdown 围栏。\n\
-需要工具时只调用本轮 API 原生工具清单中的业务函数（如 workspace_glob、read_doc、plan_workspace_operation），不要构造额外的传输函数、calls 数组或 control 包裹层。每次业务工具调用的 arguments 顶层都必须包含完整 _binderTurn，值为 version=binder-turn-control-v1、nextAction=tool、intent 和 route；同一响应内多个调用的 _binderTurn 必须语义一致，运行时保留首个为主控制，逐项授权只看真实参数和 CapabilityGrant。控制必须直接位于 arguments 顶层，不能嵌套进 params 或任何子对象；纠错重发、重试和后续新响应同样必须重新携带。有副作用工具必须单独提交且保持严格控制校验。多个独立只读工具可在同一响应提交，但不得跨依赖或等待点；提案、计划或裁决必须单独提交。_binderTurn 是当前响应的语义结论，不是授权。\n\
-工具示例：调用原生 workspace_glob，arguments={\"pattern\":\"*.txt\",\"_binderTurn\":{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"tool\",\"intent\":{\"goal\":\"定位 TXT 文件\",\"intentType\":\"inspect\",\"targetCandidates\":[],\"sideEffectIntent\":\"none\",\"ambiguity\":\"none\",\"requiredContext\":[],\"confirmationPoints\":[]},\"route\":{\"summary\":\"列出候选文件\",\"steps\":[]}}}。不要在 content 中打印工具 JSON、伪工具标记或 nextAction=tool 的文本封套；只有实际原生工具调用才会执行。\n\
+无原生 tool_calls 的回复必须先输出 <binder-turn-control>合法 JSON</binder-turn-control> 再输出正文（含 version、nextAction、intent、route，使用双引号，不加 Markdown 围栏）。\n\
+需要工具时只调用本轮原生业务函数，不构造传输函数或 calls 包裹层。每次业务工具调用的 arguments 顶层都必须包含完整 _binderTurn（version=binder-turn-control-v1、nextAction=tool、intent、route；同一响应多只读调用时运行时以首个为主控制，不得嵌套进子对象）。有副作用、提案、计划或裁决工具必须单独提交。不要在正文中打印工具 JSON 或 nextAction=tool 封套。\n\
 澄清示例：<binder-turn-control>{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"clarify\",\"intent\":{\"goal\":\"确定目标\",\"intentType\":\"organize_workspace\",\"targetCandidates\":[],\"sideEffectIntent\":\"structure_plan\",\"ambiguity\":\"blocking\",\"requiredContext\":[],\"confirmationPoints\":[]},\"route\":{\"summary\":\"等待目标补充\",\"steps\":[]},\"clarificationQuestion\":\"要处理哪份文件？\"}</binder-turn-control>要处理哪份文件？\n\
 直接回答示例：<binder-turn-control>{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"final\",\"intent\":{\"goal\":\"回应问候\",\"intentType\":\"answer\",\"targetCandidates\":[],\"sideEffectIntent\":\"none\",\"ambiguity\":\"none\",\"requiredContext\":[],\"confirmationPoints\":[]},\"route\":{\"summary\":\"直接回应\",\"steps\":[]}}</binder-turn-control>你好，有什么需要我帮忙？\n\
-final 可选 completion={\"status\":\"report_only\",\"reason\":\"本轮仅列出清单，未创建文件\"}；它不是工具回执。可附reasonCode（missing_authorization/target_ambiguous/baseline_stale/tool_unavailable）。findings 仅 final 可选，证据 ID 只能引用真实运行时证据。revision/sourceEventSeq 由系统维护，不能放入模型 intent。缺少必要信息用 clarify 且 ambiguity=blocking；实际执行、等待和效果只凭运行时回执，不由 control 授权或证明。\n\
+final 可选 completion={\"status\":\"report_only|blocked|no_op|partial\",\"reason\":\"...\"}（可附 reasonCode：missing_authorization/target_ambiguous/baseline_stale/tool_unavailable），findings 仅引用真实证据 ID；revision/sourceEventSeq 由系统维护。\n\
 [/BINDER TURN OUTPUT PROTOCOL]"
 }
 
@@ -1678,9 +1669,7 @@ mod tests {
             }
         }]);
         decorate_tool_definitions(&mut tools).unwrap();
-        // Read-only tools must also declare the control as required: the schema describes a
-        // single call and cannot mark it "only the response's first call needs this".
-        assert!(tools[0]["function"]["parameters"]["required"]
+        assert!(!tools[0]["function"]["parameters"]["required"]
             .as_array()
             .unwrap()
             .iter()
@@ -1693,11 +1682,12 @@ mod tests {
             }}
         }]);
         decorate_tool_definitions(&mut effectful).unwrap();
-        assert!(effectful[0]["function"]["parameters"]["required"]
+        assert!(!effectful[0]["function"]["parameters"]["required"]
             .as_array()
             .unwrap()
             .iter()
             .any(|field| field == "_binderTurn"));
+        assert!(effectful[0]["function"]["parameters"]["properties"]["_binderTurn"].is_object());
 
         let mut decoder = ModelOutputDecoder::default();
         decoder.push(&control("tool", "none", None)).unwrap();

@@ -5,7 +5,9 @@ import { edStore } from "../store/edStore";
 import {
   acceptDiff,
   applyOpenSessionDiff,
+  expireOverlappingPendingDiffs,
   expireStalePendingForPath,
+  extractDiffTargetBlockIds,
   generateSampleDiff,
   loadPersistedDiffs,
   persistImageDiffSnapshots,
@@ -1166,6 +1168,51 @@ describe("连续 Proposal 前卡失效（BR-SYS-STATE-008 · REQ-DE-009）", () 
     const diffs = deStore.getSnapshot().diffs;
     expect(diffs.find((d) => d.diffId === "diff-a")?.state).toBe("expired");
     expect(diffs.find((d) => d.diffId === "diff-b")?.state).toBe("pending");
+  });
+
+  // covers: BR-DE-STATE-001, BR-SYS-STATE-008
+  it("同块重叠后卡应用时立即淘汰前序重叠 pending 卡，非重叠块 pending 卡保持并存", async () => {
+    vi.mocked(invoke).mockResolvedValue({ correlation_id: "c1", result: { expired: true } });
+    deStore.addDiff({
+      diffId: "diff-b1-first",
+      blockId: "b1",
+      relPath: "notes/a.md",
+      title: "修改块 b1（第一次）",
+      before: "old",
+      after: "mid",
+      state: "pending",
+    });
+    deStore.addDiff({
+      diffId: "diff-b2-independent",
+      blockId: "b2",
+      relPath: "notes/a.md",
+      title: "修改块 b2（独立块）",
+      before: "b2-old",
+      after: "b2-new",
+      state: "pending",
+    });
+    const secondCard: DiffView = {
+      diffId: "diff-b1-second",
+      blockId: "b1",
+      relPath: "notes/a.md",
+      title: "修改块 b1（第二次）",
+      before: "mid",
+      after: "final",
+      state: "pending",
+    };
+    deStore.addDiff(secondCard);
+
+    await expireOverlappingPendingDiffs(
+      "notes/a.md",
+      [secondCard.diffId],
+      extractDiffTargetBlockIds(secondCard),
+    );
+
+    const diffs = deStore.getSnapshot().diffs;
+    expect(diffs.find((d) => d.diffId === "diff-b1-first")?.state).toBe("expired");
+    expect(diffs.find((d) => d.diffId === "diff-b1-first")?.errorCode).toBe("DE_OVERLAPPING_BLOCK_SUPERSEDED");
+    expect(diffs.find((d) => d.diffId === "diff-b2-independent")?.state).toBe("pending");
+    expect(diffs.find((d) => d.diffId === "diff-b1-second")?.state).toBe("pending");
   });
 });
 }

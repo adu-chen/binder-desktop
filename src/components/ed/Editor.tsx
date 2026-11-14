@@ -101,6 +101,13 @@ import { mark as markTiming } from "../../services/edTiming";
 import { annotateLayoutSections, layoutDiagnostic } from "../../services/edLayoutSections";
 import "../../services/edBench";
 import { captureEditorBaseline, clearEditorBaseline, reportBlockChanges } from "../../services/edBlockChanges";
+import { buildBlockChangeSet, editorDocToBlocks, type WireBlockChange } from "../../services/edBlockModel";
+import {
+  captureStructuredSnapshot,
+  getStructuredSnapshot,
+  isStructuredSaveEnabled,
+  setStructuredSnapshot,
+} from "../../services/edStructuredSnapshot";
 import { paginationKey } from "../../components/ed/extensions/Pagination";
 import { getDocProjection, projectDocumentMediaDisplaySrc } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
@@ -109,7 +116,12 @@ import {
   type ImageOperationApplyResult,
 } from "../../services/edImageOps";
 import { applyStructuredBlockOperations } from "../../services/edBlockOps";
-import { persistImageDiffSnapshots, promotePendingDiffOnOpen } from "../../services/deService";
+import {
+  expireOverlappingPendingDiffs,
+  extractDiffTargetBlockIds,
+  persistImageDiffSnapshots,
+  promotePendingDiffOnOpen,
+} from "../../services/deService";
 import { outlineStore, extractOutline } from "../../store/outlineStore";
 import { modelStore } from "../../store/modelStore";
 import {
@@ -1954,7 +1966,19 @@ export function Editor() {
             }
           }
           const html = serialize(editor, "html", "html", openPath);
-          return await saveDocxDocument(html, override, (blocks) => {
+          // S10-4b：开关开启且无修订回灌时，改提交块级变更集；异常在保存链内部回退 HTML。
+          let changes: WireBlockChange[] | undefined;
+          if (isStructuredSaveEnabled() && revisionBlocks.size === 0 && openPath) {
+            try {
+              const baselineBlocks = getStructuredSnapshot(openPath)?.blocks ?? [];
+              if (baselineBlocks.length) {
+                changes = buildBlockChangeSet(baselineBlocks, editorDocToBlocks(editor.state.doc));
+              }
+            } catch (error) {
+              console.info("[bdocx-structured-save] 变更集生成失败，回退 HTML 保存：", error);
+            }
+          }
+          const outcome = await saveDocxDocument(html, override, (blocks) => {
             if (editor.isDestroyed || edStore.getSnapshot().openPath !== openPath || lastPathRef.current !== openPath) return;
             const tr = editor.state.tr;
             const parser = ProseMirrorDOMParser.fromSchema(editor.schema);
@@ -1975,7 +1999,20 @@ export function Editor() {
                 .setMeta("addToHistory", false).setMeta("preventUpdate", true));
               return editor.getHTML();
             }
-          }, serializeTocPages(editor, html));
+          }, serializeTocPages(editor, html), changes);
+          // 保存成功后刷新两份基线，避免下一次保存重复提交同一批变更。
+          if (changes && outcome.ok && openPath && !editor.isDestroyed) {
+            captureEditorBaseline(openPath, editor.state.doc);
+            try {
+              setStructuredSnapshot(
+                openPath,
+                captureStructuredSnapshot(editorDocToBlocks(editor.state.doc)),
+              );
+            } catch {
+              // 回算失败不影响保存结果；下次装载会重建快照。
+            }
+          }
+          return outcome;
         } finally {
           revisionBlocks.forEach((id) => saving.delete(id));
         }
@@ -2238,6 +2275,11 @@ export function Editor() {
           deStore.markDraftApplied(item.diffId, baseContent, tabState, appliedContent);
         }
         edStore.updateContent(open, appliedContent);
+        void expireOverlappingPendingDiffs(
+          open,
+          cohort.diffs.map((item) => item.diffId),
+          cohort.diffs.flatMap((item) => extractDiffTargetBlockIds(item)),
+        );
         const appliedSession = edStore.getSnapshot().sessions[open];
         const checkpoint = cohort.diffs.find((item) => item.previewContinuationRequired);
         if (checkpoint && appliedSession?.content === appliedContent) {
@@ -2334,6 +2376,14 @@ export function Editor() {
       edStore.updateContent(open, appliedContent);
       const appliedSession = edStore.getSnapshot().sessions[open];
       const appliedDiff = deStore.getSnapshot().diffs.find((candidate) => candidate.diffId === d.diffId);
+      if (appliedDiff?.draftApplied) {
+        void expireOverlappingPendingDiffs(
+          open,
+          [d.diffId],
+          extractDiffTargetBlockIds(appliedDiff),
+          appliedDiff.patchKind === "replace_document",
+        );
+      }
       if (
         appliedDiff?.previewContinuationRequired
         && appliedDiff.draftApplied

@@ -318,15 +318,37 @@ pub(super) async fn refresh_agent_context(
             false,
         ));
     }
-    if tool == "propose_edit" {
+    if tool == "propose_edit" || tool == "write_content" {
+        let is_lightweight_blocks =
+            tool == "write_content" || params.get("blocks").is_some();
         for path in &paths {
             if let Some(new) = next.open_resources.iter().find(|r| &r.rel_path == path) {
                 let old = previous.open_resources.iter().find(|r| &r.rel_path == path);
                 let old_snapshot = old.and_then(|r| r.snapshot.as_ref());
                 let new_snapshot = new.snapshot.as_ref();
-                // 旧基线缺失（例如澄清恢复后尚未采集）不等于“文档已变化”：本次采集就是基线建立。
+                // 旧基线缺失（例如澄清恢复后尚未采集）或本轮受控预览已推进 / 携带最新 base，不视为基线过期。
+                let base_matches_new = new_snapshot.is_some_and(|snap| {
+                    params.get("base").is_some_and(|base| {
+                        base.get("sessionVersion").and_then(|v| v.as_u64())
+                            == Some(snap.session_version)
+                            && base.get("contentHash").and_then(|v| v.as_str())
+                                == Some(snap.content_hash.as_str())
+                    })
+                });
+                let preview_progressed = old_snapshot
+                    .zip(new_snapshot)
+                    .is_some_and(|(old_s, new_s)| {
+                        new_s.session_version >= old_s.session_version
+                            && next.pending_previews.iter().any(|p| {
+                                &p.rel_path == path && p.state == AgentPreviewStateV2::Previewed
+                            })
+                    });
                 let baseline_missing = old_snapshot.is_none();
-                let snapshot_changed = !baseline_missing && old_snapshot != new_snapshot;
+                let snapshot_changed = !baseline_missing
+                    && !is_lightweight_blocks
+                    && !base_matches_new
+                    && !preview_progressed
+                    && old_snapshot != new_snapshot;
                 let invalid_selection = next.selections.iter().find(|s| {
                     &s.rel_path == path && s.validation != AgentSelectionValidationV2::Valid
                 });

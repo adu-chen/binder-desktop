@@ -449,11 +449,19 @@ export function applyTableOperations(payload: TableEditPayload, focusTableId?: s
   if (!editor) return { ok: false, reason: "no_active_editor" };
   const plan = planTableOperations(editor.state, payload);
   if (!plan.ok) return plan;
-  const transaction = editor.state.tr.replace(
-    0,
-    editor.state.doc.content.size,
-    new Slice(plan.state.doc.content, 0, 0),
-  );
+  const hasMoveTable = payload.operations.some((op) => op.op === "move_table");
+  const initial = !hasMoveTable ? locateTable(editor.state.doc, payload.tableId) : null;
+  const finalTable = !hasMoveTable ? locateTable(plan.state.doc, payload.tableId) : null;
+  const transaction = initial && finalTable
+    ? editor.state.tr.replaceWith(initial.pos, initial.pos + initial.node.nodeSize, finalTable.node)
+    : editor.state.tr.replace(
+        0,
+        editor.state.doc.content.size,
+        new Slice(plan.state.doc.content, 0, 0),
+      );
+  if (!focusTableId) {
+    transaction.setMeta("addToHistory", false);
+  }
   if (focusTableId) {
     const selection = selectionNearTable(transaction.doc, focusTableId);
     if (selection) transaction.setSelection(selection);

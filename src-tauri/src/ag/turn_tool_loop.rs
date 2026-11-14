@@ -1367,7 +1367,9 @@ async fn execute_tool_call<R: tauri::Runtime>(
     let mut proposed_diff = facts.proposed_diff;
     let mut edit_blocked_reported = facts.edit_blocked_reported;
     let mut execution_failure = facts.execution_failure;
-    let compiled_write_content = if facts.call.name == "write_content" {
+    let compiled_write_content = if facts.call.name == "write_content"
+        || (facts.call.name == "propose_edit" && facts.params.get("blocks").is_some())
+    {
         Some(ag::tool_registry::compile_write_content_params(facts.params))
     } else {
         None

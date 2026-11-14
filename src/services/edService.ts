@@ -3,6 +3,7 @@ import { assertLayout, updateSectionSettings } from "../documentLayout/semantics
 import { invoke } from "@tauri-apps/api/core";
 import { readDoc, saveDoc } from "./wsService";
 import {
+  applyBlockChanges,
   getDocProjection,
   isDocxEditable,
   openDocxForEdit,
@@ -17,8 +18,10 @@ import { mark as markTiming } from "./edTiming";
 import {
   captureStructuredSnapshot,
   clearStructuredSnapshot,
+  isStructuredSaveEnabled,
   setStructuredSnapshot,
 } from "./edStructuredSnapshot";
+import type { WireBlockChange } from "./edBlockModel";
 import { edStore, hashLogicalContent, type ContentFormat, type EditFormat, type OpenDocSnapshot } from "../store/edStore";
 import type { PersistedOpenDocTab } from "../store/tabsStore";
 import { deStore } from "../store/deStore";
@@ -609,6 +612,7 @@ export async function saveDocxDocument(
   override = false,
   onRebase?: (blocks: ReadonlyMap<string, string>) => string | undefined,
   writeHtml = html,
+  changes?: WireBlockChange[],
 ): Promise<SaveOutcome> {
   const { openPath, baseline, sessions } = edStore.getSnapshot();
   if (!openPath) return { ok: false, message: "无打开的文档" };
@@ -623,13 +627,27 @@ export async function saveDocxDocument(
   if (submitted.tabState !== "pending_diff") edStore.setTabState(path, "saving");
   try {
     await acceptAppliedPendingDiffsForSave(path, html);
-    const restored = restoreMediaSrc(htmlWithSavedSourceAnchors(writeHtml,pageSetup?.layout));
-    const saved = await saveDocxFromEdit(path, restored, baseline, override, pageSetup);
+    // S10-4b：开关开启且有块级变更时走结构化写回；原生拒绝/异常一律回退整篇 HTML。
+    type DocxSaveResult = Awaited<ReturnType<typeof saveDocxFromEdit>>;
+    let saved: (Partial<DocxSaveResult> & { baseline: number | string }) | null = null;
+    if (changes?.length && isStructuredSaveEnabled()) {
+      try {
+        saved = await applyBlockChanges(path, { changes }, baseline, override);
+      } catch (error) {
+        console.warn("[bdocx-structured-save] 结构化写回失败，回退 HTML 保存：", error);
+        saved = null;
+      }
+    }
+    if (!saved) {
+      const restored = restoreMediaSrc(htmlWithSavedSourceAnchors(writeHtml,pageSetup?.layout));
+      saved = await saveDocxFromEdit(path, restored, baseline, override, pageSetup);
+    }
     const current = edStore.getSnapshot().sessions[path];
     if (current?.instance !== submitted.instance) return { ok: true };
     const unchanged = current.sessionVersion === submitted.sessionVersion;
-    if (saved.revisionBlocks && Object.keys(saved.revisionBlocks).length) {
-      const rebased = applySavedRevisionBlocks(unchanged ? html : current.content ?? html, saved.revisionBlocks, html);
+    const revisionBlocks = saved.revisionBlocks ?? null;
+    if (revisionBlocks && Object.keys(revisionBlocks).length) {
+      const rebased = applySavedRevisionBlocks(unchanged ? html : current.content ?? html, revisionBlocks, html);
       edStore.updateContent(path, onRebase?.(rebased.markup) ?? rebased.content);
     } else if (unchanged) {
       edStore.updateContent(path, html);

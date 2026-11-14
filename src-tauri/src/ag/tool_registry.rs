@@ -612,6 +612,28 @@ pub fn validate_requested_tool_for_grant(
             return ToolDecision::Reject("propose_edit.operation 未注册或缺失".to_string());
         }
         match operation {
+            Some("replace_block") => {
+                if let Some(new_text) = params.get("new_text").and_then(|v| v.as_str()) {
+                    let lower = new_text.to_ascii_lowercase();
+                    if [
+                        "<p>", "<p ", "<div", "<h1", "<h2", "<h3", "<h4", "<h5", "<h6",
+                        "<table", "<ul", "<ol", "<img",
+                    ]
+                    .iter()
+                    .any(|tag| lower.contains(tag))
+                    {
+                        return ToolDecision::Reject(
+                            "replace_block 仅限纯文本块替换，不得传入 HTML 结构标签；富文档修改请使用 block_ops"
+                                .to_string(),
+                        );
+                    }
+                }
+            }
+            Some("block_ops") if params.get("blocks").is_some() => {
+                if let Err(error) = compile_write_content_params(params) {
+                    return ToolDecision::Reject(error.message);
+                }
+            }
             Some("table_ops")
                 if !grant
                     .parameter_constraints
@@ -2710,5 +2732,21 @@ mod tests {
             .unwrap();
         assert!(edit_blocked["function"]["parameters"]["properties"]["reason"].is_object());
         assert!(!arr.iter().any(|d| d["function"]["name"] == "delete_doc"));
+
+        let propose_edit = arr
+            .iter()
+            .find(|d| d["function"]["name"] == "propose_edit")
+            .unwrap();
+        assert!(propose_edit["function"]["parameters"]["properties"]["blocks"].is_object());
+        let compiled = compile_write_content_params(&serde_json::json!({
+            "path": "notes/a.docx",
+            "operation": "block_ops",
+            "base": { "sessionVersion": 2, "contentHash": "h2" },
+            "action": "append",
+            "blocks": [{ "type": "paragraph", "text": "新增段落" }]
+        }))
+        .unwrap();
+        assert_eq!(compiled["operation"], "block_ops");
+        assert_eq!(compiled["operations"].as_array().unwrap().len(), 1);
     }
 }

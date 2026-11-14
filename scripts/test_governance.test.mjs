@@ -217,7 +217,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.DE.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'DE')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(78); // AG-1.0-IMP-CONSECUTIVE-PROPOSAL-01：deRuntime +4（连续 Proposal 前卡失效，BR-SYS-STATE-008，人类批准基线调整 69→73）；AG-PROPOSAL-BATCH-WP7-01：deRuntime +3（缺组/乱序、失败关闭、兄弟卡独立，73→76）；AG-UI-RECOVERY-WP8-01：deRuntime/DiffReview +2（持久化批次恢复与缺组裁决门禁，人类确认 76→78）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(79); // STRUCTURED-SAVE-PROTOCOL-01：edProjection +1（块模型/变更集载荷，78→79）；AG-1.0-IMP-CONSECUTIVE-PROPOSAL-01：deRuntime +4（连续 Proposal 前卡失效，BR-SYS-STATE-008，人类批准基线调整 69→73）；AG-PROPOSAL-BATCH-WP7-01：deRuntime +3（缺组/乱序、失败关闭、兄弟卡独立，73→76）；AG-UI-RECOVERY-WP8-01：deRuntime/DiffReview +2（持久化批次恢复与缺组裁决门禁，人类确认 76→78）
     expect(inventory.modules.AG.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')

@@ -1171,8 +1171,26 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
             },
             "block_id": { "type": "string", "minLength": 1, "description": "块列表 [id=…] 的完整稳定锚" },
             "block_index": { "type": "integer", "minimum": 0, "description": "没有 block_id 时使用的 0 起块号" },
-            "new_text": { "type": "string", "description": "replace_block 的块内新内容" },
+            "new_text": { "type": "string", "description": "replace_block 的块内新内容（仅限纯文本，禁止传入 HTML 标签）" },
             "content": { "type": "string", "description": "replace_document 的完整文档内容；获准的 BDocx 整篇重写必须提供完整 HTML，且不得引入表格或图片" },
+            "action": { "type": "string", "enum": ["insert_before", "insert_after", "append"], "description": "block_ops 轻量块输入模式的动作" },
+            "targetBlockId": { "type": "string", "description": "block_ops 轻量块输入模式的锚点块 id；append 时省略" },
+            "blocks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 24,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "type": { "type": "string", "enum": ["paragraph", "heading"] },
+                        "text": { "type": "string" },
+                        "level": { "type": "integer", "enum": [1, 2, 3] }
+                    },
+                    "required": ["type", "text"],
+                    "additionalProperties": false
+                },
+                "description": "block_ops 轻量块输入模式的段落/标题数组，由运行时自动编译为标准 block_ops"
+            },
             "style_ops": style_operation_schema(value),
             "base": {
                 "type": "object",
@@ -1211,7 +1229,11 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
             {
                 "if": { "properties": { "operation": { "const": "block_ops" } } },
                 "then": {
-                    "required": ["base", "operations"],
+                    "required": ["base"],
+                    "anyOf": [
+                        { "required": ["operations"] },
+                        { "required": ["action", "blocks"] }
+                    ],
                     "properties": { "operations": block_operations }
                 }
             },

@@ -853,18 +853,22 @@ export function applyImageOperations(
       if (targetIndex < 0 || targetIndex >= children.length) return null;
       const adjacentBlockId = nullableString(children[targetIndex].attrs.blockId);
       if (adjacentBlockId) affectedBlockIds.add(adjacentBlockId);
-      [children[located.parentIndex], children[targetIndex]] = [
-        children[targetIndex],
-        children[located.parentIndex],
-      ];
-      transaction.replace(
-        0,
-        transaction.doc.content.size,
-        new Slice(Fragment.fromArray(children), 0, 0),
+      const firstIndex = Math.min(located.parentIndex, targetIndex);
+      const secondIndex = Math.max(located.parentIndex, targetIndex);
+      let offset = 0;
+      for (let i = 0; i < firstIndex; i += 1) {
+        offset += children[i].nodeSize;
+      }
+      const rangeSize = children[firstIndex].nodeSize + children[secondIndex].nodeSize;
+      transaction.replaceWith(
+        offset,
+        offset + rangeSize,
+        Fragment.fromArray([children[secondIndex], children[firstIndex]]),
       );
     }
   }
   if (!transaction.docChanged) return null;
+  transaction.setMeta("addToHistory", false);
   editor.view.dispatch(transaction);
   const after = imageSnapshotsFromDoc(editor.state.doc, maxWidth);
   return {

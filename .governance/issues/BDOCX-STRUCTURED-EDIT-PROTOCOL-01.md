@@ -1168,3 +1168,28 @@ validation:
   - 保存入口接线：编辑器事务后生成变更集 → doc.apply_block_changes；
     需镜像 saveDocxDocument 的会话/基线/媒体/修订回灌记账，异常一律回退 HTML。
   - S10-5 保存影子：同一编辑分别走两条路径，比较 document.xml。
+
+## S10-4b · 保存入口接入变更集（默认关闭 + 回退）
+
+changed_files:
+  - src/services/edService.ts # saveDocxDocument 增加第 5 参 changes；开关开启且有变更时走 applyBlockChanges，
+                             # 失败/未启用一律回退 saveDocxFromEdit（整篇 HTML）
+  - src/components/ed/Editor.tsx # 保存前用结构化快照 + 编辑器回算生成变更集；成功后刷新两份基线
+  - scripts/test_governance.test.mjs # DE 归属用例计数 78→79
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（29 files / 755 tests）
+  - npm run test:governance # passed
+  - npm run governance:audit # passed
+
+行为口径:
+  - 开关 binder.bdocxStructuredSave 默认关闭：关闭时保存路径与之前完全一致。
+  - 开启且无修订决策、且变更集非空 → doc.apply_block_changes；任何异常（含原生拒绝）回退 HTML 保存，
+    回退原因 console.warn 可见。
+  - 结构化保存成功后刷新"编辑器基线"与"结构化快照"，避免下次重复提交同一批变更。
+  - 修订回灌（revisionBlocks 非空）一律走 HTML 路径，不进结构化分支。
+
+未做（S10-5）:
+  - 保存影子对照：同一编辑分别经两条路径保存，比较 document.xml（需在原生侧提供 dry-run 或比较函数）。
+  - 真实文档手动验收：开启开关后"编辑→保存→重开"，并确认回退计数为 0。

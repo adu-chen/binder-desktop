@@ -1303,6 +1303,7 @@ async function maybeAutoContinueTask(
   autoContinueProgress.set(run.taskRunId, signature);
   await startTurn("继续完成当前任务；从最后一个已完成块之后继续，不要重复已生成的批次。", {
     autoContinue: true,
+    internalContinuation: true,
     continuation: { taskRunId: run.taskRunId },
     mentions: relPath ? [relPath] : [],
   });
@@ -2359,6 +2360,8 @@ async function startTurnWithOptions(
     retryOf?: { sessionId: string; turnId: string };
     /** 受控恢复入口；只供已确认的裁决或编辑器预览回执使用。 */
     autoContinue?: boolean;
+    /** 内部自动续跑标记：不伪造面向用户的 role=user 消息气泡。 */
+    internalContinuation?: boolean;
     /** 已确认的 DecisionRequest 或预览回执所属任务。 */
     continuation?: { taskRunId: string; decisionRequestId?: string; previewDiffId?: string };
   },
@@ -2561,9 +2564,10 @@ async function startTurnWithOptions(
   } else if (decision) {
     assistantId = decision.assistantMessageId;
   } else {
-    // A preview is an internal continuation of the original request, not user input.
-    // Keep its new execution identity without fabricating a role=user message.
-    if (!preview) agStore.pushMessage(sessionId, {
+    // A preview or internal TaskRun continuation is an internal continuation of the original request,
+    // not user input. Keep its new execution identity without fabricating a role=user message.
+    const internalTurn = Boolean(preview || opts?.internalContinuation);
+    if (!internalTurn) agStore.pushMessage(sessionId, {
       id: uid(),
       role: "user",
       content: trimmed,
@@ -2589,7 +2593,7 @@ async function startTurnWithOptions(
 
   const onEvent = new Channel<AgTurnEvent>();
   const requestSnapshot = clarification?.requestSnapshot ?? decision?.requestSnapshot
-    ?? (preview ? { id: `u-${turnId}`, role: "user" as const, content: effectivePrompt } : undefined);
+    ?? ((preview || opts?.internalContinuation) ? { id: `u-${turnId}`, role: "user" as const, content: effectivePrompt } : undefined);
   const saveCurrentTurn = (status: AgentTurnStatus, relPath?: string | null, failure?: ChatMessage["turnFailure"]) =>
     enqueueTurnSave(sessionId, turnId, status, relPath, failure, requestSnapshot);
 
