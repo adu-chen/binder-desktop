@@ -16,14 +16,17 @@ export interface StructuredSnapshot {
   capturedAt: number;
 }
 
-/** S10-4 开关：默认关闭；置 1 才用结构化变更集保存，异常回退 HTML。 */
+/**
+ * 结构化保存开关：**默认开启**；置 "0" 可回退整篇 HTML 保存。
+ * 任何异常或未覆盖的结构场景仍会自动回退 HTML（见 saveDocxDocument）。
+ */
 export const STRUCTURED_SAVE_KEY = "binder.bdocxStructuredSave";
 
 export function isStructuredSaveEnabled(): boolean {
   try {
-    return globalThis.localStorage?.getItem(STRUCTURED_SAVE_KEY) === "1";
+    return globalThis.localStorage?.getItem(STRUCTURED_SAVE_KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 

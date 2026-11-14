@@ -1367,3 +1367,16 @@ validation: cargo test --lib 560 passed；npm test 755 passed；governance:audit
 
 结论：**结构化保存已覆盖全部块类型**，回退仅在异常或未覆盖的结构场景发生。
 S10-1 ~ S10-6e 全部交付；下一步可选：将开关默认打开（需人类决定）。
+
+## S10-7 · 结构化保存默认开启
+
+人类决定：打开默认开关。
+
+changed_files:
+  - src/services/edStructuredSnapshot.ts # isStructuredSaveEnabled 默认 true；置 "0" 时回退整篇 HTML
+
+行为:
+  - 默认：保存提交块级变更集；异常/未覆盖结构自动回退 HTML（console.warn 可见）。
+  - 回退开关：localStorage.setItem("binder.bdocxStructuredSave", "0") 后重载即可回到整篇 HTML 保存。
+
+validation: npm test 755 passed；governance:audit passed。
