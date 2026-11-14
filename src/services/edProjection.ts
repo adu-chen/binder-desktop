@@ -439,7 +439,9 @@ function coverPageToNode(block: DocProjectionBlock): JSONContent {
           // presentation 的样式沿用打开侧原串，与 CoverPage.readCover 的取值一致。
           presentation: [line.tag, line.style ? { style: line.style } : {}],
         },
-        content: line.runs?.length
+        // 与 CoverPage.readCover 一致：只有 Binder 生成的封面解析行内格式，
+        // 导入封面按纯文本装载（否则行内会被拆成多段，样式也与打开侧不一致）。
+        content: cover.owned && line.runs?.length
           ? runsToContent(line.runs, {})
           : line.text
             ? [{ type: "text" as const, text: line.text }]

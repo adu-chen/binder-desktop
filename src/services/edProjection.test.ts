@@ -40,6 +40,46 @@ describe("BDocx 结构化投影装载", () => {
     expect(image?.attrs?.binderMediaSrc).toBe("media/a.png");
   });
 
+  it("导入封面按纯文本装载，Binder 封面才保留行内格式", () => {
+    const cover = (owned: boolean) => ({
+      schemaVersion: 1,
+      blockCount: 1,
+      blocks: [
+        {
+          kind: "coverPage",
+          protected: false,
+          cover: {
+            title: "标题",
+            subtitle: "",
+            author: "",
+            date: "",
+            pageBreak: true,
+            owned,
+            lines: [
+              {
+                editable: true,
+                tag: "p",
+                style: "text-align: center",
+                text: "纯文本",
+                runs: [
+                  { kind: "text", text: "纯", marks: { bold: true } },
+                  { kind: "text", text: "文本" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    }) as unknown as DocProjection;
+
+    const importedLine = projectionToDocJSON(cover(false)).content?.[0]?.content?.[0];
+    expect(importedLine?.content).toEqual([{ type: "text", text: "纯文本" }]);
+
+    const ownedLine = projectionToDocJSON(cover(true)).content?.[0]?.content?.[0];
+    expect(ownedLine?.content).toHaveLength(2);
+    expect(ownedLine?.content?.[0]?.marks?.[0]?.type).toBe("bold");
+  });
+
   it("未知块类型显式失败，已知块类型都能装载", () => {
     const unknown = {
       schemaVersion: 1,

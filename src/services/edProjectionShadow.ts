@@ -222,8 +222,11 @@ function normalizeBlock(node: Json): Json {
   if (attrs) {
     for (const key of IGNORED_ATTRS) delete attrs[key];
     for (const [key, value] of Object.entries(attrs)) {
-      if (typeof value === "string" && value.includes("rgb")) {
-        attrs[key] = normalizeColorTokens(value);
+      if (typeof value !== "string") continue;
+      if (value.includes("rgb")) attrs[key] = normalizeColorTokens(value);
+      // CSSOM 会把 "1.00" 归一成 "1"；行高按数值比较。
+      if (key === "lineHeight" && /^\d+(?:\.\d+)?$/.test(value)) {
+        attrs[key] = String(Number(value));
       }
     }
   }
@@ -281,8 +284,9 @@ function normalizeMark(mark: { type: string; attrs?: Record<string, unknown> }):
 } {
   if (!mark.attrs) return mark;
   const attrs = { ...mark.attrs };
-  if (typeof attrs.color === "string" && /^#[0-9a-fA-F]{6}$/.test(attrs.color)) {
-    attrs.color = attrs.color.toUpperCase();
+  if (typeof attrs.color === "string") {
+    const normalized = normalizeColorTokens(attrs.color);
+    attrs.color = /^#[0-9a-fA-F]{6}$/.test(normalized) ? normalized.toUpperCase() : normalized;
   }
   return { ...mark, attrs };
 }
