@@ -42,7 +42,7 @@
 | S10-3b | Rust 按变更集写回（段落类） | 无（未接线） | ✅ 已完成：组合增删改 + 与 HTML 保存 byte 级一致（Issue Trace） |
 | S10-3c | IPC `doc.apply_block_changes` + TS 客户端 | 无（未接线） | ✅ 已完成（Issue Trace） |
 | S10-4a | 线上变更集生成器 + 保存开关（默认关） | 无 | ✅ 已完成（Issue Trace） |
-| **S10-4** | 保存提交切换为变更集；异常回退 HTML（开关可控） | **有** | ✅ 已接线（默认关闭）：`binder.bdocxStructuredSave` |
+| **S10-4** | 保存提交切换为变更集；异常回退 HTML（开关可控） | **有** | ✅ 已接线（默认关闭）并通过真实文档验收：`binder.bdocxStructuredSave` |
 | S10-5 | 保存影子：同一编辑两条路径比较 document.xml | 无 | ✅ 已完成：段落/增删/标题/列表四类一致（Issue Trace） |
 | **S10-5** | 保存影子：同一编辑分别用 HTML 与变更集保存，`document.xml` 对照 | 无 | ✅ 已完成（Issue Trace） |
 
