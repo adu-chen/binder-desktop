@@ -2443,3 +2443,26 @@ fn save_shadow_heading_and_list_item_edits() {
     let (by_changes, by_html) = shadow_compare(original, edited, changes);
     assert_eq!(by_changes, by_html, "标题/列表编辑：两条保存路径的 document.xml 不一致");
 }
+
+#[test]
+fn save_shadow_table_cell_edit() {
+    let original = r#"<table><tbody><tr><td><p>甲</p></td><td><p>乙</p></td></tr></tbody></table>"#;
+    let edited = r#"<table><tbody><tr><td><p>甲改</p></td><td><p>乙</p></td></tr></tbody></table>"#;
+    let changes = serde_json::json!({ "changes": [
+        { "op": "update", "docxIndex": 0, "block": {
+            "kind": "table",
+            "table": { "colWidthsPx": [null, null], "rows": [
+                { "cells": [
+                    { "isHeader": false, "colspan": 1, "rowspan": 1, "blocks": [
+                        { "kind": "paragraph", "runs": [{ "kind": "text", "text": "甲改" }] }
+                    ]},
+                    { "isHeader": false, "colspan": 1, "rowspan": 1, "blocks": [
+                        { "kind": "paragraph", "runs": [{ "kind": "text", "text": "乙" }] }
+                    ]}
+                ]}
+            ]}
+        }}
+    ]});
+    let (by_changes, by_html) = shadow_compare(original, edited, changes);
+    assert_eq!(by_changes, by_html, "表格单元格编辑：两条保存路径的 document.xml 不一致");
+}

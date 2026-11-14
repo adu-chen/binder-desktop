@@ -15,12 +15,12 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::archive::{prepare_package, read_package, write_package, PackagePartUpdates};
-use super::blocks::{NormalizedParagraph, NormalizedRun};
+use super::blocks::{NormalizedParagraph, NormalizedRun, NormalizedTable, NormalizedTableCell};
 use super::styles::ListKind;
 use super::body::split_document_body;
 use super::package::PackageBuilderState;
 use super::read::parse_docx_bytes_to_raw_html_and_context;
-use super::write_blocks::generate_paragraph_ooxml;
+use super::write_blocks::{generate_paragraph_ooxml, generate_table_ooxml};
 use super::{convert_fail, IpcError};
 
 /// 应用块级变更集，返回新的 docx 字节。
@@ -133,8 +133,57 @@ fn render_block(
     state: &mut PackageBuilderState,
     media_dir: Option<&Path>,
 ) -> Result<String, IpcError> {
+    if block.get("kind").and_then(Value::as_str) == Some("table") {
+        let table = block_to_table(block)?;
+        return generate_table_ooxml(&table, original_xml, state, media_dir);
+    }
     let paragraph = block_to_paragraph(block)?;
     generate_paragraph_ooxml(&paragraph, original_xml, state, media_dir)
+}
+
+fn block_to_table(block: &Value) -> Result<NormalizedTable, IpcError> {
+    let table = block
+        .get("table")
+        .ok_or_else(|| convert_fail("DOC_BLOCK_TABLE_PAYLOAD_MISSING"))?;
+    let col_widths_px = table
+        .get("colWidthsPx")
+        .and_then(Value::as_array)
+        .map(|widths| {
+            widths
+                .iter()
+                .map(|width| width.as_u64().map(|value| value as u32))
+                .collect()
+        })
+        .unwrap_or_default();
+    let rows_json = table
+        .get("rows")
+        .and_then(Value::as_array)
+        .ok_or_else(|| convert_fail("DOC_BLOCK_TABLE_ROWS_MISSING"))?;
+    let mut rows: Vec<Vec<NormalizedTableCell>> = Vec::new();
+    let mut row_headers: Vec<Option<bool>> = Vec::new();
+    for row in rows_json {
+        row_headers.push(row.get("repeatHeader").and_then(Value::as_bool));
+        let mut cells: Vec<NormalizedTableCell> = Vec::new();
+        for cell in row.get("cells").and_then(Value::as_array).unwrap_or(&Vec::new()) {
+            let mut paragraphs: Vec<NormalizedParagraph> = Vec::new();
+            for child in cell.get("blocks").and_then(Value::as_array).unwrap_or(&Vec::new()) {
+                paragraphs.push(block_to_paragraph(child)?);
+            }
+            cells.push(NormalizedTableCell {
+                is_header: cell.get("isHeader").and_then(Value::as_bool).unwrap_or(false),
+                colspan: cell.get("colspan").and_then(Value::as_u64).unwrap_or(1).max(1) as usize,
+                rowspan: cell.get("rowspan").and_then(Value::as_u64).unwrap_or(1).max(1) as usize,
+                shading_hex: cell.get("shading").and_then(Value::as_str).and_then(hex_of),
+                paragraphs,
+            });
+        }
+        rows.push(cells);
+    }
+    Ok(NormalizedTable {
+        row_headers,
+        col_widths_px,
+        rows,
+    })
 }
 
 fn as_f64(value: &Value) -> Option<f64> {

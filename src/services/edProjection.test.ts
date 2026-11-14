@@ -292,19 +292,27 @@ describe("编辑器文档回算块模型（S10-3 载荷）", () => {
     editor.destroy();
   });
 
-  it("未覆盖的块类型以不透明块参与比较，内容未变时为空变更集", () => {
+  it("表格已支持回算；未覆盖块（封面）以不透明块参与比较", () => {
     const editor = new Editor({ extensions: buildEditorExtensions() });
     editor.commands.setContent(
       "<table><tbody><tr><td><p>单元格</p></td></tr></tbody></table>",
       { emitUpdate: false },
     );
-    const blocks = editorDocToBlocks(editor.state.doc);
-    const table = blocks.find((block) => block.kind === "table");
+    const table = editorDocToBlocks(editor.state.doc).find((block) => block.kind === "table");
     expect(table).toBeTruthy();
-    expect(table?.protected).toBe(true);
-    // 不透明块用内容指纹参与比较（前缀可识别），未改动时签名一致，不会被写回。
-    expect(String(table?.runs?.[0]?.text ?? "")).toContain("opaque:");
+    expect(table?.table?.rows?.[0]?.cells?.[0]?.blocks?.[0]?.runs?.[0]?.text).toBe("单元格");
     editor.destroy();
+
+    const cover = new Editor({ extensions: buildEditorExtensions() });
+    cover.commands.setContent({
+      type: "doc",
+      content: [{ type: "coverPage", attrs: { breakAfter: true, owned: false }, content: [] }],
+    } as never, { emitUpdate: false });
+    const opaque = editorDocToBlocks(cover.state.doc).find((block) => block.kind === "coverPage");
+    expect(opaque).toBeTruthy();
+    expect(opaque?.protected).toBe(true);
+    expect(String(opaque?.runs?.[0]?.text ?? "")).toContain("opaque:");
+    cover.destroy();
   });
 });
 

@@ -1262,3 +1262,21 @@ validation: npm test 755 passed；npm run governance:audit passed。
 未决:
   - 是否把 `binder.bdocxStructuredSave` 默认打开（需人类决定）。
   - 表格/封面/目录/受保护对象的写回覆盖（当前回退）。
+
+## S10-6a · 表格写回（消除一类回退）
+
+changed_files:
+  - src/services/edBlockModel.ts # tableToProjection：表格→块模型（列宽、表头、跨行跨列、底纹、单元格段落）
+  - src-tauri/src/doc/native_docx/block_apply.rs # 表格载荷 → NormalizedTable → generate_table_ooxml
+  - src-tauri/src/doc/native_docx/tests.rs # 影子用例：单元格文本编辑，两条保存路径 document.xml 一致
+  - src/services/edProjection.test.ts # 用例更新：表格已支持；不透明路径改用封面验证
+
+validation:
+  - cargo test --lib # 556 passed（含新增表格影子用例）
+  - npm test # 755 passed
+  - npm run governance:audit # passed
+
+行为口径:
+  - 表格块的**内容编辑**（单元格段落）现在走结构化写回，与 HTML 保存 byte 级一致；
+  - 表格结构变更（增删行列）暂未覆盖，仍由原生显式拒绝并回退 HTML；
+  - 封面/目录/受保护对象仍是回退路径（下一片处理）。

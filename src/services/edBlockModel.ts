@@ -6,7 +6,12 @@
  * 尚未覆盖，遇到时抛 `UnsupportedEditorBlockError`，由调用方回退整篇 HTML 保存。
  */
 import type { Node as PMNode } from "@tiptap/pm/model";
-import type { DocProjectionBlock, DocProjectionRun } from "./docService";
+import type {
+  DocProjectionBlock,
+  DocProjectionRun,
+  DocProjectionTableCell,
+  DocProjectionTableRow,
+} from "./docService";
 
 export class UnsupportedEditorBlockError extends Error {
   constructor(readonly blockType: string) {
@@ -129,6 +134,55 @@ function runsOf(node: PMNode): DocProjectionRun[] {
   return runs;
 }
 
+/** 表格：单元格内的段落复用文本块映射（递归，不含嵌套表格）。 */
+function tableToProjection(node: PMNode): DocProjectionBlock {
+  const rows: DocProjectionTableRow[] = [];
+  const colWidthsPx: Array<number | null> = [];
+  node.forEach((row) => {
+    const cells: DocProjectionTableCell[] = [];
+    row.forEach((cell) => {
+      const blocks: DocProjectionBlock[] = [];
+      cell.forEach((child) => {
+        if (child.type.name !== "paragraph") throw new UnsupportedEditorBlockError(child.type.name);
+        blocks.push(textBlockToProjection(child, "paragraph"));
+      });
+      cells.push({
+        isHeader: cell.type.name === "tableHeader",
+        colspan: Number(cell.attrs.colspan ?? 1) || 1,
+        rowspan: Number(cell.attrs.rowspan ?? 1) || 1,
+        ...(typeof cell.attrs.backgroundColor === "string" && cell.attrs.backgroundColor
+          ? { shading: String(cell.attrs.backgroundColor).toUpperCase() }
+          : {}),
+        blocks,
+      });
+      const widths = Array.isArray(cell.attrs.colwidth) ? (cell.attrs.colwidth as unknown[]) : null;
+      if (rows.length === 0) {
+        if (widths) {
+          for (const width of widths) colWidthsPx.push(typeof width === "number" ? width : null);
+        } else {
+          for (let offset = 0; offset < (Number(cell.attrs.colspan ?? 1) || 1); offset += 1) {
+            colWidthsPx.push(null);
+          }
+        }
+      }
+    });
+    rows.push({
+      cells,
+      ...(typeof row.attrs.repeatHeader === "boolean" ? { repeatHeader: row.attrs.repeatHeader } : {}),
+    });
+  });
+  const attrs = node.attrs as Record<string, unknown>;
+  return {
+    kind: "table",
+    protected: false,
+    ...(attrs.docxIndex ? { docxIndex: Number(attrs.docxIndex) } : {}),
+    ...(attrs.layoutSection ? { layoutSection: String(attrs.layoutSection) } : {}),
+    ...(attrs.layoutSectionEnd ? { layoutSectionEnd: true } : {}),
+    style: {},
+    table: { colWidthsPx, rows },
+  };
+}
+
 function textBlockToProjection(node: PMNode, kind: DocProjectionBlock["kind"]): DocProjectionBlock {
   const attrs = node.attrs as Record<string, unknown>;
   const block: DocProjectionBlock = {
@@ -202,6 +256,9 @@ export function editorDocToBlocks(doc: PMNode): DocProjectionBlock[] {
         return;
       case "heading":
         blocks.push(textBlockToProjection(node, "heading"));
+        return;
+      case "table":
+        blocks.push(tableToProjection(node));
         return;
       case "blockquote": {
         let inner: PMNode | null = null;
