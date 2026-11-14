@@ -1706,7 +1706,20 @@ export function Editor() {
           const state = paginationKey.getState(editor.state);
           const plan = state?.plan;
           if (!plan) return { enabled: state?.enabled ?? false, pages: 0 };
-          const breaks = (plan.breaks ?? []).slice(0, 12);
+          // 把断点位置翻译成附近块文字，便于直接对上界面上的白条。
+          const doc = editor.state.doc;
+          const describe = (breakInfo: unknown) => {
+            const info = breakInfo as { pos?: number; from?: number };
+            const pos = Number(info.pos ?? info.from ?? 0);
+            try {
+              const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+              const text = ($pos.parent.textContent ?? "").trim().slice(0, 28);
+              return { ...info, text };
+            } catch {
+              return info;
+            }
+          };
+          const breaks = (plan.breaks ?? []).slice(0, 12).map(describe);
           return {
             enabled: state?.enabled ?? false,
             pages: plan.pages?.length ?? 0,
