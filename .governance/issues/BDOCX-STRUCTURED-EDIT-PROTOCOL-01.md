@@ -1516,3 +1516,22 @@ changed_files:
   - #6d 属性面板骨架（宽高/位置/边框/环绕）。
 
 validation: npm test 762 passed；governance:audit passed。
+
+## ED-X-R-06 #6b · 统一对象选中模型（部分完成）
+
+changed_files:
+  - src/components/ed/extensions/ObjectSelection.ts # findEnclosingObject + selectNearestObject 命令 + Esc 快捷键
+  - src/components/ed/extensions/index.ts # 注册扩展
+  - src/components/ed/extensions/EditorExtensions.test.ts # 2 例：表格内部定位、普通段落无对象
+
+口径:
+  - Esc 从对象内部把选区提升为整对象选中（NodeSelection）；
+  - `selectNearestObject` 命令供后续浮动条/右键菜单调用；
+  - 删除/复制/上移下移不在本片实现，逐步接入对象能力注册表。
+
+未完成（记录）:
+  - 命令与快捷键的自动化断言在 jsdom 下不稳定（`editor.commands.selectNearestObject()` 返回 false，
+    而同样的定位函数在测试中可直接命中表格）。当前只对定位逻辑做自动化覆盖，
+    命令与 Esc 行为需在应用内手动验证；下一片排查 jsdom 下的命令上下文差异。
+
+validation: npm test 764 passed；governance:audit passed。

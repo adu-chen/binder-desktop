@@ -1,0 +1,72 @@
+/**
+ * 统一对象选中模型（ED-X-R-06 #6b）。
+ *
+ * 目标：表格/图片/封面/目录/受保护对象共用一套"选中对象"的入口，避免各对象自建快捷键。
+ * 本切片只提供两个动作：
+ *   - Esc：从对象内部把选区提升为"整对象选中"（NodeSelection）；
+ *   - selectObject：命令式选中最近的祖先对象（供浮动条/右键菜单调用）。
+ * 删除、复制、上移下移等动作不在此实现，由注册表（edObjectActions）与后续切片接入。
+ */
+import { Extension } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import { isEditorObject } from "../../../services/edObjectActions";
+
+declare module "@tiptap/core" {
+  interface Commands<ReturnType> {
+    objectSelection: {
+      /** 选中包含当前光标的最近对象节点；没有则返回 false。 */
+      selectNearestObject: () => ReturnType;
+    };
+  }
+}
+
+/** 找到包含 pos 的最近对象节点（含 pos 本身）。 */
+export function findEnclosingObject(
+  doc: PMNode,
+  pos: number,
+): { pos: number; node: PMNode } | null {
+  const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+  for (let depth = $pos.depth; depth >= 0; depth -= 1) {
+    const node = $pos.node(depth);
+    if (node && isEditorObject(node.type.name)) {
+      return { pos: $pos.before(depth), node };
+    }
+  }
+  return null;
+}
+
+export const ObjectSelection = Extension.create({
+  name: "objectSelection",
+
+  addCommands() {
+    return {
+      selectNearestObject:
+        () =>
+        ({ state, view }) => {
+          const found = findEnclosingObject(state.doc, state.selection.from);
+          if (!found) return false;
+          const selection = NodeSelection.create(state.doc, found.pos);
+          view.dispatch(state.tr.setSelection(selection).scrollIntoView());
+          return true;
+        },
+    };
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      Escape: () => {
+        const { state, view } = this.editor;
+        if (state.selection instanceof NodeSelection) return false;
+        const found = findEnclosingObject(state.doc, state.selection.from);
+        if (!found) return false;
+        view.dispatch(
+          state.tr
+            .setSelection(NodeSelection.create(state.doc, found.pos))
+            .scrollIntoView(),
+        );
+        return true;
+      },
+    };
+  },
+});

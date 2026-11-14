@@ -725,7 +725,7 @@
       const stopped = state.stopped;
       return {
         status: stopped ? 'cancelled' : 'active',
-        statusText: stopped ? '已结束 · 已停止运行时' : '自动继续中 · 第 2 轮',
+        statusText: stopped ? '已结束 · 已停止' : '自动继续中 · 第 2 轮',
         goal: GOAL,
         revision: 1,
         revisionNote: '',
@@ -793,7 +793,7 @@
       const stopped = state.stopped;
       return {
         status: stopped ? 'cancelled' : 'active',
-        statusText: stopped ? '已结束 · 已停止运行时' : '执行中 · 路线已修订',
+        statusText: stopped ? '已结束 · 已停止' : '执行中 · 路线已修订',
         goal: GOAL,
         revision: 2,
         revisionNote: '检测到 §3.2 引用了尚未登记的新概念「投影游标」，已插入术语校验步骤。',
@@ -876,7 +876,7 @@
     function sceneDecision() {
       const resolved = state.decisionResolved;
       return {
-        status: resolved ? 'completed' : 'waiting',
+        status: resolved === 'confirm' ? 'completed' : resolved === 'reject' ? 'cancelled' : 'waiting',
         statusText: resolved === 'confirm'
           ? '已结束 · 已执行并完成'
           : resolved === 'reject'
@@ -1087,8 +1087,9 @@
         render();
       });
 
-      // Stream
+      // Stream（保留滚动位置，避免每次交互跳回顶部）
       const stream = document.getElementById('stream');
+      const streamScroll = stream.scrollTop;
       stream.innerHTML = data.messages.map(m => {
         if (m.role === 'divider') {
           return `<div class="divider"><div class="divider-line"></div><span class="divider-pill">${m.label}</span><div class="divider-line"></div></div>`;
@@ -1154,6 +1155,7 @@
       }).join('') + (data.stoppedNote
         ? '<div class="stream-note">运行时已停止：已生成内容、修改建议与消息保持原样，仍可独立裁决与保存。</div>'
         : '');
+      stream.scrollTop = streamScroll;
 
       stream.querySelectorAll('[data-diag]').forEach(b => b.addEventListener('click', () => {
         state.expandedDiag[b.dataset.diag] = !state.expandedDiag[b.dataset.diag];
@@ -1266,6 +1268,7 @@
     });
 
     document.getElementById('reset-btn').addEventListener('click', () => {
+      state.scenario = 'auto_continue';
       state.stopped = false;
       state.retried = false;
       state.diffAccepted = false;
@@ -1273,7 +1276,7 @@
       state.dockExpanded = false;
       state.expandedTG = {};
       state.expandedDiag = {};
-      state.logs = ['[reset] 已重置原型状态（坞回到折叠）'];
+      state.logs = ['[reset] 已重置原型状态（回到场景 1，坞折叠）'];
       render();
     });
 

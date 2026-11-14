@@ -941,7 +941,21 @@ X-FORBID-005（不绕过 ED 接口）、X-SHARED-001（共享结构经 SYS）、
 
 #### 7.2.3 UI 契约
 
-- 不展示独立顶部 TaskRun 控制卡；任务投影只在复杂任务中以轻量进度/等待状态呈现；
+- 复杂任务可展示常驻编排坞（Orchestration Dock）：绑定当前会话的活动 TaskRun，默认折叠为一行
+  「状态 / 目标 / 当前路线修订 / 已完成与计划步数 + 进度条」，展开后并列 `observedSteps` 与
+  `candidateSteps`；坞只读投影，本身不下发任何“执行下一步”或“继续”命令。
+- 坞不设自动继续开关、暂停或恢复控制：自动继续是默认行为，不存在“自动 / 手动”模式切换；用户通过
+  发送指令或停止运行表达意图。任务投影只在存在 TaskRun 的会话展示，Chat 模式与无活动任务会话不显示坞。
+- 运行中 Composer 主按钮在原位切换为“停止”：调用 `ag_cancel_turn` 结束当前运行时，由取消结算把
+  TaskRun 置为已停止/取消；停止后已生成内容、DiffCard 与消息保持原样，Diff 仍可独立裁决与保存。
+  不得把停止呈现为“已完成”，也不得把未执行候选步骤标记为完成。
+- 失败与中断复用同一恢复位：失败步骤作为真实事件投影进入 `observedSteps`（状态 failed），给出错误码
+  与可重试性；重试重新发起回合重跑该步，不得重复已完成的批次。重启后的中断呈现为「已中断 · 需要重新计划」，
+  不得自动重放旧确认或旧计划。
+- 状态语义与配色：执行中=绿、等待用户=琥珀、失败/中断=红、完成/取消/用户停止=中性；路线修订属于结构性
+  信息，用中性色呈现，不占用警示色；完成步骤用 ✓ 加降饱和，不得使用删除线。
+- 存在待裁决 DecisionRequest 时，Composer 输入与主按钮同时门控（placeholder 与 disabled 一致），
+  不得只改提示文案；等待原因在坞内只呈现一次，细节由 DecisionBar 承担。
 - ToolCallCard / DiffCard 与当前动作均从同一事件序列按时序投影，恢复后顺序一致；
 - 等待确认 / 等待补充 / 完成 / 失败 / 中断必须来自真实事件，等待期间无 provider 或工具在后台运行；
 - DecisionRequest 卡裁决原业务事实；TaskRun/TaskPlan 仅随事件更新，不接收“执行下一步”命令。
@@ -1202,6 +1216,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-14 | v2.88 | UI 契约修订（原型 docs/binder_ui/agent-orchestration.html）：允许复杂任务展示常驻编排坞（默认折叠、只读 TaskRun 投影，不设自动继续开关与暂停/恢复）；运行中 Composer 主按钮原位切换为「停止」并经 ag_cancel_turn 结算 TaskRun；补齐失败/中断恢复位与状态色语义（执行中绿 / 等待琥珀 / 失败红 / 结束中性，路线修订用中性色，完成步骤禁用删除线）；等待原因与 DecisionBar 去重、输入与主按钮同源门控。 |
 | 2026-11-13 | v2.87 | AG-BASELINE-CONVERGENCE-01：收敛 Agent 1.0 极简基线——协议零封套化、`write_content` 并入 `propose_edit`、单 Turn 内置预览同步握手与 `read_ctx` 原地刷新、下线前端伪造 Prompt 跨 Turn 续跑，代码与提示词同步净化。 |
 | 2026-11-01 | v2.86 | PI-AG-TASKRUN-27：仅 awaiting_ack 阻止完成；interrupted 可凭 checkpoint/锚点恢复；acknowledged 不参与完成判定。 |
 | 2026-11-01 | v2.85 | PI-AG-DEADLOCK-26：锚点注入先释放 DB 锁再 record_internal，避免自锁。 |

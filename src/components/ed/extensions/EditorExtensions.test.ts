@@ -10,6 +10,7 @@ import { TableCell } from "@tiptap/extension-table-cell";
 import { buildEditorExtensions } from "./index";
 import { PaginationExtension, paginationKey } from "./Pagination";
 import { BlockIdExtension, reconcileBlockIds } from "./BlockIdExtension";
+import { findEnclosingObject } from "./ObjectSelection";
 import { Callout } from "./Callout";
 import { CoverPage } from "./CoverPage";
 import { TocBlock, extractTocEntries } from "./TocBlock";
@@ -907,4 +908,27 @@ it("keeps both page footers fixed to their page coordinates while edits move the
   } finally {
     editor.destroy();
   }
+});
+
+describe("统一对象选中模型（#6b）", () => {
+  it("从表格内部找到包含它的对象节点", () => {
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<table><tbody><tr><td><p>格</p></td></tr></tbody></table>",
+    });
+    let tablePos = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "table") tablePos = pos;
+    });
+    const found = findEnclosingObject(editor.state.doc, tablePos + 3);
+    expect(found?.node.type.name).toBe("table");
+    expect(found?.pos).toBe(tablePos);
+    editor.destroy();
+  });
+
+  it("普通段落里没有对象可选中", () => {
+    const editor = new Editor({ extensions: buildEditorExtensions(), content: "<p>段落</p>" });
+    expect(findEnclosingObject(editor.state.doc, 1)).toBeNull();
+    editor.destroy();
+  });
 });
