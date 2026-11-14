@@ -2381,3 +2381,65 @@ fn block_changes_update_matches_html_save() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// S10-5 保存影子：同一处编辑分别经 HTML 保存与结构化变更集写回，比较 document.xml。
+fn shadow_compare(original_html: &str, edited_html: &str, changes: serde_json::Value) -> (String, String) {
+    let docx = html_to_docx(original_html, None).unwrap();
+    let dir = unique_test_dir("save-shadow");
+    std::fs::create_dir_all(&dir).unwrap();
+    let by_html = patch_docx_with_html(&docx, edited_html, None).unwrap();
+    let by_changes = super::block_apply::apply_block_changes(&docx, &changes, Some(&dir.join("m"))).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+    (
+        read_zip_entry(&by_changes, "word/document.xml"),
+        read_zip_entry(&by_html, "word/document.xml"),
+    )
+}
+
+#[test]
+fn save_shadow_body_paragraph_edit() {
+    let original = r#"<h1>标题一</h1><p style="margin-top: 12pt; margin-bottom: 6pt">正文甲</p><p>正文乙</p>"#;
+    let edited = r#"<h1>标题一</h1><p style="margin-top: 12pt; margin-bottom: 6pt">正文甲改</p><p>正文乙</p>"#;
+    let changes = serde_json::json!({ "changes": [
+        { "op": "update", "docxIndex": 1, "block": {
+            "kind": "paragraph",
+            "style": { "marginTop": "12pt", "marginBottom": "6pt" },
+            "runs": [{ "kind": "text", "text": "正文甲改" }]
+        }}
+    ]});
+    let (by_changes, by_html) = shadow_compare(original, edited, changes);
+    assert_eq!(by_changes, by_html, "段落编辑：两条保存路径的 document.xml 不一致");
+}
+
+#[test]
+fn save_shadow_insert_and_delete() {
+    let original = r#"<p>一</p><p>二</p><p>三</p>"#;
+    let edited = r#"<p>一</p><p>新增</p><p>三</p>"#;
+    let changes = serde_json::json!({ "changes": [
+        { "op": "delete", "docxIndex": 1 },
+        { "op": "insert", "afterDocxIndex": 0, "block": {
+            "kind": "paragraph",
+            "runs": [{ "kind": "text", "text": "新增" }]
+        }}
+    ]});
+    let (by_changes, by_html) = shadow_compare(original, edited, changes);
+    assert_eq!(by_changes, by_html, "增删：两条保存路径的 document.xml 不一致");
+}
+
+#[test]
+fn save_shadow_heading_and_list_item_edits() {
+    let original = r#"<h2>小标题</h2><ul><li>条目一</li><li>条目二</li></ul>"#;
+    let edited = r#"<h2>小标题改</h2><ul><li>条目一改</li><li>条目二</li></ul>"#;
+    let changes = serde_json::json!({ "changes": [
+        { "op": "update", "docxIndex": 0, "block": {
+            "kind": "heading", "headingLevel": 2,
+            "runs": [{ "kind": "text", "text": "小标题改" }]
+        }},
+        { "op": "update", "docxIndex": 1, "block": {
+            "kind": "listItem", "list": { "kind": "bullet", "level": 0 },
+            "runs": [{ "kind": "text", "text": "条目一改" }]
+        }}
+    ]});
+    let (by_changes, by_html) = shadow_compare(original, edited, changes);
+    assert_eq!(by_changes, by_html, "标题/列表编辑：两条保存路径的 document.xml 不一致");
+}

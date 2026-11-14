@@ -1193,3 +1193,24 @@ validation:
 未做（S10-5）:
   - 保存影子对照：同一编辑分别经两条路径保存，比较 document.xml（需在原生侧提供 dry-run 或比较函数）。
   - 真实文档手动验收：开启开关后"编辑→保存→重开"，并确认回退计数为 0。
+
+## S10-5 · 保存影子对照（HTML 保存 vs 结构化变更集）
+
+changed_files:
+  - src-tauri/src/doc/native_docx/tests.rs # 3 个影子用例（同一编辑、两条路径，比较 document.xml）
+
+用例与结果（全部 assert_eq 通过）:
+  1. `save_shadow_body_paragraph_edit` —— 段落文本 + 段距样式的 update；
+  2. `save_shadow_insert_and_delete` —— 同批 delete 索引 1 + insert 到索引 0 之后；
+  3. `save_shadow_heading_and_list_item_edits` —— 标题文本与列表项文本各一条 update。
+
+含义：在这三类最常见编辑上，结构化写回与整篇 HTML 保存产出的 `word/document.xml` **完全一致**。
+
+validation:
+  - cargo test --lib doc::native_docx::tests::save_shadow # 3 passed
+  - 全量 cargo test --lib # 555 passed（见下条 S10 收口记录）
+
+未做（需要人工验收）:
+  - 真实工作区文档：开启 `binder.bdocxStructuredSave` 后走"编辑→保存→重开"，
+    并确认无 `[bdocx-structured-save] … 回退 HTML 保存` 告警。
+  - 表格/封面/目录/受保护对象的回算与写回（当前显式回退 HTML）。
