@@ -1973,7 +1973,9 @@ fn resolve_execution_grant_and_decision(
             }),
         )
         .map_err(ToolGrantFailure::Propagate)?;
-    let tool_was_visible = tool_is_visible_in_manifest(facts.tools, &facts.call.name);
+    let tool_was_visible = tool_is_visible_in_manifest(facts.tools, &facts.call.name)
+        || (facts.call.name == "write_content"
+            && tool_is_visible_in_manifest(facts.tools, "propose_edit"));
     let tool_decision = facts.arg_parse_error_none.then(|| {
         let validated = ag::tool_registry::validate_requested_tool_for_grant(
             &facts.call.name,

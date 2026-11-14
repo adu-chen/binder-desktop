@@ -1214,3 +1214,19 @@ validation:
   - 真实工作区文档：开启 `binder.bdocxStructuredSave` 后走"编辑→保存→重开"，
     并确认无 `[bdocx-structured-save] … 回退 HTML 保存` 告警。
   - 表格/封面/目录/受保护对象的回算与写回（当前显式回退 HTML）。
+
+## S10-4c · 未覆盖块以不透明块参与比较（避免整篇回退）
+
+真实文档验收发现：`02_BDocx直接编辑与双向保真` 含封面，`editorDocToBlocks` 直接抛
+`UnsupportedEditorBlockError: coverPage`，导致**整篇**回退 HTML——即使编辑只发生在普通段落。
+
+改为：表格/封面/目录/受保护对象在回算时以**不透明块**参与比较（kind 映射保留，
+内容以 `\0opaque:<JSON>` 指纹放在 runs 里）。内容未改动时签名一致，不进入变更集；
+真被改动时才送到 Rust，由 `DOC_BLOCK_UNSUPPORTED*` 显式拒绝并回退 HTML。
+
+效果：文档里有封面/目录/表格不再妨碍"普通段落编辑走结构化保存"；回退只发生在
+真正改动这些未覆盖块时。用例已改为断言不透明块的 kind/protected/指纹前缀。
+
+validation:
+  - npx tsc --noEmit / npm test # passed（29 files / 755 tests）
+  - npm run governance:audit # passed

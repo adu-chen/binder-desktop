@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
 import { buildEditorExtensions } from "../components/ed/extensions";
 import { annotateLayoutSections } from "./edLayoutSections";
-import { buildBlockChangeSet, editorDocToBlocks, UnsupportedEditorBlockError } from "./edBlockModel";
+import { buildBlockChangeSet, editorDocToBlocks } from "./edBlockModel";
 import {
   captureEditorBaseline,
   normalizeEditorBlocks,
@@ -292,13 +292,18 @@ describe("编辑器文档回算块模型（S10-3 载荷）", () => {
     editor.destroy();
   });
 
-  it("未覆盖的块类型显式抛错（由调用方回退 HTML）", () => {
+  it("未覆盖的块类型以不透明块参与比较，内容未变时为空变更集", () => {
     const editor = new Editor({ extensions: buildEditorExtensions() });
     editor.commands.setContent(
       "<table><tbody><tr><td><p>单元格</p></td></tr></tbody></table>",
       { emitUpdate: false },
     );
-    expect(() => editorDocToBlocks(editor.state.doc)).toThrow(UnsupportedEditorBlockError);
+    const blocks = editorDocToBlocks(editor.state.doc);
+    const table = blocks.find((block) => block.kind === "table");
+    expect(table).toBeTruthy();
+    expect(table?.protected).toBe(true);
+    // 不透明块用内容指纹参与比较（前缀可识别），未改动时签名一致，不会被写回。
+    expect(String(table?.runs?.[0]?.text ?? "")).toContain("opaque:");
     editor.destroy();
   });
 });

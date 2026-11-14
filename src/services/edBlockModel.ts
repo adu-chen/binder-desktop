@@ -209,8 +209,26 @@ export function editorDocToBlocks(doc: PMNode): DocProjectionBlock[] {
         blocks.push(block);
         return;
       }
-      default:
-        throw new UnsupportedEditorBlockError(name);
+      default: {
+        // 未覆盖但需要参与比较的块（表格/封面/目录/受保护对象）：以不透明块占位。
+        // 内容未变时不会进入变更集（签名一致）；真被改动时会送到 Rust 并显式拒绝，
+        // 保存随即回退整篇 HTML——既不妨碍未涉及它们的编辑，也不会静默写坏。
+        const opaqueKind: DocProjectionBlock["kind"] =
+          name === "table" ? "table"
+            : name === "coverPage" ? "coverPage"
+              : name === "tocBlock" ? "toc"
+                : "protected";
+        const index = node.attrs.docxIndex;
+        blocks.push({
+          kind: opaqueKind,
+          protected: true,
+          ...(index ? { docxIndex: Number(index) } : {}),
+          style: {},
+          // 用不可见前缀标记"这是不透明块的内容指纹"，仅供比较，不参与写回。
+          runs: [{ kind: "text", text: `\u0000opaque:${JSON.stringify(node.toJSON())}` }],
+        });
+        return;
+      }
     }
   });
   return blocks;

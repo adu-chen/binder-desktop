@@ -324,7 +324,7 @@ fn control_schema() -> serde_json::Value {
                     "requiredContext": { "type": "array", "items": { "type": "string" } },
                     "confirmationPoints": { "type": "array", "items": { "type": "string" } }
                 },
-                "required": ["goal", "intentType", "targetCandidates", "sideEffectIntent", "ambiguity", "requiredContext", "confirmationPoints"],
+                "required": ["goal", "intentType", "sideEffectIntent", "ambiguity"],
                 "additionalProperties": false
             },
             "route": {
@@ -333,7 +333,7 @@ fn control_schema() -> serde_json::Value {
                     "summary": { "type": "string" },
                     "steps": { "type": "array", "items": { "type": "string" } }
                 },
-                "required": ["summary", "steps"],
+                "required": ["summary"],
                 "additionalProperties": false
             }
         },
@@ -1225,8 +1225,8 @@ pub fn direct_protocol_prompt() -> &'static str {
     "[BINDER TURN OUTPUT PROTOCOL — DIRECT BUSINESS TOOLS]\n\
 无原生 tool_calls 的回复必须先输出 <binder-turn-control>合法 JSON</binder-turn-control> 再输出正文（含 version、nextAction、intent、route，使用双引号，不加 Markdown 围栏）。\n\
 需要工具时只调用本轮原生业务函数，不构造传输函数或 calls 包裹层。每次业务工具调用的 arguments 顶层都必须包含完整 _binderTurn（version=binder-turn-control-v1、nextAction=tool、intent、route；同一响应多只读调用时运行时以首个为主控制，不得嵌套进子对象）。有副作用、提案、计划或裁决工具必须单独提交。不要在正文中打印工具 JSON 或 nextAction=tool 封套。\n\
-澄清示例：<binder-turn-control>{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"clarify\",\"intent\":{\"goal\":\"确定目标\",\"intentType\":\"organize_workspace\",\"targetCandidates\":[],\"sideEffectIntent\":\"structure_plan\",\"ambiguity\":\"blocking\",\"requiredContext\":[],\"confirmationPoints\":[]},\"route\":{\"summary\":\"等待目标补充\",\"steps\":[]},\"clarificationQuestion\":\"要处理哪份文件？\"}</binder-turn-control>要处理哪份文件？\n\
-直接回答示例：<binder-turn-control>{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"final\",\"intent\":{\"goal\":\"回应问候\",\"intentType\":\"answer\",\"targetCandidates\":[],\"sideEffectIntent\":\"none\",\"ambiguity\":\"none\",\"requiredContext\":[],\"confirmationPoints\":[]},\"route\":{\"summary\":\"直接回应\",\"steps\":[]}}</binder-turn-control>你好，有什么需要我帮忙？\n\
+澄清示例：<binder-turn-control>{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"clarify\",\"intent\":{\"goal\":\"确定目标\",\"intentType\":\"organize_workspace\",\"sideEffectIntent\":\"structure_plan\",\"ambiguity\":\"blocking\"},\"route\":{\"summary\":\"等待目标补充\"},\"clarificationQuestion\":\"要处理哪份文件？\"}</binder-turn-control>要处理哪份文件？\n\
+直接回答示例：<binder-turn-control>{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"final\",\"intent\":{\"goal\":\"回应问候\",\"intentType\":\"answer\",\"sideEffectIntent\":\"none\",\"ambiguity\":\"none\"},\"route\":{\"summary\":\"直接回应\"}}</binder-turn-control>你好，有什么需要我帮忙？\n\
 final 可选 completion={\"status\":\"report_only|blocked|no_op|partial\",\"reason\":\"...\"}（可附 reasonCode：missing_authorization/target_ambiguous/baseline_stale/tool_unavailable），findings 仅引用真实证据 ID；revision/sourceEventSeq 由系统维护。\n\
 [/BINDER TURN OUTPUT PROTOCOL]"
 }

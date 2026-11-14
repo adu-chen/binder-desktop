@@ -150,7 +150,10 @@ pub(super) fn resolve_capability_grant_v2(
         ]);
     }
     if !explicit_edit_targets.is_empty() && runtime_is_active {
-        allowed_tools.extend(["propose_edit", "write_content", "edit_blocked"]);
+        allowed_tools.extend(["propose_edit", "edit_blocked"]);
+        if !matches!(purpose, CapabilityGrantPurposeV2::PromptManifest) {
+            allowed_tools.push("write_content");
+        }
     }
     if runtime_is_active && factors.active_bdocx && factors.table_ops_available {
         allowed_tools.push("list_tables");
@@ -1501,7 +1504,7 @@ pub fn tool_definitions_json_for_grant(
             .any(|value| value == "bdocx_image_ops_allowed");
         // Do not advertise table/image routes in a generic description after their
         // schemas have been removed. Format-specific instructions remain separately gated.
-        definition["function"]["description"] = "对已授权既有文档生成修改建议，不直接写盘；成功只表示建议已生成，pending 不阻塞后续批次。只选择operation枚举及当前文档声明允许的操作；精确节点修改先read_doc(blocks)取得完整结构、base及fingerprint，正文阅读页不是HTML编辑载荷。新建文档用plan_workspace_operation。结果中的created_block_ids是本次新建块；分块续写时下一块以最后一个新块为insert_after锚点，并使用预览回执后的新base。".into();
+        definition["function"]["description"] = "对已授权既有文档生成修改建议，不直接写盘；成功只表示建议已生成，pending 不阻塞后续批次。纯文本局部修改用 replace_block（禁止传入 HTML 标签）；富文档内容修改用 block_ops（既可传 base+operations，也可直接传 base+action(insert_before/insert_after/append)+blocks([{type,text,level}]) 由运行时编译）。精确节点修改先 read_doc(blocks) 取得结构与 base；新建文档用 plan_workspace_operation。分块续写时以 created_block_ids 最后一个新块为 insert_after 锚点，并使用最新 currentDocument base。".into();
         let allowed = |operation: &str| match operation {
             "table_ops" => table_allowed,
             "image_ops" => image_allowed,
@@ -1661,6 +1664,7 @@ mod tests {
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(names.len(), compact.as_array().unwrap().len());
         assert_eq!(names, plain.allowed_tools.iter().cloned().collect());
+        assert!(!names.contains("write_content"), "PromptManifest 仅暴露唯一写工具 propose_edit");
         let propose_chars = propose.to_string().chars().count();
         super::super::model_output::decorate_tool_definitions(&mut compact).unwrap();
         eprintln!(
