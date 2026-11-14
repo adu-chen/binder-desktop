@@ -1550,3 +1550,19 @@ changed_files:
 未做（#6c-2）:
   - 浮动条 UI：选中对象时出现在对象上方，动作从 edObjectActions 取；
   - 右键菜单接入；属性面板入口（#6d）。
+
+## ED-X-R-06 #11-2 · 编辑媒体写入 IPC（函数图插入前置）
+
+changed_files:
+  - src-tauri/src/doc/routes.rs # doc.write_edit_media：base64 → 编辑媒体目录 media/<name>，返回相对 src
+  - src-tauri/src/lib.rs # 注册命令
+  - src/services/docService.ts # writeEditMedia(relPath, filename, bytes, baseline)
+
+口径:
+  - 仅 BDocx 会话可写；文件名白名单（字母数字与 ._-），扩展名限 png/jpg/jpeg/webp/svg；
+  - 单文件 ≤ 8MB；写入位置 `<edit_media>/media/<name>`，与 `register_image` 的解析一致；
+  - 返回 `{ src: "media/<name>" }`，可直接用于 `setImage({ src })`。
+
+validation: cargo check passed；npx tsc 无错误；governance:audit passed。
+
+未做: 插入对话框（表达式/范围/预览）与工具栏入口。

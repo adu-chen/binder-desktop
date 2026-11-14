@@ -56,9 +56,11 @@
       --rule-faint:     rgba(244, 241, 234, 0.06);
 
       --rust:           #D85E3A;
+      --rust-2:         #C24A2A;
       --rust-bg:        rgba(216, 94, 58, 0.14);
 
       --forest:         #5BAA76;
+      --forest-2:       #74C18E;
       --forest-bg:      rgba(91, 170, 118, 0.14);
 
       --gold:           #D1A33E;
@@ -227,11 +229,12 @@
       color: #fff;
       flex-shrink: 0;
     }
-    /* 状态色是语义而不是装饰：执行中 / 需要你 / 失败中断 / 已结束 */
-    .badge-run  { background: var(--forest); }
-    .badge-need { background: var(--gold); }
-    .badge-fail { background: var(--rust); }
-    .badge-end  { background: var(--ink-4); }
+    /* 状态色沿用现有 DiffCard：PENDING=rust、校验/应用=gold、ACCEPTED=forest、结束=中性 */
+    .badge-run  { background: var(--gold-bg);   color: var(--gold); }
+    .badge-need { background: var(--rust-bg);   color: var(--rust); }
+    .badge-fail { background: var(--rust-bg);   color: var(--rust); }
+    .badge-done { background: var(--forest-bg); color: var(--forest); }
+    .badge-end  { background: var(--bg-sunken); color: var(--ink-4); }
     .orch-goal {
       font-size: 12px;
       font-weight: 600;
@@ -315,7 +318,14 @@
     .step-row.completed { color: var(--ink-4); }
     .step-row.active { color: var(--ink); font-weight: 600; }
     .step-row.failed { color: var(--rust); }
+    .step-row.waiting { color: var(--ink-2); }
     .step-row.cancelled { color: var(--ink-5); }
+    .step-row .step-icon { flex: 0 0 13px; width: 13px; text-align: center; font-family: var(--font-mono); }
+    .step-row.completed .step-icon { color: var(--forest); }
+    .step-row.active .step-icon { color: var(--gold); }
+    .step-row.waiting .step-icon { color: var(--rust); }
+    .step-row.failed .step-icon { color: var(--rust); }
+    .step-row.cancelled .step-icon { color: var(--ink-5); }
 
     /* Message stream */
     .stream {
@@ -423,19 +433,50 @@
       gap: 8px;
     }
     .diff-inline.accepted { border-left-color: var(--forest); }
+    .diff-inline.rejected { border-left-color: var(--ink-5); opacity: 0.72; }
+    .diff-summary-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-2);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+    .diff-batch {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.04em;
+      color: var(--ink-3);
+      background: var(--bg-sunken);
+      padding: 1px 4px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+    .diff-summary-preview {
+      margin-top: 2px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      line-height: 1.5;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .diff-summary-before { color: var(--rust-2); text-decoration: line-through; opacity: 0.82; }
+    .diff-summary-arrow { color: var(--ink-5); }
+    .diff-summary-after { color: var(--forest-2); }
+    .diff-summary-meta { margin-top: 2px; font-size: 10px; color: var(--ink-4); }
     .diff-accept-btn {
       font-size: 11px;
       padding: 3px 8px;
       border-radius: 3px;
-      background: var(--forest);
-      color: #fff;
+      border: 0.5px solid var(--forest);
+      color: var(--forest);
+      background: transparent;
       flex-shrink: 0;
     }
-    .diff-accept-btn.done {
-      background: var(--bg-elevated);
-      color: var(--forest);
-      border: 0.5px solid var(--rule);
-    }
+    .diff-done { font-size: 11px; color: var(--forest); flex-shrink: 0; }
+    .diff-done.muted { color: var(--ink-4); }
 
     /* Action Dock + Composer */
     .action-dock {
@@ -508,11 +549,12 @@
     /* 状态色语义图例 */
     .legend { display: flex; flex-direction: column; gap: 7px; font-size: 12px; color: var(--ink-2); }
     .legend-row { display: flex; align-items: center; gap: 8px; }
-    .legend-row b { font-weight: 600; min-width: 56px; }
+    .legend-row b { font-weight: 600; min-width: 68px; }
     .legend-row span:last-child { color: var(--ink-4); font-size: 11px; }
     .swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
-    .swatch-run  { background: var(--forest); }
-    .swatch-need { background: var(--gold); }
+    .swatch-run  { background: var(--gold); }
+    .swatch-need { background: var(--rust); }
+    .swatch-done { background: var(--forest); }
     .swatch-fail { background: var(--rust); }
     .swatch-end  { background: var(--ink-4); }
     .swatch-info { background: transparent; border: 1px solid var(--rule-strong); }
@@ -546,6 +588,219 @@
       overflow-y: auto;
     }
     .log-item { padding-bottom: 4px; border-bottom: 0.5px solid var(--rule-faint); }
+
+    /* ── 方案 B：完整 DiffCard（沿用应用现有形态与色语义） ───────── */
+    .diffcard {
+      border: 1px solid var(--rule-strong);
+      border-radius: 4px;
+      background: var(--bg-card);
+      padding: 8px 10px;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .diffcard-pending  { border-color: var(--rust); }
+    .diffcard-accepted { border-color: var(--forest); }
+    .diffcard-rejected { border-style: dashed; border-color: var(--ink-5); opacity: 0.62; }
+    .diffcard-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .diffcard-row-title { justify-content: space-between; gap: 8px; }
+    .diffcard-title {
+      font-weight: 600;
+      color: var(--ink-2);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .diffcard-badges { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .diffcard-badge {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.05em;
+      padding: 1px 5px;
+      border-radius: 3px;
+      color: var(--ink-4);
+      background: var(--bg-sunken);
+      flex-shrink: 0;
+    }
+    .diffcard-pending  .diffcard-state { color: var(--rust);   background: var(--rust-bg); }
+    .diffcard-accepted .diffcard-state { color: var(--forest); background: var(--forest-bg); }
+    .diffcard-row-location { justify-content: space-between; gap: 8px; }
+    .diffcard-location {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-4);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .diffcard-link {
+      font-size: 10px;
+      color: var(--ink-4);
+      padding: 0 3px;
+      flex-shrink: 0;
+    }
+    .diffcard-link:hover { color: var(--ink); }
+    .diffcard-row-before,
+    .diffcard-row-after,
+    .diffcard-detail-line {
+      display: grid;
+      grid-template-columns: 11px minmax(0, 1fr);
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      line-height: 1.5;
+    }
+    .diffcard-mark { color: var(--ink-5); font-weight: 700; text-align: center; }
+    .diffcard-before,
+    .diffcard-after {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .diffcard-before { color: var(--rust-2); text-decoration: line-through; opacity: 0.82; }
+    .diffcard-after  { color: var(--forest-2); }
+    .diffcard-row-actions { justify-content: space-between; gap: 8px; margin-top: 1px; }
+    .diffcard-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .diffcard-accept {
+      font-size: 10.5px;
+      padding: 2px 8px;
+      border-radius: 3px;
+      border: 0.5px solid var(--forest);
+      color: var(--forest);
+      background: transparent;
+    }
+    .diffcard-reject {
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 3px;
+      border: 0.5px solid transparent;
+      color: var(--ink-4);
+      background: transparent;
+    }
+    .diffcard-reject:hover { color: var(--rust); }
+    .diffcard-status {
+      flex: 1 1 auto;
+      min-width: 0;
+      text-align: right;
+      font-size: 9.5px;
+      color: var(--ink-4);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .diffcard-status-warn { color: var(--gold); }
+    .diffcard-status-ok   { color: var(--forest); }
+    .diffcard-status-err  { color: var(--rust); }
+    .diffcard-detail {
+      border-top: 0.5px dashed var(--rule);
+      padding-top: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .diffcard-detail pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      line-height: 1.5;
+      color: var(--ink-2);
+      background: var(--bg-page);
+      border-radius: 3px;
+      padding: 4px 5px;
+      max-height: 120px;
+      overflow: auto;
+    }
+    .diffcard-op-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+    .diffcard-op-tag {
+      font-size: 9.5px;
+      color: var(--ink-3);
+      background: var(--bg-sunken);
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+
+    /* ── 方案 B：Composer 上方的批量条（对应 DiffAllActionsBar） ─── */
+    .batch-bar {
+      border-top: 0.5px solid var(--rule);
+      background: var(--bg-elevated);
+      padding: 7px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .batch-count { font-size: 11px; color: var(--ink-3); }
+    .batch-count strong { font-family: var(--font-mono); color: var(--rust); font-weight: 600; }
+    .batch-actions { display: flex; align-items: center; gap: 6px; }
+
+    /* ── 坞里的待裁决入口 ─────────────────────────────────────── */
+    .dock-chip {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.04em;
+      padding: 1px 5px;
+      border-radius: 3px;
+      color: var(--rust);
+      background: var(--rust-bg);
+      flex-shrink: 0;
+    }
+    .flash { outline: 1px solid var(--gold); outline-offset: 1px; }
+
+    /* ── A / B 分区与对比 ─────────────────────────────────────── */
+    .section-head { display: flex; flex-direction: column; gap: 3px; }
+    .section-kicker {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--rust);
+    }
+    .section-title { font-size: 15px; font-weight: 600; color: var(--ink); }
+    .section-sub { font-size: 12px; color: var(--ink-4); line-height: 1.55; }
+    .compare-card { margin-top: 14px; }
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .compare-table th,
+    .compare-table td {
+      text-align: left;
+      padding: 7px 8px;
+      border-bottom: 0.5px solid var(--rule-faint);
+      vertical-align: top;
+    }
+    .compare-table th {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-4);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .compare-table td:first-child { color: var(--ink-2); white-space: nowrap; }
+    .compare-table td:nth-child(2) { color: var(--ink-3); }
+    .compare-table td:nth-child(3) { color: var(--ink-2); }
+    .compare-conclusion {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 0.5px solid var(--rule);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      line-height: 1.65;
+      color: var(--ink-2);
+    }
+    .compare-conclusion strong { color: var(--ink); }
   </style>
 </head>
 <body>
@@ -553,9 +808,15 @@
     <div class="topbar">
       <div>
         <div class="topbar-title">Binder UI · 单 Agent 任务编排与自动继续设计稿</div>
-        <div class="topbar-sub">DiffCard 裁决与保存独立于 Agent 生命周期；运行控制只保留两个动作：发送指令、停止运行时。自动继续是默认行为，不设开关</div>
+        <div class="topbar-sub">同一份 TaskRunView 驱动 A / B 两个面板；场景切换同时作用于两者。运行控制只有发送与停止，自动继续默认开启</div>
       </div>
       <div class="topbar-actions" id="topbar-actions"></div>
+    </div>
+
+    <div class="section-head">
+      <div class="section-kicker">方案 A</div>
+      <div class="section-title">轻量摘要：diff 只是消息流里的一行</div>
+      <div class="section-sub">坞负责“到哪了”；diff 行只给标题、批次和 before → after，裁决动作压缩成一个「接受」。</div>
     </div>
 
     <div class="grid">
@@ -572,19 +833,20 @@
           <button type="button" class="chat-add" title="新建对话">+</button>
         </div>
 
-        <div id="orch-dock" class="orch-dock"></div>
-        <div id="stream" class="stream"></div>
-        <div id="action-dock"></div>
+        <div id="orch-dock-a" class="orch-dock"></div>
+        <div id="stream-a" class="stream"></div>
+        <div id="action-dock-a"></div>
+        <div id="batch-bar-a"></div>
 
         <div class="composer">
           <div class="composer-box">
-            <textarea id="composer-input" class="composer-input" rows="2" placeholder="输入指令，或用 @ 引用文档/选区…"></textarea>
+            <textarea id="composer-input-a" class="composer-input" rows="2" placeholder="输入指令，或用 @ 引用文档/选区…"></textarea>
             <div class="composer-foot">
               <div style="display:flex; gap:8px; align-items:center;">
                 <span class="mini-btn" style="cursor:default;">编辑模式</span>
                 <span class="policy-note">自动继续 · 默认开启</span>
               </div>
-              <button type="button" id="primary-btn" class="send-btn">发送</button>
+              <button type="button" id="primary-btn-a" class="send-btn">发送</button>
             </div>
           </div>
         </div>
@@ -592,21 +854,22 @@
 
       <div class="side-col">
         <div class="card">
-          <div class="card-title">当前场景设计要点</div>
+          <div class="card-title">A · 场景设计要点</div>
           <div id="notes" class="notes"></div>
         </div>
         <div class="card">
-          <div class="card-title">状态色语义（本次修订）</div>
+          <div class="card-title">状态色语义（与现有 DiffCard 对齐）</div>
           <div class="legend">
-            <div class="legend-row"><span class="swatch swatch-run"></span><b>执行中</b><span>运行时有活动：步骤、工具或生成中</span></div>
-            <div class="legend-row"><span class="swatch swatch-need"></span><b>需要你</b><span>等待裁决或无进展暂停，运行已停止</span></div>
-            <div class="legend-row"><span class="swatch swatch-fail"></span><b>失败 / 中断</b><span>非用户意图的停止，可重试或重新计划</span></div>
-            <div class="legend-row"><span class="swatch swatch-end"></span><b>已结束</b><span>完成、拒绝或用户停止运行时</span></div>
+            <div class="legend-row"><span class="swatch swatch-run"></span><b>进行中</b><span>自动继续、工具执行、预览应用</span></div>
+            <div class="legend-row"><span class="swatch swatch-need"></span><b>需要你</b><span>等待裁决；失败与中断同色，靠文案和图标区分</span></div>
+            <div class="legend-row"><span class="swatch swatch-done"></span><b>已完成</b><span>步骤完成、Diff 已接受、已保存</span></div>
+            <div class="legend-row"><span class="swatch swatch-end"></span><b>已结束</b><span>拒绝、用户停止、过期</span></div>
             <div class="legend-row"><span class="swatch swatch-info"></span><b>修订 / 信息</b><span>路线修订是结构性信息，不是异常</span></div>
           </div>
           <div class="legend-note">
-            完成步骤用 ✓ + 降饱和呈现，不再使用删除线（删除线在本产品语义里表示“已删除”）。
-            警示色只留给“需要你”和“失败/中断”，路线修订改用中性色。
+            映射直接沿用 DiffCard：PENDING=rust、校验/应用=gold、ACCEPTED=forest、expired=虚线中性。
+            颜色全部取自应用现有 token（--rust/--gold/--forest/--ink-* 及其 -bg 底色），没有新增品牌色。
+            完成步骤用 ✓ + 降饱和，不使用删除线。
           </div>
         </div>
         <div class="card">
@@ -618,6 +881,91 @@
         </div>
       </div>
     </div>
+
+    <div class="section-head" style="margin-top:28px;">
+      <div class="section-kicker">方案 B</div>
+      <div class="section-title">完整 DiffCard：把内容裁决留在消息流里</div>
+      <div class="section-sub">复用现有 DiffCard 的信息结构：批次、状态、定位、before/after、接受/拒绝/展开、预览与保存状态；Composer 上方出现批量条。</div>
+    </div>
+
+    <div class="grid">
+      <div class="agent-panel">
+        <div class="chat-hd">
+          <div class="mode-toggle">
+            <button type="button">Chat</button>
+            <button type="button" class="active">Agent</button>
+          </div>
+          <div class="chat-tabs">
+            <span class="chat-tab active">重构第三章技术方案</span>
+            <span class="chat-tab">附录引用核对</span>
+          </div>
+          <button type="button" class="chat-add" title="新建对话">+</button>
+        </div>
+
+        <div id="orch-dock-b" class="orch-dock"></div>
+        <div id="stream-b" class="stream"></div>
+        <div id="action-dock-b"></div>
+        <div id="batch-bar-b"></div>
+
+        <div class="composer">
+          <div class="composer-box">
+            <textarea id="composer-input-b" class="composer-input" rows="2" placeholder="输入指令，或用 @ 引用文档/选区…"></textarea>
+            <div class="composer-foot">
+              <div style="display:flex; gap:8px; align-items:center;">
+                <span class="mini-btn" style="cursor:default;">编辑模式</span>
+                <span class="policy-note">自动继续 · 默认开启</span>
+              </div>
+              <button type="button" id="primary-btn-b" class="send-btn">发送</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="side-col">
+        <div class="card">
+          <div class="card-title">B · 与 A 的差异</div>
+          <div class="notes">
+            <div>• 同一份状态，换成真实 DiffCard 形态：标题 / 修改 1/2 / PENDING / 定位 / before-after / 接受·拒绝·展开 / 预览与保存状态。</div>
+            <div>• 批量条只在 B 出现：待裁决计数 + 全部接受 / 全部拒绝，位置与现应用一致（Composer 上方）。</div>
+            <div>• 坞里新增「待裁决 N」入口：点击跳到第一张待裁决卡，把任务进度和 diff 队列连起来。</div>
+            <div>• 两个面板共享同一投影：在任一侧接受或拒绝，另一侧同步；停止运行时卡片保持原样。</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">B 里的批量卡还需要吗？</div>
+          <div class="notes">
+            <div>• 需要，但角色是“完整性门禁”而不是“批量操作面板”：同一 proposalBatch 的卡收齐、同基准、目标不重叠才可裁决，防止半批裁决。</div>
+            <div>• 「全部接受 / 全部拒绝」建议按 TaskRun + 批次收窄；现在这条聚合所有 pending，跨任务一键接受在自动继续下风险更大。</div>
+            <div>• 若收窄后条目仍多，可以把计数收进坞的「待裁决 N」，把批量动作留在同一批次内。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card compare-card">
+      <div class="card-title">A / B 对比与结论</div>
+      <table class="compare-table">
+        <thead>
+          <tr><th>维度</th><th>方案 A · 轻量摘要</th><th>方案 B · 完整 DiffCard</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>diff 形态</td><td>一行：标题 + 修改 1/2 + before → after + 接受</td><td>完整卡：标题/批次/状态/定位/before/after/接受·拒绝·展开</td></tr>
+          <tr><td>内容审阅</td><td>不能；只能确认“有这张卡”</td><td>卡内直接看 before/after，展开可看完整段落和结构化操作</td></tr>
+          <tr><td>批量身份</td><td>显示 修改 1/2，但没有收齐门禁</td><td>同批收齐、同基准、目标不重叠才可裁决</td></tr>
+          <tr><td>批量动作</td><td>无</td><td>Composer 上方批量条：N 条待裁决 + 全部接受/拒绝</td></tr>
+          <tr><td>预览与保存</td><td>不表达</td><td>“预览已显示 → 接受 → 待保存”三段状态</td></tr>
+          <tr><td>长任务噪声</td><td>低，一张卡一行</td><td>高，多张卡会挤压消息流</td></tr>
+          <tr><td>与现有实现</td><td>需要新增一套摘要投影和接受入口</td><td>直接复用 DiffCard 与 deStore 状态</td></tr>
+          <tr><td>停止运行时</td><td>摘要仍在，可接受</td><td>卡片不清、不置灰，仍可裁决与保存</td></tr>
+        </tbody>
+      </table>
+      <div class="compare-conclusion">
+        <div><strong>建议：</strong>B 作为唯一的可裁决实体，A 作为它在长任务里的默认折叠摘要（点开后落到同一张卡）。不建议维护两套 diff 呈现。</div>
+        <div><strong>批量卡：</strong>保留，但把它当完整性门禁而不是批量面板；「全部接受/拒绝」按 TaskRun + 批次收窄，或把计数收进坞的「待裁决 N」。</div>
+        <div><strong>生命周期：</strong>Diff 与 Agent 解耦；停止运行时不清卡、不置灰，已生成内容仍可裁决与保存。</div>
+        <div><strong>配色：</strong>继续用 PENDING=rust、应用=gold、ACCEPTED=forest、结束=中性的现有语义，不新增品牌色。</div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -626,29 +974,29 @@
         id: 'auto_continue',
         label: '1. 自动继续中',
         notes: [
-          '• 编排坞默认折叠成一行：状态徽标 / 目标 / 已完成步数 + 进度条；展开后才看 observed 与 candidate 两栏。',
-          '• 控制面只有两个动作：发送指令、停止运行时。没有自动继续开关，也没有暂停/恢复——续跑是默认行为。',
-          '• 运行中 Composer 主按钮原位变成「停止」，点击即结束当前 TaskRun；停止后已生成内容与修改建议保持原样。',
-          '• 内部续跑（internalContinuation）不伪造用户气泡，用分割线衔接；连续只读工具折叠成一条摘要，展开可看回执。',
-          '• 坞绑定当前会话的活动 TaskRun：无 TaskRun 的会话（以及 Chat 模式）不显示坞。'
+          '• 坞默认折叠：状态徽标 / 目标 / 待裁决数 / 步数 + 进度条；展开才看 observed 与 candidate 两栏。',
+          '• 控制面只有发送与停止。没有自动继续开关，也没有暂停/恢复——续跑是默认行为；运行中发送键原位变「停止」。',
+          '• A 的 diff 只有摘要行：标题 + 修改 1/2 + before → after + 接受。没有拒绝、明细和批量条，完整裁决在 B。',
+          '• 停止运行时不清卡、不置灰：已生成的 diff 仍可独立裁决与保存。',
+          '• 内部续跑不伪造用户气泡，用分割线衔接；连续只读工具折叠成一条摘要，展开可看回执。'
         ]
       },
       {
         id: 'route_revision',
         label: '2. 路线动态修订',
         notes: [
-          '• revision v1 → v2 可解释：坞内出现中性色的「修订 v2」与原因说明，不再占用警示色。',
+          '• revision v1 → v2 可解释：坞内出现中性色的「修订 v2」与原因说明，不占用警示色。',
           '• 历史与候选严格隔离：已执行的 2 步保留在 observedSteps 不变，只有 candidateSteps 被整批替换。',
-          '• 进度按「已完成 / 当前计划步数」显示：插入新候选后分母会变、进度可能回退，这是诚实的计划完成度，不是任务完成度。'
+          '• 进度按「已完成 / 当前计划步数」显示；插入新候选后分母会变，这是诚实的计划完成度。'
         ]
       },
       {
         id: 'paused_no_progress',
         label: '3. 无进展暂停',
         notes: [
-          '• 暂停只来自 Agent 自身状态（连续轮次无新进展）；DiffCard 不构成阻塞：待裁决、已接受、未保存都不影响续跑。',
-          '• 没有「手动继续」按钮：补充更具体的指令即自动继续，恢复不是一种模式切换。',
-          '• 「需要你」用琥珀、「失败/中断」用红，两者不再共用同一个颜色。'
+          '• 暂停只来自 Agent 自身状态；DiffCard 不构成阻塞：待裁决、已接受、未保存都不影响续跑。',
+          '• 没有「手动继续」按钮：补充更具体的指令即自动继续；恢复不是一种模式切换。',
+          '• 暂停用「需要你」色（rust），失败/中断同色但文案和图标不同；「已完成」用 forest。'
         ]
       },
       {
@@ -656,41 +1004,67 @@
         label: '4. 等待裁决',
         notes: [
           '• WaitingConfirm 时运行已停止；DecisionBar 独立成区展示影响范围，按钮按裁决类型给语义：确认并执行 / 拒绝。',
-          '• 输入门控一致：placeholder 与主按钮同时禁用，不再只改提示文案。',
-          '• 阻塞叙述只出现一次：细节归 DecisionBar，坞里只留一行等待原因，不重复。'
+          '• 输入门控一致：placeholder 与主按钮同时禁用。',
+          '• 阻塞叙述只出现一次：细节归 DecisionBar，坞里只留一行等待原因。'
         ]
       },
       {
         id: 'failed',
         label: '5. 失败与重试',
         notes: [
-          '• 补齐失败态：失败步骤用 ✕ + 红色，属于「已发生的事实」，放在 observed 栏而不是候选栏。',
+          '• 失败步骤用 ✕ + rust，属于已发生的事实，放在 observed 栏；重试只重跑失败步骤。',
           '• 失败卡给出错误码与可重试性；重试是恢复动作，不是「手动继续」。',
-          '• 应用重启后的中断复用同一布局，文案改为「已中断 · 需要重新计划」，不自动重放旧确认（§7.3）。',
-          '• 失败与已生成的 Diff 解耦：第 3.1 节的修改建议仍可独立裁决与保存。'
+          '• 失败与已生成的 Diff 解耦：第 3.1 节的修改建议仍可独立裁决与保存。',
+          '• 应用重启后的中断复用同一布局，文案改为「已中断 · 需要重新计划」，不自动重放旧确认（§7.3）。'
         ]
       }
     ];
 
+    const DIFFS = {
+      d31: {
+        id: 'd31',
+        title: '§3.1 核心流程重写',
+        batch: { index: 1, count: 2 },
+        location: '03_architecture.md · §3.1 核心流程',
+        before: '客户端通过异步回调队列接收事件，并在回调中执行业务处理。',
+        after: '客户端通过事件投影游标接收事件，游标只前进不后退，业务处理按幂等键去重。',
+        detailBefore: '### 3.1 核心流程\n\n客户端通过异步回调队列接收事件，\n在回调中执行业务处理。\n\n失败时由回调重试。',
+        detailAfter: '### 3.1 核心流程\n\n客户端通过事件投影游标接收事件，\n游标只前进不后退，业务处理按幂等键去重。\n\n失败时由游标重放，不重复已处理事件。',
+        ops: ['替换 2 个段落', '调整 1 处交叉引用']
+      },
+      d32: {
+        id: 'd32',
+        title: '§3.1 术语对齐',
+        batch: { index: 2, count: 2 },
+        location: '03_architecture.md · §3.1 术语',
+        before: '回调队列（callback queue）',
+        after: '事件投影游标（event projection cursor）',
+        detailBefore: '术语：回调队列（callback queue）\n首次出现：§3.1',
+        detailAfter: '术语：事件投影游标（event projection cursor）\n首次出现：§3.1',
+        ops: ['替换术语出现 3 处']
+      }
+    };
+
     const state = {
       scenario: 'auto_continue',
       dark: false,
-      dockExpanded: false,
+      dockExpanded: { a: false, b: false },
       stopped: false,
       retried: false,
-      diffAccepted: false,
+      diffDecisions: {},
+      expandedDiff: {},
       decisionResolved: null,
       expandedTG: {},
       expandedDiag: {},
-      logs: ['[init] 初始化单 Agent 任务编排设计稿（坞默认折叠）']
+      logs: ['[init] 初始化 A / B 双面板（坞默认折叠）']
     };
 
     const STATUS_STYLE = {
-      active:    { badge: 'badge-run',  bar: 'var(--forest)' },
-      waiting:   { badge: 'badge-need', bar: 'var(--gold)' },
+      active:    { badge: 'badge-run',  bar: 'var(--gold)' },
+      waiting:   { badge: 'badge-need', bar: 'var(--rust)' },
       failed:    { badge: 'badge-fail', bar: 'var(--rust)' },
-      cancelled: { badge: 'badge-end',  bar: 'var(--ink-4)' },
-      completed: { badge: 'badge-end',  bar: 'var(--ink-4)' }
+      cancelled: { badge: 'badge-end',  bar: 'var(--ink-5)' },
+      completed: { badge: 'badge-done', bar: 'var(--forest)' }
     };
 
     const TOOL_STATE = {
@@ -704,14 +1078,35 @@
       completed: '✓', active: '●', waiting: '⏸', candidate: '○', failed: '✕', cancelled: '—'
     };
 
+    const GOAL = '重构第三章技术方案，并统一全文术语命名';
+    const DEFAULT_PLACEHOLDER = '输入指令，或用 @ 引用文档/选区…';
+
     function pushLog(msg) {
       const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
       state.logs.unshift(`[${t}] ${msg}`);
       if (state.logs.length > 20) state.logs.pop();
     }
 
-    const GOAL = '重构第三章技术方案，并统一全文术语命名';
-    const DEFAULT_PLACEHOLDER = '输入指令，或用 @ 引用文档/选区…';
+    function decisionOf(id) { return state.diffDecisions[id] || 'pending'; }
+
+    function allDiffIds(data) {
+      const ids = [];
+      data.messages.forEach((m) => (m.diffs || []).forEach((id) => {
+        if (!ids.includes(id)) ids.push(id);
+      }));
+      return ids;
+    }
+
+    function pendingDiffIds(data) {
+      return allDiffIds(data).filter((id) => decisionOf(id) === 'pending');
+    }
+
+    function short(text, limit) {
+      const compact = text.replace(/\s+/g, ' ').trim();
+      return compact.length > limit ? `${compact.slice(0, limit)}…` : compact;
+    }
+
+    function escapeAttr(text) { return String(text).replace(/"/g, '&quot;'); }
 
     function getPayload() {
       if (state.scenario === 'auto_continue') return sceneAutoContinue();
@@ -733,7 +1128,7 @@
         observedSteps: [
           { id: 's1', label: '读取 03_architecture.md 与术语表', status: 'completed' },
           { id: 's2', label: '定位 5 处旧术语与结构断层', status: 'completed' },
-          { id: 's3', label: '生成第 3.1 节改写 Diff（Batch 1）', status: 'completed' }
+          { id: 's3', label: '生成第 3.1 节改写 Diff（同批 2 张）', status: 'completed' }
         ],
         candidateSteps: stopped
           ? [
@@ -760,8 +1155,8 @@
                 { name: 'search_references', detail: '检索第三章交叉引用', state: 'done', receipt: 'effectStatus=not_applicable · nextAction=none' }
               ]
             },
-            text: '已完成结构与术语核查。共发现 5 处旧术语，第三章篇幅较长，我将分两批生成修改建议。第 1 批（3.1 节）Diff 已生成。',
-            diff: { title: '03_architecture.md · §3.1 核心流程重写', stats: '+18 -11', accepted: state.diffAccepted }
+            text: '已完成结构与术语核查。共发现 5 处旧术语；第 1 批（3.1 节）的 2 张修改卡已生成，可分别裁决。',
+            diffs: ['d31', 'd32']
           },
           { id: 'm3', role: 'divider', label: '自动继续 · 第 2 轮（基于最新 LogicalState）' },
           {
@@ -864,7 +1259,7 @@
           {
             id: 'm2', role: 'assistant', round: 1,
             text: '第 3.1 节的修改建议已生成（可随时独立裁决与保存，不影响运行）。尝试续跑第 3.2 节时未产生新进展，已暂停；补充更具体的指令后会自动继续。',
-            diff: { title: '03_architecture.md · §3.1 核心流程重写', stats: '+18 -11', accepted: state.diffAccepted }
+            diffs: ['d31']
           }
         ],
         stoppedNote: false,
@@ -972,7 +1367,7 @@
               ]
             },
             text: '已完成结构与术语核查。第 1 批（3.1 节）Diff 已生成。',
-            diff: { title: '03_architecture.md · §3.1 核心流程重写', stats: '+18 -11', accepted: state.diffAccepted }
+            diffs: ['d31']
           },
           {
             id: 'm3', role: 'assistant', round: 2,
@@ -1011,31 +1406,92 @@
 
     function stepRow(step) {
       const cls = step.status === 'candidate' || step.status === 'waiting' ? '' : step.status;
-      return `<div class="step-row ${cls}"><span>${STEP_ICON[step.status] || '○'}</span><span>${step.label}</span></div>`;
+      return `<div class="step-row ${cls}"><span class="step-icon">${STEP_ICON[step.status] || '○'}</span><span>${step.label}</span></div>`;
     }
 
-    function escapeAttr(text) {
-      return text.replace(/"/g, '&quot;');
+    function diffSummary(id) {
+      const d = DIFFS[id];
+      const dec = decisionOf(id);
+      const cls = dec === 'accepted' ? 'accepted' : dec === 'rejected' ? 'rejected' : '';
+      const batch = d.batch ? `<span class="diff-batch">修改 ${d.batch.index}/${d.batch.count}</span>` : '';
+      const action = dec === 'pending'
+        ? `<button type="button" class="diff-accept-btn" data-diff-action="accept" data-diff-id="${id}">接受</button>`
+        : dec === 'accepted'
+          ? '<span class="diff-done">已接受 ✓</span>'
+          : '<span class="diff-done muted">已拒绝</span>';
+      return `
+        <div class="diff-inline ${cls}" data-diff-id="${id}">
+          <div style="min-width:0; flex:1;">
+            <div class="diff-summary-title">${d.title} ${batch}</div>
+            <div class="diff-summary-preview"><span class="diff-summary-before">${short(d.before, 24)}</span><span class="diff-summary-arrow"> → </span><span class="diff-summary-after">${short(d.after, 24)}</span></div>
+            <div class="diff-summary-meta">独立生命周期 · ${d.location}${dec === 'accepted' ? ' · 已接受' : dec === 'rejected' ? ' · 已拒绝' : ''}</div>
+          </div>
+          ${action}
+        </div>`;
+    }
+
+    function diffCard(id) {
+      const d = DIFFS[id];
+      const dec = decisionOf(id);
+      const expanded = !!state.expandedDiff[id];
+      const cls = dec === 'accepted' ? 'accepted' : dec === 'rejected' ? 'rejected' : 'pending';
+      const status = dec === 'pending'
+        ? ['编辑器预览已显示；接受将确认，保存后才写入文件', 'warn']
+        : dec === 'accepted'
+          ? ['已接受 · 待保存', 'warn']
+          : ['已拒绝，文件未改动', 'muted'];
+      return `
+        <div class="diffcard diffcard-${cls}" data-diff-id="${id}">
+          <div class="diffcard-row diffcard-row-title">
+            <span class="diffcard-title">${d.title}</span>
+            <span class="diffcard-badges">
+              ${d.batch ? `<span class="diffcard-badge">修改 ${d.batch.index}/${d.batch.count}</span>` : ''}
+              <span class="diffcard-badge diffcard-state">${dec === 'pending' ? 'PENDING' : dec === 'accepted' ? 'ACCEPTED' : '已拒绝'}</span>
+            </span>
+          </div>
+          <div class="diffcard-row diffcard-row-location">
+            <span class="diffcard-location" title="${d.location}">${d.location}</span>
+            <button type="button" class="diffcard-link" data-locate="${id}">定位</button>
+          </div>
+          <div class="diffcard-row diffcard-row-before"><span class="diffcard-mark">−</span><span class="diffcard-before">${short(d.before, 46)}</span></div>
+          <div class="diffcard-row diffcard-row-after"><span class="diffcard-mark">+</span><span class="diffcard-after">${short(d.after, 46)}</span></div>
+          <div class="diffcard-row diffcard-row-actions">
+            <div class="diffcard-actions">
+              ${dec === 'pending' ? `
+                <button type="button" class="diffcard-accept" data-diff-action="accept" data-diff-id="${id}">接受</button>
+                <button type="button" class="diffcard-reject" data-diff-action="reject" data-diff-id="${id}">拒绝</button>` : ''}
+              <button type="button" class="diffcard-link" data-diff-expand="${id}">${expanded ? '收起' : '展开'}</button>
+            </div>
+            <span class="diffcard-status diffcard-status-${status[1]}">${status[0]}</span>
+          </div>
+          ${expanded ? `
+            <div class="diffcard-detail">
+              <div class="diffcard-detail-line"><span class="diffcard-mark">−</span><pre>${d.detailBefore}</pre></div>
+              <div class="diffcard-detail-line"><span class="diffcard-mark">+</span><pre>${d.detailAfter}</pre></div>
+              <div class="diffcard-op-tags">${d.ops.map((op) => `<span class="diffcard-op-tag">${op}</span>`).join('')}</div>
+            </div>` : ''}
+        </div>`;
     }
 
     function render() {
       document.documentElement.classList.toggle('theme-dark', state.dark);
       const data = getPayload();
-      const style = STATUS_STYLE[data.status] || STATUS_STYLE.active;
 
-      // Topbar
       const topActions = document.getElementById('topbar-actions');
-      topActions.innerHTML = SCENARIOS.map(s =>
+      topActions.innerHTML = SCENARIOS.map((s) =>
         `<button type="button" data-scen="${s.id}" class="scen-btn ${state.scenario === s.id ? 'active' : ''}">${s.label}</button>`
       ).join('') + `<button type="button" id="theme-btn" class="scen-btn">${state.dark ? '浅色' : '深色'}</button>`;
 
-      topActions.querySelectorAll('[data-scen]').forEach(btn => {
+      topActions.querySelectorAll('[data-scen]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.scenario = btn.dataset.scen;
           state.stopped = false;
           state.retried = false;
-          state.diffAccepted = false;
           state.decisionResolved = null;
+          state.diffDecisions = {};
+          state.expandedDiff = {};
+          state.expandedTG = {};
+          state.expandedDiag = {};
           pushLog(`切换场景 → ${state.scenario}`);
           render();
         });
@@ -1045,26 +1501,40 @@
         render();
       });
 
-      // Orchestration dock：默认折叠，只留状态、目标、步数与进度
-      const completed = data.observedSteps.filter(s => s.status === 'completed').length;
+      renderPanel('a', data);
+      renderPanel('b', data);
+
+      const notes = SCENARIOS.find((s) => s.id === state.scenario).notes;
+      document.getElementById('notes').innerHTML = notes.map((n) => `<div>${n}</div>`).join('');
+      document.getElementById('logs').innerHTML = state.logs.map((l) => `<div class="log-item">${l}</div>`).join('');
+    }
+
+    function byId(prefix, suffix) { return document.getElementById(`${prefix}-${suffix}`); }
+
+    function renderPanel(v, data) {
+      const style = STATUS_STYLE[data.status] || STATUS_STYLE.active;
+      const pending = pendingDiffIds(data);
+      const completed = data.observedSteps.filter((s) => s.status === 'completed').length;
       const total = data.observedSteps.length + data.candidateSteps.length;
       const pct = total ? Math.round((completed / total) * 100) : 0;
-      const expandLabel = state.dockExpanded ? '收起 ▴' : `展开 · ${completed}/${total} 步 ▾`;
 
-      const orch = document.getElementById('orch-dock');
-      orch.innerHTML = `
+      // 坞：默认折叠
+      const dock = byId('orch-dock', v);
+      const expandLabel = state.dockExpanded[v] ? '收起 ▴' : `展开 ${completed}/${total} ▾`;
+      dock.innerHTML = `
         <div class="orch-head">
           <div class="orch-left">
             <span class="badge ${style.badge}">${data.statusText}</span>
             <span class="orch-goal" title="${escapeAttr(data.goal)}">${data.goal}</span>
           </div>
           <div class="orch-ops">
+            ${pending.length ? `<button type="button" class="dock-chip" data-jump-pending="${v}">待裁决 ${pending.length}</button>` : ''}
             ${data.revision > 1 ? `<span class="rev-pill">修订 v${data.revision}</span>` : ''}
-            <button type="button" id="expand-btn" class="mini-btn">${expandLabel}</button>
+            <button type="button" class="mini-btn" data-expand-dock="${v}">${expandLabel}</button>
           </div>
         </div>
         <div class="progress-track"><div class="progress-fill" style="width:${pct}%; background:${style.bar};"></div></div>
-        ${state.dockExpanded ? `
+        ${state.dockExpanded[v] ? `
           <div class="orch-body">
             ${data.revisionNote ? `<div class="note-box"><strong>路线修订 v${data.revision}：</strong>${data.revisionNote}</div>` : ''}
             ${data.waitingOn.length ? `<div class="note-box"><strong>等待：</strong>${data.waitingOn.join('；')}</div>` : ''}
@@ -1078,25 +1548,28 @@
                 ${data.candidateSteps.map(stepRow).join('') || '<div class="step-row cancelled">无后续步骤</div>'}
               </div>
             </div>
-          </div>
-        ` : ''}
+          </div>` : ''}
       `;
-      document.getElementById('expand-btn').addEventListener('click', () => {
-        state.dockExpanded = !state.dockExpanded;
-        pushLog(state.dockExpanded ? '展开任务编排坞' : '收起任务编排坞');
+      dock.querySelector('[data-expand-dock]').addEventListener('click', () => {
+        state.dockExpanded[v] = !state.dockExpanded[v];
         render();
       });
+      dock.querySelector('[data-jump-pending]')?.addEventListener('click', () => {
+        const target = byId('stream', v).querySelector(`[data-diff-id="${pending[0]}"]`);
+        if (!target) return;
+        target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        target.classList.add('flash');
+        setTimeout(() => target.classList.remove('flash'), 900);
+      });
 
-      // Stream（保留滚动位置，避免每次交互跳回顶部）
-      const stream = document.getElementById('stream');
-      const streamScroll = stream.scrollTop;
-      stream.innerHTML = data.messages.map(m => {
+      // 消息流
+      const stream = byId('stream', v);
+      const prevScroll = stream.scrollTop;
+      stream.innerHTML = data.messages.map((m) => {
         if (m.role === 'divider') {
           return `<div class="divider"><div class="divider-line"></div><span class="divider-pill">${m.label}</span><div class="divider-line"></div></div>`;
         }
-        if (m.role === 'note') {
-          return `<div class="stream-note">${m.text}</div>`;
-        }
+        if (m.role === 'note') return `<div class="stream-note">${m.text}</div>`;
         if (m.role === 'user') {
           const open = !!state.expandedDiag[m.id];
           return `
@@ -1104,16 +1577,16 @@
               <div class="msg-user">${m.content}</div>
               <button type="button" class="diag-toggle" data-diag="${m.id}">${open ? '收起运行详情' : '运行详情'}</button>
               ${open ? `<div class="diag-box">${m.diagnostic}</div>` : ''}
-            </div>
-          `;
+            </div>`;
         }
         const tg = m.toolGroup;
         const tgOpen = tg ? !!state.expandedTG[tg.id] : false;
+        const diffs = (m.diffs || []).map((id) => (v === 'a' ? diffSummary(id) : diffCard(id))).join('');
         return `
           <div class="msg-ai">
             <div class="msg-ai-hd">
               <span>AGENT${m.round ? ` · ROUND ${m.round}` : ''}</span>
-              ${m.streaming ? '<span style="color:var(--forest);">STREAMING…</span>' : ''}
+              ${m.streaming ? '<span style="color:var(--gold);">STREAMING…</span>' : ''}
             </div>
             ${tg ? `
               <div class="tg-box">
@@ -1123,7 +1596,7 @@
                 </button>
                 ${tgOpen ? `
                   <div class="tg-list">
-                    ${tg.tools.map(t => {
+                    ${tg.tools.map((t) => {
                       const [stateLabel, stateColor] = TOOL_STATE[t.state] || TOOL_STATE.done;
                       return `
                         <div class="tg-item">
@@ -1133,50 +1606,46 @@
                           </div>
                           <div style="color:var(--ink-3); margin-top:2px;">${t.detail}</div>
                           <div style="font-family:var(--font-mono); font-size:11px; color:var(--ink-4); margin-top:1px;">${t.receipt}</div>
-                        </div>
-                      `;
+                        </div>`;
                     }).join('')}
-                  </div>
-                ` : ''}
-              </div>
-            ` : ''}
+                  </div>` : ''}
+              </div>` : ''}
             <div style="font-size:13px; line-height:1.55;">${m.text}</div>
-            ${m.diff ? `
-              <div class="diff-inline ${m.diff.accepted ? 'accepted' : ''}">
-                <div style="min-width:0;">
-                  <div style="font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${m.diff.title}</div>
-                  <div style="font-family:var(--font-mono); font-size:11px; color:var(--ink-4);">${m.diff.stats} · 独立生命周期</div>
-                </div>
-                <button type="button" class="diff-accept-btn ${m.diff.accepted ? 'done' : ''}" id="diff-btn">${m.diff.accepted ? '已接受 ✓' : '接受'}</button>
-              </div>
-            ` : ''}
-          </div>
-        `;
+            ${diffs}
+          </div>`;
       }).join('') + (data.stoppedNote
         ? '<div class="stream-note">运行时已停止：已生成内容、修改建议与消息保持原样，仍可独立裁决与保存。</div>'
         : '');
-      stream.scrollTop = streamScroll;
+      stream.scrollTop = prevScroll;
 
-      stream.querySelectorAll('[data-diag]').forEach(b => b.addEventListener('click', () => {
+      stream.querySelectorAll('[data-diag]').forEach((b) => b.addEventListener('click', () => {
         state.expandedDiag[b.dataset.diag] = !state.expandedDiag[b.dataset.diag];
         render();
       }));
-      stream.querySelectorAll('[data-tg]').forEach(b => b.addEventListener('click', () => {
+      stream.querySelectorAll('[data-tg]').forEach((b) => b.addEventListener('click', () => {
         state.expandedTG[b.dataset.tg] = !state.expandedTG[b.dataset.tg];
         render();
       }));
-      document.getElementById('diff-btn')?.addEventListener('click', () => {
-        state.diffAccepted = true;
-        pushLog('用户独立接受 DiffCard（与运行时状态无关）');
+      stream.querySelectorAll('[data-diff-action]').forEach((b) => b.addEventListener('click', () => {
+        state.diffDecisions[b.dataset.diffId] = b.dataset.diffAction;
+        pushLog(`DiffCard ${b.dataset.diffId} → ${b.dataset.diffAction}`);
         render();
-      });
+      }));
+      stream.querySelectorAll('[data-diff-expand]').forEach((b) => b.addEventListener('click', () => {
+        state.expandedDiff[b.dataset.diffExpand] = !state.expandedDiff[b.dataset.diffExpand];
+        render();
+      }));
+      stream.querySelectorAll('[data-locate]').forEach((b) => b.addEventListener('click', () => {
+        pushLog(`定位 → ${DIFFS[b.dataset.locate].location}（原型仅记录）`);
+        render();
+      }));
 
-      // Action dock：只有裁决与失败恢复两种卡片
-      const dock = document.getElementById('action-dock');
+      // 裁决 / 失败恢复
+      const action = byId('action-dock', v);
       if (!data.actionDock) {
-        dock.innerHTML = '';
+        action.innerHTML = '';
       } else if (data.actionDock.kind === 'decision') {
-        dock.innerHTML = `
+        action.innerHTML = `
           <div class="action-dock">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
               <span class="badge badge-need">需要权限 · 工作区操作</span>
@@ -1189,23 +1658,22 @@
               <div>• 受影响引用：当前会话草稿 1 处，关联文档 2 处（可恢复）</div>
             </div>
             <div style="display:flex; gap:8px;">
-              <button type="button" id="dec-yes" style="font-size:12px; padding:5px 10px; background:var(--forest); color:#fff; border-radius:4px;">确认并执行</button>
-              <button type="button" id="dec-no" class="mini-btn" style="padding:5px 10px; font-size:12px;">拒绝</button>
+              <button type="button" data-dec="confirm" style="font-size:12px; padding:5px 10px; background:var(--forest); color:#fff; border-radius:4px;">确认并执行</button>
+              <button type="button" data-dec="reject" class="mini-btn" style="padding:5px 10px; font-size:12px;">拒绝</button>
             </div>
-          </div>
-        `;
-        document.getElementById('dec-yes').addEventListener('click', () => {
+          </div>`;
+        action.querySelector('[data-dec="confirm"]').addEventListener('click', () => {
           state.decisionResolved = 'confirm';
           pushLog('DecisionBar → 确认并执行');
           render();
         });
-        document.getElementById('dec-no').addEventListener('click', () => {
+        action.querySelector('[data-dec="reject"]').addEventListener('click', () => {
           state.decisionResolved = 'reject';
           pushLog('DecisionBar → 拒绝');
           render();
         });
       } else {
-        dock.innerHTML = `
+        action.innerHTML = `
           <div class="action-dock">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
               <span class="badge badge-fail">执行失败 · 可重试</span>
@@ -1216,19 +1684,43 @@
               错误码 AG_TOOL_ARG · 可重试。失败不影响已生成的第 3.1 节修改建议。
             </div>
             <div style="display:flex; gap:8px;">
-              <button type="button" id="retry-btn" class="send-btn">重试本步</button>
+              <button type="button" data-retry class="send-btn">重试本步</button>
             </div>
-          </div>
-        `;
-        document.getElementById('retry-btn').addEventListener('click', () => {
+          </div>`;
+        action.querySelector('[data-retry]').addEventListener('click', () => {
           state.retried = true;
           pushLog('重试失败步骤（仅重跑第 3.2 节，不重复已生成批次）');
           render();
         });
       }
 
-      // Composer：主按钮在运行中就是停止键
-      const primary = document.getElementById('primary-btn');
+      // 批量条：只在 B 出现，位置与现应用一致（Composer 上方）
+      const batch = byId('batch-bar', v);
+      if (v !== 'b' || !pending.length) {
+        batch.innerHTML = '';
+      } else {
+        batch.innerHTML = `
+          <div class="batch-bar">
+            <span class="batch-count"><strong>${pending.length}</strong> 条待裁决 · 1 个任务</span>
+            <div class="batch-actions">
+              <button type="button" class="diffcard-accept" data-batch="accept">全部接受</button>
+              <button type="button" class="mini-btn" data-batch="reject">全部拒绝</button>
+            </div>
+          </div>`;
+        batch.querySelector('[data-batch="accept"]').addEventListener('click', () => {
+          pending.forEach((id) => { state.diffDecisions[id] = 'accepted'; });
+          pushLog(`批量接受 ${pending.length} 条待裁决`);
+          render();
+        });
+        batch.querySelector('[data-batch="reject"]').addEventListener('click', () => {
+          pending.forEach((id) => { state.diffDecisions[id] = 'rejected'; });
+          pushLog(`批量拒绝 ${pending.length} 条待裁决`);
+          render();
+        });
+      }
+
+      // Composer
+      const primary = byId('primary-btn', v);
       if (data.composer.primary === 'stop') {
         primary.disabled = false;
         primary.innerHTML = '<span class="stop-glyph"></span>停止';
@@ -1242,15 +1734,10 @@
         primary.textContent = '发送';
         primary.title = '';
       }
-      document.getElementById('composer-input').placeholder = data.composer.placeholder;
-
-      // Right column
-      const notes = SCENARIOS.find(s => s.id === state.scenario).notes;
-      document.getElementById('notes').innerHTML = notes.map(n => `<div>${n}</div>`).join('');
-      document.getElementById('logs').innerHTML = state.logs.map(l => `<div class="log-item">${l}</div>`).join('');
+      byId('composer-input', v).placeholder = data.composer.placeholder;
     }
 
-    document.getElementById('primary-btn').addEventListener('click', () => {
+    function sendOrStop(v) {
       const data = getPayload();
       if (data.composer.primary === 'stop') {
         state.stopped = true;
@@ -1259,24 +1746,35 @@
         return;
       }
       if (data.composer.primary === 'disabled') return;
-      const input = document.getElementById('composer-input');
-      const v = input.value.trim();
-      if (!v) return;
-      pushLog(`发送用户指令：${v}`);
+      const input = byId('composer-input', v);
+      const value = input.value.trim();
+      if (!value) return;
+      pushLog(`发送用户指令（${v.toUpperCase()}）：${value}`);
       input.value = '';
       render();
+    }
+
+    ['a', 'b'].forEach((v) => {
+      byId('primary-btn', v).addEventListener('click', () => sendOrStop(v));
+      byId('composer-input', v).addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault();
+          sendOrStop(v);
+        }
+      });
     });
 
     document.getElementById('reset-btn').addEventListener('click', () => {
       state.scenario = 'auto_continue';
       state.stopped = false;
       state.retried = false;
-      state.diffAccepted = false;
+      state.diffDecisions = {};
+      state.expandedDiff = {};
       state.decisionResolved = null;
-      state.dockExpanded = false;
+      state.dockExpanded = { a: false, b: false };
       state.expandedTG = {};
       state.expandedDiag = {};
-      state.logs = ['[reset] 已重置原型状态（回到场景 1，坞折叠）'];
+      state.logs = ['[reset] 已重置 A / B 双面板（回到场景 1，坞折叠）'];
       render();
     });
 

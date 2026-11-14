@@ -812,6 +812,109 @@ pub(crate) fn route_apply_block_changes<R: tauri::Runtime>(
 }
 
 
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-261
+ * type: RB
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-003
+ * boundary: in=bdocxBaselineAndGeneratedImageBytes | out=editMediaRelativeSrcForInsertedObject
+ * summary: 把编辑器内生成的图片（如函数图像 SVG）写入编辑媒体目录，返回可直接插入的相对 src
+ */
+pub(crate) fn route_write_edit_media(
+    request: &CommandRequest,
+    state: &AppState,
+    _app: &tauri::AppHandle<impl tauri::Runtime>,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let filename = str_param(request, "filename", "DOC_MEDIA_FILENAME_REQUIRED")?;
+    let encoded = request
+        .params
+        .get("base64")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| IpcError::new("DOC_MEDIA_BASE64_REQUIRED", "缺少 base64 参数", false, false))?;
+    let (ws, abs) = resolve_active(state, &rel_path)?;
+    if !is_docx_rel_path(&rel_path)
+        || !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
+    {
+        return Err(IpcError::new(
+            "DOC_NOT_BDOCX",
+            "只有 BDocx 编辑会话可以写入编辑媒体",
+            false,
+            false,
+        ));
+    }
+    let safe_name = filename.trim();
+    let allowed_ext = ["png", "jpg", "jpeg", "webp", "svg"];
+    let valid_chars = safe_name
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'));
+    let ext_ok = safe_name
+        .rsplit_once('.')
+        .map(|(_, ext)| allowed_ext.iter().any(|item| item.eq_ignore_ascii_case(ext)))
+        .unwrap_or(false);
+    if !valid_chars || !ext_ok {
+        return Err(IpcError::new(
+            "DOC_MEDIA_FILENAME_INVALID",
+            "文件名只允许字母数字与 ._- ，扩展名限 png/jpg/jpeg/webp/svg",
+            false,
+            false,
+        ));
+    }
+    let bytes = base64_decode(encoded)?;
+    if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
+        return Err(IpcError::new(
+            "DOC_MEDIA_SIZE_INVALID",
+            "图片字节为空或超过 8MB",
+            false,
+            false,
+        ));
+    }
+    let current = std::fs::read(&abs).map_err(|error| {
+        IpcError::new("DOC_READ_FAILED", &format!("读 BDocx 失败: {error}"), true, false)
+    })?;
+    let baseline = optional_u64_param(request, "baseline", "DOC_BASELINE_INVALID")?
+        .unwrap_or_else(|| workspace::save::content_hash(&current));
+    let media_root = doc::image_media::edit_media_dir(baseline).join("media");
+    std::fs::create_dir_all(&media_root).map_err(|error| {
+        IpcError::new(
+            "DOC_MEDIA_WRITE_FAILED",
+            &format!("创建编辑媒体目录失败: {error}"),
+            true,
+            false,
+        )
+    })?;
+    let target = media_root.join(safe_name);
+    std::fs::write(&target, &bytes).map_err(|error| {
+        IpcError::new("DOC_MEDIA_WRITE_FAILED", &format!("写入图片失败: {error}"), true, false)
+    })?;
+    Ok(serde_json::json!({ "src": format!("media/{safe_name}") }))
+}
+
+fn base64_decode(encoded: &str) -> Result<Vec<u8>, IpcError> {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::with_capacity(encoded.len() / 4 * 3);
+    let mut buffer = 0u32;
+    let mut bits = 0u8;
+    for ch in encoded.bytes() {
+        if ch == b'=' || ch == b'\n' || ch == b'\r' {
+            continue;
+        }
+        let index = TABLE
+            .iter()
+            .position(|candidate| *candidate == ch)
+            .ok_or_else(|| IpcError::new("DOC_MEDIA_BASE64_INVALID", "base64 解码失败", false, false))?;
+        buffer = (buffer << 6) | index as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+        }
+    }
+    Ok(out)
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;

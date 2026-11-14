@@ -544,6 +544,25 @@ export async function getDocxStyleReport(relPath: string): Promise<DocxStyleRepo
  * S10-3c：按结构化块变更集写回 BDocx（未接入默认保存路径）。
  * `changes` 为 { changes: [{ op, docxIndex?, afterDocxIndex?, block }] }；冲突与基线校验同保存。
  */
+/** 把生成的图片字节写入编辑媒体目录，返回可直接插入的相对 src（S10-6 函数图插入用）。 */
+export async function writeEditMedia(
+  relPath: string,
+  filename: string,
+  bytes: Uint8Array,
+  baseline?: number | string | null,
+): Promise<{ src: string }> {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const base64 = btoa(binary);
+  const res = await callCommand<{ src: string }>("doc.write_edit_media", {
+    relPath,
+    filename,
+    base64,
+    ...(baseline === undefined || baseline === null ? {} : { baseline }),
+  });
+  return { src: res.src };
+}
+
 export async function applyBlockChanges(
   relPath: string,
   changes: { changes: unknown[] },

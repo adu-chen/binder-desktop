@@ -226,6 +226,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("doc.get_style_report");
     reg.register("doc.save_from_edit");
     reg.register("doc.apply_block_changes");
+    reg.register("doc.write_edit_media");
     reg.register("ws.list_timeline");
     reg.register("ws.preview_node");
     reg.register("ws.restore_node");
@@ -368,6 +369,7 @@ fn dispatch(
             "doc.get_style_report" => route_get_style_report(&request, &state),
             "doc.save_from_edit" => route_save_from_edit(&request, &state, &app),
             "doc.apply_block_changes" => route_apply_block_changes(&request, &state, &app),
+            "doc.write_edit_media" => route_write_edit_media(&request, &state, &app),
             "ws.list_timeline" => route_list_timeline(&request, &state),
             "ws.preview_node" => route_preview_node(&request, &state),
             "ws.restore_node" => route_restore_node(&request, &state, &app),
