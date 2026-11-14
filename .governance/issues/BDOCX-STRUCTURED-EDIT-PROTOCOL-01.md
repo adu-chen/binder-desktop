@@ -995,3 +995,19 @@ unresolved_items（S9）:
   1. `06` 代码块换行（4 处）—— 已按决策 B 接受。
   2. `04` 边框颜色书写格式：`1px solid #CBD5E1` vs `1px solid rgb(203, 213, 225)` ——
      浏览器 CSSOM 归一造成的同色不同写法。已移入比较器：attrs 中的 rgb()/rgba() 统一转十六进制后比较。
+
+## 切换后回归处置（2026-11-13）
+
+| 报告 | 判定 | 处置 |
+|---|---|---|
+| 封面主标题样式丢失 | 切换引入（导入封面被按行内格式拆装） | 已修：导入封面按纯文本装载 |
+| 保存卡死 | 未复现 | 计时器就位；后续一次保存正常 |
+| 分页错乱（商业计划书） | **非本次切换引入**：置 `binder.bdocxProjectionLoadDisable=1` 用 HTML 装载仍复现 | 记录为独立问题；新增 `__bdocxLayout()` 与 `__bdocxPages()` 两个诊断 |
+| 列表容器被补分节（白条） | 切换引入（`Number(null)===0` 误判） | 已修：仅处理非空锚点，含回归用例 |
+| 表格上下移动/整表选中 | 待确认操作方式与环境 | 记录，待人类补充复现步骤 |
+
+诊断入口:
+- `__bdocxProjectionLoad()` → `{used, fallback, lastReason, blocks, sections}`
+- `__bdocxLayout()` → 分节元数据与实际归属
+- `__bdocxPages()` → 分页计划（页数/断点/末页填充）
+- `__bdocxTiming()` → `{load.content, load.pagination, load.total, save.total}`
