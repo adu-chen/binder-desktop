@@ -4,6 +4,7 @@ import { Editor } from "@tiptap/core";
 import { buildEditorExtensions } from "../components/ed/extensions";
 import { annotateLayoutSections } from "./edLayoutSections";
 import { buildFunctionPlotSvg, plotStats } from "./edFunctionPlot";
+import { actionsForObject, isEditorObject, objectActionMatrix, objectKindOf } from "./edObjectActions";
 import { buildBlockChangeSet, editorDocToBlocks } from "./edBlockModel";
 import {
   captureEditorBaseline,
@@ -384,5 +385,29 @@ describe("函数图像生成（SVG）", () => {
     expect(() => buildFunctionPlotSvg({ expressions: ["x;process.exit(1)"], xMin: -1, xMax: 1 })).toThrow();
     expect(() => buildFunctionPlotSvg({ expressions: ["x"], xMin: 2, xMax: 2 })).toThrow();
     expect(() => buildFunctionPlotSvg({ expressions: ["sqrt(-1)"], xMin: -1, xMax: 1 })).toThrow();
+  });
+});
+
+describe("对象能力注册表（#6 前置）", () => {
+  it("识别对象节点类型并给出动作", () => {
+    expect(isEditorObject("table")).toBe(true);
+    expect(isEditorObject("paragraph")).toBe(false);
+    expect(objectKindOf("image")).toBe("image");
+    expect(actionsForObject("table").map((action) => action.id)).toEqual([
+      "selectAll", "moveUp", "moveDown", "duplicate", "delete", "properties",
+    ]);
+  });
+
+  it("只读对象过滤掉会改动文档的动作", () => {
+    const ids = actionsForObject("protectedDocxObject", { readOnly: true }).map((a) => a.id);
+    expect(ids).toEqual(["properties"]);
+    const imageIds = actionsForObject("image", { readOnly: true }).map((a) => a.id);
+    expect(imageIds).toEqual(["properties"]);
+  });
+
+  it("覆盖矩阵包含全部对象类型", () => {
+    expect(objectActionMatrix().map((item) => item.kind)).toEqual([
+      "table", "image", "coverPage", "tocBlock", "protectedDocxObject",
+    ]);
   });
 });

@@ -1,0 +1,86 @@
+/**
+ * 对象能力注册表（ED-X-R-06 #6 的前置）：声明每类"对象节点"支持哪些动作与属性。
+ *
+ * 目的：工具栏、浮动条、右键菜单、属性面板都从同一处取能力，避免各自硬编码；
+ * 后续"统一对象选中模型"在此基础上接入。本模块只做声明与查询，不执行任何编辑。
+ */
+
+export type ObjectKind =
+  | "table"
+  | "image"
+  | "coverPage"
+  | "tocBlock"
+  | "protectedDocxObject";
+
+export type ObjectActionId =
+  | "moveUp"
+  | "moveDown"
+  | "delete"
+  | "duplicate"
+  | "selectAll"
+  | "properties";
+
+export interface ObjectAction {
+  id: ObjectActionId;
+  label: string;
+  /** 只读对象（受保护/来源锁定）不可执行的动作用它标记。 */
+  blockedWhenReadOnly?: boolean;
+}
+
+const ACTIONS: Record<ObjectActionId, ObjectAction> = {
+  moveUp: { id: "moveUp", label: "上移", blockedWhenReadOnly: true },
+  moveDown: { id: "moveDown", label: "下移", blockedWhenReadOnly: true },
+  delete: { id: "delete", label: "删除", blockedWhenReadOnly: true },
+  duplicate: { id: "duplicate", label: "复制一份", blockedWhenReadOnly: true },
+  selectAll: { id: "selectAll", label: "选中整表" },
+  properties: { id: "properties", label: "对象属性" },
+};
+
+/** 每种对象可用的动作（顺序即展示顺序）。 */
+const KIND_ACTIONS: Record<ObjectKind, ObjectActionId[]> = {
+  table: ["selectAll", "moveUp", "moveDown", "duplicate", "delete", "properties"],
+  image: ["moveUp", "moveDown", "duplicate", "delete", "properties"],
+  coverPage: ["properties"],
+  tocBlock: ["properties"],
+  protectedDocxObject: ["properties"],
+};
+
+const KIND_BY_NODE: Record<string, ObjectKind> = {
+  table: "table",
+  image: "image",
+  coverPage: "coverPage",
+  tocBlock: "tocBlock",
+  protectedDocxObject: "protectedDocxObject",
+};
+
+export function objectKindOf(nodeTypeName: string): ObjectKind | null {
+  return KIND_BY_NODE[nodeTypeName] ?? null;
+}
+
+export function isEditorObject(nodeTypeName: string): boolean {
+  return objectKindOf(nodeTypeName) !== null;
+}
+
+export interface ActionContext {
+  /** 只读对象：动作过滤掉会改动文档的项。 */
+  readOnly?: boolean;
+}
+
+/** 返回该对象当前可执行的动作列表。 */
+export function actionsForObject(
+  kind: ObjectKind,
+  context: ActionContext = {},
+): ObjectAction[] {
+  const ids = KIND_ACTIONS[kind] ?? [];
+  return ids
+    .map((id) => ACTIONS[id])
+    .filter((action) => !(context.readOnly && action.blockedWhenReadOnly));
+}
+
+/** 诊断：列出全部对象类型与其动作（供工具栏/面板接入时对照）。 */
+export function objectActionMatrix(): Array<{ kind: ObjectKind; actions: ObjectActionId[] }> {
+  return (Object.keys(KIND_ACTIONS) as ObjectKind[]).map((kind) => ({
+    kind,
+    actions: [...KIND_ACTIONS[kind]],
+  }));
+}

@@ -1497,3 +1497,22 @@ changed_files:
   - 文件命名遵循 ED 模块 source_globs（`src/services/ed*`），未改动治理注册表。
 
 validation: npm test 759 passed；test:governance 29 passed；governance:audit passed。
+
+## ED-X-R-06 #6a · 对象能力注册表（框架前置）
+
+changed_files:
+  - src/services/edObjectActions.ts # 对象类型 → 可用动作的声明与查询（表/图/封面/目录/受保护对象）
+  - src/services/edProjection.test.ts # 3 例：识别与动作、只读过滤、覆盖矩阵
+  - scripts/test_governance.test.mjs # 计数 302→305
+
+口径:
+  - 只做声明与查询，不执行编辑；工具栏/浮动条/右键/属性面板后续统一从这里取能力；
+  - 只读对象（受保护对象、图片在只读上下文）自动过滤掉改动类动作；
+  - 表格独有 "selectAll"（整表选中），为 #7 表格交互预留。
+
+后续切片（未做）:
+  - #6b 统一对象选中模型（NodeSelection、Esc、Delete/方向键、拖拽手柄）；
+  - #6c 浮动条与右键菜单接入注册表；
+  - #6d 属性面板骨架（宽高/位置/边框/环绕）。
+
+validation: npm test 762 passed；governance:audit passed。
