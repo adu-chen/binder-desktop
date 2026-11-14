@@ -2609,3 +2609,4 @@ fn exact_line_rule_round_trips_through_html() {
     assert!(reopened.html.contains("line-height: 12pt"), "重开后丢失固定行距值");
     let _ = std::fs::remove_dir_all(dir);
 }
+
