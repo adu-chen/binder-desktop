@@ -1675,7 +1675,10 @@ export function Editor() {
           });
           editor.chain().setMeta("allowProtectedMutation", true).setContent(json, { emitUpdate: false }).run();
           loadedFromProjection = true;
-          recordProjectionLoad(true);
+          recordProjectionLoad(true, undefined, {
+            blocks: projection.blocks.length,
+            sections: projection.blocks.filter((block) => block.layoutSection).length,
+          });
         } catch (error) {
           recordProjectionLoad(false, error instanceof Error ? error.message : String(error));
         }

@@ -23,9 +23,18 @@ export interface ProjectionLoadDiagnostic {
   used: number;
   fallback: number;
   lastReason: string | null;
+  /** 最近一次投影装载的块数，以及其中带分节归属的块数（为 0 说明投影没带分节）。 */
+  blocks: number;
+  sections: number;
 }
 
-const loadDiagnostic: ProjectionLoadDiagnostic = { used: 0, fallback: 0, lastReason: null };
+const loadDiagnostic: ProjectionLoadDiagnostic = {
+  used: 0,
+  fallback: 0,
+  lastReason: null,
+  blocks: 0,
+  sections: 0,
+};
 
 /** 默认开启；只有显式置 1 才停用，便于线上出问题时一键回退。 */
 export function isProjectionLoadEnabled(): boolean {
@@ -36,9 +45,18 @@ export function isProjectionLoadEnabled(): boolean {
   }
 }
 
-export function recordProjectionLoad(ok: boolean, reason?: string): void {
-  if (ok) loadDiagnostic.used += 1;
-  else {
+export function recordProjectionLoad(
+  ok: boolean,
+  reason?: string,
+  detail?: { blocks: number; sections: number },
+): void {
+  if (ok) {
+    loadDiagnostic.used += 1;
+    if (detail) {
+      loadDiagnostic.blocks = detail.blocks;
+      loadDiagnostic.sections = detail.sections;
+    }
+  } else {
     loadDiagnostic.fallback += 1;
     loadDiagnostic.lastReason = reason ?? "unknown";
   }
