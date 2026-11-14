@@ -1068,3 +1068,29 @@ validation:
 未做（后续切片）:
   - 快照持久化到磁盘（当前仅进程内）；持久化随 S10-2 一起定格式。
   - 从编辑器文档回算块模型（S10-2）。
+
+## S10-2 · 块级变更集（只诊断）
+
+task_type: CODE_CHANGE
+governance_phase: IMPLEMENTATION
+final_state: READY
+
+changed_files:
+  - src/services/edBlockChanges.ts # 新增：编辑器文档→块序列（含指纹）、与基线比较出变更集、诊断入口
+  - src/components/ed/Editor.tsx # 装载后记录基线；保存前（DEV）打印变更集，不改变保存行为
+  - src/services/edProjection.test.ts # 3 个用例（空/单条 update/delete+insert）
+  - scripts/test_governance.test.mjs # 计数 291→294
+
+validation:
+  - npx tsc --noEmit # passed
+  - npm test # passed（29 files / 750 tests）
+  - npm run governance:audit # passed
+
+行为口径:
+  - 只诊断：保存链仍 serialize(editor,"html")，变更集不被消费；DEV 下 console.info 最多 20 条。
+  - 比较键 blockId；列表容器透明、块节点各占一条；table/coverPage/tocBlock/protectedDocxObject 作为不透明块整块比较。
+  - 指纹 = 类型 + 文本 + 归一化属性（忽略 blockId）的 FNV-1a。
+  - 顺序变化记为 move；缺席/新增分别为 delete/insert。
+
+未做（后续切片）:
+  - 变更集应用到 Rust（S10-3）、保存切换（S10-4）、保存影子对照（S10-5）。

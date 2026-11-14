@@ -100,6 +100,7 @@ import { projectionToDocJSON } from "../../services/edProjection";
 import { mark as markTiming } from "../../services/edTiming";
 import { annotateLayoutSections, layoutDiagnostic } from "../../services/edLayoutSections";
 import "../../services/edBench";
+import { captureEditorBaseline, clearEditorBaseline, reportBlockChanges } from "../../services/edBlockChanges";
 import { paginationKey } from "../../components/ed/extensions/Pagination";
 import { getDocProjection, projectDocumentMediaDisplaySrc } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
@@ -1754,6 +1755,12 @@ export function Editor() {
       } catch {
         // 诊断不可用不影响装载。
       }
+      // S10-2：装载完成后记录块级基线；保存时据此计算块级变更（当前只诊断）。
+      if (editFormat === "html" && openPath) {
+        captureEditorBaseline(openPath, editor.state.doc);
+      } else if (openPath) {
+        clearEditorBaseline(openPath);
+      }
       markTiming("load:content");
       // 影子装载比较（默认关闭）：开启后只读比对，差异只记录，不改文档、不阻塞首帧、不抛错。
       if (editFormat === "html") {
@@ -1939,6 +1946,13 @@ export function Editor() {
         }
         revisionBlocks.forEach((id) => saving.add(id));
         try {
+          // S10-2 诊断：块级变更集（保存链仍走 HTML，不消费该结果）。
+          if (import.meta.env.DEV && openPath) {
+            const report = reportBlockChanges(openPath, editor.state.doc);
+            if (report.changes.length) {
+              console.info(`[bdocx-block-changes] ${openPath}`, report.changes.slice(0, 20));
+            }
+          }
           const html = serialize(editor, "html", "html", openPath);
           return await saveDocxDocument(html, override, (blocks) => {
             if (editor.isDestroyed || edStore.getSnapshot().openPath !== openPath || lastPathRef.current !== openPath) return;

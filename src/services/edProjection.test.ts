@@ -4,6 +4,11 @@ import { Editor } from "@tiptap/core";
 import { buildEditorExtensions } from "../components/ed/extensions";
 import { annotateLayoutSections } from "./edLayoutSections";
 import {
+  captureEditorBaseline,
+  normalizeEditorBlocks,
+  reportBlockChanges,
+} from "./edBlockChanges";
+import {
   captureStructuredSnapshot,
   clearStructuredSnapshot,
   deserializeStructuredSnapshot,
@@ -198,5 +203,63 @@ describe("结构化会话快照（S10-1）", () => {
     expect(structuredSnapshotMatches("a.docx", blocks.slice(1))).toBe(false);
     clearStructuredSnapshot("a.docx");
     expect(getStructuredSnapshot("a.docx")).toBeNull();
+  });
+});
+
+describe("块级变更集（S10-2）", () => {
+  const projection = fixture.projection as unknown as DocProjection;
+
+  function makeDoc() {
+    const editor = new Editor({ extensions: buildEditorExtensions() });
+    editor.commands.setContent(projectionToDocJSON(projection) as never, { emitUpdate: false });
+    return editor;
+  }
+
+  it("未编辑时变更集为空", () => {
+    const editor = makeDoc();
+    captureEditorBaseline("t.docx", editor.state.doc);
+    const report = reportBlockChanges("t.docx", editor.state.doc);
+    expect(report.changes).toEqual([]);
+    expect(report.baseline).toBeGreaterThan(0);
+    editor.destroy();
+  });
+
+  it("编辑一处只产生一条 update", () => {
+    const editor = makeDoc();
+    captureEditorBaseline("t.docx", editor.state.doc);
+    const first = normalizeEditorBlocks(editor.state.doc)
+      .find((block) => block.type === "paragraph" && block.text.length > 0);
+    expect(first).toBeTruthy();
+    let target = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (target >= 0) return;
+      if (node.attrs.blockId === first!.blockId) target = pos;
+    });
+    editor.commands.insertContentAt(target + 2, "改", { updateSelection: false });
+    const report = reportBlockChanges("t.docx", editor.state.doc);
+    expect(report.changes).toHaveLength(1);
+    expect(report.changes[0]).toMatchObject({ op: "update", blockId: first!.blockId });
+    editor.destroy();
+  });
+
+  it("删除块产生 delete，新增块产生 insert", () => {
+    const editor = makeDoc();
+    captureEditorBaseline("t.docx", editor.state.doc);
+    const blocks = normalizeEditorBlocks(editor.state.doc);
+    let target = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (target >= 0) return;
+      if (node.attrs.blockId === blocks[1].blockId) target = pos;
+    });
+    const node = editor.state.doc.nodeAt(target);
+    editor.commands.deleteRange({ from: target, to: target + (node?.nodeSize ?? 0) });
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: "paragraph",
+      content: [{ type: "text", text: "新增块" }],
+    });
+    const report = reportBlockChanges("t.docx", editor.state.doc);
+    expect(report.changes.some((change) => change.op === "delete")).toBe(true);
+    expect(report.changes.some((change) => change.op === "insert")).toBe(true);
+    editor.destroy();
   });
 });
