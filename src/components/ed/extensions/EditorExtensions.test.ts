@@ -11,6 +11,7 @@ import { buildEditorExtensions } from "./index";
 import { PaginationExtension, paginationKey } from "./Pagination";
 import { BlockIdExtension, reconcileBlockIds } from "./BlockIdExtension";
 import { findEnclosingObject } from "./ObjectSelection";
+import { deleteObject, duplicateObject, moveObject } from "../../../services/edObjectCommands";
 import { Callout } from "./Callout";
 import { CoverPage } from "./CoverPage";
 import { TocBlock, extractTocEntries } from "./TocBlock";
@@ -949,6 +950,48 @@ describe("统一对象选中模型 · 命令（#6b）", () => {
     const tr = dispatch.mock.calls[0]?.[0];
     expect(tr?.selection instanceof NodeSelection).toBe(true);
     expect((tr?.selection as NodeSelection).node.type.name).toBe("table");
+    editor.destroy();
+  });
+});
+
+describe("对象动作（#6c 动作层）", () => {
+  function makeEditor(html: string) {
+    return new Editor({ extensions: buildEditorExtensions(), content: html });
+  }
+
+  it("上移/下移对象改变文档顺序", () => {
+    const editor = makeEditor("<p>前</p><table><tbody><tr><td><p>格</p></td></tr></tbody></table>");
+    let tablePos = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "table") tablePos = pos;
+    });
+    const tr = editor.state.tr;
+    expect(moveObject(tr, tablePos, -1)).toBe(true);
+    const types = tr.doc.children.map((node) => node.type.name);
+    expect(types).toEqual(["table", "paragraph"]);
+
+    let firstPos = -1;
+    tr.doc.descendants((node, pos) => {
+      if (node.type.name === "table" && firstPos < 0) firstPos = pos;
+    });
+    const back = tr;
+    expect(moveObject(back, firstPos, -1)).toBe(false);
+    editor.destroy();
+  });
+
+  it("删除与复制对象", () => {
+    const editor = makeEditor("<p>前</p><table><tbody><tr><td><p>格</p></td></tr></tbody></table>");
+    let tablePos = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "table") tablePos = pos;
+    });
+    const dup = editor.state.tr;
+    expect(duplicateObject(dup, tablePos)).toBe(true);
+    expect(dup.doc.children.filter((node) => node.type.name === "table")).toHaveLength(2);
+
+    const del = editor.state.tr;
+    expect(deleteObject(del, tablePos)).toBe(true);
+    expect(del.doc.children.filter((node) => node.type.name === "table")).toHaveLength(0);
     editor.destroy();
   });
 });

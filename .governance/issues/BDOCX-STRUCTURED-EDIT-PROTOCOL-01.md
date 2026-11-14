@@ -1535,3 +1535,18 @@ changed_files:
   - 用例改为断言**派发的事务**（`view.dispatch` 的 spy）：事务 selection 为 NodeSelection 且指向表格。
 
 validation: npm test 764 passed；governance:audit passed。
+
+## ED-X-R-06 #6c-1 · 对象动作层（移动/删除/复制）
+
+changed_files:
+  - src/services/edObjectCommands.ts # moveObject / deleteObject / duplicateObject（纯事务变换）
+  - src/components/ed/extensions/EditorExtensions.test.ts # 2 例：上移与边界、复制与删除
+  - scripts/test_governance.test.mjs # 计数 308→310
+
+口径:
+  - 只做事务变换，不依赖编辑器实例；浮动条、右键菜单、快捷键后续共用；
+  - 到达文档边界返回 false（不产生空事务）。
+
+未做（#6c-2）:
+  - 浮动条 UI：选中对象时出现在对象上方，动作从 edObjectActions 取；
+  - 右键菜单接入；属性面板入口（#6d）。
