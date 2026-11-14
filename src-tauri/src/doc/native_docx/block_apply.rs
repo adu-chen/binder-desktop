@@ -1,0 +1,346 @@
+//! DOC-CONVERT · 结构化块变更应用（S10-3b）。
+//!
+//! 入参是"块级变更集"（结构化载荷），按 `docxIndex` 定位既有块：
+//! - `update`：用新块模型重生成该块 OOXML（传原 XML 以保留未表达样式）；
+//! - `delete`：移除该块切片；
+//! - `insert`：在锚点块之后插入新块（无锚点则插到文首）。
+//!
+//! 未改动的块始终沿用原文切片，保持字节不变。当前只处理段落类块
+//! （paragraph / heading / blockquote / callout / listItem）；其余类型显式报错，
+//! 由调用方回退整篇 HTML 保存。
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use serde_json::Value;
+
+use super::archive::{prepare_package, read_package, write_package, PackagePartUpdates};
+use super::blocks::{NormalizedParagraph, NormalizedRun};
+use super::styles::ListKind;
+use super::body::split_document_body;
+use super::package::PackageBuilderState;
+use super::read::parse_docx_bytes_to_raw_html_and_context;
+use super::write_blocks::generate_paragraph_ooxml;
+use super::{convert_fail, IpcError};
+
+/// 应用块级变更集，返回新的 docx 字节。
+pub(crate) fn apply_block_changes(
+    base_docx: &[u8],
+    changes: &Value,
+    media_dir: Option<&Path>,
+) -> Result<Vec<u8>, IpcError> {
+    let loaded = read_package(base_docx)?;
+    let (_raw, ctx, _elements, _metrics, _page_setup, _sect_pr) =
+        parse_docx_bytes_to_raw_html_and_context(base_docx, media_dir)?;
+    let (body_prefix, elements, sect_pr_xml, body_suffix) =
+        split_document_body(&loaded.base_document_xml)?;
+    let mut state = PackageBuilderState::new(&ctx, loaded.existing_media.clone());
+
+    let total = elements.len();
+    let mut updates: HashMap<usize, Value> = HashMap::new();
+    let mut deletes: HashSet<usize> = HashSet::new();
+    let mut inserts_after: HashMap<Option<usize>, Vec<Value>> = HashMap::new();
+
+    let list = changes
+        .get("changes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| convert_fail("DOC_BLOCK_CHANGES_INVALID"))?;
+    for change in list {
+        let op = change.get("op").and_then(Value::as_str).unwrap_or("");
+        match op {
+            "update" => {
+                let index = require_index(change, "docxIndex", total)?;
+                updates.insert(index, change.get("block").cloned().unwrap_or(Value::Null));
+            }
+            "delete" => {
+                let index = require_index(change, "docxIndex", total)?;
+                deletes.insert(index);
+            }
+            "insert" => {
+                let anchor = match change.get("afterDocxIndex").and_then(Value::as_u64) {
+                    Some(_) => Some(require_index(change, "afterDocxIndex", total)?),
+                    None => None,
+                };
+                inserts_after
+                    .entry(anchor)
+                    .or_default()
+                    .push(change.get("block").cloned().unwrap_or(Value::Null));
+            }
+            other => {
+                return Err(convert_fail(format!(
+                    "DOC_BLOCK_CHANGES_UNKNOWN_OP: {other}"
+                )))
+            }
+        }
+    }
+
+    let mut body_inner = String::new();
+    if let Some(blocks) = inserts_after.get(&None) {
+        for block in blocks {
+            body_inner.push_str(&render_block(block, None, &mut state, media_dir)?);
+        }
+    }
+    for (index, element) in elements.iter().enumerate() {
+        if !deletes.contains(&index) {
+            match updates.get(&index) {
+                Some(block) => {
+                    let generated = render_block(block, Some(&element.raw_xml), &mut state, media_dir)?;
+                    body_inner.push_str(&element.leading_markers);
+                    body_inner.push_str(&generated);
+                    body_inner.push_str(&element.trailing_markers);
+                }
+                None => body_inner.push_str(&element.full_slice_with_markers()),
+            }
+        }
+        if let Some(blocks) = inserts_after.get(&Some(index)) {
+            for block in blocks {
+                body_inner.push_str(&render_block(block, None, &mut state, media_dir)?);
+            }
+        }
+    }
+    body_inner.push_str(&sect_pr_xml);
+    let new_document_xml = format!("{body_prefix}{body_inner}{body_suffix}");
+
+    let entries = prepare_package(
+        loaded.zip_entries,
+        state,
+        loaded.has_numbering_xml,
+        PackagePartUpdates {
+            new_document_xml,
+            updated_settings_xml: None,
+        },
+    );
+    write_package(entries)
+}
+
+fn require_index(change: &Value, key: &str, total: usize) -> Result<usize, IpcError> {
+    let index = change
+        .get(key)
+        .and_then(Value::as_u64)
+        .map(|value| value as usize)
+        .ok_or_else(|| convert_fail(format!("DOC_BLOCK_CHANGES_MISSING_INDEX: {key}")))?;
+    if index >= total {
+        return Err(convert_fail(format!(
+            "DOC_BLOCK_CHANGES_INDEX_OUT_OF_RANGE: {index} >= {total}"
+        )));
+    }
+    Ok(index)
+}
+
+fn render_block(
+    block: &Value,
+    original_xml: Option<&str>,
+    state: &mut PackageBuilderState,
+    media_dir: Option<&Path>,
+) -> Result<String, IpcError> {
+    let paragraph = block_to_paragraph(block)?;
+    generate_paragraph_ooxml(&paragraph, original_xml, state, media_dir)
+}
+
+fn as_f64(value: &Value) -> Option<f64> {
+    value.as_f64().or_else(|| value.as_str()?.parse::<f64>().ok())
+}
+
+fn pt_to_twips(value: &str) -> Option<u32> {
+    let raw = value.trim();
+    let number = raw.strip_suffix("pt")?.trim().parse::<f64>().ok()?;
+    Some((number * 20.0).round().max(0.0) as u32)
+}
+
+fn pt_to_half_pt(value: &str) -> Option<u32> {
+    let raw = value.trim();
+    let number = raw.strip_suffix("pt")?.trim().parse::<f64>().ok()?;
+    Some((number * 2.0).round().max(1.0) as u32)
+}
+
+fn hex_of(value: &str) -> Option<String> {
+    let trimmed = value.trim().trim_start_matches('#');
+    if trimmed.len() == 6 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Some(trimmed.to_ascii_uppercase());
+    }
+    None
+}
+
+fn block_to_paragraph(block: &Value) -> Result<NormalizedParagraph, IpcError> {
+    let kind = block.get("kind").and_then(Value::as_str).unwrap_or("paragraph");
+    let mut paragraph = NormalizedParagraph::default();
+    match kind {
+        "paragraph" | "blockquote" | "callout" | "listItem" => {}
+        "heading" => {
+            let level = block.get("headingLevel").and_then(Value::as_u64).unwrap_or(1);
+            paragraph.heading_level = Some(level.clamp(1, 6) as u8);
+        }
+        other => {
+            return Err(convert_fail(format!(
+                "DOC_BLOCK_UNSUPPORTED: {other}"
+            )))
+        }
+    }
+    paragraph.is_quote = kind == "blockquote";
+    paragraph.is_callout = kind == "callout";
+    if kind == "callout" {
+        if let Some(callout) = block.get("callout") {
+            paragraph.callout_border_color = callout
+                .get("borderColor")
+                .and_then(Value::as_str)
+                .and_then(hex_of);
+            paragraph.callout_border_styles = callout
+                .get("borderStyles")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+        }
+    }
+
+    if let Some(style) = block.get("style") {
+        paragraph.align = style
+            .get("textAlign")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .filter(|value| value != "left");
+        paragraph.style_id = style
+            .get("docxStyleId")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        paragraph.style_role = style
+            .get("docxStyleRole")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        paragraph.style_color = style
+            .get("styleColor")
+            .and_then(Value::as_str)
+            .and_then(hex_of);
+        paragraph.style_font_size_half_pt = style
+            .get("styleFontSize")
+            .and_then(Value::as_str)
+            .and_then(pt_to_half_pt);
+        paragraph.style_font_family = style
+            .get("styleFontFamily")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        paragraph.line_height_240 = style.get("lineHeight").and_then(as_f64).map(|value| {
+            (value * 240.0).round().max(0.0) as u32
+        });
+        paragraph.space_before_twips = style
+            .get("marginTop")
+            .and_then(Value::as_str)
+            .and_then(pt_to_twips);
+        paragraph.space_after_twips = style
+            .get("marginBottom")
+            .and_then(Value::as_str)
+            .and_then(pt_to_twips);
+        paragraph.indent_left_twips = style
+            .get("marginLeft")
+            .and_then(Value::as_str)
+            .and_then(pt_to_twips);
+        paragraph.indent_right_twips = style
+            .get("marginRight")
+            .and_then(Value::as_str)
+            .and_then(pt_to_twips);
+        paragraph.indent_first_line_twips = style
+            .get("textIndent")
+            .and_then(Value::as_str)
+            .and_then(pt_to_twips)
+            .map(|value| value as i32);
+        paragraph.shading_hex = style
+            .get("backgroundColor")
+            .and_then(Value::as_str)
+            .and_then(hex_of);
+        paragraph.border_bottom_color = style
+            .get("borderBottom")
+            .and_then(Value::as_str)
+            .and_then(hex_of);
+        paragraph.keep_next = style.get("keepNext").and_then(Value::as_bool);
+        paragraph.keep_lines = style.get("keepLines").and_then(Value::as_bool);
+        paragraph.widow_control = style.get("widowControl").and_then(Value::as_bool);
+        paragraph.page_break_before = style
+            .get("pageBreakBefore")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if let Some(bookmarks) = style.get("tocBookmarks").and_then(Value::as_array) {
+            paragraph.toc_bookmarks = bookmarks
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+        }
+    }
+
+    if let Some(list) = block.get("list") {
+        paragraph.list_kind = Some(match list.get("kind").and_then(Value::as_str) {
+            Some("ordered") => ListKind::Ordered,
+            _ => ListKind::Bullet,
+        });
+        paragraph.list_level = list
+            .get("level")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .min(8) as u8;
+        paragraph.list_type = list
+            .get("type")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        paragraph.list_start = list
+            .get("start")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok());
+        // 与打开侧一致：列表项不承载段落级间距/行高。
+        paragraph.line_height_240 = None;
+        paragraph.space_before_twips = None;
+        paragraph.space_after_twips = None;
+        paragraph.indent_left_twips = None;
+        paragraph.indent_right_twips = None;
+        paragraph.indent_first_line_twips = None;
+    }
+
+    let runs = block
+        .get("runs")
+        .and_then(Value::as_array)
+        .ok_or_else(|| convert_fail("DOC_BLOCK_CHANGES_RUNS_MISSING"))?;
+    for run in runs {
+        paragraph.runs.push(run_to_normalized(run)?);
+    }
+    Ok(paragraph)
+}
+
+fn run_to_normalized(run: &Value) -> Result<NormalizedRun, IpcError> {
+    match run.get("kind").and_then(Value::as_str).unwrap_or("") {
+        "text" => {
+            let marks = run.get("marks");
+            let flag = |key: &str| {
+                marks
+                    .and_then(|value| value.get(key))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+            };
+            let text_of = |key: &str| {
+                marks
+                    .and_then(|value| value.get(key))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            };
+            Ok(NormalizedRun::Text {
+                text: run.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+                bold: flag("bold"),
+                italic: flag("italic"),
+                underline: flag("underline"),
+                strike: flag("strike"),
+                vert_align: None,
+                code: flag("code"),
+                color: text_of("color").and_then(|value| hex_of(&value)),
+                highlight: text_of("highlight").and_then(|value| hex_of(&value)),
+                font_size_half_pt: text_of("fontSize").and_then(|value| pt_to_half_pt(&value)),
+                font_family: text_of("fontFamily"),
+                link_href: text_of("link"),
+            })
+        }
+        "lineBreak" => Ok(NormalizedRun::LineBreak),
+        "pageBreak" => Ok(NormalizedRun::PageBreak),
+        "math" => Ok(NormalizedRun::Math {
+            latex: run.get("latex").and_then(Value::as_str).unwrap_or("").to_string(),
+            display: run.get("display").and_then(Value::as_bool).unwrap_or(false),
+        }),
+        other => Err(convert_fail(format!(
+            "DOC_BLOCK_UNSUPPORTED_RUN: {other}"
+        ))),
+    }
+}

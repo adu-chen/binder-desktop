@@ -1119,3 +1119,29 @@ validation:
   - npm run governance:audit # passed
 
 后续: S10-3b（Rust 按变更集写回 + byte 级对照）、补齐表格/封面/目录/受保护对象的回算。
+
+## S10-3b · Rust 结构化块变更应用（未接线）
+
+changed_files:
+  - src-tauri/src/doc/native_docx/block_apply.rs # 新增：按变更集 update/insert/delete 重建 document.xml
+  - src-tauri/src/doc/native_docx.rs # 注册模块（暂 allow(dead_code)，IPC 接线在下一片）
+  - src-tauri/src/doc/native_docx/tests.rs # 2 个用例
+
+实现要点:
+  - 只改 changed 块：未改动块沿用原文切片（`full_slice_with_markers`），保持字节不变；
+  - 块载荷是**结构化模型**（kind/style/runs），不经过 HTML；段落由 `generate_paragraph_ooxml` 生成，
+    传原 XML 以保留未表达样式；
+  - 支持 paragraph / heading / blockquote / callout / listItem 与 text/lineBreak/pageBreak/math run；
+    其余块类型或 image run 显式报错（`DOC_BLOCK_UNSUPPORTED*`），由调用方回退 HTML；
+  - insert 以 `afterDocxIndex` 为锚（null 表示文首），delete 按原索引剔除，三者可在同一批里组合。
+
+validation:
+  - cargo test --lib doc:: # passed（66，含新增 2 例）
+  - 新增用例1：空变更集 document.xml 字节不变；update+insert+delete 组合后重开，文本增删改均落盘；
+  - 新增用例2（**byte 级对照**）：同一处 update，结构化写回与 HTML 保存产出的 document.xml 完全一致。
+  - npm test # passed（29 files / 752 tests）
+  - npm run governance:audit # passed
+
+未做（S10-3c）:
+  - IPC 命令 `doc.apply_block_changes` 与 TS 侧接线（含基线校验、保存状态机、回退开关）；
+  - 表格/封面/目录/受保护对象的回算与写回；image run 的写回。

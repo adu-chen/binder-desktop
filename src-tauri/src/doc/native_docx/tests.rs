@@ -2303,3 +2303,81 @@ fn cover_non_field_rows_are_editable_and_patched_by_line() {
 
 
 
+
+#[test]
+fn block_changes_update_insert_delete_roundtrip() {
+    let docx = html_to_docx("<p>第一段</p><p>第二段</p>", None).unwrap();
+    let dir = unique_test_dir("block-apply");
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // 空变更集：document.xml 必须字节不变。
+    let unchanged = super::block_apply::apply_block_changes(
+        &docx,
+        &serde_json::json!({ "changes": [] }),
+        Some(&dir.join("m0")),
+    )
+    .unwrap();
+    assert_eq!(
+        read_zip_entry(&unchanged, "word/document.xml"),
+        read_zip_entry(&docx, "word/document.xml"),
+        "空变更集不得改动 document.xml"
+    );
+
+    // update 0 + insert after 0 + delete 1
+    let changes = serde_json::json!({
+        "changes": [
+            { "op": "update", "docxIndex": 0, "block": {
+                "kind": "paragraph",
+                "runs": [{ "kind": "text", "text": "改后" }]
+            }},
+            { "op": "insert", "afterDocxIndex": 0, "block": {
+                "kind": "paragraph",
+                "runs": [{ "kind": "text", "text": "新增" }]
+            }},
+            { "op": "delete", "docxIndex": 1 }
+        ]
+    });
+    let applied =
+        super::block_apply::apply_block_changes(&docx, &changes, Some(&dir.join("m1"))).unwrap();
+    let path = dir.join("applied.docx");
+    std::fs::write(&path, &applied).unwrap();
+    let reopened = docx_to_edit_html(&path, &dir.join("w")).unwrap();
+    let texts: Vec<&str> = ["改后", "新增", "第二段"]
+        .into_iter()
+        .filter(|text| reopened.html.contains(text))
+        .collect();
+    assert!(reopened.html.contains("改后"), "update 未落盘: {}", reopened.html);
+    assert!(reopened.html.contains("新增"), "insert 未落盘: {}", reopened.html);
+    assert!(!reopened.html.contains("第二段"), "delete 未落盘: {}", reopened.html);
+    assert_eq!(texts.len(), 2);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn block_changes_update_matches_html_save() {
+    let html = r#"<h2>标题</h2><p style="margin-top: 12pt">正文</p>"#;
+    let docx = html_to_docx(html, None).unwrap();
+    let dir = unique_test_dir("block-apply-bytes");
+    std::fs::create_dir_all(&dir).unwrap();
+    let edited = r#"<h2>标题</h2><p style="margin-top: 12pt">改后</p>"#;
+
+    let by_html = patch_docx_with_html(&docx, edited, None).unwrap();
+    let by_changes = super::block_apply::apply_block_changes(
+        &docx,
+        &serde_json::json!({ "changes": [
+            { "op": "update", "docxIndex": 1, "block": {
+                "kind": "paragraph",
+                "style": { "marginTop": "12pt" },
+                "runs": [{ "kind": "text", "text": "改后" }]
+            }}
+        ]}),
+        Some(&dir.join("m")),
+    )
+    .unwrap();
+    assert_eq!(
+        read_zip_entry(&by_changes, "word/document.xml"),
+        read_zip_entry(&by_html, "word/document.xml"),
+        "结构化写回与 HTML 保存的 document.xml 不一致"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
