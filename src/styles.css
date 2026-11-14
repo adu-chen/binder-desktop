@@ -3834,3 +3834,32 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   margin: 2px 4px 6px;
   border-left-width: 2px;
 }
+
+/* 对象浮动条（ED-X-R-06 #6c）：选中表格/图片等对象时出现在对象上方。 */
+.ed-object-toolbar {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--bg-card, #fff);
+  border: 1px solid var(--rule, #e5e7eb);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  font-size: 12px;
+}
+.ed-object-toolbar button {
+  border: 0;
+  background: transparent;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--ink-2, #374151);
+}
+.ed-object-toolbar button:hover:not(:disabled) {
+  background: var(--bg-sunken, #f3f4f6);
+}
+.ed-object-toolbar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

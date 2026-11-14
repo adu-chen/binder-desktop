@@ -10,7 +10,8 @@
 import { Extension } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { isEditorObject } from "../../../services/edObjectActions";
+import type { EditorState } from "@tiptap/pm/state";
+import { isEditorObject, objectKindOf, toolbarActionsFor, type ObjectAction, type ObjectKind } from "../../../services/edObjectActions";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -70,3 +71,27 @@ export const ObjectSelection = Extension.create({
     };
   },
 });
+
+export interface ObjectToolbarModel {
+  pos: number;
+  kind: ObjectKind;
+  readOnly: boolean;
+  actions: ObjectAction[];
+}
+
+/** 当前选区的浮动条模型：仅在"整对象选中"时返回，供 UI 直接渲染。 */
+export function objectToolbarModel(state: EditorState): ObjectToolbarModel | null {
+  const selection = state.selection;
+  if (!(selection instanceof NodeSelection)) return null;
+  const kind = objectKindOf(selection.node.type.name);
+  if (!kind) return null;
+  const readOnly =
+    kind === "coverPage" || kind === "tocBlock" || kind === "protectedDocxObject"
+    || Boolean(selection.node.attrs?.docxProtected);
+  return {
+    pos: selection.from,
+    kind,
+    readOnly,
+    actions: toolbarActionsFor(kind, { readOnly }),
+  };
+}

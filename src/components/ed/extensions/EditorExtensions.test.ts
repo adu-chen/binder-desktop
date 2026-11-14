@@ -11,6 +11,7 @@ import { buildEditorExtensions } from "./index";
 import { PaginationExtension, paginationKey } from "./Pagination";
 import { BlockIdExtension, reconcileBlockIds } from "./BlockIdExtension";
 import { findEnclosingObject } from "./ObjectSelection";
+import { toolbarActionsFor } from "../../../services/edObjectActions";
 import { deleteObject, duplicateObject, moveObject } from "../../../services/edObjectCommands";
 import { Callout } from "./Callout";
 import { CoverPage } from "./CoverPage";
@@ -993,5 +994,17 @@ describe("对象动作（#6c 动作层）", () => {
     expect(deleteObject(del, tablePos)).toBe(true);
     expect(del.doc.children.filter((node) => node.type.name === "table")).toHaveLength(0);
     editor.destroy();
+  });
+});
+
+describe("对象浮动条动作（#6c）", () => {
+  it("表格给出移动/复制/删除，只读对象不出现改动项", () => {
+    expect(toolbarActionsFor("table").map((action) => action.id)).toEqual([
+      "selectAll", "moveUp", "moveDown", "duplicate", "delete",
+    ]);
+    expect(toolbarActionsFor("protectedDocxObject", { readOnly: true })).toEqual([]);
+    expect(toolbarActionsFor("image").map((action) => action.id)).toEqual([
+      "moveUp", "moveDown", "duplicate", "delete",
+    ]);
   });
 });

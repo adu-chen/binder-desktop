@@ -99,6 +99,7 @@ import {
 import { projectionToDocJSON } from "../../services/edProjection";
 import { mark as markTiming } from "../../services/edTiming";
 import { annotateLayoutSections, layoutDiagnostic } from "../../services/edLayoutSections";
+import { ObjectFloatingToolbar } from "./ObjectFloatingToolbar";
 import "../../services/edBench";
 import { captureEditorBaseline, clearEditorBaseline, reportBlockChanges } from "../../services/edBlockChanges";
 import { buildBlockChangeSet, editorDocToBlocks, type WireBlockChange } from "../../services/edBlockModel";
@@ -2907,6 +2908,7 @@ export function Editor() {
         sourceView={sourceView}
         onSave={() => { void saveCurrent(); }}
       />
+      <ObjectFloatingToolbar editor={editor} />
       <InlineAssistPopover onGenerate={generateInline} onApply={applyInline} onDismiss={dismissAssist} />
       <AutocompleteOverlay
         onPick={pickAutocomplete}

@@ -1581,3 +1581,24 @@ validation: npm test 768 passed；governance:audit passed。
 未验证（需应用内人工验收）:
   - 对话框在真实工具栏中的定位与关闭行为；
   - 插入后的显示、保存（走图片写回）与重开一致性。
+
+## ED-X-R-06 #6c-2 · 对象浮动条 UI
+
+changed_files:
+  - src/components/ed/ObjectFloatingToolbar.tsx # 选中对象时显示在对象上方；动作来自注册表
+  - src/components/ed/extensions/ObjectSelection.ts # objectToolbarModel(state)
+  - src/components/ed/Editor.tsx # 挂载浮动条
+  - src/styles.css # .ed-object-toolbar 样式
+  - src/components/ed/extensions/EditorExtensions.test.ts # 用例：动作集合与只读过滤
+
+口径:
+  - 仅"整对象选中"（NodeSelection）时显示；只读对象过滤掉改动类动作；
+  - 动作直接复用 edObjectCommands（移动/复制/删除），不新增编辑逻辑；
+  - "属性"入口留给 #6d 属性面板。
+
+未验证（需应用内人工验收）:
+  - 浮动条定位（coordsAtPos）在真实页面中的位置与遮挡；
+  - 点击动作后的选区/焦点行为。
+  自动化只覆盖动作集合，覆盖不到浮层交互（jsdom 无法提供真实坐标）。
+
+validation: npm test 769 passed；governance:audit passed。

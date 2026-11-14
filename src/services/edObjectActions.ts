@@ -84,3 +84,11 @@ export function objectActionMatrix(): Array<{ kind: ObjectKind; actions: ObjectA
     actions: [...KIND_ACTIONS[kind]],
   }));
 }
+
+/** 浮动条可执行的动作（暂不含"属性面板"入口，待 #6d 接入）。 */
+const TOOLBAR_ACTIONS: ObjectActionId[] = ["selectAll", "moveUp", "moveDown", "duplicate", "delete"];
+
+/** 选中对象时浮动条应显示的动作；只读对象只保留非改动项。 */
+export function toolbarActionsFor(kind: ObjectKind, context: ActionContext = {}): ObjectAction[] {
+  return actionsForObject(kind, context).filter((action) => TOOLBAR_ACTIONS.includes(action.id));
+}
