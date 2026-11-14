@@ -19,6 +19,7 @@ import {
   captureStructuredSnapshot,
   clearStructuredSnapshot,
   isStructuredSaveEnabled,
+  recordStructuredSave,
   setStructuredSnapshot,
 } from "./edStructuredSnapshot";
 import type { WireBlockChange } from "./edBlockModel";
@@ -633,7 +634,9 @@ export async function saveDocxDocument(
     if (changes?.length && isStructuredSaveEnabled()) {
       try {
         saved = await applyBlockChanges(path, { changes }, baseline, override);
+        recordStructuredSave(true);
       } catch (error) {
+        recordStructuredSave(false, error instanceof Error ? error.message : String(error));
         console.warn("[bdocx-structured-save] 结构化写回失败，回退 HTML 保存：", error);
         saved = null;
       }

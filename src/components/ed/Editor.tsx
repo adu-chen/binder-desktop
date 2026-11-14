@@ -106,6 +106,7 @@ import {
   captureStructuredSnapshot,
   getStructuredSnapshot,
   isStructuredSaveEnabled,
+  recordChangeSetSkipped,
   setStructuredSnapshot,
 } from "../../services/edStructuredSnapshot";
 import { paginationKey } from "../../components/ed/extensions/Pagination";
@@ -1975,6 +1976,9 @@ export function Editor() {
                 changes = buildBlockChangeSet(baselineBlocks, editorDocToBlocks(editor.state.doc));
               }
             } catch (error) {
+              recordChangeSetSkipped(
+                error instanceof Error ? error.message : String(error),
+              );
               console.info("[bdocx-structured-save] 变更集生成失败，回退 HTML 保存：", error);
             }
           }

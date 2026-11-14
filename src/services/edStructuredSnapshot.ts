@@ -120,3 +120,50 @@ try {
 } catch {
   // 受限宿主忽略。
 }
+
+// —— 保存路径观测（S10 默认开启后用于量化回退率）——
+
+export interface StructuredSaveDiagnostic {
+  /** 有变更集且尝试结构化保存的次数。 */
+  attempts: number;
+  /** 结构化保存成功的次数。 */
+  succeeded: number;
+  /** 回退整篇 HTML 的次数。 */
+  fallbacks: number;
+  /** 最近一次回退原因（异常信息或"变更集生成失败"）。 */
+  lastReason: string | null;
+}
+
+const saveDiagnostic: StructuredSaveDiagnostic = {
+  attempts: 0,
+  succeeded: 0,
+  fallbacks: 0,
+  lastReason: null,
+};
+
+export function recordStructuredSave(ok: boolean, reason?: string): void {
+  saveDiagnostic.attempts += 1;
+  if (ok) {
+    saveDiagnostic.succeeded += 1;
+  } else {
+    saveDiagnostic.fallbacks += 1;
+    saveDiagnostic.lastReason = reason ?? "unknown";
+  }
+}
+
+/** 变更集未能生成（例如回算抛错）也计入回退，便于统计真实覆盖率。 */
+export function recordChangeSetSkipped(reason: string): void {
+  saveDiagnostic.fallbacks += 1;
+  saveDiagnostic.lastReason = reason;
+}
+
+export function structuredSaveSnapshot(): StructuredSaveDiagnostic {
+  return { ...saveDiagnostic };
+}
+
+try {
+  const scope = globalThis as unknown as Record<string, unknown>;
+  scope.__bdocxStructuredSave = structuredSaveSnapshot;
+} catch {
+  // 受限宿主忽略。
+}

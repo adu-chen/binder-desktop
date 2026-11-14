@@ -1389,3 +1389,16 @@ validation: npm test 755 passed；governance:audit passed。
     格式问题，暂放；
   - 待做：图片写回、回退计数、固定行距、列表样式、封面行内格式、表格交互、文本框插入、形状、
     图表、函数象限图；对象编辑交互按"浮动条 + 右键 + 属性面板 + 工具栏插入"分层方案推进。
+
+## ED-X-R-06 #1 · 保存回退计数（已完成）
+
+changed_files:
+  - src/services/edStructuredSnapshot.ts # recordStructuredSave / recordChangeSetSkipped / structuredSaveSnapshot
+  - src/services/edService.ts # 结构化保存成功/失败计数
+  - src/components/ed/Editor.tsx # 变更集生成失败（回算抛错）计入回退
+  - src/services/edProjection.test.ts # 计数用例
+  - scripts/test_governance.test.mjs # 298→299
+
+用法: `__bdocxStructuredSave()` → `{ attempts, succeeded, fallbacks, lastReason }`
+
+validation: npm test 756 passed；governance:audit passed。

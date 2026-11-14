@@ -11,6 +11,9 @@ import {
 } from "./edBlockChanges";
 import {
   captureStructuredSnapshot,
+  recordChangeSetSkipped,
+  recordStructuredSave,
+  structuredSaveSnapshot,
   clearStructuredSnapshot,
   deserializeStructuredSnapshot,
   getStructuredSnapshot,
@@ -339,5 +342,19 @@ describe("线上变更集生成（S10-4 载荷）", () => {
   it("未改动时变更集为空", () => {
     const blocks = [block("一", 0), block("二", 1)];
     expect(buildBlockChangeSet(blocks, blocks)).toEqual([]);
+  });
+});
+
+describe("结构化保存观测（回退计数）", () => {
+  it("分别累计成功与回退，并记录最近原因", () => {
+    const before = structuredSaveSnapshot();
+    recordStructuredSave(true);
+    recordStructuredSave(false, "DOC_BLOCK_UNSUPPORTED_RUN: image");
+    recordChangeSetSkipped("UnsupportedEditorBlockError: math");
+    const after = structuredSaveSnapshot();
+    expect(after.attempts).toBe(before.attempts + 2);
+    expect(after.succeeded).toBe(before.succeeded + 1);
+    expect(after.fallbacks).toBe(before.fallbacks + 2);
+    expect(after.lastReason).toBe("UnsupportedEditorBlockError: math");
   });
 });
