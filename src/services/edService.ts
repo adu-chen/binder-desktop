@@ -12,6 +12,7 @@ import {
   type PageSetupMeta,
 } from "./docService";
 import { isProjectionLoadEnabled, isProjectionShadowEnabled } from "./edProjectionShadow";
+import { mark as markTiming } from "./edTiming";
 import { edStore, hashLogicalContent, type ContentFormat, type EditFormat, type OpenDocSnapshot } from "../store/edStore";
 import type { PersistedOpenDocTab } from "../store/tabsStore";
 import { deStore } from "../store/deStore";
@@ -401,9 +402,11 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
   if (!hadSession) edStore.openDoc(relPath);
   try {
     if (isDocxEditable(relPath)) {
+      markTiming("open:begin");
       const { html, baseline, styleReport, pageSetup } = await openDocxForEdit(relPath, {
         projection: isProjectionLoadEnabled() || isProjectionShadowEnabled(),
       });
+      markTiming("open:end");
       if (
         !applyOpenResult(
           relPath,
@@ -491,6 +494,7 @@ export async function saveDocument(content: string, override = false): Promise<S
     }
     deStore.markDraftSaved(path);
     emitDocSaved(path);
+    markTiming("save:end");
     return { ok: true };
   } catch (e) {
     const err = e as IpcLikeError;
@@ -601,6 +605,7 @@ export async function saveDocxDocument(
   if (submitted.layoutRecoveryError) return { ok: false, message: submitted.layoutRecoveryError };
   if (activeDocxSaves.has(path)) return { ok: false, message: "正在保存此文档" };
   activeDocxSaves.add(path);
+  markTiming("save:begin");
   const pageSetup = submitted.pageSetup ?? null;
   if (submitted.tabState !== "pending_diff") edStore.setTabState(path, "saving");
   try {

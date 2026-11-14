@@ -54,8 +54,6 @@ const IGNORED_ATTRS = new Set([
   "blockId",
   "tableId",
   "imageId",
-  "layoutSection",
-  "layoutSectionEnd",
 ]);
 
 export interface ProjectionShadowReport {

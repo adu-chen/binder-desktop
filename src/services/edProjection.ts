@@ -244,6 +244,9 @@ function blockAttrs(block: DocProjectionBlock): Record<string, unknown> {
   const attrs: Record<string, unknown> = {};
   if (block.blockId) attrs.blockId = block.blockId;
   if (block.docxIndex !== undefined) attrs.docxIndex = String(block.docxIndex);
+  // 分节归属：分页按 layoutSection 切节，缺了会整篇当一节（分页错乱）。
+  if (block.layoutSection) attrs.layoutSection = block.layoutSection;
+  if (block.layoutSectionEnd) attrs.layoutSectionEnd = "1";
   const style = block.style;
   if (!style) return attrs;
   if (style.textAlign) attrs.textAlign = style.textAlign;

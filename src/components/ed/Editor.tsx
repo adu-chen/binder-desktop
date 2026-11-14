@@ -97,6 +97,7 @@ import {
   runProjectionShadowCompare,
 } from "../../services/edProjectionShadow";
 import { projectionToDocJSON } from "../../services/edProjection";
+import { mark as markTiming } from "../../services/edTiming";
 import { getDocProjection, projectDocumentMediaDisplaySrc } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
@@ -1619,6 +1620,7 @@ export function Editor() {
       ) {
         pendingPaginationLoadSeqRef.current = 0;
         setSettledLoadSeq(pendingLoadSeq);
+        markTiming("pagination:settled");
         if (current.openPath) restorePendingScroll(current.openPath, pendingLoadSeq);
       }
     };
@@ -1652,6 +1654,7 @@ export function Editor() {
       clearActiveEditorBinding();
       return;
     }
+    markTiming("load:begin");
     setProtectedDocxPresentations(editor, new Map());
     const recoveryError = edStore.getSnapshot().sessions[openPath]?.layoutRecoveryError;
     setLayoutError(recoveryError ?? null);
@@ -1680,6 +1683,7 @@ export function Editor() {
       if (!loadedFromProjection) {
         editor.chain().setMeta("allowProtectedMutation", true).setContent(generateJSON(loadedContent, buildEditorExtensions()), { emitUpdate: false }).run();
       }
+      markTiming("load:content");
       // 影子装载比较（默认关闭）：开启后只读比对，差异只记录，不改文档、不阻塞首帧、不抛错。
       if (editFormat === "html") {
         if (loadedFromProjection) {
@@ -1707,6 +1711,7 @@ export function Editor() {
     } else {
       editor.commands.syncPaginationLayout(false);
       setSettledLoadSeq(loadSeq);
+      markTiming("pagination:settled");
     }
     // 搜索命中跳行：内容设入后定位到目标行（块），随后清除请求。
     const { jumpLine } = edStore.getSnapshot();

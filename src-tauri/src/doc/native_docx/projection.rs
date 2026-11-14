@@ -70,6 +70,10 @@ pub(super) struct ProjectedBlock {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) protected_fallback: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) layout_section: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) layout_section_end: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) protected_layout: Option<ProjectedProtectedLayout>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) revision_model: Option<bool>,
@@ -310,12 +314,34 @@ fn is_false(value: &bool) -> bool {
 /// 投影编辑 HTML 为版本化结构。纯函数：同一输入必得同一输出。仅供旧快照与对照测试。
 #[cfg(test)]
 pub(super) fn project_edit_html(html: &str) -> DocProjection {
-    project_blocks(&parse_html_to_top_blocks(html))
+    project_blocks(&parse_html_to_top_blocks(html), None)
 }
 
 /// 由块 IR 直接投影（不经过 HTML）。打开链在原生读取时即产出块，投影因此不再二次解析 HTML。
-pub(super) fn project_blocks(blocks: &[NormalizedTopBlock]) -> DocProjection {
-    let projected: Vec<ProjectedBlock> = blocks.iter().map(project_block).collect();
+pub(super) fn project_blocks(
+    blocks: &[NormalizedTopBlock],
+    layout: Option<&super::DocumentLayoutMetadata>,
+) -> DocProjection {
+    let projected: Vec<ProjectedBlock> = blocks
+        .iter()
+        .map(|block| {
+            let mut projected = project_block(block);
+            // 分节归属：与 `layout::annotate_html` 的规则一致（按 docx_index 落在 [start, end]）。
+            if let (Some(layout), Some(index)) = (layout, block.docx_index) {
+                if let Some(section) = layout
+                    .sections
+                    .iter()
+                    .find(|section| index >= section.start_index && index <= section.end_index.unwrap_or(usize::MAX))
+                {
+                    projected.layout_section = Some(section.id.clone());
+                    if section.end_index == Some(index) {
+                        projected.layout_section_end = Some(true);
+                    }
+                }
+            }
+            projected
+        })
+        .collect();
     DocProjection {
         schema_version: PROJECTION_SCHEMA_VERSION,
         block_count: projected.len(),
@@ -357,6 +383,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             toc: None,
             protected_kind: None,
             protected_fallback: None,
+            layout_section: None,
+            layout_section_end: None,
             protected_layout: None,
             revision_model: None,
         },
@@ -391,6 +419,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             toc: None,
             protected_kind: None,
             protected_fallback: None,
+            layout_section: None,
+            layout_section_end: None,
             protected_layout: None,
             revision_model: None,
         },
@@ -419,6 +449,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             }),
             protected_kind: None,
             protected_fallback: None,
+            layout_section: None,
+            layout_section_end: None,
             protected_layout: None,
             revision_model: None,
         },
@@ -437,6 +469,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             toc: None,
             protected_kind: Some(kind.clone()),
             protected_fallback: Some(fallback.clone()),
+            layout_section: None,
+            layout_section_end: None,
             protected_layout: None,
             revision_model: None,
         },
@@ -455,6 +489,8 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             toc: None,
             protected_kind: Some(kind.clone()),
             protected_fallback: None,
+            layout_section: None,
+            layout_section_end: None,
             protected_layout: layout.as_ref().map(project_protected_layout),
             revision_model: Some(kind == "revision"),
         },
@@ -556,6 +592,8 @@ fn project_paragraph(
         toc: None,
         protected_kind: None,
         protected_fallback: None,
+        layout_section: None,
+        layout_section_end: None,
         protected_layout: None,
         revision_model: None,
     }

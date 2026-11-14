@@ -2120,11 +2120,15 @@ fn native_blocks_match_html_derived_blocks() {
     );
 }
 
-/// 会话内 blockId 由打开链的 block_backfill 注入、每次打开重新生成，不属于投影契约。
+/// 会话内 blockId 由 block_backfill 注入、每次打开重新生成；`layoutSection` 来自版面元数据，
+/// 而 `project_edit_html` 只有 HTML 没有版面元数据。这两类在"原生 vs HTML 派生"比对中剔除；
+/// 分节归属由真实文档影子比较（含 layoutSection）单独覆盖。
 fn strip_block_ids(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::Object(map) => {
             map.remove("blockId");
+            map.remove("layoutSection");
+            map.remove("layoutSectionEnd");
             for child in map.values_mut() {
                 strip_block_ids(child);
             }

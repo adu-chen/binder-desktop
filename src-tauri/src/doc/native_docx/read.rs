@@ -554,11 +554,16 @@ pub(crate) fn docx_bytes_to_edit_html_with_projection(
     std::fs::create_dir_all(work_dir).map_err(|e| convert_fail(e.to_string()))?;
     let (raw_html, ctx, elements, metrics, page_setup, _sect_pr_xml) =
         parse_docx_bytes_to_raw_html_and_context(source_docx, Some(work_dir))?;
+    // 分节归属来自同一次解析的版面元数据（与打开侧 HTML 注释同源）。
+    let edit_page_layout = page_setup.layout.clone();
     let mut block_metrics = empty_open_metrics(0);
     let blocks: Vec<super::blocks::NormalizedTopBlock> = elements
         .iter()
         .filter_map(|element| block_for_element(element, &ctx, &mut block_metrics))
         .collect();
     let edit_html = assemble_edit_html(raw_html, metrics, page_setup, source_docx, work_dir)?;
-    Ok((edit_html, super::projection::project_blocks(&blocks)))
+    Ok((
+        edit_html,
+        super::projection::project_blocks(&blocks, edit_page_layout.as_ref()),
+    ))
 }

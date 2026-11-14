@@ -49,10 +49,10 @@ describe("BDocx 投影影子装载比较", () => {
     expect(diffs).toEqual([]);
   });
 
-  it("忽略会话级 blockId 与版面分节属性", () => {
+  it("忽略会话级 blockId，但版面分节参与比较", () => {
     const decorated = fixture.html.replace(
       '<h1 data-docx-index="0"',
-      '<h1 data-block-id="b_session" data-layout-section="section-0" data-docx-index="0"',
+      '<h1 data-block-id="b_session" data-docx-index="0"',
     );
     const editor = liveEditor(decorated);
     const diffs = compareProjectionLoad(editor.schema, editor.getJSON(), projection);
