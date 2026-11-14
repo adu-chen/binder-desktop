@@ -1020,3 +1020,24 @@ unresolved_items（S9）:
   原因是该文档缺 `w:pgSz`/`w:pgMar`，两链各取不同缺省（宽差 22px、高差约 71px/页）。
 - 未确认：页码落位与纸型差异无数据支撑的因果关系；`__bdocxPages().frames` 未取得。
 - 后续候选：统一缺省纸型（A4 或 Letter）、缺 `pgSz` 时提示；均未实施。
+
+## 装载性能实测与回归修复（2026-11-13）
+
+测量工具：`__bdocxBench(路径, {rounds})`（同进程重复打开，中位数）。
+
+| 场景（商业计划书 803 块 / 35 页） | content | pagination | total |
+|---|---|---|---|
+| HTML 装载（对照） | 91ms | 191ms | **281ms** |
+| 投影装载（修复前） | 4725ms | 1579ms | **6332ms** |
+| 投影装载（修复后） | 34ms | 188ms | **222ms** |
+
+分段定位（修复前）：`load.parse` 2ms、`load.setContent` 3543ms、`load.annotate` 989ms、`plugin.blockid` 1ms。
+
+根因：投影装载没带会话级信息，装载后触发两个额外全量事务——
+1. `blockId` 缺失 → BlockIdExtension 返回补齐事务 → 整篇重渲染（浏览器上放大到数秒；jsdom 无布局只放大 2.4 倍，掩盖了问题）；
+2. 子节点缺 `layoutSection` → `annotateLayoutSections` 再发一次全量事务（989ms）。
+
+修复（`02bf178`）：装载前在适配器一次性补齐 `blockId`（`b_p{n}`，全篇唯一）并把顶层块分节继承给子节点；
+投影装载跳过 `annotateLayoutSections`。等价测试比较前剔除 `blockId`（会话级身份，不入装载契约）。
+
+结论：切换后投影装载在长文档上比 HTML 装载快约 21%（222ms vs 281ms），短文档两者持平。
