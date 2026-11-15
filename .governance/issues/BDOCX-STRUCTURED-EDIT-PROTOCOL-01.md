@@ -1673,3 +1673,20 @@ changed_files:
 validation: npm test 786 passed；governance:audit passed。
 
 后续阶段: P1 读取 → P2 渲染 → P3 手柄 → P4 写回 → P5 插入 → P6 浮动环绕。
+
+## ED-X-R-07 P1a · 形状解析器（已完成）
+
+changed_files:
+  - src-tauri/src/doc/native_docx/shape_read.rs # wps:wsp → NormalizedShape
+  - src-tauri/src/doc/native_docx.rs # 注册模块（暂 allow(dead_code)）
+  - src-tauri/src/doc/native_docx/tests.rs # 2 例：行内矩形（尺寸/位置/旋转/颜色/文本/id）、不支持与浮动直线
+
+解析口径:
+  - 尺寸取 wp:extent（cx/cy），位置取 a:xfrm/a:off，旋转 rot/60000；
+  - 预设白名单：rect / roundRect / ellipse / line(straightConnector1)，其余（组合、自由曲线）不解析；
+  - 填充从 a:solidFill 取，描边颜色/宽度从 a:ln 取（避免把描边色当填充）；
+  - 文本取 w:txbxContent 内各段落拼接（换行分隔）。
+
+validation: cargo test --lib 567 passed；npm test 786 passed；governance:audit passed。
+
+未做（P1b）: 块识别（w:drawing 段落 → 形状块）、投影字段、编辑器 shape 节点与只读渲染。
