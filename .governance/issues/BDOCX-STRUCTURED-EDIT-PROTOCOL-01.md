@@ -1824,3 +1824,18 @@ changed_files:
 validation: cargo test --lib 572 passed；npm test 787 passed；governance:audit passed。
 
 P2 剩余: 主题线宽（lnRef idx → 主题 lnStyleLst）、callout 预设（borderCallout1/downArrowCallout）。
+
+## ED-X-R-07 P2-3 · 主题线宽（已完成，标准三档）
+
+changed_files:
+  - styles.rs # DocxThemeInfo.line_widths（默认 6350/12700/19050）
+  - shape_read.rs # lnRef@idx → 主题线宽（idx 从 1 起，0=无描边，越界回退 1pt）
+  - tests.rs # 样本风格断言 12700 EMU
+
+口径与限制:
+  - 当前使用 Office 标准三档线宽；自定义主题的 `a:lnStyleLst` 尚未解析（后续可补）；
+  - 显式 `a:ln@w` 仍优先于主题档位。
+
+validation: cargo test --lib 572 passed；npm test 787 passed；governance:audit passed。
+
+P2 剩余: callout 预设（borderCallout1 / downArrowCallout）。
