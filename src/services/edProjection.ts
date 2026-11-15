@@ -260,6 +260,8 @@ function blockToNode(block: DocProjectionBlock, options: ProjectionLoadOptions):
       return tableToNode(block);
     case "protectedText":
       return protectedTextToNode(block);
+    case "shape":
+      return shapeToNode(block);
     case "protected":
       return opaqueProtectedToNode(block);
     case "coverPage":
@@ -438,6 +440,31 @@ function tocBlockToNode(block: DocProjectionBlock): JSONContent {
       generated: false,
       canRefresh: toc.refreshable ?? true,
     },
+  };
+}
+
+/** 结构化形状（ED-X-R-07）：几何与样式直传，文本只读。 */
+function shapeToNode(block: DocProjectionBlock): JSONContent {
+  const shape = block.shape;
+  if (!shape) throw new ProjectionUnsupportedBlockError("shape");
+  return {
+    type: "shape",
+    attrs: {
+      ...(block.docxIndex !== undefined ? { docxIndex: String(block.docxIndex) } : {}),
+      preset: shape.preset,
+      anchor: shape.anchor,
+      x: shape.x,
+      y: shape.y,
+      width: shape.width,
+      height: shape.height,
+      rotation: shape.rotation ?? null,
+      fillColor: shape.fillColor ?? null,
+      strokeColor: shape.strokeColor ?? null,
+      strokeWidthPx: shape.strokeWidthPx ?? null,
+      text: shape.text ?? "",
+      shapeId: shape.shapeId ?? null,
+    },
+    content: [],
   };
 }
 

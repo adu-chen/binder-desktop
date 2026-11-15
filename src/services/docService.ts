@@ -139,7 +139,8 @@ export interface DocProjectionBlock {
     | "coverPage"
     | "toc"
     | "protected"
-    | "protectedText";
+    | "protectedText"
+    | "shape";
   protected: boolean;
   headingLevel?: number;
   list?: { kind: "bullet" | "ordered"; level: number; type?: string; start?: number; group?: string };
@@ -160,6 +161,21 @@ export interface DocProjectionBlock {
   toc?: { title: string; maxLevel: number; entries: Array<Record<string, unknown>>; refreshable?: boolean };
   layoutSection?: string;
   layoutSectionEnd?: boolean;
+  /** 结构化形状（ED-X-R-07）。 */
+  shape?: {
+    preset: string;
+    anchor: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotation?: number;
+    fillColor?: string;
+    strokeColor?: string;
+    strokeWidthPx?: number;
+    text: string;
+    shapeId?: string;
+  };
   protectedKind?: string;
   /** opaque 受保护对象的只读降级文本。 */
   protectedFallback?: string;

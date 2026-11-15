@@ -433,3 +433,31 @@ describe("形状模型（#6f 架构第一步）", () => {
     expect(defaultShapeStyle("line").fillColor).toBeUndefined();
   });
 });
+
+describe("形状装载（P1c-3）", () => {
+  it("投影形状块装载为 shape 节点并保留几何与样式", () => {
+    const projection = {
+      schemaVersion: 1,
+      blockCount: 1,
+      blocks: [{
+        kind: "shape",
+        protected: false,
+        docxIndex: 4,
+        shape: {
+          preset: "roundRect", anchor: "inline", x: 10, y: 20, width: 192, height: 96,
+          rotation: 30, fillColor: "E0F2FE", strokeColor: "0369A1", strokeWidthPx: 1,
+          text: "标题框", shapeId: "9",
+        },
+      }],
+    } as unknown as DocProjection;
+    const editor = new Editor({ extensions: buildEditorExtensions() });
+    editor.commands.setContent(projectionToDocJSON(projection) as never, { emitUpdate: false });
+    const node = editor.state.doc.firstChild;
+    expect(node?.type.name).toBe("shape");
+    expect(node?.attrs.preset).toBe("roundRect");
+    expect(node?.attrs.width).toBe(192);
+    expect(node?.attrs.text).toBe("标题框");
+    expect(node?.attrs.rotation).toBe(30);
+    editor.destroy();
+  });
+});

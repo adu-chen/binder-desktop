@@ -27,6 +27,7 @@ import { DiffDecorationExtension } from "./DiffDecorationExtension";
 import { SelectionPersistExtension } from "./SelectionPersistExtension";
 import { PaginationExtension } from "./Pagination";
 import { ObjectSelection } from "./ObjectSelection";
+import { Shape } from "./Shape";
 import { FontSize } from "./FontSize";
 import { TableCellShading } from "./TableCellShading";
 import { ImageIdExtension } from "./ImageIdExtension";
@@ -237,6 +238,7 @@ const BinderTableHeader = TableHeader.extend({
 export function buildEditorExtensions(): Extensions {
   return [
     ObjectSelection,
+    Shape,
     // 基础富文本；禁用 v3 StarterKit 自带 link/underline/code，改用下方独立配置（避免重复扩展报错，并解除 code 的排他性）。
     StarterKit.configure({
       link: false, underline: false, code: false, orderedList: false,
