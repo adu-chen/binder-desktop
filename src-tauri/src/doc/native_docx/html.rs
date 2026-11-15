@@ -839,8 +839,15 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                 .map(|px| (px * 9525.0).round() as i64)
                                 .unwrap_or(0)
                         };
-                        let width = px_to_emu(xml_attr(open, "data-shape-width")).max(0) as u64;
-                        let height = px_to_emu(xml_attr(open, "data-shape-height")).max(0) as u64;
+                        let emu_attr = |name: &str| -> Option<i64> {
+                            xml_attr(open, name).and_then(|raw| raw.trim().parse::<i64>().ok())
+                        };
+                        let width = emu_attr("data-shape-width-emu")
+                            .map(|value| value.max(0) as u64)
+                            .unwrap_or_else(|| px_to_emu(xml_attr(open, "data-shape-width")).max(0) as u64);
+                        let height = emu_attr("data-shape-height-emu")
+                            .map(|value| value.max(0) as u64)
+                            .unwrap_or_else(|| px_to_emu(xml_attr(open, "data-shape-height")).max(0) as u64);
                         if width > 0 && height > 0 {
                             out.push(NormalizedTopBlock {
                                 block_id: xml_attr(open, "data-block-id"),
@@ -852,17 +859,19 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                             .unwrap_or_else(|| "rect".to_string()),
                                         anchor: xml_attr(open, "data-shape-anchor")
                                             .unwrap_or_else(|| "inline".to_string()),
-                                        x_emu: px_to_emu(xml_attr(open, "data-shape-x")),
-                                        y_emu: px_to_emu(xml_attr(open, "data-shape-y")),
+                                        x_emu: emu_attr("data-shape-x-emu")
+                                            .unwrap_or_else(|| px_to_emu(xml_attr(open, "data-shape-x"))),
+                                        y_emu: emu_attr("data-shape-y-emu")
+                                            .unwrap_or_else(|| px_to_emu(xml_attr(open, "data-shape-y"))),
                                         width_emu: width,
                                         height_emu: height,
                                         rotation_raw: xml_attr(open, "data-shape-rotation")
                                             .and_then(|raw| raw.parse::<i64>().ok()),
                                         fill_color: xml_attr(open, "data-shape-fill"),
                                         stroke_color: xml_attr(open, "data-shape-stroke"),
-                                        stroke_width_emu: xml_attr(open, "data-shape-stroke-width")
+                                        stroke_width_emu: emu_attr("data-shape-stroke-width-emu").map(|value| value.max(0) as u64).or_else(|| xml_attr(open, "data-shape-stroke-width")
                                             .and_then(|raw| raw.trim().trim_end_matches("px").parse::<f64>().ok())
-                                            .map(|px| (px * 9525.0).round() as u64),
+                                            .map(|px| (px * 9525.0).round() as u64)),
                                         text: strip_html_tags_plain(inner).trim().to_string(),
                                         shape_id: xml_attr(open, "data-shape-id"),
                                     },

@@ -101,12 +101,22 @@ fn block_for_element(
     metrics: &mut OpenMetrics,
 ) -> Option<super::blocks::NormalizedTopBlock> {
     match element.name.as_str() {
-        "w:p" => super::read_paragraphs::render_paragraph_block(
-            element.docx_index,
-            &element.raw_xml,
-            ctx,
-            metrics,
-        ),
+        "w:p" => {
+            if let Some(shape) = super::shape_read::parse_shape(&element.raw_xml) {
+                return Some(super::blocks::NormalizedTopBlock {
+                    block_id: None,
+                    docx_index: Some(element.docx_index),
+                    protected: false,
+                    content: super::blocks::NormalizedBlockContent::Shape(Box::new(shape)),
+                });
+            }
+            super::read_paragraphs::render_paragraph_block(
+                element.docx_index,
+                &element.raw_xml,
+                ctx,
+                metrics,
+            )
+        }
         "w:tbl" => {
             // 受保护表格在打开侧被整体标记为受保护对象，块层必须与之一致，不能展开成普通表格。
             if super::read_tables::protected_table_kind(&element.raw_xml).is_some() {
@@ -395,6 +405,42 @@ fn read_docx_projection(
     Ok((html, source.context, source.elements, metrics, source.page_setup, source.section_properties))
 }
 
+/// 形状 → HTML div（ED-X-R-07 P1c-2）：`-emu` 属性保证往返精确，px 仅用于显示。
+pub(super) fn render_shape_div(docx_index: usize, shape: &super::shape_read::NormalizedShape) -> String {
+    let px = |emu: i64| format!("{:.4}", emu as f64 / 9525.0);
+    let px_u = |emu: u64| format!("{:.4}", emu as f64 / 9525.0);
+    let mut attrs = format!(
+        r#" data-type="shape" data-docx-index="{docx_index}" data-shape-preset="{}" data-shape-anchor="{}" data-shape-x-emu="{}" data-shape-y-emu="{}" data-shape-width-emu="{}" data-shape-height-emu="{}" data-shape-x="{}" data-shape-y="{}" data-shape-width="{}" data-shape-height="{}""#,
+        super::xml::escape_html_attr(&shape.preset),
+        super::xml::escape_html_attr(&shape.anchor),
+        shape.x_emu,
+        shape.y_emu,
+        shape.width_emu,
+        shape.height_emu,
+        px(shape.x_emu),
+        px(shape.y_emu),
+        px_u(shape.width_emu),
+        px_u(shape.height_emu),
+    );
+    if let Some(rotation) = shape.rotation_raw {
+        attrs.push_str(&format!(r#" data-shape-rotation="{rotation}""#));
+    }
+    if let Some(color) = shape.fill_color.as_deref() {
+        attrs.push_str(&format!(r#" data-shape-fill="{}""#, super::xml::escape_html_attr(color)));
+    }
+    if let Some(color) = shape.stroke_color.as_deref() {
+        attrs.push_str(&format!(r#" data-shape-stroke="{}""#, super::xml::escape_html_attr(color)));
+    }
+    if let Some(width) = shape.stroke_width_emu {
+        attrs.push_str(&format!(r#" data-shape-stroke-width-emu="{width}""#));
+    }
+    if let Some(id) = shape.shape_id.as_deref() {
+        attrs.push_str(&format!(r#" data-shape-id="{}""#, super::xml::escape_html_attr(id)));
+    }
+    let text = super::xml::escape_html_text(&shape.text);
+    format!(r#"<div{attrs}>{text}</div>"#)
+}
+
 fn render_docx_source(source: &DocxSource) -> Result<(String, OpenMetrics), IpcError> {
     let ctx = &source.context;
     let mut metrics = empty_open_metrics(source.detected_resources);
@@ -402,12 +448,19 @@ fn render_docx_source(source: &DocxSource) -> Result<(String, OpenMetrics), IpcE
     for elem in &source.elements {
         match elem.name.as_str() {
             "w:p" => {
-                rendered_blocks.push(render_paragraph_top_block(
-                    elem.docx_index,
-                    &elem.raw_xml,
-                    ctx,
-                    &mut metrics,
-                ));
+                if let Some(shape) = super::shape_read::parse_shape(&elem.raw_xml) {
+                    rendered_blocks.push(RenderedTopBlock::Normal(render_shape_div(
+                        elem.docx_index,
+                        &shape,
+                    )));
+                } else {
+                    rendered_blocks.push(render_paragraph_top_block(
+                        elem.docx_index,
+                        &elem.raw_xml,
+                        ctx,
+                        &mut metrics,
+                    ));
+                }
             }
             "w:tbl" => {
                 let mut table =

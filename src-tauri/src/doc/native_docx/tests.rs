@@ -2700,3 +2700,29 @@ fn shape_html_div_parses_back_to_ir() {
         other => panic!("应为 Shape 块: {other:?}"),
     }
 }
+
+#[test]
+fn shape_roundtrip_native_and_html_agree() {
+    let xml = r##"<w:p><w:drawing><wp:inline><wp:extent cx="1828800" cy="914400"/><wp:docPr id="3" name="矩形 3"/><wps:wsp><a:xfrm rot="1800000"><a:off x="95250" y="190500"/></a:xfrm><a:prstGeom prst="roundRect"/><a:solidFill><a:srgbClr val="E0F2FE"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="0369A1"/></a:solidFill></a:ln><wps:txbx><w:txbxContent><w:p><w:r><w:t>标题框</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></wp:inline></w:drawing></w:p>"##;
+    let shape = super::shape_read::parse_shape(xml).expect("解析失败");
+    let div = super::read::render_shape_div(7, &shape);
+    let derived = super::html::parse_html_to_top_blocks(&div);
+    assert_eq!(derived.len(), 1);
+    match (&derived[0].content, &shape) {
+        (super::blocks::NormalizedBlockContent::Shape(parsed), original) => {
+            assert_eq!(parsed.preset, original.preset);
+            assert_eq!(parsed.anchor, original.anchor);
+            assert_eq!(parsed.x_emu, original.x_emu);
+            assert_eq!(parsed.y_emu, original.y_emu);
+            assert_eq!(parsed.width_emu, original.width_emu);
+            assert_eq!(parsed.height_emu, original.height_emu);
+            assert_eq!(parsed.rotation_raw, original.rotation_raw);
+            assert_eq!(parsed.fill_color, original.fill_color);
+            assert_eq!(parsed.stroke_color, original.stroke_color);
+            assert_eq!(parsed.stroke_width_emu, original.stroke_width_emu);
+            assert_eq!(parsed.text, original.text);
+            assert_eq!(parsed.shape_id, original.shape_id);
+        }
+        (other, _) => panic!("应为 Shape 块: {other:?}"),
+    }
+}
