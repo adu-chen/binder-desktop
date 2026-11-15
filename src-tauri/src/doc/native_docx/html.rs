@@ -831,6 +831,46 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
             "div" => {
                 let data_type = xml_attr(open, "data-type").unwrap_or_default();
                 match data_type.as_str() {
+                    "shape" => {
+                        // ED-X-R-07 P1c：形状 div 解析（属性为 px / 原始旋转值 / 颜色）。
+                        let px_to_emu = |value: Option<String>| -> i64 {
+                            value
+                                .and_then(|raw| raw.trim().trim_end_matches("px").parse::<f64>().ok())
+                                .map(|px| (px * 9525.0).round() as i64)
+                                .unwrap_or(0)
+                        };
+                        let width = px_to_emu(xml_attr(open, "data-shape-width")).max(0) as u64;
+                        let height = px_to_emu(xml_attr(open, "data-shape-height")).max(0) as u64;
+                        if width > 0 && height > 0 {
+                            out.push(NormalizedTopBlock {
+                                block_id: xml_attr(open, "data-block-id"),
+                                docx_index,
+                                protected: false,
+                                content: NormalizedBlockContent::Shape(Box::new(
+                                    super::shape_read::NormalizedShape {
+                                        preset: xml_attr(open, "data-shape-preset")
+                                            .unwrap_or_else(|| "rect".to_string()),
+                                        anchor: xml_attr(open, "data-shape-anchor")
+                                            .unwrap_or_else(|| "inline".to_string()),
+                                        x_emu: px_to_emu(xml_attr(open, "data-shape-x")),
+                                        y_emu: px_to_emu(xml_attr(open, "data-shape-y")),
+                                        width_emu: width,
+                                        height_emu: height,
+                                        rotation_raw: xml_attr(open, "data-shape-rotation")
+                                            .and_then(|raw| raw.parse::<i64>().ok()),
+                                        fill_color: xml_attr(open, "data-shape-fill"),
+                                        stroke_color: xml_attr(open, "data-shape-stroke"),
+                                        stroke_width_emu: xml_attr(open, "data-shape-stroke-width")
+                                            .and_then(|raw| raw.trim().trim_end_matches("px").parse::<f64>().ok())
+                                            .map(|px| (px * 9525.0).round() as u64),
+                                        text: strip_html_tags_plain(inner).trim().to_string(),
+                                        shape_id: xml_attr(open, "data-shape-id"),
+                                    },
+                                )),
+                            });
+                            continue;
+                        }
+                    }
                     "cover-page" => {
                         let mut title = xml_attr(open, "data-title")
                             .or_else(|| xml_attr(open, "data-cover-title"));

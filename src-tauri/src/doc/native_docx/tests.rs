@@ -2679,3 +2679,24 @@ fn shape_block_projects_to_px_model() {
     assert_eq!(item["shape"]["text"], "标题框");
     assert_eq!(item["shape"]["fillColor"], "E0F2FE");
 }
+
+#[test]
+fn shape_html_div_parses_back_to_ir() {
+    let html = r##"<div data-type="shape" data-docx-index="4" data-shape-preset="ellipse" data-shape-anchor="inline" data-shape-x="10px" data-shape-y="20px" data-shape-width="192px" data-shape-height="96px" data-shape-rotation="1800000" data-shape-fill="#E0F2FE" data-shape-stroke="#0369A1" data-shape-stroke-width="1px" data-shape-id="9">形状文字</div>"##;
+    let blocks = super::html::parse_html_to_top_blocks(html);
+    assert_eq!(blocks.len(), 1);
+    match &blocks[0].content {
+        super::blocks::NormalizedBlockContent::Shape(shape) => {
+            assert_eq!(shape.preset, "ellipse");
+            assert_eq!(shape.width_emu, 1_828_800);
+            assert_eq!(shape.height_emu, 914_400);
+            assert_eq!(shape.x_emu, 95_250);
+            assert_eq!(shape.y_emu, 190_500);
+            assert_eq!(shape.rotation_raw, Some(1_800_000));
+            assert_eq!(shape.fill_color.as_deref(), Some("#E0F2FE"));
+            assert_eq!(shape.text, "形状文字");
+            assert_eq!(shape.shape_id.as_deref(), Some("9"));
+        }
+        other => panic!("应为 Shape 块: {other:?}"),
+    }
+}
