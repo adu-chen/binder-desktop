@@ -77,6 +77,8 @@ pub(super) struct ProjectedBlock {
     pub(super) protected_layout: Option<ProjectedProtectedLayout>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) revision_model: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) shape: Option<ProjectedShape>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -111,6 +113,7 @@ pub(super) struct ProjectedCallout {
 /// 与 `BlockIdExtension` 全局属性同名；值为 CSS 字符串，可直接进入编辑器 attrs。
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+
 pub(super) struct ProjectedStyle {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) text_align: Option<String>,
@@ -151,6 +154,28 @@ pub(super) struct ProjectedStyle {
     pub(super) keep_lines: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) widow_control: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ProjectedShape {
+    pub(super) preset: String,
+    pub(super) anchor: String,
+    pub(super) x: f64,
+    pub(super) y: f64,
+    pub(super) width: f64,
+    pub(super) height: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) rotation: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) fill_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) stroke_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) stroke_width_px: Option<f64>,
+    pub(super) text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) shape_id: Option<String>,
 }
 
 impl ProjectedStyle {
@@ -362,6 +387,7 @@ fn project_cover_line(line: &super::blocks::CoverLine) -> ProjectedCoverLine {
 
 fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
     match &block.content {
+        NormalizedBlockContent::Shape(shape) => project_shape(shape, block.docx_index),
         NormalizedBlockContent::Paragraph(paragraph) => project_paragraph(
             paragraph,
             block.block_id.clone(),
@@ -387,6 +413,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             layout_section_end: None,
             protected_layout: None,
             revision_model: None,
+            shape: None,
         },
         NormalizedBlockContent::CoverPage {
             title,
@@ -423,6 +450,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             layout_section_end: None,
             protected_layout: None,
             revision_model: None,
+            shape: None,
         },
         NormalizedBlockContent::Toc {
             title,
@@ -453,6 +481,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             layout_section_end: None,
             protected_layout: None,
             revision_model: None,
+            shape: None,
         },
         NormalizedBlockContent::Protected { kind, fallback } => ProjectedBlock {
             block_id: block.block_id.clone(),
@@ -473,6 +502,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             layout_section_end: None,
             protected_layout: None,
             revision_model: None,
+            shape: None,
         },
         NormalizedBlockContent::ProtectedText { kind, layout, .. } => ProjectedBlock {
             block_id: block.block_id.clone(),
@@ -493,6 +523,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             layout_section_end: None,
             protected_layout: layout.as_ref().map(project_protected_layout),
             revision_model: Some(kind == "revision"),
+            shape: None,
         },
     }
 }
@@ -596,6 +627,7 @@ fn project_paragraph(
         layout_section_end: None,
         protected_layout: None,
         revision_model: None,
+        shape: None,
     }
 }
 
@@ -790,5 +822,43 @@ fn project_table(table: &NormalizedTable) -> ProjectedTable {
                     .collect(),
             })
             .collect(),
+    }
+}
+
+fn project_shape(shape: &super::shape_read::NormalizedShape, docx_index: Option<usize>) -> ProjectedBlock {
+    let px = |emu: i64| ((emu as f64) / 9525.0 * 100.0).round() / 100.0;
+    ProjectedBlock {
+        block_id: None,
+        docx_index,
+        kind: "shape",
+        protected: false,
+        heading_level: None,
+        list: None,
+        callout: None,
+        style: ProjectedStyle::default(),
+        runs: Vec::new(),
+        table: None,
+        cover: None,
+        toc: None,
+        layout_section: None,
+        layout_section_end: None,
+        protected_kind: None,
+        protected_fallback: None,
+        protected_layout: None,
+        revision_model: None,
+        shape: Some(ProjectedShape {
+            preset: shape.preset.clone(),
+            anchor: shape.anchor.clone(),
+            x: px(shape.x_emu),
+            y: px(shape.y_emu),
+            width: px(shape.width_emu as i64),
+            height: px(shape.height_emu as i64),
+            rotation: shape.rotation_raw.map(|raw| raw as f64 / 60000.0),
+            fill_color: shape.fill_color.clone(),
+            stroke_color: shape.stroke_color.clone(),
+            stroke_width_px: shape.stroke_width_emu.map(|emu| px(emu as i64)),
+            text: shape.text.clone(),
+            shape_id: shape.shape_id.clone(),
+        }),
     }
 }

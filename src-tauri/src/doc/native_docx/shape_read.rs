@@ -7,7 +7,7 @@ use super::xml::{
 };
 
 /// 与 `edShapeModel.ts` 对应的形状模型（px 单位由调用方换算）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct NormalizedShape {
     pub(super) preset: String,
     pub(super) anchor: String,
@@ -15,7 +15,7 @@ pub(super) struct NormalizedShape {
     pub(super) y_emu: i64,
     pub(super) width_emu: u64,
     pub(super) height_emu: u64,
-    pub(super) rotation_deg: Option<f64>,
+    pub(super) rotation_raw: Option<i64>,
     pub(super) fill_color: Option<String>,
     pub(super) stroke_color: Option<String>,
     pub(super) stroke_width_emu: Option<u64>,
@@ -102,13 +102,12 @@ pub(super) fn parse_shape(drawing_xml: &str) -> Option<NormalizedShape> {
     }
 
     // 位置：a:xfrm/a:off；缺失即 0。
-    let (x_emu, y_emu, rotation_deg) = match drawing_xml.find("a:xfrm") {
+    let (x_emu, y_emu, rotation_value) = match drawing_xml.find("a:xfrm") {
         Some(index) => {
             let tail = &drawing_xml[index..];
             let open = tail.split('>').next().unwrap_or("");
             let rotation = xml_attr(open, "rot")
-                .and_then(|value| value.trim().parse::<f64>().ok())
-                .map(|value| value / 60_000.0);
+                .and_then(|value| value.trim().parse::<i64>().ok());
             let off = find_first_child(&tail[open.len()..], "a:off");
             let off_attrs = off.map(|child| child.open_tag(&tail[open.len()..]));
             (
@@ -155,7 +154,7 @@ pub(super) fn parse_shape(drawing_xml: &str) -> Option<NormalizedShape> {
         y_emu,
         width_emu,
         height_emu,
-        rotation_deg,
+        rotation_raw: rotation_value,
         fill_color,
         stroke_color,
         stroke_width_emu,

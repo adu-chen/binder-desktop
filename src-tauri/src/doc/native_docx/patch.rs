@@ -404,6 +404,14 @@ fn patch_docx_blocks(
                 new_body_inner.push_str(&el.leading_markers);
             }
             match &block.content {
+                NormalizedBlockContent::Shape(_) => match orig_slice {
+                    Some(raw) => new_body_inner.push_str(raw),
+                    None => {
+                        return Err(super::convert_fail(
+                            "DOC_SHAPE_WRITE_UNSUPPORTED",
+                        ))
+                    }
+                },
                 NormalizedBlockContent::Paragraph(p) => {
                     let mut paragraph =
                         generate_paragraph_ooxml(p, orig_slice, &mut state, media_dir)?;

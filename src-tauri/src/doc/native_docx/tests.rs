@@ -2639,7 +2639,7 @@ fn shape_read_parses_inline_rect_with_text_and_colors() {
     assert_eq!(shape.height_emu, 914_400);
     assert_eq!(shape.x_emu, 127_000);
     assert_eq!(shape.y_emu, 254_000);
-    assert_eq!(shape.rotation_deg, Some(30.0));
+    assert_eq!(shape.rotation_raw, Some(1_800_000));
     assert_eq!(shape.fill_color.as_deref(), Some("E0F2FE"));
     assert_eq!(shape.stroke_color.as_deref(), Some("0369A1"));
     assert_eq!(shape.text, "形状文字");
@@ -2655,4 +2655,27 @@ fn shape_read_rejects_unsupported_and_floating_line() {
     let shape = super::shape_read::parse_shape(floating_line).expect("line 应能解析");
     assert_eq!(shape.preset, "line");
     assert_eq!(shape.anchor, "floating");
+}
+
+#[test]
+fn shape_block_projects_to_px_model() {
+    let xml = r#"<w:p><w:drawing><wp:inline><wp:extent cx="1828800" cy="914400"/><wp:docPr id="3" name="矩形 3"/><wps:wsp><a:xfrm rot="1800000"><a:off x="95250" y="190500"/></a:xfrm><a:prstGeom prst="roundRect"/><a:solidFill><a:srgbClr val="E0F2FE"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="0369A1"/></a:solidFill></a:ln><wps:txbx><w:txbxContent><w:p><w:r><w:t>标题框</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></wp:inline></w:drawing></w:p>"#;
+    let shape = super::shape_read::parse_shape(xml).expect("应解析出形状");
+    let block = super::blocks::NormalizedTopBlock {
+        block_id: None,
+        docx_index: Some(3),
+        protected: false,
+        content: super::blocks::NormalizedBlockContent::Shape(Box::new(shape)),
+    };
+    let projected = super::projection::project_blocks(&[block], None);
+    let json = serde_json::to_value(&projected).unwrap();
+    let item = &json["blocks"][0];
+    assert_eq!(item["kind"], "shape");
+    assert_eq!(item["shape"]["preset"], "roundRect");
+    assert_eq!(item["shape"]["anchor"], "inline");
+    assert!((item["shape"]["width"].as_f64().unwrap() - 192.0).abs() < 0.01);
+    assert!((item["shape"]["height"].as_f64().unwrap() - 96.0).abs() < 0.01);
+    assert!((item["shape"]["x"].as_f64().unwrap() - 10.0).abs() < 0.01);
+    assert_eq!(item["shape"]["text"], "标题框");
+    assert_eq!(item["shape"]["fillColor"], "E0F2FE");
 }
