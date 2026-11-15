@@ -100,6 +100,26 @@ shape { preset, anchor, x, y, width, height, rotation, fillColor, strokeColor,
 | 原文档形状样式复杂（渐变/阴影/组合） | 白名单字段；未表达属性在未改动时保持原字节 |
 | 与受保护对象语义冲突 | 只把可解析的 `wps:wsp` 升级为 `shape`；组形状与图表仍归 opaque |
 
+## §7.1 P2 视觉校准：真实样本实测（2026-11-15）
+
+样本：`文字文稿1.docx`（7 个形状）。实测结果：
+
+| 观察 | 影响 |
+|---|---|
+| **7/7 为浮动锚定**（`wp:anchor` + `wrapNone` + `positionH/V posOffset`） | 目前按行内渲染，页面位置不准；浮动定位属 P6 |
+| 预设：`rect`、`straightConnector1` 支持；`borderCallout1`、`downArrowCallout`、`irregularSeal1`、`lightningBolt` **不支持** | 5/7 仍为受保护对象；标注类 callout 是否纳入需决策 |
+| 填充/描边走 **`wps:style`**（`fillRef`/`lnRef` + `schemeClr accent1`），**没有 `a:solidFill`** | 当前解析不到颜色 → 落到默认色，观感不符；**P2 首要修复** |
+| `a:ln@w` 缺失（线宽来自主题 `lnStyleLst`） | 线宽会退化为默认值 |
+| `a:xfrm` 带 `flipH/flipV` | 未解析，翻转形状会显示反向 |
+| 形状内无文本 | 文本样式（字号/颜色/对齐）尚未解析，但本样本未触发 |
+
+P2 待办（按影响排序）：
+1. 主题色解析：`theme1.xml` 的 `a:clrScheme` + `wps:style/fillRef|lnRef` 的 `schemeClr`（含 lumMod/lumOff）；
+2. 主题线宽：`lnRef@idx` → 主题 `lnStyleLst` 宽度；
+3. `flipH/flipV` 解析与 SVG 变换；
+4. callout 类预设是否纳入（需产品决策与路径绘制）；
+5. 浮动定位（P6）。
+
 ## §8 变更记录
 
 | 日期 | 决定 |

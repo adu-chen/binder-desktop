@@ -1781,3 +1781,18 @@ changed_files:
 validation: npm test 787 passed；cargo test --lib 570 passed；governance:audit passed。
 
 P1 完成。后续: P2 视觉校准（真实文档比对）→ P3 手柄 → P4 写回 → P5 插入 → P6 浮动环绕。
+
+## ED-X-R-07 P2 · 视觉校准（实测完成，修复待做）
+
+样本：`文字文稿1.docx`（7 形状，全部浮动锚定）。
+
+关键发现:
+  - 填充/描边不在 `a:solidFill`，而在 `wps:style/fillRef|lnRef` + `schemeClr`（accent1 等主题色）；
+    当前解析不到 → 落到默认色，观感不符。**P2 首要修复**。
+  - 线宽来自主题 `lnStyleLst`（`a:ln@w` 缺失）。
+  - `a:xfrm` 带 flipH/flipV，未解析。
+  - 预设覆盖：rect / straightConnector1 支持；borderCallout1 / downArrowCallout / irregularSeal1 /
+    lightningBolt 不支持（5/7 仍受保护）。
+  - 7/7 浮动锚定 → 页面位置属 P6。
+
+结论：形状"能识别、能显示"，但**颜色/线宽/翻转**三项与 Word 观感有差；callout 预设覆盖需产品决策。
