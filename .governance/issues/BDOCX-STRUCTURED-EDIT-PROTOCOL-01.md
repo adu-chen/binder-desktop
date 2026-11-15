@@ -1812,3 +1812,15 @@ changed_files:
 validation: cargo test --lib 572 passed；governance:audit passed。
 
 P2 剩余: 主题线宽（lnRef idx → lnStyleLst）、flipH/flipV、callout 预设（borderCallout1/downArrowCallout）。
+
+## ED-X-R-07 P2-2 · 形状翻转（已完成）
+
+changed_files:
+  - shape_read.rs # a:xfrm@flipH/flipV → flip_h/flip_v
+  - read.rs / html.rs # div 属性 data-shape-flip-h/v 往返
+  - projection.rs / docService.ts / edProjection.ts / Shape.ts # 透传到 SVG transform
+  - tests.rs # 默认值断言
+
+validation: cargo test --lib 572 passed；npm test 787 passed；governance:audit passed。
+
+P2 剩余: 主题线宽（lnRef idx → 主题 lnStyleLst）、callout 预设（borderCallout1/downArrowCallout）。
