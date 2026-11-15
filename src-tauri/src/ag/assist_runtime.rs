@@ -132,9 +132,16 @@ pub(crate) async fn ag_request_assist(
     };
 
     if assist_is_terminal(&state, &assist_id) {
-        eprintln!(
-            "[ag-assist] id={} kind={} skipped=stale_request",
-            assist_id, kind
+        ag::dev_log::emit(
+            "AG_ASSIST",
+            "WARN",
+            Some(&assist_id),
+            None,
+            None,
+            "assist.skipped",
+            &format!("kind={kind} reason=stale_request"),
+            None,
+            None,
         );
         return Ok(empty(Some("stale_request")));
     }
@@ -151,17 +158,44 @@ pub(crate) async fn ag_request_assist(
     // 门禁前置（BR-AG-VERIFY-001 / X-SEQ-001）：每次辅助调用均先提交令牌给服务端/GW 裁决。
     let gate_state = match ent::gateway::check_gate().await {
         Ok(GateOutcome::Pass) => {
-            eprintln!("[ag-assist] id={} kind={} gate=pass", assist_id, kind);
+            ag::dev_log::emit(
+                "AG_ASSIST",
+                "INFO",
+                Some(&assist_id),
+                None,
+                None,
+                "assist.gate",
+                &format!("kind={kind} gate=pass"),
+                None,
+                None,
+            );
             ag::turn::GateState::Passed
         }
         Ok(GateOutcome::Deny) => {
-            eprintln!("[ag-assist] id={} kind={} gate=deny", assist_id, kind);
+            ag::dev_log::emit(
+                "AG_ASSIST",
+                "WARN",
+                Some(&assist_id),
+                None,
+                None,
+                "assist.gate",
+                &format!("kind={kind} gate=deny"),
+                None,
+                None,
+            );
             ag::turn::GateState::Denied
         }
         Err(e) => {
-            eprintln!(
-                "[ag-assist] id={} kind={} gate=offline code={}",
-                assist_id, kind, e.code
+            ag::dev_log::emit(
+                "AG_ASSIST",
+                "ERROR",
+                Some(&assist_id),
+                None,
+                None,
+                "assist.gate",
+                &format!("kind={kind} gate=offline code={}", e.code),
+                None,
+                None,
             );
             ag::turn::GateState::Offline
         }
@@ -207,32 +241,52 @@ pub(crate) async fn ag_request_assist(
     match ent::gateway::assist_complete(&provider, &model, &messages).await {
         Ok(text) if !text.trim().is_empty() => {
             if assist_is_terminal(&state, &assist_id) {
-                eprintln!(
-                    "[ag-assist] id={} kind={} skipped=stale_request_after_response",
-                    assist_id, kind
+                ag::dev_log::emit(
+                    "AG_ASSIST",
+                    "WARN",
+                    Some(&assist_id),
+                    None,
+                    None,
+                    "assist.skipped",
+                    &format!("kind={kind} reason=stale_request_after_response"),
+                    None,
+                    None,
                 );
                 return Ok(empty(Some("stale_request")));
             }
             if kind == "autocomplete" {
                 let candidates = ag::assist::parse_autocomplete_candidates(&text);
                 if candidates.len() != 3 {
-                    eprintln!(
-                        "[ag-assist] id={} kind={} failure=parse_underflow raw_chars={} parsed_count={}",
-                        assist_id,
-                        kind,
-                        text.chars().count(),
-                        candidates.len()
+                    ag::dev_log::emit(
+                        "AG_ASSIST",
+                        "WARN",
+                        Some(&assist_id),
+                        None,
+                        None,
+                        "assist.failed",
+                        &format!(
+                            "kind={kind} failure=parse_underflow raw_chars={} parsed_count={}",
+                            text.chars().count(),
+                            candidates.len()
+                        ),
+                        None,
+                        None,
                     );
                     let st = transition(AssistState::Requesting, AssistEvent::CandidateUnderflow)
                         .expect("Requesting+CandidateUnderflow→Presenting");
                     emit_ag03(&app, &assist_id, st);
                     return Ok(empty(Some("parse_underflow")));
                 }
-                eprintln!(
-                    "[ag-assist] id={} kind={} result=candidate_ok raw_chars={} parsed_count=3",
-                    assist_id,
-                    kind,
-                    text.chars().count()
+                ag::dev_log::emit(
+                    "AG_ASSIST",
+                    "INFO",
+                    Some(&assist_id),
+                    None,
+                    None,
+                    "assist.completed",
+                    &format!("kind={kind} raw_chars={} parsed_count=3", text.chars().count()),
+                    None,
+                    None,
                 );
                 let st = transition(AssistState::Requesting, AssistEvent::CandidateOk)
                     .expect("Requesting+CandidateOk→Presenting");
@@ -244,11 +298,16 @@ pub(crate) async fn ag_request_assist(
                     failure_reason: None,
                 });
             }
-            eprintln!(
-                "[ag-assist] id={} kind={} result=candidate_ok raw_chars={}",
-                assist_id,
-                kind,
-                text.chars().count()
+            ag::dev_log::emit(
+                "AG_ASSIST",
+                "INFO",
+                Some(&assist_id),
+                None,
+                None,
+                "assist.completed",
+                &format!("kind={kind} raw_chars={}", text.chars().count()),
+                None,
+                None,
             );
             let st = transition(AssistState::Requesting, AssistEvent::CandidateOk)
                 .expect("Requesting+CandidateOk→Presenting");
@@ -261,9 +320,16 @@ pub(crate) async fn ag_request_assist(
             })
         }
         Ok(_) => {
-            eprintln!(
-                "[ag-assist] id={} kind={} failure=empty_output",
-                assist_id, kind
+            ag::dev_log::emit(
+                "AG_ASSIST",
+                "WARN",
+                Some(&assist_id),
+                None,
+                None,
+                "assist.failed",
+                &format!("kind={kind} failure=empty_output"),
+                None,
+                None,
             );
             // 失败 / 空产出：静默回 Idle（不弹错误、不打断编辑，SM-AG-03 RequestFail）。
             if !assist_is_terminal(&state, &assist_id) {
@@ -274,9 +340,16 @@ pub(crate) async fn ag_request_assist(
             Ok(empty(Some("empty_output")))
         }
         Err(e) => {
-            eprintln!(
-                "[ag-assist] id={} kind={} failure=gateway_error code={}",
-                assist_id, kind, e.code
+            ag::dev_log::emit(
+                "AG_ASSIST",
+                "ERROR",
+                Some(&assist_id),
+                None,
+                None,
+                "assist.failed",
+                &format!("kind={kind} failure=gateway_error code={}", e.code),
+                None,
+                None,
             );
             if !assist_is_terminal(&state, &assist_id) {
                 let st = transition(AssistState::Requesting, AssistEvent::RequestFail)

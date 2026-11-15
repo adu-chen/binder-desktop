@@ -114,3 +114,6 @@ pub mod runtime;
 
 #[cfg(debug_assertions)]
 pub mod verification;
+
+/// 开发期双轨统一日志基础设施（trace.jsonl + model-io.jsonl）。
+pub mod dev_log;

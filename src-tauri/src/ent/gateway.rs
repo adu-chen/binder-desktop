@@ -822,41 +822,21 @@ fn open_model_io_file(
 }
 
 fn emit_model_io_record(record: &serde_json::Value) {
-    // The dev CLI can truncate a whole burst despite short physical lines. Bypass it for
-    // the authoritative plaintext copy, only after the explicit development opt-in.
-    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> =
-        std::sync::OnceLock::new();
-    let file = FILE.get_or_init(|| match open_model_io_file(&std::env::temp_dir()) {
-        Ok((path, file)) => {
-            eprintln!(
-                "[MODEL-IO-AUDIT] plaintext_file={} warning=LOCAL_PRIVATE_DO_NOT_PUBLISH",
-                path.display()
-            );
-            Some(std::sync::Mutex::new(file))
-        }
-        Err(error) => {
-            eprintln!(
-                "[MODEL-IO-AUDIT] plaintext_file_unavailable kind={:?}",
-                error.kind()
-            );
-            None
-        }
-    });
-    if let Some(file) = file {
-        match file.lock() {
-            Ok(mut file) => {
-                if let Err(error) = write_model_io_record(&mut *file, record) {
-                    eprintln!(
-                        "[MODEL-IO-AUDIT] plaintext_write_failed kind={:?}",
-                        error.kind()
-                    );
-                }
-            }
-            Err(_) => eprintln!("[MODEL-IO-AUDIT] plaintext_write_failed kind=lock_poisoned"),
-        }
-    }
-    for line in model_io_audit_lines(record) {
-        eprintln!("{line}");
+    if let Some(payload_ref) = crate::ag::dev_log::emit_model_io(record) {
+        let turn_id = record["turn_id"].as_str();
+        let round_index = record["model_call_round"].as_u64().map(|v| v as usize);
+        let phase = record["phase"].as_str().unwrap_or("unknown");
+        crate::ag::dev_log::emit(
+            "ENT_GW",
+            "TRACE",
+            turn_id,
+            None,
+            round_index,
+            &format!("gw.model_io.{phase}"),
+            &format!("bytes={}", payload_ref.byte_len.unwrap_or(0)),
+            Some(payload_ref),
+            None,
+        );
     }
 }
 
@@ -934,13 +914,25 @@ impl RequestLifecycleTrace {
     }
 
     fn emit(&self, phase: &str, details: serde_json::Value) {
-        if !self.enabled {
+        if !self.enabled && !cfg!(debug_assertions) {
             return;
         }
-        let record = self.record(phase, details);
-        let output = serde_json::to_string(&record)
-            .unwrap_or_else(|error| format!("{{\"serialization_error\":\"{error}\"}}"));
-        eprintln!("[REQUEST-TRACE] {output}");
+        let level = if phase.contains("error") || phase.contains("failed") || phase.contains("rejected") {
+            "ERROR"
+        } else {
+            "INFO"
+        };
+        crate::ag::dev_log::emit(
+            "ENT_GW",
+            level,
+            Some(&self.turn_id),
+            None,
+            Some(self.round_index),
+            &format!("gw.{phase}"),
+            &format!("elapsed_ms={}", self.elapsed_ms()),
+            None,
+            Some(details),
+        );
     }
 
     fn model_io_record(

@@ -402,12 +402,16 @@ fn append_event_record(
         .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
     if is_terminal_status(&current_status) {
         if cfg!(debug_assertions) && kind != "chunk" {
-            eprintln!(
-                "[AG-AG-TURN] append_rejected: {}",
-                serde_json::json!({
-                    "workspaceId": workspace_id, "sessionId": session_id, "turnId": turn_id,
-                    "eventType": kind, "terminalStatus": current_status,
-                })
+            ag::dev_log::emit(
+                "AG_TURN",
+                "WARN",
+                Some(turn_id),
+                Some(session_id),
+                None,
+                "turn_event.append_rejected",
+                &format!("kind={kind} terminal_status={current_status}"),
+                None,
+                None,
             );
         }
         return Ok(None);
@@ -449,13 +453,26 @@ fn append_event_record(
         let metadata = serde_json::from_str::<Value>(payload_json)
             .map(|payload| audit_metadata(&payload))
             .unwrap_or_else(|_| serde_json::json!({"metadataUnavailable": true}));
-        eprintln!(
-            "[AG-AG-TURN] committed: {}",
-            serde_json::json!({
-                "workspaceId": workspace_id, "sessionId": session_id, "turnId": turn_id,
-                "eventId": event_id, "seq": next_seq, "occurredAt": occurred_at,
-                "eventType": kind, "terminalStatus": terminal_status, "metadata": metadata,
-            })
+        let round_index = metadata["roundIndex"].as_u64().map(|v| v as usize);
+        let level = if kind == "error" || terminal_status == Some("gate_rejected") {
+            "ERROR"
+        } else {
+            "INFO"
+        };
+        let summary = match terminal_status {
+            Some(status) => format!("seq={next_seq} terminal={status}"),
+            None => format!("seq={next_seq}"),
+        };
+        ag::dev_log::emit(
+            "AG_TURN",
+            level,
+            Some(turn_id),
+            Some(session_id),
+            round_index,
+            &format!("turn_event.{kind}"),
+            &summary,
+            None,
+            Some(metadata),
         );
     }
     Ok(Some(AppendedEvent {
@@ -791,9 +808,16 @@ impl<'a> TurnEventEmitter<'a> {
             event: payload,
         }) {
             // Channel 不是事实源。断线后继续产生真实终态，客户端按 afterSeq 补流。
-            eprintln!(
-                "[ag-trace] turn_id={} seq={} channel_projection_failed={error}",
-                self.turn_id, appended.seq
+            ag::dev_log::emit(
+                "AG_TURN",
+                "WARN",
+                Some(self.turn_id),
+                Some(self.session_id),
+                None,
+                "turn_event.channel_projection_failed",
+                &format!("seq={} error={error}", appended.seq),
+                None,
+                None,
             );
         }
         Ok(Some(appended))
@@ -1072,16 +1096,22 @@ pub(super) fn emit_ag_turn_done<R: tauri::Runtime>(
             },
         )
         .unwrap_or_else(|error| {
-            eprintln!(
-                "[ag-trace] turn_id={turn_id} terminal_persist_failed={}",
-                error.message
+            ag::dev_log::emit(
+                "AG_TURN",
+                "ERROR",
+                Some(turn_id),
+                None,
+                None,
+                "turn_event.terminal_persist_failed",
+                &error.message,
+                None,
+                None,
             );
             false
         });
     if !emitted {
         return false;
     }
-    eprintln!("[ag-trace] turn_id={turn_id} terminal=completed stop_reason={stop_reason}");
     if source == TurnState::Streaming {
         emit_ag01(app, turn_id, finalizing);
     }
@@ -1120,7 +1150,6 @@ pub(super) fn emit_cancelled_terminal<R: tauri::Runtime>(
         },
     )?;
     if emitted {
-        eprintln!("[ag-trace] turn_id={turn_id} terminal=cancelled");
         emit_ag01(app, turn_id, cancelled);
     }
     Ok(Some(emitted))
@@ -1137,9 +1166,16 @@ pub(super) fn emit_ag_turn_cancelled_from<R: tauri::Runtime>(
         Ok(Some(true)) => true,
         Ok(_) => false,
         Err(error) => {
-            eprintln!(
-                "[ag-trace] turn_id={turn_id} terminal_persist_failed={}",
-                error.message
+            ag::dev_log::emit(
+                "AG_TURN",
+                "ERROR",
+                Some(turn_id),
+                None,
+                None,
+                "turn_event.terminal_persist_failed",
+                &error.message,
+                None,
+                None,
             );
             false
         }
@@ -1291,19 +1327,22 @@ pub(super) fn emit_ag_turn_denied<R: tauri::Runtime>(
             },
         )
         .unwrap_or_else(|persist_error| {
-            eprintln!(
-                "[ag-trace] turn_id={turn_id} terminal_persist_failed={}",
-                persist_error.message
+            ag::dev_log::emit(
+                "AG_TURN",
+                "ERROR",
+                Some(turn_id),
+                None,
+                None,
+                "turn_event.terminal_persist_failed",
+                &persist_error.message,
+                None,
+                None,
             );
             false
         });
     if !emitted {
         return false;
     }
-    eprintln!(
-        "[ag-trace] turn_id={} terminal=denied code={} retriable={}",
-        turn_id, error.code, error.retriable
-    );
     emit_ag01(app, turn_id, denied);
     true
 }
@@ -1345,9 +1384,16 @@ pub(super) fn emit_ag_turn_error_from<R: tauri::Runtime>(
         return false;
     };
     if let Err(summary_error) = emitter.failure_summary(latch, error) {
-        eprintln!(
-            "[ag-trace] turn_id={turn_id} failure_summary_unavailable={}",
-            summary_error.code
+        ag::dev_log::emit(
+            "AG_TURN",
+            "WARN",
+            Some(turn_id),
+            None,
+            None,
+            "turn_event.failure_summary_unavailable",
+            &summary_error.code,
+            None,
+            None,
         );
     }
     let emitted = emitter
@@ -1370,19 +1416,22 @@ pub(super) fn emit_ag_turn_error_from<R: tauri::Runtime>(
             },
         )
         .unwrap_or_else(|persist_error| {
-            eprintln!(
-                "[ag-trace] turn_id={turn_id} terminal_persist_failed={}",
-                persist_error.message
+            ag::dev_log::emit(
+                "AG_TURN",
+                "ERROR",
+                Some(turn_id),
+                None,
+                None,
+                "turn_event.terminal_persist_failed",
+                &persist_error.message,
+                None,
+                None,
             );
             false
         });
     if !emitted {
         return false;
     }
-    eprintln!(
-        "[ag-trace] turn_id={} terminal=error code={} retriable={}",
-        turn_id, error.code, error.retriable
-    );
     emit_ag01(app, turn_id, turn_error);
     true
 }

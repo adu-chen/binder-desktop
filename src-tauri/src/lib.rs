@@ -429,6 +429,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(debug_assertions)]
+            ag::dev_log::attach_app_handle(&app.handle());
             #[cfg(target_os = "macos")]
             macos_exit_guard::install(&app.handle())
                 .map_err(std::io::Error::other)?;
@@ -476,8 +478,16 @@ pub fn run() {
         })
         .invoke_handler(|invoke: tauri::ipc::Invoke<tauri::Wry>| {
             #[cfg(debug_assertions)]
-            if matches!(invoke.message.command(), "ag_verify_run" | "ag_verify_cancel") {
-                let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![ag::verification::ag_verify_run, ag::verification::ag_verify_cancel];
+            if matches!(
+                invoke.message.command(),
+                "ag_verify_run" | "ag_verify_cancel" | "ag_dev_log_ingest" | "ag_dev_log_snapshot"
+            ) {
+                let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+                    ag::verification::ag_verify_run,
+                    ag::verification::ag_verify_cancel,
+                    ag::dev_log::ag_dev_log_ingest,
+                    ag::dev_log::ag_dev_log_snapshot
+                ];
                 return handler(invoke);
             }
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![

@@ -104,6 +104,7 @@ import { ObjectPropertiesPanel } from "./ObjectPropertiesPanel";
 import { findEnclosingObject } from "./extensions/ObjectSelection";
 import { contextActionsFor, objectKindOf } from "../../services/edObjectActions";
 import { deleteObject, duplicateObject, moveObject } from "../../services/edObjectCommands";
+import { moveTableRow } from "../../services/edTableCommands";
 import "../../services/edBench";
 import { captureEditorBaseline, clearEditorBaseline, reportBlockChanges } from "../../services/edBlockChanges";
 import { buildBlockChangeSet, editorDocToBlocks, type WireBlockChange } from "../../services/edBlockModel";
@@ -2648,6 +2649,8 @@ export function Editor() {
         { type: "item", id: "col-after", label: "在右侧插入列", onSelect: () => { editor.chain().focus().addColumnAfter().run(); } },
         { type: "item", id: "col-delete", label: "删除本列", onSelect: () => { editor.chain().focus().deleteColumn().run(); } },
         { type: "item", id: "merge-cells", label: "合并单元格", onSelect: () => { editor.chain().focus().mergeCells().run(); } },
+        { type: "item", id: "row-up", label: "上移本行", onSelect: () => { const tr = editor.state.tr; if (moveTableRow(tr, -1)) editor.view.dispatch(tr); } },
+        { type: "item", id: "row-down", label: "下移本行", onSelect: () => { const tr = editor.state.tr; if (moveTableRow(tr, 1)) editor.view.dispatch(tr); } },
       ] : [];
       return [...objectItems, ...tableItems, { type: "separator", id: "sep-object" },
         { type: "item", id: "paste", label: "粘贴", onSelect: doPaste }];

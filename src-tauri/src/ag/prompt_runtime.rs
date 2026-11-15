@@ -639,8 +639,24 @@ fn serialize_prompt_audit(record: &serde_json::Value) -> String {
 }
 
 fn emit_prompt_audit(record: &serde_json::Value) {
-    let output = serialize_prompt_audit(record);
-    eprintln!("[PROMPT-AUDIT] {output}");
+    let payload_ref = super::dev_log::emit_model_io(record);
+    let turn_id = record["turn_id"].as_str();
+    let session_id = record["session_id"].as_str();
+    let round_index = record["model_call_round"].as_u64().map(|v| v as usize);
+    let tokens = record["token_estimate"]["final_input_estimated_tokens"]
+        .as_u64()
+        .unwrap_or(0);
+    super::dev_log::emit(
+        "AG_PROMPT",
+        "INFO",
+        turn_id,
+        session_id,
+        round_index,
+        "prompt.final_audit",
+        &format!("est_tokens={tokens}"),
+        payload_ref,
+        Some(record["token_estimate"].clone()),
+    );
 }
 
 #[cfg(test)]

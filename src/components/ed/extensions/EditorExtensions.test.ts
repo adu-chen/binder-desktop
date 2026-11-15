@@ -13,6 +13,7 @@ import { BlockIdExtension, reconcileBlockIds } from "./BlockIdExtension";
 import { findEnclosingObject } from "./ObjectSelection";
 import { toolbarActionsFor } from "../../../services/edObjectActions";
 import { deleteObject, duplicateObject, moveObject, updateObjectAttrs } from "../../../services/edObjectCommands";
+import { moveTableRow } from "../../../services/edTableCommands";
 import { Callout } from "./Callout";
 import { CoverPage } from "./CoverPage";
 import { TocBlock, extractTocEntries } from "./TocBlock";
@@ -1059,6 +1060,38 @@ describe("表格结构命令（#6e）", () => {
     expect(rows()).toBe(before);
     expect(editor.chain().addColumnAfter().run()).toBe(true);
     expect(editor.chain().deleteColumn().run()).toBe(true);
+    editor.destroy();
+  });
+});
+
+describe("表格行移动（#6e）", () => {
+  it("上移当前行并与相邻行交换，越界返回 false", () => {
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<table><tbody><tr><td><p>A</p></td></tr><tr><td><p>B</p></td></tr><tr><td><p>C</p></td></tr></tbody></table>",
+    });
+    // 光标放到第二行（B）
+    let secondRowStart = -1;
+    let rowIndex = 0;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "tableRow") {
+        rowIndex += 1;
+        if (rowIndex === 2 && secondRowStart < 0) secondRowStart = pos;
+      }
+    });
+    editor.commands.setTextSelection(secondRowStart + 3);
+    const tr = editor.state.tr;
+    expect(moveTableRow(tr, -1)).toBe(true);
+    const order: string[] = [];
+    tr.doc.descendants((node) => {
+      if (node.type.name === "paragraph") order.push(node.textContent);
+    });
+    expect(order.slice(0, 3)).toEqual(["B", "A", "C"]);
+
+    // 第一行再上移应越界
+    editor.commands.setTextSelection(secondRowStart + 3);
+    const tr2 = editor.state.apply(tr).tr;
+    expect(moveTableRow(tr2, -1)).toBe(false);
     editor.destroy();
   });
 });
