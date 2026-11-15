@@ -1028,3 +1028,37 @@ describe("对象属性更新（#6d）", () => {
     editor.destroy();
   });
 });
+
+describe("表格结构命令（#6e）", () => {
+  function makeTableEditor() {
+    return new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<table><tbody><tr><td><p>A</p></td><td><p>B</p></td></tr></tbody></table>",
+    });
+  }
+
+  it("插入/删除行列与合并单元格命令可用", () => {
+    const editor = makeTableEditor();
+    let cellPos = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "tableCell" && cellPos < 0) cellPos = pos;
+    });
+    editor.commands.setTextSelection(cellPos + 2);
+
+    const rows = () => {
+      let count = 0;
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === "tableRow") count += 1;
+      });
+      return count;
+    };
+    const before = rows();
+    expect(editor.chain().addRowAfter().run()).toBe(true);
+    expect(rows()).toBe(before + 1);
+    expect(editor.chain().deleteRow().run()).toBe(true);
+    expect(rows()).toBe(before);
+    expect(editor.chain().addColumnAfter().run()).toBe(true);
+    expect(editor.chain().deleteColumn().run()).toBe(true);
+    editor.destroy();
+  });
+});

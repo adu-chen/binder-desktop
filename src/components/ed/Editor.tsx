@@ -2639,7 +2639,17 @@ export function Editor() {
           else runObjectAction(action.id, objectPos);
         },
       }));
-      return [...objectItems, { type: "separator", id: "sep-object" },
+      const tableItems: ContextMenuDef[] = objectKind === "table" ? [
+        { type: "separator", id: "sep-table" },
+        { type: "item", id: "row-before", label: "在上方插入行", onSelect: () => { editor.chain().focus().addRowBefore().run(); } },
+        { type: "item", id: "row-after", label: "在下方插入行", onSelect: () => { editor.chain().focus().addRowAfter().run(); } },
+        { type: "item", id: "row-delete", label: "删除本行", onSelect: () => { editor.chain().focus().deleteRow().run(); } },
+        { type: "item", id: "col-before", label: "在左侧插入列", onSelect: () => { editor.chain().focus().addColumnBefore().run(); } },
+        { type: "item", id: "col-after", label: "在右侧插入列", onSelect: () => { editor.chain().focus().addColumnAfter().run(); } },
+        { type: "item", id: "col-delete", label: "删除本列", onSelect: () => { editor.chain().focus().deleteColumn().run(); } },
+        { type: "item", id: "merge-cells", label: "合并单元格", onSelect: () => { editor.chain().focus().mergeCells().run(); } },
+      ] : [];
+      return [...objectItems, ...tableItems, { type: "separator", id: "sep-object" },
         { type: "item", id: "paste", label: "粘贴", onSelect: doPaste }];
     }
     if (ctxMenu.hasSelection) {
