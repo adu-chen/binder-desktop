@@ -1745,3 +1745,21 @@ validation: cargo test --lib 569 passed；governance:audit passed。
   - 元素渲染产出该 div（w:p 仅含可解析 drawing 时）；
   - read.rs 块识别同步接入（两条路径同源，双跑才成立）；
   - TS：类型/适配器/shape 节点 + SVG 只读渲染。
+
+## ED-X-R-07 P1c-2 · 形状进入打开链路（Rust 完成）
+
+changed_files:
+  - src-tauri/src/doc/native_docx/read.rs # render_shape_div（-emu 精确 + px 显示）；块识别与渲染同源判定
+  - src-tauri/src/doc/native_docx/html.rs # 优先解析 -emu 属性，保证往返精确
+  - src-tauri/src/doc/native_docx/tests.rs # 用例：原生解析 → div → IR 字段全等
+
+口径:
+  - 判定条件唯一：`shape_read::parse_shape` 成功（原生块与 HTML 渲染同源），因此双跑一致；
+  - 未支持预设（组合/自由曲线）仍走受保护对象；
+  - HTML 同时带 px 属性（显示用）与 -emu 属性（精确往返）。
+
+过程中修复: 一次批量替换误伤了受保护表格分支（重复 `"w:tbl"` arm），已删除重复并复跑全绿。
+
+validation: cargo test --lib 570 passed；governance:audit passed。
+
+下一步（P1c-3）: TS 侧——docService 类型、适配器映射、`shape` 节点与 SVG 只读渲染、投影等价测试。

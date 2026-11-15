@@ -75,7 +75,7 @@ shape { preset, anchor, x, y, width, height, rotation, fillColor, strokeColor,
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| **P1 读取** | 原生读取 `wps:wsp` → `ShapeModel` → 投影 → 编辑器 `shape` 节点（替代 opaque） | 含形状的真实文档打开后显示形状（矩形/椭圆/直线）；**P1a 解析器、P1b IR/投影、P1c-1 HTML 解析已完成；渲染与块识别待 P1c-2** |
+| **P1 读取** | 原生读取 `wps:wsp` → `ShapeModel` → 投影 → 编辑器 `shape` 节点（替代 opaque） | 含形状的真实文档打开后显示形状（矩形/椭圆/直线）；**P1a 解析器、P1b IR/投影、P1c-1 HTML 解析、P1c-2 渲染+块识别（Rust）已完成；TS 侧待 P1c-3** |
 | **P2 渲染** | 节点 view 用 SVG 绘制（矩形/圆角/椭圆/线/箭头 + 填充描边 + 文本） | 视觉与 Word 近似；不影响分页测量 |
 | **P3 选中与手柄** | 复用 #6b 对象选中；八向缩放手柄 + 旋转 + 拖拽移动（仅 inline） | 拖动改尺寸/位置，属性面板同步 |
 | **P4 写回** | `shape` 节点 → 变更集 → 原生生成 `w:drawing/wps:wsp`；未改动保持字节 | 与 HTML 保存影子对照一致；往返稳定 |
