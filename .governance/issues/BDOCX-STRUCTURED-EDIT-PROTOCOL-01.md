@@ -1710,3 +1710,20 @@ changed_files:
     HTML 派生路径尚无形状表示，接入会使双跑（原生 vs HTML 派生）不一致；
     需与 HTML 渲染 + html.rs 解析一起做。
   - 编辑器 shape 节点与只读渲染。
+
+## ED-X-R-07 P1c · 前置发现：HTML 渲染是独立路径
+
+排查结论（决定 P1c 的实施方式）：
+
+- 打开侧 HTML 由 `read.rs` 的**元素循环**直接渲染（`render_docx_source*` → `RenderedTopBlock`），
+  并不消费 `NormalizedBlockContent`；块 IR 目前只服务投影与保存。
+- 因此给形状加 HTML 表示，需要改**元素渲染**（`w:p` 内含 drawing → 输出 shape div），
+  再在 `html.rs` 解析回 IR，最后才轮到块识别与双跑一致。
+- 这也解释了为什么"只在 read.rs 拦一层"会让双跑失败：两侧的表示层根本没有形状。
+
+P1c 的执行顺序（下一轮）：
+  1. 元素渲染：`w:p` 仅含 drawing 且可解析 → `<div data-type="shape" data-...>`（text 放内部）；
+  2. html.rs：解析该 div → `NormalizedBlockContent::Shape`；
+  3. read.rs `block_for_element`：同一判定下产出 Shape 块（与 HTML 同源，双跑才成立）；
+  4. TS：docService 类型 + 适配器 + `shape` 节点 + SVG 只读渲染；
+  5. 验收：`01_原生DOCX只读预览_全要素样本` 打开后形状可见。

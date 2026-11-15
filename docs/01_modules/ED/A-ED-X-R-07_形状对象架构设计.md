@@ -56,6 +56,9 @@ ShapeModel = {
 读取侧现状：形状目前落在**受保护 opaque 对象**（`protectedKind=shape/shapeGroup`），只有降级文本；
 因此第一步是"把 opaque 升级成结构化形状模型"，而不是从头造读取。
 
+**实施注意（P1c 前置发现）**：打开侧 HTML 由元素循环直接渲染，不经过块 IR；
+给形状加 HTML 表示必须改元素渲染，否则原生与 HTML 两条路径表示不一致（双跑会失败）。
+
 ## §4 编辑器节点与属性
 
 新增 `shape` 节点（atom，`selectable: true`），attrs 与模型字段一一对应：
