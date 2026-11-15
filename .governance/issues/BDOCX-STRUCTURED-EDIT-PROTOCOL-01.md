@@ -1656,3 +1656,20 @@ changed_files:
   - 行交换走一次 replaceWith，保持表格属性和单元格内容。
 
 validation: npm test 783 passed；governance:audit passed。
+
+## ED-X-R-06 #6f · 形状对象：架构与模型（第一步完成）
+
+changed_files:
+  - docs/01_modules/ED/A-ED-X-R-07_形状对象架构设计.md # 架构：模型、OOXML 映射、节点属性、6 阶段、交互与风险
+  - src/services/edShapeModel.ts # ShapeModel + 5 预设 + px/EMU 换算 + 校验 + 默认样式
+  - src/services/edProjection.test.ts # 3 例：单位换算、校验、线条锚定限制
+
+口径:
+  - 只定义模型与校验，不接编辑器节点、不接原生读写；
+  - 读取侧现状是受保护 opaque（shape/shapeGroup），P1 才升级为结构化形状；
+  - 形状内文本第一版只读（不进入 TipTap 文档模型，避免嵌套编辑复杂度）；
+  - P4（写回）完成前，形状改动一律回退 HTML 保存。
+
+validation: npm test 786 passed；governance:audit passed。
+
+后续阶段: P1 读取 → P2 渲染 → P3 手柄 → P4 写回 → P5 插入 → P6 浮动环绕。

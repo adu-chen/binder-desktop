@@ -20,7 +20,8 @@
     "product:audit": "node scripts/audit_product_capability.mjs",
     "tauri": "tauri",
     "governance:generate": "node scripts/generate_adus.mjs",
-    "governance:audit": "node scripts/audit_taskflow_governance.mjs"
+    "governance:audit": "node scripts/audit_taskflow_governance.mjs",
+    "dev:log": "node scripts/dev_log.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

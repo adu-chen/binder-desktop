@@ -4,6 +4,7 @@ import { Editor } from "@tiptap/core";
 import { buildEditorExtensions } from "../components/ed/extensions";
 import { annotateLayoutSections } from "./edLayoutSections";
 import { buildFunctionPlotSvg, plotStats } from "./edFunctionPlot";
+import { createShape, defaultShapeStyle, emuToPx, pxToEmu, validateShape } from "./edShapeModel";
 import { actionsForObject, isEditorObject, objectActionMatrix, objectKindOf } from "./edObjectActions";
 import { buildBlockChangeSet, editorDocToBlocks } from "./edBlockModel";
 import {
@@ -409,5 +410,26 @@ describe("对象能力注册表（#6 前置）", () => {
     expect(objectActionMatrix().map((item) => item.kind)).toEqual([
       "table", "image", "coverPage", "tocBlock", "protectedDocxObject",
     ]);
+  });
+});
+
+describe("形状模型（#6f 架构第一步）", () => {
+  it("px 与 EMU 互转", () => {
+    expect(pxToEmu(96)).toBe(914400);
+    expect(emuToPx(914400)).toBe(96);
+  });
+
+  it("默认形状通过校验；非法尺寸/颜色被拒绝", () => {
+    const shape = createShape("rect", "s1");
+    expect(validateShape(shape)).toEqual({ ok: true, errors: [] });
+    expect(validateShape({ ...shape, geometry: { ...shape.geometry, width: 0 } }).ok).toBe(false);
+    expect(validateShape({ ...shape, style: { ...shape.style, fillColor: "red" } }).ok).toBe(false);
+    expect(validateShape({ ...shape, geometry: { ...shape.geometry, rotation: 400 } }).ok).toBe(false);
+  });
+
+  it("线条只允许行内锚定，默认样式无填充", () => {
+    const line = createShape("line", "s2");
+    expect(validateShape({ ...line, anchor: "floating" }).ok).toBe(false);
+    expect(defaultShapeStyle("line").fillColor).toBeUndefined();
   });
 });

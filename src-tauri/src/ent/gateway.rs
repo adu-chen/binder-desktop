@@ -757,6 +757,7 @@ fn model_io_audit_allowed(development_build: bool, configured: Option<&str>) -> 
 
 // Some terminal/CLI collectors truncate a physical line at 64 KiB. Bound the
 // serialized line, not character count: JSON escaping and CJK change byte size.
+#[cfg(test)]
 fn model_io_audit_lines(record: &serde_json::Value) -> Vec<String> {
     use sha2::{Digest, Sha256};
     const PREFIX: &str = "[MODEL-IO-AUDIT] ";
@@ -792,6 +793,7 @@ fn model_io_audit_lines(record: &serde_json::Value) -> Vec<String> {
     }).collect()
 }
 
+#[cfg(test)]
 fn write_model_io_record(
     writer: &mut impl std::io::Write,
     record: &serde_json::Value,
@@ -802,6 +804,7 @@ fn write_model_io_record(
     writer.flush()
 }
 
+#[cfg(test)]
 fn open_model_io_file(
     directory: &std::path::Path,
 ) -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
@@ -902,6 +905,7 @@ impl RequestLifecycleTrace {
         self.started_at.elapsed().as_millis().min(u64::MAX as u128) as u64
     }
 
+    #[cfg(test)]
     fn record(&self, phase: &str, details: serde_json::Value) -> serde_json::Value {
         serde_json::json!({
             "trace_marker": "[REQUEST-TRACE]",

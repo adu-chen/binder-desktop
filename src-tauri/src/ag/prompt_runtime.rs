@@ -633,6 +633,7 @@ pub fn build_prompt_audit_record(
     })
 }
 
+#[cfg(test)]
 fn serialize_prompt_audit(record: &serde_json::Value) -> String {
     serde_json::to_string(record)
         .unwrap_or_else(|error| format!("{{\"serialization_error\":\"{error}\"}}"))

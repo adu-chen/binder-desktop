@@ -2010,17 +2010,27 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
         );
         return Ok(());
     }
-    eprintln!(
-        "[ag-trace] turn_id={} session_id={} profile={} intent_revision={} intent_type={:?} context_trace_id={} tool_manifest_hash={} allowed_tool_count={} estimated_tokens={}",
-        turn_id,
-        session_id,
-        runtime_profile,
-        intent_result.revision,
-        intent_result.intent_type,
-        prompt_package.context_trace_id,
-        prompt_package.tool_manifest_hash,
-        capability_grant.allowed_tools.len(),
-        prompt_package.estimated_tokens,
+    super::dev_log::emit(
+        "AG_PROMPT",
+        "INFO",
+        Some(&turn_id),
+        Some(&session_id),
+        None,
+        "prompt.package_assembled",
+        &format!(
+            "profile={runtime_profile} intent={:?} tools={} est_tokens={}",
+            intent_result.intent_type,
+            capability_grant.allowed_tools.len(),
+            prompt_package.estimated_tokens
+        ),
+        None,
+        Some(serde_json::json!({
+            "intentRevision": intent_result.revision,
+            "contextTraceId": prompt_package.context_trace_id,
+            "toolManifestHash": prompt_package.tool_manifest_hash,
+            "allowedToolCount": capability_grant.allowed_tools.len(),
+            "estimatedTokens": prompt_package.estimated_tokens,
+        })),
     );
 
     let s = started_turn_or_finish!(transition(s, TurnEvent::Assembled).ok_or_else(sm_error)); // → AwaitingGate
@@ -2035,7 +2045,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
             task_run_id.as_deref(),
             TurnState::AwaitingGate,
         ) {
-            eprintln!("[ag-trace] turn_id={turn_id} cancel_settlement_failed={}", error.message);
+            super::dev_log::emit("AG_TURN", "ERROR", Some(&turn_id), Some(&session_id), None, "turn.cancel_settlement_failed", &error.message, None, None);
         }
         return Ok(());
     }
@@ -2069,7 +2079,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
                 task_run_id.as_deref(),
                 TurnState::AwaitingGate,
             ) {
-                eprintln!("[ag-trace] turn_id={turn_id} cancel_settlement_failed={}", error.message);
+                super::dev_log::emit("AG_TURN", "ERROR", Some(&turn_id), Some(&session_id), None, "turn.cancel_settlement_failed", &error.message, None, None);
             }
             return Ok(());
         }
@@ -2127,7 +2137,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
             task_run_id.as_deref(),
             TurnState::AwaitingGate,
         ) {
-            eprintln!("[ag-trace] turn_id={turn_id} cancel_settlement_failed={}", error.message);
+            super::dev_log::emit("AG_TURN", "ERROR", Some(&turn_id), Some(&session_id), None, "turn.cancel_settlement_failed", &error.message, None, None);
         }
         return Ok(());
     }

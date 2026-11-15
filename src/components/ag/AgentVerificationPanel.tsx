@@ -1,5 +1,27 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+interface DevLogEntry {
+  seq: number;
+  tsMs: number;
+  source: string;
+  layer: string;
+  level: string;
+  traceId?: string;
+  sessionId?: string;
+  roundIndex?: number;
+  event: string;
+  summary: string;
+  payloadRef?: { file: string; recordId: string };
+}
+
+interface DevLogSnapshot {
+  runDir: string;
+  tracePath: string;
+  modelIoPath: string;
+  entries: DevLogEntry[];
+}
 
 const readRecoveryCases = [
   ["page-contract-recovery", "completed", "分页参数拒绝后恢复（仅核心）"],
@@ -36,6 +58,29 @@ export function AgentVerificationPanel() {
   const active = useRef<string | null>(null);
   const [batchResults, setBatchResults] = useState<unknown[]>([]);
   const batchStopped = useRef(false);
+  const [devLogs, setDevLogs] = useState<DevLogEntry[]>([]);
+  const [devLogPaths, setDevLogPaths] = useState<{ tracePath: string; modelIoPath: string }>({ tracePath: "", modelIoPath: "" });
+  const [layerFilter, setLayerFilter] = useState("ALL");
+  const [errorsOnly, setErrorsOnly] = useState(false);
+
+  async function refreshDevLogs() {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    try {
+      const snap = await invoke<DevLogSnapshot>("ag_dev_log_snapshot");
+      setDevLogPaths({ tracePath: snap.tracePath, modelIoPath: snap.modelIoPath });
+      setDevLogs(snap.entries);
+    } catch { /* 非 dev Tauri 环境忽略 */ }
+  }
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    void refreshDevLogs();
+    let unlisten: (() => void) | undefined;
+    void listen<DevLogEntry>("ag:dev-log", (ev) => {
+      setDevLogs((prev) => [...prev.slice(-499), ev.payload]);
+    }).then((fn) => { unlisten = fn; }).catch(() => undefined);
+    return () => { if (unlisten) unlisten(); };
+  }, []);
   async function runBatch() {
     if (active.current) return;
     active.current = "batch";
@@ -156,5 +201,32 @@ export function AgentVerificationPanel() {
     <pre aria-label="会话状态证据" style={{ maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap" }}>{JSON.stringify(sessionTrace, null, 2)}</pre>
     <p>隔离模型请求中实际收到的工具回注（不是界面安全摘要）：</p>
     <pre aria-label="工具回注证据" style={{ maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap" }}>{JSON.stringify(toolMessages, null, 2)}</pre>
+    <details>
+      <summary>实时开发 Trace 观测（只读，不落主界面）</summary>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "6px 0" }}>
+        <select aria-label="日志层过滤" value={layerFilter} onChange={(e) => setLayerFilter(e.target.value)}>
+          <option value="ALL">全部层</option>
+          <option value="AG_TURN">AG_TURN</option>
+          <option value="AG_PROMPT">AG_PROMPT</option>
+          <option value="ENT_GW">ENT_GW</option>
+          <option value="AG_TOOL">AG_TOOL</option>
+          <option value="AG_ASSIST">AG_ASSIST</option>
+          <option value="FE">FE</option>
+        </select>
+        <label><input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} /> 仅 WARN/ERROR</label>
+        <button type="button" onClick={() => void refreshDevLogs()}>刷新快照</button>
+        <button type="button" onClick={() => setDevLogs([])}>清空视图</button>
+        {devLogPaths.tracePath && (
+          <button type="button" onClick={() => void navigator.clipboard?.writeText(devLogPaths.tracePath)}>复制 Trace 路径</button>
+        )}
+      </div>
+      {devLogPaths.tracePath && <p style={{ fontSize: 12, wordBreak: "break-all" }}>Trace: {devLogPaths.tracePath} | Model I/O: {devLogPaths.modelIoPath}</p>}
+      <pre aria-label="实时开发日志流" style={{ maxHeight: 260, overflow: "auto", whiteSpace: "pre-wrap", fontSize: 12 }}>
+        {devLogs
+          .filter((e) => (layerFilter === "ALL" || e.layer === layerFilter) && (!errorsOnly || e.level === "WARN" || e.level === "ERROR"))
+          .map((e) => `[${e.source}][#${e.seq}]${e.traceId ? `[t:${e.traceId.slice(0, 8)}]` : ""}${typeof e.roundIndex === "number" ? `[r${e.roundIndex}]` : ""}[${e.layer}][${e.level}] ${e.event} | ${e.summary}`)
+          .join("\n")}
+      </pre>
+    </details>
   </details>;
 }

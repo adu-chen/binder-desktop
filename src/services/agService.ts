@@ -38,6 +38,53 @@ function sanitizeInlineHtml(html: string): string {
 }
 import { getActiveBlockSnapshotByIndex, getActiveDocumentContent, getActiveEditor, getActiveEditorBinding } from "./edLocate";
 import { loadDocs } from "./wsService";
+
+interface FeDevLogEntry {
+  layer: string;
+  level: "TRACE" | "INFO" | "WARN" | "ERROR";
+  traceId?: string;
+  sessionId?: string;
+  roundIndex?: number;
+  event: string;
+  summary: string;
+  meta?: Record<string, unknown>;
+}
+
+const devLogQueue: FeDevLogEntry[] = [];
+let devLogFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flushDevLogQueue(): void {
+  devLogFlushTimer = null;
+  if (devLogQueue.length === 0) return;
+  const batch = devLogQueue.splice(0, devLogQueue.length);
+  void invoke("ag_dev_log_ingest", { entries: batch }).catch(() => undefined);
+}
+
+/** 开发期前端日志统一汇流到后端 DevLogSink（trace.jsonl）；生产构建或无 Tauri 运行时自动静默。 */
+function devTrace(
+  layer: string,
+  level: FeDevLogEntry["level"],
+  event: string,
+  summary: string,
+  opts?: { traceId?: string; sessionId?: string; roundIndex?: number; meta?: Record<string, unknown> },
+): void {
+  if (!import.meta.env.DEV) return;
+  const hasTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  if (!hasTauri) return;
+  devLogQueue.push({
+    layer,
+    level,
+    event,
+    summary,
+    traceId: opts?.traceId,
+    sessionId: opts?.sessionId,
+    roundIndex: opts?.roundIndex,
+    meta: opts?.meta,
+  });
+  if (!devLogFlushTimer) {
+    devLogFlushTimer = setTimeout(flushDevLogQueue, 25);
+  }
+}
 import { applyOpenSessionDiff, loadDiffDetails, loadPersistedDiffs, type DiffDetailDto } from "./deService";
 import type { MessageContentPart, ReferencePayload } from "./referencePayload";
 import { parseStyleOps, type StyleOp } from "./edStyleOps";
@@ -2611,7 +2658,10 @@ async function startTurnWithOptions(
               rootCauseStatus: "unknown",
             } as AgentFailureDiagnostic,
           };
-      console.error(`[ag-interrupt] turn_id=${turnId} code=${failure.code}`);
+      devTrace("FE", "ERROR", "fe.turn_interrupted", `code=${failure.code}`, {
+        traceId: turnId,
+        sessionId,
+      });
       if (clarification && !backendInvocationStarted) {
         // 快照/装配尚未越过后端入口：保持原回合非终态，允许用户修复编辑器状态后继续补充。
         pausedForClarification = true;
@@ -2652,10 +2702,12 @@ async function startTurnWithOptions(
         if (ev.turnId !== turnId || !agStore.acceptTurnEvent(turnId, ev.seq, ev.type)) return;
         // Receipt of a versioned event is not proof that a component rendered or a file was saved.
         // Never spread ev: it can contain prompt text, tool arguments, paths and document content.
-        if (import.meta.env.DEV && ev.type !== "chunk") {
-          console.debug("[AG-AG-TURN] frontend_accepted:", JSON.stringify({
-            sessionId, turnId, eventId: ev.eventId, seq: ev.seq, eventType: ev.type,
-          }));
+        if (ev.type !== "chunk") {
+          devTrace("FE", "INFO", "fe.channel_accepted", `seq=${ev.seq} type=${ev.type}`, {
+            traceId: turnId,
+            sessionId,
+            meta: { eventId: ev.eventId, seq: ev.seq, eventType: ev.type },
+          });
         }
         switch (ev.type) {
         case "chunk":
@@ -3162,10 +3214,11 @@ async function projectParkedCancellation(parked: ClarifyingTurnIdentity | Decisi
     }
     if (event.type === "chunk") agStore.appendToMessage(parked.sessionId, parked.assistantMessageId, event.text);
     if (event.type === "error" || (event.type === "done" && event.stopReason === "cancelled")) {
-      if (import.meta.env.DEV) console.debug("[AG-AG-TURN] frontend_accepted:", JSON.stringify({
-        sessionId: parked.sessionId, turnId: parked.turnId, eventId: event.eventId,
-        seq: event.seq, eventType: event.type, source: "parked_cancellation_replay",
-      }));
+      devTrace("FE", "INFO", "fe.parked_replay_accepted", `seq=${event.seq} type=${event.type}`, {
+        traceId: parked.turnId,
+        sessionId: parked.sessionId,
+        meta: { eventId: event.eventId, seq: event.seq, eventType: event.type },
+      });
       if (clarifyingTurns.get(parked.sessionId)?.turnId === parked.turnId) {
         clarifyingTurns.delete(parked.sessionId);
       }
