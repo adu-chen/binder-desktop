@@ -1796,3 +1796,19 @@ P1 完成。后续: P2 视觉校准（真实文档比对）→ P3 手柄 → P4 
   - 7/7 浮动锚定 → 页面位置属 P6。
 
 结论：形状"能识别、能显示"，但**颜色/线宽/翻转**三项与 Word 观感有差；callout 预设覆盖需产品决策。
+
+## ED-X-R-07 P2-1 · 主题色解析（已完成）
+
+changed_files:
+  - shape_read.rs # parse_shape 接收主题色表；wps:style fillRef/lnRef + schemeClr（lumMod/lumOff）
+  - read.rs # 传入 ctx.theme.colors
+  - tests.rs # 2 例：主题引用解析（含 75% 亮度）、fillRef idx=0 无填充
+
+口径:
+  - 优先级：a:solidFill > wps:style 引用色；
+  - fillRef idx="0" = 无填充；无 a:ln 时描边仍从 lnRef 解析；
+  - 亮度修正按 lumMod 缩放 + lumOff 叠加后 clamp 到 0–255。
+
+validation: cargo test --lib 572 passed；governance:audit passed。
+
+P2 剩余: 主题线宽（lnRef idx → lnStyleLst）、flipH/flipV、callout 预设（borderCallout1/downArrowCallout）。
