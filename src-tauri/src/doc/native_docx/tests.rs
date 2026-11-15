@@ -2652,6 +2652,13 @@ fn shape_read_rejects_unsupported_and_floating_line() {
     let group = r#"<w:drawing><wp:inline><wp:extent cx="100" cy="100"/><a:prstGeom prst="customGeometry"/></wp:inline></w:drawing>"#;
     assert!(super::shape_read::parse_shape(group, &std::collections::BTreeMap::new()).is_none());
     let floating_line = r#"<w:drawing><wp:anchor><wp:extent cx="914400" cy="914400"/><wps:wsp><a:prstGeom prst="straightConnector1"/></wps:wsp></wp:anchor></w:drawing>"#;
+    let callout = r#"<w:drawing><wp:anchor><wp:extent cx="914400" cy="914400"/><wps:wsp><a:prstGeom prst="borderCallout1"/></wps:wsp></wp:anchor></w:drawing>"#;
+    assert_eq!(
+        super::shape_read::parse_shape(callout, &std::collections::BTreeMap::new())
+            .expect("callout 应能解析")
+            .preset,
+        "callout",
+    );
     let shape = super::shape_read::parse_shape(floating_line, &std::collections::BTreeMap::new()).expect("line 应能解析");
     assert_eq!(shape.preset, "line");
     assert_eq!(shape.anchor, "floating");

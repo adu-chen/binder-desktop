@@ -34,6 +34,9 @@ fn preset_of(raw: &str) -> Option<&'static str> {
         "roundRect" => Some("roundRect"),
         "ellipse" => Some("ellipse"),
         "line" | "straightConnector1" => Some("line"),
+        // 标注类：几何按比例近似（adjust 值暂不解析）。
+        "borderCallout1" => Some("callout"),
+        "downArrowCallout" => Some("arrowCallout"),
         _ => None,
     }
 }

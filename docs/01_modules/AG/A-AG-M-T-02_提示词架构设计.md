@@ -67,7 +67,7 @@ v2 的 P0 是已激活必需内容的保留义务，不是所有请求的全量�
 |---|---|---|---|---|---|
 | 治理/系统层 | 系统提示词层 | 角色定位 + 硬约束边界（修改经 diff 裁决、不越权落盘、workspace 限界） | AG | P0 永不截 | BR-AG-STATE-001 / X-FORBID-006 |
 | 工具/能力层 | 工具/能力定义层 | 当轮 CapabilityGrant.allowed_tools 的精确契约投影；不暴露完整注册表 | AG | P0 | BR-AG-STATE-002 |
-| 格式层 | 系统提示词层（子项） | 输出格式约束（**GFM Markdown 子集**：段落/标题/列表/加粗/围栏代码块标注语言/表格；**声明当前无图表/流程图（Mermaid）渲染能力**；HTML/docx 仅面向 BDocx 能力投影） | DOC/DE | P0 | BR-AG-DATA-002（骨架内）、BR-AG-UI-001 |
+| 格式层 | 系统提示词层（子项） | 输出格式约束（**GFM Markdown 子集**：段落/标题/列表/加粗/围栏代码块标注语言/表格；**支持受控简短 Mermaid 流程图**；HTML/docx 仅面向 BDocx 能力投影） | DOC/DE | P0 | BR-AG-DATA-002（骨架内）、BR-AG-UI-001 |
 | 任务状态层 | 上下文注入层 | 当前受限任务 + 阶段 + artifacts（仅存在 TaskRun 时） | AG | P1 | BR-SYS-STATE-008 / SM-AG-04 |
 | 代理上下文事实集层 | 上下文注入层 | 版本化 AgentContextFacts：workspace、活动/打开会话、格式、脏态、保存基准、LogicalState 版本、显式 SelectionRef、关联 Proposal 状态、唯一 currentDocument 版本与 pendingPreviews 三态（previewed/accepted/saved）；不含正文 | SYS/ED/DE/WS | P0 当前轮事实元数据 | BR-AG-DATA-008 / BR-SYS-DATA-008 |
 | 当前文档/编辑器层 | 上下文注入层 | v2 按需取得的文件/块/选区/基线；未激活时只在事实层声明身份与可用性，不携正文 | WS/ED/DE | **激活后 P0，不静默截断** | BR-AG-DATA-001/008 |

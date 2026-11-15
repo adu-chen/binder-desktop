@@ -789,9 +789,6 @@ fn settle_completed_turn<R: tauri::Runtime>(
             "completion_stage",
             serde_json::json!({"completionStatus": final_stop_reason}),
         )?;
-        emitter.emit(latch, AgTurnEventPayload::Chunk { text: "
-
-以上为当前阶段说明，不是资源已修改或已进入正式确认等待的凭证；实际效果以执行回执为准。".into() })?;
     }
     // 已生成待预览卡片、但编辑器尚未回执时，TaskRun 仍在等宿主事实：
     // 不能因为模型以 partial 收尾就把任务判失败，否则自动续跑与统一接受都失去身份。

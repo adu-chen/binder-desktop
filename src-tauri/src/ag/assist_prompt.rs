@@ -30,12 +30,8 @@ pub(super) fn build_assist_messages(input: AssistPromptInput<'_>) -> serde_json:
         super::prompts::SYSTEM_PROMPT_INLINE_ASSIST
     };
     let context = format!(
-        "【定位上下文】doc={} load_seq={} block_id={} range=[{},{}]\n【锚点前文指纹】{}\n【锚点后文指纹】{}",
+        "【定位上下文】doc={}\n【锚点前文指纹】{}\n【锚点后文指纹】{}",
         input.doc_path.unwrap_or(""),
-        input.load_seq.unwrap_or_default(),
-        input.block_id.unwrap_or(""),
-        input.start.unwrap_or_default(),
-        input.end.unwrap_or_default(),
         input.before.unwrap_or(""),
         input.after.unwrap_or("")
     );

@@ -47,7 +47,7 @@ fn edit_resume_message(
         .collect::<Vec<_>>()
         .join("、");
     Some(format!(
-        "[EDIT RESUME] 本会话仍有 {} 张待裁决的修改卡：{}。继续编辑前先核对它们的裁决状态：仍未裁决时就基于同一 base 继续，不要重新读取全文或重复提交同一提案；已接受/拒绝则按最新正文重新确认锚点。",
+        "[EDIT RESUME] 本会话仍有 {} 张待裁决的修改卡：{}。继续编辑前先核对它们的裁决状态：仍未裁决时直接基于 currentDocument 的最新 LogicalState（预览态 base）继续，不要回退旧 base、不要重新读取全文或重复提交同一提案；已接受/拒绝则按最新正文重新确认锚点。",
         pending.len(),
         summary
     ))

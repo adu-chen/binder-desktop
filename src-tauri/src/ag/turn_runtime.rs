@@ -4967,7 +4967,7 @@ mod tests {
             assert!(!core.contains("block_ops"));
             assert!(core.contains("CapabilityGrant"));
             let runtime = messages[1]["content"].as_str().unwrap();
-            assert!(runtime.contains("capabilityInstructions"));
+            assert!(runtime.contains("CAPABILITY INSTRUCTIONS"));
             let edit_allowed = super::super::turn_tool_loop::tool_is_visible_in_manifest(
                 &request["tools"],
                 "propose_edit",
