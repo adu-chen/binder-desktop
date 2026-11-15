@@ -2,6 +2,8 @@
 //!
 //! 只做解析，不接块识别与编辑器：先用 XML 字面量把映射钉住，再逐步接入。
 
+use std::collections::BTreeMap;
+
 use super::xml::{
     direct_child_elements, find_first_child, unescape_entities, xml_attr,
 };
@@ -86,7 +88,56 @@ fn textbox_text(xml: &str) -> String {
 }
 
 /// 解析 `w:drawing` XML；不是受支持的 `wps:wsp` 时返回 None。
-pub(super) fn parse_shape(drawing_xml: &str) -> Option<NormalizedShape> {
+/// 主题色引用：`schemeClr val=...` + 可选 lumMod/lumOff。
+fn scheme_color(xml: &str, colors: &BTreeMap<String, String>) -> Option<String> {
+    let index = xml.find("a:schemeClr")?;
+    let tail = &xml[index..];
+    let open = tail.split('>').next().unwrap_or("");
+    let name = xml_attr(open, "val")?;
+    let base = colors.get(name.as_str())?.clone();
+    // 亮度修正：lumMod 按百分比缩放，lumOff 叠加偏移。
+    let lum_mod = tail
+        .find("a:lumMod")
+        .map(|at| &tail[at..])
+        .and_then(|seg| xml_attr(seg.split('>').next().unwrap_or(""), "val"))
+        .and_then(|value| value.trim().parse::<f64>().ok());
+    let lum_off = tail
+        .find("a:lumOff")
+        .map(|at| &tail[at..])
+        .and_then(|seg| xml_attr(seg.split('>').next().unwrap_or(""), "val"))
+        .and_then(|value| value.trim().parse::<f64>().ok());
+    if lum_mod.is_none() && lum_off.is_none() {
+        return Some(base.to_ascii_uppercase());
+    }
+    let parse = |hex: &str, index: usize| u8::from_str_radix(&hex[index..index + 2], 16).unwrap_or(0) as f64;
+    let apply = |channel: f64| -> u8 {
+        let scaled = channel * lum_mod.map(|v| v / 100_000.0).unwrap_or(1.0)
+            + 255.0 * lum_off.map(|v| v / 100_000.0).unwrap_or(0.0);
+        scaled.clamp(0.0, 255.0).round() as u8
+    };
+    let r = apply(parse(&base, 0));
+    let g = apply(parse(&base, 2));
+    let b = apply(parse(&base, 4));
+    Some(format!("{r:02X}{g:02X}{b:02X}"))
+}
+
+/// `wps:style` 中的引用色（fillRef / lnRef）。
+fn style_ref_color(drawing_xml: &str, tag: &str, colors: &BTreeMap<String, String>) -> Option<String> {
+    let start = drawing_xml.find(&format!("<{tag}"))?;
+    let tail = &drawing_xml[start..];
+    // fillRef idx="0" 表示无填充。
+    let open = tail.split('>').next().unwrap_or("");
+    if tag.ends_with("fillRef") && xml_attr(open, "idx").as_deref() == Some("0") {
+        return None;
+    }
+    let end = tail.find("</")?;
+    scheme_color(&tail[..end], colors)
+}
+
+pub(super) fn parse_shape(
+    drawing_xml: &str,
+    colors: &BTreeMap<String, String>,
+) -> Option<NormalizedShape> {
     if !drawing_xml.contains("wps:wsp") {
         return None;
     }
@@ -131,15 +182,23 @@ pub(super) fn parse_shape(drawing_xml: &str) -> Option<NormalizedShape> {
         Some(index) => &drawing_xml[..index],
         None => drawing_xml,
     };
-    let fill_color = solid_fill_color(fill_segment);
+    let fill_color = solid_fill_color(fill_segment)
+        .or_else(|| style_ref_color(drawing_xml, "a:fillRef", colors));
     let (stroke_color, stroke_width_emu) = match ln_start {
         Some(index) => {
             let tail = &drawing_xml[index..];
             let open = tail.split('>').next().unwrap_or("");
             let width = parse_emu(xml_attr(open, "w")).map(|value| value.max(0) as u64);
-            (solid_fill_color(&tail[open.len()..]), width)
+            (
+                solid_fill_color(&tail[open.len()..])
+                    .or_else(|| style_ref_color(drawing_xml, "a:lnRef", colors)),
+                width,
+            )
         }
-        None => (None, None),
+        None => (
+            style_ref_color(drawing_xml, "a:lnRef", colors),
+            None,
+        ),
     };
 
     let shape_id = drawing_xml

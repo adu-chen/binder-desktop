@@ -102,7 +102,7 @@ fn block_for_element(
 ) -> Option<super::blocks::NormalizedTopBlock> {
     match element.name.as_str() {
         "w:p" => {
-            if let Some(shape) = super::shape_read::parse_shape(&element.raw_xml) {
+            if let Some(shape) = super::shape_read::parse_shape(&element.raw_xml, &ctx.theme.colors) {
                 return Some(super::blocks::NormalizedTopBlock {
                     block_id: None,
                     docx_index: Some(element.docx_index),
@@ -448,7 +448,7 @@ fn render_docx_source(source: &DocxSource) -> Result<(String, OpenMetrics), IpcE
     for elem in &source.elements {
         match elem.name.as_str() {
             "w:p" => {
-                if let Some(shape) = super::shape_read::parse_shape(&elem.raw_xml) {
+                if let Some(shape) = super::shape_read::parse_shape(&elem.raw_xml, &ctx.theme.colors) {
                     rendered_blocks.push(RenderedTopBlock::Normal(render_shape_div(
                         elem.docx_index,
                         &shape,

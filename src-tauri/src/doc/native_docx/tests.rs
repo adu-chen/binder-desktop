@@ -2632,7 +2632,7 @@ fn list_item_keeps_line_height_and_spacing() {
 #[test]
 fn shape_read_parses_inline_rect_with_text_and_colors() {
     let xml = r#"<w:drawing><wp:inline distT="0" distB="0"><wp:extent cx="1828800" cy="914400"/><wp:docPr id="7" name="矩形 7"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr><a:xfrm rot="1800000"><a:off x="127000" y="254000"/><a:ext cx="1828800" cy="914400"/></a:xfrm><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="E0F2FE"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="0369A1"/></a:solidFill></a:ln></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>形状文字</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing>"#;
-    let shape = super::shape_read::parse_shape(xml).expect("应解析出形状");
+    let shape = super::shape_read::parse_shape(xml, &std::collections::BTreeMap::new()).expect("应解析出形状");
     assert_eq!(shape.preset, "rect");
     assert_eq!(shape.anchor, "inline");
     assert_eq!(shape.width_emu, 1_828_800);
@@ -2648,11 +2648,11 @@ fn shape_read_parses_inline_rect_with_text_and_colors() {
 
 #[test]
 fn shape_read_rejects_unsupported_and_floating_line() {
-    assert!(super::shape_read::parse_shape("<w:drawing><wp:inline/></w:drawing>").is_none());
+    assert!(super::shape_read::parse_shape("<w:drawing><wp:inline/></w:drawing>", &std::collections::BTreeMap::new()).is_none());
     let group = r#"<w:drawing><wp:inline><wp:extent cx="100" cy="100"/><a:prstGeom prst="customGeometry"/></wp:inline></w:drawing>"#;
-    assert!(super::shape_read::parse_shape(group).is_none());
+    assert!(super::shape_read::parse_shape(group, &std::collections::BTreeMap::new()).is_none());
     let floating_line = r#"<w:drawing><wp:anchor><wp:extent cx="914400" cy="914400"/><wps:wsp><a:prstGeom prst="straightConnector1"/></wps:wsp></wp:anchor></w:drawing>"#;
-    let shape = super::shape_read::parse_shape(floating_line).expect("line 应能解析");
+    let shape = super::shape_read::parse_shape(floating_line, &std::collections::BTreeMap::new()).expect("line 应能解析");
     assert_eq!(shape.preset, "line");
     assert_eq!(shape.anchor, "floating");
 }
@@ -2660,7 +2660,7 @@ fn shape_read_rejects_unsupported_and_floating_line() {
 #[test]
 fn shape_block_projects_to_px_model() {
     let xml = r#"<w:p><w:drawing><wp:inline><wp:extent cx="1828800" cy="914400"/><wp:docPr id="3" name="矩形 3"/><wps:wsp><a:xfrm rot="1800000"><a:off x="95250" y="190500"/></a:xfrm><a:prstGeom prst="roundRect"/><a:solidFill><a:srgbClr val="E0F2FE"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="0369A1"/></a:solidFill></a:ln><wps:txbx><w:txbxContent><w:p><w:r><w:t>标题框</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></wp:inline></w:drawing></w:p>"#;
-    let shape = super::shape_read::parse_shape(xml).expect("应解析出形状");
+    let shape = super::shape_read::parse_shape(xml, &std::collections::BTreeMap::new()).expect("应解析出形状");
     let block = super::blocks::NormalizedTopBlock {
         block_id: None,
         docx_index: Some(3),
@@ -2704,7 +2704,7 @@ fn shape_html_div_parses_back_to_ir() {
 #[test]
 fn shape_roundtrip_native_and_html_agree() {
     let xml = r##"<w:p><w:drawing><wp:inline><wp:extent cx="1828800" cy="914400"/><wp:docPr id="3" name="矩形 3"/><wps:wsp><a:xfrm rot="1800000"><a:off x="95250" y="190500"/></a:xfrm><a:prstGeom prst="roundRect"/><a:solidFill><a:srgbClr val="E0F2FE"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="0369A1"/></a:solidFill></a:ln><wps:txbx><w:txbxContent><w:p><w:r><w:t>标题框</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></wp:inline></w:drawing></w:p>"##;
-    let shape = super::shape_read::parse_shape(xml).expect("解析失败");
+    let shape = super::shape_read::parse_shape(xml, &std::collections::BTreeMap::new()).expect("解析失败");
     let div = super::read::render_shape_div(7, &shape);
     let derived = super::html::parse_html_to_top_blocks(&div);
     assert_eq!(derived.len(), 1);
@@ -2725,4 +2725,25 @@ fn shape_roundtrip_native_and_html_agree() {
         }
         (other, _) => panic!("应为 Shape 块: {other:?}"),
     }
+}
+
+#[test]
+fn shape_theme_style_refs_resolve_colors() {
+    // 取自真实样本：填充走 wps:style/fillRef(accent1)，描边走 lnRef(accent1 + lumMod 75%)。
+    let xml = r#"<w:drawing><wp:anchor><wp:extent cx="2120900" cy="1358265"/><wps:wsp><wps:spPr><a:xfrm><a:off x="1811655" y="1903095"/></a:xfrm><a:prstGeom prst="rect"/></wps:spPr><wps:style><a:lnRef idx="2"><a:schemeClr val="accent1"><a:lumMod val="75000"/></a:schemeClr></a:lnRef><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></wps:style></wps:wsp></wp:anchor></w:drawing>"#;
+    let mut colors = std::collections::BTreeMap::new();
+    colors.insert("accent1".to_string(), "4472C4".to_string());
+    let shape = super::shape_read::parse_shape(xml, &colors).expect("应解析");
+    assert_eq!(shape.fill_color.as_deref(), Some("4472C4"));
+    // 75% 亮度：0x44*0.75=51 -> 33, 0x72*0.75=85 -> 55, 0xC4*0.75=147 -> 93
+    assert_eq!(shape.stroke_color.as_deref(), Some("335693"));
+    assert_eq!(shape.preset, "rect");
+    assert_eq!(shape.anchor, "floating");
+}
+
+#[test]
+fn shape_no_fill_ref_means_transparent() {
+    let xml = r#"<w:drawing><wp:inline><wp:extent cx="914400" cy="914400"/><wps:wsp><a:prstGeom prst="ellipse"/><wps:style><a:fillRef idx="0"/></wps:style></wps:wsp></wp:inline></w:drawing>"#;
+    let shape = super::shape_read::parse_shape(xml, &std::collections::BTreeMap::new()).expect("应解析");
+    assert!(shape.fill_color.is_none());
 }
