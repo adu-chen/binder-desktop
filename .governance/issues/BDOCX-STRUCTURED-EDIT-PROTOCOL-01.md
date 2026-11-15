@@ -1839,3 +1839,18 @@ changed_files:
 validation: cargo test --lib 572 passed；npm test 787 passed；governance:audit passed。
 
 P2 剩余: callout 预设（borderCallout1 / downArrowCallout）。
+
+## ED-X-R-07 P2-4 · callout 类形状（近似几何，已完成）
+
+changed_files:
+  - shape_read.rs # borderCallout1 → callout；downArrowCallout → arrowCallout
+  - Shape.ts # 两类 callout 的 SVG 路径（矩形 + 尾巴 / 矩形 + 向下箭头）
+  - tests.rs # callout 预设解析断言
+
+已知近似（记录）:
+  - `a:avLst` 调整值未解析，尾巴/箭头位置按比例近似（16%/22%、30%/18%）；
+  - irregularSeal1 / lightningBolt 仍不支持（装饰类，保持受保护对象）。
+
+validation: cargo test --lib 572 passed；npm test 787 passed；governance:audit passed。
+
+P2 完成。剩余: P3 手柄、P4 写回、P5 插入、P6 浮动环绕。

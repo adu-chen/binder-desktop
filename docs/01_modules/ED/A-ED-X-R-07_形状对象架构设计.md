@@ -120,6 +120,17 @@ P2 待办（按影响排序）：
 4. callout 类预设是否纳入（需产品决策与路径绘制）；
 5. 浮动定位（P6）。
 
+## §7.2 P2 完成情况
+
+| 项 | 状态 |
+|---|---|
+| 主题色（fillRef/lnRef + lumMod/lumOff） | ✅ |
+| 主题线宽（lnRef idx → 标准三档） | ✅（自定义 lnStyleLst 未解析） |
+| flipH/flipV | ✅ |
+| callout（borderCallout1 / downArrowCallout） | ✅ 近似几何（avLst 未解析） |
+| irregularSeal1 / lightningBolt | ❌ 不支持（装饰类） |
+| 浮动定位 | P6 |
+
 ## §8 变更记录
 
 | 日期 | 决定 |
