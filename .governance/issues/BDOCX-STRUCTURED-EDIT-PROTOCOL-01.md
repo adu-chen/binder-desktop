@@ -1618,3 +1618,27 @@ changed_files:
 validation: npm test 781 passed；governance:audit passed。
 
 未验证: 面板输入与应用的交互需应用内人工验收。
+
+## ED-X-R-06 #6e · 表格结构命令（右键菜单）
+
+changed_files:
+  - src/components/ed/Editor.tsx # 表格对象右键菜单追加行列插入/删除与合并
+  - src/components/ed/extensions/EditorExtensions.test.ts # 用例：addRowAfter/deleteRow/addColumnAfter/deleteColumn
+
+口径:
+  - 复用 TipTap 表格命令，不新增结构逻辑；
+  - 拖拽换行、列宽拖拽属交互层，未做（需要拖拽手柄与测量）。
+
+validation: npm test 782 passed；governance:audit passed。
+
+## ED-X-R-06 #6f · 形状/文本框插入（需要单独设计，未实现）
+
+结论：不进入本轮实现。理由与前置条件：
+
+1. 形状是 DrawingML（`w:drawing` 内的 `a:spPr`/`a:prstGeom`/`a:t`），当前代码只做读取（受保护 opaque）与
+   文本布局对象，没有形状**写入**生成器；
+2. 需要新增：形状生成（rect/line/ellipse + 文本）、锚点与环绕属性、编辑手柄（拖拽缩放/移动）、
+   与分页测量共存（浮动对象会影响版面）；
+3. 文本框同理：`w:txbxContent` 的写入 + 与既有受保护文本框读取语义对齐。
+
+建议把它拆成独立项目级任务（形状读写 + 手柄 + 环绕），而不是在本轮顺带做。
