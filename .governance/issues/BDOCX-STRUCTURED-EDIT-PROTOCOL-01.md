@@ -1642,3 +1642,17 @@ validation: npm test 782 passed；governance:audit passed。
 3. 文本框同理：`w:txbxContent` 的写入 + 与既有受保护文本框读取语义对齐。
 
 建议把它拆成独立项目级任务（形状读写 + 手柄 + 环绕），而不是在本轮顺带做。
+
+## ED-X-R-06 #6e 收尾 · 行移动 + 列宽拖拽确认
+
+changed_files:
+  - src/services/edTableCommands.ts # enclosingTable / currentRowIndex / moveTableRow
+  - src/components/ed/Editor.tsx # 右键菜单增加"上移本行/下移本行"
+  - src/components/ed/extensions/EditorExtensions.test.ts # 用例：交换顺序与越界
+
+口径:
+  - 列宽拖拽：表格扩展已配置 `resizable: true`（handleWidth 8），无需新增代码；
+  - 行移动：先以命令+菜单提供同等能力；拖拽换行需要手柄与命中测试，未做；
+  - 行交换走一次 replaceWith，保持表格属性和单元格内容。
+
+validation: npm test 783 passed；governance:audit passed。
