@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Default)]
 pub(super) struct DocxThemeInfo {
     pub(super) colors: BTreeMap<String, String>,
+    /// 主题线型宽度表（`a:lnStyleLst/a:ln@w`，EMU）；`lnRef@idx` 按下标取用。
+    pub(super) line_widths: Vec<u64>,
     pub(super) major_latin: Option<String>,
     pub(super) major_ea: Option<String>,
     pub(super) minor_latin: Option<String>,
@@ -17,6 +19,7 @@ pub(super) struct DocxThemeInfo {
 impl DocxThemeInfo {
     fn with_office_defaults() -> Self {
         let mut colors = BTreeMap::new();
+        let line_widths: Vec<u64> = vec![6350, 12700, 19050];
         for (k, v) in [
             ("dk1", "000000"),
             ("lt1", "FFFFFF"),
@@ -35,6 +38,7 @@ impl DocxThemeInfo {
         }
         Self {
             colors,
+            line_widths,
             major_latin: None,
             major_ea: None,
             minor_latin: None,
@@ -99,6 +103,7 @@ pub(super) fn parse_theme_xml(xml: &str) -> DocxThemeInfo {
         return theme;
     };
     let root_inner = root.inner_xml(xml);
+
     let Some(theme_els) = direct_child_elements(root_inner)
         .into_iter()
         .find(|e| e.name.ends_with("themeElements"))
@@ -800,6 +805,7 @@ pub(super) fn parse_numbering_xml(
         return (kind_map, "1".to_string(), "2".to_string(), presentation);
     };
     let root_inner = root.inner_xml(xml);
+
     for el in direct_child_elements(root_inner) {
         if el.name == "w:abstractNum" {
             let Some(abs_id) = xml_attr(el.open_tag(root_inner), "w:abstractNumId") else {
@@ -894,6 +900,7 @@ pub(super) fn parse_rels_xml(xml: &str) -> BTreeMap<String, DocxRelationship> {
         return map;
     };
     let root_inner = root.inner_xml(xml);
+
     for el in direct_child_elements(root_inner) {
         if !el.name.ends_with("Relationship") {
             continue;

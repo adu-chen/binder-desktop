@@ -140,6 +140,26 @@ pub(super) fn parse_shape(
     drawing_xml: &str,
     colors: &BTreeMap<String, String>,
 ) -> Option<NormalizedShape> {
+    parse_shape_with_widths(drawing_xml, colors, &[6350, 12700, 19050])
+}
+
+/// `lnRef@idx` → 主题线型宽度（idx 从 1 开始；越界回退 1pt）。
+fn style_ref_width(drawing_xml: &str, widths: &[u64]) -> Option<u64> {
+    let start = drawing_xml.find("<a:lnRef")?;
+    let tail = &drawing_xml[start..];
+    let open = tail.split('>').next().unwrap_or("");
+    let idx = xml_attr(open, "idx")?.trim().parse::<usize>().ok()?;
+    if idx == 0 {
+        return None;
+    }
+    Some(*widths.get(idx - 1).unwrap_or(&12700))
+}
+
+pub(super) fn parse_shape_with_widths(
+    drawing_xml: &str,
+    colors: &BTreeMap<String, String>,
+    line_widths: &[u64],
+) -> Option<NormalizedShape> {
     if !drawing_xml.contains("wps:wsp") {
         return None;
     }
@@ -203,7 +223,7 @@ pub(super) fn parse_shape(
         }
         None => (
             style_ref_color(drawing_xml, "a:lnRef", colors),
-            None,
+            style_ref_width(drawing_xml, line_widths),
         ),
     };
 

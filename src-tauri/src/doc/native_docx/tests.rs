@@ -2737,6 +2737,8 @@ fn shape_theme_style_refs_resolve_colors() {
     assert_eq!(shape.fill_color.as_deref(), Some("4472C4"));
     // 75% 亮度：0x44*0.75=51 -> 33, 0x72*0.75=85 -> 55, 0xC4*0.75=147 -> 93
     assert_eq!(shape.stroke_color.as_deref(), Some("335693"));
+    // lnRef idx=2 → 主题第 2 档线宽 12700（约 1pt）
+    assert_eq!(shape.stroke_width_emu, Some(12700));
     assert_eq!(shape.preset, "rect");
     assert_eq!(shape.anchor, "floating");
     // 该测试的 XML 未带 flipH，保持 false。
