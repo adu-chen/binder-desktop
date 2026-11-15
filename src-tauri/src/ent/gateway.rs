@@ -826,9 +826,12 @@ fn open_model_io_file(
 
 fn emit_model_io_record(record: &serde_json::Value) {
     if let Some(payload_ref) = crate::ag::dev_log::emit_model_io(record) {
+        let phase = record["phase"].as_str().unwrap_or("unknown");
+        if phase == "response_event" {
+            return;
+        }
         let turn_id = record["turn_id"].as_str();
         let round_index = record["model_call_round"].as_u64().map(|v| v as usize);
-        let phase = record["phase"].as_str().unwrap_or("unknown");
         crate::ag::dev_log::emit(
             "ENT_GW",
             "TRACE",

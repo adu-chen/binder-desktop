@@ -1859,6 +1859,11 @@ export async function resolveDecisionAndContinue(
     throw { code: "AG_DECISION_CONTEXT_CHANGED", message: "请返回该决策所属工作区后操作。" };
   }
   decisionsInFlight.add(requestId);
+  devTrace("FE", "INFO", "fe.decision_submit", `outcome=${outcome}`, {
+    traceId: decisionTurn?.turnId,
+    sessionId: decisionTurn?.sessionId,
+    meta: { requestId, outcome },
+  });
   let resolvedTaskRunId: string | undefined;
   try {
     const resolution = await resolveDecision(requestId, outcome);
@@ -2885,6 +2890,11 @@ async function startTurnWithOptions(
             state = "error";
             errorCode = "ED_DRAFT_TARGET_MISSING";
           }
+          devTrace("FE", state === "error" ? "WARN" : "INFO", "fe.diff_projected", `diffId=${ev.diffId} state=${state}${errorCode ? ` code=${errorCode}` : ""}`, {
+            traceId: turnId,
+            sessionId,
+            meta: { diffId: ev.diffId, patchKind: projection?.patch_kind, state, errorCode },
+          });
           const styleOpsPayload = projection ? parseStyleOps(projection.style_ops) : [];
           const blockOpsPayload = projection
             ? parseStructuredBlockEditPayload(projection.block_ops)
@@ -3123,6 +3133,11 @@ async function startTurnWithOptions(
       backendInvocationStarted = true;
       if (clarification) clarifyingTurns.delete(sessionId);
       if (decision) decisionTurns.delete(decision.requestId);
+      devTrace("FE", "INFO", "fe.turn_start", `kind=${opts?.continuation ? "continuation" : clarification ? "clarification" : "user"}`, {
+        traceId: turnId,
+        sessionId,
+        meta: { activeDocPath: turnActiveDocPath ?? null, hasContinuation: Boolean(opts?.continuation) },
+      });
       try {
         await invoke("ag_start_turn", {
           turnId,

@@ -2958,6 +2958,34 @@ fn handle_done_round<R: tauri::Runtime>(
         edit_blocked_reported,
         any_tool_called,
     ) {
+        ag::dev_log::emit(
+            "AG_TURN",
+            "WARN",
+            Some(turn_id),
+            None,
+            None,
+            "turn.terminal_tool_missing",
+            &format!(
+                "code={} intent={:?} side_effect={:?} plan_completed={} proposed_diff={} any_tool={}",
+                error.code,
+                intent_result.intent_type,
+                intent_result.side_effect_intent,
+                workspace_plan_completed,
+                proposed_diff,
+                any_tool_called
+            ),
+            None,
+            Some(serde_json::json!({
+                "code": &error.code,
+                "intentType": &intent_result.intent_type,
+                "sideEffectIntent": &intent_result.side_effect_intent,
+                "hasCompletion": control.completion.is_some(),
+                "workspacePlanCompleted": workspace_plan_completed,
+                "proposedDiff": proposed_diff,
+                "editBlockedReported": edit_blocked_reported,
+                "anyToolCalled": any_tool_called,
+            })),
+        );
         if !advance_or_settle(
             state,
             app,

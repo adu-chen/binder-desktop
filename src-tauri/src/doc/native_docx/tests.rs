@@ -2628,3 +2628,31 @@ fn list_item_keeps_line_height_and_spacing() {
     assert!(reopened.html.contains("<li"), "列表结构丢失");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn shape_read_parses_inline_rect_with_text_and_colors() {
+    let xml = r#"<w:drawing><wp:inline distT="0" distB="0"><wp:extent cx="1828800" cy="914400"/><wp:docPr id="7" name="矩形 7"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr><a:xfrm rot="1800000"><a:off x="127000" y="254000"/><a:ext cx="1828800" cy="914400"/></a:xfrm><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="E0F2FE"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="0369A1"/></a:solidFill></a:ln></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>形状文字</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing>"#;
+    let shape = super::shape_read::parse_shape(xml).expect("应解析出形状");
+    assert_eq!(shape.preset, "rect");
+    assert_eq!(shape.anchor, "inline");
+    assert_eq!(shape.width_emu, 1_828_800);
+    assert_eq!(shape.height_emu, 914_400);
+    assert_eq!(shape.x_emu, 127_000);
+    assert_eq!(shape.y_emu, 254_000);
+    assert_eq!(shape.rotation_deg, Some(30.0));
+    assert_eq!(shape.fill_color.as_deref(), Some("E0F2FE"));
+    assert_eq!(shape.stroke_color.as_deref(), Some("0369A1"));
+    assert_eq!(shape.text, "形状文字");
+    assert_eq!(shape.shape_id.as_deref(), Some("7"));
+}
+
+#[test]
+fn shape_read_rejects_unsupported_and_floating_line() {
+    assert!(super::shape_read::parse_shape("<w:drawing><wp:inline/></w:drawing>").is_none());
+    let group = r#"<w:drawing><wp:inline><wp:extent cx="100" cy="100"/><a:prstGeom prst="customGeometry"/></wp:inline></w:drawing>"#;
+    assert!(super::shape_read::parse_shape(group).is_none());
+    let floating_line = r#"<w:drawing><wp:anchor><wp:extent cx="914400" cy="914400"/><wps:wsp><a:prstGeom prst="straightConnector1"/></wps:wsp></wp:anchor></w:drawing>"#;
+    let shape = super::shape_read::parse_shape(floating_line).expect("line 应能解析");
+    assert_eq!(shape.preset, "line");
+    assert_eq!(shape.anchor, "floating");
+}

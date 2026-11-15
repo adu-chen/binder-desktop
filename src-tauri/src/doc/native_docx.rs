@@ -23,6 +23,8 @@ mod package;
 mod patch;
 mod projection;
 mod protected_text;
+#[allow(dead_code)] // ED-X-R-07 P1：解析先行，块识别与投影在后续切片
+mod shape_read;
 mod read;
 mod read_paragraphs;
 mod read_runs;
