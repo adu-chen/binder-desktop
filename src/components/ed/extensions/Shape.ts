@@ -23,6 +23,8 @@ export const Shape = Node.create({
       strokeWidthPx: { default: null },
       text: { default: "" },
       shapeId: { default: null },
+      flipH: { default: false },
+      flipV: { default: false },
     };
   },
 
@@ -78,7 +80,11 @@ export const Shape = Node.create({
       "svg", {
         width, height,
         viewBox: `0 0 ${width} ${height}`,
-        style: rotation === null ? undefined : `transform: rotate(${rotation}deg)`,
+        style: [
+          node.attrs.flipH ? "scale(-1, 1)" : "",
+          node.attrs.flipV ? "scale(1, -1)" : "",
+          rotation === null ? "" : `rotate(${rotation}deg)`,
+        ].filter(Boolean).join(" ") || undefined,
       },
       graphic,
       ...(textSpec ? [textSpec] : []),

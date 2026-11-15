@@ -18,6 +18,8 @@ pub(super) struct NormalizedShape {
     pub(super) width_emu: u64,
     pub(super) height_emu: u64,
     pub(super) rotation_raw: Option<i64>,
+    pub(super) flip_h: bool,
+    pub(super) flip_v: bool,
     pub(super) fill_color: Option<String>,
     pub(super) stroke_color: Option<String>,
     pub(super) stroke_width_emu: Option<u64>,
@@ -153,21 +155,25 @@ pub(super) fn parse_shape(
     }
 
     // 位置：a:xfrm/a:off；缺失即 0。
-    let (x_emu, y_emu, rotation_value) = match drawing_xml.find("a:xfrm") {
+    let (x_emu, y_emu, rotation_value, flip_h, flip_v) = match drawing_xml.find("a:xfrm") {
         Some(index) => {
             let tail = &drawing_xml[index..];
             let open = tail.split('>').next().unwrap_or("");
             let rotation = xml_attr(open, "rot")
                 .and_then(|value| value.trim().parse::<i64>().ok());
+            let flip_h = matches!(xml_attr(open, "flipH").as_deref(), Some("1") | Some("true"));
+            let flip_v = matches!(xml_attr(open, "flipV").as_deref(), Some("1") | Some("true"));
             let off = find_first_child(&tail[open.len()..], "a:off");
             let off_attrs = off.map(|child| child.open_tag(&tail[open.len()..]));
             (
                 off_attrs.and_then(|attrs| parse_emu(xml_attr(attrs, "x"))).unwrap_or(0),
                 off_attrs.and_then(|attrs| parse_emu(xml_attr(attrs, "y"))).unwrap_or(0),
                 rotation,
+                flip_h,
+                flip_v,
             )
         }
-        None => (0, 0, None),
+        None => (0, 0, None, false, false),
     };
 
     // 预设几何
@@ -214,6 +220,8 @@ pub(super) fn parse_shape(
         width_emu,
         height_emu,
         rotation_raw: rotation_value,
+        flip_h,
+        flip_v,
         fill_color,
         stroke_color,
         stroke_width_emu,

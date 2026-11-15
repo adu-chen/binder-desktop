@@ -176,6 +176,10 @@ pub(super) struct ProjectedShape {
     pub(super) text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) shape_id: Option<String>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub(super) flip_h: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub(super) flip_v: bool,
 }
 
 impl ProjectedStyle {
@@ -859,6 +863,8 @@ fn project_shape(shape: &super::shape_read::NormalizedShape, docx_index: Option<
             stroke_width_px: shape.stroke_width_emu.map(|emu| px(emu as i64)),
             text: shape.text.clone(),
             shape_id: shape.shape_id.clone(),
+            flip_h: shape.flip_h,
+            flip_v: shape.flip_v,
         }),
     }
 }

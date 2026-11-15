@@ -874,6 +874,8 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                                             .map(|px| (px * 9525.0).round() as u64)),
                                         text: strip_html_tags_plain(inner).trim().to_string(),
                                         shape_id: xml_attr(open, "data-shape-id"),
+                                        flip_h: xml_attr(open, "data-shape-flip-h").as_deref() == Some("1"),
+                                        flip_v: xml_attr(open, "data-shape-flip-v").as_deref() == Some("1"),
                                     },
                                 )),
                             });

@@ -463,6 +463,8 @@ function shapeToNode(block: DocProjectionBlock): JSONContent {
       strokeWidthPx: shape.strokeWidthPx ?? null,
       text: shape.text ?? "",
       shapeId: shape.shapeId ?? null,
+      flipH: shape.flipH ?? false,
+      flipV: shape.flipV ?? false,
     },
     content: [],
   };

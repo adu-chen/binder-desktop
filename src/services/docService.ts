@@ -175,6 +175,8 @@ export interface DocProjectionBlock {
     strokeWidthPx?: number;
     text: string;
     shapeId?: string;
+    flipH?: boolean;
+    flipV?: boolean;
   };
   protectedKind?: string;
   /** opaque 受保护对象的只读降级文本。 */

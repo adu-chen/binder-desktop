@@ -434,6 +434,12 @@ pub(super) fn render_shape_div(docx_index: usize, shape: &super::shape_read::Nor
     if let Some(width) = shape.stroke_width_emu {
         attrs.push_str(&format!(r#" data-shape-stroke-width-emu="{width}""#));
     }
+    if shape.flip_h {
+        attrs.push_str(r#" data-shape-flip-h="1""#);
+    }
+    if shape.flip_v {
+        attrs.push_str(r#" data-shape-flip-v="1""#);
+    }
     if let Some(id) = shape.shape_id.as_deref() {
         attrs.push_str(&format!(r#" data-shape-id="{}""#, super::xml::escape_html_attr(id)));
     }

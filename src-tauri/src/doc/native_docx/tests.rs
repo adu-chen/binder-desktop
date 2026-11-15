@@ -2739,6 +2739,8 @@ fn shape_theme_style_refs_resolve_colors() {
     assert_eq!(shape.stroke_color.as_deref(), Some("335693"));
     assert_eq!(shape.preset, "rect");
     assert_eq!(shape.anchor, "floating");
+    // 该测试的 XML 未带 flipH，保持 false。
+    assert!(!shape.flip_h);
 }
 
 #[test]
