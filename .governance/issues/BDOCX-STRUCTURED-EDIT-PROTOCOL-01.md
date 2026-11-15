@@ -1727,3 +1727,21 @@ P1c 的执行顺序（下一轮）：
   3. read.rs `block_for_element`：同一判定下产出 Shape 块（与 HTML 同源，双跑才成立）；
   4. TS：docService 类型 + 适配器 + `shape` 节点 + SVG 只读渲染；
   5. 验收：`01_原生DOCX只读预览_全要素样本` 打开后形状可见。
+
+## ED-X-R-07 P1c-1 · 形状 HTML 解析（已完成）
+
+changed_files:
+  - src-tauri/src/doc/native_docx/html.rs # data-type="shape" div → Shape 块（px→EMU）
+  - src-tauri/src/doc/native_docx/tests.rs # 用例：div → IR 字段逐项断言
+
+口径:
+  - 属性命名：data-shape-preset/anchor/x/y/width/height/rotation/fill/stroke/stroke-width/id；
+  - 文本取 div 内纯文本；宽高为 0 时忽略该 div（防止空形状）；
+  - 目前**无生产者**，不改变现有打开行为（形状仍按受保护对象显示）。
+
+validation: cargo test --lib 569 passed；governance:audit passed。
+
+下一步（P1c-2）:
+  - 元素渲染产出该 div（w:p 仅含可解析 drawing 时）；
+  - read.rs 块识别同步接入（两条路径同源，双跑才成立）；
+  - TS：类型/适配器/shape 节点 + SVG 只读渲染。
