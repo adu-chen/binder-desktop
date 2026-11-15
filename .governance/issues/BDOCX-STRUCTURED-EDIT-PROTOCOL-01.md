@@ -1763,3 +1763,21 @@ changed_files:
 validation: cargo test --lib 570 passed；governance:audit passed。
 
 下一步（P1c-3）: TS 侧——docService 类型、适配器映射、`shape` 节点与 SVG 只读渲染、投影等价测试。
+
+## ED-X-R-07 P1c-3 · 形状节点与装载（TS 完成）
+
+changed_files:
+  - src/services/docService.ts # kind 增加 shape + 形状字段
+  - src/components/ed/extensions/Shape.ts # shape 节点（atom，SVG 只读渲染）
+  - src/components/ed/extensions/index.ts # 注册节点
+  - src/services/edProjection.ts # 投影形状块 → shape 节点
+  - src/services/edProjection.test.ts # 用例：几何/样式/文本/旋转
+
+能力:
+  - 渲染：矩形、圆角矩形、椭圆、直线、箭头；填充/描边/线宽/旋转/文本；
+  - 只读：无编辑手柄（P3）、无写回（P4 前改动回退 HTML）；
+  - 对象能力：作为可选中对象参与 #6b/#6c（浮动条/属性面板）。
+
+validation: npm test 787 passed；cargo test --lib 570 passed；governance:audit passed。
+
+P1 完成。后续: P2 视觉校准（真实文档比对）→ P3 手柄 → P4 写回 → P5 插入 → P6 浮动环绕。
