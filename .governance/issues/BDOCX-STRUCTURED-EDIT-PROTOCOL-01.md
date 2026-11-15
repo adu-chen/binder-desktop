@@ -1602,3 +1602,19 @@ changed_files:
   自动化只覆盖动作集合，覆盖不到浮层交互（jsdom 无法提供真实坐标）。
 
 validation: npm test 769 passed；governance:audit passed。
+
+## ED-X-R-06 #6d · 属性面板编辑（图片）
+
+changed_files:
+  - src/services/edObjectCommands.ts # updateObjectAttrs（浅合并属性）
+  - src/components/ed/ObjectPropertiesPanel.tsx # 图片可改宽高与替代文本；其它对象仍只读
+  - src/components/ed/extensions/EditorExtensions.test.ts # 用例：更新图片宽高/替代文本
+
+口径:
+  - 图片：宽高（px 字符串，空=自动）、替代文本可编辑，走一次事务；
+  - 表格/封面/目录：仍只读展示（行列数、归属、标题）；
+  - 表格行列结构、单元格宽度等留待 #6e。
+
+validation: npm test 781 passed；governance:audit passed。
+
+未验证: 面板输入与应用的交互需应用内人工验收。

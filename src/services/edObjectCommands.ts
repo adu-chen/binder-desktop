@@ -50,3 +50,15 @@ export function duplicateObject(tr: Transaction, pos: number): boolean {
   tr.insert(pos + node.nodeSize, node.copy(node.content));
   return true;
 }
+
+/** 更新对象属性（浅合并）；对象不存在时返回 false。 */
+export function updateObjectAttrs(
+  tr: Transaction,
+  pos: number,
+  patch: Record<string, unknown>,
+): boolean {
+  const node = objectNodeAt(tr, pos);
+  if (!node) return false;
+  tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...patch });
+  return true;
+}

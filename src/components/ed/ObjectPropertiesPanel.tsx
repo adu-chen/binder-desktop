@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import type { Editor } from "@tiptap/core";
+import { updateObjectAttrs } from "../../services/edObjectCommands";
 
 interface ObjectPropertiesPanelProps {
   editor: Editor | null;
@@ -14,11 +16,21 @@ const KIND_LABEL: Record<string, string> = {
   protectedDocxObject: "受保护对象",
 };
 
-/** 对象属性面板（#6d 骨架）：展示对象类型与只读属性，编辑能力后续接入。 */
+/** 对象属性面板（#6d）：表格/封面/目录只读；图片可改宽高与替代文本。 */
 export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectPropertiesPanelProps) {
-  if (!editor || pos === null) return null;
-  const node = editor.state.doc.nodeAt(pos);
-  if (!node) return null;
+  const [width, setWidth] = useState("");
+  const [height, setHeight] = useState("");
+  const [alt, setAlt] = useState("");
+
+  const node = editor && pos !== null ? editor.state.doc.nodeAt(pos) : null;
+  useEffect(() => {
+    if (!node || node.type.name !== "image") return;
+    setWidth(String(node.attrs.width ?? ""));
+    setHeight(String(node.attrs.height ?? ""));
+    setAlt(String(node.attrs.alt ?? ""));
+  }, [node?.type.name, pos]);
+
+  if (!editor || pos === null || !node) return null;
   const kind = KIND_LABEL[node.type.name] ?? node.type.name;
   const rows: Array<[string, string]> = [];
   if (node.type.name === "table") {
@@ -34,10 +46,7 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
     });
     rows.push(["行数", String(rowCount)], ["列数", String(colCount)]);
   }
-  if (node.type.name === "image") {
-    rows.push(["宽度", String(node.attrs.width ?? "自动")], ["高度", String(node.attrs.height ?? "自动")]);
-    rows.push(["替代文本", String(node.attrs.alt ?? "")]);
-  }
+
   if (node.type.name === "coverPage") {
     rows.push(["归属", node.attrs.owned ? "Binder 生成" : "Office 导入"]);
   }
@@ -51,6 +60,27 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
         <strong>{kind}属性</strong>
         <button type="button" onClick={onClose} aria-label="关闭">×</button>
       </header>
+      {node.type.name === "image" && (
+        <div className="ed-object-props-form">
+          <label>宽度(px)<input value={width} onChange={(event) => setWidth(event.target.value)} /></label>
+          <label>高度(px)<input value={height} onChange={(event) => setHeight(event.target.value)} /></label>
+          <label>替代文本<input value={alt} onChange={(event) => setAlt(event.target.value)} /></label>
+          <button
+            type="button"
+            onClick={() => {
+              const tr = editor.state.tr;
+              const ok = updateObjectAttrs(tr, pos, {
+                width: width.trim() || null,
+                height: height.trim() || null,
+                alt: alt.trim() || null,
+              });
+              if (ok) editor.view.dispatch(tr);
+            }}
+          >
+            应用
+          </button>
+        </div>
+      )}
       <dl>
         {rows.length === 0 && <dt>说明</dt>}
         {rows.length === 0 && <dd>该对象暂无可编辑属性</dd>}

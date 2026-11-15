@@ -12,7 +12,7 @@ import { PaginationExtension, paginationKey } from "./Pagination";
 import { BlockIdExtension, reconcileBlockIds } from "./BlockIdExtension";
 import { findEnclosingObject } from "./ObjectSelection";
 import { toolbarActionsFor } from "../../../services/edObjectActions";
-import { deleteObject, duplicateObject, moveObject } from "../../../services/edObjectCommands";
+import { deleteObject, duplicateObject, moveObject, updateObjectAttrs } from "../../../services/edObjectCommands";
 import { Callout } from "./Callout";
 import { CoverPage } from "./CoverPage";
 import { TocBlock, extractTocEntries } from "./TocBlock";
@@ -1006,5 +1006,25 @@ describe("对象浮动条动作（#6c）", () => {
     expect(toolbarActionsFor("image").map((action) => action.id)).toEqual([
       "moveUp", "moveDown", "duplicate", "delete",
     ]);
+  });
+});
+
+describe("对象属性更新（#6d）", () => {
+  it("更新图片宽高与替代文本", () => {
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: '<p><img src="media/a.png" alt="图"></p>',
+    });
+    let imagePos = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "image") imagePos = pos;
+    });
+    const tr = editor.state.tr;
+    expect(updateObjectAttrs(tr, imagePos, { width: "240", height: "160", alt: "新图" })).toBe(true);
+    const image = tr.doc.nodeAt(imagePos);
+    expect(image?.attrs.width).toBe("240");
+    expect(image?.attrs.height).toBe("160");
+    expect(image?.attrs.alt).toBe("新图");
+    editor.destroy();
   });
 });
