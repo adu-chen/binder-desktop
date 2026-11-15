@@ -43,6 +43,12 @@ export interface ChatMessage {
   /** 回合内消息片段（TERM-AG-011 · BR-AG-UI-001）：assistant 消息按事件到达顺序交错排列
    *  text/tool/diff 片段；缺省（legacy 历史/降级）时渲染层沉底布局，不丢失数据。 */
   segments?: TurnSegment[];
+  /** 内部自动续行回合（decision_resolved / resource_saved 触发），UI 渲染轻量分隔线而非独立对话起手。 */
+  internalContinuation?: boolean;
+  /** 消息开始生成时间戳（ms，用于计算用时时长）。 */
+  startedAt?: number;
+  /** 消息完成时间戳（ms，用于展示结束时间与用时时长）。 */
+  completedAt?: number;
 }
 
 /** 回合内消息片段（TERM-AG-011）：text=流式累积正文 / tool=引用 ToolCall 卡 / diff=引用 DiffCard。 */
@@ -631,13 +637,16 @@ export const agStore = {
   },
   // ── 消息 / 工具卡（按会话定位：流式期间切标签不串会话） ───────────
   pushMessage(sessionId: string, msg: ChatMessage) {
+    const normalized: ChatMessage = msg.role === "assistant" && msg.streaming && msg.startedAt === undefined
+      ? { ...msg, startedAt: Date.now() }
+      : msg;
     mapSession(sessionId, (s) => ({
       ...s,
-      messages: [...s.messages, msg],
+      messages: [...s.messages, normalized],
       // 首条用户消息作为标签标题（截前 12 字）。
       title:
-        s.title === "新对话" && msg.role === "user" && msg.content.trim()
-          ? msg.content.trim().slice(0, 12)
+        s.title === "新对话" && normalized.role === "user" && normalized.content.trim()
+          ? normalized.content.trim().slice(0, 12)
           : s.title,
     }));
   },
@@ -711,9 +720,10 @@ export const agStore = {
   },
   /** 标记消息流式结束。 */
   finishMessage(sessionId: string, id: string) {
+    const now = Date.now();
     mapSession(sessionId, (s) => ({
       ...s,
-      messages: s.messages.map((m) => (m.id === id ? { ...m, streaming: false } : m)),
+      messages: s.messages.map((m) => (m.id === id ? { ...m, streaming: false, completedAt: m.completedAt ?? now } : m)),
     }));
   },
   /** 标记某个代理回合在当前会话内的持久化状态投影。 */

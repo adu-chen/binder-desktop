@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ChatMessage, ProjectReportView, ToolCallView } from "../../store/agStore";
 import type { DiffView } from "../../store/deStore";
 import { MessageMarkdown } from "./MessageMarkdown";
@@ -32,7 +33,7 @@ export function MessageFlow({
     return (
       <>
         <div className="msg-body">
-          {message.error ? message.content : <MessageMarkdown content={message.content} />}
+          {message.error ? message.content : <MessageMarkdown content={message.content} streaming={message.streaming} />}
           {message.streaming && <span className="msg-caret" aria-hidden />}
         </div>
         <CardBlock toolCalls={toolCalls} diffs={diffs} />
@@ -45,31 +46,51 @@ export function MessageFlow({
   const coveredDiffIds = new Set<string>();
   const lastTextIndex = segments.length - 1;
 
+  type FlowItem =
+    | { kind: "text"; key: number; text: string; isLast: boolean }
+    | { kind: "tool_group"; key: number; tools: ToolCallView[] }
+    | { kind: "diff"; key: number; diff: DiffView };
+
+  const flowItems: FlowItem[] = [];
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    if (segment.kind === "text") {
+      flowItems.push({ kind: "text", key: index, text: segment.text, isLast: index === lastTextIndex });
+    } else if (segment.kind === "tool") {
+      const tool = toolCalls.find((t) => t.id === segment.toolCallId);
+      if (!tool) continue;
+      coveredToolIds.add(tool.id);
+      const prev = flowItems[flowItems.length - 1];
+      if (prev?.kind === "tool_group") {
+        prev.tools.push(tool);
+      } else {
+        flowItems.push({ kind: "tool_group", key: index, tools: [tool] });
+      }
+    } else if (segment.kind === "diff") {
+      const diff = diffs.find((d) => d.diffId === segment.diffId);
+      if (!diff) continue;
+      coveredDiffIds.add(diff.diffId);
+      flowItems.push({ kind: "diff", key: index, diff });
+    }
+  }
+
   return (
     <>
-      {segments.map((segment, index) => {
-        switch (segment.kind) {
+      {flowItems.map((item) => {
+        switch (item.kind) {
           case "text":
             return (
-              <div className="msg-body" key={index}>
-                <MessageMarkdown content={segment.text} />
-                {message.streaming && index === lastTextIndex && <span className="msg-caret" aria-hidden />}
+              <div className="msg-body" key={item.key}>
+                <MessageMarkdown content={item.text} streaming={message.streaming && item.isLast} />
+                {message.streaming && item.isLast && <span className="msg-caret" aria-hidden />}
               </div>
             );
-          case "tool": {
-            const tool = toolCalls.find((t) => t.id === segment.toolCallId);
-            if (!tool) return null;
-            coveredToolIds.add(tool.id);
-            return <ToolCallCard key={index} tool={tool} />;
-          }
-          case "diff": {
-            const diff = diffs.find((d) => d.diffId === segment.diffId);
-            if (!diff) return null;
-            coveredDiffIds.add(diff.diffId);
-            return <DiffList key={index} diffs={[diff]} />;
-          }
-          default:
-            return null;
+          case "tool_group":
+            return item.tools.length === 1
+              ? <ToolCallCard key={item.key} tool={item.tools[0]} />
+              : <ToolCallGroup key={item.key} tools={item.tools} />;
+          case "diff":
+            return <DiffList key={item.key} diffs={[item.diff]} />;
         }
       })}
       {/* 未被任何段引用的卡沉底兜底（恢复期中间态 / 段引用尚未就绪），避免丢失。 */}
@@ -82,15 +103,46 @@ export function MessageFlow({
   );
 }
 
+function ToolCallGroup({ tools }: { tools: ToolCallView[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const executing = tools.filter((t) => t.state === "executing").length;
+  const failed = tools.filter((t) => t.state === "failed" || t.executionReceipt?.executionStatus === "rejected").length;
+  const firstNames = Array.from(new Set(tools.map((t) => t.name))).slice(0, 2).join("、");
+  const statusHint = executing > 0
+    ? `执行中 ${executing}/${tools.length}`
+    : failed > 0
+      ? `含 ${failed} 项异常`
+      : "已完成";
+
+  return (
+    <div className="toolgroup">
+      <button
+        type="button"
+        className="toolgroup-summary"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((prev) => !prev)}
+      >
+        <span className="toolgroup-label">工具调用 ×{tools.length}（{firstNames}{tools.length > 2 ? " 等" : ""}）</span>
+        <span className="toolgroup-status">{statusHint}</span>
+      </button>
+      {expanded && (
+        <div className="toolgroup-list">
+          {tools.map((t) => <ToolCallCard key={t.id} tool={t} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CardBlock({ toolCalls, diffs }: { toolCalls: ToolCallView[]; diffs: DiffView[] }) {
   return (
     <>
       {toolCalls.length > 0 && (
         <div className="toolcalls">
           <span className="label">工具调用</span>
-          {toolCalls.map((t) => (
-            <ToolCallCard key={t.id} tool={t} />
-          ))}
+          {toolCalls.length === 1
+            ? <ToolCallCard tool={toolCalls[0]} />
+            : <ToolCallGroup tools={toolCalls} />}
         </div>
       )}
       {diffs.length > 0 && <DiffList diffs={diffs} />}

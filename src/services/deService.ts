@@ -263,7 +263,7 @@ export async function loadPersistedDiffs(): Promise<void> {
         blockId: projection?.block_id ?? "",
         blockIndex: projection?.block_index ?? null,
         relPath: d.target.rel_path,
-        locationLabel: projection?.location_label ?? "历史修改建议",
+        locationLabel: projection?.location_label ?? undefined,
         patchKind: projection?.patch_kind,
         draftMode: projection?.draft_mode,
         snapshotSource: projection?.snapshot_source,

@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { isValidElement, memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -13,7 +13,14 @@ import type { Components } from "react-markdown";
  * term_ref: TERM-AG-011
  * boundary: in=AssistantMessageText | out=sanitizedMarkdownElements | effect=memory | caller_context=messageFlowRender | does_not=execute_raw_HTML_or_allow_webview_navigation | consumer=BR-AG-UI-001
  */
-export const MessageMarkdown = memo(function MessageMarkdown({ content }: { content: string }) {
+export const MessageMarkdown = memo(function MessageMarkdown({
+  content,
+  streaming = false,
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
+  const components = useMemo(() => createComponents(streaming), [streaming]);
   return (
     <div className="msg-md">
       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, schema]]} components={components}>
@@ -48,11 +55,255 @@ function SafeLink({ href, children, ...props }: { href?: string; children?: Reac
   );
 }
 
-const components: Components = {
-  a: SafeLink,
-  pre({ children }) {
-    return <pre className="msg-pre">{children}</pre>;
-  },
+let mermaidInitialized = false;
+
+const MERMAID_MIN_SCALE = 0.4;
+const MERMAID_MAX_SCALE = 3.0;
+const MERMAID_ZOOM_STEP = 0.2;
+
+function clampScale(next: number): number {
+  return Math.min(MERMAID_MAX_SCALE, Math.max(MERMAID_MIN_SCALE, Math.round(next * 100) / 100));
+}
+
+function MermaidBlock({ code, streaming }: { code: string; streaming: boolean }) {
+  const rawId = useId();
+  const renderId = `binder-mermaid-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const [svg, setSvg] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [showSource, setShowSource] = useState(false);
+  const [scale, setScale] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragOrigin = useRef<{ pointerId: number; startX: number; startY: number; baseX: number; baseY: number } | null>(null);
+
+  useEffect(() => {
+    setScale(1);
+    setPan({ x: 0, y: 0 });
+  }, [code]);
+
+  useEffect(() => {
+    if (streaming || !code.trim()) return;
+    let cancelled = false;
+    setFailed(false);
+    void import("mermaid")
+      .then(async (mod) => {
+        const mermaid = mod.default;
+        if (!mermaidInitialized) {
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: "strict",
+            theme: "base",
+            themeVariables: {
+              background: "#F8F5EC",
+              fontFamily: '"IBM Plex Sans", "PingFang SC", "Noto Sans SC", sans-serif',
+              fontSize: "12px",
+              textColor: "#221F1A",
+              lineColor: "#6E655B",
+              primaryColor: "#EFEAE0",
+              primaryTextColor: "#221F1A",
+              primaryBorderColor: "#B8AEA0",
+              secondaryColor: "#E6E2D8",
+              secondaryTextColor: "#221F1A",
+              secondaryBorderColor: "#C4BBB0",
+              tertiaryColor: "#F4F1EA",
+              tertiaryTextColor: "#221F1A",
+              tertiaryBorderColor: "#C8C0B4",
+              nodeBorder: "#B8AEA0",
+              clusterBkg: "#F4F1EA",
+              clusterBorder: "#C8C0B4",
+              edgeLabelBackground: "#F8F5EC",
+              // 思维导图 / 多分支图表的柔和暖纸色阶，与 Binder VI 协调
+              cScale0: "#E8DFD1",
+              cScale1: "#EFE1DA",
+              cScale2: "#E2E9E2",
+              cScale3: "#EFE6D2",
+              cScale4: "#E6E2D8",
+              cScale5: "#E8E3DC",
+              cScale6: "#E4DDD2",
+              cScale7: "#ECE5D8",
+              cScaleLabel0: "#221F1A",
+              cScaleLabel1: "#221F1A",
+              cScaleLabel2: "#221F1A",
+              cScaleLabel3: "#221F1A",
+              cScaleLabel4: "#221F1A",
+              cScaleLabel5: "#221F1A",
+              cScaleLabel6: "#221F1A",
+              cScaleLabel7: "#221F1A",
+            },
+          });
+          mermaidInitialized = true;
+        }
+        const out = await mermaid.render(renderId, code);
+        if (!cancelled) setSvg(out.svg);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSvg(null);
+          setFailed(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [code, renderId, streaming]);
+
+  const resetView = () => {
+    setScale(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    // 仅响应 Ctrl/Cmd + 滚轮（含触控板双指捏合），不劫持对话流正常纵向滚动
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    const delta = event.deltaY < 0 ? 0.12 : -0.12;
+    setScale((prev) => clampScale(prev + delta));
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragOrigin.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      baseX: pan.x,
+      baseY: pan.y,
+    };
+    setDragging(true);
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const origin = dragOrigin.current;
+    if (!origin || origin.pointerId !== event.pointerId) return;
+    setPan({
+      x: origin.baseX + (event.clientX - origin.startX),
+      y: origin.baseY + (event.clientY - origin.startY),
+    });
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (dragOrigin.current?.pointerId === event.pointerId) {
+      dragOrigin.current = null;
+      setDragging(false);
+    }
+  };
+
+  if (streaming) {
+    return (
+      <div className="msg-mermaid-card" role="status">
+        <div className="msg-mermaid-bar">
+          <span>Mermaid 图表</span>
+        </div>
+        <div className="msg-mermaid-pending">正在生成流程图…</div>
+      </div>
+    );
+  }
+
+  if (failed) {
+    return (
+      <pre className="msg-pre">
+        <code className="language-mermaid">
+          <span className="msg-code-lang">mermaid</span>
+          {code}
+        </code>
+      </pre>
+    );
+  }
+
+  return (
+    <div className="msg-mermaid-card">
+      <div className="msg-mermaid-bar">
+        <span>图表</span>
+        <div className="msg-mermaid-actions">
+          {!showSource && svg && (
+            <>
+              <button
+                type="button"
+                className="msg-mermaid-zoom-btn"
+                title="缩小"
+                aria-label="缩小图表"
+                disabled={scale <= MERMAID_MIN_SCALE}
+                onClick={() => setScale((prev) => clampScale(prev - MERMAID_ZOOM_STEP))}
+              >
+                -
+              </button>
+              <button
+                type="button"
+                className="msg-mermaid-zoom-btn"
+                title="重置缩放与位置"
+                aria-label="重置图表缩放"
+                onClick={resetView}
+              >
+                {Math.round(scale * 100)}%
+              </button>
+              <button
+                type="button"
+                className="msg-mermaid-zoom-btn"
+                title="放大"
+                aria-label="放大图表"
+                disabled={scale >= MERMAID_MAX_SCALE}
+                onClick={() => setScale((prev) => clampScale(prev + MERMAID_ZOOM_STEP))}
+              >
+                +
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="msg-mermaid-toggle"
+            onClick={() => setShowSource((prev) => !prev)}
+          >
+            {showSource ? "图表" : "源码"}
+          </button>
+        </div>
+      </div>
+      {showSource || !svg ? (
+        <pre className="msg-pre" style={{ margin: 0, border: "none" }}>
+          <code className="language-mermaid">{code}</code>
+        </pre>
+      ) : (
+        <div
+          className={`msg-mermaid-viewport${dragging ? " is-dragging" : ""}`}
+          title="拖拽平移 · ⌘/Ctrl + 滚轮缩放"
+          onWheel={handleWheel}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+        >
+          <div
+            className="msg-mermaid-canvas"
+            style={{
+              width: `${scale * 100}%`,
+              transform: `translate(${pan.x}px, ${pan.y}px)`,
+            }}
+            dangerouslySetInnerHTML={{ __html: svg }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function createComponents(streaming: boolean): Components {
+  return {
+    a: SafeLink,
+    table({ children, ...props }) {
+      return (
+        <div className="msg-table-wrap">
+          <table {...props}>{children}</table>
+        </div>
+      );
+    },
+    pre({ children }) {
+      const child = isValidElement<{ className?: string; children?: React.ReactNode }>(children) ? children : null;
+      if (child && /\blanguage-mermaid\b/.test(child.props?.className ?? "")) {
+        const code = String(child.props.children ?? "").replace(/\n$/, "");
+        return <MermaidBlock code={code} streaming={streaming} />;
+      }
+      return <pre className="msg-pre">{children}</pre>;
+    },
   code({ className, children, ...props }) {
     const match = /language-([\w-]+)/.exec(className ?? "");
     if (match) {
@@ -70,3 +321,4 @@ const components: Components = {
     );
   },
 };
+}

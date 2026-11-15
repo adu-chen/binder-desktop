@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { agStore } from "../../store/agStore";
+import { agStore, type AgSession, type TaskRunView, type TaskStepView } from "../../store/agStore";
 import { assistStore, type AssistTarget } from "../../store/assistStore";
 import { deStore, type DiffView } from "../../store/deStore";
 import { wsStore } from "../../store/wsStore";
@@ -15,6 +15,7 @@ import { Composer } from "./Composer";
 import { modelKey, modelStore } from "../../store/modelStore";
 import { MessageList } from "./MessageList";
 import { MessageFlow } from "./MessageFlow";
+import { TaskRunDock } from "./TaskRunDock";
 import { ToolCallCard } from "./ToolCallCard";
 import { MessageMarkdown } from "./MessageMarkdown";
 import { DecisionBar } from "./DecisionBar";
@@ -53,6 +54,7 @@ const agServiceMock = vi.hoisted(() => ({
   resolveDecisionAndContinue: vi.fn(),
   inspectTurnEffects: vi.fn(),
   continueSavedResourceGroup: vi.fn(),
+  refreshSessionTaskRuns: vi.fn(),
 }));
 
 vi.mock("../../services/agService", () => ({
@@ -67,6 +69,7 @@ vi.mock("../../services/agService", () => ({
   resolveDecisionAndContinue: agServiceMock.resolveDecisionAndContinue,
   inspectTurnEffects: agServiceMock.inspectTurnEffects,
   continueSavedResourceGroup: agServiceMock.continueSavedResourceGroup,
+  refreshSessionTaskRuns: agServiceMock.refreshSessionTaskRuns,
 }));
 
 vi.mock("../../services/deService", () => ({
@@ -144,6 +147,8 @@ beforeEach(() => {
   agServiceMock.resolveDecisionAndContinue.mockReset();
   agServiceMock.inspectTurnEffects.mockReset();
   agServiceMock.continueSavedResourceGroup.mockReset();
+  agServiceMock.refreshSessionTaskRuns.mockReset();
+  agServiceMock.refreshSessionTaskRuns.mockResolvedValue(undefined);
   agStore.reset();
   wsStore.reset();
 });
@@ -881,25 +886,6 @@ describe("AutocompleteOverlay migrated suite", () => {
 
 // Migrated intact from MessageList.test.tsx.
 describe("MessageList migrated suite", () => {
-  // covers: BR-AG-UI-001
-  // covers: BR-SYS-STATE-007
-  it("effect inspection is read-only and keeps late feedback in its original session", async () => {
-    const original = agStore.newSession();
-    agStore.pushMessage(original, { id: "query-original", role: "user", content: "修改", turnId: "old-turn", turnStatus: "draft" });
-    let resolve!: (value: string) => void;
-    agServiceMock.inspectTurnEffects.mockReturnValue(new Promise<string>(done => { resolve = done; }));
-    const { rerender } = render(<MessageList />);
-    fireEvent.click(screen.getByText("核对执行效果"));
-    expect(agServiceMock.inspectTurnEffects).toHaveBeenCalledWith(original, "old-turn");
-    expect((screen.getByText("核对执行效果") as HTMLButtonElement).disabled).toBe(true);
-    const other = agStore.newSession(); rerender(<MessageList />);
-    await act(async () => { resolve("已生成修改建议；不代表接受或保存。 pending_diff=real-diff"); });
-    expect(screen.queryByText(/pending_diff=real-diff/)).toBeNull();
-    agStore.switchSession(original); rerender(<MessageList />);
-    expect(screen.getByRole("status").textContent).toContain("pending_diff=real-diff");
-    expect(agServiceMock.startTurn).not.toHaveBeenCalled();
-    expect(agStore.getSnapshot().sessions.find(session => session.id === other)?.messages).toHaveLength(0);
-  });
   function visibleFlow(container: HTMLElement): string[] {
     return Array.from(container.querySelectorAll(".msg-body, .diffcard-title")).map((node) =>
       node.textContent?.trim() ?? "",
@@ -987,13 +973,13 @@ describe("MessageList migrated suite", () => {
       agStore.pushMessage(sessionId, { id: "u1", role: "user", content: "你好", turnId: "t1", turnStatus: "draft" });
       agStore.setActiveTurn(sessionId, "t1");
       const { rerender } = render(<MessageList />);
-      expect(screen.queryByText("重试")).toBeNull();
+      expect(screen.queryByText("重新生成")).toBeNull();
       agStore.setTurnStatus(sessionId, "t1", "draft", { code: "DB_ERROR", message: "数据库暂不可用", retriable: true, diagnostic: { version: 1, observedAt: "frontend_invoke", category: "unknown", rootCauseStatus: "unknown" } });
       agStore.clearActiveTurn("t1");
       rerender(<MessageList />);
       expect(screen.getAllByText(/数据库暂不可用/)).toHaveLength(1);
-      expect(screen.getByText(/诊断阶段：frontend_invoke/).textContent).toContain("根因未确认");
-      expect(screen.getAllByText("重试")).toHaveLength(1);
+      expect(screen.getAllByText("重新生成")).toHaveLength(1);
+      expect(screen.queryByText("运行详情")).toBeNull();
     });
 
     // covers: BR-AG-UI-001, BR-SYS-STATE-008
@@ -1005,7 +991,7 @@ describe("MessageList migrated suite", () => {
       render(<MessageList/>);
       expect(screen.getByText(/原任务尚未完成，后续操作未执行/)).toBeTruthy();
       expect(screen.queryByText(/本回合未完成/)).toBeNull();
-      expect(screen.queryByText("重试")).toBeNull();
+      expect(screen.queryByText("重新生成")).toBeNull();
       fireEvent.click(screen.getByText("核对已保存内容并继续"));
       await waitFor(()=>expect(agServiceMock.continueSavedResourceGroup).toHaveBeenCalledWith("save-request"));
       expect(await screen.findByText("初始内容尚未保存；后续操作未执行。")).toBeTruthy();
@@ -1022,7 +1008,7 @@ describe("MessageList migrated suite", () => {
       render(<MessageList/>);
       expect(screen.getByText(/回答可能未完整/)).toBeTruthy();
       expect(screen.getByText(/能说什/)).toBeTruthy();
-      expect(screen.queryByText("重试")).toBeNull();
+      expect(screen.queryByText("重新生成")).toBeNull();
       expect(startTurn).not.toHaveBeenCalled();
     });
 
@@ -1049,7 +1035,7 @@ describe("MessageList migrated suite", () => {
 
       render(<MessageList />);
       vi.mocked(startTurn).mockRejectedValueOnce(new Error("AG_RETRY_EFFECT_UNVERIFIED：请先核对已有结果"));
-      fireEvent.click(screen.getByText("重试"));
+      fireEvent.click(screen.getByText("重新生成"));
 
       expect(vi.mocked(startTurn)).toHaveBeenCalledWith(
         "请参考  修改",
@@ -1059,7 +1045,7 @@ describe("MessageList migrated suite", () => {
         }),
       );
       expect((await screen.findByRole("status")).textContent).toContain("AG_RETRY_EFFECT_UNVERIFIED");
-      expect((screen.getByText("重试") as HTMLButtonElement).disabled).toBe(false);
+      expect((screen.getByText("重新生成") as HTMLButtonElement).disabled).toBe(false);
     });
   });
 });
@@ -1092,9 +1078,13 @@ describe("MessageMarkdown · GFM 渲染与安全", () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it("mermaid 围栏块降级为普通代码块", () => {
+  it("mermaid 围栏块在流式输出时显示占位，完成后渲染图表卡片并支持源码切换", () => {
+    const streamingView = render(<MessageMarkdown content={"```mermaid\nflowchart LR\nA-->B\n```"} streaming />);
+    expect(streamingView.container.textContent).toContain("正在生成流程图");
+    streamingView.unmount();
+
     const { container } = render(<MessageMarkdown content={"```mermaid\nflowchart LR\nA-->B\n```"} />);
-    expect(container.querySelector("pre code")).toBeTruthy();
+    expect(container.querySelector(".msg-mermaid-card")).toBeTruthy();
     expect(container.textContent).toContain("flowchart");
   });
 });
@@ -1240,10 +1230,332 @@ describe("Agent 当前事实呈现", () => {
 
     render(<MessageList />);
 
+    expect(screen.queryByLabelText("项目报告")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /覆盖核对：已读 1 · 1 项未读 · 1 项待确认/ }));
     expect(screen.getByLabelText("项目报告")).toBeTruthy();
     expect(screen.getByText("已读 1")).toBeTruthy();
     expect(screen.getByText("未读 1")).toBeTruthy();
     expect(screen.getByText("notes/b.md 尚未读取")).toBeTruthy();
     expect(screen.getByText("不确定性：low")).toBeTruthy();
+  });
+});
+
+describe("TaskRun 编排坞（B 原型）", () => {
+  beforeEach(() => {
+    deStore.reset();
+  });
+
+  function step(stepId: string, status: TaskStepView["status"], label = stepId): TaskStepView {
+    return {
+      stepId,
+      kind: "step",
+      label,
+      status,
+      dependsOn: [],
+      sourceEventId: `e-${stepId}`,
+      sourceEventSeq: 1,
+    };
+  }
+
+  function taskRun(overrides: Partial<TaskRunView> = {}): TaskRunView {
+    return {
+      taskRunId: "run-1",
+      sourceTurnIds: ["turn-1"],
+      throughSeq: 4,
+      goal: "重构第三章技术方案",
+      status: "active",
+      observedSteps: [
+        step("s1", "completed", "读取 03_architecture.md"),
+        step("s2", "active", "生成第 3.1 节 Diff"),
+      ],
+      waitingOn: [],
+      currentRouteRevision: 1,
+      candidateSteps: [step("s3", "candidate", "生成第 3.2 节 Diff")],
+      createdAt: 1,
+      updatedAt: 2,
+      ...overrides,
+    };
+  }
+
+  function seed(run: TaskRunView | null, messages: ChatMessage[] = []): string {
+    const session: AgSession = {
+      id: "s-dock",
+      title: "任务会话",
+      mode: "edit",
+      messages,
+      toolCalls: [],
+      createdAt: 1,
+      archived: false,
+      turnsLoaded: true,
+      ...(run ? { taskRuns: [run] } : {}),
+    };
+    act(() => agStore.hydrateSessions([session], session.id));
+    return session.id;
+  }
+
+  it("折叠显示状态、目标与进度，展开后区分已发生与待执行", () => {
+    seed(taskRun(), [{ id: "m1", role: "user", content: "重构第三章", turnId: "turn-1" }]);
+    act(() => agStore.setActiveTurn("s-dock", "turn-2"));
+    const { container } = render(<TaskRunDock />);
+
+    const badge = container.querySelector(".taskdock-badge");
+    expect(badge?.textContent).toBe("执行中");
+    expect(badge?.className).toContain("is-run");
+    expect(screen.getByText("重构第三章技术方案")).toBeTruthy();
+    expect(screen.getByTitle("展开任务编排").getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector("[role='progressbar']")?.getAttribute("aria-valuenow")).toBe("33");
+
+    fireEvent.click(screen.getByTitle("展开任务编排"));
+    expect(screen.getByText("已发生 · 2")).toBeTruthy();
+    expect(screen.getByText("待执行 · 1")).toBeTruthy();
+    expect(screen.getByText("生成第 3.1 节 Diff")).toBeTruthy();
+    expect(screen.getByText("生成第 3.2 节 Diff")).toBeTruthy();
+    expect(container.querySelector(".taskdock-step-active .taskdock-step-icon")?.textContent).toBe("●");
+    expect(container.querySelector(".taskdock-step-completed .taskdock-step-icon")?.textContent).toBe("✓");
+  });
+
+  it("自动继续轮次来自 TaskRun 的回合身份，不伪造轮次", () => {
+    seed(taskRun({ sourceTurnIds: ["turn-1", "turn-2"] }), [
+      { id: "m1", role: "user", content: "继续", turnId: "turn-2" },
+    ]);
+    act(() => agStore.setActiveTurn("s-dock", "turn-2"));
+    render(<TaskRunDock />);
+    expect(screen.getByText("自动继续中 · 第 2 轮")).toBeTruthy();
+  });
+
+  it("优先展示仍需关注的任务，不让更新的终态任务遮住旧活动任务", () => {
+    const completed = taskRun({ taskRunId: "run-done", status: "completed", updatedAt: 9 });
+    const active = taskRun({ taskRunId: "run-active", updatedAt: 5 });
+    const session: AgSession = {
+      id: "s-dock",
+      title: "任务会话",
+      mode: "edit",
+      messages: [{ id: "m1", role: "user", content: "重构", turnId: "turn-1" }],
+      toolCalls: [],
+      createdAt: 1,
+      archived: false,
+      turnsLoaded: true,
+      taskRuns: [completed, active],
+    };
+    act(() => agStore.hydrateSessions([session], session.id));
+    render(<TaskRunDock />);
+    expect(screen.getByText("执行中")).toBeTruthy();
+    expect(screen.queryByText("已结束 · 已完成")).toBeNull();
+  });
+
+  it("终态任务只在最近消息仍属于它时展示，避免新对话挂着旧任务", () => {
+    seed(taskRun({ status: "completed" }), [
+      { id: "m1", role: "user", content: "旧任务", turnId: "turn-1" },
+    ]);
+    const first = render(<TaskRunDock />);
+    expect(screen.getByText("已结束 · 已完成")).toBeTruthy();
+    expect(first.container.querySelector(".taskdock-badge")?.className).toContain("is-done");
+    first.unmount();
+
+    seed(taskRun({ status: "completed" }), [
+      { id: "m2", role: "user", content: "新任务", turnId: "turn-9" },
+    ]);
+    const second = render(<TaskRunDock />);
+    expect(second.container.querySelector(".taskdock")).toBeNull();
+  });
+
+  it("等待裁决优先于运行态；无裁决时展开显示 waitingOn", () => {
+    seed(taskRun({ status: "waiting", waitingOn: ["等待用户确认移动范围"] }), [
+      { id: "m1", role: "user", content: "归档", turnId: "turn-1" },
+    ]);
+    const { container } = render(<TaskRunDock />);
+    expect(container.querySelector(".taskdock-badge")?.textContent).toBe("等待你的输入");
+    fireEvent.click(screen.getByTitle("展开任务编排"));
+    expect(screen.getByText("等待：等待用户确认移动范围")).toBeTruthy();
+
+    act(() => agStore.setPendingDecision({ requestId: "r1", turnId: "turn-1", kind: "permission" }));
+    expect(container.querySelector(".taskdock-badge")?.textContent).toBe("等待裁决");
+    expect(container.querySelector(".taskdock-badge")?.className).toContain("is-need");
+  });
+
+  it("待裁决 chip 只统计当前 TaskRun 的 pending 修改卡，并可跳到卡片", () => {
+    seed(taskRun(), [{ id: "m1", role: "user", content: "重构", turnId: "turn-1" }]);
+    act(() => {
+      deStore.addDiff(diff({ diffId: "d1", sessionId: "s-dock", taskRunId: "run-1", state: "pending" }));
+      deStore.addDiff(diff({ diffId: "d2", sessionId: "s-dock", taskRunId: "run-1", state: "pending" }));
+      deStore.addDiff(diff({ diffId: "d3", sessionId: "s-dock", taskRunId: "run-1", state: "accepted" }));
+      deStore.addDiff(diff({ diffId: "d4", sessionId: "s-dock", taskRunId: "other-run", state: "pending" }));
+    });
+    const { container } = render(
+      <div className="chatpanel">
+        <TaskRunDock />
+        <div className="chatpanel-scroll"><div className="diffcard diffcard-pending" /></div>
+      </div>,
+    );
+    expect(screen.getByText("待裁决 2")).toBeTruthy();
+
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true });
+    try {
+      fireEvent.click(screen.getByText("待裁决 2"));
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
+    }
+    expect(container.querySelector(".taskdock-chip")).toBeTruthy();
+  });
+
+  it("出现新提案时补刷 TaskRun 投影，不只等回合终态", async () => {
+    seed(taskRun(), [{ id: "m1", role: "user", content: "重构", turnId: "turn-1" }]);
+    render(<TaskRunDock />);
+    await waitFor(() => expect(agServiceMock.refreshSessionTaskRuns).toHaveBeenCalledWith("s-dock"));
+    act(() => {
+      deStore.addDiff(diff({ diffId: "d5", sessionId: "s-dock", taskRunId: "run-1", state: "pending" }));
+    });
+    await waitFor(() => expect(agServiceMock.refreshSessionTaskRuns).toHaveBeenCalledTimes(2));
+  });
+
+  it("有任务坞时不再重复渲染底部当前动作条；无任务时保留", () => {
+    seed(taskRun(), [{ id: "m1", role: "user", content: "重构", turnId: "turn-1" }]);
+    act(() => agStore.setCurrentAction({ sessionId: "s-dock", turnId: "turn-1", action: "reading", label: "notes/a.md" }));
+    const withRun = render(<MessageList />);
+    expect(withRun.container.querySelector(".turn-statusbar")).toBeNull();
+    withRun.unmount();
+
+    seed(null, [{ id: "m2", role: "user", content: "简单问答", turnId: "turn-5" }]);
+    act(() => agStore.setCurrentAction({ sessionId: "s-dock", turnId: "turn-5", action: "reading", label: "notes/b.md" }));
+    const withoutRun = render(<MessageList />);
+    expect(withoutRun.container.querySelector(".turn-statusbar")).not.toBeNull();
+    expect(screen.getByText("正在读取 notes/b.md")).toBeTruthy();
+  });
+});
+
+describe("Plan B UI 降噪与状态同步", () => {
+  afterEach(() => {
+    cleanup();
+    agStore.reset();
+    deStore.reset();
+  });
+
+  it("Composer 在当前会话存在 pendingDecision 时同步 placeholder 并禁用发送", () => {
+    const sessionId = agStore.newSession();
+    const { container } = render(<Composer />);
+    const textbox = container.querySelector(".composer-prosemirror") as HTMLElement | null;
+    expect(textbox?.getAttribute("data-placeholder")).toContain("描述你想要的修改");
+
+    act(() => {
+      agStore.setPendingDecision({
+        sessionId,
+        turnId: "turn-decision",
+        requestId: "req-1",
+        kind: "tool_authorization",
+        payload: { prompt: "请确认" },
+      });
+    });
+
+    expect(textbox?.getAttribute("data-placeholder")).toContain("存在待决策项");
+    const sendBtn = container.querySelector(".composer-send") as HTMLButtonElement;
+    expect(sendBtn.disabled).toBe(true);
+  });
+
+  it("ToolCallCard 支持不定长进度条与可展开执行回执", () => {
+    const { container, rerender } = render(
+      <ToolCallCard
+        tool={{
+          id: "tc-exec",
+          turnId: "t1",
+          name: "read_doc",
+          state: "executing",
+        }}
+      />,
+    );
+    expect(container.querySelector(".toolcard-bar-indeterminate")).not.toBeNull();
+
+    rerender(
+      <ToolCallCard
+        tool={{
+          id: "tc-done",
+          turnId: "t1",
+          name: "read_doc",
+          state: "done",
+          executionReceipt: {
+            version: "tool-call-receipt-v1",
+            workspaceId: "ws",
+            sessionId: "s1",
+            turnId: "t1",
+            toolCallId: "tc-done",
+            toolName: "read_doc",
+            capabilityId: "cap.doc.read",
+            grantId: "g1",
+            attempt: 1,
+            executionStatus: "succeeded",
+            completionStatus: "completed",
+            effectStatus: "not_applicable",
+            references: [],
+            failure: null,
+            evidenceIds: [],
+            nextAction: "none",
+          },
+        }}
+      />,
+    );
+    expect(screen.queryByRole("region", { name: "工具执行回执" })).toBeNull();
+    fireEvent.click(screen.getByText("回执"));
+    const receipt = screen.getByRole("region", { name: "工具执行回执" });
+    expect(receipt.textContent).toContain("cap.doc.read");
+    expect(receipt.textContent).toContain("succeeded");
+  });
+
+  it("MessageFlow 折叠连续 2 项及以上工具调用，点击后展开", () => {
+    const tools: ToolCallView[] = [
+      { id: "t1", turnId: "turn-1", name: "read_doc", state: "done" },
+      { id: "t2", turnId: "turn-1", name: "search_ws", state: "done" },
+    ];
+    const message: ChatMessage = {
+      id: "m-ai",
+      role: "assistant",
+      content: "完成检索",
+      turnId: "turn-1",
+      segments: [
+        { kind: "tool", toolCallId: "t1" },
+        { kind: "tool", toolCallId: "t2" },
+        { kind: "text", text: "完成检索" },
+      ],
+    };
+    render(<MessageFlow message={message} toolCalls={tools} diffs={[]} />);
+    expect(screen.queryByText("search_ws")).toBeNull();
+    // 折叠行只用整行点击表达可展开，不再显示「展开 / 收起」提示。
+    expect(screen.queryByText("展开")).toBeNull();
+    expect(screen.queryByText("收起")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /工具调用 ×2/ }));
+    expect(screen.getByRole("button", { name: /工具调用 ×2/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("read_doc")).toBeTruthy();
+    expect(screen.getByText("search_ws")).toBeTruthy();
+  });
+
+  it("MessageList 对 internalContinuation 渲染分隔线，不渲染运行详情", () => {
+    const sessionId = agStore.newSession();
+    agStore.pushMessage(sessionId, {
+      id: "m-user",
+      role: "user",
+      content: "改写段落",
+      turnId: "turn-1",
+      turnStatus: "draft",
+      turnFailure: {
+        code: "E_TIMEOUT",
+        message: "请求超时",
+        retriable: true,
+        diagnostic: { version: 1, observedAt: "frontend_invoke", category: "unknown", rootCauseStatus: "unknown" },
+      },
+    });
+    agStore.pushMessage(sessionId, {
+      id: "m-cont",
+      role: "assistant",
+      content: "继续执行后续修改。",
+      turnId: "turn-2",
+      internalContinuation: true,
+    });
+
+    render(<MessageList />);
+    expect(screen.getByRole("separator", { name: "自动继续" })).toBeTruthy();
+    expect(screen.getByText("重新生成")).toBeTruthy();
+    expect(screen.queryByText(/诊断阶段：frontend_invoke/)).toBeNull();
+    expect(screen.queryByText("运行详情")).toBeNull();
+    expect(screen.queryByText("核对执行效果")).toBeNull();
   });
 });

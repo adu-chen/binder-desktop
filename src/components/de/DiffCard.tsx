@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EXPIRED_REASON_TEXT, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
 import { acceptDiff, rejectDiff, generateSampleDiff } from "../../services/deService";
 import { revealBlock } from "../../services/edLocate";
@@ -22,6 +22,47 @@ const STATE_BADGE: Record<DiffView["state"], string> = {
 };
 
 const PREVIEW_LIMIT = 140;
+const HTML_LIKE_RE = /<(?:!DOCTYPE\b|\/?(?:html|head|body|style|script|meta|title|link|p|div|span|h[1-6]|ul|ol|li|table|thead|tbody|tr|th|td|blockquote|pre|code|br|hr|section|article|header|footer|strong|em|b|i|u|a|img)\b)(?:\s[^>]*)?>/i;
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (raw, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : raw;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (raw, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : raw;
+    });
+}
+
+/**
+ * 将包含 HTML 结构标签的 diff 快照转换为纯文本内容，避免在审阅卡中展示
+ * `<!DOCTYPE html>`、`<style>`、`data-docx-*` 等结构代码。
+ */
+export function readableDiffContent(text: string): string {
+  if (!text || !HTML_LIKE_RE.test(text)) return text;
+  const stripped = text
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, "")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|h[1-6]|li|tr|blockquote|pre|section|article|header|footer)>/gi, "\n")
+    .replace(/<\/(?:td|th)>/gi, " | ")
+    .replace(/<[^>]+>/g, "");
+  return decodeHtmlEntities(stripped)
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function previewText(text: string): string {
   const compact = text.replace(/\s+/g, " ").trim();
   if (!compact) return "（空）";
@@ -30,17 +71,6 @@ function previewText(text: string): string {
 
 function statusText(diff: DiffView, locateFailed: boolean): { text: string; tone: "ok" | "warn" | "err" | "muted" } | null {
   if (locateFailed) return { text: "目标块已不可定位，建议重新生成", tone: "warn" };
-  if (diff.state === "pending" && diff.draftPreviewState === "queued") {
-    return { text: "待确认建议已生成，正在等待编辑器预览；尚未写入文件", tone: "muted" };
-  }
-  if (diff.state === "pending" && diff.readonly) {
-    return { text: "历史回合的待裁决建议，仅可回看，不可裁决", tone: "muted" };
-  }
-  if (diff.state === "pending" && diff.draftPreviewState === "applied") {
-    return { text: "编辑器预览已显示；接受将确认，保存后才写入文件", tone: "warn" };
-  }
-  if (diff.state === "validating") return { text: "校验原文匹配中…", tone: "muted" };
-  if (diff.state === "applying") return { text: "写入中…", tone: "warn" };
   if (diff.effectStatus === "discarded_on_abnormal_exit") {
     return { text: "已接受，但未保存内容已丢弃", tone: "warn" };
   }
@@ -57,7 +87,6 @@ function statusText(diff: DiffView, locateFailed: boolean): { text: string; tone
     return { text: diff.draftSaved ? "已保存" : "已接受 · 待保存", tone: "ok" };
   }
   if (diff.state === "accepted") return { text: `已写入 · 时间轴 #${diff.timelineSeq ?? "-"}`, tone: "ok" };
-  if (diff.state === "rejected") return { text: "已拒绝，文件未改动", tone: "muted" };
   if (diff.state === "conflict") {
     return diff.errorCode
       ? { text: `目标块已在提案后变化（${diff.errorCode}），已停止回滚`, tone: "warn" }
@@ -258,9 +287,15 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   const readonly = Boolean(diff.readonly || batchUnavailable);
   const [expanded, setExpanded] = useState(false);
   const [locateFailed, setLocateFailed] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
   // DiffCard 右键（CTX-MENU-01）：仅 pending 且可裁决态提供接受/拒绝快捷入口。
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
-  const longPreview = before.length > PREVIEW_LIMIT || after.length > PREVIEW_LIMIT || /\n/.test(before + after);
+  const readableBefore = readableDiffContent(before);
+  const readableAfter = readableDiffContent(after);
+  const longPreview = readableBefore.length > PREVIEW_LIMIT
+    || readableAfter.length > PREVIEW_LIMIT
+    || /\n/.test(readableBefore + readableAfter);
   const hasStyleOps = Boolean(diff.styleOps && diff.styleOps.length > 0);
   const hasBlockOps = Boolean(diff.blockOpsPayload);
   const hasTableOps = Boolean(diff.tableOps && diff.tableOps.length > 0);
@@ -277,10 +312,18 @@ export function DiffCard({ diff }: { diff: DiffView }) {
     }];
   }) ?? [];
   const canExpand = longPreview || hasStyleOps || hasBlockOps || hasTableOps || hasImageOps;
-  const location = diff.locationLabel ?? (diff.blockId ? "目标块" : "整篇");
-  const locationText = diff.relPath ? `${diff.relPath} · ${location}` : location;
-  const beforeView = previewText(before);
-  const afterView = previewText(after);
+  const rawLocation = diff.locationLabel?.trim() ?? "";
+  const meaningfulLocation = rawLocation && rawLocation !== "历史修改建议" && rawLocation !== "未知位置"
+    ? rawLocation
+    : "";
+  const hasLocation = Boolean(diff.blockId || meaningfulLocation);
+  const location = meaningfulLocation || (diff.blockId ? "目标块" : "");
+  const titleHasRelPath = Boolean(diff.relPath && title.includes(diff.relPath));
+  const locationText = diff.relPath && !titleHasRelPath
+    ? `${diff.relPath} · ${location}`
+    : location;
+  const beforeView = previewText(readableBefore);
+  const afterView = previewText(readableAfter);
   const detail = batchCohort.status === "waiting"
     ? { text: "正在等待同批修改卡收齐；当前不可裁决", tone: "muted" as const }
     : batchCohort.status === "invalid"
@@ -301,6 +344,18 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   useEffect(() => {
     setLocateFailed(false);
   }, [diff.diffId, diff.blockId, state]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onDocMouseDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (detailRef.current?.contains(target) || previewRef.current?.contains(target)) return;
+      setExpanded(false);
+    };
+    document.addEventListener("mousedown", onDocMouseDown);
+    return () => document.removeEventListener("mousedown", onDocMouseDown);
+  }, [expanded]);
 
   const onLocate = () => {
     setLocateFailed(revealBlock(diff.blockId) === "anchor_lost");
@@ -334,81 +389,100 @@ export function DiffCard({ diff }: { diff: DiffView }) {
         )}
         <span className="diffcard-badge">{STATE_BADGE[state]}</span>
       </div>
-      <div className="diffcard-row diffcard-row-location">
-        <span className="diffcard-location" title={locationText}>{locationText}</span>
-        {diff.blockId && (
-          <button type="button" className="ghost diffcard-locate" onClick={onLocate}>
-            定位
-          </button>
-        )}
-      </div>
-
-      <div className="diffcard-row diffcard-row-before">
-        <span className="diffcard-mark">-</span>
-        <span className="diffcard-line diffcard-before" title={before || "（空）"}>{beforeView}</span>
-      </div>
-      <div className="diffcard-row diffcard-row-after">
-        <span className="diffcard-mark">+</span>
-        <span className="diffcard-line diffcard-after" title={after || "（空）"}>{afterView}</span>
-      </div>
-
-      <div className="diffcard-row diffcard-row-actions">
-        <div className="diffcard-actions">
-          {state === "pending" && !readonly && (
-            <>
-              <button
-                className="diffcard-accept"
-                disabled={previewQueued}
-                title={previewQueued ? "等待编辑器完成预览后才能接受" : undefined}
-                onClick={() => void acceptDiff(diffId)}
-              >
-                {previewQueued ? "预览准备中…" : "接受 ⏎"}
-              </button>
-              <button className="ghost" onClick={() => void rejectDiff(diffId)}>拒绝 ⌫</button>
-            </>
-          )}
-          {state === "conflict" && !readonly && (
-            <>
-              <button className="diffcard-accept" disabled>接受 ⏎</button>
-              <button className="ghost" onClick={() => void rejectDiff(diffId)}>拒绝 ⌫</button>
-            </>
-          )}
-          {state === "expired" && !readonly && (
-            <>
-              <button onClick={() => void generateSampleDiff()}>重新生成</button>
-              <button className="ghost" onClick={() => void rejectDiff(diffId)}>关闭</button>
-            </>
-          )}
-          {state === "error" && !readonly && (
-            <>
-              {canRetryError
-                ? <button onClick={() => void acceptDiff(diffId)}>重试 ↻</button>
-                : <span className="diffcard-status diffcard-status-error">需重新生成修改建议</span>}
-              <button className="ghost" onClick={() => void rejectDiff(diffId)}>
-                {canRetryError ? "拒绝" : "关闭"}
-              </button>
-            </>
-          )}
-          {busy && <button disabled>处理中…</button>}
-          {canExpand && (
-            <button type="button" className="ghost diffcard-expand" onClick={() => setExpanded((v) => !v)}>
-              {expanded ? "收起" : "展开"}
+      {hasLocation && (
+        <div className="diffcard-row diffcard-row-location">
+          <span className="diffcard-location" title={locationText}>{locationText}</span>
+          {diff.blockId && (
+            <button type="button" className="ghost diffcard-locate" onClick={onLocate}>
+              定位
             </button>
           )}
         </div>
-        {state === "applying" && <span className="diffcard-progress"><span /></span>}
-        {inlineStatus && <span className={`diffcard-status diffcard-status-${detail?.tone ?? "muted"}`}>{inlineStatus}</span>}
+      )}
+
+      <div
+        ref={previewRef}
+        className={canExpand ? "diffcard-preview-toggle" : undefined}
+        role={canExpand ? "button" : undefined}
+        tabIndex={canExpand ? 0 : undefined}
+        aria-expanded={canExpand ? expanded : undefined}
+        aria-label={canExpand ? (expanded ? "收起详情" : "展开详情") : undefined}
+        onClick={canExpand ? () => setExpanded((v) => !v) : undefined}
+        onKeyDown={canExpand ? (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setExpanded((v) => !v);
+          }
+        } : undefined}
+      >
+        <div className="diffcard-row diffcard-row-before">
+          <span className="diffcard-mark">-</span>
+          <span className="diffcard-line diffcard-before" title={readableBefore || "（空）"}>{beforeView}</span>
+        </div>
+        <div className="diffcard-row diffcard-row-after">
+          <span className="diffcard-mark">+</span>
+          <span className="diffcard-line diffcard-after" title={readableAfter || "（空）"}>{afterView}</span>
+        </div>
       </div>
 
+      {(
+        ((state === "pending" || state === "conflict" || state === "expired" || state === "error") && !readonly)
+        || busy
+        || Boolean(inlineStatus)
+      ) && (
+        <div className="diffcard-row diffcard-row-actions">
+          <div className="diffcard-actions">
+            {state === "pending" && !readonly && (
+              <>
+                <button
+                  className="diffcard-accept"
+                  disabled={previewQueued}
+                  title={previewQueued ? "等待编辑器完成预览后才能接受" : undefined}
+                  onClick={() => void acceptDiff(diffId)}
+                >
+                  {previewQueued ? "预览准备中…" : "接受 ⏎"}
+                </button>
+                <button className="ghost" onClick={() => void rejectDiff(diffId)}>拒绝 ⌫</button>
+              </>
+            )}
+            {state === "conflict" && !readonly && (
+              <>
+                <button className="diffcard-accept" disabled>接受 ⏎</button>
+                <button className="ghost" onClick={() => void rejectDiff(diffId)}>拒绝 ⌫</button>
+              </>
+            )}
+            {state === "expired" && !readonly && (
+              <>
+                <button onClick={() => void generateSampleDiff()}>重新生成</button>
+                <button className="ghost" onClick={() => void rejectDiff(diffId)}>关闭</button>
+              </>
+            )}
+            {state === "error" && !readonly && (
+              <>
+                {canRetryError
+                  ? <button onClick={() => void acceptDiff(diffId)}>重试 ↻</button>
+                  : <span className="diffcard-status diffcard-status-error">需重新生成修改建议</span>}
+                <button className="ghost" onClick={() => void rejectDiff(diffId)}>
+                  {canRetryError ? "拒绝" : "关闭"}
+                </button>
+              </>
+            )}
+            {busy && <button disabled>处理中…</button>}
+          </div>
+          {state === "applying" && <span className="diffcard-progress"><span /></span>}
+          {inlineStatus && <span className={`diffcard-status diffcard-status-${detail?.tone ?? "muted"}`}>{inlineStatus}</span>}
+        </div>
+      )}
+
       {expanded && (
-        <div className="diffcard-detail">
+        <div ref={detailRef} className="diffcard-detail">
           <div className="diffcard-detail-line diffcard-detail-before">
             <span className="diffcard-mark">-</span>
-            <pre>{before || "（空）"}</pre>
+            <pre>{readableBefore || "（空）"}</pre>
           </div>
           <div className="diffcard-detail-line diffcard-detail-after">
             <span className="diffcard-mark">+</span>
-            <pre>{after || "（空）"}</pre>
+            <pre>{readableAfter || "（空）"}</pre>
           </div>
           {/* 样式变更摘要（PI-ED-11 · 裁定 D-3 方案A：回合样式修改经本卡裁决呈现） */}
           {hasStyleOps && (

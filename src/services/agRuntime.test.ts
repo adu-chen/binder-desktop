@@ -115,8 +115,6 @@ import {
   resolveDecision,
   requestAssist,
   resolveDecisionAndContinue,
-  resumeSavedResourceGroups,
-  refreshSettledResourceGroup,
   startTurn,
   buildAgentContextFacts,
   validateToolCallReceipt,
@@ -3255,12 +3253,11 @@ describe("auto-continue（AG-1.0-TASKRUN-REWORK-CONTINUE-01）", () => {
   });
 
   // covers: BR-SYS-STATE-008, BR-AG-STATE-001, BR-WS-PERSIST-003
-  it("defers a resource group until save and keeps rejection in the original interaction", async () => {
+  it("resumes resource operation turn immediately without waiting for diff accept or disk save", async () => {
     for (const scenario of ["saved","rejected","single-saved","single-rejected"]) {
       agStore.reset(); deStore.reset(); edStore.reset(); tabsStore.reset();
       const turns:Array<Record<string,unknown>>=[];
       const requestId=`save-barrier-${scenario}`;
-      let saved=false;
       mockTurnInvoke(arg=>{
         turns.push(arg as Record<string,unknown>);
         if (turns.length===1) (arg as {onEvent:{onmessage:(event:TestTurnEvent)=>void}}).onEvent.onmessage({type:"decision_request_proposed",request_id:requestId,kind:"permission",payload:{workspaceOperationPlanId:"save-plan"}});
@@ -3276,41 +3273,25 @@ describe("auto-continue（AG-1.0-TASKRUN-REWORK-CONTINUE-01）", () => {
         if (command!=="dispatch") return original(command,arg);
         const request=(arg as {request:{command:string}}).request;
         let result:unknown;
-        if (request.command==="ag.resolve_decision") result={task_run_id:"save-run",status:"waiting",workspace_operation_receipt:{operation_id:"save-op",plan_id:"save-plan",final_status:saved?"completed":"awaiting_content",item_receipts:[{item_id:"create",seq:0,status:"completed"}],compensation_receipts:[],entry_id:"save-entry"},...(saved?{}:{create_document_bundle:{plan_id:"save-plan",target:{rel_path:"new.txt"},status:"resource_created"}})};
+        if (request.command==="ag.resolve_decision") result={task_run_id:"save-run",status:"waiting",workspace_operation_receipt:{operation_id:"save-op",plan_id:"save-plan",final_status:"completed",item_receipts:[{item_id:"create",seq:0,status:"completed"}],compensation_receipts:[],entry_id:"save-entry"},create_document_bundle:{plan_id:"save-plan",target:{rel_path:"new.txt"},status:"resource_created"}};
         else if(request.command==="ws.read_doc") result={content:"",baseline:"empty-disk"};
         else if(request.command==="ws.project_create_document_bundle") result={diff_id:"save-diff",task_run_id:"save-run",source_turn_id:turns[0].turnId,projection:{diff_id:"save-diff",rel_path:"new.txt",patch_kind:"replace_document",before_text:"",after_text:"NEW CONTENT",draft_mode:"current_editor",base_session_version:1,base_content_hash:"empty"}};
-        else if(request.command==="ag.list_turn_events") result=[{eventId:"saved-core-summary",turnId:turns[0].turnId,seq:100,occurredAt:1,payloadVersion:1,type:"chunk",text:"已拒绝初始内容，同组后续操作不会执行。"},{eventId:"saved-core-done",turnId:turns[0].turnId,seq:101,occurredAt:2,payloadVersion:1,type:"done",stopReason:"cancelled"}];
         else return dispatchOk(arg);
         return {correlation_id:"save-test",result};
       });
       const other=agStore.newSession();
       await resolveDecisionAndContinue(requestId,"confirm");
-      expect(turns).toHaveLength(1);
+      await vi.waitFor(()=>expect(turns).toHaveLength(2));
+      expect(turns[1]).toMatchObject({sessionId:owner,turnId:turns[0].turnId,decisionResume:true});
+      expect(turns[1]).toMatchObject({provider:turns[0].provider,model:turns[0].model,prompt});
       expect(deStore.getSnapshot().diffs[0].sessionId).toBe(owner);
       expect(deStore.getSnapshot().diffs[0].anchorMessageId).toBe(anchor);
       expect(agStore.getSnapshot().sessions.find(session=>session.id===owner)?.messages.find(message=>message.id===anchor)?.segments)
         .toContainEqual({kind:"diff",diffId:"save-diff"});
-      expect(agStore.getSnapshot().sessions.find(session=>session.id===owner)?.messages.slice(-1)[0]?.content).toContain("等待你保存");
+      expect(agStore.getSnapshot().sessions.find(session=>session.id===owner)?.messages.find(message=>message.id===anchor)?.awaitingResourceSave).toBeUndefined();
       deStore.markDraftApplied("save-diff");
       await acknowledgePreview("save-diff");
-      expect(turns).toHaveLength(1);
-      if (scenario.endsWith("saved")) {
-        await resumeSavedResourceGroups("other.txt");
-        expect(turns).toHaveLength(1);
-        saved=true;
-        await resumeSavedResourceGroups("new.txt");
-        await vi.waitFor(()=>expect(turns).toHaveLength(2));
-        expect(turns[1]).toMatchObject({sessionId:owner,turnId:turns[0].turnId,decisionResume:true});
-        expect(turns[1]).toMatchObject({provider:turns[0].provider,model:turns[0].model,prompt});
-        await resumeSavedResourceGroups("new.txt");
-        expect(turns).toHaveLength(2);
-      } else {
-        await refreshSettledResourceGroup("save-diff");
-        await vi.waitFor(()=>expect(agStore.getSnapshot().sessions.find(session=>session.id===owner)?.messages.slice(-1)[0]?.content).toContain("已拒绝初始内容"));
-        expect(turns).toHaveLength(1);
-        expect(agStore.getSnapshot().currentAction).toBeNull();
-        expect(agStore.getSnapshot().sessions.find(session=>session.id===owner)?.messages.find(message=>message.id===anchor)?.awaitingResourceSave).toBeUndefined();
-      }
+      expect(turns).toHaveLength(2);
       expect(agStore.getSnapshot().sessions.find(session=>session.id===other)?.messages).toHaveLength(0);
       expect(agStore.getSnapshot().sessions.find(session=>session.id===owner)?.messages.filter(message=>message.role==="user").map(message=>message.content)).toEqual([prompt]);
     }

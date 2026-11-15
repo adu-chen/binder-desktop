@@ -1,6 +1,7 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useAgStore } from "../../store/agStore";
 import { MessageList } from "./MessageList";
+import { TaskRunDock } from "./TaskRunDock";
 import { Composer } from "./Composer";
 import { DecisionBar } from "./DecisionBar";
 import { DiffAllActionsBar } from "../de/DiffAllActionsBar";
@@ -228,6 +229,8 @@ export function AgentPanel() {
         </div>
       ) : (
         <>
+          {/* B 原型：任务编排坞常驻在标签栏下方，绑定当前会话最新 TaskRun（无任务时自隐藏）。 */}
+          <TaskRunDock />
           <div className="chatpanel-scroll">
             <MessageList />
           </div>

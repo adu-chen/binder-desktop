@@ -3292,9 +3292,9 @@ fn execute_operation_plan_with_db(
     let mut item_receipts = progress.item_receipts.clone();
     let mut completed: Vec<(&WorkspaceOperationItem, Option<String>)> = Vec::new();
     let mut failure: Option<IpcError> = None;
-    // Creating the empty resource does not complete a request with initial content.
-    // Single creates use the same saved-content barrier as composite operations.
-    let content_barrier = !resuming_content && plan.initial_content_ref.is_some();
+    // 资源创建与初始 Diff 提案已与工作区接受/保存生命周期解耦：
+    // Agent 侧仅负责创建空文件并生成 initial_diff 供人类独立裁决与保存，不再以保存作为阻塞屏障。
+    let content_barrier = false;
     for item in &plan.operation_items {
         if resuming_content
             && item_receipts.iter().any(|receipt| {

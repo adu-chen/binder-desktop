@@ -100,6 +100,10 @@ import { projectionToDocJSON } from "../../services/edProjection";
 import { mark as markTiming } from "../../services/edTiming";
 import { annotateLayoutSections, layoutDiagnostic } from "../../services/edLayoutSections";
 import { ObjectFloatingToolbar } from "./ObjectFloatingToolbar";
+import { ObjectPropertiesPanel } from "./ObjectPropertiesPanel";
+import { findEnclosingObject } from "./extensions/ObjectSelection";
+import { contextActionsFor, objectKindOf } from "../../services/edObjectActions";
+import { deleteObject, duplicateObject, moveObject } from "../../services/edObjectCommands";
 import "../../services/edBench";
 import { captureEditorBaseline, clearEditorBaseline, reportBlockChanges } from "../../services/edBlockChanges";
 import { buildBlockChangeSet, editorDocToBlocks, type WireBlockChange } from "../../services/edBlockModel";
@@ -884,7 +888,8 @@ export function Editor() {
   const sourceViewTextRef = useRef<string>("");
   const [sourceError, setSourceError] = useState<string | null>(null);
   // 编辑器右键菜单（CTX-MENU-01）：选区态决定菜单项集（有选区→剪切/复制/局部修改；无选区→粘贴/辅助续写）。
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; hasSelection: boolean } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; hasSelection: boolean; objectPos?: number } | null>(null);
+  const [propsPanel, setPropsPanel] = useState<number | null>(null);
   const editorInstanceRef = useRef<TiptapEditor | null>(null);
   const imageIngressRef = useRef<(
     sources: ImageIngressSource[],
@@ -2569,7 +2574,10 @@ export function Editor() {
     if (!editor || sourceView) return;
     event.preventDefault();
     const { empty } = editor.state.selection;
-    setCtxMenu({ x: event.clientX, y: event.clientY, hasSelection: !empty });
+    // 右键落在对象内时，菜单里追加对象动作（#6c）。
+    const at = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+    const objectPos = at ? findEnclosingObject(editor.state.doc, at.pos)?.pos : undefined;
+    setCtxMenu({ x: event.clientX, y: event.clientY, hasSelection: !empty, objectPos });
   };
 
   // 剪切/复制经 ProseMirror 剪贴板处理路径（execCommand 触发 PM 的 copy/cut 事件，X-FORBID-005
@@ -2602,8 +2610,38 @@ export function Editor() {
   // 编辑器右键菜单项：有选区→剪切/复制/局部修改（TERM-AG-003）；无选区→粘贴/辅助续写（TERM-AG-004）。
   // AI 项复用 openInlineAssist/openAutocompleteAssist（门禁前置 + 静默语义，BR-AG-STATE-003），
   // 与 ⌘K/⌘J 快捷键行为一致。
+  const runObjectAction = (actionId: string, pos: number) => {
+    if (!editor) return;
+    const tr = editor.state.tr;
+    const ok =
+      actionId === "moveUp" ? moveObject(tr, pos, -1)
+        : actionId === "moveDown" ? moveObject(tr, pos, 1)
+          : actionId === "duplicate" ? duplicateObject(tr, pos)
+            : actionId === "delete" ? deleteObject(tr, pos)
+              : false;
+    if (ok) editor.view.dispatch(tr);
+  };
+
   const ctxMenuItems: ContextMenuDef[] | null = (() => {
     if (!ctxMenu || !editor) return null;
+    const objectPos = ctxMenu.objectPos;
+    const objectNode = objectPos === undefined ? null : editor.state.doc.nodeAt(objectPos);
+    const objectKind = objectNode ? objectKindOf(objectNode.type.name) : null;
+    if (objectKind && objectPos !== undefined) {
+      const objectItems: ContextMenuDef[] = contextActionsFor(objectKind, {
+        readOnly: objectKind === "coverPage" || objectKind === "tocBlock" || objectKind === "protectedDocxObject",
+      }).map((action) => ({
+        type: "item",
+        id: `object-${action.id}`,
+        label: action.label,
+        onSelect: () => {
+          if (action.id === "properties") setPropsPanel(objectPos);
+          else runObjectAction(action.id, objectPos);
+        },
+      }));
+      return [...objectItems, { type: "separator", id: "sep-object" },
+        { type: "item", id: "paste", label: "粘贴", onSelect: doPaste }];
+    }
     if (ctxMenu.hasSelection) {
       return [
         { type: "item", id: "cut", label: "剪切", onSelect: doCut },
@@ -2909,6 +2947,7 @@ export function Editor() {
         onSave={() => { void saveCurrent(); }}
       />
       <ObjectFloatingToolbar editor={editor} />
+      <ObjectPropertiesPanel editor={editor} pos={propsPanel} onClose={() => setPropsPanel(null)} />
       <InlineAssistPopover onGenerate={generateInline} onApply={applyInline} onDismiss={dismissAssist} />
       <AutocompleteOverlay
         onPick={pickAutocomplete}

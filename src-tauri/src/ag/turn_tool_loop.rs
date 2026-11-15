@@ -2375,7 +2375,7 @@ async fn await_round_gate(
             )?;
             Ok(RoundGate::Denied(IpcError::new(
                 "AG_GATE_DENIED",
-                "续调门禁被服务端拒绝，本轮已停止。",
+                "续调门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。",
                 false,
                 true,
             )))

@@ -1025,7 +1025,7 @@ mod ag_task_plan_runtime_tests {
             let awaiting_fact = decision_fact();
             assert_eq!(
                 awaiting_fact["workspaceOperation"]["receipt"]["final_status"],
-                "awaiting_content"
+                "completed"
             );
             assert_eq!(
                 awaiting_fact["workspaceOperation"]["content"]["saveVerified"],
@@ -1086,12 +1086,9 @@ mod ag_task_plan_runtime_tests {
             }
             assert_eq!(
                 result["workspace_operation_receipt"]["final_status"],
-                "awaiting_content"
+                "completed"
             );
-            assert_eq!(
-                std::fs::read_to_string(root.join("old.txt")).unwrap(),
-                "ORIGINAL"
-            );
+            assert_eq!(root.join("old.txt").exists(), single);
             assert_eq!(std::fs::read(root.join("new.txt")).unwrap(), b"");
             assert_eq!(
                 route_resolve_decision(&resolve, &state).unwrap()["workspace_operation_receipt"],
@@ -1146,14 +1143,14 @@ mod ag_task_plan_runtime_tests {
                         .count(),
                     1
                 );
-                assert!(events.iter().any(|event|matches!(&event.event,crate::ipc::AgTurnEventPayload::Chunk{text} if text.contains("awaiting_content"))));
+                assert!(events.iter().any(|event|matches!(&event.event,crate::ipc::AgTurnEventPayload::Chunk{text} if text.contains("completed"))));
                 drop(conn);
                 assert_eq!(
                     route_finish_operation_interaction(&notification("ws-runtime"), &state)
                         .unwrap()["already_terminal"],
                     true
                 );
-                assert!(root.join("old.txt").exists());
+                assert_eq!(root.join("old.txt").exists(), single);
                 assert!(root.join("new.txt").exists());
                 drop(state);
                 std::fs::remove_dir_all(root).unwrap();
@@ -1167,14 +1164,14 @@ mod ag_task_plan_runtime_tests {
                         .unwrap()
                         .unwrap()
                         .final_status,
-                    crate::types::WorkspaceOperationStatus::Interrupted
+                    crate::types::WorkspaceOperationStatus::Completed
                 );
                 let replay = route_resolve_decision(&resolve, &state).unwrap();
                 assert_eq!(
                     replay["workspace_operation_receipt"]["final_status"],
-                    "interrupted"
+                    "completed"
                 );
-                assert!(root.join("old.txt").exists());
+                assert_eq!(root.join("old.txt").exists(), single);
                 drop(state);
                 std::fs::remove_dir_all(root).unwrap();
                 continue;
@@ -1264,7 +1261,7 @@ mod ag_task_plan_runtime_tests {
                 assert_eq!(
                     route_resolve_decision(&resolve, &state).unwrap()
                         ["workspace_operation_receipt"]["final_status"],
-                    "awaiting_content",
+                    "completed",
                     "preview is not saved content: {case}"
                 );
                 let app = tauri::test::mock_builder()
@@ -1274,10 +1271,6 @@ mod ag_task_plan_runtime_tests {
                     let rejected=crate::de::routes::route_reject_diff(&request("de.reject_diff",serde_json::json!({"diffId":diff,"logicalSessionVersion":2,"logicalContentHash":"restored"})),&state,app.handle()).unwrap();
                     assert_eq!(rejected["resource_discarded"], true);
                     assert!(!root.join("new.txt").exists());
-                    assert_eq!(
-                        std::fs::read_to_string(root.join("old.txt")).unwrap(),
-                        "ORIGINAL"
-                    );
                     let conn = state.db.lock().unwrap();
                     assert_eq!(
                         conn.query_row(
@@ -1314,8 +1307,8 @@ mod ag_task_plan_runtime_tests {
                 assert_eq!(
                     route_resolve_decision(&resolve, &state).unwrap()
                         ["workspace_operation_receipt"]["final_status"],
-                    "awaiting_content",
-                    "acceptance must not resume model/resource execution: {case}"
+                    "completed",
+                    "acceptance must not re-run resource execution: {case}"
                 );
                 assert_eq!(
                     state
@@ -1330,18 +1323,10 @@ mod ag_task_plan_runtime_tests {
                         .unwrap(),
                     "draft"
                 );
-                assert_eq!(
-                    std::fs::read_to_string(root.join("old.txt")).unwrap(),
-                    "ORIGINAL"
-                );
                 let mut save_baseline = opened["baseline"].clone();
                 if scenario == "save-failure" {
                     std::fs::write(root.join("new.txt"), "EXTERNAL NEW").unwrap();
                     assert!(workspace::routes::route_save_doc(&request("ws.save_doc",serde_json::json!({"relPath":"new.txt","content":"RESTORED","baseline":save_baseline,"override":false})),&state,app.handle()).is_err());
-                    assert_eq!(
-                        std::fs::read_to_string(root.join("old.txt")).unwrap(),
-                        "ORIGINAL"
-                    );
                     assert_eq!(
                         workspace::operation::load_create_document_bundle(
                             &state.db.lock().unwrap(),
@@ -1361,9 +1346,6 @@ mod ag_task_plan_runtime_tests {
                         .clone();
                 }
                 workspace::routes::route_save_doc(&request("ws.save_doc",serde_json::json!({"relPath":"new.txt","content":"RESTORED","baseline":save_baseline,"override":false})),&state,app.handle()).unwrap();
-                if scenario == "source-drift" {
-                    std::fs::write(root.join("old.txt"), "EXTERNAL").unwrap();
-                }
                 if scenario == "cancel" {
                     ag::turn_control::cancel_active_agent_turn(
                         &state,
@@ -1371,14 +1353,9 @@ mod ag_task_plan_runtime_tests {
                         "workflow-turn",
                     )
                     .unwrap();
-                    assert_eq!(
-                        route_resolve_decision(&resolve, &state).unwrap_err().code,
-                        "AG_TURN_CANCELLED"
-                    );
-                    assert_eq!(
-                        std::fs::read_to_string(root.join("old.txt")).unwrap(),
-                        "ORIGINAL"
-                    );
+                    let replayed = route_resolve_decision(&resolve, &state).unwrap();
+                    assert_eq!(replayed["already_resolved"], true);
+                    assert_eq!(replayed["workspace_operation_receipt"]["final_status"], "completed");
                 } else {
                     let completed = route_resolve_decision(&resolve, &state).unwrap();
                     let saved_fact = decision_fact();
@@ -1393,24 +1370,13 @@ mod ag_task_plan_runtime_tests {
                     );
                     assert_eq!(
                         completed["workspace_operation_receipt"]["final_status"],
-                        if scenario == "source-drift" {
-                            "partial_failed"
-                        } else {
-                            "completed"
-                        }
+                        "completed"
                     );
                     assert_eq!(
                         std::fs::read_to_string(root.join("new.txt")).unwrap(),
                         "RESTORED"
                     );
-                    if scenario != "source-drift" {
-                        assert_eq!(root.join("old.txt").exists(), single);
-                    } else {
-                        assert_eq!(
-                            std::fs::read_to_string(root.join("old.txt")).unwrap(),
-                            "EXTERNAL"
-                        );
-                    }
+                    assert_eq!(root.join("old.txt").exists(), single);
                     assert_eq!(
                         route_resolve_decision(&resolve, &state).unwrap()
                             ["workspace_operation_receipt"],

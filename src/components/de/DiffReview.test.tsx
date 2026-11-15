@@ -83,7 +83,7 @@ describe("DiffCard 样式变更摘要（PI-ED-11 · D-3 方案A）", () => {
     renderCard({ styleOps: ["加粗 [2–4]", "颜色 #ff0000 [5–9]"] });
     expect(screen.getByText("样式 2 项")).toBeTruthy();
     expect(screen.queryByText("加粗 [2–4]")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "展开" }));
+    fireEvent.click(screen.getByRole("button", { name: /展开详情/ }));
     expect(screen.getByText("加粗 [2–4]")).toBeTruthy();
     expect(screen.getByText("颜色 #ff0000 [5–9]")).toBeTruthy();
     cleanup();
@@ -122,7 +122,7 @@ describe("DiffCard 结构化块摘要", () => {
       },
     });
     expect(screen.getByText("结构化操作 2 项")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "展开" }));
+    fireEvent.click(screen.getByRole("button", { name: /展开详情/ }));
     expect(screen.getByText("p-1 · paragraph")).toBeTruthy();
     expect(screen.getByText("p-2 · paragraph")).toBeTruthy();
     expect(screen.getByText("第一条")).toBeTruthy();
@@ -140,7 +140,7 @@ describe("DiffCard 表格结构摘要（BDOCX-TABLE-AGENT-EDIT-01）", () => {
       tableAfter: { tableId: "t1", ordinal: 0, rows: 3, columns: 3, headerRow: true, columnWidths: [], moveDirections: [], fingerprint: "g", cells: [], capabilities: [] },
     });
     expect(screen.getByText("表格操作 2 项")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "展开" }));
+    fireEvent.click(screen.getByRole("button", { name: /展开详情/ }));
     expect(screen.getByText("在第 3 行前插入一行")).toBeTruthy();
     expect(screen.getByText("2×3 → 3×3")).toBeTruthy();
   });
@@ -159,7 +159,7 @@ describe("DiffCard 表格结构摘要（BDOCX-TABLE-AGENT-EDIT-01）", () => {
         cells: [{ row: 0, column: 0, rowspan: 1, colspan: 1, text: "新值", backgroundColor: null, contentKind: "plain_text" }], capabilities: ["set_cell_text"],
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "展开" }));
+    fireEvent.click(screen.getByRole("button", { name: /展开详情/ }));
     expect(screen.getByText("R1C1：旧值 → 新值")).toBeTruthy();
   });
 
@@ -185,7 +185,7 @@ describe("DiffCard 表格结构摘要（BDOCX-TABLE-AGENT-EDIT-01）", () => {
         capabilities: ["set_cell_background"],
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "展开" }));
+    fireEvent.click(screen.getByRole("button", { name: /展开详情/ }));
     expect(screen.getByText("R1C1")).toBeTruthy();
     expect(screen.getByText("无底纹")).toBeTruthy();
     expect(screen.getByText("#FFE699")).toBeTruthy();
@@ -235,7 +235,7 @@ describe("DiffCard 图片结构摘要（BDOCX-IMAGE-AGENT-EDIT-01）", () => {
       }],
     });
     expect(screen.getByText("图片操作 1 项")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "展开" }));
+    fireEvent.click(screen.getByRole("button", { name: /展开详情/ }));
     expect(screen.getByText("图片实例：0 → 1")).toBeTruthy();
     expect(screen.getByText("插入图片 · images/cover.png")).toBeTruthy();
     expect(screen.getByText("位置：Block b1 之后")).toBeTruthy();
@@ -275,7 +275,7 @@ describe("DiffCard 图片结构摘要（BDOCX-IMAGE-AGENT-EDIT-01）", () => {
       imageBefore: [beforeImage],
       imageAfter: [],
     });
-    fireEvent.click(screen.getByRole("button", { name: "展开" }));
+    fireEvent.click(screen.getByRole("button", { name: /展开详情/ }));
     expect(screen.getByText("删除文档图片 · image_0_abcd")).toBeTruthy();
     expect(screen.getByText("原位置：Block b-img")).toBeTruthy();
     expect(screen.getByText("原项目来源：images/old.png")).toBeTruthy();
@@ -332,7 +332,7 @@ describe("DiffCard 图片结构摘要（BDOCX-IMAGE-AGENT-EDIT-01）", () => {
       ],
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "展开" }));
+    fireEvent.click(screen.getByRole("button", { name: /展开详情/ }));
     expect(screen.getByText("缩放图片 · image_resize")).toBeTruthy();
     expect(screen.getByText("宽度：160 → 240")).toBeTruthy();
     expect(screen.getByText("移动图片 · image_move")).toBeTruthy();
@@ -345,14 +345,28 @@ describe("DiffCard 图片结构摘要（BDOCX-IMAGE-AGENT-EDIT-01）", () => {
 
 describe("DiffCard 8 状态渲染（互斥）", () => {
   // covers: BR-DE-DATA-002
-  it("默认紧凑态按标题、位置、红删、绿增、操作五行渲染", () => {
-    const { container } = renderCard({ state: "pending" });
+  it("默认紧凑态按标题、位置、红删、绿增、操作五行渲染；无位置信息时不渲染位置行", () => {
+    const { container } = renderCard({ state: "pending", blockId: "b1", locationLabel: "Block 1" });
     expect(container.querySelector(".diffcard-row-title")).not.toBeNull();
     expect(container.querySelector(".diffcard-row-location")).not.toBeNull();
     expect(container.querySelector(".diffcard-row-before")).not.toBeNull();
     expect(container.querySelector(".diffcard-row-after")).not.toBeNull();
     expect(container.querySelector(".diffcard-row-actions")).not.toBeNull();
     expect(container.querySelector(".diffcard-detail")).toBeNull();
+
+    cleanup();
+    const { container: noLocation } = renderCard({ state: "pending", blockId: "", locationLabel: undefined });
+    expect(noLocation.querySelector(".diffcard-row-location")).toBeNull();
+
+    cleanup();
+    const { container: fallbackOnly } = renderCard({
+      state: "accepted",
+      blockId: "",
+      title: "11_项目介绍_文档清单与概述_v2.docx",
+      relPath: "11_项目介绍_文档清单与概述_v2.docx",
+      locationLabel: "历史修改建议",
+    });
+    expect(fallbackOnly.querySelector(".diffcard-row-location")).toBeNull();
   });
 
   it("pending：PENDING badge + 接受/拒绝", () => {
@@ -365,15 +379,15 @@ describe("DiffCard 8 状态渲染（互斥）", () => {
   it("pending 预览排队：明确尚未应用，接受按钮和右键裁决均不可用", () => {
     const { container } = renderCard({ state: "pending", draftPreviewState: "queued" });
 
-    expect(screen.getByText(/正在等待编辑器预览；尚未写入文件/)).toBeTruthy();
+    expect(screen.queryByText(/正在等待编辑器预览；尚未写入文件/)).toBeNull();
     expect((screen.getByRole("button", { name: "预览准备中…" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.contextMenu(container.querySelector(".diffcard") as HTMLElement, { clientX: 5, clientY: 6 });
     expect(screen.queryByRole("menuitem", { name: "接受" })).toBeNull();
   });
 
-  it("已应用和未应用失败预览分别说明接受/保存边界与未改动事实", () => {
+  it("pending 不重复展示裁决说明，未应用失败预览保留未改动事实", () => {
     const { rerender } = render(<DiffCard diff={card({ state: "pending", draftPreviewState: "applied" })} />);
-    expect(screen.getByText(/编辑器预览已显示；接受将确认，保存后才写入文件/)).toBeTruthy();
+    expect(screen.queryByText(/编辑器预览已显示；接受将确认，保存后才写入文件/)).toBeNull();
 
     rerender(<DiffCard diff={card({
       state: "error",
@@ -454,14 +468,24 @@ describe("DiffCard 8 状态渲染（互斥）", () => {
     expect(screen.getByText(/新文Y/)).toBeTruthy();
   });
 
-  it("长 before/after 默认短预览，可展开查看完整内容", () => {
+  it("长 before/after 默认短预览，点击红删绿增内容展开，再次点击或点击非展开区自动关闭", () => {
     const long = `第一行\n${"长文本".repeat(90)}`;
     const { container } = renderCard({ state: "pending", before: long, after: "新文" });
     const beforeLine = container.querySelector(".diffcard-before");
     expect(beforeLine?.textContent).not.toContain(long);
-    fireEvent.click(screen.getByRole("button", { name: "展开" }));
+    expect(screen.queryByRole("button", { name: "展开" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "展开详情" }));
     expect(container.querySelector(".diffcard-detail")?.textContent).toContain(long);
     expect(beforeLine?.textContent).not.toContain(long);
+
+    fireEvent.click(screen.getByRole("button", { name: "收起详情" }));
+    expect(container.querySelector(".diffcard-detail")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "展开详情" }));
+    expect(container.querySelector(".diffcard-detail")).not.toBeNull();
+    fireEvent.mouseDown(container.querySelector(".diffcard-title") as HTMLElement);
+    expect(container.querySelector(".diffcard-detail")).toBeNull();
   });
 
   it("有 blockId 时显示定位按钮并调用编辑器锚定位", () => {
@@ -523,7 +547,20 @@ describe("DiffCard 右键（CTX-MENU-01）", () => {
   });
 
   it("readonly pending 不弹菜单", () => {
-    const { container } = renderCard({ state: "pending", readonly: true });
+    const { container } = renderCard({
+      state: "pending",
+      readonly: true,
+      before: '<p data-docx-index="0" data-layout-section="section-0"></p>',
+      after: '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{color:#000}</style></head><body><h1>项目介绍</h1><p>正文&nbsp;内容</p></body></html>',
+    });
+    const beforeLine = container.querySelector(".diffcard-before")?.textContent ?? "";
+    const afterLine = container.querySelector(".diffcard-after")?.textContent ?? "";
+    expect(beforeLine).toBe("（空）");
+    expect(afterLine).toContain("项目介绍");
+    expect(afterLine).toContain("正文 内容");
+    expect(afterLine).not.toContain("<!DOCTYPE");
+    expect(afterLine).not.toContain("<style>");
+    expect(afterLine).not.toContain("data-docx-index");
     fireEvent.contextMenu(container.querySelector(".diffcard") as HTMLElement);
     expect(screen.queryByRole("menuitem", { name: "接受" })).toBeNull();
   });

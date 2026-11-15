@@ -1,0 +1,208 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  activeSession,
+  useAgStore,
+  type TaskRunView,
+  type TaskRunViewStatus,
+  type TaskStepView,
+} from "../../store/agStore";
+import { useDeStore } from "../../store/deStore";
+import { refreshSessionTaskRuns } from "../../services/agService";
+import { currentActionLabel, selectTaskRunForSession } from "./taskRunView";
+
+type DockTone = "run" | "need" | "fail" | "done" | "end";
+
+const STEP_ICON: Record<string, string> = {
+  completed: "✓",
+  active: "●",
+  waiting: "⏸",
+  candidate: "○",
+  failed: "✕",
+  cancelled: "—",
+};
+
+/**
+ * 单 Agent 任务编排坞（TERM-AG-015 · SM-AG-04 · B 原型方案）。
+ *
+ * 绑定当前会话的最新 TaskRun 只读投影：状态、目标、进度、observed/candidate 与待裁决入口。
+ * 默认折叠为一行状态 + 目标 + 步数；展开后才展示步骤明细。
+ * 不设自动继续开关与暂停/恢复：续跑是默认行为，停止仍由 Composer 的发送键承担。
+ * 终态 TaskRun 仅在最近一条用户消息仍属于该任务时展示，避免新对话继续挂着旧任务。
+ */
+export function TaskRunDock() {
+  const state = useAgStore();
+  const session = activeSession(state);
+  const { diffs } = useDeStore();
+  const sessionId = session.id;
+  const run = selectTaskRunForSession(session);
+  const decision = state.pendingDecision
+    && (!state.pendingDecision.sessionId || state.pendingDecision.sessionId === sessionId)
+    ? state.pendingDecision
+    : null;
+  const turnActive = state.activeTurn?.sessionId === sessionId;
+  const [expanded, setExpanded] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [sessionId]);
+
+  // 新提案/新裁决出现时补一次投影：TaskRun 在工具执行边界才落库，不能只等回合终态刷新。
+  useEffect(() => {
+    void refreshSessionTaskRuns(sessionId);
+  }, [sessionId, diffs.length, decision?.requestId]);
+
+  if (!run) return null;
+
+  const revision = run.currentRouteRevision ?? 1;
+  const plans = session.taskPlans ?? [];
+  const plan = plans.find((candidate) => candidate.taskRunId === run.taskRunId
+    && candidate.routeRevision === revision)
+    ?? plans.find((candidate) => candidate.taskRunId === run.taskRunId);
+  const revisionNote = revision > 1 ? plan?.summary ?? "" : "";
+  const waitingNote = !decision && run.waitingOn.length > 0 ? run.waitingOn.join("；") : "";
+  const completed = run.observedSteps.filter((step) => step.status === "completed").length;
+  const total = run.observedSteps.length + run.candidateSteps.length;
+  const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+  const runTurnIds = new Set(run.sourceTurnIds);
+  const pendingDiffs = diffs.filter((diff) => diff.state === "pending"
+    && diff.sessionId === sessionId
+    && (diff.taskRunId === run.taskRunId || (diff.turnId ? runTurnIds.has(diff.turnId) : false)));
+  const status = dockStatus(run, turnActive, Boolean(decision));
+  const action = turnActive && state.currentAction?.sessionId === sessionId ? state.currentAction : null;
+
+  const jumpToPending = () => {
+    const scroller = rootRef.current?.closest(".chatpanel")?.querySelector(".chatpanel-scroll");
+    const card = scroller?.querySelector<HTMLElement>(".diffcard-pending");
+    if (card && typeof card.scrollIntoView === "function") {
+      card.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  };
+
+  return (
+    <div className="taskdock" role="region" aria-label="任务编排" ref={rootRef}>
+      <div className="taskdock-head">
+        <span className={`taskdock-badge is-${status.tone}`}>{status.label}</span>
+        <span className="taskdock-goal" title={run.goal}>{run.goal}</span>
+        <button
+          type="button"
+          className="taskdock-expand"
+          aria-expanded={expanded}
+          aria-label={expanded ? "收起任务编排" : "展开任务编排"}
+          title={expanded ? "收起任务编排" : "展开任务编排"}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          <svg
+            className="taskdock-chevron"
+            width="12"
+            height="12"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M6 3.5L10.5 8L6 12.5" />
+          </svg>
+        </button>
+      </div>
+      <div className="taskdock-meta">
+        <div
+          className="taskdock-track"
+          role="progressbar"
+          aria-label="任务步骤进度"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+        >
+          <div className={`taskdock-fill is-${status.tone}`} style={{ width: `${percent}%` }} />
+        </div>
+        <span className="taskdock-count">{completed}/{total}</span>
+        {pendingDiffs.length > 0 && (
+          <button
+            type="button"
+            className="taskdock-chip"
+            title="跳到第一张待裁决修改卡"
+            onClick={jumpToPending}
+          >
+            待裁决 {pendingDiffs.length}
+          </button>
+        )}
+        {revision > 1 && (
+          <span className="taskdock-rev" title={revisionNote || `路线修订 v${revision}`}>
+            修订 v{revision}
+          </span>
+        )}
+      </div>
+      {action && !decision && (
+        <div className="taskdock-action">
+          <span className="taskdock-spinner" aria-hidden="true" />
+          <span>{currentActionLabel(action)}</span>
+        </div>
+      )}
+      {expanded && (
+        <div className="taskdock-body">
+          {revisionNote && (
+            <div className="taskdock-note">当前路线 v{revision}：{revisionNote}</div>
+          )}
+          {waitingNote && <div className="taskdock-note is-wait">等待：{waitingNote}</div>}
+          <div className="taskdock-section">
+            <div className="taskdock-section-title">已发生 · {run.observedSteps.length}</div>
+            {run.observedSteps.length > 0
+              ? run.observedSteps.map((step) => <TaskStepRow key={step.stepId} step={step} />)
+              : <span className="taskdock-empty">暂无</span>}
+          </div>
+          <div className="taskdock-section">
+            <div className="taskdock-section-title">待执行 · {run.candidateSteps.length}</div>
+            {run.candidateSteps.length > 0
+              ? run.candidateSteps.map((step) => <TaskStepRow key={step.stepId} step={step} />)
+              : <span className="taskdock-empty">无后续步骤</span>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TaskStepRow({ step }: { step: TaskStepView }) {
+  return (
+    <div className={`taskdock-step taskdock-step-${step.status}`} title={step.result || undefined}>
+      <span className="taskdock-step-icon" aria-hidden="true">{STEP_ICON[step.status] ?? "○"}</span>
+      <span className="taskdock-step-label">{step.label}</span>
+    </div>
+  );
+}
+
+function dockStatus(
+  run: TaskRunView,
+  turnActive: boolean,
+  hasPendingDecision: boolean,
+): { label: string; tone: DockTone } {
+  if (hasPendingDecision) return { label: "等待裁决", tone: "need" };
+  if (turnActive && run.status !== "waiting") {
+    const round = run.sourceTurnIds.length;
+    return { label: round > 1 ? `自动继续中 · 第 ${round} 轮` : "执行中", tone: "run" };
+  }
+  return dockStatusForProjection(run.status);
+}
+
+function dockStatusForProjection(status: TaskRunViewStatus): { label: string; tone: DockTone } {
+  switch (status) {
+    case "waiting":
+      return { label: "等待你的输入", tone: "need" };
+    case "failed":
+      return { label: "执行失败", tone: "fail" };
+    case "interrupted":
+      return { label: "已中断 · 需要重新计划", tone: "fail" };
+    case "completed":
+      return { label: "已结束 · 已完成", tone: "done" };
+    case "cancelled":
+      return { label: "已结束 · 已停止", tone: "end" };
+    case "projected":
+      return { label: "已计划", tone: "run" };
+    case "active":
+      return { label: "执行中", tone: "run" };
+  }
+}

@@ -788,6 +788,9 @@ interface PersistedChatMessage {
   error?: boolean;
   /** 回合内消息片段（TERM-AG-011 · BR-AG-UI-001）：additive，恢复时重建时序交错。 */
   segments?: TurnSegment[];
+  startedAt?: number;
+  completedAt?: number;
+  internalContinuation?: boolean;
 }
 
 interface AgentTurnPayloadV1 {
@@ -859,6 +862,11 @@ function toSession(dto: AgentSessionDto): AgSession {
   };
 }
 
+function normalizeEpochMs(ts?: number): number | undefined {
+  if (!ts || !Number.isFinite(ts) || ts <= 0) return undefined;
+  return ts < 1e12 ? ts * 1000 : ts;
+}
+
 function serializeMessage(message: ChatMessage | PersistedChatMessage): PersistedChatMessage {
   return {
     id: message.id,
@@ -868,6 +876,9 @@ function serializeMessage(message: ChatMessage | PersistedChatMessage): Persiste
     streaming: false,
     error: message.error,
     segments: message.segments,
+    startedAt: message.startedAt,
+    completedAt: message.completedAt,
+    ...(message.internalContinuation ? { internalContinuation: true } : {}),
   };
 }
 
@@ -884,6 +895,9 @@ function messageFromPersisted(message: PersistedChatMessage, turn: AgentTurnDto)
     turnStatus: turn.status,
     turnFailure: turn.status === "draft" && turn.payload.failure ? { ...turn.payload.failure, diagnostic: failureDiagnostic(turn.payload.failure.diagnostic) } : undefined,
     segments: message.segments,
+    startedAt: normalizeEpochMs(message.startedAt ?? turn.created_at),
+    completedAt: normalizeEpochMs(message.completedAt ?? turn.updated_at),
+    ...(message.internalContinuation || turn.internal_continuation ? { internalContinuation: true } : {}),
   };
 }
 
@@ -934,7 +948,10 @@ function projectTurns(turns: AgentTurnDto[]): { messages: ChatMessage[]; toolCal
   const messages: ChatMessage[] = [];
   const toolCalls: ToolCallView[] = [];
   for (const turn of turns) {
-    if (!turn.internal_continuation) messages.push(messageFromPersisted(turn.payload.userMessage, turn));
+    const isInternalContinuation = Boolean(
+      turn.internal_continuation || turn.payload.assistantMessage?.internalContinuation,
+    );
+    if (!isInternalContinuation) messages.push(messageFromPersisted(turn.payload.userMessage, turn));
     let assistantAnchor: string | undefined;
     let assistant: ChatMessage | null = null;
     if (turn.payload.assistantMessage) {
@@ -1049,15 +1066,15 @@ function hydratedDiffPatch(ref: TurnDiffRef, detail: DiffDetailDto): Partial<Dif
     blockId: projection?.block_id ?? "",
     blockIndex: projection?.block_index ?? null,
     relPath: detail.target?.rel_path ?? ref.relPath,
-    locationLabel: projection?.location_label ?? "历史修改建议",
+    locationLabel: projection?.location_label ?? undefined,
     patchKind: projection?.patch_kind,
     draftMode: projection?.draft_mode,
     snapshotSource: projection?.snapshot_source,
     baseSessionVersion: projection?.base_session_version ?? undefined,
     baseContentHash: projection?.base_content_hash ?? undefined,
     title: proposalBatch
-      ? `历史修改建议 ${detail.target?.rel_path ?? ref.relPath}`
-      : `历史修改建议批次信息不可用 ${detail.target?.rel_path ?? ref.relPath}`,
+      ? (detail.target?.rel_path ?? ref.relPath)
+      : `批次信息不可用 ${detail.target?.rel_path ?? ref.relPath}`,
     before: projection?.before_text ?? "",
     after: projection?.after_text ?? "",
     state: proposalBatch ? diffStateFromStatus(detail.status) : "error",
@@ -1095,7 +1112,7 @@ function unavailableDiff(ref: TurnDiffRef): DiffView {
     createdAt: ref.createdAt,
     blockId: "",
     relPath: ref.relPath,
-    title: `历史修改建议不可用 ${ref.relPath}`,
+    title: `修改不可用 ${ref.relPath}`,
     before: "",
     after: "",
     state: "error",
@@ -1221,6 +1238,30 @@ export async function listSessionTaskRuns(sessionId: string): Promise<TaskRunVie
   }));
 }
 
+const taskRefreshInFlight = new Set<string>();
+const taskRefreshPending = new Set<string>();
+
+/**
+ * 任务执行中合并刷新 TaskRun 与 TaskPlan（同一会话最多 1 个在途请求 + 1 次尾随补刷），
+ * 避免等到 diff 生成或回合终态才显示顶部任务编排栏。
+ */
+function scheduleTaskProgressRefresh(sessionId: string): void {
+  if (taskRefreshInFlight.has(sessionId)) {
+    taskRefreshPending.add(sessionId);
+    return;
+  }
+  taskRefreshInFlight.add(sessionId);
+  void Promise.all([
+    refreshSessionTaskRuns(sessionId),
+    refreshSessionPlans(sessionId),
+  ]).finally(() => {
+    taskRefreshInFlight.delete(sessionId);
+    if (taskRefreshPending.delete(sessionId)) {
+      scheduleTaskProgressRefresh(sessionId);
+    }
+  });
+}
+
 /** 刷新会话 TaskRun 摘要（回合 done/error 后 + 历史恢复时；查询失败不阻塞，best-effort）。 */
 export async function refreshSessionTaskRuns(sessionId: string): Promise<void> {
   try {
@@ -1232,20 +1273,6 @@ export async function refreshSessionTaskRuns(sessionId: string): Promise<void> {
 }
 
 
-
-async function waitForPreviewApplied(taskRunId: string, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const waiting = deStore.getSnapshot().diffs.some((diff) =>
-      diff.taskRunId === taskRunId
-      && diff.state === "pending"
-      && diff.previewContinuationRequired
-      && !diff.draftApplied);
-    if (!waiting) return true;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  return false;
-}
 
 /** TaskRun 调度器（前端过渡版）：片段以 partial 结束且仍有 active TaskRun 时，
  * 自动以同一 TaskRun 开下一片段。用户对 DiffCard 的接受/保存不是触发条件；
@@ -1266,28 +1293,6 @@ async function maybeAutoContinueTask(
     run = readActive();
   }
   if (!run || agStore.getSnapshot().sending || agStore.getSnapshot().pendingDecision) return;
-  const ed = edStore.getSnapshot();
-  const targetPath = relPath ?? ed.openPath;
-  const targetSession = targetPath ? ed.sessions[targetPath] : undefined;
-  if (!targetPath || !targetSession || targetSession.content === null) {
-    agStore.setCurrentAction({
-      sessionId,
-      turnId,
-      action: "previewing",
-      label: "等待编辑器加载当前文档后再继续",
-    });
-    return;
-  }
-  const previewApplied = await waitForPreviewApplied(run.taskRunId, 10_000);
-  if (!previewApplied) {
-    agStore.setCurrentAction({
-      sessionId,
-      turnId,
-      action: "previewing",
-      label: "修改建议尚未应用到编辑器，任务暂停；应用后将自动继续",
-    });
-    return;
-  }
   const diffCount = deStore.getSnapshot().diffs.filter((candidate) => candidate.taskRunId === run.taskRunId).length;
   const signature = `${diffCount}:${run.observedSteps.length}:${run.candidateSteps.length}`;
   const previous = autoContinueProgress.get(run.taskRunId);
@@ -1296,7 +1301,7 @@ async function maybeAutoContinueTask(
       sessionId,
       turnId,
       action: "previewing",
-      label: "任务没有新进展，已暂停；请检查 diff 或发送「继续」",
+      label: "任务没有新进展，已暂停；请检查结果或发送「继续」",
     });
     return;
   }
@@ -1746,10 +1751,6 @@ export async function acknowledgePreview(diffId: string): Promise<void> {
     if (!receipt?.ready || receipt.task_run_id !== diff.taskRunId) {
       throw new Error("AG_PREVIEW_ACK_INVALID：预览回执不匹配，未继续执行。");
     }
-    if (receipt.awaiting_save || [...savedGroupWaits.values()].some(wait => wait.turnId === diff.turnId && wait.path === diff.relPath && wait.workspaceId === workspaceId)) {
-      agStore.setCurrentAction({ ...action, action: "deciding", label: "初始内容已预览；等待你接受并保存新文件，任务尚未完成" });
-      return;
-    }
     if (currentDiff?.state !== "pending" || !currentDiff.draftApplied
       || currentDiff.sessionId !== diff.sessionId || currentDiff.taskRunId !== diff.taskRunId
       || currentDiff.turnId !== diff.turnId || currentDiff.relPath !== diff.relPath
@@ -1816,20 +1817,8 @@ export async function resolveDecisionAndContinue(
     const resolution = await resolveDecision(requestId, outcome);
     resolvedTaskRunId = resolution.taskRunId;
     if (pending?.requestId === requestId) agStore.clearPendingDecision(pending);
-    if (resolution.workspaceOperationReceipt?.final_status === "awaiting_content") {
-      const diff = deStore.getSnapshot().diffs.find(diff => diff.diffId === resolution.createDocumentDiffId);
-      if (decisionTurn && diff?.relPath && workspaceId) {
-        const firstWait = !savedGroupWaits.has(requestId);
-        savedGroupWaits.set(requestId, { path: diff.relPath, workspaceId, sessionId: decisionTurn.sessionId, turnId: decisionTurn.turnId });
-        agStore.setResourceSaveWait(decisionTurn.sessionId,decisionTurn.assistantMessageId,{requestId,path:diff.relPath});
-        if (firstWait) agStore.appendToMessage(decisionTurn.sessionId, decisionTurn.assistantMessageId,
-          "\n\n新文件资源已创建，初始内容仍需审阅与保存。等待你保存后才会重验原任务及剩余操作；不会自动接受或保存，也不会提前执行同组后续操作。接受不等于保存。");
-        agStore.setCurrentAction({ sessionId: decisionTurn.sessionId, turnId: decisionTurn.turnId, action: "deciding", label: "等待保存新文件；原任务尚未完成" });
-      }
-      return resolution;
-    }
     savedGroupWaits.delete(requestId);
-    if (decisionTurn) agStore.setResourceSaveWait(decisionTurn.sessionId,decisionTurn.assistantMessageId);
+    if (decisionTurn) agStore.setResourceSaveWait(decisionTurn.sessionId, decisionTurn.assistantMessageId);
     if (decisionTurn && resolution.workspaceOperationReceipt && !["completed","awaiting_content"].includes(resolution.workspaceOperationReceipt.final_status)) {
       await projectParkedCancellation(decisionTurn);
       return resolution;
@@ -2579,6 +2568,7 @@ async function startTurnWithOptions(
       turnId,
       relPath: turnActiveDocPath ?? null,
       turnStatus: "draft",
+      ...(internalTurn ? { internalContinuation: true } : {}),
     });
   }
   agStore.clearToolCalls(sessionId); // 新回合清空旧工具卡（PI-AG-08D）
@@ -2770,6 +2760,8 @@ async function startTurnWithOptions(
             label: ev.label,
             detail: ev.detail,
           });
+          // 任务开始/推进时同步刷新 TaskRun 与 TaskPlan，确保顶部任务编排栏即时出现并更新进度。
+          scheduleTaskProgressRefresh(sessionId);
           break;
         case "decision_request_proposed":
           // AwaitingDecision 是原 AgentTurn 的非终态等待；保存稳定身份并释放输入门控。
@@ -2797,6 +2789,7 @@ async function startTurnWithOptions(
             requestSnapshot,
           });
           void saveCurrentTurn("draft", turnActiveDocPath);
+          agStore.finishMessage(sessionId, assistantId);
           pausedForDecision = true;
           finish();
           break;

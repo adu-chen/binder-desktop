@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { activeSession, useAgStore, type TurnCurrentAction } from "../../store/agStore";
+import { activeSession, useAgStore, type ChatMessage } from "../../store/agStore";
 import { useDeStore } from "../../store/deStore";
 import type { MessageContentPart, ReferencePayload } from "../../services/referencePayload";
 import { DiffList } from "../de/DiffList";
 import { ToolCallCard } from "./ToolCallCard";
 import { PlanCard } from "./PlanCard";
 import { MessageFlow } from "./MessageFlow";
-import { startTurn, inspectTurnEffects, continueSavedResourceGroup } from "../../services/agService";
+import { startTurn, continueSavedResourceGroup } from "../../services/agService";
+import { currentActionLabel, isWaitingAction, selectTaskRunForSession } from "./taskRunView";
 
 /**
  * @GOV
@@ -27,13 +28,55 @@ export function MessageList() {
   const { diffs } = useDeStore();
   const session = activeSession(state);
   const { messages, toolCalls } = session;
+  // 编排坞存在时由坞承担任务级状态，避免底部重复一条当前动作条。
+  const taskRun = selectTaskRunForSession(session);
   const endRef = useRef<HTMLDivElement>(null);
   const [retryFeedback, setRetryFeedback] = useState<Record<string, string>>({});
   const [retrying, setRetrying] = useState<string | null>(null);
   const retryingRef = useRef(false);
   const [effectFeedback, setEffectFeedback] = useState<Record<string, string>>({});
-  const [inspecting, setInspecting] = useState<string | null>(null);
   const [resumingSavedGroup,setResumingSavedGroup]=useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmRegenId, setConfirmRegenId] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
+
+  const regenerateMessage = async (assistantMsg: ChatMessage, userMsg: ChatMessage) => {
+    const key = `${session.id}:${assistantMsg.id}`;
+    if (retryingRef.current || state.sending) return;
+    retryingRef.current = true;
+    setRetrying(key);
+    setConfirmRegenId(null);
+    try {
+      await startTurn(userMsg.content, {
+        displayParts: userMsg.parts,
+        references: referencesFromParts(userMsg.parts),
+      });
+    } catch (error) {
+      setRetryFeedback((previous) => ({
+        ...previous,
+        [key]: error instanceof Error ? error.message : "重新生成失败。",
+      }));
+    } finally {
+      retryingRef.current = false;
+      setRetrying(null);
+    }
+  };
+
+  const copyMessagesText = async (targetId: string, text: string) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedId(targetId);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1500);
+    } catch {
+      // 剪贴板不可用时静默忽略
+    }
+  };
   const continueSaved = async (message: typeof messages[number]) => {
     if (!message.awaitingResourceSave || resumingSavedGroup) return;
     const key=`${session.id}:${message.id}`;
@@ -45,17 +88,6 @@ export function MessageList() {
       const failure=error as {message?:string};
       setEffectFeedback(previous=>({...previous,[key]:failure?.message??String(error)}));
     } finally { setResumingSavedGroup(false); }
-  };
-  const inspectMessage = async (message: typeof messages[number]) => {
-    if (!message.turnId || inspecting) return;
-    const key = `${session.id}:${message.id}`;
-    setInspecting(key);
-    try {
-      const feedback = await inspectTurnEffects(session.id, message.turnId);
-      setEffectFeedback(previous => ({ ...previous, [key]: feedback }));
-    }
-    catch (error) { setEffectFeedback(previous => ({ ...previous, [key]: error instanceof Error ? error.message : "执行事实查询失败；不会重放。" })); }
-    finally { setInspecting(null); }
   };
   const retryMessage = async (message: typeof messages[number]) => {
     const key = `${session.id}:${message.id}`;
@@ -103,30 +135,110 @@ export function MessageList() {
     return () => el.removeEventListener("scroll", update);
   }, []);
 
-  // 内容变化（流式 chunk / 工具卡 / diff 卡）时：仅贴底状态跟随，直接置底（无动画，避免 smooth 竞争抖动）。
+  // 内容变化（切换会话 / 流式 chunk / 工具卡 / diff 卡）时：切换会话重置贴底状态，贴底状态直接置底。
+  useEffect(() => {
+    stickToBottomRef.current = true;
+  }, [session.id]);
+
   useEffect(() => {
     if (!stickToBottomRef.current) return;
     const el = endRef.current?.closest(".chatpanel-scroll") as HTMLElement | null;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages, diffs]);
+  }, [session.id, messages, diffs]);
 
   return (
     <div className="msglist">
       {messages.length === 0 && (
         <p className="muted msglist-empty">向 AI 描述你想要的修改，生成的改动将以 Diff 卡呈现，确认后才落盘。</p>
       )}
-      {messages.map((m) => (
+      {messages.map((m, index) => {
+        const detailKey = `${session.id}:${m.id}`;
+        const turnInProgressByTaskRun = Boolean(
+          taskRun
+          && (taskRun.status === "active" || taskRun.status === "waiting")
+          && m.turnId
+          && taskRun.sourceTurnIds.includes(m.turnId),
+        );
+        const turnHasPendingTool = Boolean(
+          m.turnId && messages.some((message) => (
+            message.turnId === m.turnId
+            && toolCallsForMessage(message.id).some((tc) => (
+              tc.state === "pending" || tc.state === "executing" || tc.state === "awaiting_confirmation"
+            ))
+          )),
+        );
+        const isDraftFailure = m.role === "user"
+          && m.turnStatus === "draft"
+          && (!state.activeTurn || state.activeTurn.turnId !== m.turnId)
+          && !(state.pendingDecision?.sessionId === session.id && state.pendingDecision.turnId === m.turnId)
+          && !messages.some((message) => message.turnId === m.turnId && message.awaitingResourceSave)
+          && !turnInProgressByTaskRun
+          && !turnHasPendingTool;
+        const showFooter = m.role === "assistant" && !m.error && isInteractionTailAssistant(messages, index);
+        const interaction = showFooter ? collectInteractionGroup(messages, index) : null;
+        const turnStillRunning = interaction
+          ? interaction.assistantMessages.some((item) => Boolean(
+              item.streaming
+              || (state.activeTurn?.sessionId === session.id && state.activeTurn.turnId === item.turnId)
+              || (state.pendingDecision?.sessionId === session.id && state.pendingDecision.turnId === item.turnId)
+              || item.turnStatus === "draft"
+              || item.turnStatus === "clarifying"
+              || item.awaitingResourceSave
+              || (taskRun
+                && (taskRun.status === "active" || taskRun.status === "waiting")
+                && item.turnId
+                && taskRun.sourceTurnIds.includes(item.turnId)),
+            ))
+          : false;
+
+        return (
         <Fragment key={m.id}>
+          {m.role === "assistant" && m.internalContinuation && (
+            <div className="msg-continuation-divider" role="separator" aria-label="自动继续">
+              <span>自动继续</span>
+            </div>
+          )}
           <div className={`msg msg-${m.role}${m.error ? " msg-error" : ""}`}>
             <span className="label msg-role">{m.role === "user" ? "你" : "AI"}</span>
             {m.role === "assistant" ? (
-              <MessageFlow
-                message={m}
-                toolCalls={toolCallsForMessage(m.id)}
-                diffs={diffsForMessage(m.id)}
-                report={m.turnId ? state.projectReports[m.turnId] : undefined}
-              />
+              <>
+                <MessageFlow
+                  message={m}
+                  toolCalls={toolCallsForMessage(m.id)}
+                  diffs={diffsForMessage(m.id)}
+                  report={m.turnId ? state.projectReports[m.turnId] : undefined}
+                />
+                {showFooter && interaction && !turnStillRunning && (
+                  <AssistantMessageFooter
+                    startedAt={interaction.startedAt}
+                    completedAt={interaction.completedAt}
+                    copied={copiedId === m.id}
+                    confirmingRegenerate={confirmRegenId === m.id}
+                    errorFeedback={retryFeedback[`${session.id}:${m.id}`]}
+                    retryDisabled={retrying !== null || state.sending || !interaction.userMessage}
+                    onCopy={() => void copyMessagesText(m.id, interaction.combinedText)}
+                    onRegenerate={() => {
+                      const userMsg = interaction.userMessage;
+                      if (!userMsg) return;
+                      const groupTurnIds = new Set(interaction.turnIds);
+                      const groupMsgIds = new Set(interaction.assistantMessages.map((item) => item.id));
+                      const hasTurnDiffs = sessionDiffs.some(
+                        (d) => (d.turnId && groupTurnIds.has(d.turnId)) || (d.anchorMessageId && groupMsgIds.has(d.anchorMessageId)),
+                      );
+                      if (hasTurnDiffs) {
+                        setConfirmRegenId(m.id);
+                        return;
+                      }
+                      void regenerateMessage(m, userMsg);
+                    }}
+                    onConfirmRegenerate={() => {
+                      if (interaction.userMessage) void regenerateMessage(m, interaction.userMessage);
+                    }}
+                    onCancelRegenerate={() => setConfirmRegenId(null)}
+                  />
+                )}
+              </>
             ) : (
               <div className="msg-body">
                 {m.parts?.length ? <MessageParts parts={m.parts} /> : m.content}
@@ -134,27 +246,17 @@ export function MessageList() {
               </div>
             )}
           </div>
-          {m.role === "user" && m.turnStatus === "draft" && (!state.activeTurn || state.activeTurn.turnId !== m.turnId)
-            && !(state.pendingDecision?.sessionId === session.id && state.pendingDecision.turnId === m.turnId)
-            && !messages.some(message => message.turnId === m.turnId && message.awaitingResourceSave)
-            && (
+          {isDraftFailure && (
             <div className="msg msg-assistant msg-error">
               <span className="label msg-role">AI</span>
               <div className="msg-body">
                 本回合未完成。
                 {m.turnFailure && <span> {m.turnFailure.message}（{m.turnFailure.code}） </span>}
-                {m.turnFailure?.diagnostic && <span>诊断阶段：{m.turnFailure.diagnostic.observedAt}；分类：{m.turnFailure.diagnostic.category}；根因未确认。</span>}
                 <button className="ghost" disabled={retrying !== null || state.sending} onClick={() => void retryMessage(m)}>
-                  重试
+                  重新生成
                 </button>
-                {retryFeedback[`${session.id}:${m.id}`] && <span role="status"> {retryFeedback[`${session.id}:${m.id}`]} </span>}
+                {retryFeedback[detailKey] && <span role="status"> {retryFeedback[detailKey]} </span>}
               </div>
-            </div>
-          )}
-          {m.role === "user" && m.turnId && !state.sending && (
-            <div className="msg-effect-inspection">
-              <button className="ghost" disabled={inspecting !== null} onClick={() => void inspectMessage(m)}>核对执行效果</button>
-              {effectFeedback[`${session.id}:${m.id}`] && <pre role="status">{effectFeedback[`${session.id}:${m.id}`]}</pre>}
             </div>
           )}
           {m.role === "assistant" && m.awaitingResourceSave && (
@@ -173,7 +275,8 @@ export function MessageList() {
             <div className="msg-stage-summary">当前阶段已结束；不是操作完成、正式等待确认或文件已保存的凭证。</div>
           )}
         </Fragment>
-      ))}
+        );
+      })}
 
       <DiffList diffs={fallbackDiffs} label="未归属修改建议" />
 
@@ -186,14 +289,17 @@ export function MessageList() {
         </div>
       )}
 
-      {/* AG-1.0-TASKRUN-REWORK-CONTINUE-01：任务计划呈现（TERM-AG-018，可展示操作计划；最近计划）。 */}
-      {session.taskPlans && session.taskPlans.length > 0 && (
-        <PlanCard key={session.taskPlans[0].planId} plan={session.taskPlans[0]} />
-      )}
+      {/* 仅在无 TaskRun 且仍有未执行候选步骤的极端降级场景才兜底展示最新 PlanCard，避免与顶部 TaskRunDock 重复。 */}
+      {!taskRun && (() => {
+        const latestPlan = session.taskPlans?.[session.taskPlans.length - 1];
+        return latestPlan && latestPlan.candidateSteps.length > 0
+          ? <PlanCard key={latestPlan.planId} plan={latestPlan} />
+          : null;
+      })()}
 
       {/* AG-1.0-DECISION-CARD-01：任务级裁决已迁移至 Composer 上方的 DecisionBar（独立固定区），
           信息流内不再渲染裁决卡；此处仅保留实时当前动作状态条。 */}
-      {state.currentAction?.sessionId === session.id && !state.pendingDecision && (
+      {!taskRun && state.currentAction?.sessionId === session.id && !state.pendingDecision && (
         <div className={`turn-statusbar${isWaitingAction(state.currentAction) ? " turn-statusbar-waiting" : ""}`}>
           {!isWaitingAction(state.currentAction) && <span className="turn-statusbar-spinner" aria-hidden />}
           <span className="turn-statusbar-label">{currentActionLabel(state.currentAction)}</span>
@@ -205,30 +311,164 @@ export function MessageList() {
   );
 }
 
-function isWaitingAction(action: TurnCurrentAction): boolean {
-  return action.action === "deciding" || action.action === "previewing";
-}
-
-/** 实时当前动作人读文案（step_progress action → 中文）。 */
-function currentActionLabel(action: TurnCurrentAction): string {
-  switch (action.action) {
-    case "reading":
-      return `正在读取 ${action.label}`;
-    case "tool":
-      return `正在执行工具 ${action.label}`;
-    case "generating":
-      return "正在生成回复…";
-    case "proposing":
-      return `正在生成修改建议 ${action.label}`;
-    case "deciding":
-      return action.label || "等待裁决…";
-    case "previewing":
-      return action.label || "正在等待编辑器预览…";
-  }
-}
-
 function referencesFromParts(parts?: MessageContentPart[]): ReferencePayload[] {
   return (parts ?? []).flatMap((part) => (part.type === "reference" ? [part.payload] : []));
+}
+
+function isInteractionTailAssistant(messages: ChatMessage[], index: number): boolean {
+  const current = messages[index];
+  if (!current || current.role !== "assistant" || current.error) return false;
+  for (let i = index + 1; i < messages.length; i += 1) {
+    const next = messages[i];
+    if (next.role === "user") return true;
+    if (next.role === "assistant" && !next.error) return false;
+  }
+  return true;
+}
+
+function messageTextContent(message: ChatMessage): string {
+  return message.content
+    || message.segments?.filter((seg) => seg.kind === "text").map((seg) => seg.text).join("\n\n")
+    || "";
+}
+
+function collectInteractionGroup(messages: ChatMessage[], tailIndex: number): {
+  userMessage?: ChatMessage;
+  assistantMessages: ChatMessage[];
+  turnIds: string[];
+  startedAt?: number;
+  completedAt?: number;
+  combinedText: string;
+} {
+  let userMessage: ChatMessage | undefined;
+  const assistantMessages: ChatMessage[] = [];
+  for (let i = tailIndex; i >= 0; i -= 1) {
+    const item = messages[i];
+    if (item.role === "user") {
+      userMessage = item;
+      break;
+    }
+    if (item.role === "assistant" && !item.error) {
+      assistantMessages.unshift(item);
+    }
+  }
+  const first = assistantMessages[0];
+  const last = assistantMessages[assistantMessages.length - 1];
+  const turnIds = Array.from(
+    new Set(
+      [userMessage?.turnId, ...assistantMessages.map((item) => item.turnId)].filter(
+        (id): id is string => Boolean(id),
+      ),
+    ),
+  );
+  const combinedText = assistantMessages.map(messageTextContent).filter(Boolean).join("\n\n");
+  return {
+    userMessage,
+    assistantMessages,
+    turnIds,
+    startedAt: first?.startedAt,
+    completedAt: last?.completedAt,
+    combinedText,
+  };
+}
+
+function formatMessageEndTime(completedAt?: number, startedAt?: number): string | null {
+  if (!completedAt || !Number.isFinite(completedAt)) return null;
+  const dt = new Date(completedAt);
+  const hh = String(dt.getHours()).padStart(2, "0");
+  const mm = String(dt.getMinutes()).padStart(2, "0");
+  const timeText = `${hh}:${mm}`;
+  if (!startedAt || !Number.isFinite(startedAt) || completedAt < startedAt) {
+    return timeText;
+  }
+  const totalSeconds = (completedAt - startedAt) / 1000;
+  let durationText: string;
+  if (totalSeconds < 60) {
+    durationText = `${Math.max(0.1, totalSeconds).toFixed(1)}s`;
+  } else {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = Math.round(totalSeconds % 60);
+    durationText = secs === 60 ? `${mins + 1}m 0s` : `${mins}m ${secs}s`;
+  }
+  return `${timeText} · ${durationText}`;
+}
+
+function AssistantMessageFooter({
+  startedAt,
+  completedAt,
+  copied,
+  confirmingRegenerate,
+  errorFeedback,
+  retryDisabled,
+  onCopy,
+  onRegenerate,
+  onConfirmRegenerate,
+  onCancelRegenerate,
+}: {
+  startedAt?: number;
+  completedAt?: number;
+  copied: boolean;
+  confirmingRegenerate: boolean;
+  errorFeedback?: string;
+  retryDisabled: boolean;
+  onCopy: () => void;
+  onRegenerate: () => void;
+  onConfirmRegenerate: () => void;
+  onCancelRegenerate: () => void;
+}) {
+  const timeLabel = formatMessageEndTime(completedAt, startedAt);
+  return (
+    <div className="msg-footer">
+      {timeLabel && <span className="msg-footer-time">{timeLabel}</span>}
+      <button
+        type="button"
+        className={`msg-footer-btn${copied ? " is-copied" : ""}`}
+        aria-label="复制回复"
+        title="复制"
+        onClick={onCopy}
+      >
+        {copied ? (
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3.5 8.5l3 3 6-7" />
+          </svg>
+        ) : (
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+            <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
+          </svg>
+        )}
+      </button>
+      <button
+        type="button"
+        className="msg-footer-btn"
+        aria-label="重新生成"
+        title="重新生成"
+        disabled={retryDisabled}
+        onClick={onRegenerate}
+      >
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.67" />
+          <path d="M13.5 2.5v2.7h-2.7" />
+        </svg>
+      </button>
+      {confirmingRegenerate && (
+        <span className="msg-footer-confirm" role="alertdialog" aria-label="确认重新生成">
+          <span className="msg-footer-confirm-text">含修改建议，重跑将发起新回合</span>
+          <button type="button" className="msg-footer-confirm-btn is-primary" onClick={onConfirmRegenerate}>
+            确认
+          </button>
+          <button type="button" className="msg-footer-confirm-btn" onClick={onCancelRegenerate}>
+            取消
+          </button>
+        </span>
+      )}
+      {errorFeedback && (
+        <span className="msg-footer-error" role="alert">
+          {errorFeedback}
+        </span>
+      )}
+    </div>
+  );
 }
 
 function MessageParts({ parts }: { parts: MessageContentPart[] }) {

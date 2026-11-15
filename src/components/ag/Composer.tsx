@@ -254,8 +254,9 @@ function payloadFromTransfer(dataTransfer: DataTransfer): ReferencePayload | nul
  */
 export function Composer() {
   const agState = useAgStore();
-  const { sending } = agState;
+  const { sending, pendingDecision } = agState;
   const session = activeSession(agState);
+  const blockedByDecision = pendingDecision?.sessionId === session.id;
   const { models, capabilityPref } = useModelStore();
   const currentModel = modelStore.availableFor("agentEdit");
   const resumingClarification = session.messages.some((message) => message.turnStatus === "clarifying");
@@ -268,6 +269,7 @@ export function Composer() {
   const [draft, setDraft] = useState<AgentComposerDraft>(() => session.composerDraft ?? emptyComposerDraft());
   const [atQuery, setAtQuery] = useState<MentionQuery | null>(null);
   const [modelPop, setModelPop] = useState(false);
+  const modelPopRef = useRef<HTMLDivElement>(null);
   const [modelCatalogStatus, setModelCatalogStatus] = useState("");
   const modelCatalogRequestRef = useRef(0);
   const [configOpen, setConfigOpen] = useState(false);
@@ -278,6 +280,17 @@ export function Composer() {
   useEffect(() => () => {
     modelCatalogRequestRef.current += 1;
   }, []);
+
+  useEffect(() => {
+    if (!modelPop) return;
+    const onDocMouseDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof globalThis.Node && modelPopRef.current?.contains(target)) return;
+      setModelPop(false);
+    };
+    document.addEventListener("mousedown", onDocMouseDown);
+    return () => document.removeEventListener("mousedown", onDocMouseDown);
+  }, [modelPop]);
 
   const refreshPresetCatalog = () => {
     const requestId = ++modelCatalogRequestRef.current;
@@ -310,6 +323,10 @@ export function Composer() {
     setAtQuery(activeMentionQuery(editor));
   };
 
+  const defaultPlaceholder = "描述你想要的修改…（@ 引用文档 · Enter 发送 · Shift+Enter 换行）";
+  const decisionPlaceholder = "存在待决策项，请先在上方确认或取消后继续对话…";
+  const placeholderText = blockedByDecision ? decisionPlaceholder : defaultPlaceholder;
+
   const editor = useEditor({
     extensions: [StarterKit, ReferenceTokenNode],
     content: draft.doc,
@@ -318,13 +335,24 @@ export function Composer() {
         class: "composer-prosemirror",
         role: "textbox",
         "aria-label": "Agent 输入",
-        "data-placeholder": "描述你想要的修改…（@ 引用文档 · Enter 发送 · Shift+Enter 换行）",
+        "data-placeholder": placeholderText,
       },
     },
     onCreate: ({ editor }) => refreshDraft(editor),
     onUpdate: ({ editor }) => refreshDraft(editor),
     onSelectionUpdate: ({ editor }) => setAtQuery(activeMentionQuery(editor)),
   });
+
+  useEffect(() => {
+    if (!editor?.view?.dom) return;
+    editor.view.dom.setAttribute("data-placeholder", placeholderText);
+  }, [editor, placeholderText]);
+
+  useEffect(() => {
+    if (!blockedByDecision && gateNotice) {
+      setGateNotice(false);
+    }
+  }, [blockedByDecision, gateNotice]);
 
   useEffect(() => {
     if (!editor || draftSessionIdRef.current === session.id) return;
@@ -496,11 +524,11 @@ export function Composer() {
   const visibleTokens = draft.tokens.slice(0, 5);
   const hiddenTokenCount = Math.max(0, draft.tokens.length - visibleTokens.length);
   // REF-REFERENCE-REPAIR-01 F2：纯引用（无正文文字）可发送（REQ-REF-006），canSend 与 send() guard 对齐。
-  const canSend = (Boolean(draft.prompt.trim()) || draft.tokens.length > 0) && !sending;
+  const canSend = (Boolean(draft.prompt.trim()) || draft.tokens.length > 0) && !sending && !blockedByDecision;
   const sendCls = sending ? "is-busy" : canSend ? "is-ready" : "is-disabled";
 
   return (
-    <div className="composer" onDragOverCapture={onDragOver} onDropCapture={onDrop}>
+    <div className={`composer${blockedByDecision ? " is-decision-blocked" : ""}`} onDragOverCapture={onDragOver} onDropCapture={onDrop}>
       {gateNotice && (
         <div className="composer-gate">
           存在待你决策的任务项：请先在上方裁决区完成决策（确认并继续 / 取消），完成后才能继续对话。
@@ -546,7 +574,7 @@ export function Composer() {
           <div className="composer-bar-left">
             <span className="cbar-btn" title="agent-edit-1.0 · 文档编辑模式">edit</span>
 
-            <div className="cbar-wrap">
+            <div className="cbar-wrap" ref={modelPopRef}>
               <button
                 className="cbar-btn"
                 title="模型选择"
@@ -601,7 +629,15 @@ export function Composer() {
             className={`composer-send ${sendCls}`}
             onClick={sending ? () => void cancelActiveTurn() : send}
             disabled={!sending && !canSend}
-            title={sending ? "停止当前 Agent 回合" : canSend ? "发送（Enter）" : "输入内容或引用后可发送"}
+            title={
+              sending
+                ? "停止当前 Agent 回合"
+                : blockedByDecision
+                  ? "存在待决策项，请先在上方裁决"
+                  : canSend
+                    ? "发送（Enter）"
+                    : "输入内容或引用后可发送"
+            }
           >
             {sending ? "停止" : "发送"}
           </button>

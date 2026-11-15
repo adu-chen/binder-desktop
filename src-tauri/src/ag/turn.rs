@@ -172,7 +172,7 @@ pub fn ensure_gate_passed(gate: GateState) -> Result<(), IpcError> {
         GateState::Passed => Ok(()),
         GateState::Denied => Err(IpcError::new(
             "AG_GATE_DENIED",
-            "门禁拒绝：无有效订阅或权限不足，本次调用被拒",
+            "门禁拒绝：订阅无效、权限不足或当日调用额度已用尽；本次调用未发送。",
             false,
             true,
         )),

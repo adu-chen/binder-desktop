@@ -92,3 +92,10 @@ const TOOLBAR_ACTIONS: ObjectActionId[] = ["selectAll", "moveUp", "moveDown", "d
 export function toolbarActionsFor(kind: ObjectKind, context: ActionContext = {}): ObjectAction[] {
   return actionsForObject(kind, context).filter((action) => TOOLBAR_ACTIONS.includes(action.id));
 }
+
+/** 右键菜单动作：不重复"整表选中"（右键时已定位到对象），保留属性入口。 */
+const CONTEXT_ACTIONS: ObjectActionId[] = ["moveUp", "moveDown", "duplicate", "delete", "properties"];
+
+export function contextActionsFor(kind: ObjectKind, context: ActionContext = {}): ObjectAction[] {
+  return actionsForObject(kind, context).filter((action) => CONTEXT_ACTIONS.includes(action.id));
+}
