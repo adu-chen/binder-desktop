@@ -1690,3 +1690,23 @@ changed_files:
 validation: cargo test --lib 567 passed；npm test 786 passed；governance:audit passed。
 
 未做（P1b）: 块识别（w:drawing 段落 → 形状块）、投影字段、编辑器 shape 节点与只读渲染。
+
+## ED-X-R-07 P1b · 形状 IR 与投影（部分完成）
+
+changed_files:
+  - blocks.rs # NormalizedBlockContent::Shape(Box<NormalizedShape>)
+  - shape_read.rs # 旋转改存原始整数（rotation_raw），满足 IR 的 Eq
+  - projection.rs # ProjectedShape + project_shape（EMU→px）
+  - patch.rs # 形状未改动保留原字节；改动显式拒绝 → 回退 HTML
+  - markdown.rs # 形状暂不导出
+  - tests.rs # 用例：形状块投影为 px 模型
+
+已验证:
+  - cargo test --lib 568 passed（双跑一致）；
+  - 投影用例：roundRect 192×96px、x=10px、文本/填充正确。
+
+未做（P1c）:
+  - 块识别：`w:p` 内 `w:drawing` → Shape 块。**尝试后回退**：语料本身含形状，
+    HTML 派生路径尚无形状表示，接入会使双跑（原生 vs HTML 派生）不一致；
+    需与 HTML 渲染 + html.rs 解析一起做。
+  - 编辑器 shape 节点与只读渲染。
