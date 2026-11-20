@@ -66,14 +66,14 @@ export const PAGINATION_VIEWPORT_CORRECTION_EVENT = "binder:pagination-viewport-
  * 使分页能在列表项之间切分，避免整个列表被视为不可分割块导致页面大空当。
  * 审计修复（2026-07-25）：A+D 方案分页层独立补丁。
  */
-function flattenBlocks(doc: PMNode): Array<{ node: PMNode; pos: number }> {
-  const blocks: Array<{ node: PMNode; pos: number }> = [];
+function flattenBlocks(doc: PMNode): Array<{ node: PMNode; pos: number; inList?: boolean }> {
+  const blocks: Array<{ node: PMNode; pos: number; inList?: boolean }> = [];
   let p = 0;
   doc.forEach((node) => {
     if (node.type.name === "orderedList" || node.type.name === "bulletList") {
       let cp = p + 1; // 跳过容器块开口标签
       node.forEach((child) => {
-        blocks.push({ node: child, pos: cp });
+        blocks.push({ node: child, pos: cp, inList: true });
         cp += child.nodeSize;
       });
     } else {
@@ -108,10 +108,11 @@ function sectionGeometryDecorations(doc: PMNode, metadata?: DocumentLayoutMetada
   }
   const origin = sectionColumnGeometry(metadata.sections[0]).left;
   const length = (value: unknown) => typeof value === "string" && /^-?[\d.]+(?:px|pt|in|mm|cm|em|rem|%)$/.test(value) ? value : "0px";
-  const decorations = blocks.map(({ node, pos }, index) => {
+  const decorations = blocks.map(({ node, pos, inList }, index) => {
     const section = metadata.sections.find((s) => s.id === ids[index]) ?? metadata.sections[0];
     const column = sectionColumnGeometry(section);
-    const style = `width:calc(${column.width}px - ${length(node.attrs.marginLeft)} - ${length(node.attrs.marginRight)});position:relative;left:${column.left - origin}px`;
+    const listIndent = inList ? " - var(--rm-list-indent, 1.6em)" : "";
+    const style = `width:calc(${column.width}px${listIndent} - ${length(node.attrs.marginLeft)} - ${length(node.attrs.marginRight)});position:relative;left:${column.left - origin}px`;
     return Decoration.node(pos, pos + node.nodeSize, { style });
   });
   return DecorationSet.create(doc, decorations);
@@ -623,6 +624,9 @@ export interface RenderedPageGap {
   pos: number;
   /** 已归一到未缩放 CSS px 的实际布局高度。 */
   height: number;
+  /** 已归一到未缩放 CSS px 的分页缝视觉顶边与底边（块间分页缝用于精确分离跨页外边距归属）。 */
+  top?: number;
+  bottom?: number;
 }
 
 export type GapPositionBias = "before" | "after";
@@ -651,25 +655,62 @@ export function normalizeRenderedPositionY(
 
 /** 从带分页缝的可见布局恢复无缝内容高度序列。
  *  分页缝本身没有外边距，widget 的实际 rect.height 已包含其内部 fill/gutter 形成的全部布局高度。
+ *  同时处理两类结构性漂移源：
+ *  1) 首块上方的 margin-top（firstBlockLeadingTop）必须计入首块高度；
+ *  2) 块间分页缝（display: flow-root）打断相邻块外边距塌陷后，利用缝自身的 top/bottom
+ *     将上一页末块的 margin-bottom 留在上一页、将下一页首块的 margin-top 归属到下一页，
+ *     保证每页块高之和恒等于真实 DOM 中页顶到页尾分页缝的像素跨度。
  *  只读取既有几何，不向正在编辑的 DOM 写入临时测量 class，避免 WebKit 在隐藏/恢复缝时重锚定滚动。 */
 export function diffExtentsWithoutPageGaps(
   blocks: RenderedBlockExtent[],
   gaps: RenderedPageGap[],
   lastMarginBottom: number,
+  firstBlockLeadingTop = 0,
 ): number[] {
   if (blocks.length === 0) return [];
-  const tops = blocks.map((block) => normalizeRenderedPositionY(
+  const blockGapsByPos = new Map<number, { firstTop: number; lastBottom: number }>();
+  for (const gap of gaps) {
+    if (gap.top === undefined || gap.bottom === undefined) continue;
+    const existing = blockGapsByPos.get(gap.pos);
+    if (!existing) {
+      blockGapsByPos.set(gap.pos, { firstTop: gap.top, lastBottom: gap.bottom });
+    } else {
+      existing.firstTop = Math.min(existing.firstTop, gap.top);
+      existing.lastBottom = Math.max(existing.lastBottom, gap.bottom);
+    }
+  }
+  const normalizedTops = blocks.map((block) => normalizeRenderedPositionY(
     block.top,
     block.pos,
     "after",
     gaps,
   ));
-  const lastBlock = blocks[blocks.length - 1];
-  return diffExtents(
-    tops,
-    normalizeRenderedPositionY(lastBlock.bottom, lastBlock.endPos, "before", gaps),
-    lastMarginBottom,
-  );
+  const n = blocks.length;
+  const heights: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const block = blocks[i];
+    let startY = normalizedTops[i];
+    if (i === 0) {
+      startY -= Math.max(0, firstBlockLeadingTop);
+    } else {
+      const gapBefore = blockGapsByPos.get(block.pos);
+      if (gapBefore) {
+        startY -= Math.max(0, block.top - gapBefore.lastBottom);
+      }
+    }
+    let endY: number;
+    if (i < n - 1) {
+      const nextBlock = blocks[i + 1];
+      const gapAfter = blockGapsByPos.get(nextBlock.pos);
+      endY = gapAfter
+        ? normalizeRenderedPositionY(gapAfter.firstTop, nextBlock.pos, "before", gaps)
+        : normalizedTops[i + 1];
+    } else {
+      endY = normalizeRenderedPositionY(block.bottom, block.endPos, "before", gaps) + lastMarginBottom;
+    }
+    heights.push(Math.max(0, endY - startY));
+  }
+  return heights;
 }
 
 /** rect 坐标 → 未缩放 CSS px 的换算因子（2026-07-04 三轮修复·实测定标）：
@@ -845,6 +886,7 @@ function measureParagraphFlowBlock(
   view: EditorView,
   block: MeasurableBlock,
   renderedFlowHeight: number,
+  leadingSpace = 0,
 ): RenderedFlowBlock | null {
   const flowPositions = paragraphLineBreakPositions(view, block);
   if (!flowPositions || !block.dom) return null;
@@ -940,7 +982,10 @@ function measureParagraphFlowBlock(
 
   if (linePositions.length < 2) return null;
   // Font rectangles may extend above a tight line box; advances use differences between measured lines.
-  const heights = lineFragmentHeights(lineTops,renderedFlowHeight);
+  // 首块或页首段落的 margin-top（leadingSpace）必须归入第 0 行，而不是混入末行高度。
+  const normalizedLeading = Math.max(0, Math.min(leadingSpace, renderedFlowHeight - PAGINATION_PLAN_EPSILON));
+  const heights = lineFragmentHeights(lineTops, renderedFlowHeight - normalizedLeading);
+  if (normalizedLeading > 0 && heights.length > 0) heights[0] += normalizedLeading;
   if (heights.some((height) => !Number.isFinite(height) || height <= PAGINATION_PLAN_EPSILON)) return null;
   if (Math.abs(heights.reduce((sum, height) => sum + height, 0) - renderedFlowHeight)
     > PAGINATION_PLAN_EPSILON) return null;
@@ -1017,23 +1062,35 @@ function measurePaginationPlan(
 ): PageBreakPlan | null {
   const doc = view.state.doc;
   const scale = rectScale(view);
-  const renderedGapHeights = new Map<string, number>();
+  const renderedGapRects = new Map<string, { height: number; top: number; bottom: number }>();
   view.dom.querySelectorAll<HTMLElement>(".rm-page-gap[data-rm-page-break-id]").forEach((gap) => {
     const id = gap.dataset.rmPageBreakId;
-    if (id) renderedGapHeights.set(id, gap.getBoundingClientRect().height / scale);
+    if (id) {
+      const rect = gap.getBoundingClientRect();
+      renderedGapRects.set(id, {
+        height: rect.height / scale,
+        top: rect.top / scale,
+        bottom: rect.bottom / scale,
+      });
+    }
   });
   const expectedRenderedBreaks = paragraphGapsRendered
     ? plan.breaks
     : plan.breaks.filter((pageBreak) => pageBreak.kind !== "paragraph-line");
   // 当应在场的分页缝尚未挂入 DOM 时，本轮不以不完整坐标重排；paragraph-line 在真实行测量态下
   // 被有意撤下，不属于缺失。
-  if (!expectedRenderedBreaks.every((pageBreak) => renderedGapHeights.has(pageBreak.id))) return null;
-  const renderedGaps: RenderedPageGap[] = expectedRenderedBreaks.map((pageBreak) => ({
-    id: pageBreak.id,
-    pos: pageBreak.pos,
-    height: renderedGapHeights.get(pageBreak.id) ?? 0,
-    compression: pageBreak.compression,
-  }));
+  if (!expectedRenderedBreaks.every((pageBreak) => renderedGapRects.has(pageBreak.id))) return null;
+  const renderedGaps: RenderedPageGap[] = expectedRenderedBreaks.map((pageBreak) => {
+    const rect = renderedGapRects.get(pageBreak.id);
+    return {
+      id: pageBreak.id,
+      pos: pageBreak.pos,
+      height: rect?.height ?? 0,
+      top: rect?.top,
+      bottom: rect?.bottom,
+      compression: pageBreak.compression,
+    };
+  });
 
   const blocks: MeasurableBlock[] = [];
   let lastBottom = 0;
@@ -1066,10 +1123,25 @@ function measurePaginationPlan(
   });
   // marginBottom 只有末块需要——大文档（数千块）逐块 getComputedStyle 是主要卡顿源之一（2026-07-04）。
   const lastMb = lastDom ? parseFloat(window.getComputedStyle(lastDom).marginBottom) || 0 : 0;
+  // 首块 margin-top（如 Heading1 的 space-before）位于 .ProseMirror content-box 顶边与 blocks[0].top 之间，
+  // 必须纳入首块高度，否则整篇文档流会相对绝对定位的 .rm-page-backdrop 永久下沉。
+  const rootRect = view.dom.getBoundingClientRect();
+  const rootPaddingTop = parseFloat(window.getComputedStyle(view.dom).paddingTop) || 0;
+  const rootContentTop = rootRect.top / scale + rootPaddingTop;
+  const firstMarginTop = blocks[0]?.dom && rootRect.height > 0
+    ? Math.max(0, blocks[0].extent.top - rootContentTop)
+    : 0;
+  const gapBottomByPos = new Map<number, number>();
+  for (const gap of renderedGaps) {
+    if (gap.bottom === undefined) continue;
+    const prev = gapBottomByPos.get(gap.pos);
+    gapBottomByPos.set(gap.pos, prev === undefined ? gap.bottom : Math.max(prev, gap.bottom));
+  }
   const heights = diffExtentsWithoutPageGaps(
     blocks.map((block) => block.extent),
     renderedGaps,
     lastMb,
+    firstMarginTop,
   );
   const planner = createPaginationFlowPlanner(budget, metadata);
   blocks.forEach((block, index) => {
@@ -1103,7 +1175,12 @@ function measurePaginationPlan(
       planner.append(atomic);
       return;
     }
-    const paragraph = measureParagraphFlowBlock(view, block, measuredHeight);
+    const blockLeadingSpace = index === 0
+      ? firstMarginTop
+      : gapBottomByPos.has(block.pos)
+        ? Math.max(0, block.extent.top - gapBottomByPos.get(block.pos)!)
+        : 0;
+    const paragraph = measureParagraphFlowBlock(view, block, measuredHeight, blockLeadingSpace);
     if(!paragraph&&hardBreaks.some(pos=>pos!==block.pos+block.node.nodeSize-2))throw new Error("DOC_LAYOUT_PAGE_BREAK_MEASUREMENT: 无法取得显式分页符两侧的真实行盒，正文已保留");
     planner.append(paragraph ? {...paragraph, ...semantics, endPos:block.pos+block.node.nodeSize} : atomic);
   });
@@ -1334,6 +1411,7 @@ export const PaginationExtension = Extension.create({
           let measureFrame: number | null = null;
           let destroyed = false;
           let measureEpoch = 0;
+          let convergencePass = 0;
           let resourceController:AbortController|null=null;
           const run = new LayoutRun();
           const failLayout = (view: EditorView, epoch: number, message: string) => {
@@ -1358,10 +1436,31 @@ export const PaginationExtension = Extension.create({
             epoch: number,
             preMeasurementAnchor: PaginationViewportAnchor | null,
           ) => {
-            run.advance(epoch, "Stable");
             const cur = paginationKey.getState(view.state);
             if (!cur?.enabled || destroyed || epoch !== measureEpoch) return;
             const viewportAnchor = preMeasurementAnchor ?? captureViewportAnchor(view);
+            // 分页缝首次挂载或断点位置变更会打断相邻块 CSS margin-collapse；
+            // 利用 LayoutRun 的 Planning -> Measuring 转移做最多 2 轮有界收敛校准，
+            // 使表层分页缝与底层 .rm-page-backdrop 精确对齐后再 settled。
+            if (!sameBreaks(cur.plan, next) && next.breaks.length > 0 && convergencePass < 2) {
+              convergencePass += 1;
+              view.dispatch(
+                view.state.tr
+                  .setMeta(paginationKey, {
+                    plan: next,
+                    measuringNaturalLines: false,
+                  } as PaginationMeta)
+                  .setMeta("addToHistory", false),
+              );
+              if (viewportAnchor && !destroyed && epoch === measureEpoch) {
+                restoreViewportAnchor(view, viewportAnchor);
+              }
+              if (!destroyed && epoch === measureEpoch) {
+                measureAfterLayout(view, epoch, 0);
+              }
+              return;
+            }
+            run.advance(epoch, "Stable");
             if (samePlan(next, cur.plan) && JSON.stringify(next.pageObjectMetrics) === JSON.stringify(cur.plan.pageObjectMetrics)) {
               view.dispatch(
                 view.state.tr
@@ -1444,6 +1543,7 @@ export const PaginationExtension = Extension.create({
             if (reusePending && (measureDebounce !== null || measureFrame !== null)) return;
             const epoch = run.begin();
             measureEpoch = epoch;
+            convergencePass = 0;
             clearScheduledMeasure();
             const st = paginationKey.getState(view.state);
             if (!st?.enabled || view.composing) return;

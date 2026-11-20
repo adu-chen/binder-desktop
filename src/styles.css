@@ -1308,7 +1308,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .editor-paper .ProseMirror h5 { font-size: 15px; }
 .editor-paper .ProseMirror h6 { font-size: 14px; color: var(--ink-2); }
 .editor-paper .ProseMirror ul,
-.editor-paper .ProseMirror ol { margin: 0 0 var(--sp-3); padding-left: 1.6em; }
+.editor-paper .ProseMirror ol { --rm-list-indent: 1.6em; margin: 0 0 var(--sp-3); padding-left: var(--rm-list-indent); }
 .editor-paper .ProseMirror li > p { margin: 0; }
 .editor-paper .ProseMirror blockquote {
   margin: var(--sp-4) 0;
@@ -1405,6 +1405,10 @@ button:disabled { opacity: 0.5; cursor: default; }
   user-select: none;
   -webkit-user-select: none;
   pointer-events: none;
+}
+/* 列表项之间插入分页缝时，widget 位于 ul/ol 内部，需额外抵消列表左缩进以对齐纸张左边缘。 */
+.ProseMirror.rm-paginated :is(ul:not([data-type="taskList"]), ol) > .rm-page-gap {
+  margin-left: calc(-1 * var(--rm-page-margin-left, var(--rm-page-margin-x)) - var(--rm-list-indent, 1.6em));
 }
 .ProseMirror.rm-paginated .rm-page-gap-block {
   display: flow-root; /* BFC：使 gutter 上下 margin 在缝内部起作用（不塌陷出去） */

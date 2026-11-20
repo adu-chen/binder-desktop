@@ -162,7 +162,7 @@ export function createPaginationFlowPlanner(
         fragments[fragments.length - 1];
       const previous = result.slices[i];
       const rowSource = source.fragment.kind === "table-row" ? flow.find((block) => block.blockPos === source.fragment.blockPos) : undefined;
-      const repeated = slice.regions?.some((region) => region.columns.some((column) => column.repeatHeader));
+      const repeated = Boolean(slice.repeatHeader) || slice.regions?.some((region) => region.columns.some((column) => column.repeatHeader));
       let tableHeaderRows = 0;
       if (repeated) {
         for (const row of rowSource?.fragments ?? []) {
@@ -191,7 +191,7 @@ export function createPaginationFlowPlanner(
                 result.pages[i].top -
                 result.pages[i].bottom
               : geoms[previous.section].contentHeight) -
-              (previous.physHeight ?? previous.end - previous.start),
+              (previous.physHeight ?? previous.end - previous.start + (previous.repeatHeader?.height ?? 0)),
           ).toFixed(8),
         ),
       };
@@ -245,7 +245,7 @@ export function createPaginationFlowPlanner(
               0,
               last.end -
                 last.start -
-                (last.physHeight ?? last.end - last.start),
+                (last.physHeight ?? last.end - last.start + (last.repeatHeader?.height ?? 0)),
             ),
           }
         : {}),
@@ -258,7 +258,7 @@ export function createPaginationFlowPlanner(
                   result.pages[result.pages.length - 1].top -
                   result.pages[result.pages.length - 1].bottom
                 : geoms[last.section].contentHeight) -
-                (last.physHeight ?? last.end - last.start),
+                (last.physHeight ?? last.end - last.start + (last.repeatHeader?.height ?? 0)),
             ).toFixed(8),
           )
         : budget,

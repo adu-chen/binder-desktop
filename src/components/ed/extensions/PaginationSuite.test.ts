@@ -943,3 +943,51 @@ it("a continuous change of paper size has one shared page-break decision", async
   const layout = planMeasuredPages(blocks, sectionGeometries(metadata), 200, "mixed-paper", metadata);
   expect(layout.pages.map(p => [p.section, p.width, p.slice.start])).toEqual([[0, 11906 / 15, 0], [1, 16838 / 15, 100]]);
 });
+
+// covers: BR-ED-DATA-003
+describe("Pagination · 垂直漂移与单栏跨页表头回归", () => {
+  it("diffExtentsWithoutPageGaps 纳入首块 margin-top 并按块间缝 top/bottom 分离跨页外边距归属", () => {
+    // 模拟真实 DOM 坐标：
+    // - .ProseMirror content-box 顶边 = 100
+    // - 首块 Heading1 margin-top = 16 -> top=116, bottom=156, margin-bottom=8 -> 下一块 top=164
+    // - 第 2 块 top=164, bottom=220, margin-bottom=12 -> 分页缝 top=232, height=180 -> 分页缝 bottom=412
+    // - 下一页首块 Heading2 margin-top=14 -> top=426, bottom=466, lastMarginBottom=10
+    const heights = diffExtentsWithoutPageGaps(
+      [
+        { pos: 0, endPos: 10, top: 116, bottom: 156 },
+        { pos: 10, endPos: 20, top: 164, bottom: 220 },
+        { pos: 20, endPos: 30, top: 426, bottom: 466 },
+      ],
+      [{ id: "pg-2", pos: 20, height: 180, top: 232, bottom: 412 }],
+      10,
+      16,
+    );
+    // 第 1 页：首块 = 16 + (164-116) = 64；第 2 块 = 232 - 164 = 68；第 1 页总高 = 132 === 232 - 100
+    expect(heights[0]).toBe(64);
+    expect(heights[1]).toBe(68);
+    expect(heights[0] + heights[1]).toBe(232 - 100);
+    // 第 2 页：首块 = (426 - 412) + (466 - 426) + 10 = 14 + 40 + 10 = 64 === (466 + 10) - 412
+    expect(heights[2]).toBe(64);
+  });
+
+  it("单栏跨页表格正确识别 repeatHeader 并从续页 fill 中扣除重复表头高度", () => {
+    const planner = createPaginationFlowPlanner(100);
+    planner.append({
+      blockPos: 0,
+      kind: "table",
+      tableHeaderSignature: '[{"type":"tableRow"}]',
+      fragments: [
+        { pos: 0, height: 30, kind: "block", blockPos: 0, lineIndex: 0, lineCount: 4, rowHeader: true },
+        { pos: 10, height: 40, kind: "table-row", blockPos: 0, lineIndex: 1, lineCount: 4 },
+        { pos: 20, height: 40, kind: "table-row", blockPos: 0, lineIndex: 2, lineCount: 4 },
+        { pos: 30, height: 20, kind: "table-row", blockPos: 0, lineIndex: 3, lineCount: 4 },
+      ],
+    });
+    const plan = planner.finish();
+    expect(plan.breaks).toHaveLength(1);
+    expect(plan.breaks[0].kind).toBe("table-row");
+    expect(plan.breaks[0].tableHeaderRows).toBe(1);
+    expect(plan.breaks[0].fill).toBe(30); // 第 1 页：30 + 40 = 70 -> fill = 30
+    expect(plan.lastFill).toBe(10); // 第 2 页：重复表头 30 + 行 40 + 行 20 = 90 -> lastFill = 10
+  });
+});
