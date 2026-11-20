@@ -127,7 +127,7 @@ function appendParagraph(blockId: string, text: string): StructuredBlockOperatio
 }
 
 describe("projectAgentEditableBlocks", () => {
-  it("projects list containers as readonly context and list paragraphs as independent writable blocks", () => {
+  it("projects list containers with delete_node only, list items readonly, and list paragraphs writable", () => {
     const editor = editorWith(`
       <ul data-block-id="list">
         <li data-block-id="item-1"><p data-block-id="p-1"><a href="#one">第一条</a></p></li>
@@ -137,7 +137,7 @@ describe("projectAgentEditableBlocks", () => {
     const blocks = projectAgentEditableBlocks(editor);
     expect(blocks.find((block) => block.blockId === "list")).toMatchObject({
       role: "container",
-      capabilities: [],
+      capabilities: ["delete_node"],
     });
     expect(blocks.find((block) => block.blockId === "item-1")).toMatchObject({
       role: "container",
@@ -1355,6 +1355,15 @@ describe("edTableOps · 结构快照与原子规划", () => {
     expect(planned.ok).toBe(true);
     if (!planned.ok) return;
     expect(planned.state.doc.firstChild?.type.name).toBe("table");
+
+    const deleted = planTableOperations(beforeState, {
+      tableId: before.tableId,
+      fingerprint: before.fingerprint,
+      operations: [{ op: "delete_table" }],
+    });
+    expect(deleted.ok).toBe(true);
+    if (!deleted.ok) return;
+    expect(projectTables(deleted.state.doc).length).toBe(0);
   });
 
   it("人工移动后保持同一 tableId 的表格选区，邻近控件可继续操作", () => {
@@ -1385,6 +1394,82 @@ describe("edTableOps · 结构快照与原子规划", () => {
       expect(activeTableSnapshot()?.tableId).toBe("table_1");
     } finally {
       registerEditor(null);
+    }
+  });
+
+  it("M7: applyStructuredBlockOperations 支持插入并回滚 bulletList 与 blockquote 容器块", () => {
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: '<p data-block-id="p-1">起始段落</p>',
+    });
+    try {
+      const base = { sessionVersion: 1, contentHash: "h1" };
+      const payload: StructuredBlockEditPayload = {
+        payloadVersion: 1,
+        base,
+        operations: [
+          {
+            op: "insert_after",
+            blockId: "p-1",
+            fingerprint: "",
+            expectedNodeType: "bulletList",
+            beforeNode: {},
+            afterNode: {
+              type: "bulletList",
+              attrs: { blockId: "ul-new" },
+              content: [
+                {
+                  type: "listItem",
+                  attrs: { blockId: "li-new" },
+                  content: [
+                    {
+                      type: "paragraph",
+                      attrs: { blockId: "li-p-new" },
+                      content: [{ type: "text", text: "列表项一", marks: [{ type: "bold" }] }],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+          {
+            op: "append",
+            blockId: "",
+            fingerprint: "",
+            expectedNodeType: "blockquote",
+            beforeNode: {},
+            afterNode: {
+              type: "blockquote",
+              attrs: { blockId: "bq-new" },
+              content: [
+                {
+                  type: "paragraph",
+                  attrs: { blockId: "bq-p-new" },
+                  content: [{ type: "text", text: "引用结论" }],
+                },
+              ],
+            },
+          },
+        ],
+      };
+
+      const forward = applyStructuredBlockOperations(editor, payload, "forward", base);
+      expect(forward.ok).toBe(true);
+      expect(editor.getHTML()).toContain('<ul data-block-id="ul-new">');
+      expect(editor.getHTML()).toContain('<blockquote data-block-id="bq-new">');
+      expect(editor.getHTML()).toContain("<strong>列表项一</strong>");
+
+      const projected = projectAgentEditableBlocks(editor);
+      expect(projected.find((b) => b.blockId === "ul-new")?.capabilities).toEqual(["delete_node"]);
+      expect(projected.find((b) => b.blockId === "bq-new")?.capabilities).toEqual(["delete_node"]);
+
+      const reverse = applyStructuredBlockOperations(editor, payload, "reverse");
+      expect(reverse.ok).toBe(true);
+      expect(editor.getHTML()).not.toContain("<ul");
+      expect(editor.getHTML()).not.toContain("<blockquote");
+      expect(editor.getText()).toContain("起始段落");
+    } finally {
+      editor.destroy();
     }
   });
 });

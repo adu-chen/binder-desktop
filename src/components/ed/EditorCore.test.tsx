@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { Editor } from "@tiptap/core";
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
@@ -24,6 +25,7 @@ import {
 } from "./assistAdoption";
 import { DOC_REF_MIME, SELECTION_REF_MIME, registerEditor } from "../../services/edLocate";
 import { buildEditorExtensions } from "./extensions";
+import { resetEditorHistory } from "./HtmlFileEditor";
 import { MATH_CLIPBOARD_MIME } from "./extensions/MathNode";
 import { projectDocumentImages } from "../../services/edImageOps";
 import { deStore, type DiffView } from "../../store/deStore";
@@ -84,6 +86,28 @@ it("正文粘贴 MathLive 剪贴板片段为可编辑行内公式", () => {
     expect(pasteFormulaClipboard(editor.view, {
       getData: (type) => type === "text/plain" ? "价格 $15" : "",
     })).toBe(false);
+  } finally {
+    editor.destroy();
+  }
+});
+
+// covers: BR-ED-DATA-003
+it("切文档重置撤销栈且装载不入历史，Cmd+Z 不会撤销出上一文档内容", () => {
+  const editor = new Editor({
+    element: document.createElement("div"),
+    extensions: buildEditorExtensions(),
+    content: "<p>文档一内容</p>",
+  });
+  try {
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, "已编辑");
+    expect(editor.getText()).toContain("文档一内容已编辑");
+
+    resetEditorHistory(editor);
+    editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false)
+      .setContent("<p>文档二内容</p>", { emitUpdate: false }).run();
+
+    expect(editor.commands.undo()).toBe(false);
+    expect(editor.getText()).toBe("文档二内容");
   } finally {
     editor.destroy();
   }
@@ -601,3 +625,161 @@ describe("AG-ASSIST 采纳落地", () => {
   });
 });
 }
+
+// covers: BR-ED-DATA-009
+it("工作区 HTML 嵌入块可经 Markdown、编辑器 HTML 快照和 Markdown 重开往返", async () => {
+  const { parseMarkdownForEditing, serializeMarkdownDocument } = await import("./markdown/markdownCodec");
+  const source = '正文\n\n[小球运动](../组件/motion.html "binder:embed:v1")\n\n[普通链接](./motion.html)';
+  const parsed = parseMarkdownForEditing(source);
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) throw new Error("Markdown parse failed");
+  const editor = new Editor({ extensions: buildEditorExtensions(), content: parsed.html });
+  try {
+    expect(editor.state.doc.child(1).type.name).toBe("embeddedComponent");
+    expect(editor.state.doc.child(1).attrs).toMatchObject({ reference: "../组件/motion.html", title: "小球运动" });
+    expect(editor.state.doc.child(2).type.name).toBe("paragraph");
+    const candidate = serializeMarkdownDocument(editor.getJSON());
+    expect(candidate).toMatchObject({ ok: true });
+    if (!candidate.ok) throw new Error(candidate.message);
+    expect(parseMarkdownForEditing(candidate.markdown)).toMatchObject({ ok: true, json: parsed.json });
+
+    const { moveObject } = await import("../../services/edObjectCommands");
+    const componentPosition = editor.state.doc.firstChild!.nodeSize;
+    expect(editor.commands.command(({ tr }) => moveObject(tr, componentPosition, -1))).toBe(true);
+    const moved = serializeMarkdownDocument(editor.getJSON());
+    expect(moved).toMatchObject({ ok: true });
+    if (!moved.ok) throw new Error(moved.message);
+    expect(parseMarkdownForEditing(moved.markdown)).toMatchObject({
+      ok: true,
+      json: { content: [{ type: "embeddedComponent" }, { type: "paragraph" }, { type: "paragraph" }] },
+    });
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.state.doc.child(1).type.name).toBe("embeddedComponent");
+  } finally {
+    editor.destroy();
+  }
+});
+
+// covers: BR-ED-DATA-009
+it("组件路径按文档位置编码，普通链接或非工作区引用不升级为嵌入块", async () => {
+  const { componentReferenceFromPaths } = await import("./extensions/EmbeddedComponent");
+  const { parseMarkdownForEditing } = await import("./markdown/markdownCodec");
+  expect(componentReferenceFromPaths("notes/a.md", "图表/小球 (1).html"))
+    .toBe("../%E5%9B%BE%E8%A1%A8/%E5%B0%8F%E7%90%83%20%281%29.html");
+  const parsed = parseMarkdownForEditing('[外部](https://example.com/a.html "binder:embed:v1")');
+  expect(parsed).toMatchObject({ ok: true, json: { content: [{ type: "paragraph" }] } });
+});
+
+// covers: BR-ED-DATA-010
+it("独立 HTML 分出 Canvas 外的正文，并只写回原始文本区间", async () => {
+  const { inspectHtmlSource, patchHtmlSource } = await import("./htmlSourceCodec");
+  const source = '<!doctype html>\r\n<html><head><title>原始页面</title><style>canvas{color:red}</style></head><body><h1>原题 &amp; ☀</h1><canvas id="game"></canvas><button>重来</button><small>请用 <strong>方向键</strong>。</small><script>const s="<h1>脚本</h1>";</script></body></html>';
+  const model = inspectHtmlSource(source);
+  expect(model.before.map(block => block.tag)).toEqual(["h1"]);
+  expect(model.after.map(block => block.tag)).toEqual(["small"]);
+  expect(model.after[0].fields.map(field => [field.value, field.styles])).toEqual([
+    ["请用 ", []], ["方向键", ["strong"]], ["。", []],
+  ]);
+  expect(model.preview).toContain("<template data-binder-preview-prose></template>");
+  expect(model.preview).not.toContain("原题");
+  expect(model.preview).not.toContain("请用");
+  expect(model.preview).toContain('<canvas id="game"></canvas><button>重来</button>');
+  const title = model.before[0].fields[0];
+  const instructions = model.after[0].fields[0];
+  const saved = patchHtmlSource(source, [title, instructions], {
+    [title.start]: "夜间 <迷宫>",
+    [instructions.start]: "操作 ",
+  });
+  expect(saved).toBe(source.replace("原题 &amp; ☀", "夜间 &lt;迷宫&gt;").replace("请用 ", "操作 "));
+  const reopened = inspectHtmlSource(saved);
+  expect(reopened.before[0].fields[0].value).toBe("夜间 <迷宫>");
+  expect(reopened.after[0].fields[1].styles).toEqual(["strong"]);
+});
+
+// covers: BR-ED-DATA-010
+it("复杂的交互页面保持全页运行，简单静态 HTML 仍提供可编辑正文", async () => {
+  const { inspectHtmlSource } = await import("./htmlSourceCodec");
+  const complex = '<header><h1>应用</h1></header><section><canvas></canvas></section><script>init()</script>';
+  expect(inspectHtmlSource(complex)).toEqual({ before: [], after: [], preview: complex });
+  const simple = inspectHtmlSource("<p>第一段</p><p>第二段</p>");
+  expect(simple.before.map(block => block.fields[0].value)).toEqual(["第一段", "第二段"]);
+  expect(simple.preview).toBeNull();
+});
+
+// covers: BR-ED-DATA-010, BR-PRV-DATA-004
+it("HTML 正文输入和保存沿用正在运行的 iframe，写回完整 HTML", async () => {
+  const { Editor: DocumentEditor } = await import("./Editor");
+  const { getActiveEditor, getActiveDocumentContent } = await import("../../services/edLocate");
+  const prv = await import("../../services/prvService");
+  const ed = await import("../../services/edService");
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({ id: "preview-id", scriptStatus: "enabled", url: "binder-preview://localhost/preview-id/index.html" });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+  const save = vi.spyOn(ed, "saveDocument").mockResolvedValue({ ok: true });
+  const source = '<!doctype html><html><head><title>验收</title></head><body><h1>原题</h1><canvas></canvas><small>玩法说明</small><script>animate()</script></body></html>';
+  edStore.loadDoc("index.html", source, 1, null, "html_file", "text");
+  // WebKit exposes caret range geometry. JSDOM omits both layout APIs.
+  const rangeRects = Range.prototype.getClientRects;
+  const rangeBounds = Range.prototype.getBoundingClientRect;
+  Range.prototype.getClientRects = () => document.body.getClientRects();
+  Range.prototype.getBoundingClientRect = () => document.body.getBoundingClientRect();
+  const view = render(<DocumentEditor />);
+  try {
+    await waitFor(() => expect(view.getByTitle("HTML 交互预览")).toBeTruthy());
+    const block = view.getByTitle("HTML 交互预览").closest(".ed-html-preview")!;
+    expect(block.querySelector("header, button")).toBeNull();
+    fireEvent.click(view.getByText("视图", { selector: '[role="tab"]' }));
+    expect(view.getByTitle("停止预览")).toBeTruthy();
+    await waitFor(() => expect(view.getByTitle("HTML 交互预览").getAttribute("sandbox")).toBe("allow-scripts"));
+    const frame = view.getByTitle("HTML 交互预览");
+    const editor = getActiveEditor()!;
+    const atomPos = editor.state.doc.firstChild!.nodeSize;
+    act(() => { editor.commands.deleteRange({ from: atomPos, to: atomPos + 1 }); });
+    expect(editor.state.doc.nodeAt(atomPos)?.type.name).toBe("htmlFilePreview");
+    act(() => { editor.chain().setTextSelection({ from: 1, to: 3 }).insertContent("夜间 <迷宫>").run(); });
+    expect(edStore.getSnapshot().loadedContent).toBe(source.replace("原题", "夜间 &lt;迷宫&gt;"));
+    act(() => { editor.commands.setTextSelection({ from: 1, to: 3 }); });
+    fireEvent.click(view.getByText("开始", { exact: true }));
+    fireEvent.click(view.getByTitle("加粗 ⌘B"));
+    act(() => { editor.chain().setTextSelection(editor.state.doc.content.size - 1).splitBlock().insertContent("新增一段").run(); });
+    fireEvent.click(view.getByTitle("保存 ⌘S"));
+    const saved = edStore.getSnapshot().loadedContent!;
+    await waitFor(() => expect(save).toHaveBeenCalledWith(saved, false));
+    expect(saved).toContain("<strong>夜间</strong>");
+    expect(saved).toContain("<small>玩法说明</small><p>新增一段</p>");
+    expect(saved).toContain("<script>animate()</script>");
+    expect(view.getByTitle("HTML 交互预览")).toBe(frame);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(getActiveDocumentContent("html_file", "text")).toBe(saved);
+    act(() => { edStore.loadDoc("index.html", saved, 2, null, "html_file", "text"); });
+    await waitFor(() => expect(editor.getHTML()).toContain("<strong>夜间</strong>"));
+    expect(editor.state.doc.lastChild?.textContent).toBe("新增一段");
+    await waitFor(() => expect(view.getByTitle("HTML 交互预览").getAttribute("sandbox")).toBe("allow-scripts"));
+    fireEvent.click(view.getByText("视图", { selector: '[role="tab"]' }));
+    fireEvent.click(view.getByTitle("停止预览"));
+    await waitFor(() => expect(view.queryByTitle("HTML 交互预览")).toBeNull());
+    expect(close).toHaveBeenCalledWith("preview-id");
+    fireEvent.click(view.getByTitle("恢复预览"));
+    const resumed = await view.findByTitle("HTML 交互预览");
+    fireEvent.click(view.getByTitle("重新加载 HTML 预览"));
+    await waitFor(() => expect(view.getByTitle("HTML 交互预览")).not.toBe(resumed));
+    fireEvent.click(view.getByTitle("切换到 HTML 源码视图"));
+    const textarea = view.getByRole("textbox", { name: "HTML 源码" });
+    expect((textarea as HTMLTextAreaElement).value).toBe(saved);
+    const edited = saved.replace("新增一段", "源码修改");
+    fireEvent.change(textarea, { target: { value: edited } });
+    fireEvent.click(view.getByTitle("保存 ⌘S"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(edited));
+    fireEvent.click(view.getByTitle("切换到富文本视图"));
+    await waitFor(() => expect(view.getByTitle("HTML 交互预览")).toBeTruthy());
+    expect(editor.state.doc.lastChild?.textContent).toBe("源码修改");
+    expect(editor.getHTML()).toContain("<strong>夜间</strong>");
+    expect(view.getByTitle("HTML 交互预览").getAttribute("sandbox")).toBe("allow-scripts");
+  } finally {
+    view.unmount();
+    Range.prototype.getClientRects = rangeRects;
+    Range.prototype.getBoundingClientRect = rangeBounds;
+    save.mockRestore();
+    open.mockRestore();
+    close.mockRestore();
+  }
+});

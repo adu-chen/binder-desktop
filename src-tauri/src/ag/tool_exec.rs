@@ -646,12 +646,27 @@ fn read_version(snapshot: &crate::ag::blocks::AgentEditableSnapshot) -> String {
     )
 }
 
+fn cursor_path_key(rel_path: &str) -> String {
+    let trimmed = rel_path.trim().replace('\\', "/");
+    let parts: Vec<&str> = trimmed
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    let normalized = parts.join("/");
+    if cfg!(any(target_os = "macos", target_os = "windows")) {
+        normalized.to_ascii_lowercase()
+    } else {
+        normalized
+    }
+}
+
 /// A page token binds the next offset to the exact document identity and snapshot.
 /// It is a continuation token, not an authorization credential.
 fn next_read_cursor(rel_path: &str, offset: usize, version: &str) -> String {
+    let key = cursor_path_key(rel_path);
     format!(
         "v1:{offset}:{version}:{}",
-        crate::ag::context::sha256_text(rel_path)
+        crate::ag::context::sha256_text(&key)
     )
 }
 
@@ -670,13 +685,14 @@ fn decode_read_cursor(
             false,
         )
     })?;
+    let expected_key = cursor_path_key(rel_path);
     let parts = token.split(':').collect::<Vec<_>>();
     if parts.len() != 4
         || parts[0] != "v1"
         || parts[1].parse::<usize>().is_err()
         || parts[2].len() != 64
         || !parts[2].bytes().all(|byte| byte.is_ascii_hexdigit())
-        || parts[3] != crate::ag::context::sha256_text(rel_path)
+        || parts[3] != crate::ag::context::sha256_text(&expected_key)
     {
         return Err(IpcError::new(
             "AG_READ_CURSOR_INVALID",
@@ -1318,11 +1334,59 @@ fn exec_read_only_unbounded(
                 ));
             }
             let tables = ctx.table_snapshots(&rel)?;
-            Ok(serde_json::to_string(&serde_json::json!({
+            let full = serde_json::to_string(&serde_json::json!({
                 "rel_path": snapshot.rel_path,
                 "session_version": snapshot.session_version,
                 "content_hash": snapshot.content_hash,
                 "tables": tables,
+            }))
+            .unwrap_or_else(|_| "{}".into());
+            if serialized_result_chars(&full) <= super::prompt_runtime::TOOL_RESULT_MAX_SERIALIZED_CHARS
+            {
+                return Ok(full);
+            }
+            let compact_tables = tables
+                .iter()
+                .map(|table| {
+                    let header_preview = table
+                        .get("cells")
+                        .and_then(serde_json::Value::as_array)
+                        .map(|cells| {
+                            cells
+                                .iter()
+                                .filter(|cell| {
+                                    cell.get("row").and_then(serde_json::Value::as_u64) == Some(0)
+                                })
+                                .take(6)
+                                .filter_map(|cell| {
+                                    cell.get("text")
+                                        .and_then(serde_json::Value::as_str)
+                                        .map(|text| text.chars().take(32).collect::<String>())
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    serde_json::json!({
+                        "tableId": table.get("tableId").cloned().unwrap_or(serde_json::Value::Null),
+                        "ordinal": table.get("ordinal").cloned().unwrap_or(serde_json::Value::Null),
+                        "rows": table.get("rows").cloned().unwrap_or(serde_json::Value::Null),
+                        "columns": table.get("columns").cloned().unwrap_or(serde_json::Value::Null),
+                        "headerRow": table.get("headerRow").cloned().unwrap_or(serde_json::Value::Null),
+                        "moveDirections": table.get("moveDirections").cloned().unwrap_or_else(|| serde_json::json!([])),
+                        "fingerprint": table.get("fingerprint").cloned().unwrap_or(serde_json::Value::Null),
+                        "capabilities": table.get("capabilities").cloned().unwrap_or_else(|| serde_json::json!([])),
+                        "headerPreview": header_preview,
+                        "cellsOmitted": true,
+                    })
+                })
+                .collect::<Vec<_>>();
+            Ok(serde_json::to_string(&serde_json::json!({
+                "rel_path": snapshot.rel_path,
+                "session_version": snapshot.session_version,
+                "content_hash": snapshot.content_hash,
+                "compact": true,
+                "note": "文档表格较多，已自动省略单元格明细以满足单次返回预算；保留全部表的 tableId/ordinal/fingerprint/capabilities/moveDirections 与首行表头预览，可直接用于 table_ops（含 delete_table/move_table）。",
+                "tables": compact_tables,
             }))
             .unwrap_or_else(|_| "{}".into()))
         }
@@ -2063,6 +2127,75 @@ mod tests {
     }
 
     #[test]
+    fn list_tables_compacts_when_multi_table_snapshot_exceeds_budget() {
+        let dir = std::env::temp_dir().join(format!("ag-toolexec-tables-compact-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let big_tables = (0..9)
+            .map(|idx| {
+                let cells = (0..20)
+                    .map(|c| {
+                        serde_json::json!({
+                            "row": c / 4,
+                            "column": c % 4,
+                            "text": format!("表格{idx}-单元格{c}-{}", "内容".repeat(25)),
+                            "background": null,
+                            "rowspan": 1,
+                            "colspan": 1
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                serde_json::json!({
+                    "tableId": format!("table_{idx}"),
+                    "ordinal": idx,
+                    "rows": 5,
+                    "columns": 4,
+                    "headerRow": true,
+                    "moveDirections": ["up", "down"],
+                    "fingerprint": format!("fp-{idx}"),
+                    "capabilities": ["move_table", "delete_table"],
+                    "cells": cells
+                })
+            })
+            .collect::<Vec<_>>();
+        let ctx = crate::ag::blocks::AgentReadContext::new(
+            &dir,
+            vec![crate::ag::blocks::OpenDocSnapshot {
+                rel_path: "multi.docx".to_string(),
+                content: "<table></table>".to_string(),
+                baseline: Some(17),
+                edit_format: "html".to_string(),
+                content_format: "html".to_string(),
+                source: "active_editor".to_string(),
+                dirty: true,
+                session_version: 7,
+                content_hash: "h7".to_string(),
+                captured_at: 1,
+                block_snapshots: vec![active_block("table-context", 0, "", "container")],
+                table_snapshots: big_tables,
+                image_snapshots: Vec::new(),
+                page_setup: None,
+            }],
+        )
+        .unwrap();
+        let out = exec_read_only(
+            &ctx,
+            "list_tables",
+            &serde_json::json!({ "path": "multi.docx" }),
+        )
+        .unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(parsed["compact"], true);
+        let tables = parsed["tables"].as_array().unwrap();
+        assert_eq!(tables.len(), 9);
+        assert_eq!(tables[0]["tableId"], "table_0");
+        assert_eq!(tables[0]["fingerprint"], "fp-0");
+        assert_eq!(tables[0]["cellsOmitted"], true);
+        assert!(!tables[0]["headerPreview"].as_array().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn list_tables_only_returns_active_html_bdocx_snapshot() {
         let dir = std::env::temp_dir().join(format!("ag-toolexec-tables-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2367,5 +2500,22 @@ mod tests {
             .iter()
             .any(|item| item.contains("伪造结论")));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    // covers: BR-AG-DATA-001
+    #[test]
+    fn read_cursor_normalizes_dot_slash_and_case_variants() {
+        let ver = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let token = next_read_cursor("./Notes//Intro.md", 12, ver);
+        let args = serde_json::json!({ "cursor": token });
+        assert_eq!(
+            decode_read_cursor(&args, "Notes/Intro.md").unwrap(),
+            Some((12, ver.to_string()))
+        );
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        assert_eq!(
+            decode_read_cursor(&args, "notes/intro.md").unwrap(),
+            Some((12, ver.to_string()))
+        );
     }
 }

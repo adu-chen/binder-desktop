@@ -160,11 +160,19 @@ export function MessageList() {
           && m.turnId
           && taskRun.sourceTurnIds.includes(m.turnId),
         );
+        const turnHasActiveRuntime = Boolean(
+          (state.activeTurn?.sessionId === session.id && state.activeTurn.turnId === m.turnId)
+          || (state.pendingDecision?.sessionId === session.id && state.pendingDecision.turnId === m.turnId)
+          || messages.some((message) => message.turnId === m.turnId && (message.streaming || message.awaitingResourceSave))
+          || turnInProgressByTaskRun,
+        );
         const turnHasPendingTool = Boolean(
-          m.turnId && messages.some((message) => (
+          turnHasActiveRuntime
+          && m.turnId
+          && messages.some((message) => (
             message.turnId === m.turnId
             && toolCallsForMessage(message.id).some((tc) => (
-              tc.state === "pending" || tc.state === "executing" || tc.state === "awaiting_confirmation"
+              !tc.readonly && (tc.state === "pending" || tc.state === "executing" || tc.state === "awaiting_confirmation")
             ))
           )),
         );
@@ -270,9 +278,6 @@ export function MessageList() {
             <div className="msg-stage-summary" role="status">
               响应流已结束，但回答可能未完整（存在未闭合的表格或代码结构）。已保留正文；可在输入框明确要求继续回答。不会自动重试工具或重复执行操作。
             </div>
-          )}
-          {m.role === "user" && ["partial", "blocked", "report_only", "no_op"].includes(m.completionReason ?? "") && (
-            <div className="msg-stage-summary">当前阶段已结束；不是操作完成、正式等待确认或文件已保存的凭证。</div>
           )}
         </Fragment>
         );

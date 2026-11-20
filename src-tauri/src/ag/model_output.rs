@@ -1,7 +1,8 @@
 //! 模型可见语义控制封套解析。封套只承载当前意图、候选路线与下一动作，不承载授权或隐藏推理。
 
 use super::context::{
-    AmbiguityLevelV1, IntentResultV2, IntentTargetCandidateV2, IntentTypeV2, SideEffectIntentV2,
+    AmbiguityLevelV1, EditGranularityV1, IntentResultV2, IntentTargetCandidateV2, IntentTypeV2,
+    SideEffectIntentV2,
 };
 use crate::ipc::IpcError;
 
@@ -25,6 +26,8 @@ pub struct ModelIntentProjection {
     #[serde(default)]
     pub target_candidates: Vec<IntentTargetCandidateV2>,
     pub side_effect_intent: SideEffectIntentV2,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_granularity: Option<EditGranularityV1>,
     pub ambiguity: AmbiguityLevelV1,
     #[serde(default)]
     pub required_context: Vec<String>,
@@ -32,9 +35,14 @@ pub struct ModelIntentProjection {
     pub confirmation_points: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+fn default_control_version() -> String {
+    "binder-turn-control-v1".to_string()
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelRouteObservation {
+    #[serde(default)]
     pub summary: String,
     #[serde(default)]
     pub steps: Vec<String>,
@@ -53,9 +61,11 @@ pub struct ModelFinalFindingV2 {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelTurnControl {
+    #[serde(default = "default_control_version")]
     pub version: String,
     pub next_action: ModelNextAction,
     pub intent: ModelIntentProjection,
+    #[serde(default)]
     pub route: ModelRouteObservation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clarification_question: Option<String>,
@@ -273,6 +283,10 @@ impl ModelTurnControl {
     }
 
     pub fn intent_result(&self, revision: u64, source_event_seq: u64) -> IntentResultV2 {
+        let is_edit_intent = matches!(
+            self.intent.intent_type,
+            IntentTypeV2::Edit | IntentTypeV2::CreateDocument
+        ) || self.intent.side_effect_intent == SideEffectIntentV2::ContentProposal;
         IntentResultV2 {
             revision,
             source_event_seq,
@@ -280,6 +294,11 @@ impl ModelTurnControl {
             intent_type: self.intent.intent_type,
             target_candidates: self.intent.target_candidates.clone(),
             side_effect_intent: self.intent.side_effect_intent,
+            edit_granularity: if is_edit_intent {
+                self.intent.edit_granularity
+            } else {
+                None
+            },
             ambiguity: self.intent.ambiguity,
             required_context: self.intent.required_context.clone(),
             confirmation_points: self.intent.confirmation_points.clone(),
@@ -320,6 +339,7 @@ fn control_schema() -> serde_json::Value {
                         }
                     },
                     "sideEffectIntent": { "type": "string", "enum": ["none", "content_proposal", "structure_plan"] },
+                    "editGranularity": { "type": "string", "enum": ["micro_edit", "local_polish", "structural_refactor", "long_continuation"] },
                     "ambiguity": { "type": "string", "enum": ["none", "non_blocking"] },
                     "requiredContext": { "type": "array", "items": { "type": "string" } },
                     "confirmationPoints": { "type": "array", "items": { "type": "string" } }
@@ -395,9 +415,9 @@ pub fn decorate_tool_definitions(tools: &mut serde_json::Value) -> Result<(), Ip
             })?;
         let mut response_control_schema = control_schema();
         response_control_schema["description"] = serde_json::Value::String(if read_only {
-            "响应级语义控制：同一响应首个调用的 arguments 顶层提供 _binderTurn（同批后续只读调用可省略或保持一致）；不得嵌套进子对象。".to_string()
+            "响应级语义控制：同一响应首个调用的 arguments 顶层提供 _binderTurn={version,nextAction,intent:{goal,intentType,sideEffectIntent,ambiguity,...},route:{summary}}（同批后续只读调用可省略或保持一致）；intent 必须是嵌套子对象，不得把 goal/intentType 平铺到 _binderTurn 顶层，也不得把 _binderTurn 嵌套进子对象。".to_string()
         } else {
-            "响应级语义控制：有副作用工具须单独提交，并在 arguments 顶层提供 _binderTurn；不得嵌套进子对象。".to_string()
+            "响应级语义控制：有副作用工具须单独提交，并在 arguments 顶层提供 _binderTurn={version,nextAction,intent:{goal,intentType,sideEffectIntent,ambiguity,...},route:{summary}}；intent 必须是嵌套子对象，不得把 goal/intentType 平铺到 _binderTurn 顶层，也不得把 _binderTurn 嵌套进子对象。".to_string()
         });
         properties.insert("_binderTurn".to_string(), response_control_schema);
         let _required = parameters
@@ -497,6 +517,19 @@ struct NativeBusinessCall {
     params: serde_json::Value,
 }
 
+fn diagnostic_control_schema() -> serde_json::Value {
+    let mut diagnostic_control = control_schema();
+    // Typed controls also accept these known optional fields. Do not blame an
+    // accepted empty findings/default field for a different deserialization error.
+    diagnostic_control["properties"]["findings"] = serde_json::json!({"type":"array","items":{"type":"object","properties":{
+        "statement":{"type":"string"},"evidenceIds":{"type":"array","items":{"type":"string"}},"uncertainty":{"type":"string"}
+    },"required":["statement","uncertainty"],"additionalProperties":false}});
+    diagnostic_control["properties"]["clarificationQuestion"] =
+        serde_json::json!({"type":["string","null"]});
+    diagnostic_control["properties"]["completion"] = serde_json::json!({"type":["object","null"],"properties":{"status":{"type":"string"},"reason":{"type":"string"},"reasonCode":{"type":["string","null"]}},"required":["status","reason"],"additionalProperties":false});
+    diagnostic_control
+}
+
 // Diagnostic inspection only. Paths come exclusively from this fixed schema, never from
 // provider keys or values. The original typed deserializer remains the acceptance boundary.
 fn batch_schema_issue(
@@ -579,15 +612,7 @@ fn native_batch_rejection(argument: &str, error: &serde_json::Error) -> ControlP
             "$batch".into(),
         ),
         Ok(value) => {
-            let mut diagnostic_control = control_schema();
-            // Typed controls also accept these known optional fields. Do not blame an
-            // accepted empty findings/default field for a different deserialization error.
-            diagnostic_control["properties"]["findings"] = serde_json::json!({"type":"array","items":{"type":"object","properties":{
-                "statement":{"type":"string"},"evidenceIds":{"type":"array","items":{"type":"string"}},"uncertainty":{"type":"string"}
-            },"required":["statement","uncertainty"],"additionalProperties":false}});
-            diagnostic_control["properties"]["clarificationQuestion"] =
-                serde_json::json!({"type":["string","null"]});
-            diagnostic_control["properties"]["completion"] = serde_json::json!({"type":["object","null"],"properties":{"status":{"type":"string"},"reason":{"type":"string"},"reasonCode":{"type":["string","null"]}},"required":["status","reason"],"additionalProperties":false});
+            let diagnostic_control = diagnostic_control_schema();
             let schema = serde_json::json!({"type":"object","properties":{
                 "control":diagnostic_control,"calls":{"type":"array","items":{
                     "type":"object","properties":{"toolName":{"type":"string"},"params":{"type":"object"}},
@@ -738,9 +763,10 @@ fn take_tool_control_detailed(
             );
             rejection
         })?;
+    let raw_control = control.clone();
     let control: ModelTurnControl = serde_json::from_value(control).map_err(|error| {
         let text = error.to_string();
-        let reason = if text.starts_with("missing field") {
+        let fallback_reason = if text.starts_with("missing field") {
             "schema_missing_field"
         } else if text.starts_with("unknown field") {
             "schema_unknown_field"
@@ -751,10 +777,13 @@ fn take_tool_control_detailed(
         } else {
             "schema_invalid"
         };
-        // serde_json::from_value has no field path. Do not invent one or expose unknown keys/values.
+        let (reason, field_path) =
+            batch_schema_issue(&raw_control, &diagnostic_control_schema(), "$control")
+                .unwrap_or_else(|| (fallback_reason, "$control".to_string()));
+        // Paths come exclusively from diagnostic_control_schema(), never from provider keys/values.
         ControlProtocolRejection::invalid(
             reason,
-            "$control",
+            &field_path,
             "ToolCall 的 _binderTurn 结构无效；请按工具schema提交，原值不回显",
         )
     })?;
@@ -780,7 +809,10 @@ fn json_scalar<T: serde::Serialize>(value: &T) -> String {
 
 fn control_field_display(control: &ModelTurnControl, field: &str) -> String {
     match field {
-        "version" => format!("\"{}\"", control.version.chars().take(48).collect::<String>()),
+        "version" => format!(
+            "\"{}\"",
+            control.version.chars().take(48).collect::<String>()
+        ),
         "nextAction" => json_scalar(&control.next_action),
         "intent.intentType" => json_scalar(&control.intent.intent_type),
         "intent.sideEffectIntent" => json_scalar(&control.intent.side_effect_intent),
@@ -1224,7 +1256,7 @@ final可选阶段说明：completion={\"status\":\"report_only\",\"reason\":\"�
 pub fn direct_protocol_prompt() -> &'static str {
     "[BINDER TURN OUTPUT PROTOCOL — DIRECT BUSINESS TOOLS]\n\
 无原生 tool_calls 的回复必须先输出 <binder-turn-control>合法 JSON</binder-turn-control> 再输出正文（含 version、nextAction、intent、route，使用双引号，不加 Markdown 围栏）。\n\
-需要工具时只调用本轮原生业务函数，不构造传输函数或 calls 包裹层。每次业务工具调用的 arguments 顶层都必须包含完整 _binderTurn（version=binder-turn-control-v1、nextAction=tool、intent、route；同一响应多只读调用时运行时以首个为主控制，不得嵌套进子对象）。有副作用、提案、计划或裁决工具必须单独提交。不要在正文中打印工具 JSON 或 nextAction=tool 封套。\n\
+需要工具时只调用本轮原生业务函数，不构造传输函数或 calls 包裹层。每次业务工具调用的 arguments 顶层都必须包含完整 _binderTurn（version=binder-turn-control-v1、nextAction=tool、intent={goal,intentType,sideEffectIntent,ambiguity}、route={summary}；同一响应多只读调用时运行时以首个为主控制，intent 必须嵌套在 _binderTurn.intent 内，不得平铺到 _binderTurn 顶层，也不得把 _binderTurn 嵌套进子对象）。当 intentType=edit 时请填写 intent.editGranularity（micro_edit|local_polish|structural_refactor|long_continuation），运行时据此裁剪读取与确认开销。有副作用、提案、计划或裁决工具必须单独提交。不要在正文中打印工具 JSON 或 nextAction=tool 封套。\n\
 澄清示例：<binder-turn-control>{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"clarify\",\"intent\":{\"goal\":\"确定目标\",\"intentType\":\"organize_workspace\",\"sideEffectIntent\":\"structure_plan\",\"ambiguity\":\"blocking\"},\"route\":{\"summary\":\"等待目标补充\"},\"clarificationQuestion\":\"要处理哪份文件？\"}</binder-turn-control>要处理哪份文件？\n\
 直接回答示例：<binder-turn-control>{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"final\",\"intent\":{\"goal\":\"回应问候\",\"intentType\":\"answer\",\"sideEffectIntent\":\"none\",\"ambiguity\":\"none\"},\"route\":{\"summary\":\"直接回应\"}}</binder-turn-control>你好，有什么需要我帮忙？\n\
 final 可选 completion={\"status\":\"report_only|blocked|no_op|partial\",\"reason\":\"...\"}（可附 reasonCode：missing_authorization/target_ambiguous/baseline_stale/tool_unavailable），findings 仅引用真实证据 ID；revision/sourceEventSeq 由系统维护。\n\
@@ -1875,8 +1907,14 @@ mod tests {
             );
             assert!(rejection.diagnostic()["conflict"].is_array());
             if path == "/intent/intentType" {
-                assert!(rejection.error.message.contains("期望 inspect，实际 search"));
-                assert_eq!(rejection.diagnostic()["conflict"][0]["field"], "intent.intentType");
+                assert!(rejection
+                    .error
+                    .message
+                    .contains("期望 inspect，实际 search"));
+                assert_eq!(
+                    rejection.diagnostic()["conflict"][0]["field"],
+                    "intent.intentType"
+                );
             }
             assert!(
                 !format!("{}{}", rejection.error.message, rejection.diagnostic())
@@ -1897,13 +1935,13 @@ mod tests {
                 "/nextAction",
                 serde_json::json!("PRIVATE_ENUM"),
                 "schema_enum_invalid",
-                "$control",
+                "$control.nextAction",
             ),
             (
                 "/intent/goal",
                 serde_json::json!(123),
                 "schema_type_invalid",
-                "$control",
+                "$control.intent.goal",
             ),
             (
                 "/intent/goal",
@@ -1937,14 +1975,31 @@ mod tests {
                     .contains("PRIVATE")
             );
         }
-        let mut changed = canonical;
+        let mut changed = canonical.clone();
         changed["PRIVATE_UNKNOWN_KEY"] = serde_json::json!("PRIVATE_BODY");
         let rejected = take_tool_control_detailed(&mut serde_json::json!({"_binderTurn":changed}))
             .unwrap_err();
         assert_eq!(rejected.diagnostic()["reasonCode"], "schema_unknown_field");
+        assert_eq!(rejected.diagnostic()["fieldPath"], "$control");
         assert!(
             !format!("{}{}", rejected.error.message, rejected.diagnostic()).contains("PRIVATE")
         );
+
+        let mut nested = canonical;
+        nested["intent"]["PRIVATE_INTENT_KEY"] = serde_json::json!("PRIVATE_INTENT_VAL");
+        let rejected_nested =
+            take_tool_control_detailed(&mut serde_json::json!({"_binderTurn":nested})).unwrap_err();
+        assert_eq!(
+            rejected_nested.diagnostic()["reasonCode"],
+            "schema_unknown_field"
+        );
+        assert_eq!(rejected_nested.diagnostic()["fieldPath"], "$control.intent");
+        assert!(!format!(
+            "{}{}",
+            rejected_nested.error.message,
+            rejected_nested.diagnostic()
+        )
+        .contains("PRIVATE"));
     }
 
     // covers: BR-AG-DATA-004
@@ -2043,5 +2098,26 @@ mod tests {
         assert_eq!(later_intent.source_event_seq, 20);
         assert_eq!(later_intent.intent_type, IntentTypeV2::Edit);
         assert_ne!(later.route, first.route);
+    }
+
+    #[test]
+    fn m2_edit_granularity_parses_and_normalizes_for_non_edit_intent() {
+        let mut decoder = ModelOutputDecoder::default();
+        decoder.push(&control("tool", "none", None)).unwrap();
+        let mut valid_edit = decoder.finish().unwrap();
+        valid_edit.intent.intent_type = IntentTypeV2::Edit;
+        valid_edit.intent.side_effect_intent = SideEffectIntentV2::ContentProposal;
+        valid_edit.intent.edit_granularity = Some(EditGranularityV1::MicroEdit);
+        valid_edit.validate().unwrap();
+        assert_eq!(
+            valid_edit.intent_result(1, 1).edit_granularity,
+            Some(EditGranularityV1::MicroEdit)
+        );
+
+        let mut non_edit = valid_edit;
+        non_edit.intent.intent_type = IntentTypeV2::Answer;
+        non_edit.intent.side_effect_intent = SideEffectIntentV2::None;
+        non_edit.validate().unwrap();
+        assert_eq!(non_edit.intent_result(2, 2).edit_granularity, None);
     }
 }

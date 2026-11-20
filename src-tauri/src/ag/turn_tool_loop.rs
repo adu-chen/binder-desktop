@@ -8,7 +8,7 @@ use super::prompt_runtime::{
 use super::task_runtime::{edit_intent_has_terminal_tool_result, settle_optional_task_run};
 use super::turn_control::{
     bind_agent_turn_task_run, install_agent_turn_abort_handle, park_agent_turn_for_clarification,
-    park_agent_turn_for_decision, AgentTurnRuntimeCheckpoint,
+    park_agent_turn_for_decision, release_failed_parked_turn, AgentTurnRuntimeCheckpoint,
 };
 use super::turn_events::{
     emit_ag01, emit_ag02, emit_ag_turn_denied, emit_ag_turn_done, emit_ag_turn_error_from,
@@ -232,7 +232,6 @@ fn apply_model_control(
     Ok(next)
 }
 
-
 /// 内容提案执行前确保稳定 TaskRun：没有任务身份就不能生成 diff/checkpoint。
 /// 纯读/聊天不建；已有任务直接复用；新建失败则拒绝本次写入。
 fn ensure_task_run_for_content_proposal(
@@ -249,23 +248,27 @@ fn ensure_task_run_for_content_proposal(
     }
     let created = {
         let conn = state.db.lock().map_err(|_| {
-            IpcError::new("WS_DB_BUSY", "数据库连接繁忙，无法建立任务身份", true, false)
+            IpcError::new(
+                "WS_DB_BUSY",
+                "数据库连接繁忙，无法建立任务身份",
+                true,
+                false,
+            )
         })?;
-        let created = ag::task::begin_turn(
-            &conn,
-            workspace_id,
-            session_id,
-            Some("内容提案与后续批次"),
-        )
-        .map_err(|error| {
-            IpcError::new("AG_TASK_PROJECTION_FAILED", &error.to_string(), false, false)
-        })?;
-        ag::task::link_turn(&conn, turn_id, &created).map_err(|error| {
-            IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false)
-        })?;
-        ag::target_set::persist_for_task_run(&conn, &created, explicit_edit_target_set).map_err(
-            |error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false),
-        )?;
+        let created =
+            ag::task::begin_turn(&conn, workspace_id, session_id, Some("内容提案与后续批次"))
+                .map_err(|error| {
+                    IpcError::new(
+                        "AG_TASK_PROJECTION_FAILED",
+                        &error.to_string(),
+                        false,
+                        false,
+                    )
+                })?;
+        ag::task::link_turn(&conn, turn_id, &created)
+            .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))?;
+        ag::target_set::persist_for_task_run(&conn, &created, explicit_edit_target_set)
+            .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))?;
         created
     };
     bind_agent_turn_task_run(state, session_id, turn_id, &created)?;
@@ -687,11 +690,187 @@ fn created_block_ids(projections: &[crate::types::DiffProjection]) -> Vec<String
     ids
 }
 
+fn extract_last_proposal_anchor(
+    params: &serde_json::Value,
+    created_block_ids: &[String],
+) -> Option<String> {
+    if let Some(last) = created_block_ids.last() {
+        if !last.trim().is_empty() {
+            return Some(last.clone());
+        }
+    }
+    if let Some(ops) = params
+        .get("operations")
+        .or_else(|| params.get("block_ops"))
+        .and_then(|v| v.as_array())
+    {
+        for op in ops.iter().rev() {
+            if let Some(id) = op
+                .get("blockId")
+                .or_else(|| op.get("block_id"))
+                .or_else(|| op.get("anchor_block_id"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                return Some(id.to_string());
+            }
+        }
+    }
+    params
+        .get("replace_block")
+        .and_then(|v| v.get("block_id"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn batch_pacing_hint(batch_index: u32) -> &'static str {
+    if batch_index <= 3 {
+        "continue"
+    } else if batch_index <= 7 {
+        "continue_or_conclude"
+    } else {
+        "wrap_up"
+    }
+}
+
+const HEALTH_LONG_PARAGRAPH_CHARS: usize = 400;
+
+fn contains_bare_html_pollution(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("&nbsp;")
+        || [
+            "<p>", "</p>", "<p ", "<div", "</div>", "<span", "</span>", "<br>", "<br/>", "<br />",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+fn markdown_heading_level(line: &str) -> Option<u8> {
+    let trimmed = line.trim_start();
+    let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
+    if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ') {
+        u8::try_from(hashes).ok()
+    } else {
+        None
+    }
+}
+
+fn inspect_proposal_health(
+    rel_path: &str,
+    projections: &[crate::types::DiffProjection],
+) -> Vec<String> {
+    let is_plain_text_doc = rel_path.ends_with(".md")
+        || rel_path.ends_with(".markdown")
+        || rel_path.ends_with(".txt");
+    let mut prev_heading: Option<u8> = None;
+    let mut heading_skip: Option<(u8, u8)> = None;
+    let mut bare_html = false;
+    let mut max_long_para = 0usize;
+
+    let mut record_heading = |level: u8| {
+        if let Some(prev) = prev_heading {
+            if level > prev + 1 && heading_skip.is_none() {
+                heading_skip = Some((prev, level));
+            }
+        }
+        prev_heading = Some(level);
+    };
+
+    for projection in projections {
+        if let Some(ops) = projection
+            .block_ops
+            .as_ref()
+            .and_then(|v| v.get("operations"))
+            .and_then(|v| v.as_array())
+        {
+            for op in ops {
+                let Some(node) = op.get("afterNode").or_else(|| op.get("node")) else {
+                    continue;
+                };
+                let node_type = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                if node_type == "heading" {
+                    if let Some(level) = node
+                        .pointer("/attrs/level")
+                        .and_then(|v| v.as_u64())
+                        .and_then(|n| u8::try_from(n).ok())
+                    {
+                        record_heading(level);
+                    }
+                }
+                let mut plain_buf = String::new();
+                if let Some(content) = node.get("content").and_then(|v| v.as_array()) {
+                    for child in content {
+                        if let Some(t) = child.get("text").and_then(|v| v.as_str()) {
+                            plain_buf.push_str(t);
+                        }
+                    }
+                }
+                if contains_bare_html_pollution(&plain_buf) {
+                    bare_html = true;
+                }
+                if node_type == "paragraph" {
+                    let len = plain_buf.chars().count();
+                    if len > HEALTH_LONG_PARAGRAPH_CHARS {
+                        max_long_para = max_long_para.max(len);
+                    }
+                }
+            }
+        }
+
+        if projection.block_ops.is_none() && is_plain_text_doc {
+            let mut in_fence = false;
+            for line in projection.after_text.lines() {
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                    in_fence = !in_fence;
+                    continue;
+                }
+                if in_fence {
+                    continue;
+                }
+                if let Some(level) = markdown_heading_level(trimmed) {
+                    record_heading(level);
+                    continue;
+                }
+                if contains_bare_html_pollution(line) {
+                    bare_html = true;
+                }
+                let len = trimmed.chars().count();
+                if len > HEALTH_LONG_PARAGRAPH_CHARS {
+                    max_long_para = max_long_para.max(len);
+                }
+            }
+        }
+    }
+
+    let mut warnings = Vec::new();
+    if let Some((from, to)) = heading_skip {
+        warnings.push(format!("标题层级跳级（H{from} → H{to}），建议逐级递进"));
+    }
+    if bare_html {
+        warnings.push(
+            "检测到残留裸 HTML 标签或实体（如 <p>/<div>/&nbsp;），建议改用纯文本或对应语义块"
+                .to_string(),
+        );
+    }
+    if max_long_para > 0 {
+        warnings.push(format!(
+            "存在超长段落（{max_long_para} 字符，超过 {HEALTH_LONG_PARAGRAPH_CHARS}），建议按主题拆分为多段"
+        ));
+    }
+    warnings
+}
+
 fn proposal_result_projection(
     proposal_batch_id: &str,
     rel_path: &str,
     projections: &[crate::types::DiffProjection],
     preview_checkpoint_required: bool,
+    batch_index: u32,
+    fallback_anchor: Option<&str>,
 ) -> serde_json::Value {
     let group_count = u32::try_from(projections.len()).unwrap_or(u32::MAX);
     let diff_ids = projections
@@ -699,18 +878,47 @@ fn proposal_result_projection(
         .map(|projection| projection.diff_id.clone())
         .collect::<Vec<_>>();
     let created_block_ids = created_block_ids(projections);
-    serde_json::json!({
-        "summary": format!("已生成 {group_count} 张可独立裁决的修改卡（proposal_batch_id={proposal_batch_id}）。本结果仅确认建议卡已生成；尚未收到用户接受或文件保存的回执。回复请使用「已提出建议，待确认」，不得声称已应用或已保存。分块续写时，created_block_ids 是本次新建块；下一批次应以其中最后一个块作为 insert_after 锚点，并直接使用 currentDocument 的最新 base。"),
+    let next_anchor_block_id = created_block_ids
+        .last()
+        .cloned()
+        .or_else(|| fallback_anchor.map(str::to_string));
+    let pacing_hint = batch_pacing_hint(batch_index);
+    let anchor_guidance = match next_anchor_block_id.as_deref() {
+        Some(anchor) => format!(
+            "断点锚点 next_anchor_block_id={anchor}：若需继续下一批，请以 {anchor} 作为 insert_after 锚点并直接使用 currentDocument 最新 base。"
+        ),
+        None => "若需继续下一批，请直接使用 currentDocument 最新 base。".to_string(),
+    };
+    let pacing_guidance = if pacing_hint == "wrap_up" {
+        "当前已连续提交多批，建议在完成收尾后直接总结交付。"
+    } else {
+        "若仍有剩余章节，可在同一回合继续提交下一批。"
+    };
+    let health_warnings = inspect_proposal_health(rel_path, projections);
+    let health_guidance = if health_warnings.is_empty() {
+        String::new()
+    } else {
+        format!(" 健康度自检提醒：{}。", health_warnings.join("；"))
+    };
+    let mut payload = serde_json::json!({
+        "summary": format!("第 {batch_index} 批已生成 {group_count} 张修改建议卡（proposal_batch_id={proposal_batch_id}），待确认。{anchor_guidance}{pacing_guidance}{health_guidance}"),
         "proposal_batch_id": proposal_batch_id,
+        "batch_index": batch_index,
         "diff_ids": diff_ids,
         "rel_path": rel_path,
         "created_block_ids": created_block_ids,
+        "next_anchor_block_id": next_anchor_block_id,
+        "pacing_hint": pacing_hint,
         "projections": projections,
         "proposal_status": "pending_user_review",
         "editor_preview_status": "not_reported",
         "disk_persistence_status": "not_saved",
         "preview_checkpoint_required": preview_checkpoint_required,
-    })
+    });
+    if !health_warnings.is_empty() {
+        payload["health_warnings"] = serde_json::json!(health_warnings);
+    }
+    payload
 }
 
 /**
@@ -794,11 +1002,9 @@ fn settle_completed_turn<R: tauri::Runtime>(
     // 不能因为模型以 partial 收尾就把任务判失败，否则自动续跑与统一接受都失去身份。
     let preview_waiting = task_run_id
         .and_then(|task_run_id| {
-            state
-                .db
-                .lock()
-                .ok()
-                .map(|conn| ag::task::has_pending_preview_checkpoint(&conn, task_run_id).unwrap_or(false))
+            state.db.lock().ok().map(|conn| {
+                ag::task::has_pending_preview_checkpoint(&conn, task_run_id).unwrap_or(false)
+            })
         })
         .unwrap_or(false);
     if let Ok(conn) = state.db.lock() {
@@ -876,8 +1082,7 @@ fn validate_round_response(
             Ok(Some(control))
         }),
         ent::gateway::RoundOutcome::ToolCalls(_) => {
-            if super::turn_prompt::final_only_continuation(continuation_messages)
-            {
+            if super::turn_prompt::final_only_continuation(continuation_messages) {
                 Err(IpcError::new(
                     "AG_MODEL_CONTROL_INVALID",
                     "结果纠错禁止重新提交工具；请依据已保留回执回答或澄清",
@@ -1327,6 +1532,8 @@ struct ToolExecutionFacts<'a> {
     scope_candidates: &'a Result<Option<Vec<String>>, IpcError>,
     current_doc_requires_tool_read: bool,
     current_doc_read_confirmed: bool,
+    edit_granularity: Option<ag::context::EditGranularityV1>,
+    verified_selection_blocks: &'a std::collections::BTreeSet<String>,
     workspace_id: &'a str,
     session_id: &'a str,
     turn_id: &'a str,
@@ -1367,7 +1574,9 @@ async fn execute_tool_call<R: tauri::Runtime>(
     let compiled_write_content = if facts.call.name == "write_content"
         || (facts.call.name == "propose_edit" && facts.params.get("blocks").is_some())
     {
-        Some(ag::tool_registry::compile_write_content_params(facts.params))
+        Some(ag::tool_registry::compile_write_content_params(
+            facts.params,
+        ))
     } else {
         None
     };
@@ -1507,6 +1716,8 @@ async fn execute_tool_call<R: tauri::Runtime>(
                     facts.active_doc_path,
                     facts.current_doc_requires_tool_read,
                     facts.current_doc_read_confirmed,
+                    facts.edit_granularity,
+                    facts.verified_selection_blocks,
                 ) {
                     execution_failure = Some(IpcError::new(
                         "AG_CURRENT_DOC_READ_REQUIRED",
@@ -1612,11 +1823,28 @@ async fn execute_tool_call<R: tauri::Runtime>(
                                     )
                                 })
                                 .collect();
+                            let batch_index = facts
+                                .task_run_id
+                                .and_then(|tid| {
+                                    facts
+                                        .state
+                                        .db
+                                        .lock()
+                                        .ok()
+                                        .map(|conn| ag::task::preview_chunk_count(&conn, tid))
+                                })
+                                .map(|prior| {
+                                    u32::try_from(prior).unwrap_or(u32::MAX).saturating_add(1)
+                                })
+                                .unwrap_or(1);
+                            let fallback_anchor = extract_last_proposal_anchor(params, &[]);
                             let result = proposal_result_projection(
                                 &edit_result.proposal_batch_id,
                                 &edit_result.rel_path,
                                 &edit_result.projections,
                                 preview_checkpoint,
+                                batch_index,
+                                fallback_anchor.as_deref(),
                             );
                             (result.to_string(), true)
                         }
@@ -2544,7 +2772,10 @@ async fn run_provider_round(
                 serde_json::json!({"roundIndex": model_call_ordinal, "outcome": outcome_name}),
             )?;
             if let ent::gateway::RoundOutcome::Failed(error) = outcome {
-                return Ok(ProviderRoundResult::Failed { error, visible_output_chars });
+                return Ok(ProviderRoundResult::Failed {
+                    error,
+                    visible_output_chars,
+                });
             }
             outcome
         }
@@ -2555,6 +2786,68 @@ async fn run_provider_round(
         visible_output,
         visible_output_chars,
     }))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WriteToolBlockedFact {
+    reason: String,
+    reason_code: Option<String>,
+}
+
+fn build_write_tool_blocked_fact(
+    result: &str,
+    execution_failure: Option<&IpcError>,
+) -> WriteToolBlockedFact {
+    let reason_code = if result.contains("ExplicitEditTargetSet")
+        || execution_failure
+            .is_some_and(|error| error.code == "AG_EDIT_TARGET_NOT_AUTHORIZED")
+    {
+        Some("missing_authorization".to_string())
+    } else if execution_failure.is_some_and(|error| {
+        matches!(
+            error.code.as_str(),
+            "AG_BLOCK_OPERATION_BASE_STALE" | "ED_DRAFT_BASE_ADVANCED" | "DE_BASE_MISMATCH"
+        )
+    }) {
+        Some("baseline_stale".to_string())
+    } else {
+        None
+    };
+    WriteToolBlockedFact {
+        reason: result.chars().take(240).collect(),
+        reason_code,
+    }
+}
+
+/// 当本轮写工具已被拒绝/受阻且模型以非空说明正文正常结束但漏填 `completion` 时，
+/// 自动补齐 `blocked` 结算，避免误报 `AG_EDIT_TOOL_REQUIRED`。
+fn resolve_effective_completion<'a>(
+    control_completion: Option<&'a ag::model_output::ModelCompletion>,
+    synthesized_storage: &'a mut Option<ag::model_output::ModelCompletion>,
+    intent: &ag::context::IntentResultV2,
+    proposed_diff: bool,
+    edit_blocked_reported: bool,
+    visible_output: &str,
+    write_tool_blocked: Option<&WriteToolBlockedFact>,
+) -> Option<&'a ag::model_output::ModelCompletion> {
+    if let Some(completion) = control_completion {
+        return Some(completion);
+    }
+    if !proposed_diff
+        && !edit_blocked_reported
+        && !visible_output.trim().is_empty()
+        && intent.side_effect_intent == ag::context::SideEffectIntentV2::ContentProposal
+    {
+        if let Some(blocked) = write_tool_blocked {
+            *synthesized_storage = Some(ag::model_output::ModelCompletion {
+                status: "blocked".to_string(),
+                reason: blocked.reason.clone(),
+                reason_code: blocked.reason_code.clone(),
+            });
+            return synthesized_storage.as_ref();
+        }
+    }
+    None
 }
 
 /// 判定 final 响应是否缺少本轮必需的终态工具产物；返回 Some(error) 表示应终止本轮。
@@ -2602,6 +2895,7 @@ fn park_clarification<R: tauri::Runtime>(
     turn_id: &str,
     task_run_id: Option<&str>,
     turn_state: &mut ag::turn::TurnState,
+    cancelled: &Arc<AtomicBool>,
     intent: ag::context::IntentResultV2,
     initial_prompt: String,
     question: String,
@@ -2619,7 +2913,7 @@ fn park_clarification<R: tauri::Runtime>(
     }));
     *turn_state = ag::turn::transition(*turn_state, ag::turn::TurnEvent::ModelClarification)
         .ok_or_else(sm_error)?;
-    park_agent_turn_for_clarification(
+    let park_result = park_agent_turn_for_clarification(
         state,
         session_id,
         turn_id,
@@ -2629,12 +2923,37 @@ fn park_clarification<R: tauri::Runtime>(
             initial_prompt,
             continuation_messages: checkpoint_messages,
         },
-    )?;
-    emit_ag01(app, turn_id, *turn_state);
-    emitter.emit(
+    );
+    if let Err(error) = park_result {
+        if cancelled.load(Ordering::Acquire) {
+            finish_cancelled_turn(
+                state,
+                app,
+                emitter,
+                latch,
+                turn_id,
+                task_run_id,
+                *turn_state,
+            );
+            return Ok(());
+        }
+        return Err(error);
+    }
+    let projected = match emitter.emit(
         latch,
         AgTurnEventPayload::ClarificationRequired { text: question },
-    )?;
+    ) {
+        Ok(projected) => projected,
+        Err(error) => {
+            let _ = release_failed_parked_turn(state, session_id, turn_id);
+            return Err(error);
+        }
+    };
+    if !projected {
+        let _ = release_failed_parked_turn(state, session_id, turn_id);
+        return Ok(());
+    }
+    emit_ag01(app, turn_id, *turn_state);
     Ok(())
 }
 
@@ -2754,6 +3073,7 @@ struct RoundState {
     any_tool_called: bool,
     proposed_diff: bool,
     edit_blocked_reported: bool,
+    write_tool_blocked: Option<WriteToolBlockedFact>,
     final_prompt_audit: Option<FinalPromptAuditLog>,
     capability_use_tracker: ag::tool_registry::CapabilityGrantUseTrackerV2,
     prompt_package: ag::context::PromptPackageV2,
@@ -2765,6 +3085,7 @@ struct RoundState {
 struct DoneRoundFacts<'a> {
     state: &'a AppState,
     latch: &'a ag::turn::TerminalLatch,
+    cancelled: &'a Arc<AtomicBool>,
     session_id: &'a str,
     workspace_id: &'a str,
     turn_id: &'a str,
@@ -2783,6 +3104,7 @@ struct DoneRoundFacts<'a> {
     workspace_plan_completed: bool,
     proposed_diff: bool,
     edit_blocked_reported: bool,
+    write_tool_blocked: Option<WriteToolBlockedFact>,
     any_tool_called: bool,
     visible_output: &'a str,
     stop_reason: &'a str,
@@ -2817,6 +3139,7 @@ fn handle_done_round<R: tauri::Runtime>(
     let DoneRoundFacts {
         state,
         latch,
+        cancelled,
         session_id,
         workspace_id,
         turn_id,
@@ -2835,11 +3158,30 @@ fn handle_done_round<R: tauri::Runtime>(
         workspace_plan_completed,
         proposed_diff,
         edit_blocked_reported,
+        write_tool_blocked,
         any_tool_called,
         visible_output,
         stop_reason,
         model_call_ordinal,
     } = facts;
+    if cancelled.load(Ordering::Acquire) {
+        let _ = advance_tool_loop(
+            app,
+            turn_id,
+            &mut tool_loop_state,
+            ag::tool::ToolLoopEvent::Cancel,
+        );
+        finish_cancelled_turn(
+            state,
+            app,
+            emitter,
+            latch,
+            turn_id,
+            task_run_id.as_deref(),
+            turn_state,
+        );
+        return Ok(());
+    }
     let structure_warning = ag::model_output::answer_structure_warning(visible_output);
     emitter.record_internal(
         "answer_delivery_observed",
@@ -2907,6 +3249,7 @@ fn handle_done_round<R: tauri::Runtime>(
                 turn_id,
                 task_run_id.as_deref(),
                 &mut turn_state,
+                cancelled,
                 intent_result,
                 raw_prompt,
                 clarification_question,
@@ -2947,8 +3290,18 @@ fn handle_done_round<R: tauri::Runtime>(
         }
         ag::model_output::ModelNextAction::Final => {}
     }
+    let mut synthesized_completion = None;
+    let effective_completion = resolve_effective_completion(
+        control.completion.as_ref(),
+        &mut synthesized_completion,
+        &intent_result,
+        proposed_diff,
+        edit_blocked_reported,
+        visible_output,
+        write_tool_blocked.as_ref(),
+    );
     if let Some(error) = terminal_tool_requirement_error(
-        control.completion.is_some(),
+        effective_completion.is_some(),
         workspace_plan_completed,
         &intent_result,
         proposed_diff,
@@ -2976,7 +3329,7 @@ fn handle_done_round<R: tauri::Runtime>(
                 "code": &error.code,
                 "intentType": &intent_result.intent_type,
                 "sideEffectIntent": &intent_result.side_effect_intent,
-                "hasCompletion": control.completion.is_some(),
+                "hasCompletion": effective_completion.is_some(),
                 "workspacePlanCompleted": workspace_plan_completed,
                 "proposedDiff": proposed_diff,
                 "editBlockedReported": edit_blocked_reported,
@@ -3003,6 +3356,24 @@ fn handle_done_round<R: tauri::Runtime>(
             app,
             turn_id,
             &error,
+        );
+        return Ok(());
+    }
+    if cancelled.load(Ordering::Acquire) {
+        let _ = advance_tool_loop(
+            app,
+            turn_id,
+            &mut tool_loop_state,
+            ag::tool::ToolLoopEvent::Cancel,
+        );
+        finish_cancelled_turn(
+            state,
+            app,
+            emitter,
+            latch,
+            turn_id,
+            task_run_id.as_deref(),
+            turn_state,
         );
         return Ok(());
     }
@@ -3034,7 +3405,7 @@ fn handle_done_round<R: tauri::Runtime>(
             active_doc_path,
             findings: &control.findings,
             any_tool_called,
-            completion: control.completion.as_ref(),
+            completion: effective_completion,
             side_effect_intent: &control.intent.side_effect_intent,
             structure_warning,
             stop_reason,
@@ -3259,6 +3630,7 @@ struct ToolCallState {
     any_tool_called: bool,
     proposed_diff: bool,
     edit_blocked_reported: bool,
+    write_tool_blocked: Option<WriteToolBlockedFact>,
 }
 
 struct ToolCallFlags {
@@ -3365,21 +3737,31 @@ fn park_decision_handoff<R: tauri::Runtime>(
         }
         return Err(error);
     }
-    let projected = emitter.emit(
+    let projected = match emitter.emit(
         latch,
         AgTurnEventPayload::DecisionRequestProposed {
             request_id: decision.request_id,
             kind: decision.kind,
             payload: decision.payload,
         },
-    )?;
+    ) {
+        Ok(projected) => projected,
+        Err(error) => {
+            let _ = release_failed_parked_turn(state, session_id, turn_id);
+            return Err(error);
+        }
+    };
     if !projected {
+        let _ = release_failed_parked_turn(state, session_id, turn_id);
         return Ok(());
     }
-    emitter.record_internal(
+    if let Err(error) = emitter.record_internal(
         "decision_wait_started",
         serde_json::json!({"requestId": request_id}),
-    )?;
+    ) {
+        let _ = release_failed_parked_turn(state, session_id, turn_id);
+        return Err(error);
+    }
     emit_ag01(app, turn_id, turn_state);
     Ok(())
 }
@@ -3726,6 +4108,8 @@ struct ToolCallExecContext<'a> {
     ws_root: Option<&'a str>,
     active_doc_path: Option<&'a str>,
     read_ctx: &'a ag::blocks::AgentReadContext,
+    edit_granularity: Option<ag::context::EditGranularityV1>,
+    verified_selection_blocks: std::collections::BTreeSet<String>,
 }
 
 struct ToolCallExecState {
@@ -3736,6 +4120,7 @@ struct ToolCallExecState {
     current_doc_read_confirmed: bool,
     proposed_diff: bool,
     edit_blocked_reported: bool,
+    write_tool_blocked: Option<WriteToolBlockedFact>,
 }
 
 struct ToolCallExecOutcome {
@@ -3784,6 +4169,8 @@ async fn execute_and_record_tool_call<R: tauri::Runtime>(
         ws_root,
         active_doc_path,
         read_ctx,
+        edit_granularity,
+        verified_selection_blocks,
     } = ctx;
     let event_emitter = emitter;
     let c = call;
@@ -3795,6 +4182,7 @@ async fn execute_and_record_tool_call<R: tauri::Runtime>(
         mut current_doc_read_confirmed,
         mut proposed_diff,
         mut edit_blocked_reported,
+        mut write_tool_blocked,
     } = exec_state;
     use ag::tool::ToolLoopEvent as TlEv;
     macro_rules! advance_or_finish {
@@ -3837,6 +4225,8 @@ async fn execute_and_record_tool_call<R: tauri::Runtime>(
             scope_candidates: &scope_candidates,
             current_doc_requires_tool_read,
             current_doc_read_confirmed,
+            edit_granularity,
+            verified_selection_blocks: &verified_selection_blocks,
             workspace_id: &workspace_id_for_turn,
             session_id: &session_id,
             turn_id: &turn_id,
@@ -3853,6 +4243,12 @@ async fn execute_and_record_tool_call<R: tauri::Runtime>(
     proposed_diff = execution.proposed_diff;
     edit_blocked_reported = execution.edit_blocked_reported;
     execution_failure = execution.execution_failure;
+    if !success && matches!(c.name.as_str(), "propose_edit" | "write_content") {
+        write_tool_blocked = Some(build_write_tool_blocked_fact(
+            &result,
+            execution_failure.as_ref(),
+        ));
+    }
     // 只把“目标属于本轮 ExplicitEditTargetSet 的真实块读取”记为已验证锚点；
     // 检查失败、正文分页、未授权目标都不进入后续回合的锚点事实。
     if success && c.name == "read_doc" && params.get("blocks").is_some() {
@@ -4002,6 +4398,7 @@ async fn execute_and_record_tool_call<R: tauri::Runtime>(
             current_doc_read_confirmed,
             proposed_diff,
             edit_blocked_reported,
+            write_tool_blocked,
         },
         success,
         end_after_diff_proposal,
@@ -4124,6 +4521,7 @@ fn finalize_tool_call<R: tauri::Runtime>(
         any_tool_called,
         proposed_diff,
         edit_blocked_reported,
+        write_tool_blocked,
     } = tool_state;
     let mut stop_after_current_tool = false;
     use ag::tool::ToolLoopEvent as TlEv;
@@ -4199,6 +4597,7 @@ fn finalize_tool_call<R: tauri::Runtime>(
             any_tool_called,
             proposed_diff,
             edit_blocked_reported,
+            write_tool_blocked,
         },
         stop: stop_after_current_tool,
     })
@@ -4265,6 +4664,7 @@ async fn run_one_tool_call<R: tauri::Runtime>(
         any_tool_called,
         proposed_diff,
         edit_blocked_reported,
+        write_tool_blocked,
     } = tool_state;
     use ag::tool::ToolLoopEvent as TlEv;
 
@@ -4373,7 +4773,10 @@ async fn run_one_tool_call<R: tauri::Runtime>(
     };
     if auth.validation_allows_execution
         && matches!(c.name.as_str(), "write_content" | "propose_edit")
-        && matches!(auth.tool_decision.as_ref(), Some(ag::tool::ToolDecision::Allow))
+        && matches!(
+            auth.tool_decision.as_ref(),
+            Some(ag::tool::ToolDecision::Allow)
+        )
     {
         ensure_task_run_for_content_proposal(
             state,
@@ -4401,6 +4804,11 @@ async fn run_one_tool_call<R: tauri::Runtime>(
     let validation_allows_execution = auth.validation_allows_execution;
     let scope_candidates = auth.scope_candidates;
     let context_failure_summary = auth.context_failure_summary;
+    let verified_selection_blocks = ag::prompt_runtime::verified_selection_block_ids(
+        &agent_context_facts,
+        active_doc_path.as_deref(),
+        &[],
+    );
     let exec = match execute_and_record_tool_call(
         &app,
         &event_emitter,
@@ -4415,6 +4823,8 @@ async fn run_one_tool_call<R: tauri::Runtime>(
             ws_root: ws_root.as_deref(),
             active_doc_path: active_doc_path.as_deref(),
             read_ctx: &read_ctx,
+            edit_granularity: intent_result.edit_granularity,
+            verified_selection_blocks,
         },
         ToolCallExecState {
             messages,
@@ -4424,6 +4834,7 @@ async fn run_one_tool_call<R: tauri::Runtime>(
             current_doc_read_confirmed,
             proposed_diff,
             edit_blocked_reported,
+            write_tool_blocked,
         },
         c,
         &params,
@@ -4447,13 +4858,14 @@ async fn run_one_tool_call<R: tauri::Runtime>(
         ToolCallExecResult::Continue(outcome) => outcome,
     };
     let ToolCallExecState {
-        messages,
+        mut messages,
         continuation_messages,
         failed_read_signatures,
         tool_loop_state,
         current_doc_read_confirmed,
         proposed_diff,
         edit_blocked_reported,
+        write_tool_blocked,
     } = exec.state;
     let success = exec.success;
     let end_after_diff_proposal = exec.end_after_diff_proposal;
@@ -4476,6 +4888,50 @@ async fn run_one_tool_call<R: tauri::Runtime>(
             cancelled.clone(),
         )
         .await?;
+        // 将刷新后的最新 sessionVersion / contentHash 直接写回刚生成的 propose_edit 回执，
+        // 避免模型在同一回合连提下一批修改卡或删下一张表时仍沿用旧 base 触发 BASE_STALE / TABLE_STALE_SNAPSHOT。
+        if let Some(snap) = active_snapshot.as_ref() {
+            if let (Some(version), Some(hash)) =
+                (snap.session_version, snap.content_hash.as_deref())
+            {
+                if let Some(last_msg) = messages.last_mut() {
+                    if last_msg.get("role").and_then(|v| v.as_str()) == Some("tool") {
+                        if let Some(content_str) =
+                            last_msg.get("content").and_then(|v| v.as_str())
+                        {
+                            if let Ok(mut wrapper) =
+                                serde_json::from_str::<serde_json::Value>(content_str)
+                            {
+                                let next_base = serde_json::json!({
+                                    "sessionVersion": version,
+                                    "contentHash": hash,
+                                });
+                                if let Some(tool_res_str) =
+                                    wrapper.get("toolResult").and_then(|v| v.as_str())
+                                {
+                                    if let Ok(mut inner) =
+                                        serde_json::from_str::<serde_json::Value>(tool_res_str)
+                                    {
+                                        inner["next_base"] = next_base;
+                                        if let Some(summary) =
+                                            inner.get("summary").and_then(|v| v.as_str())
+                                        {
+                                            inner["summary"] = serde_json::Value::String(format!(
+                                                "{summary} 最新 base: sessionVersion={version}, contentHash={hash}。"
+                                            ));
+                                        }
+                                        wrapper["toolResult"] =
+                                            serde_json::Value::String(inner.to_string());
+                                        last_msg["content"] =
+                                            serde_json::Value::String(wrapper.to_string());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     finalize_tool_call(
         &app,
@@ -4513,6 +4969,7 @@ async fn run_one_tool_call<R: tauri::Runtime>(
             any_tool_called,
             proposed_diff,
             edit_blocked_reported,
+            write_tool_blocked,
         },
     )
 }
@@ -4702,6 +5159,7 @@ struct ToolCallsRoundState {
     any_tool_called: bool,
     proposed_diff: bool,
     edit_blocked_reported: bool,
+    write_tool_blocked: Option<WriteToolBlockedFact>,
     final_only_correction_pending: bool,
     parameter_correction_pending: bool,
     read_failure_final_pending: bool,
@@ -4763,6 +5221,7 @@ async fn handle_tool_calls_round<R: tauri::Runtime>(
         any_tool_called: _,
         mut proposed_diff,
         mut edit_blocked_reported,
+        mut write_tool_blocked,
         mut final_only_correction_pending,
         mut parameter_correction_pending,
         mut read_failure_final_pending,
@@ -4912,6 +5371,7 @@ async fn handle_tool_calls_round<R: tauri::Runtime>(
         any_tool_called: true,
         proposed_diff,
         edit_blocked_reported,
+        write_tool_blocked,
     };
     let current_doc_requires_tool_read;
     let any_tool_called;
@@ -4952,6 +5412,7 @@ async fn handle_tool_calls_round<R: tauri::Runtime>(
             any_tool_called = state.any_tool_called;
             proposed_diff = state.proposed_diff;
             edit_blocked_reported = state.edit_blocked_reported;
+            write_tool_blocked = state.write_tool_blocked;
             final_only_correction_pending = tool_call_flags.final_only_correction_pending;
             parameter_correction_pending = tool_call_flags.parameter_correction_pending;
             read_failure_final_pending = tool_call_flags.read_failure_final_pending;
@@ -4976,6 +5437,7 @@ async fn handle_tool_calls_round<R: tauri::Runtime>(
         any_tool_called,
         proposed_diff,
         edit_blocked_reported,
+        write_tool_blocked,
         final_only_correction_pending,
         parameter_correction_pending,
         read_failure_final_pending,
@@ -5020,7 +5482,11 @@ fn stream_length_truncation(error: &IpcError) -> bool {
             || error.message.contains("max_tokens"))
 }
 
-fn stream_timeout_is_retryable(error: &IpcError, visible_output_chars: usize, attempt: u32) -> bool {
+fn stream_timeout_is_retryable(
+    error: &IpcError,
+    visible_output_chars: usize,
+    attempt: u32,
+) -> bool {
     attempt < 2
         && (matches!(
             error.code.as_str(),
@@ -5160,7 +5626,11 @@ async fn run_provider_round_with_gate<R: tauri::Runtime>(
             workspace_plan_completed,
         )
         .await?;
-        if let ProviderRoundResult::Failed { error, visible_output_chars } = &result {
+        if let ProviderRoundResult::Failed {
+            error,
+            visible_output_chars,
+        } = &result
+        {
             event_emitter.record_internal(
                 "attempt_failed",
                 serde_json::json!({
@@ -5434,6 +5904,7 @@ async fn handle_round_outcome<R: tauri::Runtime>(
         mut any_tool_called,
         mut proposed_diff,
         mut edit_blocked_reported,
+        mut write_tool_blocked,
         final_prompt_audit,
         mut capability_use_tracker,
         mut prompt_package,
@@ -5464,6 +5935,7 @@ async fn handle_round_outcome<R: tauri::Runtime>(
                 DoneRoundFacts {
                     state,
                     latch: &terminal_latch,
+                    cancelled: &cancelled,
                     session_id: &session_id,
                     workspace_id: &workspace_id_for_turn,
                     turn_id: &turn_id,
@@ -5482,6 +5954,7 @@ async fn handle_round_outcome<R: tauri::Runtime>(
                     workspace_plan_completed,
                     proposed_diff,
                     edit_blocked_reported,
+                    write_tool_blocked,
                     any_tool_called,
                     visible_output: &visible_output,
                     stop_reason: &stop_reason,
@@ -5531,6 +6004,7 @@ async fn handle_round_outcome<R: tauri::Runtime>(
                 any_tool_called,
                 proposed_diff,
                 edit_blocked_reported,
+                write_tool_blocked,
                 final_only_correction_pending,
                 parameter_correction_pending,
                 read_failure_final_pending,
@@ -5568,6 +6042,7 @@ async fn handle_round_outcome<R: tauri::Runtime>(
                     any_tool_called = tool_calls_state.any_tool_called;
                     proposed_diff = tool_calls_state.proposed_diff;
                     edit_blocked_reported = tool_calls_state.edit_blocked_reported;
+                    write_tool_blocked = tool_calls_state.write_tool_blocked;
                     final_only_correction_pending = tool_calls_state.final_only_correction_pending;
                     parameter_correction_pending = tool_calls_state.parameter_correction_pending;
                     read_failure_final_pending = tool_calls_state.read_failure_final_pending;
@@ -5634,6 +6109,7 @@ async fn handle_round_outcome<R: tauri::Runtime>(
         any_tool_called,
         proposed_diff,
         edit_blocked_reported,
+        write_tool_blocked,
         final_prompt_audit,
         capability_use_tracker,
         prompt_package,
@@ -5759,6 +6235,7 @@ async fn run_round_loop<R: tauri::Runtime>(
             any_tool_called,
             proposed_diff,
             edit_blocked_reported,
+            write_tool_blocked,
             mut final_prompt_audit,
             capability_use_tracker,
             prompt_package,
@@ -5888,6 +6365,7 @@ async fn run_round_loop<R: tauri::Runtime>(
                 any_tool_called,
                 proposed_diff,
                 edit_blocked_reported,
+                write_tool_blocked,
                 final_prompt_audit,
                 capability_use_tracker,
                 prompt_package,
@@ -6011,6 +6489,7 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
     )?;
     let proposed_diff = false;
     let edit_blocked_reported = false;
+    let write_tool_blocked = None;
 
     // SM-AG-02 工具循环：注册/权限校验与本回合冻结的执行策略。
     // 循环经状态机驱动 + 广播 sm:SM-AG-02（ModelStreaming→ToolValidating→ToolExecuting→ResultRecording→
@@ -6084,6 +6563,7 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         any_tool_called,
         proposed_diff,
         edit_blocked_reported,
+        write_tool_blocked,
         final_prompt_audit,
         capability_use_tracker,
         prompt_package,
@@ -6532,11 +7012,16 @@ mod tests {
             ]
         }));
         let projections = vec![first, test_projection("diff-2")];
-        let result = proposal_result_projection("batch-1", "notes/a.md", &projections, false);
+        let result =
+            proposal_result_projection("batch-1", "notes/a.md", &projections, false, 1, None);
         let summary = result["summary"].as_str().expect("summary string");
+        assert!(summary.contains("第 1 批"), "{summary}");
         assert!(summary.contains("2 张"), "{summary}");
         assert!(summary.contains("待确认"), "{summary}");
         assert_eq!(result["proposal_batch_id"], "batch-1");
+        assert_eq!(result["batch_index"], 1);
+        assert_eq!(result["next_anchor_block_id"], "new-2");
+        assert_eq!(result["pacing_hint"], "continue");
         assert_eq!(result["diff_ids"], serde_json::json!(["diff-1", "diff-2"]));
         assert_eq!(result["rel_path"], "notes/a.md");
         assert_eq!(
@@ -6551,16 +7036,55 @@ mod tests {
             result["created_block_ids"],
             serde_json::json!(["new-1", "new-2"])
         );
+
+        let wrap_up = proposal_result_projection(
+            "batch-8",
+            "notes/a.md",
+            &[test_projection("diff-8")],
+            false,
+            8,
+            Some("fallback-anchor"),
+        );
+        assert_eq!(wrap_up["batch_index"], 8);
+        assert_eq!(wrap_up["next_anchor_block_id"], "fallback-anchor");
+        assert_eq!(wrap_up["pacing_hint"], "wrap_up");
+        assert_eq!(
+            extract_last_proposal_anchor(
+                &serde_json::json!({"replace_block": {"block_id": "rb-9"}}),
+                &[],
+            )
+            .as_deref(),
+            Some("rb-9")
+        );
+        assert!(result.get("health_warnings").is_none());
+    }
+
+    #[test]
+    fn proposal_health_check_detects_heading_skip_bare_html_and_long_paragraph() {
+        let mut md = test_projection("diff-md");
+        let long_para = "字".repeat(420);
+        md.after_text = format!("# 标题\n### 跳级\n<p>污染&nbsp;</p>\n```\n<p>ignored</p>\n```\n{long_para}");
+        let result = proposal_result_projection("batch-h", "notes/h.md", &[md], false, 1, None);
+        let warnings = result["health_warnings"]
+            .as_array()
+            .expect("health_warnings array");
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert!(warnings[0].as_str().unwrap().contains("H1 → H3"));
+        assert!(warnings[1].as_str().unwrap().contains("裸 HTML"));
+        assert!(warnings[2].as_str().unwrap().contains("420 字符"));
+        assert!(result["summary"].as_str().unwrap().contains("健康度自检提醒"));
+
+        let mut docx = test_projection("diff-docx");
+        docx.after_text = "<p>正常HTML投影</p>".to_string();
+        let clean_docx =
+            proposal_result_projection("batch-d", "docs/d.docx", &[docx], false, 1, None);
+        assert!(clean_docx.get("health_warnings").is_none());
     }
 
     #[test]
     fn stream_timeout_retry_only_before_visible_output() {
-        let timeout = crate::ipc::IpcError::new(
-            "AG_GW_STREAM_TIMEOUT",
-            "模型流未完整结束",
-            true,
-            false,
-        );
+        let timeout =
+            crate::ipc::IpcError::new("AG_GW_STREAM_TIMEOUT", "模型流未完整结束", true, false);
         assert!(stream_timeout_is_retryable(&timeout, 0, 1));
         assert!(!stream_timeout_is_retryable(&timeout, 1, 1));
         assert!(!stream_timeout_is_retryable(&timeout, 0, 2));
@@ -6731,16 +7255,22 @@ mod tests {
     fn terminal_tool_requirement_error_matches_existing_terminal_semantics() {
         let mut intent = ag::context::IntentResultV2::unresolved();
         intent.side_effect_intent = ag::context::SideEffectIntentV2::ContentProposal;
-        assert!(terminal_tool_requirement_error(true, false, &intent, false, false, false).is_none());
+        assert!(
+            terminal_tool_requirement_error(true, false, &intent, false, false, false).is_none()
+        );
         assert_eq!(
             terminal_tool_requirement_error(false, false, &intent, false, false, false)
                 .expect("missing propose_edit")
                 .code,
             "AG_EDIT_TOOL_REQUIRED"
         );
-        assert!(terminal_tool_requirement_error(false, false, &intent, true, false, false).is_none());
+        assert!(
+            terminal_tool_requirement_error(false, false, &intent, true, false, false).is_none()
+        );
         intent.side_effect_intent = ag::context::SideEffectIntentV2::StructurePlan;
-        assert!(terminal_tool_requirement_error(false, true, &intent, false, false, false).is_none());
+        assert!(
+            terminal_tool_requirement_error(false, true, &intent, false, false, false).is_none()
+        );
         assert_eq!(
             terminal_tool_requirement_error(false, false, &intent, false, false, false)
                 .expect("missing plan")
@@ -6748,6 +7278,54 @@ mod tests {
             "AG_WORKSPACE_PLAN_TOOL_REQUIRED"
         );
         intent.side_effect_intent = ag::context::SideEffectIntentV2::None;
-        assert!(terminal_tool_requirement_error(false, false, &intent, false, false, false).is_none());
+        assert!(
+            terminal_tool_requirement_error(false, false, &intent, false, false, false).is_none()
+        );
+    }
+
+    // covers: BR-AG-STATE-005
+    // covers: BR-AG-DATA-003
+    #[test]
+    fn write_tool_blocked_synthesizes_blocked_completion_instead_of_edit_tool_required() {
+        let mut intent = ag::context::IntentResultV2::unresolved();
+        intent.side_effect_intent = ag::context::SideEffectIntentV2::ContentProposal;
+        let blocked = build_write_tool_blocked_fact(
+            "既有文档 2026_Q4客户端架构重构方案.docx 不在当前 ExplicitEditTargetSet",
+            None,
+        );
+        assert_eq!(blocked.reason_code.as_deref(), Some("missing_authorization"));
+
+        let mut storage = None;
+        let effective = resolve_effective_completion(
+            None,
+            &mut storage,
+            &intent,
+            false,
+            false,
+            "目标文档不在授权范围内，无法修改。",
+            Some(&blocked),
+        )
+        .expect("synthesized blocked completion");
+        assert_eq!(effective.status, "blocked");
+        assert_eq!(
+            effective.reason_code.as_deref(),
+            Some("missing_authorization")
+        );
+        assert!(
+            terminal_tool_requirement_error(true, false, &intent, false, false, true).is_none()
+        );
+
+        // 未发生写工具被拒且未提供 completion 时，仍必须触发 AG_EDIT_TOOL_REQUIRED。
+        let mut empty_storage = None;
+        assert!(resolve_effective_completion(
+            None,
+            &mut empty_storage,
+            &intent,
+            false,
+            false,
+            "只读了文档，尚未调用 propose_edit。",
+            None,
+        )
+        .is_none());
     }
 }

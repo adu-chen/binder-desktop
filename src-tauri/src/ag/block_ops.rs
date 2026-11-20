@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 // 单张裁决卡的切分与载荷上限由 `edit_support` 的单一来源负责。
 const MAX_TEXT_UTF16: usize = 200_000;
 const WRITABLE_NODE_TYPES: &[&str] = &["paragraph", "heading", "codeBlock"];
+const INSERTABLE_CONTAINER_TYPES: &[&str] = &["bulletList", "orderedList", "blockquote"];
 const INLINE_NODE_TYPES: &[&str] = &["text", "hardBreak"];
 const MARK_TYPES: &[&str] = &[
     "bold",
@@ -277,23 +278,100 @@ fn target_for<'a>(
         })
 }
 
-/// AG-STRATEGY-04：为 insert/append 新块兜底生成唯一 attrs.blockId（模型未显式给时）。
+fn validate_inserted_node(
+    value: &Value,
+    text_utf16: &mut usize,
+    depth: u8,
+) -> Result<String, IpcError> {
+    if depth > 4 {
+        return Err(invalid("结构化插入节点嵌套层级过深"));
+    }
+    let node = object(value, "afterNode")?;
+    let node_type = node
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid("afterNode.type 必须是字符串"))?;
+    if WRITABLE_NODE_TYPES.contains(&node_type) {
+        if let Some(content) = node.get("content") {
+            let content = content
+                .as_array()
+                .ok_or_else(|| invalid("afterNode.content 必须是数组"))?;
+            for child in content {
+                validate_inline_node(child, text_utf16)?;
+            }
+        }
+        return Ok(node_type.to_string());
+    }
+    if depth == 0 && INSERTABLE_CONTAINER_TYPES.contains(&node_type) {
+        let content = node
+            .get("content")
+            .and_then(Value::as_array)
+            .filter(|items| !items.is_empty())
+            .ok_or_else(|| invalid(format!("{node_type}.content 必须是非空数组")))?;
+        match node_type {
+            "bulletList" | "orderedList" => {
+                for item in content {
+                    let item_obj = object(item, "listItem")?;
+                    if item_obj.get("type").and_then(Value::as_str) != Some("listItem") {
+                        return Err(invalid("列表容器子节点必须是 listItem"));
+                    }
+                    let item_children = item_obj
+                        .get("content")
+                        .and_then(Value::as_array)
+                        .filter(|items| !items.is_empty())
+                        .ok_or_else(|| invalid("listItem.content 必须是非空数组"))?;
+                    for grand in item_children {
+                        let grand_type = validate_inserted_node(grand, text_utf16, depth + 1)?;
+                        if !WRITABLE_NODE_TYPES.contains(&grand_type.as_str()) {
+                            return Err(invalid("listItem 仅允许包含段落/标题/代码块"));
+                        }
+                    }
+                }
+            }
+            "blockquote" => {
+                for child in content {
+                    let child_type = validate_inserted_node(child, text_utf16, depth + 1)?;
+                    if !WRITABLE_NODE_TYPES.contains(&child_type.as_str()) {
+                        return Err(invalid("blockquote 仅允许包含段落/标题/代码块"));
+                    }
+                }
+            }
+            _ => {}
+        }
+        return Ok(node_type.to_string());
+    }
+    Err(invalid(format!("afterNode.type {node_type} 不在可写子集")))
+}
+
+/// AG-STRATEGY-04：为 insert/append 新块及容器子节点兜底生成唯一 attrs.blockId（模型未显式给时）。
 /// 使前端 nodeFromJSON 生成的新块自带稳定 id，可被跨批/后续操作锚定，根治"新块无 id 错乱"。
 fn ensure_new_block_id(after_node: Value) -> Value {
     let mut node = after_node;
     if let Some(obj) = node.as_object_mut() {
-        let block_id = obj
-            .get("attrs")
-            .and_then(|attrs| attrs.get("blockId"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("new_block_{}", uuid::Uuid::new_v4()));
-        let attrs = obj
-            .entry("attrs")
-            .or_insert_with(|| Value::Object(Map::new()));
-        if let Some(attrs_obj) = attrs.as_object_mut() {
-            attrs_obj.insert("blockId".to_string(), Value::String(block_id));
+        let node_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        let needs_block_id = WRITABLE_NODE_TYPES.contains(&node_type)
+            || INSERTABLE_CONTAINER_TYPES.contains(&node_type)
+            || node_type == "listItem";
+        if needs_block_id {
+            let block_id = obj
+                .get("attrs")
+                .and_then(|attrs| attrs.get("blockId"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("new_block_{}", uuid::Uuid::new_v4()));
+            let attrs = obj
+                .entry("attrs")
+                .or_insert_with(|| Value::Object(Map::new()));
+            if let Some(attrs_obj) = attrs.as_object_mut() {
+                attrs_obj.insert("blockId".to_string(), Value::String(block_id));
+            }
+        }
+        if let Some(children) = obj.get_mut("content").and_then(Value::as_array_mut) {
+            for child in children.iter_mut() {
+                let taken = std::mem::replace(child, Value::Null);
+                *child = ensure_new_block_id(taken);
+            }
         }
     }
     node
@@ -433,27 +511,8 @@ pub fn validate_and_build(
                     .after_node
                     .as_ref()
                     .ok_or_else(|| invalid("insert_before/insert_after 必须提供 afterNode"))?;
-                let node = object(after_node, "afterNode")?;
-                let node_type = node
-                    .get("type")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| invalid("afterNode.type 必须是字符串"))?;
-                if !WRITABLE_NODE_TYPES.contains(&node_type) {
-                    return Err(invalid(format!(
-                        "afterNode.type {} 不在可写子集",
-                        node_type
-                    )));
-                }
-                // 新块 attrs 可含 blockId；缺省由后端兜底生成唯一 id（AG-STRATEGY-04）。
                 let mut text_utf16 = 0usize;
-                if let Some(content) = node.get("content") {
-                    let content = content
-                        .as_array()
-                        .ok_or_else(|| invalid("afterNode.content 必须是数组"))?;
-                    for child in content {
-                        validate_inline_node(child, &mut text_utf16)?;
-                    }
-                }
+                let node_type = validate_inserted_node(after_node, &mut text_utf16, 0)?;
                 if text_utf16 > MAX_TEXT_UTF16 {
                     return Err(invalid("结构化块操作文本超过大小限制"));
                 }
@@ -462,7 +521,7 @@ pub fn validate_and_build(
                     op: operation.op.clone(),
                     block_id: operation.block_id.clone(),
                     fingerprint: String::new(),
-                    expected_node_type: node_type.to_string(),
+                    expected_node_type: node_type,
                     before_node: empty_before,
                     after_node: ensure_new_block_id(operation.after_node.unwrap_or(Value::Null)),
                     adjudication_group: operation.adjudication_group,
@@ -474,26 +533,8 @@ pub fn validate_and_build(
                     .after_node
                     .as_ref()
                     .ok_or_else(|| invalid("append 必须提供 afterNode"))?;
-                let node = object(after_node, "afterNode")?;
-                let node_type = node
-                    .get("type")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| invalid("afterNode.type 必须是字符串"))?;
-                if !WRITABLE_NODE_TYPES.contains(&node_type) {
-                    return Err(invalid(format!(
-                        "afterNode.type {} 不在可写子集",
-                        node_type
-                    )));
-                }
                 let mut text_utf16 = 0usize;
-                if let Some(content) = node.get("content") {
-                    let content = content
-                        .as_array()
-                        .ok_or_else(|| invalid("afterNode.content 必须是数组"))?;
-                    for child in content {
-                        validate_inline_node(child, &mut text_utf16)?;
-                    }
-                }
+                let node_type = validate_inserted_node(after_node, &mut text_utf16, 0)?;
                 if text_utf16 > MAX_TEXT_UTF16 {
                     return Err(invalid("结构化块操作文本超过大小限制"));
                 }
@@ -502,14 +543,14 @@ pub fn validate_and_build(
                     op: operation.op,
                     block_id: String::new(),
                     fingerprint: String::new(),
-                    expected_node_type: node_type.to_string(),
+                    expected_node_type: node_type,
                     before_node: empty_before,
                     after_node: ensure_new_block_id(operation.after_node.unwrap_or(Value::Null)),
                     adjudication_group: operation.adjudication_group,
                 });
             }
-            // AG-TASK-01 F2：删除块。仅允许 role=content 且 capabilities 含 delete_node 的原子块；
-            // 容器/原子块（含子块）拒绝级联删除。删除不需要 afterNode/fingerprint（无 after 节点）。
+            // AG-TASK-01 F2：删除块。允许 role=content 且 capabilities 含 delete_node 的块，
+            // 以及不含表格/图片/受保护子树的顶层文本容器（bulletList/orderedList/blockquote）。
             "delete_node" => {
                 if operation.block_id.trim().is_empty() {
                     return Err(invalid("delete_node 必须提供 blockId"));
@@ -521,18 +562,29 @@ pub fn validate_and_build(
                     )));
                 }
                 let target = target_for(snapshot, &operation.block_id)?;
-                if target.role != "content"
-                    || !target
+                let content_deletable = target.role == "content"
+                    && target
                         .capabilities
                         .iter()
-                        .any(|capability| capability == "delete_node")
-                {
-                    return Err(IpcError::new(
-                        "AG_BLOCK_OPERATION_TARGET_READONLY",
-                        &format!(
-                            "块 {} 是容器、原子块或受保护块，不能删除（1.0 不级联删除子树）",
+                        .any(|capability| capability == "delete_node");
+                if !content_deletable && !is_deletable_text_container(target) {
+                    let message = match target.node_type.as_deref() {
+                        Some("table" | "tableRow" | "tableCell" | "tableHeader") => format!(
+                            "块 {} 属于表格结构，不能通过 block_ops.delete_node 删除；请先调用 list_tables 获取 tableId 与 fingerprint，再使用 propose_edit(operation=\"table_ops\", operations=[{{\"op\":\"delete_table\"}}]) 删除整张表格",
                             operation.block_id
                         ),
+                        Some("image") => format!(
+                            "块 {} 属于图片原子块，不能通过 block_ops.delete_node 删除；请先调用 list_images 获取 imageId 与 fingerprint，再使用 propose_edit(operation=\"image_ops\", operations=[{{\"op\":\"delete_image\", ...}}]) 删除图片",
+                            operation.block_id
+                        ),
+                        _ => format!(
+                            "块 {} 是受保护容器或原子块，不能删除",
+                            operation.block_id
+                        ),
+                    };
+                    return Err(IpcError::new(
+                        "AG_BLOCK_OPERATION_TARGET_READONLY",
+                        &message,
                         false,
                         false,
                     ));
@@ -571,6 +623,98 @@ pub fn validate_and_build(
     })
 }
 
+fn node_json_has_protected_descendant(node: &Value) -> bool {
+    let Some(obj) = node.as_object() else {
+        return false;
+    };
+    if let Some(ty) = obj.get("type").and_then(Value::as_str) {
+        if matches!(ty, "table" | "image" | "coverPage" | "tocBlock") {
+            return true;
+        }
+    }
+    if obj
+        .get("attrs")
+        .and_then(|v| v.get("docxProtected"))
+        .is_some_and(|v| !v.is_null())
+    {
+        return true;
+    }
+    obj.get("content")
+        .and_then(Value::as_array)
+        .is_some_and(|items| items.iter().any(node_json_has_protected_descendant))
+}
+
+fn is_deletable_text_container(target: &crate::ag::blocks::AgentEditableBlock) -> bool {
+    target.role == "container"
+        && matches!(
+            target.node_type.as_deref(),
+            Some("bulletList" | "orderedList" | "blockquote")
+        )
+        && !node_json_has_protected_descendant(&target.node_json)
+}
+
+fn build_adjudication_block_spans<'a>(
+    snapshot: &'a AgentEditableSnapshot,
+) -> (std::collections::BTreeMap<&'a str, (usize, usize)>, usize) {
+    let blocks = &snapshot.blocks;
+    let n = blocks.len();
+    let mut subtree_end = vec![0usize; n];
+    for i in 0..n {
+        let mut end = i + 1;
+        if is_deletable_text_container(&blocks[i]) {
+            while end < n && blocks[end].depth > blocks[i].depth {
+                end += 1;
+            }
+        }
+        subtree_end[i] = end;
+    }
+
+    let mut slots: Vec<Option<usize>> = vec![None; n];
+    let mut next_pos = 0usize;
+    for i in 0..n {
+        if blocks[i].role == "content" {
+            slots[i] = Some(next_pos);
+            next_pos += 1;
+        } else if is_deletable_text_container(&blocks[i]) {
+            let has_content_descendant = (i + 1..subtree_end[i])
+                .any(|j| blocks[j].role == "content");
+            if !has_content_descendant {
+                slots[i] = Some(next_pos);
+                next_pos += 1;
+            }
+        }
+    }
+
+    let mut spans = std::collections::BTreeMap::new();
+    for i in 0..n {
+        let Some(id) = blocks[i].block_id.as_deref() else {
+            continue;
+        };
+        if blocks[i].role == "content" {
+            if let Some(pos) = slots[i] {
+                spans.insert(id, (pos, pos));
+            }
+        } else if is_deletable_text_container(&blocks[i]) {
+            if let Some(pos) = slots[i] {
+                spans.insert(id, (pos, pos));
+            } else {
+                let mut min_pos = usize::MAX;
+                let mut max_pos = 0usize;
+                for j in (i + 1)..subtree_end[i] {
+                    if let Some(pos) = slots[j] {
+                        min_pos = min_pos.min(pos);
+                        max_pos = max_pos.max(pos);
+                    }
+                }
+                if min_pos <= max_pos {
+                    spans.insert(id, (min_pos, max_pos));
+                }
+            }
+        }
+    }
+    (spans, next_pos)
+}
+
 /**
  * @GOV
  * codes:    BR-DE-DATA-001-RB-DE-DE-DIFF-006
@@ -592,38 +736,33 @@ pub fn split_adjudication_groups(
     payload: &StructuredBlockEditPayload,
     snapshot: &AgentEditableSnapshot,
 ) -> Result<Vec<StructuredBlockEditPayload>, IpcError> {
-    let block_order = snapshot
-        .blocks
-        .iter()
-        .filter(|block| block.role == "content")
-        .enumerate()
-        .filter_map(|(position, block)| block.block_id.as_deref().map(|id| (id, position)))
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let (block_spans, next_pos) = build_adjudication_block_spans(snapshot);
     let mut ordered = payload
         .operations
         .iter()
         .cloned()
         .enumerate()
         .map(|(source_index, operation)| {
-            let position = if operation.op == "append" {
-                snapshot.blocks.len().saturating_add(source_index)
+            let span = if operation.op == "append" {
+                let pos = next_pos.saturating_add(source_index);
+                (pos, pos)
             } else {
-                block_order
+                block_spans
                     .get(operation.block_id.as_str())
                     .copied()
                     .ok_or_else(|| invalid(format!("分组目标 {} 已失效", operation.block_id)))?
             };
-            Ok((position, source_index, operation))
+            Ok((span, source_index, operation))
         })
         .collect::<Result<Vec<_>, IpcError>>()?;
-    ordered.sort_by_key(|(position, source_index, _)| (*position, *source_index));
+    ordered.sort_by_key(|((start, _), source_index, _)| (*start, *source_index));
 
-    let mut groups: Vec<Vec<(usize, StructuredBlockOperation)>> = Vec::new();
+    let mut groups: Vec<Vec<(usize, usize, StructuredBlockOperation)>> = Vec::new();
     // 同一锚点的操作必须落在同一裁决组：同坐标插入只有在同一张卡内才能按 operations 顺序落位。
     let mut anchor_groups: std::collections::HashMap<String, usize> =
         std::collections::HashMap::new();
     let mut implicit_anchor: Option<String> = None;
-    for (position, _, operation) in ordered {
+    for ((start, end), _, operation) in ordered {
         let group_name = operation
             .adjudication_group
             .as_deref()
@@ -637,7 +776,7 @@ pub fn split_adjudication_groups(
             if let Some(existing_index) = groups.iter().position(|group| {
                 group
                     .first()
-                    .and_then(|(_, item)| item.adjudication_group.as_deref())
+                    .and_then(|(_, _, item)| item.adjudication_group.as_deref())
                     == Some(name)
             }) {
                 if existing_index + 1 != groups.len() {
@@ -649,34 +788,35 @@ pub fn split_adjudication_groups(
                     ));
                 }
                 let existing = &mut groups[existing_index];
-                let previous = existing
-                    .last()
-                    .map(|(position, _)| *position)
-                    .unwrap_or(position);
-                if position > previous.saturating_add(1) {
+                let previous_end = existing
+                    .iter()
+                    .map(|(_, item_end, _)| *item_end)
+                    .max()
+                    .unwrap_or(end);
+                if start > previous_end.saturating_add(1) {
                     return Err(IpcError::new(
                         "DE_INVALID_ADJUDICATION_GROUP",
                         &format!(
-                            "adjudication_group 只能合并文档顺序相邻的块：组内前一操作位于文档位置 {previous}，当前操作位于 {position}，中间跨越其他块。请让同组操作在文档中连续；若要在同一位置连续插入多段，请让这些操作共享同一锚点（insert_before 或 insert_after 二选一），append 只落在文档末尾、不能与中部块同组"
+                            "adjudication_group 只能合并文档顺序相邻的块：组内前一操作位于文档位置 {previous_end}，当前操作位于 {start}，中间跨越其他块。请让同组操作在文档中连续；若要在同一位置连续插入多段，请让这些操作共享同一锚点（insert_before 或 insert_after 二选一），append 只落在文档末尾、不能与中部块同组"
                         ),
                         false,
                         false,
                     ));
                 }
-                existing.push((position, operation));
+                existing.push((start, end, operation));
                 group_index = existing_index;
             } else {
-                groups.push(vec![(position, operation)]);
+                groups.push(vec![(start, end, operation)]);
                 group_index = groups.len() - 1;
             }
         } else if !anchor.is_empty() && implicit_anchor.as_deref() == Some(anchor.as_str()) {
             groups
                 .last_mut()
                 .expect("implicit anchor group exists")
-                .push((position, operation));
+                .push((start, end, operation));
             group_index = groups.len() - 1;
         } else {
-            groups.push(vec![(position, operation)]);
+            groups.push(vec![(start, end, operation)]);
             group_index = groups.len() - 1;
             implicit_anchor = (!anchor.is_empty()).then(|| anchor.clone());
         }
@@ -706,7 +846,7 @@ pub fn split_adjudication_groups(
             // 单张裁决卡只能承载一页操作；超出的操作自动进入下一张卡，调用本身不设总量上限。
             let operations = chunk
                 .iter()
-                .map(|(_, operation)| operation.clone())
+                .map(|(_, _, operation)| operation.clone())
                 .collect::<Vec<_>>();
             let bytes = serde_json::to_string(&operations)
                 .map_err(|error| invalid(format!("结构化块载荷序列化失败: {error}")))?
@@ -993,9 +1133,10 @@ mod tests {
         assert_eq!(ok.operations[0].after_node, serde_json::Value::Null);
         assert_eq!(node_text(&ok.operations[0].before_node), "第一条");
 
-        // 容器块（无 delete_node 能力）→ 拒绝。
+        // 容器块（无 delete_node 能力）→ 拒绝；若为 table，报错应明确引导改用 list_tables + table_ops.delete_table。
         let mut container = snapshot();
         container.blocks[0].role = "container".into();
+        container.blocks[0].node_type = Some("table".into());
         container.blocks[0].capabilities.clear();
         let err = validate_and_build(
             &serde_json::json!({
@@ -1003,13 +1144,40 @@ mod tests {
                 "operations": [{
                     "op": "delete_node",
                     "blockId": "p-1",
-                    "expectedNodeType": "paragraph"
+                    "expectedNodeType": "table"
                 }]
             }),
             &container,
         )
         .unwrap_err();
         assert_eq!(err.code, "AG_BLOCK_OPERATION_TARGET_READONLY");
+        assert!(err.message.contains("list_tables"));
+        assert!(err.message.contains("delete_table"));
+
+        // 非受保护文本容器（bulletList 且不含表格/图片）允许整块 delete_node。
+        let mut list_container = snapshot();
+        list_container.blocks[0].role = "container".into();
+        list_container.blocks[0].node_type = Some("bulletList".into());
+        list_container.blocks[0].block_type = Some("ul".into());
+        list_container.blocks[0].capabilities.clear();
+        list_container.blocks[0].node_json = serde_json::json!({
+            "type": "bulletList",
+            "attrs": {"blockId": "p-1"},
+            "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "列表项"}]}]}]
+        });
+        let list_ok = validate_and_build(
+            &serde_json::json!({
+                "base": {"sessionVersion": 7, "contentHash": "base-hash"},
+                "operations": [{
+                    "op": "delete_node",
+                    "blockId": "p-1",
+                    "expectedNodeType": "bulletList"
+                }]
+            }),
+            &list_container,
+        )
+        .unwrap();
+        assert_eq!(list_ok.operations[0].op, "delete_node");
     }
 
     #[test]
@@ -1085,7 +1253,10 @@ mod tests {
         assert_eq!(groups.len(), 2, "同一章超过单卡 64 操作后自动拆成两张卡");
         assert_eq!(groups[0].operations.len(), 64);
         assert_eq!(groups[1].operations.len(), 26);
-        let total = groups.iter().map(|group| group.operations.len()).sum::<usize>();
+        let total = groups
+            .iter()
+            .map(|group| group.operations.len())
+            .sum::<usize>();
         assert_eq!(total, 90, "自动拆卡不得丢弃操作");
     }
 
@@ -1157,5 +1328,176 @@ mod tests {
         let canonical = validate_and_build(&split, &current).unwrap();
         let error = split_adjudication_groups(&canonical, &current).unwrap_err();
         assert_eq!(error.code, "DE_INVALID_ADJUDICATION_GROUP");
+    }
+
+    #[test]
+    fn m7_insert_accepts_list_and_blockquote_containers_with_recursive_block_ids() {
+        let current = snapshot();
+        let req = serde_json::json!({
+            "base": {"sessionVersion": 7, "contentHash": "base-hash"},
+            "operations": [
+                {
+                    "op": "insert_after",
+                    "blockId": "p-1",
+                    "afterNode": {
+                        "type": "bulletList",
+                        "content": [{
+                            "type": "listItem",
+                            "content": [{
+                                "type": "paragraph",
+                                "content": [{ "type": "text", "text": "清单项", "marks": [{ "type": "bold" }] }]
+                            }]
+                        }]
+                    }
+                },
+                {
+                    "op": "append",
+                    "afterNode": {
+                        "type": "blockquote",
+                        "content": [{
+                            "type": "paragraph",
+                            "content": [{ "type": "text", "text": "引用" }]
+                        }]
+                    }
+                }
+            ]
+        });
+        let payload = validate_and_build(&req, &current).unwrap();
+        assert_eq!(payload.operations.len(), 2);
+        let list_node = &payload.operations[0].after_node;
+        assert!(list_node["attrs"]["blockId"].as_str().is_some());
+        assert!(list_node["content"][0]["attrs"]["blockId"]
+            .as_str()
+            .is_some());
+        assert!(list_node["content"][0]["content"][0]["attrs"]["blockId"]
+            .as_str()
+            .is_some());
+
+        // 嵌套 table 仍必须拒绝
+        let bad = serde_json::json!({
+            "base": {"sessionVersion": 7, "contentHash": "base-hash"},
+            "operations": [{
+                "op": "append",
+                "afterNode": {
+                    "type": "blockquote",
+                    "content": [{ "type": "table", "content": [] }]
+                }
+            }]
+        });
+        assert!(validate_and_build(&bad, &current).is_err());
+    }
+
+    #[test]
+    fn split_adjudication_groups_supports_deletable_text_container_and_adjacent_blocks() {
+        let mut current = snapshot();
+        let template = current.blocks[0].clone();
+        current.blocks = vec![
+            AgentEditableBlock {
+                block_id: Some("h-1".into()),
+                block_index: 0,
+                node_type: Some("heading".into()),
+                role: "content".into(),
+                parent_block_id: None,
+                depth: 0,
+                capabilities: vec!["replace_node".into(), "style_ops".into(), "delete_node".into()],
+                node_json: serde_json::json!({"type": "heading", "attrs": {"blockId": "h-1", "level": 2}, "content": [{"type": "text", "text": "6 决议"}]}),
+                ..template.clone()
+            },
+            AgentEditableBlock {
+                block_id: Some("ol-1".into()),
+                block_index: 1,
+                node_type: Some("orderedList".into()),
+                role: "container".into(),
+                parent_block_id: None,
+                depth: 0,
+                capabilities: vec!["delete_node".into()],
+                node_json: serde_json::json!({
+                    "type": "orderedList",
+                    "attrs": {"blockId": "ol-1"},
+                    "content": [
+                        {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "A"}]}]},
+                        {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "B"}]}]}
+                    ]
+                }),
+                ..template.clone()
+            },
+            AgentEditableBlock {
+                block_id: Some("li-1".into()),
+                block_index: 2,
+                node_type: Some("listItem".into()),
+                role: "container".into(),
+                parent_block_id: Some("ol-1".into()),
+                depth: 1,
+                capabilities: vec![],
+                ..template.clone()
+            },
+            AgentEditableBlock {
+                block_id: Some("li-p-1".into()),
+                block_index: 3,
+                node_type: Some("paragraph".into()),
+                role: "content".into(),
+                parent_block_id: Some("li-1".into()),
+                depth: 2,
+                capabilities: vec!["replace_node".into(), "style_ops".into(), "delete_node".into()],
+                ..template.clone()
+            },
+            AgentEditableBlock {
+                block_id: Some("li-2".into()),
+                block_index: 4,
+                node_type: Some("listItem".into()),
+                role: "container".into(),
+                parent_block_id: Some("ol-1".into()),
+                depth: 1,
+                capabilities: vec![],
+                ..template.clone()
+            },
+            AgentEditableBlock {
+                block_id: Some("li-p-2".into()),
+                block_index: 5,
+                node_type: Some("paragraph".into()),
+                role: "content".into(),
+                parent_block_id: Some("li-2".into()),
+                depth: 2,
+                capabilities: vec!["replace_node".into(), "style_ops".into(), "delete_node".into()],
+                ..template.clone()
+            },
+            AgentEditableBlock {
+                block_id: Some("p-tail".into()),
+                block_index: 6,
+                node_type: Some("paragraph".into()),
+                role: "content".into(),
+                parent_block_id: None,
+                depth: 0,
+                capabilities: vec!["replace_node".into(), "style_ops".into(), "delete_node".into()],
+                node_json: serde_json::json!({"type": "paragraph", "attrs": {"blockId": "p-tail"}, "content": [{"type": "text", "text": "尾段"}]}),
+                ..template.clone()
+            },
+        ];
+
+        // 1. 连续删除 heading + orderedList + tail paragraph 同组应合并为 1 张卡
+        let req = serde_json::json!({
+            "base": {"sessionVersion": 7, "contentHash": "base-hash"},
+            "operations": [
+                {"op": "delete_node", "blockId": "h-1", "expectedNodeType": "heading", "adjudicationGroup": "s6"},
+                {"op": "delete_node", "blockId": "ol-1", "expectedNodeType": "orderedList", "adjudicationGroup": "s6"},
+                {"op": "delete_node", "blockId": "p-tail", "expectedNodeType": "paragraph", "adjudicationGroup": "s6"}
+            ]
+        });
+        let payload = validate_and_build(&req, &current).unwrap();
+        let groups = split_adjudication_groups(&payload, &current).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].operations.len(), 3);
+
+        // 2. 跳过中间 orderedList 直接把 h-1 和 p-tail 放同组，仍必须拒绝
+        let skipped = serde_json::json!({
+            "base": {"sessionVersion": 7, "contentHash": "base-hash"},
+            "operations": [
+                {"op": "delete_node", "blockId": "h-1", "expectedNodeType": "heading", "adjudicationGroup": "s6"},
+                {"op": "delete_node", "blockId": "p-tail", "expectedNodeType": "paragraph", "adjudicationGroup": "s6"}
+            ]
+        });
+        let skipped_payload = validate_and_build(&skipped, &current).unwrap();
+        let err = split_adjudication_groups(&skipped_payload, &current).unwrap_err();
+        assert_eq!(err.code, "DE_INVALID_ADJUDICATION_GROUP");
     }
 }

@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { readDoc, saveDoc } from "./wsService";
 import {
   applyBlockChanges,
+  clearDocProjection,
   getDocProjection,
   isDocxEditable,
   openDocxForEdit,
@@ -142,7 +143,7 @@ async function acceptAppliedPendingDiffsForSave(relPath: string, currentLogicalC
   }
 }
 
-/** 是否 .html/.htm 独立文件（PI-ED-13 / REQ-ED-008：富文本编辑 + HTML 文本往返，不经 DOC）。 */
+/** 是否 .html/.htm 独立文件（PI-ED-13 / REQ-ED-008：原编辑器内的正文和隔离交互块，保存完整 HTML 原文）。 */
 export function isHtmlFile(relPath: string): boolean {
   const ext = relPath.toLowerCase().split(".").pop() ?? "";
   return ext === "html" || ext === "htm";
@@ -269,7 +270,40 @@ async function restoreLegacySourceMarkup(snapshot: OpenDocSnapshot, baseline: nu
 export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
   const res = await callCommand<{ snapshots: OpenDocSnapshot[] }>("ed.list_session_snapshots", {});
   return Promise.all(res.snapshots.map(async (snapshot) => {
+    if (snapshot.editFormat === "html_file" && !snapshot.dirty) {
+      try {
+        const { content, baseline } = await readDoc(snapshot.relPath);
+        return { ...snapshot, content, baseline, contentFormat: "text" as const, contentHash: hashLogicalContent(content) };
+      } catch (error) {
+        console.warn("HTML 文件恢复时无法读取磁盘，保留已有快照", snapshot.relPath, error);
+        return snapshot;
+      }
+    }
     if (snapshot.editFormat !== "html" || snapshot.layoutRecoveryError) return snapshot;
+    if (!snapshot.dirty) {
+      try {
+        const opened = await openDocxForEdit(snapshot.relPath, {
+          projection: isProjectionLoadEnabled() || isProjectionShadowEnabled(),
+        });
+        const projection = getDocProjection(snapshot.relPath);
+        if (projection) {
+          setStructuredSnapshot(snapshot.relPath, captureStructuredSnapshot(projection.blocks));
+        } else {
+          clearStructuredSnapshot(snapshot.relPath);
+        }
+        return {
+          ...snapshot,
+          content: opened.html,
+          baseline: opened.baseline,
+          pageSetup: opened.pageSetup,
+          contentFormat: "html" as const,
+          sessionVersion: 1,
+          contentHash: hashLogicalContent(opened.html),
+        };
+      } catch (error) {
+        console.warn("BDocx 恢复时无法读取磁盘，保留已有快照", snapshot.relPath, error);
+      }
+    }
     const persistedBaseline = snapshot.baseline ?? null;
     if (snapshot.dirty && persistedBaseline === null) {
       console.error(
@@ -448,7 +482,7 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
     const { content, baseline } = await readDoc(relPath);
     let logicalContent = content;
     let editFormat: EditFormat = isHtmlFile(relPath) ? "html_file" : "text";
-    let contentFormat: ContentFormat = isHtmlFile(relPath) ? "html" : "text";
+    let contentFormat: ContentFormat = "text";
     let markdownSourceProtected = false;
     if (isMarkdownFile(relPath)) {
       editFormat = "markdown";
@@ -487,24 +521,37 @@ export type SaveOutcome = { ok: true } | { ok: false; message: string; conflict?
 
 /**
  * @GOV
- * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-013
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-013, BR-ED-DATA-010-EFFECT-ED-ED-EDIT-013
  * type:     EFFECT
  * chain:    ED-EDIT
- * rules:    BR-ED-STATE-003
- * boundary: in=saveConflictFromWorkspace | out=SaveOutcome(conflictDirtyNoSilentOverwrite)
+ * rules:    BR-ED-STATE-003, BR-ED-DATA-010
+ * boundary: in=DocumentSourceAndWorkspaceBaseline | out=SaveOutcome(conflictDirtyNoSilentOverwrite)
  */
 /// 保存冲突守则（BR-ED-STATE-003）：WS 报保存冲突时保持当前编辑为 dirty，返回 conflict 信号给 UI；
 /// 只有用户显式确认覆盖时才以 override=true 重试，不静默覆盖磁盘、不静默重载丢弃本地编辑。
 /** 保存当前文档（⌘S）：ws.save_doc。失败回脏态。 */
 export async function saveDocument(content: string, override = false): Promise<SaveOutcome> {
-  const { openPath, baseline } = edStore.getSnapshot();
+  const { openPath, baseline, editFormat, contentFormat, tabState } = edStore.getSnapshot();
   if (!openPath) return { ok: false, message: "无打开的文档" };
   const path = openPath;
+  if (editFormat === "html_file" && contentFormat !== "text") {
+    return { ok: false, message: "旧版 HTML 草稿只含富文本片段，请先保留草稿并从磁盘重新打开。" };
+  }
+  if (editFormat === "html_file" && tabState === "pending_diff") {
+    return { ok: false, message: "此 HTML 文档有待处理的旧修改建议，请先处理建议。" };
+  }
   try {
-    await acceptAppliedPendingDiffsForSave(path, content);
+    if (editFormat !== "html_file") await acceptAppliedPendingDiffsForSave(path, content);
     const newBaseline = await saveTextWithBaseline(path, content, baseline, override);
-    edStore.updateContent(path, content);
     edStore.setBaseline(path, newBaseline);
+    const latest = edStore.getSnapshot().sessions[path];
+    if (editFormat === "html_file" && latest?.content != null && latest.content !== content) {
+      edStore.setTabState(path, "dirty");
+      await persistSessionSnapshot(makePersistedSnapshot(path, latest.content, editFormat, true, latest.sessionVersion, "text"));
+      emitDocSaved(path);
+      return { ok: false, message: "已保存上一版本，编辑期间新增的修改仍待保存。" };
+    }
+    edStore.updateContent(path, content);
     const sess = edStore.getSnapshot().sessions[path];
     if (sess) {
       await persistSessionSnapshot(makePersistedSnapshot(path, content, sess.editFormat, false, sess.sessionVersion));
@@ -633,7 +680,9 @@ export async function saveDocxDocument(
     let saved: (Partial<DocxSaveResult> & { baseline: number | string }) | null = null;
     if (changes?.length && isStructuredSaveEnabled()) {
       try {
-        saved = await applyBlockChanges(path, { changes }, baseline, override);
+        saved = changes.some(change => change.op !== "update")
+          ? await applyBlockChanges(path, { changes }, baseline, override, writeHtml)
+          : await applyBlockChanges(path, { changes }, baseline, override);
         recordStructuredSave(true);
       } catch (error) {
         recordStructuredSave(false, error instanceof Error ? error.message : String(error));
@@ -662,6 +711,7 @@ export async function saveDocxDocument(
       edStore.setPageSetup(path,next,false);
     }
     edStore.setBaseline(path, saved.baseline);
+    clearDocProjection(path);
     if (current.tabState !== "pending_diff") {
       edStore.setTabState(path, unchanged ? "saved" : "dirty");
     }

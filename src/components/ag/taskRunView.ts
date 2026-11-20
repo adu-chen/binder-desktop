@@ -11,17 +11,18 @@ export function lastUserTurnId(session: AgSession): string | undefined {
 
 /**
  * 当前会话应展示的 TaskRun 投影（TERM-AG-015 · SM-AG-04）。
- * - 非终态任务（active/waiting/failed/interrupted/projected）总是展示；
- * - completed/cancelled 只在最近一条用户消息仍属于该任务时展示，避免新对话继续挂着上一个任务；
+ * - 非终态任务（active/waiting/projected）优先展示；
+ * - 终态任务（completed/cancelled/failed/interrupted）仅在最近一条用户消息仍属于最新任务时展示，
+ *   避免历史失败或已完成任务在新对话继续霸占顶部任务栏；
  * - 从未产生 TaskRun 的简单回合不展示，保持底部实时动作状态条的原行为。
  */
 export function selectTaskRunForSession(session: AgSession): TaskRunView | null {
   const runs = session.taskRuns ?? [];
   if (runs.length === 0) return null;
-  // 优先展示仍需要用户关注的任务（active/waiting/failed/interrupted/projected），
-  // 再回退到最新的完成/取消任务；避免旧的活动任务被更新的终态任务遮住。
-  const latest = runs.find((run) => run.status !== "completed" && run.status !== "cancelled") ?? runs[0];
-  if (latest.status !== "completed" && latest.status !== "cancelled") return latest;
+  const isNonTerminal = (status: TaskRunView["status"]) =>
+    status === "active" || status === "waiting" || status === "projected";
+  const latest = runs.find((run) => isNonTerminal(run.status)) ?? runs[0];
+  if (isNonTerminal(latest.status)) return latest;
   const turnId = lastUserTurnId(session);
   return turnId && latest.sourceTurnIds.includes(turnId) ? latest : null;
 }

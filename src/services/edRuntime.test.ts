@@ -1,6 +1,33 @@
+import JSZip from "jszip";
 import { previewMetadata } from "../documentLayout/previewAdapter";
-import { buildBlankDocx, parseDocx, readSections } from "../../packages/genoffice/docx-engine/src/index";
+import { parseDocx, readSections } from "../components/prv/docx-parser/index";
 import { defaultPageSetup } from "../store/edViewPrefsStore";
+
+async function buildBlankDocx(): Promise<Uint8Array> {
+  const xmlDecl = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
+  const zip = new JSZip();
+  zip.file(
+    "[Content_Types].xml",
+    `${xmlDecl}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+      '</Types>',
+  );
+  zip.file(
+    "_rels/.rels",
+    `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+      '</Relationships>',
+  );
+  zip.file(
+    "word/document.xml",
+    `${xmlDecl}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/>` +
+      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>' +
+      '</w:body></w:document>',
+  );
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Schema } from "@tiptap/pm/model";
@@ -37,6 +64,7 @@ import {
   saveDocument,
   saveMarkdownDocument,
 } from "./edService";
+import { getDocProjection } from "./docService";
 import { edStore } from "../store/edStore";
 import { deStore } from "../store/deStore";
 import { wsStore } from "../store/wsStore";
@@ -117,9 +145,15 @@ describe("edLocate · resolveSelectionAnchor", () => {
     expect(resolveSelectionAnchor(doc, 1, 5)).toEqual({ blockId: "b1", start: 0, end: 4 });
   });
 
-  it("跨块选区 → 锚定首块并截到首块文本尾", () => {
-    // 从 p1 偏移 2 跨到 p2 中部
-    expect(resolveSelectionAnchor(doc, 3, 9)).toEqual({ blockId: "b1", start: 2, end: 4 });
+  it("跨块选区 → 锚定首块并携带完整 blockIds 与末块 endOffset", () => {
+    // 从 p1 偏移 2 跨到 p2 偏移 2（pos 9 = p2 内容起点 7 + 2）
+    expect(resolveSelectionAnchor(doc, 3, 9)).toEqual({
+      blockId: "b1",
+      start: 2,
+      end: 4,
+      blockIds: ["b1", "b2"],
+      endOffset: 2,
+    });
   });
 
   it("折叠选区 → null；无 blockId 块 → null", () => {
@@ -653,6 +687,18 @@ describe("edService openDocument 路由（BR-ED-DATA-002 md/docx 统一编辑模
   });
 });
 
+// covers: BR-ED-DATA-010
+it("独立 HTML 的干净快照重读完整文件，未保存草稿沿用会话内容", async () => {
+  const clean = { relPath: "demo.html", editFormat: "html_file", contentFormat: "text", content: "<p>投影</p>", dirty: false, contentHash: "old" };
+  const draft = { ...clean, relPath: "draft.html", dirty: true };
+  const content = "<!doctype html><canvas></canvas><script>draw()</script>";
+  invokeMock.mockResolvedValueOnce(ok({ snapshots: [clean, draft] })).mockResolvedValueOnce(ok({ content, baseline: 2 }));
+  const [restored, untouched] = await restoreSessionSnapshots();
+  expect(restored).toMatchObject({ content, baseline: 2, contentFormat: "text", dirty: false });
+  expect(restored.contentHash).not.toBe("old");
+  expect(untouched).toEqual(draft);
+});
+
 describe("edService BDocx 持久会话媒体恢复", () => {
   it("先读取规范快照，再按原 baseline 恢复媒体显示地址", async () => {
     edStore.reset();
@@ -870,6 +916,61 @@ describe("versioned page metadata recovery and saved provenance",()=>{
     expect(saved.content).toContain(untouched);
     expect(saved.content).toContain("已接受");
     expect(saved.content).not.toContain("data-docx-revision-decision");
+  });
+  it("saveDocxDocument clears cached docProjection and clean BDocx restore re-reads disk", async () => {
+    const pageSetup = await setup();
+    const path = "notes/color.draft.docx";
+    const initialHtml = '<p data-block-id="b1" data-docx-index="0">段落A</p>';
+    const editedHtml = '<p data-block-id="b1" data-docx-index="0"><span style="color: #ff0000">段落A</span></p>';
+    const projection = {
+      schemaVersion: 1,
+      blocks: [{ kind: "paragraph", blockId: "b1", docxIndex: 0, protected: false, style: {}, runs: [{ kind: "text", text: "段落A" }] }],
+    };
+    invokeMock.mockImplementation((_cmd, args) => {
+      const request = (args as { request: { command: string } }).request;
+      if (request.command === "doc.open_for_edit") {
+        return Promise.resolve(ok({ html: initialHtml, baseline: "101", style_report: { notices: [] }, page_setup: pageSetup, projection }));
+      }
+      if (request.command === "doc.save_from_edit") {
+        return Promise.resolve(ok({ baseline: "102", page_setup: pageSetup, source_anchors: { b1: 0 } }));
+      }
+      if (request.command === "ed.persist_session_snapshot") return Promise.resolve(ok({}));
+      throw new Error(request.command);
+    });
+    await openDocument(path);
+    expect(getDocProjection(path)).not.toBeNull();
+    edStore.updateContent(path, editedHtml);
+    expect(await saveDocxDocument(editedHtml)).toEqual({ ok: true });
+    expect(getDocProjection(path)).toBeNull();
+
+    // Clean (dirty: false) BDocx snapshot re-reads disk on restart so stale SQLite snapshot cannot override saved file.
+    invokeMock.mockReset();
+    invokeMock.mockImplementation((_cmd, args) => {
+      const request = (args as { request: { command: string } }).request;
+      if (request.command === "ed.list_session_snapshots") {
+        return Promise.resolve(ok({
+          snapshots: [{
+            relPath: path,
+            content: initialHtml,
+            baseline: "101",
+            editFormat: "html",
+            contentFormat: "html",
+            source: "open_editor_session",
+            dirty: false,
+            sessionVersion: 2,
+            contentHash: "stale",
+            pageSetup,
+            capturedAt: 1,
+          }],
+        }));
+      }
+      if (request.command === "doc.open_for_edit") {
+        return Promise.resolve(ok({ html: editedHtml, baseline: "102", style_report: { notices: [] }, page_setup: pageSetup }));
+      }
+      throw new Error(request.command);
+    });
+    const [restored] = await restoreSessionSnapshots();
+    expect(restored).toMatchObject({ content: editedHtml, baseline: "102", dirty: false, sessionVersion: 1 });
   });
 });
 

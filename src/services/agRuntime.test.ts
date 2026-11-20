@@ -117,6 +117,7 @@ import {
   resolveDecisionAndContinue,
   startTurn,
   buildAgentContextFacts,
+  validateSelectionFact,
   validateToolCallReceipt,
   queryTurnExecutionEvidence,
   inspectTurnEffects,
@@ -2463,6 +2464,150 @@ describe("澄清非终态（R5-A · BR-SYS-STATE-007）", () => {
     expect(messages.find((message) => message.role === "assistant")?.turnStatus).toBe("completed");
   });
 
+  it("澄清等待态下存在活动 TaskRun 时，用户回复「继续」仍沿用原 turn_id 走 clarificationResume，不误劫持为新 continuation 回合", async () => {
+    edStore.loadDoc("notes/current.md", "第一段", 101);
+    const sessionId = agStore.getSnapshot().activeSessionId;
+    agStore.hydrateSessionTaskRuns(sessionId, [{
+      taskRunId: "task-clarify-1",
+      sourceTurnIds: ["t-root"],
+      throughSeq: 1,
+      goal: "删除重复副本",
+      status: "active",
+      observedSteps: [],
+      waitingOn: [],
+      candidateSteps: [],
+      createdAt: 1,
+      updatedAt: 1,
+    }]);
+    invokeMock.mockClear();
+    const turnInvocations: Record<string, unknown>[] = [];
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command === "dispatch") return dispatchOk(arg);
+      if (command !== "ag_start_turn") return undefined;
+      const invocation = arg as Record<string, unknown>;
+      bindTurnChannel(invocation);
+      turnInvocations.push(invocation);
+      const onEvent = invocation.onEvent as { onmessage: ((m: TestTurnEvent) => void) | null };
+      if (turnInvocations.length === 1) {
+        onEvent.onmessage?.({ type: "clarification_required", turn_id: "ignored", text: "确认继续吗？" });
+      } else {
+        onEvent.onmessage?.({ type: "chunk", turn_id: "ignored", text: "已继续完成" });
+        onEvent.onmessage?.({ type: "done", turn_id: "ignored", stop_reason: "stop" });
+      }
+      return undefined;
+    });
+    await startTurn("删除重复副本");
+    await startTurn("继续按原方案处理");
+
+    expect(turnInvocations).toHaveLength(2);
+    expect(turnInvocations[1]?.turnId).toBe(turnInvocations[0]?.turnId);
+    expect(turnInvocations[1]?.clarificationResume).toBe(true);
+    expect(turnInvocations[1]?.continuationTaskRunId).toBeUndefined();
+    expect(turnInvocations[1]?.prompt).toBe("继续按原方案处理");
+  });
+
+  it("执行中用户主动插话（interruptActive）先取消原活动回合再以新 turn_id 启动", async () => {
+    edStore.loadDoc("notes/current.md", "第一段", 101);
+    invokeMock.mockClear();
+    const calls: Array<{ command: string; turnId?: unknown }> = [];
+    let releaseFirstTurn: (() => void) | null = null;
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command === "dispatch") return dispatchOk(arg);
+      if (command === "ag_cancel_turn") {
+        calls.push({ command, turnId: (arg as Record<string, unknown>).turnId });
+        releaseFirstTurn?.();
+        return undefined;
+      }
+      if (command !== "ag_start_turn") return undefined;
+      const invocation = arg as Record<string, unknown>;
+      bindTurnChannel(invocation);
+      calls.push({ command, turnId: invocation.turnId });
+      const onEvent = invocation.onEvent as { onmessage: ((m: TestTurnEvent) => void) | null };
+      if (calls.filter((c) => c.command === "ag_start_turn").length === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirstTurn = () => {
+            onEvent.onmessage?.({ type: "done", turn_id: "ignored", stop_reason: "cancelled" });
+            resolve();
+          };
+        });
+      } else {
+        onEvent.onmessage?.({ type: "chunk", turn_id: "ignored", text: "已按新指令执行" });
+        onEvent.onmessage?.({ type: "done", turn_id: "ignored", stop_reason: "stop" });
+      }
+      return undefined;
+    });
+
+    const first = startTurn("整理全文");
+    await vi.waitFor(() => expect(agStore.getSnapshot().sending).toBe(true));
+    const firstTurnId = agStore.getSnapshot().activeTurn?.turnId;
+    await startTurn("停一下，改做摘要", { interruptActive: true });
+    await first;
+
+    const startCalls = calls.filter((c) => c.command === "ag_start_turn");
+    const cancelCalls = calls.filter((c) => c.command === "ag_cancel_turn");
+    expect(startCalls).toHaveLength(2);
+    expect(cancelCalls).toHaveLength(1);
+    expect(cancelCalls[0]?.turnId).toBe(firstTurnId);
+    expect(startCalls[1]?.turnId).not.toBe(firstTurnId);
+  });
+
+  it("前后端失步收到 AG_TURN_ACTIVE 时，用户手动新发送先取消后端残留旧回合再重试一次", async () => {
+    edStore.loadDoc("notes/current.md", "第一段", 101);
+    invokeMock.mockClear();
+    const calls: Array<{ command: string; turnId?: unknown }> = [];
+    let startAttempts = 0;
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command === "dispatch") return dispatchOk(arg);
+      if (command === "ag_cancel_turn") {
+        calls.push({ command, turnId: (arg as Record<string, unknown>).turnId });
+        return undefined;
+      }
+      if (command !== "ag_start_turn") return undefined;
+      const invocation = arg as Record<string, unknown>;
+      startAttempts += 1;
+      calls.push({ command, turnId: invocation.turnId });
+      if (startAttempts === 1) {
+        throw { code: "AG_TURN_ACTIVE", message: "会话已有进行中的回合: t-stale-clarify", retriable: true };
+      }
+      bindTurnChannel(invocation);
+      const onEvent = invocation.onEvent as { onmessage: ((m: TestTurnEvent) => void) | null };
+      onEvent.onmessage?.({ type: "chunk", turn_id: "ignored", text: "失步恢复成功" });
+      onEvent.onmessage?.({ type: "done", turn_id: "ignored", stop_reason: "stop" });
+      return undefined;
+    });
+
+    await startTurn("重新开始整理");
+
+    expect(calls.map((c) => c.command)).toEqual(["ag_start_turn", "ag_cancel_turn", "ag_start_turn"]);
+    expect(calls[1]?.turnId).toBe("t-stale-clarify");
+    expect(calls[2]?.turnId).toBe(calls[0]?.turnId);
+    const assistant = activeSession(agStore.getSnapshot()).messages.find((m) => m.role === "assistant" && m.turnId === calls[0]?.turnId);
+    expect(assistant?.turnStatus).toBe("completed");
+    expect(assistant?.content).toContain("失步恢复成功");
+  });
+
+  it("前后端失步自愈若取消旧回合遇到 AG_EFFECT_PENDING，则严禁重试并透传阻断", async () => {
+    edStore.loadDoc("notes/current.md", "第一段", 101);
+    invokeMock.mockClear();
+    let startAttempts = 0;
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command === "dispatch") return dispatchOk(arg);
+      if (command === "ag_cancel_turn") {
+        throw { code: "AG_EFFECT_PENDING", message: "原回合能力仍在结算", retriable: true };
+      }
+      if (command !== "ag_start_turn") return undefined;
+      startAttempts += 1;
+      throw { code: "AG_TURN_ACTIVE", message: "会话已有进行中的回合: t-stale-effect", retriable: true };
+    });
+
+    await startTurn("重新开始整理");
+
+    expect(startAttempts).toBe(1);
+    const assistant = [...activeSession(agStore.getSnapshot()).messages].reverse().find((m) => m.role === "assistant");
+    expect(assistant?.turnStatus).toBe("draft");
+    expect(assistant?.turnFailure?.code).toBe("AG_EFFECT_PENDING");
+  });
+
   it("澄清补充不因无关编辑器无法序列化阻断，保留原 turn_id 和递增上下文版本", async () => {
     edStore.loadDoc("notes/current.md", "第一段", 101);
     const turnInvocations: Record<string, unknown>[] = [];
@@ -3297,6 +3442,102 @@ describe("auto-continue（AG-1.0-TASKRUN-REWORK-CONTINUE-01）", () => {
     }
   });
 
+  // covers: BR-SYS-STATE-007, BR-AG-DATA-003
+  it("updates resumed decision turn activeDocPath to newly created CreateDocumentBundle target", async () => {
+    agStore.reset();
+    deStore.reset();
+    edStore.reset();
+    tabsStore.reset();
+    edStore.loadDoc("old.html", "<p>旧文档</p>", "old-base", null, "html_file", "html");
+    tabsStore.openDoc("old.html");
+
+    const turns: Array<Record<string, unknown>> = [];
+    const requestId = "create-bundle-active-target";
+    mockTurnInvoke((arg) => {
+      turns.push(arg as Record<string, unknown>);
+      if (turns.length === 1) {
+        (arg as { onEvent: { onmessage: (event: TestTurnEvent) => void } }).onEvent.onmessage({
+          type: "decision_request_proposed",
+          request_id: requestId,
+          kind: "permission",
+          payload: { workspaceOperationPlanId: "plan-new-doc" },
+        });
+      } else {
+        completeTurn(arg);
+      }
+    });
+
+    await startTurn("请基于资料新建 report.md");
+    const original = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command !== "dispatch") return original(command, arg);
+      const request = (arg as { request: { command: string } }).request;
+      switch (request.command) {
+        case "ag.resolve_decision":
+          return {
+            correlation_id: "ag-test",
+            result: {
+              task_run_id: "task-new-doc",
+              status: "waiting",
+              workspace_operation_receipt: {
+                operation_id: "op-new-doc",
+                plan_id: "plan-new-doc",
+                final_status: "completed",
+                item_receipts: [{ item_id: "create-1", seq: 0, status: "completed" }],
+                compensation_receipts: [],
+                entry_id: "entry-new-doc",
+              },
+              workspace_operation_items: [{
+                item_id: "create-1",
+                seq: 0,
+                kind: "create_document",
+                source_rel_path: null,
+                target_rel_path: "report.md",
+                resource_kind: "file",
+              }],
+              create_document_bundle: {
+                plan_id: "plan-new-doc",
+                target: { rel_path: "report.md" },
+                status: "resource_created",
+              },
+            },
+          };
+        case "ws.read_doc":
+          return { correlation_id: "ws-test", result: { content: "", baseline: "empty-disk" } };
+        case "ws.project_create_document_bundle":
+          return {
+            correlation_id: "ws-test",
+            result: {
+              diff_id: "diff-new-doc",
+              task_run_id: "task-new-doc",
+              source_turn_id: turns[0].turnId,
+              projection: {
+                diff_id: "diff-new-doc",
+                rel_path: "report.md",
+                patch_kind: "replace_document",
+                before_text: "",
+                after_text: "# 报告\n",
+                draft_mode: "current_editor",
+                base_session_version: 1,
+                base_content_hash: "empty",
+              },
+            },
+          };
+        default:
+          return dispatchOk(arg);
+      }
+    });
+
+    await resolveDecisionAndContinue(requestId, "confirm");
+    await vi.waitFor(() => expect(turns).toHaveLength(2));
+    expect(turns[0]).toMatchObject({ activeDocPath: "old.html" });
+    expect(turns[1]).toMatchObject({
+      turnId: turns[0].turnId,
+      decisionResume: true,
+      activeDocPath: "report.md",
+    });
+  });
+
   // covers: BR-SYS-STATE-007, BR-AG-STATE-001
   it("delivers persisted core failure and a unique error after decision postprocessing", async () => {
     let turns=0;
@@ -3669,5 +3910,104 @@ describe("决策门控（AG-1.0-DECISION-CARD-01）", () => {
     await resolveDecisionAndContinue("d-2", "confirm");
     expect(turnCount).toBe(0);
     agStore.setPendingDecision(null);
+  });
+});
+
+describe("validateSelectionFact", () => {
+  const snapshot = {
+    relPath: "doc.docx",
+    content: "<p>第一段内容</p><p>第二段内容</p>",
+    editFormat: "html" as const,
+    contentFormat: "html" as const,
+    dirty: true,
+    sessionVersion: 4,
+    contentHash: "13f860ac",
+    source: "active_editor" as const,
+    capturedAt: 1,
+    blockSnapshots: [
+      {
+        blockId: "b_p1",
+        blockIndex: 0,
+        blockType: "p",
+        nodeType: "paragraph",
+        role: "content" as const,
+        parentBlockId: null,
+        depth: 0,
+        ordinal: 0,
+        text: "第一段内容",
+        attrs: {},
+        marks: [],
+        nodeJson: {},
+        fingerprint: "block-v1-1",
+        capabilities: ["style_ops"],
+      },
+    ],
+  };
+
+  it("returns valid for matching single-block, multi-block head-anchor, and block-level fallback selections", () => {
+    expect(
+      validateSelectionFact(snapshot, { blockId: "b_p1", start: 0, end: 5 }, "第一段内容"),
+    ).toBe("valid");
+    expect(
+      validateSelectionFact(snapshot, { blockId: "b_p1", start: 0, end: 5 }, "第一段内容\n第二段内容"),
+    ).toBe("valid");
+    expect(
+      validateSelectionFact(snapshot, { blockId: "b_p1", start: 0, end: 0 }, "第一段内容"),
+    ).toBe("valid");
+  });
+
+  it("returns stale when block text changed or range is out of bounds", () => {
+    expect(
+      validateSelectionFact(snapshot, { blockId: "b_p1", start: 0, end: 5 }, "已修改的首段\n第二段内容"),
+    ).toBe("stale");
+    expect(
+      validateSelectionFact(snapshot, { blockId: "b_p1", start: 0, end: 99 }, "第一段内容"),
+    ).toBe("stale");
+    expect(
+      validateSelectionFact(undefined, { blockId: "b_p1", start: 0, end: 5 }, "第一段内容"),
+    ).toBe("unverified");
+  });
+
+  it("validates multi-block selection using blockIds and endOffset", () => {
+    const multiSnapshot = {
+      ...snapshot,
+      blockSnapshots: [
+        ...snapshot.blockSnapshots,
+        {
+          blockId: "b_p2",
+          blockIndex: 1,
+          blockType: "p",
+          nodeType: "paragraph",
+          role: "content" as const,
+          parentBlockId: null,
+          depth: 0,
+          ordinal: 1,
+          text: "第二段内容",
+          attrs: {},
+          marks: [],
+          nodeJson: {},
+          fingerprint: "block-v1-2",
+          capabilities: ["style_ops"],
+        },
+      ],
+    };
+    expect(
+      validateSelectionFact(
+        multiSnapshot,
+        { blockId: "b_p1", start: 0, end: 5 },
+        "第一段内容\n第二段",
+        ["b_p1", "b_p2"],
+        3,
+      ),
+    ).toBe("valid");
+    expect(
+      validateSelectionFact(
+        multiSnapshot,
+        { blockId: "b_p1", start: 0, end: 5 },
+        "第一段内容\n已被修改",
+        ["b_p1", "b_p2"],
+        3,
+      ),
+    ).toBe("stale");
   });
 });

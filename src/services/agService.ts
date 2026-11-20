@@ -311,6 +311,11 @@ interface ClarifyingTurnIdentity {
 }
 /** 按 session 保留可受控重入的非终态 AgentTurn；不得按“最近回合”跨 session 猜测。 */
 const clarifyingTurns = new Map<string, ClarifyingTurnIdentity>();
+const autoContinueGeneration = new Map<string, number>();
+
+function bumpAutoContinueGeneration(sessionId: string): void {
+  autoContinueGeneration.set(sessionId, (autoContinueGeneration.get(sessionId) ?? 0) + 1);
+}
 interface DecisionTurnIdentity extends ClarifyingTurnIdentity {
   requestId: string;
   workspaceId: string;
@@ -574,7 +579,7 @@ interface AgentContextFactsV2 {
     reasonCode: string | null;
     snapshot: Omit<AgentContextDocumentFact, "relPath"> | null;
   }[];
-  selections: (AgentContextFacts["selections"][number] & { validation: "unverified" | "valid" | "stale"; contextRevision: number })[];
+  selections: (AgentContextFacts["selections"][number] & { blockIds?: string[]; validation: "unverified" | "valid" | "stale"; contextRevision: number })[];
   proposalFacts: AgentContextFacts["proposalFacts"];
   pendingPreviews: {
     diffId: string;
@@ -715,16 +720,79 @@ function collectAgentContextV2(
     openResources: resources,
     selections: projection.selections.map((s) => {
       const snapshot = snapshots.find((d) => d.relPath === s.relPath);
-      const block = snapshot?.blockSnapshots?.find((b) => b.blockId === s.blockId);
       const ref = references.find((r) => r.kind === "selection" && r.relPath === s.relPath && r.blockId === s.blockId);
       const originalText = ref?.kind === "selection" ? ref.text : blockRefs.find((r) => r.relPath === s.relPath && r.blockId === s.blockId)?.text;
-      const selectedText = block && s.start !== undefined && s.end !== undefined ? block.text.slice(s.start, s.end) : block?.text;
-      const validation = !snapshot ? "unverified" : block && originalText === selectedText ? "valid" : "stale";
-      return { ...s, validation, contextRevision: revision };
+      const blockIds = ref?.kind === "selection" ? ref.blockIds : undefined;
+      const validation = validateSelectionFact(
+        snapshot,
+        s,
+        originalText,
+        blockIds,
+        ref?.kind === "selection" ? ref.endOffset : undefined,
+      );
+      return {
+        ...s,
+        ...(blockIds && blockIds.length > 1 ? { blockIds } : {}),
+        validation,
+        contextRevision: revision,
+      };
     }),
     proposalFacts: projection.proposalFacts,
     pendingPreviews: pendingPreviewFacts(sessionId, resources),
   } };
+}
+
+export function validateSelectionFact(
+  snapshot: AgentOpenDocSnapshot | undefined,
+  selection: { blockId: string; start?: number; end?: number },
+  originalText: string | undefined,
+  blockIds?: string[],
+  endOffset?: number,
+): "unverified" | "valid" | "stale" {
+  if (!snapshot) return "unverified";
+  if (originalText === undefined) return "stale";
+  if (blockIds && blockIds.length > 1) {
+    const parts: string[] = [];
+    for (let i = 0; i < blockIds.length; i++) {
+      const b = snapshot.blockSnapshots?.find((item) => item.blockId === blockIds[i]);
+      if (!b) return "stale";
+      if (i === 0) {
+        const s0 = selection.start ?? 0;
+        if (s0 < 0 || s0 > b.text.length) return "stale";
+        parts.push(b.text.slice(s0));
+      } else if (i === blockIds.length - 1) {
+        const eLast = endOffset ?? b.text.length;
+        if (eLast < 0 || eLast > b.text.length) return "stale";
+        parts.push(b.text.slice(0, eLast));
+      } else {
+        parts.push(b.text);
+      }
+    }
+    const joined = parts.join("\n").trim();
+    return joined === originalText ? "valid" : "stale";
+  }
+  const block = snapshot.blockSnapshots?.find((b) => b.blockId === selection.blockId);
+  if (!block) return "stale";
+  const { start, end } = selection;
+  if (start === undefined || end === undefined || (start === 0 && end === 0)) {
+    return originalText === block.text || originalText.startsWith(`${block.text}\n`)
+      ? "valid"
+      : "stale";
+  }
+  if (start < 0 || end <= start || end > block.text.length) return "stale";
+  const selectedText = block.text.slice(start, end);
+  if (originalText === selectedText) return "valid";
+  // 跨块选区在 edLocate.resolveSelectionAnchor 中锚定首块 [start..block.text.length]，
+  // 而 originalText 保存完整选区文本（以首块切片 + 换行起始）。
+  if (
+    end === block.text.length &&
+    selectedText.length > 0 &&
+    (originalText.startsWith(`${selectedText}\n`) ||
+      (start === 0 && originalText.startsWith(`${selectedText.trimStart()}\n`)))
+  ) {
+    return "valid";
+  }
+  return "stale";
 }
 
 export type AgentOpenDocSnapshot = OpenDocSnapshot & {
@@ -1329,8 +1397,11 @@ async function maybeAutoContinueTask(
   turnId: string,
   stopReason: string,
   relPath: string | null | undefined,
+  originWorkspaceId: string,
 ): Promise<void> {
   if (stopReason !== "partial") return;
+  if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== originWorkspaceId) return;
+  const generation = autoContinueGeneration.get(sessionId) ?? 0;
   const readActive = () => agStore.getSnapshot().sessions
     .find((candidate) => candidate.id === sessionId)
     ?.taskRuns?.find((candidate) => candidate.status === "active");
@@ -1339,7 +1410,16 @@ async function maybeAutoContinueTask(
     await refreshSessionTaskRuns(sessionId);
     run = readActive();
   }
-  if (!run || agStore.getSnapshot().sending || agStore.getSnapshot().pendingDecision) return;
+  if (
+    !run
+    || (autoContinueGeneration.get(sessionId) ?? 0) !== generation
+    || clarifyingTurns.has(sessionId)
+    || agStore.getSnapshot().sending
+    || agStore.getSnapshot().pendingDecision
+    || workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== originWorkspaceId
+  ) {
+    return;
+  }
   const diffCount = deStore.getSnapshot().diffs.filter((candidate) => candidate.taskRunId === run.taskRunId).length;
   const signature = `${diffCount}:${run.observedSteps.length}:${run.candidateSteps.length}`;
   const previous = autoContinueProgress.get(run.taskRunId);
@@ -1356,6 +1436,8 @@ async function maybeAutoContinueTask(
   await startTurn("继续完成当前任务；从最后一个已完成块之后继续，不要重复已生成的批次。", {
     autoContinue: true,
     internalContinuation: true,
+    targetSessionId: sessionId,
+    targetWorkspaceId: originWorkspaceId,
     continuation: { taskRunId: run.taskRunId },
     mentions: relPath ? [relPath] : [],
   });
@@ -1868,6 +1950,17 @@ export async function resolveDecisionAndContinue(
   try {
     const resolution = await resolveDecision(requestId, outcome);
     resolvedTaskRunId = resolution.taskRunId;
+    if (decisionTurn && resolution.createDocumentDiffId) {
+      const edAfterCreate = edStore.getSnapshot();
+      if (edAfterCreate.openPath) {
+        decisionTurn.activeTarget = {
+          relPath: edAfterCreate.openPath,
+          loadSeq: edAfterCreate.loadSeq,
+          editFormat: edAfterCreate.editFormat,
+          contentFormat: edAfterCreate.contentFormat,
+        };
+      }
+    }
     if (pending?.requestId === requestId) agStore.clearPendingDecision(pending);
     savedGroupWaits.delete(requestId);
     if (decisionTurn) agStore.setResourceSaveWait(decisionTurn.sessionId, decisionTurn.assistantMessageId);
@@ -1989,12 +2082,55 @@ export async function ensureAgentSessionTurns(sessionId: string): Promise<void> 
     }
     recoveredByTurn.set(turn.turn_id, safe);
     const previous = turn.payload.assistantMessage;
-    if ((turn.status === "error" || turn.status === "gate_rejected") && (!previous?.content || previous.error)) {
-      const body = safe.filter((event): event is Extract<AgTurnEvent, {type: "chunk"}> => event.type === "chunk")
-        .map(event => event.text).join("");
-      if (body) turn.payload.assistantMessage = {
-        id: `hist-${turn.turn_id}-body`, role: "assistant", content: body, streaming: false, error: false,
-      };
+    const isTerminalStatus = terminal || turn.status !== "draft";
+    if (!previous?.content || previous.error) {
+      const body = safe
+        .filter((event): event is Extract<AgTurnEvent, { type: "chunk" | "clarification_required" }> =>
+          event.type === "chunk" || event.type === "clarification_required")
+        .map((event) => event.text)
+        .join("");
+      if (body) {
+        turn.payload.assistantMessage = {
+          id: previous?.id ?? `hist-${turn.turn_id}-body`,
+          role: "assistant",
+          content: body,
+          streaming: false,
+          error: false,
+          ...(turn.internal_continuation ? { internalContinuation: true } : {}),
+        };
+      }
+    }
+    if (!turn.payload.toolSummaries.length) {
+      const replayedTools: AgentTurnPayloadV2["toolSummaries"] = [];
+      const indexById = new Map<string, number>();
+      const anchorId = turn.payload.assistantMessage?.id;
+      for (const event of safe) {
+        if (event.type === "tool_request") {
+          const p = typeof event.params === "object" && event.params ? JSON.stringify(event.params) : "";
+          const inputSummary = p && p !== "{}" ? p.slice(0, 80) : undefined;
+          indexById.set(event.toolCallId, replayedTools.length);
+          replayedTools.push({
+            id: event.toolCallId,
+            name: event.toolName,
+            inputSummary,
+            state: isTerminalStatus ? "skipped" : "executing",
+            anchorMessageId: anchorId,
+          });
+        } else if (event.type === "tool_result") {
+          const idx = indexById.get(event.toolCallId);
+          const resultText = (event.result ?? "").toString().slice(0, 80);
+          if (idx !== undefined) {
+            replayedTools[idx] = {
+              ...replayedTools[idx],
+              state: event.success ? "done" : "failed",
+              resultSummary: resultText || replayedTools[idx].inputSummary,
+            };
+          }
+        }
+      }
+      if (replayedTools.length) {
+        turn.payload.toolSummaries = replayedTools;
+      }
     }
   }
   const projected = projectTurns(turns);
@@ -2402,6 +2538,11 @@ async function startTurnWithOptions(
     autoContinue?: boolean;
     /** 内部自动续跑标记：不伪造面向用户的 role=user 消息气泡。 */
     internalContinuation?: boolean;
+    /** 自动续跑目标会话/工作区锁，防止发起后切换标签导致跨会话或跨工作区串线。 */
+    targetSessionId?: string;
+    targetWorkspaceId?: string;
+    /** 用户在执行/自动继续过程中主动插话时，先取消当前活动回合再以新输入重启。 */
+    interruptActive?: boolean;
     /** 已确认的 DecisionRequest 或预览回执所属任务。 */
     continuation?: { taskRunId: string; decisionRequestId?: string; previewDiffId?: string };
   },
@@ -2415,30 +2556,45 @@ async function startTurnWithOptions(
     const active = current.sessions.find((session) => session.id === current.activeSessionId);
     if (active?.placeholder) newAgentSession();
   }
+  if (!opts?.autoContinue && !opts?.internalContinuation) {
+    const activeSid = opts?.targetSessionId ?? agStore.getSnapshot().activeSessionId;
+    if (activeSid) bumpAutoContinueGeneration(activeSid);
+  }
+  // 用户在自动继续或运行中主动插话：先取消当前活动回合（后端已取消态允许新 turnId 接管，
+  // 若能力正在结算则由后端返回 AG_EFFECT_PENDING 阻止强行覆盖）。
+  if (opts?.interruptActive && !opts?.autoContinue && !opts?.continuation && !opts?.retryOf) {
+    const current = agStore.getSnapshot();
+    if (current.sending && current.activeTurn && !current.pendingDecision) {
+      await cancelActiveTurn();
+    }
+  }
   // 用户以“继续/接着/往下/续写”发起的新消息，自动接回当前 active TaskRun；
-  // 不再要求用户先接受已预览卡，也不新建一个无任务身份的空回合。
+  // 若当前会话正处于澄清等待态（clarifyingTurns），必须沿用原 turnId 走 clarificationResume，
+  // 严禁改写为新 turnId 的 continuation，否则后端会因原回合仍在等待澄清而拒绝（AG_TURN_ACTIVE）。
   if (!opts?.continuation && !opts?.retryOf) {
     const snap = agStore.getSnapshot();
     const session = activeSession(snap);
-    const continuationIntent = /^(继续|接着|往下|续写|continue|go on)/i.test(trimmed);
-    const resumable = (candidate: { status: string; observedSteps: unknown[]; candidateSteps: unknown[] }) =>
-      candidate.status === "active"
-      || (candidate.status === "interrupted"
-        && (candidate.observedSteps.length > 0 || candidate.candidateSteps.length > 0));
-    let run = session.taskRuns?.find(resumable);
-    // done 后的 TaskRun 刷新是 best-effort 异步；用户可能立刻发“继续”，
-    // 此时 store 里仍是旧摘要。按需向后端核验一次，避免新建无任务身份的回合。
-    if (!run && continuationIntent) {
-      try {
-        const runs = await listSessionTaskRuns(session.id);
-        agStore.hydrateSessionTaskRuns(session.id, runs);
-        run = runs.find(resumable);
-      } catch {
-        // 核验失败不伪造任务；按普通新回合继续，由后端任务守卫给出明确错误。
+    if (!clarifyingTurns.has(session.id)) {
+      const continuationIntent = /^(继续|接着|往下|续写|continue|go on)/i.test(trimmed);
+      const resumable = (candidate: { status: string; observedSteps: unknown[]; candidateSteps: unknown[] }) =>
+        candidate.status === "active"
+        || (candidate.status === "interrupted"
+          && (candidate.observedSteps.length > 0 || candidate.candidateSteps.length > 0));
+      let run = session.taskRuns?.find(resumable);
+      // done 后的 TaskRun 刷新是 best-effort 异步；用户可能立刻发“继续”，
+      // 此时 store 里仍是旧摘要。按需向后端核验一次，避免新建无任务身份的回合。
+      if (!run && continuationIntent) {
+        try {
+          const runs = await listSessionTaskRuns(session.id);
+          agStore.hydrateSessionTaskRuns(session.id, runs);
+          run = runs.find(resumable);
+        } catch {
+          // 核验失败不伪造任务；按普通新回合继续，由后端任务守卫给出明确错误。
+        }
       }
-    }
-    if (run && continuationIntent && !snap.pendingDecision) {
-      opts = { ...opts, autoContinue: true, continuation: { taskRunId: run.taskRunId } };
+      if (run && continuationIntent && !snap.pendingDecision && !clarifyingTurns.has(session.id)) {
+        opts = { ...opts, autoContinue: true, continuation: { taskRunId: run.taskRunId } };
+      }
     }
   }
   if (opts?.retryOf) {
@@ -2527,10 +2683,12 @@ async function startTurnWithOptions(
   if (opts?.continuation?.previewDiffId) {
     throw new Error("AG_PREVIEW_CONTEXT_CHANGED：预览所属会话已失效，未继续执行。");
   }
-  const sessionId = decision?.sessionId ?? snap.activeSessionId;
+  const sessionId = decision?.sessionId ?? opts?.targetSessionId ?? snap.activeSessionId;
   const session = snap.sessions.find((s) => s.id === sessionId);
   const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   if (!workspaceId) throw new Error("AG_CONTEXT_FACTS_WORKSPACE_REQUIRED");
+  if (opts?.targetWorkspaceId && workspaceId !== opts.targetWorkspaceId) return;
+  if (!session) return;
   const clarification = !opts?.autoContinue ? clarifyingTurns.get(sessionId) : undefined;
   if (clarification && opts?.continuation) {
     throw new Error("澄清恢复不能与任务裁决或预览续片段混用");
@@ -2623,7 +2781,9 @@ async function startTurnWithOptions(
       ...(internalTurn ? { internalContinuation: true } : {}),
     });
   }
-  agStore.clearToolCalls(sessionId); // 新回合清空旧工具卡（PI-AG-08D）
+  if (!clarification && !decision) {
+    agStore.clearTurnToolCalls(sessionId, turnId);
+  }
   agStore.setActiveTurn(sessionId, turnId); // 后端同 session 单活仍是权威守卫；前端只做即时交互门控。
   void persistAgentSessionsMetadata();
 
@@ -2759,7 +2919,7 @@ async function startTurnWithOptions(
           void refreshSessionPlans(sessionId);
           agStore.clearTurnAction(sessionId, turnId);
           finish();
-          void maybeAutoContinueTask(sessionId, turnId, ev.stopReason, turnActiveDocPath)
+          void maybeAutoContinueTask(sessionId, turnId, ev.stopReason, turnActiveDocPath, workspaceId)
             .catch((error) => console.error("[ag-task] auto continue failed", error));
           break;
         case "error":
@@ -2788,14 +2948,26 @@ async function startTurnWithOptions(
           void refreshSessionTaskRuns(sessionId);
           // 首字节前流超时：若仍有 active TaskRun 且未自动续跑过，带 taskRunId 续跑一次。
           if (["AG_GW_STREAM_TIMEOUT", "AG_GW_STREAM_ERR", "GW_STREAM_ERR"].includes(ev.code) && ev.retriable) {
+            const originWorkspaceId = workspaceId;
             void (async () => {
+              if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== originWorkspaceId) return;
               await refreshSessionTaskRuns(sessionId);
+              if (
+                workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== originWorkspaceId
+                || agStore.getSnapshot().sending
+                || agStore.getSnapshot().pendingDecision
+              ) {
+                return;
+              }
               const runs = agStore.getSnapshot().sessions.find((candidate) => candidate.id === sessionId)?.taskRuns ?? [];
               const run = runs.find((candidate) => candidate.status === "active");
               if (!run || resumedTaskRunIds.has(run.taskRunId)) return;
               resumedTaskRunIds.add(run.taskRunId);
               await startTurn("继续上次未完成的任务，从最后一个已完成块之后继续。", {
                 autoContinue: true,
+                internalContinuation: true,
+                targetSessionId: sessionId,
+                targetWorkspaceId: originWorkspaceId,
                 continuation: { taskRunId: run.taskRunId },
                 mentions: turnActiveDocPath ? [turnActiveDocPath] : [],
               });
@@ -3138,31 +3310,63 @@ async function startTurnWithOptions(
         sessionId,
         meta: { activeDocPath: turnActiveDocPath ?? null, hasContinuation: Boolean(opts?.continuation) },
       });
+      const startTurnPayload = {
+        turnId,
+        sessionId,
+        runtimeProfile: AGENT_EDIT_RUNTIME_PROFILE,
+        prompt: effectivePrompt,
+        provider: selectedModel?.provider,
+        model: selectedModel?.model,
+        activeDocPath: turnActiveDocPath,
+        activeDocContent,
+        activeDocFormat: activeSnapshot?.editFormat ?? turnActiveDocTarget.editFormat, // text|html（docx 块编辑用，PI-AG-08F）
+        openDocSnapshots,
+        agentContextFacts,
+        history, // 对话历史（PI-AG-09B，后端按预算保留最近）
+        mentions: references.length ? [] : mentions, // 兼容旧路径；新路径走 references 防重复注入
+        blockRefs: references.length ? [] : blockRefs, // 兼容旧路径；新路径走 references 防重复注入
+        references, // 用户显式 ReferencePayload（A-AG-I-P-01 v1.6）
+        continuationTaskRunId: opts?.continuation?.taskRunId,
+        continuationDecisionRequestId: opts?.continuation?.decisionRequestId,
+        continuationPreviewDiffId: opts?.continuation?.previewDiffId,
+        clarificationResume: Boolean(clarification),
+        decisionResume: Boolean(decision),
+        onEvent,
+        onContextRequest,
+      };
+      const invokeStartTurn = async (): Promise<void> => {
+        try {
+          await invoke("ag_start_turn", startTurnPayload);
+        } catch (error) {
+          const errObj = error && typeof error === "object" ? (error as { code?: unknown; message?: unknown }) : null;
+          const isManualUserTurn = !clarification && !decision && !opts?.autoContinue && !opts?.internalContinuation;
+          const staleTurnId = typeof errObj?.message === "string"
+            ? errObj.message.match(/会话已有进行中的回合:\s*([^\s]+)/)?.[1]
+            : undefined;
+          // 前后端内存态失步自愈（如前端 HMR/刷新清空 clarifyingTurns，而后端仍挂着旧澄清回合）：
+          // 仅对用户显式新发送生效；先取消旧回合释放占坑（若写操作仍在结算，后端会以 AG_EFFECT_PENDING 阻止），
+          // 成功后再重试一次当前新回合。
+          if (errObj?.code === "AG_TURN_ACTIVE" && isManualUserTurn && staleTurnId && staleTurnId !== turnId) {
+            devTrace("FE", "WARN", "fe.turn_stale_active_recovery", `staleTurnId=${staleTurnId}`, {
+              traceId: turnId,
+              sessionId,
+              meta: { staleTurnId },
+            });
+            try {
+              await invoke("ag_cancel_turn", { sessionId, turnId: staleTurnId });
+            } catch (cancelErr) {
+              const cancelCode = (cancelErr as { code?: unknown })?.code;
+              if (cancelCode !== "AG_TURN_NOT_ACTIVE") throw cancelErr;
+            }
+            agStore.setTurnStatus(sessionId, staleTurnId, "cancelled");
+            await invoke("ag_start_turn", startTurnPayload);
+            return;
+          }
+          throw error;
+        }
+      };
       try {
-        await invoke("ag_start_turn", {
-          turnId,
-          sessionId,
-          runtimeProfile: AGENT_EDIT_RUNTIME_PROFILE,
-          prompt: effectivePrompt,
-          provider: selectedModel?.provider,
-          model: selectedModel?.model,
-          activeDocPath: turnActiveDocPath,
-          activeDocContent,
-          activeDocFormat: activeSnapshot?.editFormat ?? turnActiveDocTarget.editFormat, // text|html（docx 块编辑用，PI-AG-08F）
-          openDocSnapshots,
-          agentContextFacts,
-          history, // 对话历史（PI-AG-09B，后端按预算保留最近）
-          mentions: references.length ? [] : mentions, // 兼容旧路径；新路径走 references 防重复注入
-          blockRefs: references.length ? [] : blockRefs, // 兼容旧路径；新路径走 references 防重复注入
-          references, // 用户显式 ReferencePayload（A-AG-I-P-01 v1.6）
-          continuationTaskRunId: opts?.continuation?.taskRunId,
-          continuationDecisionRequestId: opts?.continuation?.decisionRequestId,
-          continuationPreviewDiffId: opts?.continuation?.previewDiffId,
-          clarificationResume: Boolean(clarification),
-          decisionResume: Boolean(decision),
-          onEvent,
-          onContextRequest,
-        });
+        await invokeStartTurn();
         await eventWork;
         if (!terminalSeen && !pausedForClarification && !pausedForDecision) {
           const recovered = await listTurnEvents(turnId, agStore.lastTurnEventSeq(turnId));
@@ -3185,11 +3389,17 @@ async function startTurnWithOptions(
 /** 取消后端真实活动回合；成功返回只表示取消信号已送达，最终状态以 Channel 终态为准。 */
 export async function cancelActiveTurn(): Promise<void> {
   const snapshot = agStore.getSnapshot();
+  bumpAutoContinueGeneration(snapshot.activeSessionId);
   const clarification = clarifyingTurns.get(snapshot.activeSessionId);
   const decision = [...decisionTurns.values()]
     .find((candidate) => candidate.sessionId === snapshot.activeSessionId);
   const parked = clarification ?? decision;
-  const active = snapshot.activeTurn ?? parked;
+  const staleClarifyingMsg = !snapshot.activeTurn && !parked
+    ? [...activeSession(snapshot).messages].reverse().find((m) => m.turnStatus === "clarifying" && m.turnId)
+    : undefined;
+  const active = snapshot.activeTurn ?? parked ?? (staleClarifyingMsg?.turnId
+    ? { sessionId: snapshot.activeSessionId, turnId: staleClarifyingMsg.turnId }
+    : undefined);
   if (!active) return;
   try {
     await invoke("ag_cancel_turn", {

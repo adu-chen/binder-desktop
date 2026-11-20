@@ -7,6 +7,7 @@ import { deStore } from "../store/deStore";
 import { agStore } from "../store/agStore";
 import { tabsStore } from "../store/tabsStore";
 import { fetchDocs } from "./wsService";
+import { clearDocProjection } from "./docService";
 import { hydrateAgentHistory } from "./agService";
 import { persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessionSnapshots } from "./edService";
 
@@ -15,6 +16,7 @@ import { persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessio
  * 杜绝切到新项目仍显示旧项目内容或按旧基线误存盘（PI-FE-10）。
  */
 function resetDownstreamStores() {
+  clearDocProjection();
   wsStore.reset();
   edStore.reset();
   tabsStore.reset();

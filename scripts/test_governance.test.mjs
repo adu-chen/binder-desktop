@@ -205,7 +205,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.ED.frontend_owned).toBe(13);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'ED')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(321); // 分页垂直漂移与单栏跨页表头回归 +2（319→321）；形状装载 +1（318→319）；形状模型 +3（315→318）；表格行移动 +1（314→315）；表格结构命令 +1（313→314）；属性更新 +1（312→313）；浮动条动作 +1（311→312）；函数图对话框 +1（310→311）；对象动作 +2（308→310）；对象选中命令 +1（307→308）；对象选中模型 +2（305→307）；对象注册表 +3（302→305）；函数图像 +3（299→302）；保存回退计数 +1（298→299）；线上变更集 +2（296→298）；块模型往返 +2（294→296）；块级变更集 +3（291→294）；结构化快照 +3（288→291）；合成节点回归 +1（287→288）；分节补全 +2（285→287）；导入封面纯文本 +1（284→285）；颜色格式归一 +1（283→284）；媒体地址投影 +1（282→283）；影子报告汇总 +1（281→282）；投影影子装载比较 +5（276→281）；投影装载适配器 +2（274→276）；编辑快照延迟序列化 +1（273→274）；页脚锚定回归 +1（272→273）；保存版本冲突回归 +1（271→272）；DOC-PAGE-LAYOUT-REPLACEMENT-01 公式富文本与 MathLive 剪贴板回归 +2（269→271）；后续：混合纸张共享换页 +1（268→269）；原替换：共享容量/显式分页/阶段取消/奇偶补页/页眉继承/紧行距字形边界 +6，迁移/恢复/来源映射 +3（259→268）；ED-TEXT-SAVE-REPAIR-01：旧草稿保存恢复 +2，错误展示重试 +1；AG-ASSIST 采纳 seam +4；DOCX-NATIVE-ENGINE-01：EditorExtensions.test.ts +2、EditorControls.test.tsx +1（247→250）；DOCX-NATIVE-ALIGNMENT-01：EditorExtensions.test.ts +5、EditorControls.test.tsx +3、edOperations.test.ts +1（250→259）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(331); // BDocx 保存清投影+干净恢复重读盘 & 切文档重置撤销栈回归 +2（329→331）；分页垂直漂移与单栏跨页表头回归 +2（327→329）；独立 HTML 快照恢复 +1；Binder 柱状图改值与重开 +1；M7：edOperations.test.ts +1（319→320）；形状装载 +1（318→319）；形状模型 +3（315→318）；表格行移动 +1（314→315）；表格结构命令 +1（313→314）；属性更新 +1（312→313）；浮动条动作 +1（311→312）；函数图对话框 +1（310→311）；对象动作 +2（308→310）；对象选中命令 +1（307→308）；对象选中模型 +2（305→307）；对象注册表 +3（302→305）；函数图像 +3（299→302）；保存回退计数 +1（298→299）；线上变更集 +2（296→298）；块模型往返 +2（294→296）；块级变更集 +3（291→294）；结构化快照 +3（288→291）；合成节点回归 +1（287→288）；分节补全 +2（285→287）；导入封面纯文本 +1（284→285）；颜色格式归一 +1（283→284）；媒体地址投影 +1（282→283）；影子报告汇总 +1（281→282）；投影影子装载比较 +5（276→281）；投影装载适配器 +2（274→276）；编辑快照延迟序列化 +1（273→274）；页脚锚定回归 +1（272→273）；保存版本冲突回归 +1（271→272）；DOC-PAGE-LAYOUT-REPLACEMENT-01 公式富文本与 MathLive 剪贴板回归 +2（269→271）；后续：混合纸张共享换页 +1（268→269）；原替换：共享容量/显式分页/阶段取消/奇偶补页/页眉继承/紧行距字形边界 +6，迁移/恢复/来源映射 +3（259→268）；ED-TEXT-SAVE-REPAIR-01：旧草稿保存恢复 +2，错误展示重试 +1；AG-ASSIST 采纳 seam +4；DOCX-NATIVE-ENGINE-01：EditorExtensions.test.ts +2、EditorControls.test.tsx +1（247→250）；DOCX-NATIVE-ALIGNMENT-01：EditorExtensions.test.ts +5、EditorControls.test.tsx +3、edOperations.test.ts +1（250→259）。
     expect(inventory.modules.SYS.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'SYS')
@@ -217,15 +217,15 @@ describe('Test Governance', () => {
     expect(inventory.modules.DE.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'DE')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(79); // STRUCTURED-SAVE-PROTOCOL-01：edProjection +1（块模型/变更集载荷，78→79）；AG-1.0-IMP-CONSECUTIVE-PROPOSAL-01：deRuntime +4（连续 Proposal 前卡失效，BR-SYS-STATE-008，人类批准基线调整 69→73）；AG-PROPOSAL-BATCH-WP7-01：deRuntime +3（缺组/乱序、失败关闭、兄弟卡独立，73→76）；AG-UI-RECOVERY-WP8-01：deRuntime/DiffReview +2（持久化批次恢复与缺组裁决门禁，人类确认 76→78）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(80); // M8：DiffReview +1（多批次 DiffList 聚合摘要与折叠，79→80）；STRUCTURED-SAVE-PROTOCOL-01：edProjection +1（块模型/变更集载荷，78→79）；AG-1.0-IMP-CONSECUTIVE-PROPOSAL-01：deRuntime +4（连续 Proposal 前卡失效，BR-SYS-STATE-008，人类批准基线调整 69→73）；AG-PROPOSAL-BATCH-WP7-01：deRuntime +3（缺组/乱序、失败关闭、兄弟卡独立，73→76）；AG-UI-RECOVERY-WP8-01：deRuntime/DiffReview +2（持久化批次恢复与缺组裁决门禁，人类确认 76→78）
     expect(inventory.modules.AG.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(175); // AgentUI 53 + agRuntime 89 + assistRuntime 21；移除执行额度系统的 2 个预算专用前端测试（AgentUI 1 + agRuntime 1）；B 原型任务编排坞 +8（164→172）；B 原型 UI 降噪与状态同步 +4（172→176）；移除 MessageList 运行详情与核对执行效果 UI 及对应废弃测试（176→175）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(183); // 本轮自动续跑/打断/AG_TURN_ACTIVE/TaskRunDock 回归 +4（179→183）；AgentUI 53 + agRuntime 94 + assistRuntime 21 + ...；AG-EDIT-TARGET-TERMINAL-FIX-01 CreateDocumentBundle 恢复同步 activeTarget +1（agRuntime.test.ts，178→179）。
     expect(inventory.modules.PRV.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(29); // 不等宽分栏边界 +1（28→29）；PRV-MEDIA-PREVIEW-RESTORE-01：PrvToolbar.test.tsx +5（19→24）；DOCX-NATIVE-ALIGNMENT-01：PrvToolbar.test.tsx +4（MAX_DOCX_BYTES 字节/响应头拒止、LRU 缓存键、MAX_DOCX_BLOCKS/字体替代提示横幅、doc-saved 重载与 enterEdit 去重，24→28）
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(31); // 不等宽分栏边界 +1（28→29）；PRV-MEDIA-PREVIEW-RESTORE-01：PrvToolbar.test.tsx +5（19→24）；DOCX-NATIVE-ALIGNMENT-01：PrvToolbar.test.tsx +4（MAX_DOCX_BYTES 字节/响应头拒止、LRU 缓存键、MAX_DOCX_BLOCKS/字体替代提示横幅、doc-saved 重载与 enterEdit 去重，24→28）
     expect(inventory.assets.every((asset) => asset.owner && asset.layer !== 'unclassified')).toBe(true);
     expect(auditTestGovernance(DEFAULT_ROOT, registry, inventory).status).toBe('passed');
   }, 10_000);

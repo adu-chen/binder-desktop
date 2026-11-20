@@ -1357,6 +1357,26 @@ describe("TaskRun 编排坞（B 原型）", () => {
     ]);
     const second = render(<TaskRunDock />);
     expect(second.container.querySelector(".taskdock")).toBeNull();
+    second.unmount();
+
+    // 历史 failed 任务同样属于终态，新回合开始或完成后不再继续霸占顶部任务栏
+    const completedNew = taskRun({ taskRunId: "run-new-done", status: "completed", sourceTurnIds: ["turn-9"], updatedAt: 12 });
+    const oldFailed = taskRun({ taskRunId: "run-old-fail", status: "failed", sourceTurnIds: ["turn-1"], updatedAt: 5 });
+    const session: AgSession = {
+      id: "s-dock",
+      title: "任务会话",
+      mode: "edit",
+      messages: [{ id: "m2", role: "user", content: "新任务", turnId: "turn-9" }],
+      toolCalls: [],
+      createdAt: 1,
+      archived: false,
+      turnsLoaded: true,
+      taskRuns: [completedNew, oldFailed],
+    };
+    act(() => agStore.hydrateSessions([session], session.id));
+    render(<TaskRunDock />);
+    expect(screen.getByText("已结束 · 已完成")).toBeTruthy();
+    expect(screen.queryByText("执行失败")).toBeNull();
   });
 
   it("等待裁决优先于运行态；无裁决时展开显示 waitingOn", () => {

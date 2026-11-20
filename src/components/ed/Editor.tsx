@@ -14,9 +14,11 @@ import {
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { EditorView } from "@tiptap/pm/view";
 import { DOMParser as ProseMirrorDOMParser, Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
-import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { generateJSON, getHTMLFromFragment, type Editor as TiptapEditor } from "@tiptap/core";
+import { HtmlFilePreviewNode, HtmlPreviewSettings, LegacyHtmlDraft, loadHtmlProjection, clearHtmlProjection, resetEditorHistory, serializeHtmlProjection } from "./HtmlFileEditor";
 import { buildEditorExtensions } from "./extensions";
+import { componentReferenceFromPaths, EMBEDDED_COMPONENT_TYPE } from "./extensions/EmbeddedComponent";
 import { applyAssistAdoption } from "./assistAdoption";
 import {
   isPaginationSettledTransaction,
@@ -110,13 +112,14 @@ import { captureEditorBaseline, clearEditorBaseline, reportBlockChanges } from "
 import { buildBlockChangeSet, editorDocToBlocks, type WireBlockChange } from "../../services/edBlockModel";
 import {
   captureStructuredSnapshot,
+  clearStructuredSnapshot,
   getStructuredSnapshot,
   isStructuredSaveEnabled,
   recordChangeSetSkipped,
   setStructuredSnapshot,
 } from "../../services/edStructuredSnapshot";
 import { paginationKey } from "../../components/ed/extensions/Pagination";
-import { getDocProjection, projectDocumentMediaDisplaySrc } from "../../services/docService";
+import { clearDocProjection, getDocProjection, projectDocumentMediaDisplaySrc } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
   applyImageOperations,
@@ -476,9 +479,10 @@ function serialize(
   editor: NonNullable<ReturnType<typeof useEditor>>,
   fmt: EditFormat,
   contentFormat: ContentFormat,
-  _path: string | null,
+  path: string | null,
 ): string {
-  if (fmt === "html" || fmt === "html_file" || (fmt === "markdown" && contentFormat === "html")) {
+  if (fmt === "html_file" && path) return serializeHtmlProjection(editor, path);
+  if (fmt === "html" || (fmt === "markdown" && contentFormat === "html")) {
     return editor.getHTML();
   }
   return editor.getText({ blockSeparator: "\n" });
@@ -566,6 +570,12 @@ export function copyEditorSelection(view: EditorView, event: ClipboardEvent): bo
   const ref = getSelectionRef();
 
   const slice = selection.content();
+  let hasComponent = false;
+  slice.content.descendants((node) => {
+    if (node.type.name === EMBEDDED_COMPONENT_TYPE) hasComponent = true;
+    return !hasComponent;
+  });
+  if (hasComponent) return false;
   let hasMath = false;
   let hasProtectedBlock = false;
   slice.content.descendants((node) => {
@@ -854,6 +864,8 @@ function isSyntheticAfter(after: string): boolean {
   return after === "（样式修改）" || after === "（AI 修改建议，接受后应用到文档）";
 }
 
+
+
 /** 每标签滚动位置暂存（PI-ED-07 N7，会话级视图瞬态；组件重挂即清）。 */
 const scrollMemo = new Map<string, number>();
 const ASSIST_ANCHOR_CONTEXT_CHARS = 80;
@@ -864,7 +876,7 @@ function selectedSectionId(editor:TiptapEditor, ps:PageSetupMeta|null):string|un
   return id;
 }
 
-export function Editor() {
+export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const { openPath, tabState, loadSeq, baseline, editFormat, contentFormat, converting, styleNotices, sourceView, markdownSource, pageSetup } = useEdStore();
   const { diffs } = useDeStore(); // GreenReview 同步用（标签状态投影已移至 center TabStrip）
   const { docs: wsDocs } = useWsStore();
@@ -872,6 +884,23 @@ export function Editor() {
   const paperRef = useRef<HTMLDivElement>(null);
   const zoomHostRef = useRef<HTMLDivElement>(null);
   const zoomStageRef = useRef<HTMLDivElement>(null);
+  const [stoppedPreviews, setStoppedPreviews] = useState<Map<string, symbol>>(() => new Map());
+  const [previewRevision, setPreviewRevision] = useState(0);
+  const session = openPath ? edStore.getSnapshot().sessions[openPath] : undefined;
+  const previewRunning = !openPath || !session || stoppedPreviews.get(openPath) !== session.instance;
+  const currentPreview = { running: visible && previewRunning, revision: previewRevision };
+  function setPreviewRunning(running: boolean) {
+    if (!openPath || !session) return;
+    setStoppedPreviews(previous => {
+      const sessions = edStore.getSnapshot().sessions;
+      const next = new Map([...previous].filter(([path, instance]) => sessions[path]?.instance === instance));
+      if (running) next.delete(openPath);
+      else next.set(openPath, session.instance);
+      return next;
+    });
+  }
+  const [htmlSourceSeq, setHtmlSourceSeq] = useState<number | null>(null);
+  const htmlSourceMode = editFormat === "html_file" && (htmlSourceSeq === loadSeq || contentFormat !== "text");
   const [settledLoadSeq, setSettledLoadSeq] = useState(0);
   const [activeSectionId,setActiveSectionId]=useState<string|undefined>();
   const [pageVariant, setPageVariant] = useState<"default" | "first" | "even">("default");
@@ -1217,49 +1246,62 @@ export function Editor() {
     };
     const requestId = assistStore.openAutocomplete(anchor, target);
     // 模型参数按 autocomplete 能力偏好解析（BR-AG-DATA-007：跟随全局或显式指定）。
-    const autocompleteModel = modelStore.resolveFor("autocomplete");
-    void requestAssist({
-      requestId,
-      kind: "autocomplete",
-      docPath: docCtx.openPath,
-      loadSeq: docCtx.loadSeq,
-      blockId: target.blockId,
-      start: target.start,
-      end: target.end,
-      prefix,
-      before: target.before,
-      after: target.after,
-      provider: autocompleteModel.provider,
-      model: autocompleteModel.model,
-    }).then((result) => {
-      const suggestions = result.candidates.length ? result.candidates : result.candidate ? [result.candidate] : [];
-      if (!assistStore.isCurrent(requestId, "autocomplete")) {
-        if (suggestions.length) finishAssistId(requestId, "dismiss");
-        return;
-      }
-      const snap = assistStore.getSnapshot();
-      if (!isAssistTargetCurrent(snap.target)) {
-        finishAssistId(requestId, "anchor_lost");
-        assistStore.close();
-        return;
-      }
-      if (suggestions.length === 3) {
-        assistStore.setSuggestions(requestId, suggestions);
-      } else {
-        const reason = result.failureReason ?? (suggestions.length > 0 ? "candidate_count_mismatch" : "unknown");
-        assistStore.setAutocompleteFailure(requestId, reason);
-      }
-    });
+    try {
+      const autocompleteModel = modelStore.resolveFor("autocomplete");
+      void requestAssist({
+        requestId,
+        kind: "autocomplete",
+        docPath: docCtx.openPath,
+        loadSeq: docCtx.loadSeq,
+        blockId: target.blockId,
+        start: target.start,
+        end: target.end,
+        prefix,
+        before: target.before,
+        after: target.after,
+        provider: autocompleteModel.provider,
+        model: autocompleteModel.model,
+      }).then((result) => {
+        const suggestions = result.candidates.length ? result.candidates : result.candidate ? [result.candidate] : [];
+        if (!assistStore.isCurrent(requestId, "autocomplete")) {
+          if (suggestions.length) finishAssistId(requestId, "dismiss");
+          return;
+        }
+        const snap = assistStore.getSnapshot();
+        if (!isAssistTargetCurrent(snap.target)) {
+          finishAssistId(requestId, "anchor_lost");
+          assistStore.close();
+          return;
+        }
+        if (suggestions.length === 3) {
+          assistStore.setSuggestions(requestId, suggestions);
+        } else {
+          const reason = result.failureReason ?? (suggestions.length > 0 ? "candidate_count_mismatch" : "unknown");
+          assistStore.setAutocompleteFailure(requestId, reason);
+        }
+      }).catch(() => {
+        if (!assistStore.isCurrent(requestId, "autocomplete")) return;
+        finishAssistId(requestId, "dismiss");
+        assistStore.setAutocompleteFailure(requestId, "unknown");
+      });
+    } catch {
+      finishAssistId(requestId, "dismiss");
+      assistStore.setAutocompleteFailure(requestId, "unknown");
+      return true;
+    }
     return true;
   };
 
   const editor = useEditor({
-    extensions: buildEditorExtensions(),
+    extensions: [...buildEditorExtensions(), HtmlFilePreviewNode],
     content: SEED_CONTENT,
     onUpdate: ({ editor: activeEditor }) => {
       const ed = edStore.getSnapshot();
+      if (ed.editFormat === "html_file" && (!ed.openPath || lastPathRef.current !== ed.openPath ||
+          !isActiveEditorBoundTo(ed.openPath, ed.loadSeq, ed.editFormat, ed.contentFormat))) return;
       if (ed.openPath && ed.editFormat === "html") {
         const { doc, schema } = activeEditor.state;
+        clearDocProjection(ed.openPath);
         edStore.updateEditorRevision(ed.openPath, () => getHTMLFromFragment(doc.content, schema));
       } else {
         if (ed.openPath) {
@@ -1475,10 +1517,7 @@ export function Editor() {
   // 注册编辑器实例供按需查询（PI-ED-10：getSelectionRef/getCursorRef/locateBlock 精确计算）。
   useEffect(() => {
     registerEditor(editor);
-    return () => {
-      if (editorInstanceRef.current === editor) editorInstanceRef.current = null;
-      registerEditor(null);
-    };
+    return () => registerEditor(null);
   }, [editor]);
 
   // REF-REFERENCE-REPAIR-01 F1.3：document 冒泡阶段 dragstart 后置回写引用 MIME。PM 内置 dragstart
@@ -1663,9 +1702,15 @@ export function Editor() {
     const prev = lastPathRef.current;
     if (prev && prev !== openPath) {
       const prevSess = edStore.getSnapshot().sessions[prev];
-      if (prevSess) edStore.updateContent(prev, serialize(editor, prevSess.editFormat, prevSess.contentFormat, prev));
+      if (prevSess && prevSess.editFormat !== "html_file") edStore.updateContent(prev, serialize(editor, prevSess.editFormat, prevSess.contentFormat, prev));
       persistEditorSessionSnapshot(prev);
       if (paperRef.current) scrollMemo.set(prev, paperRef.current.scrollTop);
+    }
+    clearHtmlProjection(editor);
+    if (editFormat === "html_file" && contentFormat !== "text") {
+      lastPathRef.current = null;
+      clearActiveEditorBinding();
+      return;
     }
     lastPathRef.current = openPath;
     // 选区持久化生命周期（ED-SELECTION-PERSIST-01）：持久化绑定文档——切走/加载其他文档即清除
@@ -1684,15 +1729,21 @@ export function Editor() {
     setLayoutError(recoveryError ?? null);
     const waitsForPagination = editFormat === "html" && !recoveryError;
     pendingPaginationLoadSeqRef.current = waitsForPagination ? loadSeq : 0;
-    if (editFormat === "html" || editFormat === "html_file" || (editFormat === "markdown" && contentFormat === "html")) {
-      // docx 编辑链 / .html 独立文件（PI-ED-13）：loadedContent 为 HTML，用 generateJSON 按 HTML 解析为
-      // ProseMirror JSON；样式子集经扩展（TextAlign/Color/FontSize/Table 等）解析。
-      // .html 源含 data-block-id 时经 BlockIdExtension parseHTML 恢复（blockId 跨保存稳定，REQ-ED-008）。
-      // 打开链已能产出结构化投影：优先用投影装载，失败则回退 HTML（诊断可查）。
-      // 写侧（会话内容/保存）仍以 HTML 为准，本次切换只改"读"。
-      const projection = editFormat === "html" ? getDocProjection(openPath) : null;
+    if (editFormat === "html_file") {
+      loadHtmlProjection(editor, openPath, loadedContent);
+    } else if (editFormat === "html" || (editFormat === "markdown" && contentFormat === "html")) {
+      // BDocx 与结构化 Markdown 的 HTML LogicalState 装载。
+      // 仅首次刚从磁盘打开的干净会话（sessionVersion === 1 && saved）才允许使用结构化投影快路径；
+      // 任何编辑/保存/切标签重开均以 edStore.loadedContent（会话真值）为准，杜绝过期投影覆盖画布。
+      const activeSession = openPath ? edStore.getSnapshot().sessions[openPath] : undefined;
+      const canLoadProjection = editFormat === "html"
+        && isProjectionLoadEnabled()
+        && activeSession?.sessionVersion === 1
+        && activeSession.tabState === "saved";
+      const projection = canLoadProjection ? getDocProjection(openPath) : null;
       let loadedFromProjection = false;
-      if (projection && isProjectionLoadEnabled()) {
+      resetEditorHistory(editor);
+      if (projection) {
         try {
           markTiming("load:parse:begin");
           const json = projectionToDocJSON(projection, {
@@ -1700,7 +1751,7 @@ export function Editor() {
           });
           markTiming("load:parse:end");
           markTiming("load:set:begin");
-          editor.chain().setMeta("allowProtectedMutation", true).setContent(json, { emitUpdate: false }).run();
+          editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false).setContent(json, { emitUpdate: false }).run();
           markTiming("load:set:end");
           loadedFromProjection = true;
           recordProjectionLoad(true, undefined, {
@@ -1716,7 +1767,7 @@ export function Editor() {
         const parsed = generateJSON(loadedContent, buildEditorExtensions());
         markTiming("load:parse:end");
         markTiming("load:set:begin");
-        editor.chain().setMeta("allowProtectedMutation", true).setContent(parsed, { emitUpdate: false }).run();
+        editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false).setContent(parsed, { emitUpdate: false }).run();
         markTiming("load:set:end");
       }
       // 恢复会话的 HTML 可能没有分节标注：按版面元数据补齐，避免分页把整篇当成一节。
@@ -1803,9 +1854,11 @@ export function Editor() {
       }
     } else {
       // 纯文本或无法无损处理的 Markdown：源码保护，按行装载，不丢失原始语句。
-      editor.chain().setMeta("allowProtectedMutation", true).setContent(textToDoc(loadedContent), { emitUpdate: false }).run();
+      resetEditorHistory(editor);
+      editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false).setContent(textToDoc(loadedContent), { emitUpdate: false }).run();
     }
-    bindActiveEditorDocument({ relPath: openPath, loadSeq, editFormat, contentFormat });
+    bindActiveEditorDocument({ relPath: openPath, loadSeq, editFormat, contentFormat },
+      editFormat === "html_file" ? () => serializeHtmlProjection(editor, openPath) : undefined);
     // 分页呈现（BR-ED-DATA-003）：内容装载后只经一个命令同步开关/纸张并丢弃上一文档 plan。
     // 防止恢复链与视图偏好链分别重置几何；纯呈现层——不触发脏态（仅 setMeta，docChanged=false）。
     if (editFormat === "html" && openPath && !recoveryError) {
@@ -1919,6 +1972,19 @@ export function Editor() {
 
   const toggleSourceView = () => {
     if (!openPath) return;
+    if (editFormat === "html_file") {
+      if (!editor || contentFormat !== "text") return;
+      if (htmlSourceMode) {
+        loadHtmlProjection(editor, openPath, edStore.getSnapshot().loadedContent ?? "");
+        bindActiveEditorDocument({ relPath: openPath, loadSeq, editFormat, contentFormat },
+          () => serializeHtmlProjection(editor, openPath));
+        setHtmlSourceSeq(null);
+      } else {
+        clearActiveEditorBinding();
+        setHtmlSourceSeq(loadSeq);
+      }
+      return;
+    }
     if (!sourceView) {
       setSourceError(null);
       edStore.setSourceView(openPath, true);
@@ -1936,6 +2002,14 @@ export function Editor() {
 
   const saveCurrent = async (): Promise<{ ok: boolean; message?: string; conflict?: boolean }> => {
     setSaveNotice(null);
+    if (htmlSourceMode) {
+      const current = edStore.getSnapshot();
+      if (!openPath || current.openPath !== openPath || current.loadedContent === null) {
+        return { ok: false, message: "HTML 会话未就绪" };
+      }
+      if (!isDirtySessionState(current.tabState)) return { ok: true };
+      return saveDocument(current.loadedContent);
+    }
     if (!editor) return { ok: false, message: "编辑器未就绪" };
     if (!isActiveEditorBoundTo(openPath, loadSeq, editFormat, contentFormat)) {
       return { ok: false, message: "编辑器未绑定到当前文档" };
@@ -1944,6 +2018,13 @@ export function Editor() {
       return { ok: true }; // 无脏态，视为已是保存后状态（关闭前批量保存的空操作分支）
     }
     const saveSerialized = async (override = false) => {
+      if (editFormat === "html_file") {
+        const current = edStore.getSnapshot();
+        if (current.openPath !== openPath || current.loadSeq !== loadSeq || current.loadedContent === null) {
+          return { ok: false as const, message: "HTML 会话已切换，请重新保存" };
+        }
+        return saveDocument(current.loadedContent, override);
+      }
       if (editFormat === "html") {
         const pendingPages = awaitTocPagination(editor);
         if (pendingPages) {
@@ -1989,6 +2070,7 @@ export function Editor() {
               console.info("[bdocx-structured-save] 变更集生成失败，回退 HTML 保存：", error);
             }
           }
+          const submittedDoc = editor.state.doc;
           const outcome = await saveDocxDocument(html, override, (blocks) => {
             if (editor.isDestroyed || edStore.getSnapshot().openPath !== openPath || lastPathRef.current !== openPath) return;
             const tr = editor.state.tr;
@@ -2012,24 +2094,34 @@ export function Editor() {
             }
           }, serializeTocPages(editor, html), changes);
           // 保存成功后刷新两份基线，避免下一次保存重复提交同一批变更。
-          if (changes && outcome.ok && openPath && !editor.isDestroyed) {
-            captureEditorBaseline(openPath, editor.state.doc);
-            try {
-              setStructuredSnapshot(
-                openPath,
-                captureStructuredSnapshot(editorDocToBlocks(editor.state.doc)),
-              );
-            } catch {
-              // 回算失败不影响保存结果；下次装载会重建快照。
+          if (outcome.ok && openPath && !editor.isDestroyed && edStore.getSnapshot().openPath === openPath) {
+            const anchors = edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sourceAnchors;
+            const unchanged = submittedDoc === editor.state.doc;
+            if (anchors) {
+              const tr = editor.state.tr;
+              tr.doc.descendants((node, pos) => {
+                const index = anchors[node.attrs.blockId];
+                if (index !== undefined && String(index) !== node.attrs.docxIndex) {
+                  tr.setNodeMarkup(pos, undefined, { ...node.attrs, docxIndex: String(index) });
+                }
+              });
+              if (tr.docChanged) editor.view.dispatch(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true).setMeta("allowProtectedMutation", true));
+            }
+            if (unchanged) {
+              captureEditorBaseline(openPath, editor.state.doc);
+              try {
+                setStructuredSnapshot(openPath, captureStructuredSnapshot(editorDocToBlocks(editor.state.doc)));
+              } catch {
+                clearStructuredSnapshot(openPath);
+              }
+            } else {
+              clearStructuredSnapshot(openPath);
             }
           }
           return outcome;
         } finally {
           revisionBlocks.forEach((id) => saving.delete(id));
         }
-      }
-      if (editFormat === "html_file") {
-        return saveDocument(serialize(editor, "html_file", "html", openPath), override);
       }
       if (editFormat === "markdown" && contentFormat === "html") {
         if (sourceView) {
@@ -2211,7 +2303,7 @@ export function Editor() {
   // 每一步都是"LogicalCandidate 变化 → 经受控接口修改 LogicalState → 显示态跟随刷新"，
   // 不是"DisplayState 变化触发 LogicalState"。
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || editFormat === "html_file") return;
     const ed = edStore.getSnapshot();
     const open = ed.openPath;
     if (!isActiveEditorBoundTo(open, ed.loadSeq, ed.editFormat, ed.contentFormat)) return;
@@ -2514,37 +2606,47 @@ export function Editor() {
     if (!requestId) return;
     const target = snap.target;
     // 模型参数按 inline-assist 能力偏好解析（BR-AG-DATA-007：跟随全局或显式指定）。
-    const inlineModel = modelStore.resolveFor("inlineAssist");
-    void requestAssist({
-      requestId,
-      kind: "inline",
-      docPath: target.docPath,
-      loadSeq: target.loadSeq,
-      blockId: target.blockId,
-      start: target.start,
-      end: target.end,
-      instruction,
-      selection: target.mode === "selection" ? target.text : undefined,
-      prefix: target.prefix,
-      before: target.before,
-      after: target.after,
-      baseText,
-      provider: inlineModel.provider,
-      model: inlineModel.model,
-    }).then((result) => {
-      const candidate = result.candidate ?? result.candidates[0] ?? null;
-      if (!assistStore.isCurrent(requestId, "inline")) {
-        if (candidate) finishAssistId(requestId, "dismiss");
-        return;
-      } // 用户已切走或新请求覆盖，忽略
-      if (!isAssistTargetCurrent(assistStore.getSnapshot().target)) {
-        finishAssistId(requestId, "anchor_lost");
+    try {
+      const inlineModel = modelStore.resolveFor("inlineAssist");
+      void requestAssist({
+        requestId,
+        kind: "inline",
+        docPath: target.docPath,
+        loadSeq: target.loadSeq,
+        blockId: target.blockId,
+        start: target.start,
+        end: target.end,
+        instruction,
+        selection: target.mode === "selection" ? target.text : undefined,
+        prefix: target.prefix,
+        before: target.before,
+        after: target.after,
+        baseText,
+        provider: inlineModel.provider,
+        model: inlineModel.model,
+      }).then((result) => {
+        const candidate = result.candidate ?? result.candidates[0] ?? null;
+        if (!assistStore.isCurrent(requestId, "inline")) {
+          if (candidate) finishAssistId(requestId, "dismiss");
+          return;
+        } // 用户已切走或新请求覆盖，忽略
+        if (!isAssistTargetCurrent(assistStore.getSnapshot().target)) {
+          finishAssistId(requestId, "anchor_lost");
+          assistStore.close();
+          return;
+        }
+        if (candidate) assistStore.setInlinePreview(requestId, candidate);
+        else assistStore.close();
+      }).catch(() => {
+        if (!assistStore.isCurrent(requestId, "inline")) return;
+        finishAssistId(requestId, "dismiss");
         assistStore.close();
-        return;
-      }
-      if (candidate) assistStore.setInlinePreview(requestId, candidate);
-      else assistStore.close();
-    });
+      });
+    } catch {
+      finishAssistId(requestId, "dismiss");
+      assistStore.close();
+      return;
+    }
   };
 
   const dismissAssist = () => finishCurrentAssist("dismiss");
@@ -2560,7 +2662,11 @@ export function Editor() {
   if (!openPath) {
     return (
       <div className="editor-host editor-empty">
-        <p className="muted">从文件树打开一个文档开始编辑</p>
+        <div className="editor-empty-main">
+          <p className="muted">从文件树打开一个文档开始编辑</p>
+        </div>
+        {/* 空态也保留编辑器底部状态栏，保证三栏上下框一致；显示真实“未打开文档”而非假数据。 */}
+        <EditorStatusBar editor={null} tabState="normal" converting={false} />
       </div>
     );
   }
@@ -2572,7 +2678,7 @@ export function Editor() {
   // （原生 ⌘C/⌘V 可用，避免选区读取与 TipTap 状态不一致）。选区态在触发瞬间读取——contextmenu 后
   // ProseMirror 选区可能被 DOM 重建，须先读后开。
   const onEditorContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (!editor || sourceView) return;
+    if (!editor || sourceView || htmlSourceMode) return;
     event.preventDefault();
     const { empty } = editor.state.selection;
     // 右键落在对象内时，菜单里追加对象动作（#6c）。
@@ -2704,6 +2810,24 @@ export function Editor() {
     scheduleEditorSessionSnapshotPersist(openPath);
   };
 
+  const canInsertComponent = editFormat === "markdown" && !sourceView && Boolean(openPath);
+  const workspaceComponents = canInsertComponent
+    ? wsDocs.filter(doc => !doc.isDir && /\.html?$/i.test(doc.relPath)).map(doc => doc.relPath)
+    : undefined;
+
+  const insertWorkspaceComponent = (componentPath: string) => {
+    if (!editor || !openPath || !canInsertComponent) return;
+    const reference = componentReferenceFromPaths(openPath, componentPath);
+    const name = componentPath.slice(componentPath.lastIndexOf("/") + 1);
+    const title = name.replace(/\.html?$/i, "") || name;
+    const component = { type: EMBEDDED_COMPONENT_TYPE, attrs: { reference, title } };
+    const selection = editor.state.selection;
+    const replace = selection instanceof NodeSelection && selection.node.type.name === EMBEDDED_COMPONENT_TYPE;
+    const position = replace ? { from: selection.from, to: selection.to }
+      : selection.$to.depth > 0 ? selection.$to.after(1) : selection.to;
+    editor.chain().focus().insertContentAt(position, component).run();
+  };
+
   const workspaceImages = wsDocs
     .filter((d) => !d.isDir && /\.(png|jpe?g)$/i.test(d.relPath))
     .map((d) => d.relPath);
@@ -2764,6 +2888,21 @@ export function Editor() {
     );
   };
 
+  if (openPath && editFormat === "html_file" && contentFormat !== "text") {
+    return <LegacyHtmlDraft key={openPath + ":" + loadSeq} path={openPath}
+      source={edStore.getSnapshot().loadedContent ?? ""} dirty={isDirtySessionState(tabState)} />;
+  }
+  const updateSourceText = (text: string) => {
+    if (htmlSourceMode && openPath) {
+      edStore.updateContent(openPath, text);
+    } else {
+      setSourceViewText(text);
+      sourceViewTextRef.current = text;
+    }
+    edStore.markDirty();
+    if (htmlSourceMode && openPath) scheduleEditorSessionSnapshotPersist(openPath);
+  };
+
   return (
     <div className="editor-host" ref={hostRef}>
       {/* 标签栏由 center TabStrip 统一承载（PI-FE-26）；冲突裁决移入底部状态栏（PI-ED-07 #4） */}
@@ -2802,27 +2941,30 @@ export function Editor() {
         viewPrefs={editFormat === "html" && paperPrefs ? paperPrefs : undefined}
         onUpdateViewPrefs={(patch) => openPath && edViewPrefsStore.patchPrefs(openPath, patch)}
         localImageDropOnly={editFormat === "html"}
+        workspaceComponents={workspaceComponents}
+        onInsertWorkspaceComponent={insertWorkspaceComponent}
         workspaceImages={editFormat === "text" ? undefined : workspaceImages}
         onInsertWorkspaceImage={
           editFormat === "html"
             ? insertWorkspaceImageByPath
-            : editFormat === "html_file" || editFormat === "markdown"
+            : editFormat === "markdown"
               ? insertWorkspaceImageAsSrc
               : undefined
         }
         onPickLocalImageFile={editFormat === "html" ? insertLocalImageFile : undefined}
         editFormat={editFormat}
         tabState={tabState}
-        sourceView={sourceView}
+        sourceView={htmlSourceMode || sourceView}
         onToggleSourceView={openPath ? toggleSourceView : undefined}
         contentWidth={contentWidth}
         onContentWidthChange={editFormat === "html" ? undefined : (width) => openPath && edViewPrefsStore.setContentWidth(openPath, width)}
-        sourceText={sourceView ? sourceViewText : undefined}
-        onSourceTextChange={(text) => {
-          setSourceViewText(text);
-          sourceViewTextRef.current = text;
-          edStore.markDirty();
-        }}
+        sourceText={htmlSourceMode ? edStore.getSnapshot().loadedContent ?? "" : sourceView ? sourceViewText : undefined}
+        onSourceTextChange={updateSourceText}
+        htmlPreview={editFormat === "html_file" && !htmlSourceMode && editor?.state.doc.content.content.some(node => node.type.name === HtmlFilePreviewNode.name) ? {
+          running: previewRunning,
+          toggleRunning: () => setPreviewRunning(!previewRunning),
+          reload: () => { setPreviewRunning(true); setPreviewRevision(revision => revision + 1); },
+        } : undefined}
         onJumpToLine={(line) => {
           if (editor) jumpToLine(editor, line);
         }}
@@ -2872,10 +3014,10 @@ export function Editor() {
           } as CSSProperties
         }
         onContextMenu={onEditorContextMenu}
-        onDragEnterCapture={handlePaperImageDrag}
-        onDragOverCapture={handlePaperImageDrag}
-        onDragLeaveCapture={handlePaperImageDragLeave}
-        onDropCapture={handlePaperImageDrop}
+        onDragEnterCapture={htmlSourceMode ? undefined : handlePaperImageDrag}
+        onDragOverCapture={htmlSourceMode ? undefined : handlePaperImageDrag}
+        onDragLeaveCapture={htmlSourceMode ? undefined : handlePaperImageDragLeave}
+        onDropCapture={htmlSourceMode ? undefined : handlePaperImageDrop}
       >
         {editFormat === "html" ? (
           <div className="ed-docx-scaled-host" ref={zoomHostRef}>
@@ -2902,6 +3044,15 @@ export function Editor() {
               <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
             </div>
           </div>
+        ) : htmlSourceMode ? (
+          <textarea className="editor-source-view" aria-label="HTML 源码" spellCheck={false}
+            value={edStore.getSnapshot().loadedContent ?? ""} onChange={e => updateSourceText(e.target.value)}
+            onKeyDown={e => {
+              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+                e.preventDefault();
+                void saveCurrent().then(r => setSaveNotice(r.ok ? "已保存" : r.message ?? "保存失败"));
+              }
+            }} />
         ) : sourceView && editFormat === "markdown" ? (
           <>
             {sourceError && (
@@ -2921,7 +3072,9 @@ export function Editor() {
             />
           </>
         ) : (
-          <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
+          <HtmlPreviewSettings.Provider value={currentPreview}>
+            <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
+          </HtmlPreviewSettings.Provider>
         )}
         {loading && (
           <div className="editor-loading" role="status" aria-live="polite">
@@ -2956,10 +3109,10 @@ export function Editor() {
         onZoomReset={() => setZoom(ZOOM.default)}
         onZoomChange={(value) => setZoom(value)}
         editFormat={editFormat}
-        sourceView={sourceView}
+        sourceView={htmlSourceMode || sourceView}
         onSave={() => { void saveCurrent(); }}
       />
-      <ObjectFloatingToolbar editor={editor} />
+      <ObjectFloatingToolbar editor={editor} onProperties={setPropsPanel} />
       <ObjectPropertiesPanel editor={editor} pos={propsPanel} onClose={() => setPropsPanel(null)} />
       <InlineAssistPopover onGenerate={generateInline} onApply={applyInline} onDismiss={dismissAssist} />
       <AutocompleteOverlay

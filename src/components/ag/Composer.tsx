@@ -422,7 +422,7 @@ export function Composer() {
   };
 
   const send = () => {
-    if (!editor || sending) return;
+    if (!editor) return;
     // AG-1.0-DECISION-CARD-01：存在待裁决的任务级请求时，输入门控——不发起新回合，
     // 必须先完成裁决（DecisionBar 按钮），避免"确认"等文本被当作新编辑请求（AG_EDIT_TOOL_REQUIRED 死循环）。
     if (agStore.getSnapshot().pendingDecision) {
@@ -431,6 +431,7 @@ export function Composer() {
     }
     const snapshot = serializeEditor(editor);
     if (!snapshot.prompt.trim() && snapshot.references.length === 0) return;
+    const interrupting = agStore.getSnapshot().sending;
     if (!currentModel && !resumingClarification) {
       setModelError(`AG_MODEL_UNAVAILABLE：所选模型 ${agentModelKey} 不可用，请先重新选择。`);
       return;
@@ -439,6 +440,7 @@ export function Composer() {
     void Promise.resolve(startTurn(snapshot.prompt, {
       references: snapshot.references,
       displayParts: snapshot.parts,
+      ...(interrupting ? { interruptActive: true } : {}),
     })).catch((error: unknown) => {
       setModelError(error instanceof Error ? error.message : "模型选择不可用，未发送请求。");
     });

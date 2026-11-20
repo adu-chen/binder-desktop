@@ -30,17 +30,6 @@ pub enum DiffFidelity {
     None,
 }
 
-impl DiffFidelity {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Block => "block",
-            Self::Summary => "summary",
-            Self::Structured => "structured",
-            Self::None => "none",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RoundtripTier {
@@ -1000,16 +989,16 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
                     "required": ["op", "blockId", "fingerprint", "expectedNodeType", "afterNode"],
                     "additionalProperties": false
                 },
-                // AG-TASK-01 F2：delete_node——删除 content 原子块（afterNode 为 null 删除标记）。
+                // AG-TASK-01 F2：delete_node——删除 content 原子块或非受保护文本容器（afterNode 为 null 删除标记）。
                 {
                     "type": "object",
                     "properties": {
                         "op": { "const": "delete_node" },
                         "adjudicationGroup": { "type": "string", "minLength": 1, "description": "仅当相邻块必须共同接受或拒绝时使用相同值" },
-                        "blockId": { "type": "string", "minLength": 1, "description": "要删除的块ID（role=content 且 capabilities 含 delete_node 的可删；容器/原子块不可删）" },
+                        "blockId": { "type": "string", "minLength": 1, "description": "要删除的块ID（capabilities 含 delete_node 的内容块或非受保护文本容器 bulletList/orderedList/blockquote 可删；表格用 table_ops.delete_table，受保护容器/原子块不可删）" },
                         "expectedNodeType": {
                             "type": "string",
-                            "enum": ["paragraph", "heading", "codeBlock"]
+                            "enum": ["paragraph", "heading", "codeBlock", "bulletList", "orderedList", "blockquote"]
                         }
                     },
                     "required": ["op", "blockId", "expectedNodeType"],
@@ -1182,14 +1171,74 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
                 "items": {
                     "type": "object",
                     "properties": {
-                        "type": { "type": "string", "enum": ["paragraph", "heading"] },
+                        "type": { "type": "string", "enum": ["paragraph", "heading", "bullet_list", "ordered_list", "blockquote", "code_block"] },
                         "text": { "type": "string" },
-                        "level": { "type": "integer", "enum": [1, 2, 3] }
+                        "level": { "type": "integer", "enum": [1, 2, 3] },
+                        "language": { "type": "string" },
+                        "runs": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "text": { "type": "string" },
+                                    "marks": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "type": { "type": "string", "enum": ["bold", "italic", "underline", "strike", "subscript", "superscript", "code", "link", "highlight", "textStyle"] },
+                                                "attrs": { "type": "object" }
+                                            },
+                                            "required": ["type"],
+                                            "additionalProperties": false
+                                        }
+                                    }
+                                },
+                                "required": ["text"],
+                                "additionalProperties": false
+                            }
+                        },
+                        "items": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "text": { "type": "string" },
+                                    "runs": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "text": { "type": "string" },
+                                                "marks": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "type": { "type": "string", "enum": ["bold", "italic", "underline", "strike", "subscript", "superscript", "code", "link", "highlight", "textStyle"] },
+                                                            "attrs": { "type": "object" }
+                                                        },
+                                                        "required": ["type"],
+                                                        "additionalProperties": false
+                                                    }
+                                                }
+                                            },
+                                            "required": ["text"],
+                                            "additionalProperties": false
+                                        }
+                                    }
+                                },
+                                "additionalProperties": false
+                            }
+                        }
                     },
-                    "required": ["type", "text"],
+                    "required": ["type"],
                     "additionalProperties": false
                 },
-                "description": "block_ops 轻量块输入模式的段落/标题数组，由运行时自动编译为标准 block_ops"
+                "description": "block_ops 轻量块输入模式（paragraph/heading/bullet_list/ordered_list/blockquote/code_block，支持 runs 内联格式与 items 列表项），由运行时自动编译为标准 block_ops"
             },
             "style_ops": style_operation_schema(value),
             "base": {
@@ -1264,33 +1313,6 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
     }))
 }
 
-fn roundtrip_summary(value: &BDocxCapabilityManifest) -> String {
-    let mut groups: BTreeMap<RoundtripTier, Vec<&str>> = BTreeMap::new();
-    for feature in &value.roundtrip {
-        groups
-            .entry(feature.tier)
-            .or_default()
-            .push(feature.feature.as_str());
-    }
-    [
-        RoundtripTier::Verified,
-        RoundtripTier::RequiredPending,
-        RoundtripTier::BestEffort,
-        RoundtripTier::TemplateInherited,
-        RoundtripTier::Unsupported,
-    ]
-    .iter()
-    .map(|tier| {
-        format!(
-            "{}={}",
-            tier.as_str(),
-            groups.get(tier).cloned().unwrap_or_default().join(",")
-        )
-    })
-    .collect::<Vec<_>>()
-    .join("；")
-}
-
 /// 从当前 BDocx 快照的结构保护状态投影整篇改写路由。
 ///
 /// 清单说明可用操作的静态形状；表格和图片的存在性属于同轮 LogicalState 的动态事实，
@@ -1325,43 +1347,23 @@ pub fn prompt_projection() -> Result<String, CapabilityValidationError> {
     let document_ops = value
         .document_operations
         .iter()
-        .map(|capability| {
-            format!(
-                "{}({},约束={})",
-                capability.operation,
-                capability.diff_fidelity.as_str(),
-                capability.constraint
-            )
-        })
+        .filter(|capability| !matches!(capability.agent_availability, AgentAvailability::Unsupported | AgentAvailability::ManualOnly))
+        .map(|capability| format!("{}({})", capability.operation, capability.constraint))
         .collect::<Vec<_>>()
         .join("；");
     let style_marks = value
         .style_ops
         .marks
         .iter()
+        .filter(|mark| !matches!(mark.agent_availability, AgentAvailability::Unsupported | AgentAvailability::ManualOnly))
         .map(|mark| {
             if mark.attributes.is_empty() {
-                format!(
-                    "{}[{}]",
-                    mark.mark_type,
-                    mark.roundtrip_tier
-                        .map(RoundtripTier::as_str)
-                        .unwrap_or("unsupported")
-                )
+                mark.mark_type.clone()
             } else {
                 let attrs = mark
                     .attributes
                     .iter()
-                    .map(|attr| {
-                        format!(
-                            "{}[{}]",
-                            attr.name,
-                            attr.roundtrip_tier
-                                .map(RoundtripTier::as_str)
-                                .or_else(|| mark.roundtrip_tier.map(RoundtripTier::as_str))
-                                .unwrap_or("unsupported")
-                        )
-                    })
+                    .map(|attr| attr.name.as_str())
                     .collect::<Vec<_>>()
                     .join(",");
                 format!("{}{{{attrs}}}", mark.mark_type)
@@ -1373,28 +1375,21 @@ pub fn prompt_projection() -> Result<String, CapabilityValidationError> {
         .style_ops
         .block_attributes
         .iter()
-        .map(|attr| {
-            format!(
-                "{}={} [{}]",
-                attr.name,
-                attr.values.join("|"),
-                attr.roundtrip_tier.as_str()
-            )
-        })
+        .map(|attr| format!("{}={}", attr.name, attr.values.join("|")))
         .collect::<Vec<_>>()
         .join("；");
     let table_ops = value
         .table_ops
         .operations
         .iter()
-        .map(|operation| format!("{}[{}]", operation.op, operation.roundtrip_tier.as_str()))
+        .map(|operation| operation.op.as_str())
         .collect::<Vec<_>>()
         .join("；");
     let image_ops = value
         .image_ops
         .operations
         .iter()
-        .map(|operation| format!("{}[{}]", operation.op, operation.roundtrip_tier.as_str()))
+        .map(|operation| operation.op.as_str())
         .collect::<Vec<_>>()
         .join("；");
     let compatible_image_ops = value
@@ -1410,10 +1405,9 @@ pub fn prompt_projection() -> Result<String, CapabilityValidationError> {
         .collect::<Vec<_>>()
         .join("；");
     Ok(format!(
-        "[当前 BDocx 编辑能力声明]\nmanifestId={} version={} sha256={}\n格式：editable_kind={} content_format={}。\n文档操作：{}。整篇改写路由以同一条当前文档运行时声明中的表格/图片状态为准：两者都不存在时，才可用 replace_document 提交完整 HTML；任一存在时，replace_document 被禁止，既有文字内容使用 block_ops，表格/图片分别使用 table_ops/image_ops。block_ops 必须基于活动 ProseMirror LogicalState，只命中 capabilities=replace_node 的内容块，原样带回 sessionVersion/contentHash、blockId、fingerprint、expectedNodeType 与 node attrs；容器/原子块只读，多块同批原子提交。插入位置与顺序：append 只追加到文档最后一个块之后，不能用于章节中部；章节中部插入时用一个锚点块承载全部新块（insert_before 与 insert_after 二选一），同一锚点可连续插入多段，按 operations 数组顺序落位，并自动合入同一张卡；同一锚点可先 replace_node 再插入（卡内 replace 先写、插入后写）；同一锚点不得混用 insert_before 与 insert_after。正文末尾追加多段用多个 append（append 只追加到文档末尾，不能用于章节中部）。adjudicationGroup 仅合并文档顺序相邻的块（同一锚点的操作视为相邻），不能把中部修改与文末 append 放入同一组；不同章用不同组名；replace_node 必须保留既有块类型，既有块的类型转换是人工专属。不得使用 replace_block 或原始 HTML 绕过受保护结构。\nStyleOp（range 为块内纯文本半开区间，单位={}，批内原子）：marks={}；blockAttrs={}；最多 {} 项。\nTableOperation（必须先 list_tables，并原样带回 sessionVersion/contentHash/tableId/fingerprint；还须服从当前 capabilities 与 moveDirections）：{}。\nImageOperation（必须先 list_images，并原样带回 sessionVersion/contentHash、稳定 imageId/当前 fingerprint、动态 capabilities/resizeBounds/moveDirections；插入还须带回 assetId/sourcePath/sourceHash；允许插入、删除、按宽度缩放、独立图片段落上下移动与 left/center/right 对齐；同一图片单批可各含至多一个 {}，{} 必须独占；禁止远程/绝对/越界来源且不得删除项目源文件）：{}。\n图片理解边界：list_images 只提供图片元数据与相邻文本语境，不提供图片像素、OCR 或视觉识别；不得把语境推断表述为看懂图片画面。workspace 内非受控图片先调用 import_image_asset 复制准备，不得移动或删除源引用；确实无法安全提案时调用 edit_blocked 说明原因。\n人工专属、代理不可调用：{}。\nDiff 等级：replace_block={}；block_ops={}；replace_document={}；style_ops={}；table_ops={}；image_ops={}。\nDOCX 往返等级：{}。非 verified 项保存重开后可能变化；不得向用户声称完全保真。",
+        "[当前 BDocx 编辑能力声明] manifestId={} version={}（editable_kind={} content_format={}）\n文档操作：{}。整篇改写路由以当前文档运行时声明中的表格/图片状态为准：两者都不存在时可用 replace_document 提交完整 HTML；任一存在时禁止 replace_document，既有文字用 block_ops，表格/图片分别用 table_ops/image_ops。block_ops 必须基于活动 ProseMirror LogicalState，replace_node 只命中 capabilities=replace_node 的内容块，原样带回 sessionVersion/contentHash、blockId、fingerprint、expectedNodeType 与 node attrs；delete_node 可命中 capabilities 含 delete_node 的内容块及非受保护文本容器（bulletList/orderedList/blockquote），其他受保护容器/原子块只读，多块同批原子提交。插入位置与顺序：append 只追加到文档最后一个块之后，不能用于章节中部；章节中部插入用一个锚点块承载全部新块（insert_before 与 insert_after 二选一），同一锚点可连续插入多段，按 operations 数组顺序落位并自动合入同一张卡；同一锚点可先 replace_node 再插入（卡内 replace 先写、插入后写）；不得混用 insert_before 与 insert_after。正文末尾追加多段用多个 append。adjudicationGroup 仅合并文档顺序相邻的块，不同章用不同组名；replace_node 必须保留既有块类型，既有块的类型转换是人工专属。不得使用 replace_block 或原始 HTML 绕过受保护结构。\nStyleOp（range 为块内纯文本半开区间，单位={}，批内原子）：marks={}；blockAttrs={}；最多 {} 项。\nTableOperation（先 list_tables，原样带回 sessionVersion/contentHash/tableId/fingerprint，服从 capabilities 与 moveDirections）：{}。\nImageOperation（先 list_images，原样带回 sessionVersion/contentHash、imageId/fingerprint、capabilities/resizeBounds/moveDirections；插入须带回 assetId/sourcePath/sourceHash；同一图片单批可各含至多一个 {}，{} 必须独占；禁止远程/绝对/越界来源且不删除源文件）：{}。list_images 不提供图片像素、OCR 或视觉识别；workspace 内非受控图片先调 import_image_asset；确实无法安全提案时调用 edit_blocked 说明原因。\n人工专属、代理不可调用：{}。",
         value.manifest_id,
         value.version,
-        manifest_sha256(),
         value.editable_kind,
         value.content_format,
         document_ops,
@@ -1426,13 +1420,6 @@ pub fn prompt_projection() -> Result<String, CapabilityValidationError> {
         exclusive_image_ops,
         image_ops,
         manual_only,
-        value.diff_fidelity.replace_block.as_str(),
-        value.diff_fidelity.block_ops.as_str(),
-        value.diff_fidelity.replace_document.as_str(),
-        value.diff_fidelity.style_ops.as_str(),
-        value.diff_fidelity.table_ops.as_str(),
-        value.diff_fidelity.image_ops.as_str(),
-        roundtrip_summary(value)
     ))
 }
 
@@ -1884,6 +1871,15 @@ pub fn validate_table_operation_shapes(
             }
         }
     }
+    if operations.len() > 1
+        && operations
+            .iter()
+            .any(|op| op.get("op").and_then(Value::as_str) == Some("delete_table"))
+    {
+        return Err(CapabilityValidationError::table(
+            "delete_table 必须单独作为唯一操作提交，不得与同表其他操作混用",
+        ));
+    }
     Ok(())
 }
 
@@ -2056,7 +2052,7 @@ mod tests {
         let prompt = prompt_projection().unwrap();
         assert!(prompt.contains("version=1.6.0"));
         assert!(prompt.contains("block_ops"));
-        assert!(prompt.contains("两者都不存在时，才可用 replace_document"));
+        assert!(prompt.contains("两者都不存在时可用 replace_document"));
         assert!(prompt.contains("同一锚点可连续插入多段"));
         assert!(prompt.contains("既有块的类型转换是人工专属"));
         assert!(prompt.contains("utf16_code_unit"));
@@ -2072,8 +2068,9 @@ mod tests {
         assert!(prompt.contains("不提供图片像素"));
         assert!(prompt.contains("import_image_asset"));
         assert!(prompt.contains("edit_blocked"));
-        assert!(prompt.contains("best_effort"));
-        assert!(prompt.contains("unsupported"));
+        assert!(!prompt.contains("sha256="));
+        assert!(!prompt.contains("Diff 等级"));
+        assert!(!prompt.contains("DOCX 往返等级"));
     }
 
     // covers: BR-SYS-DATA-006
@@ -2189,7 +2186,13 @@ mod tests {
             json!({ "op": "move_table", "direction": "left" })
         ])
         .is_err());
-        assert!(validate_table_operation_shapes(&[json!({ "op": "delete_table" })]).is_err());
+        assert!(validate_table_operation_shapes(&[json!({ "op": "delete_table" })]).is_ok());
+        assert!(validate_table_operation_shapes(&[
+            json!({ "op": "delete_table" }),
+            json!({ "op": "insert_row", "at": 0 })
+        ])
+        .is_err());
+        assert!(validate_table_operation_shapes(&[json!({ "op": "unknown_table_op" })]).is_err());
     }
 
     // covers: BR-SYS-DATA-006, BR-ED-DATA-003
@@ -2224,5 +2227,14 @@ mod tests {
             let operations = invalid.as_array().unwrap();
             assert!(validate_image_operation_shapes(operations).is_err());
         }
+    }
+
+    #[test]
+    fn propose_edit_schema_allows_deletable_text_containers_in_delete_node() {
+        let schema = propose_edit_parameters_schema().unwrap();
+        let serialized = serde_json::to_string(&schema).unwrap();
+        assert!(serialized.contains("\"bulletList\""));
+        assert!(serialized.contains("\"orderedList\""));
+        assert!(serialized.contains("\"blockquote\""));
     }
 }

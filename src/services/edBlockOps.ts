@@ -94,6 +94,13 @@ function containsProtectedDescendant(node: PMNode): boolean {
   return protectedNode;
 }
 
+const INSERTABLE_CONTAINER_NODE_TYPES = new Set(["bulletList", "orderedList", "blockquote"]);
+
+function isAllowedInsertedBlock(node: PMNode): boolean {
+  if (containsProtectedDescendant(node)) return false;
+  return node.isTextblock || INSERTABLE_CONTAINER_NODE_TYPES.has(node.type.name);
+}
+
 function projectMarks(node: PMNode): AgentEditableBlockSnapshot["marks"] {
   const marks: AgentEditableBlockSnapshot["marks"] = [];
   let offset = 0;
@@ -138,6 +145,11 @@ export function projectAgentEditableBlocks(editor: Editor | null): AgentEditable
       && !isDocxProtectedBlock(node)
       && !hasProtectedAncestor(editor.state.doc, pos)
       && !containsProtectedDescendant(node);
+    const deletableContainer = role === "container"
+      && INSERTABLE_CONTAINER_NODE_TYPES.has(node.type.name)
+      && !isDocxProtectedBlock(node)
+      && !hasProtectedAncestor(editor.state.doc, pos)
+      && !containsProtectedDescendant(node);
     const nodeJson = node.toJSON() as Record<string, unknown>;
     blocks.push({
       blockId,
@@ -155,7 +167,9 @@ export function projectAgentEditableBlocks(editor: Editor | null): AgentEditable
       fingerprint: fingerprintBlockNode(node),
       capabilities: writable
         ? [BLOCK_OP_CAPABILITY, "style_ops", BLOCK_DELETE_CAPABILITY]
-        : [],
+        : deletableContainer
+          ? [BLOCK_DELETE_CAPABILITY]
+          : [],
     });
     return true;
   });
@@ -334,14 +348,39 @@ function countAddressableBlocks(doc: PMNode): number {
   return count;
 }
 
+function expectedInsertedAddressableBlocks(
+  doc: PMNode,
+  payload: StructuredBlockEditPayload,
+): number {
+  let total = 0;
+  for (const operation of payload.operations) {
+    if (
+      operation.op === "insert_before"
+      || operation.op === "insert_after"
+      || operation.op === "append"
+    ) {
+      if (operation.afterNode) {
+        try {
+          const parsed = doc.type.schema.nodeFromJSON(operation.afterNode);
+          const selfCount = typeof parsed.attrs?.blockId === "string" && parsed.attrs.blockId ? 1 : 0;
+          total += selfCount + countAddressableBlocks(parsed);
+          continue;
+        } catch {
+          // fallback
+        }
+      }
+      total += 1;
+    }
+  }
+  return total;
+}
+
 function validateForwardPostcondition(
   doc: PMNode,
   payload: StructuredBlockEditPayload,
   beforeBlockCount: number,
 ): string | null {
-  const inserts = payload.operations.filter((operation) => (
-    operation.op === "insert_before" || operation.op === "insert_after" || operation.op === "append"
-  )).length;
+  const inserts = expectedInsertedAddressableBlocks(doc, payload);
   const hasDelete = payload.operations.some((operation) => operation.op === "delete_node");
   // 无删除时，任何额外的孤儿块都意味着事务没有得到 proposal 所描述的最终结构。
   if (!hasDelete && countAddressableBlocks(doc) !== beforeBlockCount + inserts) {
@@ -414,7 +453,7 @@ function prepareStructuredBlockOperations(
       } catch {
         return { reason: "ED_BLOCK_OPERATION_NODE_INVALID" };
       }
-      if (!replacement.isTextblock || containsProtectedDescendant(replacement)) {
+      if (!isAllowedInsertedBlock(replacement)) {
         return { reason: "ED_BLOCK_OPERATION_NODE_INVALID" };
       }
       const insertPos = operation.op === "insert_before"
@@ -447,7 +486,7 @@ function prepareStructuredBlockOperations(
       } catch {
         return { reason: "ED_BLOCK_OPERATION_NODE_INVALID" };
       }
-      if (!replacement.isTextblock || containsProtectedDescendant(replacement)) {
+      if (!isAllowedInsertedBlock(replacement)) {
         return { reason: "ED_BLOCK_OPERATION_NODE_INVALID" };
       }
       const insertPos = editor.state.doc.content.size;
@@ -470,7 +509,7 @@ function prepareStructuredBlockOperations(
       } catch {
         return { reason: "ED_BLOCK_OPERATION_NODE_INVALID" };
       }
-      if (!replacement.isTextblock || containsProtectedDescendant(replacement)) {
+      if (!isAllowedInsertedBlock(replacement)) {
         return { reason: "ED_BLOCK_OPERATION_NODE_INVALID" };
       }
       const docNode = editor.state.doc;
@@ -490,7 +529,7 @@ function prepareStructuredBlockOperations(
     // AG-TASK-01 F2：delete_node forward——校验目标为可删 textblock。
     if (operation.op === "delete_node") {
       if (
-        !found.node.isTextblock
+        (!found.node.isTextblock && !INSERTABLE_CONTAINER_NODE_TYPES.has(found.node.type.name))
         || isDocxProtectedBlock(found.node)
         || hasProtectedAncestor(editor.state.doc, found.pos)
         || containsProtectedDescendant(found.node)

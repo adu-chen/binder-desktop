@@ -140,6 +140,7 @@ export interface DocProjectionBlock {
     | "toc"
     | "protected"
     | "protectedText"
+    | "columnChart"
     | "shape";
   protected: boolean;
   headingLevel?: number;
@@ -162,6 +163,7 @@ export interface DocProjectionBlock {
   layoutSection?: string;
   layoutSectionEnd?: boolean;
   /** 结构化形状（ED-X-R-07）。 */
+  columns?: { label: string; value: string }[];
   shape?: {
     preset: string;
     anchor: string;
@@ -318,6 +320,12 @@ function registerDocProjection(relPath: string, projection: DocProjection | null
 /** 取当前进程最近一次打开得到的结构化投影；未请求或已切换文档时为空。 */
 export function getDocProjection(relPath: string): DocProjection | null {
   return docProjectionByRelPath.get(relPath) ?? null;
+}
+
+/** 失效结构化投影缓存：编辑/保存/工作区切换后，首次打开投影不再代表当前会话内容。 */
+export function clearDocProjection(relPath?: string): void {
+  if (relPath !== undefined) docProjectionByRelPath.delete(relPath);
+  else docProjectionByRelPath.clear();
 }
 
 function baselineKey(baseline: number | string | null): string {
@@ -586,14 +594,13 @@ export async function applyBlockChanges(
   changes: { changes: unknown[] },
   baseline: number | string | null,
   override = false,
-): Promise<{ baseline: number | string }> {
-  const res = await callCommand<{ baseline: number | string }>("doc.apply_block_changes", {
-    relPath,
-    changes,
-    baseline,
-    override,
+  submittedHtml?: string,
+): Promise<{ baseline: number | string; pageSetup?: PageSetupMeta; sourceAnchors?: Record<string, number> }> {
+  const res = await callCommand<{ baseline: number | string; page_setup?: PageSetupMeta; source_anchors?: Record<string, number> }>("doc.apply_block_changes", {
+    relPath, changes, baseline, override,
+    ...(submittedHtml === undefined ? {} : { submittedHtml }),
   });
-  return { baseline: res.baseline };
+  return { baseline: res.baseline, pageSetup: res.page_setup, sourceAnchors: res.source_anchors };
 }
 
 export async function saveDocxFromEdit(
