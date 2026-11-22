@@ -827,12 +827,12 @@ fn finish_cancelled_parked_turn(
         .active_agent_turns
         .lock()
         .map_err(|_| IpcError::new("AG_TURN_REGISTRY_BUSY", "Agent 回合注册表繁忙", true, false))?;
-    let should_remove = turns.get(session_id).is_some_and(|active| {
+    let matches_cancelled_parked = turns.get(session_id).is_some_and(|active| {
         active.turn_id == turn_id
             && active.phase != ActiveAgentTurnPhase::Running
             && active.cancelled.load(Ordering::Acquire)
     });
-    if !should_remove {
+    if !matches_cancelled_parked {
         return Err(IpcError::new(
             "AG_TURN_MISMATCH",
             "已持久化取消终态，但等待身份已改变",
@@ -840,7 +840,18 @@ fn finish_cancelled_parked_turn(
             false,
         ));
     }
-    turns.remove(session_id);
+    let has_in_flight_effect = turns
+        .get(session_id)
+        .is_some_and(|active| active.effects_in_flight.load(Ordering::Acquire) > 0);
+    if has_in_flight_effect {
+        if let Some(active) = turns.get_mut(session_id) {
+            // Retain slot until AgentTurnEffectLease settles so single-active invariant holds.
+            active.phase = ActiveAgentTurnPhase::Running;
+            active.runtime_returned = true;
+        }
+    } else {
+        turns.remove(session_id);
+    }
     Ok(())
 }
 
@@ -1380,5 +1391,48 @@ mod ag_execution_kernel_tests {
             drop(new_lease);
         });
         assert!(cancelled.load(Ordering::Acquire));
+    }
+
+    // covers: BR-AG-STATE-001, BR-SYS-STATE-007
+    #[test]
+    fn finish_cancelled_parked_turn_retains_slot_until_in_flight_effect_drops() {
+        let state = state();
+        let (lease, cancelled, _, _, _) =
+            register_active_agent_turn(&state, "ws1", "s1", "t1", AgentTurnResumeKind::New)
+                .unwrap();
+        let effect_guard = lock_agent_turn_effect(&state, "s1", "t1").unwrap();
+        park_agent_turn_for_decision(
+            &state,
+            "s1",
+            "t1",
+            "task-1",
+            "req-1",
+            AgentTurnRuntimeCheckpoint {
+                intent: crate::ag::context::IntentResultV2::unresolved(),
+                initial_prompt: "test".to_string(),
+                continuation_messages: Vec::new(),
+            },
+        )
+        .unwrap();
+        drop(lease);
+        cancel_active_agent_turn(&state, "s1", "t1").unwrap();
+        assert!(cancelled.load(Ordering::Acquire));
+
+        finish_cancelled_parked_turn(&state, "s1", "t1").unwrap();
+        assert_eq!(
+            error_code(register_active_agent_turn(
+                &state,
+                "ws1",
+                "s1",
+                "t2",
+                AgentTurnResumeKind::New,
+            )),
+            "AG_EFFECT_PENDING"
+        );
+        drop(effect_guard);
+        let (next_lease, _, _, _, _) =
+            register_active_agent_turn(&state, "ws1", "s1", "t2", AgentTurnResumeKind::New)
+                .unwrap();
+        drop(next_lease);
     }
 }

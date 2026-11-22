@@ -98,16 +98,45 @@ pub fn interrupt_non_terminal_for_session(
     session_id: &str,
 ) -> rusqlite::Result<Vec<String>> {
     let mut stmt = conn.prepare(
-        "SELECT task_run_id FROM task_runs WHERE workspace_id=?1 AND session_id=?2          AND status NOT IN ('completed','failed','cancelled','interrupted')",
+        "SELECT r.task_run_id, \
+         (SELECT t.turn_id FROM agent_turns t WHERE t.task_run_id=r.task_run_id \
+          ORDER BY t.updated_at DESC, t.created_at DESC, t.turn_id DESC LIMIT 1) \
+         FROM task_runs r \
+         WHERE r.workspace_id=?1 AND r.session_id=?2 \
+         AND r.status NOT IN ('completed','failed','cancelled','interrupted')",
     )?;
-    let ids = stmt
-        .query_map(rusqlite::params![workspace_id, session_id], |row| row.get::<_, String>(0))?
+    let rows = stmt
+        .query_map(rusqlite::params![workspace_id, session_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(stmt);
+    let ids: Vec<String> = rows.iter().map(|(id, _)| id.clone()).collect();
     if !ids.is_empty() {
+        let now = now_millis();
+        for task_run_id in &ids {
+            conn.execute(
+                "UPDATE decision_requests SET status='resolved', outcome='cancel', resolved_at=?1 \
+                 WHERE task_run_id=?2 AND status='proposed'",
+                rusqlite::params![now, task_run_id],
+            )?;
+        }
         conn.execute(
-            "UPDATE task_runs SET status='interrupted', updated_at=?3              WHERE workspace_id=?1 AND session_id=?2              AND status NOT IN ('completed','failed','cancelled','interrupted')",
-            rusqlite::params![workspace_id, session_id, now_millis()],
+            "UPDATE task_runs SET status='interrupted', updated_at=?3 \
+             WHERE workspace_id=?1 AND session_id=?2 \
+             AND status NOT IN ('completed','failed','cancelled','interrupted')",
+            rusqlite::params![workspace_id, session_id, now],
         )?;
+        for (task_run_id, turn_id) in rows {
+            if let Some(turn_id) = turn_id {
+                let _ = record_projection_fact(
+                    conn,
+                    &turn_id,
+                    "task_status_observed",
+                    serde_json::json!({"taskRunId": task_run_id, "status": "interrupted"}),
+                )?;
+            }
+        }
     }
     Ok(ids)
 }
@@ -687,7 +716,7 @@ pub(crate) fn settle_turn(
     {
         return Ok(status);
     }
-    if outcome == TurnOutcome::Cancelled {
+    if matches!(outcome, TurnOutcome::Cancelled | TurnOutcome::Failed) {
         conn.execute(
             "UPDATE decision_requests SET status='resolved', outcome='cancel', resolved_at=?1 \
              WHERE task_run_id=?2 AND status='proposed'",
@@ -754,7 +783,7 @@ pub fn latest_pending_decision_for_session(
     let mut stmt = conn.prepare(
         "SELECT d.request_id FROM decision_requests d \
          JOIN task_runs r ON r.task_run_id = d.task_run_id \
-         WHERE r.workspace_id=?1 AND r.session_id=?2 AND d.status='proposed' \
+         WHERE r.workspace_id=?1 AND r.session_id=?2 AND r.status='waiting' AND d.status='proposed' \
          ORDER BY d.proposed_at DESC LIMIT 1",
     )?;
     stmt.query_row(rusqlite::params![workspace_id, session_id], |r| r.get(0))
@@ -1256,11 +1285,19 @@ pub fn mark_all_stale_as_interrupted(conn: &Connection) -> rusqlite::Result<usiz
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(statement);
+    let now = now_millis();
+    conn.execute(
+        "UPDATE decision_requests SET status='resolved', outcome='cancel', resolved_at=?1 \
+         WHERE status='proposed' AND task_run_id IN \
+         (SELECT task_run_id FROM task_runs WHERE status NOT IN \
+         ('completed','failed','cancelled','interrupted'))",
+        rusqlite::params![now],
+    )?;
     let n = conn.execute(
         "UPDATE task_runs SET status='interrupted', updated_at=?1 \
          WHERE status NOT IN \
          ('completed','failed','cancelled','interrupted')",
-        rusqlite::params![now_millis()],
+        rusqlite::params![now],
     )?;
     for (task_run_id, turn_id) in linked {
         let _ = record_projection_fact(
@@ -1268,6 +1305,26 @@ pub fn mark_all_stale_as_interrupted(conn: &Connection) -> rusqlite::Result<usiz
             &turn_id,
             "task_status_observed",
             serde_json::json!({"taskRunId": task_run_id, "status": "interrupted"}),
+        )?;
+    }
+    let mut draft_stmt = conn.prepare(
+        "SELECT t.turn_id FROM agent_turns t \
+         WHERE t.status = 'draft' \
+         AND NOT EXISTS ( \
+           SELECT 1 FROM agent_turn_events e \
+           WHERE e.turn_id = t.turn_id AND e.kind = 'turn_restart_interrupted' \
+         )",
+    )?;
+    let stale_draft_turns = draft_stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(draft_stmt);
+    for turn_id in stale_draft_turns {
+        let _ = record_projection_fact(
+            conn,
+            &turn_id,
+            "turn_restart_interrupted",
+            serde_json::json!({"reason": "app_restart"}),
         )?;
     }
     Ok(n)
@@ -2468,5 +2525,63 @@ mod tests {
             .unwrap()
             .iter()
             .any(|item| item.block_id == "b100"));
+    }
+
+    // covers: BR-SYS-STATE-008, BR-AG-STATE-001
+    #[test]
+    fn startup_and_failed_settle_clear_orphan_pending_decisions_and_emit_interrupted_fact() {
+        let conn = fresh();
+        let run1 = begin_turn(&conn, "ws1", "s-clean", None).unwrap();
+        insert_turn(&conn, "turn-clean-1", "s-clean", &run1);
+        let dr1 = propose_decision(&conn, &run1, "plan_choice", serde_json::json!({"ok": true})).unwrap();
+        assert_eq!(
+            latest_pending_decision_for_session(&conn, "ws1", "s-clean").unwrap(),
+            Some(dr1.request_id.clone())
+        );
+        assert_eq!(mark_all_stale_as_interrupted(&conn).unwrap(), 1);
+        assert_eq!(
+            latest_pending_decision_for_session(&conn, "ws1", "s-clean").unwrap(),
+            None
+        );
+        let status1: String = conn
+            .query_row(
+                "SELECT status FROM decision_requests WHERE request_id=?1",
+                [&dr1.request_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(status1, "resolved");
+
+        let run2 = begin_turn(&conn, "ws1", "s-fail", None).unwrap();
+        insert_turn(&conn, "turn-fail-1", "s-fail", &run2);
+        let dr2 = propose_decision(&conn, &run2, "plan_choice", serde_json::json!({"ok": true})).unwrap();
+        assert_eq!(
+            settle_turn(&conn, &run2, TurnOutcome::Failed).unwrap(),
+            Failed
+        );
+        assert_eq!(
+            latest_pending_decision_for_session(&conn, "ws1", "s-fail").unwrap(),
+            None
+        );
+        let status2: String = conn
+            .query_row(
+                "SELECT status FROM decision_requests WHERE request_id=?1",
+                [&dr2.request_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(status2, "resolved");
+
+        let run3 = begin_turn(&conn, "ws1", "s-superseded", None).unwrap();
+        insert_turn(&conn, "turn-sup-1", "s-superseded", &run3);
+        let interrupted = interrupt_non_terminal_for_session(&conn, "ws1", "s-superseded").unwrap();
+        assert_eq!(interrupted, vec![run3.clone()]);
+        assert_eq!(
+            rebuild_task_projection(&conn, "ws1", "s-superseded", &run3)
+                .unwrap()
+                .unwrap()
+                .status,
+            TaskRunProjectionStatusV2::Interrupted
+        );
     }
 }

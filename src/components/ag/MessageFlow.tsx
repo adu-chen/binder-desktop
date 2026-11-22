@@ -49,7 +49,7 @@ export function MessageFlow({
   type FlowItem =
     | { kind: "text"; key: number; text: string; isLast: boolean }
     | { kind: "tool_group"; key: number; tools: ToolCallView[] }
-    | { kind: "diff"; key: number; diff: DiffView };
+    | { kind: "diff_group"; key: number; diffs: DiffView[] };
 
   const flowItems: FlowItem[] = [];
   for (let index = 0; index < segments.length; index += 1) {
@@ -70,7 +70,12 @@ export function MessageFlow({
       const diff = diffs.find((d) => d.diffId === segment.diffId);
       if (!diff) continue;
       coveredDiffIds.add(diff.diffId);
-      flowItems.push({ kind: "diff", key: index, diff });
+      const prev = flowItems[flowItems.length - 1];
+      if (prev?.kind === "diff_group") {
+        prev.diffs.push(diff);
+      } else {
+        flowItems.push({ kind: "diff_group", key: index, diffs: [diff] });
+      }
     }
   }
 
@@ -89,8 +94,8 @@ export function MessageFlow({
             return item.tools.length === 1
               ? <ToolCallCard key={item.key} tool={item.tools[0]} />
               : <ToolCallGroup key={item.key} tools={item.tools} />;
-          case "diff":
-            return <DiffList key={item.key} diffs={[item.diff]} />;
+          case "diff_group":
+            return <DiffList key={item.key} diffs={item.diffs} />;
         }
       })}
       {/* 未被任何段引用的卡沉底兜底（恢复期中间态 / 段引用尚未就绪），避免丢失。 */}

@@ -99,7 +99,23 @@ export function EditorStatusBar({
     };
   }, [editor]);
 
-  if (!editor) return null;
+  if (!editor) {
+    return (
+      <div className="ed-statusbar ed-rb-statusbar" role="status">
+        <button
+          type="button"
+          className="ed-rb-status-save empty"
+          title="未打开文档"
+          aria-label="文档状态"
+          disabled
+        >
+          <span className="ed-rb-status-dot" aria-hidden="true" />
+          未打开文档
+        </button>
+        <span className="ed-rb-status-spacer" aria-hidden="true" />
+      </div>
+    );
+  }
 
   const chars = (editor.storage as { characterCount?: { characters: () => number; words: () => number } })
     .characterCount;
@@ -122,7 +138,7 @@ export function EditorStatusBar({
       <button
         type="button"
         className={"ed-rb-status-save " + tabState}
-        title="保存状态（点击保存 ⌘S）"
+        title="保存状态（点击保存当前文档）"
         aria-label="保存状态"
         onClick={onSave}
         disabled={!onSave || tabState === "saving"}
@@ -131,14 +147,14 @@ export function EditorStatusBar({
         {STATE_TEXT[tabState]}
       </button>
       <span className="ed-rb-status-sep" aria-hidden="true" />
-      <span className="ed-rb-status-item" title={showPage ? "分页" : "行数"}>
+      <span className="ed-rb-status-item ed-rb-status-page" title={showPage ? "分页" : "行数"}>
         {showPage ? pageLabel : `行 ${lineCount}`}
       </span>
-      <span className="ed-rb-status-item" title="字数">
+      <span className="ed-rb-status-item ed-rb-status-words" title="字数">
         字数 {selectedCount > 0 ? `${selectedCount}/${charCount}` : charCount}
       </span>
-      <span className="ed-rb-status-item" title="光标位置">{cursorLine}:{cursorCol}</span>
-      <span className="ed-rb-status-item" title="文档格式">{formatLabel}</span>
+      <span className="ed-rb-status-item ed-rb-status-cursor" title="光标位置">{cursorLine}:{cursorCol}</span>
+      <span className="ed-rb-status-item ed-rb-status-format" title="文档格式">{formatLabel}</span>
       <span className="ed-rb-status-spacer" aria-hidden="true" />
       {converting && <span className="ed-rb-status-item ed-rb-status-wait" title="正在解析文档">正在解析文档…</span>}
       {styleNotices.length > 0 && (

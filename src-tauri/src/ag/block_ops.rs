@@ -398,20 +398,29 @@ pub fn validate_and_build(
             false,
         ));
     }
-    let base: StructuredBlockBase = serde_json::from_value(
-        params
-            .get("base")
-            .cloned()
-            .ok_or_else(|| invalid("operation=block_ops 必须提供 base"))?,
-    )
-    .map_err(|error| invalid(format!("base 无效: {error}")))?;
-    if Some(base.session_version) != snapshot.session_version
-        || Some(base.content_hash.as_str()) != snapshot.content_hash.as_deref()
-    {
-        return Err(stale(
-            "BlockOperation base 与当前 sessionVersion/contentHash 不一致，请重新读取文档",
-        ));
-    }
+    let base: StructuredBlockBase = match params.get("base") {
+        Some(value) if !value.is_null() => {
+            let parsed: StructuredBlockBase = serde_json::from_value(value.clone())
+                .map_err(|error| invalid(format!("base 无效: {error}")))?;
+            if Some(parsed.session_version) != snapshot.session_version
+                || Some(parsed.content_hash.as_str()) != snapshot.content_hash.as_deref()
+            {
+                return Err(stale(
+                    "BlockOperation base 与当前 sessionVersion/contentHash 不一致，请重新读取文档",
+                ));
+            }
+            parsed
+        }
+        _ => StructuredBlockBase {
+            session_version: snapshot
+                .session_version
+                .ok_or_else(|| invalid("当前文档快照缺少 sessionVersion"))?,
+            content_hash: snapshot
+                .content_hash
+                .clone()
+                .ok_or_else(|| invalid("当前文档快照缺少 contentHash"))?,
+        },
+    };
     let requested: Vec<RequestedBlockOperation> = serde_json::from_value(
         params
             .get("operations")

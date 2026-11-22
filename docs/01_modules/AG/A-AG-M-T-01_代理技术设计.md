@@ -850,6 +850,13 @@ A-ED-M-T-01 §5.1）经 ed.apply_edit 视为用户编辑直改；chat/agent **�
 下发（GET /models，桌面端仅消费，TERM-AG-010）；调用时按能力偏好解析 provider/model 传入
 既有 AG-ASSIST / AG-TURN 链路，门禁与密钥语义不变（X-FORBID-001/002、X-SEQ-001）。
 
+**桌面 UI 承载（以当前实现为准，MODEL-CONFIG-01）**：模型配置弹窗从模块栏底部设置入口打开，
+包含已配置模型（预设/BYOK 分组）、添加 BYOK 模型、Provider 密钥、已配置 BYOK Provider、四类能力
+偏好。已配置模型 key（provider/model）按可用宽度截断显示；BYOK Provider 列表只展示网关返回的
+截断脱敏 `key_preview`，支持删除/重新上送，完整密钥不回显、不落客户端。预设清单当前由开发态
+dev GW 提供；为空或拉取失败时弹窗显示 dev GW 诊断文案（生产状态文案待接入）。弹窗当前通过遮罩
+或右上角 × 关闭，Esc/焦点陷阱未接入，列为 P1 UI 债务。
+
 <!-- CHAIN
 chain_id: AG-MODEL-CATALOG
 主责模块: AG
@@ -1208,7 +1215,7 @@ status: mapped
 3. Build/CBT、自动记忆/知识、模板工作流等 P2 路线不得复用本节作为启用依据，必须先回到 REQUIREMENT Scope。
 4. **Agent 1.0 极简基线架构收敛（AG-BASELINE-CONVERGENCE-01，2026-11-13）**：
    - 固守「模型返回 Diff -> 立即修改前端 `LogicalState`（受控预览直接进入 `LogicalState`）」核心铁律（`BR-CORE-STATE-001`），不引入影子层；
-   - 新回合协议免除 `_binderTurn` 工具顶层必填与 `<binder-turn-control>` XML 封套强制校验（由原生工具调用与文本回复直接派生默认 `IntentResult` 与 `ModelTurnControl`）；
+   - `native-business-tool-v1` 直接业务工具协议继续通过工具顶层 `_binderTurn` 承载 `IntentResult` 与 `editGranularity`（`micro_edit | local_polish | structural_refactor | long_continuation`），驱动 PromptManifest 路由收窄、提示词策略裁剪与已验证选区的先读豁免（不授予额外写权限）；
    - `write_content` 合并入 `propose_edit`，富文档移除 `replace_block` 分支；
    - `propose_edit` 通过单 Turn 内置预览同步握手原地刷新后端 `read_ctx` 快照（不再将自身提案演进误判为 `AG_CONTEXT_RESOURCE_STALE`），在同一 `AgentTurn` 内连续完成多批修改，下线前端伪造用户消息开启新 Turn 续跑。
 
@@ -1216,6 +1223,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-17 | v2.89 | M2 意图识别与目标范围收敛：在 `_binderTurn` / `IntentResultV2` 引入 `editGranularity`（`micro_edit | local_polish | structural_refactor | long_continuation`），驱动 PromptManifest 路由收窄、提示词策略裁剪与已验证选区先读豁免，防止过度读取与过度确认；修正 v2.87 与代码不一致的 `_binderTurn` 免除描述。 |
 | 2026-11-14 | v2.88 | UI 契约修订（原型 docs/binder_ui/agent-orchestration.html）：允许复杂任务展示常驻编排坞（默认折叠、只读 TaskRun 投影，不设自动继续开关与暂停/恢复）；运行中 Composer 主按钮原位切换为「停止」并经 ag_cancel_turn 结算 TaskRun；补齐失败/中断恢复位与状态色语义（执行中绿 / 等待琥珀 / 失败红 / 结束中性，路线修订用中性色，完成步骤禁用删除线）；等待原因与 DecisionBar 去重、输入与主按钮同源门控。 |
 | 2026-11-13 | v2.87 | AG-BASELINE-CONVERGENCE-01：收敛 Agent 1.0 极简基线——协议零封套化、`write_content` 并入 `propose_edit`、单 Turn 内置预览同步握手与 `read_ctx` 原地刷新、下线前端伪造 Prompt 跨 Turn 续跑，代码与提示词同步净化。 |
 | 2026-11-01 | v2.86 | PI-AG-TASKRUN-27：仅 awaiting_ack 阻止完成；interrupted 可凭 checkpoint/锚点恢复；acknowledged 不参与完成判定。 |
@@ -1310,3 +1318,4 @@ status: mapped
 | 2026-08-11 | v2.31 | AG-R2-01：§5.1 登记整理复原综合修复——预算（工具结果历史压缩 + block_ops 单批上限 24）、意图（纠错语义词 + 疑问文档指涉→只读）、提示词（编辑当轮提案 + 顺序自查）、范围（workspace 内只读放宽 + 锚点矛盾校验）；语义详见 A-AG-M-T-02 §4 |
 | 2026-08-10 | v2.30 | AG-INTENT-V3-01：§5.1 登记乐观授权——工具授予三分类固定（只读组无条件 + 提案组不落盘），意图识别退化为上下文注入器，识别失败不再零工具瘫痪；resolve_capability_grant 同步固定工具集，BR-AG-STATE-002 allowed_tools 逐字满足；语义详见 A-AG-M-T-02 §4 |
 | 2026-08-09 | v2.29 | AG-INTENT-V2-01：§5.1 登记 resolve_intent_result（BR-AG-DATA-004）内部升级 Parsing→Adjudication 语义化判定；修复「改为红色」「创建md文档」误判 Answer；IntentResultV1 契约不变，IntentSignal 私有，语义详见 A-AG-M-T-02 §4 |
+| 2026-11-20 | v2.80 | MODEL-CONFIG-DOC-SYNC-01：按当前实现补充桌面模型配置 UI 口径——BYOK 上送/截断脱敏 preview/删除、模型 key 按宽度截断、dev GW 诊断文案、弹窗无 Esc/焦点陷阱（P1 债务）；不改变 BR-AG-DATA-006/007 的密钥零残留与来源分层。 |

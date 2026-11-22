@@ -70,6 +70,16 @@ function dirtyDocTabsUnder(pathPrefix: string): string[] {
     .map((tab) => tab.path);
 }
 
+/** 工作区操作确认的视口锚点：靠近触发菜单/文件行，避免固定弹到侧栏顶部。 */
+function confirmAnchor(x: number, y: number): { x: number; y: number } {
+  const width = 300;
+  const estimatedHeight = 150;
+  return {
+    x: Math.max(8, Math.min(x, window.innerWidth - width - 8)),
+    y: Math.max(8, Math.min(y, window.innerHeight - estimatedHeight - 8)),
+  };
+}
+
 /** 同级排序：目录在前，再按名（mono 列表的稳定视觉）。 */
 function sortTree(node: TreeNode) {
   if (!node.children) return;
@@ -93,13 +103,14 @@ const CREATE_FORMATS = [
 
 type CreateFormatKey = (typeof CREATE_FORMATS)[number]["key"];
 
-export function FileTree() {
+export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   const { docs, status, error } = useWsStore();
   const { sessions } = useEdStore();
   const { tabs, activeTabId } = useTabsStore();
+  // 文件树选中态只投影活动标签（单一来源）：全部标签关闭后 activeTabPath 为 null，树内不应保留旧选中。
+  // 不再维护本地 last-open 路径，避免关闭全部文档后旧文件行仍显示 ftn-open。
   const activeTabPath = tabs.find((tab) => tab.id === activeTabId)?.path ?? null;
   const { diffs } = useDeStore();
-  const [openPath, setOpenPath] = useState<string | null>(null);
   const tree = useMemo(() => buildTree(docs), [docs]);
   const draftPaths = useMemo(
     () => new Set(docs.filter((d) => !d.isDir && /\.draft\.docx$/i.test(d.relPath)).map((d) => d.relPath)),
@@ -127,7 +138,7 @@ export function FileTree() {
   const [searching, setSearching] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   // 搜索结果显示结果列表时豁免 reveal；退出搜索后自动恢复活动标签的定位。
-  const revealPath = query.trim() ? null : (activeTabPath ?? openPath);
+  const revealPath = query.trim() ? null : activeTabPath;
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -162,6 +173,8 @@ export function FileTree() {
     message: string;
     confirmLabel: string;
     onConfirm: () => Promise<void>;
+    /** 文件树操作的浮动确认锚点（视口坐标）；缺省时回退到侧栏顶部内联条。 */
+    anchor?: { x: number; y: number };
   } | null>(null);
 
   // 「＋」新建：当前激活区域（WS-NEW-BUTTON-01）。"" = 根目录；目录行点击即激活；头部可回根目录。
@@ -184,7 +197,6 @@ export function FileTree() {
   };
 
   const handleOpenFile = (path: string) => {
-    setOpenPath(path);
     const already = edStore.getSnapshot().sessions[path];
     tabsStore.openDoc(path);
     if (!already) {
@@ -199,19 +211,17 @@ export function FileTree() {
   };
   // 点击预览类型文件：开/激活预览标签（office/媒体/图片，多标签共存）。
   const handlePreviewFile = (path: string) => {
-    setOpenPath(path);
     tabsStore.openPreview(path);
   };
 
-  // 原生 docx「创建草稿并编辑」按钮（2026-08-04 / Q7）：即时创建或复用既有草稿并直接进入编辑。
+  // 原生 docx 右键「创建/打开编辑草稿」（2026-08-04 / Q7）：即时创建或复用既有草稿并直接进入编辑。
   // 调用 doc.create_draft(overwrite=false)：若 `{stem}.draft.docx` 已存在则返回 `alreadyExisted=true`
   // 不静默覆盖，直接激活已有草稿标签（仅无会话时调用 openDocument 避免覆盖未保存编辑）。
   const handleEditDocx = (path: string) => {
     setNotice(null);
     void (async () => {
       try {
-        const { draftPath } = await openNativeDocxDraft(path);
-        setOpenPath(draftPath);
+        await openNativeDocxDraft(path);
       } catch (e) {
         const err = e as { code?: string; message?: string };
         setNotice({ kind: "error", text: `创建草稿失败：${err?.message ?? String(e)}` });
@@ -253,7 +263,6 @@ export function FileTree() {
       }
       const created = await createDoc(rel);
       await loadDocs();
-      setOpenPath(created);
       // 打开分流：仅「＋」下拉新建按类型分流（预览类进预览）；目录右键（无 format）保持原编辑路径。
       const ext = created.split(".").pop()?.toLowerCase() ?? "";
       if (format && PREVIEW_ONLY.has(ext)) tabsStore.openPreview(created);
@@ -273,7 +282,6 @@ export function FileTree() {
       const renamed = await renameDoc(from, to);
       await loadDocs();
       if (edStore.getSnapshot().openPath === from) {
-        setOpenPath(renamed);
         await openDocument(renamed);
       }
     } catch (e) {
@@ -320,13 +328,18 @@ export function FileTree() {
     return (["docx", "html", "md", "txt"] as const).filter((format) => format !== source);
   };
 
-  // 删除：内联确认 → ws.delete_doc → 刷新；若删的是当前打开文档则清空编辑器。
+  // 删除：内联确认 → ws.delete_doc → 同步关闭该文件的文档/预览标签（含脏会话 force）→ 刷新。
   // WS-RESOURCE-WRITE-GUARD-01（F3）：删除前提示 dirty 会话（未保存修改将丢失）；删除已记录
   // 可恢复快照（后端写 WorkspaceTimeline），不再表述为"不可撤销"；后端另有 WS_DELETE_DIRTY_TARGET 硬阻断。
   const executeDeleteDoc = async (path: string) => {
     setNotice(null);
     try {
       await deleteDoc(path);
+      // 文件已删除：标签栏必须与文件树同步，关闭该路径的文档/预览标签；
+      // force 表示删除确认已覆盖“丢失未保存修改”的提示，不再二次弹确认。
+      for (const t of tabsStore.getSnapshot().tabs) {
+        if (t.path === path) tabsStore.close(t.id, { force: true });
+      }
       if (edStore.getSnapshot().openPath === path) edStore.reset();
       await loadDocs();
     } catch (e) {
@@ -336,6 +349,7 @@ export function FileTree() {
   };
 
   const doDelete = (path: string) => {
+    const anchor = menu ? confirmAnchor(menu.x, menu.y) : undefined;
     setMenu(null);
     const dirtyPaths = dirtyDocTabsUnder(path);
     const message = dirtyPaths.length
@@ -345,6 +359,7 @@ export function FileTree() {
       message,
       confirmLabel: "确认删除",
       onConfirm: () => executeDeleteDoc(path),
+      anchor,
     });
   };
 
@@ -367,6 +382,7 @@ export function FileTree() {
   };
 
   const doDeleteFolder = async (path: string) => {
+    const anchor = menu ? confirmAnchor(menu.x, menu.y) : undefined;
     setMenu(null);
     const isEmpty = !docs.some((d) => d.relPath.startsWith(`${path}/`));
     const dirtyPaths = dirtyDocTabsUnder(path);
@@ -381,6 +397,7 @@ export function FileTree() {
       message,
       confirmLabel: "确认删除",
       onConfirm: () => executeDeleteFolder(path, isEmpty),
+      anchor,
     });
   };
 
@@ -465,7 +482,8 @@ export function FileTree() {
 
   const header = (
     <div className="filetree-hd">
-      <span className="label">工作区</span>
+      {/* 工作区/大纲视图页签由 Workbench 注入；独立使用时回落为静态标题。 */}
+      {headerTabs ?? <span className="label">工作区</span>}
       <span className="filetree-hd-actions">
         <button
           className={"ghost ftn-refresh ftn-search-toggle" + (searchOpen ? " active" : "")}
@@ -580,7 +598,6 @@ export function FileTree() {
           key={`${h.rel_path}:${h.line}:${i}`}
           className="ftn-result"
           onClick={() => {
-            setOpenPath(h.rel_path);
             void openDocument(h.rel_path, h.line).catch((error: unknown) => {
               reportDocumentOpenFailure("search_result", h.rel_path, error);
             }); // 打开并跳到命中行
@@ -617,13 +634,11 @@ export function FileTree() {
             key={n.path}
             node={n}
             depth={0}
-            openPath={activeTabPath ?? openPath}
+            openPath={activeTabPath}
             revealPath={revealPath}
             onOpenFile={handleOpenFile}
             onPreviewFile={handlePreviewFile}
             onContextMenu={(path, x, y, kind) => setMenu({ path, x, y, kind })}
-            onEditDocx={handleEditDocx}
-            draftPaths={draftPaths}
             stateOverride={stateOverride}
             pendingCount={pendingCount}
             activeDir={activeDir}
@@ -635,7 +650,12 @@ export function FileTree() {
   }
 
   const confirmBanner = pendingConfirm && (
-    <div className="ftn-confirm" role="alertdialog" aria-label="工作区操作确认">
+    <div
+      className={"ftn-confirm" + (pendingConfirm.anchor ? " ftn-confirm-pop" : "")}
+      role="alertdialog"
+      aria-label="工作区操作确认"
+      style={pendingConfirm.anchor ? { left: pendingConfirm.anchor.x, top: pendingConfirm.anchor.y } : undefined}
+    >
       <p className="ftn-confirm-msg">{pendingConfirm.message}</p>
       <div className="ftn-confirm-actions">
         <button
@@ -674,10 +694,11 @@ export function FileTree() {
         {header}
         {searchBox}
         {inputRow}
-        {confirmBanner}
+        {confirmBanner && !pendingConfirm?.anchor ? confirmBanner : null}
         {noticeBanner}
       </div>
       {body}
+      {confirmBanner && pendingConfirm?.anchor ? confirmBanner : null}
       {contextMenu}
       {newMenuEl}
     </>

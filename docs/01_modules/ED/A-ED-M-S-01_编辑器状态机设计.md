@@ -160,6 +160,7 @@ status: mapped
 | 脏态产生 | SM-ED-01（Ready→Editing 的 edit/draftDiffApplied/sessionDiffApplied/pendingDiffPromoted）→ SM-WS-01（Idle→Dirty） | 用户编辑、DE 已有 LogicalState 的单卡或同批聚合预览、pending 后打开迁移都是 Dirty 驱动源；语义为"LogicalState 已偏离落盘内容" |
 | 保存回执 | SM-WS-01（Saving→Saved）→ SM-ED-01（Editing→Ready 的 saved） | WS 落盘成功回执驱动 ED 清脏态；SaveError 不发 saved，ED 停留 Editing 可重试 |
 | 关闭前批量保存 | SM-SYS-02 Resolving → SM-ED-01（edit 会话触发 save） | 应用关闭决策入口"保存全部脏文档"逐个驱动既有保存链，不新增 ED 事件（BR-SYS-STATE-004，2026-07-20 新增） |
+| 工作区保存全部 | Workbench ⌘S → SM-ED-01（每篇 edit 会话触发 save） | 逐篇复用既有保存链；不新增 ED 状态/事件；不切换 activePath；活动文档冲突仍显式裁决，后台冲突保持 dirty（REQ-ED-019，2026-11-20 新增） |
 | 启动异常退出清算 | SM-SYS-02（启动期）→ ed_session_snapshots dirty=1 行 | 先于任何会话恢复执行：清算发现的 dirty 持久化镜像一律删除，不作为可信 LogicalState 装载源；对应文档改走 SM-ED-01 正常 `open`（Closed→Loading→loadOk，从磁盘态重建），不使用 `restoreSessionSnapshots` 路径（BR-SYS-STATE-005，2026-07-20 新增） |
 
 两侧对接一致性（事件语义、回执时机）登记 A-SYS-M-S-01 §5，在 G5 跨模块联调验证。
@@ -255,3 +256,4 @@ SM-WS-01 内部（Idle/Dirty/Saving/Saved/SaveError）归 A-WS-M-S-01，本文�
 | 2026-08-21 | v1.9 | WorkspaceOperation 基线同步：§2.1 替换为 CreateDocumentBundle 真实磁盘目标会话；确认后先创建、再开标签并投影初始内容 Diff，安全拒绝由 WS 补偿，保存不再承担创建语义。 |
 
 | 2026-11-10 | layout-v1 | 补齐派生布局阶段、取消和失败合同及测试要求 |
+| 2026-11-20 | v1.10 | ED-SAVE-ALL-01：§3 新增「工作区保存全部」跨模块转移点；逐篇复用 SM-ED-01/SM-WS-01，不新增状态或事件。 |

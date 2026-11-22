@@ -11,10 +11,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub(super) struct PackageBuilderState {
+    pub(super) chart_parts: BTreeMap<String, String>,
+    pub(super) chart_updates: BTreeMap<String, Vec<u8>>,
     pub(super) styles: BTreeMap<String, DocxStyleDef>,
     pub(super) relationships: BTreeMap<String, DocxRelationship>,
     pub(super) next_rel_num: u32,
     pub(super) next_doc_pr_id: u32,
+    pub(super) shape_theme: super::styles::DocxThemeInfo,
     pub(super) media_files: BTreeMap<String, Vec<u8>>, // key: "word/media/..."
     pub(super) bullet_num_id: String,
     pub(super) ordered_num_id: String,
@@ -31,10 +34,13 @@ impl PackageBuilderState {
             }
         }
         Self {
+            chart_parts: ctx.chart_parts.clone(),
+            chart_updates: BTreeMap::new(),
             styles: ctx.styles.clone(),
             relationships: ctx.relationships.clone(),
             next_rel_num: max_rel + 1,
             next_doc_pr_id: 1,
+            shape_theme: ctx.theme.clone(),
             media_files: existing_media,
             bullet_num_id: ctx.default_bullet_num_id.clone(),
             ordered_num_id: ctx.default_ordered_num_id.clone(),
@@ -43,7 +49,18 @@ impl PackageBuilderState {
         }
     }
 
-    fn alloc_rel_id(&mut self) -> String {
+    pub(super) fn reserve_drawing_ids(&mut self, xml: &str) -> Result<(), crate::ipc::IpcError> {
+        for (offset, _) in xml.match_indices("<wp:docPr") {
+            let tail = &xml[offset..];
+            let Some(open) = tail.split_once('>').map(|(open, _)| open) else { continue };
+            if let Some(id) = super::xml::xml_attr(open, "id").and_then(|id| id.parse::<u32>().ok()) {
+                self.next_doc_pr_id = self.next_doc_pr_id.max(id.checked_add(1).ok_or_else(|| super::convert_fail("绘图 ID 已耗尽"))?);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn alloc_rel_id(&mut self) -> String {
         while self
             .relationships
             .contains_key(&format!("rId{}", self.next_rel_num))

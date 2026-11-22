@@ -741,7 +741,7 @@ it("HTML 正文输入和保存沿用正在运行的 iframe，写回完整 HTML",
     fireEvent.click(view.getByText("开始", { exact: true }));
     fireEvent.click(view.getByTitle("加粗 ⌘B"));
     act(() => { editor.chain().setTextSelection(editor.state.doc.content.size - 1).splitBlock().insertContent("新增一段").run(); });
-    fireEvent.click(view.getByTitle("保存 ⌘S"));
+    fireEvent.click(view.getByTitle("保存当前文档"));
     const saved = edStore.getSnapshot().loadedContent!;
     await waitFor(() => expect(save).toHaveBeenCalledWith(saved, false));
     expect(saved).toContain("<strong>夜间</strong>");
@@ -767,7 +767,7 @@ it("HTML 正文输入和保存沿用正在运行的 iframe，写回完整 HTML",
     expect((textarea as HTMLTextAreaElement).value).toBe(saved);
     const edited = saved.replace("新增一段", "源码修改");
     fireEvent.change(textarea, { target: { value: edited } });
-    fireEvent.click(view.getByTitle("保存 ⌘S"));
+    fireEvent.click(view.getByTitle("保存当前文档"));
     await waitFor(() => expect(save).toHaveBeenCalledWith(edited));
     fireEvent.click(view.getByTitle("切换到富文本视图"));
     await waitFor(() => expect(view.getByTitle("HTML 交互预览")).toBeTruthy());

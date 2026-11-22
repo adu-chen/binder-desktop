@@ -319,6 +319,21 @@ export function editorDocToBlocks(doc: PMNode): DocProjectionBlock[] {
       case "heading":
         blocks.push(textBlockToProjection(node, "heading"));
         return;
+      case "columnChart":
+        blocks.push({kind: "columnChart", blockId: node.attrs.blockId, ...(node.attrs.docxIndex != null && {docxIndex: Number(node.attrs.docxIndex)}), columns: node.attrs.columns, protected: false, style: {}, runs: []});
+        return;
+      case "shape": {
+        const { preset, anchor, x, y, width, height, rotation, fillColor, strokeColor, strokeWidthPx, text, shapeId, flipH, flipV } = node.attrs;
+        blocks.push({
+          ...(node.attrs.docxIndex != null ? { docxIndex: Number(node.attrs.docxIndex) } : {}),
+          kind: "shape", protected: false, style: {}, runs: [],
+          shape: { preset, anchor, x, y, width, height, ...(rotation != null && { rotation }),
+            ...(fillColor && { fillColor }), ...(strokeColor && { strokeColor }),
+            ...(strokeWidthPx != null && { strokeWidthPx }), text, ...(shapeId && { shapeId }),
+            ...(flipH && { flipH }), ...(flipV && { flipV }) },
+        });
+        return;
+      }
       case "table":
         blocks.push(tableToProjection(node));
         return;
@@ -340,6 +355,15 @@ export function editorDocToBlocks(doc: PMNode): DocProjectionBlock[] {
         return;
       }
       default: {
+        // 来源图表只投影锁定对象的业务字段；会话锚及呈现节点不属于保存载荷。
+        if (name === "protectedDocxObject" && node.attrs.docxProtectedKind === "chart"
+          && node.attrs.docxIndex != null && node.attrs.editLayout === "locked" && node.attrs.docxProtected === "1" && !node.childCount) {
+          blocks.push({
+            kind: "protected", protected: true, protectedKind: "chart",
+            protectedFallback: node.attrs.fallback, docxIndex: Number(node.attrs.docxIndex),
+          });
+          return;
+        }
         // 未覆盖但需要参与比较的块（表格/封面/目录/受保护对象）：以不透明块占位。
         // 内容未变时不会进入变更集（签名一致）；真被改动时会送到 Rust 并显式拒绝，
         // 保存随即回退整篇 HTML——既不妨碍未涉及它们的编辑，也不会静默写坏。
@@ -372,6 +396,11 @@ export interface WireBlockChange {
 }
 
 function blockSignature(block: DocProjectionBlock): string {
+  // OOXML 投影还带分节等打开侧元数据。原生图表数据与锁定来源分别按语义比较。
+  if (block.kind === "columnChart") return JSON.stringify([block.kind, block.docxIndex, block.columns]);
+  if (block.kind === "protected" && block.protected && block.protectedKind === "chart") {
+    return JSON.stringify([block.kind, block.docxIndex, block.protectedKind, block.protectedFallback]);
+  }
   const { blockId: _ignored, ...rest } = block as DocProjectionBlock & { blockId?: string };
   return JSON.stringify(rest);
 }
@@ -391,6 +420,9 @@ export function buildBlockChangeSet(
   for (const block of baseline) {
     if (block.docxIndex !== undefined) baselineByIndex.set(block.docxIndex, block);
   }
+  if (baseline.some(block => block.docxIndex == null)) {
+    throw new UnsupportedEditorBlockError("保存后来源索引待同步");
+  }
   const seen = new Set<number>();
   let anchor: number | null = null;
 
@@ -400,6 +432,7 @@ export function buildBlockChangeSet(
       changes.push({ op: "insert", afterDocxIndex: anchor, block });
       continue;
     }
+    if (anchor !== null && index <= anchor) throw new UnsupportedEditorBlockError("来源块顺序已改变");
     seen.add(index);
     const before = baselineByIndex.get(index);
     if (!before) {

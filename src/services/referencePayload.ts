@@ -37,6 +37,8 @@ export type ReferencePayload =
       blockId: string;
       start?: number;
       end?: number;
+      blockIds?: string[];
+      endOffset?: number;
       text: string;
       label?: string;
     }
@@ -200,6 +202,9 @@ export function coerceReferencePayload(value: unknown): ReferencePayload | null 
       const blockId = str(value.blockId);
       const text = str(value.text);
       if (!relPath || !blockId || !text) return null;
+      const blockIds = Array.isArray(value.blockIds)
+        ? value.blockIds.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : undefined;
       return {
         kind: "selection",
         relPath,
@@ -207,6 +212,8 @@ export function coerceReferencePayload(value: unknown): ReferencePayload | null 
         text,
         ...(num(value.start) !== undefined ? { start: num(value.start) } : {}),
         ...(num(value.end) !== undefined ? { end: num(value.end) } : {}),
+        ...(blockIds && blockIds.length > 1 ? { blockIds } : {}),
+        ...(num(value.endOffset) !== undefined ? { endOffset: num(value.endOffset) } : {}),
         ...(str(value.label) ? { label: str(value.label) } : {}),
       };
     }
@@ -315,14 +322,19 @@ export function makeSelectionReference(ref: {
   start: number;
   end: number;
   text: string;
+  blockIds?: string[];
+  endOffset?: number;
 }): ReferencePayload {
   const hasRange = ref.end > ref.start;
+  const hasMultiBlocks = Array.isArray(ref.blockIds) && ref.blockIds.length > 1;
   return {
     kind: "selection",
     relPath: ref.path,
     blockId: ref.blockId,
     text: ref.text,
     ...(hasRange ? { start: ref.start, end: ref.end } : {}),
+    ...(hasMultiBlocks ? { blockIds: ref.blockIds } : {}),
+    ...(hasMultiBlocks && typeof ref.endOffset === "number" ? { endOffset: ref.endOffset } : {}),
   };
 }
 
@@ -341,6 +353,11 @@ export function referenceLabel(payload: ReferencePayload): string {
     case "doc":
       return payload.relPath;
     case "selection": {
+      if (payload.blockIds && payload.blockIds.length > 1) {
+        const first = payload.blockIds[0].slice(0, 6);
+        const last = payload.blockIds[payload.blockIds.length - 1].slice(0, 6);
+        return `选区 ${base(payload.relPath)}#${first}..${last} (${payload.blockIds.length}段)`;
+      }
       const range =
         payload.start !== undefined && payload.end !== undefined ? `[${payload.start}-${payload.end}]` : "";
       return `选区 ${base(payload.relPath)}#${payload.blockId.slice(0, 6)}${range}`;

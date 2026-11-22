@@ -24,10 +24,21 @@ import {
   setStructuredSnapshot,
 } from "./edStructuredSnapshot";
 import type { WireBlockChange } from "./edBlockModel";
-import { edStore, hashLogicalContent, type ContentFormat, type EditFormat, type OpenDocSnapshot } from "../store/edStore";
+import {
+  edStore,
+  hashLogicalContent,
+  isDirtyTabState,
+  type ContentFormat,
+  type EditFormat,
+  type OpenDocSnapshot,
+} from "../store/edStore";
 import type { PersistedOpenDocTab } from "../store/tabsStore";
 import { deStore } from "../store/deStore";
-import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec";
+import { parseMarkdownForEditing, serializeMarkdownFromHtml } from "../components/ed/markdown/markdownCodec";
+import { tabsStore } from "../store/tabsStore";
+import { closeStore } from "../store/closeStore";
+import { workspaceShell } from "../store/workspaceShell";
+import { getActiveEditorBinding, triggerActiveSave } from "./edLocate";
 
 /**
  * ED 编排 Service（X-SEQ-002）：打开/保存真实文档。
@@ -531,23 +542,29 @@ export type SaveOutcome = { ok: true } | { ok: false; message: string; conflict?
 /// 只有用户显式确认覆盖时才以 override=true 重试，不静默覆盖磁盘、不静默重载丢弃本地编辑。
 /** 保存当前文档（⌘S）：ws.save_doc。失败回脏态。 */
 export async function saveDocument(content: string, override = false): Promise<SaveOutcome> {
-  const { openPath, baseline, editFormat, contentFormat, tabState } = edStore.getSnapshot();
-  if (!openPath) return { ok: false, message: "无打开的文档" };
-  const path = openPath;
-  if (editFormat === "html_file" && contentFormat !== "text") {
+  const path = edStore.getSnapshot().openPath;
+  if (!path) return { ok: false, message: "无打开的文档" };
+  return saveTextSession(path, content, override);
+}
+
+/** 按路径保存文本会话（活动保存与工作区保存全部共用同一写盘语义）。 */
+async function saveTextSession(path: string, content: string, override = false): Promise<SaveOutcome> {
+  const session = edStore.getSnapshot().sessions[path];
+  if (!session) return { ok: false, message: "编辑会话已关闭" };
+  if (session.editFormat === "html_file" && session.contentFormat !== "text") {
     return { ok: false, message: "旧版 HTML 草稿只含富文本片段，请先保留草稿并从磁盘重新打开。" };
   }
-  if (editFormat === "html_file" && tabState === "pending_diff") {
+  if (session.editFormat === "html_file" && session.tabState === "pending_diff") {
     return { ok: false, message: "此 HTML 文档有待处理的旧修改建议，请先处理建议。" };
   }
   try {
-    if (editFormat !== "html_file") await acceptAppliedPendingDiffsForSave(path, content);
-    const newBaseline = await saveTextWithBaseline(path, content, baseline, override);
+    if (session.editFormat !== "html_file") await acceptAppliedPendingDiffsForSave(path, content);
+    const newBaseline = await saveTextWithBaseline(path, content, session.baseline, override);
     edStore.setBaseline(path, newBaseline);
     const latest = edStore.getSnapshot().sessions[path];
-    if (editFormat === "html_file" && latest?.content != null && latest.content !== content) {
+    if (session.editFormat === "html_file" && latest?.content != null && latest.content !== content) {
       edStore.setTabState(path, "dirty");
-      await persistSessionSnapshot(makePersistedSnapshot(path, latest.content, editFormat, true, latest.sessionVersion, "text"));
+      await persistSessionSnapshot(makePersistedSnapshot(path, latest.content, session.editFormat, true, latest.sessionVersion, "text"));
       emitDocSaved(path);
       return { ok: false, message: "已保存上一版本，编辑期间新增的修改仍待保存。" };
     }
@@ -563,7 +580,7 @@ export async function saveDocument(content: string, override = false): Promise<S
   } catch (e) {
     const err = e as IpcLikeError;
     edStore.setTabState(path, "dirty");
-    return textSaveFailure(err, baseline, path);
+    return textSaveFailure(err, session.baseline, path);
   }
 }
 
@@ -583,12 +600,24 @@ export async function saveMarkdownDocument(
   contentFormat: ContentFormat,
   override = false,
 ): Promise<SaveOutcome> {
-  const { openPath, baseline } = edStore.getSnapshot();
-  if (!openPath) return { ok: false, message: "无打开的文档" };
-  const path = openPath;
+  const path = edStore.getSnapshot().openPath;
+  if (!path) return { ok: false, message: "无打开的文档" };
+  return saveMarkdownSession(path, markdown, logicalContent, contentFormat, override);
+}
+
+/** 按路径保存 Markdown 会话（活动保存与工作区保存全部共用同一 Codec 结果）。 */
+async function saveMarkdownSession(
+  path: string,
+  markdown: string,
+  logicalContent: string,
+  contentFormat: ContentFormat,
+  override = false,
+): Promise<SaveOutcome> {
+  const session = edStore.getSnapshot().sessions[path];
+  if (!session) return { ok: false, message: "编辑会话已关闭" };
   try {
     await acceptAppliedPendingDiffsForSave(path, logicalContent);
-    const newBaseline = await saveTextWithBaseline(path, markdown, baseline, override);
+    const newBaseline = await saveTextWithBaseline(path, markdown, session.baseline, override);
     edStore.updateContent(path, logicalContent);
     edStore.setMarkdownSource(path, markdown);
     edStore.setBaseline(path, newBaseline);
@@ -604,7 +633,7 @@ export async function saveMarkdownDocument(
   } catch (e) {
     const err = e as IpcLikeError;
     edStore.setTabState(path, "dirty");
-    return textSaveFailure(err, baseline, path);
+    return textSaveFailure(err, session.baseline, path);
   }
 }
 
@@ -662,16 +691,35 @@ export async function saveDocxDocument(
   writeHtml = html,
   changes?: WireBlockChange[],
 ): Promise<SaveOutcome> {
-  const { openPath, baseline, sessions } = edStore.getSnapshot();
-  if (!openPath) return { ok: false, message: "无打开的文档" };
-  const path = openPath;
-  const submitted = sessions[path];
+  const path = edStore.getSnapshot().openPath;
+  if (!path) return { ok: false, message: "无打开的文档" };
+  return saveDocxSession(path, html, { override, onRebase, writeHtml, changes });
+}
+
+interface DocxSessionSaveOptions {
+  override?: boolean;
+  onRebase?: (blocks: ReadonlyMap<string, string>) => string | undefined;
+  writeHtml?: string;
+  changes?: WireBlockChange[];
+}
+
+/** 按路径保存 BDocx 会话；后台路径不提供编辑器 rebase 回调，直接回写会话内容。 */
+async function saveDocxSession(
+  path: string,
+  html: string,
+  options: DocxSessionSaveOptions = {},
+): Promise<SaveOutcome> {
+  const submitted = edStore.getSnapshot().sessions[path];
   if (!submitted) return { ok: false, message: "编辑会话已关闭" };
   if (submitted.layoutRecoveryError) return { ok: false, message: submitted.layoutRecoveryError };
   if (activeDocxSaves.has(path)) return { ok: false, message: "正在保存此文档" };
   activeDocxSaves.add(path);
   markTiming("save:begin");
+  const baseline = submitted.baseline;
   const pageSetup = submitted.pageSetup ?? null;
+  const override = options.override ?? false;
+  const writeHtml = options.writeHtml ?? html;
+  const changes = options.changes;
   if (submitted.tabState !== "pending_diff") edStore.setTabState(path, "saving");
   try {
     await acceptAppliedPendingDiffsForSave(path, html);
@@ -691,7 +739,7 @@ export async function saveDocxDocument(
       }
     }
     if (!saved) {
-      const restored = restoreMediaSrc(htmlWithSavedSourceAnchors(writeHtml,pageSetup?.layout));
+      const restored = restoreMediaSrc(htmlWithSavedSourceAnchors(writeHtml, pageSetup?.layout));
       saved = await saveDocxFromEdit(path, restored, baseline, override, pageSetup);
     }
     const current = edStore.getSnapshot().sessions[path];
@@ -700,18 +748,34 @@ export async function saveDocxDocument(
     const revisionBlocks = saved.revisionBlocks ?? null;
     if (revisionBlocks && Object.keys(revisionBlocks).length) {
       const rebased = applySavedRevisionBlocks(unchanged ? html : current.content ?? html, revisionBlocks, html);
-      edStore.updateContent(path, onRebase?.(rebased.markup) ?? rebased.content);
+      edStore.updateContent(path, options.onRebase?.(rebased.markup) ?? rebased.content);
     } else if (unchanged) {
       edStore.updateContent(path, html);
     }
-    if(saved.pageSetup?.layout) {
-      const canonical=saved.pageSetup;
-      canonical.layout={...canonical.layout!,sourceAnchors:saved.sourceAnchors};
-      const next=unchanged?canonical:current.pageSetup?.layout?{...current.pageSetup,layout:{...current.pageSetup.layout,sourceAnchors:saved.sourceAnchors,sections:current.pageSetup.layout.sections.map((section,i)=>({...section,startIndex:canonical.layout!.sections[i].startIndex,endIndex:canonical.layout!.sections[i].endIndex}))}}:canonical;
-      edStore.setPageSetup(path,next,false);
+    if (saved.pageSetup?.layout) {
+      const canonical = saved.pageSetup;
+      canonical.layout = { ...canonical.layout!, sourceAnchors: saved.sourceAnchors };
+      const next = unchanged
+        ? canonical
+        : current.pageSetup?.layout
+          ? {
+              ...current.pageSetup,
+              layout: {
+                ...current.pageSetup.layout,
+                sourceAnchors: saved.sourceAnchors,
+                sections: current.pageSetup.layout.sections.map((section, i) => ({
+                  ...section,
+                  startIndex: canonical.layout!.sections[i].startIndex,
+                  endIndex: canonical.layout!.sections[i].endIndex,
+                })),
+              },
+            }
+          : canonical;
+      edStore.setPageSetup(path, next, false);
     }
     edStore.setBaseline(path, saved.baseline);
     clearDocProjection(path);
+    if (!options.onRebase) clearStructuredSnapshot(path);
     if (current.tabState !== "pending_diff") {
       edStore.setTabState(path, unchanged ? "saved" : "dirty");
     }
@@ -730,6 +794,155 @@ export async function saveDocxDocument(
     return { ok: false, message: err.message ?? String(e), conflict: isSaveConflict(err) };
   } finally {
     activeDocxSaves.delete(path);
+  }
+}
+
+export interface SaveAllFailure {
+  relPath: string;
+  message: string;
+  conflict?: boolean;
+}
+
+export interface SaveAllSkipped {
+  relPath: string;
+  reason: string;
+}
+
+export interface SaveAllResult {
+  saved: string[];
+  failed: SaveAllFailure[];
+  skipped: SaveAllSkipped[];
+}
+
+let saveAllInFlight: Promise<SaveAllResult> | null = null;
+
+/**
+ * @GOV
+ * codes:    BR-ED-STATE-003-EFFECT-ED-ED-EDIT-045, BR-ED-DATA-008-EFFECT-ED-ED-EDIT-045
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-STATE-003, BR-ED-DATA-008
+ * boundary: in=OpenDirtyDocumentSessions | out=SaveAllResult(perDocumentSaveOutcomes) | does_not=switchActiveDocument
+ */
+/// 工作区级保存全部：活动文档走既有编辑器保存链（含冲突裁决），非活动文档按 editFormat 从会话
+/// LogicalState 走按路径保存；逐篇 best-effort，不切换 activeTab/activePath/loadSeq，不静默覆盖冲突。
+export function saveAllOpenDocuments(): Promise<SaveAllResult> {
+  if (saveAllInFlight) return saveAllInFlight;
+  const task = performSaveAll().finally(() => {
+    saveAllInFlight = null;
+  });
+  saveAllInFlight = task;
+  return task;
+}
+
+async function performSaveAll(): Promise<SaveAllResult> {
+  const result: SaveAllResult = { saved: [], failed: [], skipped: [] };
+  if (closeStore.getSnapshot().phase !== "idle") {
+    result.skipped.push({ relPath: "", reason: "应用正在关闭" });
+    return result;
+  }
+  const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId ?? null;
+  if (!workspaceId) return result;
+
+  const { tabs, activeTabId } = tabsStore.getSnapshot();
+  const activeTab = tabs.find((tab) => tab.id === activeTabId && tab.kind === "doc") ?? null;
+  const candidates: Array<{ relPath: string; isActive: boolean }> = [];
+  for (const tab of tabs) {
+    if (tab.kind !== "doc") continue;
+    const session = edStore.getSnapshot().sessions[tab.path];
+    if (!session || session.content === null) {
+      result.skipped.push({ relPath: tab.path, reason: "会话未载入" });
+      continue;
+    }
+    if (session.converting) {
+      result.skipped.push({ relPath: tab.path, reason: "文档正在转换" });
+      continue;
+    }
+    if (session.tabState === "saving") {
+      result.skipped.push({ relPath: tab.path, reason: "文档正在保存" });
+      continue;
+    }
+    if (!isDirtyTabState(session.tabState)) continue;
+    candidates.push({ relPath: tab.path, isActive: activeTab?.path === tab.path });
+  }
+
+  const ordered = [
+    ...candidates.filter((candidate) => candidate.isActive),
+    ...candidates.filter((candidate) => !candidate.isActive),
+  ];
+  for (const candidate of ordered) {
+    if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== workspaceId) {
+      result.skipped.push({ relPath: candidate.relPath, reason: "工作区已切换" });
+      break;
+    }
+    if (closeStore.getSnapshot().phase !== "idle") {
+      result.skipped.push({ relPath: candidate.relPath, reason: "应用正在关闭" });
+      break;
+    }
+    const session = edStore.getSnapshot().sessions[candidate.relPath];
+    if (!session || session.content === null || session.tabState === "saving" || !isDirtyTabState(session.tabState)) {
+      continue;
+    }
+    try {
+      const outcome = candidate.isActive
+        ? await saveActiveCandidate(candidate.relPath)
+        : await saveSessionInBackground(candidate.relPath);
+      if (outcome.ok) {
+        result.saved.push(candidate.relPath);
+      } else {
+        result.failed.push({
+          relPath: candidate.relPath,
+          message: outcome.message,
+          ...(outcome.conflict ? { conflict: true } : {}),
+        });
+      }
+    } catch (error) {
+      result.failed.push({
+        relPath: candidate.relPath,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return result;
+}
+
+async function saveActiveCandidate(relPath: string): Promise<SaveOutcome> {
+  if (getActiveEditorBinding()?.relPath === relPath) {
+    const outcome = await triggerActiveSave();
+    if (outcome.ok) return { ok: true };
+    return { ok: false, message: outcome.message ?? "保存失败，编辑内容仍保留", conflict: outcome.conflict };
+  }
+  // 活动标签是文档但编辑器尚未绑定（加载/重载中）：不得拿旧会话内容冒充当前编辑内容写盘。
+  return { ok: false, message: "编辑器未就绪" };
+}
+
+async function saveSessionInBackground(relPath: string): Promise<SaveOutcome> {
+  const session = edStore.getSnapshot().sessions[relPath];
+  if (!session || session.content === null) return { ok: false, message: "会话未载入" };
+  if (session.layoutRecoveryError) return { ok: false, message: session.layoutRecoveryError };
+  switch (session.editFormat) {
+    case "text":
+      return saveTextSession(relPath, session.content);
+    case "html_file":
+      if (session.contentFormat !== "text") {
+        return { ok: false, message: "旧版 HTML 草稿只含富文本片段，请先保留草稿并从磁盘重新打开。" };
+      }
+      return saveTextSession(relPath, session.content);
+    case "markdown": {
+      if (session.sourceView && session.contentFormat !== "text") {
+        return { ok: false, message: "该 Markdown 文档正在源码视图，需切换到该标签保存" };
+      }
+      if (session.contentFormat === "text") {
+        return saveMarkdownSession(relPath, session.content, session.content, "text");
+      }
+      const serialized = serializeMarkdownFromHtml(session.content, session.markdownSource ?? "");
+      if (!serialized.ok) return { ok: false, message: serialized.message };
+      return saveMarkdownSession(relPath, serialized.markdown, session.content, "html");
+    }
+    case "html":
+      return saveDocxSession(relPath, session.content);
+    default:
+      return { ok: false, message: "不支持的编辑格式" };
   }
 }
 

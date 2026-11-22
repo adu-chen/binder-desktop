@@ -117,6 +117,13 @@ fn model_visible_agent_context_facts(
             .get_mut("pendingPreviews")
             .and_then(serde_json::Value::as_array_mut)
         {
+            previews.retain(|preview| {
+                preview
+                    .get("state")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|state| state == "previewed")
+                    .unwrap_or(true)
+            });
             for preview in previews {
                 if let Some(preview) = preview.as_object_mut() {
                     preview.remove("state");
@@ -156,16 +163,24 @@ pub(super) fn prepare_turn_prompt(
     gate_attempt: u32,
     capacity: ag::prompt_runtime::ModelCapacity,
 ) -> Result<PreparedTurnPrompt, IpcError> {
-    // 所有回合都注入单次输出预算：模型看不到 max_tokens，只能靠这里知道
-    // 工具参数 JSON、base 与控制封套同样占预算。
+    // 所有非微改回合都注入单次输出预算：模型看不到 max_tokens，只能靠这里知道
+    // 工具参数 JSON、base 与控制封套同样占预算；微改不注入长文拆批提示以免误导。
+    let is_micro_edit = matches!(
+        intent_result.edit_granularity,
+        Some(ag::context::EditGranularityV1::MicroEdit)
+    );
     let suggested_chars = (capacity.output_tokens / 8).clamp(600, 1_800);
-    let chunk_budget_messages = vec![serde_json::json!({
-        "role": "system",
-        "content": format!(
-            "[CHUNK BUDGET — DATA ONLY] 单次输出预算约 {} tokens（建议每批 6–8 块、约 {} 字，24 块硬上限）。长文按章节拆批并在同一回合继续提交下一批，无需等待用户接受。",
-            capacity.output_tokens, suggested_chars
-        ),
-    })];
+    let chunk_budget_messages = if is_micro_edit {
+        Vec::new()
+    } else {
+        vec![serde_json::json!({
+            "role": "system",
+            "content": format!(
+                "[CHUNK BUDGET — DATA ONLY] 单次输出预算约 {} tokens（建议每批 6–8 块、约 {} 字，24 块硬上限）。长文按章节拆批并在同一回合继续提交下一批，无需等待用户接受。",
+                capacity.output_tokens, suggested_chars
+            ),
+        })]
+    };
     let continuation_messages: Vec<serde_json::Value> = chunk_budget_messages
         .into_iter()
         .chain(continuation_messages.iter().cloned())
@@ -210,6 +225,12 @@ pub(super) fn prepare_turn_prompt(
             false,
         )
     })?;
+    let has_verified_selection = !ag::prompt_runtime::verified_selection_block_ids(
+        agent_context_facts,
+        active_doc_path,
+        &[],
+    )
+    .is_empty();
     let capability_factors = ag::tool_registry::CapabilityFactorsV2 {
         has_task_run: task_run_id.is_some(),
         active_bdocx,
@@ -217,6 +238,8 @@ pub(super) fn prepare_turn_prompt(
         // 图片插入需要先调用 list_images 发现受控资产；活动 BDocx 即具备查询动态能力，
         // 具体图片实例能力仍由 ToolCall 执行层校验。
         image_ops_available: active_bdocx,
+        edit_granularity: intent_result.edit_granularity,
+        has_verified_selection,
         tools_frozen: final_only_continuation(continuation_messages),
         decision_receipt_ids: decision_receipt_ids.to_vec(),
         gate_attempt,
@@ -231,10 +254,22 @@ pub(super) fn prepare_turn_prompt(
         capability_factors.clone(),
         ag::tool_registry::CapabilityGrantPurposeV2::PromptManifest,
     );
+    let target_craft_format = ag::prompt_runtime::resolve_target_craft_format(
+        active_doc_path,
+        active_snapshot,
+        explicit_edit_targets,
+        intent_result,
+        prompt,
+        history,
+    );
     let capability_instructions = ag::prompt_runtime::capability_instructions(
         &capability_grant,
         &current_doc_prompt_context.edit_instructions,
         &transport_protocol,
+        intent_result.edit_granularity,
+        has_verified_selection,
+        target_craft_format,
+        intent_result.intent_type,
     );
 
     let mut tools = ag::tool_registry::tool_definitions_json_for_grant(&capability_grant)
@@ -841,9 +876,42 @@ mod tests {
         let pending = edit_resume_message(&facts("pending", false), "session").unwrap();
         assert!(pending.contains("[EDIT RESUME]"));
         assert!(pending.contains("a.html#d1"));
+        assert!(pending.contains("currentDocument"));
+        assert!(pending.contains("LogicalState（预览态 base）"));
+        assert!(!pending.contains("基于同一 base 继续"));
         assert!(pending.contains("不要重新读取全文"));
         assert!(edit_resume_message(&facts("accepted", false), "session").is_none());
         assert!(edit_resume_message(&facts("pending", true), "session").is_none());
         assert!(edit_resume_message(&facts("pending", false), "other-session").is_none());
+    }
+
+    // covers: BR-AG-DATA-002
+    #[test]
+    fn model_visible_agent_context_facts_keeps_only_previewed_pending_previews() {
+        let facts: crate::types::AgentContextFacts = crate::types::AgentContextFacts::V2(
+            serde_json::from_value(serde_json::json!({
+                "version": "agent-context-facts-v2",
+                "workspaceId": "ws",
+                "sessionId": "session",
+                "turnId": "t-1",
+                "contextRevision": 1,
+                "activeTarget": null,
+                "openResources": [],
+                "selections": [],
+                "proposalFacts": [],
+                "pendingPreviews": [
+                    {"diffId": "d-preview", "relPath": "a.docx", "baseVersion": 2, "baseContentHash": "h1", "createdBlockIds": [], "state": "previewed"},
+                    {"diffId": "d-accepted", "relPath": "a.docx", "baseVersion": 3, "baseContentHash": "h2", "createdBlockIds": [], "state": "accepted"},
+                    {"diffId": "d-saved", "relPath": "a.docx", "baseVersion": 4, "baseContentHash": "h3", "createdBlockIds": [], "state": "saved"}
+                ]
+            }))
+            .unwrap(),
+        );
+        let projected: serde_json::Value =
+            serde_json::from_str(&model_visible_agent_context_facts(&facts).unwrap()).unwrap();
+        let previews = projected["pendingPreviews"].as_array().unwrap();
+        assert_eq!(previews.len(), 1);
+        assert_eq!(previews[0]["diffId"], "d-preview");
+        assert!(previews[0].get("state").is_none());
     }
 }

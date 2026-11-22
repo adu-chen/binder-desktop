@@ -1,4 +1,4 @@
-import type { ChartModel, ChartSeries } from "../../../packages/genoffice/pptx-engine/src/chart";
+import type { ChartModel, ChartSeries } from "./pptx-parser/chart";
 
 const DEFAULT_PALETTE = [
   "#4472C4",

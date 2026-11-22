@@ -102,7 +102,10 @@ fn block_for_element(
 ) -> Option<super::blocks::NormalizedTopBlock> {
     match element.name.as_str() {
         "w:p" => {
-            if let Some(shape) = super::shape_read::parse_shape(&element.raw_xml, &ctx.theme.colors) {
+            if let Some(rows) = super::chart::read(&element.raw_xml, ctx) {
+                return Some(super::blocks::NormalizedTopBlock { block_id: None, docx_index: Some(element.docx_index), protected: false, content: super::blocks::NormalizedBlockContent::ColumnChart(rows) });
+            }
+            if let Some(shape) = super::shape_read::parse_shape_with_widths(&element.raw_xml, &ctx.theme.colors, &ctx.theme.line_widths) {
                 return Some(super::blocks::NormalizedTopBlock {
                     block_id: None,
                     docx_index: Some(element.docx_index),
@@ -254,6 +257,7 @@ fn read_docx_source(
     let mut theme_xml = String::new();
     let mut numbering_xml = String::new();
     let mut rels_xml = String::new();
+    let mut other_relationships = Vec::new();
     let mut parts_xml: BTreeMap<String, String> = BTreeMap::new();
     let mut detected_resources = 0usize;
 
@@ -311,6 +315,9 @@ fn read_docx_source(
             if let Ok(s) = String::from_utf8(bytes) {
                 rels_xml = s;
             }
+        } else if name.ends_with(".rels") {
+            let bytes = image_media::read_bounded_zip_file_bytes(&mut entry, &name, &mut total_bytes, "DOC_CONVERT_FAILED")?;
+            other_relationships.push((name, String::from_utf8_lossy(&bytes).into_owned()));
         } else if name.starts_with("word/")
             && !name.starts_with("word/media/")
             && name.ends_with(".xml")
@@ -360,6 +367,7 @@ fn read_docx_source(
     let default_paragraph_style =
         super::styles::default_paragraph_style(&styles_xml, &theme, &styles);
     let ctx = DocxPackageContext {
+        chart_parts: super::chart::editable_parts(&document_xml, &relationships, &other_relationships, &parts_xml),
         default_paragraph_style,
         theme,
         styles,
@@ -454,7 +462,10 @@ fn render_docx_source(source: &DocxSource) -> Result<(String, OpenMetrics), IpcE
     for elem in &source.elements {
         match elem.name.as_str() {
             "w:p" => {
-                if let Some(shape) = super::shape_read::parse_shape(&elem.raw_xml, &ctx.theme.colors) {
+                if let Some(rows) = super::chart::read(&elem.raw_xml, ctx) {
+                    let data = super::xml::escape_html_attr(&serde_json::to_string(&rows).unwrap());
+                    rendered_blocks.push(RenderedTopBlock::Normal(format!(r#"<div data-type="columnChart" data-docx-index="{}" data-columns="{data}"></div>"#, elem.docx_index)));
+                } else if let Some(shape) = super::shape_read::parse_shape_with_widths(&elem.raw_xml, &ctx.theme.colors, &ctx.theme.line_widths) {
                     rendered_blocks.push(RenderedTopBlock::Normal(render_shape_div(
                         elem.docx_index,
                         &shape,

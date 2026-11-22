@@ -393,6 +393,16 @@ pub(super) fn table_ops_payload(
                     ));
                 }
             }
+            "delete_table" => {
+                if operations.len() > 1 {
+                    return Err(IpcError::new(
+                        "AG_TABLE_OPERATION_INVALID",
+                        "delete_table 必须单独作为唯一操作提交",
+                        false,
+                        false,
+                    ));
+                }
+            }
             _ => {
                 return Err(IpcError::new(
                     "AG_TABLE_OPERATION_INVALID",

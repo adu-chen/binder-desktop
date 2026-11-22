@@ -385,10 +385,14 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
                 "payloadVersion": 1,
                 "payload": image_ops
             })
+        } else if let Some(style_ops) = &style_ops_json {
+            serde_json::json!({
+                "kind": "style_ops",
+                "payloadVersion": 1,
+                "payload": style_ops
+            })
         } else {
-            style_ops_json
-                .clone()
-                .unwrap_or_else(|| serde_json::Value::Object(Default::default()))
+            serde_json::Value::Object(Default::default())
         };
         if let Some(object) = persisted_ops.as_object_mut() {
             object.insert(

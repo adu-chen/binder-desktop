@@ -363,6 +363,7 @@ fn patch_docx_blocks(
     }
 
     let mut state = PackageBuilderState::new(&ctx, existing_media);
+    state.reserve_drawing_ids(&base_document_xml)?;
     let mut new_body_inner = String::new();
 
     if edited_blocks.is_empty() {
@@ -404,14 +405,12 @@ fn patch_docx_blocks(
                 new_body_inner.push_str(&el.leading_markers);
             }
             match &block.content {
-                NormalizedBlockContent::Shape(_) => match orig_slice {
-                    Some(raw) => new_body_inner.push_str(raw),
-                    None => {
-                        return Err(super::convert_fail(
-                            "DOC_SHAPE_WRITE_UNSUPPORTED",
-                        ))
-                    }
-                },
+                NormalizedBlockContent::ColumnChart(rows) => {
+                    new_body_inner.push_str(&super::chart::write(rows, orig_slice, &mut state)?);
+                }
+                NormalizedBlockContent::Shape(shape) => {
+                    new_body_inner.push_str(&super::shape_write::write_shape(&shape.as_ref().into(), orig_slice, &mut state)?);
+                }
                 NormalizedBlockContent::Paragraph(p) => {
                     let mut paragraph =
                         generate_paragraph_ooxml(p, orig_slice, &mut state, media_dir)?;

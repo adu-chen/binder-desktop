@@ -298,11 +298,14 @@ export function EditorToolbar({
   localImageDropOnly = false,
   workspaceImages = [],
   onInsertWorkspaceImage,
+  workspaceComponents,
+  onInsertWorkspaceComponent,
   onPickLocalImageFile,
   editFormat = "html",
   tabState = "normal",
   sourceView,
   onToggleSourceView,
+  htmlPreview,
   sourceText,
   onSourceTextChange,
   onJumpToLine,
@@ -339,11 +342,14 @@ export function EditorToolbar({
   localImageDropOnly?: boolean;
   workspaceImages?: string[];
   onInsertWorkspaceImage?: (relPath: string) => void;
+  workspaceComponents?: string[];
+  onInsertWorkspaceComponent?: (path: string) => void;
   onPickLocalImageFile?: (file: File) => void;
   editFormat?: EditFormat;
   tabState?: TabState;
   sourceView?: boolean;
   onToggleSourceView?: () => void;
+  htmlPreview?: { running: boolean; toggleRunning: () => void; reload: () => void };
   sourceText?: string;
   onSourceTextChange?: (text: string) => void;
   onJumpToLine?: (line: number) => void;
@@ -376,6 +382,7 @@ export function EditorToolbar({
   const [linkDraft, setLinkDraft] = useState<{ open: boolean; value: string; error?: string }>({ open: false, value: "" });
   const [imageUrlDraft, setImageUrlDraft] = useState<{ open: boolean; value: string; error?: string }>({ open: false, value: "" });
   const [showFunctionPlot, setShowFunctionPlot] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const localImageInputRef = useRef<HTMLInputElement>(null);
   // 本地字体库（ED-FONT-LOCAL-LIBRARY-01）：懒加载 + 可用性过滤；失败回退常用子集，不阻塞编辑。
   const [localFamilies, setLocalFamilies] = useState<string[] | null>(null);
@@ -539,7 +546,8 @@ export function EditorToolbar({
   };
   const isMarkdown = editFormat === "markdown";
   const isPlainText = editFormat === "text";
-  const isSourceView = isMarkdown && sourceView;
+  const sourceFormat = isMarkdown ? "Markdown" : editFormat === "html_file" ? "HTML" : null;
+  const isSourceView = Boolean(sourceFormat && sourceView);
 
   // 字体下拉列表（ED-FONT-LOCAL-LIBRARY-01）：常用子集置顶（仅可用展示）+ 本地可用字体追加。
   const checkFontAvailable = (family: string): boolean => {
@@ -954,7 +962,7 @@ export function EditorToolbar({
       setSaveMessage((error as { message?: string })?.message ?? "保存失败，编辑内容仍保留");
     }
   };
-  const sourceTextarea = () => editor.view?.dom.closest(".editor-host")?.querySelector<HTMLTextAreaElement>(".editor-source-view") ?? null;
+  const sourceTextarea = () => toolbarRef.current?.closest(".editor-host")?.querySelector<HTMLTextAreaElement>(".editor-source-view") ?? null;
   const selectSourceMatch = (match: TextMatch) => {
     const textarea = sourceTextarea();
     textarea?.focus();
@@ -1190,12 +1198,12 @@ export function EditorToolbar({
   ];
   const showTextRibbon = isPlainText || isSourceView;
   return (
-    <div className="ed-toolbar ed-rb" role="toolbar" aria-label="编辑工具栏">
+    <div ref={toolbarRef} className="ed-toolbar ed-rb" role="toolbar" aria-label="编辑工具栏">
       <div className="ed-rb-top">
         <div className="ed-rb-quick" aria-label="编辑器工具">
           <RibbonIconButton
             icon="save"
-            title="保存 ⌘S"
+            title="保存当前文档"
             disabled={saveState === "saving"}
             onClick={() => { void saveCurrent(); }}
           />
@@ -1238,7 +1246,7 @@ export function EditorToolbar({
           </div>
         ) : (
           <span className="ed-rb-mode-note" role="status">
-            {isSourceView ? "Markdown 源码模式" : "纯文本模式"}
+            {isSourceView ? `${sourceFormat} 源码模式` : "纯文本模式"}
           </span>
         )}
 
@@ -1264,7 +1272,7 @@ export function EditorToolbar({
               工具
             </button>
           )}
-          <span className="ed-rb-hint">⌘S 保存 · ESC 关闭</span>
+          <span className="ed-rb-hint">⌘S 保存全部 · ESC 关闭</span>
         </div>
       </div>
 
@@ -1533,6 +1541,16 @@ export function EditorToolbar({
                           active={editor.isActive("link") || linkDraft.open}
                           onClick={openLinkPopover}
                         />
+                        {workspaceComponents && onInsertWorkspaceComponent && (
+                          <select aria-label="插入 HTML 组件" value=""
+                            disabled={workspaceComponents.length === 0}
+                            onChange={event => onInsertWorkspaceComponent(event.target.value)}>
+                            <option value="" disabled>
+                              {workspaceComponents.length ? "插入 HTML 组件" : "工作区没有 HTML 组件"}
+                            </option>
+                            {workspaceComponents.map(path => <option key={path} value={path}>{path}</option>)}
+                          </select>
+                        )}
                         <RibbonMenu icon="image" title="插入图片" label="图片" big>
                           <TbBtn
                             title="插入函数图像（生成 SVG 图片）"
@@ -1541,11 +1559,6 @@ export function EditorToolbar({
                           >
                             函数图像
                           </TbBtn>
-                          <FunctionPlotDialog
-                            open={showFunctionPlot}
-                            onClose={() => setShowFunctionPlot(false)}
-                            onInsert={insertFunctionPlot}
-                          />
                           {localImageDropOnly ? (
                             <TbBtn title="请将本地 PNG/JPEG 图片拖入文档" disabled onClick={() => undefined}>
                               请将本地 PNG/JPEG 图片拖入文档
@@ -1646,6 +1659,14 @@ export function EditorToolbar({
                             <RibbonBigButton icon="pageBreak" label="分页符" title="插入分页符" onClick={insertPageBreak} />
                             <RibbonBigButton icon="cover" label="封面" title={hasCoverPage ? "文档已含封面页" : "插入封面"} disabled={hasCoverPage} onClick={insertCoverPage} />
                             <RibbonBigButton icon="callout" label="提示框" title="插入边框底纹框" onClick={insertCalloutBox} />
+                            <RibbonBigButton icon="table" label="柱状图" title="插入柱状图" onClick={() => chain().insertContent({ type: "columnChart" }).run()} />
+                            <RibbonMenu icon="callout" title="插入形状" label="形状" big>
+                              {Object.entries({ rect: "矩形", roundRect: "圆角矩形", ellipse: "椭圆", line: "直线", arrow: "箭头" }).map(([preset, label]) => (
+                                <TbBtn key={preset} title={`插入${label}`} onClick={() => chain().insertContent({
+                                  type: "shape", attrs: { preset, width: 160, height: ["line", "arrow"].includes(preset) ? 16 : 90 },
+                                }).run()}>{label}</TbBtn>
+                              ))}
+                            </RibbonMenu>
                             <RibbonBigButton icon="textBox" label="文本框" title="插入浮动文本框" onClick={insertFloatingTextBox} />
                             <RibbonBigButton icon="toc" label="目录" title="插入目录" onClick={insertTableOfContents} />
                           </>
@@ -1996,11 +2017,19 @@ export function EditorToolbar({
                       </RibbonGroup>
                     )}
                     {contentWidthControls}
+                    {htmlPreview && <RibbonGroup label="HTML 预览">
+                      <div className="ed-rb-row">
+                        <TbBtn title={htmlPreview.running ? "停止预览" : "恢复预览"} onClick={htmlPreview.toggleRunning}>
+                          {htmlPreview.running ? "停止预览" : "恢复预览"}
+                        </TbBtn>
+                        <TbBtn title="重新加载 HTML 预览" onClick={htmlPreview.reload}>重新加载</TbBtn>
+                      </div>
+                    </RibbonGroup>}
                     <RibbonGroup label="画布">
                       <div className="ed-rb-row">
                         {onFitWidth && <TbBtn title="适应页面宽度" onClick={onFitWidth}>适应宽度</TbBtn>}
-                        {isMarkdown && onToggleSourceView && (
-                          <TbBtn title={sourceView ? "切换到富文本视图" : "切换到 Markdown 源码视图"} active={sourceView} onClick={onToggleSourceView}>
+                        {sourceFormat && onToggleSourceView && (
+                          <TbBtn title={`切换到 ${sourceFormat} 源码视图`} active={sourceView} onClick={onToggleSourceView}>
                             {sourceView ? "富文本" : "源码"}
                           </TbBtn>
                         )}
@@ -2075,6 +2104,12 @@ export function EditorToolbar({
           <div className="ed-rb-color-note">应用到选中文字；不改变段落结构。</div>
         </div>
       )}
+      {/* 函数图像对话框必须脱离 RibbonMenu 的 details/panel，否则 fixed 浮层会被菜单面板裁切/限宽。 */}
+      <FunctionPlotDialog
+        open={showFunctionPlot}
+        onClose={() => setShowFunctionPlot(false)}
+        onInsert={insertFunctionPlot}
+      />
     </div>
   );
 }

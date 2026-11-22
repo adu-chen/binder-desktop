@@ -73,6 +73,12 @@ pub mod turn_prompt;
 /// AgentTurn 模型续轮、工具执行与终态结算。
 pub mod turn_tool_loop;
 
+/// AgentTurn 编辑提案结果投影、新建块锚点提取与健康度自检。
+pub mod turn_proposal_projection;
+
+/// AgentTurn 单个已授权 ToolCall 的执行分派。
+pub mod turn_tool_dispatch;
+
 /// Agent 内容修改操作解析、结构校验与 PendingDiff 投影。
 pub mod edit_runtime;
 

@@ -1,7 +1,8 @@
 import { Node, mergeAttributes } from "@tiptap/core";
+import { shapeNodeView } from "./shapeHandles";
 import type { DOMOutputSpec } from "@tiptap/pm/model";
 
-/** 形状节点（ED-X-R-07 P1c-3）：只读渲染，编辑能力在后续阶段接入。 */
+/** 形状节点（ED-X-R-07 P1c-3）：行内几何编辑及结构化保存。 */
 export const Shape = Node.create({
   name: "shape",
   group: "block",
@@ -9,34 +10,52 @@ export const Shape = Node.create({
   selectable: true,
   draggable: true,
 
+  addNodeView() { return shapeNodeView; },
+
   addAttributes() {
     return {
-      preset: { default: "rect" },
-      anchor: { default: "inline" },
-      x: { default: 0 },
-      y: { default: 0 },
-      width: { default: 160 },
-      height: { default: 90 },
-      rotation: { default: null },
-      fillColor: { default: null },
-      strokeColor: { default: null },
-      strokeWidthPx: { default: null },
-      text: { default: "" },
-      shapeId: { default: null },
-      flipH: { default: false },
-      flipV: { default: false },
+      preset: { rendered: false, default: "rect" },
+      anchor: { rendered: false, default: "inline" },
+      x: { rendered: false, default: 0 },
+      y: { rendered: false, default: 0 },
+      width: { rendered: false, default: 160 },
+      height: { rendered: false, default: 90 },
+      rotation: { rendered: false, default: null },
+      fillColor: { rendered: false, default: null },
+      strokeColor: { rendered: false, default: null },
+      strokeWidthPx: { rendered: false, default: null },
+      text: { rendered: false, default: "" },
+      shapeId: { rendered: false, default: null },
+      flipH: { rendered: false, default: false },
+      flipV: { rendered: false, default: false },
     };
   },
 
   parseHTML() {
-    return [{ tag: 'div[data-type="shape"]' }];
+    return [{
+      tag: 'div[data-type="shape"]',
+      getAttrs: dom => {
+        const el = dom as HTMLElement;
+        const attr = (key: string) => el.getAttribute(`data-shape-${key}`);
+        const number = (key: string, fallback: number) => attr(key) === null ? fallback : Number(attr(key));
+        return {
+          preset: attr("preset") ?? "rect", anchor: attr("anchor") ?? "inline",
+          x: number("x", 0), y: number("y", 0),
+          width: number("width", 160), height: number("height", 90),
+          rotation: attr("rotation") === null ? null : number("rotation", 0) / 60000,
+          strokeWidthPx: attr("stroke-width-emu") === null ? null : number("stroke-width-emu", 0) / 9525,
+          fillColor: attr("fill"), strokeColor: attr("stroke"), shapeId: attr("id"),
+          text: el.textContent ?? "", flipH: attr("flip-h") === "1", flipV: attr("flip-v") === "1",
+        };
+      },
+    }];
   },
 
-  renderHTML({ node }) {
+  renderHTML({ node, HTMLAttributes }) {
     const width = Number(node.attrs.width) || 160;
     const height = Number(node.attrs.height) || 90;
-    const fill = String(node.attrs.fillColor ?? "#E0F2FE");
-    const stroke = String(node.attrs.strokeColor ?? "#0369A1");
+    const fill = `#${String(node.attrs.fillColor ?? "E0F2FE").replace(/^#/, "")}`;
+    const stroke = `#${String(node.attrs.strokeColor ?? "0369A1").replace(/^#/, "")}`;
     const strokeWidth = Number(node.attrs.strokeWidthPx ?? 1);
     const preset = String(node.attrs.preset ?? "rect");
     const rotation = node.attrs.rotation === null || node.attrs.rotation === undefined
@@ -72,7 +91,6 @@ export const Shape = Node.create({
       graphic = ["line", {
         x1: 0, y1: height / 2, x2: width, y2: height / 2,
         stroke, "stroke-width": strokeWidth,
-        ...(preset === "arrow" ? { "marker-end": "url(#shape-arrow)" } : {}),
       }];
     } else {
       graphic = ["rect", {
@@ -91,21 +109,29 @@ export const Shape = Node.create({
       }, label]
       : null;
 
-    return ["div", mergeAttributes({
+    return ["div", mergeAttributes(HTMLAttributes, {
       "data-type": "shape",
       "data-shape-preset": preset,
+      "data-shape-anchor": node.attrs.anchor, "data-shape-x": node.attrs.x, "data-shape-y": node.attrs.y,
+      "data-shape-width": width, "data-shape-height": height,
+      "data-shape-rotation": rotation === null ? null : Math.round(rotation * 60000),
+      "data-shape-id": node.attrs.shapeId, "data-shape-fill": node.attrs.fillColor,
+      "data-shape-stroke": node.attrs.strokeColor,
+      "data-shape-stroke-width-emu": node.attrs.strokeWidthPx == null ? null : Math.round(node.attrs.strokeWidthPx * 9525),
+      "data-shape-flip-h": node.attrs.flipH ? "1" : null, "data-shape-flip-v": node.attrs.flipV ? "1" : null,
       class: "ed-shape-node",
     }), [
-      "svg", {
+      "http://www.w3.org/2000/svg svg", {
         width, height,
         viewBox: `0 0 ${width} ${height}`,
-        style: [
+        style: `transform: ${[
           node.attrs.flipH ? "scale(-1, 1)" : "",
           node.attrs.flipV ? "scale(1, -1)" : "",
           rotation === null ? "" : `rotate(${rotation}deg)`,
-        ].filter(Boolean).join(" ") || undefined,
+        ].filter(Boolean).join(" ") || "none"}`,
       },
       graphic,
+      ...(preset === "arrow" ? [["polygon", { points: `${width},${height / 2} ${width - 9},${height / 2 - 4} ${width - 9},${height / 2 + 4}`, fill: stroke }]] : []),
       ...(textSpec ? [textSpec] : []),
     ] as DOMOutputSpec];
   },

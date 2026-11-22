@@ -149,10 +149,46 @@ pub struct AgentReadContext {
     disk_inventory_verified: bool,
 }
 
+fn normalize_rel_for_root(root: &Path, rel_path: &str) -> Result<String, IpcError> {
+    let absolute = crate::workspace::resolve_in_workspace(root, rel_path)?;
+    absolute
+        .strip_prefix(root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .map_err(|_| {
+            IpcError::new(
+                "AG_CONTEXT_RESOURCE_INVALID",
+                "资源路径不属于当前工作区",
+                false,
+                false,
+            )
+        })
+}
+
+fn paths_match_fs(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    cfg!(any(target_os = "macos", target_os = "windows")) && a.eq_ignore_ascii_case(b)
+}
+
+fn resolve_map_key<'a, V>(map: &'a HashMap<String, V>, normalized: &str) -> Option<&'a String> {
+    if let Some((key, _)) = map.get_key_value(normalized) {
+        return Some(key);
+    }
+    if cfg!(any(target_os = "macos", target_os = "windows")) {
+        let mut matched = map.keys().filter(|key| key.eq_ignore_ascii_case(normalized));
+        let first = matched.next()?;
+        if matched.next().is_none() {
+            return Some(first);
+        }
+    }
+    None
+}
+
 impl AgentReadContext {
     pub fn new(root: &Path, open_docs: Vec<OpenDocSnapshot>) -> Result<Self, IpcError> {
         let mut indexed = HashMap::new();
-        for snapshot in open_docs {
+        for mut snapshot in open_docs {
             let rel_path = snapshot.rel_path.trim();
             if rel_path.is_empty() {
                 return Err(IpcError::new(
@@ -162,8 +198,9 @@ impl AgentReadContext {
                     false,
                 ));
             }
-            crate::workspace::resolve_in_workspace(root, rel_path)?;
-            indexed.insert(rel_path.to_string(), snapshot);
+            let normalized = normalize_rel_for_root(root, rel_path)?;
+            snapshot.rel_path = normalized.clone();
+            indexed.insert(normalized, snapshot);
         }
         Ok(Self {
             root: root.to_path_buf(),
@@ -193,11 +230,9 @@ impl AgentReadContext {
         let mut context = Self::new(root, snapshots)?;
         let mut resources = HashMap::new();
         for resource in &facts.open_resources {
-            crate::workspace::resolve_in_workspace(root, &resource.rel_path)?;
-            if resources
-                .insert(resource.rel_path.clone(), resource.clone())
-                .is_some()
-            {
+            let normalized = context.normalized_resource_path(&resource.rel_path)?;
+            let duplicate = resolve_map_key(&resources, &normalized).is_some();
+            if duplicate || resources.insert(normalized, resource.clone()).is_some() {
                 return Err(IpcError::new(
                     "AG_CONTEXT_FACTS_DUPLICATE_DOC",
                     "打开资源身份重复",
@@ -219,9 +254,11 @@ impl AgentReadContext {
     pub fn check_resource_available(&self, path: &str) -> Result<(), IpcError> {
         if let Some(resources) = &self.resource_facts {
             let normalized = self.normalized_resource_path(path)?;
-            if let Some(resource) = resources.get(&normalized) {
+            if let Some(resource_key) = resolve_map_key(resources, &normalized) {
+                let resource = &resources[resource_key];
+                let has_open_snapshot = resolve_map_key(&self.open_docs, resource_key).is_some();
                 if resource.availability != crate::types::AgentResourceAvailabilityV2::Ready
-                    || !self.open_docs.contains_key(&normalized)
+                    || !has_open_snapshot
                 {
                     return Err(IpcError::new(
                         "AG_CONTEXT_RESOURCE_UNAVAILABLE",
@@ -237,7 +274,10 @@ impl AgentReadContext {
                     ));
                 }
             } else if !self.disk_inventory_verified
-                && !self.verified_disk_paths.contains(&normalized)
+                && !self
+                    .verified_disk_paths
+                    .iter()
+                    .any(|verified| paths_match_fs(verified, &normalized))
             {
                 return Err(IpcError::new(
                     "AG_CONTEXT_RESOURCE_UNVERIFIED",
@@ -251,18 +291,7 @@ impl AgentReadContext {
     }
 
     fn normalized_resource_path(&self, path: &str) -> Result<String, IpcError> {
-        let absolute = crate::workspace::resolve_in_workspace(&self.root, path)?;
-        absolute
-            .strip_prefix(&self.root)
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .map_err(|_| {
-                IpcError::new(
-                    "AG_CONTEXT_RESOURCE_INVALID",
-                    "资源路径不属于当前工作区",
-                    false,
-                    false,
-                )
-            })
+        normalize_rel_for_root(&self.root, path)
     }
 
     pub fn root(&self) -> &Path {
@@ -270,13 +299,9 @@ impl AgentReadContext {
     }
 
     pub fn open_snapshot(&self, rel_path: &str) -> Option<&OpenDocSnapshot> {
-        if self.resource_facts.is_some() {
-            self.normalized_resource_path(rel_path)
-                .ok()
-                .and_then(|path| self.open_docs.get(&path))
-        } else {
-            self.open_docs.get(rel_path)
-        }
+        let normalized = self.normalized_resource_path(rel_path).ok()?;
+        let key = resolve_map_key(&self.open_docs, &normalized)?;
+        self.open_docs.get(key)
     }
 
     pub fn table_snapshots(&self, rel_path: &str) -> Result<&[serde_json::Value], IpcError> {
@@ -342,7 +367,9 @@ impl AgentReadContext {
 
     pub fn snapshot(&self, rel_path: &str) -> Result<AgentEditableSnapshot, IpcError> {
         self.check_resource_available(rel_path)?;
-        if let Some(open) = self.open_snapshot(rel_path) {
+        let normalized = self.normalized_resource_path(rel_path)?;
+        if let Some(open) = self.open_snapshot(&normalized) {
+            let effective_rel = open.rel_path.as_str();
             if open.content_format == "html" && open.source == "active_editor" {
                 if open.block_snapshots.is_empty() {
                     return Err(IpcError::new(
@@ -352,10 +379,10 @@ impl AgentReadContext {
                         false,
                     ));
                 }
-                return Ok(snapshot_from_open_doc(rel_path, open));
+                return Ok(snapshot_from_open_doc(effective_rel, open));
             }
             return Ok(snapshot_from_content(
-                rel_path,
+                effective_rel,
                 &open.content,
                 &open.source,
                 Some(open.edit_format.as_str()),
@@ -366,8 +393,8 @@ impl AgentReadContext {
                 None,
             ));
         }
-        let abs = crate::workspace::resolve_in_workspace(&self.root, rel_path)?;
-        read_editable_snapshot(&self.root, rel_path, &abs, None, None)
+        let abs = crate::workspace::resolve_in_workspace(&self.root, &normalized)?;
+        read_editable_snapshot(&self.root, &normalized, &abs, None, None)
     }
 }
 
@@ -1543,5 +1570,51 @@ mod tests {
         let after = "寒冷的冬日，农夫在回家途中发现一条冻僵的蛇。他怜悯蛇的遭遇，把它放在怀里，用自己的体温让蛇苏醒。可是蛇恢复后仍保持冷酷本性，狠狠咬了农夫。农夫临终才明白，不能指望恶人的本性因施恩而改变。";
 
         assert!(rewrite_preserves_document_identity(before, after));
+    }
+
+    // covers: BR-AG-DATA-001
+    #[test]
+    fn read_context_normalizes_dot_and_case_paths_without_disk_fallback() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!(
+            "binder_ag_read_ctx_test_{}_{}",
+            std::process::id(),
+            nanos
+        ));
+        std::fs::create_dir_all(base.join("Notes")).unwrap();
+        std::fs::write(base.join("Notes/Intro.md"), "DISK_STALE").unwrap();
+
+        let open_doc = OpenDocSnapshot {
+            rel_path: "./Notes//Intro.md".to_string(),
+            content: "LOGICAL_DIRTY".to_string(),
+            source: "active_editor_session".to_string(),
+            edit_format: "text".to_string(),
+            content_format: "markdown".to_string(),
+            dirty: true,
+            baseline: Some(1),
+            session_version: 2,
+            content_hash: "hash-logical".to_string(),
+            captured_at: 1,
+            block_snapshots: Vec::new(),
+            table_snapshots: Vec::new(),
+            image_snapshots: Vec::new(),
+            page_setup: None,
+        };
+        let ctx = AgentReadContext::new(&base, vec![open_doc]).unwrap();
+        let snap = ctx.snapshot("./Notes/./Intro.md").unwrap();
+        assert_eq!(snap.rel_path, "Notes/Intro.md");
+        assert_eq!(snap.content, "LOGICAL_DIRTY");
+        assert_eq!(snap.source, "active_editor_session");
+
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            let ci_snap = ctx.snapshot("notes/intro.md").unwrap();
+            assert_eq!(ci_snap.rel_path, "Notes/Intro.md");
+            assert_eq!(ci_snap.content, "LOGICAL_DIRTY");
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

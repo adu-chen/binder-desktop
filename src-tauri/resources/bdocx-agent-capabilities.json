@@ -286,6 +286,15 @@
         "fields": [
           { "name": "direction", "kind": "enum", "required": true, "values": ["up", "down"] }
         ]
+      },
+      {
+        "capabilityId": "bdocx.table.delete_table",
+        "op": "delete_table",
+        "agentAvailability": "dynamic",
+        "diffFidelity": "structured",
+        "roundtripFeature": "basic_table",
+        "roundtripTier": "required_pending",
+        "fields": []
       }
     ]
   },

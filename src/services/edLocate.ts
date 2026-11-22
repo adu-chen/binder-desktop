@@ -20,6 +20,7 @@ export type LocateResult = "located" | "anchor_lost";
 
 // 编辑器实例注册点（Editor 挂载时注册、卸载置空）；查询函数按需读取。
 let activeEditor: Editor | null = null;
+let readActiveHtmlSource: (() => string) | undefined;
 let activeEditorBinding: ActiveEditorBinding | null = null;
 
 export interface ActiveEditorBinding {
@@ -33,6 +34,7 @@ export interface ActiveEditorBinding {
 export function registerEditor(editor: Editor | null): void {
   activeEditor = editor;
   activeEditorBinding = null;
+  readActiveHtmlSource = undefined;
 }
 
 /** 取当前注册的编辑器实例（进程内受控查询共用；样式协议 edStyleOps 消费）。 */
@@ -65,12 +67,14 @@ export async function triggerActiveSave(): Promise<ActiveSaveOutcome> {
   return activeSaveHandler();
 }
 
-export function bindActiveEditorDocument(binding: ActiveEditorBinding): void {
+export function bindActiveEditorDocument(binding: ActiveEditorBinding, readHtmlSource?: () => string): void {
+  readActiveHtmlSource = readHtmlSource;
   activeEditorBinding = binding;
 }
 
 export function clearActiveEditorBinding(): void {
   activeEditorBinding = null;
+  readActiveHtmlSource = undefined;
 }
 
 export function getActiveEditorBinding(): ActiveEditorBinding | null {
@@ -115,6 +119,10 @@ export interface SelectionRef {
   start: number;
   end: number;
   text: string;
+  /** 跨多块选区时的有序内容块 ID 列表（单块选区省略）。 */
+  blockIds?: string[];
+  /** 跨多块选区时末块内的结束字符偏移（单块选区省略）。 */
+  endOffset?: number;
 }
 
 export interface CursorRef {
@@ -177,14 +185,14 @@ function findBlockById(doc: PMNode, blockId: string): { node: PMNode; pos: numbe
 
 /**
  * 选区 → 字符锚纯逻辑（BR-ED-DATA-004 核心，供查询接口与单测共用）。
- * 单块选区：{blockId, start, end}（块内纯文本偏移）；**跨块选区锚定首块**（start..首块文本尾，
- * text 仍为完整选区文本）——多块锚列表为显式延后债务（A-ED-X-L-02）。折叠/无 blockId 块 → null。
+ * 单块选区：{blockId, start, end}（块内纯文本偏移）；跨块选区在保持首块兼容字段的同时
+ * 附带完整有序 blockIds 与末块 endOffset（text 为完整选区文本）。折叠/无 blockId 块 → null。
  */
 export function resolveSelectionAnchor(
   doc: PMNode,
   from: number,
   to: number,
-): { blockId: string; start: number; end: number } | null {
+): { blockId: string; start: number; end: number; blockIds?: string[]; endOffset?: number } | null {
   if (from >= to) return null;
   const hit = resolveContentBlock(doc, from);
   if (!hit) return null;
@@ -197,6 +205,31 @@ export function resolveSelectionAnchor(
     to <= blockEnd
       ? charOffsetInBlock(hit.node, to - contentStart)
       : blockTextLength(hit.node); // 跨块：截首块文本尾
+  if (to <= blockEnd) {
+    return { blockId, start, end };
+  }
+  const blockIds: string[] = [];
+  let lastNode: PMNode | null = null;
+  let lastPos = 0;
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!isContentBlock(node as unknown as { type: { name: string } })) return true;
+    const id = (node.attrs.blockId as string | null) ?? "";
+    if (!id) return true;
+    const cStart = pos + 1;
+    const cEnd = pos + node.nodeSize - 1;
+    if (from < cEnd && to > cStart && !blockIds.includes(id)) {
+      blockIds.push(id);
+      lastNode = node;
+      lastPos = pos;
+    }
+    return false;
+  });
+  if (blockIds.length > 1 && lastNode) {
+    const tailNode = lastNode as PMNode;
+    const tailEnd = lastPos + tailNode.nodeSize - 1;
+    const endOffset = charOffsetInBlock(tailNode, Math.min(to, tailEnd) - (lastPos + 1));
+    return { blockId, start, end, blockIds, endOffset };
+  }
   return { blockId, start, end };
 }
 
@@ -301,7 +334,8 @@ export function getActiveBlockSnapshotById(blockId: string): BlockSnapshot | nul
 export function getActiveDocumentContent(format: EditFormat, contentFormat?: ContentFormat): string | null {
   const ed = activeEditor;
   if (!ed) return null;
-  if (contentFormat === "html" || format === "html" || format === "html_file" || (format === "markdown" && contentFormat !== "text")) {
+  if (format === "html_file") return readActiveHtmlSource?.() ?? null;
+  if (contentFormat === "html" || format === "html" || (format === "markdown" && contentFormat !== "text")) {
     return ed.getHTML();
   }
   return ed.getText({ blockSeparator: "\n" });

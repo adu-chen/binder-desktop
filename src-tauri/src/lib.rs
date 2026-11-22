@@ -216,6 +216,9 @@ fn build_registry() -> CommandRegistry {
     reg.register("prv.preview");
     reg.register("prv.export");
     reg.register("prv.media_src");
+    reg.register("prv.open_component");
+    reg.register("prv.open_html_preview");
+    reg.register("prv.close_component");
     reg.register("prv.table_data");
     reg.register("prv.open_external");
     reg.register("fonts.list_fonts");
@@ -359,6 +362,9 @@ fn dispatch(
             "prv.preview" => route_preview(&request, &state, &app),
             "prv.export" => route_export(&request, &state),
             "prv.media_src" => route_media_src(&request, &state, &app),
+            "prv.open_component" => route_open_component(&request, &state, &app.state()),
+            "prv.open_html_preview" => route_open_html_preview(&request, &state, &app.state()),
+            "prv.close_component" => route_close_component(&request, &app.state()),
             "prv.table_data" => route_table_data(&request, &state),
             "prv.open_external" => route_open_external(&request, &state),
             "fonts.list_fonts" => route_list_fonts(),
@@ -411,6 +417,16 @@ fn dispatch(
             )),
         }
     });
+    if routed.is_ok()
+        && matches!(
+            request.command.as_str(),
+            "ws.open_workspace" | "ws.switch_workspace" | "ws.close_workspace"
+        )
+    {
+        if let Some(sessions) = app.try_state::<ComponentSessions>() {
+            sessions.clear();
+        }
+    }
     match routed {
         Ok(result) => CommandResponse {
             correlation_id,
@@ -427,6 +443,21 @@ fn dispatch(
 
 pub fn run() {
     tauri::Builder::default()
+        .manage(ComponentSessions::default())
+        .register_uri_scheme_protocol(COMPONENT_SCHEME, serve_component)
+        .plugin(tauri::plugin::Builder::<tauri::Wry>::new("local-navigation")
+            .on_navigation(|webview, url| {
+                if webview.label() != "main" { return true; }
+                match url.scheme() {
+                    "binder-preview" | "asset" | "tauri" => url.host_str() == Some("localhost"),
+                    "about" => matches!(url.path(), "blank" | "srcdoc"),
+                    "blob" => true,
+                    "http" | "https" => matches!(url.host_str(), Some("tauri.localhost" | "asset.localhost" | "binder-preview.localhost"))
+                        || (tauri::is_dev() && webview.app_handle().config().build.dev_url.as_ref()
+                            .is_some_and(|dev| dev.origin() == url.origin())),
+                    _ => false,
+                }
+            }).build())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             #[cfg(debug_assertions)]
@@ -477,6 +508,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(|invoke: tauri::ipc::Invoke<tauri::Wry>| {
+            if invoke.message.webview().url().is_ok_and(|url| is_component_preview_url(&url)) {
+                invoke.resolver.reject("组件预览不能调用 Binder 命令");
+                return true;
+            }
             #[cfg(debug_assertions)]
             if matches!(
                 invoke.message.command(),

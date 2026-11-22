@@ -35,6 +35,14 @@ fn failure_is_pre_write(failure: Option<&IpcError>) -> bool {
             | "AG_BLOCK_OPERATION_EMPTY"
             | "AG_BLOCK_OPERATION_TOO_LARGE"
             | "AG_BLOCK_OPERATION_UNSUPPORTED"
+            | "AG_BLOCK_OPERATION_TARGET_READONLY"
+            | "AG_BLOCK_OPERATION_REQUIRES_ACTIVE_EDITOR"
+            | "AG_BDOCX_EDIT_REQUIRES_OPEN_EDITOR"
+            | "AG_TABLE_EDIT_REQUIRES_ACTIVE_EDITOR"
+            | "AG_IMAGE_OPERATION_REQUIRES_ACTIVE_EDITOR"
+            | "AG_EDITOR_SNAPSHOT_REQUIRED"
+            | "AG_EDIT_BASE_REQUIRED"
+            | "AG_ANCHOR_LOST"
     ) || error.code.starts_with("AG_BLOCK_OP_")
 }
 
@@ -852,9 +860,7 @@ pub(super) fn validate_read_arguments(
                     false,
                 ));
             }
-            if offset > 0 && args.get("cursor").is_none() && args.get("expected_hash").is_none() {
-                return Err(IpcError::new("AG_READ_PAGE_VERSION_REQUIRED", "正文非首页缺少 expected_hash；请使用上一页返回的 next_offset 和 version_hash。offset 是阅读文本Unicode字符位置，不是块号。", false, false));
-            }
+            let _ = offset;
         }
     }
     if name == "list_blocks" {
@@ -868,9 +874,7 @@ pub(super) fn validate_read_arguments(
                 false,
             ));
         }
-        if offset > 0 && args.get("cursor").is_none() && args.get("expected_hash").is_none() {
-            return Err(IpcError::new("AG_READ_PAGE_VERSION_REQUIRED", "非首页分页缺少 expected_hash。请先调用 list_blocks(path, offset=0) 取得 version_hash 和 next_offset，再使用返回的 next_offset 与 version_hash 读取下一页；offset 不是块编号。", false, false));
-        }
+        let _ = offset;
     }
     Ok(())
 }
@@ -1686,16 +1690,12 @@ mod tests {
                 "AG_TOOL_ARG"
             );
         }
-        assert_eq!(
-            exec_read_only(
-                &read_ctx,
-                "list_blocks",
-                &serde_json::json!({"path":"a.txt","offset":20})
-            )
-            .unwrap_err()
-            .code,
-            "AG_READ_PAGE_VERSION_REQUIRED"
+        let offset_page = call(
+            "list_blocks",
+            serde_json::json!({"path":"a.txt","offset":20}),
         );
+        assert_eq!(offset_page["offset"], 20);
+        assert_eq!(offset_page["version_hash"], first["version_hash"]);
         assert_eq!(exec_read_only(&read_ctx,"list_blocks",&serde_json::json!({"path":"a.txt","offset":26,"expected_hash":first["version_hash"]})).unwrap_err().code,"AG_READ_PAGE_OUT_OF_RANGE");
         let end = call(
             "list_blocks",
@@ -1880,8 +1880,13 @@ mod tests {
             assembled, body,
             "all Unicode and escaped characters must survive"
         );
+        let no_hash_page: serde_json::Value = serde_json::from_str(
+            &exec_read_only(&read_ctx, "read_doc", &serde_json::json!({"path":"long.txt","offset":1}))
+                .expect("offset without expected_hash should succeed"),
+        )
+        .unwrap();
+        assert_eq!(no_hash_page["version_hash"].as_str(), version.as_deref());
         for args in [
-            serde_json::json!({"path":"long.txt","offset":1}),
             serde_json::json!({"path":"long.txt","limit_chars":0}),
             serde_json::json!({"path":"long.txt","limit_chars":10001}),
             serde_json::json!({"path":"long.txt","view":"text","blocks":["0"]}),

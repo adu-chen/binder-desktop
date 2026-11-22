@@ -2399,6 +2399,150 @@ describe("startTurn 回合内消息片段时序（AG-MSG-RENDER-01）", () => {
     expect((calls[calls.length - 1][1] as { turnId: string }).turnId).not.toBe(source.turnId);
     expect(activeSession(agStore.getSnapshot()).messages.find((message) => message.id === source.id)?.turnStatus).toBe("draft");
   });
+
+  it("跨重启中断的 draft 无副作用直接允许重试；有副作用先核对、确认后再重跑且阻断非安全终态", async () => {
+    const sessionId = agStore.newSession();
+    agStore.pushMessage(sessionId, {
+      id: "u-clean-restart",
+      role: "user",
+      content: "总结文档",
+      turnId: "turn-restart-clean",
+      turnStatus: "draft",
+      restartInterrupted: true,
+    });
+    agStore.pushMessage(sessionId, {
+      id: "u-effect-restart",
+      role: "user",
+      content: "修改正文",
+      turnId: "turn-restart-effect",
+      turnStatus: "draft",
+      restartInterrupted: true,
+      taskRunId: "task-restart-1",
+    });
+    agStore.pushMessage(sessionId, {
+      id: "u-fe-start",
+      role: "user",
+      content: "重新分析",
+      turnId: "turn-fe-start",
+      turnStatus: "draft",
+      turnFailure: {
+        code: "AG_MODEL_NOT_CONFIGURED",
+        message: "未配置模型",
+        retriable: false,
+        diagnostic: {
+          version: 1,
+          observedAt: "frontend_start",
+          category: "core_context",
+          rootCauseStatus: "unknown",
+        },
+      },
+    });
+
+    let currentEvents: unknown[] = [];
+    let currentTurnDto: Record<string, unknown> | null = null;
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command === "ag_start_turn") {
+        bindTurnChannel(arg as Record<string, unknown>);
+        const channel = (arg as { onEvent: { onmessage: (event: TestTurnEvent) => void } }).onEvent;
+        channel.onmessage({ type: "done", stopReason: "stop" });
+        return undefined;
+      }
+      const request = (arg as { request?: { command?: string; correlation_id?: string } }).request;
+      if (request?.command === "ag.list_turn_events") {
+        return { correlation_id: request.correlation_id, result: currentEvents };
+      }
+      if (request?.command === "ag.list_turns") {
+        return {
+          correlation_id: request.correlation_id,
+          result: currentTurnDto ? [currentTurnDto] : [],
+        };
+      }
+      return dispatchOk(arg);
+    });
+
+    // 1. 重启中断但安全事件为空且无 execution_facts → 允许直接重试
+    currentEvents = [];
+    currentTurnDto = {
+      turn_id: "turn-restart-clean",
+      session_id: sessionId,
+      workspace_id: "ws-test",
+      status: "draft",
+      restart_interrupted: true,
+      execution_facts: [],
+      payload: {
+        version: 2,
+        lastEventSeq: 0,
+        userMessage: { id: "u-clean-restart", role: "user", content: "总结文档" },
+        toolSummaries: [],
+        diffRefs: [],
+      },
+      created_at: 1,
+      updated_at: 1,
+    };
+    await expect(
+      startTurn("总结文档", { retryOf: { sessionId, turnId: "turn-restart-clean" } }),
+    ).resolves.toBeUndefined();
+
+    // 2. 重启中断但已有写操作事件或 execution_facts → 未确认前拦截，确认后放行
+    currentEvents = [
+      {
+        eventId: "ev-1",
+        turnId: "turn-restart-effect",
+        seq: 1,
+        occurredAt: 1,
+        payloadVersion: 1,
+        type: "tool_request",
+        toolName: "propose_edit",
+        toolCallId: "tc-edit",
+        params: {},
+      },
+    ];
+    currentTurnDto = {
+      turn_id: "turn-restart-effect",
+      session_id: sessionId,
+      workspace_id: "ws-test",
+      status: "draft",
+      restart_interrupted: true,
+      task_run_id: "task-restart-1",
+      execution_facts: [],
+      payload: {
+        version: 2,
+        lastEventSeq: 1,
+        userMessage: { id: "u-effect-restart", role: "user", content: "修改正文" },
+        toolSummaries: [],
+        diffRefs: [],
+      },
+      created_at: 1,
+      updated_at: 1,
+    };
+    await expect(
+      startTurn("修改正文", { retryOf: { sessionId, turnId: "turn-restart-effect" } }),
+    ).rejects.toThrow("AG_RETRY_EFFECT_UNVERIFIED");
+    await expect(
+      startTurn("修改正文", { retryOf: { sessionId, turnId: "turn-restart-effect", effectVerified: true } }),
+    ).resolves.toBeUndefined();
+
+    // 3. 若后端已有不可重试或非安全终态（如 done(stop)），即使带 effectVerified 仍阻断
+    currentEvents = [
+      {
+        eventId: "ev-done",
+        turnId: "turn-restart-effect",
+        seq: 1,
+        occurredAt: 1,
+        payloadVersion: 1,
+        type: "done",
+        stopReason: "stop",
+      },
+    ];
+    await expect(
+      startTurn("修改正文", { retryOf: { sessionId, turnId: "turn-restart-effect", effectVerified: true } }),
+    ).rejects.toThrow("AG_RETRY_EFFECT_UNVERIFIED");
+
+    // 4. 尚未进后端（frontend_start）的 draft 可直接重试
+    await expect(
+      startTurn("重新分析", { retryOf: { sessionId, turnId: "turn-fe-start" } }),
+    ).resolves.toBeUndefined();
+  });
 });
 
 describe("澄清非终态（R5-A · BR-SYS-STATE-007）", () => {

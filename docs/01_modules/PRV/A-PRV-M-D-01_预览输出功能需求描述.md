@@ -5,7 +5,7 @@
 文档职责：PRV 预览与输出模块级功能需求描述——声明模块级 REQ-PRV-*，承接产品级 REQ-CORE-004/009 与 v1 范围冻结（音视频预览纳入、Excel/PPT 仅预览不编辑），界定原生 docx 语料实测只读预览 / Excel·PPT 预览 / 音视频预览 / 打印与导出
 上游约束：A-CORE-C-D-01_产品概述.md（REQ-CORE-004/009）、R-CORE-X-D-02_Agent1.0冻结能力基线.md（P0/P1 与不可突破边界）、A-CORE-C-P-01_APC.md（§4.1 PRV 职责、§9）、A-CORE-X-L-01_总体开发路线图.md（§2 v1 范围冻结：音视频纳入、Excel/PPT 编辑确认不做）、A-SYS-C-T-01_系统总体架构.md（§4 PRV→WS）、A-DOC-M-T-01_文档转换技术设计.md（PRV 原生预览与 DOC 编辑链双链分离、`BR-DOC-DATA-001`、纯 Rust `prv.export`、DOC-03 联合闭合）、A-WS-M-T-01_工作台技术设计.md（X-FORBID-004）、ADU.md（§3.2）
 直接承接：PRV L2 技术设计（预览呈现契约 / 打印导出管线）经 REQ_MAP 映射 RULE/CHAIN/CONSTRAINT/TERM；与 DOC 联合闭合 DOC-03（原生 docx/pptx 归 PRV 入库原生引擎呈现，xlsx/xls 解析与纯 Rust 导出归 DOC）
-使用边界：本文是 L1 功能需求描述层，仅声明 REQ-PRV-*；**代码不得直接映射 REQ**（ADU §3.2）；原生 docx/pptx 只读预览归 PRV 前端入库 GenOffice 原生引擎（`packages/genoffice/`），`.pdf` 经 `prv.preview` 直出，xlsx/xls 结构化解析与 DOCX/HTML/Markdown/TXT 纯 Rust 互转归 DOC；BDocx 编辑归 ED；文件读取经 WS
+使用边界：本文是 L1 功能需求描述层，仅声明 REQ-PRV-*；**代码不得直接映射 REQ**（ADU §3.2）；原生 docx/pptx 只读预览归 PRV 前端内化原生引擎（`src/components/prv/{docx-parser,pptx-parser}` + `src/documentLayout`），`.pdf` 经 `prv.preview` 直出，xlsx/xls 结构化解析与 DOCX/HTML/Markdown/TXT 纯 Rust 互转归 DOC；BDocx 编辑归 ED；文件读取经 WS
 变更要求：PRV 职责或预览范围变更（尤其涉 v1 冻结项）须先经 APC 授权再回写本文；REQ 增删按 ADU §3.2
 治理成熟度：draft
 ---
@@ -18,21 +18,21 @@
 产品概述(REQ-CORE-004/009) + v1 范围冻结 → 本文(REQ-PRV-*) → REQ_MAP → PRV L2 规则(SSOT) → 代码(@GOV)
 ```
 
-PRV 是**预览与输出模块**：承载多格式只读预览（基于入库 `packages/genoffice/` 的原生 DOCX/PPTX 前端原生引擎、Excel/表格 calamine 结构化解析、音视频系统解码）与打印/导出
+PRV 是**预览与输出模块**：承载多格式只读预览（基于内化 `src/components/prv/{docx-parser,pptx-parser}` 与 `src/documentLayout` 的原生 DOCX/PPTX 前端原生引擎、Excel/表格 calamine 结构化解析、音视频系统解码）与打印/导出
 （APC §4.1）。v1 冻结边界（2026-06-09 人类确认，2026-11-09 `DOCX-NATIVE-ALIGNMENT-01` 收口）：**音视频预览纳入 v1；Excel/PPT 仅预览 + 打印/导出，确认不做编辑；全面剥离 LibreOffice 与 Pandoc 等外部转换器依赖，导出 PDF 收敛至原生打印**。PRV 依赖 WS（文件边界）。取材台账 §4.7。
 
 ## §2 模块定位与职责
 
 | # | 职责 | 锚定 |
 |---|---|---|
-| P-J1 | 原生 docx 只读预览：前端入库原生分页引擎（`DocxPreview` / `packages/genoffice/`）只读呈现，零外部转换器调用且不改写原文件 | REQ-CORE-004、A-DOC-M-T-01 |
-| P-J2 | Excel / PPT 预览：前端入库原生 PPTX 预览与表格式只读预览，**无编辑入口** | REQ-CORE-004、v1 冻结 |
+| P-J1 | 原生 docx 只读预览：前端内化原生分页引擎（`DocxPreview` / `src/components/prv/docx-parser` + `src/documentLayout`）只读呈现，零外部转换器调用且不改写原文件 | REQ-CORE-004、A-DOC-M-T-01 |
+| P-J2 | Excel / PPT 预览：前端内化原生 PPTX 预览与表格式只读预览，**无编辑入口** | REQ-CORE-004、v1 冻结 |
 | P-J3 | 音视频预览：workspace 内音视频资源的播放预览 | v1 冻结（纳入） |
 | P-J4 | 打印与导出：预览内容原生打印输出（`window.print`）与纯 Rust 文档互转（DOCX/HTML/Markdown/TXT，零 Pandoc），PDF 走系统打印 | REQ-CORE-004 |
 | P-J5 | 离线可用：预览/打印/导出不依赖在线 | REQ-CORE-009 |
 
 > 边界澄清：**原生 DOCX 只读预览与 BDocx 双轨入口（2026-11-09 `DOCX-NATIVE-ALIGNMENT-01` 架构裁决）**：
-> 1. **原生 DOCX（`is_bdocx = false`）**：点击直接进入 `PRV` 原生流式分页只读预览（`DocxPreview`，基于入库 `packages/genoffice/`，零 LibreOffice/Pandoc 调用；支持基于 `(relPath, fileSize, mtimeMs)` / 内容哈希缓存、大 DOCX 字节/节点上限保护及字体替换/公式呈现反馈），原文件严格只读不写回；预览工具栏只提供 `[只读预览]` 徽标、`[- 100% +]`（适用时）和 `[本地打开]`。原生 DOCX 的 `[创建编辑草稿]` / `[打开编辑草稿]` 是 ED-X-D-01 §13 的过渡入口：文件树、标签页入口覆盖并验证后从预览工具栏移除；预览不提供导出/打印。
+> 1. **原生 DOCX（`is_bdocx = false`）**：点击直接进入 `PRV` 原生流式分页只读预览（`DocxPreview`，基于内化 `src/components/prv/docx-parser` 与 `src/documentLayout`，零 LibreOffice/Pandoc 调用；支持基于 `(relPath, fileSize, mtimeMs)` / 内容哈希缓存、大 DOCX 字节/节点上限保护及字体替换/公式呈现反馈），原文件严格只读不写回；预览工具栏只提供 `[只读预览]` 徽标、`[- 100% +]`（适用时）和 `[本地打开]`。原生 DOCX 的 `[创建编辑草稿]` / `[打开编辑草稿]` 是 ED-X-D-01 §13 的过渡入口：文件树、标签页入口覆盖并验证后从预览工具栏移除；预览不提供导出/打印。
 > 2. **BDocx（`is_bdocx = true`）**：原生 DOCX 的 EditDraft（严格后缀 `*.draft.docx`）及通过 Binder 文件树/Agent 新建的 `.docx` 点击直接进入 `ED` 富文本编辑；`BDocx` 由纯 Rust OOXML 引擎 `native_docx` 解码与块级写回。
 > 3. **Excel / PPT**：**全产品不存在编辑入口**（v1 冻结验收项）；`.pptx` 采用 `PRV` 前端原生幻灯片只读预览（`PptxPreview`），`.xlsx/.xls/.csv/.tsv` 采用表格式只读预览。
 
@@ -135,6 +135,36 @@ open_issues: 无
 1. 待人类宣布 PRV G1 闭合后进入 PRV G2：预览呈现契约、Excel/PPT 转换归属（联合 DOC 解除
    DOC-03）、音视频格式边界、打印导出管线、豁免复核。
 2. G2 经 REQ_MAP 映射 REQ-PRV-001~005。
+
+## 工作区 HTML 嵌入
+
+<!-- REQ
+req_id: REQ-PRV-006
+title: 工作区 HTML 组件预览
+owner_module: PRV
+status: active
+summary: 嵌入块在正文原位加载工作区 HTML 入口和相对资源，默认支持 CSS，脚本由用户显式启用。
+source_doc: ED-PRV-EMBED-01
+acceptance: 未启用脚本、启用脚本和资源缺失均有可见状态。组件只读取会话授权目录内允许的资源，关闭或切换工作区后会话失效。
+open_issues: Agent 整文操作与静态导出在后续阶段验收
+-->
+
+嵌入块在正文原位加载工作区 HTML 入口和相对资源，默认支持 CSS，脚本由用户显式启用。 未启用脚本、启用脚本和资源缺失均有可见状态。组件只读取会话授权目录内允许的资源，关闭或切换工作区后会话失效。
+
+## 独立 HTML 正文与交互
+
+<!-- REQ
+req_id: REQ-PRV-007
+title: 独立 HTML 隔离运行
+owner_module: PRV
+status: active
+summary: 独立 HTML 会话可原位加载完整页面或交互部分。活动文档自动呈现 CSS，macOS 在隔离会话内自动运行文档声明的脚本；视图工具栏支持停止、恢复及重新加载。
+source_doc: ED-HTML-LIVE-01
+acceptance: 正文修改和保存保留运行实例。资源仍限定于活动工作区内的组件目录，关闭时释放会话。
+open_issues: 平台和复杂布局的能力边界以实际验证为准
+-->
+
+独立 HTML 会话可原位加载完整页面或交互部分。活动文档自动呈现 CSS，macOS 在隔离会话内自动运行文档声明的脚本；视图工具栏支持停止、恢复及重新加载。 正文修改和保存保留运行实例。资源仍限定于活动工作区内的组件目录，关闭时释放会话。
 
 ## 变更记录
 

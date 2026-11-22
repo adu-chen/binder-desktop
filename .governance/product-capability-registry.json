@@ -170,7 +170,7 @@
           "rules": ["BR-ED-DATA-002", "BR-DOC-DATA-001", "BR-PRV-DATA-001", "BR-WS-DATA-001"],
           "terms": ["TERM-DOC-002", "TERM-DOC-003"],
           "acceptance": [
-            "原生 DOCX（is_bdocx = false）直接进入 PRV 前端入库 packages/genoffice/ 原生只读预览，零 LibreOffice/Pandoc 调用且不改写原文件",
+            "原生 DOCX（is_bdocx = false）直接进入 PRV 前端内化 src/components/prv/docx-parser 与 src/documentLayout 原生只读预览，零 LibreOffice/Pandoc 调用且不改写原文件",
             "通过 [创建编辑草稿 / 打开编辑草稿] 经 doc.create_draft(overwrite=false) 即时创建或打开同目录 *.draft.docx（不静默覆盖既有 EditDraft）并进入 ED，拒绝 *.draft.docx / BDocx 二次创建",
             "strict *.draft.docx 后缀判定（拒绝 *.draft.* 误判）与 update_bdocx_for_rename 清单守恒（仅已有 BDocx 重命名保留身份）；save_from_edit 写前强制校验 is_bdocx"
           ],
@@ -448,7 +448,7 @@
           "rules": ["BR-PRV-DATA-001", "BR-PRV-DATA-002"],
           "terms": [],
           "acceptance": [
-            "原生 DOCX/PPTX 经前端入库 packages/genoffice/ 只读呈现（含 DocxPreview 离线 MIT KaTeX OMML 渲染、跨页重复表头 vMerge 合并修复、大文档字节/节点上限保护、基于 (relPath, fileSize, mtimeMs)/内容哈希缓存及 fontSubstitutions 提示），xlsx/xls 经 Rust calamine 直出，PDF 缓存落盘可本地打开（PRV-PREVIEW-OPT-01）",
+            "原生 DOCX/PPTX 经前端内化 src/components/prv/{docx-parser,pptx-parser} 与 src/documentLayout 只读呈现（含 DocxPreview 离线 MIT KaTeX OMML 渲染、跨页重复表头 vMerge 合并修复、大文档字节/节点上限保护、基于 (relPath, fileSize, mtimeMs)/内容哈希缓存及 fontSubstitutions 提示），xlsx/xls 经 Rust calamine 直出，PDF 缓存落盘可本地打开（PRV-PREVIEW-OPT-01）",
             "prv.export 经纯 Rust DOC 引擎执行 md/txt ↔ docx 导出并落盘于 workspace 内；PDF 导出收敛至原生打印",
             "断网或未认证仍可打开已缓存或本地原生预览，零 LibreOffice / Pandoc 子进程（REQ-PRV-005 离线边界）",
             "遇到不等宽 DOCX 分栏时报告分页限制，保留源文档的分栏设置"

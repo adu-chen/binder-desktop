@@ -267,7 +267,7 @@ rule_id: BR-ED-DATA-004
 ## §5 md / b-docx / html 统一编辑模型（ED-EDIT）
 
 Markdown、b-docx 与 **.html**（裁定 D-1，REQ-ED-008）在 ED 内共用**同一结构化编辑模型与交互**：Markdown 经统一 Markdown Codec 解析
-装载；原生 `.docx` 不进入 ED 编辑态，只走 PRV 前端入库 `packages/genoffice/` 原生只读预览链（经 `doc.create_draft(overwrite=false)` 即时创建或打开 EditDraft `*.draft.docx` 后才可进 ED）；b-docx 由 DOC `native_docx` 转换为统一编辑模型后进入
+装载；原生 `.docx` 不进入 ED 编辑态，只走 PRV 前端内化 `src/components/prv/docx-parser` + `src/documentLayout` 原生只读预览链（经 `doc.create_draft(overwrite=false)` 即时创建或打开 EditDraft `*.draft.docx` 后才可进 ED）；b-docx 由 DOC `native_docx` 转换为统一编辑模型后进入
 编辑，存盘时经 DOC `native_docx` 块级写回 docx（DOCX 往返，REQ-CORE-004）；.html 为文本格式直接解析装载、
 序列化 HTML 往返（读写经 WS 文本路径，**不经 DOC 二进制管线**，X-SEQ-004 无涉），且 .html 源可
 落盘 `data-block-id`（blockId 跨保存稳定，锚定强于 md 不注入策略）。ED 不含 docx 二进制解析/生成代码。
@@ -423,6 +423,28 @@ ProseMirror 规划语义并整批原子成功。
 空段落，混排图片只删节点。两种操作都不得删除或改写项目源文件、接受原始 HTML、引入远程/data URL，
 也不得扩展为浮动/绝对定位、任意坐标布局、裁剪、旋转或独立高度。非活动编辑器不具备图片节点事务，必须
 明确拒绝而不是降级改写 DiskState。
+
+### §5.5 工作区级保存全部（ED-SAVE-ALL-01，承 REQ-ED-019）
+
+`⌘S` 由 Workbench 级 `WorkspaceSaveAll` 在 window 捕获阶段监听（`meta/ctrl + KeyS`，排除
+`alt/shift/repeat/isComposing`），保存集合为 `tabsStore` 中所有 `kind="doc"` 且
+`isDirtyTabState` 的标签；关闭标签后仍留在 `edStore.sessions` 的缓存会话不保存。活动文档仍走
+`triggerActiveSave()`（Editor 保存链，含冲突确认与 BDocx 目录分页）；非活动文档由
+`saveAllOpenDocuments()` 按 editFormat 从 `EditSession.content` 走按路径保存，不改变
+`activeTabId/activePath/loadSeq` 或焦点。工具栏与状态栏保存按钮继续只保存活动文档。
+
+| editFormat | 后台保存路径 | 边界 |
+|---|---|---|
+| `text` | `saveTextSession` → `ws.save_doc` | 纯文本直接写盘 |
+| `html_file` | `saveTextSession` → `ws.save_doc` | 旧草稿 `contentFormat !== "text"` 拒绝 |
+| `markdown`（源码） | `saveMarkdownSession` → `ws.save_doc` | `contentFormat=text` 直接写源码 |
+| `markdown`（富文本） | `serializeMarkdownFromHtml` → `saveMarkdownSession` | 走同一 Codec 语义往返；front matter 从 `markdownSource` 保留；失败即拒绝写盘 |
+| `html`（BDocx） | `saveDocxSession` → `doc.save_from_edit` | 整篇 HTML 写回；应用 `revisionBlocks`；不做结构化块差分；不执行 `serializeTocPages` |
+
+后台 BDocx 保存不刷新目录页码缓存，下一次该文档激活保存时刷新；这是本合同的显式限制。每篇文档
+独立 best-effort 保存：单篇失败不阻塞其余文档，冲突不自动 `override=true` 并保持 dirty；应用关闭中
+或 workspace 已切换时中止剩余项。该能力不新增 ED 状态或事件，逐篇复用 SM-ED-01 与 SM-WS-01 的既有
+`dirty → saving → saved` 转移。
 
 ## §6 分页与图文媒体（呈现层纯化，ED-EDIT）
 
@@ -786,7 +808,7 @@ status: mapped
   时为缺失 `data-block-id` 的块注入（旧版 `inject_missing_data_block_ids` 模式，归 DOC/WS
   转换缓存层）。**md 源文件不注入 blockId**（不污染纯文本源），md 的跨会话锚定经内容哈希辅助
   重建——此点为推荐而非实证，实现期与 DE 定位联合验证后转锁定。
-- **docx 样式子集（解除 ED-04/ED-05 的 ED 侧）**：采纳五档能力分层契约（`bdocx-agent-capabilities.json` / `A-SYS-I-P-04`，见 `A-DOC-M-T-01 §4`）——**已验证（verified）**与经 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 真实 Word/WPS OOXML 往返测试闭环升档的特性为编辑模型承诺承载；**尽力保留**（字体 / 字号 / custom-style）保留并对用户明示替代提示；**受保护来源**（修订、批注、文本框、SmartArt、VBA 宏、非图片绘图）保留原结构。可编辑的普通文字与逐条修订处理按 BR-DOC-DATA-002 约束，其余内容保持只读；边框底纹框（Callout）与 `<w:sdt>` 封面/目录、`<m:oMath>` 公式、OOXML 页面设置（`pgSz`/`pgMar`/`cols`/`background`/简单页眉页脚/水印）及表格 `colwidth ↔ tblGrid/tcW` 纳入 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 原生往返目标，完整复杂原文档保真仍由 PRV 原生预览（入库 `packages/genoffice/` `DocxPreview`）承载。
+- **docx 样式子集（解除 ED-04/ED-05 的 ED 侧）**：采纳五档能力分层契约（`bdocx-agent-capabilities.json` / `A-SYS-I-P-04`，见 `A-DOC-M-T-01 §4`）——**已验证（verified）**与经 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 真实 Word/WPS OOXML 往返测试闭环升档的特性为编辑模型承诺承载；**尽力保留**（字体 / 字号 / custom-style）保留并对用户明示替代提示；**受保护来源**（修订、批注、文本框、SmartArt、VBA 宏、非图片绘图）保留原结构。可编辑的普通文字与逐条修订处理按 BR-DOC-DATA-002 约束，其余内容保持只读；边框底纹框（Callout）与 `<w:sdt>` 封面/目录、`<m:oMath>` 公式、OOXML 页面设置（`pgSz`/`pgMar`/`cols`/`background`/简单页眉页脚/水印）及表格 `colwidth ↔ tblGrid/tcW` 纳入 `DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 原生往返目标，完整复杂原文档保真仍由 PRV 原生预览（内化 `src/components/prv/docx-parser` + `src/documentLayout` `DocxPreview`）承载。
   转换管线归 DOC（DOC L2 为该子集契约的执行 SSOT，本文为编辑模型侧承载声明）。
   嵌入图片在 `BDOCX-IMAGE-MEDIA-FOUNDATION-01` 已完成资源、alt、宽高与重开证据：TipTap Image 节点
   同时保留稳定媒体身份，并把 OOXML EMU/`wp:extent` 及物理长度单位按 96dpi 规范为 width/height px 属性；
@@ -856,6 +878,78 @@ status: mapped
 ### 2026-11-10 后续修复约束
 
 当前文档的页面设置变更与新文档载入分开处理。底色和缩放属于显示更新，语义等价的保存回执不使布局失效。同一文档重排保持已提交页框直到新结果一次提交。BDocx 按固定文档宽度排版，外层比例和滚动区域消费同一坐标映射；保留单 ProseMirror 与可见行盒测量。
+
+## 工作区 HTML 嵌入契约
+
+<!-- RULE
+rule_id: BR-ED-DATA-009
+主链路: ED-EDIT
+域: DATA
+-->
+仅提升顶层独立成段且带有 binder:embed:v1 链接标题的 HTML 相对引用。LogicalState 保存原子节点的引用及标题，DiskState 序列化为同一链接标记。保存前现有语义往返校验覆盖这两项属性。预览在 NodeView 内持有，会话授权与组件运行数据仅用于显示。组件替换使用先选中原子节点、再选择新文件的操作。打印显示组件名称和引用。
+
+<!-- REQ_MAP
+req_id: REQ-ED-017
+target_type: RULE
+target_id: BR-ED-DATA-009
+status: mapped
+-->
+
+<!-- TERM
+term_id: TERM-ED-009
+chains: ED-EDIT
+zh: 嵌入块
+en: EmbeddedComponent
+forbidden: 动画块, HTML 卡片
+-->
+Markdown 中独立可选的 HTML 组件引用。组件视图随编辑节点生命周期挂载。
+
+## 独立 HTML 正文与交互
+
+<!-- RULE
+rule_id: BR-ED-DATA-010
+主链路: ED-EDIT
+域: DATA
+-->
+独立 HTML 以原始 HTML 字符串为保存真值，contentFormat=text 标记原文快照。旧富文本脏快照保留供恢复，须显式重新读取磁盘才允许写回。解析器记录正文元素及其源码位置。正文加载到当前 TipTap 实例，格式命令、段落和选区沿用原工具栏。隔离预览对应一个不可编辑的顶层原子节点。保存按正文位置合并，保留头部、脚本、组件及未改动的正文源码。组件留在沙箱中，正文编辑或保存不更换 iframe。独立 HTML 的源码切换和 Markdown 共用「视图 → 源码」和源码工具栏的「富文本」入口。活动预览自动加载，「停止预览」「恢复预览」与「重新加载」由视图工具栏提供。编辑区正文在隔离预览中替换为空模板；活动快照使用完整源码序列化，干净标签恢复时读取磁盘原文。正文内呈现文件自身的控件。
+
+<!-- REQ_MAP
+req_id: REQ-ED-018
+target_type: RULE
+target_id: BR-ED-DATA-010
+status: mapped
+-->
+
+<!-- REQ_MAP
+req_id: REQ-ED-019
+target_type: CHAIN
+target_id: ED-EDIT
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-ED-019
+target_type: RULE
+target_id: BR-ED-STATE-003
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-ED-019
+target_type: RULE
+target_id: BR-ED-DATA-008
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-ED-019
+target_type: RULE
+target_id: BR-ED-DATA-010
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-ED-019
+target_type: RULE
+target_id: BR-ED-VERIFY-001
+status: mapped
+-->
 
 ## 变更记录
 
@@ -936,6 +1030,7 @@ status: mapped
 | 2026-11-09 | v1.67 | DOCX-NATIVE-ALIGNMENT-01：更正 `§11.2` v1.66 对 `blockId` 的过头声明，对齐 `BR-ED-DATA-004` 与裁决 `10a`（OOXML 不持久 `data-block-id`，关闭重开后由 `block_backfill` 重建会话级 `blockId`）；更新 `§3.2` / `§5` / `§6` / `§11.1` / `§11.3`（四方能力清单真实对齐目标、Callout 更名与 `marginRight`、`<w:sdt>` 封面/目录、`MathNode`/OMML、OOXML 页面设置 vs `edViewPrefsStore` 严格隔离、`formatBrush` 标题与边框修复、真实分页页码、工具栏工作区图片选择器、`data-docx-protected` 只读锁定呈现、移除 Pandoc/走私标记遗留）。 |
 
 | 2026-11-10 | layout-v1 | 人类确认统一页面语义/布局替换合同、运行状态及新旧交接验收 |
+| 2026-11-20 | v1.68 | ED-SAVE-ALL-01：新增 §5.5 工作区级保存全部——Workbench 捕获 ⌘S、脏标签逐篇保存、后台 Markdown/BDocx 按路径写回、冲突不覆盖、不切换活动标签；工具栏/状态栏保存按钮保持 active-only；不新增 ED 状态或规则。 |
 
 ### 文档对象的纸面显示
 

@@ -349,9 +349,13 @@ pub(super) async fn refresh_agent_context(
                     && !base_matches_new
                     && !preview_progressed
                     && old_snapshot != new_snapshot;
-                let invalid_selection = next.selections.iter().find(|s| {
-                    &s.rel_path == path && s.validation != AgentSelectionValidationV2::Valid
-                });
+                let invalid_selection = if base_matches_new || is_lightweight_blocks {
+                    None
+                } else {
+                    next.selections.iter().find(|s| {
+                        &s.rel_path == path && s.validation != AgentSelectionValidationV2::Valid
+                    })
+                };
                 if baseline_missing {
                     eprintln!(
                         "[AG-CONTEXT-BASELINE] stage=propose_edit_refresh path={path} \
@@ -1143,12 +1147,13 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
                     false,
                 )
             })?;
+            let target_changed = previous["activeTarget"]
+                != serde_json::to_value(&facts.active_target).expect("serializable target");
             if previous["contextVersion"] != AGENT_CONTEXT_FACTS_VERSION_V2
                 || previous["contextRevision"]
                     .as_u64()
                     .map_or(true, |revision| facts.context_revision <= revision)
-                || previous["activeTarget"]
-                    != serde_json::to_value(&facts.active_target).expect("serializable target")
+                || (!decision_resume && target_changed)
             {
                 return Err(IpcError::new(
                     "AG_CONTEXT_RESOURCE_STALE",
@@ -1251,6 +1256,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
 
     // 新目标（非显式续跑）遇到同会话非终态 TaskRun：先收束为 interrupted，
     // 再允许新任务投影；不能静默合并目标，也不能等到 21 轮后才以 DB 错误失败。
+    let mut superseded_task_runs: Vec<String> = Vec::new();
     if resume_kind == AgentTurnResumeKind::New && continuation_task_run_id.is_none() {
         let conn = state
             .db
@@ -1261,16 +1267,10 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
         )
         .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))?;
         if pending_decision.is_none() {
-            let interrupted = ag::task::interrupt_non_terminal_for_session(
+            superseded_task_runs = ag::task::interrupt_non_terminal_for_session(
                 &conn, &workspace_id_for_turn, &session_id,
             )
             .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))?;
-            if !interrupted.is_empty() {
-                TurnEventEmitter::without_channel(&state, &turn_id).record_internal(
-                    "task_superseded",
-                    serde_json::json!({"taskRunIds": interrupted, "reason": "new_goal_without_continuation"}),
-                )?;
-            }
         }
     }
 
@@ -1358,6 +1358,15 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
             "previewContinuationDiffId": continuation_preview_diff_id,
         }),
     )?;
+    if !superseded_task_runs.is_empty() {
+        event_emitter.record_internal(
+            "task_superseded",
+            serde_json::json!({
+                "taskRunIds": superseded_task_runs,
+                "reason": "new_goal_without_continuation"
+            }),
+        )?;
+    }
     event_emitter.freeze_transport_protocol()?;
     // AG-1.0-IMP-TASKRUN-01（SM-AG-04 / BR-SYS-STATE-008）：先校验显式 TaskRun 续片段；
     // 普通 AgentTurn 此时不创建 TaskRun。只有后续确定需要 TaskPlan，或工具真实产生任务级产物时，
@@ -5428,5 +5437,65 @@ mod tests {
         assert!(budget < assembled);
         assert!(assembled < gate);
         assert!(gate < streaming);
+    }
+
+    // covers: BR-AG-STATE-001, BR-SYS-STATE-008
+    #[test]
+    fn task_supersede_releases_db_lock_and_runs_after_draft_turn_saved() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws1', '/tmp/ws1', 1, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_sessions \
+             (session_id, workspace_id, title, mode, archived, open_index, is_active, created_at, updated_at) \
+             VALUES ('s1', 'ws1', '新对话', 'edit', 0, 0, 1, 0, 0)",
+            [],
+        )
+        .unwrap();
+        let old_run = ag::task::begin_turn(&conn, "ws1", "s1", Some("旧目标")).unwrap();
+        conn.execute(
+            "INSERT INTO agent_turns (turn_id, workspace_id, session_id, rel_path, status, payload_ref, created_at, updated_at, task_run_id) \
+             VALUES ('turn-old', 'ws1', 's1', 'a.md', 'completed', 'p-old', 1, 1, ?1)",
+            [&old_run],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_turns (turn_id, workspace_id, session_id, rel_path, status, payload_ref, created_at, updated_at, task_run_id) \
+             VALUES ('turn-new', 'ws1', 's1', 'a.md', 'draft', 'p-new', 2, 2, NULL)",
+            [],
+        )
+        .unwrap();
+
+        let state = AppState {
+            db: std::sync::Arc::new(std::sync::Mutex::new(conn)),
+            registry: crate::build_registry(),
+            assist_terminals: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            active_agent_turns: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        };
+        let superseded = {
+            let db = state.db.lock().unwrap();
+            assert!(ag::task::latest_pending_decision_for_session(&db, "ws1", "s1")
+                .unwrap()
+                .is_none());
+            ag::task::interrupt_non_terminal_for_session(&db, "ws1", "s1").unwrap()
+        };
+        assert_eq!(superseded, vec![old_run]);
+        TurnEventEmitter::without_channel(&state, "turn-new")
+            .record_internal(
+                "task_superseded",
+                serde_json::json!({"taskRunIds": superseded, "reason": "new_goal_without_continuation"}),
+            )
+            .unwrap();
+
+        let source = include_str!("turn_runtime.rs");
+        let start_fn = source.find("pub(crate) async fn ag_start_turn").unwrap();
+        let start_body = &source[start_fn..];
+        let turn_started = start_body.find("\"turn_started\"").unwrap();
+        let task_superseded = start_body.find("\"task_superseded\"").unwrap();
+        assert!(turn_started < task_superseded);
     }
 }

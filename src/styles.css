@@ -5,6 +5,31 @@
  * 此文件是前端唯一颜色/尺寸来源——组件内不得硬编码原始色值与像素（DesignToken 约束）。
  */
 
+/* 本地打包 IBM Plex（SIL OFL 1.1，见 public/fonts/LICENSE-IBM-Plex.txt）：
+ * 不依赖系统安装或外部 CDN，保证 VI 字体身份在离线/Tauri 环境一致。
+ * Sans 为可变字重 400–700；Mono 为 400/500 静态字重。 */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-sans-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-500.woff2") format("woff2");
+}
+
 :root {
   /* —— 纸面 / 表面（Binder Core VI · D 调色板） —— */
   --bg-page:     #F4F1EA;
@@ -84,6 +109,7 @@ body { margin: 0; }
 .label {
   font-family: var(--font-mono);
   font-size: 10px;
+  font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-4);
@@ -156,6 +182,15 @@ button:disabled { opacity: 0.5; cursor: default; }
   text-overflow: ellipsis;
 }
 .recent-item:hover { background: var(--bg-elevated); color: var(--ink); }
+.recent-row { display: flex; align-items: stretch; gap: 4px; }
+.recent-row .recent-item { width: auto; flex: 1; min-width: 0; }
+.recent-remove {
+  flex: 0 0 auto; width: 30px; padding: 0;
+  border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  background: var(--bg-card); color: var(--ink-5);
+  font-size: 14px; line-height: 1; cursor: pointer;
+}
+.recent-remove:hover { color: var(--rust); border-color: var(--rust-tint); background: var(--rust-bg); }
 
 /* ——————————————————————————————————————————————
  * 主工作台（A-SYS-C-T-02 §4 全局布局）
@@ -246,11 +281,76 @@ button:disabled { opacity: 0.5; cursor: default; }
 .wsmenu-item:hover { background: var(--bg-overlay); }
 .wsmenu-item.muted { color: var(--ink-4); cursor: default; }
 .wsmenu-item.muted:hover { background: transparent; }
+.wsmenu-recent-row { display: flex; align-items: stretch; gap: 2px; }
+.wsmenu-recent-open { flex: 1; width: auto; min-width: 0; }
+.wsmenu-remove {
+  flex: 0 0 auto; width: 24px; padding: 0;
+  border: 0; border-radius: var(--r-1);
+  background: transparent; color: var(--ink-5);
+  font-size: 13px; line-height: 1; cursor: pointer; opacity: .7;
+}
+.wsmenu-recent-row:hover .wsmenu-remove,
+.wsmenu-remove:focus-visible { opacity: 1; color: var(--ink-3); }
+.wsmenu-remove:hover { color: var(--rust); background: var(--rust-bg); }
 .wsmenu-close { color: var(--rust); }
 .wsmenu-divider { height: 0.5px; background: var(--rule); margin: var(--sp-1) 0; }
 .wsmenu-confirm { padding: var(--sp-2); font-size: 13px; color: var(--ink-2); }
 .wsmenu-confirm-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
 .wsmenu-confirm-actions button { padding: var(--sp-1) var(--sp-3); font-size: 12px; }
+
+/* 工作区移除 UI（当前为占位；B 软隐藏 / C 删除本地数据）。 */
+.wsremove-overlay {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(14, 12, 10, 0.32);
+}
+.wsremove-dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px); overflow: auto;
+  padding: var(--sp-4);
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-3);
+  box-shadow: 0 12px 40px rgba(14, 12, 10, 0.20);
+}
+.wsremove-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+.wsremove-path {
+  margin: 4px 0 12px;
+  font-family: var(--font-mono); font-size: 11px; line-height: 1.5;
+  color: var(--ink-4); overflow-wrap: anywhere;
+}
+.wsremove-option {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 10px; margin-top: 8px;
+  border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  cursor: pointer;
+}
+.wsremove-option.selected { border-color: var(--rust); background: var(--rust-bg); }
+.wsremove-option input { margin-top: 2px; accent-color: var(--rust); flex: 0 0 auto; }
+.wsremove-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wsremove-option-title { font-size: 12px; font-weight: 600; color: var(--ink); }
+.wsremove-option-desc { font-size: 11px; line-height: 1.5; color: var(--ink-4); }
+.wsremove-option-danger .wsremove-option-title { color: var(--rust); }
+.wsremove-warning {
+  margin-top: 8px; padding: 8px;
+  border: 0.5px solid var(--rust); border-radius: var(--r-1);
+  background: var(--rust-bg); font-size: 11px; color: var(--ink-2);
+}
+.wsremove-warning p { margin: 0 0 6px; line-height: 1.5; }
+.wsremove-ack { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; color: var(--ink); cursor: pointer; }
+.wsremove-ack input { margin-top: 2px; accent-color: var(--rust); }
+.wsremove-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.wsremove-actions button { padding: 5px 12px; font-size: 12px; }
+.wsremove-danger {
+  background: var(--rust); border-color: var(--rust); color: #fff;
+}
+.wsremove-danger:disabled { opacity: .45; }
+.wsremove-placeholder {
+  padding: 10px; border: 0.5px dashed var(--rule-strong);
+  border-radius: var(--r-1); font-size: 11px; color: var(--ink-3);
+}
+.wsremove-placeholder strong { display: block; margin-bottom: 4px; font-size: 12px; color: var(--ink-2); }
+.wsremove-placeholder p { margin: 4px 0; line-height: 1.5; }
 
 .wsmenu-rail .wsmenu-pop {
   top: 0;
@@ -390,8 +490,24 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: var(--bg-elevated);
   border-right: 0.5px solid var(--rule-faint);
   overflow: auto;
-  padding: calc(var(--sp-3) + var(--titlebar-h)) var(--sp-3) var(--sp-3);
+  /* 与编辑器工具栏 .ed-rb-top 的起点/高度对齐：标题栏 34px 之下直接开始侧栏头。 */
+  padding: var(--topbar-h) var(--sp-3) var(--sp-3);
 }
+.side-empty {
+  display: flex; flex-direction: column; align-items: flex-start;
+  gap: 6px; max-width: 280px; padding: 28px 4px;
+}
+.side-empty-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px;
+  border: 0.5px solid var(--rule-strong); border-radius: var(--r-1);
+  background: var(--bg-card); color: var(--rust);
+}
+.side-empty h2 {
+  margin: 6px 0 0; font-size: 16px; font-weight: 600;
+  letter-spacing: -0.01em; color: var(--ink);
+}
+.side-empty p { margin: 0; font-size: 12px; line-height: 1.6; color: var(--ink-4); }
 
 .center {
   grid-area: center;
@@ -459,7 +575,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* 编辑器（PI-FE-05） */
 .editor-host { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
-.editor-empty { align-items: center; justify-content: center; }
+.editor-empty { align-items: stretch; justify-content: flex-start; }
+.editor-empty-main { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .ed-inline-confirm,
 .ed-inline-banner {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
@@ -504,20 +621,19 @@ button:disabled { opacity: 0.5; cursor: default; }
 .prv-media { max-width: 96%; max-height: 96%; background: #000; border-radius: var(--r-1); }
 .prv-audio { width: 80%; max-height: none; background: transparent; }
 .prv-image { object-fit: contain; background: var(--bg-card); }
+/* 只读徽标保留给读屏/提示语义，但预览工具栏不再显示可视文字；首个分隔线一并隐藏。 */
 .prv-readonly-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  color: #1F5235;
-  background: rgba(46, 111, 74, 0.12);
-  border: 0.5px solid rgba(46, 111, 74, 0.35);
-  border-radius: var(--r-1);
-  user-select: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
+.prv-toolbar .prv-readonly-badge + .ed-tb-sep { display: none; }
 /* 编辑器内置标签栏（.editor-tabs/.edtab*）已由 center TabStrip 取代并移除（PI-FE-26/28）；
    ed-spin 关键帧仍被保存指示等活跃元素复用，保留。 */
 @keyframes ed-spin { to { transform: rotate(360deg); } }
@@ -1830,7 +1946,11 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   border-bottom: 0.5px solid var(--rule-faint);
   background: var(--bg-sunken);
 }
-.agtabs-list { display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; flex: 1; min-width: 0; }
+.agtabs-list {
+  display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; flex: 1; min-width: 0;
+  scrollbar-width: none; /* 与 center TabStrip 一致：隐藏横向滚动条，保留触控板/滚轮滚动 */
+}
+.agtabs-list::-webkit-scrollbar { display: none; }
 .agtab {
   display: inline-flex; align-items: center; gap: 4px; height: calc(var(--topbar-h) - 0.5px); max-width: 148px; cursor: pointer;
   padding: 0 8px; font-family: var(--font-sans); font-size: 12px; color: var(--ink-3);
@@ -2856,22 +2976,41 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .diffbar-x { font-size: 14px; padding: 0 6px; }
 
 /* 文件树（PI-FE-04 / 刷新 PI-FE-15） */
-/* 固定顶部区：标题栏（新建/刷新）+ 搜索栏 + 内联输入行随侧栏滚动保持置顶（sticky 于 .side 滚动容器）。
-   负 margin 抵消 .side 的 padding 使初始布局贴顶；sticky 贴顶相对滚动内容区（padding 之下），
-   故 top 用负 padding 值补偿——固定区上边被包含块（.side）约束在容器顶边，不越界也不留缝隙。 */
+/* 固定顶部区：与编辑器 .ed-rb-top 对齐——.side padding-top=标题栏高，头部高 32px；
+   左/右负 margin 抵消 .side 水平 padding；sticky top 0 保持在标题栏下方。
+   搜索栏 / 内联输入 / notice 仍在此区内向下展开，不固定 32px 高度。 */
 .ftn-top {
   position: sticky;
-  top: calc(-1 * var(--sp-3));
+  top: 0;
   z-index: 3;
-  margin: calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)) 0;
-  padding: var(--sp-3) var(--sp-3) 0;
+  margin: 0 calc(-1 * var(--sp-3)) 0;
+  padding: 0 var(--sp-3);
   background: var(--bg-elevated);
   border-bottom: 0.5px solid var(--rule);
 }
 .filetree-hd {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 var(--sp-1) var(--sp-2);
+  height: 32px;
+  min-height: 0;
+  padding: 0 var(--sp-1);
 }
+/* 工作区 / 大纲视图页签：沿用 .label 的字体节奏；激活态用锈红下划线，
+   不引入第二套按钮语言，也不改变侧栏头部的既有高度。 */
+.side-tabs { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.side-tab {
+  position: relative; padding: 0 0 4px;
+  border: 0; background: transparent;
+  color: var(--ink-4);
+  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em;
+  line-height: 1.4; cursor: pointer;
+}
+.side-tab:hover { background: transparent; color: var(--ink-2); }
+.side-tab.active { color: var(--ink); }
+.side-tab.active::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: 2px; background: var(--rust);
+}
+.side-tab:focus-visible { outline: 1px solid var(--rust-tint); outline-offset: 2px; }
 .ftn-refresh {
   border: none; background: transparent; color: var(--ink-4);
   font-size: 13px; line-height: 1; padding: 2px 6px; border-radius: var(--r-1); cursor: pointer;
@@ -2937,6 +3076,18 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   margin: 0 var(--sp-2) var(--sp-2); padding: var(--sp-2);
   border: 0.5px solid var(--rust); border-radius: var(--r-1);
   background: var(--rust-bg); font-size: 11px; color: var(--ink);
+}
+/* 文件树删除/目录操作确认：浮动在触发菜单附近，而非固定回到侧栏顶部。 */
+.ftn-confirm.ftn-confirm-pop {
+  position: fixed;
+  z-index: 30;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  margin: 0;
+  background: var(--bg-card);
+  box-shadow: 0 6px 20px rgba(14, 12, 10, 0.16);
 }
 .ftn-confirm-msg { margin: 0 0 6px; line-height: 1.45; }
 .ftn-confirm-actions { display: flex; gap: 6px; justify-content: flex-end; }
@@ -3045,15 +3196,6 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   padding: 2px 3px;
 }
 .ftn-mode svg { display: block; }
-/* 原生 docx 编辑按钮（2026-08-04）：仅线条图标，无背景/边框（纯色铅笔，不做弱化处理），可点击。 */
-.ftn-mode-edit {
-  color: var(--ink-3);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.ftn-mode-edit:hover { color: var(--rust); }
-.ftn-mode-edit:focus-visible { outline: none; color: var(--rust); }
 .ftn-open .ftn-mode {
   color: var(--ink-3);
   background: var(--bg-card);
@@ -3973,6 +4115,9 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .ed-rb-status-save.pending_diff .ed-rb-status-dot { background: var(--rust); }
 .ed-rb-status-save.dirty { color: var(--gold); }
 .ed-rb-status-save.pending_diff { color: var(--rust); }
+.ed-rb-status-save.empty { color: var(--ink-4); }
+.ed-rb-status-save.empty .ed-rb-status-dot { background: var(--ink-5); }
+.ed-rb-status-save.empty:disabled { opacity: 1; }
 .ed-rb-status-sep { width: 0.5px; height: 11px; background: var(--rule); flex: 0 0 auto; }
 .ed-rb-status-item { white-space: nowrap; color: var(--ink-4); }
 .ed-rb-status-wait { color: var(--ink-3); }
@@ -4053,11 +4198,27 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .ed-rb-status-more[open] .ed-rb-status-pop { display: flex; }
 .ed-rb-status-pop b { color: var(--ink-2); font-weight: 500; }
 
-@media (max-width: 900px) {
-  .ed-rb-hint { display: none; }
-  .ed-rb-tab { padding: 0 10px; font-size: 12px; }
+/* 窄窗口紧凑工具栏/状态栏（P0/P1）：Tauri minWidth=1080；
+ * 1080 宽时 center 约 380px，必须保住 保存/导出/打印 与 字数/缩放。
+ * 顶栏三列是 1fr auto 1fr，快速区只有约 (center-20-16-tabs)/2，故同时压缩图标/标签 padding。
+ * 紧凑区覆盖到 1199px：1200 以下不再显示 hint、分页/光标/格式/就绪，也不再裁切快速动作。
+ * 900–1079 由 Tauri minWidth 禁止；1080–1199 全部走紧凑布局。 */
+@media (max-width: 1250px) {
   .ed-rb-quick .ed-rb-save-state { display: none; }
 }
+@media (max-width: 1199px) {
+  .ed-rb-hint { display: none; }
+  .ed-rb-top { padding: 0 6px; gap: 4px; }
+  .ed-rb-top .ed-rb-icon-btn { width: 24px; }
+  .ed-rb-top .ed-rb-menu > summary { width: 24px; }
+  .ed-rb-tab { padding: 0 7px; font-size: 12px; }
+  .ed-rb-status-page,
+  .ed-rb-status-cursor,
+  .ed-rb-status-format,
+  .ed-rb-status-message { display: none; }
+}
+/* ≤1079 低于 Tauri minWidth=1080，不再是受支持窗口；不再保留更宽的 900 规则，
+ * 以免在极端 dev 视口下反而把标签 padding 放大、挤掉快速动作。 */
 
 /* 插入图片/表格等主操作用大号菜单按钮，而非小图标 */
 .ed-rb-menu.big > summary {
@@ -4276,3 +4437,166 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   margin: 10px 0 0;
   color: var(--ink-4, #9ca3af);
 }
+
+.ed-html-host { overflow: hidden; }
+.ed-html-host button {
+  padding: 4px 9px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  color: var(--ink);
+}
+.ed-html-preview { border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; margin-block: 12px; }
+.ed-html-preview iframe { display: block; width: 100%; height: clamp(450px, 66vh, 690px); border: 0; }
+.ed-html-preview p { margin: 12px; }
+
+.ed-shape-node { position: relative; width: fit-content; line-height: 0; }
+.ed-shape-node svg { display: block; }
+.ed-shape-handles { z-index: 2; display: none; pointer-events: none; position: absolute; inset: 0; border: 1px solid Highlight; }
+.ProseMirror-selectednode > .ed-shape-handles { display: block; }
+.ed-shape-handles button { position: absolute; width: 9px; height: 9px; padding: 0; border: 1px solid Highlight; background: Canvas; pointer-events: auto; touch-action: none; transform: translate(-50%, -50%); }
+.ed-shape-handles [data-edge^="n"] { top: 0; }
+.ed-shape-handles [data-edge^="s"] { top: 100%; }
+.ed-shape-handles [data-edge$="w"] { left: 0; }
+.ed-shape-handles [data-edge$="e"] { left: 100%; }
+.ed-shape-handles [data-edge="w"], .ed-shape-handles [data-edge="e"] { top: 50%; cursor: ew-resize; }
+.ed-shape-handles [data-edge="n"], .ed-shape-handles [data-edge="s"] { left: 50%; cursor: ns-resize; }
+.ed-shape-handles [data-edge="rotate"] { top: -14px; left: 50%; border-radius: 50%; cursor: grab; }
+
+.ed-column-chart { margin: 1em 0; }
+.ed-column-plot { display: flex; gap: 12px; margin-bottom: 2em; padding: 0 12px; overflow-x: auto; height: 13em; }
+.ed-column-plot > button { appearance: none; background: transparent; color: inherit; font: inherit; border: 0; padding: 0; cursor: pointer; position: relative; flex: 1 0 3em; margin: .5em 0 2em; }
+.ed-column-plot i { position: absolute; left: 20%; width: 60%; background: #4679a8; }
+.ed-column-plot span { position: absolute; top: 100%; width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-column-chart summary { cursor: pointer; }
+.ed-column-chart form input { max-width: 35%; }
+
+/* 插入函数图像（ED-X-R-06 #11）：脱离 Ribbon 菜单后的独立浮层。
+ * 原实现无任何样式，菜单面板的 position:fixed/限宽会让表单溢出到正文与聊天区。 */
+.ed-fnplot-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-6);
+  background: rgba(14, 12, 10, 0.32);
+}
+.ed-fnplot-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: var(--sp-4);
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-3, 0 12px 40px rgba(14, 12, 10, 0.20));
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.ed-fnplot-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.ed-fnplot-dialog header strong { font-size: 14px; color: var(--ink); }
+.ed-fnplot-dialog header button {
+  width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: var(--r-1);
+  background: transparent; color: var(--ink-4);
+  font-size: 18px; line-height: 1; cursor: pointer;
+}
+.ed-fnplot-dialog header button:hover { color: var(--ink); background: var(--bg-overlay); }
+.ed-fnplot-dialog > label {
+  display: flex; flex-direction: column; gap: 4px;
+  font-size: 11px; color: var(--ink-3);
+}
+.ed-fnplot-dialog textarea,
+.ed-fnplot-dialog input {
+  width: 100%;
+  padding: 5px 7px;
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-1);
+  background: var(--bg-card);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  outline: none;
+}
+.ed-fnplot-dialog textarea:focus,
+.ed-fnplot-dialog input:focus { border-color: var(--rust-tint); }
+.ed-fnplot-ranges {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2) var(--sp-3);
+}
+.ed-fnplot-ranges label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--ink-3); }
+.ed-fnplot-preview {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 200px; padding: var(--sp-2);
+  border: 0.5px solid var(--rule); border-radius: var(--r-1);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.ed-fnplot-preview img { display: block; max-width: 100%; max-height: 260px; height: auto; }
+.ed-fnplot-error { margin: 0; color: var(--rust); font-size: 11px; line-height: 1.5; }
+.ed-fnplot-dialog footer { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+.ed-fnplot-dialog footer button { padding: 5px 14px; font-size: 12px; }
+.ed-fnplot-dialog footer button:last-child {
+  background: var(--rust); border-color: var(--rust); color: var(--bg-card);
+}
+.ed-fnplot-dialog footer button:last-child:disabled { opacity: .45; }
+
+/* 工作区级保存全部（REQ-ED-019 / ED-SAVE-ALL-01）：快捷键结果浮层，不阻塞编辑与焦点。 */
+.workspace-save-all {
+  position: fixed;
+  right: var(--sp-6);
+  bottom: var(--sp-6);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: min(420px, calc(100vw - 2 * var(--sp-6)));
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-2, 0 8px 24px rgba(14, 12, 10, 0.16));
+  font-size: 12px;
+}
+.workspace-save-all[data-phase="saving"] { border-color: var(--rule); color: var(--ink-3); }
+.workspace-save-all.failed { border-color: var(--rust-tint); }
+.workspace-save-all-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.workspace-save-all-head button {
+  padding: 0;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-4);
+  cursor: pointer;
+  line-height: 1;
+}
+.workspace-save-all-details { color: var(--ink-3); }
+.workspace-save-all-details summary { cursor: pointer; }
+.workspace-save-all-details ul {
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-4);
+  max-height: 180px;
+  overflow: auto;
+}
+.workspace-save-all-details li { display: flex; flex-direction: column; gap: 2px; margin-bottom: var(--sp-2); }
+.workspace-save-all-path { color: var(--ink-2); font-family: var(--font-mono); font-size: 11px; }

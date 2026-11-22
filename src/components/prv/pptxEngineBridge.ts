@@ -1,28 +1,27 @@
-import { PackageArchive, resolveTarget } from "../../../packages/genoffice/pptx-engine/src/zip";
-import { parseClrMap, parseTheme, type Theme } from "../../../packages/genoffice/pptx-engine/src/theme";
+import { PackageArchive, resolveTarget } from "./pptx-parser/zip";
+import { parseClrMap, parseTheme, type Theme } from "./pptx-parser/theme";
 import {
   parseSlide,
   parseDecorations,
   type ParseContext,
-} from "../../../packages/genoffice/pptx-engine/src/parse";
+} from "./pptx-parser/parse";
 import {
   parsePlaceholderMap,
   parseMasterTextStyles,
   parseDefaultTextStyle,
   type TextStyleLevels,
-} from "../../../packages/genoffice/pptx-engine/src/placeholder";
+} from "./pptx-parser/placeholder";
 import {
   listEmbeddedFonts,
   type EmbeddedFontFace,
-} from "../../../packages/genoffice/pptx-engine/src/embedded-fonts";
-import { getSlideNotes } from "../../../packages/genoffice/pptx-engine/src/notes";
-import { createBlankPptx } from "../../../packages/genoffice/pptx-engine/src/blank";
+} from "./pptx-parser/embedded-fonts";
+import { getSlideNotes } from "./pptx-parser/notes";
 import type {
   Slide,
   SlideDeck,
   SlideElement,
   SlideSize,
-} from "../../../packages/genoffice/pptx-engine/src/types";
+} from "./pptx-parser/types";
 import { mediaSrc } from "../../services/prvService";
 
 export type {
@@ -32,7 +31,6 @@ export type {
   SlideSize,
   EmbeddedFontFace,
 };
-export { createBlankPptx };
 
 export interface PptxPreviewDeck {
   deck: SlideDeck;
@@ -45,7 +43,7 @@ export interface PptxPreviewDeck {
 }
 
 /**
- * 是否为前端原生 PPTX 预览支持格式（.pptx 走前端 GenOffice pptx-engine 只读渲染）。
+ * 是否为前端原生 PPTX 预览支持格式（.pptx 走前端 prv/pptx-parser 只读渲染）。
  */
 export function isPptxFile(relPath: string): boolean {
   const ext = relPath.toLowerCase().split(".").pop() ?? "";
@@ -346,8 +344,12 @@ function uint8ToBase64(bytes: Uint8Array): string {
 }
 
 /**
- * PRV-VIEW · BR-PRV-DATA-001, BR-PRV-DATA-002
- * PPTX 只读解析桥：通过 PackageArchive 解析 .pptx 二进制，提取 SlideDeck、母版/版式装饰层、内嵌字体与媒体 Data URL。
+ * @GOV
+ * codes: BR-PRV-DATA-001-RB-PRV-PRV-VIEW-041, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-041
+ * type: RB
+ * chain: PRV-VIEW
+ * rules: BR-PRV-DATA-001, BR-PRV-DATA-002
+ * boundary: in=rawPptxArchiveBytes | out=readOnlyPptxPreviewDeck | delegate=parseSlide | does_not=mutate_source_pptx_file
  */
 export async function openPptxForPreview(bytes: Uint8Array): Promise<PptxPreviewDeck> {
   const archive = await PackageArchive.open(bytes);

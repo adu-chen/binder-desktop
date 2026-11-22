@@ -5,6 +5,7 @@ import { deStore, type DiffView } from "../../store/deStore";
 import type { DocumentImageSnapshot } from "../../services/edImageOps";
 import { DiffAllActionsBar } from "./DiffAllActionsBar";
 import { DiffCard } from "./DiffCard";
+import { DiffList } from "./DiffList";
 
 // Migrated intact from src/components/de/DiffAllActionsBar.test.tsx.
 {
@@ -563,6 +564,26 @@ describe("DiffCard 右键（CTX-MENU-01）", () => {
     expect(afterLine).not.toContain("data-docx-index");
     fireEvent.contextMenu(container.querySelector(".diffcard") as HTMLElement);
     expect(screen.queryByRole("menuitem", { name: "接受" })).toBeNull();
+  });
+
+  it("M8: DiffList 对多批次卡片展示聚合状态摘要并支持折叠与展开", () => {
+    const { container } = render(
+      <DiffList
+        diffs={[
+          { ...base, diffId: "d-b1", state: "pending", proposalBatch: { id: "batch-1", groupIndex: 1, groupCount: 1 } },
+          { ...base, diffId: "d-b2", state: "accepted", proposalBatch: { id: "batch-2", groupIndex: 1, groupCount: 1 } },
+        ]}
+      />,
+    );
+    expect(screen.getByText(/AI 修改建议 · 2（2 批 · 1 待裁决 · 1 已接受）/)).toBeTruthy();
+    expect(container.querySelectorAll(".diffcard")).toHaveLength(2);
+
+    const toggle = screen.getByRole("button", { name: "收起" });
+    fireEvent.click(toggle);
+    expect(container.querySelectorAll(".diffcard")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "展开 (2)" }));
+    expect(container.querySelectorAll(".diffcard")).toHaveLength(2);
   });
 });
 }

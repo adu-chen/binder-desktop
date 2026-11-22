@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { DOMSerializer } from "@tiptap/pm/model";
 import { describe, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -13,7 +14,7 @@ import { BlockIdExtension, reconcileBlockIds } from "./BlockIdExtension";
 import { findEnclosingObject } from "./ObjectSelection";
 import { toolbarActionsFor } from "../../../services/edObjectActions";
 import { deleteObject, duplicateObject, moveObject, updateObjectAttrs } from "../../../services/edObjectCommands";
-import { moveTableRow } from "../../../services/edTableCommands";
+import { moveTableRow, moveTableRowTo } from "../../../services/edTableCommands";
 import { Callout } from "./Callout";
 import { CoverPage } from "./CoverPage";
 import { TocBlock, extractTocEntries } from "./TocBlock";
@@ -146,6 +147,11 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
         '<h1 data-block-id="b_1" data-docx-index="1" data-docx-style-id="1" style="color: #0F4761; font-size: 20pt; line-height: 1.5; margin-top: 12pt; margin-bottom: 6pt">新文档</h1>' +
         '<p data-block-id="b_2" data-docx-index="2" data-page-break="before" style="text-indent: 2em; margin-left: 24pt; background-color: #FEFCE8; border-bottom: 1px solid #cbd5e1">正文段落</p>',
     });
+    const fixedSpacing = editor.schema.nodes.paragraph.create({ lineHeight: "12pt" });
+    const xmlDoc = editor.schema.nodes.doc.create(null, [fixedSpacing, editor.state.doc.child(1)]);
+    const serialized = DOMSerializer.fromSchema(editor.schema).serializeFragment(xmlDoc.content);
+    expect(serialized.querySelector("p")?.getAttribute("data-docx-line-rule")).toBe("exact");
+    expect(serialized.querySelector("h1")?.hasAttribute("data-docx-line-rule")).toBe(false);
     const h1Attrs = editor.state.doc.child(1).attrs;
     expect(h1Attrs.docxStyleId).toBe("1");
     expect(h1Attrs.styleColor).toBe("#0F4761");
@@ -1092,6 +1098,13 @@ describe("表格行移动（#6e）", () => {
     editor.commands.setTextSelection(secondRowStart + 3);
     const tr2 = editor.state.apply(tr).tr;
     expect(moveTableRow(tr2, -1)).toBe(false);
+    editor.commands.setTextSelection(4);
+    const dragged = editor.state.tr;
+    expect(moveTableRowTo(dragged, 2)).toBe(true);
+    expect(dragged.doc.firstChild?.textContent).toBe("BCA");
+    editor.commands.setContent('<table><tr><td rowspan="2"><p>X</p></td><td><p>A</p></td></tr><tr><td><p>B</p></td></tr><tr><td><p>C</p></td><td><p>D</p></td></tr></table>');
+    editor.commands.setTextSelection(4);
+    expect(moveTableRowTo(editor.state.tr, 2)).toBe(false);
     editor.destroy();
   });
 });

@@ -260,6 +260,8 @@ function blockToNode(block: DocProjectionBlock, options: ProjectionLoadOptions):
       return tableToNode(block);
     case "protectedText":
       return protectedTextToNode(block);
+    case "columnChart":
+      return { type: "columnChart", attrs: { ...blockAttrs(block), columns: block.columns } };
     case "shape":
       return shapeToNode(block);
     case "protected":

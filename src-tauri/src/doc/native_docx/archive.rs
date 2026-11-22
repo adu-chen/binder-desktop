@@ -89,6 +89,8 @@ pub(super) fn prepare_package(
     let add_numbering_xml = state.needs_numbering_part && !has_numbering_xml;
     let ensure_settings = updates.updated_settings_xml.is_some();
     let mut replacements = state.media_files;
+    let chart_names: Vec<_> = state.chart_updates.keys().cloned().collect();
+    replacements.extend(state.chart_updates);
     replacements.insert(
         "word/document.xml".into(),
         updates.new_document_xml.into_bytes(),
@@ -108,12 +110,20 @@ pub(super) fn prepare_package(
     }
     for (name, _, data) in &mut entries {
         if name == "[Content_Types].xml" {
-            *data = ensure_content_types_extensions(
+            let mut types = ensure_content_types_extensions(
                 &String::from_utf8_lossy(data),
                 add_numbering_xml,
                 ensure_settings,
-            )
-            .into_bytes();
+            );
+            for name in &chart_names {
+                let part = format!(r#"PartName="/{name}""#);
+                if !types.contains(&part) {
+                    if let Some(pos) = types.rfind("</Types>") {
+                        types.insert_str(pos, &format!(r#"<Override {part} ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>"#));
+                    }
+                }
+            }
+            *data = types.into_bytes();
         } else if let Some(replacement) = replacements.remove(name) {
             *data = replacement;
         }

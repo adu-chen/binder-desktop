@@ -18,6 +18,14 @@ pub enum ModelNextAction {
     Final,
 }
 
+fn default_side_effect_intent() -> SideEffectIntentV2 {
+    SideEffectIntentV2::None
+}
+
+fn default_ambiguity_level() -> AmbiguityLevelV1 {
+    AmbiguityLevelV1::None
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelIntentProjection {
@@ -25,9 +33,11 @@ pub struct ModelIntentProjection {
     pub intent_type: IntentTypeV2,
     #[serde(default)]
     pub target_candidates: Vec<IntentTargetCandidateV2>,
+    #[serde(default = "default_side_effect_intent")]
     pub side_effect_intent: SideEffectIntentV2,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit_granularity: Option<EditGranularityV1>,
+    #[serde(default = "default_ambiguity_level")]
     pub ambiguity: AmbiguityLevelV1,
     #[serde(default)]
     pub required_context: Vec<String>,
@@ -946,6 +956,22 @@ pub(super) fn parse_tool_batch_detailed_with_policy(
                 .at(&source, index));
             }
             if let Some(expected) = batch_control.as_ref() {
+                // 模型在正文里先写了 final/clarify 控制块、随后又发出合法 tool_call 时，
+                // 以真实工具调用的 nextAction=tool 控制为准，避免因正文残留控制块误伤工具执行。
+                if control_source.as_deref() == Some("text")
+                    && expected.next_action != ModelNextAction::Tool
+                {
+                    observations.push(serde_json::json!({
+                        "canonicalSource": source,
+                        "supersededSource": "text",
+                        "toolIndex": index,
+                        "controlFields": ["nextAction"]
+                    }));
+                    batch_control = Some(control);
+                    control_source = Some(source);
+                    parsed.push(params);
+                    continue;
+                }
                 let changed = changed_control_fields(expected, &control);
                 let conflicts: Vec<_> = changed
                     .iter()

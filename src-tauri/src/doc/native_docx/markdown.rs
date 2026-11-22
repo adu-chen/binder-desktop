@@ -511,6 +511,10 @@ pub fn docx_to_markdown(docx_bytes: &[u8]) -> Result<String, IpcError> {
                 }
                 out_blocks.push(toc_lines.join("\n"));
             }
+            NormalizedBlockContent::ColumnChart(rows) => {
+                ordered_idx = 0;
+                out_blocks.push(rows.iter().map(|r| format!("{}: {}", r.label, r.value)).collect::<Vec<_>>().join("\n"));
+            }
             NormalizedBlockContent::Shape(_) => {
                 ordered_idx = 0;
             }

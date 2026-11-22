@@ -118,3 +118,454 @@ pub(crate) fn route_export(
     prv::export(&abs_src, &src_ext, &format, &abs_dest)?;
     Ok(serde_json::json!({ "rel_path": dest_rel }))
 }
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use tauri::http::{Request, Response, StatusCode};
+
+pub(crate) const COMPONENT_SCHEME: &str = "binder-preview";
+const COMPONENT_ORIGIN: &str = if cfg!(windows) {
+    "http://binder-preview.localhost"
+} else {
+    "binder-preview://localhost"
+};
+pub(crate) fn is_component_preview_url(url: &tauri::Url) -> bool {
+    url.scheme() == COMPONENT_SCHEME || url.host_str() == Some("binder-preview.localhost")
+}
+
+const MAX_COMPONENT_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_COMPONENT_SESSIONS: usize = 128;
+
+#[derive(Default)]
+pub(crate) struct ComponentSessions(Mutex<HashMap<uuid::Uuid, ComponentSession>>);
+
+#[derive(Clone)]
+struct ComponentSession {
+    workspace_id: String,
+    root: PathBuf,
+    entry: PathBuf,
+    scripts: bool,
+    inline_hashes: Option<Vec<String>>,
+    preview_html: Option<Arc<[u8]>>,
+}
+
+impl ComponentSessions {
+    pub(crate) fn clear(&self) {
+        if let Ok(mut sessions) = self.0.lock() {
+            sessions.clear();
+        }
+    }
+}
+
+/// Decode URL path components individually so encoded separators never change the resource boundary.
+fn decode_component_segment(segment: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(segment.len());
+    let mut source = segment.bytes();
+    while let Some(byte) = source.next() {
+        let byte = if byte == b'%' {
+            let high = char::from(source.next()?).to_digit(16)?;
+            let low = char::from(source.next()?).to_digit(16)?;
+            ((high << 4) | low) as u8
+        } else {
+            byte
+        };
+        if byte.is_ascii_control() || matches!(byte, b'/' | b'\\' | b':') {
+            return None;
+        }
+        bytes.push(byte);
+    }
+    let segment = String::from_utf8(bytes).ok()?;
+    (!segment.is_empty()).then_some(segment)
+}
+
+fn component_error(message: &str) -> IpcError {
+    IpcError::new("PRV_COMPONENT_UNAVAILABLE", message, true, false)
+}
+
+/**
+ * @GOV
+ * codes: BR-PRV-DATA-003-IO-PRV-PRV-VIEW-015
+ * type: IO
+ * chain: PRV-VIEW
+ * rules: BR-PRV-DATA-003
+ * boundary: in=MarkdownDocumentPathAndComponentReference | out=ScopedComponentSessionOrIpcError
+ */
+pub(crate) fn route_open_component(
+    request: &CommandRequest,
+    state: &AppState,
+    sessions: &ComponentSessions,
+) -> Result<serde_json::Value, IpcError> {
+    let document = str_param(request, "documentPath", "WS_REL_PATH_REQUIRED")?;
+    let reference = str_param(request, "reference", "WS_REL_PATH_REQUIRED")?;
+    let (workspace, doc) = resolve_active(state, &document)?;
+    let workspace_root = Path::new(&workspace.root_path)
+        .canonicalize()
+        .map_err(|_| component_error("无法读取工作区"))?;
+    if !matches!(
+        doc.extension()
+            .and_then(|ext| ext.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("md" | "markdown")
+    ) || !doc
+        .canonicalize()
+        .is_ok_and(|path| path.starts_with(&workspace_root) && path.is_file())
+    {
+        return Err(component_error("组件必须插入工作区内的 Markdown 文件"));
+    }
+
+    let decoded = reference
+        .split('/')
+        .map(decode_component_segment)
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| component_error("组件引用无效"))?;
+    let document_dir = Path::new(&document)
+        .parent()
+        .unwrap_or_else(|| Path::new(""));
+    let rel_path = document_dir.join(decoded.join("/"));
+    let path = workspace::resolve_in_workspace(&workspace_root, &rel_path.to_string_lossy())?;
+    create_component_session(
+        sessions,
+        workspace.workspace_id,
+        &workspace_root,
+        &path,
+        request,
+        None,
+        None,
+    )
+}
+
+/**
+ * @GOV
+ * codes: BR-PRV-DATA-003-IO-PRV-PRV-VIEW-017, BR-PRV-DATA-004-IO-PRV-PRV-VIEW-017
+ * type: IO
+ * chain: PRV-VIEW
+ * rules: BR-PRV-DATA-003, BR-PRV-DATA-004
+ * boundary: in=WorkspaceHtmlPathAndPreviewSource | out=ScopedHtmlPreviewSessionOrIpcError
+ */
+pub(crate) fn route_open_html_preview(
+    request: &CommandRequest,
+    state: &AppState,
+    sessions: &ComponentSessions,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let (workspace, path) = resolve_active(state, &rel_path)?;
+    let workspace_root = Path::new(&workspace.root_path)
+        .canonicalize()
+        .map_err(|_| component_error("无法读取工作区"))?;
+    let source = match request.params.get("previewHtml") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(html)) if html.len() as u64 <= MAX_COMPONENT_FILE_BYTES => {
+            Some(Arc::from(html.as_bytes()))
+        }
+        _ => return Err(component_error("HTML 预览内容无效或超出大小限制")),
+    };
+    let hashes = html_script_hashes(&request.params)?;
+    create_component_session(
+        sessions,
+        workspace.workspace_id,
+        &workspace_root,
+        &path,
+        request,
+        Some(hashes),
+        source,
+    )
+}
+
+// Accept only SHA-256 base64 digests as CSP tokens from the editor's parsed script list.
+fn html_script_hashes(params: &serde_json::Value) -> Result<Vec<String>, IpcError> {
+    let hashes: Vec<String> = serde_json::from_value(params.get("inlineHashes").cloned().unwrap_or_default())
+        .map_err(|_| component_error("HTML 预览脚本清单无效，请重新打开当前版本的 Binder"))?;
+    if hashes.len() > 256 || hashes.iter().any(|hash| {
+        hash.len() != 44 || !hash.ends_with('=') || !hash.as_bytes()[..43].iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/'))
+    }) {
+        return Err(component_error("HTML 预览脚本清单无效或超限"));
+    }
+    Ok(hashes)
+}
+
+fn create_component_session(
+    sessions: &ComponentSessions,
+    workspace_id: String,
+    workspace_root: &Path,
+    path: &Path,
+    request: &CommandRequest,
+    inline_hashes: Option<Vec<String>>,
+    preview_html: Option<Arc<[u8]>>,
+) -> Result<serde_json::Value, IpcError> {
+    let root = path
+        .parent()
+        .and_then(|parent| parent.canonicalize().ok())
+        .filter(|parent| parent.starts_with(workspace_root))
+        .ok_or_else(|| component_error("组件目录不在工作区内"))?;
+    let entry = path
+        .canonicalize()
+        .ok()
+        .filter(|path| path.starts_with(&root) && path.is_file())
+        .ok_or_else(|| component_error("找不到组件 HTML 文件"))?;
+    let extension = entry
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default();
+    if !extension.eq_ignore_ascii_case("html") && !extension.eq_ignore_ascii_case("htm") {
+        return Err(component_error("组件入口必须是 HTML 文件"));
+    }
+
+    let id = uuid::Uuid::new_v4();
+    let file = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| component_error("组件文件名无效"))?;
+    let mut url =
+        tauri::Url::parse(COMPONENT_ORIGIN).map_err(|_| component_error("预览来源无效"))?;
+    url.path_segments_mut()
+        .map_err(|_| component_error("预览来源无效"))?
+        .push(&id.to_string())
+        .push(file);
+
+    let mut active = sessions
+        .0
+        .lock()
+        .map_err(|_| component_error("无法创建预览会话"))?;
+    if active.len() >= MAX_COMPONENT_SESSIONS {
+        return Err(component_error("打开的组件过多，请关闭其他文档后重试"));
+    }
+    let standalone = inline_hashes.is_some();
+    let requested = request.params.get(if standalone { "hasScript" } else { "scripts" })
+        .and_then(|flag| flag.as_bool()).unwrap_or(false);
+    let scripts = requested && (!standalone || cfg!(target_os = "macos"));
+    let script_status = if scripts { "enabled" } else if requested { "unsupported" } else { "static" };
+    active.insert(
+        id,
+        ComponentSession {
+            workspace_id,
+            root,
+            entry,
+            scripts,
+            inline_hashes,
+            preview_html,
+        },
+    );
+    let mut response = serde_json::json!({ "id": id.to_string(), "url": url.as_str() });
+    if standalone { response["scriptStatus"] = serde_json::json!(script_status); }
+    Ok(response)
+}
+
+pub(crate) fn route_close_component(
+    request: &CommandRequest,
+    sessions: &ComponentSessions,
+) -> Result<serde_json::Value, IpcError> {
+    let id = str_param(request, "id", "PRV_COMPONENT_ID_REQUIRED")?;
+    let id = uuid::Uuid::parse_str(&id).map_err(|_| component_error("预览会话编号无效"))?;
+    sessions
+        .0
+        .lock()
+        .map_err(|_| component_error("无法关闭预览会话"))?
+        .remove(&id);
+    Ok(serde_json::json!({ "closed": true }))
+}
+
+fn component_asset(
+    session: &ComponentSession,
+    segments: &[&str],
+) -> Option<(&'static str, Vec<u8>)> {
+    let mut path = session.root.clone();
+    for segment in segments {
+        let name = decode_component_segment(segment)?;
+        if matches!(name.as_str(), "." | "..") || name.starts_with('.') {
+            return None;
+        }
+        path.push(name);
+    }
+    let path = path.canonicalize().ok()?;
+    if !path.starts_with(&session.root) || !path.is_file() {
+        return None;
+    }
+    let mime = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "html" | "htm" if path == session.entry => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" if session.scripts => "text/javascript; charset=utf-8",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        _ => return None,
+    };
+    if path == session.entry {
+        if let Some(html) = &session.preview_html {
+            return Some((mime, html.to_vec()));
+        }
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_COMPONENT_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_COMPONENT_FILE_BYTES).then_some((mime, bytes))
+}
+
+/**
+ * @GOV
+ * codes: BR-PRV-DATA-003-IO-PRV-PRV-VIEW-016
+ * type: IO
+ * chain: PRV-VIEW
+ * rules: BR-PRV-DATA-003
+ * boundary: in=ComponentSessionAndResourceUrl | out=BoundedComponentAssetOrDeniedResponse
+ */
+pub(crate) fn serve_component(
+    context: tauri::UriSchemeContext<'_, tauri::Wry>,
+    request: Request<Vec<u8>>,
+) -> Response<Vec<u8>> {
+    let asset = || -> Option<_> {
+        if context.webview_label() != "main" || request.method() != tauri::http::Method::GET {
+            return None;
+        }
+        let mut parts = request.uri().path().strip_prefix('/')?.split('/');
+        let id = uuid::Uuid::parse_str(parts.next()?).ok()?;
+        let segments = parts.collect::<Vec<_>>();
+        let app = context.app_handle();
+        let session = app
+            .try_state::<ComponentSessions>()?
+            .0
+            .lock()
+            .ok()?
+            .get(&id)?
+            .clone();
+        let state = app.try_state::<AppState>()?;
+        let workspace = active_ws(&state).ok()?;
+        if workspace.workspace_id != session.workspace_id {
+            return None;
+        }
+        let (mime, bytes) = component_asset(&session, &segments)?;
+        Some((id, session.scripts, session.inline_hashes, mime, bytes))
+    };
+    let Some((id, scripts, inline_hashes, mime, bytes)) = asset() else {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .header("Content-Security-Policy", "default-src 'none'")
+            .body("组件资源不可用".as_bytes().to_vec())
+            .expect("valid component error response");
+    };
+    let origin = if cfg!(windows) {
+        COMPONENT_ORIGIN
+    } else {
+        "binder-preview:"
+    };
+    let origin = if inline_hashes.is_some() { format!("{COMPONENT_ORIGIN}/{id}/") } else { origin.to_owned() };
+    let script_sources = match (scripts, inline_hashes) {
+        (false, _) => "'none'".to_owned(),
+        (true, Some(hashes)) => std::iter::once(origin.clone())
+            .chain(hashes.iter().map(|hash| format!("'sha256-{hash}'"))).collect::<Vec<_>>().join(" "),
+        (true, None) => format!("{origin} 'unsafe-inline'"),
+    };
+    let csp = format!(
+        "default-src 'none'; script-src {script_sources}; style-src {origin} 'unsafe-inline'; img-src {origin} data:; font-src {origin}; form-action 'none'; base-uri 'none'; frame-src 'none'; connect-src 'none'; worker-src 'none'; object-src 'none'"
+    );
+    Response::builder()
+        .header("Content-Type", mime)
+        .header("Content-Security-Policy", csp)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Cache-Control", "no-store")
+        .header("Referrer-Policy", "no-referrer")
+        .body(bytes)
+        .expect("valid component response")
+}
+
+#[cfg(test)]
+mod embedded_component_tests {
+    use super::*;
+
+    // covers: BR-PRV-DATA-003
+    #[test]
+    fn component_asset_respects_directory_and_script_authorization() {
+        let dir = std::env::temp_dir().join(format!("binder-component-{}", uuid::Uuid::new_v4()));
+        let root = dir.join("component");
+        std::fs::create_dir_all(&root).unwrap();
+        for (path, value) in [
+            (root.join("index.html"), "<p>motion</p>"),
+            (root.join("motion.js"), "window.ready = true"),
+            (root.join("other.html"), "<p>other</p>"),
+            (root.join("样式.css"), "#ball { color: red; }"),
+            (dir.join("other.css"), "body {}"),
+        ] {
+            std::fs::write(path, value).unwrap();
+        }
+        let mut session = ComponentSession {
+            workspace_id: "test".to_string(),
+            root: root.canonicalize().unwrap(),
+            entry: root.join("index.html").canonicalize().unwrap(),
+            scripts: false,
+            inline_hashes: None,
+            preview_html: None,
+        };
+        assert_eq!(
+            component_asset(&session, &["index.html"]).unwrap().0,
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(
+            component_asset(&session, &["%E6%A0%B7%E5%BC%8F.css"])
+                .unwrap()
+                .0,
+            "text/css; charset=utf-8"
+        );
+        assert!(component_asset(&session, &["motion.js"]).is_none());
+        assert!(component_asset(&session, &["other.html"]).is_none());
+        assert!(component_asset(&session, &["%2e%2e", "other.css"]).is_none());
+        assert!(component_asset(&session, &["%2e%2e%2fother.css"]).is_none());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("other.css"), root.join("outside.css")).unwrap();
+            assert!(component_asset(&session, &["outside.css"]).is_none());
+        }
+        let original_html = std::fs::read(root.join("index.html")).unwrap();
+        session.preview_html = Some(Arc::from(&b"<canvas></canvas>"[..]));
+        assert_eq!(
+            component_asset(&session, &["index.html"]).unwrap().1,
+            b"<canvas></canvas>"
+        );
+        assert_eq!(
+            std::fs::read(root.join("index.html")).unwrap(),
+            original_html
+        );
+        assert!(component_asset(&session, &["other.html"]).is_none());
+        session.scripts = true;
+        assert_eq!(
+            component_asset(&session, &["motion.js"]).unwrap().0,
+            "text/javascript; charset=utf-8"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // covers: BR-PRV-DATA-003
+    #[test]
+    fn component_session_close_and_workspace_reset_release_grants() {
+        let sessions = ComponentSessions::default();
+        let session = ComponentSession {
+            workspace_id: "test".to_string(),
+            root: PathBuf::from("component"),
+            entry: PathBuf::from("component/index.html"),
+            scripts: false,
+            inline_hashes: None,
+            preview_html: None,
+        };
+        let id = uuid::Uuid::new_v4();
+        sessions.0.lock().unwrap().insert(id, session.clone());
+        let request = CommandRequest {
+            command: "prv.close_component".to_string(),
+            correlation_id: "test".to_string(),
+            params: serde_json::json!({ "id": id.to_string() }),
+        };
+        assert!(route_close_component(&request, &sessions).is_ok());
+        assert!(route_close_component(&request, &sessions).is_ok());
+        assert!(!sessions.0.lock().unwrap().contains_key(&id));
+        sessions.0.lock().unwrap().insert(id, session);
+        sessions.clear();
+        assert!(sessions.0.lock().unwrap().is_empty());
+    }
+}

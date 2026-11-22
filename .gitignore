@@ -11,3 +11,8 @@ src-tauri/target
 *.log
 # claude local machine settings (permission allowlist; per-machine, not source)
 .claude/settings.local.json
+# external reference repos & local verification worktrees
+deepseek-harness/
+genoffice/
+docx-native-verify/
+.agent-v2-copy/

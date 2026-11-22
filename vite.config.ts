@@ -8,9 +8,9 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
-    watch: { ignored: ["**/src-tauri/**"] },
+    watch: { ignored: ["**/src-tauri/**", "**/.agent-v2-copy/**", "**/deepseek-harness/**", "**/genoffice/**"] },
   },
   test: {
-    exclude: ["**/node_modules/**", "**/dist/**", "**/packages/genoffice/**", "**/.claude/**"],
+    exclude: ["**/node_modules/**", "**/dist/**", "**/.claude/**", "**/.agent-v2-copy/**", "**/deepseek-harness/**", "**/genoffice/**"],
   },
 });

@@ -1,5 +1,5 @@
 import { measurePageObjects, type PageObjectHeights } from "./pageObjects";
-import type { BlockBox } from "../../packages/genoffice/docs-renderer/pagination-types";
+import type { BlockBox } from "./pagination-types";
 import { planDocumentPages, planMeasuredPages, sectionGeometries, sectionColumnGeometry, resolvePageFrames, type PageFrame } from "./engine";
 import type { DocumentLayoutMetadata } from "./semantics";
 export type PageBreakKind = "block" | "paragraph-line" | "table-row";

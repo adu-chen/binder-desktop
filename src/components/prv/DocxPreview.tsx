@@ -1,7 +1,7 @@
 import { resolveTocHeading } from "../../documentLayout/tocNavigation";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { docxLineHeight } from "../../documentLayout/fonts";
-import { bumpLineSampleFontEpoch } from "../../../packages/genoffice/docs-renderer/pagination-lines";
+import { bumpLineSampleFontEpoch } from "../../documentLayout/pagination-lines";
 import { Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { awaitLayoutResources } from "../../documentLayout/resources";
@@ -35,10 +35,10 @@ import type {
   TextboxDisplay,
   ChartDisplay,
   DiagramDisplay,
-} from "../../../packages/genoffice/docx-engine/src/types";
+} from "./docx-parser/types";
 import {
   sectionPageBox,
-} from "../../../packages/genoffice/docs-renderer/pagination-sections";
+} from "../../documentLayout/pagination-sections";
 import { type PageFrame } from "../../documentLayout/engine";
 
 /**

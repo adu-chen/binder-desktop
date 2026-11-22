@@ -29,7 +29,7 @@ async function buildBlankDocx(): Promise<Uint8Array> {
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
 /** @vitest-environment jsdom */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Schema } from "@tiptap/pm/model";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -42,6 +42,8 @@ import {
   DOC_REF_MIME,
   SELECTION_REF_MIME,
   bindActiveEditorDocument,
+  clearActiveEditorBinding,
+  registerActiveSaveHandler,
   blockTextLength,
   charOffsetInBlock,
   getActiveEditorBinding,
@@ -60,6 +62,7 @@ import { REFERENCE_MIME } from "./referencePayload";
 import {
   openDocument,
   restoreSessionSnapshots,
+  saveAllOpenDocuments,
   saveDocxDocument,
   saveDocument,
   saveMarkdownDocument,
@@ -68,6 +71,10 @@ import { getDocProjection } from "./docService";
 import { edStore } from "../store/edStore";
 import { deStore } from "../store/deStore";
 import { wsStore } from "../store/wsStore";
+import { tabsStore } from "../store/tabsStore";
+import { closeStore } from "../store/closeStore";
+import { workspaceShell } from "../store/workspaceShell";
+import { serializeMarkdownFromHtml } from "../components/ed/markdown/markdownCodec";
 
 // Migrated intact from src/services/edLocate.test.ts
 {
@@ -971,6 +978,223 @@ describe("versioned page metadata recovery and saved provenance",()=>{
     });
     const [restored] = await restoreSessionSnapshots();
     expect(restored).toMatchObject({ content: editedHtml, baseline: "102", dirty: false, sessionVersion: 1 });
+  });
+});
+
+describe("edService 工作区保存全部（REQ-ED-019）", () => {
+  beforeEach(() => {
+    tabsStore.reset();
+    closeStore.reset();
+    workspaceShell._projectActive({ workspaceId: "w1", rootPath: "/workspace" });
+    edStore.reset();
+    tabsStore.reset();
+  });
+
+  afterEach(() => {
+    registerActiveSaveHandler(null);
+    clearActiveEditorBinding();
+    tabsStore.reset();
+    closeStore.reset();
+    workspaceShell._projectActive(null);
+  });
+
+  function openDirty(path: string, content: string, baseline: number | string, editFormat: "text" | "markdown" | "html" = "text", contentFormat: "text" | "html" = "text") {
+    edStore.loadDoc(path, content, baseline, null, editFormat, contentFormat);
+    tabsStore.openDoc(path);
+    edStore.updateContent(path, content);
+    edStore.markDirty();
+  }
+
+  function activateTab(path: string) {
+    const tab = tabsStore.getSnapshot().tabs.find((candidate) => candidate.kind === "doc" && candidate.path === path);
+    if (!tab) throw new Error(`missing tab ${path}`);
+    tabsStore.activate(tab.id);
+  }
+
+  function openCleanActive(path = "a.md") {
+    edStore.loadDoc(path, "clean", 999);
+    tabsStore.openDoc(path);
+    edStore.setTabState(path, "saved");
+  }
+
+  function commandParams(command: string) {
+    return invokeMock.mock.calls
+      .filter(([, args]) => (args as { request: { command: string } }).request.command === command)
+      .map(([, args]) => (args as { request: { params: Record<string, unknown> } }).request.params);
+  }
+
+  it("后台打开的非活动文本文档按 path 保存，不切换活动标签", async () => {
+    openDirty("a.md", "A clean", 10);
+    edStore.setTabState("a.md", "saved");
+    openDirty("b.txt", "B dirty", 20);
+    activateTab("a.md");
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string } }).request;
+      if (request.command === "ws.save_doc") return Promise.resolve(ok({ baseline: 21 }));
+      if (request.command === "ed.persist_session_snapshot") return Promise.resolve(ok({}));
+      return Promise.resolve(ok({}));
+    });
+
+    const result = await saveAllOpenDocuments();
+
+    expect(result).toMatchObject({ saved: ["b.txt"], failed: [] });
+    expect(commandParams("ws.save_doc")).toEqual([
+      { relPath: "b.txt", content: "B dirty", baseline: 20, override: false },
+    ]);
+    expect(edStore.getSnapshot().activePath).toBe("a.md");
+    expect(tabsStore.getSnapshot().tabs.find((tab) => tab.id === tabsStore.getSnapshot().activeTabId)?.path).toBe("a.md");
+  });
+
+  it("活动文档优先走既有编辑器保存处理器，而不是后台路径", async () => {
+    openDirty("a.md", "A dirty", 10);
+    bindActiveEditorDocument({
+      relPath: "a.md",
+      loadSeq: edStore.getSnapshot().loadSeq,
+      editFormat: "text",
+      contentFormat: "text",
+    });
+    const activeSave = vi.fn(async () => ({ ok: true, message: undefined, conflict: undefined }));
+    registerActiveSaveHandler(activeSave);
+    invokeMock.mockImplementation(() => Promise.resolve(ok({})));
+
+    const result = await saveAllOpenDocuments();
+
+    expect(activeSave).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ saved: ["a.md"], failed: [] });
+    expect(commandParams("ws.save_doc")).toEqual([]);
+  });
+
+  it("活动标签为预览时，脏文档仍按后台路径保存", async () => {
+    openDirty("b.txt", "B dirty", 20);
+    tabsStore.openPreview("preview.html");
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string } }).request;
+      if (request.command === "ws.save_doc") return Promise.resolve(ok({ baseline: 21 }));
+      if (request.command === "ed.persist_session_snapshot") return Promise.resolve(ok({}));
+      return Promise.resolve(ok({}));
+    });
+
+    const result = await saveAllOpenDocuments();
+
+    expect(result.saved).toEqual(["b.txt"]);
+    expect(tabsStore.getSnapshot().tabs.find((tab) => tab.id === tabsStore.getSnapshot().activeTabId)?.kind).toBe("preview");
+  });
+
+  it("后台 Markdown 富文本经同一 Codec 序列化，保留 front matter", async () => {
+    openDirty("notes.md", "<h1>标题</h1><p>正文</p>", 30, "markdown", "html");
+    edStore.setMarkdownSource("notes.md", "---\ntitle: 示例\n---\n\n# 旧标题");
+    openCleanActive();
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string } }).request;
+      if (request.command === "ws.save_doc") return Promise.resolve(ok({ baseline: 31 }));
+      if (request.command === "ed.persist_session_snapshot") return Promise.resolve(ok({}));
+      return Promise.resolve(ok({}));
+    });
+
+    const result = await saveAllOpenDocuments();
+
+    expect(result.saved).toEqual(["notes.md"]);
+    const [saved] = commandParams("ws.save_doc");
+    expect(saved.relPath).toBe("notes.md");
+    expect(saved.content).toMatch(/^---\ntitle: 示例\n---\n\n/);
+    expect(saved.content).toContain("# 标题");
+  });
+
+  it("后台 BDocx 直接按会话 HTML 调用 doc.save_from_edit", async () => {
+    const html = '<p data-block-id="b1" data-docx-index="0">正文</p>';
+    openDirty("draft.draft.docx", html, 40, "html", "html");
+    openCleanActive();
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string } }).request;
+      if (request.command === "doc.save_from_edit") return Promise.resolve(ok({ baseline: 41 }));
+      if (request.command === "ed.persist_session_snapshot") return Promise.resolve(ok({}));
+      return Promise.resolve(ok({}));
+    });
+
+    const result = await saveAllOpenDocuments();
+
+    expect(result.saved).toEqual(["draft.draft.docx"]);
+    expect(commandParams("doc.save_from_edit")).toHaveLength(1);
+    expect(commandParams("doc.save_from_edit")[0]).toMatchObject({
+      relPath: "draft.draft.docx",
+      baseline: 40,
+    });
+    expect(edStore.getSnapshot().sessions["draft.draft.docx"].baseline).toBe(41);
+  });
+
+  it("后台 BDocx 修订回灌写入会话内容，不依赖活动编辑器", async () => {
+    const html = '<p data-block-id="b1" data-docx-index="0">旧文</p>';
+    openDirty("rev.draft.docx", html, 50, "html", "html");
+    openCleanActive();
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string } }).request;
+      if (request.command === "doc.save_from_edit") {
+        return Promise.resolve(ok({
+          baseline: 51,
+          revision_blocks: { b1: '<p data-block-id="b1" data-docx-index="0">新文</p>' },
+        }));
+      }
+      if (request.command === "ed.persist_session_snapshot") return Promise.resolve(ok({}));
+      return Promise.resolve(ok({}));
+    });
+
+    const result = await saveAllOpenDocuments();
+
+    expect(result.saved).toEqual(["rev.draft.docx"]);
+    expect(edStore.getSnapshot().sessions["rev.draft.docx"].content).toContain("新文");
+    expect(edStore.getSnapshot().sessions["rev.draft.docx"].baseline).toBe(51);
+  });
+
+  it("单篇失败不阻塞其余文档，冲突保持 dirty 且不自动覆盖", async () => {
+    openDirty("b.txt", "B dirty", 20);
+    openDirty("c.txt", "C dirty", 30);
+    openCleanActive();
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string; params: { relPath: string } } }).request;
+      if (request.command === "ws.save_doc") {
+        return Promise.resolve(request.params.relPath === "b.txt" ? fail("WS_SAVE_CONFLICT") : ok({ baseline: 31 }));
+      }
+      if (request.command === "ed.persist_session_snapshot") return Promise.resolve(ok({}));
+      return Promise.resolve(ok({}));
+    });
+
+    const result = await saveAllOpenDocuments();
+
+    expect(result.saved).toEqual(["c.txt"]);
+    expect(result.failed).toEqual([
+      { relPath: "b.txt", message: "失败", conflict: true },
+    ]);
+    expect(edStore.getSnapshot().sessions["b.txt"].tabState).toBe("dirty");
+    expect(commandParams("ws.save_doc").map((params) => params.relPath)).toEqual(["b.txt", "c.txt"]);
+  });
+
+  it("应用关闭中不启动保存全部", async () => {
+    openDirty("b.txt", "B dirty", 20);
+    closeStore.setChecking();
+    const result = await saveAllOpenDocuments();
+    expect(result.saved).toEqual([]);
+    expect(result.skipped).toEqual([{ relPath: "", reason: "应用正在关闭" }]);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("没有脏文档时不发保存请求", async () => {
+    const result = await saveAllOpenDocuments();
+    expect(result).toEqual({ saved: [], failed: [], skipped: [] });
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("serializeMarkdownFromHtml（ED 后台 Markdown 序列化）", () => {
+  it("以 HTML LogicalState 重建 Markdown 并保留 front matter", () => {
+    const result = serializeMarkdownFromHtml(
+      "<h1>标题</h1><p><strong>正文</strong></p>",
+      "---\ntitle: 示例\n---\n\n# 旧标题",
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.markdown).toMatch(/^---\ntitle: 示例\n---\n\n/);
+    expect(result.markdown).toContain("# 标题");
+    expect(result.markdown).toContain("**正文**");
   });
 });
 

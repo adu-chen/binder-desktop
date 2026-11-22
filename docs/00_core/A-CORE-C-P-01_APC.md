@@ -84,7 +84,7 @@ ADUS 仅由 `npm run governance:generate` 生成，禁止人工编辑自动生�
 | AG   | 代理（Agent）：代理编辑面板（编辑/构建双模式）回合基建、工具调用回合、辅助续写与局部修改 |
 | CBT  | 构建（Build，旧称 Chat Build 弃用）：项目蓝图与多文件文档项目构建、构建中断、构建移交/回落 |
 | DOC  | 纯 Rust 原生 OOXML 转换引擎（编辑链解析与回写、md/txt↔docx 导出、引用提取） |
-| PRV  | 预览与输出：原生 `.docx`/PPTX（`packages/genoffice`）、Excel/PDF/音视频只读预览（零 LibreOffice）+ 打印/纯 Rust 导出 |
+| PRV  | 预览与输出：原生 `.docx`/PPTX（`src/components/prv/{docx-parser,pptx-parser}` + `src/documentLayout`）、Excel/PDF/音视频只读预览（零 LibreOffice）+ 打印/纯 Rust 导出 |
 | REF  | 引用（@mention）解析与注入 |
 | AST  | 记忆协同（本地） |
 | KB   | 知识库（本地） |
@@ -270,3 +270,4 @@ APC 被新版取代时旧版改为 X。治理成熟度只能由人类推进。
 | 2026-07-04 | v1.2 | 术语沿革澄清回写（人类三轮陈述+裁决，module_code 均不变）：§4.1 AG=「代理（Agent）」（代理编辑面板双模式）、DE=「Diff Edit」（无中文名，旧称「对话编辑」退役为 TERM-AG-008 禁用别名）、CBT=「构建（Build）」（弃 Chat Build）；§1/§6/§10 措辞同步（chat-agent→代理编辑/代理回合，Chat↔Build 接管→构建移交/回落） |
 | 2026-11-09 | v1.7 | `DOCX-NATIVE-ALIGNMENT-01` 人类授权同步：§4.1 `DOC` 职责由「DOCX/Pandoc 转换」更新为「纯 Rust 原生 OOXML 转换引擎（编辑链解析与回写、md/txt↔docx 导出、引用提取）」，彻底退出 Pandoc / FontPlan / LibreOffice 路线。 |
 | 2026-11-10 | v1.8 | `DOCX-NATIVE-ALIGNMENT-01` 人类 Turn 10 A2 授权同步：§1 明确产品定位为私有闭源商业软件（暂搁置开源策略与开源版本）；§4.1 `PRV` 职责细化为原生 `.docx`/PPTX（`packages/genoffice`）、Excel/PDF/音视频只读预览（零 LibreOffice）与纯 Rust 导出。 |
+| 2026-11-17 | v1.9 | `GENOFFICE-REFACTOR-GOVERNANCE-01` 人类裁决 1–3 授权同步：移除独立顶层 `packages/genoffice/`，将分页核心内化至 `src/documentLayout/`、只读解析子集内化至 `src/components/prv/{docx-parser,pptx-parser}`，同步更新 §4.1 `PRV` 描述。 |

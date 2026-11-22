@@ -98,6 +98,69 @@ pub fn validate_selection(payload: &ReferencePayload, block_text: Option<&str>) 
     }
 }
 
+/// 跨多块选区校验（P1）：依次校验首块 `[start..]`、中间完整块与末块 `[..endOffset]`，
+/// 并在注入文本中保留每个块的 `[blockId]` 标识，供编辑工具精确批量定位。
+pub fn validate_multi_block_selection(
+    payload: &ReferencePayload,
+    blocks: &[(&str, &str)],
+) -> SelectionCheck {
+    let ReferencePayload::Selection {
+        start,
+        end_offset,
+        block_ids,
+        text,
+        ..
+    } = payload
+    else {
+        return SelectionCheck::Stale {
+            reason: "非选区载荷",
+        };
+    };
+    let Some(ids) = block_ids.as_ref().filter(|ids| ids.len() > 1) else {
+        return validate_selection(payload, blocks.first().map(|(_, t)| *t));
+    };
+    if blocks.len() != ids.len() {
+        return SelectionCheck::Stale {
+            reason: "跨块选区部分块读取不可得",
+        };
+    }
+    let mut raw_parts = Vec::with_capacity(blocks.len());
+    let mut labeled_parts = Vec::with_capacity(blocks.len());
+    for (idx, (block_id, block_text)) in blocks.iter().enumerate() {
+        let utf16: Vec<u16> = block_text.encode_utf16().collect();
+        let slice = if idx == 0 {
+            let s0 = start.unwrap_or(0);
+            if s0 > utf16.len() {
+                return SelectionCheck::Stale {
+                    reason: "跨块选区首块区间越界",
+                };
+            }
+            String::from_utf16_lossy(&utf16[s0..])
+        } else if idx + 1 == blocks.len() {
+            let e_last = end_offset.unwrap_or(utf16.len());
+            if e_last > utf16.len() {
+                return SelectionCheck::Stale {
+                    reason: "跨块选区末块区间越界",
+                };
+            }
+            String::from_utf16_lossy(&utf16[..e_last])
+        } else {
+            (*block_text).to_string()
+        };
+        labeled_parts.push(format!("[{block_id}] {slice}"));
+        raw_parts.push(slice);
+    }
+    let joined = raw_parts.join("\n");
+    let changed = joined.trim() != *text;
+    let current = format!(
+        "跨块选区范围（共 {} 块：{}）：\n{}",
+        ids.len(),
+        ids.join(", "),
+        labeled_parts.join("\n")
+    );
+    SelectionCheck::Located { current, changed }
+}
+
 /**
  * @GOV
  * codes:    BR-REF-DATA-003-DATA-REF-REF-INJECT-002, BR-REF-VERIFY-001-DATA-REF-REF-INJECT-002, BR-SYS-DATA-007-DATA-REF-REF-INJECT-002
@@ -272,6 +335,8 @@ mod tests {
             block_id: "block-1".to_string(),
             start,
             end,
+            block_ids: None,
+            end_offset: None,
             text: text.to_string(),
             label: None,
         }
@@ -561,5 +626,29 @@ mod tests {
             1000,
         );
         assert!(!stale.contains("[引用锚已失效"));
+    }
+
+    #[test]
+    fn multi_block_selection_validates_all_blocks_and_labels_ids() {
+        let payload = ReferencePayload::Selection {
+            rel_path: "notes/a.md".to_string(),
+            block_id: "b1".to_string(),
+            start: Some(0),
+            end: Some(3),
+            block_ids: Some(vec!["b1".to_string(), "b2".to_string()]),
+            end_offset: Some(2),
+            text: "第一段\n第二".to_string(),
+            label: None,
+        };
+        let check = validate_multi_block_selection(&payload, &[("b1", "第一段"), ("b2", "第二段")]);
+        match check {
+            SelectionCheck::Located { current, changed } => {
+                assert!(!changed);
+                assert!(current.contains("b1, b2"));
+                assert!(current.contains("[b1] 第一段"));
+                assert!(current.contains("[b2] 第二"));
+            }
+            SelectionCheck::Stale { reason } => panic!("expected Located, got Stale: {reason}"),
+        }
     }
 }

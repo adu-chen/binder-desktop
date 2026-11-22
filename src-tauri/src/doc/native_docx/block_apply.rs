@@ -35,6 +35,7 @@ pub(crate) fn apply_block_changes(
     let (body_prefix, elements, sect_pr_xml, body_suffix) =
         split_document_body(&loaded.base_document_xml)?;
     let mut state = PackageBuilderState::new(&ctx, loaded.existing_media.clone());
+    state.reserve_drawing_ids(&loaded.base_document_xml)?;
     // 目录重生成需要分节 tab stop（与打开链同一取值）。
     let toc_tab_stop = page_setup
         .layout
@@ -88,6 +89,12 @@ pub(crate) fn apply_block_changes(
         }
     }
     for (index, element) in elements.iter().enumerate() {
+        if (deletes.contains(&index) || updates.contains_key(&index))
+            && element.raw_xml.contains("<c:chart")
+            && super::chart::read(&element.raw_xml, &ctx).is_none()
+        {
+            return Err(convert_fail("来源图表受保护"));
+        }
         if !deletes.contains(&index) {
             match updates.get(&index) {
                 Some(block) => {
@@ -141,6 +148,14 @@ fn render_block(
     media_dir: Option<&Path>,
     toc_tab_stop: u32,
 ) -> Result<String, IpcError> {
+    if block["kind"] == "columnChart" {
+        let rows: super::chart::Columns = serde_json::from_value(block["columns"].clone()).map_err(|e| convert_fail(format!("柱状图数据无效: {e}")))?;
+        return super::chart::write(&rows, original_xml, state);
+    }
+    if block.get("kind").and_then(Value::as_str) == Some("shape") {
+        let geometry = serde_json::from_value(block["shape"].clone()).map_err(|e| convert_fail(format!("形状属性无效: {e}")))?;
+        return super::shape_write::write_shape(&geometry, original_xml, state);
+    }
     if block.get("kind").and_then(Value::as_str) == Some("toc") {
         return render_toc(block, toc_tab_stop);
     }
@@ -491,10 +506,7 @@ fn block_to_paragraph(block: &Value) -> Result<NormalizedParagraph, IpcError> {
             .get("start")
             .and_then(Value::as_u64)
             .and_then(|value| u32::try_from(value).ok());
-        // 与打开侧一致：列表项不承载段落级间距/行高。
-        paragraph.line_height_240 = None;
-        paragraph.space_before_twips = None;
-        paragraph.space_after_twips = None;
+        // 编号层级负责缩进；段落本身仍承载行高和段前后距。
         paragraph.indent_left_twips = None;
         paragraph.indent_right_twips = None;
         paragraph.indent_first_line_twips = None;

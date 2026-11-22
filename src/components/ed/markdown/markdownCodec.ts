@@ -1,6 +1,11 @@
-import { generateHTML, type Extensions, type JSONContent } from "@tiptap/core";
+import { generateHTML, generateJSON, type Extensions, type JSONContent } from "@tiptap/core";
 import { MarkdownManager } from "@tiptap/markdown";
 import { buildEditorExtensions } from "../extensions";
+import {
+  EMBEDDED_COMPONENT_MARKER,
+  EMBEDDED_COMPONENT_TYPE,
+  isEmbeddedComponentReference,
+} from "../extensions/EmbeddedComponent";
 
 export type MarkdownSupportReason =
   | "front_matter"
@@ -33,6 +38,7 @@ const SUPPORTED_NODES = new Set([
   "hardBreak",
   "horizontalRule",
   "image",
+  EMBEDDED_COMPONENT_TYPE,
   "table",
   "tableRow",
   "tableHeader",
@@ -58,6 +64,31 @@ function markdownManager(): MarkdownManager {
     });
   }
   return manager;
+}
+
+/** Promote only a standalone, top-level marked link. */
+function parseMarkdownModel(markdown: string): JSONContent {
+  const doc = markdownManager().parse(markdown);
+  return { ...doc, content: doc.content?.map(node => {
+    const text = node.content?.[0];
+    const mark = text?.marks?.[0];
+    if (node.type !== "paragraph" || node.content?.length !== 1 || text?.type !== "text"
+        || !text.text || text.marks?.length !== 1 || mark?.type !== "link"
+        || mark.attrs?.title !== EMBEDDED_COMPONENT_MARKER
+        || !isEmbeddedComponentReference(mark.attrs.href)) return node;
+    return { type: EMBEDDED_COMPONENT_TYPE, attrs: { reference: mark.attrs.href, title: text.text } };
+  }) };
+}
+
+function lowerEmbeddedComponents(doc: JSONContent): JSONContent {
+  return { ...doc, content: doc.content?.map(node => node.type === EMBEDDED_COMPONENT_TYPE ? {
+    type: "paragraph",
+    content: [{
+      type: "text",
+      text: node.attrs?.title,
+      marks: [{ type: "link", attrs: { href: node.attrs?.reference, title: EMBEDDED_COMPONENT_MARKER } }],
+    }],
+  } : node) };
 }
 
 function markdownProseOnly(markdown: string): string {
@@ -89,10 +120,10 @@ function extractFrontMatter(markdown: string): [string, string] {
 
 /**
  * @GOV
- * codes:    BR-ED-DATA-006-DATA-ED-ED-EDIT-014
+ * codes:    BR-ED-DATA-006-DATA-ED-ED-EDIT-014, BR-ED-DATA-009-DATA-ED-ED-EDIT-014
  * type:     DATA
  * chain:    ED-EDIT
- * rules:    BR-ED-DATA-006
+ * rules:    BR-ED-DATA-006, BR-ED-DATA-009
  * boundary: in=MarkdownDiskState | out=ProseMirrorLogicalStateOrSourceProtectedText(contentFormatExplicit)
  */
 /// Markdown Codec 解析守则：受支持 CommonMark/GFM 进入结构化 LogicalState；非支持结构保留源码，
@@ -104,7 +135,7 @@ export function parseMarkdownForEditing(markdown: string): MarkdownParseResult {
   }
   try {
     const [frontMatter, body] = extractFrontMatter(markdown);
-    const json = markdownManager().parse(body);
+    const json = parseMarkdownModel(body);
     if (frontMatter) {
       json.attrs = { ...(json.attrs ?? {}), frontMatter };
     }
@@ -145,6 +176,8 @@ function semanticAttrs(node: JSONContent): Record<string, unknown> | undefined {
       return { checked: Boolean(node.attrs?.checked) };
     case "codeBlock":
       return node.attrs?.language ? { language: node.attrs.language } : undefined;
+    case EMBEDDED_COMPONENT_TYPE:
+      return { reference: node.attrs?.reference, title: node.attrs?.title };
     case "image":
       return { src: node.attrs?.src ?? "", alt: node.attrs?.alt ?? null, title: node.attrs?.title ?? null };
     default:
@@ -177,10 +210,10 @@ export function normalizeMarkdownSemantic(node: JSONContent): JSONContent {
 
 /**
  * @GOV
- * codes:    BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015
+ * codes:    BR-ED-VERIFY-001-GUARD-ED-ED-EDIT-015, BR-ED-DATA-005-GUARD-ED-ED-EDIT-015, BR-ED-DATA-009-GUARD-ED-ED-EDIT-015
  * type:     GUARD
  * chain:    ED-EDIT
- * rules:    BR-ED-VERIFY-001, BR-ED-DATA-005
+ * rules:    BR-ED-VERIFY-001, BR-ED-DATA-005, BR-ED-DATA-009
  * boundary: in=ProseMirrorLogicalState | out=MarkdownDiskCandidateOrSerializeFailure(noSilentLoss)
  */
 /// 保存前能力与语义守卫：拒绝目标方言不能表达的节点/样式，并用 parse→serialize→parse 语义等价
@@ -194,8 +227,8 @@ export function serializeMarkdownDocument(json: JSONContent): MarkdownSerializeR
   const frontMatter = (json.attrs?.frontMatter as string | undefined) ?? "";
   const serializeJson = frontMatter ? { ...json, attrs: { ...(json.attrs as Record<string, unknown> ?? {}), frontMatter: undefined } } : json;
   try {
-    const markdown = markdownManager().serialize(serializeJson);
-    const reparsed = markdownManager().parse(markdown);
+    const markdown = markdownManager().serialize(lowerEmbeddedComponents(serializeJson));
+    const reparsed = parseMarkdownModel(markdown);
     const normalized = normalizeMarkdownSemantic(serializeJson);
     if (JSON.stringify(normalized) !== JSON.stringify(normalizeMarkdownSemantic(reparsed))) {
       return { ok: false, code: "ED_MARKDOWN_ROUNDTRIP_FAILED", message: "Markdown 语义往返校验失败，已阻止写盘" };
@@ -211,6 +244,25 @@ export function serializeMarkdownDocument(json: JSONContent): MarkdownSerializeR
   }
 }
 
+/**
+ * 非活动 Markdown 会话的后台序列化：以会话内 HTML LogicalState 重建 JSON 后复用同一 Codec 守卫。
+ * front matter 不随 HTML 往返，必须从磁盘原文显式保留；序列化失败时不返回可写盘候选。
+ */
+export function serializeMarkdownFromHtml(html: string, markdownSource = ""): MarkdownSerializeResult {
+  try {
+    const json = generateJSON(html, codecExtensions());
+    const [frontMatter] = extractFrontMatter(markdownSource);
+    if (frontMatter) json.attrs = { ...(json.attrs ?? {}), frontMatter };
+    return serializeMarkdownDocument(json);
+  } catch (error) {
+    return {
+      ok: false,
+      code: "ED_MARKDOWN_SERIALIZE_FAILED",
+      message: error instanceof Error ? error.message : "Markdown 序列化失败",
+    };
+  }
+}
+
 export function parseMarkdownToJSON(markdown: string): JSONContent {
-  return markdownManager().parse(markdown);
+  return parseMarkdownModel(markdown);
 }

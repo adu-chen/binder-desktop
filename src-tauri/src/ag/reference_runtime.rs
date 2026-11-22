@@ -226,16 +226,44 @@ pub(super) fn build_reference_context_projection(
                 Ok(snapshot) => {
                     freshness = snapshot_freshness(ctx, rel_path, &snapshot);
                     provenance = format!("{provenance}:{}", snapshot.source);
-                    let current_block = match payload {
-                        ReferencePayload::Selection { block_id, .. } => snapshot
-                            .blocks
-                            .iter()
-                            .find(|block| block.block_id.as_deref() == Some(block_id.as_str()))
-                            .map(|block| block.text.as_str()),
-                        _ => None,
+                    let check = match payload {
+                        ReferencePayload::Selection {
+                            block_ids: Some(ids),
+                            ..
+                        } if ids.len() > 1 => {
+                            let resolved_blocks: Option<Vec<(&str, &str)>> = ids
+                                .iter()
+                                .map(|id| {
+                                    snapshot
+                                        .blocks
+                                        .iter()
+                                        .find(|b| b.block_id.as_deref() == Some(id.as_str()))
+                                        .map(|b| (id.as_str(), b.text.as_str()))
+                                })
+                                .collect();
+                            match resolved_blocks {
+                                Some(blocks) => {
+                                    crate::reference::context::validate_multi_block_selection(
+                                        payload, &blocks,
+                                    )
+                                }
+                                None => SelectionCheck::Stale {
+                                    reason: "跨块选区部分块读取不可得",
+                                },
+                            }
+                        }
+                        ReferencePayload::Selection { block_id, .. } => {
+                            let current_block = snapshot
+                                .blocks
+                                .iter()
+                                .find(|block| block.block_id.as_deref() == Some(block_id.as_str()))
+                                .map(|block| block.text.as_str());
+                            crate::reference::context::validate_selection(payload, current_block)
+                        }
+                        _ => SelectionCheck::Stale {
+                            reason: "非选区载荷",
+                        },
                     };
-                    let check =
-                        crate::reference::context::validate_selection(payload, current_block);
                     if matches!(check, SelectionCheck::Located { .. }) {
                         trust_level = ag::context::PromptTrustLevelV1::CurrentFact;
                     }
@@ -555,6 +583,8 @@ mod ag_reference_context_tests {
             block_id: "block-1".to_string(),
             start: Some(2),
             end: Some(6),
+            block_ids: None,
+            end_offset: None,
             text: "选区引用内容".to_string(),
             label: None,
         };
@@ -625,6 +655,8 @@ mod ag_reference_context_tests {
             block_id: "b1".to_string(),
             start: Some(2),
             end: Some(6),
+            block_ids: None,
+            end_offset: None,
             text: "2345".to_string(),
             label: None,
         };
@@ -681,6 +713,8 @@ mod ag_reference_context_tests {
             block_id: "block".to_string(),
             start: Some(1),
             end: Some(3),
+            block_ids: None,
+            end_offset: None,
             text: "bc".to_string(),
             label: None,
         };

@@ -1047,6 +1047,75 @@ describe("MessageList migrated suite", () => {
       expect((await screen.findByRole("status")).textContent).toContain("AG_RETRY_EFFECT_UNVERIFIED");
       expect((screen.getByText("重新生成") as HTMLButtonElement).disabled).toBe(false);
     });
+
+    it("AG_RETRY_EFFECT_UNVERIFIED 后展示核对结果并绑定「继续未完成任务」与二次确认重跑", async () => {
+      const sessionId = agStore.newSession();
+      agStore.hydrateSessionTaskRuns(sessionId, [
+        {
+          taskRunId: "task-interrupted-1",
+          throughSeq: 2,
+          goal: "批量修改报告",
+          status: "interrupted",
+          currentRouteRevision: 1,
+          observedSteps: [{ stepId: "s1", kind: "read", label: "读取报告", status: "completed", dependsOn: [], sourceEventId: "e1", sourceEventSeq: 1 }],
+          candidateSteps: [{ stepId: "s2", kind: "edit", label: "改写第二章", status: "candidate", dependsOn: [], sourceEventId: "e2", sourceEventSeq: 2 }],
+          waitingOn: [],
+          sourceTurnIds: ["turn-interrupted"],
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      ]);
+      agStore.pushMessage(sessionId, {
+        id: "u1",
+        role: "user",
+        content: "完善报告第二章",
+        turnId: "turn-interrupted",
+        turnStatus: "draft",
+        relPath: "report.md",
+        taskRunId: "task-interrupted-1",
+        restartInterrupted: true,
+      });
+
+      agServiceMock.inspectTurnEffects.mockResolvedValue("tc-1：已生成待裁决 Diff pending_diff=d1");
+      vi.mocked(startTurn).mockRejectedValueOnce(new Error("AG_RETRY_EFFECT_UNVERIFIED：请先核对已有结果"));
+
+      render(<MessageList />);
+      fireEvent.click(screen.getByText("重新生成"));
+
+      expect((await screen.findByRole("status")).textContent).toContain("AG_RETRY_EFFECT_UNVERIFIED");
+      expect(await screen.findByText(/pending_diff=d1/)).toBeTruthy();
+
+      const continueBtn = screen.getByText("继续未完成任务");
+      const confirmRetryBtn = screen.getByText("确认已核对，仍重新生成");
+
+      fireEvent.click(continueBtn);
+      await waitFor(() => {
+        expect(vi.mocked(startTurn)).toHaveBeenCalledWith(
+          "继续上次未完成的任务，从最后一个已完成块之后继续。",
+          expect.objectContaining({
+            autoContinue: true,
+            internalContinuation: true,
+            targetSessionId: sessionId,
+            continuation: { taskRunId: "task-interrupted-1" },
+            mentions: ["report.md"],
+          }),
+        );
+      });
+
+      vi.mocked(startTurn).mockRejectedValueOnce(new Error("AG_RETRY_EFFECT_UNVERIFIED：请先核对已有结果"));
+      fireEvent.click(screen.getByText("重新生成"));
+      const confirmAgain = await screen.findByText("确认已核对，仍重新生成");
+      fireEvent.click(confirmAgain);
+      await waitFor(() => {
+        expect(vi.mocked(startTurn)).toHaveBeenCalledWith(
+          "完善报告第二章",
+          expect.objectContaining({
+            retryOf: { sessionId, turnId: "turn-interrupted", effectVerified: true },
+          }),
+        );
+      });
+      expect(confirmRetryBtn).toBeTruthy();
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-import type { EmbeddedFont } from "../../packages/genoffice/docx-engine/src/types";
+import type { EmbeddedFont } from "../components/prv/docx-parser/types";
 
 let fontDocumentId = 0;
 const leases = new WeakMap<FontFace, number>();

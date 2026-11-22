@@ -7,6 +7,7 @@
 
 export type ObjectKind =
   | "table"
+  | "shape"
   | "image"
   | "coverPage"
   | "tocBlock"
@@ -38,6 +39,7 @@ const ACTIONS: Record<ObjectActionId, ObjectAction> = {
 
 /** 每种对象可用的动作（顺序即展示顺序）。 */
 const KIND_ACTIONS: Record<ObjectKind, ObjectActionId[]> = {
+  shape: ["properties"],
   table: ["selectAll", "moveUp", "moveDown", "duplicate", "delete", "properties"],
   image: ["moveUp", "moveDown", "duplicate", "delete", "properties"],
   coverPage: ["properties"],
@@ -47,6 +49,7 @@ const KIND_ACTIONS: Record<ObjectKind, ObjectActionId[]> = {
 
 const KIND_BY_NODE: Record<string, ObjectKind> = {
   table: "table",
+  shape: "shape",
   image: "image",
   coverPage: "coverPage",
   tocBlock: "tocBlock",
@@ -90,6 +93,7 @@ const TOOLBAR_ACTIONS: ObjectActionId[] = ["selectAll", "moveUp", "moveDown", "d
 
 /** 选中对象时浮动条应显示的动作；只读对象只保留非改动项。 */
 export function toolbarActionsFor(kind: ObjectKind, context: ActionContext = {}): ObjectAction[] {
+  if (kind === "shape") return actionsForObject(kind, context);
   return actionsForObject(kind, context).filter((action) => TOOLBAR_ACTIONS.includes(action.id));
 }
 

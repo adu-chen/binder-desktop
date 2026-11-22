@@ -27,13 +27,13 @@ REQ-CORE-004/009 + v1 冻结 → REQ-PRV-001~005（PRV L1）→ 本文（SSOT）
 
 | 内容类型 | 转换/解码 | 归属与理由 |
 |---|---|---|
-| docx（原生 `.docx`） | **前端入库原生分页只读预览**（2026-11-06 `PRV-DOCX-NATIVE-PREVIEW-01` 落地；`DOCX-NATIVE-ALIGNMENT-01` 入库收口）：经 `prv.media_src` 读取 workspace 内字节流 → 入库 `packages/genoffice/`（`docx-engine` `parseDocx` + `docs-renderer` `measureBlocks` + `sliceWithLineSplit` + `ooxml-math` 公式渲染）→ `DocxPreview` A4/分节纸张画布呈现；具备基于 `(relPath, fileSize, mtimeMs)` / 哈希的前端只读解析缓存、大 DOCX 字节/节点上限保护及 `fontSubstitutions` 提示 | **PRV 原生预览呈现（只读，BR-PRV-DATA-001）**（工具栏提供 `[只读预览]`、`[- 100% +]`、`[本地打开]`；原生 DOCX 的 `[创建编辑草稿 / 打开编辑草稿]` 为 ED-X-D-01 §13 过渡入口，文件树/标签页覆盖后移除；**不提供导出/打印，严禁就地改写原生 `.docx` 或直接切入 ED**） |
-| PPT（`.pptx`） | **前端入库原生幻灯片只读预览**（2026-11-06 `PRV-PPTX-NATIVE-PREVIEW-01` 落地；2026-11-07 升级平铺流式阅读）：经 `prv.media_src` 读取字节流 → 入库 `packages/genoffice/pptx-engine`（`openPptx` + DrawingML 几何/渐变/表格/图表/行内样式/三维与旋转变换 + CJK 字体别名回退栈）→ `PptxPreview` 无侧边栏平铺滚动卡片布局 | **PRV 原生预览呈现**（只读硬边界 `BR-PRV-DATA-001`，无任何编辑入口） |
+| docx（原生 `.docx`） | **前端内化原生分页只读预览**（2026-11-06 `PRV-DOCX-NATIVE-PREVIEW-01` 落地；`GENOFFICE-REFACTOR-GOVERNANCE-01` 内化收口）：经 `prv.media_src` 读取 workspace 内字节流 → 内化 `src/components/prv/docx-parser`（`parseDocx` + OMML 公式转换）与 `src/documentLayout`（`measureBlocks` + `sliceWithLineSplit`）→ `DocxPreview` A4/分节纸张画布呈现；具备基于 `(relPath, fileSize, mtimeMs)` / 哈希的前端只读解析缓存、大 DOCX 字节/节点上限保护及 `fontSubstitutions` 提示 | **PRV 原生预览呈现（只读，BR-PRV-DATA-001）**（工具栏提供 `[只读预览]`、`[- 100% +]`、`[本地打开]`；原生 DOCX 的 `[创建编辑草稿 / 打开编辑草稿]` 为 ED-X-D-01 §13 过渡入口，文件树/标签页覆盖后移除；**不提供导出/打印，严禁就地改写原生 `.docx` 或直接切入 ED**） |
+| PPT（`.pptx`） | **前端内化原生幻灯片只读预览**（2026-11-06 `PRV-PPTX-NATIVE-PREVIEW-01` 落地；2026-11-07 升级平铺流式阅读；`GENOFFICE-REFACTOR-GOVERNANCE-01` 内化收口）：经 `prv.media_src` 读取字节流 → 内化 `src/components/prv/pptx-parser`（`PackageArchive` + `parseSlide` + DrawingML 几何/渐变/表格/图表/行内样式/三维与旋转变换 + CJK 字体别名回退栈）→ `PptxPreview` 无侧边栏平铺滚动卡片布局 | **PRV 原生预览呈现**（只读硬边界 `BR-PRV-DATA-001`，无任何编辑入口） |
 | Excel / csv / tsv | **表格式预览**（2026-07-03 兑现）：xlsx/xls 经 DOC calamine 解析（X-SEQ-004 通道内）→ 结构化 sheet 数据 → 前端 HTML 表格（行列/多 sheet/可选中复制，只读无编辑面）；csv/tsv 为文本格式前端直接解析（不经 DOC） | 结构化表格值投影直出，无外部进程依赖 |
 | 旧版格式（`.doc` / `.ppt`） | **声明不支持**（2026-11-06 架构裁决）：不支持内置转换预览或 EditDraft 创建，PrvPanel 呈现明确提示，引导点击 `[本地打开]` 调用系统默认应用查看，或转换为 `.docx` / `.pptx` | **明确不支持态**，零重型外部依赖 |
 | 音视频 | 系统解码（macOS AVFoundation） | **PRV 自带呈现**——播放解码非"文档格式转换"职责，不经 DOC；系统解码优先、不自带解码器 |
 
-**公开入口与失败边界**：外部调用使用 `prv.preview` / `prv.media_src` / `prv.table_data` / `prv.open_external` / `prv.export`。原生 `.docx`/`.pptx` 由前端入库 `packages/genoffice/` 与 `.xlsx/.xls` 由 Rust calamine 解析呈现；`prv.preview` 仅处理纯 `.pdf`；`prv.export` 由纯 Rust DOC 导出引擎执行；已彻底剥离 LibreOffice 与 Pandoc 等外部转换器依赖。
+**公开入口与失败边界**：外部调用使用 `prv.preview` / `prv.media_src` / `prv.table_data` / `prv.open_external` / `prv.export`。原生 `.docx`/`.pptx` 由前端内化 `src/components/prv/{docx-parser,pptx-parser}` + `src/documentLayout` 与 `.xlsx/.xls` 由 Rust calamine 解析呈现；`prv.preview` 仅处理纯 `.pdf`；`prv.export` 由纯 Rust DOC 导出引擎执行；已彻底剥离 LibreOffice 与 Pandoc 等外部转换器依赖。
 
 <!-- CHAIN
 chain_id: PRV-VIEW
@@ -48,7 +48,7 @@ rule_id: BR-PRV-DATA-002
 主链路: PRV-VIEW
 域: DATA
 -->
-预览管线归属必须遵守：原生 `.docx`/`.pptx` 经前端入库 `packages/genoffice/` 原生引擎只读呈现（含大文档上限保护与字体替换提示），`.xlsx`/`.xls` 经 Rust calamine 解析直出，原生 `.pdf` 经 `prv.preview` 直出 asset 供系统渲染；音视频经本地系统解码呈现；旧版二进制格式（`.doc`/`.ppt`）声明不支持并引导「本地打开」；`prv.export` 由纯 Rust DOC 导出引擎执行 DOCX/HTML/Markdown/TXT 互转（DOCX 保真中介，HTML 先取 body）；已彻底剥离 LibreOffice 与 Pandoc 等外部转换器依赖；
+预览管线归属必须遵守：原生 `.docx`/`.pptx` 经前端内化 `src/components/prv/{docx-parser,pptx-parser}` 与 `src/documentLayout` 原生引擎只读呈现（含大文档上限保护与字体替换提示），`.xlsx`/`.xls` 经 Rust calamine 解析直出，原生 `.pdf` 经 `prv.preview` 直出 asset 供系统渲染；音视频经本地系统解码呈现；旧版二进制格式（`.doc`/`.ppt`）声明不支持并引导「本地打开」；`prv.export` 由纯 Rust DOC 导出引擎执行 DOCX/HTML/Markdown/TXT 互转（DOCX 保真中介，HTML 先取 body）；已彻底剥离 LibreOffice 与 Pandoc 等外部转换器依赖；
 预览/打印/导出全链离线可用、内容不上行；转换/解码/超限失败呈现明确失败态，不静默空白；导出文件落点
 限 workspace 内（X-FORBID-004），打印走系统打印服务。
 
@@ -63,7 +63,7 @@ rule_id: BR-PRV-DATA-001
 主链路: PRV-VIEW
 域: DATA
 -->
-预览为纯只读呈现：预览管线不得提供任何内容修改交互、不产生文档模型变更与脏态；**Excel/PPT 在
+预览对文档和资源为只读呈现。组件内部控件只改变其预览状态。预览不产生文档模型变更与脏态；**Excel/PPT 在
 全产品范围不存在编辑入口**（v1 冻结执行规则，G4/G5 强制核验项）；预览与编辑链无功能黏连
 （承 BR-DOC-DATA-001 双链分离）；编辑文档的打印走 ED 打印友好分页呈现 + PRV 输出管线
 （BR-ED-DATA-003 分工）。
@@ -163,6 +163,40 @@ status: mapped
 ### 2026-11-10 后续修复约束
 
 预览和编辑共用由分节顺序、实际纸张尺寸与列设置推导的分节换页和列几何规则；适配器只提供内容、字体、测量与来源映射。屏幕比例不参与共享几何计算。
+
+## 工作区 HTML 嵌入契约
+
+<!-- RULE
+rule_id: BR-PRV-DATA-003
+主链路: PRV-VIEW
+域: DATA
+-->
+ED 使用 prv.open_component(documentPath, reference, scripts) 创建独立预览会话，收到会话 ID 与专用协议 URL。后端按活动工作区和入口目录校验相对路径、实际路径、媒体类型及读取上限。ED 以沙箱 iframe 加载，显式授权后仅加入 allow-scripts。响应 CSP 限制子资源和表单。节点销毁或更换入口通过 prv.close_component 释放会话，工作区切换清除旧会话。预览失败保留可编辑的引用块。
+
+嵌入预览从加载中进入可用或失败。显式切换脚本权限或替换引用时关闭原会话并重新加载。节点销毁后，如仍有未完成的会话创建请求，响应到达后立即释放该会话。关闭或工作区切换后的后续资源请求返回不可用。
+
+<!-- REQ_MAP
+req_id: REQ-PRV-006
+target_type: RULE
+target_id: BR-PRV-DATA-003
+status: mapped
+-->
+
+## 独立 HTML 正文与交互
+
+<!-- RULE
+rule_id: BR-PRV-DATA-004
+主链路: PRV-VIEW
+域: DATA
+-->
+prv.open_html_preview 基于活动工作区内已存在的 HTML 文件建立隔离会话，保持相对资源基准。经 ED 投影的 HTML 字节只在内存中作为入口响应，限制体积，子资源沿用 BR-PRV-DATA-003。独立 HTML 在 macOS 根据解析所得的脚本元素自动运行，内联脚本按 SHA-256 摘要授权，本地脚本限本次预览目录。纯 CSS 文档使用空 sandbox。禁止同源权限、联网连接、表单、子框架、Worker 与设备授权。其余平台返回静态预览。停止、重载及关闭会话释放旧资源。
+
+<!-- REQ_MAP
+req_id: REQ-PRV-007
+target_type: RULE
+target_id: BR-PRV-DATA-004
+status: mapped
+-->
 
 ## 变更记录
 

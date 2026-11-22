@@ -1,12 +1,12 @@
-import { measureBlocks } from "../../packages/genoffice/docs-renderer/pagination-measure";
-import { assignSections, explicitSectionColumnWidths } from "../../packages/genoffice/docs-renderer/pagination-sections";
+import { measureBlocks } from "./pagination-measure";
+import { assignSections, explicitSectionColumnWidths } from "./pagination-sections";
 import { planDocumentPages } from "./engine";
-import type { Block } from "../../packages/genoffice/docx-engine/src/types";
+import type { Block } from "../components/prv/docx-parser/types";
 import type {
   ParsedDoc,
   SectionInfo,
   HfPartInfo,
-} from "../../packages/genoffice/docx-engine/src/types";
+} from "../components/prv/docx-parser/types";
 import type {
   DocumentLayoutMetadata,
   HeaderFooterContent,

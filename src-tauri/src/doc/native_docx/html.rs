@@ -831,6 +831,11 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
             "div" => {
                 let data_type = xml_attr(open, "data-type").unwrap_or_default();
                 match data_type.as_str() {
+                    "columnChart" => {
+                        let rows = xml_attr(open, "data-columns").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+                        out.push(NormalizedTopBlock {block_id: xml_attr(open, "data-block-id"), docx_index, protected: false, content: NormalizedBlockContent::ColumnChart(rows)});
+                        continue;
+                    }
                     "shape" => {
                         // ED-X-R-07 P1c：形状 div 解析（属性为 px / 原始旋转值 / 颜色）。
                         let px_to_emu = |value: Option<String>| -> i64 {

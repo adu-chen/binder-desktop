@@ -28,6 +28,9 @@ export function findEnclosingObject(
   pos: number,
 ): { pos: number; node: PMNode } | null {
   const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+  if ($pos.nodeAfter?.isAtom && isEditorObject($pos.nodeAfter.type.name)) {
+    return { pos: $pos.pos, node: $pos.nodeAfter };
+  }
   for (let depth = $pos.depth; depth >= 0; depth -= 1) {
     const node = $pos.node(depth);
     if (node && isEditorObject(node.type.name)) {

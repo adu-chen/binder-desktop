@@ -3,7 +3,6 @@ const { webcrypto } = await import("node:" + "crypto");
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import JSZip from "jszip";
-import { buildBlankDocx } from "../../../packages/genoffice/docx-engine/src/index";
 import { PrvToolbar, canCreateDraft, draftPathForNativeDocx } from "./PrvToolbar";
 import { PrvPanel } from "./PrvPanel";
 import * as prvService from "../../services/prvService";
@@ -14,7 +13,7 @@ import { edStore } from "../../store/edStore";
 import { tabsStore } from "../../store/tabsStore";
 import { wsStore } from "../../store/wsStore";
 import { PptxPreview } from "./PptxPreview";
-import { createBlankPptx, isPptxFile, openPptxForPreview } from "./pptxEngineBridge";
+import { isPptxFile, openPptxForPreview } from "./pptxEngineBridge";
 import { DocxPreview, MAX_DOCX_BLOCKS } from "./DocxPreview";
 import * as docxEngineBridge from "./docxEngineBridge";
 import {
@@ -26,6 +25,154 @@ import {
   parseDocxBytesForPreview,
   resolveDocxFontStack,
 } from "./docxEngineBridge";
+
+async function buildBlankDocx(options?: { eastAsiaFont?: string }): Promise<Uint8Array> {
+  const xmlDecl = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
+  const docNs =
+    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+    'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+    'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" ' +
+    'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+  const headingStyle = (level: number, sizeHalfPoints: number) =>
+    `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/>` +
+    '<w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>' +
+    `<w:pPr><w:keepNext/><w:spacing w:before="${level <= 2 ? 240 : 160}" w:after="120"/><w:outlineLvl w:val="${level - 1}"/></w:pPr>` +
+    `<w:rPr><w:b/><w:sz w:val="${sizeHalfPoints}"/><w:szCs w:val="${sizeHalfPoints}"/></w:rPr></w:style>`;
+  const stylesXml =
+    xmlDecl +
+    '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    '<w:docDefaults><w:rPrDefault><w:rPr>' +
+    `<w:rFonts w:ascii="Calibri"${options?.eastAsiaFont ? ` w:eastAsia="${options.eastAsiaFont}"` : ""} w:hAnsi="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/>` +
+    '</w:rPr></w:rPrDefault>' +
+    '<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
+    headingStyle(1, 32) +
+    headingStyle(2, 28) +
+    headingStyle(3, 26) +
+    '</w:styles>';
+  const zip = new JSZip();
+  zip.file(
+    "[Content_Types].xml",
+    `${xmlDecl}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+      '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+      '</Types>',
+  );
+  zip.file(
+    "_rels/.rels",
+    `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+      '</Relationships>',
+  );
+  zip.file(
+    "word/_rels/document.xml.rels",
+    `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+      '</Relationships>',
+  );
+  zip.file("word/styles.xml", stylesXml);
+  const sectPr =
+    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+    '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/>' +
+    '</w:sectPr>';
+  zip.file("word/document.xml", `${xmlDecl}<w:document ${docNs}><w:body><w:p/>${sectPr}</w:body></w:document>`);
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
+
+async function createBlankPptx(): Promise<Uint8Array> {
+  const xmlDecl = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
+  const nsA = "http://schemas.openxmlformats.org/drawingml/2006/main";
+  const nsR = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const nsP = "http://schemas.openxmlformats.org/presentationml/2006/main";
+  const emptySpTree =
+    '<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
+    '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree>';
+  const zip = new JSZip();
+  zip.file(
+    "[Content_Types].xml",
+    `${xmlDecl}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>' +
+      '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>' +
+      '<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>' +
+      '<Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>' +
+      '<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' +
+      '</Types>',
+  );
+  zip.file(
+    "_rels/.rels",
+    `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>' +
+      '</Relationships>',
+  );
+  zip.file(
+    "ppt/presentation.xml",
+    `${xmlDecl}<p:presentation xmlns:a="${nsA}" xmlns:r="${nsR}" xmlns:p="${nsP}">` +
+      '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>' +
+      '<p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst>' +
+      '<p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>',
+  );
+  zip.file(
+    "ppt/_rels/presentation.xml.rels",
+    `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>' +
+      '</Relationships>',
+  );
+  zip.file(
+    "ppt/slides/slide1.xml",
+    `${xmlDecl}<p:sld xmlns:a="${nsA}" xmlns:r="${nsR}" xmlns:p="${nsP}"><p:cSld>${emptySpTree}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
+  );
+  zip.file(
+    "ppt/slides/_rels/slide1.xml.rels",
+    `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>' +
+      '</Relationships>',
+  );
+  zip.file(
+    "ppt/slideLayouts/slideLayout1.xml",
+    `${xmlDecl}<p:sldLayout xmlns:a="${nsA}" xmlns:r="${nsR}" xmlns:p="${nsP}" type="blank"><p:cSld name="Blank">${emptySpTree}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`,
+  );
+  zip.file(
+    "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+    `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>' +
+      '</Relationships>',
+  );
+  zip.file(
+    "ppt/slideMasters/slideMaster1.xml",
+    `${xmlDecl}<p:sldMaster xmlns:a="${nsA}" xmlns:r="${nsR}" xmlns:p="${nsP}"><p:cSld>${emptySpTree}</p:cSld>` +
+      '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>' +
+      '<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>' +
+      '<p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>',
+  );
+  zip.file(
+    "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+    `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>' +
+      '</Relationships>',
+  );
+  zip.file(
+    "ppt/theme/theme1.xml",
+    `${xmlDecl}<a:theme xmlns:a="${nsA}" name="Office"><a:themeElements><a:clrScheme name="Office">` +
+      '<a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>' +
+      '<a:dk2><a:srgbClr val="44546A"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>' +
+      '<a:accent1><a:srgbClr val="C43E1C"/></a:accent1><a:accent2><a:srgbClr val="ED7D31"/></a:accent2>' +
+      '<a:accent3><a:srgbClr val="A5A5A5"/></a:accent3><a:accent4><a:srgbClr val="FFC000"/></a:accent4>' +
+      '<a:accent5><a:srgbClr val="4472C4"/></a:accent5><a:accent6><a:srgbClr val="70AD47"/></a:accent6>' +
+      '<a:hlink><a:srgbClr val="0563C1"/></a:hlink><a:folHlink><a:srgbClr val="954F72"/></a:folHlink></a:clrScheme>' +
+      '<a:fontScheme name="Office"><a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface="Microsoft YaHei"/><a:cs typeface=""/></a:majorFont>' +
+      '<a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="Microsoft YaHei"/><a:cs typeface=""/></a:minorFont></a:fontScheme>' +
+      '</a:themeElements></a:theme>',
+  );
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
 
 const originalRangeRects = Object.getOwnPropertyDescriptor(Range.prototype, "getClientRects");
 function mockDocxGeometry() {
@@ -90,15 +237,17 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(draftPathForNativeDocx("report.DOCX")).toBe("report.draft.docx");
   });
 
-  it("已有草稿时按钮文案为打开编辑草稿", () => {
+  it("已有草稿时编辑按钮 title 为打开编辑草稿并使用图标", () => {
     render(<PrvToolbar mode="docx" path="note.docx" hasDraft {...base} />);
-    expect(screen.getByTitle("打开编辑草稿")).toBeTruthy();
+    const button = screen.getByTitle("打开编辑草稿");
+    expect(button.querySelector("svg")).toBeTruthy();
+    expect(button.textContent?.trim()).toBe("");
     expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
   });
 
   it("原生 docx：保留过渡期创建/打开编辑草稿入口，并支持缩放", () => {
     render(<PrvToolbar mode="docx" path="note.docx" {...base} />);
-    expect(screen.getByTitle("创建编辑草稿")).toBeTruthy();
+    expect(screen.getByTitle("创建编辑草稿").querySelector("svg")).toBeTruthy();
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
   });

@@ -2428,8 +2428,8 @@ fn save_shadow_insert_and_delete() {
 
 #[test]
 fn save_shadow_heading_and_list_item_edits() {
-    let original = r#"<h2>小标题</h2><ul><li>条目一</li><li>条目二</li></ul>"#;
-    let edited = r#"<h2>小标题改</h2><ul><li>条目一改</li><li>条目二</li></ul>"#;
+    let original = r#"<h2>小标题</h2><ul><li><p data-docx-line-rule="exact" style="line-height: 12pt; margin-top: 6pt; margin-bottom: 3pt">条目一</p></li><li>条目二</li></ul>"#;
+    let edited = r#"<h2>小标题改</h2><ul><li><p data-docx-line-rule="exact" style="line-height: 12pt; margin-top: 6pt; margin-bottom: 3pt">条目一改</p></li><li>条目二</li></ul>"#;
     let changes = serde_json::json!({ "changes": [
         { "op": "update", "docxIndex": 0, "block": {
             "kind": "heading", "headingLevel": 2,
@@ -2437,10 +2437,12 @@ fn save_shadow_heading_and_list_item_edits() {
         }},
         { "op": "update", "docxIndex": 1, "block": {
             "kind": "listItem", "list": { "kind": "bullet", "level": 0 },
+            "style": { "lineHeight": "12pt", "marginTop": "6pt", "marginBottom": "3pt" },
             "runs": [{ "kind": "text", "text": "条目一改" }]
         }}
     ]});
     let (by_changes, by_html) = shadow_compare(original, edited, changes);
+    assert!(by_changes.contains(r#"<w:spacing w:before="120" w:after="60" w:line="240" w:lineRule="exact"/>"#));
     assert_eq!(by_changes, by_html, "标题/列表编辑：两条保存路径的 document.xml 不一致");
 }
 
@@ -2542,7 +2544,7 @@ fn save_shadow_binder_cover_edit() {
                        "lines": [{ "field": "title", "editable": true, "tag": "p",
                                    "style": "text-align: center; font-size: 28pt",
                                    "text": "新标题",
-                                   "runs": [{ "kind": "text", "text": "新标题", "marks": { "bold": true } }] }] }
+                                   "runs": [{ "kind": "text", "text": "新标题", "marks": { "bold": true } }, { "kind": "text", "text": "后缀" }] }] }
         }}
     ]});
     let bytes = super::block_apply::apply_block_changes(&docx, &changes, Some(&dir.join("m"))).unwrap();
@@ -2551,7 +2553,9 @@ fn save_shadow_binder_cover_edit() {
     let reopened = docx_to_edit_html(&path, &dir.join("w")).unwrap();
     assert!(reopened.html.contains("新标题"), "封面标题未更新: {}", reopened.html);
     let xml = read_zip_entry(&bytes, "word/document.xml");
-    // 字号可能落到样式定义而非行内 run（生成器行为），此处只断言封面 SDT 仍在。
+    let runs: Vec<&str> = xml.split("<w:r>").skip(1).filter_map(|run| run.split_once("</w:r>").map(|pair| pair.0)).collect();
+    assert!(runs.iter().any(|run| run.contains("新标题") && run.contains("<w:b/>")));
+    assert!(runs.iter().any(|run| run.contains("后缀") && !run.contains("<w:b/>")));
     assert!(xml.contains("docPartGallery") || xml.contains("binder-cover-page"), "封面结构丢失");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -2757,4 +2761,82 @@ fn shape_no_fill_ref_means_transparent() {
     let xml = r#"<w:drawing><wp:inline><wp:extent cx="914400" cy="914400"/><wps:wsp><a:prstGeom prst="ellipse"/><wps:style><a:fillRef idx="0"/></wps:style></wps:wsp></wp:inline></w:drawing>"#;
     let shape = super::shape_read::parse_shape(xml, &std::collections::BTreeMap::new()).expect("应解析");
     assert!(shape.fill_color.is_none());
+}
+
+#[test]
+fn inline_shape_insert_resize_and_rotate_via_both_save_paths() {
+    let base = html_to_docx("<p>正文</p>", None).unwrap();
+    let insert = serde_json::json!({"changes":[{"op":"insert","afterDocxIndex":0,"block":{
+        "kind":"shape","shape":{"preset":"arrow","anchor":"inline","width":120,"height":30}
+    }}]});
+    let inserted = super::block_apply::apply_block_changes(&base, &insert, None).unwrap();
+    let original_xml = read_zip_entry(&inserted, "word/document.xml");
+    let parsed = super::shape_read::parse_shape(&original_xml, &Default::default()).unwrap();
+    assert_eq!(parsed.preset, "arrow");
+    let update = serde_json::json!({"changes":[{"op":"update","docxIndex":1,"block":{
+        "kind":"shape","shape":{"preset":"arrow","anchor":"inline","width":192,"height":48,"rotation":30,"fillColor":"112233","strokeColor":"445566","shapeId":parsed.shape_id}
+    }}]});
+    let resized = super::block_apply::apply_block_changes(&inserted, &update, None).unwrap();
+    let html = format!(r#"<p data-docx-index="0">正文</p><div data-type="shape" data-docx-index="1" data-shape-id="{}" data-shape-anchor="inline" data-shape-preset="arrow" data-shape-width="192" data-shape-height="48" data-shape-rotation="1800000" data-shape-fill="112233" data-shape-stroke="445566"></div>"#, parsed.shape_id.unwrap());
+    let fallback = patch_docx_with_html(&inserted, &html, None).unwrap();
+    for bytes in [&resized, &fallback] {
+        let xml = read_zip_entry(bytes, "word/document.xml");
+        let shape = super::shape_read::parse_shape(&xml, &Default::default()).unwrap();
+        assert_eq!((shape.width_emu, shape.height_emu, shape.rotation_raw), (1828800, 457200, Some(1800000)));
+        assert_eq!(shape.fill_color.as_deref(), Some("112233"));
+        assert_eq!(shape.stroke_color.as_deref(), Some("445566"));
+        assert_eq!(xml.matches("<wps:wsp ").count(), 1);
+        assert!(xml.contains("<w:t>正文</w:t>") || xml.contains(">正文</w:t>"));
+        assert!(xml.contains(r#"<a:tailEnd type="triangle"/>"#));
+    }
+}
+
+// covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+#[test]
+fn binder_column_chart_roundtrips_without_rewriting_foreign_parts() {
+    use super::archive::{read_package, write_package};
+    let mut entries = read_package(&build_complex_test_docx()).unwrap().zip_entries;
+    let foreign = r#"<w:p><w:r><w:drawing><wp:inline><a:graphic><a:graphicData><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rIdExternalChart"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
+    for (name, _, data) in &mut entries {
+        if name == "word/document.xml" {
+            *data = String::from_utf8(data.clone()).unwrap().replace("<w:sectPr>", &format!("{foreign}<w:sectPr>")).into_bytes();
+        }
+        if name == "word/_rels/document.xml.rels" {
+            *data = String::from_utf8(data.clone()).unwrap().replace("</Relationships>",r#"<Relationship Id="rIdExternalChart" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="charts/chart1.xml"/></Relationships>"#).into_bytes();
+        }
+    }
+    let workbook = vec![0, 0x80, 0xff, 0x01];
+    entries.push(("word/embeddings/source.xlsx".into(), CompressionMethod::Stored, workbook.clone()));
+    let base = write_package(entries).unwrap();
+    let rows = serde_json::json!([{"label":"收入 & 支出","value":"12.5"},{"label":"退货","value":"-4"}]);
+    let insert = serde_json::json!({"changes":[{"op":"insert","block":{"kind":"columnChart","columns":rows}}]});
+    let inserted = super::block_apply::apply_block_changes(&base, &insert, None).unwrap();
+    let (html, _, _, _, _, _) = super::read::parse_docx_bytes_to_raw_html_and_context(&inserted, None).unwrap();
+    assert!(html.contains("columnChart"), "{html}");
+    assert_eq!(patch_docx_with_html(&inserted, &html, None).unwrap(), inserted);
+    let foreign_update = serde_json::json!({"changes":[{"op":"update","docxIndex":5,"block":{"kind":"columnChart","columns":rows}}]});
+    assert!(super::block_apply::apply_block_changes(&inserted, &foreign_update, None).is_err());
+    let mut shared = read_package(&inserted).unwrap().zip_entries;
+    let (_, _, document) = shared.iter_mut().find(|e| e.0 == "word/document.xml").unwrap();
+    let body = String::from_utf8(document.clone()).unwrap();
+    let own = super::body::split_document_body(&body).unwrap().1[0].raw_xml.clone();
+    *document = body.replacen(&own, &own.repeat(2), 1).into_bytes();
+    let shared = write_package(shared).unwrap();
+    let (shared_html, _, _, _, _, _) = super::read::parse_docx_bytes_to_raw_html_and_context(&shared, None).unwrap();
+    assert!(!shared_html.contains("columnChart"));
+    let mut changed = rows.clone();
+    changed[0]["value"] = "19.75".into();
+    let update = serde_json::json!({"changes":[{"op":"update","docxIndex":0,"block":{"kind":"columnChart","columns":changed}}]});
+    let structured = super::block_apply::apply_block_changes(&inserted, &update, None).unwrap();
+    let fallback = patch_docx_with_html(&inserted, &html.replace("12.5","19.75"), None).unwrap();
+    let target = read_package(&inserted).unwrap().zip_entries.into_iter().find(|e| e.0.starts_with("word/charts/binder-column-")).unwrap().0;
+    for bytes in [structured, fallback] {
+        assert!(read_zip_entry(&bytes, &target).contains("<c:v>19.75</c:v>"));
+        assert!(read_zip_entry(&bytes, "[Content_Types].xml").contains(&target));
+        assert!(read_zip_entry(&bytes, "word/document.xml").contains(foreign));
+        assert_eq!(read_zip_entry(&bytes,"word/charts/chart1.xml"), read_zip_entry(&base,"word/charts/chart1.xml"));
+        assert_eq!(read_package(&bytes).unwrap().zip_entries.iter().find(|e| e.0.ends_with("source.xlsx")).unwrap().2, workbook);
+        let (reopened, _, _, _, _, _) = super::read::parse_docx_bytes_to_raw_html_and_context(&bytes, None).unwrap();
+        assert!(reopened.contains("19.75"));
+    }
 }

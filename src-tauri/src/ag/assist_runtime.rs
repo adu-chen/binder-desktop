@@ -123,6 +123,7 @@ pub(crate) async fn ag_request_assist(
 ) -> Result<AssistResult, IpcError> {
     use ag::assist::{transition, AssistEvent, AssistState};
     use ent::gateway::GateOutcome;
+    let _ = (&load_seq, &block_id, &start, &end);
 
     let empty = |failure_reason: Option<&'static str>| AssistResult {
         request_id: assist_id.clone(),
@@ -226,10 +227,6 @@ pub(crate) async fn ag_request_assist(
     let messages = build_assist_messages(AssistPromptInput {
         kind: &kind,
         doc_path: doc_path.as_deref(),
-        load_seq,
-        block_id: block_id.as_deref(),
-        start,
-        end,
         instruction: instruction.as_deref(),
         selection: selection.as_deref(),
         prefix: prefix.as_deref(),

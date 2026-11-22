@@ -27,6 +27,7 @@ import { DiffDecorationExtension } from "./DiffDecorationExtension";
 import { SelectionPersistExtension } from "./SelectionPersistExtension";
 import { PaginationExtension } from "./Pagination";
 import { ObjectSelection } from "./ObjectSelection";
+import { ColumnChart } from "./ColumnChart";
 import { Shape } from "./Shape";
 import { FontSize } from "./FontSize";
 import { TableCellShading } from "./TableCellShading";
@@ -35,6 +36,7 @@ import { Callout } from "./Callout";
 import { CoverLine, CoverPage } from "./CoverPage";
 import { TocBlock } from "./TocBlock";
 import { ProtectedDocxLine, ProtectedDocxObject, ProtectedDocxRun } from "./ProtectedDocxObject";
+import { EmbeddedComponent } from "./EmbeddedComponent";
 import { MathNode } from "./MathNode";
 
 const tableResizeAffordanceKey = new PluginKey("binderTableResizeAffordance");
@@ -238,6 +240,7 @@ const BinderTableHeader = TableHeader.extend({
 export function buildEditorExtensions(): Extensions {
   return [
     ObjectSelection,
+    ColumnChart,
     Shape,
     // 基础富文本；禁用 v3 StarterKit 自带 link/underline/code，改用下方独立配置（避免重复扩展报错，并解除 code 的排他性）。
     StarterKit.configure({
@@ -273,6 +276,7 @@ export function buildEditorExtensions(): Extensions {
     ProtectedDocxRun,
     TocBlock,
     MathNode,
+    EmbeddedComponent,
     // 图片（docx 嵌入图，允许 base64/inline）；PI-ED-08：拖拽调宽 + inline/block 嵌入切换（NodeView）。
     ResizableImage.configure({ inline: true, allowBase64: true, HTMLAttributes: { class: "editor-image" } }),
     // ImageOperation 会话锚；宽度、顺序与对齐变化只更新 fingerprint，不改变 imageId。

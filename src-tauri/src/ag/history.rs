@@ -128,6 +128,8 @@ pub struct AgentTurnPayload {
 pub struct AgentTurnRecord {
     /// Display provenance only, derived from runtime events; never execution authority.
     pub internal_continuation: bool,
+    pub task_run_id: Option<String>,
+    pub restart_interrupted: bool,
     pub execution_facts: Vec<crate::types::CapabilityExecutionFactV1>,
     pub turn_id: String,
     pub session_id: String,
@@ -476,7 +478,13 @@ pub fn list_turns(
     let mut stmt = conn.prepare(
         "SELECT t.turn_id, t.session_id, t.workspace_id, t.rel_path, t.status, p.payload_json, t.created_at, t.updated_at, \
          EXISTS(SELECT 1 FROM agent_turn_events e WHERE e.workspace_id=t.workspace_id AND e.session_id=t.session_id AND e.turn_id=t.turn_id \
-           AND e.kind='turn_started' AND json_type(e.payload_json,'$.previewContinuationDiffId')='text') \
+           AND e.kind='turn_started' AND json_type(e.payload_json,'$.previewContinuationDiffId')='text'), \
+         t.task_run_id, \
+         (t.status = 'draft' AND ( \
+           EXISTS(SELECT 1 FROM agent_turn_events e WHERE e.workspace_id=t.workspace_id AND e.session_id=t.session_id AND e.turn_id=t.turn_id \
+             AND e.kind='turn_restart_interrupted') \
+           OR EXISTS(SELECT 1 FROM task_runs r WHERE r.task_run_id=t.task_run_id AND r.status='interrupted') \
+         )) \
          FROM agent_turns t JOIN agent_turn_payloads p ON p.payload_ref = t.payload_ref \
          WHERE t.workspace_id = ?1 AND t.session_id = ?2 ORDER BY t.created_at ASC",
     )?;
@@ -487,6 +495,8 @@ pub fn list_turns(
         })?;
         Ok(AgentTurnRecord {
             internal_continuation: r.get(8)?,
+            task_run_id: r.get(9)?,
+            restart_interrupted: r.get(10)?,
             execution_facts: super::capability_runtime::facts(
                 conn,
                 workspace_id,
@@ -982,5 +992,43 @@ mod tests {
             )
             .unwrap();
         assert_eq!(pending_count, 1);
+    }
+
+    // covers: BR-AG-PERSIST-001, BR-SYS-STATE-008
+    #[test]
+    fn stale_draft_turns_record_restart_interruption_projection_without_leaving_draft() {
+        let conn = fresh();
+        ensure_session(&conn, "ws1", "s1", "历史", "edit", 0, true).unwrap();
+        let mut p = payload("中断问题");
+        p.tool_summaries.clear();
+        p.diff_refs.clear();
+        save_turn(&conn, "ws1", "s1", "t-plain-draft", None, "draft", &p).unwrap();
+
+        let before = list_turns(&conn, "ws1", "s1").unwrap();
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].status, "draft");
+        assert!(!before[0].restart_interrupted);
+
+        assert_eq!(
+            crate::ag::task::mark_all_stale_as_interrupted(&conn).unwrap(),
+            0
+        );
+        // 幂等再调用一次不得重复写入事件
+        assert_eq!(
+            crate::ag::task::mark_all_stale_as_interrupted(&conn).unwrap(),
+            0
+        );
+        let after = list_turns(&conn, "ws1", "s1").unwrap();
+        assert_eq!(after[0].status, "draft");
+        assert!(after[0].restart_interrupted);
+        assert_eq!(after[0].task_run_id, None);
+        let event_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM agent_turn_events WHERE turn_id='t-plain-draft' AND kind='turn_restart_interrupted'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(event_count, 1);
     }
 }

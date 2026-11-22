@@ -36,7 +36,7 @@ provider 密钥无任何 command 经手（X-FORBID-001）。
 
 | command | 参数（语义） | 结果 | 特有错误 | 归属 |
 |---|---|---|---|---|
-| `ent.submit_byok` | 用户密钥 | 网关代持确认（本地不持久化/不日志/不回显、上送即清） | 上送失败→本地无残留 | BR-ENT-DATA-001（仍需有效订阅，不豁免门禁）；密钥管理（查看脱敏/轮换/删除）在门户 |
+| `ent.submit_byok` | 用户密钥 | 网关代持确认（本地不持久化/不日志/不回显完整密钥、上送即清） | 上送失败→本地无残留 | BR-ENT-DATA-001（仍需有效订阅，不豁免门禁）；桌面模型配置展示截断脱敏 preview，支持删除/重新上送；购买/账单/设备会话/注销在门户 |
 
 ## §4 用量与门户接口（CLOUD-GATE / BR-ENT-DATA-002）
 
@@ -50,7 +50,7 @@ provider 密钥无任何 command 经手（X-FORBID-001）。
 - **门禁不可绕过**（BR-ENT-VERIFY-001，G4/G5 强制）：静态无缓存通过/假通过路径；无订阅时
   invoke_model 返 gate_denied（含 autocomplete 高频路径）；断网明确拒绝。
 - **通道纯净**：依赖无 provider SDK（静态）；网络核验全部模型流量经网关、无 provider 直连。
-- **BYOK 零残留**：submit_byok 后无持久化/日志/回显（静态+运行核验）；无订阅 BYOK 被拒。
+- **BYOK 零残留**：submit_byok 后无持久化/日志/完整密钥回显（仅网关返回的截断脱敏 preview；静态+运行核验）；无订阅 BYOK 被拒。
 - **呈现数据源**：用量与服务端一致、本地不参与决策；open_portal 仅跳转；与云端 GW/LIC 契约测试。
 
 ## §6 债务
@@ -66,3 +66,4 @@ provider 密钥无任何 command 经手（X-FORBID-001）。
 |------|------|---------|
 | 2026-06-12 | v1.0 | 初版（实现前置件，商业化关键路径收尾）：ENT 接口协议——invoke_model（门禁前置+网关流式，唯一模型调用通道）/invoke_stream/submit_byok（零残留不豁免门禁）/get_subscription_state（服务端数据源）/open_portal（门户跳转）；X-SEQ-001/X-FORBID-001/002 接口层固化无绕过入口；零新增注册项；债务（高频凭证锚定 X-FORBID-002、用量粒度/BYOK API 延云端） |
 | 2026-08-07 | v1.1 | MODEL-CONFIG-01（DOC-SYNC-01 补登）：`submit_byok` 客户端实现闭合（ent::byok/gateway 落地代持提交与校验，本地零残留、无订阅仍被拒）；`get_models` 预设清单为云端下发契约（A-SYS-I-P-03），客户端仅消费，本次不新增命令面。 |
+| 2026-11-20 | v1.2 | MODEL-CONFIG-DOC-SYNC-01：按当前实现同步 BYOK 管理口径——桌面模型配置展示网关返回的截断脱敏 preview，支持删除/重新上送；门户仅购买/账单/设备会话/注销；完整密钥不回显。 |

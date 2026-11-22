@@ -907,7 +907,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [pageObjectScope, setPageObjectScope] = useState<"section" | "shared">("section");
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const [imageDropError, setImageDropError] = useState<string | null>(null);
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [conflictConfirm, setConflictConfirm] = useState<{
     message: string;
     resolve: (confirmed: boolean) => void;
@@ -1425,14 +1424,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         if (!mod) return false;
         const key = event.key.toLowerCase();
 
-        // ⌘S 保存：ws.save_doc（带加载基线，SM-WS-01）。
-        if (key === "s") {
-          event.preventDefault();
-          void saveCurrent().then((outcome) => {
-            if (!outcome.ok) setSaveNotice(outcome.message ?? "保存失败，编辑内容仍保留");
-          });
-          return true;
-        }
         // ⌘K InlineAssist：有选区时替换选区；无选区时按光标插入。
       if (key === "k") {
         event.preventDefault();
@@ -2001,7 +1992,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   };
 
   const saveCurrent = async (): Promise<{ ok: boolean; message?: string; conflict?: boolean }> => {
-    setSaveNotice(null);
     if (htmlSourceMode) {
       const current = edStore.getSnapshot();
       if (!openPath || current.openPath !== openPath || current.loadedContent === null) {
@@ -2159,7 +2149,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   };
 
   useEffect(() => {
-    setSaveNotice(null);
     conflictResolveRef.current?.(false);
   }, [openPath]);
 
@@ -2991,12 +2980,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           </div>
         </div>
       )}
-      {saveNotice && (
-        <div className="ed-inline-banner" role="alert">
-          <span>{saveNotice}</span>
-          <button type="button" aria-label="关闭保存提示" onClick={() => setSaveNotice(null)}>×</button>
-        </div>
-      )}
       <div
         className={
           `editor-paper${imageDropActive ? " editor-paper-image-drop-active" : ""}`
@@ -3046,13 +3029,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           </div>
         ) : htmlSourceMode ? (
           <textarea className="editor-source-view" aria-label="HTML 源码" spellCheck={false}
-            value={edStore.getSnapshot().loadedContent ?? ""} onChange={e => updateSourceText(e.target.value)}
-            onKeyDown={e => {
-              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-                e.preventDefault();
-                void saveCurrent().then(r => setSaveNotice(r.ok ? "已保存" : r.message ?? "保存失败"));
-              }
-            }} />
+            value={edStore.getSnapshot().loadedContent ?? ""} onChange={e => updateSourceText(e.target.value)} />
         ) : sourceView && editFormat === "markdown" ? (
           <>
             {sourceError && (

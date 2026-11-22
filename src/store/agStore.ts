@@ -36,6 +36,10 @@ export interface ChatMessage {
   turnStatus?: AgentTurnStatus;
   /** 后端 done 的阶段原因；completed 只表示回合结束。 */
   completionReason?: string;
+  /** 关联任务实例 ID（来自 AgentTurnRecord.task_run_id 恢复投影）。 */
+  taskRunId?: string;
+  /** 应用启动中断清算标记：该 draft 属于已退出旧进程，可结合事实核验重试。 */
+  restartInterrupted?: boolean;
   /** 本进程真实活动回合的保存依赖入口；不持久恢复授权。 */
   awaitingResourceSave?: { requestId: string; path: string };
   /** 本地未完成诊断，不代表后端终态；持久化由 AgentTurn payload.failure 承载。 */
@@ -780,6 +784,13 @@ export const agStore = {
   /** 清空该会话工具卡（新回合起）。 */
   clearToolCalls(sessionId: string) {
     mapSession(sessionId, (s) => ({ ...s, toolCalls: [] }));
+  },
+  /** 仅清理指定回合的工具卡（避免跨回合与恢复续轮误清历史工具卡）。 */
+  clearTurnToolCalls(sessionId: string, turnId: string) {
+    mapSession(sessionId, (s) => ({
+      ...s,
+      toolCalls: s.toolCalls.filter((t) => t.turnId !== turnId),
+    }));
   },
 };
 

@@ -1,11 +1,11 @@
 import { measurePageObjects, type PageObjectHeights } from "./pageObjects";
-import { sliceWithLineSplit } from "../../packages/genoffice/docs-renderer/pagination-lines";
+import { sliceWithLineSplit } from "./pagination-lines";
 import type {
   BlockBox,
   BlockMetaOf,
   PageSlice,
   SectionGeom,
-} from "../../packages/genoffice/docs-renderer/pagination-types";
+} from "./pagination-types";
 import {
   formatPageNumber,
   assertLayout,

@@ -72,8 +72,34 @@ pub fn resolve_in_workspace(root: &Path, rel_path: &str) -> Result<PathBuf, IpcE
         }
     }
     let mut result = root.to_path_buf();
+    let mut cursor = root.to_path_buf();
     for c in stack {
+        cursor.push(c);
+        // 拒绝路径任意级存在符号链接，防止通过 symlink 越出 workspace 根路径（包含悬空 symlink）。
+        if let Ok(meta) = std::fs::symlink_metadata(&cursor) {
+            if meta.file_type().is_symlink() {
+                return Err(escape_error(rel_path));
+            }
+        }
         result.push(c);
+    }
+    // 当 workspace root 已落盘时，校验最深已存在祖先的真实规范路径仍位于 canonical root 之下。
+    if let Ok(canon_root) = std::fs::canonicalize(root) {
+        let mut probe = result.as_path();
+        loop {
+            if probe.exists() {
+                let canon_probe =
+                    std::fs::canonicalize(probe).map_err(|_| escape_error(rel_path))?;
+                if !canon_probe.starts_with(&canon_root) {
+                    return Err(escape_error(rel_path));
+                }
+                break;
+            }
+            match probe.parent() {
+                Some(parent) => probe = parent,
+                None => return Err(escape_error(rel_path)),
+            }
+        }
     }
     Ok(result)
 }
@@ -153,5 +179,41 @@ mod tests {
             doc_type: "md".into(),
         };
         assert!(resolve_doc(&ws, &escaping).is_err());
+    }
+
+    #[cfg(unix)]
+    // covers: BR-WS-DATA-001
+    #[test]
+    fn symlink_escaping_workspace_is_rejected() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!(
+            "binder_ws_symlink_test_{}_{}",
+            std::process::id(),
+            nanos
+        ));
+        let root = base.join("ws");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let secret = outside.join("secret.txt");
+        std::fs::write(&secret, "top-secret").unwrap();
+
+        let link_file = root.join("leak.txt");
+        let link_dir = root.join("leak_dir");
+        let dangling = root.join("dangling.txt");
+        std::os::unix::fs::symlink(&secret, &link_file).unwrap();
+        std::os::unix::fs::symlink(&outside, &link_dir).unwrap();
+        std::os::unix::fs::symlink(outside.join("missing.txt"), &dangling).unwrap();
+
+        for bad in ["leak.txt", "leak_dir/secret.txt", "dangling.txt"] {
+            let err = resolve_in_workspace(&root, bad).unwrap_err();
+            assert_eq!(err.code, "WS_PATH_ESCAPE", "应拒绝符号链接越界: {bad}");
+        }
+        std::fs::create_dir_all(root.join("notes")).unwrap();
+        assert!(resolve_in_workspace(&root, "notes/new.md").is_ok());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

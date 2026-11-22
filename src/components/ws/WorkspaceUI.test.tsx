@@ -228,7 +228,6 @@ function renderNode(opts: {
   pending?: number;
   onOpenFile?: (path: string) => void;
   onPreviewFile?: (path: string) => void;
-  onEditDocx?: (path: string) => void;
 }) {
   return render(
     <FileTreeNode
@@ -239,7 +238,6 @@ function renderNode(opts: {
       stateOverride={opts.override ? { "a.md": opts.override } : undefined}
       pendingCount={opts.pending != null ? { "a.md": opts.pending } : undefined}
       onPreviewFile={opts.onPreviewFile}
-      onEditDocx={opts.onEditDocx}
     />,
   );
 }
@@ -310,15 +308,14 @@ describe("FileTreeNode 状态与只读预览模式标记", () => {
     expect(native.container.querySelector(".ftn-mode svg")).toBeTruthy();
     native.unmount();
 
-    // 形如 foo.draft.md.docx 不是 BDocx EditDraft，仍走原生只读预览并保留编辑入口按钮
+    // 形如 foo.draft.md.docx 不是 BDocx EditDraft，仍走原生只读预览，但不再有行内编辑按钮
     preview.mockClear();
     const deceptive = renderNode({
       node: fileNode("docx", { name: "foo.draft.md.docx", path: "foo.draft.md.docx", isBDocx: false }),
       onOpenFile: open,
       onPreviewFile: preview,
-      onEditDocx: vi.fn(),
     });
-    expect(deceptive.container.querySelector(".ftn-mode-edit")).toBeTruthy();
+    expect(deceptive.container.querySelector(".ftn-mode-edit")).toBeNull();
     fireEvent.click(deceptive.container.querySelector(".ftn-file") as HTMLButtonElement);
     expect(preview).toHaveBeenCalledWith("foo.draft.md.docx");
     expect(open).not.toHaveBeenCalled();
@@ -334,35 +331,24 @@ describe("FileTreeNode 状态与只读预览模式标记", () => {
     expect(bdocx.container.querySelector(".ftn-mode")).toBeNull();
   });
 
-  it("原生 docx 显示编辑按钮，点击触发创建草稿编辑且不触发预览（stopPropagation）", () => {
-    const edit = vi.fn();
+  it("原生 docx 行只保留只读预览标记，不再显示行内编辑按钮", () => {
     const preview = vi.fn();
     const { container } = renderNode({
       node: fileNode("docx", { name: "native.docx", path: "native.docx" }),
-      onEditDocx: edit,
       onPreviewFile: preview,
     });
-    const editBtn = container.querySelector(".ftn-mode-edit") as HTMLElement;
-    expect(editBtn).toBeTruthy();
-    // 点击编辑按钮 → 只触发 onEditDocx，不触发行点击的预览打开
-    fireEvent.click(editBtn);
-    expect(edit).toHaveBeenCalledWith("native.docx");
-    expect(preview).not.toHaveBeenCalled();
-    // 键盘可达（Enter 同样触发，不冒泡）
-    edit.mockClear();
-    fireEvent.keyDown(editBtn, { key: "Enter" });
-    expect(edit).toHaveBeenCalledWith("native.docx");
-    expect(preview).not.toHaveBeenCalled();
+    expect(container.querySelector(".ftn-mode-edit")).toBeNull();
+    expect(container.querySelector(".ftn-mode")).toBeTruthy();
+    fireEvent.click(container.querySelector(".ftn-file") as HTMLButtonElement);
+    expect(preview).toHaveBeenCalledWith("native.docx");
   });
 
-  it("编辑按钮仅对原生 docx 显示（xlsx/BDocx 无编辑按钮）", () => {
-    const edit = vi.fn();
-    const xlsx = renderNode({ docType: "xlsx", onEditDocx: edit });
+  it("xlsx / BDocx 不显示行内编辑按钮", () => {
+    const xlsx = renderNode({ docType: "xlsx" });
     expect(xlsx.container.querySelector(".ftn-mode-edit")).toBeNull();
     xlsx.unmount();
     const bdocx = renderNode({
       node: fileNode("docx", { name: "generated.docx", path: "generated.docx", isBDocx: true }),
-      onEditDocx: edit,
     });
     expect(bdocx.container.querySelector(".ftn-mode-edit")).toBeNull();
   });
@@ -656,23 +642,19 @@ describe("FileTree 文档打开失败日志", () => {
 
 // covers: BR-WS-DATA-001
 // covers: BR-DOC-DATA-001
-describe("FileTree 原生 DOCX 直达 EditDraft 编辑入口", () => {
+describe("FileTree 原生 DOCX 右键 EditDraft 编辑入口", () => {
   it("首次创建 EditDraft 时刷新工作区列表并打开编辑器；已存在 EditDraft 与会话时直接激活标签不重复打开", async () => {
     edStore.reset();
     tabsStore.reset();
     const mockedCreateDraft = vi.mocked(createDocxDraft);
     const mockedLoadDocs = vi.mocked(loadDocs);
 
-    // 场景 1：首次创建 EditDraft（按钮标题为“创建编辑草稿”）
+    // 场景 1：首次创建 EditDraft；行内编辑按钮已移除，右键菜单是文件树入口
     mockedCreateDraft.mockResolvedValueOnce({ relPath: "native.draft.docx", alreadyExisted: false });
     const firstView = renderFileTree([{ relPath: "native.docx", docType: "docx", isDir: false, isBDocx: false }]);
-    const firstEditBtn = firstView.container.querySelector(".ftn-mode-edit") as HTMLElement;
-    expect(firstEditBtn.getAttribute("title")).toBe("创建编辑草稿");
-    // 右键菜单也覆盖同一草稿入口（ED-X-D-01 §13：文件树 + 标签页 + 预览三处）
+    expect(firstView.container.querySelector(".ftn-mode-edit")).toBeNull();
     fireEvent.contextMenu(firstView.container.querySelector(".ftn-file") as HTMLElement);
-    expect(screen.getByRole("menuitem", { name: "创建编辑草稿" })).toBeTruthy();
-    fireEvent.keyDown(document, { key: "Escape" });
-    fireEvent.click(firstEditBtn);
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "创建编辑草稿" }));
     await act(async () => {});
 
     expect(mockedCreateDraft).toHaveBeenCalledWith("native.docx");
@@ -681,7 +663,7 @@ describe("FileTree 原生 DOCX 直达 EditDraft 编辑入口", () => {
     expect(tabsStore.getSnapshot().tabs.some((t) => t.kind === "doc" && t.path === "native.draft.docx")).toBe(true);
     firstView.unmount();
 
-    // 场景 2：EditDraft 已存在于工作区且 edStore 已有会话（按钮标题自动切换为“打开编辑草稿”）
+    // 场景 2：EditDraft 已存在于工作区且 edStore 已有会话；右键文案切换为“打开编辑草稿”
     vi.clearAllMocks();
     edStore.loadDoc("native.draft.docx", "<p>已有未保存内容</p>", "1", null, "html", "html");
     mockedCreateDraft.mockResolvedValueOnce({ relPath: "native.draft.docx", alreadyExisted: true });
@@ -689,9 +671,8 @@ describe("FileTree 原生 DOCX 直达 EditDraft 编辑入口", () => {
       { relPath: "native.docx", docType: "docx", isDir: false, isBDocx: false },
       { relPath: "native.draft.docx", docType: "docx", isDir: false, isBDocx: true },
     ]);
-    const secondEditBtn = secondView.container.querySelector(".ftn-mode-edit") as HTMLElement;
-    expect(secondEditBtn.getAttribute("title")).toBe("打开编辑草稿");
-    fireEvent.click(secondEditBtn);
+    fireEvent.contextMenu(secondView.container.querySelector('[data-ftn-path="native.docx"]') as HTMLElement);
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "打开编辑草稿" }));
     await act(async () => {});
 
     expect(mockedCreateDraft).toHaveBeenCalledWith("native.docx");

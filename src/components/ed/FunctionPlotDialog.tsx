@@ -53,7 +53,7 @@ export function FunctionPlotDialog({ open, onClose, onInsert }: FunctionPlotDial
   };
 
   return (
-    <div className="ed-fnplot-overlay" role="dialog" aria-label="插入函数图像" onClick={onClose}>
+    <div className="ed-fnplot-overlay" role="dialog" aria-modal="true" aria-label="插入函数图像" onClick={onClose}>
       <div className="ed-fnplot-dialog" onClick={(event) => event.stopPropagation()}>
         <header>
           <strong>插入函数图像</strong>

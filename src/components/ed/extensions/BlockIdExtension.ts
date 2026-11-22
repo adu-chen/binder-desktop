@@ -24,7 +24,7 @@ const CONTENT_BLOCK_TYPES = ["paragraph", "heading", "blockquote", "codeBlock", 
 const CONTAINER_BLOCK_TYPES = ["orderedList", "bulletList"];
 
 /** 所有应获得 blockId 的块类型（内容块 + 容器块）。 */
-const BINDER_BLOCK_TYPES = [...CONTENT_BLOCK_TYPES, ...CONTAINER_BLOCK_TYPES, "table", "coverPage", "tocBlock"];
+const BINDER_BLOCK_TYPES = [...CONTENT_BLOCK_TYPES, ...CONTAINER_BLOCK_TYPES, "table", "coverPage", "tocBlock", "shape", "columnChart"];
 
 /** 内容块类型集合（导出供其他模块使用）。 */
 export const CONTENT_BLOCK_SET = new Set(CONTENT_BLOCK_TYPES);
@@ -250,7 +250,10 @@ export const BlockIdExtension = Extension.create({
             default: null,
             parseHTML: (el) => extractRawStyleProp(el, "line-height"),
             renderHTML: (attrs) =>
-              attrs.lineHeight ? { style: `line-height: ${attrs.lineHeight}` } : {},
+              attrs.lineHeight ? {
+                style: `line-height: ${attrs.lineHeight}`,
+                ...(String(attrs.lineHeight).endsWith("pt") ? { "data-docx-line-rule": "exact" } : {}),
+              } : {},
           },
           marginTop: {
             default: null,

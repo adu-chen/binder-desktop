@@ -933,6 +933,8 @@ interface AgentTurnPayloadV2 {
 interface AgentTurnDto {
   /** Backend runtime provenance; display only, never continuation permission. */
   internal_continuation?: boolean;
+  task_run_id?: string | null;
+  restart_interrupted?: boolean;
   turn_id: string;
   session_id: string;
   workspace_id?: string;
@@ -1012,6 +1014,8 @@ function messageFromPersisted(message: PersistedChatMessage, turn: AgentTurnDto)
     segments: message.segments,
     startedAt: normalizeEpochMs(message.startedAt ?? turn.created_at),
     completedAt: normalizeEpochMs(message.completedAt ?? turn.updated_at),
+    ...(turn.task_run_id ? { taskRunId: turn.task_run_id } : {}),
+    ...(turn.restart_interrupted ? { restartInterrupted: true } : {}),
     ...(message.internalContinuation || turn.internal_continuation ? { internalContinuation: true } : {}),
   };
 }
@@ -1034,6 +1038,8 @@ function turnFailureMessage(turn: AgentTurnDto): ChatMessage | null {
     turnId: turn.turn_id,
     relPath: turn.rel_path ?? null,
     turnStatus: turn.status,
+    ...(turn.task_run_id ? { taskRunId: turn.task_run_id } : {}),
+    ...(turn.restart_interrupted ? { restartInterrupted: true } : {}),
   };
 }
 
@@ -1433,7 +1439,7 @@ async function maybeAutoContinueTask(
     return;
   }
   autoContinueProgress.set(run.taskRunId, signature);
-  await startTurn("继续完成当前任务；从最后一个已完成块之后继续，不要重复已生成的批次。", {
+  await startTurn("继续完成当前任务中尚未完成的目标，不要重复已生成的批次或已创建的文件。中间批次仅用 1–2 句简述本批改动，无需重复提醒确认或盘点既有卡片。", {
     autoContinue: true,
     internalContinuation: true,
     targetSessionId: sessionId,
@@ -1950,6 +1956,34 @@ export async function resolveDecisionAndContinue(
   try {
     const resolution = await resolveDecision(requestId, outcome);
     resolvedTaskRunId = resolution.taskRunId;
+    if (decisionTurn && outcome === "confirm" && pending?.requestId === requestId && pending.kind === "scope") {
+      const payload = pending.payload && typeof pending.payload === "object"
+        ? pending.payload as Record<string, unknown>
+        : null;
+      const rawTargets = payload?.targetPaths ?? payload?.target_paths;
+      const scopeDocx = Array.isArray(rawTargets)
+        ? rawTargets.find((item): item is string => typeof item === "string" && item.toLowerCase().endsWith(".docx"))
+        : undefined;
+      if (scopeDocx && edStore.getSnapshot().openPath !== scopeDocx) {
+        try {
+          const hadSession = Boolean(edStore.getSnapshot().sessions[scopeDocx]);
+          tabsStore.openDoc(scopeDocx);
+          if (!hadSession) await openDocument(scopeDocx);
+          else edStore.setActivePath(scopeDocx);
+        } catch (openError) {
+          console.warn("[ag-decision] scope target auto-open failed", scopeDocx, openError);
+        }
+      }
+      const edAfterScope = edStore.getSnapshot();
+      if (edAfterScope.openPath) {
+        decisionTurn.activeTarget = {
+          relPath: edAfterScope.openPath,
+          loadSeq: edAfterScope.loadSeq,
+          editFormat: edAfterScope.editFormat,
+          contentFormat: edAfterScope.contentFormat,
+        };
+      }
+    }
     if (decisionTurn && resolution.createDocumentDiffId) {
       const edAfterCreate = edStore.getSnapshot();
       if (edAfterCreate.openPath) {
@@ -2003,6 +2037,19 @@ export async function resolveDecisionAndContinue(
     }
     if (decisionTurn && ((error as { decisionResolved?: boolean })?.decisionResolved || originalInteractionSettled)) {
       await boundFailureDelivery(projectParkedCancellation(decisionTurn)).catch(settlementError => { console.error("[ag-result] original interaction replay unavailable",settlementError); return false; });
+      if (resolvedTaskRunId) {
+        const session = agStore.getSnapshot().sessions.find((candidate) => candidate.id === decisionTurn.sessionId);
+        if (session?.taskRuns?.some((run) => run.taskRunId === resolvedTaskRunId && run.status === "waiting")) {
+          agStore.hydrateSessionTaskRuns(
+            decisionTurn.sessionId,
+            session.taskRuns.map((run) => (
+              run.taskRunId === resolvedTaskRunId && run.status === "waiting"
+                ? { ...run, status: "interrupted", waitingReason: null }
+                : run
+            )),
+          );
+        }
+      }
     }
     if ((error as { decisionResolved?: boolean })?.decisionResolved && pending?.requestId === requestId) {
       agStore.clearPendingDecision(pending);
@@ -2532,8 +2579,8 @@ async function startTurnWithOptions(
     blockRefs?: { relPath: string; blockId: string; text: string; start?: number; end?: number }[];
     references?: ReferencePayload[];
     displayParts?: MessageContentPart[];
-    /** 显式重试必须先核实原回合；不复用其执行身份或裁决。 */
-    retryOf?: { sessionId: string; turnId: string };
+    /** 显式重试必须先核实原回合；不复用其执行身份或裁决。effectVerified 仅在用户查看核对摘要后二次确认。 */
+    retryOf?: { sessionId: string; turnId: string; effectVerified?: boolean };
     /** 受控恢复入口；只供已确认的裁决或编辑器预览回执使用。 */
     autoContinue?: boolean;
     /** 内部自动续跑标记：不伪造面向用户的 role=user 消息气泡。 */
@@ -2600,10 +2647,11 @@ async function startTurnWithOptions(
   if (opts?.retryOf) {
     const origin = opts.retryOf;
     const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
+    const findSource = () => agStore.getSnapshot().sessions.find((s) => s.id === origin.sessionId)?.messages
+      .find((m) => m.role === "user" && m.turnId === origin.turnId);
     const assertOrigin = () => {
       const current = agStore.getSnapshot();
-      const source = current.sessions.find((s) => s.id === origin.sessionId)?.messages
-        .find((m) => m.role === "user" && m.turnId === origin.turnId);
+      const source = findSource();
       if (!workspaceId || workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== workspaceId
         || current.activeSessionId !== origin.sessionId || current.activeTurn || current.sending
         || current.pendingDecision || clarifyingTurns.has(origin.sessionId)
@@ -2613,40 +2661,67 @@ async function startTurnWithOptions(
         || source.content !== prompt) {
         throw new Error("AG_RETRY_CONTEXT_CHANGED：原回合、会话或工作区状态已变化，未重新执行。");
       }
+      return source;
     };
-    assertOrigin();
-    let events: AgTurnEvent[];
-    try {
-      events = (await queryTurnExecutionEvidence({ workspaceId: workspaceId!, sessionId: origin.sessionId, turnId: origin.turnId })).events;
-    } catch (error) {
-      if (error instanceof Error && ["AG_RETRY_EVIDENCE_UNAVAILABLE", "AG_TOOL_RECEIPT_INVALID"].includes(error.message)) {
-        throw new Error("AG_RETRY_EFFECT_UNVERIFIED：原回合证据不完整或身份不一致，未重新执行。");
+    const initialSource = assertOrigin();
+    const frontendOnlyStartFailure = initialSource.turnFailure?.diagnostic?.observedAt === "frontend_start"
+      && !initialSource.restartInterrupted
+      && agStore.lastTurnEventSeq(origin.turnId) === 0
+      && !deStore.getSnapshot().diffs.some((d) => d.sessionId === origin.sessionId && d.turnId === origin.turnId);
+    if (!frontendOnlyStartFailure) {
+      let events: AgTurnEvent[];
+      try {
+        events = (await queryTurnExecutionEvidence({ workspaceId: workspaceId!, sessionId: origin.sessionId, turnId: origin.turnId })).events;
+      } catch (error) {
+        if (error instanceof Error && ["AG_RETRY_EVIDENCE_UNAVAILABLE", "AG_TOOL_RECEIPT_INVALID"].includes(error.message)) {
+          throw new Error("AG_RETRY_EFFECT_UNVERIFIED：原回合证据不完整或身份不一致，未重新执行。");
+        }
+        throw new Error("AG_RETRY_EVIDENCE_UNAVAILABLE：无法读取原回合执行证据，未重新执行。");
       }
-      throw new Error("AG_RETRY_EVIDENCE_UNAVAILABLE：无法读取原回合执行证据，未重新执行。");
-    }
-    if (!Array.isArray(events)) {
-      throw new Error("AG_RETRY_EVIDENCE_UNAVAILABLE：原回合证据格式无效，未重新执行。");
-    }
-    assertOrigin();
-    const readonlyTools = new Set(["read_doc", "list_docs", "workspace_glob", "search_text", "list_blocks", "list_tables", "list_images"]);
-    let previousSeq = 0;
-    const valid = events.length > 0 && events.every((event) => {
-      if (event.turnId !== origin.turnId || event.payloadVersion !== 1
-        || !Number.isSafeInteger(event.seq) || event.seq <= previousSeq) return false;
-      previousSeq = event.seq;
-      return true;
-    });
-    const terminal = events.filter((event) => event.type === "done" || event.type === "error");
-    const last = events[events.length - 1];
-    const safeTerminal = terminal.length === 1 && last === terminal[0]
-      && ((last?.type === "error" && last.retriable)
-        || (last?.type === "done" && last.stopReason === "cancelled"));
-    const possibleEffect = events.some((event) =>
-      ((event.type === "tool_request" || event.type === "tool_result") && !readonlyTools.has(event.toolName))
-      || event.type === "diff_proposed" || event.type === "decision_request_proposed"
-      || event.type === "decision_request_resolved");
-    if (!valid || !safeTerminal || previousSeq < agStore.lastTurnEventSeq(origin.turnId) || possibleEffect) {
-      throw new Error("AG_RETRY_EFFECT_UNVERIFIED：原回合未确认结束或可能已产生操作；请先核对已有结果，未重新执行。");
+      if (!Array.isArray(events)) {
+        throw new Error("AG_RETRY_EVIDENCE_UNAVAILABLE：原回合证据格式无效，未重新执行。");
+      }
+      let persistedTurn: AgentTurnDto | undefined;
+      try {
+        const listed = await dispatchCall<AgentTurnDto[]>("ag.list_turns", { sessionId: origin.sessionId });
+        if (Array.isArray(listed)) {
+          persistedTurn = listed.find(
+            (candidate) => candidate.turn_id === origin.turnId && candidate.session_id === origin.sessionId,
+          );
+        }
+      } catch {
+        persistedTurn = undefined;
+      }
+      const source = assertOrigin();
+      const readonlyTools = new Set(["read_doc", "list_docs", "workspace_glob", "search_text", "list_blocks", "list_tables", "list_images"]);
+      const restartInterrupted = Boolean(persistedTurn?.restart_interrupted || source.restartInterrupted);
+      let previousSeq = 0;
+      const valid = (events.length > 0 || restartInterrupted) && events.every((event) => {
+        if (event.turnId !== origin.turnId || event.payloadVersion !== 1
+          || !Number.isSafeInteger(event.seq) || event.seq <= previousSeq) return false;
+        previousSeq = event.seq;
+        return true;
+      });
+      const terminal = events.filter((event) => event.type === "done" || event.type === "error");
+      const last = events[events.length - 1];
+      const safeTerminal = terminal.length === 1 && last === terminal[0]
+        && ((last?.type === "error" && last.retriable)
+          || (last?.type === "done" && last.stopReason === "cancelled"));
+      const hasExecutionFacts = Array.isArray(persistedTurn?.execution_facts) && persistedTurn.execution_facts.length > 0;
+      const hasTurnDiffs = deStore.getSnapshot().diffs.some((d) => d.sessionId === origin.sessionId && d.turnId === origin.turnId);
+      const possibleEffect = events.some((event) =>
+        ((event.type === "tool_request" || event.type === "tool_result") && !readonlyTools.has(event.toolName))
+        || event.type === "diff_proposed" || event.type === "decision_request_proposed"
+        || event.type === "decision_request_resolved") || hasExecutionFacts || hasTurnDiffs;
+      const safeTerminalRetry = valid && safeTerminal && previousSeq >= agStore.lastTurnEventSeq(origin.turnId) && !possibleEffect;
+      const cleanRestartRetry = valid && restartInterrupted && terminal.length === 0 && !possibleEffect;
+      const verifiedAckRetry = valid
+        && origin.effectVerified === true
+        && ((restartInterrupted && terminal.length === 0)
+          || (safeTerminal && previousSeq >= agStore.lastTurnEventSeq(origin.turnId)));
+      if (!safeTerminalRetry && !cleanRestartRetry && !verifiedAckRetry) {
+        throw new Error("AG_RETRY_EFFECT_UNVERIFIED：原回合未确认结束或可能已产生操作；请先核对已有结果，未重新执行。");
+      }
     }
   }
   if (opts?.continuation && !opts.autoContinue) {
@@ -2798,6 +2873,7 @@ async function startTurnWithOptions(
     let terminalSeen = false;
     let pausedForClarification = false;
     let pausedForDecision = false;
+    let lastEditToolBlocked = false;
     let backendInvocationStarted = false;
     const finish = () => {
       if (settled) return;
@@ -2919,8 +2995,10 @@ async function startTurnWithOptions(
           void refreshSessionPlans(sessionId);
           agStore.clearTurnAction(sessionId, turnId);
           finish();
-          void maybeAutoContinueTask(sessionId, turnId, ev.stopReason, turnActiveDocPath, workspaceId)
-            .catch((error) => console.error("[ag-task] auto continue failed", error));
+          if (!lastEditToolBlocked) {
+            void maybeAutoContinueTask(sessionId, turnId, ev.stopReason, turnActiveDocPath, workspaceId)
+              .catch((error) => console.error("[ag-task] auto continue failed", error));
+          }
           break;
         case "error":
           terminalSeen = true;
@@ -3026,6 +3104,7 @@ async function startTurnWithOptions(
           agStore.clearPendingDecision({ requestId: ev.requestId, sessionId, turnId });
           break;
         case "diff_proposed": {
+          lastEditToolBlocked = false;
           // AI 经 propose_edit 生成了待裁决修改（PI-AG-08C）：投影为 diff 卡片；
           // 当前编辑器命中的块级 diff 会先进入 ED 草稿，accept 只确认，save 再落盘。
           const detail = (await loadDiffDetails([ev.diffId]).catch(() => []))
@@ -3193,6 +3272,9 @@ async function startTurnWithOptions(
               if (!requested || requested.name !== ev.toolName || requested.turnId !== turnId) throw new Error("AG_TOOL_RECEIPT_INVALID");
               receipt = validateToolCallReceipt(ev.executionReceipt,
                 { workspaceId, sessionId, turnId, toolCallId: ev.toolCallId, toolName: requested.name }, ev.success, ev.evidenceIds);
+              if (!ev.success && receipt.capabilityId === "document_edit" && receipt.completionStatus === "blocked") {
+                lastEditToolBlocked = true;
+              }
             }
             agStore.resolveToolCallById(sessionId, ev.toolCallId, ev.success,
               receipt ? `${summary} · ${receiptSummary(receipt)}` : summary || undefined, receipt);

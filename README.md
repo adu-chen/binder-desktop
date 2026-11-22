@@ -57,8 +57,7 @@ Binder 面向**用 AI 协同完成严肃写作与多文件文档构建的个人�
 ## 仓库结构
 
 ```
-src/                    前端（React + TypeScript，TipTap 编辑器、PRV 预览面板）
-packages/genoffice/     仓内托管的 GenOffice 原生 DOCX/PPTX 预览与分页引擎（Apache-2.0）
+src/                    前端（React + TypeScript，TipTap 编辑器、PRV 原生预览与共享分页布局引擎）
 src-tauri/src/          Rust 后端（Tauri commands、workspace、纯 Rust DOC/native_docx、AG、DE、PRV…）
 src-tauri/resources/    运行期资源：bdocx-agent-capabilities.json（BDocx 结构化能力清单）
 cloud/dev-gateway/      本地开发用 AI 网关（临时脚手架，非生产）
@@ -97,7 +96,7 @@ node server.mjs          # 需要 Node ≥ 22.5，以及你自己的 provider ke
 
 ### 构建与打包
 
-DOCX 预览（`packages/genoffice/` + 离线 MIT `katex` 数学公式渲染）与 `BDocx` 双向 OOXML 编辑/导出（纯 Rust `native_docx`）全部在进程内完成，**不依赖也不随包分发 Pandoc、LibreOffice 二进制或 `reference.docx` / Lua 过滤器**；[src-tauri/tauri.conf.json](src-tauri/tauri.conf.json) 配置严格离线 CSP。
+DOCX 预览（`src/components/prv/docx-parser/` + `src/documentLayout/` + 离线 MIT `katex` 数学公式渲染）与 `BDocx` 双向 OOXML 编辑/导出（纯 Rust `native_docx`）全部在进程内完成，**不依赖也不随包分发 Pandoc、LibreOffice 二进制或 `reference.docx` / Lua 过滤器**；[src-tauri/tauri.conf.json](src-tauri/tauri.conf.json) 配置严格离线 CSP。
 
 ```bash
 npm run build           # tsc && vite build
@@ -136,4 +135,4 @@ npm run tauri build     # macOS 桌面应用打包
 
 ## 许可证
 
-本项目为私有闭源软件（`UNLICENSED`，当前暂不开源），版权归权利人所有，详见 [LICENSE](LICENSE)。仓内托管的第三方预览组件 `packages/genoffice/` 保留 Apache-2.0 等上游许可与声明，详见 [GENOFFICE-NOTICE](packages/genoffice/GENOFFICE-NOTICE)；仓库不包含 Pandoc 或 LibreOffice 二进制。
+本项目为私有闭源软件（`UNLICENSED`，当前暂不开源），版权归权利人所有，详见 [LICENSE](LICENSE)。内化于 `src/components/prv/` 与 `src/documentLayout/` 的第三方只读预览与分页组件保留 Apache-2.0 等上游许可与声明，详见 [GENOFFICE-NOTICE](src/components/prv/GENOFFICE-NOTICE)；仓库不包含 Pandoc 或 LibreOffice 二进制。

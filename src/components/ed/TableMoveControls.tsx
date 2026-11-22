@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
+import { moveTableRowTo, currentRowIndex } from "../../services/edTableCommands";
 import { activeTableSnapshot, moveActiveTable } from "../../services/edTableOps";
 import { normalizeTableCellShading } from "./extensions/TableCellShading";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
@@ -15,7 +16,7 @@ function activeTableElement(editor: Editor): HTMLElement | null {
   // 真实 TableView 可能用 .tableWrapper 包裹 table；优先从当前选区 DOM 反查，避免依赖
   // nodeDOM(tablePos) 在不同 TipTap/ProseMirror NodeView 下返回 wrapper、table 或 null 的差异。
   const selectionDom = editor.view.domAtPos(editor.state.selection.from).node;
-  const selectedTable = tableElementFromNode(selectionDom);
+  const selectedTable = selectionDom === editor.view.dom ? null : tableElementFromNode(selectionDom);
   if (selectedTable) return selectedTable;
 
   const $from = editor.state.selection.$from;
@@ -59,6 +60,7 @@ export function TableMoveControls({
   editor: Editor | null;
   enabled?: boolean;
 }) {
+  const drag = useRef<{ doc: Editor["state"]["doc"]; row: number; table: HTMLTableElement; pointer: number } | null>(null);
   const [view, setView] = useState<MoveControlView | null>(null);
   // 表格右键（CTX-MENU-01）：删除表格快捷入口（stopPropagation 避免冒泡到编辑器右键）。
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
@@ -152,6 +154,32 @@ export function TableMoveControls({
       }}
     >
       <span className="ed-context-label">表格</span>
+      <button
+        type="button"
+        title="将当前行拖到同表的目标行"
+        aria-label="拖动当前行"
+        style={{ touchAction: "none", cursor: "grab" }}
+        disabled={!editor?.isEditable || !supports("insert_row")}
+        onPointerDown={event => {
+          const table = view.anchor.querySelector("table");
+          if (!editor || !table || event.button !== 0) return;
+          const row = currentRowIndex(editor.state.tr);
+          if (row === null) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { doc: editor.state.doc, row, table, pointer: event.pointerId };
+        }}
+        onLostPointerCapture={() => { drag.current = null; }}
+        onPointerUp={event => {
+          const start = drag.current;
+          drag.current = null;
+          if (!editor || !start || start.pointer !== event.pointerId || start.doc !== editor.state.doc || currentRowIndex(editor.state.tr) !== start.row) return;
+          const target = event.currentTarget.ownerDocument.elementFromPoint(event.clientX, event.clientY)?.closest("tr");
+          if (!target || target.closest("table") !== start.table) return;
+          const tr = editor.state.tr;
+          if (moveTableRowTo(tr, target.rowIndex)) editor.view.dispatch(tr);
+        }}
+      >拖行</button>
       <button
         type="button"
         aria-label="上方插行"

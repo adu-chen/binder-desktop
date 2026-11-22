@@ -203,7 +203,9 @@ pub(super) fn parse_shape_with_widths(
     let geom_index = drawing_xml.find("a:prstGeom")?;
     let geom_tail = &drawing_xml[geom_index..];
     let geom_open = geom_tail.split('>').next().unwrap_or("");
-    let preset = preset_of(xml_attr(geom_open, "prst")?.as_str())?.to_string();
+    let mut preset = preset_of(xml_attr(geom_open, "prst")?.as_str())?.to_string();
+
+    if preset == "line" && drawing_xml.contains(r#"<a:tailEnd type="triangle""#) { preset = "arrow".into(); }
 
     // 填充与描边（a:ln 内查找，避免误取描边颜色作为填充）
     let ln_start = drawing_xml.find("a:ln ").or_else(|| drawing_xml.find("a:ln>"));

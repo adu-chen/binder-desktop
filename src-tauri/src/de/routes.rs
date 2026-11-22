@@ -723,32 +723,43 @@ pub(crate) fn route_list_diff_details(
             let after_content: Option<Vec<u8>> = r.get(11)?;
             let style_ops_json: Option<String> = r.get(12)?;
             let preview_checkpoint_required: bool = r.get(13)?;
-            let style_ops = style_ops_json
+            let raw_style_ops = style_ops_json
                 .as_deref()
                 .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
                 .unwrap_or(serde_json::Value::Null);
-            let table_ops = style_ops
+            let table_ops = raw_style_ops
                 .get("kind")
                 .and_then(|kind| (kind == "table_ops").then_some(()))
-                .and_then(|_| style_ops.get("payload").cloned());
-            let block_ops = style_ops
+                .and_then(|_| raw_style_ops.get("payload").cloned());
+            let block_ops = raw_style_ops
                 .get("kind")
                 .and_then(|kind| (kind == "block_ops").then_some(()))
-                .and_then(|_| style_ops.get("payload").cloned());
-            let image_ops = style_ops
+                .and_then(|_| raw_style_ops.get("payload").cloned());
+            let image_ops = raw_style_ops
                 .get("kind")
                 .and_then(|kind| (kind == "image_ops").then_some(()))
-                .and_then(|_| style_ops.get("payload").cloned());
+                .and_then(|_| raw_style_ops.get("payload").cloned());
+            let style_ops_payload = if raw_style_ops
+                .get("kind")
+                .and_then(|kind| kind.as_str())
+                == Some("style_ops")
+            {
+                raw_style_ops.get("payload").cloned()
+            } else if raw_style_ops.is_array() {
+                Some(raw_style_ops.clone())
+            } else {
+                None
+            };
             let image_before = image_ops
                 .as_ref()
-                .and_then(|_| style_ops.get("imageBefore").cloned());
+                .and_then(|_| raw_style_ops.get("imageBefore").cloned());
             let image_after = image_ops
                 .as_ref()
-                .and_then(|_| style_ops.get("imageAfter").cloned());
+                .and_then(|_| raw_style_ops.get("imageAfter").cloned());
             let image_affected_block_ids = image_ops
                 .as_ref()
-                .and_then(|_| style_ops.get("imageAffectedBlockIds").cloned());
-            let projection_meta = style_ops.get("_projection").cloned();
+                .and_then(|_| raw_style_ops.get("imageAffectedBlockIds").cloned());
+            let projection_meta = raw_style_ops.get("_projection").cloned();
             let after_text = after_content
                 .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
                 .unwrap_or_default();
@@ -806,6 +817,8 @@ pub(crate) fn route_list_diff_details(
                         "table_ops"
                     } else if image_ops.is_some() {
                         "image_ops"
+                    } else if style_ops_payload.is_some() {
+                        "style_ops"
                     } else {
                         "replace_document"
                     })),
@@ -818,11 +831,7 @@ pub(crate) fn route_list_diff_details(
                     "snapshot_source": projection_meta.as_ref().and_then(|meta| meta.get("snapshotSource")).cloned().unwrap_or_else(|| serde_json::json!("disk_snapshot")),
                     "base_session_version": projection_meta.as_ref().and_then(|meta| meta.get("baseSessionVersion")).cloned(),
                     "base_content_hash": projection_meta.as_ref().and_then(|meta| meta.get("baseContentHash")).cloned(),
-                    "style_ops": if block_ops.is_some() || table_ops.is_some() || image_ops.is_some() {
-                        serde_json::Value::Null
-                    } else {
-                        style_ops
-                    },
+                    "style_ops": style_ops_payload.unwrap_or(serde_json::Value::Null),
                     "block_ops": block_ops,
                     "table_ops": table_ops,
                     "image_ops": image_ops,
@@ -1002,5 +1011,96 @@ mod image_diff_history_tests {
         let err =
             render_docx_bytes_from_stored_diff(b"<p>x</p>", Some(&bad_style_ops)).unwrap_err();
         assert_eq!(err.code, "DOC_PAGE_SETUP_INVALID");
+    }
+
+    // covers: BR-DE-DATA-001, BR-DE-DATA-002
+    #[test]
+    fn style_ops_and_replace_document_projection_replay_preserve_metadata() {
+        let state = state_with_image_diff();
+        {
+            let conn = state.db.lock().unwrap();
+            conn.execute(
+                "INSERT INTO diff_payloads \
+                 (payload_ref, workspace_id, rel_path, after_content, before_snapshot, is_new_doc, style_ops, created_at) \
+                 VALUES ('p-style','ws-image','notes/b.docx',X'','before',0,?1,0)",
+                [serde_json::json!({
+                    "kind": "style_ops",
+                    "payloadVersion": 1,
+                    "payload": [{
+                        "op": "set_mark",
+                        "blockId": "b1",
+                        "start": 0,
+                        "end": 4,
+                        "mark": { "type": "bold" }
+                    }],
+                    "_projection": {
+                        "patchKind": "style_ops",
+                        "blockId": "b1",
+                        "beforeText": "原文",
+                        "afterText": "原文（样式变更）",
+                        "locationLabel": "第 1 段",
+                        "draftMode": "current_editor",
+                        "snapshotSource": "active_editor"
+                    }
+                })
+                .to_string()],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO diff_payloads \
+                 (payload_ref, workspace_id, rel_path, after_content, before_snapshot, is_new_doc, style_ops, created_at) \
+                 VALUES ('p-rdoc','ws-image','notes/c.md',?1,'old',0,?2,0)",
+                rusqlite::params![
+                    b"new".to_vec(),
+                    serde_json::json!({
+                        "_projection": {
+                            "patchKind": "replace_document",
+                            "beforeText": "old",
+                            "afterText": "new",
+                            "locationLabel": "整篇文档"
+                        }
+                    })
+                    .to_string(),
+                ],
+            )
+            .unwrap();
+            for (diff_id, payload_ref, rel_path) in [
+                ("d-style", "p-style", "notes/b.docx"),
+                ("d-rdoc", "p-rdoc", "notes/c.md"),
+            ] {
+                let diff = crate::types::PendingDiff {
+                    diff_id: diff_id.into(),
+                    proposal_batch_id: diff_id.into(),
+                    group_index: 1,
+                    group_count: 1,
+                    target: crate::types::DocRef {
+                        workspace_id: "ws-image".into(),
+                        rel_path: rel_path.into(),
+                        doc_type: "md".into(),
+                    },
+                    origin_module: "AG".into(),
+                    status: crate::types::DiffStatus::Pending,
+                    payload_ref: payload_ref.into(),
+                    created_at: 2,
+                };
+                workspace::diff_apply::persist_diff(&conn, &diff).unwrap();
+            }
+        }
+        let result = route_list_diff_details(
+            &request("de.list_diffs", serde_json::json!({ "diffIds": ["d-style", "d-rdoc"] })),
+            &state,
+        )
+        .unwrap();
+        let arr = result.as_array().unwrap();
+        let style_proj = &arr.iter().find(|d| d["diff_id"] == "d-style").unwrap()["projection"];
+        assert_eq!(style_proj["patch_kind"], "style_ops");
+        assert_eq!(style_proj["before_text"], "原文");
+        assert_eq!(style_proj["location_label"], "第 1 段");
+        assert_eq!(style_proj["style_ops"][0]["op"], "set_mark");
+        assert_eq!(style_proj["style_ops"][0]["blockId"], "b1");
+
+        let rdoc_proj = &arr.iter().find(|d| d["diff_id"] == "d-rdoc").unwrap()["projection"];
+        assert_eq!(rdoc_proj["patch_kind"], "replace_document");
+        assert!(rdoc_proj["style_ops"].is_null());
     }
 }

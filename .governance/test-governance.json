@@ -380,7 +380,6 @@
       "code": "PRV",
       "risk": "high",
       "source_globs": [
-        "packages/genoffice/**",
         "src/components/prv/**",
         "src/services/prvService*",
         "src/services/tableData*",

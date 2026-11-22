@@ -8,17 +8,16 @@ or commercially exploit this software is granted except as explicitly authorized
 in writing by the copyright holder.
 
 Third-party notices:
-- Vendored GenOffice components under `packages/genoffice/` (`docs-renderer/`,
-  `docx-engine/`, `pptx-engine/`) remain subject to the Apache License 2.0
-  (`packages/genoffice/GENOFFICE-LICENSE` and `packages/genoffice/GENOFFICE-NOTICE`).
-- Third-party components and test fixtures inside `packages/genoffice/`:
-  - `packages/genoffice/docx-engine/src/vendor/emf-converter/`: Apache License 2.0
-    (`packages/genoffice/docx-engine/src/vendor/emf-converter/LICENSE`).
-  - `packages/genoffice/pptx-engine/src/vendor/mtx/`: Mozilla Public License 2.0
-    (`packages/genoffice/pptx-engine/src/vendor/mtx/LICENSE`).
-  - `packages/genoffice/pptx-engine/tests/fixtures/` (`01_standard_business.pptx`,
-    `05_unicode_cjk_emoji.pptx`): MIT License / python-pptx
-    (`packages/genoffice/pptx-engine/tests/fixtures/LICENSE-python-pptx.txt`).
+- Internalized GenOffice read-only preview & pagination components under
+  `src/documentLayout/` (`pagination-*.ts`, `dom-range.ts`) and
+  `src/components/prv/` (`docx-parser/`, `pptx-parser/`, `ooxml-shared/`)
+  remain subject to the Apache License 2.0
+  (`src/components/prv/GENOFFICE-LICENSE` and `src/components/prv/GENOFFICE-NOTICE`).
+- Third-party sub-components inside `src/components/prv/`:
+  - `src/components/prv/docx-parser/vendor/emf-converter/`: Apache License 2.0
+    (`src/components/prv/docx-parser/vendor/emf-converter/LICENSE`).
+  - `src/components/prv/pptx-parser/vendor/mtx/`: Mozilla Public License 2.0
+    (`src/components/prv/pptx-parser/vendor/mtx/LICENSE`).
 - Bundled frontend dependencies declared in `package.json` (including offline
   math rendering via MIT-licensed `katex` and its local font assets, `fast-xml-parser`
   under MIT, `utif2` under MIT, and `jszip` under MIT / GPL-3.0-or-later elected under MIT)

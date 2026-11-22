@@ -385,10 +385,42 @@ length/max_tokens保持未完成：记录实际输出限额、供应商安全用
 2. **工具说明单一化**：提示词中移除独立的 `write_content` 说明及富文档 `replace_block` 提及，统一收敛为 `propose_edit` 单一编辑入口说明。
 3. **单 Turn 预览同步续写指令**：移除跨回合伪造续写提示，明确「每次 `propose_edit` 调用后，预览内容立即写入编辑器 `LogicalState`，工具结果会直接返回更新后的 `sessionVersion`、`contentHash` 与新建 `createdBlockIds`；若长文或多处修改需分批完成，请在同一回合直接基于最新返回的 `blockId` 与版本继续调用 `propose_edit`」。
 
+### M2 编辑粒度分级与差异化提示词策略（2026-11-17）
+
+1. **`_binderTurn` 意图粒度声明**：在 `native-business-tool-v1` 中保留 `_binderTurn` 顶层语义控制，并在 `intent.editGranularity` 中引入 `micro_edit | local_polish | structural_refactor | long_continuation` 四级粒度（仅允许用于 `edit` / `create_document` 或 `content_proposal`）。
+2. **差异化提示词与预算裁剪**：`capability_instructions` 根据 `editGranularity` 与当前文档是否存在已验证选区（`has_verified_selection`）按需注入微改、局部润色、结构重排或长文续写策略；`micro_edit + has_verified_selection` 时裁剪掉工作区盘点、结构计划、任务裁决与 `[CHUNK BUDGET]` 长文拆批噪音，直接收敛为单卡 `propose_edit`。
+3. **先读硬门选区豁免**：长文档（`requires_read_before_edit = true`）下，仅当 `micro_edit` / `local_polish` 且 `propose_edit` 修改目标块全部命中已验证有效选区（非 `replace_document` / 表格 / 图片操作）时豁免 `AG_CURRENT_DOC_READ_REQUIRED`。
+
+### M3 文档编辑与排版工艺心智（2026-11-17）
+
+1. **格式感知与单包按需注入**：`resolve_target_craft_format` 按“当前打开文档路径扩展名 → 快照 `editable_kind`/`content_format` → `ExplicitEditTargetSet` → `intent.target_candidates`”识别目标格式（`Docx` / `Html` / `Markdown` / `PlainText`），兼顾新建文档与跨文档编辑，避免 `.md` 打开快照被误判为 HTML。
+2. **工艺心智分层**：`CRAFT_MINDSET_COMMON`（防 AI 腔、事实密度、语境延续）为全编辑/新建基线；`CRAFT_MINDSET_DOCX`（H1–H3 层级规划、视觉节奏、表格化表达与 `style_ops`/`table_ops` 协同）、`CRAFT_MINDSET_HTML`（HTML 语义建档与锚点维护）、`CRAFT_MINDSET_MARKDOWN`（Markdown 结构层级、GFM 表格与克制排版）按单格式注入。
+3. **与 M2 粒度联动**：`micro_edit` 仅注入 `CRAFT_MINDSET_COMMON`，不注入全篇排版工艺；其余编辑粒度及 `CreateDocument` 按目标格式注入对应单一工艺心智包。
+
+### M4 分层上下文感知与长文档大纲先行视图（2026-11-17）
+
+1. **Outline-First 长文档索引**：当当前文档超过 `DOC_CTX_CAP`（16,000 字符）时，废除旧“前 20 块截断”清单，改由 `build_long_doc_outline_manifest` 扫描全篇标题（`h1`–`h6` / `heading` / Markdown `#`），按文档顺序投影全篇标题锚点（`[H{level}] #{block_index} [id=...]`）与每章块数/字数估算；无标题长文则紧凑展示前 8 块索引，引导模型依据大纲 `block_id` 定点调用 `read_doc(blocks)` 或 `search_text`。
+2. **跨块选区多锚点透传**：`AgentContextSelectionFactV2` 携带可选 `blockIds` 列表，`verified_selection_block_ids` 全量收集有效跨块选区覆盖的块 ID，与 M2 局部/微改先读豁免无缝联动。
+
+### M5 任务编排与多批续跑节奏控制（2026-11-17）
+
+1. **显式批次遥测与节奏信号**：`proposal_result_projection` 在每次 `propose_edit` 成功后返回 `batch_index`（基于 `preview_chunk_count + 1`）与 `pacing_hint`（`continue` ≤ 3 批 / `continue_or_conclude` 4–7 批 / `wrap_up` ≥ 8 批），引导长文多批生成有序推进与收尾。
+2. **断点锚点提取与续写引导**：`extract_last_proposal_anchor` 自动提取 `next_anchor_block_id`（优先 `created_block_ids.last()`，否则取末个操作 `block_id` / `anchor_block_id`），在工具回执中显式引导模型基于最新 `currentDocument` 与 `next_anchor_block_id` 续写下一批。
+
+### M7 工具契约与富文档操作编译器扩展（2026-11-17）
+
+1. **`propose_edit(blocks)` 轻量编译器扩展**：支持 `paragraph`、`heading`、`bullet_list`、`ordered_list`、`blockquote`、`code_block` 六类块，以及结构化 `runs` 内联格式组合（`bold`/`italic`/`underline`/`strike`/`subscript`/`superscript`/`code`/`link`/`highlight`/`textStyle`，拒绝不安全 `link.href`）。
+2. **前后端受控容器插入闭环**：后端 `block_ops.rs` 与前端 `edBlockOps.ts` 在 `insert_before` / `insert_after` / `append`（及回滚）中放行受控容器节点 `bulletList` / `orderedList` / `blockquote`（递归校验内部只含合法文本块且严禁受保护节点），`replace_node` 仍保持 textblock 边界不变。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-17 | v1.53 | M7 工具契约与富文档操作编译器：`propose_edit(blocks)` 扩展支持 `bullet_list`/`ordered_list`/`blockquote`/`code_block` 与 `runs` 内联格式组合，并打通 `block_ops.rs` 与 `edBlockOps.ts` 受控容器插入与回滚。 |
+| 2026-11-17 | v1.52 | M5 任务编排与多批续跑调度：在 `proposal_result_projection` 新增 `batch_index`、`next_anchor_block_id` 与 `pacing_hint`，强化长文多批节奏控制与断点锚点引导。 |
+| 2026-11-17 | v1.51 | M4 分层上下文感知：上线长文档 Outline-First 大纲先行视图替换前 20 块截断清单，并补齐 `AgentContextSelectionFactV2.blockIds` 跨块选区多锚点与先读豁免联动。 |
+| 2026-11-17 | v1.50 | M3 文档编辑与排版工艺心智：新增 `resolve_target_craft_format` 与按格式（`.docx` / `.html` / `.md`）按需注入工艺心智包，并与 M2 `micro_edit` 粒度联动裁剪。 |
+| 2026-11-17 | v1.49 | M2 意图识别与目标范围收敛：接入 `editGranularity` 差异化提示词策略、`micro_edit` 预算/指令裁剪与已验证选区先读豁免，消除过度读取与过度确认。 |
 | 2026-11-13 | v1.48 | AG-BASELINE-CONVERGENCE-01：提示词与代码同相净化——移除 `<binder-turn-control>` / `_binderTurn` 控制封套八股、合并 `write_content` 说明入 `propose_edit`、对齐单 Turn 内置预览同步握手连续编辑指令。 |
 | 2026-11-01 | v1.47 | PI-AG-LENGTH-25：所有回合注入 CHUNK BUDGET（6–8 块/批）；长度截断自动缩小批次重试。 |
 | 2026-11-01 | v1.46 | PI-AG-PROMPT-23：清理 diff 生命周期声明；工具描述与模型 facts 投影不再暴露 accepted/saved/state。 |

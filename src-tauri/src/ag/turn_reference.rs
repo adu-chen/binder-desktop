@@ -110,6 +110,8 @@ pub(super) fn build_turn_reference_runtime(
             block_id: block_ref.block_id.clone(),
             start: block_ref.start,
             end: block_ref.end,
+            block_ids: None,
+            end_offset: None,
             text: block_ref.text.clone(),
             label: None,
         };
@@ -158,6 +160,8 @@ mod tests {
             block_id: "block-1".into(),
             start: Some(0),
             end: Some(4),
+            block_ids: None,
+            end_offset: None,
             text: "same".into(),
             label: None,
         };

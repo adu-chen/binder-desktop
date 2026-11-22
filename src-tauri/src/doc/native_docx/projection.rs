@@ -35,7 +35,7 @@ pub(crate) struct DocProjection {
     pub(super) blocks: Vec<ProjectedBlock>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ProjectedBlock {
     /// 打开链已注入的会话内锚（`block_backfill`，形如 `b_{时间戳}_{序号}`）。
@@ -77,6 +77,8 @@ pub(super) struct ProjectedBlock {
     pub(super) protected_layout: Option<ProjectedProtectedLayout>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) revision_model: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) columns: Option<super::chart::Columns>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) shape: Option<ProjectedShape>,
 }
@@ -391,6 +393,10 @@ fn project_cover_line(line: &super::blocks::CoverLine) -> ProjectedCoverLine {
 
 fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
     match &block.content {
+        NormalizedBlockContent::ColumnChart(rows) => ProjectedBlock {
+            kind: "columnChart", block_id: block.block_id.clone(), docx_index: block.docx_index,
+            columns: Some(rows.clone()), ..Default::default()
+        },
         NormalizedBlockContent::Shape(shape) => project_shape(shape, block.docx_index),
         NormalizedBlockContent::Paragraph(paragraph) => project_paragraph(
             paragraph,
@@ -417,6 +423,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             layout_section_end: None,
             protected_layout: None,
             revision_model: None,
+            columns: None,
             shape: None,
         },
         NormalizedBlockContent::CoverPage {
@@ -454,6 +461,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             layout_section_end: None,
             protected_layout: None,
             revision_model: None,
+            columns: None,
             shape: None,
         },
         NormalizedBlockContent::Toc {
@@ -485,6 +493,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             layout_section_end: None,
             protected_layout: None,
             revision_model: None,
+            columns: None,
             shape: None,
         },
         NormalizedBlockContent::Protected { kind, fallback } => ProjectedBlock {
@@ -506,6 +515,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             layout_section_end: None,
             protected_layout: None,
             revision_model: None,
+            columns: None,
             shape: None,
         },
         NormalizedBlockContent::ProtectedText { kind, layout, .. } => ProjectedBlock {
@@ -527,6 +537,7 @@ fn project_block(block: &NormalizedTopBlock) -> ProjectedBlock {
             layout_section_end: None,
             protected_layout: layout.as_ref().map(project_protected_layout),
             revision_model: Some(kind == "revision"),
+            columns: None,
             shape: None,
         },
     }
@@ -631,7 +642,8 @@ fn project_paragraph(
         layout_section_end: None,
         protected_layout: None,
         revision_model: None,
-        shape: None,
+        columns: None,
+            shape: None,
     }
 }
 
@@ -850,6 +862,7 @@ fn project_shape(shape: &super::shape_read::NormalizedShape, docx_index: Option<
         protected_fallback: None,
         protected_layout: None,
         revision_model: None,
+        columns: None,
         shape: Some(ProjectedShape {
             preset: shape.preset.clone(),
             anchor: shape.anchor.clone(),

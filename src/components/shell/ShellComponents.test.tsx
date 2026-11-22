@@ -11,6 +11,10 @@ import { closeStore } from "../../store/closeStore";
 import { deStore } from "../../store/deStore";
 import { edStore } from "../../store/edStore";
 import { tabsStore } from "../../store/tabsStore";
+import { WorkspaceSaveAll } from "./WorkspaceSaveAll";
+
+const saveAllMock = vi.hoisted(() => ({ saveAllOpenDocuments: vi.fn() }));
+vi.mock("../../services/edService", () => saveAllMock);
 
 // Migrated intact from src/shell/App.test.tsx.
 {
@@ -346,7 +350,9 @@ describe("TabStrip · 标签右键（CTX-MENU-01）", () => {
     expect(item).toBeTruthy();
 
     fireEvent.mouseDown(item);
-    expect(screen.queryByRole("tablist")).toBeNull(); // 唯一标签关闭后标签栏隐藏
+    // 唯一标签关闭后保留空标签栏：顶部 34px 灰色条继续承担三栏对齐与窗口拖拽区。
+    expect(screen.queryByRole("tablist")).not.toBeNull();
+    expect(container.querySelectorAll("[data-tab-id]")).toHaveLength(0);
     unmount();
 
     // 未保存（dirty）标签关闭触发内联确认条而非阻塞弹窗，取消保留、确认则关闭
@@ -478,4 +484,51 @@ describe("ContextMenu 统一右键菜单（CTX-MENU-01）", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 });
+describe("WorkspaceSaveAll（REQ-ED-019 工作区级保存全部）", () => {
+  beforeEach(() => {
+    saveAllMock.saveAllOpenDocuments.mockReset();
+    saveAllMock.saveAllOpenDocuments.mockResolvedValue({ saved: ["a.md"], failed: [], skipped: [] });
+  });
+
+  it("⌘S 在窗口捕获阶段触发保存全部并显示结果", async () => {
+    render(<WorkspaceSaveAll />);
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
+    await waitFor(() => expect(saveAllMock.saveAllOpenDocuments).toHaveBeenCalledOnce());
+    expect(await screen.findByText("已保存 1 个文档")).toBeTruthy();
+  });
+
+  it("Ctrl+S 兼容非 macOS，Alt/Shift 与按键重复不触发", async () => {
+    render(<WorkspaceSaveAll />);
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", ctrlKey: true });
+    await waitFor(() => expect(saveAllMock.saveAllOpenDocuments).toHaveBeenCalledOnce());
+
+    saveAllMock.saveAllOpenDocuments.mockClear();
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true, repeat: true });
+    expect(saveAllMock.saveAllOpenDocuments).not.toHaveBeenCalled();
+  });
+
+  it("冲突失败保留在提示中并可展开查看，不伪装成功", async () => {
+    saveAllMock.saveAllOpenDocuments.mockResolvedValue({
+      saved: ["a.md"],
+      failed: [{ relPath: "b.md", message: "磁盘内容已变化", conflict: true }],
+      skipped: [],
+    });
+    render(<WorkspaceSaveAll />);
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
+    expect(await screen.findByText("已保存 1 个，1 个失败")).toBeTruthy();
+    fireEvent.click(screen.getByText("查看失败文档"));
+    expect(screen.getByText("b.md")).toBeTruthy();
+    expect(screen.getByText("磁盘内容已变化")).toBeTruthy();
+  });
+
+  it("卸载后不再监听窗口快捷键", () => {
+    const { unmount } = render(<WorkspaceSaveAll />);
+    unmount();
+    fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
+    expect(saveAllMock.saveAllOpenDocuments).not.toHaveBeenCalled();
+  });
+});
+
 }

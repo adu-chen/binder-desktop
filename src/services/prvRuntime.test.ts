@@ -5,7 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: vi.fn((p: string) => `asset://localhost/${encodeURIComponent(p)}`),
 }));
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import { previewDoc, exportDoc, mediaSrc } from "./prvService";
+import { previewDoc, exportDoc, mediaSrc, openEmbeddedComponent, closeEmbeddedComponent, openHtmlPreview } from "./prvService";
 import { parseCsv, isTableFile } from "./tableData";
 
 const invokeMock = vi.mocked(invoke);
@@ -82,5 +82,31 @@ describe("tableData · parseCsv", () => {
     expect(isTableFile("x.XLSX")).toBe(true);
     expect(isTableFile("x.tsv")).toBe(true);
     expect(isTableFile("x.md")).toBe(false);
+  });
+});
+
+// covers: BR-PRV-DATA-003
+it("组件预览经受控命令传递相对引用、脚本选择及关闭会话", async () => {
+  const session = { id: "session", url: "binder-preview://localhost/session/motion.html" };
+  invokeMock.mockResolvedValueOnce(ok(session)).mockResolvedValueOnce(ok({ closed: true }));
+  expect(await openEmbeddedComponent("notes/a.md", "../components/motion.html", false)).toEqual(session);
+  await closeEmbeddedComponent(session.id);
+  expect(invokeMock.mock.calls.map(call => call[1])).toMatchObject([
+    { request: { command: "prv.open_component", params: {
+      documentPath: "notes/a.md", reference: "../components/motion.html", scripts: false,
+    } } },
+    { request: { command: "prv.close_component", params: { id: session.id } } },
+  ]);
+});
+
+
+// covers: BR-PRV-DATA-004
+it("独立 HTML 通过受限预览命令发送原文件路径与可选显示投影", async () => {
+  const session = { id: "html-session", scriptStatus: "static", url: "binder-preview://localhost/session/index.html" };
+  invokeMock.mockResolvedValueOnce(ok(session));
+  const previewHtml = '<canvas id="game"></canvas>';
+  expect(await openHtmlPreview("site/index.html", previewHtml)).toEqual(session);
+  expect(invokeMock.mock.calls[0][1]).toMatchObject({
+    request: { command: "prv.open_html_preview", params: { relPath: "site/index.html", previewHtml, inlineHashes: [], hasScript: false } },
   });
 });

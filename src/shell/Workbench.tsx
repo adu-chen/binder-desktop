@@ -15,6 +15,7 @@ import { OutlinePanel } from "../components/ed/OutlinePanel";
 import { AgentPanel } from "../components/ag/AgentPanel";
 import { ModelConfig } from "../components/ag/ModelConfig";
 import { startSmListeners, stopSmListeners } from "../services/smListeners";
+import { WorkspaceSaveAll } from "../components/shell/WorkspaceSaveAll";
 
 /**
  * 主工作台（A-SYS-C-T-02 §3/§4 界面分区与全局布局）。有活动 workspace 后的主界面。
@@ -22,6 +23,8 @@ import { startSmListeners, stopSmListeners } from "../services/smListeners";
  * 批量裁决条已移入代理编辑面板输入框上方（PI-AG-UI-01，原全局 diffstrip 移除）。
  * 全局底部状态栏已移除；编辑器自身状态栏保留在编辑区底部。
  * Left Rail（PI-FE-02）已接入；side/center/chat 内容由后续 PI 填充。
+ * 大纲不是一级模块：它作为工作区侧栏内的子视图，由「工作区 / 大纲」页签切换；
+ * 两个页签下模块栏的 WS 项都保持激活。
  * activePanel 是视图层导航态（本地持有，非 X-FORBID-007 限制的权威业务态）。
  */
 /**
@@ -60,6 +63,28 @@ export function Workbench() {
   };
   const editorTrack = editorVisible ? "minmax(0, 1fr)" : "0px";
   const agentTrack = agentVisible ? (editorVisible ? "var(--chat-w)" : "minmax(0, 1fr)") : "0px";
+  // 侧栏视图页签：工作区（文件树）与大纲同属 WS 模块，共用一个头部切换。
+  // 页签只改视图投影，不改变大纲 store / 跳转逻辑，也不产生后端状态。
+  const sidePanelTabs = (
+    <div className="side-tabs" role="group" aria-label="工作区视图">
+      <button
+        type="button"
+        className={"side-tab" + (activePanel === "files" ? " active" : "")}
+        aria-pressed={activePanel === "files"}
+        onClick={() => setActivePanel("files")}
+      >
+        工作区
+      </button>
+      <button
+        type="button"
+        className={"side-tab" + (activePanel === "outline" ? " active" : "")}
+        aria-pressed={activePanel === "outline"}
+        onClick={() => setActivePanel("outline")}
+      >
+        大纲
+      </button>
+    </div>
+  );
 
   return (
     <div
@@ -103,22 +128,34 @@ export function Workbench() {
         position: "relative",
         gridTemplateColumns: `var(--rail-w) var(--side-w) ${editorVisible || agentVisible ? "var(--gutter-w)" : "0px"} ${editorTrack} ${editorVisible && agentVisible ? "var(--gutter-w)" : "0px"} ${agentTrack}`,
       }}>
-        <LeftRail active={activePanel} onChange={setActivePanel} onOpenSettings={() => setSettingsOpen(true)} />
+        <LeftRail
+          active={activePanel === "outline" ? "files" : activePanel}
+          onChange={setActivePanel}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
         <aside className="side">
           {activePanel === "files" ? (
             // 按 workspaceId 重挂：切换项目即刷新文件树为新项目内容（PI-FE-10）。
-            <FileTree key={wsKey} />
+            <FileTree key={wsKey} headerTabs={sidePanelTabs} />
           ) : activePanel === "outline" ? (
-            <OutlinePanel />
+            <OutlinePanel headerTabs={sidePanelTabs} />
           ) : activePanel === "timeline" ? (
             <TimelinePanel key={wsKey} />
           ) : activePanel === "memory" ? (
             // 记忆库（BR-SYS-DATA-007 / TERM-AST-002）：显式选择条目注入输入区。
             <MemoryPanel key={wsKey} />
-          ) : (
-            // 其余面板（知识/模板）由后续 PI 填充
-            <span className="label">{activePanel}</span>
-          )}
+          ) : activePanel === "knowledge" || activePanel === "templates" ? (
+            // 未启用模块的空态：不暴露内部 panel id / 脚手架占位。
+            <div className="side-empty">
+              <span className="side-empty-mark label">{activePanel === "knowledge" ? "KN" : "TM"}</span>
+              <h2>{activePanel === "knowledge" ? "知识库" : "模板库"}</h2>
+              <p>
+                {activePanel === "knowledge"
+                  ? "知识条目尚未启用。当前版本可在工作区的文件树中管理资料与引用。"
+                  : "文档模板尚未启用。当前可从工作区新建空白文档开始写作。"}
+              </p>
+            </div>
+          ) : null}
         </aside>
         {(editorVisible || agentVisible) && <Splitter
           className="gut-left"
@@ -134,7 +171,7 @@ export function Workbench() {
           {activeTab?.kind === "preview" ? (
             <PrvPanel key={activeTab.path} path={activeTab.path} />
           ) : (
-            <Editor key={wsKey} />
+            <Editor key={wsKey} visible={editorVisible} />
           )}
         </main>
         {editorVisible && agentVisible && <Splitter
@@ -149,6 +186,7 @@ export function Workbench() {
         </aside>
       </div>
 
+      <WorkspaceSaveAll />
       {settingsOpen && <ModelConfig onClose={() => setSettingsOpen(false)} />}
     </div>
   );

@@ -6,7 +6,7 @@ import { DiffList } from "../de/DiffList";
 import { ToolCallCard } from "./ToolCallCard";
 import { PlanCard } from "./PlanCard";
 import { MessageFlow } from "./MessageFlow";
-import { startTurn, continueSavedResourceGroup } from "../../services/agService";
+import { startTurn, continueSavedResourceGroup, inspectTurnEffects } from "../../services/agService";
 import { currentActionLabel, isWaitingAction, selectTaskRunForSession } from "./taskRunView";
 
 /**
@@ -32,6 +32,12 @@ export function MessageList() {
   const taskRun = selectTaskRunForSession(session);
   const endRef = useRef<HTMLDivElement>(null);
   const [retryFeedback, setRetryFeedback] = useState<Record<string, string>>({});
+  const [unverifiedRecovery, setUnverifiedRecovery] = useState<Record<string, {
+    effectSummary?: string;
+    pendingDiffCount: number;
+    totalDiffCount: number;
+    resumableTaskRunId?: string;
+  }>>({});
   const [retrying, setRetrying] = useState<string | null>(null);
   const retryingRef = useRef(false);
   const [effectFeedback, setEffectFeedback] = useState<Record<string, string>>({});
@@ -89,7 +95,7 @@ export function MessageList() {
       setEffectFeedback(previous=>({...previous,[key]:failure?.message??String(error)}));
     } finally { setResumingSavedGroup(false); }
   };
-  const retryMessage = async (message: typeof messages[number]) => {
+  const retryMessage = async (message: typeof messages[number], effectVerified = false) => {
     const key = `${session.id}:${message.id}`;
     if (retryingRef.current) return;
     if (!message.turnId) {
@@ -100,9 +106,83 @@ export function MessageList() {
     setRetrying(key);
     setRetryFeedback((previous) => ({ ...previous, [key]: "" }));
     try {
-      await startTurn(message.content, { displayParts: message.parts, references: referencesFromParts(message.parts), retryOf: { sessionId: session.id, turnId: message.turnId } });
+      await startTurn(message.content, {
+        displayParts: message.parts,
+        references: referencesFromParts(message.parts),
+        retryOf: effectVerified
+          ? { sessionId: session.id, turnId: message.turnId, effectVerified: true }
+          : { sessionId: session.id, turnId: message.turnId },
+      });
+      setUnverifiedRecovery((previous) => {
+        if (!previous[key]) return previous;
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
     } catch (error) {
-      setRetryFeedback((previous) => ({ ...previous, [key]: error instanceof Error ? error.message : "重试核验失败，未重新执行。" }));
+      const errorMessage = error instanceof Error ? error.message : "重试核验失败，未重新执行。";
+      setRetryFeedback((previous) => ({ ...previous, [key]: errorMessage }));
+      if (errorMessage.includes("AG_RETRY_EFFECT_UNVERIFIED") && message.turnId) {
+        let effectSummary: string | undefined;
+        try {
+          const inspected = await inspectTurnEffects(session.id, message.turnId);
+          if (typeof inspected === "string" && inspected.trim()) {
+            effectSummary = inspected;
+          }
+        } catch {
+          effectSummary = undefined;
+        }
+        const turnDiffs = sessionDiffs.filter((d) => d.turnId === message.turnId);
+        const pendingDiffCount = turnDiffs.filter((d) => d.state === "pending").length;
+        const runs = session.taskRuns ?? [];
+        const matchedRun = runs.find((run) => (
+          message.taskRunId ? run.taskRunId === message.taskRunId : run.sourceTurnIds.includes(message.turnId!)
+        )) ?? (taskRun && taskRun.sourceTurnIds.includes(message.turnId) ? taskRun : undefined);
+        const resumableTaskRunId = matchedRun
+          && matchedRun.status === "interrupted"
+          && (matchedRun.observedSteps.length > 0 || matchedRun.candidateSteps.length > 0)
+          ? matchedRun.taskRunId
+          : undefined;
+        setUnverifiedRecovery((previous) => ({
+          ...previous,
+          [key]: {
+            effectSummary,
+            pendingDiffCount,
+            totalDiffCount: turnDiffs.length,
+            resumableTaskRunId,
+          },
+        }));
+      }
+    } finally {
+      retryingRef.current = false;
+      setRetrying(null);
+    }
+  };
+  const continueInterruptedTask = async (message: typeof messages[number], taskRunId: string) => {
+    const key = `${session.id}:${message.id}`;
+    if (retryingRef.current || state.sending) return;
+    retryingRef.current = true;
+    setRetrying(key);
+    setRetryFeedback((previous) => ({ ...previous, [key]: "" }));
+    try {
+      await startTurn("继续上次未完成的任务，从最后一个已完成块之后继续。", {
+        autoContinue: true,
+        internalContinuation: true,
+        targetSessionId: session.id,
+        continuation: { taskRunId },
+        mentions: message.relPath ? [message.relPath] : [],
+      });
+      setUnverifiedRecovery((previous) => {
+        if (!previous[key]) return previous;
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+    } catch (error) {
+      setRetryFeedback((previous) => ({
+        ...previous,
+        [key]: error instanceof Error ? error.message : "继续任务失败，未重新执行。",
+      }));
     } finally {
       retryingRef.current = false;
       setRetrying(null);
@@ -264,6 +344,41 @@ export function MessageList() {
                   重新生成
                 </button>
                 {retryFeedback[detailKey] && <span role="status"> {retryFeedback[detailKey]} </span>}
+                {unverifiedRecovery[detailKey] && (
+                  <div className="msg-retry-recovery">
+                    {(unverifiedRecovery[detailKey].effectSummary || unverifiedRecovery[detailKey].totalDiffCount > 0) && (
+                      <div className="msg-retry-effect-summary">
+                        {unverifiedRecovery[detailKey].totalDiffCount > 0 && (
+                          <span>
+                            本回合关联 {unverifiedRecovery[detailKey].totalDiffCount} 项修改建议（其中{" "}
+                            {unverifiedRecovery[detailKey].pendingDiffCount} 项待裁决）。{" "}
+                          </span>
+                        )}
+                        {unverifiedRecovery[detailKey].effectSummary && (
+                          <span>{unverifiedRecovery[detailKey].effectSummary}</span>
+                        )}
+                      </div>
+                    )}
+                    <div className="msg-retry-actions">
+                      {unverifiedRecovery[detailKey].resumableTaskRunId && (
+                        <button
+                          className="ghost"
+                          disabled={retrying !== null || state.sending}
+                          onClick={() => void continueInterruptedTask(m, unverifiedRecovery[detailKey].resumableTaskRunId!)}
+                        >
+                          继续未完成任务
+                        </button>
+                      )}
+                      <button
+                        className="ghost"
+                        disabled={retrying !== null || state.sending}
+                        onClick={() => void retryMessage(m, true)}
+                      >
+                        确认已核对，仍重新生成
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

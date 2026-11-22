@@ -36,7 +36,7 @@ export interface TableSnapshot {
 export type TableCapability =
   | "insert_row" | "delete_row" | "insert_column" | "delete_column"
   | "set_header_row" | "merge_cells" | "split_cell" | "set_cell_text"
-  | "set_cell_background" | "move_table";
+  | "set_cell_background" | "move_table" | "delete_table";
 
 export type TableOperation =
   | { op: "insert_row"; at: number }
@@ -48,7 +48,8 @@ export type TableOperation =
   | { op: "split_cell"; at: { row: number; column: number } }
   | { op: "set_cell_text"; at: { row: number; column: number }; text: string }
   | { op: "set_cell_background"; at: { row: number; column: number }; color: string | null }
-  | { op: "move_table"; direction: "up" | "down" };
+  | { op: "move_table"; direction: "up" | "down" }
+  | { op: "delete_table" };
 
 export interface TableEditPayload {
   tableId: string;
@@ -111,6 +112,7 @@ export function parseTableOperation(value: unknown): TableOperation | null {
         : null;
     }
     case "move_table": return value.direction === "up" || value.direction === "down" ? { op: "move_table", direction: value.direction } : null;
+    case "delete_table": return { op: "delete_table" };
     default: return null;
   }
 }
@@ -199,7 +201,7 @@ function moveDirectionsFor(doc: PMNode, tablePos: number): Array<"up" | "down"> 
 
 function capabilitiesFor(table: PMNode, tablePos: number, doc: PMNode, cells: TableCellSnapshot[]): TableCapability[] {
   const map = TableMap.get(table);
-  const capabilities: TableCapability[] = ["insert_row", "insert_column", "set_header_row", "set_cell_background"];
+  const capabilities: TableCapability[] = ["insert_row", "insert_column", "set_header_row", "set_cell_background", "delete_table"];
   if (map.height > 1) capabilities.push("delete_row");
   if (map.width > 1) capabilities.push("delete_column");
   if (map.height > 1 || map.width > 1) capabilities.push("merge_cells");
@@ -400,6 +402,8 @@ function applyOne(state: EditorState, tableId: string, op: TableOperation): Edit
       return setCellBackground(state, tableId, op.at.row, op.at.column, op.color);
     case "move_table":
       return moveTable(state, tableId, op.direction);
+    case "delete_table":
+      return state.apply(state.tr.delete(table.pos, table.pos + table.node.nodeSize));
   }
 }
 
@@ -422,11 +426,28 @@ export function planTableOperations(state: EditorState, payload: TableEditPayloa
   if (!before) return { ok: false, reason: "table_id_missing" };
   if (before.fingerprint !== normalized.fingerprint) return { ok: false, reason: "table_fingerprint_mismatch" };
   if (!normalized.operations.length) return { ok: false, reason: "table_operations_empty" };
+  if (normalized.operations.length > 1 && normalized.operations.some((op) => op.op === "delete_table")) {
+    return { ok: false, reason: "table_delete_must_be_exclusive" };
+  }
+  const hasDeleteTable = normalized.operations.some((op) => op.op === "delete_table");
   let next = state;
   for (const op of normalized.operations) {
     const applied = applyOne(next, normalized.tableId, op);
     if (!applied) return { ok: false, reason: `table_operation_failed:${op.op}` };
     next = applied;
+  }
+  if (hasDeleteTable) {
+    const deletedSnapshot: TableSnapshot = {
+      ...before,
+      rows: 0,
+      columns: 0,
+      columnWidths: [],
+      moveDirections: [],
+      cells: [],
+      capabilities: [],
+      fingerprint: "deleted",
+    };
+    return { ok: true, before, after: deletedSnapshot, state: next };
   }
   const finalTable = locateTable(next.doc, normalized.tableId);
   const after = finalTable ? snapshotFor(finalTable.node, finalTable.pos, finalTable.ordinal, next.doc) : null;
@@ -450,15 +471,18 @@ export function applyTableOperations(payload: TableEditPayload, focusTableId?: s
   const plan = planTableOperations(editor.state, payload);
   if (!plan.ok) return plan;
   const hasMoveTable = payload.operations.some((op) => op.op === "move_table");
+  const hasDeleteTable = payload.operations.some((op) => op.op === "delete_table");
   const initial = !hasMoveTable ? locateTable(editor.state.doc, payload.tableId) : null;
-  const finalTable = !hasMoveTable ? locateTable(plan.state.doc, payload.tableId) : null;
-  const transaction = initial && finalTable
-    ? editor.state.tr.replaceWith(initial.pos, initial.pos + initial.node.nodeSize, finalTable.node)
-    : editor.state.tr.replace(
-        0,
-        editor.state.doc.content.size,
-        new Slice(plan.state.doc.content, 0, 0),
-      );
+  const finalTable = !hasMoveTable && !hasDeleteTable ? locateTable(plan.state.doc, payload.tableId) : null;
+  const transaction = hasDeleteTable && initial
+    ? editor.state.tr.delete(initial.pos, initial.pos + initial.node.nodeSize)
+    : initial && finalTable
+      ? editor.state.tr.replaceWith(initial.pos, initial.pos + initial.node.nodeSize, finalTable.node)
+      : editor.state.tr.replace(
+          0,
+          editor.state.doc.content.size,
+          new Slice(plan.state.doc.content, 0, 0),
+        );
   if (!focusTableId) {
     transaction.setMeta("addToHistory", false);
   }
@@ -495,5 +519,6 @@ export function summarizeTableOperation(op: TableOperation): string {
     case "set_cell_text": return `更新 R${op.at.row + 1}C${op.at.column + 1} 内容`;
     case "set_cell_background": return `${op.color ? `设置 ${op.color}` : "清除"} R${op.at.row + 1}C${op.at.column + 1} 底纹`;
     case "move_table": return op.direction === "up" ? "表格上移一块" : "表格下移一块";
+    case "delete_table": return "删除整张表格";
   }
 }

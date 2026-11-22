@@ -768,6 +768,10 @@ pub(crate) fn route_apply_block_changes<R: tauri::Runtime>(
             return Err(error);
         }
     };
+    let saved_layout = request.params.get("submittedHtml").and_then(|v| v.as_str())
+        .map(|html| doc::native_docx::read_page_setup(&docx_bytes).map(|layout|
+            (layout, doc::native_docx::SubmittedEdit::parse(html).source_anchors())))
+        .transpose()?;
     match save_atomic_sm(app, &rel_path, &abs, &docx_bytes, Some(baseline), override_confirmed) {
         Ok(saved) => {
             let st =
@@ -797,9 +801,12 @@ pub(crate) fn route_apply_block_changes<R: tauri::Runtime>(
                         false,
                     )
                 })?;
-            Ok(serde_json::json!({
-                "baseline": saved.baseline.to_string(),
-            }))
+            let mut response = serde_json::json!({ "baseline": saved.baseline.to_string() });
+            if let Some((layout, anchors)) = saved_layout {
+                response["page_setup"] = serde_json::json!(layout);
+                response["source_anchors"] = serde_json::json!(anchors);
+            }
+            Ok(response)
         }
         Err(e) => {
             let st =

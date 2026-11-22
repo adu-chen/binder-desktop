@@ -33,6 +33,16 @@ pub enum SideEffectIntentV2 {
     StructurePlan,
 }
 
+/// 编辑粒度分级（M2）：只用于路由、读取豁免与提示词裁剪，不授予额外工具或目标权限。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditGranularityV1 {
+    MicroEdit,
+    LocalPolish,
+    StructuralRefactor,
+    LongContinuation,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AmbiguityLevelV1 {
@@ -67,6 +77,8 @@ pub struct IntentResultV2 {
     pub intent_type: IntentTypeV2,
     pub target_candidates: Vec<IntentTargetCandidateV2>,
     pub side_effect_intent: SideEffectIntentV2,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_granularity: Option<EditGranularityV1>,
     pub ambiguity: AmbiguityLevelV1,
     pub required_context: Vec<String>,
     pub confirmation_points: Vec<String>,
@@ -81,6 +93,7 @@ impl IntentResultV2 {
             intent_type: IntentTypeV2::Unresolved,
             target_candidates: Vec::new(),
             side_effect_intent: SideEffectIntentV2::None,
+            edit_granularity: None,
             ambiguity: AmbiguityLevelV1::None,
             required_context: vec!["current_user_input".to_string()],
             confirmation_points: Vec::new(),

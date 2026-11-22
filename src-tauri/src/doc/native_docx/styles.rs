@@ -330,6 +330,7 @@ pub(super) struct DocxRelationship {
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct DocxPackageContext {
+    pub(super) chart_parts: BTreeMap<String, String>,
     pub(super) default_paragraph_style: DocxStyleDef,
     pub(super) theme: DocxThemeInfo,
     pub(super) styles: BTreeMap<String, DocxStyleDef>,

@@ -3,10 +3,6 @@
 pub(super) struct AssistPromptInput<'a> {
     pub(super) kind: &'a str,
     pub(super) doc_path: Option<&'a str>,
-    pub(super) load_seq: Option<i64>,
-    pub(super) block_id: Option<&'a str>,
-    pub(super) start: Option<i64>,
-    pub(super) end: Option<i64>,
     pub(super) instruction: Option<&'a str>,
     pub(super) selection: Option<&'a str>,
     pub(super) prefix: Option<&'a str>,
@@ -75,10 +71,6 @@ mod tests {
         let messages = build_assist_messages(AssistPromptInput {
             kind: "inline",
             doc_path: Some("a.md"),
-            load_seq: Some(2),
-            block_id: Some("b1"),
-            start: Some(1),
-            end: Some(3),
             instruction: Some("改写"),
             selection: Some("原选区"),
             prefix: None,
@@ -98,10 +90,6 @@ mod tests {
         let messages = build_assist_messages(AssistPromptInput {
             kind: "autocomplete",
             doc_path: Some("a.md"),
-            load_seq: None,
-            block_id: None,
-            start: None,
-            end: None,
             instruction: None,
             selection: None,
             prefix: Some("开头"),
@@ -112,5 +100,29 @@ mod tests {
         let user = messages[1]["content"].as_str().unwrap();
         assert!(user.contains("3 个不同候选"));
         assert!(user.contains("JSON 字符串数组"));
+    }
+
+    // covers: BR-AG-DATA-002
+    #[test]
+    fn assist_messages_omit_host_internal_coordinates() {
+        for kind in ["inline", "autocomplete"] {
+            let messages = build_assist_messages(AssistPromptInput {
+                kind,
+                doc_path: Some("notes/a.md"),
+                instruction: Some("润色"),
+                selection: Some("原句"),
+                prefix: Some("前文"),
+                before: Some("上一段"),
+                after: Some("下一段"),
+                base_text: None,
+            });
+            let user = messages[1]["content"].as_str().unwrap();
+            for forbidden in ["load_seq", "block_id", "range="] {
+                assert!(
+                    !user.contains(forbidden),
+                    "assist prompt不应泄漏宿主坐标 {forbidden}"
+                );
+            }
+        }
     }
 }

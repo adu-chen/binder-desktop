@@ -19,6 +19,8 @@ pub(super) struct CapabilityFactorsV2 {
     pub(super) active_bdocx: bool,
     pub(super) table_ops_available: bool,
     pub(super) image_ops_available: bool,
+    pub(super) edit_granularity: Option<super::context::EditGranularityV1>,
+    pub(super) has_verified_selection: bool,
     pub(super) tools_frozen: bool,
     pub(super) decision_receipt_ids: Vec<String>,
     pub(super) gate_attempt: u32,
@@ -107,9 +109,7 @@ pub(super) fn resolve_capability_grant_v2(
         CapabilityGrantPurposeV2::ToolCall {
             tool_call_id,
             computed_at_seq,
-        } => {
-            !tool_call_id.trim().is_empty() && *computed_at_seq > 0 && factors.gate_passed
-        }
+        } => !tool_call_id.trim().is_empty() && *computed_at_seq > 0 && factors.gate_passed,
         CapabilityGrantPurposeV2::RuntimeWorkspaceEffect {
             plan_id,
             decision_request_id,
@@ -164,6 +164,35 @@ pub(super) fn resolve_capability_grant_v2(
     if runtime_is_active && factors.active_bdocx && factors.image_ops_available {
         allowed_tools.push("import_image_asset");
     }
+    if matches!(purpose, CapabilityGrantPurposeV2::PromptManifest)
+        && !explicit_edit_targets.is_empty()
+    {
+        match factors.edit_granularity {
+            Some(super::context::EditGranularityV1::MicroEdit)
+                if factors.has_verified_selection =>
+            {
+                allowed_tools.retain(|tool| {
+                    matches!(
+                        *tool,
+                        "propose_edit"
+                            | "edit_blocked"
+                            | "read_doc"
+                            | "search_text"
+                            | "propose_decision"
+                    )
+                });
+            }
+            Some(super::context::EditGranularityV1::LocalPolish) => {
+                allowed_tools.retain(|tool| {
+                    !matches!(
+                        *tool,
+                        "list_docs" | "workspace_glob" | "plan_workspace_operation"
+                    )
+                });
+            }
+            _ => {}
+        }
+    }
     allowed_tools.retain(|tool| is_registered(tool));
     allowed_tools.sort_unstable();
     allowed_tools.dedup();
@@ -190,10 +219,18 @@ pub(super) fn resolve_capability_grant_v2(
         "active_bdocx={};table_ops={};image_ops={}",
         factors.active_bdocx, factors.table_ops_available, factors.image_ops_available
     ));
+    let granularity_label = match factors.edit_granularity {
+        Some(super::context::EditGranularityV1::MicroEdit) => "micro_edit",
+        Some(super::context::EditGranularityV1::LocalPolish) => "local_polish",
+        Some(super::context::EditGranularityV1::StructuralRefactor) => "structural_refactor",
+        Some(super::context::EditGranularityV1::LongContinuation) => "long_continuation",
+        None => "unspecified",
+    };
     let dynamic_capability_hash = super::context::sha256_text(&format!(
-        "has_task_run={};decision_receipts={}",
+        "has_task_run={};decision_receipts={};edit_granularity={granularity_label};has_verified_selection={}",
         factors.has_task_run,
-        factors.decision_receipt_ids.join(",")
+        factors.decision_receipt_ids.join(","),
+        factors.has_verified_selection,
     ));
     let mut permitted_effect_paths = Vec::new();
     if allowed_tools.iter().any(|tool| {
@@ -279,6 +316,26 @@ pub(super) fn resolve_capability_grant_v2(
     }
     if factors.active_bdocx && factors.image_ops_available {
         parameter_constraints.push("bdocx_image_ops_allowed".to_string());
+    }
+    if let Some(granularity) = factors.edit_granularity {
+        match granularity {
+            super::context::EditGranularityV1::MicroEdit => {
+                parameter_constraints.push("edit_granularity_micro_edit".to_string());
+                parameter_constraints
+                    .push("no_redundant_pre_confirmation_for_micro_edit".to_string());
+            }
+            super::context::EditGranularityV1::LocalPolish => {
+                parameter_constraints.push("edit_granularity_local_polish".to_string());
+                parameter_constraints
+                    .push("no_redundant_pre_confirmation_for_local_polish".to_string());
+            }
+            super::context::EditGranularityV1::StructuralRefactor => {
+                parameter_constraints.push("edit_granularity_structural_refactor".to_string());
+            }
+            super::context::EditGranularityV1::LongContinuation => {
+                parameter_constraints.push("edit_granularity_long_continuation".to_string());
+            }
+        }
     }
     let authorization_facts_hash = super::context::sha256_text(
         &serde_json::to_string(&serde_json::json!({
@@ -597,7 +654,7 @@ pub fn validate_requested_tool_for_grant(
         };
         if !grant.target_scope.iter().any(|allowed| allowed == &target) {
             return ToolDecision::Reject(format!(
-                "既有文档 {target} 不在当前 ExplicitEditTargetSet"
+                "既有文档 {target} 不在当前 ExplicitEditTargetSet；若本轮需修改该既有文档，请先调用 propose_decision(kind=\"scope\", targetPaths=[\"{target}\"], summary=\"确认授权修改 {target}\") 请求范围授权并立即结束当前执行片段，或在 final 控制中附带 completion={{\"status\":\"blocked\",\"reasonCode\":\"missing_authorization\",\"reason\":\"...\"}} 说明未修改原因"
             ));
         }
         let operation = params.get("operation").and_then(|value| value.as_str());
@@ -619,8 +676,8 @@ pub fn validate_requested_tool_for_grant(
                 if let Some(new_text) = params.get("new_text").and_then(|v| v.as_str()) {
                     let lower = new_text.to_ascii_lowercase();
                     if [
-                        "<p>", "<p ", "<div", "<h1", "<h2", "<h3", "<h4", "<h5", "<h6",
-                        "<table", "<ul", "<ol", "<img",
+                        "<p>", "<p ", "<div", "<h1", "<h2", "<h3", "<h4", "<h5", "<h6", "<table",
+                        "<ul", "<ol", "<img",
                     ]
                     .iter()
                     .any(|tag| lower.contains(tag))
@@ -680,14 +737,11 @@ pub fn validate_requested_tool_for_grant(
         };
         if !grant.target_scope.iter().any(|allowed| allowed == &target) {
             return ToolDecision::Reject(format!(
-                "既有文档 {target} 不在当前 ExplicitEditTargetSet"
+                "既有文档 {target} 不在当前 ExplicitEditTargetSet；若本轮需修改该既有文档，请先调用 propose_decision(kind=\"scope\", targetPaths=[\"{target}\"], summary=\"确认授权修改 {target}\") 请求范围授权并立即结束当前执行片段，或在 final 控制中附带 completion={{\"status\":\"blocked\",\"reasonCode\":\"missing_authorization\",\"reason\":\"...\"}} 说明未修改原因"
             ));
         }
         let action = params.get("action").and_then(|value| value.as_str());
-        if !matches!(
-            action,
-            Some("insert_before" | "insert_after" | "append")
-        ) {
+        if !matches!(action, Some("insert_before" | "insert_after" | "append")) {
             return ToolDecision::Reject(
                 "write_content.action 仅支持 insert_before/insert_after/append".to_string(),
             );
@@ -700,7 +754,9 @@ pub fn validate_requested_tool_for_grant(
                 .trim()
                 .is_empty()
         {
-            return ToolDecision::Reject("write_content 插入操作必须提供 targetBlockId".to_string());
+            return ToolDecision::Reject(
+                "write_content 插入操作必须提供 targetBlockId".to_string(),
+            );
         }
         let blocks = params
             .get("blocks")
@@ -724,11 +780,12 @@ pub fn validate_requested_tool_for_grant(
                     "write_content.blocks[].type 仅支持 paragraph/heading".to_string(),
                 );
             }
-            let text = block.get("text").and_then(|value| value.as_str()).unwrap_or("");
+            let text = block
+                .get("text")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
             if text.trim().is_empty() {
-                return ToolDecision::Reject(
-                    "write_content.blocks[].text 不能为空".to_string(),
-                );
+                return ToolDecision::Reject("write_content.blocks[].text 不能为空".to_string());
             }
             total_chars = total_chars.saturating_add(text.chars().count());
             if total_chars > 12_000 {
@@ -1329,7 +1386,7 @@ fn propose_edit_definition_json(
         "type": "function",
         "function": {
             "name": "propose_edit",
-            "description": "对文档生成修改建议，不直接写盘。工具成功只表示建议卡已生成；不主动汇报接受/保存/预览状态，pending 不阻塞后续批次。纯文本局部编辑使用 replace_block。当前 BDocx 的整篇重写只有运行时声明确认无表格且无图片时才可用 replace_document + 完整 HTML；否则 replace_document 会被后端拒绝，既有文字内容用 block_ops，表格/图片分别用 table_ops/image_ops。block_ops 只能命中 list_blocks 返回 capabilities=replace_node 的内容块，并带回稳定 blockId/fingerprint/expectedNodeType 和受控 afterNode；容器/原子块不可通用替换，相关多块须同批提交。可用 insert_before/insert_after/append 插入新块（paragraph/heading/codeBlock）；append 只追加到文档末尾、不能用于章节中部；章节中部多段插入须以同一锚点承载全部新块，同一锚点可连续插入多段、按 operations 数组顺序落位并自动合为一张卡，但同一锚点不得混用 insert_before 与 insert_after；adjudicationGroup 只能合并文档顺序相邻的块，不能把中部修改与文末 append 同组；replace_node 必须保留既有块类型，不能把既有段落转换为标题。只改样式使用 style_ops。表格先 list_tables 再用 table_ops；图片先 list_images 再用 image_ops，支持受控插入、删除、缩放、上下移动、独立段落对齐及 resize/layout/move。不得用原始 HTML 绕过富文档受保护结构。长文按章节拆成 6–8 块/批，参数 JSON 必须落在单次模型输出预算内。",
+            "description": "对文档生成修改建议（不直接写盘；成功只表示建议卡已生成，pending 不阻塞后续批次）。纯文本局部改用 replace_block；富文档局部改内容用 block_ops（或轻量 blocks+action，同一锚点可连续插入多段，replace_node 不能把既有段落转换为标题），改样式用 style_ops；仅确认无表格且无图片时可用 replace_document，否则 replace_document 会被后端拒绝。表格先 list_tables 再用 table_ops；图片先 list_images 再用 image_ops（支持插入、删除、缩放、上下移动、独立段落对齐及 resize/layout/move）。长文按章节拆成 6–8 块/批。",
             "parameters": propose_edit_parameters
         }
     }))
@@ -1380,12 +1437,100 @@ pub fn write_content_definition_json() -> serde_json::Value {
 }
 
 /// 把语义级 write_content 参数编译成既有 propose_edit(block_ops) 参数，复用同一条 DE 写路径。
+fn compile_lightweight_inline_content(
+    node_input: &serde_json::Value,
+    allow_marks: bool,
+    invalid: &dyn Fn(&str) -> crate::ipc::IpcError,
+) -> Result<(Vec<serde_json::Value>, usize), crate::ipc::IpcError> {
+    if let Some(runs) = node_input.get("runs").and_then(|v| v.as_array()) {
+        if !allow_marks {
+            return Err(invalid("code_block 不支持 runs 内联格式，请使用 text"));
+        }
+        if runs.is_empty() {
+            return Err(invalid("write_content.blocks[].runs 不能为空"));
+        }
+        let mut nodes = Vec::with_capacity(runs.len());
+        let mut total_chars = 0usize;
+        for run in runs {
+            let text = run
+                .get("text")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| invalid("runs[].text 必须是非空字符串"))?;
+            total_chars += text.chars().count();
+            let mut text_node = serde_json::json!({
+                "type": "text",
+                "text": text,
+            });
+            if let Some(marks) = run.get("marks").and_then(|v| v.as_array()) {
+                if !marks.is_empty() {
+                    let mut compiled_marks = Vec::with_capacity(marks.len());
+                    for mark in marks {
+                        let mark_type = mark
+                            .get("type")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| invalid("runs[].marks[].type 必须是字符串"))?;
+                        if !matches!(
+                            mark_type,
+                            "bold"
+                                | "italic"
+                                | "underline"
+                                | "strike"
+                                | "subscript"
+                                | "superscript"
+                                | "code"
+                                | "link"
+                                | "highlight"
+                                | "textStyle"
+                        ) {
+                            return Err(invalid("runs[].marks[] 含不受支持的格式"));
+                        }
+                        let mut m = serde_json::json!({ "type": mark_type });
+                        if let Some(attrs) = mark.get("attrs").filter(|v| v.is_object()) {
+                            if mark_type == "link" {
+                                let href = attrs
+                                    .get("href")
+                                    .and_then(|v| v.as_str())
+                                    .map(str::trim)
+                                    .unwrap_or("");
+                                let lower = href.to_ascii_lowercase();
+                                if href.is_empty()
+                                    || lower.starts_with("javascript:")
+                                    || lower.starts_with("data:")
+                                {
+                                    return Err(invalid("link.attrs.href 非法或不安全"));
+                                }
+                            }
+                            m["attrs"] = attrs.clone();
+                        } else if mark_type == "link" {
+                            return Err(invalid("link mark 必须提供 attrs.href"));
+                        }
+                        compiled_marks.push(m);
+                    }
+                    text_node["marks"] = serde_json::Value::Array(compiled_marks);
+                }
+            }
+            nodes.push(text_node);
+        }
+        return Ok((nodes, total_chars));
+    }
+
+    let text = node_input
+        .get("text")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| invalid("write_content.blocks 含不支持的块或空文本"))?;
+    Ok((
+        vec![serde_json::json!({ "type": "text", "text": text })],
+        text.chars().count(),
+    ))
+}
+
 pub fn compile_write_content_params(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, crate::ipc::IpcError> {
-    let invalid = |message: &str| {
-        crate::ipc::IpcError::new("AG_WRITE_CONTENT_INVALID", message, true, false)
-    };
+    let invalid =
+        |message: &str| crate::ipc::IpcError::new("AG_WRITE_CONTENT_INVALID", message, true, false);
     let path = params
         .get("path")
         .and_then(|value| value.as_str())
@@ -1427,32 +1572,113 @@ pub fn compile_write_content_params(
             .get("type")
             .and_then(|value| value.as_str())
             .unwrap_or("");
-        let text = block
-            .get("text")
-            .and_then(|value| value.as_str())
-            .unwrap_or("");
-        if !matches!(block_type, "paragraph" | "heading") || text.trim().is_empty() {
-            return Err(invalid("write_content.blocks 含不支持的块或空文本"));
-        }
-        total_chars += text.chars().count();
+        let after_node = match block_type {
+            "paragraph" => {
+                let (content, chars) = compile_lightweight_inline_content(block, true, &invalid)?;
+                total_chars += chars;
+                serde_json::json!({
+                    "type": "paragraph",
+                    "attrs": {},
+                    "content": content,
+                })
+            }
+            "heading" => {
+                let (content, chars) = compile_lightweight_inline_content(block, true, &invalid)?;
+                total_chars += chars;
+                let level = block
+                    .get("level")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(2)
+                    .clamp(1, 3);
+                serde_json::json!({
+                    "type": "heading",
+                    "attrs": { "level": level },
+                    "content": content,
+                })
+            }
+            "code_block" => {
+                let (content, chars) = compile_lightweight_inline_content(block, false, &invalid)?;
+                total_chars += chars;
+                let mut attrs = serde_json::Map::new();
+                if let Some(lang) = block
+                    .get("language")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    attrs.insert("language".to_string(), serde_json::json!(lang));
+                }
+                serde_json::json!({
+                    "type": "codeBlock",
+                    "attrs": serde_json::Value::Object(attrs),
+                    "content": content,
+                })
+            }
+            "blockquote" => {
+                let (content, chars) = compile_lightweight_inline_content(block, true, &invalid)?;
+                total_chars += chars;
+                serde_json::json!({
+                    "type": "blockquote",
+                    "attrs": {},
+                    "content": [{
+                        "type": "paragraph",
+                        "attrs": {},
+                        "content": content,
+                    }],
+                })
+            }
+            "bullet_list" | "ordered_list" => {
+                let items = block
+                    .get("items")
+                    .and_then(|v| v.as_array())
+                    .filter(|arr| !arr.is_empty())
+                    .ok_or_else(|| invalid("列表块必须提供非空 items 数组"))?;
+                let mut list_items = Vec::with_capacity(items.len());
+                for item in items {
+                    let (item_content, chars) = if let Some(s) = item.as_str() {
+                        if s.trim().is_empty() {
+                            return Err(invalid("列表项文本不能为空"));
+                        }
+                        (
+                            vec![serde_json::json!({ "type": "text", "text": s })],
+                            s.chars().count(),
+                        )
+                    } else {
+                        compile_lightweight_inline_content(item, true, &invalid)?
+                    };
+                    total_chars += chars;
+                    list_items.push(serde_json::json!({
+                        "type": "listItem",
+                        "attrs": {},
+                        "content": [{
+                            "type": "paragraph",
+                            "attrs": {},
+                            "content": item_content,
+                        }],
+                    }));
+                }
+                let pm_type = if block_type == "bullet_list" {
+                    "bulletList"
+                } else {
+                    "orderedList"
+                };
+                serde_json::json!({
+                    "type": pm_type,
+                    "attrs": {},
+                    "content": list_items,
+                })
+            }
+            _ => return Err(invalid("write_content.blocks 含不支持的块类型")),
+        };
         if total_chars > 12_000 {
-            return Err(invalid("write_content 单次正文超过 12000 字符；请拆分为多次写入"));
-        }
-        let mut attrs = serde_json::Map::new();
-        if block_type == "heading" {
-            attrs.insert(
-                "level".to_string(),
-                serde_json::json!(block.get("level").and_then(|value| value.as_u64()).unwrap_or(2)),
-            );
+            return Err(invalid(
+                "write_content 单次正文超过 12000 字符；请拆分为多次写入",
+            ));
         }
         operations.push(serde_json::json!({
             "op": action,
             "blockId": if action == "append" { "" } else { target },
-            "afterNode": {
-                "type": block_type,
-                "attrs": serde_json::Value::Object(attrs),
-                "content": [{"type": "text", "text": text}]
-            }
+            "afterNode": after_node,
         }));
     }
     Ok(serde_json::json!({
@@ -1677,7 +1903,10 @@ mod tests {
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(names.len(), compact.as_array().unwrap().len());
         assert_eq!(names, plain.allowed_tools.iter().cloned().collect());
-        assert!(!names.contains("write_content"), "PromptManifest 仅暴露唯一写工具 propose_edit");
+        assert!(
+            !names.contains("write_content"),
+            "PromptManifest 仅暴露唯一写工具 propose_edit"
+        );
         let propose_chars = propose.to_string().chars().count();
         super::super::model_output::decorate_tool_definitions(&mut compact).unwrap();
         eprintln!(
@@ -1814,9 +2043,11 @@ mod tests {
     #[test]
     fn write_content_definition_is_in_manifest() {
         let definitions = tool_definitions_json().unwrap();
-        assert!(definitions.as_array().unwrap().iter().any(|definition| {
-            definition["function"]["name"] == "write_content"
-        }));
+        assert!(definitions
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|definition| { definition["function"]["name"] == "write_content" }));
     }
 
     #[test]
@@ -2394,7 +2625,10 @@ mod tests {
                 Some(test_workspace_root()),
                 &mut CapabilityGrantUseTrackerV2::default(),
             ),
-            ToolDecision::Reject(reason) if reason.contains("ExplicitEditTargetSet")
+            ToolDecision::Reject(reason)
+                if reason.contains("ExplicitEditTargetSet")
+                    && reason.contains("propose_decision")
+                    && reason.contains("targetPaths")
         ));
 
         let escaped_read = execution_grant(
@@ -2782,6 +3016,111 @@ mod tests {
             "base": { "sessionVersion": 2, "contentHash": "h2" },
             "action": "append",
             "blocks": too_many_blocks
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn m2_granularity_narrows_prompt_manifest_without_widening_authority() {
+        let targets = vec!["notes/a.md".to_string()];
+        let micro_grant = prompt_grant(
+            "turn-micro",
+            &targets,
+            CapabilityFactorsV2 {
+                edit_granularity: Some(super::super::context::EditGranularityV1::MicroEdit),
+                has_verified_selection: true,
+                ..Default::default()
+            },
+        );
+        assert!(micro_grant.allows("propose_edit"));
+        assert!(!micro_grant.allows("list_docs"));
+        assert!(!micro_grant.allows("workspace_glob"));
+        assert!(!micro_grant.allows("plan_workspace_operation"));
+        assert!(micro_grant
+            .parameter_constraints
+            .iter()
+            .any(|c| c == "no_redundant_pre_confirmation_for_micro_edit"));
+
+        let polish_grant = prompt_grant(
+            "turn-polish",
+            &targets,
+            CapabilityFactorsV2 {
+                edit_granularity: Some(super::super::context::EditGranularityV1::LocalPolish),
+                ..Default::default()
+            },
+        );
+        assert!(polish_grant.allows("propose_edit"));
+        assert!(polish_grant.allows("read_doc"));
+        assert!(!polish_grant.allows("list_docs"));
+        assert!(!polish_grant.allows("plan_workspace_operation"));
+
+        // 无授权目标时，即便模型声明 MicroEdit 也绝不授予写工具。
+        let no_target_micro = prompt_grant(
+            "turn-micro-no-target",
+            &[],
+            CapabilityFactorsV2 {
+                edit_granularity: Some(super::super::context::EditGranularityV1::MicroEdit),
+                has_verified_selection: true,
+                ..Default::default()
+            },
+        );
+        assert!(!no_target_micro.allows("propose_edit"));
+    }
+
+    #[test]
+    fn m7_lightweight_compiler_supports_lists_blockquote_code_and_inline_runs() {
+        let compiled = compile_write_content_params(&serde_json::json!({
+            "path": "notes/a.docx",
+            "operation": "block_ops",
+            "base": { "sessionVersion": 3, "contentHash": "h3" },
+            "action": "append",
+            "blocks": [
+                {
+                    "type": "bullet_list",
+                    "items": [
+                        { "text": "普通列表项" },
+                        {
+                            "runs": [
+                                { "text": "重点：", "marks": [{ "type": "bold" }] },
+                                { "text": "官网", "marks": [{ "type": "link", "attrs": { "href": "https://example.com" } }] }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "type": "ordered_list",
+                    "items": ["第一步", "第二步"]
+                },
+                {
+                    "type": "blockquote",
+                    "runs": [{ "text": "引用要点", "marks": [{ "type": "italic" }] }]
+                },
+                {
+                    "type": "code_block",
+                    "language": "rust",
+                    "text": "fn main() {}"
+                }
+            ]
+        }))
+        .unwrap();
+        let ops = compiled["operations"].as_array().unwrap();
+        assert_eq!(ops.len(), 4);
+        assert_eq!(ops[0]["afterNode"]["type"], "bulletList");
+        assert_eq!(ops[0]["afterNode"]["content"].as_array().unwrap().len(), 2);
+        assert_eq!(ops[1]["afterNode"]["type"], "orderedList");
+        assert_eq!(ops[2]["afterNode"]["type"], "blockquote");
+        assert_eq!(ops[3]["afterNode"]["type"], "codeBlock");
+        assert_eq!(ops[3]["afterNode"]["attrs"]["language"], "rust");
+
+        assert!(compile_write_content_params(&serde_json::json!({
+            "path": "notes/a.docx",
+            "operation": "block_ops",
+            "base": { "sessionVersion": 3, "contentHash": "h3" },
+            "action": "append",
+            "blocks": [{
+                "type": "paragraph",
+                "runs": [{ "text": "bad", "marks": [{ "type": "link", "attrs": { "href": "javascript:alert(1)" } }] }]
+            }]
         }))
         .is_err());
     }

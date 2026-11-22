@@ -57,6 +57,48 @@ describe("BDocx 结构化投影装载", () => {
     );
   });
 
+  it("柱状图改值通过编辑器事务保存并可重开", () => {
+    const columns = [{ label: "净额", value: "-2" }];
+    const content = projectionToDocJSON({schemaVersion: 1, blockCount: 2, blocks: [
+      {kind: "columnChart", docxIndex: 0, protected: false, columns},
+      {kind: "paragraph", docxIndex: 1, protected: false},
+    ]});
+    const editor = new Editor({ extensions: buildEditorExtensions(), content });
+    const foreign: DocProjection["blocks"][number] = {
+      kind: "protected", protected: true, protectedKind: "chart", protectedFallback: "[图表]",
+      docxIndex: 1, layoutSection: "section-0",
+    };
+    const mixed = new Editor({ extensions: buildEditorExtensions(), content: projectionToDocJSON({
+      schemaVersion: 1, blockCount: 2, blocks: [{ kind: "columnChart", docxIndex: 0, protected: false, columns }, foreign],
+    }) });
+    expect(buildBlockChangeSet([foreign], editorDocToBlocks(mixed.state.doc).filter(b => b.docxIndex === 1))).toEqual([]);
+    mixed.destroy();
+    const baseline = editorDocToBlocks(editor.state.doc);
+    const input = editor.view.dom.querySelector<HTMLInputElement>('input[type="number"]')!;
+    document.body.appendChild(editor.view.dom.parentElement ?? editor.view.dom);
+    const details = editor.view.dom.querySelector("details")!;
+    expect(details.open).toBe(false);
+    editor.view.dom.querySelector<HTMLElement>(".ed-column-plot i")!.click();
+    expect(details.open).toBe(true);
+    expect(document.activeElement).toBe(input);
+    input.value = "3.5";
+    editor.view.dom.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    const blocks = editorDocToBlocks(editor.state.doc);
+    expect(buildBlockChangeSet(baseline, blocks)).toMatchObject([{ op: "update", docxIndex: 0, block: { columns: [{label: "净额", value: "3.5"}] } }]);
+    editor.commands.setContent(editor.getHTML());
+    expect(editorDocToBlocks(editor.state.doc)[0].columns).toEqual(blocks[0].columns);
+    editor.commands.clearContent();
+    editor.commands.insertContent({ type: "columnChart" });
+    const inserted = editorDocToBlocks(editor.state.doc).find(block => block.kind === "columnChart")!;
+    editor.view.dom.querySelector<HTMLInputElement>('input[type="number"]')!.value = "-7.5";
+    editor.view.dom.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(editor.commands.undo()).toBe(true);
+    expect(editorDocToBlocks(editor.state.doc).find(block => block.kind === "columnChart")?.columns).toEqual(inserted.columns);
+    expect(editor.commands.redo()).toBe(true);
+    expect(editorDocToBlocks(editor.state.doc).find(block => block.kind === "columnChart")?.columns?.[0].value).toBe("-7.5");
+    editor.destroy();
+  });
+
   it("装载时按注入的解析把媒体引用投影为显示地址", () => {
     const projection = {
       schemaVersion: 1,
@@ -408,7 +450,7 @@ describe("对象能力注册表（#6 前置）", () => {
 
   it("覆盖矩阵包含全部对象类型", () => {
     expect(objectActionMatrix().map((item) => item.kind)).toEqual([
-      "table", "image", "coverPage", "tocBlock", "protectedDocxObject",
+      "shape", "table", "image", "coverPage", "tocBlock", "protectedDocxObject",
     ]);
   });
 });
@@ -458,6 +500,12 @@ describe("形状装载（P1c-3）", () => {
     expect(node?.attrs.width).toBe(192);
     expect(node?.attrs.text).toBe("标题框");
     expect(node?.attrs.rotation).toBe(30);
+    expect(editorDocToBlocks(editor.state.doc)[0].shape).toEqual(projection.blocks[0].shape);
+    const html = editor.getHTML();
+    expect(html).toContain('data-docx-index="4"');
+    expect(html).toContain('data-shape-rotation="1800000"');
+    editor.commands.setContent(html, { emitUpdate: false });
+    expect(editorDocToBlocks(editor.state.doc)[0].shape).toEqual(projection.blocks[0].shape);
     editor.destroy();
   });
 });

@@ -7,11 +7,11 @@ import { deleteObject, duplicateObject, moveObject } from "../../services/edObje
 interface ObjectFloatingToolbarProps {
   editor: Editor | null;
   /** 浮动条相对视口的定位；容器使用 position: fixed。 */
-  container?: HTMLElement | null;
+  onProperties: (pos: number) => void;
 }
 
 /** 选中对象时出现在对象上方的浮动条（ED-X-R-06 #6c）。动作来自对象能力注册表。 */
-export function ObjectFloatingToolbar({ editor }: ObjectFloatingToolbarProps) {
+export function ObjectFloatingToolbar({ editor, onProperties }: ObjectFloatingToolbarProps) {
   const [model, setModel] = useState<ObjectToolbarModel | null>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
 
@@ -35,10 +35,12 @@ export function ObjectFloatingToolbar({ editor }: ObjectFloatingToolbarProps) {
     editor.on("transaction", update);
     editor.on("selectionUpdate", update);
     window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
     return () => {
       editor.off("transaction", update);
       editor.off("selectionUpdate", update);
       window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
     };
   }, [editor]);
 
@@ -49,6 +51,7 @@ export function ObjectFloatingToolbar({ editor }: ObjectFloatingToolbarProps) {
     const selection = state.selection;
     if (!(selection instanceof NodeSelection)) return;
     const pos = selection.from;
+    if (action === "properties") return onProperties(pos);
     if (action === "selectAll") return; // 已是整对象选中
     const tr = state.tr;
     const ok =

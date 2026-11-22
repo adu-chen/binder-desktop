@@ -53,7 +53,7 @@ Agent 回合和 WKWebView 编辑器；因此这些证据只构成系统验证的
   和第二次读取，不证明真实 WKWebView DOM、焦点或视觉反馈。
 - 数据：独立测试数据与临时文件，不依赖用户 workspace，不得把测试 fixture 当作真实工作区观察结果。
 - 进程内原生引擎与沙箱边界：LibreOffice 与 Pandoc 外部子进程已彻底从仓库与运行时剥离；`.docx`
-  只读预览由前端 `packages/genoffice/` `DocxPreview`（含离线 MIT KaTeX OMML 渲染）完成，`BDocx`
+  只读预览由前端 `src/components/prv/docx-parser/` + `src/documentLayout/` `DocxPreview`（含离线 MIT KaTeX OMML 渲染）完成，`BDocx`
   编辑/保存/md↔docx 导出由纯 Rust `native_docx` 在进程内完成（历史 `VAL-G5-REG-001` 的 LibreOffice
   AppKit 崩溃原因已随切割退出）。SQLite `ed_session_snapshots.page_setup_json`（`Migration 21`）
   在自动化持久层中负责保存/恢复未落盘的页面设置会话状态。此外，Rust `cargo test` 含本地 `127.0.0.1`
@@ -144,6 +144,19 @@ Agent 回合和 WKWebView 编辑器；因此这些证据只构成系统验证的
 | 自动化证据 | `edOperations.test.ts` 覆盖 4 组同锚点 insert+replace、insert_after、append、delete reverse 与 forward→reverse JSON 等值；`deRuntime.test.ts` 覆盖 queued 禁止接受、failed 未应用事实和无正文 trace；`agRuntime.test.ts` 覆盖 proposal 创建为 queued；Rust `bdocx_` 与 `ag::prompts` 覆盖动态改写路由和工具结果语义 |
 | 人类观察项 | 真实 WKWebView 中标题、绿色审阅标记、卡片 queued/applied/failed 文案、拒绝回滚、保存和重开；应用日志出现 `[de-draft-preview]` 且不含故事正文 |
 | 自动化实际 | `PASS`：本轮定向前端 147/147 通过；Rust BDocx 16/16、提示词 6/6 通过。证据不包含真实 WKWebView 或 provider 回合 |
+| 真实环境实际 | `NOT_RUN` |
+| 状态 | `PARTIAL` |
+
+### 4.7 S7 · 工作区级保存全部（REQ-ED-019）
+
+| 字段 | 内容 |
+|---|---|
+| 前置条件 | 打开至少两个有未保存修改的文档标签（例如 text 与 Markdown 富文本），另有一个干净的活动文档；焦点在文件树或 Agent 面板 |
+| 完整操作 | 按 ⌘S/Ctrl+S；观察活动标签、焦点、编辑器内容和各标签脏态；再点击工具栏保存按钮对比 |
+| 期望结果 | 所有脏标签逐篇写盘，活动标签/焦点/编辑器内容不变；工具栏保存按钮仍只保存活动文档；单篇失败在浮层中列明路径与原因，失败标签保持 dirty |
+| 自动化证据 | `edRuntime.test.ts` 覆盖后台 text/markdown/BDocx、活动优先、失败继续、冲突保持 dirty、关闭态与无脏文档；`ShellComponents.test.tsx` 覆盖 ⌘S/Ctrl+S、修饰键、结果浮层和卸载清理；`EditorControls.test.tsx`/`EditorCore.test.tsx` 覆盖保存按钮仍走 `triggerActiveSave` |
+| 人类观察项 | 真实 WKWebView 中焦点在文件树/Agent 面板时的 ⌘S；标签激活态、光标/选区、编辑器内容不跳变；浮层文案与失败详情；BDocx 目录页码在下次激活保存后刷新 |
+| 自动化实际 | `PASS`：本轮前端全量 824/824 通过（2026-11-20）；不包含真实 WKWebView 键盘/焦点观察 |
 | 真实环境实际 | `NOT_RUN` |
 | 状态 | `PARTIAL` |
 

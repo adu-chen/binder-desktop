@@ -248,6 +248,8 @@ pub enum AgentSelectionValidationV2 {
 pub struct AgentContextSelectionFactV2 {
     pub rel_path: String,
     pub block_id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub block_ids: Vec<String>,
     pub start: Option<usize>,
     pub end: Option<usize>,
     pub validation: AgentSelectionValidationV2,
@@ -739,6 +741,10 @@ pub enum ReferencePayload {
         block_id: String,
         start: Option<usize>,
         end: Option<usize>,
+        #[serde(rename = "blockIds", default, skip_serializing_if = "Option::is_none")]
+        block_ids: Option<Vec<String>>,
+        #[serde(rename = "endOffset", default, skip_serializing_if = "Option::is_none")]
+        end_offset: Option<usize>,
         text: String,
         label: Option<String>,
     },
@@ -1014,6 +1020,8 @@ mod tests {
             block_id: "block_1".into(),
             start: Some(2),
             end: Some(8),
+            block_ids: None,
+            end_offset: None,
             text: "引用文本".into(),
             label: None,
         };

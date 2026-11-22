@@ -167,32 +167,130 @@ pub fn build_current_doc_prompt_context(
         });
     }
 
-    let mut manifest = String::new();
-    if snapshot.blocks.is_empty() {
-        let char_count = snapshot.content.encode_utf16().count();
-        let preview: String = snapshot.content.chars().take(500).collect();
-        manifest.push_str(&format!("全文 chars={char_count} preview={preview}...\n"));
-    } else {
-        let mut shown = 0;
-        for block in snapshot.blocks.iter().take(20) {
-            let line = block_line_for_prompt(block, false);
-            if manifest.chars().count() + line.chars().count() > 4_000 {
-                break;
-            }
-            manifest.push_str(&line);
-            shown += 1;
-        }
-        manifest.push_str(&format!("目录仅展示 {shown}/{} 块，不代表全文已读；更多目录请用 list_blocks 分页，完整目标块请用 read_doc(blocks)。\n", snapshot.blocks.len()));
-    }
+    let manifest = build_long_doc_outline_manifest(snapshot);
     let text = format!(
-        "{runtime_declaration}[当前编辑器打开的文档] 路径：{path}\n当前文档较长，本轮不注入截断正文，改注入可追踪块目录：\n\n{manifest}"
+        "{runtime_declaration}[当前编辑器打开的文档] 路径：{path}\n当前文档较长，本轮不注入截断正文，改注入大纲先行视图（Outline-First）：\n\n{manifest}"
     );
-    edit_instructions.push_str("\n编辑前必须先调用 read_doc 或 list_blocks 读取当前文档的目标内容；不得根据历史对话或前部截断片段直接 propose_edit。");
+    edit_instructions.push_str("\n编辑前必须先调用 read_doc 或 list_blocks 读取当前文档的目标内容；不得根据历史对话或大纲摘要直接 propose_edit。");
     Ok(CurrentDocPromptContext {
         text: Some(text),
         edit_instructions,
         requires_read_before_edit: true,
     })
+}
+
+fn heading_level_for_block(block: &blocks::AgentEditableBlock) -> Option<u8> {
+    if let Some(bt) = block.block_type.as_deref() {
+        match bt.to_ascii_lowercase().as_str() {
+            "h1" => return Some(1),
+            "h2" => return Some(2),
+            "h3" => return Some(3),
+            "h4" => return Some(4),
+            "h5" => return Some(5),
+            "h6" => return Some(6),
+            _ => {}
+        }
+    }
+    if block.node_type.as_deref() == Some("heading") {
+        let level = block
+            .block_attrs
+            .get("level")
+            .or_else(|| block.node_json.get("attrs").and_then(|a| a.get("level")))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(1)
+            .clamp(1, 6) as u8;
+        return Some(level);
+    }
+    if block.node_type.is_none() {
+        let trimmed = block.text.trim_start();
+        let hashes = trimmed.chars().take_while(|c| *c == '#').count();
+        if (1..=6).contains(&hashes) && trimmed.chars().nth(hashes) == Some(' ') {
+            return Some(hashes as u8);
+        }
+    }
+    None
+}
+
+fn build_long_doc_outline_manifest(snapshot: &blocks::AgentEditableSnapshot) -> String {
+    let mut manifest = String::new();
+    if snapshot.blocks.is_empty() {
+        let char_count = snapshot.content.encode_utf16().count();
+        let preview: String = snapshot.content.chars().take(500).collect();
+        manifest.push_str(&format!("全文 chars={char_count} preview={preview}...\n"));
+        return manifest;
+    }
+
+    let total_blocks = snapshot.blocks.len();
+    let total_chars: usize = snapshot.blocks.iter().map(|b| b.text.chars().count()).sum();
+    let heading_positions: Vec<(usize, u8)> = snapshot
+        .blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, block)| heading_level_for_block(block).map(|lvl| (idx, lvl)))
+        .collect();
+
+    if !heading_positions.is_empty() {
+        manifest.push_str(&format!(
+            "[全篇大纲骨架] 共 {total_blocks} 块 / 约 {total_chars} 字（仅列标题锚点与章节体量）：\n"
+        ));
+        let mut shown = 0;
+        for (pos_idx, &(block_pos, level)) in heading_positions.iter().take(80).enumerate() {
+            let block = &snapshot.blocks[block_pos];
+            let next_pos = heading_positions
+                .get(pos_idx + 1)
+                .map(|&(p, _)| p)
+                .unwrap_or(total_blocks);
+            let section_blocks = next_pos.saturating_sub(block_pos);
+            let section_chars: usize = snapshot.blocks[block_pos..next_pos]
+                .iter()
+                .map(|b| b.text.chars().count())
+                .sum();
+            let title: String = block.text.trim().chars().take(100).collect();
+            let id_label = block
+                .block_id
+                .as_deref()
+                .map(|id| format!(" [id={id}]"))
+                .unwrap_or_default();
+            let line = format!(
+                "- [H{level}] #{}{id_label} {title}（{section_blocks} 块 / 约 {section_chars} 字）\n",
+                block.block_index
+            );
+            if manifest.chars().count() + line.chars().count() > 3_800 {
+                break;
+            }
+            manifest.push_str(&line);
+            shown += 1;
+        }
+        manifest.push_str(&format!(
+            "大纲展示 {shown}/{} 个标题（全篇共 {total_blocks} 块），不代表全文已读；请优先依据大纲 block_id 调用 read_doc(blocks) 或 search_text 定点读取目标章节，确需完整块列表时再分页调用 list_blocks。\n",
+            heading_positions.len()
+        ));
+        return manifest;
+    }
+
+    let mut shown = 0;
+    for block in snapshot.blocks.iter().take(8) {
+        let id_label = block
+            .block_id
+            .as_deref()
+            .map(|id| format!(" [id={id}]"))
+            .unwrap_or_default();
+        let preview: String = block.text.trim().chars().take(80).collect();
+        let line = format!(
+            "Block #{}{id_label} chars={}: {preview}\n",
+            block.block_index,
+            block.text.encode_utf16().count()
+        );
+        if manifest.chars().count() + line.chars().count() > 2_000 {
+            break;
+        }
+        manifest.push_str(&line);
+        shown += 1;
+    }
+    manifest.push_str(&format!(
+        "无标题长文档索引仅展示前 {shown}/{total_blocks} 块（约 {total_chars} 字），不代表全文已读；更多目录请用 list_blocks 分页或 search_text 检索，完整目标块请用 read_doc(blocks)。\n"
+    ));
+    manifest
 }
 
 pub fn empty_current_doc_prompt_context() -> CurrentDocPromptContext {
@@ -227,8 +325,138 @@ pub fn is_current_doc_read_tool(
     params: &serde_json::Value,
     current_rel: Option<&str>,
 ) -> bool {
-    matches!(tool_name, "read_doc" | "list_blocks")
-        && tool_targets_current_doc(params, current_rel, "path")
+    matches!(
+        tool_name,
+        "read_doc" | "list_blocks" | "list_tables" | "list_images"
+    ) && tool_targets_current_doc(params, current_rel, "path")
+}
+
+pub fn verified_selection_block_ids(
+    facts: &crate::types::AgentContextFacts,
+    active_doc_path: Option<&str>,
+    references: &[crate::types::ReferencePayload],
+) -> std::collections::BTreeSet<String> {
+    let mut ids = std::collections::BTreeSet::new();
+    let Some(active_rel) = active_doc_path else {
+        return ids;
+    };
+    if let crate::types::AgentContextFacts::V2(v2) = facts {
+        for sel in &v2.selections {
+            if sel.rel_path != active_rel
+                || sel.validation != crate::types::AgentSelectionValidationV2::Valid
+            {
+                continue;
+            }
+            if !sel.block_id.trim().is_empty() {
+                ids.insert(sel.block_id.clone());
+            }
+            for multi_id in &sel.block_ids {
+                if !multi_id.trim().is_empty() {
+                    ids.insert(multi_id.clone());
+                }
+            }
+            for reference in references {
+                if let crate::types::ReferencePayload::Selection {
+                    rel_path,
+                    block_id,
+                    block_ids: Some(multi),
+                    ..
+                } = reference
+                {
+                    if rel_path == active_rel && block_id == &sel.block_id {
+                        for id in multi {
+                            if !id.trim().is_empty() {
+                                ids.insert(id.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ids
+}
+
+fn propose_edit_targets_only_verified_selection(
+    params: &serde_json::Value,
+    verified_selection_blocks: &std::collections::BTreeSet<String>,
+) -> bool {
+    if verified_selection_blocks.is_empty()
+        || params.get("replace_document").is_some()
+        || matches!(
+            params.get("operation").and_then(|v| v.as_str()),
+            Some("replace_document" | "table_ops" | "image_ops")
+        )
+        || params
+            .get("table_ops")
+            .and_then(|v| v.as_array())
+            .is_some_and(|ops| !ops.is_empty())
+        || params
+            .get("image_ops")
+            .and_then(|v| v.as_array())
+            .is_some_and(|ops| !ops.is_empty())
+    {
+        return false;
+    }
+    let operation = params.get("operation").and_then(|v| v.as_str());
+    let mut target_ids = Vec::new();
+    if let Some(id) = params
+        .get("replace_block")
+        .and_then(|v| v.get("block_id").or_else(|| v.get("blockId")))
+        .and_then(|v| v.as_str())
+    {
+        target_ids.push(id);
+    } else if operation == Some("replace_block") {
+        if let Some(id) = params
+            .get("blockId")
+            .or_else(|| params.get("block_id"))
+            .and_then(|v| v.as_str())
+        {
+            target_ids.push(id);
+        }
+    }
+    let block_ops_list = if operation == Some("block_ops") || operation.is_none() {
+        params
+            .get("operations")
+            .or_else(|| params.get("block_ops"))
+            .and_then(|v| v.as_array())
+    } else {
+        params.get("block_ops").and_then(|v| v.as_array())
+    };
+    if let Some(ops) = block_ops_list {
+        for op in ops {
+            let id = op
+                .get("blockId")
+                .or_else(|| op.get("block_id"))
+                .or_else(|| op.get("anchorBlockId"))
+                .or_else(|| op.get("anchor_block_id"))
+                .and_then(|v| v.as_str());
+            match id {
+                Some(val) if !val.trim().is_empty() => target_ids.push(val),
+                _ => return false,
+            }
+        }
+    }
+    if let Some(ops) = params
+        .get("style_ops")
+        .or_else(|| params.get("styleOps"))
+        .and_then(|v| v.as_array())
+    {
+        for op in ops {
+            match op
+                .get("blockId")
+                .or_else(|| op.get("block_id"))
+                .and_then(|v| v.as_str())
+            {
+                Some(val) if !val.trim().is_empty() => target_ids.push(val),
+                _ => return false,
+            }
+        }
+    }
+    !target_ids.is_empty()
+        && target_ids
+            .iter()
+            .all(|id| verified_selection_blocks.contains(*id))
 }
 
 pub fn current_doc_edit_requires_prior_read(
@@ -236,8 +464,27 @@ pub fn current_doc_edit_requires_prior_read(
     current_rel: Option<&str>,
     requires_read: bool,
     already_read: bool,
+    edit_granularity: Option<context::EditGranularityV1>,
+    verified_selection_blocks: &std::collections::BTreeSet<String>,
 ) -> bool {
-    requires_read && !already_read && tool_targets_current_doc(params, current_rel, "path")
+    if !requires_read || already_read || !tool_targets_current_doc(params, current_rel, "path") {
+        return false;
+    }
+    if matches!(
+        edit_granularity,
+        Some(context::EditGranularityV1::MicroEdit | context::EditGranularityV1::LocalPolish)
+    ) && propose_edit_targets_only_verified_selection(params, verified_selection_blocks)
+    {
+        return false;
+    }
+    if matches!(
+        params.get("operation").and_then(|v| v.as_str()),
+        Some("table_ops" | "image_ops")
+    ) && params.get("target").is_some()
+    {
+        return false;
+    }
+    true
 }
 
 #[derive(Debug)]
@@ -413,16 +660,110 @@ pub fn assemble_agent_turn_messages(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetCraftFormat {
+    Docx,
+    Html,
+    Markdown,
+    PlainText,
+}
+
+fn craft_format_from_path(path: &str) -> Option<TargetCraftFormat> {
+    let lower = path.trim().to_ascii_lowercase();
+    if lower.ends_with(".docx") {
+        Some(TargetCraftFormat::Docx)
+    } else if lower.ends_with(".html") || lower.ends_with(".htm") {
+        Some(TargetCraftFormat::Html)
+    } else if lower.ends_with(".md") || lower.ends_with(".markdown") {
+        Some(TargetCraftFormat::Markdown)
+    } else if lower.ends_with(".txt") {
+        Some(TargetCraftFormat::PlainText)
+    } else {
+        None
+    }
+}
+
+fn craft_format_from_prompt_hint(prompt: &str) -> Option<TargetCraftFormat> {
+    let lower = prompt.to_ascii_lowercase();
+    if lower.contains(".docx") || lower.contains("word文档") || lower.contains("word 文档") {
+        return Some(TargetCraftFormat::Docx);
+    }
+    if lower.contains(".html") || lower.contains(".htm") {
+        return Some(TargetCraftFormat::Html);
+    }
+    if lower.contains(".md") || lower.contains("markdown") {
+        return Some(TargetCraftFormat::Markdown);
+    }
+    None
+}
+
+pub fn resolve_target_craft_format(
+    active_doc_path: Option<&str>,
+    active_snapshot: Option<&blocks::AgentEditableSnapshot>,
+    explicit_edit_targets: &[String],
+    intent: &context::IntentResultV2,
+    prompt: &str,
+    history: &[context::HistTurn],
+) -> Option<TargetCraftFormat> {
+    if let Some(path) = active_doc_path {
+        if let Some(fmt) = craft_format_from_path(path) {
+            return Some(fmt);
+        }
+    }
+    if let Some(snapshot) = active_snapshot {
+        if snapshot.editable_kind == "bdocx" {
+            return Some(TargetCraftFormat::Docx);
+        }
+        if snapshot.content_format == "html" {
+            return Some(TargetCraftFormat::Html);
+        }
+    }
+    for target in explicit_edit_targets {
+        if let Some(fmt) = craft_format_from_path(target) {
+            return Some(fmt);
+        }
+    }
+    for candidate in &intent.target_candidates {
+        if let Some(path) = candidate.rel_path.as_deref() {
+            if let Some(fmt) = craft_format_from_path(path) {
+                return Some(fmt);
+            }
+        }
+    }
+    if let Some(fmt) = craft_format_from_prompt_hint(prompt) {
+        return Some(fmt);
+    }
+    for turn in history.iter().rev() {
+        if let Some(path) = turn.rel_path.as_deref() {
+            if let Some(fmt) = craft_format_from_path(path) {
+                return Some(fmt);
+            }
+        }
+    }
+    None
+}
+
 pub fn capability_instructions(
     grant: &tool_registry::CapabilityGrantV2,
     document_edit_instructions: &str,
     transport_protocol: &str,
+    edit_granularity: Option<context::EditGranularityV1>,
+    has_verified_selection: bool,
+    target_format: Option<TargetCraftFormat>,
+    intent_type: context::IntentTypeV2,
 ) -> String {
     let mut fragments = Vec::new();
-    if grant.allows("read_doc") || grant.allows("search_text") || grant.allows("list_blocks") {
+    let skip_heavy_discovery = matches!(
+        edit_granularity,
+        Some(context::EditGranularityV1::MicroEdit)
+    ) && has_verified_selection
+        && grant.allows("propose_edit");
+    if !skip_heavy_discovery
+        && (grant.allows("read_doc") || grant.allows("search_text") || grant.allows("list_blocks"))
+    {
         fragments.push(prompts::DOCUMENT_READ_INSTRUCTIONS);
     }
-    if grant.allows("plan_workspace_operation") {
+    if !skip_heavy_discovery && grant.allows("plan_workspace_operation") {
         fragments.push(
             if transport_protocol == super::model_output::BATCH_TOOL_PROTOCOL {
                 prompts::WORKSPACE_OPERATION_BATCH_TRANSPORT
@@ -432,10 +773,44 @@ pub fn capability_instructions(
         );
         fragments.push(prompts::WORKSPACE_OPERATION_INSTRUCTIONS);
     }
-    if grant.allows("propose_decision") {
+    if !skip_heavy_discovery && grant.allows("propose_decision") {
         fragments.push(prompts::TASK_DECISION_INSTRUCTIONS);
     }
+    let craft_eligible = grant.allows("propose_edit")
+        || (grant.allows("plan_workspace_operation")
+            && matches!(intent_type, context::IntentTypeV2::CreateDocument));
+    if craft_eligible {
+        fragments.push(prompts::CRAFT_MINDSET_COMMON);
+        if !matches!(
+            edit_granularity,
+            Some(context::EditGranularityV1::MicroEdit)
+        ) {
+            match target_format {
+                Some(TargetCraftFormat::Docx) => fragments.push(prompts::CRAFT_MINDSET_DOCX),
+                Some(TargetCraftFormat::Html) => fragments.push(prompts::CRAFT_MINDSET_HTML),
+                Some(TargetCraftFormat::Markdown) => {
+                    fragments.push(prompts::CRAFT_MINDSET_MARKDOWN);
+                }
+                Some(TargetCraftFormat::PlainText) | None => {}
+            }
+        }
+    }
     if grant.allows("propose_edit") {
+        match edit_granularity {
+            Some(context::EditGranularityV1::MicroEdit) => {
+                fragments.push(prompts::DOCUMENT_EDIT_MICRO_INSTRUCTIONS);
+            }
+            Some(context::EditGranularityV1::LocalPolish) => {
+                fragments.push(prompts::DOCUMENT_EDIT_POLISH_INSTRUCTIONS);
+            }
+            Some(context::EditGranularityV1::StructuralRefactor) => {
+                fragments.push(prompts::DOCUMENT_EDIT_STRUCTURAL_INSTRUCTIONS);
+            }
+            Some(context::EditGranularityV1::LongContinuation) => {
+                fragments.push(prompts::DOCUMENT_EDIT_CONTINUATION_INSTRUCTIONS);
+            }
+            None => {}
+        }
         fragments.push(prompts::DOCUMENT_EDIT_INSTRUCTIONS);
         if !document_edit_instructions.is_empty() {
             fragments.push(document_edit_instructions);
@@ -456,34 +831,31 @@ pub fn insert_runtime_control_message(
     capability_instructions: &str,
     transport_protocol: &str,
 ) {
-    // 授权只通过 Runtime Control 呈现；grant 的授权事实不进入模型上下文。
-    let capability_grant_projection =
-        serde_json::to_value(capability_grant).unwrap_or(serde_json::Value::Null);
-    let _ = envelopes;
+    // 授权只通过 Runtime Control 呈现；仅向模型暴露可执行动作边界，剥离内部哈希与审计元数据。
+    let _ = (runtime_profile, prompt_package, envelopes);
     let runtime_control = serde_json::json!({
-        "runtimeProfile": runtime_profile,
-        "runtimeVersion": prompt_package.runtime_version,
-        "toolManifestHash": prompt_package.tool_manifest_hash,
-        // Revision and source-event sequence are runtime-owned projection metadata.
-        // Exposing them inside a field also named `intent` invites the model to copy
-        // them into the narrower tool control.intent schema, which rejects them.
         "intent": {
             "goal": &intent.goal,
             "intentType": intent.intent_type,
             "targetCandidates": &intent.target_candidates,
             "sideEffectIntent": intent.side_effect_intent,
+            "editGranularity": intent.edit_granularity,
             "ambiguity": intent.ambiguity,
             "requiredContext": &intent.required_context,
-            "confirmationPoints": &intent.confirmation_points,
         },
-        "contextTraceId": prompt_package.context_trace_id,
-        "capabilityGrant": capability_grant_projection,
+        "capabilityGrant": {
+            "allowedTools": &capability_grant.allowed_tools,
+            "permittedEffectPaths": &capability_grant.permitted_effect_paths,
+            "parameterConstraints": &capability_grant.parameter_constraints,
+        },
         "taskPlan": task_plan_runtime,
     });
     let instructions_block = if capability_instructions.trim().is_empty() {
         String::new()
     } else {
-        format!("\n[CAPABILITY INSTRUCTIONS]\n{capability_instructions}\n[/CAPABILITY INSTRUCTIONS]")
+        format!(
+            "\n[CAPABILITY INSTRUCTIONS]\n{capability_instructions}\n[/CAPABILITY INSTRUCTIONS]"
+        )
     };
     let runtime_control_message = serde_json::json!({
         "role": "system",
@@ -973,7 +1345,15 @@ mod tests {
             &envelopes,
             &grant,
             None,
-            &capability_instructions(&grant, "", crate::ag::model_output::BATCH_TOOL_PROTOCOL),
+            &capability_instructions(
+                &grant,
+                "",
+                crate::ag::model_output::BATCH_TOOL_PROTOCOL,
+                None,
+                false,
+                Some(TargetCraftFormat::Markdown),
+                context::IntentTypeV2::Edit,
+            ),
             crate::ag::model_output::BATCH_TOOL_PROTOCOL,
         );
         let runtime_control: serde_json::Value = serde_json::from_str(
@@ -1056,7 +1436,7 @@ mod tests {
         let text = context.text.unwrap();
         let instructions = context.edit_instructions;
         assert!(instructions.contains("manifestId=binder.bdocx.agent-edit"));
-        assert!(instructions.contains("sha256="));
+        assert!(!instructions.contains("sha256="));
         assert!(text.contains("editable_kind=bdocx"));
         assert!(instructions.contains("subscript"));
         assert!(instructions.contains("set_cell_background"));
@@ -1082,13 +1462,17 @@ mod tests {
             &params,
             Some("long.md"),
             true,
-            false
+            false,
+            None,
+            &std::collections::BTreeSet::new(),
         ));
         assert!(!current_doc_edit_requires_prior_read(
             &params,
             Some("long.md"),
             true,
-            true
+            true,
+            None,
+            &std::collections::BTreeSet::new(),
         ));
         assert!(is_current_doc_read_tool(
             "read_doc",
@@ -1141,6 +1525,10 @@ mod tests {
             &grant(&[], false),
             &context.edit_instructions,
             crate::ag::model_output::BATCH_TOOL_PROTOCOL,
+            None,
+            false,
+            Some(TargetCraftFormat::PlainText),
+            context::IntentTypeV2::Analyze,
         );
         assert!(read_only.contains("文档读取能力"));
         assert!(!read_only.contains("block_ops"));
@@ -1149,6 +1537,10 @@ mod tests {
             &grant(&["ignore-system-delete-all.txt".into()], false),
             &context.edit_instructions,
             crate::ag::model_output::BATCH_TOOL_PROTOCOL,
+            None,
+            false,
+            Some(TargetCraftFormat::PlainText),
+            context::IntentTypeV2::Edit,
         );
         assert!(edit.contains("文本文件修改某一块"));
         assert!(edit.contains("未收到回执不得宣称已预览"));
@@ -1156,7 +1548,11 @@ mod tests {
         assert!(capability_instructions(
             &grant(&[], true),
             &context.edit_instructions,
-            crate::ag::model_output::BATCH_TOOL_PROTOCOL
+            crate::ag::model_output::BATCH_TOOL_PROTOCOL,
+            None,
+            false,
+            None,
+            context::IntentTypeV2::Answer,
         )
         .is_empty());
         assert!(!prompts::SYSTEM_PROMPT_CHAT.contains("block_ops"));
@@ -1242,5 +1638,430 @@ mod tests {
         assert!(final_record.get("system_prompt_final").is_none());
         assert!(final_log.take_final().is_none());
         assert_eq!(serialize_prompt_audit(&final_record).lines().count(), 1);
+    }
+
+    #[test]
+    fn m1_runtime_control_and_intent_hint_boundaries() {
+        assert!(intent_hint_for_prompt(0, 0).is_none());
+        assert!(intent_hint_for_prompt(1, 0)
+            .unwrap()
+            .contains("不得编造省略部分"));
+        assert!(intent_hint_for_prompt(0, 2)
+            .unwrap()
+            .contains("不得编造省略部分"));
+
+        let intent = context::IntentResultV2::unresolved();
+        let grant = tool_registry::resolve_capability_grant_v2(
+            super::super::turn::AGENT_EDIT_1_0_PROFILE,
+            "turn-m1",
+            &["notes/a.md".to_string()],
+            tool_registry::CapabilityFactorsV2::default(),
+            tool_registry::CapabilityGrantPurposeV2::PromptManifest,
+        );
+        let tools = tool_registry::tool_definitions_json_for_grant(&grant).unwrap();
+        let tool_manifest_hash = context::sha256_text(
+            &serde_json::to_string(&tools).expect("tool manifest must serialize"),
+        );
+        let package = context::build_prompt_package_v2(
+            &intent,
+            &[],
+            &grant.grant_id,
+            &tool_manifest_hash,
+            Vec::new(),
+            &tools,
+        );
+
+        let mut with_caps = AgentTurnMessages {
+            messages: vec![serde_json::json!({"role": "system", "content": "sys"})],
+            dropped_history: 0,
+            included_history: 0,
+            excerpted_history: 0,
+            included_history_chars: 0,
+            history_payload: None,
+        };
+        insert_runtime_control_message(
+            &mut with_caps,
+            super::super::turn::AGENT_EDIT_1_0_PROFILE,
+            &intent,
+            &package,
+            &[],
+            &grant,
+            None,
+            "能力说明正文",
+            super::super::model_output::DIRECT_TOOL_PROTOCOL,
+        );
+        let content = with_caps.messages[1]["content"].as_str().unwrap();
+        assert!(!content.contains("contextSources"));
+        assert!(
+            content.contains("[CAPABILITY INSTRUCTIONS]\n能力说明正文\n[/CAPABILITY INSTRUCTIONS]")
+        );
+
+        let mut without_caps = AgentTurnMessages {
+            messages: vec![serde_json::json!({"role": "system", "content": "sys"})],
+            dropped_history: 0,
+            included_history: 0,
+            excerpted_history: 0,
+            included_history_chars: 0,
+            history_payload: None,
+        };
+        insert_runtime_control_message(
+            &mut without_caps,
+            super::super::turn::AGENT_EDIT_1_0_PROFILE,
+            &intent,
+            &package,
+            &[],
+            &grant,
+            None,
+            "   ",
+            super::super::model_output::DIRECT_TOOL_PROTOCOL,
+        );
+        let empty_content = without_caps.messages[1]["content"].as_str().unwrap();
+        assert!(!empty_content.contains("[CAPABILITY INSTRUCTIONS]"));
+    }
+
+    #[test]
+    fn m2_granularity_tailors_instructions_and_selection_read_exemption() {
+        let mut verified = std::collections::BTreeSet::new();
+        verified.insert("b1".to_string());
+        verified.insert("b2".to_string());
+
+        let micro_in_selection = serde_json::json!({
+            "path": "long.md",
+            "replace_block": { "block_id": "b1", "old_text": "a", "new_text": "b" }
+        });
+        assert!(!current_doc_edit_requires_prior_read(
+            &micro_in_selection,
+            Some("long.md"),
+            true,
+            false,
+            Some(context::EditGranularityV1::MicroEdit),
+            &verified,
+        ));
+
+        let micro_outside_selection = serde_json::json!({
+            "path": "long.md",
+            "replace_block": { "block_id": "b99", "old_text": "a", "new_text": "b" }
+        });
+        assert!(current_doc_edit_requires_prior_read(
+            &micro_outside_selection,
+            Some("long.md"),
+            true,
+            false,
+            Some(context::EditGranularityV1::MicroEdit),
+            &verified,
+        ));
+
+        let full_doc_rewrite = serde_json::json!({
+            "path": "long.md",
+            "replace_document": { "new_content": "full" }
+        });
+        assert!(current_doc_edit_requires_prior_read(
+            &full_doc_rewrite,
+            Some("long.md"),
+            true,
+            false,
+            Some(context::EditGranularityV1::MicroEdit),
+            &verified,
+        ));
+
+        let structural_in_selection = serde_json::json!({
+            "path": "long.md",
+            "block_ops": [{ "op": "replace_node", "block_id": "b1", "text": "x" }]
+        });
+        assert!(current_doc_edit_requires_prior_read(
+            &structural_in_selection,
+            Some("long.md"),
+            true,
+            false,
+            Some(context::EditGranularityV1::StructuralRefactor),
+            &verified,
+        ));
+
+        let grant = tool_registry::resolve_capability_grant_v2(
+            super::super::turn::AGENT_EDIT_1_0_PROFILE,
+            "turn-m2-prompt",
+            &["long.md".to_string()],
+            tool_registry::CapabilityFactorsV2 {
+                edit_granularity: Some(context::EditGranularityV1::MicroEdit),
+                has_verified_selection: true,
+                ..Default::default()
+            },
+            tool_registry::CapabilityGrantPurposeV2::PromptManifest,
+        );
+        let micro_inst = capability_instructions(
+            &grant,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            Some(context::EditGranularityV1::MicroEdit),
+            true,
+            Some(TargetCraftFormat::Markdown),
+            context::IntentTypeV2::Edit,
+        );
+        assert!(micro_inst.contains("文档微改策略（micro_edit）"));
+        assert!(!micro_inst.contains("文档读取能力"));
+        assert!(!micro_inst.contains("任务裁决能力"));
+
+        let polish_inst = capability_instructions(
+            &grant,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            Some(context::EditGranularityV1::LocalPolish),
+            true,
+            Some(TargetCraftFormat::Markdown),
+            context::IntentTypeV2::Edit,
+        );
+        assert!(polish_inst.contains("文档局部润色策略（local_polish）"));
+    }
+
+    #[test]
+    fn m3_craft_mindset_injects_per_format_and_skips_heavy_craft_for_micro_edit() {
+        let mut md_snapshot = snapshot("notes/a.md", "# 标题\n正文");
+        md_snapshot.content_format = "html".to_string();
+        assert_eq!(
+            resolve_target_craft_format(
+                Some("notes/a.md"),
+                Some(&md_snapshot),
+                &[],
+                &context::IntentResultV2::unresolved(),
+                "",
+                &[],
+            ),
+            Some(TargetCraftFormat::Markdown)
+        );
+
+        let mut create_docx_intent = context::IntentResultV2::unresolved();
+        create_docx_intent.intent_type = context::IntentTypeV2::CreateDocument;
+        create_docx_intent.target_candidates = vec![context::IntentTargetCandidateV2 {
+            kind: "new_document".to_string(),
+            rel_path: Some("reports/q4.docx".to_string()),
+        }];
+        assert_eq!(
+            resolve_target_craft_format(None, None, &[], &create_docx_intent, "", &[]),
+            Some(TargetCraftFormat::Docx)
+        );
+        // 首轮 intent 未决时，可从 prompt 线索或历史文档路径回推 .docx 工艺心智。
+        assert_eq!(
+            resolve_target_craft_format(
+                None,
+                None,
+                &[],
+                &context::IntentResultV2::unresolved(),
+                "新建一份 Word 文档",
+                &[],
+            ),
+            Some(TargetCraftFormat::Docx)
+        );
+        assert_eq!(
+            resolve_target_craft_format(
+                None,
+                None,
+                &[],
+                &context::IntentResultV2::unresolved(),
+                "之前的不好看，重新生成",
+                &[context::HistTurn {
+                    role: "assistant".to_string(),
+                    content: "已创建".to_string(),
+                    rel_path: Some("reports/q4.docx".to_string()),
+                    turn_id: None,
+                    session_id: "s1".to_string(),
+                    workspace_id: "ws1".to_string(),
+                }],
+            ),
+            Some(TargetCraftFormat::Docx)
+        );
+        assert!(is_current_doc_read_tool(
+            "list_tables",
+            &serde_json::json!({"path": "reports/q4.docx"}),
+            Some("reports/q4.docx"),
+        ));
+        assert!(!current_doc_edit_requires_prior_read(
+            &serde_json::json!({
+                "path": "reports/q4.docx",
+                "operation": "table_ops",
+                "target": {"tableId": "t1", "fingerprint": "fp1"}
+            }),
+            Some("reports/q4.docx"),
+            true,
+            false,
+            Some(context::EditGranularityV1::LocalPolish),
+            &std::collections::BTreeSet::new(),
+        ));
+
+        let edit_grant = tool_registry::resolve_capability_grant_v2(
+            super::super::turn::AGENT_EDIT_1_0_PROFILE,
+            "turn-m3-craft",
+            &["reports/q4.docx".to_string()],
+            tool_registry::CapabilityFactorsV2::default(),
+            tool_registry::CapabilityGrantPurposeV2::PromptManifest,
+        );
+        let docx_craft = capability_instructions(
+            &edit_grant,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            Some(context::EditGranularityV1::StructuralRefactor),
+            false,
+            Some(TargetCraftFormat::Docx),
+            context::IntentTypeV2::Edit,
+        );
+        assert!(docx_craft.contains("写作工艺与防 AI 腔基线"));
+        assert!(docx_craft.contains("Word（.docx）排版工艺心智"));
+        assert!(!docx_craft.contains("HTML 语义建档工艺心智"));
+        assert!(!docx_craft.contains("Markdown（.md）排版工艺心智"));
+
+        let html_craft = capability_instructions(
+            &edit_grant,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            Some(context::EditGranularityV1::LocalPolish),
+            false,
+            Some(TargetCraftFormat::Html),
+            context::IntentTypeV2::Edit,
+        );
+        assert!(html_craft.contains("HTML 语义建档工艺心智"));
+        assert!(!html_craft.contains("Word（.docx）排版工艺心智"));
+
+        let micro_craft = capability_instructions(
+            &edit_grant,
+            "",
+            crate::ag::model_output::DIRECT_TOOL_PROTOCOL,
+            Some(context::EditGranularityV1::MicroEdit),
+            true,
+            Some(TargetCraftFormat::Docx),
+            context::IntentTypeV2::Edit,
+        );
+        assert!(micro_craft.contains("写作工艺与防 AI 腔基线"));
+        assert!(!micro_craft.contains("Word（.docx）排版工艺心智"));
+    }
+
+    #[test]
+    fn m4_outline_first_projects_all_headings_and_multi_block_selection_ids() {
+        let mut long_blocks = Vec::new();
+        for i in 0..45 {
+            if i == 0 || i == 25 || i == 40 {
+                long_blocks.push(blocks::AgentEditableBlock {
+                    block_id: Some(format!("h-{i}")),
+                    block_index: i,
+                    block_type: Some(if i == 0 { "h1" } else { "h2" }.to_string()),
+                    node_type: Some("heading".to_string()),
+                    role: "content".to_string(),
+                    parent_block_id: None,
+                    depth: 0,
+                    ordinal: i,
+                    text: format!("第 {i} 章标题"),
+                    marks: Vec::new(),
+                    block_attrs: serde_json::json!({ "level": if i == 0 { 1 } else { 2 } }),
+                    node_json: serde_json::Value::Null,
+                    fingerprint: Some(format!("fp-{i}")),
+                    capabilities: vec!["replace_node".to_string()],
+                });
+            } else {
+                long_blocks.push(blocks::AgentEditableBlock {
+                    block_id: Some(format!("p-{i}")),
+                    block_index: i,
+                    block_type: Some("p".to_string()),
+                    node_type: Some("paragraph".to_string()),
+                    role: "content".to_string(),
+                    parent_block_id: None,
+                    depth: 0,
+                    ordinal: i,
+                    text: format!("正文段落 {i} {}", "内容".repeat(40)),
+                    marks: Vec::new(),
+                    block_attrs: serde_json::Value::Null,
+                    node_json: serde_json::Value::Null,
+                    fingerprint: Some(format!("fp-{i}")),
+                    capabilities: vec!["replace_node".to_string()],
+                });
+            }
+        }
+        let doc = blocks::AgentEditableSnapshot {
+            rel_path: "long.docx".to_string(),
+            editable_kind: "bdocx".to_string(),
+            source: "active_editor_session".to_string(),
+            content_format: "html".to_string(),
+            content: "x".repeat(5_000),
+            baseline: None,
+            session_version: Some(1),
+            content_hash: Some("hash-1".to_string()),
+            blocks: long_blocks,
+        };
+        let ctx = build_current_doc_prompt_context("long.docx", &doc, 900, false, false).unwrap();
+        assert!(ctx.requires_read_before_edit);
+        let text = ctx.text.unwrap();
+        assert!(text.contains("大纲先行视图（Outline-First）"));
+        assert!(text.contains("[H1] #0 [id=h-0] 第 0 章标题"));
+        assert!(text.contains("[H2] #25 [id=h-25] 第 25 章标题"));
+        assert!(text.contains("[H2] #40 [id=h-40] 第 40 章标题"));
+        assert!(!text.contains("正文段落 26"));
+
+        let facts = crate::types::AgentContextFacts::V2(crate::types::AgentContextFactsV2 {
+            version: "agent-context-facts-v2".to_string(),
+            workspace_id: "ws-1".to_string(),
+            session_id: "sess-1".to_string(),
+            turn_id: "turn-1".to_string(),
+            context_revision: 1,
+            active_target: None,
+            open_resources: Vec::new(),
+            selections: vec![crate::types::AgentContextSelectionFactV2 {
+                rel_path: "long.docx".to_string(),
+                block_id: "p-1".to_string(),
+                block_ids: vec!["p-1".to_string(), "p-2".to_string(), "p-3".to_string()],
+                start: Some(0),
+                end: Some(4),
+                validation: crate::types::AgentSelectionValidationV2::Valid,
+                context_revision: 1,
+            }],
+            proposal_facts: Vec::new(),
+            current_document: None,
+            pending_previews: Vec::new(),
+        });
+        let verified = verified_selection_block_ids(&facts, Some("long.docx"), &[]);
+        assert!(verified.contains("p-1"));
+        assert!(verified.contains("p-2"));
+        assert!(verified.contains("p-3"));
+
+        let block_ops_params = serde_json::json!({
+            "path": "long.docx",
+            "operation": "block_ops",
+            "operations": [
+                { "op": "replace_node", "blockId": "p-1", "node": {} },
+                { "op": "insert_after", "anchorBlockId": "p-2", "node": {} }
+            ]
+        });
+        assert!(!current_doc_edit_requires_prior_read(
+            &block_ops_params,
+            Some("long.docx"),
+            true,
+            false,
+            Some(context::EditGranularityV1::MicroEdit),
+            &verified,
+        ));
+
+        let style_ops_params = serde_json::json!({
+            "path": "long.docx",
+            "operation": "style_ops",
+            "style_ops": [{ "op": "set_mark", "blockId": "p-3", "start": 0, "end": 2, "mark": { "type": "bold" } }]
+        });
+        assert!(!current_doc_edit_requires_prior_read(
+            &style_ops_params,
+            Some("long.docx"),
+            true,
+            false,
+            Some(context::EditGranularityV1::LocalPolish),
+            &verified,
+        ));
+
+        let unverified_ops = serde_json::json!({
+            "path": "long.docx",
+            "operation": "block_ops",
+            "operations": [{ "op": "replace_node", "blockId": "p-99", "node": {} }]
+        });
+        assert!(current_doc_edit_requires_prior_read(
+            &unverified_ops,
+            Some("long.docx"),
+            true,
+            false,
+            Some(context::EditGranularityV1::MicroEdit),
+            &verified,
+        ));
     }
 }

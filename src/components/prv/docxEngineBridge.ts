@@ -1,6 +1,6 @@
-import { scanBody } from "../../../packages/genoffice/docx-engine/src/scan";
-import { loadDocxZip } from "../../../packages/genoffice/docx-engine/src/zip-load";
-import { parseRels, resolveMainDocumentPath } from "../../../packages/genoffice/docx-engine/src/parse-package";
+import { scanBody } from "./docx-parser/scan";
+import { loadDocxZip } from "./docx-parser/zip-load";
+import { parseRels, resolveMainDocumentPath } from "./docx-parser/parse-package";
 import { loadEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 export { resolveDocxFontStack } from "../../documentLayout/fonts";
 import { previewMetadata } from "../../documentLayout/previewAdapter";
@@ -26,12 +26,12 @@ import {
   type TableStyleDisplay,
   type SectionInfo,
   type ListMarkerInfo,
-} from "../../../packages/genoffice/docx-engine/src/index";
+} from "./docx-parser/index";
 
 /**
  * PRV-VIEW · BR-PRV-DATA-001, BR-PRV-DATA-002
  * 原生 DOCX 预览桥接层：前端直接通过 `prv.media_src` 读取 `.docx` 字节流并交由
- * `genoffice/docx-engine` 在浏览器内完成 OOXML 完整解析（段落/标题/多级列表/表格/图片/文本框/
+ * `prv/docx-parser` 在浏览器内完成 OOXML 完整解析（段落/标题/多级列表/表格/图片/文本框/
  * 图表/公式/分节/页眉页脚/水印/内嵌字体），全程零 LibreOffice 调用、零编辑态副作用。
  */
 
@@ -189,7 +189,12 @@ async function readPreviewParts(bytes: Uint8Array, parsed: Awaited<ReturnType<ty
 }
 
 /**
- * 直接将 `.docx` 字节数组解析为前端只读预览文档模型（可供组件与测试直接调用）。
+ * @GOV
+ * codes: BR-PRV-DATA-001-RB-PRV-PRV-VIEW-040, BR-PRV-DATA-002-RB-PRV-PRV-VIEW-040
+ * type: RB
+ * chain: PRV-VIEW
+ * rules: BR-PRV-DATA-001, BR-PRV-DATA-002
+ * boundary: in=rawDocxArchiveBytes | out=readOnlyDocxPreviewDocument | delegate=parseDocx | does_not=mutate_source_docx_file
  */
 export async function parseDocxBytesForPreview(bytes: Uint8Array): Promise<DocxPreviewDocument> {
   if (!bytes || bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {

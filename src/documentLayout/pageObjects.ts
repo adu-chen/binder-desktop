@@ -1,4 +1,4 @@
-import { PAGE_MARK, TOTAL_PAGES_MARK } from "../../packages/genoffice/docx-engine/src/types";
+import { PAGE_MARK, TOTAL_PAGES_MARK } from "../components/prv/docx-parser/types";
 import { formatPageNumber } from "./semantics";
 import { resolveDocxFontStack } from "./fonts";
 import type {

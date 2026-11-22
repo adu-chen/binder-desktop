@@ -52,7 +52,7 @@ export function TabStrip() {
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeTabId]);
 
-  if (tabs.length === 0) return null;
+  // 无标签时仍保留 34px 灰色条：三栏顶部对齐，并承载窗口拖拽区（data-tauri-drag-region）。
 
   // 各文档标签按其会话独立投影有效态（互斥：external > pending_diff > 保存态），投影 edStore/deStore。
   const marker = (tab: OpenTab) => {
@@ -144,7 +144,7 @@ export function TabStrip() {
 
   return (
     <div className="tabstrip-wrap" data-tauri-drag-region>
-      <div className="tabstrip" role="tablist" ref={stripRef} data-tauri-drag-region>
+      <div className="tabstrip" role="tablist" aria-label="文档标签" ref={stripRef} data-tauri-drag-region>
         {tabs.map((tab) => (
           <div
             key={tab.id}

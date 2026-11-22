@@ -79,10 +79,6 @@ interface FileTreeNodeProps {
   onContextMenu?: (path: string, x: number, y: number, kind: "dir" | "file") => void;
   /** 预览类型（docx/Excel/PPT/媒体/图片）点击 → 只读预览（PI-FE-22/23/24）。 */
   onPreviewFile?: (path: string) => void;
-  /** 原生 docx「创建编辑草稿 / 打开编辑草稿」按钮（2026-08-04）：跳过预览直接创建或打开既有草稿。 */
-  onEditDocx?: (path: string) => void;
-  /** 工作区中已存在的 `*.draft.docx` 相对路径集合，用于区分「创建编辑草稿 / 打开编辑草稿」文案。 */
-  draftPaths?: ReadonlySet<string>;
   /** 当前激活目录（「＋」新建落点）；目录行命中时加激活态标记（WS-NEW-BUTTON-01）。 */
   activeDir?: string;
   /** 目录行点击时同步设为激活区域。 */
@@ -99,8 +95,6 @@ export function FileTreeNode({
   pendingCount,
   onContextMenu,
   onPreviewFile,
-  onEditDocx,
-  draftPaths,
   activeDir,
   onActivateDir,
 }: FileTreeNodeProps) {
@@ -147,8 +141,6 @@ export function FileTreeNode({
               pendingCount={pendingCount}
               onContextMenu={onContextMenu}
               onPreviewFile={onPreviewFile}
-              onEditDocx={onEditDocx}
-              draftPaths={draftPaths}
               activeDir={activeDir}
               onActivateDir={onActivateDir}
             />
@@ -158,14 +150,12 @@ export function FileTreeNode({
   }
 
   // 文件节点：只读预览是打开模式，不是禁用态；视觉用轻量 VIEW 标记，不降低文件名层级。
-  // docx 成熟流程：原生 docx 点击 → 只读预览（经"创建编辑草稿 / 打开编辑草稿"进编辑）；BDocx（草稿/文件树新建/Agent 创建）
-  //   点击 → 直接编辑（与 md 一致）。Excel/PPT/CSV/媒体/图片恒只读预览。
+  // docx 成熟流程：原生 docx 点击 → 只读预览；编辑草稿入口统一在右键菜单（创建/打开编辑草稿）。
+  //   BDocx（草稿/文件树新建/Agent 创建）点击 → 直接编辑（与 md 一致）。Excel/PPT/CSV/媒体/图片恒只读预览。
   const dt = node.docType ?? "";
   const isDocx = dt === "docx";
   const isEditableDocx = isDocx && (node.isBDocx || node.name.toLowerCase().endsWith(".draft.docx"));
   const nativeDocx = isDocx && !isEditableDocx;
-  const hasDraft = nativeDocx && Boolean(draftPaths?.has(`${node.path.replace(/\.docx$/i, "")}.draft.docx`));
-  const draftActionLabel = hasDraft ? "打开编辑草稿" : "创建编辑草稿";
   const officePreview = PREVIEW_ONLY.has(dt) || nativeDocx;
   const mediaPreview = MEDIA_TYPES.has(dt);
   const previewable = officePreview || mediaPreview;
@@ -210,32 +200,6 @@ export function FileTreeNode({
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
             <circle cx="12" cy="12" r="3" />
-          </svg>
-        </span>
-      )}
-      {/* 原生 docx 编辑按钮（2026-08-04）：跳过预览直达草稿编辑；草稿已存在由容器层打开既有草稿。
-          行本身是 button，嵌套 button 非法 → 用 span[role=button]，点击阻止冒泡避免触发行的预览打开。 */}
-      {nativeDocx && onEditDocx && (
-        <span
-          className="ftn-mode ftn-mode-edit"
-          role="button"
-          tabIndex={0}
-          aria-label={draftActionLabel}
-          title={draftActionLabel}
-          onClick={(e) => {
-            e.stopPropagation();
-            onEditDocx(node.path);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              e.stopPropagation();
-              onEditDocx(node.path);
-            }
-          }}
-        >
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
           </svg>
         </span>
       )}
