@@ -8,6 +8,15 @@ use crate::ipc::IpcError;
 /// - 首轮未收到 Provider 真实回执前，退回字符估算（兼容既有测试）；
 /// - 一旦收到上一轮真实 `promptTokens`，即以真实值为锚点，仅对新增字符做 CJK 敏感增量估算，
 ///   消除中文场景下 `chars/4` 低估 2~3 倍的失真。
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-002-DATA-AG-AG-TURN-091
+ * type:     DATA
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-002
+ * term_ref: TERM-AG-001
+ * boundary: in=ProviderUsagePromptTokensAndSerializedMessages | out=AnchoredTokenEstimateAndRetryAfterDelay | effect=memory | does_not=callProviderOrMutateMessages | consumer=BR-AG-DATA-002
+ */
 #[derive(Debug, Default, Clone)]
 pub struct TokenMeter {
     last_prompt_tokens: Option<usize>,

@@ -7,6 +7,15 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{atomic::AtomicBool, Arc};
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-API-AG-AG-TURN-094
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * term_ref: TERM-AG-001
+ * boundary: in=CoreLlmToolStoreSinkPortContracts | out=HostAdapterTraitInterfaces | effect=none | does_not=bindConcreteGatewayDatabaseOrUiChannel | consumer=BR-AG-STATE-001
+ */
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// 内核标准工具调用结构（解耦 `GwToolCall`）。

@@ -412,10 +412,16 @@ length/max_tokens保持未完成：记录实际输出限额、供应商安全用
 1. **`propose_edit(blocks)` 轻量编译器扩展**：支持 `paragraph`、`heading`、`bullet_list`、`ordered_list`、`blockquote`、`code_block` 六类块，以及结构化 `runs` 内联格式组合（`bold`/`italic`/`underline`/`strike`/`subscript`/`superscript`/`code`/`link`/`highlight`/`textStyle`，拒绝不安全 `link.href`）。
 2. **前后端受控容器插入闭环**：后端 `block_ops.rs` 与前端 `edBlockOps.ts` 在 `insert_before` / `insert_after` / `append`（及回滚）中放行受控容器节点 `bulletList` / `orderedList` / `blockquote`（递归校验内部只含合法文本块且严禁受保护节点），`replace_node` 仍保持 textblock 边界不变。
 
+### Wave 2+ 零封套直通与自然语言输出收敛（2026-11-23）
+
+1. **`direct_protocol_prompt()` 彻底下线控制封套要求**：移除对 `<binder-turn-control>` XML 标签与 `_binderTurn` 顶层参数的强制指令，要求模型直接输出自然中文正文与纯净原生业务工具参数，并明令禁止向用户复述 `item-0`、`completed`、`b_p3`、`toolCallId`、`workspace.db` 等系统内部编号。
+2. **写作特化 6 段式上下文压缩提示词（`WRITING_COMPACTION_SYSTEM_PROMPT`）**：由纯内核 `ag::compaction` 统一持有，在 82% 真实 `TokenMeter` 水位或上游 400 上下文溢出时执行无工具内部摘要（Log vs. Model View 分离，且接入 `Abortable` 即时取消）。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-23 | v1.54 | AG-V2-WAVE2-UI-SYNC-01：`direct_protocol_prompt()` 彻底移除 `<binder-turn-control>`/`_binderTurn` 强制要求并禁止复述内部编号；登记纯内核 `WRITING_COMPACTION_SYSTEM_PROMPT` 6 段式写作摘要压缩提示词。 |
 | 2026-11-17 | v1.53 | M7 工具契约与富文档操作编译器：`propose_edit(blocks)` 扩展支持 `bullet_list`/`ordered_list`/`blockquote`/`code_block` 与 `runs` 内联格式组合，并打通 `block_ops.rs` 与 `edBlockOps.ts` 受控容器插入与回滚。 |
 | 2026-11-17 | v1.52 | M5 任务编排与多批续跑调度：在 `proposal_result_projection` 新增 `batch_index`、`next_anchor_block_id` 与 `pacing_hint`，强化长文多批节奏控制与断点锚点引导。 |
 | 2026-11-17 | v1.51 | M4 分层上下文感知：上线长文档 Outline-First 大纲先行视图替换前 20 块截断清单，并补齐 `AgentContextSelectionFactV2.blockIds` 跨块选区多锚点与先读豁免联动。 |

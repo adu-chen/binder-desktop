@@ -13,6 +13,15 @@ pub const RETRY_INITIAL_DELAY_MS: u64 = 500;
 pub const RETRY_MAX_DELAY_MS: u64 = 10_000;
 pub const RETRY_AFTER_MAX_DELAY_MS: u64 = 30_000;
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-RB-AG-AG-TURN-095
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * term_ref: TERM-AG-001
+ * boundary: in=TransientProviderFailureCodeAndRetryAfterMs | out=BoundedCancellableBackoffAndOverflowDecision | effect=memory | does_not=retryAfterVisibleOutputOrBypassCancellation | consumer=BR-AG-STATE-001
+ */
 pub fn is_transient_http_retryable(code: &str) -> bool {
     matches!(
         code,

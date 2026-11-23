@@ -40,6 +40,15 @@ pub struct CompactionPlan {
 /// - 从 `continuation` 尾部向前保留不超过 `input_limit * 16%` 的最新消息，
 ///   且保证切割点不会把 `assistant(tool_calls)` 和紧随其后的 `role: "tool"` 拆成两半；
 /// - 其余较早消息（含 `frozen_base[1..]` 中的历史/上下文与 `continuation` 前半段）交给 LLM 摘要。
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-002-RB-AG-AG-TURN-092
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-002
+ * term_ref: TERM-AG-001
+ * boundary: in=FrozenBaseContinuationMessagesAndTokenMeter | out=PrunedToolOutputsAndWritingCompactionPlan | effect=memory | does_not=mutatePersistedUiHistoryOrSplitToolCallPairs | consumer=BR-AG-DATA-002
+ */
 pub fn build_compaction_plan(
     frozen_base: &[serde_json::Value],
     continuation: &[serde_json::Value],

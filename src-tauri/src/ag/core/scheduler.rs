@@ -17,6 +17,15 @@ pub const BAD_JSON_SELF_HEAL_HINT: &str = "工具参数不是合法 JSON 对象�
 /// 1. 仅对 JSON 合法且 `host.is_concurrency_safe(name) == true` 的只读调用，按最多 6 路并发预取；
 /// 2. 所有写工具严格串行，在前面只读预取结算完成后独占执行；
 /// 3. 最终结果严格按模型发出的原始顺序返回并通知 `TurnSinkPort`。
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-002-RB-AG-AG-TOOL-096
+ * type:     RB
+ * chain:    AG-TOOL
+ * rules:    BR-AG-STATE-002
+ * term_ref: TERM-AG-002
+ * boundary: in=ModelOrderedToolCallBatchAndToolHostPort | out=OriginalOrderToolOutcomesWithReadParallelAndWriteBarrier | effect=memory | does_not=executeWritesConcurrentlyOrReorderReceipts | consumer=BR-AG-STATE-002
+ */
 pub async fn execute_tool_batch<T: ToolHostPort, K: TurnSinkPort>(
     host: &T,
     sink: &K,

@@ -15,6 +15,15 @@ use std::sync::{
 /// 录制回放 / 混沌测试用 `LlmPort` 实现：
 /// - 支持从 Binder 调试日志 `model-io.jsonl` 直接解析响应帧回放；
 /// - 也支持直接脚本化注入 429 + `Retry-After`、上下文溢出、坏 JSON、长文本等故障。
+/**
+ * @GOV
+ * codes:    BR-AG-VERIFY-001-RB-AG-AG-TURN-099
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-VERIFY-001
+ * term_ref: TERM-AG-001
+ * boundary: in=RecordedModelIoJsonlOrScriptedFaults | out=DeterministicInMemoryLlmReplayAdapter | effect=memory | does_not=performNetworkIoOrTouchUserWorkspace | consumer=BR-AG-VERIFY-001
+ */
 pub struct JsonlReplayLlmAdapter {
     scripted: Mutex<VecDeque<CoreLlmOutcome>>,
     recorded_requests: Mutex<Vec<CoreLlmRequest>>,

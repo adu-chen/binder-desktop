@@ -55,6 +55,15 @@ pub enum CoreTurnTerminal {
     Failed(CoreError),
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-RB-AG-AG-TURN-098, BR-AG-STATE-002-RB-AG-AG-TURN-098
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001, BR-AG-STATE-002
+ * term_ref: TERM-AG-001, TERM-AG-002
+ * boundary: in=HexagonalPortsInitialMessagesAndSteerInbox | out=CoreTurnTerminalWithCompactionRetryAndToolLoop | effect=memory | does_not=bypassHostToolPoliciesOrTouchDiskDirectly | consumer=BR-AG-STATE-001,BR-AG-STATE-002
+ */
 pub struct CoreTurnEngine<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort> {
     llm: &'a L,
     host: &'a T,

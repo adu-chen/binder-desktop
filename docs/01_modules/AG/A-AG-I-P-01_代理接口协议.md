@@ -437,7 +437,7 @@ ModelFinalEnvelopeV2 派生 ProjectReport：只保留当前 turn、`evidence_thr
 
 | 契约 | 当前实现与约束 |
 |---|---|
-| 新工具传输 | 新AgentTurn原生暴露grant允许的业务函数；每次业务工具调用的arguments顶层都必须携带完整`_binderTurn`，同一响应内语义一致；运行时保留首个为主控制，后续相同的只读副本只记为观察，不回退到批次；控制不得嵌套进params、calls或任何传输封套。模型可见schema对所有业务工具都标必填——schema按单次调用描述，无法表达“仅响应首个需要”，可选字段会让唯一的只读调用被schema接受却被运行时拒绝（AG-CONTROL-ENVELOPE-CONTRACT-01）。不暴露`binder_tool_batch`，不额外扩大能力 |
+| 新工具传输（历史兼容） | 新回合采用 `native-business-tool-v1` 原生暴露 grant 允许的业务函数；v1.53/v1.54 基线已免除 `_binderTurn` 必填与 `<binder-turn-control>` XML 封套（历史或可选携带的 `_binderTurn`/`<binder-turn-control>` 仍做静默提取与畸形开标签剥离兼容，不污染可见正文）。不暴露 `binder_tool_batch`，不额外扩大能力 |
 | 同链有限纠错 | 拒绝仅回注冻结协议对应说明；新回合不提示旧`binder_tool_batch`提交方式，不回退到批次或其他执行器。控制封套与参数错误分别累计纠错、各有上限，成功调用不清零；纠正响应仍重进同一解析、Gate/grant和执行链，受总模型调用上限约束 |
 | 空文档与参数纠正 | create_document必须提供确认前冻结的非空initialContent；空HTML正文使用合法空页面骨架，不传空串或空白。缺失/无效载荷明确返回字段与约束，保持rejected/blocked/not_started；仅在原剩余额度内以新调用ID修正参数，不能重复已执行操作。失败说明仍须合法final/clarify控制，不能把无封套正文自动补成模型结论 |
 | 本地明文诊断 | 开发模式显式MODEL_IO开关可记录模型实际请求与归一化返回；长记录分为有唯一记录ID、序号/总数、UTF-8总长度和SHA-256的短行，完整重组才能作为原文证据。默认关闭、不记录系统密钥/认证头，不持久化额外正文到运行数据库。上游只记录参数指纹/字节数与固定帧错误类别，不记录隐藏推理或供应商密钥 |
@@ -746,10 +746,17 @@ list_tables 返回值为准，ImageOperation 仍以 list_images 的当前基线�
 - **工具集正交单一化**：新回合模型可见工具清单下线独立的 `write_content`，统一收敛至 `propose_edit`（后端保留 `write_content` 参数结构向 `propose_edit(block_ops)` 的内部归一兼容）；富文档（`.docx` / `.md` / `.html`）移除 `replace_block` 遗留分支。
 - **单 Turn 内置预览同步握手（In-Loop Preview Handshake）**：模型调用 `propose_edit` 产出 Diff 卡后，遵循 `BR-CORE-STATE-001` 立即修改前端 `LogicalState` 并由 `ag_ack_preview` 回传最新 `sessionVersion`、`contentHash` 与 `createdBlockIds`；后端在工具循环内原地刷新 `read_ctx` 并将最新基线与新建块 ID 作为 `propose_edit` ToolResult 返回模型，支持在同一 `AgentTurn` 内无缝连续发起下一批 `propose_edit`，下线前端伪造用户消息开启新 Turn 的跨回合轮询续跑。
 
+### Wave 2+ 与信息流 P0–P2 接口增量（2026-11-23）
+
+- **运行中轻量纠偏（`ag_steer_turn`）**：新增 Tauri IPC 命令 `ag_steer_turn(sessionId, turnId, note) -> bool`，向运行中 `ActiveAgentTurn` 的 `SteerInbox` 入队补充要求，并在 `close_round` 尾部作为 `[USER STEER UPDATE]` 追加，不强杀当前回合、不破坏 Append-Only Prefix KV-Cache。
+- **网关 `usage` 与 `Retry-After` 归一化**：`/invoke/stream` 在 `event: tool_calls` 与 `event: done` 透传真实 `usage`（含 `promptTokens`/`cacheReadTokens`/`cacheWriteTokens`）；`ent/gateway.rs` 与 `providers.mjs` 均支持数字秒与 RFC 7231 `IMF-fixdate` 格式 `Retry-After` 解析（封顶 30s），经 `provider_retry_after_observed` 驱动可取消指数退避。
+- **进度相位与异常防泄露**：`AgTurnEvent::StepProgress` 统一承接 `正在深度思考…`、`正在组织工具参数…`、`正在整理较早对话…` 与 `网络繁忙，N 秒后自动重试…`；`ModelOutputDecoder` 对畸形 `<binder-turn-control...` 开标签静默剥离，且 `finish_optional` 不再因残缺前缀误拒原生工具批次。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-23 | v1.54 | AG-V2-WAVE2-UI-SYNC-01：登记 `ag_steer_turn` 运行中纠偏、`Retry-After`（数字秒 + HTTP-Date 30s 封顶）与 `cacheReadTokens/cacheWriteTokens` 透传、`StepProgress` 压缩/重试进度相位、畸形 `<binder-turn-control` 防泄露剥离，并清理 §440 旧 `_binderTurn` 必填矛盾描述。 |
 | 2026-11-13 | v1.53 | AG-BASELINE-CONVERGENCE-01：确立 Agent 1.0 极简基线协议——免除新回合 `_binderTurn` 必填与 `<binder-turn-control>` XML 封套强制校验、`write_content` 并入 `propose_edit`、建立单 Turn 内置预览同步握手与 `read_ctx` 原地刷新契约。 |
 | 2026-10-31 | v1.52 | PI-AG-LIMIT-REMOVE-14：删除模型轮次/只读/写入/纠错/收尾额度与 budget_exhausted；仅保留上下文、原子块操作与副作用边界。 |
 | 2026-10-31 | v1.51 | PI-AG-CONTROL-10：控制冲突诊断增脱敏 expected/actual（枚举/数量；文本省略）与修正建议，仍不回显用户目标、路径、正文或澄清问题。 |

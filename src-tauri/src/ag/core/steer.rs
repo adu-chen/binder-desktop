@@ -6,6 +6,15 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-EFFECT-AG-AG-TURN-097
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * term_ref: TERM-AG-001
+ * boundary: in=MidTurnUserSteerNote | out=TailAppendedSteerQueueForCloseRound | effect=memory | does_not=cancelActiveTurnOrMutateFrozenPrefix | consumer=BR-AG-STATE-001
+ */
 #[derive(Debug, Default, Clone)]
 pub struct SteerInbox {
     queue: Arc<Mutex<VecDeque<String>>>,
