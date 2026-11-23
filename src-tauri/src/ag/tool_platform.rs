@@ -95,11 +95,7 @@ pub trait AgentTool: Send + Sync {
         self.descriptor().is_concurrency_safe()
     }
 
-    fn execute(
-        &self,
-        ctx: &ToolHookContext,
-        args: &serde_json::Value,
-    ) -> Result<String, IpcError>;
+    fn execute(&self, ctx: &ToolHookContext, args: &serde_json::Value) -> Result<String, IpcError>;
 
     fn to_openai_definition(&self) -> serde_json::Value {
         let desc = self.descriptor();
@@ -120,11 +116,7 @@ pub trait AgentTool: Send + Sync {
 
 /// 前置钩子（如参数预检查、审批/限流）。
 pub trait PreToolHook: Send + Sync {
-    fn before_execute(
-        &self,
-        ctx: &ToolHookContext,
-        args: &serde_json::Value,
-    ) -> ToolPreDecision;
+    fn before_execute(&self, ctx: &ToolHookContext, args: &serde_json::Value) -> ToolPreDecision;
 }
 
 /// 单调不可逆守卫（在全部 PreToolHook 之后执行，只可拒绝、永不可将拒绝翻转为放行）。
