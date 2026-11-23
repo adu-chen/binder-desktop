@@ -13,6 +13,62 @@ import type { Components } from "react-markdown";
  * term_ref: TERM-AG-011
  * boundary: in=AssistantMessageText | out=sanitizedMarkdownElements | effect=memory | caller_context=messageFlowRender | does_not=execute_raw_HTML_or_allow_webview_navigation | consumer=BR-AG-UI-001
  */
+const MemoMarkdownBlock = memo(function MemoMarkdownBlock({
+  content,
+  streaming,
+}: {
+  content: string;
+  streaming: boolean;
+}) {
+  const components = useMemo(() => createComponents(streaming), [streaming]);
+  return (
+    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, schema]]} components={components}>
+      {content}
+    </ReactMarkdown>
+  );
+});
+
+/**
+ * P2 轻量块级增量切分：流式输出时按空行切分顶层块，绝不在围栏代码块（``` / ~~~）内部切开；
+ * 已完成的冻结块被 React.memo 缓存，每个新 token 仅重解析末尾正在生长的 1 个块，消除长文 O(N²) 卡顿。
+ */
+function splitStreamingMarkdownBlocks(source: string): string[] {
+  const lines = source.split("\n");
+  const blocks: string[] = [];
+  let current: string[] = [];
+  let fenceChar: "`" | "~" | null = null;
+  let fenceLen = 0;
+
+  for (const line of lines) {
+    const fenceMatch = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      const ch = marker[0] as "`" | "~";
+      if (!fenceChar) {
+        fenceChar = ch;
+        fenceLen = marker.length;
+      } else if (fenceChar === ch && marker.length >= fenceLen && line.trim().length === marker.length) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      current.push(line);
+      continue;
+    }
+    if (!fenceChar && line.trim() === "") {
+      if (current.length > 0) {
+        blocks.push(current.join("\n"));
+        current = [];
+      }
+      continue;
+    }
+    current.push(line);
+  }
+  if (current.length > 0) {
+    blocks.push(current.join("\n"));
+  }
+  return blocks.length > 0 ? blocks : [source];
+}
+
 export const MessageMarkdown = memo(function MessageMarkdown({
   content,
   streaming = false,
@@ -20,12 +76,27 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   content: string;
   streaming?: boolean;
 }) {
-  const components = useMemo(() => createComponents(streaming), [streaming]);
+  const blocks = useMemo(
+    () => (streaming ? splitStreamingMarkdownBlocks(content) : null),
+    [content, streaming],
+  );
+  if (streaming && blocks && blocks.length > 1) {
+    const lastIdx = blocks.length - 1;
+    return (
+      <div className="msg-md">
+        {blocks.map((block, index) => (
+          <MemoMarkdownBlock
+            key={index}
+            content={block}
+            streaming={index === lastIdx}
+          />
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="msg-md">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, schema]]} components={components}>
-        {content}
-      </ReactMarkdown>
+      <MemoMarkdownBlock content={content} streaming={streaming} />
     </div>
   );
 });

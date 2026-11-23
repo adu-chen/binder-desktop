@@ -1,33 +1,44 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { ToolCallView } from "../../store/agStore";
+import { humanizeToolName, sanitizeToolDetail } from "./toolLabels";
 
 /**
- * ToolCallCard（ToolCall / TERM-AG-002 · 参考稿 §6.2）· PI-FE-06。
+ * ToolCallCard（ToolCall / TERM-AG-002 · P1 静默化单行过程时间轴）。
  * 6 状态视觉互斥：pending / executing / done / awaiting_confirmation / failed / skipped。
- * ToolCallReceipt 区分执行前拒绝与执行失败；实际确认操作由 DecisionBar 承担。
+ * 默认呈现为无边框单行自然语言摘要，技术执行回执默认折叠，仅在用户主动点击后展开。
  */
 
 const STATE_LABEL: Record<ToolCallView["state"], string> = {
-  pending: "排队",
-  executing: "执行中",
-  done: "完成",
-  awaiting_confirmation: "需授权",
+  pending: "排队中",
+  executing: "进行中",
+  done: "",
+  awaiting_confirmation: "待确认",
   failed: "未完成",
-  skipped: "跳过",
+  skipped: "已跳过",
 };
 
-export function ToolCallCard({ tool }: { tool: ToolCallView }) {
+export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCallView }) {
   const { name, state, detail, executionReceipt } = tool;
   const [receiptOpen, setReceiptOpen] = useState(false);
-  const stateLabel = executionReceipt?.executionStatus === "rejected"
-    ? "受阻，未执行"
-    : STATE_LABEL[state];
+  const rejected = executionReceipt?.executionStatus === "rejected";
+  const stateLabel = rejected ? "受阻，未执行" : STATE_LABEL[state];
+  const displayName = humanizeToolName(name);
+  const cleanDetail = sanitizeToolDetail(detail);
+  const isRunning = state === "executing";
+
   return (
-    <div className={`toolcard toolcard-${state}`}>
+    <div className={`toolcard toolcard-${state}${rejected ? " toolcard-rejected" : ""}`}>
       <div className="toolcard-head">
-        {state === "executing" && <span className="toolcard-spinner" aria-hidden />}
-        <span className="toolcard-name">{name}</span>
-        <span className="toolcard-state">{stateLabel}</span>
+        {isRunning ? (
+          <span className="toolcard-spinner" aria-hidden />
+        ) : (
+          <span className="toolcard-dot" aria-hidden />
+        )}
+        <span className={`toolcard-name${isRunning ? " ag-shimmer" : ""}`} title={name}>
+          {displayName}
+        </span>
+        {cleanDetail && <span className="toolcard-detail">{cleanDetail}</span>}
+        {stateLabel && <span className="toolcard-state">{stateLabel}</span>}
         {executionReceipt && (
           <button
             type="button"
@@ -39,14 +50,14 @@ export function ToolCallCard({ tool }: { tool: ToolCallView }) {
           </button>
         )}
       </div>
-      {detail && <div className="toolcard-detail">{detail}</div>}
-      {state === "executing" && (
+      {isRunning && (
         <div className="toolcard-bar">
           <span className="toolcard-bar-indeterminate" />
         </div>
       )}
       {executionReceipt && receiptOpen && (
         <div className="toolcard-receipt" role="region" aria-label="工具执行回执">
+          <span>工具：{name}</span>
           <span>能力：{executionReceipt.capabilityId}</span>
           <span>执行：{executionReceipt.executionStatus}</span>
           <span>效果：{executionReceipt.effectStatus}</span>
@@ -55,4 +66,4 @@ export function ToolCallCard({ tool }: { tool: ToolCallView }) {
       )}
     </div>
   );
-}
+});

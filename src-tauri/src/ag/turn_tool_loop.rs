@@ -4120,6 +4120,14 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         }
         let msgs_json = serde_json::Value::Array(plan.compaction_messages);
         let empty_tools = serde_json::json!([]);
+        let _ = self.emitter.emit(
+            &self.ctx.terminal_latch,
+            AgTurnEventPayload::StepProgress {
+                action: "generating".to_string(),
+                label: "正在整理较早对话…".to_string(),
+                detail: None,
+            },
+        );
         let mut summary = String::new();
         let outcome = match futures_util::future::Abortable::new(
             ent::gateway::stream_round(
@@ -4349,8 +4357,19 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             "delayMs": delay_ms,
                         }),
                     )?;
-                    if delay_ms > 0 && !await_retry_backoff(delay_ms, &self.ctx.cancelled).await {
-                        break ProviderRoundResult::Cancelled;
+                    if delay_ms > 0 {
+                        let wait_secs = delay_ms.div_ceil(1000).max(1);
+                        let _ = self.emitter.emit(
+                            &self.ctx.terminal_latch,
+                            AgTurnEventPayload::StepProgress {
+                                action: "generating".to_string(),
+                                label: format!("网络繁忙，{wait_secs} 秒后自动重试…"),
+                                detail: None,
+                            },
+                        );
+                        if !await_retry_backoff(delay_ms, &self.ctx.cancelled).await {
+                            break ProviderRoundResult::Cancelled;
+                        }
                     }
                     continue;
                 }

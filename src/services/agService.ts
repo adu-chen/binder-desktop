@@ -21,6 +21,7 @@ import { flushOpenEditorSessionSnapshots, openDocument } from "./edService";
 import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec";
 import { workspaceShell } from "../store/workspaceShell";
 import { modelStore } from "../store/modelStore";
+import { humanizeToolParams } from "../components/ag/toolLabels";
 
 /** 审计修复（2026-07-26 · D10）：HTML sanitize — 保留内联安全标签，剥离 script/iframe/on* 等。
  *  用于 replace_block 的 new_html 在进入后端前清洗。 */
@@ -1043,7 +1044,10 @@ function turnFailureMessage(turn: AgentTurnDto): ChatMessage | null {
   };
 }
 
-function normalizeToolState(state: string): ToolCallView["state"] {
+function normalizeToolState(state: string, settleInFlight = false): ToolCallView["state"] {
+  if (settleInFlight && (state === "pending" || state === "executing")) {
+    return "failed";
+  }
   if (
     state === "pending" ||
     state === "executing" ||
@@ -1099,7 +1103,8 @@ function projectTurns(turns: AgentTurnDto[]): { messages: ChatMessage[]; toolCal
       const tool: ToolCallView = {
         id: `${turn.turn_id}-${t.id}`,
         name: t.name,
-        state: normalizeToolState(t.state),
+        // 历史恢复的回合均已脱离活动执行流，残留的 executing/pending 工具卡统一收敛为 failed，避免僵尸转圈。
+        state: normalizeToolState(t.state, true),
         detail: t.resultSummary ?? t.inputSummary,
         readonly: true,
         turnId: turn.turn_id,
@@ -2795,6 +2800,9 @@ async function startTurnWithOptions(
     throw new Error("澄清恢复不能与任务裁决或预览续片段混用");
   }
   const turnId = clarification?.turnId ?? decision?.turnId ?? `t-${Date.now()}-${(seq += 1)}`;
+  if (opts?.retryOf) {
+    agStore.markTurnRetried(opts.retryOf.sessionId, opts.retryOf.turnId, turnId);
+  }
   const selectedModel = clarification?.modelBinding ?? decision?.modelBinding
     ?? (clarification || decision ? undefined : (opts?.provider && opts?.model
       ? { provider: opts.provider, model: opts.model }
@@ -2947,6 +2955,7 @@ async function startTurnWithOptions(
         void invoke("ag_cancel_turn", { sessionId, turnId }).catch(() => undefined);
       }
       agStore.finishMessage(sessionId, assistantId);
+      agStore.settleStaleTurnTools(sessionId, turnId);
       // Promise/Channel 中断不是 AgentTurn 终态事实。保持 draft，允许用户显式以新 turn 重试；
       // 只有安全 TurnEvent 的 Done/Error 才能投影 completed/error/cancelled/gate_rejected。
       agStore.setTurnStatus(sessionId, turnId, "draft", failure);
@@ -2961,12 +2970,48 @@ async function startTurnWithOptions(
 
     let eventWork = Promise.resolve();
     let diffProposedInFlight = 0;
+    // P2 性能优化：桌面端流式 chunk 走 2 帧 RAF 合批（~33ms），生命周期事件立即 flush 保时序；
+    // 单测环境（MODE=test）保持同步写入以兼容现有同步断言。
+    const useRafChunkCoalescing =
+      typeof window !== "undefined"
+      && typeof requestAnimationFrame === "function"
+      && !((import.meta as { env?: { MODE?: string } }).env?.MODE ?? "").includes("test");
+    let pendingChunkText = "";
+    let chunkRafId: number | null = null;
+    const flushPendingChunks = () => {
+      if (chunkRafId !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(chunkRafId);
+        chunkRafId = null;
+      }
+      if (!pendingChunkText) return;
+      const batch = pendingChunkText;
+      pendingChunkText = "";
+      agStore.appendToMessage(sessionId, assistantId, batch);
+    };
+    const enqueueChunk = (text: string) => {
+      if (!useRafChunkCoalescing) {
+        agStore.appendToMessage(sessionId, assistantId, text);
+        return;
+      }
+      pendingChunkText += text;
+      if (chunkRafId === null) {
+        chunkRafId = requestAnimationFrame(() => {
+          chunkRafId = requestAnimationFrame(() => {
+            chunkRafId = null;
+            flushPendingChunks();
+          });
+        });
+      }
+    };
     const consumeEvent = (ev: AgTurnEvent) => {
       if (ev.type === "diff_proposed") diffProposedInFlight += 1;
       eventWork = eventWork.then(async () => {
         try {
         if (terminalSeen || pausedForClarification || pausedForDecision) return;
         if (ev.turnId !== turnId || !agStore.acceptTurnEvent(turnId, ev.seq, ev.type)) return;
+        if (ev.type !== "chunk") {
+          flushPendingChunks();
+        }
         // Receipt of a versioned event is not proof that a component rendered or a file was saved.
         // Never spread ev: it can contain prompt text, tool arguments, paths and document content.
         if (ev.type !== "chunk") {
@@ -2978,7 +3023,7 @@ async function startTurnWithOptions(
         }
         switch (ev.type) {
         case "chunk":
-          agStore.appendToMessage(sessionId, assistantId, ev.text);
+          enqueueChunk(ev.text);
           break;
         case "clarification_required":
           // 澄清是等待用户输入的非终态（BR-SYS-STATE-007）：不终结回合、不锁存终态。
@@ -3009,6 +3054,7 @@ async function startTurnWithOptions(
             decisionTurns.delete(decision.requestId);
           }
           agStore.finishMessage(sessionId, assistantId);
+          agStore.settleStaleTurnTools(sessionId, turnId);
           agStore.setTurnStatus(sessionId, turnId, ev.stopReason === "cancelled" ? "cancelled" : "completed");
           agStore.setTurnCompletionReason(sessionId, turnId, ev.stopReason);
           void saveCurrentTurn(
@@ -3033,6 +3079,7 @@ async function startTurnWithOptions(
             decisionTurns.delete(decision.requestId);
           }
           agStore.finishMessage(sessionId, assistantId);
+          agStore.settleStaleTurnTools(sessionId, turnId);
           agStore.setTurnStatus(sessionId, turnId, ev.code === "AG_GATE_DENIED" || ev.code === "AG_GATE_OFFLINE" ? "gate_rejected" : "error");
           agStore.pushMessage(sessionId, {
             id: uid(),
@@ -3275,9 +3322,10 @@ async function startTurnWithOptions(
           break;
         }
         case "tool_request": {
-          // 工具卡 executing（PI-AG-08D）。参数摘要作 detail。
-          const p = typeof ev.params === "object" && ev.params ? JSON.stringify(ev.params) : "";
-          const toolCallId = agStore.addToolCall(sessionId, ev.toolName, p && p !== "{}" ? p.slice(0, 80) : undefined, {
+          // 工具卡 executing（PI-AG-08D · P0/P1 降噪）：提取自然语言目标摘要，不暴露原始 JSON。
+          const paramObj = typeof ev.params === "object" && ev.params ? (ev.params as Record<string, unknown>) : undefined;
+          const friendlyDetail = humanizeToolParams(ev.toolName, paramObj);
+          const toolCallId = agStore.addToolCall(sessionId, ev.toolName, friendlyDetail, {
             id: ev.toolCallId,
             turnId,
             anchorMessageId: assistantId,
@@ -3302,8 +3350,13 @@ async function startTurnWithOptions(
                 lastEditToolBlocked = true;
               }
             }
-            agStore.resolveToolCallById(sessionId, ev.toolCallId, ev.success,
-              receipt ? `${summary} · ${receiptSummary(receipt)}` : summary || undefined, receipt);
+            const existingDetail = agStore.getSnapshot().sessions
+              .find((s) => s.id === sessionId)?.toolCalls
+              .find((t) => t.id === ev.toolCallId)?.detail;
+            const nextDetail = ev.success && existingDetail
+              ? existingDetail
+              : (receipt ? `${summary} · ${receiptSummary(receipt)}` : summary || undefined);
+            agStore.resolveToolCallById(sessionId, ev.toolCallId, ev.success, nextDetail, receipt);
           } catch {
             agStore.resolveToolCallById(sessionId, ev.toolCallId, false,
               "[AG_TOOL_RECEIPT_INVALID] 执行回执无法确认；请核对实际操作，不会自动重试。");

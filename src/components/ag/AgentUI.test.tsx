@@ -785,12 +785,12 @@ describe("AgentPanel migrated suite", () => {
     it("历史菜单打开后点击外部区域自动关闭", async () => {
       render(<AgentPanel />);
       fireEvent.click(screen.getByTitle("历史会话"));
-      expect(screen.getByText("历史保存在本地 workspace.db；未打开标签点击后加载内容")).toBeTruthy();
+      expect(screen.getByText("历史保存在当前工作区，点击未打开标签即可加载")).toBeTruthy();
 
       fireEvent.mouseDown(document.body);
 
       await waitFor(() =>
-        expect(screen.queryByText("历史保存在本地 workspace.db；未打开标签点击后加载内容")).toBeNull(),
+        expect(screen.queryByText("历史保存在当前工作区，点击未打开标签即可加载")).toBeNull(),
       );
     });
   });
@@ -964,7 +964,7 @@ describe("MessageList migrated suite", () => {
       const { container } = render(<MessageList />);
 
       expect(visibleFlow(container)).toEqual(["读取文档", "已读取", "第二轮"]);
-      expect(screen.getByText("read_doc")).toBeTruthy();
+      expect(screen.getByText("查阅文稿")).toBeTruthy();
       expect(screen.queryByText("未归属工具调用")).toBeNull();
     });
 
@@ -1183,7 +1183,7 @@ describe("ToolCallCard · 回执与可操作性一致", () => {
 
   it("等待确认卡不伪造授权按钮，实际裁决仍由 DecisionBar 提供", () => {
     render(<ToolCallCard tool={{ id: "call-2", name: "plan_workspace_operation", state: "awaiting_confirmation" }} />);
-    expect(screen.getByText("需授权")).toBeTruthy();
+    expect(screen.getByText("待确认")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "授权" })).toBeNull();
     expect(screen.queryByRole("button", { name: "拒绝" })).toBeNull();
   });
@@ -1214,7 +1214,7 @@ describe("MessageFlow · 回合内时序交错", () => {
     const flow = Array.from(container.querySelectorAll(".msg-body, .toolcard-name, .diffcard-title")).map((node) =>
       node.textContent?.trim() ?? "",
     );
-    expect(flow).toEqual(["先看文档", "read_doc", "然后修改", "修改"]);
+    expect(flow).toEqual(["先看文档", "查阅文稿", "然后修改", "修改"]);
   });
 
   it("无 segments 时降级：整段正文 + 沉底卡片", () => {
@@ -1272,7 +1272,7 @@ describe("Agent 当前事实呈现", () => {
     expect(container.querySelector(".turn-statusbar")).toBeNull();
 
     act(() => agStore.switchSession(origin));
-    expect(screen.getByText("正在读取 notes/a.md")).toBeTruthy();
+    expect(screen.getByText("正在查阅 notes/a.md")).toBeTruthy();
     expect(container.querySelector(".turn-statusbar-spinner")).toBeTruthy();
     act(() => agStore.switchSession(other));
   });
@@ -1510,7 +1510,7 @@ describe("TaskRun 编排坞（B 原型）", () => {
     act(() => agStore.setCurrentAction({ sessionId: "s-dock", turnId: "turn-5", action: "reading", label: "notes/b.md" }));
     const withoutRun = render(<MessageList />);
     expect(withoutRun.container.querySelector(".turn-statusbar")).not.toBeNull();
-    expect(screen.getByText("正在读取 notes/b.md")).toBeTruthy();
+    expect(screen.getByText("正在查阅 notes/b.md")).toBeTruthy();
   });
 });
 
@@ -1611,10 +1611,10 @@ describe("Plan B UI 降噪与状态同步", () => {
     // 折叠行只用整行点击表达可展开，不再显示「展开 / 收起」提示。
     expect(screen.queryByText("展开")).toBeNull();
     expect(screen.queryByText("收起")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /工具调用 ×2/ }));
-    expect(screen.getByRole("button", { name: /工具调用 ×2/ }).getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("read_doc")).toBeTruthy();
-    expect(screen.getByText("search_ws")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /已查阅文稿.*2 步/ }));
+    expect(screen.getByRole("button", { name: /已查阅文稿.*2 步/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("查阅文稿")).toBeTruthy();
+    expect(screen.getByText("处理文稿步骤")).toBeTruthy();
   });
 
   it("MessageList 对 internalContinuation 渲染分隔线，不渲染运行详情", () => {
@@ -1646,5 +1646,88 @@ describe("Plan B UI 降噪与状态同步", () => {
     expect(screen.queryByText(/诊断阶段：frontend_invoke/)).toBeNull();
     expect(screen.queryByText("运行详情")).toBeNull();
     expect(screen.queryByText("核对执行效果")).toBeNull();
+  });
+
+  it("P0/P1/P2 信息流降噪：友好错误折叠、补充纠偏徽标与流式块级 Markdown", () => {
+    const sessionId = agStore.newSession();
+    agStore.pushMessage(sessionId, {
+      id: "m-steer",
+      role: "user",
+      content: "[补充纠偏] 请保持克制语气",
+    });
+    agStore.pushMessage(sessionId, {
+      id: "m-err",
+      role: "assistant",
+      content: "[AG_GW_HTTP_500] 模型服务暂时不可用（诊断阶段：provider_stream；分类：upstream；根因未确认）",
+      error: true,
+    });
+    agStore.pushMessage(sessionId, {
+      id: "m-stream",
+      role: "assistant",
+      content: "# 第一章\n\n第一段已完成。\n\n```ts\nconst a = 1;\n\nconst b = 2;\n```",
+      streaming: true,
+    });
+
+    render(<MessageList />);
+    // 补充纠偏剥离方括号前缀并展示轻量徽标
+    expect(screen.getByText("补充要求")).toBeTruthy();
+    expect(screen.getByText("请保持克制语气")).toBeTruthy();
+    expect(screen.queryByText(/\[补充纠偏\]/)).toBeNull();
+    // 错误气泡默认隐藏错误码与诊断阶段，点击「查看详情」才展开
+    expect(screen.getByText("模型服务暂时不可用")).toBeTruthy();
+    expect(screen.queryByText(/AG_GW_HTTP_500/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
+    expect(screen.getByText(/错误码：AG_GW_HTTP_500/)).toBeTruthy();
+    // 流式块级 Markdown 正确渲染标题、段落与含空行的围栏代码块
+    expect(screen.getByText("第一章")).toBeTruthy();
+    expect(screen.getByText("第一段已完成。")).toBeTruthy();
+    expect(screen.getByText(/const b = 2;/)).toBeTruthy();
+  });
+
+  it("失败重试接管后收口旧 draft 提示、收敛僵尸 executing 工具卡并隐藏重复气泡", () => {
+    const sessionId = agStore.newSession();
+    agStore.pushMessage(sessionId, {
+      id: "u-old",
+      role: "user",
+      content: "完全去掉",
+      turnId: "turn-old",
+      turnStatus: "draft",
+      restartInterrupted: true,
+    });
+    agStore.pushMessage(sessionId, {
+      id: "a-old",
+      role: "assistant",
+      content: "旧半成品回复",
+      turnId: "turn-old",
+      turnStatus: "draft",
+      toolCalls: [{ id: "tc-zombie", name: "read_doc", state: "executing", turnId: "turn-old", anchorMessageId: "a-old" }],
+    });
+
+    const { rerender } = render(<MessageList />);
+    expect(screen.getByText(/本回合未完成/)).toBeTruthy();
+    expect(screen.getByText("进行中")).toBeTruthy();
+
+    act(() => {
+      agStore.markTurnRetried(sessionId, "turn-old", "turn-new");
+      agStore.pushMessage(sessionId, {
+        id: "u-new",
+        role: "user",
+        content: "完全去掉",
+        turnId: "turn-new",
+        turnStatus: "draft",
+      });
+      agStore.setActiveTurn(sessionId, "turn-new");
+    });
+    rerender(<MessageList />);
+
+    // 旧提示栏、旧半成品与僵尸转圈全部收口，只保留当前重试的唯一用户气泡
+    expect(screen.queryByText(/本回合未完成/)).toBeNull();
+    expect(screen.queryByText("旧半成品回复")).toBeNull();
+    expect(screen.queryByText("进行中")).toBeNull();
+    expect(screen.getAllByText("完全去掉")).toHaveLength(1);
+    // 审计事实：原 draft 状态保持不变，僵尸工具状态已收敛为 failed
+    const session = agStore.getSnapshot().sessions.find((s) => s.id === sessionId)!;
+    expect(session.messages.find((m) => m.id === "u-old")?.turnStatus).toBe("draft");
+    expect(session.messages.find((m) => m.id === "a-old")?.toolCalls?.[0].state).toBe("failed");
   });
 });

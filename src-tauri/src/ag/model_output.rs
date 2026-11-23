@@ -976,6 +976,61 @@ fn default_permissive_control(next_action: ModelNextAction) -> ModelTurnControl 
     }
 }
 
+const CONTROL_PREFIX: &str = "<binder-turn-control";
+
+/// 当模型幻觉出畸形控制前缀（如 `<binder-turn-control{...}` 或 `<binder-turn-control">{...}`，
+/// 缺 `>` 或缺 `</binder-turn-control>`）时，定位平衡的 JSON 对象 `{...}` 并静默剥离，
+/// 绝不把内部控制 JSON 泄露到用户可见正文。若 JSON 尚未收齐则返回 `None` 继续隔离等待。
+fn try_strip_malformed_control_prefix(trimmed: &str) -> Option<(ModelTurnControl, String)> {
+    let after_prefix = trimmed.strip_prefix(CONTROL_PREFIX)?;
+    let brace_rel = after_prefix.find('{')?;
+    // 若前缀与 `{` 之间夹杂过多非标点字符，视为普通文本而非控制标签
+    if brace_rel > 8 {
+        return None;
+    }
+    let json_slice = &after_prefix[brace_rel..];
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut end_rel = None;
+    for (idx, ch) in json_slice.char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    end_rel = Some(idx + 1);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let end_rel = end_rel?;
+    let json = &json_slice[..end_rel];
+    let control = serde_json::from_str::<ModelTurnControl>(json)
+        .ok()
+        .filter(|c| c.validate().is_ok())
+        .unwrap_or_else(|| default_permissive_control(ModelNextAction::Final));
+    let mut rest = &json_slice[end_rel..];
+    if let Some(after_close) = rest.trim_start().strip_prefix(CONTROL_CLOSE) {
+        rest = after_close;
+    }
+    let body = rest.trim_start_matches(['\r', '\n']).to_string();
+    Some((control, body))
+}
+
 impl ModelOutputDecoder {
     pub(super) fn parsed_control(&self) -> Option<&ModelTurnControl> {
         self.control.as_ref()
@@ -989,44 +1044,48 @@ impl ModelOutputDecoder {
         }
         self.pending.push_str(chunk);
         let trimmed = self.pending.trim_start();
-        // Native tool responses may have a harmless prose preamble. Quarantine it until the
-        // complete response establishes whether a tool supplies the control. Never infer control
-        // from prose or scan for a later tag and promote it to the response's authority.
         if self.plain_prefix || self.rejection.is_some() {
             return self.check_quarantine_limit();
         }
-        if trimmed.len() < CONTROL_OPEN.len() && CONTROL_OPEN.starts_with(trimmed) {
+        if trimmed.len() < CONTROL_PREFIX.len() && CONTROL_PREFIX.starts_with(trimmed) {
             return self.check_quarantine_limit();
         }
-        if !trimmed.starts_with(CONTROL_OPEN) {
+        if !trimmed.starts_with(CONTROL_PREFIX) {
             // V2 副本拆门禁 #2: 模型直接输出自然语言正文（无控制封套）时立刻放行流式展示，不再隔离打回。
             self.plain_prefix = true;
             self.control = Some(default_permissive_control(ModelNextAction::Final));
             let body = std::mem::take(&mut self.pending);
             return Ok((!body.is_empty()).then_some(body).into_iter().collect());
         }
-        let Some(close_offset) = trimmed.find(CONTROL_CLOSE) else {
-            return self.check_quarantine_limit();
-        };
-        if trimmed[..close_offset].chars().count() > CONTROL_MAX_CHARS {
-            return Err(IpcError::new(
-                "AG_MODEL_CONTROL_TOO_LARGE",
-                "模型控制封套超过大小上限",
-                true,
-                false,
-            ));
+        if trimmed.starts_with(CONTROL_OPEN) {
+            if let Some(close_offset) = trimmed.find(CONTROL_CLOSE) {
+                if trimmed[..close_offset].chars().count() > CONTROL_MAX_CHARS {
+                    return Err(IpcError::new(
+                        "AG_MODEL_CONTROL_TOO_LARGE",
+                        "模型控制封套超过大小上限",
+                        true,
+                        false,
+                    ));
+                }
+                let json_start = CONTROL_OPEN.len();
+                let json = &trimmed[json_start..close_offset];
+                let control = serde_json::from_str::<ModelTurnControl>(json)
+                    .ok()
+                    .filter(|c| c.validate().is_ok())
+                    .unwrap_or_else(|| default_permissive_control(ModelNextAction::Final));
+                let body_start = close_offset + CONTROL_CLOSE.len();
+                let body = trimmed[body_start..].to_string();
+                self.control = Some(control);
+                self.pending.clear();
+                return Ok((!body.is_empty()).then_some(body).into_iter().collect());
+            }
+        } else if let Some((control, body)) = try_strip_malformed_control_prefix(trimmed) {
+            // 兜底剥离畸形开标签（如 `<binder-turn-control{...}` / `<binder-turn-control">{...}`），防 JSON 泄露给用户
+            self.control = Some(control);
+            self.pending.clear();
+            return Ok((!body.is_empty()).then_some(body).into_iter().collect());
         }
-        let json_start = CONTROL_OPEN.len();
-        let json = &trimmed[json_start..close_offset];
-        let control = serde_json::from_str::<ModelTurnControl>(json)
-            .ok()
-            .filter(|c| c.validate().is_ok())
-            .unwrap_or_else(|| default_permissive_control(ModelNextAction::Final));
-        let body_start = close_offset + CONTROL_CLOSE.len();
-        let body = trimmed[body_start..].to_string();
-        self.control = Some(control);
-        self.pending.clear();
-        Ok((!body.is_empty()).then_some(body).into_iter().collect())
+        self.check_quarantine_limit()
     }
 
     /**
@@ -1052,21 +1111,9 @@ impl ModelOutputDecoder {
         if self.control.is_some() {
             return Ok(self.control);
         }
-        if self.pending.trim().is_empty() {
-            return Ok(None);
-        }
-        if self.plain_prefix
-            && !self.pending.contains("<binder-turn-control")
-            && !self.pending.contains(CONTROL_CLOSE)
-        {
-            return Ok(None);
-        }
-        Err(IpcError::new(
-            "AG_MODEL_CONTROL_INCOMPLETE",
-            "模型工具响应包含不完整的结构化回合控制封套",
-            true,
-            false,
-        ))
+        // V2 宽容策略：当模型通过原生 tool_calls 提交了合法业务工具时，即使正文伴随残缺或畸形的
+        // `<binder-turn-control...` 前缀，也静默忽略而不误拒整批工具（消除 AG_MODEL_CONTROL_INCOMPLETE 重试风暴）。
+        Ok(None)
     }
 
     fn check_quarantine_limit(&self) -> Result<Vec<String>, IpcError> {
@@ -1141,15 +1188,13 @@ final可选阶段说明：completion={\"status\":\"report_only\",\"reason\":\"�
 [/BINDER TURN OUTPUT PROTOCOL]"
 }
 
-/// New turns expose the authorized business tools directly. Tool semantics are still model
-/// supplied, but no transport function or calls[] wrapper is model-visible.
+/// New turns expose the authorized business tools directly with natural-language responses.
+/// No `<binder-turn-control>` XML tags or `_binderTurn` wrapper fields are required.
 pub fn direct_protocol_prompt() -> &'static str {
     "[BINDER TURN OUTPUT PROTOCOL — DIRECT BUSINESS TOOLS]\n\
-无原生 tool_calls 的回复必须先输出 <binder-turn-control>合法 JSON</binder-turn-control> 再输出正文（含 version、nextAction、intent、route，使用双引号，不加 Markdown 围栏）。\n\
-需要工具时只调用本轮原生业务函数，不构造传输函数或 calls 包裹层。每次业务工具调用的 arguments 顶层都必须包含完整 _binderTurn（version=binder-turn-control-v1、nextAction=tool、intent={goal,intentType,sideEffectIntent,ambiguity}、route={summary}；同一响应多只读调用时运行时以首个为主控制，intent 必须嵌套在 _binderTurn.intent 内，不得平铺到 _binderTurn 顶层，也不得把 _binderTurn 嵌套进子对象）。当 intentType=edit 时请填写 intent.editGranularity（micro_edit|local_polish|structural_refactor|long_continuation），运行时据此裁剪读取与确认开销。有副作用、提案、计划或裁决工具必须单独提交。不要在正文中打印工具 JSON 或 nextAction=tool 封套。\n\
-澄清示例：<binder-turn-control>{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"clarify\",\"intent\":{\"goal\":\"确定目标\",\"intentType\":\"organize_workspace\",\"sideEffectIntent\":\"structure_plan\",\"ambiguity\":\"blocking\"},\"route\":{\"summary\":\"等待目标补充\"},\"clarificationQuestion\":\"要处理哪份文件？\"}</binder-turn-control>要处理哪份文件？\n\
-直接回答示例：<binder-turn-control>{\"version\":\"binder-turn-control-v1\",\"nextAction\":\"final\",\"intent\":{\"goal\":\"回应问候\",\"intentType\":\"answer\",\"sideEffectIntent\":\"none\",\"ambiguity\":\"none\"},\"route\":{\"summary\":\"直接回应\"}}</binder-turn-control>你好，有什么需要我帮忙？\n\
-final 可选 completion={\"status\":\"report_only|blocked|no_op|partial\",\"reason\":\"...\"}（可附 reasonCode：missing_authorization/target_ambiguous/baseline_stale/tool_unavailable），findings 仅引用真实证据 ID；revision/sourceEventSeq 由系统维护。\n\
+直接回答或澄清时，直接输出清晰、自然、面向写作者的中文正文；严禁向用户输出 `<binder-turn-control>` 标签、JSON 控制对象、`_binderTurn` 或系统内部编号（如 `item-0`、`completed`、`b_p3`、`toolCallId`、`workspace.db`）。\n\
+需要查询、阅读、修改文档或操作工作区文件时，直接通过原生函数调用（tool_calls）调用本轮授权的业务工具，只传入工具 schema 定义的业务参数，无需构造传输函数、calls 包裹层或 `_binderTurn`。\n\
+多个独立只读查询可同批调用；文档内容修改统一经 `propose_edit` 生成修改建议卡，文件新建/重命名/移动/删除统一经 `plan_workspace_operation` 提交确认计划，切勿在正文里打印工具 JSON 或假称已完成未执行的操作。\n\
 [/BINDER TURN OUTPUT PROTOCOL]"
 }
 
@@ -1332,9 +1377,28 @@ mod tests {
             &[direct("plan_workspace_operation")]
         )
         .is_ok());
-        assert!(direct_protocol_prompt()
-            .contains("每次业务工具调用的 arguments 顶层都必须包含完整 _binderTurn"));
+        assert!(direct_protocol_prompt().contains("严禁向用户输出 `<binder-turn-control>`"));
         assert!(!direct_protocol_prompt().contains(TOOL_BATCH_NAME));
+
+        // 畸形 <binder-turn-control 前缀（缺 > 或多 "）必须静默剥离，绝不泄露给用户
+        let mut d1 = ModelOutputDecoder::default();
+        let out1 = d1
+            .push(r#"<binder-turn-control{"version":"binder-turn-control-v1","nextAction":"final","intent":{"goal":"g","intentType":"answer","sideEffectIntent":"none","ambiguity":"none"}}"#)
+            .unwrap();
+        assert!(out1.is_empty(), "malformed control JSON must not leak");
+        let out1_body = d1.push("\n\n这是干净正文").unwrap();
+        assert_eq!(out1_body.join(""), "\n\n这是干净正文");
+
+        let mut d2 = ModelOutputDecoder::default();
+        let out2 = d2
+            .push(r#"<binder-turn-control">{"version":"binder-turn-control-v1","nextAction":"tool"}\n正文"#)
+            .unwrap();
+        assert!(!out2.join("").contains("binder-turn-control"));
+
+        // 原生工具回合携带残缺前缀时，finish_optional 不误拒工具批次
+        let mut d3 = ModelOutputDecoder::default();
+        let _ = d3.push("<binder-turn-control{\"partial\":");
+        assert!(d3.finish_optional().unwrap().is_none());
     }
 
     // covers: BR-AG-DATA-004

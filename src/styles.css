@@ -2154,9 +2154,142 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   color: var(--rust); border: 0.5px solid var(--rust-tint);
   background: var(--rust-bg); border-radius: var(--r-1); padding: var(--sp-2) var(--sp-3);
 }
+@keyframes msg-caret-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
 .msg-caret {
-  display: inline-block; width: 6px; height: 13px; vertical-align: text-bottom;
-  background: var(--rust); margin-left: 2px; animation: ed-spin 1s steps(2) infinite;
+  display: inline-block; width: 2px; height: 14px; vertical-align: text-bottom;
+  background: var(--rust); margin-left: 2px; border-radius: 1px;
+  animation: msg-caret-blink 1s steps(1) infinite;
+}
+.msg-body-steer {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.msg-steer-badge {
+  align-self: flex-start;
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--rust);
+  opacity: 0.85;
+  letter-spacing: 0.02em;
+}
+.msg-error-tech {
+  margin-top: 6px;
+}
+.msg-error-tech-toggle {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 11px;
+  color: var(--ink-4);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.msg-error-tech-toggle:hover { color: var(--ink-2); }
+.msg-error-tech-detail {
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: var(--r-1);
+  background: var(--bg-elevated);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  word-break: break-word;
+}
+.msg-draft-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--r-1);
+  border: 0.5px solid var(--rule);
+  background: var(--bg-elevated);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.msg-draft-notice-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.msg-draft-notice-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--gold);
+}
+.msg-draft-notice-text {
+  min-width: 0;
+  flex: 1;
+  color: var(--ink-3);
+  line-height: 1.45;
+  word-break: break-word;
+}
+.msg-draft-retry-btn {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 0.5px solid var(--rule-strong);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.msg-draft-retry-btn:hover:not(:disabled) {
+  border-color: var(--rust-tint);
+  background: var(--rust-bg);
+  color: var(--rust);
+}
+.msg-draft-retry-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.msg-draft-notice-feedback {
+  font-size: 11.5px;
+  color: var(--rust);
+  line-height: 1.45;
+}
+.msg-retry-recovery {
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-2);
+  border-top: 0.5px dashed var(--rust-tint);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.msg-retry-effect-summary {
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.45;
+}
+.msg-retry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: 2px;
+}
+.msg-resource-save,
+.msg-stage-summary {
+  margin-top: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-1);
+  border: 0.5px solid var(--gold);
+  background: var(--gold-bg);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
 }
 .msg-footer {
   display: flex;
@@ -2226,15 +2359,15 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   color: var(--rust-2);
 }
 
-/* AG-MSG-RENDER-01 · BR-AG-UI-001：assistant 消息 GFM Markdown 紧凑对话流排版（沿用设计令牌）。 */
-.msg-md { font-size: 13px; line-height: 1.52; white-space: normal; }
+/* AG-MSG-RENDER-01 · BR-AG-UI-001：assistant 消息 GFM Markdown 舒适阅读流排版（沿用设计令牌）。 */
+.msg-md { font-size: 13.5px; line-height: 1.62; white-space: normal; }
 .msg-md > *:first-child { margin-top: 0; }
 .msg-md > *:last-child { margin-bottom: 0; }
-.msg-md p { margin: 0 0 0.38em; }
-.msg-md h1, .msg-md h2, .msg-md h3 { margin: 0.65em 0 0.28em; line-height: 1.35; font-weight: 600; color: var(--ink); }
-.msg-md h1 { font-size: 14px; }
-.msg-md h2 { font-size: 13.5px; }
-.msg-md h3 { font-size: 13px; }
+.msg-md p { margin: 0 0 0.5em; }
+.msg-md h1, .msg-md h2, .msg-md h3 { margin: 0.85em 0 0.35em; line-height: 1.38; font-weight: 600; color: var(--ink); }
+.msg-md h1 { font-size: 16px; }
+.msg-md h2 { font-size: 14.5px; }
+.msg-md h3 { font-size: 13.5px; }
 .msg-md h1:first-child, .msg-md h2:first-child, .msg-md h3:first-child { margin-top: 0; }
 .msg-md ul, .msg-md ol { margin: 0 0 0.38em; padding-left: 1.3em; }
 .msg-md li { margin: 0.12em 0; }
@@ -2364,20 +2497,55 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 }
 .msg-md strong { font-weight: 600; color: var(--ink); }
 
-.toolcalls { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); }
+/* P1 静默化单行过程时间轴（借鉴 DSH 扁平无边框设计，把卡片视觉权重让位给正文与 DiffCard）。 */
+.toolcalls { display: flex; flex-direction: column; gap: 2px; margin-top: var(--sp-1); }
 .toolcard {
-  border: 0.5px solid var(--rule); border-radius: var(--r-1);
-  padding: var(--sp-2); background: var(--bg-card); font-size: 12px;
+  border: none;
+  border-radius: var(--r-1);
+  padding: 3px 6px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--ink-4);
+  transition: background 120ms ease, color 120ms ease;
 }
-.toolcard-head { display: flex; align-items: center; gap: var(--sp-2); }
-.toolcard-name { font-family: var(--font-mono); color: var(--ink-2); }
-.toolcard-state { margin-left: auto; font-family: var(--font-mono); font-size: 9px; color: var(--ink-4); text-transform: uppercase; }
-.toolcard-detail { color: var(--ink-4); margin-top: var(--sp-1); }
+.toolcard:hover { background: var(--bg-overlay); color: var(--ink-2); }
+.toolcard-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 20px; }
+.toolcard-dot {
+  width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0;
+  background: var(--ink-5);
+}
+.toolcard-done .toolcard-dot { background: var(--forest); opacity: 0.7; }
+.toolcard-failed .toolcard-dot,
+.toolcard-rejected .toolcard-dot { background: var(--rust); }
+.toolcard-awaiting_confirmation .toolcard-dot { background: var(--gold); }
+.toolcard-name {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.toolcard-detail {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  margin-top: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.toolcard-state {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-4);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .toolcard-spinner {
-  width: 9px; height: 9px; border-radius: 50%;
+  width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
   border: 1.5px solid var(--gold-bg); border-top-color: var(--gold); animation: ed-spin 0.7s linear infinite;
 }
-.toolcard-bar { height: 3px; background: var(--gold-bg); border-radius: 2px; margin-top: var(--sp-2); overflow: hidden; position: relative; }
+.toolcard-bar { height: 2px; background: var(--gold-bg); border-radius: 2px; margin-top: 4px; overflow: hidden; position: relative; }
 .toolcard-bar span { display: block; height: 100%; background: var(--gold); }
 .toolcard-bar-indeterminate {
   width: 38%;
@@ -2388,45 +2556,78 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   100% { transform: translateX(300%); }
 }
 .toolcard-receipt-toggle {
-  border: 0.5px solid var(--rule);
+  border: none;
   background: transparent;
-  color: var(--ink-3);
+  color: var(--ink-5);
   border-radius: var(--r-1);
-  padding: 1px 6px;
-  font-size: 10px;
+  padding: 1px 5px;
+  font-size: 11px;
   cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.65;
+  transition: opacity 120ms ease, color 120ms ease;
 }
-.toolcard-receipt-toggle:hover { color: var(--ink); border-color: var(--rule-strong); }
+.toolcard:hover .toolcard-receipt-toggle,
+.toolcard-receipt-toggle[aria-expanded="true"] { opacity: 1; color: var(--ink-3); }
 .toolcard-receipt {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-1) var(--sp-3);
-  margin-top: var(--sp-2);
-  padding-top: var(--sp-1);
-  border-top: 0.5px dashed var(--rule);
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 0.5px solid var(--rule);
+  border-radius: var(--r-1);
+  background: var(--bg-elevated);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ink-3);
 }
-.toolgroup { margin-top: var(--sp-2); }
+.toolgroup { margin: 2px 0; }
 .toolgroup-summary {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  padding: 5px var(--sp-2);
+  gap: 6px;
+  padding: 3px 6px;
   border: none;
   border-radius: var(--r-1);
   background: transparent;
-  color: var(--ink-2);
-  font-size: 11.5px;
+  color: var(--ink-3);
+  font-size: 12px;
   cursor: pointer;
   text-align: left;
+  transition: background 120ms ease, color 120ms ease;
 }
-.toolgroup-summary:hover { background: var(--bg-overlay); }
-.toolgroup-label { font-family: var(--font-mono); }
-.toolgroup-status { margin-left: auto; font-size: 10.5px; color: var(--ink-4); }
-.toolgroup-list { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); padding-left: var(--sp-2); border-left: 1px solid var(--rule); }
+.toolgroup-summary:hover { background: var(--bg-overlay); color: var(--ink-2); }
+.toolgroup-chevron { font-size: 11px; color: var(--ink-4); width: 10px; flex-shrink: 0; }
+.toolgroup-label {
+  font-family: var(--font-sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.toolgroup-status { margin-left: auto; font-size: 11px; color: var(--ink-4); white-space: nowrap; flex-shrink: 0; }
+.toolgroup-has-failure .toolgroup-status { color: var(--rust); }
+.toolgroup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 4px 10px;
+  padding-left: 8px;
+  border-left: 1px solid var(--rule);
+}
+/* GPU 柔和扫光微动效（借鉴 DSH TextShimmer，尊重 prefers-reduced-motion）。 */
+@keyframes ag-shimmer-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.52; }
+}
+.ag-shimmer {
+  animation: ag-shimmer-pulse 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-shimmer { animation: none; }
+}
 .msg-continuation-divider {
   display: flex;
   align-items: center;
@@ -2450,28 +2651,37 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .toolcard-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
 .toolcard-actions button { padding: var(--sp-1) var(--sp-2); font-size: 11px; }
 .toolcard-allow { border-color: var(--rust); color: var(--rust); }
-/* 6 态边界色（互斥可辨） */
-.toolcard-done { border-color: var(--forest); }
+/* 6 态轻墨色区分（不抢 DiffCard 卡片边框权重） */
 .toolcard-done .toolcard-state { color: var(--forest); }
-.toolcard-awaiting_confirmation { border: 1px solid var(--rust); background: var(--rust-bg); }
-.toolcard-failed { border-color: var(--rust-tint); }
-.toolcard-failed .toolcard-state { color: var(--rust); }
+.toolcard-awaiting_confirmation { background: var(--gold-bg); }
+.toolcard-failed .toolcard-state,
+.toolcard-rejected .toolcard-state { color: var(--rust); }
 .toolcard-skipped { opacity: 0.55; }
-.toolcard-executing { border-color: var(--gold); }
+.toolcard-executing .toolcard-name { color: var(--ink-2); }
 
-/* AG-1.0-TASKRUN-REWORK-IMP-UI-01 · 回合实时当前动作状态条（step_progress，BR-SYS-STATE-008）。 */
+/* AG-1.0-TASKRUN-REWORK-IMP-UI-01 · 回合实时当前动作状态条（单行静默态，BR-SYS-STATE-008）。 */
 .turn-statusbar {
-  display: flex; align-items: center; gap: var(--sp-2);
-  padding: var(--sp-2); margin-top: var(--sp-2);
-  border: 0.5px solid var(--gold); border-radius: var(--r-1);
-  background: var(--gold-bg); font-size: 12px; color: var(--ink-2);
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 8px; margin-top: var(--sp-1);
+  border: none; border-radius: var(--r-1);
+  background: transparent; font-size: 12px; color: var(--ink-3);
 }
 .turn-statusbar-spinner {
-  width: 9px; height: 9px; border-radius: 50%;
+  width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
   border: 1.5px solid var(--gold-bg); border-top-color: var(--gold); animation: ed-spin 0.7s linear infinite;
 }
 .turn-statusbar-label { color: var(--ink-3); }
-.turn-statusbar-waiting { border-style: dashed; }
+.turn-statusbar-elapsed {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--ink-4);
+}
+.turn-statusbar-waiting {
+  border: 0.5px dashed var(--gold);
+  background: var(--gold-bg);
+}
 
 .project-report-wrap { margin-top: var(--sp-1); }
 .project-report-toggle {
@@ -2527,7 +2737,26 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .decisionbar-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
 .decisionbar-actions button { padding: var(--sp-1) var(--sp-2); font-size: 11px; }
 .decisionbar-primary { border-color: var(--rust); color: var(--rust); }
-.decisionbar-note { margin-top: var(--sp-1); font-size: 10px; color: var(--ink-4); }
+.decisionbar-note { margin-top: var(--sp-1); font-size: 11px; color: var(--ink-4); }
+.decisionbar-operations,
+.decisionbar-consequences {
+  list-style: disc;
+  margin: var(--sp-1) 0 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--ink-3);
+}
+.decisionbar-operations li,
+.decisionbar-consequences li { margin-top: 2px; }
+.decisionbar-error {
+  margin-top: var(--sp-1);
+  padding: 4px 8px;
+  border-radius: var(--r-1);
+  background: var(--rust-bg);
+  color: var(--rust);
+  font-size: 11.5px;
+}
 .composer-gate {
   border: 0.5px dashed var(--gold); border-radius: var(--r-1);
   padding: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-1);
@@ -2729,8 +2958,34 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 /* 对话区滚动容器（消息 + diff 卡同滚，PI-FE-07） */
 .chatpanel-scroll { flex: 1; overflow: auto; display: flex; flex-direction: column; min-height: 0; }
 .chatpanel-scroll .msglist { flex: none; overflow: visible; }
-/* 消息列表内边距（PI-AG-UI-01 修正）：与左右边缘保持安全距离，右对齐的人类气泡不贴边。 */
-.msglist { padding: var(--sp-3) var(--sp-3) var(--sp-2); }
+/* 消息列表内边距与纵向呼吸间距（P0 修复：补齐 flex + gap，并支持回到底部悬浮按钮）。 */
+.msglist {
+  padding: var(--sp-3) var(--sp-3) var(--sp-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  position: relative;
+}
+.chat-jump-bottom {
+  position: sticky;
+  bottom: 10px;
+  align-self: center;
+  z-index: 6;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 0.5px solid var(--rule-strong);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.chat-jump-bottom:hover {
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
 
 /* Diff 卡（DiffCard 8 状态，PI-FE-07） */
 .difflist { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-3); }

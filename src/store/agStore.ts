@@ -40,6 +40,8 @@ export interface ChatMessage {
   taskRunId?: string;
   /** 应用启动中断清算标记：该 draft 属于已退出旧进程，可结合事实核验重试。 */
   restartInterrupted?: boolean;
+  /** 已被用户显式「重新生成」替代的新回合 turnId（不篡改原 turnStatus 事实，仅用于前端收敛旧失败提示与去重）。 */
+  retriedByTurnId?: string;
   /** 本进程真实活动回合的保存依赖入口；不持久恢复授权。 */
   awaitingResourceSave?: { requestId: string; path: string };
   /** 本地未完成诊断，不代表后端终态；持久化由 AgentTurn payload.failure 承载。 */
@@ -609,13 +611,22 @@ export const agStore = {
     const terminal = eventType === "done" || eventType === "error";
     const waiting = eventType === "clarification_required" || eventType === "decision_request_proposed";
     const isActiveTurn = state.activeTurn?.turnId === turnId;
+    const nextSending = isActiveTurn ? !terminal && !waiting : state.sending;
+    const nextActiveTurn = isActiveTurn && (terminal || waiting) ? null : state.activeTurn;
+    const nextProjection = {
+      ...state.turnEventProjection,
+      [turnId]: { lastSeq: eventSeq, terminal },
+    };
+    // P2 性能优化：流式 chunk 等高频事件若未改变 sending/activeTurn，仅推进内部游标，
+    // 不触发无意义的全局 React 重渲（由随后的 appendToMessage 统一通知）。
+    if (nextSending === state.sending && nextActiveTurn === state.activeTurn) {
+      state = { ...state, turnEventProjection: nextProjection };
+      return true;
+    }
     setState({
-      turnEventProjection: {
-        ...state.turnEventProjection,
-        [turnId]: { lastSeq: eventSeq, terminal },
-      },
-      sending: isActiveTurn ? !terminal && !waiting : state.sending,
-      activeTurn: isActiveTurn && (terminal || waiting) ? null : state.activeTurn,
+      turnEventProjection: nextProjection,
+      sending: nextSending,
+      activeTurn: nextActiveTurn,
     });
     return true;
   },
@@ -781,6 +792,41 @@ export const agStore = {
       ),
     }));
   },
+  /** 将指定回合内仍停在 executing/pending 的僵尸工具卡收敛为 failed，避免已结束/中断回合继续转圈。 */
+  settleStaleTurnTools(sessionId: string, turnId: string) {
+    const settle = (t: ToolCallView): ToolCallView =>
+      t.turnId === turnId && (t.state === "executing" || t.state === "pending")
+        ? { ...t, state: "failed", detail: t.detail || "已中断" }
+        : t;
+    mapSession(sessionId, (s) => ({
+      ...s,
+      toolCalls: s.toolCalls.map(settle),
+      messages: s.messages.map((m) =>
+        m.toolCalls?.length ? { ...m, toolCalls: m.toolCalls.map(settle) } : m,
+      ),
+    }));
+  },
+  /** 标记原失败 draft 回合已被新回合重试接管，并收敛其残留未完成工具卡。 */
+  markTurnRetried(sessionId: string, originTurnId: string, retryTurnId: string) {
+    const settle = (t: ToolCallView): ToolCallView =>
+      t.turnId === originTurnId && (t.state === "executing" || t.state === "pending")
+        ? { ...t, state: "failed", detail: t.detail || "已中断" }
+        : t;
+    mapSession(sessionId, (s) => ({
+      ...s,
+      toolCalls: s.toolCalls.map(settle),
+      messages: s.messages.map((m) =>
+        m.turnId === originTurnId
+          ? {
+              ...m,
+              retriedByTurnId: retryTurnId,
+              streaming: false,
+              toolCalls: m.toolCalls?.map(settle),
+            }
+          : m,
+      ),
+    }));
+  },
   /** 清空该会话工具卡（新回合起）。 */
   clearToolCalls(sessionId: string) {
     mapSession(sessionId, (s) => ({ ...s, toolCalls: [] }));
@@ -796,4 +842,9 @@ export const agStore = {
 
 export function useAgStore(): AgState {
   return useSyncExternalStore(agStore.subscribe, agStore.getSnapshot);
+}
+
+/** P2 细粒度选择器订阅：仅在 selector 返回值变化（Object.is）时触发重渲。 */
+export function useAgStoreSelector<T>(selector: (state: AgState) => T): T {
+  return useSyncExternalStore(agStore.subscribe, () => selector(agStore.getSnapshot()));
 }

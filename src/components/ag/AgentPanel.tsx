@@ -193,7 +193,7 @@ export function AgentPanel() {
                   </div>
                 )}
                 <p className="muted agtabs-history-note">
-                  历史保存在本地 workspace.db；未打开标签点击后加载内容
+                  历史保存在当前工作区，点击未打开标签即可加载
                 </p>
               </div>
             )}

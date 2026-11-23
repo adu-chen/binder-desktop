@@ -21,7 +21,7 @@ export function ProjectReportCard({ report }: { report: ProjectReportView }) {
   if (report.uncertainties.length > 0) summaryParts.push(`${report.uncertainties.length} 项待确认`);
   const summaryLabel = hasGaps
     ? `覆盖核对：${summaryParts.join(" · ")}`
-    : `已核对 ${report.readItems.length} 项读取证据`;
+    : `已参考 ${report.readItems.length} 篇文稿`;
 
   return (
     <div className="project-report-wrap">

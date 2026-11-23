@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { resolveDecisionAndContinue } from "../../services/agService";
-import { activeSession, agStore, useAgStore, type PendingDecisionView, type TurnCurrentAction } from "../../store/agStore";
+import { activeSession, agStore, useAgStore, useAgStoreSelector, type PendingDecisionView, type TurnCurrentAction } from "../../store/agStore";
 
 /**
  * DecisionBar（TERM-AG-017 · AG-1.0-DECISION-CARD-01）。
@@ -29,10 +29,10 @@ const OPERATION_LABEL: Record<string, string> = {
 };
 
 export function DecisionBar() {
-  const state = useAgStore();
-  const decision = state.pendingDecision;
-  if (!decision || (decision.sessionId && decision.sessionId !== activeSession(state).id)) return null;
-  const sessionId = decision.sessionId ?? activeSession(state).id;
+  const decision = useAgStoreSelector((s) => s.pendingDecision);
+  const activeSessionId = useAgStoreSelector((s) => activeSession(s).id);
+  if (!decision || (decision.sessionId && decision.sessionId !== activeSessionId)) return null;
+  const sessionId = decision.sessionId ?? activeSessionId;
   return <DecisionRequestControls key={JSON.stringify([sessionId, decision.turnId, decision.requestId])} decision={decision} sessionId={sessionId} />;
 }
 

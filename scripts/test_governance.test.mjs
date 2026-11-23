@@ -222,7 +222,7 @@ describe('Test Governance', () => {
     expect(inventory.modules.AG.frontend_owned).toBe(3);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'AG')
-      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(186); // Agent-V2 V4：同批次兄弟 DiffCard 预览回执防误报 +1（185→186）；565164a：跨重启重试与核对 UI +2（183→185）。本轮自动续跑/打断/AG_TURN_ACTIVE/TaskRunDock 回归 +4（179→183）；AgentUI 53 + agRuntime 94 + assistRuntime 21 + ...；AG-EDIT-TARGET-TERMINAL-FIX-01 CreateDocumentBundle 恢复同步 activeTarget +1（agRuntime.test.ts，178→179）。
+      .reduce((sum, asset) => sum + asset.test_count, 0)).toBe(188); // 失败重试收口旧 draft 与僵尸工具卡 +1（187→188）；P0/P1/P2 信息流降噪与块级流式 Markdown +1（186→187）；Agent-V2 V4：同批次兄弟 DiffCard 预览回执防误报 +1（185→186）；565164a：跨重启重试与核对 UI +2（183→185）。本轮自动续跑/打断/AG_TURN_ACTIVE/TaskRunDock 回归 +4（179→183）；AgentUI 53 + agRuntime 94 + assistRuntime 21 + ...；AG-EDIT-TARGET-TERMINAL-FIX-01 CreateDocumentBundle 恢复同步 activeTarget +1（agRuntime.test.ts，178→179）。
     expect(inventory.modules.PRV.frontend_owned).toBe(2);
     expect(inventory.assets
       .filter((asset) => asset.kind === 'frontend' && asset.owner === 'PRV')

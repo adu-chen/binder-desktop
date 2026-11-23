@@ -122,7 +122,7 @@ describe("DiffCard 结构化块摘要", () => {
         ],
       },
     });
-    expect(screen.getByText("结构化操作 2 项")).toBeTruthy();
+    expect(screen.getByText("修改 2 处")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /展开详情/ }));
     expect(screen.getByText("p-1 · paragraph")).toBeTruthy();
     expect(screen.getByText("p-2 · paragraph")).toBeTruthy();
@@ -370,9 +370,9 @@ describe("DiffCard 8 状态渲染（互斥）", () => {
     expect(fallbackOnly.querySelector(".diffcard-row-location")).toBeNull();
   });
 
-  it("pending：PENDING badge + 接受/拒绝", () => {
+  it("pending：待确认 badge + 接受/拒绝", () => {
     renderCard({ state: "pending" });
-    expect(screen.getByText("PENDING")).toBeTruthy();
+    expect(screen.getByText("待确认")).toBeTruthy();
     expect((screen.getByRole("button", { name: /接受/ }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByRole("button", { name: /拒绝/ })).toBeTruthy();
   });
@@ -427,7 +427,7 @@ describe("DiffCard 8 状态渲染（互斥）", () => {
 
   it("accepted：旧落盘路径显示时间轴号", () => {
     const { container } = renderCard({ state: "accepted", timelineSeq: 101 });
-    expect(screen.getByText("ACCEPTED")).toBeTruthy();
+    expect(screen.getByText("已接受")).toBeTruthy();
     expect(screen.getByText(/时间轴 #101/)).toBeTruthy();
     expect(container.querySelector(".diffcard-accepted")).not.toBeNull();
   });

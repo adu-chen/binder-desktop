@@ -11,10 +11,10 @@ import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
  */
 
 const STATE_BADGE: Record<DiffView["state"], string> = {
-  pending: "PENDING",
+  pending: "待确认",
   validating: "校验中",
   applying: "写入中",
-  accepted: "ACCEPTED",
+  accepted: "已接受",
   rejected: "已拒绝",
   expired: "已失效",
   conflict: "冲突",
@@ -64,7 +64,10 @@ export function readableDiffContent(text: string): string {
 }
 
 function previewText(text: string): string {
-  const compact = text.replace(/\s+/g, " ").trim();
+  const compact = text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^b_[a-z0-9_]+:\s*/i, "");
   if (!compact) return "（空）";
   return compact.length > PREVIEW_LIMIT ? `${compact.slice(0, PREVIEW_LIMIT)}…` : compact;
 }
@@ -331,7 +334,7 @@ export function DiffCard({ diff }: { diff: DiffView }) {
       : statusText(diff, locateFailed);
   const styleSummary = hasStyleOps ? `样式 ${diff.styleOps?.length ?? 0} 项` : "";
   const blockSummary = hasBlockOps
-    ? `结构化操作 ${diff.blockOpsPayload?.operations.length ?? 0} 项`
+    ? `修改 ${diff.blockOpsPayload?.operations.length ?? 0} 处`
     : "";
   const tableSummary = hasTableOps ? `表格操作 ${diff.tableOps?.length ?? 0} 项` : "";
   const imageSummary = hasImageOps

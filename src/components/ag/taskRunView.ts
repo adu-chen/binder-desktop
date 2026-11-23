@@ -1,4 +1,5 @@
 import type { AgSession, TaskRunView, TurnCurrentAction } from "../../store/agStore";
+import { humanizeToolName } from "./toolLabels";
 
 /** 最近一条用户消息的回合身份；用于判断终态 TaskRun 是否仍属于当前对话上下文。 */
 export function lastUserTurnId(session: AgSession): string | undefined {
@@ -35,16 +36,16 @@ export function isWaitingAction(action: TurnCurrentAction): boolean {
 export function currentActionLabel(action: TurnCurrentAction): string {
   switch (action.action) {
     case "reading":
-      return `正在读取 ${action.label}`;
+      return `正在查阅 ${action.label}`;
     case "tool":
-      return `正在执行工具 ${action.label}`;
+      return `正在${humanizeToolName(action.label)}…`;
     case "generating":
       return action.label || "正在生成回复…";
     case "proposing":
-      return `正在生成修改建议 ${action.label}`;
+      return `正在起草修改建议 ${action.label}`;
     case "deciding":
-      return action.label || "等待裁决…";
+      return action.label || "等待你的确认…";
     case "previewing":
-      return action.label || "正在等待编辑器预览…";
+      return action.label || "正在准备编辑器预览…";
   }
 }
