@@ -2483,6 +2483,7 @@ struct RoundState {
     failed_read_signatures: BTreeSet<String>,
     repeat_tool_counts: std::collections::BTreeMap<String, usize>,
     pending_repeat_reminder: Option<(usize, String)>,
+    pending_vision_attachments: Vec<serde_json::Value>,
     current_round_index: usize,
     seen_tool_call_ids: BTreeSet<String>,
     tool_loop_state: ag::tool::ToolLoopState,
@@ -3118,6 +3119,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 );
             }
         }
+        if !self.st.pending_vision_attachments.is_empty() {
+            for att in self.st.pending_vision_attachments.drain(..) {
+                self.st.continuation_messages.push(att);
+            }
+            ag::vision_tools::offload_old_image_attachments(&mut self.st.continuation_messages, 3);
+        }
         self.st.turn_state = ag::turn::transition(
             self.st.turn_state,
             if response_rejected {
@@ -3482,6 +3489,23 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             }
             if let Some(prefetched) = prefetched_read {
                 Some(prefetched)
+            } else if c.name == "read_image" {
+                let vision_enabled =
+                    ag::vision_tools::supports_vision(&self.ctx.provider, &self.ctx.model);
+                let res = ag::vision_tools::exec_read_image_metadata_json(
+                    &self.st.read_ctx,
+                    params,
+                    vision_enabled,
+                    &self.ctx.provider,
+                    &self.ctx.model,
+                )
+                .map(|(meta_json, att)| {
+                    if let Some(attachment) = att {
+                        self.st.pending_vision_attachments.push(attachment);
+                    }
+                    meta_json
+                });
+                Some(res)
             } else if matches!(
                 c.name.as_str(),
                 "read_doc_history" | "kb_search" | "list_templates" | "load_template"
@@ -4034,6 +4058,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                             | "kb_search"
                                             | "list_templates"
                                             | "load_template"
+                                            | "read_image"
                                     ) && preflight_tool_acquisition_allowed(
                                             &self.st.capability_factors,
                                             &self.ctx.cancelled,
@@ -5005,6 +5030,7 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         failed_read_signatures,
         repeat_tool_counts: std::collections::BTreeMap::new(),
         pending_repeat_reminder: None,
+        pending_vision_attachments: Vec::new(),
         current_round_index: 0,
         seen_tool_call_ids,
         tool_loop_state,

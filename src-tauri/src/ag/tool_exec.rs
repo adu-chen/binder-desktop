@@ -443,6 +443,18 @@ pub fn successful_tool_evidence(
                 }]
             })
             .unwrap_or_default(),
+        "read_image" => args
+            .get("path")
+            .and_then(|v| v.as_str())
+            .map(|path| {
+                vec![PendingEvidenceItem {
+                    rel_path: path.to_string(),
+                    source: "workspace_image".to_string(),
+                    coverage: "image_visual".to_string(),
+                    version_or_hash: crate::ag::context::sha256_text(result),
+                }]
+            })
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }

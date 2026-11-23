@@ -154,6 +154,7 @@ pub(super) fn resolve_capability_grant_v2(
             "load_template",
             "read_spreadsheet_overview",
             "read_spreadsheet_range",
+            "read_image",
             "web_search",
             "web_fetch",
         ]);
@@ -821,6 +822,18 @@ pub fn validate_requested_tool_for_grant(
             return ToolDecision::Reject("read_spreadsheet_range 缺少 sheet 参数".to_string());
         }
     }
+    if name == "read_image" {
+        let raw = params
+            .get("path")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        if raw.trim().is_empty() {
+            return ToolDecision::Reject("read_image 缺少 path 参数".to_string());
+        }
+        if let Err(reason) = normalize_workspace_path(raw) {
+            return ToolDecision::Reject(reason);
+        }
+    }
     if name == "workspace_glob"
         && !params
             .get("pattern")
@@ -1176,6 +1189,14 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+    },
+    ToolDef {
+        name: "read_image",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_media",
+        requires_fresh_host_context: false,
+        timeout_ms: 15_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Asset,
     },
 ];
 
@@ -1660,6 +1681,21 @@ fn common_tool_definitions_json() -> serde_json::Value {
                         "end_col": { "type": "integer", "minimum": 1, "description": "结束列号（1-based，单次跨度最多 30 列）" }
                     },
                     "required": ["path", "sheet"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "read_image",
+                "description": "只读查看当前工作区内的 PNG / JPEG / WebP 图片（≤ 4 MiB）：支持视觉的模型会同时获得图片像素用于识别图表、截图与插图内容；纯文本模型返回真实尺寸与元信息并明示未附带像素（data-only，不修改图片）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "工作区内图片相对路径（PNG/JPEG/WebP）" }
+                    },
+                    "required": ["path"],
                     "additionalProperties": false
                 }
             }
@@ -2288,7 +2324,7 @@ mod tests {
 
     #[test]
     fn tools_registered_with_expected_permissions() {
-        assert_eq!(TOOLS.len(), 21);
+        assert_eq!(TOOLS.len(), 22);
         assert!(is_registered("read_doc"));
         assert!(is_registered("list_docs"));
         assert!(is_registered("search_text"));
@@ -2305,6 +2341,7 @@ mod tests {
         assert!(is_registered("load_template"));
         assert!(is_registered("read_spreadsheet_overview"));
         assert!(is_registered("read_spreadsheet_range"));
+        assert!(is_registered("read_image"));
         assert!(!is_registered("report_project"));
         assert!(!is_registered("move_doc"));
         assert!(!is_registered("create_folder"));

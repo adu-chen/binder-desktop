@@ -332,6 +332,22 @@ function toAnthropicMessages(messages) {
       out.push({ role: 'assistant', content });
     } else if (m.role === 'tool') {
       out.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: m.content ?? '' }] });
+    } else if (Array.isArray(m.content)) {
+      const blocks = [];
+      for (const part of m.content) {
+        if (part?.type === 'text' && typeof part.text === 'string') {
+          blocks.push({ type: 'text', text: part.text });
+        } else if (part?.type === 'image_url' && typeof part.image_url?.url === 'string') {
+          const match = part.image_url.url.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
+          if (match) {
+            blocks.push({
+              type: 'image',
+              source: { type: 'base64', media_type: match[1].toLowerCase(), data: match[2] },
+            });
+          }
+        }
+      }
+      out.push({ role: m.role, content: blocks.length ? blocks : '' });
     } else {
       out.push({ role: m.role, content: m.content ?? '' });
     }

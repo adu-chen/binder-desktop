@@ -52,6 +52,9 @@ pub mod local_assets_tools;
 /// Phase 2 · 标准 XLSX 代理只读工具（read_spreadsheet_overview / read_spreadsheet_range，BR-AG-DATA-014）。
 pub mod spreadsheet_tools;
 
+/// Phase 2 · 多模态视觉读取工具（read_image）。
+pub mod vision_tools;
+
 /// PI-AG-08B · 工具执行（只读：list_docs/read_doc/search_text，经 WS 限 workspace）。
 pub mod tool_exec;
 

@@ -26,7 +26,7 @@ async function runProvider(events, provider = { kind: 'openai', url: 'https://ex
   try {
     await streamProvider(
       provider,
-      { model: options.model ?? 'fixed', messages: [{ role: 'user', content: 'fixed' }], apiKey: 'test-only', maxTokens: options.maxTokens },
+      { model: options.model ?? 'fixed', messages: options.messages ?? [{ role: 'user', content: 'fixed' }], apiKey: 'test-only', maxTokens: options.maxTokens },
       { write: (value) => { writes.push(value); options.onWrite?.(value); } },
       { onStage: (phase, detail) => stages.push({ phase, detail }) },
     );
@@ -342,4 +342,34 @@ test('Anthropic shares strict damaged-frame handling and safe argument fingerpri
   const broken = await runProvider('data: {"type":"ping"}\n\ndata: {BROKEN}\n\n', provider, { captureError: true, chunkSize: 2 });
   expect(broken.error.code).toBe('GW_PROVIDER_PROTOCOL');
   expect(broken.output).not.toContain('event: tool_calls');
+});
+
+test('Anthropic translates multimodal image_url data URI into native image content block', async () => {
+  const provider = { kind: 'anthropic', url: 'https://example.invalid/stream' };
+  const { requests } = await runProvider(
+    [{ type: 'message_delta', delta: { stop_reason: 'end_turn' } }],
+    provider,
+    {
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: '[IMAGE ATTACHMENT — DATA ONLY] chart.png' },
+            { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+          ],
+        },
+      ],
+    },
+  );
+  expect(requests).toHaveLength(1);
+  expect(requests[0].messages[0]).toEqual({
+    role: 'user',
+    content: [
+      { type: 'text', text: '[IMAGE ATTACHMENT — DATA ONLY] chart.png' },
+      {
+        type: 'image',
+        source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' },
+      },
+    ],
+  });
 });
