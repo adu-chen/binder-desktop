@@ -969,7 +969,10 @@ fn default_permissive_control(next_action: ModelNextAction) -> ModelTurnControl 
             required_context: Vec::new(),
             confirmation_points: Vec::new(),
         },
-        route: ModelRouteObservation::default(),
+        route: ModelRouteObservation {
+            summary: "按当前回合直接执行".to_string(),
+            steps: Vec::new(),
+        },
         clarification_question: None,
         findings: Vec::new(),
         completion: None,
@@ -1936,5 +1939,29 @@ mod tests {
             "畸形 _binderTurn 应被静默剥离"
         );
         assert_eq!(parsed.params[2]["path"], "notes/a.md");
+    }
+
+    #[test]
+    fn plain_text_prefix_with_native_tool_batch_is_admitted() {
+        let mut decoder = ModelOutputDecoder::default();
+        let emitted = decoder.push("我先运行只读探测。").unwrap();
+        assert_eq!(emitted, vec!["我先运行只读探测。"]);
+        let output_control = decoder.finish_optional().unwrap();
+        assert!(output_control.is_some());
+        output_control
+            .as_ref()
+            .unwrap()
+            .validate()
+            .expect("default_permissive_control 自身必须满足 validate 不变量");
+
+        let parsed = parse_tool_batch_detailed_with_policy(
+            &[r#"{}"#, r#"{"path":"notes/a.md"}"#],
+            output_control,
+            true,
+        )
+        .expect("带自然语言前置说明的原生工具批次不得因 route.summary 为空被拒");
+        assert_eq!(parsed.control.next_action, ModelNextAction::Tool);
+        assert_eq!(parsed.params.len(), 2);
+        assert_eq!(parsed.params[1]["path"], "notes/a.md");
     }
 }
