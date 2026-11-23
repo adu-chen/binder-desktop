@@ -127,7 +127,10 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
             ag::tool::ToolDecision::Allow
                 if matches!(
                     facts.call.name.as_str(),
-                    "propose_decision" | "plan_workspace_operation" | "propose_format_convert"
+                    "propose_decision"
+                        | "plan_workspace_operation"
+                        | "propose_format_convert"
+                        | "ask_user_question"
                 ) =>
             {
                 let task = facts
@@ -168,22 +171,33 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                         Arc::clone(facts.cancelled),
                         std::time::Duration::from_secs(30),
                         move |state| {
-                            if name == "propose_decision" {
-                                if !parameters.get("summary").and_then(|value| value.as_str()).is_some_and(|summary| !summary.trim().is_empty())
-                                    || parameters.get("detail").is_some_and(|value| !value.is_string())
-                                    || parameters.get("options").is_some_and(|value| !value.as_array().is_some_and(|options| options.iter().all(|option| option.as_str().is_some_and(|option| !option.trim().is_empty())))) {
-                                    return Err(IpcError::new("AG_TOOL_ARG", "确认参数无效", false, false));
-                                }
-                                let kind = parameters.get("kind").and_then(|value| value.as_str()).ok_or_else(|| IpcError::new("AG_TOOL_ARG", "缺少 kind", false, false))?;
-                                let payload = serde_json::json!({
-                                    "summary": parameters.get("summary"), "detail": parameters.get("detail"),
-                                    "options": parameters.get("options"), "targetPaths": target_paths,
-                                });
+                            if name == "propose_decision" || name == "ask_user_question" {
+                                let (kind, payload) = if name == "ask_user_question" {
+                                    let compiled = ag::interaction_tools::compile_ask_user_question_to_decision_payload(&parameters)?;
+                                    ("plan_choice", compiled)
+                                } else {
+                                    if !parameters.get("summary").and_then(|value| value.as_str()).is_some_and(|summary| !summary.trim().is_empty())
+                                        || parameters.get("detail").is_some_and(|value| !value.is_string())
+                                        || parameters.get("options").is_some_and(|value| !value.as_array().is_some_and(|options| options.iter().all(|option| option.as_str().is_some_and(|option| !option.trim().is_empty())))) {
+                                        return Err(IpcError::new("AG_TOOL_ARG", "确认参数无效", false, false));
+                                    }
+                                    let kind = parameters.get("kind").and_then(|value| value.as_str()).ok_or_else(|| IpcError::new("AG_TOOL_ARG", "缺少 kind", false, false))?;
+                                    let payload = serde_json::json!({
+                                        "summary": parameters.get("summary"), "detail": parameters.get("detail"),
+                                        "options": parameters.get("options"), "targetPaths": target_paths,
+                                    });
+                                    (kind, payload)
+                                };
                                 let conn = state.db.lock().map_err(|_| IpcError::new("WS_DB_BUSY", "数据库连接繁忙", true, false))?;
                                 let decision = ag::task::propose_decision(&conn, &task, kind, payload)
                                     .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))?;
+                                let summary_msg = if name == "ask_user_question" {
+                                    "已发起结构化澄清确认卡；原 AgentTurn 正在等待用户选择或回复。"
+                                } else {
+                                    "已创建任务级确认请求；原 AgentTurn 正在等待用户确认或取消。"
+                                };
                                 let result = serde_json::json!({ "request_id": decision.request_id, "status": "waiting_confirm",
-                                    "summary": "已创建任务级确认请求；原 AgentTurn 正在等待用户确认或取消。" });
+                                    "summary": summary_msg });
                                 Ok((decision, result))
                             } else {
                                 let mut parameters = parameters;

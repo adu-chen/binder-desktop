@@ -32,6 +32,8 @@ const TOOL_VERB_MAP: Record<string, string> = {
   propose_format_convert: "生成格式转换提案",
   compute_math: "精确计算公式",
   compute_stats: "统计分析数据",
+  ask_user_question: "向你发起结构化澄清",
+  present_deliverables: "核验并整理交付清单",
 };
 
 const TOOL_DONE_VERB_MAP: Record<string, string> = {
@@ -60,6 +62,8 @@ const TOOL_DONE_VERB_MAP: Record<string, string> = {
   propose_format_convert: "生成转换提案",
   compute_math: "精确计算",
   compute_stats: "统计分析",
+  ask_user_question: "发起澄清",
+  present_deliverables: "整理交付清单",
 };
 
 export function humanizeToolName(name: string): string {

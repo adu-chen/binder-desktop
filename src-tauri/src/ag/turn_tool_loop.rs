@@ -1365,10 +1365,10 @@ fn prepare_task_run_for_tool(
     tool_decision_allows: bool,
     task_run_id: &mut Option<String>,
 ) -> Option<IpcError> {
-    let effective_tool_name = if tool_name == "propose_format_convert" {
-        "plan_workspace_operation"
-    } else {
-        tool_name
+    let effective_tool_name = match tool_name {
+        "propose_format_convert" => "plan_workspace_operation",
+        "ask_user_question" => "propose_decision",
+        _ => tool_name,
     };
     if !tool_decision_allows
         || !scope_candidates_ok
@@ -2881,7 +2881,13 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         self.emitter.emit(
             &self.ctx.terminal_latch,
             AgTurnEventPayload::StepProgress {
-                action: if c.name == "propose_decision" || c.name == "plan_workspace_operation" {
+                action: if matches!(
+                    c.name.as_str(),
+                    "propose_decision"
+                        | "plan_workspace_operation"
+                        | "propose_format_convert"
+                        | "ask_user_question"
+                ) {
                     "deciding".to_string()
                 } else {
                     "tool".to_string()

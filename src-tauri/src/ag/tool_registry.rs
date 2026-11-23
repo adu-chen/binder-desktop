@@ -140,6 +140,7 @@ pub(super) fn resolve_capability_grant_v2(
             "plan_workspace_operation",
             "propose_decision",
             "propose_format_convert",
+            "ask_user_question",
         ]
     } else {
         Vec::new()
@@ -163,6 +164,7 @@ pub(super) fn resolve_capability_grant_v2(
             "web_fetch",
             "compute_math",
             "compute_stats",
+            "present_deliverables",
         ]);
     }
     if matches!(purpose, CapabilityGrantPurposeV2::PromptManifest) {
@@ -878,6 +880,24 @@ pub fn validate_requested_tool_for_grant(
             }
         }
     }
+    if name == "ask_user_question" {
+        if let Err(reason) = super::interaction_tools::validate_ask_user_question_args(params) {
+            return ToolDecision::Reject(reason);
+        }
+    }
+    if name == "present_deliverables" {
+        if let Err(reason) = super::interaction_tools::validate_present_deliverables_args(params) {
+            return ToolDecision::Reject(reason);
+        }
+        if let Some(items) = params.get("deliverables").and_then(|v| v.as_array()) {
+            for item in items {
+                let raw = item.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                if let Err(reason) = normalize_workspace_path(raw) {
+                    return ToolDecision::Reject(reason);
+                }
+            }
+        }
+    }
     if name == "workspace_glob"
         && !params
             .get("pattern")
@@ -1265,6 +1285,22 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 5_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+    },
+    ToolDef {
+        name: "ask_user_question",
+        permission: ToolPermission::TaskControl,
+        capability_id: "decision_control",
+        requires_fresh_host_context: false,
+        timeout_ms: 15_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Decision,
+    },
+    ToolDef {
+        name: "present_deliverables",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "workspace_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
     },
 ];
 
@@ -1838,6 +1874,70 @@ fn common_tool_definitions_json() -> serde_json::Value {
                         "include_growth_rates": { "type": "boolean", "description": "可选：是否计算逐期环比增长率（%）" },
                         "precision": { "type": "integer", "minimum": 0, "maximum": 12, "description": "可选：结果保留小数位数（0..12）" }
                     },
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "ask_user_question",
+                "description": "当写作目标、受众语气、结构方案或范围存在关键歧义时，向用户发起结构化多选澄清卡（2..6 项可选方案，支持标注 recommended 与说明）。调用后回合将进入等待确认状态，不修改任何文档。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "question": { "type": "string", "description": "向用户提出的单句核心澄清问题" },
+                        "context": { "type": "string", "description": "可选：为什么需要此项决策的背景说明" },
+                        "options": {
+                            "type": "array",
+                            "minItems": 2,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "label": { "type": "string", "description": "选项简短标题" },
+                                    "description": { "type": "string", "description": "可选：选项说明与影响" },
+                                    "recommended": { "type": "boolean", "description": "可选：是否为推荐选项" }
+                                },
+                                "required": ["label"],
+                                "additionalProperties": false
+                            },
+                            "description": "2..6 个可选方案"
+                        },
+                        "allow_freeform": { "type": "boolean", "description": "可选：是否提示用户也可自由输入其他要求（默认 true）" }
+                    },
+                    "required": ["question", "options"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "present_deliverables",
+                "description": "只读交付物真值核验清单：在阶段总结前逐项核对已声明的工作区产出文件是否真实存在、文件体积及所在状态（active_editor/disk/missing），避免在最终答复中虚构不存在的产出路径。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": { "type": "string", "description": "交付清单标题" },
+                        "summary": { "type": "string", "description": "整体交付摘要" },
+                        "deliverables": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": { "type": "string", "description": "工作区相对路径" },
+                                    "kind": { "type": "string", "description": "可选：交付物类型（如 report / outline / table / draft）" },
+                                    "description": { "type": "string", "description": "可选：该交付物内容简介" },
+                                    "status": { "type": "string", "description": "可选：声明状态（如 ready / pending_review）" }
+                                },
+                                "required": ["path"],
+                                "additionalProperties": false
+                            },
+                            "description": "1..20 项待核验交付物"
+                        }
+                    },
+                    "required": ["title", "summary", "deliverables"],
                     "additionalProperties": false
                 }
             }
@@ -2466,7 +2566,7 @@ mod tests {
 
     #[test]
     fn tools_registered_with_expected_permissions() {
-        assert_eq!(TOOLS.len(), 25);
+        assert_eq!(TOOLS.len(), 27);
         assert!(is_registered("read_doc"));
         assert!(is_registered("list_docs"));
         assert!(is_registered("search_text"));
@@ -2487,6 +2587,8 @@ mod tests {
         assert!(is_registered("propose_format_convert"));
         assert!(is_registered("compute_math"));
         assert!(is_registered("compute_stats"));
+        assert!(is_registered("ask_user_question"));
+        assert!(is_registered("present_deliverables"));
         assert!(!is_registered("report_project"));
         assert!(!is_registered("move_doc"));
         assert!(!is_registered("create_folder"));

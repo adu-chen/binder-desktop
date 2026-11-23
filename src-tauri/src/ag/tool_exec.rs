@@ -108,7 +108,10 @@ pub(super) fn tool_call_receipt(
         )
     } else if matches!(
         identity.tool_name.as_str(),
-        "propose_decision" | "plan_workspace_operation"
+        "propose_decision"
+            | "plan_workspace_operation"
+            | "propose_format_convert"
+            | "ask_user_question"
     ) && references.iter().any(|reference| {
         reference.kind == ToolCallReceiptReferenceKind::DecisionRequest && !reference.id.is_empty()
     }) {
@@ -1413,6 +1416,7 @@ fn exec_read_only_unbounded(
         }
         "compute_math" => super::compute_tools::exec_compute_math(args),
         "compute_stats" => super::compute_tools::exec_compute_stats(ctx, args),
+        "present_deliverables" => super::interaction_tools::exec_present_deliverables(ctx, args),
         "read_doc" => {
             let rel = path_arg(args, "read_doc")?;
             let snapshot = ctx.snapshot(&rel)?;

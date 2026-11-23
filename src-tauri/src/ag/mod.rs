@@ -61,6 +61,9 @@ pub mod format_convert_tools;
 /// Phase 2 · 写作域精确计算与统计工具组（compute_math / compute_stats）。
 pub mod compute_tools;
 
+/// Phase 2 · 结构化澄清与交付物真值声明工具组（ask_user_question / present_deliverables）。
+pub mod interaction_tools;
+
 /// PI-AG-08B · 工具执行（只读：list_docs/read_doc/search_text，经 WS 限 workspace）。
 pub mod tool_exec;
 
