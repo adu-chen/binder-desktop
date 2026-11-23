@@ -1259,13 +1259,15 @@ where
 
     if !status.is_success() {
         let code = status.as_u16();
+        let now_unix_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
         if let Some(retry_after_ms) = resp
             .headers()
             .get("retry-after")
             .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.trim().parse::<f64>().ok())
-            .filter(|secs| secs.is_finite() && *secs >= 0.0)
-            .map(|secs| ((secs * 1000.0).round() as u64).min(30_000))
+            .and_then(|s| parse_retry_after_header_ms(s, now_unix_ms))
         {
             let _ = on_observation(
                 "provider_retry_after_observed",
@@ -1815,6 +1817,73 @@ pub async fn fetch_models() -> Result<Vec<PresetModel>, IpcError> {
         .iter()
         .filter_map(|m| serde_json::from_value::<PresetModel>(m.clone()).ok())
         .collect())
+}
+
+/// 解析 HTTP `Retry-After` 头（同时支持数字秒数与 RFC 7231 IMF-fixdate，如 `Wed, 21 Oct 2015 07:28:00 GMT`），
+/// 结果封顶于 30_000ms，与 `providers.mjs` 与 `ag::core::resilience` 保持一致。
+fn parse_retry_after_header_ms(raw: &str, now_unix_ms: u64) -> Option<u64> {
+    const MAX_RETRY_AFTER_MS: u64 = 30_000;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(secs) = trimmed.parse::<f64>() {
+        if secs.is_finite() && secs >= 0.0 {
+            return Some(((secs * 1000.0).round() as u64).min(MAX_RETRY_AFTER_MS));
+        }
+        return None;
+    }
+    let target_unix_secs = parse_imf_fixdate_unix_secs(trimmed)?;
+    let target_unix_ms = target_unix_secs.checked_mul(1000)?;
+    Some(target_unix_ms.saturating_sub(now_unix_ms).min(MAX_RETRY_AFTER_MS))
+}
+
+/// 零依赖解析 RFC 7231 IMF-fixdate：`Day, DD Mon YYYY HH:MM:SS GMT`。
+fn parse_imf_fixdate_unix_secs(s: &str) -> Option<u64> {
+    let (_, rest) = s.split_once(',')?;
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    if parts.len() != 5 || !parts[4].eq_ignore_ascii_case("GMT") {
+        return None;
+    }
+    let day: u32 = parts[0].parse().ok()?;
+    let month: u32 = match parts[1] {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+    let year: i64 = parts[2].parse().ok()?;
+    let hms: Vec<&str> = parts[3].split(':').collect();
+    if hms.len() != 3 {
+        return None;
+    }
+    let hour: u64 = hms[0].parse().ok()?;
+    let min: u64 = hms[1].parse().ok()?;
+    let sec: u64 = hms[2].parse().ok()?;
+    if !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 {
+        return None;
+    }
+    // Howard Hinnant days_from_civil (UTC days since 1970-01-01)
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = (y - era * 400) as u64;
+    let m = month as u64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + (day as u64) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + (doe as i64) - 719_468;
+    if days < 0 {
+        return None;
+    }
+    Some((days as u64) * 86_400 + hour * 3_600 + min * 60 + sec)
 }
 
 #[cfg(test)]
@@ -2969,5 +3038,31 @@ mod tests {
         assert!(model_io_audit_lines(&oversized_identity)
             .iter()
             .all(|line| line.len() + 1 <= 8192));
+    }
+
+    #[test]
+    fn parse_retry_after_header_supports_seconds_and_http_date() {
+        // Numeric seconds + 30s cap
+        assert_eq!(parse_retry_after_header_ms("2.5", 0), Some(2_500));
+        assert_eq!(parse_retry_after_header_ms("120", 0), Some(30_000));
+        assert_eq!(parse_retry_after_header_ms("0", 0), Some(0));
+        assert_eq!(parse_retry_after_header_ms("-5", 0), None);
+        // RFC 7231 IMF-fixdate: Wed, 21 Oct 2015 07:28:00 GMT == 1445412480s
+        let target_ms = 1_445_412_480_000u64;
+        assert_eq!(
+            parse_retry_after_header_ms("Wed, 21 Oct 2015 07:28:00 GMT", target_ms - 4_500),
+            Some(4_500)
+        );
+        // Distant future capped at 30_000ms
+        assert_eq!(
+            parse_retry_after_header_ms("Wed, 21 Oct 2015 07:28:00 GMT", target_ms - 90_000),
+            Some(30_000)
+        );
+        // Past date clamps to 0
+        assert_eq!(
+            parse_retry_after_header_ms("Wed, 21 Oct 2015 07:28:00 GMT", target_ms + 5_000),
+            Some(0)
+        );
+        assert_eq!(parse_retry_after_header_ms("not-a-date", target_ms), None);
     }
 }

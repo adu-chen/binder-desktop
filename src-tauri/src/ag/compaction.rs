@@ -3,6 +3,11 @@
 //! 本模块为纯 Layer B 内核组件：零 `tauri::`、零宿主文档依赖、零 DB 依赖。
 //! 原则：Log vs. Model View 分离——UI 对话记录保持 100% 原始完整，仅模型上下文窗口从摘要检查点起算。
 
+use crate::ag::token_meter::TokenMeter;
+
+/// 触发 L1 旧工具输出裁剪的输入窗口水位百分比。
+pub const PRUNE_TRIGGER_PCT: usize = 70;
+
 /// 触发自动 LLM Compaction 的输入窗口水位百分比（在 L1 旧工具裁剪之后检查）。
 pub const COMPACTION_TRIGGER_PCT: usize = 82;
 
@@ -175,6 +180,82 @@ pub fn apply_compaction_summary(
     *continuation = preserved_tail;
 }
 
+/// L1 旧工具输出裁剪（单一真相源，生产循环 `turn_tool_loop` 与纯内核 `CoreTurnEngine` 共用）：
+/// - 仅在 `TokenMeter` 估算超过 `input_limit_tokens * 70%` 时触发；
+/// - 保护尾部最近 4 条消息，绝不裁当前轮刚读取的页面；
+/// - JSON 感知：对 Binder 工具包络 `{ toolResult: { content }, executionReceipt }` 仅裁内层正文，
+///   保留外层 JSON 结构与回执字段完整；纯文本则直接头尾裁剪（4096 + 1024）。
+/// - 返回 `(裁剪后估算 token 数, 被裁剪的 tool 消息条数)`。
+pub fn prune_old_tool_results_json_aware(
+    messages: &mut [serde_json::Value],
+    tools: &serde_json::Value,
+    meter: &TokenMeter,
+    input_limit_tokens: usize,
+) -> (usize, usize) {
+    let estimate = |msgs: &[serde_json::Value]| -> usize {
+        if meter.last_prompt_tokens().is_some() {
+            meter.estimate_tokens(msgs, tools)
+        } else {
+            crate::ag::token_meter::serialized_chars_len(msgs, tools).div_ceil(4)
+        }
+    };
+    let est = estimate(messages);
+    if est <= input_limit_tokens.saturating_mul(PRUNE_TRIGGER_PCT) / 100 {
+        return (est, 0);
+    }
+    const PRUNE_THRESHOLD: usize = 8_192;
+    const PRUNE_HEAD: usize = 4_096;
+    const PRUNE_TAIL: usize = 1_024;
+    const PROTECTED_TAIL: usize = 4;
+    let prune_end = messages.len().saturating_sub(PROTECTED_TAIL);
+    let mut pruned_count = 0usize;
+    let truncate_str = |raw: &str| -> String {
+        let len = raw.chars().count();
+        let head: String = raw.chars().take(PRUNE_HEAD).collect();
+        let tail: String = raw.chars().skip(len.saturating_sub(PRUNE_TAIL)).collect();
+        let omitted = len.saturating_sub(PRUNE_HEAD + PRUNE_TAIL);
+        format!("{head}\n\n[... 较早工具输出中间已裁剪 {omitted} 字符以释放上下文窗口 ...]\n\n{tail}")
+    };
+    for msg in &mut messages[..prune_end] {
+        if msg["role"].as_str() != Some("tool") {
+            continue;
+        }
+        if let Some(text) = msg["content"].as_str() {
+            if text.chars().count() > PRUNE_THRESHOLD {
+                if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(text) {
+                    if let Some(content) = parsed
+                        .pointer("/toolResult/content")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                    {
+                        if content.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
+                            parsed["toolResult"]["content"] =
+                                serde_json::json!(truncate_str(&content));
+                            msg["content"] = serde_json::json!(parsed.to_string());
+                            pruned_count += 1;
+                            continue;
+                        }
+                    } else if let Some(result_str) = parsed
+                        .get("toolResult")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                    {
+                        if result_str.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
+                            parsed["toolResult"] = serde_json::json!(truncate_str(&result_str));
+                            msg["content"] = serde_json::json!(parsed.to_string());
+                            pruned_count += 1;
+                            continue;
+                        }
+                    }
+                }
+                msg["content"] = serde_json::json!(truncate_str(text));
+                pruned_count += 1;
+            }
+        }
+    }
+    (estimate(messages), pruned_count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,5 +299,44 @@ mod tests {
             .unwrap()
             .contains("[CONVERSATION COMPACTION CHECKPOINT"));
         assert!(!cont.is_empty());
+    }
+
+    #[test]
+    fn prune_old_tool_results_json_aware_preserves_envelope_and_tail() {
+        let tools = serde_json::json!([]);
+        let meter = TokenMeter::default();
+        let envelope = serde_json::json!({
+            "toolResult": { "content": "X".repeat(12_000) },
+            "executionReceipt": { "toolCallId": "tc-old", "executionStatus": "succeeded" }
+        })
+        .to_string();
+        let recent_envelope = serde_json::json!({
+            "toolResult": { "content": "Y".repeat(12_000) },
+            "executionReceipt": { "toolCallId": "tc-new", "executionStatus": "succeeded" }
+        })
+        .to_string();
+        let mut messages = vec![
+            serde_json::json!({"role": "system", "content": "SYS"}),
+            serde_json::json!({"role": "tool", "tool_call_id": "tc-old", "content": envelope}),
+            serde_json::json!({"role": "assistant", "content": "ok1"}),
+            serde_json::json!({"role": "user", "content": "next"}),
+            serde_json::json!({"role": "assistant", "content": "ok2"}),
+            serde_json::json!({"role": "tool", "tool_call_id": "tc-new", "content": recent_envelope}),
+        ];
+        let (_after_est, pruned) =
+            prune_old_tool_results_json_aware(&mut messages, &tools, &meter, 8_000);
+        assert_eq!(pruned, 1, "only old tool message outside tail 4 should be pruned");
+        let parsed_old: serde_json::Value =
+            serde_json::from_str(messages[1]["content"].as_str().unwrap())
+                .expect("pruned tool content must remain valid JSON");
+        assert_eq!(parsed_old["executionReceipt"]["toolCallId"], "tc-old");
+        assert!(parsed_old["toolResult"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("较早工具输出中间已裁剪"));
+        // Tail message untouched
+        let parsed_new: serde_json::Value =
+            serde_json::from_str(messages[5]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(parsed_new["toolResult"]["content"].as_str().unwrap().len(), 12_000);
     }
 }

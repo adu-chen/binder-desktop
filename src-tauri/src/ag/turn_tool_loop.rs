@@ -2089,7 +2089,7 @@ async fn run_provider_round(
                     let phase = details["phase"].as_str().unwrap_or("upstream");
                     let (action, label) = match phase {
                         "reasoning" => ("generating", "正在深度思考…"),
-                        "tool_arguments" => ("tool", "正在组织工具参数…"),
+                        "tool_arguments" => ("generating", "正在组织工具参数…"),
                         _ => ("generating", "正在等待模型响应…"),
                     };
                     let _ = emitter.emit(
@@ -2582,6 +2582,12 @@ struct ToolCallExecOutcome {
     repeated_read_failure: bool,
 }
 
+enum CompactionOutcome {
+    Applied,
+    Skipped,
+    Cancelled,
+}
+
 enum ProviderRoundOutcome {
     Ready {
         round: crate::ent::gateway::RoundOutcome,
@@ -2641,83 +2647,20 @@ fn runtime_context_fingerprint(
     (hash, payload)
 }
 
-fn estimate_serialized_tokens(messages: &[serde_json::Value], tools: &serde_json::Value) -> usize {
-    let msg_chars: usize = messages
-        .iter()
-        .map(|m| serde_json::to_string(m).map(|s| s.chars().count()).unwrap_or(0))
-        .sum();
-    let tool_chars = serde_json::to_string(tools)
-        .map(|s| s.chars().count())
-        .unwrap_or(0);
-    (msg_chars + tool_chars).div_ceil(4)
-}
-
-/// V2 层 B 修复 (B-4): 借鉴 DSH compaction-tool-result-pruner，仅在超过 70% 预算时
-/// 对较早轮次（非最近 4 条消息）的超大 tool 结果做确定性头尾裁剪（4096 + 1024）。
+/// V2 层 B 修复 (B-4) / R-2 统一收敛：直接委托纯内核单一真相源
+/// `ag::compaction::prune_old_tool_results_json_aware`（>70% 预算时对非尾部 4 条的超大 tool 结果做 JSON 感知头尾裁剪）。
+#[cfg(test)]
 fn prune_old_tool_results_if_needed(
     messages: &mut [serde_json::Value],
     tools: &serde_json::Value,
     input_limit_tokens: usize,
 ) -> (usize, usize) {
-    let est = estimate_serialized_tokens(messages, tools);
-    if est <= input_limit_tokens.saturating_mul(70) / 100 {
-        return (est, 0);
-    }
-    const PRUNE_THRESHOLD: usize = 8_192;
-    const PRUNE_HEAD: usize = 4_096;
-    const PRUNE_TAIL: usize = 1_024;
-    let protected_tail = 4usize;
-    let prune_end = messages.len().saturating_sub(protected_tail);
-    let mut pruned_count = 0usize;
-    for msg in &mut messages[..prune_end] {
-        if msg["role"].as_str() != Some("tool") {
-            continue;
-        }
-        if let Some(text) = msg["content"].as_str() {
-            let total = text.chars().count();
-            if total > PRUNE_THRESHOLD {
-                let truncate_str = |raw: &str, head_n: usize, tail_n: usize| -> String {
-                    let len = raw.chars().count();
-                    let head: String = raw.chars().take(head_n).collect();
-                    let tail: String = raw.chars().skip(len.saturating_sub(tail_n)).collect();
-                    let omitted = len.saturating_sub(head_n + tail_n);
-                    format!(
-                        "{head}\n\n[... 较早工具输出中间已裁剪 {omitted} 字符以释放上下文窗口 ...]\n\n{tail}"
-                    )
-                };
-                if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(text) {
-                    if let Some(content) = parsed
-                        .pointer("/toolResult/content")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string)
-                    {
-                        if content.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
-                            parsed["toolResult"]["content"] =
-                                serde_json::json!(truncate_str(&content, PRUNE_HEAD, PRUNE_TAIL));
-                            msg["content"] = serde_json::json!(parsed.to_string());
-                            pruned_count += 1;
-                            continue;
-                        }
-                    } else if let Some(result_str) = parsed
-                        .get("toolResult")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string)
-                    {
-                        if result_str.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
-                            parsed["toolResult"] =
-                                serde_json::json!(truncate_str(&result_str, PRUNE_HEAD, PRUNE_TAIL));
-                            msg["content"] = serde_json::json!(parsed.to_string());
-                            pruned_count += 1;
-                            continue;
-                        }
-                    }
-                }
-                msg["content"] = serde_json::json!(truncate_str(text, PRUNE_HEAD, PRUNE_TAIL));
-                pruned_count += 1;
-            }
-        }
-    }
-    (estimate_serialized_tokens(messages, tools), pruned_count)
+    ag::compaction::prune_old_tool_results_json_aware(
+        messages,
+        tools,
+        &ag::token_meter::TokenMeter::default(),
+        input_limit_tokens,
+    )
 }
 
 /// 仅在旧工具裁剪后仍超过模型输入上限的极端场景下，按头尾各半紧急收缩 session_history，
@@ -3131,8 +3074,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         // 再对较早的超大 tool 结果做 B-4 裁剪，避免为了保旧历史而裁掉本轮刚读的页面。
         let _history_shrunk =
             shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, input_limit * 70 / 100);
-        let (_est_tokens, pruned_tools) =
-            prune_old_tool_results_if_needed(&mut next_messages, &self.st.tools, input_limit);
+        let (_est_tokens, pruned_tools) = ag::compaction::prune_old_tool_results_json_aware(
+            &mut next_messages,
+            &self.st.tools,
+            &self.token_meter,
+            input_limit,
+        );
         let _history_shrunk_hard =
             shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, input_limit);
         // Phase 1: 若真实锚定水位仍超 82%（且非纯历史超限已收缩场景），触发写作特化 6 段式 LLM 摘要压缩。
@@ -3142,9 +3089,16 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             && self.compaction_count < 3
             && self.st.continuation_messages.len() >= 4
         {
-            if self.run_llm_compaction("budget_threshold", model_call_ordinal).await? {
-                next_messages = self.frozen_base_messages.clone();
-                next_messages.extend(self.st.continuation_messages.iter().cloned());
+            match self.run_llm_compaction("budget_threshold", model_call_ordinal).await? {
+                CompactionOutcome::Applied => {
+                    next_messages = self.frozen_base_messages.clone();
+                    next_messages.extend(self.st.continuation_messages.iter().cloned());
+                }
+                CompactionOutcome::Cancelled => {
+                    self.finish_cancelled();
+                    return Ok(LoopFlow::Ended);
+                }
+                CompactionOutcome::Skipped => {}
             }
         }
         let budget_measurement =
@@ -4132,37 +4086,74 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         .await
     }
 
-    /// Phase 1: 无工具内部 LLM 摘要压缩（Log vs. Model View 分离，仅改写模型上下文窗口，不改 UI 历史）。
+    /// Phase 1 / R-1 修复: 无工具内部 LLM 摘要压缩（Log vs. Model View 分离，仅改写模型上下文窗口，不改 UI 历史）。
+    /// 接入与主循环一致的 `install_agent_turn_abort_handle` + `Abortable`，确保压缩窗口内点击停止可立即中断。
     async fn run_llm_compaction(
         &mut self,
         trigger: &str,
         model_call_ordinal: usize,
-    ) -> Result<bool, IpcError> {
+    ) -> Result<CompactionOutcome, IpcError> {
+        if self.ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(CompactionOutcome::Cancelled);
+        }
         let input_limit = self.ctx.model_capacity.input_tokens();
         let Some(plan) = ag::compaction::build_compaction_plan(
             &self.frozen_base_messages,
             &self.st.continuation_messages,
             input_limit,
         ) else {
-            return Ok(false);
+            return Ok(CompactionOutcome::Skipped);
         };
+        let (abort_handle, abort_registration) = futures_util::future::AbortHandle::new_pair();
+        if install_agent_turn_abort_handle(
+            self.ctx.state,
+            &self.ctx.session_id,
+            &self.ctx.turn_id,
+            abort_handle,
+        )
+        .is_err()
+        {
+            if self.ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                return Ok(CompactionOutcome::Cancelled);
+            }
+            return Ok(CompactionOutcome::Skipped);
+        }
         let msgs_json = serde_json::Value::Array(plan.compaction_messages);
         let empty_tools = serde_json::json!([]);
         let mut summary = String::new();
-        let outcome = ent::gateway::stream_round(
-            &self.ctx.turn_id,
-            model_call_ordinal,
-            &self.ctx.provider,
-            &self.ctx.model,
-            &msgs_json,
-            &empty_tools,
-            |text| {
-                summary.push_str(&text);
-                Ok(())
-            },
-            |_, _| Ok(()),
+        let outcome = match futures_util::future::Abortable::new(
+            ent::gateway::stream_round(
+                &self.ctx.turn_id,
+                model_call_ordinal,
+                &self.ctx.provider,
+                &self.ctx.model,
+                &msgs_json,
+                &empty_tools,
+                |text| {
+                    summary.push_str(&text);
+                    Ok(())
+                },
+                |_, _| Ok(()),
+            ),
+            abort_registration,
         )
-        .await;
+        .await
+        {
+            Err(_) => {
+                let _ = self.emitter.record_internal(
+                    "context_compaction_cancelled",
+                    serde_json::json!({
+                        "trigger": trigger,
+                        "roundIndex": model_call_ordinal,
+                    }),
+                );
+                return Ok(CompactionOutcome::Cancelled);
+            }
+            Ok(res) => res,
+        };
+        if self.ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(CompactionOutcome::Cancelled);
+        }
         if let Ok(ent::gateway::RoundOutcome::Done { .. }) = outcome {
             if !summary.trim().is_empty() {
                 ag::compaction::apply_compaction_summary(
@@ -4186,10 +4177,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         "compactionCount": self.compaction_count,
                     }),
                 );
-                return Ok(true);
+                return Ok(CompactionOutcome::Applied);
             }
         }
-        Ok(false)
+        Ok(CompactionOutcome::Skipped)
     }
 
     async fn run_provider_round_with_gate(
@@ -4308,17 +4299,23 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     && !self.overflow_compaction_used
                 {
                     self.overflow_compaction_used = true;
-                    if self.run_llm_compaction("overflow_rescue", model_call_ordinal).await? {
-                        active_messages = self.st.messages.clone();
-                        self.emitter.record_internal(
-                            "context_overflow_rescued",
-                            serde_json::json!({
-                                "roundIndex": model_call_ordinal,
-                                "attempt": attempt,
-                                "code": error.code,
-                            }),
-                        )?;
-                        continue;
+                    match self.run_llm_compaction("overflow_rescue", model_call_ordinal).await? {
+                        CompactionOutcome::Applied => {
+                            active_messages = self.st.messages.clone();
+                            self.emitter.record_internal(
+                                "context_overflow_rescued",
+                                serde_json::json!({
+                                    "roundIndex": model_call_ordinal,
+                                    "attempt": attempt,
+                                    "code": error.code,
+                                }),
+                            )?;
+                            continue;
+                        }
+                        CompactionOutcome::Cancelled => {
+                            break ProviderRoundResult::Cancelled;
+                        }
+                        CompactionOutcome::Skipped => {}
                     }
                 }
                 if stream_timeout_is_retryable(error, *visible_output_chars, attempt) {

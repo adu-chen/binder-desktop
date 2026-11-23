@@ -20,7 +20,8 @@ use super::resilience::{
 use super::scheduler::execute_tool_batch;
 use super::steer::SteerInbox;
 use crate::ag::compaction::{
-    apply_compaction_summary, build_compaction_plan, COMPACTION_TRIGGER_PCT,
+    apply_compaction_summary, build_compaction_plan, prune_old_tool_results_json_aware,
+    COMPACTION_TRIGGER_PCT,
 };
 use crate::ag::token_meter::{serialized_chars_len, TokenMeter};
 use std::sync::{
@@ -52,58 +53,6 @@ pub enum CoreTurnTerminal {
     Completed { stop_reason: String, rounds: usize },
     Cancelled,
     Failed(CoreError),
-}
-
-/// 纯内核 L1 工具结果裁剪（JSON 感知，保护最后 4 条消息）。
-pub fn prune_old_tool_results_json_aware(
-    messages: &mut [serde_json::Value],
-    tools: &serde_json::Value,
-    meter: &TokenMeter,
-    input_limit_tokens: usize,
-) -> usize {
-    let est = meter.estimate_tokens(messages, tools);
-    if est <= input_limit_tokens.saturating_mul(70) / 100 {
-        return 0;
-    }
-    const PRUNE_THRESHOLD: usize = 8_192;
-    const PRUNE_HEAD: usize = 4_096;
-    const PRUNE_TAIL: usize = 1_024;
-    let prune_end = messages.len().saturating_sub(4);
-    let mut pruned_count = 0usize;
-    let truncate_str = |raw: &str| -> String {
-        let len = raw.chars().count();
-        let head: String = raw.chars().take(PRUNE_HEAD).collect();
-        let tail: String = raw.chars().skip(len.saturating_sub(PRUNE_TAIL)).collect();
-        let omitted = len.saturating_sub(PRUNE_HEAD + PRUNE_TAIL);
-        format!("{head}\n\n[... 较早工具输出中间已裁剪 {omitted} 字符以释放上下文窗口 ...]\n\n{tail}")
-    };
-    for msg in &mut messages[..prune_end] {
-        if msg["role"].as_str() != Some("tool") {
-            continue;
-        }
-        if let Some(text) = msg["content"].as_str() {
-            if text.chars().count() > PRUNE_THRESHOLD {
-                if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(text) {
-                    if let Some(content) = parsed
-                        .pointer("/toolResult/content")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string)
-                    {
-                        if content.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
-                            parsed["toolResult"]["content"] =
-                                serde_json::json!(truncate_str(&content));
-                            msg["content"] = serde_json::json!(parsed.to_string());
-                            pruned_count += 1;
-                            continue;
-                        }
-                    }
-                }
-                msg["content"] = serde_json::json!(truncate_str(text));
-                pruned_count += 1;
-            }
-        }
-    }
-    pruned_count
 }
 
 pub struct CoreTurnEngine<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort> {
@@ -452,7 +401,7 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
 
                     // 5. L1 旧工具输出裁剪（>70%）+ L2 LLM 摘要压缩（>82%）
                     let mut assembled = self.assemble_messages();
-                    let pruned = prune_old_tool_results_json_aware(
+                    let (est, pruned) = prune_old_tool_results_json_aware(
                         &mut assembled,
                         &tools,
                         &self.token_meter,
@@ -466,7 +415,6 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                             serde_json::json!({ "roundIndex": round_index, "prunedCount": pruned }),
                         );
                     }
-                    let est = self.token_meter.estimate_tokens(&assembled, &tools);
                     if est
                         > self
                             .config

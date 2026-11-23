@@ -2759,6 +2759,20 @@ mod tests {
                             },
                         ),
                         "/invoke/stream" => match responses.pop_front() {
+                            Some(body) if body == "__STALL_15S__" => {
+                                let _ = write!(
+                                    socket,
+                                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                                );
+                                let _ = socket.flush();
+                                for _ in 0..750 {
+                                    if stopped.load(Ordering::Acquire) {
+                                        break;
+                                    }
+                                    std::thread::sleep(std::time::Duration::from_millis(20));
+                                }
+                                continue;
+                            }
                             Some(body) => ("200 OK", "text/event-stream", body),
                             None => (
                                 "500 Internal Server Error",
@@ -5502,6 +5516,159 @@ mod tests {
                 .to_string()
                 .contains("[CONVERSATION COMPACTION CHECKPOINT"),
             "救场后的重试请求必须携带压缩检查点备忘录"
+        );
+    }
+
+    #[test]
+    fn r1_cancel_during_llm_compaction_aborts_immediately_and_settles_cancelled() {
+        use std::sync::{Arc, Mutex};
+        use tauri::Manager;
+
+        let r1 = fixed_tool("list_docs", serde_json::json!({}));
+        let r2 = fixed_tool("workspace_glob", serde_json::json!({"pattern": "*.txt"}));
+        let overflow_err = format!(
+            "event: error\ndata: {}\n\n",
+            serde_json::json!({
+                "code": "HTTP_400",
+                "message": "This model's maximum context length is 32768 tokens (context_length_exceeded)",
+                "retriable": false
+            })
+        );
+        let root = std::env::temp_dir().join(format!("binder-r1-cancel-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let _workspace_cleanup = FixedWorkspace(root.clone());
+        std::fs::write(root.join("unique-result.txt"), "hello").unwrap();
+
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        let ws = workspace::lifecycle::open_workspace(&mut conn, root.to_str().unwrap()).unwrap();
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        app.manage(AppState {
+            db: Arc::new(Mutex::new(conn)),
+            registry: crate::build_registry(),
+            assist_terminals: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            active_agent_turns: Arc::new(Mutex::new(std::collections::HashMap::new())),
+        });
+
+        let gateway = FixedGateway::start_fault(
+            true,
+            vec![r1, r2, overflow_err, "__STALL_15S__".to_string()],
+            None,
+            None,
+        );
+        let facts = AgentContextFactsV1 {
+            version: AGENT_CONTEXT_FACTS_VERSION_V1.into(),
+            workspace_id: ws.workspace_id.clone(),
+            turn_id: "r1-cancel-turn".into(),
+            active_doc: None,
+            open_docs: vec![],
+            selections: vec![],
+            proposal_facts: vec![],
+        };
+        let payload = serde_json::to_value(facts).unwrap();
+        let channel = tauri::ipc::Channel::new(|_| Ok(()));
+
+        let started_at = std::time::Instant::now();
+        let execution = ent::gateway::with_test_gateway(gateway.url.clone(), async {
+            let turn = ag_start_turn(
+                "r1-cancel-turn".into(),
+                "r1-cancel-session".into(),
+                Some(ag::turn::AGENT_EDIT_1_0_PROFILE.into()),
+                "检查工作区文档".into(),
+                Some("fixture".into()),
+                Some("fixture-model".into()),
+                None,
+                None,
+                None,
+                vec![],
+                Some(payload),
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+                None,
+                None,
+                None,
+                None,
+                None,
+                channel,
+                AgentContextChannel(None),
+                app.state(),
+                app.handle().clone(),
+            );
+            let cancel_when_compacting = async {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                loop {
+                    let has_compaction_req = gateway
+                        .requests
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|(p, _)| p == "/invoke/stream")
+                        .nth(3)
+                        .is_some();
+                    if has_compaction_req {
+                        break;
+                    }
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "timed out waiting for internal compaction request #4"
+                    );
+                    tauri::async_runtime::spawn_blocking(|| {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    })
+                    .await
+                    .unwrap();
+                }
+                // Give stream_round a moment to enter SSE wait inside Abortable, then cancel.
+                tauri::async_runtime::spawn_blocking(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                })
+                .await
+                .unwrap();
+                super::super::turn_control::cancel_active_agent_turn(
+                    &app.state::<AppState>(),
+                    "r1-cancel-session",
+                    "r1-cancel-turn",
+                )
+                .unwrap();
+            };
+            futures_util::future::join(turn, cancel_when_compacting).await.0
+        });
+        let res = tauri::async_runtime::block_on(execution);
+        let elapsed = started_at.elapsed();
+        assert!(res.is_ok(), "cancelled turn should return Ok, got: {res:?}");
+        assert!(
+            elapsed < std::time::Duration::from_secs(3),
+            "R-1: cancelling during 15s stalled compaction must abort immediately, took {elapsed:?}"
+        );
+
+        let state = app.state::<AppState>();
+        assert!(
+            state.active_agent_turns.lock().unwrap().is_empty(),
+            "R-1: active_agent_turns must be released after cancel"
+        );
+        let conn = state.db.lock().unwrap();
+        let status: String = conn
+            .query_row(
+                "SELECT status FROM agent_turns WHERE turn_id = 'r1-cancel-turn'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "cancelled");
+        let cancelled_compaction_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM agent_turn_events WHERE turn_id = 'r1-cancel-turn' AND kind = 'context_compaction_cancelled'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            cancelled_compaction_count, 1,
+            "R-1: must record context_compaction_cancelled event"
         );
     }
 }

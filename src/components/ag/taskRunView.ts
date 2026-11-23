@@ -39,7 +39,7 @@ export function currentActionLabel(action: TurnCurrentAction): string {
     case "tool":
       return `正在执行工具 ${action.label}`;
     case "generating":
-      return "正在生成回复…";
+      return action.label || "正在生成回复…";
     case "proposing":
       return `正在生成修改建议 ${action.label}`;
     case "deciding":
