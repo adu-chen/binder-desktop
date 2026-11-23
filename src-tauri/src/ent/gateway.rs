@@ -1819,6 +1819,101 @@ pub async fn fetch_models() -> Result<Vec<PresetModel>, IpcError> {
         .collect())
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099
+ * type:     EFFECT
+ * chain:    AG-TOOL
+ * rules:    BR-AG-DATA-015
+ * term_ref: TERM-CLOUD-002, TERM-CLOUD-003
+ * boundary: in=AuthorizedWebResearchEndpointAndPayloadAndSessionToken | out=GatewayWebResearchJsonOrUnifiedError | effect=network | does_not=sendLocalWorkspaceContentOrBypassGate | consumer=BR-AG-DATA-015,BR-AG-VERIFY-001
+ */
+/// 经 AI 网关代理受控网络研究请求（`/v1/web/search` 或 `/v1/web/fetch`）：
+/// 复走会话令牌与订阅门禁，仅发送查询词或公开 URL，客户端不持搜索密钥（X-FORBID-001）。
+pub async fn invoke_web_research(
+    endpoint: &str,
+    mut payload: serde_json::Value,
+    timeout: std::time::Duration,
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<serde_json::Value, IpcError> {
+    use std::sync::atomic::Ordering;
+    if cancelled.load(Ordering::Acquire) {
+        return Err(IpcError::new(
+            "AG_TURN_CANCELLED",
+            "当前回合已取消",
+            false,
+            false,
+        ));
+    }
+    let token = ensure_session_token().await?;
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("token".to_string(), serde_json::Value::String(token));
+    }
+    let url = format!("{}{}", gw_base_url(), endpoint);
+    let client = invocation_client()?;
+    let resp = client
+        .post(&url)
+        .json(&payload)
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|e| {
+            let code = if e.is_timeout() {
+                "AG_WEB_TIMEOUT"
+            } else {
+                "AG_GW_UNREACHABLE"
+            };
+            IpcError::new(
+                code,
+                &format!("网络研究网关请求失败（{endpoint}）：{e}"),
+                true,
+                false,
+            )
+        })?;
+    if cancelled.load(Ordering::Acquire) {
+        return Err(IpcError::new(
+            "AG_TURN_CANCELLED",
+            "当前回合已取消",
+            false,
+            false,
+        ));
+    }
+    let status = resp.status();
+    let body: serde_json::Value = resp.json().await.map_err(|e| {
+        IpcError::new(
+            "AG_WEB_BAD_RESPONSE",
+            &format!("网络研究网关响应解析失败：{e}"),
+            true,
+            false,
+        )
+    })?;
+    if !status.is_success() {
+        let code = body
+            .get("code")
+            .and_then(|v| v.as_str())
+            .unwrap_or(if status.as_u16() == 401 || status.as_u16() == 429 {
+                "ENT_GATE_DENIED"
+            } else {
+                "AG_WEB_GATEWAY_ERROR"
+            });
+        let msg = body
+            .get("error")
+            .or_else(|| body.get("reason"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("网络研究请求被网关拒绝");
+        let retriable = body
+            .get("retriable")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(status.is_server_error());
+        let reauth = body
+            .get("reauth_required")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(status.as_u16() == 401);
+        return Err(IpcError::new(code, msg, retriable, reauth));
+    }
+    Ok(body)
+}
+
 /// 解析 HTTP `Retry-After` 头（同时支持数字秒数与 RFC 7231 IMF-fixdate，如 `Wed, 21 Oct 2015 07:28:00 GMT`），
 /// 结果封顶于 30_000ms，与 `providers.mjs` 与 `ag::core::resilience` 保持一致。
 fn parse_retry_after_header_ms(raw: &str, now_unix_ms: u64) -> Option<u64> {

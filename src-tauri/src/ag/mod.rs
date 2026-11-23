@@ -34,8 +34,14 @@ pub mod prompts;
 /// PI-SYS-06 · BDocxCapabilityManifest 加载、投影与 Diff 前校验。
 pub mod bdocx_capabilities;
 
-/// PI-AG-08A · 工具注册表（4 工具 + 权限分级，喂 SM-AG-02 validate_tool）。
+/// PI-AG-08A · 工具注册表（工具元数据 + 权限分级，喂 SM-AG-02 validate_tool）。
 pub mod tool_registry;
+
+/// Phase 1 Wave 1B · 自描述工具 Trait、UI 视图投影分类与单调守卫中间件管线。
+pub mod tool_platform;
+
+/// Phase 2 · 受控网络研究工具（web_search / web_fetch，BR-AG-DATA-015）。
+pub mod web_research;
 
 /// PI-AG-08B · 工具执行（只读：list_docs/read_doc/search_text，经 WS 限 workspace）。
 pub mod tool_exec;

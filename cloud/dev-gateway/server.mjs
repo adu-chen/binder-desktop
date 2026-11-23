@@ -14,6 +14,7 @@ import { login } from './auth.mjs';
 import { checkGate } from './gate.mjs';
 import { setByokKey, getByokKey, listByokProviders, deleteByokKey } from './byok.mjs';
 import { recordUsage } from './usage.mjs';
+import { fetchPublicWebPage, searchPublicWeb, WebResearchError } from './web_research.mjs';
 
 const PORT = Number(process.env.GW_PORT) || 8787;
 // Frozen at process start: editing files without restarting cannot claim a new build.
@@ -313,6 +314,54 @@ const server = createServer(async (req, res) => {
     // 终态摘要放在响应收尾之后，作为该请求在日志里的最后一条记录。
     trace.finish(outcome);
     return;
+  }
+
+  // 受控网络研究代理（REQ-AG-010 / BR-AG-DATA-015）：复走订阅门禁，仅转发查询或公开 URL。
+  if (req.method === 'POST' && (req.url === '/v1/web/search' || req.url === '/v1/web/fetch')) {
+    let body;
+    try {
+      body = await readJson(req);
+    } catch {
+      return json(res, 400, { code: 'AG_WEB_INVALID_JSON', error: 'invalid json' });
+    }
+    const verdict = checkGate(body.token);
+    if (verdict.verdict !== 'passed') {
+      const code = verdict.reauth_required ? 401 : 429;
+      return json(res, code, {
+        error: 'gate_denied',
+        reason: verdict.reason,
+        reauth_required: !!verdict.reauth_required,
+      });
+    }
+    const abortController = new AbortController();
+    req.on('aborted', () => abortController.abort());
+    try {
+      const payload =
+        req.url === '/v1/web/search'
+          ? await searchPublicWeb(body.query, {
+              maxResults: body.max_results,
+              recencyDays: body.recency_days,
+              signal: abortController.signal,
+            })
+          : await fetchPublicWebPage(body.url, {
+              maxChars: body.max_chars,
+              signal: abortController.signal,
+            });
+      return json(res, 200, payload);
+    } catch (err) {
+      if (err instanceof WebResearchError) {
+        return json(res, err.statusCode, {
+          code: err.code,
+          error: err.message,
+          retriable: err.retriable,
+        });
+      }
+      return json(res, 502, {
+        code: 'AG_WEB_GATEWAY_ERROR',
+        error: err?.message || 'web research gateway error',
+        retriable: true,
+      });
+    }
   }
 
   json(res, 404, { error: 'not found' });

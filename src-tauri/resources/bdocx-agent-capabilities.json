@@ -393,11 +393,6 @@
       "reason": "The agent may insert a new heading with block_ops, but it cannot convert an existing block type or structural role."
     },
     {
-      "capabilityId": "bdocx.manual.delete_table",
-      "label": "删除整张表格",
-      "reason": "Destructive table deletion is not registered for the agent."
-    },
-    {
       "capabilityId": "bdocx.manual.advanced_table_layout",
       "label": "表格任意位置、浮动、数值列宽、均分列与行高",
       "reason": "Outside the supported BDocx editor subset."

@@ -1532,9 +1532,7 @@ fn resolve_execution_grant_and_decision(
             }),
         )
         .map_err(ToolGrantFailure::Propagate)?;
-    let tool_was_visible = tool_is_visible_in_manifest(facts.tools, &facts.call.name)
-        || (facts.call.name == "write_content"
-            && tool_is_visible_in_manifest(facts.tools, "propose_edit"));
+    let tool_was_visible = tool_is_visible_in_manifest(facts.tools, &facts.call.name);
     let tool_decision = facts.arg_parse_error_none.then(|| {
         let validated = ag::tool_registry::validate_requested_tool_for_grant(
             &facts.call.name,
@@ -2419,6 +2417,60 @@ struct RoundContext<'a, R: tauri::Runtime> {
     previous_model_calls: usize,
 }
 
+/// 生产主循环最大回合轮数，与 `ag::core::engine::CoreTurnConfig::default().max_rounds` 对齐（SM-AG-02 LoopLimit 护栏）。
+const MAX_TOOL_LOOP_ROUNDS: usize = 24;
+
+fn canonical_json_value(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut entries: Vec<(&String, &serde_json::Value)> = map.iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(b.0));
+            let mut out = serde_json::Map::new();
+            for (k, v) in entries {
+                out.insert(k.clone(), canonical_json_value(v));
+            }
+            serde_json::Value::Object(out)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.iter().map(canonical_json_value).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+fn canonical_tool_signature(tool_name: &str, params: &serde_json::Value) -> String {
+    let canonical = canonical_json_value(params).to_string();
+    format!("{tool_name}:{}", ag::context::sha256_text(&canonical))
+}
+
+fn record_repeat_tool_call(
+    counts: &mut std::collections::BTreeMap<String, usize>,
+    tool_name: &str,
+    params: &serde_json::Value,
+) -> Option<(usize, String)> {
+    let sig = canonical_tool_signature(tool_name, params);
+    let count = counts.entry(sig).or_insert(0);
+    *count = count.saturating_add(1);
+    let current = *count;
+    if current == 3 {
+        Some((
+            current,
+            format!(
+                "提醒：你已连续 3 次以完全相同的参数调用 `{tool_name}`。请检查已有工具结果是否已足够推进任务，更换查询/块范围或直接向用户说明进展，避免重复空转。"
+            ),
+        ))
+    } else if current == 5 || (current > 5 && current % 3 == 0) {
+        Some((
+            current,
+            format!(
+                "警告：你已 {current} 次以完全相同的参数重复调用 `{tool_name}`。请立即停止重复相同调用，改用不同参数/工具，或基于已有证据直接给出最终答复或向用户澄清。"
+            ),
+        ))
+    } else {
+        None
+    }
+}
+
 struct RoundState {
     messages: Vec<serde_json::Value>,
     tools: serde_json::Value,
@@ -2429,6 +2481,9 @@ struct RoundState {
     continuation_messages: Vec<serde_json::Value>,
     task_run_id: Option<String>,
     failed_read_signatures: BTreeSet<String>,
+    repeat_tool_counts: std::collections::BTreeMap<String, usize>,
+    pending_repeat_reminder: Option<(usize, String)>,
+    current_round_index: usize,
     seen_tool_call_ids: BTreeSet<String>,
     tool_loop_state: ag::tool::ToolLoopState,
     turn_state: ag::turn::TurnState,
@@ -2700,6 +2755,32 @@ fn shrink_session_history_if_exceeded(
         }
     }
     shrunk
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolBatchSegment {
+    ReadRange { start: usize, end: usize },
+    Exclusive(usize),
+}
+
+/// 将一批工具调用按“连续只读段 + 写/控制独占屏障”切分（对齐 `ag::core::scheduler` 与 dsh `batch.ts`）。
+/// 写屏障之后的只读段绝不在写之前提前预取，保证写后读一致性。
+fn plan_tool_batch_segments(is_concurrency_safe_flags: &[bool]) -> Vec<ToolBatchSegment> {
+    let mut segments = Vec::new();
+    let mut idx = 0usize;
+    while idx < is_concurrency_safe_flags.len() {
+        if is_concurrency_safe_flags[idx] {
+            let start = idx;
+            while idx < is_concurrency_safe_flags.len() && is_concurrency_safe_flags[idx] {
+                idx += 1;
+            }
+            segments.push(ToolBatchSegment::ReadRange { start, end: idx });
+        } else {
+            segments.push(ToolBatchSegment::Exclusive(idx));
+            idx += 1;
+        }
+    }
+    segments
 }
 
 impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
@@ -3021,6 +3102,22 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 "content":"相同只读请求已重复失败，禁止再调用任何工具。请只输出合法 final 或 clarify：说明已有成功证据、失败的读取及未完成范围，不能将失败读取视为已读，不能宣称原业务任务成功；如无法继续，明确说明需要用户补充或缩小什么范围。不要重放任何已有操作。"
             }));
         }
+        if let Some((repeat_count, reminder_text)) = self.st.pending_repeat_reminder.take() {
+            if !flags.read_failure_final_pending {
+                self.st.continuation_messages.push(serde_json::json!({
+                    "role": "system",
+                    "layer": "repeat_tool_reminder",
+                    "content": reminder_text,
+                }));
+                let _ = self.emitter.record_internal(
+                    "repeat_tool_reminder_injected",
+                    serde_json::json!({
+                        "roundIndex": model_call_ordinal,
+                        "repeatCount": repeat_count,
+                    }),
+                );
+            }
+        }
         self.st.turn_state = ag::turn::transition(
             self.st.turn_state,
             if response_rejected {
@@ -3052,11 +3149,17 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             self.last_runtime_context_hash = ctx_hash;
         }
         // Phase 4: 将运行中 SteerInbox 纠偏消息尾追加进 continuation_messages（不破 KV-Cache）。
-        for steer_text in super::turn_control::drain_active_turn_steer(
+        let steer_messages = super::turn_control::drain_active_turn_steer(
             self.ctx.state,
             &self.ctx.session_id,
             &self.ctx.turn_id,
-        ) {
+        );
+        if !steer_messages.is_empty() {
+            // 用户主动纠偏后重置重复调用计数器，避免历史策略计数干扰新指令。
+            self.st.repeat_tool_counts.clear();
+            self.st.pending_repeat_reminder = None;
+        }
+        for steer_text in steer_messages {
             self.st.continuation_messages.push(serde_json::json!({
                 "role": "user",
                 "layer": "user_steer",
@@ -3472,7 +3575,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         self.st.proposed_diff = execution.proposed_diff;
         self.st.edit_blocked_reported = execution.edit_blocked_reported;
         let execution_failure = execution.execution_failure;
-        if !success && matches!(c.name.as_str(), "propose_edit" | "write_content") {
+        if !success && c.name == "propose_edit" {
             self.st.write_tool_blocked = Some(build_write_tool_blocked_fact(
                 &result,
                 execution_failure.as_ref(),
@@ -3506,6 +3609,11 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     }
                 }
             }
+        }
+        if let Some(reminder) =
+            record_repeat_tool_call(&mut self.st.repeat_tool_counts, &c.name, params)
+        {
+            self.st.pending_repeat_reminder = Some(reminder);
         }
         let repeated_read_failure = if auth.validation_allows_execution && !success {
             let is_read_only = ag::tool_registry::lookup(&c.name)
@@ -3652,6 +3760,27 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             if !self.advance_or_settle(TlEv::NextToolCall) {
                 return Ok(ToolCallFlow::Ended);
             }
+        } else if self.st.current_round_index + 1 >= MAX_TOOL_LOOP_ROUNDS {
+            let _ = self.emitter.record_internal(
+                "tool_loop_limit_reached",
+                serde_json::json!({
+                    "roundIndex": self.st.current_round_index + 1,
+                    "maxRounds": MAX_TOOL_LOOP_ROUNDS,
+                }),
+            );
+            if !self.advance_or_settle(TlEv::LoopLimit) {
+                return Ok(ToolCallFlow::Ended);
+            }
+            let limit_msg = format!(
+                "本轮工具调用已达最大轮次上限（{MAX_TOOL_LOOP_ROUNDS}），已安全中止；请拆分为更小任务或明确下一步目标"
+            );
+            self.settle_error(&IpcError::new(
+                "AG_TOOL_LOOP_LIMIT",
+                &limit_msg,
+                false,
+                false,
+            ));
+            return Ok(ToolCallFlow::Ended);
         } else if !self.advance_or_settle(TlEv::Recorded) {
             return Ok(ToolCallFlow::Ended);
         }
@@ -3726,7 +3855,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             return Ok(ToolCallFlow::Ended);
         };
         if auth.validation_allows_execution
-            && matches!(c.name.as_str(), "write_content" | "propose_edit")
+            && c.name == "propose_edit"
             && matches!(
                 auth.tool_decision.as_ref(),
                 Some(ag::tool::ToolDecision::Allow)
@@ -3761,7 +3890,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             return Ok(ToolCallFlow::Ended);
         };
         if exec.success
-            && matches!(c.name.as_str(), "propose_edit" | "write_content")
+            && c.name == "propose_edit"
             && self.ctx.on_context_request.is_some()
         {
             let _ = refresh_tool_context(
@@ -3806,125 +3935,176 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         mut correction_counted_this_round: bool,
         flags: &mut ToolCallFlags,
     ) -> Result<LoopFlow, IpcError> {
-        // Wave 1B: Fail-Closed 只读工具并发池。仅当整批均为 ReadOnly 且无控制错误时并发预执行，
-        // 授权校验、SM-AG-02 状态转移、EvidenceLedger 与 ToolResult 仍严格按模型原始顺序提交。
-        let mut prefetched_reads: std::collections::HashMap<String, Result<String, IpcError>> =
-            std::collections::HashMap::new();
-        let mut batch_context_refreshed = false;
-        let can_parallel_read = calls.len() > 1
-            && control_error.is_none()
-            && self.ctx.ws_root.is_some()
-            && !flags.read_failure_final_pending
-            && !self.ctx.cancelled.load(Ordering::Acquire)
-            && calls
-                .iter()
-                .all(|c| ag::tool_registry::is_concurrency_safe(&c.name));
-        if can_parallel_read {
-            let needs_refresh = calls.iter().any(|c| {
-                ag::tool_registry::lookup(&c.name)
-                    .is_some_and(|tool| tool.requires_fresh_host_context)
-            });
-            if needs_refresh && self.ctx.on_context_request.is_some() {
-                if let Some(first_need) = calls.iter().enumerate().find(|(_, c)| {
-                    ag::tool_registry::lookup(&c.name)
-                        .is_some_and(|tool| tool.requires_fresh_host_context)
-                }) {
-                    let refresh_err = refresh_tool_context(
-                        self.emitter,
-                        self.ctx.on_context_request.as_ref(),
-                        &mut self.st.agent_context_facts,
-                        &mut self.st.read_ctx,
-                        &mut self.st.active_snapshot,
-                        self.ctx.active_doc_path.as_deref(),
-                        &first_need.1.id,
-                        &first_need.1.name,
-                        &parsed_params[first_need.0],
-                        self.ctx.cancelled.clone(),
-                    )
-                    .await?;
-                    batch_context_refreshed = refresh_err.is_none();
-                }
-            }
-            if !needs_refresh || self.ctx.on_context_request.is_none() || batch_context_refreshed {
-                use futures_util::stream::{self, StreamExt};
-                let started = std::time::Instant::now();
-                let jobs: Vec<(String, String, serde_json::Value)> = calls
-                    .iter()
-                    .enumerate()
-                    .filter(|(idx, c)| {
-                        preflight_tool_acquisition_allowed(
-                            &self.st.capability_factors,
-                            &self.ctx.cancelled,
-                            &self.ctx.terminal_latch,
-                            &self.ctx.runtime_profile,
-                            &self.ctx.turn_id,
-                            &self.ctx.explicit_edit_target_set,
-                            model_call_ordinal,
-                            &self.st.tools,
-                            self.ctx.ws_root.as_deref(),
-                            flags.read_failure_final_pending,
-                            true,
-                            c,
-                            &parsed_params[*idx],
-                        )
-                    })
-                    .map(|(idx, c)| (c.id.clone(), c.name.clone(), parsed_params[idx].clone()))
-                    .collect();
-                let job_count = jobs.len();
-                if job_count > 1 {
-                    let read_ctx = self.st.read_ctx.clone();
-                    let cancelled = self.ctx.cancelled.clone();
-                    let results: Vec<(String, Result<String, IpcError>)> = stream::iter(jobs)
-                        .map(|(id, name, params)| {
-                            let ctx = read_ctx.clone();
-                            let cancel = cancelled.clone();
-                            async move {
-                                let out = ag::tool_exec::exec_read_only_with_deadline(
-                                    ctx, name, params, cancel,
+        // Phase 1 Wave 1B: 写屏障分段并行（对齐 ag::core::scheduler 与 dsh batch.ts）。
+        // 连续 >= 2 个 ReadOnly 工具并发预取（上限 MAX_PARALLEL_READ_TOOLS），
+        // 写/控制工具作为独占屏障串行执行；授权、SM-AG-02、EvidenceLedger 与 ToolResult 仍严格按模型原序提交。
+        let concurrency_flags: Vec<bool> = calls
+            .iter()
+            .map(|c| ag::tool_registry::is_concurrency_safe(&c.name))
+            .collect();
+        let segments = plan_tool_batch_segments(&concurrency_flags);
+
+        for segment in segments {
+            match segment {
+                ToolBatchSegment::ReadRange { start, end } => {
+                    let mut prefetched_reads: std::collections::HashMap<
+                        String,
+                        Result<String, IpcError>,
+                    > = std::collections::HashMap::new();
+                    let mut segment_context_refreshed = false;
+                    let can_parallel_segment = end.saturating_sub(start) >= 2
+                        && control_error.is_none()
+                        && self.ctx.ws_root.is_some()
+                        && !flags.read_failure_final_pending
+                        && !self.ctx.cancelled.load(Ordering::Acquire);
+                    if can_parallel_segment {
+                        let slice = &calls[start..end];
+                        let needs_refresh = slice.iter().any(|c| {
+                            ag::tool_registry::lookup(&c.name)
+                                .is_some_and(|tool| tool.requires_fresh_host_context)
+                        });
+                        if needs_refresh && self.ctx.on_context_request.is_some() {
+                            if let Some((rel_idx, first_need)) =
+                                slice.iter().enumerate().find(|(_, c)| {
+                                    ag::tool_registry::lookup(&c.name)
+                                        .is_some_and(|tool| tool.requires_fresh_host_context)
+                                })
+                            {
+                                let refresh_err = refresh_tool_context(
+                                    self.emitter,
+                                    self.ctx.on_context_request.as_ref(),
+                                    &mut self.st.agent_context_facts,
+                                    &mut self.st.read_ctx,
+                                    &mut self.st.active_snapshot,
+                                    self.ctx.active_doc_path.as_deref(),
+                                    &first_need.id,
+                                    &first_need.name,
+                                    &parsed_params[start + rel_idx],
+                                    self.ctx.cancelled.clone(),
                                 )
-                                .await;
-                                (id, out)
+                                .await?;
+                                segment_context_refreshed = refresh_err.is_none();
                             }
-                        })
-                        .buffer_unordered(MAX_PARALLEL_READ_TOOLS)
-                        .collect()
-                        .await;
-                    for (id, out) in results {
-                        prefetched_reads.insert(id, out);
+                        }
+                        if !needs_refresh
+                            || self.ctx.on_context_request.is_none()
+                            || segment_context_refreshed
+                        {
+                            use futures_util::stream::{self, StreamExt};
+                            let started = std::time::Instant::now();
+                            let jobs: Vec<(String, String, serde_json::Value)> = (start..end)
+                                .filter(|&idx| {
+                                    preflight_tool_acquisition_allowed(
+                                        &self.st.capability_factors,
+                                        &self.ctx.cancelled,
+                                        &self.ctx.terminal_latch,
+                                        &self.ctx.runtime_profile,
+                                        &self.ctx.turn_id,
+                                        &self.ctx.explicit_edit_target_set,
+                                        model_call_ordinal,
+                                        &self.st.tools,
+                                        self.ctx.ws_root.as_deref(),
+                                        flags.read_failure_final_pending,
+                                        true,
+                                        &calls[idx],
+                                        &parsed_params[idx],
+                                    )
+                                })
+                                .map(|idx| {
+                                    (
+                                        calls[idx].id.clone(),
+                                        calls[idx].name.clone(),
+                                        parsed_params[idx].clone(),
+                                    )
+                                })
+                                .collect();
+                            let job_count = jobs.len();
+                            if job_count > 1 {
+                                let read_ctx = self.st.read_ctx.clone();
+                                let cancelled = self.ctx.cancelled.clone();
+                                let results: Vec<(String, Result<String, IpcError>)> =
+                                    stream::iter(jobs)
+                                        .map(|(id, name, params)| {
+                                            let ctx = read_ctx.clone();
+                                            let cancel = cancelled.clone();
+                                            async move {
+                                                let out =
+                                                    ag::tool_exec::exec_read_only_with_deadline(
+                                                        ctx, name, params, cancel,
+                                                    )
+                                                    .await;
+                                                (id, out)
+                                            }
+                                        })
+                                        .buffer_unordered(MAX_PARALLEL_READ_TOOLS)
+                                        .collect()
+                                        .await;
+                                for (id, out) in results {
+                                    prefetched_reads.insert(id, out);
+                                }
+                                let _ = self.emitter.record_internal(
+                                    "parallel_read_batch_executed",
+                                    serde_json::json!({
+                                        "batchSize": job_count,
+                                        "concurrencyLimit": MAX_PARALLEL_READ_TOOLS,
+                                        "elapsedMs": started.elapsed().as_millis() as u64,
+                                    }),
+                                );
+                            }
+                        }
                     }
-                    let _ = self.emitter.record_internal(
-                        "parallel_read_batch_executed",
-                        serde_json::json!({
-                            "batchSize": job_count,
-                            "concurrencyLimit": MAX_PARALLEL_READ_TOOLS,
-                            "elapsedMs": started.elapsed().as_millis() as u64,
-                        }),
-                    );
+                    for call_index in start..end {
+                        let c = &calls[call_index];
+                        let prefetched = prefetched_reads.remove(&c.id);
+                        match self
+                            .run_one_tool_call(
+                                c,
+                                &parsed_params[call_index],
+                                call_index,
+                                calls.len(),
+                                control_error,
+                                final_only_after_rejection,
+                                model_call_ordinal,
+                                flags,
+                                &mut correction_counted_this_round,
+                                prefetched,
+                                segment_context_refreshed,
+                            )
+                            .await?
+                        {
+                            ToolCallFlow::Ended => return Ok(LoopFlow::Ended),
+                            ToolCallFlow::Continue { stop } => {
+                                if stop {
+                                    return Ok(LoopFlow::Continue);
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-        }
-        for (call_index, c) in calls.iter().enumerate() {
-            let prefetched = prefetched_reads.remove(&c.id);
-            match self
-                .run_one_tool_call(
-                    c,
-                    &parsed_params[call_index],
-                    call_index,
-                    calls.len(),
-                    control_error,
-                    final_only_after_rejection,
-                    model_call_ordinal,
-                    flags,
-                    &mut correction_counted_this_round,
-                    prefetched,
-                    batch_context_refreshed,
-                )
-                .await?
-            {
-                ToolCallFlow::Ended => return Ok(LoopFlow::Ended),
-                ToolCallFlow::Continue { stop } => {
-                    if stop {
-                        break;
+                ToolBatchSegment::Exclusive(call_index) => {
+                    let c = &calls[call_index];
+                    match self
+                        .run_one_tool_call(
+                            c,
+                            &parsed_params[call_index],
+                            call_index,
+                            calls.len(),
+                            control_error,
+                            final_only_after_rejection,
+                            model_call_ordinal,
+                            flags,
+                            &mut correction_counted_this_round,
+                            None,
+                            false,
+                        )
+                        .await?
+                    {
+                        ToolCallFlow::Ended => return Ok(LoopFlow::Ended),
+                        ToolCallFlow::Continue { stop } => {
+                            if stop {
+                                return Ok(LoopFlow::Continue);
+                            }
+                        }
                     }
                 }
             }
@@ -4511,6 +4691,31 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
     async fn run(&mut self) -> Result<(), IpcError> {
         let mut round_index = 0usize;
         loop {
+            self.st.current_round_index = round_index;
+            if round_index >= MAX_TOOL_LOOP_ROUNDS {
+                let _ = self.emitter.record_internal(
+                    "tool_loop_limit_reached",
+                    serde_json::json!({
+                        "roundIndex": round_index,
+                        "maxRounds": MAX_TOOL_LOOP_ROUNDS,
+                    }),
+                );
+                let limit_msg = format!(
+                    "本轮代理回合已达最大轮次上限（{MAX_TOOL_LOOP_ROUNDS}），已安全中止；请拆分为更小任务或明确下一步目标"
+                );
+                let error = IpcError::new(
+                    "AG_TOOL_LOOP_LIMIT",
+                    &limit_msg,
+                    false,
+                    false,
+                );
+                if !ag::tool::is_terminal(self.st.tool_loop_state) {
+                    self.finish_failed_round(&error);
+                } else {
+                    self.settle_error(&error);
+                }
+                return Ok(());
+            }
             let model_call_ordinal = self.ctx.previous_model_calls + round_index + 1;
             if self.ctx.cancelled.load(Ordering::Acquire) {
                 self.cancel_between_rounds()?;
@@ -4758,6 +4963,9 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         continuation_messages,
         task_run_id,
         failed_read_signatures,
+        repeat_tool_counts: std::collections::BTreeMap::new(),
+        pending_repeat_reminder: None,
+        current_round_index: 0,
         seen_tool_call_ids,
         tool_loop_state,
         turn_state,
@@ -5680,5 +5888,60 @@ mod tests {
         assert!(pruned_text.ends_with("_OLD_TAIL"));
         // 最近 4 条内的超大 tool 结果必须受到保护，不得裁剪
         assert_eq!(over_budget[4]["content"].as_str().unwrap(), big_recent_tool);
+    }
+
+    // covers: BR-AG-STATE-002
+    #[test]
+    fn production_max_tool_loop_rounds_matches_core_engine_limit() {
+        assert_eq!(
+            MAX_TOOL_LOOP_ROUNDS,
+            ag::core::engine::CoreTurnConfig::default().max_rounds
+        );
+        assert!(MAX_TOOL_LOOP_ROUNDS >= 16 && MAX_TOOL_LOOP_ROUNDS <= 64);
+    }
+
+    // covers: BR-AG-STATE-002
+    #[test]
+    fn repeat_tool_call_detector_canonicalizes_keys_and_escalates_at_3_and_5() {
+        let mut counts = std::collections::BTreeMap::new();
+        let a = serde_json::json!({"path": "a.md", "view": "text", "limit_chars": 2000});
+        let b = serde_json::json!({"limit_chars": 2000, "view": "text", "path": "a.md"});
+        assert_eq!(
+            canonical_tool_signature("read_doc", &a),
+            canonical_tool_signature("read_doc", &b)
+        );
+        assert!(record_repeat_tool_call(&mut counts, "read_doc", &a).is_none());
+        assert!(record_repeat_tool_call(&mut counts, "read_doc", &b).is_none());
+        let third = record_repeat_tool_call(&mut counts, "read_doc", &a)
+            .expect("第 3 次相同参数调用应触发温和提醒");
+        assert_eq!(third.0, 3);
+        assert!(third.1.contains("提醒"));
+        assert!(record_repeat_tool_call(&mut counts, "read_doc", &b).is_none());
+        let fifth = record_repeat_tool_call(&mut counts, "read_doc", &a)
+            .expect("第 5 次相同参数调用应触发强提醒");
+        assert_eq!(fifth.0, 5);
+        assert!(fifth.1.contains("警告"));
+    }
+
+    // covers: BR-AG-STATE-002
+    #[test]
+    fn write_barrier_segment_planner_splits_mixed_read_and_write_batches() {
+        assert_eq!(
+            plan_tool_batch_segments(&[true, true, false, true, true, false]),
+            vec![
+                ToolBatchSegment::ReadRange { start: 0, end: 2 },
+                ToolBatchSegment::Exclusive(2),
+                ToolBatchSegment::ReadRange { start: 3, end: 5 },
+                ToolBatchSegment::Exclusive(5),
+            ]
+        );
+        assert_eq!(
+            plan_tool_batch_segments(&[true, true, true]),
+            vec![ToolBatchSegment::ReadRange { start: 0, end: 3 }]
+        );
+        assert_eq!(
+            plan_tool_batch_segments(&[false, false]),
+            vec![ToolBatchSegment::Exclusive(0), ToolBatchSegment::Exclusive(1)]
+        );
     }
 }

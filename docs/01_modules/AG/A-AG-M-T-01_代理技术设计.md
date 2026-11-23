@@ -1205,13 +1205,13 @@ status: mapped
 - **节流与成本参数**（AG-03 余项）：机制已锁，数值延 G5 标定。
 - **P2 Build/CBT**：不属于 `agent-edit-1.0`；本文不持有接管/回落协议。未来启用须独立 Profile 与新的需求、设计和验证。
 - **多个既有文档**：P1 需求已在 REQ-AG-014 冻结，当前 L2 仅有 ExplicitEditTargetSet/DecisionRequest 的部分公共边界，完整规则仍为 `DESIGN_PENDING`；不得退回已被取代的“跨文档一律升级 CBT”口径。
-- **网络研究、格式转换、外部文件内容**：REQ-AG-010/012/016 已冻结但尚未完成 AG L2 全量映射，当前不得以工具存在或实现片段宣称设计完成。
+- **格式转换、外部文件内容**：REQ-AG-012/016 已冻结但尚未完成 AG L2 全量映射，当前不得以工具存在或实现片段宣称设计完成。
 - 模型选择、提示词、上下文预算数值属实现期/运营配置，不入规则。
 
 ## §11 后续设计入口
 
 1. Active 规则、状态机与接口的现有差异在对应 DESIGN Scope 内修正，并以本文件、A-AG-M-S-01、A-AG-I-P-01 分层持有真值。
-2. REQ-AG-010/012/014/016 只能在各自独立 DESIGN Scope 补齐 REQ_MAP、状态/接口（如需要）和验证卡；在此之前保持 `DESIGN_PENDING`。
+2. REQ-AG-012/014/016 只能在各自独立 DESIGN Scope 补齐 REQ_MAP、状态/接口（如需要）和验证卡；在此之前保持 `DESIGN_PENDING`。
 3. Build/CBT、自动记忆/知识、模板工作流等 P2 路线不得复用本节作为启用依据，必须先回到 REQUIREMENT Scope。
 4. **Agent 1.0 极简基线架构收敛（AG-BASELINE-CONVERGENCE-01，2026-11-13）**：
    - 固守「模型返回 Diff -> 立即修改前端 `LogicalState`（受控预览直接进入 `LogicalState`）」核心铁律（`BR-CORE-STATE-001`），不引入影子层；
@@ -1219,10 +1219,45 @@ status: mapped
    - `write_content` 合并入 `propose_edit`，富文档移除 `replace_block` 分支；
    - `propose_edit` 通过单 Turn 内置预览同步握手原地刷新后端 `read_ctx` 快照（不再将自身提案演进误判为 `AG_CONTEXT_RESOURCE_STALE`），在同一 `AgentTurn` 内连续完成多批修改，下线前端伪造用户消息开启新 Turn 续跑。
 
+## 标准 XLSX 工作簿
+
+<!-- RULE
+rule_id: BR-AG-DATA-014
+主链路: AG-TOOL
+域: DATA
+-->
+对授权工作簿按 sheetId 和矩形读取已提交输入，按基线版本提出类型化批次。所有操作完成权限、能力、预算及基线检查后才能生成提案；失败批次无可见副作用。
+
+详见[工作簿跨模块协议](../SYS/A-SYS-I-P-05_标准XLSX工作簿协议.md)。
+
+<!-- REQ_MAP
+req_id: REQ-AG-018
+target_type: RULE
+target_id: BR-AG-DATA-014
+status: mapped
+-->
+
+## 受控网络研究（web_search / web_fetch）
+
+<!-- RULE
+rule_id: BR-AG-DATA-015
+主链路: AG-TOOL
+域: DATA
+-->
+活跃 AgentTurn 下 `CapabilityGrantV2` 默认开放 `web_search` 与 `web_fetch` 两项只读并发安全工具，并统一经云端 AI 网关代理（`/v1/web/search`、`/v1/web/fetch`），复走订阅门禁且客户端不持搜索 provider 密钥（X-FORBID-001 / BR-AG-VERIFY-001）。两工具仅允许向网关发送查询词或公开 http/https URL，严禁外发本地文档、选区、文件树或会话历史；客户端通过单调不可逆守卫（`WebResearchUrlGuard`）与网关 DNS 解析后二次校验共同阻断 localhost、私有网段、链路本地、内网域名、嵌入凭据与跨源重定向；抓取响应受体积/字符上限与结构化 JSON 裁剪保护，结果标记 `[DATA-ONLY]` 并写入 `EvidenceLedger`（记录 URL、域名、标题与获取时间），不得直接获得编辑或写盘能力。
+
+<!-- REQ_MAP
+req_id: REQ-AG-010
+target_type: RULE
+target_id: BR-AG-DATA-015
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-23 | v2.90 | Phase 2 受控网络研究（REQ-AG-010）：新增 BR-AG-DATA-015 与 REQ_MAP，定义经云网关代理的 web_search / web_fetch 只读工具、客户端+服务端双重 SSRF 守卫、跨源重定向阻断与 EvidenceLedger 来源溯源。 |
 | 2026-11-17 | v2.89 | M2 意图识别与目标范围收敛：在 `_binderTurn` / `IntentResultV2` 引入 `editGranularity`（`micro_edit | local_polish | structural_refactor | long_continuation`），驱动 PromptManifest 路由收窄、提示词策略裁剪与已验证选区先读豁免，防止过度读取与过度确认；修正 v2.87 与代码不一致的 `_binderTurn` 免除描述。 |
 | 2026-11-14 | v2.88 | UI 契约修订（原型 docs/binder_ui/agent-orchestration.html）：允许复杂任务展示常驻编排坞（默认折叠、只读 TaskRun 投影，不设自动继续开关与暂停/恢复）；运行中 Composer 主按钮原位切换为「停止」并经 ag_cancel_turn 结算 TaskRun；补齐失败/中断恢复位与状态色语义（执行中绿 / 等待琥珀 / 失败红 / 结束中性，路线修订用中性色，完成步骤禁用删除线）；等待原因与 DecisionBar 去重、输入与主按钮同源门控。 |
 | 2026-11-13 | v2.87 | AG-BASELINE-CONVERGENCE-01：收敛 Agent 1.0 极简基线——协议零封套化、`write_content` 并入 `propose_edit`、单 Turn 内置预览同步握手与 `read_ctx` 原地刷新、下线前端伪造 Prompt 跨 Turn 续跑，代码与提示词同步净化。 |
@@ -1319,3 +1354,5 @@ status: mapped
 | 2026-08-10 | v2.30 | AG-INTENT-V3-01：§5.1 登记乐观授权——工具授予三分类固定（只读组无条件 + 提案组不落盘），意图识别退化为上下文注入器，识别失败不再零工具瘫痪；resolve_capability_grant 同步固定工具集，BR-AG-STATE-002 allowed_tools 逐字满足；语义详见 A-AG-M-T-02 §4 |
 | 2026-08-09 | v2.29 | AG-INTENT-V2-01：§5.1 登记 resolve_intent_result（BR-AG-DATA-004）内部升级 Parsing→Adjudication 语义化判定；修复「改为红色」「创建md文档」误判 Answer；IntentResultV1 契约不变，IntentSignal 私有，语义详见 A-AG-M-T-02 §4 |
 | 2026-11-20 | v2.80 | MODEL-CONFIG-DOC-SYNC-01：按当前实现补充桌面模型配置 UI 口径——BYOK 上送/截断脱敏 preview/删除、模型 key 按宽度截断、dev GW 诊断文案、弹窗无 Esc/焦点陷阱（P1 债务）；不改变 BR-AG-DATA-006/007 的密钥零残留与来源分层。 |
+| 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |
+| 2026-11-23 | v2.81 | AG-V2-WAVE2-UI-SYNC-01：对齐 Agent-V2 / Wave 2+ 与信息流 P0–P2 基线——登记六边形纯内核 `ag/core/`（4 大 Trait 端口、`CoreTurnEngine`、无头 `model-io.jsonl` 回放与 6 类混沌回归）、`token_meter.rs` 真实 `promptTokens` 锚定、`compaction.rs` 统一 L1 JSON-aware 旧工具裁剪与 L2 写作 6 段式 LLM 摘要压缩（82% 阈值 + 400 溢出救场 + `Abortable` 即时取消）、`ag_steer_turn`/`SteerInbox` 运行中纠偏、`Retry-After`（秒数与 HTTP-Date，30s 封顶）与前端静默化自然语言信息流（RAF 2 帧合批、`useAgStoreSelector`、块级增量 Markdown、`ScrollFollow` 回到底部、失败重试 `retriedByTurnId` 与僵尸工具卡收敛）；补齐 9 个新增纯内核文件 `@GOV` 标注。 |

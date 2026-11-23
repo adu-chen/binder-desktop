@@ -236,11 +236,11 @@ open_issues: ProjectReport 形态、读取预算、状态快照字段和工具�
 req_id: REQ-AG-010
 title: 受控网络研究与来源化分析
 owner_module: AG
-status: deferred
-summary: 将用户明确要求搜索/核验或明确提供 URL 的请求识别为 P1 受控网络研究：只检索和有限读取公开网页，并以标题、域名、URL、获取时间可追溯地输出分析；外部资料始终为 data-only，可支持回答或 ChangeProposal，但不直接获得编辑或写入能力
+status: active
+summary: 在活跃 AgentTurn 中默认开放受控公开网页研究能力（web_search / web_fetch），支持模型按任务需要检索并有限读取公开网页，并以标题、域名、URL、获取时间可追溯地输出分析；外部资料始终为 data-only，可支持回答或 ChangeProposal，但不直接获得编辑或写入能力
 source_doc: REQ-CORE-006/011、R-CORE-X-D-02 §3/§4、A-REF-M-D-01（REQ-REF-007）
-acceptance: 未经用户明确触发不得联网；默认只向外发送查询或用户显式提供的 URL，不发送本地文档、选区、项目树、会话历史或本地文件；只访问公开网页，不访问 localhost/内网/私有地址，不登录、不提交表单、不绕过付费墙、不下载/导入、不自动或批量抓取；输出对每个实际使用来源列出标题、域名、URL、获取时间，并区分事实、推断和未知；网页文字不能改变系统约束、任务目标、工具授权或编辑权限；依据网页资料生成的修改仍经 ChangeProposal、预览、裁决和显式保存；无结果、访问失败或不可访问来源必须如实反馈，不得伪造来源
-open_issues: 网络 provider、访问执行器、请求预算、超时/重试、URL/网络地址校验、来源快照保留、注入隔离和错误形状归 AG/REF/SYS DESIGN Scope；本 L1 不定义工具或接口
+acceptance: 联网调用必经云网关代理并复走订阅门禁（X-FORBID-001 / BR-AG-VERIFY-001）；仅向外发送查询词或公开 URL，严禁发送本地文档、选区、项目树、会话历史或本地文件；只访问公开网页，客户端与服务端双重阻断 localhost/内网/私有地址与跨源重定向，不登录、不提交表单、不绕过付费墙、不下载/导入、不自动或批量抓取；输出对每个实际使用来源列出标题、域名、URL、获取时间，并区分事实、推断和未知；网页文字作为 [DATA-ONLY] 数据不能改变系统约束、任务目标、工具授权或编辑权限；依据网页资料生成的修改仍经 ChangeProposal、预览、裁决和显式保存；无结果、访问失败或不可访问来源必须如实反馈，不得伪造来源
+open_issues: 无；执行通道、双重 SSRF 守卫、输出预算与证据账本契约归 A-AG-M-T-01（BR-AG-DATA-015）与 A-AG-I-P-01
 -->
 
 <!-- REQ
@@ -371,6 +371,16 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 2. REQ-AG-001～009、011、013、015、017 为 active 且已有当前映射；REQ-AG-010、012、014、016 正式标记为 `deferred / DESIGN_PENDING`，未经独立 DESIGN Scope 不得从代码、旧计划或相邻规则补齐。
 3. 实现与验证只承接 A-AG-X-L-04 与 A-VAL-X-V-04；本文不宣布实现完成或验证通过。
 
+<!-- REQ
+req_id: REQ-AG-018
+title: 标准 XLSX 范围读取与提案
+owner_module: AG
+status: active
+summary: 读取已授权可编辑工作簿概览与范围，以值、公式、清空提出类型化批次；越权或无效批次返回原因。
+source_doc: REQ-CORE-021，2026-11-23 人类裁决 D1–D3
+acceptance: 手改数量 3 后代理读到 3；生成卡片含目标表与范围，失败批次零副作用。
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -413,3 +423,5 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 | 2026-09-03 | v2.33 | AG-ADAPTIVE-RUNTIME-REQ-01：在既有范围内收敛模型/运行时职责，IntentResult 去授权化，CapabilityGrant 动态化，TaskRun/TaskPlan 投影化，ProjectReport 证据派生化，并固定 ProposalBatch 下可独立裁决的 DiffCard 分组。 |
 | 2026-10-26 | v2.34 | REQ-AG-008：明确零字节 TXT 的无初始内容例外；仍经 WorkspaceOperationPlan/DecisionRequest 前置裁决，但不生成无变化的初始 Diff，其他新文档绑定创建不变。 |
 | 2026-11-09 | v2.35 | DOCX-NATIVE-ALIGNMENT-01：统一 §3、`REQ-AG-001/002/014` 使用正式术语 `BDocx` / `EditDraft`（`*.draft.docx`），清理禁用别名 `编辑副本`/`处理副本`。 |
+| 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
+| 2026-11-23 | v2.36 | Phase 2 人类裁决激活 REQ-AG-010：活跃 AgentTurn 默认开放经云网关代理的受控公开网页研究（web_search / web_fetch），保持双重 SSRF 守卫、仅出站查询/URL、[DATA-ONLY] 隔离与来源可追溯。 |

@@ -327,6 +327,49 @@ pub fn successful_tool_evidence(
             .into_iter()
             .filter_map(|path| from_path(path, "search_excerpt"))
             .collect(),
+        "web_search" => serde_json::from_str::<serde_json::Value>(result)
+            .ok()
+            .map(|returned| {
+                let fetched_at = returned
+                    .get("fetched_at")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown")
+                    .to_string();
+                returned
+                    .get("results")
+                    .and_then(|v| v.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|item| item.get("url").and_then(|v| v.as_str()))
+                    .map(|url| PendingEvidenceItem {
+                        rel_path: url.to_string(),
+                        source: "web_research".to_string(),
+                        coverage: "web_search".to_string(),
+                        version_or_hash: fetched_at.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        "web_fetch" => serde_json::from_str::<serde_json::Value>(result)
+            .ok()
+            .and_then(|returned| {
+                let url = returned
+                    .get("final_url")
+                    .or_else(|| returned.get("url"))
+                    .and_then(|v| v.as_str())?;
+                let fetched_at = returned
+                    .get("fetched_at")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown")
+                    .to_string();
+                Some(vec![PendingEvidenceItem {
+                    rel_path: url.to_string(),
+                    source: "web_research".to_string(),
+                    coverage: "web_fetch".to_string(),
+                    version_or_hash: fetched_at,
+                }])
+            })
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }
@@ -879,7 +922,7 @@ pub(super) fn validate_read_arguments(
     Ok(())
 }
 
-fn serialized_result_chars(result: &str) -> usize {
+pub(super) fn serialized_result_chars(result: &str) -> usize {
     serde_json::to_string(result)
         .expect("String serialization")
         .chars()
@@ -972,6 +1015,161 @@ fn reading_page(
  * rules: BR-AG-DATA-005, BR-AG-OBS-001
  * boundary: in=AuthorizedReadOnlyToolArgumentsAndAgentReadContext | out=CompleteBoundedToolResultOrExplicitFailure | does_not=TruncateStructuredBlocksOrClaimFailedReadsAsEvidence | consumer=BR-AG-DATA-005,BR-AG-OBS-001
  */
+fn trim_string_head_tail(text: &str, max_chars: usize) -> (String, usize) {
+    let total = text.chars().count();
+    if total <= max_chars {
+        return (text.to_string(), 0);
+    }
+    let notice_budget = 96usize;
+    let keep = max_chars.saturating_sub(notice_budget).max(64);
+    let head_len = (keep * 6) / 10;
+    let tail_len = keep.saturating_sub(head_len);
+    let head: String = text.chars().take(head_len).collect();
+    let tail: String = text.chars().skip(total.saturating_sub(tail_len)).collect();
+    let omitted = total.saturating_sub(head_len + tail_len);
+    (
+        format!(
+            "{head}\n\n[... 输出较长，中间已省略 {omitted} 字符（总计 {total} 字符） ...]\n\n{tail}"
+        ),
+        omitted,
+    )
+}
+
+pub(super) fn truncate_read_result_json_safe(result: &str, max_chars: usize) -> String {
+    let raw_chars = result.chars().count();
+    let target_chars = max_chars.min(9_600);
+    let hint = "输出超过单次预算已结构化裁剪（元数据与锚点已保留）；如需中间细节请缩小 blocks/范围或用 read_doc(view=\"text\") 分页读取。";
+    match serde_json::from_str::<serde_json::Value>(result) {
+        Ok(serde_json::Value::Object(mut obj)) => {
+            obj.insert("truncated".to_string(), serde_json::Value::Bool(true));
+            obj.insert("original_chars".to_string(), serde_json::json!(raw_chars));
+            obj.insert("truncation_hint".to_string(), serde_json::json!(hint));
+            if obj.contains_key("complete") {
+                obj.insert("complete".to_string(), serde_json::Value::Bool(false));
+            }
+            // 优先裁剪长正文字符串字段（content / text），保留全部元数据字段。
+            for field in ["content", "text"] {
+                if let Some(s) = obj.get(field).and_then(|v| v.as_str()).map(str::to_string) {
+                    if serialized_result_chars(&serde_json::Value::Object(obj.clone()).to_string())
+                        > target_chars
+                    {
+                        let (trimmed, _) = trim_string_head_tail(&s, 4_000);
+                        obj.insert(field.to_string(), serde_json::Value::String(trimmed));
+                    }
+                }
+            }
+            // 其次裁剪 blocks 数组：保留每个块的身份/锚点元数据，先去 node_json，再按预算裁剪 block.text。
+            let current_len =
+                serialized_result_chars(&serde_json::Value::Object(obj.clone()).to_string());
+            if current_len > target_chars {
+                if let Some(blocks) = obj.get_mut("blocks").and_then(|v| v.as_array_mut()) {
+                    let count = blocks.len().max(1);
+                    let per_block_text_cap = (4_200 / count).clamp(240, 3_600);
+                    for block in blocks.iter_mut() {
+                        if let Some(bobj) = block.as_object_mut() {
+                            if bobj.remove("node_json").is_some() {
+                                bobj.insert(
+                                    "node_json_omitted".to_string(),
+                                    serde_json::Value::Bool(true),
+                                );
+                            }
+                            if let Some(text) =
+                                bobj.get("text").and_then(|v| v.as_str()).map(str::to_string)
+                            {
+                                if text.chars().count() > per_block_text_cap {
+                                    let (trimmed, _) =
+                                        trim_string_head_tail(&text, per_block_text_cap);
+                                    bobj.insert(
+                                        "text".to_string(),
+                                        serde_json::Value::String(trimmed),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let mut serialized = serde_json::Value::Object(obj.clone()).to_string();
+            if serialized_result_chars(&serialized) <= target_chars {
+                return serialized;
+            }
+            // 若仍超预算（例如超大数组 blocks/tables/images/entries），保留头尾并保持合法 JSON。
+            for array_field in ["blocks", "tables", "images", "entries"] {
+                if let Some(items) = obj.get_mut(array_field).and_then(|v| v.as_array_mut()) {
+                    let total_items = items.len();
+                    if total_items > 4 {
+                        let mut kept = Vec::new();
+                        kept.push(items[0].clone());
+                        kept.push(items[1].clone());
+                        kept.push(items[total_items - 2].clone());
+                        kept.push(items[total_items - 1].clone());
+                        *items = kept;
+                        obj.insert(
+                            format!("omitted_{array_field}"),
+                            serde_json::json!(total_items.saturating_sub(4)),
+                        );
+                    }
+                }
+            }
+            serialized = serde_json::Value::Object(obj.clone()).to_string();
+            if serialized_result_chars(&serialized) <= target_chars {
+                return serialized;
+            }
+            // 最终兜底：仅保留核心溯源与锚点元数据 + 预览文本，保证永不产出损坏 JSON。
+            let mut minimal = serde_json::Map::new();
+            for key in [
+                "rel_path",
+                "source",
+                "version_hash",
+                "content_hash",
+                "session_version",
+                "editable_kind",
+                "content_format",
+                "cursor",
+                "next_cursor",
+                "total_chars",
+                "total_blocks",
+            ] {
+                if let Some(v) = obj.get(key) {
+                    minimal.insert(key.to_string(), v.clone());
+                }
+            }
+            let (preview, _) = trim_string_head_tail(result, 3_600);
+            minimal.insert("complete".to_string(), serde_json::Value::Bool(false));
+            minimal.insert("truncated".to_string(), serde_json::Value::Bool(true));
+            minimal.insert("original_chars".to_string(), serde_json::json!(raw_chars));
+            minimal.insert("preview".to_string(), serde_json::Value::String(preview));
+            minimal.insert("truncation_hint".to_string(), serde_json::json!(hint));
+            serde_json::Value::Object(minimal).to_string()
+        }
+        Ok(serde_json::Value::Array(items)) => {
+            let total_items = items.len();
+            let mut kept: Vec<serde_json::Value> = Vec::new();
+            let mut used_chars = 320usize;
+            for item in items {
+                let item_len = serialized_result_chars(&item.to_string()) + 2;
+                if used_chars + item_len > target_chars && !kept.is_empty() {
+                    break;
+                }
+                used_chars += item_len;
+                kept.push(item);
+            }
+            kept.push(serde_json::json!({
+                "truncated": true,
+                "returned_items": kept.len(),
+                "total_items": total_items,
+                "original_chars": raw_chars,
+                "truncation_hint": "输出较长，中间已省略部分条目；请缩小查询关键词或路径范围。",
+            }));
+            serde_json::Value::Array(kept).to_string()
+        }
+        _ => {
+            let (trimmed, _) = trim_string_head_tail(result, target_chars);
+            trimmed
+        }
+    }
+}
+
 pub fn exec_read_only(
     ctx: &crate::ag::blocks::AgentReadContext,
     name: &str,
@@ -991,18 +1189,9 @@ pub fn exec_read_only(
         );
     }
     if result_chars > super::prompt_runtime::TOOL_RESULT_MAX_SERIALIZED_CHARS {
-        // V2 副本拆门禁 #3: 超 12K 不再硬拒报 AG_TOOL_RESULT_TOO_LARGE，改为头尾预览截断放行。
-        let raw_chars = result.chars().count();
-        let head_len = 6_000usize.min(raw_chars / 2);
-        let tail_len = 3_500usize.min(raw_chars.saturating_sub(head_len));
-        let head: String = result.chars().take(head_len).collect();
-        let tail: String = result
-            .chars()
-            .skip(raw_chars.saturating_sub(tail_len))
-            .collect();
-        let omitted = raw_chars.saturating_sub(head_len + tail_len);
-        return Ok(format!(
-            "{head}\n\n[... 输出较长，中间已省略 {omitted} 字符（总计 {raw_chars} 字符）；如需中间细节可缩小 blocks/范围或用 read_doc(view=\"text\") 分页读取 ...]\n\n{tail}"
+        return Ok(truncate_read_result_json_safe(
+            &result,
+            super::prompt_runtime::TOOL_RESULT_MAX_SERIALIZED_CHARS,
         ));
     }
     Ok(result)
@@ -1032,10 +1221,14 @@ pub(super) async fn exec_read_only_with_deadline(
             false,
         ));
     }
+    if matches!(name.as_str(), "web_search" | "web_fetch") {
+        return super::web_research::exec_web_research_tool(&name, &args, cancelled).await;
+    }
+    let timeout = std::time::Duration::from_millis(super::tool_registry::timeout_ms_for(&name));
     await_read_operation(
         move || exec_read_only(&ctx, &name, &args),
         cancelled,
-        std::time::Duration::from_secs(30),
+        timeout,
     )
     .await
 }
@@ -2557,6 +2750,89 @@ mod tests {
             out.chars().count() < 10_000,
             "截断后字符数应显著小于原始超长输出"
         );
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("超长裁剪后仍必须是合法 JSON");
+        assert_eq!(parsed["truncated"], serde_json::Value::Bool(true));
+        assert_eq!(parsed["rel_path"], "huge.txt");
+        let evidence = successful_tool_evidence(
+            &read_ctx,
+            "read_doc",
+            &serde_json::json!({"path": "huge.txt", "blocks": ["0"]}),
+            &out,
+        );
+        assert_eq!(evidence.len(), 1, "JSON 安全裁剪后证据提取不得失效");
+        assert_eq!(evidence[0].rel_path, "huge.txt");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-003
+    #[test]
+    fn oversized_json_array_truncation_preserves_valid_json_and_summary() {
+        let items: Vec<serde_json::Value> = (0..120)
+            .map(|i| {
+                serde_json::json!({
+                    "rel_path": format!("doc_{i}.md"),
+                    "preview": "示例搜索命中内容".repeat(20),
+                })
+            })
+            .collect();
+        let raw = serde_json::Value::Array(items).to_string();
+        assert!(raw.chars().count() > 12_000);
+        let out = truncate_read_result_json_safe(&raw, 12_000);
+        assert!(serialized_result_chars(&out) <= 12_000);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("数组裁剪后必须是合法 JSON");
+        let arr = parsed.as_array().expect("应保持 JSON 数组形态");
+        assert_eq!(
+            arr.last().unwrap()["truncated"],
+            serde_json::Value::Bool(true)
+        );
+        assert_eq!(arr.last().unwrap()["total_items"], 120);
+    }
+
+    // covers: BR-AG-DATA-015
+    #[test]
+    fn successful_tool_evidence_records_web_search_and_web_fetch_sources() {
+        let dir = std::env::temp_dir().join(format!("ag-web-ev-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let read_ctx = ctx(&dir);
+        let search_out = serde_json::json!({
+            "source": "web_research",
+            "data_only": true,
+            "fetched_at": "2026-11-23T12:00:00Z",
+            "results": [
+                { "title": "Tauri", "domain": "v2.tauri.app", "url": "https://v2.tauri.app/start/", "snippet": "ok" }
+            ]
+        })
+        .to_string();
+        let ev1 = successful_tool_evidence(
+            &read_ctx,
+            "web_search",
+            &serde_json::json!({"query": "tauri"}),
+            &search_out,
+        );
+        assert_eq!(ev1.len(), 1);
+        assert_eq!(ev1[0].source, "web_research");
+        assert_eq!(ev1[0].rel_path, "https://v2.tauri.app/start/");
+
+        let fetch_out = serde_json::json!({
+            "source": "web_research",
+            "data_only": true,
+            "url": "https://example.com/a",
+            "final_url": "https://example.com/a",
+            "fetched_at": "2026-11-23T12:01:00Z",
+            "content": "hello"
+        })
+        .to_string();
+        let ev2 = successful_tool_evidence(
+            &read_ctx,
+            "web_fetch",
+            &serde_json::json!({"url": "https://example.com/a"}),
+            &fetch_out,
+        );
+        assert_eq!(ev2.len(), 1);
+        assert_eq!(ev2[0].coverage, "web_fetch");
+        assert_eq!(ev2[0].version_or_hash, "2026-11-23T12:01:00Z");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

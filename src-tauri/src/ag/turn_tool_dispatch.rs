@@ -69,15 +69,14 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
     let mut proposed_diff = facts.proposed_diff;
     let mut edit_blocked_reported = facts.edit_blocked_reported;
     let mut execution_failure = facts.execution_failure;
-    let compiled_write_content = if facts.call.name == "write_content"
-        || (facts.call.name == "propose_edit" && facts.params.get("blocks").is_some())
-    {
-        Some(ag::tool_registry::compile_write_content_params(
-            facts.params,
-        ))
-    } else {
-        None
-    };
+    let compiled_write_content =
+        if facts.call.name == "propose_edit" && facts.params.get("blocks").is_some() {
+            Some(ag::tool_registry::compile_write_content_params(
+                facts.params,
+            ))
+        } else {
+            None
+        };
     if let Some(Err(error)) = &compiled_write_content {
         return ToolExecutionOutcome {
             result: format!("写入失败：{}", error.message),
@@ -202,9 +201,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                 }
             }
             // 写工具 propose_edit：经 DE 生成 pending diff（X-FORBID-006，不直写）→ emit DiffProposed。
-            ag::tool::ToolDecision::Allow
-                if facts.call.name == "propose_edit" || facts.call.name == "write_content" =>
-            {
+            ag::tool::ToolDecision::Allow if facts.call.name == "propose_edit" => {
                 let params = match &compiled_write_content {
                     Some(Ok(value)) => value,
                     _ => facts.params,

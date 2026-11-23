@@ -752,10 +752,24 @@ list_tables 返回值为准，ImageOperation 仍以 list_images 的当前基线�
 - **网关 `usage` 与 `Retry-After` 归一化**：`/invoke/stream` 在 `event: tool_calls` 与 `event: done` 透传真实 `usage`（含 `promptTokens`/`cacheReadTokens`/`cacheWriteTokens`）；`ent/gateway.rs` 与 `providers.mjs` 均支持数字秒与 RFC 7231 `IMF-fixdate` 格式 `Retry-After` 解析（封顶 30s），经 `provider_retry_after_observed` 驱动可取消指数退避。
 - **进度相位与异常防泄露**：`AgTurnEvent::StepProgress` 统一承接 `正在深度思考…`、`正在组织工具参数…`、`正在整理较早对话…` 与 `网络繁忙，N 秒后自动重试…`；`ModelOutputDecoder` 对畸形 `<binder-turn-control...` 开标签静默剥离，且 `finish_optional` 不再因残缺前缀误拒原生工具批次。
 
+## §9 受控网络研究工具与网关代理契约（BR-AG-DATA-015）
+
+- **`web_search`**（`ReadOnly`，并发安全，`timeout_ms = 15_000`，`ui_view_kind = web`）：
+  - 入参：`{ query: string (1..400), max_results?: integer (1..8, default 5), recency_days?: integer (1..365) }`。
+  - 代理端点：`POST {gateway_base}/v1/web/search`，携带 `token`（`SessionToken`）与查询参数，复走服务端 `checkGate`；严禁附带本地文档、选区、文件树或会话历史。
+  - 回执：`{ source: "web_research", data_only: true, query, provider, fetched_at, results: [{ title, domain, url, snippet }] }`。
+- **`web_fetch`**（`ReadOnly`，并发安全，`timeout_ms = 20_000`，`ui_view_kind = web`）：
+  - 入参：`{ url: string, max_chars?: integer (500..10000, default 6000) }`。
+  - 双重安全门：客户端 `WebResearchUrlGuard`（单调不可逆 `MonotonicGuard`）+ 网关 DNS 解析后二次 SSRF 校验；拒绝非 `http/https`、嵌入凭据、localhost/私有网段/回环/链路本地/内网域名与跨源重定向；匿名 GET、响应体 ≤ 2 MiB、输出经结构化 JSON 裁剪。
+  - 代理端点：`POST {gateway_base}/v1/web/fetch`，复走服务端 `checkGate`。
+  - 回执：`{ source: "web_research", data_only: true, url, final_url, domain, title, fetched_at, status_code, content, truncated }`。
+- **常见错误码**：`AG_WEB_URL_BLOCKED`（协议/凭据/SSRF/内网拦截）、`AG_WEB_REDIRECT_BLOCKED`（跨源重定向拦截）、`AG_WEB_FETCH_FAILED` / `AG_WEB_SEARCH_FAILED`（网关或上游失败，如实回注模型）。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-23 | v1.54 | Phase 2 受控网络研究（BR-AG-DATA-015）：新增 §9 `web_search` / `web_fetch` 工具与 `/v1/web/search`、`/v1/web/fetch` 网关代理契约及 SSRF/跨源重定向错误码。 |
 | 2026-11-23 | v1.54 | AG-V2-WAVE2-UI-SYNC-01：登记 `ag_steer_turn` 运行中纠偏、`Retry-After`（数字秒 + HTTP-Date 30s 封顶）与 `cacheReadTokens/cacheWriteTokens` 透传、`StepProgress` 压缩/重试进度相位、畸形 `<binder-turn-control` 防泄露剥离，并清理 §440 旧 `_binderTurn` 必填矛盾描述。 |
 | 2026-11-13 | v1.53 | AG-BASELINE-CONVERGENCE-01：确立 Agent 1.0 极简基线协议——免除新回合 `_binderTurn` 必填与 `<binder-turn-control>` XML 封套强制校验、`write_content` 并入 `propose_edit`、建立单 Turn 内置预览同步握手与 `read_ctx` 原地刷新契约。 |
 | 2026-10-31 | v1.52 | PI-AG-LIMIT-REMOVE-14：删除模型轮次/只读/写入/纠错/收尾额度与 budget_exhausted；仅保留上下文、原子块操作与副作用边界。 |

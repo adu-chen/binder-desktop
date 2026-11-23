@@ -19,6 +19,8 @@ const TOOL_VERB_MAP: Record<string, string> = {
   import_image_asset: "导入图片素材",
   plan_workspace_operation: "规划文件操作",
   propose_decision: "等待你的确认",
+  web_search: "搜索公开网页",
+  web_fetch: "读取网页正文",
 };
 
 const TOOL_DONE_VERB_MAP: Record<string, string> = {
@@ -34,6 +36,8 @@ const TOOL_DONE_VERB_MAP: Record<string, string> = {
   import_image_asset: "导入图片",
   plan_workspace_operation: "规划文件操作",
   propose_decision: "发起确认",
+  web_search: "搜索网页",
+  web_fetch: "读取网页",
 };
 
 export function humanizeToolName(name: string): string {
