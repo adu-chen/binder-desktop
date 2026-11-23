@@ -1365,15 +1365,20 @@ fn prepare_task_run_for_tool(
     tool_decision_allows: bool,
     task_run_id: &mut Option<String>,
 ) -> Option<IpcError> {
+    let effective_tool_name = if tool_name == "propose_format_convert" {
+        "plan_workspace_operation"
+    } else {
+        tool_name
+    };
     if !tool_decision_allows
         || !scope_candidates_ok
-        || !ag::task::tool_requires_task_run(tool_name)
+        || !ag::task::tool_requires_task_run(effective_tool_name)
         || task_run_id.is_some()
     {
         return None;
     }
     let created = match state.db.lock() {
-        Ok(conn) => ag::task::begin_for_tool_product(&conn, workspace_id, session_id, tool_name)
+        Ok(conn) => ag::task::begin_for_tool_product(&conn, workspace_id, session_id, effective_tool_name)
             .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))
             .and_then(|task_run_id| {
                 task_run_id.ok_or_else(|| {

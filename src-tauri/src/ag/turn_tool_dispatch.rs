@@ -127,7 +127,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
             ag::tool::ToolDecision::Allow
                 if matches!(
                     facts.call.name.as_str(),
-                    "propose_decision" | "plan_workspace_operation"
+                    "propose_decision" | "plan_workspace_operation" | "propose_format_convert"
                 ) =>
             {
                 let task = facts
@@ -135,68 +135,94 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     .expect("control capability binds TaskRun")
                     .to_string();
                 let name = facts.call.name.clone();
-                let parameters = (*facts.params).clone();
-                let target_paths = facts
-                    .scope_candidates
-                    .as_ref()
-                    .ok()
-                    .and_then(|paths| paths.clone());
-                let source_turn = facts.turn_id.to_string();
-                let executed = ag::capability_runtime::execute(
-                    (*facts.state).clone(),
-                    (*facts.capability_identity).clone(),
-                    Arc::clone(facts.cancelled),
-                    std::time::Duration::from_secs(30),
-                    move |state| {
-                        if name == "propose_decision" {
-                            if !parameters.get("summary").and_then(|value| value.as_str()).is_some_and(|summary| !summary.trim().is_empty())
-                                || parameters.get("detail").is_some_and(|value| !value.is_string())
-                                || parameters.get("options").is_some_and(|value| !value.as_array().is_some_and(|options| options.iter().all(|option| option.as_str().is_some_and(|option| !option.trim().is_empty())))) {
-                                return Err(IpcError::new("AG_TOOL_ARG", "确认参数无效", false, false));
-                            }
-                            let kind = parameters.get("kind").and_then(|value| value.as_str()).ok_or_else(|| IpcError::new("AG_TOOL_ARG", "缺少 kind", false, false))?;
-                            let payload = serde_json::json!({
-                                "summary": parameters.get("summary"), "detail": parameters.get("detail"),
-                                "options": parameters.get("options"), "targetPaths": target_paths,
-                            });
-                            let conn = state.db.lock().map_err(|_| IpcError::new("WS_DB_BUSY", "数据库连接繁忙", true, false))?;
-                            let decision = ag::task::propose_decision(&conn, &task, kind, payload)
-                                .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))?;
-                            let result = serde_json::json!({ "request_id": decision.request_id, "status": "waiting_confirm",
-                                "summary": "已创建任务级确认请求；原 AgentTurn 正在等待用户确认或取消。" });
-                            Ok((decision, result))
-                        } else {
-                            let mut parameters = parameters;
-                            if let Some(object) = parameters.as_object_mut() {
-                                object.insert("taskRunId".into(), serde_json::Value::String(task));
-                                object.insert("sourceTurnId".into(), serde_json::Value::String(source_turn.clone()));
-                            }
-                            let value = route_plan_workspace_operation(&CommandRequest {
-                                command: "ws.plan_operation".into(), correlation_id: format!("ag-wop-{source_turn}"), params: parameters,
-                            }, state)?;
-                            let decision: crate::types::DecisionRequestV1 = value.get("decision_request").cloned()
-                                .and_then(|value| serde_json::from_value(value).ok())
-                                .ok_or_else(|| IpcError::new("AG_DECISION_RECEIPT_MISSING", "资源操作计划已创建，但确认回执缺失；请核对效果", false, false))?;
-                            let result = serde_json::json!({ "plan_id": value.get("plan").and_then(|plan| plan.get("plan_id")),
-                                "status": "waiting_confirm", "summary": "已生成工作区资源操作确认卡；确认前未修改磁盘，原 AgentTurn 正在等待裁决。" });
-                            Ok((decision, result))
+                let compiled_convert = if name == "propose_format_convert" {
+                    Some(ag::format_convert_tools::compile_format_convert_to_workspace_plan(
+                        facts.read_ctx,
+                        facts.params,
+                    ))
+                } else {
+                    None
+                };
+                if let Some(Err(error)) = compiled_convert {
+                    execution_failure = Some(error.clone());
+                    (
+                        format!("能力执行失败：[{}] {}", error.code, error.message),
+                        false,
+                    )
+                } else {
+                    let (parameters, convert_meta) = match compiled_convert {
+                        Some(Ok((plan_params, direction, summary))) => {
+                            (plan_params, Some((direction, summary)))
                         }
-                    },
-                    |(decision, _)| vec![crate::types::ToolCallReceiptReferenceV1 {
-                        kind: crate::types::ToolCallReceiptReferenceKind::DecisionRequest, id: decision.request_id.clone(),
-                    }],
-                ).await;
-                match executed {
-                    Ok((decision_request, result)) => {
-                        decision = Some(decision_request);
-                        (result.to_string(), true)
-                    }
-                    Err(error) => {
-                        execution_failure = Some(error.clone());
-                        (
-                            format!("能力执行失败：[{}] {}", error.code, error.message),
-                            false,
-                        )
+                        _ => ((*facts.params).clone(), None),
+                    };
+                    let target_paths = facts
+                        .scope_candidates
+                        .as_ref()
+                        .ok()
+                        .and_then(|paths| paths.clone());
+                    let source_turn = facts.turn_id.to_string();
+                    let executed = ag::capability_runtime::execute(
+                        (*facts.state).clone(),
+                        (*facts.capability_identity).clone(),
+                        Arc::clone(facts.cancelled),
+                        std::time::Duration::from_secs(30),
+                        move |state| {
+                            if name == "propose_decision" {
+                                if !parameters.get("summary").and_then(|value| value.as_str()).is_some_and(|summary| !summary.trim().is_empty())
+                                    || parameters.get("detail").is_some_and(|value| !value.is_string())
+                                    || parameters.get("options").is_some_and(|value| !value.as_array().is_some_and(|options| options.iter().all(|option| option.as_str().is_some_and(|option| !option.trim().is_empty())))) {
+                                    return Err(IpcError::new("AG_TOOL_ARG", "确认参数无效", false, false));
+                                }
+                                let kind = parameters.get("kind").and_then(|value| value.as_str()).ok_or_else(|| IpcError::new("AG_TOOL_ARG", "缺少 kind", false, false))?;
+                                let payload = serde_json::json!({
+                                    "summary": parameters.get("summary"), "detail": parameters.get("detail"),
+                                    "options": parameters.get("options"), "targetPaths": target_paths,
+                                });
+                                let conn = state.db.lock().map_err(|_| IpcError::new("WS_DB_BUSY", "数据库连接繁忙", true, false))?;
+                                let decision = ag::task::propose_decision(&conn, &task, kind, payload)
+                                    .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))?;
+                                let result = serde_json::json!({ "request_id": decision.request_id, "status": "waiting_confirm",
+                                    "summary": "已创建任务级确认请求；原 AgentTurn 正在等待用户确认或取消。" });
+                                Ok((decision, result))
+                            } else {
+                                let mut parameters = parameters;
+                                if let Some(object) = parameters.as_object_mut() {
+                                    object.insert("taskRunId".into(), serde_json::Value::String(task));
+                                    object.insert("sourceTurnId".into(), serde_json::Value::String(source_turn.clone()));
+                                }
+                                let value = route_plan_workspace_operation(&CommandRequest {
+                                    command: "ws.plan_operation".into(), correlation_id: format!("ag-wop-{source_turn}"), params: parameters,
+                                }, state)?;
+                                let decision: crate::types::DecisionRequestV1 = value.get("decision_request").cloned()
+                                    .and_then(|value| serde_json::from_value(value).ok())
+                                    .ok_or_else(|| IpcError::new("AG_DECISION_RECEIPT_MISSING", "资源操作计划已创建，但确认回执缺失；请核对效果", false, false))?;
+                                let summary = if let Some((dir, msg)) = convert_meta {
+                                    format!("{msg}（方向：{}，有损：{}；确认前未修改磁盘，原 AgentTurn 正在等待裁决。）", dir.label(), dir.is_lossy())
+                                } else {
+                                    "已生成工作区资源操作确认卡；确认前未修改磁盘，原 AgentTurn 正在等待裁决。".to_string()
+                                };
+                                let result = serde_json::json!({ "plan_id": value.get("plan").and_then(|plan| plan.get("plan_id")),
+                                    "status": "waiting_confirm", "summary": summary });
+                                Ok((decision, result))
+                            }
+                        },
+                        |(decision, _)| vec![crate::types::ToolCallReceiptReferenceV1 {
+                            kind: crate::types::ToolCallReceiptReferenceKind::DecisionRequest, id: decision.request_id.clone(),
+                        }],
+                    ).await;
+                    match executed {
+                        Ok((decision_request, result)) => {
+                            decision = Some(decision_request);
+                            (result.to_string(), true)
+                        }
+                        Err(error) => {
+                            execution_failure = Some(error.clone());
+                            (
+                                format!("能力执行失败：[{}] {}", error.code, error.message),
+                                false,
+                            )
+                        }
                     }
                 }
             }

@@ -29,6 +29,7 @@ const TOOL_VERB_MAP: Record<string, string> = {
   read_spreadsheet_overview: "查看表格概览",
   read_spreadsheet_range: "读取表格数据",
   read_image: "查看图片内容",
+  propose_format_convert: "生成格式转换提案",
 };
 
 const TOOL_DONE_VERB_MAP: Record<string, string> = {
@@ -54,6 +55,7 @@ const TOOL_DONE_VERB_MAP: Record<string, string> = {
   read_spreadsheet_overview: "查看表格概览",
   read_spreadsheet_range: "读取表格数据",
   read_image: "查看图片",
+  propose_format_convert: "生成转换提案",
 };
 
 export function humanizeToolName(name: string): string {

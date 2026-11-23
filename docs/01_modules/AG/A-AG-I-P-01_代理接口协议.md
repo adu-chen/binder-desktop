@@ -765,10 +765,17 @@ list_tables 返回值为准，ImageOperation 仍以 list_images 的当前基线�
   - 回执：`{ source: "web_research", data_only: true, url, final_url, domain, title, fetched_at, status_code, content, truncated }`。
 - **常见错误码**：`AG_WEB_URL_BLOCKED`（协议/凭据/SSRF/内网拦截）、`AG_WEB_REDIRECT_BLOCKED`（跨源重定向拦截）、`AG_WEB_FETCH_FAILED` / `AG_WEB_SEARCH_FAILED`（网关或上游失败，如实回注模型）。
 
+## §10 受控格式转换提案契约（BR-AG-DATA-016）
+
+- **`propose_format_convert`**（`TaskControl`，非并发安全，`timeout_ms = 20_000`，`ui_view_kind = workspace_plan`）：
+  - 入参：`{ source_path: string, target_path: string }`；仅允许 `.txt -> .md` 或 `.md -> .txt`，且 `source_path != target_path`，均受工作区边界校验（`X-FORBID-004`）。
+  - 执行：经 `AgentReadContext::snapshot(source_path)` 冻结来源（优先 `LogicalState`），执行纯文本/Markdown 确定性转换并生成保真/有损说明，复用 `route_plan_workspace_operation` 创建 `CreateDocumentBundle` 与 `DecisionRequest`，回合停在 `AwaitingDecision`；确认前不创建目标文件、不改写来源。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-23 | v1.55 | Phase 2 受控格式转换提案（BR-AG-DATA-016）：新增 §10 `propose_format_convert` 工具与 CreateDocumentBundle 复用契约。 |
 | 2026-11-23 | v1.54 | Phase 2 受控网络研究（BR-AG-DATA-015）：新增 §9 `web_search` / `web_fetch` 工具与 `/v1/web/search`、`/v1/web/fetch` 网关代理契约及 SSRF/跨源重定向错误码。 |
 | 2026-11-23 | v1.54 | AG-V2-WAVE2-UI-SYNC-01：登记 `ag_steer_turn` 运行中纠偏、`Retry-After`（数字秒 + HTTP-Date 30s 封顶）与 `cacheReadTokens/cacheWriteTokens` 透传、`StepProgress` 压缩/重试进度相位、畸形 `<binder-turn-control` 防泄露剥离，并清理 §440 旧 `_binderTurn` 必填矛盾描述。 |
 | 2026-11-13 | v1.53 | AG-BASELINE-CONVERGENCE-01：确立 Agent 1.0 极简基线协议——免除新回合 `_binderTurn` 必填与 `<binder-turn-control>` XML 封套强制校验、`write_content` 并入 `propose_edit`、建立单 Turn 内置预览同步握手与 `read_ctx` 原地刷新契约。 |

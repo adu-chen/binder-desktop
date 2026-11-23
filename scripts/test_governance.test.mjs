@@ -157,11 +157,12 @@ describe('Test Governance', () => {
       .sort();
 
     expect(requirements).toHaveLength(18);
-    expect(activeRequirements).toHaveLength(15);
+    expect(activeRequirements).toHaveLength(16);
     expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-010');
+    expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-012');
     expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-018');
     expect(deferredRequirements).toEqual([
-      'REQ-AG-012', 'REQ-AG-014', 'REQ-AG-016',
+      'REQ-AG-014', 'REQ-AG-016',
     ]);
     for (const requirement of activeRequirements) {
       expect(mappings.some((mapping) => (
@@ -177,7 +178,8 @@ describe('Test Governance', () => {
     expect(adus).toContain('### 需求映射表');
     expect(adus).toContain('### 状态机注册表');
     expect(adus).toMatch(/\|\s*REQ-AG-010\s*\|[^\n]*\|\s*active\s*\|/);
-    expect(adus).toMatch(/\|\s*REQ-AG-012\s*\|[^\n]*\|\s*deferred\s*\|/);
+    expect(adus).toMatch(/\|\s*REQ-AG-012\s*\|[^\n]*\|\s*active\s*\|/);
+    expect(adus).toMatch(/\|\s*REQ-AG-014\s*\|[^\n]*\|\s*deferred\s*\|/);
     expect(adus).toMatch(/\|\s*REQ-AG-009\s*\|\s*CONSTRAINT\s*\|\s*X-SHARED-002\s*\|\s*mapped\s*\|/);
     for (const machineId of ['SM-AG-01', 'SM-AG-02', 'SM-AG-03', 'SM-AG-04']) {
       expect(adus).toMatch(new RegExp(`\\|\\s*${machineId}\\s*\\|\\s*AG\\s*\\|`));

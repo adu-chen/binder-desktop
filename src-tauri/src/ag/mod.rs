@@ -55,6 +55,9 @@ pub mod spreadsheet_tools;
 /// Phase 2 · 多模态视觉读取工具（read_image）。
 pub mod vision_tools;
 
+/// Phase 2 · 受控格式转换提案工具（propose_format_convert，BR-AG-DATA-016）。
+pub mod format_convert_tools;
+
 /// PI-AG-08B · 工具执行（只读：list_docs/read_doc/search_text，经 WS 限 workspace）。
 pub mod tool_exec;
 

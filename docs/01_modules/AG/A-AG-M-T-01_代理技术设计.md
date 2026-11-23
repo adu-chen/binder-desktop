@@ -1205,13 +1205,13 @@ status: mapped
 - **节流与成本参数**（AG-03 余项）：机制已锁，数值延 G5 标定。
 - **P2 Build/CBT**：不属于 `agent-edit-1.0`；本文不持有接管/回落协议。未来启用须独立 Profile 与新的需求、设计和验证。
 - **多个既有文档**：P1 需求已在 REQ-AG-014 冻结，当前 L2 仅有 ExplicitEditTargetSet/DecisionRequest 的部分公共边界，完整规则仍为 `DESIGN_PENDING`；不得退回已被取代的“跨文档一律升级 CBT”口径。
-- **格式转换、外部文件内容**：REQ-AG-012/016 已冻结但尚未完成 AG L2 全量映射，当前不得以工具存在或实现片段宣称设计完成。
+- **外部文件内容**：REQ-AG-016 已冻结但尚未完成 AG L2 全量映射，当前不得以工具存在或实现片段宣称设计完成。
 - 模型选择、提示词、上下文预算数值属实现期/运营配置，不入规则。
 
 ## §11 后续设计入口
 
 1. Active 规则、状态机与接口的现有差异在对应 DESIGN Scope 内修正，并以本文件、A-AG-M-S-01、A-AG-I-P-01 分层持有真值。
-2. REQ-AG-012/014/016 只能在各自独立 DESIGN Scope 补齐 REQ_MAP、状态/接口（如需要）和验证卡；在此之前保持 `DESIGN_PENDING`。
+2. REQ-AG-014/016 只能在各自独立 DESIGN Scope 补齐 REQ_MAP、状态/接口（如需要）和验证卡；在此之前保持 `DESIGN_PENDING`。
 3. Build/CBT、自动记忆/知识、模板工作流等 P2 路线不得复用本节作为启用依据，必须先回到 REQUIREMENT Scope。
 4. **Agent 1.0 极简基线架构收敛（AG-BASELINE-CONVERGENCE-01，2026-11-13）**：
    - 固守「模型返回 Diff -> 立即修改前端 `LogicalState`（受控预览直接进入 `LogicalState`）」核心铁律（`BR-CORE-STATE-001`），不引入影子层；
@@ -1253,10 +1253,27 @@ target_id: BR-AG-DATA-015
 status: mapped
 -->
 
+## 受控格式转换提案（propose_format_convert）
+
+<!-- RULE
+rule_id: BR-AG-DATA-016
+主链路: AG-TOOL
+域: DATA
+-->
+`propose_format_convert`（`ToolPermission::TaskControl`）仅支持工作区内单文件的 TXT → Markdown（无损文本保留，不宣称自动语义结构化）与 Markdown → TXT（明示有损，剥离样式/语法标记为纯文本且不承诺往返）；严禁 HTML、DOCX/BDocx、批量或同路径原地覆盖。执行时先经 `AgentReadContext` 冻结来源（已打开取 `LogicalState`，未打开取 `DiskState`），生成转换正文并编译为 `CreateDocumentBundle`（`WorkspaceOperationPlan` + `DecisionRequest`）前置裁决；确认前不写盘、不改写来源，确认后由 WS 创建目标 `DiskState`、ED 打开标签并投影初始内容 Diff。
+
+<!-- REQ_MAP
+req_id: REQ-AG-012
+target_type: RULE
+target_id: BR-AG-DATA-016
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-23 | v2.91 | Phase 2 受控格式转换提案（REQ-AG-012）：新增 BR-AG-DATA-016 与 REQ_MAP，定义 propose_format_convert（TXT <-> Markdown 目标副本 CreateDocumentBundle + 有损说明）。 |
 | 2026-11-23 | v2.90 | Phase 2 受控网络研究（REQ-AG-010）：新增 BR-AG-DATA-015 与 REQ_MAP，定义经云网关代理的 web_search / web_fetch 只读工具、客户端+服务端双重 SSRF 守卫、跨源重定向阻断与 EvidenceLedger 来源溯源。 |
 | 2026-11-17 | v2.89 | M2 意图识别与目标范围收敛：在 `_binderTurn` / `IntentResultV2` 引入 `editGranularity`（`micro_edit | local_polish | structural_refactor | long_continuation`），驱动 PromptManifest 路由收窄、提示词策略裁剪与已验证选区先读豁免，防止过度读取与过度确认；修正 v2.87 与代码不一致的 `_binderTurn` 免除描述。 |
 | 2026-11-14 | v2.88 | UI 契约修订（原型 docs/binder_ui/agent-orchestration.html）：允许复杂任务展示常驻编排坞（默认折叠、只读 TaskRun 投影，不设自动继续开关与暂停/恢复）；运行中 Composer 主按钮原位切换为「停止」并经 ag_cancel_turn 结算 TaskRun；补齐失败/中断恢复位与状态色语义（执行中绿 / 等待琥珀 / 失败红 / 结束中性，路线修订用中性色，完成步骤禁用删除线）；等待原因与 DecisionBar 去重、输入与主按钮同源门控。 |

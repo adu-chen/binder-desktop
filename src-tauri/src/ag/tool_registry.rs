@@ -136,7 +136,11 @@ pub(super) fn resolve_capability_grant_v2(
         && !is_runtime_workspace_effect;
     let mut allowed_tools = if runtime_is_active {
         // TaskControl 只创建确认点，不直接写文档或资源。
-        vec!["plan_workspace_operation", "propose_decision"]
+        vec![
+            "plan_workspace_operation",
+            "propose_decision",
+            "propose_format_convert",
+        ]
     } else {
         Vec::new()
     };
@@ -834,6 +838,25 @@ pub fn validate_requested_tool_for_grant(
             return ToolDecision::Reject(reason);
         }
     }
+    if name == "propose_format_convert" {
+        let src = params
+            .get("source_path")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        let dst = params
+            .get("target_path")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        if let Err(reason) = super::format_convert_tools::validate_convert_pair(src, dst) {
+            return ToolDecision::Reject(reason);
+        }
+        if let Err(reason) = normalize_workspace_path(src) {
+            return ToolDecision::Reject(reason);
+        }
+        if let Err(reason) = normalize_workspace_path(dst) {
+            return ToolDecision::Reject(reason);
+        }
+    }
     if name == "workspace_glob"
         && !params
             .get("pattern")
@@ -1197,6 +1220,14 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Asset,
+    },
+    ToolDef {
+        name: "propose_format_convert",
+        permission: ToolPermission::TaskControl,
+        capability_id: "format_convert",
+        requires_fresh_host_context: true,
+        timeout_ms: 20_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::WorkspacePlan,
     },
 ];
 
@@ -1696,6 +1727,22 @@ fn common_tool_definitions_json() -> serde_json::Value {
                         "path": { "type": "string", "description": "工作区内图片相对路径（PNG/JPEG/WebP）" }
                     },
                     "required": ["path"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "propose_format_convert",
+                "description": "受控最小格式转换提案（仅支持 .txt → .md 与 .md → .txt）：以冻结来源（已打开读 LogicalState，未打开读 DiskState）生成目标副本 CreateDocumentBundle 前置确认卡，绝不改写来源，Markdown → TXT 明示有损。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "source_path": { "type": "string", "description": "来源文档相对路径（.txt 或 .md）" },
+                        "target_path": { "type": "string", "description": "新建目标副本相对路径（.md 或 .txt，不可与来源同路径）" }
+                    },
+                    "required": ["source_path", "target_path"],
                     "additionalProperties": false
                 }
             }
@@ -2324,7 +2371,7 @@ mod tests {
 
     #[test]
     fn tools_registered_with_expected_permissions() {
-        assert_eq!(TOOLS.len(), 22);
+        assert_eq!(TOOLS.len(), 23);
         assert!(is_registered("read_doc"));
         assert!(is_registered("list_docs"));
         assert!(is_registered("search_text"));
@@ -2342,6 +2389,7 @@ mod tests {
         assert!(is_registered("read_spreadsheet_overview"));
         assert!(is_registered("read_spreadsheet_range"));
         assert!(is_registered("read_image"));
+        assert!(is_registered("propose_format_convert"));
         assert!(!is_registered("report_project"));
         assert!(!is_registered("move_doc"));
         assert!(!is_registered("create_folder"));

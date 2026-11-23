@@ -258,11 +258,11 @@ open_issues: 无；共享对象、状态机、执行与恢复契约由 A-WS-M-T-
 req_id: REQ-AG-012
 title: 最小格式转换提案
 owner_module: AG
-status: deferred
+status: active
 summary: 对用户明确提出的 TXT→Markdown 或 Markdown→TXT 请求，AG 先以冻结来源生成转换结果，并将目标资源创建与初始内容绑定为 CreateDocumentBundle；已打开来源以当前 LogicalState 为输入，未打开来源以标明读取时点的 DiskState 为输入。DecisionRequest 必须展示来源、输入/输出格式、目标路径和保真或损失说明，AG 不改写来源
 source_doc: REQ-CORE-013、R-CORE-X-D-02 §3/§4、A-DOC-M-D-01（REQ-DOC-006）
 acceptance: TXT→Markdown 不被表述为自动语义结构化；Markdown→TXT 在裁决信息中明示有损且不承诺样式、结构、表格、图片或可逆往返；确认后先创建真实目标 DiskState，再打开标签并投影转换结果初始内容 Diff；内容卡接受不重复创建文件，保存写入已存目标，目标继续编辑使旧卡失效且文件保留；生成/资源创建失败不伪称目标可用；HTML、通用 DOCX、批量或原地转换不产生工具授权，BDocx 不被作为通用转换入口
-open_issues: 转换意图、格式能力开关、Proposal 载荷、来源快照、目标命名、错误形状、Trace 和工具/运行时授权归 AG/DE/DOC/ED/WS/SYS DESIGN Scope；本 L1 不定义工具或接口
+open_issues: 无；转换工具契约、有损说明与 CreateDocumentBundle 映射归 A-AG-M-T-01（BR-AG-DATA-016）与 A-AG-I-P-01
 -->
 
 <!-- REQ
@@ -425,3 +425,4 @@ acceptance: 手改数量 3 后代理读到 3；生成卡片含目标表与范围
 | 2026-11-09 | v2.35 | DOCX-NATIVE-ALIGNMENT-01：统一 §3、`REQ-AG-001/002/014` 使用正式术语 `BDocx` / `EditDraft`（`*.draft.docx`），清理禁用别名 `编辑副本`/`处理副本`。 |
 | 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
 | 2026-11-23 | v2.36 | Phase 2 人类裁决激活 REQ-AG-010：活跃 AgentTurn 默认开放经云网关代理的受控公开网页研究（web_search / web_fetch），保持双重 SSRF 守卫、仅出站查询/URL、[DATA-ONLY] 隔离与来源可追溯。 |
+| 2026-11-23 | v2.37 | Phase 2 人类裁决激活 REQ-AG-012：开放 TXT <-> Markdown 目标副本格式转换提案工具（propose_format_convert），经 CreateDocumentBundle 前置裁决、绝不改写来源并明示有损边界。 |
