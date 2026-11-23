@@ -10,7 +10,7 @@ import {
   type AgentComposerDraft,
 } from "../../store/agStore";
 import { modelKey, modelStore, useModelStore } from "../../store/modelStore";
-import { cancelActiveTurn, listPresetModels, startTurn } from "../../services/agService";
+import { cancelActiveTurn, listPresetModels, startTurn, steerActiveTurn } from "../../services/agService";
 import { useWsStore } from "../../store/wsStore";
 import {
   DOC_REF_MIME,
@@ -451,6 +451,22 @@ export function Composer() {
     setAtQuery(null);
   };
 
+  const steer = () => {
+    if (!editor || !sending || blockedByDecision) return;
+    const snapshot = serializeEditor(editor);
+    const text = snapshot.prompt.trim();
+    if (!text) return;
+    void steerActiveTurn(text).then((accepted) => {
+      if (accepted) {
+        editor.commands.clearContent(true);
+        const emptyDraft = emptyComposerDraft();
+        setDraft(emptyDraft);
+        agStore.setComposerDraft(draftSessionIdRef.current, emptyDraft);
+        setAtQuery(null);
+      }
+    });
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!editor) return;
     if (e.key === "Escape" && atQuery) {
@@ -627,6 +643,15 @@ export function Composer() {
             </div>
           </div>
 
+          {sending && Boolean(draft.prompt.trim()) && !blockedByDecision && (
+            <button
+              className="composer-send is-ready"
+              onClick={steer}
+              title="不打断当前回合，将补充纠偏注入下一步执行（保持缓存）"
+            >
+              补充纠偏
+            </button>
+          )}
           <button
             className={`composer-send ${sendCls}`}
             onClick={sending ? () => void cancelActiveTurn() : send}

@@ -533,9 +533,9 @@ pub enum RoundOutcome {
 enum GatewaySseEvent {
     Chunk(String),
     Progress(&'static str),
-    ToolCalls(Vec<GwToolCall>, Option<serde_json::Value>),
+    ToolCalls(Vec<GwToolCall>, Option<serde_json::Value>, Option<serde_json::Value>),
     Done(String, Option<serde_json::Value>, Option<serde_json::Value>),
-    Error(IpcError),
+    Error(IpcError, Option<u64>),
 }
 
 impl GatewaySseEvent {
@@ -545,7 +545,7 @@ impl GatewaySseEvent {
             Self::Progress(_) => "progress",
             Self::ToolCalls(..) => "tool_calls",
             Self::Done(..) => "done",
-            Self::Error(_) => "error",
+            Self::Error(..) => "error",
         }
     }
 }
@@ -628,7 +628,11 @@ fn parse_gateway_sse_frame(raw: &[u8]) -> Result<(GatewaySseEvent, usize), IpcEr
                 }
                 calls.push(call);
             }
-            GatewaySseEvent::ToolCalls(calls, json.get("argument_proofs").cloned())
+            GatewaySseEvent::ToolCalls(
+                calls,
+                json.get("argument_proofs").cloned(),
+                json.get("usage").filter(|v| v.is_object()).cloned(),
+            )
         }
         "done" => {
             let reason = json
@@ -664,7 +668,11 @@ fn parse_gateway_sse_frame(raw: &[u8]) -> Result<(GatewaySseEvent, usize), IpcEr
                 .get("retriable")
                 .and_then(serde_json::Value::as_bool)
                 .ok_or_else(invalid_shape)?;
-            GatewaySseEvent::Error(IpcError::new(code, message, retriable, false))
+            let retry_after_ms = json
+                .get("retry_after_ms")
+                .and_then(serde_json::Value::as_u64)
+                .map(|ms| ms.min(30_000));
+            GatewaySseEvent::Error(IpcError::new(code, message, retriable, false), retry_after_ms)
         }
         _ => return Err(invalid_sse_event("模型流包含未知 SSE 事件")),
     };
@@ -978,7 +986,7 @@ impl RequestLifecycleTrace {
         }
         let response = match event {
             GatewaySseEvent::Chunk(text) => serde_json::json!({"text": text}),
-            GatewaySseEvent::ToolCalls(calls, _) => {
+            GatewaySseEvent::ToolCalls(calls, _, _) => {
                 use sha2::{Digest, Sha256};
                 serde_json::json!({"tool_calls": calls.iter().map(|call| {
                     let json_error = serde_json::from_str::<serde_json::Value>(&call.arguments)
@@ -1000,7 +1008,7 @@ impl RequestLifecycleTrace {
             }
             GatewaySseEvent::Progress(phase) => serde_json::json!({"phase": phase}),
             // Error messages can echo upstream credentials; keep fixed error metadata only.
-            GatewaySseEvent::Error(error) => {
+            GatewaySseEvent::Error(error, _) => {
                 serde_json::json!({"code": error.code, "retriable": error.retriable})
             }
         };
@@ -1251,6 +1259,22 @@ where
 
     if !status.is_success() {
         let code = status.as_u16();
+        if let Some(retry_after_ms) = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .filter(|secs| secs.is_finite() && *secs >= 0.0)
+            .map(|secs| ((secs * 1000.0).round() as u64).min(30_000))
+        {
+            let _ = on_observation(
+                "provider_retry_after_observed",
+                serde_json::json!({
+                    "roundIndex": round_index,
+                    "retryAfterMs": retry_after_ms,
+                }),
+            );
+        }
         // 401 门禁拒绝/令牌失效 → 清令牌缓存，下轮自动重登录（X-FORBID-002：不缓存通过）。
         if code == 401 {
             clear_session_token();
@@ -1436,6 +1460,13 @@ where
                 }
                 GatewaySseEvent::Progress(phase) => {
                     counters.progress_event_count += 1;
+                    let _ = on_observation(
+                        "provider_progress_observed",
+                        serde_json::json!({
+                            "roundIndex": trace.round_index,
+                            "phase": phase,
+                        }),
+                    );
                     if counters.progress_event_count == 1 {
                         trace.emit(
                             "first_model_progress",
@@ -1443,7 +1474,10 @@ where
                         );
                     }
                 }
-                GatewaySseEvent::ToolCalls(calls, proofs) => {
+                GatewaySseEvent::ToolCalls(calls, proofs, usage) => {
+                    if let Some(usage_val) = usage {
+                        on_observation("provider_usage_observed", usage_val)?;
+                    }
                     let mut batch_proof_matches = true;
                     for (index, call) in calls.iter().enumerate() {
                         let argument_hash =
@@ -1496,6 +1530,9 @@ where
                 }
                 GatewaySseEvent::Done(reason, proof, accounting) => {
                     if let Some(mut accounting) = accounting {
+                        if let Some(usage_val) = accounting.get("usage").filter(|v| v.is_object()).cloned() {
+                            on_observation("provider_usage_observed", usage_val)?;
+                        }
                         accounting["roundIndex"] = trace.round_index.into();
                         on_observation("provider_capacity_observed", accounting)?;
                     }
@@ -1540,7 +1577,16 @@ where
                         }),
                     );
                 }
-                GatewaySseEvent::Error(error) => {
+                GatewaySseEvent::Error(error, retry_after_ms) => {
+                    if let Some(ms) = retry_after_ms {
+                        let _ = on_observation(
+                            "provider_retry_after_observed",
+                            serde_json::json!({
+                                "roundIndex": trace.round_index,
+                                "retryAfterMs": ms,
+                            }),
+                        );
+                    }
                     trace.finish(
                         "provider_error",
                         serde_json::json!({
@@ -1661,7 +1707,7 @@ where
                 GatewaySseEvent::ToolCalls(..) => {
                     return Err(invalid_sse_event("辅助产出不接受工具请求"));
                 }
-                GatewaySseEvent::Error(error) => return Err(error),
+                GatewaySseEvent::Error(error, _) => return Err(error),
             }
         }
     }
@@ -2761,6 +2807,7 @@ mod tests {
                 arguments: invalid_arguments.into(),
             }],
             None,
+            None,
         );
         assert!(trace.model_io_response(&response, 1).is_none());
         let full_trace = RequestLifecycleTrace {
@@ -2809,6 +2856,7 @@ mod tests {
                         arguments: valid_arguments.clone(),
                     }],
                     None,
+                    None,
                 ),
                 4,
             )
@@ -2827,12 +2875,15 @@ mod tests {
         assert_eq!(text_response.to_string().lines().count(), 1);
         let error_response = full_trace
             .model_io_response(
-                &GatewaySseEvent::Error(IpcError::new(
-                    "SYNTHETIC_FAILURE",
-                    "SECRET_UPSTREAM_CREDENTIAL",
-                    true,
-                    false,
-                )),
+                &GatewaySseEvent::Error(
+                    IpcError::new(
+                        "SYNTHETIC_FAILURE",
+                        "SECRET_UPSTREAM_CREDENTIAL",
+                        true,
+                        false,
+                    ),
+                    None,
+                ),
                 6,
             )
             .unwrap();

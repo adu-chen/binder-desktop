@@ -991,7 +991,19 @@ pub fn exec_read_only(
         );
     }
     if result_chars > super::prompt_runtime::TOOL_RESULT_MAX_SERIALIZED_CHARS {
-        return Err(IpcError::new("AG_TOOL_RESULT_TOO_LARGE", "结构或列表结果超过单次预算，未返回截断正文、JSON或编辑节点。阅读可改用 read_doc(view=text) 正文分页；编辑用 list_blocks 定位后缩小 blocks；本次不登记已读证据。", true, false));
+        // V2 副本拆门禁 #3: 超 12K 不再硬拒报 AG_TOOL_RESULT_TOO_LARGE，改为头尾预览截断放行。
+        let raw_chars = result.chars().count();
+        let head_len = 6_000usize.min(raw_chars / 2);
+        let tail_len = 3_500usize.min(raw_chars.saturating_sub(head_len));
+        let head: String = result.chars().take(head_len).collect();
+        let tail: String = result
+            .chars()
+            .skip(raw_chars.saturating_sub(tail_len))
+            .collect();
+        let omitted = raw_chars.saturating_sub(head_len + tail_len);
+        return Ok(format!(
+            "{head}\n\n[... 输出较长，中间已省略 {omitted} 字符（总计 {raw_chars} 字符）；如需中间细节可缩小 blocks/范围或用 read_doc(view=\"text\") 分页读取 ...]\n\n{tail}"
+        ));
     }
     Ok(result)
 }
@@ -1763,12 +1775,9 @@ mod tests {
             serde_json::json!({"path":"huge.txt","view":"structure"}),
             serde_json::json!({"path":"huge.txt","blocks":["0"]}),
         ] {
-            assert_eq!(
-                exec_read_only(&read_ctx, "read_doc", &args)
-                    .unwrap_err()
-                    .code,
-                "AG_TOOL_RESULT_TOO_LARGE"
-            );
+            let truncated = exec_read_only(&read_ctx, "read_doc", &args)
+                .expect("V2 拆门禁 #3: 超 12K 输出应头尾截断放行");
+            assert!(truncated.contains("输出较长，中间已省略"));
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -2522,5 +2531,32 @@ mod tests {
             decode_read_cursor(&args, "notes/intro.md").unwrap(),
             Some((12, ver.to_string()))
         );
+    }
+
+    #[test]
+    fn v2_oversized_read_truncates_head_and_tail_instead_of_rejecting() {
+        let dir =
+            std::env::temp_dir().join(format!("ag-v2-truncate-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = format!(
+            "HEAD_SENTINEL_{}_TAIL_SENTINEL",
+            "\"\\汉".repeat(12_000)
+        );
+        std::fs::write(dir.join("huge.txt"), &body).unwrap();
+        let read_ctx = ctx(&dir);
+        let out = exec_read_only(
+            &read_ctx,
+            "read_doc",
+            &serde_json::json!({"path": "huge.txt", "blocks": ["0"]}),
+        )
+        .expect("V2 拆门禁 #3: 超 12K 输出应头尾截断放行而非硬拒");
+        assert!(out.contains("HEAD_SENTINEL_"), "应保留头部内容");
+        assert!(out.contains("输出较长，中间已省略"), "应包含省略提示标记");
+        assert!(out.contains("_TAIL_SENTINEL"), "应保留尾部内容");
+        assert!(
+            out.chars().count() < 10_000,
+            "截断后字符数应显著小于原始超长输出"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

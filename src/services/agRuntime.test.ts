@@ -3838,6 +3838,57 @@ describe("auto-continue（AG-1.0-TASKRUN-REWORK-CONTINUE-01）", () => {
   });
 
   // covers: BR-SYS-STATE-008, BR-AG-DATA-001
+  it("preview receipt ignores version advance caused by a sibling DiffCard in the same turn batch", async () => {
+    edStore.loadDoc("notes/current.md", "after-card-1", 101);
+    const origin = activeSession(agStore.getSnapshot()).id;
+    deStore.addDiff({
+      diffId: "p07-batch-1",
+      sessionId: origin,
+      turnId: "p07-batch-turn",
+      taskRunId: "p07-batch-task",
+      relPath: "notes/current.md",
+      blockId: "b1",
+      title: "preview 1",
+      before: "before-1",
+      after: "after-1",
+      state: "pending",
+      draftApplied: true,
+      draftAfterContent: "after-card-1",
+      previewContinuationRequired: true,
+    });
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command === "ag_ack_preview") {
+        // 模拟同一批次中第二张 DiffCard 在第一张 IPC 尚未返回时已应用预览
+        deStore.addDiff({
+          diffId: "p07-batch-2",
+          sessionId: origin,
+          turnId: "p07-batch-turn",
+          taskRunId: "p07-batch-task",
+          relPath: "notes/current.md",
+          blockId: "b2",
+          title: "preview 2",
+          before: "before-2",
+          after: "after-2",
+          state: "pending",
+          draftApplied: true,
+          draftAfterContent: "after-card-2",
+          previewContinuationRequired: true,
+        });
+        edStore.updateContent("notes/current.md", "after-card-2");
+        return { task_run_id: "p07-batch-task", ready: true };
+      }
+      if (command === "dispatch") return dispatchOk(arg);
+      return undefined;
+    });
+    const beforeCount = activeSession(agStore.getSnapshot()).messages.length;
+    await acknowledgePreview("p07-batch-1");
+    await acknowledgePreview("p07-batch-2");
+    expect(activeSession(agStore.getSnapshot()).messages.length).toBe(beforeCount);
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "p07-batch-1")?.state).toBe("pending");
+    expect(deStore.getSnapshot().diffs.find((d) => d.diffId === "p07-batch-2")?.state).toBe("pending");
+  });
+
+  // covers: BR-SYS-STATE-008, BR-AG-DATA-001
   it("preview rejected receipt reports in origin session without continuation", async () => {
     edStore.loadDoc("notes/current.md", "preview", 101);
     const origin = activeSession(agStore.getSnapshot()).id;

@@ -688,7 +688,7 @@ fn craft_format_from_prompt_hint(prompt: &str) -> Option<TargetCraftFormat> {
     if lower.contains(".docx") || lower.contains("word文档") || lower.contains("word 文档") {
         return Some(TargetCraftFormat::Docx);
     }
-    if lower.contains(".html") || lower.contains(".htm") {
+    if lower.contains(".html") || lower.contains(".htm") || lower.contains("html") {
         return Some(TargetCraftFormat::Html);
     }
     if lower.contains(".md") || lower.contains("markdown") {
@@ -705,6 +705,18 @@ pub fn resolve_target_craft_format(
     prompt: &str,
     history: &[context::HistTurn],
 ) -> Option<TargetCraftFormat> {
+    if matches!(intent.intent_type, context::IntentTypeV2::CreateDocument) {
+        for candidate in &intent.target_candidates {
+            if let Some(path) = candidate.rel_path.as_deref() {
+                if let Some(fmt) = craft_format_from_path(path) {
+                    return Some(fmt);
+                }
+            }
+        }
+        if let Some(fmt) = craft_format_from_prompt_hint(prompt) {
+            return Some(fmt);
+        }
+    }
     if let Some(path) = active_doc_path {
         if let Some(fmt) = craft_format_from_path(path) {
             return Some(fmt);
@@ -753,11 +765,12 @@ pub fn capability_instructions(
     intent_type: context::IntentTypeV2,
 ) -> String {
     let mut fragments = Vec::new();
+    let can_edit_target = grant.allows("propose_edit") && !grant.target_scope.is_empty();
     let skip_heavy_discovery = matches!(
         edit_granularity,
         Some(context::EditGranularityV1::MicroEdit)
     ) && has_verified_selection
-        && grant.allows("propose_edit");
+        && can_edit_target;
     if !skip_heavy_discovery
         && (grant.allows("read_doc") || grant.allows("search_text") || grant.allows("list_blocks"))
     {
@@ -776,7 +789,7 @@ pub fn capability_instructions(
     if !skip_heavy_discovery && grant.allows("propose_decision") {
         fragments.push(prompts::TASK_DECISION_INSTRUCTIONS);
     }
-    let craft_eligible = grant.allows("propose_edit")
+    let craft_eligible = can_edit_target
         || (grant.allows("plan_workspace_operation")
             && matches!(intent_type, context::IntentTypeV2::CreateDocument));
     if craft_eligible {
@@ -795,7 +808,7 @@ pub fn capability_instructions(
             }
         }
     }
-    if grant.allows("propose_edit") {
+    if can_edit_target {
         match edit_granularity {
             Some(context::EditGranularityV1::MicroEdit) => {
                 fragments.push(prompts::DOCUMENT_EDIT_MICRO_INSTRUCTIONS);
@@ -1839,6 +1852,24 @@ mod tests {
             resolve_target_craft_format(None, None, &[], &create_docx_intent, "", &[]),
             Some(TargetCraftFormat::Docx)
         );
+        // 打开 .docx 时请求新建 HTML 文档，按创建目标而非当前打开的 .docx 选择 HTML 工艺心智。
+        let create_html_intent = context::IntentResultV2 {
+            intent_type: context::IntentTypeV2::CreateDocument,
+            ..context::IntentResultV2::unresolved()
+        };
+        assert_eq!(
+            resolve_target_craft_format(
+                Some("notes/open.docx"),
+                None,
+                &[],
+                &create_html_intent,
+                "生成一个黎曼猜想解读，使用html呈现，生成文档",
+                &[],
+            ),
+            Some(TargetCraftFormat::Html)
+        );
+        assert!(prompts::CRAFT_MINDSET_HTML.contains("data-binder-editable"));
+        assert!(prompts::CRAFT_MINDSET_HTML.contains("data-binder-component"));
         // 首轮 intent 未决时，可从 prompt 线索或历史文档路径回推 .docx 工艺心智。
         assert_eq!(
             resolve_target_craft_format(

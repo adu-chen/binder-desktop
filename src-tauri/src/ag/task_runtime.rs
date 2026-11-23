@@ -1844,6 +1844,7 @@ mod ag_task_plan_runtime_tests {
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn edit_intent_has_terminal_tool_result(
     proposed_diff: bool,
     edit_blocked_reported: bool,

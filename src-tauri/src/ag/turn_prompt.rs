@@ -240,7 +240,8 @@ pub(super) fn prepare_turn_prompt(
         image_ops_available: active_bdocx,
         edit_granularity: intent_result.edit_granularity,
         has_verified_selection,
-        tools_frozen: final_only_continuation(continuation_messages),
+        // V2 层 B 修复 (B-3): 永不清空 PromptManifest 的 tools 数组，避免 tools=0 击穿 KV-Cache。
+        tools_frozen: false,
         decision_receipt_ids: decision_receipt_ids.to_vec(),
         gate_attempt,
         gate_passed: false,
@@ -276,7 +277,7 @@ pub(super) fn prepare_turn_prompt(
         .map_err(capability_error_to_ipc)?;
     let direct_transport = transport_protocol != ag::model_output::BATCH_TOOL_PROTOCOL;
     if direct_transport {
-        ag::model_output::decorate_tool_definitions(&mut tools)?;
+        // V2 层 B 修复 (B-2): 原生业务工具 Schema 不再强制注入 _binderTurn 元数据，瘦身 Schema 并降低 JSON 写坏概率。
     } else {
         tools = ag::model_output::batch_tool_definitions(&tools);
     }

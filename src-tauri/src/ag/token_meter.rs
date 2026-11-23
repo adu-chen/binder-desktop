@@ -1,0 +1,199 @@
+//! Phase 1 · 真实 TokenUsage 锚定计量器、Retry-After 退避计算与上下文溢出检测。
+//!
+//! 本模块为纯 Layer B 内核组件：零 `tauri::`、零宿主文档依赖、零网络/DB 依赖。
+
+use crate::ipc::IpcError;
+
+/// 真实 Provider Usage 锚定计量器：
+/// - 首轮未收到 Provider 真实回执前，退回字符估算（兼容既有测试）；
+/// - 一旦收到上一轮真实 `promptTokens`，即以真实值为锚点，仅对新增字符做 CJK 敏感增量估算，
+///   消除中文场景下 `chars/4` 低估 2~3 倍的失真。
+#[derive(Debug, Default, Clone)]
+pub struct TokenMeter {
+    last_prompt_tokens: Option<usize>,
+    last_anchored_chars: usize,
+    last_cache_read_tokens: Option<usize>,
+    last_cache_write_tokens: Option<usize>,
+}
+
+impl TokenMeter {
+    pub fn record_provider_usage(
+        &mut self,
+        prompt_tokens: usize,
+        cache_read_tokens: Option<usize>,
+        cache_write_tokens: Option<usize>,
+        sent_serialized_chars: usize,
+    ) {
+        self.last_prompt_tokens = Some(prompt_tokens);
+        self.last_anchored_chars = sent_serialized_chars;
+        self.last_cache_read_tokens = cache_read_tokens;
+        self.last_cache_write_tokens = cache_write_tokens;
+    }
+
+    /// 压缩或大幅重构前缀后清空锚点，下一轮重新锚定。
+    pub fn reset_anchor(&mut self) {
+        self.last_prompt_tokens = None;
+        self.last_anchored_chars = 0;
+    }
+
+    pub fn last_prompt_tokens(&self) -> Option<usize> {
+        self.last_prompt_tokens
+    }
+
+    pub fn last_cache_read_tokens(&self) -> Option<usize> {
+        self.last_cache_read_tokens
+    }
+
+    pub fn last_cache_write_tokens(&self) -> Option<usize> {
+        self.last_cache_write_tokens
+    }
+
+    /// 计算当前消息与工具表的估算 Token（优先用真实 Provider promptTokens 锚定）。
+    pub fn estimate_tokens(
+        &self,
+        messages: &[serde_json::Value],
+        tools: &serde_json::Value,
+    ) -> usize {
+        let (cur_chars, non_ascii_chars) = count_serialized_chars(messages, tools);
+        match self.last_prompt_tokens {
+            Some(base_tokens) if self.last_anchored_chars > 0 => {
+                if cur_chars >= self.last_anchored_chars {
+                    let delta_chars = cur_chars - self.last_anchored_chars;
+                    // 保守估算新增部分（兼顾中英文混合，约 2.5 chars/token，即 delta * 2 / 5）
+                    let delta_tokens = (delta_chars.saturating_mul(2)).div_ceil(5);
+                    base_tokens.saturating_add(delta_tokens)
+                } else {
+                    // 裁剪/压缩后字符数下降：按锚定时的真实密度等比缩减
+                    let scaled = (base_tokens as u128)
+                        .saturating_mul(cur_chars as u128)
+                        .div_ceil(self.last_anchored_chars as u128);
+                    usize::try_from(scaled).unwrap_or(usize::MAX)
+                }
+            }
+            _ => {
+                // 未锚定时：若未出现大量非 ASCII，保持 chars/4 兼容；否则按 ASCII/4 + 非ASCII/2 估算
+                if non_ascii_chars == 0 {
+                    cur_chars.div_ceil(4)
+                } else {
+                    let ascii = cur_chars.saturating_sub(non_ascii_chars);
+                    ascii.div_ceil(4).saturating_add(non_ascii_chars.div_ceil(2))
+                }
+            }
+        }
+    }
+}
+
+pub fn serialized_chars_len(messages: &[serde_json::Value], tools: &serde_json::Value) -> usize {
+    count_serialized_chars(messages, tools).0
+}
+
+fn count_serialized_chars(
+    messages: &[serde_json::Value],
+    tools: &serde_json::Value,
+) -> (usize, usize) {
+    let mut total = 0usize;
+    let mut non_ascii = 0usize;
+    for msg in messages {
+        if let Ok(s) = serde_json::to_string(msg) {
+            for ch in s.chars() {
+                total += 1;
+                if !ch.is_ascii() {
+                    non_ascii += 1;
+                }
+            }
+        }
+    }
+    if let Ok(s) = serde_json::to_string(tools) {
+        for ch in s.chars() {
+            total += 1;
+            if !ch.is_ascii() {
+                non_ascii += 1;
+            }
+        }
+    }
+    (total, non_ascii)
+}
+
+/// 合并本地指数退避与服务端 `Retry-After`，上限 30 秒，防止限流风暴。
+pub fn compute_effective_retry_delay_ms(
+    base_backoff_ms: u64,
+    retry_after_ms: Option<u64>,
+) -> u64 {
+    base_backoff_ms
+        .max(retry_after_ms.unwrap_or(0))
+        .min(30_000)
+}
+
+/// 识别上游模型返回的上下文窗口溢出错误，供自动 Compaction 救场使用。
+pub fn is_context_window_exceeded(error: &IpcError) -> bool {
+    if error.code == "AG_PROMPT_BUDGET_EXCEEDED" {
+        return true;
+    }
+    if !matches!(
+        error.code.as_str(),
+        "HTTP_400" | "AG_GW_HTTP_400" | "HTTP_413" | "AG_GW_HTTP_413"
+    ) {
+        return false;
+    }
+    let lower = error.message.to_ascii_lowercase();
+    lower.contains("context_length_exceeded")
+        || lower.contains("maximum context length")
+        || lower.contains("context window")
+        || lower.contains("prompt is too long")
+        || lower.contains("too many tokens")
+        || lower.contains("exceeds the maximum number of tokens")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_meter_anchors_on_real_provider_usage_and_tracks_deltas() {
+        let mut meter = TokenMeter::default();
+        let tools = serde_json::json!([]);
+        let base_msgs = vec![
+            serde_json::json!({"role": "system", "content": "sys"}),
+            serde_json::json!({"role": "user", "content": "请帮我润色这篇万字中文报告"}),
+        ];
+        let sent_chars = serialized_chars_len(&base_msgs, &tools);
+        // 假设真实上游回报 12,000 promptTokens
+        meter.record_provider_usage(12_000, Some(9_600), Some(2_400), sent_chars);
+        assert_eq!(meter.last_prompt_tokens(), Some(12_000));
+        assert_eq!(meter.last_cache_read_tokens(), Some(9_600));
+        assert_eq!(meter.estimate_tokens(&base_msgs, &tools), 12_000);
+
+        // 追加 1000 字符新消息，应按锚点 + 增量（约 +400 tokens）递增
+        let mut extended = base_msgs.clone();
+        extended.push(serde_json::json!({"role": "tool", "content": "中".repeat(1_000)}));
+        let est_after_add = meter.estimate_tokens(&extended, &tools);
+        assert!(est_after_add > 12_350 && est_after_add < 12_500);
+
+        // 压缩后字符数减半，按真实密度等比下降
+        let shrunk = vec![serde_json::json!({"role": "system", "content": "s"})];
+        assert!(meter.estimate_tokens(&shrunk, &tools) < 12_000);
+    }
+
+    #[test]
+    fn effective_retry_delay_respects_retry_after_and_caps_at_30s() {
+        assert_eq!(compute_effective_retry_delay_ms(500, None), 500);
+        assert_eq!(compute_effective_retry_delay_ms(500, Some(3_000)), 3_000);
+        assert_eq!(compute_effective_retry_delay_ms(2_000, Some(1_000)), 2_000);
+        assert_eq!(compute_effective_retry_delay_ms(500, Some(90_000)), 30_000);
+    }
+
+    #[test]
+    fn detects_upstream_context_window_overflow_errors() {
+        let openai = IpcError::new(
+            "HTTP_400",
+            "This model's maximum context length is 65536 tokens. context_length_exceeded",
+            false,
+            false,
+        );
+        assert!(is_context_window_exceeded(&openai));
+        let anthropic = IpcError::new("HTTP_400", "prompt is too long: 150000 tokens", false, false);
+        assert!(is_context_window_exceeded(&anthropic));
+        let unrelated = IpcError::new("HTTP_400", "invalid json schema", false, false);
+        assert!(!is_context_window_exceeded(&unrelated));
+    }
+}

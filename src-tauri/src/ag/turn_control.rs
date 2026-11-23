@@ -26,6 +26,7 @@ pub(crate) struct ActiveAgentTurn {
     model_binding: Option<(String, String)>,
     effects_in_flight: Arc<AtomicUsize>,
     runtime_returned: bool,
+    steer_inbox: ag::core::steer::SteerInbox,
 }
 
 #[derive(Debug, Clone)]
@@ -215,6 +216,7 @@ pub(super) fn register_active_agent_turn(
             model_binding: None,
             effects_in_flight: Arc::new(AtomicUsize::new(0)),
             runtime_returned: false,
+            steer_inbox: ag::core::steer::SteerInbox::default(),
         },
     );
     drop(turns);
@@ -649,6 +651,47 @@ pub(crate) fn ag_cancel_turn(
         finish_cancelled_parked_turn(&state, &session_id, &turn_id)?;
     }
     Ok(())
+}
+
+/// Phase 4 · 运行中轻量纠偏入队：不强杀当前回合，将在当前工具批次结算后尾追加至模型上下文（保 KV-Cache）。
+pub(super) fn drain_active_turn_steer(
+    state: &AppState,
+    session_id: &str,
+    turn_id: &str,
+) -> Vec<String> {
+    let Ok(turns) = state.active_agent_turns.lock() else {
+        return Vec::new();
+    };
+    turns
+        .get(session_id)
+        .filter(|active| active.turn_id == turn_id)
+        .map(|active| active.steer_inbox.drain_all())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub(crate) fn ag_steer_turn(
+    session_id: String,
+    text: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, IpcError> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(false);
+    }
+    let turns = state
+        .active_agent_turns
+        .lock()
+        .map_err(|_| IpcError::new("AG_STATE_LOCKED", "回合状态锁不可用", true, false))?;
+    if let Some(active) = turns.get(&session_id) {
+        if active.phase == ActiveAgentTurnPhase::Running
+            && !active.cancelled.load(Ordering::Acquire)
+        {
+            active.steer_inbox.push(trimmed);
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /**

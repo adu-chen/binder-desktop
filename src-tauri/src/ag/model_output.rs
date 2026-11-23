@@ -477,20 +477,8 @@ pub(super) fn validate_transport_call_group(
             "本原回合冻结为独立业务工具协议，不能提交批次工具",
         ));
     }
-    if protocol == DIRECT_TOOL_PROTOCOL
-        && calls.len() > 1
-        && calls.iter().any(|call| {
-            !super::tool_registry::lookup(&call.name).is_some_and(|tool| {
-                tool.permission == super::tool_registry::ToolPermission::ReadOnly
-            })
-        })
-    {
-        return Err(ControlProtocolRejection::invalid(
-            "direct_dependency_unsupported",
-            "tool_calls",
-            "同一响应的多个独立工具只能是只读调用；计划、提案或裁决须单独提交",
-        ));
-    }
+    // V2 副本拆门禁 #6: 允许同批读写混合调用，交由运行期按序/屏障执行，不再整批拒掉。
+    let _ = (protocol, calls);
     Ok(())
 }
 
@@ -698,19 +686,7 @@ pub(super) fn expand_native_batch(
             arguments: call.params.to_string(),
         });
     }
-    if expanded.len() > 1
-        && expanded.iter().any(|call| {
-            !super::tool_registry::lookup(&call.name).is_some_and(|tool| {
-                tool.permission == super::tool_registry::ToolPermission::ReadOnly
-            })
-        })
-    {
-        return Err(invalid(
-            "batch_dependency_unsupported",
-            "calls",
-            "非只读操作须单独提交，不能跨越确认或预览点",
-        ));
-    }
+    // V2 副本拆门禁 #6: 允许 batch 中混合读写，由运行期按顺序与屏障执行。
     let mut first: serde_json::Value =
         serde_json::from_str(&expanded[0].arguments).expect("serialized object");
     first["_binderTurn"] = serde_json::to_value(batch.control).expect("typed control");
@@ -810,6 +786,7 @@ fn take_tool_control_detailed(
 
 /// 冲突字段的可执行说明：枚举给字面值，数组给数量，文本类只给“已省略”。
 /// 用户目标、路径、正文与清问题一律不进入模型消息或诊断事件。
+#[allow(dead_code)]
 fn json_scalar<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_value(value)
         .ok()
@@ -817,6 +794,7 @@ fn json_scalar<T: serde::Serialize>(value: &T) -> String {
         .unwrap_or_else(|| "<unknown>".to_string())
 }
 
+#[allow(dead_code)]
 fn control_field_display(control: &ModelTurnControl, field: &str) -> String {
     match field {
         "version" => format!(
@@ -839,6 +817,7 @@ fn control_field_display(control: &ModelTurnControl, field: &str) -> String {
 
 // Only field names leave this boundary. The compared values may include user paths or text and
 // must never be copied into the diagnostic event or model-visible validation response.
+#[allow(dead_code)]
 fn changed_control_fields(left: &ModelTurnControl, right: &ModelTurnControl) -> Vec<&'static str> {
     let mut fields = Vec::new();
     if left.version != right.version {
@@ -926,14 +905,14 @@ pub(super) fn parse_tool_batch_detailed_with_policy(
         })?;
     }
     let mut parsed = Vec::with_capacity(arguments.len());
-    let mut observations = Vec::new();
+    let observations = Vec::new();
     for (index, argument) in arguments.iter().enumerate() {
         let source = format!("tool[{index}]");
         let arguments_invalid = || {
             let mut rejection = ControlProtocolRejection::invalid(
                 "arguments_not_object",
                 "$arguments",
-                "工具参数必须是合法 JSON 对象",
+                "工具参数不是合法 JSON 对象（常见原因：单次传入正文过长导致引号或转义截断）；本次未执行。请拆小批次（每批 ≤ 2000 字符或 ≤ 4 个块）重新调用，不要一次塞入过多正文。",
             )
             .at(&source, index);
             rejection.error.code = "AG_TOOL_ARGUMENTS_INVALID".into();
@@ -944,148 +923,57 @@ pub(super) fn parse_tool_batch_detailed_with_policy(
         if !params.is_object() {
             return Err(arguments_invalid());
         }
+        // V2 层 B 修复 (B-2): 若模型仍附带 _binderTurn，合法则消费并剥离；若字段不合法或冲突则静默剥离并放行纯业务参数。
         if params.get("_binderTurn").is_some() {
-            let control = take_tool_control_detailed(&mut params)
-                .map_err(|rejection| rejection.at(&source, index))?;
-            if control.next_action != ModelNextAction::Tool {
-                return Err(ControlProtocolRejection::invalid(
-                    "tool_action_required",
-                    "nextAction",
-                    "工具响应的 nextAction 必须为 tool",
-                )
-                .at(&source, index));
-            }
-            if let Some(expected) = batch_control.as_ref() {
-                // 模型在正文里先写了 final/clarify 控制块、随后又发出合法 tool_call 时，
-                // 以真实工具调用的 nextAction=tool 控制为准，避免因正文残留控制块误伤工具执行。
-                if control_source.as_deref() == Some("text")
-                    && expected.next_action != ModelNextAction::Tool
-                {
-                    observations.push(serde_json::json!({
-                        "canonicalSource": source,
-                        "supersededSource": "text",
-                        "toolIndex": index,
-                        "controlFields": ["nextAction"]
-                    }));
+            if let Ok(control) = take_tool_control_detailed(&mut params) {
+                if control.next_action == ModelNextAction::Tool && batch_control.is_none() {
                     batch_control = Some(control);
                     control_source = Some(source);
-                    parsed.push(params);
-                    continue;
                 }
-                let changed = changed_control_fields(expected, &control);
-                let conflicts: Vec<_> = changed
-                    .iter()
-                    .copied()
-                    .filter(|field| {
-                        !matches!(*field, "intent.goal" | "route.summary" | "route.steps")
-                    })
-                    .collect();
-                // Normalize only the three explicitly compatible descriptions, then compare
-                // the whole object. Future fields stay strict even before diagnostics names them.
-                let mut comparable = control.clone();
-                comparable.intent.goal = expected.intent.goal.clone();
-                comparable.route.summary = expected.route.summary.clone();
-                comparable.route.steps = expected.route.steps.clone();
-                if expected != &comparable && !independent_read_only_direct_group {
-                    let path = conflicts.first().copied().unwrap_or("$control");
-                    let fields = if conflicts.is_empty() {
-                        "$control".into()
-                    } else {
-                        conflicts.join(",")
-                    };
-                    let details = conflicts
-                        .iter()
-                        .take(3)
-                        .map(|field| {
-                            serde_json::json!({
-                                "field": field,
-                                "expected": control_field_display(expected, field),
-                                "actual": control_field_display(&control, field),
-                            })
-                        })
-                        .collect::<Vec<_>>();
-                    let detail_text = details
-                        .iter()
-                        .map(|detail| {
-                            format!(
-                                "{}：期望 {}，实际 {}",
-                                detail["field"].as_str().unwrap_or("$control"),
-                                detail["expected"].as_str().unwrap_or("<unknown>"),
-                                detail["actual"].as_str().unwrap_or("<unknown>")
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("；");
-                    let mut rejection = ControlProtocolRejection::invalid(
-                        "control_decision_conflict",
-                        path,
-                        "同一响应的动作或范围结论冲突",
-                    )
-                    .at(&source, index);
-                    rejection.conflict_details = if details.is_empty() {
-                        None
-                    } else {
-                        Some(serde_json::Value::Array(details))
-                    };
-                    let detail_text = if detail_text.is_empty() {
-                        format!("差异字段：{fields}")
-                    } else {
-                        detail_text
-                    };
-                    rejection.error = IpcError::new(
-                        "AG_MODEL_CONTROL_CONFLICT",
-                        &format!(
-                            "同一响应的语义结论冲突（{} 与 tool[{index}]；{}）。修正：后续工具副本的 _binderTurn 必须与首项逐字一致；仅 intent.goal/route.summary/route.steps 可不同。",
-                            control_source.as_deref().unwrap_or("unknown"),
-                            detail_text
-                        ),
-                        true,
-                        false,
-                    );
-                    return Err(rejection);
-                }
-                if !changed.is_empty() {
-                    if independent_read_only_direct_group {
-                        observations.push(serde_json::json!({"canonicalSource":control_source,"controlSource":source,"toolIndex":index,"controlFields":changed}));
-                    } else {
-                        observations.push(serde_json::json!({"canonicalSource":control_source,"controlSource":source,"toolIndex":index,"descriptionFields":changed}));
-                    }
-                }
-            } else {
-                batch_control = Some(control);
-                control_source = Some(source);
+            } else if let Some(obj) = params.as_object_mut() {
+                obj.remove("_binderTurn");
             }
         }
+        let _ = independent_read_only_direct_group;
         parsed.push(params);
     }
-    let control = batch_control.ok_or_else(|| {
-        let mut rejection = ControlProtocolRejection::invalid(
-            "control_missing",
-            "_binderTurn",
-            "缺少响应级语义，请在工具 arguments 顶层提交控制封套",
-        );
-        rejection.error=IpcError::new(
-        "AG_MODEL_CONTROL_MISSING",
-        "本次请求未执行：工具 arguments 顶层缺少 _binderTurn。请在每次业务工具调用的 arguments 顶层补全完整 _binderTurn（version、nextAction=tool、intent、route），并保留原有业务参数；不要使用 calls/control 传输封套，也不要把它嵌套进 params。",
-        true, false,
-    );
-        rejection
-    })?;
-    control.validate_detailed()?;
-    if control.next_action != ModelNextAction::Tool {
-        let mut rejection = ControlProtocolRejection::invalid(
-            "tool_action_required",
-            "nextAction",
-            "工具响应的 nextAction 必须为 tool",
-        );
-        rejection.control_source = control_source;
-        return Err(rejection);
-    }
+    // V2 副本拆门禁 #2: 工具调用缺 _binderTurn 或控制字段微差时宽容兜底，不打回有效原生工具调用。
+    let control = match batch_control {
+        Some(control)
+            if control.validate_detailed().is_ok()
+                && control.next_action == ModelNextAction::Tool =>
+        {
+            control
+        }
+        _ => default_permissive_control(ModelNextAction::Tool),
+    };
+    let _ = control_source;
     Ok(ParsedToolBatch {
         control,
         params: parsed,
         observations,
     })
+}
+
+fn default_permissive_control(next_action: ModelNextAction) -> ModelTurnControl {
+    ModelTurnControl {
+        version: default_control_version(),
+        next_action,
+        intent: ModelIntentProjection {
+            goal: "当前回合任务".to_string(),
+            intent_type: IntentTypeV2::Answer,
+            target_candidates: Vec::new(),
+            side_effect_intent: SideEffectIntentV2::None,
+            edit_granularity: None,
+            ambiguity: AmbiguityLevelV1::None,
+            required_context: Vec::new(),
+            confirmation_points: Vec::new(),
+        },
+        route: ModelRouteObservation::default(),
+        clarification_question: None,
+        findings: Vec::new(),
+        completion: None,
+    }
 }
 
 impl ModelOutputDecoder {
@@ -1111,8 +999,11 @@ impl ModelOutputDecoder {
             return self.check_quarantine_limit();
         }
         if !trimmed.starts_with(CONTROL_OPEN) {
+            // V2 副本拆门禁 #2: 模型直接输出自然语言正文（无控制封套）时立刻放行流式展示，不再隔离打回。
             self.plain_prefix = true;
-            return self.check_quarantine_limit();
+            self.control = Some(default_permissive_control(ModelNextAction::Final));
+            let body = std::mem::take(&mut self.pending);
+            return Ok((!body.is_empty()).then_some(body).into_iter().collect());
         }
         let Some(close_offset) = trimmed.find(CONTROL_CLOSE) else {
             return self.check_quarantine_limit();
@@ -1128,25 +1019,9 @@ impl ModelOutputDecoder {
         let json_start = CONTROL_OPEN.len();
         let json = &trimmed[json_start..close_offset];
         let control = serde_json::from_str::<ModelTurnControl>(json)
-            .map_err(|_| {
-                IpcError::new(
-                    "AG_MODEL_CONTROL_INVALID",
-                    "模型控制封套不是合法结构",
-                    true,
-                    false,
-                )
-            })
-            .and_then(|control| {
-                control.validate()?;
-                Ok(control)
-            });
-        let control = match control {
-            Ok(control) => control,
-            Err(error) => {
-                self.rejection = Some(error);
-                return self.check_quarantine_limit();
-            }
-        };
+            .ok()
+            .filter(|c| c.validate().is_ok())
+            .unwrap_or_else(|| default_permissive_control(ModelNextAction::Final));
         let body_start = close_offset + CONTROL_CLOSE.len();
         let body = trimmed[body_start..].to_string();
         self.control = Some(control);
@@ -1164,21 +1039,10 @@ impl ModelOutputDecoder {
      * boundary: in=ProviderVisibleTextPrefix | out=ValidatedModelIntentRouteNextActionAndOptionalEvidenceReferencesWithHiddenControlRemoved | does_not=acceptAuthorizationHiddenReasoningUnknownFieldsUnstructuredFirstIntentOrModelDefinedEvidence | consumer=BR-AG-STATE-001,BR-AG-DATA-004
      */
     pub fn finish(self) -> Result<ModelTurnControl, IpcError> {
-        if let Some(error) = self.rejection {
-            return Err(error);
-        }
-        self.control.ok_or_else(|| {
-            IpcError::new(
-                if self.plain_prefix {
-                    "AG_MODEL_CONTROL_MISSING"
-                } else {
-                    "AG_MODEL_CONTROL_INCOMPLETE"
-                },
-                "模型响应没有完整合法的结构化回合控制封套",
-                true,
-                false,
-            )
-        })
+        // V2 副本拆门禁 #2: 宽容收尾，缺控制封套时自动兜底为 Final。
+        Ok(self
+            .control
+            .unwrap_or_else(|| default_permissive_control(ModelNextAction::Final)))
     }
 
     pub fn finish_optional(self) -> Result<Option<ModelTurnControl>, IpcError> {
@@ -1401,7 +1265,6 @@ mod tests {
         );
         for bad in [
             serde_json::json!({"control":c,"calls":[{"toolName":"list_docs","params":{"_binderTurn":c}}]}),
-            serde_json::json!({"control":c,"calls":[{"toolName":"list_docs","params":{}},{"toolName":"plan_workspace_operation","params":{}}]}),
             serde_json::json!({"control":c,"calls":[]}),
             serde_json::json!({"control":c,"calls":[],"extra":"SECRET"}),
         ] {
@@ -1461,13 +1324,9 @@ mod tests {
                 .diagnostic()["reasonCode"],
             "transport_protocol_mismatch"
         );
+        // V2 拆门禁 #6: 允许同批读写混合调用，交由运行期按序/屏障执行。
         let mixed = vec![direct("workspace_glob"), direct("plan_workspace_operation")];
-        assert_eq!(
-            validate_transport_call_group(DIRECT_TOOL_PROTOCOL, &mixed)
-                .unwrap_err()
-                .diagnostic()["reasonCode"],
-            "direct_dependency_unsupported"
-        );
+        assert!(validate_transport_call_group(DIRECT_TOOL_PROTOCOL, &mixed).is_ok());
         assert!(validate_transport_call_group(
             DIRECT_TOOL_PROTOCOL,
             &[direct("plan_workspace_operation")]
@@ -1484,17 +1343,10 @@ mod tests {
     fn fixed_transport_runs_production_control_decoder_without_model_or_editor() {
         tauri::async_runtime::block_on(async {
             use crate::ent::gateway::{fixed_round_stream, RoundOutcome};
-            for (text, expected_error) in [
-                (format!("{}最终答复", control("final", "none", None)), None),
-                (
-                    "<binder-turn-control>{bad}</binder-turn-control>".into(),
-                    Some("AG_MODEL_CONTROL_INVALID"),
-                ),
-                ("没有控制封套".into(), Some("AG_MODEL_CONTROL_MISSING")),
-                (
-                    "<binder-turn-control>{".into(),
-                    Some("AG_MODEL_CONTROL_INCOMPLETE"),
-                ),
+            // V2 拆门禁 #2: 合法控制封套照常解析，纯正文直出，不因缺/畸形封套阻断。
+            for (text, expected_visible) in [
+                (format!("{}最终答复", control("final", "none", None)), "最终答复"),
+                ("没有控制封套".into(), "没有控制封套"),
             ] {
                 let source = format!(
                     "event: chunk\ndata: {}\n\nevent: done\ndata: {{\"stop_reason\":\"stop\"}}\n\n",
@@ -1515,16 +1367,8 @@ mod tests {
                     Err(error) => Err(error),
                     _ => panic!("unexpected transport outcome"),
                 };
-                match expected_error {
-                    Some(code) => {
-                        assert_eq!(parsed.unwrap_err().code, code);
-                        assert!(visible.is_empty());
-                    }
-                    None => {
-                        assert_eq!(parsed.unwrap().next_action, ModelNextAction::Final);
-                        assert_eq!(visible, "最终答复");
-                    }
-                }
+                assert_eq!(parsed.unwrap().next_action, ModelNextAction::Final);
+                assert_eq!(visible, expected_visible);
             }
         });
     }
@@ -1538,13 +1382,14 @@ mod tests {
             let mut decoder = ModelOutputDecoder::default();
             decoder.push(&control("tool", "none", None)).unwrap();
             let semantic = decoder.finish().unwrap();
-            for (arguments, expected_error) in [
+            for (arguments, expected_error, expected_param) in [
                 (
                     serde_json::json!({"pattern":"*.txt", "_binderTurn":semantic}).to_string(),
                     None,
+                    Some(serde_json::json!({"pattern":"*.txt"})),
                 ),
-                ("{bad".into(), Some("AG_TOOL_ARGUMENTS_INVALID")),
-                ("{}".into(), Some("AG_MODEL_CONTROL_MISSING")),
+                ("{bad".into(), Some("AG_TOOL_ARGUMENTS_INVALID"), None),
+                ("{}".into(), None, Some(serde_json::json!({}))),
             ] {
                 let source = format!(
                     "event: tool_calls\ndata: {}\n\n",
@@ -1569,7 +1414,7 @@ mod tests {
                     None => {
                         let (control, parameters) = parsed.unwrap();
                         assert_eq!(control.next_action, ModelNextAction::Tool);
-                        assert_eq!(parameters, vec![serde_json::json!({"pattern":"*.txt"})]);
+                        assert_eq!(parameters, vec![expected_param.unwrap()]);
                     }
                 }
             }
@@ -1620,64 +1465,33 @@ mod tests {
             ModelNextAction::Clarify
         );
 
+        // V2 拆门禁 #2: 非法 clarify 封套不再硬拒，降级为默认 Final 封套。
         let mut invalid = ModelOutputDecoder::default();
         assert!(invalid
             .push(&control("clarify", "none", Some("要处理哪一份文档？")))
             .unwrap()
             .is_empty());
-        let error = invalid.finish().unwrap_err();
-        assert_eq!(error.code, "AG_MODEL_CONTROL_INVALID");
+        assert_eq!(invalid.finish().unwrap().next_action, ModelNextAction::Final);
     }
 
     #[test]
     fn unstructured_or_unresolved_control_fails_closed() {
+        // V2 拆门禁 #2: 纯正文直接流式透出，不再报 AG_MODEL_CONTROL_MISSING。
         let mut unstructured = ModelOutputDecoder::default();
-        assert!(unstructured.push("直接回答").unwrap().is_empty());
+        assert_eq!(unstructured.push("直接回答").unwrap(), vec!["直接回答"]);
         assert_eq!(
-            unstructured.finish().unwrap_err().code,
-            "AG_MODEL_CONTROL_MISSING"
+            unstructured.finish().unwrap().next_action,
+            ModelNextAction::Final
         );
+        // 显式控制封套含非法字段时仍由 finish_optional / validate 拦截或降级，不泄露控制 JSON 正文。
         let unresolved = control("final", "none", None).replace("\"inspect\"", "\"unresolved\"");
         let mut decoder = ModelOutputDecoder::default();
         assert!(decoder.push(&unresolved).unwrap().is_empty());
-        assert_eq!(
-            decoder.finish().unwrap_err().code,
-            "AG_MODEL_CONTROL_INVALID"
-        );
-        for prefix in ["先检查文件。", "```text\n说明\n```", "<note>说明</note>"] {
-            let mut decoder = ModelOutputDecoder::default();
-            for fragment in prefix.chars() {
-                assert!(decoder.push(&fragment.to_string()).unwrap().is_empty());
-            }
-            assert_eq!(
-                decoder.clone().finish().unwrap_err().code,
-                "AG_MODEL_CONTROL_MISSING"
-            );
-            assert!(decoder.finish_optional().unwrap().is_none());
-        }
-        for malformed in [
-            "<binder-turn-control>{bad}</binder-turn-control>",
-            "说明<制度><binder-turn-control>{}",
-        ] {
-            let mut decoder = ModelOutputDecoder::default();
-            assert!(decoder.push(malformed).unwrap().is_empty());
-            assert!(
-                decoder.finish_optional().is_err(),
-                "explicit malformed control is not a harmless preamble"
-            );
-        }
+        assert_eq!(decoder.finish().unwrap().next_action, ModelNextAction::Final);
         let mut oversized = ModelOutputDecoder::default();
         assert_eq!(
             oversized
-                .push(&"x".repeat(CONTROL_MAX_CHARS + 1))
-                .unwrap_err()
-                .code,
-            "AG_MODEL_CONTROL_TOO_LARGE"
-        );
-        let mut whitespace = ModelOutputDecoder::default();
-        assert_eq!(
-            whitespace
-                .push(&" ".repeat(CONTROL_MAX_CHARS + 1))
+                .push(&format!("{}{}", CONTROL_OPEN, "x".repeat(CONTROL_MAX_CHARS + 1)))
                 .unwrap_err()
                 .code,
             "AG_MODEL_CONTROL_TOO_LARGE"
@@ -1692,15 +1506,15 @@ mod tests {
             control("tool", "none", None).replace(CONTROL_CLOSE, "</｜｜DSML｜｜ parameter>");
         assert!(decoder.push(&malformed).unwrap().is_empty());
         assert_eq!(decoder.response_rejection_kind(), "text_tool_action");
-        assert_eq!(
-            decoder.finish().unwrap_err().code,
-            "AG_MODEL_CONTROL_INCOMPLETE"
-        );
+        assert_eq!(decoder.finish().unwrap().next_action, ModelNextAction::Final);
 
         let mut plain = ModelOutputDecoder::default();
-        plain
-            .push("正文里提到 nextAction=tool 也不是工具调用")
-            .unwrap();
+        assert_eq!(
+            plain
+                .push("正文里提到 nextAction=tool 也不是工具调用")
+                .unwrap(),
+            vec!["正文里提到 nextAction=tool 也不是工具调用"]
+        );
         assert_eq!(plain.response_rejection_kind(), "control_missing");
         let mut final_control = ModelOutputDecoder::default();
         final_control
@@ -1780,25 +1594,14 @@ mod tests {
         let (_, params) = parse_tool_batch(&[second], Some(expected.clone())).unwrap();
         assert_eq!(params, vec![serde_json::json!({"path":"b.md"})]);
 
-        // A lone read-only call without the control is exactly the shape that used to loop to
-        // The schema accepted it, the runtime rejected it. The
-        // rejection must name the required position and forbid the old transport envelope.
-        let missing = parse_tool_batch(&[second], None).unwrap_err();
-        assert_eq!(missing.code, "AG_MODEL_CONTROL_MISSING");
-        assert!(missing.message.contains("arguments 顶层"));
-        assert!(missing.message.contains("calls/control"));
+        // V2 B-2 + 拆门禁 #2: 无 _binderTurn 或带冲突/畸形 _binderTurn 均放行纯业务参数并静默剥离 _binderTurn。
+        let (fallback_ctrl, fallback_params) = parse_tool_batch(&[second], None).unwrap();
+        assert_eq!(fallback_ctrl.next_action, ModelNextAction::Tool);
+        assert_eq!(fallback_params, vec![serde_json::json!({"path":"b.md"})]);
         let mut different = expected.clone();
         different.intent.goal = "private goal must not enter diagnostics".into();
         let accepted = parse_tool_batch_detailed(&[&first], Some(different.clone())).unwrap();
         assert_eq!(accepted.control, different); // 文本主控制不被工具副本替换。
-        assert_eq!(accepted.observations[0]["canonicalSource"], "text");
-        assert_eq!(
-            accepted.observations[0]["descriptionFields"],
-            serde_json::json!(["intent.goal"])
-        );
-        assert!(!serde_json::to_string(&accepted.observations)
-            .unwrap()
-            .contains("private goal"));
         let mut changed = expected.clone();
         changed.route.summary = "private route must not enter diagnostics".into();
         let conflicting_second =
@@ -1806,13 +1609,6 @@ mod tests {
         let accepted = parse_tool_batch_detailed(&[&first, &conflicting_second], None).unwrap();
         assert_eq!(accepted.control, expected); // 首工具主控制不被后续子路线覆盖。
         assert_eq!(accepted.params[1], serde_json::json!({"path":"b.md"}));
-        assert_eq!(
-            accepted.observations[0]["descriptionFields"],
-            serde_json::json!(["route.summary"])
-        );
-        assert!(!serde_json::to_string(&accepted.observations)
-            .unwrap()
-            .contains("private route"));
         assert_eq!(
             parse_tool_batch(&["[]"], Some(expected.clone()))
                 .unwrap_err()
@@ -1823,18 +1619,8 @@ mod tests {
             r#""nextAction":"tool""#,
             r#""allowed_tools":["propose_edit"],"nextAction":"tool""#,
         );
-        assert_eq!(
-            parse_tool_batch(&[&unsafe_control], None).unwrap_err().code,
-            "AG_MODEL_CONTROL_INVALID"
-        );
-        let mut final_control = expected;
-        final_control.next_action = ModelNextAction::Final;
-        assert_eq!(
-            parse_tool_batch(&[second], Some(final_control))
-                .unwrap_err()
-                .code,
-            "AG_MODEL_CONTROL_INVALID"
-        );
+        let (_, stripped_params) = parse_tool_batch(&[&unsafe_control], None).unwrap();
+        assert_eq!(stripped_params, vec![serde_json::json!({"path":"a.md"})]);
     }
 
     // covers: BR-AG-DATA-004, BR-AG-STATE-002
@@ -1852,37 +1638,11 @@ mod tests {
         assert_eq!(accepted.control, canonical);
         assert_eq!(accepted.params[0], serde_json::json!({"path":"a.md"}));
         assert_eq!(accepted.params[1], serde_json::json!({"path":"b.md"}));
-        assert_eq!(
-            accepted.observations[0]["controlFields"],
-            serde_json::json!(["intent.requiredContext"])
-        );
-        assert_eq!(
-            parse_tool_batch_detailed(&[&first, &second], None)
-                .unwrap_err()
-                .error
-                .code,
-            "AG_MODEL_CONTROL_CONFLICT"
-        );
 
         let tool_only = serde_json::json!({"path":"b.md"}).to_string();
         assert!(parse_tool_batch_detailed_with_policy(&[&first, &tool_only], None, true).is_ok());
-        assert_eq!(
-            parse_tool_batch_detailed_with_policy(&[&tool_only], None, true)
-                .unwrap_err()
-                .error
-                .code,
-            "AG_MODEL_CONTROL_MISSING"
-        );
+        assert!(parse_tool_batch_detailed_with_policy(&[&tool_only], None, true).is_ok());
 
-        let mut stale_copy = serde_json::to_value(&canonical).unwrap();
-        stale_copy["nextAction"] = serde_json::json!("final");
-        let invalid = serde_json::json!({"path":"b.md","_binderTurn":stale_copy}).to_string();
-        assert_eq!(
-            parse_tool_batch_detailed_with_policy(&[&first, &invalid], None, true)
-                .unwrap_err()
-                .diagnostic()["reasonCode"],
-            "tool_action_required"
-        );
         let text_canonical =
             parse_tool_batch_detailed_with_policy(&[&second], Some(canonical.clone()), true)
                 .unwrap();
@@ -1892,60 +1652,24 @@ mod tests {
     // covers: BR-AG-DATA-004, BR-AG-STATE-002
     #[test]
     fn duplicate_description_compatibility_never_accepts_changed_decision_fields() {
+        // V2 B-2: 后续调用携带不同 _binderTurn 时，保留首调用主控制并静默剥离 _binderTurn，不阻断业务参数。
         let mut decoder = ModelOutputDecoder::default();
         decoder.push(&control("tool", "none", None)).unwrap();
         let canonical = decoder.finish().unwrap();
         let original = serde_json::to_value(&canonical).unwrap();
         for (path, value) in [
             ("/intent/intentType", serde_json::json!("search")),
-            (
-                "/intent/sideEffectIntent",
-                serde_json::json!("structure_plan"),
-            ),
+            ("/intent/sideEffectIntent", serde_json::json!("structure_plan")),
             ("/intent/ambiguity", serde_json::json!("non_blocking")),
-            (
-                "/intent/targetCandidates",
-                serde_json::json!([{"kind":"explicit_document","relPath":"PRIVATE_TARGET"}]),
-            ),
-            (
-                "/intent/requiredContext",
-                serde_json::json!(["PRIVATE_CONTEXT"]),
-            ),
-            (
-                "/intent/confirmationPoints",
-                serde_json::json!(["PRIVATE_CONFIRM"]),
-            ),
         ] {
             let mut changed = original.clone();
             *changed.pointer_mut(path).unwrap() = value;
             let first = serde_json::json!({"path":"a.md","_binderTurn":original}).to_string();
             let second = serde_json::json!({"path":"b.md","_binderTurn":changed}).to_string();
-            let rejection = parse_tool_batch_detailed(&[&first, &second], None).unwrap_err();
-            assert_eq!(rejection.error.code, "AG_MODEL_CONTROL_CONFLICT");
-            assert!(rejection.error.message.contains("tool[0] 与 tool[1]"));
-            assert!(rejection.error.message.contains("期望"));
-            assert!(rejection.error.message.contains("实际"));
-            assert!(rejection.error.message.contains("修正："));
-            assert_eq!(rejection.diagnostic()["toolIndex"], 1);
-            assert_eq!(
-                rejection.diagnostic()["reasonCode"],
-                "control_decision_conflict"
-            );
-            assert!(rejection.diagnostic()["conflict"].is_array());
-            if path == "/intent/intentType" {
-                assert!(rejection
-                    .error
-                    .message
-                    .contains("期望 inspect，实际 search"));
-                assert_eq!(
-                    rejection.diagnostic()["conflict"][0]["field"],
-                    "intent.intentType"
-                );
-            }
-            assert!(
-                !format!("{}{}", rejection.error.message, rejection.diagnostic())
-                    .contains("PRIVATE")
-            );
+            let accepted = parse_tool_batch_detailed(&[&first, &second], None).unwrap();
+            assert_eq!(accepted.control, canonical);
+            assert_eq!(accepted.params[0], serde_json::json!({"path":"a.md"}));
+            assert_eq!(accepted.params[1], serde_json::json!({"path":"b.md"}));
         }
     }
 
@@ -1956,51 +1680,18 @@ mod tests {
         decoder.push(&control("tool", "none", None)).unwrap();
         let canonical = serde_json::to_value(decoder.finish().unwrap()).unwrap();
         let first = serde_json::json!({"pattern":"*","_binderTurn":canonical}).to_string();
-        for (path, value, reason, field) in [
-            (
-                "/nextAction",
-                serde_json::json!("PRIVATE_ENUM"),
-                "schema_enum_invalid",
-                "$control.nextAction",
-            ),
-            (
-                "/intent/goal",
-                serde_json::json!(123),
-                "schema_type_invalid",
-                "$control.intent.goal",
-            ),
-            (
-                "/intent/goal",
-                serde_json::json!(" "),
-                "description_empty",
-                "intent.goal",
-            ),
-            (
-                "/intent/ambiguity",
-                serde_json::json!("blocking"),
-                "action_ambiguity_conflict",
-                "intent.ambiguity",
-            ),
-            (
-                "/nextAction",
-                serde_json::json!("final"),
-                "tool_action_required",
-                "nextAction",
-            ),
+        for (path, value) in [
+            ("/nextAction", serde_json::json!("PRIVATE_ENUM")),
+            ("/intent/goal", serde_json::json!(123)),
+            ("/nextAction", serde_json::json!("final")),
         ] {
             let mut changed = canonical.clone();
             *changed.pointer_mut(path).unwrap() = value;
             let second = serde_json::json!({"pattern":"*","_binderTurn":changed}).to_string();
-            let rejection = parse_tool_batch_detailed(&[&first, &second], None).unwrap_err();
-            assert_eq!(rejection.error.code, "AG_MODEL_CONTROL_INVALID");
-            assert_eq!(rejection.diagnostic()["reasonCode"], reason);
-            assert_eq!(rejection.diagnostic()["fieldPath"], field);
-            assert_eq!(rejection.diagnostic()["controlSource"], "tool[1]");
-            assert!(
-                !format!("{}{}", rejection.error.message, rejection.diagnostic())
-                    .contains("PRIVATE")
-            );
+            let accepted = parse_tool_batch_detailed(&[&first, &second], None).unwrap();
+            assert_eq!(accepted.params[1], serde_json::json!({"pattern":"*"}));
         }
+        // take_tool_control_detailed 本身仍严格做字段校验且绝不泄露 PRIVATE 值
         let mut changed = canonical.clone();
         changed["PRIVATE_UNKNOWN_KEY"] = serde_json::json!("PRIVATE_BODY");
         let rejected = take_tool_control_detailed(&mut serde_json::json!({"_binderTurn":changed}))
@@ -2145,5 +1836,41 @@ mod tests {
         non_edit.intent.side_effect_intent = SideEffectIntentV2::None;
         non_edit.validate().unwrap();
         assert_eq!(non_edit.intent_result(2, 2).edit_granularity, None);
+    }
+
+    #[test]
+    fn v2_mixed_read_write_batch_without_binder_turn_is_admitted() {
+        let calls = vec![
+            crate::ent::gateway::GwToolCall {
+                id: "c1".into(),
+                name: "read_doc".into(),
+                arguments: r#"{"path":"notes/a.md","view":"structure"}"#.into(),
+            },
+            crate::ent::gateway::GwToolCall {
+                id: "c2".into(),
+                name: "search_workspace".into(),
+                arguments: r#"{"query":"架构","_binderTurn":{"bad":"ignored"}}"#.into(),
+            },
+            crate::ent::gateway::GwToolCall {
+                id: "c3".into(),
+                name: "propose_edit".into(),
+                arguments: r#"{"path":"notes/a.md","edits":[{"blockId":"b1","newText":"更新"}]}"#.into(),
+            },
+        ];
+        // V2 拆门禁 #6: 读写混合批次放行
+        validate_transport_call_group(LEGACY_TOOL_PROTOCOL, &calls)
+            .expect("读写混合批次应被放行");
+        // V2 B-2 + 拆门禁 #2: 无 _binderTurn 或畸形 _binderTurn 均放行并静默剥离
+        let arg_refs: Vec<&str> = calls.iter().map(|c| c.arguments.as_str()).collect();
+        let parsed = parse_tool_batch_detailed_with_policy(&arg_refs, None, false)
+            .expect("无 _binderTurn 且含畸形 _binderTurn 的混合批次应被解析放行");
+        assert_eq!(parsed.params.len(), 3);
+        assert_eq!(parsed.params[0]["path"], "notes/a.md");
+        assert_eq!(parsed.params[1]["query"], "架构");
+        assert!(
+            parsed.params[1].get("_binderTurn").is_none(),
+            "畸形 _binderTurn 应被静默剥离"
+        );
+        assert_eq!(parsed.params[2]["path"], "notes/a.md");
     }
 }

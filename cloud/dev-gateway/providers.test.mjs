@@ -126,7 +126,7 @@ test('length retains trailing usage and incomplete arguments as metadata, never 
   const done = JSON.parse(output.split('\n\n').find(p => p.startsWith('event: done')).split('\ndata: ')[1]);
   expect(done.stop_reason).toBe('length');
   expect(done.completion_observation).toEqual({ requestedMaxTokens: 8192,
-    usage: { promptTokens: 11000, completionTokens: 8192, totalTokens: 19192, reasoningTokens: 0 },
+    usage: { promptTokens: 11000, completionTokens: 8192, totalTokens: 19192, reasoningTokens: 0, cacheReadTokens: null, cacheWriteTokens: null },
     pendingToolArguments: [{ toolIndex: 0, argumentsUtf8Bytes: Buffer.byteLength(argumentsText),
       argumentsSha256: createHash('sha256').update(argumentsText).digest('hex'), jsonValid: false }] });
   expect(output).not.toContain('event: tool_calls');
@@ -142,7 +142,7 @@ test('Anthropic max_tokens retains input/output usage and rejects partial tool u
   ], { kind: 'anthropic', url: 'https://example.invalid/stream' }, { maxTokens: 8192 });
   const done = JSON.parse(output.split('\n\n').find(p => p.startsWith('event: done')).split('\ndata: ')[1]);
   expect(done.stop_reason).toBe('max_tokens');
-  expect(done.completion_observation.usage).toEqual({ promptTokens: 321, completionTokens: 8192, totalTokens: null, reasoningTokens: null });
+  expect(done.completion_observation.usage).toEqual({ promptTokens: 321, completionTokens: 8192, totalTokens: null, reasoningTokens: null, cacheReadTokens: null, cacheWriteTokens: null });
   expect(done.completion_observation.pendingToolArguments[0].jsonValid).toBe(false);
   expect(output).not.toContain('event: tool_calls');
 });

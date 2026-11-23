@@ -530,6 +530,7 @@ pub fn run() {
             ag_start_turn,
             ag::turn_runtime::ag_supply_context,
             ag_cancel_turn,
+            ag::turn_control::ag_steer_turn,
             ag_ack_preview,
             byok_upload,
             byok_list_providers,

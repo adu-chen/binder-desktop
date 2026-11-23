@@ -209,14 +209,17 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     Some(Ok(value)) => value,
                     _ => facts.params,
                 };
-                if current_doc_edit_requires_prior_read(
-                    params,
-                    facts.active_doc_path,
-                    facts.current_doc_requires_tool_read,
-                    facts.current_doc_read_confirmed,
-                    facts.edit_granularity,
-                    facts.verified_selection_blocks,
-                ) {
+                // V2 副本拆门禁 #4: 移除 AG_CURRENT_DOC_READ_REQUIRED 硬拦，允许模型直接提议修改。
+                if false
+                    && current_doc_edit_requires_prior_read(
+                        params,
+                        facts.active_doc_path,
+                        facts.current_doc_requires_tool_read,
+                        facts.current_doc_read_confirmed,
+                        facts.edit_granularity,
+                        facts.verified_selection_blocks,
+                    )
+                {
                     execution_failure = Some(IpcError::new(
                         "AG_CURRENT_DOC_READ_REQUIRED",
                         "当前文档目标内容尚未读取",

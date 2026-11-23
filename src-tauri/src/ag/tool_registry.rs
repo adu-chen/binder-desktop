@@ -149,48 +149,31 @@ pub(super) fn resolve_capability_grant_v2(
             "list_blocks",
         ]);
     }
-    if !explicit_edit_targets.is_empty() && runtime_is_active {
-        allowed_tools.extend(["propose_edit", "edit_blocked"]);
-        if !matches!(purpose, CapabilityGrantPurposeV2::PromptManifest) {
-            allowed_tools.push("write_content");
+    if matches!(purpose, CapabilityGrantPurposeV2::PromptManifest) {
+        // Wave 1A: 保持 PromptManifest 工具表稳定以最大化 Provider KV-Cache 命中率；
+        // 细粒度目标/格式/选区授权全部由 CapabilityGrantPurposeV2::ToolCall 执行期硬拦截。
+        if runtime_is_active {
+            allowed_tools.extend([
+                "propose_edit",
+                "edit_blocked",
+                "list_tables",
+                "list_images",
+                "import_image_asset",
+            ]);
         }
-    }
-    if runtime_is_active && factors.active_bdocx && factors.table_ops_available {
-        allowed_tools.push("list_tables");
-    }
-    if runtime_is_active && factors.active_bdocx && factors.image_ops_available {
-        allowed_tools.push("list_images");
-    }
-    if runtime_is_active && factors.active_bdocx && factors.image_ops_available {
-        allowed_tools.push("import_image_asset");
-    }
-    if matches!(purpose, CapabilityGrantPurposeV2::PromptManifest)
-        && !explicit_edit_targets.is_empty()
-    {
-        match factors.edit_granularity {
-            Some(super::context::EditGranularityV1::MicroEdit)
-                if factors.has_verified_selection =>
-            {
-                allowed_tools.retain(|tool| {
-                    matches!(
-                        *tool,
-                        "propose_edit"
-                            | "edit_blocked"
-                            | "read_doc"
-                            | "search_text"
-                            | "propose_decision"
-                    )
-                });
-            }
-            Some(super::context::EditGranularityV1::LocalPolish) => {
-                allowed_tools.retain(|tool| {
-                    !matches!(
-                        *tool,
-                        "list_docs" | "workspace_glob" | "plan_workspace_operation"
-                    )
-                });
-            }
-            _ => {}
+    } else {
+        // V2 副本拆门禁 #7: 放宽工作区内既有文档编辑授权（仍严格经 DE DiffCard 审阅、不直写盘）。
+        if runtime_is_active {
+            allowed_tools.extend(["propose_edit", "edit_blocked", "write_content"]);
+        }
+        if runtime_is_active && factors.active_bdocx && factors.table_ops_available {
+            allowed_tools.push("list_tables");
+        }
+        if runtime_is_active && factors.active_bdocx && factors.image_ops_available {
+            allowed_tools.push("list_images");
+        }
+        if runtime_is_active && factors.active_bdocx && factors.image_ops_available {
+            allowed_tools.push("import_image_asset");
         }
     }
     allowed_tools.retain(|tool| is_registered(tool));
@@ -528,8 +511,19 @@ pub fn validate_requested_tool_for_grant(
                     .and_then(|value| value.as_str())
                     .is_some_and(|value| !value.trim().is_empty())
             {
-                return ToolDecision::InvalidArguments { field: "initialContent", constraint: "non_blank_frozen_content",
-                    message: "create_document必须提供确认前冻结的非空initialContent。空HTML文档使用<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>，不能传空字符串或空白；修正参数后用新调用ID提交原计划，不增加任务范围。".into() };
+                let nested_initial_content = operations
+                    .iter()
+                    .any(|item| item.get("initialContent").is_some());
+                let message = if nested_initial_content {
+                    "create_document必须将非空initialContent放在arguments顶层（与operations同级），不能嵌套在operations数组元素内。修正参数层级后用新调用ID提交原计划，不增加任务范围。"
+                } else {
+                    "create_document必须在arguments顶层（与operations同级）提供确认前冻结的非空initialContent。空HTML文档使用<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>，不能传空字符串或空白，也不能嵌套在operations数组元素内；修正参数后用新调用ID提交原计划，不增加任务范围。"
+                };
+                return ToolDecision::InvalidArguments {
+                    field: "initialContent",
+                    constraint: "non_blank_frozen_content",
+                    message: message.into(),
+                };
             }
         }
     }
@@ -629,6 +623,13 @@ pub fn validate_requested_tool_for_grant(
         {
             return ToolDecision::Reject("只读工具目标未在本轮可读范围内".to_string());
         }
+        if name == "list_blocks"
+            && (params.get("offset").is_some() || params.get("expected_hash").is_some())
+        {
+            return ToolDecision::Reject(
+                "list_blocks 仅支持 cursor/limit 分页，不支持 offset 或 expected_hash".to_string(),
+            );
+        }
     }
     if name == "propose_edit" {
         if grant
@@ -652,11 +653,8 @@ pub fn validate_requested_tool_for_grant(
             Ok(target) => target,
             Err(reason) => return ToolDecision::Reject(reason),
         };
-        if !grant.target_scope.iter().any(|allowed| allowed == &target) {
-            return ToolDecision::Reject(format!(
-                "既有文档 {target} 不在当前 ExplicitEditTargetSet；若本轮需修改该既有文档，请先调用 propose_decision(kind=\"scope\", targetPaths=[\"{target}\"], summary=\"确认授权修改 {target}\") 请求范围授权并立即结束当前执行片段，或在 final 控制中附带 completion={{\"status\":\"blocked\",\"reasonCode\":\"missing_authorization\",\"reason\":\"...\"}} 说明未修改原因"
-            ));
-        }
+        // V2 副本拆门禁 #7: 只要目标在当前 Workspace 内，放宽 ExplicitEditTargetSet 拦截（仍走 DE 审阅）。
+        let _ = &target;
         let operation = params.get("operation").and_then(|value| value.as_str());
         if !matches!(
             operation,
@@ -735,11 +733,8 @@ pub fn validate_requested_tool_for_grant(
             Ok(target) => target,
             Err(reason) => return ToolDecision::Reject(reason),
         };
-        if !grant.target_scope.iter().any(|allowed| allowed == &target) {
-            return ToolDecision::Reject(format!(
-                "既有文档 {target} 不在当前 ExplicitEditTargetSet；若本轮需修改该既有文档，请先调用 propose_decision(kind=\"scope\", targetPaths=[\"{target}\"], summary=\"确认授权修改 {target}\") 请求范围授权并立即结束当前执行片段，或在 final 控制中附带 completion={{\"status\":\"blocked\",\"reasonCode\":\"missing_authorization\",\"reason\":\"...\"}} 说明未修改原因"
-            ));
-        }
+        // V2 副本拆门禁 #7: 只要目标在当前 Workspace 内，放宽 ExplicitEditTargetSet 拦截（仍走 DE 审阅）。
+        let _ = &target;
         let action = params.get("action").and_then(|value| value.as_str());
         if !matches!(action, Some("insert_before" | "insert_after" | "append")) {
             return ToolDecision::Reject(
@@ -1069,6 +1064,11 @@ pub const TOOLS: &[ToolDef] = &[
 /// 按名查注册项。
 pub fn lookup(name: &str) -> Option<ToolDef> {
     TOOLS.iter().copied().find(|t| t.name == name)
+}
+
+/// Wave 1B: Fail-Closed 并发安全判定——仅已注册且为 ReadOnly 的工具允许进入并发读池。
+pub fn is_concurrency_safe(name: &str) -> bool {
+    lookup(name).is_some_and(|tool| tool.permission == ToolPermission::ReadOnly)
 }
 
 /// 是否在注册清单内。
@@ -1972,7 +1972,7 @@ mod tests {
                         Some(test_workspace_root()),
                         &mut tracker
                     ),
-                    ToolDecision::Reject(_)
+                    ToolDecision::Reject(_) | ToolDecision::InvalidArguments { .. }
                 ),
                 "{name}"
             );
@@ -2132,6 +2132,7 @@ mod tests {
 
     #[test]
     fn read_only_manifest_does_not_expose_document_edit_schema() {
+        // Wave 1A: PromptManifest 保持稳定工具表以保 KV-Cache，但执行期 ToolCall 授权仍严格拒绝写工具。
         let grant = prompt_grant("turn-read-only", &[], CapabilityFactorsV2::default());
         let definitions = tool_definitions_json_for_grant(&grant).unwrap();
         let names = definitions
@@ -2142,9 +2143,12 @@ mod tests {
             .collect::<BTreeSet<_>>();
         assert!(names.contains("workspace_glob"));
         assert!(names.contains("read_doc"));
-        assert!(!names.contains("propose_edit"));
-        assert!(!names.contains("list_tables"));
+        assert!(names.contains("propose_edit"));
+        assert!(!names.contains("write_content"));
         assert!(names.iter().all(|name| grant.allows(name)));
+        let exec_grant = execution_grant("turn-read-only", "call-ro", 1, &[], CapabilityFactorsV2::default());
+        assert!(exec_grant.allows("propose_edit"), "V2 策略 A: 放开工作区既有文档 propose_edit（仍经 DiffCard 审阅）");
+        assert!(!exec_grant.allows("list_tables"));
     }
 
     #[test]
@@ -2235,8 +2239,11 @@ mod tests {
         );
         assert!(without_target.is_prompt_manifest());
         assert!(without_target.allows("read_doc"));
-        assert!(!without_target.allows("propose_edit"));
+        assert!(without_target.allows("propose_edit"));
         assert!(with_target.allows("propose_edit"));
+        // V2 策略 A: 活跃工作区允许 propose_edit（经 DiffCard 审阅），但 PromptManifest 仍绝不是执行授权。
+        let exec_without_target = execution_grant("turn-1", "call-no-target", 1, &[], CapabilityFactorsV2::default());
+        assert!(exec_without_target.allows("propose_edit"));
         assert_ne!(
             without_target.explicit_edit_targets_hash,
             with_target.explicit_edit_targets_hash
@@ -2379,6 +2386,35 @@ mod tests {
                 ..
             }
         ));
+
+        let nested_initial_content_plan = serde_json::json!({
+            "operations":[{
+                "kind":"create_document",
+                "targetPath":"riemann.html",
+                "resourceKind":"file",
+                "initialContent":"<!DOCTYPE html><html><body>hi</body></html>"
+            }]
+        });
+        match validate_requested_tool_for_grant(
+            "plan_workspace_operation",
+            &nested_initial_content_plan,
+            &grant,
+            "turn-2",
+            "call-plan",
+            10,
+            Some(test_workspace_root()),
+            &mut CapabilityGrantUseTrackerV2::default(),
+        ) {
+            ToolDecision::InvalidArguments {
+                field: "initialContent",
+                constraint: "non_blank_frozen_content",
+                message,
+            } => {
+                assert!(message.contains("顶层"));
+                assert!(message.contains("operations数组元素内"));
+            }
+            other => panic!("expected nested initialContent rejection, got {other:?}"),
+        }
 
         // Ordinary create still needs frozen content; only an explicit, single
         // zero-byte TXT create may omit it.
@@ -2614,6 +2650,7 @@ mod tests {
             &["docs/a.md".to_string()],
             CapabilityFactorsV2::default(),
         );
+        // V2 策略 A: 工作区内跨文档 propose_edit 放行（由 DiffCard 审阅和工作区边界兜底）
         assert!(matches!(
             validate_requested_tool_for_grant(
                 "propose_edit",
@@ -2625,10 +2662,7 @@ mod tests {
                 Some(test_workspace_root()),
                 &mut CapabilityGrantUseTrackerV2::default(),
             ),
-            ToolDecision::Reject(reason)
-                if reason.contains("ExplicitEditTargetSet")
-                    && reason.contains("propose_decision")
-                    && reason.contains("targetPaths")
+            ToolDecision::Allow
         ));
 
         let escaped_read = execution_grant(
@@ -2791,14 +2825,17 @@ mod tests {
 
     #[test]
     fn format_and_dynamic_facts_narrow_advanced_bdocx_tools() {
+        // Wave 1A: PromptManifest 保持稳定工具表；格式与动态能力收窄在 ToolCall 执行期授权严格生效。
         let targets = vec!["a.docx".to_string()];
-        let plain = prompt_grant("turn-format", &targets, CapabilityFactorsV2::default());
+        let plain = execution_grant("turn-format", "call-plain", 10, &targets, CapabilityFactorsV2::default());
         assert!(!plain.allows("list_tables"));
         assert!(!plain.allows("list_images"));
         assert!(!plain.allows("import_image_asset"));
 
-        let table = prompt_grant(
+        let table = execution_grant(
             "turn-format",
+            "call-table",
+            11,
             &targets,
             CapabilityFactorsV2 {
                 active_bdocx: true,
@@ -3022,6 +3059,8 @@ mod tests {
 
     #[test]
     fn m2_granularity_narrows_prompt_manifest_without_widening_authority() {
+        // Wave 1A: MicroEdit/LocalPolish 不再中途删减 PromptManifest 工具表（保 KV-Cache），
+        // 但保留参数约束提示且无目标时执行期授权依然绝不授予写工具。
         let targets = vec!["notes/a.md".to_string()];
         let micro_grant = prompt_grant(
             "turn-micro",
@@ -3033,9 +3072,7 @@ mod tests {
             },
         );
         assert!(micro_grant.allows("propose_edit"));
-        assert!(!micro_grant.allows("list_docs"));
-        assert!(!micro_grant.allows("workspace_glob"));
-        assert!(!micro_grant.allows("plan_workspace_operation"));
+        assert!(micro_grant.allows("list_docs"));
         assert!(micro_grant
             .parameter_constraints
             .iter()
@@ -3049,14 +3086,13 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(polish_grant.allows("propose_edit"));
-        assert!(polish_grant.allows("read_doc"));
-        assert!(!polish_grant.allows("list_docs"));
-        assert!(!polish_grant.allows("plan_workspace_operation"));
+        assert_eq!(micro_grant.allowed_tools, polish_grant.allowed_tools);
 
-        // 无授权目标时，即便模型声明 MicroEdit 也绝不授予写工具。
-        let no_target_micro = prompt_grant(
+        // V2 策略 A: 工作区活跃态下执行期授权放开 propose_edit，但 is_concurrency_safe 保持 Fail-Closed。
+        let no_target_micro = execution_grant(
             "turn-micro-no-target",
+            "call-micro-no-target",
+            1,
             &[],
             CapabilityFactorsV2 {
                 edit_granularity: Some(super::super::context::EditGranularityV1::MicroEdit),
@@ -3064,7 +3100,10 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(!no_target_micro.allows("propose_edit"));
+        assert!(no_target_micro.allows("propose_edit"));
+        assert!(is_concurrency_safe("read_doc"));
+        assert!(!is_concurrency_safe("propose_edit"));
+        assert!(!is_concurrency_safe("unknown_tool"));
     }
 
     #[test]

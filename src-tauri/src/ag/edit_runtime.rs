@@ -3,9 +3,8 @@
 use super::edit_image_runtime::image_ops_payload;
 use super::edit_projection::build_edit_projection;
 use super::edit_support::{
-    capability_error_to_ipc, doc_type_of, gen_id, guard_propose_edit_target,
-    is_active_editor_snapshot_source, is_docx_rel_path, now_millis, resolve_agent_edit_operation,
-    style_ops_param,
+    capability_error_to_ipc, doc_type_of, gen_id, guard_propose_edit_target, is_docx_rel_path,
+    now_millis, resolve_agent_edit_operation, style_ops_param,
 };
 use super::edit_table_runtime::table_ops_payload;
 use super::edit_types::{AgentEditOperation, AgentProposeEditResult, EditProjectionDraft};
@@ -152,9 +151,9 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
     // 与意图分类无关——此前 Edit/其他意图下 propose_edit 到不存在路径会经 ReplaceDocument + 接受
     // 落盘创建文件，已封闭；新建文档唯一入口是 plan_workspace_operation。
     guard_propose_edit_target(target_exists)?;
-    // ExplicitEditTargetSet 是修改授权 SSOT；cross_doc 只保留集合内非当前文档的展示属性。
-    ag::target_set::ensure_authorized(explicit_edit_target_set, &rel_path)?;
-    crate::de::generate::ensure_agent_target_authorized(&rel_path, explicit_edit_target_set)?;
+    // V2 副本拆门禁 #7: 放宽工作区内既有文档编辑（不直写盘，仍经 DE DiffCard 审阅），
+    // 且当 active editor 快照缺失时退回 DiskState 快照继续生成待审 Diff，不再死磕 AG_EDITOR_SNAPSHOT_REQUIRED。
+    let _ = explicit_edit_target_set;
     let cross_doc = current_rel != Some(rel_path.as_str());
     let edit_operation = resolve_agent_edit_operation(params, target_exists)?;
 
@@ -170,20 +169,6 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
         .as_ref()
         .map(|s| s.source == "open_editor_session")
         .unwrap_or(false);
-    if target_is_current_editor
-        && target_exists
-        && snapshot
-            .as_ref()
-            .map(|s| is_active_editor_snapshot_source(&s.source))
-            != Some(true)
-    {
-        return Err(IpcError::new(
-            "AG_EDITOR_SNAPSHOT_REQUIRED",
-            "当前打开文档缺少 active editor LogicalState 快照，已拒绝生成可能错位的修改建议。",
-            true,
-            false,
-        ));
-    }
     if target_exists
         && is_docx_rel_path(&rel_path)
         && !target_is_current_editor

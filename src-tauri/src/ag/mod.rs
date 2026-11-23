@@ -79,6 +79,15 @@ pub mod turn_proposal_projection;
 /// AgentTurn 单个已授权 ToolCall 的执行分派。
 pub mod turn_tool_dispatch;
 
+/// Phase 1 · 真实 TokenUsage 锚定计量器、Retry-After 退避与上下文溢出检测。
+pub mod token_meter;
+
+/// Phase 1 · 写作特化 6 段式 LLM 摘要压缩（Compaction）。
+pub mod compaction;
+
+/// Phase 2/3 · 六边形纯 Agent 内核（4 大 Trait Port + 调度/韧性/纠偏/无密钥回放网）。
+pub mod core;
+
 /// Agent 内容修改操作解析、结构校验与 PendingDiff 投影。
 pub mod edit_runtime;
 

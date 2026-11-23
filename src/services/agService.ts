@@ -1816,6 +1816,24 @@ const previewAckInFlight = new Set<string>();
 const resumedTaskRunIds = new Set<string>();
 const autoContinueProgress = new Map<string, string>();
 
+function isSupersededBySiblingPreview(
+  diff: { diffId: string; sessionId?: string; taskRunId?: string; turnId?: string; relPath?: string },
+  currentContent: string | null | undefined,
+): boolean {
+  if (currentContent === null || currentContent === undefined) return false;
+  return deStore.getSnapshot().diffs.some(
+    (candidate) =>
+      candidate.diffId !== diff.diffId
+      && candidate.state === "pending"
+      && candidate.draftApplied
+      && candidate.sessionId === diff.sessionId
+      && candidate.taskRunId === diff.taskRunId
+      && candidate.turnId === diff.turnId
+      && candidate.relPath === diff.relPath
+      && candidate.draftAfterContent === currentContent,
+  );
+}
+
 /**
  * @GOV
  * codes:    BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006
@@ -1854,6 +1872,9 @@ export async function acknowledgePreview(diffId: string): Promise<void> {
   try {
     agStore.setCurrentAction(action);
     if (diff.draftAfterContent !== undefined && session.content !== diff.draftAfterContent) {
+      if (isSupersededBySiblingPreview(diff, session.content)) {
+        return;
+      }
       await dispatchCall("de.expire_diff", { diffId, reason: "ED_DRAFT_BASE_ADVANCED" });
       if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId === workspaceId) {
         deStore.expireLocal(diffId, { expiredReason: "document_revision_advanced", errorCode: "ED_DRAFT_BASE_ADVANCED" });
@@ -1888,8 +1909,13 @@ export async function acknowledgePreview(diffId: string): Promise<void> {
     }
     if (currentDiff?.state !== "pending" || !currentDiff.draftApplied
       || currentDiff.sessionId !== diff.sessionId || currentDiff.taskRunId !== diff.taskRunId
-      || currentDiff.turnId !== diff.turnId || currentDiff.relPath !== diff.relPath
-      || current?.sessionVersion !== session.sessionVersion || current?.contentHash !== session.contentHash) {
+      || currentDiff.turnId !== diff.turnId || currentDiff.relPath !== diff.relPath) {
+      throw new Error("AG_PREVIEW_CONTINUATION_STALE：文档或修改状态已变化，未继续执行。");
+    }
+    if (current?.sessionVersion !== session.sessionVersion || current?.contentHash !== session.contentHash) {
+      if (isSupersededBySiblingPreview(diff, current?.content)) {
+        return;
+      }
       throw new Error("AG_PREVIEW_CONTINUATION_STALE：文档或修改状态已变化，未继续执行。");
     }
     if (closeStore.getSnapshot().phase !== "idle") {
@@ -3466,6 +3492,28 @@ async function startTurnWithOptions(
       }
     })();
   });
+}
+
+/** Phase 4 · 运行中轻量补充纠偏：不强杀当前回合，将用户补充写入后端 SteerInbox，在下一步平滑生效。 */
+export async function steerActiveTurn(text: string): Promise<boolean> {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const snapshot = agStore.getSnapshot();
+  const sessionId = snapshot.activeTurn?.sessionId ?? snapshot.activeSessionId;
+  if (!sessionId) return false;
+  try {
+    const accepted = await invoke<boolean>("ag_steer_turn", { sessionId, text: trimmed });
+    if (accepted) {
+      agStore.pushMessage(sessionId, {
+        id: `steer-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        role: "user",
+        content: `[补充纠偏] ${trimmed}`,
+      });
+    }
+    return accepted;
+  } catch {
+    return false;
+  }
 }
 
 /** 取消后端真实活动回合；成功返回只表示取消信号已送达，最终状态以 Channel 终态为准。 */

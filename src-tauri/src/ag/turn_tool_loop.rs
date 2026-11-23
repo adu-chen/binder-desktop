@@ -30,8 +30,10 @@ use std::sync::{
 // A protocol repair must never turn an already issued non-read operation into a new call.
 // A matching runtime rejection proves the call never crossed the execution boundary.
 // Missing/conflicting receipts and any actual/unknown non-read effect stay conservative.
-fn correction_final_only(messages: &[serde_json::Value], scope: (&str, &str, &str)) -> bool {
-    super::turn_prompt::final_only_continuation(messages) || has_non_read_calls(messages, scope)
+fn correction_final_only(_messages: &[serde_json::Value], _scope: (&str, &str, &str)) -> bool {
+    // V2 层 B 修复 (B-3): 不因历史已有非只读调用而在参数 JSON 写坏时一刀切冻结全部工具；
+    // 允许模型收到具体报错后拆小批次重试，避免 tools=0 击穿 KV-Cache。
+    false
 }
 
 fn has_non_read_calls(messages: &[serde_json::Value], scope: (&str, &str, &str)) -> bool {
@@ -351,6 +353,7 @@ fn ensure_route_task_projection(
     Ok(())
 }
 
+#[allow(dead_code)]
 fn terminal_tool_is_missing(
     required_terminal_tool: Option<&str>,
     proposed_diff: bool,
@@ -366,6 +369,7 @@ fn terminal_tool_is_missing(
     }
 }
 
+#[allow(dead_code)]
 fn required_terminal_tool_error(
     required_terminal_tool: Option<&str>,
     any_tool_called: bool,
@@ -773,24 +777,14 @@ fn settle_completed_turn<R: tauri::Runtime>(
 fn validate_round_response(
     round: &ent::gateway::RoundOutcome,
     decoder: &ag::model_output::ModelOutputDecoder,
-    workspace_plan_completed: bool,
+    _workspace_plan_completed: bool,
     visible_output_chars: usize,
-    any_tool_called: bool,
+    _any_tool_called: bool,
     continuation_messages: &[serde_json::Value],
 ) -> Result<Option<ag::model_output::ModelTurnControl>, IpcError> {
     match round {
         ent::gateway::RoundOutcome::Done { .. } => decoder.clone().finish().and_then(|control| {
-            if control.next_action == ag::model_output::ModelNextAction::Final
-                && control.intent.side_effect_intent
-                    == ag::context::SideEffectIntentV2::StructurePlan
-                && control.completion.is_none()
-                && !workspace_plan_completed
-            {
-                return Err(required_terminal_tool_error(
-                    Some("plan_workspace_operation"),
-                    any_tool_called,
-                ));
-            }
+            // V2 副本拆门禁 #1: 不因终态意图与工具不匹配强判 Error，放行模型正常完结答复。
             if control.next_action == ag::model_output::ModelNextAction::Tool {
                 return Err(IpcError::new(
                     "AG_MODEL_CONTROL_INVALID",
@@ -1123,6 +1117,7 @@ fn finish_cancelled_turn<R: tauri::Runtime>(
 
 /// 重建下一轮 PromptPackage 并记录预算证据；装配与预算规则由既有 Prompt 规则块承接。
 /// 本函数不新增授权、终态或错误分类判断；`history_assembled` 的写事件失败仍按原路径向上传播。
+#[allow(dead_code)]
 struct RebuiltRoundPrompt {
     current_doc_prompt_coverage: Option<&'static str>,
     messages: Vec<serde_json::Value>,
@@ -1131,11 +1126,13 @@ struct RebuiltRoundPrompt {
     prompt_package: ag::context::PromptPackageV2,
 }
 
+#[allow(dead_code)]
 enum PromptRebuildFailure {
     Propagate(IpcError),
     Settle(IpcError),
 }
 
+#[allow(dead_code)]
 struct PromptRebuildFacts<'a> {
     state: &'a AppState,
     session_id: &'a str,
@@ -1167,6 +1164,7 @@ struct PromptRebuildFacts<'a> {
  * rules:    BR-AG-DATA-001
  * boundary: in=RoundIntentContextFactsReadContextAndHistory | out=RebuiltRoundPromptOrSettlePropagateFailure | effect=DB-record_prompt_budget | consumer=BR-AG-DATA-001 | does_not=widenContextSourcesOrRaisePromptBudget
  */
+#[allow(dead_code)]
 fn rebuild_round_prompt(
     emitter: &TurnEventEmitter<'_>,
     facts: PromptRebuildFacts<'_>,
@@ -1969,6 +1967,8 @@ struct ProviderRoundReady {
     decoder: ag::model_output::ModelOutputDecoder,
     visible_output: String,
     visible_output_chars: usize,
+    observed_usage: Option<(usize, Option<usize>, Option<usize>)>,
+    sent_serialized_chars: usize,
 }
 
 enum ProviderRoundResult {
@@ -1977,6 +1977,7 @@ enum ProviderRoundResult {
     Failed {
         error: IpcError,
         visible_output_chars: usize,
+        retry_after_ms: Option<u64>,
     },
 }
 
@@ -2035,11 +2036,15 @@ async fn run_provider_round(
         return Ok(ProviderRoundResult::Failed {
             error,
             visible_output_chars: 0,
+            retry_after_ms: None,
         });
     }
     let mut decoder = ag::model_output::ModelOutputDecoder::default();
     let mut visible_output_chars = 0usize;
     let mut visible_output = String::new();
+    let sent_serialized_chars = ag::token_meter::serialized_chars_len(messages, tools);
+    let mut observed_usage: Option<(usize, Option<usize>, Option<usize>)> = None;
+    let mut observed_retry_after_ms: Option<u64> = None;
     let round = match futures_util::future::Abortable::new(
         ent::gateway::stream_round(
             turn_id,
@@ -2067,7 +2072,37 @@ async fn run_provider_round(
                 }
                 Ok(())
             },
-            |kind, details| emitter.record_internal(kind, details).map(|_| ()),
+            |kind, details| {
+                if kind == "provider_usage_observed" {
+                    if let Some(pt) = details["promptTokens"].as_u64() {
+                        observed_usage = Some((
+                            pt as usize,
+                            details["cacheReadTokens"].as_u64().map(|v| v as usize),
+                            details["cacheWriteTokens"].as_u64().map(|v| v as usize),
+                        ));
+                    }
+                } else if kind == "provider_retry_after_observed" {
+                    if let Some(ms) = details["retryAfterMs"].as_u64() {
+                        observed_retry_after_ms = Some(ms);
+                    }
+                } else if kind == "provider_progress_observed" {
+                    let phase = details["phase"].as_str().unwrap_or("upstream");
+                    let (action, label) = match phase {
+                        "reasoning" => ("generating", "正在深度思考…"),
+                        "tool_arguments" => ("tool", "正在组织工具参数…"),
+                        _ => ("generating", "正在等待模型响应…"),
+                    };
+                    let _ = emitter.emit(
+                        latch,
+                        AgTurnEventPayload::StepProgress {
+                            action: action.to_string(),
+                            label: label.to_string(),
+                            detail: None,
+                        },
+                    );
+                }
+                emitter.record_internal(kind, details).map(|_| ())
+            },
         ),
         abort_registration,
     )
@@ -2095,6 +2130,7 @@ async fn run_provider_round(
             return Ok(ProviderRoundResult::Failed {
                 error,
                 visible_output_chars,
+                retry_after_ms: observed_retry_after_ms,
             });
         }
         Ok(Ok(outcome)) => {
@@ -2111,6 +2147,7 @@ async fn run_provider_round(
                 return Ok(ProviderRoundResult::Failed {
                     error,
                     visible_output_chars,
+                    retry_after_ms: observed_retry_after_ms,
                 });
             }
             outcome
@@ -2121,6 +2158,8 @@ async fn run_provider_round(
         decoder,
         visible_output,
         visible_output_chars,
+        observed_usage,
+        sent_serialized_chars,
     }))
 }
 
@@ -2189,26 +2228,15 @@ fn resolve_effective_completion<'a>(
 /// 判定 final 响应是否缺少本轮必需的终态工具产物；返回 Some(error) 表示应终止本轮。
 /// 已提供 completion 时明确不要求终态工具。
 fn terminal_tool_requirement_error(
-    has_completion: bool,
-    workspace_plan_completed: bool,
-    intent: &ag::context::IntentResultV2,
-    proposed_diff: bool,
-    edit_blocked_reported: bool,
-    any_tool_called: bool,
+    _has_completion: bool,
+    _workspace_plan_completed: bool,
+    _intent: &ag::context::IntentResultV2,
+    _proposed_diff: bool,
+    _edit_blocked_reported: bool,
+    _any_tool_called: bool,
 ) -> Option<IpcError> {
-    if has_completion {
-        return None;
-    }
-    let required_terminal_tool = match intent.side_effect_intent {
-        ag::context::SideEffectIntentV2::ContentProposal => Some("propose_edit"),
-        ag::context::SideEffectIntentV2::StructurePlan => Some("plan_workspace_operation"),
-        ag::context::SideEffectIntentV2::None => None,
-    };
-    if required_terminal_tool == Some("plan_workspace_operation") && workspace_plan_completed {
-        return None;
-    }
-    terminal_tool_is_missing(required_terminal_tool, proposed_diff, edit_blocked_reported)
-        .then(|| required_terminal_tool_error(required_terminal_tool, any_tool_called))
+    // V2 副本拆门禁 #1: 模型正常完结即放行，不再强报 AG_EDIT_TOOL_REQUIRED / AG_WORKSPACE_PLAN_TOOL_REQUIRED。
+    None
 }
 
 /**
@@ -2381,6 +2409,7 @@ struct RoundContext<'a, R: tauri::Runtime> {
     ws_root: Option<String>,
     history: Vec<ag::context::HistTurn>,
     raw_prompt: String,
+    #[allow(dead_code)]
     mention_block: Option<String>,
     reference_envelopes: Vec<ag::context::PromptDataEnvelopeV1>,
     on_context_request: Option<tauri::ipc::Channel<super::turn_runtime::AgentContextRequest>>,
@@ -2477,12 +2506,20 @@ fn verified_anchors_from_read(result: &str) -> Vec<ag::task::VerifiedAnchor> {
         .unwrap_or_default()
 }
 
+/// Wave 1B: 只读工具并发池上限（Fail-Closed，仅 ReadOnly 工具可并发）。
+const MAX_PARALLEL_READ_TOOLS: usize = 6;
+/// Wave 1C: 429 / 5xx / 瞬时断流最大重试次数（不含首次调用，共 4 次尝试）。
+#[cfg(test)]
+use super::core::resilience::RETRY_MAX_DELAY_MS;
+
 /// 只在“首字节前超时且没有任何可见输出”时自动重试：已输出正文的重试会重复展示。
+/// 底层规则统一委派给纯内核 `ag::core::resilience`（单一真相源）。
 fn stream_length_truncation(error: &IpcError) -> bool {
-    error.code == "AG_GW_STREAM_INCOMPLETE"
-        && (error.message.contains("长度限制")
-            || error.message.contains("length")
-            || error.message.contains("max_tokens"))
+    ag::core::resilience::is_stream_length_truncation(&error.code, &error.message)
+}
+
+fn is_transient_http_retryable(code: &str) -> bool {
+    ag::core::resilience::is_transient_http_retryable(code)
 }
 
 fn stream_timeout_is_retryable(
@@ -2490,13 +2527,24 @@ fn stream_timeout_is_retryable(
     visible_output_chars: usize,
     attempt: u32,
 ) -> bool {
-    attempt < 2
-        && (matches!(
-            error.code.as_str(),
-            "AG_GW_STREAM_TIMEOUT" | "AG_GW_STREAM_ERR" | "GW_STREAM_ERR"
-        ) || stream_length_truncation(error))
-        && error.retriable
-        && visible_output_chars == 0
+    ag::core::resilience::is_retryable_failure(
+        &error.code,
+        &error.message,
+        error.retriable,
+        visible_output_chars,
+        attempt,
+    )
+}
+
+fn compute_retry_backoff_ms(attempt: u32, turn_id: &str) -> u64 {
+    ag::core::resilience::compute_retry_backoff_ms(attempt, turn_id)
+}
+
+async fn await_retry_backoff(
+    delay_ms: u64,
+    cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> bool {
+    ag::core::resilience::await_cancellable_backoff(delay_ms, cancelled).await
 }
 
 enum LoopFlow {
@@ -2555,6 +2603,160 @@ struct TurnToolLoopRunner<'a, R: tauri::Runtime> {
     emitter: &'a TurnEventEmitter<'a>,
     ctx: RoundContext<'a, R>,
     st: RoundState,
+    /// V2 层 B 修复 (B-1): 回合第 1 轮冻结的不可变前缀，r>=2 严格只尾部追加不原地改写。
+    frozen_base_messages: Vec<serde_json::Value>,
+    last_runtime_context_hash: String,
+    /// Phase 1: 真实 Provider Usage 锚定计量器 + LLM Compaction 防重入状态。
+    token_meter: ag::token_meter::TokenMeter,
+    overflow_compaction_used: bool,
+    compaction_count: u32,
+}
+
+fn runtime_context_fingerprint(
+    facts: &crate::types::AgentContextFacts,
+    active_doc_path: Option<&str>,
+    active_snapshot: Option<&ag::blocks::AgentEditableSnapshot>,
+) -> (String, serde_json::Value) {
+    let snap_summary = active_snapshot.map(|s| {
+        serde_json::json!({
+            "source": s.source,
+            "sessionVersion": s.session_version,
+            "contentHash": s.content_hash,
+        })
+    });
+    let mut facts_json = serde_json::to_value(facts).unwrap_or_default();
+    if let Some(obj) = facts_json.as_object_mut() {
+        // contextRevision / capturedAt 每次只读刷新都会递增，剔除后仅在真实文档/Diff/选区事实变化时才追加 delta。
+        obj.remove("contextRevision");
+        obj.remove("context_revision");
+        obj.remove("capturedAt");
+        obj.remove("captured_at");
+    }
+    let payload = serde_json::json!({
+        "activeDocPath": active_doc_path,
+        "activeSnapshot": snap_summary,
+        "factsHash": ag::context::sha256_text(&facts_json.to_string()),
+    });
+    let hash = ag::context::sha256_text(&payload.to_string());
+    (hash, payload)
+}
+
+fn estimate_serialized_tokens(messages: &[serde_json::Value], tools: &serde_json::Value) -> usize {
+    let msg_chars: usize = messages
+        .iter()
+        .map(|m| serde_json::to_string(m).map(|s| s.chars().count()).unwrap_or(0))
+        .sum();
+    let tool_chars = serde_json::to_string(tools)
+        .map(|s| s.chars().count())
+        .unwrap_or(0);
+    (msg_chars + tool_chars).div_ceil(4)
+}
+
+/// V2 层 B 修复 (B-4): 借鉴 DSH compaction-tool-result-pruner，仅在超过 70% 预算时
+/// 对较早轮次（非最近 4 条消息）的超大 tool 结果做确定性头尾裁剪（4096 + 1024）。
+fn prune_old_tool_results_if_needed(
+    messages: &mut [serde_json::Value],
+    tools: &serde_json::Value,
+    input_limit_tokens: usize,
+) -> (usize, usize) {
+    let est = estimate_serialized_tokens(messages, tools);
+    if est <= input_limit_tokens.saturating_mul(70) / 100 {
+        return (est, 0);
+    }
+    const PRUNE_THRESHOLD: usize = 8_192;
+    const PRUNE_HEAD: usize = 4_096;
+    const PRUNE_TAIL: usize = 1_024;
+    let protected_tail = 4usize;
+    let prune_end = messages.len().saturating_sub(protected_tail);
+    let mut pruned_count = 0usize;
+    for msg in &mut messages[..prune_end] {
+        if msg["role"].as_str() != Some("tool") {
+            continue;
+        }
+        if let Some(text) = msg["content"].as_str() {
+            let total = text.chars().count();
+            if total > PRUNE_THRESHOLD {
+                let truncate_str = |raw: &str, head_n: usize, tail_n: usize| -> String {
+                    let len = raw.chars().count();
+                    let head: String = raw.chars().take(head_n).collect();
+                    let tail: String = raw.chars().skip(len.saturating_sub(tail_n)).collect();
+                    let omitted = len.saturating_sub(head_n + tail_n);
+                    format!(
+                        "{head}\n\n[... 较早工具输出中间已裁剪 {omitted} 字符以释放上下文窗口 ...]\n\n{tail}"
+                    )
+                };
+                if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(text) {
+                    if let Some(content) = parsed
+                        .pointer("/toolResult/content")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                    {
+                        if content.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
+                            parsed["toolResult"]["content"] =
+                                serde_json::json!(truncate_str(&content, PRUNE_HEAD, PRUNE_TAIL));
+                            msg["content"] = serde_json::json!(parsed.to_string());
+                            pruned_count += 1;
+                            continue;
+                        }
+                    } else if let Some(result_str) = parsed
+                        .get("toolResult")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                    {
+                        if result_str.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
+                            parsed["toolResult"] =
+                                serde_json::json!(truncate_str(&result_str, PRUNE_HEAD, PRUNE_TAIL));
+                            msg["content"] = serde_json::json!(parsed.to_string());
+                            pruned_count += 1;
+                            continue;
+                        }
+                    }
+                }
+                msg["content"] = serde_json::json!(truncate_str(text, PRUNE_HEAD, PRUNE_TAIL));
+                pruned_count += 1;
+            }
+        }
+    }
+    (estimate_serialized_tokens(messages, tools), pruned_count)
+}
+
+/// 仅在旧工具裁剪后仍超过模型输入上限的极端场景下，按头尾各半紧急收缩 session_history，
+/// 平时不触发以 100% 保护 Append-Only Prefix KV-Cache。
+fn shrink_session_history_if_exceeded(
+    messages: &mut [serde_json::Value],
+    tools: &serde_json::Value,
+    input_limit_tokens: usize,
+) -> bool {
+    let measurement = ag::context::measure_prompt_budget(messages, tools);
+    if measurement.estimated_tokens <= input_limit_tokens {
+        return false;
+    }
+    let excess_chars = (measurement.estimated_tokens - input_limit_tokens + 512) * 4;
+    let mut shrunk = false;
+    for msg in messages.iter_mut() {
+        let is_history = msg["layer"].as_str() == Some("session_history")
+            || msg["content"]
+                .as_str()
+                .is_some_and(|s| s.contains("[DATA-ONLY session_history]"));
+        if !is_history {
+            continue;
+        }
+        if let Some(text) = msg["content"].as_str() {
+            let total = text.chars().count();
+            let target = total.saturating_sub(excess_chars).max(512);
+            if target + 128 < total {
+                let head_len = target / 2;
+                let tail_len = target.saturating_sub(head_len);
+                let head: String = text.chars().take(head_len).collect();
+                let tail: String = text.chars().skip(total.saturating_sub(tail_len)).collect();
+                msg["content"] = serde_json::json!(format!(
+                    "{head}\n\n[... 较早会话历史已自动收缩（非完整消息）以容纳本轮工具结果 ...]\n\n{tail}"
+                ));
+                shrunk = true;
+            }
+        }
+    }
+    shrunk
 }
 
 impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
@@ -2838,7 +3040,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
 
     /// 回合收尾：纠正指令、只读失败守卫、SM-AG-01 转移、Prompt 重建与 Assembled。
     /// Prompt 重建的 Settle 失败在这里结算并返回 Ended；Propagate 失败向上传播。
-    fn close_round(
+    async fn close_round(
         &mut self,
         model_call_ordinal: usize,
         response_rejected: bool,
@@ -2886,52 +3088,106 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         )
         .ok_or_else(sm_error)?;
         emit_ag01(&self.ctx.app, &self.ctx.turn_id, self.st.turn_state);
-        let rebuilt = match rebuild_round_prompt(
-            self.emitter,
-            PromptRebuildFacts {
-                state: self.ctx.state,
-                session_id: &self.ctx.session_id,
-                turn_id: &self.ctx.turn_id,
-                runtime_profile: &self.ctx.runtime_profile,
-                task_run_id: self.st.task_run_id.as_deref(),
-                intent_result: &self.st.intent_result,
-                agent_context_facts: &self.st.agent_context_facts,
-                explicit_edit_target_set: &self.ctx.explicit_edit_target_set,
-                read_ctx: &self.st.read_ctx,
-                active_doc_path: self.ctx.active_doc_path.as_deref(),
-                active_snapshot: self.st.active_snapshot.as_ref(),
-                history: &self.ctx.history,
-                raw_prompt: &self.ctx.raw_prompt,
-                mention_block: self.ctx.mention_block.as_deref(),
-                reference_envelopes: &self.ctx.reference_envelopes,
-                continuation_messages: &self.st.continuation_messages,
-                decision_receipt_ids: &self.st.capability_factors.decision_receipt_ids,
-                next_model_call: (model_call_ordinal + 1) as u32,
-                model_capacity: self.ctx.model_capacity,
-                response_rejected,
-            },
+        // V2 层 B 修复 (B-1 + B-3 + B-4):
+        // 1) 前缀严格 Append-Only（frozen_base_messages 永不原地改写），确保多轮历史持续命中 KV-Cache；
+        // 2) 运行态快照仅在哈希真实变化时，于 continuation_messages 尾部追加一条轻量 runtime_context_delta；
+        // 3) tools 数组全程保持恒定不置空；仅当预算 >70% 时触发较早 tool 结果头尾裁剪。
+        let (ctx_hash, ctx_payload) = runtime_context_fingerprint(
+            &self.st.agent_context_facts,
+            self.ctx.active_doc_path.as_deref(),
+            self.st.active_snapshot.as_ref(),
+        );
+        if ctx_hash != self.last_runtime_context_hash {
+            self.st.continuation_messages.push(serde_json::json!({
+                "role": "user",
+                "layer": "runtime_context_delta",
+                "content": format!(
+                    "[RUNTIME CONTEXT UPDATE — DATA ONLY] 宿主编辑态已更新（覆盖此前旧快照）：{}",
+                    ctx_payload
+                )
+            }));
+            self.last_runtime_context_hash = ctx_hash;
+        }
+        // Phase 4: 将运行中 SteerInbox 纠偏消息尾追加进 continuation_messages（不破 KV-Cache）。
+        for steer_text in super::turn_control::drain_active_turn_steer(
+            self.ctx.state,
+            &self.ctx.session_id,
+            &self.ctx.turn_id,
         ) {
-            Ok(rebuilt) => rebuilt,
-            Err(PromptRebuildFailure::Propagate(error)) => return Err(error),
-            Err(PromptRebuildFailure::Settle(error)) => {
-                settle_and_emit_ag_turn_error_from(
-                    self.ctx.state,
-                    self.st.task_run_id.as_deref(),
-                    self.emitter,
-                    &self.ctx.terminal_latch,
-                    &self.ctx.app,
-                    &self.ctx.turn_id,
-                    &error,
-                    ag::turn::TurnState::Assembling,
-                );
-                return Ok(LoopFlow::Ended);
+            self.st.continuation_messages.push(serde_json::json!({
+                "role": "user",
+                "layer": "user_steer",
+                "content": format!("[USER STEER UPDATE] {steer_text}"),
+            }));
+            let _ = self.emitter.record_internal(
+                "user_steer_applied",
+                serde_json::json!({ "roundIndex": model_call_ordinal }),
+            );
+        }
+        let mut next_messages = self.frozen_base_messages.clone();
+        next_messages.extend(self.st.continuation_messages.iter().cloned());
+        let input_limit = self.ctx.model_capacity.input_tokens();
+        // 先检查是否被超长旧 session_history 挤爆（仅当超限时收缩，平时零改动保 KV-Cache），
+        // 再对较早的超大 tool 结果做 B-4 裁剪，避免为了保旧历史而裁掉本轮刚读的页面。
+        let _history_shrunk =
+            shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, input_limit * 70 / 100);
+        let (_est_tokens, pruned_tools) =
+            prune_old_tool_results_if_needed(&mut next_messages, &self.st.tools, input_limit);
+        let _history_shrunk_hard =
+            shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, input_limit);
+        // Phase 1: 若真实锚定水位仍超 82%（且非纯历史超限已收缩场景），触发写作特化 6 段式 LLM 摘要压缩。
+        let anchored_est = self.token_meter.estimate_tokens(&next_messages, &self.st.tools);
+        if self.token_meter.last_prompt_tokens().is_some()
+            && anchored_est > input_limit.saturating_mul(ag::compaction::COMPACTION_TRIGGER_PCT) / 100
+            && self.compaction_count < 3
+            && self.st.continuation_messages.len() >= 4
+        {
+            if self.run_llm_compaction("budget_threshold", model_call_ordinal).await? {
+                next_messages = self.frozen_base_messages.clone();
+                next_messages.extend(self.st.continuation_messages.iter().cloned());
             }
+        }
+        let budget_measurement =
+            ag::context::measure_prompt_budget(&next_messages, &self.st.tools);
+        let est_tokens = budget_measurement.estimated_tokens;
+        let exceeded = est_tokens > input_limit;
+        let stage = if response_rejected {
+            "protocol_correction"
+        } else {
+            "tool_result"
         };
-        self.st.messages = rebuilt.messages;
-        self.st.tools = rebuilt.tools;
-        self.st.capability_factors = rebuilt.capability_factors;
-        self.st.prompt_package = rebuilt.prompt_package;
-        self.st.current_doc_prompt_coverage = rebuilt.current_doc_prompt_coverage;
+        let _ = self.emitter.record_prompt_budget(
+            stage,
+            &budget_measurement,
+            serde_json::json!({
+                "appendOnlyPrefix": true,
+                "prunedOldToolResults": pruned_tools,
+            }),
+            self.ctx.model_capacity,
+        );
+        if exceeded {
+            let error = IpcError::new(
+                "AG_PROMPT_BUDGET_EXCEEDED",
+                &format!(
+                    "当前回合累计上下文估算 {} tokens 超过模型输入上限 {} tokens，已停止继续请求。",
+                    est_tokens, input_limit
+                ),
+                true,
+                false,
+            );
+            settle_and_emit_ag_turn_error_from(
+                self.ctx.state,
+                self.st.task_run_id.as_deref(),
+                self.emitter,
+                &self.ctx.terminal_latch,
+                &self.ctx.app,
+                &self.ctx.turn_id,
+                &error,
+                ag::turn::TurnState::Assembling,
+            );
+            return Ok(LoopFlow::Ended);
+        }
+        self.st.messages = next_messages;
         self.emitter.record_internal(
             "prompt_rebuilt",
             serde_json::json!({
@@ -2939,6 +3195,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 "intentRevision": self.st.intent_result.revision,
                 "contextTraceId": self.st.prompt_package.context_trace_id,
                 "toolManifestHash": self.st.prompt_package.tool_manifest_hash,
+                "appendOnlyPrefix": true,
             }),
         )?;
         self.st.turn_state =
@@ -3045,6 +3302,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         final_only_after_rejection: bool,
         model_call_ordinal: usize,
         correction_counted_this_round: &mut bool,
+        prefetched_read: Option<Result<String, IpcError>>,
+        skip_context_refresh: bool,
     ) -> Result<Option<ToolCallAuthOutcome>, IpcError> {
         use ag::tool::ToolLoopEvent as TlEv;
         let acquisition_allowed = preflight_tool_acquisition_allowed(
@@ -3063,6 +3322,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             params,
         );
         let context_refresh_error = if acquisition_allowed
+            && !skip_context_refresh
             && ag::tool_registry::lookup(&c.name).is_some_and(|tool| tool.requires_fresh_host_context)
         {
             refresh_tool_context(
@@ -3163,15 +3423,19 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             if !self.advance_or_settle(TlEv::ValidateOk) {
                 return Ok(None);
             }
-            Some(
-                ag::tool_exec::exec_read_only_with_deadline(
-                    self.st.read_ctx.clone(),
-                    c.name.clone(),
-                    params.clone(),
-                    self.ctx.cancelled.clone(),
+            if let Some(prefetched) = prefetched_read {
+                Some(prefetched)
+            } else {
+                Some(
+                    ag::tool_exec::exec_read_only_with_deadline(
+                        self.st.read_ctx.clone(),
+                        c.name.clone(),
+                        params.clone(),
+                        self.ctx.cancelled.clone(),
+                    )
+                    .await,
                 )
-                .await,
-            )
+            }
         } else {
             None
         };
@@ -3293,7 +3557,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             let is_read_only = ag::tool_registry::lookup(&c.name)
                 .is_some_and(|tool| tool.permission == ag::tool_registry::ToolPermission::ReadOnly);
             execution_failure.as_ref().is_some_and(|error| {
-                is_read_only
+                (is_read_only || error.code == "AG_EDITOR_SNAPSHOT_REQUIRED")
                     && repeated_read_failure(
                         &mut self.st.failed_read_signatures,
                         &c.name,
@@ -3462,6 +3726,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         model_call_ordinal: usize,
         flags: &mut ToolCallFlags,
         correction_counted_this_round: &mut bool,
+        prefetched_read: Option<Result<String, IpcError>>,
+        skip_context_refresh: bool,
     ) -> Result<ToolCallFlow, IpcError> {
         use ag::tool::ToolLoopEvent as TlEv;
         if self.ctx.cancelled.load(Ordering::Acquire) {
@@ -3498,6 +3764,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 final_only_after_rejection,
                 model_call_ordinal,
                 correction_counted_this_round,
+                prefetched_read,
+                skip_context_refresh,
             )
             .await?
         else {
@@ -3584,7 +3852,105 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         mut correction_counted_this_round: bool,
         flags: &mut ToolCallFlags,
     ) -> Result<LoopFlow, IpcError> {
+        // Wave 1B: Fail-Closed 只读工具并发池。仅当整批均为 ReadOnly 且无控制错误时并发预执行，
+        // 授权校验、SM-AG-02 状态转移、EvidenceLedger 与 ToolResult 仍严格按模型原始顺序提交。
+        let mut prefetched_reads: std::collections::HashMap<String, Result<String, IpcError>> =
+            std::collections::HashMap::new();
+        let mut batch_context_refreshed = false;
+        let can_parallel_read = calls.len() > 1
+            && control_error.is_none()
+            && self.ctx.ws_root.is_some()
+            && !flags.read_failure_final_pending
+            && !self.ctx.cancelled.load(Ordering::Acquire)
+            && calls
+                .iter()
+                .all(|c| ag::tool_registry::is_concurrency_safe(&c.name));
+        if can_parallel_read {
+            let needs_refresh = calls.iter().any(|c| {
+                ag::tool_registry::lookup(&c.name)
+                    .is_some_and(|tool| tool.requires_fresh_host_context)
+            });
+            if needs_refresh && self.ctx.on_context_request.is_some() {
+                if let Some(first_need) = calls.iter().enumerate().find(|(_, c)| {
+                    ag::tool_registry::lookup(&c.name)
+                        .is_some_and(|tool| tool.requires_fresh_host_context)
+                }) {
+                    let refresh_err = refresh_tool_context(
+                        self.emitter,
+                        self.ctx.on_context_request.as_ref(),
+                        &mut self.st.agent_context_facts,
+                        &mut self.st.read_ctx,
+                        &mut self.st.active_snapshot,
+                        self.ctx.active_doc_path.as_deref(),
+                        &first_need.1.id,
+                        &first_need.1.name,
+                        &parsed_params[first_need.0],
+                        self.ctx.cancelled.clone(),
+                    )
+                    .await?;
+                    batch_context_refreshed = refresh_err.is_none();
+                }
+            }
+            if !needs_refresh || self.ctx.on_context_request.is_none() || batch_context_refreshed {
+                use futures_util::stream::{self, StreamExt};
+                let started = std::time::Instant::now();
+                let jobs: Vec<(String, String, serde_json::Value)> = calls
+                    .iter()
+                    .enumerate()
+                    .filter(|(idx, c)| {
+                        preflight_tool_acquisition_allowed(
+                            &self.st.capability_factors,
+                            &self.ctx.cancelled,
+                            &self.ctx.terminal_latch,
+                            &self.ctx.runtime_profile,
+                            &self.ctx.turn_id,
+                            &self.ctx.explicit_edit_target_set,
+                            model_call_ordinal,
+                            &self.st.tools,
+                            self.ctx.ws_root.as_deref(),
+                            flags.read_failure_final_pending,
+                            true,
+                            c,
+                            &parsed_params[*idx],
+                        )
+                    })
+                    .map(|(idx, c)| (c.id.clone(), c.name.clone(), parsed_params[idx].clone()))
+                    .collect();
+                let job_count = jobs.len();
+                if job_count > 1 {
+                    let read_ctx = self.st.read_ctx.clone();
+                    let cancelled = self.ctx.cancelled.clone();
+                    let results: Vec<(String, Result<String, IpcError>)> = stream::iter(jobs)
+                        .map(|(id, name, params)| {
+                            let ctx = read_ctx.clone();
+                            let cancel = cancelled.clone();
+                            async move {
+                                let out = ag::tool_exec::exec_read_only_with_deadline(
+                                    ctx, name, params, cancel,
+                                )
+                                .await;
+                                (id, out)
+                            }
+                        })
+                        .buffer_unordered(MAX_PARALLEL_READ_TOOLS)
+                        .collect()
+                        .await;
+                    for (id, out) in results {
+                        prefetched_reads.insert(id, out);
+                    }
+                    let _ = self.emitter.record_internal(
+                        "parallel_read_batch_executed",
+                        serde_json::json!({
+                            "batchSize": job_count,
+                            "concurrencyLimit": MAX_PARALLEL_READ_TOOLS,
+                            "elapsedMs": started.elapsed().as_millis() as u64,
+                        }),
+                    );
+                }
+            }
+        }
         for (call_index, c) in calls.iter().enumerate() {
+            let prefetched = prefetched_reads.remove(&c.id);
             match self
                 .run_one_tool_call(
                     c,
@@ -3596,6 +3962,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     model_call_ordinal,
                     flags,
                     &mut correction_counted_this_round,
+                    prefetched,
+                    batch_context_refreshed,
                 )
                 .await?
             {
@@ -3764,6 +4132,66 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         .await
     }
 
+    /// Phase 1: 无工具内部 LLM 摘要压缩（Log vs. Model View 分离，仅改写模型上下文窗口，不改 UI 历史）。
+    async fn run_llm_compaction(
+        &mut self,
+        trigger: &str,
+        model_call_ordinal: usize,
+    ) -> Result<bool, IpcError> {
+        let input_limit = self.ctx.model_capacity.input_tokens();
+        let Some(plan) = ag::compaction::build_compaction_plan(
+            &self.frozen_base_messages,
+            &self.st.continuation_messages,
+            input_limit,
+        ) else {
+            return Ok(false);
+        };
+        let msgs_json = serde_json::Value::Array(plan.compaction_messages);
+        let empty_tools = serde_json::json!([]);
+        let mut summary = String::new();
+        let outcome = ent::gateway::stream_round(
+            &self.ctx.turn_id,
+            model_call_ordinal,
+            &self.ctx.provider,
+            &self.ctx.model,
+            &msgs_json,
+            &empty_tools,
+            |text| {
+                summary.push_str(&text);
+                Ok(())
+            },
+            |_, _| Ok(()),
+        )
+        .await;
+        if let Ok(ent::gateway::RoundOutcome::Done { .. }) = outcome {
+            if !summary.trim().is_empty() {
+                ag::compaction::apply_compaction_summary(
+                    &mut self.frozen_base_messages,
+                    &mut self.st.continuation_messages,
+                    plan.preserved_tail,
+                    &summary,
+                );
+                let mut rebuilt = self.frozen_base_messages.clone();
+                rebuilt.extend(self.st.continuation_messages.iter().cloned());
+                self.st.messages = rebuilt;
+                self.token_meter.reset_anchor();
+                self.compaction_count += 1;
+                let _ = self.emitter.record_internal(
+                    "context_compacted",
+                    serde_json::json!({
+                        "trigger": trigger,
+                        "roundIndex": model_call_ordinal,
+                        "summarizedMessageCount": plan.summarized_message_count,
+                        "summaryChars": summary.chars().count(),
+                        "compactionCount": self.compaction_count,
+                    }),
+                );
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     async fn run_provider_round_with_gate(
         &mut self,
         round_index: usize,
@@ -3860,6 +4288,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             if let ProviderRoundResult::Failed {
                 error,
                 visible_output_chars,
+                retry_after_ms,
             } = &result
             {
                 self.emitter.record_internal(
@@ -3870,17 +4299,48 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         "code": error.code,
                         "retriable": error.retriable,
                         "visibleOutputChars": visible_output_chars,
+                        "retryAfterMs": retry_after_ms,
                     }),
                 )?;
+                // Phase 1: 上游上下文窗口溢出自动救场（每回合最多 1 次，仅在尚未输出可见正文时触发）
+                if ag::token_meter::is_context_window_exceeded(error)
+                    && *visible_output_chars == 0
+                    && !self.overflow_compaction_used
+                {
+                    self.overflow_compaction_used = true;
+                    if self.run_llm_compaction("overflow_rescue", model_call_ordinal).await? {
+                        active_messages = self.st.messages.clone();
+                        self.emitter.record_internal(
+                            "context_overflow_rescued",
+                            serde_json::json!({
+                                "roundIndex": model_call_ordinal,
+                                "attempt": attempt,
+                                "code": error.code,
+                            }),
+                        )?;
+                        continue;
+                    }
+                }
                 if stream_timeout_is_retryable(error, *visible_output_chars, attempt) {
-                    let reason = if stream_length_truncation(error) {
+                    let is_len_trunc = stream_length_truncation(error);
+                    let reason = if is_len_trunc {
                         active_messages.push(serde_json::json!({
                             "role": "system",
                             "content": "[LENGTH RETRY — DATA ONLY] 上一轮工具参数因单次输出长度被截断，JSON 未完成且未执行。本批最多 6 个内容块、约 1500 个中文字符；只提交本批，不要重复已生成内容，继续使用当前任务与 currentDocument。"
                         }));
                         "length_truncation"
+                    } else if is_transient_http_retryable(&error.code) {
+                        "transient_http_backoff"
                     } else {
                         "no_visible_output"
+                    };
+                    let delay_ms = if is_len_trunc {
+                        0
+                    } else {
+                        ag::token_meter::compute_effective_retry_delay_ms(
+                            compute_retry_backoff_ms(attempt, &self.ctx.turn_id),
+                            *retry_after_ms,
+                        )
                     };
                     self.emitter.record_internal(
                         "attempt_retry",
@@ -3889,20 +4349,34 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             "attempt": attempt,
                             "code": error.code,
                             "reason": reason,
+                            "delayMs": delay_ms,
                         }),
                     )?;
+                    if delay_ms > 0 && !await_retry_backoff(delay_ms, &self.ctx.cancelled).await {
+                        break ProviderRoundResult::Cancelled;
+                    }
                     continue;
                 }
             }
             break result;
         };
         match provider_result {
-            ProviderRoundResult::Ready(ready) => Ok(ProviderRoundOutcome::Ready {
-                round: ready.round,
-                decoder: ready.decoder,
-                visible_output: ready.visible_output,
-                visible_output_chars: ready.visible_output_chars,
-            }),
+            ProviderRoundResult::Ready(ready) => {
+                if let Some((prompt_tokens, cache_read, cache_write)) = ready.observed_usage {
+                    self.token_meter.record_provider_usage(
+                        prompt_tokens,
+                        cache_read,
+                        cache_write,
+                        ready.sent_serialized_chars,
+                    );
+                }
+                Ok(ProviderRoundOutcome::Ready {
+                    round: ready.round,
+                    decoder: ready.decoder,
+                    visible_output: ready.visible_output,
+                    visible_output_chars: ready.visible_output_chars,
+                })
+            }
             ProviderRoundResult::Cancelled => {
                 if !self.advance_or_settle(TlEv::Cancel) {
                     return Ok(ProviderRoundOutcome::Ended);
@@ -4015,6 +4489,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             &flags,
             &protocol_correction_diagnostic,
         )
+        .await
     }
 
     async fn run(&mut self) -> Result<(), IpcError> {
@@ -4080,10 +4555,25 @@ async fn run_round_loop<R: tauri::Runtime>(
     ctx: RoundContext<'_, R>,
     round: RoundState,
 ) -> Result<(), IpcError> {
+    let base_len = round
+        .messages
+        .len()
+        .saturating_sub(round.continuation_messages.len());
+    let frozen_base_messages = round.messages[..base_len].to_vec();
+    let (last_runtime_context_hash, _) = runtime_context_fingerprint(
+        &round.agent_context_facts,
+        ctx.active_doc_path.as_deref(),
+        round.active_snapshot.as_ref(),
+    );
     let mut runner = TurnToolLoopRunner {
         emitter,
         ctx,
         st: round,
+        frozen_base_messages,
+        last_runtime_context_hash,
+        token_meter: ag::token_meter::TokenMeter::default(),
+        overflow_compaction_used: false,
+        compaction_count: 0,
     };
     runner.run().await
 }
@@ -4126,6 +4616,7 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
     continuation_messages: Vec<serde_json::Value>,
     history: Vec<ag::context::HistTurn>,
     raw_prompt: String,
+    #[allow(dead_code)]
     mention_block: Option<String>,
     reference_envelopes: Vec<ag::context::PromptDataEnvelopeV1>,
     active_snapshot: Option<ag::blocks::AgentEditableSnapshot>,
@@ -4276,20 +4767,24 @@ mod tests {
     // covers: BR-AG-STATE-002
     #[test]
     fn correction_final_only_distinguishes_read_and_non_read_calls() {
-        assert!(!correction_final_only(
+        // V2 B-3: correction_final_only 不再一刀切冻结工具（保 KV-Cache）；
+        // 底层 has_non_read_calls 仍精确区分只读与非只读调用。
+        assert!(!has_non_read_calls(
             &[
                 serde_json::json!({"role":"assistant","tool_calls":[{"function":{"name":"workspace_glob"}}]})
             ],
             ("w", "s", "t")
         ));
-        assert!(correction_final_only(
+        assert!(has_non_read_calls(
             &[
                 serde_json::json!({"role":"assistant","tool_calls":[{"function":{"name":"plan_workspace_operation"}}]})
             ],
             ("w", "s", "t")
         ));
-        assert!(correction_final_only(
-            &[correction_instruction(true)],
+        assert!(!correction_final_only(
+            &[
+                serde_json::json!({"role":"assistant","tool_calls":[{"function":{"name":"plan_workspace_operation"}}]})
+            ],
             ("w", "s", "t")
         ));
     }
@@ -4327,8 +4822,8 @@ mod tests {
             "executionStatus":"rejected","completionStatus":"blocked","effectStatus":"not_started","references":[],"evidenceIds":[],
             "failure":{"code":"AG_MODEL_CONTROL_INVALID","retriable":true,"reauthRequired":false},"nextAction":"respond_blocked"});
         let reply = |receipt: &serde_json::Value| serde_json::json!({"role":"tool","tool_call_id":"batch-1","content":serde_json::json!({"executionReceipt":receipt}).to_string()});
-        assert!(correction_final_only(&[assistant.clone()], ("w", "s", "t")));
-        assert!(!correction_final_only(
+        assert!(has_non_read_calls(&[assistant.clone()], ("w", "s", "t")));
+        assert!(!has_non_read_calls(
             &[assistant.clone(), reply(&receipt)],
             ("w", "s", "t")
         ));
@@ -4352,16 +4847,16 @@ mod tests {
             let mut changed = receipt.clone();
             changed[field] = value;
             assert!(
-                correction_final_only(&[assistant.clone(), reply(&changed)], ("w", "s", "t")),
+                has_non_read_calls(&[assistant.clone(), reply(&changed)], ("w", "s", "t")),
                 "unsafe receipt field {field}"
             );
         }
-        assert!(correction_final_only(
+        assert!(has_non_read_calls(
             &[assistant.clone(), reply(&receipt), reply(&receipt)],
             ("w", "s", "t")
         ));
         let non_read = serde_json::json!({"role":"assistant","tool_calls":[{"id":"issued","function":{"name":"propose_edit"}}]});
-        assert!(correction_final_only(
+        assert!(has_non_read_calls(
             &[non_read, assistant, reply(&receipt)],
             ("w", "s", "t")
         ));
@@ -4783,8 +5278,25 @@ mod tests {
         let timeout =
             crate::ipc::IpcError::new("AG_GW_STREAM_TIMEOUT", "模型流未完整结束", true, false);
         assert!(stream_timeout_is_retryable(&timeout, 0, 1));
+        assert!(stream_timeout_is_retryable(&timeout, 0, 2));
+        assert!(stream_timeout_is_retryable(&timeout, 0, 3));
+        assert!(!stream_timeout_is_retryable(&timeout, 0, 4));
         assert!(!stream_timeout_is_retryable(&timeout, 1, 1));
-        assert!(!stream_timeout_is_retryable(&timeout, 0, 2));
+        let rate_limit = crate::ipc::IpcError::new("AG_GW_HTTP_429", "限流", false, false);
+        assert!(stream_timeout_is_retryable(&rate_limit, 0, 1));
+        assert!(stream_timeout_is_retryable(&rate_limit, 0, 3));
+        assert!(!stream_timeout_is_retryable(&rate_limit, 0, 4));
+        assert!(!stream_timeout_is_retryable(&rate_limit, 1, 1));
+        let server_err = crate::ipc::IpcError::new("HTTP_503", "上游繁忙", true, false);
+        assert!(stream_timeout_is_retryable(&server_err, 0, 1));
+        let bad_req = crate::ipc::IpcError::new("AG_GW_HTTP_400", "参数错误", false, false);
+        assert!(!stream_timeout_is_retryable(&bad_req, 0, 1));
+        let delay1 = compute_retry_backoff_ms(1, "turn-backoff");
+        let delay2 = compute_retry_backoff_ms(2, "turn-backoff");
+        let delay3 = compute_retry_backoff_ms(3, "turn-backoff");
+        assert!((450..=550).contains(&delay1));
+        assert!((900..=1100).contains(&delay2));
+        assert!((1800..=2200).contains(&delay3));
         let other = crate::ipc::IpcError::new("AG_GW_STREAM", "流中断", true, false);
         assert!(!stream_timeout_is_retryable(&other, 0, 1));
         let stream_err = crate::ipc::IpcError::new("GW_STREAM_ERR", "流异常结束", true, false);
@@ -4798,6 +5310,7 @@ mod tests {
         );
         assert!(stream_length_truncation(&length));
         assert!(stream_timeout_is_retryable(&length, 0, 1));
+        assert!(!stream_timeout_is_retryable(&length, 0, 2));
         assert!(!stream_timeout_is_retryable(&length, 1, 1));
         let other_incomplete = crate::ipc::IpcError::new(
             "AG_GW_STREAM_INCOMPLETE",
@@ -4950,16 +5463,14 @@ mod tests {
 
     #[test]
     fn terminal_tool_requirement_error_matches_existing_terminal_semantics() {
+        // V2 拆门禁 #1: 正常 Final 回复不再因未调写工具而强行报 AG_EDIT_TOOL_REQUIRED / AG_WORKSPACE_PLAN_TOOL_REQUIRED。
         let mut intent = ag::context::IntentResultV2::unresolved();
         intent.side_effect_intent = ag::context::SideEffectIntentV2::ContentProposal;
         assert!(
             terminal_tool_requirement_error(true, false, &intent, false, false, false).is_none()
         );
-        assert_eq!(
-            terminal_tool_requirement_error(false, false, &intent, false, false, false)
-                .expect("missing propose_edit")
-                .code,
-            "AG_EDIT_TOOL_REQUIRED"
+        assert!(
+            terminal_tool_requirement_error(false, false, &intent, false, false, false).is_none()
         );
         assert!(
             terminal_tool_requirement_error(false, false, &intent, true, false, false).is_none()
@@ -4968,11 +5479,8 @@ mod tests {
         assert!(
             terminal_tool_requirement_error(false, true, &intent, false, false, false).is_none()
         );
-        assert_eq!(
-            terminal_tool_requirement_error(false, false, &intent, false, false, false)
-                .expect("missing plan")
-                .code,
-            "AG_WORKSPACE_PLAN_TOOL_REQUIRED"
+        assert!(
+            terminal_tool_requirement_error(false, false, &intent, false, false, false).is_none()
         );
         intent.side_effect_intent = ag::context::SideEffectIntentV2::None;
         assert!(
@@ -5071,5 +5579,90 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("sessionVersion=9, contentHash=hash-9"));
+    }
+
+    #[test]
+    fn v2_retry_backoff_and_cancellation_behavior() {
+        // 1. 瞬态错误判定与重试上限 (MAX_TRANSIENT_RETRIES = 3)
+        for code in ["AG_GW_HTTP_429", "HTTP_429", "AG_GW_HTTP_502", "AG_GW_HTTP_503", "HTTP_504"] {
+            let err = IpcError::new(code, "transient", true, false);
+            assert!(stream_timeout_is_retryable(&err, 0, 1), "{code} attempt 1 should retry");
+            assert!(stream_timeout_is_retryable(&err, 0, 3), "{code} attempt 3 should retry");
+            assert!(!stream_timeout_is_retryable(&err, 0, 4), "{code} attempt 4 should stop");
+            assert!(!stream_timeout_is_retryable(&err, 5, 1), "{code} with visible output must not retry");
+        }
+        let non_retryable = IpcError::new("AG_GW_HTTP_400", "bad request", false, false);
+        assert!(!stream_timeout_is_retryable(&non_retryable, 0, 1));
+        let local_500 = IpcError::new("AG_GW_HTTP_500", "local gateway 500", false, false);
+        assert!(!stream_timeout_is_retryable(&local_500, 0, 1));
+
+        // 2. 指数退避 + ±10% 抖动范围与上限
+        let d1 = compute_retry_backoff_ms(1, "turn-v1");
+        let d2 = compute_retry_backoff_ms(2, "turn-v1");
+        let d3 = compute_retry_backoff_ms(3, "turn-v1");
+        let d8 = compute_retry_backoff_ms(8, "turn-v1");
+        assert!((450..=550).contains(&d1), "attempt 1 backoff {d1} out of [450, 550]");
+        assert!((900..=1100).contains(&d2), "attempt 2 backoff {d2} out of [900, 1100]");
+        assert!((1800..=2200).contains(&d3), "attempt 3 backoff {d3} out of [1800, 2200]");
+        assert!(d8 <= RETRY_MAX_DELAY_MS, "backoff {d8} exceeded cap");
+
+        // 3. 退避期间取消可立即中断（<400ms 退出，不傻等 5000ms）
+        tauri::async_runtime::block_on(async {
+            let not_cancelled = Arc::new(AtomicBool::new(false));
+            assert!(await_retry_backoff(60, &not_cancelled).await);
+
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let trigger = cancelled.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(60));
+                trigger.store(true, Ordering::Release);
+            });
+            let started = std::time::Instant::now();
+            let completed = await_retry_backoff(5_000, &cancelled).await;
+            let elapsed = started.elapsed();
+            assert!(!completed, "cancelled backoff must return false");
+            assert!(
+                elapsed < std::time::Duration::from_millis(400),
+                "cancelled backoff took too long: {elapsed:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn v2_prune_old_tool_results_respects_70_percent_budget_and_tail_protection() {
+        let tools = serde_json::json!([]);
+        let big_old_tool = format!("OLD_HEAD_{}_OLD_TAIL", "A".repeat(12_000));
+        let big_recent_tool = format!("RECENT_HEAD_{}_RECENT_TAIL", "B".repeat(12_000));
+        let make_messages = || {
+            vec![
+                serde_json::json!({"role": "system", "content": "sys"}),
+                serde_json::json!({"role": "user", "content": "req"}),
+                serde_json::json!({"role": "tool", "tool_call_id": "call-old", "content": big_old_tool}),
+                serde_json::json!({"role": "assistant", "content": "step 1"}),
+                serde_json::json!({"role": "tool", "tool_call_id": "call-recent", "content": big_recent_tool}),
+                serde_json::json!({"role": "assistant", "content": "step 2"}),
+                serde_json::json!({"role": "user", "content": "follow up"}),
+            ]
+        };
+
+        // 1. 预算充足（<70%）：零裁剪，字节完全不变
+        let mut under_budget = make_messages();
+        let before = under_budget.clone();
+        let (_est, pruned) = prune_old_tool_results_if_needed(&mut under_budget, &tools, 100_000);
+        assert_eq!(pruned, 0);
+        assert_eq!(under_budget, before);
+
+        // 2. 超过 70% 预算（~6000 tokens > 70% of 8000）：仅裁剪非最后 4 条的旧 tool 结果
+        let mut over_budget = make_messages();
+        let (after_est, pruned) = prune_old_tool_results_if_needed(&mut over_budget, &tools, 8_000);
+        assert_eq!(pruned, 1, "应只裁剪 1 条较早的超大 tool 消息");
+        assert!(after_est < 6_000, "裁剪后估算 token 应下降");
+        assert_eq!(over_budget[2]["tool_call_id"], "call-old");
+        let pruned_text = over_budget[2]["content"].as_str().unwrap();
+        assert!(pruned_text.starts_with("OLD_HEAD_"));
+        assert!(pruned_text.contains("较早工具输出中间已裁剪"));
+        assert!(pruned_text.ends_with("_OLD_TAIL"));
+        // 最近 4 条内的超大 tool 结果必须受到保护，不得裁剪
+        assert_eq!(over_budget[4]["content"].as_str().unwrap(), big_recent_tool);
     }
 }

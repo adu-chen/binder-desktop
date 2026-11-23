@@ -788,32 +788,19 @@ pub fn split_adjudication_groups(
                     .and_then(|(_, _, item)| item.adjudication_group.as_deref())
                     == Some(name)
             }) {
-                if existing_index + 1 != groups.len() {
-                    return Err(IpcError::new(
-                        "DE_INVALID_ADJUDICATION_GROUP",
-                        "adjudication_group 不能跨过其他独立裁决组：同组操作必须在文档中连续。请按文档顺序排列 operations，或去掉该组名让同一锚点的操作自动合并",
-                        false,
-                        false,
-                    ));
-                }
-                let existing = &mut groups[existing_index];
-                let previous_end = existing
+                let previous_end = groups[existing_index]
                     .iter()
                     .map(|(_, item_end, _)| *item_end)
                     .max()
                     .unwrap_or(end);
-                if start > previous_end.saturating_add(1) {
-                    return Err(IpcError::new(
-                        "DE_INVALID_ADJUDICATION_GROUP",
-                        &format!(
-                            "adjudication_group 只能合并文档顺序相邻的块：组内前一操作位于文档位置 {previous_end}，当前操作位于 {start}，中间跨越其他块。请让同组操作在文档中连续；若要在同一位置连续插入多段，请让这些操作共享同一锚点（insert_before 或 insert_after 二选一），append 只落在文档末尾、不能与中部块同组"
-                        ),
-                        false,
-                        false,
-                    ));
+                // V2 副本拆门禁 #5: 分组不连续或跨块时不再拒掉整次 propose_edit，自动拆为独立 DiffCard 组兜底。
+                if existing_index + 1 == groups.len() && start <= previous_end.saturating_add(1) {
+                    groups[existing_index].push((start, end, operation));
+                    group_index = existing_index;
+                } else {
+                    groups.push(vec![(start, end, operation)]);
+                    group_index = groups.len() - 1;
                 }
-                existing.push((start, end, operation));
-                group_index = existing_index;
             } else {
                 groups.push(vec![(start, end, operation)]);
                 group_index = groups.len() - 1;
@@ -830,19 +817,18 @@ pub fn split_adjudication_groups(
             implicit_anchor = (!anchor.is_empty()).then(|| anchor.clone());
         }
         if !anchor.is_empty() {
-            match anchor_groups.get(&anchor) {
-                Some(existing) if *existing != group_index => {
-                    return Err(IpcError::new(
-                        "DE_INVALID_ADJUDICATION_GROUP",
-                        "同一锚点的操作必须在同一裁决组；请去掉拆分该锚点的显式 adjudicationGroup",
-                        false,
-                        false,
-                    ));
+            if let Some(&existing) = anchor_groups.get(&anchor) {
+                if existing != group_index {
+                    // V2 副本拆门禁 #5: 同一锚点被误拆组时自动合并回原锚点组，不再报 DE_INVALID_ADJUDICATION_GROUP。
+                    if let Some(op_tuple) = groups[group_index].pop() {
+                        groups[existing].push(op_tuple);
+                    }
+                    if groups[group_index].is_empty() && group_index + 1 == groups.len() {
+                        groups.pop();
+                    }
                 }
-                Some(_) => {}
-                None => {
-                    anchor_groups.insert(anchor.clone(), group_index);
-                }
+            } else {
+                anchor_groups.insert(anchor.clone(), group_index);
             }
         }
     }
@@ -1016,15 +1002,16 @@ mod tests {
             &current,
         )
         .unwrap();
-        let error = split_adjudication_groups(&payload, &current).unwrap_err();
-        assert_eq!(error.code, "DE_INVALID_ADJUDICATION_GROUP");
-        // 错误必须可执行：说明同组必须连续，并给出替代写法。
-        assert!(error.message.contains("不能跨过其他独立裁决组"));
-        assert!(error.message.contains("按文档顺序"));
+        let groups = split_adjudication_groups(&payload, &current).unwrap();
+        assert_eq!(groups.len(), 3, "V2 拆门禁 #5: 非连续同名裁决组自动拆分为独立连续组");
+        assert_eq!(
+            groups.iter().map(|g| g.operations.len()).collect::<Vec<_>>(),
+            vec![1, 1, 1]
+        );
     }
 
     // covers: BR-AG-DATA-010
-    // 中部 replace 与文末 append 不能放入同一裁决组：位置不相邻时必须报出位置并给出替代写法。
+    // V2 拆门禁 #5：中部 replace 与文末 append 同名裁决组时自动拆分为独立组，不再硬拒。
     #[test]
     fn non_adjacent_group_between_mid_block_and_append_is_rejected_with_guidance() {
         let current = three_block_snapshot();
@@ -1045,11 +1032,10 @@ mod tests {
             &current,
         )
         .unwrap_or_else(|error| panic!("validate failed: {} {}", error.code, error.message));
-        let error = split_adjudication_groups(&payload, &current).unwrap_err();
-        assert_eq!(error.code, "DE_INVALID_ADJUDICATION_GROUP");
-        assert!(error.message.contains("文档位置"));
-        assert!(error.message.contains("共享同一锚点"));
-        assert!(error.message.contains("append 只落在文档末尾"));
+        let groups = split_adjudication_groups(&payload, &current).unwrap();
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].operations[0].block_id, "p-0");
+        assert_eq!(groups[1].operations[0].op, "append");
     }
 
     #[test]
@@ -1324,7 +1310,7 @@ mod tests {
             "同卡内必须保持 operations 顺序"
         );
 
-        // 同一锚点被显式拆进不同裁决组 → 拒绝，否则跨卡顺序不可控。
+        // V2 拆门禁 #5: 同一锚点被显式拆进不同裁决组 → 自动合并为单组并保持源码顺序。
         let split = serde_json::json!({
             "base": {"sessionVersion": 7, "contentHash": "base-hash"},
             "operations": [
@@ -1335,8 +1321,16 @@ mod tests {
             ]
         });
         let canonical = validate_and_build(&split, &current).unwrap();
-        let error = split_adjudication_groups(&canonical, &current).unwrap_err();
-        assert_eq!(error.code, "DE_INVALID_ADJUDICATION_GROUP");
+        let merged = split_adjudication_groups(&canonical, &current).unwrap();
+        assert_eq!(merged.len(), 1);
+        assert_eq!(
+            merged[0]
+                .operations
+                .iter()
+                .map(|op| node_text(&op.after_node))
+                .collect::<Vec<_>>(),
+            vec!["甲", "乙"]
+        );
     }
 
     #[test]
@@ -1497,7 +1491,7 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].operations.len(), 3);
 
-        // 2. 跳过中间 orderedList 直接把 h-1 和 p-tail 放同组，仍必须拒绝
+        // 2. V2 拆门禁 #5: 跳过中间 orderedList 把 h-1 和 p-tail 放同组，自动拆分为 2 个独立连续组
         let skipped = serde_json::json!({
             "base": {"sessionVersion": 7, "contentHash": "base-hash"},
             "operations": [
@@ -1506,7 +1500,9 @@ mod tests {
             ]
         });
         let skipped_payload = validate_and_build(&skipped, &current).unwrap();
-        let err = split_adjudication_groups(&skipped_payload, &current).unwrap_err();
-        assert_eq!(err.code, "DE_INVALID_ADJUDICATION_GROUP");
+        let split_groups = split_adjudication_groups(&skipped_payload, &current).unwrap();
+        assert_eq!(split_groups.len(), 2);
+        assert_eq!(split_groups[0].operations[0].block_id, "h-1");
+        assert_eq!(split_groups[1].operations[0].block_id, "p-tail");
     }
 }

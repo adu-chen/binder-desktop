@@ -113,6 +113,22 @@ function outputLimit(maxTokens) {
 }
 
 // Only numeric accounting crosses this boundary, never provider text or credentials.
+function parseRetryAfterMs(headerVal) {
+  if (!headerVal) return null;
+  const trimmed = String(headerVal).trim();
+  if (!trimmed) return null;
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const ms = Math.round(Number(trimmed) * 1000);
+    return Number.isFinite(ms) ? Math.max(0, Math.min(ms, 30_000)) : null;
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    return Math.max(0, Math.min(delta, 30_000));
+  }
+  return null;
+}
+
 function safeUsage(usage) {
   if (!usage || typeof usage !== 'object') return null;
   const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -121,6 +137,15 @@ function safeUsage(usage) {
     completionTokens: count(usage.completion_tokens ?? usage.output_tokens),
     totalTokens: count(usage.total_tokens),
     reasoningTokens: count(usage.completion_tokens_details?.reasoning_tokens),
+    cacheReadTokens: count(
+      usage.prompt_cache_hit_tokens
+        ?? usage.prompt_tokens_details?.cached_tokens
+        ?? usage.cache_read_input_tokens
+    ),
+    cacheWriteTokens: count(
+      usage.prompt_cache_miss_tokens
+        ?? usage.cache_creation_input_tokens
+    ),
   };
 }
 
@@ -173,8 +198,14 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
   }, { signal, onStage });
   onStage?.('upstream_headers', { status: resp.status });
   if (!resp.ok) {
-    onStage?.('upstream_http_error', { status: resp.status });
-    sse(res, 'error', { code: `HTTP_${resp.status}`, message: await resp.text(), retriable: resp.status >= 500 });
+    const retryAfterMs = parseRetryAfterMs(resp.headers?.get?.('retry-after'));
+    onStage?.('upstream_http_error', { status: resp.status, retryAfterMs });
+    sse(res, 'error', {
+      code: `HTTP_${resp.status}`,
+      message: await resp.text(),
+      retriable: resp.status >= 500 || resp.status === 429,
+      ...(retryAfterMs !== null ? { retry_after_ms: retryAfterMs } : {}),
+    });
     return;
   }
   const toolAcc = {};
@@ -263,7 +294,11 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
     // Wait for the trailing usage frame and validate EOF before releasing a complete call.
     if (finishReason === 'tool_calls') {
       Object.values(toolAcc).forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
-      sse(res, 'tool_calls', { tool_calls: Object.values(toolAcc), argument_proofs: Object.values(toolAcc).map(toolArgumentsObservation) });
+      sse(res, 'tool_calls', {
+        tool_calls: Object.values(toolAcc),
+        argument_proofs: Object.values(toolAcc).map(toolArgumentsObservation),
+        ...(usage ? { usage } : {}),
+      });
     } else if (finishReason) {
       const proof = { textUtf8Bytes: contentBytes, textSha256: contentHash.copy().digest('hex'), contentDeltaCount: deltaActivity.contentDeltaCount };
       const accounting = { requestedMaxTokens: requestedMaxTokens ?? null, usage,
@@ -330,8 +365,14 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
   }, { signal, onStage });
   onStage?.('upstream_headers', { status: resp.status });
   if (!resp.ok) {
-    onStage?.('upstream_http_error', { status: resp.status });
-    sse(res, 'error', { code: `HTTP_${resp.status}`, message: await resp.text(), retriable: resp.status >= 500 });
+    const retryAfterMs = parseRetryAfterMs(resp.headers?.get?.('retry-after'));
+    onStage?.('upstream_http_error', { status: resp.status, retryAfterMs });
+    sse(res, 'error', {
+      code: `HTTP_${resp.status}`,
+      message: await resp.text(),
+      retriable: resp.status >= 500 || resp.status === 429,
+      ...(retryAfterMs !== null ? { retry_after_ms: retryAfterMs } : {}),
+    });
     return;
   }
   const toolAcc = {};
@@ -383,7 +424,12 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
     streamComplete = completionSeen;
     if (finishReason === 'tool_use') {
       Object.values(toolAcc).forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
-      sse(res, 'tool_calls', { tool_calls: Object.values(toolAcc), argument_proofs: Object.values(toolAcc).map(toolArgumentsObservation) });
+      const normalizedUsage = safeUsage(rawUsage);
+      sse(res, 'tool_calls', {
+        tool_calls: Object.values(toolAcc),
+        argument_proofs: Object.values(toolAcc).map(toolArgumentsObservation),
+        ...(normalizedUsage ? { usage: normalizedUsage } : {}),
+      });
     } else if (finishReason) {
       const proof = { textUtf8Bytes: contentBytes, textSha256: contentHash.copy().digest('hex'), contentDeltaCount };
       const accounting = { requestedMaxTokens: body.max_tokens, usage: safeUsage(rawUsage), pendingToolArguments: pendingArguments(toolAcc) };
