@@ -478,7 +478,7 @@ ModelFinalEnvelopeV2 派生 ProjectReport：只保留当前 turn、`evidence_thr
 Agent 执行侧**不存在模型轮次、只读/写入工具、纠错或收尾预留额度**；回合只由模型 `final`/`clarify`、
 真实错误或用户取消结束。运行时不再冻结或暴露 `ExecutionBudgetPolicy`，`CapabilityGrant` 也不再携带
 `budgets`。仍保留的只是硬边界：Prompt token 容量、单工具结果 12,000 字符、`read_doc`/`list_blocks`
-分页、`block_ops` 单卡 64 操作/64KB、`write_content` 12,000 字符、单 session 单活回合、待裁决
+分页、`block_ops` 单卡 64 操作/64KB、`propose_edit(blocks)` 12,000 字符（原 `write_content` 已并入 `propose_edit`）、单 session 单活回合、待裁决
 DecisionRequest、`AG_EFFECT_PENDING` 与各时间期限。这些边界防止上下文溢出或副作用失控，不是执行次数额度。
 `done.stopReason` 不再出现 `budget_exhausted`；未完成任务按真实 completion/终态结算。
 
@@ -771,10 +771,29 @@ list_tables 返回值为准，ImageOperation 仍以 list_images 的当前基线�
   - 入参：`{ source_path: string, target_path: string }`；仅允许 `.txt -> .md` 或 `.md -> .txt`，且 `source_path != target_path`，均受工作区边界校验（`X-FORBID-004`）。
   - 执行：经 `AgentReadContext::snapshot(source_path)` 冻结来源（优先 `LogicalState`），执行纯文本/Markdown 确定性转换并生成保真/有损说明，复用 `route_plan_workspace_operation` 创建 `CreateDocumentBundle` 与 `DecisionRequest`，回合停在 `AwaitingDecision`；确认前不创建目标文件、不改写来源。
 
+## §11 全量模型可见工具清单与契约基线（27 工具）
+
+当前活跃 `AgentTurn`（`agent-edit-1.0`）共注册并暴露 **27** 个模型可见工具（`tool_registry::TOOLS`），全部服从 `CapabilityGrantV2` 授权、`timeout_ms` 独立超时与写屏障分段并发（仅连续 `ReadOnly` 段并发）：
+
+| 分类 | 工具名 | 权限 | 并发 | `timeout_ms` | `ui_view_kind` | 核心契约摘要 |
+|---|---|---|---|---:|---|---|
+| 文档定位与读取 | `list_docs` / `workspace_glob` / `search_text` / `read_doc` / `list_blocks` | `ReadOnly` | 是 | 15,000–30,000 | `search` / `read` | 工作区只读检索与分页；`search_text` 支持 `path_prefix`/`extensions`/`match_mode`/`context_blocks` |
+| 富文档结构读取 | `list_tables` / `list_images` | `ReadOnly` | 是 | 15,000 | `table` / `asset` | 仅针对活动 BDocx 会话读取表格/图片结构与动态能力 |
+| 审稿与历史 | `compare_docs` / `read_doc_history` | `ReadOnly` | 是 | 15,000 | `read` | 块级 LCS 差异对比；只读 `DocumentTimeline` 列表与版本预览 |
+| 本地资产 | `kb_search` / `list_templates` / `load_template` | `ReadOnly` | 是 | 10,000–15,000 | `search` / `read` | 按需检索本地知识库与写作模板，严格当前工作区隔离 |
+| 电子表格 | `read_spreadsheet_overview` / `read_spreadsheet_range` | `ReadOnly` | 是 | 20,000 | `table` | 只读 `.xlsx`/`.xls` 工作表概览与分页范围（`BR-AG-DATA-014`） |
+| 多模态视觉 | `read_image` | `ReadOnly` | 是 | 15,000 | `asset` | 读取工作区 PNG/JPEG/WebP（≤ 4 MiB），按模型视觉能力门控，纯文本模型诚实降级 |
+| 受控网络研究 | `web_search` / `web_fetch` | `ReadOnly` | 是 | 15,000–20,000 | `web` | 经云网关代理检索/抓取公开网页，双重 SSRF 与跨源重定向阻断（`BR-AG-DATA-015`） |
+| 计算与统计 | `compute_math` / `compute_stats` | `ReadOnly` | 是 | 5,000 | `generic` / `table` | 零 Shell 确定性表达式求值（含 `pct_change`/`cagr`）与数组/`.xlsx` 描述统计 |
+| 交付核验 | `present_deliverables` | `ReadOnly` | 是 | 5,000 | `read` | 逐项核对声明的工作区交付物真实存在性、体积与 `active_editor`/`disk`/`missing` 状态 |
+| 受控内容/资源写入 | `propose_edit` / `edit_blocked` / `import_image_asset` | `WriteIntent` / 终态 / 资源 | 否 | 15,000–30,000 | `edit_diff` / `asset` | `propose_edit` 统一承接块/样式/表/图建议卡（`X-FORBID-006`）；不直接写盘 |
+| 任务级前置裁决 | `propose_decision` / `ask_user_question` / `plan_workspace_operation` / `propose_format_convert` | `TaskControl` | 否 | 15,000–20,000 | `decision` / `workspace_plan` | 统一经 `DecisionRequest` 停泊于 `AwaitingDecision`；确认前零磁盘副作用 |
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-23 | v1.56 | DOC-SYNC：新增 §11 全量 27 个模型可见工具契约总表，清理 §2.2 旧 `write_content` 独立表述。 |
 | 2026-11-23 | v1.55 | Phase 2 受控格式转换提案（BR-AG-DATA-016）：新增 §10 `propose_format_convert` 工具与 CreateDocumentBundle 复用契约。 |
 | 2026-11-23 | v1.54 | Phase 2 受控网络研究（BR-AG-DATA-015）：新增 §9 `web_search` / `web_fetch` 工具与 `/v1/web/search`、`/v1/web/fetch` 网关代理契约及 SSRF/跨源重定向错误码。 |
 | 2026-11-23 | v1.54 | AG-V2-WAVE2-UI-SYNC-01：登记 `ag_steer_turn` 运行中纠偏、`Retry-After`（数字秒 + HTTP-Date 30s 封顶）与 `cacheReadTokens/cacheWriteTokens` 透传、`StepProgress` 压缩/重试进度相位、畸形 `<binder-turn-control` 防泄露剥离，并清理 §440 旧 `_binderTurn` 必填矛盾描述。 |

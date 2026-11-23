@@ -978,8 +978,8 @@ X-FORBID-005（不绕过 ED 接口）、X-SHARED-001（共享结构经 SYS）、
 
 ## §8 需求到规则映射（REQ_MAP）
 
-当前映射边界：REQ-AG-001～009、011、013、015、017 已由本文、A-AG-M-S-01 或已列明的跨模块 Active 规则承接。
-REQ-AG-010（网络研究）、012（格式转换）、014（多个既有文档）、016（外部文件内容）仍为
+当前映射边界：REQ-AG-001～013、015、017、018 已由本文、A-AG-M-S-01 或已列明的跨模块 Active 规则承接。
+REQ-AG-014（多个既有文档）、016（外部文件内容）仍为
 `deferred / DESIGN_PENDING`，不得从代码、工具注册、Prompt 或历史情况说明推导设计完成；补齐时只能在独立 DESIGN Scope
 新增或映射规则。本节只登记真实存在的映射，不为追求全量映射伪造 RULE。
 
@@ -1269,10 +1269,26 @@ target_id: BR-AG-DATA-016
 status: mapped
 -->
 
+## 工具平台加固与 Phase 2 全量工具基线（27 工具）
+
+1. **工具循环加固与平台解耦（Phase 1）**：
+   - **有界循环与重复检测**：`turn_tool_loop` 强制 24 轮硬上限（`MAX_TOOL_LOOP_ROUNDS = 24`，触顶按 `SM-AG-02` 合法事件 `ToolLoopEvent::LoopLimit` 结算 `AG_TOOL_LOOP_LIMIT`）；引入键序无关的重复工具调用检测器（第 3 次温和提醒、第 5/8/... 次强提醒，`ag_steer_turn` 用户纠偏自动清零）。
+   - **JSON 安全截断与锚点保真**：只读结果超 12,000 字符时经 `truncate_read_result_json_safe` 做结构化裁剪，保留合法 JSON 与 `rel_path`/`source`/`version_hash`/`content_hash`/`session_version`/块锚点。
+   - **平台抽象与写屏障并发**：引入 `tool_platform.rs`（`AgentTool` Trait、`ToolPresentationKind`、`ToolPlatformRegistry` 与含 `MonotonicGuard` 单调不可逆守卫的 `ToolPipeline`）；每个工具声明独立 `timeout_ms` 与 `ui_view_kind`；同批调用按 `plan_tool_batch_segments` 划分写屏障分段，仅连续 `ReadOnly` 段并发执行，遇 `WriteIntent`/`TaskControl` 自动落屏障串行。
+   - **协议与能力一致性**：移除 `bdocx-agent-capabilities.json` 中自相矛盾的 `bdocx.manual.delete_table` 项；下线独立 `write_content` 注册（内部保留 `compile_write_content_params` 供 `propose_edit(block_ops)` 复用）；`default_permissive_control` 默认填充非空 `route.summary` 以保障「自然语言前置说明 + 原生工具批次」合法放行。
+2. **Phase 2 扩展工具域（总计 27 个模型可见工具，零新增外部依赖）**：
+   - **审稿与历史只读（`doc_review_tools.rs`）**：增强 `search_text`（子目录/后缀/通配符/多词/相邻块上下文）、`compare_docs`（LCS 块级差异配对）、`read_doc_history`（只读 `DocumentTimeline` 列表与预览）。
+   - **本地资产按需只读（`local_assets_tools.rs`）**：`kb_search`（复用 `kb::retrieve`）、`list_templates` / `load_template`（复用 `tpl::template`，严格工作区隔离）。
+   - **XLSX 表格只读（`spreadsheet_tools.rs`，承接 `BR-AG-DATA-014`）**：`read_spreadsheet_overview`、`read_spreadsheet_range`（复用 `doc::table_preview::xlsx_to_sheets`，服从 `X-SEQ-004`）。
+   - **多模态视觉读取（`vision_tools.rs`）**：`read_image`（PNG/JPEG/WebP 魔数与尺寸校验，≤ 4 MiB；支持视觉模型自动注入图像块并按窗口卸载旧图，纯文本模型诚实降级仅返元信息）。
+   - **写作域确定性计算与统计（`compute_tools.rs`）**：`compute_math`（递归下降安全表达式求值器，含 `pct_change`/`cagr`）、`compute_stats`（数组/多序列/`.xlsx` 按表头或范围直算描述统计与增长率）。
+   - **结构化澄清与交付物核验（`interaction_tools.rs`）**：`ask_user_question`（编译为既有 `DecisionRequest` `plan_choice` 停泊于 `AwaitingDecision`）、`present_deliverables`（逐项核验工作区真实文件存在性、体积与来源状态）。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-23 | v2.92 | DOC-SYNC：修正 §8 导语（REQ-AG-010/012/018 已 active）；补充 Phase 1 工具循环加固/平台层与 Phase 2 全量 27 工具技术设计基线。 |
 | 2026-11-23 | v2.91 | Phase 2 受控格式转换提案（REQ-AG-012）：新增 BR-AG-DATA-016 与 REQ_MAP，定义 propose_format_convert（TXT <-> Markdown 目标副本 CreateDocumentBundle + 有损说明）。 |
 | 2026-11-23 | v2.90 | Phase 2 受控网络研究（REQ-AG-010）：新增 BR-AG-DATA-015 与 REQ_MAP，定义经云网关代理的 web_search / web_fetch 只读工具、客户端+服务端双重 SSRF 守卫、跨源重定向阻断与 EvidenceLedger 来源溯源。 |
 | 2026-11-17 | v2.89 | M2 意图识别与目标范围收敛：在 `_binderTurn` / `IntentResultV2` 引入 `editGranularity`（`micro_edit | local_polish | structural_refactor | long_continuation`），驱动 PromptManifest 路由收窄、提示词策略裁剪与已验证选区先读豁免，防止过度读取与过度确认；修正 v2.87 与代码不一致的 `_binderTurn` 免除描述。 |

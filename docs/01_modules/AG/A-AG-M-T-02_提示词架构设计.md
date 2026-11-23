@@ -246,7 +246,7 @@ diff。未打开文档仍按 DiskState 读取规则处理。v2 未激活内容�
 
 P04 实现登记（2026-09-21，验证状态见开发计划 §14.14）：预算门禁、PromptPackage 和发送路径共用剥离内部 layer 的消息投影；按每条完整消息的 JSON 字符数分层，再加数组分隔开销及完整 tools JSON，汇总后统一 ceil(chars/4)。这不是 Provider 精确 tokenizer，也不覆盖响应输出额度。`prompt_budget_checked` 默认只存装配序号、下一模型调用序号、原因、配置版本、分项、上限与来源哈希/输入保留量；来源投影与消息分项有重叠，不重复相加。初始/工具结果/裁决/预览及澄清原因由宿主已校验入口确定。错误保持原代码，增加阶段和前三项占用；超限不发送下一模型请求。旧显式开启的完整请求审计不替代此安全明细。P05 的结果有界读取、去重和继续空间预留，以及真实 Provider 标定尚未由本次实现关闭。
 
-PI-AG-LIMIT-REMOVE-14（2026-10-31）：模型可见的执行额度行已删除，`CapabilityGrant.budgets` 不再存在；提示词不再出现模型轮次、只读/写入次数、纠错次数或收尾预留。保留的只是 Prompt token 容量、工具结果大小、分页、`block_ops` 单卡 64/64KB 与 `write_content` 12,000 字符等上下文/原子性边界。
+PI-AG-LIMIT-REMOVE-14（2026-10-31）：模型可见的执行额度行已删除，`CapabilityGrant.budgets` 不再存在；提示词不再出现模型轮次、只读/写入次数、纠错次数或收尾预留。保留的只是 Prompt token 容量、工具结果大小、分页、`block_ops` 单卡 64/64KB 与 `propose_edit(blocks)` 12,000 字符（原 `write_content` 已并入 `propose_edit`）等上下文/原子性边界。
 
 P05 实现登记（2026-09-21，验证状态见计划 §14.16）：同次装配中仅对有身份且完整序列化相同的 ReferencePayload 去重，跨来源、用途、不同内容或标签不合并；匿名 LongText 不去重，不建立跨轮缓存。`reference_projection` 只记录数量/原因。长文档默认目录至多 20 项/4,000 字符（整体条目），明确标注非全文；读取规模及版本分页见 I-P-01 §4.1.1。统一发送门禁保留原总额 24,000，将可用输入限制为 19,904，并记录 4,096 继续预留；不从旧历史字符预算重复扣减。此预留为估算容量裕量，不保证任意下一次结果都放得下；所有续轮仍重新核算。当前文档与 ToolResult、不同用途上下文不盲目合并，ToolCall/ToolResult 原始配对不裁掉。引用原有显式裁剪、累积结果仍可能触发预算失败；不承诺任意大块、无限历史或 Provider 精确 tokenizer。
 
@@ -421,6 +421,7 @@ length/max_tokens保持未完成：记录实际输出限额、供应商安全用
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-23 | v1.55 | DOC-SYNC：清理 §5.1 旧 `write_content` 独立表述，统一指向已并入 `propose_edit(blocks)` 的载荷边界。 |
 | 2026-11-23 | v1.54 | AG-V2-WAVE2-UI-SYNC-01：`direct_protocol_prompt()` 彻底移除 `<binder-turn-control>`/`_binderTurn` 强制要求并禁止复述内部编号；登记纯内核 `WRITING_COMPACTION_SYSTEM_PROMPT` 6 段式写作摘要压缩提示词。 |
 | 2026-11-17 | v1.53 | M7 工具契约与富文档操作编译器：`propose_edit(blocks)` 扩展支持 `bullet_list`/`ordered_list`/`blockquote`/`code_block` 与 `runs` 内联格式组合，并打通 `block_ops.rs` 与 `edBlockOps.ts` 受控容器插入与回滚。 |
 | 2026-11-17 | v1.52 | M5 任务编排与多批续跑调度：在 `proposal_result_projection` 新增 `batch_index`、`next_anchor_block_id` 与 `pacing_hint`，强化长文多批节奏控制与断点锚点引导。 |

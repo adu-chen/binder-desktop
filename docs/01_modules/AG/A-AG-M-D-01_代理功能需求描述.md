@@ -368,7 +368,7 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 ## §8 设计承接状态
 
 1. 当前 Agent 1.0 需求已由 Active M-T/M-S/I-P 承接；旧 G1/G2 动作已退出当前计划链，不再作待执行项。
-2. REQ-AG-001～009、011、013、015、017 为 active 且已有当前映射；REQ-AG-010、012、014、016 正式标记为 `deferred / DESIGN_PENDING`，未经独立 DESIGN Scope 不得从代码、旧计划或相邻规则补齐。
+2. REQ-AG-001～013、015、017、018 为 active 且已有当前映射；REQ-AG-014、016 正式标记为 `deferred / DESIGN_PENDING`，未经独立 DESIGN Scope 不得从代码、旧计划或相邻规则补齐。
 3. 实现与验证只承接 A-AG-X-L-04 与 A-VAL-X-V-04；本文不宣布实现完成或验证通过。
 
 <!-- REQ
@@ -426,3 +426,4 @@ acceptance: 手改数量 3 后代理读到 3；生成卡片含目标表与范围
 | 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
 | 2026-11-23 | v2.36 | Phase 2 人类裁决激活 REQ-AG-010：活跃 AgentTurn 默认开放经云网关代理的受控公开网页研究（web_search / web_fetch），保持双重 SSRF 守卫、仅出站查询/URL、[DATA-ONLY] 隔离与来源可追溯。 |
 | 2026-11-23 | v2.37 | Phase 2 人类裁决激活 REQ-AG-012：开放 TXT <-> Markdown 目标副本格式转换提案工具（propose_format_convert），经 CreateDocumentBundle 前置裁决、绝不改写来源并明示有损边界。 |
+| 2026-11-23 | v2.38 | DOC-SYNC：同步 §8 需求状态汇总段（REQ-AG-010/012/018 已 active，仅 REQ-AG-014/016 为 deferred）。 |
