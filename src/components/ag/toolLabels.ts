@@ -30,6 +30,8 @@ const TOOL_VERB_MAP: Record<string, string> = {
   read_spreadsheet_range: "读取表格数据",
   read_image: "查看图片内容",
   propose_format_convert: "生成格式转换提案",
+  compute_math: "精确计算公式",
+  compute_stats: "统计分析数据",
 };
 
 const TOOL_DONE_VERB_MAP: Record<string, string> = {
@@ -56,6 +58,8 @@ const TOOL_DONE_VERB_MAP: Record<string, string> = {
   read_spreadsheet_range: "读取表格数据",
   read_image: "查看图片",
   propose_format_convert: "生成转换提案",
+  compute_math: "精确计算",
+  compute_stats: "统计分析",
 };
 
 export function humanizeToolName(name: string): string {

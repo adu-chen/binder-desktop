@@ -161,6 +161,8 @@ pub(super) fn resolve_capability_grant_v2(
             "read_image",
             "web_search",
             "web_fetch",
+            "compute_math",
+            "compute_stats",
         ]);
     }
     if matches!(purpose, CapabilityGrantPurposeV2::PromptManifest) {
@@ -857,6 +859,25 @@ pub fn validate_requested_tool_for_grant(
             return ToolDecision::Reject(reason);
         }
     }
+    if name == "compute_math" {
+        if let Err(reason) = super::compute_tools::validate_compute_math_args(params) {
+            return ToolDecision::Reject(reason);
+        }
+    }
+    if name == "compute_stats" {
+        if let Err(reason) = super::compute_tools::validate_compute_stats_args(params) {
+            return ToolDecision::Reject(reason);
+        }
+        if let Some(raw_path) = params
+            .get("path")
+            .and_then(|value| value.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            if let Err(reason) = normalize_workspace_path(raw_path) {
+                return ToolDecision::Reject(reason);
+            }
+        }
+    }
     if name == "workspace_glob"
         && !params
             .get("pattern")
@@ -1229,6 +1250,22 @@ pub const TOOLS: &[ToolDef] = &[
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::WorkspacePlan,
     },
+    ToolDef {
+        name: "compute_math",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "compute_math",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Generic,
+    },
+    ToolDef {
+        name: "compute_stats",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "compute_stats",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+    },
 ];
 
 /// 按名查注册项。
@@ -1288,6 +1325,7 @@ fn validate_common_parameters(
         Some("string") => params.is_string(),
         Some("boolean") => params.is_boolean(),
         Some("integer") => params.is_i64() || params.is_u64(),
+        Some("number") => params.is_number(),
         None => true,
         _ => false,
     };
@@ -1743,6 +1781,63 @@ fn common_tool_definitions_json() -> serde_json::Value {
                         "target_path": { "type": "string", "description": "新建目标副本相对路径（.md 或 .txt，不可与来源同路径）" }
                     },
                     "required": ["source_path", "target_path"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "compute_math",
+                "description": "确定性精确数学计算器（无 Shell、无副作用）：支持单条 expression 或批量 expressions（最多 32 条）、命名变量 variables、常用函数（abs/sqrt/round/floor/ceil/min/max/sum/avg/pow/ln/log10/exp/sin/cos/tan/clamp）以及商业写作高频函数 pct_change(old, new) 与 cagr(start, end, periods)。涉及金额、比率、同比/环比、复合增长率时优先调用以避免心算误差。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "expression": { "type": "string", "description": "单条数学表达式，如 \"round(cagr(100, 133.1, 3), 2)\"" },
+                        "expressions": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": { "type": "string" },
+                            "description": "批量数学表达式数组（最多 32 条）"
+                        },
+                        "variables": {
+                            "type": "object",
+                            "description": "可选：表达式引用的命名数值变量映射，如 {\"rev_2024\": 1200}"
+                        },
+                        "precision": { "type": "integer", "minimum": 0, "maximum": 12, "description": "可选：结果保留小数位数（0..12）" }
+                    },
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "compute_stats",
+                "description": "确定性描述性统计工具：支持直接传入 values 数组、多序列 series 对象，或直接指定工作区 .xlsx/.xls 的 path + sheet（可选 column 列号/表头名或行列范围）直算，输出 count/sum/mean/median/min/max/range/方差/标准差/分位数(p25/p75/p90/p95) 及可选逐期增长率 growth_rates_pct。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "values": {
+                            "type": "array",
+                            "minItems": 1,
+                            "description": "直接统计的单组数值数组（可含数字或数字字符串，非数值项会被跳过并计数披露）"
+                        },
+                        "series": {
+                            "type": "object",
+                            "description": "直接统计的多组命名数值数组映射，如 {\"Q1\": [10,20], \"Q2\": [15,25]}"
+                        },
+                        "path": { "type": "string", "description": "工作区 .xlsx/.xls 相对路径（直算模式，需配合 sheet）" },
+                        "sheet": { "type": "string", "description": "工作表名称（配合 path 使用）" },
+                        "column": { "description": "可选：1-based 列号或首行表头名称（配合 path+sheet）" },
+                        "has_header": { "type": "boolean", "description": "可选：首行是否为表头（默认 true，自动从第 2 行起统计）" },
+                        "start_row": { "type": "integer", "minimum": 1, "description": "可选：起始行（1-based）" },
+                        "end_row": { "type": "integer", "minimum": 1, "description": "可选：结束行（1-based）" },
+                        "start_col": { "type": "integer", "minimum": 1, "description": "可选：起始列（1-based）" },
+                        "end_col": { "type": "integer", "minimum": 1, "description": "可选：结束列（1-based）" },
+                        "include_growth_rates": { "type": "boolean", "description": "可选：是否计算逐期环比增长率（%）" },
+                        "precision": { "type": "integer", "minimum": 0, "maximum": 12, "description": "可选：结果保留小数位数（0..12）" }
+                    },
                     "additionalProperties": false
                 }
             }
@@ -2371,7 +2466,7 @@ mod tests {
 
     #[test]
     fn tools_registered_with_expected_permissions() {
-        assert_eq!(TOOLS.len(), 23);
+        assert_eq!(TOOLS.len(), 25);
         assert!(is_registered("read_doc"));
         assert!(is_registered("list_docs"));
         assert!(is_registered("search_text"));
@@ -2390,6 +2485,8 @@ mod tests {
         assert!(is_registered("read_spreadsheet_range"));
         assert!(is_registered("read_image"));
         assert!(is_registered("propose_format_convert"));
+        assert!(is_registered("compute_math"));
+        assert!(is_registered("compute_stats"));
         assert!(!is_registered("report_project"));
         assert!(!is_registered("move_doc"));
         assert!(!is_registered("create_folder"));

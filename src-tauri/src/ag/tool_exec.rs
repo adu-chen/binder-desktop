@@ -1411,6 +1411,8 @@ fn exec_read_only_unbounded(
         "read_spreadsheet_range" => {
             super::spreadsheet_tools::exec_read_spreadsheet_range(ctx, args)
         }
+        "compute_math" => super::compute_tools::exec_compute_math(args),
+        "compute_stats" => super::compute_tools::exec_compute_stats(ctx, args),
         "read_doc" => {
             let rel = path_arg(args, "read_doc")?;
             let snapshot = ctx.snapshot(&rel)?;
