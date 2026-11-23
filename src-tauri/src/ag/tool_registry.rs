@@ -147,6 +147,13 @@ pub(super) fn resolve_capability_grant_v2(
             "search_text",
             "read_doc",
             "list_blocks",
+            "compare_docs",
+            "read_doc_history",
+            "kb_search",
+            "list_templates",
+            "load_template",
+            "read_spreadsheet_overview",
+            "read_spreadsheet_range",
             "web_search",
             "web_fetch",
         ]);
@@ -744,6 +751,76 @@ pub fn validate_requested_tool_for_grant(
             return ToolDecision::Reject(reason);
         }
     }
+    if name == "compare_docs" {
+        for field in ["path_a", "path_b"] {
+            let raw = params
+                .get(field)
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            if raw.trim().is_empty() {
+                return ToolDecision::Reject(format!("compare_docs 缺少 {field}"));
+            }
+            if let Err(reason) = normalize_workspace_path(raw) {
+                return ToolDecision::Reject(reason);
+            }
+        }
+    }
+    if name == "read_doc_history" {
+        let raw = params
+            .get("path")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        if raw.trim().is_empty() {
+            return ToolDecision::Reject("read_doc_history 缺少 path".to_string());
+        }
+        if let Err(reason) = normalize_workspace_path(raw) {
+            return ToolDecision::Reject(reason);
+        }
+    }
+    if name == "kb_search" {
+        let query = params
+            .get("query")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        if query.is_empty() || query.chars().count() > 200 {
+            return ToolDecision::Reject(
+                "kb_search.query 必须为 1..200 字符的非空字符串".to_string(),
+            );
+        }
+    }
+    if name == "load_template" {
+        let tid = params
+            .get("template_id")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        if tid.is_empty() {
+            return ToolDecision::Reject("load_template 缺少 template_id".to_string());
+        }
+    }
+    if matches!(name, "read_spreadsheet_overview" | "read_spreadsheet_range") {
+        let raw = params
+            .get("path")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        if raw.trim().is_empty() {
+            return ToolDecision::Reject(format!("{name} 缺少 path"));
+        }
+        if let Err(reason) = normalize_workspace_path(raw) {
+            return ToolDecision::Reject(reason);
+        }
+        if name == "read_spreadsheet_range"
+            && params
+                .get("sheet")
+                .and_then(|value| value.as_str())
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+        {
+            return ToolDecision::Reject("read_spreadsheet_range 缺少 sheet 参数".to_string());
+        }
+    }
     if name == "workspace_glob"
         && !params
             .get("pattern")
@@ -1044,6 +1121,62 @@ pub const TOOLS: &[ToolDef] = &[
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Web,
     },
+    ToolDef {
+        name: "compare_docs",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_read",
+        requires_fresh_host_context: true,
+        timeout_ms: 20_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+    },
+    ToolDef {
+        name: "read_doc_history",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 15_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+    },
+    ToolDef {
+        name: "kb_search",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "knowledge_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 15_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Search,
+    },
+    ToolDef {
+        name: "list_templates",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "template_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 10_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Search,
+    },
+    ToolDef {
+        name: "load_template",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "template_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 10_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+    },
+    ToolDef {
+        name: "read_spreadsheet_overview",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "spreadsheet_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 20_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+    },
+    ToolDef {
+        name: "read_spreadsheet_range",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "spreadsheet_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 20_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+    },
 ];
 
 /// 按名查注册项。
@@ -1327,10 +1460,18 @@ fn common_tool_definitions_json() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "search_text",
-                "description": "在当前工作区内按关键词搜索文档内容，返回命中的文件、block_id/block_index 与片段。已知标题或占位句时用此工具定位块，再以 read_doc(blocks) 读取完整节点；无需遍历 list_blocks。BDocx 会按 DOC 编辑模型转 HTML 后搜索块文本。",
+                "description": "在当前工作区内按关键词搜索文档内容，返回命中的文件、block_id/block_index 与片段。支持可选子目录过滤（path_prefix）、后缀过滤（extensions）、通配符/多词模式（match_mode）与相邻块上下文（context_blocks）。已知标题或占位句时用此工具定位块，再以 read_doc(blocks) 读取完整节点。",
                 "parameters": {
                     "type": "object",
-                    "properties": { "query": { "type": "string", "description": "搜索关键词" } },
+                    "properties": {
+                        "query": { "type": "string", "description": "搜索关键词（match_mode=wildcard 时支持 */?，any_term 时支持空格或 | 分隔多词）" },
+                        "path_prefix": { "type": "string", "description": "可选：限定在工作区某个子目录内检索" },
+                        "extensions": { "type": "array", "items": { "type": "string" }, "description": "可选：限定文件后缀列表，如 [\"md\", \"txt\", \"docx\"]" },
+                        "case_sensitive": { "type": "boolean", "description": "可选：是否区分大小写，默认 false" },
+                        "match_mode": { "type": "string", "enum": ["contains", "wildcard", "any_term"], "description": "可选：匹配模式，默认 contains" },
+                        "context_blocks": { "type": "integer", "minimum": 0, "maximum": 2, "description": "可选：返回命中块前后各 N 个相邻块摘要，默认 0" },
+                        "max_hits": { "type": "integer", "minimum": 1, "maximum": 200, "description": "可选：最大返回命中条数" }
+                    },
                     "required": ["query"]
                 }
             }
@@ -1404,6 +1545,121 @@ fn common_tool_definitions_json() -> serde_json::Value {
                         "max_chars": { "type": "integer", "minimum": 500, "maximum": 10000, "description": "最多返回正文字符数，默认 6000" }
                     },
                     "required": ["url"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "compare_docs",
+                "description": "结构化对比当前工作区内两篇文档的块级差异（已打开文档自动读取最新 LogicalState），返回新增/删除/修改统计与逐条差异 Hunks；只读不修改文档。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path_a": { "type": "string", "description": "基准文档相对路径" },
+                        "path_b": { "type": "string", "description": "对比文档相对路径" },
+                        "max_hunks": { "type": "integer", "minimum": 1, "maximum": 80, "description": "最多返回差异条数，默认 40" }
+                    },
+                    "required": ["path_a", "path_b"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "read_doc_history",
+                "description": "只读查询指定文档的 DocumentTimeline 历史版本：不传 entry_id 时列出最近保存/还原节点；传入 entry_id 时只读预览该历史版本快照内容（绝不触发还原或改写文件）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "文档相对路径" },
+                        "entry_id": { "type": "string", "description": "可选：指定某个历史节点 ID 以只读预览其快照正文" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 30, "description": "列表模式返回条数，默认 15" },
+                        "max_chars": { "type": "integer", "minimum": 500, "maximum": 8000, "description": "预览模式最多返回字符数，默认 4000" }
+                    },
+                    "required": ["path"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "kb_search",
+                "description": "在当前工作区的本地知识库中按关键词只读检索存续条目（全程本地执行、无网络上行、返回 data-only 参考内容与 source_ref 来源）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "本地知识库检索关键词（1..200 字符）" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 20, "description": "最多返回条数，默认 8" },
+                        "max_chars_per_entry": { "type": "integer", "minimum": 200, "maximum": 3000, "description": "每条最多返回字符数，默认 1000" }
+                    },
+                    "required": ["query"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "list_templates",
+                "description": "列出当前工作区可用的本地写作模板/技能清单（返回 template_id 与 template_kind）；需要查看模板正文时再调用 load_template。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "load_template",
+                "description": "按 template_id 只读加载当前工作区的写作模板正文（data-only，不直接写盘；如需新建或修改文档仍走 plan_workspace_operation 或 propose_edit）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "template_id": { "type": "string", "description": "模板 ID（来自 list_templates）" },
+                        "max_chars": { "type": "integer", "minimum": 500, "maximum": 10000, "description": "最多返回字符数，默认 6000" }
+                    },
+                    "required": ["template_id"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "read_spreadsheet_overview",
+                "description": "只读解析工作区内 .xlsx / .xls 电子表格的工作表清单、行列规模与首行表头预览（原件严格只读，不修改表格）。读取具体单元格前应先调用此工具。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "电子表格相对路径（.xlsx / .xls）" }
+                    },
+                    "required": ["path"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "read_spreadsheet_range",
+                "description": "按工作表名与 1-based 矩形范围只读分页读取 .xlsx / .xls 单元格值（单次最多 100 行 × 30 列，data-only，不修改表格）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "电子表格相对路径（.xlsx / .xls）" },
+                        "sheet": { "type": "string", "description": "工作表名（或 0-based 索引字符串，来自 read_spreadsheet_overview）" },
+                        "start_row": { "type": "integer", "minimum": 1, "description": "起始行号（1-based，默认 1）" },
+                        "end_row": { "type": "integer", "minimum": 1, "description": "结束行号（1-based，单次跨度最多 100 行）" },
+                        "start_col": { "type": "integer", "minimum": 1, "description": "起始列号（1-based，默认 1）" },
+                        "end_col": { "type": "integer", "minimum": 1, "description": "结束列号（1-based，单次跨度最多 30 列）" }
+                    },
+                    "required": ["path", "sheet"],
                     "additionalProperties": false
                 }
             }
@@ -2032,7 +2288,7 @@ mod tests {
 
     #[test]
     fn tools_registered_with_expected_permissions() {
-        assert_eq!(TOOLS.len(), 14);
+        assert_eq!(TOOLS.len(), 21);
         assert!(is_registered("read_doc"));
         assert!(is_registered("list_docs"));
         assert!(is_registered("search_text"));
@@ -2042,6 +2298,13 @@ mod tests {
         assert!(is_registered("workspace_glob"));
         assert!(is_registered("web_search"));
         assert!(is_registered("web_fetch"));
+        assert!(is_registered("compare_docs"));
+        assert!(is_registered("read_doc_history"));
+        assert!(is_registered("kb_search"));
+        assert!(is_registered("list_templates"));
+        assert!(is_registered("load_template"));
+        assert!(is_registered("read_spreadsheet_overview"));
+        assert!(is_registered("read_spreadsheet_range"));
         assert!(!is_registered("report_project"));
         assert!(!is_registered("move_doc"));
         assert!(!is_registered("create_folder"));

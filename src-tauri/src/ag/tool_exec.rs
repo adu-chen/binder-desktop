@@ -370,6 +370,79 @@ pub fn successful_tool_evidence(
                 }])
             })
             .unwrap_or_default(),
+        "compare_docs" => {
+            let mut items = Vec::new();
+            for key in ["path_a", "path_b"] {
+                if let Some(path) = args.get(key).and_then(|v| v.as_str()) {
+                    if let Some(item) = from_path(path, "doc_comparison") {
+                        items.push(item);
+                    }
+                }
+            }
+            items
+        }
+        "read_doc_history" => args
+            .get("path")
+            .and_then(|v| v.as_str())
+            .map(|path| {
+                vec![PendingEvidenceItem {
+                    rel_path: path.to_string(),
+                    source: "document_timeline".to_string(),
+                    coverage: if args.get("entry_id").is_some() {
+                        "history_snapshot".to_string()
+                    } else {
+                        "history_index".to_string()
+                    },
+                    version_or_hash: crate::ag::context::sha256_text(result),
+                }]
+            })
+            .unwrap_or_default(),
+        "kb_search" => serde_json::from_str::<serde_json::Value>(result)
+            .ok()
+            .map(|returned| {
+                returned
+                    .get("entries")
+                    .and_then(|v| v.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|item| item.get("source_ref").and_then(|v| v.as_str()))
+                    .map(|src| PendingEvidenceItem {
+                        rel_path: src.to_string(),
+                        source: "knowledge_base".to_string(),
+                        coverage: "kb_search".to_string(),
+                        version_or_hash: crate::ag::context::sha256_text(result),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        "load_template" => args
+            .get("template_id")
+            .and_then(|v| v.as_str())
+            .map(|tid| {
+                vec![PendingEvidenceItem {
+                    rel_path: format!("template:{tid}"),
+                    source: "template_catalog".to_string(),
+                    coverage: "template_body".to_string(),
+                    version_or_hash: crate::ag::context::sha256_text(result),
+                }]
+            })
+            .unwrap_or_default(),
+        "read_spreadsheet_overview" | "read_spreadsheet_range" => args
+            .get("path")
+            .and_then(|v| v.as_str())
+            .map(|path| {
+                vec![PendingEvidenceItem {
+                    rel_path: path.to_string(),
+                    source: "spreadsheet_readonly".to_string(),
+                    coverage: if name == "read_spreadsheet_overview" {
+                        "spreadsheet_overview".to_string()
+                    } else {
+                        "spreadsheet_range".to_string()
+                    },
+                    version_or_hash: crate::ag::context::sha256_text(result),
+                }]
+            })
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }
@@ -1318,49 +1391,13 @@ fn exec_read_only_unbounded(
             let hits = crate::workspace::listing::glob_files(ctx.root(), pattern)?;
             Ok(serde_json::to_string(&hits).unwrap_or_else(|_| "[]".into()))
         }
-        "search_text" => {
-            let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-            let needle = query.trim().to_lowercase();
-            let mut hits: Vec<serde_json::Value> = Vec::new();
-            let mut skipped: Vec<String> = Vec::new();
-            if !needle.is_empty() {
-                for entry in crate::workspace::listing::list_docs(ctx.root())? {
-                    if entry.is_dir {
-                        continue;
-                    }
-                    let Ok(snapshot) = ctx.snapshot(&entry.rel_path) else {
-                        skipped.push(entry.rel_path.clone());
-                        continue;
-                    };
-                    for block in snapshot.blocks {
-                        if !block.text.to_lowercase().contains(&needle) {
-                            continue;
-                        }
-                        let preview: String = block.text.trim().chars().take(160).collect();
-                        hits.push(serde_json::json!({
-                            "rel_path": entry.rel_path.clone(),
-                            "block_index": block.block_index,
-                            "block_id": block.block_id,
-                            "preview": preview,
-                        }));
-                        if hits.len() >= 200 {
-                            break;
-                        }
-                    }
-                    if hits.len() >= 200 {
-                        break;
-                    }
-                }
-            }
-            if !skipped.is_empty() {
-                skipped.sort();
-                skipped.dedup();
-                hits.push(serde_json::json!({
-                    "partial": true,
-                    "skipped_resources": skipped,
-                }));
-            }
-            Ok(serde_json::to_string(&hits).unwrap_or_else(|_| "[]".into()))
+        "search_text" => super::doc_review_tools::exec_enhanced_search_text(ctx, args),
+        "compare_docs" => super::doc_review_tools::exec_compare_docs(ctx, args),
+        "read_spreadsheet_overview" => {
+            super::spreadsheet_tools::exec_read_spreadsheet_overview(ctx, args)
+        }
+        "read_spreadsheet_range" => {
+            super::spreadsheet_tools::exec_read_spreadsheet_range(ctx, args)
         }
         "read_doc" => {
             let rel = path_arg(args, "read_doc")?;

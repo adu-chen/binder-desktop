@@ -3482,6 +3482,40 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             }
             if let Some(prefetched) = prefetched_read {
                 Some(prefetched)
+            } else if matches!(
+                c.name.as_str(),
+                "read_doc_history" | "kb_search" | "list_templates" | "load_template"
+            ) {
+                let res = self
+                    .ctx
+                    .state
+                    .db
+                    .lock()
+                    .map_err(|_| IpcError::new("WS_DB_LOCK", "数据库锁不可用", true, false))
+                    .and_then(|conn| match c.name.as_str() {
+                        "read_doc_history" => ag::doc_review_tools::exec_read_doc_history(
+                            &conn,
+                            &self.ctx.workspace_id_for_turn,
+                            self.st.read_ctx.root(),
+                            params,
+                        ),
+                        "kb_search" => ag::local_assets_tools::exec_kb_search(
+                            &conn,
+                            &self.ctx.workspace_id_for_turn,
+                            params,
+                        ),
+                        "list_templates" => ag::local_assets_tools::exec_list_templates(
+                            &conn,
+                            &self.ctx.workspace_id_for_turn,
+                        ),
+                        "load_template" => ag::local_assets_tools::exec_load_template(
+                            &conn,
+                            &self.ctx.workspace_id_for_turn,
+                            params,
+                        ),
+                        _ => unreachable!(),
+                    });
+                Some(res)
             } else {
                 Some(
                     ag::tool_exec::exec_read_only_with_deadline(
@@ -3994,21 +4028,27 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             let started = std::time::Instant::now();
                             let jobs: Vec<(String, String, serde_json::Value)> = (start..end)
                                 .filter(|&idx| {
-                                    preflight_tool_acquisition_allowed(
-                                        &self.st.capability_factors,
-                                        &self.ctx.cancelled,
-                                        &self.ctx.terminal_latch,
-                                        &self.ctx.runtime_profile,
-                                        &self.ctx.turn_id,
-                                        &self.ctx.explicit_edit_target_set,
-                                        model_call_ordinal,
-                                        &self.st.tools,
-                                        self.ctx.ws_root.as_deref(),
-                                        flags.read_failure_final_pending,
-                                        true,
-                                        &calls[idx],
-                                        &parsed_params[idx],
-                                    )
+                                    !matches!(
+                                        calls[idx].name.as_str(),
+                                        "read_doc_history"
+                                            | "kb_search"
+                                            | "list_templates"
+                                            | "load_template"
+                                    ) && preflight_tool_acquisition_allowed(
+                                            &self.st.capability_factors,
+                                            &self.ctx.cancelled,
+                                            &self.ctx.terminal_latch,
+                                            &self.ctx.runtime_profile,
+                                            &self.ctx.turn_id,
+                                            &self.ctx.explicit_edit_target_set,
+                                            model_call_ordinal,
+                                            &self.st.tools,
+                                            self.ctx.ws_root.as_deref(),
+                                            flags.read_failure_final_pending,
+                                            true,
+                                            &calls[idx],
+                                            &parsed_params[idx],
+                                        )
                                 })
                                 .map(|idx| {
                                     (

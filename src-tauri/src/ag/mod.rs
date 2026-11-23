@@ -43,6 +43,15 @@ pub mod tool_platform;
 /// Phase 2 · 受控网络研究工具（web_search / web_fetch，BR-AG-DATA-015）。
 pub mod web_research;
 
+/// Phase 2 · 高频写作/审稿只读工具（增强 search_text / compare_docs / read_doc_history）。
+pub mod doc_review_tools;
+
+/// Phase 2 · 本地智能资产按需只读工具（kb_search / list_templates / load_template）。
+pub mod local_assets_tools;
+
+/// Phase 2 · 标准 XLSX 代理只读工具（read_spreadsheet_overview / read_spreadsheet_range，BR-AG-DATA-014）。
+pub mod spreadsheet_tools;
+
 /// PI-AG-08B · 工具执行（只读：list_docs/read_doc/search_text，经 WS 限 workspace）。
 pub mod tool_exec;
 

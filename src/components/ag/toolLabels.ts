@@ -21,6 +21,13 @@ const TOOL_VERB_MAP: Record<string, string> = {
   propose_decision: "等待你的确认",
   web_search: "搜索公开网页",
   web_fetch: "读取网页正文",
+  compare_docs: "对比文稿差异",
+  read_doc_history: "查阅历史版本",
+  kb_search: "检索本地知识库",
+  list_templates: "查看写作模板",
+  load_template: "加载写作模板",
+  read_spreadsheet_overview: "查看表格概览",
+  read_spreadsheet_range: "读取表格数据",
 };
 
 const TOOL_DONE_VERB_MAP: Record<string, string> = {
@@ -38,6 +45,13 @@ const TOOL_DONE_VERB_MAP: Record<string, string> = {
   propose_decision: "发起确认",
   web_search: "搜索网页",
   web_fetch: "读取网页",
+  compare_docs: "对比文稿",
+  read_doc_history: "查阅历史",
+  kb_search: "检索知识库",
+  list_templates: "查看模板",
+  load_template: "加载模板",
+  read_spreadsheet_overview: "查看表格概览",
+  read_spreadsheet_range: "读取表格数据",
 };
 
 export function humanizeToolName(name: string): string {
