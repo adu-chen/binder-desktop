@@ -14,8 +14,15 @@ interface Props {
 
 const IME_POST_COMPOSITION_GUARD_MS = 10;
 
+const QUICK_CHIPS: ReadonlyArray<{ label: string; prompt: string }> = [
+  { label: "润色", prompt: "润色文字，使表达更流畅自然，保留原意" },
+  { label: "精简", prompt: "精简冗长表述，保留核心信息" },
+  { label: "扩写", prompt: "适度扩写细节，使论述更充实完整" },
+  { label: "纠错", prompt: "修正错别字、语法与标点问题，尽量不改原意" },
+];
+
 export function InlineAssistPopover({ onGenerate, onApply, onDismiss }: Props) {
-  const { kind, anchor, selectionText, inlinePreview, generating, target } = useAssistStore();
+  const { kind, anchor, selectionText, inlinePreview, inlineError, generating, target } = useAssistStore();
   const [instruction, setInstruction] = useState("");
   const composingRef = useRef(false);
   const compositionEndUntilRef = useRef(0);
@@ -85,16 +92,47 @@ export function InlineAssistPopover({ onGenerate, onApply, onDismiss }: Props) {
           }
         }}
       />
-      {generating && <div className="assist-pop-hint">生成中…</div>}
+      {!cursorMode && !generating && !inlinePreview && (
+        <div className="assist-pop-chips" role="group" aria-label="快捷写作指令">
+          {QUICK_CHIPS.map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              className="assist-pop-chip"
+              onClick={() => {
+                setInstruction(chip.prompt);
+                onGenerate(chip.prompt);
+              }}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {generating && (
+        <div className="assist-pop-hint-row">
+          <span className="assist-pop-hint">生成中…</span>
+          <button type="button" className="assist-pop-cancel" onClick={onDismiss}>
+            取消
+          </button>
+        </div>
+      )}
+      {inlineError && !generating && (
+        <div className="assist-pop-error" role="alert">
+          {inlineError}
+        </div>
+      )}
       {inlinePreview && (
         <>
           <div className="assist-pop-preview">{inlinePreview}</div>
-          <div className="assist-pop-actions">
-            <button onClick={() => onApply(inlinePreview)}>
-              {cursorMode ? "Apply（插入 · ⌘↩）" : "Apply（替换选区 · ⌘↩）"}
-            </button>
-            <span className="label">不进 Diff 链路</span>
-          </div>
+          {!generating && (
+            <div className="assist-pop-actions">
+              <button type="button" onClick={() => onApply(inlinePreview)}>
+                {cursorMode ? "Apply（插入 · ⌘↩）" : "Apply（替换选区 · ⌘↩）"}
+              </button>
+              <span className="label">不进 Diff 链路</span>
+            </div>
+          )}
         </>
       )}
     </div>

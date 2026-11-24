@@ -355,12 +355,32 @@ pub(crate) async fn ag_request_assist(
         ASSIST_INLINE_MAX_TOKENS
     });
 
-    match ent::gateway::assist_complete(
+    use tauri::Emitter;
+    let stream_app = app.clone();
+    let stream_assist_id = assist_id.clone();
+    let mut stream_forwarder = move |delta: &str| {
+        if !delta.is_empty() {
+            let _ = stream_app.emit(
+                "ag-assist-chunk",
+                serde_json::json!({
+                    "requestId": stream_assist_id,
+                    "chunk": delta,
+                }),
+            );
+        }
+    };
+    let chunk_cb: Option<&mut (dyn FnMut(&str) + Send)> = if kind == "inline" {
+        Some(&mut stream_forwarder)
+    } else {
+        None
+    };
+    match ent::gateway::assist_complete_stream(
         &provider,
         &model,
         &messages,
         max_tokens,
         Some(&cancel_signal),
+        chunk_cb,
     )
     .await
     {

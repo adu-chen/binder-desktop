@@ -1816,6 +1816,7 @@ fn assist_cancelled_error() -> IpcError {
 async fn consume_assist_stream<S, B, E>(
     stream: S,
     cancel: Option<&AssistCancelSignal>,
+    mut on_chunk: Option<&mut (dyn FnMut(&str) + Send)>,
 ) -> Result<String, IpcError>
 where
     S: futures_util::Stream<Item = Result<B, E>>,
@@ -1850,7 +1851,12 @@ where
         decoder.push(bytes.as_ref());
         while let Some(parsed) = decoder.next_event() {
             match parsed?.0 {
-                GatewaySseEvent::Chunk(text) => out.push_str(&text),
+                GatewaySseEvent::Chunk(text) => {
+                    if let Some(cb) = on_chunk.as_deref_mut() {
+                        cb(&text);
+                    }
+                    out.push_str(&text);
+                }
                 GatewaySseEvent::Progress(_) => {}
                 GatewaySseEvent::Done(reason, _, _) => {
                     if matches!(reason.as_str(), "length" | "max_tokens" | "content_filter") {
@@ -1875,18 +1881,28 @@ where
     B: AsRef<[u8]>,
     E: Into<GatewayStreamFailure>,
 {
-    consume_assist_stream(stream, None).await
+    consume_assist_stream(stream, None, None).await
 }
 
-/// 单次辅助产出（SM-AG-03 Requesting · 无工具 · 对外非流式）：POST dev GW `/invoke/stream`，累积 chunk
-/// 文本，流结束返回全文；支持 `max_tokens` 封顶、`cancel` 实时中止与流式 idle 看门狗（read_timeout）。
-/// GW 不可达 / HTTP 错误 / 流错误 / error 事件 → Err（调用方按 SM-AG-03 RequestFail 静默处理）。
+/// 单次辅助产出（SM-AG-03 Requesting · 无工具）：POST dev GW `/invoke/stream`，累积 chunk
+/// 文本并可选实时回调 `on_chunk` 流式推送前端；支持 `max_tokens` 封顶、`cancel` 实时中止与流式 idle 看门狗。
 pub async fn assist_complete(
     provider: &str,
     model: &str,
     messages: &serde_json::Value,
     max_tokens: Option<usize>,
     cancel: Option<&AssistCancelSignal>,
+) -> Result<String, IpcError> {
+    assist_complete_stream(provider, model, messages, max_tokens, cancel, None).await
+}
+
+pub async fn assist_complete_stream(
+    provider: &str,
+    model: &str,
+    messages: &serde_json::Value,
+    max_tokens: Option<usize>,
+    cancel: Option<&AssistCancelSignal>,
+    on_chunk: Option<&mut (dyn FnMut(&str) + Send)>,
 ) -> Result<String, IpcError> {
     use futures_util::future::{select, Either};
     if cancel.is_some_and(AssistCancelSignal::is_cancelled) {
@@ -1940,7 +1956,7 @@ pub async fn assist_complete(
         ));
     }
 
-    consume_assist_stream(resp.bytes_stream(), cancel).await
+    consume_assist_stream(resp.bytes_stream(), cancel, on_chunk).await
 }
 
 /// dev GW `/models` 返回的预设模型条目（TERM-AG-010，桌面端仅消费标识符；不承载配置权威源）。
@@ -3355,7 +3371,7 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(20));
                 trigger.cancel();
             });
-            let err = consume_assist_stream(pending_stream, Some(&signal))
+            let err = consume_assist_stream(pending_stream, Some(&signal), None)
                 .await
                 .expect_err("cancelled assist stream should abort immediately");
             handle.join().unwrap();

@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ToolCallReceiptV1 } from "../store/agStore";
 import { activeSession, agStore, type AgentTurnStatus, type AgMode, type AgSession, type ChatMessage, type ProjectReportView, type TaskPlanView, type TaskRunView, type TaskRunViewStatus, type TaskStepViewStatus, type ToolCallView, type TurnSegment } from "../store/agStore";
 import { edStore, type ContentFormat, type EditFormat, type OpenDocSnapshot } from "../store/edStore";
@@ -2506,6 +2507,8 @@ export interface AssistReq {
   /** 调用模型（provider/model 标识符，不含密钥；调用点按能力偏好解析传入，BR-AG-DATA-007）。缺省由后端按 provider 默认模型。 */
   provider?: string;
   model?: string;
+  /** 可选流式增量回调（inline 模式由后端 Channel 实时推送 chunk）。 */
+  onChunk?: (chunk: string) => void;
 }
 
 export interface AssistResponse {
@@ -2532,7 +2535,20 @@ export interface AssistResponse {
  *           | does_not=swallow_invoke_error_as_reasonless_empty_state
  */
 export async function requestAssist(req: AssistReq): Promise<AssistResponse> {
+  let unlistenChunk: UnlistenFn | null = null;
   try {
+    if (req.onChunk && req.kind === "inline") {
+      try {
+        unlistenChunk = await listen<{ requestId?: string; chunk?: string }>("ag-assist-chunk", (event) => {
+          const payload = event.payload;
+          if (payload?.requestId === req.requestId && typeof payload.chunk === "string" && payload.chunk.length > 0) {
+            req.onChunk?.(payload.chunk);
+          }
+        });
+      } catch {
+        // 非 Tauri 测试环境无事件总线时降级为终态一次性返回
+      }
+    }
     const r = await invoke<{
       request_id?: string;
       candidate?: string | null;
@@ -2568,6 +2584,8 @@ export async function requestAssist(req: AssistReq): Promise<AssistResponse> {
       candidates: [],
       failureReason: "invoke_error",
     };
+  } finally {
+    unlistenChunk?.();
   }
 }
 

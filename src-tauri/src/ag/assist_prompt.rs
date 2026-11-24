@@ -1,5 +1,38 @@
 //! AG-ASSIST 的轻量请求消息构造；不执行门禁、网络调用或状态转移。
 
+const ASSIST_ANCHOR_FINGERPRINT_CAP: usize = 600;
+const ASSIST_PREFIX_CAP: usize = 2_400;
+const ASSIST_SELECTION_CAP: usize = 6_000;
+const ASSIST_INSTRUCTION_CAP: usize = 1_000;
+
+fn cap_tail(text: &str, max_chars: usize) -> String {
+    let total = text.chars().count();
+    if total <= max_chars {
+        return text.to_string();
+    }
+    text.chars().skip(total - max_chars).collect()
+}
+
+fn cap_head(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    text.chars().take(max_chars).collect()
+}
+
+fn cap_head_tail(text: &str, max_chars: usize) -> String {
+    let total = text.chars().count();
+    if total <= max_chars {
+        return text.to_string();
+    }
+    let head_len = max_chars * 2 / 3;
+    let tail_len = max_chars.saturating_sub(head_len);
+    let head: String = text.chars().take(head_len).collect();
+    let tail: String = text.chars().skip(total - tail_len).collect();
+    let omitted = total.saturating_sub(head_len + tail_len);
+    format!("{head}\n…[已省略 {omitted} 字符]…\n{tail}")
+}
+
 pub(super) struct AssistPromptInput<'a> {
     pub(super) kind: &'a str,
     pub(super) doc_path: Option<&'a str>,
@@ -25,12 +58,16 @@ pub(super) fn build_assist_messages(input: AssistPromptInput<'_>) -> serde_json:
     } else {
         super::prompts::SYSTEM_PROMPT_INLINE_ASSIST
     };
+    let before = cap_tail(input.before.unwrap_or(""), ASSIST_ANCHOR_FINGERPRINT_CAP);
+    let after = cap_head(input.after.unwrap_or(""), ASSIST_ANCHOR_FINGERPRINT_CAP);
     let context = format!(
         "【定位上下文】doc={}\n【锚点前文指纹】{}\n【锚点后文指纹】{}",
         input.doc_path.unwrap_or(""),
-        input.before.unwrap_or(""),
-        input.after.unwrap_or("")
+        before,
+        after
     );
+    let instruction = cap_head(input.instruction.unwrap_or_default(), ASSIST_INSTRUCTION_CAP);
+    let prefix = cap_tail(input.prefix.unwrap_or_default(), ASSIST_PREFIX_CAP);
     let user = if input.kind == "inline" {
         let base = input
             .base_text
@@ -38,21 +75,17 @@ pub(super) fn build_assist_messages(input: AssistPromptInput<'_>) -> serde_json:
             .unwrap_or_else(|| input.selection.unwrap_or_default());
         if input.selection.unwrap_or_default().trim().is_empty() && base.trim().is_empty() {
             format!(
-                "{context}\n【插入指令】{}\n【光标前文本】{}\n请只返回要插入到光标处的正文。",
-                input.instruction.unwrap_or_default(),
-                input.prefix.unwrap_or_default()
+                "{context}\n【插入指令】{instruction}\n【光标前文本】{prefix}\n请只返回要插入到光标处的正文。"
             )
         } else {
+            let bounded_base = cap_head_tail(base, ASSIST_SELECTION_CAP);
             format!(
-                "{context}\n【修改指令】{}\n【基底文本】{}\n请只返回修改后的正文。",
-                input.instruction.unwrap_or_default(),
-                base
+                "{context}\n【修改指令】{instruction}\n【基底文本】{bounded_base}\n请只返回修改后的正文。"
             )
         }
     } else {
         format!(
-            "{context}\n【续写以下文本，只给续写部分】\n{}\n请生成 3 个不同候选，每个 50-100 字。只返回 JSON 字符串数组，不要解释。",
-            input.prefix.unwrap_or_default()
+            "{context}\n【续写以下文本，只给续写部分】\n{prefix}\n请生成 3 个不同候选，每个 50-100 字。只返回 JSON 字符串数组，不要解释。"
         )
     };
     serde_json::json!([
@@ -124,5 +157,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    // covers: BR-AG-DATA-002
+    #[test]
+    fn assist_messages_cap_oversized_selection_and_prefix() {
+        let huge = "甲".repeat(20_000);
+        let messages = build_assist_messages(AssistPromptInput {
+            kind: "inline",
+            doc_path: Some("notes/a.md"),
+            instruction: Some("润色"),
+            selection: Some(&huge),
+            prefix: Some(&huge),
+            before: Some(&huge),
+            after: Some(&huge),
+            base_text: None,
+        });
+        let user = messages[1]["content"].as_str().unwrap();
+        assert!(user.contains("已省略"));
+        assert!(user.chars().count() < 9_000);
     }
 }

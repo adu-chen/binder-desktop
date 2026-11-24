@@ -5270,3 +5270,46 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   font-size: 11.5px;
   color: var(--ink-3);
 }
+.assist-pop-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.assist-pop-chip {
+  padding: 2px 8px;
+  font-size: 11.5px;
+  color: var(--ink-2, #4d473f);
+  background: var(--bg-elevated, #f7f4ec);
+  border: 0.5px solid var(--rule);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.assist-pop-chip:hover {
+  color: var(--ink);
+  border-color: var(--ink-4, #8b8275);
+}
+.assist-pop-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+.assist-pop-cancel {
+  padding: 1px 8px;
+  font-size: 11px;
+  color: var(--rust, #a4412a);
+  background: transparent;
+  border: 0.5px solid rgba(164, 65, 42, 0.35);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.assist-pop-error {
+  margin-top: 6px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  color: var(--rust, #a4412a);
+  background: rgba(164, 65, 42, 0.08);
+  border-radius: 6px;
+}

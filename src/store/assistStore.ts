@@ -52,8 +52,10 @@ export interface AssistState {
   target: AssistTarget | null;
   /** ⌘K：选区文本；光标插入态为空串。 */
   selectionText: string;
-  /** ⌘K：局部修改预览（ag_request_assist 候选）。 */
+  /** ⌘K：局部修改预览（ag_request_assist 流式增量与终态候选）。 */
   inlinePreview: string | null;
+  /** ⌘K：局部修改失败提示（门禁/网络/空产出时展示给用户，可重试或 Esc 退出）。 */
+  inlineError: string | null;
   generating: boolean;
   /** ⌘J：3 条续写候选（ag_request_assist，门禁/失败时为空）。 */
   suggestions: string[];
@@ -68,6 +70,7 @@ const EMPTY: AssistState = {
   target: null,
   selectionText: "",
   inlinePreview: null,
+  inlineError: null,
   generating: false,
   suggestions: [],
   autocompleteFailureReason: null,
@@ -139,6 +142,7 @@ export const assistStore = {
       requestId,
       generating: true,
       inlinePreview: kind === "inline" ? null : state.inlinePreview,
+      inlineError: kind === "inline" ? null : state.inlineError,
       suggestions: kind === "autocomplete" ? [] : state.suggestions,
       autocompleteFailureReason: kind === "autocomplete" ? null : state.autocompleteFailureReason,
     };
@@ -157,9 +161,23 @@ export const assistStore = {
     if (state.requestId !== requestId || state.kind === "none") return;
     setState({ anchor });
   },
+  appendInlinePreviewChunk(requestId: string, chunk: string) {
+    if (!chunk || state.requestId !== requestId || state.kind !== "inline") return;
+    setState({ inlinePreview: `${state.inlinePreview ?? ""}${chunk}`, inlineError: null });
+  },
   setInlinePreview(requestId: string, inlinePreview: string) {
     if (state.requestId !== requestId || state.kind !== "inline") return;
-    setState({ inlinePreview, generating: false });
+    setState({ inlinePreview, inlineError: null, generating: false });
+  },
+  setInlineFailure(requestId: string, reason: AssistFailureReason) {
+    if (state.requestId !== requestId || state.kind !== "inline") return;
+    const message =
+      reason === "gate_denied" || reason === "gate_unavailable"
+        ? "当前账号订阅或门禁不可用，暂无法生成"
+        : reason === "gate_offline" || reason === "gateway_error" || reason === "invoke_error"
+          ? "服务暂不可达，请稍后重试"
+          : "未生成有效内容，请调整指令后重试";
+    setState({ generating: false, inlineError: message });
   },
   /** ⌘J：异步填入 3 条续写候选（ag_request_assist 返回后）。 */
   setSuggestions(requestId: string, suggestions: string[]) {

@@ -11,6 +11,7 @@ import { LONG_TEXT_REF_THRESHOLD, REFERENCE_MIME, type ReferencePayload } from "
 import { deleteAgentSession, startTurn } from "../../services/agService";
 import { AgentPanel } from "./AgentPanel";
 import { AutocompleteOverlay } from "./AutocompleteOverlay";
+import { InlineAssistPopover } from "./InlineAssistPopover";
 import { Composer } from "./Composer";
 import { modelKey, modelStore } from "../../store/modelStore";
 import { MessageList } from "./MessageList";
@@ -2011,5 +2012,47 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
       />,
     );
     expect(screen.getByLabelText("交付清单：季度复盘交付物")).toBeTruthy();
+  });
+
+  it("W6：InlineAssistPopover 支持快捷芯片、流式预览、显式取消与失败提示", () => {
+    assistStore.resetForTest();
+    const onGenerate = vi.fn();
+    const onApply = vi.fn();
+    const onDismiss = vi.fn();
+    const reqId = assistStore.openInline(
+      { x: 100, y: 120, width: 320 },
+      "这是一段需要润色的草稿正文。",
+      {
+        docPath: "notes/a.md",
+        loadSeq: 1,
+        blockId: "b-1",
+        start: 0,
+        end: 13,
+        text: "这是一段需要润色的草稿正文。",
+        prefix: "",
+        before: "",
+        after: "",
+        mode: "selection",
+      },
+    );
+    expect(reqId).toBeTruthy();
+
+    render(<InlineAssistPopover onGenerate={onGenerate} onApply={onApply} onDismiss={onDismiss} />);
+    fireEvent.click(screen.getByRole("button", { name: "润色" }));
+    expect(onGenerate).toHaveBeenCalledWith(expect.stringContaining("润色"));
+
+    const activeReq = assistStore.startRequest("inline")!;
+    act(() => {
+      assistStore.appendInlinePreviewChunk(activeReq, "第一段流式");
+      assistStore.appendInlinePreviewChunk(activeReq, "增量结果");
+    });
+    expect(screen.getByText("第一段流式增量结果")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      assistStore.setInlineFailure(activeReq, "gateway_error");
+    });
+    expect(screen.getByRole("alert").textContent).toContain("服务暂不可达");
   });
 });
