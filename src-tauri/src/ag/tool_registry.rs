@@ -1328,6 +1328,30 @@ pub fn is_concurrency_safe(name: &str) -> bool {
     lookup(name).is_some_and(|tool| tool.permission == ToolPermission::ReadOnly)
 }
 
+/// M4 单源并发预取判定（Fail-Closed）：仅允许已注册、ReadOnly 且不依赖主线程/DB 锁或
+/// 独立多模态解码路径的工具进入 `turn_tool_loop` 无序并发预取池，消灭调用方手工排除列表。
+pub fn is_parallel_read_prefetch_safe(name: &str) -> bool {
+    is_concurrency_safe(name)
+        && !matches!(
+            name,
+            "read_doc_history" | "kb_search" | "list_templates" | "load_template" | "read_image"
+        )
+}
+
+/// M4 工具元信息统一投影（连接 `tool_registry` 静态真值与 `tool_platform::ToolDescriptor`）。
+pub fn tool_descriptor(name: &str) -> Option<super::tool_platform::ToolDescriptor> {
+    let tool = lookup(name)?;
+    Some(super::tool_platform::ToolDescriptor {
+        name: tool.name,
+        permission: tool.permission,
+        capability_id: tool.capability_id,
+        requires_fresh_host_context: tool.requires_fresh_host_context,
+        timeout_ms: tool.timeout_ms,
+        ui_view_kind: tool.ui_view_kind,
+        defer_loading: false,
+    })
+}
+
 /// 是否在注册清单内。
 pub fn is_registered(name: &str) -> bool {
     lookup(name).is_some()
@@ -3691,5 +3715,23 @@ mod tests {
             }]
         }))
         .is_err());
+    }
+
+    #[test]
+    fn tool_descriptor_and_parallel_prefetch_are_single_source_fail_closed() {
+        for tool in TOOLS {
+            let desc = tool_descriptor(tool.name).expect("registered tool must have descriptor");
+            assert_eq!(desc.name, tool.name);
+            assert_eq!(desc.permission, tool.permission);
+            assert_eq!(desc.timeout_ms, tool.timeout_ms);
+            assert_eq!(desc.ui_view_kind, tool.ui_view_kind);
+        }
+        assert!(tool_descriptor("nonexistent_tool").is_none());
+        assert!(is_parallel_read_prefetch_safe("read_doc"));
+        assert!(is_parallel_read_prefetch_safe("search_text"));
+        assert!(!is_parallel_read_prefetch_safe("propose_edit"));
+        assert!(!is_parallel_read_prefetch_safe("read_doc_history"));
+        assert!(!is_parallel_read_prefetch_safe("read_image"));
+        assert!(!is_parallel_read_prefetch_safe("unknown_tool"));
     }
 }

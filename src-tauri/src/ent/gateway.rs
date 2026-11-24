@@ -300,22 +300,46 @@ fn shared_session_cache_enabled() -> bool {
 // PI-AG-GATE-01 · 会话令牌缓存（auth 凭据，非门禁裁决缓存——每次调用仍经服务端 checkGate，X-FORBID-002）。
 static SESSION_TOKEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
+/// M4 传输层连接池缓存：按 `(no_proxy, read_timeout_ms)` 复用进程级 `reqwest::Client`（内含 `Arc` 连接池），
+/// 消除每次 `/auth/login`、`/gate/check`、`/ai/stream`、`/byok/*`、`/models` 重建 TLS 上下文与冷握手的开销。
+static HTTP_CLIENT_POOL: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<(bool, Option<u64>), reqwest::Client>>,
+> = std::sync::OnceLock::new();
+
+const HTTP_POOL_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+const HTTP_TCP_KEEPALIVE: std::time::Duration = std::time::Duration::from_secs(30);
+const HTTP_CLIENT_POOL_MAX_ENTRIES: usize = 16;
+
 fn invocation_client_with_read_timeout(
     read_timeout: Option<std::time::Duration>,
 ) -> Result<reqwest::Client, IpcError> {
+    #[cfg(any(test, debug_assertions))]
+    let no_proxy = scoped_test_gateway_url().is_some();
+    #[cfg(not(any(test, debug_assertions)))]
+    let no_proxy = false;
+
+    let key = (no_proxy, read_timeout.map(|d| d.as_millis() as u64));
+    let pool = HTTP_CLIENT_POOL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = pool.lock() {
+        if let Some(existing) = guard.get(&key) {
+            return Ok(existing.clone());
+        }
+    }
+
     // Task/model requests are never replayed implicitly by the transport. Credential renewal
     // is the separate, explicitly bounded check_gate branch below.
-    #[allow(unused_mut)]
-    let mut builder = reqwest::Client::builder().retry(reqwest::retry::never());
+    let mut builder = reqwest::Client::builder()
+        .retry(reqwest::retry::never())
+        .pool_idle_timeout(HTTP_POOL_IDLE_TIMEOUT)
+        .tcp_keepalive(HTTP_TCP_KEEPALIVE);
     if let Some(timeout) = read_timeout {
         builder = builder.read_timeout(timeout);
     }
-    #[cfg(any(test, debug_assertions))]
-    if scoped_test_gateway_url().is_some() {
+    if no_proxy {
         // An isolated local fixture must receive the bytes, not a system proxy's response.
         builder = builder.no_proxy();
     }
-    builder.build().map_err(|_| {
+    let client = builder.build().map_err(|_| {
         cloud_error(
             CloudFailure::Gateway,
             "ENT_CLIENT_SETUP",
@@ -323,11 +347,22 @@ fn invocation_client_with_read_timeout(
             false,
             false,
         )
-    })
+    })?;
+    if let Ok(mut guard) = pool.lock() {
+        if guard.len() >= HTTP_CLIENT_POOL_MAX_ENTRIES {
+            guard.clear();
+        }
+        guard.insert(key, client.clone());
+    }
+    Ok(client)
+}
+
+pub(crate) fn pooled_gateway_client() -> Result<reqwest::Client, IpcError> {
+    invocation_client_with_read_timeout(None)
 }
 
 fn invocation_client() -> Result<reqwest::Client, IpcError> {
-    invocation_client_with_read_timeout(None)
+    pooled_gateway_client()
 }
 
 /// 取认证凭据而非授权结论；失败保留认证边界，不伪装成缺令牌或门禁拒绝。
@@ -1784,7 +1819,7 @@ pub struct PresetModel {
 /// 云 GW/LIC。供 AG-MODEL-CATALOG 注册表合并（BR-AG-DATA-006）。失败回统一错误，由调用方决定是否缓存。
 pub async fn fetch_models() -> Result<Vec<PresetModel>, IpcError> {
     let url = format!("{}/models", gw_base_url());
-    let resp = reqwest::Client::new().get(&url).send().await.map_err(|e| {
+    let resp = pooled_gateway_client()?.get(&url).send().await.map_err(|e| {
         IpcError::new(
             "AG_GW_UNREACHABLE",
             &format!("dev 网关不可达（{url}）：{e}。请先启动 cloud/dev-gateway。"),
@@ -3159,5 +3194,17 @@ mod tests {
             Some(0)
         );
         assert_eq!(parse_retry_after_header_ms("not-a-date", target_ms), None);
+    }
+
+    #[test]
+    fn http_client_pool_reuses_clients_by_timeout_and_proxy_mode() {
+        let _c1 = pooled_gateway_client().expect("default pooled client");
+        let _c2 = pooled_gateway_client().expect("cached pooled client");
+        let _c3 = invocation_client_with_read_timeout(Some(std::time::Duration::from_secs(15)))
+            .expect("read-timeout pooled client");
+        let pool = HTTP_CLIENT_POOL.get().expect("pool initialized");
+        let guard = pool.lock().unwrap();
+        assert!(guard.contains_key(&(false, None)));
+        assert!(guard.contains_key(&(false, Some(15_000))));
     }
 }

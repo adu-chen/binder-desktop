@@ -66,7 +66,11 @@ pub async fn upload_to_gateway(provider: &str, mut key: String) -> Result<(), Ip
     let url = format!("{}/byok/keys", crate::ent::gateway::gw_base_url());
     // key 借入 body 上送；send 后就地清零原 key（一次性、零残留）。
     let body = serde_json::json!({ "provider": provider, "api_key": &key });
-    let result = reqwest::Client::new().post(&url).json(&body).send().await;
+    let result = crate::ent::gateway::pooled_gateway_client()?
+        .post(&url)
+        .json(&body)
+        .send()
+        .await;
     zeroize(&mut key);
     drop(body); // body 含一份明文拷贝，随作用域 drop（dev best-effort；正式版用安全内存类型最小化拷贝）
 
@@ -90,7 +94,11 @@ pub async fn upload_to_gateway(provider: &str, mut key: String) -> Result<(), Ip
 /// dev GW 已配置 BYOK provider 列表（脱敏 key_preview，PI-GW-02）：客户端仅展示状态，不回显明文。
 pub async fn list_providers() -> Result<Vec<serde_json::Value>, IpcError> {
     let url = format!("{}/byok/providers", crate::ent::gateway::gw_base_url());
-    let resp = reqwest::Client::new().get(&url).send().await.map_err(|e| {
+    let resp = crate::ent::gateway::pooled_gateway_client()?
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| {
         IpcError::new(
             "ENT_BYOK_GW_UNREACHABLE",
             &format!("BYOK 状态查询失败：dev 网关不可达（{e}）。请先启动 cloud/dev-gateway。"),
@@ -128,7 +136,7 @@ pub async fn delete_key(provider: &str) -> Result<(), IpcError> {
         "{}/byok/keys/{provider}",
         crate::ent::gateway::gw_base_url()
     );
-    let resp = reqwest::Client::new()
+    let resp = crate::ent::gateway::pooled_gateway_client()?
         .delete(&url)
         .send()
         .await

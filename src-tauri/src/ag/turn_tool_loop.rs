@@ -4180,13 +4180,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             let started = std::time::Instant::now();
                             let jobs: Vec<(String, String, serde_json::Value)> = (start..end)
                                 .filter(|&idx| {
-                                    !matches!(
-                                        calls[idx].name.as_str(),
-                                        "read_doc_history"
-                                            | "kb_search"
-                                            | "list_templates"
-                                            | "load_template"
-                                            | "read_image"
+                                    ag::tool_registry::is_parallel_read_prefetch_safe(
+                                        &calls[idx].name,
                                     ) && preflight_tool_acquisition_allowed(
                                             &self.st.capability_factors,
                                             &self.ctx.cancelled,
