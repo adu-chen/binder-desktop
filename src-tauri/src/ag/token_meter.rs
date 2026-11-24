@@ -162,34 +162,17 @@ fn count_serialized_chars_and_images(
     (total, non_ascii, images)
 }
 
-/// 合并本地指数退避与服务端 `Retry-After`，上限 30 秒，防止限流风暴。
+/// 合并本地指数退避与服务端 `Retry-After`，上限 30 秒，防止限流风暴（并轨至 `ag::core::resilience` 单一真相源）。
 pub fn compute_effective_retry_delay_ms(
     base_backoff_ms: u64,
     retry_after_ms: Option<u64>,
 ) -> u64 {
-    base_backoff_ms
-        .max(retry_after_ms.unwrap_or(0))
-        .min(30_000)
+    crate::ag::core::resilience::compute_effective_retry_delay_ms(base_backoff_ms, retry_after_ms)
 }
 
-/// 识别上游模型返回的上下文窗口溢出错误，供自动 Compaction 救场使用。
+/// 识别上游模型返回的上下文窗口溢出错误，供自动 Compaction 救场使用（并轨至 `ag::core::resilience` 单一真相源）。
 pub fn is_context_window_exceeded(error: &IpcError) -> bool {
-    if error.code == "AG_PROMPT_BUDGET_EXCEEDED" {
-        return true;
-    }
-    if !matches!(
-        error.code.as_str(),
-        "HTTP_400" | "AG_GW_HTTP_400" | "HTTP_413" | "AG_GW_HTTP_413"
-    ) {
-        return false;
-    }
-    let lower = error.message.to_ascii_lowercase();
-    lower.contains("context_length_exceeded")
-        || lower.contains("maximum context length")
-        || lower.contains("context window")
-        || lower.contains("prompt is too long")
-        || lower.contains("too many tokens")
-        || lower.contains("exceeds the maximum number of tokens")
+    crate::ag::core::resilience::is_context_window_exceeded_code_msg(&error.code, &error.message)
 }
 
 #[cfg(test)]

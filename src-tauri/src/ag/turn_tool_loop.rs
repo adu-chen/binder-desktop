@@ -13,7 +13,6 @@ use super::turn_events::{
     emit_ag01, emit_ag02, emit_ag_turn_denied, emit_ag_turn_done, emit_ag_turn_error_from,
     settle_and_emit_ag_turn_error, settle_and_emit_ag_turn_error_from, sm_error, TurnEventEmitter,
 };
-use super::turn_prompt::{prepare_turn_prompt, PreparedTurnPrompt};
 use super::turn_proposal_projection::patch_tool_result_next_base;
 #[cfg(test)]
 use super::turn_proposal_projection::{extract_last_proposal_anchor, proposal_result_projection};
@@ -1117,128 +1116,6 @@ fn finish_cancelled_turn<R: tauri::Runtime>(
 
 /// 重建下一轮 PromptPackage 并记录预算证据；装配与预算规则由既有 Prompt 规则块承接。
 /// 本函数不新增授权、终态或错误分类判断；`history_assembled` 的写事件失败仍按原路径向上传播。
-#[allow(dead_code)]
-struct RebuiltRoundPrompt {
-    current_doc_prompt_coverage: Option<&'static str>,
-    messages: Vec<serde_json::Value>,
-    tools: serde_json::Value,
-    capability_factors: ag::tool_registry::CapabilityFactorsV2,
-    prompt_package: ag::context::PromptPackageV2,
-}
-
-#[allow(dead_code)]
-enum PromptRebuildFailure {
-    Propagate(IpcError),
-    Settle(IpcError),
-}
-
-#[allow(dead_code)]
-struct PromptRebuildFacts<'a> {
-    state: &'a AppState,
-    session_id: &'a str,
-    turn_id: &'a str,
-    runtime_profile: &'a str,
-    task_run_id: Option<&'a str>,
-    intent_result: &'a ag::context::IntentResultV2,
-    agent_context_facts: &'a crate::types::AgentContextFacts,
-    explicit_edit_target_set: &'a ag::target_set::ExplicitEditTargetSet,
-    read_ctx: &'a ag::blocks::AgentReadContext,
-    active_doc_path: Option<&'a str>,
-    active_snapshot: Option<&'a ag::blocks::AgentEditableSnapshot>,
-    history: &'a [ag::context::HistTurn],
-    raw_prompt: &'a str,
-    mention_block: Option<&'a str>,
-    reference_envelopes: &'a [ag::context::PromptDataEnvelopeV1],
-    continuation_messages: &'a [serde_json::Value],
-    decision_receipt_ids: &'a [String],
-    next_model_call: u32,
-    model_capacity: ag::prompt_runtime::ModelCapacity,
-    response_rejected: bool,
-}
-
-/**
- * @GOV
- * codes:    BR-AG-DATA-001-EFFECT-AG-AG-TURN-078
- * type:     EFFECT
- * chain:    AG-TURN
- * rules:    BR-AG-DATA-001
- * boundary: in=RoundIntentContextFactsReadContextAndHistory | out=RebuiltRoundPromptOrSettlePropagateFailure | effect=DB-record_prompt_budget | consumer=BR-AG-DATA-001 | does_not=widenContextSourcesOrRaisePromptBudget
- */
-#[allow(dead_code)]
-fn rebuild_round_prompt(
-    emitter: &TurnEventEmitter<'_>,
-    facts: PromptRebuildFacts<'_>,
-) -> Result<RebuiltRoundPrompt, PromptRebuildFailure> {
-    let PreparedTurnPrompt {
-        current_doc_requires_tool_read: _,
-        current_doc_prompt_coverage,
-        messages,
-        tools,
-        capability_grant: _rebuilt_grant,
-        capability_factors,
-        prompt_package,
-        budget_measurement,
-        budget_sources,
-        history_selection,
-    } = prepare_turn_prompt(
-        facts.state,
-        facts.runtime_profile,
-        facts.turn_id,
-        facts.session_id,
-        facts.task_run_id,
-        facts.intent_result,
-        facts.agent_context_facts,
-        &facts.explicit_edit_target_set.paths(),
-        facts.read_ctx,
-        facts.active_doc_path,
-        facts.active_snapshot,
-        facts.history,
-        facts.raw_prompt,
-        facts.mention_block,
-        facts.reference_envelopes,
-        facts.continuation_messages,
-        facts.decision_receipt_ids,
-        facts.next_model_call,
-        facts.model_capacity,
-    )
-    .map_err(PromptRebuildFailure::Settle)?;
-    emitter
-        .record_internal("history_assembled", history_selection)
-        .map_err(PromptRebuildFailure::Propagate)?;
-    let stage = if facts.response_rejected {
-        "protocol_correction"
-    } else {
-        "tool_result"
-    };
-    emitter
-        .record_prompt_budget(
-            stage,
-            &budget_measurement,
-            budget_sources,
-            facts.model_capacity,
-        )
-        .map_err(PromptRebuildFailure::Settle)?;
-    if budget_measurement.estimated_tokens > facts.model_capacity.input_tokens() {
-        return Err(PromptRebuildFailure::Settle(IpcError::new(
-            "AG_PROMPT_BUDGET_EXCEEDED",
-            &super::prompt_runtime::budget_failure_message(
-                &budget_measurement,
-                stage,
-                facts.model_capacity,
-            ),
-            true,
-            false,
-        )));
-    }
-    Ok(RebuiltRoundPrompt {
-        current_doc_prompt_coverage,
-        messages,
-        tools,
-        capability_factors,
-        prompt_package,
-    })
-}
-
 /**
  * @GOV
  * codes:    BR-AG-DATA-008-EFFECT-AG-AG-TURN-073
@@ -2826,31 +2703,7 @@ fn shrink_session_history_if_exceeded(
     shrunk
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ToolBatchSegment {
-    ReadRange { start: usize, end: usize },
-    Exclusive(usize),
-}
-
-/// 将一批工具调用按“连续只读段 + 写/控制独占屏障”切分（对齐 `ag::core::scheduler` 与 dsh `batch.ts`）。
-/// 写屏障之后的只读段绝不在写之前提前预取，保证写后读一致性。
-fn plan_tool_batch_segments(is_concurrency_safe_flags: &[bool]) -> Vec<ToolBatchSegment> {
-    let mut segments = Vec::new();
-    let mut idx = 0usize;
-    while idx < is_concurrency_safe_flags.len() {
-        if is_concurrency_safe_flags[idx] {
-            let start = idx;
-            while idx < is_concurrency_safe_flags.len() && is_concurrency_safe_flags[idx] {
-                idx += 1;
-            }
-            segments.push(ToolBatchSegment::ReadRange { start, end: idx });
-        } else {
-            segments.push(ToolBatchSegment::Exclusive(idx));
-            idx += 1;
-        }
-    }
-    segments
-}
+use ag::core::scheduler::{plan_tool_batch_segments, ToolBatchSegment};
 
 impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
     fn advance_or_settle(&mut self, event: ag::tool::ToolLoopEvent) -> bool {
@@ -5080,7 +4933,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
  * chain:    AG-TURN, AG-TOOL
  * rules:    BR-AG-STATE-002
  * term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020
- * boundary: in=RoundContextAndRoundState | out=SingleAgentTurnTerminalOrContinuedRoundFacts | delegate=cancel_between_rounds,await_round_gate,run_provider_round,run_provider_round_with_gate,validate_and_correct_response,handle_round_outcome,handle_tool_calls_round,prepare_tool_batch,run_tool_call_loop,handle_response_rejection,park_decision_handoff,execute_tool_call,record_tool_result,handle_done_round,close_round,finish_final_answer,rebuild_round_prompt | consumer=BR-AG-STATE-002 | does_not=executeToolOutsideFreshGrantOrTreatPromptIntentAsAuthorization
+ * boundary: in=RoundContextAndRoundState | out=SingleAgentTurnTerminalOrContinuedRoundFacts | delegate=cancel_between_rounds,await_round_gate,run_provider_round,run_provider_round_with_gate,validate_and_correct_response,handle_round_outcome,handle_tool_calls_round,prepare_tool_batch,run_tool_call_loop,handle_response_rejection,park_decision_handoff,execute_tool_call,record_tool_result,handle_done_round,close_round,finish_final_answer | consumer=BR-AG-STATE-002 | does_not=executeToolOutsideFreshGrantOrTreatPromptIntentAsAuthorization
  */
 /// 执行回合的 provider/tool 循环；不可变上下文与可变回合状态显式分离。
 /// 终态路径仍在本函数内结算并返回 Ok(())，错误按原路径向上传播。
@@ -5119,7 +4972,7 @@ async fn run_round_loop<R: tauri::Runtime>(
  * chain:    AG-TURN, AG-TOOL
  * rules:    BR-AG-STATE-002
  * term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020
- * boundary: in=PreparedPromptAgentContextFactsPromptManifestCapabilityFactorsAndActiveAgentTurnWithOptionalTaskRun | out=PerToolCallCapabilityGrantValidatedToolResultsEvidenceLedgerDerivedProjectReportPendingDiffOrWorkspaceOperationDecisionRequestAndSingleAgentTurnTerminal | delegate=run_round_loop,resolve_capability_grant_v2,validate_requested_tool_for_grant,advance_tool_loop,validate_round_response,apply_control_and_observe,emit_project_report,record_tool_result,finish_cancelled_turn,rebuild_round_prompt,execute_tool_call,refresh_tool_context,compute_scope_candidates,prepare_task_run_for_tool,preflight_tool_acquisition_allowed,resolve_execution_grant_and_decision,compute_execution_failure,prepare_tool_batch,await_round_gate,run_provider_round,terminal_tool_requirement_error,park_clarification,finish_final_answer,tool_call_receipt_identity,tool_result_references,model_tool_result_message,proposal_result_projection,settle_completed_turn | consumer=OptionalTaskRunStatus,BR-AG-STATE-002| does_not=executeToolOutsideFreshGrantOrTreatPromptIntentProjectReportOrWorkspaceOperationPlanAsAuthorization
+ * boundary: in=PreparedPromptAgentContextFactsPromptManifestCapabilityFactorsAndActiveAgentTurnWithOptionalTaskRun | out=PerToolCallCapabilityGrantValidatedToolResultsEvidenceLedgerDerivedProjectReportPendingDiffOrWorkspaceOperationDecisionRequestAndSingleAgentTurnTerminal | delegate=run_round_loop,resolve_capability_grant_v2,validate_requested_tool_for_grant,advance_tool_loop,validate_round_response,apply_control_and_observe,emit_project_report,record_tool_result,finish_cancelled_turn,execute_tool_call,refresh_tool_context,compute_scope_candidates,prepare_task_run_for_tool,preflight_tool_acquisition_allowed,resolve_execution_grant_and_decision,compute_execution_failure,prepare_tool_batch,await_round_gate,run_provider_round,terminal_tool_requirement_error,park_clarification,finish_final_answer,tool_call_receipt_identity,tool_result_references,model_tool_result_message,proposal_result_projection,settle_completed_turn | consumer=OptionalTaskRunStatus,BR-AG-STATE-002| does_not=executeToolOutsideFreshGrantOrTreatPromptIntentProjectReportOrWorkspaceOperationPlanAsAuthorization
  */
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(

@@ -106,10 +106,24 @@ pub fn compute_effective_retry_delay_ms(base_backoff_ms: u64, retry_after_ms: Op
         .min(RETRY_AFTER_MAX_DELAY_MS)
 }
 
-/// 零外部运行时依赖的可取消退避等待（纯 `std` Future，每 25ms 轮询一次取消标记）。
+/// 可取消退避等待：Tokio 运行时内走零线程开销的异步 `tokio::time::sleep`；
+/// 仅在无 Tokio 运行时的纯内存回放测试中退回独立线程轮询。
 pub async fn await_cancellable_backoff(delay_ms: u64, cancelled: &Arc<AtomicBool>) -> bool {
     if delay_ms == 0 {
         return !cancelled.load(Ordering::Acquire);
+    }
+    if tokio::runtime::Handle::try_current().is_ok() {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(delay_ms);
+        loop {
+            if cancelled.load(Ordering::Acquire) {
+                return false;
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return true;
+            }
+            tokio::time::sleep(remaining.min(std::time::Duration::from_millis(25))).await;
+        }
     }
     struct BackoffFuture {
         state: Arc<std::sync::Mutex<(Option<bool>, Option<std::task::Waker>)>>,

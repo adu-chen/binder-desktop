@@ -2391,8 +2391,15 @@ export function closeAgentSession(id: string): void {
 
 const turnSaveChain = new Map<string, Promise<void>>();
 
-/** 切换/关闭工作区时重置 agService 模块级状态，防止跨工作区串台与无界内存增长。 */
+/** 切换/关闭工作区时取消在途回合并重置 agService 模块级状态，防止跨工作区串台与无界内存增长。 */
 export function resetAgServiceState(): void {
+  const active = agStore.getSnapshot().activeTurn;
+  if (active?.sessionId && active?.turnId) {
+    void invoke("ag_cancel_turn", {
+      sessionId: active.sessionId,
+      turnId: active.turnId,
+    }).catch(() => undefined);
+  }
   clarifyingTurns.clear();
   autoContinueGeneration.clear();
   decisionTurns.clear();
@@ -3002,6 +3009,16 @@ async function startTurnWithOptions(
     };
     const interruptStart = (cause: unknown) => {
       if (terminalSeen || pausedForClarification || pausedForDecision) return;
+      if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== workspaceId) {
+        if (chunkRafId !== null && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(chunkRafId);
+          chunkRafId = null;
+        }
+        pendingChunkText = "";
+        terminalSeen = true;
+        finish();
+        return;
+      }
       // 中断前必须同步刷出 RAF 缓冲尾部并取消悬空回调，防止丢失末帧文本或污染已完成消息。
       flushPendingChunks();
       // 安全透传真实原因（可诊断性修复）：后端命令错误不再被伪装成笼统“流被中断”。
@@ -3078,6 +3095,17 @@ async function startTurnWithOptions(
       eventWork = eventWork.then(async () => {
         try {
         if (terminalSeen || pausedForClarification || pausedForDecision) return;
+        // 跨工作区隔离守卫：切换或关闭工作区后，旧工作区在途 Channel 的迟到事件一律丢弃，严禁写入新工作区 store。
+        if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== workspaceId) {
+          if (chunkRafId !== null && typeof cancelAnimationFrame === "function") {
+            cancelAnimationFrame(chunkRafId);
+            chunkRafId = null;
+          }
+          pendingChunkText = "";
+          terminalSeen = true;
+          finish();
+          return;
+        }
         if (ev.turnId !== turnId || !agStore.acceptTurnEvent(turnId, ev.seq, ev.type)) return;
         if (ev.type !== "chunk") {
           flushPendingChunks();
