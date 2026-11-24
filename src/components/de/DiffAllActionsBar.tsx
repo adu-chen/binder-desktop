@@ -1,4 +1,5 @@
 import { useDeStore } from "../../store/deStore";
+import { useAgStoreSelector } from "../../store/agStore";
 import { acceptAllDiffs, rejectAllDiffs } from "../../services/deService";
 
 /**
@@ -9,8 +10,11 @@ import { acceptAllDiffs, rejectAllDiffs } from "../../services/deService";
  */
 export function DiffAllActionsBar() {
   const { diffs, batchState } = useDeStore();
-  // 只读历史卡不是可裁决项：计数与动作必须一致，否则会出现“显示 1 条待裁决、点全部接受无反应”。
-  const pending = diffs.filter((d) => d.state === "pending" && !d.readonly);
+  const activeSessionId = useAgStoreSelector((s) => s.activeSessionId);
+  // 仅统计当前活动会话的可裁决项，避免切会话后误采纳/误拒绝其他会话的 DiffCard。
+  const pending = diffs.filter(
+    (d) => d.state === "pending" && !d.readonly && (!d.sessionId || d.sessionId === activeSessionId),
+  );
   const pendingCount = pending.length;
   // 同一 TaskRun 的分块卡合并显示，避免长任务被误认为多个互不相关的任务。
   const taskCount = new Set(
@@ -33,8 +37,8 @@ export function DiffAllActionsBar() {
         {pendingCount} 条待裁决{taskCount > 1 ? ` · ${taskCount} 个任务` : ""}
       </span>
       <div className="diffbar-actions">
-        <button className="diffcard-accept" onClick={() => void acceptAllDiffs()}>全部接受</button>
-        <button className="ghost" onClick={() => void rejectAllDiffs()}>全部拒绝</button>
+        <button className="diffcard-accept" onClick={() => void acceptAllDiffs(activeSessionId)}>全部接受</button>
+        <button className="ghost" onClick={() => void rejectAllDiffs(activeSessionId)}>全部拒绝</button>
       </div>
     </div>
   );

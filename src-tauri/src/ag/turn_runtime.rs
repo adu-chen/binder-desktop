@@ -4386,7 +4386,7 @@ mod tests {
         assert!(!exposed_names.contains(&ag::model_output::TOOL_BATCH_NAME));
         assert!(invokes[0].1["messages"]
             .to_string()
-            .contains("每次业务工具调用的 arguments 顶层都必须包含完整 _binderTurn"));
+            .contains("只传入工具 schema 定义的业务参数，无需构造传输函数、calls 包裹层或 `_binderTurn`"));
         assert!(evidence.events.iter().any(|(kind, payload)| {
             kind == "tool_transport_observed"
                 && payload["protocolVersion"] == ag::model_output::DIRECT_TOOL_PROTOCOL
@@ -4539,18 +4539,22 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(requests.len(), 2);
         for (_, request) in requests {
-            let history = request["messages"]
+            let history_joined = request["messages"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|message| {
-                    message["content"]
-                        .as_str()
-                        .is_some_and(|s| s.contains("[DATA-ONLY session_history]"))
+                .filter(|message| {
+                    message["layer"].as_str() == Some("session_history")
+                        || message["content"]
+                            .as_str()
+                            .is_some_and(|s| s.contains("[DATA-ONLY session_history]"))
                 })
-                .unwrap();
+                .filter_map(|message| message["content"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(!history_joined.is_empty());
             for marker in ["PRIOR-REQUEST", "PRIOR-HEAD", "PRIOR-TAIL"] {
-                assert!(history["content"].as_str().unwrap().contains(marker));
+                assert!(history_joined.contains(marker));
             }
             assert!(
                 ag::context::measure_prompt_budget(

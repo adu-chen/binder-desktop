@@ -137,12 +137,15 @@ impl Gateway {
                                 if scenario == "bounded-reading-four-pages" {
                                     let history = request_messages
                                         .iter()
-                                        .find_map(|message| {
-                                            message["content"].as_str().filter(|text| {
-                                                text.contains("[DATA-ONLY session_history]")
-                                            })
+                                        .filter(|message| {
+                                            message["layer"].as_str() == Some("session_history")
+                                                || message["content"].as_str().is_some_and(|text| {
+                                                    text.contains("[DATA-ONLY session_history]")
+                                                })
                                         })
-                                        .unwrap_or("");
+                                        .filter_map(|message| message["content"].as_str())
+                                        .collect::<Vec<_>>()
+                                        .join("\n");
                                     observed_prompts.lock().map_err(|e|e.to_string())?.push(serde_json::json!({
                                         "historyUserVisible": history.contains("CAPACITY-USER：只读，不修改"),
                                         "historyHeadVisible": history.contains("CAPACITY-HEAD"),

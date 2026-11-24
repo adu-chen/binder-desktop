@@ -177,7 +177,7 @@ export const assistStore = {
         : reason === "gate_offline" || reason === "gateway_error" || reason === "invoke_error"
           ? "服务暂不可达，请稍后重试"
           : "未生成有效内容，请调整指令后重试";
-    setState({ generating: false, inlineError: message });
+    setState({ generating: false, inlinePreview: null, inlineError: message });
   },
   /** ⌘J：异步填入 3 条续写候选（ag_request_assist 返回后）。 */
   setSuggestions(requestId: string, suggestions: string[]) {

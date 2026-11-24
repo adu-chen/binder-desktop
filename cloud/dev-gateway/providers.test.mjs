@@ -432,3 +432,94 @@ test('Anthropic emits ephemeral cache_control breakpoints on static system, tool
   );
   expect(dReqs[0].prompt_cache_key).toBeUndefined();
 });
+
+test('Anthropic keeps post-history volatile system layers in messages and guards leading assistant turns', async () => {
+  const anthropic = { kind: 'anthropic', url: 'https://example.invalid/anthropic' };
+  // 1) W2-2 拓扑：System -> History(user/assistant) -> RuntimeControl(system) -> CurrentDoc(system) -> CurrentUser(user)
+  const w2Messages = [
+    { role: 'system', content: 'STATIC_SYSTEM_PROMPT' },
+    { role: 'user', content: '[DATA-ONLY session_history]\n上一轮问题' },
+    { role: 'assistant', content: '上一轮完整回答' },
+    { role: 'system', content: '[BINDER TURN OUTPUT PROTOCOL]' },
+    { role: 'system', content: '[DATA-ONLY current_document]\n正文内容' },
+    { role: 'user', content: '本轮新指令' },
+  ];
+  const { requests: w2Reqs } = await runProvider(
+    [{ type: 'message_delta', delta: { stop_reason: 'end_turn' } }],
+    anthropic,
+    { messages: w2Messages },
+  );
+  expect(w2Reqs).toHaveLength(1);
+  // 顶层 system 只包含首段静态 System，不被后置易变层污染
+  expect(w2Reqs[0].system).toEqual([
+    { type: 'text', text: 'STATIC_SYSTEM_PROMPT', cache_control: { type: 'ephemeral' } },
+  ]);
+  // messages 严格交替 user -> assistant(ephemeral) -> user(合并后置 system + 本轮 user)
+  expect(w2Reqs[0].messages).toHaveLength(3);
+  expect(w2Reqs[0].messages[0].role).toBe('user');
+  expect(w2Reqs[0].messages[1]).toEqual({
+    role: 'assistant',
+    content: [{ type: 'text', text: '上一轮完整回答', cache_control: { type: 'ephemeral' } }],
+  });
+  expect(w2Reqs[0].messages[2].role).toBe('user');
+  expect(w2Reqs[0].messages[2].content).toEqual([
+    { type: 'text', text: '[BINDER TURN OUTPUT PROTOCOL]' },
+    { type: 'text', text: '[DATA-ONLY current_document]\n正文内容' },
+    { type: 'text', text: '本轮新指令' },
+  ]);
+
+  // 2) 奇数历史裁剪后若首条非 system 消息为 assistant，必须补齐前置 user 避免 Anthropic HTTP 400
+  const orphanAssistantMessages = [
+    { role: 'system', content: 'STATIC_SYSTEM_PROMPT' },
+    { role: 'assistant', content: '孤立历史回复' },
+    { role: 'user', content: '继续' },
+  ];
+  const { requests: orphanReqs } = await runProvider(
+    [{ type: 'message_delta', delta: { stop_reason: 'end_turn' } }],
+    anthropic,
+    { messages: orphanAssistantMessages },
+  );
+  expect(orphanReqs[0].messages[0].role).toBe('user');
+  expect(orphanReqs[0].messages[1].role).toBe('assistant');
+  expect(orphanReqs[0].messages[2].role).toBe('user');
+});
+
+test('Anthropic sums cache tokens into promptTokens, normalizes zero-arg tool_use to {}, and DeepSeek Reasoner pads reasoning_content', async () => {
+  const anthropic = { kind: 'anthropic', url: 'https://example.invalid/anthropic' };
+  const { output } = await runProvider([
+    {
+      type: 'message_start',
+      message: {
+        usage: {
+          input_tokens: 50,
+          cache_read_input_tokens: 40000,
+          cache_creation_input_tokens: 1000,
+          output_tokens: 0,
+        },
+      },
+    },
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tc-empty', name: 'list_images' } },
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 20 } },
+  ], anthropic);
+  const frame = output.split('\n\n').find((part) => part.startsWith('event: tool_calls'));
+  const payload = JSON.parse(frame.slice(frame.indexOf('data: ') + 6));
+  expect(payload.tool_calls).toEqual([{ id: 'tc-empty', name: 'list_images', arguments: '{}' }]);
+  expect(payload.usage.promptTokens).toBe(41050);
+  expect(payload.usage.cacheReadTokens).toBe(40000);
+  expect(payload.usage.cacheWriteTokens).toBe(1000);
+
+  const deepseek = { id: 'deepseek', kind: 'openai', url: 'https://example.invalid/deepseek' };
+  const { requests: dsReqs } = await runProvider(
+    [{ choices: [{ delta: {}, finish_reason: 'stop' }] }],
+    deepseek,
+    {
+      model: 'deepseek-reasoner',
+      messages: [
+        { role: 'user', content: '查一下文件' },
+        { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'list_docs', arguments: '{}' } }] },
+        { role: 'tool', tool_call_id: 'c1', content: '[]' },
+      ],
+    },
+  );
+  expect(dsReqs[0].messages[1].reasoning_content).toBe('');
+});

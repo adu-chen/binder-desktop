@@ -131,7 +131,7 @@ pub(super) fn resolve_agent_edit_operation(
         .and_then(|v| v.as_array())
         .map(|v| !v.is_empty())
         .unwrap_or(false);
-    let has_structured_base = params.get("base").is_some();
+    let has_structured_base = params.get("base").is_some_and(|v| !v.is_null());
 
     let op = match operation {
         Some("replace_block") => AgentEditOperation::ReplaceBlock,

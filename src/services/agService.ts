@@ -1,7 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ToolCallReceiptV1 } from "../store/agStore";
-import { activeSession, agStore, type AgentTurnStatus, type AgMode, type AgSession, type ChatMessage, type ProjectReportView, type TaskPlanView, type TaskRunView, type TaskRunViewStatus, type TaskStepViewStatus, type ToolCallView, type TurnSegment } from "../store/agStore";
+import { activeSession, agStore, type AgentTurnStatus, type AgMode, type AgSession, type ChatMessage, type DeliverablesManifestView, type ProjectReportView, type TaskPlanView, type TaskRunView, type TaskRunViewStatus, type TaskStepViewStatus, type ToolCallView, type TurnSegment } from "../store/agStore";
 import { edStore, type ContentFormat, type EditFormat, type OpenDocSnapshot } from "../store/edStore";
 import { deStore, type DiffCardState, type DiffEffectStatus, type DiffView } from "../store/deStore";
 import { listActiveTables, parseTableEditPayload, summarizeTableOperation, type TableEditPayload } from "./edTableOps";
@@ -25,19 +25,20 @@ import { modelStore } from "../store/modelStore";
 import { humanizeToolParams } from "../components/ag/toolLabels";
 import { parseDeliverablesResult } from "../components/ag/DeliverablesCard";
 
-/** 审计修复（2026-07-26 · D10）：HTML sanitize — 保留内联安全标签，剥离 script/iframe/on* 等。
- *  用于 replace_block 的 new_html 在进入后端前清洗。 */
-const SAFE_INLINE_TAGS = /<\/?(strong|em|u|s|sub|sup|code|a|span|br)\b[^>]*\/?>/i;
-const DANGEROUS_ATTR = /\s+on\w+\s*=\s*["'][^"']*["']/gi;
+/** 审计修复（2026-07-26 · D10 / Wave A 加固）：HTML sanitize — 保留内联安全标签，
+ *  完整剥离 script/style/iframe 内容、所有 on*（含无引号）事件属性及危险协议 href/src。 */
+const SAFE_INLINE_TAGS = /^<\/?(strong|em|u|s|sub|sup|code|a|span|br)\b[^>]*\/?>$/i;
+const DANGEROUS_BLOCK_TAGS = /<(script|style|iframe|object|embed)\b[^>]*>[\s\S]*?<\/\1>/gi;
+const DANGEROUS_EVENT_ATTR = /\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+const DANGEROUS_PROTO_ATTR = /\s+(?:href|src)\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|'\s*(?:javascript|vbscript|data):[^']*'|(?:javascript|vbscript|data):[^\s>]*)/gi;
 function sanitizeInlineHtml(html: string): string {
-  // 1. 剥离所有标签
-  let result = html.replace(/<[^>]*>/g, (match) => {
-    // 保留安全内联标签
-    const cleaned = match.replace(DANGEROUS_ATTR, "");
-    return SAFE_INLINE_TAGS.test(match) ? cleaned : "";
+  const withoutDangerousBlocks = html.replace(DANGEROUS_BLOCK_TAGS, "");
+  return withoutDangerousBlocks.replace(/<[^>]*>/g, (match) => {
+    if (!SAFE_INLINE_TAGS.test(match)) return "";
+    return match
+      .replace(DANGEROUS_EVENT_ATTR, "")
+      .replace(DANGEROUS_PROTO_ATTR, "");
   });
-  // 2. 还原 HTML 实体（允许模型输出已转义的内容）
-  return result;
 }
 import { getActiveBlockSnapshotByIndex, getActiveDocumentContent, getActiveEditor, getActiveEditorBinding } from "./edLocate";
 import { loadDocs } from "./wsService";
@@ -916,7 +917,7 @@ interface AgentTurnPayloadV1 {
   lastEventSeq?: number;
   userMessage: PersistedChatMessage;
   assistantMessage?: PersistedChatMessage;
-  toolSummaries: { id: string; name: string; inputSummary?: string; resultSummary?: string; state: string; anchorMessageId?: string }[];
+  toolSummaries: { id: string; name: string; inputSummary?: string; resultSummary?: string; state: string; anchorMessageId?: string; deliverables?: DeliverablesManifestView }[];
   diffRefs: { diffId: string; relPath: string; anchorMessageId?: string }[];
   failure?: ChatMessage["turnFailure"];
   incompleteReason?: "stream_interrupted" | "app_closed";
@@ -927,7 +928,7 @@ interface AgentTurnPayloadV2 {
   lastEventSeq: number;
   userMessage: PersistedChatMessage;
   assistantMessage?: PersistedChatMessage;
-  toolSummaries: { id: string; name: string; inputSummary?: string; resultSummary?: string; state: string; anchorMessageId?: string }[];
+  toolSummaries: { id: string; name: string; inputSummary?: string; resultSummary?: string; state: string; anchorMessageId?: string; deliverables?: DeliverablesManifestView }[];
   diffRefs: { diffId: string; relPath: string; anchorMessageId?: string }[];
   failure?: ChatMessage["turnFailure"];
   incompleteReason?: "stream_interrupted" | "app_closed";
@@ -1111,6 +1112,7 @@ function projectTurns(turns: AgentTurnDto[]): { messages: ChatMessage[]; toolCal
         readonly: true,
         turnId: turn.turn_id,
         anchorMessageId,
+        deliverables: t.deliverables,
       };
       toolIdMap.set(t.id, tool.id);
       if (!anchorMessageId || !appendToolToMessage(messages, anchorMessageId, tool)) {
@@ -2213,12 +2215,18 @@ export async function ensureAgentSessionTurns(sessionId: string): Promise<void> 
           });
         } else if (event.type === "tool_result") {
           const idx = indexById.get(event.toolCallId);
-          const resultText = (event.result ?? "").toString().slice(0, 80);
+          const rawResult = (event.result ?? "").toString();
+          const resultText = rawResult.slice(0, 80);
           if (idx !== undefined) {
+            const toolName = replayedTools[idx].name;
+            const deliverables = toolName === "present_deliverables"
+              ? (parseDeliverablesResult(rawResult) ?? undefined)
+              : undefined;
             replayedTools[idx] = {
               ...replayedTools[idx],
               state: event.success ? "done" : "failed",
               resultSummary: resultText || replayedTools[idx].inputSummary,
+              deliverables,
             };
           }
         }
@@ -2438,6 +2446,7 @@ function enqueueTurnSave(
           resultSummary: t.state === "done" || t.state === "failed" ? t.detail : undefined,
           state: t.state,
           anchorMessageId: t.anchorMessageId ?? assistant?.id,
+          ...(t.deliverables ? { deliverables: t.deliverables } : {}),
         })),
         diffRefs,
         failure,
@@ -2802,9 +2811,13 @@ async function startTurnWithOptions(
   ) {
     throw new Error("任务续片段必须且只能关联已确认裁决、已确认预览回执或可续跑 TaskRun 之一");
   }
-  // AG-1.0-DECISION-CARD-01：存在待裁决任务级请求时，所有普通发送均被门控；
-  // 必须先完成裁决（DecisionBar），避免"确认"等文本被当作新编辑请求触发 AG_EDIT_TOOL_REQUIRED。
-  if (!opts?.autoContinue && agStore.getSnapshot().pendingDecision) {
+  // AG-1.0-DECISION-CARD-01：仅门控存在待裁决请求的对应会话，不静默锁死其他会话。
+  const snap = agStore.getSnapshot();
+  const decision = opts?.autoContinue && opts.continuation?.decisionRequestId
+    ? decisionTurns.get(opts.continuation.decisionRequestId)
+    : undefined;
+  const targetSessionId = decision?.sessionId ?? opts?.targetSessionId ?? snap.activeSessionId;
+  if (!opts?.autoContinue && snap.pendingDecision?.sessionId === targetSessionId) {
     return;
   }
 
@@ -2816,14 +2829,10 @@ async function startTurnWithOptions(
   }
 
   // 回合归属会话：发起时的活动会话（此后用户切标签不影响本回合投影目标）。
-  const snap = agStore.getSnapshot();
-  const decision = opts?.autoContinue && opts.continuation?.decisionRequestId
-    ? decisionTurns.get(opts.continuation.decisionRequestId)
-    : undefined;
   if (opts?.continuation?.previewDiffId) {
     throw new Error("AG_PREVIEW_CONTEXT_CHANGED：预览所属会话已失效，未继续执行。");
   }
-  const sessionId = decision?.sessionId ?? opts?.targetSessionId ?? snap.activeSessionId;
+  const sessionId = targetSessionId;
   const session = snap.sessions.find((s) => s.id === sessionId);
   const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   if (!workspaceId) throw new Error("AG_CONTEXT_FACTS_WORKSPACE_REQUIRED");
@@ -2948,8 +2957,26 @@ async function startTurnWithOptions(
       settled = true;
       resolve();
     };
+    const useRafChunkCoalescing =
+      typeof window !== "undefined"
+      && typeof requestAnimationFrame === "function"
+      && !((import.meta as { env?: { MODE?: string } }).env?.MODE ?? "").includes("test");
+    let pendingChunkText = "";
+    let chunkRafId: number | null = null;
+    const flushPendingChunks = () => {
+      if (chunkRafId !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(chunkRafId);
+        chunkRafId = null;
+      }
+      if (!pendingChunkText) return;
+      const batch = pendingChunkText;
+      pendingChunkText = "";
+      agStore.appendToMessage(sessionId, assistantId, batch);
+    };
     const interruptStart = (cause: unknown) => {
       if (terminalSeen || pausedForClarification || pausedForDecision) return;
+      // 中断前必须同步刷出 RAF 缓冲尾部并取消悬空回调，防止丢失末帧文本或污染已完成消息。
+      flushPendingChunks();
       // 安全透传真实原因（可诊断性修复）：后端命令错误不再被伪装成笼统“流被中断”。
       const causeObj = cause && typeof cause === "object"
         ? (cause as Record<string, unknown>)
@@ -3004,24 +3031,6 @@ async function startTurnWithOptions(
 
     let eventWork = Promise.resolve();
     let diffProposedInFlight = 0;
-    // P2 性能优化：桌面端流式 chunk 走 2 帧 RAF 合批（~33ms），生命周期事件立即 flush 保时序；
-    // 单测环境（MODE=test）保持同步写入以兼容现有同步断言。
-    const useRafChunkCoalescing =
-      typeof window !== "undefined"
-      && typeof requestAnimationFrame === "function"
-      && !((import.meta as { env?: { MODE?: string } }).env?.MODE ?? "").includes("test");
-    let pendingChunkText = "";
-    let chunkRafId: number | null = null;
-    const flushPendingChunks = () => {
-      if (chunkRafId !== null && typeof cancelAnimationFrame === "function") {
-        cancelAnimationFrame(chunkRafId);
-        chunkRafId = null;
-      }
-      if (!pendingChunkText) return;
-      const batch = pendingChunkText;
-      pendingChunkText = "";
-      agStore.appendToMessage(sessionId, assistantId, batch);
-    };
     const enqueueChunk = (text: string) => {
       if (!useRafChunkCoalescing) {
         agStore.appendToMessage(sessionId, assistantId, text);
@@ -3335,7 +3344,10 @@ async function startTurnWithOptions(
             previewContinuationRequired: projection?.preview_checkpoint_required === true,
             title,
             before: projection?.before_text ?? "",
-            after: sanitizeInlineHtml(projection?.after_text ?? ""),
+            // 仅对 HTML 富文本 replace_block 执行内联安全清洗；Markdown/纯文本原样保留 <T> 与尖括号链接。
+            after: (projection?.patch_kind === "replace_block" && /\.(?:docx|html?)$/i.test(ev.relPath))
+              ? sanitizeInlineHtml(projection?.after_text ?? "")
+              : (projection?.after_text ?? ""),
             state,
             errorCode,
             // propose_edit 只创建 pending proposal；已有 LogicalState 的预览成功后才会记录已投影。

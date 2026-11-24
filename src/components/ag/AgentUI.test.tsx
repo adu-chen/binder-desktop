@@ -2054,5 +2054,8 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
       assistStore.setInlineFailure(activeReq, "gateway_error");
     });
     expect(screen.getByRole("alert").textContent).toContain("服务暂不可达");
+    // 中途失败必须清空残缺流式预览，防止用户误点「替换选中」应用半截文本
+    expect(screen.queryByText("第一段流式增量结果")).toBeNull();
+    expect(screen.queryByRole("button", { name: /替换选中/ })).toBeNull();
   });
 });

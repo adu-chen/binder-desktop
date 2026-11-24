@@ -9,7 +9,8 @@ use std::sync::{atomic::AtomicBool, Arc};
 
 fn is_private_or_reserved_ipv4(ip: Ipv4Addr) -> bool {
     let [a, b, _, _] = ip.octets();
-    ip.is_unspecified()
+    a == 0 // 0.0.0.0/8 "this network" (RFC 1122)
+        || ip.is_unspecified()
         || ip.is_loopback()
         || ip.is_private()
         || ip.is_link_local()
@@ -21,15 +22,50 @@ fn is_private_or_reserved_ipv4(ip: Ipv4Addr) -> bool {
 }
 
 fn is_private_or_reserved_ipv6(ip: Ipv6Addr) -> bool {
-    if let Some(v4) = ip.to_ipv4_mapped() {
-        return is_private_or_reserved_ipv4(v4);
-    }
-    let seg0 = ip.segments()[0];
-    ip.is_unspecified()
+    let segs = ip.segments();
+    let seg0 = segs[0];
+    if ip.is_unspecified()
         || ip.is_loopback()
         || ip.is_multicast()
         || (seg0 & 0xfe00) == 0xfc00 // ULA fc00::/7
         || (seg0 & 0xffc0) == 0xfe80 // link-local fe80::/10
+    {
+        return true;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_private_or_reserved_ipv4(v4);
+    }
+    #[allow(deprecated)]
+    if let Some(v4) = ip.to_ipv4() {
+        return is_private_or_reserved_ipv4(v4);
+    }
+    // NAT64 well-known prefix 64:ff9b::/96 & local-use 64:ff9b:1::/48
+    if segs[0] == 0x0064 && segs[1] == 0xff9b {
+        if segs[2] == 1 {
+            return true;
+        }
+        if segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0 {
+            let v4 = Ipv4Addr::new(
+                (segs[6] >> 8) as u8,
+                (segs[6] & 0xff) as u8,
+                (segs[7] >> 8) as u8,
+                (segs[7] & 0xff) as u8,
+            );
+            return is_private_or_reserved_ipv4(v4);
+        }
+    }
+    false
+}
+
+fn is_numeric_host_literal(host: &str) -> bool {
+    !host.is_empty()
+        && host.split('.').all(|seg| {
+            !seg.is_empty()
+                && (seg.bytes().all(|b| b.is_ascii_digit())
+                    || seg
+                        .strip_prefix("0x")
+                        .is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())))
+        })
 }
 
 fn is_private_or_reserved_ip(ip: IpAddr) -> bool {
@@ -81,6 +117,12 @@ pub fn validate_public_web_url(raw: &str) -> Result<String, (String, String)> {
             "URL 缺少有效主机名".to_string(),
         ));
     }
+    if authority.contains('\\') {
+        return Err((
+            "AG_WEB_URL_BLOCKED".to_string(),
+            "URL 主机段禁止包含反斜杠".to_string(),
+        ));
+    }
     if authority.contains('@') {
         return Err((
             "AG_WEB_URL_BLOCKED".to_string(),
@@ -98,7 +140,7 @@ pub fn validate_public_web_url(raw: &str) -> Result<String, (String, String)> {
     } else {
         authority.split(':').next().unwrap_or("")
     };
-    let host = host_raw.trim().to_ascii_lowercase();
+    let host = host_raw.trim().trim_end_matches('.').to_ascii_lowercase();
     if host.is_empty()
         || host == "localhost"
         || host.ends_with(".localhost")
@@ -118,6 +160,11 @@ pub fn validate_public_web_url(raw: &str) -> Result<String, (String, String)> {
                 "禁止访问私有/回环/链路本地/保留网段 IP".to_string(),
             ));
         }
+    } else if is_numeric_host_literal(&host) {
+        return Err((
+            "AG_WEB_URL_BLOCKED".to_string(),
+            "禁止使用非标准数值 IP（八进制/十六进制/简写 IPv4）".to_string(),
+        ));
     } else if !host.contains('.') {
         return Err((
             "AG_WEB_URL_BLOCKED".to_string(),
@@ -268,6 +315,14 @@ mod tests {
             "https://user:pass@example.com/secret",
             "https://service.local/api",
             "https://intranet/doc",
+            "http://localhost./admin",
+            "https://svc.internal./secret",
+            "http://127.0.0.1\\evil.com/path",
+            "http://127.1/admin",
+            "http://0177.0.0.1/admin",
+            "http://0x7f.0.0.1/admin",
+            "http://[::127.0.0.1]/compat",
+            "http://[64:ff9b::127.0.0.1]/nat64",
         ] {
             let err = validate_public_web_url(blocked).expect_err(&format!("应阻断 {blocked}"));
             assert_eq!(err.0, "AG_WEB_URL_BLOCKED");

@@ -190,6 +190,7 @@ pub fn measure_prompt_budget(
     let projected_len = projected_with_layers.len();
     let chars = |value: &serde_json::Value| value.to_string().chars().count();
     let mut message_layers = std::collections::BTreeMap::<String, usize>::new();
+    let mut image_count = 0usize;
     for (sent, source_layer) in projected_with_layers {
         let layer = source_layer.as_deref();
         let known_layer = layer_order()
@@ -204,14 +205,32 @@ pub fn measure_prompt_budget(
                 Some("system") => "continuation_receipt",
                 _ => "unclassified",
             });
-        *message_layers.entry(category.to_string()).or_default() += chars(&sent);
+        // 多模态消息：剥离 image_url 的 base64 载荷，避免数百 KB 图片被误按 chars/4 计为十万级文本 token；
+        // 每张图片统一按 token_meter::IMAGE_TOKEN_ESTIMATE 计入 estimated_tokens。
+        let msg_chars = if let Some(parts) = sent.get("content").and_then(|v| v.as_array()) {
+            let mut stripped = sent.clone();
+            let mut text_parts = Vec::with_capacity(parts.len());
+            for part in parts {
+                if part.get("type").and_then(|v| v.as_str()) == Some("image_url") {
+                    image_count += 1;
+                } else {
+                    text_parts.push(part.clone());
+                }
+            }
+            stripped["content"] = serde_json::Value::Array(text_parts);
+            chars(&stripped)
+        } else {
+            chars(&sent)
+        };
+        *message_layers.entry(category.to_string()).or_default() += msg_chars;
     }
     let message_framing_chars = 2 + projected_len.saturating_sub(1);
     let tool_schema_chars = chars(tools);
     let serialized_chars =
         message_layers.values().sum::<usize>() + message_framing_chars + tool_schema_chars;
+    let image_tokens = image_count.saturating_mul(super::token_meter::IMAGE_TOKEN_ESTIMATE);
     PromptBudgetMeasurement {
-        estimated_tokens: serialized_chars.div_ceil(4),
+        estimated_tokens: serialized_chars.div_ceil(4).saturating_add(image_tokens),
         serialized_chars,
         message_framing_chars,
         tool_schema_chars,
@@ -863,6 +882,28 @@ mod tests {
         assert_eq!(
             truncated.truncation_reason.as_deref(),
             Some("source_exceeded_per_reference_cap")
+        );
+    }
+
+    // covers: BR-AG-DATA-005
+    #[test]
+    fn measure_prompt_budget_strips_image_base64_and_charges_fixed_image_tokens() {
+        let huge_base64 = "A".repeat(400_000);
+        let messages = vec![serde_json::json!({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "分析这张图"},
+                {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{huge_base64}")}}
+            ]
+        })];
+        let tools = serde_json::json!([]);
+        let budget = measure_prompt_budget(&messages, &tools);
+        // 400KB base64 不得被按 chars/4 计为 100,000+ tokens；应稳定落在 1,024 + 少量文本 token 附近。
+        assert!(
+            budget.estimated_tokens >= crate::ag::token_meter::IMAGE_TOKEN_ESTIMATE
+                && budget.estimated_tokens < 2_000,
+            "unexpected multimodal token estimate: {}",
+            budget.estimated_tokens
         );
     }
 }

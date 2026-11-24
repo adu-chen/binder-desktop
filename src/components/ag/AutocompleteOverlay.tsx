@@ -50,34 +50,41 @@ export function AutocompleteOverlay({ onPick, onDismiss, isKeyboardScope }: Prop
       }
       if (e.key === "ArrowDown" && suggestions.length > 0) {
         e.preventDefault();
+        e.stopPropagation();
         setActiveIndex((prev) => (prev + 1) % suggestions.length);
       } else if (e.key === "ArrowUp" && suggestions.length > 0) {
         e.preventDefault();
+        e.stopPropagation();
         setActiveIndex((prev) => (prev - 1 + suggestions.length) % suggestions.length);
       } else if (e.key === "Tab" || e.key === "Enter") {
         const picked = suggestions[activeIndex] ?? suggestions[0];
         if (picked) {
           e.preventDefault();
+          e.stopPropagation();
           onPick(picked);
         } else if (e.key === "Tab") {
           e.preventDefault();
+          e.stopPropagation();
         }
       } else if (/^[1-3]$/.test(e.key)) {
         const idx = Number(e.key) - 1;
         if (suggestions[idx]) {
           e.preventDefault();
+          e.stopPropagation();
           onPick(suggestions[idx]);
         }
       } else if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         onDismiss();
       }
     };
     window.addEventListener("compositionend", onCompositionEnd, true);
-    window.addEventListener("keydown", handler);
+    // 捕获阶段拦截，避免 ProseMirror 先一步消费方向键/回车/数字键而误改文档并关闭浮层。
+    window.addEventListener("keydown", handler, true);
     return () => {
       window.removeEventListener("compositionend", onCompositionEnd, true);
-      window.removeEventListener("keydown", handler);
+      window.removeEventListener("keydown", handler, true);
     };
   }, [kind, suggestions, activeIndex, onPick, onDismiss, isKeyboardScope]);
 

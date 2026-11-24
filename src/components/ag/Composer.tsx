@@ -16,7 +16,7 @@ import {
 } from "../../store/agStore";
 import { workspaceShell } from "../../store/workspaceShell";
 import { modelKey, modelStore, useModelStore } from "../../store/modelStore";
-import { cancelActiveTurn, listPresetModels, startTurn, steerActiveTurn } from "../../services/agService";
+import { cancelActiveTurn, listPresetModels, startTurn } from "../../services/agService";
 import { useWsStore } from "../../store/wsStore";
 import {
   DOC_REF_MIME,
@@ -381,7 +381,9 @@ export function Composer() {
     }, 300);
   };
 
-  const defaultPlaceholder = "描述你想要的修改…（@ 引用文档 · Enter 发送 · Shift+Enter 换行）";
+  const defaultPlaceholder = sending
+    ? "描述你想要的修改…（@ 引用文档 · Shift+Enter 换行）"
+    : "描述你想要的修改…（@ 引用文档 · Enter 发送 · Shift+Enter 换行）";
   const decisionPlaceholder = "存在待决策项，请先在上方确认或取消后继续对话…";
   const placeholderText = blockedByDecision ? decisionPlaceholder : defaultPlaceholder;
 
@@ -483,29 +485,8 @@ export function Composer() {
     }
   };
 
-  const send = () => {
+  const clearComposerDraft = () => {
     if (!editor) return;
-    // AG-1.0-DECISION-CARD-01：存在待裁决的任务级请求时，输入门控——不发起新回合，
-    // 必须先完成裁决（DecisionBar 按钮），避免"确认"等文本被当作新编辑请求（AG_EDIT_TOOL_REQUIRED 死循环）。
-    if (agStore.getSnapshot().pendingDecision) {
-      setGateNotice(true);
-      return;
-    }
-    const snapshot = serializeEditor(editor);
-    if (!snapshot.prompt.trim() && snapshot.references.length === 0) return;
-    const interrupting = agStore.getSnapshot().sending;
-    if (!currentModel && !resumingClarification) {
-      setModelError(`AG_MODEL_UNAVAILABLE：所选模型 ${agentModelKey} 不可用，请先重新选择。`);
-      return;
-    }
-    setModelError("");
-    void Promise.resolve(startTurn(snapshot.prompt, {
-      references: snapshot.references,
-      displayParts: snapshot.parts,
-      ...(interrupting ? { interruptActive: true } : {}),
-    })).catch((error: unknown) => {
-      setModelError(error instanceof Error ? error.message : "模型选择不可用，未发送请求。");
-    });
     editor.commands.clearContent(true);
     const emptyDraft = emptyComposerDraft();
     setDraft(emptyDraft);
@@ -514,40 +495,40 @@ export function Composer() {
     setAtQuery(null);
   };
 
-  const enqueue = () => {
-    if (!editor || !sending || blockedByDecision || queuedCount >= MAX_QUEUED_PROMPTS) return;
+  const send = () => {
+    if (!editor) return;
+    // AG-1.0-DECISION-CARD-01：仅门控存在待裁决请求的当前会话，不静默锁死其他会话。
+    if (agStore.getSnapshot().pendingDecision?.sessionId === draftSessionIdRef.current) {
+      setGateNotice(true);
+      return;
+    }
     const snapshot = serializeEditor(editor);
     if (!snapshot.prompt.trim() && snapshot.references.length === 0) return;
-    const added = agStore.enqueuePrompt(draftSessionIdRef.current, {
-      prompt: snapshot.prompt.trim() || "请参考以上引用内容",
+
+    // 运行中 Enter 不再打断：进入待发队列；队列行的「补充」才是立即注入。
+    if (agStore.getSnapshot().sending) {
+      if (queuedCount >= MAX_QUEUED_PROMPTS) return;
+      const added = agStore.enqueuePrompt(draftSessionIdRef.current, {
+        prompt: snapshot.prompt.trim() || "请参考以上引用内容",
+        references: snapshot.references,
+        displayParts: snapshot.parts,
+      });
+      if (added) clearComposerDraft();
+      return;
+    }
+
+    if (!currentModel && !resumingClarification) {
+      setModelError(`AG_MODEL_UNAVAILABLE：所选模型 ${agentModelKey} 不可用，请先重新选择。`);
+      return;
+    }
+    setModelError("");
+    void Promise.resolve(startTurn(snapshot.prompt, {
       references: snapshot.references,
       displayParts: snapshot.parts,
+    })).catch((error: unknown) => {
+      setModelError(error instanceof Error ? error.message : "模型选择不可用，未发送请求。");
     });
-    if (added) {
-      editor.commands.clearContent(true);
-      const emptyDraft = emptyComposerDraft();
-      setDraft(emptyDraft);
-      agStore.setComposerDraft(draftSessionIdRef.current, emptyDraft);
-      clearPersistedComposerDraft(workspaceShell.getSnapshot().activeWorkspace?.workspaceId, draftSessionIdRef.current);
-      setAtQuery(null);
-    }
-  };
-
-  const steer = () => {
-    if (!editor || !sending || blockedByDecision) return;
-    const snapshot = serializeEditor(editor);
-    const text = snapshot.prompt.trim();
-    if (!text) return;
-    void steerActiveTurn(text).then((accepted) => {
-      if (accepted) {
-        editor.commands.clearContent(true);
-        const emptyDraft = emptyComposerDraft();
-        setDraft(emptyDraft);
-        agStore.setComposerDraft(draftSessionIdRef.current, emptyDraft);
-        clearPersistedComposerDraft(workspaceShell.getSnapshot().activeWorkspace?.workspaceId, draftSessionIdRef.current);
-        setAtQuery(null);
-      }
-    });
+    clearComposerDraft();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -791,25 +772,6 @@ export function Composer() {
             </div>
           </div>
 
-          {sending && (Boolean(draft.prompt.trim()) || draft.tokens.length > 0) && !blockedByDecision && queuedCount < MAX_QUEUED_PROMPTS && (
-            <button
-              type="button"
-              className="composer-send composer-queue-btn"
-              onClick={enqueue}
-              title="加入待发队列，当前回合完成后自动顺序执行"
-            >
-              加入队列
-            </button>
-          )}
-          {sending && Boolean(draft.prompt.trim()) && !blockedByDecision && (
-            <button
-              className="composer-send is-ready"
-              onClick={steer}
-              title="不打断当前回合，将补充纠偏注入下一步执行（保持缓存）"
-            >
-              补充纠偏
-            </button>
-          )}
           <button
             className={`composer-send composer-send-main ${sendCls}`}
             onClick={sending ? () => void cancelActiveTurn() : send}
@@ -826,8 +788,8 @@ export function Composer() {
             }
           >
             {sending ? (
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <circle cx="12" cy="12" r="6" />
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="1.5" />
               </svg>
             ) : (
               <svg

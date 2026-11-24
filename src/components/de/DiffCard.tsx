@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { EXPIRED_REASON_TEXT, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
-import { acceptDiff, rejectDiff, generateSampleDiff } from "../../services/deService";
+import { acceptDiff, rejectDiff } from "../../services/deService";
+import { startTurn } from "../../services/agService";
 import { revealBlock } from "../../services/edLocate";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
 
@@ -456,7 +457,19 @@ export function DiffCard({ diff }: { diff: DiffView }) {
             )}
             {state === "expired" && !readonly && (
               <>
-                <button onClick={() => void generateSampleDiff()}>重新生成</button>
+                <button
+                  onClick={() => {
+                    const target = diff.relPath ? `文档 ${diff.relPath}` : "当前文档";
+                    const loc = diff.locationLabel ? `（${diff.locationLabel}）` : "";
+                    void rejectDiff(diffId).then(() =>
+                      startTurn(`请基于最新文档状态，重新生成针对${target}${loc}「${title}」的修改建议。`, {
+                        targetSessionId: diff.sessionId,
+                      }),
+                    ).catch((error) => console.error("[de-diff] regenerate expired diff failed", error));
+                  }}
+                >
+                  重新生成
+                </button>
                 <button className="ghost" onClick={() => void rejectDiff(diffId)}>关闭</button>
               </>
             )}

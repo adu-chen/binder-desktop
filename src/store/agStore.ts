@@ -1010,6 +1010,15 @@ export const agStore = {
       queuedPrompts: (s.queuedPrompts ?? []).filter((q) => q.id !== itemId),
     }));
   },
+  prependQueuedPrompt(sessionId: string, item: QueuedPromptItem) {
+    mapSession(sessionId, (s) => {
+      const existing = s.queuedPrompts ?? [];
+      if (existing.some((q) => q.id === item.id) || existing.length >= MAX_QUEUED_PROMPTS) {
+        return s;
+      }
+      return { ...s, queuedPrompts: [item, ...existing] };
+    });
+  },
   shiftQueuedPrompt(sessionId: string): QueuedPromptItem | null {
     const session = state.sessions.find((s) => s.id === sessionId);
     const list = session?.queuedPrompts;

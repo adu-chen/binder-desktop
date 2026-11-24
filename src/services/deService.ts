@@ -667,10 +667,11 @@ export async function rejectDiff(diffId: string): Promise<void> {
  * 全部接受（倒序）：从文档靠后的 diff 先 de.accept_diff，避免先序落盘造成后序位置偏移（参考稿 §6.5）。
  * 过期/冲突/error 不计入可应用集，计入失效统计。
  */
-export async function acceptAllDiffs(): Promise<void> {
+export async function acceptAllDiffs(sessionId?: string): Promise<void> {
   const { diffs } = deStore.getSnapshot();
-  const appliable = diffs.filter((d) => d.state === "pending" && !d.readonly);
-  const expired = diffs.filter((d) => ["expired", "conflict", "error"].includes(d.state));
+  const inScope = (d: DiffView) => !sessionId || !d.sessionId || d.sessionId === sessionId;
+  const appliable = diffs.filter((d) => d.state === "pending" && !d.readonly && inScope(d));
+  const expired = diffs.filter((d) => ["expired", "conflict", "error"].includes(d.state) && inScope(d));
   if (appliable.length === 0) return;
   deStore.setBatch("applying", expired.length);
   for (const d of [...appliable].reverse()) {
@@ -679,9 +680,10 @@ export async function acceptAllDiffs(): Promise<void> {
   deStore.setBatch("done", expired.length);
 }
 
-export async function rejectAllDiffs(): Promise<void> {
+export async function rejectAllDiffs(sessionId?: string): Promise<void> {
   const { diffs } = deStore.getSnapshot();
-  for (const d of diffs.filter((x) => x.state === "pending" && !x.readonly)) {
+  const inScope = (d: DiffView) => !sessionId || !d.sessionId || d.sessionId === sessionId;
+  for (const d of diffs.filter((x) => x.state === "pending" && !x.readonly && inScope(x))) {
     await rejectDiff(d.diffId);
   }
   deStore.setBatch("idle");

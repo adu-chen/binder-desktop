@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { DeliverableItemView, DeliverablesManifestView } from "../../store/agStore";
+import { tabsStore } from "../../store/tabsStore";
 import { openDocument } from "../../services/edService";
 
 const KIND_LABELS: Record<string, string> = {
@@ -87,7 +88,10 @@ export const DeliverablesCard = memo(function DeliverablesCard({
       onOpenFile(relPath);
       return;
     }
-    void openDocument(relPath);
+    tabsStore.openDoc(relPath);
+    void openDocument(relPath).catch((error) => {
+      console.error("[ag-deliverables] openDocument failed", relPath, error);
+    });
   };
 
   return (

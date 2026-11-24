@@ -683,7 +683,7 @@ mod tests {
         assert!(names.contains(&"workspace_glob"));
         assert!(!names.contains(&ag::model_output::TOOL_BATCH_NAME));
         let messages = serde_json::to_string(&prepared.messages).unwrap();
-        assert!(messages.contains("每次业务工具调用的 arguments 顶层都必须包含完整 _binderTurn"));
+        assert!(messages.contains("只传入工具 schema 定义的业务参数，无需构造传输函数、calls 包裹层或 `_binderTurn`"));
         // 模型可见输入不再包含执行额度提示或第二套 budgets。
         assert!(!messages.contains("TRUSTED EXECUTION BUDGET"));
         assert!(!messages.contains("remainingReadToolCalls"));

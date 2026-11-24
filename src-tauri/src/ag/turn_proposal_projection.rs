@@ -184,9 +184,7 @@ fn inspect_proposal_diagnostics(
     let mut heading_skip: Option<(u8, u8)> = None;
     let mut bare_html = false;
     let mut max_long_para = 0usize;
-    let mut last_node_is_heading = false;
-    let mut total_checked_nodes = 0usize;
-    let mut consecutive_empty_blocks = 0usize;
+    let mut has_orphan_trailing_heading = false;
     let mut has_excessive_empty_blocks = false;
     let mut has_empty_heading = false;
     let mut unclosed_markdown_fence = false;
@@ -201,6 +199,11 @@ fn inspect_proposal_diagnostics(
     };
 
     for projection in projections {
+        // 每张 projection 独立检查末尾悬空标题与连续空块，避免跨不连续局部编辑（如单独改写一个标题）误报。
+        let mut proj_nodes = 0usize;
+        let mut proj_last_is_heading = false;
+        let mut consecutive_empty_blocks = 0usize;
+
         if let Some(ops) = projection
             .block_ops
             .as_ref()
@@ -212,8 +215,8 @@ fn inspect_proposal_diagnostics(
                     continue;
                 };
                 let node_type = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                total_checked_nodes += 1;
-                last_node_is_heading = node_type == "heading";
+                proj_nodes += 1;
+                proj_last_is_heading = node_type == "heading";
                 if node_type == "heading" {
                     if let Some(level) = node
                         .pointer("/attrs/level")
@@ -261,6 +264,11 @@ fn inspect_proposal_diagnostics(
             for line in projection.after_text.lines() {
                 let trimmed = line.trim_start();
                 if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                    if in_fence {
+                        // 正常闭合的代码围栏本身即为有效正文块，清除前置标题的悬空标记。
+                        proj_nodes += 1;
+                        proj_last_is_heading = false;
+                    }
                     in_fence = !in_fence;
                     continue;
                 }
@@ -268,14 +276,14 @@ fn inspect_proposal_diagnostics(
                     continue;
                 }
                 if let Some(level) = markdown_heading_level(trimmed) {
-                    total_checked_nodes += 1;
-                    last_node_is_heading = true;
+                    proj_nodes += 1;
+                    proj_last_is_heading = true;
                     record_heading(level);
                     continue;
                 }
                 if !trimmed.is_empty() {
-                    total_checked_nodes += 1;
-                    last_node_is_heading = false;
+                    proj_nodes += 1;
+                    proj_last_is_heading = false;
                 }
                 if contains_bare_html_pollution(line) {
                     bare_html = true;
@@ -288,6 +296,10 @@ fn inspect_proposal_diagnostics(
             if in_fence {
                 unclosed_markdown_fence = true;
             }
+        }
+
+        if proj_nodes >= 2 && proj_last_is_heading {
+            has_orphan_trailing_heading = true;
         }
     }
 
@@ -316,7 +328,7 @@ fn inspect_proposal_diagnostics(
             ),
         });
     }
-    if total_checked_nodes >= 2 && last_node_is_heading {
+    if has_orphan_trailing_heading {
         diagnostics.push(HostDiagnosticV1 {
             code: "orphan_trailing_heading",
             severity: "warning",
@@ -429,5 +441,98 @@ mod tests {
         let codes: Vec<&str> = diags.iter().map(|d| d.code).collect();
         assert!(codes.contains(&"orphan_trailing_heading"));
         assert!(codes.contains(&"unclosed_markdown_fence"));
+    }
+
+    #[test]
+    fn host_diagnostics_does_not_flag_closed_fence_or_disjoint_heading_edit_as_orphan() {
+        let closed_md = crate::types::DiffProjection {
+            diff_id: "d-closed".to_string(),
+            rel_path: "notes/guide.md".to_string(),
+            patch_kind: "replace_document".to_string(),
+            block_id: None,
+            block_index: None,
+            before_text: String::new(),
+            after_text: "# 指南\n正文说明\n## 示例\n```rust\nfn main() {}\n```".to_string(),
+            location_label: "全文".to_string(),
+            draft_mode: "active_editor".to_string(),
+            snapshot_source: "active_editor".to_string(),
+            base_session_version: None,
+            base_content_hash: None,
+            style_ops: None,
+            block_ops: None,
+            table_ops: None,
+            image_ops: None,
+            proposal_batch_id: "b-closed".to_string(),
+            group_index: 0,
+            group_count: 1,
+            preview_checkpoint_required: false,
+            cross_doc: None,
+        };
+        let diags = inspect_proposal_diagnostics("notes/guide.md", &[closed_md]);
+        let codes: Vec<&str> = diags.iter().map(|d| d.code).collect();
+        assert!(!codes.contains(&"orphan_trailing_heading"));
+        assert!(!codes.contains(&"unclosed_markdown_fence"));
+
+        let para_edit = crate::types::DiffProjection {
+            diff_id: "d-p".to_string(),
+            rel_path: "docs/report.docx".to_string(),
+            patch_kind: "block_ops".to_string(),
+            block_id: Some("b_p1".to_string()),
+            block_index: Some(0),
+            before_text: "旧段".to_string(),
+            after_text: "新段".to_string(),
+            location_label: "第 1 段".to_string(),
+            draft_mode: "active_editor".to_string(),
+            snapshot_source: "active_editor".to_string(),
+            base_session_version: None,
+            base_content_hash: None,
+            style_ops: None,
+            block_ops: Some(serde_json::json!({
+                "operations": [{
+                    "kind": "replace_node",
+                    "afterNode": { "type": "paragraph", "content": [{ "type": "text", "text": "新段" }] }
+                }]
+            })),
+            table_ops: None,
+            image_ops: None,
+            proposal_batch_id: "b-disjoint".to_string(),
+            group_index: 0,
+            group_count: 2,
+            preview_checkpoint_required: false,
+            cross_doc: None,
+        };
+        let heading_edit = crate::types::DiffProjection {
+            diff_id: "d-h".to_string(),
+            rel_path: "docs/report.docx".to_string(),
+            patch_kind: "block_ops".to_string(),
+            block_id: Some("b_h2".to_string()),
+            block_index: Some(5),
+            before_text: "旧标题".to_string(),
+            after_text: "新标题".to_string(),
+            location_label: "第 6 段".to_string(),
+            draft_mode: "active_editor".to_string(),
+            snapshot_source: "active_editor".to_string(),
+            base_session_version: None,
+            base_content_hash: None,
+            style_ops: None,
+            block_ops: Some(serde_json::json!({
+                "operations": [{
+                    "kind": "replace_node",
+                    "afterNode": { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "新标题" }] }
+                }]
+            })),
+            table_ops: None,
+            image_ops: None,
+            proposal_batch_id: "b-disjoint".to_string(),
+            group_index: 1,
+            group_count: 2,
+            preview_checkpoint_required: false,
+            cross_doc: None,
+        };
+        let disjoint_diags = inspect_proposal_diagnostics("docs/report.docx", &[para_edit, heading_edit]);
+        assert!(
+            !disjoint_diags.iter().any(|d| d.code == "orphan_trailing_heading"),
+            "disjoint single-heading edit should not be flagged as orphan_trailing_heading"
+        );
     }
 }

@@ -1001,6 +1001,7 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
                         "op": { "const": "delete_node" },
                         "adjudicationGroup": { "type": "string", "minLength": 1, "description": "仅当相邻块必须共同接受或拒绝时使用相同值" },
                         "blockId": { "type": "string", "minLength": 1, "description": "要删除的块ID（capabilities 含 delete_node 的内容块或非受保护文本容器 bulletList/orderedList/blockquote 可删；表格用 table_ops.delete_table，受保护容器/原子块不可删）" },
+                        "fingerprint": { "type": "string", "minLength": 1, "description": "可选：目标块指纹，块ID漂移时用于唯一指纹安全重定位" },
                         "expectedNodeType": {
                             "type": "string",
                             "enum": ["paragraph", "heading", "codeBlock", "bulletList", "orderedList", "blockquote"]

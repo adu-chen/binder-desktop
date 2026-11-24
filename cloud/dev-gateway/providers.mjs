@@ -132,8 +132,16 @@ function parseRetryAfterMs(headerVal) {
 function safeUsage(usage) {
   if (!usage || typeof usage !== 'object') return null;
   const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const rawPrompt = count(usage.prompt_tokens);
+  const rawInput = count(usage.input_tokens);
+  // Anthropic input_tokens 仅统计最后缓存断点后的未命中部分，总输入 token 须累加 cache_read 与 cache_creation。
+  const anthropicTotalInput = rawPrompt === null && rawInput !== null
+    ? rawInput
+      + (count(usage.cache_read_input_tokens) ?? 0)
+      + (count(usage.cache_creation_input_tokens) ?? 0)
+    : null;
   return {
-    promptTokens: count(usage.prompt_tokens ?? usage.input_tokens),
+    promptTokens: rawPrompt ?? anthropicTotalInput,
     completionTokens: count(usage.completion_tokens ?? usage.output_tokens),
     totalTokens: count(usage.total_tokens),
     reasoningTokens: count(usage.completion_tokens_details?.reasoning_tokens),
@@ -179,7 +187,14 @@ async function fetchUpstream(url, init, { signal, onStage }) {
 
 // OpenAI 兼容（OpenAI + DeepSeek）：Bearer + chat/completions 流式 + tool_calls 累积。
 async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId }, res, { signal, onStage }) {
-  const reqBody = { model, messages, stream: true, stream_options: { include_usage: true } };
+  const normalizedMessages = provider.id === 'deepseek' && model === 'deepseek-reasoner'
+    ? messages.map((m) => (
+      m?.role === 'assistant' && Array.isArray(m.tool_calls) && m.reasoning_content === undefined
+        ? { ...m, reasoning_content: '' }
+        : m
+    ))
+    : messages;
+  const reqBody = { model, messages: normalizedMessages, stream: true, stream_options: { include_usage: true } };
   // DeepSeek Flash defaults to thinking. This runtime does not replay private
   // reasoning_content on subsequent tool rounds, so explicitly use the
   // documented non-thinking mode. Do not rewrite legacy saved model names.
@@ -343,13 +358,37 @@ function attachCacheControlToMessage(msg) {
   return msg;
 }
 
+function toAnthropicBlocks(content) {
+  if (Array.isArray(content)) return content.slice();
+  if (typeof content === 'string' && content.length > 0) return [{ type: 'text', text: content }];
+  return [];
+}
+
+function pushAnthropicMessage(out, role, content) {
+  const prev = out[out.length - 1];
+  if (prev && prev.role === role) {
+    const merged = [...toAnthropicBlocks(prev.content), ...toAnthropicBlocks(content)];
+    prev.content = merged.length > 0 ? merged : '';
+    return;
+  }
+  out.push({ role, content });
+}
+
 function toAnthropicMessages(messages) {
   const systemParts = [];
   const out = [];
   for (const m of messages) {
     if (m.role === 'system') {
       const text = typeof m.content === 'string' ? m.content : '';
-      if (text) systemParts.push(text);
+      if (!text) continue;
+      // 仅将首段静态 system（出现在任何非 system 消息之前）提升至顶层 body.system；
+      // 位于 session_history 之后的动态 system 层（RuntimeControl/CurrentDocument/Reference 等）
+      // 留在原位转为 user 文本块，防止击穿 Anthropic KV-Cache 前缀并保持近因顺序。
+      if (out.length === 0) {
+        systemParts.push(text);
+      } else {
+        pushAnthropicMessage(out, 'user', text);
+      }
     } else if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
       const content = [];
       if (m.content) content.push({ type: 'text', text: m.content });
@@ -358,9 +397,9 @@ function toAnthropicMessages(messages) {
         try { input = JSON.parse(tc.function?.arguments || '{}'); } catch { input = {}; }
         content.push({ type: 'tool_use', id: tc.id, name: tc.function?.name, input });
       }
-      out.push({ role: 'assistant', content });
+      pushAnthropicMessage(out, 'assistant', content);
     } else if (m.role === 'tool') {
-      out.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: m.content ?? '' }] });
+      pushAnthropicMessage(out, 'user', [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: m.content ?? '' }]);
     } else if (Array.isArray(m.content)) {
       const blocks = [];
       for (const part of m.content) {
@@ -376,10 +415,15 @@ function toAnthropicMessages(messages) {
           }
         }
       }
-      out.push({ role: m.role, content: blocks.length ? blocks : '' });
+      pushAnthropicMessage(out, m.role, blocks.length ? blocks : '');
     } else {
-      out.push({ role: m.role, content: m.content ?? '' });
+      pushAnthropicMessage(out, m.role, m.content ?? '');
     }
+  }
+
+  // Anthropic Messages API 要求首条消息必须为 role === 'user'（历史奇数裁剪可能以 assistant 开头）。
+  if (out.length > 0 && out[0].role === 'assistant') {
+    out.unshift({ role: 'user', content: '[DATA-ONLY session_history continued]' });
   }
 
   // M2 KV-Cache 断点 1：首条静态 system 独立成块并标记 ephemeral，后续易变 system 合并到第二块，
@@ -489,11 +533,16 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
   }, onStage);
     streamComplete = completionSeen;
     if (finishReason === 'tool_use') {
-      Object.values(toolAcc).forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
+      const normalizedCalls = Object.values(toolAcc).map((call) => ({
+        ...call,
+        // Anthropic 无参 tool_use 不发 input_json_delta，空串须归一为合法 JSON 对象 "{}"。
+        arguments: call.arguments && call.arguments.trim() ? call.arguments : '{}',
+      }));
+      normalizedCalls.forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
       const normalizedUsage = safeUsage(rawUsage);
       sse(res, 'tool_calls', {
-        tool_calls: Object.values(toolAcc),
-        argument_proofs: Object.values(toolAcc).map(toolArgumentsObservation),
+        tool_calls: normalizedCalls,
+        argument_proofs: normalizedCalls.map(toolArgumentsObservation),
         ...(normalizedUsage ? { usage: normalizedUsage } : {}),
       });
     } else if (finishReason) {

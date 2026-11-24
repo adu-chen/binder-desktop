@@ -311,13 +311,15 @@ fn resolve_or_relocate_target<'a>(
         ));
     }
     let mut matches = snapshot.blocks.iter().filter(|block| {
+        let capability_ok = block
+            .capabilities
+            .iter()
+            .any(|cap| cap == required_capability)
+            || (required_capability == "delete_node" && is_deletable_text_container(block));
         block.block_id.is_some()
             && block.fingerprint.as_deref() == Some(fp)
             && block.node_type.as_deref() == Some(nt)
-            && block
-                .capabilities
-                .iter()
-                .any(|cap| cap == required_capability)
+            && capability_ok
     });
     match (matches.next(), matches.next()) {
         (Some(unique), None) => Ok((unique, true)),
@@ -459,7 +461,12 @@ pub fn validate_and_build(
         ));
     }
     let base: StructuredBlockBase = match params.get("base") {
-        Some(value) if !value.is_null() => {
+        Some(value) if value.is_null() => {
+            return Err(invalid(
+                "base 不能为 null，请提供有效的 sessionVersion 与 contentHash",
+            ));
+        }
+        Some(value) => {
             let parsed: StructuredBlockBase = serde_json::from_value(value.clone())
                 .map_err(|error| invalid(format!("base 无效: {error}")))?;
             if Some(parsed.session_version) != snapshot.session_version
@@ -471,7 +478,7 @@ pub fn validate_and_build(
             }
             parsed
         }
-        _ => StructuredBlockBase {
+        None => StructuredBlockBase {
             session_version: snapshot
                 .session_version
                 .ok_or_else(|| invalid("当前文档快照缺少 sessionVersion"))?,

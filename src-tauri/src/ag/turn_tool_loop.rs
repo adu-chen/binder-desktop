@@ -2793,9 +2793,12 @@ fn shrink_session_history_if_exceeded(
     if measurement.estimated_tokens <= input_limit_tokens {
         return false;
     }
-    let excess_chars = (measurement.estimated_tokens - input_limit_tokens + 512) * 4;
+    let mut remaining_excess = (measurement.estimated_tokens - input_limit_tokens + 512) * 4;
     let mut shrunk = false;
     for msg in messages.iter_mut() {
+        if remaining_excess == 0 {
+            break;
+        }
         let is_history = msg["layer"].as_str() == Some("session_history")
             || msg["content"]
                 .as_str()
@@ -2805,7 +2808,7 @@ fn shrink_session_history_if_exceeded(
         }
         if let Some(text) = msg["content"].as_str() {
             let total = text.chars().count();
-            let target = total.saturating_sub(excess_chars).max(512);
+            let target = total.saturating_sub(remaining_excess).max(512);
             if target + 128 < total {
                 let head_len = target / 2;
                 let tail_len = target.saturating_sub(head_len);
@@ -2814,6 +2817,8 @@ fn shrink_session_history_if_exceeded(
                 msg["content"] = serde_json::json!(format!(
                     "{head}\n\n[... 较早会话历史已自动收缩（非完整消息）以容纳本轮工具结果 ...]\n\n{tail}"
                 ));
+                let saved_chars = total.saturating_sub(target);
+                remaining_excess = remaining_excess.saturating_sub(saved_chars);
                 shrunk = true;
             }
         }
@@ -3304,8 +3309,11 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         let mut budget_measurement =
             ag::context::measure_prompt_budget(&next_messages, &self.st.tools);
         let soft_limit = input_limit * 70 / 100;
-        let anchored_above_soft = self.token_meter.last_prompt_tokens().is_some()
-            && self.token_meter.estimate_tokens(&next_messages, &self.st.tools) > soft_limit;
+        let mut anchored_est = self
+            .token_meter
+            .last_prompt_tokens()
+            .map(|_| self.token_meter.estimate_tokens(&next_messages, &self.st.tools));
+        let anchored_above_soft = anchored_est.is_some_and(|est| est > soft_limit);
         let mut pruned_tools = 0usize;
         if budget_measurement.estimated_tokens > soft_limit || anchored_above_soft {
             // 先检查是否被超长旧 session_history 挤爆（仅当超限时收缩，平时零改动保 KV-Cache），
@@ -3331,14 +3339,16 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             if history_shrunk || history_shrunk_hard || pruned_tools > 0 {
                 budget_measurement =
                     ag::context::measure_prompt_budget(&next_messages, &self.st.tools);
+                if self.token_meter.last_prompt_tokens().is_some() {
+                    anchored_est = Some(
+                        self.token_meter
+                            .estimate_tokens(&next_messages, &self.st.tools),
+                    );
+                }
             }
         }
         // Phase 1: 若真实锚定水位仍超 82%（且非纯历史超限已收缩场景），触发写作特化 6 段式 LLM 摘要压缩。
-        let anchored_est = if self.token_meter.last_prompt_tokens().is_some() {
-            self.token_meter.estimate_tokens(&next_messages, &self.st.tools)
-        } else {
-            budget_measurement.estimated_tokens
-        };
+        let anchored_est = anchored_est.unwrap_or(budget_measurement.estimated_tokens);
         if self.token_meter.last_prompt_tokens().is_some()
             && anchored_est > input_limit.saturating_mul(ag::compaction::COMPACTION_TRIGGER_PCT) / 100
             && self.compaction_count < 3
@@ -6174,6 +6184,31 @@ mod tests {
         assert_eq!(
             plan_tool_batch_segments(&[false, false]),
             vec![ToolBatchSegment::Exclusive(0), ToolBatchSegment::Exclusive(1)]
+        );
+    }
+
+    // covers: BR-AG-DATA-005
+    #[test]
+    fn shrink_session_history_decrements_remaining_excess_and_preserves_newest_turn() {
+        let tools = serde_json::json!([]);
+        let oldest = format!("OLD_HEAD{}OLD_TAIL", "甲".repeat(6_000));
+        let newest = format!("NEW_HEAD{}NEW_TAIL", "乙".repeat(6_000));
+        let mut messages = vec![
+            serde_json::json!({"role": "system", "layer": "system", "content": "SYS"}),
+            serde_json::json!({"role": "assistant", "layer": "session_history", "content": oldest}),
+            serde_json::json!({"role": "assistant", "layer": "session_history", "content": newest.clone()}),
+            serde_json::json!({"role": "user", "layer": "current_user", "content": "继续"}),
+        ];
+        // 当前约 ~4,500+ tokens；设置上限为 3,800 tokens，收缩第一条历史即可满足预算，不应误伤最新一条历史。
+        let before_est = ag::context::measure_prompt_budget(&messages, &tools).estimated_tokens;
+        let limit = before_est.saturating_sub(800);
+        let shrunk = shrink_session_history_if_exceeded(&mut messages, &tools, limit);
+        assert!(shrunk);
+        assert!(messages[1]["content"].as_str().unwrap().contains("非完整消息"));
+        assert_eq!(
+            messages[2]["content"].as_str().unwrap(),
+            newest.as_str(),
+            "newest session_history turn must remain intact once excess budget is reclaimed"
         );
     }
 }

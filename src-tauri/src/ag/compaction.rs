@@ -226,6 +226,13 @@ pub fn apply_compaction_summary(
     summary_text: &str,
 ) {
     let system_prompt = frozen_base.first().cloned();
+    // 保留本轮工具授权与输出协议（runtime_control），防止压缩后模型丢失能力边界与工具契约。
+    let runtime_controls: Vec<serde_json::Value> = frozen_base
+        .iter()
+        .skip(1)
+        .filter(|m| m["layer"].as_str() == Some("runtime_control"))
+        .cloned()
+        .collect();
     frozen_base.clear();
     if let Some(sys) = system_prompt {
         frozen_base.push(sys);
@@ -240,6 +247,7 @@ pub fn apply_compaction_summary(
             summary_text.trim()
         ),
     }));
+    frozen_base.extend(runtime_controls);
     *continuation = preserved_tail;
 }
 
@@ -423,5 +431,27 @@ mod tests {
         assert_eq!(offload_oldest_images(&mut msgs, 1), 1);
         assert_eq!(msgs[0]["content"][1]["type"], "text");
         assert_eq!(msgs[0]["content"][2]["type"], "image_url");
+    }
+
+    #[test]
+    fn apply_compaction_summary_preserves_runtime_control_layer() {
+        let mut base = vec![
+            serde_json::json!({"role": "system", "layer": "system", "content": "STATIC_SYS"}),
+            serde_json::json!({"role": "user", "layer": "session_history", "content": "old"}),
+            serde_json::json!({"role": "system", "layer": "runtime_control", "content": "[BINDER TURN OUTPUT PROTOCOL]\nCAPABILITY_GRANT"}),
+            serde_json::json!({"role": "user", "layer": "current_user", "content": "now"}),
+        ];
+        let mut cont = vec![serde_json::json!({"role": "assistant", "content": "step"})];
+        apply_compaction_summary(
+            &mut base,
+            &mut cont,
+            vec![serde_json::json!({"role": "assistant", "content": "tail"})],
+            "摘要正文",
+        );
+        assert_eq!(base.len(), 3);
+        assert_eq!(base[0]["layer"], "system");
+        assert_eq!(base[1]["layer"], "compaction_checkpoint");
+        assert_eq!(base[2]["layer"], "runtime_control");
+        assert!(base[2]["content"].as_str().unwrap().contains("CAPABILITY_GRANT"));
     }
 }
