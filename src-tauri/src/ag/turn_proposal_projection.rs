@@ -166,10 +166,17 @@ fn markdown_heading_level(line: &str) -> Option<u8> {
     }
 }
 
-fn inspect_proposal_health(
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+pub(super) struct HostDiagnosticV1 {
+    pub code: &'static str,
+    pub severity: &'static str,
+    pub message: String,
+}
+
+fn inspect_proposal_diagnostics(
     rel_path: &str,
     projections: &[crate::types::DiffProjection],
-) -> Vec<String> {
+) -> Vec<HostDiagnosticV1> {
     let is_plain_text_doc = rel_path.ends_with(".md")
         || rel_path.ends_with(".markdown")
         || rel_path.ends_with(".txt");
@@ -177,6 +184,12 @@ fn inspect_proposal_health(
     let mut heading_skip: Option<(u8, u8)> = None;
     let mut bare_html = false;
     let mut max_long_para = 0usize;
+    let mut last_node_is_heading = false;
+    let mut total_checked_nodes = 0usize;
+    let mut consecutive_empty_blocks = 0usize;
+    let mut has_excessive_empty_blocks = false;
+    let mut has_empty_heading = false;
+    let mut unclosed_markdown_fence = false;
 
     let mut record_heading = |level: u8| {
         if let Some(prev) = prev_heading {
@@ -199,6 +212,8 @@ fn inspect_proposal_health(
                     continue;
                 };
                 let node_type = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                total_checked_nodes += 1;
+                last_node_is_heading = node_type == "heading";
                 if node_type == "heading" {
                     if let Some(level) = node
                         .pointer("/attrs/level")
@@ -215,6 +230,18 @@ fn inspect_proposal_health(
                             plain_buf.push_str(t);
                         }
                     }
+                }
+                if plain_buf.trim().is_empty() {
+                    if node_type == "heading" {
+                        has_empty_heading = true;
+                    } else if node_type == "paragraph" {
+                        consecutive_empty_blocks += 1;
+                        if consecutive_empty_blocks >= 2 {
+                            has_excessive_empty_blocks = true;
+                        }
+                    }
+                } else {
+                    consecutive_empty_blocks = 0;
                 }
                 if contains_bare_html_pollution(&plain_buf) {
                     bare_html = true;
@@ -240,8 +267,14 @@ fn inspect_proposal_health(
                     continue;
                 }
                 if let Some(level) = markdown_heading_level(trimmed) {
+                    total_checked_nodes += 1;
+                    last_node_is_heading = true;
                     record_heading(level);
                     continue;
+                }
+                if !trimmed.is_empty() {
+                    total_checked_nodes += 1;
+                    last_node_is_heading = false;
                 }
                 if contains_bare_html_pollution(line) {
                     bare_html = true;
@@ -251,25 +284,59 @@ fn inspect_proposal_health(
                     max_long_para = max_long_para.max(len);
                 }
             }
+            if in_fence {
+                unclosed_markdown_fence = true;
+            }
         }
     }
 
-    let mut warnings = Vec::new();
+    let mut diagnostics = Vec::new();
     if let Some((from, to)) = heading_skip {
-        warnings.push(format!("标题层级跳级（H{from} → H{to}），建议逐级递进"));
+        diagnostics.push(HostDiagnosticV1 {
+            code: "heading_level_skip",
+            severity: "warning",
+            message: format!("标题层级跳级（H{from} → H{to}），建议逐级递进"),
+        });
     }
     if bare_html {
-        warnings.push(
-            "检测到残留裸 HTML 标签或实体（如 <p>/<div>/&nbsp;），建议改用纯文本或对应语义块"
+        diagnostics.push(HostDiagnosticV1 {
+            code: "bare_html_pollution",
+            severity: "warning",
+            message: "检测到残留裸 HTML 标签或实体（如 <p>/<div>/&nbsp;），建议改用纯文本或对应语义块"
                 .to_string(),
-        );
+        });
     }
     if max_long_para > 0 {
-        warnings.push(format!(
-            "存在超长段落（{max_long_para} 字符，超过 {HEALTH_LONG_PARAGRAPH_CHARS}），建议按主题拆分为多段"
-        ));
+        diagnostics.push(HostDiagnosticV1 {
+            code: "oversized_paragraph",
+            severity: "warning",
+            message: format!(
+                "存在超长段落（{max_long_para} 字符，超过 {HEALTH_LONG_PARAGRAPH_CHARS}），建议按主题拆分为多段"
+            ),
+        });
     }
-    warnings
+    if total_checked_nodes >= 2 && last_node_is_heading {
+        diagnostics.push(HostDiagnosticV1 {
+            code: "orphan_trailing_heading",
+            severity: "warning",
+            message: "批次末尾存在悬空标题（无后续正文），建议补充正文或调整分批边界".to_string(),
+        });
+    }
+    if has_empty_heading || has_excessive_empty_blocks {
+        diagnostics.push(HostDiagnosticV1 {
+            code: "empty_text_block",
+            severity: "warning",
+            message: "检测到空白标题或连续多个空段落，建议清理多余空块".to_string(),
+        });
+    }
+    if unclosed_markdown_fence {
+        diagnostics.push(HostDiagnosticV1 {
+            code: "unclosed_markdown_fence",
+            severity: "error",
+            message: "Markdown 代码围栏（```/~~~）未闭合，建议补全结束围栏".to_string(),
+        });
+    }
+    diagnostics
 }
 
 pub(super) fn proposal_result_projection(
@@ -302,7 +369,8 @@ pub(super) fn proposal_result_projection(
     } else {
         "若仍有剩余章节，可在同一回合继续提交下一批。"
     };
-    let health_warnings = inspect_proposal_health(rel_path, projections);
+    let host_diagnostics = inspect_proposal_diagnostics(rel_path, projections);
+    let health_warnings: Vec<String> = host_diagnostics.iter().map(|d| d.message.clone()).collect();
     let health_guidance = if health_warnings.is_empty() {
         String::new()
     } else {
@@ -322,6 +390,43 @@ pub(super) fn proposal_result_projection(
     });
     if !health_warnings.is_empty() {
         payload["health_warnings"] = serde_json::json!(health_warnings);
+        payload["host_diagnostics"] = serde_json::json!(host_diagnostics);
     }
     payload
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_diagnostics_detects_orphan_heading_unclosed_fence_and_empty_blocks() {
+        let md_proj = crate::types::DiffProjection {
+            diff_id: "d-1".to_string(),
+            rel_path: "notes/draft.md".to_string(),
+            patch_kind: "replace_document".to_string(),
+            block_id: None,
+            block_index: None,
+            before_text: String::new(),
+            after_text: "# 一级标题\n正文段落\n## 悬空二级标题\n```rust\nfn main() {}".to_string(),
+            location_label: "全文".to_string(),
+            draft_mode: "active_editor".to_string(),
+            snapshot_source: "active_editor".to_string(),
+            base_session_version: None,
+            base_content_hash: None,
+            style_ops: None,
+            block_ops: None,
+            table_ops: None,
+            image_ops: None,
+            proposal_batch_id: "b-1".to_string(),
+            group_index: 0,
+            group_count: 1,
+            preview_checkpoint_required: false,
+            cross_doc: None,
+        };
+        let diags = inspect_proposal_diagnostics("notes/draft.md", &[md_proj]);
+        let codes: Vec<&str> = diags.iter().map(|d| d.code).collect();
+        assert!(codes.contains(&"orphan_trailing_heading"));
+        assert!(codes.contains(&"unclosed_markdown_fence"));
+    }
 }

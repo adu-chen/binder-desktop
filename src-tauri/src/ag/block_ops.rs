@@ -284,6 +284,60 @@ fn target_for<'a>(
     })
 }
 
+/// 受控唯一指纹锚点重定位（W5-2 · Fail-Closed）：
+/// 1. 优先精确命中 `block_id`；
+/// 2. 仅当 `block_id` 缺失且提供了非空 `fingerprint` 与 `expected_node_type` 时，
+///    在快照内扫描同时匹配 `fingerprint + node_type + capability` 的块；
+/// 3. 仅存在**唯一 1 个**候选时自动重定位并返回该规范块；0 个或 ≥2 个歧义候选一律 `AG_ANCHOR_LOST` 失败关闭。
+fn resolve_or_relocate_target<'a>(
+    snapshot: &'a AgentEditableSnapshot,
+    block_index: &HashMap<&'a str, &'a AgentEditableBlock>,
+    requested_block_id: &str,
+    fingerprint: &str,
+    expected_node_type: &str,
+    required_capability: &str,
+) -> Result<(&'a AgentEditableBlock, bool), IpcError> {
+    if let Some(exact) = block_index.get(requested_block_id).copied() {
+        return Ok((exact, false));
+    }
+    let fp = fingerprint.trim();
+    let nt = expected_node_type.trim();
+    if fp.is_empty() || nt.is_empty() {
+        return Err(IpcError::new(
+            "AG_ANCHOR_LOST",
+            &format!("未找到 block_id={requested_block_id} 的结构化块"),
+            true,
+            false,
+        ));
+    }
+    let mut matches = snapshot.blocks.iter().filter(|block| {
+        block.block_id.is_some()
+            && block.fingerprint.as_deref() == Some(fp)
+            && block.node_type.as_deref() == Some(nt)
+            && block
+                .capabilities
+                .iter()
+                .any(|cap| cap == required_capability)
+    });
+    match (matches.next(), matches.next()) {
+        (Some(unique), None) => Ok((unique, true)),
+        (Some(_), Some(_)) => Err(IpcError::new(
+            "AG_ANCHOR_LOST",
+            &format!(
+                "未找到 block_id={requested_block_id}，且快照中存在多处相同 fingerprint，拒绝模糊猜测；请重新读取文档获取精确 blockId"
+            ),
+            true,
+            false,
+        )),
+        _ => Err(IpcError::new(
+            "AG_ANCHOR_LOST",
+            &format!("未找到 block_id={requested_block_id} 的结构化块"),
+            true,
+            false,
+        )),
+    }
+}
+
 fn validate_inserted_node(
     value: &Value,
     text_utf16: &mut usize,
@@ -451,13 +505,38 @@ pub fn validate_and_build(
                         "replace_node 必须提供 blockId/fingerprint/expectedNodeType",
                     ));
                 }
+                let mut operation = operation;
+                let (target, relocated) = resolve_or_relocate_target(
+                    snapshot,
+                    &block_index,
+                    &operation.block_id,
+                    &operation.fingerprint,
+                    &operation.expected_node_type,
+                    "replace_node",
+                )?;
+                if relocated {
+                    if let Some(canonical_id) = target.block_id.as_deref() {
+                        operation.block_id = canonical_id.to_string();
+                        if let Some(after_attrs) = operation
+                            .after_node
+                            .as_mut()
+                            .and_then(Value::as_object_mut)
+                            .and_then(|obj| obj.get_mut("attrs"))
+                            .and_then(Value::as_object_mut)
+                        {
+                            after_attrs.insert(
+                                "blockId".to_string(),
+                                Value::String(canonical_id.to_string()),
+                            );
+                        }
+                    }
+                }
                 if !seen.insert(operation.block_id.clone()) {
                     return Err(invalid(format!(
                         "同一批操作重复命中 blockId {}",
                         operation.block_id
                     )));
                 }
-                let target = target_for(&block_index, &operation.block_id)?;
                 if target.role != "content"
                     || !target
                         .capabilities
@@ -571,13 +650,26 @@ pub fn validate_and_build(
                 if operation.block_id.trim().is_empty() {
                     return Err(invalid("delete_node 必须提供 blockId"));
                 }
+                let mut operation = operation;
+                let (target, relocated) = resolve_or_relocate_target(
+                    snapshot,
+                    &block_index,
+                    &operation.block_id,
+                    &operation.fingerprint,
+                    &operation.expected_node_type,
+                    "delete_node",
+                )?;
+                if relocated {
+                    if let Some(canonical_id) = target.block_id.as_deref() {
+                        operation.block_id = canonical_id.to_string();
+                    }
+                }
                 if !seen.insert(operation.block_id.clone()) {
                     return Err(invalid(format!(
                         "同一批操作重复命中 blockId {}",
                         operation.block_id
                     )));
                 }
-                let target = target_for(&block_index, &operation.block_id)?;
                 let content_deletable = target.role == "content"
                     && target
                         .capabilities
@@ -1584,5 +1676,62 @@ mod tests {
         .unwrap();
         assert_eq!(ok.operations[0].fingerprint, "block-v1-abc");
         assert_eq!(ok.operations[0].expected_node_type, "paragraph");
+    }
+
+    // covers: BR-AG-DATA-012
+    #[test]
+    fn unique_fingerprint_relocates_drifted_block_id_and_ambiguous_fails_closed() {
+        let mut current = snapshot();
+        let mut drifted_attrs = current.blocks[0].node_json["attrs"].clone();
+        drifted_attrs["blockId"] = serde_json::json!("drifted-p-99");
+        // 1. 唯一指纹命中：模型传入漂移的 blockId，自动重定位到真实 p-1 并规范化 afterNode.attrs.blockId
+        let relocated = validate_and_build(
+            &serde_json::json!({
+                "base": {"sessionVersion": 7, "contentHash": "base-hash"},
+                "operations": [{
+                    "op": "replace_node",
+                    "blockId": "drifted-p-99",
+                    "fingerprint": "block-v1-abc",
+                    "expectedNodeType": "paragraph",
+                    "afterNode": {
+                        "type": "paragraph",
+                        "attrs": drifted_attrs,
+                        "content": [{"type": "text", "text": "重定位后的新内容"}]
+                    }
+                }]
+            }),
+            &current,
+        )
+        .unwrap();
+        assert_eq!(relocated.operations[0].block_id, "p-1");
+        assert_eq!(
+            relocated.operations[0].after_node["attrs"]["blockId"],
+            "p-1"
+        );
+
+        // 2. 多处相同指纹：必须 fail-closed 报 AG_ANCHOR_LOST，绝不模糊猜测
+        let mut dup = current.blocks[0].clone();
+        dup.block_id = Some("p-dup".to_string());
+        current.blocks.push(dup);
+        let err = validate_and_build(
+            &serde_json::json!({
+                "base": {"sessionVersion": 7, "contentHash": "base-hash"},
+                "operations": [{
+                    "op": "replace_node",
+                    "blockId": "drifted-p-99",
+                    "fingerprint": "block-v1-abc",
+                    "expectedNodeType": "paragraph",
+                    "afterNode": {
+                        "type": "paragraph",
+                        "attrs": {"blockId": "drifted-p-99"},
+                        "content": [{"type": "text", "text": "歧义不得落位"}]
+                    }
+                }]
+            }),
+            &current,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "AG_ANCHOR_LOST");
+        assert!(err.message.contains("多处相同 fingerprint"));
     }
 }

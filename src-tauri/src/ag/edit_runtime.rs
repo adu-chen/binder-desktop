@@ -106,6 +106,48 @@ pub(super) fn ag_propose_edit<R: tauri::Runtime>(
     )
 }
 
+/// 多格式代理编辑路由边界（W5-3）：在进入通用纯文本/BDocx 提案前显式识别受控二进制办公格式，
+/// 防止 `.pptx`/`.xlsx` 误走纯文本 `replace_block`/`replace_document` 破坏包结构，并为 PPTX/XLSX 编辑适配器预留统一分流点。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EditableFormatRoute {
+    BDocxHtml,
+    PptxPresentation,
+    XlsxWorkbook,
+    PlainText,
+}
+
+pub(super) fn resolve_editable_format_route(rel_path: &str) -> EditableFormatRoute {
+    let lower = rel_path.to_ascii_lowercase();
+    if is_docx_rel_path(rel_path) {
+        EditableFormatRoute::BDocxHtml
+    } else if lower.ends_with(".pptx") {
+        EditableFormatRoute::PptxPresentation
+    } else if lower.ends_with(".xlsx") || lower.ends_with(".xls") {
+        EditableFormatRoute::XlsxWorkbook
+    } else {
+        EditableFormatRoute::PlainText
+    }
+}
+
+pub(super) fn guard_editable_format_route(rel_path: &str) -> Result<EditableFormatRoute, IpcError> {
+    let route = resolve_editable_format_route(rel_path);
+    match route {
+        EditableFormatRoute::PptxPresentation => Err(IpcError::new(
+            "AG_PPTX_EDIT_ADAPTER_REQUIRED",
+            "PPTX 演示文稿需经受控 PPTX 会话事务适配器修改，不能走通用文本/BDocx propose_edit",
+            false,
+            false,
+        )),
+        EditableFormatRoute::XlsxWorkbook => Err(IpcError::new(
+            "AG_XLSX_READONLY_ORIGINAL",
+            "标准 XLSX 原件只读，禁止通过 propose_edit 直接改写；请使用 read_spreadsheet_overview / read_spreadsheet_range 读取或显式创建可编辑副本",
+            false,
+            false,
+        )),
+        EditableFormatRoute::BDocxHtml | EditableFormatRoute::PlainText => Ok(route),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
     state: &AppState,
@@ -151,6 +193,7 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
     // 与意图分类无关——此前 Edit/其他意图下 propose_edit 到不存在路径会经 ReplaceDocument + 接受
     // 落盘创建文件，已封闭；新建文档唯一入口是 plan_workspace_operation。
     guard_propose_edit_target(target_exists)?;
+    let _format_route = guard_editable_format_route(&rel_path)?;
     // V2 副本拆门禁 #7: 放宽工作区内既有文档编辑（不直写盘，仍经 DE DiffCard 审阅），
     // 且当 active editor 快照缺失时退回 DiskState 快照继续生成待审 Diff，不再死磕 AG_EDITOR_SNAPSHOT_REQUIRED。
     let _ = explicit_edit_target_set;
