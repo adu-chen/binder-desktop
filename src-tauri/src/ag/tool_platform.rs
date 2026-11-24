@@ -71,6 +71,8 @@ pub struct ToolHookContext {
     pub permission: ToolPermission,
     pub capability_id: &'static str,
     pub timeout_ms: u64,
+    /// 可选只读工作区快照上下文（供通过 `ToolPlatformRegistry` 执行的只读工具读取）。
+    pub read_ctx: Option<crate::ag::blocks::AgentReadContext>,
 }
 
 /// 前置钩子裁决。
@@ -220,6 +222,24 @@ impl ToolPipeline {
         self.post_hooks.push(hook);
     }
 
+    pub fn check_guards_only(
+        &self,
+        ctx: &ToolHookContext,
+        args: &serde_json::Value,
+    ) -> Result<(), IpcError> {
+        for hook in &self.pre_hooks {
+            if let ToolPreDecision::Deny { code, reason } = hook.before_execute(ctx, args) {
+                return Err(IpcError::new(&code, &reason, false, false));
+            }
+        }
+        for guard in &self.guards {
+            if let Err((code, reason)) = guard.check(ctx, args) {
+                return Err(IpcError::new(&code, &reason, false, false));
+            }
+        }
+        Ok(())
+    }
+
     /**
      * @GOV
      * codes:    BR-AG-STATE-002-GUARD-AG-AG-TOOL-098
@@ -235,18 +255,8 @@ impl ToolPipeline {
         ctx: &ToolHookContext,
         args: &serde_json::Value,
     ) -> Result<String, IpcError> {
-        // 1. PreToolHooks：任一 Deny 立即终止，后续钩子不可翻转。
-        for hook in &self.pre_hooks {
-            if let ToolPreDecision::Deny { code, reason } = hook.before_execute(ctx, args) {
-                return Err(IpcError::new(&code, &reason, false, false));
-            }
-        }
-        // 2. MonotonicGuards：永远在 PreToolHooks 之后执行，确保安全策略单调不可逆。
-        for guard in &self.guards {
-            if let Err((code, reason)) = guard.check(ctx, args) {
-                return Err(IpcError::new(&code, &reason, false, false));
-            }
-        }
+        // 1. PreToolHooks + 2. MonotonicGuards（单调不可逆，任一拒绝即中止）。
+        self.check_guards_only(ctx, args)?;
         // 3. 执行工具主体。
         let mut output = tool.execute(ctx, args)?;
         // 4. PostToolHooks：按注册顺序做后处理（裁剪/脱敏/校验）。
@@ -255,6 +265,78 @@ impl ToolPipeline {
         }
         Ok(output)
     }
+}
+
+/// 生产只读工具适配器（W4-2）：以 `tool_registry::tool_descriptor` 为唯一元数据真相源，
+/// 将 Phase 2 独立只读工具统一接入 `ToolPlatformRegistry` + `ToolPipeline`。
+struct ProductionReadTool {
+    name: &'static str,
+    description: &'static str,
+    exec: fn(&crate::ag::blocks::AgentReadContext, &serde_json::Value) -> Result<String, IpcError>,
+}
+
+impl AgentTool for ProductionReadTool {
+    fn descriptor(&self) -> ToolDescriptor {
+        crate::ag::tool_registry::tool_descriptor(self.name)
+            .expect("registered production read tool must exist in tool_registry")
+    }
+
+    fn description(&self) -> &'static str {
+        self.description
+    }
+
+    fn parameters_schema(&self) -> serde_json::Value {
+        serde_json::json!({ "type": "object" })
+    }
+
+    fn execute(&self, ctx: &ToolHookContext, args: &serde_json::Value) -> Result<String, IpcError> {
+        let read_ctx = ctx.read_ctx.as_ref().ok_or_else(|| {
+            IpcError::new(
+                "AG_READ_CONTEXT_MISSING",
+                "只读工具缺少工作区快照上下文",
+                false,
+                false,
+            )
+        })?;
+        (self.exec)(read_ctx, args)
+    }
+}
+
+fn exec_compute_math_adapter(
+    _ctx: &crate::ag::blocks::AgentReadContext,
+    args: &serde_json::Value,
+) -> Result<String, IpcError> {
+    super::compute_tools::exec_compute_math(args)
+}
+
+/// 生产级只读工具平台单例（`OnceLock`）：承载 7 个 Phase 2 只读工具的统一注册表与单调守卫管线。
+pub fn production_read_platform() -> &'static (ToolPlatformRegistry, ToolPipeline) {
+    static PLATFORM: std::sync::OnceLock<(ToolPlatformRegistry, ToolPipeline)> =
+        std::sync::OnceLock::new();
+    PLATFORM.get_or_init(|| {
+        let mut registry = ToolPlatformRegistry::new();
+        let tools: &[(&'static str, &'static str, fn(&crate::ag::blocks::AgentReadContext, &serde_json::Value) -> Result<String, IpcError>)] = &[
+            ("search_text", "工作区文本与正则检索", super::doc_review_tools::exec_enhanced_search_text),
+            ("compare_docs", "双文档结构化差异比对", super::doc_review_tools::exec_compare_docs),
+            ("read_spreadsheet_overview", "读取 XLSX 工作簿概览", super::spreadsheet_tools::exec_read_spreadsheet_overview),
+            ("read_spreadsheet_range", "读取 XLSX 单元格范围", super::spreadsheet_tools::exec_read_spreadsheet_range),
+            ("compute_math", "确定性数学计算", exec_compute_math_adapter),
+            ("compute_stats", "确定性统计与表格聚合计算", super::compute_tools::exec_compute_stats),
+            ("present_deliverables", "核验并整理交付物真值清单", super::interaction_tools::exec_present_deliverables),
+        ];
+        for &(name, description, exec) in tools {
+            registry
+                .register(Arc::new(ProductionReadTool {
+                    name,
+                    description,
+                    exec,
+                }))
+                .expect("production read tool registration must not collide");
+        }
+        let mut pipeline = ToolPipeline::new();
+        pipeline.add_monotonic_guard(Arc::new(super::web_research::WebResearchUrlGuard));
+        (registry, pipeline)
+    })
 }
 
 #[cfg(test)]
@@ -347,6 +429,7 @@ mod tests {
             permission: desc.permission,
             capability_id: desc.capability_id,
             timeout_ms: desc.timeout_ms,
+            read_ctx: None,
         };
         let mut pipeline = ToolPipeline::new();
         pipeline.add_pre_hook(Arc::new(AllowAllPre));
@@ -389,5 +472,63 @@ mod tests {
             reg.prompt_sections_for_grant(&grant),
             vec!["use read_doc for reading"]
         );
+    }
+
+    // covers: BR-AG-DATA-003, BR-AG-STATE-002
+    #[test]
+    fn production_read_platform_registers_phase2_tools_and_enforces_pipeline_guards() {
+        let (registry, pipeline) = production_read_platform();
+        let names = registry.names();
+        for expected in [
+            "search_text",
+            "compare_docs",
+            "read_spreadsheet_overview",
+            "read_spreadsheet_range",
+            "compute_math",
+            "compute_stats",
+            "present_deliverables",
+        ] {
+            assert!(
+                names.contains(&expected),
+                "生产只读平台应已注册 {expected}"
+            );
+        }
+        let math_tool = registry.get("compute_math").expect("compute_math registered");
+        let desc = math_tool.descriptor();
+        let dir = std::env::temp_dir().join(format!("ag-platform-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let read_ctx = crate::ag::blocks::AgentReadContext::new(&dir, vec![]).unwrap();
+        let ctx = ToolHookContext {
+            turn_id: "t-prod".into(),
+            tool_call_id: "c-prod".into(),
+            tool_name: desc.name.into(),
+            permission: desc.permission,
+            capability_id: desc.capability_id,
+            timeout_ms: desc.timeout_ms,
+            read_ctx: Some(read_ctx),
+        };
+        let out = pipeline
+            .run(
+                math_tool.as_ref(),
+                &ctx,
+                &serde_json::json!({"expression": "12 * 8 + 4"}),
+            )
+            .expect("compute_math 经 ToolPipeline 执行应成功");
+        assert!(out.contains("100"), "{out}");
+
+        let web_ctx = ToolHookContext {
+            turn_id: "t-web".into(),
+            tool_call_id: "c-web".into(),
+            tool_name: "web_fetch".into(),
+            permission: ToolPermission::ReadOnly,
+            capability_id: "web_research",
+            timeout_ms: 15_000,
+            read_ctx: None,
+        };
+        let blocked = pipeline
+            .check_guards_only(&web_ctx, &serde_json::json!({"url": "http://127.0.0.1/secret"}))
+            .expect_err("生产管线必须阻断内网 URL");
+        assert_eq!(blocked.code, "AG_WEB_URL_BLOCKED");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

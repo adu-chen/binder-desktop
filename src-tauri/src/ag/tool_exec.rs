@@ -1369,6 +1369,21 @@ fn exec_read_only_unbounded(
     name: &str,
     args: &serde_json::Value,
 ) -> Result<String, IpcError> {
+    // W4-2：Phase 2 只读工具统一经 ToolPlatformRegistry + ToolPipeline 执行（单调守卫与元信息单一真相源）。
+    let (platform_registry, platform_pipeline) = super::tool_platform::production_read_platform();
+    if let Some(tool) = platform_registry.get(name) {
+        let desc = tool.descriptor();
+        let hook_ctx = super::tool_platform::ToolHookContext {
+            turn_id: String::new(),
+            tool_call_id: String::new(),
+            tool_name: name.to_string(),
+            permission: desc.permission,
+            capability_id: desc.capability_id,
+            timeout_ms: desc.timeout_ms,
+            read_ctx: Some(ctx.clone()),
+        };
+        return platform_pipeline.run(tool.as_ref(), &hook_ctx, args);
+    }
     match name {
         "list_docs" => {
             // AG-WS-LAYERED-01：无 path → L0 概览（豁免时全量）；path → L1 一层展开。
@@ -1394,17 +1409,6 @@ fn exec_read_only_unbounded(
             let hits = crate::workspace::listing::glob_files(ctx.root(), pattern)?;
             Ok(serde_json::to_string(&hits).unwrap_or_else(|_| "[]".into()))
         }
-        "search_text" => super::doc_review_tools::exec_enhanced_search_text(ctx, args),
-        "compare_docs" => super::doc_review_tools::exec_compare_docs(ctx, args),
-        "read_spreadsheet_overview" => {
-            super::spreadsheet_tools::exec_read_spreadsheet_overview(ctx, args)
-        }
-        "read_spreadsheet_range" => {
-            super::spreadsheet_tools::exec_read_spreadsheet_range(ctx, args)
-        }
-        "compute_math" => super::compute_tools::exec_compute_math(args),
-        "compute_stats" => super::compute_tools::exec_compute_stats(ctx, args),
-        "present_deliverables" => super::interaction_tools::exec_present_deliverables(ctx, args),
         "read_doc" => {
             let rel = path_arg(args, "read_doc")?;
             let snapshot = ctx.snapshot(&rel)?;
@@ -1433,22 +1437,25 @@ fn exec_read_only_unbounded(
                         false,
                     ));
                 }
+                let wanted_set: std::collections::HashSet<&str> = wanted.iter().copied().collect();
                 let filtered = snapshot
                     .blocks
                     .iter()
                     .filter(|block| {
                         let id = block.block_id.as_deref().unwrap_or("");
-                        wanted.contains(&id)
-                            || wanted.contains(&block.block_index.to_string().as_str())
+                        wanted_set.contains(id)
+                            || wanted_set.contains(block.block_index.to_string().as_str())
                     })
                     .cloned()
                     .collect::<Vec<_>>();
-                if wanted.iter().any(|wanted| {
-                    !filtered.iter().any(|b| {
-                        b.block_id.as_deref() == Some(*wanted)
-                            || b.block_index.to_string() == *wanted
-                    })
-                }) {
+                let mut found_keys = std::collections::HashSet::with_capacity(filtered.len() * 2);
+                for b in &filtered {
+                    if let Some(id) = b.block_id.as_deref() {
+                        found_keys.insert(id.to_string());
+                    }
+                    found_keys.insert(b.block_index.to_string());
+                }
+                if wanted.iter().any(|w| !found_keys.contains(*w)) {
                     return Err(IpcError::new(
                         "AG_READ_BLOCK_NOT_FOUND",
                         "请求的块不存在；请重新取得 list_blocks，不得将空结果视为已读。",

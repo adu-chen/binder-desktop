@@ -2624,7 +2624,7 @@ fn verified_anchors_from_read(result: &str) -> Vec<ag::task::VerifiedAnchor> {
 }
 
 /// Wave 1B: 只读工具并发池上限（Fail-Closed，仅 ReadOnly 工具可并发）。
-const MAX_PARALLEL_READ_TOOLS: usize = 6;
+use ag::core::scheduler::MAX_PARALLEL_READ_TOOLS;
 /// Wave 1C: 429 / 5xx / 瞬时断流最大重试次数（不含首次调用，共 4 次尝试）。
 #[cfg(test)]
 use super::core::resilience::RETRY_MAX_DELAY_MS;
@@ -3300,27 +3300,45 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         let mut next_messages = self.frozen_base_messages.clone();
         next_messages.extend(self.st.continuation_messages.iter().cloned());
         let input_limit = self.ctx.model_capacity.input_tokens();
-        // 先检查是否被超长旧 session_history 挤爆（仅当超限时收缩，平时零改动保 KV-Cache），
-        // 再对较早的超大 tool 结果做 B-4 裁剪，避免为了保旧历史而裁掉本轮刚读的页面。
-        let history_shrunk =
-            shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, input_limit * 70 / 100);
-        let (_est_tokens, pruned_tools) = ag::compaction::prune_old_tool_results_json_aware(
-            &mut next_messages,
-            &self.st.tools,
-            &self.token_meter,
-            input_limit,
-        );
-        let history_shrunk_hard =
-            shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, input_limit);
-        // 将已触发的 L1 裁剪/历史收缩写回工作态，避免后续每续轮重复深拷贝并重跑同一批大工具输出裁剪。
-        if (history_shrunk || history_shrunk_hard) && next_messages.len() >= base_len {
-            self.frozen_base_messages = next_messages[..base_len].to_vec();
-        }
-        if pruned_tools > 0 && next_messages.len() >= base_len {
-            self.st.continuation_messages = next_messages[base_len..].to_vec();
+        // W4-2 快路径去重：先单次测量预算；未触及 70% 水位时跳过多余的 3–4 次全量 JSON 序列化。
+        let mut budget_measurement =
+            ag::context::measure_prompt_budget(&next_messages, &self.st.tools);
+        let soft_limit = input_limit * 70 / 100;
+        let anchored_above_soft = self.token_meter.last_prompt_tokens().is_some()
+            && self.token_meter.estimate_tokens(&next_messages, &self.st.tools) > soft_limit;
+        let mut pruned_tools = 0usize;
+        if budget_measurement.estimated_tokens > soft_limit || anchored_above_soft {
+            // 先检查是否被超长旧 session_history 挤爆（仅当超限时收缩，平时零改动保 KV-Cache），
+            // 再对较早的超大 tool 结果做 B-4 裁剪，避免为了保旧历史而裁掉本轮刚读的页面。
+            let history_shrunk =
+                shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, soft_limit);
+            let (_est_tokens, pruned) = ag::compaction::prune_old_tool_results_json_aware(
+                &mut next_messages,
+                &self.st.tools,
+                &self.token_meter,
+                input_limit,
+            );
+            pruned_tools = pruned;
+            let history_shrunk_hard =
+                shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, input_limit);
+            // 将已触发的 L1 裁剪/历史收缩写回工作态，避免后续每续轮重复深拷贝并重跑同一批大工具输出裁剪。
+            if (history_shrunk || history_shrunk_hard) && next_messages.len() >= base_len {
+                self.frozen_base_messages = next_messages[..base_len].to_vec();
+            }
+            if pruned_tools > 0 && next_messages.len() >= base_len {
+                self.st.continuation_messages = next_messages[base_len..].to_vec();
+            }
+            if history_shrunk || history_shrunk_hard || pruned_tools > 0 {
+                budget_measurement =
+                    ag::context::measure_prompt_budget(&next_messages, &self.st.tools);
+            }
         }
         // Phase 1: 若真实锚定水位仍超 82%（且非纯历史超限已收缩场景），触发写作特化 6 段式 LLM 摘要压缩。
-        let anchored_est = self.token_meter.estimate_tokens(&next_messages, &self.st.tools);
+        let anchored_est = if self.token_meter.last_prompt_tokens().is_some() {
+            self.token_meter.estimate_tokens(&next_messages, &self.st.tools)
+        } else {
+            budget_measurement.estimated_tokens
+        };
         if self.token_meter.last_prompt_tokens().is_some()
             && anchored_est > input_limit.saturating_mul(ag::compaction::COMPACTION_TRIGGER_PCT) / 100
             && self.compaction_count < 3
@@ -3330,6 +3348,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 CompactionOutcome::Applied => {
                     next_messages = self.frozen_base_messages.clone();
                     next_messages.extend(self.st.continuation_messages.iter().cloned());
+                    budget_measurement =
+                        ag::context::measure_prompt_budget(&next_messages, &self.st.tools);
                 }
                 CompactionOutcome::Cancelled => {
                     self.finish_cancelled();
@@ -3338,8 +3358,6 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 CompactionOutcome::Skipped => {}
             }
         }
-        let budget_measurement =
-            ag::context::measure_prompt_budget(&next_messages, &self.st.tools);
         let est_tokens = budget_measurement.estimated_tokens;
         let exceeded = est_tokens > input_limit;
         let stage = if response_rejected {
