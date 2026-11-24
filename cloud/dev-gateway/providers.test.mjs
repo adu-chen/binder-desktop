@@ -26,7 +26,15 @@ async function runProvider(events, provider = { kind: 'openai', url: 'https://ex
   try {
     await streamProvider(
       provider,
-      { model: options.model ?? 'fixed', messages: options.messages ?? [{ role: 'user', content: 'fixed' }], apiKey: 'test-only', maxTokens: options.maxTokens },
+      {
+        model: options.model ?? 'fixed',
+        messages: options.messages ?? [{ role: 'user', content: 'fixed' }],
+        apiKey: 'test-only',
+        maxTokens: options.maxTokens,
+        tools: options.tools,
+        sessionId: options.sessionId,
+        promptCacheKey: options.promptCacheKey,
+      },
       { write: (value) => { writes.push(value); options.onWrite?.(value); } },
       { onStage: (phase, detail) => stages.push({ phase, detail }) },
     );
@@ -372,4 +380,55 @@ test('Anthropic translates multimodal image_url data URI into native image conte
       },
     ],
   });
+});
+
+test('Anthropic emits ephemeral cache_control breakpoints on static system, tools, and history prefix; OpenAI forwards prompt_cache_key', async () => {
+  const anthropic = { kind: 'anthropic', url: 'https://example.invalid/anthropic' };
+  const messages = [
+    { role: 'system', content: 'STATIC_SYSTEM_PROMPT' },
+    { role: 'system', content: 'VOLATILE_RUNTIME_CONTROL' },
+    { role: 'user', content: '第一轮问题' },
+    { role: 'assistant', content: '第一轮回复' },
+    { role: 'user', content: '第二轮追问' },
+  ];
+  const tools = [
+    { type: 'function', function: { name: 'read_doc', description: 'read', parameters: { type: 'object' } } },
+    { type: 'function', function: { name: 'propose_edit', description: 'edit', parameters: { type: 'object' } } },
+  ];
+  const { requests: aReqs } = await runProvider(
+    [{ type: 'message_delta', delta: { stop_reason: 'end_turn' } }],
+    anthropic,
+    { messages, tools },
+  );
+  expect(aReqs).toHaveLength(1);
+  // 首条静态 system 独立成块并带 ephemeral 断点，第二条易变 system 不污染第一块
+  expect(aReqs[0].system).toEqual([
+    { type: 'text', text: 'STATIC_SYSTEM_PROMPT', cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: 'VOLATILE_RUNTIME_CONTROL' },
+  ]);
+  // 工具表最后一项带 ephemeral 断点
+  expect(aReqs[0].tools[0].cache_control).toBeUndefined();
+  expect(aReqs[0].tools[1].cache_control).toEqual({ type: 'ephemeral' });
+  // 历史倒数第二条消息带 ephemeral 断点
+  expect(aReqs[0].messages[1]).toEqual({
+    role: 'assistant',
+    content: [{ type: 'text', text: '第一轮回复', cache_control: { type: 'ephemeral' } }],
+  });
+
+  // OpenAI 转发 prompt_cache_key；DeepSeek 不注入额外字段
+  const openai = { kind: 'openai', url: 'https://example.invalid/openai' };
+  const { requests: oReqs } = await runProvider(
+    [{ choices: [{ delta: {}, finish_reason: 'stop' }] }],
+    openai,
+    { messages: [{ role: 'user', content: 'hi' }], sessionId: 'session-abc-123' },
+  );
+  expect(oReqs[0].prompt_cache_key).toBe('session-abc-123');
+
+  const deepseek = { id: 'deepseek', kind: 'openai', url: 'https://example.invalid/deepseek' };
+  const { requests: dReqs } = await runProvider(
+    [{ choices: [{ delta: {}, finish_reason: 'stop' }] }],
+    deepseek,
+    { messages: [{ role: 'user', content: 'hi' }], sessionId: 'session-abc-123' },
+  );
+  expect(dReqs[0].prompt_cache_key).toBeUndefined();
 });

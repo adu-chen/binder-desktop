@@ -4536,7 +4536,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             return Ok(CompactionOutcome::Cancelled);
         }
         if let Ok(ent::gateway::RoundOutcome::Done { .. }) = outcome {
-            if !summary.trim().is_empty() {
+            if ag::compaction::is_compaction_summary_effective(
+                &summary,
+                plan.shadowed_estimated_tokens,
+            ) {
                 ag::compaction::apply_compaction_summary(
                     &mut self.frozen_base_messages,
                     &mut self.st.continuation_messages,

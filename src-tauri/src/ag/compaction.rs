@@ -33,6 +33,8 @@ pub struct CompactionPlan {
     pub preserved_tail: Vec<serde_json::Value>,
     /// 被压缩掉的较早消息条数。
     pub summarized_message_count: usize,
+    /// 被压缩历史片段的估算 Token 数（供严格缩减守卫校验 summary < shadowed）。
+    pub shadowed_estimated_tokens: usize,
 }
 
 /// 规划本次 Compaction：
@@ -128,12 +130,64 @@ pub fn build_compaction_plan(
         }),
     ];
     let preserved_tail = continuation[split_idx..].to_vec();
+    let empty_tools = serde_json::json!([]);
+    let mut shadowed_msgs = Vec::with_capacity(frozen_base.len().saturating_sub(1) + split_idx);
+    shadowed_msgs.extend(frozen_base.iter().skip(1).cloned());
+    shadowed_msgs.extend(continuation[..split_idx].iter().cloned());
+    let shadowed_estimated_tokens = TokenMeter::default().estimate_tokens(&shadowed_msgs, &empty_tools);
 
     Some(CompactionPlan {
         compaction_messages,
         preserved_tail,
         summarized_message_count: summarized_count,
+        shadowed_estimated_tokens,
     })
+}
+
+/// 严格缩减守卫（借鉴 DSH framedSummaryTokenCount < shadowedRouteTokenCount）：
+/// 仅当摘要非空且估算 Token 严格小于被替换历史时才允许落位，避免反向膨胀。
+pub fn is_compaction_summary_effective(summary_text: &str, shadowed_tokens: usize) -> bool {
+    let trimmed = summary_text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let summary_msg = [serde_json::json!({ "role": "user", "content": trimmed })];
+    let summary_tokens = TokenMeter::default().estimate_tokens(&summary_msg, &serde_json::json!([]));
+    summary_tokens < shadowed_tokens
+}
+
+/// L1.5 反应式图片卸载（借鉴 DSH compaction-image-offload）：
+/// 按请求顺序扫描 user / tool 消息中的 image_url 块，将最旧的 `max_count` 张图片降级为文本占位，
+/// 释放视觉 Token 预算且不修改持久化 UI 对话记录。返回实际卸载的图片数。
+pub fn offload_oldest_images(messages: &mut [serde_json::Value], max_count: usize) -> usize {
+    if max_count == 0 {
+        return 0;
+    }
+    let mut offloaded = 0usize;
+    for msg in messages.iter_mut() {
+        if offloaded >= max_count {
+            break;
+        }
+        let role = msg["role"].as_str().unwrap_or("");
+        if role != "user" && role != "tool" {
+            continue;
+        }
+        if let Some(parts) = msg.get_mut("content").and_then(|v| v.as_array_mut()) {
+            for part in parts.iter_mut() {
+                if offloaded >= max_count {
+                    break;
+                }
+                if part.get("type").and_then(|v| v.as_str()) == Some("image_url") {
+                    *part = serde_json::json!({
+                        "type": "text",
+                        "text": "[已卸载较早历史图片以释放上下文窗口；如需重新查看请再次调用 read_image]"
+                    });
+                    offloaded += 1;
+                }
+            }
+        }
+    }
+    offloaded
 }
 
 fn append_digest_line(out: &mut String, msg: &serde_json::Value, per_msg_cap: usize) {
@@ -347,5 +401,27 @@ mod tests {
         let parsed_new: serde_json::Value =
             serde_json::from_str(messages[5]["content"].as_str().unwrap()).unwrap();
         assert_eq!(parsed_new["toolResult"]["content"].as_str().unwrap().len(), 12_000);
+    }
+
+    #[test]
+    fn strict_shrink_guard_and_reactive_image_offload() {
+        assert!(is_compaction_summary_effective("精简摘要", 500));
+        assert!(!is_compaction_summary_effective("   ", 500));
+        assert!(!is_compaction_summary_effective(&"长".repeat(1_200), 200));
+
+        let mut msgs = vec![
+            serde_json::json!({
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "图1"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAA"}},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,BBB"}}
+                ]
+            }),
+            serde_json::json!({"role": "assistant", "content": "已看"}),
+        ];
+        assert_eq!(offload_oldest_images(&mut msgs, 1), 1);
+        assert_eq!(msgs[0]["content"][1]["type"], "text");
+        assert_eq!(msgs[0]["content"][2]["type"], "image_url");
     }
 }

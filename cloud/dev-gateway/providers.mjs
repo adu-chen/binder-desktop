@@ -178,13 +178,23 @@ async function fetchUpstream(url, init, { signal, onStage }) {
 }
 
 // OpenAI 兼容（OpenAI + DeepSeek）：Bearer + chat/completions 流式 + tool_calls 累积。
-async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens }, res, { signal, onStage }) {
+async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId }, res, { signal, onStage }) {
   const reqBody = { model, messages, stream: true, stream_options: { include_usage: true } };
   // DeepSeek Flash defaults to thinking. This runtime does not replay private
   // reasoning_content on subsequent tool rounds, so explicitly use the
   // documented non-thinking mode. Do not rewrite legacy saved model names.
   if (provider.id === 'deepseek' && model === 'deepseek-flash') {
     reqBody.thinking = { type: 'disabled' };
+  } else if (provider.id !== 'deepseek') {
+    // OpenAI prompt_cache_key 路由亲和：稳定命中同会话前缀缓存（≤64 字符）。
+    const rawCacheKey = typeof promptCacheKey === 'string' && promptCacheKey.trim()
+      ? promptCacheKey.trim()
+      : (typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : null);
+    if (rawCacheKey) {
+      reqBody.prompt_cache_key = rawCacheKey.length <= 64
+        ? rawCacheKey
+        : createHash('sha256').update(rawCacheKey).digest('hex').slice(0, 48);
+    }
   }
   const requestedMaxTokens = outputLimit(maxTokens);
   if (requestedMaxTokens !== undefined) reqBody.max_tokens = requestedMaxTokens;
@@ -314,13 +324,32 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
   }
 }
 
-// OpenAI 格式 messages → Anthropic（system 抽顶层；tool_calls→tool_use；role:tool→user tool_result）。
+// OpenAI 格式 messages → Anthropic（system 分块打 ephemeral 断点；tool_calls→tool_use；role:tool→user tool_result）。
+function withEphemeralCacheControl(block) {
+  return { ...block, cache_control: { type: 'ephemeral' } };
+}
+
+function attachCacheControlToMessage(msg) {
+  if (!msg) return msg;
+  if (typeof msg.content === 'string') {
+    if (!msg.content) return msg;
+    return { ...msg, content: [{ type: 'text', text: msg.content, cache_control: { type: 'ephemeral' } }] };
+  }
+  if (Array.isArray(msg.content) && msg.content.length > 0) {
+    const blocks = msg.content.slice();
+    blocks[blocks.length - 1] = withEphemeralCacheControl(blocks[blocks.length - 1]);
+    return { ...msg, content: blocks };
+  }
+  return msg;
+}
+
 function toAnthropicMessages(messages) {
-  let system = '';
+  const systemParts = [];
   const out = [];
   for (const m of messages) {
     if (m.role === 'system') {
-      system += (system ? '\n\n' : '') + (m.content ?? '');
+      const text = typeof m.content === 'string' ? m.content : '';
+      if (text) systemParts.push(text);
     } else if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
       const content = [];
       if (m.content) content.push({ type: 'text', text: m.content });
@@ -352,16 +381,37 @@ function toAnthropicMessages(messages) {
       out.push({ role: m.role, content: m.content ?? '' });
     }
   }
+
+  // M2 KV-Cache 断点 1：首条静态 system 独立成块并标记 ephemeral，后续易变 system 合并到第二块，
+  // 防止中后段运行时控制信息变化击穿首段静态提示词缓存。
+  let system;
+  if (systemParts.length === 1) {
+    system = [{ type: 'text', text: systemParts[0], cache_control: { type: 'ephemeral' } }];
+  } else if (systemParts.length > 1) {
+    system = [
+      { type: 'text', text: systemParts[0], cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: systemParts.slice(1).join('\n\n') },
+    ];
+  }
+
+  // M2 KV-Cache 断点 2：多轮/多步历史在倒数第二条消息打 ephemeral 断点，复用到前一轮完整上下文。
+  if (out.length >= 2) {
+    out[out.length - 2] = attachCacheControlToMessage(out[out.length - 2]);
+  }
+
   return { system, messages: out };
 }
 
 function toAnthropicTools(tools) {
   if (!Array.isArray(tools) || !tools.length) return undefined;
-  return tools.map((t) => ({
+  const converted = tools.map((t) => ({
     name: t.function?.name,
     description: t.function?.description,
     input_schema: t.function?.parameters ?? { type: 'object', properties: {} },
   }));
+  // M2 KV-Cache 断点 3：在工具表最后一项打 ephemeral 断点，缓存整套工具 Schema 定义。
+  converted[converted.length - 1] = withEphemeralCacheControl(converted[converted.length - 1]);
+  return converted;
 }
 
 // Anthropic Messages API：请求/tools 翻译 + tool_use 流式解析。

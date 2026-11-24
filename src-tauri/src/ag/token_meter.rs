@@ -25,6 +25,10 @@ pub struct TokenMeter {
     last_cache_write_tokens: Option<usize>,
 }
 
+/// 单张多模态图片的保守视觉 Token 预算（对齐 DeepSeek v41 MAX_IMAGE_TOKENS = 1024），
+/// 避免将 base64 data URI 误按纯文本 chars/4 高估 50 倍或将短 URL 严重低估。
+pub const IMAGE_TOKEN_ESTIMATE: usize = 1_024;
+
 impl TokenMeter {
     pub fn record_provider_usage(
         &mut self,
@@ -57,13 +61,14 @@ impl TokenMeter {
         self.last_cache_write_tokens
     }
 
-    /// 计算当前消息与工具表的估算 Token（优先用真实 Provider promptTokens 锚定）。
+    /// 计算当前消息与工具表的估算 Token（优先用真实 Provider promptTokens 锚定，图片按视觉预算计价）。
     pub fn estimate_tokens(
         &self,
         messages: &[serde_json::Value],
         tools: &serde_json::Value,
     ) -> usize {
-        let (cur_chars, non_ascii_chars) = count_serialized_chars(messages, tools);
+        let (cur_chars, non_ascii_chars, image_count) = count_serialized_chars_and_images(messages, tools);
+        let image_tokens = image_count.saturating_mul(IMAGE_TOKEN_ESTIMATE);
         match self.last_prompt_tokens {
             Some(base_tokens) if self.last_anchored_chars > 0 => {
                 if cur_chars >= self.last_anchored_chars {
@@ -81,46 +86,61 @@ impl TokenMeter {
             }
             _ => {
                 // 未锚定时：若未出现大量非 ASCII，保持 chars/4 兼容；否则按 ASCII/4 + 非ASCII/2 估算
-                if non_ascii_chars == 0 {
+                let text_tokens = if non_ascii_chars == 0 {
                     cur_chars.div_ceil(4)
                 } else {
                     let ascii = cur_chars.saturating_sub(non_ascii_chars);
                     ascii.div_ceil(4).saturating_add(non_ascii_chars.div_ceil(2))
-                }
+                };
+                text_tokens.saturating_add(image_tokens)
             }
         }
     }
 }
 
 pub fn serialized_chars_len(messages: &[serde_json::Value], tools: &serde_json::Value) -> usize {
-    count_serialized_chars(messages, tools).0
+    count_serialized_chars_and_images(messages, tools).0
 }
 
-fn count_serialized_chars(
+fn count_serialized_chars_and_images(
     messages: &[serde_json::Value],
     tools: &serde_json::Value,
-) -> (usize, usize) {
+) -> (usize, usize, usize) {
     let mut total = 0usize;
     let mut non_ascii = 0usize;
-    for msg in messages {
-        if let Ok(s) = serde_json::to_string(msg) {
-            for ch in s.chars() {
-                total += 1;
-                if !ch.is_ascii() {
-                    non_ascii += 1;
-                }
-            }
-        }
-    }
-    if let Ok(s) = serde_json::to_string(tools) {
+    let mut images = 0usize;
+    let mut count_str = |s: &str| {
         for ch in s.chars() {
             total += 1;
             if !ch.is_ascii() {
                 non_ascii += 1;
             }
         }
+    };
+    for msg in messages {
+        if let Some(parts) = msg.get("content").and_then(|v| v.as_array()) {
+            // 多模态消息：剥离 image_url 的巨大 base64 载荷，改由 image_count 按视觉 Token 计价。
+            let mut stripped = msg.clone();
+            let mut text_parts = Vec::with_capacity(parts.len());
+            for part in parts {
+                if part.get("type").and_then(|v| v.as_str()) == Some("image_url") {
+                    images += 1;
+                } else {
+                    text_parts.push(part.clone());
+                }
+            }
+            stripped["content"] = serde_json::Value::Array(text_parts);
+            if let Ok(s) = serde_json::to_string(&stripped) {
+                count_str(&s);
+            }
+        } else if let Ok(s) = serde_json::to_string(msg) {
+            count_str(&s);
+        }
     }
-    (total, non_ascii)
+    if let Ok(s) = serde_json::to_string(tools) {
+        count_str(&s);
+    }
+    (total, non_ascii, images)
 }
 
 /// 合并本地指数退避与服务端 `Retry-After`，上限 30 秒，防止限流风暴。
@@ -204,5 +224,22 @@ mod tests {
         assert!(is_context_window_exceeded(&anthropic));
         let unrelated = IpcError::new("HTTP_400", "invalid json schema", false, false);
         assert!(!is_context_window_exceeded(&unrelated));
+    }
+
+    #[test]
+    fn multimodal_base64_images_use_fixed_vision_token_budget_instead_of_base64_length() {
+        let meter = TokenMeter::default();
+        let tools = serde_json::json!([]);
+        let huge_base64 = format!("data:image/png;base64,{}", "A".repeat(200_000));
+        let msgs = vec![serde_json::json!({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "请分析这张图表"},
+                {"type": "image_url", "image_url": {"url": huge_base64}}
+            ]
+        })];
+        let est = meter.estimate_tokens(&msgs, &tools);
+        // 应按 1024 视觉 token + 少量文本估算，绝不应把 200KB base64 算成 50,000 tokens
+        assert!(est >= IMAGE_TOKEN_ESTIMATE && est < IMAGE_TOKEN_ESTIMATE + 100);
     }
 }

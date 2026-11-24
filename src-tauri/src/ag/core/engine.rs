@@ -42,7 +42,7 @@ impl Default for CoreTurnConfig {
         Self {
             turn_id: "core-turn".to_string(),
             input_limit_tokens: 39_808,
-            max_rounds: 24,
+            max_rounds: 150,
             max_compactions: 3,
         }
     }
@@ -148,7 +148,10 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                 } else {
                     summary
                 };
-                if final_summary.trim().is_empty() {
+                if !crate::ag::compaction::is_compaction_summary_effective(
+                    &final_summary,
+                    plan.shadowed_estimated_tokens,
+                ) {
                     return false;
                 }
                 apply_compaction_summary(
