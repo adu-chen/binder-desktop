@@ -5,10 +5,16 @@ import StarterKit from "@tiptap/starter-kit";
 import {
   activeSession,
   agStore,
+  clearPersistedComposerDraft,
   emptyComposerDraft,
-  useAgStore,
+  loadPersistedComposerDraft,
+  MAX_QUEUED_PROMPTS,
+  savePersistedComposerDraft,
+  shallowEqual,
+  useAgStoreSelector,
   type AgentComposerDraft,
 } from "../../store/agStore";
+import { workspaceShell } from "../../store/workspaceShell";
 import { modelKey, modelStore, useModelStore } from "../../store/modelStore";
 import { cancelActiveTurn, listPresetModels, startTurn, steerActiveTurn } from "../../services/agService";
 import { useWsStore } from "../../store/wsStore";
@@ -214,10 +220,9 @@ function isReadableExternalFileName(name: string): boolean {
   return EXTERNAL_READABLE_EXT.has(name.slice(dot + 1).toLowerCase());
 }
 
-function fileReferenceFromTransfer(dataTransfer: DataTransfer): Promise<ReferencePayload | null> {
-  const files = Array.from(dataTransfer.files ?? []);
-  if (files.length === 0) return Promise.resolve(null);
-  const file = files[0];
+const MAX_DROP_FILES = 5;
+
+function readExternalFileReference(file: File): Promise<ReferencePayload> {
   const base: ReferencePayload = { kind: "file", name: file.name, size: file.size };
   // ExternalContentRef（BR-SYS-DATA-007 / TERM-REF-005）：可读纯文本扩展名经 Web File API 只读解析内容
   // 进当前回合（data-only、不扫描目录/不写盘/不转存）；不可读扩展名仅取元数据，不伪称已读。
@@ -230,6 +235,12 @@ function fileReferenceFromTransfer(dataTransfer: DataTransfer): Promise<Referenc
         : { ...base, readContent: text },
     )
     .catch(() => base); // 读取失败：保留元数据，不伪称已读
+}
+
+function fileReferencesFromTransfer(dataTransfer: DataTransfer): Promise<ReferencePayload[]> {
+  const files = Array.from(dataTransfer.files ?? []).slice(0, MAX_DROP_FILES);
+  if (files.length === 0) return Promise.resolve([]);
+  return Promise.all(files.map(readExternalFileReference));
 }
 
 function payloadFromTransfer(dataTransfer: DataTransfer): ReferencePayload | null {
@@ -253,33 +264,74 @@ function payloadFromTransfer(dataTransfer: DataTransfer): ReferencePayload | nul
  * 只是引用摘要，发送后清空，已发送消息用同一 MessageContentPart 渲染。
  */
 export function Composer() {
-  const agState = useAgStore();
-  const { sending, pendingDecision } = agState;
-  const session = activeSession(agState);
-  const blockedByDecision = pendingDecision?.sessionId === session.id;
+  const {
+    sessionId,
+    sessionMode,
+    sending,
+    blockedByDecision,
+    resumingClarification,
+    queuedCount,
+  } = useAgStoreSelector((state) => {
+    const session = activeSession(state);
+    return {
+      sessionId: session.id,
+      sessionMode: session.mode,
+      sending: state.sending,
+      blockedByDecision: state.pendingDecision?.sessionId === session.id,
+      resumingClarification: session.messages.some((message) => message.turnStatus === "clarifying"),
+      queuedCount: session.queuedPrompts?.length ?? 0,
+    };
+  }, shallowEqual);
   const { models, capabilityPref } = useModelStore();
   const currentModel = modelStore.availableFor("agentEdit");
-  const resumingClarification = session.messages.some((message) => message.turnStatus === "clarifying");
   const agentModelKey = capabilityPref.agentEdit.mode === "explicit"
     ? capabilityPref.agentEdit.modelKey
     : modelStore.getSnapshot().selectedKey;
   const [modelError, setModelError] = useState("");
   const { docs } = useWsStore();
 
-  const [draft, setDraft] = useState<AgentComposerDraft>(() => session.composerDraft ?? emptyComposerDraft());
+  const [draft, setDraft] = useState<AgentComposerDraft>(() => {
+    const snap = agStore.getSnapshot();
+    const current = snap.sessions.find((s) => s.id === sessionId);
+    const inMemory = current?.composerDraft;
+    if (inMemory && (inMemory.prompt.trim() || inMemory.tokens.length > 0)) return inMemory;
+    const wsId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
+    return loadPersistedComposerDraft(wsId, sessionId) ?? inMemory ?? emptyComposerDraft();
+  });
   const [atQuery, setAtQuery] = useState<MentionQuery | null>(null);
+  const [atSelectedIndex, setAtSelectedIndex] = useState(0);
+  const [escStopArmed, setEscStopArmed] = useState(false);
+  const escStopTimerRef = useRef<number | null>(null);
+  const lastCompositionEndRef = useRef(0);
+  const draftPersistTimerRef = useRef<number | null>(null);
   const [modelPop, setModelPop] = useState(false);
   const modelPopRef = useRef<HTMLDivElement>(null);
   const [modelCatalogStatus, setModelCatalogStatus] = useState("");
   const modelCatalogRequestRef = useRef(0);
   const [configOpen, setConfigOpen] = useState(false);
   const [gateNotice, setGateNotice] = useState(false);
-  const draftSessionIdRef = useRef(session.id);
+  const draftSessionIdRef = useRef(sessionId);
   const applyingSessionDraftRef = useRef(false);
 
   useEffect(() => () => {
     modelCatalogRequestRef.current += 1;
+    if (escStopTimerRef.current !== null) window.clearTimeout(escStopTimerRef.current);
+    if (draftPersistTimerRef.current !== null) window.clearTimeout(draftPersistTimerRef.current);
   }, []);
+
+  useEffect(() => {
+    if (!sending && escStopArmed) {
+      setEscStopArmed(false);
+      if (escStopTimerRef.current !== null) {
+        window.clearTimeout(escStopTimerRef.current);
+        escStopTimerRef.current = null;
+      }
+    }
+  }, [sending, escStopArmed]);
+
+  useEffect(() => {
+    setAtSelectedIndex(0);
+  }, [atQuery?.query]);
 
   useEffect(() => {
     if (!modelPop) return;
@@ -318,9 +370,15 @@ export function Composer() {
     if (applyingSessionDraftRef.current) return;
     const next = serializeEditor(editor);
     const nextDraft: AgentComposerDraft = { doc: next.doc, tokens: next.tokens, prompt: next.prompt };
+    const sid = draftSessionIdRef.current;
     setDraft(nextDraft);
-    agStore.setComposerDraft(draftSessionIdRef.current, nextDraft);
+    agStore.setComposerDraft(sid, nextDraft);
     setAtQuery(activeMentionQuery(editor));
+    if (draftPersistTimerRef.current !== null) window.clearTimeout(draftPersistTimerRef.current);
+    const wsId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
+    draftPersistTimerRef.current = window.setTimeout(() => {
+      savePersistedComposerDraft(wsId, sid, nextDraft);
+    }, 300);
   };
 
   const defaultPlaceholder = "描述你想要的修改…（@ 引用文档 · Enter 发送 · Shift+Enter 换行）";
@@ -355,21 +413,25 @@ export function Composer() {
   }, [blockedByDecision, gateNotice]);
 
   useEffect(() => {
-    if (!editor || draftSessionIdRef.current === session.id) return;
-    const latestSession = agStore.getSnapshot().sessions.find((s) => s.id === session.id);
-    const nextDraft = latestSession?.composerDraft ?? emptyComposerDraft();
+    if (!editor || draftSessionIdRef.current === sessionId) return;
+    const latestSession = agStore.getSnapshot().sessions.find((s) => s.id === sessionId);
+    const inMemory = latestSession?.composerDraft;
+    const wsId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
+    const nextDraft = (inMemory && (inMemory.prompt.trim() || inMemory.tokens.length > 0))
+      ? inMemory
+      : (loadPersistedComposerDraft(wsId, sessionId) ?? inMemory ?? emptyComposerDraft());
     applyingSessionDraftRef.current = true;
     editor.commands.setContent(nextDraft.doc, { emitUpdate: false });
     applyingSessionDraftRef.current = false;
-    draftSessionIdRef.current = session.id;
+    draftSessionIdRef.current = sessionId;
     setDraft(nextDraft);
     setAtQuery(activeMentionQuery(editor));
     setModelPop(false);
-  }, [editor, session.id]);
+  }, [editor, sessionId]);
 
   useEffect(() => {
-    if (session.mode === "build") agStore.setMode("edit");
-  }, [session.id, session.mode]);
+    if (sessionMode === "build") agStore.setMode("edit");
+  }, [sessionId, sessionMode]);
 
   // F7：@ 候选仅可读文档（见模块级 READABLE_DOC_EXT），资源文件不进入引用候选。
   const isReadableReferenceDoc = (relPath: string): boolean => {
@@ -448,7 +510,27 @@ export function Composer() {
     const emptyDraft = emptyComposerDraft();
     setDraft(emptyDraft);
     agStore.setComposerDraft(draftSessionIdRef.current, emptyDraft);
+    clearPersistedComposerDraft(workspaceShell.getSnapshot().activeWorkspace?.workspaceId, draftSessionIdRef.current);
     setAtQuery(null);
+  };
+
+  const enqueue = () => {
+    if (!editor || !sending || blockedByDecision || queuedCount >= MAX_QUEUED_PROMPTS) return;
+    const snapshot = serializeEditor(editor);
+    if (!snapshot.prompt.trim() && snapshot.references.length === 0) return;
+    const added = agStore.enqueuePrompt(draftSessionIdRef.current, {
+      prompt: snapshot.prompt.trim() || "请参考以上引用内容",
+      references: snapshot.references,
+      displayParts: snapshot.parts,
+    });
+    if (added) {
+      editor.commands.clearContent(true);
+      const emptyDraft = emptyComposerDraft();
+      setDraft(emptyDraft);
+      agStore.setComposerDraft(draftSessionIdRef.current, emptyDraft);
+      clearPersistedComposerDraft(workspaceShell.getSnapshot().activeWorkspace?.workspaceId, draftSessionIdRef.current);
+      setAtQuery(null);
+    }
   };
 
   const steer = () => {
@@ -462,6 +544,7 @@ export function Composer() {
         const emptyDraft = emptyComposerDraft();
         setDraft(emptyDraft);
         agStore.setComposerDraft(draftSessionIdRef.current, emptyDraft);
+        clearPersistedComposerDraft(workspaceShell.getSnapshot().activeWorkspace?.workspaceId, draftSessionIdRef.current);
         setAtQuery(null);
       }
     });
@@ -469,17 +552,59 @@ export function Composer() {
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!editor) return;
-    if (e.key === "Escape" && atQuery) {
-      setAtQuery(null);
+    // 三层 IME 防护（借鉴 DSH keymap.ts）：覆盖 Safari compositionend 后 10ms 延迟 keydown。
+    if (
+      e.nativeEvent.isComposing
+      || e.keyCode === 229
+      || (performance.now() - lastCompositionEndRef.current < 10)
+    ) {
+      return;
+    }
+    if (atQuery && atMatches.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setAtSelectedIndex((prev) => (prev + 1) % atMatches.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setAtSelectedIndex((prev) => (prev - 1 + atMatches.length) % atMatches.length);
+        return;
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
+        e.preventDefault();
+        const picked = atMatches[atSelectedIndex] ?? atMatches[0];
+        if (picked) selectAtMention(picked.relPath);
+        return;
+      }
+    }
+    if (e.key === "Escape") {
+      if (atQuery) {
+        setAtQuery(null);
+        return;
+      }
+      if (sending) {
+        e.preventDefault();
+        if (escStopArmed) {
+          setEscStopArmed(false);
+          if (escStopTimerRef.current !== null) {
+            window.clearTimeout(escStopTimerRef.current);
+            escStopTimerRef.current = null;
+          }
+          void cancelActiveTurn();
+        } else {
+          setEscStopArmed(true);
+          if (escStopTimerRef.current !== null) window.clearTimeout(escStopTimerRef.current);
+          escStopTimerRef.current = window.setTimeout(() => {
+            setEscStopArmed(false);
+            escStopTimerRef.current = null;
+          }, 1200);
+        }
+        return;
+      }
       return;
     }
     if (e.key !== "Enter") return;
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    if (atQuery && atMatches.length && !e.shiftKey) {
-      e.preventDefault();
-      selectAtMention(atMatches[0].relPath);
-      return;
-    }
     if (e.shiftKey) return;
     e.preventDefault();
     send();
@@ -488,12 +613,12 @@ export function Composer() {
   const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
     const data = e.clipboardData;
     if (!data) return;
-    // 含外部文件：先阻止默认粘贴，再异步只读解析（ExternalContentRef，BR-SYS-DATA-007）。
+    // 含外部文件：先阻止默认粘贴，再异步只读解析（支持多文件，上限 5 个）。
     if ((data.files?.length ?? 0) > 0) {
       e.preventDefault();
       e.stopPropagation();
-      void fileReferenceFromTransfer(data).then((payload) => {
-        if (payload) insertReferencePayload(payload);
+      void fileReferencesFromTransfer(data).then((payloads) => {
+        for (const payload of payloads) insertReferencePayload(payload);
       });
       return;
     }
@@ -523,12 +648,14 @@ export function Composer() {
       }
     }
     const data = e.dataTransfer;
-    // 含外部文件：先阻止默认拖放，再异步只读解析（ExternalContentRef，BR-SYS-DATA-007）。
+    // 含外部文件：先阻止默认拖放，再异步只读解析（支持多文件，上限 5 个）。
     if ((data?.files?.length ?? 0) > 0) {
       e.preventDefault();
       e.stopPropagation();
-      void fileReferenceFromTransfer(data).then((payload) => {
-        if (payload) insertReferencePayload(payload, undefined, pos);
+      void fileReferencesFromTransfer(data).then((payloads) => {
+        payloads.forEach((payload, index) => {
+          insertReferencePayload(payload, undefined, index === 0 ? pos : undefined);
+        });
       });
       return;
     }
@@ -575,16 +702,37 @@ export function Composer() {
       )}
 
       {atQuery && atMatches.length > 0 && (
-        <div className="mention-inline">
-          {atMatches.map((d) => (
-            <button key={d.relPath} className="mention-block-option" onClick={() => selectAtMention(d.relPath)}>
+        <div className="mention-inline" role="listbox" aria-label="引用文档候选">
+          {atMatches.map((d, idx) => (
+            <button
+              key={d.relPath}
+              type="button"
+              role="option"
+              aria-selected={idx === atSelectedIndex}
+              className={`mention-block-option${idx === atSelectedIndex ? " is-active" : ""}`}
+              onMouseEnter={() => setAtSelectedIndex(idx)}
+              onClick={() => selectAtMention(d.relPath)}
+            >
               @{d.relPath}
             </button>
           ))}
         </div>
       )}
 
-      <div className="composer-box" onKeyDownCapture={onKeyDown} onPasteCapture={onPaste}>
+      {escStopArmed && sending && (
+        <div className="composer-esc-hint" role="status">
+          再按一次 Esc 停止当前回复
+        </div>
+      )}
+
+      <div
+        className="composer-box"
+        onKeyDownCapture={onKeyDown}
+        onPasteCapture={onPaste}
+        onCompositionEndCapture={() => {
+          lastCompositionEndRef.current = performance.now();
+        }}
+      >
         <div className={`composer-editor${editor?.isEmpty ? " is-empty" : ""}`}>
           <EditorContent editor={editor} />
         </div>
@@ -643,6 +791,16 @@ export function Composer() {
             </div>
           </div>
 
+          {sending && (Boolean(draft.prompt.trim()) || draft.tokens.length > 0) && !blockedByDecision && queuedCount < MAX_QUEUED_PROMPTS && (
+            <button
+              type="button"
+              className="composer-send composer-queue-btn"
+              onClick={enqueue}
+              title="加入待发队列，当前回合完成后自动顺序执行"
+            >
+              加入队列
+            </button>
+          )}
           {sending && Boolean(draft.prompt.trim()) && !blockedByDecision && (
             <button
               className="composer-send is-ready"
@@ -653,9 +811,10 @@ export function Composer() {
             </button>
           )}
           <button
-            className={`composer-send ${sendCls}`}
+            className={`composer-send composer-send-main ${sendCls}`}
             onClick={sending ? () => void cancelActiveTurn() : send}
             disabled={!sending && !canSend}
+            aria-label={sending ? "停止当前 Agent 回合" : "发送"}
             title={
               sending
                 ? "停止当前 Agent 回合"
@@ -666,7 +825,26 @@ export function Composer() {
                     : "输入内容或引用后可发送"
             }
           >
-            {sending ? "停止" : "发送"}
+            {sending ? (
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="12" cy="12" r="6" />
+              </svg>
+            ) : (
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 19V5" />
+                <path d="m5 12 7-7 7 7" />
+              </svg>
+            )}
           </button>
         </div>
       </div>

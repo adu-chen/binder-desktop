@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import { resolveDecisionAndContinue } from "../../services/agService";
-import { activeSession, agStore, useAgStore, useAgStoreSelector, type PendingDecisionView, type TurnCurrentAction } from "../../store/agStore";
+import { resolveDecisionAndContinue, type DecisionResolutionAnswer } from "../../services/agService";
+import { activeSession, agStore, shallowEqual, useAgStoreSelector, type PendingDecisionView, type TurnCurrentAction } from "../../store/agStore";
+import { parseQuestionPayload, QuestionDecisionCard } from "./QuestionDecisionCard";
 
 /**
  * DecisionBar（TERM-AG-017 · AG-1.0-DECISION-CARD-01）。
@@ -46,10 +47,10 @@ export function DecisionBar() {
  * boundary: in=DecisionRequestAndOriginSession | out=IdentityScopedSubmissionFeedbackAndReceiptMessages | does_not=clearSuccessorDecisionOrRetargetReceiptToActiveSession | consumer=BR-SYS-STATE-007,BR-AG-UI-001
  */
 function DecisionRequestControls({ decision, sessionId }: { decision: PendingDecisionView; sessionId: string }) {
-  const state = useAgStore();
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const questionPayload = parseQuestionPayload(decision.payload);
 
   const label = KIND_LABEL[decision.kind] ?? "任务确认";
   const summary =
@@ -76,16 +77,18 @@ function DecisionRequestControls({ decision, sessionId }: { decision: PendingDec
       ? [{ path: operation.sourcePath, folder: operation.resourceKind === "folder" }]
       : []
   ));
-  const draftAffectedReferences = state.sessions.flatMap((session) => (
-    session.composerDraft?.tokens.flatMap((token) => {
-      if (token.payload.kind !== "doc" && token.payload.kind !== "selection") return [];
-      const relPath = token.payload.relPath;
-      return operationSources.some((source) => (
-        relPath === source.path
-        || (source.folder && relPath.startsWith(`${source.path}/`))
-      )) ? [token.label] : [];
-    }) ?? []
-  ));
+  const draftAffectedReferences = useAgStoreSelector((state) => (
+    state.sessions.flatMap((session) => (
+      session.composerDraft?.tokens.flatMap((token) => {
+        if (token.payload.kind !== "doc" && token.payload.kind !== "selection") return [];
+        const relPath = token.payload.relPath;
+        return operationSources.some((source) => (
+          relPath === source.path
+          || (source.folder && relPath.startsWith(`${source.path}/`))
+        )) ? [token.label] : [];
+      }) ?? []
+    ))
+  ), shallowEqual);
   const affectedReferences = [...new Set([
     ...(Array.isArray(consequences?.affected_references) ? consequences.affected_references.map(String) : []),
     ...draftAffectedReferences,
@@ -103,7 +106,7 @@ function DecisionRequestControls({ decision, sessionId }: { decision: PendingDec
     });
   };
 
-  const act = async (outcome: "confirm" | "cancel") => {
+  const act = async (outcome: "confirm" | "cancel", answer?: DecisionResolutionAnswer) => {
     if (submitting.current || agStore.getSnapshot().pendingDecision !== decision) return;
     submitting.current = true;
     setBusy(true);
@@ -116,7 +119,7 @@ function DecisionRequestControls({ decision, sessionId }: { decision: PendingDec
     };
     agStore.setCurrentAction(action);
     try {
-      const resolution = await resolveDecisionAndContinue(decision.requestId, outcome);
+      const resolution = await resolveDecisionAndContinue(decision.requestId, outcome, answer);
       const receipt = resolution.workspaceOperationReceipt;
       if (receipt && receipt.final_status !== "completed" && receipt.final_status !== "awaiting_content") {
         const failed = receipt.item_receipts.filter((item) => item.status === "failed");
@@ -153,6 +156,18 @@ function DecisionRequestControls({ decision, sessionId }: { decision: PendingDec
       setBusy(false);
     }
   };
+
+  if (questionPayload) {
+    return (
+      <QuestionDecisionCard
+        question={questionPayload}
+        busy={busy}
+        error={error}
+        onSubmit={(answer) => void act("confirm", answer)}
+        onCancel={() => void act("cancel")}
+      />
+    );
+  }
 
   return (
     <div className={`decisionbar decisionbar-${decision.kind}`}>

@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import type { JSONContent } from "@tiptap/core";
-import type { MessageContentPart, ReferenceTokenAttrs } from "../services/referencePayload";
+import type { MessageContentPart, ReferencePayload, ReferenceTokenAttrs } from "../services/referencePayload";
 
 /**
  * AG 会话状态投影层（AG-TURN · SM-AG-01 · X-FORBID-007）。
@@ -69,6 +69,65 @@ export interface AgentComposerDraft {
   doc: JSONContent;
   tokens: ReferenceTokenAttrs[];
   prompt: string;
+}
+
+/** 运行期待发队列项（仅前端视图层待发队列，不代表已创建的后端 AgentTurn）。 */
+export interface QueuedPromptItem {
+  id: string;
+  prompt: string;
+  references: ReferencePayload[];
+  displayParts: MessageContentPart[];
+  createdAt: number;
+}
+
+export const MAX_QUEUED_PROMPTS = 3;
+
+const DRAFT_STORAGE_PREFIX = "binder.ag.draft.v1.";
+
+function draftStorageKey(workspaceId: string, sessionId: string): string {
+  return `${DRAFT_STORAGE_PREFIX}${encodeURIComponent(workspaceId)}.${encodeURIComponent(sessionId)}`;
+}
+
+export function loadPersistedComposerDraft(workspaceId: string | undefined, sessionId: string): AgentComposerDraft | null {
+  if (!workspaceId || typeof window === "undefined" || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(draftStorageKey(workspaceId, sessionId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AgentComposerDraft>;
+    if (!parsed || typeof parsed !== "object" || !parsed.doc || typeof parsed.prompt !== "string" || !Array.isArray(parsed.tokens)) {
+      return null;
+    }
+    return {
+      doc: parsed.doc,
+      tokens: parsed.tokens,
+      prompt: parsed.prompt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function savePersistedComposerDraft(workspaceId: string | undefined, sessionId: string, draft: AgentComposerDraft): void {
+  if (!workspaceId || typeof window === "undefined" || !window.localStorage) return;
+  try {
+    const key = draftStorageKey(workspaceId, sessionId);
+    if (!draft.prompt.trim() && draft.tokens.length === 0) {
+      window.localStorage.removeItem(key);
+      return;
+    }
+    window.localStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    // 隐私模式或存储配额不足时静默降级
+  }
+}
+
+export function clearPersistedComposerDraft(workspaceId: string | undefined, sessionId: string): void {
+  if (!workspaceId || typeof window === "undefined" || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(draftStorageKey(workspaceId, sessionId));
+  } catch {
+    // 静默忽略
+  }
 }
 
 export interface WorkspaceReferenceMutation {
@@ -309,6 +368,8 @@ export interface AgSession {
   taskRuns?: TaskRunView[];
   /** 最近复杂目标的当前候选路线投影。 */
   taskPlans?: TaskPlanView[];
+  /** 运行期待发队列（上限 3 条；当前回合正常完成后按 FIFO 自动派发）。 */
+  queuedPrompts?: QueuedPromptItem[];
 }
 
 interface AgState {
@@ -838,13 +899,105 @@ export const agStore = {
       toolCalls: s.toolCalls.filter((t) => t.turnId !== turnId),
     }));
   },
+
+  // ── 运行期待发队列（next-turn Followup，上限 MAX_QUEUED_PROMPTS） ──
+  enqueuePrompt(
+    sessionId: string,
+    item: Omit<QueuedPromptItem, "id" | "createdAt">,
+  ): QueuedPromptItem | null {
+    const session = state.sessions.find((s) => s.id === sessionId);
+    if (!session) return null;
+    const existing = session.queuedPrompts ?? [];
+    if (existing.length >= MAX_QUEUED_PROMPTS) return null;
+    const created: QueuedPromptItem = {
+      ...item,
+      id: `qp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: Date.now(),
+    };
+    mapSession(sessionId, (s) => ({
+      ...s,
+      queuedPrompts: [...(s.queuedPrompts ?? []), created],
+    }));
+    return created;
+  },
+  updateQueuedPrompt(sessionId: string, itemId: string, prompt: string) {
+    const trimmed = prompt.trim();
+    if (!trimmed) return;
+    mapSession(sessionId, (s) => ({
+      ...s,
+      queuedPrompts: (s.queuedPrompts ?? []).map((q) =>
+        q.id === itemId
+          ? {
+              ...q,
+              prompt: trimmed,
+              displayParts: q.references.length ? q.displayParts : [{ type: "text", text: trimmed }],
+            }
+          : q,
+      ),
+    }));
+  },
+  removeQueuedPrompt(sessionId: string, itemId: string) {
+    mapSession(sessionId, (s) => ({
+      ...s,
+      queuedPrompts: (s.queuedPrompts ?? []).filter((q) => q.id !== itemId),
+    }));
+  },
+  shiftQueuedPrompt(sessionId: string): QueuedPromptItem | null {
+    const session = state.sessions.find((s) => s.id === sessionId);
+    const list = session?.queuedPrompts;
+    if (!list?.length) return null;
+    const [first, ...rest] = list;
+    mapSession(sessionId, (s) => ({ ...s, queuedPrompts: rest }));
+    return first;
+  },
+  clearQueuedPrompts(sessionId: string) {
+    mapSession(sessionId, (s) => (s.queuedPrompts?.length ? { ...s, queuedPrompts: [] } : s));
+  },
 };
+
+export function shallowEqual<T>(a: T, b: T): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!Object.is(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const keysA = Object.keys(a as Record<string, unknown>);
+  const keysB = Object.keys(b as Record<string, unknown>);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (
+      !Object.prototype.hasOwnProperty.call(b, key)
+      || !Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export function useAgStore(): AgState {
   return useSyncExternalStore(agStore.subscribe, agStore.getSnapshot);
 }
 
-/** P2 细粒度选择器订阅：仅在 selector 返回值变化（Object.is）时触发重渲。 */
-export function useAgStoreSelector<T>(selector: (state: AgState) => T): T {
-  return useSyncExternalStore(agStore.subscribe, () => selector(agStore.getSnapshot()));
+/** 细粒度选择器订阅：支持自定义 isEqual（默认 Object.is，可传 shallowEqual），仅在投影值真正变化时触发重渲。 */
+export function useAgStoreSelector<T>(
+  selector: (state: AgState) => T,
+  isEqual: (a: T, b: T) => boolean = Object.is,
+): T {
+  const cacheRef = useRef<{ hasValue: boolean; value: T }>({
+    hasValue: false,
+    value: undefined as T,
+  });
+  return useSyncExternalStore(agStore.subscribe, () => {
+    const next = selector(agStore.getSnapshot());
+    if (cacheRef.current.hasValue && isEqual(cacheRef.current.value, next)) {
+      return cacheRef.current.value;
+    }
+    cacheRef.current = { hasValue: true, value: next };
+    return next;
+  });
 }

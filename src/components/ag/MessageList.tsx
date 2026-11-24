@@ -1,6 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { activeSession, useAgStore, type ChatMessage, type ToolCallView } from "../../store/agStore";
-import { useDeStore, type DiffView } from "../../store/deStore";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { activeSession, shallowEqual, useAgStoreSelector, type ChatMessage, type ToolCallView } from "../../store/agStore";
+import { useDeStoreSelector, type DiffView } from "../../store/deStore";
 import type { MessageContentPart, ReferencePayload } from "../../services/referencePayload";
 import { DiffList } from "../de/DiffList";
 import { ToolCallCard } from "./ToolCallCard";
@@ -9,6 +9,12 @@ import { MessageFlow } from "./MessageFlow";
 import { startTurn, continueSavedResourceGroup, inspectTurnEffects } from "../../services/agService";
 import { currentActionLabel, isWaitingAction, selectTaskRunForSession } from "./taskRunView";
 import { parseSteerUserContent, splitFriendlyError } from "./toolLabels";
+import { useChatScrollFollow } from "./useChatScrollFollow";
+import { SecretMaskedText } from "./SecretMask";
+
+const LONG_HISTORY_THRESHOLD = 80;
+const INITIAL_VISIBLE_MESSAGES = 60;
+const LOAD_MORE_STEP = 40;
 
 /**
  * @GOV
@@ -25,13 +31,30 @@ import { parseSteerUserContent, splitFriendlyError } from "./toolLabels";
  * 人类消息靠右、AI 消息靠左（需求2，CSS .msg-user 对齐控制）。
  */
 export function MessageList() {
-  const state = useAgStore();
-  const { diffs } = useDeStore();
-  const session = activeSession(state);
+  const {
+    session,
+    sending,
+    activeTurn,
+    pendingDecision,
+    currentAction,
+    projectReports,
+  } = useAgStoreSelector((s) => ({
+    session: activeSession(s),
+    sending: s.sending,
+    activeTurn: s.activeTurn,
+    pendingDecision: s.pendingDecision,
+    currentAction: s.currentAction,
+    projectReports: s.projectReports,
+  }), shallowEqual);
+  const diffs = useDeStoreSelector(
+    (deState) => deState.diffs.filter((d) => d.sessionId === session.id),
+    shallowEqual,
+  );
   const { messages, toolCalls } = session;
   // 编排坞存在时由坞承担任务级状态，避免底部重复一条当前动作条。
   const taskRun = selectTaskRunForSession(session);
   const endRef = useRef<HTMLDivElement>(null);
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_MESSAGES);
   const [retryFeedback, setRetryFeedback] = useState<Record<string, string>>({});
   const [unverifiedRecovery, setUnverifiedRecovery] = useState<Record<string, {
     effectSummary?: string;
@@ -53,7 +76,7 @@ export function MessageList() {
 
   const regenerateMessage = async (assistantMsg: ChatMessage, userMsg: ChatMessage) => {
     const key = `${session.id}:${assistantMsg.id}`;
-    if (retryingRef.current || state.sending) return;
+    if (retryingRef.current || sending) return;
     retryingRef.current = true;
     setRetrying(key);
     setConfirmRegenId(null);
@@ -161,7 +184,7 @@ export function MessageList() {
   };
   const continueInterruptedTask = async (message: typeof messages[number], taskRunId: string) => {
     const key = `${session.id}:${message.id}`;
-    if (retryingRef.current || state.sending) return;
+    if (retryingRef.current || sending) return;
     retryingRef.current = true;
     setRetrying(key);
     setRetryFeedback((previous) => ({ ...previous, [key]: "" }));
@@ -189,15 +212,14 @@ export function MessageList() {
       setRetrying(null);
     }
   };
-  /** 贴底跟随标记（P2 ScrollFollow）：区分用户主动上滑阅读与程序增长，配合 ResizeObserver 与「回到底部」按钮。 */
-  const stickToBottomRef = useRef(true);
   const listRef = useRef<HTMLDivElement>(null);
-  const [showJumpToBottom, setShowJumpToBottom] = useState(false);
+
+  useEffect(() => {
+    setVisibleLimit(INITIAL_VISIBLE_MESSAGES);
+  }, [session.id]);
 
   const { sessionDiffs, fallbackDiffs, diffsByAnchor } = useMemo(() => {
-    const scoped = diffs
-      .filter((d) => d.sessionId === session.id)
-      .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+    const scoped = [...diffs].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
     const fallback: DiffView[] = [];
     const byAnchor = new Map<string, DiffView[]>();
     for (const d of scoped) {
@@ -210,7 +232,7 @@ export function MessageList() {
       }
     }
     return { sessionDiffs: scoped, fallbackDiffs: fallback, diffsByAnchor: byAnchor };
-  }, [diffs, session.id]);
+  }, [diffs]);
 
   const { fallbackToolCalls, toolCallsByAnchor } = useMemo(() => {
     const fallback: ToolCallView[] = [];
@@ -238,62 +260,51 @@ export function MessageList() {
   const diffsForMessage = (messageId: string) => diffsByAnchor.get(messageId) ?? EMPTY_DIFFS;
   const toolCallsForMessage = (messageId: string) => toolCallsByAnchor.get(messageId) ?? EMPTY_TOOLS;
 
-  const scrollToBottom = useCallback(() => {
-    const el = endRef.current?.closest(".chatpanel-scroll") as HTMLElement | null;
-    if (!el) return;
-    stickToBottomRef.current = true;
-    setShowJumpToBottom(false);
-    el.scrollTop = el.scrollHeight;
-  }, []);
+  const followSignal = useMemo(
+    () => ({ messages, diffs, toolCalls, currentAction }),
+    [messages, diffs, toolCalls, currentAction],
+  );
+  const { showJumpToBottom, scrollToBottom } = useChatScrollFollow(
+    listRef,
+    endRef,
+    session.id,
+    followSignal,
+  );
 
-  // 滚动容器（.chatpanel-scroll）贴底状态跟踪：用户向上滚动查看历史/卡片 → 暂停自动跟随并浮现「回到底部」；
-  // 回到底部阈值内 → 恢复跟随。
-  useEffect(() => {
-    const el = endRef.current?.closest(".chatpanel-scroll") as HTMLElement | null;
-    if (!el) return;
-    const update = () => {
-      const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
-      const isSticky = dist < 48;
-      stickToBottomRef.current = isSticky;
-      setShowJumpToBottom(!isSticky && el.scrollHeight > el.clientHeight + 96);
-    };
-    el.addEventListener("scroll", update, { passive: true });
-    update();
-    return () => el.removeEventListener("scroll", update);
-  }, []);
+  const hiddenMessageCount = messages.length > LONG_HISTORY_THRESHOLD
+    ? Math.max(0, messages.length - visibleLimit)
+    : 0;
+  const visibleMessages = hiddenMessageCount > 0 ? messages.slice(hiddenMessageCount) : messages;
 
-  // 监听消息流高度变化（工具展开、Mermaid 渲染、状态条出现），贴底时平滑跟随，上滑阅读时不打扰。
-  useEffect(() => {
-    const node = listRef.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      if (!stickToBottomRef.current) return;
-      const el = endRef.current?.closest(".chatpanel-scroll") as HTMLElement | null;
-      if (el) el.scrollTop = el.scrollHeight;
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  // 切换会话重置贴底状态
-  useEffect(() => {
-    stickToBottomRef.current = true;
-    setShowJumpToBottom(false);
-  }, [session.id]);
-
-  useEffect(() => {
-    if (!stickToBottomRef.current) return;
-    const el = endRef.current?.closest(".chatpanel-scroll") as HTMLElement | null;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [session.id, messages, diffs, toolCalls, state.currentAction]);
+  const loadOlderMessages = () => {
+    const scroller = endRef.current?.closest(".chatpanel-scroll") as HTMLElement | null;
+    const prevHeight = scroller?.scrollHeight ?? 0;
+    const prevTop = scroller?.scrollTop ?? 0;
+    setVisibleLimit((prev) => prev + LOAD_MORE_STEP);
+    if (scroller) {
+      requestAnimationFrame(() => {
+        const delta = scroller.scrollHeight - prevHeight;
+        if (delta > 0) scroller.scrollTop = prevTop + delta;
+      });
+    }
+  };
 
   return (
     <div className="msglist" ref={listRef}>
+      {hiddenMessageCount > 0 && (
+        <button
+          type="button"
+          className="msglist-load-older"
+          onClick={loadOlderMessages}
+        >
+          加载更早的 {hiddenMessageCount} 条消息
+        </button>
+      )}
       {messages.length === 0 && (
         <p className="muted msglist-empty">向 AI 描述你想要的修改，生成的改动将以 Diff 卡呈现，确认后才落盘。</p>
       )}
-      {messages.map((m, index) => {
+      {visibleMessages.map((m, visibleIndex) => {
+        const index = hiddenMessageCount + visibleIndex;
         const detailKey = `${session.id}:${m.id}`;
         const turnInProgressByTaskRun = Boolean(
           taskRun
@@ -302,8 +313,8 @@ export function MessageList() {
           && taskRun.sourceTurnIds.includes(m.turnId),
         );
         const turnHasActiveRuntime = Boolean(
-          (state.activeTurn?.sessionId === session.id && state.activeTurn.turnId === m.turnId)
-          || (state.pendingDecision?.sessionId === session.id && state.pendingDecision.turnId === m.turnId)
+          (activeTurn?.sessionId === session.id && activeTurn.turnId === m.turnId)
+          || (pendingDecision?.sessionId === session.id && pendingDecision.turnId === m.turnId)
           || messages.some((message) => message.turnId === m.turnId && (message.streaming || message.awaitingResourceSave))
           || turnInProgressByTaskRun,
         );
@@ -327,8 +338,8 @@ export function MessageList() {
         const isDraftFailure = m.role === "user"
           && m.turnStatus === "draft"
           && !m.retriedByTurnId
-          && (!state.activeTurn || state.activeTurn.turnId !== m.turnId)
-          && !(state.pendingDecision?.sessionId === session.id && state.pendingDecision.turnId === m.turnId)
+          && (!activeTurn || activeTurn.turnId !== m.turnId)
+          && !(pendingDecision?.sessionId === session.id && pendingDecision.turnId === m.turnId)
           && !messages.some((message) => message.turnId === m.turnId && message.awaitingResourceSave)
           && !turnInProgressByTaskRun
           && !turnHasPendingTool;
@@ -337,8 +348,8 @@ export function MessageList() {
         const turnStillRunning = interaction
           ? interaction.assistantMessages.some((item) => Boolean(
               item.streaming
-              || (state.activeTurn?.sessionId === session.id && state.activeTurn.turnId === item.turnId)
-              || (state.pendingDecision?.sessionId === session.id && state.pendingDecision.turnId === item.turnId)
+              || (activeTurn?.sessionId === session.id && activeTurn.turnId === item.turnId)
+              || (pendingDecision?.sessionId === session.id && pendingDecision.turnId === item.turnId)
               || item.turnStatus === "draft"
               || item.turnStatus === "clarifying"
               || item.awaitingResourceSave
@@ -366,7 +377,7 @@ export function MessageList() {
                     message={m}
                     toolCalls={toolCallsForMessage(m.id)}
                     diffs={diffsForMessage(m.id)}
-                    report={m.turnId ? state.projectReports[m.turnId] : undefined}
+                    report={m.turnId ? projectReports[m.turnId] : undefined}
                   />
                 )}
                 {showFooter && interaction && !turnStillRunning && (
@@ -376,7 +387,7 @@ export function MessageList() {
                     copied={copiedId === m.id}
                     confirmingRegenerate={confirmRegenId === m.id}
                     errorFeedback={retryFeedback[`${session.id}:${m.id}`]}
-                    retryDisabled={retrying !== null || state.sending || !interaction.userMessage}
+                    retryDisabled={retrying !== null || sending || !interaction.userMessage}
                     onCopy={() => void copyMessagesText(m.id, interaction.combinedText)}
                     onRegenerate={() => {
                       const userMsg = interaction.userMessage;
@@ -421,7 +432,7 @@ export function MessageList() {
                 <button
                   type="button"
                   className="msg-draft-retry-btn"
-                  disabled={retrying !== null || state.sending}
+                  disabled={retrying !== null || sending}
                   onClick={() => void retryMessage(m)}
                 >
                   重新生成
@@ -452,7 +463,7 @@ export function MessageList() {
                       <button
                         type="button"
                         className="msg-draft-retry-btn"
-                        disabled={retrying !== null || state.sending}
+                        disabled={retrying !== null || sending}
                         onClick={() => void continueInterruptedTask(m, unverifiedRecovery[detailKey].resumableTaskRunId!)}
                       >
                         继续未完成任务
@@ -461,7 +472,7 @@ export function MessageList() {
                     <button
                       type="button"
                       className="msg-draft-retry-btn"
-                      disabled={retrying !== null || state.sending}
+                      disabled={retrying !== null || sending}
                       onClick={() => void retryMessage(m, true)}
                     >
                       确认已核对，仍重新生成
@@ -474,7 +485,7 @@ export function MessageList() {
           {m.role === "assistant" && m.awaitingResourceSave && (
             <div className="msg-resource-save" role="status">
               等待审阅并保存 {m.awaitingResourceSave.path}；原任务尚未完成，后续操作未执行。
-              <button className="ghost" disabled={resumingSavedGroup || state.sending} onClick={()=>void continueSaved(m)}>核对已保存内容并继续</button>
+              <button className="ghost" disabled={resumingSavedGroup || sending} onClick={()=>void continueSaved(m)}>核对已保存内容并继续</button>
               {effectFeedback[`${session.id}:${m.id}`] && <span>{effectFeedback[`${session.id}:${m.id}`]}</span>}
             </div>
           )}
@@ -508,18 +519,18 @@ export function MessageList() {
 
       {/* AG-1.0-DECISION-CARD-01：任务级裁决已迁移至 Composer 上方的 DecisionBar（独立固定区），
           信息流内不再渲染裁决卡；此处仅保留单一实时当前动作状态条 + 独立秒级耗时。 */}
-      {!taskRun && state.currentAction?.sessionId === session.id && !state.pendingDecision && (
-        <div className={`turn-statusbar${isWaitingAction(state.currentAction) ? " turn-statusbar-waiting" : ""}`}>
-          {!isWaitingAction(state.currentAction) && <span className="turn-statusbar-spinner" aria-hidden />}
+      {!taskRun && currentAction?.sessionId === session.id && !pendingDecision && (
+        <div className={`turn-statusbar${isWaitingAction(currentAction) ? " turn-statusbar-waiting" : ""}`}>
+          {!isWaitingAction(currentAction) && <span className="turn-statusbar-spinner" aria-hidden />}
           <span
             className={`turn-statusbar-label${
-              !isWaitingAction(state.currentAction) ? " ag-shimmer" : ""
+              !isWaitingAction(currentAction) ? " ag-shimmer" : ""
             }`}
           >
-            {currentActionLabel(state.currentAction)}
+            {currentActionLabel(currentAction)}
           </span>
-          {!isWaitingAction(state.currentAction) && (
-            <ElapsedSeconds key={state.currentAction.turnId} />
+          {!isWaitingAction(currentAction) && (
+            <ElapsedSeconds key={currentAction.turnId} />
           )}
         </div>
       )}
@@ -557,7 +568,11 @@ function FriendlyErrorBody({ raw }: { raw: string }) {
           >
             {open ? "收起详情" : "查看详情"}
           </button>
-          {open && <div className="msg-error-tech-detail">{technicalDetail}</div>}
+          {open && (
+            <div className="msg-error-tech-detail">
+              <SecretMaskedText text={technicalDetail} />
+            </div>
+          )}
         </div>
       )}
     </div>

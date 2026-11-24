@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
   activeSession,
-  useAgStore,
+  shallowEqual,
+  useAgStoreSelector,
   type TaskRunView,
   type TaskRunViewStatus,
   type TaskStepView,
 } from "../../store/agStore";
-import { useDeStore } from "../../store/deStore";
+import { useDeStoreSelector } from "../../store/deStore";
 import { refreshSessionTaskRuns } from "../../services/agService";
 import { currentActionLabel, selectTaskRunForSession } from "./taskRunView";
 
@@ -30,16 +31,40 @@ const STEP_ICON: Record<string, string> = {
  * 终态 TaskRun 仅在最近一条用户消息仍属于该任务时展示，避免新对话继续挂着旧任务。
  */
 export function TaskRunDock() {
-  const state = useAgStore();
-  const session = activeSession(state);
-  const { diffs } = useDeStore();
-  const sessionId = session.id;
-  const run = selectTaskRunForSession(session);
-  const decision = state.pendingDecision
-    && (!state.pendingDecision.sessionId || state.pendingDecision.sessionId === sessionId)
-    ? state.pendingDecision
-    : null;
-  const turnActive = state.activeTurn?.sessionId === sessionId;
+  const { sessionId, run, plans, decision, turnActive, currentAction } = useAgStoreSelector((state) => {
+    const session = activeSession(state);
+    const sid = session.id;
+    const dec = state.pendingDecision
+      && (!state.pendingDecision.sessionId || state.pendingDecision.sessionId === sid)
+      ? state.pendingDecision
+      : null;
+    return {
+      sessionId: sid,
+      run: selectTaskRunForSession(session),
+      plans: session.taskPlans,
+      decision: dec,
+      turnActive: state.activeTurn?.sessionId === sid,
+      currentAction: state.currentAction?.sessionId === sid ? state.currentAction : null,
+    };
+  }, shallowEqual);
+
+  const { totalDiffCount, pendingDiffCount } = useDeStoreSelector((deState) => {
+    let pending = 0;
+    const runTurnIds = run ? new Set(run.sourceTurnIds) : null;
+    if (run && runTurnIds) {
+      for (const diff of deState.diffs) {
+        if (
+          diff.state === "pending"
+          && diff.sessionId === sessionId
+          && (diff.taskRunId === run.taskRunId || (diff.turnId ? runTurnIds.has(diff.turnId) : false))
+        ) {
+          pending += 1;
+        }
+      }
+    }
+    return { totalDiffCount: deState.diffs.length, pendingDiffCount: pending };
+  }, shallowEqual);
+
   const [expanded, setExpanded] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -50,26 +75,22 @@ export function TaskRunDock() {
   // 新提案/新裁决出现时补一次投影：TaskRun 在工具执行边界才落库，不能只等回合终态刷新。
   useEffect(() => {
     void refreshSessionTaskRuns(sessionId);
-  }, [sessionId, diffs.length, decision?.requestId]);
+  }, [sessionId, totalDiffCount, decision?.requestId]);
 
   if (!run) return null;
 
   const revision = run.currentRouteRevision ?? 1;
-  const plans = session.taskPlans ?? [];
-  const plan = plans.find((candidate) => candidate.taskRunId === run.taskRunId
+  const planList = plans ?? [];
+  const plan = planList.find((candidate) => candidate.taskRunId === run.taskRunId
     && candidate.routeRevision === revision)
-    ?? plans.find((candidate) => candidate.taskRunId === run.taskRunId);
+    ?? planList.find((candidate) => candidate.taskRunId === run.taskRunId);
   const revisionNote = revision > 1 ? plan?.summary ?? "" : "";
   const waitingNote = !decision && run.waitingOn.length > 0 ? run.waitingOn.join("；") : "";
   const completed = run.observedSteps.filter((step) => step.status === "completed").length;
   const total = run.observedSteps.length + run.candidateSteps.length;
   const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
-  const runTurnIds = new Set(run.sourceTurnIds);
-  const pendingDiffs = diffs.filter((diff) => diff.state === "pending"
-    && diff.sessionId === sessionId
-    && (diff.taskRunId === run.taskRunId || (diff.turnId ? runTurnIds.has(diff.turnId) : false)));
   const status = dockStatus(run, turnActive, Boolean(decision));
-  const action = turnActive && state.currentAction?.sessionId === sessionId ? state.currentAction : null;
+  const action = turnActive ? currentAction : null;
 
   const jumpToPending = () => {
     const scroller = rootRef.current?.closest(".chatpanel")?.querySelector(".chatpanel-scroll");
@@ -120,14 +141,14 @@ export function TaskRunDock() {
           <div className={`taskdock-fill is-${status.tone}`} style={{ width: `${percent}%` }} />
         </div>
         <span className="taskdock-count">{completed}/{total}</span>
-        {pendingDiffs.length > 0 && (
+        {pendingDiffCount > 0 && (
           <button
             type="button"
             className="taskdock-chip"
             title="跳到第一张待裁决修改卡"
             onClick={jumpToPending}
           >
-            待裁决 {pendingDiffs.length}
+            待裁决 {pendingDiffCount}
           </button>
         )}
         {revision > 1 && (

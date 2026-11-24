@@ -17,14 +17,23 @@ const STATE_LABEL: Record<ToolCallView["state"], string> = {
   skipped: "已跳过",
 };
 
+const PREVIEWABLE_TOOLS = new Set([
+  "web_search",
+  "read_spreadsheet_overview",
+  "read_spreadsheet_range",
+  "compare_docs",
+]);
+
 export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCallView }) {
   const { name, state, detail, executionReceipt } = tool;
   const [receiptOpen, setReceiptOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const rejected = executionReceipt?.executionStatus === "rejected";
   const stateLabel = rejected ? "受阻，未执行" : STATE_LABEL[state];
   const displayName = humanizeToolName(name);
   const cleanDetail = sanitizeToolDetail(detail);
   const isRunning = state === "executing";
+  const hasRichPreview = !isRunning && PREVIEWABLE_TOOLS.has(name) && Boolean(detail && detail.trim().length > 24);
 
   return (
     <div className={`toolcard toolcard-${state}${rejected ? " toolcard-rejected" : ""}`}>
@@ -39,6 +48,16 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
         </span>
         {cleanDetail && <span className="toolcard-detail">{cleanDetail}</span>}
         {stateLabel && <span className="toolcard-state">{stateLabel}</span>}
+        {hasRichPreview && (
+          <button
+            type="button"
+            className="toolcard-receipt-toggle"
+            aria-expanded={detailOpen}
+            onClick={() => setDetailOpen((prev) => !prev)}
+          >
+            {detailOpen ? "收起摘要" : "摘要"}
+          </button>
+        )}
         {executionReceipt && (
           <button
             type="button"
@@ -53,6 +72,11 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
       {isRunning && (
         <div className="toolcard-bar">
           <span className="toolcard-bar-indeterminate" />
+        </div>
+      )}
+      {hasRichPreview && detailOpen && detail && (
+        <div className="toolcard-preview" role="region" aria-label="工具结果摘要">
+          {detail}
         </div>
       )}
       {executionReceipt && receiptOpen && (

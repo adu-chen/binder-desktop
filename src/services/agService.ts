@@ -1964,9 +1964,23 @@ export async function acknowledgePreview(diffId: string): Promise<void> {
  * term_ref: TERM-AG-017, TERM-AG-001
  * boundary: in=DecisionRequestIdAndUserOutcome | out=SingleInFlightResolutionAndIdentityBoundAgentTurnContinuation | does_not=grantPermissionOrFabricateHistoricalTurn | consumer=BR-SYS-STATE-007,BR-SYS-STATE-008
  */
+export interface DecisionResolutionAnswer {
+  selectedLabel?: string;
+  freeformText?: string;
+}
+
+function formatDecisionAnswerSuffix(answer?: DecisionResolutionAnswer): string {
+  if (!answer) return "";
+  const parts: string[] = [];
+  if (answer.selectedLabel?.trim()) parts.push(`已选方案：${answer.selectedLabel.trim()}`);
+  if (answer.freeformText?.trim()) parts.push(`补充说明：${answer.freeformText.trim()}`);
+  return parts.length > 0 ? `\n\n[用户澄清选择] ${parts.join("；")}` : "";
+}
+
 export async function resolveDecisionAndContinue(
   requestId: string,
   outcome: "confirm" | "cancel",
+  answer?: DecisionResolutionAnswer,
 ): Promise<Awaited<ReturnType<typeof resolveDecision>>> {
   if (decisionsInFlight.has(requestId)) {
     throw { code: "AG_DECISION_IN_FLIGHT", message: "该决策正在提交，请等待结果。" };
@@ -2047,7 +2061,8 @@ export async function resolveDecisionAndContinue(
         await projectParkedCancellation(decisionTurn);
         return resolution;
       }
-      await startTurn(decisionTurn.prompt, {
+      const answerSuffix = outcome === "confirm" ? formatDecisionAnswerSuffix(answer) : "";
+      await startTurn(`${decisionTurn.prompt}${answerSuffix}`, {
         autoContinue: true,
         continuation: { taskRunId: resolution.taskRunId, decisionRequestId: requestId },
       });
@@ -3070,6 +3085,23 @@ async function startTurnWithOptions(
           if (!lastEditToolBlocked) {
             void maybeAutoContinueTask(sessionId, turnId, ev.stopReason, turnActiveDocPath, workspaceId)
               .catch((error) => console.error("[ag-task] auto continue failed", error));
+          }
+          // 轻量 Followup 队列自动派发：仅在正常完成（非取消/非错误）且无待裁决/澄清时顺序出队。
+          if (ev.stopReason !== "cancelled") {
+            const originWorkspaceId = workspaceId;
+            queueMicrotask(() => {
+              if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== originWorkspaceId) return;
+              const snap = agStore.getSnapshot();
+              if (snap.sending || snap.pendingDecision) return;
+              if (clarifyingTurns.has(sessionId)) return;
+              const nextQueued = agStore.shiftQueuedPrompt(sessionId);
+              if (!nextQueued) return;
+              void startTurn(nextQueued.prompt, {
+                targetSessionId: sessionId,
+                references: nextQueued.references,
+                displayParts: nextQueued.displayParts,
+              }).catch((error) => console.error("[ag-queue] dispatch failed", error));
+            });
           }
           break;
         case "error":

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import type { TabState } from "./edStore";
 import type { StyleOp } from "../services/edStyleOps";
 import type { TableEditPayload, TableSnapshot } from "../services/edTableOps";
@@ -468,4 +468,23 @@ export const deStore = {
 
 export function useDeStore(): DeState {
   return useSyncExternalStore(deStore.subscribe, deStore.getSnapshot);
+}
+
+/** 细粒度 Diff 选择器订阅：避免无关文档的 diff 变更触发 AG 组件重渲。 */
+export function useDeStoreSelector<T>(
+  selector: (state: DeState) => T,
+  isEqual: (a: T, b: T) => boolean = Object.is,
+): T {
+  const cacheRef = useRef<{ hasValue: boolean; value: T }>({
+    hasValue: false,
+    value: undefined as T,
+  });
+  return useSyncExternalStore(deStore.subscribe, () => {
+    const next = selector(deStore.getSnapshot());
+    if (cacheRef.current.hasValue && isEqual(cacheRef.current.value, next)) {
+      return cacheRef.current.value;
+    }
+    cacheRef.current = { hasValue: true, value: next };
+    return next;
+  });
 }

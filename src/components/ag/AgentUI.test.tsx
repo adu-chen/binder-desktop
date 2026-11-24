@@ -19,6 +19,7 @@ import { TaskRunDock } from "./TaskRunDock";
 import { ToolCallCard } from "./ToolCallCard";
 import { MessageMarkdown } from "./MessageMarkdown";
 import { DecisionBar } from "./DecisionBar";
+import { QueueDock } from "./QueueDock";
 import { AgentVerificationPanel } from "./AgentVerificationPanel";
 import { invoke } from "@tauri-apps/api/core";
 vi.mock("@tauri-apps/api/core", async (original) => ({
@@ -51,6 +52,7 @@ const agServiceMock = vi.hoisted(() => ({
   switchAgentSession: vi.fn(),
   closeAgentSession: vi.fn(),
   cancelActiveTurn: vi.fn(),
+  steerActiveTurn: vi.fn(),
   resolveDecisionAndContinue: vi.fn(),
   inspectTurnEffects: vi.fn(),
   continueSavedResourceGroup: vi.fn(),
@@ -66,6 +68,7 @@ vi.mock("../../services/agService", () => ({
   switchAgentSession: agServiceMock.switchAgentSession,
   closeAgentSession: agServiceMock.closeAgentSession,
   cancelActiveTurn: agServiceMock.cancelActiveTurn,
+  steerActiveTurn: agServiceMock.steerActiveTurn,
   resolveDecisionAndContinue: agServiceMock.resolveDecisionAndContinue,
   inspectTurnEffects: agServiceMock.inspectTurnEffects,
   continueSavedResourceGroup: agServiceMock.continueSavedResourceGroup,
@@ -466,7 +469,11 @@ describe("Composer · 引用令牌", () => {
     expect(screen.getAllByText("选区 a.md#abcdef[2-5]").length).toBeGreaterThanOrEqual(1);
 
     act(() => agStore.setActiveTurn("session-1", "turn-1"));
-    fireEvent.click(screen.getByTitle("停止当前 Agent 回合"));
+    const stopButton = screen.getByTitle("停止当前 Agent 回合");
+    expect(stopButton.querySelector("svg")).toBeTruthy();
+    expect(stopButton.querySelector("svg circle")).toBeTruthy();
+    expect(stopButton.textContent?.trim()).toBe("");
+    fireEvent.click(stopButton);
     expect(agServiceMock.cancelActiveTurn).toHaveBeenCalledTimes(1);
   });
 
@@ -576,6 +583,8 @@ describe("Composer · 引用令牌", () => {
       expect(button.disabled).toBe(false);
       return button;
     });
+    expect(sendButton.querySelectorAll("svg path")).toHaveLength(2);
+    expect(sendButton.textContent?.trim()).toBe("");
     fireEvent.click(sendButton);
 
     expect(agServiceMock.startTurn).toHaveBeenCalledWith(
@@ -1729,5 +1738,168 @@ describe("Plan B UI 降噪与状态同步", () => {
     const session = agStore.getSnapshot().sessions.find((s) => s.id === sessionId)!;
     expect(session.messages.find((m) => m.id === "u-old")?.turnStatus).toBe("draft");
     expect(session.messages.find((m) => m.id === "a-old")?.toolCalls?.[0].state).toBe("failed");
+  });
+});
+
+describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列", () => {
+  beforeEach(() => {
+    agStore.reset();
+    deStore.reset();
+    wsStore.reset();
+    agServiceMock.resolveDecisionAndContinue.mockReset();
+    agServiceMock.steerActiveTurn.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("W1-B：双态 KaTeX（流式字面量、落定渲染）、10~20 不误伤删除线、代码块高亮与一键复制", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const source = [
+      "范围 10~20 天，行内公式 $E = mc^2$。",
+      "",
+      "$$a^2 + b^2 = c^2$$",
+      "",
+      "```ts",
+      "const count = 42;",
+      "```",
+    ].join("\n");
+
+    const { container, rerender } = render(<MessageMarkdown content={source} streaming />);
+    // 流式期禁用 KaTeX，防半截公式闪红
+    expect(container.querySelector(".katex")).toBeNull();
+    expect(container.textContent).toContain("$E = mc^2$");
+    // singleTilde: false，10~20 不变成 <del>
+    expect(container.querySelector("del")).toBeNull();
+
+    // 落定后渲染行内与块级 KaTeX
+    rerender(<MessageMarkdown content={source} streaming={false} />);
+    expect(container.querySelectorAll(".katex").length).toBeGreaterThanOrEqual(2);
+    expect(container.querySelector(".tok-kw")?.textContent).toBe("const");
+
+    // 一键复制代码
+    const copyBtn = screen.getByRole("button", { name: "复制代码" });
+    fireEvent.click(copyBtn);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("const count = 42;"));
+    expect(copyBtn.textContent).toBe("已复制");
+  });
+
+  it("W3-B：敏感凭证在 Markdown 与错误详情中默认打码，支持单条显隐切换", () => {
+    const fakeKey = "sk-test1234567890abcdef1234";
+    const { container } = render(<MessageMarkdown content={`配置密钥 ${fakeKey} 已加载`} />);
+    expect(container.textContent).not.toContain(fakeKey);
+    expect(container.textContent).toContain("••••");
+
+    fireEvent.click(screen.getByRole("button", { name: "显示敏感凭证" }));
+    expect(container.textContent).toContain(fakeKey);
+
+    fireEvent.click(screen.getByRole("button", { name: "隐藏敏感凭证" }));
+    expect(container.textContent).not.toContain(fakeKey);
+  });
+
+  it("W2-A：DecisionBar 消费 questionPayload 渲染结构化单选/推荐预选与自由输入", async () => {
+    const sessionId = agStore.newSession();
+    agServiceMock.resolveDecisionAndContinue.mockResolvedValue({ status: "waiting", taskRunId: "tr-1" });
+    agStore.setPendingDecision({
+      sessionId,
+      turnId: "turn-q1",
+      requestId: "req-q1",
+      kind: "plan_choice",
+      payload: {
+        summary: "请选择改写风格",
+        questionPayload: {
+          question: "请选择改写风格",
+          context: "当前文稿偏技术报告",
+          allowFreeform: true,
+          options: [
+            { label: "正式公文", displayLabel: "正式公文", description: "严谨克制", recommended: false },
+            { label: "精简提纲", displayLabel: "精简提纲（推荐）", description: "突出结论", recommended: true },
+          ],
+        },
+      },
+    });
+
+    render(<DecisionBar />);
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toHaveLength(2);
+    expect(radios[1].getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.change(screen.getByLabelText("补充其他要求"), { target: { value: "控制在 500 字内" } });
+    fireEvent.click(screen.getByRole("button", { name: "确认选择并继续" }));
+
+    await waitFor(() => {
+      expect(agServiceMock.resolveDecisionAndContinue).toHaveBeenCalledWith("req-q1", "confirm", {
+        selectedLabel: "精简提纲",
+        freeformText: "控制在 500 字内",
+      });
+    });
+  });
+
+  it("W2-C：QueueDock 展示待发队列并支持展开、编辑、删除与转纠偏", async () => {
+    const sessionId = agStore.newSession();
+    agStore.setActiveTurn(sessionId, "turn-run");
+    const first = agStore.enqueuePrompt(sessionId, {
+      prompt: "下一步润色第二章",
+      references: [],
+      displayParts: [{ type: "text", text: "下一步润色第二章" }],
+    });
+    agStore.enqueuePrompt(sessionId, {
+      prompt: "最后统一术语",
+      references: [],
+      displayParts: [{ type: "text", text: "最后统一术语" }],
+    });
+    expect(first).toBeTruthy();
+
+    render(<QueueDock />);
+    const header = screen.getByRole("button", { name: /待发送队列 · 2 条/ });
+    fireEvent.click(header);
+    expect(screen.getByText("下一步润色第二章")).toBeTruthy();
+    expect(screen.getByText("最后统一术语")).toBeTruthy();
+
+    agServiceMock.steerActiveTurn.mockResolvedValue(true);
+    const steerButtons = screen.getAllByRole("button", { name: "转纠偏" });
+    fireEvent.click(steerButtons[0]);
+    await waitFor(() => expect(agServiceMock.steerActiveTurn).toHaveBeenCalledWith("下一步润色第二章"));
+    expect(agStore.getSnapshot().sessions.find((s) => s.id === sessionId)?.queuedPrompts).toHaveLength(1);
+  });
+
+  it("W3-A & W3-C：高价值工具卡支持展开摘要，超长历史会话默认分页加载", () => {
+    const sessionId = agStore.newSession();
+    for (let i = 0; i < 85; i += 1) {
+      agStore.pushMessage(sessionId, {
+        id: `m-${i}`,
+        role: i % 2 === 0 ? "user" : "assistant",
+        content: `历史消息第 ${i} 条`,
+      });
+    }
+
+    render(<MessageList />);
+    const loadOlderBtn = screen.getByRole("button", { name: "加载更早的 25 条消息" });
+    expect(loadOlderBtn).toBeTruthy();
+    expect(screen.queryByText("历史消息第 0 条")).toBeNull();
+
+    fireEvent.click(loadOlderBtn);
+    expect(screen.getByText("历史消息第 0 条")).toBeTruthy();
+
+    cleanup();
+    render(
+      <ToolCallCard
+        tool={{
+          id: "tc-web",
+          name: "web_search",
+          state: "done",
+          detail: "命中 3 条权威来源：example.com/report、docs.example.org/spec、blog.example.net/summary",
+        }}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: "摘要" });
+    fireEvent.click(toggle);
+    expect(screen.getByRole("region", { name: "工具结果摘要" }).textContent).toContain("example.com/report");
   });
 });

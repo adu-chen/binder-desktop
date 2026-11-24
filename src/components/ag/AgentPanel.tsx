@@ -1,12 +1,46 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useAgStore } from "../../store/agStore";
+import { agStore, useAgStoreSelector } from "../../store/agStore";
 import { MessageList } from "./MessageList";
 import { TaskRunDock } from "./TaskRunDock";
 import { Composer } from "./Composer";
 import { DecisionBar } from "./DecisionBar";
+import { QueueDock } from "./QueueDock";
 import { DiffAllActionsBar } from "../de/DiffAllActionsBar";
 import { startReferenceDrag } from "../../services/referenceDrag";
 import { closeAgentSession, deleteAgentSession, newAgentSession, switchAgentSession } from "../../services/agService";
+
+interface SessionTabMeta {
+  id: string;
+  title: string;
+  archived: boolean;
+  placeholder?: boolean;
+  createdAt: number;
+}
+
+interface AgentPanelSlice {
+  tabs: SessionTabMeta[];
+  activeSessionId: string;
+  sending: boolean;
+}
+
+function samePanelSlice(a: AgentPanelSlice, b: AgentPanelSlice): boolean {
+  if (a.activeSessionId !== b.activeSessionId || a.sending !== b.sending) return false;
+  if (a.tabs.length !== b.tabs.length) return false;
+  for (let i = 0; i < a.tabs.length; i += 1) {
+    const x = a.tabs[i];
+    const y = b.tabs[i];
+    if (
+      x.id !== y.id
+      || x.title !== y.title
+      || x.archived !== y.archived
+      || x.placeholder !== y.placeholder
+      || x.createdAt !== y.createdAt
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 // 开发验证入口默认隐藏；仅显式设置 VITE_ENABLE_AGENT_VERIFICATION=1 时在 dev 构建中恢复。
 const VERIFICATION_ENTRY_ENABLED =
@@ -23,7 +57,20 @@ const VerificationPanel = VERIFICATION_ENTRY_ENABLED
  * AI 调用前经订阅门禁硬门（X-SEQ-001，后端 ensure_gate_passed）；客户端不持密钥（X-FORBID-001）。
  */
 export function AgentPanel() {
-  const { sessions, activeSessionId, sending } = useAgStore();
+  const { tabs: sessions, activeSessionId, sending } = useAgStoreSelector<AgentPanelSlice>(
+    (state) => ({
+      tabs: state.sessions.map((s) => ({
+        id: s.id,
+        title: s.title,
+        archived: s.archived,
+        placeholder: s.placeholder,
+        createdAt: s.createdAt,
+      })),
+      activeSessionId: state.activeSessionId,
+      sending: state.sending,
+    }),
+    samePanelSlice,
+  );
   const [histOpen, setHistOpen] = useState(false);
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
@@ -80,16 +127,17 @@ export function AgentPanel() {
               aria-selected={s.id === activeSessionId}
               className={`agtab${s.id === activeSessionId ? " active" : ""}`}
               draggable
-              onDragStart={(e) =>
+              onDragStart={(e) => {
+                const liveSession = agStore.getSnapshot().sessions.find((candidate) => candidate.id === s.id);
                 startReferenceDrag(e.dataTransfer, {
                   kind: "session",
                   sessionId: s.id,
                   title: s.title,
-                  messages: s.messages
+                  messages: (liveSession?.messages ?? [])
                     .filter((m) => !m.error && m.content.trim())
                     .map((m) => ({ role: m.role, content: m.content })),
-                })
-              }
+                });
+              }}
               onClick={() => switchAgentSession(s.id)}
               title={s.title}
             >
@@ -243,6 +291,7 @@ export function AgentPanel() {
         </>
       )}
 
+      <QueueDock />
       <Composer />
     </div>
   );

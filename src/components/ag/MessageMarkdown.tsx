@@ -1,8 +1,13 @@
-import { isValidElement, memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Children, isValidElement, memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import type { Components } from "react-markdown";
+import { CodeBlock } from "./CodeBlock";
+import { handleCopyKatexAsTex, MathFormula, renderInlineMathText, splitDisplayMathSegments } from "./MessageMath";
+import { SecretMaskedText } from "./SecretMask";
+
+const REMARK_PLUGINS: [typeof remarkGfm, { singleTilde: boolean }][] = [[remarkGfm, { singleTilde: false }]];
 
 /**
  * @GOV
@@ -16,13 +21,45 @@ import type { Components } from "react-markdown";
 const MemoMarkdownBlock = memo(function MemoMarkdownBlock({
   content,
   streaming,
+  mathEnabled,
 }: {
   content: string;
   streaming: boolean;
+  mathEnabled: boolean;
 }) {
-  const components = useMemo(() => createComponents(streaming), [streaming]);
+  const components = useMemo(() => createComponents(streaming, mathEnabled), [streaming, mathEnabled]);
+  const mathSegments = useMemo(
+    () => (mathEnabled ? splitDisplayMathSegments(content) : null),
+    [content, mathEnabled],
+  );
+
+  if (mathSegments && (mathSegments.length > 1 || mathSegments[0]?.kind === "math_display")) {
+    return (
+      <>
+        {mathSegments.map((seg, idx) =>
+          seg.kind === "math_display" ? (
+            <MathFormula key={`dm-${idx}`} tex={seg.tex} display />
+          ) : (
+            <ReactMarkdown
+              key={`md-${idx}`}
+              remarkPlugins={REMARK_PLUGINS}
+              rehypePlugins={[[rehypeSanitize, schema]]}
+              components={components}
+            >
+              {seg.text}
+            </ReactMarkdown>
+          ),
+        )}
+      </>
+    );
+  }
+
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSanitize, schema]]} components={components}>
+    <ReactMarkdown
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={[[rehypeSanitize, schema]]}
+      components={components}
+    >
       {content}
     </ReactMarkdown>
   );
@@ -83,20 +120,21 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   if (streaming && blocks && blocks.length > 1) {
     const lastIdx = blocks.length - 1;
     return (
-      <div className="msg-md">
+      <div className="msg-md" onCopy={handleCopyKatexAsTex}>
         {blocks.map((block, index) => (
           <MemoMarkdownBlock
             key={index}
             content={block}
             streaming={index === lastIdx}
+            mathEnabled={false}
           />
         ))}
       </div>
     );
   }
   return (
-    <div className="msg-md">
-      <MemoMarkdownBlock content={content} streaming={streaming} />
+    <div className="msg-md" onCopy={handleCopyKatexAsTex}>
+      <MemoMarkdownBlock content={content} streaming={streaming} mathEnabled={!streaming} />
     </div>
   );
 });
@@ -357,9 +395,28 @@ function MermaidBlock({ code, streaming }: { code: string; streaming: boolean })
   );
 }
 
-function createComponents(streaming: boolean): Components {
+function enhanceTextChildren(children: ReactNode, mathEnabled: boolean): ReactNode {
+  return Children.map(children, (child) => {
+    if (typeof child !== "string") return child;
+    if (mathEnabled && (child.includes("$") || child.includes("\\("))) {
+      return renderInlineMathText(child);
+    }
+    return <SecretMaskedText text={child} />;
+  });
+}
+
+function createComponents(streaming: boolean, mathEnabled: boolean): Components {
   return {
     a: SafeLink,
+    p({ children, ...props }) {
+      return <p {...props}>{enhanceTextChildren(children, mathEnabled)}</p>;
+    },
+    li({ children, ...props }) {
+      return <li {...props}>{enhanceTextChildren(children, mathEnabled)}</li>;
+    },
+    td({ children, ...props }) {
+      return <td {...props}>{enhanceTextChildren(children, mathEnabled)}</td>;
+    },
     table({ children, ...props }) {
       return (
         <div className="msg-table-wrap">
@@ -368,28 +425,30 @@ function createComponents(streaming: boolean): Components {
       );
     },
     pre({ children }) {
-      const child = isValidElement<{ className?: string; children?: React.ReactNode }>(children) ? children : null;
-      if (child && /\blanguage-mermaid\b/.test(child.props?.className ?? "")) {
+      const child = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children : null;
+      const className = child?.props?.className ?? "";
+      if (child && /\blanguage-mermaid\b/.test(className)) {
         const code = String(child.props.children ?? "").replace(/\n$/, "");
         return <MermaidBlock code={code} streaming={streaming} />;
       }
+      if (child && /\blanguage-(?:math|latex|tex)\b/i.test(className)) {
+        const code = String(child.props.children ?? "").replace(/\n$/, "");
+        if (mathEnabled) return <MathFormula tex={code} display />;
+        return <CodeBlock code={code} language="math" streaming />;
+      }
+      if (child) {
+        const match = /language-([\w-]+)/.exec(className);
+        const code = String(child.props.children ?? "").replace(/\n$/, "");
+        return <CodeBlock code={code} language={match?.[1]} streaming={streaming} />;
+      }
       return <pre className="msg-pre">{children}</pre>;
     },
-  code({ className, children, ...props }) {
-    const match = /language-([\w-]+)/.exec(className ?? "");
-    if (match) {
+    code({ className, children, ...props }) {
       return (
         <code className={className} {...props}>
-          <span className="msg-code-lang">{match[1]}</span>
           {children}
         </code>
       );
-    }
-    return (
-      <code className={className} {...props}>
-        {children}
-      </code>
-    );
-  },
-};
+    },
+  };
 }
