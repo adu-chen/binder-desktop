@@ -8,7 +8,7 @@ use crate::ag::blocks::{AgentEditableBlock, AgentEditableSnapshot};
 use crate::ipc::IpcError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 // 单张裁决卡的切分与载荷上限由 `edit_support` 的单一来源负责。
 const MAX_TEXT_UTF16: usize = 200_000;
@@ -260,22 +260,28 @@ fn validate_after_node(
     Ok(())
 }
 
+fn build_block_index(snapshot: &AgentEditableSnapshot) -> HashMap<&str, &AgentEditableBlock> {
+    let mut index = HashMap::with_capacity(snapshot.blocks.len());
+    for block in &snapshot.blocks {
+        if let Some(id) = block.block_id.as_deref() {
+            index.entry(id).or_insert(block);
+        }
+    }
+    index
+}
+
 fn target_for<'a>(
-    snapshot: &'a AgentEditableSnapshot,
+    block_index: &HashMap<&'a str, &'a AgentEditableBlock>,
     block_id: &str,
 ) -> Result<&'a AgentEditableBlock, IpcError> {
-    snapshot
-        .blocks
-        .iter()
-        .find(|block| block.block_id.as_deref() == Some(block_id))
-        .ok_or_else(|| {
-            IpcError::new(
-                "AG_ANCHOR_LOST",
-                &format!("未找到 block_id={block_id} 的结构化块"),
-                true,
-                false,
-            )
-        })
+    block_index.get(block_id).copied().ok_or_else(|| {
+        IpcError::new(
+            "AG_ANCHOR_LOST",
+            &format!("未找到 block_id={block_id} 的结构化块"),
+            true,
+            false,
+        )
+    })
 }
 
 fn validate_inserted_node(
@@ -431,6 +437,7 @@ pub fn validate_and_build(
     if requested.is_empty() {
         return Err(invalid("operations 数量必须至少为 1".to_string()));
     }
+    let block_index = build_block_index(snapshot);
     let mut seen = BTreeSet::new();
     let mut canonical = Vec::with_capacity(requested.len());
     for operation in requested {
@@ -450,7 +457,7 @@ pub fn validate_and_build(
                         operation.block_id
                     )));
                 }
-                let target = target_for(snapshot, &operation.block_id)?;
+                let target = target_for(&block_index, &operation.block_id)?;
                 if target.role != "content"
                     || !target
                         .capabilities
@@ -495,7 +502,7 @@ pub fn validate_and_build(
                     )));
                 }
                 // 校验锚点块存在
-                let anchor = target_for(snapshot, &operation.block_id)?;
+                let anchor = target_for(&block_index, &operation.block_id)?;
                 if anchor.role != "content" {
                     return Err(IpcError::new(
                         "AG_BLOCK_OPERATION_TARGET_READONLY",
@@ -570,7 +577,7 @@ pub fn validate_and_build(
                         operation.block_id
                     )));
                 }
-                let target = target_for(snapshot, &operation.block_id)?;
+                let target = target_for(&block_index, &operation.block_id)?;
                 let content_deletable = target.role == "content"
                     && target
                         .capabilities
@@ -598,6 +605,17 @@ pub fn validate_and_build(
                         false,
                     ));
                 }
+                if (!operation.fingerprint.trim().is_empty()
+                    && target.fingerprint.as_deref() != Some(operation.fingerprint.as_str()))
+                    || (!operation.expected_node_type.trim().is_empty()
+                        && target.node_type.as_deref()
+                            != Some(operation.expected_node_type.as_str()))
+                {
+                    return Err(stale(format!(
+                        "块 {} 的类型或 fingerprint 已变化，请重新读取文档后再删除",
+                        operation.block_id
+                    )));
+                }
                 if target.node_json.is_null() {
                     return Err(IpcError::new(
                         "AG_BLOCK_OPERATION_TARGET_READONLY",
@@ -606,12 +624,22 @@ pub fn validate_and_build(
                         false,
                     ));
                 }
+                let resolved_fingerprint = if operation.fingerprint.trim().is_empty() {
+                    target.fingerprint.clone().unwrap_or_default()
+                } else {
+                    operation.fingerprint
+                };
+                let resolved_node_type = if operation.expected_node_type.trim().is_empty() {
+                    target.node_type.clone().unwrap_or_default()
+                } else {
+                    operation.expected_node_type
+                };
                 // 删除块：beforeNode 为被删块完整节点，afterNode 置 null 标记删除（前端渲染删除线）。
                 canonical.push(StructuredBlockOperation {
                     op: operation.op,
                     block_id: operation.block_id,
-                    fingerprint: operation.fingerprint,
-                    expected_node_type: operation.expected_node_type,
+                    fingerprint: resolved_fingerprint,
+                    expected_node_type: resolved_node_type,
                     before_node: target.node_json.clone(),
                     after_node: Value::Null,
                     adjudication_group: operation.adjudication_group,
@@ -1504,5 +1532,57 @@ mod tests {
         assert_eq!(split_groups.len(), 2);
         assert_eq!(split_groups[0].operations[0].block_id, "h-1");
         assert_eq!(split_groups[1].operations[0].block_id, "p-tail");
+    }
+
+    #[test]
+    fn delete_node_validates_fingerprint_and_node_type_and_backfills_canonical_anchor() {
+        let mut current = snapshot();
+        current.blocks[0].capabilities = vec!["delete_node".into()];
+
+        // 1. 传入过期 fingerprint → AG_BLOCK_OPERATION_BASE_STALE
+        let stale_fp = validate_and_build(
+            &serde_json::json!({
+                "base": {"sessionVersion": 7, "contentHash": "base-hash"},
+                "operations": [{
+                    "op": "delete_node",
+                    "blockId": "p-1",
+                    "fingerprint": "stale-fp",
+                    "expectedNodeType": "paragraph"
+                }]
+            }),
+            &current,
+        )
+        .unwrap_err();
+        assert_eq!(stale_fp.code, "AG_BLOCK_OPERATION_BASE_STALE");
+
+        // 2. 传入不匹配的 expectedNodeType → AG_BLOCK_OPERATION_BASE_STALE
+        let wrong_type = validate_and_build(
+            &serde_json::json!({
+                "base": {"sessionVersion": 7, "contentHash": "base-hash"},
+                "operations": [{
+                    "op": "delete_node",
+                    "blockId": "p-1",
+                    "expectedNodeType": "heading"
+                }]
+            }),
+            &current,
+        )
+        .unwrap_err();
+        assert_eq!(wrong_type.code, "AG_BLOCK_OPERATION_BASE_STALE");
+
+        // 3. 省略 fingerprint 时回填当前目标块的真实 fingerprint
+        let ok = validate_and_build(
+            &serde_json::json!({
+                "base": {"sessionVersion": 7, "contentHash": "base-hash"},
+                "operations": [{
+                    "op": "delete_node",
+                    "blockId": "p-1"
+                }]
+            }),
+            &current,
+        )
+        .unwrap();
+        assert_eq!(ok.operations[0].fingerprint, "block-v1-abc");
+        assert_eq!(ok.operations[0].expected_node_type, "paragraph");
     }
 }

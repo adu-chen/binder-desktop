@@ -50,6 +50,23 @@ pub fn cap_text(input: &str, cap: usize, note: &str) -> String {
     format!("{head}\n{note}")
 }
 
+/// 首尾保留截断（保留前 65% + 省略中间字符数说明 + 后 35%），避免长会话丢失最新轮次或长文档丢失文末结论。
+pub fn cap_text_head_tail(input: &str, cap: usize, note: &str) -> String {
+    let total = input.chars().count();
+    if total <= cap {
+        return input.to_string();
+    }
+    if cap < 40 {
+        return cap_text(input, cap, note);
+    }
+    let head_len = (cap * 65) / 100;
+    let tail_len = cap.saturating_sub(head_len);
+    let omitted = total.saturating_sub(head_len + tail_len);
+    let head: String = input.chars().take(head_len).collect();
+    let tail: String = input.chars().skip(total - tail_len).collect();
+    format!("{head}\n{note}（省略中间 {omitted} 字符）\n{tail}")
+}
+
 /**
  * @GOV
  * codes:    BR-REF-VERIFY-001-GUARD-REF-REF-INJECT-002
@@ -183,10 +200,10 @@ pub fn format_payload_context(
     match payload {
         ReferencePayload::Doc { rel_path, .. } => match doc {
             Some(DocRead::Loaded { content }) => {
-                let capped = cap_text(
+                let capped = cap_text_head_tail(
                     content,
                     cap,
-                    "[引用文档较长，已截取前部；需要完整内容可用 read_doc]",
+                    "[引用文档较长，已保留首尾；需要完整内容可用 read_doc]",
                 );
                 format!("引用文档「{rel_path}」：\n{capped}")
             }
@@ -235,7 +252,7 @@ pub fn format_payload_context(
                 .map(|m| format!("{}: {}", m.role, m.content))
                 .collect::<Vec<_>>()
                 .join("\n");
-            let capped = cap_text(&body, cap, "[引用会话较长，已截取前部]");
+            let capped = cap_text_head_tail(&body, cap, "[引用会话较长，已保留首尾]");
             format!("引用会话「{title}」：\n{capped}")
         }
         ReferencePayload::Memory { title, content, .. } => {
@@ -273,7 +290,7 @@ pub fn format_payload_context(
         ReferencePayload::LongText {
             text, char_count, ..
         } => {
-            let capped = cap_text(text, cap, "[引用长文本较长，已截取前部]");
+            let capped = cap_text_head_tail(text, cap, "[引用长文本较长，已保留首尾]");
             format!("引用长文本（{char_count} 字）：\n{capped}")
         }
         ReferencePayload::File {
@@ -650,5 +667,43 @@ mod tests {
             }
             SelectionCheck::Stale { reason } => panic!("expected Located, got Stale: {reason}"),
         }
+    }
+
+    #[test]
+    fn session_and_doc_truncation_preserves_head_and_tail_with_omitted_count() {
+        let body = format!("HEAD_MARKER_{}_TAIL_MARKER", "中".repeat(200));
+        let doc = ReferencePayload::Doc {
+            rel_path: "long.md".to_string(),
+            label: None,
+        };
+        let doc_out = format_payload_context(
+            &doc,
+            Some(DocRead::Loaded { content: &body }),
+            None,
+            80,
+        );
+        assert!(doc_out.contains("HEAD_MARKER"));
+        assert!(doc_out.contains("TAIL_MARKER"));
+        assert!(doc_out.contains("省略中间"));
+
+        let session = ReferencePayload::Session {
+            session_id: "s-long".to_string(),
+            title: "长讨论".to_string(),
+            messages: vec![
+                crate::types::ReferenceSessionMessage {
+                    role: "user".to_string(),
+                    content: format!("开场问题_{}", "甲".repeat(120)),
+                },
+                crate::types::ReferenceSessionMessage {
+                    role: "assistant".to_string(),
+                    content: "最终结论_FINAL_DECISION".to_string(),
+                },
+            ],
+            label: None,
+        };
+        let session_out = format_payload_context(&session, None, None, 80);
+        assert!(session_out.contains("开场问题"));
+        assert!(session_out.contains("FINAL_DECISION"));
+        assert!(session_out.contains("省略中间"));
     }
 }

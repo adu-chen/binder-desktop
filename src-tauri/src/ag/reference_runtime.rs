@@ -163,6 +163,9 @@ fn payload_identity(
     }
 }
 
+pub(super) type TurnSnapshotCache =
+    std::collections::HashMap<String, Result<ag::blocks::AgentEditableSnapshot, IpcError>>;
+
 /**
  * @GOV
  * codes:    BR-AG-DATA-001-RB-AG-AG-TURN-017
@@ -172,10 +175,21 @@ fn payload_identity(
  * term_ref: TERM-REF-003
  * boundary: in=ReferencePayloadAndAgentReadContext | out=explicitReferenceContextBlock(validatedReadSnapshot) | delegate=reference::context::format_payload_context | consumer=BR-AG-DATA-001
  */
+#[cfg(test)]
 pub(super) fn build_reference_context_projection(
     payload: &ReferencePayload,
     read_ctx: Option<&ag::blocks::AgentReadContext>,
     cap: usize,
+) -> ReferenceContextProjection {
+    let mut cache = TurnSnapshotCache::new();
+    build_reference_context_projection_cached(payload, read_ctx, cap, &mut cache)
+}
+
+pub(super) fn build_reference_context_projection_cached(
+    payload: &ReferencePayload,
+    read_ctx: Option<&ag::blocks::AgentReadContext>,
+    cap: usize,
+    snapshot_cache: &mut TurnSnapshotCache,
 ) -> ReferenceContextProjection {
     use crate::reference::context::{DocRead, SelectionCheck};
 
@@ -185,10 +199,13 @@ pub(super) fn build_reference_context_projection(
     let mut trust_level = ag::context::PromptTrustLevelV1::UserProvidedData;
     let text = match payload {
         ReferencePayload::Doc { rel_path, .. } => match read_ctx {
-            Some(ctx) => match ctx.snapshot(rel_path) {
+            Some(ctx) => match snapshot_cache
+                .entry(rel_path.clone())
+                .or_insert_with(|| ctx.snapshot(rel_path))
+            {
                 Ok(snapshot) => {
                     original_char_count = snapshot.content.chars().count();
-                    freshness = snapshot_freshness(ctx, rel_path, &snapshot);
+                    freshness = snapshot_freshness(ctx, rel_path, snapshot);
                     provenance = format!("{provenance}:{}", snapshot.source);
                     trust_level = ag::context::PromptTrustLevelV1::CurrentFact;
                     crate::reference::context::format_payload_context(
@@ -222,9 +239,12 @@ pub(super) fn build_reference_context_projection(
             ),
         },
         ReferencePayload::Selection { rel_path, .. } => match read_ctx {
-            Some(ctx) => match ctx.snapshot(rel_path) {
+            Some(ctx) => match snapshot_cache
+                .entry(rel_path.clone())
+                .or_insert_with(|| ctx.snapshot(rel_path))
+            {
                 Ok(snapshot) => {
-                    freshness = snapshot_freshness(ctx, rel_path, &snapshot);
+                    freshness = snapshot_freshness(ctx, rel_path, snapshot);
                     provenance = format!("{provenance}:{}", snapshot.source);
                     let check = match payload {
                         ReferencePayload::Selection {

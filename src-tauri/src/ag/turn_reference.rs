@@ -1,9 +1,57 @@
 //! AgentTurn 显式目标集合与引用上下文装配。
 
 use super::prompt_runtime::{MENTION_CAP, REFERENCE_TOTAL_CAP};
-use super::reference_runtime::{build_reference_context_projection, BlockRef};
+use super::reference_runtime::{
+    build_reference_context_projection_cached, BlockRef, TurnSnapshotCache,
+};
 use crate::ag;
 use crate::types::ReferencePayload;
+
+/// 计算单回合显式引用的语义身份去重键（忽略 `label` 等纯展示字段，避免 `mentions` 与 `references`
+/// 因展示标签不同重复注入同一资源而耗尽总预算）；无稳定身份的载荷（如 `LongText`）返回 `None` 不去重。
+fn reference_dedup_key(payload: &ReferencePayload) -> Option<String> {
+    match payload {
+        ReferencePayload::Doc { rel_path, .. } => Some(format!("doc:{}", rel_path.trim())),
+        ReferencePayload::Selection {
+            rel_path,
+            block_id,
+            start,
+            end,
+            block_ids,
+            end_offset,
+            text,
+            ..
+        } => Some(format!(
+            "sel:{}|{}|{:?}|{:?}|{:?}|{:?}|{}",
+            rel_path.trim(),
+            block_id,
+            start,
+            end,
+            block_ids,
+            end_offset,
+            text
+        )),
+        ReferencePayload::Session { session_id, .. } => Some(format!("session:{session_id}")),
+        ReferencePayload::Url { url, .. } => Some(format!("url:{}", url.trim())),
+        ReferencePayload::Memory { entry_id, .. } => entry_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .map(|id| format!("memory:{id}")),
+        ReferencePayload::Knowledge { entry_id, .. } => entry_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .map(|id| format!("knowledge:{id}")),
+        ReferencePayload::Template { template_id, .. } => template_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .map(|id| format!("template:{id}")),
+        ReferencePayload::File { path, .. } => path
+            .as_deref()
+            .filter(|path| !path.is_empty())
+            .map(|path| format!("file:{}", path.trim())),
+        ReferencePayload::LongText { .. } => None,
+    }
+}
 
 pub(super) struct TurnReferenceRuntime {
     pub(super) mention_block: Option<String>,
@@ -30,37 +78,21 @@ pub(super) fn build_turn_reference_runtime(
     let mut prompt_envelopes = Vec::new();
     let mut reference_chars = 0usize;
     let mut seen = std::collections::HashSet::new();
+    let mut snapshot_cache = TurnSnapshotCache::new();
     let mut deduplicated_count = 0;
     let mut append_payload = |payload: &ReferencePayload| {
-        let identified = match payload {
-            ReferencePayload::Doc { .. }
-            | ReferencePayload::Selection { .. }
-            | ReferencePayload::Session { .. }
-            | ReferencePayload::Url { .. } => true,
-            ReferencePayload::Memory { entry_id, .. }
-            | ReferencePayload::Knowledge { entry_id, .. } => {
-                entry_id.as_ref().is_some_and(|id| !id.is_empty())
+        if let Some(key) = reference_dedup_key(payload) {
+            if !seen.insert(key) {
+                deduplicated_count += 1;
+                return None;
             }
-            ReferencePayload::Template { template_id, .. } => {
-                template_id.as_ref().is_some_and(|id| !id.is_empty())
-            }
-            ReferencePayload::File { path, .. } => {
-                path.as_ref().is_some_and(|path| !path.is_empty())
-            }
-            ReferencePayload::LongText { .. } => false,
-        };
-        if identified
-            && !seen.insert(serde_json::to_string(payload).expect("reference serialization"))
-        {
-            deduplicated_count += 1;
-            None
-        } else {
-            Some(build_reference_context_projection(
-                payload,
-                Some(read_ctx),
-                MENTION_CAP,
-            ))
         }
+        Some(build_reference_context_projection_cached(
+            payload,
+            Some(read_ctx),
+            MENTION_CAP,
+            &mut snapshot_cache,
+        ))
     };
     let mut append_projection =
         |mut projection: super::reference_runtime::ReferenceContextProjection| {
@@ -219,5 +251,30 @@ mod tests {
             .mention_block
             .as_deref()
             .is_some_and(|text| text.contains("引用总预算已裁剪")));
+    }
+
+    #[test]
+    fn reference_dedup_ignores_display_label_differences_for_same_identity() {
+        let ctx = ag::blocks::AgentReadContext::new(std::path::Path::new("."), vec![]).unwrap();
+        let refs = vec![
+            ReferencePayload::Doc {
+                rel_path: "notes/plan.md".into(),
+                label: Some("计划文档".into()),
+            },
+            ReferencePayload::Url {
+                url: "https://example.com/spec".into(),
+                title: Some("Spec A".into()),
+                label: Some("链接A".into()),
+            },
+            ReferencePayload::Url {
+                url: "https://example.com/spec".into(),
+                title: Some("Spec B".into()),
+                label: Some("链接B".into()),
+            },
+        ];
+        let runtime =
+            build_turn_reference_runtime(&["notes/plan.md".into()], &[], &refs, &ctx);
+        assert_eq!(runtime.deduplicated_count, 2);
+        assert_eq!(runtime.prompt_envelopes.len(), 2);
     }
 }

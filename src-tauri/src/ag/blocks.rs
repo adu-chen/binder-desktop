@@ -855,16 +855,89 @@ fn is_html_block_tag(tag: &str) -> bool {
     )
 }
 
+/// 引号感知地查找从 `open_lt`（指向 `<`）开始的标签结束 `>` 字节偏移。
+fn find_html_tag_end(html: &str, open_lt: usize) -> Option<usize> {
+    let rest = html.get(open_lt..)?;
+    let mut quote: Option<char> = None;
+    for (rel, ch) in rest.char_indices().skip(1) {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+        } else if ch == '\'' || ch == '"' {
+            quote = Some(ch);
+        } else if ch == '>' {
+            return Some(open_lt + rel);
+        }
+    }
+    None
+}
+
+/// 嵌套深度感知地查找与 `<tag ...>` 配对的闭标签 `</tag>`，返回 `(inner_end, after_close)`。
+fn find_matching_close_tag(
+    lower: &str,
+    html: &str,
+    tag: &str,
+    inner_start: usize,
+) -> Option<(usize, usize)> {
+    let mut depth = 1usize;
+    let mut pos = inner_start;
+    while let Some(rel_lt) = lower[pos..].find('<') {
+        let lt = pos + rel_lt;
+        if lower[lt..].starts_with("<!--") {
+            pos = lower[lt + 4..]
+                .find("-->")
+                .map(|end| lt + 4 + end + 3)
+                .unwrap_or(lower.len());
+            continue;
+        }
+        let Some(gt) = find_html_tag_end(html, lt) else {
+            return None;
+        };
+        let body = lower[lt + 1..gt].trim();
+        if let Some(after_slash) = body.strip_prefix('/') {
+            let name = after_slash
+                .split(|c: char| c.is_whitespace() || c == '/')
+                .next()
+                .unwrap_or("");
+            if name == tag {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((lt, gt + 1));
+                }
+            }
+        } else if !body.starts_with('!') && !body.starts_with('?') && !body.ends_with('/') {
+            let name = body
+                .split(|c: char| c.is_whitespace() || c == '/')
+                .next()
+                .unwrap_or("");
+            if name == tag {
+                depth += 1;
+            }
+        }
+        pos = gt + 1;
+    }
+    None
+}
+
 /// 扫描 HTML 块级元素，记录 inner 字节区间 + strip 文本。
 ///
 /// `data-block-id` 是稳定锚，有则保留；普通 `<p>/<h1>/...` 没有稳定锚时仍投影为 block_index，
 /// 避免 HTML 编辑模型在 AG 侧变成空块，进而让模型只依赖历史上下文。
+/// M5 修复：开标签扫描跳过引号内 `>`、跳过 HTML 注释，闭标签按同标签嵌套深度配对。
 fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
     let mut blocks = Vec::new();
     let mut search = 0usize;
     let lower = html.to_ascii_lowercase();
     while let Some(rel_lt) = lower[search..].find('<') {
         let open_lt = search + rel_lt;
+        if lower[open_lt..].starts_with("<!--") {
+            search = lower[open_lt + 4..]
+                .find("-->")
+                .map(|end| open_lt + 4 + end + 3)
+                .unwrap_or(lower.len());
+            continue;
+        }
         let name_start = open_lt + 1;
         let Some(first) = lower[name_start..].chars().next() else {
             break;
@@ -873,10 +946,9 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
             search = name_start + first.len_utf8();
             continue;
         }
-        let Some(rel_gt) = lower[open_lt..].find('>') else {
+        let Some(open_gt) = find_html_tag_end(html, open_lt) else {
             break;
         };
-        let open_gt = open_lt + rel_gt;
         let name_end = lower[name_start..open_gt]
             .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
             .map(|p| name_start + p)
@@ -892,12 +964,12 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
             continue;
         }
         let inner_start = open_gt + 1;
-        let close = format!("</{tag}>");
-        let Some(rel_close) = lower[inner_start..].find(&close) else {
+        let Some((inner_end, after_close)) =
+            find_matching_close_tag(&lower, html, tag, inner_start)
+        else {
             search = inner_start;
             continue;
         };
-        let inner_end = inner_start + rel_close;
         let inner = &html[inner_start..inner_end];
         blocks.push(DocBlock {
             block_id: attr_value(open_tag, "data-block-id"),
@@ -905,7 +977,7 @@ fn parse_html_blocks(html: &str) -> Vec<DocBlock> {
             text: strip_tags(inner).trim().to_string(),
             inner_span: Some((inner_start, inner_end)),
         });
-        search = inner_end + close.len();
+        search = after_close;
     }
     blocks
 }
@@ -1616,5 +1688,23 @@ mod tests {
             assert_eq!(ci_snap.content, "LOGICAL_DIRTY");
         }
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parse_html_blocks_handles_nested_same_tags_comments_and_quoted_gt() {
+        let html = "<!-- <p>commented</p> -->\
+            <div data-block-id=\"outer\" title=\"a > b\">前部<div>内层</div>尾部</div>\
+            <p data-block-id=\"p2\">下一段</p>";
+        let blocks = parse_blocks(html, true);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].block_id.as_deref(), Some("outer"));
+        assert_eq!(blocks[0].text, "前部内层尾部");
+        assert_eq!(blocks[1].block_id.as_deref(), Some("p2"));
+        assert_eq!(blocks[1].text, "下一段");
+
+        let replaced = replace_block_by_id(html, "outer", "已替换").unwrap();
+        assert!(replaced.contains("<div data-block-id=\"outer\" title=\"a > b\">已替换</div>"));
+        assert!(replaced.contains("<p data-block-id=\"p2\">下一段</p>"));
+        assert!(!replaced.contains("尾部"));
     }
 }
