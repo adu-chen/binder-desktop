@@ -1,6 +1,6 @@
 // 供应商适配 + 归一化流式（PI-GW-DEV-03 从 server.mjs 拆出）。
 // openai/deepseek 共享 OpenAI 兼容；anthropic 独立 Messages API（含请求/tools 翻译 + tool_use 解析）。
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 export const PROVIDERS = {
   openai: { kind: 'openai', url: 'https://api.openai.com/v1/chat/completions' },
@@ -612,6 +612,10 @@ function toGeminiPayload(messages, tools, maxTokens) {
       if (text) pushContent('user', [{ text }]);
     }
   }
+  // Gemini GenerateContent 要求首条对话消息必须为 role === 'user'（奇数历史裁剪可能以 model 开头）。
+  if (contents.length > 0 && contents[0].role === 'model') {
+    contents.unshift({ role: 'user', parts: [{ text: '[DATA-ONLY session_history continued]' }] });
+  }
   const body = { contents };
   if (systemParts.length) body.systemInstruction = { parts: systemParts };
   if (Array.isArray(tools) && tools.length) {
@@ -669,6 +673,8 @@ async function streamGemini(provider, { model, messages, apiKey, maxTokens, tool
     return;
   }
   const toolCalls = [];
+  const startedAt = performance.now();
+  let lastReasoningProgressAt = -5000;
   const contentHash = createHash('sha256');
   let contentBytes = 0;
   let contentDeltaCount = 0;
@@ -683,14 +689,22 @@ async function streamGemini(provider, { model, messages, apiKey, maxTokens, tool
       const parts = candidate.content?.parts;
       if (Array.isArray(parts)) {
         for (const part of parts) {
-          if (typeof part.text === 'string' && part.text) {
+          if (part.thought === true) {
+            // Gemini 2.5 Pro 内部思考片段绝不泄漏到用户可见正文，按 5s 节流发射内容无关进度心跳。
+            const elapsedMs = Math.round(performance.now() - startedAt);
+            if (elapsedMs - lastReasoningProgressAt >= 5000) {
+              lastReasoningProgressAt = elapsedMs;
+              sse(res, 'progress', { phase: 'reasoning' });
+            }
+          } else if (typeof part.text === 'string' && part.text) {
             contentHash.update(part.text);
             contentBytes += Buffer.byteLength(part.text);
             contentDeltaCount++;
             sse(res, 'chunk', { text: part.text });
           } else if (part.functionCall && typeof part.functionCall.name === 'string') {
+            // 使用跨轮唯一 UUID 后缀，避免多轮工具循环第 2 轮重复 gemini-call-1 触发 AG_MODEL_TOOL_ID_INVALID。
             toolCalls.push({
-              id: `gemini-call-${toolCalls.length + 1}`,
+              id: `gemini-call-${randomUUID().replace(/-/g, '').slice(0, 12)}`,
               name: part.functionCall.name,
               arguments: JSON.stringify(part.functionCall.args ?? {}),
             });

@@ -1,5 +1,5 @@
-import { useDeStore } from "../../store/deStore";
-import { useAgStoreSelector } from "../../store/agStore";
+import { resolveProposalBatchCohort, useDeStore } from "../../store/deStore";
+import { shallowEqual, useAgStoreSelector } from "../../store/agStore";
 import { acceptAllDiffs, rejectAllDiffs } from "../../services/deService";
 
 /**
@@ -10,11 +10,19 @@ import { acceptAllDiffs, rejectAllDiffs } from "../../services/deService";
  */
 export function DiffAllActionsBar() {
   const { diffs, batchState } = useDeStore();
-  const activeSessionId = useAgStoreSelector((s) => s.activeSessionId);
-  // 仅统计当前活动会话的可裁决项，避免切会话后误采纳/误拒绝其他会话的 DiffCard。
-  const pending = diffs.filter(
-    (d) => d.state === "pending" && !d.readonly && (!d.sessionId || d.sessionId === activeSessionId),
-  );
+  const { activeSessionId, defaultSessionId } = useAgStoreSelector((s) => ({
+    activeSessionId: s.activeSessionId,
+    defaultSessionId: s.sessions[0]?.id ?? "",
+  }), shallowEqual);
+  // 严格按会话隔离（无 sessionId 的持久化卡仅归属默认会话，不跨会话泄漏），
+  // 并过滤预览排队中及未收齐/失效的 ProposalBatch 卡片。
+  const pending = diffs.filter((d) => {
+    if (d.state !== "pending" || d.readonly || d.draftPreviewState === "queued") return false;
+    const ownerSessionId = d.sessionId ?? defaultSessionId;
+    if (ownerSessionId !== activeSessionId) return false;
+    const cohort = resolveProposalBatchCohort(diffs, d);
+    return cohort.status !== "waiting" && cohort.status !== "invalid";
+  });
   const pendingCount = pending.length;
   // 同一 TaskRun 的分块卡合并显示，避免长任务被误认为多个互不相关的任务。
   const taskCount = new Set(

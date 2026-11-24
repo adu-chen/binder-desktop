@@ -5,6 +5,7 @@ import { wsStore } from "../store/wsStore";
 import { edStore } from "../store/edStore";
 import { deStore } from "../store/deStore";
 import { agStore } from "../store/agStore";
+import { assistStore } from "../store/assistStore";
 import { tabsStore } from "../store/tabsStore";
 import { fetchDocs } from "./wsService";
 import { clearDocProjection } from "./docService";
@@ -18,6 +19,7 @@ import { persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessio
 function resetDownstreamStores() {
   clearDocProjection();
   resetAgServiceState();
+  assistStore.close();
   wsStore.reset();
   edStore.reset();
   tabsStore.reset();

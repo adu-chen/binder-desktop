@@ -524,14 +524,17 @@ test('Anthropic sums cache tokens into promptTokens, normalizes zero-arg tool_us
   expect(dsReqs[0].messages[1].reasoning_content).toBe('');
 });
 
-test('Gemini translates systemInstruction, multimodal inlineData, functionDeclarations, and streams tool_calls with usage', async () => {
+test('Gemini translates systemInstruction, multimodal inlineData, functionDeclarations, hides thought parts, and emits unique cross-round tool_call IDs', async () => {
   const gemini = { id: 'gemini', kind: 'gemini', url: 'https://example.invalid/gemini' };
-  const { output, requests } = await runProvider([
+  const sseEvents = [
     {
       candidates: [{
         content: {
           role: 'model',
-          parts: [{ functionCall: { name: 'read_doc', args: { path: 'notes/a.md' } } }],
+          parts: [
+            { thought: true, text: 'PRIVATE_GEMINI_THOUGHT' },
+            { functionCall: { name: 'read_doc', args: { path: 'notes/a.md' } } },
+          ],
         },
         finishReason: 'STOP',
       }],
@@ -542,7 +545,8 @@ test('Gemini translates systemInstruction, multimodal inlineData, functionDeclar
         cachedContentTokenCount: 900,
       },
     },
-  ], gemini, {
+  ];
+  const opts = {
     model: 'gemini-2.5-pro',
     maxTokens: 4096,
     messages: [
@@ -558,7 +562,9 @@ test('Gemini translates systemInstruction, multimodal inlineData, functionDeclar
     tools: [
       { type: 'function', function: { name: 'read_doc', description: 'read', parameters: { type: 'object' } } },
     ],
-  });
+  };
+  const { output, requests } = await runProvider(sseEvents, gemini, opts);
+  const { output: outputRound2 } = await runProvider(sseEvents, gemini, opts);
   expect(requests).toHaveLength(1);
   expect(requests[0].systemInstruction).toEqual({ parts: [{ text: 'STATIC_SYS' }] });
   expect(requests[0].contents[0].parts).toEqual([
@@ -567,10 +573,19 @@ test('Gemini translates systemInstruction, multimodal inlineData, functionDeclar
   ]);
   expect(requests[0].tools[0].functionDeclarations[0].name).toBe('read_doc');
   expect(requests[0].generationConfig).toEqual({ maxOutputTokens: 4096 });
-  const frame = output.split('\n\n').find((part) => part.startsWith('event: tool_calls'));
-  const payload = JSON.parse(frame.slice(frame.indexOf('data: ') + 6));
-  expect(payload.tool_calls).toEqual([{ id: 'gemini-call-1', name: 'read_doc', arguments: '{"path":"notes/a.md"}' }]);
-  expect(payload.usage).toEqual({
+  // 内部 thought 绝不泄漏到正文 chunk，且触发 reasoning 进度心跳
+  expect(output).not.toContain('PRIVATE_GEMINI_THOUGHT');
+  expect(output).toMatch(/event: progress\ndata: {"phase":"reasoning"}/);
+  const frame1 = output.split('\n\n').find((part) => part.startsWith('event: tool_calls'));
+  const payload1 = JSON.parse(frame1.slice(frame1.indexOf('data: ') + 6));
+  const frame2 = outputRound2.split('\n\n').find((part) => part.startsWith('event: tool_calls'));
+  const payload2 = JSON.parse(frame2.slice(frame2.indexOf('data: ') + 6));
+  expect(payload1.tool_calls[0].id).toMatch(/^gemini-call-[0-9a-f]{12}$/);
+  expect(payload2.tool_calls[0].id).toMatch(/^gemini-call-[0-9a-f]{12}$/);
+  expect(payload1.tool_calls[0].id).not.toBe(payload2.tool_calls[0].id);
+  expect(payload1.tool_calls[0].name).toBe('read_doc');
+  expect(payload1.tool_calls[0].arguments).toBe('{"path":"notes/a.md"}');
+  expect(payload1.usage).toEqual({
     promptTokens: 1200,
     completionTokens: 45,
     totalTokens: 1245,
@@ -578,4 +593,21 @@ test('Gemini translates systemInstruction, multimodal inlineData, functionDeclar
     cacheReadTokens: 900,
     cacheWriteTokens: null,
   });
+
+  // 奇数历史裁剪后首条为 assistant 时，补齐前置 user 消息
+  const { requests: orphanReqs } = await runProvider(
+    [{ candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] }],
+    gemini,
+    {
+      model: 'gemini-2.5-pro',
+      messages: [
+        { role: 'system', content: 'SYS' },
+        { role: 'assistant', content: '孤立回复' },
+        { role: 'user', content: '继续' },
+      ],
+    },
+  );
+  expect(orphanReqs[0].contents[0].role).toBe('user');
+  expect(orphanReqs[0].contents[1].role).toBe('model');
+  expect(orphanReqs[0].contents[2].role).toBe('user');
 });

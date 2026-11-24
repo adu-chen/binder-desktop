@@ -4780,11 +4780,16 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             break ProviderRoundResult::Cancelled;
                         }
                         CompactionOutcome::Skipped => {
-                            // 兜底溢出自救：当 continuation < 4 无法走 LLM 摘要时，尝试卸载较早多模态图片并收缩旧历史。
-                            let offloaded = ag::compaction::offload_oldest_images(
+                            // 兜底溢出自救：当 continuation < 4 无法走 LLM 摘要时，卸载较早多模态图片（含首轮与续轮）并收缩旧历史。
+                            let offloaded_cont = ag::compaction::offload_oldest_images(
                                 &mut self.st.continuation_messages,
-                                0,
+                                4,
                             );
+                            let offloaded_base = ag::compaction::offload_oldest_images(
+                                &mut self.frozen_base_messages,
+                                4,
+                            );
+                            let offloaded = offloaded_cont + offloaded_base;
                             let shrunk = shrink_session_history_if_exceeded(
                                 &mut self.frozen_base_messages,
                                 &self.st.tools,

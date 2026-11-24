@@ -2404,6 +2404,14 @@ export function resetAgServiceState(): void {
   resumedTaskRunIds.clear();
   autoContinueProgress.clear();
   turnSaveChain.clear();
+  taskRefreshInFlight.clear();
+  taskRefreshPending.clear();
+  retryRequests.clear();
+  if (devLogFlushTimer !== null) {
+    clearTimeout(devLogFlushTimer);
+    devLogFlushTimer = null;
+  }
+  devLogQueue.length = 0;
 }
 
 export async function deleteAgentSession(sessionId: string): Promise<void> {

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { deStore, type DiffView, type ExpiredReason } from "../store/deStore";
+import { deStore, resolveProposalBatchCohort, type DiffView, type ExpiredReason } from "../store/deStore";
+import { agStore } from "../store/agStore";
 import { edStore } from "../store/edStore";
 import { closeStore } from "../store/closeStore";
 import { tabsStore } from "../store/tabsStore";
@@ -424,9 +425,14 @@ export async function generateSampleDiff(): Promise<void> {
  */
 export async function acceptDiff(diffId: string): Promise<void> {
   try {
-    const diff = deStore.getSnapshot().diffs.find((d) => d.diffId === diffId);
-    // 当前编辑器预览尚未完成时，不能把 pending proposal 误走成后台写盘接受。
+    const allDiffs = deStore.getSnapshot().diffs;
+    const diff = allDiffs.find((d) => d.diffId === diffId);
+    // 当前编辑器预览尚未完成，或所属 ProposalBatch 尚未收齐/已失效时，拒绝接受。
     if (diff?.draftPreviewState === "queued") return;
+    if (diff) {
+      const cohort = resolveProposalBatchCohort(allDiffs, diff);
+      if (cohort.status === "waiting" || cohort.status === "invalid") return;
+    }
     if (diff?.state === "error" && !diff.draftApplied) return;
     const { openPath } = edStore.getSnapshot();
     if (diff?.draftApplied && diff.blockOpsPayload) {
@@ -669,8 +675,15 @@ export async function rejectDiff(diffId: string): Promise<void> {
  */
 export async function acceptAllDiffs(sessionId?: string): Promise<void> {
   const { diffs } = deStore.getSnapshot();
-  const inScope = (d: DiffView) => !sessionId || !d.sessionId || d.sessionId === sessionId;
-  const appliable = diffs.filter((d) => d.state === "pending" && !d.readonly && inScope(d));
+  const defaultSessionId = agStore.getSnapshot().sessions[0]?.id ?? "";
+  const inScope = (d: DiffView) => !sessionId || (d.sessionId ?? defaultSessionId) === sessionId;
+  const appliable = diffs.filter((d) => {
+    if (d.state !== "pending" || d.readonly || d.draftPreviewState === "queued" || !inScope(d)) {
+      return false;
+    }
+    const cohort = resolveProposalBatchCohort(diffs, d);
+    return cohort.status !== "waiting" && cohort.status !== "invalid";
+  });
   const expired = diffs.filter((d) => ["expired", "conflict", "error"].includes(d.state) && inScope(d));
   if (appliable.length === 0) return;
   deStore.setBatch("applying", expired.length);
@@ -682,7 +695,8 @@ export async function acceptAllDiffs(sessionId?: string): Promise<void> {
 
 export async function rejectAllDiffs(sessionId?: string): Promise<void> {
   const { diffs } = deStore.getSnapshot();
-  const inScope = (d: DiffView) => !sessionId || !d.sessionId || d.sessionId === sessionId;
+  const defaultSessionId = agStore.getSnapshot().sessions[0]?.id ?? "";
+  const inScope = (d: DiffView) => !sessionId || (d.sessionId ?? defaultSessionId) === sessionId;
   for (const d of diffs.filter((x) => x.state === "pending" && !x.readonly && inScope(x))) {
     await rejectDiff(d.diffId);
   }

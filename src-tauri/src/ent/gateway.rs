@@ -14,6 +14,7 @@ pub(crate) fn default_model(provider: &str) -> String {
     match provider {
         "openai" => "gpt-4o-mini",
         "anthropic" => "claude-sonnet-4-6",
+        "gemini" => "gemini-2.5-pro",
         _ => "deepseek-chat",
     }
     .to_string()
