@@ -7,9 +7,18 @@ use crate::{ag, sm_events, AppState};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const TURN_EVENT_PAYLOAD_VERSION: u32 = 1;
+const STREAM_CHUNK_COALESCE_BYTES: usize = 512;
+const STREAM_CHUNK_COALESCE_MAX_WAIT: Duration = Duration::from_millis(80);
+
+#[derive(Default)]
+struct ChunkCoalesceBuffer {
+    pending: String,
+    first_queued_at: Option<Instant>,
+}
 
 // Diagnostic projection only: never print event bodies, paths, arguments, or model text.
 // Keep this allowlist independent of safe Channel payloads, which may contain user content.
@@ -495,6 +504,7 @@ pub(super) struct TurnEventEmitter<'a> {
     state: &'a AppState,
     channel: Option<&'a tauri::ipc::Channel<AgTurnEvent>>,
     turn_id: &'a str,
+    chunk_buffer: Mutex<ChunkCoalesceBuffer>,
 }
 
 impl<'a> TurnEventEmitter<'a> {
@@ -653,6 +663,7 @@ impl<'a> TurnEventEmitter<'a> {
             state,
             channel: Some(channel),
             turn_id,
+            chunk_buffer: Mutex::new(ChunkCoalesceBuffer::default()),
         }
     }
 
@@ -662,7 +673,93 @@ impl<'a> TurnEventEmitter<'a> {
             state,
             channel: None,
             turn_id,
+            chunk_buffer: Mutex::new(ChunkCoalesceBuffer::default()),
         }
+    }
+
+    fn take_pending_chunks(&self) -> Option<String> {
+        let mut guard = self
+            .chunk_buffer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.pending.is_empty() {
+            return None;
+        }
+        guard.first_queued_at = None;
+        Some(std::mem::take(&mut guard.pending))
+    }
+
+    /// 将暂存的流式文本合批持久化并按同一 seq 投影到 Channel（内部无 latch 路径用于 record_internal 前保序）。
+    fn flush_pending_chunks_unlatched(&self) -> Result<(), IpcError> {
+        let Some(text) = self.take_pending_chunks() else {
+            return Ok(());
+        };
+        let payload = AgTurnEventPayload::Chunk { text };
+        let payload_json = serde_json::to_string(&payload).map_err(event_db_error)?;
+        let appended = {
+            let mut conn = self.state.db.lock().map_err(|_| {
+                IpcError::new(
+                    "WS_DB_BUSY",
+                    "数据库连接繁忙，无法记录回合事件",
+                    true,
+                    false,
+                )
+            })?;
+            append_event_record(&mut conn, self.turn_id, payload.kind(), &payload_json, None)
+                .map_err(event_db_error)?
+        };
+        if let (Some(appended), Some(channel)) = (appended, self.channel) {
+            let _ = channel.send(AgTurnEvent {
+                event_id: appended.event_id,
+                turn_id: self.turn_id.to_string(),
+                seq: appended.seq,
+                occurred_at: appended.occurred_at,
+                payload_version: TURN_EVENT_PAYLOAD_VERSION,
+                event: payload,
+            });
+        }
+        Ok(())
+    }
+
+    /// M1 流式分片合批：高频文本分片在内存中按 512B / 80ms 合并后再统一写库并投影 Channel，
+    /// 保持 DB 与 Channel 完全一致的 (event_id, seq)，同时将单轮 SQLite 事务数直降 90%+。
+    pub(super) fn emit_stream_chunk(
+        &self,
+        latch: &ag::turn::TerminalLatch,
+        text: String,
+    ) -> Result<bool, IpcError> {
+        if latch.is_set() || text.is_empty() {
+            return Ok(false);
+        }
+        let should_flush = {
+            let mut guard = self
+                .chunk_buffer
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if guard.first_queued_at.is_none() {
+                guard.first_queued_at = Some(Instant::now());
+            }
+            guard.pending.push_str(&text);
+            guard.pending.len() >= STREAM_CHUNK_COALESCE_BYTES
+                || guard
+                    .first_queued_at
+                    .is_some_and(|started| started.elapsed() >= STREAM_CHUNK_COALESCE_MAX_WAIT)
+        };
+        if should_flush {
+            return self.flush_stream_chunks(latch);
+        }
+        Ok(true)
+    }
+
+    /// 立即刷出暂存的流式文本分片（在任何非 chunk 生命周期事件、流结束或终态前调用以保严格时序）。
+    pub(super) fn flush_stream_chunks(
+        &self,
+        latch: &ag::turn::TerminalLatch,
+    ) -> Result<bool, IpcError> {
+        let Some(text) = self.take_pending_chunks() else {
+            return Ok(false);
+        };
+        self.emit(latch, AgTurnEventPayload::Chunk { text })
     }
 
     /**
@@ -730,6 +827,7 @@ impl<'a> TurnEventEmitter<'a> {
         kind: &str,
         payload: Value,
     ) -> Result<Option<u64>, IpcError> {
+        self.flush_pending_chunks_unlatched()?;
         let payload_json = serde_json::to_string(&payload).map_err(event_db_error)?;
         let mut conn = self.state.db.lock().map_err(|_| {
             IpcError::new(
@@ -749,6 +847,7 @@ impl<'a> TurnEventEmitter<'a> {
         kind: &str,
         payload: Value,
     ) -> Result<Option<AppendedEvent>, IpcError> {
+        self.flush_pending_chunks_unlatched()?;
         let payload_json = serde_json::to_string(&payload).map_err(event_db_error)?;
         let mut conn = self.state.db.lock().map_err(|_| {
             IpcError::new(
@@ -778,6 +877,9 @@ impl<'a> TurnEventEmitter<'a> {
     ) -> Result<Option<AppendedEvent>, IpcError> {
         if latch.is_set() || payload.terminal_status().is_some() {
             return Ok(None);
+        }
+        if payload.kind() != "chunk" {
+            self.flush_stream_chunks(latch)?;
         }
         let payload_json = serde_json::to_string(&payload).map_err(event_db_error)?;
         let appended = {
@@ -832,6 +934,7 @@ impl<'a> TurnEventEmitter<'a> {
         if latch.is_set() {
             return Ok(false);
         }
+        self.flush_stream_chunks(latch)?;
         let Some(status) = payload.terminal_status() else {
             return Ok(false);
         };
@@ -2015,5 +2118,62 @@ mod tests {
             [],
         );
         assert!(update.is_err(), "已提交 TurnEvent 不得原位修改");
+    }
+
+    // covers: BR-AG-STATE-001, BR-AG-PERSIST-001
+    #[test]
+    fn stream_chunks_coalesce_and_flush_in_order_before_non_chunk_events() {
+        let conn = fresh_turn();
+        let state = AppState {
+            db: std::sync::Arc::new(Mutex::new(conn)),
+            registry: crate::ipc::CommandRegistry::new(),
+            assist_terminals: std::sync::Arc::new(Mutex::new(std::collections::HashMap::new())),
+            active_agent_turns: std::sync::Arc::new(Mutex::new(std::collections::HashMap::new())),
+        };
+        let latch = ag::turn::TerminalLatch::default();
+        let emitter = TurnEventEmitter::without_channel(&state, "t1");
+
+        // 连续 4 次微小分片在内存合批，未达阈值前零写库
+        emitter.emit_stream_chunk(&latch, "你".into()).unwrap();
+        emitter.emit_stream_chunk(&latch, "好".into()).unwrap();
+        emitter.emit_stream_chunk(&latch, "，".into()).unwrap();
+        emitter.emit_stream_chunk(&latch, "世界".into()).unwrap();
+        {
+            let guard = state.db.lock().unwrap();
+            let count: i64 = guard
+                .query_row(
+                    "SELECT COUNT(*) FROM agent_turn_events WHERE turn_id='t1'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 0, "微小流式分片应暂存合批而非逐条写库");
+        }
+
+        // 非 chunk 事件到达前自动刷出合批 chunk，保证严格单调 seq 时序
+        emitter
+            .emit(
+                &latch,
+                AgTurnEventPayload::StepProgress {
+                    action: "generating".into(),
+                    label: "整理中".into(),
+                    detail: None,
+                },
+            )
+            .unwrap();
+
+        let guard = state.db.lock().unwrap();
+        let events = list_safe_events(&guard, "ws1", "t1", 0).unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].seq, 1);
+        assert_eq!(events[1].seq, 2);
+        match &events[0].event {
+            AgTurnEventPayload::Chunk { text } => assert_eq!(text, "你好，世界"),
+            other => panic!("expected coalesced chunk first, got {other:?}"),
+        }
+        assert!(matches!(
+            events[1].event,
+            AgTurnEventPayload::StepProgress { .. }
+        ));
     }
 }

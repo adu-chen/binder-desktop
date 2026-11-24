@@ -1300,6 +1300,54 @@ async fn refresh_tool_context(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn refresh_segment_tool_context(
+    emitter: &TurnEventEmitter<'_>,
+    on_context_request: Option<&tauri::ipc::Channel<super::turn_runtime::AgentContextRequest>>,
+    agent_context_facts: &mut crate::types::AgentContextFacts,
+    read_ctx: &mut ag::blocks::AgentReadContext,
+    active_snapshot: &mut Option<ag::blocks::AgentEditableSnapshot>,
+    active_doc_path: Option<&str>,
+    tool_call_id: &str,
+    tools_and_params: &[(&str, &serde_json::Value)],
+    cancelled: Arc<AtomicBool>,
+) -> Result<Option<IpcError>, IpcError> {
+    let crate::types::AgentContextFacts::V2(previous) = &*agent_context_facts else {
+        return Ok(None);
+    };
+    match super::turn_runtime::refresh_agent_context_batch(
+        on_context_request,
+        previous,
+        read_ctx,
+        tools_and_params,
+        cancelled,
+    )
+    .await
+    {
+        Ok((facts, context)) => {
+            emitter.record_internal(
+                "context_frozen",
+                serde_json::json!({
+                    "contextVersion": facts.version(),
+                    "contextRevision": facts.revision(),
+                    "activeTarget": previous.active_target,
+                    "toolCallId": tool_call_id,
+                    "readyDocuments": facts.ready_documents(),
+                }),
+            )?;
+            *active_snapshot = active_doc_path.and_then(|path| {
+                context
+                    .open_snapshot(path)
+                    .and_then(|_| context.snapshot(path).ok())
+            });
+            *agent_context_facts = facts;
+            *read_ctx = context;
+            Ok(None)
+        }
+        Err(error) => Ok(Some(error)),
+    }
+}
+
 /// 计算 propose_decision(kind=scope) 可追加的显式目标候选；非 scope 调用返回 Ok(None)。
 /// 不在本函数内追加目标，也不把读取/历史发现升级为目标。
 fn compute_scope_candidates(
@@ -2071,7 +2119,7 @@ async fn run_provider_round(
                     }
                     visible_output_chars += visible.chars().count();
                     visible_output.push_str(&visible);
-                    emitter.emit(latch, AgTurnEventPayload::Chunk { text: visible })?;
+                    emitter.emit_stream_chunk(latch, visible)?;
                 }
                 Ok(())
             },
@@ -2112,6 +2160,7 @@ async fn run_provider_round(
     .await
     {
         Err(_) => {
+            let _ = emitter.flush_stream_chunks(latch);
             emitter.record_internal(
                 "provider_finished",
                 serde_json::json!({"roundIndex": model_call_ordinal, "outcome": "cancelled"}),
@@ -2119,6 +2168,7 @@ async fn run_provider_round(
             return Ok(ProviderRoundResult::Cancelled);
         }
         Ok(Err(error)) => {
+            let _ = emitter.flush_stream_chunks(latch);
             emitter.record_internal(
                 "provider_finished",
                 serde_json::json!({
@@ -2137,6 +2187,7 @@ async fn run_provider_round(
             });
         }
         Ok(Ok(outcome)) => {
+            emitter.flush_stream_chunks(latch)?;
             let outcome_name = match &outcome {
                 ent::gateway::RoundOutcome::Failed(_) => "failed",
                 ent::gateway::RoundOutcome::Done { .. } => "done",
@@ -2423,7 +2474,9 @@ struct RoundContext<'a, R: tauri::Runtime> {
 }
 
 /// 生产主循环最大回合轮数，与 `ag::core::engine::CoreTurnConfig::default().max_rounds` 对齐（SM-AG-02 LoopLimit 护栏）。
-const MAX_TOOL_LOOP_ROUNDS: usize = 24;
+const MAX_TOOL_LOOP_ROUNDS: usize = 150;
+/// 连续全失败轮次早停阈值：连续 4 轮所有工具调用均失败时触发优雅收尾（`loop_wind_down_final_only`），避免无效空转。
+const CONSECUTIVE_ALL_FAIL_ROUNDS_LIMIT: usize = 4;
 
 fn canonical_json_value(value: &serde_json::Value) -> serde_json::Value {
     match value {
@@ -2490,6 +2543,8 @@ struct RoundState {
     pending_repeat_reminder: Option<(usize, String)>,
     pending_vision_attachments: Vec<serde_json::Value>,
     current_round_index: usize,
+    consecutive_all_fail_rounds: usize,
+    wind_down_injected: bool,
     seen_tool_call_ids: BTreeSet<String>,
     tool_loop_state: ag::tool::ToolLoopState,
     turn_state: ag::turn::TurnState,
@@ -2623,6 +2678,8 @@ struct ToolCallFlags {
     final_only_correction_pending: bool,
     parameter_correction_pending: bool,
     read_failure_final_pending: bool,
+    round_tool_count: usize,
+    round_tool_success_count: usize,
 }
 
 struct ToolCallAuthOutcome {
@@ -3114,6 +3171,54 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 "content":"相同只读请求已重复失败，禁止再调用任何工具。请只输出合法 final 或 clarify：说明已有成功证据、失败的读取及未完成范围，不能将失败读取视为已读，不能宣称原业务任务成功；如无法继续，明确说明需要用户补充或缩小什么范围。不要重放任何已有操作。"
             }));
         }
+        if flags.round_tool_count > 0 {
+            if flags.round_tool_success_count == 0 {
+                self.st.consecutive_all_fail_rounds += 1;
+            } else {
+                self.st.consecutive_all_fail_rounds = 0;
+            }
+        }
+        let approaching_loop_ceiling =
+            self.st.current_round_index + 1 >= MAX_TOOL_LOOP_ROUNDS.saturating_sub(1);
+        let stalled_all_fail =
+            self.st.consecutive_all_fail_rounds >= CONSECUTIVE_ALL_FAIL_ROUNDS_LIMIT;
+        if !self.st.wind_down_injected
+            && !flags.read_failure_final_pending
+            && (approaching_loop_ceiling || stalled_all_fail)
+        {
+            self.st.wind_down_injected = true;
+            let wind_down_reason = if stalled_all_fail {
+                "consecutive_all_fail"
+            } else {
+                "approaching_round_limit"
+            };
+            let wind_down_msg = if stalled_all_fail {
+                format!(
+                    "已连续 {} 轮所有工具调用均失败，为避免无效空转，禁止继续调用工具。请立即基于本回合已取得的成功证据向用户汇报当前结论、失败原因与尚未完成的范围，供用户决定下一步。",
+                    self.st.consecutive_all_fail_rounds
+                )
+            } else {
+                format!(
+                    "本回合工具探索已接近最大轮次上限（{}/{}），禁止再调用新工具。请立即基于本回合已读取与处理的全部证据，输出完整阶段性成果或结论，并明确列出尚未覆盖的剩余部分供用户决定是否继续。",
+                    self.st.current_round_index + 1,
+                    MAX_TOOL_LOOP_ROUNDS
+                )
+            };
+            self.st.continuation_messages.push(serde_json::json!({
+                "role": "system",
+                "layer": "loop_wind_down_final_only",
+                "content": wind_down_msg,
+            }));
+            let _ = self.emitter.record_internal(
+                "tool_loop_wind_down",
+                serde_json::json!({
+                    "roundIndex": self.st.current_round_index + 1,
+                    "maxRounds": MAX_TOOL_LOOP_ROUNDS,
+                    "consecutiveAllFailRounds": self.st.consecutive_all_fail_rounds,
+                    "reason": wind_down_reason,
+                }),
+            );
+        }
         if let Some((repeat_count, reminder_text)) = self.st.pending_repeat_reminder.take() {
             if !flags.read_failure_final_pending {
                 self.st.continuation_messages.push(serde_json::json!({
@@ -3173,9 +3278,11 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             &self.ctx.turn_id,
         );
         if !steer_messages.is_empty() {
-            // 用户主动纠偏后重置重复调用计数器，避免历史策略计数干扰新指令。
+            // 用户主动纠偏后重置重复调用计数器与无进展早停计数，避免历史策略计数干扰新指令。
             self.st.repeat_tool_counts.clear();
             self.st.pending_repeat_reminder = None;
+            self.st.consecutive_all_fail_rounds = 0;
+            self.st.wind_down_injected = false;
         }
         for steer_text in steer_messages {
             self.st.continuation_messages.push(serde_json::json!({
@@ -3817,6 +3924,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         // may only explain existing evidence or ask for clarification. It still
         // passes the original Gate, prompt budget and cancellation.
         flags.read_failure_final_pending |= exec.repeated_read_failure;
+        flags.round_tool_count += 1;
+        if exec.success {
+            flags.round_tool_success_count += 1;
+        }
         let has_more_calls = call_index + 1 < calls_len;
         if exec.end_after_diff_proposal && exec.success {
             if !self.advance_or_settle(TlEv::ProposalRecorded) {
@@ -4033,13 +4144,20 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                 .is_some_and(|tool| tool.requires_fresh_host_context)
                         });
                         if needs_refresh && self.ctx.on_context_request.is_some() {
-                            if let Some((rel_idx, first_need)) =
-                                slice.iter().enumerate().find(|(_, c)| {
+                            let refresh_pairs: Vec<(&str, &serde_json::Value)> = slice
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, c)| {
                                     ag::tool_registry::lookup(&c.name)
                                         .is_some_and(|tool| tool.requires_fresh_host_context)
                                 })
-                            {
-                                let refresh_err = refresh_tool_context(
+                                .map(|(rel_idx, c)| (c.name.as_str(), &parsed_params[start + rel_idx]))
+                                .collect();
+                            if let Some(first_need) = slice.iter().find(|c| {
+                                ag::tool_registry::lookup(&c.name)
+                                    .is_some_and(|tool| tool.requires_fresh_host_context)
+                            }) {
+                                let refresh_err = refresh_segment_tool_context(
                                     self.emitter,
                                     self.ctx.on_context_request.as_ref(),
                                     &mut self.st.agent_context_facts,
@@ -4047,8 +4165,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                     &mut self.st.active_snapshot,
                                     self.ctx.active_doc_path.as_deref(),
                                     &first_need.id,
-                                    &first_need.name,
-                                    &parsed_params[start + rel_idx],
+                                    &refresh_pairs,
                                     self.ctx.cancelled.clone(),
                                 )
                                 .await?;
@@ -5043,6 +5160,8 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         pending_repeat_reminder: None,
         pending_vision_attachments: Vec::new(),
         current_round_index: 0,
+        consecutive_all_fail_rounds: 0,
+        wind_down_injected: false,
         seen_tool_call_ids,
         tool_loop_state,
         turn_state,
@@ -5974,7 +6093,17 @@ mod tests {
             MAX_TOOL_LOOP_ROUNDS,
             ag::core::engine::CoreTurnConfig::default().max_rounds
         );
-        assert!(MAX_TOOL_LOOP_ROUNDS >= 16 && MAX_TOOL_LOOP_ROUNDS <= 64);
+        assert_eq!(MAX_TOOL_LOOP_ROUNDS, 150);
+        assert_eq!(CONSECUTIVE_ALL_FAIL_ROUNDS_LIMIT, 4);
+
+        let sample = serde_json::json!({
+            "path": "a.md",
+            "path_a": "b.md",
+            "path_b": "a.md",
+            "source_path": "c.txt"
+        });
+        let paths = super::super::turn_runtime::extract_tool_context_paths(&sample);
+        assert_eq!(paths, vec!["a.md", "b.md", "c.txt"]);
     }
 
     // covers: BR-AG-STATE-002

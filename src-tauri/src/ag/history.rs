@@ -475,6 +475,17 @@ pub fn list_turns(
     workspace_id: &str,
     session_id: &str,
 ) -> rusqlite::Result<Vec<AgentTurnRecord>> {
+    // M1 消除 N+1：一次查询当前工作区执行事实并按 turn_id 归组，避免每条回合重复扫描全库。
+    let mut facts_by_turn: std::collections::HashMap<String, Vec<crate::types::CapabilityExecutionFactV1>> =
+        std::collections::HashMap::new();
+    for fact in super::capability_runtime::facts(conn, workspace_id, None)? {
+        if fact.identity.session_id == session_id {
+            facts_by_turn
+                .entry(fact.identity.turn_id.clone())
+                .or_default()
+                .push(fact);
+        }
+    }
     let mut stmt = conn.prepare(
         "SELECT t.turn_id, t.session_id, t.workspace_id, t.rel_path, t.status, p.payload_json, t.created_at, t.updated_at, \
          EXISTS(SELECT 1 FROM agent_turn_events e WHERE e.workspace_id=t.workspace_id AND e.session_id=t.session_id AND e.turn_id=t.turn_id \
@@ -489,6 +500,7 @@ pub fn list_turns(
          WHERE t.workspace_id = ?1 AND t.session_id = ?2 ORDER BY t.created_at ASC",
     )?;
     let rows = stmt.query_map(params![workspace_id, session_id], |r| {
+        let turn_id: String = r.get(0)?;
         let payload_json: String = r.get(5)?;
         let payload = serde_json::from_str::<AgentTurnPayload>(&payload_json).map_err(|e| {
             rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(e))
@@ -497,12 +509,8 @@ pub fn list_turns(
             internal_continuation: r.get(8)?,
             task_run_id: r.get(9)?,
             restart_interrupted: r.get(10)?,
-            execution_facts: super::capability_runtime::facts(
-                conn,
-                workspace_id,
-                Some((session_id, &r.get::<_, String>(0)?)),
-            )?,
-            turn_id: r.get(0)?,
+            execution_facts: facts_by_turn.remove(&turn_id).unwrap_or_default(),
+            turn_id,
             session_id: r.get(1)?,
             workspace_id: r.get(2)?,
             rel_path: r.get(3)?,

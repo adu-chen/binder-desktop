@@ -509,6 +509,11 @@ const MIGRATIONS: &[Migration] = &[
         // BDocx 会话快照持久化 per-doc 页面设置，重启恢复时不串档不丢失。
         sql: "ALTER TABLE ed_session_snapshots ADD COLUMN page_setup_json TEXT;",
     },
+    Migration {
+        version: 22,
+        // M1 索引优化：加速按 (turn_id, kind) 聚合/查询回合事件，避免扫描跳过海量 chunk 行。
+        sql: "CREATE INDEX IF NOT EXISTS idx_agent_turn_events_turn_kind_seq ON agent_turn_events(turn_id, kind, seq);",
+    },
 ];
 
 fn now_millis() -> i64 {
@@ -676,9 +681,27 @@ fn migrate_legacy_turn_event_rows(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// 为文件型 SQLite 连接启用现代并发与 I/O 优化参数（WAL + NORMAL 同步 + 5s 忙等待 + 16MB 页缓存）。
+pub fn configure_connection(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA busy_timeout = 5000;
+         PRAGMA temp_store = MEMORY;
+         PRAGMA cache_size = -16000;",
+    )
+}
+
+/// 空闲或关闭前执行被动 WAL 检查点与查询计划统计优化。
+pub fn checkpoint_and_optimize(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;")
+}
+
 /// 打开（或创建）workspace.db 并迁移到最新版本——重启恢复入口。
 pub fn open_and_migrate(path: &std::path::Path) -> rusqlite::Result<Connection> {
     let mut conn = Connection::open(path)?;
+    configure_connection(&conn)?;
     migrate(&mut conn)?;
     Ok(conn)
 }
@@ -714,6 +737,40 @@ mod tests {
             )
             .unwrap();
         assert_eq!(turn_event_columns, 9);
+        let has_turn_kind_idx: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_agent_turn_events_turn_kind_seq'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(has_turn_kind_idx, 1);
+    }
+
+    // covers: BR-SYS-PERSIST-001
+    #[test]
+    fn open_and_migrate_enables_wal_and_concurrency_pragmas() {
+        let mut path = std::env::temp_dir();
+        path.push(format!("binder_wal_pragma_test_{}.db", now_millis()));
+        {
+            let conn = open_and_migrate(&path).unwrap();
+            let journal_mode: String = conn
+                .query_row("PRAGMA journal_mode;", [], |r| r.get(0))
+                .unwrap();
+            let synchronous: i64 = conn
+                .query_row("PRAGMA synchronous;", [], |r| r.get(0))
+                .unwrap();
+            let busy_timeout: i64 = conn
+                .query_row("PRAGMA busy_timeout;", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(journal_mode.to_lowercase(), "wal");
+            assert_eq!(synchronous, 1); // NORMAL
+            assert_eq!(busy_timeout, 5000);
+            checkpoint_and_optimize(&conn).unwrap();
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+        let _ = std::fs::remove_file(format!("{}-shm", path.display()));
     }
 
     // covers: BR-SYS-PERSIST-001
