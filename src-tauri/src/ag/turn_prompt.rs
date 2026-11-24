@@ -2,8 +2,8 @@
 
 use super::edit_support::{bdocx_structure_presence_from_context, capability_error_to_ipc};
 use super::prompt_runtime::{
-    assemble_agent_turn_messages, build_current_doc_prompt_context,
-    empty_current_doc_prompt_context, insert_runtime_control_message, DOC_CTX_CAP,
+    assemble_agent_turn_messages, build_current_doc_prompt_context, build_runtime_control_message,
+    empty_current_doc_prompt_context, DOC_CTX_CAP,
 };
 use crate::ag;
 use crate::ipc::IpcError;
@@ -60,7 +60,11 @@ pub(super) fn final_only_continuation(messages: &[serde_json::Value]) -> bool {
         message["role"] == "system"
             && matches!(
                 message["layer"].as_str(),
-                Some("protocol_correction_final_only" | "read_failure_final_only")
+                Some(
+                    "protocol_correction_final_only"
+                        | "read_failure_final_only"
+                        | "loop_wind_down_final_only"
+                )
             )
     })
 }
@@ -290,6 +294,79 @@ pub(super) fn prepare_turn_prompt(
                 false,
             )
         })?);
+    // 预计算跨二分迭代不变的包络、RuntimeControl 与历史总字符数，避免每轮重复 SHA-256 与无效双构造。
+    let mut static_prefix_envelopes = Vec::with_capacity(2 + reference_envelopes.len());
+    static_prefix_envelopes.push(ag::context::prompt_data_envelope(
+        ag::context::PromptSourceTypeV1::AgentContextFacts,
+        turn_id,
+        "verified_editor_proposal_workspace_projection",
+        "frozen_at_turn_start",
+        ag::context::PromptTrustLevelV1::CurrentFact,
+        &agent_context_facts_json,
+    ));
+    if let (Some(path), Some(context)) = (active_doc_path.as_deref(), doc_ctx.as_deref()) {
+        let freshness = read_ctx
+            .open_snapshot(path)
+            .map(|snapshot| {
+                format!(
+                    "logical_state_captured_at={};session_version={};content_hash={}",
+                    snapshot.captured_at, snapshot.session_version, snapshot.content_hash
+                )
+            })
+            .unwrap_or_else(|| "unknown".to_string());
+        let original_char_count = active_snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.content.chars().count())
+            .unwrap_or_else(|| context.chars().count());
+        let truncation_reason = current_doc_requires_tool_read
+            .then_some("full_document_body_replaced_by_traceable_block_manifest");
+        static_prefix_envelopes.push(ag::context::prompt_data_envelope_with_budget(
+            ag::context::PromptSourceTypeV1::CurrentDocument,
+            path,
+            "active_editor_logical_state",
+            &freshness,
+            ag::context::PromptTrustLevelV1::CurrentFact,
+            context,
+            original_char_count,
+            truncation_reason,
+        ));
+    }
+    static_prefix_envelopes.extend(reference_envelopes.iter().cloned());
+    let mut static_suffix_envelopes = Vec::with_capacity(1 + continuation_messages.len());
+    static_suffix_envelopes.push(ag::context::prompt_data_envelope(
+        ag::context::PromptSourceTypeV1::CurrentUserInput,
+        &format!("user-input:{turn_id}"),
+        "current_agent_turn_input",
+        "current_turn",
+        ag::context::PromptTrustLevelV1::UserProvidedData,
+        prompt,
+    ));
+    static_suffix_envelopes.extend(continuation_prompt_envelopes(
+        turn_id,
+        continuation_messages,
+    ));
+    let original_history_chars: usize = history.iter().map(|turn| turn.content.chars().count()).sum();
+    let history_freshness = format!(
+        "workspace={};session={session_id};before_current_turn",
+        match agent_context_facts {
+            crate::types::AgentContextFacts::V1(f) => &f.workspace_id,
+            crate::types::AgentContextFacts::V2(f) => &f.workspace_id,
+        }
+    );
+    let runtime_control_message = build_runtime_control_message(
+        intent_result,
+        &capability_grant,
+        None,
+        &capability_instructions,
+        &transport_protocol,
+    );
+    let edit_resume_msg = edit_resume_message(agent_context_facts, session_id).map(|resume| {
+        serde_json::json!({
+            "role": "system",
+            "layer": "edit_resume_context",
+            "content": resume,
+        })
+    });
     // Fit history only after measuring all mandatory sources, native schemas,
     // RuntimeControl, JSON escaping and same-turn receipts. Rebuild the exact
     // same envelopes/messages for each candidate; never trim execution evidence.
@@ -305,48 +382,11 @@ pub(super) fn prepare_turn_prompt(
             doc_ctx.as_deref(),
             prompt,
         );
-        let mut prompt_envelopes = Vec::new();
-        prompt_envelopes.push(ag::context::prompt_data_envelope(
-            ag::context::PromptSourceTypeV1::AgentContextFacts,
-            turn_id,
-            "verified_editor_proposal_workspace_projection",
-            "frozen_at_turn_start",
-            ag::context::PromptTrustLevelV1::CurrentFact,
-            &agent_context_facts_json,
-        ));
-        if let (Some(path), Some(context)) = (active_doc_path.as_deref(), doc_ctx.as_deref()) {
-            let freshness = read_ctx
-                .open_snapshot(path)
-                .map(|snapshot| {
-                    format!(
-                        "logical_state_captured_at={};session_version={};content_hash={}",
-                        snapshot.captured_at, snapshot.session_version, snapshot.content_hash
-                    )
-                })
-                .unwrap_or_else(|| "unknown".to_string());
-            let original_char_count = active_snapshot
-                .as_ref()
-                .map(|snapshot| snapshot.content.chars().count())
-                .unwrap_or_else(|| context.chars().count());
-            let truncation_reason = current_doc_requires_tool_read
-                .then_some("full_document_body_replaced_by_traceable_block_manifest");
-            prompt_envelopes.push(ag::context::prompt_data_envelope_with_budget(
-                ag::context::PromptSourceTypeV1::CurrentDocument,
-                path,
-                "active_editor_logical_state",
-                &freshness,
-                ag::context::PromptTrustLevelV1::CurrentFact,
-                context,
-                original_char_count,
-                truncation_reason,
-            ));
-        }
-        prompt_envelopes.extend(reference_envelopes.iter().cloned());
+        let mut prompt_envelopes = Vec::with_capacity(
+            static_prefix_envelopes.len() + 1 + static_suffix_envelopes.len(),
+        );
+        prompt_envelopes.extend(static_prefix_envelopes.iter().cloned());
         if let Some(history_payload) = assembled_messages.history_payload.as_deref() {
-            let original_history_chars = history
-                .iter()
-                .map(|turn| turn.content.chars().count())
-                .sum::<usize>();
             let truncation_reason = (assembled_messages.dropped_history > 0
                 || assembled_messages.excerpted_history > 0)
                 .then(|| {
@@ -359,56 +399,19 @@ pub(super) fn prepare_turn_prompt(
                 ag::context::PromptSourceTypeV1::SessionHistory,
                 &session_id,
                 "same_session_persisted_history",
-                &format!(
-                    "workspace={};session={session_id};before_current_turn",
-                    match agent_context_facts {
-                        crate::types::AgentContextFacts::V1(f) => &f.workspace_id,
-                        crate::types::AgentContextFacts::V2(f) => &f.workspace_id,
-                    }
-                ),
+                &history_freshness,
                 ag::context::PromptTrustLevelV1::HistoricalData,
                 history_payload,
                 original_history_chars,
                 truncation_reason.as_deref(),
             ));
         }
-        prompt_envelopes.push(ag::context::prompt_data_envelope(
-            ag::context::PromptSourceTypeV1::CurrentUserInput,
-            &format!("user-input:{turn_id}"),
-            "current_agent_turn_input",
-            "current_turn",
-            ag::context::PromptTrustLevelV1::UserProvidedData,
-            prompt,
-        ));
-        prompt_envelopes.extend(continuation_prompt_envelopes(
-            turn_id,
-            continuation_messages,
-        ));
-        let preliminary_package = ag::context::build_prompt_package_v2(
-            intent_result,
-            &prompt_envelopes,
-            &capability_grant.grant_id,
-            &tool_manifest_hash,
-            assembled_messages.messages.clone(),
-            &tools,
-        );
-        insert_runtime_control_message(
-            &mut assembled_messages,
-            &runtime_profile,
-            intent_result,
-            &preliminary_package,
-            &prompt_envelopes,
-            &capability_grant,
-            None,
-            &capability_instructions,
-            &transport_protocol,
-        );
-        if let Some(resume) = edit_resume_message(agent_context_facts, session_id) {
-            assembled_messages.messages.push(serde_json::json!({
-                "role": "system",
-                "layer": "edit_resume_context",
-                "content": resume,
-            }));
+        prompt_envelopes.extend(static_suffix_envelopes.iter().cloned());
+        assembled_messages
+            .messages
+            .insert(1, runtime_control_message.clone());
+        if let Some(resume_msg) = edit_resume_msg.as_ref() {
+            assembled_messages.messages.push(resume_msg.clone());
         }
         assembled_messages
             .messages
@@ -418,7 +421,7 @@ pub(super) fn prepare_turn_prompt(
             "historyIncludedCount": assembled_messages.included_history,
             "historyDroppedCount": assembled_messages.dropped_history,
             "historyExcerptedCount": assembled_messages.excerpted_history,
-            "historyOriginalChars": history.iter().map(|turn|turn.content.chars().count()).sum::<usize>(),
+            "historyOriginalChars": original_history_chars,
             "historyIncludedChars": assembled_messages.included_history_chars,
             "historyAllowanceChars": history_allowance,
         });
@@ -562,7 +565,11 @@ mod tests {
     // covers: BR-AG-DATA-002, BR-AG-DATA-008, BR-SYS-DATA-008
     #[test]
     fn only_trusted_finalization_instructions_freeze_tools() {
-        for layer in ["read_failure_final_only", "protocol_correction_final_only"] {
+        for layer in [
+            "read_failure_final_only",
+            "protocol_correction_final_only",
+            "loop_wind_down_final_only",
+        ] {
             assert!(super::final_only_continuation(&[
                 serde_json::json!({"role":"system","layer":layer})
             ]));

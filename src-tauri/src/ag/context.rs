@@ -186,10 +186,11 @@ pub fn measure_prompt_budget(
     tools: &serde_json::Value,
 ) -> PromptBudgetMeasurement {
     // Value serialization to String is infallible; no zero-on-error budget fallback.
-    let projected = provider_message_projection(messages);
+    let projected_with_layers = super::model_output::project_native_batch_history(messages);
+    let projected_len = projected_with_layers.len();
     let chars = |value: &serde_json::Value| value.to_string().chars().count();
     let mut message_layers = std::collections::BTreeMap::<String, usize>::new();
-    for (sent, source_layer) in super::model_output::project_native_batch_history(messages) {
+    for (sent, source_layer) in projected_with_layers {
         let layer = source_layer.as_deref();
         let known_layer = layer_order()
             .into_iter()
@@ -205,7 +206,7 @@ pub fn measure_prompt_budget(
             });
         *message_layers.entry(category.to_string()).or_default() += chars(&sent);
     }
-    let message_framing_chars = 2 + projected.len().saturating_sub(1);
+    let message_framing_chars = 2 + projected_len.saturating_sub(1);
     let tool_schema_chars = chars(tools);
     let serialized_chars =
         message_layers.values().sum::<usize>() + message_framing_chars + tool_schema_chars;

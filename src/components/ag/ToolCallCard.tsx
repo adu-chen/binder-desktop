@@ -1,5 +1,6 @@
 import { memo, useState } from "react";
 import type { ToolCallView } from "../../store/agStore";
+import { DeliverablesCard } from "./DeliverablesCard";
 import { humanizeToolName, sanitizeToolDetail } from "./toolLabels";
 
 /**
@@ -25,7 +26,7 @@ const PREVIEWABLE_TOOLS = new Set([
 ]);
 
 export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCallView }) {
-  const { name, state, detail, executionReceipt } = tool;
+  const { name, state, detail, executionReceipt, deliverables } = tool;
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const rejected = executionReceipt?.executionStatus === "rejected";
@@ -74,6 +75,7 @@ export const ToolCallCard = memo(function ToolCallCard({ tool }: { tool: ToolCal
           <span className="toolcard-bar-indeterminate" />
         </div>
       )}
+      {deliverables && <DeliverablesCard manifest={deliverables} />}
       {hasRichPreview && detailOpen && detail && (
         <div className="toolcard-preview" role="region" aria-label="工具结果摘要">
           {detail}

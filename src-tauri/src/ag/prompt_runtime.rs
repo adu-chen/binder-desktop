@@ -832,20 +832,13 @@ pub fn capability_instructions(
     fragments.join("\n\n")
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn insert_runtime_control_message(
-    assembled: &mut AgentTurnMessages,
-    runtime_profile: &str,
+pub fn build_runtime_control_message(
     intent: &context::IntentResultV2,
-    prompt_package: &context::PromptPackageV2,
-    envelopes: &[context::PromptDataEnvelopeV1],
     capability_grant: &tool_registry::CapabilityGrantV2,
     task_plan_runtime: Option<&serde_json::Value>,
     capability_instructions: &str,
     transport_protocol: &str,
-) {
-    // 授权只通过 Runtime Control 呈现；仅向模型暴露可执行动作边界，剥离内部哈希与审计元数据。
-    let _ = (runtime_profile, prompt_package, envelopes);
+) -> serde_json::Value {
     let runtime_control = serde_json::json!({
         "intent": {
             "goal": &intent.goal,
@@ -870,7 +863,7 @@ pub fn insert_runtime_control_message(
             "\n[CAPABILITY INSTRUCTIONS]\n{capability_instructions}\n[/CAPABILITY INSTRUCTIONS]"
         )
     };
-    let runtime_control_message = serde_json::json!({
+    serde_json::json!({
         "role": "system",
         "layer": context::LayerKind::RuntimeControl.as_str(),
         "content": format!(
@@ -882,7 +875,30 @@ pub fn insert_runtime_control_message(
         } else {
             super::model_output::direct_protocol_prompt()
         },
-    });
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn insert_runtime_control_message(
+    assembled: &mut AgentTurnMessages,
+    runtime_profile: &str,
+    intent: &context::IntentResultV2,
+    prompt_package: &context::PromptPackageV2,
+    envelopes: &[context::PromptDataEnvelopeV1],
+    capability_grant: &tool_registry::CapabilityGrantV2,
+    task_plan_runtime: Option<&serde_json::Value>,
+    capability_instructions: &str,
+    transport_protocol: &str,
+) {
+    // 授权只通过 Runtime Control 呈现；仅向模型暴露可执行动作边界，剥离内部哈希与审计元数据。
+    let _ = (runtime_profile, prompt_package, envelopes);
+    let runtime_control_message = build_runtime_control_message(
+        intent,
+        capability_grant,
+        task_plan_runtime,
+        capability_instructions,
+        transport_protocol,
+    );
     assembled.messages.insert(1, runtime_control_message);
 }
 

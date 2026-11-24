@@ -17,6 +17,7 @@ import { MessageList } from "./MessageList";
 import { MessageFlow } from "./MessageFlow";
 import { TaskRunDock } from "./TaskRunDock";
 import { ToolCallCard } from "./ToolCallCard";
+import { DeliverablesCard, parseDeliverablesResult } from "./DeliverablesCard";
 import { MessageMarkdown } from "./MessageMarkdown";
 import { DecisionBar } from "./DecisionBar";
 import { QueueDock } from "./QueueDock";
@@ -471,7 +472,7 @@ describe("Composer · 引用令牌", () => {
     act(() => agStore.setActiveTurn("session-1", "turn-1"));
     const stopButton = screen.getByTitle("停止当前 Agent 回合");
     expect(stopButton.querySelector("svg")).toBeTruthy();
-    expect(stopButton.querySelector("svg circle")).toBeTruthy();
+    expect(stopButton.querySelector("svg rect")).toBeTruthy();
     expect(stopButton.textContent?.trim()).toBe("");
     fireEvent.click(stopButton);
     expect(agServiceMock.cancelActiveTurn).toHaveBeenCalledTimes(1);
@@ -567,6 +568,28 @@ describe("Composer · 引用令牌", () => {
       expect(editor.querySelectorAll(".ref-token-doc").length).toBe(6);
     });
     expect(screen.queryByText("+1 引用")).not.toBeNull();
+  });
+
+  it("执行中 Enter 进入待发队列而不打断，且不再显示补充/加入队列按钮", async () => {
+    const { dropTarget, input } = renderComposer();
+    fireEvent.drop(dropTarget, {
+      dataTransfer: dataTransfer({ [DOC_REF_MIME]: JSON.stringify({ relPath: "notes/a.md" }) }),
+    });
+    await waitFor(() => expect(screen.getAllByText("notes/a.md").length).toBeGreaterThanOrEqual(1));
+
+    const sessionId = agStore.getSnapshot().activeSessionId;
+    act(() => agStore.setActiveTurn(sessionId, "turn-queue"));
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => {
+      const queued = agStore.getSnapshot().sessions.find((s) => s.id === sessionId)?.queuedPrompts;
+      expect(queued).toHaveLength(1);
+      expect(queued?.[0].prompt).toContain("notes/a.md");
+      expect(queued?.[0].references).toHaveLength(1);
+    });
+    expect(agServiceMock.startTurn).not.toHaveBeenCalled();
+    expect(screen.queryByText("补充纠偏")).toBeNull();
+    expect(screen.queryByText("加入队列")).toBeNull();
   });
 
   // covers: BR-REF-DATA-004
@@ -1841,12 +1864,13 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     });
   });
 
-  it("W2-C：QueueDock 展示待发队列并支持展开、编辑、删除与转纠偏", async () => {
+  it("W2-C：QueueDock 展开全部队列行，支持任意行补充；停止后行按钮切换为发送", async () => {
     const sessionId = agStore.newSession();
     agStore.setActiveTurn(sessionId, "turn-run");
+    const firstRef: ReferencePayload = { kind: "doc", relPath: "notes/a.md" };
     const first = agStore.enqueuePrompt(sessionId, {
       prompt: "下一步润色第二章",
-      references: [],
+      references: [firstRef],
       displayParts: [{ type: "text", text: "下一步润色第二章" }],
     });
     agStore.enqueuePrompt(sessionId, {
@@ -1857,16 +1881,43 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     expect(first).toBeTruthy();
 
     render(<QueueDock />);
-    const header = screen.getByRole("button", { name: /待发送队列 · 2 条/ });
-    fireEvent.click(header);
+    expect(screen.getByText(/待发队列 · 2 条/)).toBeTruthy();
     expect(screen.getByText("下一步润色第二章")).toBeTruthy();
     expect(screen.getByText("最后统一术语")).toBeTruthy();
 
     agServiceMock.steerActiveTurn.mockResolvedValue(true);
-    const steerButtons = screen.getAllByRole("button", { name: "转纠偏" });
-    fireEvent.click(steerButtons[0]);
-    await waitFor(() => expect(agServiceMock.steerActiveTurn).toHaveBeenCalledWith("下一步润色第二章"));
+    const editButton = screen.getAllByRole("button", { name: "编辑" })[0];
+    expect(editButton.querySelector("svg")).toBeTruthy();
+    expect(editButton.textContent?.trim()).toBe("");
+    const supplementButtons = screen.getAllByRole("button", { name: "补充" });
+    expect(supplementButtons[0].querySelector("svg")).toBeTruthy();
+    expect(supplementButtons[0].textContent?.trim()).toBe("");
+    // 任意行都能立即补充，不要求在队首。
+    fireEvent.click(supplementButtons[1]);
+    await waitFor(() => expect(agServiceMock.steerActiveTurn).toHaveBeenCalledWith("最后统一术语", []));
     expect(agStore.getSnapshot().sessions.find((s) => s.id === sessionId)?.queuedPrompts).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "补充" }));
+    await waitFor(() => expect(agServiceMock.steerActiveTurn).toHaveBeenCalledWith("下一步润色第二章", [firstRef]));
+    expect(agStore.getSnapshot().sessions.find((s) => s.id === sessionId)?.queuedPrompts).toHaveLength(0);
+
+    // 停止/空闲态：队列行改为正常发送，不再走补充。
+    agStore.clearActiveTurn();
+    agStore.enqueuePrompt(sessionId, {
+      prompt: "空闲后再发",
+      references: [],
+      displayParts: [{ type: "text", text: "空闲后再发" }],
+    });
+    const idleSendButton = await screen.findByRole("button", { name: "发送" });
+    expect(idleSendButton.querySelector("svg")).toBeTruthy();
+    expect(idleSendButton.textContent?.trim()).toBe("");
+    fireEvent.click(idleSendButton);
+    await waitFor(() => expect(agServiceMock.startTurn).toHaveBeenCalledWith("空闲后再发", expect.objectContaining({
+      targetSessionId: sessionId,
+      references: [],
+      displayParts: [{ type: "text", text: "空闲后再发" }],
+    })));
+    expect(agStore.getSnapshot().sessions.find((s) => s.id === sessionId)?.queuedPrompts).toHaveLength(0);
   });
 
   it("W3-A & W3-C：高价值工具卡支持展开摘要，超长历史会话默认分页加载", () => {
@@ -1901,5 +1952,64 @@ describe("M3 前端 AG 优化：渲染、状态隔离、澄清卡与待发队列
     const toggle = screen.getByRole("button", { name: "摘要" });
     fireEvent.click(toggle);
     expect(screen.getByRole("region", { name: "工具结果摘要" }).textContent).toContain("example.com/report");
+  });
+
+  it("W3-1：present_deliverables 渲染专属交付物卡片并支持点击打开已核验文件", () => {
+    const raw = JSON.stringify({
+      source: "present_deliverables",
+      title: "季度复盘交付物",
+      summary: "已完成主报告与附件核验。",
+      total_declared: 2,
+      verified_count: 1,
+      missing_count: 1,
+      all_verified: false,
+      missing_paths: ["appendix/budget.xlsx"],
+      deliverables: [
+        {
+          rel_path: "reports/q4.docx",
+          kind: "document",
+          description: "Q4 总结主报告",
+          declared_status: "ready",
+          exists: true,
+          source: "disk",
+          size_bytes: 2048,
+        },
+        {
+          rel_path: "appendix/budget.xlsx",
+          kind: "spreadsheet",
+          description: "预算明细表",
+          declared_status: "ready",
+          exists: false,
+          source: "missing",
+          size_bytes: null,
+        },
+      ],
+    });
+    const manifest = parseDeliverablesResult(raw);
+    expect(manifest).not.toBeNull();
+    expect(manifest!.verifiedCount).toBe(1);
+    expect(manifest!.missingCount).toBe(1);
+
+    const opened: string[] = [];
+    render(<DeliverablesCard manifest={manifest!} onOpenFile={(p) => opened.push(p)} />);
+    expect(screen.getByText("季度复盘交付物")).toBeTruthy();
+    expect(screen.getByText("缺失 1/2")).toBeTruthy();
+    expect(screen.getByText("2.0 KB")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "reports/q4.docx" }));
+    expect(opened).toEqual(["reports/q4.docx"]);
+
+    cleanup();
+    render(
+      <ToolCallCard
+        tool={{
+          id: "tc-deliv",
+          name: "present_deliverables",
+          state: "done",
+          detail: "缺失 1/2 项交付物",
+          deliverables: manifest!,
+        }}
+      />,
+    );
+    expect(screen.getByLabelText("交付清单：季度复盘交付物")).toBeTruthy();
   });
 });

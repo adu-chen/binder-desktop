@@ -274,6 +274,27 @@ export function MessageList() {
   const diffsForMessage = (messageId: string) => diffsByAnchor.get(messageId) ?? EMPTY_DIFFS;
   const toolCallsForMessage = (messageId: string) => toolCallsByAnchor.get(messageId) ?? EMPTY_TOOLS;
 
+  // 预聚合各 turnId 的渲染标志，避免 visibleMessages.map 内出现 O(N²) 的 messages.some / diffs.some 扫描。
+  const turnRenderFlags = useMemo(() => {
+    const streamingOrSaving = new Set<string>();
+    const awaitingSave = new Set<string>();
+    const pendingNonReadonlyTool = new Set<string>();
+    const hasDiffs = new Set<string>();
+    for (const d of sessionDiffs) {
+      if (d.turnId) hasDiffs.add(d.turnId);
+    }
+    for (const msg of messages) {
+      if (!msg.turnId) continue;
+      if (msg.streaming || msg.awaitingResourceSave) streamingOrSaving.add(msg.turnId);
+      if (msg.awaitingResourceSave) awaitingSave.add(msg.turnId);
+      const tcs = toolCallsByAnchor.get(msg.id);
+      if (tcs?.some((tc) => !tc.readonly && (tc.state === "pending" || tc.state === "executing" || tc.state === "awaiting_confirmation"))) {
+        pendingNonReadonlyTool.add(msg.turnId);
+      }
+    }
+    return { streamingOrSaving, awaitingSave, pendingNonReadonlyTool, hasDiffs };
+  }, [messages, sessionDiffs, toolCallsByAnchor]);
+
   const followSignal = useMemo(
     () => ({ messages, diffs, toolCalls, currentAction }),
     [messages, diffs, toolCalls, currentAction],
@@ -329,23 +350,16 @@ export function MessageList() {
         const turnHasActiveRuntime = Boolean(
           (activeTurn?.sessionId === session.id && activeTurn.turnId === m.turnId)
           || (pendingDecision?.sessionId === session.id && pendingDecision.turnId === m.turnId)
-          || messages.some((message) => message.turnId === m.turnId && (message.streaming || message.awaitingResourceSave))
+          || (m.turnId && turnRenderFlags.streamingOrSaving.has(m.turnId))
           || turnInProgressByTaskRun,
         );
         const turnHasPendingTool = Boolean(
           turnHasActiveRuntime
           && m.turnId
-          && messages.some((message) => (
-            message.turnId === m.turnId
-            && toolCallsForMessage(message.id).some((tc) => (
-              !tc.readonly && (tc.state === "pending" || tc.state === "executing" || tc.state === "awaiting_confirmation")
-            ))
-          )),
+          && turnRenderFlags.pendingNonReadonlyTool.has(m.turnId),
         );
         // 已被显式重试接管且无关联 DiffCard 的旧失败半成品回合：直接从主视口收起，避免出现重复用户气泡与僵尸半成品。
-        const turnHasDiffs = Boolean(
-          m.turnId && sessionDiffs.some((d) => d.turnId === m.turnId),
-        );
+        const turnHasDiffs = Boolean(m.turnId && turnRenderFlags.hasDiffs.has(m.turnId));
         if (m.retriedByTurnId && !turnHasDiffs) {
           return null;
         }
@@ -354,7 +368,7 @@ export function MessageList() {
           && !m.retriedByTurnId
           && (!activeTurn || activeTurn.turnId !== m.turnId)
           && !(pendingDecision?.sessionId === session.id && pendingDecision.turnId === m.turnId)
-          && !messages.some((message) => message.turnId === m.turnId && message.awaitingResourceSave)
+          && !(m.turnId && turnRenderFlags.awaitingSave.has(m.turnId))
           && !turnInProgressByTaskRun
           && !turnHasPendingTool;
         const showFooter = m.role === "assistant" && !m.error && isInteractionTailAssistant(messages, index);

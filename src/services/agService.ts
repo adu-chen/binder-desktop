@@ -22,6 +22,7 @@ import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec
 import { workspaceShell } from "../store/workspaceShell";
 import { modelStore } from "../store/modelStore";
 import { humanizeToolParams } from "../components/ag/toolLabels";
+import { parseDeliverablesResult } from "../components/ag/DeliverablesCard";
 
 /** 审计修复（2026-07-26 · D10）：HTML sanitize — 保留内联安全标签，剥离 script/iframe/on* 等。
  *  用于 replace_block 的 new_html 在进入后端前清洗。 */
@@ -3385,10 +3386,17 @@ async function startTurnWithOptions(
             const existingDetail = agStore.getSnapshot().sessions
               .find((s) => s.id === sessionId)?.toolCalls
               .find((t) => t.id === ev.toolCallId)?.detail;
-            const nextDetail = ev.success && existingDetail
-              ? existingDetail
-              : (receipt ? `${summary} · ${receiptSummary(receipt)}` : summary || undefined);
-            agStore.resolveToolCallById(sessionId, ev.toolCallId, ev.success, nextDetail, receipt);
+            const deliverables = ev.success && ev.toolName === "present_deliverables"
+              ? parseDeliverablesResult(r) ?? undefined
+              : undefined;
+            const nextDetail = deliverables
+              ? (deliverables.allVerified
+                ? `已核验 ${deliverables.verifiedCount}/${deliverables.totalDeclared} 项交付物`
+                : `缺失 ${deliverables.missingCount}/${deliverables.totalDeclared} 项交付物`)
+              : ev.success && existingDetail
+                ? existingDetail
+                : (receipt ? `${summary} · ${receiptSummary(receipt)}` : summary || undefined);
+            agStore.resolveToolCallById(sessionId, ev.toolCallId, ev.success, nextDetail, receipt, deliverables);
           } catch {
             agStore.resolveToolCallById(sessionId, ev.toolCallId, false,
               "[AG_TOOL_RECEIPT_INVALID] 执行回执无法确认；请核对实际操作，不会自动重试。");
@@ -3580,14 +3588,14 @@ async function startTurnWithOptions(
 }
 
 /** Phase 4 · 运行中轻量补充纠偏：不强杀当前回合，将用户补充写入后端 SteerInbox，在下一步平滑生效。 */
-export async function steerActiveTurn(text: string): Promise<boolean> {
+export async function steerActiveTurn(text: string, references: ReferencePayload[] = []): Promise<boolean> {
   const trimmed = text.trim();
   if (!trimmed) return false;
   const snapshot = agStore.getSnapshot();
   const sessionId = snapshot.activeTurn?.sessionId ?? snapshot.activeSessionId;
   if (!sessionId) return false;
   try {
-    const accepted = await invoke<boolean>("ag_steer_turn", { sessionId, text: trimmed });
+    const accepted = await invoke<boolean>("ag_steer_turn", { sessionId, text: trimmed, references });
     if (accepted) {
       agStore.pushMessage(sessionId, {
         id: `steer-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,

@@ -1451,6 +1451,11 @@ fn validate_common_parameters(
 /// 发送给模型的工具定义（OpenAI function-calling 格式）。
 /// dev：只读工具 + 结构工具 + propose_edit 写意图工具；propose_edit 走 ChangeProposal→DE，不直接写文档内容。
 fn common_tool_definitions_json() -> serde_json::Value {
+    static COMMON_TOOL_DEFS: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    COMMON_TOOL_DEFS.get_or_init(build_common_tool_definitions_json).clone()
+}
+
+fn build_common_tool_definitions_json() -> serde_json::Value {
     serde_json::json!([
         {
             "type": "function",
@@ -1971,15 +1976,20 @@ fn common_tool_definitions_json() -> serde_json::Value {
 
 fn propose_edit_definition_json(
 ) -> Result<serde_json::Value, super::bdocx_capabilities::CapabilityValidationError> {
+    static PROPOSE_EDIT_DEF: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    if let Some(cached) = PROPOSE_EDIT_DEF.get() {
+        return Ok(cached.clone());
+    }
     let propose_edit_parameters = super::bdocx_capabilities::propose_edit_parameters_schema()?;
-    Ok(serde_json::json!({
+    let built = serde_json::json!({
         "type": "function",
         "function": {
             "name": "propose_edit",
             "description": "对文档生成修改建议（不直接写盘；成功只表示建议卡已生成，pending 不阻塞后续批次）。纯文本局部改用 replace_block；富文档局部改内容用 block_ops（或轻量 blocks+action，同一锚点可连续插入多段，replace_node 不能把既有段落转换为标题），改样式用 style_ops；仅确认无表格且无图片时可用 replace_document，否则 replace_document 会被后端拒绝。表格先 list_tables 再用 table_ops；图片先 list_images 再用 image_ops（支持插入、删除、缩放、上下移动、独立段落对齐及 resize/layout/move）。长文按章节拆成 6–8 块/批。",
             "parameters": propose_edit_parameters
         }
-    }))
+    });
+    Ok(PROPOSE_EDIT_DEF.get_or_init(|| built).clone())
 }
 
 /// 把语义级 blocks 参数编译成既有 propose_edit(block_ops) 参数，复用同一条 DE 写路径。

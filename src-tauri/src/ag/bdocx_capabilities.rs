@@ -891,7 +891,12 @@ fn image_operations_schema(value: &BDocxCapabilityManifest) -> Value {
  * term_ref: TERM-SYS-002, TERM-ED-008
  * boundary: in=BDocxCapabilityManifest | out=ProposeEditJsonSchema(conditionallyRequiredBlockStyleTableImageOperations) | consumer=BR-SYS-DATA-006
  */
+static PROPOSE_EDIT_SCHEMA: OnceLock<Value> = OnceLock::new();
+
 pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationError> {
+    if let Some(cached) = PROPOSE_EDIT_SCHEMA.get() {
+        return Ok(cached.clone());
+    }
     let value = manifest()?;
     // propose_edit 是跨格式工具。replace_document 在 BDocx 中也可由 manifest 动态开放，
     // 但其是否可用由当前快照的表格/图片保护状态和后端守卫决定；enum 只声明工具形状，
@@ -1010,45 +1015,7 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
                         "op": { "const": "insert_before" },
                         "adjudicationGroup": { "type": "string", "minLength": 1, "description": "仅当相邻块必须共同接受或拒绝时使用相同值" },
                         "blockId": { "type": "string", "minLength": 1, "description": "锚点块ID，新块将插入到此块之前" },
-                        "afterNode": {
-                            "type": "object",
-                            "properties": {
-                                "type": {
-                                    "type": "string",
-                                    "enum": ["paragraph", "heading", "codeBlock"]
-                                },
-                                // AG-STRATEGY-04：新块 attrs（含可选 blockId）——缺省由后端兜底生成唯一 id；
-                                // 结构对齐 replace_node 的 afterNode.attrs，使前端 nodeFromJSON 生成带 id 的新块。
-                                "attrs": {
-                                    "type": "object",
-                                    "description": "新块属性（可选 blockId；缺省由后端生成 new_block_{uuid}）"
-                                },
-                                "content": {
-                                    "type": "array",
-                                    "items": {
-                                        "oneOf": [
-                                            {
-                                                "type": "object",
-                                                "properties": {
-                                                    "type": { "const": "text" },
-                                                    "text": { "type": "string", "minLength": 1 }
-                                                },
-                                                "required": ["type", "text"],
-                                                "additionalProperties": false
-                                            },
-                                            {
-                                                "type": "object",
-                                                "properties": { "type": { "const": "hardBreak" } },
-                                                "required": ["type"],
-                                                "additionalProperties": false
-                                            }
-                                        ]
-                                    }
-                                }
-                            },
-                            "required": ["type", "content"],
-                            "additionalProperties": false
-                        }
+                        "afterNode": { "$ref": "#/$defs/insertAfterNode" }
                     },
                     "required": ["op", "blockId", "afterNode"],
                     "additionalProperties": false
@@ -1059,43 +1026,7 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
                         "op": { "const": "insert_after" },
                         "adjudicationGroup": { "type": "string", "minLength": 1, "description": "仅当相邻块必须共同接受或拒绝时使用相同值" },
                         "blockId": { "type": "string", "minLength": 1, "description": "锚点块ID，新块将插入到此块之后" },
-                        "afterNode": {
-                            "type": "object",
-                            "properties": {
-                                "type": {
-                                    "type": "string",
-                                    "enum": ["paragraph", "heading", "codeBlock"]
-                                },
-                                "attrs": {
-                                    "type": "object",
-                                    "description": "新块属性（可选 blockId；缺省由后端生成 new_block_{uuid}）"
-                                },
-                                "content": {
-                                    "type": "array",
-                                    "items": {
-                                        "oneOf": [
-                                            {
-                                                "type": "object",
-                                                "properties": {
-                                                    "type": { "const": "text" },
-                                                    "text": { "type": "string", "minLength": 1 }
-                                                },
-                                                "required": ["type", "text"],
-                                                "additionalProperties": false
-                                            },
-                                            {
-                                                "type": "object",
-                                                "properties": { "type": { "const": "hardBreak" } },
-                                                "required": ["type"],
-                                                "additionalProperties": false
-                                            }
-                                        ]
-                                    }
-                                }
-                            },
-                            "required": ["type", "content"],
-                            "additionalProperties": false
-                        }
+                        "afterNode": { "$ref": "#/$defs/insertAfterNode" }
                     },
                     "required": ["op", "blockId", "afterNode"],
                     "additionalProperties": false
@@ -1105,43 +1036,7 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
                     "properties": {
                         "op": { "const": "append" },
                         "adjudicationGroup": { "type": "string", "minLength": 1, "description": "仅当相邻块必须共同接受或拒绝时使用相同值" },
-                        "afterNode": {
-                            "type": "object",
-                            "properties": {
-                                "type": {
-                                    "type": "string",
-                                    "enum": ["paragraph", "heading", "codeBlock"]
-                                },
-                                "attrs": {
-                                    "type": "object",
-                                    "description": "新块属性（可选 blockId；缺省由后端生成 new_block_{uuid}）"
-                                },
-                                "content": {
-                                    "type": "array",
-                                    "items": {
-                                        "oneOf": [
-                                            {
-                                                "type": "object",
-                                                "properties": {
-                                                    "type": { "const": "text" },
-                                                    "text": { "type": "string", "minLength": 1 }
-                                                },
-                                                "required": ["type", "text"],
-                                                "additionalProperties": false
-                                            },
-                                            {
-                                                "type": "object",
-                                                "properties": { "type": { "const": "hardBreak" } },
-                                                "required": ["type"],
-                                                "additionalProperties": false
-                                            }
-                                        ]
-                                    }
-                                }
-                            },
-                            "required": ["type", "content"],
-                            "additionalProperties": false
-                        }
+                        "afterNode": { "$ref": "#/$defs/insertAfterNode" }
                     },
                     "required": ["op", "afterNode"],
                     "additionalProperties": false
@@ -1149,10 +1044,51 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
             ]
         }
     });
-    Ok(json!({
+    let built = json!({
         "type": "object",
+        "$defs": {
+            "insertAfterNode": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "enum": ["paragraph", "heading", "codeBlock"]
+                    },
+                    // AG-STRATEGY-04：新块 attrs（含可选 blockId）——缺省由后端兜底生成唯一 id；
+                    // 结构对齐 replace_node 的 afterNode.attrs，使前端 nodeFromJSON 生成带 id 的新块。
+                    "attrs": {
+                        "type": "object",
+                        "description": "新块属性（可选 blockId；缺省由后端生成 new_block_{uuid}）"
+                    },
+                    "content": {
+                        "type": "array",
+                        "items": {
+                            "oneOf": [
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "type": { "const": "text" },
+                                        "text": { "type": "string", "minLength": 1 }
+                                    },
+                                    "required": ["type", "text"],
+                                    "additionalProperties": false
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": { "type": { "const": "hardBreak" } },
+                                    "required": ["type"],
+                                    "additionalProperties": false
+                                }
+                            ]
+                        }
+                    }
+                },
+                "required": ["type", "content"],
+                "additionalProperties": false
+            }
+        },
         "properties": {
-            "path": { "type": "string", "minLength": 1, "description": "目标文档相对路径。对已存在文档生成修改建议；填写不存在的路径则视为新建文档（经 DiffCard 审阅后创建）。" },
+            "path": { "type": "string", "minLength": 1, "description": "目标文档相对路径（必须为已存在文档；新建文档请用 plan_workspace_operation）。" },
             "operation": {
                 "type": "string",
                 "enum": operations,
@@ -1310,7 +1246,8 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
             }
         ],
         "additionalProperties": false
-    }))
+    });
+    Ok(PROPOSE_EDIT_SCHEMA.get_or_init(|| built).clone())
 }
 
 /// 从当前 BDocx 快照的结构保护状态投影整篇改写路由。

@@ -209,6 +209,26 @@ export interface ToolCallReceiptV1 {
   nextAction: "none" | "await_user" | "respond_blocked" | "retry_explicitly" | "inspect_effect";
 }
 
+export interface DeliverableItemView {
+  relPath: string;
+  kind: string;
+  description?: string;
+  declaredStatus: string;
+  exists: boolean;
+  source: "active_editor" | "disk" | "missing";
+  sizeBytes?: number;
+}
+
+export interface DeliverablesManifestView {
+  title: string;
+  summary: string;
+  totalDeclared: number;
+  verifiedCount: number;
+  missingCount: number;
+  allVerified: boolean;
+  deliverables: DeliverableItemView[];
+}
+
 export interface ToolCallView {
   id: string;
   name: string;
@@ -218,6 +238,7 @@ export interface ToolCallView {
   turnId?: string;
   anchorMessageId?: string;
   executionReceipt?: ToolCallReceiptV1;
+  deliverables?: DeliverablesManifestView;
 }
 
 /** 任务步骤态（TERM-AG-016 · SM-AG-04 steps）。 */
@@ -845,11 +866,26 @@ export const agStore = {
     }));
   },
   /** 按 toolCallId 精确置终态（AG-MSG-RENDER-01 · BR-AG-UI-001）：修复同轮多个同名工具的配对错乱。 */
-  resolveToolCallById(sessionId: string, toolCallId: string, ok: boolean, detail?: string, executionReceipt?: ToolCallReceiptV1) {
+  resolveToolCallById(
+    sessionId: string,
+    toolCallId: string,
+    ok: boolean,
+    detail?: string,
+    executionReceipt?: ToolCallReceiptV1,
+    deliverables?: DeliverablesManifestView,
+  ) {
     mapSession(sessionId, (s) => ({
       ...s,
       toolCalls: s.toolCalls.map((t) =>
-        t.id === toolCallId ? { ...t, state: ok ? "done" : "failed", detail: detail ?? t.detail, executionReceipt } : t,
+        t.id === toolCallId
+          ? {
+              ...t,
+              state: ok ? "done" : "failed",
+              detail: detail ?? t.detail,
+              executionReceipt,
+              deliverables: deliverables ?? t.deliverables,
+            }
+          : t,
       ),
     }));
   },
