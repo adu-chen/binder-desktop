@@ -1,6 +1,7 @@
 //! AgentTurn 单活注册、取消控制和预览回执 command。
 
 use crate::ipc::IpcError;
+use crate::types::ReferencePayload;
 use crate::{ag, workspace, AppState};
 use ag::target_set::ExplicitEditTargetSet;
 #[cfg(test)]
@@ -566,6 +567,93 @@ pub(super) async fn await_turn_operation<T>(
         .map_err(|_| IpcError::new("AG_TURN_CANCELLED", "当前回合已取消。", false, false))?
 }
 
+fn cancel_notify() -> &'static tokio::sync::Notify {
+    static NOTIFY: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+    NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
+pub(super) fn notify_turn_cancelled() {
+    cancel_notify().notify_waiters();
+}
+
+/// 异步限时等待结果（替代 `spawn_blocking` + 20ms `recv_timeout` 轮询线程）。
+pub(super) enum BoundedWaitOutcome<T> {
+    Ready(T),
+    Cancelled,
+    TimedOut,
+    Disconnected,
+}
+
+/// 纯异步等待取消标记置位：生产取消经 `Notify` 零延迟唤醒，同时以 Tokio 时间轮兜底直接写 `AtomicBool` 的测试场景（零阻塞线程）。
+pub(super) async fn await_cancelled(cancelled: &Arc<AtomicBool>) {
+    if cancelled.load(Ordering::Acquire) {
+        return;
+    }
+    let mut interval = tokio::time::interval(std::time::Duration::from_millis(20));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    interval.tick().await;
+    loop {
+        let notified = cancel_notify().notified();
+        futures_util::pin_mut!(notified);
+        notified.as_mut().enable();
+        if cancelled.load(Ordering::Acquire) {
+            return;
+        }
+        let tick = interval.tick();
+        futures_util::pin_mut!(tick);
+        let _ = futures_util::future::select(notified, tick).await;
+        if cancelled.load(Ordering::Acquire) {
+            return;
+        }
+    }
+}
+
+/// 在单次异步上下文中并行等待 `oneshot` 通道、截止时间与取消信号，不占用 OS 阻塞线程。
+pub(super) async fn await_oneshot_with_deadline<T>(
+    receiver: tokio::sync::oneshot::Receiver<T>,
+    cancelled: &Arc<AtomicBool>,
+    deadline: std::time::Instant,
+) -> BoundedWaitOutcome<T> {
+    if cancelled.load(Ordering::Acquire) {
+        return BoundedWaitOutcome::Cancelled;
+    }
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    if remaining.is_zero() {
+        return BoundedWaitOutcome::TimedOut;
+    }
+    let cancel_fut = await_cancelled(cancelled);
+    let sleep_fut = tokio::time::sleep(remaining);
+    futures_util::pin_mut!(cancel_fut, sleep_fut, receiver);
+    let timed_or_ready = futures_util::future::select(sleep_fut, receiver);
+    match futures_util::future::select(cancel_fut, timed_or_ready).await {
+        futures_util::future::Either::Left(_) => BoundedWaitOutcome::Cancelled,
+        futures_util::future::Either::Right((inner, _)) => match inner {
+            futures_util::future::Either::Left(_) => BoundedWaitOutcome::TimedOut,
+            futures_util::future::Either::Right((Ok(value), _)) => {
+                BoundedWaitOutcome::Ready(value)
+            }
+            futures_util::future::Either::Right((Err(_), _)) => BoundedWaitOutcome::Disconnected,
+        },
+    }
+}
+
+/// 可取消异步延迟等待（生产重试退避用，替代 `std::thread::spawn` + 25ms sleep 轮询线程）。
+pub(super) async fn await_cancellable_delay(delay_ms: u64, cancelled: &Arc<AtomicBool>) -> bool {
+    if cancelled.load(Ordering::Acquire) {
+        return false;
+    }
+    if delay_ms == 0 {
+        return true;
+    }
+    let cancel_fut = await_cancelled(cancelled);
+    let sleep_fut = tokio::time::sleep(std::time::Duration::from_millis(delay_ms));
+    futures_util::pin_mut!(cancel_fut, sleep_fut);
+    match futures_util::future::select(cancel_fut, sleep_fut).await {
+        futures_util::future::Either::Left(_) => false,
+        futures_util::future::Either::Right(_) => !cancelled.load(Ordering::Acquire),
+    }
+}
+
 pub(super) struct AgentTurnEffectLease {
     turns: Arc<Mutex<HashMap<String, ActiveAgentTurn>>>,
     session_id: String,
@@ -669,16 +757,29 @@ pub(super) fn drain_active_turn_steer(
         .unwrap_or_default()
 }
 
+/// 将本轮补充的引用载荷随纠偏文本一并尾追加；引用作为 data-only JSON 块，不改变回合前缀。
+fn steer_note_with_references(text: &str, references: &[ReferencePayload]) -> String {
+    if references.is_empty() {
+        return text.to_string();
+    }
+    match serde_json::to_string(references) {
+        Ok(json) => format!("{text}\n\n[USER STEER REFERENCES]\n{json}"),
+        Err(_) => text.to_string(),
+    }
+}
+
 #[tauri::command]
 pub(crate) fn ag_steer_turn(
     session_id: String,
     text: String,
+    references: Option<Vec<ReferencePayload>>,
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, IpcError> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return Ok(false);
     }
+    let note = steer_note_with_references(trimmed, references.as_deref().unwrap_or(&[]));
     let turns = state
         .active_agent_turns
         .lock()
@@ -687,7 +788,7 @@ pub(crate) fn ag_steer_turn(
         if active.phase == ActiveAgentTurnPhase::Running
             && !active.cancelled.load(Ordering::Acquire)
         {
-            active.steer_inbox.push(trimmed);
+            active.steer_inbox.push(note);
             return Ok(true);
         }
     }
@@ -807,6 +908,7 @@ pub(super) fn cancel_active_agent_turn(
         ));
     }
     active.cancelled.store(true, Ordering::Release);
+    notify_turn_cancelled();
     let parked_source = match active.phase {
         ActiveAgentTurnPhase::AwaitingClarification => {
             Some(ag::turn::TurnState::AwaitingClarification)
@@ -841,6 +943,7 @@ pub(super) fn release_failed_parked_turn(
         .filter(|turn| turn.turn_id == turn_id)
     {
         turn.cancelled.store(true, Ordering::Release);
+        notify_turn_cancelled();
         turn.runtime_returned = true;
         // Keep an in-flight lease registered until its real effect settles.
         turn.phase = ActiveAgentTurnPhase::Running;
@@ -853,6 +956,7 @@ pub(super) fn release_failed_parked_turn(
     }) {
         if let Some(turn) = turns.remove(session_id) {
             turn.cancelled.store(true, Ordering::Release);
+            notify_turn_cancelled();
             if let Some(abort) = turn.abort_handle {
                 abort.abort();
             }
@@ -1477,5 +1581,94 @@ mod ag_execution_kernel_tests {
             register_active_agent_turn(&state, "ws1", "s1", "t2", AgentTurnResumeKind::New)
                 .unwrap();
         drop(next_lease);
+    }
+
+    #[test]
+    fn steer_note_carries_references_as_data_only_json() {
+        let references = vec![ReferencePayload::Doc {
+            rel_path: "notes/a.md".to_string(),
+            label: None,
+        }];
+        let note = steer_note_with_references("补充这一段", &references);
+        assert!(note.starts_with("补充这一段"));
+        assert!(note.contains("[USER STEER REFERENCES]"));
+        assert!(note.contains("\"relPath\":\"notes/a.md\""));
+        assert_eq!(steer_note_with_references("只有文字", &[]), "只有文字");
+    }
+
+    // covers: BR-SYS-STATE-007
+    // covers: BR-AG-STATE-001
+    #[test]
+    fn bounded_async_wait_handles_ready_timeout_disconnect_and_notify_cancel() {
+        use std::time::{Duration, Instant};
+
+        tauri::async_runtime::block_on(async {
+            let cancelled = Arc::new(AtomicBool::new(false));
+
+            // 1. Ready via oneshot
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            tx.send(42u32).unwrap();
+            assert!(matches!(
+                await_oneshot_with_deadline(rx, &cancelled, Instant::now() + Duration::from_secs(1))
+                    .await,
+                BoundedWaitOutcome::Ready(42)
+            ));
+
+            // 2. Disconnected when sender drops
+            let (tx, rx) = tokio::sync::oneshot::channel::<u32>();
+            drop(tx);
+            assert!(matches!(
+                await_oneshot_with_deadline(rx, &cancelled, Instant::now() + Duration::from_secs(1))
+                    .await,
+                BoundedWaitOutcome::Disconnected
+            ));
+
+            // 3. TimedOut at deadline
+            let (_tx, rx) = tokio::sync::oneshot::channel::<u32>();
+            assert!(matches!(
+                await_oneshot_with_deadline(
+                    rx,
+                    &cancelled,
+                    Instant::now() + Duration::from_millis(15)
+                )
+                .await,
+                BoundedWaitOutcome::TimedOut
+            ));
+
+            // 4. Cancelled immediately via notify_turn_cancelled()
+            let (_tx, rx) = tokio::sync::oneshot::channel::<u32>();
+            let cancel_flag = Arc::clone(&cancelled);
+            let waiter = tauri::async_runtime::spawn(async move {
+                await_oneshot_with_deadline(
+                    rx,
+                    &cancel_flag,
+                    Instant::now() + Duration::from_secs(5),
+                )
+                .await
+            });
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            let started = Instant::now();
+            cancelled.store(true, Ordering::Release);
+            notify_turn_cancelled();
+            assert!(matches!(
+                waiter.await.unwrap(),
+                BoundedWaitOutcome::Cancelled
+            ));
+            assert!(
+                started.elapsed() < Duration::from_millis(200),
+                "notify_turn_cancelled should wake waiter promptly"
+            );
+
+            // 5. await_cancellable_delay completes normally and cancels promptly
+            let fresh = Arc::new(AtomicBool::new(false));
+            assert!(await_cancellable_delay(10, &fresh).await);
+            let flag2 = Arc::clone(&fresh);
+            let delay_task =
+                tauri::async_runtime::spawn(async move { await_cancellable_delay(5_000, &flag2).await });
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            fresh.store(true, Ordering::Release);
+            notify_turn_cancelled();
+            assert!(!delay_task.await.unwrap());
+        });
     }
 }

@@ -2661,7 +2661,7 @@ async fn await_retry_backoff(
     delay_ms: u64,
     cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> bool {
-    ag::core::resilience::await_cancellable_backoff(delay_ms, cancelled).await
+    super::turn_control::await_cancellable_delay(delay_ms, cancelled).await
 }
 
 enum LoopFlow {

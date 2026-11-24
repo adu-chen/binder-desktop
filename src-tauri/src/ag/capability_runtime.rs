@@ -423,7 +423,7 @@ pub(super) async fn execute_with_effect_boundary<T: Send + 'static>(
     )?;
     let deadline = Instant::now() + timeout;
     let worker_cancelled = cancelled.clone();
-    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let (sender, receiver) = tokio::sync::oneshot::channel();
     tauri::async_runtime::spawn_blocking(move || {
         let _lease = lease;
         let result = (|| {
@@ -495,46 +495,27 @@ pub(super) async fn execute_with_effect_boundary<T: Send + 'static>(
         // Dropped receiver only ends waiting. The settlement above remains queryable.
         let _ = sender.send(result);
     });
-    tauri::async_runtime::spawn_blocking(move || loop {
-        if cancelled.load(Ordering::Acquire) {
-            return Err(IpcError::new(
-                "AG_TURN_CANCELLED",
-                "等待已取消；已启动能力可能仍在结算，请查询原回合执行事实，勿重放",
-                false,
-                false,
-            ));
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(IpcError::new(
-                "AG_CAPABILITY_TIMEOUT",
-                "能力等待超时；不保证回滚已开始操作，请查询执行事实，勿重放",
-                false,
-                false,
-            ));
-        }
-        match receiver.recv_timeout(remaining.min(Duration::from_millis(20))) {
-            Ok(result) => return result,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(IpcError::new(
-                    "AG_CAPABILITY_WORKER_FAILED",
-                    "执行端口异常，效果待核对",
-                    false,
-                    false,
-                ))
-            }
-        }
-    })
-    .await
-    .map_err(|_| {
-        IpcError::new(
+    match super::turn_control::await_oneshot_with_deadline(receiver, &cancelled, deadline).await {
+        super::turn_control::BoundedWaitOutcome::Ready(result) => result,
+        super::turn_control::BoundedWaitOutcome::Cancelled => Err(IpcError::new(
+            "AG_TURN_CANCELLED",
+            "等待已取消；已启动能力可能仍在结算，请查询原回合执行事实，勿重放",
+            false,
+            false,
+        )),
+        super::turn_control::BoundedWaitOutcome::TimedOut => Err(IpcError::new(
+            "AG_CAPABILITY_TIMEOUT",
+            "能力等待超时；不保证回滚已开始操作，请查询执行事实，勿重放",
+            false,
+            false,
+        )),
+        super::turn_control::BoundedWaitOutcome::Disconnected => Err(IpcError::new(
             "AG_CAPABILITY_WORKER_FAILED",
-            "等待线程异常，效果待核对",
+            "执行端口异常，效果待核对",
             false,
             false,
-        )
-    })?
+        )),
+    }
 }
 
 #[cfg(test)]

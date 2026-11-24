@@ -231,12 +231,13 @@ fn inspect_proposal_diagnostics(
                         }
                     }
                 }
-                if plain_buf.trim().is_empty() {
+                let has_explicit_content = node.get("content").and_then(|v| v.as_array()).is_some();
+                if has_explicit_content && plain_buf.trim().is_empty() {
                     if node_type == "heading" {
                         has_empty_heading = true;
                     } else if node_type == "paragraph" {
                         consecutive_empty_blocks += 1;
-                        if consecutive_empty_blocks >= 2 {
+                        if consecutive_empty_blocks >= 3 {
                             has_excessive_empty_blocks = true;
                         }
                     }

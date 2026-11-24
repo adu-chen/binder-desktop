@@ -25,6 +25,8 @@ tauri-plugin-dialog = "2"
 # 不直连 provider https，X-FORBID-001）；正式版迁独立仓时按需补 TLS。
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 futures-util = "0.3"
+# W4-1：异步超时、oneshot 与可取消等待（替代 20ms spawn_blocking 轮询线程）。
+tokio = { version = "1", features = ["time", "sync"] }
 # 不透明 ID 生成（G-4 定档，A-CORE-X-R-03 §7）：workspace/diff/payload ID = 前缀 + UUIDv4。
 uuid = { version = "1", features = ["v4"] }
 # xlsx/xls 表格数据解析（PRV 表格预览 · 2026-07-03 #1）：二进制解析置于 DOC 管线（X-SEQ-004 合规，

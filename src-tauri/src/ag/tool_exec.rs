@@ -1336,44 +1336,32 @@ async fn await_read_operation(
         ));
     }
     let deadline = std::time::Instant::now() + timeout;
-    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let (sender, receiver) = tokio::sync::oneshot::channel();
     tauri::async_runtime::spawn_blocking(move || {
         // 取消/期限结束后接收端销毁，迟到结果不进入事件或模型回注。
         let _ = sender.send(operation());
     });
-    tauri::async_runtime::spawn_blocking(move || loop {
-        if cancelled.load(Ordering::Acquire) {
-            return Err(IpcError::new(
-                "AG_TURN_CANCELLED",
-                "当前回合已取消",
-                false,
-                false,
-            ));
-        }
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        if remaining.is_zero() {
-            return Err(IpcError::new(
-                "AG_TOOL_TIMEOUT",
-                "只读工具等待超过期限，未返回成功证据；可显式重试",
-                true,
-                false,
-            ));
-        }
-        match receiver.recv_timeout(remaining.min(std::time::Duration::from_millis(20))) {
-            Ok(result) => return result,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(IpcError::new(
-                    "AG_TOOL_WORKER_FAILED",
-                    "只读执行线程异常结束",
-                    true,
-                    false,
-                ))
-            }
-        }
-    })
-    .await
-    .map_err(|_| IpcError::new("AG_TOOL_WORKER_FAILED", "只读等待线程异常结束", true, false))?
+    match super::turn_control::await_oneshot_with_deadline(receiver, &cancelled, deadline).await {
+        super::turn_control::BoundedWaitOutcome::Ready(result) => result,
+        super::turn_control::BoundedWaitOutcome::Cancelled => Err(IpcError::new(
+            "AG_TURN_CANCELLED",
+            "当前回合已取消",
+            false,
+            false,
+        )),
+        super::turn_control::BoundedWaitOutcome::TimedOut => Err(IpcError::new(
+            "AG_TOOL_TIMEOUT",
+            "只读工具等待超过期限，未返回成功证据；可显式重试",
+            true,
+            false,
+        )),
+        super::turn_control::BoundedWaitOutcome::Disconnected => Err(IpcError::new(
+            "AG_TOOL_WORKER_FAILED",
+            "只读执行线程异常结束",
+            true,
+            false,
+        )),
+    }
 }
 
 fn exec_read_only_unbounded(

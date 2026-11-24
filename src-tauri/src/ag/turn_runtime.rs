@@ -64,7 +64,7 @@ impl<'de, R: tauri::Runtime> tauri::ipc::CommandArg<'de, R> for AgentContextChan
 struct PendingContext {
     request: AgentContextRequest,
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    sender: std::sync::mpsc::Sender<AgentContextResponse>,
+    sender: tokio::sync::oneshot::Sender<AgentContextResponse>,
     deadline: std::time::Instant,
 }
 
@@ -157,7 +157,7 @@ pub(super) async fn request_agent_context(
         paths,
         all_documents,
     };
-    let (sender, receiver) = std::sync::mpsc::channel();
+    let (sender, receiver) = tokio::sync::oneshot::channel();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let lease = ContextRequestLease(request.request_id.clone());
     pending_contexts()
@@ -180,47 +180,52 @@ pub(super) async fn request_agent_context(
             false,
         )
     })?;
-    let response = tauri::async_runtime::spawn_blocking(move || loop {
-        if cancelled.load(Ordering::Acquire) {
-            return Err(IpcError::new(
-                "AG_CONTEXT_CANCELLED",
-                "上下文采集已取消",
-                false,
-                false,
-            ));
-        }
-        if std::time::Instant::now() >= deadline {
-            return Err(IpcError::new(
-                "AG_CONTEXT_TIMEOUT",
-                "上下文采集超时，请就绪后重新提交",
-                true,
-                false,
-            ));
-        }
-        match receiver.recv_timeout(std::time::Duration::from_millis(20)) {
-            Ok(response) => return Ok(response),
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(IpcError::new(
-                    "AG_CONTEXT_HOST_UNAVAILABLE",
-                    "上下文响应通道已关闭",
-                    true,
-                    false,
-                ))
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-        }
-    })
+    let response = match super::turn_control::await_oneshot_with_deadline(
+        receiver,
+        &cancelled,
+        deadline,
+    )
     .await
-    .map_err(|_| {
-        IpcError::new(
-            "AG_CONTEXT_HOST_UNAVAILABLE",
-            "上下文等待任务异常结束",
+    {
+        super::turn_control::BoundedWaitOutcome::Ready(response) => Ok(response),
+        super::turn_control::BoundedWaitOutcome::Cancelled => Err(IpcError::new(
+            "AG_CONTEXT_CANCELLED",
+            "上下文采集已取消",
+            false,
+            false,
+        )),
+        super::turn_control::BoundedWaitOutcome::TimedOut => Err(IpcError::new(
+            "AG_CONTEXT_TIMEOUT",
+            "上下文采集超时，请就绪后重新提交",
             true,
             false,
-        )
-    })?;
+        )),
+        super::turn_control::BoundedWaitOutcome::Disconnected => Err(IpcError::new(
+            "AG_CONTEXT_HOST_UNAVAILABLE",
+            "上下文响应通道已关闭",
+            true,
+            false,
+        )),
+    };
     drop(lease);
     response
+}
+
+pub(super) fn extract_tool_context_paths(params: &serde_json::Value) -> Vec<&str> {
+    let mut out = Vec::new();
+    for key in ["path", "path_a", "path_b", "source_path"] {
+        if let Some(raw) = params
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if !out.contains(&raw) {
+                out.push(raw);
+            }
+        }
+    }
+    out
 }
 
 pub(super) async fn refresh_agent_context(
@@ -231,13 +236,22 @@ pub(super) async fn refresh_agent_context(
     params: &serde_json::Value,
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<(AgentContextFacts, ag::blocks::AgentReadContext), IpcError> {
-    let paths: Vec<String> = params
-        .get("path")
-        .and_then(|v| v.as_str())
-        .into_iter()
-        .map(|path| {
-            let absolute = crate::workspace::resolve_in_workspace(read_ctx.root(), path)?;
-            absolute
+    refresh_agent_context_batch(channel, previous, read_ctx, &[(tool, params)], cancelled).await
+}
+
+pub(super) async fn refresh_agent_context_batch(
+    channel: Option<&tauri::ipc::Channel<AgentContextRequest>>,
+    previous: &AgentContextFactsV2,
+    read_ctx: &ag::blocks::AgentReadContext,
+    tools_and_params: &[(&str, &serde_json::Value)],
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(AgentContextFacts, ag::blocks::AgentReadContext), IpcError> {
+    let mut paths: Vec<String> = Vec::new();
+    let mut seen_paths = std::collections::BTreeSet::new();
+    for &(_tool, params) in tools_and_params {
+        for raw_path in extract_tool_context_paths(params) {
+            let absolute = crate::workspace::resolve_in_workspace(read_ctx.root(), raw_path)?;
+            let rel = absolute
                 .strip_prefix(read_ctx.root())
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .map_err(|_| {
@@ -247,15 +261,19 @@ pub(super) async fn refresh_agent_context(
                         false,
                         false,
                     )
-                })
-        })
-        .collect::<Result<_, _>>()?;
+                })?;
+            if seen_paths.insert(rel.clone()) {
+                paths.push(rel);
+            }
+        }
+    }
+    let tools_label: Vec<&str> = tools_and_params.iter().map(|(t, _)| *t).collect();
     // 诊断日志：只记录身份、版本与脱敏快照指纹，不记录文档正文。
     eprintln!(
-        "[AG-CONTEXT-REFRESH] tool={tool} paths={paths:?} rev_previous={}",
+        "[AG-CONTEXT-REFRESH] tools={tools_label:?} paths={paths:?} rev_previous={}",
         previous.context_revision
     );
-    let all_documents = tool == "search_text";
+    let all_documents = tools_and_params.iter().any(|(t, _)| *t == "search_text");
     let response =
         request_agent_context(channel, previous, paths.clone(), all_documents, cancelled).await?;
     let block_refs: Vec<BlockRef> = previous
@@ -303,7 +321,7 @@ pub(super) async fn refresh_agent_context(
         .collect();
     if revision_mismatch || active_target_changed || !dropped_resources.is_empty() {
         eprintln!(
-            "[AG-CONTEXT-STALE] stage=refresh_identity tool={tool} rev_previous={} rev_next={} \
+            "[AG-CONTEXT-STALE] stage=refresh_identity tools={tools_label:?} rev_previous={} rev_next={} \
              revision_mismatch={revision_mismatch} active_target_changed={active_target_changed} \
              dropped_resources={dropped_resources:?} active_target_previous={:?} active_target_next={:?}",
             previous.context_revision, next.context_revision, previous.active_target, next.active_target
@@ -318,7 +336,11 @@ pub(super) async fn refresh_agent_context(
             false,
         ));
     }
-    if tool == "propose_edit" || tool == "write_content" {
+    if let Some((tool, params)) = tools_and_params
+        .iter()
+        .copied()
+        .find(|(t, _)| *t == "propose_edit" || *t == "write_content")
+    {
         let is_lightweight_blocks =
             tool == "write_content" || params.get("blocks").is_some();
         for path in &paths {
@@ -429,7 +451,7 @@ pub(super) async fn refresh_agent_context(
         }
     }
     eprintln!(
-        "[AG-CONTEXT-REFRESH] tool={tool} rev_next={} resources={:?}",
+        "[AG-CONTEXT-REFRESH] tools={tools_label:?} rev_next={} resources={:?}",
         next.context_revision,
         next
             .open_resources
