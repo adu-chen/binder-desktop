@@ -179,7 +179,8 @@ const DEFAULT_GW_URL: &str = "http://localhost:8787";
 // A request deadline covers response headers and the entire streamed body. The values are
 // provisional dev-gateway limits; provider-specific calibration remains a G5 system check.
 const GATE_REQUEST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
-const ASSIST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(180);
+const ASSIST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(45);
+const ASSIST_IDLE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 // A long but active reasoning stream must not be confused with a stalled connection. The
 // idle deadline is refreshed by content-free progress frames; the whole round remains bounded.
 fn model_deadlines(provider: &str, model: &str) -> (std::time::Duration, std::time::Duration) {
@@ -1719,17 +1720,100 @@ where
     consume_round_stream(stream, &mut trace, on_chunk, |_, _| Ok(())).await
 }
 
-async fn consume_assist_stream<S, B, E>(stream: S) -> Result<String, IpcError>
+/// 零外部依赖的异步取消令牌（`Arc<Mutex<(cancelled, waker)>>`），供 AG-ASSIST 在途取消与单飞抢占复用。
+#[derive(Clone, Default)]
+pub struct AssistCancelSignal {
+    inner: std::sync::Arc<std::sync::Mutex<(bool, Option<std::task::Waker>)>>,
+}
+
+impl AssistCancelSignal {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        let waker = if let Ok(mut guard) = self.inner.lock() {
+            guard.0 = true;
+            guard.1.take()
+        } else {
+            None
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.lock().map(|guard| guard.0).unwrap_or(true)
+    }
+
+    pub fn cancelled(&self) -> AssistCancelledFuture {
+        AssistCancelledFuture {
+            signal: self.clone(),
+        }
+    }
+}
+
+pub struct AssistCancelledFuture {
+    signal: AssistCancelSignal,
+}
+
+impl std::future::Future for AssistCancelledFuture {
+    type Output = ();
+
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if let Ok(mut guard) = self.signal.inner.lock() {
+            if guard.0 {
+                return std::task::Poll::Ready(());
+            }
+            guard.1 = Some(cx.waker().clone());
+            std::task::Poll::Pending
+        } else {
+            std::task::Poll::Ready(())
+        }
+    }
+}
+
+fn assist_cancelled_error() -> IpcError {
+    IpcError::new("AG_ASSIST_CANCELLED", "辅助请求已取消", false, false)
+}
+
+async fn consume_assist_stream<S, B, E>(
+    stream: S,
+    cancel: Option<&AssistCancelSignal>,
+) -> Result<String, IpcError>
 where
     S: futures_util::Stream<Item = Result<B, E>>,
     B: AsRef<[u8]>,
     E: Into<GatewayStreamFailure>,
 {
+    use futures_util::future::{select, Either};
     use futures_util::StreamExt;
     futures_util::pin_mut!(stream);
     let mut decoder = GatewaySseDecoder::default();
     let mut out = String::new();
-    while let Some(item) = stream.next().await {
+    loop {
+        if cancel.is_some_and(AssistCancelSignal::is_cancelled) {
+            return Err(assist_cancelled_error());
+        }
+        let next_item = if let Some(sig) = cancel {
+            let cancel_fut = sig.cancelled();
+            let next_fut = stream.next();
+            futures_util::pin_mut!(cancel_fut);
+            futures_util::pin_mut!(next_fut);
+            match select(cancel_fut, next_fut).await {
+                Either::Left(((), _)) => return Err(assist_cancelled_error()),
+                Either::Right((item, _)) => item,
+            }
+        } else {
+            stream.next().await
+        };
+        let Some(item) = next_item else {
+            break;
+        };
         let bytes = item.map_err(|error| gateway_stream_error(error.into()))?;
         decoder.push(bytes.as_ref());
         while let Some(parsed) = decoder.next_event() {
@@ -1759,36 +1843,57 @@ where
     B: AsRef<[u8]>,
     E: Into<GatewayStreamFailure>,
 {
-    consume_assist_stream(stream).await
+    consume_assist_stream(stream, None).await
 }
 
 /// 单次辅助产出（SM-AG-03 Requesting · 无工具 · 对外非流式）：POST dev GW `/invoke/stream`，累积 chunk
-/// 文本，流结束返回全文；GW 不可达 / HTTP 错误 / 流错误 / error 事件 → Err（调用方按 SM-AG-03 RequestFail
-/// 静默处理，不打断编辑）。门禁前置同 stream_round（上送会话令牌，GW 裁决，X-SEQ-001 / X-FORBID-001）。
+/// 文本，流结束返回全文；支持 `max_tokens` 封顶、`cancel` 实时中止与流式 idle 看门狗（read_timeout）。
+/// GW 不可达 / HTTP 错误 / 流错误 / error 事件 → Err（调用方按 SM-AG-03 RequestFail 静默处理）。
 pub async fn assist_complete(
     provider: &str,
     model: &str,
     messages: &serde_json::Value,
+    max_tokens: Option<usize>,
+    cancel: Option<&AssistCancelSignal>,
 ) -> Result<String, IpcError> {
+    use futures_util::future::{select, Either};
+    if cancel.is_some_and(AssistCancelSignal::is_cancelled) {
+        return Err(assist_cancelled_error());
+    }
     let url = format!("{}/invoke/stream", gw_base_url());
     let token = ensure_session_token().await?;
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "provider": provider, "model": model, "messages": messages, "tools": [], "token": token
     });
-    let resp = invocation_client()?
-        .post(&url)
-        .json(&body)
-        .timeout(gateway_deadline(ASSIST_DEADLINE))
-        .send()
-        .await
-        .map_err(|e| {
-            IpcError::new(
-                "AG_GW_UNREACHABLE",
-                &format!("dev 网关不可达（{url}）：{e}"),
-                true,
-                false,
-            )
-        })?;
+    if let Some(limit) = max_tokens.filter(|&n| n > 0) {
+        body["max_tokens"] = serde_json::json!(limit);
+    }
+    let send_fut = invocation_client_with_read_timeout(Some(gateway_idle_deadline(
+        ASSIST_IDLE_DEADLINE,
+    )))?
+    .post(&url)
+    .json(&body)
+    .timeout(gateway_deadline(ASSIST_DEADLINE))
+    .send();
+    let resp_result = if let Some(sig) = cancel {
+        let cancel_fut = sig.cancelled();
+        futures_util::pin_mut!(cancel_fut);
+        futures_util::pin_mut!(send_fut);
+        match select(cancel_fut, send_fut).await {
+            Either::Left(((), _)) => return Err(assist_cancelled_error()),
+            Either::Right((res, _)) => res,
+        }
+    } else {
+        send_fut.await
+    };
+    let resp = resp_result.map_err(|e| {
+        IpcError::new(
+            "AG_GW_UNREACHABLE",
+            &format!("dev 网关不可达（{url}）：{e}"),
+            true,
+            false,
+        )
+    })?;
     if !resp.status().is_success() {
         let code = resp.status().as_u16();
         if code == 401 {
@@ -1803,7 +1908,7 @@ pub async fn assist_complete(
         ));
     }
 
-    consume_assist_stream(resp.bytes_stream()).await
+    consume_assist_stream(resp.bytes_stream(), cancel).await
 }
 
 /// dev GW `/models` 返回的预设模型条目（TERM-AG-010，桌面端仅消费标识符；不承载配置权威源）。
@@ -3206,5 +3311,23 @@ mod tests {
         let guard = pool.lock().unwrap();
         assert!(guard.contains_key(&(false, None)));
         assert!(guard.contains_key(&(false, Some(15_000))));
+    }
+
+    #[test]
+    fn assist_stream_aborts_immediately_on_cancel_signal() {
+        tauri::async_runtime::block_on(async {
+            let signal = AssistCancelSignal::new();
+            let trigger = signal.clone();
+            let pending_stream = futures_util::stream::pending::<Result<Vec<u8>, String>>();
+            let handle = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                trigger.cancel();
+            });
+            let err = consume_assist_stream(pending_stream, Some(&signal))
+                .await
+                .expect_err("cancelled assist stream should abort immediately");
+            handle.join().unwrap();
+            assert_eq!(err.code, "AG_ASSIST_CANCELLED");
+        });
     }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAssistStore } from "../../store/assistStore";
 
 /**
@@ -12,17 +12,46 @@ interface Props {
   onDismiss: () => void;
 }
 
+const IME_POST_COMPOSITION_GUARD_MS = 10;
+
 export function InlineAssistPopover({ onGenerate, onApply, onDismiss }: Props) {
   const { kind, anchor, selectionText, inlinePreview, generating, target } = useAssistStore();
   const [instruction, setInstruction] = useState("");
+  const composingRef = useRef(false);
+  const compositionEndUntilRef = useRef(0);
   useEffect(() => {
-    if (kind !== "inline") setInstruction("");
+    if (kind !== "inline") {
+      setInstruction("");
+      composingRef.current = false;
+      compositionEndUntilRef.current = 0;
+    }
   }, [kind]);
   if (kind !== "inline" || !anchor) return null;
   const cursorMode = target?.mode === "cursor";
 
+  const isImeEvent = (e: React.KeyboardEvent): boolean =>
+    composingRef.current ||
+    e.nativeEvent.isComposing ||
+    e.keyCode === 229 ||
+    Date.now() < compositionEndUntilRef.current;
+
   return (
-    <div className="assist-pop" data-placement={anchor.placement} style={{ left: anchor.x, top: anchor.y, width: anchor.width }} role="dialog">
+    <div
+      className="assist-pop"
+      data-placement={anchor.placement}
+      style={{ left: anchor.x, top: anchor.y, width: anchor.width }}
+      role="dialog"
+      onKeyDown={(e) => {
+        if (isImeEvent(e)) return;
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && inlinePreview && !generating) {
+          e.preventDefault();
+          onApply(inlinePreview);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          onDismiss();
+        }
+      }}
+    >
       <div className="assist-pop-head">
         <span className="label">⌘K 局部修改</span>
         <span className="assist-pop-sel">
@@ -35,8 +64,19 @@ export function InlineAssistPopover({ onGenerate, onApply, onDismiss }: Props) {
         placeholder={cursorMode ? "要在光标处插入什么…" : "如何修改选中内容…"}
         value={instruction}
         onChange={(e) => setInstruction(e.target.value)}
+        onCompositionStart={() => {
+          composingRef.current = true;
+        }}
+        onCompositionEnd={() => {
+          composingRef.current = false;
+          compositionEndUntilRef.current = Date.now() + IME_POST_COMPOSITION_GUARD_MS;
+        }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && instruction.trim()) {
+          if (isImeEvent(e)) return;
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && inlinePreview && !generating) {
+            e.preventDefault();
+            onApply(inlinePreview);
+          } else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && instruction.trim()) {
             e.preventDefault();
             onGenerate(instruction.trim());
           } else if (e.key === "Escape") {
@@ -50,7 +90,9 @@ export function InlineAssistPopover({ onGenerate, onApply, onDismiss }: Props) {
         <>
           <div className="assist-pop-preview">{inlinePreview}</div>
           <div className="assist-pop-actions">
-            <button onClick={() => onApply(inlinePreview)}>{cursorMode ? "Apply（插入）" : "Apply（替换选区）"}</button>
+            <button onClick={() => onApply(inlinePreview)}>
+              {cursorMode ? "Apply（插入 · ⌘↩）" : "Apply（替换选区 · ⌘↩）"}
+            </button>
             <span className="label">不进 Diff 链路</span>
           </div>
         </>

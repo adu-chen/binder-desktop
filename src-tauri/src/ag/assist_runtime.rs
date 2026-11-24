@@ -3,7 +3,79 @@
 use super::assist_prompt::{build_assist_messages, AssistPromptInput};
 use crate::ipc::IpcError;
 use crate::{ag, ent, sm_events, AppState};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Mutex, OnceLock};
 use tauri::State;
+
+/// 单进程内终态去重表容量上限，避免长写作会话下 `assist_terminals` 无界增长。
+const MAX_ASSIST_TERMINALS: usize = 256;
+/// `autocomplete` 3 条 50–100 字续写的输出 token 封顶。
+const ASSIST_AUTOCOMPLETE_MAX_TOKENS: usize = 512;
+/// `inline` 局部改写/插入的输出 token 封顶。
+const ASSIST_INLINE_MAX_TOKENS: usize = 2_048;
+
+fn assist_inflight_map() -> &'static Mutex<HashMap<String, ent::gateway::AssistCancelSignal>> {
+    static MAP: OnceLock<Mutex<HashMap<String, ent::gateway::AssistCancelSignal>>> =
+        OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn assist_terminal_order() -> &'static Mutex<VecDeque<String>> {
+    static ORDER: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
+    ORDER.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+struct InflightAssistGuard {
+    assist_id: String,
+}
+
+impl Drop for InflightAssistGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = assist_inflight_map().lock() {
+            map.remove(&self.assist_id);
+        }
+    }
+}
+
+/// 注册当前在途辅助请求并抢占取消先前未结束的旧请求（单飞 latest-wins）。
+fn register_assist_inflight(
+    assist_id: &str,
+) -> (ent::gateway::AssistCancelSignal, InflightAssistGuard) {
+    let signal = ent::gateway::AssistCancelSignal::new();
+    let old_signals: Vec<ent::gateway::AssistCancelSignal> =
+        if let Ok(mut map) = assist_inflight_map().lock() {
+            let prev = map
+                .iter()
+                .filter(|(old_id, _)| old_id.as_str() != assist_id)
+                .map(|(_, sig)| sig.clone())
+                .collect();
+            map.insert(assist_id.to_string(), signal.clone());
+            prev
+        } else {
+            Vec::new()
+        };
+    for old_sig in old_signals {
+        old_sig.cancel();
+    }
+    (
+        signal,
+        InflightAssistGuard {
+            assist_id: assist_id.to_string(),
+        },
+    )
+}
+
+/// 立即取消指定 `assist_id` 的在途 HTTP/SSE 流（`ag_finish_assist` 调用，幂等）。
+fn cancel_assist_inflight(assist_id: &str) {
+    let removed = if let Ok(mut map) = assist_inflight_map().lock() {
+        map.remove(assist_id)
+    } else {
+        None
+    };
+    if let Some(sig) = removed {
+        sig.cancel();
+    }
+}
 
 fn emit_ag03(app: &tauri::AppHandle, assist_id: &str, st: ag::assist::AssistState) {
     sm_events::emit_sm_state(
@@ -17,10 +89,33 @@ fn emit_ag03(app: &tauri::AppHandle, assist_id: &str, st: ag::assist::AssistStat
     );
 }
 
+fn mark_assist_terminal_in(
+    terminals: &mut HashMap<String, ag::assist::AssistState>,
+    assist_id: &str,
+    st: ag::assist::AssistState,
+) {
+    if !ag::assist::is_terminal(st) {
+        return;
+    }
+    let inserted = terminals.insert(assist_id.to_string(), st).is_none();
+    if let Ok(mut order) = assist_terminal_order().lock() {
+        if inserted {
+            order.push_back(assist_id.to_string());
+        }
+        while terminals.len() > MAX_ASSIST_TERMINALS {
+            if let Some(oldest) = order.pop_front() {
+                terminals.remove(&oldest);
+            } else {
+                break;
+            }
+        }
+    }
+}
+
 fn mark_assist_terminal(state: &AppState, assist_id: &str, st: ag::assist::AssistState) {
     if ag::assist::is_terminal(st) {
         if let Ok(mut terminals) = state.assist_terminals.lock() {
-            terminals.insert(assist_id.to_string(), st);
+            mark_assist_terminal_in(&mut terminals, assist_id, st);
         }
     }
 }
@@ -63,6 +158,7 @@ pub(crate) fn ag_finish_assist(
 ) -> Result<(), IpcError> {
     use ag::assist::{transition, AssistEvent, AssistState};
 
+    cancel_assist_inflight(&assist_id);
     if assist_is_terminal(&state, &assist_id) {
         return Ok(());
     }
@@ -235,7 +331,22 @@ pub(crate) async fn ag_request_assist(
         base_text: base_text.as_deref(),
     });
 
-    match ent::gateway::assist_complete(&provider, &model, &messages).await {
+    let (cancel_signal, _inflight_guard) = register_assist_inflight(&assist_id);
+    let max_tokens = Some(if kind == "autocomplete" {
+        ASSIST_AUTOCOMPLETE_MAX_TOKENS
+    } else {
+        ASSIST_INLINE_MAX_TOKENS
+    });
+
+    match ent::gateway::assist_complete(
+        &provider,
+        &model,
+        &messages,
+        max_tokens,
+        Some(&cancel_signal),
+    )
+    .await
+    {
         Ok(text) if !text.trim().is_empty() => {
             if assist_is_terminal(&state, &assist_id) {
                 ag::dev_log::emit(
@@ -336,6 +447,20 @@ pub(crate) async fn ag_request_assist(
             }
             Ok(empty(Some("empty_output")))
         }
+        Err(e) if e.code == "AG_ASSIST_CANCELLED" => {
+            ag::dev_log::emit(
+                "AG_ASSIST",
+                "WARN",
+                Some(&assist_id),
+                None,
+                None,
+                "assist.skipped",
+                &format!("kind={kind} reason=cancelled_inflight"),
+                None,
+                None,
+            );
+            Ok(empty(Some("stale_request")))
+        }
         Err(e) => {
             ag::dev_log::emit(
                 "AG_ASSIST",
@@ -355,5 +480,32 @@ pub(crate) async fn ag_request_assist(
             }
             Ok(empty(Some("gateway_error")))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ag::assist::AssistState;
+
+    #[test]
+    fn register_assist_inflight_supersedes_previous_and_cancel_notifies_immediately() {
+        let (sig1, _g1) = register_assist_inflight("m6-test-1");
+        assert!(!sig1.is_cancelled());
+        let (sig2, _g2) = register_assist_inflight("m6-test-2");
+        assert!(sig1.is_cancelled(), "newer assist must immediately cancel previous inflight");
+        assert!(!sig2.is_cancelled());
+        cancel_assist_inflight("m6-test-2");
+        assert!(sig2.is_cancelled(), "explicit cancel must signal inflight receiver");
+    }
+
+    #[test]
+    fn mark_assist_terminal_bounds_map_to_max_capacity() {
+        let mut terminals = HashMap::new();
+        for i in 0..(MAX_ASSIST_TERMINALS + 20) {
+            mark_assist_terminal_in(&mut terminals, &format!("m6-term-{i}"), AssistState::Dismissed);
+        }
+        assert!(terminals.len() <= MAX_ASSIST_TERMINALS);
+        assert!(terminals.contains_key(&format!("m6-term-{}", MAX_ASSIST_TERMINALS + 19)));
     }
 }

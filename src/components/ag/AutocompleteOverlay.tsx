@@ -1,9 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAssistStore } from "../../store/assistStore";
 
 /**
  * ⌘J Autocomplete 浮层（TERM-AG-004 · AG-ASSIST / BR-AG-STATE-003）。
- * 光标处低权重浮层，3 条续写建议，Tab/↩ 选第一条、数字键选对应条。
+ * 光标处低权重浮层，3 条续写建议，↑/↓ 切换高亮，Tab/↩ 采纳高亮项，数字键 1-3 直选。
  * **不产出 DiffCard、不进入 Diff 链路**。
  */
 interface Props {
@@ -11,6 +11,8 @@ interface Props {
   onDismiss: () => void;
   isKeyboardScope?: (event: KeyboardEvent) => boolean;
 }
+
+const IME_POST_COMPOSITION_GUARD_MS = 10;
 
 /**
  * @GOV
@@ -25,14 +27,41 @@ interface Props {
  */
 export function AutocompleteOverlay({ onPick, onDismiss, isKeyboardScope }: Props) {
   const { kind, anchor, suggestions, generating, autocompleteFailureReason } = useAssistStore();
+  const [activeIndex, setActiveIndex] = useState(0);
+  const compositionEndUntilRef = useRef(0);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [kind, suggestions]);
 
   useEffect(() => {
     if (kind !== "autocomplete") return;
+    const onCompositionEnd = () => {
+      compositionEndUntilRef.current = Date.now() + IME_POST_COMPOSITION_GUARD_MS;
+    };
     const handler = (e: KeyboardEvent) => {
-      if (e.isComposing || (isKeyboardScope && !isKeyboardScope(e))) return;
-      if (e.key === "Tab") {
+      if (
+        e.isComposing ||
+        e.keyCode === 229 ||
+        Date.now() < compositionEndUntilRef.current ||
+        (isKeyboardScope && !isKeyboardScope(e))
+      ) {
+        return;
+      }
+      if (e.key === "ArrowDown" && suggestions.length > 0) {
         e.preventDefault();
-        if (suggestions[0]) onPick(suggestions[0]);
+        setActiveIndex((prev) => (prev + 1) % suggestions.length);
+      } else if (e.key === "ArrowUp" && suggestions.length > 0) {
+        e.preventDefault();
+        setActiveIndex((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+      } else if (e.key === "Tab" || e.key === "Enter") {
+        const picked = suggestions[activeIndex] ?? suggestions[0];
+        if (picked) {
+          e.preventDefault();
+          onPick(picked);
+        } else if (e.key === "Tab") {
+          e.preventDefault();
+        }
       } else if (/^[1-3]$/.test(e.key)) {
         const idx = Number(e.key) - 1;
         if (suggestions[idx]) {
@@ -44,9 +73,13 @@ export function AutocompleteOverlay({ onPick, onDismiss, isKeyboardScope }: Prop
         onDismiss();
       }
     };
+    window.addEventListener("compositionend", onCompositionEnd, true);
     window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [kind, suggestions, onPick, onDismiss, isKeyboardScope]);
+    return () => {
+      window.removeEventListener("compositionend", onCompositionEnd, true);
+      window.removeEventListener("keydown", handler);
+    };
+  }, [kind, suggestions, activeIndex, onPick, onDismiss, isKeyboardScope]);
 
   if (kind !== "autocomplete" || !anchor) return null;
 
@@ -57,11 +90,18 @@ export function AutocompleteOverlay({ onPick, onDismiss, isKeyboardScope }: Prop
       data-failure-reason={autocompleteFailureReason ?? undefined}
       style={{ left: anchor.x, top: anchor.y, width: anchor.width }}
     >
-      <div className="label assist-ac-head">⌘J 续写 · Tab/1/2/3 采纳</div>
+      <div className="label assist-ac-head">⌘J 续写 · ↑↓/Tab/↩/1-3 采纳</div>
       {generating && suggestions.length === 0 && <div className="assist-ac-item">生成中…</div>}
       {!generating && suggestions.length === 0 && <div className="assist-ac-item assist-ac-empty">暂无可用续写</div>}
       {suggestions.map((s, i) => (
-        <button key={i} className="assist-ac-item" onClick={() => onPick(s)}>
+        <button
+          key={i}
+          className="assist-ac-item"
+          data-active={i === activeIndex ? "true" : undefined}
+          aria-selected={i === activeIndex}
+          onMouseEnter={() => setActiveIndex(i)}
+          onClick={() => onPick(s)}
+        >
           <span className="assist-ac-num">{i + 1}</span>
           <span className="assist-ac-text">{s}</span>
         </button>
