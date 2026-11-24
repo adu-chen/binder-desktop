@@ -164,7 +164,32 @@ pub trait TurnStorePort: Send + Sync {
     fn record_internal_event(&self, kind: &str, payload: serde_json::Value);
 }
 
-/// 端口 4：UI 事件输出端口（生产实现：`TauriChannelSink`；测试实现：`VecEventSink`）。
+/// 端口 4：UI 事件输出端口（生产实现：`BinderTurnSinkAdapter`；测试实现：`VecEventSink`）。
 pub trait TurnSinkPort: Send + Sync {
     fn emit(&self, event: CoreTurnEvent);
+}
+
+/// 单轮宿主策略执行结果（由 `CoreTurnEngine::run_hosted_turn` 驱动循环）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoreRoundFlow {
+    Continue,
+    Ended,
+}
+
+/// 端口 5：宿主回合策略端口（生产实现：`BinderTurnPolicyAdapter`）。
+/// 将宿主特有的状态机广播、权限重算、澄清/裁决停靠与协议纠偏封装在端口后，
+/// 由 `ag::core::engine::run_hosted_turn` 统一掌控轮次上限、取消屏障与循环推进。
+pub trait TurnPolicyPort {
+    fn max_rounds(&self) -> usize;
+    fn on_round_start(&mut self, round_index: usize);
+    fn on_max_rounds_reached<'a>(
+        &'a mut self,
+        round_index: usize,
+        max_rounds: usize,
+    ) -> BoxFuture<'a, Result<(), CoreError>>;
+    fn on_cancelled_between_rounds<'a>(&'a mut self) -> BoxFuture<'a, Result<(), CoreError>>;
+    fn execute_round<'a>(
+        &'a mut self,
+        round_index: usize,
+    ) -> BoxFuture<'a, Result<CoreRoundFlow, CoreError>>;
 }

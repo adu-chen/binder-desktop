@@ -10,8 +10,8 @@
 //! - `SteerInbox` 运行中轻量追问/纠偏（不破 KV-Cache）
 
 use super::ports::{
-    CoreError, CoreLlmOutcome, CoreLlmRequest, CoreTurnEvent, LlmPort, ToolHostPort, TurnSinkPort,
-    TurnStorePort,
+    CoreError, CoreLlmOutcome, CoreLlmRequest, CoreRoundFlow, CoreTurnEvent, LlmPort,
+    ToolHostPort, TurnPolicyPort, TurnSinkPort, TurnStorePort,
 };
 use super::resilience::{
     await_cancellable_backoff, compute_effective_retry_delay_ms, compute_retry_backoff_ms,
@@ -445,5 +445,138 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
         let err = CoreError::new("AG_CORE_MAX_ROUNDS", "达到最大工具循环轮次上限", false);
         self.sink.emit(CoreTurnEvent::Error(err.clone()));
         CoreTurnTerminal::Failed(err)
+    }
+}
+
+/// 生产与无头模式共享的核心轮次驱动器：由 `ag::core::engine` 统一掌控轮次上限、
+/// 轮间取消屏障与回合推进，经 `TurnPolicyPort` 委托宿主策略执行单轮。
+pub async fn run_hosted_turn<P: TurnPolicyPort>(
+    policy: &mut P,
+    cancelled: &Arc<AtomicBool>,
+) -> Result<CoreTurnTerminal, CoreError> {
+    let max_rounds = policy.max_rounds();
+    let mut round_index = 0usize;
+    loop {
+        policy.on_round_start(round_index);
+        if round_index >= max_rounds {
+            policy.on_max_rounds_reached(round_index, max_rounds).await?;
+            return Ok(CoreTurnTerminal::Failed(CoreError::new(
+                "AG_TOOL_LOOP_LIMIT",
+                format!("本轮代理回合已达最大轮次上限（{max_rounds}），已安全中止"),
+                false,
+            )));
+        }
+        if cancelled.load(Ordering::Acquire) {
+            policy.on_cancelled_between_rounds().await?;
+            return Ok(CoreTurnTerminal::Cancelled);
+        }
+        match policy.execute_round(round_index).await? {
+            CoreRoundFlow::Ended => {
+                return Ok(CoreTurnTerminal::Completed {
+                    stop_reason: "host_settled".to_string(),
+                    rounds: round_index + 1,
+                });
+            }
+            CoreRoundFlow::Continue => {
+                round_index += 1;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ag::core::ports::BoxFuture;
+
+    struct ScriptedPolicy {
+        max: usize,
+        rounds_before_end: usize,
+        executed: usize,
+        hit_max: bool,
+        hit_cancel: bool,
+    }
+
+    impl TurnPolicyPort for ScriptedPolicy {
+        fn max_rounds(&self) -> usize {
+            self.max
+        }
+        fn on_round_start(&mut self, _round_index: usize) {}
+        fn on_max_rounds_reached<'a>(
+            &'a mut self,
+            _round_index: usize,
+            _max_rounds: usize,
+        ) -> BoxFuture<'a, Result<(), CoreError>> {
+            self.hit_max = true;
+            Box::pin(async { Ok(()) })
+        }
+        fn on_cancelled_between_rounds<'a>(&'a mut self) -> BoxFuture<'a, Result<(), CoreError>> {
+            self.hit_cancel = true;
+            Box::pin(async { Ok(()) })
+        }
+        fn execute_round<'a>(
+            &'a mut self,
+            _round_index: usize,
+        ) -> BoxFuture<'a, Result<CoreRoundFlow, CoreError>> {
+            self.executed += 1;
+            let done = self.executed >= self.rounds_before_end;
+            Box::pin(async move {
+                Ok(if done {
+                    CoreRoundFlow::Ended
+                } else {
+                    CoreRoundFlow::Continue
+                })
+            })
+        }
+    }
+
+    #[test]
+    fn run_hosted_turn_drives_rounds_max_limit_and_cancellation() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("current_thread runtime");
+        rt.block_on(async {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let mut p1 = ScriptedPolicy {
+            max: 5,
+            rounds_before_end: 2,
+            executed: 0,
+            hit_max: false,
+            hit_cancel: false,
+        };
+        let t1 = run_hosted_turn(&mut p1, &cancelled).await.unwrap();
+        assert_eq!(
+            t1,
+            CoreTurnTerminal::Completed {
+                stop_reason: "host_settled".to_string(),
+                rounds: 2,
+            }
+        );
+        assert_eq!(p1.executed, 2);
+
+        let mut p2 = ScriptedPolicy {
+            max: 2,
+            rounds_before_end: 10,
+            executed: 0,
+            hit_max: false,
+            hit_cancel: false,
+        };
+        let t2 = run_hosted_turn(&mut p2, &cancelled).await.unwrap();
+        assert!(matches!(t2, CoreTurnTerminal::Failed(ref e) if e.code == "AG_TOOL_LOOP_LIMIT"));
+        assert!(p2.hit_max);
+
+        let cancelled_true = Arc::new(AtomicBool::new(true));
+        let mut p3 = ScriptedPolicy {
+            max: 5,
+            rounds_before_end: 2,
+            executed: 0,
+            hit_max: false,
+            hit_cancel: false,
+        };
+        let t3 = run_hosted_turn(&mut p3, &cancelled_true).await.unwrap();
+        assert_eq!(t3, CoreTurnTerminal::Cancelled);
+        assert!(p3.hit_cancel);
+        assert_eq!(p3.executed, 0);
+        });
     }
 }

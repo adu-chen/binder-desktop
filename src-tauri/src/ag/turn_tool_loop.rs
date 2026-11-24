@@ -35,11 +35,13 @@ mod budget;
 mod provider;
 #[path = "turn_loop_batch.rs"]
 mod batch;
+#[path = "turn_core_adapter.rs"]
+mod core_adapter;
 use budget::{runtime_context_fingerprint, shrink_session_history_if_exceeded};
 #[cfg(test)]
 use budget::prune_old_tool_results_if_needed;
 #[cfg(test)]
-use provider::{await_retry_backoff, compute_retry_backoff_ms, is_transient_http_retryable, stream_timeout_is_retryable};
+use provider::{await_retry_backoff, compute_retry_backoff_ms, stream_length_truncation, stream_timeout_is_retryable};
 
 fn correction_final_only(_messages: &[serde_json::Value], _scope: (&str, &str, &str)) -> bool {
     // V2 层 B 修复 (B-3): 不因历史已有非只读调用而在参数 JSON 写坏时一刀切冻结全部工具；
@@ -2899,77 +2901,6 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         )
         .await
     }
-
-    async fn run(&mut self) -> Result<(), IpcError> {
-        let mut round_index = 0usize;
-        loop {
-            self.st.current_round_index = round_index;
-            if round_index >= MAX_TOOL_LOOP_ROUNDS {
-                let _ = self.emitter.record_internal(
-                    "tool_loop_limit_reached",
-                    serde_json::json!({
-                        "roundIndex": round_index,
-                        "maxRounds": MAX_TOOL_LOOP_ROUNDS,
-                    }),
-                );
-                let limit_msg = format!(
-                    "本轮代理回合已达最大轮次上限（{MAX_TOOL_LOOP_ROUNDS}），已安全中止；请拆分为更小任务或明确下一步目标"
-                );
-                let error = IpcError::new(
-                    "AG_TOOL_LOOP_LIMIT",
-                    &limit_msg,
-                    false,
-                    false,
-                );
-                if !ag::tool::is_terminal(self.st.tool_loop_state) {
-                    self.finish_failed_round(&error);
-                } else {
-                    self.settle_error(&error);
-                }
-                return Ok(());
-            }
-            let model_call_ordinal = self.ctx.previous_model_calls + round_index + 1;
-            if self.ctx.cancelled.load(Ordering::Acquire) {
-                self.cancel_between_rounds()?;
-                return Ok(());
-            }
-            let (round, output_decoder, visible_output, visible_output_chars) = match self
-                .run_provider_round_with_gate(round_index, model_call_ordinal)
-                .await?
-            {
-                ProviderRoundOutcome::Ended => return Ok(()),
-                ProviderRoundOutcome::Ready {
-                    round,
-                    decoder,
-                    visible_output,
-                    visible_output_chars,
-                } => (round, decoder, visible_output, visible_output_chars),
-            };
-            // A provider completion and an accepted Binder response are separate facts. Text
-            // protocol errors are collected until the native response kind is known, before any
-            // intent/task projection or tool execution. Network failures never enter correction.
-            let Some(validation) = self.validate_and_correct_response(
-                &round,
-                &output_decoder,
-                visible_output_chars,
-            )?
-            else {
-                return Ok(());
-            };
-            match Box::pin(self.handle_round_outcome(
-                round,
-                validation,
-                &visible_output,
-                model_call_ordinal,
-            ))
-            .await?
-            {
-                LoopFlow::Ended => return Ok(()),
-                LoopFlow::Continue => {}
-            }
-            round_index += 1;
-        }
-    }
 }
 
 /**
@@ -2981,8 +2912,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
  * term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020
  * boundary: in=RoundContextAndRoundState | out=SingleAgentTurnTerminalOrContinuedRoundFacts | delegate=cancel_between_rounds,await_round_gate,run_provider_round,run_provider_round_with_gate,validate_and_correct_response,handle_round_outcome,handle_tool_calls_round,prepare_tool_batch,run_tool_call_loop,handle_response_rejection,park_decision_handoff,execute_tool_call,record_tool_result,handle_done_round,close_round,finish_final_answer | consumer=BR-AG-STATE-002 | does_not=executeToolOutsideFreshGrantOrTreatPromptIntentAsAuthorization
  */
-/// 执行回合的 provider/tool 循环；不可变上下文与可变回合状态显式分离。
-/// 终态路径仍在本函数内结算并返回 Ok(())，错误按原路径向上传播。
+/// 执行回合的 provider/tool 循环：经六边形核心引擎 `ag::core::engine::run_hosted_turn`
+/// 与生产端口适配器 `BinderTurnPolicyAdapter` 统一驱动。
 async fn run_round_loop<R: tauri::Runtime>(
     emitter: &TurnEventEmitter<'_>,
     ctx: RoundContext<'_, R>,
@@ -2998,6 +2929,7 @@ async fn run_round_loop<R: tauri::Runtime>(
         ctx.active_doc_path.as_deref(),
         round.active_snapshot.as_ref(),
     );
+    let cancelled = ctx.cancelled.clone();
     let mut runner = TurnToolLoopRunner {
         emitter,
         ctx,
@@ -3008,7 +2940,11 @@ async fn run_round_loop<R: tauri::Runtime>(
         overflow_compaction_used: false,
         compaction_count: 0,
     };
-    runner.run().await
+    let mut policy = core_adapter::BinderTurnPolicyAdapter::new(&mut runner);
+    let _ = ag::core::engine::run_hosted_turn(&mut policy, &cancelled)
+        .await
+        .map_err(core_adapter::core_to_ipc_error)?;
+    Ok(())
 }
 
 /**
@@ -3837,9 +3773,16 @@ mod tests {
     #[test]
     fn multi_tool_call_batch_uses_transition_instead_of_direct_state_reset() {
         let source = include_str!("turn_tool_loop.rs");
-        let production = &source[..source
+        let main_prod = &source[..source
             .rfind("#[cfg(test)]")
             .expect("test module starts after production code")];
+        let production = format!(
+            "{main_prod}\n{}\n{}\n{}\n{}",
+            include_str!("turn_loop_budget.rs"),
+            include_str!("turn_loop_provider.rs"),
+            include_str!("turn_loop_batch.rs"),
+            include_str!("turn_core_adapter.rs"),
+        );
         let next = production
             .find("TlEv::NextToolCall")
             .expect("同批下一 ToolCall 必须有显式转移");
