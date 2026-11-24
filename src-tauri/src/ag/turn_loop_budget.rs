@@ -1,0 +1,489 @@
+//! 回合预算测量、历史收缩、L1/L2 压缩与收尾编排（从 `turn_tool_loop.rs` 拆出，纯物理模块化）。
+
+use super::*;
+
+pub(super) fn runtime_context_fingerprint(
+    facts: &crate::types::AgentContextFacts,
+    active_doc_path: Option<&str>,
+    active_snapshot: Option<&ag::blocks::AgentEditableSnapshot>,
+) -> (String, serde_json::Value) {
+    let snap_summary = active_snapshot.map(|s| {
+        serde_json::json!({
+            "source": s.source,
+            "sessionVersion": s.session_version,
+            "contentHash": s.content_hash,
+        })
+    });
+    let mut facts_json = serde_json::to_value(facts).unwrap_or_default();
+    if let Some(obj) = facts_json.as_object_mut() {
+        // contextRevision / capturedAt 每次只读刷新都会递增，剔除后仅在真实文档/Diff/选区事实变化时才追加 delta。
+        obj.remove("contextRevision");
+        obj.remove("context_revision");
+        obj.remove("capturedAt");
+        obj.remove("captured_at");
+    }
+    let payload = serde_json::json!({
+        "activeDocPath": active_doc_path,
+        "activeSnapshot": snap_summary,
+        "factsHash": ag::context::sha256_text(&facts_json.to_string()),
+    });
+    let hash = ag::context::sha256_text(&payload.to_string());
+    (hash, payload)
+}
+
+/// V2 层 B 修复 (B-4) / R-2 统一收敛：直接委托纯内核单一真相源
+/// `ag::compaction::prune_old_tool_results_json_aware`（>70% 预算时对非尾部 4 条的超大 tool 结果做 JSON 感知头尾裁剪）。
+#[cfg(test)]
+pub(super) fn prune_old_tool_results_if_needed(
+    messages: &mut [serde_json::Value],
+    tools: &serde_json::Value,
+    input_limit_tokens: usize,
+) -> (usize, usize) {
+    ag::compaction::prune_old_tool_results_json_aware(
+        messages,
+        tools,
+        &ag::token_meter::TokenMeter::default(),
+        input_limit_tokens,
+    )
+}
+
+/// 仅在旧工具裁剪后仍超过模型输入上限的极端场景下，按头尾各半紧急收缩 session_history，
+/// 平时不触发以 100% 保护 Append-Only Prefix KV-Cache。
+pub(super) fn shrink_session_history_if_exceeded(
+    messages: &mut [serde_json::Value],
+    tools: &serde_json::Value,
+    input_limit_tokens: usize,
+) -> bool {
+    let measurement = ag::context::measure_prompt_budget(messages, tools);
+    if measurement.estimated_tokens <= input_limit_tokens {
+        return false;
+    }
+    let mut remaining_excess = (measurement.estimated_tokens - input_limit_tokens + 512) * 4;
+    let mut shrunk = false;
+    for msg in messages.iter_mut() {
+        if remaining_excess == 0 {
+            break;
+        }
+        let is_history = msg["layer"].as_str() == Some("session_history")
+            || msg["content"]
+                .as_str()
+                .is_some_and(|s| s.contains("[DATA-ONLY session_history]"));
+        if !is_history {
+            continue;
+        }
+        if let Some(text) = msg["content"].as_str() {
+            let total = text.chars().count();
+            let target = total.saturating_sub(remaining_excess).max(512);
+            if target + 128 < total {
+                let head_len = target / 2;
+                let tail_len = target.saturating_sub(head_len);
+                let head: String = text.chars().take(head_len).collect();
+                let tail: String = text.chars().skip(total.saturating_sub(tail_len)).collect();
+                msg["content"] = serde_json::json!(format!(
+                    "{head}\n\n[... 较早会话历史已自动收缩（非完整消息）以容纳本轮工具结果 ...]\n\n{tail}"
+                ));
+                let saved_chars = total.saturating_sub(target);
+                remaining_excess = remaining_excess.saturating_sub(saved_chars);
+                shrunk = true;
+            }
+        }
+    }
+    shrunk
+}
+
+impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
+    /// 回合收尾：纠正指令、只读失败守卫、SM-AG-01 转移、Prompt 重建与 Assembled。
+    /// Prompt 重建的 Settle 失败在这里结算并返回 Ended；Propagate 失败向上传播。
+    pub(super) async fn close_round(
+        &mut self,
+        model_call_ordinal: usize,
+        response_rejected: bool,
+        flags: &ToolCallFlags,
+        protocol_correction_diagnostic: &Option<serde_json::Value>,
+    ) -> Result<LoopFlow, IpcError> {
+        if flags.final_only_correction_pending {
+            self.st
+                .continuation_messages
+                .push(correction_instruction_for_protocol(
+                    true,
+                    &self.ctx.transport_protocol,
+                ));
+        } else if flags.parameter_correction_pending {
+            let mut instruction =
+                correction_instruction_for_protocol(false, &self.ctx.transport_protocol);
+            if let Some(diagnostic) = protocol_correction_diagnostic.as_ref() {
+                // Both values are generated from fixed schema vocabulary, never from the
+                // rejected provider arguments. Give the model a precise repair target
+                // without reintroducing the malformed payload as an example.
+                let reason = diagnostic["reasonCode"]
+                    .as_str()
+                    .unwrap_or("schema_invalid");
+                let field = diagnostic["fieldPath"].as_str().unwrap_or("$batch");
+                let base = instruction["content"].as_str().unwrap_or_default();
+                instruction["content"] = serde_json::json!(format!(
+                    "本次拒绝位置：{field}；原因类别：{reason}。请从当前 schema 重新生成完整参数，不复制上一份被拒参数。\n{base}"
+                ));
+            }
+            self.st.continuation_messages.push(instruction);
+        }
+        if flags.read_failure_final_pending {
+            self.st.continuation_messages.push(serde_json::json!({
+                "role":"system", "layer":"read_failure_final_only",
+                "content":"相同只读请求已重复失败，禁止再调用任何工具。请只输出合法 final 或 clarify：说明已有成功证据、失败的读取及未完成范围，不能将失败读取视为已读，不能宣称原业务任务成功；如无法继续，明确说明需要用户补充或缩小什么范围。不要重放任何已有操作。"
+            }));
+        }
+        if flags.round_tool_count > 0 {
+            if flags.round_tool_success_count == 0 {
+                self.st.consecutive_all_fail_rounds += 1;
+            } else {
+                self.st.consecutive_all_fail_rounds = 0;
+            }
+        }
+        let approaching_loop_ceiling =
+            self.st.current_round_index + 1 >= MAX_TOOL_LOOP_ROUNDS.saturating_sub(1);
+        let stalled_all_fail =
+            self.st.consecutive_all_fail_rounds >= CONSECUTIVE_ALL_FAIL_ROUNDS_LIMIT;
+        if !self.st.wind_down_injected
+            && !flags.read_failure_final_pending
+            && (approaching_loop_ceiling || stalled_all_fail)
+        {
+            self.st.wind_down_injected = true;
+            let wind_down_reason = if stalled_all_fail {
+                "consecutive_all_fail"
+            } else {
+                "approaching_round_limit"
+            };
+            let wind_down_msg = if stalled_all_fail {
+                format!(
+                    "已连续 {} 轮所有工具调用均失败，为避免无效空转，禁止继续调用工具。请立即基于本回合已取得的成功证据向用户汇报当前结论、失败原因与尚未完成的范围，供用户决定下一步。",
+                    self.st.consecutive_all_fail_rounds
+                )
+            } else {
+                format!(
+                    "本回合工具探索已接近最大轮次上限（{}/{}），禁止再调用新工具。请立即基于本回合已读取与处理的全部证据，输出完整阶段性成果或结论，并明确列出尚未覆盖的剩余部分供用户决定是否继续。",
+                    self.st.current_round_index + 1,
+                    MAX_TOOL_LOOP_ROUNDS
+                )
+            };
+            self.st.continuation_messages.push(serde_json::json!({
+                "role": "system",
+                "layer": "loop_wind_down_final_only",
+                "content": wind_down_msg,
+            }));
+            let _ = self.emitter.record_internal(
+                "tool_loop_wind_down",
+                serde_json::json!({
+                    "roundIndex": self.st.current_round_index + 1,
+                    "maxRounds": MAX_TOOL_LOOP_ROUNDS,
+                    "consecutiveAllFailRounds": self.st.consecutive_all_fail_rounds,
+                    "reason": wind_down_reason,
+                }),
+            );
+        }
+        if let Some((repeat_count, reminder_text)) = self.st.pending_repeat_reminder.take() {
+            if !flags.read_failure_final_pending {
+                self.st.continuation_messages.push(serde_json::json!({
+                    "role": "system",
+                    "layer": "repeat_tool_reminder",
+                    "content": reminder_text,
+                }));
+                let _ = self.emitter.record_internal(
+                    "repeat_tool_reminder_injected",
+                    serde_json::json!({
+                        "roundIndex": model_call_ordinal,
+                        "repeatCount": repeat_count,
+                    }),
+                );
+            }
+        }
+        if !self.st.pending_vision_attachments.is_empty() {
+            for att in self.st.pending_vision_attachments.drain(..) {
+                self.st.continuation_messages.push(att);
+            }
+            ag::vision_tools::offload_old_image_attachments(&mut self.st.continuation_messages, 3);
+        }
+        self.st.turn_state = ag::turn::transition(
+            self.st.turn_state,
+            if response_rejected {
+                ag::turn::TurnEvent::ModelProtocolRejected
+            } else {
+                ag::turn::TurnEvent::ToolRoundCompleted
+            },
+        )
+        .ok_or_else(sm_error)?;
+        emit_ag01(&self.ctx.app, &self.ctx.turn_id, self.st.turn_state);
+        // V2 层 B 修复 (B-1 + B-3 + B-4):
+        // 1) 前缀严格 Append-Only（frozen_base_messages 永不原地改写），确保多轮历史持续命中 KV-Cache；
+        // 2) 运行态快照仅在哈希真实变化时，于 continuation_messages 尾部追加一条轻量 runtime_context_delta；
+        // 3) tools 数组全程保持恒定不置空；仅当预算 >70% 时触发较早 tool 结果头尾裁剪。
+        let (ctx_hash, ctx_payload) = runtime_context_fingerprint(
+            &self.st.agent_context_facts,
+            self.ctx.active_doc_path.as_deref(),
+            self.st.active_snapshot.as_ref(),
+        );
+        if ctx_hash != self.last_runtime_context_hash {
+            self.st.continuation_messages.push(serde_json::json!({
+                "role": "user",
+                "layer": "runtime_context_delta",
+                "content": format!(
+                    "[RUNTIME CONTEXT UPDATE — DATA ONLY] 宿主编辑态已更新（覆盖此前旧快照）：{}",
+                    ctx_payload
+                )
+            }));
+            self.last_runtime_context_hash = ctx_hash;
+        }
+        // Phase 4: 将运行中 SteerInbox 纠偏消息尾追加进 continuation_messages（不破 KV-Cache）。
+        let steer_messages = crate::ag::turn_control::drain_active_turn_steer(
+            self.ctx.state,
+            &self.ctx.session_id,
+            &self.ctx.turn_id,
+        );
+        if !steer_messages.is_empty() {
+            // 用户主动纠偏后重置重复调用计数器与无进展早停计数，避免历史策略计数干扰新指令。
+            self.st.repeat_tool_counts.clear();
+            self.st.pending_repeat_reminder = None;
+            self.st.consecutive_all_fail_rounds = 0;
+            self.st.wind_down_injected = false;
+        }
+        for steer_text in steer_messages {
+            self.st.continuation_messages.push(serde_json::json!({
+                "role": "user",
+                "layer": "user_steer",
+                "content": format!("[USER STEER UPDATE] {steer_text}"),
+            }));
+            let _ = self.emitter.record_internal(
+                "user_steer_applied",
+                serde_json::json!({ "roundIndex": model_call_ordinal }),
+            );
+        }
+        let base_len = self.frozen_base_messages.len();
+        let mut next_messages = self.frozen_base_messages.clone();
+        next_messages.extend(self.st.continuation_messages.iter().cloned());
+        let input_limit = self.ctx.model_capacity.input_tokens();
+        // W4-2 快路径去重：先单次测量预算；未触及 70% 水位时跳过多余的 3–4 次全量 JSON 序列化。
+        let mut budget_measurement =
+            ag::context::measure_prompt_budget(&next_messages, &self.st.tools);
+        let soft_limit = input_limit * 70 / 100;
+        let mut anchored_est = self
+            .token_meter
+            .last_prompt_tokens()
+            .map(|_| self.token_meter.estimate_tokens(&next_messages, &self.st.tools));
+        let anchored_above_soft = anchored_est.is_some_and(|est| est > soft_limit);
+        let mut pruned_tools = 0usize;
+        if budget_measurement.estimated_tokens > soft_limit || anchored_above_soft {
+            // 先检查是否被超长旧 session_history 挤爆（仅当超限时收缩，平时零改动保 KV-Cache），
+            // 再对较早的超大 tool 结果做 B-4 裁剪，避免为了保旧历史而裁掉本轮刚读的页面。
+            let history_shrunk =
+                shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, soft_limit);
+            let (_est_tokens, pruned) = ag::compaction::prune_old_tool_results_json_aware(
+                &mut next_messages,
+                &self.st.tools,
+                &self.token_meter,
+                input_limit,
+            );
+            pruned_tools = pruned;
+            let history_shrunk_hard =
+                shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, input_limit);
+            // 将已触发的 L1 裁剪/历史收缩写回工作态，避免后续每续轮重复深拷贝并重跑同一批大工具输出裁剪。
+            if (history_shrunk || history_shrunk_hard) && next_messages.len() >= base_len {
+                self.frozen_base_messages = next_messages[..base_len].to_vec();
+            }
+            if pruned_tools > 0 && next_messages.len() >= base_len {
+                self.st.continuation_messages = next_messages[base_len..].to_vec();
+            }
+            if history_shrunk || history_shrunk_hard || pruned_tools > 0 {
+                budget_measurement =
+                    ag::context::measure_prompt_budget(&next_messages, &self.st.tools);
+                if self.token_meter.last_prompt_tokens().is_some() {
+                    anchored_est = Some(
+                        self.token_meter
+                            .estimate_tokens(&next_messages, &self.st.tools),
+                    );
+                }
+            }
+        }
+        // Phase 1: 若真实锚定（或重置锚点后的回退估算）水位仍超 82%，触发写作特化 6 段式 LLM 摘要压缩。
+        let anchored_est = anchored_est.unwrap_or(budget_measurement.estimated_tokens);
+        if anchored_est > input_limit.saturating_mul(ag::compaction::COMPACTION_TRIGGER_PCT) / 100
+            && self.compaction_count < 3
+            && self.st.continuation_messages.len() >= 4
+        {
+            match self.run_llm_compaction("budget_threshold", model_call_ordinal).await? {
+                CompactionOutcome::Applied => {
+                    next_messages = self.frozen_base_messages.clone();
+                    next_messages.extend(self.st.continuation_messages.iter().cloned());
+                    budget_measurement =
+                        ag::context::measure_prompt_budget(&next_messages, &self.st.tools);
+                }
+                CompactionOutcome::Cancelled => {
+                    self.finish_cancelled();
+                    return Ok(LoopFlow::Ended);
+                }
+                CompactionOutcome::Skipped => {}
+            }
+        }
+        let est_tokens = budget_measurement.estimated_tokens;
+        let exceeded = est_tokens > input_limit;
+        let stage = if response_rejected {
+            "protocol_correction"
+        } else {
+            "tool_result"
+        };
+        let _ = self.emitter.record_prompt_budget(
+            stage,
+            &budget_measurement,
+            serde_json::json!({
+                "appendOnlyPrefix": true,
+                "prunedOldToolResults": pruned_tools,
+            }),
+            self.ctx.model_capacity,
+        );
+        if exceeded {
+            let error = IpcError::new(
+                "AG_PROMPT_BUDGET_EXCEEDED",
+                &format!(
+                    "当前回合累计上下文估算 {} tokens 超过模型输入上限 {} tokens，已停止继续请求。",
+                    est_tokens, input_limit
+                ),
+                true,
+                false,
+            );
+            settle_and_emit_ag_turn_error_from(
+                self.ctx.state,
+                self.st.task_run_id.as_deref(),
+                self.emitter,
+                &self.ctx.terminal_latch,
+                &self.ctx.app,
+                &self.ctx.turn_id,
+                &error,
+                ag::turn::TurnState::Assembling,
+            );
+            return Ok(LoopFlow::Ended);
+        }
+        self.st.messages = next_messages;
+        self.emitter.record_internal(
+            "prompt_rebuilt",
+            serde_json::json!({
+                "nextRound": model_call_ordinal + 1,
+                "intentRevision": self.st.intent_result.revision,
+                "contextTraceId": self.st.prompt_package.context_trace_id,
+                "toolManifestHash": self.st.prompt_package.tool_manifest_hash,
+                "appendOnlyPrefix": true,
+            }),
+        )?;
+        self.st.turn_state =
+            ag::turn::transition(self.st.turn_state, ag::turn::TurnEvent::Assembled)
+                .ok_or_else(sm_error)?;
+        emit_ag01(&self.ctx.app, &self.ctx.turn_id, self.st.turn_state);
+        Ok(LoopFlow::Continue)
+    }
+
+    /// Phase 1 / R-1 修复: 无工具内部 LLM 摘要压缩（Log vs. Model View 分离，仅改写模型上下文窗口，不改 UI 历史）。
+    /// 接入与主循环一致的 `install_agent_turn_abort_handle` + `Abortable`，确保压缩窗口内点击停止可立即中断。
+    pub(super) async fn run_llm_compaction(
+        &mut self,
+        trigger: &str,
+        model_call_ordinal: usize,
+    ) -> Result<CompactionOutcome, IpcError> {
+        if self.ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(CompactionOutcome::Cancelled);
+        }
+        let input_limit = self.ctx.model_capacity.input_tokens();
+        let Some(plan) = ag::compaction::build_compaction_plan(
+            &self.frozen_base_messages,
+            &self.st.continuation_messages,
+            input_limit,
+        ) else {
+            return Ok(CompactionOutcome::Skipped);
+        };
+        let (abort_handle, abort_registration) = futures_util::future::AbortHandle::new_pair();
+        if install_agent_turn_abort_handle(
+            self.ctx.state,
+            &self.ctx.session_id,
+            &self.ctx.turn_id,
+            abort_handle,
+        )
+        .is_err()
+        {
+            if self.ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                return Ok(CompactionOutcome::Cancelled);
+            }
+            return Ok(CompactionOutcome::Skipped);
+        }
+        let msgs_json = serde_json::Value::Array(plan.compaction_messages);
+        let empty_tools = serde_json::json!([]);
+        let _ = self.emitter.emit(
+            &self.ctx.terminal_latch,
+            AgTurnEventPayload::StepProgress {
+                action: "generating".to_string(),
+                label: "正在整理较早对话…".to_string(),
+                detail: None,
+            },
+        );
+        let mut summary = String::new();
+        let outcome = match futures_util::future::Abortable::new(
+            ent::gateway::stream_round_with_session(
+                Some(&self.ctx.session_id),
+                &self.ctx.turn_id,
+                model_call_ordinal,
+                &self.ctx.provider,
+                &self.ctx.model,
+                &msgs_json,
+                &empty_tools,
+                |text| {
+                    summary.push_str(&text);
+                    Ok(())
+                },
+                |_, _| Ok(()),
+            ),
+            abort_registration,
+        )
+        .await
+        {
+            Err(_) => {
+                let _ = self.emitter.record_internal(
+                    "context_compaction_cancelled",
+                    serde_json::json!({
+                        "trigger": trigger,
+                        "roundIndex": model_call_ordinal,
+                    }),
+                );
+                return Ok(CompactionOutcome::Cancelled);
+            }
+            Ok(res) => res,
+        };
+        if self.ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(CompactionOutcome::Cancelled);
+        }
+        if let Ok(ent::gateway::RoundOutcome::Done { .. }) = outcome {
+            if ag::compaction::is_compaction_summary_effective(
+                &summary,
+                plan.shadowed_estimated_tokens,
+            ) {
+                ag::compaction::apply_compaction_summary(
+                    &mut self.frozen_base_messages,
+                    &mut self.st.continuation_messages,
+                    plan.preserved_tail,
+                    &summary,
+                );
+                let mut rebuilt = self.frozen_base_messages.clone();
+                rebuilt.extend(self.st.continuation_messages.iter().cloned());
+                self.st.messages = rebuilt;
+                self.token_meter.reset_anchor();
+                self.compaction_count += 1;
+                let _ = self.emitter.record_internal(
+                    "context_compacted",
+                    serde_json::json!({
+                        "trigger": trigger,
+                        "roundIndex": model_call_ordinal,
+                        "summarizedMessageCount": plan.summarized_message_count,
+                        "summaryChars": summary.chars().count(),
+                        "compactionCount": self.compaction_count,
+                    }),
+                );
+                return Ok(CompactionOutcome::Applied);
+            }
+        }
+        Ok(CompactionOutcome::Skipped)
+    }
+}

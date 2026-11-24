@@ -1,0 +1,933 @@
+//! 工具批次鉴权、并发只读预取、写屏障独占派发与结果回填（从 `turn_tool_loop.rs` 拆出，纯物理模块化）。
+
+use super::*;
+
+impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
+    pub(super) fn emit_tool_call_request(
+        &self,
+        c: &crate::ent::gateway::GwToolCall,
+        params: &serde_json::Value,
+        arg_parse_error_none: bool,
+    ) -> Result<(), IpcError> {
+        if c.name == "workspace_glob" && arg_parse_error_none {
+            self.emitter.record_internal(
+                "workspace_glob_query_observed",
+                serde_json::json!({
+                    "toolCallId": &c.id,
+                    "query": workspace_glob_query_observation(
+                        params,
+                        &self.ctx.raw_prompt,
+                        &self.ctx.history,
+                        &self.st.messages,
+                        self.ctx.active_doc_path.as_deref(),
+                        &self.ctx.reference_envelopes,
+                        &self.st.continuation_messages,
+                    ),
+                }),
+            )?;
+        }
+        self.emitter.emit(
+            &self.ctx.terminal_latch,
+            AgTurnEventPayload::ToolRequest {
+                tool_call_id: c.id.clone(),
+                tool_name: c.name.clone(),
+                params: safe_tool_params(params),
+            },
+        )?;
+        // AG-1.0-TASKRUN-REWORK-IMP-RUNTIME-01：实时当前动作（信息流底部状态条，不伪造）。
+        self.emitter.emit(
+            &self.ctx.terminal_latch,
+            AgTurnEventPayload::StepProgress {
+                action: if matches!(
+                    c.name.as_str(),
+                    "propose_decision"
+                        | "plan_workspace_operation"
+                        | "propose_format_convert"
+                        | "ask_user_question"
+                ) {
+                    "deciding".to_string()
+                } else {
+                    "tool".to_string()
+                },
+                label: c.name.clone(),
+                detail: None,
+            },
+        )?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn authorize_one_tool_call(
+        &mut self,
+        flags: &mut ToolCallFlags,
+        c: &crate::ent::gateway::GwToolCall,
+        params: &serde_json::Value,
+        arg_parse_error: Option<&String>,
+        control_error: Option<&IpcError>,
+        final_only_after_rejection: bool,
+        model_call_ordinal: usize,
+        correction_counted_this_round: &mut bool,
+        prefetched_read: Option<Result<String, IpcError>>,
+        skip_context_refresh: bool,
+    ) -> Result<Option<ToolCallAuthOutcome>, IpcError> {
+        use ag::tool::ToolLoopEvent as TlEv;
+        let acquisition_allowed = preflight_tool_acquisition_allowed(
+            &self.st.capability_factors,
+            &self.ctx.cancelled,
+            &self.ctx.terminal_latch,
+            &self.ctx.runtime_profile,
+            &self.ctx.turn_id,
+            &self.ctx.explicit_edit_target_set,
+            model_call_ordinal,
+            &self.st.tools,
+            self.ctx.ws_root.as_deref(),
+            flags.read_failure_final_pending,
+            arg_parse_error.is_none(),
+            c,
+            params,
+        );
+        let context_refresh_error = if acquisition_allowed
+            && !skip_context_refresh
+            && ag::tool_registry::lookup(&c.name).is_some_and(|tool| tool.requires_fresh_host_context)
+        {
+            refresh_tool_context(
+                self.emitter,
+                self.ctx.on_context_request.as_ref(),
+                &mut self.st.agent_context_facts,
+                &mut self.st.read_ctx,
+                &mut self.st.active_snapshot,
+                self.ctx.active_doc_path.as_deref(),
+                &c.id,
+                &c.name,
+                params,
+                self.ctx.cancelled.clone(),
+            )
+            .await?
+        } else {
+            None
+        };
+        let context_failure_summary = context_refresh_error.as_ref().map(|error| {
+            // 具体原因必须同时回给模型与事件：只给代号会让模型重复同一错误直到纠错上限。
+            format!(
+                "[{}] {}；本次工具未执行，请按上述原因修正后重试。",
+                error.code, error.message
+            )
+        });
+        // 每个 ToolCall 在真实 GatePassed 后重新取得一次性 CapabilityGrantV2。Prompt Manifest
+        // 只决定模型当时可见的工具，不能拿来执行；TaskPlan/IntentResult/ToolResult 内容均不授权。
+        let grant = match resolve_execution_grant_and_decision(
+            self.emitter,
+            ToolGrantFacts {
+                latch: &self.ctx.terminal_latch,
+                cancelled: &self.ctx.cancelled,
+                runtime_profile: &self.ctx.runtime_profile,
+                turn_id: &self.ctx.turn_id,
+                has_task_run: self.st.task_run_id.is_some(),
+                capability_factors: &self.st.capability_factors,
+                model_call_ordinal,
+                explicit_edit_target_set: &self.ctx.explicit_edit_target_set,
+                tools: &self.st.tools,
+                ws_root: self.ctx.ws_root.as_deref(),
+                read_failure_final_pending: flags.read_failure_final_pending,
+                arg_parse_error_none: arg_parse_error.is_none(),
+                final_only_after_rejection,
+                call: c,
+                params,
+                capability_use_tracker: &mut self.st.capability_use_tracker,
+                correction_counted_this_round,
+                parameter_correction_pending: &mut flags.parameter_correction_pending,
+                final_only_correction_pending: &mut flags.final_only_correction_pending,
+            },
+        ) {
+            Ok(grant) => grant,
+            Err(ToolGrantFailure::Propagate(error)) => return Err(error),
+        };
+        let execution_grant = grant.execution_grant;
+        let tool_decision = grant.tool_decision;
+        let parameter_contract_rejection = grant.parameter_contract_rejection;
+        let scope_candidates = compute_scope_candidates(
+            tool_decision.as_ref(),
+            &c.name,
+            params,
+            self.ctx.ws_root.as_deref(),
+            &self.ctx.explicit_edit_target_set,
+        );
+        // 简单回合保持无 TaskRun。只有已获准的任务级工具真的到达执行边界时，
+        // 才在创建 DecisionRequest / WorkspaceOperationPlan 之前取得并绑定 TaskRun。
+        let task_run_prepare_error = prepare_task_run_for_tool(
+            self.ctx.state,
+            self.emitter,
+            &self.ctx.session_id,
+            &self.ctx.workspace_id_for_turn,
+            &self.ctx.turn_id,
+            &c.name,
+            &self.st.intent_result.goal,
+            &self.ctx.explicit_edit_target_set,
+            scope_candidates.is_ok(),
+            matches!(tool_decision.as_ref(), Some(ag::tool::ToolDecision::Allow)),
+            &mut self.st.task_run_id,
+        );
+        let (execution_failure, execution_guard_error) = compute_execution_failure(
+            control_error,
+            parameter_contract_rejection,
+            tool_decision.as_ref(),
+            &c.name,
+            params,
+            flags.read_failure_final_pending,
+            context_refresh_error.as_ref(),
+            &scope_candidates,
+            task_run_prepare_error.as_ref(),
+        );
+        let read_execution = if arg_parse_error.is_none()
+            && execution_guard_error.is_none()
+            && matches!(tool_decision.as_ref(), Some(ag::tool::ToolDecision::Allow))
+            && self.ctx.ws_root.is_some()
+            && ag::tool_registry::lookup(&c.name)
+                .is_some_and(|tool| tool.permission == ag::tool_registry::ToolPermission::ReadOnly)
+        {
+            if !self.advance_or_settle(TlEv::ValidateOk) {
+                return Ok(None);
+            }
+            if let Some(prefetched) = prefetched_read {
+                Some(prefetched)
+            } else if c.name == "read_image" {
+                let vision_enabled =
+                    ag::vision_tools::supports_vision(&self.ctx.provider, &self.ctx.model);
+                let read_ctx = self.st.read_ctx.clone();
+                let params_owned = params.clone();
+                let provider_owned = self.ctx.provider.clone();
+                let model_owned = self.ctx.model.clone();
+                let timeout_ms = ag::tool_registry::timeout_ms_for(&c.name);
+                let task = tokio::task::spawn_blocking(move || {
+                    ag::vision_tools::exec_read_image_metadata_json(
+                        &read_ctx,
+                        &params_owned,
+                        vision_enabled,
+                        &provider_owned,
+                        &model_owned,
+                    )
+                });
+                let res = match tokio::time::timeout(
+                    std::time::Duration::from_millis(timeout_ms),
+                    task,
+                )
+                .await
+                {
+                    Ok(Ok(Ok((meta_json, att)))) => {
+                        if let Some(attachment) = att {
+                            self.st.pending_vision_attachments.push(attachment);
+                        }
+                        Ok(meta_json)
+                    }
+                    Ok(Ok(Err(err))) => Err(err),
+                    Ok(Err(join_err)) => Err(IpcError::new(
+                        "AG_TOOL_PANIC",
+                        &format!("read_image 执行任务异常终止: {join_err}"),
+                        true,
+                        false,
+                    )),
+                    Err(_) => Err(IpcError::new(
+                        "AG_TOOL_TIMEOUT",
+                        &format!("read_image 执行超过 {}ms 超时", timeout_ms),
+                        true,
+                        false,
+                    )),
+                };
+                Some(res)
+            } else if matches!(
+                c.name.as_str(),
+                "read_doc_history" | "kb_search" | "list_templates" | "load_template"
+            ) {
+                let db = std::sync::Arc::clone(&self.ctx.state.db);
+                let tool_name = c.name.clone();
+                let ws_id = self.ctx.workspace_id_for_turn.clone();
+                let root = self.st.read_ctx.root().to_path_buf();
+                let params_owned = params.clone();
+                let timeout_ms = ag::tool_registry::timeout_ms_for(&c.name);
+                let task = tokio::task::spawn_blocking(move || {
+                    db.lock()
+                        .map_err(|_| IpcError::new("WS_DB_LOCK", "数据库锁不可用", true, false))
+                        .and_then(|conn| match tool_name.as_str() {
+                            "read_doc_history" => ag::doc_review_tools::exec_read_doc_history(
+                                &conn,
+                                &ws_id,
+                                &root,
+                                &params_owned,
+                            ),
+                            "kb_search" => {
+                                ag::local_assets_tools::exec_kb_search(&conn, &ws_id, &params_owned)
+                            }
+                            "list_templates" => {
+                                ag::local_assets_tools::exec_list_templates(&conn, &ws_id)
+                            }
+                            "load_template" => ag::local_assets_tools::exec_load_template(
+                                &conn,
+                                &ws_id,
+                                &params_owned,
+                            ),
+                            _ => unreachable!(),
+                        })
+                });
+                let res = match tokio::time::timeout(
+                    std::time::Duration::from_millis(timeout_ms),
+                    task,
+                )
+                .await
+                {
+                    Ok(Ok(inner)) => inner,
+                    Ok(Err(join_err)) => Err(IpcError::new(
+                        "AG_TOOL_PANIC",
+                        &format!("{} 执行任务异常终止: {join_err}", c.name),
+                        true,
+                        false,
+                    )),
+                    Err(_) => Err(IpcError::new(
+                        "AG_TOOL_TIMEOUT",
+                        &format!("{} 执行超过 {}ms 超时", c.name, timeout_ms),
+                        true,
+                        false,
+                    )),
+                };
+                Some(res)
+            } else {
+                Some(
+                    ag::tool_exec::exec_read_only_with_deadline(
+                        self.st.read_ctx.clone(),
+                        c.name.clone(),
+                        params.clone(),
+                        self.ctx.cancelled.clone(),
+                    )
+                    .await,
+                )
+            }
+        } else {
+            None
+        };
+        let capability_identity = tool_call_receipt_identity(
+            &self.ctx.workspace_id_for_turn,
+            &self.ctx.session_id,
+            &self.ctx.turn_id,
+            &c.id,
+            &c.name,
+            &execution_grant.grant_id,
+        );
+        let validation_allows_execution = arg_parse_error.is_none()
+            && execution_guard_error.is_none()
+            && matches!(tool_decision.as_ref(), Some(ag::tool::ToolDecision::Allow));
+        if validation_allows_execution && read_execution.is_none() {
+            if !self.advance_or_settle(TlEv::ValidateOk) {
+                return Ok(None);
+            }
+        } else if !validation_allows_execution && !self.advance_or_settle(TlEv::ValidateFail) {
+            return Ok(None);
+        }
+        Ok(Some(ToolCallAuthOutcome {
+            capability_identity,
+            tool_decision,
+            execution_failure,
+            execution_guard_error,
+            read_execution,
+            validation_allows_execution,
+            scope_candidates,
+            context_failure_summary,
+        }))
+    }
+
+    async fn execute_and_record_tool_call(
+        &mut self,
+        c: &crate::ent::gateway::GwToolCall,
+        params: &serde_json::Value,
+        arg_parse_error: Option<&String>,
+        control_error: Option<&IpcError>,
+        auth: ToolCallAuthOutcome,
+        verified_selection_blocks: BTreeSet<String>,
+    ) -> Result<Option<ToolCallExecOutcome>, IpcError> {
+        use ag::tool::ToolLoopEvent as TlEv;
+        let execution = execute_tool_call(
+            &self.ctx.app,
+            ToolExecutionFacts {
+                state: self.ctx.state,
+                cancelled: &self.ctx.cancelled,
+                workspace_id: &self.ctx.workspace_id_for_turn,
+                session_id: &self.ctx.session_id,
+                turn_id: &self.ctx.turn_id,
+                task_run_id: self.st.task_run_id.as_deref(),
+                call: c,
+                params,
+                arg_parse_error,
+                execution_guard_error: auth.execution_guard_error.as_ref(),
+                tool_decision: auth.tool_decision.as_ref(),
+                scope_candidates: &auth.scope_candidates,
+                capability_identity: &auth.capability_identity,
+                read_ctx: &self.st.read_ctx,
+                active_doc_path: self.ctx.active_doc_path.as_deref(),
+                explicit_edit_target_set: &self.ctx.explicit_edit_target_set,
+                ws_root: self.ctx.ws_root.as_deref(),
+                current_doc_requires_tool_read: self.st.current_doc_requires_tool_read,
+                current_doc_read_confirmed: self.st.current_doc_read_confirmed,
+                edit_granularity: self.st.intent_result.edit_granularity,
+                verified_selection_blocks: &verified_selection_blocks,
+                read_execution: auth.read_execution,
+                proposed_diff: self.st.proposed_diff,
+                edit_blocked_reported: self.st.edit_blocked_reported,
+                execution_failure: auth.execution_failure,
+            },
+        )
+        .await;
+        let result = execution.result;
+        let success = execution.success;
+        let diff_events_after_tool = execution.diff_events;
+        let decision_event_after_tool = execution.decision;
+        let end_after_diff_proposal = execution.end_after_diff;
+        self.st.proposed_diff = execution.proposed_diff;
+        self.st.edit_blocked_reported = execution.edit_blocked_reported;
+        let execution_failure = execution.execution_failure;
+        if !success && c.name == "propose_edit" {
+            self.st.write_tool_blocked = Some(build_write_tool_blocked_fact(
+                &result,
+                execution_failure.as_ref(),
+            ));
+        }
+        // 只把“目标属于本轮 ExplicitEditTargetSet 的真实块读取”记为已验证锚点；
+        // 检查失败、正文分页、未授权目标都不进入后续回合的锚点事实。
+        if success && c.name == "read_doc" && params.get("blocks").is_some() {
+            if let (Some(task_run_id), Some(path)) = (
+                self.st.task_run_id.as_deref(),
+                params.get("path").and_then(serde_json::Value::as_str),
+            ) {
+                if self
+                    .ctx
+                    .explicit_edit_target_set
+                    .paths()
+                    .iter()
+                    .any(|target| target == path)
+                {
+                    let anchors = verified_anchors_from_read(&result);
+                    if !anchors.is_empty() {
+                        if let Ok(conn) = self.ctx.state.db.lock() {
+                            let _ = ag::task::record_verified_anchors(
+                                &conn,
+                                task_run_id,
+                                &self.ctx.workspace_id_for_turn,
+                                &self.ctx.session_id,
+                                &anchors,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(reminder) =
+            record_repeat_tool_call(&mut self.st.repeat_tool_counts, &c.name, params)
+        {
+            self.st.pending_repeat_reminder = Some(reminder);
+        }
+        let repeated_read_failure = if auth.validation_allows_execution && !success {
+            let is_read_only = ag::tool_registry::lookup(&c.name)
+                .is_some_and(|tool| tool.permission == ag::tool_registry::ToolPermission::ReadOnly);
+            execution_failure.as_ref().is_some_and(|error| {
+                (is_read_only || error.code == "AG_EDITOR_SNAPSHOT_REQUIRED")
+                    && repeated_read_failure(
+                        &mut self.st.failed_read_signatures,
+                        &c.name,
+                        params,
+                        &error.code,
+                    )
+            })
+        } else {
+            false
+        };
+        if let Some(error) = &execution_failure {
+            self.emitter.record_internal("tool_failure_observed", serde_json::json!({
+                "toolName": &c.name, "toolCallId": &c.id, "code": &error.code,
+                "rejectionStage": if auth.validation_allows_execution { "tool_execution" } else { "tool_validation" },
+                "hasExpectedHash": params.get("expected_hash").is_some(),
+                "hasCursor": params.get("cursor").is_some(),
+                "nonInitialPage": params.get("cursor").is_some() || params.get("offset").and_then(|v|v.as_u64()).is_some_and(|offset|offset>0),
+                "requestFingerprint": ag::context::sha256_text(&params.to_string()),
+                "requestedReadOffset": params.get("offset").and_then(|value|value.as_u64()),
+                "requestedLimitChars": params.get("limit_chars").and_then(|value|value.as_u64()),
+                "requestedDirectoryLimit": params.get("limit").and_then(|value|value.as_u64()),
+                "requestedBlockCount": params.get("blocks").and_then(|value|value.as_array()).map(|blocks|blocks.len()),
+                "resultLimitChars": ag::prompt_runtime::TOOL_RESULT_MAX_SERIALIZED_CHARS,
+                "repeatedFailure": repeated_read_failure,
+            }))?;
+        }
+        if success
+            && is_current_doc_read_tool(&c.name, params, self.ctx.active_doc_path.as_deref())
+        {
+            self.st.current_doc_read_confirmed = true;
+        }
+        if self.ctx.cancelled.load(Ordering::Acquire) {
+            if !self.advance_or_settle(TlEv::Cancel) {
+                return Ok(None);
+            }
+            self.finish_cancelled();
+            return Ok(None);
+        }
+        if auth.validation_allows_execution {
+            let ev = if success {
+                TlEv::ExecOk
+            } else {
+                TlEv::ExecFail
+            };
+            if !self.advance_or_settle(ev) {
+                return Ok(None);
+            }
+        }
+        if let Some(error) = execution_failure.as_ref().filter(|error| {
+            matches!(
+                error.code.as_str(),
+                "AG_CAPABILITY_TIMEOUT"
+                    | "AG_CAPABILITY_WORKER_FAILED"
+                    | "AG_EFFECT_FACT_UNAVAILABLE"
+                    | "AG_EFFECT_PENDING"
+            )
+        }) {
+            self.finish_failed_round(error);
+            return Ok(None);
+        }
+        if success && c.name == "read_doc" {
+            if let Ok(read) = serde_json::from_str::<serde_json::Value>(&result) {
+                self.emitter.record_internal("read_result_observed", serde_json::json!({
+                    "toolCallId": c.id, "toolName": c.name,
+                    "requestFingerprint": ag::context::sha256_text(&params.to_string()),
+                    "readView": read.get("view").and_then(|value|value.as_str()).unwrap_or("structure"),
+                    "requestedBlockCount": params.get("blocks").and_then(|value|value.as_array()).map(|blocks|blocks.len()),
+                    "returnedBlockCount": read.get("blocks").and_then(|value|value.as_array()).map(|blocks|blocks.len()),
+                    "readOffset": read.get("offset"), "readEndOffset": read.get("end_offset"),
+                    "readTotalChars": read.get("total_chars"), "readHasMore": read.get("has_more"),
+                    "readComplete": read.get("complete"), "readVersion": read.get("version_hash"),
+                    "resultChars": serde_json::to_string(&result).expect("String serialization").chars().count(),
+                    "resultLimitChars": ag::prompt_runtime::TOOL_RESULT_MAX_SERIALIZED_CHARS,
+                }))?;
+            }
+        }
+        if !record_tool_result(
+            self.emitter,
+            &self.ctx.terminal_latch,
+            ToolResultFacts {
+                workspace_id: &self.ctx.workspace_id_for_turn,
+                turn_id: &self.ctx.turn_id,
+                tool_call_id: &c.id,
+                tool_name: &c.name,
+                params,
+                read_ctx: &self.st.read_ctx,
+                result: &result,
+                success,
+                validation_allows_execution: auth.validation_allows_execution,
+                execution_failure: execution_failure.as_ref(),
+                context_failure_summary: auth.context_failure_summary,
+                identity: &auth.capability_identity,
+                diff_events: &diff_events_after_tool,
+                decision: decision_event_after_tool.as_ref(),
+                repeated_read_failure,
+                control_error: control_error.is_some(),
+                task_run_id: self.st.task_run_id.as_deref(),
+            },
+            &mut self.st.messages,
+            &mut self.st.continuation_messages,
+        )? {
+            return Ok(None);
+        }
+        Ok(Some(ToolCallExecOutcome {
+            success,
+            end_after_diff_proposal,
+            decision: decision_event_after_tool,
+            repeated_read_failure,
+        }))
+    }
+
+    fn finalize_tool_call(
+        &mut self,
+        flags: &mut ToolCallFlags,
+        exec: ToolCallExecOutcome,
+        call_index: usize,
+        calls_len: usize,
+    ) -> Result<ToolCallFlow, IpcError> {
+        use ag::tool::ToolLoopEvent as TlEv;
+        let mut stop_after_current_tool = false;
+        if let Some(decision) = exec.decision {
+            self.park_decision_handoff(decision, flags.final_only_correction_pending)?;
+            return Ok(ToolCallFlow::Ended);
+        }
+        // Stop tool retries, not the user's entire conversation. The next response
+        // may only explain existing evidence or ask for clarification. It still
+        // passes the original Gate, prompt budget and cancellation.
+        flags.read_failure_final_pending |= exec.repeated_read_failure;
+        flags.round_tool_count += 1;
+        if exec.success {
+            flags.round_tool_success_count += 1;
+        }
+        let has_more_calls = call_index + 1 < calls_len;
+        if exec.end_after_diff_proposal && exec.success {
+            if !self.advance_or_settle(TlEv::ProposalRecorded) {
+                return Ok(ToolCallFlow::Ended);
+            }
+            stop_after_current_tool = true;
+        } else if has_more_calls {
+            // 同一响应还有独立 ToolCall：经转移引擎保持当前激活，
+            // 不直接改写状态，也不回归 SM-AG-01。
+            if !self.advance_or_settle(TlEv::NextToolCall) {
+                return Ok(ToolCallFlow::Ended);
+            }
+        } else if self.st.current_round_index + 1 >= MAX_TOOL_LOOP_ROUNDS {
+            let _ = self.emitter.record_internal(
+                "tool_loop_limit_reached",
+                serde_json::json!({
+                    "roundIndex": self.st.current_round_index + 1,
+                    "maxRounds": MAX_TOOL_LOOP_ROUNDS,
+                }),
+            );
+            if !self.advance_or_settle(TlEv::LoopLimit) {
+                return Ok(ToolCallFlow::Ended);
+            }
+            let limit_msg = format!(
+                "本轮工具调用已达最大轮次上限（{MAX_TOOL_LOOP_ROUNDS}），已安全中止；请拆分为更小任务或明确下一步目标"
+            );
+            self.settle_error(&IpcError::new(
+                "AG_TOOL_LOOP_LIMIT",
+                &limit_msg,
+                false,
+                false,
+            ));
+            return Ok(ToolCallFlow::Ended);
+        } else if !self.advance_or_settle(TlEv::Recorded) {
+            return Ok(ToolCallFlow::Ended);
+        }
+        Ok(ToolCallFlow::Continue {
+            stop: stop_after_current_tool,
+        })
+    }
+
+    /**
+     * @GOV
+     * codes:    BR-AG-STATE-002-RB-AG-AG-TOOL-078, BR-AG-STATE-001-RB-AG-AG-TOOL-078
+     * type:     RB
+     * chain:    AG-TOOL, AG-TURN
+     * rules:    BR-AG-STATE-002, BR-AG-STATE-001
+     * boundary: in=SingleToolCallAndOwnedToolCallState | out=ToolCallStepContinueOrEndedTerminal | delegate=preflight_tool_acquisition_allowed,refresh_tool_context,resolve_execution_grant_and_decision,compute_scope_candidates,prepare_task_run_for_tool,compute_execution_failure,execute_tool_call,record_tool_result,park_decision_handoff | consumer=BR-AG-STATE-002,BR-AG-STATE-001 | does_not=skipFreshGrantOrExecuteOutsideToolLoopState
+     */
+    #[allow(clippy::too_many_arguments)]
+    async fn run_one_tool_call(
+        &mut self,
+        c: &crate::ent::gateway::GwToolCall,
+        params: &serde_json::Value,
+        call_index: usize,
+        calls_len: usize,
+        control_error: Option<&IpcError>,
+        final_only_after_rejection: bool,
+        model_call_ordinal: usize,
+        flags: &mut ToolCallFlags,
+        correction_counted_this_round: &mut bool,
+        prefetched_read: Option<Result<String, IpcError>>,
+        skip_context_refresh: bool,
+    ) -> Result<ToolCallFlow, IpcError> {
+        use ag::tool::ToolLoopEvent as TlEv;
+        if self.ctx.cancelled.load(Ordering::Acquire) {
+            if !self.advance_or_settle(TlEv::Cancel) {
+                return Ok(ToolCallFlow::Ended);
+            }
+            self.finish_cancelled();
+            return Ok(ToolCallFlow::Ended);
+        }
+        if !self.advance_or_settle(TlEv::ToolRequest) {
+            return Ok(ToolCallFlow::Ended);
+        }
+        let arg_parse_error = control_error.map(|error| {
+            serde_json::json!({
+                "code": &error.code,
+                "message": format!("{}；本批没有执行任何工具。{}", error.message,
+                    if self.ctx.transport_protocol == ag::model_output::BATCH_TOOL_PROTOCOL {
+                        "请按当前schema修正并仅提交一次binder_tool_batch，参数为唯一control和calls[{toolName,params}]，业务params不得含_binderTurn；不要重复已有操作。"
+                    } else {
+                        "请按本原回合已冻结的工具schema修正响应控制，不得更换协议或重复已有操作。"
+                    }),
+                "retriable": true,
+            })
+            .to_string()
+        });
+        self.emit_tool_call_request(c, params, arg_parse_error.is_none())?;
+        let Some(auth) = self
+            .authorize_one_tool_call(
+                flags,
+                c,
+                params,
+                arg_parse_error.as_ref(),
+                control_error,
+                final_only_after_rejection,
+                model_call_ordinal,
+                correction_counted_this_round,
+                prefetched_read,
+                skip_context_refresh,
+            )
+            .await?
+        else {
+            return Ok(ToolCallFlow::Ended);
+        };
+        if auth.validation_allows_execution
+            && c.name == "propose_edit"
+            && matches!(
+                auth.tool_decision.as_ref(),
+                Some(ag::tool::ToolDecision::Allow)
+            )
+        {
+            ensure_task_run_for_content_proposal(
+                self.ctx.state,
+                self.emitter,
+                &self.ctx.session_id,
+                &self.ctx.workspace_id_for_turn,
+                &self.ctx.turn_id,
+                &self.ctx.explicit_edit_target_set,
+                &mut self.st.task_run_id,
+            )?;
+        }
+        let verified_selection_blocks = ag::prompt_runtime::verified_selection_block_ids(
+            &self.st.agent_context_facts,
+            self.ctx.active_doc_path.as_deref(),
+            &[],
+        );
+        let Some(exec) = self
+            .execute_and_record_tool_call(
+                c,
+                params,
+                arg_parse_error.as_ref(),
+                control_error,
+                auth,
+                verified_selection_blocks,
+            )
+            .await?
+        else {
+            return Ok(ToolCallFlow::Ended);
+        };
+        if exec.success
+            && c.name == "propose_edit"
+            && self.ctx.on_context_request.is_some()
+        {
+            let _ = refresh_tool_context(
+                self.emitter,
+                self.ctx.on_context_request.as_ref(),
+                &mut self.st.agent_context_facts,
+                &mut self.st.read_ctx,
+                &mut self.st.active_snapshot,
+                self.ctx.active_doc_path.as_deref(),
+                &c.id,
+                "post_propose_edit",
+                params,
+                self.ctx.cancelled.clone(),
+            )
+            .await?;
+            // 将刷新后的最新 sessionVersion / contentHash 直接写回刚生成的 propose_edit 回执（同步更新
+            // messages 与 continuation_messages，确保下一轮 rebuild_round_prompt 携带最新 base）。
+            if let Some(snap) = self.st.active_snapshot.as_ref() {
+                if let (Some(version), Some(hash)) =
+                    (snap.session_version, snap.content_hash.as_deref())
+                {
+                    if let Some(last_msg) = self.st.messages.last_mut() {
+                        patch_tool_result_next_base(last_msg, &c.id, version, hash);
+                    }
+                    if let Some(last_cont) = self.st.continuation_messages.last_mut() {
+                        patch_tool_result_next_base(last_cont, &c.id, version, hash);
+                    }
+                }
+            }
+        }
+        self.finalize_tool_call(flags, exec, call_index, calls_len)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn run_tool_call_loop(
+        &mut self,
+        calls: &[crate::ent::gateway::GwToolCall],
+        parsed_params: &[serde_json::Value],
+        control_error: Option<&IpcError>,
+        final_only_after_rejection: bool,
+        model_call_ordinal: usize,
+        mut correction_counted_this_round: bool,
+        flags: &mut ToolCallFlags,
+    ) -> Result<LoopFlow, IpcError> {
+        // Phase 1 Wave 1B: 写屏障分段并行（对齐 ag::core::scheduler 与 dsh batch.ts）。
+        // 连续 >= 2 个 ReadOnly 工具并发预取（上限 MAX_PARALLEL_READ_TOOLS），
+        // 写/控制工具作为独占屏障串行执行；授权、SM-AG-02、EvidenceLedger 与 ToolResult 仍严格按模型原序提交。
+        let concurrency_flags: Vec<bool> = calls
+            .iter()
+            .map(|c| ag::tool_registry::is_concurrency_safe(&c.name))
+            .collect();
+        let segments = plan_tool_batch_segments(&concurrency_flags);
+
+        for segment in segments {
+            match segment {
+                ToolBatchSegment::ReadRange { start, end } => {
+                    let mut prefetched_reads: std::collections::HashMap<
+                        String,
+                        Result<String, IpcError>,
+                    > = std::collections::HashMap::new();
+                    let mut segment_context_refreshed = false;
+                    let can_parallel_segment = end.saturating_sub(start) >= 2
+                        && control_error.is_none()
+                        && self.ctx.ws_root.is_some()
+                        && !flags.read_failure_final_pending
+                        && !self.ctx.cancelled.load(Ordering::Acquire);
+                    if can_parallel_segment {
+                        let slice = &calls[start..end];
+                        let needs_refresh = slice.iter().any(|c| {
+                            ag::tool_registry::lookup(&c.name)
+                                .is_some_and(|tool| tool.requires_fresh_host_context)
+                        });
+                        if needs_refresh && self.ctx.on_context_request.is_some() {
+                            let refresh_pairs: Vec<(&str, &serde_json::Value)> = slice
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, c)| {
+                                    ag::tool_registry::lookup(&c.name)
+                                        .is_some_and(|tool| tool.requires_fresh_host_context)
+                                })
+                                .map(|(rel_idx, c)| (c.name.as_str(), &parsed_params[start + rel_idx]))
+                                .collect();
+                            if let Some(first_need) = slice.iter().find(|c| {
+                                ag::tool_registry::lookup(&c.name)
+                                    .is_some_and(|tool| tool.requires_fresh_host_context)
+                            }) {
+                                let refresh_err = refresh_segment_tool_context(
+                                    self.emitter,
+                                    self.ctx.on_context_request.as_ref(),
+                                    &mut self.st.agent_context_facts,
+                                    &mut self.st.read_ctx,
+                                    &mut self.st.active_snapshot,
+                                    self.ctx.active_doc_path.as_deref(),
+                                    &first_need.id,
+                                    &refresh_pairs,
+                                    self.ctx.cancelled.clone(),
+                                )
+                                .await?;
+                                segment_context_refreshed = refresh_err.is_none();
+                            }
+                        }
+                        if !needs_refresh
+                            || self.ctx.on_context_request.is_none()
+                            || segment_context_refreshed
+                        {
+                            use futures_util::stream::{self, StreamExt};
+                            let started = std::time::Instant::now();
+                            let jobs: Vec<(String, String, serde_json::Value)> = (start..end)
+                                .filter(|&idx| {
+                                    ag::tool_registry::is_parallel_read_prefetch_safe(
+                                        &calls[idx].name,
+                                    ) && preflight_tool_acquisition_allowed(
+                                            &self.st.capability_factors,
+                                            &self.ctx.cancelled,
+                                            &self.ctx.terminal_latch,
+                                            &self.ctx.runtime_profile,
+                                            &self.ctx.turn_id,
+                                            &self.ctx.explicit_edit_target_set,
+                                            model_call_ordinal,
+                                            &self.st.tools,
+                                            self.ctx.ws_root.as_deref(),
+                                            flags.read_failure_final_pending,
+                                            true,
+                                            &calls[idx],
+                                            &parsed_params[idx],
+                                        )
+                                })
+                                .map(|idx| {
+                                    (
+                                        calls[idx].id.clone(),
+                                        calls[idx].name.clone(),
+                                        parsed_params[idx].clone(),
+                                    )
+                                })
+                                .collect();
+                            let job_count = jobs.len();
+                            if job_count > 1 {
+                                let read_ctx = self.st.read_ctx.clone();
+                                let cancelled = self.ctx.cancelled.clone();
+                                let results: Vec<(String, Result<String, IpcError>)> =
+                                    stream::iter(jobs)
+                                        .map(|(id, name, params)| {
+                                            let ctx = read_ctx.clone();
+                                            let cancel = cancelled.clone();
+                                            async move {
+                                                let out =
+                                                    ag::tool_exec::exec_read_only_with_deadline(
+                                                        ctx, name, params, cancel,
+                                                    )
+                                                    .await;
+                                                (id, out)
+                                            }
+                                        })
+                                        .buffer_unordered(MAX_PARALLEL_READ_TOOLS)
+                                        .collect()
+                                        .await;
+                                for (id, out) in results {
+                                    prefetched_reads.insert(id, out);
+                                }
+                                let _ = self.emitter.record_internal(
+                                    "parallel_read_batch_executed",
+                                    serde_json::json!({
+                                        "batchSize": job_count,
+                                        "concurrencyLimit": MAX_PARALLEL_READ_TOOLS,
+                                        "elapsedMs": started.elapsed().as_millis() as u64,
+                                    }),
+                                );
+                            }
+                        }
+                    }
+                    for call_index in start..end {
+                        let c = &calls[call_index];
+                        let prefetched = prefetched_reads.remove(&c.id);
+                        match self
+                            .run_one_tool_call(
+                                c,
+                                &parsed_params[call_index],
+                                call_index,
+                                calls.len(),
+                                control_error,
+                                final_only_after_rejection,
+                                model_call_ordinal,
+                                flags,
+                                &mut correction_counted_this_round,
+                                prefetched,
+                                segment_context_refreshed,
+                            )
+                            .await?
+                        {
+                            ToolCallFlow::Ended => return Ok(LoopFlow::Ended),
+                            ToolCallFlow::Continue { stop } => {
+                                if stop {
+                                    return Ok(LoopFlow::Continue);
+                                }
+                            }
+                        }
+                    }
+                }
+                ToolBatchSegment::Exclusive(call_index) => {
+                    let c = &calls[call_index];
+                    match self
+                        .run_one_tool_call(
+                            c,
+                            &parsed_params[call_index],
+                            call_index,
+                            calls.len(),
+                            control_error,
+                            final_only_after_rejection,
+                            model_call_ordinal,
+                            flags,
+                            &mut correction_counted_this_round,
+                            None,
+                            false,
+                        )
+                        .await?
+                    {
+                        ToolCallFlow::Ended => return Ok(LoopFlow::Ended),
+                        ToolCallFlow::Continue { stop } => {
+                            if stop {
+                                return Ok(LoopFlow::Continue);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(LoopFlow::Continue)
+    }
+}

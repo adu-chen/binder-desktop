@@ -1,0 +1,567 @@
+//! 模型回合门禁等待、流式调用、重试退避与用量锚定（从 `turn_tool_loop.rs` 拆出，纯物理模块化）。
+
+use super::*;
+
+/**
+ * @GOV
+ * codes:    BR-AG-VERIFY-001-RB-AG-AG-TURN-076
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-VERIFY-001
+ * boundary: in=ContinuationRoundSessionTurnAndGateProbe | out=RoundGateProceedCancelledDeniedOrFailed | delegate=await_turn_operation,check_gate | consumer=BR-AG-VERIFY-001,BR-SYS-VERIFY-001,BR-SYS-STATE-001 | does_not=transitionTurnStateOrSettleTerminal
+ */
+pub(super) async fn await_round_gate(
+    state: &AppState,
+    emitter: &TurnEventEmitter<'_>,
+    session_id: &str,
+    turn_id: &str,
+    model_call_ordinal: usize,
+) -> Result<RoundGate, IpcError> {
+    emitter.record_internal(
+        "gate_requested",
+        serde_json::json!({"attempt": model_call_ordinal}),
+    )?;
+    match crate::ag::turn_control::await_turn_operation(
+        state,
+        session_id,
+        turn_id,
+        ent::gateway::check_gate(),
+    )
+    .await
+    {
+        Ok(ent::gateway::GateOutcome::Pass) => {
+            emitter.record_internal(
+                "gate_evaluated",
+                serde_json::json!({"attempt": model_call_ordinal, "outcome": "passed"}),
+            )?;
+            Ok(RoundGate::Proceed)
+        }
+        Ok(ent::gateway::GateOutcome::Deny) => {
+            emitter.record_internal(
+                "gate_evaluated",
+                serde_json::json!({"attempt": model_call_ordinal, "outcome": "denied"}),
+            )?;
+            Ok(RoundGate::Denied(IpcError::new(
+                "AG_GATE_DENIED",
+                "续调门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。",
+                false,
+                true,
+            )))
+        }
+        Err(error) if error.code == "AG_TURN_CANCELLED" => {
+            emitter.record_internal(
+                "gate_evaluated",
+                serde_json::json!({"attempt": model_call_ordinal, "outcome": "cancelled"}),
+            )?;
+            Ok(RoundGate::Cancelled)
+        }
+        Err(error) => {
+            emitter.record_internal(
+                "gate_evaluated",
+                serde_json::json!({
+                    "attempt": model_call_ordinal,
+                    "outcome": "error",
+                    "code": &error.code,
+                }),
+            )?;
+            Ok(RoundGate::Failed(error))
+        }
+    }
+}
+
+/// 执行一次 provider 流式调用并返回结果/取消/失败归类。
+/// 只记录 provider_started/provider_finished；abort 安装失败、传输错误的终态转移与结算仍由调用方完成。
+struct ProviderRoundReady {
+    round: ent::gateway::RoundOutcome,
+    decoder: ag::model_output::ModelOutputDecoder,
+    visible_output: String,
+    visible_output_chars: usize,
+    observed_usage: Option<(usize, Option<usize>, Option<usize>)>,
+    sent_serialized_chars: usize,
+}
+
+enum ProviderRoundResult {
+    Ready(ProviderRoundReady),
+    Cancelled,
+    Failed {
+        error: IpcError,
+        visible_output_chars: usize,
+        retry_after_ms: Option<u64>,
+    },
+}
+
+#[allow(clippy::too_many_arguments)]
+/**
+ * @GOV
+ * codes:    BR-AG-VERIFY-001-EFFECT-AG-AG-TURN-077
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-VERIFY-001
+ * boundary: in=PreparedProviderMessagesToolsAuditContextAndAbortState | out=ProviderRoundReadyCancelledOrFailedWithVisibleOutput | delegate=stream_round,install_agent_turn_abort_handle | effect=IPC-stream_round | consumer=BR-AG-VERIFY-001 | does_not=transitionTurnStateOrSettleTerminal
+ */
+async fn run_provider_round(
+    state: &AppState,
+    emitter: &TurnEventEmitter<'_>,
+    latch: &ag::turn::TerminalLatch,
+    session_id: &str,
+    turn_id: &str,
+    provider: &str,
+    model: &str,
+    runtime_profile: &str,
+    messages: &[serde_json::Value],
+    tools: &serde_json::Value,
+    prompt_package: &ag::context::PromptPackageV2,
+    final_prompt_audit: &mut Option<FinalPromptAuditLog>,
+    model_call_ordinal: usize,
+    workspace_plan_completed: bool,
+) -> Result<ProviderRoundResult, IpcError> {
+    let provider_messages = provider_messages_for_model(messages);
+    if let Some(audit_log) = final_prompt_audit.as_mut() {
+        let audit = build_prompt_audit_record(
+            turn_id,
+            session_id,
+            model_call_ordinal,
+            runtime_profile,
+            provider,
+            model,
+            prompt_package,
+            tools,
+            &provider_messages,
+        );
+        audit_log.capture(audit);
+    }
+    let msgs = serde_json::Value::Array(provider_messages);
+    emitter.record_internal(
+        "provider_started",
+        serde_json::json!({
+            "roundIndex": model_call_ordinal,
+            "provider": provider,
+            "model": model,
+            "protocolVersion": "binder-response-v2",
+        }),
+    )?;
+    let (abort_handle, abort_registration) = futures_util::future::AbortHandle::new_pair();
+    if let Err(error) = install_agent_turn_abort_handle(state, session_id, turn_id, abort_handle) {
+        return Ok(ProviderRoundResult::Failed {
+            error,
+            visible_output_chars: 0,
+            retry_after_ms: None,
+        });
+    }
+    let mut decoder = ag::model_output::ModelOutputDecoder::default();
+    let mut visible_output_chars = 0usize;
+    let mut visible_output = String::new();
+    let sent_serialized_chars = ag::token_meter::serialized_chars_len(messages, tools);
+    let mut observed_usage: Option<(usize, Option<usize>, Option<usize>)> = None;
+    let mut observed_retry_after_ms: Option<u64> = None;
+    let round = match futures_util::future::Abortable::new(
+        ent::gateway::stream_round_with_session(
+            Some(session_id),
+            turn_id,
+            model_call_ordinal,
+            provider,
+            model,
+            &msgs,
+            tools,
+            |text| {
+                for visible in decoder.push(&text)? {
+                    // Reject a resource-final handoff before exposing its finished-looking
+                    // prose. The response can then be corrected without a duplicate answer.
+                    if decoder.parsed_control().is_some_and(|control| {
+                        control.next_action == ag::model_output::ModelNextAction::Final
+                            && control.intent.side_effect_intent
+                                == ag::context::SideEffectIntentV2::StructurePlan
+                            && control.completion.is_none()
+                            && !workspace_plan_completed
+                    }) {
+                        continue;
+                    }
+                    visible_output_chars += visible.chars().count();
+                    visible_output.push_str(&visible);
+                    emitter.emit_stream_chunk(latch, visible)?;
+                }
+                Ok(())
+            },
+            |kind, details| {
+                if kind == "provider_usage_observed" {
+                    if let Some(pt) = details["promptTokens"].as_u64() {
+                        observed_usage = Some((
+                            pt as usize,
+                            details["cacheReadTokens"].as_u64().map(|v| v as usize),
+                            details["cacheWriteTokens"].as_u64().map(|v| v as usize),
+                        ));
+                    }
+                } else if kind == "provider_retry_after_observed" {
+                    if let Some(ms) = details["retryAfterMs"].as_u64() {
+                        observed_retry_after_ms = Some(ms);
+                    }
+                } else if kind == "provider_progress_observed" {
+                    let phase = details["phase"].as_str().unwrap_or("upstream");
+                    let (action, label) = match phase {
+                        "reasoning" => ("generating", "正在深度思考…"),
+                        "tool_arguments" => ("generating", "正在组织工具参数…"),
+                        _ => ("generating", "正在等待模型响应…"),
+                    };
+                    let _ = emitter.emit(
+                        latch,
+                        AgTurnEventPayload::StepProgress {
+                            action: action.to_string(),
+                            label: label.to_string(),
+                            detail: None,
+                        },
+                    );
+                }
+                emitter.record_internal(kind, details).map(|_| ())
+            },
+        ),
+        abort_registration,
+    )
+    .await
+    {
+        Err(_) => {
+            let _ = emitter.flush_stream_chunks(latch);
+            emitter.record_internal(
+                "provider_finished",
+                serde_json::json!({"roundIndex": model_call_ordinal, "outcome": "cancelled"}),
+            )?;
+            return Ok(ProviderRoundResult::Cancelled);
+        }
+        Ok(Err(error)) => {
+            let _ = emitter.flush_stream_chunks(latch);
+            emitter.record_internal(
+                "provider_finished",
+                serde_json::json!({
+                    "roundIndex": model_call_ordinal,
+                    "outcome": if error.code.starts_with("AG_MODEL_CONTROL_") {
+                        "model_protocol_rejected"
+                    } else { "transport_error" },
+                    "code": &error.code,
+                    "prefixKind": decoder.prefix_kind(),
+                }),
+            )?;
+            return Ok(ProviderRoundResult::Failed {
+                error,
+                visible_output_chars,
+                retry_after_ms: observed_retry_after_ms,
+            });
+        }
+        Ok(Ok(outcome)) => {
+            emitter.flush_stream_chunks(latch)?;
+            let outcome_name = match &outcome {
+                ent::gateway::RoundOutcome::Failed(_) => "failed",
+                ent::gateway::RoundOutcome::Done { .. } => "done",
+                ent::gateway::RoundOutcome::ToolCalls(_) => "tool_calls",
+            };
+            emitter.record_internal(
+                "provider_finished",
+                serde_json::json!({"roundIndex": model_call_ordinal, "outcome": outcome_name}),
+            )?;
+            if let ent::gateway::RoundOutcome::Failed(error) = outcome {
+                return Ok(ProviderRoundResult::Failed {
+                    error,
+                    visible_output_chars,
+                    retry_after_ms: observed_retry_after_ms,
+                });
+            }
+            outcome
+        }
+    };
+    Ok(ProviderRoundResult::Ready(ProviderRoundReady {
+        round,
+        decoder,
+        visible_output,
+        visible_output_chars,
+        observed_usage,
+        sent_serialized_chars,
+    }))
+}
+
+/// 只在“首字节前超时且没有任何可见输出”时自动重试：已输出正文的重试会重复展示。
+/// 底层规则统一委派给纯内核 `ag::core::resilience`（单一真相源）。
+pub(super) fn stream_length_truncation(error: &IpcError) -> bool {
+    ag::core::resilience::is_stream_length_truncation(&error.code, &error.message)
+}
+
+pub(super) fn is_transient_http_retryable(code: &str) -> bool {
+    ag::core::resilience::is_transient_http_retryable(code)
+}
+
+pub(super) fn stream_timeout_is_retryable(
+    error: &IpcError,
+    visible_output_chars: usize,
+    attempt: u32,
+) -> bool {
+    ag::core::resilience::is_retryable_failure(
+        &error.code,
+        &error.message,
+        error.retriable,
+        visible_output_chars,
+        attempt,
+    )
+}
+
+pub(super) fn compute_retry_backoff_ms(attempt: u32, turn_id: &str) -> u64 {
+    ag::core::resilience::compute_retry_backoff_ms(attempt, turn_id)
+}
+
+pub(super) async fn await_retry_backoff(
+    delay_ms: u64,
+    cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> bool {
+    crate::ag::turn_control::await_cancellable_delay(delay_ms, cancelled).await
+}
+
+impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
+    pub(super) async fn run_provider_round_with_gate(
+        &mut self,
+        round_index: usize,
+        model_call_ordinal: usize,
+    ) -> Result<ProviderRoundOutcome, IpcError> {
+        use ag::tool::{ToolLoopEvent as TlEv, ToolLoopState as TlSt};
+        let _round = round_index;
+        if _round > 0 {
+            debug_assert_eq!(self.st.turn_state, ag::turn::TurnState::AwaitingGate);
+            match await_round_gate(
+                self.ctx.state,
+                self.emitter,
+                &self.ctx.session_id,
+                &self.ctx.turn_id,
+                model_call_ordinal,
+            )
+            .await?
+            {
+                RoundGate::Proceed => {
+                    self.st.turn_state =
+                        ag::turn::transition(self.st.turn_state, ag::turn::TurnEvent::GatePassed)
+                            .ok_or_else(sm_error)?;
+                    emit_ag01(&self.ctx.app, &self.ctx.turn_id, self.st.turn_state);
+                    // SM-AG-01 已完成 Assembling→AwaitingGate→GatePassed；这里是新的嵌套激活起点，
+                    // 从初始态 ModelStreaming 开始，不是同一 SM-AG-02 激活内的状态转移。
+                    self.st.tool_loop_state = TlSt::ModelStreaming;
+                }
+                RoundGate::Cancelled => {
+                    // The preceding nested loop completed before this Gate wait.
+                    self.finish_cancelled();
+                    return Ok(ProviderRoundOutcome::Ended);
+                }
+                RoundGate::Denied(error) | RoundGate::Failed(error) => {
+                    if let Ok(conn) = self.ctx.state.db.lock() {
+                        settle_optional_task_run(
+                            &conn,
+                            self.st.task_run_id.as_deref(),
+                            &self.ctx.turn_id,
+                            ag::task::TurnOutcome::Failed,
+                        );
+                    }
+                    if error.code == "AG_GATE_DENIED" {
+                        emit_ag_turn_denied(
+                            self.emitter,
+                            &self.ctx.terminal_latch,
+                            &self.ctx.app,
+                            &self.ctx.turn_id,
+                            &error,
+                        );
+                    } else {
+                        emit_ag_turn_error_from(
+                            self.emitter,
+                            &self.ctx.terminal_latch,
+                            &self.ctx.app,
+                            &self.ctx.turn_id,
+                            &error,
+                            self.st.turn_state,
+                        );
+                    }
+                    return Ok(ProviderRoundOutcome::Ended);
+                }
+            }
+        }
+        debug_assert_eq!(self.st.tool_loop_state, TlSt::ModelStreaming);
+        // layer 是审计/装配内部元数据，发送 provider 前剥离（不进入模型输入）。
+        let mut active_messages = self.st.messages.clone();
+        let mut attempt = 0u32;
+        let provider_result = loop {
+            attempt += 1;
+            self.emitter.record_internal(
+                "attempt_started",
+                serde_json::json!({
+                    "roundIndex": model_call_ordinal,
+                    "attempt": attempt,
+                }),
+            )?;
+            let result = run_provider_round(
+                self.ctx.state,
+                self.emitter,
+                &self.ctx.terminal_latch,
+                &self.ctx.session_id,
+                &self.ctx.turn_id,
+                &self.ctx.provider,
+                &self.ctx.model,
+                &self.ctx.runtime_profile,
+                &active_messages,
+                &self.st.tools,
+                &self.st.prompt_package,
+                &mut self.st.final_prompt_audit,
+                model_call_ordinal,
+                self.ctx.workspace_plan_completed,
+            )
+            .await?;
+            if let ProviderRoundResult::Failed {
+                error,
+                visible_output_chars,
+                retry_after_ms,
+            } = &result
+            {
+                self.emitter.record_internal(
+                    "attempt_failed",
+                    serde_json::json!({
+                        "roundIndex": model_call_ordinal,
+                        "attempt": attempt,
+                        "code": error.code,
+                        "retriable": error.retriable,
+                        "visibleOutputChars": visible_output_chars,
+                        "retryAfterMs": retry_after_ms,
+                    }),
+                )?;
+                // Phase 1: 上游上下文窗口溢出自动救场（每回合最多 1 次，仅在尚未输出可见正文时触发）
+                if ag::token_meter::is_context_window_exceeded(error)
+                    && *visible_output_chars == 0
+                    && !self.overflow_compaction_used
+                {
+                    self.overflow_compaction_used = true;
+                    match self.run_llm_compaction("overflow_rescue", model_call_ordinal).await? {
+                        CompactionOutcome::Applied => {
+                            active_messages = self.st.messages.clone();
+                            self.emitter.record_internal(
+                                "context_overflow_rescued",
+                                serde_json::json!({
+                                    "roundIndex": model_call_ordinal,
+                                    "attempt": attempt,
+                                    "code": error.code,
+                                }),
+                            )?;
+                            continue;
+                        }
+                        CompactionOutcome::Cancelled => {
+                            break ProviderRoundResult::Cancelled;
+                        }
+                        CompactionOutcome::Skipped => {
+                            // 兜底溢出自救：当 continuation < 4 无法走 LLM 摘要时，卸载较早多模态图片（含首轮与续轮）并收缩旧历史。
+                            let offloaded_cont = ag::compaction::offload_oldest_images(
+                                &mut self.st.continuation_messages,
+                                4,
+                            );
+                            let offloaded_base = ag::compaction::offload_oldest_images(
+                                &mut self.frozen_base_messages,
+                                4,
+                            );
+                            let offloaded = offloaded_cont + offloaded_base;
+                            let shrunk = shrink_session_history_if_exceeded(
+                                &mut self.frozen_base_messages,
+                                &self.st.tools,
+                                self.ctx.model_capacity.input_tokens() * 75 / 100,
+                            );
+                            if offloaded > 0 || shrunk {
+                                self.token_meter.reset_anchor();
+                                self.st.messages = self.frozen_base_messages.clone();
+                                self.st
+                                    .messages
+                                    .extend(self.st.continuation_messages.iter().cloned());
+                                active_messages = self.st.messages.clone();
+                                self.emitter.record_internal(
+                                    "context_overflow_rescued",
+                                    serde_json::json!({
+                                        "roundIndex": model_call_ordinal,
+                                        "attempt": attempt,
+                                        "code": error.code,
+                                        "offloadedImages": offloaded,
+                                        "historyShrunk": shrunk,
+                                    }),
+                                )?;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                if stream_timeout_is_retryable(error, *visible_output_chars, attempt) {
+                    let is_len_trunc = stream_length_truncation(error);
+                    let reason = if is_len_trunc {
+                        active_messages.push(serde_json::json!({
+                            "role": "system",
+                            "content": "[LENGTH RETRY — DATA ONLY] 上一轮工具参数因单次输出长度被截断，JSON 未完成且未执行。本批最多 6 个内容块、约 1500 个中文字符；只提交本批，不要重复已生成内容，继续使用当前任务与 currentDocument。"
+                        }));
+                        "length_truncation"
+                    } else if is_transient_http_retryable(&error.code) {
+                        "transient_http_backoff"
+                    } else {
+                        "no_visible_output"
+                    };
+                    let delay_ms = if is_len_trunc {
+                        0
+                    } else {
+                        ag::token_meter::compute_effective_retry_delay_ms(
+                            compute_retry_backoff_ms(attempt, &self.ctx.turn_id),
+                            *retry_after_ms,
+                        )
+                    };
+                    self.emitter.record_internal(
+                        "attempt_retry",
+                        serde_json::json!({
+                            "roundIndex": model_call_ordinal,
+                            "attempt": attempt,
+                            "code": error.code,
+                            "reason": reason,
+                            "delayMs": delay_ms,
+                        }),
+                    )?;
+                    if delay_ms > 0 {
+                        let wait_secs = delay_ms.div_ceil(1000).max(1);
+                        let _ = self.emitter.emit(
+                            &self.ctx.terminal_latch,
+                            AgTurnEventPayload::StepProgress {
+                                action: "generating".to_string(),
+                                label: format!("网络繁忙，{wait_secs} 秒后自动重试…"),
+                                detail: None,
+                            },
+                        );
+                        if !await_retry_backoff(delay_ms, &self.ctx.cancelled).await {
+                            break ProviderRoundResult::Cancelled;
+                        }
+                    }
+                    continue;
+                }
+            }
+            break result;
+        };
+        match provider_result {
+            ProviderRoundResult::Ready(ready) => {
+                if let Some((prompt_tokens, cache_read, cache_write)) = ready.observed_usage {
+                    self.token_meter.record_provider_usage(
+                        prompt_tokens,
+                        cache_read,
+                        cache_write,
+                        ready.sent_serialized_chars,
+                    );
+                    self.token_meter
+                        .record_anchored_images(ag::token_meter::count_images(&self.st.messages));
+                }
+                Ok(ProviderRoundOutcome::Ready {
+                    round: ready.round,
+                    decoder: ready.decoder,
+                    visible_output: ready.visible_output,
+                    visible_output_chars: ready.visible_output_chars,
+                })
+            }
+            ProviderRoundResult::Cancelled => {
+                if !self.advance_or_settle(TlEv::Cancel) {
+                    return Ok(ProviderRoundOutcome::Ended);
+                }
+                self.finish_cancelled();
+                Ok(ProviderRoundOutcome::Ended)
+            }
+            ProviderRoundResult::Failed { error, .. } => {
+                self.finish_failed_round(&error);
+                Ok(ProviderRoundOutcome::Ended)
+            }
+        }
+    }
+}
