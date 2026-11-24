@@ -34,7 +34,11 @@ const KEYWORDS_BY_LANG: Record<string, Set<string>> = {
   json: new Set(["true", "false", "null"]),
 };
 
-const LINE_TOKEN_RE = /\/\/.*$|#.*$|--\s.*$|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b[A-Z][A-Za-z0-9_]*\b|\b[A-Za-z_][A-Za-z0-9_]*\b/g;
+const COMMON_TOKENS = `"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\`(?:\\\\.|[^\`\\\\])*\`|\\b\\d+(?:\\.\\d+)?\\b|\\b[A-Z][A-Za-z0-9_]*\\b|\\b[A-Za-z_][A-Za-z0-9_]*\\b`;
+const SLASH_TOKEN_RE = new RegExp(`\\/\\/.*$|${COMMON_TOKENS}`, "g");
+const HASH_TOKEN_RE = new RegExp(`#.*$|${COMMON_TOKENS}`, "g");
+const DASH_TOKEN_RE = new RegExp(`--\\s.*$|${COMMON_TOKENS}`, "g");
+const BASE_TOKEN_RE = new RegExp(COMMON_TOKENS, "g");
 
 function tokenizeLine(line: string, lang: string): CodeToken[] {
   if (!line || line.length > TOKENIZE_MAX_LINE_LENGTH) {
@@ -50,12 +54,19 @@ function tokenizeLine(line: string, lang: string): CodeToken[] {
   const dashComment = lang === "sql";
   const slashComment = lang === "ts" || lang === "js" || lang === "rs" || lang === "css" || lang === "json";
 
-  LINE_TOKEN_RE.lastIndex = 0;
+  const tokenRe = slashComment
+    ? SLASH_TOKEN_RE
+    : hashComment
+      ? HASH_TOKEN_RE
+      : dashComment
+        ? DASH_TOKEN_RE
+        : BASE_TOKEN_RE;
+  tokenRe.lastIndex = 0;
   const tokens: CodeToken[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;
 
-  while ((match = LINE_TOKEN_RE.exec(line)) !== null) {
+  while ((match = tokenRe.exec(line)) !== null) {
     const raw = match[0];
     const start = match.index;
     let kind: TokenKind = "plain";

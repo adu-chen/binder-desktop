@@ -82,12 +82,15 @@ export function InlineAssistPopover({ onGenerate, onApply, onDismiss }: Props) {
           if (isImeEvent(e)) return;
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && inlinePreview && !generating) {
             e.preventDefault();
+            e.stopPropagation();
             onApply(inlinePreview);
-          } else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && instruction.trim()) {
+          } else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !generating && instruction.trim()) {
             e.preventDefault();
+            e.stopPropagation();
             onGenerate(instruction.trim());
           } else if (e.key === "Escape") {
             e.preventDefault();
+            e.stopPropagation();
             onDismiss();
           }
         }}

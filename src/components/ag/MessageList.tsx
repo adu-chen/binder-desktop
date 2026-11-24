@@ -248,6 +248,7 @@ export function MessageList() {
     return { sessionDiffs: scoped, fallbackDiffs: fallback, diffsByAnchor: byAnchor };
   }, [diffs]);
 
+  const prevToolCallsByAnchorRef = useRef<Map<string, ToolCallView[]>>(new Map());
   const { fallbackToolCalls, toolCallsByAnchor } = useMemo(() => {
     const fallback: ToolCallView[] = [];
     const byAnchor = new Map<string, ToolCallView[]>();
@@ -266,6 +267,19 @@ export function MessageList() {
         byAnchor.set(m.id, existing ? [...existing, ...m.toolCalls] : [...m.toolCalls]);
       }
     }
+    // 结构稳定化：若某历史消息的工具数组元素引用未变，复用旧数组引用，避免流式每帧击穿 React.memo(MessageFlow)。
+    const prevMap = prevToolCallsByAnchorRef.current;
+    for (const [anchorId, nextList] of byAnchor) {
+      const prevList = prevMap.get(anchorId);
+      if (
+        prevList
+        && prevList.length === nextList.length
+        && prevList.every((item, idx) => item === nextList[idx])
+      ) {
+        byAnchor.set(anchorId, prevList);
+      }
+    }
+    prevToolCallsByAnchorRef.current = byAnchor;
     return { fallbackToolCalls: fallback, toolCallsByAnchor: byAnchor };
   }, [toolCalls, messages]);
 

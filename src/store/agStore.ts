@@ -993,15 +993,18 @@ export const agStore = {
     if (!trimmed) return;
     mapSession(sessionId, (s) => ({
       ...s,
-      queuedPrompts: (s.queuedPrompts ?? []).map((q) =>
-        q.id === itemId
-          ? {
-              ...q,
-              prompt: trimmed,
-              displayParts: q.references.length ? q.displayParts : [{ type: "text", text: trimmed }],
-            }
-          : q,
-      ),
+      queuedPrompts: (s.queuedPrompts ?? []).map((q) => {
+        if (q.id !== itemId) return q;
+        const refParts = (q.displayParts ?? []).filter((p) => p.type === "reference");
+        const nextDisplayParts = refParts.length > 0
+          ? [...refParts, { type: "text" as const, text: ` ${trimmed}` }]
+          : [{ type: "text" as const, text: trimmed }];
+        return {
+          ...q,
+          prompt: trimmed,
+          displayParts: nextDisplayParts,
+        };
+      }),
     }));
   },
   removeQueuedPrompt(sessionId: string, itemId: string) {

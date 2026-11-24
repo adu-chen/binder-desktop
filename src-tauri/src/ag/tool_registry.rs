@@ -1450,7 +1450,7 @@ fn validate_common_parameters(
 
 /// 发送给模型的工具定义（OpenAI function-calling 格式）。
 /// dev：只读工具 + 结构工具 + propose_edit 写意图工具；propose_edit 走 ChangeProposal→DE，不直接写文档内容。
-fn common_tool_definitions_json() -> serde_json::Value {
+pub(crate) fn common_tool_definitions_json() -> serde_json::Value {
     static COMMON_TOOL_DEFS: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     COMMON_TOOL_DEFS.get_or_init(build_common_tool_definitions_json).clone()
 }

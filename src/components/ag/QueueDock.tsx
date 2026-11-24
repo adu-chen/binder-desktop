@@ -97,6 +97,7 @@ export const QueueDock = memo(function QueueDock() {
                 value={editText}
                 onChange={(e) => setEditText(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   if (e.key === "Enter") {
                     e.preventDefault();
                     commitEdit(item.id);

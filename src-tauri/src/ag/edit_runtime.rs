@@ -113,6 +113,7 @@ pub(super) enum EditableFormatRoute {
     BDocxHtml,
     PptxPresentation,
     XlsxWorkbook,
+    UnsupportedBinary,
     PlainText,
 }
 
@@ -124,6 +125,13 @@ pub(super) fn resolve_editable_format_route(rel_path: &str) -> EditableFormatRou
         EditableFormatRoute::PptxPresentation
     } else if lower.ends_with(".xlsx") || lower.ends_with(".xls") {
         EditableFormatRoute::XlsxWorkbook
+    } else if [
+        ".xlsm", ".xlsb", ".ods", ".ppt", ".pdf", ".doc", ".png", ".jpg", ".jpeg", ".webp", ".gif",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
+    {
+        EditableFormatRoute::UnsupportedBinary
     } else {
         EditableFormatRoute::PlainText
     }
@@ -141,6 +149,12 @@ pub(super) fn guard_editable_format_route(rel_path: &str) -> Result<EditableForm
         EditableFormatRoute::XlsxWorkbook => Err(IpcError::new(
             "AG_XLSX_READONLY_ORIGINAL",
             "标准 XLSX 原件只读，禁止通过 propose_edit 直接改写；请使用 read_spreadsheet_overview / read_spreadsheet_range 读取或显式创建可编辑副本",
+            false,
+            false,
+        )),
+        EditableFormatRoute::UnsupportedBinary => Err(IpcError::new(
+            "AG_UNSUPPORTED_BINARY_EDIT_FORMAT",
+            "该二进制或只读格式不支持直接通过 propose_edit 改写，请先转换为受支持格式或仅做只读引用",
             false,
             false,
         )),

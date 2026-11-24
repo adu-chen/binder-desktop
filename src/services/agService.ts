@@ -2391,6 +2391,21 @@ export function closeAgentSession(id: string): void {
 
 const turnSaveChain = new Map<string, Promise<void>>();
 
+/** 切换/关闭工作区时重置 agService 模块级状态，防止跨工作区串台与无界内存增长。 */
+export function resetAgServiceState(): void {
+  clarifyingTurns.clear();
+  autoContinueGeneration.clear();
+  decisionTurns.clear();
+  savedGroupWaits.clear();
+  decisionsInFlight.clear();
+  decisionEffectUnknown.clear();
+  previewAckEffectUnknown.clear();
+  previewAckInFlight.clear();
+  resumedTaskRunIds.clear();
+  autoContinueProgress.clear();
+  turnSaveChain.clear();
+}
+
 export async function deleteAgentSession(sessionId: string): Promise<void> {
   const hasParkedDecision = [...decisionTurns.values()]
     .some((decision) => decision.sessionId === sessionId);
@@ -2399,7 +2414,6 @@ export async function deleteAgentSession(sessionId: string): Promise<void> {
   }
   await Promise.allSettled([...turnSaveChain.values()]);
   await dispatchCall("ag.delete_session", { sessionId });
-  turnSaveChain.clear();
   agStore.deleteSession(sessionId);
   await persistAgentSessionsMetadata();
 }
@@ -2454,7 +2468,12 @@ function enqueueTurnSave(
       };
       await dispatchCall("ag.save_turn", { sessionId, turnId, relPath, payload });
     })
-    .catch((e) => console.error(`ag.save_turn failed ${JSON.stringify(e)}`));
+    .catch((e) => console.error(`ag.save_turn failed ${JSON.stringify(e)}`))
+    .finally(() => {
+      if (turnSaveChain.get(turnId) === next) {
+        turnSaveChain.delete(turnId);
+      }
+    });
   turnSaveChain.set(turnId, next);
   return next;
 }

@@ -286,7 +286,16 @@ impl AgentTool for ProductionReadTool {
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
-        serde_json::json!({ "type": "object" })
+        crate::ag::tool_registry::common_tool_definitions_json()
+            .as_array()
+            .and_then(|defs| {
+                defs.iter().find_map(|def| {
+                    (def.pointer("/function/name").and_then(|v| v.as_str()) == Some(self.name))
+                        .then(|| def.pointer("/function/parameters").cloned())
+                        .flatten()
+                })
+            })
+            .unwrap_or_else(|| serde_json::json!({ "type": "object" }))
     }
 
     fn execute(&self, ctx: &ToolHookContext, args: &serde_json::Value) -> Result<String, IpcError> {
@@ -309,13 +318,38 @@ fn exec_compute_math_adapter(
     super::compute_tools::exec_compute_math(args)
 }
 
-/// 生产级只读工具平台单例（`OnceLock`）：承载 7 个 Phase 2 只读工具的统一注册表与单调守卫管线。
+fn exec_list_docs_adapter(ctx: &crate::ag::blocks::AgentReadContext, args: &serde_json::Value) -> Result<String, IpcError> {
+    super::tool_exec::exec_core_workspace_read_tool(ctx, "list_docs", args)
+}
+fn exec_workspace_glob_adapter(ctx: &crate::ag::blocks::AgentReadContext, args: &serde_json::Value) -> Result<String, IpcError> {
+    super::tool_exec::exec_core_workspace_read_tool(ctx, "workspace_glob", args)
+}
+fn exec_read_doc_adapter(ctx: &crate::ag::blocks::AgentReadContext, args: &serde_json::Value) -> Result<String, IpcError> {
+    super::tool_exec::exec_core_workspace_read_tool(ctx, "read_doc", args)
+}
+fn exec_list_blocks_adapter(ctx: &crate::ag::blocks::AgentReadContext, args: &serde_json::Value) -> Result<String, IpcError> {
+    super::tool_exec::exec_core_workspace_read_tool(ctx, "list_blocks", args)
+}
+fn exec_list_tables_adapter(ctx: &crate::ag::blocks::AgentReadContext, args: &serde_json::Value) -> Result<String, IpcError> {
+    super::tool_exec::exec_core_workspace_read_tool(ctx, "list_tables", args)
+}
+fn exec_list_images_adapter(ctx: &crate::ag::blocks::AgentReadContext, args: &serde_json::Value) -> Result<String, IpcError> {
+    super::tool_exec::exec_core_workspace_read_tool(ctx, "list_images", args)
+}
+
+/// 生产级只读工具平台单例（`OnceLock`）：承载全部 13 个工作区只读工具的统一注册表、真实 Schema 与单调守卫管线。
 pub fn production_read_platform() -> &'static (ToolPlatformRegistry, ToolPipeline) {
     static PLATFORM: std::sync::OnceLock<(ToolPlatformRegistry, ToolPipeline)> =
         std::sync::OnceLock::new();
     PLATFORM.get_or_init(|| {
         let mut registry = ToolPlatformRegistry::new();
         let tools: &[(&'static str, &'static str, fn(&crate::ag::blocks::AgentReadContext, &serde_json::Value) -> Result<String, IpcError>)] = &[
+            ("list_docs", "枚举工作区目录与文档索引", exec_list_docs_adapter),
+            ("workspace_glob", "按通配模式检索工作区文件", exec_workspace_glob_adapter),
+            ("read_doc", "分页读取文档正文或块视图", exec_read_doc_adapter),
+            ("list_blocks", "读取文档结构化块目录", exec_list_blocks_adapter),
+            ("list_tables", "读取文档表格结构快照", exec_list_tables_adapter),
+            ("list_images", "读取文档图片锚点快照", exec_list_images_adapter),
             ("search_text", "工作区文本与正则检索", super::doc_review_tools::exec_enhanced_search_text),
             ("compare_docs", "双文档结构化差异比对", super::doc_review_tools::exec_compare_docs),
             ("read_spreadsheet_overview", "读取 XLSX 工作簿概览", super::spreadsheet_tools::exec_read_spreadsheet_overview),

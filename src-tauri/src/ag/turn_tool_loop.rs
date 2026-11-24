@@ -3347,10 +3347,9 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 }
             }
         }
-        // Phase 1: 若真实锚定水位仍超 82%（且非纯历史超限已收缩场景），触发写作特化 6 段式 LLM 摘要压缩。
+        // Phase 1: 若真实锚定（或重置锚点后的回退估算）水位仍超 82%，触发写作特化 6 段式 LLM 摘要压缩。
         let anchored_est = anchored_est.unwrap_or(budget_measurement.estimated_tokens);
-        if self.token_meter.last_prompt_tokens().is_some()
-            && anchored_est > input_limit.saturating_mul(ag::compaction::COMPACTION_TRIGGER_PCT) / 100
+        if anchored_est > input_limit.saturating_mul(ag::compaction::COMPACTION_TRIGGER_PCT) / 100
             && self.compaction_count < 3
             && self.st.continuation_messages.len() >= 4
         {
@@ -3647,53 +3646,101 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             } else if c.name == "read_image" {
                 let vision_enabled =
                     ag::vision_tools::supports_vision(&self.ctx.provider, &self.ctx.model);
-                let res = ag::vision_tools::exec_read_image_metadata_json(
-                    &self.st.read_ctx,
-                    params,
-                    vision_enabled,
-                    &self.ctx.provider,
-                    &self.ctx.model,
-                )
-                .map(|(meta_json, att)| {
-                    if let Some(attachment) = att {
-                        self.st.pending_vision_attachments.push(attachment);
-                    }
-                    meta_json
+                let read_ctx = self.st.read_ctx.clone();
+                let params_owned = params.clone();
+                let provider_owned = self.ctx.provider.clone();
+                let model_owned = self.ctx.model.clone();
+                let timeout_ms = ag::tool_registry::timeout_ms_for(&c.name);
+                let task = tokio::task::spawn_blocking(move || {
+                    ag::vision_tools::exec_read_image_metadata_json(
+                        &read_ctx,
+                        &params_owned,
+                        vision_enabled,
+                        &provider_owned,
+                        &model_owned,
+                    )
                 });
+                let res = match tokio::time::timeout(
+                    std::time::Duration::from_millis(timeout_ms),
+                    task,
+                )
+                .await
+                {
+                    Ok(Ok(Ok((meta_json, att)))) => {
+                        if let Some(attachment) = att {
+                            self.st.pending_vision_attachments.push(attachment);
+                        }
+                        Ok(meta_json)
+                    }
+                    Ok(Ok(Err(err))) => Err(err),
+                    Ok(Err(join_err)) => Err(IpcError::new(
+                        "AG_TOOL_PANIC",
+                        &format!("read_image 执行任务异常终止: {join_err}"),
+                        true,
+                        false,
+                    )),
+                    Err(_) => Err(IpcError::new(
+                        "AG_TOOL_TIMEOUT",
+                        &format!("read_image 执行超过 {}ms 超时", timeout_ms),
+                        true,
+                        false,
+                    )),
+                };
                 Some(res)
             } else if matches!(
                 c.name.as_str(),
                 "read_doc_history" | "kb_search" | "list_templates" | "load_template"
             ) {
-                let res = self
-                    .ctx
-                    .state
-                    .db
-                    .lock()
-                    .map_err(|_| IpcError::new("WS_DB_LOCK", "数据库锁不可用", true, false))
-                    .and_then(|conn| match c.name.as_str() {
-                        "read_doc_history" => ag::doc_review_tools::exec_read_doc_history(
-                            &conn,
-                            &self.ctx.workspace_id_for_turn,
-                            self.st.read_ctx.root(),
-                            params,
-                        ),
-                        "kb_search" => ag::local_assets_tools::exec_kb_search(
-                            &conn,
-                            &self.ctx.workspace_id_for_turn,
-                            params,
-                        ),
-                        "list_templates" => ag::local_assets_tools::exec_list_templates(
-                            &conn,
-                            &self.ctx.workspace_id_for_turn,
-                        ),
-                        "load_template" => ag::local_assets_tools::exec_load_template(
-                            &conn,
-                            &self.ctx.workspace_id_for_turn,
-                            params,
-                        ),
-                        _ => unreachable!(),
-                    });
+                let db = std::sync::Arc::clone(&self.ctx.state.db);
+                let tool_name = c.name.clone();
+                let ws_id = self.ctx.workspace_id_for_turn.clone();
+                let root = self.st.read_ctx.root().to_path_buf();
+                let params_owned = params.clone();
+                let timeout_ms = ag::tool_registry::timeout_ms_for(&c.name);
+                let task = tokio::task::spawn_blocking(move || {
+                    db.lock()
+                        .map_err(|_| IpcError::new("WS_DB_LOCK", "数据库锁不可用", true, false))
+                        .and_then(|conn| match tool_name.as_str() {
+                            "read_doc_history" => ag::doc_review_tools::exec_read_doc_history(
+                                &conn,
+                                &ws_id,
+                                &root,
+                                &params_owned,
+                            ),
+                            "kb_search" => {
+                                ag::local_assets_tools::exec_kb_search(&conn, &ws_id, &params_owned)
+                            }
+                            "list_templates" => {
+                                ag::local_assets_tools::exec_list_templates(&conn, &ws_id)
+                            }
+                            "load_template" => ag::local_assets_tools::exec_load_template(
+                                &conn,
+                                &ws_id,
+                                &params_owned,
+                            ),
+                            _ => unreachable!(),
+                        })
+                });
+                let res = match tokio::time::timeout(
+                    std::time::Duration::from_millis(timeout_ms),
+                    task,
+                )
+                .await
+                {
+                    Ok(Ok(inner)) => inner,
+                    Ok(Err(join_err)) => Err(IpcError::new(
+                        "AG_TOOL_PANIC",
+                        &format!("{} 执行任务异常终止: {join_err}", c.name),
+                        true,
+                        false,
+                    )),
+                    Err(_) => Err(IpcError::new(
+                        "AG_TOOL_TIMEOUT",
+                        &format!("{} 执行超过 {}ms 超时", c.name, timeout_ms),
+                        true,
+                        false,
+                    )),
+                };
                 Some(res)
             } else {
                 Some(
@@ -4732,7 +4779,37 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         CompactionOutcome::Cancelled => {
                             break ProviderRoundResult::Cancelled;
                         }
-                        CompactionOutcome::Skipped => {}
+                        CompactionOutcome::Skipped => {
+                            // 兜底溢出自救：当 continuation < 4 无法走 LLM 摘要时，尝试卸载较早多模态图片并收缩旧历史。
+                            let offloaded = ag::compaction::offload_oldest_images(
+                                &mut self.st.continuation_messages,
+                                0,
+                            );
+                            let shrunk = shrink_session_history_if_exceeded(
+                                &mut self.frozen_base_messages,
+                                &self.st.tools,
+                                self.ctx.model_capacity.input_tokens() * 75 / 100,
+                            );
+                            if offloaded > 0 || shrunk {
+                                self.token_meter.reset_anchor();
+                                self.st.messages = self.frozen_base_messages.clone();
+                                self.st
+                                    .messages
+                                    .extend(self.st.continuation_messages.iter().cloned());
+                                active_messages = self.st.messages.clone();
+                                self.emitter.record_internal(
+                                    "context_overflow_rescued",
+                                    serde_json::json!({
+                                        "roundIndex": model_call_ordinal,
+                                        "attempt": attempt,
+                                        "code": error.code,
+                                        "offloadedImages": offloaded,
+                                        "historyShrunk": shrunk,
+                                    }),
+                                )?;
+                                continue;
+                            }
+                        }
                     }
                 }
                 if stream_timeout_is_retryable(error, *visible_output_chars, attempt) {
@@ -4794,6 +4871,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         cache_write,
                         ready.sent_serialized_chars,
                     );
+                    self.token_meter
+                        .record_anchored_images(ag::token_meter::count_images(&self.st.messages));
                 }
                 Ok(ProviderRoundOutcome::Ready {
                     round: ready.round,

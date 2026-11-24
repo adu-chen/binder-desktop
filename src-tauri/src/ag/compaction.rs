@@ -190,9 +190,29 @@ pub fn offload_oldest_images(messages: &mut [serde_json::Value], max_count: usiz
     offloaded
 }
 
+fn extract_message_digest_text(msg: &serde_json::Value) -> String {
+    if let Some(text) = msg["content"].as_str() {
+        return text.to_string();
+    }
+    if let Some(parts) = msg["content"].as_array() {
+        let mut buf = Vec::new();
+        for part in parts {
+            if let Some(t) = part.get("text").and_then(|v| v.as_str()) {
+                if !t.trim().is_empty() {
+                    buf.push(t.to_string());
+                }
+            } else if part.get("type").and_then(|v| v.as_str()) == Some("image_url") {
+                buf.push("[图片附件]".to_string());
+            }
+        }
+        return buf.join("\n");
+    }
+    String::new()
+}
+
 fn append_digest_line(out: &mut String, msg: &serde_json::Value, per_msg_cap: usize) {
     let role = msg["role"].as_str().unwrap_or("unknown");
-    let content = msg["content"].as_str().unwrap_or("");
+    let content = extract_message_digest_text(msg);
     let tool_calls_hint = msg
         .get("tool_calls")
         .and_then(|v| v.as_array())
@@ -213,7 +233,7 @@ fn append_digest_line(out: &mut String, msg: &serde_json::Value, per_msg_cap: us
             .collect();
         format!("{head} ...[略]... {tail}")
     } else {
-        content.to_string()
+        content
     };
     out.push_str(&format!("[{role}{tool_calls_hint}]\n{snippet}\n\n"));
 }
@@ -263,13 +283,7 @@ pub fn prune_old_tool_results_json_aware(
     meter: &TokenMeter,
     input_limit_tokens: usize,
 ) -> (usize, usize) {
-    let estimate = |msgs: &[serde_json::Value]| -> usize {
-        if meter.last_prompt_tokens().is_some() {
-            meter.estimate_tokens(msgs, tools)
-        } else {
-            crate::ag::token_meter::serialized_chars_len(msgs, tools).div_ceil(4)
-        }
-    };
+    let estimate = |msgs: &[serde_json::Value]| -> usize { meter.estimate_tokens(msgs, tools) };
     let est = estimate(messages);
     if est <= input_limit_tokens.saturating_mul(PRUNE_TRIGGER_PCT) / 100 {
         return (est, 0);

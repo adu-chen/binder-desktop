@@ -124,11 +124,13 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   content: string;
   streaming?: boolean;
 }) {
+  const hasMathSyntax = !streaming && (content.includes("$") || content.includes("\\(") || content.includes("\\["));
   const blocks = useMemo(
-    () => (streaming ? splitStreamingMarkdownBlocks(content) : null),
-    [content, streaming],
+    () => (hasMathSyntax ? null : splitStreamingMarkdownBlocks(content)),
+    [content, hasMathSyntax],
   );
-  if (streaming && blocks && blocks.length > 1) {
+  // 无数学公式的多块文档在流式与完成态保持一致的分块树，避免流结束时整树卸载重建导致 CodeBlock/Mermaid 闪烁。
+  if (blocks && blocks.length > 1) {
     const lastIdx = blocks.length - 1;
     return (
       <div className="msg-md" onCopy={handleCopyKatexAsTex}>
@@ -136,7 +138,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
           <MemoMarkdownBlock
             key={index}
             content={block}
-            streaming={index === lastIdx}
+            streaming={streaming && index === lastIdx}
             mathEnabled={false}
           />
         ))}

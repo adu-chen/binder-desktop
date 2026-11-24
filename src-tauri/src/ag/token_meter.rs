@@ -21,6 +21,7 @@ use crate::ipc::IpcError;
 pub struct TokenMeter {
     last_prompt_tokens: Option<usize>,
     last_anchored_chars: usize,
+    last_anchored_images: usize,
     last_cache_read_tokens: Option<usize>,
     last_cache_write_tokens: Option<usize>,
 }
@@ -39,14 +40,20 @@ impl TokenMeter {
     ) {
         self.last_prompt_tokens = Some(prompt_tokens);
         self.last_anchored_chars = sent_serialized_chars;
+        self.last_anchored_images = 0;
         self.last_cache_read_tokens = cache_read_tokens;
         self.last_cache_write_tokens = cache_write_tokens;
+    }
+
+    pub fn record_anchored_images(&mut self, image_count: usize) {
+        self.last_anchored_images = image_count;
     }
 
     /// 压缩或大幅重构前缀后清空锚点，下一轮重新锚定。
     pub fn reset_anchor(&mut self) {
         self.last_prompt_tokens = None;
         self.last_anchored_chars = 0;
+        self.last_anchored_images = 0;
     }
 
     pub fn last_prompt_tokens(&self) -> Option<usize> {
@@ -71,7 +78,7 @@ impl TokenMeter {
         let image_tokens = image_count.saturating_mul(IMAGE_TOKEN_ESTIMATE);
         match self.last_prompt_tokens {
             Some(base_tokens) if self.last_anchored_chars > 0 => {
-                if cur_chars >= self.last_anchored_chars {
+                let text_est = if cur_chars >= self.last_anchored_chars {
                     let delta_chars = cur_chars - self.last_anchored_chars;
                     // 保守估算新增部分（兼顾中英文混合，约 2.5 chars/token，即 delta * 2 / 5）
                     let delta_tokens = (delta_chars.saturating_mul(2)).div_ceil(5);
@@ -82,6 +89,14 @@ impl TokenMeter {
                         .saturating_mul(cur_chars as u128)
                         .div_ceil(self.last_anchored_chars as u128);
                     usize::try_from(scaled).unwrap_or(usize::MAX)
+                };
+                // 锚定后若新增或卸载多模态图片，按 IMAGE_TOKEN_ESTIMATE 增减视觉预算。
+                if image_count >= self.last_anchored_images {
+                    let added_images = image_count - self.last_anchored_images;
+                    text_est.saturating_add(added_images.saturating_mul(IMAGE_TOKEN_ESTIMATE))
+                } else {
+                    let removed_images = self.last_anchored_images - image_count;
+                    text_est.saturating_sub(removed_images.saturating_mul(IMAGE_TOKEN_ESTIMATE))
                 }
             }
             _ => {
@@ -96,6 +111,10 @@ impl TokenMeter {
             }
         }
     }
+}
+
+pub fn count_images(messages: &[serde_json::Value]) -> usize {
+    count_serialized_chars_and_images(messages, &serde_json::Value::Null).2
 }
 
 pub fn serialized_chars_len(messages: &[serde_json::Value], tools: &serde_json::Value) -> usize {

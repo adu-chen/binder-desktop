@@ -126,8 +126,8 @@ pub(super) fn extract_last_proposal_anchor(
         }
     }
     params
-        .get("replace_block")
-        .and_then(|v| v.get("block_id"))
+        .get("block_id")
+        .or_else(|| params.get("replace_block").and_then(|v| v.get("block_id")))
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -173,13 +173,25 @@ pub(super) struct HostDiagnosticV1 {
     pub message: String,
 }
 
+fn collect_node_plain_text(node: &serde_json::Value, out: &mut String) {
+    if let Some(t) = node.get("text").and_then(|v| v.as_str()) {
+        out.push_str(t);
+    }
+    if let Some(children) = node.get("content").and_then(|v| v.as_array()) {
+        for child in children {
+            collect_node_plain_text(child, out);
+        }
+    }
+}
+
 fn inspect_proposal_diagnostics(
     rel_path: &str,
     projections: &[crate::types::DiffProjection],
 ) -> Vec<HostDiagnosticV1> {
-    let is_plain_text_doc = rel_path.ends_with(".md")
-        || rel_path.ends_with(".markdown")
-        || rel_path.ends_with(".txt");
+    let lower_rel = rel_path.to_ascii_lowercase();
+    let is_plain_text_doc = lower_rel.ends_with(".md")
+        || lower_rel.ends_with(".markdown")
+        || lower_rel.ends_with(".txt");
     let mut prev_heading: Option<u8> = None;
     let mut heading_skip: Option<(u8, u8)> = None;
     let mut bare_html = false;
@@ -227,15 +239,10 @@ fn inspect_proposal_diagnostics(
                     }
                 }
                 let mut plain_buf = String::new();
-                if let Some(content) = node.get("content").and_then(|v| v.as_array()) {
-                    for child in content {
-                        if let Some(t) = child.get("text").and_then(|v| v.as_str()) {
-                            plain_buf.push_str(t);
-                        }
-                    }
-                }
-                let has_explicit_content = node.get("content").and_then(|v| v.as_array()).is_some();
-                if has_explicit_content && plain_buf.trim().is_empty() {
+                collect_node_plain_text(node, &mut plain_buf);
+                let is_empty_text_node = plain_buf.trim().is_empty()
+                    && matches!(node_type, "heading" | "paragraph");
+                if is_empty_text_node {
                     if node_type == "heading" {
                         has_empty_heading = true;
                     } else if node_type == "paragraph" {

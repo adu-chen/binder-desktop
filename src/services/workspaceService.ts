@@ -8,7 +8,7 @@ import { agStore } from "../store/agStore";
 import { tabsStore } from "../store/tabsStore";
 import { fetchDocs } from "./wsService";
 import { clearDocProjection } from "./docService";
-import { hydrateAgentHistory } from "./agService";
+import { hydrateAgentHistory, resetAgServiceState } from "./agService";
 import { persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessionSnapshots } from "./edService";
 
 /**
@@ -17,6 +17,7 @@ import { persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessio
  */
 function resetDownstreamStores() {
   clearDocProjection();
+  resetAgServiceState();
   wsStore.reset();
   edStore.reset();
   tabsStore.reset();

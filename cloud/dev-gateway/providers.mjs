@@ -6,6 +6,7 @@ export const PROVIDERS = {
   openai: { kind: 'openai', url: 'https://api.openai.com/v1/chat/completions' },
   deepseek: { id: 'deepseek', kind: 'openai', url: 'https://api.deepseek.com/v1/chat/completions' },
   anthropic: { kind: 'anthropic', url: 'https://api.anthropic.com/v1/messages' },
+  gemini: { id: 'gemini', kind: 'gemini', url: 'https://generativelanguage.googleapis.com/v1beta/models' },
 };
 
 export function sse(res, event, data) {
@@ -558,8 +559,172 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
   }
 }
 
+function toGeminiPayload(messages, tools, maxTokens) {
+  const systemParts = [];
+  const contents = [];
+  const toolNameByCallId = new Map();
+  const pushContent = (role, parts) => {
+    if (!parts.length) return;
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === role) {
+      prev.parts.push(...parts);
+    } else {
+      contents.push({ role, parts });
+    }
+  };
+  for (const m of messages) {
+    if (m.role === 'system') {
+      const text = typeof m.content === 'string' ? m.content : '';
+      if (!text) continue;
+      if (contents.length === 0) systemParts.push({ text });
+      else pushContent('user', [{ text }]);
+    } else if (m.role === 'assistant') {
+      const parts = [];
+      if (typeof m.content === 'string' && m.content) parts.push({ text: m.content });
+      if (Array.isArray(m.tool_calls)) {
+        for (const tc of m.tool_calls) {
+          const name = tc.function?.name || 'unknown_tool';
+          if (tc.id) toolNameByCallId.set(tc.id, name);
+          let args = {};
+          try { args = JSON.parse(tc.function?.arguments || '{}'); } catch { args = {}; }
+          parts.push({ functionCall: { name, args } });
+        }
+      }
+      pushContent('model', parts);
+    } else if (m.role === 'tool') {
+      const name = toolNameByCallId.get(m.tool_call_id) || 'tool_result';
+      pushContent('user', [{ functionResponse: { name, response: { content: m.content ?? '' } } }]);
+    } else if (Array.isArray(m.content)) {
+      const parts = [];
+      for (const part of m.content) {
+        if (part?.type === 'text' && typeof part.text === 'string' && part.text) {
+          parts.push({ text: part.text });
+        } else if (part?.type === 'image_url' && typeof part.image_url?.url === 'string') {
+          const match = part.image_url.url.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i);
+          if (match) {
+            parts.push({ inlineData: { mimeType: match[1].toLowerCase(), data: match[2] } });
+          }
+        }
+      }
+      pushContent('user', parts);
+    } else {
+      const text = typeof m.content === 'string' ? m.content : '';
+      if (text) pushContent('user', [{ text }]);
+    }
+  }
+  const body = { contents };
+  if (systemParts.length) body.systemInstruction = { parts: systemParts };
+  if (Array.isArray(tools) && tools.length) {
+    body.tools = [{
+      functionDeclarations: tools.map((t) => ({
+        name: t.function?.name,
+        description: t.function?.description ?? '',
+        parameters: t.function?.parameters ?? { type: 'object', properties: {} },
+      })),
+    }];
+  }
+  const requestedMaxTokens = outputLimit(maxTokens);
+  if (requestedMaxTokens !== undefined) {
+    body.generationConfig = { maxOutputTokens: requestedMaxTokens };
+  }
+  return { body, requestedMaxTokens };
+}
+
+function safeGeminiUsage(usageMetadata) {
+  if (!usageMetadata || typeof usageMetadata !== 'object') return null;
+  const count = (v) => Number.isSafeInteger(v) && v >= 0 ? v : null;
+  return {
+    promptTokens: count(usageMetadata.promptTokenCount),
+    completionTokens: count(usageMetadata.candidatesTokenCount),
+    totalTokens: count(usageMetadata.totalTokenCount),
+    reasoningTokens: count(usageMetadata.thoughtsTokenCount),
+    cacheReadTokens: count(usageMetadata.cachedContentTokenCount),
+    cacheWriteTokens: null,
+  };
+}
+
+// Gemini GenerateContent SSE API：请求/tools/inlineData 翻译 + functionCall 流式解析。
+async function streamGemini(provider, { model, messages, apiKey, maxTokens, tools }, res, { signal, onStage }) {
+  const { body, requestedMaxTokens } = toGeminiPayload(messages, tools, maxTokens);
+  const endpoint = provider.url.includes(':streamGenerateContent') || provider.url.includes('example.invalid')
+    ? provider.url
+    : `${provider.url.replace(/\/$/, '')}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+  onStage?.('upstream_request_configured', { requestedMaxTokens: requestedMaxTokens ?? null });
+  const resp = await fetchUpstream(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify(body),
+    signal,
+  }, { signal, onStage });
+  onStage?.('upstream_headers', { status: resp.status });
+  if (!resp.ok) {
+    const retryAfterMs = parseRetryAfterMs(resp.headers?.get?.('retry-after'));
+    onStage?.('upstream_http_error', { status: resp.status, retryAfterMs });
+    sse(res, 'error', {
+      code: `HTTP_${resp.status}`,
+      message: await resp.text(),
+      retriable: resp.status >= 500 || resp.status === 429,
+      ...(retryAfterMs !== null ? { retry_after_ms: retryAfterMs } : {}),
+    });
+    return;
+  }
+  const toolCalls = [];
+  const contentHash = createHash('sha256');
+  let contentBytes = 0;
+  let contentDeltaCount = 0;
+  let finishReason = null;
+  let usage = null;
+  let streamComplete = false;
+  try {
+    await pumpProviderSse(resp, (json) => {
+      if (json.usageMetadata) usage = safeGeminiUsage(json.usageMetadata);
+      const candidate = json.candidates?.[0];
+      if (!candidate) return;
+      const parts = candidate.content?.parts;
+      if (Array.isArray(parts)) {
+        for (const part of parts) {
+          if (typeof part.text === 'string' && part.text) {
+            contentHash.update(part.text);
+            contentBytes += Buffer.byteLength(part.text);
+            contentDeltaCount++;
+            sse(res, 'chunk', { text: part.text });
+          } else if (part.functionCall && typeof part.functionCall.name === 'string') {
+            toolCalls.push({
+              id: `gemini-call-${toolCalls.length + 1}`,
+              name: part.functionCall.name,
+              arguments: JSON.stringify(part.functionCall.args ?? {}),
+            });
+          }
+        }
+      }
+      if (candidate.finishReason) {
+        finishReason = candidate.finishReason;
+        streamComplete = true;
+      }
+    }, onStage);
+    if (toolCalls.length > 0) {
+      toolCalls.forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
+      sse(res, 'tool_calls', {
+        tool_calls: toolCalls,
+        argument_proofs: toolCalls.map(toolArgumentsObservation),
+        ...(usage ? { usage } : {}),
+      });
+    } else if (finishReason) {
+      const normalizedStop = finishReason === 'MAX_TOKENS' ? 'length' : finishReason === 'STOP' ? 'stop' : finishReason.toLowerCase();
+      const proof = { textUtf8Bytes: contentBytes, textSha256: contentHash.copy().digest('hex'), contentDeltaCount };
+      const accounting = { requestedMaxTokens: requestedMaxTokens ?? null, usage, pendingToolArguments: [] };
+      onStage?.('upstream_completion_observed', { stopReason: normalizedStop, ...proof, ...accounting });
+      sse(res, 'done', { stop_reason: normalizedStop, text_proof: proof, completion_observation: accounting });
+    }
+  } finally {
+    onStage?.('upstream_capacity_summary', { requestedMaxTokens: requestedMaxTokens ?? null, usage, pendingToolArguments: [] });
+    onStage?.('upstream_text_fingerprint', { textUtf8Bytes: contentBytes, textSha256: contentHash.digest('hex'), streamComplete });
+  }
+}
+
 /** 按 provider.kind 路由到对应适配器，输出归一化 SSE。 */
 export async function streamProvider(provider, args, res, options = {}) {
   if (provider.kind === 'anthropic') await streamAnthropic(provider, args, res, options);
+  else if (provider.kind === 'gemini') await streamGemini(provider, args, res, options);
   else await streamOpenAiCompat(provider, args, res, options);
 }

@@ -53,6 +53,7 @@ const PRESET_MODELS = [
   { provider: 'deepseek', model: 'deepseek-reasoner', label: 'DeepSeek Reasoner', source: 'preset' },
   { provider: 'openai', model: 'gpt-4o-mini', label: 'GPT-4o mini', source: 'preset' },
   { provider: 'anthropic', model: 'claude-sonnet-4-6', label: 'Claude Sonnet', source: 'preset' },
+  { provider: 'gemini', model: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', source: 'preset' },
 ];
 
 async function readJson(req) {
@@ -256,7 +257,11 @@ const server = createServer(async (req, res) => {
     trace('api_key_resolved', { keySource });
     if (!apiKey) {
       trace('request_rejected', { reason: 'missing_api_key' });
-      return json(res, 401, { error: `no api key for ${name}（BYOK 或 env GW_${name.toUpperCase()}_KEY）` });
+      // 返回 503 而非 401：缺失上游模型密钥不是登录会话过期，客户端不得误清有效会话令牌。
+      return json(res, 503, {
+        code: 'GW_PROVIDER_KEY_MISSING',
+        error: `no api key for ${name}（BYOK 或 env GW_${name.toUpperCase()}_KEY）`,
+      });
     }
     if (!body.model || !Array.isArray(body.messages)) {
       trace('request_rejected', { reason: 'invalid_request_shape' });

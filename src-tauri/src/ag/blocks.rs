@@ -148,10 +148,26 @@ pub struct AgentReadContext {
     verified_disk_paths: std::sync::Arc<std::collections::BTreeSet<String>>,
     disk_inventory_verified: bool,
     /// 回合/批内派生快照缓存（含关闭 `.docx` 的 OOXML→HTML 转换与开放文档块投影），
-    /// 随 `AgentReadContext::clone()` 共享，关闭文件按 `(len, mtime_nanos)` 自动失效防陈旧读取。
+    /// 随 `AgentReadContext::clone()` 共享，关闭文件按 `(len, mtime_nanos)` 自动失效防陈旧读取，
+    /// 并受 `MAX_SNAPSHOT_CACHE_ENTRIES` 上限约束防全库扫描内存无界增长。
     snapshot_cache: std::sync::Arc<
         std::sync::Mutex<HashMap<String, (Option<(u64, u128)>, AgentEditableSnapshot)>>,
     >,
+    /// 按规范路径的并发 singleflight 锁：防止并行预取同一未打开 `.docx` 重复触发 OOXML 转换竞争写临时目录。
+    snapshot_locks: std::sync::Arc<std::sync::Mutex<HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>>,
+}
+
+const MAX_SNAPSHOT_CACHE_ENTRIES: usize = 64;
+
+fn snapshot_cache_key(normalized: &str) -> String {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        normalized.to_ascii_lowercase()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        normalized.to_string()
+    }
 }
 
 fn normalize_rel_for_root(root: &Path, rel_path: &str) -> Result<String, IpcError> {
@@ -214,6 +230,7 @@ impl AgentReadContext {
             verified_disk_paths: std::sync::Arc::new(Default::default()),
             disk_inventory_verified: false,
             snapshot_cache: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
+            snapshot_locks: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
         })
     }
 
@@ -374,9 +391,10 @@ impl AgentReadContext {
     pub fn snapshot(&self, rel_path: &str) -> Result<AgentEditableSnapshot, IpcError> {
         self.check_resource_available(rel_path)?;
         let normalized = self.normalized_resource_path(rel_path)?;
+        let cache_key = snapshot_cache_key(&normalized);
         if let Some(open) = self.open_snapshot(&normalized) {
             if let Ok(cache) = self.snapshot_cache.lock() {
-                if let Some((None, cached)) = cache.get(&normalized) {
+                if let Some((None, cached)) = cache.get(&cache_key) {
                     return Ok(cached.clone());
                 }
             }
@@ -405,7 +423,12 @@ impl AgentReadContext {
                 )
             };
             if let Ok(mut cache) = self.snapshot_cache.lock() {
-                cache.insert(normalized, (None, computed.clone()));
+                if cache.len() >= MAX_SNAPSHOT_CACHE_ENTRIES && !cache.contains_key(&cache_key) {
+                    if let Some(evict_key) = cache.keys().next().cloned() {
+                        cache.remove(&evict_key);
+                    }
+                }
+                cache.insert(cache_key, (None, computed.clone()));
             }
             return Ok(computed);
         }
@@ -421,7 +444,28 @@ impl AgentReadContext {
         });
         if let Some(stamp) = disk_stamp {
             if let Ok(cache) = self.snapshot_cache.lock() {
-                if let Some((Some(cached_stamp), cached)) = cache.get(&normalized) {
+                if let Some((Some(cached_stamp), cached)) = cache.get(&cache_key) {
+                    if *cached_stamp == stamp {
+                        return Ok(cached.clone());
+                    }
+                }
+            }
+        }
+        // Singleflight：同路径并发读取仅执行一次磁盘解析/OOXML 转换，其余线程复用缓存结果。
+        let path_lock = self
+            .snapshot_locks
+            .lock()
+            .ok()
+            .map(|mut locks| {
+                locks
+                    .entry(cache_key.clone())
+                    .or_insert_with(|| std::sync::Arc::new(std::sync::Mutex::new(())))
+                    .clone()
+            });
+        let _flight_guard = path_lock.as_ref().and_then(|m| m.lock().ok());
+        if let Some(stamp) = disk_stamp {
+            if let Ok(cache) = self.snapshot_cache.lock() {
+                if let Some((Some(cached_stamp), cached)) = cache.get(&cache_key) {
                     if *cached_stamp == stamp {
                         return Ok(cached.clone());
                     }
@@ -431,7 +475,12 @@ impl AgentReadContext {
         let computed = read_editable_snapshot(&self.root, &normalized, &abs, None, None)?;
         if let Some(stamp) = disk_stamp {
             if let Ok(mut cache) = self.snapshot_cache.lock() {
-                cache.insert(normalized, (Some(stamp), computed.clone()));
+                if cache.len() >= MAX_SNAPSHOT_CACHE_ENTRIES && !cache.contains_key(&cache_key) {
+                    if let Some(evict_key) = cache.keys().next().cloned() {
+                        cache.remove(&evict_key);
+                    }
+                }
+                cache.insert(cache_key, (Some(stamp), computed.clone()));
             }
         }
         Ok(computed)

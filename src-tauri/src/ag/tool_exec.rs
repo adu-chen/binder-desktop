@@ -1369,21 +1369,36 @@ fn exec_read_only_unbounded(
     name: &str,
     args: &serde_json::Value,
 ) -> Result<String, IpcError> {
-    // W4-2：Phase 2 只读工具统一经 ToolPlatformRegistry + ToolPipeline 执行（单调守卫与元信息单一真相源）。
+    // Wave C：全部 13 个工作区只读工具统一经 ToolPlatformRegistry + ToolPipeline 执行。
     let (platform_registry, platform_pipeline) = super::tool_platform::production_read_platform();
-    if let Some(tool) = platform_registry.get(name) {
-        let desc = tool.descriptor();
-        let hook_ctx = super::tool_platform::ToolHookContext {
-            turn_id: String::new(),
-            tool_call_id: String::new(),
-            tool_name: name.to_string(),
-            permission: desc.permission,
-            capability_id: desc.capability_id,
-            timeout_ms: desc.timeout_ms,
-            read_ctx: Some(ctx.clone()),
-        };
-        return platform_pipeline.run(tool.as_ref(), &hook_ctx, args);
-    }
+    let Some(tool) = platform_registry.get(name) else {
+        return Err(IpcError::new(
+            "AG_TOOL_UNKNOWN",
+            &format!(
+                "只读工具执行器不支持: {name}（propose_edit 由 ChangeProposal→DE 专用路径处理）"
+            ),
+            false,
+            false,
+        ));
+    };
+    let desc = tool.descriptor();
+    let hook_ctx = super::tool_platform::ToolHookContext {
+        turn_id: String::new(),
+        tool_call_id: String::new(),
+        tool_name: name.to_string(),
+        permission: desc.permission,
+        capability_id: desc.capability_id,
+        timeout_ms: desc.timeout_ms,
+        read_ctx: Some(ctx.clone()),
+    };
+    platform_pipeline.run(tool.as_ref(), &hook_ctx, args)
+}
+
+pub(super) fn exec_core_workspace_read_tool(
+    ctx: &crate::ag::blocks::AgentReadContext,
+    name: &str,
+    args: &serde_json::Value,
+) -> Result<String, IpcError> {
     match name {
         "list_docs" => {
             // AG-WS-LAYERED-01：无 path → L0 概览（豁免时全量）；path → L1 一层展开。

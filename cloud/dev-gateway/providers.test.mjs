@@ -523,3 +523,59 @@ test('Anthropic sums cache tokens into promptTokens, normalizes zero-arg tool_us
   );
   expect(dsReqs[0].messages[1].reasoning_content).toBe('');
 });
+
+test('Gemini translates systemInstruction, multimodal inlineData, functionDeclarations, and streams tool_calls with usage', async () => {
+  const gemini = { id: 'gemini', kind: 'gemini', url: 'https://example.invalid/gemini' };
+  const { output, requests } = await runProvider([
+    {
+      candidates: [{
+        content: {
+          role: 'model',
+          parts: [{ functionCall: { name: 'read_doc', args: { path: 'notes/a.md' } } }],
+        },
+        finishReason: 'STOP',
+      }],
+      usageMetadata: {
+        promptTokenCount: 1200,
+        candidatesTokenCount: 45,
+        totalTokenCount: 1245,
+        cachedContentTokenCount: 900,
+      },
+    },
+  ], gemini, {
+    model: 'gemini-2.5-pro',
+    maxTokens: 4096,
+    messages: [
+      { role: 'system', content: 'STATIC_SYS' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: '看图' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+        ],
+      },
+    ],
+    tools: [
+      { type: 'function', function: { name: 'read_doc', description: 'read', parameters: { type: 'object' } } },
+    ],
+  });
+  expect(requests).toHaveLength(1);
+  expect(requests[0].systemInstruction).toEqual({ parts: [{ text: 'STATIC_SYS' }] });
+  expect(requests[0].contents[0].parts).toEqual([
+    { text: '看图' },
+    { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } },
+  ]);
+  expect(requests[0].tools[0].functionDeclarations[0].name).toBe('read_doc');
+  expect(requests[0].generationConfig).toEqual({ maxOutputTokens: 4096 });
+  const frame = output.split('\n\n').find((part) => part.startsWith('event: tool_calls'));
+  const payload = JSON.parse(frame.slice(frame.indexOf('data: ') + 6));
+  expect(payload.tool_calls).toEqual([{ id: 'gemini-call-1', name: 'read_doc', arguments: '{"path":"notes/a.md"}' }]);
+  expect(payload.usage).toEqual({
+    promptTokens: 1200,
+    completionTokens: 45,
+    totalTokens: 1245,
+    reasoningTokens: null,
+    cacheReadTokens: 900,
+    cacheWriteTokens: null,
+  });
+});
