@@ -109,13 +109,33 @@ fn start_fact(conn: &Connection, identity: &ToolCallReceiptIdentityV1) -> Result
         ));
     }
     let previous = facts(conn, &identity.workspace_id, None).map_err(db_error)?;
+    fn identity_key(
+        id: &ToolCallReceiptIdentityV1,
+    ) -> (&str, &str, &str, &str, &str, &str, &str, u32) {
+        (
+            id.workspace_id.as_str(),
+            id.session_id.as_str(),
+            id.turn_id.as_str(),
+            id.tool_call_id.as_str(),
+            id.tool_name.as_str(),
+            id.capability_id.as_str(),
+            id.grant_id.as_str(),
+            id.attempt,
+        )
+    }
+    let mut settled_by_identity = std::collections::HashMap::new();
+    for item in &previous {
+        if item.phase == CapabilityExecutionPhase::Settled {
+            settled_by_identity
+                .entry(identity_key(&item.identity))
+                .or_insert(item);
+        }
+    }
     for fact in previous
         .iter()
         .filter(|fact| fact.phase == CapabilityExecutionPhase::Started)
     {
-        let settlement = previous.iter().find(|item| {
-            item.phase == CapabilityExecutionPhase::Settled && item.identity == fact.identity
-        });
+        let settlement = settled_by_identity.get(&identity_key(&fact.identity)).copied();
         let unresolved = match settlement {
             None => true,
             Some(item) => match item.receipt.as_ref() {

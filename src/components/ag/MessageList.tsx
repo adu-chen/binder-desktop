@@ -32,25 +32,39 @@ const LOAD_MORE_STEP = 40;
  */
 export function MessageList() {
   const {
-    session,
+    sessionId,
+    messages,
+    toolCalls,
+    taskRuns,
+    taskPlans,
     sending,
     activeTurn,
     pendingDecision,
     currentAction,
     projectReports,
-  } = useAgStoreSelector((s) => ({
-    session: activeSession(s),
-    sending: s.sending,
-    activeTurn: s.activeTurn,
-    pendingDecision: s.pendingDecision,
-    currentAction: s.currentAction,
-    projectReports: s.projectReports,
-  }), shallowEqual);
+  } = useAgStoreSelector((s) => {
+    const current = activeSession(s);
+    return {
+      sessionId: current.id,
+      messages: current.messages,
+      toolCalls: current.toolCalls,
+      taskRuns: current.taskRuns,
+      taskPlans: current.taskPlans,
+      sending: s.sending,
+      activeTurn: s.activeTurn,
+      pendingDecision: s.pendingDecision,
+      currentAction: s.currentAction,
+      projectReports: s.projectReports,
+    };
+  }, shallowEqual);
+  const session = useMemo(
+    () => ({ id: sessionId, messages, toolCalls, taskRuns, taskPlans }),
+    [sessionId, messages, toolCalls, taskRuns, taskPlans],
+  );
   const diffs = useDeStoreSelector(
-    (deState) => deState.diffs.filter((d) => d.sessionId === session.id),
+    (deState) => deState.diffs.filter((d) => d.sessionId === sessionId),
     shallowEqual,
   );
-  const { messages, toolCalls } = session;
   // 编排坞存在时由坞承担任务级状态，避免底部重复一条当前动作条。
   const taskRun = selectTaskRunForSession(session);
   const endRef = useRef<HTMLDivElement>(null);

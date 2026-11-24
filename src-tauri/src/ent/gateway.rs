@@ -1173,6 +1173,35 @@ pub async fn stream_round<F, O>(
     messages: &serde_json::Value,
     tools: &serde_json::Value,
     on_chunk: F,
+    on_observation: O,
+) -> Result<RoundOutcome, IpcError>
+where
+    F: FnMut(String) -> Result<(), IpcError>,
+    O: FnMut(&str, serde_json::Value) -> Result<(), IpcError>,
+{
+    stream_round_with_session(
+        None,
+        turn_id,
+        round_index,
+        provider,
+        model,
+        messages,
+        tools,
+        on_chunk,
+        on_observation,
+    )
+    .await
+}
+
+pub async fn stream_round_with_session<F, O>(
+    session_id: Option<&str>,
+    turn_id: &str,
+    round_index: usize,
+    provider: &str,
+    model: &str,
+    messages: &serde_json::Value,
+    tools: &serde_json::Value,
+    on_chunk: F,
     mut on_observation: O,
 ) -> Result<RoundOutcome, IpcError>
 where
@@ -1211,10 +1240,13 @@ where
         serde_json::json!({"roundIndex":round_index,"requestedMaxTokens":output_limit,
             "roundDeadlineMs":round_deadline.as_millis(),"streamIdleDeadlineMs":idle_deadline.as_millis()}),
     )?;
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "provider": provider, "model": model, "messages": messages, "tools": tools, "token": token,
         "max_tokens": output_limit,
     });
+    if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
+        body["session_id"] = serde_json::Value::String(sid.to_string());
+    }
 
     if trace.model_io_enabled {
         // Whitelist only model-bound fields, never the authenticated HTTP body or headers.

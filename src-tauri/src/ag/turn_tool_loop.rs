@@ -2097,7 +2097,8 @@ async fn run_provider_round(
     let mut observed_usage: Option<(usize, Option<usize>, Option<usize>)> = None;
     let mut observed_retry_after_ms: Option<u64> = None;
     let round = match futures_util::future::Abortable::new(
-        ent::gateway::stream_round(
+        ent::gateway::stream_round_with_session(
+            Some(session_id),
             turn_id,
             model_call_ordinal,
             provider,
@@ -3295,12 +3296,13 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 serde_json::json!({ "roundIndex": model_call_ordinal }),
             );
         }
+        let base_len = self.frozen_base_messages.len();
         let mut next_messages = self.frozen_base_messages.clone();
         next_messages.extend(self.st.continuation_messages.iter().cloned());
         let input_limit = self.ctx.model_capacity.input_tokens();
         // 先检查是否被超长旧 session_history 挤爆（仅当超限时收缩，平时零改动保 KV-Cache），
         // 再对较早的超大 tool 结果做 B-4 裁剪，避免为了保旧历史而裁掉本轮刚读的页面。
-        let _history_shrunk =
+        let history_shrunk =
             shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, input_limit * 70 / 100);
         let (_est_tokens, pruned_tools) = ag::compaction::prune_old_tool_results_json_aware(
             &mut next_messages,
@@ -3308,8 +3310,15 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             &self.token_meter,
             input_limit,
         );
-        let _history_shrunk_hard =
+        let history_shrunk_hard =
             shrink_session_history_if_exceeded(&mut next_messages, &self.st.tools, input_limit);
+        // 将已触发的 L1 裁剪/历史收缩写回工作态，避免后续每续轮重复深拷贝并重跑同一批大工具输出裁剪。
+        if (history_shrunk || history_shrunk_hard) && next_messages.len() >= base_len {
+            self.frozen_base_messages = next_messages[..base_len].to_vec();
+        }
+        if pruned_tools > 0 && next_messages.len() >= base_len {
+            self.st.continuation_messages = next_messages[base_len..].to_vec();
+        }
         // Phase 1: 若真实锚定水位仍超 82%（且非纯历史超限已收缩场景），触发写作特化 6 段式 LLM 摘要压缩。
         let anchored_est = self.token_meter.estimate_tokens(&next_messages, &self.st.tools);
         if self.token_meter.last_prompt_tokens().is_some()
@@ -4498,7 +4507,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         );
         let mut summary = String::new();
         let outcome = match futures_util::future::Abortable::new(
-            ent::gateway::stream_round(
+            ent::gateway::stream_round_with_session(
+                Some(&self.ctx.session_id),
                 &self.ctx.turn_id,
                 model_call_ordinal,
                 &self.ctx.provider,

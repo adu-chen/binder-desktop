@@ -252,8 +252,23 @@ pub(crate) async fn ag_request_assist(
         ));
     }
 
-    // 门禁前置（BR-AG-VERIFY-001 / X-SEQ-001）：每次辅助调用均先提交令牌给服务端/GW 裁决。
-    let gate_state = match ent::gateway::check_gate().await {
+    let (cancel_signal, _inflight_guard) = register_assist_inflight(&assist_id);
+
+    // 门禁前置（BR-AG-VERIFY-001 / X-SEQ-001）：每次辅助调用均先提交令牌给服务端/GW 裁决；
+    // 注册在门禁之前，使新请求或取消能立即中断在途 check_gate，避免陈旧请求继续占用后续生成。
+    let gate_result = {
+        let gate_fut = ent::gateway::check_gate();
+        let cancel_fut = cancel_signal.cancelled();
+        futures_util::pin_mut!(gate_fut, cancel_fut);
+        match futures_util::future::select(gate_fut, cancel_fut).await {
+            futures_util::future::Either::Left((result, _)) => Some(result),
+            futures_util::future::Either::Right(((), _)) => None,
+        }
+    };
+    let Some(gate_result) = gate_result else {
+        return Ok(empty(Some("stale_request")));
+    };
+    let gate_state = match gate_result {
         Ok(GateOutcome::Pass) => {
             ag::dev_log::emit(
                 "AG_ASSIST",
@@ -331,7 +346,9 @@ pub(crate) async fn ag_request_assist(
         base_text: base_text.as_deref(),
     });
 
-    let (cancel_signal, _inflight_guard) = register_assist_inflight(&assist_id);
+    if cancel_signal.is_cancelled() || assist_is_terminal(&state, &assist_id) {
+        return Ok(empty(Some("stale_request")));
+    }
     let max_tokens = Some(if kind == "autocomplete" {
         ASSIST_AUTOCOMPLETE_MAX_TOKENS
     } else {

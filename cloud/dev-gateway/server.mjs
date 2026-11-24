@@ -281,9 +281,23 @@ const server = createServer(async (req, res) => {
     let outcome = 'ok';
     try {
       trace('upstream_request_started', { provider: name, model: traceHeader(body.model) });
+      const sessionId = typeof body.session_id === 'string'
+        ? body.session_id
+        : (typeof body.sessionId === 'string' ? body.sessionId : undefined);
+      const promptCacheKey = typeof body.prompt_cache_key === 'string'
+        ? body.prompt_cache_key
+        : (typeof body.promptCacheKey === 'string' ? body.promptCacheKey : undefined);
       await streamProvider(
         provider,
-        { model: body.model, messages: body.messages, apiKey, maxTokens: body.max_tokens, tools: body.tools },
+        {
+          model: body.model,
+          messages: body.messages,
+          apiKey,
+          maxTokens: body.max_tokens,
+          tools: body.tools,
+          sessionId,
+          promptCacheKey,
+        },
         res,
         { signal: abortController.signal, onStage: trace },
       );

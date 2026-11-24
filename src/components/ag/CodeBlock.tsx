@@ -140,16 +140,17 @@ function useViewportVisible(ref: React.RefObject<HTMLElement | null>): boolean {
 }
 
 const HighlightedLineGroup = memo(function HighlightedLineGroup({
-  lines,
+  text,
   lang,
   highlighted,
   isLastGroup,
 }: {
-  lines: string[];
+  text: string;
   lang: string;
   highlighted: boolean;
   isLastGroup: boolean;
 }) {
+  const lines = useMemo(() => text.split("\n"), [text]);
   return (
     <>
       {lines.map((line, index) => {
@@ -202,12 +203,12 @@ export const CodeBlock = memo(function CodeBlock({
 
   const normalizedLang = language ? (LANG_ALIASES.get(language.toLowerCase()) ?? "") : "";
 
-  // 32 行分桶：未闭合围栏流式增长时仅重算最后一个桶，前面已冻结桶被 memo 缓存。
+  // 32 行分桶：以原始字符串传参，未闭合围栏流式增长时前面已冻结桶的值严格相等，memo 真正命中。
   const lineGroups = useMemo(() => {
     const lines = code.split("\n");
-    const groups: string[][] = [];
+    const groups: string[] = [];
     for (let i = 0; i < lines.length; i += STREAMING_LINE_GROUP_SIZE) {
-      groups.push(lines.slice(i, i + STREAMING_LINE_GROUP_SIZE));
+      groups.push(lines.slice(i, i + STREAMING_LINE_GROUP_SIZE).join("\n"));
     }
     return groups;
   }, [code]);
@@ -240,10 +241,10 @@ export const CodeBlock = memo(function CodeBlock({
       </div>
       <pre className="msg-pre msg-pre-code">
         <code className={language ? `language-${language}` : undefined}>
-          {lineGroups.map((group, idx) => (
+          {lineGroups.map((groupText, idx) => (
             <HighlightedLineGroup
               key={idx}
-              lines={group}
+              text={groupText}
               lang={normalizedLang}
               highlighted={shouldHighlight}
               isLastGroup={idx === lineGroups.length - 1}

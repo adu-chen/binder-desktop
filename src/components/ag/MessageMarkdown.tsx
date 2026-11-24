@@ -9,6 +9,17 @@ import { SecretMaskedText } from "./SecretMask";
 
 const REMARK_PLUGINS: [typeof remarkGfm, { singleTilde: boolean }][] = [[remarkGfm, { singleTilde: false }]];
 
+/** sanitize 白名单（rehype-sanitize 默认 schema + 保留语言类名；GFM 表格标签默认已含）。 */
+const schema = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    "*": [...(defaultSchema.attributes?.["*"] ?? []), "className"],
+  },
+};
+
+const REHYPE_PLUGINS: [typeof rehypeSanitize, typeof schema][] = [[rehypeSanitize, schema]];
+
 /**
  * @GOV
  * codes:    BR-AG-UI-001-RB-AG-AG-TURN-012
@@ -43,7 +54,7 @@ const MemoMarkdownBlock = memo(function MemoMarkdownBlock({
             <ReactMarkdown
               key={`md-${idx}`}
               remarkPlugins={REMARK_PLUGINS}
-              rehypePlugins={[[rehypeSanitize, schema]]}
+              rehypePlugins={REHYPE_PLUGINS}
               components={components}
             >
               {seg.text}
@@ -57,7 +68,7 @@ const MemoMarkdownBlock = memo(function MemoMarkdownBlock({
   return (
     <ReactMarkdown
       remarkPlugins={REMARK_PLUGINS}
-      rehypePlugins={[[rehypeSanitize, schema]]}
+      rehypePlugins={REHYPE_PLUGINS}
       components={components}
     >
       {content}
@@ -138,15 +149,6 @@ export const MessageMarkdown = memo(function MessageMarkdown({
     </div>
   );
 });
-
-/** sanitize 白名单（rehype-sanitize 默认 schema + 保留语言类名；GFM 表格标签默认已含）。 */
-const schema = {
-  ...defaultSchema,
-  attributes: {
-    ...defaultSchema.attributes,
-    "*": [...(defaultSchema.attributes?.["*"] ?? []), "className"],
-  },
-};
 
 /** 链接仅允许 http/https，并阻止 Tauri WebView 内导航（BR-AG-UI-001）。 */
 function SafeLink({ href, children, ...props }: { href?: string; children?: React.ReactNode } & React.ComponentPropsWithoutRef<"a">) {

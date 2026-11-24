@@ -2,7 +2,7 @@ import type { AgSession, TaskRunView, TurnCurrentAction } from "../../store/agSt
 import { humanizeToolName } from "./toolLabels";
 
 /** 最近一条用户消息的回合身份；用于判断终态 TaskRun 是否仍属于当前对话上下文。 */
-export function lastUserTurnId(session: AgSession): string | undefined {
+export function lastUserTurnId(session: Pick<AgSession, "messages">): string | undefined {
   for (let index = session.messages.length - 1; index >= 0; index -= 1) {
     const message = session.messages[index];
     if (message.role === "user") return message.turnId;
@@ -17,7 +17,7 @@ export function lastUserTurnId(session: AgSession): string | undefined {
  *   避免历史失败或已完成任务在新对话继续霸占顶部任务栏；
  * - 从未产生 TaskRun 的简单回合不展示，保持底部实时动作状态条的原行为。
  */
-export function selectTaskRunForSession(session: AgSession): TaskRunView | null {
+export function selectTaskRunForSession(session: Pick<AgSession, "messages" | "taskRuns">): TaskRunView | null {
   const runs = session.taskRuns ?? [];
   if (runs.length === 0) return null;
   const isNonTerminal = (status: TaskRunView["status"]) =>
