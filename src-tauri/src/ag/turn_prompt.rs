@@ -3,7 +3,7 @@
 use super::edit_support::{bdocx_structure_presence_from_context, capability_error_to_ipc};
 use super::prompt_runtime::{
     assemble_agent_turn_messages, build_current_doc_prompt_context, build_runtime_control_message,
-    empty_current_doc_prompt_context, DOC_CTX_CAP,
+    empty_current_doc_prompt_context, runtime_control_insert_index, DOC_CTX_CAP,
 };
 use crate::ag;
 use crate::ipc::IpcError;
@@ -407,9 +407,10 @@ pub(super) fn prepare_turn_prompt(
             ));
         }
         prompt_envelopes.extend(static_suffix_envelopes.iter().cloned());
+        let rc_idx = runtime_control_insert_index(&assembled_messages.messages);
         assembled_messages
             .messages
-            .insert(1, runtime_control_message.clone());
+            .insert(rc_idx, runtime_control_message.clone());
         if let Some(resume_msg) = edit_resume_msg.as_ref() {
             assembled_messages.messages.push(resume_msg.clone());
         }
@@ -700,20 +701,22 @@ mod tests {
             let answer = format!("ANSWER-HEAD{}ANSWER-TAIL", "文".repeat(count));
             let history = history_pair(answer.clone());
             let prepared = prepared_history(&history, "同样分析其他测试组", &[]);
-            let visible = prepared
+            let history_msgs: Vec<&serde_json::Value> = prepared
                 .messages
                 .iter()
-                .find(|m| m["layer"] == ag::context::LayerKind::History.as_str())
-                .unwrap();
-            assert!(visible["content"]
-                .as_str()
-                .unwrap()
-                .contains("[DATA-ONLY session_history]"));
-            assert!(visible["content"].as_str().unwrap().contains(&answer));
-            assert!(visible["content"]
-                .as_str()
-                .unwrap()
-                .contains("HISTORY-USER"));
+                .filter(|m| m["layer"] == ag::context::LayerKind::History.as_str())
+                .collect();
+            assert_eq!(history_msgs.len(), 2);
+            assert_eq!(history_msgs[0]["role"], "user");
+            assert_eq!(history_msgs[1]["role"], "assistant");
+            let visible = history_msgs
+                .iter()
+                .filter_map(|m| m["content"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(visible.contains("[DATA-ONLY session_history]"));
+            assert!(visible.contains(&answer));
+            assert!(visible.contains("HISTORY-USER"));
             assert_eq!(prepared.history_selection["historyIncludedCount"], 2);
             assert_eq!(prepared.history_selection["historyDroppedCount"], 0);
             assert_eq!(prepared.history_selection["historyExcerptedCount"], 0);
@@ -755,10 +758,10 @@ mod tests {
         let visible = prepared
             .messages
             .iter()
-            .find(|m| m["layer"] == ag::context::LayerKind::History.as_str())
-            .unwrap()["content"]
-            .as_str()
-            .unwrap();
+            .filter(|m| m["layer"] == ag::context::LayerKind::History.as_str())
+            .filter_map(|m| m["content"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         for marker in ["HISTORY-USER", "ANSWER-HEAD", "ANSWER-TAIL", "非完整消息"] {
             assert!(visible.contains(marker));
         }

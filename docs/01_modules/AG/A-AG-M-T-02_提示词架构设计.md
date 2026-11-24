@@ -89,16 +89,18 @@ v2 的 P0 是已激活必需内容的保留义务，不是所有请求的全量�
 > 承 BR-AG-DATA-002 注入顺序，本节补**物理布局**设计（缓存/recency 优化），不改顺序语义。
 
 ```
-[ 稳定区·可进 prompt cache ]
-  治理/系统不变量 → 格式层
-        ──────── 缓存边界标记 ────────
-[会话特定区·每轮易变]
-  RuntimeControl → 本轮 CapabilityGrant.allowed_tools 精确投影 → 任务状态层（如有）
+[ 稳定前缀区·跨回合可进 prompt cache ]
+  治理/系统不变量 → 格式层 → 同文档历史对话层（append-only 原生 user/assistant 序列，每条携 data-only 标记）
+        ──────── 跨回合缓存边界标记 ────────
+[当轮易变尾区·紧邻当前输入，recency 压制历史]
+  RuntimeControl → 本轮 CapabilityGrant.allowed_tools 精确投影 → IntentHint → 任务状态层（如有）
   → 代理上下文事实集层 → 当前文档/编辑器层 → 显式引用层（含用户明确选择的项目记忆）
-  ───────────────────────────────────────────────
-[messages[] 数组·与 system 分离]
-  历史对话层(默认弱化) … 当前对话层(末条，含意图沿用结果)
+  → 跨文档弱历史（如有）→ 当前对话层（user 末条，含意图沿用结果）
 ```
+
+> **2026-11-24 拓扑与容量分档升级（M2 KV-Cache 深水区）**：
+> 1. 为消除每开新回合即在 `messages[1]` 击穿 KV-Cache 的问题，将 append-only 同文档历史对话以原生 `user`/`assistant` 角色序列置于静态系统层之后（保留 `[DATA-ONLY session_history]` 隔离标记，不获得任何指令或工具权限）；将每回合变化的 `RuntimeControl`、当前事实集、当前文档与显式引用整体后置到历史之后、当前 `user` 之前。相邻回合间 `[System + 既有历史]` 保持字节级稳定前缀，同时 `RuntimeControl` 与当前事实紧邻当前输入，在 recency 与权限上压制历史。
+> 2. 运行时 `model_capacity(provider, model)` 保持 `deepseek-chat` 与未知 BYOK 的 48K/8K 保守基线不变，为高上下文主流模型启用显式保守分档：`deepseek-flash`（147K/16K）、`deepseek-reasoner`（96K/16K）、`anthropic/claude-*`（160K/16K）、`openai/{gpt-4o,gpt-4.1,gpt-5,o3,o4}*`（112K/16K）、`google|gemini/gemini-*`（160K/16K）。
 
 1.0 必须落地统一 Prompt Runtime 和 `runtime_version`，但 provider prompt cache 命中率不是 1.0 发布
 阻断项：没有可靠缓存时允许每轮完整装配，不能为了缓存复用而混淆系统规则、文档数据和用户输入。

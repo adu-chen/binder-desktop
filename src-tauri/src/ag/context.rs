@@ -362,18 +362,19 @@ impl LayerKind {
  * rules:    BR-AG-DATA-002
  * boundary: in=PromptLayerKinds | out=LayerOrder(systemRuntimeControlIntentFactsDocRefHistoryUser) | consumer=BR-AG-DATA-002
  */
-/// 提示词装配层序（BR-AG-DATA-002）：恒为 System→RuntimeControl→IntentHint→CurrentDocument→Reference→
-/// History→CrossDocHistory→User；LayerKind 是装配顺序、审计层名与版本登记的唯一真源，取代旧四层骨架。
+/// 提示词装配层序（BR-AG-DATA-002 · M2 KV-Cache 稳定前缀拓扑）：
+/// 恒为 System→History(append-only 原生 user/assistant)→RuntimeControl→IntentHint→AgentContextFacts→
+/// CurrentDocument→Reference→CrossDocHistory→User；LayerKind 是装配顺序、审计层名与版本登记的唯一真源。
 /// 提示词文本/措辞属实现期，本函数锁分层顺序与差异。
 pub fn layer_order() -> [LayerKind; 9] {
     [
         LayerKind::System,
+        LayerKind::History,
         LayerKind::RuntimeControl,
         LayerKind::IntentHint,
         LayerKind::AgentContextFacts,
         LayerKind::CurrentDocument,
         LayerKind::Reference,
-        LayerKind::History,
         LayerKind::CrossDocHistory,
         LayerKind::User,
     ]
@@ -672,18 +673,18 @@ mod tests {
     }
 
     // covers: BR-AG-DATA-002
-    // 层序唯一真源：LayerKind 固定为 System→RuntimeControl→IntentHint→AgentContextFacts→CurrentDocument→Reference→History→CrossDocHistory→User。
+    // 层序唯一真源：LayerKind 固定为 System→History→RuntimeControl→IntentHint→AgentContextFacts→CurrentDocument→Reference→CrossDocHistory→User。
     #[test]
     fn layer_order_is_fixed_and_matches_enum() {
         let order = layer_order();
         assert_eq!(order.len(), 9);
         assert_eq!(order[0], LayerKind::System);
-        assert_eq!(order[1], LayerKind::RuntimeControl);
-        assert_eq!(order[2], LayerKind::IntentHint);
-        assert_eq!(order[3], LayerKind::AgentContextFacts);
-        assert_eq!(order[4], LayerKind::CurrentDocument);
-        assert_eq!(order[5], LayerKind::Reference);
-        assert_eq!(order[6], LayerKind::History);
+        assert_eq!(order[1], LayerKind::History);
+        assert_eq!(order[2], LayerKind::RuntimeControl);
+        assert_eq!(order[3], LayerKind::IntentHint);
+        assert_eq!(order[4], LayerKind::AgentContextFacts);
+        assert_eq!(order[5], LayerKind::CurrentDocument);
+        assert_eq!(order[6], LayerKind::Reference);
         assert_eq!(order[7], LayerKind::CrossDocHistory);
         assert_eq!(order[8], LayerKind::User);
         // 层名是审计与装配共用的唯一标识，不允许空或重复。
