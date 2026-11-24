@@ -530,6 +530,7 @@ export const agStore = {
       turnEventProjection: {},
       currentAction: null,
       pendingDecision: null,
+      projectReports: {},
     });
   },
 
@@ -578,17 +579,48 @@ export const agStore = {
   },
   /** 删除会话=移除会话及其历史投影；用于用户确认删除已持久化会话记录。 */
   deleteSession(id: string) {
+    const removed = state.sessions.find((s) => s.id === id);
+    const removedTurnIds = new Set<string>();
+    if (removed) {
+      for (const m of removed.messages) {
+        if (m.turnId) removedTurnIds.add(m.turnId);
+      }
+      for (const tc of removed.toolCalls) {
+        if (tc.turnId) removedTurnIds.add(tc.turnId);
+      }
+    }
+    const nextTurnEventProjection = removedTurnIds.size > 0
+      ? Object.fromEntries(
+          Object.entries(state.turnEventProjection).filter(([turnId]) => !removedTurnIds.has(turnId)),
+        )
+      : state.turnEventProjection;
+    const nextProjectReports = removedTurnIds.size > 0
+      ? Object.fromEntries(
+          Object.entries(state.projectReports).filter(([turnId]) => !removedTurnIds.has(turnId)),
+        )
+      : state.projectReports;
     const sessions = state.sessions.filter((s) => s.id !== id);
     if (!sessions.length) {
       const fresh = blankSession(true);
-      setState({ sessions: [fresh], activeSessionId: fresh.id, sending: false });
+      setState({
+        sessions: [fresh],
+        activeSessionId: fresh.id,
+        sending: false,
+        turnEventProjection: nextTurnEventProjection,
+        projectReports: nextProjectReports,
+      });
       return;
     }
     const activeSessionId =
       state.activeSessionId === id
         ? sessions.find((s) => !s.archived)?.id ?? sessions[0].id
         : state.activeSessionId;
-    setState({ sessions, activeSessionId });
+    setState({
+      sessions,
+      activeSessionId,
+      turnEventProjection: nextTurnEventProjection,
+      projectReports: nextProjectReports,
+    });
   },
   /** AG-1.0-IMP-TASKRUN-UI-01：投影会话受限任务实例（只读，不伪造进度，BR-SYS-STATE-008）。 */
   hydrateSessionTaskRuns(sessionId: string, taskRuns: TaskRunView[]) {

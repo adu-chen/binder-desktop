@@ -1063,6 +1063,24 @@ pub(super) fn rebuild_evidence_ledger(
             false,
         ));
     }
+    // 单次批量装载本回合已持久化事件 (event_id, seq) 集合，消除逐条证据的 N+1 SELECT。
+    let mut valid_events = std::collections::HashSet::<(String, i64)>::new();
+    {
+        let mut ev_stmt = conn
+            .prepare(
+                "SELECT event_id, seq FROM agent_turn_events \
+                 WHERE workspace_id = ?1 AND turn_id = ?2",
+            )
+            .map_err(event_db_error)?;
+        let ev_rows = ev_stmt
+            .query_map(params![workspace_id, turn_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(event_db_error)?;
+        for ev in ev_rows {
+            valid_events.insert(ev.map_err(event_db_error)?);
+        }
+    }
     let mut statement = conn
         .prepare(
             "SELECT payload_json FROM agent_turn_events \
@@ -1090,16 +1108,9 @@ pub(super) fn rebuild_evidence_ledger(
             if item.workspace_id != workspace_id || item.turn_id != turn_id || item.seq == 0 {
                 continue;
             }
-            let source_valid = conn
-                .query_row(
-                    "SELECT 1 FROM agent_turn_events \
-                     WHERE workspace_id = ?1 AND turn_id = ?2 AND event_id = ?3 AND seq = ?4",
-                    params![workspace_id, turn_id, item.source_event_id, item.seq],
-                    |_| Ok(()),
-                )
-                .optional()
-                .map_err(event_db_error)?
-                .is_some();
+            let source_valid = i64::try_from(item.seq)
+                .ok()
+                .is_some_and(|seq| valid_events.contains(&(item.source_event_id.clone(), seq)));
             if source_valid {
                 items.entry(item.evidence_id.clone()).or_insert(item);
             }

@@ -143,10 +143,15 @@ pub struct OpenDocSnapshot {
 #[derive(Debug, Clone)]
 pub struct AgentReadContext {
     root: std::path::PathBuf,
-    open_docs: HashMap<String, OpenDocSnapshot>,
-    resource_facts: Option<HashMap<String, crate::types::AgentContextResourceV2>>,
-    verified_disk_paths: std::collections::BTreeSet<String>,
+    open_docs: std::sync::Arc<HashMap<String, OpenDocSnapshot>>,
+    resource_facts: Option<std::sync::Arc<HashMap<String, crate::types::AgentContextResourceV2>>>,
+    verified_disk_paths: std::sync::Arc<std::collections::BTreeSet<String>>,
     disk_inventory_verified: bool,
+    /// 回合/批内派生快照缓存（含关闭 `.docx` 的 OOXML→HTML 转换与开放文档块投影），
+    /// 随 `AgentReadContext::clone()` 共享，关闭文件按 `(len, mtime_nanos)` 自动失效防陈旧读取。
+    snapshot_cache: std::sync::Arc<
+        std::sync::Mutex<HashMap<String, (Option<(u64, u128)>, AgentEditableSnapshot)>>,
+    >,
 }
 
 fn normalize_rel_for_root(root: &Path, rel_path: &str) -> Result<String, IpcError> {
@@ -204,10 +209,11 @@ impl AgentReadContext {
         }
         Ok(Self {
             root: root.to_path_buf(),
-            open_docs: indexed,
+            open_docs: std::sync::Arc::new(indexed),
             resource_facts: None,
-            verified_disk_paths: Default::default(),
+            verified_disk_paths: std::sync::Arc::new(Default::default()),
             disk_inventory_verified: false,
+            snapshot_cache: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
         })
     }
 
@@ -245,8 +251,8 @@ impl AgentReadContext {
             .iter()
             .map(|path| context.normalized_resource_path(path))
             .collect::<Result<_, _>>()?;
-        context.resource_facts = Some(resources);
-        context.verified_disk_paths = paths;
+        context.resource_facts = Some(std::sync::Arc::new(resources));
+        context.verified_disk_paths = std::sync::Arc::new(paths);
         context.disk_inventory_verified = all_documents;
         Ok(context)
     }
@@ -369,8 +375,13 @@ impl AgentReadContext {
         self.check_resource_available(rel_path)?;
         let normalized = self.normalized_resource_path(rel_path)?;
         if let Some(open) = self.open_snapshot(&normalized) {
+            if let Ok(cache) = self.snapshot_cache.lock() {
+                if let Some((None, cached)) = cache.get(&normalized) {
+                    return Ok(cached.clone());
+                }
+            }
             let effective_rel = open.rel_path.as_str();
-            if open.content_format == "html" && open.source == "active_editor" {
+            let computed = if open.content_format == "html" && open.source == "active_editor" {
                 if open.block_snapshots.is_empty() {
                     return Err(IpcError::new(
                         "AG_STRUCTURED_SNAPSHOT_REQUIRED",
@@ -379,22 +390,51 @@ impl AgentReadContext {
                         false,
                     ));
                 }
-                return Ok(snapshot_from_open_doc(effective_rel, open));
+                snapshot_from_open_doc(effective_rel, open)
+            } else {
+                snapshot_from_content(
+                    effective_rel,
+                    &open.content,
+                    &open.source,
+                    Some(open.edit_format.as_str()),
+                    Some(open.content_format.as_str()),
+                    open.baseline,
+                    Some(open.session_version),
+                    Some(open.content_hash.clone()),
+                    None,
+                )
+            };
+            if let Ok(mut cache) = self.snapshot_cache.lock() {
+                cache.insert(normalized, (None, computed.clone()));
             }
-            return Ok(snapshot_from_content(
-                effective_rel,
-                &open.content,
-                &open.source,
-                Some(open.edit_format.as_str()),
-                Some(open.content_format.as_str()),
-                open.baseline,
-                Some(open.session_version),
-                Some(open.content_hash.clone()),
-                None,
-            ));
+            return Ok(computed);
         }
         let abs = crate::workspace::resolve_in_workspace(&self.root, &normalized)?;
-        read_editable_snapshot(&self.root, &normalized, &abs, None, None)
+        let disk_stamp = std::fs::metadata(&abs).ok().and_then(|m| {
+            let mtime = m
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_nanos();
+            Some((m.len(), mtime))
+        });
+        if let Some(stamp) = disk_stamp {
+            if let Ok(cache) = self.snapshot_cache.lock() {
+                if let Some((Some(cached_stamp), cached)) = cache.get(&normalized) {
+                    if *cached_stamp == stamp {
+                        return Ok(cached.clone());
+                    }
+                }
+            }
+        }
+        let computed = read_editable_snapshot(&self.root, &normalized, &abs, None, None)?;
+        if let Some(stamp) = disk_stamp {
+            if let Ok(mut cache) = self.snapshot_cache.lock() {
+                cache.insert(normalized, (Some(stamp), computed.clone()));
+            }
+        }
+        Ok(computed)
     }
 }
 
