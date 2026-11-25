@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { EXPIRED_REASON_TEXT, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
-import { agStore, useAgStoreSelector } from "../../store/agStore";
+import { agStore, selectSessionTurnState, useAgStoreSelector } from "../../store/agStore";
 import { acceptDiff, rejectDiff } from "../../services/deService";
 import { startTurn } from "../../services/agService";
 import { revealBlock } from "../../services/edLocate";
@@ -307,7 +307,7 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   const [locateFailed, setLocateFailed] = useState(false);
   const [acting, setActing] = useState(false);
   const actingRef = useRef(false);
-  const turnBusy = useAgStoreSelector((s) => s.sending || Boolean(s.pendingDecision));
+  const turnBusy = useAgStoreSelector((s) => selectSessionTurnState(s, diff.sessionId).turnBusy);
   const runCardAction = (fn: () => Promise<unknown>) => {
     if (actingRef.current) return;
     actingRef.current = true;

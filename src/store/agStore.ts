@@ -1059,6 +1059,36 @@ export function shallowEqual<T>(a: T, b: T): boolean {
   return true;
 }
 
+export interface SessionTurnState {
+  sessionId: string;
+  sendingInThisSession: boolean;
+  sendingOtherSession: boolean;
+  blockedByDecision: boolean;
+  turnBusy: boolean;
+}
+
+/** 唯一会话级回合状态选择器（结构不变量）：统一 Composer / QueueDock / EditQueueBar / DiffCard 的运行态判断。 */
+export function selectSessionTurnState(state: AgState, targetSessionId?: string): SessionTurnState {
+  const session = targetSessionId
+    ? (state.sessions.find((s) => s.id === targetSessionId) ?? activeSession(state))
+    : activeSession(state);
+  const activeTurnSessionId = state.activeTurn?.sessionId ?? null;
+  const isAnotherKnownSession =
+    activeTurnSessionId !== null
+    && activeTurnSessionId !== session.id
+    && state.sessions.some((s) => s.id === activeTurnSessionId);
+  const sendingInThisSession = state.sending && !isAnotherKnownSession;
+  const sendingOtherSession = state.sending && isAnotherKnownSession;
+  const blockedByDecision = state.pendingDecision?.sessionId === session.id;
+  return {
+    sessionId: session.id,
+    sendingInThisSession,
+    sendingOtherSession,
+    blockedByDecision,
+    turnBusy: state.sending || Boolean(state.pendingDecision),
+  };
+}
+
 export function useAgStore(): AgState {
   return useSyncExternalStore(agStore.subscribe, agStore.getSnapshot);
 }

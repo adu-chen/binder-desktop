@@ -462,6 +462,24 @@ pub(crate) fn clear_session_token() {
     }
 }
 
+/// 统一网关非 2xx HTTP 错误归一化（结构不变量）：
+/// 任何网关请求遇到 401 必清会话令牌并标记 `reauth_required = true`；429/5xx/401 统一标为 `retriable = true`。
+pub(crate) fn normalize_gateway_http_error(
+    status_code: u16,
+    err_code: &str,
+    message: &str,
+) -> IpcError {
+    if status_code == 401 {
+        clear_session_token();
+    }
+    IpcError::new(
+        err_code,
+        message,
+        status_code >= 500 || status_code == 401 || status_code == 429,
+        status_code == 401,
+    )
+}
+
 #[derive(Debug, serde::Deserialize)]
 struct GateCheckBody {
     verdict: String,
@@ -1377,11 +1395,10 @@ where
         } else {
             body
         };
-        return Ok(RoundOutcome::Failed(IpcError::new(
+        return Ok(RoundOutcome::Failed(normalize_gateway_http_error(
+            code,
             &format!("AG_GW_HTTP_{code}"),
             &message,
-            code >= 500 || code == 401 || code == 429,
-            code == 401,
         )));
     }
 
@@ -1951,15 +1968,11 @@ pub async fn assist_complete_stream(
     })?;
     if !resp.status().is_success() {
         let code = resp.status().as_u16();
-        if code == 401 {
-            clear_session_token();
-        }
         let msg = resp.text().await.unwrap_or_default();
-        return Err(IpcError::new(
+        return Err(normalize_gateway_http_error(
+            code,
             &format!("AG_GW_HTTP_{code}"),
             &msg,
-            code >= 500 || code == 401 || code == 429,
-            code == 401,
         ));
     }
 

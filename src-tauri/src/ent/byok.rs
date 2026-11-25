@@ -84,17 +84,11 @@ pub async fn upload_to_gateway(provider: &str, mut key: String) -> Result<(), Ip
 
     match result {
         Ok(r) if r.status().is_success() => Ok(()),
-        Ok(r) => {
-            if r.status().as_u16() == 401 {
-                crate::ent::gateway::clear_session_token();
-            }
-            Err(IpcError::new(
-                "ENT_BYOK_GW_HTTP",
-                &format!("BYOK 上送失败：网关 HTTP {}", r.status()),
-                true,
-                r.status().as_u16() == 401,
-            ))
-        }
+        Ok(r) => Err(crate::ent::gateway::normalize_gateway_http_error(
+            r.status().as_u16(),
+            "ENT_BYOK_GW_HTTP",
+            &format!("BYOK 上送失败：网关 HTTP {}", r.status()),
+        )),
         Err(e) => Err(IpcError::new(
             "ENT_BYOK_GW_UNREACHABLE",
             &format!("BYOK 上送失败：dev 网关不可达（{e}）。请先启动 cloud/dev-gateway。"),
@@ -122,14 +116,10 @@ pub async fn list_providers() -> Result<Vec<serde_json::Value>, IpcError> {
         )
     })?;
     if !resp.status().is_success() {
-        if resp.status().as_u16() == 401 {
-            crate::ent::gateway::clear_session_token();
-        }
-        return Err(IpcError::new(
+        return Err(crate::ent::gateway::normalize_gateway_http_error(
+            resp.status().as_u16(),
             "ENT_BYOK_GW_HTTP",
             &format!("BYOK 状态查询失败：网关 HTTP {}", resp.status()),
-            true,
-            resp.status().as_u16() == 401,
         ));
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| {
@@ -169,14 +159,10 @@ pub async fn delete_key(provider: &str) -> Result<(), IpcError> {
             )
         })?;
     if !resp.status().is_success() {
-        if resp.status().as_u16() == 401 {
-            crate::ent::gateway::clear_session_token();
-        }
-        return Err(IpcError::new(
+        return Err(crate::ent::gateway::normalize_gateway_http_error(
+            resp.status().as_u16(),
             "ENT_BYOK_GW_HTTP",
             &format!("BYOK 删除失败：网关 HTTP {}", resp.status()),
-            true,
-            resp.status().as_u16() == 401,
         ));
     }
     Ok(())

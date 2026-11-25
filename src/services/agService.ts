@@ -1,4 +1,10 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import {
+  currentWorkspaceEpoch,
+  isWorkspaceScopeCurrent,
+  registerWorkspaceCollection,
+  resetWorkspaceRuntime,
+} from "./agWorkspaceRuntime";
 export {
   uploadByok,
   listPresetModels,
@@ -251,8 +257,8 @@ interface ClarifyingTurnIdentity {
   requestSnapshot?: PersistedChatMessage;
 }
 /** 按 session 保留可受控重入的非终态 AgentTurn；不得按“最近回合”跨 session 猜测。 */
-const clarifyingTurns = new Map<string, ClarifyingTurnIdentity>();
-const autoContinueGeneration = new Map<string, number>();
+const clarifyingTurns = registerWorkspaceCollection(new Map<string, ClarifyingTurnIdentity>());
+const autoContinueGeneration = registerWorkspaceCollection(new Map<string, number>());
 
 function bumpAutoContinueGeneration(sessionId: string): void {
   autoContinueGeneration.set(sessionId, (autoContinueGeneration.get(sessionId) ?? 0) + 1);
@@ -262,8 +268,8 @@ interface DecisionTurnIdentity extends ClarifyingTurnIdentity {
   workspaceId: string;
 }
 /** 按 DecisionRequest 保留 AwaitingDecision 的原回合身份；裁决只恢复该回合，不创建替代回合。 */
-const decisionTurns = new Map<string, DecisionTurnIdentity>();
-const savedGroupWaits = new Map<string, { path: string; workspaceId: string; sessionId: string; turnId: string }>();
+const decisionTurns = registerWorkspaceCollection(new Map<string, DecisionTurnIdentity>());
+const savedGroupWaits = registerWorkspaceCollection(new Map<string, { path: string; workspaceId: string; sessionId: string; turnId: string }>());
 export async function refreshSettledResourceGroup(diffId: string | undefined): Promise<void> {
   const diff = deStore.getSnapshot().diffs.find(diff => diff.diffId === diffId);
   for (const [requestId,wait] of savedGroupWaits) {
@@ -296,8 +302,8 @@ if (typeof window !== "undefined") {
   window.addEventListener("binder:diff-settled", event => { void refreshSettledResourceGroup((event as CustomEvent<{diffId?: string}>).detail?.diffId).catch(error => console.error("[ag-result] parked result query failed",error)); });
   window.addEventListener("binder:doc-saved", event => { void resumeSavedResourceGroups((event as CustomEvent<{path?: string}>).detail?.path).catch(error => console.error("[ag-result] saved group continuation failed",error)); });
 }
-const decisionsInFlight = new Set<string>();
-const decisionEffectUnknown = new Set<string>();
+const decisionsInFlight = registerWorkspaceCollection(new Set<string>());
+const decisionEffectUnknown = registerWorkspaceCollection(new Set<string>());
 async function boundFailureDelivery<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -398,15 +404,15 @@ export async function listSessionTaskRuns(sessionId: string): Promise<TaskRunVie
   }));
 }
 
-const taskRefreshInFlight = new Set<string>();
-const taskRefreshPending = new Set<string>();
+const taskRefreshInFlight = registerWorkspaceCollection(new Set<string>());
+const taskRefreshPending = registerWorkspaceCollection(new Set<string>());
 
 /**
  * 任务执行中合并刷新 TaskRun 与 TaskPlan（同一会话最多 1 个在途请求 + 1 次尾随补刷），
  * 避免等到 diff 生成或回合终态才显示顶部任务编排栏。
  */
 function scheduleTaskProgressRefresh(sessionId: string): void {
-  const originEpoch = agWorkspaceEpoch;
+  const originEpoch = currentWorkspaceEpoch();
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   if (taskRefreshInFlight.has(sessionId)) {
     taskRefreshPending.add(sessionId);
@@ -427,7 +433,7 @@ function scheduleTaskProgressRefresh(sessionId: string): void {
 
 /** 刷新会话 TaskRun 摘要（回合 done/error 后 + 历史恢复时；查询失败不阻塞，best-effort）。 */
 export async function refreshSessionTaskRuns(sessionId: string): Promise<void> {
-  const originEpoch = agWorkspaceEpoch;
+  const originEpoch = currentWorkspaceEpoch();
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   try {
     const runs = await listSessionTaskRuns(sessionId);
@@ -451,7 +457,7 @@ async function maybeAutoContinueTask(
   originWorkspaceId: string,
 ): Promise<void> {
   if (stopReason !== "partial") return;
-  const originEpoch = agWorkspaceEpoch;
+  const originEpoch = currentWorkspaceEpoch();
   if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
   const generation = autoContinueGeneration.get(sessionId) ?? 0;
   const readActive = () => agStore.getSnapshot().sessions
@@ -857,10 +863,10 @@ export interface WorkspaceOperationReceiptDto {
 }
 
 const PREVIEW_ACK_DEADLINE_MS = 15_000;
-const previewAckEffectUnknown = new Set<string>();
-const previewAckInFlight = new Set<string>();
-const resumedTaskRunIds = new Set<string>();
-const autoContinueProgress = new Map<string, string>();
+const previewAckEffectUnknown = registerWorkspaceCollection(new Set<string>());
+const previewAckInFlight = registerWorkspaceCollection(new Set<string>());
+const resumedTaskRunIds = registerWorkspaceCollection(new Set<string>());
+const autoContinueProgress = registerWorkspaceCollection(new Map<string, string>());
 
 function isSupersededBySiblingPreview(
   diff: { diffId: string; sessionId?: string; taskRunId?: string; turnId?: string; relPath?: string },
@@ -1182,7 +1188,7 @@ export async function listPlansByRun(taskRunId: string): Promise<TaskPlanView[]>
 
 /** AG-1.0-TASKRUN-REWORK-INTENT-01：刷新会话任务计划（回合 done/error 后；查询失败不阻塞，best-effort）。 */
 export async function refreshSessionPlans(sessionId: string): Promise<void> {
-  const originEpoch = agWorkspaceEpoch;
+  const originEpoch = currentWorkspaceEpoch();
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   try {
     const runs = await listSessionTaskRuns(sessionId);
@@ -1198,24 +1204,13 @@ export async function refreshSessionPlans(sessionId: string): Promise<void> {
   }
 }
 
-let agWorkspaceEpoch = 0;
-const hydratingSessions = new Map<string, Promise<void>>();
+const hydratingSessions = registerWorkspaceCollection(new Map<string, Promise<void>>());
 const TURN_EVENT_HYDRATION_CONCURRENCY = 6;
-
-function isWorkspaceScopeCurrent(
-  originWorkspaceId: string | undefined,
-  originEpoch: number,
-): boolean {
-  return (
-    agWorkspaceEpoch === originEpoch
-    && workspaceShell.getSnapshot().activeWorkspace?.workspaceId === originWorkspaceId
-  );
-}
 
 export async function ensureAgentSessionTurns(sessionId: string): Promise<void> {
   const existing = hydratingSessions.get(sessionId);
   if (existing) return existing;
-  const originEpoch = agWorkspaceEpoch;
+  const originEpoch = currentWorkspaceEpoch();
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   const isCurrent = () => isWorkspaceScopeCurrent(originWorkspaceId, originEpoch);
   const run = (async () => {
@@ -1439,7 +1434,7 @@ export async function inspectTurnEffects(sessionId: string, turnId: string): Pro
 }
 
 export async function hydrateAgentHistory(): Promise<void> {
-  const originEpoch = agWorkspaceEpoch;
+  const originEpoch = currentWorkspaceEpoch();
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   const isCurrent = () => isWorkspaceScopeCurrent(originWorkspaceId, originEpoch);
   try {
@@ -1480,12 +1475,10 @@ export function closeAgentSession(id: string): void {
   void persistAgentSessionsMetadata();
 }
 
-const turnSaveChain = new Map<string, Promise<void>>();
+const turnSaveChain = registerWorkspaceCollection(new Map<string, Promise<void>>());
 
-/** 切换/关闭工作区时取消在途回合并重置 agService 模块级状态，防止跨工作区串台与无界内存增长。 */
+/** 切换/关闭工作区时取消在途回合并通过 resetWorkspaceRuntime() 统一推进 epoch、清空全部已注册工作区集合。 */
 export function resetAgServiceState(): void {
-  agWorkspaceEpoch += 1;
-  hydratingSessions.clear();
   const active = agStore.getSnapshot().activeTurn;
   if (active?.sessionId && active?.turnId) {
     void invoke("ag_cancel_turn", {
@@ -1493,20 +1486,7 @@ export function resetAgServiceState(): void {
       turnId: active.turnId,
     }).catch(() => undefined);
   }
-  clarifyingTurns.clear();
-  autoContinueGeneration.clear();
-  decisionTurns.clear();
-  savedGroupWaits.clear();
-  decisionsInFlight.clear();
-  decisionEffectUnknown.clear();
-  previewAckEffectUnknown.clear();
-  previewAckInFlight.clear();
-  resumedTaskRunIds.clear();
-  autoContinueProgress.clear();
-  turnSaveChain.clear();
-  taskRefreshInFlight.clear();
-  taskRefreshPending.clear();
-  retryRequests.clear();
+  resetWorkspaceRuntime();
   if (devLogFlushTimer !== null) {
     clearTimeout(devLogFlushTimer);
     devLogFlushTimer = null;
@@ -1586,7 +1566,7 @@ function enqueueTurnSave(
   return next;
 }
 
-const retryRequests = new Set<string>();
+const retryRequests = registerWorkspaceCollection(new Set<string>());
 
 /**
  * @GOV
@@ -1925,7 +1905,7 @@ async function startTurnWithOptions(
     let terminalSeen = false;
     let pausedForClarification = false;
     let pausedForDecision = false;
-    const originEpoch = agWorkspaceEpoch;
+    const originEpoch = currentWorkspaceEpoch();
     let lastEditToolBlocked = false;
     let backendInvocationStarted = false;
     const finish = () => {

@@ -10,6 +10,7 @@ import {
   loadPersistedComposerDraft,
   MAX_QUEUED_PROMPTS,
   savePersistedComposerDraft,
+  selectSessionTurnState,
   shallowEqual,
   useAgStoreSelector,
   type AgentComposerDraft,
@@ -275,18 +276,13 @@ export function Composer() {
     queuedCount,
   } = useAgStoreSelector((state) => {
     const session = activeSession(state);
-    const activeTurnSessionId = state.activeTurn?.sessionId ?? null;
-    const isAnotherKnownSession =
-      activeTurnSessionId !== null
-      && activeTurnSessionId !== session.id
-      && state.sessions.some((s) => s.id === activeTurnSessionId);
-    const sendingInThisSession = state.sending && !isAnotherKnownSession;
+    const turnState = selectSessionTurnState(state, session.id);
     return {
-      sessionId: session.id,
+      sessionId: turnState.sessionId,
       sessionMode: session.mode,
-      sending: sendingInThisSession,
-      sendingOtherSession: state.sending && isAnotherKnownSession,
-      blockedByDecision: state.pendingDecision?.sessionId === session.id,
+      sending: turnState.sendingInThisSession,
+      sendingOtherSession: turnState.sendingOtherSession,
+      blockedByDecision: turnState.blockedByDecision,
       resumingClarification: session.messages.some((message) => message.turnStatus === "clarifying"),
       queuedCount: session.queuedPrompts?.length ?? 0,
     };

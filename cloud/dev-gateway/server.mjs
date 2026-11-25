@@ -91,6 +91,36 @@ async function readJson(req) {
   if (!chunks.length) return {};
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
+/** 统一 JSON 请求体读取与 413/400 响应（结构不变量：所有 POST 路由共享同一体量上限与错误码）。 */
+async function readJsonOrReply(req, res, { invalidCode, tooLargeCode, onRejected } = {}) {
+  try {
+    return await readJson(req);
+  } catch (err) {
+    const tooLarge = err?.statusCode === 413;
+    onRejected?.(tooLarge ? 'payload_too_large' : 'invalid_json');
+    if (res.writableEnded || res.destroyed) return null;
+    const status = tooLarge ? 413 : 400;
+    const payload = { error: tooLarge ? 'payload too large' : 'invalid json' };
+    if (tooLarge && tooLargeCode) payload.code = tooLargeCode;
+    if (!tooLarge && invalidCode) payload.code = invalidCode;
+    json(res, status, payload);
+    return null;
+  }
+}
+
+/** 统一会话令牌鉴权（结构不变量：所有受保护路由共享同一 Bearer/token 裁决）。 */
+function requireAuthorizedSession(req, res, body) {
+  const verdict = checkGate(extractBearerToken(req, body));
+  if (verdict.verdict !== 'passed') {
+    json(res, verdict.reauth_required ? 401 : 403, {
+      error: 'unauthorized',
+      reason: verdict.reason,
+    });
+    return null;
+  }
+  return verdict;
+}
+
 function json(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(obj));
@@ -181,39 +211,23 @@ const server = createServer(async (req, res) => {
 
   // AUTH：登录签发会话令牌（dev 最小）。
   if (req.method === 'POST' && req.url === '/auth/login') {
-    let body;
-    try {
-      body = await readJson(req);
-    } catch (err) {
-      return json(res, err?.statusCode === 413 ? 413 : 400, { error: err?.statusCode === 413 ? 'payload too large' : 'invalid json' });
-    }
+    const body = await readJsonOrReply(req, res);
+    if (!body) return;
     return json(res, 200, login(body.email));
   }
 
   // CLOUD-GATE：真门禁裁决（验令牌 + 订阅；替桩恒过，X-FORBID-002 服务端裁决）。
   if (req.method === 'POST' && req.url === '/gate/check') {
-    let body;
-    try {
-      body = await readJson(req);
-    } catch (err) {
-      return json(res, err?.statusCode === 413 ? 413 : 400, { error: err?.statusCode === 413 ? 'payload too large' : 'invalid json' });
-    }
+    const body = await readJsonOrReply(req, res);
+    if (!body) return;
     return json(res, 200, checkGate(body.token));
   }
 
   // BYOK 代持（不回显密钥；强制会话令牌鉴权，防本地浏览器 CSRF 篡改密钥）。
   if (req.method === 'POST' && req.url === '/byok/keys') {
-    let body;
-    try {
-      body = await readJson(req);
-    } catch (err) {
-      return json(res, err?.statusCode === 413 ? 413 : 400, { error: err?.statusCode === 413 ? 'payload too large' : 'invalid json' });
-    }
-    const token = extractBearerToken(req, body);
-    const verdict = checkGate(token);
-    if (verdict.verdict !== 'passed') {
-      return json(res, verdict.reauth_required ? 401 : 403, { error: 'unauthorized', reason: verdict.reason });
-    }
+    const body = await readJsonOrReply(req, res);
+    if (!body) return;
+    if (!requireAuthorizedSession(req, res, body)) return;
     if (!PROVIDERS[body.provider] || !body.api_key) {
       return json(res, 400, { error: `require { provider(${Object.keys(PROVIDERS).join('|')}), api_key }` });
     }
@@ -223,19 +237,13 @@ const server = createServer(async (req, res) => {
 
   // BYOK 已配置 provider 列表（脱敏 preview，PI-GW-02；强制会话令牌鉴权）。
   if (req.method === 'GET' && req.url === '/byok/providers') {
-    const verdict = checkGate(extractBearerToken(req));
-    if (verdict.verdict !== 'passed') {
-      return json(res, verdict.reauth_required ? 401 : 403, { error: 'unauthorized', reason: verdict.reason });
-    }
+    if (!requireAuthorizedSession(req, res)) return;
     return json(res, 200, { providers: listByokProviders() });
   }
 
   // BYOK 删除指定 provider 密钥，立即生效（强制会话令牌鉴权）。
   if (req.method === 'DELETE' && req.url.startsWith('/byok/keys/')) {
-    const verdict = checkGate(extractBearerToken(req));
-    if (verdict.verdict !== 'passed') {
-      return json(res, verdict.reauth_required ? 401 : 403, { error: 'unauthorized', reason: verdict.reason });
-    }
+    if (!requireAuthorizedSession(req, res)) return;
     let provider;
     try {
       provider = decodeURIComponent(req.url.slice('/byok/keys/'.length));
@@ -265,16 +273,12 @@ const server = createServer(async (req, res) => {
     res.once('finish', () => trace('response_finished'));
     req.once('aborted', onDisconnect);
     trace('request_received');
-    let body;
-    try {
-      body = await readJson(req);
-    } catch (err) {
-      if (abortController.signal.aborted) return;
-      const tooLarge = err?.statusCode === 413;
-      trace('request_rejected', { reason: tooLarge ? 'payload_too_large' : 'invalid_json' });
-      return json(res, tooLarge ? 413 : 400, { error: tooLarge ? 'payload too large' : 'invalid json' });
-    }
-    if (abortController.signal.aborted) return;
+    const body = await readJsonOrReply(req, res, {
+      onRejected: (reason) => {
+        if (!abortController.signal.aborted) trace('request_rejected', { reason });
+      },
+    });
+    if (!body || abortController.signal.aborted) return;
     trace('request_body_parsed');
     const name = body.provider || 'openai';
     const provider = PROVIDERS[name];
@@ -390,16 +394,11 @@ const server = createServer(async (req, res) => {
 
   // 受控网络研究代理（REQ-AG-010 / BR-AG-DATA-015）：复走订阅门禁，仅转发查询或公开 URL。
   if (req.method === 'POST' && (req.url === '/v1/web/search' || req.url === '/v1/web/fetch')) {
-    let body;
-    try {
-      body = await readJson(req);
-    } catch (err) {
-      const tooLarge = err?.statusCode === 413;
-      return json(res, tooLarge ? 413 : 400, {
-        code: tooLarge ? 'AG_WEB_PAYLOAD_TOO_LARGE' : 'AG_WEB_INVALID_JSON',
-        error: tooLarge ? 'payload too large' : 'invalid json',
-      });
-    }
+    const body = await readJsonOrReply(req, res, {
+      invalidCode: 'AG_WEB_INVALID_JSON',
+      tooLargeCode: 'AG_WEB_PAYLOAD_TOO_LARGE',
+    });
+    if (!body) return;
     const verdict = checkGate(body.token);
     if (verdict.verdict !== 'passed') {
       const code = verdict.reauth_required ? 401 : 429;

@@ -1,5 +1,5 @@
 import { memo, useRef, useState } from "react";
-import { activeSession, agStore, shallowEqual, useAgStoreSelector, type QueuedPromptItem } from "../../store/agStore";
+import { activeSession, agStore, selectSessionTurnState, shallowEqual, useAgStoreSelector, type QueuedPromptItem } from "../../store/agStore";
 import { startTurn, steerActiveTurn } from "../../services/agService";
 
 const EMPTY_QUEUE: QueuedPromptItem[] = [];
@@ -13,19 +13,13 @@ const EMPTY_QUEUE: QueuedPromptItem[] = [];
 export const QueueDock = memo(function QueueDock() {
   const { sessionId, items, sendingInThisSession, sendingOtherSession, blockedByDecision } = useAgStoreSelector((state) => {
     const session = activeSession(state);
-    const activeTurnSessionId = state.activeTurn?.sessionId ?? null;
-    const isAnotherKnownSession =
-      activeTurnSessionId !== null
-      && activeTurnSessionId !== session.id
-      && state.sessions.some((s) => s.id === activeTurnSessionId);
-    const sendingInThisSession = state.sending && !isAnotherKnownSession;
-    const sendingOtherSession = state.sending && isAnotherKnownSession;
+    const turnState = selectSessionTurnState(state, session.id);
     return {
-      sessionId: session.id,
+      sessionId: turnState.sessionId,
       items: session.queuedPrompts ?? EMPTY_QUEUE,
-      sendingInThisSession,
-      sendingOtherSession,
-      blockedByDecision: state.pendingDecision?.sessionId === session.id,
+      sendingInThisSession: turnState.sendingInThisSession,
+      sendingOtherSession: turnState.sendingOtherSession,
+      blockedByDecision: turnState.blockedByDecision,
     };
   }, shallowEqual);
 
@@ -50,15 +44,12 @@ export const QueueDock = memo(function QueueDock() {
   };
 
   const deliver = async (item: QueuedPromptItem) => {
-    const live = agStore.getSnapshot();
-    const liveActiveTurnSession = live.activeTurn?.sessionId ?? null;
-    const liveSendingInThisSession = live.sending && (liveActiveTurnSession === null || liveActiveTurnSession === sessionId);
-    const liveSendingOtherSession = live.sending && !liveSendingInThisSession;
-    if (blockedByDecision || liveSendingOtherSession || deliveringRef.current.has(item.id)) return;
+    const liveTurn = selectSessionTurnState(agStore.getSnapshot(), sessionId);
+    if (liveTurn.blockedByDecision || liveTurn.sendingOtherSession || deliveringRef.current.has(item.id)) return;
     deliveringRef.current.add(item.id);
     setDeliveringIds((prev) => new Set(prev).add(item.id));
     try {
-      if (liveSendingInThisSession) {
+      if (liveTurn.sendingInThisSession) {
         // 运行中仅允许向当前会话的活跃回合补充；成功才移除，失败保留队列项。
         const accepted = await steerActiveTurn(item.prompt, item.references);
         if (accepted) {
