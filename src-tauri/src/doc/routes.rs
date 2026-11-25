@@ -475,6 +475,123 @@ pub(crate) fn route_check_quality(
  * rules: BR-DOC-DATA-002, BR-DOC-DATA-003
  * boundary: in=BDocxSaveRequestAndDiskBaseline | out=SavedBaselineAndCanonicalEditProjection | delegate=patch_docx_with_html_and_page_setup,save_atomic_sm
  */
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-245, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-245
+ * type: IO
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002, BR-DOC-DATA-003
+ * term_ref: TERM-DOC-001, TERM-DOC-002
+ * boundary: in=BDocxRelPathOoxmlBase64AndBaseline | out=ValidatedAtomicSavedBaseline | does_not=write_native_docx_or_bypass_ooxml_validator
+ */
+/// 路由 `doc.save_ooxml_package`（DOCX 2.0 Phase 3）：接收前端 OOXML 外科 Patch 字节包，
+/// 强制校验 BDocx 身份、baseline 冲突保护与 `ooxml_validator::validate_docx_bytes` 硬门禁后原子落盘。
+pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
+    request: &CommandRequest,
+    state: &AppState,
+    app: &tauri::AppHandle<R>,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let encoded = request
+        .params
+        .get("docxBase64")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| IpcError::new("DOC_OOXML_BYTES_REQUIRED", "缺少 docxBase64 参数", false, false))?;
+    let baseline =
+        optional_u64_param(request, "baseline", "DOC_BASELINE_INVALID")?.ok_or_else(|| {
+            IpcError::new(
+                "DOC_BASELINE_REQUIRED",
+                "保存 BDocx 必须携带加载基线",
+                false,
+                false,
+            )
+        })?;
+    let override_confirmed = bool_param(request, "override", false);
+
+    let (ws, abs) = resolve_active(state, &rel_path)?;
+    if !is_docx_rel_path(&rel_path)
+        || !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
+    {
+        return Err(IpcError::new(
+            "DOC_NOT_BDOCX",
+            "原生 docx 不能通过编辑链写回，请先创建编辑草稿（BDocx）",
+            false,
+            false,
+        ));
+    }
+
+    let existing_docx = std::fs::read(&abs).map_err(|e| {
+        IpcError::new(
+            "WS_READ_FAILED",
+            &format!("保存前读取当前磁盘内容失败: {e}"),
+            true,
+            false,
+        )
+    })?;
+    if !override_confirmed && workspace::save::content_hash(&existing_docx) != baseline {
+        return Err(IpcError::new(
+            "WS_SAVE_CONFLICT",
+            "磁盘内容已在打开后变化，请确认覆盖或重载",
+            false,
+            false,
+        ));
+    }
+
+    let docx_bytes = base64_decode(encoded)?;
+    if docx_bytes.is_empty() {
+        return Err(IpcError::new(
+            "DOC_OOXML_VALIDATION_FAILED",
+            "DOCX 内容为空，拒绝写盘",
+            false,
+            false,
+        ));
+    }
+    let validation = doc::native_docx::validate_docx_bytes(&docx_bytes);
+    if !validation.ok {
+        return Err(IpcError::new(
+            "DOC_OOXML_VALIDATION_FAILED",
+            &format!("OOXML 硬门禁校验失败，原文件未修改: {}", validation.errors.join("; ")),
+            false,
+            false,
+        ));
+    }
+
+    let saved = save_atomic_sm(
+        app,
+        &rel_path,
+        &abs,
+        &docx_bytes,
+        Some(baseline),
+        override_confirmed,
+    )?;
+    let conn = lock_db(state)?;
+    let doc_ref = crate::types::DocRef {
+        workspace_id: ws.workspace_id,
+        doc_type: doc_type_of(&rel_path),
+        rel_path,
+    };
+    workspace::timeline::record_save_node(&conn, &doc_ref, &docx_bytes).map_err(|e| {
+        IpcError::new(
+            "WS_DB_ERROR",
+            &format!("文件已保存，但时间轴节点记录失败: {e}"),
+            true,
+            false,
+        )
+    })?;
+    de::lifecycle::flip_awaiting_save_to_saved(&conn, &doc_ref.workspace_id, &doc_ref.rel_path)
+        .map_err(|e| {
+            IpcError::new(
+                "WS_DB_ERROR",
+                &format!("文件已保存，但效果态同步失败: {e}"),
+                true,
+                false,
+            )
+        })?;
+    Ok(serde_json::json!({
+        "baseline": saved.baseline,
+    }))
+}
+
 /// 路由 `doc.save_from_edit`（A-DOC-I-P-01 §2 编辑链）：写前强制校验 BDocx 身份，经纯 Rust 原生
 /// OOXML 手术式 Patch 写回（含可选 `pageSetup`），再交 WS 原子落盘（SM-WS-01，baseline 校验
 /// 外部变更、原文件不变保护）。转换失败回 convert_failed（SM-DOC-01 SaveError，原 docx 不变）。
@@ -1300,6 +1417,111 @@ mod tests {
         assert!(projected_html.contains("标题") && projected_html.contains("正文"));
         assert_eq!(projected["baseline"], plain["baseline"]);
         assert_eq!(projected["page_setup"], plain["page_setup"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_ooxml_package_enforces_bdocx_conflict_validator_and_atomic_save() {
+        let root = temp_ws("save-ooxml-pkg");
+        let native_rel = "native.docx";
+        let initial_docx = doc::edit_chain::html_to_docx("<p>初始段落</p>", None).unwrap();
+        std::fs::write(root.join(native_rel), &initial_docx).unwrap();
+        let (state, app) = setup_state_and_app(&root);
+        let baseline = workspace::save::content_hash(&initial_docx);
+
+        fn b64_encode(bytes: &[u8]) -> String {
+            const TBL: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut out = String::new();
+            for chunk in bytes.chunks(3) {
+                let b0 = chunk[0] as u32;
+                let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+                let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+                let n = (b0 << 16) | (b1 << 8) | b2;
+                out.push(TBL[((n >> 18) & 63) as usize] as char);
+                out.push(TBL[((n >> 12) & 63) as usize] as char);
+                out.push(if chunk.len() > 1 { TBL[((n >> 6) & 63) as usize] as char } else { '=' });
+                out.push(if chunk.len() > 2 { TBL[(n & 63) as usize] as char } else { '=' });
+            }
+            out
+        }
+
+        // 1. 原生 docx 必须被拒绝
+        let err_native = route_save_ooxml_package(
+            &req(
+                "doc.save_ooxml_package",
+                serde_json::json!({
+                    "relPath": native_rel,
+                    "docxBase64": b64_encode(&initial_docx),
+                    "baseline": baseline,
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap_err();
+        assert_eq!(err_native.code, "DOC_NOT_BDOCX");
+
+        // 创建 EditDraft (BDocx)
+        let draft = route_create_draft(
+            &req("doc.create_draft", serde_json::json!({ "relPath": native_rel })),
+            &state,
+        )
+        .unwrap();
+        let draft_rel = draft["rel_path"].as_str().unwrap();
+
+        // 2. 基线冲突拒绝且原文件不变
+        let err_conflict = route_save_ooxml_package(
+            &req(
+                "doc.save_ooxml_package",
+                serde_json::json!({
+                    "relPath": draft_rel,
+                    "docxBase64": b64_encode(&initial_docx),
+                    "baseline": baseline.wrapping_add(1),
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap_err();
+        assert_eq!(err_conflict.code, "WS_SAVE_CONFLICT");
+
+        // 3. 畸形包触发 ooxml_validator 硬门禁拒绝且原文件不变
+        let err_invalid = route_save_ooxml_package(
+            &req(
+                "doc.save_ooxml_package",
+                serde_json::json!({
+                    "relPath": draft_rel,
+                    "docxBase64": b64_encode(b"not-a-valid-zip"),
+                    "baseline": baseline,
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap_err();
+        assert_eq!(err_invalid.code, "DOC_OOXML_VALIDATION_FAILED");
+        assert_eq!(std::fs::read(root.join(draft_rel)).unwrap(), initial_docx);
+
+        // 4. 合法 OOXML 包原子落盘并返回新 baseline
+        let updated_docx = doc::edit_chain::html_to_docx("<p>Phase 3 写回成功</p>", None).unwrap();
+        let saved = route_save_ooxml_package(
+            &req(
+                "doc.save_ooxml_package",
+                serde_json::json!({
+                    "relPath": draft_rel,
+                    "docxBase64": b64_encode(&updated_docx),
+                    "baseline": baseline,
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        let next_baseline = saved["baseline"].as_u64().unwrap();
+        assert_eq!(next_baseline, workspace::save::content_hash(&updated_docx));
+        assert_eq!(std::fs::read(root.join(draft_rel)).unwrap(), updated_docx);
+
         let _ = std::fs::remove_dir_all(&root);
     }
 }

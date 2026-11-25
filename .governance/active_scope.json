@@ -62,6 +62,15 @@
       "Real WKWebView observation not performed."
     ]
   },
+  "docx2_p3_ooxml_surgical_save": {
+    "id": "DOCX2-P3-OOXML-SURGICAL-SAVE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类回复「确认」解锁 Phase 3 Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX2-P3-OOXML-SURGICAL-SAVE-01.md"
+  },
   "docx2_p2_ooxml_native_loader": {
     "id": "DOCX2-P2-OOXML-NATIVE-LOADER-01",
     "task_type": "CODE_CHANGE",
@@ -3179,8 +3188,8 @@
   "ed_initial_fit_view_restore_work_package": {
     "id": "ED-INITIAL-FIT-VIEW-RESTORE-01",
     "task_type": "CODE_CHANGE",
-    "governance_phase": "IMPLEMENTATION",
-    "status": "ACTIVE",
+    "governance_phase": "VALIDATING",
+    "status": "BLOCKED",
     "confirmation": "YES",
     "authorization": "2026-11-25 人类确认按文档首次适宽、resize 固定缩放、跨重启恢复文档阅读位置；不含主窗口几何恢复。",
     "issue_trace": ".governance/issues/ED-INITIAL-FIT-VIEW-RESTORE-01.md",
@@ -3204,6 +3213,18 @@
       "视图状态不进入正文、不触发 dirty、不修改文档落盘内容。",
       "不实现 Tauri 主窗口尺寸或位置保存/恢复。"
     ],
-    "runtime_report": ".governance/issues/ED-INITIAL-FIT-VIEW-RESTORE-01.md §Task Runtime Report"
+    "runtime_report": ".governance/issues/ED-INITIAL-FIT-VIEW-RESTORE-01.md §Task Runtime Report",
+    "validation": {
+      "focused_frontend": "passed: edState.test.ts + EditorCore.test.tsx, 60 tests",
+      "related_frontend": "failed: 26/27 files; 787 passed / 1 failed; EditorExtensions.test.ts DOCX roundtrip assertion adds an unexpected empty paragraph; untracked __green_probe.test.tsx teardown also throws window is not defined",
+      "rust_full": "failed: 644 passed / 35 failed; failures in AG/ENT tests, including sandbox PermissionDenied; no ED view code involved",
+      "typescript": "failed: pre-existing untracked probe node:fs types and docxEngine pmToDocxPatch.ts API/type mismatches; no errors in changed implementation files",
+      "governance_generate": "passed: 521 @GOV blocks, 164 REQ, 215 REQ_MAP, 1485 tests",
+      "governance_audit": "failed: existing ED test-file count 14 vs baseline 13 and missing test owner for src/services/agWorkspaceRuntime.ts",
+      "real_webview": "not verified"
+    },
+    "stop_conditions": [
+      "SC-04: prescribed validation/audit fail because of out-of-scope workspace changes and sandbox limitations; cannot resolve within this scope."
+    ]
   }
 }

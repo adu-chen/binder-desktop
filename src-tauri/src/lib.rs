@@ -229,12 +229,15 @@ fn build_registry() -> CommandRegistry {
     reg.register("doc.get_style_report");
     reg.register("doc.check_quality");
     reg.register("doc.save_from_edit");
+    reg.register("doc.save_ooxml_package");
     reg.register("doc.apply_block_changes");
     reg.register("doc.write_edit_media");
     reg.register("ws.list_timeline");
     reg.register("ws.preview_node");
     reg.register("ws.restore_node");
     reg.register("de.generate_diff");
+    reg.register("de.propose_pptx");
+    reg.register("de.repropose_pptx");
     reg.register("de.accept_draft_diff");
     reg.register("de.promote_pending_diff_on_open");
     reg.register("de.accept_diff");
@@ -287,6 +290,7 @@ fn route_edit_persistence_command<R: tauri::Runtime>(
     match request.command.as_str() {
         "ws.read_doc" => Some(route_read_doc(request, state)),
         "ws.save_doc" => Some(route_save_doc(request, state, app)),
+        "de.propose_pptx" | "de.repropose_pptx" => Some(route_pptx_review(request, state)),
         "de.generate_diff" => Some(route_generate_diff(request, state)),
         "de.accept_draft_diff" => Some(route_accept_draft_diff(request, state, app)),
         "de.promote_pending_diff_on_open" => {
@@ -376,6 +380,7 @@ fn dispatch(
             "doc.get_style_report" => route_get_style_report(&request, &state),
             "doc.check_quality" => route_check_quality(&request, &state),
             "doc.save_from_edit" => route_save_from_edit(&request, &state, &app),
+            "doc.save_ooxml_package" => route_save_ooxml_package(&request, &state, &app),
             "doc.apply_block_changes" => route_apply_block_changes(&request, &state, &app),
             "doc.write_edit_media" => route_write_edit_media(&request, &state, &app),
             "ws.list_timeline" => route_list_timeline(&request, &state),
@@ -443,6 +448,33 @@ fn dispatch(
     }
 }
 
+/// 默认窗口宽 1440；启动时按当前屏幕可用宽度钳制，避免小屏窗口溢出，同时保留 minWidth。
+fn clamp_initial_window_width<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        return;
+    };
+    let scale = monitor.scale_factor();
+    let screen = monitor.size().to_logical::<f64>(scale);
+    let max_width = (screen.width - 80.0).max(1080.0);
+    if max_width >= 1440.0 {
+        return;
+    }
+    let height = window
+        .inner_size()
+        .ok()
+        .map(|size| size.to_logical::<f64>(scale).height)
+        .unwrap_or(800.0);
+    let _ = window.set_size(tauri::LogicalSize::new(max_width, height));
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(ComponentSessions::default())
@@ -462,6 +494,7 @@ pub fn run() {
             }).build())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            clamp_initial_window_width(&app.handle());
             #[cfg(debug_assertions)]
             ag::dev_log::attach_app_handle(&app.handle());
             #[cfg(target_os = "macos")]

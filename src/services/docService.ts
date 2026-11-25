@@ -690,3 +690,30 @@ export async function checkDocxQuality(
     html !== undefined ? { relPath, html } : { relPath },
   );
 }
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
+ * DOCX 2.0 Phase 3：保存前端 OOXML 外科 Patch 字节包（doc.save_ooxml_package）。
+ * Rust 侧强制执行 BDocx 身份检查、baseline 冲突保护、ooxml_validator 硬门禁与原子落盘。
+ */
+export async function saveOoxmlPackage(
+  relPath: string,
+  docxBytes: Uint8Array,
+  baseline: number | string,
+  override = false,
+): Promise<{ baseline: number | string }> {
+  return callCommand<{ baseline: number | string }>("doc.save_ooxml_package", {
+    relPath,
+    docxBase64: uint8ToBase64(docxBytes),
+    baseline,
+    override,
+  });
+}

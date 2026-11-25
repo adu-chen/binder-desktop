@@ -1273,3 +1273,68 @@ describe("DOCX 2.0 Phase 2: OOXML-Native 属性扩展与 docxModelToPmJson 零 H
     }
   });
 });
+
+describe("DOCX 2.0 Phase 3: OOXML 原位外科 Patch 零 HTML 端到端往返", () => {
+  it("parseDocx → docxModelToPmJson → TipTap 编辑单段 → patchDocxFromPmJson → parseDocx 重开：未改块字节级保留、已改块精确写回", async () => {
+    const JSZip = (await import("jszip")).default;
+    const {
+      docxModelToPmJson,
+      parseDocx,
+      patchDocxFromPmJson,
+    } = await import("../../../docxEngine/index");
+
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`);
+    zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`);
+    const untouchedParaXml = '<w:p w:rsidR="00AA11BB"><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>未修改保留段落</w:t></w:r></w:p>';
+    const editableParaXml = '<w:p><w:r><w:t>待编辑正文</w:t></w:r></w:p>';
+    zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    ${untouchedParaXml}
+    ${editableParaXml}
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
+  </w:body>
+</w:document>`);
+
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(baseBytes);
+    const { doc } = docxModelToPmJson(parsed);
+
+    const ed = new Editor({
+      extensions: buildEditorExtensions(),
+      content: doc,
+    });
+    try {
+      // 修改第二段文字，保持第一段完全不动
+      const secondNodePos = ed.state.doc.firstChild!.nodeSize + 1;
+      ed.chain().setTextSelection({ from: secondNodePos, to: secondNodePos + 5 }).insertContent("已完成零HTML外科写回").run();
+
+      const patched = await patchDocxFromPmJson(baseBytes, ed.getJSON());
+      expect(patched.stats.preservedByteIdentical).toBe(1);
+      expect(patched.stats.patchedBlocks).toBe(1);
+
+      // 校验未修改段落的 w:rsidR="00AA11BB" 字节级原样保留，且 <w:sectPr> 原位保留
+      const outZip = await JSZip.loadAsync(patched.bytes);
+      const outDocXml = await outZip.file("word/document.xml")!.async("string");
+      expect(outDocXml).toContain('w:rsidR="00AA11BB"');
+      expect(outDocXml).toContain("已完成零HTML外科写回");
+      expect(outDocXml).toContain('<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>');
+
+      // 用 parseDocx 重开验证语义完整
+      const reopened = await parseDocx(patched.bytes);
+      const texts = reopened.blocks.map((b) => (b.runs ?? []).map((r) => r.text).join("")).filter(Boolean);
+      expect(texts).toEqual(["未修改保留段落", "已完成零HTML外科写回"]);
+    } finally {
+      ed.destroy();
+    }
+  });
+});

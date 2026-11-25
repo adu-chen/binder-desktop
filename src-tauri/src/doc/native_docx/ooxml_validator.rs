@@ -145,9 +145,9 @@ const SECT_PR_CHILD_ORDER: &[&str] = &[
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct OoxmlValidationReport {
-    pub(super) ok: bool,
-    pub(super) errors: Vec<String>,
+pub(crate) struct OoxmlValidationReport {
+    pub(crate) ok: bool,
+    pub(crate) errors: Vec<String>,
 }
 
 impl OoxmlValidationReport {
@@ -314,7 +314,7 @@ fn collect_document_rel_ids(doc_xml: &str) -> Vec<(String, String)> {
  * rules: BR-DOC-DATA-002
  * boundary: in=docxArchiveBytes | out=OoxmlValidationReport | does_not=mutate_docx_bytes
  */
-pub(super) fn validate_docx_bytes(bytes: &[u8]) -> OoxmlValidationReport {
+pub(crate) fn validate_docx_bytes(bytes: &[u8]) -> OoxmlValidationReport {
     let mut errors = Vec::new();
     let mut archive = match ZipArchive::new(Cursor::new(bytes)) {
         Ok(a) => a,

@@ -60,6 +60,11 @@ export {
   type ParsedDocxForPm,
 } from './docxToPmJson'
 export { isDocxV2LoaderEnabled, setDocxV2LoaderEnabled } from './v2FeatureFlag'
+export {
+  patchDocxFromPmJson,
+  type PatchDocxResult,
+  type PatchDocxStats,
+} from './pmToDocxPatch'
 
 import type { Block, SectionInfo } from './types'
 

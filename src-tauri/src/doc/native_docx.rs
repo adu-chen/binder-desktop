@@ -22,6 +22,7 @@ pub use layout::{SectionSettings, DocumentTypography, DocumentLayoutMetadata, La
 #[allow(dead_code)] // W1a：供测试与受控校验路径消费
 mod ooxml_validator;
 mod package;
+pub(crate) use ooxml_validator::validate_docx_bytes;
 mod patch;
 mod projection;
 mod protected_text;
