@@ -869,4 +869,69 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
       /PRV_DOCX_ENCRYPTED_OR_LEGACY/,
     );
   });
+
+  // covers: BR-PRV-DATA-001, BR-PRV-DATA-002
+  it("Wave 3b: parseDocxOffThread 支持无 Worker 回退、Worker 离线程成功及 Worker 崩溃自动恢复", async () => {
+    const {
+      _setDocxParseWorkerFactoryForTest,
+      parseDocxOffThread,
+      parseDocxStats,
+    } = await import("./docxParseOffThread");
+    const { parseDocx } = await import("./docx-parser/parse");
+    const blankBytes = await buildBlankDocx();
+
+    try {
+      // 1. 无 Worker 环境透明回退主线程
+      _setDocxParseWorkerFactoryForTest(() => null);
+      const inlineBefore = parseDocxStats.inline;
+      const inlineParsed = await parseDocxOffThread(blankBytes);
+      expect(inlineParsed.blocks.length).toBeGreaterThanOrEqual(1);
+      expect(parseDocxStats.inline).toBe(inlineBefore + 1);
+
+      // 2. Worker 成功路径：验证 Transferable 传输并累加 worker 计数
+      let transferredCount = 0;
+      _setDocxParseWorkerFactoryForTest(() => {
+        const mockWorker: import("./docxParseOffThread").DocxParseWorkerLike = {
+          onmessage: null,
+          onerror: null,
+          postMessage(msg, transfer) {
+            transferredCount = transfer.length;
+            void parseDocx(new Uint8Array(msg.bytes)).then((parsed) => {
+              mockWorker.onmessage?.({
+                data: { id: msg.id, ok: true, parsed },
+              } as MessageEvent);
+            });
+          },
+          terminate: vi.fn(),
+        };
+        return mockWorker;
+      });
+      const workerBefore = parseDocxStats.worker;
+      const workerParsed = await parseDocxOffThread(blankBytes);
+      expect(workerParsed.blocks.length).toBeGreaterThanOrEqual(1);
+      expect(transferredCount).toBe(1);
+      expect(parseDocxStats.worker).toBe(workerBefore + 1);
+
+      // 3. Worker 运行期崩溃（onerror）：自动 terminate 并用原 bytes 回退主线程解析成功
+      const terminateSpy = vi.fn();
+      _setDocxParseWorkerFactoryForTest(() => {
+        const crashingWorker: import("./docxParseOffThread").DocxParseWorkerLike = {
+          onmessage: null,
+          onerror: null,
+          postMessage() {
+            queueMicrotask(() => crashingWorker.onerror?.(new Event("error")));
+          },
+          terminate: terminateSpy,
+        };
+        return crashingWorker;
+      });
+      const fallbackBefore = parseDocxStats.inline;
+      const recovered = await parseDocxOffThread(blankBytes);
+      expect(terminateSpy).toHaveBeenCalledTimes(1);
+      expect(recovered.blocks.length).toBeGreaterThanOrEqual(1);
+      expect(parseDocxStats.inline).toBe(fallbackBefore + 1);
+    } finally {
+      _setDocxParseWorkerFactoryForTest(null);
+    }
+  });
 });

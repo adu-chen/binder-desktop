@@ -1489,5 +1489,70 @@ describe("edTableOps · 结构快照与原子规划", () => {
     expect(parseStyleOps([{ op: "set_block_attr", blockId: "b1", attrs: { marginTop: "-10pt" } }])).toEqual([]);
     expect(parseStyleOps([{ op: "set_block_attr", blockId: "b1", attrs: { marginLeft: "500pt" } }])).toEqual([]);
   });
+
+  // covers: BR-ED-DATA-001, BR-ED-DATA-003
+  it("Wave 2b: EditQueue 装饰锚点随编辑漂移、目标删除识别为 stale、提交严格自底向上且带 blockId", async () => {
+    const {
+      EDIT_QUEUE_MAX,
+      buildEditQueuePrompt,
+      clearEditQueue,
+      enqueueSelectionEdit,
+      getEditQueueSnapshot,
+      liveEditQueueItems,
+      resolveEditQueue,
+    } = await import("./edEditQueue");
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content:
+        '<p data-block-id="b-1">第一段原文</p><p data-block-id="b-2">第二段原文</p><p data-block-id="b-3">第三段原文</p>',
+    });
+    const docPath = "docs/w2b-queue.draft.docx";
+    try {
+      clearEditQueue(editor, docPath);
+      // 选中第一段（"第一段原文"）并入队
+      editor.commands.setTextSelection({ from: 1, to: 6 });
+      const r1 = enqueueSelectionEdit(editor, docPath, "精简第一段");
+      expect(r1.ok).toBe(true);
+      // 选中第三段（"第三段原文"）并入队
+      const p3Start = 1 + 5 + 2 + 5 + 2; // doc pos of "第三段原文"
+      editor.commands.setTextSelection({ from: p3Start, to: p3Start + 5 });
+      const r2 = enqueueSelectionEdit(editor, docPath, "扩写第三段");
+      expect(r2.ok).toBe(true);
+
+      // 在第一段最前面插入文字 → 验证锚点字符级精准漂移
+      editor.view.dispatch(editor.state.tr.insertText("前缀", 1, 1));
+      const resolved = resolveEditQueue(editor, getEditQueueSnapshot(docPath));
+      const live = liveEditQueueItems(resolved);
+      expect(live).toHaveLength(2);
+      expect(live[0].target.excerpt).toBe("第一段原文");
+      expect(live[0].target.blockIds).toEqual(["b-1"]);
+      expect(live[1].target.excerpt).toBe("第三段原文");
+      expect(live[1].target.blockIds).toEqual(["b-3"]);
+
+      // 构建批量提示词：必须自底向上（b-3 排在 b-1 之前）
+      const prompt = buildEditQueuePrompt(live, docPath);
+      expect(prompt.indexOf("blockId=b-3")).toBeGreaterThan(-1);
+      expect(prompt.indexOf("blockId=b-1")).toBeGreaterThan(-1);
+      expect(prompt.indexOf("blockId=b-3")).toBeLessThan(prompt.indexOf("blockId=b-1"));
+
+      // 删除第一段被锚定的文字 → 识别为 stale (target: null)
+      editor.view.dispatch(editor.state.tr.delete(live[0].target.from, live[0].target.to));
+      const afterDelete = resolveEditQueue(editor, getEditQueueSnapshot(docPath));
+      expect(afterDelete[0].target).toBeNull();
+      expect(afterDelete[1].target?.excerpt).toBe("第三段原文");
+
+      // 上限保护（EDIT_QUEUE_MAX = 10）
+      editor.commands.setTextSelection({ from: 1, to: 3 });
+      for (let i = 0; i < EDIT_QUEUE_MAX; i += 1) {
+        enqueueSelectionEdit(editor, docPath, `指令${i}`);
+      }
+      expect(getEditQueueSnapshot(docPath).length).toBe(EDIT_QUEUE_MAX);
+      const overflow = enqueueSelectionEdit(editor, docPath, "超限");
+      expect(overflow.ok).toBe(false);
+    } finally {
+      clearEditQueue(editor, docPath);
+      editor.destroy();
+    }
+  });
 });
 }

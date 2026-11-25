@@ -6,6 +6,160 @@
   "status": "ACTIVE",
   "confirmation": "YES",
   "issue_trace": ".governance/issues/DOCX-NATIVE-ALIGNMENT-01.md",
+  "green_review_lifecycle_work_package": {
+    "id": "GREEN-REVIEW-LIFECYCLE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "IMPLEMENTATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-11-24 人类回复「确认」，确认新增独立 work package、文件范围与六项决策。",
+    "issue_trace": ".governance/issues/GREEN-REVIEW-LIFECYCLE-01.md",
+    "scope_reason": "GreenReview 随 DiffCard 接受/拒绝/失效立即复位；保存不再承担装饰复位；覆盖当前编辑器、已打开非激活、未打开与 pending 后打开四类场景。",
+    "allowed_files": [
+      "src/store/deStore.ts",
+      "src/components/ed/Editor.tsx",
+      "src/components/ed/extensions/DiffDecorationExtension.ts",
+      "src/styles.css",
+      "src/services/deRuntime.test.ts",
+      "src/components/ed/extensions/EditorExtensions.test.ts",
+      "scripts/test_governance.test.mjs",
+      "docs/01_modules/DE/A-DE-M-S-01_DiffEdit状态机设计.md",
+      "docs/01_modules/DE/A-DE-M-T-01_DiffEdit技术设计.md",
+      "docs/01_modules/DE/A-DE-M-D-01_DiffEdit功能需求描述.md",
+      "docs/01_modules/DE/A-DE-I-P-01_DiffEdit接口协议.md",
+      "docs/01_modules/ED/A-ED-M-S-01_编辑器状态机设计.md",
+      "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+      "docs/01_modules/ED/A-ED-M-D-01_编辑器功能需求描述.md",
+      "docs/00_core/A-CORE-C-T-01_三态模型.md",
+      "docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md",
+      "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
+      "docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/issues/GREEN-REVIEW-LIFECYCLE-01.md",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "GreenReview 只覆盖未裁决卡：pending/conflict → pending，validating/applying → applying；accepted/rejected/expired/error 一律无装饰。",
+      "接受不改正文、不写盘；拒绝回滚 before；两者均立即复位装饰，不等待保存。",
+      "已裁决卡在非当前标签、未打开文档或重载后不得补挂装饰；保存只更新 draftSaved/effect_status。",
+      "不接受额外 UI 提示、不新增 IPC 字段、不改 Rust 逻辑或落盘协议。"
+    ],
+    "runtime_report": ".governance/issues/GREEN-REVIEW-LIFECYCLE-01.md §14",
+    "validation": {
+      "focused_frontend": "passed: 5 files / 203 tests",
+      "typescript": "passed",
+      "governance_generate": "passed",
+      "governance_audit": "failed: pre-existing uncovered AG files and orphan rules outside scope",
+      "test_plan": "passed",
+      "test_related": "failed at npm test: pre-existing inventory count, turn_tool_loop TOOL-078, web_research node:test",
+      "rust_full": "failed: 672 passed / 2 failed in pre-existing ag::verification; source unchanged from HEAD"
+    },
+    "stop_conditions": [
+      "SC-04: frontend-full / governance:audit blocked by pre-existing workspace debt outside allowed_files"
+    ],
+    "unresolved_items": [
+      "Pre-existing failures: inventory 349 vs 345, TOOL-078, web_research.test.mjs, audit uncovered AG files/orphan rules.",
+      "Real WKWebView observation not performed."
+    ]
+  },
+  "docx_upgrade_w4c_work_package": {
+    "id": "DOCX-UPGRADE-W4C-TABLE-IMAGE-PDF-LINKS-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类回复「确认」解锁 Wave 4c Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX-UPGRADE-W4C-TABLE-IMAGE-PDF-LINKS-01.md"
+  },
+  "docx_upgrade_w4b_work_package": {
+    "id": "DOCX-UPGRADE-W4B-RULER-HF-THUMBNAILS-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类回复「确认」解锁 Wave 4b Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX-UPGRADE-W4B-RULER-HF-THUMBNAILS-01.md"
+  },
+  "docx_upgrade_w4a_work_package": {
+    "id": "DOCX-UPGRADE-W4A-COMMAND-BUS-AND-PASTE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类回复「确认」解锁 Wave 4a Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX-UPGRADE-W4A-COMMAND-BUS-AND-PASTE-01.md"
+  },
+  "docx_upgrade_w3b_work_package": {
+    "id": "DOCX-UPGRADE-W3B-PRV-WORKER-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类回复「确认」解锁 Wave 3b Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX-UPGRADE-W3B-PRV-WORKER-01.md"
+  },
+  "docx_upgrade_w2b_work_package": {
+    "id": "DOCX-UPGRADE-W2B-EDIT-QUEUE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类回复「确认」解锁 Wave 2b Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX-UPGRADE-W2B-EDIT-QUEUE-01.md"
+  },
+  "docx_upgrade_w3a_work_package": {
+    "id": "DOCX-UPGRADE-W3A-PAGINATION-PERF-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-24 人类回复「确认」解锁 Wave 3a Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX-UPGRADE-W3A-PAGINATION-PERF-01.md"
+  },
+  "docx_upgrade_w2a_work_package": {
+    "id": "DOCX-UPGRADE-W2A-QC-AND-CAPABILITIES-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-24 人类回复「确认」解锁 Wave 2a Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX-UPGRADE-W2A-QC-AND-CAPABILITIES-01.md"
+  },
+  "docx_upgrade_w1_work_package": {
+    "id": "DOCX-UPGRADE-W1-FIDELITY-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-24 人类批准 DOCX 升级基线方案并回复「确认」解锁 Wave 1 Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX-UPGRADE-W1-FIDELITY-01.md",
+    "allowed_files": [
+      "src-tauri/src/doc/native_docx.rs",
+      "src-tauri/src/doc/native_docx/archive.rs",
+      "src-tauri/src/doc/native_docx/block_apply.rs",
+      "src-tauri/src/doc/native_docx/blocks.rs",
+      "src-tauri/src/doc/native_docx/ooxml_validator.rs",
+      "src-tauri/src/doc/native_docx/package.rs",
+      "src-tauri/src/doc/native_docx/patch.rs",
+      "src-tauri/src/doc/native_docx/read_paragraphs.rs",
+      "src-tauri/src/doc/native_docx/read_runs.rs",
+      "src-tauri/src/doc/native_docx/sections.rs",
+      "src-tauri/src/doc/native_docx/styles.rs",
+      "src-tauri/src/doc/native_docx/text_patch.rs",
+      "src-tauri/src/doc/native_docx/write_blocks.rs",
+      "src-tauri/src/doc/native_docx/xml.rs",
+      "src-tauri/src/doc/native_docx/tests.rs",
+      "src-tauri/src/doc/style_subset.rs",
+      "src-tauri/resources/bdocx-agent-capabilities.json",
+      "src/components/prv/docxEngineBridge.ts",
+      "src/components/prv/PrvToolbar.test.tsx",
+      "docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md",
+      "docs/01_modules/SYS/docx/A-SYS-I-P-04_BDocx代理编辑能力协议.md",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/issues/DOCX-UPGRADE-W1-FIDELITY-01.md",
+      ".governance/active_scope.json"
+    ]
+  },
   "ed_save_all_work_package": {
     "id": "ED-SAVE-ALL-01",
     "task_type": "CODE_CHANGE",
@@ -1902,6 +2056,18 @@
   },
   "scope_reason": "完成 .docx/BDocx 四重同步对齐与 Turn 10 收口闭环（P0/P1/P2 OOXML 缺陷、四重 StyleSubset SSOT、20 处原生弹窗移除、SQLite pageSetup 持久化、许可证/A2 文档同步、治理测试重新再生），严格收敛于以下文件范围。",
   "allowed_files": [
+    "src-tauri/src/de/routes.rs",
+    "src-tauri/src/doc/mod.rs",
+    "src-tauri/src/doc/pptx_session.rs",
+    "src-tauri/tests/core_chain.rs",
+    "docs/research/pptx-w1/Cargo.toml",
+    "docs/research/binder-pptx-session-protocol-review.md",
+    ".governance/issues/PPTX-W2-SESSION-01.md",
+    ".governance/issues/PPTX-REPROPOSE-01.md",
+    "docs/01_modules/DE/A-DE-M-T-01_DiffEdit技术设计.md",
+    "docs/01_modules/ED/pptx/A-VAL-X-V-06_演示文稿编辑验收矩阵.md",
+    "docs/research/pptx-w1/session.rs",
+    "src-tauri/src/de/store.rs",
     "src/services/edObjectActions.ts",
     "src/services/edTableCommands.ts",
     "src/services/edBlockModel.ts",
@@ -1938,6 +2104,7 @@
     "src/components/ed/**",
     "src/documentLayout/**",
     "src/components/ag/AgentPanel.tsx",
+    "src/components/ag/Composer.tsx",
     "src/components/ag/AgentUI.test.tsx",
     "src/components/ws/FileTree.tsx",
     "src/components/ws/FileTreeNode.tsx",
@@ -2002,6 +2169,9 @@
     ".governance/issues/AG-BASELINE-CONVERGENCE-01.md",
     ".governance/issues/ED-PRV-EMBED-01.md",
     ".governance/issues/GENOFFICE-REFACTOR-GOVERNANCE-01.md",
+    ".governance/issues/GREEN-REVIEW-LIFECYCLE-01.md",
+    "docs/00_core/A-CORE-C-T-01_三态模型.md",
+    "docs/40_validation/A-VAL-X-V-04_Agent1.0验证卡.md",
     ".governance/active_scope.json"
   ],
   "forbidden_files": [
@@ -2668,7 +2838,7 @@
       ".governance/issues/ED-PRV-EMBED-01.md",
       "docs/00_core/A-CORE-C-R-01_ADUS.md",
       "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
-      "docs/01_modules/ED/A-ED-X-R-08_文档嵌入块设计验证.md",
+      "docs/01_modules/ED/markdown/R-ED-X-R-08_文档嵌入块设计验证.md",
       "docs/01_modules/ED/A-ED-M-D-01_编辑器功能需求描述.md",
       "docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md",
       "docs/01_modules/PRV/A-PRV-X-R-01_组件预览设计验证.md",
@@ -2950,5 +3120,31 @@
       "docs/00_core/A-CORE-C-R-01_ADUS.md"
     ],
     "stop_conditions": []
+  },
+  "pptx_reproposal_work_package": {
+    "scope_id": "PPTX-REPROPOSE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-11-24 人类确认后端范围及共用 DOC 实现。",
+    "issue_trace": ".governance/issues/PPTX-REPROPOSE-01.md",
+    "allowed_files": [
+      "src-tauri/src/lib.rs",
+      "src-tauri/src/db/mod.rs",
+      "src-tauri/src/de/routes.rs",
+      "src-tauri/src/doc/mod.rs",
+      "src-tauri/src/doc/pptx_session.rs",
+      "src-tauri/src/ipc/system_tests.rs",
+      "src-tauri/tests/core_chain.rs",
+      "docs/research/pptx-w1/Cargo.toml",
+      "docs/research/binder-pptx-session-protocol-review.md",
+      ".governance/issues/PPTX-W2-SESSION-01.md",
+      ".governance/issues/PPTX-REPROPOSE-01.md",
+      "docs/01_modules/DE/A-DE-M-T-01_DiffEdit技术设计.md",
+      "docs/01_modules/ED/pptx/A-VAL-X-V-06_演示文稿编辑验收矩阵.md",
+      "docs/research/pptx-w1/session.rs",
+      "src-tauri/src/de/store.rs"
+    ]
   }
 }

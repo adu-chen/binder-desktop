@@ -48,6 +48,17 @@ export const TableIdExtension = Extension.create({
               ? { "data-docx-index": String(attrs.docxIndex) }
               : {},
         },
+        borderStyle: {
+          default: null,
+          parseHTML: (element) => {
+            const v = element.getAttribute("data-binder-table-border");
+            return v === "grid" || v === "horizontal" || v === "none" ? v : null;
+          },
+          renderHTML: (attrs) =>
+            attrs.borderStyle === "grid" || attrs.borderStyle === "horizontal" || attrs.borderStyle === "none"
+              ? { "data-binder-table-border": String(attrs.borderStyle) }
+              : {},
+        },
       },
     }];
   },

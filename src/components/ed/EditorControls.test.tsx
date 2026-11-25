@@ -1044,3 +1044,450 @@ describe("函数图像插入对话框（#11）", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });
+
+describe("Wave 4a: 统一编辑器命令总线（edCommands）", () => {
+  it("按分类列出命令并在真实 TipTap 编辑器上执行格式/结构/守卫命令", async () => {
+    const {
+      ED_COMMANDS,
+      canRunEdCommand,
+      isEdCommandActive,
+      listEdCommands,
+      runEdCommand,
+    } = await import("./edCommands");
+
+    expect(Object.keys(ED_COMMANDS).length).toBeGreaterThanOrEqual(25);
+    expect(listEdCommands("format").some((c) => c.id === "bold")).toBe(true);
+    expect(listEdCommands("insert").some((c) => c.id === "insertPageBreak")).toBe(true);
+    expect(runEdCommand(null, "bold")).toBe(false);
+    expect(canRunEdCommand(null, "bold")).toBe(false);
+    expect(isEdCommandActive(null, "bold")).toBe(false);
+
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: "<p>Hello Binder</p>",
+    });
+    try {
+      ed.commands.setTextSelection({ from: 1, to: 6 });
+      expect(isEdCommandActive(ed, "bold")).toBe(false);
+      expect(runEdCommand(ed, "bold")).toBe(true);
+      expect(isEdCommandActive(ed, "bold")).toBe(true);
+
+      expect(runEdCommand(ed, "alignCenter")).toBe(true);
+      expect(isEdCommandActive(ed, "alignCenter")).toBe(true);
+
+      expect(runEdCommand(ed, "clearFormatting")).toBe(true);
+      expect(isEdCommandActive(ed, "bold")).toBe(false);
+
+      expect(canRunEdCommand(ed, "liftListItem")).toBe(false);
+      expect(runEdCommand(ed, "bulletList")).toBe(true);
+      expect(isEdCommandActive(ed, "bulletList")).toBe(true);
+      expect(canRunEdCommand(ed, "liftListItem")).toBe(true);
+
+      expect(runEdCommand(ed, "insertPageBreak")).toBe(true);
+      expect(ed.getHTML()).toContain('data-page-break="1"');
+
+      expect(canRunEdCommand(ed, "insertCoverPage")).toBe(true);
+      expect(runEdCommand(ed, "insertCoverPage")).toBe(true);
+      expect(canRunEdCommand(ed, "insertCoverPage")).toBe(false);
+    } finally {
+      ed.destroy();
+    }
+  });
+});
+
+describe("Wave 4a: 外部粘贴选项与浮层芯片（pasteOptions + PasteOptionsChip）", () => {
+  it("准确区分外源 HTML 与内部剪贴板并完成模式握手", async () => {
+    const {
+      beginForeignPaste,
+      consumeForeignPaste,
+      defaultPasteMode,
+      forceNextPasteMode,
+      isForeignPasteHtml,
+      resetPasteOptionsState,
+      setDefaultPasteMode,
+      takeTextReroute,
+    } = await import("./pasteOptions");
+
+    resetPasteOptionsState();
+    setDefaultPasteMode("source");
+    expect(defaultPasteMode()).toBe("source");
+
+    expect(isForeignPasteHtml("<p><strong>External</strong></p>")).toBe(true);
+    expect(isForeignPasteHtml('<p data-pm-slice="1 1 []">Internal</p>')).toBe(false);
+    expect(isForeignPasteHtml('<p data-block-id="block_1">Internal</p>')).toBe(false);
+    expect(isForeignPasteHtml("plain text without tags")).toBe(false);
+
+    expect(beginForeignPaste('<p data-pm-slice="1 1 []">Internal</p>')).toBeNull();
+    expect(beginForeignPaste("<p>External</p>")).toBe("source");
+    expect(consumeForeignPaste()).toBe("source");
+    expect(takeTextReroute()).toBe(false);
+
+    forceNextPasteMode("text");
+    expect(beginForeignPaste("<p>External</p>")).toBe("text");
+    expect(consumeForeignPaste()).toBe("text");
+    expect(takeTextReroute()).toBe(true);
+    expect(takeTextReroute()).toBe(false);
+
+    setDefaultPasteMode("merge");
+    expect(defaultPasteMode()).toBe("merge");
+    setDefaultPasteMode("source");
+    resetPasteOptionsState();
+  });
+
+  it("mergeFormattingFragment 剥离外源文字颜色与高亮、继承光标格式白名单且不克隆 blockId", async () => {
+    const {
+      caretParaFormat,
+      caretStyleMark,
+      mergeFormattingFragment,
+    } = await import("./pasteOptions");
+
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: '<p style="text-align: right; line-height: 2"><span style="color: #156082">目标段落</span></p>',
+    });
+    try {
+      const schema = ed.state.schema;
+      const $pos = ed.state.doc.resolve(2);
+      const caretStyle = caretStyleMark($pos.marks(), schema);
+      const paraAttrs = caretParaFormat($pos, schema);
+      expect(paraAttrs?.textAlign).toBe("right");
+      expect(paraAttrs?.lineHeight).toBe("2");
+      expect(paraAttrs && "blockId" in paraAttrs).toBe(false);
+
+      const foreignPara = schema.nodes.paragraph.create(
+        { blockId: "foreign_block_id", textAlign: "left" },
+        [
+          schema.text("重要内容", [
+            schema.marks.bold.create(),
+            schema.marks.textStyle.create({ color: "#ff0000" }),
+            schema.marks.highlight.create({ color: "#ffff00" }),
+          ]),
+        ],
+      );
+      const merged = mergeFormattingFragment(
+        ed.state.doc.content.constructor === Object ? foreignPara.content : (await import("@tiptap/pm/model")).Fragment.from(foreignPara),
+        schema,
+        caretStyle,
+        paraAttrs,
+      );
+      const outPara = merged.firstChild!;
+      expect(outPara.attrs.textAlign).toBe("right");
+      expect(outPara.attrs.lineHeight).toBe("2");
+      // blockId 不被目标段落覆盖克隆
+      expect(outPara.attrs.blockId).toBe("foreign_block_id");
+
+      const outText = outPara.firstChild!;
+      expect(outText.marks.some((m) => m.type === schema.marks.bold)).toBe(true);
+      expect(outText.marks.some((m) => m.type === schema.marks.highlight)).toBe(false);
+      const tsMark = outText.marks.find((m) => m.type === schema.marks.textStyle);
+      expect(tsMark?.attrs.color).toBe("#156082");
+    } finally {
+      ed.destroy();
+    }
+  });
+
+  it("capturePasteRestore 与 revertPaste 精确回滚粘贴并恢复原选区", async () => {
+    const { capturePasteRestore, revertPaste } = await import("./pasteOptions");
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: "<p>原始文本</p>",
+    });
+    try {
+      ed.commands.setTextSelection(5);
+      const before = ed.state;
+      const tr = before.tr.insertText("粘贴片段", 5);
+      ed.view.dispatch(tr);
+      expect(ed.getText()).toBe("原始文本粘贴片段");
+
+      const restore = capturePasteRestore(before, [tr]);
+      expect(restore).not.toBeNull();
+      const revertTr = revertPaste(ed.state, restore!);
+      expect(revertTr).not.toBeNull();
+      ed.view.dispatch(revertTr!);
+      expect(ed.getText()).toBe("原始文本");
+      expect(ed.state.selection.from).toBe(5);
+    } finally {
+      ed.destroy();
+    }
+  });
+
+  it("PasteOptionsChip 在外源粘贴后出现、支持展开选项与 Esc/后续编辑自动关闭", async () => {
+    const { PasteOptionsChip } = await import("./PasteOptionsChip");
+    const {
+      resetPasteOptionsState,
+      setDefaultPasteMode,
+      stashPastePayload,
+    } = await import("./pasteOptions");
+
+    resetPasteOptionsState();
+    setDefaultPasteMode("source");
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: "<p>开头</p>",
+    });
+    // jsdom 没有真实布局坐标，mock coordsAtPos
+    vi.spyOn(ed.view, "coordsAtPos").mockReturnValue({
+      left: 120,
+      right: 160,
+      top: 80,
+      bottom: 100,
+    });
+
+    try {
+      render(<PasteOptionsChip editor={ed} enabled />);
+      expect(screen.queryByTestId("paste-options-chip")).toBeNull();
+
+      stashPastePayload({
+        html: "<p><strong>外源粘贴</strong></p>",
+        text: "外源粘贴",
+        mode: "source",
+      });
+      ed.view.dispatch(ed.state.tr.insertText("外源粘贴", 3));
+
+      const chip = await screen.findByTestId("paste-options-chip");
+      expect(chip).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "粘贴选项" }));
+      const radios = screen.getAllByRole("menuitemradio");
+      expect(radios).toHaveLength(3);
+      expect(radios[0].getAttribute("aria-checked")).toBe("true");
+
+      // 按 Esc 先关闭菜单，再按一次 Esc 关闭芯片
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.getByTestId("paste-options-chip")).toBeTruthy();
+
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByTestId("paste-options-chip")).toBeNull();
+
+      // 再次触发外源粘贴后，任意普通编辑自动关闭芯片
+      stashPastePayload({
+        html: "<p>第二段</p>",
+        text: "第二段",
+        mode: "source",
+      });
+      ed.view.dispatch(ed.state.tr.insertText("第二段", 3));
+      expect(await screen.findByTestId("paste-options-chip")).toBeTruthy();
+
+      ed.view.dispatch(ed.state.tr.insertText("后续输入"));
+      await waitFor(() => {
+        expect(screen.queryByTestId("paste-options-chip")).toBeNull();
+      });
+    } finally {
+      ed.destroy();
+      resetPasteOptionsState();
+    }
+  });
+});
+
+describe("Wave 4b: 交互式水平标尺、页眉页脚直编与页面缩略图", () => {
+  it("HorizontalRuler 纯函数换算/吸附/限幅并在真实编辑器上通过键盘与双击更新段落缩进", async () => {
+    const {
+      HorizontalRuler,
+      clampRulerIndents,
+      parseCssLengthPx,
+      snapRulerPx,
+    } = await import("./HorizontalRuler");
+
+    expect(Math.round(parseCssLengthPx("24pt"))).toBe(32);
+    expect(parseCssLengthPx("2em")).toBe(32);
+    expect(parseCssLengthPx("16px")).toBe(16);
+    expect(parseCssLengthPx(null)).toBe(0);
+
+    expect(snapRulerPx(13, true)).toBe(12);
+    expect(snapRulerPx(13, false)).toBe(13);
+
+    const clamped = clampRulerIndents({ marginLeft: 500, marginRight: 200, textIndent: 900 }, 400);
+    expect(clamped.marginLeft + clamped.marginRight).toBeLessThanOrEqual(400 - 72);
+
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: "<p>段落缩进测试</p>",
+    });
+    try {
+      render(<HorizontalRuler editor={ed} width={794} marginX={96} />);
+      const firstSlider = screen.getByRole("slider", { name: "首行缩进" });
+      const leftSlider = screen.getByRole("slider", { name: "左缩进" });
+
+      fireEvent.keyDown(firstSlider, { key: "ArrowRight", shiftKey: true });
+      await waitFor(() => {
+        expect(ed.state.doc.firstChild?.attrs.textIndent).toBe("16px");
+      });
+
+      fireEvent.keyDown(leftSlider, { key: "ArrowRight", shiftKey: true });
+      await waitFor(() => {
+        expect(ed.state.doc.firstChild?.attrs.marginLeft).toBe("16px");
+      });
+
+      fireEvent.doubleClick(firstSlider);
+      await waitFor(() => {
+        expect(ed.state.doc.firstChild?.attrs.textIndent).toBeNull();
+      });
+    } finally {
+      ed.destroy();
+    }
+  });
+
+  it("HeaderFooterInlineBar 支持可编辑提交、Esc 取消与复杂结构只读保护", async () => {
+    const { HeaderFooterInlineBar } = await import("./HeaderFooterInlineBar");
+    const onCommit = vi.fn();
+    const onClose = vi.fn();
+
+    const { rerender } = render(
+      <HeaderFooterInlineBar
+        kind="header"
+        pageNumber={2}
+        initialText="旧页眉"
+        editable
+        showPageNumber={false}
+        onCommit={onCommit}
+        onClose={onClose}
+      />,
+    );
+
+    const input = screen.getByRole("textbox", { name: "页眉内容" });
+    fireEvent.change(input, { target: { value: "新页眉标题" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onCommit).toHaveBeenCalledWith({ text: "新页眉标题", showPageNumber: true });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    onCommit.mockClear();
+    onClose.mockClear();
+
+    rerender(
+      <HeaderFooterInlineBar
+        kind="footer"
+        pageNumber={1}
+        initialText="复杂页脚"
+        editable={false}
+        showPageNumber
+        onCommit={onCommit}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("复杂排版结构");
+  });
+
+  it("extractPageThumbnails 正确提取活动文档页面摘要", async () => {
+    const { extractPageThumbnails } = await import("./OutlinePanel");
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: "<p>第一页核心摘要内容</p><p>第二段补充</p>",
+    });
+    try {
+      const thumbs = extractPageThumbnails(ed);
+      expect(thumbs).toHaveLength(1);
+      expect(thumbs[0].pageNumber).toBe(1);
+      expect(thumbs[0].snippet).toContain("第一页核心摘要内容");
+    } finally {
+      ed.destroy();
+    }
+  });
+});
+
+describe("Wave 4c: 表格列宽/边框、图片裁剪与 PDF 内部链接导出", () => {
+  it("ObjectPropertiesPanel 支持编辑表格边框预设与逐列数值列宽", async () => {
+    const {
+      ObjectPropertiesPanel,
+      readTableColumnWidths,
+    } = await import("./ObjectPropertiesPanel");
+
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>",
+    });
+    try {
+      let tablePos = -1;
+      ed.state.doc.descendants((node, pos) => {
+        if (node.type.name === "table" && tablePos === -1) tablePos = pos;
+      });
+      expect(tablePos).toBeGreaterThanOrEqual(0);
+
+      render(<ObjectPropertiesPanel editor={ed} pos={tablePos} onClose={() => undefined} />);
+      fireEvent.change(screen.getByLabelText("表格边框样式"), { target: { value: "horizontal" } });
+      fireEvent.change(screen.getByLabelText("第 1 列(px)"), { target: { value: "180" } });
+      fireEvent.change(screen.getByLabelText("第 2 列(px)"), { target: { value: "260" } });
+      fireEvent.click(screen.getByRole("button", { name: "应用表格设置" }));
+
+      const updatedTable = ed.state.doc.nodeAt(tablePos)!;
+      expect(updatedTable.attrs.borderStyle).toBe("horizontal");
+      expect(readTableColumnWidths(updatedTable)).toEqual(["180", "260"]);
+      expect(ed.getHTML()).toContain('data-binder-table-border="horizontal"');
+    } finally {
+      ed.destroy();
+    }
+  });
+
+  it("ResizableImage 与 ObjectPropertiesPanel 支持非破坏性裁剪百分比与重置", async () => {
+    const { ObjectPropertiesPanel } = await import("./ObjectPropertiesPanel");
+    const { clampImageCropPercent, imageClipPathFromCrop } = await import("./extensions/ResizableImage");
+
+    expect(clampImageCropPercent(80)).toBe(45);
+    expect(clampImageCropPercent(-5)).toBe(0);
+    expect(imageClipPathFromCrop({ cropTop: 10, cropRight: 5, cropBottom: 15, cropLeft: 0 })).toBe(
+      "inset(10% 5% 15% 0%)",
+    );
+    expect(imageClipPathFromCrop({ cropTop: 0, cropRight: 0, cropBottom: 0, cropLeft: 0 })).toBeNull();
+
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: '<p><img src="https://example.com/a.png" width="200" /></p>',
+    });
+    try {
+      let imgPos = -1;
+      ed.state.doc.descendants((node, pos) => {
+        if (node.type.name === "image" && imgPos === -1) imgPos = pos;
+      });
+      expect(imgPos).toBeGreaterThan(0);
+
+      render(<ObjectPropertiesPanel editor={ed} pos={imgPos} onClose={() => undefined} />);
+      fireEvent.change(screen.getByLabelText("上裁(%)"), { target: { value: "12" } });
+      fireEvent.change(screen.getByLabelText("左裁(%)"), { target: { value: "8" } });
+      fireEvent.click(screen.getByRole("button", { name: "应用" }));
+
+      const cropped = ed.state.doc.nodeAt(imgPos)!;
+      expect(cropped.attrs.cropTop).toBe(12);
+      expect(cropped.attrs.cropLeft).toBe(8);
+
+      fireEvent.click(screen.getByRole("button", { name: "重置裁剪" }));
+      const reset = ed.state.doc.nodeAt(imgPos)!;
+      expect(reset.attrs.cropTop).toBe(0);
+      expect(reset.attrs.cropLeft).toBe(0);
+    } finally {
+      ed.destroy();
+    }
+  });
+
+  it("preparePrintInternalLinks 为标题注入锚点 id 并为目录包裹内部链接，打印后无痕还原", async () => {
+    const { preparePrintInternalLinks } = await import("./printLinks");
+    const host = document.createElement("div");
+    host.innerHTML = `
+      <div class="ed-toc-block">
+        <div class="ed-toc-entry" data-toc-block-id="blk_1"><span class="ed-toc-text">第一章 引言</span><span>1</span></div>
+        <div class="ed-toc-entry"><span class="ed-toc-text">第二章 架构设计</span><span>2</span></div>
+      </div>
+      <h1 data-block-id="blk_1">第一章 引言</h1>
+      <h2 data-block-id="blk_2">第二章 架构设计</h2>
+    `;
+
+    const restore = preparePrintInternalLinks(host);
+    const h1 = host.querySelector("h1")!;
+    const h2 = host.querySelector("h2")!;
+    expect(h1.id).toBe("binder-anchor-blk_1");
+    expect(h2.id).toBe("binder-anchor-blk_2");
+
+    const links = host.querySelectorAll<HTMLAnchorElement>("a.ed-print-toc-link");
+    expect(links).toHaveLength(2);
+    expect(links[0].getAttribute("href")).toBe("#binder-anchor-blk_1");
+    expect(links[1].getAttribute("href")).toBe("#binder-anchor-blk_2");
+
+    restore();
+    expect(h1.getAttribute("id")).toBeNull();
+    expect(h2.getAttribute("id")).toBeNull();
+    expect(host.querySelectorAll("a.ed-print-toc-link")).toHaveLength(0);
+    expect(host.querySelectorAll(".ed-toc-entry")).toHaveLength(2);
+  });
+});

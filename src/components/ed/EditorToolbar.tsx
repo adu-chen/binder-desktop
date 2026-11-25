@@ -19,6 +19,7 @@ import { FunctionPlotDialog } from "./FunctionPlotDialog";
 import { writeEditMedia } from "../../services/docService";
 import { triggerActiveSave } from "../../services/edLocate";
 import { TbBtn } from "./edToolbarParts";
+import { canRunEdCommand, isEdCommandActive, runEdCommand } from "./edCommands";
 import { listLocalFonts } from "../../services/fontService";
 import { ToolIcon, type ToolIconName } from "./editorToolbarIcons";
 
@@ -769,34 +770,15 @@ export function EditorToolbar({
   })();
 
   const insertCoverPage = () => {
-    if (!hasCoverPage) chain().insertCoverPage().run();
+    runEdCommand(editor, "insertCoverPage");
   };
 
   const insertPageBreak = () => {
-    chain()
-      .insertContent({
-        type: "horizontalRule",
-        attrs: { dataPageBreak: "1" },
-      })
-      .run();
+    runEdCommand(editor, "insertPageBreak");
   };
 
   const insertCalloutBox = () => {
-    chain()
-      .insertContent({
-        type: "callout",
-        attrs: {
-          borderColor: "#2563EB",
-          bgColor: "#EFF6FF",
-        },
-        content: [
-          {
-            type: "paragraph",
-            content: [{ type: "text", text: "重点提示：在此输入边框底纹框内容…" }],
-          },
-        ],
-      })
-      .run();
+    runEdCommand(editor, "insertCallout");
   };
 
   // Binder 新建浮动文本框：先以无 docxIndex 的受保护文本布局进入编辑器，
@@ -829,7 +811,7 @@ export function EditorToolbar({
       .run();
   };
 
-  const insertTableOfContents = () => chain().insertTocBlock().run();
+  const insertTableOfContents = () => runEdCommand(editor, "insertToc");
 
   const insertMathFormula = () => {
     const latex = formulaLatex.trim() || "E = mc^2";
@@ -1306,7 +1288,7 @@ export function EditorToolbar({
                         <RibbonIconButton
                           icon="clear"
                           title="清除文字格式（保留段落结构）"
-                          onClick={() => chain().unsetAllMarks().run()}
+                          onClick={() => runEdCommand(editor, "clearFormatting")}
                         />
                       </div>
                     </RibbonGroup>
@@ -1343,16 +1325,16 @@ export function EditorToolbar({
                           </div>
                         )}
                         <div className="ed-rb-row">
-                          <RibbonIconButton icon="bold" title="加粗 ⌘B" active={editor.isActive("bold")} onClick={() => chain().toggleBold().run()} />
-                          <RibbonIconButton icon="italic" title="斜体 ⌘I" active={editor.isActive("italic")} onClick={() => chain().toggleItalic().run()} />
+                          <RibbonIconButton icon="bold" title="加粗 ⌘B" active={isEdCommandActive(editor, "bold")} onClick={() => runEdCommand(editor, "bold")} />
+                          <RibbonIconButton icon="italic" title="斜体 ⌘I" active={isEdCommandActive(editor, "italic")} onClick={() => runEdCommand(editor, "italic")} />
                           {!isMarkdown && (
-                            <RibbonIconButton icon="underline" title="下划线 ⌘U" active={editor.isActive("underline")} onClick={() => chain().toggleUnderline().run()} />
+                            <RibbonIconButton icon="underline" title="下划线 ⌘U" active={isEdCommandActive(editor, "underline")} onClick={() => runEdCommand(editor, "underline")} />
                           )}
-                          <RibbonIconButton icon="strike" title="删除线" active={editor.isActive("strike")} onClick={() => chain().toggleStrike().run()} />
+                          <RibbonIconButton icon="strike" title="删除线" active={isEdCommandActive(editor, "strike")} onClick={() => runEdCommand(editor, "strike")} />
                           {!isMarkdown && (
                             <>
-                              <RibbonIconButton icon="superscript" title="上标" active={editor.isActive("superscript")} onClick={() => chain().toggleSuperscript().run()} />
-                              <RibbonIconButton icon="subscript" title="下标" active={editor.isActive("subscript")} onClick={() => chain().toggleSubscript().run()} />
+                              <RibbonIconButton icon="superscript" title="上标" active={isEdCommandActive(editor, "superscript")} onClick={() => runEdCommand(editor, "superscript")} />
+                              <RibbonIconButton icon="subscript" title="下标" active={isEdCommandActive(editor, "subscript")} onClick={() => runEdCommand(editor, "subscript")} />
                               <button
                                 type="button"
                                 className="ed-rb-color"
@@ -1398,8 +1380,8 @@ export function EditorToolbar({
                               <RibbonIconButton icon="case" title="首字母大写" onClick={() => transformSelectionCase("title")} />
                             </>
                           )}
-                          <RibbonIconButton icon="code" title="行内代码" active={editor.isActive("code")} onClick={() => chain().toggleCode().run()} />
-                          <RibbonIconButton icon="clear" title="清除文字格式（保留段落结构）" onClick={() => chain().unsetAllMarks().run()} />
+                          <RibbonIconButton icon="code" title="行内代码" active={isEdCommandActive(editor, "code")} onClick={() => runEdCommand(editor, "code")} />
+                          <RibbonIconButton icon="clear" title="清除文字格式（保留段落结构）" onClick={() => runEdCommand(editor, "clearFormatting")} />
                         </div>
                       </div>
                     </RibbonGroup>
@@ -1409,19 +1391,19 @@ export function EditorToolbar({
                         <div className="ed-rb-row">
                           {!isMarkdown && (
                             <>
-                              <RibbonIconButton icon="alignLeft" title="左对齐" active={editor.isActive({ textAlign: "left" })} onClick={() => chain().setTextAlign("left").run()} />
-                              <RibbonIconButton icon="alignCenter" title="居中" active={editor.isActive({ textAlign: "center" })} onClick={() => chain().setTextAlign("center").run()} />
-                              <RibbonIconButton icon="alignRight" title="右对齐" active={editor.isActive({ textAlign: "right" })} onClick={() => chain().setTextAlign("right").run()} />
-                              <RibbonIconButton icon="alignJustify" title="两端对齐" active={editor.isActive({ textAlign: "justify" })} onClick={() => chain().setTextAlign("justify").run()} />
+                              <RibbonIconButton icon="alignLeft" title="左对齐" active={isEdCommandActive(editor, "alignLeft")} onClick={() => runEdCommand(editor, "alignLeft")} />
+                              <RibbonIconButton icon="alignCenter" title="居中" active={isEdCommandActive(editor, "alignCenter")} onClick={() => runEdCommand(editor, "alignCenter")} />
+                              <RibbonIconButton icon="alignRight" title="右对齐" active={isEdCommandActive(editor, "alignRight")} onClick={() => runEdCommand(editor, "alignRight")} />
+                              <RibbonIconButton icon="alignJustify" title="两端对齐" active={isEdCommandActive(editor, "alignJustify")} onClick={() => runEdCommand(editor, "alignJustify")} />
                             </>
                           )}
-                          <RibbonIconButton icon="bullets" title="无序列表" active={editor.isActive("bulletList")} onClick={() => chain().toggleBulletList().run()} />
-                          <RibbonIconButton icon="numbering" title="有序列表" active={editor.isActive("orderedList")} onClick={() => chain().toggleOrderedList().run()} />
+                          <RibbonIconButton icon="bullets" title="无序列表" active={isEdCommandActive(editor, "bulletList")} onClick={() => runEdCommand(editor, "bulletList")} />
+                          <RibbonIconButton icon="numbering" title="有序列表" active={isEdCommandActive(editor, "orderedList")} onClick={() => runEdCommand(editor, "orderedList")} />
                           {isMarkdown && (
-                            <RibbonIconButton icon="bullets" title="任务列表" active={editor.isActive("taskList")} onClick={() => chain().toggleTaskList().run()} />
+                            <RibbonIconButton icon="bullets" title="任务列表" active={isEdCommandActive(editor, "taskList")} onClick={() => runEdCommand(editor, "taskList")} />
                           )}
-                          <RibbonIconButton icon="listMoveLeft" title="降低列表层级" disabled={!editor.isActive("listItem")} onClick={() => chain().liftListItem("listItem").run()} />
-                          <RibbonIconButton icon="listMoveRight" title="提高列表层级" disabled={!editor.isActive("listItem")} onClick={() => chain().sinkListItem("listItem").run()} />
+                          <RibbonIconButton icon="listMoveLeft" title="降低列表层级" disabled={!canRunEdCommand(editor, "liftListItem")} onClick={() => runEdCommand(editor, "liftListItem")} />
+                          <RibbonIconButton icon="listMoveRight" title="提高列表层级" disabled={!canRunEdCommand(editor, "sinkListItem")} onClick={() => runEdCommand(editor, "sinkListItem")} />
                         </div>
                         <div className="ed-rb-row">
                           {!isMarkdown && (
@@ -1494,9 +1476,9 @@ export function EditorToolbar({
                               <RibbonIconButton icon="indent" title="增加段落缩进" onClick={() => adjustParagraphIndent(21)} />
                             </>
                           )}
-                          <RibbonIconButton icon="quote" title="引用" active={editor.isActive("blockquote")} onClick={() => chain().toggleBlockquote().run()} />
-                          <RibbonIconButton icon="codeBlock" title="代码块" active={editor.isActive("codeBlock")} onClick={() => chain().toggleCodeBlock().run()} />
-                          <RibbonIconButton icon="clear" title="插入分隔线" onClick={() => chain().setHorizontalRule().run()} />
+                          <RibbonIconButton icon="quote" title="引用" active={isEdCommandActive(editor, "blockquote")} onClick={() => runEdCommand(editor, "blockquote")} />
+                          <RibbonIconButton icon="codeBlock" title="代码块" active={isEdCommandActive(editor, "codeBlock")} onClick={() => runEdCommand(editor, "codeBlock")} />
+                          <RibbonIconButton icon="clear" title="插入分隔线" onClick={() => runEdCommand(editor, "insertHorizontalRule")} />
                         </div>
                       </div>
                     </RibbonGroup>

@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import type { Editor } from "@tiptap/core";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import { TableMap } from "@tiptap/pm/tables";
 import { updateObjectAttrs } from "../../services/edObjectCommands";
+import { clampImageCropPercent } from "./extensions/ResizableImage";
 
 interface ObjectPropertiesPanelProps {
   editor: Editor | null;
@@ -17,22 +20,122 @@ const KIND_LABEL: Record<string, string> = {
   protectedDocxObject: "受保护对象",
 };
 
-/** 对象属性面板（#6d）：表格/封面/目录只读；图片可改宽高与替代文本。 */
+type TableBorderStyle = "" | "grid" | "horizontal" | "none";
+
+/** 从表格节点首行读取各逻辑列当前宽度（px，无显式列宽返回空串）。 */
+export function readTableColumnWidths(tableNode: PMNode): string[] {
+  try {
+    const map = TableMap.get(tableNode);
+    const out: string[] = Array(map.width).fill("");
+    for (let col = 0; col < map.width; col += 1) {
+      const cellOffset = map.map[col];
+      const cell = tableNode.nodeAt(cellOffset);
+      if (!cell) continue;
+      const widths = Array.isArray(cell.attrs.colwidth) ? cell.attrs.colwidth : null;
+      const idx = col - map.colCount(cellOffset);
+      const w = widths?.[idx];
+      if (typeof w === "number" && w > 0) out[col] = String(Math.round(w));
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** 将各逻辑列数值列宽（25–2000px）与边框样式同构写入表格事务。 */
+export function applyTablePropertiesToEditor(
+  editor: Editor,
+  tablePos: number,
+  options: { borderStyle?: TableBorderStyle; columnWidths?: string[] },
+): boolean {
+  const tableNode = editor.state.doc.nodeAt(tablePos);
+  if (!tableNode || tableNode.type.name !== "table") return false;
+  const tr = editor.state.tr;
+
+  if (options.borderStyle !== undefined) {
+    const nextBorder = options.borderStyle || null;
+    if (tableNode.attrs.borderStyle !== nextBorder) {
+      tr.setNodeMarkup(tablePos, undefined, { ...tableNode.attrs, borderStyle: nextBorder });
+    }
+  }
+
+  if (options.columnWidths && options.columnWidths.length > 0) {
+    try {
+      const map = TableMap.get(tableNode);
+      const start = tablePos + 1;
+      const parsed = options.columnWidths.map((raw) => {
+        const n = Number.parseFloat(raw.trim());
+        if (!Number.isFinite(n) || n <= 0) return null;
+        return Math.max(25, Math.min(2000, Math.round(n)));
+      });
+      const visited = new Set<number>();
+      for (let row = 0; row < map.height; row += 1) {
+        for (let col = 0; col < map.width; col += 1) {
+          const offset = map.map[row * map.width + col];
+          if (visited.has(offset)) continue;
+          visited.add(offset);
+          const cell = tableNode.nodeAt(offset);
+          if (!cell) continue;
+          const colspan = Math.max(1, Number(cell.attrs.colspan ?? 1));
+          const startCol = map.colCount(offset);
+          const curWidths = Array.isArray(cell.attrs.colwidth)
+            ? [...cell.attrs.colwidth]
+            : Array(colspan).fill(0);
+          let changed = false;
+          for (let i = 0; i < colspan; i += 1) {
+            const targetWidth = parsed[startCol + i];
+            if (targetWidth !== null && targetWidth !== undefined && curWidths[i] !== targetWidth) {
+              curWidths[i] = targetWidth;
+              changed = true;
+            }
+          }
+          if (changed) {
+            tr.setNodeMarkup(start + offset, undefined, { ...cell.attrs, colwidth: curWidths });
+          }
+        }
+      }
+    } catch {
+      // 忽略异常表格映射，保持安全
+    }
+  }
+
+  if (!tr.docChanged) return false;
+  editor.view.dispatch(tr);
+  return true;
+}
+
+/** 对象属性面板（#6d + Wave 4c）：图片支持宽高/替代文本/四边裁剪；表格支持边框预设与每列数值列宽。 */
 export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectPropertiesPanelProps) {
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState("");
   const [paint, setPaint] = useState<Record<string, string>>({});
   const [rotation, setRotation] = useState("");
   const [alt, setAlt] = useState("");
+  const [cropTop, setCropTop] = useState("0");
+  const [cropRight, setCropRight] = useState("0");
+  const [cropBottom, setCropBottom] = useState("0");
+  const [cropLeft, setCropLeft] = useState("0");
+  const [tableBorder, setTableBorder] = useState<TableBorderStyle>("");
+  const [colWidths, setColWidths] = useState<string[]>([]);
 
   const node = editor && pos !== null ? editor.state.doc.nodeAt(pos) : null;
   useEffect(() => {
-    if (!node || !["image", "shape"].includes(node.type.name)) return;
-    setPaint({});
-    setRotation(String(node.attrs.rotation ?? 0));
-    setWidth(String(node.attrs.width ?? ""));
-    setHeight(String(node.attrs.height ?? ""));
-    setAlt(String(node.attrs.alt ?? ""));
+    if (!node) return;
+    if (["image", "shape"].includes(node.type.name)) {
+      setPaint({});
+      setRotation(String(node.attrs.rotation ?? 0));
+      setWidth(String(node.attrs.width ?? ""));
+      setHeight(String(node.attrs.height ?? ""));
+      setAlt(String(node.attrs.alt ?? ""));
+      setCropTop(String(clampImageCropPercent(node.attrs.cropTop)));
+      setCropRight(String(clampImageCropPercent(node.attrs.cropRight)));
+      setCropBottom(String(clampImageCropPercent(node.attrs.cropBottom)));
+      setCropLeft(String(clampImageCropPercent(node.attrs.cropLeft)));
+    } else if (node.type.name === "table") {
+      const b = node.attrs.borderStyle;
+      setTableBorder(b === "grid" || b === "horizontal" || b === "none" ? b : "");
+      setColWidths(readTableColumnWidths(node));
+    }
   }, [node, pos]);
 
   if (!editor || pos === null || !node) return null;
@@ -89,25 +192,105 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
           <label>宽度(px)<input value={width} onChange={(event) => setWidth(event.target.value)} /></label>
           <label>高度(px)<input value={height} onChange={(event) => setHeight(event.target.value)} /></label>
           <label>替代文本<input value={alt} onChange={(event) => setAlt(event.target.value)} /></label>
+          <div className="ed-object-props-grid" aria-label="图片裁剪百分比">
+            <label>上裁(%)<input type="number" min="0" max="45" value={cropTop} onChange={(e) => setCropTop(e.target.value)} /></label>
+            <label>右裁(%)<input type="number" min="0" max="45" value={cropRight} onChange={(e) => setCropRight(e.target.value)} /></label>
+            <label>下裁(%)<input type="number" min="0" max="45" value={cropBottom} onChange={(e) => setCropBottom(e.target.value)} /></label>
+            <label>左裁(%)<input type="number" min="0" max="45" value={cropLeft} onChange={(e) => setCropLeft(e.target.value)} /></label>
+          </div>
+          <div className="ed-object-props-actions">
+            <button
+              type="button"
+              onClick={() => {
+                const tr = editor.state.tr;
+                const ok = updateObjectAttrs(tr, pos, {
+                  width: width.trim() || null,
+                  height: height.trim() || null,
+                  alt: alt.trim() || null,
+                  cropTop: clampImageCropPercent(cropTop),
+                  cropRight: clampImageCropPercent(cropRight),
+                  cropBottom: clampImageCropPercent(cropBottom),
+                  cropLeft: clampImageCropPercent(cropLeft),
+                });
+                if (ok) editor.view.dispatch(tr);
+              }}
+            >
+              应用
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCropTop("0");
+                setCropRight("0");
+                setCropBottom("0");
+                setCropLeft("0");
+                const tr = editor.state.tr;
+                const ok = updateObjectAttrs(tr, pos, {
+                  cropTop: 0,
+                  cropRight: 0,
+                  cropBottom: 0,
+                  cropLeft: 0,
+                });
+                if (ok) editor.view.dispatch(tr);
+              }}
+            >
+              重置裁剪
+            </button>
+          </div>
+        </div>
+      )}
+      {node.type.name === "table" && (
+        <div className="ed-object-props-form">
+          <label>
+            边框样式
+            <select
+              aria-label="表格边框样式"
+              value={tableBorder}
+              onChange={(e) => setTableBorder(e.target.value as TableBorderStyle)}
+            >
+              <option value="">默认网格</option>
+              <option value="grid">标准网格</option>
+              <option value="horizontal">学术三线表（仅横线）</option>
+              <option value="none">无边框</option>
+            </select>
+          </label>
+          {colWidths.length > 0 && (
+            <div className="ed-object-props-grid" aria-label="表格列宽设置">
+              {colWidths.map((cw, idx) => (
+                <label key={idx}>
+                  第 {idx + 1} 列(px)
+                  <input
+                    type="number"
+                    min="25"
+                    max="2000"
+                    placeholder="自动"
+                    value={cw}
+                    onChange={(e) => {
+                      const next = [...colWidths];
+                      next[idx] = e.target.value;
+                      setColWidths(next);
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
           <button
             type="button"
             onClick={() => {
-              const tr = editor.state.tr;
-              const ok = updateObjectAttrs(tr, pos, {
-                width: width.trim() || null,
-                height: height.trim() || null,
-                alt: alt.trim() || null,
+              applyTablePropertiesToEditor(editor, pos, {
+                borderStyle: tableBorder,
+                columnWidths: colWidths,
               });
-              if (ok) editor.view.dispatch(tr);
             }}
           >
-            应用
+            应用表格设置
           </button>
         </div>
       )}
       <dl>
-        {rows.length === 0 && !["shape", "image"].includes(node.type.name) && <dt>说明</dt>}
-        {rows.length === 0 && !["shape", "image"].includes(node.type.name) && <dd>该对象暂无可编辑属性</dd>}
+        {rows.length === 0 && !["shape", "image", "table"].includes(node.type.name) && <dt>说明</dt>}
+        {rows.length === 0 && !["shape", "image", "table"].includes(node.type.name) && <dd>该对象暂无可编辑属性</dd>}
         {rows.map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>

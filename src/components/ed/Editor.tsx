@@ -18,6 +18,7 @@ import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state
 import { generateJSON, getHTMLFromFragment, type Editor as TiptapEditor } from "@tiptap/core";
 import { HtmlFilePreviewNode, HtmlPreviewSettings, LegacyHtmlDraft, loadHtmlProjection, clearHtmlProjection, resetEditorHistory, serializeHtmlProjection } from "./HtmlFileEditor";
 import { buildEditorExtensions } from "./extensions";
+import { enqueueSelectionEdit } from "../../services/edEditQueue";
 import { componentReferenceFromPaths, EMBEDDED_COMPONENT_TYPE } from "./extensions/EmbeddedComponent";
 import { applyAssistAdoption } from "./assistAdoption";
 import {
@@ -103,6 +104,19 @@ import { mark as markTiming } from "../../services/edTiming";
 import { annotateLayoutSections, layoutDiagnostic } from "../../services/edLayoutSections";
 import { ObjectFloatingToolbar } from "./ObjectFloatingToolbar";
 import { ObjectPropertiesPanel } from "./ObjectPropertiesPanel";
+import { HorizontalRuler } from "./HorizontalRuler";
+import { HeaderFooterInlineBar, type HeaderFooterKind } from "./HeaderFooterInlineBar";
+import { preparePrintInternalLinks } from "./printLinks";
+import { PasteOptionsChip } from "./PasteOptionsChip";
+import {
+  beginForeignPaste,
+  caretParaFormat,
+  caretStyleMark,
+  consumeForeignPaste,
+  mergeFormattingFragment,
+  stashPastePayload,
+  takeTextReroute,
+} from "./pasteOptions";
 import { findEnclosingObject } from "./extensions/ObjectSelection";
 import { contextActionsFor, objectKindOf } from "../../services/edObjectActions";
 import { deleteObject, duplicateObject, moveObject } from "../../services/edObjectCommands";
@@ -906,6 +920,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [pageVariant, setPageVariant] = useState<"default" | "first" | "even">("default");
   const [pageObjectScope, setPageObjectScope] = useState<"section" | "shared">("section");
   const [layoutError, setLayoutError] = useState<string | null>(null);
+  const [hfEdit, setHfEdit] = useState<{ kind: HeaderFooterKind; pageNumber?: number } | null>(null);
   const [imageDropError, setImageDropError] = useState<string | null>(null);
   const [conflictConfirm, setConflictConfirm] = useState<{
     message: string;
@@ -1394,6 +1409,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
               event.preventDefault();
               return true;
             }
+            const foreignMode = beginForeignPaste(html);
+            if (foreignMode) {
+              stashPastePayload({
+                html,
+                text: dataTransfer.getData("text/plain") ?? "",
+                mode: foreignMode,
+              });
+            }
             return false;
           }
           event.preventDefault();
@@ -1416,6 +1439,25 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           );
           return true;
         },
+      },
+      transformPasted: (slice, view) => {
+        const mode = consumeForeignPaste();
+        if (mode !== "merge") return slice;
+        const marks = view.state.storedMarks ?? view.state.selection.$from.marks();
+        const styleMark = caretStyleMark(marks, view.state.schema);
+        const paraAttrs = caretParaFormat(view.state.selection.$from, view.state.schema);
+        return new Slice(
+          mergeFormattingFragment(slice.content, view.state.schema, styleMark, paraAttrs),
+          slice.openStart,
+          slice.openEnd,
+        );
+      },
+      handlePaste: (view, event) => {
+        if (!takeTextReroute()) return false;
+        const plain = event.clipboardData?.getData("text/plain") ?? "";
+        if (!plain) return false;
+        view.pasteText(plain);
+        return true;
       },
       // 选区拖动 drop（ED-SELECTION-DRAG-01）：接管 move 型选区拖动，删除 dragstart 锁定的原选区。
       handleDrop: (view, event, slice, move) => handleSelectionDragDrop(view, event, slice, move),
@@ -1848,8 +1890,16 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       resetEditorHistory(editor);
       editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false).setContent(textToDoc(loadedContent), { emitUpdate: false }).run();
     }
-    bindActiveEditorDocument({ relPath: openPath, loadSeq, editFormat, contentFormat },
-      editFormat === "html_file" ? () => serializeHtmlProjection(editor, openPath) : undefined);
+    bindActiveEditorDocument(
+      { relPath: openPath, loadSeq, editFormat, contentFormat },
+      editFormat === "html_file" ? () => serializeHtmlProjection(editor, openPath) : undefined,
+      editFormat === "html_file" ? (source: string) => {
+        loadHtmlProjection(editor, openPath, source);
+        edStore.updateContent(openPath, source);
+        edStore.markDirty();
+        scheduleEditorSessionSnapshotPersist(openPath);
+      } : undefined,
+    );
     // 分页呈现（BR-ED-DATA-003）：内容装载后只经一个命令同步开关/纸张并丢弃上一文档 plan。
     // 防止恢复链与视图偏好链分别重置几何；纯呈现层——不触发脏态（仅 setMeta，docChanged=false）。
     if (editFormat === "html" && openPath && !recoveryError) {
@@ -1967,8 +2017,16 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       if (!editor || contentFormat !== "text") return;
       if (htmlSourceMode) {
         loadHtmlProjection(editor, openPath, edStore.getSnapshot().loadedContent ?? "");
-        bindActiveEditorDocument({ relPath: openPath, loadSeq, editFormat, contentFormat },
-          () => serializeHtmlProjection(editor, openPath));
+        bindActiveEditorDocument(
+          { relPath: openPath, loadSeq, editFormat, contentFormat },
+          () => serializeHtmlProjection(editor, openPath),
+          (source: string) => {
+            loadHtmlProjection(editor, openPath, source);
+            edStore.updateContent(openPath, source);
+            edStore.markDirty();
+            scheduleEditorSessionSnapshotPersist(openPath);
+          },
+        );
         setHtmlSourceSeq(null);
       } else {
         clearActiveEditorBinding();
@@ -2161,11 +2219,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     if (!saved.ok) return { ok: false, message: saved.message ?? "请先完成保存后再导出" };
     if (!openPath) return { ok: false, message: "没有可导出的文档" };
     if (format === "pdf") {
+      const restorePrintLinks = preparePrintInternalLinks(paperRef.current);
       try {
         window.print();
         return { ok: true, message: "已打开系统打印，请选择「存储为 PDF」" };
       } catch (error) {
         return { ok: false, message: (error as { message?: string })?.message ?? "无法打开系统打印" };
+      } finally {
+        restorePrintLinks();
       }
     }
     try {
@@ -2284,7 +2345,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
    * rules:    BR-CORE-STATE-001, BR-CORE-STATE-003, BR-DE-DATA-001, BR-DE-STATE-001
    * boundary: in=PendingDiffForOpenedLogicalState | out=ControlledLogicalStatePreviewAndGreenReview(noDiffCardLifecycleTransition)
    */
-  // Pending diff 到达当前编辑器时先成为 ED 草稿内容；GreenReview 只标绿当前 after 内容。
+  // Pending diff 到达当前编辑器时先成为 ED 草稿内容；GreenReview 只在未裁决期间标绿当前 after 内容。
   // 三态链路标注（A-CORE-C-T-01 §5.1）：
   //   deStore 变更（LogicalCandidate 投影层）→ 触发本 effect
   //   → applyEditOps（LogicalState 受控修改）
@@ -2292,7 +2353,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   // 每一步都是"LogicalCandidate 变化 → 经受控接口修改 LogicalState → 显示态跟随刷新"，
   // 不是"DisplayState 变化触发 LogicalState"。
   useEffect(() => {
-    if (!editor || editFormat === "html_file") return;
+    if (!editor) return;
     const ed = edStore.getSnapshot();
     const open = ed.openPath;
     if (!isActiveEditorBoundTo(open, ed.loadSeq, ed.editFormat, ed.contentFormat)) return;
@@ -2488,7 +2549,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     const map = new Map<string, GreenReviewValue>();
     for (const d of deStore.getSnapshot().diffs) {
       const gr = toGreenReview(d.state);
-      if (!gr || d.relPath !== open || d.draftSaved) continue;
+      if (!gr || d.relPath !== open) continue;
       if (d.draftApplied && d.imageAffectedBlockIds?.length) {
         for (const blockId of d.imageAffectedBlockIds) map.set(blockId, gr);
         continue;
@@ -2526,7 +2587,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   }, [editor, diffs, editFormat, contentFormat, tabState, openPath, loadSeq]);
 
   // BR-CORE-STATE-003：background PendingDiff 在目标文档打开后立即迁移到 LogicalState 分流。
-  // 迁移不裁决 DiffCard；紧随其后的预览 effect 把同一 payload 应用并显示绿色增量。
+  // 迁移不裁决 DiffCard；紧随其后的预览 effect 把同一 payload 应用并在未裁决期间显示绿色增量。
   useEffect(() => {
     if (!editor || !openPath || loadSeq === 0) return;
     for (const d of deStore.getSnapshot().diffs) {
@@ -2613,6 +2674,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         baseText,
         provider: inlineModel.provider,
         model: inlineModel.model,
+        onChunk: (delta) => assistStore.appendInlinePreviewChunk(requestId, delta),
       }).then((result) => {
         const candidate = result.candidate ?? result.candidates[0] ?? null;
         if (!assistStore.isCurrent(requestId, "inline")) {
@@ -2625,11 +2687,12 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           return;
         }
         if (candidate) assistStore.setInlinePreview(requestId, candidate);
-        else assistStore.close();
+        else if (result.failureReason === "stale_request") assistStore.close();
+        else assistStore.setInlineFailure(requestId, result.failureReason ?? "empty_output");
       }).catch(() => {
         if (!assistStore.isCurrent(requestId, "inline")) return;
         finishAssistId(requestId, "dismiss");
-        assistStore.close();
+        assistStore.setInlineFailure(requestId, "invoke_error");
       });
     } catch {
       finishAssistId(requestId, "dismiss");
@@ -2756,6 +2819,18 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         { type: "item", id: "copy", label: "复制", onSelect: doCopy },
         { type: "separator", id: "sep-ai" },
         { type: "item", id: "inline", label: "局部修改", onSelect: () => openInlineAssist(editor.view) },
+        ...(openPath
+          ? [
+              {
+                type: "item" as const,
+                id: "queue-edit",
+                label: "加入排队修改",
+                onSelect: () => {
+                  enqueueSelectionEdit(editor, openPath);
+                },
+              },
+            ]
+          : []),
       ];
     }
     return [
@@ -2967,6 +3042,29 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           if (editor && pageSetup) editor.commands.syncPaginationLayout(true, pageSetupToGeometry(pageSetup), pageSetup.layout, { retry: true });
         }}>重试布局</button>}
       </div>}
+      {hfEdit && editFormat === "html" && pageSetup && (() => {
+        const projected = projectPageSetup(pageSetup, activeSectionId, pageVariant);
+        const isHeader = hfEdit.kind === "header";
+        const editable = isHeader ? canEditPagePart(headerPart, "text") : canEditPagePart(footerPart, "text");
+        const pageNumEditable = isHeader ? canEditPagePart(headerPart, "page") : canEditPagePart(footerPart, "page");
+        return (
+          <HeaderFooterInlineBar
+            kind={hfEdit.kind}
+            pageNumber={hfEdit.pageNumber}
+            initialText={isHeader ? (projected.headerText ?? "") : (projected.footerText ?? "")}
+            editable={editable}
+            showPageNumber={Boolean(projected.showPageNumber)}
+            pageNumberEditable={pageNumEditable}
+            onCommit={({ text, showPageNumber }) => {
+              updateActivePageSetup({
+                ...(isHeader ? { headerText: text } : { footerText: text }),
+                showPageNumber,
+              });
+            }}
+            onClose={() => setHfEdit(null)}
+          />
+        );
+      })()}
       {conflictConfirm && (
         <div className="ed-inline-confirm" role="alertdialog" aria-label="保存冲突确认">
           <span>{conflictConfirm.message}</span>
@@ -2997,6 +3095,17 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           } as CSSProperties
         }
         onContextMenu={onEditorContextMenu}
+        onDoubleClick={(event) => {
+          if (editFormat !== "html" || htmlSourceMode || sourceView) return;
+          const target = event.target as HTMLElement | null;
+          const strip = target?.closest?.("[data-hf-kind]") as HTMLElement | null;
+          if (!strip) return;
+          const kind = strip.dataset.hfKind === "header" ? "header" : strip.dataset.hfKind === "footer" ? "footer" : null;
+          if (!kind) return;
+          event.preventDefault();
+          const num = Number.parseInt(strip.dataset.hfPage ?? "", 10);
+          setHfEdit({ kind, pageNumber: Number.isFinite(num) ? num : undefined });
+        }}
         onDragEnterCapture={htmlSourceMode ? undefined : handlePaperImageDrag}
         onDragOverCapture={htmlSourceMode ? undefined : handlePaperImageDrag}
         onDragLeaveCapture={htmlSourceMode ? undefined : handlePaperImageDragLeave}
@@ -3005,25 +3114,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         {editFormat === "html" ? (
           <div className="ed-docx-scaled-host" ref={zoomHostRef}>
             <div className="ed-docx-scaled-stage" ref={zoomStageRef}>
-              {paperPrefs?.showRuler && activeGeometry && (() => {
-                const geo = activeGeometry;
-                const cmCount = Math.floor(geo.width / 37.8);
-                return (
-                  <div
-                    className="ed-paper-ruler"
-                    aria-label="水平标尺"
-                    style={{ width: geo.width, "--ed-ruler-margin-x": `${geo.marginX}px` } as CSSProperties}
-                  >
-                    <div className="ed-paper-ruler-track">
-                      <div className="ed-paper-ruler-margin-left" style={{ width: geo.marginX }} />
-                      {Array.from({ length: cmCount }, (_, idx) => (
-                        <span key={idx + 1} className="ed-paper-ruler-tick">{idx + 1}</span>
-                      ))}
-                      <div className="ed-paper-ruler-margin-right" style={{ width: geo.marginX }} />
-                    </div>
-                  </div>
-                );
-              })()}
+              {paperPrefs?.showRuler && activeGeometry && (
+                <HorizontalRuler
+                  editor={editor}
+                  width={activeGeometry.width}
+                  marginX={activeGeometry.marginX}
+                />
+              )}
               <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
             </div>
           </div>
@@ -3091,6 +3188,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       />
       <ObjectFloatingToolbar editor={editor} onProperties={setPropsPanel} />
       <ObjectPropertiesPanel editor={editor} pos={propsPanel} onClose={() => setPropsPanel(null)} />
+      <PasteOptionsChip
+        editor={editor}
+        enabled={!loading && !htmlSourceMode && !sourceView && (editFormat === "html" || editFormat === "markdown")}
+      />
       <InlineAssistPopover onGenerate={generateInline} onApply={applyInline} onDismiss={dismissAssist} />
       <AutocompleteOverlay
         onPick={pickAutocomplete}

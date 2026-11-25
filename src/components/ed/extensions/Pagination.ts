@@ -309,6 +309,8 @@ export function getPaginationPageCount(state: EditorState): number {
 
 function pageStrip(page: PageFrame, kind: "header"|"footer", totalPages?: number): HTMLElement {
   const strip=document.createElement("span"); strip.className=`rm-page-${kind}`;
+  strip.dataset.hfKind = kind;
+  strip.dataset.hfPage = String(page.displayNumber);
   const content=kind==="header"?page.header:page.footer;
   if (content) populatePageObject(strip, content, page.displayNumber, totalPages ?? 1);
   strip.contentEditable="false"; strip.setAttribute("aria-hidden","true");

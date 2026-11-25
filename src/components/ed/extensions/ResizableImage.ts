@@ -51,6 +51,22 @@ function editorZoom(element: HTMLElement): number {
   return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
 }
 
+/** 裁剪百分比钳制（0..45%，防止图片裁成 0 面积不可见）。 */
+export function clampImageCropPercent(raw: unknown): number {
+  const n = typeof raw === "number" ? raw : Number.parseFloat(String(raw ?? ""));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(45, Math.round(n));
+}
+
+export function imageClipPathFromCrop(attrs: Record<string, unknown>): string | null {
+  const t = clampImageCropPercent(attrs.cropTop);
+  const r = clampImageCropPercent(attrs.cropRight);
+  const b = clampImageCropPercent(attrs.cropBottom);
+  const l = clampImageCropPercent(attrs.cropLeft);
+  if (t === 0 && r === 0 && b === 0 && l === 0) return null;
+  return `inset(${t}% ${r}% ${b}% ${l}%)`;
+}
+
 /**
  * @GOV
  * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020
@@ -108,6 +124,27 @@ export const ResizableImage = Image.extend({
         parseHTML: (el) => (el.getAttribute("data-display") === "block" ? "block" : "inline"),
         renderHTML: (attrs) => (attrs.display === "block" ? { "data-display": "block" } : {}),
       },
+      /** 非破坏性裁剪百分比（0..45%），通过 clip-path: inset(...) 实时预览。 */
+      cropTop: {
+        default: 0,
+        parseHTML: (el) => clampImageCropPercent(el.getAttribute("data-crop-top")),
+        renderHTML: (attrs) => (clampImageCropPercent(attrs.cropTop) > 0 ? { "data-crop-top": String(clampImageCropPercent(attrs.cropTop)) } : {}),
+      },
+      cropRight: {
+        default: 0,
+        parseHTML: (el) => clampImageCropPercent(el.getAttribute("data-crop-right")),
+        renderHTML: (attrs) => (clampImageCropPercent(attrs.cropRight) > 0 ? { "data-crop-right": String(clampImageCropPercent(attrs.cropRight)) } : {}),
+      },
+      cropBottom: {
+        default: 0,
+        parseHTML: (el) => clampImageCropPercent(el.getAttribute("data-crop-bottom")),
+        renderHTML: (attrs) => (clampImageCropPercent(attrs.cropBottom) > 0 ? { "data-crop-bottom": String(clampImageCropPercent(attrs.cropBottom)) } : {}),
+      },
+      cropLeft: {
+        default: 0,
+        parseHTML: (el) => clampImageCropPercent(el.getAttribute("data-crop-left")),
+        renderHTML: (attrs) => (clampImageCropPercent(attrs.cropLeft) > 0 ? { "data-crop-left": String(clampImageCropPercent(attrs.cropLeft)) } : {}),
+      },
     };
   },
 
@@ -129,6 +166,9 @@ export const ResizableImage = Image.extend({
         else img.removeAttribute("width");
         if (current.attrs.height) img.setAttribute("height", String(current.attrs.height));
         else img.removeAttribute("height");
+        const clip = imageClipPathFromCrop(current.attrs);
+        if (clip) img.style.clipPath = clip;
+        else img.style.removeProperty("clip-path");
       };
       syncImg();
 

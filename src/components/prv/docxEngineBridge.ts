@@ -7,8 +7,9 @@ import { previewMetadata } from "../../documentLayout/previewAdapter";
 import type { DocumentLayoutMetadata } from "../../documentLayout/semantics";
 import { mediaSrc } from "../../services/prvService";
 import { isNativeDocxPreview } from "../../services/docService";
+import { parseDocxOffThread } from "./docxParseOffThread";
 import {
-  parseDocx,
+  type parseDocx,
   readSections,
   readPageColor,
   readWatermarkText,
@@ -220,7 +221,7 @@ export async function parseDocxBytesForPreview(bytes: Uint8Array): Promise<DocxP
     const mb = (bytes.byteLength / (1024 * 1024)).toFixed(1);
     throw new Error(`PRV_DOCX_TOO_LARGE: DOCX 文件体积过大（${mb} MB，只读预览上限 32 MB），请点击「本地打开」查看`);
   }
-  const parsed = await parseDocx(bytes);
+  const parsed = await parseDocxOffThread(bytes);
   const pageColor = readPageColor(parsed);
   const sections = readSections(parsed);
   const [embedded, { watermarks, editorSourceBlocks }] = await Promise.all([
