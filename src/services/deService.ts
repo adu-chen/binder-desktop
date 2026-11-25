@@ -12,6 +12,7 @@ import {
   applyStructuredBlockOperations,
   validateStructuredBlockOperations,
 } from "./edBlockOps";
+import { captureWorkspaceScope } from "./agWorkspaceRuntime";
 
 /**
  * DE 模块 Service（X-SEQ-002）：diff 生成/裁决经 dispatch 信封触达后端（PI-BE-02 的 de.*）。
@@ -435,6 +436,7 @@ export async function generateSampleDiff(): Promise<void> {
  *   其余 → 后台路径（de.accept_diff → ws.apply_diff）
  */
 export async function acceptDiff(diffId: string): Promise<void> {
+  const scope = captureWorkspaceScope();
   try {
     const allDiffs = deStore.getSnapshot().diffs;
     const diff = allDiffs.find((d) => d.diffId === diffId);
@@ -465,6 +467,7 @@ export async function acceptDiff(diffId: string): Promise<void> {
     if (diff?.draftMode === "open_session") {
       // open_session 在 diff 返回时已受控预览；此处仅由用户显式确认卡片。
       await applyOpenSessionDiff(diffId);
+      if (!scope.isCurrent()) return;
       if (deStore.getSnapshot().diffs.find((d) => d.diffId === diffId)?.draftApplied) {
         await callCommand<{ accepted: boolean }>("de.accept_draft_diff", {
           diffId,
@@ -487,6 +490,7 @@ export async function acceptDiff(diffId: string): Promise<void> {
             }
           : {}),
       });
+      if (!scope.isCurrent()) return;
       if (result.expired) {
         deStore.expireLocal(diffId, {
           expiredReason: "document_revision_advanced",
@@ -502,10 +506,12 @@ export async function acceptDiff(diffId: string): Promise<void> {
     // 审计修复（2026-07-26 · D2）：无逻辑状态→直写盘（BDocx 也不例外）。session 不存在已验证。 |
 
     const entry = await callCommand<{ entry_id: string; version_seq: number }>("de.accept_diff", { diffId });
+    if (!scope.isCurrent()) return;
     // applying/accepted 经 SM-WS-02 + SM-DE-01 广播到达；此处仅回填展示元数据 + 重载编辑器。
     deStore.attachMeta(diffId, { timelineSeq: entry.version_seq });
     if (openPath) await openDocument(openPath);
   } catch (e) {
+    if (!scope.isCurrent()) return;
     const x = e as { code?: string };
     deStore.setLocalView(diffId, "error", { errorCode: x?.code ?? "DE_ACCEPT_FAILED" });
     console.error(`de.accept_diff failed ${errMsg(e)}`);
@@ -514,9 +520,11 @@ export async function acceptDiff(diffId: string): Promise<void> {
 
 /** 拒绝单条：de.reject_diff（不写文件）；若 after 已进编辑器草稿，则按 before 回滚当前块。 */
 export async function rejectDiff(diffId: string): Promise<void> {
+  const scope = captureWorkspaceScope();
   try {
     const diff = deStore.getSnapshot().diffs.find((d) => d.diffId === diffId);
-    if (diff?.readonly) return;
+    // readonly 或已过期卡片后端状态已终结（继续调用 de.reject_diff 会触发 DE_ILLEGAL_TRANSITION），直接返回。
+    if (diff?.readonly || diff?.state === "expired") return;
     const inactiveDraft = diff?.draftApplied && diff.relPath && diff.relPath !== edStore.getSnapshot().openPath
       ? {
           relPath: diff.relPath,
@@ -561,6 +569,7 @@ export async function rejectDiff(diffId: string): Promise<void> {
           }
         : {}),
     });
+    if (!scope.isCurrent()) return;
     // The original parked AgentTurn is ended by the backend for create-bundle
     // rejection/expiry. Notify its owner instead of leaving a save wait behind.
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("binder:diff-settled", { detail: { diffId } }));
@@ -685,6 +694,7 @@ export async function rejectDiff(diffId: string): Promise<void> {
  * 过期/冲突/error 不计入可应用集，计入失效统计。
  */
 export async function acceptAllDiffs(sessionId?: string): Promise<void> {
+  const scope = captureWorkspaceScope();
   const { diffs } = deStore.getSnapshot();
   const defaultSessionId = agStore.getSnapshot().sessions[0]?.id ?? "";
   const inScope = (d: DiffView) => !sessionId || (d.sessionId ?? defaultSessionId) === sessionId;
@@ -699,17 +709,22 @@ export async function acceptAllDiffs(sessionId?: string): Promise<void> {
   if (appliable.length === 0) return;
   deStore.setBatch("applying", expired.length);
   for (const d of [...appliable].reverse()) {
+    if (!scope.isCurrent()) return;
     await acceptDiff(d.diffId);
   }
+  if (!scope.isCurrent()) return;
   deStore.setBatch("done", expired.length);
 }
 
 export async function rejectAllDiffs(sessionId?: string): Promise<void> {
+  const scope = captureWorkspaceScope();
   const { diffs } = deStore.getSnapshot();
   const defaultSessionId = agStore.getSnapshot().sessions[0]?.id ?? "";
   const inScope = (d: DiffView) => !sessionId || (d.sessionId ?? defaultSessionId) === sessionId;
   for (const d of diffs.filter((x) => x.state === "pending" && !x.readonly && inScope(x))) {
+    if (!scope.isCurrent()) return;
     await rejectDiff(d.diffId);
   }
+  if (!scope.isCurrent()) return;
   deStore.setBatch("idle");
 }

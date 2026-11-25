@@ -2095,8 +2095,8 @@ async function startTurnWithOptions(
             void maybeAutoContinueTask(sessionId, turnId, ev.stopReason, turnActiveDocPath, workspaceId)
               .catch((error) => console.error("[ag-task] auto continue failed", error));
           }
-          // 轻量 Followup 队列自动派发：仅在正常完成（非取消/非错误）且无待裁决/澄清时顺序出队。
-          if (ev.stopReason !== "cancelled") {
+          // 轻量 Followup 队列自动派发：仅在完整终态（非取消、非 partial 自动续跑）且无待裁决/澄清时顺序出队。
+          if (ev.stopReason !== "cancelled" && ev.stopReason !== "partial") {
             const originWorkspaceId = workspaceId;
             queueMicrotask(() => {
               if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
@@ -2107,9 +2107,15 @@ async function startTurnWithOptions(
               if (!nextQueued) return;
               void startTurn(nextQueued.prompt, {
                 targetSessionId: sessionId,
+                targetWorkspaceId: originWorkspaceId,
                 references: nextQueued.references,
                 displayParts: nextQueued.displayParts,
-              }).catch((error) => console.error("[ag-queue] dispatch failed", error));
+              }).catch((error) => {
+                if (isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) {
+                  agStore.prependQueuedPrompt(sessionId, nextQueued);
+                }
+                console.error("[ag-queue] dispatch failed", error);
+              });
             });
           }
           break;

@@ -128,8 +128,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         }
         if flags.read_failure_final_pending {
             self.st.continuation_messages.push(serde_json::json!({
-                "role":"system", "layer":"read_failure_final_only",
-                "content":"相同只读请求已重复失败，禁止再调用任何工具。请只输出合法 final 或 clarify：说明已有成功证据、失败的读取及未完成范围，不能将失败读取视为已读，不能宣称原业务任务成功；如无法继续，明确说明需要用户补充或缩小什么范围。不要重放任何已有操作。"
+                "role":"user", "layer":"read_failure_final_only",
+                "content":"[RUNTIME DIRECTIVE] 相同只读请求已重复失败，禁止再调用任何工具。请直接用自然语言说明已有成功证据、失败的读取及未完成范围，不能将失败读取视为已读，不能宣称原业务任务成功；如无法继续，明确说明需要用户补充或缩小什么范围。不要重放任何已有操作。"
             }));
         }
         if flags.round_tool_count > 0 {
@@ -166,7 +166,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 )
             };
             self.st.continuation_messages.push(serde_json::json!({
-                "role": "system",
+                "role": "user",
                 "layer": "loop_wind_down_final_only",
                 "content": wind_down_msg,
             }));
@@ -183,7 +183,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         if let Some((repeat_count, reminder_text)) = self.st.pending_repeat_reminder.take() {
             if !flags.read_failure_final_pending {
                 self.st.continuation_messages.push(serde_json::json!({
-                    "role": "system",
+                    "role": "user",
                     "layer": "repeat_tool_reminder",
                     "content": reminder_text,
                 }));

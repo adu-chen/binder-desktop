@@ -124,7 +124,14 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   content: string;
   streaming?: boolean;
 }) {
-  const hasMathSyntax = !streaming && (content.includes("$") || content.includes("\\(") || content.includes("\\["));
+  const hasMathSyntax =
+    !streaming
+    && (
+      content.includes("$")
+      || content.includes("\\(")
+      || content.includes("\\[")
+      || /^```(?:math|latex|tex)\b/m.test(content)
+    );
   const blocks = useMemo(
     () => (hasMathSyntax ? null : splitStreamingMarkdownBlocks(content)),
     [content, hasMathSyntax],

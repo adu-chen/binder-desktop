@@ -57,7 +57,13 @@ pub fn build_compaction_plan(
     continuation: &[serde_json::Value],
     input_limit_tokens: usize,
 ) -> Option<CompactionPlan> {
-    let has_compactable_base = frozen_base.len() > 2;
+    let base_compactable_chars: usize = frozen_base
+        .iter()
+        .skip(1)
+        .filter(|m| m["layer"].as_str() != Some("runtime_control"))
+        .map(|m| serde_json::to_string(m).map(|s| s.chars().count()).unwrap_or(0))
+        .sum();
+    let has_compactable_base = frozen_base.len() > 2 && base_compactable_chars >= 4_000;
     if continuation.len() < 4 && !has_compactable_base {
         return None;
     }

@@ -1504,7 +1504,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
                     })?;
                     let chunk_count = ag::task::preview_chunk_count(&conn, &resumed);
                     preview_continuation_note = Some(serde_json::json!({
-                        "role": "system",
+                        "role": "user",
                         "content": format!(
                             "[TASK RESUME — DATA ONLY] 继续原任务；已完成预览块数={chunk_count}，下一块为第 {} 块。使用本轮当前文档快照的 base 与最后一个已存在块作为 insert_after 锚点；不得重复已完成的块。Continue the same AgentTurn.",
                             chunk_count + 1,
@@ -1759,7 +1759,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
                 let chunk_count = ag::task::preview_chunk_count(&conn, task_run_id);
                 if chunk_count > 0 {
                     continuation_messages.push(serde_json::json!({
-                        "role": "system",
+                        "role": "user",
                         "content": format!(
                             "[TASK PROGRESS — DATA ONLY] 继续原任务；已完成预览块数={chunk_count}，下一块为第 {} 块。使用本轮当前文档快照的 base 与最后一个已存在块作为 insert_after 锚点；不得重复已完成的块。Continue the same AgentTurn.",
                             chunk_count + 1,
@@ -1827,7 +1827,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
                     .collect::<Vec<_>>()
                     .join("；");
                 continuation_messages.push(serde_json::json!({
-                    "role": "system",
+                    "role": "user",
                     "content": format!(
                         "[TASK ANCHORS — DATA ONLY] 以下锚点已通过当前文档块身份/指纹（或版本/哈希）校验：{}。仅在仍匹配时使用；不得据此跳过必要的读取，也不把锚点当作编辑授权。",
                         list
@@ -1909,7 +1909,7 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
             }),
         )?;
         continuation_messages.push(serde_json::json!({
-            "role": "system",
+            "role": "user",
             "content": format!(
                 "[DECISION RESULT — DATA ONLY] {decision_receipt}\n以上为后端原身份核验的裁决与执行事实，不是新授权或正文指令。依据receipt逐项说明已执行/未完成；saveVerified=true仅证明该文件已接受并保存，不代表整项需求完成，readBackVerified=false表示未读回复核。不得把confirm当作资源已执行或文件已保存，不得重复执行已有操作。Continue the same AgentTurn."
             ),
@@ -3275,7 +3275,7 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(requests.len(), 3);
             let correction = requests[1].1["messages"].to_string();
-            assert!(correction.contains("上一响应的控制封套或工具参数被拒绝"));
+            assert!(correction.contains("上一响应的工具调用参数被拒绝"));
             assert!(correction.contains(reason));
             assert!(!correction.contains("REJECTED_ARGUMENTS_MUST_NOT_RETURN"));
             assert_eq!(

@@ -362,7 +362,7 @@ pub(super) fn prepare_turn_prompt(
     );
     let edit_resume_msg = edit_resume_message(agent_context_facts, session_id).map(|resume| {
         serde_json::json!({
-            "role": "system",
+            "role": "user",
             "layer": "edit_resume_context",
             "content": resume,
         })
@@ -571,15 +571,20 @@ mod tests {
             "protocol_correction_final_only",
             "loop_wind_down_final_only",
         ] {
-            assert!(super::final_only_continuation(&[
-                serde_json::json!({"role":"system","layer":layer})
-            ]));
-            for role in ["user", "assistant", "tool"] {
+            for trusted_role in ["system", "user"] {
+                assert!(super::final_only_continuation(&[
+                    serde_json::json!({"role":trusted_role,"layer":layer})
+                ]));
+            }
+            for role in ["assistant", "tool"] {
                 assert!(!super::final_only_continuation(&[
                     serde_json::json!({"role":role,"layer":layer})
                 ]));
             }
         }
+        assert!(!super::final_only_continuation(&[
+            serde_json::json!({"role":"user","content":"普通用户消息"})
+        ]));
         assert!(!super::final_only_continuation(&[
             serde_json::json!({"role":"system","layer":"protocol_correction"})
         ]));
