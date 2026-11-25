@@ -1467,3 +1467,112 @@ describe("DOCX 2.0 Phase 4a: 样式集级联更新、word/styles.xml 写回与 <
     ]);
   });
 });
+
+// covers: BR-DOC-DATA-002
+// covers: BR-ED-DATA-003
+describe("DOCX 2.0 Phase 4b: 富内容页眉/页脚与脚注/尾注 OOXML 双向回写", () => {
+  it("patchHeaderFooterXml 输出多段落、对齐与 PAGE/NUMPAGES/DATE 简单域，并保留原根节点声明", async () => {
+    const { patchHeaderFooterXml } = await import("../../../docxEngine/index");
+    const baseHdr = '<?xml version="1.0" encoding="UTF-8"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:p><w:r><w:t>旧页眉</w:t></w:r></w:p></w:hdr>';
+    const nextHdr = patchHeaderFooterXml(baseHdr, "header", [
+      { text: "第一行标题", align: "center", bold: true, colorHex: "#0F4761" },
+      { text: "第 {PAGE} 页 / 共 {NUMPAGES} 页 · {DATE}", align: "right" },
+    ]);
+
+    expect(nextHdr).toContain('xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"');
+    expect(nextHdr).toContain('<w:jc w:val="center"/>');
+    expect(nextHdr).toContain('<w:color w:val="0F4761"/>');
+    expect(nextHdr).toContain('<w:fldSimple w:instr=" PAGE ">');
+    expect(nextHdr).toContain('<w:fldSimple w:instr=" NUMPAGES ">');
+    expect(nextHdr).toContain('<w:fldSimple w:instr=" DATE ">');
+  });
+
+  it("patchDocxFromPmJson 端到端写回 header1.xml 与新建 footnotes.xml（自动补齐 Content_Types 与 rels），再由 parseNotesXml 无损重开", async () => {
+    const JSZip = (await import("jszip")).default;
+    const {
+      docxModelToPmJson,
+      parseDocx,
+      parseNotesXml,
+      patchDocxFromPmJson,
+    } = await import("../../../docxEngine/index");
+
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`);
+    zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`);
+    zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>含脚注正文段落</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
+  </w:body>
+</w:document>`);
+
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(baseBytes);
+    const { doc } = docxModelToPmJson(parsed);
+
+    // 第一次写回：新增 2 条脚注 + 多段页眉
+    const patched1 = await patchDocxFromPmJson(baseBytes, doc, {
+      headerFooterOverrides: {
+        "word/header1.xml": {
+          kind: "header",
+          paragraphs: [
+            { text: "技术白皮书", align: "center", bold: true },
+            { text: "第 {PAGE} 页", align: "right" },
+          ],
+        },
+      },
+      noteOverrides: {
+        footnote: {
+          upsert: [
+            { text: "第一条脚注说明\n第二行补充" },
+            { text: "第二条待删脚注" },
+          ],
+        },
+      },
+    });
+
+    const outZip1 = await JSZip.loadAsync(patched1.bytes);
+    const hdrXml = await outZip1.file("word/header1.xml")!.async("string");
+    expect(hdrXml).toContain("技术白皮书");
+    expect(hdrXml).toContain('<w:fldSimple w:instr=" PAGE ">');
+
+    const ctXml = await outZip1.file("[Content_Types].xml")!.async("string");
+    expect(ctXml).toContain('PartName="/word/footnotes.xml"');
+    const relsXml = await outZip1.file("word/_rels/document.xml.rels")!.async("string");
+    expect(relsXml).toContain('Target="footnotes.xml"');
+
+    const fnXml1 = await outZip1.file("word/footnotes.xml")!.async("string");
+    expect(fnXml1).toContain('w:type="separator"');
+    const notes1 = parseNotesXml(fnXml1, "footnote");
+    expect(notes1.map((n) => ({ id: n.id, text: n.text }))).toEqual([
+      { id: "1", text: "第一条脚注说明\n第二行补充" },
+      { id: "2", text: "第二条待删脚注" },
+    ]);
+
+    // 第二次写回：修改 id=1 并删除 id=2，验证系统 separator 仍完好保留
+    const patched2 = await patchDocxFromPmJson(patched1.bytes, doc, {
+      noteOverrides: {
+        footnote: {
+          upsert: [{ id: "1", text: "第一条脚注已修订" }],
+          deleteIds: ["2"],
+        },
+      },
+    });
+    const outZip2 = await JSZip.loadAsync(patched2.bytes);
+    const fnXml2 = await outZip2.file("word/footnotes.xml")!.async("string");
+    expect(fnXml2).toContain('w:type="separator"');
+    const notes2 = parseNotesXml(fnXml2, "footnote");
+    expect(notes2.map((n) => ({ id: n.id, text: n.text }))).toEqual([
+      { id: "1", text: "第一条脚注已修订" },
+    ]);
+  });
+});

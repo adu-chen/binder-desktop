@@ -3,6 +3,25 @@ import { loadDocxZip } from "./zip-load";
 import { resolveMainDocumentPath } from "./parse-package";
 import { scanBody } from "./scan";
 import { patchStylesXml, type DocxStylePatch } from "./styleRegistry";
+import {
+  patchHeaderFooterXml,
+  type HeaderFooterParagraphSpec,
+  type HeaderFooterPartKind,
+} from "./headerFooterPatch";
+import {
+  NOTE_CONTENT_TYPE,
+  NOTE_PART_PATH,
+  NOTE_REL_TYPE,
+  type NoteKind,
+} from "./notes";
+import {
+  buildEmptyNotesXml,
+  deleteNoteInXml,
+  ensureContentTypeOverride,
+  ensureRelationship,
+  upsertNoteInXml,
+  type NotePartOverrides,
+} from "./notesPatch";
 import type { CellBorders, TableBorders, TabStop } from "./types";
 
 type BorderSideSpec = CellBorders["top"];
@@ -13,6 +32,13 @@ const VALID_TAB_LEADERS = new Set(["dot", "hyphen", "underscore", "heavy", "midd
 export interface PatchDocxOptions {
   /** 需要同步回写至 word/styles.xml 的样式定义变更表 */
   styleOverrides?: Record<string, DocxStylePatch>;
+  /** 需要同步回写的页眉/页脚部件变更（key 为 ZIP 内部件路径，如 word/header1.xml） */
+  headerFooterOverrides?: Record<
+    string,
+    { kind: HeaderFooterPartKind; paragraphs: readonly HeaderFooterParagraphSpec[] }
+  >;
+  /** 需要同步回写的脚注/尾注变更（自动维护 Content_Types 与 document.xml.rels） */
+  noteOverrides?: Partial<Record<NoteKind, NotePartOverrides>>;
 }
 
 export interface PatchDocxStats {
@@ -445,6 +471,50 @@ export async function patchDocxFromPmJson(
         }
         zip.file("word/styles.xml", stylesXml);
       }
+    }
+  }
+
+  // 若调用方传入页眉/页脚富内容变更，写回对应的 word/header*.xml / word/footer*.xml 部件
+  if (options?.headerFooterOverrides) {
+    for (const [partPath, spec] of Object.entries(options.headerFooterOverrides)) {
+      const existing = zip.file(partPath);
+      const baseXml = existing ? await existing.async("string") : null;
+      const nextXml = patchHeaderFooterXml(baseXml, spec.kind, spec.paragraphs);
+      zip.file(partPath, nextXml);
+    }
+  }
+
+  // 若调用方传入脚注/尾注增删改，同步更新 word/footnotes.xml / word/endnotes.xml 与包关系
+  if (options?.noteOverrides) {
+    for (const kind of ["footnote", "endnote"] as const) {
+      const ov = options.noteOverrides[kind];
+      if (!ov || (!ov.upsert?.length && !ov.deleteIds?.length)) continue;
+      const partPath = NOTE_PART_PATH[kind];
+      const existing = zip.file(partPath);
+      let notesXml = existing ? await existing.async("string") : buildEmptyNotesXml(kind);
+      for (const delId of ov.deleteIds ?? []) {
+        notesXml = deleteNoteInXml(notesXml, kind, delId);
+      }
+      for (const entry of ov.upsert ?? []) {
+        notesXml = upsertNoteInXml(notesXml, kind, entry).xml;
+      }
+      zip.file(partPath, notesXml);
+
+      const ctEntry = zip.file("[Content_Types].xml");
+      if (ctEntry) {
+        const ctXml = await ctEntry.async("string");
+        zip.file(
+          "[Content_Types].xml",
+          ensureContentTypeOverride(ctXml, `/${partPath}`, NOTE_CONTENT_TYPE[kind]),
+        );
+      }
+      const relsPath = "word/_rels/document.xml.rels";
+      const relsEntry = zip.file(relsPath);
+      const baseRels = relsEntry
+        ? await relsEntry.async("string")
+        : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+      const relTarget = partPath.replace(/^word\//, "");
+      zip.file(relsPath, ensureRelationship(baseRels, NOTE_REL_TYPE[kind], relTarget));
     }
   }
 

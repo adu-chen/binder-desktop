@@ -5518,6 +5518,26 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .ed-ruler-tab-stop:hover {
   color: var(--ink, #0f172a);
 }
+.ed-hf-inline-fields {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.ed-hf-chip {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-subtle, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-panel, #ffffff);
+  color: var(--ink-2, #334155);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ed-hf-chip.is-active {
+  border-color: var(--rust, #2563eb);
+  color: var(--rust, #2563eb);
+  font-weight: 600;
+}
 .ed-ruler-handle {
   position: absolute;
   width: 10px;

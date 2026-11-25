@@ -74,6 +74,23 @@ export {
   type DocxStylePatch,
   type StyleDefinition,
 } from './styleRegistry'
+export {
+  parseHeaderFooterTextToSpecs,
+  patchHeaderFooterXml,
+  type HeaderFooterAlign,
+  type HeaderFooterFieldKind,
+  type HeaderFooterParagraphSpec,
+  type HeaderFooterPartKind,
+} from './headerFooterPatch'
+export {
+  buildEmptyNotesXml,
+  deleteNoteInXml,
+  ensureContentTypeOverride,
+  ensureRelationship,
+  upsertNoteInXml,
+  type NotePartOverrides,
+  type NotePatchEntry,
+} from './notesPatch'
 
 import type { Block, SectionInfo } from './types'
 

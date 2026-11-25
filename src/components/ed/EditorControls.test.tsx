@@ -1560,3 +1560,36 @@ describe("DOCX 2.0 Phase 4a: 标尺制表位交互与 CJK 排版度量工具", (
     ]);
   });
 });
+
+// covers: BR-ED-DATA-003
+describe("DOCX 2.0 Phase 4b: 页眉/页脚快捷域插入与对齐切换", () => {
+  it("HeaderFooterInlineBar 支持快捷插入 {PAGE}/{NUMPAGES}/{DATE} 域并提交对齐方式", async () => {
+    const { HeaderFooterInlineBar } = await import("./HeaderFooterInlineBar");
+    const onCommit = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <HeaderFooterInlineBar
+        kind="header"
+        pageNumber={2}
+        initialText="机密文档"
+        editable={true}
+        showPageNumber={true}
+        onCommit={onCommit}
+        onClose={onClose}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "页眉居中" }));
+    fireEvent.click(screen.getByRole("button", { name: "+页码" }));
+    fireEvent.click(screen.getByRole("button", { name: "+总页数" }));
+    fireEvent.click(screen.getByRole("button", { name: "完成" }));
+
+    expect(onCommit).toHaveBeenCalledWith({
+      text: "机密文档 {PAGE} {NUMPAGES}",
+      showPageNumber: true,
+      align: "center",
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

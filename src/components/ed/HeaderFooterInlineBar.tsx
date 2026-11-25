@@ -1,17 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 
 export type HeaderFooterKind = "header" | "footer";
+export type HeaderFooterInlineAlign = "left" | "center" | "right";
 
 export interface HeaderFooterInlineBarProps {
   kind: HeaderFooterKind;
   pageNumber?: number;
   initialText: string;
+  initialAlign?: HeaderFooterInlineAlign;
   editable: boolean;
   showPageNumber: boolean;
   pageNumberEditable?: boolean;
-  onCommit: (next: { text: string; showPageNumber: boolean }) => void;
+  onCommit: (next: {
+    text: string;
+    showPageNumber: boolean;
+    align?: HeaderFooterInlineAlign;
+  }) => void;
   onClose: () => void;
 }
+
+const ALIGN_OPTIONS: ReadonlyArray<{ value: HeaderFooterInlineAlign; label: string }> = [
+  { value: "left", label: "左对齐" },
+  { value: "center", label: "居中" },
+  { value: "right", label: "右对齐" },
+];
+
+const QUICK_FIELDS: ReadonlyArray<{ token: string; label: string }> = [
+  { token: "{PAGE}", label: "+页码" },
+  { token: "{NUMPAGES}", label: "+总页数" },
+  { token: "{DATE}", label: "+日期" },
+];
 
 /**
  * @GOV
@@ -25,6 +43,7 @@ export function HeaderFooterInlineBar({
   kind,
   pageNumber,
   initialText,
+  initialAlign = "left",
   editable,
   showPageNumber,
   pageNumberEditable = true,
@@ -32,13 +51,15 @@ export function HeaderFooterInlineBar({
   onClose,
 }: HeaderFooterInlineBarProps) {
   const [text, setText] = useState(initialText);
+  const [align, setAlign] = useState<HeaderFooterInlineAlign>(initialAlign);
   const [showNum, setShowNum] = useState(showPageNumber);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setText(initialText);
+    setAlign(initialAlign);
     setShowNum(showPageNumber);
-  }, [kind, initialText, showPageNumber]);
+  }, [kind, initialText, initialAlign, showPageNumber]);
 
   useEffect(() => {
     if (editable) inputRef.current?.focus();
@@ -46,9 +67,21 @@ export function HeaderFooterInlineBar({
 
   const label = kind === "header" ? "页眉" : "页脚";
 
+  const insertFieldToken = (token: string) => {
+    setText((prev) => (prev && !prev.endsWith(" ") ? `${prev} ${token}` : `${prev}${token}`));
+    inputRef.current?.focus();
+  };
+
   const submit = () => {
     if (editable) {
-      onCommit({ text, showPageNumber: showNum });
+      const payload: { text: string; showPageNumber: boolean; align?: HeaderFooterInlineAlign } = {
+        text,
+        showPageNumber: showNum,
+      };
+      if (align !== "left" || initialAlign !== "left") {
+        payload.align = align;
+      }
+      onCommit(payload);
     } else if (pageNumberEditable && showNum !== showPageNumber) {
       onCommit({ text: initialText, showPageNumber: showNum });
     }
@@ -66,24 +99,50 @@ export function HeaderFooterInlineBar({
         {label}{pageNumber ? ` · 第 ${pageNumber} 页` : ""}
       </span>
       {editable ? (
-        <input
-          ref={inputRef}
-          type="text"
-          className="ed-hf-inline-input"
-          aria-label={`${label}内容`}
-          placeholder={`输入${label}文本…`}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              submit();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              onClose();
-            }
-          }}
-        />
+        <>
+          <input
+            ref={inputRef}
+            type="text"
+            className="ed-hf-inline-input"
+            aria-label={`${label}内容`}
+            placeholder={`输入${label}文本…`}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                submit();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                onClose();
+              }
+            }}
+          />
+          <div className="ed-hf-inline-fields" role="group" aria-label={`${label}快捷域与对齐`}>
+            {ALIGN_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={`ed-hf-chip${align === opt.value ? " is-active" : ""}`}
+                aria-label={`${label}${opt.label}`}
+                aria-pressed={align === opt.value}
+                onClick={() => setAlign(opt.value)}
+              >
+                {opt.label.slice(0, 1)}
+              </button>
+            ))}
+            {QUICK_FIELDS.map((f) => (
+              <button
+                key={f.token}
+                type="button"
+                className="ed-hf-chip"
+                onClick={() => insertFieldToken(f.token)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </>
       ) : (
         <span className="ed-hf-inline-readonly" role="status">
           当前{label}包含复杂排版结构，已受保护不可简写覆盖
