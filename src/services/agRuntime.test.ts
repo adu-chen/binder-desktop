@@ -117,6 +117,7 @@ import {
   requestAssist,
   resolveDecisionAndContinue,
   startTurn,
+  steerActiveTurn,
   buildAgentContextFacts,
   validateSelectionFact,
   validateToolCallReceipt,
@@ -4303,5 +4304,16 @@ describe("cross-workspace async isolation", () => {
     await running;
 
     expect(deStore.getSnapshot().diffs.some((d) => d.diffId === "diff-from-ws-a")).toBe(false);
+  });
+
+  it("rejects cross-session steerActiveTurn when another session owns activeTurn", async () => {
+    const sessionA = agStore.getSnapshot().activeSessionId;
+    const sessionB = agStore.newSession();
+    agStore.setActiveTurn(sessionA, "turn-a");
+    invokeMock.mockResolvedValue(true);
+
+    const accepted = await steerActiveTurn("不要注入到 A", [], sessionB);
+    expect(accepted).toBe(false);
+    expect(invokeMock.mock.calls.some(([command]) => command === "ag_steer_turn")).toBe(false);
   });
 });

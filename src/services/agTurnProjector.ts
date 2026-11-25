@@ -501,13 +501,17 @@ export function unavailableDiff(ref: TurnDiffRef): DiffView {
   };
 }
 
-export async function hydrateDiffRefsForTurns(turns: AgentTurnDto[]): Promise<void> {
+export async function hydrateDiffRefsForTurns(
+  turns: AgentTurnDto[],
+  isCurrent?: () => boolean,
+): Promise<void> {
   const refs = collectTurnDiffRefs(turns);
   if (!refs.length) return;
   const details = await loadDiffDetails(refs.map((r) => r.diffId)).catch((e) => {
     console.error(`de.list_diffs by ids failed ${JSON.stringify(e)}`);
     return [] as DiffDetailDto[];
   });
+  if (isCurrent && !isCurrent()) return;
   const detailById = new Map(details.map((d) => [d.diff_id, d]));
   const existing = new Set(deStore.getSnapshot().diffs.map((d) => d.diffId));
   for (const ref of refs) {
@@ -530,7 +534,7 @@ export async function hydrateDiffRefsForTurns(turns: AgentTurnDto[]): Promise<vo
     // 当前活跃会话里仍为 pending 的 diff 属于用户尚未裁决的实时建议：恢复为可裁决。
     // 编辑器若已包含这批新块，预览 effect 会识别并只补记“已预览”，不会重复插入。
     // 其他会话与终态仍只读回看。
-    if (detail.status === "pending" && ref.sessionId === agStore.getSnapshot().activeSessionId) {
+    if (patch.state === "pending" && ref.sessionId === agStore.getSnapshot().activeSessionId) {
       patch.readonly = false;
       patch.title = `AI 建议修改 ${patch.relPath}`;
     }

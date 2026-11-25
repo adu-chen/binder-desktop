@@ -16,6 +16,9 @@ test('SSRF: 阻断 localhost、私有 IPv4/IPv6、云元数据与嵌入凭据', 
   assert.equal(isPrivateOrReservedIp('192.168.1.10'), true);
   assert.equal(isPrivateOrReservedIp('::1'), true);
   assert.equal(isPrivateOrReservedIp('::ffff:127.0.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('64:ff9b::7f00:1'), true);
+  assert.equal(isPrivateOrReservedIp('::127.0.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('::7f00:1'), true);
   assert.equal(isPrivateOrReservedIp('93.184.216.34'), false);
 
   for (const bad of [
@@ -73,7 +76,7 @@ test('web_fetch: 阻断跨源重定向并正确提取公开网页标题与正文
 });
 
 test('extractHtmlReadable 清洗脚本样式并解码 HTML 实体', () => {
-  const out = extractHtmlReadable('<title>A &amp; B</title><p>Hello &lt;world&gt;</p>');
+  const out = extractHtmlReadable('<title>A &amp; B</title><p>Hello &lt;world&gt; &#99999999; &#x110000;</p>');
   assert.equal(out.title, 'A & B');
   assert.equal(out.text, 'Hello <world>');
 });

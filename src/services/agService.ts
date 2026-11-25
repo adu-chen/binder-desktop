@@ -406,6 +406,8 @@ const taskRefreshPending = new Set<string>();
  * 避免等到 diff 生成或回合终态才显示顶部任务编排栏。
  */
 function scheduleTaskProgressRefresh(sessionId: string): void {
+  const originEpoch = agWorkspaceEpoch;
+  const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   if (taskRefreshInFlight.has(sessionId)) {
     taskRefreshPending.add(sessionId);
     return;
@@ -415,6 +417,7 @@ function scheduleTaskProgressRefresh(sessionId: string): void {
     refreshSessionTaskRuns(sessionId),
     refreshSessionPlans(sessionId),
   ]).finally(() => {
+    if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
     taskRefreshInFlight.delete(sessionId);
     if (taskRefreshPending.delete(sessionId)) {
       scheduleTaskProgressRefresh(sessionId);
@@ -424,8 +427,11 @@ function scheduleTaskProgressRefresh(sessionId: string): void {
 
 /** 刷新会话 TaskRun 摘要（回合 done/error 后 + 历史恢复时；查询失败不阻塞，best-effort）。 */
 export async function refreshSessionTaskRuns(sessionId: string): Promise<void> {
+  const originEpoch = agWorkspaceEpoch;
+  const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   try {
     const runs = await listSessionTaskRuns(sessionId);
+    if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
     agStore.hydrateSessionTaskRuns(sessionId, runs);
   } catch {
     // 保持上次状态或空；不伪造进度（BR-SYS-STATE-008）。
@@ -445,7 +451,8 @@ async function maybeAutoContinueTask(
   originWorkspaceId: string,
 ): Promise<void> {
   if (stopReason !== "partial") return;
-  if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== originWorkspaceId) return;
+  const originEpoch = agWorkspaceEpoch;
+  if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
   const generation = autoContinueGeneration.get(sessionId) ?? 0;
   const readActive = () => agStore.getSnapshot().sessions
     .find((candidate) => candidate.id === sessionId)
@@ -461,7 +468,7 @@ async function maybeAutoContinueTask(
     || clarifyingTurns.has(sessionId)
     || agStore.getSnapshot().sending
     || agStore.getSnapshot().pendingDecision
-    || workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== originWorkspaceId
+    || !isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)
   ) {
     return;
   }
@@ -1175,11 +1182,15 @@ export async function listPlansByRun(taskRunId: string): Promise<TaskPlanView[]>
 
 /** AG-1.0-TASKRUN-REWORK-INTENT-01：刷新会话任务计划（回合 done/error 后；查询失败不阻塞，best-effort）。 */
 export async function refreshSessionPlans(sessionId: string): Promise<void> {
+  const originEpoch = agWorkspaceEpoch;
+  const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   try {
     const runs = await listSessionTaskRuns(sessionId);
+    if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
     const latest = runs[0];
     if (latest) {
       const plans = await listPlansByRun(latest.taskRunId);
+      if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
       agStore.hydrateSessionPlans(sessionId, plans);
     }
   } catch {
@@ -1188,6 +1199,8 @@ export async function refreshSessionPlans(sessionId: string): Promise<void> {
 }
 
 let agWorkspaceEpoch = 0;
+const hydratingSessions = new Map<string, Promise<void>>();
+const TURN_EVENT_HYDRATION_CONCURRENCY = 6;
 
 function isWorkspaceScopeCurrent(
   originWorkspaceId: string | undefined,
@@ -1200,114 +1213,136 @@ function isWorkspaceScopeCurrent(
 }
 
 export async function ensureAgentSessionTurns(sessionId: string): Promise<void> {
+  const existing = hydratingSessions.get(sessionId);
+  if (existing) return existing;
   const originEpoch = agWorkspaceEpoch;
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
-  const session = agStore.getSnapshot().sessions.find((s) => s.id === sessionId);
-  if (!session || session.turnsLoaded) return;
-  const persistedTurns = await dispatchCall<AgentTurnDto[]>("ag.list_turns", { sessionId });
-  if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
-  const turns = persistedTurns.map(toCurrentTurnProjection);
-  const recoveredByTurn = new Map<string, AgTurnEvent[]>();
-  for (const turn of turns) {
-    const recovered = await listTurnEvents(turn.turn_id, 0).catch((error) => {
-      console.error("ag.list_turn_events history recovery failed", turn.turn_id, error);
-      return [];
-    });
-    if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
-    const safe: AgTurnEvent[] = [];
-    let seq = 0;
-    let terminal = false;
-    for (const event of [...(Array.isArray(recovered) ? recovered : [])].sort((a, b) => a.seq - b.seq)) {
-      if (terminal || event.turnId !== turn.turn_id || !Number.isSafeInteger(event.seq) || event.seq <= seq) continue;
-      seq = event.seq;
-      safe.push(event);
-      terminal = event.type === "done" || event.type === "error";
-    }
-    recoveredByTurn.set(turn.turn_id, safe);
-    const previous = turn.payload.assistantMessage;
-    const isTerminalStatus = terminal || turn.status !== "draft";
-    if (!previous?.content || previous.error) {
-      const body = safe
-        .filter((event): event is Extract<AgTurnEvent, { type: "chunk" | "clarification_required" }> =>
-          event.type === "chunk" || event.type === "clarification_required")
-        .map((event) => event.text)
-        .join("");
-      if (body) {
-        turn.payload.assistantMessage = {
-          id: previous?.id ?? `hist-${turn.turn_id}-body`,
-          role: "assistant",
-          content: body,
-          streaming: false,
-          error: false,
-          ...(turn.internal_continuation ? { internalContinuation: true } : {}),
-        };
-      }
-    }
-    if (!turn.payload.toolSummaries.length) {
-      const replayedTools: AgentTurnPayloadV2["toolSummaries"] = [];
-      const indexById = new Map<string, number>();
-      const anchorId = turn.payload.assistantMessage?.id;
-      for (const event of safe) {
-        if (event.type === "tool_request") {
-          const p = typeof event.params === "object" && event.params ? JSON.stringify(event.params) : "";
-          const inputSummary = p && p !== "{}" ? p.slice(0, 80) : undefined;
-          indexById.set(event.toolCallId, replayedTools.length);
-          replayedTools.push({
-            id: event.toolCallId,
-            name: event.toolName,
-            inputSummary,
-            state: isTerminalStatus ? "skipped" : "executing",
-            anchorMessageId: anchorId,
-          });
-        } else if (event.type === "tool_result") {
-          const idx = indexById.get(event.toolCallId);
-          const rawResult = (event.result ?? "").toString();
-          const resultText = rawResult.slice(0, 80);
-          if (idx !== undefined) {
-            const toolName = replayedTools[idx].name;
-            const deliverables = toolName === "present_deliverables"
-              ? (parseDeliverablesResult(rawResult) ?? undefined)
-              : undefined;
-            replayedTools[idx] = {
-              ...replayedTools[idx],
-              state: event.success ? "done" : "failed",
-              resultSummary: resultText || replayedTools[idx].inputSummary,
-              deliverables,
+  const isCurrent = () => isWorkspaceScopeCurrent(originWorkspaceId, originEpoch);
+  const run = (async () => {
+    const session = agStore.getSnapshot().sessions.find((s) => s.id === sessionId);
+    if (!session || session.turnsLoaded) return;
+    const persistedTurns = await dispatchCall<AgentTurnDto[]>("ag.list_turns", { sessionId });
+    if (!isCurrent()) return;
+    const turns = persistedTurns.map(toCurrentTurnProjection);
+    const recoveredByTurn = new Map<string, AgTurnEvent[]>();
+    // 有界并发拉取回合事件，消除长会话历史水合的 N+1 串行 IPC 瀑布。
+    for (let i = 0; i < turns.length; i += TURN_EVENT_HYDRATION_CONCURRENCY) {
+      const batch = turns.slice(i, i + TURN_EVENT_HYDRATION_CONCURRENCY);
+      const batchResults = await Promise.all(
+        batch.map((turn) =>
+          listTurnEvents(turn.turn_id, 0).catch((error) => {
+            console.error("ag.list_turn_events history recovery failed", turn.turn_id, error);
+            return [] as AgTurnEvent[];
+          }),
+        ),
+      );
+      if (!isCurrent()) return;
+      batch.forEach((turn, idx) => {
+        const recovered = batchResults[idx];
+        const safe: AgTurnEvent[] = [];
+        let seq = 0;
+        let terminal = false;
+        for (const event of [...(Array.isArray(recovered) ? recovered : [])].sort((a, b) => a.seq - b.seq)) {
+          if (terminal || event.turnId !== turn.turn_id || !Number.isSafeInteger(event.seq) || event.seq <= seq) continue;
+          seq = event.seq;
+          safe.push(event);
+          terminal = event.type === "done" || event.type === "error";
+        }
+        recoveredByTurn.set(turn.turn_id, safe);
+        const previous = turn.payload.assistantMessage;
+        const isTerminalStatus = terminal || turn.status !== "draft";
+        if (!previous?.content || previous.error) {
+          const body = safe
+            .filter((event): event is Extract<AgTurnEvent, { type: "chunk" | "clarification_required" }> =>
+              event.type === "chunk" || event.type === "clarification_required")
+            .map((event) => event.text)
+            .join("");
+          if (body) {
+            turn.payload.assistantMessage = {
+              id: previous?.id ?? `hist-${turn.turn_id}-body`,
+              role: "assistant",
+              content: body,
+              streaming: false,
+              error: false,
+              ...(turn.internal_continuation ? { internalContinuation: true } : {}),
             };
           }
         }
+        if (!turn.payload.toolSummaries.length) {
+          const replayedTools: AgentTurnPayloadV2["toolSummaries"] = [];
+          const indexById = new Map<string, number>();
+          const anchorId = turn.payload.assistantMessage?.id;
+          for (const event of safe) {
+            if (event.type === "tool_request") {
+              const p = typeof event.params === "object" && event.params ? JSON.stringify(event.params) : "";
+              const inputSummary = p && p !== "{}" ? p.slice(0, 80) : undefined;
+              indexById.set(event.toolCallId, replayedTools.length);
+              replayedTools.push({
+                id: event.toolCallId,
+                name: event.toolName,
+                inputSummary,
+                state: isTerminalStatus ? "skipped" : "executing",
+                anchorMessageId: anchorId,
+              });
+            } else if (event.type === "tool_result") {
+              const idx = indexById.get(event.toolCallId);
+              const rawResult = (event.result ?? "").toString();
+              const resultText = rawResult.slice(0, 80);
+              if (idx !== undefined) {
+                const toolName = replayedTools[idx].name;
+                const deliverables = toolName === "present_deliverables"
+                  ? (parseDeliverablesResult(rawResult) ?? undefined)
+                  : undefined;
+                replayedTools[idx] = {
+                  ...replayedTools[idx],
+                  state: event.success ? "done" : "failed",
+                  resultSummary: resultText || replayedTools[idx].inputSummary,
+                  deliverables,
+                };
+              }
+            }
+          }
+          if (replayedTools.length) {
+            turn.payload.toolSummaries = replayedTools;
+          }
+        }
+      });
+    }
+    const projected = projectTurns(turns);
+    await hydrateDiffRefsForTurns(turns, isCurrent);
+    if (!isCurrent()) return;
+    agStore.hydrateSessionTurns(sessionId, projected.messages, projected.toolCalls);
+    for (const turn of turns) {
+      const events = recoveredByTurn.get(turn.turn_id) ?? [];
+      let lastSafeSeq = 0;
+      let eventTerminal = false;
+      for (const event of [...events].sort((left, right) => left.seq - right.seq)) {
+        if (
+          event.turnId !== turn.turn_id
+          || !Number.isSafeInteger(event.seq)
+          || event.seq <= lastSafeSeq
+          || eventTerminal
+        ) continue;
+        lastSafeSeq = event.seq;
+        if (event.type === "project_report") {
+          agStore.projectProjectReport(turn.turn_id, event.report);
+        }
+        if (event.type === "done") agStore.setTurnCompletionReason(sessionId, turn.turn_id, event.stopReason);
+        if (event.type === "done" || event.type === "error") eventTerminal = true;
       }
-      if (replayedTools.length) {
-        turn.payload.toolSummaries = replayedTools;
-      }
+      agStore.seedTurnEventProjection(turn.turn_id, Math.max(turn.payload.lastEventSeq, lastSafeSeq),
+        eventTerminal || (turn.status !== "draft" && turn.status !== "clarifying"));
+    }
+    await refreshSessionTaskRuns(sessionId);
+  })();
+  hydratingSessions.set(sessionId, run);
+  try {
+    await run;
+  } finally {
+    if (hydratingSessions.get(sessionId) === run) {
+      hydratingSessions.delete(sessionId);
     }
   }
-  const projected = projectTurns(turns);
-  await hydrateDiffRefsForTurns(turns);
-  if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
-  agStore.hydrateSessionTurns(sessionId, projected.messages, projected.toolCalls);
-  for (const turn of turns) {
-    const events = recoveredByTurn.get(turn.turn_id) ?? [];
-    let lastSafeSeq = 0;
-    let eventTerminal = false;
-    for (const event of [...events].sort((left, right) => left.seq - right.seq)) {
-      if (
-        event.turnId !== turn.turn_id
-        || !Number.isSafeInteger(event.seq)
-        || event.seq <= lastSafeSeq
-        || eventTerminal
-      ) continue;
-      lastSafeSeq = event.seq;
-      if (event.type === "project_report") {
-        agStore.projectProjectReport(turn.turn_id, event.report);
-      }
-      if (event.type === "done") agStore.setTurnCompletionReason(sessionId, turn.turn_id, event.stopReason);
-      if (event.type === "done" || event.type === "error") eventTerminal = true;
-    }
-    agStore.seedTurnEventProjection(turn.turn_id, Math.max(turn.payload.lastEventSeq, lastSafeSeq),
-      eventTerminal || (turn.status !== "draft" && turn.status !== "clarifying"));
-  }
-  await refreshSessionTaskRuns(sessionId);
 }
 
 /** Channel 中断后的安全补流入口；事件仍由相同 seq reducer 去重与终态冻结。 */
@@ -1406,20 +1441,21 @@ export async function inspectTurnEffects(sessionId: string, turnId: string): Pro
 export async function hydrateAgentHistory(): Promise<void> {
   const originEpoch = agWorkspaceEpoch;
   const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
+  const isCurrent = () => isWorkspaceScopeCurrent(originWorkspaceId, originEpoch);
   try {
     const res = await dispatchCall<AgentSessionsResponse>("ag.list_sessions", {});
-    if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
+    if (!isCurrent()) return;
     if (!res.sessions.length) {
       agStore.resetEmpty();
       return;
     }
-    await loadPersistedDiffs();
-    if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
+    await loadPersistedDiffs(isCurrent);
+    if (!isCurrent()) return;
     agStore.hydrateSessions(res.sessions.map(toSession), res.active_session_id ?? undefined);
     await ensureAgentSessionTurns(agStore.getSnapshot().activeSessionId);
   } catch (e) {
     console.error(`ag.list_sessions failed ${JSON.stringify(e)}`);
-    if (isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) {
+    if (isCurrent()) {
       agStore.reset();
     }
   }
@@ -1433,7 +1469,9 @@ export function newAgentSession(): string {
 
 export function switchAgentSession(id: string): void {
   agStore.switchSession(id);
-  void ensureAgentSessionTurns(id);
+  void ensureAgentSessionTurns(id).catch((error) => {
+    console.error("ensureAgentSessionTurns failed", id, error);
+  });
   void persistAgentSessionsMetadata();
 }
 
@@ -1447,6 +1485,7 @@ const turnSaveChain = new Map<string, Promise<void>>();
 /** 切换/关闭工作区时取消在途回合并重置 agService 模块级状态，防止跨工作区串台与无界内存增长。 */
 export function resetAgServiceState(): void {
   agWorkspaceEpoch += 1;
+  hydratingSessions.clear();
   const active = agStore.getSnapshot().activeTurn;
   if (active?.sessionId && active?.turnId) {
     void invoke("ag_cancel_turn", {
@@ -2080,7 +2119,7 @@ async function startTurnWithOptions(
           if (ev.stopReason !== "cancelled") {
             const originWorkspaceId = workspaceId;
             queueMicrotask(() => {
-              if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== originWorkspaceId) return;
+              if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
               const snap = agStore.getSnapshot();
               if (snap.sending || snap.pendingDecision) return;
               if (clarifyingTurns.has(sessionId)) return;
@@ -2123,10 +2162,10 @@ async function startTurnWithOptions(
           if (["AG_GW_STREAM_TIMEOUT", "AG_GW_STREAM_ERR", "GW_STREAM_ERR"].includes(ev.code) && ev.retriable) {
             const originWorkspaceId = workspaceId;
             void (async () => {
-              if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== originWorkspaceId) return;
+              if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
               await refreshSessionTaskRuns(sessionId);
               if (
-                workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== originWorkspaceId
+                !isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)
                 || agStore.getSnapshot().sending
                 || agStore.getSnapshot().pendingDecision
               ) {
@@ -2348,7 +2387,7 @@ async function startTurnWithOptions(
           // 旧卡是否还能安全裁决由 accept/save 路径按实际基线校验，不在生成时静默改写生命周期。
           // 已打开非激活文档在 diff 返回时即受控预览到其 LogicalState；预览不自动接受。
           if (projection?.draft_mode === "open_session" && state === "pending") {
-            await applyOpenSessionDiff(ev.diffId);
+            await applyOpenSessionDiff(ev.diffId, () => isWorkspaceScopeCurrent(workspaceId, originEpoch));
             if (!isWorkspaceScopeCurrent(workspaceId, originEpoch)) {
               terminalSeen = true;
               finish();
@@ -2595,11 +2634,21 @@ async function startTurnWithOptions(
 }
 
 /** Phase 4 · 运行中轻量补充纠偏：不强杀当前回合，将用户补充写入后端 SteerInbox，在下一步平滑生效。 */
-export async function steerActiveTurn(text: string, references: ReferencePayload[] = []): Promise<boolean> {
+export async function steerActiveTurn(
+  text: string,
+  references: ReferencePayload[] = [],
+  targetSessionId?: string,
+): Promise<boolean> {
   const trimmed = text.trim();
   if (!trimmed) return false;
   const snapshot = agStore.getSnapshot();
-  const sessionId = snapshot.activeTurn?.sessionId ?? snapshot.activeSessionId;
+  const activeSessionId = snapshot.activeTurn?.sessionId;
+  const expectedSessionId = targetSessionId ?? snapshot.activeSessionId;
+  // 严格跨会话隔离：仅允许向本会话自己的活跃回合补充，禁止把会话 B 的排队提示注入会话 A。
+  if (activeSessionId && expectedSessionId && activeSessionId !== expectedSessionId) {
+    return false;
+  }
+  const sessionId = activeSessionId ?? expectedSessionId;
   if (!sessionId) return false;
   try {
     const accepted = await invoke<boolean>("ag_steer_turn", { sessionId, text: trimmed, references });

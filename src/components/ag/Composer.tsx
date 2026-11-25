@@ -17,6 +17,7 @@ import {
 import { workspaceShell } from "../../store/workspaceShell";
 import { modelKey, modelStore, useModelStore } from "../../store/modelStore";
 import { cancelActiveTurn, listPresetModels, startTurn } from "../../services/agService";
+import { EditQueueBar } from "./EditQueueBar";
 import { useWsStore } from "../../store/wsStore";
 import {
   DOC_REF_MIME,
@@ -268,15 +269,23 @@ export function Composer() {
     sessionId,
     sessionMode,
     sending,
+    sendingOtherSession,
     blockedByDecision,
     resumingClarification,
     queuedCount,
   } = useAgStoreSelector((state) => {
     const session = activeSession(state);
+    const activeTurnSessionId = state.activeTurn?.sessionId ?? null;
+    const isAnotherKnownSession =
+      activeTurnSessionId !== null
+      && activeTurnSessionId !== session.id
+      && state.sessions.some((s) => s.id === activeTurnSessionId);
+    const sendingInThisSession = state.sending && !isAnotherKnownSession;
     return {
       sessionId: session.id,
       sessionMode: session.mode,
-      sending: state.sending,
+      sending: sendingInThisSession,
+      sendingOtherSession: state.sending && isAnotherKnownSession,
       blockedByDecision: state.pendingDecision?.sessionId === session.id,
       resumingClarification: session.messages.some((message) => message.turnStatus === "clarifying"),
       queuedCount: session.queuedPrompts?.length ?? 0,
@@ -505,8 +514,14 @@ export function Composer() {
     const snapshot = serializeEditor(editor);
     if (!snapshot.prompt.trim() && snapshot.references.length === 0) return;
 
-    // 运行中 Enter 不再打断：进入待发队列；队列行的「补充」才是立即注入。
-    if (agStore.getSnapshot().sending) {
+    // 运行中 Enter 不再打断：本会话运行中进入待发队列；其他会话运行中禁止入队以免滞留。
+    const liveAg = agStore.getSnapshot();
+    if (liveAg.sending) {
+      const liveTurnSession = liveAg.activeTurn?.sessionId ?? null;
+      if (liveTurnSession !== null && liveTurnSession !== draftSessionIdRef.current) {
+        setModelError("其他会话正在生成，请待其完成或切回原会话后再发送。");
+        return;
+      }
       if (queuedCount >= MAX_QUEUED_PROMPTS) return;
       const added = agStore.enqueuePrompt(draftSessionIdRef.current, {
         prompt: snapshot.prompt.trim() || "请参考以上引用内容",
@@ -660,6 +675,19 @@ export function Composer() {
           存在待你决策的任务项：请先在上方裁决区完成决策（确认并继续 / 取消），完成后才能继续对话。
         </div>
       )}
+      <EditQueueBar
+        disabled={sending || blockedByDecision}
+        onSubmitBatch={(prompt) => {
+          if (!currentModel) {
+            setModelError(`AG_MODEL_UNAVAILABLE：所选模型 ${agentModelKey} 不可用，请先重新选择。`);
+            return;
+          }
+          setModelError("");
+          void Promise.resolve(startTurn(prompt)).catch((error: unknown) => {
+            setModelError(error instanceof Error ? error.message : "模型选择不可用，未发送请求。");
+          });
+        }}
+      />
       {draft.tokens.length > 0 && (
         <div className="composer-mentions" aria-label="草稿引用">
           {visibleTokens.map((token) => (
@@ -775,16 +803,18 @@ export function Composer() {
           <button
             className={`composer-send composer-send-main ${sendCls}`}
             onClick={sending ? () => void cancelActiveTurn() : send}
-            disabled={!sending && !canSend}
+            disabled={!sending && (!canSend || sendingOtherSession)}
             aria-label={sending ? "停止当前 Agent 回合" : "发送"}
             title={
               sending
                 ? "停止当前 Agent 回合"
-                : blockedByDecision
-                  ? "存在待决策项，请先在上方裁决"
-                  : canSend
-                    ? "发送（Enter）"
-                    : "输入内容或引用后可发送"
+                : sendingOtherSession
+                  ? "其他会话正在生成，请稍候或切回原会话"
+                  : blockedByDecision
+                    ? "存在待决策项，请先在上方裁决"
+                    : canSend
+                      ? "发送（Enter）"
+                      : "输入内容或引用后可发送"
             }
           >
             {sending ? (

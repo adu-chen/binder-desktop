@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { EXPIRED_REASON_TEXT, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
+import { agStore, useAgStoreSelector } from "../../store/agStore";
 import { acceptDiff, rejectDiff } from "../../services/deService";
 import { startTurn } from "../../services/agService";
 import { revealBlock } from "../../services/edLocate";
@@ -291,6 +292,21 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   const readonly = Boolean(diff.readonly || batchUnavailable);
   const [expanded, setExpanded] = useState(false);
   const [locateFailed, setLocateFailed] = useState(false);
+  const [acting, setActing] = useState(false);
+  const actingRef = useRef(false);
+  const turnBusy = useAgStoreSelector((s) => s.sending || Boolean(s.pendingDecision));
+  const runCardAction = (fn: () => Promise<unknown>) => {
+    if (actingRef.current) return;
+    actingRef.current = true;
+    setActing(true);
+    void Promise.resolve()
+      .then(fn)
+      .catch((error) => console.error("[de-diff] card action failed", error))
+      .finally(() => {
+        actingRef.current = false;
+        setActing(false);
+      });
+  };
   const previewRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   // DiffCard 右键（CTX-MENU-01）：仅 pending 且可裁决态提供接受/拒绝快捷入口。
@@ -368,13 +384,13 @@ export function DiffCard({ diff }: { diff: DiffView }) {
   // DiffCard 右键菜单（仅 pending 且非 readonly：接受/拒绝；动作复用 de.accept/reject_diff）。
   const onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
-    if (state !== "pending" || readonly || previewQueued) return;
+    if (state !== "pending" || readonly || previewQueued || actingRef.current) return;
     setCtxMenu({ x: event.clientX, y: event.clientY });
   };
-  const ctxMenuItems: ContextMenuDef[] | null = ctxMenu && state === "pending" && !readonly && !previewQueued
+  const ctxMenuItems: ContextMenuDef[] | null = ctxMenu && state === "pending" && !readonly && !previewQueued && !acting
     ? [
-        { type: "item", id: "accept", label: "接受", onSelect: () => void acceptDiff(diffId) },
-        { type: "item", id: "reject", label: "拒绝", onSelect: () => void rejectDiff(diffId) },
+        { type: "item", id: "accept", label: "接受", onSelect: () => runCardAction(() => acceptDiff(diffId)) },
+        { type: "item", id: "reject", label: "拒绝", onSelect: () => runCardAction(() => rejectDiff(diffId)) },
       ]
     : null;
 
@@ -440,45 +456,52 @@ export function DiffCard({ diff }: { diff: DiffView }) {
               <>
                 <button
                   className="diffcard-accept"
-                  disabled={previewQueued}
+                  disabled={previewQueued || acting}
                   title={previewQueued ? "等待编辑器完成预览后才能接受" : undefined}
-                  onClick={() => void acceptDiff(diffId)}
+                  onClick={() => runCardAction(() => acceptDiff(diffId))}
                 >
                   {previewQueued ? "预览准备中…" : "接受 ⏎"}
                 </button>
-                <button className="ghost" onClick={() => void rejectDiff(diffId)}>拒绝 ⌫</button>
+                <button className="ghost" disabled={acting} onClick={() => runCardAction(() => rejectDiff(diffId))}>拒绝 ⌫</button>
               </>
             )}
             {state === "conflict" && !readonly && (
               <>
                 <button className="diffcard-accept" disabled>接受 ⏎</button>
-                <button className="ghost" onClick={() => void rejectDiff(diffId)}>拒绝 ⌫</button>
+                <button className="ghost" disabled={acting} onClick={() => runCardAction(() => rejectDiff(diffId))}>拒绝 ⌫</button>
               </>
             )}
             {state === "expired" && !readonly && (
               <>
                 <button
+                  disabled={acting || turnBusy}
+                  title={turnBusy ? "当前有进行中的回合或待决策项，请稍后再试" : undefined}
                   onClick={() => {
-                    const target = diff.relPath ? `文档 ${diff.relPath}` : "当前文档";
-                    const loc = diff.locationLabel ? `（${diff.locationLabel}）` : "";
-                    void rejectDiff(diffId).then(() =>
-                      startTurn(`请基于最新文档状态，重新生成针对${target}${loc}「${title}」的修改建议。`, {
+                    const snap = agStore.getSnapshot();
+                    if (snap.sending || snap.pendingDecision) return;
+                    runCardAction(async () => {
+                      const target = diff.relPath ? `文档 ${diff.relPath}` : "当前文档";
+                      const loc = diff.locationLabel ? `（${diff.locationLabel}）` : "";
+                      await rejectDiff(diffId);
+                      const afterReject = agStore.getSnapshot();
+                      if (afterReject.sending || afterReject.pendingDecision) return;
+                      await startTurn(`请基于最新文档状态，重新生成针对${target}${loc}「${title}」的修改建议。`, {
                         targetSessionId: diff.sessionId,
-                      }),
-                    ).catch((error) => console.error("[de-diff] regenerate expired diff failed", error));
+                      });
+                    });
                   }}
                 >
                   重新生成
                 </button>
-                <button className="ghost" onClick={() => void rejectDiff(diffId)}>关闭</button>
+                <button className="ghost" disabled={acting} onClick={() => runCardAction(() => rejectDiff(diffId))}>关闭</button>
               </>
             )}
             {state === "error" && !readonly && (
               <>
                 {canRetryError
-                  ? <button onClick={() => void acceptDiff(diffId)}>重试 ↻</button>
+                  ? <button disabled={acting} onClick={() => runCardAction(() => acceptDiff(diffId))}>重试 ↻</button>
                   : <span className="diffcard-status diffcard-status-error">需重新生成修改建议</span>}
-                <button className="ghost" onClick={() => void rejectDiff(diffId)}>
+                <button className="ghost" disabled={acting} onClick={() => runCardAction(() => rejectDiff(diffId))}>
                   {canRetryError ? "拒绝" : "关闭"}
                 </button>
               </>

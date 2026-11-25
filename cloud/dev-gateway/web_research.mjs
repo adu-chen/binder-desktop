@@ -3,7 +3,10 @@
 // 强制 DNS 解析后 SSRF 校验、跨源重定向阻断、响应体上限与 HTML 正文清洗。
 
 import { lookup as dnsLookup } from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+import { Readable } from 'node:stream';
 
 export const MAX_FETCH_BYTES = 2 * 1024 * 1024; // 2 MiB
 export const MAX_REDIRECTS = 5;
@@ -18,6 +21,29 @@ export class WebResearchError extends Error {
     this.statusCode = statusCode;
     this.retriable = retriable;
   }
+}
+
+function parseIpv6Groups(bare) {
+  let normalized = bare;
+  const lastColon = normalized.lastIndexOf(':');
+  if (lastColon !== -1 && normalized.slice(lastColon + 1).includes('.')) {
+    const v4 = normalized.slice(lastColon + 1).split('.').map(Number);
+    if (v4.length !== 4 || v4.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    const hi = ((v4[0] << 8) | v4[1]).toString(16);
+    const lo = ((v4[2] << 8) | v4[3]).toString(16);
+    normalized = `${normalized.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+  const halves = normalized.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+  if (missing < 0 || (halves.length === 1 && left.length !== 8)) return null;
+  const parts = [...left, ...Array(missing).fill('0'), ...right];
+  if (parts.length !== 8) return null;
+  const groups = parts.map((p) => Number.parseInt(p, 16));
+  if (groups.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) return null;
+  return groups;
 }
 
 export function isPrivateOrReservedIp(rawIp) {
@@ -42,14 +68,29 @@ export function isPrivateOrReservedIp(rawIp) {
   }
   if (version === 6) {
     const bare = ip.split('%')[0];
-    if (bare === '::' || bare === '::1') return true;
-    if (bare.startsWith('fc') || bare.startsWith('fd')) return true; // ULA fc00::/7
-    if (bare.startsWith('fe8') || bare.startsWith('fe9') || bare.startsWith('fea') || bare.startsWith('feb')) {
-      return true; // link-local fe80::/10
+    const g = parseIpv6Groups(bare);
+    if (!g) return true;
+    const prefixZero = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0;
+    // :: (unspecified) or ::1 (loopback)
+    if (prefixZero && g[5] === 0 && g[6] === 0 && (g[7] === 0 || g[7] === 1)) return true;
+    // ULA fc00::/7, link-local fe80::/10, multicast ff00::/8
+    if ((g[0] & 0xfe00) === 0xfc00) return true;
+    if ((g[0] & 0xffc0) === 0xfe80) return true;
+    if ((g[0] & 0xff00) === 0xff00) return true;
+    // NAT64 well-known 64:ff9b::/96 and local-use 64:ff9b:1::/48
+    if (g[0] === 0x0064 && g[1] === 0xff9b) return true;
+    // 6to4 (2002:aabb:ccdd::/48) carrying an embedded IPv4 address
+    if (g[0] === 0x2002) {
+      const v4 = `${g[1] >> 8}.${g[1] & 0xff}.${g[2] >> 8}.${g[2] & 0xff}`;
+      if (isPrivateOrReservedIp(v4)) return true;
     }
-    if (bare.startsWith('ff')) return true; // multicast
-    if (bare.startsWith('::ffff:')) {
-      return isPrivateOrReservedIp(bare.slice('::ffff:'.length));
+    // IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d / ::7f00:1),
+    // and RFC 2765 IPv4-translated (::ffff:0:a.b.c.d)
+    const isMappedOrCompat = prefixZero && (g[5] === 0xffff || g[5] === 0);
+    const isTranslated = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0;
+    if (isMappedOrCompat || isTranslated) {
+      const v4 = `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`;
+      return isPrivateOrReservedIp(v4);
     }
     return false;
   }
@@ -89,11 +130,11 @@ export function validatePublicUrlSyntax(rawUrl) {
   return parsed;
 }
 
-export async function assertPublicWebUrl(rawUrl, resolver = dnsLookup) {
+async function resolvePublicWebTarget(rawUrl, resolver = dnsLookup) {
   const parsed = validatePublicUrlSyntax(rawUrl);
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (net.isIP(host)) {
-    return parsed;
+    return { url: parsed, records: [{ address: host, family: net.isIP(host) }] };
   }
   let records;
   try {
@@ -104,6 +145,7 @@ export async function assertPublicWebUrl(rawUrl, resolver = dnsLookup) {
   if (!Array.isArray(records) || records.length === 0) {
     throw new WebResearchError('AG_WEB_FETCH_FAILED', `域名无有效解析记录：${host}`, 502, true);
   }
+  const validated = [];
   for (const rec of records) {
     if (isPrivateOrReservedIp(rec?.address)) {
       throw new WebResearchError(
@@ -113,26 +155,81 @@ export async function assertPublicWebUrl(rawUrl, resolver = dnsLookup) {
         false,
       );
     }
+    const family = rec.family === 6 || net.isIP(rec.address) === 6 ? 6 : 4;
+    validated.push({ address: rec.address, family });
   }
-  return parsed;
+  return { url: parsed, records: validated };
+}
+
+export async function assertPublicWebUrl(rawUrl, resolver = dnsLookup) {
+  const { url } = await resolvePublicWebTarget(rawUrl, resolver);
+  return url;
+}
+
+// 零依赖 DNS 固定直连（node:http / node:https）：强制连接层仅使用已通过 SSRF 校验的 IP 记录，
+// 彻底阻断 assertPublicWebUrl 与实际 TCP 连接之间的 DNS 重绑定 TOCTOU，且无外部依赖。
+function pinnedHttpGet(urlObj, records, { signal, headers }) {
+  return new Promise((resolve, reject) => {
+    const primary = records[0];
+    const mod = urlObj.protocol === 'https:' ? https : http;
+    const req = mod.request(
+      urlObj,
+      {
+        method: 'GET',
+        headers,
+        signal,
+        lookup(_hostname, options, callback) {
+          if (typeof options === 'function') {
+            options(null, primary.address, primary.family);
+            return;
+          }
+          if (options?.all) {
+            callback(null, records);
+            return;
+          }
+          callback(null, primary.address, primary.family);
+        },
+      },
+      (res) => {
+        const responseHeaders = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (Array.isArray(v)) {
+            for (const item of v) responseHeaders.append(k, item);
+          } else if (v !== undefined) {
+            responseHeaders.set(k, v);
+          }
+        }
+        const status = res.statusCode ?? 0;
+        resolve({
+          status,
+          ok: status >= 200 && status < 300,
+          headers: responseHeaders,
+          body: Readable.toWeb(res),
+        });
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 function decodeHtmlEntities(text) {
   return text
     .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
       const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
     })
     .replace(/&#([0-9]+);/g, (_, dec) => {
       const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
-    });
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    // &amp; 放在最后解码，防止 &amp;lt; 被二次解码为 <。
+    .replace(/&amp;/gi, '&');
 }
 
 export function extractHtmlReadable(html) {
@@ -192,7 +289,8 @@ export async function fetchPublicWebPage(
   } = {},
 ) {
   const boundedMaxChars = Math.min(Math.max(Number(maxChars) || 6000, 500), 10_000);
-  let currentUrl = await assertPublicWebUrl(rawUrl, resolver);
+  let target = await resolvePublicWebTarget(rawUrl, resolver);
+  let currentUrl = target.url;
   const initialOrigin = currentUrl.origin;
 
   const controller = new AbortController();
@@ -206,15 +304,21 @@ export async function fetchPublicWebPage(
   try {
     let redirects = 0;
     while (true) {
-      const resp = await fetchImpl(currentUrl.toString(), {
-        method: 'GET',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: {
-          'User-Agent': 'BinderWebResearch/1.0 (+https://binder.local)',
-          Accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.1',
-        },
-      });
+      const reqHeaders = {
+        'User-Agent': 'BinderWebResearch/1.0 (+https://binder.local)',
+        Accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.1',
+      };
+      const resp = fetchImpl === fetch && target.records.length > 0
+        ? await pinnedHttpGet(currentUrl, target.records, {
+            signal: controller.signal,
+            headers: reqHeaders,
+          })
+        : await fetchImpl(currentUrl.toString(), {
+            method: 'GET',
+            redirect: 'manual',
+            signal: controller.signal,
+            headers: reqHeaders,
+          });
 
       if (resp.status >= 300 && resp.status < 400) {
         const location = resp.headers.get('location');
@@ -234,7 +338,8 @@ export async function fetchPublicWebPage(
             false,
           );
         }
-        currentUrl = await assertPublicWebUrl(nextUrl.toString(), resolver);
+        target = await resolvePublicWebTarget(nextUrl.toString(), resolver);
+        currentUrl = target.url;
         continue;
       }
 

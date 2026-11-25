@@ -64,10 +64,18 @@ fn deliver_to_gateway(_key: &str) -> bool {
 /// 不写日志）。dev 门禁桩=Pass（真实订阅裁决归服务端 X-FORBID-002，正式版补）。
 pub async fn upload_to_gateway(provider: &str, mut key: String) -> Result<(), IpcError> {
     let url = format!("{}/byok/keys", crate::ent::gateway::gw_base_url());
+    let token = match crate::ent::gateway::ensure_session_token().await {
+        Ok(t) => t,
+        Err(e) => {
+            zeroize(&mut key);
+            return Err(e);
+        }
+    };
     // key 借入 body 上送；send 后就地清零原 key（一次性、零残留）。
     let body = serde_json::json!({ "provider": provider, "api_key": &key });
     let result = crate::ent::gateway::pooled_gateway_client()?
         .post(&url)
+        .bearer_auth(&token)
         .json(&body)
         .send()
         .await;
@@ -76,12 +84,17 @@ pub async fn upload_to_gateway(provider: &str, mut key: String) -> Result<(), Ip
 
     match result {
         Ok(r) if r.status().is_success() => Ok(()),
-        Ok(r) => Err(IpcError::new(
-            "ENT_BYOK_GW_HTTP",
-            &format!("BYOK 上送失败：网关 HTTP {}", r.status()),
-            true,
-            false,
-        )),
+        Ok(r) => {
+            if r.status().as_u16() == 401 {
+                crate::ent::gateway::clear_session_token();
+            }
+            Err(IpcError::new(
+                "ENT_BYOK_GW_HTTP",
+                &format!("BYOK 上送失败：网关 HTTP {}", r.status()),
+                true,
+                r.status().as_u16() == 401,
+            ))
+        }
         Err(e) => Err(IpcError::new(
             "ENT_BYOK_GW_UNREACHABLE",
             &format!("BYOK 上送失败：dev 网关不可达（{e}）。请先启动 cloud/dev-gateway。"),
@@ -94,8 +107,10 @@ pub async fn upload_to_gateway(provider: &str, mut key: String) -> Result<(), Ip
 /// dev GW 已配置 BYOK provider 列表（脱敏 key_preview，PI-GW-02）：客户端仅展示状态，不回显明文。
 pub async fn list_providers() -> Result<Vec<serde_json::Value>, IpcError> {
     let url = format!("{}/byok/providers", crate::ent::gateway::gw_base_url());
+    let token = crate::ent::gateway::ensure_session_token().await?;
     let resp = crate::ent::gateway::pooled_gateway_client()?
         .get(&url)
+        .bearer_auth(&token)
         .send()
         .await
         .map_err(|e| {
@@ -107,11 +122,14 @@ pub async fn list_providers() -> Result<Vec<serde_json::Value>, IpcError> {
         )
     })?;
     if !resp.status().is_success() {
+        if resp.status().as_u16() == 401 {
+            crate::ent::gateway::clear_session_token();
+        }
         return Err(IpcError::new(
             "ENT_BYOK_GW_HTTP",
             &format!("BYOK 状态查询失败：网关 HTTP {}", resp.status()),
             true,
-            false,
+            resp.status().as_u16() == 401,
         ));
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| {
@@ -130,14 +148,16 @@ pub async fn list_providers() -> Result<Vec<serde_json::Value>, IpcError> {
 }
 
 /// 删除指定 provider 的 BYOK 密钥（立即生效，A-GW-M-D-01 PI-GW-02）：客户端仅传 provider 标识
-/// （值域受限：deepseek/openai/anthropic，直接路径拼接，不引入额外依赖）。
+/// （值域受限：deepseek/openai/anthropic/gemini，直接路径拼接，不引入额外依赖）。
 pub async fn delete_key(provider: &str) -> Result<(), IpcError> {
     let url = format!(
         "{}/byok/keys/{provider}",
         crate::ent::gateway::gw_base_url()
     );
+    let token = crate::ent::gateway::ensure_session_token().await?;
     let resp = crate::ent::gateway::pooled_gateway_client()?
         .delete(&url)
+        .bearer_auth(&token)
         .send()
         .await
         .map_err(|e| {
@@ -149,11 +169,14 @@ pub async fn delete_key(provider: &str) -> Result<(), IpcError> {
             )
         })?;
     if !resp.status().is_success() {
+        if resp.status().as_u16() == 401 {
+            crate::ent::gateway::clear_session_token();
+        }
         return Err(IpcError::new(
             "ENT_BYOK_GW_HTTP",
             &format!("BYOK 删除失败：网关 HTTP {}", resp.status()),
             true,
-            false,
+            resp.status().as_u16() == 401,
         ));
     }
     Ok(())

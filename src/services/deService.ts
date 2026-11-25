@@ -114,12 +114,18 @@ function applyOpenSessionPatch(diff: DiffView, content: string, editFormat: stri
   return null;
 }
 
-async function expireDiff(diffId: string, reason: ExpiredReason, errorCode: string): Promise<void> {
+async function expireDiff(
+  diffId: string,
+  reason: ExpiredReason,
+  errorCode: string,
+  isCurrent?: () => boolean,
+): Promise<void> {
   try {
     await callCommand("de.expire_diff", { diffId, reason: errorCode });
   } catch (e) {
     console.error(`de.expire_diff failed ${errMsg(e)}`);
   }
+  if (isCurrent && !isCurrent()) return;
   deStore.expireLocal(diffId, { expiredReason: reason, errorCode });
 }
 
@@ -163,12 +169,14 @@ export async function expireOverlappingPendingDiffs(
   exceptDiffIds: string[],
   targetBlockIds: string[],
   isFullDocumentReplace = false,
+  isCurrent?: () => boolean,
 ): Promise<void> {
   if (!isFullDocumentReplace && targetBlockIds.length === 0) return;
   const exceptSet = new Set(exceptDiffIds);
   const targetSet = new Set(targetBlockIds);
   const diffs = deStore.getSnapshot().diffs;
   for (const d of diffs) {
+    if (isCurrent && !isCurrent()) return;
     if (exceptSet.has(d.diffId)) continue;
     if (d.relPath !== relPath || d.state !== "pending") continue;
     const candidateIds = extractDiffTargetBlockIds(d);
@@ -176,7 +184,7 @@ export async function expireOverlappingPendingDiffs(
       || d.patchKind === "replace_document"
       || candidateIds.some((id) => targetSet.has(id));
     if (overlaps) {
-      await expireDiff(d.diffId, "document_revision_advanced", "DE_OVERLAPPING_BLOCK_SUPERSEDED");
+      await expireDiff(d.diffId, "document_revision_advanced", "DE_OVERLAPPING_BLOCK_SUPERSEDED", isCurrent);
     }
   }
 }
@@ -241,9 +249,10 @@ export async function persistImageDiffSnapshots(
   });
 }
 
-export async function loadPersistedDiffs(): Promise<void> {
+export async function loadPersistedDiffs(isCurrent?: () => boolean): Promise<void> {
   try {
     const list = await callCommand<PendingDiffDto[]>("de.list_diffs", { status: "pending" });
+    if (isCurrent && !isCurrent()) return;
     const existing = new Set(deStore.getSnapshot().diffs.map((d) => d.diffId));
     for (const d of list) {
       if (existing.has(d.diff_id)) continue;
@@ -299,33 +308,33 @@ export async function loadPersistedDiffs(): Promise<void> {
  * rules:    BR-CORE-STATE-001
  * boundary: in=PendingDiffForExistingInactiveLogicalState | out=ControlledLogicalStatePreviewWithoutAcceptanceOrDiskWrite
  */
-export async function applyOpenSessionDiff(diffId: string): Promise<void> {
+export async function applyOpenSessionDiff(diffId: string, isCurrent?: () => boolean): Promise<void> {
   const diff = deStore.getSnapshot().diffs.find((d) => d.diffId === diffId);
   if (!diff || diff.draftMode !== "open_session" || diff.state !== "pending") return;
   if (!diff.relPath) {
-    await expireDiff(diffId, "block_resolve_failed", "DE_OPEN_SESSION_REL_PATH_MISSING");
+    await expireDiff(diffId, "block_resolve_failed", "DE_OPEN_SESSION_REL_PATH_MISSING", isCurrent);
     return;
   }
   if (diff.relPath === edStore.getSnapshot().openPath) {
-    await expireDiff(diffId, "document_revision_advanced", "DE_OPEN_SESSION_ACTIVE_PATH");
+    await expireDiff(diffId, "document_revision_advanced", "DE_OPEN_SESSION_ACTIVE_PATH", isCurrent);
     return;
   }
   if (typeof diff.baseSessionVersion !== "number" || !diff.baseContentHash) {
-    await expireDiff(diffId, "document_revision_advanced", "DE_OPEN_SESSION_BASE_MISSING");
+    await expireDiff(diffId, "document_revision_advanced", "DE_OPEN_SESSION_BASE_MISSING", isCurrent);
     return;
   }
   const session = edStore.getSnapshot().sessions[diff.relPath];
   if (!session || session.content === null) {
-    await expireDiff(diffId, "block_resolve_failed", "ED_OPEN_SESSION_REQUIRED");
+    await expireDiff(diffId, "block_resolve_failed", "ED_OPEN_SESSION_REQUIRED", isCurrent);
     return;
   }
   if (diff.patchKind === "block_ops" || diff.patchKind === "style_ops" || diff.patchKind === "table_ops" || diff.patchKind === "image_ops") {
-    await expireDiff(diffId, "apply_replace_failed", "ED_OPEN_SESSION_STRUCTURED_OPS_UNSUPPORTED");
+    await expireDiff(diffId, "apply_replace_failed", "ED_OPEN_SESSION_STRUCTURED_OPS_UNSUPPORTED", isCurrent);
     return;
   }
   const nextContent = applyOpenSessionPatch(diff, session.content, session.editFormat, session.contentFormat);
   if (nextContent === null) {
-    await expireDiff(diffId, "block_resolve_failed", "ED_OPEN_SESSION_APPLY_FAILED");
+    await expireDiff(diffId, "block_resolve_failed", "ED_OPEN_SESSION_APPLY_FAILED", isCurrent);
     return;
   }
   const applied = edStore.applySessionContent(
@@ -335,18 +344,20 @@ export async function applyOpenSessionDiff(diffId: string): Promise<void> {
     diff.baseContentHash,
   );
   if (!applied.ok) {
-    await expireDiff(diffId, "document_revision_advanced", applied.code);
+    await expireDiff(diffId, "document_revision_advanced", applied.code, isCurrent);
     return;
   }
   // 审计修复（2026-07-26 · D1）：open_session diff 不再 auto-accept。apply 只修改 session 内容，
   // 不调用 de.accept_draft_diff。accept 由后续用户操作驱动。
   await persistSessionSnapshot(applied.snapshot);
+  if (isCurrent && !isCurrent()) return;
   deStore.markDraftApplied(diffId, session.content, session.tabState, nextContent);
   await expireOverlappingPendingDiffs(
     diff.relPath,
     [diffId],
     extractDiffTargetBlockIds(diff),
     diff.patchKind === "replace_document",
+    isCurrent,
   );
 }
 

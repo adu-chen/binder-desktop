@@ -611,3 +611,49 @@ test('Gemini translates systemInstruction, multimodal inlineData, functionDeclar
   expect(orphanReqs[0].contents[1].role).toBe('model');
   expect(orphanReqs[0].contents[2].role).toBe('user');
 });
+
+test('Gemini sanitizes additionalProperties/oneOf in tool schemas and maps SAFETY finishReason to content_filter', async () => {
+  const gemini = { kind: 'gemini', url: 'https://example.invalid/gemini' };
+  const { output, requests } = await runProvider(
+    [{ candidates: [{ content: { role: 'model', parts: [{ text: '已拦截' }] }, finishReason: 'SAFETY' }] }],
+    gemini,
+    {
+      model: 'gemini-2.5-pro',
+      messages: [{ role: 'user', content: '测试' }],
+      tools: [
+        {
+          type: 'function',
+          function: {
+            name: 'propose_edit',
+            description: '编辑文档',
+            parameters: {
+              $schema: 'http://json-schema.org/draft-07/schema#',
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                target: {
+                  oneOf: [
+                    { type: 'object', additionalProperties: false, properties: { block_id: { type: 'string' } } },
+                    { type: 'object', additionalProperties: false, properties: { block_index: { type: 'integer' } } },
+                  ],
+                },
+              },
+              required: ['target', 'non_existent'],
+            },
+          },
+        },
+      ],
+    },
+  );
+  const params = requests[0].tools[0].functionDeclarations[0].parameters;
+  expect(params.additionalProperties).toBeUndefined();
+  expect(params.$schema).toBeUndefined();
+  expect(params.properties.target.oneOf).toBeUndefined();
+  expect(params.properties.target.type).toBe('object');
+  expect(params.properties.target.properties).toHaveProperty('block_id');
+  expect(params.properties.target.properties).toHaveProperty('block_index');
+  expect(params.required).toEqual(['target']);
+  const doneFrame = output.split('\n\n').find((part) => part.startsWith('event: done'));
+  const donePayload = JSON.parse(doneFrame.slice(doneFrame.indexOf('data: ') + 6));
+  expect(donePayload.stop_reason).toBe('content_filter');
+});

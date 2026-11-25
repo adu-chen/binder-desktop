@@ -368,7 +368,7 @@ fn invocation_client() -> Result<reqwest::Client, IpcError> {
 }
 
 /// 取认证凭据而非授权结论；失败保留认证边界，不伪装成缺令牌或门禁拒绝。
-async fn ensure_session_token() -> Result<String, IpcError> {
+pub(crate) async fn ensure_session_token() -> Result<String, IpcError> {
     if let Some(tok) = shared_session_cache_enabled()
         .then(|| SESSION_TOKEN.lock().ok().and_then(|g| g.as_ref().cloned()))
         .flatten()
@@ -453,7 +453,7 @@ fn request_failure(kind: CloudFailure, error: &reqwest::Error) -> IpcError {
 }
 
 /// 清会话令牌（门禁拒绝/令牌过期 → 下轮重登录）。
-fn clear_session_token() {
+pub(crate) fn clear_session_token() {
     if !shared_session_cache_enabled() {
         return;
     }
@@ -679,7 +679,7 @@ fn parse_gateway_sse_frame(raw: &[u8]) -> Result<(GatewaySseEvent, usize), IpcEr
                 .ok_or_else(invalid_shape)?;
             if !matches!(
                 reason,
-                "stop" | "end_turn" | "stop_sequence" | "length" | "max_tokens" | "content_filter"
+                "stop" | "end_turn" | "stop_sequence" | "length" | "max_tokens" | "content_filter" | "pause_turn"
             ) {
                 return Err(invalid_shape());
             }
@@ -897,7 +897,9 @@ fn completion_accounting(raw: &serde_json::Value) -> serde_json::Value {
     let usage = raw.get("usage").filter(|u| u.is_object()).map(|usage| {
         serde_json::json!({"promptTokens":number(&usage["promptTokens"]),
             "completionTokens":number(&usage["completionTokens"]),"totalTokens":number(&usage["totalTokens"]),
-            "reasoningTokens":number(&usage["reasoningTokens"])})
+            "reasoningTokens":number(&usage["reasoningTokens"]),
+            "cacheReadTokens":number(&usage["cacheReadTokens"]),
+            "cacheWriteTokens":number(&usage["cacheWriteTokens"])})
     });
     let pending = raw["pendingToolArguments"].as_array().map(|calls| calls.iter().take(16).map(|call| {
         let hash = call["argumentsSha256"].as_str().filter(|s| s.len()==64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -1378,7 +1380,7 @@ where
         return Ok(RoundOutcome::Failed(IpcError::new(
             &format!("AG_GW_HTTP_{code}"),
             &message,
-            code >= 500 || code == 401,
+            code >= 500 || code == 401 || code == 429,
             code == 401,
         )));
     }
@@ -1396,6 +1398,10 @@ fn runtime_build_id() -> &'static str {
             include_str!("gateway.rs"),
             include_str!("../ag/model_output.rs"),
             include_str!("../ag/turn_tool_loop.rs"),
+            include_str!("../ag/turn_loop_batch.rs"),
+            include_str!("../ag/turn_loop_budget.rs"),
+            include_str!("../ag/turn_loop_provider.rs"),
+            include_str!("../ag/turn_core_adapter.rs"),
             include_str!("../ag/turn_runtime.rs"),
             include_str!("../ag/task.rs"),
             include_str!("../ag/prompt_runtime.rs"),
@@ -1952,7 +1958,7 @@ pub async fn assist_complete_stream(
         return Err(IpcError::new(
             &format!("AG_GW_HTTP_{code}"),
             &msg,
-            code >= 500 || code == 401,
+            code >= 500 || code == 401 || code == 429,
             code == 401,
         ));
     }
@@ -2077,6 +2083,9 @@ pub async fn invoke_web_research(
         )
     })?;
     if !status.is_success() {
+        if status.as_u16() == 401 {
+            clear_session_token();
+        }
         let code = body
             .get("code")
             .and_then(|v| v.as_str())
@@ -2093,7 +2102,7 @@ pub async fn invoke_web_research(
         let retriable = body
             .get("retriable")
             .and_then(|v| v.as_bool())
-            .unwrap_or(status.is_server_error());
+            .unwrap_or(status.is_server_error() || status.as_u16() == 429);
         let reauth = body
             .get("reauth_required")
             .and_then(|v| v.as_bool())

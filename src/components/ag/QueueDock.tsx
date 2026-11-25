@@ -11,12 +11,20 @@ const EMPTY_QUEUE: QueuedPromptItem[] = [];
  * 不展示自动发送/停止后手动发送等提示；禁止状态下按钮不可点击，仅通过 title 表达原因。
  */
 export const QueueDock = memo(function QueueDock() {
-  const { sessionId, items, sending, blockedByDecision } = useAgStoreSelector((state) => {
+  const { sessionId, items, sendingInThisSession, sendingOtherSession, blockedByDecision } = useAgStoreSelector((state) => {
     const session = activeSession(state);
+    const activeTurnSessionId = state.activeTurn?.sessionId ?? null;
+    const isAnotherKnownSession =
+      activeTurnSessionId !== null
+      && activeTurnSessionId !== session.id
+      && state.sessions.some((s) => s.id === activeTurnSessionId);
+    const sendingInThisSession = state.sending && !isAnotherKnownSession;
+    const sendingOtherSession = state.sending && isAnotherKnownSession;
     return {
       sessionId: session.id,
       items: session.queuedPrompts ?? EMPTY_QUEUE,
-      sending: state.sending,
+      sendingInThisSession,
+      sendingOtherSession,
       blockedByDecision: state.pendingDecision?.sessionId === session.id,
     };
   }, shallowEqual);
@@ -42,12 +50,16 @@ export const QueueDock = memo(function QueueDock() {
   };
 
   const deliver = async (item: QueuedPromptItem) => {
-    if (blockedByDecision || deliveringRef.current.has(item.id)) return;
+    const live = agStore.getSnapshot();
+    const liveActiveTurnSession = live.activeTurn?.sessionId ?? null;
+    const liveSendingInThisSession = live.sending && (liveActiveTurnSession === null || liveActiveTurnSession === sessionId);
+    const liveSendingOtherSession = live.sending && !liveSendingInThisSession;
+    if (blockedByDecision || liveSendingOtherSession || deliveringRef.current.has(item.id)) return;
     deliveringRef.current.add(item.id);
     setDeliveringIds((prev) => new Set(prev).add(item.id));
     try {
-      if (sending) {
-        // 运行中任意行都可立即补充；成功才移除，失败保留队列项。
+      if (liveSendingInThisSession) {
+        // 运行中仅允许向当前会话的活跃回合补充；成功才移除，失败保留队列项。
         const accepted = await steerActiveTurn(item.prompt, item.references);
         if (accepted) {
           agStore.removeQueuedPrompt(sessionId, item.id);
@@ -130,12 +142,20 @@ export const QueueDock = memo(function QueueDock() {
               <button
                 type="button"
                 className="queuedock-btn queuedock-send"
-                title={blockedByDecision ? "存在待决策项，暂不可操作" : sending ? "补充到当前回合" : "发送"}
-                aria-label={sending ? "补充" : "发送"}
-                disabled={blockedByDecision || deliveringIds.has(item.id)}
+                title={
+                  blockedByDecision
+                    ? "存在待决策项，暂不可操作"
+                    : sendingOtherSession
+                      ? "其他会话正在生成，待其完成后可发送"
+                      : sendingInThisSession
+                        ? "补充到当前回合"
+                        : "发送"
+                }
+                aria-label={sendingInThisSession ? "补充" : "发送"}
+                disabled={blockedByDecision || sendingOtherSession || deliveringIds.has(item.id)}
                 onClick={() => void deliver(item)}
               >
-                {sending ? (
+                {sendingInThisSession ? (
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M9 14 4 9l5-5" />
                     <path d="M4 9h9a7 7 0 0 1 7 7v3" />

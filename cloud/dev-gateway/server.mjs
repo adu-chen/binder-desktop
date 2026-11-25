@@ -56,9 +56,38 @@ const PRESET_MODELS = [
   { provider: 'gemini', model: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', source: 'preset' },
 ];
 
+const MAX_JSON_BODY_BYTES = 16 * 1024 * 1024; // 16 MiB 请求体上限，防止本地 OOM
+
+function isAllowedCorsOrigin(origin) {
+  if (typeof origin !== 'string' || !origin) return false;
+  return (
+    origin === 'tauri://localhost'
+    || origin === 'https://tauri.localhost'
+    || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+  );
+}
+
+function extractBearerToken(req, body) {
+  const auth = req.headers?.authorization;
+  if (typeof auth === 'string' && /^Bearer\s+/i.test(auth)) {
+    const token = auth.replace(/^Bearer\s+/i, '').trim();
+    if (token) return token;
+  }
+  return typeof body?.token === 'string' && body.token.trim() ? body.token.trim() : null;
+}
+
 async function readJson(req) {
   const chunks = [];
-  for await (const c of req) chunks.push(c);
+  let total = 0;
+  for await (const c of req) {
+    total += c.length;
+    if (total > MAX_JSON_BODY_BYTES) {
+      const err = new Error('request body too large');
+      err.statusCode = 413;
+      throw err;
+    }
+    chunks.push(c);
+  }
   if (!chunks.length) return {};
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
@@ -133,8 +162,13 @@ function invokeTrace(req) {
 }
 
 const server = createServer(async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Binder-Turn-Id, X-Binder-Round-Index');
+  const origin = req.headers?.origin;
+  if (isAllowedCorsOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Binder-Turn-Id, X-Binder-Round-Index');
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
@@ -150,8 +184,8 @@ const server = createServer(async (req, res) => {
     let body;
     try {
       body = await readJson(req);
-    } catch {
-      return json(res, 400, { error: 'invalid json' });
+    } catch (err) {
+      return json(res, err?.statusCode === 413 ? 413 : 400, { error: err?.statusCode === 413 ? 'payload too large' : 'invalid json' });
     }
     return json(res, 200, login(body.email));
   }
@@ -161,35 +195,53 @@ const server = createServer(async (req, res) => {
     let body;
     try {
       body = await readJson(req);
-    } catch {
-      return json(res, 400, { error: 'invalid json' });
+    } catch (err) {
+      return json(res, err?.statusCode === 413 ? 413 : 400, { error: err?.statusCode === 413 ? 'payload too large' : 'invalid json' });
     }
     return json(res, 200, checkGate(body.token));
   }
 
-  // BYOK 代持（不回显密钥）。
+  // BYOK 代持（不回显密钥；强制会话令牌鉴权，防本地浏览器 CSRF 篡改密钥）。
   if (req.method === 'POST' && req.url === '/byok/keys') {
     let body;
     try {
       body = await readJson(req);
-    } catch {
-      return json(res, 400, { error: 'invalid json' });
+    } catch (err) {
+      return json(res, err?.statusCode === 413 ? 413 : 400, { error: err?.statusCode === 413 ? 'payload too large' : 'invalid json' });
+    }
+    const token = extractBearerToken(req, body);
+    const verdict = checkGate(token);
+    if (verdict.verdict !== 'passed') {
+      return json(res, verdict.reauth_required ? 401 : 403, { error: 'unauthorized', reason: verdict.reason });
     }
     if (!PROVIDERS[body.provider] || !body.api_key) {
-      return json(res, 400, { error: 'require { provider(openai|deepseek|anthropic), api_key }' });
+      return json(res, 400, { error: `require { provider(${Object.keys(PROVIDERS).join('|')}), api_key }` });
     }
     setByokKey(body.provider, body.api_key);
     return json(res, 200, { ok: true, provider: body.provider });
   }
 
-  // BYOK 已配置 provider 列表（脱敏 preview，PI-GW-02）。
+  // BYOK 已配置 provider 列表（脱敏 preview，PI-GW-02；强制会话令牌鉴权）。
   if (req.method === 'GET' && req.url === '/byok/providers') {
+    const verdict = checkGate(extractBearerToken(req));
+    if (verdict.verdict !== 'passed') {
+      return json(res, verdict.reauth_required ? 401 : 403, { error: 'unauthorized', reason: verdict.reason });
+    }
     return json(res, 200, { providers: listByokProviders() });
   }
 
-  // BYOK 删除指定 provider 密钥，立即生效。
+  // BYOK 删除指定 provider 密钥，立即生效（强制会话令牌鉴权）。
   if (req.method === 'DELETE' && req.url.startsWith('/byok/keys/')) {
-    const provider = decodeURIComponent(req.url.slice('/byok/keys/'.length));
+    const verdict = checkGate(extractBearerToken(req));
+    if (verdict.verdict !== 'passed') {
+      return json(res, verdict.reauth_required ? 401 : 403, { error: 'unauthorized', reason: verdict.reason });
+    }
+    let provider;
+    try {
+      provider = decodeURIComponent(req.url.slice('/byok/keys/'.length));
+    } catch {
+      return json(res, 400, { error: 'invalid provider path encoding' });
+    }
     deleteByokKey(provider);
     return json(res, 200, { ok: true, provider });
   }
@@ -216,10 +268,11 @@ const server = createServer(async (req, res) => {
     let body;
     try {
       body = await readJson(req);
-    } catch {
+    } catch (err) {
       if (abortController.signal.aborted) return;
-      trace('request_rejected', { reason: 'invalid_json' });
-      return json(res, 400, { error: 'invalid json' });
+      const tooLarge = err?.statusCode === 413;
+      trace('request_rejected', { reason: tooLarge ? 'payload_too_large' : 'invalid_json' });
+      return json(res, tooLarge ? 413 : 400, { error: tooLarge ? 'payload too large' : 'invalid json' });
     }
     if (abortController.signal.aborted) return;
     trace('request_body_parsed');
@@ -340,8 +393,12 @@ const server = createServer(async (req, res) => {
     let body;
     try {
       body = await readJson(req);
-    } catch {
-      return json(res, 400, { code: 'AG_WEB_INVALID_JSON', error: 'invalid json' });
+    } catch (err) {
+      const tooLarge = err?.statusCode === 413;
+      return json(res, tooLarge ? 413 : 400, {
+        code: tooLarge ? 'AG_WEB_PAYLOAD_TOO_LARGE' : 'AG_WEB_INVALID_JSON',
+        error: tooLarge ? 'payload too large' : 'invalid json',
+      });
     }
     const verdict = checkGate(body.token);
     if (verdict.verdict !== 'passed') {

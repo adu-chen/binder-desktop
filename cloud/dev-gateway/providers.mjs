@@ -547,15 +547,161 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
         ...(normalizedUsage ? { usage: normalizedUsage } : {}),
       });
     } else if (finishReason) {
+      const normalizedStop = finishReason === 'refusal'
+        ? 'content_filter'
+        : finishReason === 'pause_turn'
+          ? 'stop'
+          : finishReason;
       const proof = { textUtf8Bytes: contentBytes, textSha256: contentHash.copy().digest('hex'), contentDeltaCount };
       const accounting = { requestedMaxTokens: body.max_tokens, usage: safeUsage(rawUsage), pendingToolArguments: pendingArguments(toolAcc) };
-      onStage?.('upstream_completion_observed', { stopReason: finishReason, ...proof, ...accounting });
-      sse(res, 'done', { stop_reason: finishReason, text_proof: proof, completion_observation: accounting });
+      onStage?.('upstream_completion_observed', { stopReason: normalizedStop, ...proof, ...accounting });
+      sse(res, 'done', { stop_reason: normalizedStop, text_proof: proof, completion_observation: accounting });
     }
   } finally {
     onStage?.('upstream_capacity_summary', { requestedMaxTokens: body.max_tokens,
       usage: safeUsage(rawUsage), pendingToolArguments: pendingArguments(toolAcc) });
     onStage?.('upstream_text_fingerprint', { textUtf8Bytes: contentBytes, textSha256: contentHash.digest('hex'), streamComplete });
+  }
+}
+
+function mergeSanitizedSchemas(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  if (a.type === 'string' && b.type === 'string' && Array.isArray(a.enum) && Array.isArray(b.enum)) {
+    const mergedEnum = [...new Set([...a.enum, ...b.enum])];
+    return { ...a, enum: mergedEnum };
+  }
+  if (a.type === 'object' && b.type === 'object') {
+    const properties = { ...(a.properties ?? {}) };
+    for (const [k, v] of Object.entries(b.properties ?? {})) {
+      properties[k] = k in properties ? mergeSanitizedSchemas(properties[k], v) : v;
+    }
+    const out = { type: 'object' };
+    if (a.description || b.description) out.description = a.description || b.description;
+    if (Object.keys(properties).length > 0) out.properties = properties;
+    return out;
+  }
+  if (a.type === 'array' && b.type === 'array') {
+    return {
+      type: 'array',
+      ...(a.description || b.description ? { description: a.description || b.description } : {}),
+      items: mergeSanitizedSchemas(a.items, b.items) ?? { type: 'string' },
+    };
+  }
+  return a;
+}
+
+// Gemini v1beta Schema proto 不接受 additionalProperties / oneOf / anyOf / $schema / default / $defs 等 OpenAI JSON Schema 字段，
+// 且要求 ARRAY 必带 items、OBJECT 不可带空 properties: {}；必须递归清洗，否则启用工具的 Gemini 2.5 Pro 回合会直接返回 HTTP 400。
+export function sanitizeGeminiSchema(schema) {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
+    return { type: 'string' };
+  }
+  const union = Array.isArray(schema.oneOf)
+    ? schema.oneOf
+    : Array.isArray(schema.anyOf)
+      ? schema.anyOf
+      : null;
+  if (union && union.length > 0) {
+    const nonNull = union.filter((branch) => branch && typeof branch === 'object' && branch.type !== 'null');
+    if (nonNull.length === 1) {
+      const merged = { ...schema, ...nonNull[0] };
+      delete merged.oneOf;
+      delete merged.anyOf;
+      return sanitizeGeminiSchema(merged);
+    }
+    const sanitizedBranches = nonNull.map((branch) => sanitizeGeminiSchema(branch));
+    const allObjects = sanitizedBranches.length > 0 && sanitizedBranches.every((b) => b.type === 'object');
+    if (allObjects) {
+      let merged = sanitizedBranches[0];
+      for (let i = 1; i < sanitizedBranches.length; i++) {
+        merged = mergeSanitizedSchemas(merged, sanitizedBranches[i]);
+      }
+      if (typeof schema.description === 'string' && schema.description) merged.description = schema.description;
+      return merged;
+    }
+    const allArrays = sanitizedBranches.length > 0 && sanitizedBranches.every((b) => b.type === 'array');
+    if (allArrays) {
+      let merged = sanitizedBranches[0];
+      for (let i = 1; i < sanitizedBranches.length; i++) {
+        merged = mergeSanitizedSchemas(merged, sanitizedBranches[i]);
+      }
+      if (typeof schema.description === 'string' && schema.description) merged.description = schema.description;
+      return merged;
+    }
+    const fallback = sanitizedBranches[0] ?? { type: 'string' };
+    if (typeof schema.description === 'string' && schema.description && !fallback.description) {
+      return { ...fallback, description: schema.description };
+    }
+    return fallback;
+  }
+  const out = {};
+  if (typeof schema.type === 'string') {
+    out.type = schema.type;
+  } else if (Array.isArray(schema.type)) {
+    const nonNullType = schema.type.find((t) => typeof t === 'string' && t !== 'null');
+    if (nonNullType) out.type = nonNullType;
+  }
+  if (typeof schema.description === 'string' && schema.description) {
+    out.description = schema.description;
+  }
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+    const stringValues = schema.enum.filter((v) => typeof v === 'string');
+    if (stringValues.length > 0) {
+      out.enum = stringValues;
+      if (!out.type) out.type = 'string';
+    } else if (!out.type && schema.enum.every((v) => typeof v === 'number')) {
+      out.type = schema.enum.every((v) => Number.isInteger(v)) ? 'integer' : 'number';
+    }
+  }
+  if (typeof schema.format === 'string' && schema.format) {
+    out.format = schema.format;
+  }
+  if (schema.items && typeof schema.items === 'object') {
+    out.items = sanitizeGeminiSchema(schema.items);
+    if (!out.type) out.type = 'array';
+  }
+  if (schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)) {
+    const props = {};
+    for (const [k, v] of Object.entries(schema.properties)) {
+      props[k] = sanitizeGeminiSchema(v);
+    }
+    if (Object.keys(props).length > 0) {
+      out.properties = props;
+      if (Array.isArray(schema.required)) {
+        const req = schema.required.filter((r) => typeof r === 'string' && r in props);
+        if (req.length > 0) out.required = req;
+      }
+    }
+    if (!out.type) out.type = 'object';
+  }
+  if (out.type === 'array' && !out.items) {
+    out.items = { type: 'string' };
+  }
+  if (!out.type) {
+    out.type = 'string';
+  }
+  return out;
+}
+
+function normalizeGeminiFinishReason(finishReason) {
+  switch (finishReason) {
+    case 'MAX_TOKENS':
+      return 'length';
+    case 'STOP':
+    case 'MALFORMED_FUNCTION_CALL':
+    case 'FINISH_REASON_UNSPECIFIED':
+    case 'OTHER':
+      return 'stop';
+    case 'SAFETY':
+    case 'RECITATION':
+    case 'PROHIBITED_CONTENT':
+    case 'BLOCKLIST':
+    case 'SPII':
+    case 'IMAGE_SAFETY':
+      return 'content_filter';
+    default:
+      return 'stop';
   }
 }
 
@@ -620,11 +766,16 @@ function toGeminiPayload(messages, tools, maxTokens) {
   if (systemParts.length) body.systemInstruction = { parts: systemParts };
   if (Array.isArray(tools) && tools.length) {
     body.tools = [{
-      functionDeclarations: tools.map((t) => ({
-        name: t.function?.name,
-        description: t.function?.description ?? '',
-        parameters: t.function?.parameters ?? { type: 'object', properties: {} },
-      })),
+      functionDeclarations: tools.map((t) => {
+        const sanitized = sanitizeGeminiSchema(t.function?.parameters ?? { type: 'object' });
+        const hasProps = sanitized.type === 'object' && sanitized.properties && Object.keys(sanitized.properties).length > 0;
+        return {
+          name: t.function?.name,
+          description: t.function?.description ?? '',
+          // Gemini v1beta 拒绝无参工具传空 properties: {}，零参工具直接省略 parameters。
+          ...(hasProps ? { parameters: sanitized } : {}),
+        };
+      }),
     }];
   }
   const requestedMaxTokens = outputLimit(maxTokens);
@@ -724,7 +875,7 @@ async function streamGemini(provider, { model, messages, apiKey, maxTokens, tool
         ...(usage ? { usage } : {}),
       });
     } else if (finishReason) {
-      const normalizedStop = finishReason === 'MAX_TOKENS' ? 'length' : finishReason === 'STOP' ? 'stop' : finishReason.toLowerCase();
+      const normalizedStop = normalizeGeminiFinishReason(finishReason);
       const proof = { textUtf8Bytes: contentBytes, textSha256: contentHash.copy().digest('hex'), contentDeltaCount };
       const accounting = { requestedMaxTokens: requestedMaxTokens ?? null, usage, pendingToolArguments: [] };
       onStage?.('upstream_completion_observed', { stopReason: normalizedStop, ...proof, ...accounting });

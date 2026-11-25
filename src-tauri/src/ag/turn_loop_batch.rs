@@ -544,10 +544,14 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         exec: ToolCallExecOutcome,
         call_index: usize,
         calls_len: usize,
+        remaining_calls: &[crate::ent::gateway::GwToolCall],
+        control_error: Option<&IpcError>,
     ) -> Result<ToolCallFlow, IpcError> {
         use ag::tool::ToolLoopEvent as TlEv;
         let mut stop_after_current_tool = false;
         if let Some(decision) = exec.decision {
+            // 挂起决策前为同一批次未执行的尾部 tool_call 补齐 skipped 回执，防止恢复回合因孤儿 tool_call_id 报 HTTP 400。
+            self.append_skipped_tool_receipts(remaining_calls, control_error);
             self.park_decision_handoff(decision, flags.final_only_correction_pending)?;
             return Ok(ToolCallFlow::Ended);
         }
@@ -615,6 +619,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         params: &serde_json::Value,
         call_index: usize,
         calls_len: usize,
+        remaining_calls: &[crate::ent::gateway::GwToolCall],
         control_error: Option<&IpcError>,
         final_only_after_rejection: bool,
         model_call_ordinal: usize,
@@ -732,7 +737,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 }
             }
         }
-        self.finalize_tool_call(flags, exec, call_index, calls_len)
+        self.finalize_tool_call(flags, exec, call_index, calls_len, remaining_calls, control_error)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -881,6 +886,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                 &parsed_params[call_index],
                                 call_index,
                                 calls.len(),
+                                &calls[call_index + 1..],
                                 control_error,
                                 final_only_after_rejection,
                                 model_call_ordinal,
@@ -894,6 +900,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             ToolCallFlow::Ended => return Ok(LoopFlow::Ended),
                             ToolCallFlow::Continue { stop } => {
                                 if stop {
+                                    self.append_skipped_tool_receipts(
+                                        &calls[call_index + 1..],
+                                        control_error,
+                                    );
                                     return Ok(LoopFlow::Continue);
                                 }
                             }
@@ -908,6 +918,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             &parsed_params[call_index],
                             call_index,
                             calls.len(),
+                            &calls[call_index + 1..],
                             control_error,
                             final_only_after_rejection,
                             model_call_ordinal,
@@ -921,6 +932,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         ToolCallFlow::Ended => return Ok(LoopFlow::Ended),
                         ToolCallFlow::Continue { stop } => {
                             if stop {
+                                self.append_skipped_tool_receipts(
+                                    &calls[call_index + 1..],
+                                    control_error,
+                                );
                                 return Ok(LoopFlow::Continue);
                             }
                         }
@@ -929,5 +944,34 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             }
         }
         Ok(LoopFlow::Continue)
+    }
+
+    /// 当 propose_edit 成功后提前结束本批工具循环时，为同一 assistant.tool_calls 中未执行的尾部调用
+    /// 补齐 role="tool" 跳过回执，维持 1:1 tool_call_id 配对，避免下一轮被四大 Provider 拒判 HTTP 400。
+    fn append_skipped_tool_receipts(
+        &mut self,
+        remaining_calls: &[crate::ent::gateway::GwToolCall],
+        control_error: Option<&IpcError>,
+    ) {
+        if remaining_calls.is_empty() {
+            return;
+        }
+        let skipped_payload = serde_json::json!({
+            "skipped": true,
+            "reason": "PROPOSAL_RECORDED_EARLY_STOP",
+            "message": "前序 propose_edit 已生成待审阅修改建议并结束本批工具执行，本调用已延后跳过，未产生任何副作用。"
+        })
+        .to_string();
+        for skipped in remaining_calls {
+            let msg = serde_json::json!({
+                "role": "tool",
+                "tool_call_id": skipped.id,
+                "content": skipped_payload,
+            });
+            self.st.messages.push(msg.clone());
+            if control_error.is_none() {
+                self.st.continuation_messages.push(msg);
+            }
+        }
     }
 }
