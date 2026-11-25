@@ -146,6 +146,15 @@ pub fn sha256_text(value: &str) -> String {
     format!("{:x}", Sha256::digest(value.as_bytes()))
 }
 
+/// 数据面统一围栏（防提示注入）：中性化正文中的字面 `[/DATA-ONLY]` 闭合标签，
+/// 防止文档、网页或工具输出伪造权限边界或逃逸数据围栏。
+pub fn fence_data_only(source: &str, content: &str) -> String {
+    let sanitized = content
+        .replace("[/DATA-ONLY]", "[/DATA-ONLY-ESCAPED]")
+        .replace("[/data-only]", "[/data-only-escaped]");
+    format!("[DATA-ONLY {source}]\n{sanitized}\n[/DATA-ONLY]")
+}
+
 /// 统一预算口径（BR-AG-DATA-002 预算结果）：以实际序列化 messages + tools 的字符数估算输入 token，
 /// 供 gate 与 audit 使用同一口径，避免仅信封之和导致的低估。估算为 ceil(chars / 4)（dev 近似）。
 pub fn estimate_serialized_input_tokens(

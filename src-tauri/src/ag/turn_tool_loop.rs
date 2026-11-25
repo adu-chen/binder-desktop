@@ -115,11 +115,12 @@ fn checkpoint_after_read_clarification(
     // read scope on resume. Never release a guard protecting any prior non-read operation
     // (including uncertain/rejected receipts).
     let read_guard = messages.iter().any(|message| {
-        message["role"] == "system" && message["layer"] == "read_failure_final_only"
+        matches!(message["role"].as_str(), Some("system" | "user"))
+            && message["layer"] == "read_failure_final_only"
     });
     if read_guard && !has_non_read_calls(messages, scope) {
         messages.retain(|message| {
-            !(message["role"] == "system"
+            !(matches!(message["role"].as_str(), Some("system" | "user"))
                 && matches!(
                     message["layer"].as_str(),
                     Some("read_failure_final_only" | "protocol_correction_final_only")
@@ -143,14 +144,18 @@ fn correction_instruction(final_only: bool) -> serde_json::Value {
  */
 fn correction_instruction_for_protocol(final_only: bool, protocol: &str) -> serde_json::Value {
     serde_json::json!({
-        "role":"system",
+        "role":"user",
         "layer": if final_only { "protocol_correction_final_only" } else { "protocol_correction" },
         "content": if final_only {
-            "上一响应的控制封套或工具参数被拒绝。受拒调用未执行，其他调用的事实以已有回执为准。工具权限已冻结，禁止重新提交工具或重放操作。只重新输出合法 final 或 clarify 控制封套及回答；只能陈述既有回执支持的事实。"
+            if protocol == ag::model_output::BATCH_TOOL_PROTOCOL {
+                "上一响应的控制封套或工具参数被拒绝。受拒调用未执行，其他调用的事实以已有回执为准。工具权限已冻结，禁止重新提交工具或重放操作。只重新输出合法 final 或 clarify 控制封套及回答；只能陈述既有回执支持的事实。"
+            } else {
+                "[RUNTIME DIRECTIVE] 上一响应的工具参数被拒绝且工具权限已冻结，受拒调用未执行，禁止重新提交工具或重放操作。请直接用自然语言如实说明已有回执支持的事实，严禁输出任何控制标签或 JSON 封套。"
+            }
         } else if protocol == ag::model_output::BATCH_TOOL_PROTOCOL {
             "上一响应的控制封套或工具参数被拒绝。受拒调用未执行，其他调用的事实以已有回执为准。直接回答/澄清（包括工具失败、受阻或解释错误）都须先输出合法final/clarify控制封套，再输出正文；不得以Markdown标题开头。修正未执行参数可用新调用ID提交一次binder_tool_batch，参数含唯一control及calls[{toolName,params}]，业务params不重复控制；不能增加范围或重放已执行/效果未知操作。不要输出代码围栏或前置说明。"
         } else {
-            "上一响应的控制封套或工具参数被拒绝。受拒调用未执行，其他调用的事实以已有回执为准。直接回答/澄清须先输出合法final/clarify控制封套，再输出正文；不得以Markdown标题开头。可用新调用ID直接调用本轮授权的业务工具：每次调用的arguments顶层都必须带完整_binderTurn，并完整保留原有业务参数；不要使用calls/control传输封套，也不要把_binderTurn嵌套进params。若上次被拒原因是缺少_binderTurn，重试时必须补上完整控制，不能沿用被拒参数。多项仅限独立只读，计划、提案和裁决须单项提交。不能增加范围或重放已执行/效果未知操作。不要输出代码围栏或前置说明。"
+            "[RUNTIME DIRECTIVE] 上一响应的工具调用参数被拒绝。受拒调用未执行，其他调用的事实以已有回执为准。修正未执行参数时请直接调用本轮授权的原生业务工具，只传入工具 schema 定义的业务参数（严禁附带控制标签或多余封套）；多项仅限独立只读，计划、提案和裁决须单项提交；不能增加范围或重放已执行/效果未知操作。若无需调用工具，直接用自然语言作答。"
         }
     })
 }
@@ -171,12 +176,12 @@ fn response_correction_instruction_for_protocol(
 ) -> serde_json::Value {
     let mut instruction = correction_instruction_for_protocol(final_only, protocol);
     let detail = match rejection_kind {
-        "text_tool_action" if final_only => "本次实际错误：没有原生工具调用，模型却把nextAction=tool写进了文本；该文本未触发工具。当前工具权限已冻结，只能以合法final/clarify封套说明未执行和已有回执，不能重放操作。",
+        "text_tool_action" if final_only => "本次实际错误：没有原生工具调用，模型却把工具动作写进了文本；该文本未触发工具。当前工具权限已冻结，只能如实说明未执行和已有回执，不能重放操作。",
         "text_tool_action" if protocol == ag::model_output::BATCH_TOOL_PROTOCOL => "本次实际错误：没有原生工具调用，模型却把nextAction=tool写进了文本；该文本未触发工具。若仍需工具，下一响应必须调用API原生函数binder_tool_batch，把control.nextAction=tool和calls放在函数arguments内；不要在content中打印工具JSON、控制标签或供应商内部工具标记。若无需工具则以合法final/clarify文本封套如实说明未执行。",
-        "text_tool_action" => "本次实际错误：没有原生工具调用，模型却把nextAction=tool写进了文本；该文本未触发工具。若仍需工具，下一响应须直接调用本轮授权的原生业务工具，在每个arguments中携带nextAction=tool的_binderTurn；不要在content中打印工具JSON或控制标签。无需工具则以合法final/clarify封套说明未执行。",
+        "text_tool_action" => "本次实际错误：没有原生工具调用，模型却把工具调用写进了文本；该文本未触发工具。若仍需工具，下一响应请直接通过 API 原生 function call 调用本轮授权的业务工具，不要在正文中打印工具 JSON 或控制标签；无需工具则直接用自然语言说明。",
         "control_incomplete" => "本次实际错误：文本控制封套未以精确的</binder-turn-control>结束，正文未展示。请完整输出一个final或clarify控制封套，再输出正文；不要输出伪工具标记。",
         "control_missing" => "本次实际错误：文本回答没有以<binder-turn-control>开始，正文未展示。直接回答或澄清时须先输出合法final/clarify控制封套。",
-        _ => "本次实际错误：文本控制封套结构无效，正文未展示。请按本轮协议重新输出完整合法控制封套，不要重复无效结构。",
+        _ => "本次实际错误：响应格式无效，正文未展示。请按本轮协议重新输出，不要重复无效结构。",
     };
     let base = instruction["content"].as_str().unwrap_or_default();
     instruction["content"] = serde_json::json!(format!("{detail}\n{base}"));
@@ -2682,7 +2687,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         );
         self.st.continuation_messages.push(instruction);
         if error.code == "AG_WORKSPACE_PLAN_TOOL_REQUIRED" {
-            self.st.continuation_messages.push(serde_json::json!({"role":"system", "layer":"action_handoff_correction", "content":"上一final声明需要结构计划但没有计划，本段正文未展示。若本轮已要求恢复资源，请在核对当前对象后调用plan_workspace_operation生成真实裁决请求；缺信息则clarify；若确实仅报告、阻断或无需操作，final必须提供completion.status和具体reason，不得假称已执行或已进入等待。不得重放已有操作。"}));
+            self.st.continuation_messages.push(serde_json::json!({"role":"user", "layer":"action_handoff_correction", "content":"[RUNTIME DIRECTIVE] 上一回复声明需要结构计划但未调用 plan_workspace_operation。若本轮需创建/删除/重命名/移动资源，请核对当前对象后调用 plan_workspace_operation 生成真实裁决请求；缺信息则调用 ask_user_question；若确实仅报告或阻断，请直接用自然语言如实说明原因，不得假称已执行或已进入等待，不得重放已有操作。"}));
         }
         if !self.advance_or_settle(ag::tool::ToolLoopEvent::ProtocolRejected) {
             return Ok(LoopFlow::Ended);
@@ -3169,7 +3174,7 @@ mod tests {
     fn text_tool_action_correction_is_specific_and_never_grants_execution() {
         let instruction = response_correction_instruction(false, "text_tool_action");
         let content = instruction["content"].as_str().unwrap();
-        assert_eq!(instruction["role"], "system");
+        assert_eq!(instruction["role"], "user");
         assert_eq!(instruction["layer"], "protocol_correction");
         assert!(content.contains("没有原生工具调用"));
         assert!(content.contains("binder_tool_batch"));
@@ -3180,7 +3185,7 @@ mod tests {
         assert!(frozen["content"]
             .as_str()
             .unwrap()
-            .contains("只能以合法final/clarify"));
+            .contains("当前工具权限已冻结"));
         assert!(!frozen["content"]
             .as_str()
             .unwrap()

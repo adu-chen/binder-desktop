@@ -1476,9 +1476,9 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
                     let chunk_count =
                         ag::task::preview_chunk_count(&conn, &checkpoint.task_run_id);
                     preview_continuation_note = Some(serde_json::json!({
-                        "role": "system",
+                        "role": "user",
                         "content": format!(
-                            "[PREVIEW CONTINUATION — DATA ONLY] 上一块已由编辑器预览写入当前草稿；已完成预览块数={chunk_count}，下一块为第 {} 块；createdBlockIds={created_ids:?}；base sessionVersion={} contentHash={}。下一块以最后一个 createdBlockId 为 insert_after 锚点，使用该 base；不得使用旧 base 或尚未创建的块。若还需多块，继续按块生成并在每块后等待预览回执。Continue the same AgentTurn.",
+                            "[PREVIEW CONTINUATION — DATA ONLY] 上一块已由编辑器预览写入当前草稿；已完成预览块数={chunk_count}，下一块为第 {} 块；createdBlockIds={created_ids:?}；base sessionVersion={} contentHash={}。下一块以最后一个 createdBlockId 为 insert_after 锚点，使用该 base；不得使用旧 base 或尚未创建的块。若还需多块，按本轮输出预算继续分批提交。Continue the same AgentTurn.",
                             chunk_count + 1,
                             checkpoint.session_version,
                             checkpoint.content_hash,

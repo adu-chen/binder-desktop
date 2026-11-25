@@ -2303,6 +2303,16 @@ pub fn tool_definitions_json_for_grant(
         if definition["function"]["name"] != "propose_edit" {
             continue;
         }
+        // L1 静态工具清单基线（KV-Cache 字节不变性）：
+        // PromptManifest 目的下冻结完整 propose_edit Schema 与完整能力描述，不再随文档表格/图片状态动态裁剪，
+        // 避免切文档击穿 4 家 Provider 第 0 字节前缀缓存；具体 table_ops/image_ops 权限由 ToolCall 执行期硬门禁与 L3 指南裁决。
+        if grant.is_prompt_manifest() {
+            let parameters = &mut definition["function"]["parameters"];
+            parameters["properties"]["path"]["description"] = "既有文档的已授权目标路径；新建文档必须使用plan_workspace_operation，不能凭不存在的path创建。".into();
+            parameters["properties"]["operation"]["description"] =
+                "只选择本enum列出的操作；base/fingerprint及具体格式能力由执行器与本轮 RuntimeControl 核验。".into();
+            continue;
+        }
         let table_allowed = grant
             .parameter_constraints
             .iter()
@@ -2411,13 +2421,15 @@ mod tests {
             .find(|tool| tool["function"]["name"] == "propose_edit")
             .unwrap();
         let encoded = propose.to_string();
-        assert!(!encoded.contains("set_cell_background") && !encoded.contains("insert_image"));
+        // L1 基线不变量：PromptManifest 冻结完整 propose_edit Schema（跨 .html/.md/.docx 字节一致保 KV-Cache），
+        // table_ops/image_ops 具体权限由 ToolCall 执行期硬门禁与 L3 格式指南裁决。
         assert!(
             encoded.contains("replace_node")
                 && encoded.contains("fingerprint")
                 && encoded.contains("style_ops")
+                && encoded.contains("set_cell_background")
+                && encoded.contains("insert_image")
         );
-        assert!(encoded.len() < full_propose.to_string().len());
         let all = prompt_grant(
             "turn-compact",
             &["a.bdocx".into()],
@@ -2435,6 +2447,10 @@ mod tests {
             .iter()
             .find(|tool| tool["function"]["name"] == "propose_edit")
             .unwrap();
+        assert_eq!(
+            propose["function"]["parameters"],
+            all_propose["function"]["parameters"]
+        );
         assert_eq!(
             all_propose["function"]["parameters"]["properties"]["operations"],
             full_propose["function"]["parameters"]["properties"]["operations"]
@@ -2461,9 +2477,10 @@ mod tests {
                 .iter()
                 .find(|tool| tool["function"]["name"] == "propose_edit")
                 .unwrap();
-            let schema = definition["function"]["parameters"].to_string();
-            assert_eq!(schema.contains("set_cell_background"), table);
-            assert_eq!(schema.contains("insert_image"), image);
+            assert_eq!(
+                definition["function"]["parameters"],
+                all_propose["function"]["parameters"]
+            );
         }
         let names = compact
             .as_array()

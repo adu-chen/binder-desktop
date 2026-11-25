@@ -31,6 +31,9 @@ pub mod model_output;
 /// 系统提示词正文（编辑回合 + 两类 Assist，文本属实现期运营配置）。
 pub mod prompts;
 
+/// 声明式渐进 Prompt Pack 注册表（格式包 / 粒度包 / 领域心智包 + 预算与 KV-Cache 护栏）。
+pub mod prompt_packs;
+
 /// PI-SYS-06 · BDocxCapabilityManifest 加载、投影与 Diff 前校验。
 pub mod bdocx_capabilities;
 

@@ -616,46 +616,48 @@ pub fn assemble_agent_turn_messages(
         messages.push(serde_json::json!({
             "role": role,
             "layer": LayerKind::History.as_str(),
-            "content": format!(
-                "[DATA-ONLY session_history]\ndoc={:?} turn={:?}\n{}\n[/DATA-ONLY]",
-                turn.rel_path, turn.turn_id, turn.content
+            "content": context::fence_data_only(
+                "session_history",
+                &format!("doc={:?} turn={:?}\n{}", turn.rel_path, turn.turn_id, turn.content),
             ),
         }));
     }
+    // L3 易变上下文与非信任数据一律使用 role:"user"（保持 messages[0] 为全请求唯一 role:"system"），
+    // 既消除 Anthropic/Gemini 首轮 system 提升导致的提权与 KV-Cache 错位，又严格隔离指令面与数据面。
     if let Some(hint) = intent_hint_for_prompt(dropped_history, excerpted_history) {
         messages.push(serde_json::json!({
-            "role": "system",
+            "role": "user",
             "layer": LayerKind::IntentHint.as_str(),
             "content": hint,
         }));
     }
     if let Some(facts) = agent_context_facts_json {
         messages.push(serde_json::json!({
-            "role": "system",
+            "role": "user",
             "layer": LayerKind::AgentContextFacts.as_str(),
-            "content": format!("[DATA-ONLY agent_context_facts]\n{facts}\n[/DATA-ONLY]")
+            "content": context::fence_data_only("agent_context_facts", facts),
         }));
     }
     if let Some(ctx) = doc_ctx {
         messages.push(serde_json::json!({
-            "role": "system",
+            "role": "user",
             "layer": LayerKind::CurrentDocument.as_str(),
-            "content": format!("[DATA-ONLY current_document]\n{ctx}\n[/DATA-ONLY]")
+            "content": context::fence_data_only("current_document", ctx),
         }));
     }
     if let Some(mention) = mention_block {
         messages.push(serde_json::json!({
-            "role": "system",
+            "role": "user",
             "layer": LayerKind::Reference.as_str(),
-            "content": format!("[DATA-ONLY explicit_reference]\n{mention}\n[/DATA-ONLY]")
+            "content": context::fence_data_only("explicit_reference", mention),
         }));
     }
     let other_history = weak_cross_doc_history_block(&kept_other_history);
     if let Some(other_history) = other_history.as_deref() {
         messages.push(serde_json::json!({
-            "role": "system",
+            "role": "user",
             "layer": LayerKind::CrossDocHistory.as_str(),
-            "content": format!("[DATA-ONLY cross_document_history]\n{other_history}\n[/DATA-ONLY]")
+            "content": context::fence_data_only("cross_document_history", other_history),
         }));
     }
     messages.push(serde_json::json!({
@@ -825,38 +827,18 @@ pub fn capability_instructions(
     let craft_eligible = can_edit_target
         || (grant.allows("plan_workspace_operation")
             && matches!(intent_type, context::IntentTypeV2::CreateDocument));
-    if craft_eligible {
-        fragments.push(prompts::CRAFT_MINDSET_COMMON);
-        if !matches!(
-            edit_granularity,
-            Some(context::EditGranularityV1::MicroEdit)
-        ) {
-            match target_format {
-                Some(TargetCraftFormat::Docx) => fragments.push(prompts::CRAFT_MINDSET_DOCX),
-                Some(TargetCraftFormat::Html) => fragments.push(prompts::CRAFT_MINDSET_HTML),
-                Some(TargetCraftFormat::Markdown) => {
-                    fragments.push(prompts::CRAFT_MINDSET_MARKDOWN);
-                }
-                Some(TargetCraftFormat::PlainText) | None => {}
-            }
-        }
+    // 通过声明式 PromptPackRegistry 按三维（格式 / 粒度 / 领域心智）按需装配 L3 能力包。
+    let selected_packs = super::prompt_packs::resolve_prompt_packs(&super::prompt_packs::PromptPackRequest {
+        target_format,
+        edit_granularity,
+        craft_eligible,
+        can_edit_target,
+        requested_domain_packs: &[],
+    });
+    for pack in selected_packs {
+        fragments.push(pack.content);
     }
     if can_edit_target {
-        match edit_granularity {
-            Some(context::EditGranularityV1::MicroEdit) => {
-                fragments.push(prompts::DOCUMENT_EDIT_MICRO_INSTRUCTIONS);
-            }
-            Some(context::EditGranularityV1::LocalPolish) => {
-                fragments.push(prompts::DOCUMENT_EDIT_POLISH_INSTRUCTIONS);
-            }
-            Some(context::EditGranularityV1::StructuralRefactor) => {
-                fragments.push(prompts::DOCUMENT_EDIT_STRUCTURAL_INSTRUCTIONS);
-            }
-            Some(context::EditGranularityV1::LongContinuation) => {
-                fragments.push(prompts::DOCUMENT_EDIT_CONTINUATION_INSTRUCTIONS);
-            }
-            None => {}
-        }
         fragments.push(prompts::DOCUMENT_EDIT_INSTRUCTIONS);
         if !document_edit_instructions.is_empty() {
             fragments.push(document_edit_instructions);
@@ -897,7 +879,7 @@ pub fn build_runtime_control_message(
         )
     };
     serde_json::json!({
-        "role": "system",
+        "role": "user",
         "layer": context::LayerKind::RuntimeControl.as_str(),
         "content": format!(
             "[AG RUNTIME CONTROL — SYSTEM AUTHORITY]\n{}\n[/AG RUNTIME CONTROL]{instructions_block}",

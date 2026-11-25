@@ -486,8 +486,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     let is_len_trunc = stream_length_truncation(error);
                     let reason = if is_len_trunc {
                         active_messages.push(serde_json::json!({
-                            "role": "system",
-                            "content": "[LENGTH RETRY — DATA ONLY] 上一轮工具参数因单次输出长度被截断，JSON 未完成且未执行。本批最多 6 个内容块、约 1500 个中文字符；只提交本批，不要重复已生成内容，继续使用当前任务与 currentDocument。"
+                            "role": "user",
+                            "content": "[RUNTIME DIRECTIVE] 上一轮工具参数因单次输出长度被截断，JSON 未完成且未执行。本批最多 6 个内容块、约 1500 个中文字符；只提交本批，不要重复已生成内容，继续使用当前任务与 currentDocument。"
                         }));
                         "length_truncation"
                     } else if is_transient_http_retryable(&error.code) {

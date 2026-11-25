@@ -57,7 +57,7 @@ fn edit_resume_message(
 /// Keep native tools, Prompt Manifest and execution guards aligned, not prompt-only.
 pub(super) fn final_only_continuation(messages: &[serde_json::Value]) -> bool {
     messages.iter().any(|message| {
-        message["role"] == "system"
+        matches!(message["role"].as_str(), Some("system" | "user"))
             && matches!(
                 message["layer"].as_str(),
                 Some(
@@ -178,9 +178,9 @@ pub(super) fn prepare_turn_prompt(
         Vec::new()
     } else {
         vec![serde_json::json!({
-            "role": "system",
+            "role": "user",
             "content": format!(
-                "[CHUNK BUDGET — DATA ONLY] 单次输出预算约 {} tokens（建议每批 6–8 块、约 {} 字，24 块硬上限）。长文按章节拆批并在同一回合继续提交下一批，无需等待用户接受。",
+                "[RUNTIME DIRECTIVE] 单次输出预算约 {} tokens（建议每批 6–8 块、约 {} 字，24 块硬上限）。长文按章节拆批并在同一回合继续提交下一批，无需等待用户接受。",
                 capacity.output_tokens, suggested_chars
             ),
         })]
