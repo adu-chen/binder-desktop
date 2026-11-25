@@ -1593,3 +1593,72 @@ describe("DOCX 2.0 Phase 4b: 页眉/页脚快捷域插入与对齐切换", () =>
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+// covers: BR-DOC-DATA-002, BR-ED-DATA-003
+describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () => {
+  it("支持脚注/尾注切换、新增、行内修改与删除，并同步记录至 v2SessionStore noteOverrides", async () => {
+    const { NotesEditorPanel } = await import("./NotesEditorPanel");
+    const {
+      clearDocxV2Session,
+      peekDocxV2PatchOptions,
+      setDocxV2BaseSession,
+    } = await import("../../docxEngine/index");
+
+    const relPath = "notes-ui.draft.docx";
+    setDocxV2BaseSession(relPath, new Uint8Array([0x50, 0x4b, 3, 4]), null);
+    const onDirty = vi.fn();
+    const onClose = vi.fn();
+
+    try {
+      render(
+        <NotesEditorPanel
+          relPath={relPath}
+          initialNotes={{
+            footnote: [{ id: "1", text: "已有脚注 1" }],
+            endnote: [],
+          }}
+          onDirty={onDirty}
+          onClose={onClose}
+        />,
+      );
+
+      // 修改已有脚注 1
+      const editInput = screen.getByLabelText("脚注 1 内容") as HTMLInputElement;
+      fireEvent.change(editInput, { target: { value: "修订后脚注 1" } });
+      fireEvent.click(screen.getByRole("button", { name: "更新" }));
+
+      // 新增脚注 2
+      const addInput = screen.getByLabelText("新增脚注内容") as HTMLInputElement;
+      fireEvent.change(addInput, { target: { value: "新增脚注 2" } });
+      fireEvent.click(screen.getByRole("button", { name: "添加脚注" }));
+      expect(screen.getByTestId("ed-note-item-2")).toBeTruthy();
+
+      // 删除脚注 1
+      fireEvent.click(screen.getByRole("button", { name: "删除脚注 1" }));
+      expect(screen.queryByTestId("ed-note-item-1")).toBeNull();
+
+      // 切换尾注并新增一条尾注
+      fireEvent.click(screen.getByRole("tab", { name: "尾注 (0)" }));
+      const addEndInput = screen.getByLabelText("新增尾注内容") as HTMLInputElement;
+      fireEvent.change(addEndInput, { target: { value: "首条尾注说明" } });
+      fireEvent.click(screen.getByRole("button", { name: "添加尾注" }));
+
+      const opts = peekDocxV2PatchOptions(relPath);
+      expect(opts?.noteOverrides?.footnote?.upsert).toEqual([
+        { id: "1", text: "修订后脚注 1" },
+        { id: "2", text: "新增脚注 2" },
+      ]);
+      expect(opts?.noteOverrides?.footnote?.deleteIds).toEqual(["1"]);
+      expect(opts?.noteOverrides?.endnote?.upsert).toEqual([
+        { id: "1", text: "首条尾注说明" },
+      ]);
+      expect(onDirty).toHaveBeenCalledTimes(4);
+
+      // Esc 快捷关闭
+      fireEvent.keyDown(screen.getByTestId("ed-notes-panel"), { key: "Escape" });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      clearDocxV2Session(relPath);
+    }
+  });
+});

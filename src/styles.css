@@ -5538,6 +5538,78 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   color: var(--rust, #2563eb);
   font-weight: 600;
 }
+.ed-notes-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-subtle, #cbd5e1);
+  background: var(--bg-panel, #f8fafc);
+  font-size: 12px;
+}
+.ed-notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ed-notes-tabs {
+  display: inline-flex;
+  gap: 4px;
+}
+.ed-notes-tab,
+.ed-notes-close,
+.ed-notes-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-2, #334155);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ed-notes-tab.is-active,
+.ed-notes-btn.is-primary {
+  border-color: var(--rust, #2563eb);
+  color: var(--rust, #2563eb);
+  font-weight: 600;
+}
+.ed-notes-btn.is-danger {
+  color: #dc2626;
+}
+.ed-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+.ed-notes-empty {
+  color: var(--ink-4, #64748b);
+  font-size: 11px;
+}
+.ed-notes-item,
+.ed-notes-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ed-notes-id {
+  font-family: var(--font-mono, monospace);
+  color: var(--ink-3, #475569);
+  min-width: 24px;
+}
+.ed-notes-input {
+  flex: 1;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink, #0f172a);
+  font-size: 12px;
+}
 .ed-ruler-handle {
   position: absolute;
   width: 10px;

@@ -320,6 +320,7 @@ export function EditorToolbar({
   onContentWidthChange,
   exportTargets = [],
   onExport,
+  onOpenNotesPanel,
 }: {
   editor: Editor | null;
   zoom: number;
@@ -364,6 +365,7 @@ export function EditorToolbar({
   onContentWidthChange?: (width: ContentWidth) => void;
   exportTargets?: ExportFormat[];
   onExport?: (format: ExportFormat) => Promise<{ ok: boolean; message?: string }>;
+  onOpenNotesPanel?: () => void;
 }) {
   const [, tick] = useReducer((count: number) => count + 1, 0);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -1685,7 +1687,12 @@ export function EditorToolbar({
                           </>
                         )}
                         {!isMarkdown && (
-                          <RibbonBigButton icon="date" label="日期" title="插入当前日期" onClick={() => chain().insertContent(new Date().toISOString().slice(0, 10)).run()} />
+                          <>
+                            <RibbonBigButton icon="date" label="日期" title="插入当前日期" onClick={() => chain().insertContent(new Date().toISOString().slice(0, 10)).run()} />
+                            {onOpenNotesPanel && (
+                              <RibbonBigButton icon="callout" label="脚注/尾注" title="打开脚注与尾注编辑面板" onClick={onOpenNotesPanel} />
+                            )}
+                          </>
                         )}
                       </div>
                       {linkDraft.open && (

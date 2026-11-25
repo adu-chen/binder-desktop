@@ -106,6 +106,7 @@ import { ObjectFloatingToolbar } from "./ObjectFloatingToolbar";
 import { ObjectPropertiesPanel } from "./ObjectPropertiesPanel";
 import { HorizontalRuler } from "./HorizontalRuler";
 import { HeaderFooterInlineBar, type HeaderFooterKind } from "./HeaderFooterInlineBar";
+import { NotesEditorPanel } from "./NotesEditorPanel";
 import {
   parseHeaderFooterTextToSpecs,
   recordDocxV2HeaderFooterOverride,
@@ -923,6 +924,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [pageObjectScope, setPageObjectScope] = useState<"section" | "shared">("section");
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const [hfEdit, setHfEdit] = useState<{ kind: HeaderFooterKind; pageNumber?: number } | null>(null);
+  const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [imageDropError, setImageDropError] = useState<string | null>(null);
   const [conflictConfirm, setConflictConfirm] = useState<{
     message: string;
@@ -3126,6 +3128,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }}
         exportTargets={exportTargetsForPath(openPath)}
         onExport={exportCurrent}
+        onOpenNotesPanel={editFormat === "html" ? () => setNotesPanelOpen((v) => !v) : undefined}
       />
       {layoutError && <div className="ed-inline-banner" role="alert">
         <span>页面布局不可用：{layoutError}。编辑内容已保留。</span>
@@ -3134,6 +3137,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           if (editor && pageSetup) editor.commands.syncPaginationLayout(true, pageSetupToGeometry(pageSetup), pageSetup.layout, { retry: true });
         }}>重试布局</button>}
       </div>}
+      {notesPanelOpen && openPath && editFormat === "html" && (
+        <NotesEditorPanel
+          relPath={openPath}
+          onDirty={() => edStore.setTabState(openPath, "dirty")}
+          onClose={() => setNotesPanelOpen(false)}
+        />
+      )}
       {hfEdit && editFormat === "html" && pageSetup && (() => {
         const projected = projectPageSetup(pageSetup, activeSectionId, pageVariant);
         const isHeader = hfEdit.kind === "header";
