@@ -322,6 +322,7 @@ export async function fetchPublicWebPage(
 
       if (resp.status >= 300 && resp.status < 400) {
         const location = resp.headers.get('location');
+        await resp.body?.cancel?.().catch(() => {});
         if (!location) {
           throw new WebResearchError('AG_WEB_FETCH_FAILED', '网页重定向缺少 Location 头', 502, true);
         }
@@ -344,6 +345,7 @@ export async function fetchPublicWebPage(
       }
 
       if (!resp.ok) {
+        await resp.body?.cancel?.().catch(() => {});
         throw new WebResearchError(
           'AG_WEB_FETCH_FAILED',
           `目标网页返回 HTTP ${resp.status}`,
@@ -359,6 +361,7 @@ export async function fetchPublicWebPage(
         !contentType.includes('json') &&
         !contentType.includes('xml')
       ) {
+        await resp.body?.cancel?.().catch(() => {});
         throw new WebResearchError(
           'AG_WEB_UNSUPPORTED_CONTENT',
           `不支持抓取非文本响应类型：${contentType}`,

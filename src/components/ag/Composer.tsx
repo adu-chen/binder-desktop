@@ -676,8 +676,13 @@ export function Composer() {
         </div>
       )}
       <EditQueueBar
-        disabled={sending || blockedByDecision}
+        disabled={sending || sendingOtherSession || blockedByDecision}
         onSubmitBatch={(prompt) => {
+          const liveAg = agStore.getSnapshot();
+          if (liveAg.sending || liveAg.pendingDecision) {
+            setModelError("当前有进行中的回合或待决策项，请稍后再提交编辑队列。");
+            return;
+          }
           if (!currentModel) {
             setModelError(`AG_MODEL_UNAVAILABLE：所选模型 ${agentModelKey} 不可用，请先重新选择。`);
             return;

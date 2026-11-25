@@ -593,7 +593,7 @@ function mergeSanitizedSchemas(a, b) {
 
 // Gemini v1beta Schema proto 不接受 additionalProperties / oneOf / anyOf / $schema / default / $defs 等 OpenAI JSON Schema 字段，
 // 且要求 ARRAY 必带 items、OBJECT 不可带空 properties: {}；必须递归清洗，否则启用工具的 Gemini 2.5 Pro 回合会直接返回 HTTP 400。
-export function sanitizeGeminiSchema(schema) {
+export function sanitizeGeminiSchema(schema, isRoot = false) {
   if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
     return { type: 'string' };
   }
@@ -677,6 +677,10 @@ export function sanitizeGeminiSchema(schema) {
   }
   if (out.type === 'array' && !out.items) {
     out.items = { type: 'string' };
+  }
+  if (!isRoot && out.type === 'object' && (!out.properties || Object.keys(out.properties).length === 0)) {
+    // Gemini v1beta 拒绝嵌套无 properties 的 OBJECT 节点；补一个非必填占位键以允许自由键值对象通过校验。
+    out.properties = { _key: { type: 'string', description: 'Optional freeform attribute' } };
   }
   if (!out.type) {
     out.type = 'string';
@@ -767,7 +771,7 @@ function toGeminiPayload(messages, tools, maxTokens) {
   if (Array.isArray(tools) && tools.length) {
     body.tools = [{
       functionDeclarations: tools.map((t) => {
-        const sanitized = sanitizeGeminiSchema(t.function?.parameters ?? { type: 'object' });
+        const sanitized = sanitizeGeminiSchema(t.function?.parameters ?? { type: 'object' }, true);
         const hasProps = sanitized.type === 'object' && sanitized.properties && Object.keys(sanitized.properties).length > 0;
         return {
           name: t.function?.name,

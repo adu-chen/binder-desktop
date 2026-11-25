@@ -551,7 +551,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         let mut stop_after_current_tool = false;
         if let Some(decision) = exec.decision {
             // 挂起决策前为同一批次未执行的尾部 tool_call 补齐 skipped 回执，防止恢复回合因孤儿 tool_call_id 报 HTTP 400。
-            self.append_skipped_tool_receipts(remaining_calls, control_error);
+            self.append_skipped_tool_receipts(
+                remaining_calls,
+                control_error,
+                "DECISION_HANDOFF_EARLY_STOP",
+                "前序工具调用已挂起等待用户决策并暂停本批执行，本调用已延后跳过，未产生任何副作用。",
+            );
             self.park_decision_handoff(decision, flags.final_only_correction_pending)?;
             return Ok(ToolCallFlow::Ended);
         }
@@ -903,6 +908,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                     self.append_skipped_tool_receipts(
                                         &calls[call_index + 1..],
                                         control_error,
+                                        "PROPOSAL_RECORDED_EARLY_STOP",
+                                        "前序 propose_edit 已生成待审阅修改建议并结束本批工具执行，本调用已延后跳过，未产生任何副作用。",
                                     );
                                     return Ok(LoopFlow::Continue);
                                 }
@@ -935,6 +942,8 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                 self.append_skipped_tool_receipts(
                                     &calls[call_index + 1..],
                                     control_error,
+                                    "PROPOSAL_RECORDED_EARLY_STOP",
+                                    "前序 propose_edit 已生成待审阅修改建议并结束本批工具执行，本调用已延后跳过，未产生任何副作用。",
                                 );
                                 return Ok(LoopFlow::Continue);
                             }
@@ -946,20 +955,22 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         Ok(LoopFlow::Continue)
     }
 
-    /// 当 propose_edit 成功后提前结束本批工具循环时，为同一 assistant.tool_calls 中未执行的尾部调用
+    /// 当 propose_edit 成功或触发决策挂起而提前结束本批工具循环时，为同一 assistant.tool_calls 中未执行的尾部调用
     /// 补齐 role="tool" 跳过回执，维持 1:1 tool_call_id 配对，避免下一轮被四大 Provider 拒判 HTTP 400。
     fn append_skipped_tool_receipts(
         &mut self,
         remaining_calls: &[crate::ent::gateway::GwToolCall],
         control_error: Option<&IpcError>,
+        reason: &str,
+        message: &str,
     ) {
         if remaining_calls.is_empty() {
             return;
         }
         let skipped_payload = serde_json::json!({
             "skipped": true,
-            "reason": "PROPOSAL_RECORDED_EARLY_STOP",
-            "message": "前序 propose_edit 已生成待审阅修改建议并结束本批工具执行，本调用已延后跳过，未产生任何副作用。"
+            "reason": reason,
+            "message": message,
         })
         .to_string();
         for skipped in remaining_calls {
