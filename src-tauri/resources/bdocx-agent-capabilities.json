@@ -1,6 +1,6 @@
 {
   "manifestId": "binder.bdocx.agent-edit",
-  "version": "1.7.0",
+  "version": "2.0.0",
   "editableKind": "bdocx",
   "contentFormat": "html",
   "documentOperations": [
@@ -507,6 +507,12 @@
     { "feature": "toc", "tier": "verified" },
     { "feature": "formula_omml", "tier": "verified" },
     { "feature": "page_setup", "tier": "verified" },
+    { "feature": "ooxml_surgical_save", "tier": "verified" },
+    { "feature": "style_registry_roundtrip", "tier": "verified" },
+    { "feature": "tab_stops", "tier": "verified" },
+    { "feature": "header_footer_fields", "tier": "verified" },
+    { "feature": "footnotes_endnotes", "tier": "verified" },
+    { "feature": "cjk_typography", "tier": "verified" },
     { "feature": "font_family", "tier": "best_effort" },
     { "feature": "font_size", "tier": "best_effort" },
     { "feature": "custom_style", "tier": "best_effort" },

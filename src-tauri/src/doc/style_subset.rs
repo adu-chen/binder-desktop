@@ -48,6 +48,12 @@ const VERIFIED: &[&str] = &[
     "toc",
     "formula_omml",
     "page_setup",
+    "ooxml_surgical_save",
+    "style_registry_roundtrip",
+    "tab_stops",
+    "header_footer_fields",
+    "footnotes_endnotes",
+    "cjk_typography",
 ];
 const REQUIRED_PENDING: &[&str] = &[];
 const BEST_EFFORT: &[&str] = &["font_family", "font_size", "custom_style"];

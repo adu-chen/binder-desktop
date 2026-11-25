@@ -2039,7 +2039,7 @@ mod tests {
     fn bundled_manifest_is_valid_versioned_and_matches_doc_tiers() {
         let value = manifest().unwrap();
         assert_eq!(value.manifest_id, "binder.bdocx.agent-edit");
-        assert_eq!(value.version, "1.7.0");
+        assert_eq!(value.version, "2.0.0");
         assert_eq!(value.editable_kind, "bdocx");
         assert_eq!(value.content_format, "html");
         assert!(value.document_operations.iter().any(|capability| {
@@ -2058,7 +2058,7 @@ mod tests {
     #[test]
     fn prompt_projection_uses_real_mark_names_and_discloses_limits() {
         let prompt = prompt_projection().unwrap();
-        assert!(prompt.contains("version=1.7.0"));
+        assert!(prompt.contains("version=2.0.0"));
         assert!(prompt.contains("block_ops"));
         assert!(prompt.contains("两者都不存在时可用 replace_document"));
         assert!(prompt.contains("同一锚点可连续插入多段"));

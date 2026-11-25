@@ -1576,3 +1576,109 @@ describe("DOCX 2.0 Phase 4b: 富内容页眉/页脚与脚注/尾注 OOXML 双向
     ]);
   });
 });
+
+// covers: BR-DOC-DATA-002
+// covers: BR-ED-DATA-003
+describe("DOCX 2.0 Phase 5: BDOCX_V2_ENGINE 默认启用与全链路闭环验收", () => {
+  it("isDocxV2LoaderEnabled 默认开启，支持显式写 0 回滚并重开，且导出 2.0.0 版本标识", async () => {
+    const {
+      DOCX_ENGINE_VERSION,
+      isDocxV2LoaderEnabled,
+      setDocxV2LoaderEnabled,
+    } = await import("../../../docxEngine/index");
+
+    expect(DOCX_ENGINE_VERSION).toBe("2.0.0");
+    localStorage.removeItem("binder.docx.v2Loader");
+    expect(isDocxV2LoaderEnabled()).toBe(true);
+
+    setDocxV2LoaderEnabled(false);
+    expect(isDocxV2LoaderEnabled()).toBe(false);
+
+    setDocxV2LoaderEnabled(true);
+    expect(isDocxV2LoaderEnabled()).toBe(true);
+    localStorage.removeItem("binder.docx.v2Loader");
+  });
+
+  it("全链路闭环：parseDocx → docxModelToPmJson → 样式集级联/制表位 → patchDocxFromPmJson（样式+页眉+脚注）→ 重开验收", async () => {
+    const JSZip = (await import("jszip")).default;
+    const {
+      applyStyleUpdateToEditor,
+      docxModelToPmJson,
+      parseDocx,
+      parseNotesXml,
+      patchDocxFromPmJson,
+    } = await import("../../../docxEngine/index");
+
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`);
+    zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`);
+    zip.file("word/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style>
+</w:styles>`);
+    zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p w:rsidR="00CC22DD"><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>第一章 总览</w:t></w:r></w:p>
+    <w:p><w:r><w:t>正文首段</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
+  </w:body>
+</w:document>`);
+
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(baseBytes);
+    const { doc } = docxModelToPmJson(parsed);
+
+    const ed = new Editor({
+      extensions: buildEditorExtensions(),
+      content: doc,
+    });
+    try {
+      expect(applyStyleUpdateToEditor(ed, "Heading1", { align: "center", colorHex: "#0F4761" })).toBe(1);
+      const pmJson = ed.getJSON();
+      pmJson.content![1].attrs = {
+        ...(pmJson.content![1].attrs ?? {}),
+        ooxmlRawPPr: null,
+        ooxmlTabs: [{ pos: 2400, val: "right", leader: "dot" }],
+      };
+
+      const patched = await patchDocxFromPmJson(baseBytes, pmJson, {
+        styleOverrides: { Heading1: { fontFamily: "DengXian", fontSizePt: 20, bold: true, colorHex: "#0F4761" } },
+        headerFooterOverrides: {
+          "word/footer1.xml": {
+            kind: "footer",
+            paragraphs: [{ text: "Binder DOCX 2.0 · 第 {PAGE} 页", align: "center" }],
+          },
+        },
+        noteOverrides: {
+          footnote: { upsert: [{ text: "DOCX 2.0 全链路闭环脚注" }] },
+        },
+      });
+
+      const outZip = await JSZip.loadAsync(patched.bytes);
+      expect(await outZip.file("word/styles.xml")!.async("string")).toContain('w:color w:val="0F4761"');
+      expect(await outZip.file("word/footer1.xml")!.async("string")).toContain('<w:fldSimple w:instr=" PAGE ">');
+      const notes = parseNotesXml(await outZip.file("word/footnotes.xml")!.async("string"), "footnote");
+      expect(notes).toHaveLength(1);
+      expect(notes[0].text).toBe("DOCX 2.0 全链路闭环脚注");
+
+      const reopened = await parseDocx(patched.bytes);
+      expect(reopened.blocks[1]?.format?.tabStops?.[0]).toMatchObject({
+        pos: 2400,
+        val: "right",
+        leader: "dot",
+      });
+    } finally {
+      ed.destroy();
+    }
+  });
+});
