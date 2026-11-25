@@ -266,7 +266,8 @@
         "src-tauri/src/fonts/**",
         "src-tauri/src/ed/**",
         "docs/01_modules/ED/**",
-        "src/documentLayout/**"
+        "src/documentLayout/**",
+        "src/docxEngine/**"
       ],
       "test_globs": [
         "src/components/ed/**/*.test.ts",

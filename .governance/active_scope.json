@@ -62,6 +62,24 @@
       "Real WKWebView observation not performed."
     ]
   },
+  "docx2_p2_ooxml_native_loader": {
+    "id": "DOCX2-P2-OOXML-NATIVE-LOADER-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类回复「确认」解锁 Phase 2 Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX2-P2-OOXML-NATIVE-LOADER-01.md"
+  },
+  "docx2_p1_unified_engine": {
+    "id": "DOCX2-P1-UNIFIED-ENGINE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类回复「确认」解锁 Phase 1 Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX2-P1-UNIFIED-ENGINE-01.md"
+  },
   "docx_upgrade_w4d_work_package": {
     "id": "DOCX-UPGRADE-W4D-OOXML-BORDER-CROP-01",
     "task_type": "CODE_CHANGE",
@@ -196,9 +214,9 @@
       "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
       "docs/01_modules/ED/A-ED-M-S-01_编辑器状态机设计.md",
       "docs/01_modules/SYS/A-SYS-C-T-02_前端交互架构与流程总图.md",
-    "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
-    "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
-    "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
+      "docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md",
+      "docs/01_modules/ENT/A-ENT-I-P-01_订阅门控接口协议.md",
+      "docs/01_modules/ENT/A-ENT-M-T-01_订阅门控技术设计.md",
       "docs/40_validation/A-VAL-X-V-02_核心编辑与DiffEdit保存验证.md",
       "docs/00_core/A-CORE-C-R-01_ADUS.md",
       ".governance/issues/ED-SAVE-ALL-01.md",
@@ -2953,7 +2971,9 @@
       "docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md",
       "docs/01_modules/PRV/A-PRV-M-T-01_预览输出技术设计.md"
     ],
-    "unresolved_items": ["首次桌面检查曾出现空白画布，后续在普通版重开和切换标签均正常，首次现象的原因未确认。"]
+    "unresolved_items": [
+      "首次桌面检查曾出现空白画布，后续在普通版重开和切换标签均正常，首次现象的原因未确认。"
+    ]
   },
   "ed_html_live_work_package": {
     "id": "ED-HTML-LIVE-01",
@@ -3155,5 +3175,35 @@
       "docs/research/pptx-w1/session.rs",
       "src-tauri/src/de/store.rs"
     ]
+  },
+  "ed_initial_fit_view_restore_work_package": {
+    "id": "ED-INITIAL-FIT-VIEW-RESTORE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "IMPLEMENTATION",
+    "status": "ACTIVE",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类确认按文档首次适宽、resize 固定缩放、跨重启恢复文档阅读位置；不含主窗口几何恢复。",
+    "issue_trace": ".governance/issues/ED-INITIAL-FIT-VIEW-RESTORE-01.md",
+    "scope_reason": "新文档首次按编辑器宽度适配页面并保存固定缩放；按路径本地持久化阅读滚动位置，编辑区变化时不重算。",
+    "allowed_files": [
+      "docs/01_modules/ED/A-ED-M-D-01_编辑器功能需求描述.md",
+      "docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md",
+      "docs/01_modules/ED/A-ED-M-S-01_编辑器状态机设计.md",
+      "src/components/ed/Editor.tsx",
+      "src/store/edViewPrefsStore.ts",
+      "src/store/edState.test.ts",
+      "src/components/ed/EditorCore.test.tsx",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/issues/ED-INITIAL-FIT-VIEW-RESTORE-01.md",
+      ".governance/active_scope.json"
+    ],
+    "constraints": [
+      "首次 fit-width 仅在该文档没有已记录 zoom 时执行；fit 结果写为普通固定 zoom。",
+      "resize 不自动改变 zoom；手动 fit-width 仍是一次性计算并保存。",
+      "按文档路径持久化 scrollTop；分页文档待首轮分页 settled 后恢复。",
+      "视图状态不进入正文、不触发 dirty、不修改文档落盘内容。",
+      "不实现 Tauri 主窗口尺寸或位置保存/恢复。"
+    ],
+    "runtime_report": ".governance/issues/ED-INITIAL-FIT-VIEW-RESTORE-01.md §Task Runtime Report"
   }
 }

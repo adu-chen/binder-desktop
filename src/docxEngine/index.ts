@@ -1,0 +1,106 @@
+export * from './types'
+export { deobfuscateOdttf, isSfnt, parseFontTable, readEmbeddedFonts } from './font-table'
+export { decodeEntities } from './parse-xml-text'
+export { parseDocx, styleRunFormat, type ParseExtras } from './parse'
+export { loadDocxZip } from './zip-load'
+export { parseRels, resolveMainDocumentPath } from './parse-package'
+export {
+  parseChartPartXml,
+  lumHex,
+  CHART_WORKBOOK_REL_TYPE,
+  type ChartPatch,
+  type ChartSeriesPatch,
+} from './chart'
+export {
+  latexToOmml,
+  mathParagraphXml,
+  mathTokensOf,
+  ommlFragmentsOf,
+  ommlToLatex,
+  ommlToMathML,
+} from './math'
+export { scanBody, type BodyElement, type BodyScan } from './scan'
+export {
+  DEFAULT_SECTION,
+  applySectionSettings,
+  applyPageNumType,
+  applySectionStartType,
+  readPageColor,
+  readSections,
+  readSectionSettings,
+  sectionSettingsFromXml,
+} from './section'
+export { nextNoteId, parseNotesXml, type NoteKind } from './notes'
+export { readWatermarkText } from './watermark'
+export {
+  INK_NAME_PREFIX,
+  anchoredInkRunXml,
+  findInkRuns,
+  injectInkRunsIntoParagraph,
+  stripInkRuns,
+} from './ink'
+export { bibliographyLine, citationText, parseSourcesXml } from './sources'
+export { readThemeColors, readThemeFonts } from './theme'
+export { decodeSymbolChar, decodeSymbolText, isSymbolFont, toSymbolPua } from './symbol-fonts'
+export {
+  bulletMarkerScale,
+  computeListMarkerInfos,
+  computeListMarkers,
+  customEnumItems,
+  formatNumber,
+  markerTabAdvance,
+  type ListItemRef,
+  type ListMarkerInfo,
+} from './list-markers'
+
+export {
+  docxModelToPmJson,
+  type DocxToPmOptions,
+  type DocxToPmResult,
+  type ParsedDocxForPm,
+} from './docxToPmJson'
+export { isDocxV2LoaderEnabled, setDocxV2LoaderEnabled } from './v2FeatureFlag'
+
+import type { Block, SectionInfo } from './types'
+
+export interface DocxModelSummary {
+  totalBlocks: number
+  paragraphs: number
+  tables: number
+  images: number
+  sections: number
+  protectedOrSpecial: number
+}
+
+/**
+ * @GOV
+ * codes: BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102
+ * type: QUERY
+ * chain: ED-EDIT
+ * rules: BR-PRV-DATA-001, BR-PRV-DATA-002, BR-ED-DATA-003
+ * boundary: in=parsedDocxBlocksAndSections | out=docxModelSummaryMetrics | does_not=mutate_docx_model_or_touch_disk
+ */
+export function summarizeDocxModel(parsed: {
+  blocks?: readonly Block[]
+  sections?: readonly SectionInfo[]
+}): DocxModelSummary {
+  const blocks = parsed.blocks ?? []
+  let paragraphs = 0
+  let tables = 0
+  let images = 0
+  let protectedOrSpecial = 0
+  for (const b of blocks) {
+    if (b.type === 'paragraph') paragraphs += 1
+    else if (b.type === 'table') tables += 1
+    else if (b.type === 'image') images += 1
+    else protectedOrSpecial += 1
+  }
+  return {
+    totalBlocks: blocks.length,
+    paragraphs,
+    tables,
+    images,
+    sections: parsed.sections?.length ?? 1,
+    protectedOrSpecial,
+  }
+}

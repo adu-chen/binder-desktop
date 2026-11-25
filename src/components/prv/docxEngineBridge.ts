@@ -1,6 +1,6 @@
-import { scanBody } from "./docx-parser/scan";
-import { loadDocxZip } from "./docx-parser/zip-load";
-import { parseRels, resolveMainDocumentPath } from "./docx-parser/parse-package";
+import { scanBody } from "../../docxEngine/scan";
+import { loadDocxZip } from "../../docxEngine/zip-load";
+import { parseRels, resolveMainDocumentPath } from "../../docxEngine/parse-package";
 import { loadEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 export { resolveDocxFontStack } from "../../documentLayout/fonts";
 import { previewMetadata } from "../../documentLayout/previewAdapter";
@@ -27,7 +27,7 @@ import {
   type TableStyleDisplay,
   type SectionInfo,
   type ListMarkerInfo,
-} from "./docx-parser/index";
+} from "../../docxEngine/index";
 
 /**
  * PRV-VIEW · BR-PRV-DATA-001, BR-PRV-DATA-002

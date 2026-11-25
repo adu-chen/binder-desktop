@@ -22,6 +22,7 @@ import { CharacterCount } from "@tiptap/extension-character-count";
 import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import { Markdown } from "@tiptap/markdown";
 import { BlockIdExtension } from "./BlockIdExtension";
+import { OoxmlNativeAttrsExtension } from "./OoxmlNativeAttrsExtension";
 import { TableIdExtension } from "./TableIdExtension";
 import { DiffDecorationExtension } from "./DiffDecorationExtension";
 import { SelectionPersistExtension } from "./SelectionPersistExtension";
@@ -342,6 +343,8 @@ export function buildEditorExtensions(): Extensions {
     TableIdExtension,
     // 稳定 blockId（BR-ED-DATA-001）——StarterKit 之后，为块类型附全局属性。
     BlockIdExtension,
+    // OOXML-Native 透传与单元格排版属性（DOCX 2.0 Phase 2）。
+    OoxmlNativeAttrsExtension,
     // GreenReview 装饰层（BR-ED-STATE-002 / TERM-ED-003）——依赖 blockId 锚定。
     DiffDecorationExtension,
     // 选区失焦持久化（ED-SELECTION-PERSIST-01）：blur 挂 inline Decoration 视觉副本，focus/事务清除。

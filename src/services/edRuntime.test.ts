@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { previewMetadata } from "../documentLayout/previewAdapter";
-import { parseDocx, readSections } from "../components/prv/docx-parser/index";
+import { parseDocx, readSections } from "../docxEngine/index";
 import { defaultPageSetup } from "../store/edViewPrefsStore";
 
 async function buildBlankDocx(): Promise<Uint8Array> {
@@ -1195,6 +1195,55 @@ describe("serializeMarkdownFromHtml（ED 后台 Markdown 序列化）", () => {
     expect(result.markdown).toMatch(/^---\ntitle: 示例\n---\n\n/);
     expect(result.markdown).toContain("# 标题");
     expect(result.markdown).toContain("**正文**");
+  });
+});
+
+// covers: BR-ED-DATA-010, BR-CORE-STATE-001
+describe("saveDocument（html_file pending_diff 保存策略）", () => {
+  it("已应用草稿预览的 html_file 保存时先接受 pending Diff 再写盘", async () => {
+    const html = "<!doctype html><html><body><h1>已预览</h1><script>ok()</script></body></html>";
+    deStore.reset();
+    edStore.loadDoc("riemann.html", html, 1, null, "html_file", "text");
+    edStore.setTabState("riemann.html", "pending_diff");
+    deStore.addDiff({
+      diffId: "diff-html-save",
+      relPath: "riemann.html",
+      blockId: "",
+      blockIndex: null,
+      locationLabel: "新文档初始内容",
+      patchKind: "replace_document",
+      title: "AI 建议新建 riemann.html",
+      before: "",
+      after: html,
+      state: "pending",
+      draftPreviewState: "applied",
+      draftApplied: true,
+      draftAfterContent: html,
+      createdAt: Date.now(),
+    });
+    const commands: string[] = [];
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string } }).request;
+      commands.push(request.command);
+      if (request.command === "de.accept_draft_diff") return Promise.resolve(ok({ accepted: true }));
+      if (request.command === "ws.save_doc") return Promise.resolve(ok({ baseline: 2 }));
+      return Promise.resolve(ok({}));
+    });
+
+    const outcome = await saveDocument(html);
+    expect(outcome).toEqual({ ok: true });
+    expect(commands).toContain("de.accept_draft_diff");
+    expect(commands).toContain("ws.save_doc");
+    expect(commands.indexOf("de.accept_draft_diff")).toBeLessThan(commands.indexOf("ws.save_doc"));
+    deStore.reset();
+  });
+
+  it("未应用旧建议的 html_file pending_diff 仍阻止直接保存", async () => {
+    deStore.reset();
+    edStore.loadDoc("legacy.html", "<!doctype html><html></html>", 1, null, "html_file", "text");
+    edStore.setTabState("legacy.html", "pending_diff");
+    const outcome = await saveDocument("<!doctype html><html></html>");
+    expect(outcome).toEqual({ ok: false, message: "此 HTML 文档有待处理的旧修改建议，请先处理建议。" });
   });
 });
 

@@ -27,6 +27,7 @@ LICENSE-UNICODE.txt.
 [Binder Vendoring Addendum]
 This repository internalizes only the read-only parsing, pagination, and
 pagination/ProseMirror performance subset of GenOffice under
+`src/docxEngine/` (promoted unified OOXML engine from `docx-parser/`),
 `src/documentLayout/` (`pagination-*.ts`, `dom-range.ts`),
 `src/components/ed/extensions/` (`paginationFastPath.ts`, `prosemirrorPerf.ts`, `AiQueueAnchorsExtension.ts`),
 `src/components/ed/` (`pasteOptions.ts`, `PasteOptionsChip.tsx`),

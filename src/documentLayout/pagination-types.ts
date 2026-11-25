@@ -1,6 +1,6 @@
 // Records shared by the pagination modules: measured blocks, page slices,
 // section geometry and the patch outputs of a slicing pass.
-import type { SectionInfo } from '../components/prv/docx-parser/types'
+import type { SectionInfo } from '../docxEngine/types'
 
 export interface BlockBox {
   top: number

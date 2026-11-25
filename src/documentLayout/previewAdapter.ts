@@ -1,12 +1,12 @@
 import { measureBlocks } from "./pagination-measure";
 import { assignSections, explicitSectionColumnWidths } from "./pagination-sections";
 import { planDocumentPages } from "./engine";
-import type { Block } from "../components/prv/docx-parser/types";
+import type { Block } from "../docxEngine/types";
 import type {
   ParsedDoc,
   SectionInfo,
   HfPartInfo,
-} from "../components/prv/docx-parser/types";
+} from "../docxEngine/types";
 import type {
   DocumentLayoutMetadata,
   HeaderFooterContent,

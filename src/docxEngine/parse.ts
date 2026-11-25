@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { parseCustGeom } from '../ooxml-shared/custgeom'
+import { parseCustGeom } from '../components/prv/ooxml-shared/custgeom'
 import { parseChartPartXml } from './chart'
 import { findInkRuns, stripInkRuns } from './ink'
 import { isMetafileMime, metafileToDataUrl } from './metafile'

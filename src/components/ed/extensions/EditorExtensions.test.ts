@@ -526,7 +526,7 @@ function blocks(): BlockRef[] {
 }
 
 // covers: BR-ED-STATE-002
-// GreenReview 装饰守则：命中 blockId→对应 4 态 class；空映射/未命中/无 blockId→无装饰（复位）；不替换 DOM。
+// GreenReview 装饰守则：命中 blockId→对应 2 态 class；空映射/未命中/无 blockId→无装饰（复位）；不替换 DOM。
 describe("DiffDecorationExtension · selectDecorations (BR-ED-STATE-002)", () => {
   it("空映射 → 无装饰（复位）", () => {
     expect(selectDecorations(blocks(), new Map())).toEqual([]);
@@ -539,17 +539,17 @@ describe("DiffDecorationExtension · selectDecorations (BR-ED-STATE-002)", () =>
     expect(decos[0]).toMatchObject({ pos: 0, size: 5, className: "green-review green-review-pending" });
   });
 
-  it("4 态分别映射正确 class", () => {
-    const states: GreenReviewState[] = ["pending", "applying", "accepted", "expired"];
+  it("2 态分别映射正确 class", () => {
+    const states: GreenReviewState[] = ["pending", "applying"];
     for (const st of states) {
       const decos = selectDecorations([{ blockId: "b1", pos: 0, size: 5 }], new Map([["b1", st]]));
       expect(decos[0].className).toBe(`green-review green-review-${st}`);
     }
   });
 
-  it("未命中映射的块（含 rejected 不入映射）→ 无装饰（复位）；无 blockId 块跳过", () => {
+  it("未命中映射的块（终态不入映射）→ 无装饰（复位）；无 blockId 块跳过", () => {
     // 仅 b2 在映射；b1 未命中、第三块无 blockId
-    const map = new Map<string, GreenReviewState>([["b2", "accepted"]]);
+    const map = new Map<string, GreenReviewState>([["b2", "pending"]]);
     const decos = selectDecorations(blocks(), map);
     expect(decos).toHaveLength(1);
     expect(decos[0].pos).toBe(5); // 仅 b2
@@ -595,11 +595,13 @@ describe("DiffDecorationExtension · selectPreviewWidgets", () => {
     expect(widgets[0].before).toBeUndefined();
   });
 
-  it("状态-only 映射与 accepted 态不生成预览 widget", () => {
+  it("状态-only 映射不生成预览 widget；对象映射的 applying 态可生成", () => {
     expect(selectPreviewWidgets(blocks(), new Map<string, GreenReviewValue>([["b1", "pending"]]))).toEqual([]);
-    expect(selectPreviewWidgets(blocks(), new Map<string, GreenReviewValue>([
-      ["b1", { state: "accepted", before: "旧", after: "新" }],
-    ]))).toEqual([]);
+    const widgets = selectPreviewWidgets(blocks(), new Map<string, GreenReviewValue>([
+      ["b1", { state: "applying", before: "旧", after: "新" }],
+    ]));
+    expect(widgets).toHaveLength(1);
+    expect(widgets[0]).toMatchObject({ pos: 5, state: "applying", before: "旧", after: "新" });
   });
 });
 }
@@ -1106,5 +1108,168 @@ describe("表格行移动（#6e）", () => {
     editor.commands.setTextSelection(4);
     expect(moveTableRowTo(editor.state.tr, 2)).toBe(false);
     editor.destroy();
+  });
+});
+
+describe("DOCX 2.0 Phase 2: OOXML-Native 属性扩展与 docxModelToPmJson 零 HTML 装载", () => {
+  it("零 HTML 直接装载标题/段落/嵌套列表/合并与单元格级边框表格/裁剪图片/受保护块，并保留全部 OOXML 透传属性", async () => {
+    const {
+      docxModelToPmJson,
+      isDocxV2LoaderEnabled,
+      setDocxV2LoaderEnabled,
+    } = await import("../../../docxEngine/index");
+
+    setDocxV2LoaderEnabled(false);
+    expect(isDocxV2LoaderEnabled()).toBe(false);
+    setDocxV2LoaderEnabled(true);
+    expect(isDocxV2LoaderEnabled()).toBe(true);
+    setDocxV2LoaderEnabled(false);
+
+    const parsed = {
+      blocks: [
+        {
+          id: "blk_h1",
+          type: "heading" as const,
+          docxIndex: 0,
+          originalXml: "<w:p><w:r><w:t>总览</w:t></w:r></w:p>",
+          level: 1,
+          styleId: "Heading1",
+          rawPPr: "<w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>",
+          bookmarks: ["_Toc1001"],
+          format: { align: "center" as const, spaceAfter: 240 },
+          runs: [{ text: "总览", bold: true, color: "0F4761", sizeHalfPoints: 36 }],
+        },
+        {
+          id: "blk_li1",
+          type: "listItem" as const,
+          docxIndex: 1,
+          originalXml: "<w:p/>",
+          list: { kind: "ordered" as const, numId: "7", ilvl: 0 },
+          runs: [{ text: "一级条目" }],
+        },
+        {
+          id: "blk_li2",
+          type: "listItem" as const,
+          docxIndex: 2,
+          originalXml: "<w:p/>",
+          list: { kind: "bullet" as const, numId: "9", ilvl: 1 },
+          runs: [{ text: "二级子项", italic: true }],
+        },
+        {
+          id: "blk_tbl",
+          type: "table" as const,
+          docxIndex: 3,
+          originalXml: "<w:tbl/>",
+          table: {
+            tblStyleId: "TableGrid",
+            repeatHeaderRows: [true, false],
+            colWidthsTwips: [2880, 4320],
+            borders: {
+              top: { style: "single" as const, szEighths: 12, color: "334155" },
+              bottom: { style: "single" as const, szEighths: 12, color: "334155" },
+              insideH: { style: "single" as const, szEighths: 4, color: "CBD5E1" },
+              left: { style: "none" as const },
+              right: { style: "none" as const },
+              insideV: { style: "none" as const },
+            },
+            rows: [
+              [
+                {
+                  paras: ["指标"],
+                  fill: "F1F5F9",
+                  vAlign: "center" as const,
+                  borders: { bottom: { style: "double" as const, szEighths: 8, color: "0F4761" } },
+                  rawTcPr: "<w:tcPr/>",
+                  richParas: [{ runs: [{ text: "指标", bold: true }] }],
+                },
+                {
+                  paras: ["说明"],
+                  fill: "F1F5F9",
+                  richParas: [{ runs: [{ text: "说明", bold: true }] }],
+                },
+              ],
+              [
+                { paras: ["一致性"], richParas: [{ runs: [{ text: "一致性" }] }] },
+                { paras: ["零 HTML 往返"], richParas: [{ runs: [{ text: "零 HTML 往返" }] }] },
+              ],
+            ],
+          },
+        },
+        {
+          id: "blk_img",
+          type: "image" as const,
+          docxIndex: 4,
+          originalXml: "<w:p><w:r><w:drawing/></w:r></w:p>",
+          imageDataUrl: "data:image/png;base64,iVBORw0KGgo=",
+          imageWidthPx: 160,
+          imageHeightPx: 100,
+          imageCrop: { t: 0.15, r: 0.1, b: 0.15, l: 0.1 },
+          imageWrap: "square-left" as const,
+        },
+        {
+          id: "blk_pass",
+          type: "passthrough" as const,
+          docxIndex: 5,
+          originalXml: "<w:sdt/>",
+          label: "SmartArt",
+          previewText: "架构图",
+        },
+      ],
+    };
+
+    const result = docxModelToPmJson(parsed);
+    expect(result.tableCount).toBe(1);
+    expect(result.protectedCount).toBe(1);
+    expect(result.blockCount).toBeGreaterThanOrEqual(6);
+
+    const ed = new Editor({
+      extensions: buildEditorExtensions(),
+      content: result.doc,
+    });
+    try {
+      // 验证标题的 OOXML 透传属性与书签完整保留
+      const h1 = ed.state.doc.firstChild!;
+      expect(h1.type.name).toBe("heading");
+      expect(h1.attrs.ooxmlStyleId).toBe("Heading1");
+      expect(h1.attrs.ooxmlRawPPr).toContain("Heading1");
+      expect(h1.attrs.ooxmlOriginalXml).toContain("总览");
+      expect(h1.attrs.tocBookmarks).toEqual(["_Toc1001"]);
+
+      // 验证表格三线表预设、单元格级独立边框与垂直居中渲染
+      let foundTable = false;
+      let foundCellBorders = false;
+      let foundCroppedImg = false;
+      const seenBlockIds = new Set<string>();
+      ed.state.doc.descendants((node) => {
+        if (typeof node.attrs?.blockId === "string") {
+          expect(seenBlockIds.has(node.attrs.blockId)).toBe(false);
+          seenBlockIds.add(node.attrs.blockId);
+        }
+        if (node.type.name === "table") {
+          foundTable = true;
+          expect(node.attrs.borderStyle).toBe("horizontal");
+          expect(node.attrs.ooxmlTblStyleId).toBe("TableGrid");
+          expect(node.attrs.ooxmlOriginalXml).toBe("<w:tbl/>");
+        }
+        if (node.type.name === "tableHeader" && node.attrs.ooxmlVAlign === "center") {
+          foundCellBorders = true;
+          expect(node.attrs.ooxmlBorders?.bottom?.style).toBe("double");
+          expect(node.attrs.backgroundColor).toBe("#F1F5F9");
+        }
+        if (node.type.name === "image") {
+          foundCroppedImg = true;
+          expect(node.attrs.cropTop).toBe(15);
+          expect(node.attrs.cropRight).toBe(10);
+          expect(node.attrs.ooxmlWrap).toBe("square-left");
+        }
+      });
+      expect(foundTable).toBe(true);
+      expect(foundCellBorders).toBe(true);
+      expect(foundCroppedImg).toBe(true);
+      expect(ed.getHTML()).toContain("vertical-align: middle");
+      expect(ed.getHTML()).toContain("border-bottom:");
+    } finally {
+      ed.destroy();
+    }
   });
 });

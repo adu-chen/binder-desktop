@@ -2,7 +2,7 @@
  * ES Module Web Worker entry for read-only native DOCX preview parsing (Wave 3b).
  * Adapted from GenOffice `parse-worker.ts` (Apache-2.0, see GENOFFICE-NOTICE).
  */
-import { parseDocx } from "./docx-parser/parse";
+import { parseDocx } from "../../docxEngine/parse";
 import type { ParseWorkerRequest, ParseWorkerResponse } from "./docxParseOffThread";
 
 const post = (msg: ParseWorkerResponse, transfer: Transferable[] = []) =>

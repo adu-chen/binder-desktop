@@ -877,7 +877,7 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
       parseDocxOffThread,
       parseDocxStats,
     } = await import("./docxParseOffThread");
-    const { parseDocx } = await import("./docx-parser/parse");
+    const { parseDocx, summarizeDocxModel } = await import("../../docxEngine/index");
     const blankBytes = await buildBlankDocx();
 
     try {
@@ -930,6 +930,12 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
       expect(terminateSpy).toHaveBeenCalledTimes(1);
       expect(recovered.blocks.length).toBeGreaterThanOrEqual(1);
       expect(parseDocxStats.inline).toBe(fallbackBefore + 1);
+
+      // 4. DOCX 2.0 Phase 1：统一 src/docxEngine 入口与 summarizeDocxModel 摘要验证
+      const summary = summarizeDocxModel(recovered);
+      expect(summary.totalBlocks).toBe(recovered.blocks.length);
+      expect(summary.paragraphs).toBeGreaterThanOrEqual(1);
+      expect(summary.sections).toBeGreaterThanOrEqual(1);
     } finally {
       _setDocxParseWorkerFactoryForTest(null);
     }

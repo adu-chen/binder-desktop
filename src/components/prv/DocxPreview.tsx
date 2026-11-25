@@ -35,7 +35,7 @@ import type {
   TextboxDisplay,
   ChartDisplay,
   DiagramDisplay,
-} from "./docx-parser/types";
+} from "../../docxEngine/types";
 import {
   sectionPageBox,
 } from "../../documentLayout/pagination-sections";

@@ -6,7 +6,7 @@
  * When `Worker` is unavailable, blocked by CSP, or crashes/OOMs, gracefully falls back
  * to inline `parseDocx(bytes)` without losing the caller's bytes.
  */
-import { parseDocx } from "./docx-parser/parse";
+import { parseDocx } from "../../docxEngine/parse";
 
 export type ParsedDocxResult = Awaited<ReturnType<typeof parseDocx>>;
 
