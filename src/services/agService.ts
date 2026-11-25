@@ -1187,10 +1187,25 @@ export async function refreshSessionPlans(sessionId: string): Promise<void> {
   }
 }
 
+let agWorkspaceEpoch = 0;
+
+function isWorkspaceScopeCurrent(
+  originWorkspaceId: string | undefined,
+  originEpoch: number,
+): boolean {
+  return (
+    agWorkspaceEpoch === originEpoch
+    && workspaceShell.getSnapshot().activeWorkspace?.workspaceId === originWorkspaceId
+  );
+}
+
 export async function ensureAgentSessionTurns(sessionId: string): Promise<void> {
+  const originEpoch = agWorkspaceEpoch;
+  const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   const session = agStore.getSnapshot().sessions.find((s) => s.id === sessionId);
   if (!session || session.turnsLoaded) return;
   const persistedTurns = await dispatchCall<AgentTurnDto[]>("ag.list_turns", { sessionId });
+  if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
   const turns = persistedTurns.map(toCurrentTurnProjection);
   const recoveredByTurn = new Map<string, AgTurnEvent[]>();
   for (const turn of turns) {
@@ -1198,6 +1213,7 @@ export async function ensureAgentSessionTurns(sessionId: string): Promise<void> 
       console.error("ag.list_turn_events history recovery failed", turn.turn_id, error);
       return [];
     });
+    if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
     const safe: AgTurnEvent[] = [];
     let seq = 0;
     let terminal = false;
@@ -1268,6 +1284,7 @@ export async function ensureAgentSessionTurns(sessionId: string): Promise<void> 
   }
   const projected = projectTurns(turns);
   await hydrateDiffRefsForTurns(turns);
+  if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
   agStore.hydrateSessionTurns(sessionId, projected.messages, projected.toolCalls);
   for (const turn of turns) {
     const events = recoveredByTurn.get(turn.turn_id) ?? [];
@@ -1387,18 +1404,24 @@ export async function inspectTurnEffects(sessionId: string, turnId: string): Pro
 }
 
 export async function hydrateAgentHistory(): Promise<void> {
+  const originEpoch = agWorkspaceEpoch;
+  const originWorkspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   try {
     const res = await dispatchCall<AgentSessionsResponse>("ag.list_sessions", {});
+    if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
     if (!res.sessions.length) {
       agStore.resetEmpty();
       return;
     }
     await loadPersistedDiffs();
+    if (!isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) return;
     agStore.hydrateSessions(res.sessions.map(toSession), res.active_session_id ?? undefined);
     await ensureAgentSessionTurns(agStore.getSnapshot().activeSessionId);
   } catch (e) {
     console.error(`ag.list_sessions failed ${JSON.stringify(e)}`);
-    agStore.reset();
+    if (isWorkspaceScopeCurrent(originWorkspaceId, originEpoch)) {
+      agStore.reset();
+    }
   }
 }
 
@@ -1423,6 +1446,7 @@ const turnSaveChain = new Map<string, Promise<void>>();
 
 /** 切换/关闭工作区时取消在途回合并重置 agService 模块级状态，防止跨工作区串台与无界内存增长。 */
 export function resetAgServiceState(): void {
+  agWorkspaceEpoch += 1;
   const active = agStore.getSnapshot().activeTurn;
   if (active?.sessionId && active?.turnId) {
     void invoke("ag_cancel_turn", {
@@ -1862,6 +1886,7 @@ async function startTurnWithOptions(
     let terminalSeen = false;
     let pausedForClarification = false;
     let pausedForDecision = false;
+    const originEpoch = agWorkspaceEpoch;
     let lastEditToolBlocked = false;
     let backendInvocationStarted = false;
     const finish = () => {
@@ -1881,13 +1906,17 @@ async function startTurnWithOptions(
         chunkRafId = null;
       }
       if (!pendingChunkText) return;
+      if (!isWorkspaceScopeCurrent(workspaceId, originEpoch)) {
+        pendingChunkText = "";
+        return;
+      }
       const batch = pendingChunkText;
       pendingChunkText = "";
       agStore.appendToMessage(sessionId, assistantId, batch);
     };
     const interruptStart = (cause: unknown) => {
       if (terminalSeen || pausedForClarification || pausedForDecision) return;
-      if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== workspaceId) {
+      if (!isWorkspaceScopeCurrent(workspaceId, originEpoch)) {
         if (chunkRafId !== null && typeof cancelAnimationFrame === "function") {
           cancelAnimationFrame(chunkRafId);
           chunkRafId = null;
@@ -1974,7 +2003,7 @@ async function startTurnWithOptions(
         try {
         if (terminalSeen || pausedForClarification || pausedForDecision) return;
         // 跨工作区隔离守卫：切换或关闭工作区后，旧工作区在途 Channel 的迟到事件一律丢弃，严禁写入新工作区 store。
-        if (workspaceShell.getSnapshot().activeWorkspace?.workspaceId !== workspaceId) {
+        if (!isWorkspaceScopeCurrent(workspaceId, originEpoch)) {
           if (chunkRafId !== null && typeof cancelAnimationFrame === "function") {
             cancelAnimationFrame(chunkRafId);
             chunkRafId = null;
@@ -2175,6 +2204,11 @@ async function startTurnWithOptions(
           // 当前编辑器命中的块级 diff 会先进入 ED 草稿，accept 只确认，save 再落盘。
           const detail = (await loadDiffDetails([ev.diffId]).catch(() => []))
             .find((candidate) => candidate.diff_id === ev.diffId);
+          if (!isWorkspaceScopeCurrent(workspaceId, originEpoch)) {
+            terminalSeen = true;
+            finish();
+            return;
+          }
           const eventBatch = {
             id: ev.proposalBatchId,
             groupIndex: ev.groupIndex,
@@ -2237,6 +2271,11 @@ async function startTurnWithOptions(
                 );
               } catch {
                 // 下方统一投影为不可裁决图片载荷错误；不把本地绝对媒体路径回注模型。
+              }
+              if (!isWorkspaceScopeCurrent(workspaceId, originEpoch)) {
+                terminalSeen = true;
+                finish();
+                return;
               }
             }
           }
@@ -2310,6 +2349,11 @@ async function startTurnWithOptions(
           // 已打开非激活文档在 diff 返回时即受控预览到其 LogicalState；预览不自动接受。
           if (projection?.draft_mode === "open_session" && state === "pending") {
             await applyOpenSessionDiff(ev.diffId);
+            if (!isWorkspaceScopeCurrent(workspaceId, originEpoch)) {
+              terminalSeen = true;
+              finish();
+              return;
+            }
             void acknowledgePreview(ev.diffId);
           }
           // 消息片段（TERM-AG-011）：DiffCard 内嵌于回合内时序位置（紧随其产出工具/正文）。

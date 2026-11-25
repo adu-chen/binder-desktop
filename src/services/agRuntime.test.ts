@@ -110,6 +110,7 @@ import {
   deleteAgentSession,
   finishAssist,
   hydrateAgentHistory,
+  resetAgServiceState,
   refreshSessionTaskRuns,
   refreshSessionPlans,
   resolveDecision,
@@ -4204,5 +4205,103 @@ describe("validateSelectionFact", () => {
         3,
       ),
     ).toBe("stale");
+  });
+});
+
+describe("cross-workspace async isolation", () => {
+  it("drops stale hydrateAgentHistory result if workspace switches while ag.list_sessions is in flight", async () => {
+    workspaceShell._projectActive({ workspaceId: "ws-a", rootPath: "/tmp/ws-a" });
+    let resolveSessions!: (value: unknown) => void;
+    invokeMock.mockImplementation((command, arg) => {
+      if (command === "dispatch") {
+        const request = (arg as { request: { command: string } }).request;
+        if (request.command === "ag.list_sessions") {
+          return new Promise((resolve) => {
+            resolveSessions = resolve;
+          });
+        }
+      }
+      return Promise.resolve({ correlation_id: "c", result: [] });
+    });
+
+    const hydrating = hydrateAgentHistory();
+    // 模拟在途切到工作区 B
+    resetAgServiceState();
+    agStore.reset();
+    workspaceShell._projectActive({ workspaceId: "ws-b", rootPath: "/tmp/ws-b" });
+
+    resolveSessions({
+      correlation_id: "hist-a",
+      result: {
+        active_session_id: "session-from-ws-a",
+        sessions: [{
+          session_id: "session-from-ws-a",
+          title: "旧工作区会话",
+          mode: "edit",
+          archived: false,
+          open_index: 0,
+          is_active: true,
+          created_at: 1,
+          updated_at: 2,
+        }],
+      },
+    });
+    await hydrating;
+
+    expect(agStore.getSnapshot().sessions.some((s) => s.id === "session-from-ws-a")).toBe(false);
+  });
+
+  it("drops stale diff_proposed projection if workspace switches while loadDiffDetails is awaiting", async () => {
+    workspaceShell._projectActive({ workspaceId: "ws-a", rootPath: "/tmp/ws-a" });
+    let resolveDiffDetails!: (value: unknown) => void;
+    invokeMock.mockImplementation((command, arg) => {
+      if (command === "ag_start_turn") {
+        bindTurnChannel(arg as Record<string, unknown>);
+        const onEvent = (arg as { onEvent: { onmessage: ((message: TestTurnEvent) => void) | null } }).onEvent;
+        onEvent.onmessage?.({
+          type: "diff_proposed",
+          diff_id: "diff-from-ws-a",
+          rel_path: "notes/current.md",
+          proposal_batch_id: "diff-from-ws-a",
+          group_index: 1,
+          group_count: 1,
+        });
+        return Promise.resolve();
+      }
+      if (command === "dispatch") {
+        const request = (arg as { request: { command: string } }).request;
+        if (request.command === "de.list_diffs") {
+          return new Promise((resolve) => {
+            resolveDiffDetails = resolve;
+          });
+        }
+      }
+      return Promise.resolve(dispatchOk(arg));
+    });
+
+    const running = startTurn("改写第二段");
+    await vi.waitFor(() => {
+      expect(resolveDiffDetails).toBeTypeOf("function");
+    });
+
+    // 在 loadDiffDetails 等待期间切换到工作区 B
+    resetAgServiceState();
+    agStore.reset();
+    deStore.reset();
+    workspaceShell._projectActive({ workspaceId: "ws-b", rootPath: "/tmp/ws-b" });
+
+    resolveDiffDetails({
+      correlation_id: "diff-a",
+      result: [{
+        diff_id: "diff-from-ws-a",
+        target: { rel_path: "notes/current.md" },
+        status: "pending",
+        created_at: 1,
+        projection: JSON.parse(projectionResult({ diff_id: "diff-from-ws-a" })).projection,
+      }],
+    });
+    await running;
+
+    expect(deStore.getSnapshot().diffs.some((d) => d.diffId === "diff-from-ws-a")).toBe(false);
   });
 });
