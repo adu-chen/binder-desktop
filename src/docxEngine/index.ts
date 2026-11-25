@@ -87,6 +87,17 @@ export {
   type HeaderFooterPartKind,
 } from './headerFooterPatch'
 export {
+  clearDocxV2Session,
+  commitDocxV2SavedBytes,
+  getDocxV2Session,
+  peekDocxV2PatchOptions,
+  recordDocxV2HeaderFooterOverride,
+  recordDocxV2NoteOverride,
+  recordDocxV2StyleOverride,
+  setDocxV2BaseSession,
+  type DocxV2SessionEntry,
+} from './v2SessionStore'
+export {
   buildEmptyNotesXml,
   deleteNoteInXml,
   ensureContentTypeOverride,

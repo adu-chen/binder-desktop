@@ -1,0 +1,110 @@
+import type { JSONContent } from "@tiptap/core";
+import type { DocxStylePatch } from "./styleRegistry";
+import type { HeaderFooterParagraphSpec, HeaderFooterPartKind } from "./headerFooterPatch";
+import type { NoteKind } from "./notes";
+import type { NotePartOverrides } from "./notesPatch";
+import type { PatchDocxOptions } from "./pmToDocxPatch";
+
+export interface DocxV2SessionEntry {
+  baseBytes: Uint8Array;
+  initialPmDoc: JSONContent | null;
+  styleOverrides: Record<string, DocxStylePatch>;
+  headerFooterOverrides: Record<
+    string,
+    { kind: HeaderFooterPartKind; paragraphs: readonly HeaderFooterParagraphSpec[] }
+  >;
+  noteOverrides: Partial<Record<NoteKind, NotePartOverrides>>;
+}
+
+const sessions = new Map<string, DocxV2SessionEntry>();
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110
+ * type: DATA
+ * chain: ED-EDIT
+ * rules: BR-DOC-DATA-002, BR-ED-DATA-003
+ * boundary: in=relPathBaseDocxBytesAndPendingOoxmlOverrides | out=inMemoryV2SessionState | does_not=write_disk_or_mutate_ed_store
+ */
+export function setDocxV2BaseSession(
+  relPath: string,
+  baseBytes: Uint8Array,
+  initialPmDoc: JSONContent | null = null,
+): void {
+  const existing = sessions.get(relPath);
+  sessions.set(relPath, {
+    baseBytes,
+    initialPmDoc,
+    styleOverrides: existing?.styleOverrides ?? {},
+    headerFooterOverrides: existing?.headerFooterOverrides ?? {},
+    noteOverrides: existing?.noteOverrides ?? {},
+  });
+}
+
+export function getDocxV2Session(relPath: string): DocxV2SessionEntry | null {
+  return sessions.get(relPath) ?? null;
+}
+
+export function clearDocxV2Session(relPath: string): void {
+  sessions.delete(relPath);
+}
+
+export function recordDocxV2StyleOverride(
+  relPath: string,
+  styleId: string,
+  patch: DocxStylePatch,
+): void {
+  const entry = sessions.get(relPath);
+  if (!entry) return;
+  entry.styleOverrides[styleId] = { ...(entry.styleOverrides[styleId] ?? {}), ...patch };
+}
+
+export function recordDocxV2HeaderFooterOverride(
+  relPath: string,
+  partPath: string,
+  kind: HeaderFooterPartKind,
+  paragraphs: readonly HeaderFooterParagraphSpec[],
+): void {
+  const entry = sessions.get(relPath);
+  if (!entry) return;
+  entry.headerFooterOverrides[partPath] = { kind, paragraphs };
+}
+
+export function recordDocxV2NoteOverride(
+  relPath: string,
+  kind: NoteKind,
+  override: NotePartOverrides,
+): void {
+  const entry = sessions.get(relPath);
+  if (!entry) return;
+  const prev = entry.noteOverrides[kind] ?? {};
+  entry.noteOverrides[kind] = {
+    upsert: [...(prev.upsert ?? []), ...(override.upsert ?? [])],
+    deleteIds: [...(prev.deleteIds ?? []), ...(override.deleteIds ?? [])],
+  };
+}
+
+export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | undefined {
+  const entry = sessions.get(relPath);
+  if (!entry) return undefined;
+  const hasStyles = Object.keys(entry.styleOverrides).length > 0;
+  const hasHf = Object.keys(entry.headerFooterOverrides).length > 0;
+  const hasNotes = Object.keys(entry.noteOverrides).length > 0;
+  if (!hasStyles && !hasHf && !hasNotes) return undefined;
+  return {
+    ...(hasStyles ? { styleOverrides: { ...entry.styleOverrides } } : {}),
+    ...(hasHf ? { headerFooterOverrides: { ...entry.headerFooterOverrides } } : {}),
+    ...(hasNotes ? { noteOverrides: { ...entry.noteOverrides } } : {}),
+  };
+}
+
+/** 保存成功后原子更新基准字节并清空已提交的增量部件覆写。 */
+export function commitDocxV2SavedBytes(relPath: string, nextBytes: Uint8Array): void {
+  sessions.set(relPath, {
+    baseBytes: nextBytes,
+    initialPmDoc: null,
+    styleOverrides: {},
+    headerFooterOverrides: {},
+    noteOverrides: {},
+  });
+}

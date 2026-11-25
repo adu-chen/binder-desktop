@@ -22,6 +22,12 @@ import { TbBtn } from "./edToolbarParts";
 import { canRunEdCommand, isEdCommandActive, runEdCommand } from "./edCommands";
 import { listLocalFonts } from "../../services/fontService";
 import { ToolIcon, type ToolIconName } from "./editorToolbarIcons";
+import {
+  BUILTIN_DOCX_STYLES,
+  applyStyleUpdateToEditor,
+  recordDocxV2StyleOverride,
+  type BuiltinStyleId,
+} from "../../docxEngine/index";
 
 const PAPER_KINDS: PaperKind[] = ["A4", "A3", "A5", "Letter"];
 const FONT_SIZES = [9, 10, 10.5, 11, 12, 14, 15, 16, 18, 20, 22, 24, 26, 28, 36, 42, 48, 72] as const;
@@ -1505,6 +1511,31 @@ export function EditorToolbar({
                             <button type="button" className={"ed-rb-style" + (currentBlockValue === "h2" ? " active" : "")} title="样式：标题 2" onMouseDown={(e) => e.preventDefault()} onClick={() => applyBlockStylePreset("h2")}>标题 2</button>
                             <button type="button" className={"ed-rb-style" + (currentBlockValue === "h3" ? " active" : "")} title="样式：标题 3" onMouseDown={(e) => e.preventDefault()} onClick={() => applyBlockStylePreset("h3")}>标题 3</button>
                             <button type="button" className="ed-rb-style" title="样式：高亮提示框" onMouseDown={(e) => e.preventDefault()} onClick={() => applyBlockStylePreset("callout")}>提示框</button>
+                            <button
+                              type="button"
+                              className="ed-rb-style"
+                              title="按标准样式定义同步更新全文同类型段落，并写入 word/styles.xml"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                if (!editor) return;
+                                const styleMap: Record<string, BuiltinStyleId> = {
+                                  p: "Normal",
+                                  title: "Title",
+                                  subtitle: "Subtitle",
+                                  h1: "Heading1",
+                                  h2: "Heading2",
+                                  h3: "Heading3",
+                                  h4: "Heading4",
+                                };
+                                const styleId: BuiltinStyleId = styleMap[currentBlockValue] ?? "Normal";
+                                const def = BUILTIN_DOCX_STYLES[styleId];
+                                applyStyleUpdateToEditor(editor, styleId, def);
+                                const activePath = edStore.getSnapshot().openPath;
+                                if (activePath) recordDocxV2StyleOverride(activePath, styleId, def);
+                              }}
+                            >
+                              同步全文样式
+                            </button>
                           </>
                         )}
                       </div>

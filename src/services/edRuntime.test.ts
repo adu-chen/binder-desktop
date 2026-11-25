@@ -1247,4 +1247,69 @@ describe("saveDocument（html_file pending_diff 保存策略）", () => {
   });
 });
 
+// covers: BR-DOC-DATA-002, BR-ED-DATA-003
+describe("DOCX 2.0 Phase 6: saveDocxDocument 零 HTML 外科热路径与冲突透传", () => {
+  it("存在 v2 字节基线与 pmJson 时优先走 doc.save_ooxml_package 并刷新基线，遇到 WS_SAVE_CONFLICT 直接透传不静默回退", async () => {
+    const JSZip = (await import("jszip")).default;
+    const {
+      clearDocxV2Session,
+      getDocxV2Session,
+      peekDocxV2PatchOptions,
+      recordDocxV2StyleOverride,
+      setDocxV2BaseSession,
+    } = await import("../docxEngine/index");
+
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`);
+    zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+    zip.file("word/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`);
+    zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>旧正文</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`);
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+
+    const relPath = "v2-hotpath.draft.docx";
+    edStore.loadDoc(relPath, "<p>新正文</p>", 100, null, "html", "html");
+    setDocxV2BaseSession(relPath, baseBytes, null);
+    recordDocxV2StyleOverride(relPath, "Normal", { fontFamily: "DengXian", fontSizePt: 11 });
+
+    const pmJson = {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "新正文" }] }],
+    };
+
+    const commands: string[] = [];
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string } }).request;
+      commands.push(request.command);
+      if (request.command === "doc.save_ooxml_package") return Promise.resolve(ok({ baseline: 101 }));
+      return Promise.resolve(ok({}));
+    });
+
+    try {
+      const outcome = await saveDocxDocument("<p>新正文</p>", false, undefined, "<p>新正文</p>", undefined, pmJson);
+      expect(outcome).toEqual({ ok: true });
+      expect(commands).toContain("doc.save_ooxml_package");
+      expect(commands).not.toContain("doc.save_from_edit");
+      expect(edStore.getSnapshot().sessions[relPath].baseline).toBe(101);
+      expect(peekDocxV2PatchOptions(relPath)).toBeUndefined();
+      expect(getDocxV2Session(relPath)?.baseBytes.byteLength).toBeGreaterThan(0);
+
+      // 冲突场景：doc.save_ooxml_package 返回 WS_SAVE_CONFLICT，绝不回退 doc.save_from_edit
+      commands.length = 0;
+      invokeMock.mockImplementation((_command, args) => {
+        const request = (args as { request: { command: string } }).request;
+        commands.push(request.command);
+        if (request.command === "doc.save_ooxml_package") return Promise.resolve(fail("WS_SAVE_CONFLICT"));
+        return Promise.resolve(ok({}));
+      });
+
+      const conflictOutcome = await saveDocxDocument("<p>冲突正文</p>", false, undefined, "<p>冲突正文</p>", undefined, pmJson);
+      expect(conflictOutcome).toMatchObject({ ok: false, conflict: true });
+      expect(commands).toContain("doc.save_ooxml_package");
+      expect(commands).not.toContain("doc.save_from_edit");
+    } finally {
+      clearDocxV2Session(relPath);
+    }
+  });
+});
+
 }

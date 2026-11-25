@@ -1,3 +1,5 @@
+import { resolveMetricCompatibleFontStack } from "./cjkTypography";
+
 const WEIGHT_SUFFIX_RE =
   /[\s\-_]+(ExtraLight|UltraLight|Thin|Light|DemiLight|Normal|Regular|Book|Roman|Medium|SemiBold|DemiBold|Bold|ExtraBold|UltraBold|Heavy|Black|W[1-9])(?:\s+Italic)?$/i;
 
@@ -287,6 +289,13 @@ export function resolveDocxFontStack(
         }
         return;
       }
+    }
+
+    // 兜底接入 DOCX 2.0 跨平台度量兼容字体栈（如 Calibri → Carlito, Cambria → Caladea）
+    const metricStack = resolveMetricCompatibleFontStack(baseName);
+    for (const token of metricStack.split(",")) {
+      const f = token.trim().replace(/^['"]+|['"]+$/g, "");
+      if (f) push(f);
     }
   };
 

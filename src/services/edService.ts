@@ -1,7 +1,9 @@
+import type { JSONContent } from "@tiptap/core";
 import { htmlWithSavedSourceAnchors } from "../documentLayout/semantics";
 import { assertLayout, updateSectionSettings } from "../documentLayout/semantics";
 import { invoke } from "@tauri-apps/api/core";
 import { readDoc, saveDoc } from "./wsService";
+import { mediaSrc } from "./prvService";
 import {
   applyBlockChanges,
   clearDocProjection,
@@ -12,8 +14,19 @@ import {
   restoreDocxEditMedia,
   restoreMediaSrc,
   saveDocxFromEdit,
+  saveOoxmlPackage,
   type PageSetupMeta,
 } from "./docService";
+import {
+  commitDocxV2SavedBytes,
+  docxModelToPmJson,
+  getDocxV2Session,
+  isDocxV2LoaderEnabled,
+  parseDocx,
+  patchDocxFromPmJson,
+  peekDocxV2PatchOptions,
+  setDocxV2BaseSession,
+} from "../docxEngine/index";
 import { isProjectionLoadEnabled, isProjectionShadowEnabled } from "./edProjectionShadow";
 import { mark as markTiming } from "./edTiming";
 import {
@@ -448,6 +461,25 @@ function applyOpenResult(
  * rules:    BR-ED-DATA-002, BR-ED-DATA-006
  * boundary: in=workspaceDocumentPath | out=editSessionLogicalState(editFormatAndContentFormatExplicit)
  */
+/** DOCX 2.0 后台加载原始 .docx 字节基线（仅在真实 Tauri 运行态执行，离线/单测静默跳过，零破坏回退 HTML 路径）。 */
+async function prefetchDocxV2BaseSession(relPath: string): Promise<void> {
+  if (!isDocxV2LoaderEnabled() || typeof fetch !== "function") return;
+  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+  try {
+    const src = await mediaSrc(relPath);
+    if (!src) return;
+    const res = await fetch(src);
+    if (!res.ok) return;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return;
+    const parsed = await parseDocx(bytes);
+    const { doc } = docxModelToPmJson(parsed);
+    setDocxV2BaseSession(relPath, bytes, doc);
+  } catch {
+    // 非 Tauri 环境或测试桩未提供二进制流时安全跳过
+  }
+}
+
 /// Markdown/BDocx/html 统一编辑模型守则（BR-ED-DATA-002/006）。
 /** 打开文档：docx 经 DOC 编辑链（doc.open_for_edit → HTML），其余经 ws.read_doc（文本）→ 载入编辑器
  *  （内容 + 加载基线）；jumpLine 时载入后跳转到该行。 */
@@ -488,6 +520,7 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
       if (sess) {
         await persistSessionSnapshot(makePersistedSnapshot(relPath, html, "html", false, sess.sessionVersion, "html"));
       }
+      void prefetchDocxV2BaseSession(relPath);
       return;
     }
     const { content, baseline } = await readDoc(relPath);
@@ -554,11 +587,15 @@ async function saveTextSession(path: string, content: string, override = false):
   if (session.editFormat === "html_file" && session.contentFormat !== "text") {
     return { ok: false, message: "旧版 HTML 草稿只含富文本片段，请先保留草稿并从磁盘重新打开。" };
   }
-  if (session.editFormat === "html_file" && session.tabState === "pending_diff") {
+  const hasAppliedPendingDiff = deStore
+    .getSnapshot()
+    .diffs
+    .some((diff) => diff.relPath === path && diff.state === "pending" && diff.draftApplied);
+  if (session.editFormat === "html_file" && session.tabState === "pending_diff" && !hasAppliedPendingDiff) {
     return { ok: false, message: "此 HTML 文档有待处理的旧修改建议，请先处理建议。" };
   }
   try {
-    if (session.editFormat !== "html_file") await acceptAppliedPendingDiffsForSave(path, content);
+    await acceptAppliedPendingDiffsForSave(path, content);
     const newBaseline = await saveTextWithBaseline(path, content, session.baseline, override);
     edStore.setBaseline(path, newBaseline);
     const latest = edStore.getSnapshot().sessions[path];
@@ -690,10 +727,11 @@ export async function saveDocxDocument(
   onRebase?: (blocks: ReadonlyMap<string, string>) => string | undefined,
   writeHtml = html,
   changes?: WireBlockChange[],
+  pmJson?: JSONContent,
 ): Promise<SaveOutcome> {
   const path = edStore.getSnapshot().openPath;
   if (!path) return { ok: false, message: "无打开的文档" };
-  return saveDocxSession(path, html, { override, onRebase, writeHtml, changes });
+  return saveDocxSession(path, html, { override, onRebase, writeHtml, changes, pmJson });
 }
 
 interface DocxSessionSaveOptions {
@@ -701,6 +739,7 @@ interface DocxSessionSaveOptions {
   onRebase?: (blocks: ReadonlyMap<string, string>) => string | undefined;
   writeHtml?: string;
   changes?: WireBlockChange[];
+  pmJson?: JSONContent;
 }
 
 /** 按路径保存 BDocx 会话；后台路径不提供编辑器 rebase 回调，直接回写会话内容。 */
@@ -736,6 +775,24 @@ async function saveDocxSession(
         recordStructuredSave(false, error instanceof Error ? error.message : String(error));
         console.warn("[bdocx-structured-save] 结构化写回失败，回退 HTML 保存：", error);
         saved = null;
+      }
+    }
+    // DOCX 2.0 热路径：开关启用、具备原始字节基线与 ProseMirror JSON 时，直接走零 HTML 外科写回
+    if (!saved && isDocxV2LoaderEnabled() && options.pmJson && baseline !== null) {
+      const v2Sess = getDocxV2Session(path);
+      if (v2Sess?.baseBytes) {
+        try {
+          const patchOpts = peekDocxV2PatchOptions(path);
+          const patched = await patchDocxFromPmJson(v2Sess.baseBytes, options.pmJson, patchOpts);
+          const ooxmlSaved = await saveOoxmlPackage(path, patched.bytes, baseline, override);
+          commitDocxV2SavedBytes(path, patched.bytes);
+          saved = { baseline: ooxmlSaved.baseline };
+        } catch (error) {
+          const ipcErr = error as IpcLikeError;
+          if (isSaveConflict(ipcErr)) throw error;
+          console.warn("[bdocx-v2-save] OOXML 外科写回失败，回退 HTML 保存：", error);
+          saved = null;
+        }
       }
     }
     if (!saved) {

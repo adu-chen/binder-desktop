@@ -106,6 +106,10 @@ import { ObjectFloatingToolbar } from "./ObjectFloatingToolbar";
 import { ObjectPropertiesPanel } from "./ObjectPropertiesPanel";
 import { HorizontalRuler } from "./HorizontalRuler";
 import { HeaderFooterInlineBar, type HeaderFooterKind } from "./HeaderFooterInlineBar";
+import {
+  parseHeaderFooterTextToSpecs,
+  recordDocxV2HeaderFooterOverride,
+} from "../../docxEngine/index";
 import { preparePrintInternalLinks } from "./printLinks";
 import { PasteOptionsChip } from "./PasteOptionsChip";
 import {
@@ -878,9 +882,7 @@ function isSyntheticAfter(after: string): boolean {
   return after === "（样式修改）" || after === "（AI 修改建议，接受后应用到文档）";
 }
 
-
-
-/** 每标签滚动位置暂存（PI-ED-07 N7，会话级视图瞬态；组件重挂即清）。 */
+/** 每标签滚动位置内存镜像；权威视图值同时写入 edViewPrefsStore。 */
 const scrollMemo = new Map<string, number>();
 const ASSIST_ANCHOR_CONTEXT_CHARS = 80;
 
@@ -940,11 +942,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     anchor: ImageDropAnchor,
   ) => Promise<void>>(async () => undefined);
   const pendingPaginationLoadSeqRef = useRef(0);
-  const pendingScrollRestoreRef = useRef<{
+  const pendingViewRestoreRef = useRef<{
     path: string;
     loadSeq: number;
-    scrollTop: number;
+    restoreScroll: boolean;
+    jumpLine: number | null;
   } | null>(null);
+  const completedViewRestoreRef = useRef<string | null>(null);
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 上一活动文档路径（切换标签前据此把当前编辑内容序列化回写其会话 → 不丢草稿）。
   const lastPathRef = useRef<string | null>(null);
   // 视图偏好（PI-ED-06/07：纸张 + 缩放，per-doc localStorage；不落盘文档）。
@@ -956,6 +961,105 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const setZoom = (z: number) => {
     if (openPath) edViewPrefsStore.setZoom(openPath, z);
   };
+
+  /**
+   * @GOV
+   * codes:    BR-ED-DATA-012-EFFECT-ED-ED-EDIT-121
+   * type:     EFFECT
+   * chain:    ED-EDIT
+   * rules:    BR-ED-DATA-012
+   * boundary: in=LoadedDocumentViewState | out=FixedZoomAndRestoredReadingPosition
+   */
+  const persistScrollTop = (path: string, scrollTop: number) => {
+    scrollMemo.set(path, scrollTop);
+    edViewPrefsStore.setScrollTop(path, scrollTop);
+  };
+
+  const flushScrollTop = (path: string, scrollTop: number) => {
+    if (scrollSaveTimerRef.current !== null) {
+      clearTimeout(scrollSaveTimerRef.current);
+      scrollSaveTimerRef.current = null;
+    }
+    persistScrollTop(path, scrollTop);
+  };
+
+  const finishViewRestore = (path: string, seq: number, restoreScroll: boolean, jumpLine: number | null) => {
+    const key = `${path}\u0000${seq}`;
+    if (completedViewRestoreRef.current === key) return;
+    completedViewRestoreRef.current = key;
+    pendingViewRestoreRef.current = null;
+    if (jumpLine === null && !restoreScroll) return;
+    const savedTop = jumpLine === null
+      ? edViewPrefsStore.getPrefs(path).scrollTop ?? scrollMemo.get(path)
+      : undefined;
+    if (jumpLine === null && savedTop === undefined) return;
+    requestAnimationFrame(() => {
+      if (!paperRef.current || lastPathRef.current !== path || edStore.getSnapshot().loadSeq !== seq) return;
+      if (jumpLine !== null && editor) {
+        jumpToLine(editor, jumpLine);
+      } else {
+        paperRef.current.scrollTop = savedTop ?? 0;
+      }
+    });
+  };
+
+  const completeViewRestore = (path: string, seq: number) => {
+    const pending = pendingViewRestoreRef.current;
+    if (!pending || pending.path !== path || pending.loadSeq !== seq) return;
+    if (lastPathRef.current !== path || edStore.getSnapshot().loadSeq !== seq) return;
+    const activeSession = edStore.getSnapshot().sessions[path];
+    if (activeSession?.editFormat === "html" && pendingPaginationLoadSeqRef.current === seq) return;
+    const prefs = edViewPrefsStore.getPrefs(path);
+    if (!prefs.fitInitialized) {
+      const paper = paperRef.current;
+      if (!paper) return;
+      const paperStyle = window.getComputedStyle(paper);
+      const availableWidth = paper.clientWidth
+        - Number.parseFloat(paperStyle.paddingLeft || "0")
+        - Number.parseFloat(paperStyle.paddingRight || "0");
+      if (!(availableWidth > 0)) return;
+      const session = edStore.getSnapshot().sessions[path];
+      if (session?.editFormat === "html") {
+        const pageSetup = session.pageSetup;
+        const geometry = pageSetup
+          ? pageSetupToGeometry(pageSetup)
+          : getPageGeometry(prefs.paper, prefs.orientation, prefs.marginPreset);
+        const activeSection = pageSetup?.layout?.sections.find(section => section.id === activeSectionId)
+          ?? pageSetup?.layout?.sections[0];
+        const pageWidth = activeSection ? activeSection.pageWidth / 15 : geometry.width;
+        if (!Number.isFinite(pageWidth) || pageWidth <= 0) return;
+        const initialZoom = Math.max(ZOOM.min, Math.min(ZOOM.max, Math.round((availableWidth / pageWidth) * 100) / 100));
+        edViewPrefsStore.setZoom(path, initialZoom);
+        requestAnimationFrame(() => requestAnimationFrame(() => finishViewRestore(path, seq, pending.restoreScroll, pending.jumpLine)));
+        return;
+      }
+      edViewPrefsStore.setContentWidth(path, Math.max(480, Math.min(1200, Math.round(availableWidth))));
+    }
+    if (pending.jumpLine !== null) {
+      pendingViewRestoreRef.current = null;
+      if (editor) requestAnimationFrame(() => {
+        if (lastPathRef.current === path && edStore.getSnapshot().loadSeq === seq) jumpToLine(editor, pending.jumpLine!);
+      });
+      return;
+    }
+    finishViewRestore(path, seq, pending.restoreScroll, pending.jumpLine);
+  };
+
+  useEffect(() => {
+    const paper = paperRef.current;
+    if (!paper || !openPath) return;
+    const retry = () => {
+      const pending = pendingViewRestoreRef.current;
+      if (pending) completeViewRestore(pending.path, pending.loadSeq);
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(retry);
+    observer?.observe(paper);
+    const raf = requestAnimationFrame(retry);
+    return () => {
+      cancelAnimationFrame(raf);
+      observer?.disconnect();
+    };
+  }, [openPath, loadSeq]);
 
   useLayoutEffect(() => {
     const host = zoomHostRef.current;
@@ -973,20 +1077,18 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     return () => observer.disconnect();
   }, [editFormat, openPath, zoom]);
 
-  const restorePendingScroll = (path: string, seq: number) => {
-    const pending = pendingScrollRestoreRef.current;
-    if (!pending || pending.path !== path || pending.loadSeq !== seq) return;
-    pendingScrollRestoreRef.current = null;
-    requestAnimationFrame(() => {
-      if (
-        paperRef.current
-        && lastPathRef.current === path
-        && edStore.getSnapshot().loadSeq === seq
-      ) {
-        paperRef.current.scrollTop = pending.scrollTop;
-      }
-    });
-  };
+  useEffect(() => {
+    const flush = () => {
+      const currentPath = edStore.getSnapshot().openPath;
+      const currentTop = paperRef.current?.scrollTop;
+      if (currentPath && currentTop !== undefined) flushScrollTop(currentPath, currentTop);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      flush();
+      window.removeEventListener("pagehide", flush);
+    };
+  }, []);
 
   const prefixBefore = (view: EditorView, pos: number) =>
     view.state.doc.textBetween(Math.max(0, pos - 400), pos, " ");
@@ -1717,7 +1819,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         pendingPaginationLoadSeqRef.current = 0;
         setSettledLoadSeq(pendingLoadSeq);
         markTiming("pagination:settled");
-        if (current.openPath) restorePendingScroll(current.openPath, pendingLoadSeq);
+        if (current.openPath) completeViewRestore(current.openPath, pendingLoadSeq);
       }
     };
     editor.on("transaction", onTransaction);
@@ -1737,7 +1839,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       const prevSess = edStore.getSnapshot().sessions[prev];
       if (prevSess && prevSess.editFormat !== "html_file") edStore.updateContent(prev, serialize(editor, prevSess.editFormat, prevSess.contentFormat, prev));
       persistEditorSessionSnapshot(prev);
-      if (paperRef.current) scrollMemo.set(prev, paperRef.current.scrollTop);
+      if (paperRef.current) flushScrollTop(prev, paperRef.current.scrollTop);
     }
     clearHtmlProjection(editor);
     if (editFormat === "html_file" && contentFormat !== "text") {
@@ -1752,7 +1854,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     const { loadedContent } = edStore.getSnapshot();
     if (!openPath || loadedContent === null) {
       pendingPaginationLoadSeqRef.current = 0;
-      pendingScrollRestoreRef.current = null;
+      pendingViewRestoreRef.current = null;
       clearActiveEditorBinding();
       return;
     }
@@ -1915,20 +2017,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     }
     // 搜索命中跳行：内容设入后定位到目标行（块），随后清除请求。
     const { jumpLine } = edStore.getSnapshot();
-    if (jumpLine !== null) {
-      pendingScrollRestoreRef.current = null;
-      jumpToLine(editor, jumpLine);
-      edStore.clearJump();
-    } else {
-      // N7：分页文档等首轮 settled 后恢复；连续流文档下一帧恢复。
-      const memo = scrollMemo.get(openPath);
-      if (memo !== undefined) {
-        pendingScrollRestoreRef.current = { path: openPath, loadSeq, scrollTop: memo };
-        if (!waitsForPagination) restorePendingScroll(openPath, loadSeq);
-      } else {
-        pendingScrollRestoreRef.current = null;
-      }
-    }
+    if (jumpLine !== null) edStore.clearJump();
+    completedViewRestoreRef.current = null;
+    pendingViewRestoreRef.current = { path: openPath, loadSeq, restoreScroll: jumpLine === null, jumpLine };
+    if (!waitsForPagination) completeViewRestore(openPath, loadSeq);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 loadSeq 驱动载入；openPath/loadedContent/editFormat 在 loadSeq 变更时同步刷新，单独入依赖会引发重复 setContent
   }, [editor, loadSeq]);
 
@@ -2140,7 +2232,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                 .setMeta("addToHistory", false).setMeta("preventUpdate", true));
               return editor.getHTML();
             }
-          }, serializeTocPages(editor, html), changes);
+          }, serializeTocPages(editor, html), changes, editor.getJSON());
           // 保存成功后刷新两份基线，避免下一次保存重复提交同一批变更。
           if (outcome.ok && openPath && !editor.isDestroyed && edStore.getSnapshot().openPath === openPath) {
             const anchors = edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sourceAnchors;
@@ -3055,11 +3147,19 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             editable={editable}
             showPageNumber={Boolean(projected.showPageNumber)}
             pageNumberEditable={pageNumEditable}
-            onCommit={({ text, showPageNumber }) => {
+            onCommit={({ text, showPageNumber, align }) => {
               updateActivePageSetup({
                 ...(isHeader ? { headerText: text } : { footerText: text }),
                 showPageNumber,
               });
+              if (openPath) {
+                recordDocxV2HeaderFooterOverride(
+                  openPath,
+                  isHeader ? "word/header1.xml" : "word/footer1.xml",
+                  hfEdit.kind,
+                  parseHeaderFooterTextToSpecs(text, align ?? "left"),
+                );
+              }
             }}
             onClose={() => setHfEdit(null)}
           />
@@ -3087,6 +3187,17 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }
         ref={paperRef}
         aria-busy={loading}
+        onScroll={() => {
+          if (!openPath || !paperRef.current) return;
+          const path = openPath;
+          const scrollTop = paperRef.current.scrollTop;
+          scrollMemo.set(path, scrollTop);
+          if (scrollSaveTimerRef.current !== null) clearTimeout(scrollSaveTimerRef.current);
+          scrollSaveTimerRef.current = setTimeout(() => {
+            scrollSaveTimerRef.current = null;
+            persistScrollTop(path, scrollTop);
+          }, 180);
+        }}
         style={
           {
             "--ed-zoom": String(zoom),

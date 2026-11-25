@@ -1682,3 +1682,43 @@ describe("DOCX 2.0 Phase 5: BDOCX_V2_ENGINE 默认启用与全链路闭环验收
     }
   });
 });
+
+// covers: BR-DOC-DATA-002, BR-ED-DATA-003
+describe("DOCX 2.0 Phase 6: v2SessionStore 生命周期与 resolveDocxFontStack 度量兼容字体栈", () => {
+  it("v2SessionStore 管理字节基线、增量覆写聚合并在 commit 后清空待写回项", async () => {
+    const {
+      clearDocxV2Session,
+      commitDocxV2SavedBytes,
+      getDocxV2Session,
+      peekDocxV2PatchOptions,
+      recordDocxV2HeaderFooterOverride,
+      recordDocxV2NoteOverride,
+      recordDocxV2StyleOverride,
+      setDocxV2BaseSession,
+    } = await import("../../../docxEngine/index");
+    const { resolveDocxFontStack } = await import("../../../documentLayout/fonts");
+
+    const path = "p6-session.draft.docx";
+    setDocxV2BaseSession(path, new Uint8Array([1, 2, 3]), null);
+    expect(peekDocxV2PatchOptions(path)).toBeUndefined();
+
+    recordDocxV2StyleOverride(path, "Heading1", { colorHex: "#0F4761" });
+    recordDocxV2HeaderFooterOverride(path, "word/header1.xml", "header", [{ text: "页眉 {PAGE}", align: "center" }]);
+    recordDocxV2NoteOverride(path, "footnote", { upsert: [{ text: "脚注 1" }] });
+
+    const opts = peekDocxV2PatchOptions(path);
+    expect(opts?.styleOverrides?.Heading1?.colorHex).toBe("#0F4761");
+    expect(opts?.headerFooterOverrides?.["word/header1.xml"]?.kind).toBe("header");
+    expect(opts?.noteOverrides?.footnote?.upsert?.[0]?.text).toBe("脚注 1");
+
+    commitDocxV2SavedBytes(path, new Uint8Array([4, 5, 6, 7]));
+    expect(getDocxV2Session(path)?.baseBytes.byteLength).toBe(4);
+    expect(peekDocxV2PatchOptions(path)).toBeUndefined();
+    clearDocxV2Session(path);
+    expect(getDocxV2Session(path)).toBeNull();
+
+    // resolveDocxFontStack 接入度量兼容字体栈（Calibri → Carlito）
+    expect(resolveDocxFontStack("Calibri").fontFamily).toContain("Carlito");
+    expect(resolveDocxFontStack("Cambria").fontFamily).toContain("Caladea");
+  });
+});
