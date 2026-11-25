@@ -7,8 +7,8 @@ import type { GreenReviewState } from "../../../store/deStore";
 /**
  * DiffDecorationExtension → GreenReview（TERM-ED-003 · ED-DECOR · PI-FE-07）。
  * 基于 ProseMirror Decoration 按 blockId 把 diff 审阅态与 before/after 预览叠加在正文之上：
- * 不替换 DOM、不阻挡编辑（X-FORBID-005）；4 态 pending/applying/accepted/expired。与右侧 DiffCard
- * 同源（deStore）→ 双向同步。
+ * 不替换 DOM、不阻挡编辑（X-FORBID-005）；2 态 pending/applying，只覆盖未裁决卡。与右侧 DiffCard
+ * 同源（deStore）→ 双向同步；接受/拒绝/失效成立即由映射复位。
  */
 
 // PluginKey 以插件 state（DecorationSet）为类型；GreenReview 映射经 setMeta 透传（meta 不约束类型）。
@@ -70,7 +70,7 @@ function previewText(text: string): string {
 /**
  * GreenReview 装饰选择纯逻辑（BR-ED-STATE-002 核心，供 buildDecorations 与单测共用）：
  * 仅对 blockId 命中映射的块产出装饰（class `green-review green-review-{态}`）；无 blockId 或未命中
- * （含 rejected 不入映射）→ 无装饰（复位）；空映射 → 空集。不替换 DOM、不阻挡编辑（X-FORBID-005）。
+ * （含 accepted/rejected/expired/error 不入映射）→ 无装饰（复位）；空映射 → 空集。不替换 DOM、不阻挡编辑（X-FORBID-005）。
  */
 export function selectDecorations(
   blocks: BlockRef[],
@@ -87,7 +87,7 @@ export function selectDecorations(
   return out;
 }
 
-/** before/after 预览 widget 选择纯逻辑：只读附着在目标 Block 之后，accepted 仅保留块态装饰。 */
+/** before/after 预览 widget 选择纯逻辑：只读附着在目标 Block 之后；终态不进入映射，故无 widget。 */
 export function selectPreviewWidgets(
   blocks: BlockRef[],
   map: Map<string, GreenReviewValue>,
@@ -97,7 +97,7 @@ export function selectPreviewWidgets(
   for (const b of blocks) {
     if (!b.blockId) continue;
     const review = normalizeReview(map.get(b.blockId));
-    if (!review || review.state === "accepted") continue;
+    if (!review) continue;
     if (review.before === undefined && review.after === undefined) continue;
     out.push({
       pos: b.pos + b.size,
@@ -160,9 +160,10 @@ function buildDecorations(doc: import("@tiptap/pm/model").Node, map: Map<string,
  * term_ref: TERM-ED-002, TERM-ED-003
  * boundary: in=greenReviewEntryMap | out=DecorationSet(blockIdAnchoredOverlayPreviewNoDomReplace)
  */
-/// GreenReview 装饰守则（BR-ED-STATE-002）：按 blockId 锚把 diff 审阅 4 态叠加为 ProseMirror
+/// GreenReview 装饰守则（BR-ED-STATE-002）：按 blockId 锚把 diff 审阅 2 态叠加为 ProseMirror
 /// Decoration，并以只读 widget 呈现 before/after 预览；叠加于正文不替换 DOM、不阻挡编辑（X-FORBID-005）；
-/// 映射由 deStore 单源推送，与 DiffCard 双向同步（X-INTER-001）；rejected 不在映射中即无装饰（复位）。
+/// 映射由 deStore 单源推送，与 DiffCard 双向同步（X-INTER-001）；accepted/rejected/expired/error 不入映射，
+/// 接受/拒绝/失效成立即复位、终态无装饰。
 export const DiffDecorationExtension = Extension.create({
   name: "diffDecoration",
 

@@ -155,6 +155,10 @@ export interface EdViewPrefs {
   orientation: PaperOrientation;
   /** 编辑预览区缩放（1 = 100%）；PI-ED-07 迁移（#10 per-doc 持久）。 */
   zoom: number;
+  /** 首次适宽已完成，或用户已有明确视图偏好；保存为数值后不随编辑区 resize 改变。 */
+  fitInitialized?: boolean;
+  /** 本地阅读位置；CSS px 坐标，与文档内容/保存态无关。 */
+  scrollTop?: number;
   /** 流式格式（HTML/Markdown/TXT）的内容宽度；DOCX 使用纸张设置，忽略此字段。 */
   contentWidth?: ContentWidth;
   marginPreset?: MarginPreset;
@@ -170,7 +174,7 @@ export interface EdViewPrefs {
   darkPage?: boolean;
 }
 
-const DEFAULT_PREFS: EdViewPrefs = { paper: "A4", orientation: "portrait", zoom: 1, contentWidth: DEFAULT_CONTENT_WIDTH };
+const DEFAULT_PREFS: EdViewPrefs = { paper: "A4", orientation: "portrait", zoom: 1, fitInitialized: false, contentWidth: DEFAULT_CONTENT_WIDTH };
 const LS_PREFIX = "binder.ed.viewprefs.";
 
 function isPaperKind(v: unknown): v is PaperKind {
@@ -191,11 +195,17 @@ function loadPrefs(path: string): EdViewPrefs {
       paper: isPaperKind(p.paper) ? p.paper : DEFAULT_PREFS.paper,
       orientation: p.orientation === "landscape" ? "landscape" : "portrait",
       zoom: typeof p.zoom === "number" && Number.isFinite(p.zoom) ? p.zoom : DEFAULT_PREFS.zoom,
+      fitInitialized: typeof p.fitInitialized === "boolean"
+        ? p.fitInitialized
+        : typeof p.zoom === "number" && Number.isFinite(p.zoom),
       contentWidth:
         p.contentWidth === "full" || (typeof p.contentWidth === "number" && Number.isFinite(p.contentWidth) && p.contentWidth >= 480 && p.contentWidth <= 1200)
           ? p.contentWidth
           : DEFAULT_CONTENT_WIDTH,
     };
+    if (typeof p.scrollTop === "number" && Number.isFinite(p.scrollTop) && p.scrollTop >= 0) {
+      base.scrollTop = p.scrollTop;
+    }
     if (isMarginPreset(p.marginPreset)) base.marginPreset = p.marginPreset;
     if (p.columns === 1 || p.columns === 2 || p.columns === 3 || p.columns === 4) base.columns = p.columns;
     if (typeof p.pageColor === "string") base.pageColor = p.pageColor;
@@ -234,6 +244,14 @@ function update(path: string, patch: Partial<EdViewPrefs>) {
   emit();
 }
 
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-012-IO-ED-ED-EDIT-120
+ * type:     IO
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-012
+ * boundary: in=DocumentViewPreference | out=PersistedLocalZoomAndScrollPosition
+ */
 export const edViewPrefsStore = {
   subscribe(cb: () => void) {
     listeners.add(cb);
@@ -257,10 +275,14 @@ export const edViewPrefsStore = {
     update(path, { orientation });
   },
   setZoom(path: string, zoom: number) {
-    update(path, { zoom });
+    update(path, { zoom, fitInitialized: true });
   },
   setContentWidth(path: string, contentWidth: ContentWidth) {
-    update(path, { contentWidth });
+    update(path, { contentWidth, fitInitialized: true });
+  },
+  setScrollTop(path: string, scrollTop: number) {
+    if (!Number.isFinite(scrollTop) || scrollTop < 0) return;
+    update(path, { scrollTop });
   },
   setMarginPreset(path: string, marginPreset: MarginPreset) {
     update(path, { marginPreset });

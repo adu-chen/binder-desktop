@@ -66,13 +66,15 @@ resize/layout/move 并按固定顺序执行，delete 独占；DiffCard 必须逐
 
 | command | 参数（语义） | 结果 | 特有错误/状态 | 归属 |
 |---|---|---|---|---|
-| `de.accept_draft_diff` | diff_id、apply_context(current_editor/open_session)、当前 LogicalState 身份 | Accepted（不可逆）；服务端用已持久化 payload 校验本卡目标 after fingerprint，仅确认已进入 LogicalState，不触发 `ws.apply_diff`；可由显式“接受”或保存调用 | 本卡目标不匹配 → 拒绝并只使本卡失效；终态后再调用 → 协议错误 | SM-DE-01 Accepted → ED/WS save 路径 |
+| `de.accept_draft_diff` | diff_id、apply_context(current_editor/open_session)、当前 LogicalState 身份 | Accepted（不可逆）；服务端用已持久化 payload 校验本卡目标 after fingerprint，仅确认已进入 LogicalState，不触发 `ws.apply_diff`；成功后 ED 立即复位该卡 GreenReview，不等待保存；可由显式“接受”或保存调用 | 本卡目标不匹配 → 拒绝并只使本卡失效；终态后再调用 → 协议错误 | SM-DE-01 Accepted → ED/WS save 路径 |
 | `de.accept_diff` | diff_id | Accepted（不可逆）→ 仅当目标持续没有 LogicalState 时触发 `ws.apply_diff`，回 Applied + 卡片复位 | 目标已打开或已迁移 → `DE_OPEN_DOC_REQUIRES_LOGICAL_STATE`；apply 失败 → 终态保持 Accepted、WS 侧重试（不回退） | SM-DE-01 Accepted → SM-WS-02（X-INTER-001，未打开文档后台落盘触发） |
-| `de.reject_diff` | diff_id | Rejected（不可逆）→ 有 LogicalState 时先以本卡目标 after fingerprint 校验，再由 ED 只反向本卡操作并复位；无 LogicalState 时解除卡片临时挂载 | 本卡目标已变化 → conflict/`DE_DIFF_BASE_ADVANCED`，不得影响同批其他卡；终态后再调用 → 协议错误 | 不写文件 |
+| `de.reject_diff` | diff_id | Rejected（不可逆）→ 有 LogicalState 时先以本卡目标 after fingerprint 校验，再由 ED 只反向本卡操作并立即复位该卡装饰；无 LogicalState 时解除卡片临时挂载 | 本卡目标已变化 → conflict/`DE_DIFF_BASE_ADVANCED`，不得影响同批其他卡；终态后再调用 → 协议错误 | 不写文件 |
 | `de.promote_pending_diff_on_open` | diff_id（ED 已用同一 DiffPayload 建立 LogicalState 并应用绿色预览后调用） | 保持 Pending；校验卡片仍可迁移，并使其退出后台路径 | 已 accepted/rejected/expired → 协议错误 | BR-CORE-STATE-003，ED-EDIT |
 | `de.expire_diff` | diff_id、reason | Expired（不可逆）→ `ws.discard_diff` + 装饰复位 | 终态后再调用 → 协议错误 | 自动应用失败、超时或外部变更关闭 |
 
 > 终态互斥不可逆：accept/reject/expire 后再裁决 → 协议错误（终态不可转移，BR-DE-STATE-001）。
+> GreenReview 生命周期：只覆盖未裁决卡；accepted/rejected/expired 成立即复位，保存不承担装饰复位；
+> 已裁决卡在非当前标签、未打开文档或重载后不得补挂。
 > 用户裁决交互经 ED 装饰层 `ed.on_decoration_action` 或 DiffCard 转达至此（ED 不代裁，X-FORBID-005）。
 > `draft_mode=open_session` 或由 background 迁移成 `current_editor` 的卡片在 DiffProjection 到达后先执行 ED session 受控预览事务，
 > 成功后仍保持 Pending 并保留用户裁决入口；用户可显式接受，也可保存仍有效的预览，二者均调用
@@ -143,3 +145,4 @@ WorkspaceOperation 接口。CreateDocumentBundle 是唯一例外，但 DE 只接
 | 2026-08-13 | v1.11 | DIFF-STATE-COMPASS-01：`de.accept_draft_diff` 固定为显式卡片接受，`de.accept_diff` 固定为持续无 LogicalState 的原子落盘；`open_session/migrated_open` 预览后保持 pending 并支持接受/拒绝，不再自动 accepted 或禁用裁决。 |
 | 2026-08-13 | v1.12 | 人类复核：保存有效 pending 预览同样调用 `de.accept_draft_diff`，先写 accepted/awaiting_save 再交给保存链；基线推进时调用方改走 `de.expire_diff`，不得接受旧卡。 |
 | 2026-08-21 | v1.13 | 工作区资源操作基线重构：de.generate_diff 对 CreateDocumentBundle 初始内容增加 operation_id/origin 校验；资源创建/删除/重命名/移动/恢复禁止作为 patch_kind 或空投影 DiffCard；安全拒绝删除由 WS 三重基线补偿。 |
+| 2026-11-24 | v1.14 | GREEN-REVIEW-LIFECYCLE-01：`de.accept_draft_diff` 成功后 ED 立即复位该卡 GreenReview，不等待保存；`de.reject_diff` 明确立即复位装饰；补 GreenReview 只覆盖未裁决卡的接口注记。 |

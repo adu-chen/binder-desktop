@@ -85,6 +85,15 @@ mod edit_persistence_system_tests {
         command: &str,
         params: serde_json::Value,
     ) -> serde_json::Value {
+        invoke_result(webview, command, params)
+            .unwrap_or_else(|error| panic!("{command} 返回 {}: {}", error.code, error.message))
+    }
+
+    fn invoke_result(
+        webview: &tauri::WebviewWindow<MockRuntime>,
+        command: &str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, IpcError> {
         let correlation_id = format!("g5-{command}");
         let response = get_ipc_response(
             webview,
@@ -110,11 +119,160 @@ mod edit_persistence_system_tests {
         .unwrap();
         assert_eq!(response.correlation_id, correlation_id);
         if let Some(error) = response.error {
-            panic!("{command} 返回 {}: {}", error.code, error.message);
+            return Err(error);
         }
-        response
+        Ok(response
             .result
-            .unwrap_or_else(|| panic!("{command} 缺少 result"))
+            .unwrap_or_else(|| panic!("{command} 缺少 result")))
+    }
+
+    // covers: BR-DE-DATA-001, BR-DE-STATE-001, BR-AG-DATA-003, BR-SYS-STATE-005
+    #[test]
+    fn pptx_reproposal_revalidates_source_target_and_disk_through_ipc() {
+        use serde_json::json;
+        use sha2::{Digest, Sha256};
+        let (root, _) = temp_workspace("pptx_reproposal", "");
+        let source = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../pptx-preview-samples/商务汇报.pptx"),
+        )
+        .unwrap();
+        let path = root.join("slides.pptx");
+        std::fs::write(&path, &source).unwrap();
+        let app = app_for(&root);
+        let view = tauri::WebviewWindowBuilder::new(&app, "pptx-review", Default::default())
+            .build()
+            .unwrap();
+        let state = app.state::<AppState>();
+        let db_path = root.join("review.db");
+        let mut persistent = db::open_and_migrate(&db_path).unwrap();
+        workspace::lifecycle::open_workspace(&mut persistent, &root.to_string_lossy()).unwrap();
+        *lock_db(&state).unwrap() = persistent;
+        let ws = active_ws(&state).unwrap();
+        let grant = |run: &str| {
+            let db = lock_db(&state).unwrap();
+            db.execute("INSERT INTO task_runs(task_run_id,workspace_id,session_id,status,created_at,updated_at) VALUES (?1,?2,'session','active',1,1)",(run,&ws.workspace_id)).unwrap();
+            let targets =
+                ag::target_set::initial_for_turn(&root, "turn", Some("slides.pptx"), &[], &[], &[])
+                    .unwrap();
+            ag::target_set::persist_for_task_run(&db, run, &targets).unwrap();
+        };
+        grant("first");
+        let args = json!({"workspaceId":ws.workspace_id,"relPath":"slides.pptx","taskRunId":"first",
+            "baseSha256":format!("{:x}",Sha256::digest(&source)), "operation":{"kind":"chart_value","page":13,"id":"54","old":5,"new":12}});
+        let mut wrong = args.clone();
+        wrong["operation"]["id"] = json!("missing-object");
+        assert_eq!(
+            invoke_result(&view, "de.propose_pptx", wrong)
+                .unwrap_err()
+                .code,
+            "DE_PPTX_OPERATION_INVALID"
+        );
+        let mut unauthorized = args.clone();
+        std::fs::write(root.join("other.pptx"), &source).unwrap();
+        unauthorized["relPath"] = json!("other.pptx");
+        assert_eq!(
+            invoke_result(&view, "de.propose_pptx", unauthorized)
+                .unwrap_err()
+                .code,
+            "DE_EDIT_TARGET_NOT_AUTHORIZED"
+        );
+        let original = invoke(&view, "de.propose_pptx", args)["diff_id"].clone();
+        let mut replay = json!({"workspaceId":ws.workspace_id,"relPath":"slides.pptx","taskRunId":"first","sourceDiffId":original});
+        assert_eq!(
+            invoke_result(&view, "de.repropose_pptx", replay.clone())
+                .unwrap_err()
+                .code,
+            "DE_PPTX_NOT_REPLAYABLE"
+        );
+        {
+            let mut db = lock_db(&state).unwrap();
+            *db = db::open_and_migrate(&db_path).unwrap();
+            de::lifecycle::sweep_all_workspaces_on_startup(&db).unwrap();
+            db.execute(
+                "UPDATE task_runs SET status='interrupted' WHERE task_run_id='first'",
+                [],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            invoke_result(&view, "de.repropose_pptx", replay.clone())
+                .unwrap_err()
+                .code,
+            "DE_EDIT_TARGET_NOT_AUTHORIZED"
+        );
+        grant("next");
+        replay["taskRunId"] = json!("next");
+        std::fs::write(&path, b"externally edited").unwrap();
+        assert_eq!(
+            invoke_result(&view, "de.repropose_pptx", replay.clone())
+                .unwrap_err()
+                .code,
+            "WS_SAVE_CONFLICT"
+        );
+        assert!(
+            de::lifecycle::list_pending(&lock_db(&state).unwrap(), &ws.workspace_id)
+                .unwrap()
+                .is_empty()
+        );
+        std::fs::write(&path, &source).unwrap();
+        let later = invoke(&view, "de.repropose_pptx", replay.clone());
+        let details = route_list_diff_details(
+            &CommandRequest {
+                command: "de.list_diffs".into(),
+                correlation_id: "inspect".into(),
+                params: json!({"diffIds":[original,later["diff_id"]]}),
+            },
+            &state,
+        )
+        .unwrap();
+        let new_card = details
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|card| card["diff_id"] == later["diff_id"])
+            .unwrap();
+        assert_eq!(new_card["source_diff_id"], original);
+        assert_eq!(new_card["projection"]["before_text"], "5");
+        assert_eq!(new_card["projection"]["after_text"], "12");
+        assert_ne!(later["diff_id"], original);
+        assert_eq!(later["source_diff_id"], original);
+        assert_eq!(later["status"], "pending");
+        assert_eq!(invoke(&view, "de.repropose_pptx", replay), later);
+        let db = lock_db(&state).unwrap();
+        assert_eq!(
+            de::lifecycle::list_pending(&db, &ws.workspace_id)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            workspace::diff_apply::current_status(&db, original.as_str().unwrap()).unwrap(),
+            types::DiffStatus::Expired
+        );
+        let target = types::DocRef {
+            workspace_id: ws.workspace_id.clone(),
+            rel_path: "slides.pptx".into(),
+            doc_type: "pptx".into(),
+        };
+        let id = later["diff_id"].as_str().unwrap();
+        assert_eq!(
+            de::routes::background_review_baseline(&db, id, &target, &path).unwrap(),
+            Some(workspace::save::content_hash(&source))
+        );
+        std::fs::write(&path, b"changed while pending").unwrap();
+        assert_eq!(
+            de::routes::background_review_baseline(&db, id, &target, &path)
+                .unwrap_err()
+                .code,
+            "WS_SAVE_CONFLICT"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"changed while pending");
+
+        drop(db);
+        drop(view);
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     // covers: BR-ED-DATA-008, BR-WS-OBS-001, BR-WS-PERSIST-001

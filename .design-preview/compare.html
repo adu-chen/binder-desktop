@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Binder · Four Visual Directions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Literata:opsz,wght@7..72,400;7..72,500;7..72,600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet" />
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  width: 1680px; height: 1040px; overflow: hidden;
+  background: #e8e4da;
+  color: #1a1712;
+  font-family: "Inter", "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.board {
+  width: 1680px; height: 1040px;
+  padding: 30px 32px 22px;
+  display: flex; flex-direction: column;
+  background:
+    radial-gradient(ellipse 70% 40% at 50% -10%, rgba(255,255,255,.55), transparent 70%),
+    #e8e4da;
+}
+.head { display: flex; align-items: flex-end; gap: 28px; padding-bottom: 18px; border-bottom: 1px solid rgba(26,23,18,.18); }
+.head-left { flex: 1; }
+.kicker { font-family: "IBM Plex Mono", monospace; font-size: 8px; letter-spacing: .2em; color: #6f6759; text-transform: uppercase; }
+h1 { margin: 6px 0 4px; font-family: "Source Serif 4", "Songti SC", serif; font-size: 40px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; }
+.sub { margin: 0; font-size: 11.5px; line-height: 1.6; color: #6f6759; max-width: 1000px; }
+.head-right { text-align: right; font-family: "IBM Plex Mono", monospace; font-size: 7.5px; line-height: 1.8; letter-spacing: .1em; color: #6f6759; text-transform: uppercase; }
+.head-right b { color: #1a1712; font-weight: 500; }
+
+.grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; padding-top: 18px; }
+.card {
+  position: relative; overflow: hidden;
+  display: flex; flex-direction: column;
+  padding: 19px 19px 15px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+}
+.card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--accent); }
+.card-head { display: flex; align-items: flex-start; gap: 10px; }
+.num { font-family: var(--mono); font-size: 8px; letter-spacing: .1em; color: var(--muted); padding-top: 5px; }
+.names { flex: 1; }
+.cn { font-family: var(--display); font-size: 25px; font-weight: 600; line-height: 1.1; letter-spacing: .01em; }
+.en { font-family: var(--mono); font-size: 7px; letter-spacing: .18em; color: var(--muted); margin-top: 3px; text-transform: uppercase; }
+.badge {
+  font-family: var(--mono); font-size: 6px; letter-spacing: .1em;
+  color: var(--accent); border: 1px solid var(--accent); border-radius: var(--r-pill);
+  padding: 2px 6px; white-space: nowrap; margin-top: 5px;
+}
+.tagline { margin: 10px 0 0; font-size: 10px; line-height: 1.65; color: var(--muted); min-height: 33px; }
+
+.label {
+  display: flex; align-items: center; gap: 8px;
+  margin: 13px 0 7px;
+  font-family: var(--mono); font-size: 6.3px; letter-spacing: .18em; color: var(--muted); text-transform: uppercase;
+}
+.label::after { content: ''; height: 1px; flex: 1; background: var(--rule); }
+
+.swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+.sw i { display: block; height: 27px; border-radius: var(--r-xs); background: var(--c); border: 1px solid var(--sw-border); }
+.sw b { display: block; margin-top: 3px; font-size: 6.3px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+
+.type-hero { font-family: var(--doc); font-size: 33px; font-weight: 600; line-height: 1.1; letter-spacing: -.02em; white-space: nowrap; }
+.c3 .type-hero { font-weight: 500; font-size: 36px; }
+.type-meta { margin-top: 4px; font-family: var(--mono); font-size: 6px; line-height: 1.6; color: var(--muted); letter-spacing: .01em; }
+
+.mini-diff {
+  border: 1px solid var(--rule-strong);
+  border-left-width: 2px;
+  border-left-style: solid;
+  border-left-color: var(--pending);
+  border-radius: calc(var(--r) * .75);
+  background: var(--card);
+  overflow: hidden;
+}
+.c3 .mini-diff { border-left-width: 3px; }
+.c4 .mini-diff { border-left-width: 3px; border-radius: var(--r-xs); box-shadow: 0 1px 2px rgba(43,48,43,.04); }
+.md-head { display: flex; align-items: center; gap: 4px; padding: 5px 6px; border-bottom: 1px solid var(--rule); background: var(--head-bg); }
+.md-title { font-size: 7.2px; font-weight: 600; color: var(--ink); }
+.chip {
+  font-family: var(--mono); font-size: 5.2px; letter-spacing: .08em; text-transform: uppercase;
+  border: 1px solid var(--pending); color: var(--pending); border-radius: var(--r-xs); padding: 1px 4px;
+}
+.c3 .chip { transform: rotate(-2deg); }
+.c4 .chip { border: none; background: var(--pending-soft); color: #a05c35; border-radius: 999px; padding: 1.5px 5px; }
+.md-body { padding: 4px 6px; display: flex; flex-direction: column; gap: 3px; }
+.md-line { font-family: var(--mono); font-size: 6.2px; line-height: 1.45; padding: 3px 4px; border-radius: var(--r-xs); }
+.md-line.old { background: var(--reject-soft); color: var(--muted); }
+.md-line.new { background: var(--accept-soft); color: var(--ink); }
+.md-foot { display: flex; align-items: center; gap: 3px; padding: 4px 6px; border-top: 1px solid var(--rule); }
+.md-stat { margin-right: auto; font-family: var(--mono); font-size: 5.2px; color: var(--muted); }
+.mbtn { font-size: 5.8px; line-height: 1; padding: 3px 5px; border: 1px solid var(--rule-strong); border-radius: var(--r-xs); color: var(--muted); }
+.mbtn.primary { background: var(--accept); border-color: var(--accept); color: var(--accept-ink); }
+.c4 .mbtn { border-radius: 999px; }
+
+.mini-ui { display: flex; align-items: flex-end; gap: 3px; margin-top: 8px; border-bottom: 1px solid var(--rule); }
+.mtab { font-size: 6px; padding: 3px 6px; color: var(--muted); border: 1px solid transparent; border-bottom: none; border-radius: var(--r-xs) var(--r-xs) 0 0; background: var(--tab-bg, transparent); }
+.mtab.on { background: var(--card); color: var(--ink); border-color: var(--rule); }
+.c3 .mtab.on { background: transparent; border-color: transparent; box-shadow: inset 0 -1px 0 var(--ink); }
+.mstatus { margin-left: auto; display: flex; align-items: center; gap: 3px; font-family: var(--mono); font-size: 5.4px; color: var(--muted); padding-bottom: 3px; }
+.mstatus i { width: 3px; height: 3px; border-radius: 50%; background: var(--accept); }
+
+.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tags span { font-family: var(--mono); font-size: 5.8px; letter-spacing: .06em; padding: 2px 5px; border: 1px solid var(--rule); border-radius: var(--r-pill); color: var(--muted); }
+.tradeoff { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 7.2px; line-height: 1.6; color: var(--muted); }
+.tradeoff b { color: var(--ink); font-weight: 600; }
+.tradeoff .risk { color: var(--pending); }
+
+.foot { flex: none; display: flex; align-items: center; gap: 20px; height: 42px; padding-top: 14px; border-top: 1px solid rgba(26,23,18,.18); margin-top: 14px; }
+.foot .rec { font-family: "Source Serif 4", "Songti SC", serif; font-size: 14px; color: #1a1712; }
+.foot .rec b { font-weight: 600; }
+.foot .meta { margin-left: auto; font-family: "IBM Plex Mono", monospace; font-size: 6.5px; letter-spacing: .12em; color: #6f6759; text-transform: uppercase; }
+
+
+.note { margin: 7px 0 0; font-size: 7.6px; line-height: 1.6; color: var(--ink); opacity: .78; min-height: 25px; }
+.states { display: flex; flex-wrap: wrap; gap: 4px; }
+.st { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; border: 1px solid var(--rule); border-radius: var(--r-pill); font-family: var(--mono); font-size: 5.6px; letter-spacing: .04em; color: var(--muted); }
+.st::before { content: ''; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+.st.pending { color: var(--pending); border-color: var(--pending); background: var(--pending-soft); }
+.st.proc { color: var(--process); border-color: var(--process); }
+.st.ok { color: var(--accept); border-color: var(--accept); background: var(--accept-soft); }
+.st.exp { color: var(--muted); border-color: var(--rule); }
+.surfaces { display: flex; gap: 4px; }
+.surf { flex: 1; height: 23px; border: 1px solid var(--rule); border-radius: var(--r-xs); background: var(--s); display: flex; align-items: flex-end; padding: 2px 4px; font-family: var(--mono); font-size: 5.2px; color: var(--muted); }
+.motion { margin-top: 4px; font-family: var(--mono); font-size: 5.2px; letter-spacing: .04em; color: var(--muted); }
+
+/* ---- direction tokens ---- */
+.c1 {
+  --paper: #f5f1e7; --card: #fffcf4; --ink: #1a1712; --muted: #6a6254; --accent: #33475b;
+  --pending: #b6462e; --pending-soft: rgba(182,70,46,.10); --process: #a87a2a; --surf3: #f7f1e4;
+  --accept: #446b52; --accept-soft: rgba(68,107,82,.12); --reject-soft: rgba(142,59,47,.09);
+  --rule: rgba(26,23,18,.11); --rule-strong: rgba(26,23,18,.22);
+  --head-bg: #f7f1e4; --r: 4px; --r-xs: 2px; --r-pill: 999px;
+  --doc: "Source Serif 4", "Songti SC", serif; --display: "Source Serif 4", "Songti SC", serif;
+  --mono: "IBM Plex Mono", monospace;
+  --border: rgba(26,23,18,.10); --sw-border: rgba(26,23,18,.10);
+  --shadow: 0 1px 2px rgba(26,23,18,.04), 0 14px 30px rgba(26,23,18,.06);
+  --accept-ink: #fff;
+}
+.c2 {
+  --paper: #14171b; --card: #1b1f25; --ink: #e7ebf0; --muted: #8b949f; --accent: #3d63ff;
+  --pending: #d99a1a; --pending-soft: rgba(217,154,26,.14); --process: #d99a1a; --surf3: #20252c;
+  --accept: #16a37b; --accept-soft: rgba(22,163,123,.16); --reject-soft: rgba(228,85,63,.16);
+  --rule: rgba(231,235,240,.10); --rule-strong: rgba(231,235,240,.20);
+  --head-bg: #20252c; --r: 0px; --r-xs: 0px; --r-pill: 0px;
+  --doc: "Literata", "Songti SC", serif; --display: "Literata", "Songti SC", serif;
+  --mono: "JetBrains Mono", monospace;
+  --border: rgba(231,235,240,.12); --sw-border: rgba(231,235,240,.18);
+  --shadow: none; --accept-ink: #04120d;
+}
+.c3 {
+  --paper: #faf6ec; --card: #fffcf4; --ink: #191713; --muted: #6e6555; --accent: #cc3f26;
+  --pending: #cc3f26; --pending-soft: rgba(204,63,38,.07); --process: #b07c2b; --surf3: #f4eedf;
+  --accept: #456b4f; --accept-soft: rgba(69,107,79,.10); --reject-soft: rgba(142,59,47,.08);
+  --rule: rgba(25,23,19,.14); --rule-strong: rgba(25,23,19,.30);
+  --head-bg: transparent; --r: 0px; --r-xs: 0px; --r-pill: 0px;
+  --doc: "Newsreader", "Songti SC", serif; --display: "Newsreader", "Songti SC", serif;
+  --mono: "IBM Plex Mono", monospace;
+  --border: rgba(25,23,19,.30); --sw-border: rgba(25,23,19,.16);
+  --shadow: none; --accept-ink: #fbf6ea;
+}
+.c4 {
+  --paper: #f7f5ef; --card: #fffdf8; --ink: #2b302b; --muted: #727a6f; --accent: #5a7059;
+  --pending: #c97f55; --pending-soft: rgba(201,127,85,.14); --process: #c2a052; --surf3: #faf4ea;
+  --accept: #5f8a6b; --accept-soft: rgba(95,138,107,.14); --reject-soft: rgba(185,106,87,.11);
+  --rule: rgba(43,48,43,.10); --rule-strong: rgba(43,48,43,.18);
+  --head-bg: #faf4ea; --r: 12px; --r-xs: 6px; --r-pill: 999px;
+  --doc: "Literata", "Songti SC", serif; --display: "Literata", "Songti SC", serif;
+  --mono: "IBM Plex Mono", monospace;
+  --border: rgba(43,48,43,.08); --sw-border: rgba(43,48,43,.08);
+  --shadow: 0 2px 8px rgba(43,48,43,.04), 0 18px 40px rgba(43,48,43,.05);
+  --accept-ink: #fff;
+}
+.c2 .type-hero { color: #f6f7f8; }
+.c2 .md-line.new { color: #e7ebf0; }
+.c2 .mtab { background: #1b1f25; }
+.c2 .mtab.on { background: #f6f7f8; color: #13171c; border-color: #d9dee5; }
+</style>
+</head>
+<body>
+<div class="board">
+  <header class="head">
+    <div class="head-left">
+      <div class="kicker">Binder / UI Refresh / 2026.11</div>
+      <h1>四种视觉方向</h1>
+      <p class="sub">同一套三栏 + Diff 裁决骨架，四种不同的气质与取舍。目标不是把现在的界面“换个颜色”，而是为「本地优先、人类裁决、长时间写作」重新定义视觉语气。</p>
+    </div>
+    <div class="head-right"><b>VISUAL PROPOSAL 01–04</b><br/>MOCKUP · NOT FINAL<br/>1680 × 1040</div>
+  </header>
+
+  <main class="grid">
+    <article class="card c1">
+      <div class="card-head">
+        <span class="num">01</span>
+        <div class="names"><div class="cn">静墨</div><div class="en">Quiet Ink</div></div>
+        <span class="badge">推荐起点</span>
+      </div>
+      <p class="tagline">纸还是那张纸，但裁决变成了一件庄重的小事。</p>
+      <p class="note">把品牌从锈红移到黛蓝；朱砂只留给「需要你决定」的瞬间。保留纸的暖度，减少硬边框。</p>
+
+      <div class="label">Palette</div>
+      <div class="swatches">
+        <div class="sw"><i style="--c:#F5F1E7"></i><b>纸白</b></div>
+        <div class="sw"><i style="--c:#1A1712"></i><b>松烟</b></div>
+        <div class="sw"><i style="--c:#33475B"></i><b>黛蓝</b></div>
+        <div class="sw"><i style="--c:#B6462E"></i><b>朱砂</b></div>
+        <div class="sw"><i style="--c:#446B52"></i><b>苔绿</b></div>
+        <div class="sw"><i style="--c:#A87A2A"></i><b>琥珀</b></div>
+      </div>
+
+      <div class="label">Typography</div>
+      <div class="type-hero">慢就是快</div>
+      <div class="type-meta">Source Serif 4 / 宋体 · Inter / 苹方<br/>IBM Plex Mono · 15.5 / 1.94</div>
+
+      <div class="label">Diff Component</div>
+      <div class="mini-diff">
+        <div class="md-head"><span class="md-title">改写 · 第 3 段</span><span class="chip">待裁决</span></div>
+        <div class="md-body">
+          <div class="md-line old">− AI 像一个不知疲倦的助手…</div>
+          <div class="md-line new">+ AI 更像一位耐心的编辑…</div>
+        </div>
+        <div class="md-foot"><span class="md-stat">D-041 · +18 −24</span><span class="mbtn">拒绝</span><span class="mbtn primary">接受</span></div>
+      </div>
+      <div class="mini-ui"><span class="mtab">00-序章</span><span class="mtab on">02-慢就是快 <b style="color:var(--pending)">2</b></span><span class="mstatus"><i></i>已保存</span></div>
+      <div class="label">States</div>
+      <div class="states"><span class="st pending">待裁决</span><span class="st proc">校验中</span><span class="st ok">已接受</span><span class="st exp">已失效</span></div>
+
+      <div class="label">Traits</div>
+      <div class="tags"><span>PAPER</span><span>EDITORIAL</span><span>SERIF</span><span>LOW ALARM</span></div>
+      <div class="label">Surfaces</div>
+      <div class="surfaces"><span class="surf" style="--s:var(--paper)">纸面</span><span class="surf" style="--s:var(--card)">卡片</span><span class="surf" style="--s:var(--surf3)">浮层</span></div>
+      <div class="motion">MOTION 160ms / ease-out · NO BOUNCE</div>
+      <div class="tradeoff"><b>适合：</b>长文写作、出版/研究型用户；作为 v1.1 的低风险升级。<br/><span class="risk">代价：</span>与现有纸感 VI 距离最近，需要靠字体与细节拉开差异。</div>
+    </article>
+
+    <article class="card c2">
+      <div class="card-head">
+        <span class="num">02</span>
+        <div class="names"><div class="cn">仪器</div><div class="en">Instrument</div></div>
+        <span class="badge">最专业</span>
+      </div>
+      <p class="tagline">深色驾驶舱 + 亮色稿纸；每一条修改都是一次可读的信号。</p>
+      <p class="note">深色 chrome 降低环境光，页面仍是白纸；色温对比让「读」与「判断」分开。</p>
+
+      <div class="label">Palette</div>
+      <div class="swatches">
+        <div class="sw"><i style="--c:#14171B"></i><b>石墨</b></div>
+        <div class="sw"><i style="--c:#F6F7F8"></i><b>瓷白</b></div>
+        <div class="sw"><i style="--c:#3D63FF"></i><b>钴蓝</b></div>
+        <div class="sw"><i style="--c:#16A37B"></i><b>薄荷</b></div>
+        <div class="sw"><i style="--c:#D99A1A"></i><b>琥珀</b></div>
+        <div class="sw"><i style="--c:#E4553F"></i><b>珊瑚</b></div>
+      </div>
+
+      <div class="label">Typography</div>
+      <div class="type-hero">慢就是快</div>
+      <div class="type-meta">Literata / 宋体 · Inter Tight / 苹方<br/>JetBrains Mono · 15 / 1.88</div>
+
+      <div class="label">Diff Component</div>
+      <div class="mini-diff">
+        <div class="md-head"><span class="md-title">改写 · 第 3 段</span><span class="chip">待裁决</span></div>
+        <div class="md-body">
+          <div class="md-line old">− AI 像一个不知疲倦的助手…</div>
+          <div class="md-line new">+ AI 更像一位耐心的编辑…</div>
+        </div>
+        <div class="md-foot"><span class="md-stat">D-041 · +18 −24</span><span class="mbtn">拒绝</span><span class="mbtn primary">接受</span></div>
+      </div>
+      <div class="mini-ui"><span class="mtab">00-序章</span><span class="mtab on">02-慢就是快 <b style="color:var(--pending)">2</b></span><span class="mstatus"><i></i>已保存</span></div>
+      <div class="label">States</div>
+      <div class="states"><span class="st pending">待裁决</span><span class="st proc">校验中</span><span class="st ok">已接受</span><span class="st exp">已失效</span></div>
+
+      <div class="label">Traits</div>
+      <div class="tags"><span>PRECISION</span><span>DENSE</span><span>SIGNAL</span><span>REVISION SPINE</span></div>
+      <div class="label">Surfaces</div>
+      <div class="surfaces"><span class="surf" style="--s:var(--paper)">纸面</span><span class="surf" style="--s:var(--card)">卡片</span><span class="surf" style="--s:var(--surf3)">浮层</span></div>
+      <div class="motion">MOTION 120ms / linear · NO TRAIL</div>
+      <div class="tradeoff"><b>适合：</b>高频审阅、技术/专业写作；用“仪表”建立可信赖感。<br/><span class="risk">代价：</span>气质偏冷，可能疏离纯文学作者；需要完整浅色对照。</div>
+    </article>
+
+    <article class="card c3">
+      <div class="card-head">
+        <span class="num">03</span>
+        <div class="names"><div class="cn">手稿</div><div class="en">Atelier</div></div>
+        <span class="badge">最大胆</span>
+      </div>
+      <p class="tagline">一份正在被批注的稿子，而不是一个软件界面。</p>
+      <p class="note">取消卡片化 diff，把修改放回页边；用校样符号建立「编辑在批注」的心智，而非弹窗。</p>
+
+      <div class="label">Palette</div>
+      <div class="swatches">
+        <div class="sw"><i style="--c:#FAF6EC"></i><b>象牙</b></div>
+        <div class="sw"><i style="--c:#191713"></i><b>墨</b></div>
+        <div class="sw"><i style="--c:#CC3F26"></i><b>朱砂</b></div>
+        <div class="sw"><i style="--c:#263A5C"></i><b>靛蓝</b></div>
+        <div class="sw"><i style="--c:#456B4F"></i><b>苔绿</b></div>
+        <div class="sw"><i style="--c:#B07C2B"></i><b>赭石</b></div>
+      </div>
+
+      <div class="label">Typography</div>
+      <div class="type-hero">慢就是快</div>
+      <div class="type-meta">Newsreader / 宋体 · Inter / 苹方<br/>IBM Plex Mono · 16.2 / 1.96</div>
+
+      <div class="label">Diff Component</div>
+      <div class="mini-diff">
+        <div class="md-head"><span class="md-title">改写 · 第 3 段</span><span class="chip">待裁决</span></div>
+        <div class="md-body">
+          <div class="md-line old">− AI 像一个不知疲倦的助手…</div>
+          <div class="md-line new">+ AI 更像一位耐心的编辑…</div>
+        </div>
+        <div class="md-foot"><span class="md-stat">D-041 · +18 −24</span><span class="mbtn">拒绝</span><span class="mbtn primary">接受</span></div>
+      </div>
+      <div class="mini-ui"><span class="mtab">00-序章</span><span class="mtab on">02-慢就是快 <b style="color:var(--pending)">2</b></span><span class="mstatus"><i></i>已保存</span></div>
+      <div class="label">States</div>
+      <div class="states"><span class="st pending">待裁决</span><span class="st proc">校验中</span><span class="st ok">已接受</span><span class="st exp">已失效</span></div>
+
+      <div class="label">Traits</div>
+      <div class="tags"><span>MANUSCRIPT</span><span>PROOF MARKS</span><span>LITERARY</span><span>MARGINALIA</span></div>
+      <div class="label">Surfaces</div>
+      <div class="surfaces"><span class="surf" style="--s:var(--paper)">纸面</span><span class="surf" style="--s:var(--card)">卡片</span><span class="surf" style="--s:var(--surf3)">浮层</span></div>
+      <div class="motion">MOTION 180ms / ease-in-out · FADE IN</div>
+      <div class="tradeoff"><b>适合：</b>建立强品牌记忆；把“人类裁决”做成可感知的仪式。<br/><span class="risk">代价：</span>最不常规；页边批注与密集面板需要极强纪律。</div>
+    </article>
+
+    <article class="card c4">
+      <div class="card-head">
+        <span class="num">04</span>
+        <div class="names"><div class="cn">苔原</div><div class="en">Tundra</div></div>
+        <span class="badge">最舒适</span>
+      </div>
+      <p class="tagline">让长时间写作的界面先安静下来。</p>
+      <p class="note">降低对比与锐度；用圆角和留白，把「AI 在催你」变成「AI 在旁边」。</p>
+
+      <div class="label">Palette</div>
+      <div class="swatches">
+        <div class="sw"><i style="--c:#F7F5EF"></i><b>亚麻</b></div>
+        <div class="sw"><i style="--c:#5A7059"></i><b>鼠尾草</b></div>
+        <div class="sw"><i style="--c:#C97F55"></i><b>杏</b></div>
+        <div class="sw"><i style="--c:#5F8A6B"></i><b>苔绿</b></div>
+        <div class="sw"><i style="--c:#C2A052"></i><b>蜜</b></div>
+        <div class="sw"><i style="--c:#B96A57"></i><b>陶土</b></div>
+      </div>
+
+      <div class="label">Typography</div>
+      <div class="type-hero">慢就是快</div>
+      <div class="type-meta">Literata / 宋体 · Avenir Next / 苹方<br/>IBM Plex Mono · 15.8 / 1.92</div>
+
+      <div class="label">Diff Component</div>
+      <div class="mini-diff">
+        <div class="md-head"><span class="md-title">改写 · 第 3 段</span><span class="chip">待裁决</span></div>
+        <div class="md-body">
+          <div class="md-line old">− AI 像一个不知疲倦的助手…</div>
+          <div class="md-line new">+ AI 更像一位耐心的编辑…</div>
+        </div>
+        <div class="md-foot"><span class="md-stat">D-041 · +18 −24</span><span class="mbtn">拒绝</span><span class="mbtn primary">接受</span></div>
+      </div>
+      <div class="mini-ui"><span class="mtab">00-序章</span><span class="mtab on">02-慢就是快 <b style="color:var(--pending)">2</b></span><span class="mstatus"><i></i>已保存</span></div>
+      <div class="label">States</div>
+      <div class="states"><span class="st pending">待裁决</span><span class="st proc">校验中</span><span class="st ok">已接受</span><span class="st exp">已失效</span></div>
+
+      <div class="label">Traits</div>
+      <div class="tags"><span>CALM</span><span>SOFT</span><span>LONG-FORM</span><span>LOW STIMULUS</span></div>
+      <div class="label">Surfaces</div>
+      <div class="surfaces"><span class="surf" style="--s:var(--paper)">纸面</span><span class="surf" style="--s:var(--card)">卡片</span><span class="surf" style="--s:var(--surf3)">浮层</span></div>
+      <div class="motion">MOTION 200ms / ease-out · SOFT</div>
+      <div class="tradeoff"><b>适合：</b>降低 AI 焦虑、照顾长时间写作的舒适度与新手友好。<br/><span class="risk">代价：</span>最容易落入通用效率工具的观感；低对比度需谨慎。</div>
+    </article>
+  </main>
+
+  <footer class="foot">
+    <div class="rec">推荐组合：<b>01 的纸感与宋体</b> + <b>03 的页边批注</b> + <b>02 的修订脊柱/状态精度</b> →「静稿」</div>
+    <div class="meta">Binder · Visual Direction Review · 2026.11</div>
+  </footer>
+</div>
+</body>
+</html>

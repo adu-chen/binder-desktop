@@ -85,7 +85,7 @@
   页面方向、页眉页码、标尺/网格/段落标记/深色纸张等设置按钮可触发。
 - 顶部“保存”在编辑前点击，未见异常；随后批量插入/格式操作使文档进入未保存态，属验证副作用。
 
-![DOCX 编辑工具栏（开始分区展开）](assets/2026-11-12-editor-toolbar/docx-edit-start.jpg)
+![DOCX 编辑工具栏（开始分区展开）](../../40_validation/assets/2026-11-12-editor-toolbar/docx-edit-start.jpg)
 
 ## §4 预览：覆盖结果
 
@@ -104,13 +104,13 @@
   因此 PPTX **内容最终渲染**在本轮只算部分验证。
 - 本轮没有 PDF、图片、音视频预览样本，未覆盖这些模式。
 
-![原生 DOCX 只读预览](assets/2026-11-12-editor-toolbar/docx-preview.jpg)
+![原生 DOCX 只读预览](../../40_validation/assets/2026-11-12-editor-toolbar/docx-preview.jpg)
 
-![XLSX 只读预览](assets/2026-11-12-editor-toolbar/xlsx-preview.jpg)
+![XLSX 只读预览](../../40_validation/assets/2026-11-12-editor-toolbar/xlsx-preview.jpg)
 
-![PPTX 工具栏（内容解析中）](assets/2026-11-12-editor-toolbar/pptx-preview.jpg)
+![PPTX 工具栏（内容解析中）](../../40_validation/assets/2026-11-12-editor-toolbar/pptx-preview.jpg)
 
-![预览草稿入口切换到编辑](assets/2026-11-12-editor-toolbar/draft-transition.jpg)
+![预览草稿入口切换到编辑](../../40_validation/assets/2026-11-12-editor-toolbar/draft-transition.jpg)
 
 ## §5 关键观察
 

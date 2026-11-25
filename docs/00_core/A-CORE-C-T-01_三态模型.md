@@ -156,6 +156,8 @@ rule_id: BR-CORE-STATE-001
 应用、回滚或写入内容，只能推进 DiffCard 的裁决生命周期；用户保存当前 LogicalState 时，若该 pending diff 的 after
 基准仍有效，保存动作等同接受，必须先把卡置为 `Accepted/awaiting_save` 再写入 DiskState。用户编辑、后续预览、
 外部变更或超时推进基准时，旧 DiffCard 必须先失效且不可再接受/拒绝；此后的保存只写当前 LogicalState，不得误裁决旧卡。
+GreenReview 的存续期只覆盖卡片未裁决阶段：accepted/rejected/expired 一成立，ED 必须立即复位该卡装饰；
+保存不再承担装饰复位。已裁决卡在非当前标签、未打开文档或重载后不得补挂。
 
 <!-- RULE
 rule_id: BR-CORE-STATE-002
@@ -352,3 +354,4 @@ WS-DIFF-APPLY 链路共同引用；路径选择不得再由单一 `draft_mode` �
 | 2026-08-13 | v1.6 | DIFF-STATE-COMPASS-01：新增 BR-CORE-STATE-001~003 并注册到 DE-DIFF、ED-EDIT、WS-SAVE/WS-DIFF-APPLY；D5、IPC 载荷与单向约束同步为三分流：已有 LogicalState 预览后保存、无 LogicalState 挂载后接受原子落盘、pending 打开后迁移为预览。 |
 | 2026-08-13 | v1.7 | 人类复核：保存仍有效 pending 逻辑预览即表达接受；保存编排先裁决为 accepted/awaiting_save 再写盘。若预览基线已推进，旧卡 expired，保存只提交当前 LogicalState。 |
 | 2026-08-21 | v1.8 | WorkspaceOperation 基线同步：DiskState 扩展为内容与资源存在事实；工作区资源只由 SM-WS-04 在 DecisionRequest 前置裁决与重新核验后直接修改；CreateDocumentBundle 先有真实磁盘目标再建立 LogicalState。 |
+| 2026-11-24 | v1.9 | GREEN-REVIEW-LIFECYCLE-01：BR-CORE-STATE-001 明确 GreenReview 只覆盖未裁决阶段，accepted/rejected/expired 成立即复位，保存不再承担装饰复位，已裁决卡不补挂。 |

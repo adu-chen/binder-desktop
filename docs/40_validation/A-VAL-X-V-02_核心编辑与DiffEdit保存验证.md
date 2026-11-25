@@ -142,7 +142,7 @@ Agent 回合和 WKWebView 编辑器；因此这些证据只构成系统验证的
 | 完整操作 | 生成待确认建议；观察 queued → applied/failed 预览状态；检查四个标题与新正文；拒绝建议；分别提交无受保护结构与含/新引入表格或图片的 `replace_document` |
 | 期望结果 | 四个标题均保留、旧段尾不残留；拒绝后 LogicalState 精确回到原始节点树；建议生成、编辑器预览、接受、保存分别显示；前端日志只含 diff id、预览状态和错误码；受保护结构整篇改写被服务端拒绝并要求结构化操作 |
 | 自动化证据 | `edOperations.test.ts` 覆盖 4 组同锚点 insert+replace、insert_after、append、delete reverse 与 forward→reverse JSON 等值；`deRuntime.test.ts` 覆盖 queued 禁止接受、failed 未应用事实和无正文 trace；`agRuntime.test.ts` 覆盖 proposal 创建为 queued；Rust `bdocx_` 与 `ag::prompts` 覆盖动态改写路由和工具结果语义 |
-| 人类观察项 | 真实 WKWebView 中标题、绿色审阅标记、卡片 queued/applied/failed 文案、拒绝回滚、保存和重开；应用日志出现 `[de-draft-preview]` 且不含故事正文 |
+| 人类观察项 | 真实 WKWebView 中标题、绿色审阅标记（接受/拒绝/失效后立即消失）、卡片 queued/applied/failed 文案、拒绝回滚、保存和重开；应用日志出现 `[de-draft-preview]` 且不含故事正文 |
 | 自动化实际 | `PASS`：本轮定向前端 147/147 通过；Rust BDocx 16/16、提示词 6/6 通过。证据不包含真实 WKWebView 或 provider 回合 |
 | 真实环境实际 | `NOT_RUN` |
 | 状态 | `PARTIAL` |
@@ -218,3 +218,4 @@ G5 缺口关闭，且自动化回归、治理审计与相关 NFR 均通过后，
 | 2026-08-13 | v1.4 | AG-STRATEGY-05：新增 S6，登记同锚点 block_ops 插入/替换与精确 reverse、动态 BDocx 整篇改写 guard、proposal→preview→accept→save 状态和无正文预览 trace 的定向自动化证据；新增真实 WKWebView 串联缺口 AUTOMATION_GAP-04，G5 结论仍为 NOT_READY。 |
 | 2026-08-21 | v1.5 | WorkspaceOperation 基线证据裁决：2026-08-08 空基准新建证据降为历史链证据，不满足 CreateDocumentBundle；新建与资源操作必须按 A-VAL-X-V-04 V-C1~C3/V-R1~R2 重新验证，G5 仍为 NOT_READY。 |
 | 2026-11-10 | v1.6 | `DOCX-NATIVE-ALIGNMENT-01` Turn 10 A2 同步：§3.1 登记 LibreOffice/Pandoc 外部子进程已彻底剥离、`.docx` 预览（`packages/genoffice/`）与 `BDocx`（纯 Rust `native_docx` + SQLite `Migration 21` `page_setup_json`）均在进程内完成，说明 `127.0.0.1` loopback fixture 沙箱环境前提；保留 §5/§6 历史证据与 `VAL-G5-REG-001` 史料，G5 仍维持 `NOT_READY`（待实机 WKWebView 与 OOXML 语料人工验收）。 |
+| 2026-11-24 | v1.7 | GREEN-REVIEW-LIFECYCLE-01：人工观察项补"接受/拒绝/失效后绿色审阅标记立即消失"，与裁决即复位口径一致。 |

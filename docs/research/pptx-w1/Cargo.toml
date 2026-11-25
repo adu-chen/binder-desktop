@@ -1,0 +1,16 @@
+[package]
+name = "binder-pptx-w1-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "../../../src-tauri/src/doc/pptx_session.rs"
+
+[[test]]
+name = "roundtrip"
+path = "roundtrip.rs"
+
+[dependencies]
+quick-xml = "=0.31.0"
+zip = { version = "=0.6.6", default-features = false, features = ["deflate"] }

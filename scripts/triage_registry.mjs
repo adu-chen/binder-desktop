@@ -13,7 +13,7 @@ export const VALID_TRIAGE_CLASSIFICATIONS = new Set([
   'NEEDS_HUMAN_DECISION',
 ]);
 
-const SKIP_DIRECTORIES = new Set(['.git', 'node_modules', 'target', 'dist', 'build', 'generated', '__mocks__']);
+const SKIP_DIRECTORIES = new Set(['.git', 'node_modules', 'target', 'dist', 'build', 'generated', '__mocks__', '.archive', 'archive']);
 const TRIAGE_FIELDS = ['codes', '文件', '分类', '原因', '已采取动作', '需要人类介入', '已解决'];
 const DEFERRAL_FIELDS = ['symbol', '文件', '原因', '承接计划', '退出条件', '复核日期', '需要人类介入', '已解决'];
 const YES_NO = new Set(['是', '否']);
@@ -120,8 +120,9 @@ function validateRecords(records, kind) {
 }
 
 export function loadTriageRegistry(root) {
-  const triageFiles = collectFiles(root, TRIAGE_FILE_SUFFIX);
-  const deferralFiles = collectFiles(root, ANNOTATION_DEFERRAL_FILE_SUFFIX);
+  const docsRoot = join(root, 'docs');
+  const triageFiles = collectFiles(docsRoot, TRIAGE_FILE_SUFFIX);
+  const deferralFiles = collectFiles(docsRoot, ANNOTATION_DEFERRAL_FILE_SUFFIX);
   const triageResults = triageFiles.map(filePath => parseRecords(root, filePath, 'codes', TRIAGE_FIELDS, 'triage'));
   const deferralResults = deferralFiles.map(filePath => parseRecords(root, filePath, 'symbol', DEFERRAL_FIELDS, 'annotation_deferral'));
   const triageRecords = triageResults.flatMap(result => result.records);

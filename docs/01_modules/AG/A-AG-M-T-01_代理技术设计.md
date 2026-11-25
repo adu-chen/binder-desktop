@@ -1228,7 +1228,7 @@ rule_id: BR-AG-DATA-014
 -->
 对授权工作簿按 sheetId 和矩形读取已提交输入，按基线版本提出类型化批次。所有操作完成权限、能力、预算及基线检查后才能生成提案；失败批次无可见副作用。
 
-详见[工作簿跨模块协议](../SYS/A-SYS-I-P-05_标准XLSX工作簿协议.md)。
+详见[工作簿跨模块协议](../SYS/xlsx/A-SYS-I-P-05_标准XLSX工作簿协议.md)。
 
 <!-- REQ_MAP
 req_id: REQ-AG-018
@@ -1272,7 +1272,7 @@ status: mapped
 ## 工具平台加固与 Phase 2 全量工具基线（27 工具）
 
 1. **工具循环加固与平台解耦（Phase 1）**：
-   - **有界循环与重复检测**：`turn_tool_loop` 强制 24 轮硬上限（`MAX_TOOL_LOOP_ROUNDS = 24`，触顶按 `SM-AG-02` 合法事件 `ToolLoopEvent::LoopLimit` 结算 `AG_TOOL_LOOP_LIMIT`）；引入键序无关的重复工具调用检测器（第 3 次温和提醒、第 5/8/... 次强提醒，`ag_steer_turn` 用户纠偏自动清零）。
+   - **有界循环、无进展早停与优雅收尾**：`turn_tool_loop` 设 150 轮绝对安全顶（`MAX_TOOL_LOOP_ROUNDS = 150`，与 `CoreTurnConfig::default().max_rounds` 对齐）；引入连续全失败早停（`CONSECUTIVE_ALL_FAIL_ROUNDS_LIMIT = 4`）与键序无关的重复工具调用检测器（第 3 次温和提醒、第 5/8/... 次强提醒，`ag_steer_turn` 自动清零）；接近轮次上限（第 149 轮）或触发连续全失败早停时注入受信任 `loop_wind_down_final_only` 冻结工具并允许模型做 1 次纯文本收尾交付成果，仅在收尾仍越界时按 `SM-AG-02` `ToolLoopEvent::LoopLimit` 结算 `AG_TOOL_LOOP_LIMIT`。
    - **JSON 安全截断与锚点保真**：只读结果超 12,000 字符时经 `truncate_read_result_json_safe` 做结构化裁剪，保留合法 JSON 与 `rel_path`/`source`/`version_hash`/`content_hash`/`session_version`/块锚点。
    - **平台抽象与写屏障并发**：引入 `tool_platform.rs`（`AgentTool` Trait、`ToolPresentationKind`、`ToolPlatformRegistry` 与含 `MonotonicGuard` 单调不可逆守卫的 `ToolPipeline`）；每个工具声明独立 `timeout_ms` 与 `ui_view_kind`；同批调用按 `plan_tool_batch_segments` 划分写屏障分段，仅连续 `ReadOnly` 段并发执行，遇 `WriteIntent`/`TaskControl` 自动落屏障串行。
    - **协议与能力一致性**：移除 `bdocx-agent-capabilities.json` 中自相矛盾的 `bdocx.manual.delete_table` 项；下线独立 `write_content` 注册（内部保留 `compile_write_content_params` 供 `propose_edit(block_ops)` 复用）；`default_permissive_control` 默认填充非空 `route.summary` 以保障「自然语言前置说明 + 原生工具批次」合法放行。

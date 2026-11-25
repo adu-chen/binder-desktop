@@ -90,7 +90,7 @@ issue_trace: `.governance/issues/BDOCX-IMAGE-ADVANCED-AGENT-OPS-01.md`
 changed_files:
   - `.governance/issues/BDOCX-IMAGE-ADVANCED-AGENT-OPS-01.md` # 新增 Issue Trace 与运行报告
   - `docs/00_core/A-CORE-C-R-01_ADUS.md` # 机器索引刷新
-  - `docs/01_modules/SYS/A-SYS-I-P-04_BDocx代理编辑能力协议.md` # 扩展 ImageOperation 能力声明
+  - `docs/01_modules/SYS/docx/A-SYS-I-P-04_BDocx代理编辑能力协议.md` # 扩展 ImageOperation 能力声明
   - `docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md`、`docs/01_modules/ED/A-ED-I-P-01_编辑器接口协议.md` # 稳定图片身份与动态操作契约
   - `docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md`、`docs/01_modules/AG/A-AG-I-P-01_代理接口协议.md` # list_images 与代理操作协议
   - `docs/01_modules/DE/A-DE-M-T-01_DiffEdit技术设计.md` # 高级图片结构化 Diff

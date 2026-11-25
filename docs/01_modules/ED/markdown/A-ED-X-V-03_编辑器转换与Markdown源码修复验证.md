@@ -68,9 +68,9 @@
 | 受保护 MD | 自动进入源码视图；显示 front matter、正文与 `<!-- -->` 原文 |
 | 受保护 MD 点击富文本 | 仍保持 textarea；显示“当前源码含富文本模式暂不能承载的语法”错误，不混排 |
 
-![受保护 Markdown 自动进入源码视图](assets/2026-11-13-source-conversion/markdown-protected-source.jpg)
+![受保护 Markdown 自动进入源码视图](../../../40_validation/assets/2026-11-13-source-conversion/markdown-protected-source.jpg)
 
-![普通 Markdown 富文本](assets/2026-11-13-source-conversion/markdown-rich.jpg)
+![普通 Markdown 富文本](../../../40_validation/assets/2026-11-13-source-conversion/markdown-rich.jpg)
 
 ### 3.2 HTML 导出/转换
 
@@ -84,12 +84,12 @@ HTML 工具栏导出菜单实测出现：
 - HTML→TXT：保留标题、正文与项目文字，不夹杂 HTML 标签；
 - HTML→DOCX、DOCX→HTML/MD/TXT、MD/TXT→DOCX/HTML 等组合由 Rust `prv.export` 矩阵测试覆盖。
 
-![HTML 导出菜单](assets/2026-11-13-source-conversion/html-export-menu.jpg)
+![HTML 导出菜单](../../../40_validation/assets/2026-11-13-source-conversion/html-export-menu.jpg)
 
 产物：
 
-- [HTML→Markdown 输出](assets/2026-11-13-source-conversion/html-to-md.md)
-- [HTML→TXT 输出](assets/2026-11-13-source-conversion/html-to-txt.txt)
+- [HTML→Markdown 输出](../../../40_validation/assets/2026-11-13-source-conversion/html-to-md.md)
+- [HTML→TXT 输出](../../../40_validation/assets/2026-11-13-source-conversion/html-to-txt.txt)
 
 ### 3.3 TXT 与源码工具收起
 

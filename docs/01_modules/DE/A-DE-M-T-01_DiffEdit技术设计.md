@@ -200,11 +200,12 @@ pending 时即经 ED 受控接口把 after/样式操作应用为草稿并产生�
 不得再次应用内容或写盘；保存仍有效的 pending 预览时，必须先裁决为 accepted/awaiting_save，再经保存链写盘。若保存前
 本卡目标不再匹配 after fingerprint，必须将该卡置 expired，保存当前 LogicalState 但不得把它裁决为 accepted；
 同批预览或互不重叠兄弟卡裁决造成的整篇版本推进本身不构成失效。pending 后打开的后台目标必须以同一 DiffPayload 建立
-LogicalState、显示 GreenReview 并切换到这一路径。无 LogicalState 的后台 diff 才可走 accepted→SM-WS-02
+LogicalState、在未裁决期间显示 GreenReview 并切换到这一路径。无 LogicalState 的后台 diff 才可走 accepted→SM-WS-02
 apply 路径，且仅适用于文本/.html 等可直接应用载荷。既有 BDocx 的磁盘权威是 docx 字节，DiffPayload
 中的 HTML/Block 投影不得经后台 raw apply 写入 `.docx`；未在当前编辑器 HTML 草稿中成功应用的 BDocx
 diff 必须进入 error（如 `DE_BDOCX_DRAFT_REQUIRED`），等待用户打开目标 BDocx 后由 BR-CORE-STATE-003
-迁移或重新生成。
+迁移或重新生成。本卡进入 accepted/rejected/expired 终态时，ED 必须立即复位其 GreenReview；
+GreenReview 只覆盖未裁决期间，保存不再承担装饰复位。
 rejected/expired 不写文件；若普通文本草稿已应用，rejected 经 ED 受控接口按 before 回滚；若
 block_ops 草稿已应用，拒绝前必须验证当前目标仍匹配 afterNode fingerprint，再在一个事务中恢复
 exact beforeNode。指纹已变化则投 conflict 并停止后端拒绝，不得整篇覆盖后置人工编辑。用户裁决交互经
@@ -471,6 +472,28 @@ DiffCard 对插入须显示来源相对路径、目标 Block 前/后、alt、受
    - **重叠立即失效（Overlap Immediate Expiration）**：当后序 Diff 卡写入 `LogicalState`（或人工编辑）与前序 `pending` 卡的目标 `blockId` 发生重叠或破坏其局部指纹时，前序卡**立即转入 `expired` 终态**并移除过期装饰、锁死裁决按钮；
    - **局部精准回退与 Undo 隔离**：废除 `rejectDiff` 中基于 `draftBaseContent` 的 `replace_document` 全文快照覆盖回退，以及表格/图片操作的 `tr.replace(0, doc.content.size, ...)` 全文替换，统一采用目标节点级局部替换与局部回退；所有受控预览事务强制设置 `addToHistory: false`。
 
+## 标准 XLSX 工作簿
+
+<!-- RULE
+rule_id: BR-DE-DATA-004
+主链路: DE-DIFF
+域: DATA
+-->
+工作簿预览与手工日志分别持有。裁决前复验基线；过期层整体移除，拒绝保留后置手工输入。接受仅裁决，有效 pending 的保存须登记裁决与独立提交结果。
+
+详见[工作簿跨模块协议](../SYS/xlsx/A-SYS-I-P-05_标准XLSX工作簿协议.md)。
+
+<!-- REQ_MAP
+req_id: REQ-DE-010
+target_type: RULE
+target_id: BR-DE-DATA-004
+status: mapped
+-->
+
+## PPTX 异常退出后重新提案
+
+承接 REQ-ED-028、F9.12、APP-CLOSE、DE-DIFF 与 WS-DIFF-APPLY。启动后，来源卡保留 expired / abnormal_exit。用户明确对目标文稿发起重新提案时，后端复核活动工作区、当前操作授权、原稿基线及所记对象旧值。数据库以同一事务创建独立的 PendingDiff 和来源关联，重复请求返回已创建的后继及其实际状态。若后继再次因异常退出过期，可从该后继重新发起。缺少可验证记录的旧卡保留历史并提示重新编辑。接受后台候选时再次核验磁盘基线。拒绝或校验失败均保留原文件及原卡终态。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -502,3 +525,7 @@ DiffCard 对插入须显示来源相对路径、目标 Block 前/后、alt、受
 | 2026-08-13 | v1.20 | DIFF-STATE-COMPASS-01：BR-DE-STATE-001 与审阅/验收口径对齐 BR-CORE-STATE-001~003；移除 open_session 自动 accepted/禁用裁决及保存隐式接受，明确已有或迁移 LogicalState 预览后卡片仍 pending。 |
 | 2026-08-13 | v1.21 | 人类复核更正：保留“预览后仍 pending”，但保存仍有效 pending 预览即裁决为 accepted/awaiting_save 后写盘；仅基准已推进时使旧卡 expired，不得误裁决。 |
 | 2026-08-21 | v1.22 | 工作区资源操作基线重构：新增 §8.2，禁止资源操作进入 ChangeProposal/DiffCard；CreateDocumentBundle 仅在资源创建后接入普通 SM-DE-01，安全拒绝删除由 WS 三重基线 guard 执行；补 REQ-DE-006/007 映射。 |
+| 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |
+
+| 2026-11-24 | PPTX 恢复 | 确认异常退出后重新提案的后端契约，保留原卡终态与新卡来源。 |
+| 2026-11-24 | GREEN-REVIEW-LIFECYCLE-01 | GreenReview 只覆盖未裁决期间；accepted/rejected/expired 成立即复位，保存不再承担装饰复位；BR-DE-STATE-001 与审阅/验收口径同步。 |

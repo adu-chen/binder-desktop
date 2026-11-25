@@ -26,6 +26,9 @@ pub fn runtime_sub_dir(kind: &str) -> PathBuf {
     base.join(kind)
 }
 
+/// 原生 PPTX 候选编辑会话。
+pub mod pptx_session;
+
 /// PI-DOC-02 · 样式子集三级执行契约（BR-DOC-DATA-002）。
 pub mod style_subset;
 pub mod table_preview;

@@ -57,7 +57,7 @@ R-ED-M-R-23（样式子集），原料不为权威，REQ 重新撰写（APC §8�
 
 **OUT（非 DOC）**：
 - 富文本编辑运行时——归 ED；预览呈现/打印/导出交互入口——归 PRV；文件 I/O 与落盘——归 WS。
-- Excel/PPT 编辑——v1 确认不做；Excel/PPT/音视频预览呈现——归 PRV（前端原生 PPTX 渲染与 Rust calamine 表格直出，零 LibreOffice）。
+- 普通 PPTX 的编辑解析与写回归 DOC（REQ-CORE-020）；标准 XLSX 新建及副本的解析与回写归 DOC（REQ-CORE-021）；Excel/PPT/音视频预览呈现——归 PRV（前端原生 PPTX 渲染与 Rust calamine 表格直出，零 LibreOffice）。
 - 旧版二进制格式（.doc / .ppt）——明确声明不支持，不进入 DOC 转换链。
 - md 解析装载——归 ED（md 为编辑模型原生格式，无需 DOC 转换）。
 - Markdown↔HTML、HTML↔TXT、原生 DOCX 与 TXT/Markdown/HTML 的通用互转、批量/原地转换——不属于 DOC 1.0 的 REQ-DOC-006；BDocx 不因此变为通用转换。
@@ -193,6 +193,16 @@ open_issues: 文本编码、换行、空白、具体 Markdown 语法降级/序�
 2. G2 经 REQ_MAP 把 REQ-DOC-001~006 映射为 RULE/CHAIN/CONSTRAINT/TERM。
 3. PRV G1 时联合确认 DOC-03（预览转换服务归属）。
 
+<!-- REQ
+req_id: REQ-DOC-007
+title: 标准 XLSX 工作簿往返
+owner_module: DOC
+status: active
+summary: 按编辑目标解析和写回原包，保留未修改工作表、合并、样式及关系；支持的公式有可验证的结果来源。
+source_doc: REQ-CORE-021，2026-11-23 人类裁决 D1–D3
+acceptance: 三表样本仅改一格，Excel 重开无修复提示，266 个合并区域保留；未知公式缓存状态可区分。
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -214,3 +224,5 @@ open_issues: 文本编码、换行、空白、具体 Markdown 语法降级/序�
 | 2026-11-06 | v2.4 | DOC-PRV-LO-REMOVAL-01：全面剥离包内 LibreOffice 依赖，原生预览转向前端原生渲染器（DOCX/PPTX）与 Rust calamine 表格直出，解除 BLOCK-REL-LO-001 阻断；声明旧版二进制格式（.doc/.ppt）不支持，导出 PDF 收敛至原生打印。 |
 | 2026-11-07 | v2.5 | DOCX-NATIVE-ENGINE-01：BDocx 编辑链全面升级为纯 Rust 原生 OOXML 解析与手术式块级 Patch 引擎（native_docx），彻底剥离 Pandoc 子进程与 lua 过滤器依赖，未改动块与非正文部件 100% 字节级保留；更新 D-J1/D-J2/D-J5 职责与边界。 |
 | 2026-11-09 | v2.6 | DOCX-NATIVE-ALIGNMENT-01（人类裁决）：统一双轨语义（原生 DOCX 只读预览 + `doc.create_draft(overwrite=false)` 即时创建/打开编辑草稿；BDocx 直接纯 Rust 编辑）；确立纯 Rust `md/txt↔docx` 导出与 `@xxx.docx` 提取、零 Pandoc/FontPlan/LibreOffice 外部二进制目标；消除四方能力矩阵撕裂与禁用别名残留；明确 `blockId` 会话级语义及 `app_data_dir/doc-runtime/` 边界。 |
+| 2026-11-23 | PPTX G1 | 明确 DOC 的 PPTX 编辑链职责。 |
+| 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |

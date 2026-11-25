@@ -103,7 +103,7 @@ UI 组件（界面分区，§3）
 | 窗口标题栏 | SYS | Tauri macOS overlay 标题栏；保留系统 traffic lights，通过 `data-tauri-drag-region="deep"` 承载窗口拖拽区。工作台刻意留空：不显示当前标签名、workspace 名或路径；欢迎页仅显示 Binder。不承载 Logo、账号或订阅入口 |
 | 模块栏 | SYS（导航）+ WS/AST/KB/TPL | WS/ME/KN/TM 模块入口；时间轴与设置位于模块栏底部工具区；大纲不占模块栏，作为工作区侧栏内的视图页签；顶部 Binder Logo 承载 workspace 菜单（切换最近 / 打开其他文件夹 / 返回欢迎页），具体动作仍走 WS command 与脏态守卫 |
 | 侧边栏 | WS | 工作区视图：文件树 / 搜索（ws.list_docs/search）；大纲视图：当前文档标题树与 blockId 跳转；两视图共用「工作区 / 大纲」页签与 WS 模块激活态；只读预览文件保持正常可点击文件行，叠加轻量 `VIEW` 模式标记，不以灰禁用表达 |
-| 编辑区 | ED | md / .txt / BDocx / .html 富文本编辑、分页、装饰层（diff/局部修改呈现挂载点）；无打开文档时空态仍保留顶部标签条（可拖拽窗口）与底部状态栏，只显示真实“未打开文档” |
+| 编辑区 | ED | md / .txt / BDocx / .html 富文本编辑、分页、装饰层（diff/局部修改呈现挂载点）；无打开文档时默认隐藏编辑区（复用 editorVisible），打开/激活文档自动显示；手动显示空态时保留顶部标签条（可拖拽窗口）与底部状态栏，只显示真实“未打开文档” |
 | 对话区（代理编辑面板） | AG | `agent-edit-1.0` 单一 RuntimeProfile：回合输入与流式回显（ag.start_turn/turn_stream）；每轮 ProposalBatch 产出的一个或多个 DiffCard 按事件顺序插入对应 assistant 消息流；不展示 BuildMode 或 CBT 接管入口 |
 | diff 审阅 | DE（+ED 装饰层） | diff 高亮（编辑区内联）+ 裁决控件（接受/拒绝） |
 | 时间轴面板 | WS | 文档历史节点浏览/预览/还原（ws.list_timeline/restore） |
@@ -114,6 +114,8 @@ UI 组件（界面分区，§3）
 | 编辑器状态栏 | ED/SYS | 编辑器底部保存态、字数、缩放等编辑数据；工作台无全局底部状态栏；不常驻展示 workspace 路径，不承载账户、订阅或 ACCT/ENT 入口 |
 
 > 工作台标题栏为空是刻意决策：文档身份由 center 标签条承担，常驻 workspace 路径会挤占窄窗口并与标签条重复。当前项目上下文由文件树与标签内容体现；workspace 打开/切换/关闭统一从模块栏 Logo 菜单进入，不设常驻路径位。
+
+> 编辑区与 Agent 同时隐藏时进入 side-only：侧栏占满剩余宽度，不保留无内容的 center/chat 轨道；标题栏扩展为整宽，窗口切换按钮保留在右上，保证可恢复。默认窗口宽 1440，启动时按屏幕可用宽度钳制，增量归编辑区。
 
 ## §4 核心交互流程总图
 
@@ -199,13 +201,17 @@ flowchart TD
   DEC2 --> AC2[接受 de.accept_diff]
   DEC --> AC[接受 de.accept_draft_diff]
   DEC --> RJ[拒绝 de.reject_diff]
-  AC --> SV[用户保存 / ws.save_doc]
+  AC --> GR[接受成立 立即复位 GreenReview]
+  GR --> SV[用户保存 / ws.save_doc]
   AC2 --> APPLY[ws.apply_diff 未打开后台落盘]
   RJ --> RB[ED 回滚 before + GreenReview 复位]
-  SV --> CL[保存成功 清脏态 + GreenReview 复位]
+  SV --> CL[保存成功 清脏态 + 标记落盘]
   APPLY --> CL3[Applied / ApplyError 归 WS]
   RB --> CL
 ```
+
+> GreenReview 生命周期：只覆盖未裁决卡；接受/拒绝/失效成立即复位，保存只清脏态并标记落盘；
+> 已裁决卡在非当前标签、未打开文档或重载后不得补挂。
 
 > AgentEdit 的唯一链路是 `OpenDocSnapshot/AgentReadContext → DiffProjection → DiffCard/ED LogicalState`：
 > 前端不得从 tool_request 或整篇当前内容推断 before/after。已打开文档必须读取 LogicalState，未打开文档才读取
@@ -515,3 +521,5 @@ status: mapped
 | 2026-11-20 | v1.35 | UI-TITLEBAR-EMPTY-01：按当前产品决策同步标题栏/路径口径——Workbench 标题栏刻意留空，只承担窗口拖拽，不常驻显示当前标签名、workspace 名或路径；当前项目上下文由文件树/标签内容承担，workspace 操作统一从模块栏 Logo 菜单进入；编辑器底部状态栏不展示 workspace 路径，工作台无全局底部状态栏。 |
 | 2026-11-20 | v1.36 | ED-SAVE-ALL-01：§4.2 登记 Workbench 级 ⌘S 保存全部；活动文档走既有保存链，后台文档按 editFormat 保存且不切换标签；工具栏/状态栏保持 active-only。 |
 | 2026-11-20 | v1.37 | MODEL-CONFIG-DOC-SYNC-01：按当前实现同步模型配置口径——BYOK 管理在桌面模型配置（上送/截断脱敏 preview/删除），不在账户门户；门户仅购买/账单/设备会话/注销；已配置模型 key 按宽度截断；弹窗无 Esc/焦点陷阱登记为 P1 UI 债务。 |
+| 2026-11-23 | v1.38 | UI-SIDE-ONLY-01：默认窗口宽 1200→1440（启动按屏幕宽度钳制，增量归编辑区）；无 tab 时编辑区默认隐藏，打开/激活文档自动显示；编辑器与 Agent 同时隐藏时侧栏占满（side-only），标题栏全宽、切换按钮保留。 |
+| 2026-11-24 | v1.39 | GREEN-REVIEW-LIFECYCLE-01：对话→diff 流程把 GreenReview 复位从保存节点移到接受/拒绝/失效节点；保存只清脏态并标记落盘。 |

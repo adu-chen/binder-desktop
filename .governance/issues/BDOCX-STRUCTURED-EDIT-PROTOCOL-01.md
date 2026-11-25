@@ -1015,7 +1015,7 @@ unresolved_items（S9）:
 ## 分页缝页码差异 · 处置结论（2026-11-13）
 
 - 人类判定：**记录差异，暂定通过**，不阻塞结构化投影迁移。
-- 记录文档：docs/01_modules/ED/A-ED-X-R-04_分页缝页码错位情况说明.md
+- 记录文档：docs/01_modules/ED/docx/A-ED-X-R-04_分页缝页码错位情况说明.md
 - 已确认事实：同一 docx 在只读预览按 Letter（816×1056 @96dpi）渲染、在编辑器按 A4（794×1123）渲染，
   原因是该文档缺 `w:pgSz`/`w:pgMar`，两链各取不同缺省（宽差 22px、高差约 71px/页）。
 - 未确认：页码落位与纸型差异无数据支撑的因果关系；`__bdocxPages().frames` 未取得。
@@ -1383,7 +1383,7 @@ validation: npm test 755 passed；governance:audit passed。
 
 ## 迁移收口后的缺口盘点（2026-11-14）
 
-人类决定与取舍已记入 docs/01_modules/ED/A-ED-X-R-06_编辑器对象能力与修复项规划.md：
+人类决定与取舍已记入 docs/01_modules/ED/docx/A-ED-X-R-06_编辑器对象能力与修复项规划.md：
   - 批注：不做（记录保留）；修订/Agent：待 Agent 收口后处理；
   - 分页缝页码、预览/编辑器纸型不一致、`docx edit media restore failed`：合并归因为原始文档
     格式问题，暂放；
@@ -1660,7 +1660,7 @@ validation: npm test 783 passed；governance:audit passed。
 ## ED-X-R-06 #6f · 形状对象：架构与模型（第一步完成）
 
 changed_files:
-  - docs/01_modules/ED/A-ED-X-R-07_形状对象架构设计.md # 架构：模型、OOXML 映射、节点属性、6 阶段、交互与风险
+  - docs/01_modules/ED/docx/A-ED-X-R-07_形状对象架构设计.md # 架构：模型、OOXML 映射、节点属性、6 阶段、交互与风险
   - src/services/edShapeModel.ts # ShapeModel + 5 预设 + px/EMU 换算 + 校验 + 默认样式
   - src/services/edProjection.test.ts # 3 例：单位换算、校验、线条锚定限制
 

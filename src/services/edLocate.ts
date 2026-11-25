@@ -21,6 +21,7 @@ export type LocateResult = "located" | "anchor_lost";
 // 编辑器实例注册点（Editor 挂载时注册、卸载置空）；查询函数按需读取。
 let activeEditor: Editor | null = null;
 let readActiveHtmlSource: (() => string) | undefined;
+let writeActiveHtmlSource: ((source: string) => void) | undefined;
 let activeEditorBinding: ActiveEditorBinding | null = null;
 
 export interface ActiveEditorBinding {
@@ -35,6 +36,7 @@ export function registerEditor(editor: Editor | null): void {
   activeEditor = editor;
   activeEditorBinding = null;
   readActiveHtmlSource = undefined;
+  writeActiveHtmlSource = undefined;
 }
 
 /** 取当前注册的编辑器实例（进程内受控查询共用；样式协议 edStyleOps 消费）。 */
@@ -67,14 +69,20 @@ export async function triggerActiveSave(): Promise<ActiveSaveOutcome> {
   return activeSaveHandler();
 }
 
-export function bindActiveEditorDocument(binding: ActiveEditorBinding, readHtmlSource?: () => string): void {
+export function bindActiveEditorDocument(
+  binding: ActiveEditorBinding,
+  readHtmlSource?: () => string,
+  writeHtmlSource?: (source: string) => void,
+): void {
   readActiveHtmlSource = readHtmlSource;
+  writeActiveHtmlSource = writeHtmlSource;
   activeEditorBinding = binding;
 }
 
 export function clearActiveEditorBinding(): void {
   activeEditorBinding = null;
   readActiveHtmlSource = undefined;
+  writeActiveHtmlSource = undefined;
 }
 
 export function getActiveEditorBinding(): ActiveEditorBinding | null {
@@ -433,6 +441,11 @@ export function setActiveDocumentContent(content: string, format: EditFormat, co
   const ed = activeEditor;
   if (!ed) return "anchor_lost";
   try {
+    if (format === "html_file" && contentFormat === "text") {
+      if (!writeActiveHtmlSource) return "anchor_lost";
+      writeActiveHtmlSource(content);
+      return "located";
+    }
     if (contentFormat === "html" || format === "html" || format === "html_file" || (format === "markdown" && contentFormat !== "text")) {
       ed.commands.setContent(generateJSON(content, buildEditorExtensions()), { emitUpdate: true });
     } else {

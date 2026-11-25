@@ -30,6 +30,267 @@ fn can_accept_background_diff(rel_path: &str, is_new_doc: bool) -> bool {
     !is_docx_rel_path(rel_path) || is_new_doc
 }
 
+fn review_db_error(err: rusqlite::Error) -> IpcError {
+    IpcError::new("DE_DB_ERROR", &err.to_string(), true, false)
+}
+
+fn read_review_base(path: &std::path::Path) -> Result<Vec<u8>, IpcError> {
+    use std::io::Read;
+    const LIMIT: u64 = crate::doc::image_media::MAX_TOTAL_UNCOMPRESSED_BYTES;
+    let io_error =
+        |err: std::io::Error| IpcError::new("WS_READ_FAILED", &err.to_string(), true, false);
+    let file = std::fs::File::open(path).map_err(io_error)?;
+    let metadata = file.metadata().map_err(io_error)?;
+    let limit_error = || {
+        IpcError::new(
+            "DE_PPTX_SIZE_LIMIT",
+            "文稿不是常规文件或超出读取预算",
+            false,
+            false,
+        )
+    };
+    if !metadata.is_file() || metadata.len() > LIMIT {
+        return Err(limit_error());
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(limit_error());
+    }
+    Ok(bytes)
+}
+
+fn review_digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn check_review_base(expected: &str, actual: &str) -> Result<(), IpcError> {
+    if expected == actual {
+        Ok(())
+    } else {
+        Err(IpcError::new(
+            "WS_SAVE_CONFLICT",
+            "文稿基线已变化，请基于当前文稿重新编辑",
+            false,
+            false,
+        ))
+    }
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum PptxOperation {
+    Title {
+        page: usize,
+        id: String,
+        old: String,
+        new: String,
+    },
+    ChartValue {
+        page: usize,
+        id: String,
+        old: i32,
+        new: i32,
+    },
+}
+
+fn apply_review_operation(base: Vec<u8>, operation: &PptxOperation) -> Result<Vec<u8>, IpcError> {
+    use crate::doc::pptx_session::{Edit, Session};
+    let edit = match operation {
+        PptxOperation::Title { page, id, old, new } => Edit::Title {
+            page: *page,
+            id,
+            old,
+            new,
+        },
+        PptxOperation::ChartValue { page, id, old, new } => Edit::ChartValue {
+            page: *page,
+            id,
+            old: *old,
+            new: *new,
+        },
+    };
+    let err = |e: Box<dyn std::error::Error>| {
+        IpcError::new("DE_PPTX_OPERATION_INVALID", &e.to_string(), false, false)
+    };
+    let mut session = Session::open(base).map_err(err)?;
+    session.apply(0, &[edit]).map_err(err)?;
+    Ok(session.save_snapshot().map_err(err)?.1)
+}
+
+fn require_background_pptx(
+    conn: &Connection,
+    workspace_id: &str,
+    rel: &str,
+) -> Result<(), IpcError> {
+    let editor_open: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ed_open_tabs WHERE workspace_id=?1 AND rel_path=?2)
+         OR EXISTS(SELECT 1 FROM ed_session_snapshots WHERE workspace_id=?1 AND rel_path=?2 AND dirty=1)",
+        (workspace_id,rel), |r| r.get(0)).map_err(review_db_error)?;
+    if editor_open {
+        return Err(IpcError::new(
+            "DE_PPTX_SESSION_OPEN",
+            "当前文稿有编辑会话，请在编辑器中处理",
+            false,
+            false,
+        ));
+    }
+    Ok(())
+}
+
+fn review_workspace(
+    conn: &Connection,
+    workspace_id: &str,
+    rel: &str,
+    run: &str,
+) -> Result<types::WorkspaceRef, IpcError> {
+    let ws = workspace::lifecycle::active_workspace(conn)
+        .map_err(review_db_error)?
+        .filter(|ws| ws.workspace_id == workspace_id)
+        .ok_or_else(|| IpcError::new("DE_WORKSPACE_CHANGED", "当前工作区已改变", false, false))?;
+    let root = std::path::Path::new(&ws.root_path);
+    if doc_type_of(&rel) != "pptx" || ag::target_set::normalize_existing_target(root, &rel)? != rel
+    {
+        return Err(IpcError::new(
+            "DE_EDIT_TARGET_NOT_AUTHORIZED",
+            "目标不是当前工作区内的规范 PPTX 路径",
+            false,
+            false,
+        ));
+    }
+    let active: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM task_runs WHERE task_run_id=?1 AND workspace_id=?2 AND status IN ('active','waiting'))",
+        (run,workspace_id), |r| r.get(0)).map_err(review_db_error)?;
+    if !active {
+        return Err(IpcError::new(
+            "DE_EDIT_TARGET_NOT_AUTHORIZED",
+            "任务未获当前工作区授权",
+            false,
+            false,
+        ));
+    }
+    let targets = ag::target_set::load_for_task_run(conn, run).map_err(review_db_error)?;
+    de::generate::ensure_agent_target_authorized(rel, &targets)?;
+    require_background_pptx(conn, workspace_id, rel)?;
+    Ok(ws)
+}
+fn review_successor(conn: &Connection, id: &str) -> Result<Option<serde_json::Value>, IpcError> {
+    use rusqlite::OptionalExtension;
+    let existing: Option<(String,String)> = conn.query_row(
+            "SELECT d.diff_id,d.status FROM pptx_review_operations o JOIN pending_diffs d ON d.diff_id=o.diff_id WHERE o.source_diff_id=?1",
+            [id], |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(review_db_error)?;
+    if let Some((diff_id, status)) = existing {
+        return Ok(Some(
+            serde_json::json!({"diff_id":diff_id,"status":status,"source_diff_id":id}),
+        ));
+    }
+    Ok(None)
+}
+
+/**
+ * @GOV
+ * codes:    BR-DE-DATA-001-API-DE-DE-DIFF-030, BR-DE-STATE-001-API-DE-DE-DIFF-030
+ * type:     API
+ * chain:    DE-DIFF
+ * rules:    BR-DE-DATA-001, BR-DE-STATE-001
+ * term_ref: TERM-DE-001
+ * boundary: in=AuthorizedPresentationOperationOrExpiredDiffIdentity | out=NewPendingDiffLinkedToValidatedPresentationBaseline
+ */
+pub(crate) fn route_pptx_review(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    use rusqlite::OptionalExtension;
+    let rel = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let workspace_id = str_param(request, "workspaceId", "WS_WORKSPACE_REQUIRED")?;
+    let run = str_param(request, "taskRunId", "AG_TASK_RUN_REQUIRED")?;
+    let conn = lock_db(state)?;
+    let ws = review_workspace(&conn, &workspace_id, &rel, &run)?;
+    let source = if request.command == "de.repropose_pptx" {
+        Some(str_param(request, "sourceDiffId", "WS_DIFF_ID_REQUIRED")?)
+    } else {
+        None
+    };
+    let (expected, operation): (String, PptxOperation) = if let Some(id) = &source {
+        let (base, json): (String, String) = conn.query_row(
+            "SELECT o.base_sha256,o.operation_json FROM pending_diffs d JOIN pptx_review_operations o ON d.diff_id=o.diff_id
+             WHERE d.workspace_id=?1 AND d.rel_path=?2 AND d.diff_id=?3 AND d.status='expired' AND d.terminal_reason='abnormal_exit'",
+            (&workspace_id, &rel, id), |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(review_db_error)?
+            .ok_or_else(|| IpcError::new("DE_PPTX_NOT_REPLAYABLE", "来源不符或缺少可核验操作，请重新编辑", false, false))?;
+        if let Some(existing) = review_successor(&conn, id)? {
+            return Ok(existing);
+        }
+        (
+            base,
+            serde_json::from_str(&json).map_err(|_| {
+                IpcError::new("DE_PPTX_NOT_REPLAYABLE", "操作记录不可读取", false, false)
+            })?,
+        )
+    } else {
+        let operation =
+            serde_json::from_value(request.params["operation"].clone()).map_err(|e| {
+                IpcError::new("DE_PPTX_OPERATION_INVALID", &e.to_string(), false, false)
+            })?;
+        (
+            str_param(request, "baseSha256", "DE_PPTX_BASE_REQUIRED")?,
+            operation,
+        )
+    };
+    drop(conn);
+    let abs = workspace::resolve_in_workspace(std::path::Path::new(&ws.root_path), &rel)?;
+    let base = read_review_base(&abs)?;
+    check_review_base(&expected, &review_digest(&base))?;
+    let candidate = apply_review_operation(base, &operation)?;
+    let mut conn = lock_db(state)?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(review_db_error)?;
+    let live = review_workspace(&tx, &workspace_id, &rel, &run)?;
+    if live.root_path != ws.root_path {
+        return Err(IpcError::new(
+            "DE_WORKSPACE_CHANGED",
+            "工作区目录已改变",
+            false,
+            false,
+        ));
+    }
+    if let Some(id) = source.as_deref() {
+        if let Some(existing) = review_successor(&tx, id)? {
+            return Ok(existing);
+        }
+    }
+    let diff_id = gen_id("diff");
+    let payload_ref = format!("pl_{diff_id}");
+    let proposal = de::generate::ChangeProposal {
+        origin_task: run.clone(),
+        target: types::DocRef {
+            workspace_id,
+            rel_path: rel,
+            doc_type: "pptx".into(),
+        },
+        after_content: candidate,
+        before_snapshot: Some(expected.clone()),
+        style_ops: None,
+    };
+    let pending = de::generate::generate_diff(
+        &proposal,
+        &diff_id,
+        "AG",
+        &payload_ref,
+        now_millis(),
+        types::LocateResult::Located,
+    )?;
+    de::store::persist_payload(&tx, &payload_ref, &de::generate::build_payload(&proposal))
+        .map_err(review_db_error)?;
+    workspace::diff_apply::persist_diff(&tx, &pending).map_err(review_db_error)?;
+    tx.execute("INSERT INTO pptx_review_operations(diff_id,source_diff_id,base_sha256,operation_json,task_run_id) VALUES (?1,?2,?3,?4,?5)",
+        (&diff_id,&source,&expected,serde_json::to_string(&operation).map_err(|e| IpcError::new("DE_PPTX_OPERATION_INVALID",&e.to_string(),false,false))?,&run)).map_err(review_db_error)?;
+    tx.commit().map_err(review_db_error)?;
+    Ok(serde_json::json!({"diff_id":diff_id,"status":"pending","source_diff_id":source}))
+}
+
 /// 路由 `de.generate_diff`：组装 ChangeProposal→锚校验生成 PendingDiff（BR-DE-DATA-001）→持久化
 /// DiffPayload + pending_diff（重启恢复）；修改既有须锚 Located，否则 DE_ANCHOR_LOST（不产悬空 diff）。
 pub(crate) fn route_generate_diff(
@@ -161,6 +422,21 @@ pub(crate) fn route_accept_draft_diff<R: tauri::Runtime>(
     }
     let ws = active_ws(state)?;
     let conn = lock_db(state)?;
+    let background_pptx: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pptx_review_operations WHERE diff_id=?1)",
+            [&diff_id],
+            |r| r.get(0),
+        )
+        .map_err(review_db_error)?;
+    if background_pptx {
+        return Err(IpcError::new(
+            "DE_PPTX_BACKGROUND_REQUIRED",
+            "此候选须通过后台文件裁决",
+            false,
+            false,
+        ));
+    }
     if workspace::operation::load_create_document_bundle_by_diff(&conn, &diff_id)
         .map_err(|error| IpcError::new("WS_OPERATION_DB_ERROR", &error.to_string(), true, false))?
         .is_some()
@@ -319,6 +595,27 @@ fn render_docx_bytes_from_stored_diff(
     doc::edit_chain::html_to_docx_with_page_setup(html, None, page_setup.as_ref())
 }
 
+pub(crate) fn background_review_baseline(
+    conn: &Connection,
+    diff_id: &str,
+    doc: &types::DocRef,
+    abs: &std::path::Path,
+) -> Result<Option<u64>, IpcError> {
+    if doc.doc_type == "pptx" {
+        require_background_pptx(conn, &doc.workspace_id, &doc.rel_path)?;
+        use rusqlite::OptionalExtension;
+        let expected: String = conn.query_row(
+            "SELECT o.base_sha256 FROM pptx_review_operations o JOIN pending_diffs d ON d.diff_id=o.diff_id WHERE d.diff_id=?1 AND d.workspace_id=?2 AND d.rel_path=?3",
+            (diff_id,&doc.workspace_id,&doc.rel_path), |r| r.get(0)).optional().map_err(review_db_error)?
+            .ok_or_else(|| IpcError::new("DE_PPTX_NOT_REPLAYABLE","缺少当前文稿的可核验基线",false,false))?;
+        let bytes = read_review_base(&abs)?;
+        check_review_base(&expected, &review_digest(&bytes))?;
+        Ok(Some(workspace::save::content_hash(&bytes)))
+    } else {
+        Ok(None)
+    }
+}
+
 /// 路由 `de.accept_diff`：后台/整篇 diff 经 SM-DE-01 守护（仅 Pending 可接受，三终态不可逆）
 /// → ws.apply_diff 落盘 → 广播 SM-DE-01 转移；当前编辑器草稿路径使用 `de.accept_draft_diff`。
 /// 既有 BDocx 不允许走后台接受，避免绕过当前编辑器 HTML 草稿与 DOC 保存链。
@@ -415,7 +712,8 @@ pub(crate) fn route_accept_diff(
         workspace::listing::mark_bdocx(std::path::Path::new(&ws.root_path), &rel_path)?;
     }
     // 经 SM-WS-02 落盘机驱动 apply（广播 Applying→Applied/ApplyError），与 SM-DE-01 同 diff 实例。
-    let entry = match apply_diff_sm(app, &conn, &diff_id, &doc, &abs, &apply_content, None) {
+    let baseline = background_review_baseline(&conn, &diff_id, &doc, &abs)?;
+    let entry = match apply_diff_sm(app, &conn, &diff_id, &doc, &abs, &apply_content, baseline) {
         Ok(entry) => {
             if let Some(saving) = docx_saving {
                 let st =
@@ -693,10 +991,11 @@ pub(crate) fn route_list_diff_details(
     let sql = format!(
         "SELECT d.diff_id, d.workspace_id, d.rel_path, d.status, d.effect_status, d.terminal_reason, d.created_at, \
                 d.proposal_batch_id, d.group_index, d.group_count, \
-                p.before_snapshot, p.after_content, p.style_ops, \
-                EXISTS(SELECT 1 FROM task_preview_checkpoints c WHERE c.diff_id=d.diff_id AND c.status IN ('awaiting_ack','acknowledged')) AS preview_checkpoint_required \
+                p.before_snapshot, CASE WHEN lower(d.rel_path) NOT LIKE '%.pptx' THEN p.after_content END, p.style_ops, \
+                EXISTS(SELECT 1 FROM task_preview_checkpoints c WHERE c.diff_id=d.diff_id AND c.status IN ('awaiting_ack','acknowledged')) AS preview_checkpoint_required, o.operation_json, o.source_diff_id, \
+                (SELECT n.diff_id FROM pptx_review_operations n WHERE n.source_diff_id=d.diff_id) \
          FROM pending_diffs d LEFT JOIN diff_payloads p ON p.payload_ref = d.payload_ref \
-         WHERE d.workspace_id = ? AND d.diff_id IN ({placeholders}) \
+         LEFT JOIN pptx_review_operations o ON o.diff_id=d.diff_id WHERE d.workspace_id = ? AND d.diff_id IN ({placeholders}) \
          ORDER BY d.created_at ASC"
     );
     let mut stmt = conn
@@ -723,6 +1022,13 @@ pub(crate) fn route_list_diff_details(
             let after_content: Option<Vec<u8>> = r.get(11)?;
             let style_ops_json: Option<String> = r.get(12)?;
             let preview_checkpoint_required: bool = r.get(13)?;
+            let pptx_json: Option<String> = r.get(14)?;
+            let pptx_operation = pptx_json.as_deref().map(serde_json::from_str::<serde_json::Value>).transpose()
+                .map_err(|error| rusqlite::Error::FromSqlConversionFailure(14,rusqlite::types::Type::Text,Box::new(error)))?;
+            let source_diff_id: Option<String> = r.get(15)?;
+            let successor_diff_id: Option<String> = r.get(16)?;
+            let summary = |field: &str| pptx_operation.as_ref().and_then(|op|op.get(field)).map(|v|
+                v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string()));
             let raw_style_ops = style_ops_json
                 .as_deref()
                 .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
@@ -805,13 +1111,18 @@ pub(crate) fn route_list_diff_details(
                 "status": status,
                 "effect_status": effect_status,
                 "terminal_reason": terminal_reason,
+                "source_diff_id": source_diff_id,
+                "successor_diff_id": successor_diff_id,
+                "pptx_operation": pptx_operation,
                 "created_at": created_at,
                 "projection": {
                     "preview_checkpoint_required": preview_checkpoint_required,
                     "proposal_batch_id": proposal_batch_id,
                     "group_index": group_index,
                     "group_count": group_count,
-                    "patch_kind": projection_meta.as_ref().and_then(|meta| meta.get("patchKind")).cloned().unwrap_or_else(|| serde_json::json!(if block_ops.is_some() {
+                    "patch_kind": projection_meta.as_ref().and_then(|meta| meta.get("patchKind")).cloned().unwrap_or_else(|| serde_json::json!(if pptx_operation.is_some() {
+                        "pptx_operation"
+                    } else if block_ops.is_some() {
                         "block_ops"
                     } else if table_ops.is_some() {
                         "table_ops"
@@ -824,8 +1135,8 @@ pub(crate) fn route_list_diff_details(
                     })),
                     "block_id": projection_meta.as_ref().and_then(|meta| meta.get("blockId")).cloned().unwrap_or_else(|| serde_json::json!(block_id)),
                     "block_index": projection_meta.as_ref().and_then(|meta| meta.get("blockIndex")).cloned(),
-                    "before_text": projection_meta.as_ref().and_then(|meta| meta.get("beforeText")).cloned().unwrap_or_else(|| serde_json::json!(block_before_text.unwrap_or_else(|| before_snapshot.unwrap_or_default()))),
-                    "after_text": projection_meta.as_ref().and_then(|meta| meta.get("afterText")).cloned().unwrap_or_else(|| serde_json::json!(block_after_text.unwrap_or(after_text))),
+                    "before_text": projection_meta.as_ref().and_then(|meta| meta.get("beforeText")).cloned().unwrap_or_else(|| serde_json::json!(summary("old").or(block_before_text).unwrap_or_else(|| before_snapshot.unwrap_or_default()))),
+                    "after_text": projection_meta.as_ref().and_then(|meta| meta.get("afterText")).cloned().unwrap_or_else(|| serde_json::json!(summary("new").or(block_after_text).unwrap_or(after_text))),
                     "location_label": projection_meta.as_ref().and_then(|meta| meta.get("locationLabel")).cloned().unwrap_or_else(|| serde_json::json!("历史修改建议")),
                     "draft_mode": projection_meta.as_ref().and_then(|meta| meta.get("draftMode")).cloned().unwrap_or_else(|| serde_json::json!("background")),
                     "snapshot_source": projection_meta.as_ref().and_then(|meta| meta.get("snapshotSource")).cloned().unwrap_or_else(|| serde_json::json!("disk_snapshot")),
@@ -1087,7 +1398,10 @@ mod image_diff_history_tests {
             }
         }
         let result = route_list_diff_details(
-            &request("de.list_diffs", serde_json::json!({ "diffIds": ["d-style", "d-rdoc"] })),
+            &request(
+                "de.list_diffs",
+                serde_json::json!({ "diffIds": ["d-style", "d-rdoc"] }),
+            ),
             &state,
         )
         .unwrap();

@@ -14,6 +14,8 @@
 
 ## §1 文档定位
 
+各格式的专属需求、共享规则和验证入口见[编辑器文档索引](R-ED-X-R-09_编辑器文档索引.md)。
+
 本文是 **ED 模块**的 L1 功能需求描述，处在产品概述（L1 根）之下、ED L2 技术设计之上：
 
 ```
@@ -165,7 +167,7 @@ owner_module: ED
 status: active
 summary: 提供编辑器装饰层（decoration），按 blockId 承载 diff 的受控预览、审阅与局部修改的可视呈现；已有 LogicalState 的预览成功后候选内容进入该 LogicalState，背景 pending 在打开目标文档时也必须以同一 payload 建立并进入 LogicalState，提案裁决归 DE，ED 不直接写 DiskState
 source_doc: REQ-CORE-002/010、R-CORE-X-D-02 §3/§4
-acceptance: decoration 可按 blockId 定位呈现 diff；成功预览准确投影到已有或 pending 打开后新建的 LogicalState 并显示绿色增量；卡片在预览/迁移后仍为 pending，显式接受不重复应用预览内容，保存有效 pending 预览会一并裁决为接受，拒绝只在基准有效时复原；基准推进后旧提案不得错位回滚或继续裁决
+acceptance: decoration 可按 blockId 定位呈现 diff；成功预览准确投影到已有或 pending 打开后新建的 LogicalState 并显示绿色增量；卡片在预览/迁移后仍为 pending，显式接受不重复应用预览内容，保存有效 pending 预览会一并裁决为接受，拒绝只在基准有效时复原；基准推进后旧提案不得错位回滚或继续裁决；接受/拒绝/失效成立后装饰立即复位，保存不再承担装饰复位，已裁决卡不补挂
 open_issues: decoration 与 DE diff/AG inline-assist 的接口契约归 ED L2 + DE/AG 联合（ED-05）
 -->
 
@@ -191,16 +193,7 @@ acceptance: agent 可读到结构化样式投影；仅已确认操作可生成 H
 open_issues: 样式 op 集与投影 schema 归 ED L2（BR-ED-DATA-005）+ ED/DE/AG I-P 联合；DiffCard 样式呈现归 DE
 -->
 
-<!-- REQ
-req_id: REQ-ED-008
-title: .html 富文本编辑接入
-owner_module: ED
-status: active
-summary: 独立 .html 文件加入统一编辑模型：富文本编辑 + blockId（.html 源可落盘 data-block-id）+ 序列化往返保真；读写经 WS 文本路径（非二进制，不经 DOC 管线）
-source_doc: REQ-CORE-004、2026-07-03 人类需求 #1 与裁定 D-1（A-ED-X-L-02 §2：.html 富文本入范围）
-acceptance: .html 打开为富文本并可编辑；编辑保存往返保真；blockId 跨保存稳定（.html 可落盘 id，锚定强于 md）
-open_issues: 统一模型扩展归 ED L2（BR-ED-DATA-002 修订）；.html 的 head/script 等非正文内容的处理策略实现期定
--->
+[REQ-ED-008 · 独立HTML编辑需求](html/A-ED-M-D-05_独立HTML编辑需求.md)
 
 <!-- REQ
 req_id: REQ-ED-009
@@ -235,16 +228,7 @@ acceptance: 用户在 A 文档产生未保存修改、切换至 B 后，Agent �
 open_issues: 会话快照字段、刷新时机和跨模块事件归 ED/AG/SYS DESIGN Scope；本 L1 不定义 store、IPC 或序列化结构
 -->
 
-<!-- REQ
-req_id: REQ-ED-012
-title: 原生 DOCX 只读与 BDocx / EditDraft 编辑呈现
-owner_module: ED
-status: active
-summary: 原生 DOCX（is_bdocx = false）只经 PRV 进入只读预览、读取和分析，不建立 ED 编辑会话。用户点击 PRV 工具栏 [创建编辑草稿 / 打开编辑草稿] 时，调用 doc.create_draft(overwrite=false) 即时创建或复用同目录 EditDraft（严格后缀 *.draft.docx）并跳转 ED；Agent 对原生 DOCX 的修改意图仅可引导用户或经 CreateDocumentBundle 前置确认新建目标 BDocx，不得原地改写原文件。BDocx（EditDraft 及 Binder 新建 .docx）在 ED 以 HTML 编辑模型与模拟 Word 分页呈现
-source_doc: REQ-CORE-004、R-CORE-X-D-02 §3/§4
-acceptance: 原生 DOCX 没有直接打开进 ED 的可编辑标签、样式/表格/图片写入工具或原地 save；用户在 PRV 点击创建/打开编辑草稿后即时生成或打开 *.draft.docx（不静默覆盖既有草稿）并进入 ED 呈现模拟 Word 分页，保存只写入目标 BDocx 而不改变原生 DOCX；Agent 新建 BDocx 仍遵循 CreateDocumentBundle 前置确认与三重基线规则
-open_issues: EditDraft 命名（strict *.draft.docx）、doc.create_draft 契约及 native_docx/分页实现契约归 ED/DOC/WS DESIGN Scope；四方样式能力对齐、能力开关与 Word/WPS 真实 OOXML 验证矩阵归 DOCX-NATIVE-ALIGNMENT-01
--->
+[REQ-ED-012 · DOCX编辑需求](docx/A-ED-M-D-03_DOCX编辑需求.md)
 
 <!-- REQ
 req_id: REQ-ED-013
@@ -350,31 +334,13 @@ G1 具备闭合条件。晋级由人类宣布（APC §2，AI 不得自行宣布�
 
 ## 工作区 HTML 嵌入
 
-<!-- REQ
-req_id: REQ-ED-017
-title: Markdown 文档嵌入块
-owner_module: ED
-status: active
-summary: Markdown 富文本用户可插入、移动、替换或删除工作区 HTML 嵌入块，并继续编辑周边正文。
-source_doc: ED-PRV-EMBED-01
-acceptance: 交互保留正文脏态和嵌入引用，源码视图、保存、重开保留组件标题及文档相对引用。
-open_issues: Agent 整文操作与静态导出在后续阶段验收
--->
+[REQ-ED-017 · Markdown编辑需求](markdown/A-ED-M-D-06_Markdown编辑需求.md)
 
 Markdown 富文本用户可插入、移动、替换或删除工作区 HTML 嵌入块，并继续编辑周边正文。 交互保留正文脏态和嵌入引用，源码视图、保存、重开保留组件标题及文档相对引用。
 
 ## 独立 HTML 正文与交互
 
-<!-- REQ
-req_id: REQ-ED-018
-title: 独立 HTML 正文编辑与原位交互
-owner_module: ED
-status: active
-summary: 直接打开独立 HTML，可编辑边界清楚的静态文本，交互块在同一标签页继续运行。
-source_doc: ED-HTML-LIVE-01
-acceptance: 正文与普通文档共用原编辑器和工具栏，支持选区加粗、插入段落、保真保存和重开。动态计数和交互控件保留在隔离预览。无法定位的复杂页面可预览并编辑完整源码。
-open_issues: 平台和复杂布局的能力边界以实际验证为准
--->
+[REQ-ED-018 · 独立HTML编辑需求](html/A-ED-M-D-05_独立HTML编辑需求.md)
 
 直接打开独立 HTML，可编辑边界清楚的静态文本，交互块在同一标签页继续运行。 正文与普通文档共用原编辑器和工具栏，支持选区加粗、插入段落、保真保存和重开。动态计数和交互控件保留在隔离预览。无法定位的复杂页面可预览并编辑完整源码。
 
@@ -406,6 +372,19 @@ open_issues: 预览 iframe 内部焦点不在本会话快捷键盘捕获范围�
 
 用户在工作区任意焦点位置按 ⌘S（Windows/Linux 为 Ctrl+S）时，ED 保存所有已打开且有未保存修改的文档标签；活动文档走既有编辑器保存链，非活动文档按各自格式从 `EditSession.content` 走按路径保存。保存过程不切换活动标签、不移动焦点、不替换编辑器内容；冲突仍保持 dirty 并等待用户显式裁决。
 
+[REQ-ED-029 · 工作簿编辑需求](xlsx/A-ED-M-D-04_工作簿编辑需求.md)
+
+<!-- REQ
+req_id: REQ-ED-030
+title: 文档视图比例与阅读位置恢复
+owner_module: ED
+status: active
+summary: 新文档首次打开时让页面宽度适配当前编辑区，并按文档恢复已保存的视图比例和阅读位置。
+source_doc: 2026-11-25 人类确认 ED-INITIAL-FIT-VIEW-RESTORE-01
+acceptance: 没有已记录缩放的文档首次打开时按可用编辑区宽度计算并保存固定缩放；后续编辑区 resize 不改变页面宽度；已有文档重新打开时恢复其缩放与滚动位置（例如关闭前位于第 15 页附近）；手动缩放或一次性适宽后按文档保存；视图状态不修改正文、dirty 或文件落盘内容；应用主窗口尺寸/位置不属于本需求。
+open_issues: 跨平台真实桌面 WebView 的关闭时最后一次滚动写入需人工验收；文档重命名后的本地视图偏好键迁移不在本需求内。
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -434,3 +413,7 @@ open_issues: 预览 iframe 内部焦点不在本会话快捷键盘捕获范围�
 | 2026-11-09 | v1.21 | DOCX-NATIVE-ALIGNMENT-01：更正 v1.20 偏离，恢复原生 `.docx` 只读预览 + `BDocx` 双轨边界（禁止原地修改原生 `.docx`）；将 `REQ-ED-001/004/009/012` 对齐 `doc.create_draft(overwrite=false)` 即时创建/打开 `EditDraft`（`*.draft.docx`）、工具栏工作区图片选择器、列宽双向目标、`data-docx-protected` 只读锁定呈现与纯 Rust DOC 边界，清理 `Pandoc` 与禁用别名 `编辑副本`/`处理副本`。 |
 | 2026-11-20 | v1.22 | 明确 REQ-ED-012 的单系列柱状图操作、保存、重开和来源保护验收条件。 |
 | 2026-11-20 | v1.23 | ED-SAVE-ALL-01：新增 REQ-ED-019 工作区级保存全部；澄清 REQ-ED-016 的“不提供跨文档一键保存”仅适用于多目标 Diff 会话。 |
+| 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
+| 2026-11-24 | 格式文档归位 | DOCX、XLSX、HTML、Markdown 专属需求迁至 ED-M-D-03～06，保留原编号与格式入口。 |
+| 2026-11-24 | GREEN-REVIEW-LIFECYCLE-01 | REQ-ED-005 补裁决即复位装饰的验收：接受/拒绝/失效成立即复位，保存不再承担装饰复位，已裁决卡不补挂。 |
+| 2026-11-25 | ED-INITIAL-FIT-VIEW-RESTORE-01 | 新增 REQ-ED-030：首次适宽一次并固定；按文档恢复缩放与阅读位置，明确不恢复应用窗口几何。 |

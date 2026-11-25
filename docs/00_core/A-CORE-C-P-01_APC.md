@@ -26,13 +26,13 @@ Binder 是一款 AI 原生的桌面写作应用（AI writing），目标商业�
 - 参考来源：旧 binder（/Users/chenzhenqiang/Desktop/test/binder-project）与后续调研文档
   仅作 L4 参考原料，不作为本项目权威源（见 §3、§8）。
 - v1 范围确认（2026-06-09 人类决策）：文档级时间轴/历史回溯（归 WS）与音视频预览（归 PRV）
-  纳入 v1；Excel/PPT 仅预览不编辑。
+  纳入 v1。2026-11-23 产品负责人确认普通未加密 PPTX 的首版完整编辑范围，F1–F9 一次验收，见 ED-M-D-02；标准 XLSX 原件只读。用户可新建工作簿或显式创建可编辑副本，手工与代理共用 ED 会话，代理修改沿用 Diff Edit。
 - 1.0 Experience Preview 发布切片（2026-07-17 人类决策）：完整功能地图不变，全功能开发不暂停；
   1.0 先发布核心工作流体验版，发布阻断项与非阻断项见
   `X-CORE-X-L-06_1.0体验版发布范围与验收计划.md`。构建、记忆协同、知识库、模板/工作流、
   自部署 Binder 预设模型、多模态模型矩阵等能力不作为 1.0 EP 上线阻断项，但仍在完整路线内继续推进。
 
-明确不做：多人实时协同、内容云同步、插件市场、脱离写作场景的通用聊天助手、Excel/PPT 编辑。
+明确不做：多人实时协同、内容云同步、插件市场、脱离写作场景的通用聊天助手、Excel 原件就地编辑。
 （代理编辑〔AgentEdit，旧称 chat-agent/对话编辑〕是写作域内能力，保留。）
 
 ## §2 开发方法论
@@ -79,11 +79,11 @@ ADUS 仅由 `npm run governance:generate` 生成，禁止人工编辑自动生�
 | CORE | 项目核心与治理 |
 | SYS  | 整体架构、IPC 协议、跨模块契约 |
 | WS   | workspace 生命周期、文件 I/O、缓存、pending_diffs 持久化、文档级时间轴/历史回溯 |
-| ED   | 编辑器运行时（TipTap，md/docx 富文本编辑） |
+| ED   | 编辑器运行时（TipTap 富文本编辑、PPTX 页面和对象编辑） |
 | DE   | Diff Edit（2026-07-04 定名，无中文名；旧称「对话编辑」退役）：diff 生成、审阅、接受/拒绝/过期终态 |
 | AG   | 代理（Agent）：代理编辑面板（编辑/构建双模式）回合基建、工具调用回合、辅助续写与局部修改 |
 | CBT  | 构建（Build，旧称 Chat Build 弃用）：项目蓝图与多文件文档项目构建、构建中断、构建移交/回落 |
-| DOC  | 纯 Rust 原生 OOXML 转换引擎（编辑链解析与回写、md/txt↔docx 导出、引用提取） |
+| DOC  | 纯 Rust 原生 OOXML 转换引擎（编辑链解析与回写，含 PPTX 页、对象与关系的受控事务；md/txt↔docx 导出、引用提取） |
 | PRV  | 预览与输出：原生 `.docx`/PPTX（`src/components/prv/{docx-parser,pptx-parser}` + `src/documentLayout`）、Excel/PDF/音视频只读预览（零 LibreOffice）+ 打印/纯 Rust 导出 |
 | REF  | 引用（@mention）解析与注入 |
 | AST  | 记忆协同（本地） |
@@ -257,6 +257,7 @@ feature/* / fix/*。合并原则：影响实现的变更须可追溯技术设计
 与测试；文档变更影响规则须刷新 ADUS 并检查 @GOV 引用；发布前完成 G6 检查清单。
 APC 被新版取代时旧版改为 X。治理成熟度只能由人类推进。
 
+标准 XLSX 的模块归属：WS 管理工作区产物、版本与保存；DOC 解析并回写工作簿；ED 管理共享会话；AG 读取授权范围并提案；DE 负责裁决；PRV 展示原件。
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -271,3 +272,5 @@ APC 被新版取代时旧版改为 X。治理成熟度只能由人类推进。
 | 2026-11-09 | v1.7 | `DOCX-NATIVE-ALIGNMENT-01` 人类授权同步：§4.1 `DOC` 职责由「DOCX/Pandoc 转换」更新为「纯 Rust 原生 OOXML 转换引擎（编辑链解析与回写、md/txt↔docx 导出、引用提取）」，彻底退出 Pandoc / FontPlan / LibreOffice 路线。 |
 | 2026-11-10 | v1.8 | `DOCX-NATIVE-ALIGNMENT-01` 人类 Turn 10 A2 授权同步：§1 明确产品定位为私有闭源商业软件（暂搁置开源策略与开源版本）；§4.1 `PRV` 职责细化为原生 `.docx`/PPTX（`packages/genoffice`）、Excel/PDF/音视频只读预览（零 LibreOffice）与纯 Rust 导出。 |
 | 2026-11-17 | v1.9 | `GENOFFICE-REFACTOR-GOVERNANCE-01` 人类裁决 1–3 授权同步：移除独立顶层 `packages/genoffice/`，将分页核心内化至 `src/documentLayout/`、只读解析子集内化至 `src/components/prv/{docx-parser,pptx-parser}`，同步更新 §4.1 `PRV` 描述。 |
+| 2026-11-23 | v1.9 | 按产品负责人确认的 F1–F9 更新 PPTX 编辑范围与 ED/DOC 职责。 |
+| 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |

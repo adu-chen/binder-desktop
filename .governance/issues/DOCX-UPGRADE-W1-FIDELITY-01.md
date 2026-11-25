@@ -116,7 +116,7 @@ allowed_files:
   - src/components/prv/docxEngineBridge.ts
   - src/components/prv/PrvToolbar.test.tsx
   - docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md
-  - docs/01_modules/SYS/A-SYS-I-P-04_BDocx代理编辑能力协议.md
+  - docs/01_modules/SYS/docx/A-SYS-I-P-04_BDocx代理编辑能力协议.md
   - docs/00_core/A-CORE-C-R-01_ADUS.md                 # 仅由 governance:generate 自动刷新
   - .governance/issues/DOCX-UPGRADE-W1-FIDELITY-01.md
   - .governance/active_scope.json                      # 仅在人类 confirmation=YES 后登记工作包

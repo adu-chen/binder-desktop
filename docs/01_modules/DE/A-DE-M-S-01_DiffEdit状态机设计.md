@@ -52,20 +52,20 @@ terminal_states: Accepted, Rejected, Expired, GenFailed
 |---|---|---|---|---|
 | Generating | genOk | ProposalBatch 全组锚/基线/事务校验通过，批次和全部 PendingDiff 已原子持久化 | Pending | 本卡 status=pending；按 group_index 经 ED 装饰层呈现审阅 |
 | Generating | genFail | 任一组锚/基线/事务校验失败或整批持久化失败 | GenFailed | 同批全部实例失败；向 SM-AG-02 返回结构化失败 ToolResult；不进入裁决且无部分残留 |
-| Pending | previewApplied | 单卡预览成功，或同文档同批结构化多卡已按共享基线聚合预检并由 ED 一次事务成功 | Pending | after 内容进入 LogicalState、置脏并显示 GreenReview；批内每卡保持独立 pending 与自身目标 guard |
+| Pending | previewApplied | 单卡预览成功，或同文档同批结构化多卡已按共享基线聚合预检并由 ED 一次事务成功 | Pending | after 内容进入 LogicalState、置脏并显示 GreenReview（仅未裁决期间）；批内每卡保持独立 pending 与自身目标 guard |
 | Pending | previewFail | 单卡预览失败，或同文档同批结构化事务基线不匹配/事务不支持/应用失败 | Expired | 单卡或同一文档批次 cohort 全部置 expired；LogicalState 无半应用；不触发 SM-WS-02 |
-| Pending | logicalStateOpened | 原为无 LogicalState 的后台目标在 pending 期间被打开，且同一 DiffPayload/基准可投影 | Pending | ED 建立 LogicalState、应用 after 并显示 GreenReview；取消后台路径，卡片仍可接受/拒绝 |
-| Pending | userAccept | 目标已有 LogicalState 且本卡全部目标仍匹配各自 after fingerprint | Accepted | status=accepted（不可逆）；不触发 SM-WS-02，后续仅由用户 save 落盘；同批其他卡不变 |
-| Pending | userSave | 目标已有 LogicalState 且本卡全部目标仍匹配各自 after fingerprint | Accepted | 保存即接受：逐卡置 accepted/awaiting_save，再经 SM-WS-01 写盘；成功回 saved，失败保留 awaiting_save |
-| Pending | userAccept / userSave | DiffCard 显式接受或保存时发现本卡任一目标已偏离 after fingerprint | Expired | 只使本卡失效；保留当前 LogicalState并标记 `document_revision_advanced`，保存当前内容仍可继续 |
+| Pending | logicalStateOpened | 原为无 LogicalState 的后台目标在 pending 期间被打开，且同一 DiffPayload/基准可投影 | Pending | ED 建立 LogicalState、应用 after 并显示 GreenReview（仅未裁决期间）；取消后台路径，卡片仍可接受/拒绝 |
+| Pending | userAccept | 目标已有 LogicalState 且本卡全部目标仍匹配各自 after fingerprint | Accepted | status=accepted（不可逆）；ED 立即复位本卡 GreenReview；不触发 SM-WS-02，后续仅由用户 save 落盘；同批其他卡不变 |
+| Pending | userSave | 目标已有 LogicalState 且本卡全部目标仍匹配各自 after fingerprint | Accepted | 保存即接受：逐卡置 accepted/awaiting_save 时立即复位该卡 GreenReview，再经 SM-WS-01 写盘；成功回 saved，失败保留 awaiting_save |
+| Pending | userAccept / userSave | DiffCard 显式接受或保存时发现本卡任一目标已偏离 after fingerprint | Expired | 只使本卡失效；ED 立即复位该卡装饰；保留当前 LogicalState并标记 `document_revision_advanced`，保存当前内容仍可继续 |
 | Pending | userAccept | draft_mode=background 且目标文档未打开 | Accepted | status=accepted（不可逆）；触发 SM-WS-02 accepted（后台 apply 路径） |
 | Pending | userReject | 目标已有 LogicalState，且本卡全部目标仍匹配各自 after fingerprint | Rejected | status=rejected；只以本卡 before/反向操作单事务恢复本卡目标；同批其他目标保持，ED 装饰复位，不落盘 |
 | Pending | userReject | 目标无 LogicalState | Rejected | status=rejected；解除 DiffCard 临时挂载，不写文件 |
 | Pending | userReject | block_ops 当前节点与 afterNode fingerprint 不匹配 | Pending（视觉 conflict） | 不提交不可逆 reject；保留当前 LogicalState，提示目标已被后置编辑 |
 | Pending | timeout | 超过可配置时限 | Expired | status=expired；通知 SM-WS-02 expired；ED 装饰复位 |
-| Pending | externalChange | 预览前目标 ≠ before_snapshot，或预览后本卡目标 ≠ after fingerprint（检测可得） | Expired | 只使受影响卡失效；检测不可得保守保持 Pending（BR-DE-STATE-002） |
-| Accepted | saved | ED/WS save 成功（草稿路径） | Accepted | 落盘闭合：ED GreenReview 复位（终态保持） |
-| Accepted | appliedOk | SM-WS-02 Applied 回执（后台路径） | Accepted | 落盘闭合：ED 装饰复位（终态保持） |
+| Pending | externalChange | 预览前目标 ≠ before_snapshot，或预览后本卡目标 ≠ after fingerprint（检测可得） | Expired | 只使受影响卡失效；ED 立即复位该卡装饰；检测不可得保守保持 Pending（BR-DE-STATE-002） |
+| Accepted | saved | ED/WS save 成功（草稿路径） | Accepted | 落盘闭合：只更新 effect_status/draftSaved 与脏态；GreenReview 已在接受时复位（终态保持） |
+| Accepted | appliedOk | SM-WS-02 Applied 回执（后台路径） | Accepted | 落盘闭合：后台路径无编辑器装饰；终态保持 |
 | Accepted | applyFail | SM-WS-02 ApplyError 回执 | Accepted | 终态不回退；落盘重试归 WS 侧（SM-WS-02 retry） |
 | Pending | startupAbnormalExitSweep | 应用启动清算发现该 diff 所属 workspace 存在未清零残留（BR-SYS-STATE-005，SM-SYS-02 驱动） | Expired | status=expired，terminal_reason=abnormal_exit；先于会话/历史恢复执行，不进入裁决投影 |
 
@@ -135,12 +135,32 @@ CreateDocumentBundle 只在 WorkspaceOperation 已成功创建真实目标后，
 该 Diff 的接受、失效和保存仍按本机处理；拒绝触发的安全删除是 SM-WS-04 的类型化补偿，
 必须校验 operation_id、资源身份、DiskState 与 LogicalState 三重基线，不是 SM-DE-01 新终态。
 
+### 2.3 GreenReview 生命周期
+
+GreenReview（ED 装饰层，TERM-ED-003）只承载**尚未裁决**的 DiffCard 的呈现，其存续期与卡片裁决态绑定，
+不再与保存绑定：
+
+| 卡片状态 | GreenReview | 说明 |
+|---|---|---|
+| Pending（含 conflict 呈现） | 呈现 | 已成功应用为 ED 草稿的卡按 blockId 标绿；未应用/锚失效卡不呈现 |
+| validating / applying | 呈现（过渡态） | 后台落盘往返的过渡呈现；已打开文档的草稿路径通常不进入 |
+| Accepted | 不呈现 | 接受成立即复位；正文保留 after 草稿、保持脏态，保存只负责落盘与清脏态 |
+| Rejected | 不呈现 | 拒绝成立即复位；已应用草稿按 before 回滚 |
+| Expired | 不呈现 | 失效成立即复位；不再保留灰色失效装饰 |
+| GenFailed / error | 不呈现 | 未进入可呈现的草稿预览，或错误卡不残留装饰 |
+
+- **逐卡独立**：同文档其他卡被裁决不改变本卡装饰；只有本卡进入终态才复位本卡。
+- **所有入口一致**：显式接受、保存隐式接受、全部接受、关闭流程批量接受均按上表复位。
+- **场景一致**：当前编辑器、已打开非激活标签、未打开文档、pending 后打开迁移均按当前裁决态派生；
+  已裁决卡在稍后打开或重载时不得补挂装饰。
+- **不新增持久标记**：装饰由 deStore 裁决态单源重建，不复用 `draftSaved` 作为装饰开关。
+
 ## §3 跨模块转移契约（X-INTER-001，本文闭合双侧）
 
 | 转移点 | 方向 | 契约 | 双侧状态 |
 |---|---|---|---|
 | 建议交接 | SM-AG-02 ToolExecuting(propose_edit) → SM-DE-01 Generating | ChangeProposal 先合成同块操作，再按可独立裁决连续块组形成 ProposalBatch；全组原子持久化后 fan-out 为多个 SM-DE-01 实例；成功返回 ToolResult + DiffProposed，任一失败返回结构化失败 ToolResult 且整批零残留 | **双侧就绪**（AG 侧 A-AG-M-S-01 §3，本文闭合） |
-| 草稿确认保存 | SM-DE-01 Pending/Accepted → SM-ED-01 Editing → SM-WS-01 save | 已有 LogicalState 路径中，显式接受只裁决；保存有效 Pending 预览会先转 Accepted/awaiting_save，再写文件；Saved 后 GreenReview 复位 | **双侧就绪**（ED/WS save 侧已就绪） |
+| 草稿确认保存 | SM-DE-01 Pending/Accepted → SM-ED-01 Editing → SM-WS-01 save | 已有 LogicalState 路径中，显式接受只裁决；保存有效 Pending 预览会先转 Accepted/awaiting_save，再写文件；接受/拒绝/失效成立即复位 GreenReview，Saved 只清脏态并标记落盘 | **双侧就绪**（ED/WS save 侧已就绪） |
 | 未打开文档后台裁决落盘 | SM-DE-01 Accepted → SM-WS-02 accepted | 目标文档未打开的后台/整篇 diff 可由 accepted 触发 apply；Applied/ApplyError 回执回传本机（终态不回退） | **双侧就绪**（WS 侧 A-WS-M-S-01 §3，本文闭合） |
 | 已有或后打开文档预览 | SM-DE-01 Pending → SM-ED-01 Editing → Pending | 已有 LogicalState 时直接预览；后台 pending 在用户打开时以同一载荷建立 LogicalState 并显示绿色增量；两者均不触发 SM-WS-02、仍允许用户裁决 | **双侧就绪**（ED/DE 按 BR-CORE-STATE-001/003） |
 | 不落盘关闭 | SM-DE-01 Rejected/Expired → SM-WS-02 rejected/expired | 驱动 SM-WS-02 → Discarded（不写文件） | **双侧就绪** |
@@ -158,16 +178,16 @@ SM-DE-01 生成 PendingDiff 后，根据 DiffProjection 的 `draft_mode` 分三�
 
 | 条件 | 路径 | 三态语义 | 代码入口 | 触发落盘 |
 |---|---|---|---|---|
-| `draft_mode=current_editor` 或 `open_session` | **已有 LogicalState 路径** | LogicalCandidate → LogicalState（GreenReview）；卡片仍 pending，显式接受只裁决，保存有效 pending 预览则一并裁决 | ED 受控 apply → `de.accept_draft_diff` | 用户 save 后触发 |
+| `draft_mode=current_editor` 或 `open_session` | **已有 LogicalState 路径** | LogicalCandidate → LogicalState（GreenReview）；卡片仍 pending，显式接受只裁决并立即复位该卡装饰，保存有效 pending 预览则一并裁决并复位装饰 | ED 受控 apply → `de.accept_draft_diff` | 用户 save 后触发 |
 | `draft_mode=background` 且目标文档未打开 + `isDocxPath(relPath) === false` | **无 LogicalState 后台路径** | LogicalCandidate 只临时挂载于卡片 | `de.accept_diff` → `ws.apply_diff` → `save_atomic` | accepted 时立即触发 |
-| `draft_mode=background` 且目标文档在 pending 期间打开 | **打开迁移路径** | LogicalCandidate → LogicalState（GreenReview）；卡片仍 pending，显式接受只裁决，保存有效 pending 预览则一并裁决 | ED 建立会话并投影 → `de.accept_draft_diff` | 用户 save 后触发 |
+| `draft_mode=background` 且目标文档在 pending 期间打开 | **打开迁移路径** | LogicalCandidate → LogicalState（GreenReview）；卡片仍 pending，显式接受只裁决并立即复位该卡装饰，保存有效 pending 预览则一并裁决并复位装饰 | ED 建立会话并投影 → `de.accept_draft_diff` | 用户 save 后触发 |
 | `draft_mode=background` + `isDocxPath(relPath) === true` | **拒绝（报错）** | BDocx 必须进入打开文档 LogicalState，不支持后台 raw apply | `deStore.setLocalView("error", "DE_BDOCX_DRAFT_REQUIRED")` | 无 |
 
 > 三条路径均由同一张 DiffCard 呈现；所有已有 LogicalState 路径都提供用户裁决入口。`open_session` 表示在生成时已存在的会话，`background` 在用户打开目标文档后必须迁移，禁止继续后台接受落盘。
 
 ## §5 测试与验收（强制转移测试矩阵，APC §6/§10）
 
-- **正路**：ProposalBatch 全组预检/原子持久化→每组 Generating→genOk→Pending→ED 草稿应用→用户 DiffCard 接受→Accepted→用户 save→saved（save 落盘 + 复位）；
+- **正路**：ProposalBatch 全组预检/原子持久化→每组 Generating→genOk→Pending→ED 草稿应用→用户 DiffCard 接受→Accepted（立即复位装饰）→用户 save→saved（落盘 + 清脏态）；
   已打开非激活路径与 pending 后打开迁移均为 Generating→genOk→Pending→受控预览/迁移→Pending，再由用户
   接受或拒绝裁决；未打开后台路径为 Generating→genOk→Pending→userAccept→Accepted→appliedOk。
 - **拒绝/过期路**：userReject→Rejected、timeout/externalChange→Expired，断言文件不变 + 装饰复位 +
@@ -233,3 +253,4 @@ Workspace/时间轴归 WS、代理回合归 AG，本文引用不抢注；状态�
 | 2026-08-14 | v1.11 | AG-1.0-D2-DE-ED-WS-STATEMACHINE-01：新增 §2.1 连续 Proposal 接力契约（REQ-DE-009 / BR-SYS-STATE-008）——Diff2/3 以最新 LogicalState 为基准、后预览推进基准使前卡 Expired(document_revision_advanced)、非补丁栈/任务级回滚、background pending 先迁移或裁决；补 REQ-DE-009 的 REQ_MAP（BR-SYS-STATE-008、BR-CORE-STATE-001/003）。 |
 | 2026-08-14 | v1.12 | AG-1.0-IMP-CONSECUTIVE-PROPOSAL-01：§2.1 契约落地——前端 deService.expireStalePendingForPath（同文档旧 pending 卡按 base 版本/哈希比较失效 document_revision_advanced，并行同基准卡不失效、background 卡不参与），在 applyOpenSessionDiff 成功预览后与 diff_proposed 新卡加入后触发；deRuntime +4 用例；BR-SYS-STATE-008 进入代码 @GOV 引用与测试 covers。 |
 | 2026-08-21 | v1.13 | WorkspaceOperation 基线同步：新增 §2.2，锁定资源操作不得进入 SM-DE-01；CreateDocumentBundle 只在磁盘目标创建后投影普通初始内容 Diff，安全拒绝删除归 SM-WS-04 补偿。 |
+| 2026-11-24 | v1.15 | GREEN-REVIEW-LIFECYCLE-01：GreenReview 只覆盖未裁决卡（Pending/conflict/applying）；Accepted/Rejected/Expired 成立即复位，保存不再承担装饰复位；新增 §2.3 生命周期表，同步 userAccept/userSave/saved 与三路径表。 |

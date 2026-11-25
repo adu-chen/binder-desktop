@@ -124,7 +124,7 @@ provider 另行证明；二者不可互相替代。
 | 操作 | 对已打开且有未保存内容的文档生成 Proposal，预览、接受、保存、重开 |
 | 期望 | 以当前 LogicalState 为基准；预览后卡仍 pending；接受只裁决不重复应用；保存才更新 DiskState；重开一致 |
 | 自动化 | DE/ED 三态、未保存基线、save receipt、重开读取 |
-| 系统观察 | 绿增、卡状态和磁盘时点一致 |
+| 系统观察 | 待裁决期间绿增；接受/拒绝/失效后绿增立即消失；卡状态与磁盘时点一致 |
 | 状态 | AUTOMATED |
 
 ### §4.7 V-S2 · 无 LogicalState 的后台 Proposal
@@ -1135,3 +1135,4 @@ takeoverRejected / terminalUnchanged / fileUnchanged / proposalOnly 均 true，G
 | 2026-08-30 | v1.7 | 新增当时 AgentContextFacts/report_project 局部证据。 |
 | 2026-08-31 | v1.9 | 收敛为唯一 Active Agent 验证卡。 |
 | 2026-09-03 | v2.0 | AG-ADAPTIVE-RUNTIME-PLAN-01：按 G1/G2 重建当前卡；IntentResult/Grant 分权、TaskRun 投影化、EvidenceLedger 派生报告、自适应循环与 ProposalBatch 独立卡片成为当前验收；受语义变更影响的旧 PARTIAL 全部回到 DESIGNED。 |
+| 2026-11-24 | v2.1 | GREEN-REVIEW-LIFECYCLE-01：V-S1 系统观察改为待裁决期间绿增、接受/拒绝/失效后立即消失；卡状态与磁盘时点仍一致。 |

@@ -6,7 +6,7 @@ import { history } from "@tiptap/pm/history";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { openDocument } from "../../services/edService";
 import { closeEmbeddedComponent, openHtmlPreview } from "../../services/prvService";
-import { inspectHtmlSource, patchHtmlSource } from "./htmlSourceCodec";
+import { inspectHtmlSource, patchHtmlSource, type ProtectedIsland } from "./htmlSourceCodec";
 
 export const HtmlPreviewSettings = createContext({ running: true, revision: 0 });
 
@@ -58,31 +58,40 @@ type SourceBlock = Prose[number];
 type Original = { block: SourceBlock; canonical: HTMLElement };
 type Projection = {
   path: string; source: string; model: InspectedSource; originals: Map<string, Original>;
+  proseGroups: Prose[]; islands: ProtectedIsland[];
   marked: boolean; token: string; trailingParagraph?: string;
 };
 const projections = new WeakMap<Editor, Projection>();
 const atomName = "htmlFilePreview";
 
-function PreviewBlock({ editor }: NodeViewProps) {
+function PreviewBlock({ editor, node }: NodeViewProps) {
   const projection = projections.get(editor);
   const { running, revision } = useContext(HtmlPreviewSettings);
-  if (!projection || projection.model.preview === null) return <NodeViewWrapper />;
+  const islandIndex = Number(node.attrs.islandIndex ?? 0);
+  const previewSource = projection?.islands[islandIndex]?.preview ?? projection?.model.preview ?? null;
+  if (!projection || previewSource === null) return <NodeViewWrapper />;
   const sourceOnly = !projection.originals.size && projection.model.protectedStart === undefined;
   return <NodeViewWrapper contentEditable={false} className="ed-html-preview">
     {sourceOnly && <p>此页面整体运行，可在「视图 → 源码」中编辑。</p>}
-    {running ? <HtmlPreview key={revision} path={projection.path} source={projection.model.preview} />
+    {running ? <HtmlPreview key={`${revision}-${islandIndex}`} path={projection.path} source={previewSource} />
       : <p role="status">预览已停止</p>}
   </NodeViewWrapper>;
 }
 
 export const HtmlFilePreviewNode = TiptapNode.create({
   name: atomName, group: "block", atom: true, isolating: true, selectable: false,
-  addAttributes() { return { token: { default: null, rendered: false } }; },
+  addAttributes() {
+    return {
+      token: { default: null, rendered: false },
+      islandIndex: { default: 0, rendered: false },
+    };
+  },
   renderHTML() { return ["div", { contenteditable: "false" }, "交互预览"]; },
   addNodeView() {
     return ReactNodeViewRenderer(PreviewBlock, {
       // A fresh file or explicit reload gets its own session and script permission.
-      update: ({ oldNode, newNode }) => oldNode.attrs.token === newNode.attrs.token,
+      update: ({ oldNode, newNode }) =>
+        oldNode.attrs.token === newNode.attrs.token && oldNode.attrs.islandIndex === newNode.attrs.islandIndex,
     });
   },
   addProseMirrorPlugins() {
@@ -93,16 +102,17 @@ export const HtmlFilePreviewNode = TiptapNode.create({
       if (!projection) return true;
       if (!projection.originals.size && projection.model.protectedStart === undefined) return false;
       const expected = projection.token;
-      const needsAtom = projection.model.preview !== null;
-      let count = 0;
+      const expectedCount = projection.islands.length;
+      const seenIndices: number[] = [];
       let invalid = false;
       tr.doc.descendants((node, _pos, parent) => {
         if (node.type.name === atomName) {
-          count++;
+          seenIndices.push(Number(node.attrs.islandIndex ?? 0));
           invalid ||= parent !== tr.doc || node.attrs.token !== expected;
         }
       });
-      return !invalid && count === (needsAtom ? 1 : 0);
+      if (invalid || seenIndices.length !== expectedCount) return false;
+      return seenIndices.every((idx, pos) => idx === pos);
     } })];
   },
 });
@@ -149,11 +159,29 @@ export function loadHtmlProjection(editor: Editor, path: string, source: string)
     originals.set(blockId, { block, canonical: renderedBlock(editor, numbered) });
     return numbered.toJSON();
   };
-  const content = model.before.map(parse);
-  if (model.preview !== null) content.push({ type: atomName, attrs: { token } });
-  content.push(...model.after.map(parse));
+  const proseGroups: Prose[] = "proseGroups" in model && model.proseGroups
+    ? model.proseGroups
+    : model.preview !== null
+      ? [model.before, model.after]
+      : [model.before];
+  const islands: ProtectedIsland[] = "islands" in model && model.islands
+    ? model.islands
+    : model.preview !== null
+      ? [{
+          start: model.protectedStart ?? source.length,
+          end: model.protectedEnd ?? source.length,
+          preview: model.preview,
+        }]
+      : [];
+  const content: Record<string, unknown>[] = [];
+  for (let i = 0; i < proseGroups.length; i++) {
+    content.push(...proseGroups[i].map(parse));
+    if (i < islands.length) {
+      content.push({ type: atomName, attrs: { token, islandIndex: i } });
+    }
+  }
   resetEditorHistory(editor);
-  const projection: Projection = { path, source, model, originals, marked, token };
+  const projection: Projection = { path, source, model, originals, proseGroups, islands, marked, token };
   projections.set(editor, projection);
   if (!content.length) content.push({ type: "paragraph" });
   editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false)
@@ -225,12 +253,15 @@ function writeBlock(element: HTMLElement, original: Original, source: string) {
 export function serializeHtmlProjection(editor: Editor, path: string): string {
   const projection = projections.get(editor);
   if (!projection || projection.path !== path) throw new Error("HTML 正文尚未绑定到当前文件");
-  const { source, model, originals, marked, trailingParagraph } = projection;
-  const sides: PMNode[][] = [[], []];
-  let side = 0;
+  const { source, model, originals, proseGroups, islands, marked, trailingParagraph } = projection;
+  const groups: PMNode[][] = proseGroups.map(() => []);
+  let groupIndex = 0;
   editor.state.doc.forEach(node => {
-    if (node.type.name === atomName) side = 1;
-    else sides[side].push(node);
+    if (node.type.name === atomName) {
+      groupIndex = Math.min(groupIndex + 1, groups.length - 1);
+    } else {
+      groups[groupIndex].push(node);
+    }
   });
   const patches: { from: number; to: number; html: string }[] = [];
   function merge(slots: Prose, nodes: PMNode[], anchor: number | undefined) {
@@ -254,8 +285,12 @@ export function serializeHtmlProjection(editor: Editor, path: string): string {
       slots.forEach((slot, i) => patches.push({ from: slot.start, to: slot.end, html: output[i] }));
     } else if (pending && anchor !== undefined) patches.push({ from: anchor, to: anchor, html: pending });
   }
-  merge(model.before, sides[0], model.protectedStart);
-  merge(model.after, sides[1], model.protectedEnd);
+  for (let i = 0; i < proseGroups.length; i++) {
+    const anchor = i < islands.length
+      ? islands[i].start
+      : (islands[i - 1]?.end ?? model.protectedEnd ?? model.protectedStart);
+    merge(proseGroups[i], groups[i] ?? [], anchor);
+  }
   let result = source;
   for (const patch of patches.sort((a, b) => b.from - a.from)) result = result.slice(0, patch.from) + patch.html + result.slice(patch.to);
   return result;

@@ -514,6 +514,16 @@ const MIGRATIONS: &[Migration] = &[
         // M1 索引优化：加速按 (turn_id, kind) 聚合/查询回合事件，避免扫描跳过海量 chunk 行。
         sql: "CREATE INDEX IF NOT EXISTS idx_agent_turn_events_turn_kind_seq ON agent_turn_events(turn_id, kind, seq);",
     },
+    Migration {
+        version: 23,
+        sql: "CREATE TABLE pptx_review_operations (
+            diff_id TEXT PRIMARY KEY REFERENCES pending_diffs(diff_id) ON DELETE CASCADE,
+            source_diff_id TEXT UNIQUE REFERENCES pptx_review_operations(diff_id) ON DELETE SET NULL,
+            base_sha256 TEXT NOT NULL,
+            operation_json TEXT NOT NULL,
+            task_run_id TEXT NOT NULL
+        );",
+    },
 ];
 
 fn now_millis() -> i64 {

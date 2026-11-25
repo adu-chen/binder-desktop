@@ -120,7 +120,7 @@ owner_module: DE
 status: active
 summary: 拥有提案接受/拒绝/失效的转移语义：结果互斥；已有 LogicalState 时显式接受只裁决已预览提案，保存有效 pending 预览也裁决为接受，拒绝只在原始基准仍有效时撤销预览，失效不得覆盖后续 LogicalState；无 LogicalState 时接受才触发 WS 原子写盘，pending 打开后迁移为前者
 source_doc: REQ-CORE-002/010、R-CORE-X-D-02 §3/§4、A-SYS-I-P-01（状态集合）
-acceptance: 已有 LogicalState 时显式接受不重复应用预览内容且不触发写盘；保存有效 pending 预览时将其裁决为 accepted/awaiting_save 后使当前 LogicalState 落盘；无 LogicalState 时接受原子写盘；pending 打开后建立带绿色增量的 LogicalState 并不得后台写盘；拒绝只撤销有效基准上的对应预览；失效后接受/拒绝不可执行
+acceptance: 已有 LogicalState 时显式接受不重复应用预览内容且不触发写盘；保存有效 pending 预览时将其裁决为 accepted/awaiting_save 后使当前 LogicalState 落盘；无 LogicalState 时接受原子写盘；pending 打开后建立带绿色增量的 LogicalState 并不得后台写盘；拒绝只撤销有效基准上的对应预览；失效后接受/拒绝不可执行；接受/拒绝/失效成立后编辑器 GreenReview 立即复位，保存不再承担装饰复位
 open_issues: 提案终态机、基准比较和与保存状态机的跨模块转移归 DE/WS/ED G2 联合定义
 -->
 
@@ -231,6 +231,16 @@ open_issues: TaskRun/步骤/Proposal 关联、基准版本与失效原因、展�
 2. G2 经 REQ_MAP 把 REQ-DE-001~008 映射为 RULE/CHAIN/CONSTRAINT/TERM。
 3. CBT G1/G2 时联合确认构建产物走 diff 路径的契约。
 
+<!-- REQ
+req_id: REQ-DE-010
+title: 工作簿范围提案裁决
+owner_module: DE
+status: active
+summary: 呈现目标表、范围及修改样本；沿用接受、拒绝、过期及保存有效 pending 的裁决语义。
+source_doc: REQ-CORE-021，2026-11-23 人类裁决 D1–D3
+acceptance: 拒绝保留后续手工输入；基线变化的提案提示重新生成；接受、磁盘提交和失败恢复分别可辨。
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -252,3 +262,5 @@ open_issues: TaskRun/步骤/Proposal 关联、基准版本与失效原因、展�
 | 2026-08-21 | v1.17 | 工作区资源操作基线重构：REQ-DE-006 改为 CreateDocumentBundle 创建磁盘目标后的初始内容 Diff；REQ-DE-007 明确资源操作不生成 DiffCard，DE 仅提供影响清单并接收资源基线变化导致的内容卡失效。 |
 | 2026-09-03 | v1.18 | AG-ADAPTIVE-RUNTIME-REQ-01：REQ-DE-001/002/004/009 引入 ProposalBatch 与可独立裁决连续块组；不连续块分卡、相邻不可分块可合并，同批关系不捆绑裁决。 |
 | 2026-11-09 | v1.20 | DOCX-NATIVE-ALIGNMENT-01：统一 `REQ-DE-002/004` 使用正式术语 `BDocx` 与 `EditDraft`（`*.draft.docx`），清理禁用别名 `编辑副本`/`处理副本`。 |
+| 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
+| 2026-11-24 | GREEN-REVIEW-LIFECYCLE-01 | REQ-DE-003 补裁决即复位编辑器 GreenReview 的验收：接受/拒绝/失效成立即复位，保存不再承担装饰复位。 |

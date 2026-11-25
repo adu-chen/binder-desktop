@@ -25,7 +25,7 @@
 | 预览 | XLSX/PPTX/PDF/图片均显示“只读预览”；XLSX/PPTX/图片缩放实测 100→90→100→110；PDF 只有本地打开 |
 | 裁决 | **`PASS_WITH_EXCEPTIONS`（格式可见性与一级按钮范围内通过）**；不升级为完整 G5 |
 
-![HTML 编辑工具栏](assets/2026-11-12-multiformat/html-edit.jpg)
+![HTML 编辑工具栏](../../40_validation/assets/2026-11-12-multiformat/html-edit.jpg)
 
 ## §2 构建与环境
 
@@ -38,7 +38,7 @@
 | 构建 | `npm run tauri build -- --debug`；`.app` 构建成功，DMG `bundle_dmg.sh` 仍失败 |
 | 应用 | `src-tauri/target/debug/bundle/macos/Binder.app`，窗口 1200×800 |
 | 验证 workspace | 临时 `.validation-workspace2`：HTML/Markdown/TXT/DOCX/XLSX/PPTX/PDF/PNG |
-| 证据 | `assets/2026-11-12-multiformat/summary.json`、`focus-raw.json` 及截图 |
+| 证据 | `../../40_validation/assets/2026-11-12-multiformat/summary.json`、`focus-raw.json` 及截图 |
 | 方法 | 真实应用窗口 + 临时 DOM 驱动脚本；脚本只点击真实按钮、读取真实 DOM/状态栏，不 mock 编辑器或预览引擎；验证后移除 |
 
 ## §3 编辑格式结果
@@ -54,7 +54,7 @@
 | 保留插入 | 链接、图片、表格、日期、公式、符号 |
 | 内容变化 | 插入表格、日期、公式、符号后编辑器内容发生可观察变化 |
 
-![HTML 编辑（开始分区）](assets/2026-11-12-multiformat/html-edit.jpg)
+![HTML 编辑（开始分区）](../../40_validation/assets/2026-11-12-multiformat/html-edit.jpg)
 
 ### 3.2 Markdown
 
@@ -68,7 +68,7 @@
 | 源码模式 | 点击“视图 → 源码”后进入 `Markdown 源码模式`，textarea 出现；可返回富文本 |
 | 状态栏 | 行数而非页码 |
 
-![Markdown 编辑（插入分区）](assets/2026-11-12-multiformat/markdown-edit.jpg)
+![Markdown 编辑（插入分区）](../../40_validation/assets/2026-11-12-multiformat/markdown-edit.jpg)
 
 说明：第一轮批量脚本在“源码”按钮检测上出现了自动化时序误报（报 `available:false`）；随后用独立聚焦脚本复测，确认按钮存在、源码 textarea 出现、能返回富文本。**这是验证脚本时序问题，不是产品缺陷。**
 
@@ -82,7 +82,7 @@
 | 非持久化结构 | **无引用、代码块、插入分隔线** |
 | 静态审阅菜单 | 三个菜单均能打开 |
 
-![TXT 纯文本模式](assets/2026-11-12-multiformat/text-edit.jpg)
+![TXT 纯文本模式](../../40_validation/assets/2026-11-12-multiformat/text-edit.jpg)
 
 ## §4 预览结果
 
@@ -97,13 +97,13 @@
 - “本地打开”会拉起系统默认应用，未自动点击，保留人工验证。
 - PDF 预览的缩放归内嵌查看器，不显示 Binder 缩放控件，符合当前实现。
 
-![XLSX 只读预览](assets/2026-11-12-multiformat/xlsx-preview.jpg)
+![XLSX 只读预览](../../40_validation/assets/2026-11-12-multiformat/xlsx-preview.jpg)
 
-![PPTX 只读预览](assets/2026-11-12-multiformat/pptx-preview.jpg)
+![PPTX 只读预览](../../40_validation/assets/2026-11-12-multiformat/pptx-preview.jpg)
 
-![PDF 只读预览](assets/2026-11-12-multiformat/pdf-preview.jpg)
+![PDF 只读预览](../../40_validation/assets/2026-11-12-multiformat/pdf-preview.jpg)
 
-![图片只读预览](assets/2026-11-12-multiformat/image-preview.jpg)
+![图片只读预览](../../40_validation/assets/2026-11-12-multiformat/image-preview.jpg)
 
 ## §5 状态栏与格式可见性
 
@@ -133,7 +133,7 @@
 - 已确认：格式专属按钮可见性符合 ED-X-D-01；状态栏页码/行数投影正确；Markdown 源码切换可用；XLSX/PPTX/PDF/图片预览只读边界成立且缩放/内容可用。
 - 未确认：实际保存往返、原生对话框、真实打印/导出、HTML head/script 保真、物理输入路径。
 - 本轮不替代完整 G5，也不替代人工系统验收。
-- 后续转换/源码修复验证见 [A-ED-X-V-03_编辑器转换与Markdown源码修复验证.md](A-ED-X-V-03_编辑器转换与Markdown源码修复验证.md)。
+- 后续转换/源码修复验证见 [A-ED-X-V-03_编辑器转换与Markdown源码修复验证.md](markdown/A-ED-X-V-03_编辑器转换与Markdown源码修复验证.md)。
 
 ## 变更记录
 

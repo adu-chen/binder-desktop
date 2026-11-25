@@ -448,6 +448,24 @@ save 保存必须原子可靠地写入活动 workspace 内的目标文档（路�
    登记 A-SYS-M-S-01 总图（save 行 planned→active，回填 SY-04），并在 §5 登记 X-INTER-001 转移契约。
 3. 待人类宣布 WS G2 闭合（AI 不自行宣布晋级，APC §2）。
 
+## 标准 XLSX 工作簿
+
+<!-- RULE
+rule_id: BR-WS-DATA-004
+主链路: WS-SAVE
+域: DATA
+-->
+工作区核验产物身份，创建副本排除覆盖原件与重名文件。按目标串行保存；外部版本冲突保留本地修改；以提交标识和目标摘要恢复尚未完成的时间轴记账。
+
+详见[工作簿跨模块协议](../SYS/xlsx/A-SYS-I-P-05_标准XLSX工作簿协议.md)。
+
+<!-- REQ_MAP
+req_id: REQ-WS-012
+target_type: RULE
+target_id: BR-WS-DATA-004
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -465,3 +483,4 @@ save 保存必须原子可靠地写入活动 workspace 内的目标文档（路�
 | 2026-08-13 | v1.10 | DIFF-STATE-COMPASS-01：WS-DIFF-APPLY/BR-WS-STATE-001 与 REQ-WS-003 显式承接 BR-CORE-STATE-002；仅持续无 LogicalState 的接受可写盘，pending 打开后的迁移必须改走 ED→WS-SAVE。 |
 | 2026-08-21 | v1.11 | 工作区资源操作基线重构：明确本文只保留内容保存、文档内容时间轴分支和低层原子 I/O；Agent 资源操作与统一 WorkspaceTimeline 增量 SSOT 迁移至 A-WS-M-T-02，旧直接文件命令不得作为 Agent 授权路径。 |
 | 2026-08-22 | v1.12 | WS-RESOURCE-WRITE-GUARD-01：§1 增补人工文件树安全底线——删除/重命名经 record_manual_* 安全记录器（dirty 阻断、快照/时间轴可恢复、Diff 失效），规则 SSOT 见 A-WS-M-T-02 BR-WS-STATE-009。 |
+| 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |

@@ -209,3 +209,118 @@ fn lifecycle_sweep_expires_stale_pending() {
     assert_eq!(status_of(&conn, "d_new"), "pending");
     assert_eq!(list_pending(&conn, "ws1").unwrap().len(), 1);
 }
+
+// PPTX review integration uses the same editing core as the standalone file tests.
+use binder_lib::doc::pptx_session;
+
+#[test]
+fn pptx_review_rounds_and_restart_follow_workspace_lifecycle() {
+    use binder_lib::de::generate::build_payload;
+    use binder_lib::de::lifecycle::sweep_all_workspaces_on_startup;
+    use binder_lib::de::store::{load_payload_for_diff, persist_proposal_batch};
+    use binder_lib::types::ProposalBatch;
+    use binder_lib::workspace::save::content_hash;
+    use pptx_session::{Edit, Session};
+    use std::fs;
+
+    let dir = std::env::temp_dir().join(format!("binder-pptx-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("business.pptx");
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../pptx-preview-samples/商务汇报.pptx"),
+        &path,
+    )
+    .unwrap();
+    let db_path = dir.join("workspace.db");
+    let mut conn = Connection::open(&db_path).unwrap();
+    db::migrate(&mut conn).unwrap();
+    conn.execute("INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws1',?1,1,0)", [dir.to_str().unwrap()]).unwrap();
+    let target = DocRef {
+        doc_type: "pptx".into(),
+        ..doc("business.pptx")
+    };
+    let submit = |conn: &Connection, turn: &str, old, new| {
+        let base = fs::read(&path).unwrap();
+        let mut session = Session::open(base.clone()).unwrap();
+        session
+            .apply(
+                session.revision(),
+                &[Edit::ChartValue {
+                    page: 13,
+                    id: "54",
+                    old,
+                    new,
+                }],
+            )
+            .unwrap();
+        let (_, candidate) = session.save_snapshot().unwrap();
+        let proposal = ChangeProposal {
+            origin_task: turn.into(),
+            target: target.clone(),
+            after_content: candidate.clone(),
+            before_snapshot: Some(content_hash(&base).to_string()),
+            style_ops: None,
+        };
+        let payload_ref = format!("payload-{turn}");
+        let diff = generate_diff(
+            &proposal,
+            turn,
+            "AG",
+            &payload_ref,
+            1,
+            LocateResult::Located,
+        )
+        .unwrap();
+        let batch = ProposalBatch {
+            proposal_batch_id: diff.proposal_batch_id.clone(),
+            workspace_id: target.workspace_id.clone(),
+            turn_id: Some(turn.into()),
+            tool_call_id: Some(format!("call-{turn}")),
+            grouping_version: 1,
+            created_at: 1,
+        };
+        persist_proposal_batch(
+            conn,
+            &batch,
+            &[(payload_ref, build_payload(&proposal), diff)],
+        )
+        .unwrap();
+        let pending = list_pending(conn, "ws1").unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].diff_id, turn);
+        let stored = load_payload_for_diff(conn, turn).unwrap();
+        assert_eq!(stored.after_content, candidate);
+        assert_eq!(fs::read(&path).unwrap(), base);
+        (stored.after_content, content_hash(&base))
+    };
+
+    // Background accept saves once. Rejecting round two preserves that saved revision.
+    let (accepted, baseline) = submit(&conn, "round-1", 5, 8);
+    apply_diff(&conn, "round-1", &target, &path, &accepted, Some(baseline)).unwrap();
+    assert_eq!(status_of(&conn, "round-1"), "accepted");
+    submit(&conn, "round-2", 8, 11);
+    discard_diff(&conn, "round-2", "rejected", None).unwrap();
+    assert_eq!(status_of(&conn, "round-2"), "rejected");
+    assert_eq!(fs::read(&path).unwrap(), accepted);
+
+    // Drop every DB handle, then run the exact sweep used by desktop setup.
+    submit(&conn, "round-3", 8, 12);
+    drop(conn);
+    let conn = Connection::open(db_path).unwrap();
+    let reports = sweep_all_workspaces_on_startup(&conn).unwrap();
+    assert_eq!(reports[0].1.expired_pending, 1);
+    let terminal: (String, String) = conn
+        .query_row(
+            "SELECT status, terminal_reason FROM pending_diffs WHERE diff_id='round-3'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(terminal, ("expired".into(), "abnormal_exit".into()));
+    assert!(list_pending(&conn, "ws1").unwrap().is_empty());
+    assert_eq!(fs::read(&path).unwrap(), accepted);
+    assert_eq!(list_timeline(&conn, &target).unwrap().len(), 1);
+    drop(conn);
+    fs::remove_dir_all(dir).unwrap();
+}

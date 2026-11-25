@@ -34,7 +34,7 @@ status: active
 summary: 单文档编辑会话生命周期（加载经 WS / 编辑或同批 diff 原子预览脏态驱动 SM-WS-01 / 解析失败降级只读 / 脏态不静默关闭）
 source_type: design
 chain: ED-EDIT
-rules: BR-ED-STATE-001, BR-ED-DATA-001, BR-ED-DATA-002, BR-ED-DATA-006, BR-ED-VERIFY-001, BR-CORE-STATE-001, BR-CORE-STATE-003
+rules: BR-ED-STATE-001, BR-ED-DATA-001, BR-ED-DATA-002, BR-ED-DATA-003, BR-ED-DATA-006, BR-ED-DATA-012, BR-ED-VERIFY-001, BR-CORE-STATE-001, BR-CORE-STATE-003
 initial_state: Closed
 terminal_states: Closed
 -->
@@ -50,7 +50,7 @@ terminal_states: Closed
 | from | event | guard | to | action |
 |---|---|---|---|---|
 | Closed | open | 路径在 workspace root 内（X-FORBID-004，WS 侧守护） | Loading | 经 WS 读取内容 |
-| Loading | loadOk | 内容按 editFormat 解析成功且 LogicalState 编码已声明 | Ready | Markdown 经 Codec 装载为终态模型；b-docx/.html 经 HTML 模型；text 逐行装载 |
+| Loading | loadOk | 内容按 editFormat 解析成功且 LogicalState 编码已声明 | Ready | Markdown 经 Codec 装载为终态模型；b-docx/.html 经 HTML 模型；text 逐行装载；读取本地视图状态，首次无 zoom 时只计算一次适宽；分页稳定后恢复滚动（jumpLine 优先），过程不改正文/dirty（BR-ED-DATA-012） |
 | Loading | parseFail | 解析失败或命中无法无损承载结构 | ReadOnly | 保留原始源码并进入源码保护/只读呈现，不构造部分富文本后继续保存 |
 | Loading | loadFail | — | Closed | 统一错误形状，会话不建立 |
 | Ready | edit | — | Editing | 更新编辑模型；驱动 SM-WS-01 Idle→Dirty（X-INTER-001） |
@@ -63,7 +63,7 @@ terminal_states: Closed
 | Editing | draftDiffApplied | 单卡，或同文档同批结构化卡满足共享基线与聚合预检 | Editing | 单卡或整批只 dispatch 一次前向事务，脏态保持；重叠 diff 由 DE 冲突规则约束 |
 | Editing | sessionDiffApplied / pendingDiffPromoted | 已有 LogicalState 或刚打开迁移，且基线匹配 | Editing | 经受控事务应用预览、保留用户裁决入口；重叠 diff 由 DE 冲突规则约束 |
 | Editing | sessionApplyFail | 基线不匹配/锚失效/事务不支持 | Editing | 不修改 LogicalState；回 DE autoApplyFail |
-| Editing | saved | SM-WS-01 达 Saved（X-INTER-001 回执） | Ready | 脏态清除；已 accepted 的 GreenReview 复位 |
+| Editing | saved | SM-WS-01 达 Saved（X-INTER-001 回执） | Ready | 脏态清除；GreenReview 已在接受/拒绝/失效时复位，保存不再改变装饰 |
 | Editing | serializeFail | Markdown 序列化、语义校验或能力检查失败 | Editing | 禁止写盘、保持 dirty 与原 DiskState，提示可恢复错误 |
 | Editing | externalChange / saveConflict | 有脏态（WS 事件/SM-WS-01 冲突回执） | Conflicted | 冲突提示，等待用户显式裁决 |
 | Conflicted | conflictKeepMine | 用户显式选择保留己方编辑 | Editing | 脏态保留；后续 save 经 overrideConfirmed 覆盖确认 |
@@ -201,8 +201,8 @@ SM-WS-01 内部（Idle/Dirty/Saving/Saved/SaveError）归 A-WS-M-S-01，本文�
 - **跨模块转移（X-INTER-001，G5 联调）**：edit→SM-WS-01 Dirty 唯一驱动；Saved 回执→ED 清脏态；
   SaveError 不清脏态。
 - **离线验收**（REQ-CORE-009）：断网下 open/edit/save（本地落盘）/close 全链可用。
-- decoration 挂载/复位（非状态机项）：按 blockId 挂载、终态复位不残留，入 ED-DECOR 集成测试
-  （BR-ED-STATE-002）。
+- decoration 挂载/复位（非状态机项）：按 blockId 挂载，接受/拒绝/失效成立即复位、终态不残留；
+  保存不承担装饰复位，已裁决卡在非当前标签、未打开文档或重载后不补挂（BR-ED-STATE-002）。
 - **已有/后打开会话预览**：基线匹配时 `sessionDiffApplied` 或 `pendingDiffPromoted` 更新 content/version/hash 并持久化、显示绿色增量且保留裁决；基线不匹配、锚失效、StyleOp 不支持时 `sessionApplyFail`，原 LogicalState 不变。
 - **同批结构化多卡**：共享基线与互斥目标核对通过后只触发一次 `draftDiffApplied` 前向事务并产生逐卡
   previewApplied；任一卡无效则零 dispatch；拒绝一张只反向本卡目标，其他卡仍 pending 且可裁决。
@@ -257,3 +257,5 @@ SM-WS-01 内部（Idle/Dirty/Saving/Saved/SaveError）归 A-WS-M-S-01，本文�
 
 | 2026-11-10 | layout-v1 | 补齐派生布局阶段、取消和失败合同及测试要求 |
 | 2026-11-20 | v1.10 | ED-SAVE-ALL-01：§3 新增「工作区保存全部」跨模块转移点；逐篇复用 SM-ED-01/SM-WS-01，不新增状态或事件。 |
+| 2026-11-24 | v1.11 | GREEN-REVIEW-LIFECYCLE-01：`saved` 只清脏态；GreenReview 在接受/拒绝/失效成立时复位，保存不再承担装饰复位，已裁决卡不补挂。 |
+| 2026-11-25 | v1.12 | ED-INITIAL-FIT-VIEW-RESTORE-01：loadOk 读取文档视图偏好；首次适宽只计算一次，固定缩放与滚动位置按文档恢复，分页稳定后应用，jumpLine 优先且不影响正文状态。 |

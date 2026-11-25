@@ -101,7 +101,7 @@ allowed_files:
   - src/services/docService.test.ts
   - src/services/edStyleOps.ts                         # 支持段落排版属性应用
   - src/services/edOperations.test.ts
-  - docs/01_modules/SYS/A-SYS-I-P-04_BDocx代理编辑能力协议.md
+  - docs/01_modules/SYS/docx/A-SYS-I-P-04_BDocx代理编辑能力协议.md
   - docs/01_modules/DOC/A-DOC-M-T-01_文档转换技术设计.md
   - docs/00_core/A-CORE-C-R-01_ADUS.md                 # 仅由 governance:generate 自动刷新
   - .governance/issues/DOCX-UPGRADE-W2A-QC-AND-CAPABILITIES-01.md
@@ -128,7 +128,7 @@ forbidden_files:
      - Tauri IPC 只读命令 `doc.check_quality`（[`routes.rs`](file:///Users/imatstarbucks/binder/src-tauri/src/doc/routes.rs) + [`lib.rs`](file:///Users/imatstarbucks/binder/src-tauri/src/lib.rs) + [`docService.ts`](file:///Users/imatstarbucks/binder/src/services/docService.ts)），优先消费前端传入 `LogicalState`，否则只读 `DiskState`。
      - AG 只读工具 `check_document`（[`tool_registry.rs`](file:///Users/imatstarbucks/binder/src-tauri/src/ag/tool_registry.rs) + [`tool_exec.rs`](file:///Users/imatstarbucks/binder/src-tauri/src/ag/tool_exec.rs) + [`prompt_runtime.rs`](file:///Users/imatstarbucks/binder/src-tauri/src/ag/prompt_runtime.rs)），纳入 `ReadOnly` / `document_read` 授权矩阵，可返回结构化 `blockId` 供 Agent 发起后续 `propose_edit` 修复提案。
   3. **`BDocxCapabilityManifest` v1.7.0 段落排版 `style_ops` 扩面**：
-     - [`bdocx-agent-capabilities.json`](file:///Users/imatstarbucks/binder/src-tauri/resources/bdocx-agent-capabilities.json)（v1.7.0）、[`bdocx_capabilities.rs`](file:///Users/imatstarbucks/binder/src-tauri/src/ag/bdocx_capabilities.rs)、[`edStyleOps.ts`](file:///Users/imatstarbucks/binder/src/services/edStyleOps.ts) 与 [`A-SYS-I-P-04`](file:///Users/imatstarbucks/binder/docs/01_modules/SYS/A-SYS-I-P-04_BDocx代理编辑能力协议.md) 四方同步新增 `lineHeight`、`marginTop`、`marginBottom`、`marginLeft`、`marginRight`、`textIndent` 六项受控段落排版属性，带严格数值/单位范围校验，继续经 `PendingDiff`/`DiffCard` 裁决。
+     - [`bdocx-agent-capabilities.json`](file:///Users/imatstarbucks/binder/src-tauri/resources/bdocx-agent-capabilities.json)（v1.7.0）、[`bdocx_capabilities.rs`](file:///Users/imatstarbucks/binder/src-tauri/src/ag/bdocx_capabilities.rs)、[`edStyleOps.ts`](file:///Users/imatstarbucks/binder/src/services/edStyleOps.ts) 与 [`A-SYS-I-P-04`](file:///Users/imatstarbucks/binder/docs/01_modules/SYS/docx/A-SYS-I-P-04_BDocx代理编辑能力协议.md) 四方同步新增 `lineHeight`、`marginTop`、`marginBottom`、`marginLeft`、`marginRight`、`textIndent` 六项受控段落排版属性，带严格数值/单位范围校验，继续经 `PendingDiff`/`DiffCard` 裁决。
 - **自动化验证证据**：
   - `cargo test --manifest-path src-tauri/Cargo.toml doc::`：**93/93 passed**（含 8 项质检全覆盖单测 `w2a_quality_check_detects_all_8_rules_and_passes_clean_document`）
   - `cargo test --manifest-path src-tauri/Cargo.toml ag::bdocx_capabilities`：**9/9 passed**（v1.7.0 清单、Schema 投影与四方一致性通过）

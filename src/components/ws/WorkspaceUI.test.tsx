@@ -679,5 +679,34 @@ describe("FileTree 原生 DOCX 右键 EditDraft 编辑入口", () => {
     expect(mockedLoadDocs).not.toHaveBeenCalled();
     expect(mockedOpenDocument).not.toHaveBeenCalled();
   });
+
+  it("底部状态栏显示刷新状态与未保存/可编辑/文件/文件夹数字，不显示名称", () => {
+    edStore.reset();
+    tabsStore.reset();
+    edStore.loadDoc("notes/a.md", "未保存", "new-file");
+    edStore.markDirty();
+
+    const { container } = renderFileTree([
+      doc("a.md"),
+      doc("notes/a.md"),
+      doc("notes/b.txt", "txt"),
+      doc("notes/c.docx", "docx"),
+      doc("notes/cover.png", "png"),
+      dir("notes"),
+    ]);
+
+    const bar = container.querySelector(".ftn-statusbar") as HTMLElement;
+    expect(bar).toBeTruthy();
+    expect(bar.textContent?.replace(/\s/g, "")).toContain("1/3/5/1");
+    expect(bar.textContent).not.toContain("未保存");
+    const refresh = bar.querySelector(".ftn-status-refresh") as HTMLElement;
+    expect(refresh.classList.contains("is-ready")).toBe(true);
+    expect(refresh.title).toBe("文件树已刷新");
+
+    act(() => wsStore._projectLoading());
+    const refreshing = container.querySelector(".ftn-status-refresh") as HTMLElement;
+    expect(refreshing.classList.contains("is-loading")).toBe(true);
+    expect(refreshing.title).toBe("文件树刷新中");
+  });
 });
 }

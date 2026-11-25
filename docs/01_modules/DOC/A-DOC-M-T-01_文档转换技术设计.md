@@ -165,7 +165,7 @@ b-docx（*.draft.docx 或 .binder/bdocx_manifest.json 登记项, is_bdocx=true�
 - 文件树新建与 Agent 创建的 `.docx` 文档直接落入 `b-docx` 分类并登记于 `.binder/bdocx_manifest.json`。
 - b-docx 身份识别与重命名守恒：`*.draft.docx` 严格以 `.endsWith(".draft.docx")`（大小写按路径规范处理，禁止子串 `.includes(".draft.")` 误判）识别；其余 Binder 新建 `.docx` 由 `.binder/bdocx_manifest.json` 登记，`ws.list_docs` 投影 `is_bdocx`。执行 `update_bdocx_for_rename` 时，只有旧路径原在清单内（`had_old == true`）且新路径仍以 `.docx` 结尾才迁移登记，防止将原生 `.docx` 或非 docx 文件误升格为 BDocx。
 - AgentEdit / REF / DE 读取 BDocx 时消费 DOC HTML 编辑模型快照（`AgentEditableSnapshot`），`reference` `@xxx.docx` 提取则通过 DOC 纯 Rust OOXML 文本提取通道读取，均禁止经 WS `fs::read_to_string` 把 `.docx` ZIP 字节当 UTF-8 处理。
-- 既有 BDocx 的 diff 接受不得走后台 raw apply：只有当前编辑器 HTML 草稿成功应用后，accepted 才确认裁决；真正写回 `.docx` 仍由用户保存触发 `doc.save_from_edit` 经 `native_docx` 完成并由 WS 原子落盘。Excel/PPT 无编辑入口（恒只读预览，BR-PRV-DATA-001）。
+- 既有 BDocx 的 diff 接受不得走后台 raw apply：只有当前编辑器 HTML 草稿成功应用后，accepted 才确认裁决；真正写回 `.docx` 仍由用户保存触发 `doc.save_from_edit` 经 `native_docx` 完成并由 WS 原子落盘。BR-PRV-DATA-001 约束预览视图。普通 PPTX 的编辑需求见 ED-M-D-02，标准 XLSX 的新建与副本编辑见 SYS-I-P-05。
 
 ### §2.3 运行时纯化与临时目录边界（LO / Pandoc / FontPlan 历史专项终结）
 
@@ -206,10 +206,10 @@ BR-WS-PERSIST-001 保障），无半成品落盘；转换中断不残留破坏�
 
 承 A-ED-M-T-01 §11.1 选型记录（旧版 R-ED-M-R-23 实证复现率），本文与 `native_docx.rs`、`style_subset.rs`、`bdocx-agent-capabilities.json`、`A-SYS-I-P-04` 四方严格对齐：
 
-| 级别 | 清单（当前 manifest 1.6.0 实况 → Phase 2–5 目标） | 对用户的承诺 | 当前证据与落地要求 |
+| 级别 | 清单（Wave 1 实证收口后四方对齐实况） | 对用户的承诺 | 当前证据与落地要求 |
 |---|---|---|---|
-| 已实测保证 | 标题、粗体、文本颜色、单元格纯色/主题底纹、嵌入图片（含独立段落 `w:jc` 与内联） | OOXML `w:color` / `w:shd` / `w:drawing` + `wp:extent` 双向往返，未匹配项进入报告 | `native_docx.rs` + `style_subset.rs` + `bdocx-agent-capabilities.json` 已标为 `verified` 并具 OOXML 回归 |
-| 必需待扩展 → 收口升档目标 | H1-H6、段落对齐/行距/缩进、斜体/下划线/删除线/上下标/代码/链接/高亮底纹、有序/无序列表、基础表格/合并单元格/表格列宽（`tblGrid`/`tcW`）、边框底纹框（Callout `<w:pBdr>+<w:shd>+<w:ind>`）、`<w:sdt>` 封面/目录、OMML `<m:oMath>`、页面设置 OOXML（`pgSz/pgMar/cols/background/header/footer/watermark`） | 当前代码已实现部分特性但在清单 v1.6.0 中部分仍标 `required_pending`/`unsupported`；完成真实 Word/WPS OOXML 往返测试闭环后逐项升档为 `verified` | 禁止跳过实测提前把未闭环特性标为 `verified`；每项均须具真实 Word/WPS 样本读写与重开断言 |
+| 已实测保证 | 标题、粗体、文本颜色、单元格纯色/主题底纹、嵌入图片（含独立段落 `w:jc` 与内联）、段落对齐、斜体/下划线/删除线/高亮底纹/上下标/代码/链接、有序/无序列表、基础表格/合并单元格/表格列宽（`tblGrid`/`tcW`）、边框底纹框（Callout）、`<w:sdt>` 封面与目录、OMML `<m:oMath>`、页面设置 OOXML（`pgSz/pgMar/cols/background/header/footer/watermark`） | 纯 Rust `native_docx` 双向往返 + `ooxml_validator`（ZIP/Content_Types/关系闭环/XML 良构/`xsd:sequence`）校验通过；纯文本修改走 `text_patch` 段内无损补丁，未改块与未改媒体零解压直拼 | `native_docx` + `style_subset.rs` + `bdocx-agent-capabilities.json` + 本文已四方同步为 `verified`，具全特性与 `docx-native-verify/` 真实语料自动化往返回归（2026-11-24 `DOCX-UPGRADE-W1-FIDELITY-01`） |
+| 必需待扩展 | （当前为空；后续新增必需特性在完成真实语料 + `ooxml_validator` 闭环前均先落本档） | 禁止跳过实测提前把未闭环特性标为 `verified` | 每项升档均须具真实语料读写、OOXML 校验与重开断言 |
 | 尽力保留 | 字体族、字号、同名 custom-style | 内容及可承载的样式尽力保留；缺字与字号度量差异通过 `fontSubstitutions` / `style_report` 对用户明示 | 纯 Rust `native_docx` 直接读写 `w:rFonts`/`w:sz`/`w:pStyle`（零 Pandoc/Lua/`reference.docx`）；未证实跨平台字体完全一致前不宣称无损 |
 | 模板默认（新增/新建无基线场景） | 无 `base_docx` 基线时由纯 Rust 生成的默认 `pgSz/pgMar/styles` | 新建 BDocx 与导出 DOCX 使用纯 Rust 合规默认模板；已有 DOCX 编辑优先继承原文档 `sectPr` 并由页面设置对话框显式修改 | 不再使用 `reference.docx` 或假借「仅模板继承」掩盖既有页面属性读取缺失 |
 | 只读保护 / 明确不处理 | 修订（`w:ins`/`w:del`）、批注（`w:commentReference`）、脚注/尾注、**外来** Arbitrary `<w:txbxContent>` / `<v:textbox>`、SmartArt、非图片 `<w:drawing>`/`<mc:AlternateContent>`、VBA 宏、复杂样式继承链、外来浮动对象定位 | 打开时注入 `data-docx-protected` 在编辑器只读锁定，保存时原样字节/节点保留不被误删；复杂对象通过 PRV 只读查看 | `doc.open_for_edit` / `doc.get_style_report` 必须列出命中保护/风险项；禁止静默丢弃或误拆原生文本框/修订 |
@@ -373,6 +373,24 @@ status: mapped
 
 页眉页脚变更以现有分节与变体引用为目标。已有部件按可证明的 XML 位置局部修改文字及 PAGE 字段，保留未选字段、段落、格式和关系。多处文字目标不明确、字段跨越不受支持的结构或关系无法安全迁移时拒绝写回，并保留未保存会话。
 
+## 标准 XLSX 工作簿
+
+<!-- RULE
+rule_id: BR-DOC-DATA-004
+主链路: DOC-CONVERT
+域: DATA
+-->
+范围读取保留原始坐标、类型、公式与缓存来源。每次写回以原包为基线，只提交经能力检查的单元格补丁；校验目标值、受影响部件内部语义与未触及部件后才交 WS 替换目标。
+
+详见[工作簿跨模块协议](../SYS/xlsx/A-SYS-I-P-05_标准XLSX工作簿协议.md)。
+
+<!-- REQ_MAP
+req_id: REQ-DOC-007
+target_type: RULE
+target_id: BR-DOC-DATA-004
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -424,3 +442,4 @@ BR-DOC-DATA-002：保存时校验每个受保护顶层来源唯一且仍在编�
 ### 自动目录的字段写回
 
 未编辑的目录保留原 XML。已支持的目录更新在保留源 SDT 属性、目录标题段落及可匹配条目样式的前提下更新字段结果。新条目指向正文标题书签，并写回链接、PAGEREF 与已取得的页面标签。复杂自定义字段保留来源，无法安全更新时明确拒绝写入。
+| 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |

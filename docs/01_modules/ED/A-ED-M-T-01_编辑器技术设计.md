@@ -547,20 +547,29 @@ ED 不得自行写入媒体文件。图片宽度、文档流位置与删除必�
 
 不等宽分栏的来源列宽进入共享语义。当前行盒测量无法精确跨不同列宽续行时，编辑器明确报告分页限制，正文和源分栏设置保留。BDocx 保存回执按提交时的会话身份和版本结算；在途编辑保留脏态，同一路径只允许一次提交在途。
 
+<!-- RULE
+rule_id: BR-ED-DATA-012
+主链路: ED-EDIT
+域: DATA
+-->
+文档视图状态（缩放比例与滚动位置）按文档路径写入 `edViewPrefsStore`，属于纯本地阅读状态，不进入编辑会话内容、正文 dirty 或文件保存。首次读取时若不存在已记录 zoom，待编辑器可用宽度和分页几何就绪后计算一次 Fit Width 并保存成固定数值；既有 zoom 直接恢复。手动缩放和手动 Fit Width 均写入固定值。编辑区 resize 不触发 zoom 重算。滚动位置在滚动停止、切换文档及页面退出前写回；文档载入时，显式 jumpLine 优先，否则在布局稳定后恢复保存的 scrollTop。分页/缩放导致的布局重算完成之前不得应用旧坐标；异步恢复必须以 `openPath + loadSeq` 校验文档身份。
+
+流式格式首次打开时将当前可用内容宽度保存为数值，不保存会持续跟随容器的 `full`。错误或越界的滚动值按 0 处理。应用窗口尺寸/位置恢复不属于 ED 文档视图规则。
+
 ## §7 编辑器装饰层接口契约（ED-DECOR）
 
 装饰层（EditorDecoration，TERM-ED-002）是 ED 供上层呈现非正文内容的唯一受控表面：
 
 - **挂载**：消费方（DE diff 呈现、AG 局部修改呈现）以 blockId 定位请求挂载 decoration；锚失效回
   定位失败信号（BR-ED-DATA-001）。
-- **呈现/复位**：decoration 按消费方信号呈现与复位（如 DE 终态 accepted/rejected/expired 后复位
-  该 diff 的 decoration）；复位不残留视觉痕迹。
+- **呈现/复位**：decoration 按消费方信号呈现；DE 终态 accepted/rejected/expired 一成立即复位
+  该 diff 的 decoration，保存不再承担装饰复位；复位不残留视觉痕迹，接受后正文与脏态保留。
 - **GreenReview 草稿语义**：对当前编辑器命中的块级 diff，ED 先把 after 内容替换进目标 Block；
   对显式 `replace_document` 整篇 diff，ED 先把 after 全文替换为编辑器草稿。未携带 blockId 且
   不是显式 `replace_document` / StyleOp 的 diff 必须投影为 error，不得自动整篇替换。decoration
   只在当前 after 内容上显示 GreenReview（绿色背景/绿增预览），不在正文中额外渲染红删预览；
-  红删对比保留在 DiffCard。只有已成功应用为 ED 草稿的 diff 才能挂载 GreenReview；锚失效或
-  error 卡不得残留绿色装饰。
+  红删对比保留在 DiffCard。只有已成功应用为 ED 草稿且尚未裁决的 diff 才能挂载 GreenReview；锚失效、
+  error 或已裁决卡不得残留绿色装饰。
 - **DiffProjection 消费边界**：AG 产生的草稿 diff 必须先携带后端权威 `DiffProjection`，ED 只消费
   其中的 `patch_kind/block_id/block_index/before_text/after_text/style_ops/draft_mode/snapshot_source/base_session_version/base_content_hash`。前端不得从工具请求参数、
   当前整篇内容或 DiffCard 文案反向推断编辑器草稿。文本/md 文档缺 blockId 时可在当前编辑会话内用
@@ -587,8 +596,8 @@ rule_id: BR-ED-STATE-002
 域: STATE
 -->
 编辑器装饰层必须满足：按 blockId 定位挂载且锚失效回明确失败信号；整篇 content diff 可在草稿替换
-完成后按当前编辑器块集合批量挂载 GreenReview；按消费方（DE/AG）信号呈现与复位，消费终态或保存后
-不残留；decoration 自身不修改文档模型与落盘内容，当前编辑器草稿 diff 的正文替换必须走 ED-EDIT
+完成后按当前编辑器块集合批量挂载 GreenReview；按消费方（DE/AG）信号呈现与复位，DE 终态
+accepted/rejected/expired 一成立即复位，保存不再承担装饰复位，消费终态后不残留；decoration 自身不修改文档模型与落盘内容，当前编辑器草稿 diff 的正文替换必须走 ED-EDIT
 受控接口，用户在 decoration 上的裁决交互转达消费方处理，ED 不代行裁决（diff 终态归 DE 终态机）。inline-assist/autocomplete 的业务语义
 归 AG（2026-06-11 人类确认，A-SYS-M-S-01 §3），本规则只约束其呈现承载面。
 
@@ -748,7 +757,32 @@ target_id: X-SHARED-001
 status: mapped
 -->
 
+<!-- REQ_MAP
+req_id: REQ-ED-012
+target_type: RULE
+target_id: BR-DOC-DATA-001
+status: mapped
+reason: 原生 DOCX 由 PRV 只读呈现，BDocx 经 DOC 解析与写回，两条链分离。
+-->
+<!-- REQ_MAP
+req_id: REQ-ED-012
+target_type: RULE
+target_id: BR-ED-DATA-002
+status: mapped
+reason: 进入 ED 的 BDocx 草稿使用结构化编辑模型；DOC 负责二进制格式转换。
+-->
+
+<!-- REQ_MAP
+req_id: REQ-ED-030
+target_type: RULE
+target_id: BR-ED-DATA-012
+status: mapped
+reason: 文档缩放与阅读位置属于按文档持久化的本地视图态，并在编辑器载入/布局稳定后恢复。
+-->
+
 ## §10 测试与验收
+
+- **文档视图恢复**（BR-ED-DATA-012 / REQ-ED-030）：没有已记录 zoom 的新文档在尺寸有效后首次适宽并持久化；显式 zoom 会跳过首次计算；手动缩放/适宽后编辑区 resize 不改变 zoom；按文档保存的 zoom/scrollTop 在重启后读取；分页文档在首轮分页 settled 后恢复滚动；jumpLine 优先；视图写入不产生 dirty 或正文变化。
 
 - **会话生命周期**（BR-ED-STATE-001 / SM-ED-01，REQ-ED-001 验收）：md/docx 可打开/编辑/关闭；
   脏态关闭须保存或确认丢弃；解析失败降级只读；断网时编辑可用；ED 无直接文件 I/O 调用路径（静态可查）。
@@ -951,6 +985,31 @@ target_id: BR-ED-VERIFY-001
 status: mapped
 -->
 
+## 标准 XLSX 工作簿
+
+<!-- RULE
+rule_id: BR-ED-DATA-011
+主链路: ED-EDIT
+域: DATA
+-->
+同一可编辑产物只有一个版本化会话。每个手工事务或接受的提案只记账一次，前后台均从该会话读取与保存。重算及视图滚动不产生内容修改。
+
+详见[工作簿跨模块协议](../SYS/xlsx/A-SYS-I-P-05_标准XLSX工作簿协议.md)。
+
+<!-- REQ_MAP
+req_id: REQ-ED-029
+target_type: RULE
+target_id: BR-ED-DATA-011
+status: mapped
+-->
+
+<!-- REQ_MAP
+req_id: REQ-CORE-021
+target_type: RULE
+target_id: BR-ED-DATA-011
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -1051,3 +1110,7 @@ BR-ED-DATA-003：纸面测量读取已提交的几何装饰，图片拖动按纸
 ### 自动目录与手动目录
 
 插入和更新共用正文标题提取。目录标题可独立编辑；条目通过文档标题身份定位，页码取自当前已提交的分页结果。打开旧目录不改变文档，正文标题变化后提供更新提示。显式转换把当前条目和页码写入可编辑段落，转换参与撤销历史。
+| 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |
+| 2026-11-24 | 文档映射 | 补录 REQ-ED-012 对原生预览与编辑链分流、BDocx 编辑模型的两条既有规则映射。 |
+| 2026-11-24 | GREEN-REVIEW-LIFECYCLE-01 | ED-DECOR 与 BR-ED-STATE-002 收敛为"接受/拒绝/失效成立即复位，保存不承担装饰复位"；GreenReview 只挂载未裁决草稿，已裁决卡不补挂。 |
+| 2026-11-25 | ED-INITIAL-FIT-VIEW-RESTORE-01 | 新增 BR-ED-DATA-012：文档首次适宽一次、固定 zoom、按文档持久化滚动并在布局稳定后恢复；视图态不影响文档内容/dirty。 |

@@ -167,7 +167,7 @@ changed_files:
   - 完成 Issue Trace、Scope Lock 与本运行时报告。
 - `docs/00_core/A-CORE-C-R-01_ADUS.md`
   - 由 `governance:generate` 刷新至 211 个 @GOV 块、49 个术语。
-- `docs/01_modules/SYS/A-SYS-I-P-04_BDocx代理编辑能力协议.md`
+- `docs/01_modules/SYS/docx/A-SYS-I-P-04_BDocx代理编辑能力协议.md`
   - 统一 BDocxCapabilityManifest 的图片支持等级、ImageOperation 与代理声明边界。
 - `docs/01_modules/AG/A-AG-M-D-01_代理功能需求描述.md`
 - `docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md`

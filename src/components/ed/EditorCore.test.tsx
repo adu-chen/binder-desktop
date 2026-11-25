@@ -783,3 +783,200 @@ it("HTML 正文输入和保存沿用正在运行的 iframe，写回完整 HTML",
     close.mockRestore();
   }
 });
+
+// covers: BR-ED-DATA-010, BR-CORE-STATE-001, BR-DE-STATE-001
+it("新建 HTML 文档的 replace_document 初始内容自动完成草稿预览并支持回滚，不卡在 queued", async () => {
+  const { Editor: DocumentEditor } = await import("./Editor");
+  const { applyEditOps, getActiveDocumentContent } = await import("../../services/edLocate");
+  const { deStore } = await import("../../store/deStore");
+  const prv = await import("../../services/prvService");
+  const open = vi.spyOn(prv, "openHtmlPreview").mockResolvedValue({
+    id: "preview-create-id",
+    scriptStatus: "enabled",
+    url: "binder-preview://localhost/preview-create-id/new.html",
+  });
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+  const initialHtml = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>body{color:#111}</style></head><body><h1>黎曼猜想</h1><canvas></canvas><script>draw()</script></body></html>';
+  deStore.reset();
+  edStore.loadDoc("new.html", "", 1, null, "html_file", "text");
+  const rangeRects = Range.prototype.getClientRects;
+  const rangeBounds = Range.prototype.getBoundingClientRect;
+  Range.prototype.getClientRects = () => document.body.getClientRects();
+  Range.prototype.getBoundingClientRect = () => document.body.getBoundingClientRect();
+  const view = render(<DocumentEditor />);
+  try {
+    act(() => {
+      deStore.addDiff({
+        diffId: "diff-html-init",
+        sessionId: "s-1",
+        turnId: "t-1",
+        createdAt: Date.now(),
+        blockId: "",
+        blockIndex: null,
+        relPath: "new.html",
+        locationLabel: "新文档初始内容",
+        patchKind: "replace_document",
+        draftMode: "current_editor",
+        snapshotSource: "active_editor_session",
+        baseSessionVersion: 1,
+        baseContentHash: edStore.getSnapshot().sessions["new.html"]?.contentHash,
+        previewContinuationRequired: false,
+        title: "AI 建议新建 new.html",
+        before: "",
+        after: initialHtml,
+        state: "pending",
+        draftPreviewState: "queued",
+        readonly: false,
+      });
+    });
+    await waitFor(() => {
+      const card = deStore.getSnapshot().diffs.find((item) => item.diffId === "diff-html-init");
+      expect(card?.draftPreviewState).toBe("applied");
+      expect(card?.draftApplied).toBe(true);
+    });
+    expect(edStore.getSnapshot().loadedContent).toBe(initialHtml);
+    expect(getActiveDocumentContent("html_file", "text")).toBe(initialHtml);
+    await waitFor(() => expect(view.getByTitle("HTML 交互预览")).toBeTruthy());
+
+    // 拒绝回滚同样经 replace_document 恢复空源码投影，不破坏 html_file 绑定
+    act(() => {
+      const rolled = applyEditOps([{ op: "replace_document", content: "", format: "html_file", contentFormat: "text" }]);
+      expect(rolled).toEqual({ ok: true });
+    });
+    expect(edStore.getSnapshot().loadedContent).toBe("");
+    expect(getActiveDocumentContent("html_file", "text")).toBe("");
+  } finally {
+    view.unmount();
+    deStore.reset();
+    Range.prototype.getClientRects = rangeRects;
+    Range.prototype.getBoundingClientRect = rangeBounds;
+    open.mockRestore();
+    close.mockRestore();
+  }
+});
+
+// covers: BR-ED-DATA-010, BR-PRV-DATA-004
+it("含外层 div 包装与多张穿插 SVG 图块的独立 HTML 可分段混排编辑并无损写回", async () => {
+  const { Editor: DocumentEditor } = await import("./Editor");
+  const { getActiveEditor, getActiveDocumentContent } = await import("../../services/edLocate");
+  const { inspectHtmlSource } = await import("./htmlSourceCodec");
+  const prv = await import("../../services/prvService");
+  let seq = 0;
+  const open = vi.spyOn(prv, "openHtmlPreview").mockImplementation(async () => ({
+    id: `preview-multi-${++seq}`,
+    scriptStatus: "enabled",
+    url: `binder-preview://localhost/preview-multi-${seq}/article.html`,
+  }));
+  const close = vi.spyOn(prv, "closeEmbeddedComponent").mockResolvedValue();
+  const source = [
+    '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>.wrap{max-width:860px}</style></head><body><div class="wrap">',
+    '<h1>黎曼猜想</h1>',
+    '<p>第一段导语</p>',
+    '<figure><svg viewBox="0 0 100 50"><rect width="100" height="50"/></svg><figcaption>图一</figcaption></figure>',
+    '<h2>第二节</h2>',
+    '<p>中间正文</p>',
+    '<figure><svg viewBox="0 0 100 50"><circle cx="25" cy="25" r="20"/></svg><figcaption>图二</figcaption></figure>',
+    '<blockquote>结语引用</blockquote>',
+    '</div></body></html>',
+  ].join("\n");
+
+  const inspected = inspectHtmlSource(source);
+  expect("islands" in inspected && inspected.islands?.length).toBe(2);
+  expect("proseGroups" in inspected && inspected.proseGroups?.map((g) => g.map((b) => b.tag))).toEqual([
+    ["h1", "p"],
+    ["h2", "p"],
+    ["blockquote"],
+  ]);
+
+  edStore.loadDoc("article.html", source, 1, null, "html_file", "text");
+  const rangeRects = Range.prototype.getClientRects;
+  const rangeBounds = Range.prototype.getBoundingClientRect;
+  Range.prototype.getClientRects = () => document.body.getClientRects();
+  Range.prototype.getBoundingClientRect = () => document.body.getBoundingClientRect();
+  const view = render(<DocumentEditor />);
+  try {
+    await waitFor(() => expect(view.getAllByTitle("HTML 交互预览")).toHaveLength(2));
+    expect(view.queryByText(/此页面整体运行/)).toBeNull();
+    const editor = getActiveEditor()!;
+    // 修改两张图之间夹着的正文段落
+    let midPos = -1;
+    let midSize = 0;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "paragraph" && node.textContent === "中间正文") {
+        midPos = pos;
+        midSize = node.nodeSize;
+      }
+    });
+    expect(midPos).toBeGreaterThan(0);
+    act(() => {
+      editor.chain().setTextSelection({ from: midPos + 1, to: midPos + midSize - 1 }).insertContent("修改后的中间正文").run();
+    });
+    const updated = getActiveDocumentContent("html_file", "text")!;
+    expect(updated).toContain("<p>修改后的中间正文</p>");
+    expect(updated).toContain('<div class="wrap">');
+    expect(updated).toContain("<figcaption>图一</figcaption>");
+    expect(updated).toContain("<figcaption>图二</figcaption>");
+  } finally {
+    view.unmount();
+    Range.prototype.getClientRects = rangeRects;
+    Range.prototype.getBoundingClientRect = rangeBounds;
+    open.mockRestore();
+    close.mockRestore();
+  }
+});
+
+// covers: BR-ED-DATA-012
+it("新打开的流式文档首次取编辑区宽度并固定，编辑区 resize 不会再次改宽", async () => {
+  const { Editor: DocumentEditor } = await import("./Editor");
+  localStorage.clear();
+  edStore.reset();
+  edStore.loadDoc("auto-fit.txt", "第一行\n第二行", 1, null, "text", "text");
+  let editorWidth = 960;
+  const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get() {
+      if (this instanceof HTMLElement && this.classList.contains("editor-paper")) return editorWidth;
+      return originalClientWidth?.get?.call(this) ?? originalClientWidth?.value ?? 0;
+    },
+  });
+  const view = render(<DocumentEditor />);
+  try {
+    await waitFor(() => {
+      const prefs = JSON.parse(localStorage.getItem("binder.ed.viewprefs.auto-fit.txt") ?? "null");
+      expect(prefs).toMatchObject({ contentWidth: 960, fitInitialized: true });
+    });
+    editorWidth = 1180;
+    act(() => window.dispatchEvent(new Event("resize")));
+    expect(JSON.parse(localStorage.getItem("binder.ed.viewprefs.auto-fit.txt")!)).toMatchObject({
+      contentWidth: 960,
+      fitInitialized: true,
+    });
+  } finally {
+    view.unmount();
+    if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
+    else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+  }
+});
+
+// covers: BR-ED-DATA-012
+it("重新打开文档时恢复已保存的缩放与滚动位置，且不产生脏态", async () => {
+  const { Editor: DocumentEditor } = await import("./Editor");
+  const { edViewPrefsStore } = await import("../../store/edViewPrefsStore");
+  const path = `restore-${Math.random()}.txt`;
+  localStorage.clear();
+  edViewPrefsStore.setZoom(path, 1.15);
+  edViewPrefsStore.setScrollTop(path, 8400);
+  edStore.reset();
+  edStore.loadDoc(path, "恢复阅读位置", 1, null, "text", "text");
+  const view = render(<DocumentEditor />);
+  try {
+    await waitFor(() => {
+      expect(view.container.querySelector(".editor-paper")?.scrollTop).toBe(8400);
+    });
+    expect(edStore.getSnapshot().tabState).toBe("saved");
+    expect(edViewPrefsStore.getPrefs(path).zoom).toBe(1.15);
+  } finally {
+    view.unmount();
+  }
+});

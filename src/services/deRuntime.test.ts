@@ -1028,7 +1028,7 @@ describe("deStore 状态投影（SM-DE-01）", () => {
     }
   });
 
-  it("草稿 diff：应用到编辑器后保留标记，accepted 保存后清理 GreenReview 标记", () => {
+  it("草稿 diff：应用后保留草稿标记；accepted 立即无 GreenReview，保存只标记落盘", () => {
     deStore.addDiff({ ...mk("d", "pending"), relPath: "a.md", blockId: "b1" });
     deStore.markDraftApplied("d", "base", "saved");
     expect(deStore.getSnapshot().diffs[0]).toMatchObject({
@@ -1037,7 +1037,9 @@ describe("deStore 状态投影（SM-DE-01）", () => {
       draftBaseTabState: "saved",
       draftSaved: false,
     });
+    expect(toGreenReview("pending")).toBe("pending");
     deStore.applyBackendState("d", "Accepted", true);
+    expect(toGreenReview("accepted")).toBeNull();
     deStore.markDraftSaved("a.md");
     expect(deStore.getSnapshot().diffs[0]).toMatchObject({ state: "accepted", draftSaved: true });
   });
@@ -1078,13 +1080,14 @@ describe("deStore 状态投影（SM-DE-01）", () => {
     });
   });
 
-  it("toGreenReview 映射：rejected/error→null，过渡态→applying，pending/conflict→pending", () => {
-    expect(toGreenReview("rejected")).toBeNull();
+  it("toGreenReview 映射：仅未裁决卡有装饰；accepted/rejected/expired/error→null", () => {
+    expect(toGreenReview("pending")).toBe("pending");
+    expect(toGreenReview("conflict")).toBe("pending");
     expect(toGreenReview("validating")).toBe("applying");
     expect(toGreenReview("applying")).toBe("applying");
-    expect(toGreenReview("accepted")).toBe("accepted");
-    expect(toGreenReview("expired")).toBe("expired");
-    expect(toGreenReview("conflict")).toBe("pending");
+    expect(toGreenReview("accepted")).toBeNull();
+    expect(toGreenReview("rejected")).toBeNull();
+    expect(toGreenReview("expired")).toBeNull();
     expect(toGreenReview("error")).toBeNull();
   });
 

@@ -4,7 +4,7 @@
 
 import { countToday } from './usage.mjs';
 
-const DAILY_QUOTA = Number(process.env.GW_DAILY_QUOTA ?? 50);
+const DAILY_QUOTA = Number(process.env.GW_DAILY_QUOTA ?? 5000);
 
 /** 订阅 + 额度裁决：{ verdict:'passed'|'denied', reason?, used?, limit? }。 */
 export function evaluate(userId) {

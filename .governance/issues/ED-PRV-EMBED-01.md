@@ -117,7 +117,7 @@ allowed_files:
   - .governance/issues/ED-PRV-EMBED-01.md
   - docs/00_core/A-CORE-C-R-01_ADUS.md
   - docs/01_modules/ED/A-ED-M-T-01_编辑器技术设计.md
-  - docs/01_modules/ED/A-ED-X-R-08_文档嵌入块设计验证.md
+  - docs/01_modules/ED/markdown/R-ED-X-R-08_文档嵌入块设计验证.md
   - docs/01_modules/ED/A-ED-M-D-01_编辑器功能需求描述.md
   - docs/01_modules/PRV/A-PRV-M-D-01_预览输出功能需求描述.md
   - docs/01_modules/PRV/A-PRV-X-R-01_组件预览设计验证.md

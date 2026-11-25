@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useWorkspaceShell } from "../store/workspaceShell";
 import { LeftRail, type RailPanelId } from "../components/shell/LeftRail";
 import { Splitter } from "../components/shell/Splitter";
@@ -45,6 +45,25 @@ export function Workbench() {
   const { sideW, chatW } = useLayoutStore();
   const { tabs, activeTabId } = useTabsStore();
   const activeTab = tabs.find((t) => t.id === activeTabId);
+  const prevTabsRef = useRef({
+    count: tabs.length,
+    activeId: activeTabId,
+  });
+
+  // 无编辑器标签时复用现有 editorVisible 隐藏编辑区；打开或激活文档时自动显示。
+  // 关闭非最后一个标签、或在有标签时手动隐藏，不因 tab 数变化强制改变用户选择。
+  useLayoutEffect(() => {
+    const prev = prevTabsRef.current;
+    if (tabs.length === 0) {
+      setEditorVisible(false);
+    } else if (prev.count === 0 || activeTabId !== prev.activeId) {
+      setEditorVisible(true);
+    }
+    prevTabsRef.current = {
+      count: tabs.length,
+      activeId: activeTabId,
+    };
+  }, [tabs, activeTabId]);
   // 面板重挂键：workspace 变更即重挂 FileTree/Editor/AgentPanel，载入新项目内容。
   const wsKey = activeWorkspace?.workspaceId ?? "none";
   // 启动状态机广播监听（A-CORE-X-L-04 §5.5 · X-FORBID-007）：后端 SM-* 转移经 IPC 投影到 store。
@@ -63,6 +82,8 @@ export function Workbench() {
   };
   const editorTrack = editorVisible ? "minmax(0, 1fr)" : "0px";
   const agentTrack = agentVisible ? (editorVisible ? "var(--chat-w)" : "minmax(0, 1fr)") : "0px";
+  // 编辑器与 Agent 同时隐藏时，侧栏独占剩余宽度；不再留下无内容轨道。
+  const sideOnly = !editorVisible && !agentVisible;
   // 侧栏视图页签：工作区（文件树）与大纲同属 WS 模块，共用一个头部切换。
   // 页签只改视图投影，不改变大纲 store / 跳转逻辑，也不产生后端状态。
   const sidePanelTabs = (
@@ -88,7 +109,7 @@ export function Workbench() {
 
   return (
     <div
-      className="workbench"
+      className={"workbench" + (sideOnly ? " is-side-only" : "")}
       style={{ "--side-w": `${sideW}px`, "--chat-w": `${chatW}px` } as CSSProperties}
     >
       <AppTitleBar />
@@ -126,14 +147,16 @@ export function Workbench() {
 
       <div className="work" style={{
         position: "relative",
-        gridTemplateColumns: `var(--rail-w) var(--side-w) ${editorVisible || agentVisible ? "var(--gutter-w)" : "0px"} ${editorTrack} ${editorVisible && agentVisible ? "var(--gutter-w)" : "0px"} ${agentTrack}`,
+        gridTemplateColumns: sideOnly
+          ? "var(--rail-w) minmax(0, 1fr) 0px 0px 0px 0px"
+          : `var(--rail-w) var(--side-w) ${editorVisible || agentVisible ? "var(--gutter-w)" : "0px"} ${editorTrack} ${editorVisible && agentVisible ? "var(--gutter-w)" : "0px"} ${agentTrack}`,
       }}>
         <LeftRail
           active={activePanel === "outline" ? "files" : activePanel}
           onChange={setActivePanel}
           onOpenSettings={() => setSettingsOpen(true)}
         />
-        <aside className="side">
+        <aside className={"side" + (activePanel === "files" ? " side-files" : "")}>
           {activePanel === "files" ? (
             // 按 workspaceId 重挂：切换项目即刷新文件树为新项目内容（PI-FE-10）。
             <FileTree key={wsKey} headerTabs={sidePanelTabs} />

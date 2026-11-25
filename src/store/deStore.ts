@@ -89,8 +89,8 @@ export function mapWsApplyState(s: RustDiffApplyState): DiffCardState | null {
   }
 }
 
-/** GreenReview 4 态（参考稿 §6.7）——由 DiffCardState 派生，叠加在编辑器正文。 */
-export type GreenReviewState = "pending" | "applying" | "accepted" | "expired";
+/** GreenReview 2 态——由 DiffCardState 派生，只覆盖尚未裁决的卡；终态不再保留装饰。 */
+export type GreenReviewState = "pending" | "applying";
 
 /** expired 5 种细分原因（参考稿 §6.1，每种引导"重新生成"而非技术报错）。 */
 export type ExpiredReason =
@@ -185,7 +185,7 @@ export interface DiffView {
    *  用于 D4 修复（A-CORE-C-T-01 §5.4）：避免 pending_diff 覆盖后真实脏态丢失。
    *  true = 用户在 diff 到来前已编辑过文档，裁决后（accepted/rejected）应恢复为 dirty。 */
   draftBaseDirty?: boolean;
-  /** 草稿已随普通保存链落盘，编辑器 GreenReview 应复位，但 DiffCard 记录保留。 */
+  /** 草稿已随普通保存链落盘；GreenReview 已在接受时复位，本字段只保留卡片/历史投影的落盘效果。 */
   draftSaved?: boolean;
   expiredReason?: ExpiredReason;
   conflictWith?: string; // conflict 态：重叠的另一条 diff id
@@ -296,22 +296,20 @@ function traceDraftPreview(id: string, state: Exclude<DraftPreviewState, "queued
   })}`);
 }
 
-/** DiffCardState → GreenReview 4 态（rejected/error → 无装饰）。 */
+/** DiffCardState → GreenReview 2 态（仅未裁决卡；accepted/rejected/expired/error → 无装饰）。
+ *  终态复位由裁决态派生，保存不再调整装饰。 */
 export function toGreenReview(s: DiffCardState): GreenReviewState | null {
   switch (s) {
     case "pending":
     case "conflict":
       return "pending";
-    case "error":
-      return null;
     case "validating":
     case "applying":
       return "applying";
     case "accepted":
-      return "accepted";
-    case "expired":
-      return "expired";
     case "rejected":
+    case "expired":
+    case "error":
       return null;
   }
 }
@@ -439,6 +437,7 @@ export const deStore = {
     if (transitioned) traceDraftPreview(id, "applied");
   },
 
+  /** 标记草稿已随普通保存链落盘；只更新落盘效果与卡片文字，不参与 GreenReview 复位。 */
   markDraftSaved(relPath: string) {
     setDiffs(
       state.diffs.map((d) => {

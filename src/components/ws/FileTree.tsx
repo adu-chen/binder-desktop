@@ -103,6 +103,16 @@ const CREATE_FORMATS = [
 
 type CreateFormatKey = (typeof CREATE_FORMATS)[number]["key"];
 
+/** 文件树底部计数用：可直接进入编辑器链的文件类型；原生 docx/doc 仅预览，不计入。 */
+const DIRECT_EDITABLE_DOC_TYPES = new Set(["md", "markdown", "txt", "text", "html"]);
+
+function isDirectlyEditableDoc(doc: DocRefView): boolean {
+  if (doc.isDir) return false;
+  if (doc.isBDocx) return true;
+  if (doc.docType === "docx") return doc.relPath.toLowerCase().endsWith(".draft.docx");
+  return DIRECT_EDITABLE_DOC_TYPES.has(doc.docType);
+}
+
 export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   const { docs, status, error } = useWsStore();
   const { sessions } = useEdStore();
@@ -116,6 +126,26 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     () => new Set(docs.filter((d) => !d.isDir && /\.draft\.docx$/i.test(d.relPath)).map((d) => d.relPath)),
     [docs],
   );
+
+  const counts = useMemo(() => {
+    let editable = 0;
+    let files = 0;
+    const folders = new Set<string>();
+    for (const doc of docs) {
+      if (doc.isDir) {
+        folders.add(doc.relPath);
+        continue;
+      }
+      files += 1;
+      if (isDirectlyEditableDoc(doc)) editable += 1;
+      const parts = doc.relPath.split("/").filter(Boolean);
+      for (let i = 1; i < parts.length; i += 1) {
+        folders.add(parts.slice(0, i).join("/"));
+      }
+    }
+    const dirty = Object.values(sessions).filter((session) => isDirtyTabState(session.tabState)).length;
+    return { dirty, editable, files, folders: folders.size };
+  }, [docs, sessions]);
 
   // 投影每个已打开文档会话的真实态到对应节点（优先级 external > pending > dirty；X-FORBID-007）。
   const { stateOverride, pendingCount } = useMemo(() => {
@@ -688,8 +718,17 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     </div>
   );
 
+  const refreshTitle = status === "ready"
+    ? "文件树已刷新"
+    : status === "loading"
+      ? "文件树刷新中"
+      : status === "idle"
+        ? "等待刷新文件树"
+        : `文件树刷新失败${error ? `：${error}` : ""}`;
+  const countsTitle = `未保存 ${counts.dirty} · 可编辑 ${counts.editable} · 文件 ${counts.files} · 文件夹 ${counts.folders}`;
+
   return (
-    <>
+    <div className="ftn-shell">
       <div className="ftn-top">
         {header}
         {searchBox}
@@ -697,10 +736,29 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
         {confirmBanner && !pendingConfirm?.anchor ? confirmBanner : null}
         {noticeBanner}
       </div>
-      {body}
+      <div className="ftn-body">{body}</div>
+      <div className="ftn-statusbar" aria-label="文件树状态栏">
+        <span
+          className={`ftn-status-refresh is-${status}`}
+          role="status"
+          title={refreshTitle}
+          aria-label={refreshTitle}
+        >
+          {status === "ready" ? "✓" : status === "error" ? "!" : status === "idle" ? "·" : "↻"}
+        </span>
+        <span className="ftn-status-counts" title={countsTitle} aria-label={countsTitle}>
+          <span className={counts.dirty > 0 ? "is-dirty" : undefined}>{counts.dirty}</span>
+          <span className="ftn-status-sep">/</span>
+          <span>{counts.editable}</span>
+          <span className="ftn-status-sep">/</span>
+          <span>{counts.files}</span>
+          <span className="ftn-status-sep">/</span>
+          <span>{counts.folders}</span>
+        </span>
+      </div>
       {confirmBanner && pendingConfirm?.anchor ? confirmBanner : null}
       {contextMenu}
       {newMenuEl}
-    </>
+    </div>
   );
 }

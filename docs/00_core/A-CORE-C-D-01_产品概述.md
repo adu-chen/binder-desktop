@@ -65,7 +65,7 @@ AI 的所有文档修改以提案（diff）形式呈现，用户始终保有裁�
 | 文档逻辑状态优先、CreateDocumentBundle 新建生命周期 | AG/DE/ED/WS/SYS | REQ-CORE-010 |
 
 **v1 OUT（明确不做，APC §1 + 本次确认）**：多人实时协同、内容云同步、插件市场、
-脱离写作场景的通用聊天助手、**Excel/PPT 编辑**。
+脱离写作场景的通用聊天助手、**Excel 原件就地编辑**。
 
 ## §4 核心使用场景与主流程（产品级）
 
@@ -89,7 +89,7 @@ CreateDocumentBundle；用户通过 DecisionRequest 前置授权后，WS 重新�
 **S2 多文件文档构建（CBT）**：用户描述目标 → agent 规划并跨文件构建 → 可中断/接管 →
 产物写入 workspace（构建状态机，APC §6）。详见 CBT 模块 M-D/M-S。
 
-**S3 原生 DOCX 只读预览与 BDocx 双轨编辑**：点击原生 `.docx` → 在 `PRV` 进入原生流式分页只读预览（`DocxPreview`，零 LibreOffice/Pandoc 调用），原文件只读不写回；提供即时「创建编辑草稿 / 打开编辑草稿」入口，一键创建或打开同目录 `*.draft.docx`（编辑草稿，属 `BDocx`）并进入 `ED` 编辑。通过 Binder 新建、Agent 创建或由原生 DOCX 衍生的 `BDocx` 文件直接进入 `ED` 编辑，由纯 Rust 原生 OOXML 引擎与 `Office` 风格工具栏承载，保存时通过外科手术块修补写回当前 `BDocx`（未修改块字节无损保留）。Excel/PPT/音视频仍保持只读预览与打印/导出（Excel/PPT 仍不做编辑；`md/txt ↔ docx` 导出由纯 Rust 引擎承接，零 Pandoc 依赖）。
+**S3 原生 DOCX 只读预览与 BDocx 双轨编辑**：点击原生 `.docx` → 在 `PRV` 进入原生流式分页只读预览（`DocxPreview`，零 LibreOffice/Pandoc 调用），原文件只读不写回；提供即时「创建编辑草稿 / 打开编辑草稿」入口，一键创建或打开同目录 `*.draft.docx`（编辑草稿，属 `BDocx`）并进入 `ED` 编辑。通过 Binder 新建、Agent 创建或由原生 DOCX 衍生的 `BDocx` 文件直接进入 `ED` 编辑，由纯 Rust 原生 OOXML 引擎与 `Office` 风格工具栏承载，保存时通过外科手术块修补写回当前 `BDocx`（未修改块字节无损保留）。Excel/PPT/音视频仍保持只读预览与打印/导出（PPTX 编辑另见 REQ-CORE-020，标准 XLSX 编辑另见 REQ-CORE-021；`md/txt ↔ docx` 导出由纯 Rust 引擎承接，零 Pandoc 依赖）。
 
 **S3a 最小格式转换副本**：用户请求 `TXT → Markdown` 或 `Markdown → TXT` → 系统读取打开来源的
 LogicalState，或读取未打开来源的 DiskState 并标明读取时点 → 生成标明输入/输出格式、目标路径与保真/损失的
@@ -139,9 +139,9 @@ req_id: REQ-CORE-004
 title: 原生 DOCX 只读预览与 BDocx 原生 OOXML 双轨编辑
 owner_module: CORE
 status: active
-summary: 原生 DOCX（非 BDocx）与 BDocx（原生 DOCX 的编辑草稿 `*.draft.docx` 及通过 Binder 文件树/Agent 新建的 `.docx`）采用清晰双轨：原生 DOCX 在 PRV 以原生流式分页引擎只读预览并保护源文件不被直接写回，支持即时创建或打开编辑草稿（EditDraft）并进入 ED；BDocx 直接进入 ED，由纯 Rust 原生 OOXML 引擎（`native_docx`）解析与外科手术级块修补保存，零 LibreOffice/Pandoc 外部子进程依赖。PRV 提供 `md/txt ↔ docx` 纯 Rust 导出与系统打印；Excel/PPT/音视频仅预览、打印与导出，不含 Excel/PPT 编辑
+summary: 原生 DOCX（非 BDocx）与 BDocx（原生 DOCX 的编辑草稿 `*.draft.docx` 及通过 Binder 文件树/Agent 新建的 `.docx`）采用清晰双轨：原生 DOCX 在 PRV 以原生流式分页引擎只读预览并保护源文件不被直接写回，支持即时创建或打开编辑草稿（EditDraft）并进入 ED；BDocx 直接进入 ED，由纯 Rust 原生 OOXML 引擎（`native_docx`）解析与外科手术级块修补保存，零 LibreOffice/Pandoc 外部子进程依赖。PRV 提供 `md/txt ↔ docx` 纯 Rust 导出与系统打印；Excel/PPT/音视频仅预览、打印与导出，普通 PPTX 编辑另见 REQ-CORE-020，标准 XLSX 新建及副本编辑见 REQ-CORE-021
 source_doc: APC §1、DOCX-NATIVE-ALIGNMENT-01、2026-11-09 人类裁决
-acceptance: 点击原生 DOCX 在 PRV 进入原生流式分页只读预览且原文件不被修改，可通过即时动作创建/打开同目录 `*.draft.docx` 并跳转 ED；BDocx（含编辑草稿与 Binder 新建 DOCX）直接进入 ED，支持标题、样式、列表、表格与列宽、边框底纹框（Callout）、公式（OMML）、封面页、目录、页面设置及受控工作区图片等纯 Rust OOXML 往返编辑，复杂 OOXML 特性只读保护、未修改块字节无损保留；`md/txt ↔ docx` 导出与预览全链路零 Pandoc/LibreOffice 调用；全产品无 Excel/PPT 编辑入口
+acceptance: 点击原生 DOCX 在 PRV 进入原生流式分页只读预览且原文件不被修改，可通过即时动作创建/打开同目录 `*.draft.docx` 并跳转 ED；BDocx（含编辑草稿与 Binder 新建 DOCX）直接进入 ED，支持标题、样式、列表、表格与列宽、边框底纹框（Callout）、公式（OMML）、封面页、目录、页面设置及受控工作区图片等纯 Rust OOXML 往返编辑，复杂 OOXML 特性只读保护、未修改块字节无损保留；`md/txt ↔ docx` 导出与预览全链路零 Pandoc/LibreOffice 调用；Excel 原件只读，标准 XLSX 新建及副本编辑按 REQ-CORE-021 验收，PPTX 编辑按 REQ-CORE-020 验收
 -->
 
 <!-- REQ
@@ -340,6 +340,28 @@ open_issues: 记忆条目模型、手工管理/关闭交互、来源模型、显
 3. 与路线图 §4 构建阶段对齐：P1 先行 SYS 底座 + 云接口契约，再 P2 workspace/编辑核心。
 4. 范围或定位变更先经 APC 授权再回写本文。
 
+## 普通 PPTX 完整编辑
+
+<!-- REQ
+req_id: REQ-CORE-020
+title: 普通 PPTX 的人工编辑、代理编辑与整稿构建
+owner_module: CORE
+status: active
+summary: 首版一次交付 ED-M-D-02 定义的 F1–F9，人工与代理共用对象操作，逐批可见、每轮每稿裁决。
+source_doc: 2026-11-23 产品负责人确认 PPTX 首版范围
+acceptance: VAL-X-V-06 各项通过，确认共享对象影响范围、兼容部件保真及 PowerPoint 重开结果。
+-->
+
+<!-- REQ
+req_id: REQ-CORE-021
+title: 标准 XLSX 工作簿编辑
+owner_module: CORE
+status: active
+summary: 工作区支持新建标准 XLSX 与显式创建可编辑副本。原件只读，手工与代理共享文件会话，代理沿用 Diff Edit。
+source_doc: APC §1、2026-11-23 XLSX 范围及 D1–D3 裁决
+acceptance: 手改未保存值可被授权代理读取；拒绝保留手改；接受并保存后 Excel 重开结果正确，原件摘要保持一致。
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -363,3 +385,5 @@ open_issues: 记忆条目模型、手工管理/关闭交互、来源模型、显
 | 2026-09-03 | v2.6 | AG-ADAPTIVE-RUNTIME-REQ-01：在既有 Agent 1.0 范围内明确模型主导语义与路线、运行时主导动态授权；IntentResult 去除工具授权职责，TaskRun/TaskPlan 改为事件事实投影，并消除 AgentEdit 与 Build 双模式歧义。 |
 | 2026-11-07 | v2.7 | DOCX-NATIVE-ENGINE-01：全面升级 REQ-CORE-004，彻底废除 BDocx 降级副本限制；原生 DOCX 原地直接编辑与流式分页预览确立为一等公民需求，底层采用纯 Rust 原生 OOXML 引擎与外科手术修补机制保障 100% 块级保真。 |
 | 2026-11-09 | v2.8 | DOCX-NATIVE-ALIGNMENT-01（人类裁决 1a）：恢复并锚定「原生 DOCX 只读预览 + 即时创建/打开编辑草稿（EditDraft）」与「BDocx 直接原生 OOXML 编辑」清晰双轨边界，确立 `md/txt ↔ docx` 导出纯 Rust 化与零 Pandoc/LibreOffice 外部子进程目标，消除文档与代码四重撕裂及禁用别名残留。 |
+| 2026-11-23 | PPTX G1 | 新增 REQ-CORE-020 并更新产品边界。 |
+| 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |

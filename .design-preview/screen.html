@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1680" />
+<title>Binder · UI Refresh Directions</title>
+<script>
+  const theme = new URLSearchParams(location.search).get('theme') || 'quiet';
+  document.documentElement.setAttribute('data-theme', theme);
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Literata:opsz,wght@7..72,400;7..72,500;7..72,600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="base.css" />
+<link rel="stylesheet" href="themes.css" />
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7H5v-4"/><path d="M5 7c3.4-3.4 8.6-3.4 12 0s3.4 8.6 0 12"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 7h4v-4"/><path d="M19 7c-3.4-3.4-8.6-3.4-12 0s-3.4 8.6 0 12"/></symbol>
+  <symbol id="i-bold" viewBox="0 0 24 24"><path d="M7 4h6a4 4 0 0 1 0 8H7z"/><path d="M7 12h7a4 4 0 0 1 0 8H7z"/></symbol>
+  <symbol id="i-italic" viewBox="0 0 24 24"><path d="M10 4h7M7 20h7M14 4l-4 16"/></symbol>
+  <symbol id="i-underline" viewBox="0 0 24 24"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M5 20h14"/></symbol>
+  <symbol id="i-align" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h16"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+  <symbol id="i-quote" viewBox="0 0 24 24"><path d="M5 11h5V6H5zM14 11h5V6h-5z"/><path d="M5 11v3a3 3 0 0 0 3 3M14 11v3a3 3 0 0 0 3 3"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></symbol>
+  <symbol id="i-highlight" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16l9-9 3 3-9 9H7z"/></symbol>
+  <symbol id="i-comment" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8M8 13h5"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M8 12l6-6a3 3 0 0 1 4 4l-7 7a4 4 0 0 1-6-6l7-7"/></symbol>
+  <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M5 12l14-7-5 14-2-5z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 18l5-5 4 4 3-3 4 4"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="titlebar">
+    <div class="traffic"><i></i><i></i><i></i></div>
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 20 20" aria-hidden="true">
+        <rect x="0" y="1" width="20" height="2.6" fill="currentColor"/>
+        <rect x="0" y="5.8" width="11.2" height="2.6" fill="currentColor"/>
+        <rect x="0" y="10.6" width="20" height="2.6" fill="var(--brand)"/>
+        <rect x="0" y="15.4" width="14.4" height="2.6" fill="currentColor"/>
+      </svg>
+      <span class="word">binder<span class="dot">.</span></span>
+    </div>
+    <div class="crumbs"><span>长夜与灯</span><span class="sep">/</span><span>草稿</span><span class="sep">/</span><b>02-慢就是快.md</b></div>
+    <div class="title-actions">
+      <div class="cmd-hint">⌘K 提问</div>
+      <div class="model-chip"><span class="pulse"></span>DEEPSEEK V3.2</div>
+      <div class="avatar">陈</div>
+    </div>
+  </header>
+
+  <div class="body">
+    <nav class="rail">
+      <div class="rail-item active"><svg class="ic"><use href="#i-folder"/></svg><span>工作区</span></div>
+      <div class="rail-item"><svg class="ic"><use href="#i-sparkle"/></svg><span>记忆</span></div>
+      <div class="rail-item"><svg class="ic"><use href="#i-book"/></svg><span>知识</span></div>
+      <div class="rail-item"><svg class="ic"><use href="#i-grid"/></svg><span>模板</span></div>
+      <div class="rail-item"><svg class="ic"><use href="#i-clock"/></svg><span>时间轴</span></div>
+      <div class="rail-foot">
+        <svg class="ic"><use href="#i-settings"/></svg>
+        <svg class="ic"><use href="#i-history"/></svg>
+      </div>
+    </nav>
+
+    <aside class="side">
+      <div class="ws">
+        <div class="ws-icon">夜</div>
+        <div class="ws-main">
+          <div class="ws-name">长夜与灯</div>
+          <div class="ws-path">~/Documents/长夜与灯</div>
+        </div>
+        <svg class="ic"><use href="#i-chev"/></svg>
+      </div>
+      <div class="search"><svg class="ic"><use href="#i-search"/></svg><span>搜索文件与内容</span><kbd>⌘P</kbd></div>
+      <div class="tree">
+        <div class="tree-label"><svg class="ic"><use href="#i-chev"/></svg>草稿<span class="n">04</span></div>
+        <div class="frow"><svg class="ic"><use href="#i-file"/></svg><span class="fname">00-序章.md</span></div>
+        <div class="frow"><svg class="ic"><use href="#i-file"/></svg><span class="fname">01-夜航.md</span></div>
+        <div class="frow active"><svg class="ic"><use href="#i-file"/></svg><span class="fname">02-慢就是快.md</span><span class="badge">2</span></div>
+        <div class="frow"><svg class="ic"><use href="#i-file"/></svg><span class="fname">03-未命名.md</span><span class="dirty"></span></div>
+        <div class="tree-label"><svg class="ic"><use href="#i-chev"/></svg>资料<span class="n">03</span></div>
+        <div class="frow"><svg class="ic"><use href="#i-file"/></svg><span class="fname">风格指南.md</span></div>
+        <div class="frow"><svg class="ic"><use href="#i-file"/></svg><span class="fname">读者来信.md</span></div>
+        <div class="frow"><svg class="ic"><use href="#i-file"/></svg><span class="fname">参考-写作的伦理.pdf</span><span class="warn">!</span></div>
+        <div class="tree-label"><svg class="ic"><use href="#i-chev"/></svg>发布<span class="n">01</span></div>
+        <div class="frow"><svg class="ic"><use href="#i-file"/></svg><span class="fname">封面文案.md</span></div>
+      </div>
+      <div class="side-foot"><span class="dot"></span>本地工作区 · 12 个文件<span class="right">记忆 24</span></div>
+    </aside>
+
+    <main class="main">
+      <div class="tabs">
+        <div class="tab"><svg class="ic"><use href="#i-file"/></svg><span class="fname">00-序章.md</span></div>
+        <div class="tab active"><svg class="ic"><use href="#i-file"/></svg><span class="fname">02-慢就是快.md</span><span class="badge">2</span><span class="close">×</span></div>
+        <div class="tab"><svg class="ic"><use href="#i-file"/></svg><span class="fname">风格指南.md</span></div>
+        <div class="tab-add"><svg class="ic"><use href="#i-plus"/></svg></div>
+        <div class="space"></div>
+        <div class="tabs-right"><svg class="ic"><use href="#i-history"/></svg><svg class="ic"><use href="#i-more"/></svg></div>
+      </div>
+
+      <div class="toolbar">
+        <div class="tb-inner">
+          <div class="tb-btn"><svg class="ic"><use href="#i-undo"/></svg></div>
+          <div class="tb-btn"><svg class="ic"><use href="#i-redo"/></svg></div>
+          <div class="tb-sep"></div>
+          <div class="tb-style">正文<svg class="ic"><use href="#i-chev"/></svg></div>
+          <div class="tb-sep"></div>
+          <div class="tb-btn on"><svg class="ic"><use href="#i-bold"/></svg></div>
+          <div class="tb-btn"><svg class="ic"><use href="#i-italic"/></svg></div>
+          <div class="tb-btn"><svg class="ic"><use href="#i-underline"/></svg></div>
+          <div class="tb-sep"></div>
+          <div class="tb-btn"><svg class="ic"><use href="#i-align"/></svg></div>
+          <div class="tb-btn"><svg class="ic"><use href="#i-list"/></svg></div>
+          <div class="tb-btn"><svg class="ic"><use href="#i-quote"/></svg></div>
+          <div class="tb-btn"><svg class="ic"><use href="#i-link"/></svg></div>
+          <div class="tb-btn"><svg class="ic"><use href="#i-highlight"/></svg></div>
+          <div class="tb-btn"><svg class="ic"><use href="#i-comment"/></svg></div>
+          <div class="tb-right">
+            <span class="tb-count">2,418 字</span>
+            <div class="ai-btn"><svg class="ic"><use href="#i-sparkle"/></svg>AI 润色</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="canvas">
+        <div class="page-wrap">
+        <div class="spine">
+          <div class="spine-label">REVISIONS</div>
+          <div class="tick t1"><span>D-041</span></div>
+          <div class="tick t2"><span>D-042</span></div>
+        </div>
+          <div class="proof-note">
+            <div class="proof-num">1</div>
+            <div class="proof-text">删去比喻<br/>结尾收短</div>
+            <div class="proof-meta">BINDER · 14:32<br/>D-041 / PENDING</div>
+          </div>
+          <article class="page">
+            <div class="doc-kicker">
+              <span>CHAPTER 02 / DRAFT 03</span>
+              <span class="save"><i></i>SAVED 14:32</span>
+            </div>
+            <h1 class="doc-title">慢就是快</h1>
+            <p class="doc-sub">写作的节奏，不是速度的竞赛。</p>
+            <div class="doc-meta">
+              <span>长夜与灯</span><span class="sep">·</span><span>草稿 03</span><span class="sep">·</span><span>2,418 字</span><span class="sep">·</span><span>最后保存 14:32</span>
+            </div>
+            <div class="doc-body">
+              <p class="lead">写作最难的部分，从来不是把句子写出来，而是决定哪些句子不必写。</p>
+              <p>我们习惯把速度当作效率的同义词。但在长篇写作里，速度往往意味着绕开那些真正困难的问题：这段论证是否成立，这个转折是否必要，这个比喻是否只是装饰。</p>
+              <div class="diff-inline">
+                <span class="diff-tag">建议改写</span>
+                <p>AI 更像一位耐心的编辑，它不急着替你写完，而是把可以删掉的地方指给你看。</p>
+                <span class="proof-ref">1</span>
+              </div>
+              <p>真正的协作，不是让机器替你思考，而是让它把你从犹豫里推出来，再由你决定留下什么。</p>
+              <blockquote class="doc-quote">先确认，再生效。</blockquote>
+              <p>所以，慢不是目的。慢只是让判断重新回到你手里。当一句话被删掉时，你知道它为什么不该留；当一句话被留下时，你也知道它为什么值得。</p>
+              <p>这大概就是写作里最奢侈的部分：不是写得更快，而是想得更清楚。</p>
+              <div class="doc-end"><span>BINDER / 02</span><span>— 42 —</span></div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="diffstrip">
+        <span class="led"></span>
+        <span class="count-badge">2</span>
+        <span class="strip-text"><b>处待裁决</b></span>
+        <span class="strip-sub">第 3 段 · 第 5 段</span>
+        <div class="strip-actions">
+          <button class="btn ghost">全部拒绝 <kbd>⌫</kbd></button>
+          <button class="btn primary">全部接受 <kbd>↵</kbd></button>
+        </div>
+      </div>
+    </main>
+
+    <aside class="chat">
+      <div class="chat-head">
+        <span class="chat-title">协作</span>
+        <div class="seg"><span class="on">编辑</span><span>构建</span></div>
+        <svg class="ic"><use href="#i-plus"/></svg>
+        <svg class="ic"><use href="#i-more"/></svg>
+      </div>
+      <div class="chat-sessions">
+        <div class="session on">改第二节 <span class="x">×</span></div>
+        <div class="session">结构建议</div>
+        <div class="session-add"><svg class="ic"><use href="#i-plus"/></svg></div>
+      </div>
+      <div class="thread">
+        <div class="dayline">今天 14:31 · 本地会话</div>
+
+        <div class="msg user">
+          <div class="msg-head"><b>你</b><span class="time">14:31</span></div>
+          <div class="msg-body">第二节读起来有点急。把比喻删掉，语气再克制一点。</div>
+        </div>
+
+        <div class="msg assistant">
+          <div class="msg-head"><b>BINDER</b><span class="time">14:32</span></div>
+          <div class="msg-body">明白。我保留了论证的骨架，删去两处比喻，并把结尾收短。</div>
+        </div>
+
+        <div class="tool">
+          <div class="tool-ic"><svg class="ic"><use href="#i-file"/></svg></div>
+          <div class="tool-main">
+            <div class="tool-name">读取 02-慢就是快.md <span class="ci"><svg class="ic"><use href="#i-check"/></svg></span></div>
+            <div class="tool-meta">2,418 字 · 0.8s · 仅本地</div>
+          </div>
+          <span class="state">OK</span>
+        </div>
+
+        <div class="tool">
+          <div class="tool-ic"><svg class="ic"><use href="#i-sparkle"/></svg></div>
+          <div class="tool-main">
+            <div class="tool-name">检索 记忆 / 风格指南 <span class="ci"><svg class="ic"><use href="#i-check"/></svg></span></div>
+            <div class="tool-meta">3 条命中 · 0.3s</div>
+          </div>
+          <span class="state">OK</span>
+        </div>
+
+        <div class="diffcard">
+          <div class="dc-head">
+            <span class="dc-title">改写 · 第 3 段</span>
+            <span class="chip">待裁决</span>
+            <span class="more"><svg class="ic"><use href="#i-more"/></svg></span>
+          </div>
+          <div class="dc-body">
+            <div class="snip old"><span class="sign">−</span>AI 像一个不知疲倦的助手，随时准备替你把空白填满。</div>
+            <div class="snip new"><span class="sign">+</span>AI 更像一位耐心的编辑，它不急着替你写完，而是把可以删掉的地方指给你看。</div>
+          </div>
+          <div class="dc-foot">
+            <span class="dc-stat">+18 −24 · D-041</span>
+            <button class="btn sm ghost">拒绝 <kbd>⌫</kbd></button>
+            <button class="btn sm primary">接受 <kbd>↵</kbd></button>
+          </div>
+        </div>
+
+        <div class="pending-row">
+          <span class="badge">1</span>
+          第 5 段 · 收短结尾
+          <svg class="ic"><use href="#i-chev"/></svg>
+        </div>
+      </div>
+      <div class="composer">
+        <div class="ph">继续对它说……&nbsp;&nbsp;⌘↵ 发送</div>
+        <div class="composer-row">
+          <div class="c-btn"><svg class="ic"><use href="#i-at"/></svg></div>
+          <div class="c-btn"><svg class="ic"><use href="#i-paperclip"/></svg></div>
+          <span class="model">DEEPSEEK V3.2</span>
+          <div class="send"><svg class="ic"><use href="#i-send"/></svg></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="statusbar">
+    <div class="sb-item"><span class="ok"></span>就绪</div>
+    <span class="sb-sep"></span>
+    <div class="sb-item"><b>长夜与灯</b></div>
+    <span class="sb-sep"></span>
+    <div class="sb-item">12 文件</div>
+    <span class="sb-sep"></span>
+    <div class="sb-item">Markdown</div>
+    <div class="right">
+      <div class="sb-item">DeepSeek V3.2</div>
+      <span class="sb-sep"></span>
+      <div class="sb-item">Ln 42, Col 18</div>
+      <span class="sb-sep"></span>
+      <div class="sb-item"><span class="pend"></span>待裁决 2</div>
+      <span class="sb-sep"></span>
+      <div class="sb-item">100%</div>
+      <span class="sb-sep"></span>
+      <svg class="ic" style="width:12px;height:12px"><use href="#i-history"/></svg>
+    </div>
+  </footer>
+</div>
+
+<div class="spec" id="spec"></div>
+
+<script>
+const META = {
+  quiet: {
+    num: '01', cn: '静墨', en: 'QUIET INK',
+    desc: '保留纸张的体温，用宋体与黛蓝把界面收回书桌。裁决只剩一处朱砂。',
+    tags: ['PAPER', 'EDITORIAL', 'SERIF'],
+    palette: [['纸白', '#F5F1E7'], ['松烟', '#1A1712'], ['黛蓝', '#33475B'], ['朱砂', '#B6462E'], ['苔绿', '#446B52'], ['琥珀', '#A87A2A']],
+    fonts: [['Source Serif 4', '正文 / 标题 · 宋体', 'doc'], ['Inter', '界面 / 标签 · 苹方', 'ui'], ['IBM Plex Mono', '数据 / 编号', 'mono']]
+  },
+  instrument: {
+    num: '02', cn: '仪器', en: 'INSTRUMENT',
+    desc: '深色驾驶舱 + 亮色稿纸；每一条修改都是一次可读的信号。',
+    tags: ['PRECISION', 'DENSE', 'SIGNAL'],
+    palette: [['石墨', '#14171B'], ['瓷白', '#F6F7F8'], ['钴蓝', '#3D63FF'], ['薄荷', '#16A37B'], ['琥珀', '#D99A1A'], ['珊瑚', '#E4553F']],
+    fonts: [['Literata', '正文 / 标题 · 宋体', 'doc'], ['Inter Tight', '界面 / 标签 · 苹方', 'ui'], ['JetBrains Mono', '数据 / 编号', 'mono']]
+  },
+  atelier: {
+    num: '03', cn: '手稿', en: 'ATELIER',
+    desc: '象牙稿纸、朱砂校样、靛蓝批注；AI 的修改像编辑留在页边的铅笔字。',
+    tags: ['MANUSCRIPT', 'PROOF', 'LITERARY'],
+    palette: [['象牙', '#FAF6EC'], ['墨', '#191713'], ['朱砂', '#CC3F26'], ['靛蓝', '#263A5C'], ['苔绿', '#456B4F'], ['赭石', '#B07C2B']],
+    fonts: [['Newsreader', '正文 / 标题 · 宋体', 'doc'], ['Inter', '界面 / 标签 · 苹方', 'ui'], ['IBM Plex Mono', '数据 / 编号', 'mono']]
+  },
+  tundra: {
+    num: '04', cn: '苔原', en: 'TUNDRA',
+    desc: '鼠尾草与亚麻降低刺激；把 AI 从通知中心变成桌边的同伴。',
+    tags: ['CALM', 'SOFT', 'LONG-FORM'],
+    palette: [['亚麻', '#F7F5EF'], ['鼠尾草', '#5A7059'], ['杏', '#C97F55'], ['苔绿', '#5F8A6B'], ['蜜', '#C2A052'], ['陶土', '#B96A57']],
+    fonts: [['Literata', '正文 / 标题 · 宋体', 'doc'], ['Avenir Next', '界面 / 标签 · 苹方', 'ui'], ['IBM Plex Mono', '数据 / 编号', 'mono']]
+  }
+};
+
+const m = META[theme] || META.quiet;
+const swatches = m.palette.map(([name, hex]) =>
+  `<div class="swatch"><i style="--c:${hex}"></i><b>${name}</b><span>${hex}</span></div>`
+).join('');
+const typeRows = m.fonts.map(([name, note, cls]) =>
+  `<div class="type-row"><span class="type-aa ${cls}">Aa</span><div class="type-info"><b>${name}</b><span>${note}</span></div></div>`
+).join('');
+
+document.getElementById('spec').innerHTML = `
+  <div class="spec-id">
+    <div class="spec-kicker">${m.num} / VISUAL DIRECTION · UI REFRESH 2026.11</div>
+    <div class="spec-title"><span class="spec-cn">${m.cn}</span><span class="spec-en">${m.en}</span></div>
+    <div class="spec-desc">${m.desc}</div>
+    <div class="spec-tags">${m.tags.map(t => `<span>${t}</span>`).join('')}</div>
+  </div>
+  <div class="spec-palette">
+    <div class="spec-label">PALETTE / 色彩</div>
+    <div class="swatches">${swatches}</div>
+  </div>
+  <div class="spec-type">
+    <div class="spec-label">TYPE / 字体</div>
+    ${typeRows}
+  </div>
+`;
+</script>
+
+</body>
+</html>

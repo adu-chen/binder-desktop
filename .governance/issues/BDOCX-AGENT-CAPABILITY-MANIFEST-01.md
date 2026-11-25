@@ -175,7 +175,7 @@ Diff，直到编辑器应用阶段才失败。
 - `.governance/active_scope.json`
 - `docs/00_core/A-CORE-C-R-01_ADUS.md`
 - `docs/01_modules/SYS/A-SYS-I-P-01_数据结构定义.md`
-- `docs/01_modules/SYS/A-SYS-I-P-04_BDocx代理编辑能力协议.md`
+- `docs/01_modules/SYS/docx/A-SYS-I-P-04_BDocx代理编辑能力协议.md`
 - `docs/01_modules/SYS/A-SYS-X-L-01_系统底座开发计划.md`
 - `docs/01_modules/AG/A-AG-M-T-01_代理技术设计.md`
 - `docs/01_modules/AG/A-AG-M-T-02_提示词架构设计.md`

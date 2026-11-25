@@ -283,6 +283,16 @@ G1 具备闭合条件。晋级由人类宣布（APC §2，AI 不得自行宣布�
 2. G2 各文档经 REQ_MAP 把 REQ-WS-* 映射为 RULE/CHAIN/CONSTRAINT/TERM；状态机入 WS M-S 并登记 A-SYS-M-S-01 总图。
 3. WS 职责或 workspace 边界变更先经 APC 授权再回写本文（APC §13）。
 
+<!-- REQ
+req_id: REQ-WS-012
+title: 标准 XLSX 产物身份与保存
+owner_module: WS
+status: active
+summary: 新建工作簿由用户命名。文件树和标签菜单可创建同目录 原名.draft.xlsx；通过工作区身份识别可编辑目标。
+source_doc: REQ-CORE-021，2026-11-23 人类裁决 D1–D3
+acceptance: 同名不覆盖，身份未知只读；磁盘基线变化保留编辑，可另存或显式放弃后重载；重试不重复提交。
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -300,3 +310,4 @@ G1 具备闭合条件。晋级由人类宣布（APC §2，AI 不得自行宣布�
 | 2026-08-21 | v1.10 | 工作区资源操作基线重构：REQ-WS-006/008/009/010 改为 CreateDocumentBundle、WorkspaceOperationPlan + DecisionRequest 前置裁决、确认后直接 DiskState 执行、fail-fast 逆序补偿与统一 WorkspaceTimeline。 |
 | 2026-08-22 | v1.11 | WS-RESOURCE-WRITE-GUARD-01：REQ-WS-008/010 acceptance 补充人工文件树入口口径——保持直写但删除/重命名遵守 BR-WS-STATE-009（dirty 阻断、快照/时间轴可恢复、Diff 失效）。 |
 | 2026-11-09 | v1.12 | DOCX-NATIVE-ALIGNMENT-01：更新 `W-J6` 与 `REQ-WS-007` 对齐双轨入口（用户 UI `doc.create_draft(overwrite=false)` 即时创建/复用 `*.draft.docx`、Agent `CreateDocumentBundle` 与 `update_bdocx_for_rename` 守恒规则），清理禁用别名 `编辑副本`。 |
+| 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
