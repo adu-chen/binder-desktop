@@ -78,26 +78,23 @@ impl TokenMeter {
         let image_tokens = image_count.saturating_mul(IMAGE_TOKEN_ESTIMATE);
         match self.last_prompt_tokens {
             Some(base_tokens) if self.last_anchored_chars > 0 => {
+                // 先剥离锚定时已计入的图片固定预算，避免文本缩容按比例缩放时错误压缩图片 token。
+                let anchored_image_tokens =
+                    self.last_anchored_images.saturating_mul(IMAGE_TOKEN_ESTIMATE);
+                let base_text_tokens = base_tokens.saturating_sub(anchored_image_tokens);
                 let text_est = if cur_chars >= self.last_anchored_chars {
                     let delta_chars = cur_chars - self.last_anchored_chars;
                     // 保守估算新增部分（兼顾中英文混合，约 2.5 chars/token，即 delta * 2 / 5）
                     let delta_tokens = (delta_chars.saturating_mul(2)).div_ceil(5);
-                    base_tokens.saturating_add(delta_tokens)
+                    base_text_tokens.saturating_add(delta_tokens)
                 } else {
-                    // 裁剪/压缩后字符数下降：按锚定时的真实密度等比缩减
-                    let scaled = (base_tokens as u128)
+                    // 裁剪/压缩后字符数下降：仅对纯文本部分按锚定时的真实密度等比缩减
+                    let scaled = (base_text_tokens as u128)
                         .saturating_mul(cur_chars as u128)
                         .div_ceil(self.last_anchored_chars as u128);
                     usize::try_from(scaled).unwrap_or(usize::MAX)
                 };
-                // 锚定后若新增或卸载多模态图片，按 IMAGE_TOKEN_ESTIMATE 增减视觉预算。
-                if image_count >= self.last_anchored_images {
-                    let added_images = image_count - self.last_anchored_images;
-                    text_est.saturating_add(added_images.saturating_mul(IMAGE_TOKEN_ESTIMATE))
-                } else {
-                    let removed_images = self.last_anchored_images - image_count;
-                    text_est.saturating_sub(removed_images.saturating_mul(IMAGE_TOKEN_ESTIMATE))
-                }
+                text_est.saturating_add(image_tokens)
             }
             _ => {
                 // 未锚定时：若未出现大量非 ASCII，保持 chars/4 兼容；否则按 ASCII/4 + 非ASCII/2 估算

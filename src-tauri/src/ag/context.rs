@@ -197,9 +197,21 @@ pub fn measure_prompt_budget(
     // Value serialization to String is infallible; no zero-on-error budget fallback.
     let projected_with_layers = super::model_output::project_native_batch_history(messages);
     let projected_len = projected_with_layers.len();
-    let chars = |value: &serde_json::Value| value.to_string().chars().count();
+    let count_chars = |value: &serde_json::Value| -> (usize, usize) {
+        let s = value.to_string();
+        let mut total = 0usize;
+        let mut non_ascii = 0usize;
+        for ch in s.chars() {
+            total += 1;
+            if !ch.is_ascii() {
+                non_ascii += 1;
+            }
+        }
+        (total, non_ascii)
+    };
     let mut message_layers = std::collections::BTreeMap::<String, usize>::new();
     let mut image_count = 0usize;
+    let mut non_ascii_chars = 0usize;
     for (sent, source_layer) in projected_with_layers {
         let layer = source_layer.as_deref();
         let known_layer = layer_order()
@@ -214,32 +226,44 @@ pub fn measure_prompt_budget(
                 Some("system") => "continuation_receipt",
                 _ => "unclassified",
             });
-        // 多模态消息：剥离 image_url 的 base64 载荷，避免数百 KB 图片被误按 chars/4 计为十万级文本 token；
+        // 多模态消息：剥离 image_url 的 base64 载荷，避免数百 KB 图片被误按文本计价；
         // 每张图片统一按 token_meter::IMAGE_TOKEN_ESTIMATE 计入 estimated_tokens。
-        let msg_chars = if let Some(parts) = sent.get("content").and_then(|v| v.as_array()) {
-            let mut stripped = sent.clone();
-            let mut text_parts = Vec::with_capacity(parts.len());
-            for part in parts {
-                if part.get("type").and_then(|v| v.as_str()) == Some("image_url") {
-                    image_count += 1;
-                } else {
-                    text_parts.push(part.clone());
+        let (msg_chars, msg_non_ascii) =
+            if let Some(parts) = sent.get("content").and_then(|v| v.as_array()) {
+                let mut stripped = sent.clone();
+                let mut text_parts = Vec::with_capacity(parts.len());
+                for part in parts {
+                    if part.get("type").and_then(|v| v.as_str()) == Some("image_url") {
+                        image_count += 1;
+                    } else {
+                        text_parts.push(part.clone());
+                    }
                 }
-            }
-            stripped["content"] = serde_json::Value::Array(text_parts);
-            chars(&stripped)
-        } else {
-            chars(&sent)
-        };
+                stripped["content"] = serde_json::Value::Array(text_parts);
+                count_chars(&stripped)
+            } else {
+                count_chars(&sent)
+            };
+        non_ascii_chars += msg_non_ascii;
         *message_layers.entry(category.to_string()).or_default() += msg_chars;
     }
     let message_framing_chars = 2 + projected_len.saturating_sub(1);
-    let tool_schema_chars = chars(tools);
+    let (tool_schema_chars, tool_non_ascii) = count_chars(tools);
+    non_ascii_chars += tool_non_ascii;
     let serialized_chars =
         message_layers.values().sum::<usize>() + message_framing_chars + tool_schema_chars;
     let image_tokens = image_count.saturating_mul(super::token_meter::IMAGE_TOKEN_ESTIMATE);
+    // 与 TokenMeter 未锚定公式保持一致：纯 ASCII 用 chars/4；含非 ASCII（如中文）按 ASCII/4 + 非ASCII/2 估算。
+    let text_tokens = if non_ascii_chars == 0 {
+        serialized_chars.div_ceil(4)
+    } else {
+        let ascii_chars = serialized_chars.saturating_sub(non_ascii_chars);
+        ascii_chars
+            .div_ceil(4)
+            .saturating_add(non_ascii_chars.div_ceil(2))
+    };
     PromptBudgetMeasurement {
-        estimated_tokens: serialized_chars.div_ceil(4).saturating_add(image_tokens),
+        estimated_tokens: text_tokens.saturating_add(image_tokens),
         serialized_chars,
         message_framing_chars,
         tool_schema_chars,
@@ -314,6 +338,25 @@ pub fn build_prompt_package_v2(
     messages: Vec<serde_json::Value>,
     tools: &serde_json::Value,
 ) -> PromptPackageV2 {
+    let estimated_tokens = estimate_serialized_input_tokens(&messages, tools);
+    build_prompt_package_v2_with_tokens(
+        intent,
+        envelopes,
+        capability_grant_id,
+        tool_manifest_hash,
+        messages,
+        estimated_tokens,
+    )
+}
+
+pub fn build_prompt_package_v2_with_tokens(
+    intent: &IntentResultV2,
+    envelopes: &[PromptDataEnvelopeV1],
+    capability_grant_id: &str,
+    tool_manifest_hash: &str,
+    messages: Vec<serde_json::Value>,
+    estimated_tokens: usize,
+) -> PromptPackageV2 {
     let trace_material = serde_json::to_string(&serde_json::json!({
         "intentRevision": intent.revision,
         "capabilityGrantId": capability_grant_id,
@@ -337,7 +380,6 @@ pub fn build_prompt_package_v2(
             intent.revision
         )
     });
-    let estimated_tokens = estimate_serialized_input_tokens(&messages, tools);
     PromptPackageV2 {
         runtime_version: PROMPT_RUNTIME_VERSION_V2.to_string(),
         intent_revision: intent.revision,
@@ -658,10 +700,16 @@ mod tests {
         let tools = serde_json::json!([{"name":"read_doc","description":"读取"}]);
         let m = measure_prompt_budget(&messages, &tools);
         let sent = provider_message_projection(&messages);
-        let actual = serde_json::to_string(&sent).unwrap().chars().count()
-            + tools.to_string().chars().count();
+        let wire = format!(
+            "{}{}",
+            serde_json::to_string(&sent).unwrap(),
+            tools.to_string()
+        );
+        let actual = wire.chars().count();
+        let non_ascii = wire.chars().filter(|c| !c.is_ascii()).count();
+        let expected_tokens = actual.saturating_sub(non_ascii).div_ceil(4) + non_ascii.div_ceil(2);
         assert_eq!(m.serialized_chars, actual);
-        assert_eq!(m.estimated_tokens, actual.div_ceil(4));
+        assert_eq!(m.estimated_tokens, expected_tokens);
         assert_eq!(
             m.message_layers.values().sum::<usize>()
                 + m.message_framing_chars
@@ -690,14 +738,22 @@ mod tests {
         let base =
             measure_prompt_budget(&[serde_json::json!({"role":"user","content":""})], &tools)
                 .serialized_chars;
+        // 纯 ASCII 精确阈值（4 chars/token）
         for (delta, expected) in [(-1_i64, limit), (0, limit), (1, limit + 1)] {
             let length = (limit * 4 - base) as i64 + delta;
             let m = measure_prompt_budget(
-                &[serde_json::json!({"role":"user","content":"中".repeat(length as usize)})],
+                &[serde_json::json!({"role":"user","content":"a".repeat(length as usize)})],
                 &tools,
             );
             assert_eq!(m.estimated_tokens, expected);
         }
+        // 非 ASCII（中文）按 2 chars/token 估算，避免 2× 低估超窗
+        let cjk_budget = (limit - base.div_ceil(4)) * 2;
+        let cjk_m = measure_prompt_budget(
+            &[serde_json::json!({"role":"user","content":"中".repeat(cjk_budget)})],
+            &tools,
+        );
+        assert_eq!(cjk_m.estimated_tokens, limit);
     }
 
     // covers: BR-AG-DATA-002

@@ -198,6 +198,12 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                 }
                 attempt += 1;
                 let sent_chars = serialized_chars_len(&active_messages, &tools);
+                let sent_images: usize = active_messages
+                    .iter()
+                    .filter_map(|m| m.get("content").and_then(|v| v.as_array()))
+                    .flatten()
+                    .filter(|p| p.get("type").and_then(|v| v.as_str()) == Some("image_url"))
+                    .count();
                 let req = CoreLlmRequest {
                     turn_id: self.config.turn_id.clone(),
                     round_index,
@@ -236,6 +242,7 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                                     u.cache_write_tokens,
                                     sent_chars,
                                 );
+                                self.token_meter.record_anchored_images(sent_images);
                             }
                         }
                         break CoreLlmOutcome::Done {
@@ -253,6 +260,7 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                                     u.cache_write_tokens,
                                     sent_chars,
                                 );
+                                self.token_meter.record_anchored_images(sent_images);
                             }
                         }
                         break CoreLlmOutcome::ToolCalls { calls, usage: None };
@@ -293,8 +301,8 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                                 is_stream_length_truncation(&error.code, &error.message);
                             let delay_ms = if is_len_trunc {
                                 active_messages.push(serde_json::json!({
-                                    "role": "system",
-                                    "content": "[LENGTH RETRY — DATA ONLY] 上一轮工具参数被截断，请拆小批次重试。"
+                                    "role": "user",
+                                    "content": "[RUNTIME DIRECTIVE] 上一轮工具参数被截断，请拆小批次重试。"
                                 }));
                                 0
                             } else {

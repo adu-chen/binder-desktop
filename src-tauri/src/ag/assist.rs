@@ -91,20 +91,22 @@ fn clean_candidate_line(line: &str) -> String {
     let without_bullet = trimmed
         .trim_start_matches(|c: char| c == '-' || c == '*' || c == '•' || c.is_whitespace())
         .trim();
-    let mut chars = without_bullet.char_indices();
+    // 仅当开头数字紧跟列表分隔符（. / ) / ） / 、）时才剥离编号前缀，避免误伤“2026年Q1营收...”等自然数字续写。
     let mut cut = 0;
-    while let Some((idx, ch)) = chars.next() {
-        if ch.is_ascii_digit()
-            || ch == '.'
-            || ch == ')'
-            || ch == '）'
-            || ch == '、'
-            || ch.is_whitespace()
-        {
-            cut = idx + ch.len_utf8();
-            continue;
+    let mut digit_end = 0;
+    for (idx, ch) in without_bullet.char_indices() {
+        if ch.is_ascii_digit() {
+            digit_end = idx + ch.len_utf8();
+        } else {
+            break;
         }
-        break;
+    }
+    if digit_end > 0 {
+        if let Some(delim) = without_bullet[digit_end..].chars().next() {
+            if matches!(delim, '.' | ')' | '）' | '、') {
+                cut = digit_end + delim.len_utf8();
+            }
+        }
     }
     without_bullet[cut..]
         .trim_start_matches(|c: char| c == ':' || c == '：' || c.is_whitespace())
@@ -151,16 +153,19 @@ fn strip_markdown_fences(text: &str) -> String {
         .join("\n")
 }
 
-fn extract_json_candidate(text: &str) -> Option<&str> {
-    let array_start = text.find('[');
-    let array_end = text.rfind(']');
-    let object_start = text.find('{');
-    let object_end = text.rfind('}');
-    match (array_start, array_end, object_start, object_end) {
-        (Some(s), Some(e), _, _) if s < e => Some(&text[s..=e]),
-        (_, _, Some(s), Some(e)) if s < e => Some(&text[s..=e]),
-        _ => None,
+fn extract_json_candidates(text: &str) -> Vec<&str> {
+    let mut slices = Vec::new();
+    if let (Some(s), Some(e)) = (text.find('['), text.rfind(']')) {
+        if s < e {
+            slices.push(&text[s..=e]);
+        }
     }
+    if let (Some(s), Some(e)) = (text.find('{'), text.rfind('}')) {
+        if s < e {
+            slices.push(&text[s..=e]);
+        }
+    }
+    slices
 }
 
 /// 解析辅助续写模型输出为最多 3 个候选。优先接受 JSON 数组/对象，兼容 fenced、多行 JSON 与编号文本。
@@ -176,7 +181,7 @@ pub fn parse_autocomplete_candidates(raw: &str) -> Vec<String> {
     if let Some(candidates) = parse_candidates_json(&unfenced) {
         return candidates;
     }
-    if let Some(json_slice) = extract_json_candidate(&unfenced) {
+    for json_slice in extract_json_candidates(&unfenced) {
         if let Some(candidates) = parse_candidates_json(json_slice) {
             return candidates;
         }

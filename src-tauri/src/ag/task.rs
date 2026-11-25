@@ -1688,8 +1688,20 @@ pub fn rebuild_task_projection(
                     "interrupted" => TaskRunProjectionStatusV2::Interrupted,
                     _ => status,
                 };
+                if matches!(
+                    status,
+                    TaskRunProjectionStatusV2::Completed
+                        | TaskRunProjectionStatusV2::Failed
+                        | TaskRunProjectionStatusV2::Cancelled
+                        | TaskRunProjectionStatusV2::Interrupted
+                ) {
+                    waiting_on.clear();
+                }
             }
-            "error" => status = TaskRunProjectionStatusV2::Failed,
+            "error" => {
+                status = TaskRunProjectionStatusV2::Failed;
+                waiting_on.clear();
+            }
             _ => {}
         }
     }

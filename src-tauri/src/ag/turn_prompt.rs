@@ -427,15 +427,15 @@ pub(super) fn prepare_turn_prompt(
             "historyAllowanceChars": history_allowance,
         });
         let messages = assembled_messages.messages;
-        let prompt_package = ag::context::build_prompt_package_v2(
+        let budget_measurement = ag::context::measure_prompt_budget(&messages, &tools);
+        let prompt_package = ag::context::build_prompt_package_v2_with_tokens(
             intent_result,
             &prompt_envelopes,
             &capability_grant.grant_id,
             &tool_manifest_hash,
             messages.clone(),
-            &tools,
+            budget_measurement.estimated_tokens,
         );
-        let budget_measurement = ag::context::measure_prompt_budget(&messages, &tools);
         // Source projections overlap message layers: diagnostic provenance, not additive ledger rows.
         let budget_sources = serde_json::json!(prompt_envelopes.iter().map(|e| serde_json::json!({
         "sourceType": e.source_type,
@@ -461,36 +461,36 @@ pub(super) fn prepare_turn_prompt(
         }
     };
     let mut prepared = assemble(0);
-    let serialized_limit = capacity.input_tokens() * 4;
+    let token_limit = capacity.input_tokens();
     // Mandatory over-budget sources must still reach the existing pre-Gate
     // failure path. An empty history cannot make them legal.
-    if prepared.budget_measurement.serialized_chars > serialized_limit || history.is_empty() {
+    if prepared.budget_measurement.estimated_tokens > token_limit || history.is_empty() {
         return Ok(prepared);
     }
     let mut low = 1;
-    let mut high = serialized_limit
-        .saturating_sub(prepared.budget_measurement.serialized_chars)
-        .min(
-            history
-                .iter()
-                .map(|turn| turn.content.chars().count())
-                .sum(),
-        );
+    let total_history_chars: usize = history
+        .iter()
+        .map(|turn| turn.content.chars().count())
+        .sum();
+    let mut high = total_history_chars.min(
+        token_limit
+            .saturating_sub(prepared.budget_measurement.estimated_tokens)
+            .saturating_mul(4),
+    );
     let largest = assemble(high);
-    if largest.budget_measurement.serialized_chars <= serialized_limit {
+    if largest.budget_measurement.estimated_tokens <= token_limit {
         return Ok(largest);
     }
     if high == 0 {
         return Ok(prepared);
     }
     high -= 1;
-    // Numeric allowance search is bounded by the complete-request capacity, not
-    // input history length. Keep only measured fitting candidates, including
-    // omission markers, provenance labels and envelope overhead.
+    // Numeric allowance search is bounded by the complete-request capacity (CJK-aware estimated_tokens),
+    // not input history length. Keep only measured fitting candidates.
     while low <= high {
         let allowance = low + (high - low) / 2;
         let candidate = assemble(allowance);
-        if candidate.budget_measurement.serialized_chars <= serialized_limit {
+        if candidate.budget_measurement.estimated_tokens <= token_limit {
             prepared = candidate;
             low = allowance + 1;
         } else {

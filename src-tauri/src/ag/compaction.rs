@@ -57,7 +57,8 @@ pub fn build_compaction_plan(
     continuation: &[serde_json::Value],
     input_limit_tokens: usize,
 ) -> Option<CompactionPlan> {
-    if continuation.len() < 4 {
+    let has_compactable_base = frozen_base.len() > 2;
+    if continuation.len() < 4 && !has_compactable_base {
         return None;
     }
     let tail_char_budget = (input_limit_tokens.saturating_mul(COMPACTION_TAIL_BUDGET_PCT) / 100)
@@ -84,13 +85,14 @@ pub fn build_compaction_plan(
         acc_chars += group_chars;
         split_idx = group_start;
         i = group_start;
-        // 至少保留最前面 2 条用于摘要，避免空压缩
-        if split_idx <= 2 {
+        // 若没有可压缩的 frozen_base[1..]，至少留前 2 条 continuation 用于摘要；
+        // 若 frozen_base[1..] 本身包含大量历史/文档，允许 split_idx 推进到 0（仅压缩 frozen_base[1..]，完整保留当前工具批）。
+        if !has_compactable_base && split_idx <= 2 {
             break;
         }
     }
 
-    if split_idx < 2 {
+    if split_idx < 2 && !has_compactable_base {
         return None;
     }
 
@@ -331,6 +333,16 @@ pub fn prune_old_tool_results_json_aware(
                     {
                         if result_str.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
                             parsed["toolResult"] = serde_json::json!(truncate_str(&result_str));
+                            msg["content"] = serde_json::json!(parsed.to_string());
+                            pruned_count += 1;
+                            continue;
+                        }
+                    } else if let Some(structured_result) = parsed.get("toolResult") {
+                        // 结构化对象/数组 toolResult（如 read_doc 的 {blocks:[...]}）：仅截断 toolResult 字段，
+                        // 保持外层信封与 executionReceipt 合法 JSON 完整无损。
+                        let serialized = structured_result.to_string();
+                        if serialized.chars().count() > PRUNE_HEAD + PRUNE_TAIL {
+                            parsed["toolResult"] = serde_json::json!(truncate_str(&serialized));
                             msg["content"] = serde_json::json!(parsed.to_string());
                             pruned_count += 1;
                             continue;

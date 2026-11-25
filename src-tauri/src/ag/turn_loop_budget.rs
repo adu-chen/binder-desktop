@@ -306,7 +306,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         let anchored_est = anchored_est.unwrap_or(budget_measurement.estimated_tokens);
         if anchored_est > input_limit.saturating_mul(ag::compaction::COMPACTION_TRIGGER_PCT) / 100
             && self.compaction_count < 3
-            && self.st.continuation_messages.len() >= 4
+            && (self.st.continuation_messages.len() >= 4 || self.frozen_base_messages.len() > 2)
         {
             match self.run_llm_compaction("budget_threshold", model_call_ordinal).await? {
                 CompactionOutcome::Applied => {
