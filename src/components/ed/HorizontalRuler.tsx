@@ -1,5 +1,13 @@
-import { useEffect, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import type { Editor } from "@tiptap/core";
+import type { TabStop } from "../../docxEngine/types";
 
 export interface RulerIndents {
   marginLeft: number;
@@ -11,6 +19,25 @@ export const RULER_SNAP_PX = 4;
 export const RULER_MIN_BODY_PX = 72;
 
 const INDENTABLE_BLOCKS = new Set(["paragraph", "heading", "blockquote"]);
+const TAB_STOP_CYCLE: ReadonlyArray<TabStop["val"]> = ["left", "center", "right", "decimal"];
+const TAB_STOP_LABELS: Record<string, string> = {
+  left: "左对齐",
+  center: "居中",
+  right: "右对齐",
+  decimal: "小数点对齐",
+};
+const TAB_STOP_GLYPHS: Record<string, string> = {
+  left: "┗",
+  center: "┻",
+  right: "┛",
+  decimal: "┻.",
+};
+
+/** 按 left → center → right → decimal 顺序循环切换制表位对齐方式。 */
+export function cycleTabStopAlign(val: TabStop["val"]): TabStop["val"] {
+  const idx = TAB_STOP_CYCLE.indexOf(val);
+  return TAB_STOP_CYCLE[(idx + 1) % TAB_STOP_CYCLE.length];
+}
 
 /** 将 CSS 长度字符串（px / pt / em / cm）解析为近似像素值，无法解析返回 0。 */
 export function parseCssLengthPx(raw: unknown): number {
@@ -108,6 +135,46 @@ function writeActiveBlockIndents(editor: Editor, patch: Partial<RulerIndents>): 
   }
 }
 
+function readActiveBlockTabs(editor: Editor | null): TabStop[] {
+  if (!editor?.state) return [];
+  const $from = editor.state.selection.$from;
+  for (let depth = $from.depth; depth >= 1; depth -= 1) {
+    const node = $from.node(depth);
+    if (INDENTABLE_BLOCKS.has(node.type.name)) {
+      const raw = node.attrs.ooxmlTabs;
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .filter((t): t is TabStop => Boolean(t && typeof t === "object" && typeof t.pos === "number" && !t.rel))
+        .map((t) => ({ pos: Math.round(t.pos), val: t.val ?? "left", leader: t.leader }))
+        .sort((a, b) => a.pos - b.pos);
+    }
+  }
+  return [];
+}
+
+function writeActiveBlockTabs(editor: Editor, tabs: TabStop[]): void {
+  const { state, view } = editor;
+  const { from, to } = state.selection;
+  const tr = state.tr;
+  let touched = false;
+
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (!INDENTABLE_BLOCKS.has(node.type.name)) return true;
+    const nextAttrs = {
+      ...node.attrs,
+      ooxmlTabs: tabs.length ? tabs : null,
+      ooxmlRawPPr: null,
+    };
+    tr.setNodeMarkup(pos, undefined, nextAttrs);
+    touched = true;
+    return false;
+  });
+
+  if (touched && tr.docChanged) {
+    view.dispatch(tr);
+  }
+}
+
 type HandleKind = "firstLine" | "left" | "right";
 
 /**
@@ -128,11 +195,15 @@ export function HorizontalRuler({
   marginX: number;
 }) {
   const [indents, setIndents] = useState<RulerIndents>(() => readActiveBlockIndents(editor));
+  const [tabs, setTabs] = useState<TabStop[]>(() => readActiveBlockTabs(editor));
   const [dragging, setDragging] = useState<HandleKind | null>(null);
 
   useEffect(() => {
     if (!editor) return;
-    const sync = () => setIndents(readActiveBlockIndents(editor));
+    const sync = () => {
+      setIndents(readActiveBlockIndents(editor));
+      setTabs(readActiveBlockTabs(editor));
+    };
     sync();
     editor.on("selectionUpdate", sync);
     editor.on("transaction", sync);
@@ -149,6 +220,37 @@ export function HorizontalRuler({
     const clamped = clampRulerIndents(next, bodyWidth);
     setIndents(clamped);
     if (editor) writeActiveBlockIndents(editor, clamped);
+  };
+
+  const commitTabs = (nextTabs: TabStop[]) => {
+    const sorted = [...nextTabs].sort((a, b) => a.pos - b.pos);
+    setTabs(sorted);
+    if (editor) writeActiveBlockTabs(editor, sorted);
+  };
+
+  const onTrackClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!editor) return;
+    if ((event.target as HTMLElement | null)?.closest(".ed-ruler-tab-stop, .ed-ruler-handle")) {
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const clickX = event.clientX - rect.left;
+    const relPx = snapRulerPx(clickX - marginX, !event.altKey);
+    if (relPx < RULER_SNAP_PX || relPx > bodyWidth - RULER_SNAP_PX) return;
+    const posTwips = Math.round(relPx * 15);
+    if (tabs.some((t) => Math.abs(t.pos - posTwips) < 60)) return;
+    commitTabs([...tabs, { pos: posTwips, val: "left" }]);
+  };
+
+  const onTabStopClick = (idx: number, event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    const next = tabs.map((t, i) => (i === idx ? { ...t, val: cycleTabStopAlign(t.val) } : t));
+    commitTabs(next);
+  };
+
+  const onTabStopDoubleClick = (idx: number, event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    commitTabs(tabs.filter((_, i) => i !== idx));
   };
 
   const startDrag = (kind: HandleKind, event: PointerEvent<HTMLButtonElement>) => {
@@ -208,13 +310,35 @@ export function HorizontalRuler({
       data-testid="ed-horizontal-ruler"
       style={{ width, "--ed-ruler-margin-x": `${marginX}px` } as CSSProperties}
     >
-      <div className="ed-paper-ruler-track">
+      <div className="ed-paper-ruler-track" onClick={onTrackClick}>
         <div className="ed-paper-ruler-margin-left" style={{ width: marginX }} />
         {Array.from({ length: cmCount }, (_, idx) => (
           <span key={idx + 1} className="ed-paper-ruler-tick">{idx + 1}</span>
         ))}
         <div className="ed-paper-ruler-margin-right" style={{ width: marginX }} />
       </div>
+      {tabs.map((stop, idx) => {
+        const stopPx = marginX + Math.round(stop.pos / 15);
+        const label = TAB_STOP_LABELS[stop.val] ?? stop.val;
+        const glyph = TAB_STOP_GLYPHS[stop.val] ?? "┗";
+        return (
+          <button
+            key={`${stop.pos}-${idx}`}
+            type="button"
+            className="ed-ruler-tab-stop"
+            data-testid="ed-ruler-tab-stop"
+            data-tab-val={stop.val}
+            data-tab-pos={stop.pos}
+            aria-label={`制表位 ${label} ${Math.round(stop.pos / 20)}pt`}
+            title={`制表位（${label}，${Math.round(stop.pos / 20)}pt；单击切换对齐，双击删除）`}
+            style={{ left: stopPx }}
+            onClick={(e) => onTabStopClick(idx, e)}
+            onDoubleClick={(e) => onTabStopDoubleClick(idx, e)}
+          >
+            {glyph}
+          </button>
+        );
+      })}
       <button
         type="button"
         role="slider"

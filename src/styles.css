@@ -5497,6 +5497,26 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 /* Wave 4b: Interactive ruler handles, inline header/footer bar, page thumbnails */
 .ed-paper-ruler {
   position: relative;
+  pointer-events: auto;
+}
+.ed-ruler-tab-stop {
+  position: absolute;
+  bottom: 1px;
+  transform: translateX(-50%);
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--rust, #2563eb);
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  z-index: 4;
+}
+.ed-ruler-tab-stop:hover {
+  color: var(--ink, #0f172a);
 }
 .ed-ruler-handle {
   position: absolute;

@@ -1491,3 +1491,72 @@ describe("Wave 4c: 表格列宽/边框、图片裁剪与 PDF 内部链接导出"
     expect(host.querySelectorAll(".ed-toc-entry")).toHaveLength(2);
   });
 });
+
+// covers: BR-ED-DATA-003
+describe("DOCX 2.0 Phase 4a: 标尺制表位交互与 CJK 排版度量工具", () => {
+  it("HorizontalRuler 点击标尺轨道新增制表位、单击切换对齐、双击删除并写回 ooxmlTabs", async () => {
+    const { HorizontalRuler, cycleTabStopAlign } = await import("./HorizontalRuler");
+
+    expect(cycleTabStopAlign("left")).toBe("center");
+    expect(cycleTabStopAlign("center")).toBe("right");
+    expect(cycleTabStopAlign("right")).toBe("decimal");
+    expect(cycleTabStopAlign("decimal")).toBe("left");
+
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: "<p>制表位测试段落</p>",
+    });
+    try {
+      ed.commands.setTextSelection(2);
+      const { container, unmount } = render(<HorizontalRuler editor={ed} width={794} marginX={96} />);
+      try {
+        const track = container.querySelector(".ed-paper-ruler-track") as HTMLDivElement;
+        expect(track).toBeTruthy();
+        Object.defineProperty(track, "getBoundingClientRect", {
+          value: () => ({ left: 0, right: 794, top: 0, bottom: 22, width: 794, height: 22, x: 0, y: 0, toJSON() {} }),
+        });
+
+        // 在 marginX(96) + 120px = 216px 处点击，应新增 120 * 15 = 1800 twips 的左对齐制表位
+        fireEvent.click(track, { clientX: 216 });
+        let stops = screen.getAllByTestId("ed-ruler-tab-stop");
+        expect(stops).toHaveLength(1);
+        expect(stops[0].getAttribute("data-tab-val")).toBe("left");
+        expect(stops[0].getAttribute("data-tab-pos")).toBe("1800");
+        expect(ed.state.doc.firstChild!.attrs.ooxmlTabs).toEqual([{ pos: 1800, val: "left" }]);
+
+        // 单击切换对齐方式 left -> center
+        fireEvent.click(stops[0]);
+        stops = screen.getAllByTestId("ed-ruler-tab-stop");
+        expect(stops[0].getAttribute("data-tab-val")).toBe("center");
+        expect(ed.state.doc.firstChild!.attrs.ooxmlTabs).toEqual([{ pos: 1800, val: "center" }]);
+
+        // 双击删除该制表位
+        fireEvent.doubleClick(stops[0]);
+        expect(screen.queryAllByTestId("ed-ruler-tab-stop")).toHaveLength(0);
+        expect(ed.state.doc.firstChild!.attrs.ooxmlTabs).toBeNull();
+      } finally {
+        unmount();
+      }
+    } finally {
+      ed.destroy();
+    }
+  });
+
+  it("cjkTypography 解析度量兼容字体栈并精确检测连续中文标点压缩点", async () => {
+    const {
+      resolveMetricCompatibleFontStack,
+      findCjkPunctuationCompressions,
+    } = await import("../../documentLayout/cjkTypography");
+
+    expect(resolveMetricCompatibleFontStack("Calibri")).toContain("Carlito");
+    expect(resolveMetricCompatibleFontStack("宋体")).toContain("Songti SC");
+    expect(resolveMetricCompatibleFontStack("DengXian")).toContain("PingFang SC");
+
+    const compressions = findCjkPunctuationCompressions("测试（《标题》），结束。");
+    expect(compressions).toEqual([
+      { index: 2, char: "（", shrinkEm: 0.5 },
+      { index: 6, char: "》", shrinkEm: 0.5 },
+      { index: 7, char: "）", shrinkEm: 0.5 },
+    ]);
+  });
+});

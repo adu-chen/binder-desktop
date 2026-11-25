@@ -1338,3 +1338,132 @@ describe("DOCX 2.0 Phase 3: OOXML 原位外科 Patch 零 HTML 端到端往返", 
     }
   });
 });
+
+// covers: BR-DOC-DATA-002
+// covers: BR-ED-DATA-003
+describe("DOCX 2.0 Phase 4a: 样式集级联更新、word/styles.xml 写回与 <w:tabs> 往返", () => {
+  it("applyStyleUpdateToEditor 单事务级联更新匹配样式的全部块，patchStylesXml 精确更新或追加样式定义", async () => {
+    const {
+      BUILTIN_DOCX_STYLES,
+      applyStyleUpdateToEditor,
+      patchStylesXml,
+    } = await import("../../../docxEngine/index");
+
+    expect(BUILTIN_DOCX_STYLES.Heading1.fontSizePt).toBe(20);
+
+    const ed = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<h1>第一章</h1><p>正文段落</p><h1>第二章</h1>",
+    });
+    try {
+      const count = applyStyleUpdateToEditor(ed, "Heading1", {
+        fontFamily: "SimHei",
+        fontSizePt: 22,
+        colorHex: "#1E40AF",
+        align: "center",
+        spaceBeforePt: 18,
+      });
+      expect(count).toBe(2);
+      expect(ed.state.doc.child(0).attrs.textAlign).toBe("center");
+      expect(ed.state.doc.child(0).attrs.marginTop).toBe("18pt");
+      expect(ed.state.doc.child(0).attrs.ooxmlStyleId).toBe("Heading1");
+      expect(ed.state.doc.child(1).attrs.textAlign).not.toBe("center");
+      expect(ed.state.doc.child(2).attrs.textAlign).toBe("center");
+    } finally {
+      ed.destroy();
+    }
+
+    const baseStyles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:sz w:val="32"/></w:rPr></w:style>
+</w:styles>`;
+
+    const updated = patchStylesXml(baseStyles, "Heading1", {
+      fontFamily: "SimHei",
+      fontSizePt: 22,
+      colorHex: "#1E40AF",
+      bold: true,
+      align: "center",
+    });
+    expect(updated).toContain('w:sz w:val="44"');
+    expect(updated).toContain('w:color w:val="1E40AF"');
+    expect(updated).toContain('w:jc w:val="center"');
+    expect(updated).toContain('w:ascii="SimHei"');
+
+    const appended = patchStylesXml(updated, "CustomQuote", {
+      fontSizePt: 11,
+      italic: true,
+    });
+    expect(appended).toContain('w:styleId="CustomQuote"');
+    expect(appended).toContain("<w:i/>");
+  });
+
+  it("patchDocxFromPmJson 同时写出段落 <w:tabs> 并通过 styleOverrides 同步回写 word/styles.xml", async () => {
+    const JSZip = (await import("jszip")).default;
+    const {
+      docxModelToPmJson,
+      parseDocx,
+      patchDocxFromPmJson,
+    } = await import("../../../docxEngine/index");
+
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`);
+    zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`);
+    zip.file("word/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+</w:styles>`);
+    zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>制表位往返段落</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
+  </w:body>
+</w:document>`);
+
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(baseBytes);
+    const { doc } = docxModelToPmJson(parsed);
+    const firstPara = doc.content![0];
+    firstPara.attrs = {
+      ...(firstPara.attrs ?? {}),
+      ooxmlRawPPr: null,
+      ooxmlTabs: [
+        { pos: 1800, val: "left" },
+        { pos: 5400, val: "right", leader: "dot" },
+      ],
+    };
+
+    const patched = await patchDocxFromPmJson(baseBytes, doc, {
+      styleOverrides: {
+        Normal: { fontFamily: "DengXian", fontSizePt: 11, lineHeight: 1.5 },
+      },
+    });
+    expect(patched.stats.patchedBlocks).toBe(1);
+
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outDocXml = await outZip.file("word/document.xml")!.async("string");
+    expect(outDocXml).toContain('<w:tabs><w:tab w:val="left" w:pos="1800"/><w:tab w:val="right" w:leader="dot" w:pos="5400"/></w:tabs>');
+
+    const outStylesXml = await outZip.file("word/styles.xml")!.async("string");
+    expect(outStylesXml).toContain('w:ascii="DengXian"');
+    expect(outStylesXml).toContain('w:sz w:val="22"');
+
+    // parseDocx 重开验证制表位无损还原
+    const reopened = await parseDocx(patched.bytes);
+    const tabStops = reopened.blocks[0]?.format?.tabStops ?? [];
+    expect(tabStops.map((t) => ({ pos: t.pos, val: t.val, leader: t.leader }))).toEqual([
+      { pos: 1800, val: "left", leader: undefined },
+      { pos: 5400, val: "right", leader: "dot" },
+    ]);
+  });
+});

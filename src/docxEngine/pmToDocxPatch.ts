@@ -2,9 +2,18 @@ import type { JSONContent } from "@tiptap/core";
 import { loadDocxZip } from "./zip-load";
 import { resolveMainDocumentPath } from "./parse-package";
 import { scanBody } from "./scan";
-import type { CellBorders, TableBorders } from "./types";
+import { patchStylesXml, type DocxStylePatch } from "./styleRegistry";
+import type { CellBorders, TableBorders, TabStop } from "./types";
 
 type BorderSideSpec = CellBorders["top"];
+
+const VALID_TAB_VALS = new Set(["left", "center", "right", "decimal", "bar", "clear"]);
+const VALID_TAB_LEADERS = new Set(["dot", "hyphen", "underscore", "heavy", "middleDot"]);
+
+export interface PatchDocxOptions {
+  /** 需要同步回写至 word/styles.xml 的样式定义变更表 */
+  styleOverrides?: Record<string, DocxStylePatch>;
+}
 
 export interface PatchDocxStats {
   totalBlocks: number;
@@ -131,9 +140,28 @@ function buildRunXml(node: JSONContent): string {
   return `<w:r>${rpr}<w:t xml:space="preserve">${escapeXml(node.text)}</w:t></w:r>`;
 }
 
+function serializeTabsXml(rawTabs: unknown): string {
+  if (!Array.isArray(rawTabs) || rawTabs.length === 0) return "";
+  const items: string[] = [];
+  for (const raw of rawTabs) {
+    if (!raw || typeof raw !== "object") continue;
+    const t = raw as Partial<TabStop>;
+    if (t.rel) continue;
+    if (typeof t.pos !== "number" || !Number.isFinite(t.pos)) continue;
+    const val = typeof t.val === "string" && VALID_TAB_VALS.has(t.val) ? t.val : "left";
+    const leaderAttr =
+      typeof t.leader === "string" && VALID_TAB_LEADERS.has(t.leader)
+        ? ` w:leader="${t.leader}"`
+        : "";
+    items.push(`<w:tab w:val="${val}"${leaderAttr} w:pos="${Math.max(0, Math.round(t.pos))}"/>`);
+  }
+  return items.length ? `<w:tabs>${items.join("")}</w:tabs>` : "";
+}
+
 function buildParagraphPPr(node: JSONContent): string {
   const attrs = node.attrs ?? {};
-  if (typeof attrs.ooxmlRawPPr === "string" && attrs.ooxmlRawPPr.startsWith("<w:pPr")) {
+  const tabsXml = serializeTabsXml(attrs.ooxmlTabs);
+  if (typeof attrs.ooxmlRawPPr === "string" && attrs.ooxmlRawPPr.startsWith("<w:pPr") && !tabsXml) {
     return attrs.ooxmlRawPPr;
   }
   const parts: string[] = [];
@@ -153,6 +181,7 @@ function buildParagraphPPr(node: JSONContent): string {
 
   const bg = parseHex6(attrs.backgroundColor);
   if (bg) parts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`);
+  if (tabsXml) parts.push(tabsXml);
 
   const spBefore = parsePtToTwips(attrs.marginTop);
   const spAfter = parsePtToTwips(attrs.marginBottom);
@@ -294,6 +323,7 @@ function flattenListNodes(node: JSONContent, out: JSONContent[]): void {
 export async function patchDocxFromPmJson(
   baseDocxBytes: Uint8Array,
   pmDoc: JSONContent,
+  options?: PatchDocxOptions,
 ): Promise<PatchDocxResult> {
   const zip = await loadDocxZip(baseDocxBytes);
   const mainPath = (await resolveMainDocumentPath(zip)) ?? "word/document.xml";
@@ -358,10 +388,12 @@ export async function patchDocxFromPmJson(
       }
     }
 
-    // 3. 段落/标题：若文本与原 XML 完全一致，直接字节级复用原 XML（保留所有未建模 rPr/pPr/rsid/批注/书签）
+    // 3. 段落/标题：若文本与原 XML 完全一致且无新增/修改制表位，直接字节级复用原 XML（保留所有未建模 rPr/pPr/rsid/批注/书签）
     if (node.type === "paragraph" || node.type === "heading") {
       const pmText = extractPlainTextFromPmNode(node);
-      if (origXml && extractPlainTextFromOoxml(origXml) === pmText) {
+      const tabsXml = serializeTabsXml(attrs.ooxmlTabs);
+      const tabsChanged = Boolean(tabsXml && (!origXml || !origXml.includes(tabsXml)));
+      if (origXml && !tabsChanged && extractPlainTextFromOoxml(origXml) === pmText) {
         outFragments.push(origXml);
         preservedByteIdentical += 1;
         continue;
@@ -400,6 +432,22 @@ export async function patchDocxFromPmJson(
     + originalDocXml.slice(bodyScan.innerEnd);
 
   zip.file(mainPath, nextDocXml);
+
+  // 若调用方传入样式表变更，将各样式补丁同步回写至 word/styles.xml
+  if (options?.styleOverrides) {
+    const entries = Object.entries(options.styleOverrides);
+    if (entries.length > 0) {
+      const stylesEntry = zip.file("word/styles.xml");
+      if (stylesEntry) {
+        let stylesXml = await stylesEntry.async("string");
+        for (const [styleId, patch] of entries) {
+          stylesXml = patchStylesXml(stylesXml, styleId, patch);
+        }
+        zip.file("word/styles.xml", stylesXml);
+      }
+    }
+  }
+
   const bytes = await zip.generateAsync({
     type: "uint8array",
     compression: "DEFLATE",

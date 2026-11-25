@@ -62,9 +62,18 @@ export {
 export { isDocxV2LoaderEnabled, setDocxV2LoaderEnabled } from './v2FeatureFlag'
 export {
   patchDocxFromPmJson,
+  type PatchDocxOptions,
   type PatchDocxResult,
   type PatchDocxStats,
 } from './pmToDocxPatch'
+export {
+  BUILTIN_DOCX_STYLES,
+  applyStyleUpdateToEditor,
+  patchStylesXml,
+  type BuiltinStyleId,
+  type DocxStylePatch,
+  type StyleDefinition,
+} from './styleRegistry'
 
 import type { Block, SectionInfo } from './types'
 
