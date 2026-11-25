@@ -19,10 +19,13 @@ mod markdown;
 mod math;
 mod layout;
 pub use layout::{SectionSettings, DocumentTypography, DocumentLayoutMetadata, LayoutSection, HeaderFooterContent, HeaderFooterVariants};
+#[allow(dead_code)] // W1a：供测试与受控校验路径消费
+mod ooxml_validator;
 mod package;
 mod patch;
 mod projection;
 mod protected_text;
+pub mod quality_check;
 #[allow(dead_code)] // ED-X-R-07 P1：解析先行，块识别与投影在后续切片
 mod shape_read;
 mod chart;
@@ -35,6 +38,7 @@ mod sdt;
 mod toc;
 mod sections;
 mod styles;
+mod text_patch;
 mod units;
 mod write_blocks;
 mod xml;

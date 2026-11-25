@@ -299,7 +299,7 @@ pub fn successful_tool_evidence(
             .and_then(|path| from_returned_snapshot(path, "structure_index"))
             .into_iter()
             .collect(),
-        "list_tables" | "list_images" => args
+        "list_tables" | "list_images" | "check_document" => args
             .get("path")
             .and_then(|value| value.as_str())
             .and_then(|path| from_path(path, "structure_index"))
@@ -911,7 +911,7 @@ pub(super) fn validate_read_arguments(
 ) -> Result<(), IpcError> {
     if matches!(
         name,
-        "read_doc" | "list_blocks" | "list_tables" | "list_images"
+        "read_doc" | "list_blocks" | "list_tables" | "list_images" | "check_document"
     ) {
         path_arg(args, name)?;
     }
@@ -1591,6 +1591,32 @@ pub(super) fn exec_core_workspace_read_tool(
                 page["complete"] = false.into();
             }
             Ok(page.to_string())
+        }
+        "check_document" => {
+            let rel = path_arg(args, "check_document")?;
+            let snapshot = ctx.snapshot(&rel)?;
+            let report = if snapshot.content_format == "html" {
+                crate::doc::native_docx::quality_check::check_html_quality(&snapshot.content, None)?
+            } else if rel.to_ascii_lowercase().ends_with(".docx") {
+                let abs = crate::workspace::resolve_in_workspace(ctx.root(), &rel)?;
+                let bytes = std::fs::read(&abs).map_err(|e| {
+                    IpcError::new("DOC_READ_FAILED", &format!("读 docx 失败: {e}"), true, false)
+                })?;
+                crate::doc::native_docx::quality_check::check_docx_bytes_quality(&bytes)?
+            } else {
+                return Err(IpcError::new(
+                    "AG_CHECK_DOCUMENT_UNSUPPORTED_FORMAT",
+                    "check_document 当前仅支持 DOCX / BDocx（HTML 编辑会话）文档体检。",
+                    false,
+                    false,
+                ));
+            };
+            Ok(serde_json::to_string(&serde_json::json!({
+                "rel_path": snapshot.rel_path,
+                "source": snapshot.source,
+                "report": report,
+            }))
+            .unwrap_or_else(|_| "{}".into()))
         }
         "list_tables" => {
             let rel = path_arg(args, "list_tables")?;

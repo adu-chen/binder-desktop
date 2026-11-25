@@ -470,9 +470,13 @@ fn validate_manifest(value: &BDocxCapabilityManifest) -> Result<(), String> {
     let mut block_attrs = BTreeSet::new();
     for attr in &value.style_ops.block_attributes {
         insert_capability(&attr.capability_id)?;
+        let kind_valid = match attr.kind.as_str() {
+            "enum" => !attr.values.is_empty(),
+            "css_line_height" | "css_length" | "css_signed_length" => true,
+            _ => false,
+        };
         if !block_attrs.insert(attr.name.as_str())
-            || attr.kind != "enum"
-            || attr.values.is_empty()
+            || !kind_valid
             || attr.supported_block_types.is_empty()
             || !active_availability(attr.agent_availability)
             || attr.diff_fidelity == DiffFidelity::None
@@ -629,6 +633,18 @@ fn string_schema(kind: &str, values: &[String]) -> Value {
         "font_size" => json!({
             "type": "string",
             "pattern": "^[1-9][0-9]{0,2}(?:\\.[0-9]+)?(?:pt|px)$"
+        }),
+        "css_line_height" => json!({
+            "type": "string",
+            "pattern": "^(?:[0-4](?:\\.[0-9]{1,2})?|[1-9][0-9]{0,2}(?:\\.[0-9]+)?(?:pt|px))$"
+        }),
+        "css_length" => json!({
+            "type": "string",
+            "pattern": "^[0-9]{1,3}(?:\\.[0-9]+)?(?:pt|px|em)$"
+        }),
+        "css_signed_length" => json!({
+            "type": "string",
+            "pattern": "^-?[0-9]{1,3}(?:\\.[0-9]+)?(?:pt|px|em)$"
         }),
         "font_family" => json!({
             "type": "string",
@@ -1313,7 +1329,13 @@ pub fn prompt_projection() -> Result<String, CapabilityValidationError> {
         .style_ops
         .block_attributes
         .iter()
-        .map(|attr| format!("{}={}", attr.name, attr.values.join("|")))
+        .map(|attr| {
+            if attr.kind == "enum" {
+                format!("{}={}", attr.name, attr.values.join("|"))
+            } else {
+                format!("{}({})", attr.name, attr.kind)
+            }
+        })
         .collect::<Vec<_>>()
         .join("；");
     let table_ops = value
@@ -1368,6 +1390,48 @@ fn object<'a>(
     value
         .as_object()
         .ok_or_else(|| CapabilityValidationError::style(format!("{label} 必须是 object")))
+}
+
+fn is_valid_css_line_height(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed != value || trimmed.is_empty() || trimmed.len() > 16 {
+        return false;
+    }
+    if let Some(num) = trimmed.strip_suffix("pt").or_else(|| trimmed.strip_suffix("px")) {
+        return num
+            .parse::<f64>()
+            .ok()
+            .is_some_and(|v| v.is_finite() && (6.0..=144.0).contains(&v));
+    }
+    trimmed
+        .parse::<f64>()
+        .ok()
+        .is_some_and(|v| v.is_finite() && (0.8..=4.0).contains(&v))
+}
+
+fn is_valid_css_length(value: &str, allow_negative: bool) -> bool {
+    let trimmed = value.trim();
+    if trimmed != value || trimmed.is_empty() || trimmed.len() > 16 {
+        return false;
+    }
+    let Some(num) = trimmed
+        .strip_suffix("pt")
+        .or_else(|| trimmed.strip_suffix("px"))
+        .or_else(|| trimmed.strip_suffix("em"))
+    else {
+        return false;
+    };
+    let Ok(v) = num.parse::<f64>() else {
+        return false;
+    };
+    if !v.is_finite() {
+        return false;
+    }
+    if allow_negative {
+        (-300.0..=300.0).contains(&v)
+    } else {
+        (0.0..=300.0).contains(&v)
+    }
 }
 
 fn exact_keys(
@@ -1713,11 +1777,17 @@ pub fn validate_style_ops(
                             "style_ops[{index}] 的 blockId={block_id} 不支持块属性 {name}"
                         )));
                     }
-                    if attr_value
+                    let value_ok = attr_value
                         .as_str()
-                        .map(|value| capability.values.iter().any(|allowed| allowed == value))
-                        != Some(true)
-                    {
+                        .map(|val| match capability.kind.as_str() {
+                            "enum" => capability.values.iter().any(|allowed| allowed == val),
+                            "css_line_height" => is_valid_css_line_height(val),
+                            "css_length" => is_valid_css_length(val, false),
+                            "css_signed_length" => is_valid_css_length(val, true),
+                            _ => false,
+                        })
+                        == Some(true);
+                    if !value_ok {
                         return Err(CapabilityValidationError::style(format!(
                             "style_ops[{index}].attrs.{name} 值非法"
                         )));
@@ -1969,7 +2039,7 @@ mod tests {
     fn bundled_manifest_is_valid_versioned_and_matches_doc_tiers() {
         let value = manifest().unwrap();
         assert_eq!(value.manifest_id, "binder.bdocx.agent-edit");
-        assert_eq!(value.version, "1.6.0");
+        assert_eq!(value.version, "1.7.0");
         assert_eq!(value.editable_kind, "bdocx");
         assert_eq!(value.content_format, "html");
         assert!(value.document_operations.iter().any(|capability| {
@@ -1988,7 +2058,7 @@ mod tests {
     #[test]
     fn prompt_projection_uses_real_mark_names_and_discloses_limits() {
         let prompt = prompt_projection().unwrap();
-        assert!(prompt.contains("version=1.6.0"));
+        assert!(prompt.contains("version=1.7.0"));
         assert!(prompt.contains("block_ops"));
         assert!(prompt.contains("两者都不存在时可用 replace_document"));
         assert!(prompt.contains("同一锚点可连续插入多段"));

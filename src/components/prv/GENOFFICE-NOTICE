@@ -25,9 +25,11 @@ License v3. The complete copyright and permission notice is reproduced in
 LICENSE-UNICODE.txt.
 
 [Binder Vendoring Addendum]
-This repository internalizes only the read-only parsing and pagination subset
-of GenOffice under `src/documentLayout/` (`pagination-*.ts`, `dom-range.ts`) and
-`src/components/prv/` (`docx-parser/`, `pptx-parser/`, and `ooxml-shared/`)
+This repository internalizes only the read-only parsing, pagination, and
+pagination/ProseMirror performance subset of GenOffice under
+`src/documentLayout/` (`pagination-*.ts`, `dom-range.ts`),
+`src/components/ed/extensions/` (`paginationFastPath.ts`, `prosemirrorPerf.ts`),
+and `src/components/prv/` (`docx-parser/`, `pptx-parser/`, and `ooxml-shared/`)
 under the Apache License 2.0 (`GENOFFICE-LICENSE`). Upstream write-back/patch
 modules, standalone package scaffolds, test fixtures, and `apps/*` / `tools/*`
 directories referenced in the upstream notice above (such as

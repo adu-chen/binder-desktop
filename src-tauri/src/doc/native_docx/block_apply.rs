@@ -14,7 +14,9 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::archive::{prepare_package, read_package, write_package, PackagePartUpdates};
+use super::archive::{
+    prepare_package, read_package, write_package_splicing_base, PackagePartUpdates,
+};
 use super::blocks::{NormalizedParagraph, NormalizedRun, NormalizedTable, NormalizedTableCell};
 use super::styles::ListKind;
 use super::body::split_document_body;
@@ -30,8 +32,17 @@ pub(crate) fn apply_block_changes(
     media_dir: Option<&Path>,
 ) -> Result<Vec<u8>, IpcError> {
     let loaded = read_package(base_docx)?;
-    let (_raw, ctx, _elements, _metrics, page_setup, _sect_pr) =
+    let (raw_html, ctx, _elements, _metrics, page_setup, _sect_pr) =
         parse_docx_bytes_to_raw_html_and_context(base_docx, media_dir)?;
+    let orig_parsed = super::html::parse_html_to_top_blocks(&raw_html);
+    let mut orig_paragraphs: HashMap<usize, NormalizedParagraph> = HashMap::new();
+    for b in orig_parsed {
+        if let (Some(idx), super::blocks::NormalizedBlockContent::Paragraph(p)) =
+            (b.docx_index, b.content)
+        {
+            orig_paragraphs.insert(idx, p);
+        }
+    }
     let (body_prefix, elements, sect_pr_xml, body_suffix) =
         split_document_body(&loaded.base_document_xml)?;
     let mut state = PackageBuilderState::new(&ctx, loaded.existing_media.clone());
@@ -85,7 +96,7 @@ pub(crate) fn apply_block_changes(
     let mut body_inner = String::new();
     if let Some(blocks) = inserts_after.get(&None) {
         for block in blocks {
-            body_inner.push_str(&render_block(block, None, &mut state, media_dir, toc_tab_stop)?);
+            body_inner.push_str(&render_block(block, None, None, &mut state, media_dir, toc_tab_stop)?);
         }
     }
     for (index, element) in elements.iter().enumerate() {
@@ -98,7 +109,14 @@ pub(crate) fn apply_block_changes(
         if !deletes.contains(&index) {
             match updates.get(&index) {
                 Some(block) => {
-                    let generated = render_block(block, Some(&element.raw_xml), &mut state, media_dir, toc_tab_stop)?;
+                    let generated = render_block(
+                        block,
+                        Some(&element.raw_xml),
+                        orig_paragraphs.get(&index),
+                        &mut state,
+                        media_dir,
+                        toc_tab_stop,
+                    )?;
                     body_inner.push_str(&element.leading_markers);
                     body_inner.push_str(&generated);
                     body_inner.push_str(&element.trailing_markers);
@@ -108,7 +126,7 @@ pub(crate) fn apply_block_changes(
         }
         if let Some(blocks) = inserts_after.get(&Some(index)) {
             for block in blocks {
-                body_inner.push_str(&render_block(block, None, &mut state, media_dir, toc_tab_stop)?);
+                body_inner.push_str(&render_block(block, None, None, &mut state, media_dir, toc_tab_stop)?);
             }
         }
     }
@@ -124,7 +142,7 @@ pub(crate) fn apply_block_changes(
             updated_settings_xml: None,
         },
     );
-    write_package(entries)
+    write_package_splicing_base(base_docx, entries, &loaded.original_fingerprints)
 }
 
 fn require_index(change: &Value, key: &str, total: usize) -> Result<usize, IpcError> {
@@ -144,6 +162,7 @@ fn require_index(change: &Value, key: &str, total: usize) -> Result<usize, IpcEr
 fn render_block(
     block: &Value,
     original_xml: Option<&str>,
+    orig_paragraph: Option<&NormalizedParagraph>,
     state: &mut PackageBuilderState,
     media_dir: Option<&Path>,
     toc_tab_stop: u32,
@@ -167,6 +186,13 @@ fn render_block(
         return generate_table_ooxml(&table, original_xml, state, media_dir);
     }
     let paragraph = block_to_paragraph(block)?;
+    if let (Some(raw), Some(orig_p)) = (original_xml, orig_paragraph) {
+        if let Some(patched) =
+            super::text_patch::try_patch_paragraph_text_in_place(raw, orig_p, &paragraph)
+        {
+            return Ok(patched);
+        }
+    }
     generate_paragraph_ooxml(&paragraph, original_xml, state, media_dir)
 }
 

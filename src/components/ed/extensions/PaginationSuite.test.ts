@@ -991,3 +991,129 @@ describe("Pagination · 垂直漂移与单栏跨页表头回归", () => {
     expect(plan.lastFill).toBe(10); // 第 2 页：重复表头 30 + 行 40 + 行 20 = 90 -> lastFill = 10
   });
 });
+
+// covers: BR-ED-DATA-003
+describe("Wave 3a · 分页性能三件套（FollowUpChain / paginationFastPath / prosemirrorPerf）", () => {
+  it("FollowUpChain 放行有界收敛并在重复原因 >3 次或总轮次 >=6 时熔断", async () => {
+    const { FollowUpChain, MAX_FOLLOW_UP_PASSES } = await import("../../../documentLayout/pagination-loop");
+    const chain = new FollowUpChain();
+    // 同一原因允许最多 3 次，第 4 次触发 repeat
+    for (let i = 0; i < 3; i += 1) {
+      expect(chain.request("break-convergence", 120)).toBe("run");
+      chain.beginPass();
+    }
+    expect(chain.request("break-convergence", 120)).toBe("repeat");
+    expect(chain.stops).toBe(1);
+
+    // reset 后清零，达到 MAX_FOLLOW_UP_PASSES 触发 cap
+    chain.reset();
+    for (let i = 0; i < MAX_FOLLOW_UP_PASSES; i += 1) {
+      expect(chain.request(`reason-${i}`, i)).toBe("run");
+      chain.beginPass();
+    }
+    expect(chain.request("extra", 99)).toBe("cap");
+  });
+
+  it("paginationFastPath 精确识别单段行内文本编辑并按高度变化判定是否跳过全量重排", async () => {
+    const { singleInlineEditIndex, canSkipSingleBlockRepagination } = await import("./paginationFastPath");
+    const { Schema } = await import("@tiptap/pm/model");
+    const { EditorState } = await import("@tiptap/pm/state");
+    const schema = new Schema({
+      nodes: {
+        doc: { content: "block+" },
+        paragraph: { group: "block", content: "text*" },
+        heading: { group: "block", content: "text*" },
+        text: { inline: true },
+      },
+    });
+    const doc = schema.node("doc", null, [
+      schema.node("heading", null, [schema.text("标题")]),
+      schema.node("paragraph", null, [schema.text("第一段正文")]),
+    ]);
+    const state = EditorState.create({ doc });
+
+    // 单段纯文本替换 → 命中索引 1
+    const inlineTr = state.tr.insertText("增字", 6, 6);
+    expect(singleInlineEditIndex(inlineTr)).toBe(1);
+
+    // 拆段（改变顶层子块数）→ 返回 null
+    const splitTr = state.tr.split(6);
+    expect(singleInlineEditIndex(splitTr)).toBeNull();
+
+    // 高度不变（误差 <= 0.5px）→ 跳过重排；高度变化 > 0.5px 或跨段分页缝 → 触发重排
+    const el = {
+      textContent: "第一段正文增字",
+      querySelector: () => null,
+      getBoundingClientRect: () => ({ height: 24.3 } as DOMRect),
+    } as unknown as HTMLElement;
+    const emptyPlan = { breaks: [], lastFill: 0 };
+    expect(canSkipSingleBlockRepagination(el, 4, 12, { height: 24.0, empty: false }, emptyPlan)).toBe(true);
+    expect(canSkipSingleBlockRepagination(el, 4, 12, { height: 48.0, empty: false }, emptyPlan)).toBe(false);
+    const splitPlan = {
+      breaks: [{ id: "b0", pos: 8, kind: "paragraph-line" as const, fill: 0 }],
+      lastFill: 0,
+    };
+    expect(canSkipSingleBlockRepagination(el, 4, 12, { height: 24.0, empty: false }, splitPlan)).toBe(false);
+  });
+
+  it("prosemirrorPerf 在 120 段长文档上与 ProseMirror 原生 findIndex / forChild 100% 等价", async () => {
+    const {
+      installProseMirrorPerf,
+      withOriginalFindIndex,
+      withOriginalForChild,
+    } = await import("./prosemirrorPerf");
+    const { Schema } = await import("@tiptap/pm/model");
+    const { Decoration, DecorationSet } = await import("@tiptap/pm/view");
+
+    installProseMirrorPerf();
+    const schema = new Schema({
+      nodes: {
+        doc: { content: "paragraph+" },
+        paragraph: { group: "block", content: "text*" },
+        text: { inline: true },
+      },
+    });
+    const paras = Array.from({ length: 120 }, (_, i) =>
+      schema.node("paragraph", null, [schema.text(`第${i}段测试正文内容`)]),
+    );
+    const doc = schema.node("doc", null, paras);
+
+    // 1. Fragment.findIndex 逐边界抽样对比
+    const fragment = doc.content as unknown as {
+      size: number;
+      findIndex(pos: number): { index: number; offset: number };
+    };
+    for (let pos = 0; pos <= fragment.size; pos += 7) {
+      const fast = fragment.findIndex(pos);
+      const orig = withOriginalFindIndex(() => fragment.findIndex(pos));
+      expect(fast).toEqual(orig);
+    }
+
+    // 2. DecorationSet.forChild 混合节点装饰 + 行内装饰对比
+    const decos: import("@tiptap/pm/view").Decoration[] = [];
+    let offset = 0;
+    for (let i = 0; i < doc.childCount; i += 1) {
+      const child = doc.child(i);
+      decos.push(Decoration.node(offset, offset + child.nodeSize, { class: "para-deco" }));
+      if (i % 10 === 0) {
+        decos.push(Decoration.inline(offset + 1, offset + 4, { class: "inline-hl" }));
+      }
+      offset += child.nodeSize;
+    }
+    const decoSet = DecorationSet.create(doc, decos);
+    offset = 0;
+    for (let i = 0; i < doc.childCount; i += 1) {
+      const child = doc.child(i);
+      const fastChild = (decoSet.forChild(offset, child) as import("@tiptap/pm/view").DecorationSet)
+        .find()
+        .map((d) => [d.from, d.to]);
+      const origChild = withOriginalForChild(() =>
+        (decoSet.forChild(offset, child) as import("@tiptap/pm/view").DecorationSet)
+          .find()
+          .map((d) => [d.from, d.to]),
+      );
+      expect(fastChild).toEqual(origChild);
+      offset += child.nodeSize;
+    }
+  });
+});

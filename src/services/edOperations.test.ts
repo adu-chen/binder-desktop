@@ -1472,5 +1472,22 @@ describe("edTableOps · 结构快照与原子规划", () => {
       editor.destroy();
     }
   });
+
+  // covers: BR-ED-DATA-005, BR-SYS-DATA-006
+  it("Wave 2a: parseStyleOps 支持段落排版属性并拒绝越界值", async () => {
+    const { parseStyleOps } = await import("./edStyleOps");
+    const valid = parseStyleOps([
+      { op: "set_block_attr", blockId: "b1", attrs: { lineHeight: "1.5" } },
+      { op: "set_block_attr", blockId: "b1", attrs: { marginTop: "12pt", marginBottom: "6pt" } },
+      { op: "set_block_attr", blockId: "b1", attrs: { textIndent: "2em" } },
+      { op: "set_block_attr", blockId: "b1", attrs: { textIndent: "-24pt" } },
+    ]);
+    expect(valid).toHaveLength(4);
+
+    // 越界或非法单位整批拒绝
+    expect(parseStyleOps([{ op: "set_block_attr", blockId: "b1", attrs: { lineHeight: "0.2" } }])).toEqual([]);
+    expect(parseStyleOps([{ op: "set_block_attr", blockId: "b1", attrs: { marginTop: "-10pt" } }])).toEqual([]);
+    expect(parseStyleOps([{ op: "set_block_attr", blockId: "b1", attrs: { marginLeft: "500pt" } }])).toEqual([]);
+  });
 });
 }

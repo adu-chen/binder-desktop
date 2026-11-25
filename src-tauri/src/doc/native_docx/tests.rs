@@ -556,7 +556,7 @@ fn callout_box_roundtrips_bidirectionally_with_ooxml_p_bdr_shd_ind() {
     assert!(reopened.html.contains("重点提示"));
     assert!(reopened
         .style_report
-        .required_pending
+        .verified
         .contains(&"callout".to_string()));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -650,11 +650,11 @@ fn cover_page_and_toc_sdt_roundtrip_without_dengxian_light() {
     assert!(reopened.html.contains("第一章 架构总览"));
     assert!(reopened
         .style_report
-        .required_pending
+        .verified
         .contains(&"cover_page".to_string()));
     assert!(reopened
         .style_report
-        .required_pending
+        .verified
         .contains(&"toc".to_string()));
     let heading_ids: Vec<_> = super::html::parse_html_to_top_blocks(&reopened.html)
         .into_iter()
@@ -863,7 +863,7 @@ fn omml_and_latex_roundtrip_bidirectionally_for_math_nodes() {
     );
     assert!(reopened
         .style_report
-        .required_pending
+        .verified
         .contains(&"formula_omml".to_string()));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -951,7 +951,7 @@ fn table_col_widths_and_protected_slices_preserve_ooxml_fidelity() {
     );
     assert!(reopened
         .style_report
-        .required_pending
+        .verified
         .contains(&"table_col_width".to_string()));
 
     // 验证原生复杂块（含文本框 w:txbxContent）带保护标记并在部分段落修改时保持原切片。
@@ -2839,4 +2839,282 @@ fn binder_column_chart_roundtrips_without_rewriting_foreign_parts() {
         let (reopened, _, _, _, _, _) = super::read::parse_docx_bytes_to_raw_html_and_context(&bytes, None).unwrap();
         assert!(reopened.contains("19.75"));
     }
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn w1a_ooxml_validator_checks_core_parts_rels_and_settings_order() {
+    use super::archive::{read_package, write_package};
+    use super::ooxml_validator::validate_docx_bytes;
+    use super::sections::sync_settings_display_background_shape;
+
+    // 1. 空白与带页眉页脚/超链接的生成文档均通过 OOXML 结构与关系校验
+    let blank = build_blank_docx_bytes().unwrap();
+    let rep_blank = validate_docx_bytes(&blank);
+    assert!(rep_blank.ok, "blank docx failed validator: {:?}", rep_blank.errors);
+
+    let mut ps = PageSetupMeta::default();
+    ps.header_text = Some("页眉".to_string());
+    ps.footer_text = Some("页脚".to_string());
+    ps.show_page_number = true;
+    let generated = html_to_docx_with_page_setup(
+        r#"<h1>标题</h1><p>正文<a href="https://example.com">链接</a></p>"#,
+        None,
+        Some(&ps),
+    )
+    .unwrap();
+    let rep_gen = validate_docx_bytes(&generated);
+    assert!(rep_gen.ok, "generated docx failed validator: {:?}", rep_gen.errors);
+
+    // 2. 注入悬空 rId 必须被检出
+    let mut broken_entries = read_package(&blank).unwrap().zip_entries;
+    for (name, _, data) in &mut broken_entries {
+        if name == "word/document.xml" {
+            let xml = String::from_utf8(data.clone()).unwrap();
+            let bad = xml.replace(
+                "<w:sectPr",
+                r#"<w:p><w:hyperlink r:id="rIdMissing99"><w:r><w:t>x</w:t></w:r></w:hyperlink></w:p><w:sectPr"#,
+            );
+            *data = bad.into_bytes();
+        }
+    }
+    let broken_bytes = write_package(broken_entries).unwrap();
+    let rep_broken = validate_docx_bytes(&broken_bytes);
+    assert!(!rep_broken.ok);
+    assert!(
+        rep_broken.errors.iter().any(|e| e.contains("rIdMissing99")),
+        "expected dangling rId error, got: {:?}",
+        rep_broken.errors
+    );
+
+    // 3. settings.xml 违反 xsd:sequence 被检出；sync_settings_display_background_shape 插入位置合法
+    let existing_settings = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:zoom w:percent="100"/><w:defaultTabStop w:val="420"/><w:compat/></w:settings>"#;
+    let synced = sync_settings_display_background_shape(Some(existing_settings), true).unwrap();
+    let bg_pos = synced.find("displayBackgroundShape").unwrap();
+    let tab_pos = synced.find("defaultTabStop").unwrap();
+    assert!(
+        bg_pos < tab_pos,
+        "displayBackgroundShape must precede defaultTabStop per CT_Settings xsd:sequence: {synced}"
+    );
+    let mut seq_entries = read_package(&blank).unwrap().zip_entries;
+    seq_entries.push((
+        "word/settings.xml".into(),
+        CompressionMethod::Deflated,
+        synced.into_bytes(),
+    ));
+    let valid_seq_bytes = write_package(seq_entries).unwrap();
+    let rep_seq = validate_docx_bytes(&valid_seq_bytes);
+    assert!(rep_seq.ok, "synced settings.xml failed validator: {:?}", rep_seq.errors);
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn w1a_xml_scanner_skips_cdata_and_pi_with_angle_brackets() {
+    use super::xml::direct_child_elements;
+
+    let xml = r#"<w:p><![CDATA[a > b <w:fake/>]]><?mso-custom x > y ?><w:r><w:t>ok</w:t></w:r></w:p>"#;
+    let top = direct_child_elements(xml);
+    assert_eq!(top.len(), 1);
+    assert_eq!(top[0].name, "w:p");
+    let inner = top[0].inner_xml(xml);
+    let children = direct_child_elements(inner);
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].name, "w:r");
+}
+
+// covers: BR-DOC-DATA-001
+#[test]
+fn w1a_ole2_encrypted_docx_rejected_with_explicit_code() {
+    use super::archive::read_package;
+
+    let ole2 = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0x00, 0x00];
+    let err = read_package(&ole2).err().expect("OLE2 bytes must be rejected");
+    assert_eq!(err.code, "DOCX_ENCRYPTED_OR_LEGACY_OLE2");
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn w1b_text_patch_preserves_unmodeled_rpr_rsid_tabs_and_bookmarks() {
+    use super::archive::{read_package, write_package};
+    use super::ooxml_validator::validate_docx_bytes;
+
+    let blank = build_blank_docx_bytes().unwrap();
+    let mut entries = read_package(&blank).unwrap().zip_entries;
+    let custom_p = concat!(
+        r#"<w:p w:rsidR="00AA11BB">"#,
+        r#"<w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>"#,
+        r#"<w:bookmarkStart w:id="9" w:name="bm_keep"/>"#,
+        r#"<w:r w:rsidR="00CC22DD"><w:rPr><w:spacing w:val="40"/><w:w w:val="120"/><w:lang w:val="zh-CN"/></w:rPr><w:t>原始正文</w:t></w:r>"#,
+        r#"<w:bookmarkEnd w:id="9"/>"#,
+        r#"</w:p>"#
+    );
+    for (name, _, data) in &mut entries {
+        if name == "word/document.xml" {
+            let xml = String::from_utf8(data.clone()).unwrap();
+            let replaced = xml.replacen("<w:body>", &format!("<w:body>{custom_p}"), 1);
+            *data = replaced.into_bytes();
+        }
+    }
+    let base = write_package(entries).unwrap();
+    let (html, _, _, _, _, _) =
+        super::read::parse_docx_bytes_to_raw_html_and_context(&base, None).unwrap();
+    assert!(html.contains("原始正文"), "{html}");
+    let edited_html = html.replace("原始正文", "修订正文");
+    let patched = patch_docx_with_html(&base, &edited_html, None).unwrap();
+
+    let report = validate_docx_bytes(&patched);
+    assert!(report.ok, "patched docx failed validator: {:?}", report.errors);
+    let doc_xml = read_zip_entry(&patched, "word/document.xml");
+    assert!(doc_xml.contains("修订正文"), "{doc_xml}");
+    assert!(doc_xml.contains(r#"w:rsidR="00AA11BB""#), "lost p rsidR: {doc_xml}");
+    assert!(doc_xml.contains(r#"<w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs>"#), "lost tabs: {doc_xml}");
+    assert!(doc_xml.contains(r#"<w:bookmarkStart w:id="9" w:name="bm_keep"/>"#), "lost bookmark: {doc_xml}");
+    assert!(doc_xml.contains(r#"<w:spacing w:val="40"/>"#), "lost unmodeled w:spacing: {doc_xml}");
+    assert!(doc_xml.contains(r#"<w:w w:val="120"/>"#), "lost unmodeled w:w: {doc_xml}");
+    assert!(doc_xml.contains(r#"<w:lang w:val="zh-CN"/>"#), "lost unmodeled w:lang: {doc_xml}");
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn w1b_style_toggle_xor_follows_ecma376() {
+    use super::styles::{parse_styles_xml_with_theme, DocxThemeInfo};
+
+    let styles_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:styleId="ParentBold">
+    <w:name w:val="ParentBold"/>
+    <w:rPr><w:b/><w:i/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="ChildToggle">
+    <w:name w:val="ChildToggle"/>
+    <w:basedOn w:val="ParentBold"/>
+    <w:rPr><w:b/></w:rPr>
+  </w:style>
+</w:styles>"#;
+    let map = parse_styles_xml_with_theme(styles_xml, &DocxThemeInfo::default());
+    assert_eq!(map.get("ParentBold").and_then(|s| s.bold), Some(true));
+    assert_eq!(map.get("ParentBold").and_then(|s| s.italic), Some(true));
+    assert_eq!(map.get("ChildToggle").and_then(|s| s.bold), Some(false));
+    assert_eq!(map.get("ChildToggle").and_then(|s| s.italic), Some(true));
+}
+
+// covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+#[test]
+fn w1d_real_corpus_and_full_feature_roundtrip_pass_ooxml_validator() {
+    use super::ooxml_validator::validate_docx_bytes;
+
+    // 1. 全特性往返并经 ooxml_validator 校验（覆盖全部 19 项升档特性）
+    let blank = build_blank_docx_bytes().unwrap();
+    let rich_html = concat!(
+        r#"<div data-type="binder-cover-page" data-cover-title="年度报告" data-cover-subtitle="副标题" data-cover-author="作者" data-cover-date="2026-11-24"><p>年度报告</p></div>"#,
+        r#"<div data-type="binder-toc" data-toc-title="目录" data-toc-max-level="3"><p>目录</p></div>"#,
+        r#"<h1 style="text-align:center">第一章 总览</h1>"#,
+        r##"<p style="text-align:justify"><strong>粗体</strong><em>斜体</em><u>下划线</u><s>删除线</s><mark data-color="#ffff00">高亮</mark><sub>下标</sub><sup>上标</sup><code>行内代码</code><a href="https://example.com">链接</a><span data-type="math-inline" data-latex="E=mc^2">E=mc^2</span></p>"##,
+        r##"<ul><li><p>无序项</p></li></ul>"##,
+        r##"<ol type="1"><li><p>有序项</p></li></ol>"##,
+        r##"<div data-type="callout" data-border-color="#2563eb" style="background-color:#eff6ff"><p>提示框内容</p></div>"##,
+        r##"<table><colgroup><col style="width:160px"><col style="width:240px"></colgroup><tbody><tr><th colspan="2" style="background-color:#e2e8f0"><p>合并表头</p></th></tr><tr><td><p>格1</p></td><td><p>格2</p></td></tr></tbody></table>"##,
+    );
+    let mut ps = PageSetupMeta::default();
+    ps.margin_top_mm = 20.0;
+    ps.columns = 2;
+    ps.page_color = Some("#FFFFFF".to_string());
+    let built = patch_docx_with_html_and_page_setup(&blank, rich_html, None, Some(&ps)).unwrap();
+    let rep = validate_docx_bytes(&built);
+    assert!(rep.ok, "rich feature docx failed ooxml_validator: {:?}", rep.errors);
+
+    // 重开后再次零改动保存，必须字节恒等
+    let (reopened_html, _, _, _, reopened_ps, _) =
+        super::read::parse_docx_bytes_to_raw_html_and_context(&built, None).unwrap();
+    assert_eq!(
+        patch_docx_with_html_and_page_setup(&built, &reopened_html, None, Some(&reopened_ps)).unwrap(),
+        built
+    );
+
+    // 2. 扫描仓库内真实语料目录 docx-native-verify/*.docx，验证零改动往返 + ooxml_validator
+    let corpus_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docx-native-verify");
+    if corpus_dir.is_dir() {
+        let mut checked = 0usize;
+        let tmp_root = unique_test_dir("w1d_corpus");
+        for entry in std::fs::read_dir(&corpus_dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("docx") {
+                continue;
+            }
+            let bytes = std::fs::read(&path).unwrap();
+            if bytes.len() < 4 || &bytes[..2] != b"PK" {
+                continue;
+            }
+            let work_dir = tmp_root.join(format!("case_{checked}"));
+            std::fs::create_dir_all(&work_dir).unwrap();
+            let (html, _, _, _, page_setup, _) =
+                super::read::parse_docx_bytes_to_raw_html_and_context(&bytes, Some(&work_dir))
+                    .unwrap_or_else(|e| panic!("打开语料 {} 失败: {:?}", path.display(), e));
+            let saved = patch_docx_with_html_and_page_setup(
+                &bytes,
+                &html,
+                Some(&work_dir),
+                Some(&page_setup),
+            )
+            .unwrap_or_else(|e| panic!("零改动保存语料 {} 失败: {:?}", path.display(), e));
+            assert_eq!(saved, bytes, "语料 {} 零改动往返非字节恒等", path.display());
+            let vrep = validate_docx_bytes(&saved);
+            assert!(
+                vrep.ok,
+                "语料 {} 未通过 ooxml_validator: {:?}",
+                path.display(),
+                vrep.errors
+            );
+            checked += 1;
+        }
+        let _ = std::fs::remove_dir_all(&tmp_root);
+        assert!(checked >= 5, "预期至少验证 5 份真实 DOCX 语料，实际仅 {checked}");
+    }
+}
+
+// covers: BR-DOC-DATA-002
+#[test]
+fn w2a_quality_check_detects_all_8_rules_and_passes_clean_document() {
+    use super::quality_check::check_html_quality;
+
+    let tmp = unique_test_dir("w2a_qc");
+    let dirty_html = concat!(
+        r#"<div data-block-id="b-toc" data-type="toc" data-toc-title="目录" data-toc-max-level="3" data-toc-entries="[{&quot;level&quot;:1,&quot;text&quot;:&quot;旧标题&quot;}]"></div>"#,
+        r#"<h1 data-block-id="b-h1">第一章 总览</h1>"#,
+        r#"<h3 data-block-id="b-h3">跳级标题</h3>"#,
+        r#"<h2 data-block-id="b-empty">   </h2>"#,
+        r##"<p data-block-id="b-ref">详见<a href="#missing_anchor">断裂引用</a>，此处 TODO [待补充]</p>"##,
+        r#"<p data-block-id="b-img"><img src="media/absent.png" data-binder-media-src="media/absent.png" /></p>"#,
+        r#"<table data-block-id="b-tbl"><tbody><tr><td><p></p></td><td><p>  </p></td></tr></tbody></table>"#,
+        r#"<div data-block-id="b-rev" data-docx-index="7" data-docx-protected="1" data-docx-protected-kind="revision"><p>修订</p></div>"#,
+    );
+    let report = check_html_quality(dirty_html, Some(&tmp)).unwrap();
+    assert!(!report.ok);
+    let ids: std::collections::BTreeSet<&str> =
+        report.issues.iter().map(|i| i.rule_id.as_str()).collect();
+    for expected in [
+        "empty_heading",
+        "heading_level_skip",
+        "toc_stale",
+        "broken_internal_ref",
+        "missing_image_resource",
+        "empty_chart_or_table",
+        "placeholder_left",
+        "unresolved_protected_revision",
+    ] {
+        assert!(
+            ids.contains(expected),
+            "expected rule {expected} in report, got: {:?}",
+            report.issues
+        );
+    }
+
+    let clean_html = concat!(
+        r#"<h1 data-block-id="c-h1">第一章 总览</h1>"#,
+        r#"<h2 data-block-id="c-h2">1.1 背景</h2>"#,
+        r##"<p data-block-id="c-p">正式正文内容，引用<a href="#c-h1">第一章</a>。</p>"##,
+    );
+    let clean_report = check_html_quality(clean_html, Some(&tmp)).unwrap();
+    assert!(clean_report.ok, "clean doc should have 0 issues: {:?}", clean_report.issues);
+    let _ = std::fs::remove_dir_all(&tmp);
 }

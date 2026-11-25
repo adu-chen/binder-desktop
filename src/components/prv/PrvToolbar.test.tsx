@@ -861,4 +861,12 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
       expect(openDocSpy).toHaveBeenCalledWith("note.draft.docx");
     });
   });
+
+  // covers: BR-PRV-DATA-001
+  it("parseDocxBytesForPreview 识别 OLE2 加密 DOCX 并返回明确错误码", async () => {
+    const ole2Header = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00]);
+    await expect(parseDocxBytesForPreview(ole2Header)).rejects.toThrow(
+      /PRV_DOCX_ENCRYPTED_OR_LEGACY/,
+    );
+  });
 });

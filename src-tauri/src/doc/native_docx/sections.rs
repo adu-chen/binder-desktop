@@ -690,9 +690,33 @@ pub(super) fn sync_settings_display_background_shape(
             Some(existing) => {
                 if existing.contains("displayBackgroundShape") {
                     Some(existing.to_string())
-                } else if let Some(pos) = existing.rfind("</w:settings>") {
+                } else if let Some(root) = direct_child_elements(existing)
+                    .into_iter()
+                    .find(|el| el.name == "w:settings" || el.name.ends_with(":settings"))
+                {
+                    let inner = root.inner_xml(existing);
+                    let target_pos = super::ooxml_validator::SETTINGS_CHILD_ORDER
+                        .iter()
+                        .position(|&n| n == "displayBackgroundShape")
+                        .unwrap_or(6);
+                    let mut insert_at = root.inner_end;
+                    for child in direct_child_elements(inner) {
+                        let local = child
+                            .name
+                            .rsplit_once(':')
+                            .map_or(child.name.as_str(), |(_, l)| l);
+                        if let Some(child_pos) = super::ooxml_validator::SETTINGS_CHILD_ORDER
+                            .iter()
+                            .position(|&n| n == local)
+                        {
+                            if child_pos > target_pos {
+                                insert_at = root.inner_start + child.open_start;
+                                break;
+                            }
+                        }
+                    }
                     let mut s = existing.to_string();
-                    s.insert_str(pos, "<w:displayBackgroundShape/>");
+                    s.insert_str(insert_at, "<w:displayBackgroundShape/>");
                     Some(s)
                 } else {
                     Some(DEFAULT_SETTINGS_XML.to_string())

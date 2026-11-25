@@ -2,7 +2,8 @@
 //! 规则边界见 A-DOC-M-T-01；内部可见性限定于 native_docx。
 
 use super::archive::{
-    prepare_package, read_package, write_package, LoadedDocxPackage, PackagePartUpdates,
+    prepare_package, read_package, write_package_splicing_base, LoadedDocxPackage,
+    PackagePartUpdates,
 };
 use super::blank::build_blank_docx_bytes;
 use super::body::{split_document_body, RawBodyElement};
@@ -319,11 +320,10 @@ fn patch_docx_blocks(
         })
     {
         let bytes = if layout_changed {
-            let mut entries = toc_package
-                .map_or_else(|| read_package(base_docx), Ok)?
-                .zip_entries;
+            let loaded = toc_package.map_or_else(|| read_package(base_docx), Ok)?;
+            let mut entries = loaded.zip_entries;
             super::layout::patch_layout(&mut entries, original_layout, &effective_layout)?;
-            write_package(entries)?
+            write_package_splicing_base(base_docx, entries, &loaded.original_fingerprints)?
         } else {
             base_docx.to_vec()
         };
@@ -333,6 +333,7 @@ fn patch_docx_blocks(
     // 5. 读取 base_docx 中的所有 ZIP 条目与既有媒体（使用统一边界限制）
     let LoadedDocxPackage {
         zip_entries,
+        original_fingerprints,
         existing_media,
         base_document_xml,
         has_numbering_xml,
@@ -412,8 +413,25 @@ fn patch_docx_blocks(
                     new_body_inner.push_str(&super::shape_write::write_shape(&shape.as_ref().into(), orig_slice, &mut state)?);
                 }
                 NormalizedBlockContent::Paragraph(p) => {
-                    let mut paragraph =
-                        generate_paragraph_ooxml(p, orig_slice, &mut state, media_dir)?;
+                    let orig_p = block
+                        .docx_index
+                        .and_then(|idx| orig_by_index.get(&idx).copied())
+                        .and_then(|c| match c {
+                            NormalizedBlockContent::Paragraph(op) => Some(op),
+                            _ => None,
+                        });
+                    let mut paragraph = match (orig_slice, orig_p) {
+                        (Some(raw), Some(op)) => {
+                            if let Some(patched) =
+                                super::text_patch::try_patch_paragraph_text_in_place(raw, op, p)
+                            {
+                                patched
+                            } else {
+                                generate_paragraph_ooxml(p, orig_slice, &mut state, media_dir)?
+                            }
+                        }
+                        _ => generate_paragraph_ooxml(p, orig_slice, &mut state, media_dir)?,
+                    };
                     if let Some(raw) = orig_slice {
                         super::toc::restore_toc_bookmarks(&mut paragraph, raw);
                     }
@@ -590,7 +608,7 @@ fn patch_docx_blocks(
     if layout_changed {
         super::layout::patch_layout(&mut entries, original_layout, &effective_layout)?;
     }
-    write_package(entries)
+    write_package_splicing_base(base_docx, entries, &original_fingerprints)
 }
 
 pub fn patch_docx_with_html(

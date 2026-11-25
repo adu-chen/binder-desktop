@@ -227,6 +227,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("doc.restore_edit_media");
     reg.register("doc.import_project_image");
     reg.register("doc.get_style_report");
+    reg.register("doc.check_quality");
     reg.register("doc.save_from_edit");
     reg.register("doc.apply_block_changes");
     reg.register("doc.write_edit_media");
@@ -373,6 +374,7 @@ fn dispatch(
             "doc.restore_edit_media" => route_restore_edit_media(&request, &state, &app),
             "doc.import_project_image" => route_import_project_image(&request, &state, &app),
             "doc.get_style_report" => route_get_style_report(&request, &state),
+            "doc.check_quality" => route_check_quality(&request, &state),
             "doc.save_from_edit" => route_save_from_edit(&request, &state, &app),
             "doc.apply_block_changes" => route_apply_block_changes(&request, &state, &app),
             "doc.write_edit_media" => route_write_edit_media(&request, &state, &app),

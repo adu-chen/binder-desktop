@@ -38,8 +38,41 @@ export type StyleOp =
 const SIMPLE_MARK_TYPES = new Set(["bold", "italic", "underline", "strike", "subscript", "superscript", "code"]);
 const SUPPORTED_MARK_TYPES = new Set([...SIMPLE_MARK_TYPES, "highlight", "link", "textStyle"]);
 const TEXT_ALIGN_VALUES = new Set(["left", "center", "right", "justify"]);
+const ALLOWED_BLOCK_ATTR_KEYS = [
+  "textAlign",
+  "lineHeight",
+  "marginTop",
+  "marginBottom",
+  "marginLeft",
+  "marginRight",
+  "textIndent",
+] as const;
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 const FONT_SIZE = /^[1-9][0-9]{0,2}(?:\.[0-9]+)?(?:pt|px)$/;
+const CSS_LINE_HEIGHT_RATIO = /^[0-4](?:\.[0-9]{1,2})?$/;
+const CSS_LENGTH = /^[0-9]{1,3}(?:\.[0-9]+)?(?:pt|px|em)$/;
+const CSS_SIGNED_LENGTH = /^-?[0-9]{1,3}(?:\.[0-9]+)?(?:pt|px|em)$/;
+
+function isValidCssLineHeight(value: unknown): value is string {
+  if (typeof value !== "string" || !value || value.trim() !== value) return false;
+  if (FONT_SIZE.test(value)) {
+    const num = Number.parseFloat(value);
+    return Number.isFinite(num) && num >= 6 && num <= 144;
+  }
+  if (CSS_LINE_HEIGHT_RATIO.test(value)) {
+    const num = Number.parseFloat(value);
+    return Number.isFinite(num) && num >= 0.8 && num <= 4.0;
+  }
+  return false;
+}
+
+function isValidCssLength(value: unknown, allowNegative: boolean): value is string {
+  if (typeof value !== "string" || !value || value.trim() !== value) return false;
+  const re = allowNegative ? CSS_SIGNED_LENGTH : CSS_LENGTH;
+  if (!re.test(value)) return false;
+  const num = Number.parseFloat(value);
+  return Number.isFinite(num) && (allowNegative ? num >= -300 && num <= 300 : num >= 0 && num <= 300);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -99,13 +132,39 @@ function normalizeStyleOps(value: unknown): NormalizeStyleOpsResult {
       return { ok: false, reason: `style_operation_invalid: 第 ${index + 1} 项缺 op/blockId` };
     }
     if (item.op === "set_block_attr") {
-      if (!exactKeys(item, ["op", "blockId", "attrs"]) || !isRecord(item.attrs) || !exactKeys(item.attrs, ["textAlign"])) {
+      if (
+        !exactKeys(item, ["op", "blockId", "attrs"]) ||
+        !isRecord(item.attrs) ||
+        Object.keys(item.attrs).length === 0 ||
+        !exactKeys(item.attrs, ALLOWED_BLOCK_ATTR_KEYS)
+      ) {
         return { ok: false, reason: `style_operation_invalid: 第 ${index + 1} 项块属性字段非法` };
       }
-      if (typeof item.attrs.textAlign !== "string" || !TEXT_ALIGN_VALUES.has(item.attrs.textAlign)) {
-        return { ok: false, reason: `style_operation_invalid: 第 ${index + 1} 项 textAlign 非法` };
+      const normalizedAttrs: Record<string, unknown> = {};
+      for (const [key, val] of Object.entries(item.attrs)) {
+        if (key === "textAlign") {
+          if (typeof val !== "string" || !TEXT_ALIGN_VALUES.has(val)) {
+            return { ok: false, reason: `style_operation_invalid: 第 ${index + 1} 项 textAlign 非法` };
+          }
+          normalizedAttrs.textAlign = val;
+        } else if (key === "lineHeight") {
+          if (!isValidCssLineHeight(val)) {
+            return { ok: false, reason: `style_operation_invalid: 第 ${index + 1} 项 lineHeight 非法` };
+          }
+          normalizedAttrs.lineHeight = val;
+        } else if (key === "textIndent") {
+          if (!isValidCssLength(val, true)) {
+            return { ok: false, reason: `style_operation_invalid: 第 ${index + 1} 项 textIndent 非法` };
+          }
+          normalizedAttrs.textIndent = val;
+        } else {
+          if (!isValidCssLength(val, false)) {
+            return { ok: false, reason: `style_operation_invalid: 第 ${index + 1} 项 ${key} 非法` };
+          }
+          normalizedAttrs[key] = val;
+        }
       }
-      ops.push({ op: "set_block_attr", blockId: item.blockId, attrs: { textAlign: item.attrs.textAlign } });
+      ops.push({ op: "set_block_attr", blockId: item.blockId, attrs: normalizedAttrs });
       continue;
     }
     if (!Number.isInteger(item.start) || !Number.isInteger(item.end) || (item.start as number) < 0 || (item.end as number) <= (item.start as number)) {
@@ -272,8 +331,10 @@ export function planStyleOps(doc: PMNode, ops: StyleOp[]): PlanResult {
       return { ok: false, reason: `target_readonly: 受保护 DOCX 对象禁止修改样式 ${op.blockId}` };
     }
     if (op.op === "set_block_attr") {
-      if (!Object.prototype.hasOwnProperty.call(hit.node.attrs, "textAlign")) {
-        return { ok: false, reason: `style_operation_invalid: 块不支持 textAlign ${op.blockId}` };
+      for (const key of Object.keys(op.attrs)) {
+        if (!Object.prototype.hasOwnProperty.call(hit.node.attrs, key)) {
+          return { ok: false, reason: `style_operation_invalid: 块不支持 ${key} ${op.blockId}` };
+        }
       }
       steps.push({ kind: "setBlockAttrs", blockPos: hit.blockPos, attrs: op.attrs });
       continue;

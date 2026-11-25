@@ -29,8 +29,6 @@ const VERIFIED: &[&str] = &[
     "text_color",
     "table_cell_shading",
     "image",
-];
-const REQUIRED_PENDING: &[&str] = &[
     "paragraph_align",
     "italic",
     "underline",
@@ -51,6 +49,7 @@ const REQUIRED_PENDING: &[&str] = &[
     "formula_omml",
     "page_setup",
 ];
+const REQUIRED_PENDING: &[&str] = &[];
 const BEST_EFFORT: &[&str] = &["font_family", "font_size", "custom_style"];
 const TEMPLATE_INHERITED: &[&str] = &[];
 const UNSUPPORTED: &[&str] = &[
@@ -329,8 +328,8 @@ mod tests {
         ] {
             assert_eq!(
                 classify_style(feature),
-                StyleTier::RequiredPending,
-                "{feature} 必须归入 RequiredPending"
+                StyleTier::Verified,
+                "{feature} 经 W1d 实证闭环后必须归入 Verified"
             );
         }
 

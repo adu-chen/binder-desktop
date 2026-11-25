@@ -197,6 +197,22 @@ async function readPreviewParts(bytes: Uint8Array, parsed: Awaited<ReturnType<ty
  * boundary: in=rawDocxArchiveBytes | out=readOnlyDocxPreviewDocument | delegate=parseDocx | does_not=mutate_source_docx_file
  */
 export async function parseDocxBytesForPreview(bytes: Uint8Array): Promise<DocxPreviewDocument> {
+  if (
+    bytes &&
+    bytes.byteLength >= 8 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1
+  ) {
+    throw new Error(
+      "PRV_DOCX_ENCRYPTED_OR_LEGACY: 该 DOCX 文件已加密或为旧版二进制格式，请先在 Word 中解除密码或点击「本地打开」查看",
+    );
+  }
   if (!bytes || bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
     throw new Error("PRV_DOCX_INVALID_ZIP: 文件不是有效的 DOCX (OOXML ZIP) 归档");
   }

@@ -714,18 +714,27 @@ pub(super) fn parse_styles_xml_with_theme(
             if cur.shading_hex.is_none() {
                 cur.shading_hex = parent.shading_hex.clone();
             }
-            if cur.bold.is_none() {
-                cur.bold = parent.bold;
-            }
-            if cur.italic.is_none() {
-                cur.italic = parent.italic;
-            }
+            // ECMA-376 §17.7.3 Toggle 属性（w:b / w:i / w:strike）：
+            // 子样式与父样式均显式开启（Some(true)）时触发布尔翻转（XOR -> false）；
+            // 子样式未声明（None）时继承父样式；子样式显式关闭（Some(false)）时保持 false。
+            cur.bold = match (cur.bold, parent.bold) {
+                (None, p) => p,
+                (Some(true), Some(true)) => Some(false),
+                (Some(c), _) => Some(c),
+            };
+            cur.italic = match (cur.italic, parent.italic) {
+                (None, p) => p,
+                (Some(true), Some(true)) => Some(false),
+                (Some(c), _) => Some(c),
+            };
             if cur.underline.is_none() {
                 cur.underline = parent.underline;
             }
-            if cur.strike.is_none() {
-                cur.strike = parent.strike;
-            }
+            cur.strike = match (cur.strike, parent.strike) {
+                (None, p) => p,
+                (Some(true), Some(true)) => Some(false),
+                (Some(c), _) => Some(c),
+            };
             if cur.color.is_none() {
                 cur.color = parent.color.clone();
             }

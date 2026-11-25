@@ -433,6 +433,42 @@ pub(crate) fn route_get_style_report(
 
 /**
  * @GOV
+ * codes: BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-213
+ * type: IO
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002
+ * boundary: in=relPathAndOptionalLogicalHtml | out=DocQualityReport | does_not=mutate_workspace_file_or_session
+ */
+/// 路由 `doc.check_quality`（Wave 2a）：纯只读 8 项写作级文档自动质检。
+/// 若前端传入活动 `html` 则优先体检 `LogicalState`，否则只读磁盘 `.docx`（兼容原生 `.docx` 与 `BDocx`）。
+pub(crate) fn route_check_quality(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let (_ws, abs) = resolve_active(state, &rel_path)?;
+    if let Some(html) = request
+        .params
+        .get("html")
+        .and_then(serde_json::Value::as_str)
+    {
+        let report = doc::native_docx::quality_check::check_html_quality(html, None)?;
+        return Ok(serde_json::json!({ "report": report, "source": "logical_state" }));
+    }
+    let bytes = std::fs::read(&abs).map_err(|e| {
+        IpcError::new(
+            "DOC_READ_FAILED",
+            &format!("读 docx 失败: {e}"),
+            true,
+            false,
+        )
+    })?;
+    let report = doc::native_docx::quality_check::check_docx_bytes_quality(&bytes)?;
+    Ok(serde_json::json!({ "report": report, "source": "disk_state" }))
+}
+
+/**
+ * @GOV
  * codes: BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-203, BR-DOC-DATA-003-EFFECT-DOC-DOC-CONVERT-203
  * type: EFFECT
  * chain: DOC-CONVERT

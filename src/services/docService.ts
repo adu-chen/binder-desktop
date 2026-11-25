@@ -657,3 +657,36 @@ export function isDocxEditable(relPath: string): boolean {
 export function isNativeDocxPreview(relPath: string): boolean {
   return isDocxFile(relPath) && !isDocxEditable(relPath);
 }
+
+export interface DocQualityIssue {
+  ruleId: string;
+  severity: "error" | "warning" | "info";
+  blockId?: string;
+  docxIndex?: number;
+  message: string;
+  suggestedAction?: string;
+}
+
+export interface DocQualityReport {
+  ok: boolean;
+  totalIssues: number;
+  truncated: boolean;
+  checkedRules: string[];
+  issues: DocQualityIssue[];
+}
+
+export interface CheckDocxQualityResult {
+  report: DocQualityReport;
+  source: "logical_state" | "disk_state";
+}
+
+/** 触发只读 8 项写作级文档自动质检（doc.check_quality · Wave 2a）。 */
+export async function checkDocxQuality(
+  relPath: string,
+  html?: string,
+): Promise<CheckDocxQualityResult> {
+  return callCommand<CheckDocxQualityResult>(
+    "doc.check_quality",
+    html !== undefined ? { relPath, html } : { relPath },
+  );
+}

@@ -80,7 +80,7 @@ BDocx 代理编辑的“可用”不是单一布尔值。一项编辑器 UI 能�
 唯一允许值为 `verified / required_pending / best_effort / template_inherited / unsupported`，逐项对齐
 `BR-DOC-DATA-002`。未知特性必须保守为 `unsupported`。
 
-## §4 当前能力基线与收口目标（当前 manifest 1.6.0）
+## §4 当前能力基线与收口目标（当前 manifest 1.7.0）
 
 ### §4.1 文本与块
 
@@ -107,15 +107,14 @@ BDocx 代理编辑的“可用”不是单一布尔值。一项编辑器 UI 能�
 - `textStyle`：至少带 `color / fontSize / fontFamily` 之一，不得带未知 attrs；颜色为 `#RRGGBB`，
   字号为正数加 `pt/px`，字体名为有限非空字符串。
 
-允许的块属性只有 `textAlign=left|center|right|justify`，且目标必须是支持该属性的段落或标题块。
+允许的块属性包含 `textAlign=left|center|right|justify` 以及 Wave 2a 扩面的段落排版属性 `lineHeight`（`0.8–4.0` 倍行距或 `6pt–144pt`）、`marginTop`/`marginBottom`/`marginLeft`/`marginRight`（`0–300pt/px/em`）、`textIndent`（`-300–300pt/px/em`，支持首行与悬挂缩进），且目标必须是支持对应属性的段落或标题块。
 字符范围是块内纯文本半开区间 `[start,end)`，偏移单位为 UTF-16 code unit（与 JavaScript
 `String.length`、ProseMirror 位置换算一致），要求 `0 <= start < end <= block.text.length`。一个批次
 任一项出现未知 mark、未知 attrs、非法参数、blockId 缺失或范围越界，整批必须在 PendingDiff 生成前拒绝。
 
 往返等级按具体特性逐项由 `bdocx-agent-capabilities.json`、`style_subset.rs`、`native_docx.rs` 与本协议**四方严格对齐**，不得按“StyleOp 整体”笼统承诺或未经实测擅自升档：
 
-- **当前清单（v1.6.0）事实基线**：`bold` 与 `text_color` 为 `verified`；`italic`、`underline` 与块级 `paragraph_align` 在 v1.6.0 清单中仍登记为 `required_pending`；`font_size`、`font_family` 与 `custom_style` 为 `best_effort`；`strike`、`highlight`、`subscript`、`superscript`、`code` 与 `link` 在 v1.6.0 中仍标为 `unsupported`（尽管 `native_docx.rs` 与 `style_subset.rs` 已提前实现部分能力，构成四方能力矩阵撕裂）。
-- **收口对齐目标（`DOCX-NATIVE-ALIGNMENT-01` Phase 2–5 完成后升版）**：经真实 Word/WPS 生成 OOXML 语料完成往返自动化测试闭环后，再同步更新 `style_subset.rs`、`bdocx-agent-capabilities.json` 与本文对应等级；未闭环前保守维持实测等级，样式 Diff 当前仍为 `summary`。
+- **当前清单（v1.6.0 · Wave 1 实证收口）事实基线**：`bold`、`italic`、`underline`、`strike`、`highlight`、`subscript`、`superscript`、`code`、`link`、`text_color` 与块级 `paragraph_align` 均已通过 `native_docx` 全特性与 `docx-native-verify/` 真实语料自动化往返及 `ooxml_validator` 校验闭环，四方同步升档为 `verified`；`font_size`、`font_family` 与 `custom_style` 保持 `best_effort`；样式 Diff 当前仍为 `summary`（Wave 2 升级为 `structured`）。
 
 ### §4.3 TableOperation
 
@@ -132,7 +131,7 @@ set_cell_text / set_cell_background / move_table`。
 4. `set_cell_text` 只允许 `plain_text` 单元格；`set_cell_background` 只接受合并单元格左上锚。
 5. 任一项失败不得生成 PendingDiff。
 
-表格 Diff 当前为 `structured`。当前清单（v1.6.0）中 `table_cell_shading` 已标为 `verified`，`basic_table` 仍标为 `required_pending`，`merged_cells` 仍标为 `unsupported`；Phase 2–5 完成 `native_docx` 表格结构、列宽（`colwidth ↔ tblGrid/tcW`）及合并单元格的真实 Word/WPS OOXML 往返测试闭环后，再同步将已实测闭环项在四方矩阵升档，未开放给代理的列宽/高新能力维持 `manualOnly`。
+表格 Diff 当前为 `structured`。经 Wave 1（`DOCX-UPGRADE-W1-FIDELITY-01`）真实语料与 `ooxml_validator` 往返测试闭环后，`table_cell_shading`、`basic_table`、`merged_cells` 与 `table_col_width` 均已四方同步升档为 `verified`；未开放给代理的列宽/高新能力暂维持 `manualOnly`（Wave 2 纳入代理操作集）。
 
 ### §4.4 ImageOperation
 

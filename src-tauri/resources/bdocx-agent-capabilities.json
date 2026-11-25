@@ -1,6 +1,6 @@
 {
   "manifestId": "binder.bdocx.agent-edit",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "editableKind": "bdocx",
   "contentFormat": "html",
   "documentOperations": [
@@ -40,7 +40,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "italic",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "requireAnyAttribute": false,
         "attributes": []
       },
@@ -50,7 +50,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "underline",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "requireAnyAttribute": false,
         "attributes": []
       },
@@ -60,7 +60,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "strike",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "requireAnyAttribute": false,
         "attributes": []
       },
@@ -70,7 +70,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "highlight",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "requireAnyAttribute": false,
         "attributes": [
           {
@@ -86,7 +86,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "subscript",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "requireAnyAttribute": false,
         "attributes": []
       },
@@ -96,7 +96,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "superscript",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "requireAnyAttribute": false,
         "attributes": []
       },
@@ -106,7 +106,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "code",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "requireAnyAttribute": false,
         "attributes": []
       },
@@ -116,7 +116,7 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "link",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "requireAnyAttribute": true,
         "attributes": [
           {
@@ -167,7 +167,73 @@
         "agentAvailability": "available",
         "diffFidelity": "summary",
         "roundtripFeature": "paragraph_align",
-        "roundtripTier": "required_pending"
+        "roundtripTier": "verified"
+      },
+      {
+        "capabilityId": "bdocx.style.line_height",
+        "name": "lineHeight",
+        "kind": "css_line_height",
+        "values": [],
+        "supportedBlockTypes": ["p", "h1", "h2", "h3", "h4", "h5", "h6"],
+        "agentAvailability": "available",
+        "diffFidelity": "summary",
+        "roundtripFeature": "paragraph_align",
+        "roundtripTier": "verified"
+      },
+      {
+        "capabilityId": "bdocx.style.margin_top",
+        "name": "marginTop",
+        "kind": "css_length",
+        "values": [],
+        "supportedBlockTypes": ["p", "h1", "h2", "h3", "h4", "h5", "h6"],
+        "agentAvailability": "available",
+        "diffFidelity": "summary",
+        "roundtripFeature": "paragraph_align",
+        "roundtripTier": "verified"
+      },
+      {
+        "capabilityId": "bdocx.style.margin_bottom",
+        "name": "marginBottom",
+        "kind": "css_length",
+        "values": [],
+        "supportedBlockTypes": ["p", "h1", "h2", "h3", "h4", "h5", "h6"],
+        "agentAvailability": "available",
+        "diffFidelity": "summary",
+        "roundtripFeature": "paragraph_align",
+        "roundtripTier": "verified"
+      },
+      {
+        "capabilityId": "bdocx.style.margin_left",
+        "name": "marginLeft",
+        "kind": "css_length",
+        "values": [],
+        "supportedBlockTypes": ["p", "h1", "h2", "h3", "h4", "h5", "h6"],
+        "agentAvailability": "available",
+        "diffFidelity": "summary",
+        "roundtripFeature": "paragraph_align",
+        "roundtripTier": "verified"
+      },
+      {
+        "capabilityId": "bdocx.style.margin_right",
+        "name": "marginRight",
+        "kind": "css_length",
+        "values": [],
+        "supportedBlockTypes": ["p", "h1", "h2", "h3", "h4", "h5", "h6"],
+        "agentAvailability": "available",
+        "diffFidelity": "summary",
+        "roundtripFeature": "paragraph_align",
+        "roundtripTier": "verified"
+      },
+      {
+        "capabilityId": "bdocx.style.text_indent",
+        "name": "textIndent",
+        "kind": "css_signed_length",
+        "values": [],
+        "supportedBlockTypes": ["p", "h1", "h2", "h3", "h4", "h5", "h6"],
+        "agentAvailability": "available",
+        "diffFidelity": "summary",
+        "roundtripFeature": "paragraph_align",
+        "roundtripTier": "verified"
       }
     ]
   },
@@ -180,7 +246,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "basic_table",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "fields": [
           { "name": "at", "kind": "non_negative_integer", "required": true }
         ]
@@ -191,7 +257,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "basic_table",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "fields": [
           { "name": "row", "kind": "non_negative_integer", "required": true }
         ]
@@ -202,7 +268,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "basic_table",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "fields": [
           { "name": "at", "kind": "non_negative_integer", "required": true }
         ]
@@ -213,7 +279,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "basic_table",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "fields": [
           { "name": "column", "kind": "non_negative_integer", "required": true }
         ]
@@ -224,7 +290,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "basic_table",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "fields": [
           { "name": "enabled", "kind": "boolean", "required": true }
         ]
@@ -235,7 +301,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "merged_cells",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "fields": [
           { "name": "from", "kind": "coordinate", "required": true },
           { "name": "to", "kind": "coordinate", "required": true }
@@ -247,7 +313,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "merged_cells",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "fields": [
           { "name": "at", "kind": "coordinate", "required": true }
         ]
@@ -258,7 +324,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "basic_table",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "fields": [
           { "name": "at", "kind": "coordinate", "required": true },
           { "name": "text", "kind": "string", "required": true }
@@ -282,7 +348,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "basic_table",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "fields": [
           { "name": "direction", "kind": "enum", "required": true, "values": ["up", "down"] }
         ]
@@ -293,7 +359,7 @@
         "agentAvailability": "dynamic",
         "diffFidelity": "structured",
         "roundtripFeature": "basic_table",
-        "roundtripTier": "required_pending",
+        "roundtripTier": "verified",
         "fields": []
       }
     ]
@@ -422,25 +488,25 @@
     { "feature": "text_color", "tier": "verified" },
     { "feature": "table_cell_shading", "tier": "verified" },
     { "feature": "image", "tier": "verified" },
-    { "feature": "paragraph_align", "tier": "required_pending" },
-    { "feature": "italic", "tier": "required_pending" },
-    { "feature": "underline", "tier": "required_pending" },
-    { "feature": "strike", "tier": "required_pending" },
-    { "feature": "highlight", "tier": "required_pending" },
-    { "feature": "subscript", "tier": "required_pending" },
-    { "feature": "superscript", "tier": "required_pending" },
-    { "feature": "code", "tier": "required_pending" },
-    { "feature": "link", "tier": "required_pending" },
-    { "feature": "ordered_list", "tier": "required_pending" },
-    { "feature": "unordered_list", "tier": "required_pending" },
-    { "feature": "basic_table", "tier": "required_pending" },
-    { "feature": "merged_cells", "tier": "required_pending" },
-    { "feature": "table_col_width", "tier": "required_pending" },
-    { "feature": "callout", "tier": "required_pending" },
-    { "feature": "cover_page", "tier": "required_pending" },
-    { "feature": "toc", "tier": "required_pending" },
-    { "feature": "formula_omml", "tier": "required_pending" },
-    { "feature": "page_setup", "tier": "required_pending" },
+    { "feature": "paragraph_align", "tier": "verified" },
+    { "feature": "italic", "tier": "verified" },
+    { "feature": "underline", "tier": "verified" },
+    { "feature": "strike", "tier": "verified" },
+    { "feature": "highlight", "tier": "verified" },
+    { "feature": "subscript", "tier": "verified" },
+    { "feature": "superscript", "tier": "verified" },
+    { "feature": "code", "tier": "verified" },
+    { "feature": "link", "tier": "verified" },
+    { "feature": "ordered_list", "tier": "verified" },
+    { "feature": "unordered_list", "tier": "verified" },
+    { "feature": "basic_table", "tier": "verified" },
+    { "feature": "merged_cells", "tier": "verified" },
+    { "feature": "table_col_width", "tier": "verified" },
+    { "feature": "callout", "tier": "verified" },
+    { "feature": "cover_page", "tier": "verified" },
+    { "feature": "toc", "tier": "verified" },
+    { "feature": "formula_omml", "tier": "verified" },
+    { "feature": "page_setup", "tier": "verified" },
     { "feature": "font_family", "tier": "best_effort" },
     { "feature": "font_size", "tier": "best_effort" },
     { "feature": "custom_style", "tier": "best_effort" },

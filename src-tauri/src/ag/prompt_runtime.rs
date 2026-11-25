@@ -360,7 +360,7 @@ pub fn is_current_doc_read_tool(
 ) -> bool {
     matches!(
         tool_name,
-        "read_doc" | "list_blocks" | "list_tables" | "list_images"
+        "read_doc" | "list_blocks" | "list_tables" | "list_images" | "check_document"
     ) && tool_targets_current_doc(params, current_rel, "path")
 }
 

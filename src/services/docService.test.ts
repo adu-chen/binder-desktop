@@ -423,4 +423,27 @@ describe("docService · EditDraft 创建、BDocx 路由与 PageSetup 透传", ()
     }).request.params;
     expect(lastCallParams).not.toHaveProperty("pageSetup");
   });
+
+  // covers: BR-DOC-DATA-002
+  it("checkDocxQuality 调用 doc.check_quality 并透传可选 html", async () => {
+    const { checkDocxQuality } = await import("./docService");
+    invokeMock.mockResolvedValueOnce({
+      correlation_id: "c5",
+      result: {
+        source: "logical_state",
+        report: { ok: true, totalIssues: 0, truncated: false, checkedRules: [], issues: [] },
+      },
+    });
+    const res = await checkDocxQuality("docs/report.draft.docx", "<p>正文</p>");
+    expect(res.report.ok).toBe(true);
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      "dispatch",
+      expect.objectContaining({
+        request: expect.objectContaining({
+          command: "doc.check_quality",
+          params: { relPath: "docs/report.draft.docx", html: "<p>正文</p>" },
+        }),
+      }),
+    );
+  });
 });

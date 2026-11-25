@@ -5,15 +5,21 @@ use super::package::{ensure_content_types_extensions, serialize_rels_xml, Packag
 use super::read::is_safe_media_entry_name;
 use crate::doc::image_media;
 use crate::ipc::IpcError;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 use zip::write::FileOptions;
-use zip::{CompressionMethod, ZipWriter};
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+/// OLE2 Compound File Binary Format 魔数（加密 DOCX 或旧版二进制 `.doc`）。
+const OLE2_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
 pub(super) type PackageEntry = (String, CompressionMethod, Vec<u8>);
+pub(super) type EntryFingerprint = ([u8; 32], usize);
 
 pub(super) struct LoadedDocxPackage {
     pub(super) zip_entries: Vec<PackageEntry>,
+    pub(super) original_fingerprints: BTreeMap<String, EntryFingerprint>,
     pub(super) existing_media: BTreeMap<String, Vec<u8>>,
     pub(super) base_document_xml: String,
     pub(super) has_numbering_xml: bool,
@@ -22,6 +28,23 @@ pub(super) struct LoadedDocxPackage {
 pub(super) struct PackagePartUpdates {
     pub(super) new_document_xml: String,
     pub(super) updated_settings_xml: Option<String>,
+}
+
+pub(super) fn entry_fingerprint(data: &[u8]) -> EntryFingerprint {
+    let digest: [u8; 32] = Sha256::digest(data).into();
+    (digest, data.len())
+}
+
+pub(super) fn reject_if_ole2(bytes: &[u8]) -> Result<(), IpcError> {
+    if bytes.len() >= OLE2_MAGIC.len() && bytes[..OLE2_MAGIC.len()] == OLE2_MAGIC {
+        return Err(IpcError::new(
+            "DOCX_ENCRYPTED_OR_LEGACY_OLE2",
+            "该 DOCX 文件已加密或为旧版二进制格式，请先在 Word 中解除密码或另存为标准 .docx 后再编辑",
+            true,
+            false,
+        ));
+    }
+    Ok(())
 }
 
 /**
@@ -33,9 +56,11 @@ pub(super) struct PackagePartUpdates {
  * boundary: in=baseDocxArchiveBytes | out=LoadedDocxPackageOrIpcError | consumer=patch_docx_with_html_and_page_setup
  */
 pub(super) fn read_package(base_docx: &[u8]) -> Result<LoadedDocxPackage, IpcError> {
+    reject_if_ole2(base_docx)?;
     let mut archive = image_media::open_bounded_zip_archive(base_docx, "DOC_CONVERT_FAILED")?;
     let mut total_bytes = 0u64;
     let mut zip_entries: Vec<PackageEntry> = Vec::new();
+    let mut original_fingerprints: BTreeMap<String, EntryFingerprint> = BTreeMap::new();
     let mut existing_media: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut base_document_xml = String::new();
     let mut has_numbering_xml = false;
@@ -52,6 +77,7 @@ pub(super) fn read_package(base_docx: &[u8]) -> Result<LoadedDocxPackage, IpcErr
             &mut total_bytes,
             "DOC_CONVERT_FAILED",
         )?;
+        original_fingerprints.insert(name.clone(), entry_fingerprint(&data));
         if name == "word/document.xml" {
             base_document_xml = String::from_utf8(data.clone())
                 .map_err(|e| convert_fail(format!("word/document.xml UTF-8 无效: {e}")))?;
@@ -66,6 +92,7 @@ pub(super) fn read_package(base_docx: &[u8]) -> Result<LoadedDocxPackage, IpcErr
     }
     Ok(LoadedDocxPackage {
         zip_entries,
+        original_fingerprints,
         existing_media,
         base_document_xml,
         has_numbering_xml,
@@ -142,11 +169,29 @@ pub(super) fn prepare_package(
  * type: UTIL
  * chain: DOC-CONVERT
  * rules: []
- * boundary: in=PreparedDocxPackageEntries | out=DocxArchiveBytesOrArchiveError | does_not=own_decision
+ * boundary: in=BaseDocxAndPreparedDocxPackageEntries | out=DocxArchiveBytesOrArchiveError | does_not=own_decision
  */
-pub(super) fn write_package(entries: Vec<PackageEntry>) -> Result<Vec<u8>, IpcError> {
+pub(super) fn write_package_splicing_base(
+    base_docx: &[u8],
+    entries: Vec<PackageEntry>,
+    original_fingerprints: &BTreeMap<String, EntryFingerprint>,
+) -> Result<Vec<u8>, IpcError> {
+    let mut orig_archive = ZipArchive::new(Cursor::new(base_docx)).ok();
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, compression, data) in entries {
+        let unchanged = original_fingerprints
+            .get(&name)
+            .is_some_and(|fp| *fp == entry_fingerprint(&data));
+        if unchanged {
+            if let Some(ref mut orig) = orig_archive {
+                if let Ok(orig_entry) = orig.by_name(&name) {
+                    writer
+                        .raw_copy_file(orig_entry)
+                        .map_err(|e| convert_fail(format!("直拼原始 ZIP 条目 {name} 失败: {e}")))?;
+                    continue;
+                }
+            }
+        }
         let compression = if compression == CompressionMethod::Stored {
             CompressionMethod::Stored
         } else {
@@ -166,4 +211,9 @@ pub(super) fn write_package(entries: Vec<PackageEntry>) -> Result<Vec<u8>, IpcEr
         .finish()
         .map_err(|e| convert_fail(e.to_string()))?
         .into_inner())
+}
+
+#[cfg(test)]
+pub(super) fn write_package(entries: Vec<PackageEntry>) -> Result<Vec<u8>, IpcError> {
+    write_package_splicing_base(&[], entries, &BTreeMap::new())
 }

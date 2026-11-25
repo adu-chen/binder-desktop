@@ -209,7 +209,15 @@ pub(super) fn direct_child_elements(xml: &str) -> Vec<XmlElemSpan> {
             pos = rest.find("-->").map_or(xml.len(), |e| lt + e + 3);
             continue;
         }
-        if rest.starts_with("<?") || rest.starts_with("<!") {
+        if rest.starts_with("<![CDATA[") {
+            pos = rest.find("]]>").map_or(xml.len(), |e| lt + e + 3);
+            continue;
+        }
+        if rest.starts_with("<?") {
+            pos = rest.find("?>").map_or(xml.len(), |e| lt + e + 2);
+            continue;
+        }
+        if rest.starts_with("<!") {
             pos = rest.find('>').map_or(xml.len(), |e| lt + e + 1);
             continue;
         }
@@ -248,7 +256,15 @@ pub(super) fn direct_child_elements(xml: &str) -> Vec<XmlElemSpan> {
                 cursor = next_rest.find("-->").map_or(xml.len(), |e| next_lt + e + 3);
                 continue;
             }
-            if next_rest.starts_with("<?") || next_rest.starts_with("<!") {
+            if next_rest.starts_with("<![CDATA[") {
+                cursor = next_rest.find("]]>").map_or(xml.len(), |e| next_lt + e + 3);
+                continue;
+            }
+            if next_rest.starts_with("<?") {
+                cursor = next_rest.find("?>").map_or(xml.len(), |e| next_lt + e + 2);
+                continue;
+            }
+            if next_rest.starts_with("<!") {
                 cursor = next_rest.find('>').map_or(xml.len(), |e| next_lt + e + 1);
                 continue;
             }

@@ -29,6 +29,13 @@ import {
   type RenderedFlowBlock,
   type RenderedFlowFragment,
 } from "../../../documentLayout/editorAdapter";
+import { FollowUpChain } from "../../../documentLayout/pagination-loop";
+import {
+  canSkipSingleBlockRepagination,
+  singleInlineEditIndex,
+  type MeasuredBlockSnapshot,
+} from "./paginationFastPath";
+import { installProseMirrorPerf } from "./prosemirrorPerf";
 
 export type { PageBreak, PageBreakKind, PageBreakPlan } from "../../../documentLayout/editorAdapter";
 
@@ -242,6 +249,8 @@ interface PaginationState {
   /** 本轮布局测量的调度延迟。 */
   measureDelay: number;
   settledRevision?: number;
+  /** 最近一次单段纯文本行内编辑的顶层块索引（供快路径跳过全量重排）。 */
+  lastInlineEditIndex?: number | null;
 }
 
 interface PaginationMeta {
@@ -1288,6 +1297,7 @@ export const PaginationExtension = Extension.create({
   },
 
   addProseMirrorPlugins() {
+    installProseMirrorPerf();
     const ext = this;
     let decorationDoc: PMNode | undefined;
     let decorationLayout: DocumentLayoutMetadata | undefined;
@@ -1383,6 +1393,9 @@ export const PaginationExtension = Extension.create({
               measureRevision,
               measureDelay,
               settledRevision,
+              lastInlineEditIndex: tr.docChanged && meta?.geometryChanged !== true && meta?.layoutReset !== true
+                ? singleInlineEditIndex(tr)
+                : null,
             };
           },
         },
@@ -1410,10 +1423,32 @@ export const PaginationExtension = Extension.create({
           let measureDebounce: number | null = null;
           let measureFrame: number | null = null;
           let destroyed = false;
+          let isComposing = false;
           let measureEpoch = 0;
-          let convergencePass = 0;
+          const followUp = new FollowUpChain();
+          const lastBlockHeights = new Map<number, MeasuredBlockSnapshot>();
           let resourceController:AbortController|null=null;
           const run = new LayoutRun();
+          const recordTopBlockHeights = (view: EditorView) => {
+            lastBlockHeights.clear();
+            let pos = 0;
+            for (let i = 0; i < view.state.doc.childCount; i += 1) {
+              const child = view.state.doc.child(i);
+              if (child.type.name === "paragraph" || child.type.name === "heading") {
+                const dom = view.nodeDOM(pos);
+                if (dom instanceof HTMLElement) {
+                  const rect = dom.getBoundingClientRect();
+                  if (Number.isFinite(rect.height) && rect.height > 0) {
+                    lastBlockHeights.set(i, {
+                      height: rect.height,
+                      empty: (dom.textContent ?? "").trim().length === 0,
+                    });
+                  }
+                }
+              }
+              pos += child.nodeSize;
+            }
+          };
           const failLayout = (view: EditorView, epoch: number, message: string) => {
             if (destroyed || epoch !== measureEpoch) return;
             run.advance(epoch, "Failed");
@@ -1440,27 +1475,30 @@ export const PaginationExtension = Extension.create({
             if (!cur?.enabled || destroyed || epoch !== measureEpoch) return;
             const viewportAnchor = preMeasurementAnchor ?? captureViewportAnchor(view);
             // 分页缝首次挂载或断点位置变更会打断相邻块 CSS margin-collapse；
-            // 利用 LayoutRun 的 Planning -> Measuring 转移做最多 2 轮有界收敛校准，
-            // 使表层分页缝与底层 .rm-page-backdrop 精确对齐后再 settled。
-            if (!sameBreaks(cur.plan, next) && next.breaks.length > 0 && convergencePass < 2) {
-              convergencePass += 1;
-              view.dispatch(
-                view.state.tr
-                  .setMeta(paginationKey, {
-                    plan: next,
-                    measuringNaturalLines: false,
-                  } as PaginationMeta)
-                  .setMeta("addToHistory", false),
-              );
-              if (viewportAnchor && !destroyed && epoch === measureEpoch) {
-                restoreViewportAnchor(view, viewportAnchor);
+            // 通过 FollowUpChain（最多 6 轮、同原因最多 3 次）做有界收敛并阻断振荡死循环。
+            if (!sameBreaks(cur.plan, next) && next.breaks.length > 0) {
+              const verdict = followUp.request("break-convergence", next.breaks[0]?.pos ?? null);
+              if (verdict === "run") {
+                followUp.beginPass();
+                view.dispatch(
+                  view.state.tr
+                    .setMeta(paginationKey, {
+                      plan: next,
+                      measuringNaturalLines: false,
+                    } as PaginationMeta)
+                    .setMeta("addToHistory", false),
+                );
+                if (viewportAnchor && !destroyed && epoch === measureEpoch) {
+                  restoreViewportAnchor(view, viewportAnchor);
+                }
+                if (!destroyed && epoch === measureEpoch) {
+                  measureAfterLayout(view, epoch, 0);
+                }
+                return;
               }
-              if (!destroyed && epoch === measureEpoch) {
-                measureAfterLayout(view, epoch, 0);
-              }
-              return;
             }
             run.advance(epoch, "Stable");
+            recordTopBlockHeights(view);
             if (samePlan(next, cur.plan) && JSON.stringify(next.pageObjectMetrics) === JSON.stringify(cur.plan.pageObjectMetrics)) {
               view.dispatch(
                 view.state.tr
@@ -1492,7 +1530,7 @@ export const PaginationExtension = Extension.create({
               measureFrame = null;
               let preMeasurementAnchor: PaginationViewportAnchor | null = null;
               try {
-                if (destroyed || view.composing || epoch !== measureEpoch) return;
+                if (destroyed || isComposing || view.composing || epoch !== measureEpoch) return;
                 const beforeMeasure = paginationKey.getState(view.state);
                 if (!beforeMeasure?.enabled) return;
                 const hasParagraphGaps = Boolean(beforeMeasure.plan.placements?.length) || beforeMeasure.plan.breaks.some(
@@ -1543,10 +1581,10 @@ export const PaginationExtension = Extension.create({
             if (reusePending && (measureDebounce !== null || measureFrame !== null)) return;
             const epoch = run.begin();
             measureEpoch = epoch;
-            convergencePass = 0;
+            followUp.reset();
             clearScheduledMeasure();
             const st = paginationKey.getState(view.state);
-            if (!st?.enabled || view.composing) return;
+            if (!st?.enabled || isComposing || view.composing) return;
             measureDebounce = window.setTimeout(() => {
               measureDebounce = null;
               const controller=new AbortController();resourceController=controller;
@@ -1571,11 +1609,15 @@ export const PaginationExtension = Extension.create({
             scheduleMeasure(initialView, 0);
           };
           const onCompositionStart = () => {
+            isComposing = true;
             run.cancel();
             measureEpoch += 1;
             clearScheduledMeasure();
           };
-          const onCompositionEnd = () => scheduleMeasure(initialView, 0);
+          const onCompositionEnd = () => {
+            isComposing = false;
+            scheduleMeasure(initialView, 0);
+          };
           const fontSet = typeof document !== "undefined" ? document.fonts : undefined;
           initialView.dom.addEventListener("load", onExternalLayoutChange, true);
           initialView.dom.addEventListener("error", onExternalLayoutChange, true);
@@ -1616,6 +1658,29 @@ export const PaginationExtension = Extension.create({
               }
               applyEndFill(view.dom as HTMLElement, st?.enabled ? (st.plan.lastFill || 0) : 0);
               if (st?.enabled && st.measureRevision !== previous?.measureRevision) {
+                if (
+                  view.state.doc !== previousState.doc &&
+                  st.lastInlineEditIndex != null &&
+                  st.lastInlineEditIndex < view.state.doc.childCount
+                ) {
+                  let startPos = 0;
+                  for (let i = 0; i < st.lastInlineEditIndex; i += 1) {
+                    startPos += view.state.doc.child(i).nodeSize;
+                  }
+                  const child = view.state.doc.child(st.lastInlineEditIndex);
+                  const dom = view.nodeDOM(startPos);
+                  if (
+                    canSkipSingleBlockRepagination(
+                      dom instanceof HTMLElement ? dom : null,
+                      startPos,
+                      startPos + child.nodeSize,
+                      lastBlockHeights.get(st.lastInlineEditIndex),
+                      st.plan,
+                    )
+                  ) {
+                    return;
+                  }
+                }
                 scheduleMeasure(view, st.measureDelay, view.state.doc !== previousState.doc);
               }
             },

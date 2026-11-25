@@ -165,6 +165,7 @@ pub(super) fn resolve_capability_grant_v2(
             "compute_math",
             "compute_stats",
             "present_deliverables",
+            "check_document",
         ]);
     }
     if matches!(purpose, CapabilityGrantPurposeV2::PromptManifest) {
@@ -244,6 +245,7 @@ pub(super) fn resolve_capability_grant_v2(
                 | "list_blocks"
                 | "list_tables"
                 | "list_images"
+                | "check_document"
         )
     }) {
         permitted_effect_paths.push("workspace.read".to_string());
@@ -620,7 +622,7 @@ pub fn validate_requested_tool_for_grant(
     }
     if matches!(
         name,
-        "read_doc" | "list_blocks" | "list_tables" | "list_images"
+        "read_doc" | "list_blocks" | "list_tables" | "list_images" | "check_document"
     ) {
         let raw_target = params
             .get("path")
@@ -1141,6 +1143,14 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: true,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Asset,
+    },
+    ToolDef {
+        name: "check_document",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_read",
+        requires_fresh_host_context: true,
+        timeout_ms: 20_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
     },
     ToolDef {
         name: "plan_workspace_operation",
@@ -1667,6 +1677,18 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
                 "parameters": {
                     "type": "object",
                     "properties": { "path": { "type": "string", "description": "当前活动 BDocx 的相对路径" } },
+                    "required": ["path"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "check_document",
+                "description": "对 DOCX/BDocx 文档执行只读 8 项写作级质量体检（空标题、标题跳级、过期目录、断链内部书签、缺图、空图表/空表格、残留占位符、未决受保护修订），返回结构化诊断列表（含 ruleId、severity、blockId、message 与修复建议）。不修改文档，适合在交付前自检并按 blockId 发起精准 propose_edit 修复。",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "path": { "type": "string", "description": "目标 DOCX/BDocx 的工作区相对路径" } },
                     "required": ["path"]
                 }
             }
@@ -2600,13 +2622,14 @@ mod tests {
 
     #[test]
     fn tools_registered_with_expected_permissions() {
-        assert_eq!(TOOLS.len(), 27);
+        assert_eq!(TOOLS.len(), 28);
         assert!(is_registered("read_doc"));
         assert!(is_registered("list_docs"));
         assert!(is_registered("search_text"));
         assert!(is_registered("list_blocks"));
         assert!(is_registered("list_tables"));
         assert!(is_registered("list_images"));
+        assert!(is_registered("check_document"));
         assert!(is_registered("workspace_glob"));
         assert!(is_registered("web_search"));
         assert!(is_registered("web_fetch"));
