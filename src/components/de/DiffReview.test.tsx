@@ -585,5 +585,19 @@ describe("DiffCard 右键（CTX-MENU-01）", () => {
     fireEvent.click(screen.getByRole("button", { name: "展开 (2)" }));
     expect(container.querySelectorAll(".diffcard")).toHaveLength(2);
   });
+
+  it("剥离 block_ops 内部块 ID 前缀（new_block_<uuid> / new_N / b_*），仅展示可读文本", () => {
+    const { container } = renderCard({
+      state: "pending",
+      before: "b_p117: ",
+      after: "new_block_be31df5c-be1e-4eba-b9f0-db946a1b2c3d: 日期：2022-08-99\nnew_2: 附加说明",
+    });
+    const beforeLine = container.querySelector(".diffcard-before")?.textContent ?? "";
+    const afterLine = container.querySelector(".diffcard-after")?.textContent ?? "";
+    expect(beforeLine).toBe("（空）");
+    expect(afterLine).toBe("日期：2022-08-99 附加说明");
+    expect(afterLine).not.toContain("new_block_");
+    expect(afterLine).not.toContain("new_2:");
+  });
 });
 }

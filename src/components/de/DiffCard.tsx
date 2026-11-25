@@ -25,31 +25,43 @@ const STATE_BADGE: Record<DiffView["state"], string> = {
 
 const PREVIEW_LIMIT = 140;
 const HTML_LIKE_RE = /<(?:!DOCTYPE\b|\/?(?:html|head|body|style|script|meta|title|link|p|div|span|h[1-6]|ul|ol|li|table|thead|tbody|tr|th|td|blockquote|pre|code|br|hr|section|article|header|footer|strong|em|b|i|u|a|img)\b)(?:\s[^>]*)?>/i;
+const INTERNAL_BLOCK_PREFIX_RE = /^(?:b_[a-z0-9_-]+|new_block_[a-z0-9_-]+|new_\d+|blk_[a-z0-9_-]+):\s*/i;
 
 function decodeHtmlEntities(text: string): string {
   return text
     .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&#(\d+);/g, (raw, dec: string) => {
       const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : raw;
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : raw;
     })
     .replace(/&#x([0-9a-f]+);/gi, (raw, hex: string) => {
       const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : raw;
-    });
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : raw;
+    })
+    .replace(/&amp;/gi, "&");
+}
+
+function stripInternalBlockIdPrefixes(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => line.replace(INTERNAL_BLOCK_PREFIX_RE, ""))
+    .join("\n")
+    .trim();
 }
 
 /**
- * 将包含 HTML 结构标签的 diff 快照转换为纯文本内容，避免在审阅卡中展示
- * `<!DOCTYPE html>`、`<style>`、`data-docx-*` 等结构代码。
+ * 将包含 HTML 结构标签或内部块 ID 前缀（`b_*:` / `new_block_<uuid>:` / `new_1:`）的 diff 快照
+ * 转换为纯文本内容，避免在审阅卡中展示结构代码或内部 UUID。
  */
 export function readableDiffContent(text: string): string {
-  if (!text || !HTML_LIKE_RE.test(text)) return text;
+  if (!text) return text;
+  if (!HTML_LIKE_RE.test(text)) {
+    return stripInternalBlockIdPrefixes(text);
+  }
   const stripped = text
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, "")
@@ -59,17 +71,18 @@ export function readableDiffContent(text: string): string {
     .replace(/<\/(?:p|div|h[1-6]|li|tr|blockquote|pre|section|article|header|footer)>/gi, "\n")
     .replace(/<\/(?:td|th)>/gi, " | ")
     .replace(/<[^>]+>/g, "");
-  return decodeHtmlEntities(stripped)
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return stripInternalBlockIdPrefixes(
+    decodeHtmlEntities(stripped)
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n"),
+  );
 }
 
 function previewText(text: string): string {
   const compact = text
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^b_[a-z0-9_]+:\s*/i, "");
+    .replace(INTERNAL_BLOCK_PREFIX_RE, "");
   if (!compact) return "（空）";
   return compact.length > PREVIEW_LIMIT ? `${compact.slice(0, PREVIEW_LIMIT)}…` : compact;
 }
