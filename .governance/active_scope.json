@@ -62,6 +62,15 @@
       "Real WKWebView observation not performed."
     ]
   },
+  "docx_upgrade_w4d_work_package": {
+    "id": "DOCX-UPGRADE-W4D-OOXML-BORDER-CROP-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类针对自我审计补齐提案回复「补齐。补齐以后和genoffice做像素对比。」",
+    "issue_trace": ".governance/issues/DOCX-UPGRADE-W4D-OOXML-BORDER-CROP-01.md"
+  },
   "docx_upgrade_w4c_work_package": {
     "id": "DOCX-UPGRADE-W4C-TABLE-IMAGE-PDF-LINKS-01",
     "task_type": "CODE_CHANGE",

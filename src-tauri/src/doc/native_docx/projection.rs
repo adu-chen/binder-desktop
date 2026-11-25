@@ -799,6 +799,7 @@ fn project_run(run: &NormalizedRun) -> ProjectedRun {
             alt,
             width_emu,
             height_emu,
+            ..
         } => ProjectedRun {
             kind: "image",
             text: None,

@@ -86,14 +86,40 @@ fn read_run_image(
         .and_then(|tag| xml_attr(&tag, "descr").or_else(|| xml_attr(&tag, "title")))
         .unwrap_or_default();
 
+    let crop_pct = find_descendant_tag(drawing_xml, "a:srcRect").and_then(|tag| {
+        let parse_pct = |name: &str| -> u8 {
+            xml_attr(&tag, name)
+                .and_then(|v| v.parse::<i64>().ok())
+                .map(|raw| ((raw.max(0) + 500) / 1000).min(45) as u8)
+                .unwrap_or(0)
+        };
+        let rect = [
+            parse_pct("t"),
+            parse_pct("r"),
+            parse_pct("b"),
+            parse_pct("l"),
+        ];
+        if rect.iter().any(|&v| v > 0) {
+            Some(rect)
+        } else {
+            None
+        }
+    });
+
     if cx.is_some() || cy.is_some() {
         metrics.restored_sized_images += 1;
     }
     metrics.restored_images += 1;
-    Some(NormalizedRun::Image { src, alt, width_emu: cx, height_emu: cy })
+    Some(NormalizedRun::Image { src, alt, width_emu: cx, height_emu: cy, crop_pct })
 }
 
-fn render_image_html(src: &str, alt: &str, cx: Option<u64>, cy: Option<u64>) -> String {
+fn render_image_html(
+    src: &str,
+    alt: &str,
+    cx: Option<u64>,
+    cy: Option<u64>,
+    crop_pct: Option<[u8; 4]>,
+) -> String {
     let mut attrs = format!(r#"src="{}""#, escape_html_attr(src));
     if !alt.is_empty() {
         attrs.push_str(&format!(r#" alt="{}""#, escape_html_attr(alt)));
@@ -104,6 +130,15 @@ fn render_image_html(src: &str, alt: &str, cx: Option<u64>, cy: Option<u64>) -> 
     }
     if let Some(cy_val) = cy {
         styles.push(format!("height:{}", format_emu_as_in(cy_val)));
+    }
+    if let Some([t, r, b, l]) = crop_pct {
+        if t > 0 { attrs.push_str(&format!(r#" data-crop-top="{t}""#)); }
+        if r > 0 { attrs.push_str(&format!(r#" data-crop-right="{r}""#)); }
+        if b > 0 { attrs.push_str(&format!(r#" data-crop-bottom="{b}""#)); }
+        if l > 0 { attrs.push_str(&format!(r#" data-crop-left="{l}""#)); }
+        if t > 0 || r > 0 || b > 0 || l > 0 {
+            styles.push(format!("clip-path:inset({t}% {r}% {b}% {l}%)"));
+        }
     }
     if !styles.is_empty() {
         attrs.push_str(&format!(r#" style="{}""#, styles.join(";")));
@@ -370,8 +405,8 @@ fn render_run_element_html(
             NormalizedRun::Text { text, .. } => content_html.push_str(&escape_html_text(&text)),
             NormalizedRun::PageBreak => content_html.push_str(r#"<br data-docx-page-break="1" />"#),
             NormalizedRun::LineBreak => content_html.push_str("<br>"),
-            NormalizedRun::Image { src, alt, width_emu, height_emu } => {
-                content_html.push_str(&render_image_html(&src, &alt, width_emu, height_emu));
+            NormalizedRun::Image { src, alt, width_emu, height_emu, crop_pct } => {
+                content_html.push_str(&render_image_html(&src, &alt, width_emu, height_emu, crop_pct));
             }
             NormalizedRun::Math { .. } => unreachable!("formula nodes are read at paragraph level"),
         }

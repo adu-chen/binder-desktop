@@ -3118,3 +3118,79 @@ fn w2a_quality_check_detects_all_8_rules_and_passes_clean_document() {
     assert!(clean_report.ok, "clean doc should have 0 issues: {:?}", clean_report.issues);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn w4d_table_border_presets_and_image_crop_ooxml_roundtrip() {
+    let tmp = std::env::temp_dir().join(format!(
+        "binder_w4d_border_crop_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let media_dir = tmp.join("media");
+    std::fs::create_dir_all(&media_dir).unwrap();
+    // 1x1 合法 PNG
+    let png_bytes: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+        0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+        0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08,
+        0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D,
+        0xB0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    std::fs::write(media_dir.join("sample.png"), png_bytes).unwrap();
+
+    let html = concat!(
+        r#"<h1>像素对齐基准文档</h1>"#,
+        r#"<table data-binder-table-border="horizontal"><tbody>"#,
+        r#"<tr><th>指标</th><th>数值</th></tr>"#,
+        r#"<tr><td>延迟</td><td>12ms</td></tr>"#,
+        r#"</tbody></table>"#,
+        r#"<table data-binder-table-border="none"><tbody>"#,
+        r#"<tr><td>无边框甲</td><td>无边框乙</td></tr>"#,
+        r#"</tbody></table>"#,
+        r#"<p><img src="media/sample.png" width="120" height="80" data-crop-top="10" data-crop-right="5" data-crop-bottom="15" data-crop-left="8" /></p>"#,
+    );
+
+    let docx_bytes = html_to_docx(html, Some(&tmp)).unwrap();
+    let v = super::ooxml_validator::validate_docx_bytes(&docx_bytes);
+    assert!(v.ok, "w4d docx should pass OOXML validation: {:?}", v.errors);
+
+    let doc_xml = read_zip_entry(&docx_bytes, "word/document.xml");
+    assert!(
+        doc_xml.contains(r#"<w:top w:val="single" w:sz="12" w:space="0" w:color="334155"/>"#)
+            && doc_xml.contains(r#"<w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>"#),
+        "expected horizontal three-line table borders in document.xml"
+    );
+    assert!(
+        doc_xml.contains(r#"<a:srcRect t="10000" r="5000" b="15000" l="8000"/>"#),
+        "expected DrawingML a:srcRect crop in document.xml: {doc_xml}"
+    );
+
+    let reopen_dir = tmp.join("reopen");
+    std::fs::create_dir_all(&reopen_dir).unwrap();
+    let out_docx = tmp.join("w4d_roundtrip.docx");
+    std::fs::write(&out_docx, &docx_bytes).unwrap();
+    let reopened = docx_to_edit_html(&out_docx, &reopen_dir).unwrap();
+    assert!(
+        reopened.html.contains(r#"data-binder-table-border="horizontal""#),
+        "expected horizontal table border restored in HTML: {}",
+        reopened.html
+    );
+    assert!(
+        reopened.html.contains(r#"data-binder-table-border="none""#),
+        "expected none table border restored in HTML: {}",
+        reopened.html
+    );
+    assert!(
+        reopened.html.contains(r#"data-crop-top="10""#)
+            && reopened.html.contains(r#"data-crop-right="5""#)
+            && reopened.html.contains(r#"data-crop-bottom="15""#)
+            && reopened.html.contains(r#"data-crop-left="8""#)
+            && reopened.html.contains("clip-path:inset(10% 5% 15% 8%)"),
+        "expected image crop attrs and clip-path restored in HTML: {}",
+        reopened.html
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

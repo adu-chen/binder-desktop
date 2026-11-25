@@ -260,6 +260,38 @@ pub(super) fn protected_table_kind(xml: &str) -> Option<&'static str> {
  * boundary: in=tableXmlAndDocxPackageContext | out=tableHtmlWithMergeShadingAndColumnWidths | consumer=parse_docx_bytes_to_raw_html_and_context
  */
 
+/// 从 `<w:tblPr>/<w:tblBorders>` 推导 Binder 边框预设（`horizontal` 三线表 / `none` 无边框）。
+fn detect_table_border_style(tbl_inner: &str) -> Option<String> {
+    let pr = find_first_child(tbl_inner, "w:tblPr")?;
+    let pr_inner = pr.inner_xml(tbl_inner);
+    let borders = find_first_child(pr_inner, "w:tblBorders")?;
+    let b_inner = borders.inner_xml(pr_inner);
+    let side_is_none = |name: &str| -> bool {
+        find_first_child(b_inner, name)
+            .and_then(|el| xml_attr(el.open_tag(b_inner), "w:val"))
+            .is_some_and(|v| v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("nil"))
+    };
+    let side_present_non_none = |name: &str| -> bool {
+        find_first_child(b_inner, name)
+            .and_then(|el| xml_attr(el.open_tag(b_inner), "w:val"))
+            .is_some_and(|v| !v.eq_ignore_ascii_case("none") && !v.eq_ignore_ascii_case("nil"))
+    };
+    let all_none = ["w:top", "w:left", "w:bottom", "w:right", "w:insideH", "w:insideV"]
+        .iter()
+        .all(|s| side_is_none(s));
+    if all_none {
+        return Some("none".to_string());
+    }
+    if side_is_none("w:left")
+        && side_is_none("w:right")
+        && side_is_none("w:insideV")
+        && (side_present_non_none("w:top") || side_present_non_none("w:bottom"))
+    {
+        return Some("horizontal".to_string());
+    }
+    None
+}
+
 pub(super) fn render_table_top_block(
     docx_index: usize,
     raw_tbl_xml: &str,
@@ -349,8 +381,11 @@ pub(super) fn render_table_top_block(
         ));
     }
 
+    let border_attr = detect_table_border_style(tbl_inner)
+        .map(|b| format!(r#" data-binder-table-border="{b}""#))
+        .unwrap_or_default();
     format!(
-        r#"<table data-docx-index="{docx_index}">{colgroup_html}<tbody>{rows_html}</tbody></table>"#
+        r#"<table data-docx-index="{docx_index}"{border_attr}>{colgroup_html}<tbody>{rows_html}</tbody></table>"#
     )
 }
 
@@ -428,6 +463,7 @@ pub(super) fn render_table_block(
         content: NormalizedBlockContent::Table(NormalizedTable {
             row_headers,
             col_widths_px,
+            border_style: detect_table_border_style(tbl_inner),
             rows,
         }),
     })

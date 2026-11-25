@@ -30,6 +30,8 @@ pub(super) enum NormalizedRun {
         alt: String,
         width_emu: Option<u64>,
         height_emu: Option<u64>,
+        /// 非破坏性四边裁剪百分比 `[top, right, bottom, left]`（0..=45），对应 OOXML `<a:srcRect>`（1/1000%）。
+        crop_pct: Option<[u8; 4]>,
     },
 }
 
@@ -87,6 +89,8 @@ pub(super) struct NormalizedTableCell {
 pub(super) struct NormalizedTable {
     pub(super) row_headers: Vec<Option<bool>>,
     pub(super) col_widths_px: Vec<Option<u32>>,
+    /// 表格边框预设（`grid` | `horizontal` | `none`），对应 OOXML `<w:tblBorders>`。
+    pub(super) border_style: Option<String>,
     pub(super) rows: Vec<Vec<NormalizedTableCell>>,
 }
 

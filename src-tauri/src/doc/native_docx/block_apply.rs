@@ -370,9 +370,15 @@ fn block_to_table(block: &Value) -> Result<NormalizedTable, IpcError> {
         }
         rows.push(cells);
     }
+    let border_style = table
+        .get("borderStyle")
+        .and_then(Value::as_str)
+        .filter(|v| matches!(*v, "grid" | "horizontal" | "none"))
+        .map(str::to_string);
     Ok(NormalizedTable {
         row_headers,
         col_widths_px,
+        border_style,
         rows,
     })
 }
@@ -598,6 +604,7 @@ fn run_to_normalized(run: &Value) -> Result<NormalizedRun, IpcError> {
                 alt: run.get("alt").and_then(Value::as_str).unwrap_or("").to_string(),
                 width_emu: run.get("width").and_then(px_to_emu),
                 height_emu: run.get("height").and_then(px_to_emu),
+                crop_pct: None,
             })
         }
         "lineBreak" => Ok(NormalizedRun::LineBreak),

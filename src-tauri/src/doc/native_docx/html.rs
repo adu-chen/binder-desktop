@@ -127,11 +127,29 @@ pub(super) fn parse_inline_html(
             let alt = xml_attr(open_tag, "alt").unwrap_or_default();
             let width_emu = html_img_dimension_emu(open_tag, "width");
             let height_emu = html_img_dimension_emu(open_tag, "height");
+            let parse_crop = |attr: &str| -> u8 {
+                xml_attr(open_tag, attr)
+                    .and_then(|v| v.trim().parse::<u8>().ok())
+                    .map(|v| v.min(45))
+                    .unwrap_or(0)
+            };
+            let crop_arr = [
+                parse_crop("data-crop-top"),
+                parse_crop("data-crop-right"),
+                parse_crop("data-crop-bottom"),
+                parse_crop("data-crop-left"),
+            ];
+            let crop_pct = if crop_arr.iter().any(|&v| v > 0) {
+                Some(crop_arr)
+            } else {
+                None
+            };
             out.push(NormalizedRun::Image {
                 src,
                 alt,
                 width_emu,
                 height_emu,
+                crop_pct,
             });
             pos = tag_end;
             continue;
@@ -481,7 +499,7 @@ fn html_img_dimension_emu(open_tag: &str, name: &str) -> Option<u64> {
         .or_else(|| extract_css_prop(open_tag, name).and_then(|v| css_length_to_emu(&v, false)))
 }
 
-fn parse_html_table(table_inner_html: &str) -> NormalizedTable {
+fn parse_html_table(table_inner_html: &str, border_style: Option<String>) -> NormalizedTable {
     let mut rows = Vec::new();
     let mut row_headers = Vec::new();
     let mut col_widths_px: Vec<Option<u32>> = Vec::new();
@@ -655,6 +673,7 @@ fn parse_html_table(table_inner_html: &str) -> NormalizedTable {
     NormalizedTable {
         row_headers,
         col_widths_px: final_widths,
+        border_style,
         rows,
     }
 }
@@ -1333,11 +1352,13 @@ pub(super) fn parse_html_to_top_blocks(html: &str) -> Vec<NormalizedTopBlock> {
                 );
             }
             "table" => {
+                let border_style = xml_attr(open, "data-binder-table-border")
+                    .filter(|v| matches!(v.as_str(), "grid" | "horizontal" | "none"));
                 out.push(NormalizedTopBlock {
                     block_id: xml_attr(open, "data-block-id"),
                     docx_index,
                     protected: false,
-                    content: NormalizedBlockContent::Table(parse_html_table(inner)),
+                    content: NormalizedBlockContent::Table(parse_html_table(inner, border_style)),
                 });
             }
             _ => {

@@ -29,6 +29,7 @@ fn generate_run_ooxml(
             alt,
             width_emu,
             height_emu,
+            crop_pct,
         } => {
             let (r_id, px_w, px_h) = state.register_image(src, media_dir)?;
             let cx = width_emu.unwrap_or_else(|| (px_w as u64) * 9_525);
@@ -46,6 +47,16 @@ fn generate_run_ooxml(
             let doc_pr_id = state.alloc_doc_pr_id();
             let descr = escape_xml_attr(alt);
             let name = format!("Picture {doc_pr_id}");
+            let src_rect_xml = match crop_pct {
+                Some([t, r, b, l]) if *t > 0 || *r > 0 || *b > 0 || *l > 0 => format!(
+                    r#"<a:srcRect t="{}" r="{}" b="{}" l="{}"/>"#,
+                    u32::from((*t).min(45)) * 1000,
+                    u32::from((*r).min(45)) * 1000,
+                    u32::from((*b).min(45)) * 1000,
+                    u32::from((*l).min(45)) * 1000,
+                ),
+                _ => String::new(),
+            };
             Ok(format!(
                 concat!(
                     "<w:r><w:drawing>",
@@ -63,6 +74,7 @@ fn generate_run_ooxml(
                     "</pic:nvPicPr>",
                     "<pic:blipFill>",
                     r#"<a:blip r:embed="{r_id}"/>"#,
+                    "{src_rect_xml}",
                     "<a:stretch><a:fillRect/></a:stretch>",
                     "</pic:blipFill>",
                     "<pic:spPr>",
@@ -81,6 +93,7 @@ fn generate_run_ooxml(
                 name = name,
                 descr = descr,
                 r_id = r_id,
+                src_rect_xml = src_rect_xml,
             ))
         }
         NormalizedRun::Text {
@@ -609,10 +622,28 @@ pub(super) fn generate_table_ooxml(
         }
     }
 
-    let tbl_pr = tbl_pr_xml.unwrap_or_else(|| {
-        concat!(
-            "<w:tblPr>",
-            r#"<w:tblW w:w="0" w:type="auto"/>"#,
+    let explicit_borders_xml: Option<&'static str> = match tbl.border_style.as_deref() {
+        Some("horizontal") => Some(concat!(
+            "<w:tblBorders>",
+            r#"<w:top w:val="single" w:sz="12" w:space="0" w:color="334155"/>"#,
+            r#"<w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>"#,
+            r#"<w:bottom w:val="single" w:sz="12" w:space="0" w:color="334155"/>"#,
+            r#"<w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideH w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>"#,
+            r#"<w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>"#,
+            "</w:tblBorders>"
+        )),
+        Some("none") => Some(concat!(
+            "<w:tblBorders>",
+            r#"<w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>"#,
+            r#"<w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>"#,
+            r#"<w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>"#,
+            r#"<w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>"#,
+            "</w:tblBorders>"
+        )),
+        Some("grid") => Some(concat!(
             "<w:tblBorders>",
             r#"<w:top w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
             r#"<w:left w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
@@ -620,12 +651,59 @@ pub(super) fn generate_table_ooxml(
             r#"<w:right w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
             r#"<w:insideH w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
             r#"<w:insideV w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
-            "</w:tblBorders>",
-            r#"<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>"#,
-            "</w:tblPr>"
-        )
-        .to_string()
-    });
+            "</w:tblBorders>"
+        )),
+        _ => None,
+    };
+
+    let tbl_pr = if let Some(borders_xml) = explicit_borders_xml {
+        if let Some(orig_pr) = tbl_pr_xml {
+            if let Some(pr_span) = direct_child_elements(&orig_pr).into_iter().next() {
+                let pr_inner = pr_span.inner_xml(&orig_pr);
+                if let Some(b_span) = find_first_child(pr_inner, "w:tblBorders") {
+                    format!(
+                        "<w:tblPr>{}{}{}</w:tblPr>",
+                        &pr_inner[..b_span.open_start],
+                        borders_xml,
+                        &pr_inner[b_span.close_end..],
+                    )
+                } else {
+                    format!("<w:tblPr>{pr_inner}{borders_xml}</w:tblPr>")
+                }
+            } else {
+                orig_pr
+            }
+        } else {
+            format!(
+                concat!(
+                    "<w:tblPr>",
+                    r#"<w:tblW w:w="0" w:type="auto"/>"#,
+                    "{}",
+                    r#"<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>"#,
+                    "</w:tblPr>"
+                ),
+                borders_xml
+            )
+        }
+    } else {
+        tbl_pr_xml.unwrap_or_else(|| {
+            concat!(
+                "<w:tblPr>",
+                r#"<w:tblW w:w="0" w:type="auto"/>"#,
+                "<w:tblBorders>",
+                r#"<w:top w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
+                r#"<w:left w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
+                r#"<w:bottom w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
+                r#"<w:right w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
+                r#"<w:insideH w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
+                r#"<w:insideV w:val="single" w:sz="4" w:space="0" w:color="D9D9D9"/>"#,
+                "</w:tblBorders>",
+                r#"<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>"#,
+                "</w:tblPr>"
+            )
+            .to_string()
+        })
+    };
 
     // 若 HTML 携带了列宽则按列宽生成 w:tblGrid 与 w:tcW；否则优先复用原有 tblGrid
     let default_col_tw = ((9000 / num_cols).max(720)) as u32;
