@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-11-25T17:40:30.103Z -->
+<!-- 最后生成时间：2026-11-26T00:05:05.668Z -->
 
 ### 模块编码表
 
@@ -3525,14 +3525,14 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 29；Rust 内联测试文件 103；Rust 集成测试文件 2；测试用例约 1497。
+动态发现：前端测试文件 28；Rust 内联测试文件 103；Rust 集成测试文件 2；测试用例约 1496。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 7 | 176 | component:1, governance:1, service:2, unit:3 | 1/1 → 1 |
 | SYS | critical | 46 | 758 | component:3, integration:2, service:6, state:1, unit:34 | 3/3 → 3 |
 | WS | critical | 26 | 425 | component:1, integration:1, service:4, unit:20 | 2/2 → 2 |
-| ED | critical | 30 | 770 | component:6, service:9, state:1, unit:14 | 14/13 → 13 |
+| ED | critical | 29 | 769 | component:5, service:9, state:1, unit:14 | 13/13 → 13 |
 | DE | critical | 22 | 442 | component:3, integration:1, service:3, unit:15 | 2/2 → 2 |
 | AG | critical | 62 | 693 | component:2, integration:1, service:1, state:1, unit:57 | 3/3 → 3 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |

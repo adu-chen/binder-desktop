@@ -80,7 +80,7 @@ BDocx 代理编辑的“可用”不是单一布尔值。一项编辑器 UI 能�
 唯一允许值为 `verified / required_pending / best_effort / template_inherited / unsupported`，逐项对齐
 `BR-DOC-DATA-002`。未知特性必须保守为 `unsupported`。
 
-## §4 当前能力基线与收口目标（当前 manifest 1.7.0）
+## §4 当前能力基线与收口目标（当前 manifest 2.0.0）
 
 ### §4.1 文本与块
 
@@ -249,3 +249,4 @@ status: mapped
 | 2026-07-30 | v1.6 | AG-RICH-BLOCK-STRUCTURED-EDIT-01：机器清单升至 1.5.0；BDocx 内容写入由 HTML replace_block/replace_document 收敛为活动 ProseMirror LogicalState 的 `block_ops`，登记层级块投影、动态写能力、基线/指纹/节点 Schema 整批校验、结构化 Diff 与精确节点回滚。 |
 | 2026-11-07 | v1.7 | DOCX-NATIVE-ENGINE-01：更新能力基线等级，加粗/斜体/下划线/删除线/上下标/代码/链接/高亮底纹及合并表格单元格全面实测闭合为 verified，对齐 bdocx-agent-capabilities.json。 |
 | 2026-11-09 | v1.8 | DOCX-NATIVE-ALIGNMENT-01：诚实消除 v1.7 与 `bdocx-agent-capabilities.json`（v1.6.0）之间的四方撕裂，明确当前 `manifest 1.6.0` 实况基线与 Phase 2–5 四方对齐/真实语料往返测试闭环后的升档条件，补充受保护复杂 OOXML 与新原生 OOXML 能力的 `manualOnly` 边界，并声明退役历史图片布局标记机制。 |
+| 2026-11-25 | v2.0 | DOCX 2.0（Phase 5–6b）：`BDocxCapabilityManifest` 正式升版至 **`2.0.0`**，四方对齐 `bdocx-agent-capabilities.json` 与 Rust `style_subset.rs` `VERIFIED` SSOT，新增 6 项 `verified` 能力（`ooxml_surgical_save`、`style_registry_roundtrip`、`tab_stops`、`header_footer_fields`、`footnotes_endnotes`、`cjk_typography`）。 |

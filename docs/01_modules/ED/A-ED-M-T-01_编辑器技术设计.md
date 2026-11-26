@@ -1113,4 +1113,9 @@ BR-ED-DATA-003：纸面测量读取已提交的几何装饰，图片拖动按纸
 | 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |
 | 2026-11-24 | 文档映射 | 补录 REQ-ED-012 对原生预览与编辑链分流、BDocx 编辑模型的两条既有规则映射。 |
 | 2026-11-24 | GREEN-REVIEW-LIFECYCLE-01 | ED-DECOR 与 BR-ED-STATE-002 收敛为"接受/拒绝/失效成立即复位，保存不承担装饰复位"；GreenReview 只挂载未裁决草稿，已裁决卡不补挂。 |
+### DOCX 2.0 统一 OOXML-Native 引擎与零 HTML 外科热路径
+
+BR-ED-DATA-003 / BR-DOC-DATA-002：编辑器与预览统一共享 `src/docxEngine/` 公共模块。① **模型与属性**：`OoxmlNativeAttrsExtension`（`ED-ED-EDIT-103`）与 `docxModelToPmJson`（`ED-ED-EDIT-104`）在 ProseMirror 节点直接保留 `ooxmlStyleId`/`ooxmlTabs`/`ooxmlBorders`/`ooxmlVAlign`/`ooxmlOriginalXml`；② **外科写回与热路径**：`v2SessionStore`（`ED-ED-EDIT-110`）维护已打开 `BDocx` 原始字节基线与待写回部件覆写，`edService.ts` 在 `isDocxV2LoaderEnabled()` 默认开启时优先经 `patchDocxFromPmJson`（`ED-ED-EDIT-105`）→ `doc.save_ooxml_package` 零 HTML 原子写盘（遇到 `WS_SAVE_CONFLICT` 严格透传绝不覆盖，支持 `v2Loader="0"` 安全回滚）；③ **专业排版与交互**：`styleRegistry`（`ED-ED-EDIT-106`）+ 工具栏「同步全文样式」联动更新并写回 `word/styles.xml`；`HorizontalRuler` 支持交互式制表位（点击新增/单击循环 `left→center→right→decimal`/双击删除并写回 `<w:tabs>`）；`headerFooterPatch`（`ED-ED-EDIT-108`）+ `HeaderFooterInlineBar` 支持多段/对齐/`{PAGE}`/`{NUMPAGES}`/`{DATE}` 域；`notesPatch`（`ED-ED-EDIT-109`）+ `NotesEditorPanel`（`ED-ED-EDIT-111`）提供脚注/尾注交互直编与包关系自动维护；`cjkTypography`（`ED-ED-EDIT-107`）接入 `documentLayout/fonts.ts` 提供跨平台度量兼容字体回落栈与中文标点挤压检测。
+
 | 2026-11-25 | ED-INITIAL-FIT-VIEW-RESTORE-01 | 新增 BR-ED-DATA-012：文档首次适宽一次、固定 zoom、按文档持久化滚动并在布局稳定后恢复；视图态不影响文档内容/dirty。 |
+| 2026-11-25 | v1.69 | DOCX 2.0（Phase 1–6b）：落地统一 `src/docxEngine/`、OOXML-Native 属性与零 HTML 外科写回热路径（`edService.ts` + `v2SessionStore`）、样式表全文联动、标尺制表位、页眉页脚域、脚注/尾注交互面板 `NotesEditorPanel` 与度量兼容字体栈（`ED-ED-EDIT-102` ~ `111`）。 |

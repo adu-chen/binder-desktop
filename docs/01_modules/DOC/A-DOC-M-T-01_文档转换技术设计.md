@@ -442,4 +442,9 @@ BR-DOC-DATA-002：保存时校验每个受保护顶层来源唯一且仍在编�
 ### 自动目录的字段写回
 
 未编辑的目录保留原 XML。已支持的目录更新在保留源 SDT 属性、目录标题段落及可匹配条目样式的前提下更新字段结果。新条目指向正文标题书签，并写回链接、PAGEREF 与已取得的页面标签。复杂自定义字段保留来源，无法安全更新时明确拒绝写入。
+### DOCX 2.0 原位外科包保存通道（`doc.save_ooxml_package`）
+
+BR-DOC-DATA-002：DOCX 2.0（路线 B）新增 `doc.save_ooxml_package` 通道（`DOC-DOC-CONVERT-245`），供前端统一引擎 `src/docxEngine/pmToDocxPatch.ts` 直接提交零 HTML 外科写回的 `.docx` 字节流。后端强制执行四道门禁：① `is_bdocx` 后缀校验（原生 `.docx` 仍严禁直写）；② `WS_SAVE_CONFLICT` 磁盘基线并发校验；③ `ooxml_validator::validate_docx_bytes` 结构/关系/`CT_Settings`/`CT_SectPr` 硬校验；④ `save_atomic_sm` 原子写盘与新基线回传。`style_subset.rs` `VERIFIED` SSOT 同步纳入 6 项 DOCX 2.0 已验证能力：`ooxml_surgical_save`、`style_registry_roundtrip`、`tab_stops`、`header_footer_fields`、`footnotes_endnotes`、`cjk_typography`，与 `BDocxCapabilityManifest 2.0.0` 四方对齐。
+
 | 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |
+| 2026-11-25 | v2.16 | DOCX 2.0（Phase 1–6b）：新增 `doc.save_ooxml_package`（`DOC-DOC-CONVERT-245`）零 HTML 外科写回原子通道与 `ooxml_validator` 硬门；`style_subset.rs` `VERIFIED` SSOT 同步纳入 6 项 DOCX 2.0 能力并对齐 `BDocxCapabilityManifest 2.0.0`。 |
