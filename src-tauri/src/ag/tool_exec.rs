@@ -1263,8 +1263,18 @@ pub fn exec_read_only(
     name: &str,
     args: &serde_json::Value,
 ) -> Result<String, IpcError> {
+    exec_read_only_with_meta(ctx, "", "", name, args)
+}
+
+pub(super) fn exec_read_only_with_meta(
+    ctx: &crate::ag::blocks::AgentReadContext,
+    turn_id: &str,
+    tool_call_id: &str,
+    name: &str,
+    args: &serde_json::Value,
+) -> Result<String, IpcError> {
     validate_read_arguments(name, args)?;
-    let result = exec_read_only_unbounded(ctx, name, args)?;
+    let result = exec_read_only_unbounded(ctx, turn_id, tool_call_id, name, args)?;
     let result_chars = serialized_result_chars(&result);
     if matches!(name, "read_doc" | "list_blocks") {
         eprintln!(
@@ -1295,6 +1305,8 @@ pub fn exec_read_only(
  */
 pub(super) async fn exec_read_only_with_deadline(
     ctx: crate::ag::blocks::AgentReadContext,
+    turn_id: String,
+    tool_call_id: String,
     name: String,
     args: serde_json::Value,
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -1310,11 +1322,12 @@ pub(super) async fn exec_read_only_with_deadline(
         ));
     }
     if matches!(name.as_str(), "web_search" | "web_fetch") {
+        super::tool_platform::run_production_guards(&turn_id, &tool_call_id, &name, &args)?;
         return super::web_research::exec_web_research_tool(&name, &args, cancelled).await;
     }
     let timeout = std::time::Duration::from_millis(super::tool_registry::timeout_ms_for(&name));
     await_read_operation(
-        move || exec_read_only(&ctx, &name, &args),
+        move || exec_read_only_with_meta(&ctx, &turn_id, &tool_call_id, &name, &args),
         cancelled,
         timeout,
     )
@@ -1366,11 +1379,13 @@ async fn await_read_operation(
 
 fn exec_read_only_unbounded(
     ctx: &crate::ag::blocks::AgentReadContext,
+    turn_id: &str,
+    tool_call_id: &str,
     name: &str,
     args: &serde_json::Value,
 ) -> Result<String, IpcError> {
-    // Wave C：全部 14 个工作区只读工具统一经 ToolPlatformRegistry + ToolPipeline 执行。
-    let (platform_registry, platform_pipeline) = super::tool_platform::production_read_platform();
+    // Phase 2 Cutover：全部 28 个生产工具统一经 ToolPlatformRegistry + ToolPipeline 登记与守卫。
+    let (platform_registry, platform_pipeline) = super::tool_platform::production_tool_platform();
     let Some(tool) = platform_registry.get(name) else {
         return Err(IpcError::new(
             "AG_TOOL_UNKNOWN",
@@ -1383,8 +1398,8 @@ fn exec_read_only_unbounded(
     };
     let desc = tool.descriptor();
     let hook_ctx = super::tool_platform::ToolHookContext {
-        turn_id: String::new(),
-        tool_call_id: String::new(),
+        turn_id: turn_id.to_string(),
+        tool_call_id: tool_call_id.to_string(),
         tool_name: name.to_string(),
         permission: desc.permission,
         capability_id: desc.capability_id,

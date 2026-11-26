@@ -106,6 +106,15 @@ pub struct CoreToolOutcome {
     pub content: String,
 }
 
+/// 工具批次执行后的流程裁决（支持 `propose_edit` 提前结束与 `DecisionRequest` 停靠）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoreBatchOutcome {
+    Continue,
+    EarlyStopProposal,
+    EarlyStopDecision,
+    Ended,
+}
+
 /// 内核向 UI / 观察者输出的纯事件（不绑定任何 Tauri Channel）。
 #[derive(Debug, Clone, PartialEq)]
 pub enum CoreTurnEvent {

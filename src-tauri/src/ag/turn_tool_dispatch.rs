@@ -27,10 +27,6 @@ pub(super) struct ToolExecutionFacts<'a> {
     pub(super) capability_identity: &'a crate::types::ToolCallReceiptIdentityV1,
     pub(super) task_run_id: Option<&'a str>,
     pub(super) scope_candidates: &'a Result<Option<Vec<String>>, IpcError>,
-    pub(super) current_doc_requires_tool_read: bool,
-    pub(super) current_doc_read_confirmed: bool,
-    pub(super) edit_granularity: Option<ag::context::EditGranularityV1>,
-    pub(super) verified_selection_blocks: &'a std::collections::BTreeSet<String>,
     pub(super) workspace_id: &'a str,
     pub(super) session_id: &'a str,
     pub(super) turn_id: &'a str,
@@ -109,6 +105,25 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                 .to_string(),
                 false,
             ),
+            ag::tool::ToolDecision::Allow
+                if ag::tool_platform::run_production_guards(
+                    facts.turn_id,
+                    &facts.call.id,
+                    &facts.call.name,
+                    facts.params,
+                )
+                .is_err() =>
+            {
+                let err = ag::tool_platform::run_production_guards(
+                    facts.turn_id,
+                    &facts.call.id,
+                    &facts.call.name,
+                    facts.params,
+                )
+                .unwrap_err();
+                execution_failure = Some(err.clone());
+                (format!("工具守卫拦截：[{}] {}", err.code, err.message), false)
+            }
             ag::tool::ToolDecision::Allow if facts.call.name == "edit_blocked" => {
                 match ag::tool_exec::exec_edit_blocked(facts.params) {
                     Ok(result) => {
@@ -386,8 +401,10 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                         )
                         .await
                     } else {
-                        ag::tool_exec::exec_read_only(
+                        ag::tool_exec::exec_read_only_with_meta(
                             facts.read_ctx,
+                            facts.turn_id,
+                            &facts.call.id,
                             &facts.call.name,
                             facts.params,
                         )

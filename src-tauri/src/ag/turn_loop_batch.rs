@@ -191,6 +191,14 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             if let Some(prefetched) = prefetched_read {
                 Some(prefetched)
             } else if c.name == "read_image" {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
+                } else {
                 let vision_enabled =
                     ag::vision_tools::supports_vision(&self.ctx.provider, &self.ctx.model);
                 let read_ctx = self.st.read_ctx.clone();
@@ -234,10 +242,19 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     )),
                 };
                 Some(res)
+                }
             } else if matches!(
                 c.name.as_str(),
                 "read_doc_history" | "kb_search" | "list_templates" | "load_template"
             ) {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
+                } else {
                 let db = std::sync::Arc::clone(&self.ctx.state.db);
                 let tool_name = c.name.clone();
                 let ws_id = self.ctx.workspace_id_for_turn.clone();
@@ -289,10 +306,13 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     )),
                 };
                 Some(res)
+                }
             } else {
                 Some(
                     ag::tool_exec::exec_read_only_with_deadline(
                         self.st.read_ctx.clone(),
+                        self.ctx.turn_id.clone(),
+                        c.id.clone(),
                         c.name.clone(),
                         params.clone(),
                         self.ctx.cancelled.clone(),
@@ -340,7 +360,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         arg_parse_error: Option<&String>,
         control_error: Option<&IpcError>,
         auth: ToolCallAuthOutcome,
-        verified_selection_blocks: BTreeSet<String>,
+        _verified_selection_blocks: BTreeSet<String>,
     ) -> Result<Option<ToolCallExecOutcome>, IpcError> {
         use ag::tool::ToolLoopEvent as TlEv;
         let execution = execute_tool_call(
@@ -363,10 +383,6 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 active_doc_path: self.ctx.active_doc_path.as_deref(),
                 explicit_edit_target_set: &self.ctx.explicit_edit_target_set,
                 ws_root: self.ctx.ws_root.as_deref(),
-                current_doc_requires_tool_read: self.st.current_doc_requires_tool_read,
-                current_doc_read_confirmed: self.st.current_doc_read_confirmed,
-                edit_granularity: self.st.intent_result.edit_granularity,
-                verified_selection_blocks: &verified_selection_blocks,
                 read_execution: auth.read_execution,
                 proposed_diff: self.st.proposed_diff,
                 edit_blocked_reported: self.st.edit_blocked_reported,
@@ -849,20 +865,51 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                 .collect();
                             let job_count = jobs.len();
                             if job_count > 1 {
-                                let read_ctx = self.st.read_ctx.clone();
+                                use crate::ag::core::ports::{CoreToolCall, ToolHostPort};
+                                let host_adapter = std::sync::Arc::new(
+                                    super::core_adapter::BinderToolHostAdapter {
+                                        read_ctx: self.st.read_ctx.clone(),
+                                        turn_id: self.ctx.turn_id.clone(),
+                                        tools: self.st.tools.clone(),
+                                    },
+                                );
                                 let cancelled = self.ctx.cancelled.clone();
                                 let results: Vec<(String, Result<String, IpcError>)> =
                                     stream::iter(jobs)
                                         .map(|(id, name, params)| {
-                                            let ctx = read_ctx.clone();
+                                            let host = std::sync::Arc::clone(&host_adapter);
                                             let cancel = cancelled.clone();
                                             async move {
-                                                let out =
-                                                    ag::tool_exec::exec_read_only_with_deadline(
-                                                        ctx, name, params, cancel,
-                                                    )
-                                                    .await;
-                                                (id, out)
+                                                let call = CoreToolCall {
+                                                    id: id.clone(),
+                                                    name,
+                                                    arguments: params.to_string(),
+                                                };
+                                                let outcome =
+                                                    host.execute_tool(&call, &params, cancel).await;
+                                                let res = if outcome.success {
+                                                    Ok(outcome.content)
+                                                } else if let Ok(v) = serde_json::from_str::<
+                                                    serde_json::Value,
+                                                >(&outcome.content)
+                                                {
+                                                    Err(IpcError::new(
+                                                        v["code"].as_str().unwrap_or("AG_TOOL_FAILED"),
+                                                        v["message"]
+                                                            .as_str()
+                                                            .unwrap_or(&outcome.content),
+                                                        v["retriable"].as_bool().unwrap_or(false),
+                                                        v["reauthRequired"].as_bool().unwrap_or(false),
+                                                    ))
+                                                } else {
+                                                    Err(IpcError::new(
+                                                        "AG_TOOL_FAILED",
+                                                        &outcome.content,
+                                                        false,
+                                                        false,
+                                                    ))
+                                                };
+                                                (id, res)
                                             }
                                         })
                                         .buffer_unordered(MAX_PARALLEL_READ_TOOLS)

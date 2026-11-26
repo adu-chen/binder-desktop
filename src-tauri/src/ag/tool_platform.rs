@@ -340,13 +340,56 @@ fn exec_check_document_adapter(ctx: &crate::ag::blocks::AgentReadContext, args: 
     super::tool_exec::exec_core_workspace_read_tool(ctx, "check_document", args)
 }
 
-/// 生产级只读工具平台单例（`OnceLock`）：承载全部 14 个工作区只读工具的统一注册表、真实 Schema 与单调守卫管线。
-pub fn production_read_platform() -> &'static (ToolPlatformRegistry, ToolPipeline) {
+/// 宿主异步/数据库/写意图工具的平台注册适配器（Phase 2 Cutover）：
+/// 复用 `tool_registry` 唯一元数据与 Schema 真值，确保全部 28 个工具进入统一 `ToolPlatformRegistry` 与 `ToolPipeline` 守卫。
+struct HostedToolDescriptorAdapter {
+    name: &'static str,
+    description: &'static str,
+}
+
+impl AgentTool for HostedToolDescriptorAdapter {
+    fn descriptor(&self) -> ToolDescriptor {
+        crate::ag::tool_registry::tool_descriptor(self.name)
+            .expect("registered hosted tool must exist in tool_registry")
+    }
+
+    fn description(&self) -> &'static str {
+        self.description
+    }
+
+    fn parameters_schema(&self) -> serde_json::Value {
+        crate::ag::tool_registry::common_tool_definitions_json()
+            .as_array()
+            .and_then(|defs| {
+                defs.iter().find_map(|def| {
+                    (def.pointer("/function/name").and_then(|v| v.as_str()) == Some(self.name))
+                        .then(|| def.pointer("/function/parameters").cloned())
+                        .flatten()
+                })
+            })
+            .unwrap_or_else(|| serde_json::json!({ "type": "object" }))
+    }
+
+    fn execute(&self, _ctx: &ToolHookContext, args: &serde_json::Value) -> Result<String, IpcError> {
+        if self.name == "edit_blocked" {
+            return super::tool_exec::exec_edit_blocked(args);
+        }
+        Err(IpcError::new(
+            "AG_HOST_DISPATCH_REQUIRED",
+            &format!("工具 `{}` 需由宿主异步执行器派发，不可直接走同步只读入口", self.name),
+            false,
+            false,
+        ))
+    }
+}
+
+/// 生产级统一工具平台单例（`OnceLock`）：承载全部 28/28 工具的统一注册表、真实 Schema 与单调守卫管线。
+pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipeline) {
     static PLATFORM: std::sync::OnceLock<(ToolPlatformRegistry, ToolPipeline)> =
         std::sync::OnceLock::new();
     PLATFORM.get_or_init(|| {
         let mut registry = ToolPlatformRegistry::new();
-        let tools: &[(&'static str, &'static str, fn(&crate::ag::blocks::AgentReadContext, &serde_json::Value) -> Result<String, IpcError>)] = &[
+        let sync_read_tools: &[(&'static str, &'static str, fn(&crate::ag::blocks::AgentReadContext, &serde_json::Value) -> Result<String, IpcError>)] = &[
             ("list_docs", "枚举工作区目录与文档索引", exec_list_docs_adapter),
             ("workspace_glob", "按通配模式检索工作区文件", exec_workspace_glob_adapter),
             ("read_doc", "分页读取文档正文或块视图", exec_read_doc_adapter),
@@ -362,19 +405,69 @@ pub fn production_read_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
             ("compute_stats", "确定性统计与表格聚合计算", super::compute_tools::exec_compute_stats),
             ("present_deliverables", "核验并整理交付物真值清单", super::interaction_tools::exec_present_deliverables),
         ];
-        for &(name, description, exec) in tools {
+        for &(name, description, exec) in sync_read_tools {
             registry
                 .register(Arc::new(ProductionReadTool {
                     name,
                     description,
                     exec,
                 }))
-                .expect("production read tool registration must not collide");
+                .expect("production sync read tool registration must not collide");
+        }
+        let hosted_tools: &[(&'static str, &'static str)] = &[
+            ("web_search", "受控网络研究搜索"),
+            ("web_fetch", "受控网络页面抓取"),
+            ("read_image", "多模态视觉图片读取"),
+            ("read_doc_history", "读取文档版本与历史记录"),
+            ("kb_search", "检索工作区本地知识库"),
+            ("list_templates", "列举工作区文档模板"),
+            ("load_template", "读取指定文档模板内容"),
+            ("propose_edit", "生成受控文档修改提案（经 DE PendingDiff）"),
+            ("edit_blocked", "声明无法安全编辑的阻断报告"),
+            ("import_image_asset", "受控导入工作区图片资源"),
+            ("propose_decision", "发起任务级人工裁决确认卡"),
+            ("plan_workspace_operation", "生成工作区资源操作确认计划"),
+            ("propose_format_convert", "生成受控格式转换提案"),
+            ("ask_user_question", "向用户发起结构化澄清确认卡"),
+        ];
+        for &(name, description) in hosted_tools {
+            registry
+                .register(Arc::new(HostedToolDescriptorAdapter { name, description }))
+                .expect("production hosted tool registration must not collide");
         }
         let mut pipeline = ToolPipeline::new();
         pipeline.add_monotonic_guard(Arc::new(super::web_research::WebResearchUrlGuard));
         (registry, pipeline)
     })
+}
+
+/// 兼容别名：返回包含全部 28/28 工具的统一生产工具平台。
+pub fn production_read_platform() -> &'static (ToolPlatformRegistry, ToolPipeline) {
+    production_tool_platform()
+}
+
+/// 对任意工具调用执行生产级 `ToolPipeline` 前置钩子与单调守卫（携带真实 `turn_id` 与 `tool_call_id`）。
+pub fn run_production_guards(
+    turn_id: &str,
+    tool_call_id: &str,
+    tool_name: &str,
+    args: &serde_json::Value,
+) -> Result<(), IpcError> {
+    let (registry, pipeline) = production_tool_platform();
+    let Some(tool) = registry.get(tool_name) else {
+        return Ok(());
+    };
+    let desc = tool.descriptor();
+    let ctx = ToolHookContext {
+        turn_id: turn_id.to_string(),
+        tool_call_id: tool_call_id.to_string(),
+        tool_name: tool_name.to_string(),
+        permission: desc.permission,
+        capability_id: desc.capability_id,
+        timeout_ms: desc.timeout_ms,
+        read_ctx: None,
+    };
+    pipeline.check_guards_only(&ctx, args)
 }
 
 #[cfg(test)]
@@ -568,5 +661,62 @@ mod tests {
             .expect_err("生产管线必须阻断内网 URL");
         assert_eq!(blocked.code, "AG_WEB_URL_BLOCKED");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // covers: BR-AG-DATA-003, BR-AG-STATE-002
+    #[test]
+    fn production_tool_platform_covers_all_28_registered_tools() {
+        let (registry, _pipeline) = production_tool_platform();
+        let names = registry.names();
+        let expected_all = [
+            "read_doc",
+            "list_docs",
+            "search_text",
+            "list_blocks",
+            "workspace_glob",
+            "list_tables",
+            "list_images",
+            "check_document",
+            "plan_workspace_operation",
+            "import_image_asset",
+            "edit_blocked",
+            "propose_edit",
+            "propose_decision",
+            "web_search",
+            "web_fetch",
+            "compare_docs",
+            "read_doc_history",
+            "kb_search",
+            "list_templates",
+            "load_template",
+            "read_spreadsheet_overview",
+            "read_spreadsheet_range",
+            "read_image",
+            "propose_format_convert",
+            "compute_math",
+            "compute_stats",
+            "ask_user_question",
+            "present_deliverables",
+        ];
+        assert_eq!(
+            names.len(),
+            expected_all.len(),
+            "ToolPlatformRegistry 必须完整覆盖 28/28 个生产工具，实际: {:?}",
+            names
+        );
+        for name in expected_all {
+            assert!(
+                registry.get(name).is_some(),
+                "ToolPlatformRegistry 缺少工具 {name}"
+            );
+        }
+        let guard_err = run_production_guards(
+            "turn-28",
+            "call-28",
+            "web_fetch",
+            &serde_json::json!({"url": "http://169.254.169.254/latest/meta-data"}),
+        )
+        .expect_err("run_production_guards 必须拦截内网元数据 URL");
+        assert_eq!(guard_err.code, "AG_WEB_URL_BLOCKED");
     }
 }

@@ -7,8 +7,8 @@
 use super::*;
 use crate::ag::core::ports::{
     BoxFuture, CoreError, CoreGateOutcome, CoreLlmOutcome, CoreLlmRequest, CoreRoundFlow,
-    CoreToolCall, CoreTurnEvent, CoreUsage, GatePort, LlmPort, TurnPolicyPort, TurnSinkPort,
-    TurnStorePort,
+    CoreToolCall, CoreToolOutcome, CoreTurnEvent, CoreUsage, GatePort, LlmPort, ToolHostPort,
+    TurnPolicyPort, TurnSinkPort, TurnStorePort,
 };
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
 
@@ -205,6 +205,68 @@ impl<'s> LlmPort for AiGatewayLlmAdapter<'s> {
                 }),
                 Err(err) if err.code == "AG_TURN_CANCELLED" => Ok(CoreLlmOutcome::Cancelled),
                 Err(err) => Err(ipc_to_core_error(err).with_retry_after(observed_retry_after_ms)),
+            }
+        })
+    }
+}
+
+/// 生产端口实现：`ToolHostPort` → `production_tool_platform()` + `exec_read_only_with_deadline`。
+/// 承接六边形内核与生产并发只读预取批次的工具定义、并发安全判定与受控执行。
+pub(super) struct BinderToolHostAdapter {
+    pub read_ctx: ag::blocks::AgentReadContext,
+    pub turn_id: String,
+    pub tools: serde_json::Value,
+}
+
+impl ToolHostPort for BinderToolHostAdapter {
+    fn tool_definitions(&self) -> serde_json::Value {
+        self.tools.clone()
+    }
+
+    fn is_concurrency_safe(&self, tool_name: &str) -> bool {
+        ag::tool_registry::is_concurrency_safe(tool_name)
+    }
+
+    fn execute_tool<'a>(
+        &'a self,
+        call: &'a CoreToolCall,
+        parsed_args: &'a serde_json::Value,
+        cancelled: Arc<AtomicBool>,
+    ) -> BoxFuture<'a, CoreToolOutcome> {
+        let ctx = self.read_ctx.clone();
+        let turn_id = self.turn_id.clone();
+        let tool_call_id = call.id.clone();
+        let tool_name = call.name.clone();
+        let args = parsed_args.clone();
+        Box::pin(async move {
+            match ag::tool_exec::exec_read_only_with_deadline(
+                ctx,
+                turn_id,
+                tool_call_id.clone(),
+                tool_name.clone(),
+                args,
+                cancelled,
+            )
+            .await
+            {
+                Ok(content) => CoreToolOutcome {
+                    tool_call_id,
+                    tool_name,
+                    success: true,
+                    content,
+                },
+                Err(err) => CoreToolOutcome {
+                    tool_call_id,
+                    tool_name,
+                    success: false,
+                    content: serde_json::json!({
+                        "code": err.code,
+                        "message": err.message,
+                        "retriable": err.retriable,
+                        "reauthRequired": err.reauth_required,
+                    })
+                    .to_string(),
+                },
             }
         })
     }
