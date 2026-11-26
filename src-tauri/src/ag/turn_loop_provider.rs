@@ -21,64 +21,41 @@ pub(super) async fn await_round_gate(
         "gate_requested",
         serde_json::json!({"attempt": model_call_ordinal}),
     )?;
-    match crate::ag::turn_control::await_turn_operation(
+    use crate::ag::core::ports::{CoreGateOutcome, GatePort};
+    let gate_adapter = super::core_adapter::BinderGateAdapter {
         state,
         session_id,
         turn_id,
-        ent::gateway::check_gate_detailed(),
-    )
-    .await
-    {
-        Ok(decision) if decision.outcome == ent::gateway::GateOutcome::Pass => {
+    };
+    match gate_adapter.check_gate(model_call_ordinal).await {
+        Ok(CoreGateOutcome::Passed) => {
             emitter.record_internal(
                 "gate_evaluated",
                 serde_json::json!({"attempt": model_call_ordinal, "outcome": "passed"}),
             )?;
             Ok(RoundGate::Proceed)
         }
-        Ok(decision) => {
+        Ok(CoreGateOutcome::Denied(err)) => {
             emitter.record_internal(
                 "gate_evaluated",
                 serde_json::json!({
                     "attempt": model_call_ordinal,
                     "outcome": "denied",
-                    "reason": decision.reason,
-                    "reauthRequired": decision.reauth_required,
+                    "code": &err.code,
+                    "reauthRequired": err.reauth_required,
                 }),
             )?;
-            let is_quota = matches!(
-                decision.reason.as_deref(),
-                Some("quota_exceeded" | "rate_limited")
-            );
-            let error = if !decision.reauth_required && is_quota {
-                IpcError::new(
-                    "AG_QUOTA_EXCEEDED",
-                    "当日模型调用额度已用尽，本轮已停止。",
-                    false,
-                    false,
-                )
-            } else {
-                IpcError::new(
-                    "AG_GATE_DENIED",
-                    if decision.reauth_required {
-                        "登录态已失效，请重新登录后继续。"
-                    } else {
-                        "续调门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。"
-                    },
-                    false,
-                    decision.reauth_required,
-                )
-            };
-            Ok(RoundGate::Denied(error))
+            Ok(RoundGate::Denied(super::core_adapter::core_to_ipc_error(err)))
         }
-        Err(error) if error.code == "AG_TURN_CANCELLED" => {
+        Ok(CoreGateOutcome::Cancelled) => {
             emitter.record_internal(
                 "gate_evaluated",
                 serde_json::json!({"attempt": model_call_ordinal, "outcome": "cancelled"}),
             )?;
             Ok(RoundGate::Cancelled)
         }
-        Err(error) => {
+        Err(err) => {
+            let error = super::core_adapter::core_to_ipc_error(err);
             emitter.record_internal(
                 "gate_evaluated",
                 serde_json::json!({
@@ -546,7 +523,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                 detail: None,
                             },
                         );
-                        if !await_retry_backoff(delay_ms, &self.ctx.cancelled).await {
+                        if !ag::core::resilience::await_cancellable_backoff(
+                            delay_ms,
+                            &self.ctx.cancelled,
+                        )
+                        .await
+                        {
                             break ProviderRoundResult::Cancelled;
                         }
                     }

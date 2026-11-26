@@ -405,28 +405,27 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         ) else {
             return Ok(CompactionOutcome::Skipped);
         };
-        // BR-ENT-VERIFY-001：内部压缩调用同样必须经过服务端门禁裁决，不得绕过 check_gate。
-        match crate::ag::turn_control::await_turn_operation(
-            self.ctx.state,
-            &self.ctx.session_id,
-            &self.ctx.turn_id,
-            ent::gateway::check_gate_detailed(),
-        )
-        .await
-        {
-            Ok(decision) if decision.outcome == ent::gateway::GateOutcome::Pass => {}
-            Ok(decision) => {
+        // BR-ENT-VERIFY-001：内部压缩调用统一经六边形 GatePort + LlmPort（AiGatewayLlmAdapter）执行。
+        use crate::ag::core::ports::{CoreGateOutcome, CoreLlmOutcome, CoreLlmRequest, GatePort, LlmPort};
+        let gate_adapter = super::core_adapter::BinderGateAdapter {
+            state: self.ctx.state,
+            session_id: &self.ctx.session_id,
+            turn_id: &self.ctx.turn_id,
+        };
+        match gate_adapter.check_gate(model_call_ordinal).await {
+            Ok(CoreGateOutcome::Passed) => {}
+            Ok(CoreGateOutcome::Denied(err)) => {
                 let _ = self.emitter.record_internal(
                     "context_compaction_gate_denied",
                     serde_json::json!({
                         "trigger": trigger,
                         "roundIndex": model_call_ordinal,
-                        "reason": decision.reason,
+                        "code": err.code,
                     }),
                 );
                 return Ok(CompactionOutcome::Skipped);
             }
-            Err(err) if err.code == "AG_TURN_CANCELLED" => {
+            Ok(CoreGateOutcome::Cancelled) => {
                 let _ = self.emitter.record_internal(
                     "context_compaction_cancelled",
                     serde_json::json!({
@@ -438,22 +437,6 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             }
             Err(_) => return Ok(CompactionOutcome::Skipped),
         }
-        let (abort_handle, abort_registration) = futures_util::future::AbortHandle::new_pair();
-        if install_agent_turn_abort_handle(
-            self.ctx.state,
-            &self.ctx.session_id,
-            &self.ctx.turn_id,
-            abort_handle,
-        )
-        .is_err()
-        {
-            if self.ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
-                return Ok(CompactionOutcome::Cancelled);
-            }
-            return Ok(CompactionOutcome::Skipped);
-        }
-        let msgs_json = serde_json::Value::Array(plan.compaction_messages);
-        let empty_tools = serde_json::json!([]);
         let _ = self.emitter.emit(
             &self.ctx.terminal_latch,
             AgTurnEventPayload::StepProgress {
@@ -462,27 +445,38 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 detail: None,
             },
         );
-        let mut summary = String::new();
-        let outcome = match futures_util::future::Abortable::new(
-            ent::gateway::stream_round_with_session(
-                Some(&self.ctx.session_id),
-                &self.ctx.turn_id,
-                model_call_ordinal,
-                &self.ctx.provider,
-                &self.ctx.model,
-                &msgs_json,
-                &empty_tools,
-                |text| {
-                    summary.push_str(&text);
-                    Ok(())
+        let llm_adapter = super::core_adapter::AiGatewayLlmAdapter {
+            state: Some(self.ctx.state),
+            session_id: Some(self.ctx.session_id.clone()),
+            provider: self.ctx.provider.clone(),
+            model: self.ctx.model.clone(),
+        };
+        let mut sink_noop = |_chunk: String| {};
+        let llm_outcome = llm_adapter
+            .invoke_round(
+                CoreLlmRequest {
+                    turn_id: self.ctx.turn_id.clone(),
+                    round_index: model_call_ordinal,
+                    messages: plan.compaction_messages,
+                    tools: serde_json::json!([]),
+                    internal_compaction: true,
                 },
-                |_, _| Ok(()),
-            ),
-            abort_registration,
-        )
-        .await
-        {
-            Err(_) => {
+                Arc::clone(&self.ctx.cancelled),
+                &mut sink_noop,
+            )
+            .await;
+        if self.ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            let _ = self.emitter.record_internal(
+                "context_compaction_cancelled",
+                serde_json::json!({
+                    "trigger": trigger,
+                    "roundIndex": model_call_ordinal,
+                }),
+            );
+            return Ok(CompactionOutcome::Cancelled);
+        }
+        let summary = match llm_outcome {
+            Ok(CoreLlmOutcome::Cancelled) => {
                 let _ = self.emitter.record_internal(
                     "context_compaction_cancelled",
                     serde_json::json!({
@@ -492,12 +486,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 );
                 return Ok(CompactionOutcome::Cancelled);
             }
-            Ok(res) => res,
+            Ok(CoreLlmOutcome::Done { text, .. }) => text,
+            _ => return Ok(CompactionOutcome::Skipped),
         };
-        if self.ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
-            return Ok(CompactionOutcome::Cancelled);
-        }
-        if let Ok(ent::gateway::RoundOutcome::Done { .. }) = outcome {
+        if true {
             if ag::compaction::is_compaction_summary_effective(
                 &summary,
                 plan.shadowed_estimated_tokens,

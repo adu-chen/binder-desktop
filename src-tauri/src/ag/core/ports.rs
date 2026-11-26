@@ -147,6 +147,19 @@ pub trait LlmPort: Send + Sync {
     ) -> BoxFuture<'a, Result<CoreLlmOutcome, CoreError>>;
 }
 
+/// 门禁裁决结果（解耦 `ent::gateway::GateDecision`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoreGateOutcome {
+    Passed,
+    Denied(CoreError),
+    Cancelled,
+}
+
+/// 端口 1b：服务端门禁端口（生产实现：`BinderGateAdapter`；测试可注入恒过/拒绝桩）。
+pub trait GatePort: Send + Sync {
+    fn check_gate<'a>(&'a self, attempt: usize) -> BoxFuture<'a, Result<CoreGateOutcome, CoreError>>;
+}
+
 /// 端口 2：宿主工具与运行态上下文端口（生产实现：`BinderWorkspaceToolHost`；测试实现：`InMemoryToolHost`）。
 pub trait ToolHostPort: Send + Sync {
     fn tool_definitions(&self) -> serde_json::Value;

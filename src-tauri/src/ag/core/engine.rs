@@ -350,7 +350,29 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
             };
 
             match outcome {
-                CoreLlmOutcome::Done { stop_reason, .. } => {
+                CoreLlmOutcome::Done {
+                    stop_reason, text, ..
+                } => {
+                    // 与生产终答轮对齐：若流式期间用户提交了 Steer，将其注入 continuation 并续跑，不静默丢弃。
+                    if round_index + 1 < self.config.max_rounds {
+                        let steers = self.steer_inbox.drain_all();
+                        if !steers.is_empty() {
+                            if !text.trim().is_empty() {
+                                self.continuation_messages.push(serde_json::json!({
+                                    "role": "assistant",
+                                    "content": text,
+                                }));
+                            }
+                            for note in steers {
+                                self.continuation_messages.push(serde_json::json!({
+                                    "role": "user",
+                                    "layer": "mid_turn_steer",
+                                    "content": format!("[USER STEER — FOLLOW-UP INSTRUCTION]\n{note}"),
+                                }));
+                            }
+                            continue;
+                        }
+                    }
                     self.sink.emit(CoreTurnEvent::Done {
                         stop_reason: stop_reason.clone(),
                     });

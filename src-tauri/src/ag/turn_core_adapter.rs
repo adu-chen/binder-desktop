@@ -6,8 +6,9 @@
 
 use super::*;
 use crate::ag::core::ports::{
-    BoxFuture, CoreError, CoreLlmOutcome, CoreLlmRequest, CoreRoundFlow, CoreToolCall,
-    CoreTurnEvent, CoreUsage, LlmPort, TurnPolicyPort, TurnSinkPort, TurnStorePort,
+    BoxFuture, CoreError, CoreGateOutcome, CoreLlmOutcome, CoreLlmRequest, CoreRoundFlow,
+    CoreToolCall, CoreTurnEvent, CoreUsage, GatePort, LlmPort, TurnPolicyPort, TurnSinkPort,
+    TurnStorePort,
 };
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
 
@@ -19,6 +20,62 @@ pub(super) fn core_to_ipc_error(err: CoreError) -> IpcError {
     IpcError::new(&err.code, &err.message, err.retriable, err.reauth_required)
 }
 
+/// 生产端口实现：`GatePort` → `await_turn_operation(..., ent::gateway::check_gate_detailed())`。
+pub(super) struct BinderGateAdapter<'a> {
+    pub state: &'a AppState,
+    pub session_id: &'a str,
+    pub turn_id: &'a str,
+}
+
+impl<'a> GatePort for BinderGateAdapter<'a> {
+    fn check_gate<'b>(
+        &'b self,
+        _attempt: usize,
+    ) -> BoxFuture<'b, Result<CoreGateOutcome, CoreError>> {
+        Box::pin(async move {
+            match crate::ag::turn_control::await_turn_operation(
+                self.state,
+                self.session_id,
+                self.turn_id,
+                ent::gateway::check_gate_detailed(),
+            )
+            .await
+            {
+                Ok(decision) if decision.outcome == ent::gateway::GateOutcome::Pass => {
+                    Ok(CoreGateOutcome::Passed)
+                }
+                Ok(decision) => {
+                    let is_quota = matches!(
+                        decision.reason.as_deref(),
+                        Some("quota_exceeded" | "rate_limited")
+                    );
+                    let err = if !decision.reauth_required && is_quota {
+                        CoreError::new(
+                            "AG_QUOTA_EXCEEDED",
+                            "当日模型调用额度已用尽，本轮已停止。",
+                            false,
+                        )
+                    } else {
+                        CoreError::new(
+                            "AG_GATE_DENIED",
+                            if decision.reauth_required {
+                                "登录态已失效，请重新登录后继续。"
+                            } else {
+                                "续调门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。"
+                            },
+                            false,
+                        )
+                        .with_reauth_required(decision.reauth_required)
+                    };
+                    Ok(CoreGateOutcome::Denied(err))
+                }
+                Err(error) if error.code == "AG_TURN_CANCELLED" => Ok(CoreGateOutcome::Cancelled),
+                Err(error) => Err(ipc_to_core_error(error)),
+            }
+        })
+    }
+}
+
 /**
  * @GOV
  * codes:    BR-AG-STATE-001-IO-AG-AG-TURN-100
@@ -26,18 +83,18 @@ pub(super) fn core_to_ipc_error(err: CoreError) -> IpcError {
  * chain:    AG-TURN
  * rules:    BR-AG-STATE-001
  * term_ref: TERM-AG-001
- * boundary: in=CoreLlmRequestAndCancelToken | out=CoreLlmOutcomeWithUsageAndReasoningState | effect=net-gateway | delegate=stream_round_with_session | does_not=mutateTurnStateOrBypassCancellation | consumer=BR-AG-STATE-001
+ * boundary: in=CoreLlmRequestAndCancelToken | out=CoreLlmOutcomeWithUsageAndReasoningState | effect=net-gateway | delegate=stream_round_with_session,install_agent_turn_abort_handle | does_not=mutateTurnStateOrBypassCancellation | consumer=BR-AG-STATE-001
  */
-/// 生产端口实现：`LlmPort` → `ent::gateway::stream_round_with_session`。
-/// 为六边形内核 `CoreTurnEngine` 提供真实网关传输实现，统一用量、思考签名与 `retry_after_ms` 观测。
-#[allow(dead_code)]
-pub struct AiGatewayLlmAdapter {
+/// 生产端口实现：`LlmPort` → `ent::gateway::stream_round_with_session`（含 `Abortable` 即时取消）。
+/// 为六边形内核与生产压缩/续调路径提供统一网关传输实现，承接用量、思考签名与 `retry_after_ms` 观测。
+pub struct AiGatewayLlmAdapter<'a> {
+    pub state: Option<&'a AppState>,
     pub session_id: Option<String>,
     pub provider: String,
     pub model: String,
 }
 
-impl LlmPort for AiGatewayLlmAdapter {
+impl<'s> LlmPort for AiGatewayLlmAdapter<'s> {
     fn invoke_round<'a>(
         &'a self,
         request: CoreLlmRequest,
@@ -48,12 +105,32 @@ impl LlmPort for AiGatewayLlmAdapter {
             if cancelled.load(Ordering::Acquire) {
                 return Ok(CoreLlmOutcome::Cancelled);
             }
+            let abort_registration = if let (Some(state), Some(session_id)) =
+                (self.state, self.session_id.as_deref())
+            {
+                let (abort_handle, registration) = futures_util::future::AbortHandle::new_pair();
+                if install_agent_turn_abort_handle(state, session_id, &request.turn_id, abort_handle)
+                    .is_err()
+                {
+                    if cancelled.load(Ordering::Acquire) {
+                        return Ok(CoreLlmOutcome::Cancelled);
+                    }
+                    return Err(CoreError::new(
+                        "AG_TURN_ABORT_INSTALL_FAILED",
+                        "无法安装回合中止句柄",
+                        false,
+                    ));
+                }
+                Some(registration)
+            } else {
+                None
+            };
             let messages_val = serde_json::Value::Array(request.messages);
             let mut text = String::new();
             let mut visible_chars = 0usize;
             let mut observed_usage: Option<CoreUsage> = None;
             let mut observed_retry_after_ms: Option<u64> = None;
-            let round = ent::gateway::stream_round_with_session(
+            let stream_fut = ent::gateway::stream_round_with_session(
                 self.session_id.as_deref(),
                 &request.turn_id,
                 request.round_index,
@@ -89,8 +166,15 @@ impl LlmPort for AiGatewayLlmAdapter {
                     }
                     Ok(())
                 },
-            )
-            .await;
+            );
+            let round = if let Some(reg) = abort_registration {
+                match futures_util::future::Abortable::new(stream_fut, reg).await {
+                    Err(_) => return Ok(CoreLlmOutcome::Cancelled),
+                    Ok(res) => res,
+                }
+            } else {
+                stream_fut.await
+            };
 
             if cancelled.load(Ordering::Acquire) {
                 return Ok(CoreLlmOutcome::Cancelled);
