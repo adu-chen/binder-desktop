@@ -907,14 +907,19 @@ pub(super) fn cancel_active_agent_turn(
             false,
         ));
     }
-    active.cancelled.store(true, Ordering::Release);
+    let already_cancelled = active.cancelled.swap(true, Ordering::AcqRel);
     notify_turn_cancelled();
-    let parked_source = match active.phase {
-        ActiveAgentTurnPhase::AwaitingClarification => {
-            Some(ag::turn::TurnState::AwaitingClarification)
+    // 并发取消挂起回合时仅首个取消者接管 parked 终态结算，防止发出重复 cancelled 终态事件。
+    let parked_source = if already_cancelled {
+        None
+    } else {
+        match active.phase {
+            ActiveAgentTurnPhase::AwaitingClarification => {
+                Some(ag::turn::TurnState::AwaitingClarification)
+            }
+            ActiveAgentTurnPhase::AwaitingDecision => Some(ag::turn::TurnState::AwaitingDecision),
+            ActiveAgentTurnPhase::Running => None,
         }
-        ActiveAgentTurnPhase::AwaitingDecision => Some(ag::turn::TurnState::AwaitingDecision),
-        ActiveAgentTurnPhase::Running => None,
     };
     let task_run_id = parked_source
         .is_some()

@@ -459,6 +459,12 @@ export const deStore = {
     setDiffs(state.diffs, { batchState, batchExpiredCount: expiredCount });
   },
 
+  /** 关闭已过期终态卡片（仅移除本地展示项，不违反 BR-DE-STATE-001 终态不可逆、不触达后端）。 */
+  dismissExpired(diffId: string) {
+    const next = state.diffs.filter((d) => !(d.diffId === diffId && d.state === "expired"));
+    if (next.length !== state.diffs.length) setDiffs(next);
+  },
+
   /** 切换/关闭 workspace 时清空 diff（避免残留旧项目的待裁决修改）。 */
   reset() {
     setDiffs([], { batchState: "idle", batchExpiredCount: 0 });

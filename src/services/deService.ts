@@ -717,14 +717,20 @@ export async function acceptAllDiffs(sessionId?: string): Promise<void> {
 }
 
 export async function rejectAllDiffs(sessionId?: string): Promise<void> {
+  if (deStore.getSnapshot().batchState === "applying") return;
   const scope = captureWorkspaceScope();
   const { diffs } = deStore.getSnapshot();
   const defaultSessionId = agStore.getSnapshot().sessions[0]?.id ?? "";
   const inScope = (d: DiffView) => !sessionId || (d.sessionId ?? defaultSessionId) === sessionId;
-  for (const d of diffs.filter((x) => x.state === "pending" && !x.readonly && inScope(x))) {
-    if (!scope.isCurrent()) return;
-    await rejectDiff(d.diffId);
+  const pending = diffs.filter((x) => x.state === "pending" && !x.readonly && inScope(x));
+  if (pending.length === 0) return;
+  deStore.setBatch("applying");
+  try {
+    for (const d of pending) {
+      if (!scope.isCurrent()) return;
+      await rejectDiff(d.diffId);
+    }
+  } finally {
+    if (scope.isCurrent()) deStore.setBatch("idle");
   }
-  if (!scope.isCurrent()) return;
-  deStore.setBatch("idle");
 }

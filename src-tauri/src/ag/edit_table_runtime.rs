@@ -394,6 +394,7 @@ pub(super) fn table_ops_payload(
                 }
             }
             "delete_table" => {
+                require_capability("delete_table")?;
                 if operations.len() > 1 {
                     return Err(IpcError::new(
                         "AG_TABLE_OPERATION_INVALID",

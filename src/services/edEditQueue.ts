@@ -4,6 +4,7 @@
  * stable `blockId` + `AgentTurn` + `PendingDiff` governance pipeline.
  */
 import { useSyncExternalStore } from "react";
+import { registerWorkspaceCollection } from "./agWorkspaceRuntime";
 import type { Editor } from "@tiptap/core";
 import { NodeSelection, TextSelection, type Selection } from "@tiptap/pm/state";
 import {
@@ -53,6 +54,15 @@ let seq = 0;
 function emit(): void {
   for (const listener of listeners) listener();
 }
+
+registerWorkspaceCollection({
+  clear() {
+    if (queuesByDoc.size > 0) {
+      queuesByDoc.clear();
+      emit();
+    }
+  },
+});
 
 function nextQid(): string {
   seq += 1;

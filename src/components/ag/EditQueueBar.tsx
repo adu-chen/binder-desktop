@@ -15,7 +15,7 @@ import { useEdStore } from "../../store/edStore";
 
 interface EditQueueBarProps {
   disabled: boolean;
-  onSubmitBatch: (prompt: string) => void;
+  onSubmitBatch: (prompt: string) => boolean;
 }
 
 export function EditQueueBar({ disabled, onSubmitBatch }: EditQueueBarProps) {
@@ -30,8 +30,9 @@ export function EditQueueBar({ disabled, onSubmitBatch }: EditQueueBarProps) {
   const handleSubmit = () => {
     if (disabled || live.length === 0) return;
     const prompt = buildEditQueuePrompt(live, docPath);
-    onSubmitBatch(prompt);
-    clearEditQueue(editor, docPath);
+    if (onSubmitBatch(prompt)) {
+      clearEditQueue(editor, docPath);
+    }
   };
 
   return (

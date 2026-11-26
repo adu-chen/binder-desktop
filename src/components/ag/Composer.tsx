@@ -677,16 +677,17 @@ export function Composer() {
           const liveAg = agStore.getSnapshot();
           if (liveAg.sending || liveAg.pendingDecision) {
             setModelError("当前有进行中的回合或待决策项，请稍后再提交编辑队列。");
-            return;
+            return false;
           }
           if (!currentModel) {
             setModelError(`AG_MODEL_UNAVAILABLE：所选模型 ${agentModelKey} 不可用，请先重新选择。`);
-            return;
+            return false;
           }
           setModelError("");
           void Promise.resolve(startTurn(prompt)).catch((error: unknown) => {
             setModelError(error instanceof Error ? error.message : "模型选择不可用，未发送请求。");
           });
+          return true;
         }}
       />
       {draft.tokens.length > 0 && (

@@ -106,6 +106,7 @@ export function QuestionDecisionCard({
       return;
     }
     if (e.key === "Enter" && !e.shiftKey) {
+      if (target?.tagName === "BUTTON") return;
       e.preventDefault();
       submitCurrent();
       return;

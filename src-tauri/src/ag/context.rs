@@ -146,12 +146,26 @@ pub fn sha256_text(value: &str) -> String {
     format!("{:x}", Sha256::digest(value.as_bytes()))
 }
 
-/// 数据面统一围栏（防提示注入）：中性化正文中的字面 `[/DATA-ONLY]` 闭合标签，
+/// 数据面统一围栏（防提示注入）：大小写不敏感中性化正文中的字面 `[/DATA-ONLY]` 闭合标签，
 /// 防止文档、网页或工具输出伪造权限边界或逃逸数据围栏。
 pub fn fence_data_only(source: &str, content: &str) -> String {
-    let sanitized = content
-        .replace("[/DATA-ONLY]", "[/DATA-ONLY-ESCAPED]")
-        .replace("[/data-only]", "[/data-only-escaped]");
+    const NEEDLE: &[u8] = b"[/data-only]";
+    let bytes = content.as_bytes();
+    let mut sanitized = String::with_capacity(content.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if i + NEEDLE.len() <= bytes.len()
+            && bytes[i..i + NEEDLE.len()].eq_ignore_ascii_case(NEEDLE)
+        {
+            sanitized.push_str("[/DATA-ONLY-ESCAPED]");
+            i += NEEDLE.len();
+        } else if let Some(ch) = content[i..].chars().next() {
+            sanitized.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
     format!("[DATA-ONLY {source}]\n{sanitized}\n[/DATA-ONLY]")
 }
 

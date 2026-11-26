@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { EXPIRED_REASON_TEXT, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
+import { deStore, EXPIRED_REASON_TEXT, resolveProposalBatchCohort, useDeStore, type DiffView } from "../../store/deStore";
 import { agStore, selectSessionTurnState, useAgStoreSelector } from "../../store/agStore";
 import { acceptDiff, rejectDiff } from "../../services/deService";
 import { startTurn } from "../../services/agService";
@@ -506,7 +506,7 @@ export function DiffCard({ diff }: { diff: DiffView }) {
                 >
                   重新生成
                 </button>
-                <button className="ghost" disabled={acting} onClick={() => runCardAction(() => rejectDiff(diffId))}>关闭</button>
+                <button className="ghost" disabled={acting} onClick={() => deStore.dismissExpired(diffId)}>关闭</button>
               </>
             )}
             {state === "error" && !readonly && (
