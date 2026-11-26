@@ -10,8 +10,8 @@
 //! - `SteerInbox` 运行中轻量追问/纠偏（不破 KV-Cache）
 
 use super::ports::{
-    CoreError, CoreLlmOutcome, CoreLlmRequest, CoreRoundFlow, CoreTurnEvent, LlmPort,
-    ToolHostPort, TurnPolicyPort, TurnSinkPort, TurnStorePort,
+    CoreError, CoreGateOutcome, CoreLlmOutcome, CoreLlmRequest, CoreRoundFlow, CoreTurnEvent,
+    GatePort, LlmPort, ToolHostPort, TurnPolicyPort, TurnSinkPort, TurnStorePort,
 };
 use super::resilience::{
     await_cancellable_backoff, compute_effective_retry_delay_ms, compute_retry_backoff_ms,
@@ -66,6 +66,7 @@ pub enum CoreTurnTerminal {
  */
 pub struct CoreTurnEngine<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort> {
     llm: &'a L,
+    gate: Option<&'a dyn GatePort>,
     host: &'a T,
     store: &'a S,
     sink: &'a K,
@@ -95,6 +96,7 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
     ) -> Self {
         Self {
             llm,
+            gate: None,
             host,
             store,
             sink,
@@ -108,6 +110,12 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
             overflow_compaction_used: false,
             compaction_count: 0,
         }
+    }
+
+    /// 绑定每轮前置门禁端口（生产路径对齐 BR-ENT-VERIFY-001，每次模型调用前先经服务端门禁）。
+    pub fn with_gate(mut self, gate: &'a dyn GatePort) -> Self {
+        self.gate = Some(gate);
+        self
     }
 
     pub fn token_meter(&self) -> &TokenMeter {
@@ -128,6 +136,12 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
         ) else {
             return false;
         };
+        if let Some(gate) = self.gate {
+            match gate.check_gate(round_index + 1).await {
+                Ok(CoreGateOutcome::Passed) => {}
+                _ => return false,
+            }
+        }
         let req = CoreLlmRequest {
             turn_id: self.config.turn_id.clone(),
             round_index,
@@ -187,6 +201,19 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
             if self.cancelled.load(Ordering::Acquire) {
                 self.sink.emit(CoreTurnEvent::Cancelled);
                 return CoreTurnTerminal::Cancelled;
+            }
+            if let Some(gate) = self.gate {
+                match gate.check_gate(round_index + 1).await {
+                    Ok(CoreGateOutcome::Passed) => {}
+                    Ok(CoreGateOutcome::Cancelled) => {
+                        self.sink.emit(CoreTurnEvent::Cancelled);
+                        return CoreTurnTerminal::Cancelled;
+                    }
+                    Ok(CoreGateOutcome::Denied(err)) | Err(err) => {
+                        self.sink.emit(CoreTurnEvent::Error(err.clone()));
+                        return CoreTurnTerminal::Failed(err);
+                    }
+                }
             }
 
             let mut active_messages = self.assemble_messages();
@@ -623,6 +650,101 @@ mod tests {
         assert_eq!(t3, CoreTurnTerminal::Cancelled);
         assert!(p3.hit_cancel);
         assert_eq!(p3.executed, 0);
+        });
+    }
+
+    struct DenyGate;
+    impl GatePort for DenyGate {
+        fn check_gate<'a>(
+            &'a self,
+            _attempt: usize,
+        ) -> BoxFuture<'a, Result<CoreGateOutcome, CoreError>> {
+            Box::pin(async {
+                Ok(CoreGateOutcome::Denied(CoreError::new(
+                    "AG_QUOTA_EXCEEDED",
+                    "quota exhausted",
+                    false,
+                )))
+            })
+        }
+    }
+
+    struct PanicLlm;
+    impl LlmPort for PanicLlm {
+        fn invoke_round<'a>(
+            &'a self,
+            _request: CoreLlmRequest,
+            _cancelled: Arc<AtomicBool>,
+            _on_chunk: &'a mut (dyn FnMut(String) + Send),
+        ) -> BoxFuture<'a, Result<CoreLlmOutcome, CoreError>> {
+            panic!("LLM must never be called when GatePort denies the round")
+        }
+    }
+
+    struct NoopHost;
+    impl ToolHostPort for NoopHost {
+        fn tool_definitions(&self) -> serde_json::Value {
+            serde_json::json!([])
+        }
+        fn is_concurrency_safe(&self, _tool_name: &str) -> bool {
+            false
+        }
+        fn execute_tool<'a>(
+            &'a self,
+            call: &'a super::super::ports::CoreToolCall,
+            _parsed_args: &'a serde_json::Value,
+            _cancelled: Arc<AtomicBool>,
+        ) -> BoxFuture<'a, super::super::ports::CoreToolOutcome> {
+            let id = call.id.clone();
+            let name = call.name.clone();
+            Box::pin(async move {
+                super::super::ports::CoreToolOutcome {
+                    tool_call_id: id,
+                    tool_name: name,
+                    success: true,
+                    content: "ok".to_string(),
+                }
+            })
+        }
+    }
+
+    struct NoopStore;
+    impl TurnStorePort for NoopStore {
+        fn record_internal_event(&self, _kind: &str, _payload: serde_json::Value) {}
+    }
+
+    struct NoopSink;
+    impl TurnSinkPort for NoopSink {
+        fn emit(&self, _event: CoreTurnEvent) {}
+    }
+
+    #[test]
+    fn core_engine_with_gate_denial_stops_before_calling_llm() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("current_thread runtime");
+        rt.block_on(async {
+            let llm = PanicLlm;
+            let host = NoopHost;
+            let store = NoopStore;
+            let sink = NoopSink;
+            let gate = DenyGate;
+            let mut engine = CoreTurnEngine::new(
+                &llm,
+                &host,
+                &store,
+                &sink,
+                CoreTurnConfig::default(),
+                vec![serde_json::json!({"role": "user", "content": "hi"})],
+                SteerInbox::default(),
+                Arc::new(AtomicBool::new(false)),
+            )
+            .with_gate(&gate);
+            let terminal = engine.run().await;
+            assert!(
+                matches!(terminal, CoreTurnTerminal::Failed(ref e) if e.code == "AG_QUOTA_EXCEEDED"),
+                "expected AG_QUOTA_EXCEEDED, got {terminal:?}"
+            );
         });
     }
 }

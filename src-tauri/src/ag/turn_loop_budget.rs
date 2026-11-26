@@ -489,34 +489,40 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             Ok(CoreLlmOutcome::Done { text, .. }) => text,
             _ => return Ok(CompactionOutcome::Skipped),
         };
-        if true {
-            if ag::compaction::is_compaction_summary_effective(
+        if ag::compaction::is_compaction_summary_effective(
+            &summary,
+            plan.shadowed_estimated_tokens,
+        ) {
+            ag::compaction::apply_compaction_summary(
+                &mut self.frozen_base_messages,
+                &mut self.st.continuation_messages,
+                plan.preserved_tail,
                 &summary,
-                plan.shadowed_estimated_tokens,
-            ) {
-                ag::compaction::apply_compaction_summary(
-                    &mut self.frozen_base_messages,
-                    &mut self.st.continuation_messages,
-                    plan.preserved_tail,
-                    &summary,
-                );
-                let mut rebuilt = self.frozen_base_messages.clone();
-                rebuilt.extend(self.st.continuation_messages.iter().cloned());
-                self.st.messages = rebuilt;
-                self.token_meter.reset_anchor();
-                self.compaction_count += 1;
-                let _ = self.emitter.record_internal(
-                    "context_compacted",
-                    serde_json::json!({
-                        "trigger": trigger,
-                        "roundIndex": model_call_ordinal,
-                        "summarizedMessageCount": plan.summarized_message_count,
-                        "summaryChars": summary.chars().count(),
-                        "compactionCount": self.compaction_count,
-                    }),
-                );
-                return Ok(CompactionOutcome::Applied);
+            );
+            let mut rebuilt = self.frozen_base_messages.clone();
+            rebuilt.extend(self.st.continuation_messages.iter().cloned());
+            self.st.messages = rebuilt;
+            self.token_meter.reset_anchor();
+            self.compaction_count += 1;
+            {
+                use crate::ag::core::ports::{CoreTurnEvent, TurnSinkPort};
+                let sink = super::core_adapter::BinderTurnSinkAdapter::new(self.emitter);
+                sink.emit(CoreTurnEvent::Compacted {
+                    trigger: trigger.to_string(),
+                    summarized_count: plan.summarized_message_count,
+                });
             }
+            let _ = self.emitter.record_internal(
+                "context_compacted",
+                serde_json::json!({
+                    "trigger": trigger,
+                    "roundIndex": model_call_ordinal,
+                    "summarizedMessageCount": plan.summarized_message_count,
+                    "summaryChars": summary.chars().count(),
+                    "compactionCount": self.compaction_count,
+                }),
+            );
+            return Ok(CompactionOutcome::Applied);
         }
         Ok(CompactionOutcome::Skipped)
     }

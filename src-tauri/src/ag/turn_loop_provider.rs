@@ -308,7 +308,7 @@ pub(super) async fn await_retry_backoff(
     delay_ms: u64,
     cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> bool {
-    crate::ag::turn_control::await_cancellable_delay(delay_ms, cancelled).await
+    ag::core::resilience::await_cancellable_backoff(delay_ms, cancelled).await
 }
 
 impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
@@ -498,11 +498,21 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                     let delay_ms = if is_len_trunc {
                         0
                     } else {
-                        ag::token_meter::compute_effective_retry_delay_ms(
+                        ag::core::resilience::compute_effective_retry_delay_ms(
                             compute_retry_backoff_ms(attempt, &self.ctx.turn_id),
                             *retry_after_ms,
                         )
                     };
+                    {
+                        use crate::ag::core::ports::{CoreTurnEvent, TurnSinkPort};
+                        let sink = super::core_adapter::BinderTurnSinkAdapter::new(self.emitter);
+                        sink.emit(CoreTurnEvent::RetryScheduled {
+                            round_index: model_call_ordinal,
+                            attempt,
+                            code: error.code.clone(),
+                            delay_ms,
+                        });
+                    }
                     self.emitter.record_internal(
                         "attempt_retry",
                         serde_json::json!({
