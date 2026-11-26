@@ -342,8 +342,8 @@ export function appendFloatSpillBlock(
 /** Extract each tr's tblHeader/cantSplit/atLeast-trHeight flags from table XML (header repetition across breaks / unsplittable rows / reserved row heights) */
 export function tableRowFlags(
   tableXml: string,
-): Array<{ isHeader: boolean; cantSplit: boolean; minHPx?: number }> {
-  const flags: Array<{ isHeader: boolean; cantSplit: boolean; minHPx?: number }> = []
+): Array<{ isHeader: boolean; cantSplit: boolean; minHPx?: number; vMergeContinue?: boolean }> {
+  const flags: Array<{ isHeader: boolean; cantSplit: boolean; minHPx?: number; vMergeContinue?: boolean }> = []
   for (const m of tableXml.matchAll(/<w:tr[\s>][\s\S]*?(?=<w:tr[\s>]|<\/w:tbl>)/g)) {
     const trPr = m[0].match(/<w:trPr>[\s\S]*?<\/w:trPr>/)?.[0] ?? ''
     // non-exact w:trHeight = atLeast (parse.ts semantics); exact rows keep the
@@ -352,10 +352,13 @@ export function tableRowFlags(
     const trH = trPr.match(/<w:trHeight\b[^>]*>/)?.[0] ?? ''
     const val = Number(/w:val="(\d+)"/.exec(trH)?.[1])
     const atLeast = Number.isFinite(val) && val > 0 && !/w:hRule="exact"/.test(trH)
+    // 跨行纵向合并续行（<w:vMerge/> 或 <w:vMerge w:val="continue"/>）：不能在主格与续行之间分页，否则续页缺少 rowspan 占位格导致列左移。
+    const vMergeContinue = /<w:vMerge(?:\s*\/>|\s+w:val="continue"\s*\/>)/.test(m[0])
     flags.push({
       isHeader: /<w:tblHeader(?!\s+w:val="(?:0|false)")/.test(trPr),
       cantSplit: /<w:cantSplit(?!\s+w:val="(?:0|false)")/.test(trPr),
       ...(atLeast ? { minHPx: Math.min(val, 31680) / 15 } : {}),
+      ...(vMergeContinue ? { vMergeContinue: true } : {}),
     })
   }
   return flags

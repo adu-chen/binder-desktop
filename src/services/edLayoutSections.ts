@@ -47,7 +47,7 @@ export function annotateLayoutSections(
     tr = tr.setNodeMarkup(item.pos, undefined, item.attrs);
   }
   if (!tr.docChanged) return 0;
-  editor.view.dispatch(tr.setMeta("addToHistory", false));
+  editor.view.dispatch(tr.setMeta("addToHistory", false).setMeta("edSystemAnnotation", true));
   return pending.length;
 }
 

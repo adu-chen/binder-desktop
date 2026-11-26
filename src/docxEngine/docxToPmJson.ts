@@ -567,11 +567,9 @@ function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = fals
   const out: JSONContent[] = [];
 
   for (const run of runs) {
-    // 跳过显式修订删除（只读保留于 originalXml，不在编辑态重复展示已删文字）
-    if (run.del) continue;
-
     // 1) 原生 OMML 数学公式 → TipTap math 节点（DOCX2-NATIVE-PARITY-RESTORE-01）
     if (run.math?.omml) {
+      if (run.del) continue;
       const latex = (ommlToLatex(run.math.omml) ?? run.text ?? "").trim();
       if (latex) {
         out.push({
@@ -616,13 +614,13 @@ function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = fals
     const marks: Array<{ type: string; attrs?: Record<string, unknown> }> = [];
     if (run.bold) marks.push({ type: "bold" });
     if (run.italic) marks.push({ type: "italic" });
-    if (run.underline) marks.push({ type: "underline" });
-    if (run.strike) marks.push({ type: "strike" });
+    if (run.underline || run.ins) marks.push({ type: "underline" });
+    if (run.strike || run.del) marks.push({ type: "strike" });
     if (run.vertAlign === "superscript") marks.push({ type: "superscript" });
     else if (run.vertAlign === "subscript") marks.push({ type: "subscript" });
 
     const tsAttrs: Record<string, string> = {};
-    const color = normalizeHex(run.color);
+    const color = normalizeHex(run.color) ?? (run.del ? "#B91C1C" : run.ins ? "#15803D" : undefined);
     if (color) tsAttrs.color = color;
     if (typeof run.sizeHalfPoints === "number" && run.sizeHalfPoints > 0) {
       tsAttrs.fontSize = `${run.sizeHalfPoints / 2}pt`;
@@ -632,7 +630,8 @@ function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = fals
       marks.push({ type: "textStyle", attrs: tsAttrs });
     }
 
-    const hl = resolveHighlightColor(run);
+    const hl = resolveHighlightColor(run)
+      ?? (run.del ? "#FEE2E2" : run.ins ? "#DCFCE7" : run.commentIds?.length ? "#FEF3C7" : undefined);
     if (hl) marks.push({ type: "highlight", attrs: { color: hl } });
     if (run.link?.href) {
       marks.push({ type: "link", attrs: { href: run.link.href } });
@@ -928,7 +927,7 @@ export function docxModelToPmJson(
     if (block.type === "paragraph") {
       // 1) 独立分页符 / 水平分隔线空段落还原为 horizontalRule
       const hasVisibleRun = (block.runs ?? []).some(
-        (r) => !r.del && Boolean((r.text ?? "").trim() || r.math?.omml || r.image?.dataUrl || r.noteRef),
+        (r) => Boolean((r.text ?? "").trim() || r.math?.omml || r.image?.dataUrl || r.noteRef),
       );
       if (!hasVisibleRun && block.originalXml) {
         if (/<w:br\b[^>]*w:type="page"/i.test(block.originalXml)) {
@@ -982,6 +981,69 @@ export function docxModelToPmJson(
             bgColor: calloutStyle.bgColor,
           },
           content: calloutParas,
+        });
+        continue;
+      }
+
+      // 3) Quote / Blockquote 样式段落还原为 blockquote 容器（P2-6）
+      const isQuoteBlock = (b: Block | undefined): boolean =>
+        Boolean(b && b.type === "paragraph" && /^(quote|intensequote|blocktext|blockquote)$/i.test(b.styleId ?? ""));
+      if (isQuoteBlock(block)) {
+        const quoteParas: JSONContent[] = [];
+        let cursor = blockIdx;
+        while (cursor < parsed.blocks.length && isQuoteBlock(parsed.blocks[cursor])) {
+          const cand = parsed.blocks[cursor];
+          const qInline = runsToPmInline(cand.runs);
+          const qAttrs = buildParaAttrs(cand.format, {
+            blockId: allocBlockId(),
+            docxIndex: cand.docxIndex,
+            styleId: cand.styleId,
+            rawPPr: cand.rawPPr,
+            originalXml: cand.originalXml,
+          });
+          quoteParas.push(qInline.length ? { type: "paragraph", attrs: qAttrs, content: qInline } : { type: "paragraph", attrs: qAttrs });
+          cursor += 1;
+        }
+        blockIdx = cursor - 1;
+        topContent.push({
+          type: "blockquote",
+          attrs: { blockId: allocBlockId() },
+          content: quoteParas,
+        });
+        continue;
+      }
+
+      // 4) CodeBlock / VerbatimChar 整段代码还原为 codeBlock 节点（P2-7）
+      const isCodeBlockPara = (b: Block | undefined): boolean => {
+        if (!b || b.type !== "paragraph") return false;
+        if (/^(code|codeblock|sourcecode|verbatim|preformatted)$/i.test(b.styleId ?? "")) return true;
+        const nonEmptyRuns = (b.runs ?? []).filter((r) => Boolean((r.text ?? "").trim()));
+        if (!nonEmptyRuns.length) return false;
+        if (b.originalXml && /<w:rStyle\s+w:val="(?:VerbatimChar|SourceCode|CodeChar)"/i.test(b.originalXml)) {
+          // 仅当整段所有非空 run 均为等宽代码字体时才识别为代码块，避免把行内代码段落误升为代码块
+          return nonEmptyRuns.every((r) => Boolean(r.font && /^(consolas|menlo|monaco|courier|fira code|jetbrains mono|sf mono|monospace)/i.test(r.font)));
+        }
+        return false;
+      };
+      if (isCodeBlockPara(block)) {
+        const codeLines: string[] = [];
+        const firstDocxIndex = block.docxIndex;
+        let cursor = blockIdx;
+        while (cursor < parsed.blocks.length && isCodeBlockPara(parsed.blocks[cursor])) {
+          const cand = parsed.blocks[cursor];
+          const lineText = (cand.runs ?? []).map((r) => r.text ?? "").join("");
+          codeLines.push(lineText);
+          cursor += 1;
+        }
+        blockIdx = cursor - 1;
+        const fullCode = codeLines.join("\n");
+        topContent.push({
+          type: "codeBlock",
+          attrs: {
+            blockId: allocBlockId(),
+            ...(firstDocxIndex !== null ? { docxIndex: String(firstDocxIndex) } : {}),
+          },
+          ...(fullCode ? { content: [{ type: "text", text: fullCode }] } : {}),
         });
         continue;
       }
@@ -1041,7 +1103,31 @@ export function docxModelToPmJson(
       }
     }
 
-    // passthrough 复杂对象原生解码还原（柱状图 / 形状 / 可编辑文本框 / 封面页 / 目录块），未识别的再只读透传
+    // passthrough 复杂对象原生解码还原（独立块级公式 / 柱状图 / 形状 / 可编辑文本框 / 封面页 / 目录块），未识别的再只读透传
+    if (block.formulaDisplay) {
+      const latex = (
+        block.formulaDisplay.latex
+        ?? (block.formulaDisplay.omml ? ommlToLatex(block.formulaDisplay.omml) : null)
+        ?? block.formulaDisplay.tokens.join("")
+        ?? ""
+      ).trim();
+      if (latex) {
+        const eqAttrs = buildParaAttrs(block.format, {
+          blockId: allocBlockId(),
+          docxIndex: block.docxIndex,
+          styleId: block.styleId,
+          rawPPr: block.rawPPr,
+          originalXml: block.originalXml,
+        });
+        if (!eqAttrs.textAlign) eqAttrs.textAlign = "center";
+        topContent.push({
+          type: "paragraph",
+          attrs: eqAttrs,
+          content: [{ type: "math", attrs: { latex, display: true } }],
+        });
+        continue;
+      }
+    }
     const decodedChart = tryDecodeColumnChartBlock(block, allocBlockId);
     if (decodedChart) {
       topContent.push(decodedChart);

@@ -353,7 +353,7 @@ export interface BlockMeta {
   /** false only when explicitly disabled (Word default on) */
   widowControl?: false
   /** table blocks: per-tr header/unsplittable/reserved-height flags (applied by fillLineBoxes when collecting rows) */
-  tableRowFlags?: Array<{ isHeader: boolean; cantSplit: boolean; minHPx?: number }>
+  tableRowFlags?: Array<{ isHeader: boolean; cantSplit: boolean; minHPx?: number; vMergeContinue?: boolean }>
   /** Word 2013+ layout (settings compatibilityMode >= 15): a multirow tblHeader block that doesn't fit the remaining space pushes the table to a fresh page */
   modernTableHeaders?: boolean
   /** page-bottom height reserved for footnote refs inside the block (px): merged into the block height (consumes page capacity like Word's note area) */

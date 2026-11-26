@@ -450,7 +450,7 @@ describe("对象能力注册表（#6 前置）", () => {
 
   it("覆盖矩阵包含全部对象类型", () => {
     expect(objectActionMatrix().map((item) => item.kind)).toEqual([
-      "shape", "table", "image", "coverPage", "tocBlock", "protectedDocxObject",
+      "shape", "columnChart", "callout", "table", "image", "coverPage", "tocBlock", "protectedDocxObject",
     ]);
   });
 });

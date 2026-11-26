@@ -1050,8 +1050,13 @@ function _placeTable(
     const repeatH = placedHeader && ri >= headerRows ? headerHeight : 0
     const notes = row.notesPx ?? 0
     chargedNotes += notes
+    // 纵向合并组（vMerge restart + 后续连续 vMergeContinue 行）必须同页整体落位，避免跨页切开 rowspan 导致续页列左移
+    let vMergeExtraH = 0
+    for (let k = ri + 1; k < rows.length && rows[k].vMergeContinue; k++) {
+      vMergeExtraH += rows[k].height
+    }
 
-    if (!fits(row.height + notes)) {
+    if (!fits(row.height + vMergeExtraH + notes)) {
       const contentEnd =
         row.contentBottom !== undefined ? Math.min(row.contentBottom, row.height) : row.height
       // in-row page break (Word default): without cantSplit and with safe cut points,
@@ -1158,7 +1163,7 @@ function _placeTable(
       // non-empty, so the minH turn above must not double up here.
       if (!pageEmpty() && !turnedForMinH) newPage(rowCursor, curSection, repeatH, block.top)
     }
-    place(row.height + notes)
+    place(row.height + vMergeExtraH + notes)
     rowCursor += row.height
     if (row.isHeader && ri < headerRows) placedHeader = true
   }

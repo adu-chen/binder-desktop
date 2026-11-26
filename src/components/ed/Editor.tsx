@@ -1441,7 +1441,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const editor = useEditor({
     extensions: [...buildEditorExtensions(), HtmlFilePreviewNode],
     content: SEED_CONTENT,
-    onUpdate: ({ editor: activeEditor }) => {
+    onUpdate: ({ editor: activeEditor, transaction }) => {
+      if (transaction?.getMeta("edSystemAnnotation") === true) return;
       const ed = edStore.getSnapshot();
       if (ed.editFormat === "html_file" && (!ed.openPath || lastPathRef.current !== ed.openPath ||
           !isActiveEditorBoundTo(ed.openPath, ed.loadSeq, ed.editFormat, ed.contentFormat))) return;

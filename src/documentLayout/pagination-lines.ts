@@ -207,6 +207,7 @@ export function fillLineBoxes(
             if (r.isHeader === undefined && flags[i]?.isHeader) r.isHeader = true
             if (flags[i]?.cantSplit) r.cantSplit = true
             if (flags[i]?.minHPx) r.minHPx = flags[i].minHPx
+            if (flags[i]?.vMergeContinue) r.vMergeContinue = true
           })
         const bands =
           block.docxIndex !== undefined ? metaOf?.(block.docxIndex)?.footnoteBands : undefined

@@ -1111,7 +1111,15 @@ function DocxBlockView({
       (markerInfo?.hanging ? -markerInfo.hanging : markerInfo?.firstLine ?? 0);
 
   const shadingBg = normalizeHexColor(fmt?.shadingDisplay ?? fmt?.shadingFill ?? styleDisp?.shadingFill);
+  const bdrTop = fmt?.borderLines?.t ?? styleDisp?.borderSides?.t;
+  const bdrRight = fmt?.borderLines?.r ?? styleDisp?.borderSides?.r;
   const bdrBottom = fmt?.borderLines?.b ?? styleDisp?.borderSides?.b;
+  const bdrLeft = fmt?.borderLines?.l ?? styleDisp?.borderSides?.l;
+  const fmtBorderCss = (b: { szPt?: number; color?: string } | null | undefined) =>
+    b ? `${b.szPt ?? 0.75}pt solid ${normalizeHexColor(b.color) ?? "#595959"}` : undefined;
+  const isQuoteStyle = /^(quote|intensequote|blocktext|blockquote)$/i.test(block.styleId ?? "");
+  const effectiveBorderLeft = fmtBorderCss(bdrLeft) ?? (isQuoteStyle ? "3px solid #94a3b8" : undefined);
+  const hasBoxBorders = Boolean(bdrTop && bdrBottom && (bdrLeft || bdrRight));
 
   const paraStyle: CSSProperties = {
     fontFamily: paraFontFamily,
@@ -1128,9 +1136,13 @@ function DocxBlockView({
     marginRight: twipsToPx(indentRightTwips),
     textIndent: twipsToPx(indentFirstLineTwips),
     backgroundColor: shadingBg,
-    borderBottom: bdrBottom
-      ? `${bdrBottom.szPt ?? 0.75}pt solid ${normalizeHexColor(bdrBottom.color) ?? "#595959"}`
-      : undefined,
+    borderTop: fmtBorderCss(bdrTop),
+    borderRight: fmtBorderCss(bdrRight),
+    borderBottom: fmtBorderCss(bdrBottom),
+    borderLeft: effectiveBorderLeft,
+    padding: hasBoxBorders ? "6px 10px" : undefined,
+    paddingLeft: !hasBoxBorders && effectiveBorderLeft ? "10px" : undefined,
+    borderRadius: hasBoxBorders ? 4 : undefined,
     overflowWrap: "break-word",
     wordBreak: "break-word",
     whiteSpace: "pre-wrap",
