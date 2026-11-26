@@ -16,6 +16,15 @@ pub const L0_MAX_TOKENS: usize = 800;
 pub const SINGLE_PACK_MAX_TOKENS: usize = 1_000;
 pub const ASSEMBLED_PACKS_MAX_TOKENS: usize = 3_000;
 
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-002-RB-AG-AG-TURN-102
+ * type:     RB
+ * chain:    AG-TURN
+ * rules:    BR-AG-DATA-002
+ * term_ref: TERM-AG-001
+ * boundary: in=TargetCraftFormatEditGranularityAndDomainTriggers | out=BudgetBoundedL3PromptPackSelection | effect=none | does_not=mutateL0SystemOrL1ToolsPrefix | consumer=BR-AG-DATA-002
+ */
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptPackDimension {
     Format,

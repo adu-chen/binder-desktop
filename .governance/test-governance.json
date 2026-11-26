@@ -319,6 +319,7 @@
       "source_globs": [
         "src/components/ag/**",
         "src/services/agService*",
+        "src/services/agWorkspaceRuntime.ts",
         "src/store/agStore*",
         "src/store/assistStore*",
         "src/components/ed/assistPlacement*",

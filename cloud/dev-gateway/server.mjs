@@ -11,7 +11,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'n
 import { fileURLToPath } from 'node:url';
 import { PROVIDERS, sse, streamProvider } from './providers.mjs';
 import { MODEL_CATALOG } from './model_catalog.mjs';
-import { login } from './auth.mjs';
+import { login, verifyToken } from './auth.mjs';
 import { checkGate } from './gate.mjs';
 import { setByokKey, getByokKey, listByokProviders, deleteByokKey } from './byok.mjs';
 import { recordUsage } from './usage.mjs';
@@ -102,17 +102,19 @@ async function readJsonOrReply(req, res, { invalidCode, tooLargeCode, onRejected
   }
 }
 
-/** 统一会话令牌鉴权（结构不变量：所有受保护路由共享同一 Bearer/token 裁决）。 */
+/** BYOK 管理路由纯身份鉴权：仅校验登录会话令牌，不受日额度耗尽（quota_exceeded）阻断。 */
 function requireAuthorizedSession(req, res, body) {
-  const verdict = checkGate(extractBearerToken(req, body));
-  if (verdict.verdict !== 'passed') {
-    json(res, verdict.reauth_required ? 401 : 403, {
+  const token = extractBearerToken(req, body);
+  const session = verifyToken(token);
+  if (!session) {
+    json(res, 401, {
       error: 'unauthorized',
-      reason: verdict.reason,
+      reason: token ? 'token_expired_or_invalid' : 'missing_token',
+      reauth_required: true,
     });
     return null;
   }
-  return verdict;
+  return session;
 }
 
 function json(res, code, obj) {
@@ -156,7 +158,11 @@ function invokeTrace(req) {
       failure = { status: 'upstream_http_error', upstreamStatus: details.status ?? null };
     } else if (phase === 'upstream_frame_rejected') {
       failure = { status: 'upstream_protocol_error', reasonCode: details.reasonCode ?? null };
-    } else if (phase === 'upstream_frame_processing_failed' || phase === 'upstream_body_read_failed') {
+    } else if (
+      phase === 'upstream_frame_processing_failed'
+      || phase === 'upstream_body_read_failed'
+      || phase === 'upstream_stream_error'
+    ) {
       failure = { status: 'upstream_stream_error' };
     }
     // 仅记录关联身份、阶段、耗时与脱敏计量；不记录请求正文、响应正文、令牌或密钥。

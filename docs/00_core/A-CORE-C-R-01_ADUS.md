@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-11-26T00:05:05.668Z -->
+<!-- 最后生成时间：2026-11-26T00:55:28.385Z -->
 
 ### 模块编码表
 
@@ -764,8 +764,8 @@
 
 | codes                                         | type   | rules                                | 文件                      | 行号  | consumer_chains    |
 | --------------------------------------------- | ------ | ------------------------------------ | ----------------------- | --- | ------------------ |
-| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013  | QUERY  | BR-AG-DATA-007 term_ref: TERM-AG-010 | src/store/modelStore.ts | 161 | AG-ASSIST, AG-TURN |
-| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | BR-AG-DATA-006 term_ref: TERM-AG-010 | src/store/modelStore.ts | 187 | -                  |
+| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013  | QUERY  | BR-AG-DATA-007 term_ref: TERM-AG-010 | src/store/modelStore.ts | 163 | AG-ASSIST, AG-TURN |
+| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | BR-AG-DATA-006 term_ref: TERM-AG-010 | src/store/modelStore.ts | 189 | -                  |
 
 #### AG-TOOL
 
@@ -832,7 +832,7 @@
 | BR-AG-DATA-003-QUERY-AG-AG-TOOL-110                                                                                                                     | QUERY  | BR-AG-DATA-003 term_ref: TERM-AG-002                                                                                           | src-tauri/src/ag/vision_tools.rs             | 116  | -                |
 | BR-AG-DATA-015-GUARD-AG-AG-TOOL-100                                                                                                                     | GUARD  | BR-AG-DATA-015 term_ref: TERM-AG-002                                                                                           | src-tauri/src/ag/web_research.rs             | 79   | -                |
 | BR-AG-DATA-015-RB-AG-AG-TOOL-101                                                                                                                        | RB     | BR-AG-DATA-015 term_ref: TERM-AG-002                                                                                           | src-tauri/src/ag/web_research.rs             | 195  | -                |
-| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099                                                                                                                    | EFFECT | BR-AG-DATA-015 term_ref: TERM-CLOUD-002, TERM-CLOUD-003                                                                        | src-tauri/src/ent/gateway.rs                 | 2031 | -                |
+| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099                                                                                                                    | EFFECT | BR-AG-DATA-015 term_ref: TERM-CLOUD-002, TERM-CLOUD-003                                                                        | src-tauri/src/ent/gateway.rs                 | 2173 | -                |
 
 #### AG-TURN
 
@@ -884,6 +884,7 @@
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-047, BR-SYS-STATE-007-QUERY-AG-AG-TURN-047                                                                                                                                                                           | QUERY  | BR-AG-PERSIST-001, BR-SYS-STATE-007 term_ref: TERM-AG-001, TERM-AG-022                                                                                                                                                                           | src-tauri/src/ag/history_routes.rs           | 131  | -                     |
 | BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-024                                                                                                                                                                                                                 | EFFECT | BR-AG-PERSIST-001                                                                                                                                                                                                                                | src-tauri/src/ag/history_routes.rs           | 171  | -                     |
 | BR-AG-DATA-004-GUARD-AG-AG-TURN-047, BR-AG-STATE-001-GUARD-AG-AG-TURN-047                                                                                                                                                                               | GUARD  | BR-AG-DATA-004, BR-AG-STATE-001 term_ref: TERM-AG-012                                                                                                                                                                                            | src-tauri/src/ag/model_output.rs             | 1095 | -                     |
+| BR-AG-DATA-002-RB-AG-AG-TURN-102                                                                                                                                                                                                                        | RB     | BR-AG-DATA-002 term_ref: TERM-AG-001                                                                                                                                                                                                             | src-tauri/src/ag/prompt_packs.rs             | 20   | -                     |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011                                                                      | DATA   | BR-AG-DATA-001, BR-AG-DATA-002, BR-AG-DATA-004, BR-AG-DATA-005, BR-AG-DATA-008 term_ref: TERM-AG-005, TERM-AG-020                                                                                                                                | src-tauri/src/ag/prompt_runtime.rs           | 563  | -                     |
 | BR-AG-DATA-001-RB-AG-AG-TURN-017                                                                                                                                                                                                                        | RB     | BR-AG-DATA-001 term_ref: TERM-REF-003                                                                                                                                                                                                            | src-tauri/src/ag/reference_runtime.rs        | 170  | -                     |
 | BR-AG-DATA-001-QUERY-AG-AG-TURN-029                                                                                                                                                                                                                     | QUERY  | BR-AG-DATA-001                                                                                                                                                                                                                                   | src-tauri/src/ag/reference_runtime.rs        | 330  | -                     |
@@ -917,13 +918,15 @@
 | BR-AG-DATA-003-EFFECT-AG-AG-TURN-036, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-036                                                                                                                                                                            | EFFECT | BR-AG-DATA-003, BR-SYS-STATE-007 term_ref: TERM-AG-001, TERM-AG-019                                                                                                                                                                              | src-tauri/src/ag/turn_control.rs             | 478  | -                     |
 | BR-AG-STATE-001-API-AG-AG-TURN-019, BR-AG-PERSIST-001-API-AG-AG-TURN-019, BR-SYS-STATE-007-API-AG-AG-TURN-019                                                                                                                                           | API    | BR-AG-STATE-001, BR-AG-PERSIST-001, BR-SYS-STATE-007 term_ref: TERM-AG-001, TERM-AG-022                                                                                                                                                          | src-tauri/src/ag/turn_control.rs             | 710  | -                     |
 | BR-SYS-STATE-008-API-AG-AG-TURN-003, BR-AG-DATA-001-API-AG-AG-TURN-003                                                                                                                                                                                  | API    | BR-SYS-STATE-008, BR-AG-DATA-001 term_ref: TERM-AG-015, TERM-ED-008                                                                                                                                                                              | src-tauri/src/ag/turn_control.rs             | 799  | DE-DIFF, ED-EDIT      |
+| BR-AG-STATE-001-IO-AG-AG-TURN-100                                                                                                                                                                                                                       | IO     | BR-AG-STATE-001 term_ref: TERM-AG-001                                                                                                                                                                                                            | src-tauri/src/ag/turn_core_adapter.rs        | 23   | -                     |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-002-EFFECT-AG-AG-TURN-044, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-044, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-044                                                      | EFFECT | BR-AG-OBS-001, BR-AG-STATE-001, BR-AG-STATE-002, BR-AG-PERSIST-001, BR-SYS-STATE-007 term_ref: TERM-AG-001, TERM-AG-002, TERM-AG-022, TERM-AG-023                                                                                                | src-tauri/src/ag/turn_events.rs              | 495  | AG-TOOL               |
 | BR-AG-DATA-005-IO-AG-AG-TURN-056, BR-AG-OBS-001-IO-AG-AG-TURN-056                                                                                                                                                                                       | IO     | BR-AG-DATA-005, BR-AG-OBS-001                                                                                                                                                                                                                    | src-tauri/src/ag/turn_events.rs              | 766  | -                     |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-045, BR-SYS-STATE-007-QUERY-AG-AG-TURN-045                                                                                                                                                                           | QUERY  | BR-AG-PERSIST-001, BR-SYS-STATE-007 term_ref: TERM-AG-001, TERM-AG-022                                                                                                                                                                           | src-tauri/src/ag/turn_events.rs              | 982  | -                     |
 | BR-AG-OBS-001-QUERY-AG-AG-TURN-048, BR-AG-PERSIST-001-QUERY-AG-AG-TURN-048, BR-SYS-DATA-008-QUERY-AG-AG-TURN-048                                                                                                                                        | QUERY  | BR-AG-OBS-001, BR-AG-PERSIST-001, BR-SYS-DATA-008 term_ref: TERM-AG-021, TERM-AG-023                                                                                                                                                             | src-tauri/src/ag/turn_events.rs              | 1037 | AG-TOOL               |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-069, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-069                                                                                                                                                                          | EFFECT | BR-AG-STATE-001, BR-AG-PERSIST-001 term_ref: TERM-AG-001, TERM-WS-004                                                                                                                                                                            | src-tauri/src/ag/turn_events.rs              | 1299 | WS-OPERATION          |
+| BR-ENT-VERIFY-001-GUARD-AG-AG-TURN-101, BR-AG-DATA-002-GUARD-AG-AG-TURN-101                                                                                                                                                                             | GUARD  | BR-ENT-VERIFY-001, BR-AG-DATA-002 term_ref: TERM-AG-001                                                                                                                                                                                          | src-tauri/src/ag/turn_loop_budget.rs         | 382  | -                     |
 | BR-AG-VERIFY-001-RB-AG-AG-TURN-076                                                                                                                                                                                                                      | RB     | BR-AG-VERIFY-001                                                                                                                                                                                                                                 | src-tauri/src/ag/turn_loop_provider.rs       | 6    | -                     |
-| BR-AG-VERIFY-001-EFFECT-AG-AG-TURN-077                                                                                                                                                                                                                  | EFFECT | BR-AG-VERIFY-001                                                                                                                                                                                                                                 | src-tauri/src/ag/turn_loop_provider.rs       | 95   | -                     |
+| BR-AG-VERIFY-001-EFFECT-AG-AG-TURN-077                                                                                                                                                                                                                  | EFFECT | BR-AG-VERIFY-001                                                                                                                                                                                                                                 | src-tauri/src/ag/turn_loop_provider.rs       | 118  | -                     |
 | BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031                                                                                                                                             | DATA   | BR-AG-DATA-002, BR-AG-DATA-008, BR-SYS-DATA-008 term_ref: TERM-AG-005, TERM-AG-020                                                                                                                                                               | src-tauri/src/ag/turn_prompt.rs              | 95   | -                     |
 | BR-AG-DATA-001-DATA-AG-AG-TURN-030                                                                                                                                                                                                                      | DATA   | BR-AG-DATA-001 term_ref: TERM-REF-003                                                                                                                                                                                                            | src-tauri/src/ag/turn_reference.rs           | 63   | -                     |
 | BR-AG-DATA-008-GUARD-AG-AG-TURN-053, BR-SYS-STATE-007-GUARD-AG-AG-TURN-053                                                                                                                                                                              | GUARD  | BR-AG-DATA-008, BR-SYS-STATE-007 term_ref: TERM-AG-020                                                                                                                                                                                           | src-tauri/src/ag/turn_runtime.rs             | 89   | AG-TOOL               |
@@ -939,9 +942,9 @@
 | BR-AG-DATA-008-EFFECT-AG-AG-TURN-073                                                                                                                                                                                                                    | EFFECT | BR-AG-DATA-008                                                                                                                                                                                                                                   | src-tauri/src/ag/turn_tool_loop.rs           | 1139 | -                     |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-075                                                                                                                                                                                                                   | EFFECT | BR-AG-STATE-001                                                                                                                                                                                                                                  | src-tauri/src/ag/turn_tool_loop.rs           | 1921 | -                     |
 | BR-AG-STATE-005-EFFECT-AG-AG-TURN-079, BR-AG-OBS-001-EFFECT-AG-AG-TURN-079                                                                                                                                                                              | EFFECT | BR-AG-STATE-005, BR-AG-OBS-001                                                                                                                                                                                                                   | src-tauri/src/ag/turn_tool_loop.rs           | 2021 | -                     |
-| BR-AG-STATE-001-RB-AG-AG-TOOL-085, BR-AG-STATE-002-RB-AG-AG-TOOL-085                                                                                                                                                                                    | RB     | BR-AG-STATE-001, BR-AG-STATE-002                                                                                                                                                                                                                 | src-tauri/src/ag/turn_tool_loop.rs           | 2854 | AG-TOOL               |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-072                                                                                                                                                                                                                       | RB     | BR-AG-STATE-002 term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020                                                                                                                                                                     | src-tauri/src/ag/turn_tool_loop.rs           | 2912 | AG-TOOL               |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-018                                                                                                                                                                                                                       | RB     | BR-AG-STATE-002 term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020                                                                                                                                                                     | src-tauri/src/ag/turn_tool_loop.rs           | 2956 | AG-TOOL               |
+| BR-AG-STATE-001-RB-AG-AG-TOOL-085, BR-AG-STATE-002-RB-AG-AG-TOOL-085                                                                                                                                                                                    | RB     | BR-AG-STATE-001, BR-AG-STATE-002                                                                                                                                                                                                                 | src-tauri/src/ag/turn_tool_loop.rs           | 2860 | AG-TOOL               |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-072                                                                                                                                                                                                                       | RB     | BR-AG-STATE-002 term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020                                                                                                                                                                     | src-tauri/src/ag/turn_tool_loop.rs           | 2919 | AG-TOOL               |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-018                                                                                                                                                                                                                       | RB     | BR-AG-STATE-002 term_ref: TERM-AG-014, TERM-AG-015, TERM-AG-016, TERM-AG-020                                                                                                                                                                     | src-tauri/src/ag/turn_tool_loop.rs           | 2963 | AG-TOOL               |
 | BR-AG-OBS-001-API-AG-AG-TURN-061, BR-AG-STATE-001-API-AG-AG-TURN-061                                                                                                                                                                                    | API    | BR-AG-OBS-001, BR-AG-STATE-001                                                                                                                                                                                                                   | src-tauri/src/ag/verification.rs             | 1151 | -                     |
 | BR-AG-PERSIST-001-QUERY-AG-AG-TURN-004                                                                                                                                                                                                                  | QUERY  | BR-AG-PERSIST-001 term_ref: TERM-AG-001                                                                                                                                                                                                          | src-tauri/src/de/routes.rs                   | 958  | -                     |
 | BR-AG-OBS-001-DATA-AG-AG-TURN-043, BR-AG-STATE-001-DATA-AG-AG-TURN-043, BR-AG-STATE-002-DATA-AG-AG-TURN-043, BR-AG-PERSIST-001-DATA-AG-AG-TURN-043, BR-SYS-STATE-007-DATA-AG-AG-TURN-043                                                                | DATA   | BR-AG-OBS-001, BR-AG-STATE-001, BR-AG-STATE-002, BR-AG-PERSIST-001, BR-SYS-STATE-007 term_ref: TERM-AG-001, TERM-AG-002, TERM-AG-021, TERM-AG-022                                                                                                | src-tauri/src/ipc/mod.rs                     | 127  | AG-TOOL               |
@@ -998,7 +1001,8 @@
 
 | codes                                                                                | type  | rules                              | 文件                           | 行号  | consumer_chains |
 | ------------------------------------------------------------------------------------ | ----- | ---------------------------------- | ---------------------------- | --- | --------------- |
-| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-002                                           | GUARD | BR-ENT-VERIFY-001                  | src-tauri/src/ent/gateway.rs | 134 | -               |
+| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-002                                           | GUARD | BR-ENT-VERIFY-001                  | src-tauri/src/ent/gateway.rs | 204 | -               |
+| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-003                                           | GUARD | BR-ENT-VERIFY-001                  | src-tauri/src/ent/gateway.rs | 575 | -               |
 | BR-ENT-DATA-002-GUARD-ENT-CLOUD-GATE-001                                             | GUARD | BR-ENT-DATA-002                    | src-tauri/src/ent/usage.rs   | 34  | -               |
 | BR-SYS-VERIFY-001-GUARD-SYS-CLOUD-GATE-001, BR-SYS-DATA-001-GUARD-SYS-CLOUD-GATE-001 | GUARD | BR-SYS-VERIFY-001, BR-SYS-DATA-001 | src-tauri/src/session/mod.rs | 76  | CLOUD-INVOKE    |
 
@@ -1007,9 +1011,10 @@
 | codes                                       | type   | rules            | 文件                           | 行号   | consumer_chains |
 | ------------------------------------------- | ------ | ---------------- | ---------------------------- | ---- | --------------- |
 | BR-ENT-DATA-001-EFFECT-ENT-CLOUD-INVOKE-001 | EFFECT | BR-ENT-DATA-001  | src-tauri/src/ent/byok.rs    | 17   | -               |
-| BR-SYS-OBS-001-DATA-ENT-CLOUD-INVOKE-001    | DATA   | BR-SYS-OBS-001   | src-tauri/src/ent/gateway.rs | 72   | -               |
-| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-001    | RB     | BR-ENT-STATE-001 | src-tauri/src/ent/gateway.rs | 104  | -               |
-| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-002    | RB     | BR-ENT-STATE-001 | src-tauri/src/ent/gateway.rs | 1441 | -               |
+| BR-SYS-OBS-001-RB-ENT-CLOUD-INVOKE-003      | RB     | BR-SYS-OBS-001   | src-tauri/src/ent/gateway.rs | 72   | -               |
+| BR-SYS-OBS-001-DATA-ENT-CLOUD-INVOKE-001    | DATA   | BR-SYS-OBS-001   | src-tauri/src/ent/gateway.rs | 142  | -               |
+| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-001    | RB     | BR-ENT-STATE-001 | src-tauri/src/ent/gateway.rs | 174  | -               |
+| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-002    | RB     | BR-ENT-STATE-001 | src-tauri/src/ent/gateway.rs | 1556 | -               |
 
 #### DATA-MIGRATE
 
@@ -1468,10 +1473,12 @@
 
 #### BR-AG-DATA-002 term_ref: TERM-AG-001
 
-| codes                              | type | chain   | 文件                              | 行号 |
-| ---------------------------------- | ---- | ------- | ------------------------------- | -- |
-| BR-AG-DATA-002-RB-AG-AG-TURN-092   | RB   | AG-TURN | src-tauri/src/ag/compaction.rs  | 47 |
-| BR-AG-DATA-002-DATA-AG-AG-TURN-091 | DATA | AG-TURN | src-tauri/src/ag/token_meter.rs | 12 |
+| codes                                                                       | type  | chain   | 文件                                   | 行号  |
+| --------------------------------------------------------------------------- | ----- | ------- | ------------------------------------ | --- |
+| BR-AG-DATA-002-RB-AG-AG-TURN-092                                            | RB    | AG-TURN | src-tauri/src/ag/compaction.rs       | 47  |
+| BR-AG-DATA-002-RB-AG-AG-TURN-102                                            | RB    | AG-TURN | src-tauri/src/ag/prompt_packs.rs     | 20  |
+| BR-AG-DATA-002-DATA-AG-AG-TURN-091                                          | DATA  | AG-TURN | src-tauri/src/ag/token_meter.rs      | 12  |
+| BR-ENT-VERIFY-001-GUARD-AG-AG-TURN-101, BR-AG-DATA-002-GUARD-AG-AG-TURN-101 | GUARD | AG-TURN | src-tauri/src/ag/turn_loop_budget.rs | 382 |
 
 #### BR-AG-DATA-003
 
@@ -1558,13 +1565,13 @@
 
 | codes                                         | type   | chain            | 文件                      | 行号  |
 | --------------------------------------------- | ------ | ---------------- | ----------------------- | --- |
-| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | AG-MODEL-CATALOG | src/store/modelStore.ts | 187 |
+| BR-AG-DATA-006-EFFECT-AG-AG-MODEL-CATALOG-006 | EFFECT | AG-MODEL-CATALOG | src/store/modelStore.ts | 189 |
 
 #### BR-AG-DATA-007 term_ref: TERM-AG-010
 
 | codes                                        | type  | chain                                | 文件                      | 行号  |
 | -------------------------------------------- | ----- | ------------------------------------ | ----------------------- | --- |
-| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | AG-MODEL-CATALOG, AG-ASSIST, AG-TURN | src/store/modelStore.ts | 161 |
+| BR-AG-DATA-007-QUERY-AG-AG-MODEL-CATALOG-013 | QUERY | AG-MODEL-CATALOG, AG-ASSIST, AG-TURN | src/store/modelStore.ts | 163 |
 
 #### BR-AG-DATA-008
 
@@ -1643,7 +1650,7 @@
 
 | codes                                | type   | chain   | 文件                           | 行号   |
 | ------------------------------------ | ------ | ------- | ---------------------------- | ---- |
-| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099 | EFFECT | AG-TOOL | src-tauri/src/ent/gateway.rs | 2031 |
+| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099 | EFFECT | AG-TOOL | src-tauri/src/ent/gateway.rs | 2173 |
 
 #### BR-AG-DATA-016 term_ref: TERM-AG-002
 
@@ -1740,21 +1747,22 @@
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API    | AG-TURN, AG-TOOL      | src-tauri/src/ag/turn_runtime.rs      | 1006 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-074                                                                                                                                                                                                                   | EFFECT | AG-TURN               | src-tauri/src/ag/turn_tool_loop.rs    | 1102 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-075                                                                                                                                                                                                                   | EFFECT | AG-TURN               | src-tauri/src/ag/turn_tool_loop.rs    | 1921 |
-| BR-AG-STATE-001-RB-AG-AG-TOOL-085, BR-AG-STATE-002-RB-AG-AG-TOOL-085                                                                                                                                                                                    | RB     | AG-TURN, AG-TOOL      | src-tauri/src/ag/turn_tool_loop.rs    | 2854 |
+| BR-AG-STATE-001-RB-AG-AG-TOOL-085, BR-AG-STATE-002-RB-AG-AG-TOOL-085                                                                                                                                                                                    | RB     | AG-TURN, AG-TOOL      | src-tauri/src/ag/turn_tool_loop.rs    | 2860 |
 | BR-AG-OBS-001-API-AG-AG-TURN-061, BR-AG-STATE-001-API-AG-AG-TURN-061                                                                                                                                                                                    | API    | AG-TURN               | src-tauri/src/ag/verification.rs      | 1151 |
 | BR-AG-OBS-001-DATA-AG-AG-TURN-043, BR-AG-STATE-001-DATA-AG-AG-TURN-043, BR-AG-STATE-002-DATA-AG-AG-TURN-043, BR-AG-PERSIST-001-DATA-AG-AG-TURN-043, BR-SYS-STATE-007-DATA-AG-AG-TURN-043                                                                | DATA   | AG-TURN, AG-TOOL      | src-tauri/src/ipc/mod.rs              | 127  |
 
 #### BR-AG-STATE-001 term_ref: TERM-AG-001
 
-| codes                                                                                                              | type   | chain   | 文件                                  | 行号   |
-| ------------------------------------------------------------------------------------------------------------------ | ------ | ------- | ----------------------------------- | ---- |
-| BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | AG-TURN | src/services/agService.ts           | 1572 |
-| BR-AG-STATE-001-DATA-AG-AG-TURN-093                                                                                | DATA   | AG-TURN | src-tauri/src/ag/core/mod.rs        | 7    |
-| BR-AG-STATE-001-API-AG-AG-TURN-094                                                                                 | API    | AG-TURN | src-tauri/src/ag/core/ports.rs      | 11   |
-| BR-AG-STATE-001-RB-AG-AG-TURN-095                                                                                  | RB     | AG-TURN | src-tauri/src/ag/core/resilience.rs | 17   |
-| BR-AG-STATE-001-EFFECT-AG-AG-TURN-097                                                                              | EFFECT | AG-TURN | src-tauri/src/ag/core/steer.rs      | 10   |
-| BR-SYS-STATE-007-GUARD-AG-AG-TURN-034, BR-AG-STATE-001-GUARD-AG-AG-TURN-034                                        | GUARD  | AG-TURN | src-tauri/src/ag/turn_control.rs    | 87   |
-| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-034, BR-AG-STATE-001-EFFECT-AG-AG-TURN-034                                      | EFFECT | AG-TURN | src-tauri/src/ag/turn_control.rs    | 303  |
+| codes                                                                                                              | type   | chain   | 文件                                    | 行号   |
+| ------------------------------------------------------------------------------------------------------------------ | ------ | ------- | ------------------------------------- | ---- |
+| BR-AG-OBS-001-EFFECT-AG-AG-TURN-035, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-035, BR-AG-STATE-001-EFFECT-AG-AG-TURN-035 | EFFECT | AG-TURN | src/services/agService.ts             | 1572 |
+| BR-AG-STATE-001-DATA-AG-AG-TURN-093                                                                                | DATA   | AG-TURN | src-tauri/src/ag/core/mod.rs          | 7    |
+| BR-AG-STATE-001-API-AG-AG-TURN-094                                                                                 | API    | AG-TURN | src-tauri/src/ag/core/ports.rs        | 11   |
+| BR-AG-STATE-001-RB-AG-AG-TURN-095                                                                                  | RB     | AG-TURN | src-tauri/src/ag/core/resilience.rs   | 17   |
+| BR-AG-STATE-001-EFFECT-AG-AG-TURN-097                                                                              | EFFECT | AG-TURN | src-tauri/src/ag/core/steer.rs        | 10   |
+| BR-SYS-STATE-007-GUARD-AG-AG-TURN-034, BR-AG-STATE-001-GUARD-AG-AG-TURN-034                                        | GUARD  | AG-TURN | src-tauri/src/ag/turn_control.rs      | 87   |
+| BR-SYS-STATE-007-EFFECT-AG-AG-TURN-034, BR-AG-STATE-001-EFFECT-AG-AG-TURN-034                                      | EFFECT | AG-TURN | src-tauri/src/ag/turn_control.rs      | 303  |
+| BR-AG-STATE-001-IO-AG-AG-TURN-100                                                                                  | IO     | AG-TURN | src-tauri/src/ag/turn_core_adapter.rs | 23   |
 
 #### BR-AG-STATE-001 term_ref: TERM-AG-012
 
@@ -1792,7 +1800,7 @@
 | BR-AG-STATE-002-RB-AG-AG-TOOL-067                                                                                                                                                                                                                    | RB     | AG-TOOL                        | src-tauri/src/ag/turn_tool_loop.rs     | 1428 |
 | BR-AG-STATE-002-GUARD-AG-AG-TOOL-066                                                                                                                                                                                                                 | GUARD  | AG-TOOL                        | src-tauri/src/ag/turn_tool_loop.rs     | 1557 |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-069                                                                                                                                                                                                                    | RB     | AG-TOOL                        | src-tauri/src/ag/turn_tool_loop.rs     | 1706 |
-| BR-AG-STATE-001-RB-AG-AG-TOOL-085, BR-AG-STATE-002-RB-AG-AG-TOOL-085                                                                                                                                                                                 | RB     | AG-TURN, AG-TOOL               | src-tauri/src/ag/turn_tool_loop.rs     | 2854 |
+| BR-AG-STATE-001-RB-AG-AG-TOOL-085, BR-AG-STATE-002-RB-AG-AG-TOOL-085                                                                                                                                                                                 | RB     | AG-TURN, AG-TOOL               | src-tauri/src/ag/turn_tool_loop.rs     | 2860 |
 | BR-AG-OBS-001-DATA-AG-AG-TURN-043, BR-AG-STATE-001-DATA-AG-AG-TURN-043, BR-AG-STATE-002-DATA-AG-AG-TURN-043, BR-AG-PERSIST-001-DATA-AG-AG-TURN-043, BR-SYS-STATE-007-DATA-AG-AG-TURN-043                                                             | DATA   | AG-TURN, AG-TOOL               | src-tauri/src/ipc/mod.rs               | 127  |
 
 #### BR-AG-STATE-002 term_ref: TERM-AG-001
@@ -1815,8 +1823,8 @@
 
 | codes                             | type | chain            | 文件                                 | 行号   |
 | --------------------------------- | ---- | ---------------- | ---------------------------------- | ---- |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-072 | RB   | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2912 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB   | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2956 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-072 | RB   | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2919 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-018 | RB   | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2963 |
 
 #### BR-AG-STATE-002 term_ref: TERM-AG-019
 
@@ -1898,7 +1906,7 @@
 | BR-AG-STATE-003-EFFECT-AG-AG-ASSIST-001, BR-AG-VERIFY-001-EFFECT-AG-AG-ASSIST-001 | EFFECT | AG-ASSIST | src-tauri/src/ag/assist_runtime.rs     | 188 |
 | BR-AG-VERIFY-001-GUARD-AG-AG-TURN-020                                             | GUARD  | AG-TURN   | src-tauri/src/ag/turn.rs               | 160 |
 | BR-AG-VERIFY-001-RB-AG-AG-TURN-076                                                | RB     | AG-TURN   | src-tauri/src/ag/turn_loop_provider.rs | 6   |
-| BR-AG-VERIFY-001-EFFECT-AG-AG-TURN-077                                            | EFFECT | AG-TURN   | src-tauri/src/ag/turn_loop_provider.rs | 95  |
+| BR-AG-VERIFY-001-EFFECT-AG-AG-TURN-077                                            | EFFECT | AG-TURN   | src-tauri/src/ag/turn_loop_provider.rs | 118 |
 
 #### BR-AG-VERIFY-001 term_ref: TERM-AG-001
 
@@ -2479,14 +2487,16 @@
 
 | codes                                    | type | chain        | 文件                           | 行号   |
 | ---------------------------------------- | ---- | ------------ | ---------------------------- | ---- |
-| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-001 | RB   | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 104  |
-| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-002 | RB   | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 1441 |
+| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-001 | RB   | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 174  |
+| BR-ENT-STATE-001-RB-ENT-CLOUD-INVOKE-002 | RB   | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 1556 |
 
 #### BR-ENT-VERIFY-001
 
-| codes                                      | type  | chain      | 文件                           | 行号  |
-| ------------------------------------------ | ----- | ---------- | ---------------------------- | --- |
-| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-002 | GUARD | CLOUD-GATE | src-tauri/src/ent/gateway.rs | 134 |
+| codes                                                                       | type  | chain      | 文件                                   | 行号  |
+| --------------------------------------------------------------------------- | ----- | ---------- | ------------------------------------ | --- |
+| BR-ENT-VERIFY-001-GUARD-AG-AG-TURN-101, BR-AG-DATA-002-GUARD-AG-AG-TURN-101 | GUARD | AG-TURN    | src-tauri/src/ag/turn_loop_budget.rs | 382 |
+| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-002                                  | GUARD | CLOUD-GATE | src-tauri/src/ent/gateway.rs         | 204 |
+| BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-003                                  | GUARD | CLOUD-GATE | src-tauri/src/ent/gateway.rs         | 575 |
 
 #### BR-KB-DATA-001
 
@@ -2767,9 +2777,10 @@
 
 #### BR-SYS-OBS-001
 
-| codes                                    | type | chain        | 文件                           | 行号 |
-| ---------------------------------------- | ---- | ------------ | ---------------------------- | -- |
-| BR-SYS-OBS-001-DATA-ENT-CLOUD-INVOKE-001 | DATA | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 72 |
+| codes                                    | type | chain        | 文件                           | 行号  |
+| ---------------------------------------- | ---- | ------------ | ---------------------------- | --- |
+| BR-SYS-OBS-001-RB-ENT-CLOUD-INVOKE-003   | RB   | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 72  |
+| BR-SYS-OBS-001-DATA-ENT-CLOUD-INVOKE-001 | DATA | CLOUD-INVOKE | src-tauri/src/ent/gateway.rs | 142 |
 
 #### BR-SYS-OBS-002
 
@@ -3227,8 +3238,8 @@
 | BR-SYS-STATE-007-EFFECT-AG-AG-TURN-034, BR-AG-STATE-001-EFFECT-AG-AG-TURN-034                                                                                                                                                                           | EFFECT | AG-TURN                        | src-tauri/src/ag/turn_control.rs      | 303  |
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API    | AG-TURN, AG-TOOL               | src-tauri/src/ag/turn_runtime.rs      | 1006 |
 | BR-SYS-STATE-008-RB-AG-AG-TOOL-064                                                                                                                                                                                                                      | RB     | AG-TOOL, AG-TURN               | src-tauri/src/ag/turn_tool_loop.rs    | 843  |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-072                                                                                                                                                                                                                       | RB     | AG-TURN, AG-TOOL               | src-tauri/src/ag/turn_tool_loop.rs    | 2912 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-018                                                                                                                                                                                                                       | RB     | AG-TURN, AG-TOOL               | src-tauri/src/ag/turn_tool_loop.rs    | 2956 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-072                                                                                                                                                                                                                       | RB     | AG-TURN, AG-TOOL               | src-tauri/src/ag/turn_tool_loop.rs    | 2919 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-018                                                                                                                                                                                                                       | RB     | AG-TURN, AG-TOOL               | src-tauri/src/ag/turn_tool_loop.rs    | 2963 |
 
 #### TERM-AG-016
 
@@ -3236,8 +3247,8 @@
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------- | ---------------------------------- | ---- |
 | BR-SYS-STATE-008-QUERY-AG-AG-TASK-004, BR-AG-PERSIST-001-QUERY-AG-AG-TASK-004                                                                                                                                                                           | QUERY | AG-TURN          | src-tauri/src/ag/task.rs           | 1501 |
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API   | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_runtime.rs   | 1006 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-072                                                                                                                                                                                                                       | RB    | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2912 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-018                                                                                                                                                                                                                       | RB    | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2956 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-072                                                                                                                                                                                                                       | RB    | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2919 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-018                                                                                                                                                                                                                       | RB    | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2963 |
 
 #### TERM-AG-017
 
@@ -3281,8 +3292,8 @@
 | BR-AG-DATA-001-DATA-AG-AG-TURN-011, BR-AG-DATA-002-DATA-AG-AG-TURN-011, BR-AG-DATA-004-DATA-AG-AG-TURN-011, BR-AG-DATA-005-DATA-AG-AG-TURN-011, BR-AG-DATA-008-DATA-AG-AG-TURN-011                                                                      | DATA | AG-TURN          | src-tauri/src/ag/prompt_runtime.rs | 563  |
 | BR-AG-DATA-002-DATA-AG-AG-TURN-031, BR-AG-DATA-008-DATA-AG-AG-TURN-031, BR-SYS-DATA-008-DATA-AG-AG-TURN-031                                                                                                                                             | DATA | AG-TURN          | src-tauri/src/ag/turn_prompt.rs    | 95   |
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API  | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_runtime.rs   | 1006 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-072                                                                                                                                                                                                                       | RB   | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2912 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-018                                                                                                                                                                                                                       | RB   | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2956 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-072                                                                                                                                                                                                                       | RB   | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2919 |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-018                                                                                                                                                                                                                       | RB   | AG-TURN, AG-TOOL | src-tauri/src/ag/turn_tool_loop.rs | 2963 |
 
 #### TERM-AG-021
 
@@ -3324,7 +3335,7 @@
 
 | codes                                | type   | chain   | 文件                           | 行号   |
 | ------------------------------------ | ------ | ------- | ---------------------------- | ---- |
-| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099 | EFFECT | AG-TOOL | src-tauri/src/ent/gateway.rs | 2031 |
+| BR-AG-DATA-015-EFFECT-AG-AG-TOOL-099 | EFFECT | AG-TOOL | src-tauri/src/ent/gateway.rs | 2173 |
 
 #### TERM-CORE-002
 
@@ -3543,7 +3554,7 @@
 | KB | high | 3 | 7 | unit:3 | 0/0 → 0 |
 | TPL | high | 3 | 8 | unit:3 | 0/0 → 0 |
 | ACCT | critical | 2 | 5 | unit:2 | 0/0 → 0 |
-| ENT | critical | 4 | 67 | unit:4 | 0/0 → 0 |
+| ENT | critical | 5 | 67 | unit:5 | 0/0 → 0 |
 
 系统验证登记（自动化证据与人工验证证据分开）：
 

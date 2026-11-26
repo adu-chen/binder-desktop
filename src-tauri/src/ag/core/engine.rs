@@ -251,7 +251,11 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                             usage: None,
                         };
                     }
-                    CoreLlmOutcome::ToolCalls { calls, usage } => {
+                    CoreLlmOutcome::ToolCalls {
+                        calls,
+                        usage,
+                        reasoning_state,
+                    } => {
                         if let Some(u) = usage {
                             if let Some(pt) = u.prompt_tokens {
                                 self.token_meter.record_provider_usage(
@@ -263,7 +267,11 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                                 self.token_meter.record_anchored_images(sent_images);
                             }
                         }
-                        break CoreLlmOutcome::ToolCalls { calls, usage: None };
+                        break CoreLlmOutcome::ToolCalls {
+                            calls,
+                            usage: None,
+                            reasoning_state,
+                        };
                     }
                     CoreLlmOutcome::Cancelled => break CoreLlmOutcome::Cancelled,
                     CoreLlmOutcome::Failed {
@@ -359,8 +367,12 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                     self.sink.emit(CoreTurnEvent::Error(error.clone()));
                     return CoreTurnTerminal::Failed(error);
                 }
-                CoreLlmOutcome::ToolCalls { calls, .. } => {
-                    // 1. 记录 assistant(tool_calls) 到 continuation_messages（Append-Only）
+                CoreLlmOutcome::ToolCalls {
+                    calls,
+                    reasoning_state,
+                    ..
+                } => {
+                    // 1. 记录 assistant(tool_calls) 到 continuation_messages（Append-Only，含可选不透明思考签名）
                     let tc_json: Vec<serde_json::Value> = calls
                         .iter()
                         .map(|c| {
@@ -371,10 +383,14 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                             })
                         })
                         .collect();
-                    self.continuation_messages.push(serde_json::json!({
+                    let mut assistant_msg = serde_json::json!({
                         "role": "assistant",
                         "tool_calls": tc_json,
-                    }));
+                    });
+                    if let Some(rs) = reasoning_state {
+                        assistant_msg["_reasoning_state"] = rs;
+                    }
+                    self.continuation_messages.push(assistant_msg);
 
                     // 2. 6 路只读并发 + 写工具独占屏障 + 原序结算
                     let tool_outcomes =

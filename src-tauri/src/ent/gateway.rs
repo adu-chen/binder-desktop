@@ -68,6 +68,14 @@ pub enum GatewayErrorKind {
     Unknown,
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-OBS-001-RB-ENT-CLOUD-INVOKE-003
+ * type:     RB
+ * chain:    CLOUD-INVOKE
+ * rules:    BR-SYS-OBS-001
+ * boundary: in=IpcErrorAndOptionalRetryAfterMs | out=TypedGatewayErrorKind | effect=none | does_not=mutateSessionTokenOrRetry | consumer=BR-SYS-OBS-001
+ */
 /// 将 `IpcError` 与可选 `retry_after_ms` 归一为强类型 `GatewayErrorKind`。
 pub fn classify_gateway_error(error: &IpcError, retry_after_ms: Option<u64>) -> GatewayErrorKind {
     if error.reauth_required || matches!(error.code.as_str(), "HTTP_401" | "AG_GW_HTTP_401") {
@@ -86,11 +94,20 @@ pub fn classify_gateway_error(error: &IpcError, retry_after_ms: Option<u64>) -> 
         "HTTP_429" | "AG_GW_HTTP_429" => GatewayErrorKind::RateLimited { retry_after_ms },
         "HTTP_529" | "AG_GW_HTTP_529" => GatewayErrorKind::Overloaded { retry_after_ms },
         "AG_GW_TIMEOUT" | "AG_GW_STREAM_TIMEOUT" => GatewayErrorKind::Timeout,
-        "AG_GW_UNREACHABLE" | "AG_GW_STREAM" | "AG_GW_STREAM_ERR" | "GW_STREAM_ERR" => {
-            GatewayErrorKind::Transport {
-                retriable: error.retriable,
-            }
-        }
+        "AG_GW_UNREACHABLE"
+        | "AG_GW_STREAM"
+        | "AG_GW_STREAM_ERR"
+        | "GW_STREAM_ERR"
+        | "HTTP_500"
+        | "HTTP_502"
+        | "HTTP_503"
+        | "HTTP_504"
+        | "AG_GW_HTTP_500"
+        | "AG_GW_HTTP_502"
+        | "AG_GW_HTTP_503"
+        | "AG_GW_HTTP_504" => GatewayErrorKind::Transport {
+            retriable: error.retriable,
+        },
         "HTTP_400" | "AG_GW_HTTP_400" | "HTTP_404" | "AG_GW_HTTP_404" => {
             GatewayErrorKind::InvalidRequest
         }
@@ -554,6 +571,14 @@ fn verdict_from_gate_body(body: &GateCheckBody) -> Result<ServerVerdict, IpcErro
     }
 }
 
+/**
+ * @GOV
+ * codes:    BR-ENT-VERIFY-001-GUARD-ENT-CLOUD-GATE-003
+ * type:     GUARD
+ * chain:    CLOUD-GATE
+ * rules:    BR-ENT-VERIFY-001
+ * boundary: in=SessionTokenAndGateEndpoint | out=GateDecision(outcomeReasonReauthRequired) | effect=net-gate | does_not=cacheGatePassOrConfuseQuotaWithAuth
+ */
 /// 单次模型调用前提交令牌到 dev GW `/gate/check` 获取服务端裁决（含 reason 与 reauth_required）。
 /// 这是 auth token 复用，不是 gate pass 缓存；每次调用仍由服务端判定。
 pub async fn check_gate_detailed() -> Result<GateDecision, IpcError> {
@@ -792,7 +817,7 @@ fn parse_gateway_sse_frame(raw: &[u8]) -> Result<(GatewaySseEvent, usize), IpcEr
             )
         }
         "error" => {
-            let code = json
+            let raw_code = json
                 .get("code")
                 .and_then(serde_json::Value::as_str)
                 .filter(|code| !code.is_empty())
@@ -801,10 +826,18 @@ fn parse_gateway_sse_frame(raw: &[u8]) -> Result<(GatewaySseEvent, usize), IpcEr
                 .get("message")
                 .and_then(serde_json::Value::as_str)
                 .ok_or_else(invalid_shape)?;
-            let retriable = json
+            let raw_retriable = json
                 .get("retriable")
                 .and_then(serde_json::Value::as_bool)
                 .ok_or_else(invalid_shape)?;
+            let error_kind = json
+                .get("error_kind")
+                .and_then(serde_json::Value::as_str);
+            let (code, retriable) = match error_kind {
+                Some("quota_exceeded") => ("AG_QUOTA_EXCEEDED", false),
+                Some("context_overflow") => ("GW_CONTEXT_OVERFLOW", false),
+                _ => (raw_code, raw_retriable),
+            };
             let retry_after_ms = json
                 .get("retry_after_ms")
                 .and_then(serde_json::Value::as_u64)
@@ -1973,7 +2006,15 @@ where
                 }
                 GatewaySseEvent::Progress(_) => {}
                 GatewaySseEvent::Done(reason, _, _) => {
-                    if matches!(reason.as_str(), "length" | "max_tokens" | "content_filter") {
+                    if reason == "content_filter" {
+                        return Err(IpcError::new(
+                            "AG_CONTENT_FILTERED",
+                            "模型因内容安全策略提前停止，请调整输入后重试。",
+                            false,
+                            false,
+                        ));
+                    }
+                    if matches!(reason.as_str(), "length" | "max_tokens") {
                         return Err(incomplete_sse_event("模型在完整答复前停止，不能标记为完成"));
                     }
                 }

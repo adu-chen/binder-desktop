@@ -19,8 +19,17 @@ pub(super) fn core_to_ipc_error(err: CoreError) -> IpcError {
     IpcError::new(&err.code, &err.message, err.retriable, err.reauth_required)
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-001-IO-AG-AG-TURN-100
+ * type:     IO
+ * chain:    AG-TURN
+ * rules:    BR-AG-STATE-001
+ * term_ref: TERM-AG-001
+ * boundary: in=CoreLlmRequestAndCancelToken | out=CoreLlmOutcomeWithUsageAndReasoningState | effect=net-gateway | delegate=stream_round_with_session | does_not=mutateTurnStateOrBypassCancellation | consumer=BR-AG-STATE-001
+ */
 /// 生产端口实现：`LlmPort` → `ent::gateway::stream_round_with_session`。
-/// 为六边形内核 `CoreTurnEngine` 提供真实网关传输实现，统一用量与 `retry_after_ms` 观测。
+/// 为六边形内核 `CoreTurnEngine` 提供真实网关传输实现，统一用量、思考签名与 `retry_after_ms` 观测。
 #[allow(dead_code)]
 pub struct AiGatewayLlmAdapter {
     pub session_id: Option<String>,
@@ -92,7 +101,7 @@ impl LlmPort for AiGatewayLlmAdapter {
                     text,
                     usage: observed_usage,
                 }),
-                Ok(ent::gateway::RoundOutcome::ToolCalls(calls, _reasoning_state)) => {
+                Ok(ent::gateway::RoundOutcome::ToolCalls(calls, reasoning_state)) => {
                     Ok(CoreLlmOutcome::ToolCalls {
                         calls: calls
                             .into_iter()
@@ -103,6 +112,7 @@ impl LlmPort for AiGatewayLlmAdapter {
                             })
                             .collect(),
                         usage: observed_usage,
+                        reasoning_state,
                     })
                 }
                 Ok(ent::gateway::RoundOutcome::Failed(err)) => Ok(CoreLlmOutcome::Failed {

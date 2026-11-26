@@ -156,7 +156,7 @@ async function emitUpstreamHttpError(resp, res, onStage) {
 }
 
 // malformed data and callback failures must never silently remove argument deltas.
-async function pumpProviderSse(resp, onJson, onStage, { idleTimeoutMs = DEFAULT_UPSTREAM_IDLE_TIMEOUT_MS } = {}) {
+async function pumpProviderSse(resp, onJson, onStage, { idleTimeoutMs = DEFAULT_UPSTREAM_IDLE_TIMEOUT_MS, signal } = {}) {
   const reader = resp.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let buf = '';
@@ -170,22 +170,35 @@ async function pumpProviderSse(resp, onJson, onStage, { idleTimeoutMs = DEFAULT_
     throw error;
   };
   const readWithIdleTimeout = async () => {
-    if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
-      return reader.read();
+    if (signal?.aborted) {
+      reader.cancel().catch(() => {});
+      throw (signal.reason ?? new DOMException('Aborted', 'AbortError'));
     }
     let timer;
+    let onAbort;
     try {
-      return await Promise.race([
-        reader.read(),
-        new Promise((_, rejectTimeout) => {
+      const racers = [reader.read()];
+      if (Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0) {
+        racers.push(new Promise((_, rejectTimeout) => {
           timer = setTimeout(() => {
             rejectTimeout(createUpstreamTimeoutError('stream_idle', idleTimeoutMs));
             reader.cancel().catch(() => {});
           }, idleTimeoutMs);
-        }),
-      ]);
+        }));
+      }
+      if (signal) {
+        racers.push(new Promise((_, rejectAbort) => {
+          onAbort = () => {
+            rejectAbort(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+            reader.cancel().catch(() => {});
+          };
+          signal.addEventListener('abort', onAbort, { once: true });
+        }));
+      }
+      return await Promise.race(racers);
     } finally {
       clearTimeout(timer);
+      if (onAbort) signal?.removeEventListener?.('abort', onAbort);
     }
   };
   const dispatch = () => {
@@ -328,7 +341,7 @@ async function fetchUpstream(url, init, { signal, onStage, ttfbTimeoutMs = DEFAU
     try {
       const resp = await fetch(url, { ...init, signal: attemptController.signal });
       clearTimeout(timer);
-      signal?.removeEventListener?.('abort', onCallerAbort);
+      // 保留 onCallerAbort 绑定（once: true）直至流结束，确保 TTFB 之后客户端断连仍能立即中止上游 fetch 连接。
       return resp;
     } catch (error) {
       clearTimeout(timer);
@@ -391,6 +404,8 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
       }
     }
   }
+  const effectiveIdleTimeoutMs = idleTimeoutMs
+    ?? (descriptor?.limits?.streamIdleDeadlineSecs ? descriptor.limits.streamIdleDeadlineSecs * 1000 : undefined);
   const requestedMaxTokens = outputLimit(maxTokens);
   if (requestedMaxTokens !== undefined) {
     const usesMaxCompletionTokens = descriptor?.limits?.maxTokensParam === 'max_completion_tokens'
@@ -415,7 +430,6 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
     return;
   }
   const toolAcc = {};
-  const thinkingAcc = {};
   const startedAt = performance.now();
   const deltaActivity = {
     reasoningDeltaCount: 0,
@@ -515,7 +529,7 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
       }
       const finish = choice.finish_reason;
       if (finish) { completionSeen = true; finishReason = finish; }
-    }, onStage, { idleTimeoutMs });
+    }, onStage, { idleTimeoutMs: effectiveIdleTimeoutMs, signal });
     streamComplete = completionSeen;
     // Wait for the trailing usage frame and validate EOF before releasing a complete call.
     if (finishReason === 'tool_calls') {
@@ -781,7 +795,7 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
       completionSeen = true;
       finishReason = json.delta.stop_reason;
     }
-  }, onStage, { idleTimeoutMs });
+  }, onStage, { idleTimeoutMs, signal });
     if (midStreamError) {
       sse(res, 'error', midStreamError);
       return;
@@ -1080,6 +1094,9 @@ function safeGeminiUsage(usageMetadata) {
 
 // Gemini GenerateContent SSE API：请求/tools/inlineData 翻译 + functionCall 流式解析。
 async function streamGemini(provider, { model, messages, apiKey, maxTokens, tools }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs }) {
+  const descriptor = getModelDescriptor(provider.id, model);
+  const effectiveIdleTimeoutMs = idleTimeoutMs
+    ?? (descriptor?.limits?.streamIdleDeadlineSecs ? descriptor.limits.streamIdleDeadlineSecs * 1000 : undefined);
   const { body, requestedMaxTokens } = toGeminiPayload(messages, tools, maxTokens);
   const endpoint = provider.url.includes(':streamGenerateContent') || provider.url.includes('example.invalid')
     ? provider.url
@@ -1144,10 +1161,10 @@ async function streamGemini(provider, { model, messages, apiKey, maxTokens, tool
         finishReason = candidate.finishReason;
         streamComplete = true;
       }
-    }, onStage, { idleTimeoutMs });
-    // 仅在非截断/非安全拦截终态下释放 tool_calls，避免 MAX_TOKENS/SAFETY/MALFORMED_FUNCTION_CALL 放行残缺调用。
+    }, onStage, { idleTimeoutMs: effectiveIdleTimeoutMs, signal });
+    // 仅在显式合法完成终态下释放 tool_calls，避免无 finishReason 截断 EOF 或 MAX_TOKENS/SAFETY 放行残缺调用。
     const canReleaseTools = toolCalls.length > 0
-      && (!finishReason || finishReason === 'STOP' || finishReason === 'FINISH_REASON_UNSPECIFIED');
+      && (finishReason === 'STOP' || finishReason === 'FINISH_REASON_UNSPECIFIED');
     if (canReleaseTools) {
       toolCalls.forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
       const reasoningState = Object.keys(thoughtSignatures).length > 0

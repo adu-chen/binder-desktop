@@ -37,6 +37,7 @@ async function runProvider(events, provider = { kind: 'openai', url: 'https://ex
       },
       { write: (value) => { writes.push(value); options.onWrite?.(value); } },
       {
+        signal: options.signal,
         onStage: (phase, detail) => stages.push({ phase, detail }),
         ttfbTimeoutMs: options.ttfbTimeoutMs,
         idleTimeoutMs: options.idleTimeoutMs,
@@ -915,4 +916,29 @@ test('DRIVER_REGISTRY supports pluggable provider driver registration', async ()
   } finally {
     DRIVER_REGISTRY.delete('custom-test-driver');
   }
+});
+
+test('mid-stream client abort immediately cancels upstream reader after TTFB', async () => {
+  let cancelled = false;
+  const controller = new AbortController();
+  const encoder = new TextEncoder();
+  const response = new Response(new ReadableStream({
+    start(ctrl) {
+      ctrl.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'));
+      // Stream stays open until client aborts mid-stream.
+      setTimeout(() => controller.abort(new DOMException('Client disconnected', 'AbortError')), 25);
+    },
+    cancel() {
+      cancelled = true;
+    },
+  }), { status: 200 });
+  const { error } = await runProvider([], PROVIDERS.openai, {
+    response,
+    signal: controller.signal,
+    idleTimeoutMs: 5_000,
+    captureError: true,
+  });
+  expect(error).toBeTruthy();
+  expect(error.name).toBe('AbortError');
+  expect(cancelled).toBe(true);
 });

@@ -73,7 +73,11 @@ impl JsonlReplayLlmAdapter {
                                 })
                             })
                             .collect();
-                        outcomes.push(CoreLlmOutcome::ToolCalls { calls, usage: None });
+                        outcomes.push(CoreLlmOutcome::ToolCalls {
+                            calls,
+                            usage: None,
+                            reasoning_state: None,
+                        });
                     }
                 }
                 Some("done") => {
@@ -411,6 +415,7 @@ mod chaos_tests {
                     },
                 ],
                 usage: None,
+                reasoning_state: None,
             },
             CoreLlmOutcome::Done {
                 stop_reason: "stop".into(),
@@ -472,6 +477,7 @@ mod chaos_tests {
                     arguments: "{\"path\":\"a.md\",\"text\":\"未闭合引号".into(),
                 }],
                 usage: None,
+                reasoning_state: None,
             },
             CoreLlmOutcome::ToolCalls {
                 calls: vec![CoreToolCall {
@@ -480,6 +486,7 @@ mod chaos_tests {
                     arguments: r#"{"path":"a.md","text":"拆批后合法 JSON"}"#.into(),
                 }],
                 usage: None,
+                reasoning_state: None,
             },
             CoreLlmOutcome::Done {
                 stop_reason: "stop".into(),
@@ -532,6 +539,7 @@ mod chaos_tests {
                     prompt_tokens: Some(2_000),
                     ..Default::default()
                 }),
+                reasoning_state: None,
             },
             // r2: 工具调用（10K 返回值将锚定水位推过 82%，自动触发 budget_threshold 压缩）
             CoreLlmOutcome::ToolCalls {
@@ -544,6 +552,7 @@ mod chaos_tests {
                     prompt_tokens: Some(4_500),
                     ..Default::default()
                 }),
+                reasoning_state: None,
             },
             // 自动压缩（budget_threshold）内部无工具 LLM 摘要回复
             CoreLlmOutcome::Done {
@@ -562,6 +571,7 @@ mod chaos_tests {
                     prompt_tokens: Some(3_000),
                     ..Default::default()
                 }),
+                reasoning_state: None,
             },
             // r4: 模拟上游返回上下文窗口溢出错误，触发 overflow_rescue 自动救场
             CoreLlmOutcome::Failed {

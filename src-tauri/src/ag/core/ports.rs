@@ -14,7 +14,7 @@ use std::sync::{atomic::AtomicBool, Arc};
  * chain:    AG-TURN
  * rules:    BR-AG-STATE-001
  * term_ref: TERM-AG-001
- * boundary: in=CoreLlmToolStoreSinkPortContracts | out=HostAdapterTraitInterfaces | effect=none | does_not=bindConcreteGatewayDatabaseOrUiChannel | consumer=BR-AG-STATE-001
+ * boundary: in=CoreLlmToolStoreSinkPolicyPortContracts | out=HostAdapterTraitInterfaces | effect=none | does_not=bindConcreteGatewayDatabaseOrUiChannel | consumer=BR-AG-STATE-001
  */
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -88,6 +88,7 @@ pub enum CoreLlmOutcome {
     ToolCalls {
         calls: Vec<CoreToolCall>,
         usage: Option<CoreUsage>,
+        reasoning_state: Option<serde_json::Value>,
     },
     Failed {
         error: CoreError,

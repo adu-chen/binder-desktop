@@ -378,8 +378,17 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         Ok(LoopFlow::Continue)
     }
 
+    /**
+     * @GOV
+     * codes:    BR-ENT-VERIFY-001-GUARD-AG-AG-TURN-101, BR-AG-DATA-002-GUARD-AG-AG-TURN-101
+     * type:     GUARD
+     * chain:    AG-TURN
+     * rules:    BR-ENT-VERIFY-001, BR-AG-DATA-002
+     * term_ref: TERM-AG-001
+     * boundary: in=FrozenBaseContinuationMessagesAndCancelSignal | out=CompactionOutcome(CompactedSkippedOrCancelled) | effect=net-gate | delegate=check_gate_detailed,stream_round_with_session | does_not=bypassServerGateOrMutatePersistedUiHistory | consumer=BR-ENT-VERIFY-001,BR-AG-DATA-002
+     */
     /// Phase 1 / R-1 修复: 无工具内部 LLM 摘要压缩（Log vs. Model View 分离，仅改写模型上下文窗口，不改 UI 历史）。
-    /// 接入与主循环一致的 `install_agent_turn_abort_handle` + `Abortable`，确保压缩窗口内点击停止可立即中断。
+    /// 接入与主循环一致的 `check_gate_detailed` + `install_agent_turn_abort_handle` + `Abortable`。
     pub(super) async fn run_llm_compaction(
         &mut self,
         trigger: &str,

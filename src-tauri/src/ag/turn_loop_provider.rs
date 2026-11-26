@@ -8,7 +8,7 @@ use super::*;
  * type:     RB
  * chain:    AG-TURN
  * rules:    BR-AG-VERIFY-001
- * boundary: in=ContinuationRoundSessionTurnAndGateProbe | out=RoundGateProceedCancelledDeniedOrFailed | delegate=await_turn_operation,check_gate | consumer=BR-AG-VERIFY-001,BR-SYS-VERIFY-001,BR-SYS-STATE-001 | does_not=transitionTurnStateOrSettleTerminal
+ * boundary: in=ContinuationRoundSessionTurnAndGateProbe | out=RoundGateProceedCancelledDeniedOrFailed | delegate=await_turn_operation,check_gate_detailed | consumer=BR-AG-VERIFY-001,BR-SYS-VERIFY-001,BR-SYS-STATE-001 | does_not=transitionTurnStateOrSettleTerminal
  */
 pub(super) async fn await_round_gate(
     state: &AppState,
@@ -120,7 +120,7 @@ enum ProviderRoundResult {
  * type:     EFFECT
  * chain:    AG-TURN
  * rules:    BR-AG-VERIFY-001
- * boundary: in=PreparedProviderMessagesToolsAuditContextAndAbortState | out=ProviderRoundReadyCancelledOrFailedWithVisibleOutput | delegate=stream_round,install_agent_turn_abort_handle | effect=IPC-stream_round | consumer=BR-AG-VERIFY-001 | does_not=transitionTurnStateOrSettleTerminal
+ * boundary: in=PreparedProviderMessagesToolsAuditContextAndAbortState | out=ProviderRoundReadyCancelledOrFailedWithVisibleOutput | delegate=stream_round_with_session,install_agent_turn_abort_handle | effect=IPC-stream_round_with_session | consumer=BR-AG-VERIFY-001 | does_not=transitionTurnStateOrSettleTerminal
  */
 async fn run_provider_round(
     state: &AppState,
@@ -376,7 +376,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             ag::task::TurnOutcome::Failed,
                         );
                     }
-                    if error.code == "AG_GATE_DENIED" {
+                    if matches!(error.code.as_str(), "AG_GATE_DENIED" | "AG_QUOTA_EXCEEDED") {
                         emit_ag_turn_denied(
                             self.emitter,
                             &self.ctx.terminal_latch,
