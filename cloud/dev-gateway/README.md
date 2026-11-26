@@ -13,10 +13,10 @@
 ```bash
 cd cloud/dev-gateway
 node server.mjs          # 或 npm start
-# [dev-gateway] listening on http://localhost:8787 — providers: openai, deepseek, anthropic
+# [dev-gateway] http://127.0.0.1:8787 build=... — providers: openai, deepseek, anthropic, gemini
 ```
 
-端口可改：`GW_PORT=9000 node server.mjs`。
+默认仅绑定回环地址 `127.0.0.1` 防局域网暴露；监听地址与端口可改：`GW_HOST=127.0.0.1 GW_PORT=9000 node server.mjs`。
 
 ## 端点
 
@@ -25,28 +25,30 @@ node server.mjs          # 或 npm start
 | GET  | `/health` | `{ ok, providers }` |
 | POST | `/auth/login` | `{email?}` → `{token,userId,expiresAt}`（dev 会话令牌，TTL 24h，**持久化**重启不丢） |
 | POST | `/gate/check` | `{token}` → `{verdict,reason,reauth_required,used,limit}`（真门禁：验令牌 + 订阅 + 额度。配额 env `GW_DAILY_QUOTA`，默认 50；令牌问题→401、超额→429） |
-| POST | `/byok/keys` | BYOK 代持：`{provider,api_key}` → **信封加密入库**（SQLite，磁盘无明文），回 `{ok,provider}`（不回显密钥）。客户端经「🔑 key」录入上送 |
-| GET  | `/byok/providers` | 已配置 BYOK provider 列表（脱敏 `key_preview`，不回显明文；MODEL-CONFIG-01 / PI-GW-02） |
-| DELETE | `/byok/keys/:provider` | 删除指定 provider 的 BYOK 密钥，**立即生效**（MODEL-CONFIG-01 / PI-GW-02） |
-| GET  | `/models` | 预设模型清单 `{models:[{provider,model,label,source}]}`（TERM-AG-010：桌面端仅消费；订阅档位映射归正式云 GW/LIC） |
-| POST | `/invoke/stream` | 归一化 SSE：`event: chunk {text}` / `done {stop_reason}` / `error {code,message,retriable}` |
+| POST | `/byok/keys` | 多租户 BYOK 代持（强制 Bearer 令牌校验，不受日额度阻断）：`{provider,api_key}` 按 `(user_id, provider)` **信封加密入库**（SQLite，磁盘无明文），回 `{ok,provider}`（不回显密钥） |
+| GET  | `/byok/providers` | 当前用户已配置 BYOK provider 列表（强制 Bearer 鉴权，脱敏 `key_preview`，不回显明文；MODEL-CONFIG-01 / PI-GW-02） |
+| DELETE | `/byok/keys/:provider` | 删除当前用户指定 provider 的 BYOK 密钥，**立即生效**（MODEL-CONFIG-01 / PI-GW-02） |
+| GET  | `/models` | 统一声明式模型目录（`model_catalog.mjs` SSOT）：`{models:[{provider,model,label,source,driver,limits,capabilities}]}`（TERM-AG-010） |
+| POST | `/invoke/stream` | 归一化 SSE V2：`chunk` / `progress` / `tool_calls`（含 `argument_proofs`、`usage` 与三家不透明 `reasoning_state`）/ `done` / `error`（含语义 `error_kind`） |
+| POST | `/v1/web/search` | 受控公开网络检索代理（强制门禁 + DNS 固定 SSRF 守卫） |
+| POST | `/v1/web/fetch` | 受控公开网页抓取代理（强制门禁 + DNS 固定防重绑定 SSRF 守卫 + 跨源重定向阻断） |
 
 `/invoke/stream` 请求体：
 
 ```json
 {
-  "provider": "deepseek",            // openai | deepseek | anthropic
+  "provider": "deepseek",            // openai | deepseek | anthropic | gemini
   "model": "deepseek-chat",
   "messages": [{ "role": "user", "content": "你好" }],
-  "api_key": "sk-...",               // BYOK；省略则用 env GW_DEEPSEEK_KEY
-  "max_tokens": 4096                  // 仅 anthropic 需要
+  "api_key": "sk-...",               // BYOK；省略则依次回落当前用户 BYOK 代持 > 平台 env GW_<PROVIDER>_KEY
+  "max_tokens": 8192
 }
 ```
 
-## 密钥
+## 密钥与计费边界
 
-- **BYOK**：请求体 `api_key`（经 `/byok/keys` 录入的会**信封加密入库**，重启不丢；调用时解封进内存用）。
-- **平台**：环境变量 `GW_OPENAI_KEY` / `GW_DEEPSEEK_KEY` / `GW_ANTHROPIC_KEY`（仅内存用，不落盘）。
+- **BYOK**：按 `(user_id, provider)` 多租户信封加密入库，重启不丢；BYOK / 请求自带密钥透传**不扣减**平台 `GW_DAILY_QUOTA`。
+- **平台**：环境变量 `GW_OPENAI_KEY` / `GW_DEEPSEEK_KEY` / `GW_ANTHROPIC_KEY` / `GW_GEMINI_KEY`（仅内存用，不落盘；仅平台密钥调用计入日额度与 `usage` 真实 token 落库）。
   - **设一次长期生效**：`cp .env.example .env` 填入 key，之后 `npm start` 会经 `--env-file-if-exists=.env` 自动加载（`.env` 已 gitignore，缺文件也不报错；或仍可 `GW_DEEPSEEK_KEY=… node server.mjs` 临时传）。
 
 平台/请求 key **不落盘、不写日志**；BYOK 落库前信封加密，**磁盘无明文**。`.env`、`.data/` 均已 gitignore——不要把 key 或 DB 提交进仓库。
@@ -83,15 +85,12 @@ curl -N -XPOST localhost:8787/invoke/stream \
 
 应看到 `event: chunk` 流式文本，末尾 `event: done`。
 
-## 供应商适配
+## 供应商适配（Adapter V2 `DRIVER_REGISTRY` SPI）
 
-- `openai` / `deepseek`：OpenAI 兼容（`Authorization: Bearer`，`/chat/completions` 流式，`choices[].delta.content`）。
-- `anthropic`：Messages API（`x-api-key` + `anthropic-version`）。GW 做请求翻译（OpenAI 格式 messages →
-  Anthropic：system 抽顶层、tool_calls→tool_use、tool 结果→tool_result）+ tools 翻译 + tool_use 流式解析
-  （归一化为同一 `tool_calls` 事件）。**可选**：仅 provider=anthropic 且配 `GW_ANTHROPIC_KEY`/BYOK 时走，
-  不配不影响默认 deepseek。
+- `openai` / `deepseek`（`openai-chat` / `openai-compat`）：OpenAI 兼容流式；`o1/o3/o4/gpt-5` 自动使用 `max_completion_tokens`；仅 OpenAI 官方或声明 `promptCache: 'openai_key'` 的模型下发 `prompt_cache_key`；`deepseek-reasoner` 采集并无损回放 `reasoning_content`。
+- `anthropic`（`anthropic`）：Messages API（`x-api-key` + `anthropic-version`）、3 处 `ephemeral` KV-Cache 断点、多模态 `image` 转换、流中 `overloaded_error` → `HTTP_529`、以及 `thinking` + `signature` 不透明回放。
+- `gemini`（`gemini`）：GenerateContent SSE API（`x-goog-api-key`）、递归 Schema 清洗（含 `format` 白名单与嵌套空对象占位）、多模态 `inlineData`、`thoughtSignature` 不透明回放与 `MAX_TOKENS`/`SAFETY` 截断门控。
 
-## 接通客户端（后续）
+## 客户端接入状态
 
-客户端 `route_start_turn` 当前是桩。接通需 PI-AG-10B（`ag_start_turn` → `Channel<AgTurnEvent>`）+ PI-AG-11
-（桩换真实 HTTP SSE 到本网关，SSE → `AgTurnEvent`）。见 `.governance/issues/PI-GW-DEV-01.md` §后续。
+客户端 `ag_start_turn` / `ent::gateway` 已全量接入本网关真实 HTTP SSE（含 `MODEL_CATALOG` 缓存同步、SHA-256 载荷证明、流中取消与 `check_gate_detailed` 门禁）。

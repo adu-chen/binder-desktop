@@ -353,7 +353,7 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 | AG-05 | ACCEPTANCE_MISSING | 部分关闭 | 定性验收已入 §5；量化指标（首 token 延迟、补全延迟）延 G5 NFR 标定 |
 | AG-06 | IMPLEMENTATION_GAP | 需求已收敛，待设计/实现对齐 | `agent-edit-1.0` 强制入参、原 AgentTurn 等待/恢复澄清、全活动态取消/首终态锁存、可更新 IntentResult、运行时 CapabilityGrant、append-only 事件与 AgentSession 投影恢复归后续 Scope；不得以 profile 默认、关键词分类授权、新建 AgentTurn 或澄清终态绕过。 |
 | AG-07 | FLOW_INCOMPLETE | 已识别，待实现 | CreateDocumentBundle 的确认、先建盘、初始内容 Diff 与安全拒绝补偿需按 REQ-AG-008 和 A-WS-M-T-02 / M-S-02 实现，不得复用旧“未保存逻辑新文档”链 |
-| AG-08 | DESIGN_RISK | `DESIGN_PENDING` | 受控网络研究的 provider、请求预算、公开地址校验、来源快照/失败形状与注入隔离需按 REQ-AG-010 联合 REF/SYS 设计；不得用通用浏览器或爬虫绕过此边界 |
+| AG-08 | DESIGN_RISK | 已设计并实现 | 受控网络研究已按 REQ-AG-010 / BR-AG-DATA-015 落地（`web_search`/`web_fetch` + `WebResearchUrlGuard` + 云网关 DNS 固定 SSRF 守卫与跨源重定向阻断） |
 | AG-09 | IMPLEMENTATION_GAP | 设计已闭合，待实现 | WorkspaceOperationPlan、DecisionRequest 前置裁决、确认时核验、直接 DiskState 执行、脏标签阻断和内容 Diff 失效须按 A-WS-M-T-02 / M-S-02 迁移；不得保留资源 DiffCard 或后置保存链 |
 | AG-10 | DESIGN_RISK | `DESIGN_PENDING` | TXT↔Markdown 转换的意图授权、来源快照、目标副本 Proposal、保真/损失告知和现有转换工具的迁移，须按 REQ-AG-012 联合 DE/DOC/ED/WS/SYS 设计；不得由通用文件工具或 BDocx 路径绕过 |
 | AG-11 | IMPLEMENTATION_GAP | 设计已闭合，待实现 | 删除/恢复须迁移到 WorkspaceOperationPlan 前置裁决与 WorkspaceTimeline 类型化恢复；现有资源 DiffCard 和不完整删除快照均不得作为最终实现。 |

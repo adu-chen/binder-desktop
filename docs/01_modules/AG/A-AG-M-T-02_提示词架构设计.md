@@ -414,10 +414,15 @@ length/max_tokens保持未完成：记录实际输出限额、供应商安全用
 1. **`propose_edit(blocks)` 轻量编译器扩展**：支持 `paragraph`、`heading`、`bullet_list`、`ordered_list`、`blockquote`、`code_block` 六类块，以及结构化 `runs` 内联格式组合（`bold`/`italic`/`underline`/`strike`/`subscript`/`superscript`/`code`/`link`/`highlight`/`textStyle`，拒绝不安全 `link.href`）。
 2. **前后端受控容器插入闭环**：后端 `block_ops.rs` 与前端 `edBlockOps.ts` 在 `insert_before` / `insert_after` / `append`（及回滚）中放行受控容器节点 `bulletList` / `orderedList` / `blockquote`（递归校验内部只含合法文本块且严禁受保护节点），`replace_node` 仍保持 textblock 边界不变。
 
-### Wave 2+ 零封套直通与自然语言输出收敛（2026-11-23）
+### Wave 2+ 零封套直通、L0–L3 声明式 Prompt Pack 与思考签名回放（2026-11-25）
 
 1. **`direct_protocol_prompt()` 彻底下线控制封套要求**：移除对 `<binder-turn-control>` XML 标签与 `_binderTurn` 顶层参数的强制指令，要求模型直接输出自然中文正文与纯净原生业务工具参数，并明令禁止向用户复述 `item-0`、`completed`、`b_p3`、`toolCallId`、`workspace.db` 等系统内部编号。
-2. **写作特化 6 段式上下文压缩提示词（`WRITING_COMPACTION_SYSTEM_PROMPT`）**：由纯内核 `ag::compaction` 统一持有，在 82% 真实 `TokenMeter` 水位或上游 400 上下文溢出时执行无工具内部摘要（Log vs. Model View 分离，且接入 `Abortable` 即时取消）。
+2. **L0–L3 声明式渐进 Prompt Pack 架构（`prompt_packs.rs` + `src-tauri/resources/prompts/`）**：
+   - **L0（唯一静态 `system`，≤ 800 tokens）**：全回合与跨格式字节级不变，保障各 Provider KV-Cache 前缀命中；所有运行态补充、进度、恢复指令统一以 `role: "user"` 注入。
+   - **L1（不可变 `tools[]`）**：原生业务工具 Schema 稳定冻结，严禁按格式动态增删工具定义破坏缓存。
+   - **L3（三维度按需 Pack，单包 ≤ 1,000 tokens、合计 ≤ 3,000 tokens）**：按 `Format`（`docx`/`html`/`markdown`）、`Granularity`（`micro`/`polish`/`structural`/`continuation`）与 `CraftDomain`（排版/公文/领域心智）编译期 `include_str!` 注入，并由 4 项 CI 守卫单测锁死红线与围栏转义。
+3. **三家思考签名不透明回放与统一模型目录**：网关与 Rust 运行时已支持 Anthropic `thinking+signature`、Gemini `thoughtSignature` 与 DeepSeek `reasoning_content` 的不透明 `reasoning_state` 多轮回放；`model_capacity` 与 `supports_vision` 优先消费 `/models` 同步的 `MODEL_CATALOG_CACHE`（离线平滑回退内置保守表）。
+4. **写作特化 6 段式上下文压缩提示词（`WRITING_COMPACTION_SYSTEM_PROMPT`）**：由纯内核 `ag::compaction` 统一持有，经 `check_gate_detailed` 门禁在 82% 真实 `TokenMeter` 水位或上游 400 上下文溢出时执行无工具内部摘要（Log vs. Model View 分离，且接入 `Abortable` 即时取消与 `fence_data_only` 数据围栏）。
 
 ## 变更记录
 

@@ -94,9 +94,9 @@ acceptance: GW 所有持久化路径（DB schema、日志框架配置、监控 e
 open_issues: 数据驻留区域合规（CLOUD-03，归 G6 前）
 -->
 
-## §3 三供应商适配器规格
+## §3 多供应商适配器规格（Adapter V2 · `DRIVER_REGISTRY` SPI）
 
-> 本节为叙述性设计（驻留期硬约定，L2 迁移后详细实现）。
+> 本节为叙述性设计（驻留期硬约定，L2 迁移后详细实现）。现已扩展至 **4 家一等驱动**（OpenAI / Anthropic / DeepSeek / Gemini），统一经 `DRIVER_REGISTRY` 可插拔分派与 `model_catalog.mjs` 单一模型目录驱动，并支持三家思考链不透明 `reasoning_state`（Anthropic `thinking+signature` / Gemini `thoughtSignature` / DeepSeek `reasoning_content`）与语义级 `error_kind` / `GatewayErrorKind` 错误归一。
 
 ### 3.1 OpenAI 适配器
 
