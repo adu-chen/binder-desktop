@@ -194,7 +194,7 @@ impl<'a> TurnSinkPort for BinderTurnSinkAdapter<'a> {
 pub(super) struct BinderTurnPolicyAdapter<'r, 'a, R: tauri::Runtime> {
     runner: &'r mut TurnToolLoopRunner<'a, R>,
     store: BinderTurnStoreAdapter<'a>,
-    _sink: BinderTurnSinkAdapter<'a>,
+    sink: BinderTurnSinkAdapter<'a>,
 }
 
 impl<'r, 'a, R: tauri::Runtime> BinderTurnPolicyAdapter<'r, 'a, R> {
@@ -203,7 +203,7 @@ impl<'r, 'a, R: tauri::Runtime> BinderTurnPolicyAdapter<'r, 'a, R> {
         Self {
             runner,
             store: BinderTurnStoreAdapter::new(emitter),
-            _sink: BinderTurnSinkAdapter::new(emitter),
+            sink: BinderTurnSinkAdapter::new(emitter),
         }
     }
 }
@@ -234,6 +234,7 @@ impl<'r, 'a, R: tauri::Runtime> TurnPolicyPort for BinderTurnPolicyAdapter<'r, '
                 "本轮代理回合已达最大轮次上限（{max_rounds}），已安全中止；请拆分为更小任务或明确下一步目标"
             );
             let error = IpcError::new("AG_TOOL_LOOP_LIMIT", &limit_msg, false, false);
+            self.sink.emit(CoreTurnEvent::Error(ipc_to_core_error(error.clone())));
             if !ag::tool::is_terminal(self.runner.st.tool_loop_state) {
                 self.runner.finish_failed_round(&error);
             } else {
@@ -245,6 +246,7 @@ impl<'r, 'a, R: tauri::Runtime> TurnPolicyPort for BinderTurnPolicyAdapter<'r, '
 
     fn on_cancelled_between_rounds<'b>(&'b mut self) -> BoxFuture<'b, Result<(), CoreError>> {
         Box::pin(async move {
+            self.sink.emit(CoreTurnEvent::Cancelled);
             self.runner
                 .cancel_between_rounds()
                 .map_err(ipc_to_core_error)

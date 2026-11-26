@@ -3458,39 +3458,47 @@ mod tests {
     // 生产状态广播只能由 advance_tool_loop 内真实转移成功后产生，防止回退为装饰性广播。
     #[test]
     fn production_tool_loop_has_one_transition_validated_state_broadcast_owner() {
-        let source = include_str!("turn_tool_loop.rs");
+        let cluster = [
+            include_str!("turn_tool_loop.rs"),
+            include_str!("turn_loop_batch.rs"),
+            include_str!("turn_loop_budget.rs"),
+            include_str!("turn_loop_provider.rs"),
+            include_str!("turn_core_adapter.rs"),
+        ]
+        .join("\n");
         let broadcast_call = ["emit_ag02", "("].concat();
         let transition_call = ["ag::tool::transition", "("].concat();
 
-        assert_eq!(source.matches(&broadcast_call).count(), 1);
-        assert_eq!(source.matches(&transition_call).count(), 1);
+        assert_eq!(cluster.matches(&broadcast_call).count(), 1);
+        assert_eq!(cluster.matches(&transition_call).count(), 1);
     }
 
     // covers: BR-AG-STATE-001, BR-AG-STATE-002, BR-AG-VERIFY-001
     #[test]
     fn every_continuation_provider_call_is_reassembled_and_gate_checked() {
-        let source = include_str!("turn_tool_loop.rs");
-        let continuation_guard = source
+        let provider_src = include_str!("turn_loop_provider.rs");
+        let budget_src = include_str!("turn_loop_budget.rs");
+        let continuation_guard = provider_src
             .find("if _round > 0")
             .expect("continuation rounds must have an explicit guard");
-        let gate = source[continuation_guard..]
-            .find("ent::gateway::check_gate()")
+        let gate = provider_src[continuation_guard..]
+            .find("await_round_gate(")
             .map(|offset| continuation_guard + offset)
             .expect("continuation rounds must check Gate");
-        let provider = source[gate..]
-            .find("ent::gateway::stream_round")
+        let provider = provider_src[gate..]
+            .find("run_provider_round(")
             .map(|offset| gate + offset)
             .expect("Gate must precede the provider call");
         assert!(continuation_guard < gate && gate < provider);
 
-        let tool_round_completed = source
+        let tool_round_completed = budget_src
             .rfind("TurnEvent::ToolRoundCompleted")
             .expect("ToolResult must return SM-AG-01 to Assembling");
-        let rebuild = source[tool_round_completed..]
-            .find("prepare_turn_prompt(")
+        let rebuild = budget_src[tool_round_completed..]
+            .find("record_prompt_budget(")
             .map(|offset| tool_round_completed + offset)
-            .expect("ToolResult must rebuild PromptPackage");
-        let assembled = source[rebuild..]
+            .expect("ToolResult must re-measure and rebuild prompt budget");
+        let assembled = budget_src[rebuild..]
             .find("TurnEvent::Assembled")
             .map(|offset| rebuild + offset)
             .expect("rebuilt PromptPackage must transition to AwaitingGate");
@@ -3500,23 +3508,27 @@ mod tests {
     // covers: BR-AG-STATE-002, BR-SYS-STATE-007
     #[test]
     fn every_tool_call_recomputes_and_validates_a_bound_grant_before_executing() {
-        let source = include_str!("turn_tool_loop.rs");
-        let boundary = source
+        let batch_src = [
+            include_str!("turn_tool_loop.rs"),
+            include_str!("turn_loop_batch.rs"),
+        ]
+        .join("\n");
+        let boundary = batch_src
             .find("\"capability_grant_boundary\"")
             .expect("ToolCall must establish a fresh authorization boundary");
-        let recompute = source[boundary..]
+        let recompute = batch_src[boundary..]
             .find("resolve_capability_grant_v2(")
             .map(|offset| boundary + offset)
             .expect("ToolCall must recompute CapabilityGrantV2");
-        let validate = source[recompute..]
+        let validate = batch_src[recompute..]
             .find("validate_requested_tool_for_grant(")
             .map(|offset| recompute + offset)
             .expect("fresh grant must be bound and validated");
-        let manifest_guard = source[validate..]
+        let manifest_guard = batch_src[validate..]
             .find("tool_was_visible")
             .map(|offset| validate + offset)
             .expect("execution cannot expand beyond the current Prompt manifest");
-        let executing = source[manifest_guard..]
+        let executing = batch_src[manifest_guard..]
             .find("TlEv::ValidateOk")
             .map(|offset| manifest_guard + offset)
             .expect("ToolExecuting must occur only after grant validation");
