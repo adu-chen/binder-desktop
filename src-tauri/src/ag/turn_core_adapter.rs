@@ -30,7 +30,7 @@ pub(crate) struct BinderGateAdapter<'a> {
 impl<'a> GatePort for BinderGateAdapter<'a> {
     fn check_gate<'b>(
         &'b self,
-        _attempt: usize,
+        attempt: usize,
     ) -> BoxFuture<'b, Result<CoreGateOutcome, CoreError>> {
         Box::pin(async move {
             match crate::ag::turn_control::await_turn_operation(
@@ -60,6 +60,8 @@ impl<'a> GatePort for BinderGateAdapter<'a> {
                             "AG_GATE_DENIED",
                             if decision.reauth_required {
                                 "登录态已失效，请重新登录后继续。"
+                            } else if attempt <= 1 {
+                                "门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。"
                             } else {
                                 "续调门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。"
                             },
