@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-11-26T08:18:20.738Z -->
+<!-- 最后生成时间：2026-11-26T12:33:42.103Z -->
 
 ### 模块编码表
 
@@ -746,9 +746,9 @@
 | codes                                                                             | type   | rules                                              | 文件                                        | 行号   | consumer_chains |
 | --------------------------------------------------------------------------------- | ------ | -------------------------------------------------- | ----------------------------------------- | ---- | --------------- |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-009                                               | RB     | BR-AG-STATE-003 term_ref: TERM-AG-004              | src/components/ag/AutocompleteOverlay.tsx | 18   | -               |
-| BR-AG-STATE-003-RB-AG-AG-ASSIST-007                                               | RB     | BR-AG-STATE-003 term_ref: TERM-AG-003, TERM-AG-004 | src/components/ed/Editor.tsx              | 1164 | -               |
-| BR-AG-STATE-003-EFFECT-AG-AG-ASSIST-003                                           | EFFECT | BR-AG-STATE-003 term_ref: TERM-AG-004              | src/components/ed/Editor.tsx              | 1362 | -               |
-| BR-AG-STATE-003-RB-AG-AG-ASSIST-002                                               | RB     | BR-AG-STATE-003 term_ref: TERM-AG-003, TERM-AG-004 | src/components/ed/Editor.tsx              | 2731 | -               |
+| BR-AG-STATE-003-RB-AG-AG-ASSIST-007                                               | RB     | BR-AG-STATE-003 term_ref: TERM-AG-003, TERM-AG-004 | src/components/ed/Editor.tsx              | 1165 | -               |
+| BR-AG-STATE-003-EFFECT-AG-AG-ASSIST-003                                           | EFFECT | BR-AG-STATE-003 term_ref: TERM-AG-004              | src/components/ed/Editor.tsx              | 1363 | -               |
+| BR-AG-STATE-003-RB-AG-AG-ASSIST-002                                               | RB     | BR-AG-STATE-003 term_ref: TERM-AG-003, TERM-AG-004 | src/components/ed/Editor.tsx              | 2732 | -               |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-004                                               | RB     | BR-AG-STATE-003 term_ref: TERM-AG-003, TERM-AG-004 | src/components/ed/assistPlacement.ts      | 36   | -               |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-005                                               | RB     | BR-AG-STATE-003 term_ref: TERM-AG-003, TERM-AG-004 | src/components/ed/assistPlacement.ts      | 60   | -               |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-006                                               | RB     | BR-AG-STATE-003 term_ref: TERM-AG-003, TERM-AG-004 | src/components/ed/assistPlacement.ts      | 78   | -               |
@@ -1040,7 +1040,7 @@
 | codes                                                                                                                                                         | type   | rules                                                                                           | 文件                                    | 行号   | consumer_chains                 |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------- | ------------------------------------- | ---- | ------------------------------- |
 | BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003                                                         | RB     | BR-DE-DATA-001, BR-DE-DATA-002, BR-DE-STATE-001 term_ref: TERM-DE-003, TERM-DE-005, TERM-ED-008 | src/components/de/DiffCard.tsx        | 291  | -                               |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | BR-CORE-STATE-001, BR-CORE-STATE-003, BR-DE-DATA-001, BR-DE-STATE-001                           | src/components/ed/Editor.tsx          | 2468 | ED-EDIT, ED-DECOR               |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | BR-CORE-STATE-001, BR-CORE-STATE-003, BR-DE-DATA-001, BR-DE-STATE-001                           | src/components/ed/Editor.tsx          | 2469 | ED-EDIT, ED-DECOR               |
 | BR-SYS-STATE-008-EFFECT-DE-DE-DIFF-008                                                                                                                        | EFFECT | BR-SYS-STATE-008                                                                                | src/services/deService.ts             | 194  | ED-EDIT                         |
 | BR-DE-DATA-002-EFFECT-DE-DE-DIFF-009                                                                                                                          | EFFECT | BR-DE-DATA-002 term_ref: TERM-DE-004, TERM-ED-008                                               | src/services/deService.ts             | 231  | -                               |
 | BR-CORE-STATE-001-EFFECT-DE-ED-EDIT-010                                                                                                                       | EFFECT | BR-CORE-STATE-001                                                                               | src/services/deService.ts             | 305  | ED-EDIT                         |
@@ -1177,14 +1177,14 @@
 | codes                                                                                                             | type   | rules                                                                 | 文件                                                        | 行号   | consumer_chains |
 | ----------------------------------------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------- | --------------------------------------------------------- | ---- | --------------- |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-114, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-114                                       | EFFECT | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/components/ed/CommentsPanel.tsx                       | 37   | -               |
-| BR-ED-DATA-012-EFFECT-ED-ED-EDIT-121                                                                              | EFFECT | BR-ED-DATA-012                                                        | src/components/ed/Editor.tsx                              | 1001 | -               |
+| BR-ED-DATA-012-EFFECT-ED-ED-EDIT-121                                                                              | EFFECT | BR-ED-DATA-012                                                        | src/components/ed/Editor.tsx                              | 1002 | -               |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-100                                                                              | EFFECT | BR-ED-DATA-003                                                        | src/components/ed/HeaderFooterInlineBar.tsx               | 35   | -               |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-099                                                                              | EFFECT | BR-ED-DATA-003                                                        | src/components/ed/HorizontalRuler.tsx                     | 195  | -               |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024                                                | RB     | BR-ED-DATA-001, BR-ED-DATA-003                                        | src/components/ed/ImageMoveControls.tsx                   | 40   | -               |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024                                                | RB     | BR-ED-DATA-001, BR-ED-DATA-003                                        | src/components/ed/ImageMoveControls.tsx                   | 41   | -               |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-111, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-111                                       | EFFECT | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/components/ed/NotesEditorPanel.tsx                    | 41   | -               |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-098                                                                              | EFFECT | BR-ED-DATA-003                                                        | src/components/ed/PasteOptionsChip.tsx                    | 39   | -               |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-113, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-113                                       | EFFECT | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/components/ed/QualityCheckPanel.tsx                   | 42   | -               |
-| BR-ED-DATA-007-RB-ED-ED-EDIT-019                                                                                  | RB     | BR-ED-DATA-007 term_ref: TERM-ED-007                                  | src/components/ed/TableMoveControls.tsx                   | 48   | -               |
+| BR-ED-DATA-007-RB-ED-ED-EDIT-019                                                                                  | RB     | BR-ED-DATA-007 term_ref: TERM-ED-007                                  | src/components/ed/TableMoveControls.tsx                   | 61   | -               |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-096                                                                                  | RB     | BR-ED-DATA-003                                                        | src/components/ed/edCommands.ts                           | 340  | -               |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-001                                                                                | DATA   | BR-ED-DATA-001 term_ref: TERM-ED-001                                  | src/components/ed/extensions/BlockIdExtension.ts          | 121  | -               |
 | BR-ED-DATA-009-DATA-ED-ED-EDIT-026                                                                                | DATA   | BR-ED-DATA-009 term_ref: TERM-ED-009                                  | src/components/ed/extensions/EmbeddedComponent.ts         | 34   | -               |
@@ -1196,7 +1196,7 @@
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-038                                                                                | DATA   | BR-ED-DATA-003                                                        | src/components/ed/extensions/Pagination.ts                | 880  | -               |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-005                                                                                  | RB     | BR-ED-DATA-003                                                        | src/components/ed/extensions/Pagination.ts                | 1225 | -               |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-041, BR-DOC-DATA-002-GUARD-ED-ED-EDIT-041                                         | GUARD  | BR-ED-DATA-003, BR-DOC-DATA-002                                       | src/components/ed/extensions/ProtectedDocxObject.ts       | 101  | -               |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020                                       | EFFECT | BR-ED-DATA-003, BR-ED-STATE-001 term_ref: TERM-ED-008                 | src/components/ed/extensions/ResizableImage.ts            | 71   | -               |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020                                       | EFFECT | BR-ED-DATA-003, BR-ED-STATE-001 term_ref: TERM-ED-008                 | src/components/ed/extensions/ResizableImage.ts            | 109  | -               |
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018                                                                                | DATA   | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005                    | src/components/ed/extensions/TableCellShading.ts          | 37   | -               |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002                                            | DATA   | BR-ED-DATA-001, BR-ED-DATA-007 term_ref: TERM-ED-001, TERM-ED-007     | src/components/ed/extensions/TableIdExtension.ts          | 18   | -               |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-042, BR-ED-DATA-003-RB-ED-ED-EDIT-042                                               | RB     | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/components/ed/extensions/TocBlock.ts                  | 108  | -               |
@@ -1225,7 +1225,7 @@
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-038, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-038                                         | QUERY  | BR-ED-DATA-003, BR-PRV-DATA-002                                       | src/documentLayout/tocNavigation.ts                       | 20   | PRV-VIEW        |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115                                           | DATA   | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/commentsPatch.ts                           | 20   | -               |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112                                               | RB     | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/documentThemes.ts                          | 65   | -               |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007                        | src/docxEngine/docxToPmJson.ts                            | 327  | -               |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007                        | src/docxEngine/docxToPmJson.ts                            | 342  | -               |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-108, BR-ED-DATA-003-RB-ED-ED-EDIT-108                                               | RB     | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/headerFooterPatch.ts                       | 79   | -               |
 | BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102   | QUERY  | BR-PRV-DATA-001, BR-PRV-DATA-002, BR-ED-DATA-003                      | src/docxEngine/index.ts                                   | 139  | -               |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109                                               | RB     | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/notesPatch.ts                              | 90   | -               |
@@ -1252,8 +1252,8 @@
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044                                       | EFFECT | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/services/edService.ts                                 | 714  | -               |
 | BR-ED-STATE-003-EFFECT-ED-ED-EDIT-045, BR-ED-DATA-008-EFFECT-ED-ED-EDIT-045                                       | EFFECT | BR-ED-STATE-003, BR-ED-DATA-008                                       | src/services/edService.ts                                 | 877  | -               |
 | BR-ED-DATA-005-RB-ED-ED-EDIT-008                                                                                  | RB     | BR-ED-DATA-005 term_ref: TERM-ED-006, TERM-ED-004                     | src/services/edStyleOps.ts                                | 302  | -               |
-| BR-ED-DATA-007-RB-ED-ED-EDIT-018                                                                                  | RB     | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005                    | src/services/edTableOps.ts                                | 411  | DE-DIFF         |
-| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014                                                                              | EFFECT | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005                    | src/services/edTableOps.ts                                | 459  | DE-DIFF         |
+| BR-ED-DATA-007-RB-ED-ED-EDIT-018                                                                                  | RB     | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005                    | src/services/edTableOps.ts                                | 417  | DE-DIFF         |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014                                                                              | EFFECT | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005                    | src/services/edTableOps.ts                                | 465  | DE-DIFF         |
 | BR-ED-STATE-001-RB-ED-ED-EDIT-002                                                                                 | RB     | BR-ED-STATE-001                                                       | src/store/edStore.ts                                      | 293  | -               |
 | BR-ED-DATA-012-IO-ED-ED-EDIT-120                                                                                  | IO     | BR-ED-DATA-012                                                        | src/store/edViewPrefsStore.ts                             | 248  | -               |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-009                                                                               | QUERY  | BR-ED-DATA-005 term_ref: TERM-ED-006, TERM-ED-004                     | src-tauri/src/ag/blocks.rs                                | 1199 | -               |
@@ -1848,8 +1848,8 @@
 
 | codes                                   | type   | chain     | 文件                                   | 行号   |
 | --------------------------------------- | ------ | --------- | ------------------------------------ | ---- |
-| BR-AG-STATE-003-RB-AG-AG-ASSIST-007     | RB     | AG-ASSIST | src/components/ed/Editor.tsx         | 1164 |
-| BR-AG-STATE-003-RB-AG-AG-ASSIST-002     | RB     | AG-ASSIST | src/components/ed/Editor.tsx         | 2731 |
+| BR-AG-STATE-003-RB-AG-AG-ASSIST-007     | RB     | AG-ASSIST | src/components/ed/Editor.tsx         | 1165 |
+| BR-AG-STATE-003-RB-AG-AG-ASSIST-002     | RB     | AG-ASSIST | src/components/ed/Editor.tsx         | 2732 |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-004     | RB     | AG-ASSIST | src/components/ed/assistPlacement.ts | 36   |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-005     | RB     | AG-ASSIST | src/components/ed/assistPlacement.ts | 60   |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-006     | RB     | AG-ASSIST | src/components/ed/assistPlacement.ts | 78   |
@@ -1862,7 +1862,7 @@
 | codes                                   | type   | chain     | 文件                                        | 行号   |
 | --------------------------------------- | ------ | --------- | ----------------------------------------- | ---- |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-009     | RB     | AG-ASSIST | src/components/ag/AutocompleteOverlay.tsx | 18   |
-| BR-AG-STATE-003-EFFECT-AG-AG-ASSIST-003 | EFFECT | AG-ASSIST | src/components/ed/Editor.tsx              | 1362 |
+| BR-AG-STATE-003-EFFECT-AG-AG-ASSIST-003 | EFFECT | AG-ASSIST | src/components/ed/Editor.tsx              | 1363 |
 
 #### BR-AG-STATE-004
 
@@ -1977,7 +1977,7 @@
 
 | codes                                                                                                                                                         | type   | chain                                    | 文件                           | 行号   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------- | ---------------------------- | ---- |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR               | src/components/ed/Editor.tsx | 2468 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR               | src/components/ed/Editor.tsx | 2469 |
 | BR-CORE-STATE-001-EFFECT-DE-ED-EDIT-010                                                                                                                       | EFFECT | DE-DIFF, ED-EDIT                         | src/services/deService.ts    | 305  |
 | BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001                                              | API    | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts    | 423  |
 | BR-CORE-STATE-001-EFFECT-ED-WS-SAVE-001, BR-CORE-STATE-003-EFFECT-ED-WS-SAVE-001                                                                              | EFFECT | DE-DIFF, ED-EDIT, WS-SAVE                | src/services/edService.ts    | 131  |
@@ -1994,7 +1994,7 @@
 
 | codes                                                                                                                                                         | type   | chain                                    | 文件                           | 行号   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------- | ---------------------------- | ---- |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR               | src/components/ed/Editor.tsx | 2468 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR               | src/components/ed/Editor.tsx | 2469 |
 | BR-CORE-STATE-003-EFFECT-DE-ED-EDIT-011                                                                                                                       | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR, WS-SAVE      | src/services/deService.ts    | 366  |
 | BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001                                              | API    | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts    | 423  |
 | BR-CORE-STATE-001-EFFECT-ED-WS-SAVE-001, BR-CORE-STATE-003-EFFECT-ED-WS-SAVE-001                                                                              | EFFECT | DE-DIFF, ED-EDIT, WS-SAVE                | src/services/edService.ts    | 131  |
@@ -2005,7 +2005,7 @@
 | codes                                                                                                                                                         | type   | chain                      | 文件                                  | 行号   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ----------------------------------- | ---- |
 | BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003                                                         | RB     | DE-DIFF                    | src/components/de/DiffCard.tsx      | 291  |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR | src/components/ed/Editor.tsx        | 2468 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR | src/components/ed/Editor.tsx        | 2469 |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007                                                                                           | RB     | DE-DIFF, ED-EDIT           | src/store/deStore.ts                | 222  |
 | BR-DE-DATA-002-DATA-AG-AG-TOOL-060, BR-DE-DATA-001-DATA-AG-AG-TOOL-060                                                                                        | DATA   | AG-TOOL, DE-DIFF           | src-tauri/src/ag/edit_projection.rs | 12   |
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-017, BR-AG-DATA-003-EFFECT-AG-AG-TOOL-017, BR-DE-DATA-001-EFFECT-AG-AG-TOOL-017, BR-DE-DATA-002-EFFECT-AG-AG-TOOL-017       | EFFECT | AG-TOOL, DE-DIFF, ED-EDIT  | src-tauri/src/ag/edit_runtime.rs    | 72   |
@@ -2062,7 +2062,7 @@
 
 | codes                                                                                                                                                         | type   | chain                      | 文件                           | 行号   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ---------------------------- | ---- |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR | src/components/ed/Editor.tsx | 2468 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR | src/components/ed/Editor.tsx | 2469 |
 | BR-DE-STATE-001-RB-DE-DE-DIFF-001                                                                                                                             | RB     | DE-DIFF                    | src-tauri/src/de/mod.rs      | 71   |
 
 #### BR-DE-STATE-001 term_ref: TERM-DE-001
@@ -2243,10 +2243,10 @@
 
 | codes                                                                                                             | type   | chain   | 文件                                               | 行号  |
 | ----------------------------------------------------------------------------------------------------------------- | ------ | ------- | ------------------------------------------------ | --- |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024                                                | RB     | ED-EDIT | src/components/ed/ImageMoveControls.tsx          | 40  |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024                                                | RB     | ED-EDIT | src/components/ed/ImageMoveControls.tsx          | 41  |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002                                            | DATA   | ED-EDIT | src/components/ed/extensions/TableIdExtension.ts | 18  |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-097, BR-ED-DATA-003-RB-ED-ED-EDIT-097                                                | RB     | ED-EDIT | src/components/ed/pasteOptions.ts                | 176 |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | ED-EDIT | src/docxEngine/docxToPmJson.ts                   | 327 |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | ED-EDIT | src/docxEngine/docxToPmJson.ts                   | 342 |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-024, BR-ED-DATA-003-QUERY-ED-ED-EDIT-024                                          | QUERY  | ED-EDIT | src/services/edImageOps.ts                       | 228 |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-021, BR-ED-DATA-003-QUERY-ED-ED-EDIT-021                                          | QUERY  | ED-EDIT | src/services/edImageOps.ts                       | 570 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-022, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-022, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-022 | EFFECT | ED-EDIT | src/services/edImageOps.ts                       | 599 |
@@ -2275,7 +2275,7 @@
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-114, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-114                                       | EFFECT | ED-EDIT           | src/components/ed/CommentsPanel.tsx                       | 37   |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-100                                                                              | EFFECT | ED-EDIT           | src/components/ed/HeaderFooterInlineBar.tsx               | 35   |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-099                                                                              | EFFECT | ED-EDIT           | src/components/ed/HorizontalRuler.tsx                     | 195  |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024                                                | RB     | ED-EDIT           | src/components/ed/ImageMoveControls.tsx                   | 40   |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-024, BR-ED-DATA-003-RB-ED-ED-EDIT-024                                                | RB     | ED-EDIT           | src/components/ed/ImageMoveControls.tsx                   | 41   |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-111, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-111                                       | EFFECT | ED-EDIT           | src/components/ed/NotesEditorPanel.tsx                    | 41   |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-098                                                                              | EFFECT | ED-EDIT           | src/components/ed/PasteOptionsChip.tsx                    | 39   |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-113, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-113                                       | EFFECT | ED-EDIT           | src/components/ed/QualityCheckPanel.tsx                   | 42   |
@@ -2288,7 +2288,7 @@
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-038                                                                                | DATA   | ED-EDIT           | src/components/ed/extensions/Pagination.ts                | 880  |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-005                                                                                  | RB     | ED-EDIT           | src/components/ed/extensions/Pagination.ts                | 1225 |
 | BR-ED-DATA-003-GUARD-ED-ED-EDIT-041, BR-DOC-DATA-002-GUARD-ED-ED-EDIT-041                                         | GUARD  | ED-EDIT           | src/components/ed/extensions/ProtectedDocxObject.ts       | 101  |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020                                       | EFFECT | ED-EDIT           | src/components/ed/extensions/ResizableImage.ts            | 71   |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020                                       | EFFECT | ED-EDIT           | src/components/ed/extensions/ResizableImage.ts            | 109  |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-042, BR-ED-DATA-003-RB-ED-ED-EDIT-042                                               | RB     | ED-EDIT           | src/components/ed/extensions/TocBlock.ts                  | 108  |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-041                                                                                  | RB     | ED-EDIT           | src/components/ed/extensions/paginationFastPath.ts        | 34   |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-092                                                                                  | RB     | ED-EDIT           | src/components/ed/extensions/prosemirrorPerf.ts           | 108  |
@@ -2311,7 +2311,7 @@
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-038, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-038                                         | QUERY  | ED-EDIT, PRV-VIEW | src/documentLayout/tocNavigation.ts                       | 20   |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115                                           | DATA   | ED-EDIT           | src/docxEngine/commentsPatch.ts                           | 20   |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112                                               | RB     | ED-EDIT           | src/docxEngine/documentThemes.ts                          | 65   |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | ED-EDIT           | src/docxEngine/docxToPmJson.ts                            | 327  |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | ED-EDIT           | src/docxEngine/docxToPmJson.ts                            | 342  |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-108, BR-ED-DATA-003-RB-ED-ED-EDIT-108                                               | RB     | ED-EDIT           | src/docxEngine/headerFooterPatch.ts                       | 79   |
 | BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102   | QUERY  | ED-EDIT           | src/docxEngine/index.ts                                   | 139  |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109                                               | RB     | ED-EDIT           | src/docxEngine/notesPatch.ts                              | 90   |
@@ -2387,7 +2387,7 @@
 | codes                                                                                                | type | chain   | 文件                                                        | 行号  |
 | ---------------------------------------------------------------------------------------------------- | ---- | ------- | --------------------------------------------------------- | --- |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103                               | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 50  |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB   | ED-EDIT | src/docxEngine/docxToPmJson.ts                            | 327 |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB   | ED-EDIT | src/docxEngine/docxToPmJson.ts                            | 342 |
 
 #### BR-ED-DATA-007 term_ref: TERM-ED-001
 
@@ -2399,10 +2399,10 @@
 
 | codes                                | type   | chain                     | 文件                                               | 行号  |
 | ------------------------------------ | ------ | ------------------------- | ------------------------------------------------ | --- |
-| BR-ED-DATA-007-RB-ED-ED-EDIT-019     | RB     | ED-EDIT                   | src/components/ed/TableMoveControls.tsx          | 48  |
+| BR-ED-DATA-007-RB-ED-ED-EDIT-019     | RB     | ED-EDIT                   | src/components/ed/TableMoveControls.tsx          | 61  |
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018   | DATA   | ED-EDIT                   | src/components/ed/extensions/TableCellShading.ts | 37  |
-| BR-ED-DATA-007-RB-ED-ED-EDIT-018     | RB     | ED-EDIT, DE-DIFF          | src/services/edTableOps.ts                       | 411 |
-| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | ED-EDIT, DE-DIFF          | src/services/edTableOps.ts                       | 459 |
+| BR-ED-DATA-007-RB-ED-ED-EDIT-018     | RB     | ED-EDIT, DE-DIFF          | src/services/edTableOps.ts                       | 417 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | ED-EDIT, DE-DIFF          | src/services/edTableOps.ts                       | 465 |
 | BR-ED-DATA-007-GUARD-AG-AG-TOOL-018  | GUARD  | AG-TOOL, DE-DIFF, ED-EDIT | src-tauri/src/ag/edit_table_runtime.rs           | 8   |
 
 #### BR-ED-DATA-008
@@ -2438,7 +2438,7 @@
 
 | codes                                | type   | chain   | 文件                            | 行号   |
 | ------------------------------------ | ------ | ------- | ----------------------------- | ---- |
-| BR-ED-DATA-012-EFFECT-ED-ED-EDIT-121 | EFFECT | ED-EDIT | src/components/ed/Editor.tsx  | 1001 |
+| BR-ED-DATA-012-EFFECT-ED-ED-EDIT-121 | EFFECT | ED-EDIT | src/components/ed/Editor.tsx  | 1002 |
 | BR-ED-DATA-012-IO-ED-ED-EDIT-120     | IO     | ED-EDIT | src/store/edViewPrefsStore.ts | 248  |
 
 #### BR-ED-STATE-001
@@ -2460,7 +2460,7 @@
 
 | codes                                                                                                             | type   | chain   | 文件                                             | 行号  |
 | ----------------------------------------------------------------------------------------------------------------- | ------ | ------- | ---------------------------------------------- | --- |
-| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020                                       | EFFECT | ED-EDIT | src/components/ed/extensions/ResizableImage.ts | 71  |
+| BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020                                       | EFFECT | ED-EDIT | src/components/ed/extensions/ResizableImage.ts | 109 |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-025, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-025, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-025 | EFFECT | ED-EDIT | src/services/edImageOps.ts                     | 731 |
 
 #### BR-ED-STATE-002 term_ref: TERM-ED-002
@@ -3197,8 +3197,8 @@
 
 | codes                                   | type   | chain     | 文件                                   | 行号   |
 | --------------------------------------- | ------ | --------- | ------------------------------------ | ---- |
-| BR-AG-STATE-003-RB-AG-AG-ASSIST-007     | RB     | AG-ASSIST | src/components/ed/Editor.tsx         | 1164 |
-| BR-AG-STATE-003-RB-AG-AG-ASSIST-002     | RB     | AG-ASSIST | src/components/ed/Editor.tsx         | 2731 |
+| BR-AG-STATE-003-RB-AG-AG-ASSIST-007     | RB     | AG-ASSIST | src/components/ed/Editor.tsx         | 1165 |
+| BR-AG-STATE-003-RB-AG-AG-ASSIST-002     | RB     | AG-ASSIST | src/components/ed/Editor.tsx         | 2732 |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-004     | RB     | AG-ASSIST | src/components/ed/assistPlacement.ts | 36   |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-005     | RB     | AG-ASSIST | src/components/ed/assistPlacement.ts | 60   |
 | BR-AG-STATE-003-RB-AG-AG-ASSIST-006     | RB     | AG-ASSIST | src/components/ed/assistPlacement.ts | 78   |
@@ -3402,8 +3402,8 @@
 | codes                                | type   | chain            | 文件                                               | 行号  |
 | ------------------------------------ | ------ | ---------------- | ------------------------------------------------ | --- |
 | BR-ED-DATA-007-DATA-ED-ED-EDIT-018   | DATA   | ED-EDIT          | src/components/ed/extensions/TableCellShading.ts | 37  |
-| BR-ED-DATA-007-RB-ED-ED-EDIT-018     | RB     | ED-EDIT, DE-DIFF | src/services/edTableOps.ts                       | 411 |
-| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | ED-EDIT, DE-DIFF | src/services/edTableOps.ts                       | 459 |
+| BR-ED-DATA-007-RB-ED-ED-EDIT-018     | RB     | ED-EDIT, DE-DIFF | src/services/edTableOps.ts                       | 417 |
+| BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014 | EFFECT | ED-EDIT, DE-DIFF | src/services/edTableOps.ts                       | 465 |
 
 #### TERM-ED-001
 
@@ -3548,18 +3548,18 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 28；Rust 内联测试文件 103；Rust 集成测试文件 2；测试用例约 1510。
+动态发现：前端测试文件 28；Rust 内联测试文件 103；Rust 集成测试文件 2；测试用例约 1513。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 7 | 176 | component:1, governance:1, service:2, unit:3 | 1/1 → 1 |
 | SYS | critical | 46 | 758 | component:3, integration:2, service:6, state:1, unit:34 | 3/3 → 3 |
 | WS | critical | 26 | 425 | component:1, integration:1, service:4, unit:20 | 2/2 → 2 |
-| ED | critical | 29 | 780 | component:5, service:9, state:1, unit:14 | 13/13 → 13 |
+| ED | critical | 29 | 783 | component:5, service:9, state:1, unit:14 | 13/13 → 13 |
 | DE | critical | 22 | 442 | component:3, integration:1, service:3, unit:15 | 2/2 → 2 |
 | AG | critical | 62 | 696 | component:2, integration:1, service:1, state:1, unit:57 | 3/3 → 3 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
-| DOC | critical | 20 | 345 | component:2, service:2, unit:16 | 1/1 → 1 |
+| DOC | critical | 20 | 348 | component:2, service:2, unit:16 | 1/1 → 1 |
 | PRV | high | 8 | 145 | component:2, service:1, unit:5 | 2/2 → 2 |
 | REF | high | 9 | 231 | component:1, service:2, unit:6 | 1/1 → 1 |
 | AST | high | 3 | 8 | unit:3 | 0/0 → 0 |

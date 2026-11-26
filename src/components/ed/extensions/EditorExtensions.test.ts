@@ -1007,13 +1007,22 @@ describe("对象动作（#6c 动作层）", () => {
 });
 
 describe("对象浮动条动作（#6c）", () => {
-  it("表格给出移动/复制/删除，只读对象不出现改动项", () => {
+  it("表格/图片/图表/形状/提示框给出移动/复制/删除/属性，只读对象不出现改动项", () => {
     expect(toolbarActionsFor("table").map((action) => action.id)).toEqual([
-      "selectAll", "moveUp", "moveDown", "duplicate", "delete",
+      "selectAll", "moveUp", "moveDown", "duplicate", "delete", "properties",
     ]);
     expect(toolbarActionsFor("protectedDocxObject", { readOnly: true })).toEqual([]);
     expect(toolbarActionsFor("image").map((action) => action.id)).toEqual([
-      "moveUp", "moveDown", "duplicate", "delete",
+      "moveUp", "moveDown", "duplicate", "delete", "properties",
+    ]);
+    expect(toolbarActionsFor("columnChart").map((action) => action.id)).toEqual([
+      "moveUp", "moveDown", "duplicate", "delete", "properties",
+    ]);
+    expect(toolbarActionsFor("callout").map((action) => action.id)).toEqual([
+      "moveUp", "moveDown", "duplicate", "delete", "properties",
+    ]);
+    expect(toolbarActionsFor("shape").map((action) => action.id)).toEqual([
+      "moveUp", "moveDown", "duplicate", "delete", "properties",
     ]);
   });
 });

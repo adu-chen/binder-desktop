@@ -1,5 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
+import { NodeSelection } from "@tiptap/pm/state";
+import { encodeFnPlotAlt } from "./extensions/ResizableImage";
 import {
   CONTENT_WIDTH_OPTIONS,
   DEFAULT_CONTENT_WIDTH,
@@ -927,10 +929,11 @@ export function EditorToolbar({
     runEdCommand(editor, "insertCallout");
   };
 
-  /** 顶层块插入守卫（VULN-P1-02 / VULN-P1-05）：若光标位于 callout/table/blockquote 容器内，自动跳出至容器后插入并滚入视口。 */
+  /** 顶层块插入守卫（VULN-P1-02 / VULN-P1-05 / BUG-OBJ-03）：若选区为节点选中（图表/形状/图片等）则插在其后不覆写；若光标位于 callout/table/blockquote 容器内，自动跳出至容器后插入并滚入视口。 */
   const insertTopLevelBlock = (content: Record<string, unknown>) => {
-    const $from = editor.state?.selection?.$from;
-    let exitPos: number | null = null;
+    const selection = editor.state?.selection;
+    const $from = selection?.$from;
+    let exitPos: number | null = selection instanceof NodeSelection ? selection.to : null;
     if ($from) {
       for (let depth = $from.depth; depth >= 1; depth -= 1) {
         const name = $from.node(depth).type.name;
@@ -1092,7 +1095,7 @@ export function EditorToolbar({
     const snapshot = edStore.getSnapshot();
     if (!snapshot.openPath) throw new Error("没有打开的文档");
     const specJson = spec ? JSON.stringify(spec) : null;
-    const alt = spec?.title?.trim() || "函数图像";
+    const alt = encodeFnPlotAlt(spec?.title, specJson);
     // VULN-P0-02：DOCX 模式优先走高分 PNG 受控媒体导入 + asset:// 投影，彻底消除 [?] 裂图与 DOC_LAYOUT_IMAGE_FAILED
     if (editFormat === "html" && pngDataUrl) {
       const imported = await importProjectImageData(

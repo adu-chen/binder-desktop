@@ -8,6 +8,8 @@
 export type ObjectKind =
   | "table"
   | "shape"
+  | "columnChart"
+  | "callout"
   | "image"
   | "coverPage"
   | "tocBlock"
@@ -39,17 +41,21 @@ const ACTIONS: Record<ObjectActionId, ObjectAction> = {
 
 /** 每种对象可用的动作（顺序即展示顺序）。 */
 const KIND_ACTIONS: Record<ObjectKind, ObjectActionId[]> = {
-  shape: ["properties"],
+  shape: ["moveUp", "moveDown", "duplicate", "delete", "properties"],
+  columnChart: ["moveUp", "moveDown", "duplicate", "delete", "properties"],
+  callout: ["moveUp", "moveDown", "duplicate", "delete", "properties"],
   table: ["selectAll", "moveUp", "moveDown", "duplicate", "delete", "properties"],
   image: ["moveUp", "moveDown", "duplicate", "delete", "properties"],
   coverPage: ["properties"],
   tocBlock: ["properties"],
-  protectedDocxObject: ["properties"],
+  protectedDocxObject: ["moveUp", "moveDown", "duplicate", "delete", "properties"],
 };
 
 const KIND_BY_NODE: Record<string, ObjectKind> = {
   table: "table",
   shape: "shape",
+  columnChart: "columnChart",
+  callout: "callout",
   image: "image",
   coverPage: "coverPage",
   tocBlock: "tocBlock",
@@ -88,12 +94,12 @@ export function objectActionMatrix(): Array<{ kind: ObjectKind; actions: ObjectA
   }));
 }
 
-/** 浮动条可执行的动作（暂不含"属性面板"入口，待 #6d 接入）。 */
-const TOOLBAR_ACTIONS: ObjectActionId[] = ["selectAll", "moveUp", "moveDown", "duplicate", "delete"];
+/** 浮动条可执行的动作（含对象属性面板入口，DOCX2-OBJECT-INTERACTION-FIX-01）。 */
+const TOOLBAR_ACTIONS: ObjectActionId[] = ["selectAll", "moveUp", "moveDown", "duplicate", "delete", "properties"];
 
-/** 选中对象时浮动条应显示的动作；只读对象只保留非改动项。 */
+/** 选中对象时浮动条应显示的动作；只读受保护对象不展示浮动条动作。 */
 export function toolbarActionsFor(kind: ObjectKind, context: ActionContext = {}): ObjectAction[] {
-  if (kind === "shape") return actionsForObject(kind, context);
+  if (context.readOnly) return [];
   return actionsForObject(kind, context).filter((action) => TOOLBAR_ACTIONS.includes(action.id));
 }
 

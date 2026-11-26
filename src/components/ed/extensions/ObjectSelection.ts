@@ -82,19 +82,38 @@ export interface ObjectToolbarModel {
   actions: ObjectAction[];
 }
 
-/** 当前选区的浮动条模型：仅在"整对象选中"时返回，供 UI 直接渲染。 */
+/** 当前选区的浮动条模型：支持整对象选中（NodeSelection）及光标位于提示框/用户新建文本框内部（DOCX2-OBJECT-INTERACTION-FIX-01）。 */
 export function objectToolbarModel(state: EditorState): ObjectToolbarModel | null {
   const selection = state.selection;
-  if (!(selection instanceof NodeSelection)) return null;
-  const kind = objectKindOf(selection.node.type.name);
-  if (!kind) return null;
-  const readOnly =
-    kind === "coverPage" || kind === "tocBlock" || kind === "protectedDocxObject"
-    || Boolean(selection.node.attrs?.docxProtected);
+  if (selection instanceof NodeSelection) {
+    const kind = objectKindOf(selection.node.type.name);
+    if (!kind) return null;
+    const isUserAuthoredTextbox =
+      kind === "protectedDocxObject"
+      && (selection.node.attrs?.binderAuthored === "1" || selection.node.attrs?.docxProtectedKind === "textbox");
+    const readOnly =
+      kind === "coverPage"
+      || kind === "tocBlock"
+      || ((kind === "protectedDocxObject" || Boolean(selection.node.attrs?.docxProtected)) && !isUserAuthoredTextbox);
+    return {
+      pos: selection.from,
+      kind,
+      readOnly,
+      actions: toolbarActionsFor(kind, { readOnly }),
+    };
+  }
+  const found = findEnclosingObject(state.doc, selection.from);
+  if (!found) return null;
+  const kind = objectKindOf(found.node.type.name);
+  if (kind !== "callout" && kind !== "protectedDocxObject") return null;
+  const isUserAuthoredTextbox =
+    kind === "protectedDocxObject"
+    && (found.node.attrs?.binderAuthored === "1" || found.node.attrs?.docxProtectedKind === "textbox");
+  if (kind === "protectedDocxObject" && !isUserAuthoredTextbox) return null;
   return {
-    pos: selection.from,
+    pos: found.pos,
     kind,
-    readOnly,
-    actions: toolbarActionsFor(kind, { readOnly }),
+    readOnly: false,
+    actions: toolbarActionsFor(kind, { readOnly: false }),
   };
 }

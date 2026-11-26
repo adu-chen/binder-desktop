@@ -1,10 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
+import { NodeSelection } from "@tiptap/pm/state";
+import { CellSelection, TableMap } from "@tiptap/pm/tables";
 import { moveTableRowTo, currentRowIndex } from "../../services/edTableCommands";
 import { activeTableSnapshot, moveActiveTable } from "../../services/edTableOps";
 import { normalizeTableCellShading } from "./extensions/TableCellShading";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
+
+function findActiveTablePos(editor: Editor): number | null {
+  const selection = editor.state.selection;
+  if (selection instanceof NodeSelection && selection.node.type.name === "table") {
+    return selection.from;
+  }
+  const $from = selection.$from;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    if ($from.node(depth).type.name === "table") {
+      return $from.before(depth);
+    }
+  }
+  return null;
+}
 
 function tableElementFromNode(node: Node | null): HTMLElement | null {
   const element = node instanceof Element ? node : node?.parentElement;
@@ -13,20 +29,17 @@ function tableElementFromNode(node: Node | null): HTMLElement | null {
 }
 
 function activeTableElement(editor: Editor): HTMLElement | null {
+  const selection = editor.state.selection;
+  if (selection instanceof NodeSelection && selection.node.type.name === "table") {
+    return tableElementFromNode(editor.view.nodeDOM(selection.from));
+  }
   // 真实 TableView 可能用 .tableWrapper 包裹 table；优先从当前选区 DOM 反查，避免依赖
   // nodeDOM(tablePos) 在不同 TipTap/ProseMirror NodeView 下返回 wrapper、table 或 null 的差异。
-  const selectionDom = editor.view.domAtPos(editor.state.selection.from).node;
+  const selectionDom = editor.view.domAtPos(selection.from).node;
   const selectedTable = selectionDom === editor.view.dom ? null : tableElementFromNode(selectionDom);
   if (selectedTable) return selectedTable;
 
-  const $from = editor.state.selection.$from;
-  let tablePos: number | null = null;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    if ($from.node(depth).type.name === "table") {
-      tablePos = $from.before(depth);
-      break;
-    }
-  }
+  const tablePos = findActiveTablePos(editor);
   if (tablePos === null) return null;
   return tableElementFromNode(editor.view.nodeDOM(tablePos));
 }
@@ -63,12 +76,13 @@ export function TableMoveControls({
   onProperties?: (pos: number) => void;
 }) {
   const drag = useRef<{ doc: Editor["state"]["doc"]; row: number; table: HTMLTableElement; pointer: number } | null>(null);
+  const tableDrag = useRef<{ startY: number; pointer: number } | null>(null);
   const [view, setView] = useState<MoveControlView | null>(null);
   // 表格右键（CTX-MENU-01）：删除表格快捷入口（stopPropagation 避免冒泡到编辑器右键）。
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
 
   const update = useCallback(() => {
-    if (!enabled || !editor) {
+    if (!enabled || !editor || editor.isDestroyed) {
       setView(null);
       return;
     }
@@ -156,6 +170,59 @@ export function TableMoveControls({
       }}
     >
       <span className="ed-context-label">表格</span>
+      <button
+        type="button"
+        aria-label="选中整个表格"
+        title="选中整个表格（可复制、剪切、删除）"
+        onClick={() => {
+          if (!editor) return;
+          const tablePos = findActiveTablePos(editor);
+          if (tablePos === null) return;
+          const tableNode = editor.state.doc.nodeAt(tablePos);
+          if (!tableNode || tableNode.type.name !== "table") return;
+          const map = TableMap.get(tableNode);
+          if (map.map.length === 0) return;
+          const firstCellPos = tablePos + 1 + map.map[0];
+          const lastCellPos = tablePos + 1 + map.map[map.map.length - 1];
+          const sel = CellSelection.create(editor.state.doc, firstCellPos, lastCellPos);
+          editor.view.dispatch(editor.state.tr.setSelection(sel));
+          editor.view.focus();
+          requestAnimationFrame(update);
+        }}
+      >
+        整表
+      </button>
+      <button
+        type="button"
+        title="按住上下拖动整张表格在文档中的位置"
+        aria-label="拖动整张表格"
+        style={{ touchAction: "none", cursor: "grab" }}
+        disabled={!editor?.isEditable || view.moveDirections.length === 0}
+        onPointerDown={event => {
+          if (!editor || event.button !== 0) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          tableDrag.current = { startY: event.clientY, pointer: event.pointerId };
+        }}
+        onPointerMove={event => {
+          const state = tableDrag.current;
+          if (!state || state.pointer !== event.pointerId) return;
+          const deltaY = event.clientY - state.startY;
+          if (Math.abs(deltaY) < 28) return;
+          const direction = deltaY < 0 ? "up" : "down";
+          const result = moveActiveTable(direction);
+          if (result.ok) {
+            state.startY = event.clientY;
+            requestAnimationFrame(update);
+          }
+        }}
+        onLostPointerCapture={() => { tableDrag.current = null; }}
+        onPointerUp={event => {
+          if (tableDrag.current?.pointer === event.pointerId) tableDrag.current = null;
+        }}
+      >
+        拖表
+      </button>
       <button
         type="button"
         title="将当前行拖到同表的目标行"
@@ -262,13 +329,8 @@ export function TableMoveControls({
           title="打开表格属性（边框预设与逐列列宽）"
           onClick={() => {
             if (!editor?.state) return;
-            const $from = editor.state.selection.$from;
-            for (let d = $from.depth; d >= 1; d -= 1) {
-              if ($from.node(d).type.name === "table") {
-                onProperties($from.before(d));
-                return;
-              }
-            }
+            const tablePos = findActiveTablePos(editor);
+            if (tablePos !== null) onProperties(tablePos);
           }}
         >
           属性

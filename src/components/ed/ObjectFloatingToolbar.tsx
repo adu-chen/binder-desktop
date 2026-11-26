@@ -44,16 +44,21 @@ export function ObjectFloatingToolbar({ editor, onProperties }: ObjectFloatingTo
     };
   }, [editor]);
 
-  // 图片已由专用 ImageMoveControls 承担就近浮动条（含属性/裁剪/对齐/移动），避免双浮动条重叠
-  if (!editor || !model || !position || model.kind === "image") return null;
+  // 图片与表格已分别由 ImageMoveControls / TableMoveControls 承担专用浮动条，避免双浮动条重叠
+  if (!editor || !model || !position || model.kind === "image" || model.kind === "table") return null;
 
   const run = (action: string) => {
     const { state, view } = editor;
-    const selection = state.selection;
-    if (!(selection instanceof NodeSelection)) return;
-    const pos = selection.from;
+    const pos = model.pos;
     if (action === "properties") return onProperties(pos);
-    if (action === "selectAll") return; // 已是整对象选中
+    if (action === "selectAll") {
+      try {
+        view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, pos)).scrollIntoView());
+      } catch {
+        // 忽略不可整选节点
+      }
+      return;
+    }
     const tr = state.tr;
     const ok =
       action === "moveUp" ? moveObject(tr, pos, -1)

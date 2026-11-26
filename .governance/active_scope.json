@@ -62,6 +62,15 @@
       "Real WKWebView observation not performed."
     ]
   },
+  "docx2_object_interaction_fix": {
+    "id": "DOCX2-OBJECT-INTERACTION-FIX-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-26 人类回复「确认」修复 8 项对象交互漏洞。",
+    "issue_trace": ".governance/issues/DOCX2-OBJECT-INTERACTION-FIX-01.md"
+  },
   "docx2_deep_fix": {
     "id": "DOCX2-DEEP-FIX-01",
     "task_type": "CODE_CHANGE",

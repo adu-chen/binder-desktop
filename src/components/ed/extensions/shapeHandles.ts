@@ -8,9 +8,19 @@ export function shapeNodeView({ editor, node, getPos }: NodeViewRendererProps) {
   dom.contentEditable = "false";
   const handles = dom.ownerDocument.createElement("span");
   handles.className = "ed-shape-handles";
+  const applyBoxSize = (w: number, h: number) => {
+    dom.style.width = `${w}px`;
+    dom.style.height = `${h}px`;
+    handles.style.width = `${w}px`;
+    handles.style.height = `${h}px`;
+  };
+  applyBoxSize(Number(node.attrs.width) || 160, Number(node.attrs.height) || 90);
   const reset = () => {
-    svg.setAttribute("width", String(node.attrs.width));
-    svg.setAttribute("height", String(node.attrs.height));
+    const w = Number(node.attrs.width) || 160;
+    const h = Number(node.attrs.height) || 90;
+    svg.setAttribute("width", String(w));
+    svg.setAttribute("height", String(h));
+    applyBoxSize(w, h);
   };
   if (node.attrs.anchor === "inline") {
     for (const edge of ["nw", "n", "ne", "e", "se", "s", "sw", "w", "rotate"]) {
@@ -47,6 +57,10 @@ export function shapeNodeView({ editor, node, getPos }: NodeViewRendererProps) {
               patch.height = resize(node.attrs.height, dy, box.height);
             }
             for (const [key, value] of Object.entries(patch)) svg.setAttribute(key, String(value));
+            applyBoxSize(
+              patch.width ?? (Number(node.attrs.width) || 160),
+              patch.height ?? (Number(node.attrs.height) || 90),
+            );
           }
         };
         const cancel = () => {

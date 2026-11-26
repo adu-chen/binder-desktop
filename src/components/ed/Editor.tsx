@@ -34,6 +34,7 @@ import {
   type ViewportRect,
 } from "./extensions/paginationViewportAnchor";
 import { isContainerBlock } from "./extensions/BlockIdExtension";
+import { encodeFnPlotAlt } from "./extensions/ResizableImage";
 import { MATH_CLIPBOARD_MIME, mathClipboardText } from "./extensions/MathNode";
 import { applyGreenReview, type GreenReviewValue } from "./extensions/DiffDecorationExtension";
 import {
@@ -3371,7 +3372,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           const targetNode = editor.state.doc.nodeAt(editingFnPlot.pos);
           if (!targetNode || targetNode.type.name !== "image") return;
           const specJson = spec ? JSON.stringify(spec) : targetNode.attrs.fnPlotSpec;
-          const alt = spec?.title?.trim() || targetNode.attrs.alt || "函数图像";
+          const alt = encodeFnPlotAlt(spec?.title || targetNode.attrs.alt, specJson);
           let nextSrc = pngDataUrl || `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
           let nextMediaSrc = targetNode.attrs.binderMediaSrc ?? null;
           if (editFormat === "html" && pngDataUrl) {

@@ -237,7 +237,8 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
   }, [node, pos]);
 
   if (!editor || pos === null || !node) return null;
-  const kind = KIND_LABEL[node.type.name] ?? node.type.name;
+  if (!(node.type.name in KIND_LABEL)) return null;
+  const kind = KIND_LABEL[node.type.name];
   const rows: Array<[string, string]> = [];
   if (node.type.name === "shape") rows.push(["锚定", node.attrs.anchor === "inline" ? "行内" : "浮动（只读）"]);
   if (node.type.name === "table") {
@@ -539,8 +540,8 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
         </div>
       )}
       <dl>
-        {rows.length === 0 && !["shape", "image", "table"].includes(node.type.name) && <dt>说明</dt>}
-        {rows.length === 0 && !["shape", "image", "table"].includes(node.type.name) && <dd>该对象暂无可编辑属性</dd>}
+        {rows.length === 0 && !["shape", "image", "table", "columnChart", "callout", "protectedDocxObject"].includes(node.type.name) && <dt>说明</dt>}
+        {rows.length === 0 && !["shape", "image", "table", "columnChart", "callout", "protectedDocxObject"].includes(node.type.name) && <dd>该对象暂无可编辑属性</dd>}
         {rows.map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>

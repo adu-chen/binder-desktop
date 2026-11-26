@@ -51,6 +51,44 @@ function editorZoom(element: HTMLElement): number {
   return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
 }
 
+/** 函数图像 alt 元数据标记（BUG-OBJ-01：使 fnPlotSpec 随 OOXML wp:docPr descr 持久化往返）。 */
+const FNPLOT_ALT_MARKER = " [fnplot:";
+
+export function encodeFnPlotAlt(title: string | null | undefined, specJson: string | null | undefined): string {
+  const raw = (title ?? "").trim();
+  const markerIdx = raw.indexOf(FNPLOT_ALT_MARKER);
+  const clean = (markerIdx >= 0 ? raw.slice(0, markerIdx) : raw).trim() || "函数图像";
+  if (!specJson || !specJson.trim()) return clean;
+  return `${clean}${FNPLOT_ALT_MARKER}${specJson.trim()}]`;
+}
+
+export function decodeFnPlotSpecFromAlt(alt: string | null | undefined): string | null {
+  if (!alt) return null;
+  const idx = alt.indexOf(FNPLOT_ALT_MARKER);
+  if (idx < 0 || !alt.endsWith("]")) return null;
+  const rawCandidate = alt.slice(idx + FNPLOT_ALT_MARKER.length, -1).trim();
+  if (!rawCandidate) return null;
+  const candidate = rawCandidate
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+  try {
+    const parsed = JSON.parse(candidate) as Record<string, unknown>;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      (typeof parsed.expressions === "string" || typeof parsed.expr === "string")
+    ) {
+      return candidate;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /** 裁剪百分比钳制（0..45%，防止图片裁成 0 面积不可见）。 */
 export function clampImageCropPercent(raw: unknown): number {
   const n = typeof raw === "number" ? raw : Number.parseFloat(String(raw ?? ""));
@@ -145,10 +183,10 @@ export const ResizableImage = Image.extend({
         parseHTML: (el) => clampImageCropPercent(el.getAttribute("data-crop-left")),
         renderHTML: (attrs) => (clampImageCropPercent(attrs.cropLeft) > 0 ? { "data-crop-left": String(clampImageCropPercent(attrs.cropLeft)) } : {}),
       },
-      /** 函数图像可二次编辑元数据（JSON 字符串，VULN-P0-02）。 */
+      /** 函数图像可二次编辑元数据（JSON 字符串，VULN-P0-02 / BUG-OBJ-01）。 */
       fnPlotSpec: {
         default: null as string | null,
-        parseHTML: (el) => el.getAttribute("data-fnplot-spec"),
+        parseHTML: (el) => el.getAttribute("data-fnplot-spec") || decodeFnPlotSpecFromAlt(el.getAttribute("alt")),
         renderHTML: (attrs) => (attrs.fnPlotSpec ? { "data-fnplot-spec": String(attrs.fnPlotSpec) } : {}),
       },
     };

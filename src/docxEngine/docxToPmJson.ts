@@ -8,6 +8,21 @@ import type {
   TableCell,
   TableModel,
 } from "./types";
+import { decodeFnPlotSpecFromAlt } from "../components/ed/extensions/ResizableImage";
+
+function extractDocPrDescr(xml: string | null | undefined): string | null {
+  if (!xml) return null;
+  const docPr = /<wp:docPr\b[^>]*\/?>/.exec(xml)?.[0];
+  if (!docPr) return null;
+  const raw = /\bdescr="([^"]+)"/.exec(docPr)?.[1];
+  if (!raw) return null;
+  return raw
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
 
 export interface ParsedDocxForPm {
   blocks: readonly Block[];
@@ -453,7 +468,14 @@ export function docxModelToPmJson(
       const src = options?.resolveImageSrc ? options.resolveImageSrc(block) : (block.imageDataUrl ?? null);
       if (src) {
         const imgAttrs: Record<string, unknown> = { src };
-        if (block.label) imgAttrs.alt = block.label;
+        const docPrDescr = extractDocPrDescr(block.originalXml);
+        if (docPrDescr) {
+          imgAttrs.alt = docPrDescr;
+          const restoredFnPlotSpec = decodeFnPlotSpecFromAlt(docPrDescr);
+          if (restoredFnPlotSpec) imgAttrs.fnPlotSpec = restoredFnPlotSpec;
+        } else if (block.label) {
+          imgAttrs.alt = block.label;
+        }
         if (block.imageWidthPx) imgAttrs.width = String(Math.round(block.imageWidthPx));
         if (block.imageHeightPx) imgAttrs.height = String(Math.round(block.imageHeightPx));
         if (block.imageCrop) {

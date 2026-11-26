@@ -7,6 +7,7 @@ import {
   moveActiveImage,
 } from "../../services/edImageOps";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
+import { decodeFnPlotSpecFromAlt } from "./extensions/ResizableImage";
 
 function selectedImageElement(editor: Editor): HTMLElement | null {
   const snapshot = activeImageSnapshot(editor);
@@ -77,7 +78,9 @@ export function ImageMoveControls({
           alt: typeof attributes.alt === "string" ? attributes.alt : null,
           width: typeof attributes.width === "string" ? attributes.width : null,
           alignment: currentImageAlignment(editor, snapshot.imagePos),
-          fnPlotSpec: typeof attributes.fnPlotSpec === "string" ? attributes.fnPlotSpec : null,
+          fnPlotSpec:
+            (typeof attributes.fnPlotSpec === "string" && attributes.fnPlotSpec)
+            || decodeFnPlotSpecFromAlt(typeof attributes.alt === "string" ? attributes.alt : null),
         }
       : null);
   }, [editor, enabled]);

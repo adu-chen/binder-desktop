@@ -245,13 +245,19 @@ export function listActiveTables(): TableSnapshot[] {
 /** 当前光标所在表格的快照；人工工具条与代理能力投影必须使用同一判定。 */
 export function activeTableSnapshot(editor = getActiveEditor()): TableSnapshot | null {
   if (!editor) return null;
-  // nodesBetween(selection.from, selection.to) 不包含选区所在的祖先节点；从 $from 向上找才能识别单元格内光标。
+  // nodesBetween(selection.from, selection.to) 不包含选区所在的祖先节点；先兼容整表 NodeSelection，再从 $from 向上找单元格内光标。
   let tableId = "";
-  for (let depth = editor.state.selection.$from.depth; depth > 0; depth -= 1) {
-    const node = editor.state.selection.$from.node(depth);
-    if (node.type.name === "table" && typeof node.attrs.tableId === "string") {
-      tableId = node.attrs.tableId;
-      break;
+  const sel = editor.state.selection as { node?: PMNode; $from: EditorState["selection"]["$from"] };
+  if (sel.node?.type.name === "table" && typeof sel.node.attrs.tableId === "string") {
+    tableId = sel.node.attrs.tableId;
+  }
+  if (!tableId) {
+    for (let depth = editor.state.selection.$from.depth; depth > 0; depth -= 1) {
+      const node = editor.state.selection.$from.node(depth);
+      if (node.type.name === "table" && typeof node.attrs.tableId === "string") {
+        tableId = node.attrs.tableId;
+        break;
+      }
     }
   }
   return projectTables(editor.state.doc).find((table) => table.tableId === tableId) ?? null;

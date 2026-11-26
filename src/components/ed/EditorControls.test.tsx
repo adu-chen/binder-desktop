@@ -2181,3 +2181,153 @@ describe("DOCX2-DEEP-FIX-01: P0 零数据丢失守卫 / 函数图像样式与二
     }
   });
 });
+
+// covers: BR-ED-DATA-003, BR-ED-DATA-007
+describe("DOCX2-OBJECT-INTERACTION-FIX-01: 对象选中/浮动栏/函数往返/整表交互回归", () => {
+  it("BUG-OBJ-01: encodeFnPlotAlt / decodeFnPlotSpecFromAlt 通过 alt 持久化往返并被 ResizableImage parseHTML 还原", async () => {
+    const { encodeFnPlotAlt, decodeFnPlotSpecFromAlt } = await import("./extensions/ResizableImage");
+    const specJson = JSON.stringify({
+      expressions: "cos(x) * 2",
+      xMin: "-5",
+      xMax: "5",
+      strokeColor: "#dc2626",
+      strokeWidth: 3,
+    });
+    const encoded = encodeFnPlotAlt("余弦曲线", specJson);
+    expect(encoded).toContain("[fnplot:");
+    expect(decodeFnPlotSpecFromAlt(encoded)).toBe(specJson);
+    // 二次编码不叠加重复后缀
+    expect(encodeFnPlotAlt(encoded, specJson)).toBe(encoded);
+
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: `<p><img src="data:image/png;base64,AA==" alt='${encoded.replace(/'/g, "&apos;")}' width="480" /></p>`,
+    });
+    try {
+      let restoredSpec: string | null = null;
+      ed.state.doc.descendants((node) => {
+        if (node.type.name === "image") restoredSpec = node.attrs.fnPlotSpec as string | null;
+      });
+      expect(restoredSpec).toBe(specJson);
+    } finally {
+      ed.destroy();
+    }
+  });
+
+  it("BUG-OBJ-02/05/06: objectToolbarModel 在柱状图 NodeSelection、提示框与新建文本框光标内均返回可编辑浮动栏模型", async () => {
+    const { NodeSelection } = await import("@tiptap/pm/state");
+    const { objectToolbarModel } = await import("./extensions/ObjectSelection");
+
+    const ed = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          { type: "columnChart" },
+          {
+            type: "callout",
+            attrs: { borderColor: "#2563EB", bgColor: "#EFF6FF" },
+            content: [{ type: "paragraph", content: [{ type: "text", text: "提示正文" }] }],
+          },
+          {
+            type: "protectedDocxObject",
+            attrs: {
+              docxProtected: "1",
+              docxProtectedKind: "textbox",
+              binderAuthored: "1",
+              editLayout: "1",
+              fallback: "",
+              paperStyle: "width:240pt; min-height:96pt",
+            },
+            content: [
+              {
+                type: "protectedDocxLine",
+                content: [
+                  {
+                    type: "protectedDocxRun",
+                    attrs: { slot: 0 },
+                    content: [{ type: "text", text: "文本框正文" }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    try {
+      let chartPos = -1;
+      let calloutTextPos = -1;
+      let textboxTextPos = -1;
+      ed.state.doc.descendants((node, pos) => {
+        if (node.type.name === "columnChart") chartPos = pos;
+        if (node.isText && node.text === "提示正文") calloutTextPos = pos + 1;
+        if (node.isText && node.text === "文本框正文") textboxTextPos = pos + 1;
+      });
+
+      // 1) 柱状图 NodeSelection
+      ed.view.dispatch(ed.state.tr.setSelection(NodeSelection.create(ed.state.doc, chartPos)));
+      const chartModel = objectToolbarModel(ed.state);
+      expect(chartModel?.kind).toBe("columnChart");
+      expect(chartModel?.readOnly).toBe(false);
+      expect(chartModel?.actions.map((a) => a.id)).toContain("properties");
+
+      // 2) 光标落入提示框内
+      ed.commands.setTextSelection(calloutTextPos);
+      const calloutModel = objectToolbarModel(ed.state);
+      expect(calloutModel?.kind).toBe("callout");
+      expect(calloutModel?.readOnly).toBe(false);
+      expect(calloutModel?.actions.map((a) => a.id)).toContain("properties");
+
+      // 3) 光标落入新建文本框内
+      ed.commands.setTextSelection(textboxTextPos);
+      const textboxModel = objectToolbarModel(ed.state);
+      expect(textboxModel?.kind).toBe("protectedDocxObject");
+      expect(textboxModel?.readOnly).toBe(false);
+      expect(textboxModel?.actions.map((a) => a.id)).toContain("properties");
+    } finally {
+      ed.destroy();
+    }
+  });
+
+  it("BUG-OBJ-07: TableMoveControls 渲染整表与拖表控件，点击整表选中全部单元格且保持 activeTableSnapshot 有效", async () => {
+    const { CellSelection } = await import("@tiptap/pm/tables");
+    const { activeTableSnapshot: realActiveTableSnapshot } = await vi.importActual<
+      typeof import("../../services/edTableOps")
+    >("../../services/edTableOps");
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const ed = new CoreEditor({
+      element: host,
+      extensions: buildEditorExtensions(),
+      content: '<p>前段</p><table data-table-id="t-1"><tbody><tr><td><p>甲</p></td><td><p>乙</p></td></tr></tbody></table><p>后段</p>',
+    });
+    try {
+      let cellTextPos = -1;
+      ed.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === "甲") cellTextPos = pos + 1;
+      });
+      ed.commands.setTextSelection(cellTextPos);
+
+      const { unmount } = render(<TableMoveControls editor={ed as never} enabled={true} />);
+      try {
+        const selectAllBtn = screen.getByRole("button", { name: "选中整个表格" });
+        const dragTableBtn = screen.getByRole("button", { name: "拖动整张表格" });
+        expect(selectAllBtn).toBeTruthy();
+        expect(dragTableBtn).toBeTruthy();
+
+        fireEvent.click(selectAllBtn);
+        expect(ed.state.selection instanceof CellSelection).toBe(true);
+        const cellSel = ed.state.selection as InstanceType<typeof CellSelection>;
+        expect(cellSel.$anchorCell.pos).not.toBe(cellSel.$headCell.pos);
+        expect(realActiveTableSnapshot(ed as never)?.rows).toBe(1);
+      } finally {
+        unmount();
+      }
+    } finally {
+      ed.destroy();
+      host.remove();
+    }
+  });
+});
