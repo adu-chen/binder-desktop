@@ -228,6 +228,104 @@ function tryDecodeTextBoxBlock(block: Block, allocBlockId: () => string): JSONCo
   };
 }
 
+const COVER_FALLBACK_STYLES: Record<string, string> = {
+  title: "margin-top:72pt;margin-bottom:12pt;font-size:28pt;font-weight:bold;color:#0F172A",
+  subtitle: "margin-bottom:24pt;font-size:14pt;color:#475569",
+  author: "margin-top:48pt;margin-bottom:6pt;font-size:12pt;color:#334155",
+  date: "margin-bottom:12pt;font-size:11pt;color:#64748B",
+};
+
+function buildCoverPageFromBlocks(
+  groupBlocks: readonly Block[],
+  allocBlockId: () => string,
+): JSONContent {
+  const fields = ["title", "subtitle", "author", "date"];
+  let breakAfter = false;
+  const contentBlocks: Block[] = [];
+  for (const b of groupBlocks) {
+    const hasPageBreak = Boolean(b.originalXml && /<w:br\b[^>]*w:type="page"/i.test(b.originalXml));
+    const hasText = (b.runs ?? []).some((r) => !r.del && Boolean((r.text ?? "").trim() || r.math?.omml || r.image?.dataUrl));
+    if (hasPageBreak && !hasText) {
+      breakAfter = true;
+      continue;
+    }
+    if (hasPageBreak) breakAfter = true;
+    contentBlocks.push(b);
+  }
+
+  const lines: JSONContent[] = contentBlocks.map((b, idx) => {
+    const styleIdLower = (b.styleId ?? "").toLowerCase();
+    const field =
+      styleIdLower === "title"
+        ? "title"
+        : styleIdLower === "subtitle"
+          ? "subtitle"
+          : (fields[idx] ?? null);
+    const fmt = b.format;
+    const styleParts: string[] = [];
+    const align = fmt?.align ?? "center";
+    styleParts.push(`text-align:${align}`);
+
+    const mt = twipsToPtCss(fmt?.spaceBefore);
+    const mb = twipsToPtCss(fmt?.spaceAfter);
+    if (mt) styleParts.push(`margin-top:${mt}`);
+    else if (field === "title") styleParts.push("margin-top:72pt");
+    else if (field === "author") styleParts.push("margin-top:48pt");
+
+    if (mb) styleParts.push(`margin-bottom:${mb}`);
+    else if (field === "title") styleParts.push("margin-bottom:12pt");
+    else if (field === "subtitle") styleParts.push("margin-bottom:24pt");
+    else if (field === "author") styleParts.push("margin-bottom:6pt");
+    else if (field === "date") styleParts.push("margin-bottom:12pt");
+
+    const hasRunSize = (b.runs ?? []).some((r) => typeof r.sizeHalfPoints === "number" && r.sizeHalfPoints > 0);
+    if (!hasRunSize && field && COVER_FALLBACK_STYLES[field]) {
+      const sizeMatch = /font-size:[^;]+/.exec(COVER_FALLBACK_STYLES[field])?.[0];
+      const weightMatch = /font-weight:[^;]+/.exec(COVER_FALLBACK_STYLES[field])?.[0];
+      const colorMatch = /color:[^;]+/.exec(COVER_FALLBACK_STYLES[field])?.[0];
+      if (sizeMatch) styleParts.push(sizeMatch);
+      if (weightMatch) styleParts.push(weightMatch);
+      if (colorMatch && !(b.runs ?? []).some((r) => Boolean(r.color))) styleParts.push(colorMatch);
+    }
+
+    const inline = runsToPmInline(b.runs);
+    return {
+      type: "coverLine",
+      attrs: {
+        field,
+        editable: true,
+        presentation: [field === "title" ? "h1" : "p", { style: styleParts.join(";") }],
+      },
+      content: inline,
+    };
+  });
+
+  if (!lines.length) {
+    lines.push({
+      type: "coverLine",
+      attrs: {
+        field: "title",
+        editable: true,
+        presentation: ["h1", { style: `text-align:center;${COVER_FALLBACK_STYLES.title}` }],
+      },
+      content: [{ type: "text", text: "文档标题" }],
+    });
+  }
+
+  return {
+    type: "coverPage",
+    attrs: {
+      blockId: allocBlockId(),
+      docxIndex: groupBlocks[0]?.docxIndex !== null && groupBlocks[0]?.docxIndex !== undefined
+        ? String(groupBlocks[0].docxIndex)
+        : null,
+      owned: true,
+      breakAfter,
+    },
+    content: lines,
+  };
+}
+
 function tryDecodeSdtSpecialBlock(block: Block, allocBlockId: () => string): JSONContent | null {
   const xml = block.originalXml ?? "";
   if (!xml || !xml.includes("<w:sdt")) return null;
@@ -725,15 +823,20 @@ export function docxModelToPmJson(
     ) {
       flushLists();
       const groupId = block.sdtShell.group;
-      const combinedXmlParts: string[] = [];
+      const groupBlocks: Block[] = [];
       let cursor = blockIdx;
       while (cursor < parsed.blocks.length && parsed.blocks[cursor].sdtShell?.group === groupId) {
-        if (parsed.blocks[cursor].originalXml) combinedXmlParts.push(parsed.blocks[cursor].originalXml!);
+        groupBlocks.push(parsed.blocks[cursor]);
         cursor += 1;
+      }
+      if (/docPartGallery\b[^>]*val="Cover Pages"/i.test(block.sdtShell.openXml)) {
+        blockIdx = cursor - 1;
+        topContent.push(buildCoverPageFromBlocks(groupBlocks, allocBlockId));
+        continue;
       }
       const syntheticBlock: Block = {
         ...block,
-        originalXml: combinedXmlParts.join(""),
+        originalXml: groupBlocks.map((b) => b.originalXml ?? "").join(""),
       };
       const decodedSdtGroup = tryDecodeSdtSpecialBlock(syntheticBlock, allocBlockId);
       if (decodedSdtGroup) {
