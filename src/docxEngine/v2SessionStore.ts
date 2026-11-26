@@ -18,6 +18,8 @@ export interface DocxV2CommentItem {
 export interface DocxV2SessionEntry {
   baseBytes: Uint8Array;
   initialPmDoc: JSONContent | null;
+  /** 编辑器最新实时 ProseMirror JSON（供切标签、重载与后台 saveAll 零 HTML 保存）。 */
+  pmDoc: JSONContent | null;
   styleOverrides: Record<string, DocxStylePatch>;
   headerFooterOverrides: Record<
     string,
@@ -46,11 +48,19 @@ export function setDocxV2BaseSession(
   sessions.set(relPath, {
     baseBytes,
     initialPmDoc,
+    pmDoc: initialPmDoc ?? existing?.pmDoc ?? null,
     styleOverrides: existing?.styleOverrides ?? {},
     headerFooterOverrides: existing?.headerFooterOverrides ?? {},
     noteOverrides: existing?.noteOverrides ?? {},
     comments: existing?.comments ?? [],
   });
+}
+
+/** 同步当前 BDocx 会话的实时 ProseMirror JSON（供切标签恢复与后台 saveAll 零 HTML 写回）。 */
+export function updateDocxV2PmDoc(relPath: string, pmDoc: JSONContent): void {
+  const existing = sessions.get(relPath);
+  if (!existing) return;
+  existing.pmDoc = pmDoc;
 }
 
 export function getDocxV2Session(relPath: string): DocxV2SessionEntry | null {
@@ -120,6 +130,7 @@ export function commitDocxV2SavedBytes(relPath: string, nextBytes: Uint8Array): 
   sessions.set(relPath, {
     baseBytes: nextBytes,
     initialPmDoc: null,
+    pmDoc: existing?.pmDoc ?? null,
     styleOverrides: {},
     headerFooterOverrides: {},
     noteOverrides: {},

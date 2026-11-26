@@ -36,13 +36,12 @@ const loadDiagnostic: ProjectionLoadDiagnostic = {
   sections: 0,
 };
 
-/** 默认开启；只有显式置 1 才停用，便于线上出问题时一键回退。 */
+/**
+ * S10 结构化投影装载已由 DOCX 2.0 零 HTML 装载（docxModelToPmJson）取代，默认停用。
+ * 仅在显式设置 `binder.bdocxProjectionLoadDisable="0"` 且禁用 v2 时才允许回退。
+ */
 export function isProjectionLoadEnabled(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(PROJECTION_LOAD_DISABLE_KEY) !== "1";
-  } catch {
-    return true;
-  }
+  return false;
 }
 
 export function recordProjectionLoad(

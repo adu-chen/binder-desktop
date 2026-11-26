@@ -12,6 +12,8 @@
 
 # 结构化保存迁移路线（第 3 步）
 
+> **路线演进声明（2026-11-26 人类裁决）**：本文原 S10 切片（Rust `DocProjection` + `doc.apply_block_changes`）作为过渡中间轨，**已被 DOCX 2.0 零 HTML 彻底切轨路线取代**（见 §7）。S10 轨道将在 Phase A 中下线，防止与 DOCX 2.0 写回产生优先级冲突；工作区独立 `.html`/`.htm` 文件（`editFormat = "html_file"`）属独立业务分支，完全不受影响。
+
 > 前置已完成：读侧默认改用结构化投影装载（`a44dc14`），失败回退 HTML；
 > 影子比较在 5 份真实文档上收敛（除已接受的代码块换行与"记录+暂定通过"的分页差异）。
 
@@ -80,9 +82,21 @@
 - 分页缝页码差异按"记录 + 暂定通过"处理（见 ED-X-R-04），不在本路线内。
 - 表格上下移动/整表选中待人类补充复现步骤。
 
+## §7 DOCX 2.0 彻底切轨与 HTML 路径退役路线（2026-11-26 生效）
+
+目标：彻底消除 BDocx 编辑链的三轨并存（Legacy HTML / S10 / DOCX 2.0），实现 **100% 零 HTML 打开、恢复、后台保存与原位外科写回**；同时**严格隔离并保护工作区独立 `.html`/`.htm` 文件（`editFormat = "html_file"`）的独立业务分支**。
+
+| 阶段 | 范围与核心改动 | 验收门槛 |
+|---|---|---|
+| **Phase A · 停 S10 与基线修复** | 停用 `isStructuredSaveEnabled()` / `isProjectionLoadEnabled()` 抢跑分支；`restoreSessionSnapshots` 补齐 `prefetchDocxV2BaseSession`；保存优先级唯一收敛至 DOCX 2.0。 | 活动与恢复标签 100% 持有 `v2Sess.baseBytes`；S10 不再拦截 `styleOverrides`/`headerFooterOverrides`/`noteOverrides`/`comments`。 |
+| **Phase B · 零 HTML 装载与会话真值切换** | 后端新增受控原包读取（`is_bdocx` + `baseline` + 字节/样式报告）；`openDocument` / `Editor.tsx` 正式消费 `parseDocx` + `docxModelToPmJson`（`initialPmDoc`）装载；`edStore` BDocx `editFormat` 与持久化快照切至 OOXML-Native PM JSON（与 `html_file` 彻底解耦）；`saveSessionInBackground` 直接持 PM JSON 保存。 | 打开、冷启动恢复、切标签与 `saveAll` 零 `doc.open_for_edit` / `generateJSON(html)` 调用；独立 `.html`/`.htm` 文件打开/编辑/源码/保存零回归。 |
+| **Phase C · 补齐 `pmToDocxPatch.ts` 8 类写回缺口** | 在 `src/docxEngine/pmToDocxPatch.ts` 实现新建图片与函数图（`word/media/`、`.rels`、`[Content_Types].xml`、`wp:docPr/@descr`）、公式（OMML）、新建超链接、新建列表、新建受保护对象与高级块（`columnChart`/`shape`/`callout`/`coverPage`/`tocBlock`）原生 OOXML 写回；彻底删除 `DOCX_V2_PATCH_REQUIRES_NATIVE_FALLBACK` 与 `v2Loader="0"` 回滚。 | 全部 8 类场景新建→保存→重开真机与单测往返通过，通过 `ooxml_validator` 硬校验，函数图重开恢复 `编辑函数` 入口。 |
+| **Phase D · 退役旧通道与跨模块收口** | 退役 BDocx 编辑链对 `doc.open_for_edit` / `doc.save_from_edit` / `doc.apply_block_changes` 与 S10 模块的调用；评估并收口 AG（`ag/blocks.rs` + `bdocx-agent-capabilities.json`）与 DE（`de/routes.rs`）的 HTML 契约；保留 `prv.export`、`ws.create_doc`、`@xxx.docx` 提取与 `ooxml_validator`；`route_save_ooxml_package` 补齐 `SM-DOC-01` 状态广播。 | `governance:audit` 0 error；前端/Rust 全量测试通过；工作区 `.html`/`.htm` 独立测试全绿。 |
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |---|---|---|
 | 2026-11-13 | `1c3f903` 之后 | 首次登记路线与切片 |
 | 2026-11-24 | 归档修订 | 归入 DOCX 专题，统一变更记录格式。 |
+| 2026-11-26 | DOCX 2.0 切轨 | 声明 S10 中间轨被 DOCX 2.0 全面取代，新增 §7 四阶段（Phase A–D）零 HTML 彻底切轨实施路线与 `html_file` 独立分支保护条款。 |

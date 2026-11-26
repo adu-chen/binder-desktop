@@ -33,7 +33,7 @@ en: EditDraft
 forbidden: 草稿副本, draft文件, 临时编辑文件, 编辑副本
 -->
 EditDraft 是 b-docx 的一种来源形态：原生 docx 进入编辑前创建的同目录副本（命名
-`{stem}.draft.docx`，严格以后缀 `.endsWith(".draft.docx")` 判定）。**原生 docx**（`is_bdocx = false`）点击进入 `PRV` 原生只读流式分页预览（`DocxPreview`），经「创建编辑草稿 / 打开编辑草稿」（`doc.create_draft(overwrite=false)`）复制或定位既有 EditDraft 后进 `ED` HTML 编辑态；EditDraft 点击直接进编辑。编辑作用于 EditDraft、原 docx 始终只读不被改动；落盘经纯 Rust 编辑链 `native_docx` HTML→docx 往返（§2.1）。
+`{stem}.draft.docx`，严格以后缀 `.endsWith(".draft.docx")` 判定）。**原生 docx**（`is_bdocx = false`）点击进入 `PRV` 原生只读流式分页预览（`DocxPreview`），经「创建编辑草稿 / 打开编辑草稿」（`doc.create_draft(overwrite=false)`）复制或定位既有 EditDraft 后进 `ED` DOCX 2.0 零 HTML 编辑态；EditDraft 点击直接进编辑。编辑作用于 EditDraft、原 docx 始终只读不被改动；落盘经 DOCX 2.0 统一 OOXML 引擎外科写回与 `doc.save_ooxml_package` 硬校验原子落盘（§2.1）。
 
 <!-- TERM
 term_id: TERM-DOC-003
@@ -63,10 +63,7 @@ BDocx 样式子集中由 `tableCell/tableHeader.backgroundColor` 与 DOCX `w:tcP
 单元格不透明纯色及主题底纹填充。支持显式 `#RRGGBB`、清除以及基于 `w:themeFill` + `w:themeFillTint/Shade`
 的主题色计算映射；透明度、渐变和图案不属于该术语的支持子集。
 
-b-docx 是 Binder 内可编辑的 docx 类文档，区别于原生 `.docx`。它的编辑态由 DOC 编辑链将 docx
-字节转换为 HTML / ProseMirror 统一编辑模型，ED 只编辑该 HTML 模型，保存时再由 DOC 转回 docx
-字节并经 WS 落盘。来源包括：原生 docx 经 `doc.create_draft(overwrite=false)` 生成或打开的 EditDraft（`*.draft.docx`）、
-文件树新建的 docx 文档、Agent 创建的 docx 文档。原生 `.docx`（`is_bdocx = false`）只走 PRV 原生只读预览路径，不进入 `doc.open_for_edit` / `doc.save_from_edit`。
+b-docx 是 Binder 内可编辑的 docx 类文档，区别于原生 `.docx`。2026-11-26 起全面切换至 **DOCX 2.0 零 HTML 统一架构**：打开时由 DOC 校验 `is_bdocx` 并提供原包字节流与磁盘基线，前端统一 OOXML 引擎（`src/docxEngine/`）直接解析为 OOXML-Native ProseMirror JSON 模型供 ED 编辑；保存时由 `pmToDocxPatch.ts` 基于原包字节执行全对象外科手术式 OOXML 写回，经 `doc.save_ooxml_package` 通过 Rust `ooxml_validator` 硬门禁后经 WS 原子落盘。来源包括：原生 docx 经 `doc.create_draft(overwrite=false)` 生成或打开的 EditDraft（`*.draft.docx`）、文件树新建的 docx 文档、Agent 创建的 docx 文档。原生 `.docx`（`is_bdocx = false`）只走 PRV 原生只读预览路径，不进入 BDocx 编辑写回通道。**工作区独立 `.html`/`.htm` 文件（`editFormat = html_file`）属于独立业务分支，不受 BDocx 切除 HTML 路径影响。**
 
 ## §1 文档定位
 
@@ -82,12 +79,13 @@ REQ-CORE-004 → REQ-DOC-001~005（DOC L1）→ 本文 RULE/CHAIN/CONSTRAINT/TER
 ## §2 转换管线架构（双链分离 · 零外部二进制）
 
 ```
-打开编辑   b-docx ──纯Rust native_docx(OOXML解码 + block_backfill)──→ HTML/统一编辑模型 ──→ ED 装载
-保存往返   ED 编辑模型(HTML) ──纯Rust native_docx(外科手术Patch)──→ docx 字节流 ──经 WS 原子落盘──→ BDocx
-只读预览   原生 .docx/.pptx ──PRV 前端 GenOffice 原生引擎──→ PRV 呈现（零 LibreOffice）
+打开编辑   b-docx ──DOC is_bdocx+基线读包 ──→ src/docxEngine/(parseDocx + docxModelToPmJson) ──→ ProseMirror OOXML-Native 模型 ──→ ED 装载（零 HTML）
+保存往返   ED ProseMirror JSON + baseBytes ──src/docxEngine/pmToDocxPatch ──→ docx 字节包 ──doc.save_ooxml_package(ooxml_validator + WS 原子落盘)──→ BDocx
+只读预览   原生 .docx/.pptx ──PRV 前端统一原生引擎──→ PRV 呈现（零 LibreOffice）
            xlsx/xls         ──Rust calamine──→ TablePreview 呈现
-文本导出   md/markdown/txt ↔ docx ──纯Rust doc 导出引擎──→ 工作区目标文件（零 Pandoc）
+文本导出   md/markdown/txt/html ↔ docx ──纯Rust doc 导出引擎──→ 工作区目标文件（零 Pandoc；与编辑链隔离）
 引用读取   @xxx.docx        ──DOC 原生 OOXML 文本提取──→ REF/AG data-only 上下文
+独立HTML   workspace *.html/*.htm ──独立 html_file 业务分支（ws.read_doc / ws.save_doc）──→ 不受 BDocx 切轨影响
            旧版 .doc/.ppt   ──声明不支持──→ 引导「本地打开」/ 外部转换
 ```
 
@@ -442,9 +440,16 @@ BR-DOC-DATA-002：保存时校验每个受保护顶层来源唯一且仍在编�
 ### 自动目录的字段写回
 
 未编辑的目录保留原 XML。已支持的目录更新在保留源 SDT 属性、目录标题段落及可匹配条目样式的前提下更新字段结果。新条目指向正文标题书签，并写回链接、PAGEREF 与已取得的页面标签。复杂自定义字段保留来源，无法安全更新时明确拒绝写入。
-### DOCX 2.0 原位外科包保存通道（`doc.save_ooxml_package`）
+### DOCX 2.0 唯一主链与旧 HTML/S10 路径全面退役（2026-11-26 人类裁决）
 
-BR-DOC-DATA-002：DOCX 2.0（路线 B）新增 `doc.save_ooxml_package` 通道（`DOC-DOC-CONVERT-245`），供前端统一引擎 `src/docxEngine/pmToDocxPatch.ts` 直接提交零 HTML 外科写回的 `.docx` 字节流。后端强制执行四道门禁：① `is_bdocx` 后缀校验（原生 `.docx` 仍严禁直写）；② `WS_SAVE_CONFLICT` 磁盘基线并发校验；③ `ooxml_validator::validate_docx_bytes` 结构/关系/`CT_Settings`/`CT_SectPr` 硬校验；④ `save_atomic_sm` 原子写盘与新基线回传。`style_subset.rs` `VERIFIED` SSOT 同步纳入 6 项 DOCX 2.0 已验证能力：`ooxml_surgical_save`、`style_registry_roundtrip`、`tab_stops`、`header_footer_fields`、`footnotes_endnotes`、`cjk_typography`，与 `BDocxCapabilityManifest 2.0.0` 四方对齐。
+BR-DOC-DATA-002：自 2026-11-26 起，BDocx 编辑链**彻底切换至 DOCX 2.0 零 HTML 统一架构**，不再保留 HTML 双轨或 S10 中间轨：
+1. **唯一打开主链**：DOC 侧提供 `is_bdocx` 强校验、原包字节与磁盘基线（`baseline`）及只读样式/保护诊断，前端统一引擎 `src/docxEngine/`（`parseDocx` → `docxModelToPmJson`）直接生成 OOXML-Native ProseMirror JSON 装载编辑器，彻底退役 `doc.open_for_edit` 的 HTML 编辑装载路径与 S10 `DocProjection` 装载路径。
+2. **唯一保存主链（`doc.save_ooxml_package`，`DOC-DOC-CONVERT-245`）**：前端 `src/docxEngine/pmToDocxPatch.ts` 补齐新建图片/函数图（`word/media/` 与关系打包）、公式、超链接、列表、受保护对象及高级块的原生 OOXML 写回，彻底移除 `DOCX_V2_PATCH_REQUIRES_NATIVE_FALLBACK` 回退；后端 `doc.save_ooxml_package` 强制执行四道门禁（① `is_bdocx` 校验；② `WS_SAVE_CONFLICT` 基线校验；③ `ooxml_validator::validate_docx_bytes` 结构/关系/`CT_Settings`/`CT_SectPr` 硬校验；④ `save_atomic_sm` 原子写盘、时间轴记录与 DE 效果态同步），并接入 `SM-DOC-01` 状态广播。彻底退役 `doc.save_from_edit`（HTML 写回）与 `doc.apply_block_changes`（S10 块级写回）的编辑保存角色。
+3. **明确保留边界（不误伤独立业务）**：
+   - 工作区独立 `.html`/`.htm` 文件（`editFormat = html_file`，经 `ws.read_doc` / `ws.save_doc`）属于独立业务分支，完全不受影响；
+   - Rust `native_docx` 仅收缩保留为非编辑主链能力：`ooxml_validator` 硬校验、`prv.export`（`md/txt/html ↔ docx` 导出）、`ws.create_doc` 初始空白 `.docx` 生成、`@xxx.docx` 纯文本提取及 `doc.create_draft`。
+4. **四方能力对齐**：`style_subset.rs` `VERIFIED` SSOT 同步纳入 6 项 DOCX 2.0 已验证能力（`ooxml_surgical_save`、`style_registry_roundtrip`、`tab_stops`、`header_footer_fields`、`footnotes_endnotes`、`cjk_typography`），与 `BDocxCapabilityManifest 2.0.0` 四方对齐。
 
 | 2026-11-23 | XLSX G2 | 新增标准 XLSX 工作簿技术规则与需求映射。 |
 | 2026-11-25 | v2.16 | DOCX 2.0（Phase 1–6b）：新增 `doc.save_ooxml_package`（`DOC-DOC-CONVERT-245`）零 HTML 外科写回原子通道与 `ooxml_validator` 硬门；`style_subset.rs` `VERIFIED` SSOT 同步纳入 6 项 DOCX 2.0 能力并对齐 `BDocxCapabilityManifest 2.0.0`。 |
+| 2026-11-26 | v2.17 | DOCX 2.0 彻底切轨（人类裁决）：统一 §0/§2 与文末架构口径，确立 DOCX 2.0 为 BDocx 唯一零 HTML 打开/保存主链，声明彻底退役 `doc.open_for_edit` HTML 装载、S10 投影/块写回、`doc.save_from_edit` 与 `NATIVE_FALLBACK`；明确保护工作区独立 `.html`/`.htm`（`html_file`）业务分支及 `prv.export`/`@xxx.docx`/`ws.create_doc` 保留边界。 |

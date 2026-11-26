@@ -1,26 +1,13 @@
-const V2_LOADER_STORAGE_KEY = "binder.docx.v2Loader";
-
 export const DOCX_ENGINE_VERSION = "2.0.0" as const;
 
 /**
- * DOCX 2.0（路线 B）零 HTML 装载与 OOXML 外科写回开关。
- * Phase 5 起默认开启；仅当显式写入 "0" 时安全回退至 legacy 路径。
+ * DOCX 2.0（路线 B）零 HTML 装载与 OOXML 外科写回已于 Phase D 全面切轨并退役旧 HTML 回退，
+ * 恒返回 true；保留导出函数以兼容既有调用方。
  */
 export function isDocxV2LoaderEnabled(): boolean {
-  try {
-    if (typeof localStorage === "undefined") return true;
-    return localStorage.getItem(V2_LOADER_STORAGE_KEY) !== "0";
-  } catch {
-    return true;
-  }
+  return true;
 }
 
-export function setDocxV2LoaderEnabled(enabled: boolean): void {
-  try {
-    if (typeof localStorage === "undefined") return;
-    if (enabled) localStorage.setItem(V2_LOADER_STORAGE_KEY, "1");
-    else localStorage.setItem(V2_LOADER_STORAGE_KEY, "0");
-  } catch {
-    // 受限存储环境忽略
-  }
+export function setDocxV2LoaderEnabled(_enabled: boolean): void {
+  // Phase D 已退役 v2Loader="0" 回滚开关，保留空操作导出以维持 API 稳定。
 }

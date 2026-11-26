@@ -446,4 +446,42 @@ describe("docService · EditDraft 创建、BDocx 路由与 PageSetup 透传", ()
       }),
     );
   });
+
+  // covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+  it("openOoxmlPackage 调用 doc.open_ooxml_package 并解码原包字节与 pageSetup", async () => {
+    const { openOoxmlPackage } = await import("./docService");
+    const raw = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    const pageSetup = {
+      paperSize: "A4",
+      orientation: "portrait",
+      marginTopMm: 25.4,
+      marginRightMm: 25.4,
+      marginBottomMm: 25.4,
+      marginLeftMm: 25.4,
+      columns: 1,
+      showPageNumber: false,
+    };
+    invokeMock.mockResolvedValueOnce({
+      correlation_id: "c6",
+      result: {
+        format: "ooxml",
+        docx_base64: btoa(String.fromCharCode(...raw)),
+        baseline: "88",
+        page_setup: pageSetup,
+      },
+    });
+    const res = await openOoxmlPackage("docs/v2.draft.docx");
+    expect(Array.from(res.bytes)).toEqual(Array.from(raw));
+    expect(res.baseline).toBe("88");
+    expect(res.pageSetup).toEqual(pageSetup);
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      "dispatch",
+      expect.objectContaining({
+        request: expect.objectContaining({
+          command: "doc.open_ooxml_package",
+          params: { relPath: "docs/v2.draft.docx" },
+        }),
+      }),
+    );
+  });
 });

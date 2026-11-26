@@ -17,17 +17,12 @@ export interface StructuredSnapshot {
 }
 
 /**
- * 结构化保存开关：**默认开启**；置 "0" 可回退整篇 HTML 保存。
- * 任何异常或未覆盖的结构场景仍会自动回退 HTML（见 saveDocxDocument）。
+ * S10 结构化块级保存已由 DOCX 2.0 原位外科写回（patchDocxFromPmJson → doc.save_ooxml_package）取代，默认停用。
  */
 export const STRUCTURED_SAVE_KEY = "binder.bdocxStructuredSave";
 
 export function isStructuredSaveEnabled(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(STRUCTURED_SAVE_KEY) !== "0";
-  } catch {
-    return true;
-  }
+  return false;
 }
 
 const snapshots = new Map<string, StructuredSnapshot>();

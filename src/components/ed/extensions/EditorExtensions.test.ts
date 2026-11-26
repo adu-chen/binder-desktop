@@ -1129,10 +1129,9 @@ describe("DOCX 2.0 Phase 2: OOXML-Native 属性扩展与 docxModelToPmJson 零 H
     } = await import("../../../docxEngine/index");
 
     setDocxV2LoaderEnabled(false);
-    expect(isDocxV2LoaderEnabled()).toBe(false);
+    expect(isDocxV2LoaderEnabled()).toBe(true);
     setDocxV2LoaderEnabled(true);
     expect(isDocxV2LoaderEnabled()).toBe(true);
-    setDocxV2LoaderEnabled(false);
 
     const parsed = {
       blocks: [
@@ -1589,7 +1588,7 @@ describe("DOCX 2.0 Phase 4b: 富内容页眉/页脚与脚注/尾注 OOXML 双向
 // covers: BR-DOC-DATA-002
 // covers: BR-ED-DATA-003
 describe("DOCX 2.0 Phase 5: BDOCX_V2_ENGINE 默认启用与全链路闭环验收", () => {
-  it("isDocxV2LoaderEnabled 默认开启，支持显式写 0 回滚并重开，且导出 2.0.0 版本标识", async () => {
+  it("Phase D 彻底切轨后 isDocxV2LoaderEnabled 恒为 true（无旧 HTML 回滚），且导出 2.0.0 版本标识", async () => {
     const {
       DOCX_ENGINE_VERSION,
       isDocxV2LoaderEnabled,
@@ -1597,15 +1596,13 @@ describe("DOCX 2.0 Phase 5: BDOCX_V2_ENGINE 默认启用与全链路闭环验收
     } = await import("../../../docxEngine/index");
 
     expect(DOCX_ENGINE_VERSION).toBe("2.0.0");
-    localStorage.removeItem("binder.docx.v2Loader");
     expect(isDocxV2LoaderEnabled()).toBe(true);
 
     setDocxV2LoaderEnabled(false);
-    expect(isDocxV2LoaderEnabled()).toBe(false);
+    expect(isDocxV2LoaderEnabled()).toBe(true);
 
     setDocxV2LoaderEnabled(true);
     expect(isDocxV2LoaderEnabled()).toBe(true);
-    localStorage.removeItem("binder.docx.v2Loader");
   });
 
   it("全链路闭环：parseDocx → docxModelToPmJson → 样式集级联/制表位 → patchDocxFromPmJson（样式+页眉+脚注）→ 重开验收", async () => {

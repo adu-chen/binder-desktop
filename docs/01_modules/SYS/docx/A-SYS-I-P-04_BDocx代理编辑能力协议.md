@@ -47,7 +47,7 @@ BDocx 代理编辑的“可用”不是单一布尔值。一项编辑器 UI 能�
 |---|---|---|
 | manifestId | 清单稳定标识 | 版本间不变 |
 | version | 语义版本 | 任一能力或参数契约变化必须递增 |
-| editableKind / contentFormat | 适用编辑模型 | 固定为 bdocx / html |
+| editableKind / contentFormat | 适用编辑模型 | `editableKind` 固定为 `bdocx`；DOCX 2.0 切轨后 BDocx 编辑模型向 OOXML-Native ProseMirror JSON 收敛（注：当前 `manifest 2.0.0` 在 AG/DE 适配完成前暂保留 `contentFormat: "html"` 字段校验，待切轨 Phase D 同步升版；工作区独立 `.html`/`.htm` 文件 `html_file` 属独立业务分支不受影响） |
 | styleOps | StyleOp 批上限、rangeUnit、mark、mark attrs、块属性 | mark 名必须使用编辑器真实名称；rangeUnit 固定为 utf16_code_unit |
 | tableOps | TableOperation 名、必填字段、字段类型 | 静态形状；动态可用性仍由 list_tables 给出 |
 | imageOps | ImageOperation 名、必填字段、字段类型、项目来源约束 | 静态形状；当前图片实例、Block 锚与项目资源仍由 list_images 给出 |
@@ -250,3 +250,4 @@ status: mapped
 | 2026-11-07 | v1.7 | DOCX-NATIVE-ENGINE-01：更新能力基线等级，加粗/斜体/下划线/删除线/上下标/代码/链接/高亮底纹及合并表格单元格全面实测闭合为 verified，对齐 bdocx-agent-capabilities.json。 |
 | 2026-11-09 | v1.8 | DOCX-NATIVE-ALIGNMENT-01：诚实消除 v1.7 与 `bdocx-agent-capabilities.json`（v1.6.0）之间的四方撕裂，明确当前 `manifest 1.6.0` 实况基线与 Phase 2–5 四方对齐/真实语料往返测试闭环后的升档条件，补充受保护复杂 OOXML 与新原生 OOXML 能力的 `manualOnly` 边界，并声明退役历史图片布局标记机制。 |
 | 2026-11-25 | v2.0 | DOCX 2.0（Phase 5–6b）：`BDocxCapabilityManifest` 正式升版至 **`2.0.0`**，四方对齐 `bdocx-agent-capabilities.json` 与 Rust `style_subset.rs` `VERIFIED` SSOT，新增 6 项 `verified` 能力（`ooxml_surgical_save`、`style_registry_roundtrip`、`tab_stops`、`header_footer_fields`、`footnotes_endnotes`、`cjk_typography`）。 |
+| 2026-11-26 | v2.1 | DOCX 2.0 彻底切轨（人类裁决）：明确 BDocx 编辑模型向 OOXML-Native ProseMirror JSON 收敛，过渡期标注 `manifest 2.0.0` `contentFormat` 字段待 Phase D 随 AG/DE 适配同步升版，并声明工作区独立 `.html`/`.htm` 文件（`html_file`）业务分支不受影响。 |

@@ -516,26 +516,50 @@ describe("edService openDocument 路由（BR-ED-DATA-002 md/docx 统一编辑模
     });
   });
 
-  it("*.draft.docx → doc.open_for_edit HTML 模型（editFormat=html）", async () => {
+  async function makeMinimalDocxBase64(text: string): Promise<string> {
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+    );
+    zip.file(
+      "_rels/.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`,
+    );
+    return zip.generateAsync({ type: "base64" });
+  }
+
+  it("*.draft.docx → doc.open_ooxml_package DOCX 2.0 零 HTML 装载并写入 v2SessionStore", async () => {
+    const { clearDocxV2Session, getDocxV2Session } = await import("../docxEngine/index");
     edStore.reset();
+    clearDocxV2Session("notes/y.draft.docx");
+    const b64 = await makeMinimalDocxBase64("零HTML段落");
     invokeMock.mockResolvedValue(ok({
-      format: "docx",
-      html: "<p>h</p>",
+      format: "ooxml",
+      docx_base64: b64,
       baseline: 22,
-      style_report: { notices: ["字体样式需要复核"] },
+      page_setup: null,
     }));
     await openDocument("notes/y.draft.docx");
     const s = edStore.getSnapshot();
-    expect(s).toMatchObject({ openPath: "notes/y.draft.docx", editFormat: "html", loadedContent: "<p>h</p>", baseline: 22 });
-    expect(s.styleNotices).toEqual(["字体样式需要复核"]);
-    expect(vi.mocked(invoke).mock.calls[0][1]).toMatchObject({ request: { command: "doc.open_for_edit" } });
+    expect(s).toMatchObject({ openPath: "notes/y.draft.docx", editFormat: "html", baseline: 22 });
+    const parsedDoc = JSON.parse(s.loadedContent ?? "") as { type: string };
+    expect(parsedDoc.type).toBe("doc");
+    expect(s.loadedContent).toContain("零HTML段落");
+    expect(getDocxV2Session("notes/y.draft.docx")?.baseBytes.byteLength).toBeGreaterThan(0);
+    expect(getDocxV2Session("notes/y.draft.docx")?.pmDoc?.type).toBe("doc");
+    expect(vi.mocked(invoke).mock.calls[0][1]).toMatchObject({ request: { command: "doc.open_ooxml_package" } });
     expect(vi.mocked(invoke).mock.calls[1][1]).toMatchObject({
       request: {
         command: "ed.persist_session_snapshot",
         params: {
           snapshot: {
             relPath: "notes/y.draft.docx",
-            content: "<p>h</p>",
             baseline: 22,
             editFormat: "html",
             dirty: false,
@@ -543,38 +567,31 @@ describe("edService openDocument 路由（BR-ED-DATA-002 md/docx 统一编辑模
         },
       },
     });
+    clearDocxV2Session("notes/y.draft.docx");
   });
 
-  it("后端登记的 BDocx 普通 .docx → doc.open_for_edit HTML 模型", async () => {
+  it("后端登记的 BDocx 普通 .docx → doc.open_ooxml_package 零 HTML 模型", async () => {
+    const { clearDocxV2Session } = await import("../docxEngine/index");
     edStore.reset();
+    clearDocxV2Session("notes/generated.docx");
     wsStore._projectDocs([{ relPath: "notes/generated.docx", docType: "docx", isDir: false, isBDocx: true }]);
-    invokeMock.mockResolvedValue(ok({ format: "docx", html: "<p>h</p>", baseline: 23, style_report: { notices: [] } }));
+    const b64 = await makeMinimalDocxBase64("生成文档");
+    invokeMock.mockResolvedValue(ok({ format: "ooxml", docx_base64: b64, baseline: 23, page_setup: null }));
     await openDocument("notes/generated.docx");
     expect(edStore.getSnapshot()).toMatchObject({
       openPath: "notes/generated.docx",
       editFormat: "html",
-      loadedContent: "<p>h</p>",
       baseline: 23,
     });
-    expect(vi.mocked(invoke).mock.calls[0][1]).toMatchObject({ request: { command: "doc.open_for_edit" } });
-    expect(vi.mocked(invoke).mock.calls[1][1]).toMatchObject({
-      request: {
-        command: "ed.persist_session_snapshot",
-        params: {
-          snapshot: {
-            relPath: "notes/generated.docx",
-            content: "<p>h</p>",
-            baseline: 23,
-            editFormat: "html",
-            dirty: false,
-          },
-        },
-      },
-    });
+    expect(JSON.parse(edStore.getSnapshot().loadedContent ?? "")).toMatchObject({ type: "doc" });
+    expect(vi.mocked(invoke).mock.calls[0][1]).toMatchObject({ request: { command: "doc.open_ooxml_package" } });
+    clearDocxV2Session("notes/generated.docx");
   });
 
-  it("BDocx openDocument 与 saveDocxDocument 保留并转发文档级 pageSetup", async () => {
+  it("BDocx openDocument 与 saveDocxDocument 保留 pageSetup 并优先走 doc.save_ooxml_package", async () => {
+    const { clearDocxV2Session } = await import("../docxEngine/index");
     edStore.reset();
+    clearDocxV2Session("notes/layout.draft.docx");
     const initialSetup = {
       paperSize: "A4",
       orientation: "portrait",
@@ -589,11 +606,11 @@ describe("edService openDocument 路由（BR-ED-DATA-002 md/docx 统一编辑模
       showPageNumber: false,
       watermark: null,
     };
+    const b64 = await makeMinimalDocxBase64("正文");
     invokeMock.mockResolvedValueOnce(ok({
-      format: "docx",
-      html: "<p>正文</p>",
+      format: "ooxml",
+      docx_base64: b64,
       baseline: 30,
-      style_report: { notices: [] },
       page_setup: initialSetup,
     }));
     invokeMock.mockResolvedValueOnce(ok({}));
@@ -621,13 +638,14 @@ describe("edService openDocument 路由（BR-ED-DATA-002 md/docx 统一编辑模
     expect(outcome).toEqual({ ok: true });
     expect(invokeMock.mock.calls[2][1]).toMatchObject({
       request: {
-        command: "doc.save_from_edit",
+        command: "doc.save_ooxml_package",
         params: expect.objectContaining({
           relPath: "notes/layout.draft.docx",
-          pageSetup: updatedSetup,
+          baseline: 30,
         }),
       },
     });
+    clearDocxV2Session("notes/layout.draft.docx");
   });
 
   it(".html 独立文件 → ws.read_doc 富文本模型（editFormat=html_file）", async () => {
@@ -924,33 +942,39 @@ describe("versioned page metadata recovery and saved provenance",()=>{
     expect(saved.content).toContain("已接受");
     expect(saved.content).not.toContain("data-docx-revision-decision");
   });
-  it("saveDocxDocument clears cached docProjection and clean BDocx restore re-reads disk", async () => {
+  it("clean BDocx restore re-reads disk via doc.open_ooxml_package and populates v2SessionStore", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { clearDocxV2Session, getDocxV2Session } = await import("../docxEngine/index");
     const pageSetup = await setup();
     const path = "notes/color.draft.docx";
-    const initialHtml = '<p data-block-id="b1" data-docx-index="0">段落A</p>';
-    const editedHtml = '<p data-block-id="b1" data-docx-index="0"><span style="color: #ff0000">段落A</span></p>';
-    const projection = {
-      schemaVersion: 1,
-      blocks: [{ kind: "paragraph", blockId: "b1", docxIndex: 0, protected: false, style: {}, runs: [{ kind: "text", text: "段落A" }] }],
-    };
+    clearDocxV2Session(path);
+    async function buildB64(text: string): Promise<string> {
+      const zip = new JSZip();
+      zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+      zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+      zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`);
+      return zip.generateAsync({ type: "base64" });
+    }
+    const initialB64 = await buildB64("段落A");
+    const updatedB64 = await buildB64("段落B");
     invokeMock.mockImplementation((_cmd, args) => {
       const request = (args as { request: { command: string } }).request;
-      if (request.command === "doc.open_for_edit") {
-        return Promise.resolve(ok({ html: initialHtml, baseline: "101", style_report: { notices: [] }, page_setup: pageSetup, projection }));
+      if (request.command === "doc.open_ooxml_package") {
+        return Promise.resolve(ok({ format: "ooxml", docx_base64: initialB64, baseline: "101", page_setup: pageSetup }));
       }
-      if (request.command === "doc.save_from_edit") {
-        return Promise.resolve(ok({ baseline: "102", page_setup: pageSetup, source_anchors: { b1: 0 } }));
+      if (request.command === "doc.save_ooxml_package") {
+        return Promise.resolve(ok({ baseline: "102" }));
       }
       if (request.command === "ed.persist_session_snapshot") return Promise.resolve(ok({}));
       throw new Error(request.command);
     });
     await openDocument(path);
-    expect(getDocProjection(path)).not.toBeNull();
-    edStore.updateContent(path, editedHtml);
-    expect(await saveDocxDocument(editedHtml)).toEqual({ ok: true });
+    expect(getDocxV2Session(path)?.baseBytes.byteLength).toBeGreaterThan(0);
+    expect(await saveDocxDocument("<p>段落A</p>")).toEqual({ ok: true });
     expect(getDocProjection(path)).toBeNull();
 
-    // Clean (dirty: false) BDocx snapshot re-reads disk on restart so stale SQLite snapshot cannot override saved file.
+    // Clean (dirty: false) BDocx snapshot re-reads disk via doc.open_ooxml_package on restart and populates v2SessionStore.
+    clearDocxV2Session(path);
     invokeMock.mockReset();
     invokeMock.mockImplementation((_cmd, args) => {
       const request = (args as { request: { command: string } }).request;
@@ -958,7 +982,7 @@ describe("versioned page metadata recovery and saved provenance",()=>{
         return Promise.resolve(ok({
           snapshots: [{
             relPath: path,
-            content: initialHtml,
+            content: '{"type":"doc","content":[]}',
             baseline: "101",
             editFormat: "html",
             contentFormat: "html",
@@ -971,13 +995,16 @@ describe("versioned page metadata recovery and saved provenance",()=>{
           }],
         }));
       }
-      if (request.command === "doc.open_for_edit") {
-        return Promise.resolve(ok({ html: editedHtml, baseline: "102", style_report: { notices: [] }, page_setup: pageSetup }));
+      if (request.command === "doc.open_ooxml_package") {
+        return Promise.resolve(ok({ format: "ooxml", docx_base64: updatedB64, baseline: "102", page_setup: pageSetup }));
       }
       throw new Error(request.command);
     });
     const [restored] = await restoreSessionSnapshots();
-    expect(restored).toMatchObject({ content: editedHtml, baseline: "102", dirty: false, sessionVersion: 1 });
+    expect(restored).toMatchObject({ baseline: "102", dirty: false, sessionVersion: 1 });
+    expect(restored.content).toContain("段落B");
+    expect(getDocxV2Session(path)?.baseBytes.byteLength).toBeGreaterThan(0);
+    clearDocxV2Session(path);
   });
 });
 
@@ -1304,6 +1331,51 @@ describe("DOCX 2.0 Phase 6: saveDocxDocument 零 HTML 外科热路径与冲突�
 
       const conflictOutcome = await saveDocxDocument("<p>冲突正文</p>", false, undefined, "<p>冲突正文</p>", undefined, pmJson);
       expect(conflictOutcome).toMatchObject({ ok: false, conflict: true });
+      expect(commands).toContain("doc.save_ooxml_package");
+      expect(commands).not.toContain("doc.save_from_edit");
+    } finally {
+      clearDocxV2Session(relPath);
+    }
+  });
+
+  it("后台 BDocx 经 saveAllDocuments 保存时消费 v2SessionStore.pmDoc 走 doc.save_ooxml_package", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { clearDocxV2Session, setDocxV2BaseSession } = await import("../docxEngine/index");
+    const { updateDocxV2PmDoc } = await import("../docxEngine/v2SessionStore");
+
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+    zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+    zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>旧后台</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`);
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+
+    const relPath = "bg-v2.draft.docx";
+    tabsStore.reset();
+    closeStore.reset();
+    workspaceShell._projectActive({ workspaceId: "w1", rootPath: "/workspace" });
+    edStore.reset();
+    tabsStore.openDoc(relPath);
+    tabsStore.openDoc("other.md");
+    edStore.loadDoc(relPath, '{"type":"doc","content":[]}', 200, null, "html", "html", { activate: false });
+    edStore.updateContent(relPath, '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"新后台"}]}]}');
+    edStore.setTabState(relPath, "dirty");
+    setDocxV2BaseSession(relPath, baseBytes, null);
+    updateDocxV2PmDoc(relPath, {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "新后台" }] }],
+    });
+
+    const commands: string[] = [];
+    invokeMock.mockImplementation((_command, args) => {
+      const request = (args as { request: { command: string } }).request;
+      commands.push(request.command);
+      if (request.command === "doc.save_ooxml_package") return Promise.resolve(ok({ baseline: 201 }));
+      return Promise.resolve(ok({}));
+    });
+
+    try {
+      const result = await saveAllOpenDocuments();
+      expect(result.failed).toEqual([]);
       expect(commands).toContain("doc.save_ooxml_package");
       expect(commands).not.toContain("doc.save_from_edit");
     } finally {

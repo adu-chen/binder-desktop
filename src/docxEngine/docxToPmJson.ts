@@ -9,6 +9,17 @@ import type {
   TableModel,
 } from "./types";
 import { decodeFnPlotSpecFromAlt } from "../components/ed/extensions/ResizableImage";
+import { ommlToLatex } from "./math";
+
+function decodeXmlEntities(raw: string): string {
+  return raw
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
 
 function extractDocPrDescr(xml: string | null | undefined): string | null {
   if (!xml) return null;
@@ -16,12 +27,301 @@ function extractDocPrDescr(xml: string | null | undefined): string | null {
   if (!docPr) return null;
   const raw = /\bdescr="([^"]+)"/.exec(docPr)?.[1];
   if (!raw) return null;
-  return raw
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
+  return decodeXmlEntities(raw);
+}
+
+function extractDocPrTitle(xml: string | null | undefined): string | null {
+  if (!xml) return null;
+  const docPr = /<wp:docPr\b[^>]*\/?>/.exec(xml)?.[0];
+  if (!docPr) return null;
+  const raw = /\btitle="([^"]+)"/.exec(docPr)?.[1];
+  if (!raw) return null;
+  return decodeXmlEntities(raw);
+}
+
+function extractParagraphTextsFromXml(xml: string): string[] {
+  const paras: string[] = [];
+  const pRe = /<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g;
+  let pm: RegExpExecArray | null;
+  while ((pm = pRe.exec(xml)) !== null) {
+    const tParts: string[] = [];
+    const tRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:tab(?:\s[^>]*)?\/>/g;
+    let tm: RegExpExecArray | null;
+    while ((tm = tRe.exec(pm[1])) !== null) {
+      if (tm[0].startsWith("<w:tab")) tParts.push("\t");
+      else if (tm[1] !== undefined) tParts.push(decodeXmlEntities(tm[1]));
+    }
+    paras.push(tParts.join(""));
+  }
+  return paras;
+}
+
+function parseCssLenToPx(raw: string | undefined, fallback: number): number {
+  if (!raw) return fallback;
+  const m = raw.trim().match(/^(\d+(?:\.\d+)?)\s*(pt|px|in|cm|mm)?$/i);
+  if (!m) return fallback;
+  const n = Number.parseFloat(m[1]);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  const unit = (m[2] ?? "px").toLowerCase();
+  if (unit === "pt") return Math.round((n * 96) / 72);
+  if (unit === "in") return Math.round(n * 96);
+  if (unit === "cm") return Math.round((n * 96) / 2.54);
+  if (unit === "mm") return Math.round((n * 96) / 25.4);
+  return Math.round(n);
+}
+
+function tryDecodeColumnChartBlock(block: Block, allocBlockId: () => string): JSONContent | null {
+  const xml = block.originalXml ?? "";
+  if (!xml) return null;
+  const isBinderChart = xml.includes("Binder Column Chart") || (xml.includes("<c:chart") && xml.includes("descr=\"["));
+  if (!isBinderChart) return null;
+  const descr = extractDocPrDescr(xml);
+  if (!descr) return null;
+  try {
+    const parsed = JSON.parse(descr);
+    if (!Array.isArray(parsed) || !parsed.length) return null;
+    const columns = parsed
+      .filter((r): r is { label?: unknown; value?: unknown } => Boolean(r && typeof r === "object"))
+      .map((r) => ({
+        label: typeof r.label === "string" ? r.label : String(r.label ?? ""),
+        value: String(r.value ?? "0"),
+      }));
+    if (!columns.length) return null;
+    let title = "";
+    let barColor = "#4679a8";
+    const metaRaw = extractDocPrTitle(xml);
+    if (metaRaw) {
+      try {
+        const meta = JSON.parse(metaRaw) as { title?: unknown; barColor?: unknown };
+        if (typeof meta.title === "string") title = meta.title;
+        if (typeof meta.barColor === "string" && /^#[0-9a-f]{6}$/i.test(meta.barColor)) barColor = meta.barColor;
+      } catch {
+        title = metaRaw;
+      }
+    }
+    return {
+      type: "columnChart",
+      attrs: {
+        blockId: allocBlockId(),
+        docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+        columns,
+        title,
+        barColor,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function tryDecodeShapeBlock(block: Block, allocBlockId: () => string): JSONContent | null {
+  const xml = block.originalXml ?? "";
+  if (!xml) return null;
+
+  // 1) Binder VML shape (id="binder_shape_...")
+  const vShapeOpen = /<v:shape\b([^>]*)>/.exec(xml)?.[1];
+  if (vShapeOpen && /\bid="binder_shape_/.test(vShapeOpen)) {
+    const style = /\bstyle="([^"]+)"/.exec(vShapeOpen)?.[1] ?? "";
+    const widthMatch = /\bwidth:\s*([^;]+)/i.exec(style)?.[1];
+    const heightMatch = /\bheight:\s*([^;]+)/i.exec(style)?.[1];
+    const rotMatch = /\brotation:\s*(-?\d+(?:\.\d+)?)/i.exec(style)?.[1];
+    const fillColor = /\bfillcolor="([^"]+)"/i.exec(vShapeOpen)?.[1] ?? "#E0F2FE";
+    const strokeColor = /\bstrokecolor="([^"]+)"/i.exec(vShapeOpen)?.[1] ?? "#0369A1";
+    const strokeWeight = /\bstrokeweight="([^"]+)"/i.exec(vShapeOpen)?.[1];
+    const presetRaw = /\balt="([^"]+)"/i.exec(vShapeOpen)?.[1] ?? "rect";
+    const textParas = extractParagraphTextsFromXml(xml);
+    const text = textParas.join("\n").trim();
+    return {
+      type: "shape",
+      attrs: {
+        blockId: allocBlockId(),
+        docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+        preset: presetRaw,
+        anchor: "inline",
+        width: parseCssLenToPx(widthMatch, 160),
+        height: parseCssLenToPx(heightMatch, 90),
+        rotation: rotMatch ? Number.parseFloat(rotMatch) : null,
+        fillColor,
+        strokeColor,
+        strokeWidthPx: strokeWeight ? Math.max(1, Math.round((parseCssLenToPx(strokeWeight, 1) || 1))) : 1,
+        text,
+      },
+    };
+  }
+
+  // 2) OOXML DrawingML wps:wsp shape
+  if (xml.includes("<wps:wsp")) {
+    const prst = /<a:prstGeom\b[^>]*\bprst="([^"]+)"/.exec(xml)?.[1] ?? "rect";
+    const extMatch = /<a:ext\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/.exec(xml)
+      ?? /<wp:extent\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/.exec(xml);
+    const width = extMatch ? Math.max(16, Math.round(Number(extMatch[1]) / 9525)) : 160;
+    const height = extMatch ? Math.max(12, Math.round(Number(extMatch[2]) / 9525)) : 90;
+    const rotRaw = /<a:xfrm\b[^>]*\brot="(-?\d+)"/.exec(xml)?.[1];
+    const rotation = rotRaw ? Math.round(Number(rotRaw) / 60000) : null;
+    const fillHex = /<a:solidFill>\s*<a:srgbClr\b[^>]*\bval="([0-9A-Fa-f]{6})"/.exec(xml)?.[1];
+    const lnBlock = /<a:ln\b([\s\S]*?)<\/a:ln>/.exec(xml)?.[0] ?? "";
+    const strokeHex = /<a:srgbClr\b[^>]*\bval="([0-9A-Fa-f]{6})"/.exec(lnBlock)?.[1];
+    const strokeW = /\bw="(\d+)"/.exec(lnBlock)?.[1];
+    const txbx = /<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/.exec(xml)?.[1] ?? "";
+    const text = txbx ? extractParagraphTextsFromXml(txbx).join("\n").trim() : "";
+    return {
+      type: "shape",
+      attrs: {
+        blockId: allocBlockId(),
+        docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+        preset: prst,
+        anchor: "inline",
+        width,
+        height,
+        rotation,
+        fillColor: fillHex ? `#${fillHex.toUpperCase()}` : "#E0F2FE",
+        strokeColor: strokeHex ? `#${strokeHex.toUpperCase()}` : "#0369A1",
+        strokeWidthPx: strokeW ? Math.max(1, Math.round(Number(strokeW) / 9525)) : 1,
+        text,
+      },
+    };
+  }
+
+  return null;
+}
+
+function tryDecodeTextBoxBlock(block: Block, allocBlockId: () => string): JSONContent | null {
+  const xml = block.originalXml ?? "";
+  if (!xml || (!xml.includes("<v:textbox") && !xml.includes("<w:txbxContent"))) return null;
+  const txbxInner = /<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/.exec(xml)?.[1] ?? xml;
+  const rawLines = extractParagraphTextsFromXml(txbxInner);
+  const nonEmptyOrOne = rawLines.length ? rawLines : [""];
+  const vShapeOpen = /<v:shape\b([^>]*)>/.exec(xml)?.[1] ?? "";
+  const styleRaw = /\bstyle="([^"]+)"/.exec(vShapeOpen)?.[1] ?? "";
+  const widthStr = /\bwidth:\s*([^;]+)/i.exec(styleRaw)?.[1]?.trim() ?? "240pt";
+  const heightStr = /\bheight:\s*([^;]+)/i.exec(styleRaw)?.[1]?.trim() ?? "96pt";
+  const fill = /\bfillcolor="([^"]+)"/i.exec(vShapeOpen)?.[1];
+  const stroke = /\bstrokecolor="([^"]+)"/i.exec(vShapeOpen)?.[1];
+  const styleParts = [`width:${widthStr}`, `min-height:${heightStr}`];
+  if (fill) styleParts.push(`background:${fill}`);
+  if (stroke) styleParts.push(`border-color:${stroke}`);
+
+  const lines: JSONContent[] = nonEmptyOrOne.map((lineText) => ({
+    type: "protectedDocxLine",
+    content: [
+      {
+        type: "protectedDocxRun",
+        attrs: { slot: 0 },
+        content: lineText ? [{ type: "text", text: lineText }] : [],
+      },
+    ],
+  }));
+
+  return {
+    type: "protectedDocxObject",
+    attrs: {
+      blockId: allocBlockId(),
+      docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+      docxProtected: "1",
+      docxProtectedKind: "textbox",
+      binderAuthored: "1",
+      editLayout: "1",
+      fallback: "",
+      paperStyle: styleParts.join("; "),
+    },
+    content: lines,
+  };
+}
+
+function tryDecodeSdtSpecialBlock(block: Block, allocBlockId: () => string): JSONContent | null {
+  const xml = block.originalXml ?? "";
+  if (!xml || !xml.includes("<w:sdt")) return null;
+
+  // 1) Cover Page SDT
+  if (/docPartGallery\b[^>]*val="Cover Pages"/i.test(xml)) {
+    const contentXml = /<w:sdtContent>([\s\S]*?)<\/w:sdtContent>/.exec(xml)?.[1] ?? xml;
+    const breakAfter = /<w:br\b[^>]*w:type="page"/i.test(contentXml);
+    const rawParas = extractParagraphTextsFromXml(contentXml).filter((t, idx, arr) => {
+      if (t.trim().length > 0) return true;
+      return idx < arr.length - 1;
+    });
+    const fields = ["title", "subtitle", "author", "date"];
+    const lines: JSONContent[] = (rawParas.length ? rawParas : ["文档标题"]).map((text, idx) => ({
+      type: "coverLine",
+      attrs: {
+        field: fields[idx] ?? null,
+        editable: true,
+      },
+      content: text ? [{ type: "text", text }] : [],
+    }));
+    return {
+      type: "coverPage",
+      attrs: {
+        blockId: allocBlockId(),
+        docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+        owned: true,
+        breakAfter,
+      },
+      content: lines,
+    };
+  }
+
+  // 2) Table of Contents SDT
+  if (/docPartGallery\b[^>]*val="Table of Contents"/i.test(xml)) {
+    const contentXml = /<w:sdtContent>([\s\S]*?)<\/w:sdtContent>/.exec(xml)?.[1] ?? xml;
+    const maxLevelMatch = /TOC\s+\\o\s+"1-(\d)"/i.exec(contentXml);
+    const maxLevel = maxLevelMatch ? Number.parseInt(maxLevelMatch[1], 10) : 3;
+    let tocTitle = "目录";
+    const entries: Array<{ text: string; level: number; page?: string }> = [];
+    const pRe = /<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g;
+    let pm: RegExpExecArray | null;
+    while ((pm = pRe.exec(contentXml)) !== null) {
+      const pInner = pm[1];
+      const styleId = /<w:pStyle\b[^>]*w:val="([^"]+)"/.exec(pInner)?.[1] ?? "";
+      const text = extractParagraphTextsFromXml(`<w:p>${pInner}</w:p>`)[0]?.trim() ?? "";
+      if (!text) continue;
+      if (/^TOCHeading$/i.test(styleId)) {
+        tocTitle = text;
+        continue;
+      }
+      const tocLvlMatch = /^TOC(\d)$/i.exec(styleId);
+      if (tocLvlMatch) {
+        const parts = text.split("\t");
+        const label = parts[0]?.trim() ?? text;
+        const page = parts.length > 1 ? parts[parts.length - 1]?.trim() : undefined;
+        entries.push({
+          text: label,
+          level: Number.parseInt(tocLvlMatch[1], 10),
+          ...(page ? { page } : {}),
+        });
+      }
+    }
+    return {
+      type: "tocBlock",
+      attrs: {
+        blockId: allocBlockId(),
+        docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+        tocTitle,
+        maxLevel,
+        entriesJson: JSON.stringify(entries),
+        showPageNumber: true,
+      },
+    };
+  }
+
+  return null;
+}
+
+function detectCalloutStyle(block: Block): { borderColor: string; bgColor: string } | null {
+  if (block.type !== "paragraph" || !block.originalXml) return null;
+  const xml = block.originalXml;
+  const leftBdr = /<w:left\b([^>]*)\/>/.exec(xml)?.[1];
+  if (!leftBdr) return null;
+  const szMatch = /\bw:sz="(\d+)"/.exec(leftBdr)?.[1];
+  const sz = szMatch ? Number.parseInt(szMatch, 10) : 0;
+  if (sz < 12) return null;
+  const shdFill = /<w:shd\b[^>]*\bw:fill="([0-9A-Fa-f]{6})"/.exec(xml)?.[1];
+  if (!shdFill) return null;
+  const bdrColor = /\bw:color="([0-9A-Fa-f]{6})"/.exec(leftBdr)?.[1];
+  return {
+    borderColor: bdrColor ? `#${bdrColor.toUpperCase()}` : "#2563EB",
+    bgColor: `#${shdFill.toUpperCase()}`,
+  };
 }
 
 export interface ParsedDocxForPm {
@@ -164,13 +464,54 @@ function buildParaAttrs(
   return attrs;
 }
 
-function runsToPmInline(runs: readonly Run[] | undefined): JSONContent[] {
+function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = false): JSONContent[] {
   if (!runs?.length) return [];
   const out: JSONContent[] = [];
 
   for (const run of runs) {
     // 跳过显式修订删除（只读保留于 originalXml，不在编辑态重复展示已删文字）
     if (run.del) continue;
+
+    // 1) 原生 OMML 数学公式 → TipTap math 节点（DOCX2-NATIVE-PARITY-RESTORE-01）
+    if (run.math?.omml) {
+      const latex = (ommlToLatex(run.math.omml) ?? run.text ?? "").trim();
+      if (latex) {
+        out.push({
+          type: "math",
+          attrs: { latex, display: isBlockMathPara },
+        });
+      }
+      continue;
+    }
+
+    // 2) 段内混排图片 → TipTap image 节点
+    if (run.image?.dataUrl) {
+      const imgAttrs: Record<string, unknown> = { src: run.image.dataUrl };
+      if (run.image.widthPx) imgAttrs.width = String(Math.round(run.image.widthPx));
+      if (run.image.heightPx) imgAttrs.height = String(Math.round(run.image.heightPx));
+      const descr = extractDocPrDescr(run.image.xml);
+      if (descr) {
+        imgAttrs.alt = descr;
+        const spec = decodeFnPlotSpecFromAlt(descr);
+        if (spec) imgAttrs.fnPlotSpec = spec;
+      }
+      out.push({ type: "image", attrs: imgAttrs });
+      continue;
+    }
+
+    // 3) 脚注/尾注引用上标
+    if (run.noteRef) {
+      const refText = (run.text ?? "").trim() || run.noteRef.id;
+      if (refText) {
+        out.push({
+          type: "text",
+          text: refText,
+          marks: [{ type: "superscript" }],
+        });
+      }
+      continue;
+    }
+
     const text = run.text ?? "";
     if (!text) continue;
 
@@ -365,7 +706,43 @@ export function docxModelToPmJson(
     listStack.length = 0;
   };
 
-  for (const block of parsed.blocks) {
+  for (let blockIdx = 0; blockIdx < parsed.blocks.length; blockIdx += 1) {
+    const block = parsed.blocks[blockIdx];
+
+    // 0. 跳过末尾分节属性 <w:sectPr>（DOCX2-NATIVE-PARITY-RESTORE-01：由 trailingSectPr 保留，绝不渲染为黄色占位框）
+    if (
+      block.type === "passthrough"
+      && (block.label === "Section properties" || /^\s*<w:sectPr\b/.test(block.originalXml ?? ""))
+    ) {
+      continue;
+    }
+
+    // 0b. 聚合 parseDocx 拆开的 Cover Pages / Table of Contents SDT 块组（同一 sdtShell.group）
+    if (
+      block.sdtShell?.openXml
+      && (/docPartGallery\b[^>]*val="Cover Pages"/i.test(block.sdtShell.openXml)
+        || /docPartGallery\b[^>]*val="Table of Contents"/i.test(block.sdtShell.openXml))
+    ) {
+      flushLists();
+      const groupId = block.sdtShell.group;
+      const combinedXmlParts: string[] = [];
+      let cursor = blockIdx;
+      while (cursor < parsed.blocks.length && parsed.blocks[cursor].sdtShell?.group === groupId) {
+        if (parsed.blocks[cursor].originalXml) combinedXmlParts.push(parsed.blocks[cursor].originalXml!);
+        cursor += 1;
+      }
+      const syntheticBlock: Block = {
+        ...block,
+        originalXml: combinedXmlParts.join(""),
+      };
+      const decodedSdtGroup = tryDecodeSdtSpecialBlock(syntheticBlock, allocBlockId);
+      if (decodedSdtGroup) {
+        blockIdx = cursor - 1;
+        topContent.push(decodedSdtGroup);
+        continue;
+      }
+    }
+
     if (block.type === "listItem" && block.list) {
       const kind = block.list.kind === "ordered" ? "ordered" : "bullet";
       const level = Math.max(0, Math.min(8, block.list.ilvl ?? 0));
@@ -446,7 +823,69 @@ export function docxModelToPmJson(
     }
 
     if (block.type === "paragraph") {
-      const inline = runsToPmInline(block.runs);
+      // 1) 独立分页符 / 水平分隔线空段落还原为 horizontalRule
+      const hasVisibleRun = (block.runs ?? []).some(
+        (r) => !r.del && Boolean((r.text ?? "").trim() || r.math?.omml || r.image?.dataUrl || r.noteRef),
+      );
+      if (!hasVisibleRun && block.originalXml) {
+        if (/<w:br\b[^>]*w:type="page"/i.test(block.originalXml)) {
+          topContent.push({
+            type: "horizontalRule",
+            attrs: {
+              blockId: allocBlockId(),
+              docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+              dataPageBreak: "1",
+            },
+          });
+          continue;
+        }
+        if (/<w:pBdr>[\s\S]*?<w:bottom\b/.test(block.originalXml) && !/<w:shd\b/.test(block.originalXml)) {
+          topContent.push({
+            type: "horizontalRule",
+            attrs: {
+              blockId: allocBlockId(),
+              docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+            },
+          });
+          continue;
+        }
+      }
+
+      // 2) 连续带左粗框+底纹的提示框段落聚合还原为 callout 容器
+      const calloutStyle = detectCalloutStyle(block);
+      if (calloutStyle) {
+        const calloutParas: JSONContent[] = [];
+        let cursor = blockIdx;
+        while (cursor < parsed.blocks.length) {
+          const cand = parsed.blocks[cursor];
+          const candStyle = detectCalloutStyle(cand);
+          if (!candStyle || candStyle.borderColor !== calloutStyle.borderColor || candStyle.bgColor !== calloutStyle.bgColor) {
+            break;
+          }
+          const cInline = runsToPmInline(cand.runs);
+          const cAttrs = buildParaAttrs(cand.format, {
+            blockId: allocBlockId(),
+            docxIndex: cand.docxIndex,
+          });
+          calloutParas.push(cInline.length ? { type: "paragraph", attrs: cAttrs, content: cInline } : { type: "paragraph", attrs: cAttrs });
+          cursor += 1;
+        }
+        blockIdx = cursor - 1;
+        topContent.push({
+          type: "callout",
+          attrs: {
+            blockId: allocBlockId(),
+            borderColor: calloutStyle.borderColor,
+            bgColor: calloutStyle.bgColor,
+          },
+          content: calloutParas,
+        });
+        continue;
+      }
+
+      const isBlockMathPara = Boolean(block.originalXml?.includes("<m:oMathPara"))
+        && (block.runs ?? []).filter((r) => !r.del).every((r) => Boolean(r.math?.omml) || !(r.text ?? "").trim());
+      const inline = runsToPmInline(block.runs, isBlockMathPara);
       const attrs = buildParaAttrs(block.format, {
         blockId: allocBlockId(),
         docxIndex: block.docxIndex,
@@ -499,7 +938,29 @@ export function docxModelToPmJson(
       }
     }
 
-    // passthrough 或无可用 src 的复杂对象 → 受保护块原位透传，绝不丢弃
+    // passthrough 复杂对象原生解码还原（柱状图 / 形状 / 可编辑文本框 / 封面页 / 目录块），未识别的再只读透传
+    const decodedChart = tryDecodeColumnChartBlock(block, allocBlockId);
+    if (decodedChart) {
+      topContent.push(decodedChart);
+      continue;
+    }
+    const decodedShape = tryDecodeShapeBlock(block, allocBlockId);
+    if (decodedShape) {
+      topContent.push(decodedShape);
+      continue;
+    }
+    const decodedTextBox = tryDecodeTextBoxBlock(block, allocBlockId);
+    if (decodedTextBox) {
+      topContent.push(decodedTextBox);
+      continue;
+    }
+    const decodedSdt = tryDecodeSdtSpecialBlock(block, allocBlockId);
+    if (decodedSdt) {
+      topContent.push(decodedSdt);
+      continue;
+    }
+
+    // 其余未知复杂对象 → 受保护块原位透传，绝不丢弃
     protectedCount += 1;
     topContent.push({
       type: "protectedDocxObject",

@@ -3,13 +3,11 @@ import { htmlWithSavedSourceAnchors } from "../documentLayout/semantics";
 import { assertLayout, updateSectionSettings } from "../documentLayout/semantics";
 import { invoke } from "@tauri-apps/api/core";
 import { readDoc, saveDoc } from "./wsService";
-import { mediaSrc } from "./prvService";
 import {
-  applyBlockChanges,
   clearDocProjection,
-  getDocProjection,
   isDocxEditable,
   openDocxForEdit,
+  openOoxmlPackage,
   prepareDocxSnapshotHtml,
   restoreDocxEditMedia,
   restoreMediaSrc,
@@ -21,21 +19,14 @@ import {
   commitDocxV2SavedBytes,
   docxModelToPmJson,
   getDocxV2Session,
-  isDocxV2LoaderEnabled,
   parseDocx,
   patchDocxFromPmJson,
   peekDocxV2PatchOptions,
   setDocxV2BaseSession,
 } from "../docxEngine/index";
-import { isProjectionLoadEnabled, isProjectionShadowEnabled } from "./edProjectionShadow";
+import { updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
 import { mark as markTiming } from "./edTiming";
-import {
-  captureStructuredSnapshot,
-  clearStructuredSnapshot,
-  isStructuredSaveEnabled,
-  recordStructuredSave,
-  setStructuredSnapshot,
-} from "./edStructuredSnapshot";
+import { clearStructuredSnapshot } from "./edStructuredSnapshot";
 import type { WireBlockChange } from "./edBlockModel";
 import {
   edStore,
@@ -291,6 +282,21 @@ async function restoreLegacySourceMarkup(snapshot: OpenDocSnapshot, baseline: nu
   return draft.innerHTML;
 }
 
+function tryParsePmDocJson(raw: string | null | undefined): JSONContent | null {
+  if (!raw) return null;
+  const trimmed = raw.trimStart();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as { type?: unknown } | null;
+    if (parsed && typeof parsed === "object" && parsed.type === "doc") {
+      return parsed as JSONContent;
+    }
+  } catch {
+    // 非 JSON 字符串（例如历史 HTML 快照），忽略
+  }
+  return null;
+}
+
 export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
   const res = await callCommand<{ snapshots: OpenDocSnapshot[] }>("ed.list_session_snapshots", {});
   return Promise.all(res.snapshots.map(async (snapshot) => {
@@ -306,26 +312,23 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
     if (snapshot.editFormat !== "html" || snapshot.layoutRecoveryError) return snapshot;
     if (!snapshot.dirty) {
       try {
-        const opened = await openDocxForEdit(snapshot.relPath, {
-          projection: isProjectionLoadEnabled() || isProjectionShadowEnabled(),
-        });
-        const projection = getDocProjection(snapshot.relPath);
-        if (projection) {
-          setStructuredSnapshot(snapshot.relPath, captureStructuredSnapshot(projection.blocks));
-        } else {
-          clearStructuredSnapshot(snapshot.relPath);
-        }
+        const pkg = await openOoxmlPackage(snapshot.relPath);
+        const parsed = await parseDocx(pkg.bytes);
+        const { doc } = docxModelToPmJson(parsed);
+        setDocxV2BaseSession(snapshot.relPath, pkg.bytes, doc);
+        clearStructuredSnapshot(snapshot.relPath);
+        const pmContent = JSON.stringify(doc);
         return {
           ...snapshot,
-          content: opened.html,
-          baseline: opened.baseline,
-          pageSetup: opened.pageSetup,
+          content: pmContent,
+          baseline: pkg.baseline,
+          pageSetup: pkg.pageSetup,
           contentFormat: "html" as const,
           sessionVersion: 1,
-          contentHash: hashLogicalContent(opened.html),
+          contentHash: hashLogicalContent(pmContent),
         };
       } catch (error) {
-        console.warn("BDocx 恢复时无法读取磁盘，保留已有快照", snapshot.relPath, error);
+        console.warn("BDocx v2 恢复时无法读取磁盘，保留已有快照", snapshot.relPath, error);
       }
     }
     const persistedBaseline = snapshot.baseline ?? null;
@@ -334,6 +337,16 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
         `docx session snapshot lacks baseline ${snapshot.relPath}; media restore and save remain blocked until reload`,
       );
       return { ...snapshot, baseline: null, layoutRecoveryError:"旧文档快照缺少文件基线，正文已保留；请先解决恢复冲突" };
+    }
+    const dirtyPmDoc = tryParsePmDocJson(snapshot.content);
+    if (dirtyPmDoc) {
+      try {
+        const pkg = await openOoxmlPackage(snapshot.relPath);
+        setDocxV2BaseSession(snapshot.relPath, pkg.bytes, dirtyPmDoc);
+      } catch {
+        // 磁盘不可读时保留脏 PM JSON 快照，后续保存由冲突/错误守卫处理
+      }
+      return { ...snapshot, baseline: persistedBaseline };
     }
     try {
       if (snapshot.pageSetup?.layout) assertLayout(snapshot.pageSetup.layout);
@@ -396,8 +409,13 @@ export function makePersistedSnapshot(
   contentFormat?: ContentFormat,
 ): OpenDocSnapshot {
   const session = edStore.getSnapshot().sessions[relPath];
+  const v2PmDoc = editFormat === "html" ? getDocxV2Session(relPath)?.pmDoc : null;
   const persistedContent = editFormat === "html"
-    ? prepareDocxSnapshotHtml(content, session?.baseline ?? null)
+    ? (v2PmDoc
+        ? JSON.stringify(v2PmDoc)
+        : tryParsePmDocJson(content)
+          ? content
+          : prepareDocxSnapshotHtml(content, session?.baseline ?? null))
     : content;
   return {
     relPath,
@@ -461,28 +479,9 @@ function applyOpenResult(
  * rules:    BR-ED-DATA-002, BR-ED-DATA-006
  * boundary: in=workspaceDocumentPath | out=editSessionLogicalState(editFormatAndContentFormatExplicit)
  */
-/** DOCX 2.0 后台加载原始 .docx 字节基线（仅在真实 Tauri 运行态执行，离线/单测静默跳过，零破坏回退 HTML 路径）。 */
-async function prefetchDocxV2BaseSession(relPath: string): Promise<void> {
-  if (!isDocxV2LoaderEnabled() || typeof fetch !== "function") return;
-  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
-  try {
-    const src = await mediaSrc(relPath);
-    if (!src) return;
-    const res = await fetch(src);
-    if (!res.ok) return;
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return;
-    const parsed = await parseDocx(bytes);
-    const { doc } = docxModelToPmJson(parsed);
-    setDocxV2BaseSession(relPath, bytes, doc);
-  } catch {
-    // 非 Tauri 环境或测试桩未提供二进制流时安全跳过
-  }
-}
-
-/// Markdown/BDocx/html 统一编辑模型守则（BR-ED-DATA-002/006）。
-/** 打开文档：docx 经 DOC 编辑链（doc.open_for_edit → HTML），其余经 ws.read_doc（文本）→ 载入编辑器
- *  （内容 + 加载基线）；jumpLine 时载入后跳转到该行。 */
+/// Markdown/BDocx/html_file 统一编辑模型守则（BR-ED-DATA-002/006）。
+/** 打开文档：BDocx 经 DOCX 2.0 零 HTML 链路（doc.open_ooxml_package → parseDocx → docxModelToPmJson），
+ *  独立 .html/.htm（html_file）与其余文本经 ws.read_doc → 载入编辑器；jumpLine 时载入后跳转到该行。 */
 export async function openDocument(relPath: string, jumpLine: number | null = null): Promise<void> {
   const requestId = beginOpenRequest(relPath);
   const hadSession = Boolean(edStore.getSnapshot().sessions[relPath]);
@@ -490,37 +489,33 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
   try {
     if (isDocxEditable(relPath)) {
       markTiming("open:begin");
-      const { html, baseline, styleReport, pageSetup } = await openDocxForEdit(relPath, {
-        projection: isProjectionLoadEnabled() || isProjectionShadowEnabled(),
-      });
+      const pkg = await openOoxmlPackage(relPath);
+      const parsed = await parseDocx(pkg.bytes);
+      const { doc } = docxModelToPmJson(parsed);
+      setDocxV2BaseSession(relPath, pkg.bytes, doc);
+      clearDocProjection(relPath);
+      clearStructuredSnapshot(relPath);
       markTiming("open:end");
-      // S10-1：并行保存结构化快照（只读留底，不改会话真值与保存路径）。
-      const projection = getDocProjection(relPath);
-      if (projection) {
-        setStructuredSnapshot(relPath, captureStructuredSnapshot(projection.blocks));
-      } else {
-        clearStructuredSnapshot(relPath);
-      }
+      const pmContent = JSON.stringify(doc);
       if (
         !applyOpenResult(
           relPath,
           requestId,
-          html,
-          baseline,
+          pmContent,
+          pkg.baseline,
           jumpLine,
           "html",
           "html",
-          styleReport.notices,
-          pageSetup,
+          [],
+          pkg.pageSetup,
         )
       ) {
         return;
       }
       const sess = edStore.getSnapshot().sessions[relPath];
       if (sess) {
-        await persistSessionSnapshot(makePersistedSnapshot(relPath, html, "html", false, sess.sessionVersion, "html"));
+        await persistSessionSnapshot(makePersistedSnapshot(relPath, pmContent, "html", false, sess.sessionVersion, "html"));
       }
-      void prefetchDocxV2BaseSession(relPath);
       return;
     }
     const { content, baseline } = await readDoc(relPath);
@@ -758,41 +753,25 @@ async function saveDocxSession(
   const pageSetup = submitted.pageSetup ?? null;
   const override = options.override ?? false;
   const writeHtml = options.writeHtml ?? html;
-  const changes = options.changes;
   if (submitted.tabState !== "pending_diff") edStore.setTabState(path, "saving");
   try {
     await acceptAppliedPendingDiffsForSave(path, html);
-    // S10-4b：开关开启且有块级变更时走结构化写回；原生拒绝/异常一律回退整篇 HTML。
+    // DOCX 2.0 唯一主链（已移除 S10 抢跑）：具备原始字节基线与 ProseMirror JSON 时，直接走零 HTML 外科写回
     type DocxSaveResult = Awaited<ReturnType<typeof saveDocxFromEdit>>;
     let saved: (Partial<DocxSaveResult> & { baseline: number | string }) | null = null;
-    if (changes?.length && isStructuredSaveEnabled()) {
-      try {
-        saved = changes.some(change => change.op !== "update")
-          ? await applyBlockChanges(path, { changes }, baseline, override, writeHtml)
-          : await applyBlockChanges(path, { changes }, baseline, override);
-        recordStructuredSave(true);
-      } catch (error) {
-        recordStructuredSave(false, error instanceof Error ? error.message : String(error));
-        console.warn("[bdocx-structured-save] 结构化写回失败，回退 HTML 保存：", error);
-        saved = null;
-      }
-    }
-    // DOCX 2.0 热路径：开关启用、具备原始字节基线与 ProseMirror JSON 时，直接走零 HTML 外科写回
-    if (!saved && isDocxV2LoaderEnabled() && options.pmJson && baseline !== null) {
+    const effectivePmJson = options.pmJson
+      ?? getDocxV2Session(path)?.pmDoc
+      ?? getDocxV2Session(path)?.initialPmDoc
+      ?? tryParsePmDocJson(html);
+    if (effectivePmJson && baseline !== null) {
       const v2Sess = getDocxV2Session(path);
       if (v2Sess?.baseBytes) {
-        try {
-          const patchOpts = peekDocxV2PatchOptions(path);
-          const patched = await patchDocxFromPmJson(v2Sess.baseBytes, options.pmJson, patchOpts);
-          const ooxmlSaved = await saveOoxmlPackage(path, patched.bytes, baseline, override);
-          commitDocxV2SavedBytes(path, patched.bytes);
-          saved = { baseline: ooxmlSaved.baseline };
-        } catch (error) {
-          const ipcErr = error as IpcLikeError;
-          if (isSaveConflict(ipcErr)) throw error;
-          console.warn("[bdocx-v2-save] OOXML 外科写回失败，回退 HTML 保存：", error);
-          saved = null;
-        }
+        const patchOpts = peekDocxV2PatchOptions(path);
+        const patched = await patchDocxFromPmJson(v2Sess.baseBytes, effectivePmJson, patchOpts);
+        const ooxmlSaved = await saveOoxmlPackage(path, patched.bytes, baseline, override);
+        commitDocxV2SavedBytes(path, patched.bytes);
+        updateDocxV2PmDoc(path, effectivePmJson);
+        saved = { baseline: ooxmlSaved.baseline };
       }
     }
     if (!saved) {
@@ -996,8 +975,11 @@ async function saveSessionInBackground(relPath: string): Promise<SaveOutcome> {
       if (!serialized.ok) return { ok: false, message: serialized.message };
       return saveMarkdownSession(relPath, serialized.markdown, session.content, "html");
     }
-    case "html":
-      return saveDocxSession(relPath, session.content);
+    case "html": {
+      const v2Sess = getDocxV2Session(relPath);
+      const pmJson = v2Sess?.pmDoc ?? v2Sess?.initialPmDoc ?? tryParsePmDocJson(session.content);
+      return saveDocxSession(relPath, session.content, pmJson ? { pmJson } : undefined);
+    }
     default:
       return { ok: false, message: "不支持的编辑格式" };
   }

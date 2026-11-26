@@ -94,13 +94,8 @@ import { startReferenceDrag } from "../../services/referenceDrag";
 let dragStartSelectionRef: ReturnType<typeof getSelectionRef> = null;
 import { applyStyleOps } from "../../services/edStyleOps";
 import {
-  isProjectionLoadEnabled,
-  isProjectionShadowEnabled,
-  recordProjectionLoad,
-  runLoadedSnapshotShadow,
   runProjectionShadowCompare,
 } from "../../services/edProjectionShadow";
-import { projectionToDocJSON } from "../../services/edProjection";
 import { mark as markTiming } from "../../services/edTiming";
 import { annotateLayoutSections, layoutDiagnostic } from "../../services/edLayoutSections";
 import { ObjectFloatingToolbar } from "./ObjectFloatingToolbar";
@@ -112,9 +107,11 @@ import { QualityCheckPanel } from "./QualityCheckPanel";
 import { CommentsPanel } from "./CommentsPanel";
 import { FunctionPlotDialog, type FunctionPlotSpec } from "./FunctionPlotDialog";
 import {
+  getDocxV2Session,
   parseHeaderFooterTextToSpecs,
   recordDocxV2HeaderFooterOverride,
 } from "../../docxEngine/index";
+import { updateDocxV2PmDoc } from "../../docxEngine/v2SessionStore";
 import { preparePrintInternalLinks } from "./printLinks";
 import { PasteOptionsChip } from "./PasteOptionsChip";
 import {
@@ -132,17 +129,14 @@ import { deleteObject, duplicateObject, moveObject } from "../../services/edObje
 import { moveTableRow } from "../../services/edTableCommands";
 import "../../services/edBench";
 import { captureEditorBaseline, clearEditorBaseline, reportBlockChanges } from "../../services/edBlockChanges";
-import { buildBlockChangeSet, editorDocToBlocks, type WireBlockChange } from "../../services/edBlockModel";
+import { editorDocToBlocks } from "../../services/edBlockModel";
 import {
   captureStructuredSnapshot,
   clearStructuredSnapshot,
-  getStructuredSnapshot,
-  isStructuredSaveEnabled,
-  recordChangeSetSkipped,
   setStructuredSnapshot,
 } from "../../services/edStructuredSnapshot";
 import { paginationKey } from "../../components/ed/extensions/Pagination";
-import { clearDocProjection, getDocProjection, projectDocumentMediaDisplaySrc } from "../../services/docService";
+import { clearDocProjection } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
   applyImageOperations,
@@ -1454,6 +1448,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       if (ed.openPath && ed.editFormat === "html") {
         const { doc, schema } = activeEditor.state;
         clearDocProjection(ed.openPath);
+        updateDocxV2PmDoc(ed.openPath, activeEditor.getJSON());
         edStore.updateEditorRevision(ed.openPath, () => getHTMLFromFragment(doc.content, schema));
       } else {
         if (ed.openPath) {
@@ -1873,7 +1868,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     const prev = lastPathRef.current;
     if (prev && prev !== openPath) {
       const prevSess = edStore.getSnapshot().sessions[prev];
-      if (prevSess && prevSess.editFormat !== "html_file") edStore.updateContent(prev, serialize(editor, prevSess.editFormat, prevSess.contentFormat, prev));
+      if (prevSess && prevSess.editFormat !== "html_file") {
+        if (prevSess.editFormat === "html") updateDocxV2PmDoc(prev, editor.getJSON());
+        edStore.updateContent(prev, serialize(editor, prevSess.editFormat, prevSess.contentFormat, prev));
+      }
       persistEditorSessionSnapshot(prev);
       if (paperRef.current) flushScrollTop(prev, paperRef.current.scrollTop);
     }
@@ -1903,37 +1901,25 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     if (editFormat === "html_file") {
       loadHtmlProjection(editor, openPath, loadedContent);
     } else if (editFormat === "html" || (editFormat === "markdown" && contentFormat === "html")) {
-      // BDocx 与结构化 Markdown 的 HTML LogicalState 装载。
-      // 仅首次刚从磁盘打开的干净会话（sessionVersion === 1 && saved）才允许使用结构化投影快路径；
-      // 任何编辑/保存/切标签重开均以 edStore.loadedContent（会话真值）为准，杜绝过期投影覆盖画布。
-      const activeSession = openPath ? edStore.getSnapshot().sessions[openPath] : undefined;
-      const canLoadProjection = editFormat === "html"
-        && isProjectionLoadEnabled()
-        && activeSession?.sessionVersion === 1
-        && activeSession.tabState === "saved";
-      const projection = canLoadProjection ? getDocProjection(openPath) : null;
-      let loadedFromProjection = false;
-      resetEditorHistory(editor);
-      if (projection) {
+      // DOCX 2.0 零 HTML 装载：BDocx 直接消费 v2SessionStore / PM JSON，不再经过 S10 投影或 generateJSON(html)。
+      const v2Session = editFormat === "html" && openPath ? getDocxV2Session(openPath) : null;
+      let v2PmDoc = v2Session?.pmDoc ?? v2Session?.initialPmDoc ?? null;
+      if (!v2PmDoc && editFormat === "html" && loadedContent.trimStart().startsWith("{")) {
         try {
-          markTiming("load:parse:begin");
-          const json = projectionToDocJSON(projection, {
-            resolveMediaSrc: (mediaRef) => projectDocumentMediaDisplaySrc(openPath, mediaRef),
-          });
-          markTiming("load:parse:end");
-          markTiming("load:set:begin");
-          editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false).setContent(json, { emitUpdate: false }).run();
-          markTiming("load:set:end");
-          loadedFromProjection = true;
-          recordProjectionLoad(true, undefined, {
-            blocks: projection.blocks.length,
-            sections: projection.blocks.filter((block) => block.layoutSection).length,
-          });
-        } catch (error) {
-          recordProjectionLoad(false, error instanceof Error ? error.message : String(error));
+          const parsedJson = JSON.parse(loadedContent) as { type?: unknown } | null;
+          if (parsedJson && typeof parsedJson === "object" && parsedJson.type === "doc") {
+            v2PmDoc = parsedJson as unknown as NonNullable<typeof v2PmDoc>;
+          }
+        } catch {
+          // 非 PM JSON（例如升级前遗留的旧脏 HTML 快照），走兼容分支
         }
       }
-      if (!loadedFromProjection) {
+      resetEditorHistory(editor);
+      if (v2PmDoc) {
+        markTiming("load:set:begin");
+        editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false).setContent(v2PmDoc, { emitUpdate: false }).run();
+        markTiming("load:set:end");
+      } else {
         markTiming("load:parse:begin");
         const parsed = generateJSON(loadedContent, buildEditorExtensions());
         markTiming("load:parse:end");
@@ -1941,9 +1927,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         editor.chain().setMeta("allowProtectedMutation", true).setMeta("addToHistory", false).setContent(parsed, { emitUpdate: false }).run();
         markTiming("load:set:end");
       }
-      // 恢复会话的 HTML 可能没有分节标注：按版面元数据补齐，避免分页把整篇当成一节。
-      // 投影装载已在适配器里继承分节，无需再补；HTML 恢复会话时仍需补齐。
-      if (editFormat === "html" && openPath && !loadedFromProjection) {
+      // 按版面元数据补齐分节标注，确保分页引擎识别多节。
+      if (editFormat === "html" && openPath) {
         markTiming("load:annotate:begin");
         annotateLayoutSections(
           editor,
@@ -2005,23 +1990,12 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       }
       markTiming("load:content");
       // 影子装载比较（默认关闭）：开启后只读比对，差异只记录，不改文档、不阻塞首帧、不抛错。
-      if (editFormat === "html") {
-        if (loadedFromProjection) {
-          if (isProjectionShadowEnabled()) {
-            const reference = generateJSON(loadedContent, buildEditorExtensions());
-            queueMicrotask(() => {
-              markTiming("shadow:begin");
-              runLoadedSnapshotShadow(editor, openPath, reference);
-              markTiming("shadow:end");
-            });
-          }
-        } else {
-          queueMicrotask(() => {
-            markTiming("shadow:begin");
-            runProjectionShadowCompare(editor, openPath);
-            markTiming("shadow:end");
-          });
-        }
+      if (editFormat === "html" && !v2PmDoc) {
+        queueMicrotask(() => {
+          markTiming("shadow:begin");
+          runProjectionShadowCompare(editor, openPath);
+          markTiming("shadow:end");
+        });
       }
     } else {
       // 纯文本或无法无损处理的 Markdown：源码保护，按行装载，不丢失原始语句。
@@ -2231,21 +2205,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             }
           }
           const html = serialize(editor, "html", "html", openPath);
-          // S10-4b：开关开启且无修订回灌时，改提交块级变更集；异常在保存链内部回退 HTML。
-          let changes: WireBlockChange[] | undefined;
-          if (isStructuredSaveEnabled() && revisionBlocks.size === 0 && openPath) {
-            try {
-              const baselineBlocks = getStructuredSnapshot(openPath)?.blocks ?? [];
-              if (baselineBlocks.length) {
-                changes = buildBlockChangeSet(baselineBlocks, editorDocToBlocks(editor.state.doc));
-              }
-            } catch (error) {
-              recordChangeSetSkipped(
-                error instanceof Error ? error.message : String(error),
-              );
-              console.info("[bdocx-structured-save] 变更集生成失败，回退 HTML 保存：", error);
-            }
-          }
           const submittedDoc = editor.state.doc;
           const outcome = await saveDocxDocument(html, override, (blocks) => {
             if (editor.isDestroyed || edStore.getSnapshot().openPath !== openPath || lastPathRef.current !== openPath) return;
@@ -2268,7 +2227,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                 .setMeta("addToHistory", false).setMeta("preventUpdate", true));
               return editor.getHTML();
             }
-          }, serializeTocPages(editor, html), changes, editor.getJSON());
+          }, serializeTocPages(editor, html), undefined, editor.getJSON());
           // 保存成功后刷新两份基线，避免下一次保存重复提交同一批变更。
           if (outcome.ok && openPath && !editor.isDestroyed && edStore.getSnapshot().openPath === openPath) {
             const anchors = edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sourceAnchors;

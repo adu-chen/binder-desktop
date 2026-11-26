@@ -62,6 +62,42 @@
       "Real WKWebView observation not performed."
     ]
   },
+  "docx2_cutover_phase_d": {
+    "id": "DOCX2-CUTOVER-PHASE-D-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-26 人类回复「继续d」授权进入 Phase D（退役前端旧 HTML/S10 分支与 v2Loader 回滚开关）。",
+    "issue_trace": ".governance/issues/DOCX2-CUTOVER-PHASE-D-01.md"
+  },
+  "docx2_cutover_phase_c": {
+    "id": "DOCX2-CUTOVER-PHASE-C-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-26 人类回复「继续」授权进入 Phase C（补齐 pmToDocxPatch 8 类原生写回并移除 NATIVE_FALLBACK）。",
+    "issue_trace": ".governance/issues/DOCX2-CUTOVER-PHASE-C-01.md"
+  },
+  "docx2_cutover_phase_ab": {
+    "id": "DOCX2-CUTOVER-PHASE-AB-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-26 人类回复「确认」批准 DOCX 2.0 彻底切轨 Phase A + B Scope Lock。",
+    "issue_trace": ".governance/issues/DOCX2-CUTOVER-PHASE-AB-01.md"
+  },
+  "docx2_native_parity_restore": {
+    "id": "DOCX2-NATIVE-PARITY-RESTORE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-26 人类指令审计 HTML 剔除并轨破坏的功能并使用原生链路补齐。",
+    "issue_trace": ".governance/issues/DOCX2-NATIVE-PARITY-RESTORE-01.md"
+  },
   "docx2_object_interaction_fix": {
     "id": "DOCX2-OBJECT-INTERACTION-FIX-01",
     "task_type": "CODE_CHANGE",

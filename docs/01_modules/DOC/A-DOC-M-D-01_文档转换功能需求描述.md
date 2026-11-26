@@ -34,15 +34,15 @@ R-ED-M-R-23（样式子集），原料不为权威，REQ 重新撰写（APC §8�
 
 | # | 职责 | 锚定 |
 |---|---|---|
-| D-J1 | BDocx 打开转换：BDocx（编辑草稿 `*.draft.docx` 与 Binder 新建 `.docx`）→ HTML 编辑模型（纯 Rust 原生 OOXML 引擎，零外部子进程），用于 ED 编辑加载；兼支持 `@xxx.docx` 引用纯文本提取 | REQ-CORE-004 |
-| D-J2 | BDocx 保存转换：HTML 编辑模型 → BDocx（原生 OOXML 手术式块级 Patch 引擎，未修改块字节级保留），经 WS 原子落盘 | REQ-CORE-004 |
+| D-J1 | BDocx 打开与 DOCX 2.0 零 HTML 解码：BDocx（编辑草稿 `*.draft.docx` 与 Binder 新建 `.docx`）由 DOC 校验 `is_bdocx` 与加载基线并提供原包字节/受控资源，由统一 OOXML 引擎（`src/docxEngine/`）直接解码为 OOXML-Native ProseMirror 编辑模型（零 HTML 中转、零外部子进程）；兼支持 `@xxx.docx` 引用纯文本提取 | REQ-CORE-004 |
+| D-J2 | BDocx 保存与 DOCX 2.0 外科手术式 OOXML 写回：统一 OOXML 引擎基于原包字节基线执行零 HTML 外科手术式写回，经 `doc.save_ooxml_package` 由 Rust DOC 执行 `is_bdocx`、基线冲突与 `ooxml_validator` 硬门禁校验后经 WS 原子落盘（未修改块与非正文部件字节级保留）；彻底退役 BDocx HTML 编辑中转与 S10 块级写回双轨 | REQ-CORE-004 |
 | D-J3 | 样式能力契约：按已确认的“格式 × 操作 × 保真等级”四方对齐声明并向用户明示支持、尽力保留与不处理边界；每项由真实 OOXML 往返测试验证后升级 | REQ-CORE-004、A-ED-M-T-01 §11.1 |
 | D-J4 | 原生预览协作与纯 Rust 导出服务：原生 `.docx`/`.pptx`/`Excel` 由 PRV 原生引擎直读渲染（零 LibreOffice）；DOC 提供纯 Rust 的 `md/txt ↔ docx` 导出转换（零 Pandoc） | REQ-CORE-004 |
 | D-J5 | 纯 Rust 本地转换运行时：DOCX 编辑、空白创建、导出转换与引用提取全程由纯 Rust 原生引擎承载，零 Pandoc / FontPlan / LibreOffice 等外部二进制依赖，离线可用、内容不上行 | REQ-CORE-001/009 |
 | D-J6 | 最小文本转换：TXT→Markdown、Markdown→TXT 的目标副本内容转换与保真/损失告知 | REQ-CORE-013 |
 
-> 边界澄清：**编辑链与预览链完全分离**：原生 `.docx`（`is_bdocx = false`）只走 PRV 原生只读预览链（`DocxPreview`，零 LibreOffice）并通过即时 `doc.create_draft(overwrite=false)` 衍生编辑草稿（EditDraft）；`BDocx`（`is_bdocx = true`）走纯 Rust 原生 OOXML 编辑链（`native_docx` DOCX↔HTML，零外部子进程）。编辑呈现归 ED、预览呈现与打印触发归 PRV、落盘归 WS；
-> DOC 只做转换与导出。BDocx 的开/存为状态化核心链（A-SYS-M-S-01 §3，owner=DOC），DOC G2 建机。
+> 边界澄清：**编辑链与预览链完全分离，且工作区独立 `.html`/`.htm` 文件属独立业务分支**：原生 `.docx`（`is_bdocx = false`）只走 PRV 原生只读预览链（`DocxPreview`，零 LibreOffice）并通过即时 `doc.create_draft(overwrite=false)` 衍生编辑草稿（EditDraft）；`BDocx`（`is_bdocx = true`）全面切换至 **DOCX 2.0 零 HTML OOXML-Native 编辑链**（`src/docxEngine/` 零 HTML 装载与外科写回 + Rust DOC `ooxml_validator` 硬门禁与 WS 原子落盘），彻底退役 BDocx 的 HTML 中转路径与 S10 中间轨；工作区独立 `.html`/`.htm` 文件（`editFormat = html_file`）的读写/源码/预览属于独立业务分支，完全不受本次切轨影响。编辑呈现归 ED、预览呈现与打印触发归 PRV、落盘归 WS；
+> DOC 负责格式校验/导出/原包事务门禁。BDocx 的开/存为状态化核心链（A-SYS-M-S-01 §3，owner=DOC），DOC G2 建机。
 
 ## §3 能力范围（DOC v1）
 
@@ -65,19 +65,19 @@ R-ED-M-R-23（样式子集），原料不为权威，REQ 重新撰写（APC §8�
 
 ## §4 代表性流程（契约级，APC §7）
 
-**D1 · BDocx 打开转换（含原生 DOCX 创建编辑草稿）**（D-J1/D-J3）
+**D1 · BDocx 打开与 DOCX 2.0 零 HTML 装载（含原生 DOCX 创建编辑草稿）**（D-J1/D-J3）
 
 | step | actor | input | action | output | next | exception |
 |---|---|---|---|---|---|---|
-| 1 | ED/PRV/AG/用户 | 原生 DOCX「创建/打开编辑草稿」请求或直接打开 BDocx | 若为原生 DOCX，经 `doc.create_draft(overwrite=false)` 创建或定位同目录 `*.draft.docx`（拒绝已有草稿/BDocx 二次套娃）；随后 `doc.open_for_edit` 经 WS 校验 `is_bdocx` 并用纯 Rust `native_docx` 解析 OOXML 为 HTML 编辑模型 | 编辑模型 HTML + 样式与只读保护报告 | 2 | 非 BDocx、转换失败或策略拒绝→统一错误形状，原生 DOCX 不进入编辑会话或被覆盖 |
-| 2 | ED/DE | 转换成功的 HTML 与报告 | 建立或加载 ED 编辑会话，按需由 `block_backfill` 兜底注入会话级 `data-block-id` 并向用户告知子集与只读保护范围 | 可编辑会话 + 样式/保护告知 | 终态 | 复杂 OOXML 块（修订/批注/脚注/Arbitrary Textbox/SmartArt）只读锁定；尚不改写原盘 |
+| 1 | ED/PRV/AG/用户 | 原生 DOCX「创建/打开编辑草稿」请求或直接打开 BDocx | 若为原生 DOCX，经 `doc.create_draft(overwrite=false)` 创建或定位同目录 `*.draft.docx`（拒绝已有草稿/BDocx 二次套娃）；随后 DOC 经 WS 校验 `is_bdocx`、读取原包字节流与磁盘基线哈希（并生成样式与只读保护报告） | BDocx 原包字节 + baseline + 样式/保护报告 | 2 | 非 BDocx、包损坏/加密或策略拒绝→统一错误形状，原生 DOCX 不进入编辑会话或被覆盖 |
+| 2 | ED/DE | 原包字节、baseline 与报告 | 由统一 OOXML 引擎（`src/docxEngine/` `parseDocx` → `docxModelToPmJson`）直接装载为 OOXML-Native ProseMirror JSON 会话（零 HTML 中转、不回退 S10 投影），在 `v2SessionStore` 持存 `baseBytes` 与部件状态，并向用户告知子集与只读保护范围 | 可编辑 OOXML-Native 会话 + 样式/保护告知 | 终态 | 复杂 OOXML 块（修订/批注/SmartArt/不可写复杂对象）只读锁定；尚不改写原盘 |
 
-**D2 · BDocx 保存转换（往返）**（D-J2）
+**D2 · BDocx 保存与 DOCX 2.0 原位外科写回（往返）**（D-J2）
 
 | step | actor | input | action | output | next | exception |
 |---|---|---|---|---|---|---|
-| 1 | ED | BDocx HTML 编辑模型 + 加载基线 + save 意图 | DOC 核验 `is_bdocx` 后以 `native_docx` 执行外科手术式块级 Patch 写回 | 更新后的 docx 字节流 | 2 | 非 BDocx 或转换失败→统一错误形状，原生 DOCX 与当前 BDocx 既有落盘版本均不动 |
-| 2 | WS | BDocx docx 字节流 | 经 WS 基线守卫与原子落盘（SM-WS-01） | 已保存的 BDocx | 终态 | 落盘失败或冲突归 WS 错误路径，可重试 |
+| 1 | ED | BDocx ProseMirror JSON + `baseBytes` + 增量部件覆写 + 加载基线 + save 意图 | 由 `src/docxEngine/pmToDocxPatch.ts` 基于原包字节执行全对象零 HTML 外科手术式 OOXML 写回（含正文块、表格、新建图片/函数图 `word/media/`、公式、列表、超链接、高级块、样式表、页眉页脚、脚注尾注与批注），严禁回退 HTML 写回 | 更新后的 `.docx` 字节包 | 2 | 无法安全编码或基线缺失→统一错误形状显式失败，原生 DOCX 与当前 BDocx 既有落盘版本均不动 |
+| 2 | DOC/WS | `.docx` 字节包 + 加载基线 | `doc.save_ooxml_package` 依次执行 `is_bdocx` 强校验、`WS_SAVE_CONFLICT` 基线守卫、`ooxml_validator::validate_docx_bytes` 硬门禁，通过后经 WS `save_atomic` 原子落盘并刷新时间轴与 DE 效果态 | 已保存的 BDocx 与新 baseline | 终态 | 校验失败、落盘失败或冲突归统一错误路径，原盘不变且绝不静默覆盖 |
 
 **D3 · 纯 Rust 导出转换支持**（D-J4）
 
@@ -96,24 +96,24 @@ R-ED-M-R-23（样式子集），原料不为权威，REQ 重新撰写（APC §8�
 
 <!-- REQ
 req_id: REQ-DOC-001
-title: BDocx 打开转换与原生 OOXML 解码（DOCX→HTML 编辑模型）
+title: BDocx 打开与 DOCX 2.0 原生 OOXML 零 HTML 解码（DOCX→ProseMirror OOXML-Native 模型）
 owner_module: DOC
 status: active
-summary: 仅对 BDocx（原生 DOCX 经 `doc.create_draft(overwrite=false)` 即时创建或打开的编辑草稿 `*.draft.docx`，及文件树/Agent 新建的 `.docx`）执行纯 Rust 原生 OOXML 解码（`native_docx`），输出规范编辑 HTML（注入会话级 `data-block-id`/`data-docx-index`）、只读保护标记与样式/字体报告；原生 DOCX 保持只读预览不直接进入编辑会话
-source_doc: REQ-CORE-004、APC §4.1、A-ED-M-T-01（BR-ED-DATA-002）、DOCX-NATIVE-ALIGNMENT-01
-acceptance: 只有 `is_bdocx = true` 文档进入 `doc.open_for_edit`；`doc.create_draft(overwrite=false)` 已存在草稿时直接打开而不静默覆盖，并拒绝 `*.draft.docx` 或 `BDocx` 二次套娃；原生 DOCX 不直接建立编辑会话或写回原盘；解码全程由纯 Rust 本地执行，零外部子进程；转换失败回统一错误形状且不产生半成品会话
-open_issues: 复杂 OOXML 节点只读保护清单与样式表持续演进归 DOC L2
+summary: 仅对 BDocx（原生 DOCX 经 `doc.create_draft(overwrite=false)` 即时创建或打开的编辑草稿 `*.draft.docx`，及文件树/Agent 新建的 `.docx`）提供受控原包字节读取与磁盘基线，由统一 OOXML 引擎（`src/docxEngine/`）直接解码为 OOXML-Native ProseMirror JSON 模型（携带会话级 `blockId`/`docxIndex`/`ooxmlOriginalXml` 与原生排版属性）、只读保护标记与样式/字体报告，彻底退役 BDocx HTML 中转解码与 S10 投影双轨；原生 DOCX 保持只读预览不直接进入编辑会话；工作区独立 `.html`/`.htm` 文件（`html_file`）属独立业务分支不受影响
+source_doc: REQ-CORE-004、APC §4.1、A-ED-M-T-01（BR-ED-DATA-002）、DOCX-NATIVE-ALIGNMENT-01、2026-11-26 DOCX 2.0 彻底切轨人类裁决
+acceptance: 只有 `is_bdocx = true` 文档进入编辑装载；`doc.create_draft(overwrite=false)` 已存在草稿时直接打开而不静默覆盖，并拒绝 `*.draft.docx` 或 `BDocx` 二次套娃；原生 DOCX 不直接建立编辑会话或写回原盘；打开、冷启动恢复与切标签全程零 HTML 中转、零外部子进程；工作区独立 `.html`/`.htm` 文件分支不受影响；解码失败回统一错误形状且不产生半成品会话
+open_issues: 复杂 OOXML 节点只读保护清单与样式表持续演进归 DOC/ED L2
 -->
 
 <!-- REQ
 req_id: REQ-DOC-002
-title: BDocx 保存转换与外科手术式 OOXML 写回（HTML 编辑模型→DOCX）
+title: BDocx 保存与 DOCX 2.0 原位外科手术式 OOXML 写回（ProseMirror OOXML-Native→DOCX）
 owner_module: DOC
 status: active
-summary: 将 BDocx 的 HTML 编辑模型通过纯 Rust `native_docx` 外科手术块级 Patch 引擎写回当前 BDocx 并经 WS 原子落盘；未修改顶层块与非正文部件字节级保留；转换或落盘失败时原生 DOCX 与 BDocx 既有落盘文件均保持不变
-source_doc: REQ-CORE-004、A-WS-M-T-01（BR-WS-PERSIST-001）、DOCX-NATIVE-ALIGNMENT-01
-acceptance: 保存端强制校验 `is_bdocx` 与加载基线；失败不破坏原生 DOCX 或 BDocx 既有文件；支持已验证样式与结构特性（字体字号/字色/粗斜下删/上下标/代码/链接/高亮底纹/对齐/行距/缩进/列表/表格结构与合并及列宽 `tblGrid`/`tcW`、单元格底纹、边框底纹框 Callout `<w:pBdr>+<w:shd>+<w:ind>`、`<w:sdt>` 封面与目录、OMML `<m:oMath>` 公式、页面设置及工作区受控图片原生 `<w:p><w:r><w:drawing>`/`<w:r><w:drawing>`），并在每项完成真实 Word/WPS OOXML 往返测试后进入保证集；退役旧式图片文本标记走私机制；字体族切换处理可用性与替代并完成真实重开验证
-open_issues: 会话级 `blockId` 于重开时经 `block_backfill` 确定性重建（见 A-ED-M-T-01 §11.2），不依赖在 `.docx` XML 内写入非标准持久化 `blockId`
+summary: 将 BDocx 的 OOXML-Native ProseMirror 编辑模型基于原包字节基线经统一 OOXML 引擎（`pmToDocxPatch.ts`）执行全对象零 HTML 外科手术式写回，并通过 `doc.save_ooxml_package` 经 Rust `is_bdocx`、基线冲突与 `ooxml_validator` 硬校验及 WS 原子落盘；未修改顶层块与非正文部件字节级保留；彻底退役 `doc.save_from_edit` HTML 写回、S10 `doc.apply_block_changes` 写回与 `NATIVE_FALLBACK` 回退；转换、校验或落盘失败时原生 DOCX 与 BDocx 既有落盘文件均保持不变
+source_doc: REQ-CORE-004、A-WS-M-T-01（BR-WS-PERSIST-001）、DOCX-NATIVE-ALIGNMENT-01、2026-11-26 DOCX 2.0 彻底切轨人类裁决
+acceptance: 保存端强制校验 `is_bdocx`、加载基线与 `ooxml_validator` 硬门禁；失败不破坏原生 DOCX 或 BDocx 既有文件；支持已验证样式与结构特性（含字体字号/字色/粗斜下删/上下标/代码/链接/高亮底纹/对齐/行距/缩进/制表位/列表/表格结构与合并及列宽 `tblGrid`/`tcW`、单元格底纹、边框底纹框 Callout、`<w:sdt>` 封面与目录、OMML `<m:oMath>` 公式、样式表、页眉页脚与域、脚注尾注、批注、页面设置及工作区受控图片与函数图原生 `word/media/` + `<w:drawing>`/`wp:docPr`），活动标签与后台 `saveAll` 均零 HTML 写回；工作区独立 `.html`/`.htm` 文件（`html_file`）保存链不受影响
+open_issues: 会话级 `blockId` 于重开时确定性重建（见 A-ED-M-T-01 §11.2），不依赖在 `.docx` XML 内写入非标准持久化 `blockId`
 -->
 
 <!-- REQ
@@ -226,3 +226,4 @@ acceptance: 三表样本仅改一格，Excel 重开无修复提示，266 个合�
 | 2026-11-09 | v2.6 | DOCX-NATIVE-ALIGNMENT-01（人类裁决）：统一双轨语义（原生 DOCX 只读预览 + `doc.create_draft(overwrite=false)` 即时创建/打开编辑草稿；BDocx 直接纯 Rust 编辑）；确立纯 Rust `md/txt↔docx` 导出与 `@xxx.docx` 提取、零 Pandoc/FontPlan/LibreOffice 外部二进制目标；消除四方能力矩阵撕裂与禁用别名残留；明确 `blockId` 会话级语义及 `app_data_dir/doc-runtime/` 边界。 |
 | 2026-11-23 | PPTX G1 | 明确 DOC 的 PPTX 编辑链职责。 |
 | 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
+| 2026-11-26 | v2.7 | DOCX 2.0 彻底切轨（人类裁决）：更新 D-J1/D-J2、D1/D2 与 REQ-DOC-001/002 为 DOCX 2.0 零 HTML OOXML-Native 装载与原位外科写回（`src/docxEngine/` + `doc.save_ooxml_package` + `ooxml_validator`），彻底退役 BDocx HTML 中转与 S10 双轨，并明确保护工作区独立 `.html`/`.htm` 文件（`html_file`）业务分支不受影响。 |

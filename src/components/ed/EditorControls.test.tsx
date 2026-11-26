@@ -2041,20 +2041,64 @@ describe("DOCX2-DEEP-FIX-01: P0 零数据丢失守卫 / 函数图像样式与二
     );
     const baseBytes = await zip.generateAsync({ type: "uint8array" });
 
-    // 1. 新建 callout / columnChart / math 必须触发回退而非静默丢失
-    await expect(
-      patchDocxFromPmJson(baseBytes, {
-        type: "doc",
-        content: [{ type: "callout", content: [{ type: "paragraph", content: [{ type: "text", text: "提示" }] }] }],
-      }),
-    ).rejects.toThrow(/DOCX_V2_PATCH_REQUIRES_NATIVE_FALLBACK/);
+    // 1. Phase C 零回退：新建 callout / math / 图片函数图 / 超链接 / 列表 / 图表 / 形状 / 封面 / 目录 / 受保护文本框全部原生写回 OOXML
+    const tinyPngDataUrl =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const fnSpec = JSON.stringify({ expressions: "y = cos(x)", xMin: -5, xMax: 5 });
+    const fullNative = await patchDocxFromPmJson(baseBytes, {
+      type: "doc",
+      content: [
+        { type: "callout", attrs: { borderColor: "#2563EB", bgColor: "#EFF6FF" }, content: [{ type: "paragraph", content: [{ type: "text", text: "提示框正文" }] }] },
+        { type: "paragraph", content: [{ type: "math", attrs: { latex: "E=mc^2", display: false } }] },
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "官网链接", marks: [{ type: "link", attrs: { href: "https://example.com" } }] }],
+        },
+        {
+          type: "bulletList",
+          content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "新列表项" }] }] }],
+        },
+        {
+          type: "paragraph",
+          content: [{ type: "image", attrs: { src: tinyPngDataUrl, alt: "函数图像", width: 320, height: 200, fnPlotSpec: fnSpec } }],
+        },
+        { type: "columnChart", attrs: { title: "季度营收", barColor: "#2563EB", columns: [{ label: "Q1", value: 12 }, { label: "Q2", value: 18 }] } },
+        { type: "shape", attrs: { preset: "rect", width: 160, height: 90, fillColor: "#E0F2FE", strokeColor: "#0369A1", text: "图形文字" } },
+        { type: "coverPage", attrs: { breakAfter: true }, content: [{ type: "coverLine", attrs: { field: "title" }, content: [{ type: "text", text: "年度报告" }] }] },
+        { type: "tocBlock", attrs: { tocTitle: "目录", maxLevel: 3, entriesJson: JSON.stringify([{ text: "第一章", level: 1, page: 1 }]) } },
+        { type: "protectedDocxObject", attrs: { docxProtectedKind: "textbox" }, content: [{ type: "paragraph", content: [{ type: "text", text: "新建文本框" }] }] },
+      ],
+    });
+    const nativeZip = await JSZip.loadAsync(fullNative.bytes);
+    const outDocXml = await nativeZip.file("word/document.xml")!.async("string");
+    const outRelsXml = await nativeZip.file("word/_rels/document.xml.rels")!.async("string");
+    const outCtXml = await nativeZip.file("[Content_Types].xml")!.async("string");
+    expect(outDocXml).toContain("提示框正文");
+    expect(outDocXml).toContain("<m:oMath");
+    expect(outDocXml).toContain("<w:hyperlink");
+    expect(outDocXml).toContain("<w:numPr>");
+    expect(outDocXml).toContain("wp:docPr");
+    expect(outDocXml).toContain("[fnplot:");
+    expect(outDocXml).toContain("<c:chart");
+    expect(outDocXml).toContain("v:shape");
+    expect(outDocXml).toContain("Cover Pages");
+    expect(outDocXml).toContain("Table of Contents");
+    expect(outDocXml).toContain("新建文本框");
+    expect(nativeZip.file("word/media/image_v2_1.png")).toBeTruthy();
+    expect(nativeZip.file("word/charts/chart_v2_1.xml")).toBeTruthy();
+    expect(nativeZip.file("word/numbering.xml")).toBeTruthy();
+    expect(outRelsXml).toContain("https://example.com");
+    expect(outRelsXml).toContain("media/image_v2_1.png");
+    expect(outRelsXml).toContain("charts/chart_v2_1.xml");
+    expect(outCtXml).toContain('Extension="png"');
+    expect(outCtXml).toContain("/word/charts/chart_v2_1.xml");
+    expect(outCtXml).toContain("/word/numbering.xml");
 
-    await expect(
-      patchDocxFromPmJson(baseBytes, {
-        type: "doc",
-        content: [{ type: "paragraph", content: [{ type: "math", attrs: { latex: "E=mc^2", display: "inline" } }] }],
-      }),
-    ).rejects.toThrow(/DOCX_V2_PATCH_REQUIRES_NATIVE_FALLBACK: math/);
+    // 1b. 零 HTML 往返闭环：parseDocx → docxModelToPmJson 自动恢复函数图 fnPlotSpec
+    const { parseDocx, docxModelToPmJson } = await import("../../docxEngine/index");
+    const reparsed = await parseDocx(fullNative.bytes);
+    const { doc: reparsedPm } = docxModelToPmJson(reparsed);
+    expect(JSON.stringify(reparsedPm)).toContain("y = cos(x)");
 
     // 2. 仅改格式（加粗）不改文字 + 新增分隔线 + 批注落盘 word/comments.xml
     const res = await patchDocxFromPmJson(
@@ -2329,5 +2373,164 @@ describe("DOCX2-OBJECT-INTERACTION-FIX-01: 对象选中/浮动栏/函数往返/�
       ed.destroy();
       host.remove();
     }
+  });
+});
+
+// covers: BR-DOC-DATA-002, BR-ED-DATA-003
+describe("DOCX2-NATIVE-PARITY-RESTORE-01: HTML 剔除并轨后原生链路全元素双向往返补齐", () => {
+  it("柱状图/形状/可编辑文本框/公式/提示框/封面/目录/分页符/分隔线全原生写回并无损解码还原，且跳过 Section properties", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx } = await import("../../docxEngine/parse");
+    const { docxModelToPmJson } = await import("../../docxEngine/docxToPmJson");
+    const { patchDocxFromPmJson } = await import("../../docxEngine/pmToDocxPatch");
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>初始段落</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>',
+    );
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+
+    const pmDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "coverPage",
+          attrs: { owned: true, breakAfter: true },
+          content: [
+            { type: "coverLine", attrs: { field: "title", editable: true }, content: [{ type: "text", text: "年度报告" }] },
+            { type: "coverLine", attrs: { field: "subtitle", editable: true }, content: [{ type: "text", text: "原生链路验收" }] },
+          ],
+        },
+        {
+          type: "tocBlock",
+          attrs: { tocTitle: "文章目录", maxLevel: 3, entriesJson: JSON.stringify([{ text: "第一章", level: 1, page: "1" }]) },
+        },
+        {
+          type: "columnChart",
+          attrs: {
+            title: "季度营收",
+            barColor: "#DC2626",
+            columns: [{ label: "一月", value: "10" }, { label: "二月", value: "25" }],
+          },
+        },
+        {
+          type: "shape",
+          attrs: {
+            preset: "roundRect",
+            anchor: "inline",
+            width: 200,
+            height: 110,
+            rotation: 15,
+            fillColor: "#FEF3C7",
+            strokeColor: "#D97706",
+            strokeWidthPx: 2,
+            text: "核心流程",
+          },
+        },
+        {
+          type: "protectedDocxObject",
+          attrs: {
+            docxProtected: "1",
+            docxProtectedKind: "textbox",
+            binderAuthored: "1",
+            editLayout: "1",
+            paperStyle: "width:260pt; min-height:80pt",
+          },
+          content: [
+            {
+              type: "protectedDocxLine",
+              content: [{ type: "protectedDocxRun", attrs: { slot: 0 }, content: [{ type: "text", text: "文本框第一行" }] }],
+            },
+          ],
+        },
+        {
+          type: "callout",
+          attrs: { borderColor: "#16A34A", bgColor: "#F0FDF4" },
+          content: [{ type: "paragraph", content: [{ type: "text", text: "绿框重点提示" }] }],
+        },
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "公式：" },
+            { type: "math", attrs: { latex: "x^2 + 1", display: false } },
+          ],
+        },
+        { type: "horizontalRule", attrs: { dataPageBreak: "1" } },
+        { type: "horizontalRule" },
+      ],
+    };
+
+    // 1) 原生写回
+    const patched = await patchDocxFromPmJson(baseBytes, pmDoc);
+    // 2) 原生重开解码
+    const reparsed = await parseDocx(patched.bytes);
+    const { doc: reopened } = docxModelToPmJson(reparsed);
+    const nodes = reopened.content ?? [];
+
+    // 绝不渲染 Section properties 黄色占位框
+    expect(nodes.some((n) => n.attrs?.docxProtectedKind === "Section properties")).toBe(false);
+
+    // 封面、目录、柱状图、形状、可编辑文本框、提示框、公式、分页符、分隔线全部还原
+    const cover = nodes.find((n) => n.type === "coverPage");
+    expect(cover?.content?.[0]?.content?.[0]?.text).toBe("年度报告");
+
+    const toc = nodes.find((n) => n.type === "tocBlock");
+    expect(toc?.attrs?.tocTitle).toBe("文章目录");
+
+    const chart = nodes.find((n) => n.type === "columnChart");
+    expect(chart?.attrs?.title).toBe("季度营收");
+    expect(chart?.attrs?.barColor).toBe("#DC2626");
+    expect(chart?.attrs?.columns).toEqual([{ label: "一月", value: "10" }, { label: "二月", value: "25" }]);
+
+    const shape = nodes.find((n) => n.type === "shape");
+    expect(shape?.attrs?.preset).toBe("roundRect");
+    expect(shape?.attrs?.width).toBe(200);
+    expect(shape?.attrs?.rotation).toBe(15);
+    expect(shape?.attrs?.text).toBe("核心流程");
+
+    const tb = nodes.find((n) => n.type === "protectedDocxObject" && n.attrs?.docxProtectedKind === "textbox");
+    expect(tb?.attrs?.editLayout).toBe("1");
+    expect(tb?.attrs?.binderAuthored).toBe("1");
+    expect(tb?.content?.[0]?.content?.[0]?.content?.[0]?.text).toBe("文本框第一行");
+
+    const callout = nodes.find((n) => n.type === "callout");
+    expect(callout?.attrs?.borderColor).toBe("#16A34A");
+    expect(callout?.attrs?.bgColor).toBe("#F0FDF4");
+
+    const mathPara = nodes.find((n) => n.type === "paragraph" && n.content?.some((c) => c.type === "math"));
+    expect(mathPara?.content?.find((c) => c.type === "math")?.attrs?.latex).toContain("x");
+
+    expect(nodes.some((n) => n.type === "horizontalRule" && n.attrs?.dataPageBreak === "1")).toBe(true);
+    expect(nodes.some((n) => n.type === "horizontalRule" && !n.attrs?.dataPageBreak)).toBe(true);
+
+    // 3) 二次编辑重开后的柱状图与文本框再保存，修改绝不被 origXml 吞掉
+    const editedDoc = structuredClone(reopened);
+    const editedChart = (editedDoc.content ?? []).find((n) => n.type === "columnChart");
+    if (editedChart?.attrs) {
+      editedChart.attrs.columns = [{ label: "一月", value: "99" }];
+    }
+    const editedTb = (editedDoc.content ?? []).find((n) => n.type === "protectedDocxObject" && n.attrs?.docxProtectedKind === "textbox");
+    if (editedTb?.content?.[0]?.content?.[0]?.content?.[0]) {
+      editedTb.content[0].content[0].content[0].text = "文本框已修改";
+    }
+    const patched2 = await patchDocxFromPmJson(patched.bytes, editedDoc);
+    const reopened2 = docxModelToPmJson(await parseDocx(patched2.bytes)).doc;
+    const chart2 = (reopened2.content ?? []).find((n) => n.type === "columnChart");
+    const tb2 = (reopened2.content ?? []).find((n) => n.type === "protectedDocxObject" && n.attrs?.docxProtectedKind === "textbox");
+    expect(chart2?.attrs?.columns).toEqual([{ label: "一月", value: "99" }]);
+    expect(tb2?.content?.[0]?.content?.[0]?.content?.[0]?.text).toBe("文本框已修改");
   });
 });

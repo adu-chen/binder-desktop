@@ -45,17 +45,17 @@ terminal_states: Idle
 
 | from | event | guard | to | action |
 |---|---|---|---|---|
-| Idle | openDocx | 路径在 workspace root 内且满足 `is_bdocx`（WS 侧守护） | OpenConverting | 经 WS 读取，纯 Rust `native_docx` 引擎原生解析 OOXML 为编辑模型 |
-| OpenConverting | convertOk | — | Ready | 经 `block_backfill` 注入缺失会话级 `data-block-id`；样式与只读保护告知；交 SM-ED-01 装载（X-INTER-001） |
+| Idle | openDocx | 路径在 workspace root 内且满足 `is_bdocx`（WS 侧守护） | OpenConverting | 经 WS 读取 BDocx 原包字节与磁盘基线，交由 DOCX 2.0 统一引擎（`src/docxEngine/`）零 HTML 解析为 OOXML-Native ProseMirror 编辑模型 |
+| OpenConverting | convertOk | — | Ready | 确定性补齐会话级 `blockId`/`docxIndex`、缓存 `baseBytes`、输出样式与只读保护告知；交 SM-ED-01 装载（X-INTER-001） |
 | OpenConverting | convertFail | — | OpenError | 统一错误形状；编辑会话不建立（对接 SM-ED-01 loadFail/parseFail） |
-| OpenError | retry | — | OpenConverting | 重试转换 |
+| OpenError | retry | — | OpenConverting | 重试打开与解码 |
 | OpenError | close | — | Idle | 放弃打开 |
-| Ready | saveDocx | 强校验 `is_bdocx` 与加载基线 | SaveConverting | 编辑模型→纯 Rust `native_docx` 外科手术块级 Patch→docx 字节流 |
-| SaveConverting | saveConvertOk | WS 原子落盘成功（SM-WS-01 Saved，X-INTER-001） | Ready | 往返完成，原文件被新内容原子替换 |
-| SaveConverting | saveConvertFail | — | SaveError | 统一错误形状；原 docx 文件保持不变 |
-| SaveError | retry | — | SaveConverting | 重试保存转换 |
+| Ready | saveDocx | 强校验 `is_bdocx` 与加载基线 | SaveConverting | DOCX 2.0 `pmToDocxPatch` 零 HTML 外科写回原包字节 → `doc.save_ooxml_package` 执行 `ooxml_validator` 硬门禁校验 |
+| SaveConverting | saveConvertOk | `ooxml_validator` 通过且 WS 原子落盘成功（SM-WS-01 Saved，X-INTER-001） | Ready | 往返完成，原文件被新 `.docx` 包原子替换并刷新 `baseBytes` 与基线 |
+| SaveConverting | saveConvertFail | — | SaveError | 统一错误形状（严禁静默回退 HTML 写回）；原 docx 文件保持不变 |
+| SaveError | retry | — | SaveConverting | 重试保存与校验 |
 | SaveError | close | 经用户确认（脏态处置归 SM-ED-01） | Idle | 放弃本次保存 |
-| Ready | close | — | Idle | 会话结束 |
+| Ready | close | — | Idle | 会话结束并清理内存 `v2SessionStore` 基线 |
 
 - **error_states**：OpenError（recovery：retry→OpenConverting / close→Idle）；SaveError
   （recovery：retry→SaveConverting，原文件不变可重试）
@@ -124,3 +124,4 @@ terminal_states: Idle
 | 2026-06-11 | v1.0 | 初版（DOC G2 状态机件）：定义 SM-DOC-01 docx 开/存机（Idle/OpenConverting/Ready/SaveConverting/OpenError/SaveError，含 APC §6 全部必备字段；失败不破坏原文件、无半成品、可重试）；DOC↔ED 装载与 DOC↔WS 落盘 X-INTER-001 转移契约；预览链单次无状态调用豁免说明；满足 X-SEQ-003；测试矩阵与债务（并发/取消/豁免复核条件） |
 | 2026-11-06 | v1.1 | DOC-PRV-LO-REMOVAL-01：剥离 LibreOffice 依赖，预览全面收敛至前端原生渲染器与 Rust calamine 表格，豁免条款同步刷新。 |
 | 2026-11-09 | v1.2 | DOCX-NATIVE-ALIGNMENT-01：同步 §2 `SM-DOC-01` 转换动作至纯 Rust `native_docx` 原生 OOXML 解析与外科手术 Patch，强化 `is_bdocx` 守卫并清除历史 Pandoc 进程池残留表述。 |
+| 2026-11-26 | v1.3 | DOCX 2.0 彻底切轨（人类裁决）：更新 `SM-DOC-01` 开/存动作为 DOCX 2.0 统一引擎零 HTML 解码与 `doc.save_ooxml_package`（`ooxml_validator` 硬门禁 + WS 原子落盘），禁止保存失败静默回退 HTML 写回。 |

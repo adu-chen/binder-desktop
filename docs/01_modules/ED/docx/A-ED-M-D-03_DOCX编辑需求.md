@@ -17,13 +17,13 @@
 
 <!-- REQ
 req_id: REQ-ED-012
-title: 原生 DOCX 只读与 BDocx / EditDraft 编辑呈现
+title: 原生 DOCX 只读与 BDocx / EditDraft DOCX 2.0 零 HTML 编辑呈现
 owner_module: ED
 status: active
-summary: 原生 DOCX（is_bdocx = false）只经 PRV 进入只读预览、读取和分析，不建立 ED 编辑会话。用户点击 PRV 工具栏 [创建编辑草稿 / 打开编辑草稿] 时，调用 doc.create_draft(overwrite=false) 即时创建或复用同目录 EditDraft（严格后缀 *.draft.docx）并跳转 ED；Agent 对原生 DOCX 的修改意图仅可引导用户或经 CreateDocumentBundle 前置确认新建目标 BDocx，不得原地改写原文件。BDocx（EditDraft 及 Binder 新建 .docx）在 ED 以 HTML 编辑模型与模拟 Word 分页呈现
-source_doc: REQ-CORE-004、R-CORE-X-D-02 §3/§4
-acceptance: 原生 DOCX 没有直接打开进 ED 的可编辑标签、样式/表格/图片写入工具或原地 save；用户在 PRV 点击创建/打开编辑草稿后即时生成或打开 *.draft.docx（不静默覆盖既有草稿）并进入 ED 呈现模拟 Word 分页，保存只写入目标 BDocx 而不改变原生 DOCX；Agent 新建 BDocx 仍遵循 CreateDocumentBundle 前置确认与三重基线规则
-open_issues: EditDraft 命名（strict *.draft.docx）、doc.create_draft 契约及 native_docx/分页实现契约归 ED/DOC/WS DESIGN Scope；四方样式能力对齐、能力开关与 Word/WPS 真实 OOXML 验证矩阵归 DOCX-NATIVE-ALIGNMENT-01
+summary: 原生 DOCX（is_bdocx = false）只经 PRV 进入只读预览、读取和分析，不建立 ED 编辑会话。用户点击 PRV 工具栏 [创建编辑草稿 / 打开编辑草稿] 时，调用 doc.create_draft(overwrite=false) 即时创建或复用同目录 EditDraft（严格后缀 *.draft.docx）并跳转 ED；Agent 对原生 DOCX 的修改意图仅可引导用户或经 CreateDocumentBundle 前置确认新建目标 BDocx，不得原地改写原文件。BDocx（EditDraft 及 Binder 新建 .docx）在 ED 彻底切换至 DOCX 2.0 零 HTML 的 OOXML-Native ProseMirror 编辑模型与模拟 Word 分页呈现，退役 BDocx HTML 中转路径与 S10 结构化双轨；工作区独立 `.html`/`.htm` 文件（`editFormat = html_file`）属独立业务分支，完全不受影响
+source_doc: REQ-CORE-004、R-CORE-X-D-02 §3/§4、2026-11-26 DOCX 2.0 彻底切轨人类裁决
+acceptance: 原生 DOCX 没有直接打开进 ED 的可编辑标签、样式/表格/图片写入工具或原地 save；用户在 PRV 点击创建/打开编辑草稿后即时生成或打开 *.draft.docx（不静默覆盖既有草稿）并进入 ED 以 DOCX 2.0 零 HTML 装载呈现模拟 Word 分页，打开、冷启动恢复、后台保存与写回全程不经 HTML 中转且不破坏原生 DOCX；工作区独立 `.html`/`.htm` 文件编辑/源码/预览路径零回归；Agent 新建 BDocx 仍遵循 CreateDocumentBundle 前置确认与三重基线规则
+open_issues: EditDraft 命名（strict *.draft.docx）、doc.create_draft 与 doc.save_ooxml_package 契约、pmToDocxPatch 全对象原生写回补齐与历史通道退役清单归 ED/DOC/WS DESIGN Scope
 -->
 
 ## 关联资料
@@ -50,3 +50,4 @@ BDocx 编辑、分页与保存。
 | 日期 | 版本 | 变更内容 |
 |---|---|---|
 | 2026-11-24 | v1.0 | 承接 ED-M-D-01 中的 REQ-ED-012，沿用原需求编号和验收口径。 |
+| 2026-11-26 | v1.1 | DOCX 2.0 彻底切轨（人类裁决）：REQ-ED-012 明确 BDocx 彻底切换至 DOCX 2.0 零 HTML OOXML-Native ProseMirror 模型，退役 BDocx HTML 路径与 S10 双轨，并明确保护工作区独立 `.html`/`.htm` 文件（`html_file`）业务分支不受影响。 |

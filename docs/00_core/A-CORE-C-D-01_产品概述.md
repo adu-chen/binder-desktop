@@ -136,12 +136,12 @@ acceptance: agent 可跨≥2 文件构建产物并写入 workspace，构建过�
 
 <!-- REQ
 req_id: REQ-CORE-004
-title: 原生 DOCX 只读预览与 BDocx 原生 OOXML 双轨编辑
+title: 原生 DOCX 只读预览与 BDocx DOCX 2.0 原生 OOXML 双轨编辑
 owner_module: CORE
 status: active
-summary: 原生 DOCX（非 BDocx）与 BDocx（原生 DOCX 的编辑草稿 `*.draft.docx` 及通过 Binder 文件树/Agent 新建的 `.docx`）采用清晰双轨：原生 DOCX 在 PRV 以原生流式分页引擎只读预览并保护源文件不被直接写回，支持即时创建或打开编辑草稿（EditDraft）并进入 ED；BDocx 直接进入 ED，由纯 Rust 原生 OOXML 引擎（`native_docx`）解析与外科手术级块修补保存，零 LibreOffice/Pandoc 外部子进程依赖。PRV 提供 `md/txt ↔ docx` 纯 Rust 导出与系统打印；Excel/PPT/音视频仅预览、打印与导出，普通 PPTX 编辑另见 REQ-CORE-020，标准 XLSX 新建及副本编辑见 REQ-CORE-021
-source_doc: APC §1、DOCX-NATIVE-ALIGNMENT-01、2026-11-09 人类裁决
-acceptance: 点击原生 DOCX 在 PRV 进入原生流式分页只读预览且原文件不被修改，可通过即时动作创建/打开同目录 `*.draft.docx` 并跳转 ED；BDocx（含编辑草稿与 Binder 新建 DOCX）直接进入 ED，支持标题、样式、列表、表格与列宽、边框底纹框（Callout）、公式（OMML）、封面页、目录、页面设置及受控工作区图片等纯 Rust OOXML 往返编辑，复杂 OOXML 特性只读保护、未修改块字节无损保留；`md/txt ↔ docx` 导出与预览全链路零 Pandoc/LibreOffice 调用；Excel 原件只读，标准 XLSX 新建及副本编辑按 REQ-CORE-021 验收，PPTX 编辑按 REQ-CORE-020 验收
+summary: 原生 DOCX（非 BDocx）与 BDocx（原生 DOCX 的编辑草稿 `*.draft.docx` 及通过 Binder 文件树/Agent 新建的 `.docx`）采用清晰双轨：原生 DOCX 在 PRV 以统一前端 OOXML 引擎（`src/docxEngine/`）只读分页预览并保护源文件不被直接写回，支持即时创建或打开编辑草稿（EditDraft）并进入 ED；BDocx 直接进入 ED，彻底切换至 DOCX 2.0 零 HTML 链路——由统一 OOXML 引擎直接解码为 ProseMirror 原生编辑模型并执行原包外科手术式 OOXML 写回，经 Rust 后端 `ooxml_validator` 硬门禁校验与 WS 原子落盘，彻底退役 BDocx HTML 中转路径与 S10 中间轨（工作区独立 `.html`/`.htm` 文件属独立业务分支 `html_file`，不受影响），零 LibreOffice/Pandoc 外部子进程依赖。PRV 提供 `md/txt ↔ docx` 纯 Rust 导出与系统打印；Excel/PPT/音视频仅预览、打印与导出，普通 PPTX 编辑另见 REQ-CORE-020，标准 XLSX 新建及副本编辑见 REQ-CORE-021
+source_doc: APC §1、DOCX-NATIVE-ALIGNMENT-01、2026-11-09 人类裁决、2026-11-26 DOCX 2.0 彻底切轨人类裁决
+acceptance: 点击原生 DOCX 在 PRV 进入原生流式分页只读预览且原文件不被修改，可通过即时动作创建/打开同目录 `*.draft.docx` 并跳转 ED；BDocx（含编辑草稿与 Binder 新建 DOCX）直接进入 ED，全链路（打开、恢复、后台保存、写回）零 HTML 中转完成标题、样式、列表、表格与列宽、边框底纹框（Callout）、公式（OMML）、封面页、目录、页眉页脚/脚注尾注、页面设置及受控工作区图片（含函数图）的 OOXML 往返编辑，复杂 OOXML 特性只读保护、未修改块字节无损保留；工作区独立 `.html`/`.htm` 文件（`html_file`）业务分支保持完全独立不受影响；`md/txt ↔ docx` 导出与预览全链路零 Pandoc/LibreOffice 调用；Excel 原件只读，标准 XLSX 新建及副本编辑按 REQ-CORE-021 验收，PPTX 编辑按 REQ-CORE-020 验收
 -->
 
 <!-- REQ

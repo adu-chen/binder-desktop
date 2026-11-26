@@ -700,6 +700,38 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+function base64ToUint8(encoded: string): Uint8Array {
+  const binary = atob(encoded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+export interface OpenedOoxmlPackage {
+  bytes: Uint8Array;
+  baseline: number | string;
+  pageSetup: PageSetupMeta | null;
+}
+
+/**
+ * DOCX 2.0 彻底切轨：读取 BDocx 原包字节、加载基线与页面设置（doc.open_ooxml_package，零 HTML 中转）。
+ */
+export async function openOoxmlPackage(relPath: string): Promise<OpenedOoxmlPackage> {
+  const res = await callCommand<{
+    format: string;
+    docx_base64: string;
+    baseline: number | string;
+    page_setup?: PageSetupMeta | null;
+  }>("doc.open_ooxml_package", { relPath });
+  return {
+    bytes: base64ToUint8(res.docx_base64),
+    baseline: res.baseline,
+    pageSetup: res.page_setup ?? null,
+  };
+}
+
 /**
  * DOCX 2.0 Phase 3：保存前端 OOXML 外科 Patch 字节包（doc.save_ooxml_package）。
  * Rust 侧强制执行 BDocx 身份检查、baseline 冲突保护、ooxml_validator 硬门禁与原子落盘。

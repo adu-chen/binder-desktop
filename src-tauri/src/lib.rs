@@ -224,6 +224,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("fonts.list_fonts");
     reg.register("doc.create_draft");
     reg.register("doc.open_for_edit");
+    reg.register("doc.open_ooxml_package");
     reg.register("doc.restore_edit_media");
     reg.register("doc.import_project_image");
     reg.register("doc.get_style_report");
@@ -375,6 +376,7 @@ fn dispatch(
             "fonts.list_fonts" => route_list_fonts(),
             "doc.create_draft" => route_create_draft(&request, &state),
             "doc.open_for_edit" => route_open_for_edit(&request, &state, &app),
+            "doc.open_ooxml_package" => route_open_ooxml_package(&request, &state, &app),
             "doc.restore_edit_media" => route_restore_edit_media(&request, &state, &app),
             "doc.import_project_image" => route_import_project_image(&request, &state, &app),
             "doc.get_style_report" => route_get_style_report(&request, &state),

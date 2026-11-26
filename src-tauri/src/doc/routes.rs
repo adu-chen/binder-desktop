@@ -477,6 +477,76 @@ pub(crate) fn route_check_quality(
  */
 /**
  * @GOV
+ * codes: BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-246, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-246
+ * type: IO
+ * chain: DOC-CONVERT
+ * rules: BR-DOC-DATA-002, BR-DOC-DATA-003
+ * term_ref: TERM-DOC-002, TERM-DOC-003
+ * boundary: in=BDocxRelPathOpenRequest | out=BDocxRawOoxmlBase64BaselineAndPageSetup | does_not=open_native_docx_or_emit_html
+ */
+/// 路由 `doc.open_ooxml_package`（DOCX 2.0 彻底切轨）：校验 BDocx 身份，同次原子读取 `.docx`
+/// 原始字节包、磁盘内容哈希 baseline 与 `page_setup`（零 HTML 中转），并驱动 SM-DOC-01。
+pub(crate) fn route_open_ooxml_package<R: tauri::Runtime>(
+    request: &CommandRequest,
+    state: &AppState,
+    app: &tauri::AppHandle<R>,
+) -> Result<serde_json::Value, IpcError> {
+    use doc::convert::{transition, DocConvertEvent, DocConvertState};
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let (ws, abs) = resolve_active(state, &rel_path)?;
+    if !is_docx_rel_path(&rel_path)
+        || !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
+    {
+        return Err(IpcError::new(
+            "DOC_NOT_BDOCX",
+            "原生 docx 不能直接编辑，请先创建 BDocx",
+            false,
+            false,
+        ));
+    }
+    let opening = transition(DocConvertState::Idle, DocConvertEvent::OpenDocx)
+        .expect("SM-DOC-01: Idle+OpenDocx→OpenConverting");
+    emit_doc01(app, &rel_path, opening);
+    let bytes = match std::fs::read(&abs) {
+        Ok(b) => b,
+        Err(e) => {
+            let st = transition(opening, DocConvertEvent::ConvertFail)
+                .expect("OpenConverting+ConvertFail→OpenError");
+            emit_doc01(app, &rel_path, st);
+            return Err(IpcError::new(
+                "DOC_READ_FAILED",
+                &format!("读 docx 失败: {e}"),
+                true,
+                false,
+            ));
+        }
+    };
+    if bytes.len() < 4 || bytes[0] != 0x50 || bytes[1] != 0x4b {
+        let st = transition(opening, DocConvertEvent::ConvertFail)
+            .expect("OpenConverting+ConvertFail→OpenError");
+        emit_doc01(app, &rel_path, st);
+        return Err(IpcError::new(
+            "DOC_EDIT_CONVERT_FAIL",
+            "目标文件不是有效的 OOXML (.docx) 压缩包",
+            false,
+            false,
+        ));
+    }
+    let baseline = workspace::save::content_hash(&bytes);
+    let page_setup = doc::native_docx::read_page_setup(&bytes).ok();
+    let ready = transition(opening, DocConvertEvent::ConvertOk)
+        .expect("OpenConverting+ConvertOk→Ready");
+    emit_doc01(app, &rel_path, ready);
+    Ok(serde_json::json!({
+        "format": "ooxml",
+        "docx_base64": base64_encode(&bytes),
+        "baseline": baseline,
+        "page_setup": page_setup,
+    }))
+}
+
+/**
+ * @GOV
  * codes: BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-245, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-245
  * type: IO
  * chain: DOC-CONVERT
@@ -491,6 +561,7 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
     state: &AppState,
     app: &tauri::AppHandle<R>,
 ) -> Result<serde_json::Value, IpcError> {
+    use doc::convert::{transition, DocConvertEvent, DocConvertState};
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let encoded = request
         .params
@@ -537,8 +608,23 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
         ));
     }
 
-    let docx_bytes = base64_decode(encoded)?;
+    let saving = transition(DocConvertState::Ready, DocConvertEvent::SaveDocx)
+        .expect("SM-DOC-01: Ready+SaveDocx→SaveConverting");
+    emit_doc01(app, &rel_path, saving);
+
+    let docx_bytes = match base64_decode(encoded) {
+        Ok(b) => b,
+        Err(e) => {
+            let st = transition(saving, DocConvertEvent::SaveConvertFail)
+                .expect("SaveConverting+SaveConvertFail→SaveError");
+            emit_doc01(app, &rel_path, st);
+            return Err(e);
+        }
+    };
     if docx_bytes.is_empty() {
+        let st = transition(saving, DocConvertEvent::SaveConvertFail)
+            .expect("SaveConverting+SaveConvertFail→SaveError");
+        emit_doc01(app, &rel_path, st);
         return Err(IpcError::new(
             "DOC_OOXML_VALIDATION_FAILED",
             "DOCX 内容为空，拒绝写盘",
@@ -548,6 +634,9 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
     }
     let validation = doc::native_docx::validate_docx_bytes(&docx_bytes);
     if !validation.ok {
+        let st = transition(saving, DocConvertEvent::SaveConvertFail)
+            .expect("SaveConverting+SaveConvertFail→SaveError");
+        emit_doc01(app, &rel_path, st);
         return Err(IpcError::new(
             "DOC_OOXML_VALIDATION_FAILED",
             &format!("OOXML 硬门禁校验失败，原文件未修改: {}", validation.errors.join("; ")),
@@ -556,14 +645,25 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
         ));
     }
 
-    let saved = save_atomic_sm(
+    let saved = match save_atomic_sm(
         app,
         &rel_path,
         &abs,
         &docx_bytes,
         Some(baseline),
         override_confirmed,
-    )?;
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            let st = transition(saving, DocConvertEvent::SaveConvertFail)
+                .expect("SaveConverting+SaveConvertFail→SaveError");
+            emit_doc01(app, &rel_path, st);
+            return Err(e);
+        }
+    };
+    let ready = transition(saving, DocConvertEvent::SaveConvertOk)
+        .expect("SaveConverting+SaveConvertOk→Ready");
+    emit_doc01(app, &rel_path, ready);
     let conn = lock_db(state)?;
     let doc_ref = crate::types::DocRef {
         workspace_id: ws.workspace_id,
@@ -1051,6 +1151,32 @@ pub(crate) fn route_write_edit_media(
     Ok(serde_json::json!({ "src": format!("media/{safe_name}") }))
 }
 
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    let mut i = 0;
+    while i < bytes.len() {
+        let b0 = bytes[i] as u32;
+        let b1 = if i + 1 < bytes.len() { bytes[i + 1] as u32 } else { 0 };
+        let b2 = if i + 2 < bytes.len() { bytes[i + 2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if i + 1 < bytes.len() {
+            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if i + 2 < bytes.len() {
+            out.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        i += 3;
+    }
+    out
+}
+
 fn base64_decode(encoded: &str) -> Result<Vec<u8>, IpcError> {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = Vec::with_capacity(encoded.len() / 4 * 3);
@@ -1521,6 +1647,47 @@ mod tests {
         let next_baseline = saved["baseline"].as_u64().unwrap();
         assert_eq!(next_baseline, workspace::save::content_hash(&updated_docx));
         assert_eq!(std::fs::read(root.join(draft_rel)).unwrap(), updated_docx);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+    #[test]
+    fn open_ooxml_package_enforces_bdocx_and_returns_exact_bytes_and_baseline() {
+        let root = temp_ws("open-ooxml-pkg");
+        let native_rel = "native.docx";
+        let draft_rel = "native.draft.docx";
+        let initial_docx = doc::edit_chain::html_to_docx("<p>DOCX 2.0 零 HTML 打开</p>", None).unwrap();
+        std::fs::write(root.join(native_rel), &initial_docx).unwrap();
+        std::fs::write(root.join(draft_rel), &initial_docx).unwrap();
+
+        let (state, app) = setup_state_and_app(&root);
+
+        // 1. 原生 docx 被拒绝
+        let err_native = route_open_ooxml_package(
+            &req("doc.open_ooxml_package", serde_json::json!({ "relPath": native_rel })),
+            &state,
+            &app.handle(),
+        )
+        .unwrap_err();
+        assert_eq!(err_native.code, "DOC_NOT_BDOCX");
+
+        // 2. BDocx 原子返回原包 base64、准确 baseline 与 page_setup（不含 html）
+        let opened = route_open_ooxml_package(
+            &req("doc.open_ooxml_package", serde_json::json!({ "relPath": draft_rel })),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        assert_eq!(opened["format"], "ooxml");
+        assert!(opened.get("html").is_none());
+        assert_eq!(
+            opened["baseline"].as_u64().unwrap(),
+            workspace::save::content_hash(&initial_docx)
+        );
+        let decoded = base64_decode(opened["docx_base64"].as_str().unwrap()).unwrap();
+        assert_eq!(decoded, initial_docx);
+        assert!(opened.get("page_setup").is_some());
 
         let _ = std::fs::remove_dir_all(&root);
     }
