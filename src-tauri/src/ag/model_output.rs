@@ -1468,7 +1468,7 @@ mod tests {
                 let outcome = fixed_round_stream(stream, |_| panic!("no text expected"))
                     .await
                     .unwrap();
-                let RoundOutcome::ToolCalls(calls) = outcome else {
+                let RoundOutcome::ToolCalls(calls, _) = outcome else {
                     panic!("expected native tools")
                 };
                 let arguments = calls

@@ -712,3 +712,166 @@ test('upstream idle stream timeout throws GW_UPSTREAM_TIMEOUT without hanging', 
   expect(error.code).toBe('GW_UPSTREAM_TIMEOUT');
   expect(error.phase).toBe('stream_idle');
 });
+
+test('Anthropic captures thinking+signature into reasoning_state on tool_calls and replays before tool_use', async () => {
+  const round1 = await runProvider(
+    [
+      { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'step 1' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-abc-123' } },
+      { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'tu-1', name: 'read_doc' } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"path":"a.md"}' } },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 12 } },
+    ],
+    PROVIDERS.anthropic,
+    { model: 'claude-sonnet-4-6' },
+  );
+  const tcFrame = round1.output.split('\n\n').find((part) => part.startsWith('event: tool_calls'));
+  const tcPayload = JSON.parse(tcFrame.slice(tcFrame.indexOf('data: ') + 6));
+  expect(tcPayload.reasoning_state).toEqual({
+    driver: 'anthropic',
+    thinking_blocks: [{ type: 'thinking', thinking: 'step 1', signature: 'sig-abc-123' }],
+  });
+  expect(round1.output).not.toContain('event: chunk');
+
+  // Round 2 replays _reasoning_state before tool_use in Anthropic content[]
+  const round2 = await runProvider(
+    [{ type: 'message_delta', delta: { stop_reason: 'end_turn' } }],
+    PROVIDERS.anthropic,
+    {
+      model: 'claude-sonnet-4-6',
+      messages: [
+        { role: 'user', content: 'read a.md' },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id: 'tu-1', type: 'function', function: { name: 'read_doc', arguments: '{"path":"a.md"}' } }],
+          _reasoning_state: tcPayload.reasoning_state,
+        },
+        { role: 'tool', tool_call_id: 'tu-1', content: 'ok' },
+      ],
+    },
+  );
+  const assistantMsg = round2.requests[0].messages.find((m) => m.role === 'assistant');
+  expect(assistantMsg.content[0]).toEqual({ type: 'thinking', thinking: 'step 1', signature: 'sig-abc-123' });
+  expect(assistantMsg.content[1].type).toBe('tool_use');
+});
+
+test('Gemini captures thoughtSignature into reasoning_state, replays it on functionCall, and blocks MAX_TOKENS tool release', async () => {
+  const round1 = await runProvider(
+    [
+      {
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [{ functionCall: { name: 'read_doc', args: { path: 'a.md' } }, thoughtSignature: 'gem-sig-999' }],
+          },
+          finishReason: 'STOP',
+        }],
+      },
+    ],
+    PROVIDERS.gemini,
+    { model: 'gemini-2.5-pro' },
+  );
+  const tcFrame = round1.output.split('\n\n').find((part) => part.startsWith('event: tool_calls'));
+  const tcPayload = JSON.parse(tcFrame.slice(tcFrame.indexOf('data: ') + 6));
+  const callId = tcPayload.tool_calls[0].id;
+  expect(tcPayload.reasoning_state).toEqual({
+    driver: 'gemini',
+    thought_signatures: { [callId]: 'gem-sig-999' },
+  });
+
+  // Round 2 replays thoughtSignature on functionCall part and strips unsupported uri format
+  const round2 = await runProvider(
+    [{ candidates: [{ content: { role: 'model', parts: [{ text: 'done' }] }, finishReason: 'STOP' }] }],
+    PROVIDERS.gemini,
+    {
+      model: 'gemini-2.5-pro',
+      messages: [
+        { role: 'user', content: 'read a.md' },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id: callId, type: 'function', function: { name: 'read_doc', arguments: '{"path":"a.md"}' } }],
+          _reasoning_state: tcPayload.reasoning_state,
+        },
+        { role: 'tool', tool_call_id: callId, content: 'ok' },
+      ],
+      tools: [{
+        type: 'function',
+        function: {
+          name: 'web_fetch',
+          parameters: {
+            type: 'object',
+            properties: {
+              url: { type: 'string', format: 'uri' },
+              when: { type: 'string', format: 'date-time' },
+            },
+          },
+        },
+      }],
+    },
+  );
+  const modelTurn = round2.requests[0].contents.find((c) => c.role === 'model');
+  expect(modelTurn.parts[0].thoughtSignature).toBe('gem-sig-999');
+  const props = round2.requests[0].tools[0].functionDeclarations[0].parameters.properties;
+  expect(props.url.format).toBeUndefined();
+  expect(props.when.format).toBe('date-time');
+
+  // Truncated Gemini response (MAX_TOKENS) must not release partial tool_calls
+  const truncated = await runProvider(
+    [
+      {
+        candidates: [{
+          content: { role: 'model', parts: [{ functionCall: { name: 'read_doc', args: {} } }] },
+          finishReason: 'MAX_TOKENS',
+        }],
+      },
+    ],
+    PROVIDERS.gemini,
+    { model: 'gemini-2.5-pro' },
+  );
+  expect(truncated.output).not.toContain('event: tool_calls');
+  expect(truncated.output).toContain('"stop_reason":"length"');
+});
+
+test('DeepSeek captures reasoning_content into reasoning_state and replays it without leaking _reasoning_state', async () => {
+  const round1 = await runProvider(
+    [
+      { choices: [{ delta: { reasoning_content: 'think-a ' } }] },
+      { choices: [{ delta: { reasoning_content: 'think-b' } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'ds-1', function: { name: 'list_docs', arguments: '' } }] } }] },
+      { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+    ],
+    PROVIDERS.deepseek,
+    { model: 'deepseek-reasoner' },
+  );
+  const tcFrame = round1.output.split('\n\n').find((part) => part.startsWith('event: tool_calls'));
+  const tcPayload = JSON.parse(tcFrame.slice(tcFrame.indexOf('data: ') + 6));
+  expect(tcPayload.tool_calls[0].arguments).toBe('{}');
+  expect(tcPayload.reasoning_state).toEqual({
+    driver: 'deepseek',
+    reasoning_content: 'think-a think-b',
+  });
+
+  const round2 = await runProvider(
+    [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }],
+    PROVIDERS.deepseek,
+    {
+      model: 'deepseek-reasoner',
+      messages: [
+        { role: 'user', content: 'hi' },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id: 'ds-1', type: 'function', function: { name: 'list_docs', arguments: '{}' } }],
+          _reasoning_state: tcPayload.reasoning_state,
+        },
+        { role: 'tool', tool_call_id: 'ds-1', content: '[]' },
+      ],
+    },
+  );
+  const assistantMsg = round2.requests[0].messages.find((m) => m.role === 'assistant');
+  expect(assistantMsg.reasoning_content).toBe('think-a think-b');
+  expect(assistantMsg._reasoning_state).toBeUndefined();
+});

@@ -348,13 +348,20 @@ async function fetchUpstream(url, init, { signal, onStage, ttfbTimeoutMs = DEFAU
 
 // OpenAI 兼容（OpenAI + DeepSeek）：Bearer + chat/completions 流式 + tool_calls 累积。
 async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs }) {
-  const normalizedMessages = provider.id === 'deepseek' && model === 'deepseek-reasoner'
-    ? messages.map((m) => (
-      m?.role === 'assistant' && Array.isArray(m.tool_calls) && m.reasoning_content === undefined
-        ? { ...m, reasoning_content: '' }
-        : m
-    ))
-    : messages;
+  const isDeepSeekReasoner = provider.id === 'deepseek' && model === 'deepseek-reasoner';
+  const normalizedMessages = messages.map((m) => {
+    if (!m || typeof m !== 'object') return m;
+    const { _reasoning_state: rs, ...rest } = m;
+    if (rest.role === 'assistant' && Array.isArray(rest.tool_calls)) {
+      if (rs?.driver === 'deepseek' && typeof rs.reasoning_content === 'string') {
+        return { ...rest, reasoning_content: rs.reasoning_content };
+      }
+      if (isDeepSeekReasoner && rest.reasoning_content === undefined) {
+        return { ...rest, reasoning_content: '' };
+      }
+    }
+    return rs !== undefined ? rest : m;
+  });
   const reqBody = { model, messages: normalizedMessages, stream: true, stream_options: { include_usage: true } };
   // DeepSeek Flash defaults to thinking. This runtime does not replay private
   // reasoning_content on subsequent tool rounds, so explicitly use the
@@ -388,6 +395,7 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
     return;
   }
   const toolAcc = {};
+  const thinkingAcc = {};
   const startedAt = performance.now();
   const deltaActivity = {
     reasoningDeltaCount: 0,
@@ -407,6 +415,9 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
   let completionSeen = false;
   let finishReason = null;
   let usage = null;
+  let reasoningContentBuf = '';
+  const toolIndexById = new Map();
+  let nextSyntheticToolIndex = 0;
   try {
     await pumpProviderSse(resp, (json) => {
       // OpenAI can send usage in a final choices:[] frame; DeepSeek attaches it to finish.
@@ -417,6 +428,9 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
       // Reasoning text is neither user-facing content nor a completion signal. A throttled,
       // content-free event keeps the client informed while the provider is actively working.
       if (choice.delta?.reasoning_content) {
+        if (typeof choice.delta.reasoning_content === 'string') {
+          reasoningContentBuf += choice.delta.reasoning_content;
+        }
         deltaActivity.reasoningDeltaCount++;
         deltaActivity.firstReasoningMs ??= elapsedMs;
         deltaActivity.lastReasoningMs = elapsedMs;
@@ -445,9 +459,22 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
           if (!tc || typeof tc !== 'object' || (tc.function?.arguments != null && typeof tc.function.arguments !== 'string')) {
             rejectProviderField('invalid_tool_delta');
           }
-          const i = tc.index ?? 0;
+          let i;
+          if (typeof tc.index === 'number') {
+            i = tc.index;
+          } else if (tc.id && toolIndexById.has(tc.id)) {
+            i = toolIndexById.get(tc.id);
+          } else if (tc.id) {
+            i = nextSyntheticToolIndex++;
+            toolIndexById.set(tc.id, i);
+          } else {
+            i = 0;
+          }
           toolAcc[i] = toolAcc[i] || { id: '', name: '', arguments: '' };
-          if (tc.id) toolAcc[i].id = tc.id;
+          if (tc.id) {
+            toolAcc[i].id = tc.id;
+            toolIndexById.set(tc.id, i);
+          }
           if (tc.function?.name) toolAcc[i].name = tc.function.name;
           if (tc.function?.arguments) {
             toolAcc[i].arguments += tc.function.arguments;
@@ -472,11 +499,19 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
     streamComplete = completionSeen;
     // Wait for the trailing usage frame and validate EOF before releasing a complete call.
     if (finishReason === 'tool_calls') {
-      Object.values(toolAcc).forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
+      const normalizedCalls = Object.values(toolAcc).map((call) => ({
+        ...call,
+        arguments: call.arguments && call.arguments.trim() ? call.arguments : '{}',
+      }));
+      normalizedCalls.forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
+      const reasoningState = isDeepSeekReasoner && reasoningContentBuf
+        ? { driver: 'deepseek', reasoning_content: reasoningContentBuf }
+        : null;
       sse(res, 'tool_calls', {
-        tool_calls: Object.values(toolAcc),
-        argument_proofs: Object.values(toolAcc).map(toolArgumentsObservation),
+        tool_calls: normalizedCalls,
+        argument_proofs: normalizedCalls.map(toolArgumentsObservation),
         ...(usage ? { usage } : {}),
+        ...(reasoningState ? { reasoning_state: reasoningState } : {}),
       });
     } else if (finishReason) {
       const proof = { textUtf8Bytes: contentBytes, textSha256: contentHash.copy().digest('hex'), contentDeltaCount: deltaActivity.contentDeltaCount };
@@ -545,6 +580,20 @@ function toAnthropicMessages(messages) {
       }
     } else if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
       const content = [];
+      // Claude 4.x Extended Thinking 多轮回放：必须在 text/tool_use 之前原样回传带签名的 thinking 块。
+      if (m._reasoning_state?.driver === 'anthropic' && Array.isArray(m._reasoning_state.thinking_blocks)) {
+        for (const tb of m._reasoning_state.thinking_blocks) {
+          if (tb?.type === 'thinking' && typeof tb.thinking === 'string') {
+            content.push({
+              type: 'thinking',
+              thinking: tb.thinking,
+              ...(typeof tb.signature === 'string' && tb.signature ? { signature: tb.signature } : {}),
+            });
+          } else if (tb?.type === 'redacted_thinking' && typeof tb.data === 'string') {
+            content.push({ type: 'redacted_thinking', data: tb.data });
+          }
+        }
+      }
       if (m.content) content.push({ type: 'text', text: m.content });
       for (const tc of m.tool_calls) {
         let input = {};
@@ -633,6 +682,7 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
     return;
   }
   const toolAcc = {};
+  const thinkingAcc = {};
   const startedAt = performance.now();
   let lastProgressAt = -5000;
   let upstreamProgressCount = 0;
@@ -672,6 +722,19 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
     } else if (json.type === 'content_block_start' && json.content_block?.type === 'tool_use') {
       toolAcc[json.index] = { id: json.content_block.id, name: json.content_block.name, arguments: '' };
       emitUpstreamProgress();
+    } else if (json.type === 'content_block_start' && json.content_block?.type === 'thinking') {
+      thinkingAcc[json.index] = {
+        type: 'thinking',
+        thinking: typeof json.content_block.thinking === 'string' ? json.content_block.thinking : '',
+        signature: typeof json.content_block.signature === 'string' ? json.content_block.signature : '',
+      };
+      emitUpstreamProgress();
+    } else if (json.type === 'content_block_start' && json.content_block?.type === 'redacted_thinking') {
+      thinkingAcc[json.index] = {
+        type: 'redacted_thinking',
+        data: typeof json.content_block.data === 'string' ? json.content_block.data : '',
+      };
+      emitUpstreamProgress();
     } else if (json.type === 'content_block_delta') {
       if (json.delta?.type === 'text_delta') {
         contentHash.update(json.delta.text);
@@ -682,8 +745,16 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
       else if (json.delta?.type === 'input_json_delta' && toolAcc[json.index]) {
         toolAcc[json.index].arguments += json.delta.partial_json || '';
         emitUpstreamProgress();
-      } else if (json.delta?.type === 'thinking_delta' || json.delta?.type === 'signature_delta') {
+      } else if (json.delta?.type === 'thinking_delta') {
+        if (thinkingAcc[json.index]?.type === 'thinking' && typeof json.delta.thinking === 'string') {
+          thinkingAcc[json.index].thinking += json.delta.thinking;
+        }
         // Neither hidden thinking nor signatures are user-facing response content.
+        emitUpstreamProgress();
+      } else if (json.delta?.type === 'signature_delta') {
+        if (thinkingAcc[json.index]?.type === 'thinking' && typeof json.delta.signature === 'string') {
+          thinkingAcc[json.index].signature += json.delta.signature;
+        }
         emitUpstreamProgress();
       }
     } else if (json.type === 'message_delta' && json.delta?.stop_reason) {
@@ -704,10 +775,19 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
       }));
       normalizedCalls.forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
       const normalizedUsage = safeUsage(rawUsage);
+      const thinkingBlocks = Object.keys(thinkingAcc)
+        .map(Number)
+        .sort((a, b) => a - b)
+        .map((idx) => thinkingAcc[idx])
+        .filter((b) => (b.type === 'thinking' && (b.thinking || b.signature)) || (b.type === 'redacted_thinking' && b.data));
+      const reasoningState = thinkingBlocks.length
+        ? { driver: 'anthropic', thinking_blocks: thinkingBlocks }
+        : null;
       sse(res, 'tool_calls', {
         tool_calls: normalizedCalls,
         argument_proofs: normalizedCalls.map(toolArgumentsObservation),
         ...(normalizedUsage ? { usage: normalizedUsage } : {}),
+        ...(reasoningState ? { reasoning_state: reasoningState } : {}),
       });
     } else if (finishReason) {
       const normalizedStop = finishReason === 'refusal'
@@ -818,7 +898,11 @@ export function sanitizeGeminiSchema(schema, isRoot = false) {
     }
   }
   if (typeof schema.format === 'string' && schema.format) {
-    out.format = schema.format;
+    // Gemini v1beta 仅接受白名单 format；其余 JSON Schema format（如 uri/email）透传会触发 HTTP 400。
+    const allowedFormats = new Set(['enum', 'date-time', 'float', 'double', 'int32', 'int64']);
+    if (allowedFormats.has(schema.format)) {
+      out.format = schema.format;
+    }
   }
   if (schema.items && typeof schema.items === 'object') {
     out.items = sanitizeGeminiSchema(schema.items);
@@ -895,12 +979,21 @@ function toGeminiPayload(messages, tools, maxTokens) {
       const parts = [];
       if (typeof m.content === 'string' && m.content) parts.push({ text: m.content });
       if (Array.isArray(m.tool_calls)) {
+        const sigMap = m._reasoning_state?.driver === 'gemini' && m._reasoning_state.thought_signatures
+          ? m._reasoning_state.thought_signatures
+          : null;
         for (const tc of m.tool_calls) {
           const name = tc.function?.name || 'unknown_tool';
           if (tc.id) toolNameByCallId.set(tc.id, name);
           let args = {};
           try { args = JSON.parse(tc.function?.arguments || '{}'); } catch { args = {}; }
-          parts.push({ functionCall: { name, args } });
+          const thoughtSignature = sigMap && tc.id && typeof sigMap[tc.id] === 'string'
+            ? sigMap[tc.id]
+            : undefined;
+          parts.push({
+            functionCall: { name, args },
+            ...(thoughtSignature ? { thoughtSignature } : {}),
+          });
         }
       }
       pushContent('model', parts);
@@ -984,6 +1077,7 @@ async function streamGemini(provider, { model, messages, apiKey, maxTokens, tool
     return;
   }
   const toolCalls = [];
+  const thoughtSignatures = {};
   const startedAt = performance.now();
   let lastReasoningProgressAt = -5000;
   const contentHash = createHash('sha256');
@@ -1014,11 +1108,15 @@ async function streamGemini(provider, { model, messages, apiKey, maxTokens, tool
             sse(res, 'chunk', { text: part.text });
           } else if (part.functionCall && typeof part.functionCall.name === 'string') {
             // 使用跨轮唯一 UUID 后缀，避免多轮工具循环第 2 轮重复 gemini-call-1 触发 AG_MODEL_TOOL_ID_INVALID。
+            const callId = `gemini-call-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
             toolCalls.push({
-              id: `gemini-call-${randomUUID().replace(/-/g, '').slice(0, 12)}`,
+              id: callId,
               name: part.functionCall.name,
               arguments: JSON.stringify(part.functionCall.args ?? {}),
             });
+            if (typeof part.thoughtSignature === 'string' && part.thoughtSignature) {
+              thoughtSignatures[callId] = part.thoughtSignature;
+            }
           }
         }
       }
@@ -1027,12 +1125,19 @@ async function streamGemini(provider, { model, messages, apiKey, maxTokens, tool
         streamComplete = true;
       }
     }, onStage, { idleTimeoutMs });
-    if (toolCalls.length > 0) {
+    // 仅在非截断/非安全拦截终态下释放 tool_calls，避免 MAX_TOKENS/SAFETY/MALFORMED_FUNCTION_CALL 放行残缺调用。
+    const canReleaseTools = toolCalls.length > 0
+      && (!finishReason || finishReason === 'STOP' || finishReason === 'FINISH_REASON_UNSPECIFIED');
+    if (canReleaseTools) {
       toolCalls.forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
+      const reasoningState = Object.keys(thoughtSignatures).length > 0
+        ? { driver: 'gemini', thought_signatures: thoughtSignatures }
+        : null;
       sse(res, 'tool_calls', {
         tool_calls: toolCalls,
         argument_proofs: toolCalls.map(toolArgumentsObservation),
         ...(usage ? { usage } : {}),
+        ...(reasoningState ? { reasoning_state: reasoningState } : {}),
       });
     } else if (finishReason) {
       const normalizedStop = normalizeGeminiFinishReason(finishReason);

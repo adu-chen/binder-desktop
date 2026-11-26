@@ -41,8 +41,10 @@ const DEFAULT_CAPABILITY_PREF: CapabilityPref = {
 const DEFAULT_MODELS: ModelOption[] = [
   { provider: "deepseek", model: "deepseek-chat", label: "DeepSeek Chat", source: "preset" },
   { provider: "deepseek", model: "deepseek-flash", label: "DeepSeek Flash", source: "preset" },
+  { provider: "deepseek", model: "deepseek-reasoner", label: "DeepSeek Reasoner", source: "preset" },
   { provider: "openai", model: "gpt-4o-mini", label: "GPT-4o mini", source: "preset" },
   { provider: "anthropic", model: "claude-sonnet-4-6", label: "Claude Sonnet", source: "preset" },
+  { provider: "gemini", model: "gemini-2.5-pro", label: "Gemini 2.5 Pro", source: "preset" },
 ];
 
 const LS_MODELS = "binder.ag.models";

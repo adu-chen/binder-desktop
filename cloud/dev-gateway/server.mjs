@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PROVIDERS, sse, streamProvider } from './providers.mjs';
+import { MODEL_CATALOG } from './model_catalog.mjs';
 import { login } from './auth.mjs';
 import { checkGate } from './gate.mjs';
 import { setByokKey, getByokKey, listByokProviders, deleteByokKey } from './byok.mjs';
@@ -46,15 +47,8 @@ function appendGatewayLog(record) {
   }
 }
 
-// 预设模型清单（dev；TERM-AG-010 正式版由云端运营配置经 GET /models 下发，桌面端仅消费）。
-const PRESET_MODELS = [
-  { provider: 'deepseek', model: 'deepseek-flash', label: 'DeepSeek Flash', source: 'preset' },
-  { provider: 'deepseek', model: 'deepseek-chat', label: 'DeepSeek Chat', source: 'preset' },
-  { provider: 'deepseek', model: 'deepseek-reasoner', label: 'DeepSeek Reasoner', source: 'preset' },
-  { provider: 'openai', model: 'gpt-4o-mini', label: 'GPT-4o mini', source: 'preset' },
-  { provider: 'anthropic', model: 'claude-sonnet-4-6', label: 'Claude Sonnet', source: 'preset' },
-  { provider: 'gemini', model: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', source: 'preset' },
-];
+// 预设模型清单（TERM-AG-010）：由 model_catalog.mjs 单一真相源声明，经 GET /models 下发至桌面端。
+const PRESET_MODELS = MODEL_CATALOG;
 
 const MAX_JSON_BODY_BYTES = 16 * 1024 * 1024; // 16 MiB 请求体上限，防止本地 OOM
 

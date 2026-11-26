@@ -823,7 +823,7 @@ fn validate_round_response(
             }
             Ok(Some(control))
         }),
-        ent::gateway::RoundOutcome::ToolCalls(_) => {
+        ent::gateway::RoundOutcome::ToolCalls(..) => {
             if super::turn_prompt::final_only_continuation(continuation_messages) {
                 Err(IpcError::new(
                     "AG_MODEL_CONTROL_INVALID",
@@ -2699,6 +2699,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         &mut self,
         response_control: Result<Option<ag::model_output::ModelTurnControl>, IpcError>,
         calls: Vec<crate::ent::gateway::GwToolCall>,
+        reasoning_state: Option<serde_json::Value>,
         final_only_after_rejection: bool,
         model_call_ordinal: usize,
         flags: &mut ToolCallFlags,
@@ -2771,6 +2772,11 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             .collect();
         let mut assistant_tool_calls =
             serde_json::json!({ "role": "assistant", "content": null, "tool_calls": tc_json });
+        // Adapter V2：原样保留厂商不透明思考签名块（Anthropic thinking+signature / Gemini thoughtSignature / DeepSeek reasoning_content），
+        // 供下一轮续调经网关驱动无损回传，绝不暴露至用户可见正文。
+        if let Some(rs) = reasoning_state {
+            assistant_tool_calls["_reasoning_state"] = rs;
+        }
         if control_error.is_none() {
             if let Some(native) = native_transport.as_ref() {
                 self.emitter.record_internal(
@@ -2881,11 +2887,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 self.handle_done_round(control, visible_output, &stop_reason, model_call_ordinal)?;
                 return Ok(LoopFlow::Ended);
             }
-            ent::gateway::RoundOutcome::ToolCalls(calls) => {
+            ent::gateway::RoundOutcome::ToolCalls(calls, reasoning_state) => {
                 match self
                     .handle_tool_calls_round(
                         validation.control,
                         calls,
+                        reasoning_state,
                         validation.final_only_after_rejection,
                         model_call_ordinal,
                         &mut flags,
@@ -3762,7 +3769,7 @@ mod tests {
                 .is_none()
         );
 
-        let tools = ent::gateway::RoundOutcome::ToolCalls(Vec::new());
+        let tools = ent::gateway::RoundOutcome::ToolCalls(Vec::new(), None);
         let final_only = vec![serde_json::json!({
             "role": "system",
             "layer": "read_failure_final_only",

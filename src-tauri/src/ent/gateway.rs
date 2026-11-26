@@ -609,17 +609,22 @@ pub struct GwToolCall {
     pub arguments: String, // JSON 字符串（工具参数）
 }
 
-/// 一轮 GW 调用的结果：模型给出最终内容（Done）或请求执行工具（ToolCalls，需客户端执行后再续轮）。
+/// 一轮 GW 调用的结果：模型给出最终内容（Done）或请求执行工具（ToolCalls，含可选厂商不透明思考签名状态，需客户端执行后再续轮）。
 pub enum RoundOutcome {
     Done { stop_reason: String },
-    ToolCalls(Vec<GwToolCall>),
+    ToolCalls(Vec<GwToolCall>, Option<serde_json::Value>),
     Failed(IpcError),
 }
 
 enum GatewaySseEvent {
     Chunk(String),
     Progress(&'static str),
-    ToolCalls(Vec<GwToolCall>, Option<serde_json::Value>, Option<serde_json::Value>),
+    ToolCalls(
+        Vec<GwToolCall>,
+        Option<serde_json::Value>,
+        Option<serde_json::Value>,
+        Option<serde_json::Value>,
+    ),
     Done(String, Option<serde_json::Value>, Option<serde_json::Value>),
     Error(IpcError, Option<u64>),
 }
@@ -718,6 +723,7 @@ fn parse_gateway_sse_frame(raw: &[u8]) -> Result<(GatewaySseEvent, usize), IpcEr
                 calls,
                 json.get("argument_proofs").cloned(),
                 json.get("usage").filter(|v| v.is_object()).cloned(),
+                json.get("reasoning_state").filter(|v| v.is_object()).cloned(),
             )
         }
         "done" => {
@@ -1074,7 +1080,7 @@ impl RequestLifecycleTrace {
         }
         let response = match event {
             GatewaySseEvent::Chunk(text) => serde_json::json!({"text": text}),
-            GatewaySseEvent::ToolCalls(calls, _, _) => {
+            GatewaySseEvent::ToolCalls(calls, _, _, _) => {
                 use sha2::{Digest, Sha256};
                 serde_json::json!({"tool_calls": calls.iter().map(|call| {
                     let json_error = serde_json::from_str::<serde_json::Value>(&call.arguments)
@@ -1494,6 +1500,7 @@ where
     futures_util::pin_mut!(stream);
     let mut decoder = GatewaySseDecoder::default();
     let mut tool_calls: Vec<GwToolCall> = Vec::new();
+    let mut reasoning_state: Option<serde_json::Value> = None;
     let mut final_stop_reason: Option<String> = None;
     let mut counters = StreamTraceCounters::default();
     use sha2::{Digest, Sha256};
@@ -1599,9 +1606,12 @@ where
                         );
                     }
                 }
-                GatewaySseEvent::ToolCalls(calls, proofs, usage) => {
+                GatewaySseEvent::ToolCalls(calls, proofs, usage, rs) => {
                     if let Some(usage_val) = usage {
                         on_observation("provider_usage_observed", usage_val)?;
+                    }
+                    if rs.is_some() {
+                        reasoning_state = rs;
                     }
                     let mut batch_proof_matches = true;
                     for (index, call) in calls.iter().enumerate() {
@@ -1770,7 +1780,7 @@ where
                 "counters": counters.to_json(),
             }),
         );
-        return Ok(RoundOutcome::ToolCalls(tool_calls));
+        return Ok(RoundOutcome::ToolCalls(tool_calls, reasoning_state));
     }
     let Some(stop_reason) = final_stop_reason else {
         return Ok(RoundOutcome::Failed(incomplete_sse_event(
@@ -2014,20 +2024,31 @@ pub async fn assist_complete_stream(
     consume_assist_stream(resp.bytes_stream(), cancel, on_chunk).await
 }
 
-/// dev GW `/models` 返回的预设模型条目（TERM-AG-010，桌面端仅消费标识符；不承载配置权威源）。
+/// dev GW `/models` 返回的预设模型条目（TERM-AG-010，桌面端仅消费；可选携带 V2 声明式能力/容量元数据）。
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct PresetModel {
     pub provider: String,
     pub model: String,
     pub label: String,
     pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<serde_json::Value>,
 }
 
 /// 拉取预设模型清单（GET /models，TERM-AG-010）：只读清单，不鉴权（dev）；订阅档位映射归正式
 /// 云 GW/LIC。供 AG-MODEL-CATALOG 注册表合并（BR-AG-DATA-006）。失败回统一错误，由调用方决定是否缓存。
 pub async fn fetch_models() -> Result<Vec<PresetModel>, IpcError> {
     let url = format!("{}/models", gw_base_url());
-    let resp = pooled_gateway_client()?.get(&url).send().await.map_err(|e| {
+    let resp = pooled_gateway_client()?
+        .get(&url)
+        .timeout(gateway_deadline(GATE_REQUEST_DEADLINE))
+        .send()
+        .await
+        .map_err(|e| {
         IpcError::new(
             "AG_GW_UNREACHABLE",
             &format!("dev 网关不可达（{url}）：{e}。请先启动 cloud/dev-gateway。"),
@@ -2451,7 +2472,7 @@ mod tests {
             ))
             .unwrap();
             match result {
-                RoundOutcome::ToolCalls(calls) if matches!(proof_kind, "match" | "missing") => {
+                RoundOutcome::ToolCalls(calls, _) if matches!(proof_kind, "match" | "missing") => {
                     assert_eq!(calls[0].arguments, arguments, "never repair invalid JSON")
                 }
                 RoundOutcome::Failed(error) if !matches!(proof_kind, "match" | "missing") => {
@@ -2764,7 +2785,7 @@ mod tests {
             |_| panic!("tool-only response must not emit visible text"),
         ).await.unwrap();
             match outcome {
-                RoundOutcome::ToolCalls(calls) => {
+                RoundOutcome::ToolCalls(calls, _) => {
                     assert_eq!(calls.len(), 1);
                     assert_eq!(calls[0].id, "call-1");
                     assert_eq!(calls[0].name, "workspace_glob");
@@ -2838,7 +2859,7 @@ mod tests {
             .await
             .unwrap();
             match outcome {
-                RoundOutcome::ToolCalls(calls) => {
+                RoundOutcome::ToolCalls(calls, _) => {
                     assert_eq!(calls.len(), 1);
                     assert_eq!(calls[0].name, "binder_tool_batch");
                     assert_eq!(calls[0].arguments, "{}");
@@ -3218,6 +3239,7 @@ mod tests {
             }],
             None,
             None,
+            None,
         );
         assert!(trace.model_io_response(&response, 1).is_none());
         let full_trace = RequestLifecycleTrace {
@@ -3265,6 +3287,7 @@ mod tests {
                         name: "binder_tool_batch".into(),
                         arguments: valid_arguments.clone(),
                     }],
+                    None,
                     None,
                     None,
                 ),

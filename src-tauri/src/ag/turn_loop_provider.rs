@@ -273,7 +273,7 @@ async fn run_provider_round(
             let outcome_name = match &outcome {
                 ent::gateway::RoundOutcome::Failed(_) => "failed",
                 ent::gateway::RoundOutcome::Done { .. } => "done",
-                ent::gateway::RoundOutcome::ToolCalls(_) => "tool_calls",
+                ent::gateway::RoundOutcome::ToolCalls(..) => "tool_calls",
             };
             emitter.record_internal(
                 "provider_finished",
