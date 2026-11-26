@@ -5829,6 +5829,9 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   background: var(--bg-overlay, rgba(15, 23, 42, 0.08));
   color: var(--ink, #0f172a);
 }
+.ed-rb-scroll-btn-next {
+  margin-right: 30px;
+}
 .ed-qc-panel {
   display: flex;
   flex-direction: column;
@@ -5919,11 +5922,14 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   flex: 1;
   min-width: 0;
 }
-html.ed-focus-mode .sidebar,
-html.ed-focus-mode .right-pane,
-html.ed-focus-mode .pane-resizer {
+html.ed-focus-mode .workbench > .app-titlebar,
+html.ed-focus-mode .work > .rail,
+html.ed-focus-mode .work > .side,
+html.ed-focus-mode .work > .gutter,
+html.ed-focus-mode .work > .chat {
   display: none !important;
 }
-html.ed-focus-mode .workbench {
-  grid-template-columns: 1fr !important;
+html.ed-focus-mode .work {
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-areas: "center" !important;
 }

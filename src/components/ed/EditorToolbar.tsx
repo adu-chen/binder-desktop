@@ -2186,7 +2186,7 @@ export function EditorToolbar({
               </div>
               <button
                 type="button"
-                className="ed-rb-scroll-btn"
+                className="ed-rb-scroll-btn ed-rb-scroll-btn-next"
                 title="向右滚动工具栏"
                 aria-label="向右滚动工具栏"
                 onMouseDown={(event) => event.preventDefault()}
