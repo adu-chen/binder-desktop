@@ -117,6 +117,8 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
   const [cropLeft, setCropLeft] = useState("0");
   const [tableBorder, setTableBorder] = useState<TableBorderStyle>("");
   const [colWidths, setColWidths] = useState<string[]>([]);
+  const [cellVAlign, setCellVAlign] = useState<"" | "top" | "center" | "bottom">("");
+  const [repeatHeader, setRepeatHeader] = useState(false);
 
   const node = editor && pos !== null ? editor.state.doc.nodeAt(pos) : null;
   useEffect(() => {
@@ -135,6 +137,11 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
       const b = node.attrs.borderStyle;
       setTableBorder(b === "grid" || b === "horizontal" || b === "none" ? b : "");
       setColWidths(readTableColumnWidths(node));
+      const firstRow = node.firstChild;
+      setRepeatHeader(Boolean(firstRow?.attrs?.repeatHeader));
+      const firstCell = firstRow?.firstChild;
+      const va = firstCell?.attrs?.ooxmlVAlign;
+      setCellVAlign(va === "top" || va === "center" || va === "bottom" ? va : "");
     }
   }, [node, pos]);
 
@@ -275,6 +282,39 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
               ))}
             </div>
           )}
+          <label>
+            单元格垂直对齐
+            <select
+              aria-label="单元格垂直对齐"
+              value={cellVAlign}
+              onChange={(e) => setCellVAlign(e.target.value as "" | "top" | "center" | "bottom")}
+            >
+              <option value="">默认</option>
+              <option value="top">顶部对齐</option>
+              <option value="center">垂直居中</option>
+              <option value="bottom">底部对齐</option>
+            </select>
+          </label>
+          <label className="ed-hf-inline-toggle">
+            <input
+              type="checkbox"
+              aria-label="表头跨页重复"
+              checked={repeatHeader}
+              onChange={(e) => setRepeatHeader(e.target.checked)}
+            />
+            <span>表头跨页重复</span>
+          </label>
+          {colWidths.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const even = String(Math.max(40, Math.round(600 / colWidths.length)));
+                setColWidths(colWidths.map(() => even));
+              }}
+            >
+              均分列宽
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -282,6 +322,29 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
                 borderStyle: tableBorder,
                 columnWidths: colWidths,
               });
+              // 同步写入单元格垂直对齐与表头跨页重复（DOCX 2.0 P1-1）
+              const latest = editor.state.doc.nodeAt(pos);
+              if (latest && latest.type.name === "table") {
+                const tr = editor.state.tr;
+                const firstRow = latest.firstChild;
+                if (firstRow && firstRow.type.name === "tableRow") {
+                  tr.setNodeMarkup(pos + 1, undefined, {
+                    ...firstRow.attrs,
+                    repeatHeader: repeatHeader ? true : null,
+                  });
+                }
+                if (cellVAlign) {
+                  latest.descendants((child, relPos) => {
+                    if (child.type.name === "tableCell" || child.type.name === "tableHeader") {
+                      tr.setNodeMarkup(pos + 1 + relPos, undefined, {
+                        ...child.attrs,
+                        ooxmlVAlign: cellVAlign,
+                      });
+                    }
+                  });
+                }
+                if (tr.docChanged) editor.view.dispatch(tr);
+              }
             }}
           >
             应用表格设置

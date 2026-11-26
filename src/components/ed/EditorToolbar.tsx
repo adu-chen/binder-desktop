@@ -24,9 +24,12 @@ import { listLocalFonts } from "../../services/fontService";
 import { ToolIcon, type ToolIconName } from "./editorToolbarIcons";
 import {
   BUILTIN_DOCX_STYLES,
+  DOCUMENT_THEMES,
+  applyDocumentThemeToEditor,
   applyStyleUpdateToEditor,
   recordDocxV2StyleOverride,
   type BuiltinStyleId,
+  type DocumentThemeId,
 } from "../../docxEngine/index";
 
 const PAPER_KINDS: PaperKind[] = ["A4", "A3", "A5", "Letter"];
@@ -321,6 +324,9 @@ export function EditorToolbar({
   exportTargets = [],
   onExport,
   onOpenNotesPanel,
+  onOpenQualityCheck,
+  focusMode = false,
+  onToggleFocusMode,
 }: {
   editor: Editor | null;
   zoom: number;
@@ -366,6 +372,9 @@ export function EditorToolbar({
   exportTargets?: ExportFormat[];
   onExport?: (format: ExportFormat) => Promise<{ ok: boolean; message?: string }>;
   onOpenNotesPanel?: () => void;
+  onOpenQualityCheck?: () => void;
+  focusMode?: boolean;
+  onToggleFocusMode?: () => void;
 }) {
   const [, tick] = useReducer((count: number) => count + 1, 0);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -391,8 +400,16 @@ export function EditorToolbar({
   const [linkDraft, setLinkDraft] = useState<{ open: boolean; value: string; error?: string }>({ open: false, value: "" });
   const [imageUrlDraft, setImageUrlDraft] = useState<{ open: boolean; value: string; error?: string }>({ open: false, value: "" });
   const [showFunctionPlot, setShowFunctionPlot] = useState(false);
+  const [activeThemeId, setActiveThemeId] = useState<string>("");
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const ribbonScrollRef = useRef<HTMLDivElement>(null);
   const localImageInputRef = useRef<HTMLInputElement>(null);
+  const scrollRibbon = (delta: number) => {
+    const el = ribbonScrollRef.current;
+    if (!el) return;
+    if (typeof el.scrollBy === "function") el.scrollBy({ left: delta, behavior: "smooth" });
+    else el.scrollLeft += delta;
+  };
   // 本地字体库（ED-FONT-LOCAL-LIBRARY-01）：懒加载 + 可用性过滤；失败回退常用子集，不阻塞编辑。
   const [localFamilies, setLocalFamilies] = useState<string[] | null>(null);
   useEffect(() => {
@@ -607,6 +624,19 @@ export function EditorToolbar({
   const currentTextIndent = (paraAttrs?.textIndent as string | undefined) ?? "";
   const currentParaShading = (paraAttrs?.backgroundColor as string | undefined) ?? "";
   const currentParaBorder = (paraAttrs?.borderBottom as string | undefined) ?? "";
+  const currentKeepNext = Boolean(paraAttrs?.keepNext);
+  const currentKeepLines = Boolean(paraAttrs?.keepLines);
+  const currentPageBreakBefore = Boolean(paraAttrs?.pageBreakBefore);
+
+  const applyThemePreset = (themeId: string) => {
+    setActiveThemeId(themeId);
+    if (!themeId) return;
+    applyDocumentThemeToEditor(
+      editor,
+      themeId as DocumentThemeId,
+      edStore.getSnapshot().openPath,
+    );
+  };
 
   const currentBlockValue = activeHeading
     ? "h" + activeHeading
@@ -783,6 +813,16 @@ export function EditorToolbar({
 
   const insertPageBreak = () => {
     runEdCommand(editor, "insertPageBreak");
+  };
+
+  const insertBlankPage = () => {
+    chain()
+      .insertContent([
+        { type: "horizontalRule", attrs: { dataPageBreak: "1" } },
+        { type: "paragraph" },
+        { type: "horizontalRule", attrs: { dataPageBreak: "1" } },
+      ])
+      .run();
   };
 
   const insertCalloutBox = () => {
@@ -1279,7 +1319,17 @@ export function EditorToolbar({
         <div className="ed-rb-ribbon" aria-label="文档工具" hidden={!activeRibbon}>
           {activeRibbon && (
             <>
-              <div className="ed-rb-scroll">
+              <button
+                type="button"
+                className="ed-rb-scroll-btn"
+                title="向左滚动工具栏"
+                aria-label="向左滚动工具栏"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => scrollRibbon(-240)}
+              >
+                ‹
+              </button>
+              <div ref={ribbonScrollRef} className="ed-rb-scroll">
                 {activeRibbon === "start" && (
                   <>
                     <RibbonGroup label="格式">
@@ -1471,6 +1521,33 @@ export function EditorToolbar({
                                 >
                                   段落底边框
                                 </TbBtn>
+                                <TbBtn
+                                  title="与下段同页（防止标题与正文分页分离）"
+                                  active={currentKeepNext}
+                                  onClick={() => updateCurrentBlockFormatting({
+                                    keepNext: currentKeepNext ? null : true,
+                                  })}
+                                >
+                                  与下段同页
+                                </TbBtn>
+                                <TbBtn
+                                  title="段中不分页（保持整段在同一页）"
+                                  active={currentKeepLines}
+                                  onClick={() => updateCurrentBlockFormatting({
+                                    keepLines: currentKeepLines ? null : true,
+                                  })}
+                                >
+                                  段中不分页
+                                </TbBtn>
+                                <TbBtn
+                                  title="段前分页（本段强制从新页开始）"
+                                  active={currentPageBreakBefore}
+                                  onClick={() => updateCurrentBlockFormatting({
+                                    pageBreakBefore: currentPageBreakBefore ? null : "before",
+                                  })}
+                                >
+                                  段前分页
+                                </TbBtn>
                               </RibbonMenu>
                               <RibbonIconButton
                                 icon="indent"
@@ -1538,6 +1615,21 @@ export function EditorToolbar({
                             >
                               同步全文样式
                             </button>
+                            <label className="ed-rb-field">
+                              <span>主题</span>
+                              <select
+                                aria-label="文档主题"
+                                value={activeThemeId}
+                                onChange={(event) => applyThemePreset(event.target.value)}
+                              >
+                                <option value="">选择主题…</option>
+                                {Object.values(DOCUMENT_THEMES).map((theme) => (
+                                  <option key={theme.id} value={theme.id} title={theme.description}>
+                                    {theme.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
                           </>
                         )}
                       </div>
@@ -1672,6 +1764,8 @@ export function EditorToolbar({
                         {editFormat === "html" && (
                           <>
                             <RibbonBigButton icon="pageBreak" label="分页符" title="插入分页符" onClick={insertPageBreak} />
+                            <RibbonBigButton icon="paper" label="空白页" title="插入空白页（前后各插分页符）" onClick={insertBlankPage} />
+                            <RibbonBigButton icon="clear" label="分隔线" title="插入水平分隔线" onClick={() => runEdCommand(editor, "insertHorizontalRule")} />
                             <RibbonBigButton icon="cover" label="封面" title={hasCoverPage ? "文档已含封面页" : "插入封面"} disabled={hasCoverPage} onClick={insertCoverPage} />
                             <RibbonBigButton icon="callout" label="提示框" title="插入边框底纹框" onClick={insertCalloutBox} />
                             <RibbonBigButton icon="table" label="柱状图" title="插入柱状图" onClick={() => chain().insertContent({ type: "columnChart" }).run()} />
@@ -1870,6 +1964,21 @@ export function EditorToolbar({
                               {WATERMARK_PRESETS.map((wm) => <option key={wm || "none"} value={wm}>{wm || "无水印"}</option>)}
                             </select>
                           </label>
+                          <label className="ed-rb-field">
+                            <span>主题</span>
+                            <select
+                              aria-label="页面文档主题"
+                              value={activeThemeId}
+                              onChange={(event) => applyThemePreset(event.target.value)}
+                            >
+                              <option value="">默认</option>
+                              {Object.values(DOCUMENT_THEMES).map((theme) => (
+                                <option key={theme.id} value={theme.id} title={theme.description}>
+                                  {theme.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                         </div>
                       </div>
                     </RibbonGroup>
@@ -2020,7 +2129,14 @@ export function EditorToolbar({
                         <span className="ed-rb-note">裁决在右侧代理面板处理；此处只做定位与统计。</span>
                       </div>
                     </RibbonGroup>
-                    <RibbonGroup label="审阅 / 导航">{reviewMenus}</RibbonGroup>
+                    <RibbonGroup label="审阅 / 导航">
+                      {reviewMenus}
+                      {onOpenQualityCheck && (
+                        <TbBtn title="运行文档 8 项结构与排版质检" onClick={onOpenQualityCheck}>
+                          文档质检
+                        </TbBtn>
+                      )}
+                    </RibbonGroup>
                   </>
                 )}
 
@@ -2048,6 +2164,15 @@ export function EditorToolbar({
                     <RibbonGroup label="画布">
                       <div className="ed-rb-row">
                         {onFitWidth && <TbBtn title="适应页面宽度" onClick={onFitWidth}>适应宽度</TbBtn>}
+                        {onToggleFocusMode && (
+                          <TbBtn
+                            title={focusMode ? "退出专注模式 (Esc)" : "进入专注写作模式（隐藏干扰面板）"}
+                            active={focusMode}
+                            onClick={onToggleFocusMode}
+                          >
+                            {focusMode ? "退出专注" : "专注模式"}
+                          </TbBtn>
+                        )}
                         {sourceFormat && onToggleSourceView && (
                           <TbBtn title={`切换到 ${sourceFormat} 源码视图`} active={sourceView} onClick={onToggleSourceView}>
                             {sourceView ? "富文本" : "源码"}
@@ -2059,6 +2184,16 @@ export function EditorToolbar({
                   </>
                 )}
               </div>
+              <button
+                type="button"
+                className="ed-rb-scroll-btn"
+                title="向右滚动工具栏"
+                aria-label="向右滚动工具栏"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => scrollRibbon(240)}
+              >
+                ›
+              </button>
               <button
                 type="button"
                 className={"ed-rb-pin" + (ribbonPinned ? " active" : "")}

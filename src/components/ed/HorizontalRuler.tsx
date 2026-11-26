@@ -20,6 +20,13 @@ export const RULER_MIN_BODY_PX = 72;
 
 const INDENTABLE_BLOCKS = new Set(["paragraph", "heading", "blockquote"]);
 const TAB_STOP_CYCLE: ReadonlyArray<TabStop["val"]> = ["left", "center", "right", "decimal"];
+const TAB_LEADER_CYCLE: ReadonlyArray<NonNullable<TabStop["leader"]>> = ["none", "dot", "hyphen", "underscore"];
+const TAB_LEADER_LABELS: Record<string, string> = {
+  none: "无前导符",
+  dot: "点线引导",
+  hyphen: "短划线引导",
+  underscore: "下划线引导",
+};
 const TAB_STOP_LABELS: Record<string, string> = {
   left: "左对齐",
   center: "居中",
@@ -37,6 +44,13 @@ const TAB_STOP_GLYPHS: Record<string, string> = {
 export function cycleTabStopAlign(val: TabStop["val"]): TabStop["val"] {
   const idx = TAB_STOP_CYCLE.indexOf(val);
   return TAB_STOP_CYCLE[(idx + 1) % TAB_STOP_CYCLE.length];
+}
+
+/** 按 none → dot → hyphen → underscore 顺序循环切换制表位前导符。 */
+export function cycleTabStopLeader(leader?: TabStop["leader"]): NonNullable<TabStop["leader"]> {
+  const current = leader ?? "none";
+  const idx = TAB_LEADER_CYCLE.indexOf(current);
+  return TAB_LEADER_CYCLE[(idx + 1) % TAB_LEADER_CYCLE.length];
 }
 
 /** 将 CSS 长度字符串（px / pt / em / cm）解析为近似像素值，无法解析返回 0。 */
@@ -244,7 +258,14 @@ export function HorizontalRuler({
 
   const onTabStopClick = (idx: number, event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
-    const next = tabs.map((t, i) => (i === idx ? { ...t, val: cycleTabStopAlign(t.val) } : t));
+    const next = tabs.map((t, i) => {
+      if (i !== idx) return t;
+      if (event.shiftKey) {
+        const nextLeader = cycleTabStopLeader(t.leader);
+        return { ...t, leader: nextLeader === "none" ? undefined : nextLeader };
+      }
+      return { ...t, val: cycleTabStopAlign(t.val) };
+    });
     commitTabs(next);
   };
 
@@ -328,9 +349,10 @@ export function HorizontalRuler({
             className="ed-ruler-tab-stop"
             data-testid="ed-ruler-tab-stop"
             data-tab-val={stop.val}
+            data-tab-leader={stop.leader ?? "none"}
             data-tab-pos={stop.pos}
             aria-label={`制表位 ${label} ${Math.round(stop.pos / 20)}pt`}
-            title={`制表位（${label}，${Math.round(stop.pos / 20)}pt；单击切换对齐，双击删除）`}
+            title={`制表位（${label}，${TAB_LEADER_LABELS[stop.leader ?? "none"] ?? "无前导符"}，${Math.round(stop.pos / 20)}pt；单击切换对齐，Shift+单击切换前导符，双击删除）`}
             style={{ left: stopPx }}
             onClick={(e) => onTabStopClick(idx, e)}
             onDoubleClick={(e) => onTabStopDoubleClick(idx, e)}

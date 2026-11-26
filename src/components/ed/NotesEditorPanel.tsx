@@ -14,6 +14,7 @@ import { NOTE_PART_PATH } from "../../docxEngine/notes";
 export interface NotesEditorPanelProps {
   relPath: string;
   initialNotes?: { footnote: NoteInfo[]; endnote: NoteInfo[] };
+  onInsertAnchor?: (id: string, kind: NoteKind) => void;
   onDirty?: () => void;
   onClose: () => void;
 }
@@ -47,6 +48,7 @@ function mergePendingOverrides(
 export function NotesEditorPanel({
   relPath,
   initialNotes,
+  onInsertAnchor,
   onDirty,
   onClose,
 }: NotesEditorPanelProps) {
@@ -102,6 +104,7 @@ export function NotesEditorPanel({
       ...prev,
       [kind]: [...prev[kind], { id: nextId, text: trimmed }],
     }));
+    onInsertAnchor?.(nextId, kind);
     setNewText("");
     onDirty?.();
   };

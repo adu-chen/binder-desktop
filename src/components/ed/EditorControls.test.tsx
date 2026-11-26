@@ -1662,3 +1662,204 @@ describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () =
     }
   });
 });
+
+// covers: BR-ED-DATA-003, BR-ED-DATA-007
+describe("DOCX2-TOOLBAR-P0-P1-01: P0+P1 工具栏能力补齐", () => {
+  it("DOCUMENT_THEMES 与 applyDocumentThemeToEditor 将主题样式同步写入段落/标题并登记 styleOverrides", async () => {
+    const {
+      DOCUMENT_THEMES,
+      applyDocumentThemeToEditor,
+      clearDocxV2Session,
+      peekDocxV2PatchOptions,
+      setDocxV2BaseSession,
+    } = await import("../../docxEngine/index");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+
+    expect(Object.values(DOCUMENT_THEMES).map((t) => t.id)).toEqual([
+      "official_cn",
+      "academic",
+      "business",
+      "minimal",
+    ]);
+
+    const relPath = "theme-apply.docx";
+    setDocxV2BaseSession(relPath, new Uint8Array([0x50, 0x4b, 3, 4]), null);
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<h1>标题一</h1><p>正文段落</p>",
+    });
+
+    try {
+      const updated = applyDocumentThemeToEditor(editor, "official_cn", relPath);
+      expect(updated).toBeGreaterThanOrEqual(2);
+      const opts = peekDocxV2PatchOptions(relPath);
+      expect(opts?.styleOverrides?.Normal?.fontFamily).toBe("FangSong");
+      expect(opts?.styleOverrides?.Heading1?.fontFamily).toBe("SimHei");
+    } finally {
+      editor.destroy();
+      clearDocxV2Session(relPath);
+    }
+  });
+
+  it("NotesEditorPanel 新增脚注时触发 onInsertAnchor 回插正文上标锚点", async () => {
+    const { NotesEditorPanel } = await import("./NotesEditorPanel");
+    const { clearDocxV2Session, setDocxV2BaseSession } = await import("../../docxEngine/index");
+
+    const relPath = "notes-anchor.docx";
+    setDocxV2BaseSession(relPath, new Uint8Array([0x50, 0x4b, 3, 4]), null);
+    const onInsertAnchor = vi.fn();
+
+    try {
+      render(
+        <NotesEditorPanel
+          relPath={relPath}
+          initialNotes={{ footnote: [], endnote: [] }}
+          onInsertAnchor={onInsertAnchor}
+          onClose={vi.fn()}
+        />,
+      );
+      const addInput = screen.getByLabelText("新增脚注内容") as HTMLInputElement;
+      fireEvent.change(addInput, { target: { value: "引用出处 A" } });
+      fireEvent.click(screen.getByRole("button", { name: "添加脚注" }));
+      expect(onInsertAnchor).toHaveBeenCalledWith("1", "footnote");
+    } finally {
+      clearDocxV2Session(relPath);
+    }
+  });
+
+  it("HorizontalRuler Shift+Click 制表位依次切换前导符 none→dot→hyphen→underscore", async () => {
+    const { HorizontalRuler } = await import("./HorizontalRuler");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<p>目录条目</p>",
+    });
+
+    try {
+      const firstPara = editor.state.doc.firstChild!;
+      editor.view.dispatch(
+        editor.state.tr.setNodeMarkup(0, undefined, {
+          ...firstPara.attrs,
+          ooxmlTabs: [{ pos: 2880, val: "right", leader: "none" }],
+        }),
+      );
+      editor.commands.setTextSelection(2);
+
+      const { rerender } = render(<HorizontalRuler editor={editor} width={794} marginX={96} />);
+      const tabBtn = screen.getByTestId("ed-ruler-tab-stop");
+      expect(tabBtn.getAttribute("data-tab-leader")).toBe("none");
+
+      fireEvent.click(tabBtn, { shiftKey: true });
+      rerender(<HorizontalRuler editor={editor} width={794} marginX={96} />);
+      expect(screen.getByTestId("ed-ruler-tab-stop").getAttribute("data-tab-leader")).toBe("dot");
+
+      fireEvent.click(screen.getByTestId("ed-ruler-tab-stop"), { shiftKey: true });
+      rerender(<HorizontalRuler editor={editor} width={794} marginX={96} />);
+      expect(screen.getByTestId("ed-ruler-tab-stop").getAttribute("data-tab-leader")).toBe("hyphen");
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("ObjectPropertiesPanel 表格属性支持均分列宽、垂直对齐与表头跨页重复", async () => {
+    const { ObjectPropertiesPanel } = await import("./ObjectPropertiesPanel");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<table><tr><th>列1</th><th>列2</th></tr><tr><td>A</td><td>B</td></tr></table>",
+    });
+
+    try {
+      let tablePos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === "table") {
+          tablePos = pos;
+          return false;
+        }
+        return true;
+      });
+      expect(tablePos).toBeGreaterThanOrEqual(0);
+
+      render(<ObjectPropertiesPanel editor={editor} pos={tablePos} onClose={vi.fn()} />);
+      const vAlignSelect = screen.getByLabelText("单元格垂直对齐") as HTMLSelectElement;
+      fireEvent.change(vAlignSelect, { target: { value: "center" } });
+      const repeatToggle = screen.getByLabelText("表头跨页重复") as HTMLInputElement;
+      fireEvent.click(repeatToggle);
+      fireEvent.click(screen.getByRole("button", { name: "均分列宽" }));
+      fireEvent.click(screen.getByRole("button", { name: "应用表格设置" }));
+
+      const updatedTable = editor.state.doc.nodeAt(tablePos);
+      expect(updatedTable?.firstChild?.attrs?.repeatHeader).toBe(true);
+      const firstCell = updatedTable?.firstChild?.firstChild;
+      expect(firstCell?.attrs?.ooxmlVAlign).toBe("center");
+      expect(Array.isArray(firstCell?.attrs?.colwidth)).toBe(true);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("EditorToolbar 暴露文档主题、段落分页控制、空白页/分隔线、文档质检、专注模式与横滚按钮", async () => {
+    const { EditorToolbar } = await import("./EditorToolbar");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<p>段落正文</p>",
+    });
+    const onOpenQualityCheck = vi.fn();
+    const onToggleFocusMode = vi.fn();
+
+    try {
+      render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+          paper="A4"
+          orientation="portrait"
+          editFormat="html"
+          onOpenQualityCheck={onOpenQualityCheck}
+          focusMode={false}
+          onToggleFocusMode={onToggleFocusMode}
+        />,
+      );
+
+      // 开始 Tab：文档主题 + 段落分页控制 + 左右横滚按钮
+      fireEvent.click(screen.getByRole("tab", { name: "开始" }));
+      expect(screen.getByLabelText("向左滚动工具栏")).toBeTruthy();
+      expect(screen.getByLabelText("向右滚动工具栏")).toBeTruthy();
+      expect(screen.getByLabelText("文档主题")).toBeTruthy();
+      const spacingSummary = screen.getAllByLabelText("段落间距 / 边框")[0];
+      const detailsEl = spacingSummary.closest("details");
+      if (detailsEl) detailsEl.open = true;
+      expect(screen.getByTitle(/与下段同页/)).toBeTruthy();
+      expect(screen.getByTitle(/段中不分页/)).toBeTruthy();
+      expect(screen.getByTitle(/段前分页/)).toBeTruthy();
+
+      // 插入 Tab：空白页 + 分隔线
+      fireEvent.click(screen.getByRole("tab", { name: "插入" }));
+      expect(screen.getByRole("button", { name: "插入空白页（前后各插分页符）" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "插入水平分隔线" })).toBeTruthy();
+
+      // 审阅 Tab：文档质检
+      fireEvent.click(screen.getByRole("tab", { name: "审阅" }));
+      fireEvent.click(screen.getByRole("button", { name: /文档 8 项结构与排版质检/ }));
+      expect(onOpenQualityCheck).toHaveBeenCalledTimes(1);
+
+      // 视图 Tab：专注模式
+      fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+      fireEvent.click(screen.getByRole("button", { name: /进入专注写作模式/ }));
+      expect(onToggleFocusMode).toHaveBeenCalledTimes(1);
+    } finally {
+      editor.destroy();
+    }
+  });
+});

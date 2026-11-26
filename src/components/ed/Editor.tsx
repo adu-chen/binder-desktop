@@ -107,6 +107,7 @@ import { ObjectPropertiesPanel } from "./ObjectPropertiesPanel";
 import { HorizontalRuler } from "./HorizontalRuler";
 import { HeaderFooterInlineBar, type HeaderFooterKind } from "./HeaderFooterInlineBar";
 import { NotesEditorPanel } from "./NotesEditorPanel";
+import { QualityCheckPanel } from "./QualityCheckPanel";
 import {
   parseHeaderFooterTextToSpecs,
   recordDocxV2HeaderFooterOverride,
@@ -925,6 +926,21 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const [hfEdit, setHfEdit] = useState<{ kind: HeaderFooterKind; pageNumber?: number } | null>(null);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
+  const [qcPanelOpen, setQcPanelOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.classList.toggle("ed-focus-mode", focusMode);
+    if (!focusMode) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFocusMode(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.documentElement.classList.remove("ed-focus-mode");
+    };
+  }, [focusMode]);
   const [imageDropError, setImageDropError] = useState<string | null>(null);
   const [conflictConfirm, setConflictConfirm] = useState<{
     message: string;
@@ -3062,7 +3078,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   };
 
   return (
-    <div className="editor-host" ref={hostRef}>
+    <div className={`editor-host${focusMode ? " ed-focus-mode" : ""}`} ref={hostRef}>
       {/* 标签栏由 center TabStrip 统一承载（PI-FE-26）；冲突裁决移入底部状态栏（PI-ED-07 #4） */}
       <EditorToolbar
         editor={editor}
@@ -3129,6 +3145,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         exportTargets={exportTargetsForPath(openPath)}
         onExport={exportCurrent}
         onOpenNotesPanel={editFormat === "html" ? () => setNotesPanelOpen((v) => !v) : undefined}
+        onOpenQualityCheck={editFormat === "html" ? () => setQcPanelOpen((v) => !v) : undefined}
+        focusMode={focusMode}
+        onToggleFocusMode={() => setFocusMode((v) => !v)}
       />
       {layoutError && <div className="ed-inline-banner" role="alert">
         <span>页面布局不可用：{layoutError}。编辑内容已保留。</span>
@@ -3141,7 +3160,18 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         <NotesEditorPanel
           relPath={openPath}
           onDirty={() => edStore.setTabState(openPath, "dirty")}
+          onInsertAnchor={(id) => {
+            if (!editor) return;
+            editor.chain().focus().insertContent(`<sup>[${id}]</sup>`).run();
+          }}
           onClose={() => setNotesPanelOpen(false)}
+        />
+      )}
+      {qcPanelOpen && openPath && editFormat === "html" && (
+        <QualityCheckPanel
+          relPath={openPath}
+          editor={editor}
+          onClose={() => setQcPanelOpen(false)}
         />
       )}
       {hfEdit && editFormat === "html" && pageSetup && (() => {

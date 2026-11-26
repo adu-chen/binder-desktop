@@ -71,6 +71,12 @@ export {
   type PatchDocxStats,
 } from './pmToDocxPatch'
 export {
+  DOCUMENT_THEMES,
+  applyDocumentThemeToEditor,
+  type DocumentThemeId,
+  type DocumentThemePreset,
+} from './documentThemes'
+export {
   BUILTIN_DOCX_STYLES,
   applyStyleUpdateToEditor,
   patchStylesXml,

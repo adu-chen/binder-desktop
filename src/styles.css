@@ -5809,3 +5809,121 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   align-items: baseline;
   justify-content: space-between;
 }
+
+/* DOCX2-TOOLBAR-P0-P1-01: Ribbon horizontal scroll buttons, QualityCheckPanel, Focus mode */
+.ed-rb-scroll-btn {
+  flex: 0 0 auto;
+  width: 20px;
+  align-self: stretch;
+  border: 0;
+  background: var(--bg-panel, #f8fafc);
+  color: var(--ink-3, #64748b);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ed-rb-scroll-btn:hover {
+  background: var(--bg-overlay, rgba(15, 23, 42, 0.08));
+  color: var(--ink, #0f172a);
+}
+.ed-qc-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--bg-panel, #f8fafc);
+  border-bottom: 1px solid var(--rule-strong, #cbd5e1);
+  font-size: 12px;
+  max-height: 220px;
+}
+.ed-qc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ed-qc-summary {
+  color: var(--ink-3, #475569);
+  font-size: 11px;
+}
+.ed-qc-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+.ed-qc-actions button {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--rule-strong, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-2, #1e293b);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ed-qc-error {
+  color: var(--rust, #b91c1c);
+  font-size: 11px;
+}
+.ed-qc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.ed-qc-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 4px 8px;
+  border: 1px solid var(--rule, #e2e8f0);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-2, #1e293b);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.ed-qc-item:hover {
+  border-color: var(--rust, #2563eb);
+  background: var(--bg-overlay, rgba(37, 99, 235, 0.04));
+}
+.ed-qc-sev {
+  flex: none;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-weight: 600;
+}
+.ed-qc-item-error .ed-qc-sev {
+  background: rgba(185, 28, 28, 0.12);
+  color: #b91c1c;
+}
+.ed-qc-item-warning .ed-qc-sev {
+  background: rgba(180, 83, 9, 0.12);
+  color: #b45309;
+}
+.ed-qc-item-info .ed-qc-sev {
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+}
+.ed-qc-code {
+  flex: none;
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  color: var(--ink-4, #64748b);
+}
+.ed-qc-msg {
+  flex: 1;
+  min-width: 0;
+}
+html.ed-focus-mode .sidebar,
+html.ed-focus-mode .right-pane,
+html.ed-focus-mode .pane-resizer {
+  display: none !important;
+}
+html.ed-focus-mode .workbench {
+  grid-template-columns: 1fr !important;
+}
