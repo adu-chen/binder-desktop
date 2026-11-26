@@ -6,15 +6,114 @@
 
 use super::*;
 use crate::ag::core::ports::{
-    BoxFuture, CoreError, CoreRoundFlow, CoreTurnEvent, TurnPolicyPort, TurnSinkPort, TurnStorePort,
+    BoxFuture, CoreError, CoreLlmOutcome, CoreLlmRequest, CoreRoundFlow, CoreToolCall,
+    CoreTurnEvent, CoreUsage, LlmPort, TurnPolicyPort, TurnSinkPort, TurnStorePort,
 };
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
 
 fn ipc_to_core_error(err: IpcError) -> CoreError {
-    CoreError::new(err.code, err.message, err.retriable)
+    CoreError::new(err.code, err.message, err.retriable).with_reauth_required(err.reauth_required)
 }
 
 pub(super) fn core_to_ipc_error(err: CoreError) -> IpcError {
-    IpcError::new(&err.code, &err.message, err.retriable, false)
+    IpcError::new(&err.code, &err.message, err.retriable, err.reauth_required)
+}
+
+/// 生产端口实现：`LlmPort` → `ent::gateway::stream_round_with_session`。
+/// 为六边形内核 `CoreTurnEngine` 提供真实网关传输实现，统一用量与 `retry_after_ms` 观测。
+#[allow(dead_code)]
+pub struct AiGatewayLlmAdapter {
+    pub session_id: Option<String>,
+    pub provider: String,
+    pub model: String,
+}
+
+impl LlmPort for AiGatewayLlmAdapter {
+    fn invoke_round<'a>(
+        &'a self,
+        request: CoreLlmRequest,
+        cancelled: Arc<AtomicBool>,
+        on_chunk: &'a mut (dyn FnMut(String) + Send),
+    ) -> BoxFuture<'a, Result<CoreLlmOutcome, CoreError>> {
+        Box::pin(async move {
+            if cancelled.load(Ordering::Acquire) {
+                return Ok(CoreLlmOutcome::Cancelled);
+            }
+            let messages_val = serde_json::Value::Array(request.messages);
+            let mut text = String::new();
+            let mut visible_chars = 0usize;
+            let mut observed_usage: Option<CoreUsage> = None;
+            let mut observed_retry_after_ms: Option<u64> = None;
+            let round = ent::gateway::stream_round_with_session(
+                self.session_id.as_deref(),
+                &request.turn_id,
+                request.round_index,
+                &self.provider,
+                &self.model,
+                &messages_val,
+                &request.tools,
+                |chunk| {
+                    if cancelled.load(Ordering::Acquire) {
+                        return Err(IpcError::new("AG_TURN_CANCELLED", "回合已取消", false, false));
+                    }
+                    visible_chars += chunk.chars().count();
+                    text.push_str(&chunk);
+                    on_chunk(chunk);
+                    Ok(())
+                },
+                |kind, payload| {
+                    if kind == "provider_usage_observed" {
+                        observed_usage = Some(CoreUsage {
+                            prompt_tokens: payload["promptTokens"].as_u64().map(|v| v as usize),
+                            completion_tokens: payload["completionTokens"]
+                                .as_u64()
+                                .map(|v| v as usize),
+                            cache_read_tokens: payload["cacheReadTokens"]
+                                .as_u64()
+                                .map(|v| v as usize),
+                            cache_write_tokens: payload["cacheWriteTokens"]
+                                .as_u64()
+                                .map(|v| v as usize),
+                        });
+                    } else if kind == "provider_retry_after_observed" {
+                        observed_retry_after_ms = payload["retryAfterMs"].as_u64();
+                    }
+                    Ok(())
+                },
+            )
+            .await;
+
+            if cancelled.load(Ordering::Acquire) {
+                return Ok(CoreLlmOutcome::Cancelled);
+            }
+            match round {
+                Ok(ent::gateway::RoundOutcome::Done { stop_reason }) => Ok(CoreLlmOutcome::Done {
+                    stop_reason,
+                    text,
+                    usage: observed_usage,
+                }),
+                Ok(ent::gateway::RoundOutcome::ToolCalls(calls, _reasoning_state)) => {
+                    Ok(CoreLlmOutcome::ToolCalls {
+                        calls: calls
+                            .into_iter()
+                            .map(|c| CoreToolCall {
+                                id: c.id,
+                                name: c.name,
+                                arguments: c.arguments,
+                            })
+                            .collect(),
+                        usage: observed_usage,
+                    })
+                }
+                Ok(ent::gateway::RoundOutcome::Failed(err)) => Ok(CoreLlmOutcome::Failed {
+                    error: ipc_to_core_error(err).with_retry_after(observed_retry_after_ms),
+                    visible_output_chars: visible_chars,
+                }),
+                Err(err) if err.code == "AG_TURN_CANCELLED" => Ok(CoreLlmOutcome::Cancelled),
+                Err(err) => Err(ipc_to_core_error(err).with_retry_after(observed_retry_after_ms)),
+            }
+        })
+    }
 }
 
 /// 生产端口实现：`TurnStorePort` → SQLite `TurnEventEmitter::record_internal`。

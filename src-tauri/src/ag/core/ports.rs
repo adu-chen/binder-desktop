@@ -35,13 +35,14 @@ pub struct CoreUsage {
     pub cache_write_tokens: Option<usize>,
 }
 
-/// 内核标准错误结构（携带可选 `retry_after_ms`）。
+/// 内核标准错误结构（携带可选 `retry_after_ms` 与 `reauth_required`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreError {
     pub code: String,
     pub message: String,
     pub retriable: bool,
     pub retry_after_ms: Option<u64>,
+    pub reauth_required: bool,
 }
 
 impl CoreError {
@@ -51,11 +52,17 @@ impl CoreError {
             message: message.into(),
             retriable,
             retry_after_ms: None,
+            reauth_required: false,
         }
     }
 
     pub fn with_retry_after(mut self, ms: Option<u64>) -> Self {
         self.retry_after_ms = ms;
+        self
+    }
+
+    pub fn with_reauth_required(mut self, reauth_required: bool) -> Self {
+        self.reauth_required = reauth_required;
         self
     }
 }

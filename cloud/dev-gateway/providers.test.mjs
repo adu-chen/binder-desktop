@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { PROVIDERS, streamProvider } from './providers.mjs';
+import { DRIVER_REGISTRY, PROVIDERS, registerProviderDriver, streamProvider } from './providers.mjs';
 
 function providerResponse(events, chunkSize = Number.MAX_SAFE_INTEGER) {
   const bytes = events instanceof Uint8Array ? events : new TextEncoder().encode(
@@ -874,4 +874,45 @@ test('DeepSeek captures reasoning_content into reasoning_state and replays it wi
   const assistantMsg = round2.requests[0].messages.find((m) => m.role === 'assistant');
   expect(assistantMsg.reasoning_content).toBe('think-a think-b');
   expect(assistantMsg._reasoning_state).toBeUndefined();
+});
+
+test('Adapter V2 uses max_completion_tokens for o3/gpt-5 and skips prompt_cache_key on custom openai-compat', async () => {
+  const o3 = await runProvider(
+    [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }],
+    PROVIDERS.openai,
+    { model: 'o3-mini', maxTokens: 4096, sessionId: 'sess-1' },
+  );
+  expect(o3.requests[0].max_completion_tokens).toBe(4096);
+  expect(o3.requests[0].max_tokens).toBeUndefined();
+  expect(o3.requests[0].prompt_cache_key).toBe('sess-1');
+
+  const customCompat = await runProvider(
+    [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }],
+    { id: 'qwen-byok', kind: 'openai', driver: 'openai-compat', url: 'https://example.invalid/v1/chat/completions' },
+    { model: 'qwen-plus', maxTokens: 2048, sessionId: 'sess-1' },
+  );
+  expect(customCompat.requests[0].max_tokens).toBe(2048);
+  expect(customCompat.requests[0].prompt_cache_key).toBeUndefined();
+});
+
+test('DRIVER_REGISTRY supports pluggable provider driver registration', async () => {
+  let invoked = false;
+  registerProviderDriver('custom-test-driver', {
+    async stream(_provider, _args, res) {
+      invoked = true;
+      res.write('event: chunk\ndata: {"text":"from-plugin"}\n\n');
+    },
+  });
+  try {
+    const writes = [];
+    await streamProvider(
+      { id: 'custom', driver: 'custom-test-driver', url: 'https://example.invalid' },
+      { model: 'custom-1', messages: [], apiKey: 'k' },
+      { write: (v) => writes.push(v) },
+    );
+    expect(invoked).toBe(true);
+    expect(writes.join('')).toContain('from-plugin');
+  } finally {
+    DRIVER_REGISTRY.delete('custom-test-driver');
+  }
 });

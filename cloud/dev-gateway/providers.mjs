@@ -1,12 +1,13 @@
 // 供应商适配 + 归一化流式（PI-GW-DEV-03 从 server.mjs 拆出）。
 // openai/deepseek 共享 OpenAI 兼容；anthropic 独立 Messages API（含请求/tools 翻译 + tool_use 解析）。
 import { createHash, randomUUID } from 'node:crypto';
+import { getModelDescriptor } from './model_catalog.mjs';
 
 export const PROVIDERS = {
-  openai: { kind: 'openai', url: 'https://api.openai.com/v1/chat/completions' },
-  deepseek: { id: 'deepseek', kind: 'openai', url: 'https://api.deepseek.com/v1/chat/completions' },
-  anthropic: { kind: 'anthropic', url: 'https://api.anthropic.com/v1/messages' },
-  gemini: { id: 'gemini', kind: 'gemini', url: 'https://generativelanguage.googleapis.com/v1beta/models' },
+  openai: { id: 'openai', kind: 'openai', driver: 'openai-chat', url: 'https://api.openai.com/v1/chat/completions' },
+  deepseek: { id: 'deepseek', kind: 'openai', driver: 'openai-chat', url: 'https://api.deepseek.com/v1/chat/completions' },
+  anthropic: { id: 'anthropic', kind: 'anthropic', driver: 'anthropic', url: 'https://api.anthropic.com/v1/messages' },
+  gemini: { id: 'gemini', kind: 'gemini', driver: 'gemini', url: 'https://generativelanguage.googleapis.com/v1beta/models' },
 };
 
 export function sse(res, event, data) {
@@ -362,25 +363,44 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
     }
     return rs !== undefined ? rest : m;
   });
-  const reqBody = { model, messages: normalizedMessages, stream: true, stream_options: { include_usage: true } };
-  // DeepSeek Flash defaults to thinking. This runtime does not replay private
-  // reasoning_content on subsequent tool rounds, so explicitly use the
-  // documented non-thinking mode. Do not rewrite legacy saved model names.
+  const descriptor = getModelDescriptor(provider.id, model);
+  const supportsIncludeUsage = descriptor?.capabilities?.supportsStreamIncludeUsage ?? (provider.kind === 'openai');
+  const reqBody = {
+    model,
+    messages: normalizedMessages,
+    stream: true,
+    ...(supportsIncludeUsage ? { stream_options: { include_usage: true } } : {}),
+  };
+  // DeepSeek Flash defaults to thinking. Explicitly disable thinking for non-reasoning flash mode.
   if (provider.id === 'deepseek' && model === 'deepseek-flash') {
     reqBody.thinking = { type: 'disabled' };
-  } else if (provider.id !== 'deepseek') {
-    // OpenAI prompt_cache_key 路由亲和：稳定命中同会话前缀缓存（≤64 字符）。
-    const rawCacheKey = typeof promptCacheKey === 'string' && promptCacheKey.trim()
-      ? promptCacheKey.trim()
-      : (typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : null);
-    if (rawCacheKey) {
-      reqBody.prompt_cache_key = rawCacheKey.length <= 64
-        ? rawCacheKey
-        : createHash('sha256').update(rawCacheKey).digest('hex').slice(0, 48);
+  } else {
+    // 仅对 OpenAI 官方或显式声明 promptCache === 'openai_key' 的模型下发 prompt_cache_key，
+    // 避免向 Qwen/GLM/Ollama/vLLM 等严格 OpenAI-compat 端点发送未知字段导致 HTTP 400。
+    const supportsOpenAiCacheKey = descriptor?.capabilities?.promptCache === 'openai_key'
+      || provider.id === 'openai'
+      || (!provider.id && provider.kind === 'openai');
+    if (supportsOpenAiCacheKey) {
+      const rawCacheKey = typeof promptCacheKey === 'string' && promptCacheKey.trim()
+        ? promptCacheKey.trim()
+        : (typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : null);
+      if (rawCacheKey) {
+        reqBody.prompt_cache_key = rawCacheKey.length <= 64
+          ? rawCacheKey
+          : createHash('sha256').update(rawCacheKey).digest('hex').slice(0, 48);
+      }
     }
   }
   const requestedMaxTokens = outputLimit(maxTokens);
-  if (requestedMaxTokens !== undefined) reqBody.max_tokens = requestedMaxTokens;
+  if (requestedMaxTokens !== undefined) {
+    const usesMaxCompletionTokens = descriptor?.limits?.maxTokensParam === 'max_completion_tokens'
+      || /^(?:o1|o3|o4|gpt-5)(?:[-.]|$)/i.test(String(model || ''));
+    if (usesMaxCompletionTokens) {
+      reqBody.max_completion_tokens = requestedMaxTokens;
+    } else {
+      reqBody.max_tokens = requestedMaxTokens;
+    }
+  }
   if (Array.isArray(tools) && tools.length) reqBody.tools = tools;
   onStage?.('upstream_request_configured', { requestedMaxTokens: requestedMaxTokens ?? null });
   const resp = await fetchUpstream(provider.url, {
@@ -1152,9 +1172,37 @@ async function streamGemini(provider, { model, messages, apiKey, maxTokens, tool
   }
 }
 
-/** 按 provider.kind 路由到对应适配器，输出归一化 SSE。 */
+/** Adapter V2 可插拔 Provider 驱动注册表（SPI）：按 driver 名称分派，支持增量注册新协议驱动。 */
+export const DRIVER_REGISTRY = new Map([
+  ['openai-chat', { stream: streamOpenAiCompat }],
+  ['openai-compat', { stream: streamOpenAiCompat }],
+  ['anthropic', { stream: streamAnthropic }],
+  ['gemini', { stream: streamGemini }],
+]);
+
+export function registerProviderDriver(driverName, adapter) {
+  if (typeof driverName !== 'string' || !driverName.trim() || typeof adapter?.stream !== 'function') {
+    throw new Error('registerProviderDriver requires (driverName, { stream })');
+  }
+  DRIVER_REGISTRY.set(driverName.trim(), adapter);
+}
+
+function resolveProviderDriver(provider, model) {
+  const descriptor = getModelDescriptor(provider?.id, model);
+  const driverName = provider?.driver
+    ?? descriptor?.driver
+    ?? (provider?.kind === 'anthropic' ? 'anthropic' : provider?.kind === 'gemini' ? 'gemini' : 'openai-chat');
+  const driver = DRIVER_REGISTRY.get(driverName);
+  if (!driver) {
+    const err = new Error(`Unsupported provider driver: ${driverName}`);
+    err.code = 'GW_DRIVER_UNSUPPORTED';
+    throw err;
+  }
+  return driver;
+}
+
+/** 按可插拔驱动注册表路由到对应适配器，输出归一化 SSE。 */
 export async function streamProvider(provider, args, res, options = {}) {
-  if (provider.kind === 'anthropic') await streamAnthropic(provider, args, res, options);
-  else if (provider.kind === 'gemini') await streamGemini(provider, args, res, options);
-  else await streamOpenAiCompat(provider, args, res, options);
+  const driver = resolveProviderDriver(provider, args?.model);
+  await driver.stream(provider, args, res, options);
 }

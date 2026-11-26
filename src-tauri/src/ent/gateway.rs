@@ -53,6 +53,51 @@ pub enum ServerVerdict {
     Unreachable, // 断网/网关不可达
 }
 
+/// Adapter V2 类型化网关错误语义分类（避免调用方靠字符串正则猜错误类别）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GatewayErrorKind {
+    RateLimited { retry_after_ms: Option<u64> },
+    Overloaded { retry_after_ms: Option<u64> },
+    ContextOverflow,
+    QuotaExceeded,
+    AuthExpired,
+    ContentFilter,
+    Timeout,
+    Transport { retriable: bool },
+    InvalidRequest,
+    Unknown,
+}
+
+/// 将 `IpcError` 与可选 `retry_after_ms` 归一为强类型 `GatewayErrorKind`。
+pub fn classify_gateway_error(error: &IpcError, retry_after_ms: Option<u64>) -> GatewayErrorKind {
+    if error.reauth_required || matches!(error.code.as_str(), "HTTP_401" | "AG_GW_HTTP_401") {
+        return GatewayErrorKind::AuthExpired;
+    }
+    if error.code == "AG_QUOTA_EXCEEDED" {
+        return GatewayErrorKind::QuotaExceeded;
+    }
+    if error.code == "AG_CONTENT_FILTERED" {
+        return GatewayErrorKind::ContentFilter;
+    }
+    if crate::ag::core::resilience::is_context_window_exceeded_code_msg(&error.code, &error.message) {
+        return GatewayErrorKind::ContextOverflow;
+    }
+    match error.code.as_str() {
+        "HTTP_429" | "AG_GW_HTTP_429" => GatewayErrorKind::RateLimited { retry_after_ms },
+        "HTTP_529" | "AG_GW_HTTP_529" => GatewayErrorKind::Overloaded { retry_after_ms },
+        "AG_GW_TIMEOUT" | "AG_GW_STREAM_TIMEOUT" => GatewayErrorKind::Timeout,
+        "AG_GW_UNREACHABLE" | "AG_GW_STREAM" | "AG_GW_STREAM_ERR" | "GW_STREAM_ERR" => {
+            GatewayErrorKind::Transport {
+                retriable: error.retriable,
+            }
+        }
+        "HTTP_400" | "AG_GW_HTTP_400" | "HTTP_404" | "AG_GW_HTTP_404" => {
+            GatewayErrorKind::InvalidRequest
+        }
+        _ => GatewayErrorKind::Unknown,
+    }
+}
+
 /// 门禁结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GateOutcome {
