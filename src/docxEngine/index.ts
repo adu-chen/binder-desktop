@@ -95,12 +95,16 @@ export {
 export {
   clearDocxV2Session,
   commitDocxV2SavedBytes,
+  deleteDocxV2Comment,
+  getDocxV2Comments,
   getDocxV2Session,
   peekDocxV2PatchOptions,
   recordDocxV2HeaderFooterOverride,
   recordDocxV2NoteOverride,
   recordDocxV2StyleOverride,
   setDocxV2BaseSession,
+  upsertDocxV2Comment,
+  type DocxV2CommentItem,
   type DocxV2SessionEntry,
 } from './v2SessionStore'
 export {

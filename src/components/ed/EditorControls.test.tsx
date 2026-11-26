@@ -1863,3 +1863,154 @@ describe("DOCX2-TOOLBAR-P0-P1-01: P0+P1 工具栏能力补齐", () => {
     }
   });
 });
+
+// covers: BR-DOC-DATA-002, BR-ED-DATA-003, BR-ED-DATA-007
+describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页眉模板与批注面板", () => {
+  it("ObjectPropertiesPanel 支持表格预设样式（斑马纹+跨页表头）与拆分单元格入口", async () => {
+    const { ObjectPropertiesPanel, applyTableStylePresetToEditor } = await import("./ObjectPropertiesPanel");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<table><tr><th>列1</th><th>列2</th></tr><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>",
+    });
+
+    try {
+      let tablePos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === "table") {
+          tablePos = pos;
+          return false;
+        }
+        return true;
+      });
+      expect(tablePos).toBeGreaterThanOrEqual(0);
+
+      render(<ObjectPropertiesPanel editor={editor} pos={tablePos} onClose={vi.fn()} />);
+      expect(screen.getByLabelText("表格预设样式")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "拆分单元格" })).toBeTruthy();
+
+      const applied = applyTableStylePresetToEditor(editor, tablePos, "zebra_blue");
+      expect(applied).toBe(true);
+      const tbl = editor.state.doc.nodeAt(tablePos);
+      expect(tbl?.attrs?.borderStyle).toBe("grid");
+      expect(tbl?.firstChild?.attrs?.repeatHeader).toBe(true);
+      expect(tbl?.firstChild?.firstChild?.attrs?.backgroundColor).toBe("#DBEAFE");
+      expect(tbl?.child(1)?.firstChild?.attrs?.backgroundColor).toBe("#F8FAFC");
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("EditorToolbar 暴露中西文混排字体、有序编号样式、图/表自动题注、页眉页脚模板与批注入口", async () => {
+    const { EditorToolbar } = await import("./EditorToolbar");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<p>图 1：已有示意</p><p>正文内容</p>",
+    });
+    const onUpdatePageSetup = vi.fn();
+    const onOpenCommentsPanel = vi.fn();
+
+    try {
+      render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+          paper="A4"
+          orientation="portrait"
+          editFormat="html"
+          onUpdatePageSetup={onUpdatePageSetup}
+          onOpenCommentsPanel={onOpenCommentsPanel}
+        />,
+      );
+
+      // 开始 Tab：中西文混排 + 编号样式
+      fireEvent.click(screen.getByRole("tab", { name: "开始" }));
+      const pairSelect = screen.getByLabelText("中西文混排字体") as HTMLSelectElement;
+      fireEvent.change(pairSelect, { target: { value: "official" } });
+      const listSelect = screen.getByLabelText("编号样式") as HTMLSelectElement;
+      fireEvent.change(listSelect, { target: { value: "I" } });
+      expect(editor.isActive("orderedList")).toBe(true);
+      expect(editor.getAttributes("orderedList").type).toBe("I");
+
+      // 插入 Tab：图题注自动递增至 图 2
+      fireEvent.click(screen.getByRole("tab", { name: "插入" }));
+      const captionSummary = screen.getAllByLabelText("插入自动编号题注")[0];
+      const capDetails = captionSummary.closest("details");
+      if (capDetails) capDetails.open = true;
+      fireEvent.click(screen.getByTitle(/插入图题注/));
+      expect(editor.getText()).toContain("图 2：");
+
+      // 页面 Tab：页眉页脚模板
+      fireEvent.click(screen.getByRole("tab", { name: "页面" }));
+      fireEvent.change(screen.getByLabelText("页眉页脚模板"), { target: { value: "official" } });
+      expect(onUpdatePageSetup).toHaveBeenCalledWith(
+        expect.objectContaining({ footerText: "- {PAGE} -", showPageNumber: true }),
+      );
+
+      // 审阅 Tab：批注入口
+      fireEvent.click(screen.getByRole("tab", { name: "审阅" }));
+      fireEvent.click(screen.getByRole("button", { name: /打开文档批注侧边面板/ }));
+      expect(onOpenCommentsPanel).toHaveBeenCalledTimes(1);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("CommentsPanel 支持针对选区新增批注、筛选未解决、标记已解决、删除与 Esc 关闭", async () => {
+    const { CommentsPanel } = await import("./CommentsPanel");
+    const { clearDocxV2Session, setDocxV2BaseSession } = await import("../../docxEngine/index");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+
+    const relPath = "comments-ui.draft.docx";
+    setDocxV2BaseSession(relPath, new Uint8Array([0x50, 0x4b, 3, 4]), null);
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<p>这里有一处待审阅表述。</p>",
+    });
+    editor.commands.setTextSelection({ from: 2, to: 8 });
+    const onDirty = vi.fn();
+    const onClose = vi.fn();
+
+    try {
+      render(
+        <CommentsPanel
+          relPath={relPath}
+          editor={editor}
+          onDirty={onDirty}
+          onClose={onClose}
+        />,
+      );
+
+      const input = screen.getByLabelText("新增批注内容") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "建议补充数据来源" } });
+      fireEvent.click(screen.getByRole("button", { name: "添加批注" }));
+      expect(screen.getByText("建议补充数据来源")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "已解决" }));
+      expect(screen.getByRole("button", { name: "重开" })).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "未解决 (0)" }));
+      expect(screen.getByText(/暂无批注/)).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "全部" }));
+      fireEvent.click(screen.getByRole("button", { name: "删除" }));
+      expect(screen.getByText(/暂无批注/)).toBeTruthy();
+      expect(onDirty).toHaveBeenCalledTimes(3);
+
+      fireEvent.keyDown(screen.getByTestId("ed-comments-panel"), { key: "Escape" });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      editor.destroy();
+      clearDocxV2Session(relPath);
+    }
+  });
+});

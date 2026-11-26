@@ -21,6 +21,66 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 type TableBorderStyle = "" | "grid" | "horizontal" | "none";
+export type TableStylePresetId = "" | "academic_three_line" | "official_cn" | "zebra_blue" | "zebra_gray";
+
+export const TABLE_STYLE_PRESETS: ReadonlyArray<{
+  id: Exclude<TableStylePresetId, "">;
+  label: string;
+  borderStyle: TableBorderStyle;
+  headerBg: string | null;
+  oddRowBg: string | null;
+  repeatHeader: boolean;
+}> = [
+  { id: "academic_three_line", label: "学术三线表", borderStyle: "horizontal", headerBg: null, oddRowBg: null, repeatHeader: true },
+  { id: "official_cn", label: "公文标准表", borderStyle: "grid", headerBg: "#F1F5F9", oddRowBg: null, repeatHeader: true },
+  { id: "zebra_blue", label: "商务蓝斑马纹", borderStyle: "grid", headerBg: "#DBEAFE", oddRowBg: "#F8FAFC", repeatHeader: true },
+  { id: "zebra_gray", label: "极简灰斑马纹", borderStyle: "horizontal", headerBg: "#F1F5F9", oddRowBg: "#F8FAFC", repeatHeader: true },
+];
+
+/** 一键套用表格预设样式（边框、表头底纹、隔行斑马纹与表头跨页重复，DOCX2-TOOLBAR-P2-01）。 */
+export function applyTableStylePresetToEditor(
+  editor: Editor,
+  tablePos: number,
+  presetId: TableStylePresetId,
+): boolean {
+  const preset = TABLE_STYLE_PRESETS.find((p) => p.id === presetId);
+  const tableNode = editor.state.doc.nodeAt(tablePos);
+  if (!preset || !tableNode || tableNode.type.name !== "table") return false;
+  const tr = editor.state.tr;
+  tr.setNodeMarkup(tablePos, undefined, {
+    ...tableNode.attrs,
+    borderStyle: preset.borderStyle || null,
+  });
+  let rowIdx = 0;
+  let relOffset = 0;
+  tableNode.forEach((row) => {
+    const rowPos = tablePos + 1 + relOffset;
+    if (row.type.name === "tableRow") {
+      if (rowIdx === 0) {
+        tr.setNodeMarkup(rowPos, undefined, {
+          ...row.attrs,
+          repeatHeader: preset.repeatHeader ? true : null,
+        });
+      }
+      let cellOffset = 0;
+      row.forEach((cell) => {
+        if (cell.type.name === "tableCell" || cell.type.name === "tableHeader") {
+          const bg = rowIdx === 0 ? preset.headerBg : rowIdx % 2 === 1 ? preset.oddRowBg : null;
+          tr.setNodeMarkup(rowPos + 1 + cellOffset, undefined, {
+            ...cell.attrs,
+            backgroundColor: bg,
+          });
+        }
+        cellOffset += cell.nodeSize;
+      });
+    }
+    rowIdx += 1;
+    relOffset += row.nodeSize;
+  });
+  if (!tr.docChanged) return false;
+  editor.view.dispatch(tr);
+  return true;
+}
 
 /** 从表格节点首行读取各逻辑列当前宽度（px，无显式列宽返回空串）。 */
 export function readTableColumnWidths(tableNode: PMNode): string[] {
@@ -119,6 +179,7 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
   const [colWidths, setColWidths] = useState<string[]>([]);
   const [cellVAlign, setCellVAlign] = useState<"" | "top" | "center" | "bottom">("");
   const [repeatHeader, setRepeatHeader] = useState(false);
+  const [tablePreset, setTablePreset] = useState<TableStylePresetId>("");
 
   const node = editor && pos !== null ? editor.state.doc.nodeAt(pos) : null;
   useEffect(() => {
@@ -249,6 +310,30 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
       {node.type.name === "table" && (
         <div className="ed-object-props-form">
           <label>
+            表格预设样式
+            <select
+              aria-label="表格预设样式"
+              value={tablePreset}
+              onChange={(e) => {
+                const nextId = e.target.value as TableStylePresetId;
+                setTablePreset(nextId);
+                if (nextId) {
+                  applyTableStylePresetToEditor(editor, pos, nextId);
+                  const found = TABLE_STYLE_PRESETS.find((p) => p.id === nextId);
+                  if (found) {
+                    setTableBorder(found.borderStyle);
+                    setRepeatHeader(found.repeatHeader);
+                  }
+                }
+              }}
+            >
+              <option value="">自定义…</option>
+              {TABLE_STYLE_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>{p.label}</option>
+              ))}
+            </select>
+          </label>
+          <label>
             边框样式
             <select
               aria-label="表格边框样式"
@@ -304,17 +389,26 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
             />
             <span>表头跨页重复</span>
           </label>
-          {colWidths.length > 0 && (
+          <div className="ed-object-props-actions">
+            {colWidths.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const even = String(Math.max(40, Math.round(600 / colWidths.length)));
+                  setColWidths(colWidths.map(() => even));
+                }}
+              >
+                均分列宽
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => {
-                const even = String(Math.max(40, Math.round(600 / colWidths.length)));
-                setColWidths(colWidths.map(() => even));
-              }}
+              disabled={!editor.can().splitCell()}
+              onClick={() => editor.chain().focus().splitCell().run()}
             >
-              均分列宽
+              拆分单元格
             </button>
-          )}
+          </div>
           <button
             type="button"
             onClick={() => {

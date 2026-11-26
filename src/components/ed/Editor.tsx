@@ -108,6 +108,7 @@ import { HorizontalRuler } from "./HorizontalRuler";
 import { HeaderFooterInlineBar, type HeaderFooterKind } from "./HeaderFooterInlineBar";
 import { NotesEditorPanel } from "./NotesEditorPanel";
 import { QualityCheckPanel } from "./QualityCheckPanel";
+import { CommentsPanel } from "./CommentsPanel";
 import {
   parseHeaderFooterTextToSpecs,
   recordDocxV2HeaderFooterOverride,
@@ -927,6 +928,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [hfEdit, setHfEdit] = useState<{ kind: HeaderFooterKind; pageNumber?: number } | null>(null);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [qcPanelOpen, setQcPanelOpen] = useState(false);
+  const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -2917,6 +2919,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         { type: "item", id: "col-after", label: "在右侧插入列", onSelect: () => { editor.chain().focus().addColumnAfter().run(); } },
         { type: "item", id: "col-delete", label: "删除本列", onSelect: () => { editor.chain().focus().deleteColumn().run(); } },
         { type: "item", id: "merge-cells", label: "合并单元格", onSelect: () => { editor.chain().focus().mergeCells().run(); } },
+        { type: "item", id: "split-cell", label: "拆分单元格", onSelect: () => { editor.chain().focus().splitCell().run(); } },
         { type: "item", id: "row-up", label: "上移本行", onSelect: () => { const tr = editor.state.tr; if (moveTableRow(tr, -1)) editor.view.dispatch(tr); } },
         { type: "item", id: "row-down", label: "下移本行", onSelect: () => { const tr = editor.state.tr; if (moveTableRow(tr, 1)) editor.view.dispatch(tr); } },
       ] : [];
@@ -3146,6 +3149,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onExport={exportCurrent}
         onOpenNotesPanel={editFormat === "html" ? () => setNotesPanelOpen((v) => !v) : undefined}
         onOpenQualityCheck={editFormat === "html" ? () => setQcPanelOpen((v) => !v) : undefined}
+        onOpenCommentsPanel={editFormat === "html" ? () => setCommentsPanelOpen((v) => !v) : undefined}
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode((v) => !v)}
       />
@@ -3172,6 +3176,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           relPath={openPath}
           editor={editor}
           onClose={() => setQcPanelOpen(false)}
+        />
+      )}
+      {commentsPanelOpen && openPath && editFormat === "html" && (
+        <CommentsPanel
+          relPath={openPath}
+          editor={editor}
+          onDirty={() => edStore.setTabState(openPath, "dirty")}
+          onClose={() => setCommentsPanelOpen(false)}
         />
       )}
       {hfEdit && editFormat === "html" && pageSetup && (() => {

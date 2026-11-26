@@ -5,6 +5,16 @@ import type { NoteKind } from "./notes";
 import type { NotePartOverrides } from "./notesPatch";
 import type { PatchDocxOptions } from "./pmToDocxPatch";
 
+export interface DocxV2CommentItem {
+  id: string;
+  author: string;
+  text: string;
+  quote: string;
+  blockId: string | null;
+  resolved: boolean;
+  createdAt: string;
+}
+
 export interface DocxV2SessionEntry {
   baseBytes: Uint8Array;
   initialPmDoc: JSONContent | null;
@@ -14,6 +24,7 @@ export interface DocxV2SessionEntry {
     { kind: HeaderFooterPartKind; paragraphs: readonly HeaderFooterParagraphSpec[] }
   >;
   noteOverrides: Partial<Record<NoteKind, NotePartOverrides>>;
+  comments: DocxV2CommentItem[];
 }
 
 const sessions = new Map<string, DocxV2SessionEntry>();
@@ -38,6 +49,7 @@ export function setDocxV2BaseSession(
     styleOverrides: existing?.styleOverrides ?? {},
     headerFooterOverrides: existing?.headerFooterOverrides ?? {},
     noteOverrides: existing?.noteOverrides ?? {},
+    comments: existing?.comments ?? [],
   });
 }
 
@@ -100,11 +112,40 @@ export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | unde
 
 /** 保存成功后原子更新基准字节并清空已提交的增量部件覆写。 */
 export function commitDocxV2SavedBytes(relPath: string, nextBytes: Uint8Array): void {
+  const existing = sessions.get(relPath);
   sessions.set(relPath, {
     baseBytes: nextBytes,
     initialPmDoc: null,
     styleOverrides: {},
     headerFooterOverrides: {},
     noteOverrides: {},
+    comments: existing?.comments ?? [],
   });
+}
+
+const standaloneComments = new Map<string, DocxV2CommentItem[]>();
+
+export function getDocxV2Comments(relPath: string): DocxV2CommentItem[] {
+  const entry = sessions.get(relPath);
+  if (entry) return [...entry.comments];
+  return [...(standaloneComments.get(relPath) ?? [])];
+}
+
+export function upsertDocxV2Comment(relPath: string, comment: DocxV2CommentItem): DocxV2CommentItem[] {
+  const entry = sessions.get(relPath);
+  const list = entry ? entry.comments : (standaloneComments.get(relPath) ?? []);
+  const idx = list.findIndex((c) => c.id === comment.id);
+  const next = idx >= 0 ? list.map((c, i) => (i === idx ? comment : c)) : [...list, comment];
+  if (entry) entry.comments = next;
+  else standaloneComments.set(relPath, next);
+  return [...next];
+}
+
+export function deleteDocxV2Comment(relPath: string, commentId: string): DocxV2CommentItem[] {
+  const entry = sessions.get(relPath);
+  const list = entry ? entry.comments : (standaloneComments.get(relPath) ?? []);
+  const next = list.filter((c) => c.id !== commentId);
+  if (entry) entry.comments = next;
+  else standaloneComments.set(relPath, next);
+  return [...next];
 }

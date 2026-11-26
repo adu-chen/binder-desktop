@@ -27,6 +27,8 @@ import {
   DOCUMENT_THEMES,
   applyDocumentThemeToEditor,
   applyStyleUpdateToEditor,
+  parseHeaderFooterTextToSpecs,
+  recordDocxV2HeaderFooterOverride,
   recordDocxV2StyleOverride,
   type BuiltinStyleId,
   type DocumentThemeId,
@@ -70,6 +72,25 @@ const PAGE_COLOR_PRESETS = [
   { label: "极简浅灰", hex: "#F4F6F8" },
 ] as const;
 const WATERMARK_PRESETS = ["", "机密", "内部资料", "草稿", "样本", "严禁复制"] as const;
+const CJK_LATIN_FONT_PAIRINGS = [
+  { id: "official", label: "公文：Times + 仿宋", css: "'Times New Roman', 'FangSong', 'STFangsong', serif" },
+  { id: "academic", label: "学术：Times + 宋体", css: "'Times New Roman', 'SimSun', 'Songti SC', serif" },
+  { id: "business", label: "商务：Arial + 微软雅黑", css: "Arial, 'Microsoft YaHei', 'PingFang SC', sans-serif" },
+  { id: "modern", label: "现代：Helvetica + PingFang", css: "Helvetica, 'PingFang SC', 'Noto Sans SC', sans-serif" },
+] as const;
+const ORDERED_LIST_STYLES = [
+  { value: "1", label: "1, 2, 3" },
+  { value: "A", label: "A, B, C" },
+  { value: "a", label: "a, b, c" },
+  { value: "I", label: "I, II, III" },
+  { value: "i", label: "i, ii, iii" },
+] as const;
+const HEADER_FOOTER_TEMPLATES = [
+  { id: "official", label: "公文标准（居中页码）", header: "", footer: "- {PAGE} -", align: "center" as const, showPageNumber: true },
+  { id: "academic", label: "学术论文（页眉标题+页码）", header: "学术论文草稿", footer: "第 {PAGE} 页", align: "right" as const, showPageNumber: true },
+  { id: "business", label: "商务报告（机密+共N页）", header: "内部资料 · 商务报告", footer: "第 {PAGE} 页 / 共 {NUMPAGES} 页", align: "center" as const, showPageNumber: true },
+  { id: "clear", label: "清空页眉页脚", header: "", footer: "", align: "left" as const, showPageNumber: false },
+] as const;
 const SPECIAL_SYMBOLS = [
   "§", "©", "®", "™", "¥", "$", "€", "£", "±", "×", "÷", "≠",
   "≤", "≥", "∞", "√", "∑", "∏", "Δ", "π", "α", "β", "γ", "λ",
@@ -325,6 +346,7 @@ export function EditorToolbar({
   onExport,
   onOpenNotesPanel,
   onOpenQualityCheck,
+  onOpenCommentsPanel,
   focusMode = false,
   onToggleFocusMode,
 }: {
@@ -373,6 +395,7 @@ export function EditorToolbar({
   onExport?: (format: ExportFormat) => Promise<{ ok: boolean; message?: string }>;
   onOpenNotesPanel?: () => void;
   onOpenQualityCheck?: () => void;
+  onOpenCommentsPanel?: () => void;
   focusMode?: boolean;
   onToggleFocusMode?: () => void;
 }) {
@@ -823,6 +846,78 @@ export function EditorToolbar({
         { type: "horizontalRule", attrs: { dataPageBreak: "1" } },
       ])
       .run();
+  };
+
+  const insertAutoCaption = (kind: "figure" | "table") => {
+    const prefix = kind === "figure" ? "图" : "表";
+    const pattern = new RegExp(`^${prefix}\\s*(\\d+)`);
+    let maxNum = 0;
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === "paragraph" || node.type.name === "heading") {
+        const m = node.textContent.trim().match(pattern);
+        if (m) {
+          const n = Number.parseInt(m[1], 10);
+          if (Number.isFinite(n) && n > maxNum) maxNum = n;
+        }
+      }
+      return true;
+    });
+    const nextNum = maxNum + 1;
+    chain()
+      .insertContent({
+        type: "paragraph",
+        attrs: { textAlign: "center" },
+        content: [
+          {
+            type: "text",
+            marks: [{ type: "textStyle", attrs: { fontSize: "10.5pt", color: "#475569" } }],
+            text: `${prefix} ${nextNum}：在此输入${kind === "figure" ? "图片" : "表格"}说明`,
+          },
+        ],
+      })
+      .run();
+  };
+
+  const applyOrderedListStyle = (listType: string) => {
+    if (!listType) return;
+    if (!editor.isActive("orderedList")) {
+      chain().toggleOrderedList().updateAttributes("orderedList", { type: listType }).run();
+    } else {
+      chain().updateAttributes("orderedList", { type: listType }).run();
+    }
+  };
+
+  const applyHeaderFooterTemplate = (templateId: string) => {
+    const tpl = HEADER_FOOTER_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return;
+    if (onUpdatePageSetup) {
+      onUpdatePageSetup({
+        headerText: tpl.header || null,
+        footerText: tpl.footer || null,
+        showPageNumber: tpl.showPageNumber,
+      });
+    } else {
+      onUpdateViewPrefs?.({
+        headerText: tpl.header,
+        footerText: tpl.footer,
+        showPageNumbers: tpl.showPageNumber,
+      });
+    }
+    const activePath = edStore.getSnapshot().openPath;
+    if (activePath) {
+      recordDocxV2HeaderFooterOverride(
+        activePath,
+        "word/header1.xml",
+        "header",
+        parseHeaderFooterTextToSpecs(tpl.header, tpl.align),
+      );
+      recordDocxV2HeaderFooterOverride(
+        activePath,
+        "word/footer1.xml",
+        "footer",
+        parseHeaderFooterTextToSpecs(tpl.footer, tpl.align),
+      );
+    }
   };
 
   const insertCalloutBox = () => {
@@ -1380,6 +1475,20 @@ export function EditorToolbar({
                             </label>
                             <RibbonIconButton icon="fontUp" title="增大字号" onClick={() => stepFontSize(1)} />
                             <RibbonIconButton icon="fontDown" title="减小字号" onClick={() => stepFontSize(-1)} />
+                            <select
+                              aria-label="中西文混排字体"
+                              title="套用中西文独立字体映射栈"
+                              value=""
+                              onChange={(event) => {
+                                const pair = CJK_LATIN_FONT_PAIRINGS.find((p) => p.id === event.target.value);
+                                if (pair) chain().setFontFamily(pair.css).run();
+                              }}
+                            >
+                              <option value="">中西文混排…</option>
+                              {CJK_LATIN_FONT_PAIRINGS.map((p) => (
+                                <option key={p.id} value={p.id}>{p.label}</option>
+                              ))}
+                            </select>
                           </div>
                         )}
                         <div className="ed-rb-row">
@@ -1457,6 +1566,19 @@ export function EditorToolbar({
                           )}
                           <RibbonIconButton icon="bullets" title="无序列表" active={isEdCommandActive(editor, "bulletList")} onClick={() => runEdCommand(editor, "bulletList")} />
                           <RibbonIconButton icon="numbering" title="有序列表" active={isEdCommandActive(editor, "orderedList")} onClick={() => runEdCommand(editor, "orderedList")} />
+                          {!isMarkdown && (
+                            <select
+                              aria-label="编号样式"
+                              title="有序列表编号样式（1/A/a/I/i）"
+                              value={(editor.getAttributes("orderedList").type as string | undefined) ?? ""}
+                              onChange={(event) => applyOrderedListStyle(event.target.value)}
+                            >
+                              <option value="">编号</option>
+                              {ORDERED_LIST_STYLES.map((st) => (
+                                <option key={st.value} value={st.value}>{st.label}</option>
+                              ))}
+                            </select>
+                          )}
                           {isMarkdown && (
                             <RibbonIconButton icon="bullets" title="任务列表" active={isEdCommandActive(editor, "taskList")} onClick={() => runEdCommand(editor, "taskList")} />
                           )}
@@ -1778,6 +1900,10 @@ export function EditorToolbar({
                             </RibbonMenu>
                             <RibbonBigButton icon="textBox" label="文本框" title="插入浮动文本框" onClick={insertFloatingTextBox} />
                             <RibbonBigButton icon="toc" label="目录" title="插入目录" onClick={insertTableOfContents} />
+                            <RibbonMenu icon="callout" title="插入自动编号题注" label="题注" big>
+                              <TbBtn title="插入图题注（自动递增编号）" onClick={() => insertAutoCaption("figure")}>图题注 (图 N)</TbBtn>
+                              <TbBtn title="插入表题注（自动递增编号）" onClick={() => insertAutoCaption("table")}>表题注 (表 N)</TbBtn>
+                            </RibbonMenu>
                           </>
                         )}
                         {!isMarkdown && (
@@ -2014,6 +2140,19 @@ export function EditorToolbar({
                               }}
                             />
                           </label>
+                          <label className="ed-rb-field">
+                            <span>模板</span>
+                            <select
+                              aria-label="页眉页脚模板"
+                              value=""
+                              onChange={(event) => applyHeaderFooterTemplate(event.target.value)}
+                            >
+                              <option value="">选择模板…</option>
+                              {HEADER_FOOTER_TEMPLATES.map((tpl) => (
+                                <option key={tpl.id} value={tpl.id}>{tpl.label}</option>
+                              ))}
+                            </select>
+                          </label>
                         </div>
                         {pageObjectTarget && (
                           <div className="ed-rb-row">
@@ -2134,6 +2273,11 @@ export function EditorToolbar({
                       {onOpenQualityCheck && (
                         <TbBtn title="运行文档 8 项结构与排版质检" onClick={onOpenQualityCheck}>
                           文档质检
+                        </TbBtn>
+                      )}
+                      {onOpenCommentsPanel && (
+                        <TbBtn title="打开文档批注侧边面板" onClick={onOpenCommentsPanel}>
+                          批注
                         </TbBtn>
                       )}
                     </RibbonGroup>
