@@ -44,7 +44,8 @@ export function ObjectFloatingToolbar({ editor, onProperties }: ObjectFloatingTo
     };
   }, [editor]);
 
-  if (!editor || !model || !position) return null;
+  // 图片已由专用 ImageMoveControls 承担就近浮动条（含属性/裁剪/对齐/移动），避免双浮动条重叠
+  if (!editor || !model || !position || model.kind === "image") return null;
 
   const run = (action: string) => {
     const { state, view } = editor;

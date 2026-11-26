@@ -62,6 +62,15 @@
       "Real WKWebView observation not performed."
     ]
   },
+  "docx2_qa_fix": {
+    "id": "DOCX2-QA-FIX-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "VALIDATION",
+    "confirmation": "YES",
+    "authorization": "2026-11-25 人类针对真机实测缺陷清单明确指令「进行修复」。",
+    "issue_trace": ".governance/issues/DOCX2-QA-FIX-01.md"
+  },
   "docx2_p6b_notes_panel_ui": {
     "id": "DOCX2-P6B-NOTES-PANEL-UI-01",
     "task_type": "CODE_CHANGE",

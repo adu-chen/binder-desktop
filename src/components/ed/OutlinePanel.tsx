@@ -59,11 +59,22 @@ export function extractPageThumbnails(editor: Editor | null): PageThumbnailItem[
   });
 }
 
-function jumpToPagePos(pos: number): void {
+function jumpToPagePos(pos: number, pageNumber: number): void {
   const ed = getActiveEditor();
   if (!ed) return;
   const clamped = Math.max(1, Math.min(pos, Math.max(1, ed.state.doc.content.size)));
-  ed.chain().focus().setTextSelection(clamped).scrollIntoView().run();
+  const root = ed.view?.dom;
+  if (root) {
+    const target = pageNumber <= 1
+      ? root
+      : root.querySelectorAll<HTMLElement>(".rm-page-gap")[pageNumber - 2];
+    target?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  try {
+    ed.chain().focus().setTextSelection(clamped).run();
+  } catch {
+    // 跨页边界若落在原子块起点，已由 scrollIntoView 完成页面定位
+  }
 }
 
 export function OutlinePanel({ headerTabs }: { headerTabs?: ReactNode } = {}) {
@@ -139,7 +150,7 @@ export function OutlinePanel({ headerTabs }: { headerTabs?: ReactNode } = {}) {
                 type="button"
                 className="outline-page-card"
                 title={`跳转到第 ${page.pageNumber} 页`}
-                onClick={() => jumpToPagePos(page.pos)}
+                onClick={() => jumpToPagePos(page.pos, page.pageNumber)}
               >
                 <span className="outline-page-sheet">
                   <span className="outline-page-snippet">{page.snippet}</span>

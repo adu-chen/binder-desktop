@@ -56,9 +56,11 @@ interface MoveControlView {
 export function TableMoveControls({
   editor,
   enabled = true,
+  onProperties,
 }: {
   editor: Editor | null;
   enabled?: boolean;
+  onProperties?: (pos: number) => void;
 }) {
   const drag = useRef<{ doc: Editor["state"]["doc"]; row: number; table: HTMLTableElement; pointer: number } | null>(null);
   const [view, setView] = useState<MoveControlView | null>(null);
@@ -253,6 +255,25 @@ export function TableMoveControls({
           onChange={(event) => editor?.chain().focus().setCellAttribute("backgroundColor", event.target.value.toUpperCase()).run()}
         />
       </label>
+      {onProperties && (
+        <button
+          type="button"
+          aria-label="表格属性与边框列宽"
+          title="打开表格属性（边框预设与逐列列宽）"
+          onClick={() => {
+            if (!editor?.state) return;
+            const $from = editor.state.selection.$from;
+            for (let d = $from.depth; d >= 1; d -= 1) {
+              if ($from.node(d).type.name === "table") {
+                onProperties($from.before(d));
+                return;
+              }
+            }
+          }}
+        >
+          属性
+        </button>
+      )}
       <button
         type="button"
         aria-label="表格上移一块"

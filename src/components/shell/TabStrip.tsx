@@ -164,7 +164,17 @@ export function TabStrip() {
             onPointerCancel={endDrag}
             title={tab.path}
           >
-            <span className="tab-glyph">{tab.kind === "preview" ? "◳" : "M↓"}</span>
+            <span className="tab-glyph">{
+              tab.kind === "preview"
+                ? "◳"
+                : /\.docx$/i.test(tab.path)
+                  ? "DOC"
+                  : /\.html?$/i.test(tab.path)
+                    ? "<>"
+                    : /\.txt$/i.test(tab.path)
+                      ? "TXT"
+                      : "M↓"
+            }</span>
             <span className="tab-name">{base(tab.path)}</span>
             {marker(tab)}
             <button

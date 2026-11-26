@@ -46,9 +46,11 @@ function currentImageAlignment(editor: Editor, imagePos: number): ImageControlVi
 export function ImageMoveControls({
   editor,
   enabled = true,
+  onProperties,
 }: {
   editor: Editor | null;
   enabled?: boolean;
+  onProperties?: (pos: number) => void;
 }) {
   const [view, setView] = useState<ImageControlView | null>(null);
   // 图片右键（CTX-MENU-01）：删除图片快捷入口（stopPropagation 避免冒泡到编辑器右键）。
@@ -184,6 +186,19 @@ export function ImageMoveControls({
       >
         Alt
       </button>
+      {onProperties && (
+        <button
+          type="button"
+          aria-label="图片属性与裁剪"
+          title="打开图片属性与裁剪面板"
+          onClick={() => {
+            const snap = editor ? activeImageSnapshot(editor) : null;
+            if (snap) onProperties(snap.imagePos);
+          }}
+        >
+          属性
+        </button>
+      )}
       {altDraft.open && (
         <form
           className="ed-inline-popover-form"

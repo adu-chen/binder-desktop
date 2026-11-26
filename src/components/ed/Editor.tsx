@@ -3288,10 +3288,12 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       <TableMoveControls
         editor={editor}
         enabled={!loading}
+        onProperties={setPropsPanel}
       />
       <ImageMoveControls
         editor={editor}
         enabled={!loading}
+        onProperties={setPropsPanel}
       />
       <EditorStatusBar
         editor={editor}

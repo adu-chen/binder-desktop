@@ -1046,13 +1046,14 @@ button:disabled { opacity: 0.5; cursor: default; }
   overflow: auto;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   padding: 28px 24px 36px;
   background: var(--bg-sunken);
 }
 .docx-paper-sheet-flow {
   box-sizing: border-box;
   flex-shrink: 0;
+  margin-inline: auto;
   position: relative;
   box-shadow: 0 2px 14px rgba(14, 12, 10, 0.14), 0 0 0 0.5px rgba(14, 12, 10, 0.08);
   color: #1f2328;
@@ -1882,8 +1883,18 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   pointer-events: none;
   user-select: none;
 }
-.editor-paper.ed-dark-page .ProseMirror {
+.editor-paper.ed-dark-page {
+  --ed-page-bg: #1e1e22;
+}
+.editor-paper.ed-dark-page .ProseMirror,
+.editor-paper.ed-dark-page .ProseMirror.rm-paginated {
+  background: #1e1e22 !important;
   background-color: #1e1e22 !important;
+  color: #e6e4df !important;
+}
+.editor-paper.ed-dark-page .ProseMirror .ed-cover-page,
+.editor-paper.ed-dark-page .ProseMirror .ed-cover-page-paper {
+  background: #1e1e22 !important;
   color: #e6e4df !important;
 }
 .editor-paper.ed-dark-page .ProseMirror .rm-page-gap,
@@ -4066,8 +4077,10 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   height: 100%;
   display: flex;
   align-items: stretch;
+  padding-right: 38px;
   overflow-x: auto;
   overflow-y: hidden;
+  scrollbar-width: thin;
   padding: 2px 42px 1px 6px;
   scrollbar-width: thin;
   scrollbar-color: var(--ink-6) transparent;
@@ -5494,9 +5507,11 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   user-select: none;
 }
 
-/* Wave 4b: Interactive ruler handles, inline header/footer bar, page thumbnails */
+/* Wave 4b + QA-FIX-01: Sticky interactive horizontal ruler */
 .ed-paper-ruler {
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 12;
   pointer-events: auto;
 }
 .ed-ruler-tab-stop {
