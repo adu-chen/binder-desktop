@@ -25,28 +25,51 @@ pub(super) async fn await_round_gate(
         state,
         session_id,
         turn_id,
-        ent::gateway::check_gate(),
+        ent::gateway::check_gate_detailed(),
     )
     .await
     {
-        Ok(ent::gateway::GateOutcome::Pass) => {
+        Ok(decision) if decision.outcome == ent::gateway::GateOutcome::Pass => {
             emitter.record_internal(
                 "gate_evaluated",
                 serde_json::json!({"attempt": model_call_ordinal, "outcome": "passed"}),
             )?;
             Ok(RoundGate::Proceed)
         }
-        Ok(ent::gateway::GateOutcome::Deny) => {
+        Ok(decision) => {
             emitter.record_internal(
                 "gate_evaluated",
-                serde_json::json!({"attempt": model_call_ordinal, "outcome": "denied"}),
+                serde_json::json!({
+                    "attempt": model_call_ordinal,
+                    "outcome": "denied",
+                    "reason": decision.reason,
+                    "reauthRequired": decision.reauth_required,
+                }),
             )?;
-            Ok(RoundGate::Denied(IpcError::new(
-                "AG_GATE_DENIED",
-                "续调门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。",
-                false,
-                true,
-            )))
+            let is_quota = matches!(
+                decision.reason.as_deref(),
+                Some("quota_exceeded" | "rate_limited")
+            );
+            let error = if !decision.reauth_required && is_quota {
+                IpcError::new(
+                    "AG_QUOTA_EXCEEDED",
+                    "当日模型调用额度已用尽，本轮已停止。",
+                    false,
+                    false,
+                )
+            } else {
+                IpcError::new(
+                    "AG_GATE_DENIED",
+                    if decision.reauth_required {
+                        "登录态已失效，请重新登录后继续。"
+                    } else {
+                        "续调门禁被服务端拒绝（订阅/权限/当日额度），本轮已停止。"
+                    },
+                    false,
+                    decision.reauth_required,
+                )
+            };
+            Ok(RoundGate::Denied(error))
         }
         Err(error) if error.code == "AG_TURN_CANCELLED" => {
             emitter.record_internal(

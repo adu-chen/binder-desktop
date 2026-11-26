@@ -60,6 +60,14 @@ pub enum GateOutcome {
     Deny,
 }
 
+/// 门禁裁决详情：保留服务端 reason 与 reauth_required，避免将额度耗尽误判为登录过期。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GateDecision {
+    pub outcome: GateOutcome,
+    pub reason: Option<String>,
+    pub reauth_required: bool,
+}
+
 /// 云调用失败的三类来源（认证/门禁/网关），用于统一错误形状归类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloudFailure {
@@ -483,7 +491,6 @@ pub(crate) fn normalize_gateway_http_error(
 #[derive(Debug, serde::Deserialize)]
 struct GateCheckBody {
     verdict: String,
-    #[allow(dead_code)]
     reason: Option<String>,
     reauth_required: Option<bool>,
 }
@@ -502,9 +509,9 @@ fn verdict_from_gate_body(body: &GateCheckBody) -> Result<ServerVerdict, IpcErro
     }
 }
 
-/// 单次模型调用前提交令牌到 dev GW `/gate/check` 获取服务端裁决。
+/// 单次模型调用前提交令牌到 dev GW `/gate/check` 获取服务端裁决（含 reason 与 reauth_required）。
 /// 这是 auth token 复用，不是 gate pass 缓存；每次调用仍由服务端判定。
-pub async fn check_gate() -> Result<GateOutcome, IpcError> {
+pub async fn check_gate_detailed() -> Result<GateDecision, IpcError> {
     let url = format!("{}/gate/check", gw_base_url());
     let client = invocation_client()?;
     let mut retried_reauth = false;
@@ -533,7 +540,16 @@ pub async fn check_gate() -> Result<GateOutcome, IpcError> {
             }
             let status = resp.status();
             if matches!(status.as_u16(), 401 | 403) {
-                return submit_for_verdict(token_ref, ServerVerdict::Denied);
+                let outcome = submit_for_verdict(token_ref, ServerVerdict::Denied)?;
+                return Ok(GateDecision {
+                    outcome,
+                    reason: Some(if status.as_u16() == 401 {
+                        "auth_expired".to_string()
+                    } else {
+                        "forbidden".to_string()
+                    }),
+                    reauth_required: status.as_u16() == 401,
+                });
             }
             return Err(cloud_error(
                 CloudFailure::Gate,
@@ -564,10 +580,25 @@ pub async fn check_gate() -> Result<GateOutcome, IpcError> {
         }
         if body.reauth_required.unwrap_or(false) {
             clear_session_token();
-            return submit_for_verdict(token_ref, ServerVerdict::Denied);
+            let outcome = submit_for_verdict(token_ref, ServerVerdict::Denied)?;
+            return Ok(GateDecision {
+                outcome,
+                reason: body.reason,
+                reauth_required: true,
+            });
         }
-        return submit_for_verdict(token_ref, verdict);
+        let outcome = submit_for_verdict(token_ref, verdict)?;
+        return Ok(GateDecision {
+            outcome,
+            reason: body.reason,
+            reauth_required: false,
+        });
     }
+}
+
+/// 兼容入口：仅返回 `GateOutcome`（Pass / Deny）。
+pub async fn check_gate() -> Result<GateOutcome, IpcError> {
+    Ok(check_gate_detailed().await?.outcome)
 }
 
 /// GW 回传的一次工具调用（OpenAI function-calling 累积结果）。
@@ -1657,8 +1688,12 @@ where
                         )));
                     }
                     if reason == "content_filter" {
-                        return Ok(RoundOutcome::Failed(incomplete_sse_event(
-                            "模型在完整答复前停止，不能标记为完成",
+                        // content_filter 属于确定性策略终止，非瞬时流中断，不可自动重试。
+                        return Ok(RoundOutcome::Failed(IpcError::new(
+                            "AG_CONTENT_FILTERED",
+                            "模型因内容安全策略提前停止，请调整输入后重试。",
+                            false,
+                            false,
                         )));
                     }
                     // 仅记录 provider stop reason；唯一 wire 终态由上层 Runtime 发射。

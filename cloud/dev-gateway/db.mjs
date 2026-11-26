@@ -30,16 +30,54 @@ db.exec(`
     exp     INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS byok_keys (
-    provider   TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    provider   TEXT NOT NULL,
     envelope   TEXT NOT NULL,   -- 信封密文（kms.mjs 加密）；绝不存明文
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, provider)
   );
   CREATE TABLE IF NOT EXISTS usage (
-    id       INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts       TEXT NOT NULL,
-    user_id  TEXT NOT NULL,
-    provider TEXT,
-    model    TEXT              -- 脱敏元数据；绝不含正文（REQ-GW-006）
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts                TEXT NOT NULL,
+    user_id           TEXT NOT NULL,
+    provider          TEXT,
+    model             TEXT,     -- 脱敏元数据；绝不含正文（REQ-GW-006）
+    prompt_tokens     INTEGER,
+    completion_tokens INTEGER,
+    total_tokens      INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    reasoning_tokens  INTEGER
   );
   CREATE INDEX IF NOT EXISTS idx_usage_user_ts ON usage(user_id, ts);
 `);
+
+// 兼容旧 dev DB 迁移：若旧 byok_keys 缺 user_id 列，重建为多租户复合主键表（旧全局行不跨租户复用）。
+const byokCols = db.prepare('PRAGMA table_info(byok_keys)').all().map((c) => c.name);
+if (!byokCols.includes('user_id')) {
+  db.exec(`
+    DROP TABLE byok_keys;
+    CREATE TABLE byok_keys (
+      user_id    TEXT NOT NULL,
+      provider   TEXT NOT NULL,
+      envelope   TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, provider)
+    );
+  `);
+}
+
+// 兼容旧 dev DB 迁移：为旧 usage 表补齐 token 计量列。
+const usageCols = new Set(db.prepare('PRAGMA table_info(usage)').all().map((c) => c.name));
+for (const col of [
+  'prompt_tokens',
+  'completion_tokens',
+  'total_tokens',
+  'cache_read_tokens',
+  'cache_write_tokens',
+  'reasoning_tokens',
+]) {
+  if (!usageCols.has(col)) {
+    db.exec(`ALTER TABLE usage ADD COLUMN ${col} INTEGER;`);
+  }
+}

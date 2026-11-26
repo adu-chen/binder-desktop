@@ -2086,16 +2086,18 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
         "gate_requested",
         serde_json::json!({"attempt": gate_attempt}),
     )?;
-    let gate = match super::turn_control::await_turn_operation(
+    let (gate, gate_decision) = match super::turn_control::await_turn_operation(
         &state,
         &session_id,
         &turn_id,
-        ent::gateway::check_gate(),
+        ent::gateway::check_gate_detailed(),
     )
     .await
     {
-        Ok(ent::gateway::GateOutcome::Pass) => GateState::Passed,
-        Ok(ent::gateway::GateOutcome::Deny) => GateState::Denied,
+        Ok(decision) if decision.outcome == ent::gateway::GateOutcome::Pass => {
+            (GateState::Passed, Some(decision))
+        }
+        Ok(decision) => (GateState::Denied, Some(decision)),
         Err(error) if error.code == "AG_TURN_CANCELLED" => {
             event_emitter.record_internal(
                 "gate_evaluated",
@@ -2146,7 +2148,24 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
         }),
     )?;
     if gate != GateState::Passed {
-        let error = ensure_gate_passed(gate).expect_err("非 Passed 门禁必须被拒绝");
+        let mut error = ensure_gate_passed(gate).expect_err("非 Passed 门禁必须被拒绝");
+        if let Some(decision) = gate_decision {
+            if !decision.reauth_required
+                && matches!(
+                    decision.reason.as_deref(),
+                    Some("quota_exceeded" | "rate_limited")
+                )
+            {
+                error = IpcError::new(
+                    "AG_QUOTA_EXCEEDED",
+                    "当日模型调用额度已用尽，请稍后再试或升级套餐。",
+                    false,
+                    false,
+                );
+            } else if !decision.reauth_required {
+                error.reauth_required = false;
+            }
+        }
         if let Ok(conn) = state.db.lock() {
             settle_optional_task_run(
                 &conn,
@@ -5401,7 +5420,7 @@ mod tests {
         let budget_marker = ["record_prompt_budget", "("].concat();
         let assembled_marker = ["TurnEvent::", "Assembled"].concat();
         let gate_marker = [
-            "let gate = match super::turn_control::await_turn_operation",
+            "let (gate, gate_decision) = match super::turn_control::await_turn_operation",
             "(",
         ]
         .concat();

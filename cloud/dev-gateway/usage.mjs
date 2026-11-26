@@ -3,12 +3,33 @@
 
 import { db } from './db.mjs';
 
-const insUsage = db.prepare('INSERT INTO usage(ts, user_id, provider, model) VALUES(?, ?, ?, ?)');
+const insUsage = db.prepare(
+  `INSERT INTO usage(
+     ts, user_id, provider, model,
+     prompt_tokens, completion_tokens, total_tokens,
+     cache_read_tokens, cache_write_tokens, reasoning_tokens
+   ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+);
 const cntToday = db.prepare("SELECT COUNT(*) AS n FROM usage WHERE user_id = ? AND substr(ts, 1, 10) = ?");
 
-/** 记一条用量：仅 { ts, userId, provider, model }（无正文）。 */
-export function recordUsage({ userId, provider, model }) {
-  insUsage.run(new Date().toISOString(), userId ?? 'unknown', provider ?? null, model ?? null);
+function intOrNull(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+/** 记一条用量：仅脱敏元数据与 token 计数（无正文，REQ-GW-006）。 */
+export function recordUsage({ userId, provider, model, usage = null }) {
+  insUsage.run(
+    new Date().toISOString(),
+    userId ?? 'unknown',
+    provider ?? null,
+    model ?? null,
+    intOrNull(usage?.promptTokens),
+    intOrNull(usage?.completionTokens),
+    intOrNull(usage?.totalTokens),
+    intOrNull(usage?.cacheReadTokens),
+    intOrNull(usage?.cacheWriteTokens),
+    intOrNull(usage?.reasoningTokens),
+  );
 }
 
 /** 当日某用户调用计数（供 LIC 额度判定，PI-GW-DEV-05）。 */

@@ -396,6 +396,39 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
         ) else {
             return Ok(CompactionOutcome::Skipped);
         };
+        // BR-ENT-VERIFY-001：内部压缩调用同样必须经过服务端门禁裁决，不得绕过 check_gate。
+        match crate::ag::turn_control::await_turn_operation(
+            self.ctx.state,
+            &self.ctx.session_id,
+            &self.ctx.turn_id,
+            ent::gateway::check_gate_detailed(),
+        )
+        .await
+        {
+            Ok(decision) if decision.outcome == ent::gateway::GateOutcome::Pass => {}
+            Ok(decision) => {
+                let _ = self.emitter.record_internal(
+                    "context_compaction_gate_denied",
+                    serde_json::json!({
+                        "trigger": trigger,
+                        "roundIndex": model_call_ordinal,
+                        "reason": decision.reason,
+                    }),
+                );
+                return Ok(CompactionOutcome::Skipped);
+            }
+            Err(err) if err.code == "AG_TURN_CANCELLED" => {
+                let _ = self.emitter.record_internal(
+                    "context_compaction_cancelled",
+                    serde_json::json!({
+                        "trigger": trigger,
+                        "roundIndex": model_call_ordinal,
+                    }),
+                );
+                return Ok(CompactionOutcome::Cancelled);
+            }
+            Err(_) => return Ok(CompactionOutcome::Skipped),
+        }
         let (abort_handle, abort_registration) = futures_util::future::AbortHandle::new_pair();
         if install_agent_turn_abort_handle(
             self.ctx.state,

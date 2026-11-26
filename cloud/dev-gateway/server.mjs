@@ -223,34 +223,37 @@ const server = createServer(async (req, res) => {
     return json(res, 200, checkGate(body.token));
   }
 
-  // BYOK 代持（不回显密钥；强制会话令牌鉴权，防本地浏览器 CSRF 篡改密钥）。
+  // BYOK 代持（不回显密钥；强制会话令牌鉴权并按 user_id 隔离，防本地浏览器 CSRF 与跨租户越权）。
   if (req.method === 'POST' && req.url === '/byok/keys') {
     const body = await readJsonOrReply(req, res);
     if (!body) return;
-    if (!requireAuthorizedSession(req, res, body)) return;
+    const session = requireAuthorizedSession(req, res, body);
+    if (!session) return;
     if (!PROVIDERS[body.provider] || !body.api_key) {
       return json(res, 400, { error: `require { provider(${Object.keys(PROVIDERS).join('|')}), api_key }` });
     }
-    setByokKey(body.provider, body.api_key);
+    setByokKey(session.userId, body.provider, body.api_key);
     return json(res, 200, { ok: true, provider: body.provider });
   }
 
-  // BYOK 已配置 provider 列表（脱敏 preview，PI-GW-02；强制会话令牌鉴权）。
+  // BYOK 已配置 provider 列表（脱敏 preview，PI-GW-02；强制会话令牌鉴权并按 user_id 隔离）。
   if (req.method === 'GET' && req.url === '/byok/providers') {
-    if (!requireAuthorizedSession(req, res)) return;
-    return json(res, 200, { providers: listByokProviders() });
+    const session = requireAuthorizedSession(req, res);
+    if (!session) return;
+    return json(res, 200, { providers: listByokProviders(session.userId) });
   }
 
-  // BYOK 删除指定 provider 密钥，立即生效（强制会话令牌鉴权）。
+  // BYOK 删除指定 provider 密钥，立即生效（强制会话令牌鉴权并按 user_id 隔离）。
   if (req.method === 'DELETE' && req.url.startsWith('/byok/keys/')) {
-    if (!requireAuthorizedSession(req, res)) return;
+    const session = requireAuthorizedSession(req, res);
+    if (!session) return;
     let provider;
     try {
       provider = decodeURIComponent(req.url.slice('/byok/keys/'.length));
     } catch {
       return json(res, 400, { error: 'invalid provider path encoding' });
     }
-    deleteByokKey(provider);
+    deleteByokKey(session.userId, provider);
     return json(res, 200, { ok: true, provider });
   }
 
@@ -288,7 +291,7 @@ const server = createServer(async (req, res) => {
     }
 
     // 门禁前置（X-SEQ-001）：必经裁决。令牌问题→401（客户端重登录）；额度/订阅→429（不重登录，PI-GW-DEV-05）。
-    const verdict = checkGate(body.token);
+    const verdict = checkGate(extractBearerToken(req, body));
     if (verdict.verdict !== 'passed') {
       trace('request_rejected', { reason: 'gate_denied' });
       const code = verdict.reauth_required ? 401 : 429;
@@ -300,14 +303,12 @@ const server = createServer(async (req, res) => {
         limit: verdict.limit,
       });
     }
-    // 用量计量（PI-GW-DEV-04，REQ-GW-003）：脱敏元数据，**不含正文**（REQ-GW-006）。
-    recordUsage({ userId: verdict.userId, provider: name, model: body.model });
     // 门禁通过的可关联身份（不含令牌/正文），用于把网关日志与用量行对齐。
     trace('gate_passed', { userId: verdict.userId });
 
-    // 密钥优先级：请求体 api_key > BYOK 代持 > 平台 env。不落盘、不记录；日志只记来源类别。
+    // 密钥优先级：请求体 api_key > BYOK 代持（按 userId 隔离）> 平台 env。不落盘、不记录；日志只记来源类别。
     const requestKey = body.api_key || null;
-    const byokKey = requestKey ? null : getByokKey(name);
+    const byokKey = requestKey ? null : getByokKey(verdict.userId, name);
     const envKey = requestKey || byokKey ? null : process.env[`GW_${name.toUpperCase()}_KEY`];
     const apiKey = requestKey || byokKey || envKey;
     const keySource = requestKey ? 'request' : byokKey ? 'byok' : envKey ? 'env' : 'missing';
@@ -341,6 +342,13 @@ const server = createServer(async (req, res) => {
     res.flushHeaders();
     trace('response_headers_sent');
     let outcome = 'ok';
+    let observedUsage = null;
+    const onStageWithUsage = (phase, detail) => {
+      if (detail?.usage && typeof detail.usage === 'object') {
+        observedUsage = detail.usage;
+      }
+      trace(phase, detail);
+    };
     try {
       trace('upstream_request_started', { provider: name, model: traceHeader(body.model) });
       const sessionId = typeof body.session_id === 'string'
@@ -361,7 +369,7 @@ const server = createServer(async (req, res) => {
           promptCacheKey,
         },
         res,
-        { signal: abortController.signal, onStage: trace },
+        { signal: abortController.signal, onStage: onStageWithUsage },
       );
       trace('upstream_stream_finished');
     } catch (e) {
@@ -379,12 +387,24 @@ const server = createServer(async (req, res) => {
           causeCode: safeCode(e?.cause?.code),
         });
         const protocolError = e?.code === 'GW_PROVIDER_PROTOCOL';
+        const timeoutError = e?.code === 'GW_UPSTREAM_TIMEOUT';
         sse(res, 'error', {
-          code: protocolError ? 'GW_PROVIDER_PROTOCOL' : 'GW_STREAM_ERR',
-          message: protocolError ? '上游模型响应格式无效，本次响应不能继续使用。' : '上游模型流异常结束，本次响应不完整。',
+          code: protocolError
+            ? 'GW_PROVIDER_PROTOCOL'
+            : timeoutError
+              ? 'AG_GW_STREAM_TIMEOUT'
+              : 'GW_STREAM_ERR',
+          message: protocolError
+            ? '上游模型响应格式无效，本次响应不能继续使用。'
+            : timeoutError
+              ? '上游模型响应超时，请稍后重试。'
+              : '上游模型流异常结束，本次响应不完整。',
           retriable: true,
         });
       }
+    } finally {
+      // 仅在通过前置校验并进入上游流式调用后记账，落库真实 token/cache 计量（REQ-GW-003/006）。
+      recordUsage({ userId: verdict.userId, provider: name, model: body.model, usage: observedUsage });
     }
     if (!res.destroyed && !res.writableEnded) res.end();
     // 终态摘要放在响应收尾之后，作为该请求在日志里的最后一条记录。
@@ -399,7 +419,7 @@ const server = createServer(async (req, res) => {
       tooLargeCode: 'AG_WEB_PAYLOAD_TOO_LARGE',
     });
     if (!body) return;
-    const verdict = checkGate(body.token);
+    const verdict = checkGate(extractBearerToken(req, body));
     if (verdict.verdict !== 'passed') {
       const code = verdict.reauth_required ? 401 : 429;
       return json(res, code, {

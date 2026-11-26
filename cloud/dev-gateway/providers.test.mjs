@@ -36,7 +36,11 @@ async function runProvider(events, provider = { kind: 'openai', url: 'https://ex
         promptCacheKey: options.promptCacheKey,
       },
       { write: (value) => { writes.push(value); options.onWrite?.(value); } },
-      { onStage: (phase, detail) => stages.push({ phase, detail }) },
+      {
+        onStage: (phase, detail) => stages.push({ phase, detail }),
+        ttfbTimeoutMs: options.ttfbTimeoutMs,
+        idleTimeoutMs: options.idleTimeoutMs,
+      },
     );
   } catch (caught) {
     if (!options.captureError) throw caught;
@@ -656,4 +660,55 @@ test('Gemini sanitizes additionalProperties/oneOf in tool schemas and maps SAFET
   const doneFrame = output.split('\n\n').find((part) => part.startsWith('event: done'));
   const donePayload = JSON.parse(doneFrame.slice(doneFrame.indexOf('data: ') + 6));
   expect(donePayload.stop_reason).toBe('content_filter');
+});
+
+test('Anthropic mid-stream overloaded_error emits retriable HTTP_529 SSE error', async () => {
+  const { output, stages } = await runProvider(
+    [
+      { type: 'message_start', message: { usage: { input_tokens: 10 } } },
+      { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+    ],
+    PROVIDERS.anthropic,
+    { model: 'claude-sonnet-4-6' },
+  );
+  const errFrame = output.split('\n\n').find((part) => part.startsWith('event: error'));
+  expect(errFrame).toBeTruthy();
+  const payload = JSON.parse(errFrame.slice(errFrame.indexOf('data: ') + 6));
+  expect(payload).toMatchObject({
+    code: 'HTTP_529',
+    error_kind: 'overloaded',
+    retriable: true,
+    message: 'Overloaded',
+  });
+  expect(stages.some((s) => s.phase === 'upstream_stream_error' && s.detail.errorKind === 'overloaded')).toBe(true);
+});
+
+test('semantic HTTP error classifier detects context_overflow and caps error body length', async () => {
+  const hugeBody = `{"error":{"message":"context_length_exceeded: ${'x'.repeat(12_000)}"}}`;
+  const { output } = await runProvider([], PROVIDERS.openai, {
+    response: new Response(hugeBody, { status: 400 }),
+  });
+  const errFrame = output.split('\n\n').find((part) => part.startsWith('event: error'));
+  const payload = JSON.parse(errFrame.slice(errFrame.indexOf('data: ') + 6));
+  expect(payload.code).toBe('HTTP_400');
+  expect(payload.error_kind).toBe('context_overflow');
+  expect(payload.retriable).toBe(false);
+  expect(payload.message.endsWith('...[truncated]')).toBe(true);
+  expect(payload.message.length).toBeLessThan(8_300);
+});
+
+test('upstream idle stream timeout throws GW_UPSTREAM_TIMEOUT without hanging', async () => {
+  const stalledResponse = new Response(new ReadableStream({
+    start() {
+      // Intentionally never enqueues or closes.
+    },
+  }), { status: 200 });
+  const { error } = await runProvider([], PROVIDERS.openai, {
+    response: stalledResponse,
+    idleTimeoutMs: 40,
+    captureError: true,
+  });
+  expect(error).toBeTruthy();
+  expect(error.code).toBe('GW_UPSTREAM_TIMEOUT');
+  expect(error.phase).toBe('stream_idle');
 });

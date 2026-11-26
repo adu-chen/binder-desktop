@@ -30,10 +30,12 @@ pub fn is_transient_http_retryable(code: &str) -> bool {
             | "AG_GW_HTTP_502"
             | "AG_GW_HTTP_503"
             | "AG_GW_HTTP_504"
+            | "AG_GW_HTTP_529"
             | "HTTP_500"
             | "HTTP_502"
             | "HTTP_503"
             | "HTTP_504"
+            | "HTTP_529"
     )
 }
 
@@ -45,7 +47,7 @@ pub fn is_stream_length_truncation(code: &str, message: &str) -> bool {
 }
 
 pub fn is_context_window_exceeded_code_msg(code: &str, message: &str) -> bool {
-    if code == "AG_PROMPT_BUDGET_EXCEEDED" {
+    if matches!(code, "AG_PROMPT_BUDGET_EXCEEDED" | "GW_CONTEXT_OVERFLOW") {
         return true;
     }
     if !matches!(code, "HTTP_400" | "AG_GW_HTTP_400" | "HTTP_413" | "AG_GW_HTTP_413") {
@@ -58,6 +60,8 @@ pub fn is_context_window_exceeded_code_msg(code: &str, message: &str) -> bool {
         || lower.contains("prompt is too long")
         || lower.contains("too many tokens")
         || lower.contains("exceeds the maximum number of tokens")
+        || lower.contains("token count exceeds")
+        || lower.contains("input is too long")
 }
 
 /// 判断单轮失败是否允许自动重试：仅在 `visible_output_chars == 0` 时允许，避免重复出字。
@@ -80,7 +84,10 @@ pub fn is_retryable_failure(
     if is_transient_http_retryable(code) {
         return true;
     }
-    matches!(code, "AG_GW_STREAM_TIMEOUT" | "AG_GW_STREAM_ERR" | "GW_STREAM_ERR") && retriable
+    matches!(
+        code,
+        "AG_GW_TIMEOUT" | "AG_GW_STREAM_TIMEOUT" | "AG_GW_STREAM_ERR" | "GW_STREAM_ERR"
+    ) && retriable
 }
 
 /// 确定性 ±10% 抖动指数退避（500ms -> 1s -> 2s -> ... -> 上限 10s）。

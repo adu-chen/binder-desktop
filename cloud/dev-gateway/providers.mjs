@@ -37,8 +37,125 @@ function rejectProviderField(reasonCode) {
 }
 
 // Parse complete SSE events. Only comments/empty events and [DONE] are heartbeats;
+const DEFAULT_UPSTREAM_TTFB_TIMEOUT_MS = Number(process.env.GW_UPSTREAM_TTFB_TIMEOUT_MS) || 30_000;
+const DEFAULT_UPSTREAM_IDLE_TIMEOUT_MS = Number(process.env.GW_UPSTREAM_IDLE_TIMEOUT_MS) || 45_000;
+const MAX_UPSTREAM_ERROR_BYTES = 8_192;
+
+function createUpstreamTimeoutError(phase, timeoutMs) {
+  const error = new Error(`Upstream ${phase} timed out after ${timeoutMs}ms`);
+  error.code = 'GW_UPSTREAM_TIMEOUT';
+  error.phase = phase;
+  return error;
+}
+
+function sleepAbortable(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new Error('aborted'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new Error('aborted'));
+    };
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
+}
+
+async function readBoundedErrorBody(resp, maxBytes = MAX_UPSTREAM_ERROR_BYTES) {
+  if (!resp.body || typeof resp.body.getReader !== 'function') {
+    const raw = await resp.text();
+    return raw.length > maxBytes ? `${raw.slice(0, maxBytes)}...[truncated]` : raw;
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let total = 0;
+  let truncated = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.byteLength) continue;
+      const remaining = maxBytes - total;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        total += remaining;
+        truncated = true;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const text = Buffer.concat(chunks.map((c) => Buffer.from(c.buffer, c.byteOffset, c.byteLength))).toString('utf-8');
+  return truncated ? `${text}...[truncated]` : text;
+}
+
+function classifyUpstreamHttpError(status, rawBody, retryAfterMs) {
+  const lower = String(rawBody || '').toLowerCase();
+  const looksOverflow = status === 413
+    || lower.includes('context_length_exceeded')
+    || lower.includes('maximum context length')
+    || lower.includes('prompt is too long')
+    || lower.includes('too many tokens')
+    || lower.includes('token count exceeds')
+    || lower.includes('request too large')
+    || lower.includes('input is too long');
+  const looksQuota = lower.includes('insufficient_quota')
+    || lower.includes('quota_exceeded')
+    || lower.includes('credit balance is too low')
+    || lower.includes('billing');
+  const looksOverloaded = status === 529 || lower.includes('overloaded');
+  let errorKind = 'upstream_error';
+  let retriable = status >= 500 || status === 429 || status === 529;
+  if (looksOverflow) {
+    errorKind = 'context_overflow';
+    retriable = false;
+  } else if (status === 429) {
+    errorKind = looksQuota ? 'quota_exceeded' : 'rate_limited';
+    retriable = !looksQuota;
+  } else if (looksOverloaded) {
+    errorKind = 'overloaded';
+    retriable = true;
+  } else if (status === 401) {
+    errorKind = 'auth_invalid';
+    retriable = false;
+  } else if (status === 403) {
+    errorKind = looksQuota ? 'quota_exceeded' : 'auth_invalid';
+    retriable = false;
+  } else if (status === 404) {
+    errorKind = 'model_not_found';
+    retriable = false;
+  } else if (status === 400 || status === 422) {
+    errorKind = (lower.includes('content_filter') || lower.includes('safety')) ? 'content_filter' : 'invalid_request';
+    retriable = false;
+  }
+  return {
+    code: `HTTP_${status}`,
+    error_kind: errorKind,
+    message: rawBody,
+    retriable,
+    ...(retryAfterMs !== null ? { retry_after_ms: retryAfterMs } : {}),
+  };
+}
+
+async function emitUpstreamHttpError(resp, res, onStage) {
+  const retryAfterMs = parseRetryAfterMs(resp.headers?.get?.('retry-after'));
+  const rawBody = await readBoundedErrorBody(resp);
+  const normalized = classifyUpstreamHttpError(resp.status, rawBody, retryAfterMs);
+  onStage?.('upstream_http_error', { status: resp.status, errorKind: normalized.error_kind, retryAfterMs });
+  sse(res, 'error', normalized);
+}
+
 // malformed data and callback failures must never silently remove argument deltas.
-async function pumpProviderSse(resp, onJson, onStage) {
+async function pumpProviderSse(resp, onJson, onStage, { idleTimeoutMs = DEFAULT_UPSTREAM_IDLE_TIMEOUT_MS } = {}) {
   const reader = resp.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let buf = '';
@@ -50,6 +167,25 @@ async function pumpProviderSse(resp, onJson, onStage) {
     const error = new Error(`Provider SSE protocol rejected: ${reasonCode}`);
     error.code = 'GW_PROVIDER_PROTOCOL';
     throw error;
+  };
+  const readWithIdleTimeout = async () => {
+    if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
+      return reader.read();
+    }
+    let timer;
+    try {
+      return await Promise.race([
+        reader.read(),
+        new Promise((_, rejectTimeout) => {
+          timer = setTimeout(() => {
+            rejectTimeout(createUpstreamTimeoutError('stream_idle', idleTimeoutMs));
+            reader.cancel().catch(() => {});
+          }, idleTimeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   };
   const dispatch = () => {
     if (!data.length) return;
@@ -69,7 +205,7 @@ async function pumpProviderSse(resp, onJson, onStage) {
   };
   try { for (;;) {
     let next;
-    try { next = await reader.read(); }
+    try { next = await readWithIdleTimeout(); }
     catch (error) {
       onStage?.('upstream_body_read_failed', { frameOrdinal, ...streamFailureFacts(error) });
       throw error;
@@ -171,23 +307,47 @@ function pendingArguments(toolAcc) {
 
 // One connect-level retry: a transient TCP/proxy connect failure must not surface as a
 // failed model turn. Retries happen before any response byte is forwarded.
-async function fetchUpstream(url, init, { signal, onStage }) {
+async function fetchUpstream(url, init, { signal, onStage, ttfbTimeoutMs = DEFAULT_UPSTREAM_TTFB_TIMEOUT_MS }) {
   for (let attempt = 1; ; attempt += 1) {
+    const attemptController = new AbortController();
+    let timedOut = false;
+    const onCallerAbort = () => attemptController.abort(signal.reason);
+    if (signal?.aborted) {
+      attemptController.abort(signal.reason);
+    } else {
+      signal?.addEventListener?.('abort', onCallerAbort, { once: true });
+    }
+    let timer;
+    if (Number.isFinite(ttfbTimeoutMs) && ttfbTimeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        attemptController.abort();
+      }, ttfbTimeoutMs);
+    }
     try {
-      return await fetch(url, init);
+      const resp = await fetch(url, { ...init, signal: attemptController.signal });
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onCallerAbort);
+      return resp;
     } catch (error) {
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onCallerAbort);
+      if (timedOut && !signal?.aborted) {
+        onStage?.('upstream_ttfb_timeout', { attempt, ttfbTimeoutMs });
+        throw createUpstreamTimeoutError('ttfb', ttfbTimeoutMs);
+      }
       const code = error?.cause?.code ?? null;
       const retriable = error?.name === 'TypeError'
         && (code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ECONNRESET' || code === null);
       if (signal?.aborted || attempt >= 2 || !retriable) throw error;
       onStage?.('upstream_connect_retry', { attempt, causeCode: code });
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await sleepAbortable(300, signal);
     }
   }
 }
 
 // OpenAI 兼容（OpenAI + DeepSeek）：Bearer + chat/completions 流式 + tool_calls 累积。
-async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId }, res, { signal, onStage }) {
+async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, maxTokens, promptCacheKey, sessionId }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs }) {
   const normalizedMessages = provider.id === 'deepseek' && model === 'deepseek-reasoner'
     ? messages.map((m) => (
       m?.role === 'assistant' && Array.isArray(m.tool_calls) && m.reasoning_content === undefined
@@ -221,17 +381,10 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify(reqBody),
     signal,
-  }, { signal, onStage });
+  }, { signal, onStage, ttfbTimeoutMs });
   onStage?.('upstream_headers', { status: resp.status });
   if (!resp.ok) {
-    const retryAfterMs = parseRetryAfterMs(resp.headers?.get?.('retry-after'));
-    onStage?.('upstream_http_error', { status: resp.status, retryAfterMs });
-    sse(res, 'error', {
-      code: `HTTP_${resp.status}`,
-      message: await resp.text(),
-      retriable: resp.status >= 500 || resp.status === 429,
-      ...(retryAfterMs !== null ? { retry_after_ms: retryAfterMs } : {}),
-    });
+    await emitUpstreamHttpError(resp, res, onStage);
     return;
   }
   const toolAcc = {};
@@ -315,7 +468,7 @@ async function streamOpenAiCompat(provider, { model, messages, apiKey, tools, ma
       }
       const finish = choice.finish_reason;
       if (finish) { completionSeen = true; finishReason = finish; }
-    }, onStage);
+    }, onStage, { idleTimeoutMs });
     streamComplete = completionSeen;
     // Wait for the trailing usage frame and validate EOF before releasing a complete call.
     if (finishReason === 'tool_calls') {
@@ -460,7 +613,7 @@ function toAnthropicTools(tools) {
 }
 
 // Anthropic Messages API：请求/tools 翻译 + tool_use 流式解析。
-async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, tools }, res, { signal, onStage }) {
+async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, tools }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs }) {
   const { system, messages: amsgs } = toAnthropicMessages(messages);
   const body = { model, messages: amsgs, stream: true, max_tokens: outputLimit(maxTokens) ?? 4096 };
   onStage?.('upstream_request_configured', { requestedMaxTokens: body.max_tokens });
@@ -473,17 +626,10 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify(body),
     signal,
-  }, { signal, onStage });
+  }, { signal, onStage, ttfbTimeoutMs });
   onStage?.('upstream_headers', { status: resp.status });
   if (!resp.ok) {
-    const retryAfterMs = parseRetryAfterMs(resp.headers?.get?.('retry-after'));
-    onStage?.('upstream_http_error', { status: resp.status, retryAfterMs });
-    sse(res, 'error', {
-      code: `HTTP_${resp.status}`,
-      message: await resp.text(),
-      retriable: resp.status >= 500 || resp.status === 429,
-      ...(retryAfterMs !== null ? { retry_after_ms: retryAfterMs } : {}),
-    });
+    await emitUpstreamHttpError(resp, res, onStage);
     return;
   }
   const toolAcc = {};
@@ -497,6 +643,7 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
   let completionSeen = false;
   let finishReason = null;
   let rawUsage = {};
+  let midStreamError = null;
   const emitUpstreamProgress = () => {
     const elapsedMs = Math.round(performance.now() - startedAt);
     if (elapsedMs - lastProgressAt < 5000) return;
@@ -508,7 +655,19 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
   try { await pumpProviderSse(resp, (json) => {
     if (json.message?.usage) rawUsage = { ...rawUsage, ...json.message.usage };
     if (json.usage) rawUsage = { ...rawUsage, ...json.usage };
-    if (json.type === 'ping') {
+    if (json.type === 'error') {
+      const errType = String(json.error?.type || 'provider_error');
+      const errMsg = typeof json.error?.message === 'string'
+        ? json.error.message.slice(0, 2048)
+        : 'Anthropic stream error';
+      const overloaded = errType === 'overloaded_error';
+      const rateLimited = errType === 'rate_limit_error';
+      const retriable = overloaded || rateLimited || errType === 'api_error';
+      const errorKind = overloaded ? 'overloaded' : rateLimited ? 'rate_limited' : 'upstream_error';
+      const code = overloaded ? 'HTTP_529' : rateLimited ? 'HTTP_429' : 'GW_PROVIDER_ERROR';
+      midStreamError = { code, error_kind: errorKind, message: errMsg, retriable };
+      onStage?.('upstream_stream_error', { errorType: errType, errorKind, retriable });
+    } else if (json.type === 'ping') {
       emitUpstreamProgress();
     } else if (json.type === 'content_block_start' && json.content_block?.type === 'tool_use') {
       toolAcc[json.index] = { id: json.content_block.id, name: json.content_block.name, arguments: '' };
@@ -531,7 +690,11 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
       completionSeen = true;
       finishReason = json.delta.stop_reason;
     }
-  }, onStage);
+  }, onStage, { idleTimeoutMs });
+    if (midStreamError) {
+      sse(res, 'error', midStreamError);
+      return;
+    }
     streamComplete = completionSeen;
     if (finishReason === 'tool_use') {
       const normalizedCalls = Object.values(toolAcc).map((call) => ({
@@ -803,7 +966,7 @@ function safeGeminiUsage(usageMetadata) {
 }
 
 // Gemini GenerateContent SSE API：请求/tools/inlineData 翻译 + functionCall 流式解析。
-async function streamGemini(provider, { model, messages, apiKey, maxTokens, tools }, res, { signal, onStage }) {
+async function streamGemini(provider, { model, messages, apiKey, maxTokens, tools }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs }) {
   const { body, requestedMaxTokens } = toGeminiPayload(messages, tools, maxTokens);
   const endpoint = provider.url.includes(':streamGenerateContent') || provider.url.includes('example.invalid')
     ? provider.url
@@ -814,17 +977,10 @@ async function streamGemini(provider, { model, messages, apiKey, maxTokens, tool
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify(body),
     signal,
-  }, { signal, onStage });
+  }, { signal, onStage, ttfbTimeoutMs });
   onStage?.('upstream_headers', { status: resp.status });
   if (!resp.ok) {
-    const retryAfterMs = parseRetryAfterMs(resp.headers?.get?.('retry-after'));
-    onStage?.('upstream_http_error', { status: resp.status, retryAfterMs });
-    sse(res, 'error', {
-      code: `HTTP_${resp.status}`,
-      message: await resp.text(),
-      retriable: resp.status >= 500 || resp.status === 429,
-      ...(retryAfterMs !== null ? { retry_after_ms: retryAfterMs } : {}),
-    });
+    await emitUpstreamHttpError(resp, res, onStage);
     return;
   }
   const toolCalls = [];
@@ -870,7 +1026,7 @@ async function streamGemini(provider, { model, messages, apiKey, maxTokens, tool
         finishReason = candidate.finishReason;
         streamComplete = true;
       }
-    }, onStage);
+    }, onStage, { idleTimeoutMs });
     if (toolCalls.length > 0) {
       toolCalls.forEach((call, index) => onStage?.('upstream_tool_arguments_complete', toolArgumentsObservation(call, index)));
       sse(res, 'tool_calls', {
