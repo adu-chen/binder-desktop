@@ -1,7 +1,6 @@
 //! AgentTurn 单个已授权 ToolCall 的执行分派（edit_blocked / 任务确认 / propose_edit / 只读工具）。
 
 use super::edit_runtime::execute_proposal;
-use super::prompt_runtime::current_doc_edit_requires_prior_read;
 use super::turn_proposal_projection::{extract_last_proposal_anchor, proposal_result_projection};
 use crate::ag;
 use crate::ipc::{CommandRequest, IpcError};
@@ -246,38 +245,12 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     Some(Ok(value)) => value,
                     _ => facts.params,
                 };
-                // V2 副本拆门禁 #4: 移除 AG_CURRENT_DOC_READ_REQUIRED 硬拦，允许模型直接提议修改。
-                if false
-                    && current_doc_edit_requires_prior_read(
-                        params,
-                        facts.active_doc_path,
-                        facts.current_doc_requires_tool_read,
-                        facts.current_doc_read_confirmed,
-                        facts.edit_granularity,
-                        facts.verified_selection_blocks,
-                    )
-                {
-                    execution_failure = Some(IpcError::new(
-                        "AG_CURRENT_DOC_READ_REQUIRED",
-                        "当前文档目标内容尚未读取",
-                        true,
-                        false,
-                    ));
-                    (
-                    serde_json::json!({
-                        "code": "AG_CURRENT_DOC_READ_REQUIRED",
-                        "message": "当前文档较长，本轮只注入了块目录；请先调用 read_doc 或 list_blocks 读取当前文档目标内容，再重新调用 propose_edit。",
-                        "retriable": true,
-                    })
-                    .to_string(),
-                    false,
-                )
-                } else {
-                    let guarded_result = execute_proposal(
-                        (*facts.state).clone(),
-                        (*app).clone(),
-                        params.clone(),
-                        (*facts.read_ctx).clone(),
+                // V2 副本拆门禁 #4: 允许模型直接提议修改（不再硬拦 AG_CURRENT_DOC_READ_REQUIRED）。
+                let guarded_result = execute_proposal(
+                    (*facts.state).clone(),
+                    (*app).clone(),
+                    params.clone(),
+                    (*facts.read_ctx).clone(),
                         facts.active_doc_path.map(str::to_string),
                         (*facts.explicit_edit_target_set).clone(),
                         (*facts.capability_identity).clone(),
@@ -391,7 +364,6 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                             (format!("生成修改建议失败：{}", e.message), false)
                         }
                     }
-                }
             }
             // 只读工具：经 WS/KB 执行（限 active workspace）。
             ag::tool::ToolDecision::Allow => match facts.ws_root {

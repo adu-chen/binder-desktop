@@ -1510,20 +1510,22 @@ where
         } else {
             body
         };
-        // /invoke/stream 门禁额度耗尽（HTTP 429 + quota_exceeded）属于确定性拒判，不进入瞬态 3 次重试。
-        if code == 429 && message.contains("quota_exceeded") {
-            return Ok(RoundOutcome::Failed(IpcError::new(
+        let err = if code == 429 && message.contains("quota_exceeded") {
+            IpcError::new(
                 "AG_QUOTA_EXCEEDED",
                 "当日模型调用额度已用尽，请稍后再试或升级套餐。",
                 false,
                 false,
-            )));
-        }
-        return Ok(RoundOutcome::Failed(normalize_gateway_http_error(
-            code,
-            &format!("AG_GW_HTTP_{code}"),
-            &message,
-        )));
+            )
+        } else {
+            normalize_gateway_http_error(code, &format!("AG_GW_HTTP_{code}"), &message)
+        };
+        let kind = classify_gateway_error(&err, None);
+        trace.emit(
+            "http_error_classified",
+            serde_json::json!({ "kind": format!("{kind:?}"), "code": &err.code }),
+        );
+        return Ok(RoundOutcome::Failed(err));
     }
 
     consume_round_stream(resp.bytes_stream(), &mut trace, on_chunk, on_observation).await
@@ -2134,6 +2136,27 @@ pub struct PresetModel {
     pub capabilities: Option<serde_json::Value>,
 }
 
+/// 已从 `/models` 同步的运行时模型目录缓存（Adapter V2 SSOT）：供 `prompt_runtime` / `vision_tools` 动态读取
+/// `limits` 与 `capabilities`，离线或未拉取时平滑回退内置保守表。
+static MODEL_CATALOG_CACHE: std::sync::OnceLock<std::sync::RwLock<Vec<PresetModel>>> =
+    std::sync::OnceLock::new();
+
+fn model_catalog_cache() -> &'static std::sync::RwLock<Vec<PresetModel>> {
+    MODEL_CATALOG_CACHE.get_or_init(|| std::sync::RwLock::new(Vec::new()))
+}
+
+pub fn cached_model_descriptor(provider: &str, model: &str) -> Option<PresetModel> {
+    let p = provider.trim().to_ascii_lowercase();
+    let m = model.trim().to_ascii_lowercase();
+    let guard = model_catalog_cache().read().ok()?;
+    guard
+        .iter()
+        .find(|entry| {
+            entry.provider.eq_ignore_ascii_case(&p) && entry.model.eq_ignore_ascii_case(&m)
+        })
+        .cloned()
+}
+
 /// 拉取预设模型清单（GET /models，TERM-AG-010）：只读清单，不鉴权（dev）；订阅档位映射归正式
 /// 云 GW/LIC。供 AG-MODEL-CATALOG 注册表合并（BR-AG-DATA-006）。失败回统一错误，由调用方决定是否缓存。
 pub async fn fetch_models() -> Result<Vec<PresetModel>, IpcError> {
@@ -2172,10 +2195,14 @@ pub async fn fetch_models() -> Result<Vec<PresetModel>, IpcError> {
         .and_then(|m| m.as_array())
         .cloned()
         .unwrap_or_default();
-    Ok(arr
+    let models: Vec<PresetModel> = arr
         .iter()
         .filter_map(|m| serde_json::from_value::<PresetModel>(m.clone()).ok())
-        .collect())
+        .collect();
+    if let Ok(mut guard) = model_catalog_cache().write() {
+        *guard = models.clone();
+    }
+    Ok(models)
 }
 
 /**
@@ -2208,15 +2235,27 @@ pub async fn invoke_web_research(
     if let Some(obj) = payload.as_object_mut() {
         obj.insert("token".to_string(), serde_json::Value::String(token));
     }
+    use futures_util::future::{select, Either};
     let url = format!("{}{}", gw_base_url(), endpoint);
     let client = invocation_client()?;
-    let resp = client
-        .post(&url)
-        .json(&payload)
-        .timeout(timeout)
-        .send()
-        .await
-        .map_err(|e| {
+    let wait_cancel = async {
+        while !cancelled.load(Ordering::Acquire) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    };
+    let send_fut = client.post(&url).json(&payload).timeout(timeout).send();
+    futures_util::pin_mut!(wait_cancel);
+    futures_util::pin_mut!(send_fut);
+    let resp = match select(send_fut, wait_cancel).await {
+        Either::Right(_) => {
+            return Err(IpcError::new(
+                "AG_TURN_CANCELLED",
+                "当前回合已取消",
+                false,
+                false,
+            ));
+        }
+        Either::Left((res, _)) => res.map_err(|e| {
             let code = if e.is_timeout() {
                 "AG_WEB_TIMEOUT"
             } else {
@@ -2228,7 +2267,8 @@ pub async fn invoke_web_research(
                 true,
                 false,
             )
-        })?;
+        })?,
+    };
     if cancelled.load(Ordering::Acquire) {
         return Err(IpcError::new(
             "AG_TURN_CANCELLED",
@@ -2238,14 +2278,32 @@ pub async fn invoke_web_research(
         ));
     }
     let status = resp.status();
-    let body: serde_json::Value = resp.json().await.map_err(|e| {
-        IpcError::new(
-            "AG_WEB_BAD_RESPONSE",
-            &format!("网络研究网关响应解析失败：{e}"),
-            true,
-            false,
-        )
-    })?;
+    let wait_cancel_body = async {
+        while !cancelled.load(Ordering::Acquire) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    };
+    let body_fut = resp.json::<serde_json::Value>();
+    futures_util::pin_mut!(wait_cancel_body);
+    futures_util::pin_mut!(body_fut);
+    let body: serde_json::Value = match select(body_fut, wait_cancel_body).await {
+        Either::Right(_) => {
+            return Err(IpcError::new(
+                "AG_TURN_CANCELLED",
+                "当前回合已取消",
+                false,
+                false,
+            ));
+        }
+        Either::Left((parsed, _)) => parsed.map_err(|e| {
+            IpcError::new(
+                "AG_WEB_BAD_RESPONSE",
+                &format!("网络研究网关响应解析失败：{e}"),
+                true,
+                false,
+            )
+        })?,
+    };
     if !status.is_success() {
         if status.as_u16() == 401 {
             clear_session_token();

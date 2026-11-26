@@ -1369,7 +1369,7 @@ fn exec_read_only_unbounded(
     name: &str,
     args: &serde_json::Value,
 ) -> Result<String, IpcError> {
-    // Wave C：全部 13 个工作区只读工具统一经 ToolPlatformRegistry + ToolPipeline 执行。
+    // Wave C：全部 14 个工作区只读工具统一经 ToolPlatformRegistry + ToolPipeline 执行。
     let (platform_registry, platform_pipeline) = super::tool_platform::production_read_platform();
     let Some(tool) = platform_registry.get(name) else {
         return Err(IpcError::new(

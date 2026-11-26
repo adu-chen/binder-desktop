@@ -60,14 +60,19 @@ pub(super) fn build_assist_messages(input: AssistPromptInput<'_>) -> serde_json:
     };
     let before = cap_tail(input.before.unwrap_or(""), ASSIST_ANCHOR_FINGERPRINT_CAP);
     let after = cap_head(input.after.unwrap_or(""), ASSIST_ANCHOR_FINGERPRINT_CAP);
-    let context = format!(
-        "【定位上下文】doc={}\n【锚点前文指纹】{}\n【锚点后文指纹】{}",
+    let raw_context = format!(
+        "doc={}\n锚点前文指纹：{}\n锚点后文指纹：{}",
         input.doc_path.unwrap_or(""),
         before,
         after
     );
+    let context = format!(
+        "【定位上下文】\n{}",
+        super::context::fence_data_only("editor_anchor", &raw_context)
+    );
     let instruction = cap_head(input.instruction.unwrap_or_default(), ASSIST_INSTRUCTION_CAP);
     let prefix = cap_tail(input.prefix.unwrap_or_default(), ASSIST_PREFIX_CAP);
+    let fenced_prefix = super::context::fence_data_only("editor_prefix", &prefix);
     let user = if input.kind == "inline" {
         let base = input
             .base_text
@@ -75,17 +80,18 @@ pub(super) fn build_assist_messages(input: AssistPromptInput<'_>) -> serde_json:
             .unwrap_or_else(|| input.selection.unwrap_or_default());
         if input.selection.unwrap_or_default().trim().is_empty() && base.trim().is_empty() {
             format!(
-                "{context}\n【插入指令】{instruction}\n【光标前文本】{prefix}\n请只返回要插入到光标处的正文。"
+                "{context}\n【插入指令】{instruction}\n【光标前文本】\n{fenced_prefix}\n请只返回要插入到光标处的正文。"
             )
         } else {
             let bounded_base = cap_head_tail(base, ASSIST_SELECTION_CAP);
+            let fenced_base = super::context::fence_data_only("editor_selection", &bounded_base);
             format!(
-                "{context}\n【修改指令】{instruction}\n【基底文本】{bounded_base}\n请只返回修改后的正文。"
+                "{context}\n【修改指令】{instruction}\n【基底文本】\n{fenced_base}\n请只返回修改后的正文。"
             )
         }
     } else {
         format!(
-            "{context}\n【续写以下文本，只给续写部分】\n{prefix}\n请生成 3 个不同候选，每个 50-100 字。只返回 JSON 字符串数组，不要解释。"
+            "{context}\n【续写以下文本，只给续写部分】\n{fenced_prefix}\n请生成 3 个不同候选，每个 50-100 字。只返回 JSON 字符串数组，不要解释。"
         )
     };
     serde_json::json!([

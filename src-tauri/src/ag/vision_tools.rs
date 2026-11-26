@@ -36,6 +36,16 @@ pub(crate) fn base64_encode(bytes: &[u8]) -> String {
 
 /// 判断当前 provider + model 是否支持 OpenAI/Anthropic 多模态图片输入。
 pub(crate) fn supports_vision(provider: &str, model: &str) -> bool {
+    if let Some(desc) = crate::ent::gateway::cached_model_descriptor(provider, model) {
+        if let Some(vision) = desc
+            .capabilities
+            .as_ref()
+            .and_then(|c| c.get("vision"))
+            .and_then(|v| v.as_bool())
+        {
+            return vision;
+        }
+    }
     let p = provider.trim().to_ascii_lowercase();
     let m = model.trim().to_ascii_lowercase();
     if p == "anthropic" || m.contains("claude") {

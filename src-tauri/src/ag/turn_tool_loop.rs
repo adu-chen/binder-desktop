@@ -2880,6 +2880,35 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 return Ok(LoopFlow::Ended);
             }
             ent::gateway::RoundOutcome::Done { stop_reason } => {
+                // 若用户在终答流式期间提交了 mid-turn steer（ag_steer_turn 已返回 Ok(true)），
+                // 将已生成的可见回复与用户补充一并入 continuation 并续跑一轮，绝不静默丢弃用户输入。
+                if model_call_ordinal < MAX_TOOL_LOOP_ROUNDS {
+                    let pending_steers = crate::ag::turn_control::drain_active_turn_steer(
+                        self.ctx.state,
+                        &self.ctx.session_id,
+                        &self.ctx.turn_id,
+                    );
+                    if !pending_steers.is_empty() {
+                        if !visible_output.trim().is_empty() {
+                            self.st.continuation_messages.push(serde_json::json!({
+                                "role": "assistant",
+                                "content": visible_output,
+                            }));
+                        }
+                        for note in pending_steers {
+                            let _ = self.emitter.record_internal(
+                                "steer_injected_on_done_round",
+                                serde_json::json!({ "roundIndex": model_call_ordinal }),
+                            );
+                            self.st.continuation_messages.push(serde_json::json!({
+                                "role": "user",
+                                "layer": "mid_turn_steer",
+                                "content": format!("[USER STEER — FOLLOW-UP INSTRUCTION]\n{note}"),
+                            }));
+                        }
+                        return Ok(LoopFlow::Continue);
+                    }
+                }
                 let control = validation
                     .control
                     .expect("validated response")

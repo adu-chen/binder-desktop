@@ -36,6 +36,26 @@ impl ModelCapacity {
 /// Keeps `deepseek-chat` and unknown BYOK models on the conservative 48K/8K baseline,
 /// while enabling explicit conservative tiers for high-context provider models.
 pub fn model_capacity(provider: &str, model: &str) -> ModelCapacity {
+    if let Some(desc) = crate::ent::gateway::cached_model_descriptor(provider, model) {
+        if let Some(limits) = desc.limits.as_ref().and_then(|v| v.as_object()) {
+            let total = limits.get("contextWindow").and_then(|v| v.as_u64()).map(|v| v as usize);
+            let output = limits.get("maxOutputTokens").and_then(|v| v.as_u64()).map(|v| v as usize);
+            let round_secs = limits.get("roundDeadlineSecs").and_then(|v| v.as_u64());
+            let idle_secs = limits.get("streamIdleDeadlineSecs").and_then(|v| v.as_u64());
+            if let (Some(total_tokens), Some(output_tokens), Some(round_deadline_secs), Some(stream_idle_deadline_secs)) =
+                (total, output, round_secs, idle_secs)
+            {
+                if total_tokens > output_tokens && output_tokens >= 1_024 && round_deadline_secs >= 30 && stream_idle_deadline_secs >= 15 {
+                    return ModelCapacity {
+                        total_tokens,
+                        output_tokens,
+                        round_deadline_secs,
+                        stream_idle_deadline_secs,
+                    };
+                }
+            }
+        }
+    }
     let p = provider.trim().to_ascii_lowercase();
     let m = model.trim().to_ascii_lowercase();
     match (p.as_str(), m.as_str()) {

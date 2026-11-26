@@ -127,6 +127,14 @@ export function ModelConfig({ onClose }: { onClose: () => void }) {
 
   const renderModelRow = (m: (typeof models)[number]) => {
     const key = modelKey(m);
+    const ctxWindow = typeof m.limits?.contextWindow === "number" ? m.limits.contextWindow : null;
+    const hasVision = m.capabilities?.vision === true;
+    const hasReasoning = typeof m.capabilities?.reasoning === "string" && m.capabilities.reasoning !== "none";
+    const capBadges = [
+      ctxWindow ? `${Math.round(ctxWindow / 1000)}K` : null,
+      hasVision ? "视觉" : null,
+      hasReasoning ? "推理" : null,
+    ].filter(Boolean);
     return (
       <div key={key} className="modelcfg-row">
         <button
@@ -136,6 +144,7 @@ export function ModelConfig({ onClose }: { onClose: () => void }) {
           {selectedKey === key ? "✓ " : ""}
           {m.label}
           <span className="label modelcfg-src">{m.source === "byok" ? "BYOK" : "预设"}</span>
+          {capBadges.length > 0 && <span className="label modelcfg-cap">{capBadges.join(" · ")}</span>}
           <span className="label modelcfg-key">{key}</span>
         </button>
         <button

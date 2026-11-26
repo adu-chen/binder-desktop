@@ -144,7 +144,14 @@ pub fn build_compaction_plan(
     let preserved_tail = continuation[split_idx..].to_vec();
     let empty_tools = serde_json::json!([]);
     let mut shadowed_msgs = Vec::with_capacity(frozen_base.len().saturating_sub(1) + split_idx);
-    shadowed_msgs.extend(frozen_base.iter().skip(1).cloned());
+    // 排除会被 apply_compaction_summary 原样保留的 runtime_control，确保缩减守卫准确度量真实压缩收益。
+    shadowed_msgs.extend(
+        frozen_base
+            .iter()
+            .skip(1)
+            .filter(|m| m["layer"].as_str() != Some("runtime_control"))
+            .cloned(),
+    );
     shadowed_msgs.extend(continuation[..split_idx].iter().cloned());
     let shadowed_estimated_tokens = TokenMeter::default().estimate_tokens(&shadowed_msgs, &empty_tools);
 
