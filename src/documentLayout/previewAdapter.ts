@@ -1,4 +1,4 @@
-import { measureBlocks } from "./pagination-measure";
+import { measureBlocks, tableRowFlags } from "./pagination-measure";
 import { assignSections, explicitSectionColumnWidths } from "./pagination-sections";
 import { planDocumentPages } from "./engine";
 import type { Block } from "../docxEngine/types";
@@ -178,6 +178,15 @@ export function measurePreviewPages(
         ? doc.parsed.styles.get(match.styleId)?.display
         : undefined;
       const fmt = match.format;
+      const rowFlags =
+        match.type === "table" && match.originalXml
+          ? tableRowFlags(match.originalXml).map((f) => ({
+              ...f,
+              // PRV 固定页片段按行边界整行落页，避免跨页把 2 行单元格文字与边框腰斩裁切；
+              // 超整页单行仍由 sliceWithLineSplit 兜底切分。
+              cantSplit: true,
+            }))
+          : undefined;
       return {
         keepNext: fmt?.keepNext ?? styleDisp?.keepNext,
         keepLines: fmt?.keepLines ?? styleDisp?.keepLines,
@@ -185,6 +194,7 @@ export function measurePreviewPages(
         ...(fmt?.widowControl === false
           ? { widowControl: false as const }
           : {}),
+        ...(rowFlags?.length ? { tableRowFlags: rowFlags } : {}),
       };
     },
     onPlanning,
