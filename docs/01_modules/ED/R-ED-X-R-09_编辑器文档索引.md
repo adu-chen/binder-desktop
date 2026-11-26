@@ -25,6 +25,7 @@
 ## 格式专题
 
 - [DOCX](docx/A-ED-M-D-03_DOCX编辑需求.md) — BDocx 编辑、分页与保存
+  - [DOCX 工具栏 Ribbon 目标蓝图](docx/A-ED-X-R-08_DOCX工具栏Ribbon目标蓝图.md) — 6 常驻 + 5 动态上下文工具栏全量矩阵与实施路线
 - [PPTX](pptx/R-ED-X-R-11_演示文稿编辑文档索引.md) — 演示文稿页面与对象编辑
 - [XLSX](xlsx/A-ED-M-D-04_工作簿编辑需求.md) — 独立工作簿的网格编辑与保存
 - [HTML](html/A-ED-M-D-05_独立HTML编辑需求.md) — 独立 HTML 文件的正文编辑与原位交互
