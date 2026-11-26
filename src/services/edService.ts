@@ -315,7 +315,7 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
         const pkg = await openOoxmlPackage(snapshot.relPath);
         const parsed = await parseDocx(pkg.bytes);
         const { doc } = docxModelToPmJson(parsed);
-        setDocxV2BaseSession(snapshot.relPath, pkg.bytes, doc);
+        setDocxV2BaseSession(snapshot.relPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
         clearStructuredSnapshot(snapshot.relPath);
         const pmContent = JSON.stringify(doc);
         return {
@@ -398,6 +398,21 @@ export async function persistOpenTabs(tabs: PersistedOpenDocTab[]): Promise<void
 export async function restoreOpenTabs(): Promise<PersistedOpenDocTab[]> {
   const res = await callCommand<{ tabs: PersistedOpenDocTab[] }>("ed.list_open_tabs", {});
   return res.tabs;
+}
+
+function parsedCommentsToV2Items(
+  comments: ReadonlyArray<{ id: string; author?: string; text: string; date?: string; done?: boolean }> | undefined,
+): import("../docxEngine/v2SessionStore").DocxV2CommentItem[] | undefined {
+  if (!comments?.length) return undefined;
+  return comments.map((c) => ({
+    id: c.id,
+    author: c.author?.trim() || "审阅者",
+    text: c.text,
+    quote: "",
+    blockId: null,
+    resolved: Boolean(c.done),
+    createdAt: c.date ? c.date.slice(0, 16).replace("T", " ") : "",
+  }));
 }
 
 export function makePersistedSnapshot(
@@ -492,7 +507,7 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
       const pkg = await openOoxmlPackage(relPath);
       const parsed = await parseDocx(pkg.bytes);
       const { doc } = docxModelToPmJson(parsed);
-      setDocxV2BaseSession(relPath, pkg.bytes, doc);
+      setDocxV2BaseSession(relPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
       clearDocProjection(relPath);
       clearStructuredSnapshot(relPath);
       markTiming("open:end");
@@ -766,7 +781,10 @@ async function saveDocxSession(
     if (effectivePmJson && baseline !== null) {
       const v2Sess = getDocxV2Session(path);
       if (v2Sess?.baseBytes) {
-        const patchOpts = peekDocxV2PatchOptions(path);
+        const basePatchOpts = peekDocxV2PatchOptions(path);
+        const patchOpts = pageSetup
+          ? { ...(basePatchOpts ?? {}), pageSetup }
+          : basePatchOpts;
         const patched = await patchDocxFromPmJson(v2Sess.baseBytes, effectivePmJson, patchOpts);
         const ooxmlSaved = await saveOoxmlPackage(path, patched.bytes, baseline, override);
         commitDocxV2SavedBytes(path, patched.bytes);

@@ -540,7 +540,7 @@ pub(crate) fn route_open_ooxml_package<R: tauri::Runtime>(
     Ok(serde_json::json!({
         "format": "ooxml",
         "docx_base64": base64_encode(&bytes),
-        "baseline": baseline,
+        "baseline": baseline.to_string(),
         "page_setup": page_setup,
     }))
 }
@@ -688,7 +688,7 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
             )
         })?;
     Ok(serde_json::json!({
-        "baseline": saved.baseline,
+        "baseline": saved.baseline.to_string(),
     }))
 }
 
@@ -1644,8 +1644,11 @@ mod tests {
             &app.handle(),
         )
         .unwrap();
-        let next_baseline = saved["baseline"].as_u64().unwrap();
-        assert_eq!(next_baseline, workspace::save::content_hash(&updated_docx));
+        let next_baseline = saved["baseline"].as_str().unwrap();
+        assert_eq!(
+            next_baseline,
+            workspace::save::content_hash(&updated_docx).to_string()
+        );
         assert_eq!(std::fs::read(root.join(draft_rel)).unwrap(), updated_docx);
 
         let _ = std::fs::remove_dir_all(&root);
@@ -1682,8 +1685,8 @@ mod tests {
         assert_eq!(opened["format"], "ooxml");
         assert!(opened.get("html").is_none());
         assert_eq!(
-            opened["baseline"].as_u64().unwrap(),
-            workspace::save::content_hash(&initial_docx)
+            opened["baseline"].as_str().unwrap(),
+            workspace::save::content_hash(&initial_docx).to_string()
         );
         let decoded = base64_decode(opened["docx_base64"].as_str().unwrap()).unwrap();
         assert_eq!(decoded, initial_docx);

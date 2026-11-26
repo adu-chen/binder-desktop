@@ -27,6 +27,7 @@ export interface DocxV2SessionEntry {
   >;
   noteOverrides: Partial<Record<NoteKind, NotePartOverrides>>;
   comments: DocxV2CommentItem[];
+  commentsDirty: boolean;
 }
 
 const sessions = new Map<string, DocxV2SessionEntry>();
@@ -43,8 +44,10 @@ export function setDocxV2BaseSession(
   relPath: string,
   baseBytes: Uint8Array,
   initialPmDoc: JSONContent | null = null,
+  initialComments?: DocxV2CommentItem[],
 ): void {
   const existing = sessions.get(relPath);
+  const preserveDirtyComments = Boolean(existing?.commentsDirty);
   sessions.set(relPath, {
     baseBytes,
     initialPmDoc,
@@ -52,7 +55,10 @@ export function setDocxV2BaseSession(
     styleOverrides: existing?.styleOverrides ?? {},
     headerFooterOverrides: existing?.headerFooterOverrides ?? {},
     noteOverrides: existing?.noteOverrides ?? {},
-    comments: existing?.comments ?? [],
+    comments: preserveDirtyComments
+      ? (existing?.comments ?? [])
+      : (initialComments ? [...initialComments] : (existing?.comments ?? [])),
+    commentsDirty: preserveDirtyComments,
   });
 }
 
@@ -114,7 +120,7 @@ export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | unde
   const hasStyles = Boolean(entry && Object.keys(entry.styleOverrides).length > 0);
   const hasHf = Boolean(entry && Object.keys(entry.headerFooterOverrides).length > 0);
   const hasNotes = Boolean(entry && Object.keys(entry.noteOverrides).length > 0);
-  const hasComments = comments.length > 0;
+  const hasComments = entry ? entry.commentsDirty : comments.length > 0;
   if (!hasStyles && !hasHf && !hasNotes && !hasComments) return undefined;
   return {
     ...(hasStyles && entry ? { styleOverrides: { ...entry.styleOverrides } } : {}),
@@ -135,6 +141,7 @@ export function commitDocxV2SavedBytes(relPath: string, nextBytes: Uint8Array): 
     headerFooterOverrides: {},
     noteOverrides: {},
     comments: existing?.comments ?? [],
+    commentsDirty: false,
   });
 }
 
@@ -151,8 +158,12 @@ export function upsertDocxV2Comment(relPath: string, comment: DocxV2CommentItem)
   const list = entry ? entry.comments : (standaloneComments.get(relPath) ?? []);
   const idx = list.findIndex((c) => c.id === comment.id);
   const next = idx >= 0 ? list.map((c, i) => (i === idx ? comment : c)) : [...list, comment];
-  if (entry) entry.comments = next;
-  else standaloneComments.set(relPath, next);
+  if (entry) {
+    entry.comments = next;
+    entry.commentsDirty = true;
+  } else {
+    standaloneComments.set(relPath, next);
+  }
   return [...next];
 }
 
@@ -160,7 +171,11 @@ export function deleteDocxV2Comment(relPath: string, commentId: string): DocxV2C
   const entry = sessions.get(relPath);
   const list = entry ? entry.comments : (standaloneComments.get(relPath) ?? []);
   const next = list.filter((c) => c.id !== commentId);
-  if (entry) entry.comments = next;
-  else standaloneComments.set(relPath, next);
+  if (entry) {
+    entry.comments = next;
+    entry.commentsDirty = true;
+  } else {
+    standaloneComments.set(relPath, next);
+  }
   return [...next];
 }

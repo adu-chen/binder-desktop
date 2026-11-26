@@ -81,8 +81,87 @@ export interface PatchDocxOptions {
   noteOverrides?: Partial<Record<NoteKind, NotePartOverrides>>;
   /** 需要同步回写的文档批注列表（写入 word/comments.xml 与包关系） */
   comments?: readonly DocxV2CommentItem[];
+  /** 需要同步回写的页面设置（纸张尺寸、方向、页边距，写入末尾 <w:sectPr>） */
+  pageSetup?: {
+    paperSize?: string;
+    orientation?: string;
+    marginTopMm?: number;
+    marginRightMm?: number;
+    marginBottomMm?: number;
+    marginLeftMm?: number;
+  } | null;
   /** 可选自定义图片字节解析器（用于将非 data: URL 解析为二进制图像） */
   resolveMediaBytes?: (src: string) => Promise<{ bytes: Uint8Array; ext: string; contentType: string } | null>;
+}
+
+const PAPER_SIZE_TWIPS: Record<string, [number, number]> = {
+  A4: [11906, 16838],
+  Letter: [12240, 15840],
+  B5: [9979, 14175],
+  A3: [16838, 23811],
+  Legal: [12240, 20160],
+};
+
+function mmToTwips(mm: number): number {
+  return Math.max(0, Math.round((mm / 25.4) * 1440));
+}
+
+function patchSectPrPageSetup(
+  trailingSectPr: string,
+  pageSetup: PatchDocxOptions["pageSetup"],
+): string {
+  if (!pageSetup) return trailingSectPr;
+  const hasSize = Boolean(pageSetup.paperSize || pageSetup.orientation);
+  const hasMargins =
+    typeof pageSetup.marginTopMm === "number"
+    && typeof pageSetup.marginRightMm === "number"
+    && typeof pageSetup.marginBottomMm === "number"
+    && typeof pageSetup.marginLeftMm === "number";
+  if (!hasSize && !hasMargins) return trailingSectPr;
+
+  let sectPr = trailingSectPr && trailingSectPr.includes("<w:sectPr")
+    ? trailingSectPr
+    : "<w:sectPr></w:sectPr>";
+
+  if (hasSize) {
+    const key = Object.keys(PAPER_SIZE_TWIPS).find(
+      (k) => k.toLowerCase() === String(pageSetup.paperSize ?? "A4").toLowerCase(),
+    ) ?? "A4";
+    const [baseW, baseH] = PAPER_SIZE_TWIPS[key];
+    const landscape = String(pageSetup.orientation ?? "portrait").toLowerCase() === "landscape";
+    const w = landscape ? baseH : baseW;
+    const h = landscape ? baseW : baseH;
+    const orientAttr = landscape ? ' w:orient="landscape"' : "";
+    const pgSzTag = `<w:pgSz w:w="${w}" w:h="${h}"${orientAttr}/>`;
+    if (/<w:pgSz\b[^>]*\/>/.test(sectPr)) {
+      sectPr = sectPr.replace(/<w:pgSz\b[^>]*\/>/, pgSzTag);
+    } else if (/<w:pgMar\b/.test(sectPr)) {
+      sectPr = sectPr.replace(/<w:pgMar\b/, `${pgSzTag}<w:pgMar`);
+    } else {
+      sectPr = sectPr.replace(/<\/w:sectPr>/, `${pgSzTag}</w:sectPr>`);
+    }
+  }
+
+  if (hasMargins) {
+    const top = mmToTwips(pageSetup.marginTopMm!);
+    const right = mmToTwips(pageSetup.marginRightMm!);
+    const bottom = mmToTwips(pageSetup.marginBottomMm!);
+    const left = mmToTwips(pageSetup.marginLeftMm!);
+    const existingMar = /<w:pgMar\b([^>]*)\/>/.exec(sectPr)?.[1] ?? "";
+    const headerAttr = /\bw:header="[^"]*"/.exec(existingMar)?.[0] ?? 'w:header="851"';
+    const footerAttr = /\bw:footer="[^"]*"/.exec(existingMar)?.[0] ?? 'w:footer="992"';
+    const gutterAttr = /\bw:gutter="[^"]*"/.exec(existingMar)?.[0] ?? 'w:gutter="0"';
+    const pgMarTag = `<w:pgMar w:top="${top}" w:right="${right}" w:bottom="${bottom}" w:left="${left}" ${headerAttr} ${footerAttr} ${gutterAttr}/>`;
+    if (/<w:pgMar\b[^>]*\/>/.test(sectPr)) {
+      sectPr = sectPr.replace(/<w:pgMar\b[^>]*\/>/, pgMarTag);
+    } else if (/<w:pgSz\b[^>]*\/>/.test(sectPr)) {
+      sectPr = sectPr.replace(/(<w:pgSz\b[^>]*\/>)/, `$1${pgMarTag}`);
+    } else {
+      sectPr = sectPr.replace(/<\/w:sectPr>/, `${pgMarTag}</w:sectPr>`);
+    }
+  }
+
+  return sectPr;
 }
 
 interface PackagePatchContext {
@@ -1157,7 +1236,8 @@ export async function patchDocxFromPmJson(
     zip.file("[Content_Types].xml", ctx.contentTypesXml);
   }
 
-  const nextBodyInner = outFragments.join("") + trailingSectPr;
+  const finalSectPr = patchSectPrPageSetup(trailingSectPr, options?.pageSetup);
+  const nextBodyInner = outFragments.join("") + finalSectPr;
   const rawNextDocXml =
     originalDocXml.slice(0, bodyScan.innerStart)
     + nextBodyInner

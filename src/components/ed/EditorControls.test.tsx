@@ -2533,4 +2533,75 @@ describe("DOCX2-NATIVE-PARITY-RESTORE-01: HTML 剔除并轨后原生链路全元
     expect(chart2?.attrs?.columns).toEqual([{ label: "一月", value: "99" }]);
     expect(tb2?.content?.[0]?.content?.[0]?.content?.[0]?.text).toBe("文本框已修改");
   });
+
+  it("DOCX2-AUDIT2-FIX-01: pageSetup（横向/Letter/页边距）原生写回 <w:sectPr>，且 v2SessionStore 冷开批注不误标脏、修改后才标脏", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { patchDocxFromPmJson } = await import("../../docxEngine/pmToDocxPatch");
+    const {
+      clearDocxV2Session,
+      getDocxV2Comments,
+      peekDocxV2PatchOptions,
+      setDocxV2BaseSession,
+      upsertDocxV2Comment,
+    } = await import("../../docxEngine/v2SessionStore");
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>页设测试</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="851" w:footer="992" w:gutter="0"/></w:sectPr></w:body></w:document>',
+    );
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+
+    // 1) pageSetup 写回横向 Letter + 20mm 边距
+    const patched = await patchDocxFromPmJson(
+      baseBytes,
+      { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "页设测试" }] }] },
+      {
+        pageSetup: {
+          paperSize: "Letter",
+          orientation: "landscape",
+          marginTopMm: 20,
+          marginRightMm: 20,
+          marginBottomMm: 20,
+          marginLeftMm: 20,
+        },
+      },
+    );
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outXml = await outZip.file("word/document.xml")!.async("string");
+    expect(outXml).toContain('<w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/>');
+    expect(outXml).toContain('w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"');
+
+    // 2) v2SessionStore 冷开灌入已有批注不触发 commentsDirty，新增后才触发
+    const rel = "audit2-comments.draft.docx";
+    clearDocxV2Session(rel);
+    setDocxV2BaseSession(rel, baseBytes, null, [
+      { id: "c1", author: "A", text: "旧批注", quote: "", blockId: null, resolved: false, createdAt: "2026-11-26" },
+    ]);
+    expect(getDocxV2Comments(rel)).toHaveLength(1);
+    expect(peekDocxV2PatchOptions(rel)).toBeUndefined();
+    upsertDocxV2Comment(rel, {
+      id: "c2",
+      author: "B",
+      text: "新批注",
+      quote: "",
+      blockId: null,
+      resolved: false,
+      createdAt: "2026-11-26",
+    });
+    expect(peekDocxV2PatchOptions(rel)?.comments?.map((c) => c.id)).toEqual(["c1", "c2"]);
+    clearDocxV2Session(rel);
+  });
 });
