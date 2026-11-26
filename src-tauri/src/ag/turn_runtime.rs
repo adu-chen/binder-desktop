@@ -2086,58 +2086,61 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
         "gate_requested",
         serde_json::json!({"attempt": gate_attempt}),
     )?;
-    let (gate, gate_decision) = match super::turn_control::await_turn_operation(
-        &state,
-        &session_id,
-        &turn_id,
-        ent::gateway::check_gate_detailed(),
-    )
-    .await
-    {
-        Ok(decision) if decision.outcome == ent::gateway::GateOutcome::Pass => {
-            (GateState::Passed, Some(decision))
-        }
-        Ok(decision) => (GateState::Denied, Some(decision)),
-        Err(error) if error.code == "AG_TURN_CANCELLED" => {
-            event_emitter.record_internal(
-                "gate_evaluated",
-                serde_json::json!({"attempt": gate_attempt, "outcome": "cancelled"}),
-            )?;
-            if let Err(error) = settle_cancelled_turn(
-                &state,
-                &app,
-                &event_emitter,
-                &terminal_latch,
-                &turn_id,
-                task_run_id.as_deref(),
-                TurnState::AwaitingGate,
-            ) {
-                super::dev_log::emit("AG_TURN", "ERROR", Some(&turn_id), Some(&session_id), None, "turn.cancel_settlement_failed", &error.message, None, None);
-            }
-            return Ok(());
-        }
-        Err(error) => {
-            event_emitter.record_internal(
-                "gate_evaluated",
-                serde_json::json!({"attempt": gate_attempt, "outcome": "error", "code": &error.code}),
-            )?;
-            if let Ok(conn) = state.db.lock() {
-                settle_optional_task_run(
-                    &conn,
-                    task_run_id.as_deref(),
+    let (gate, denied_error) = {
+        use super::core::ports::{CoreGateOutcome, GatePort};
+        let gate_adapter = super::turn_tool_loop::core_adapter::BinderGateAdapter {
+            state: &state,
+            session_id: &session_id,
+            turn_id: &turn_id,
+        };
+        match gate_adapter.check_gate(gate_attempt).await {
+            Ok(CoreGateOutcome::Passed) => (GateState::Passed, None),
+            Ok(CoreGateOutcome::Denied(err)) => (
+                GateState::Denied,
+                Some(super::turn_tool_loop::core_adapter::core_to_ipc_error(err)),
+            ),
+            Ok(CoreGateOutcome::Cancelled) => {
+                event_emitter.record_internal(
+                    "gate_evaluated",
+                    serde_json::json!({"attempt": gate_attempt, "outcome": "cancelled"}),
+                )?;
+                if let Err(error) = settle_cancelled_turn(
+                    &state,
+                    &app,
+                    &event_emitter,
+                    &terminal_latch,
                     &turn_id,
-                    ag::task::TurnOutcome::Failed,
-                );
+                    task_run_id.as_deref(),
+                    TurnState::AwaitingGate,
+                ) {
+                    super::dev_log::emit("AG_TURN", "ERROR", Some(&turn_id), Some(&session_id), None, "turn.cancel_settlement_failed", &error.message, None, None);
+                }
+                return Ok(());
             }
-            emit_ag_turn_error_from(
-                &event_emitter,
-                &terminal_latch,
-                &app,
-                &turn_id,
-                &error,
-                TurnState::AwaitingGate,
-            );
-            return Ok(());
+            Err(err) => {
+                let error = super::turn_tool_loop::core_adapter::core_to_ipc_error(err);
+                event_emitter.record_internal(
+                    "gate_evaluated",
+                    serde_json::json!({"attempt": gate_attempt, "outcome": "error", "code": &error.code}),
+                )?;
+                if let Ok(conn) = state.db.lock() {
+                    settle_optional_task_run(
+                        &conn,
+                        task_run_id.as_deref(),
+                        &turn_id,
+                        ag::task::TurnOutcome::Failed,
+                    );
+                }
+                emit_ag_turn_error_from(
+                    &event_emitter,
+                    &terminal_latch,
+                    &app,
+                    &turn_id,
+                    &error,
+                    TurnState::AwaitingGate,
+                );
+                return Ok(());
+            }
         }
     };
     event_emitter.record_internal(
@@ -2148,24 +2151,8 @@ pub(crate) async fn run_agent_turn<R: tauri::Runtime>(
         }),
     )?;
     if gate != GateState::Passed {
-        let mut error = ensure_gate_passed(gate).expect_err("非 Passed 门禁必须被拒绝");
-        if let Some(decision) = gate_decision {
-            if !decision.reauth_required
-                && matches!(
-                    decision.reason.as_deref(),
-                    Some("quota_exceeded" | "rate_limited")
-                )
-            {
-                error = IpcError::new(
-                    "AG_QUOTA_EXCEEDED",
-                    "当日模型调用额度已用尽，请稍后再试或升级套餐。",
-                    false,
-                    false,
-                );
-            } else if !decision.reauth_required {
-                error.reauth_required = false;
-            }
-        }
+        let error = denied_error
+            .unwrap_or_else(|| ensure_gate_passed(gate).expect_err("非 Passed 门禁必须被拒绝"));
         if let Ok(conn) = state.db.lock() {
             settle_optional_task_run(
                 &conn,
@@ -5419,11 +5406,7 @@ mod tests {
         let prepare_marker = ["started_turn_or_finish!(prepare_turn_prompt", "("].concat();
         let budget_marker = ["record_prompt_budget", "("].concat();
         let assembled_marker = ["TurnEvent::", "Assembled"].concat();
-        let gate_marker = [
-            "let (gate, gate_decision) = match super::turn_control::await_turn_operation",
-            "(",
-        ]
-        .concat();
+        let gate_marker = ["gate_adapter.check_gate", "("].concat();
         let streaming_marker = ["TurnEvent::", "GatePassed"].concat();
 
         let prepare = source

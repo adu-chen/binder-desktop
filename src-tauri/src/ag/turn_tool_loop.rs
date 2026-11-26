@@ -36,7 +36,7 @@ mod provider;
 #[path = "turn_loop_batch.rs"]
 mod batch;
 #[path = "turn_core_adapter.rs"]
-mod core_adapter;
+pub(super) mod core_adapter;
 use budget::{runtime_context_fingerprint, shrink_session_history_if_exceeded};
 #[cfg(test)]
 use budget::prune_old_tool_results_if_needed;

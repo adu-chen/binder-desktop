@@ -93,6 +93,23 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
             .tool_decision
             .expect("parsed tool arguments must have a validation decision")
             .clone();
+        let guard_rejection = if matches!(tool_decision, ag::tool::ToolDecision::Allow)
+            && facts.read_execution.is_none()
+        {
+            ag::tool_platform::run_production_guards(
+                facts.turn_id,
+                &facts.call.id,
+                &facts.call.name,
+                facts.params,
+            )
+            .err()
+        } else {
+            None
+        };
+        if let Some(err) = guard_rejection {
+            execution_failure = Some(err.clone());
+            (format!("工具守卫拦截：[{}] {}", err.code, err.message), false)
+        } else {
         match tool_decision {
             ag::tool::ToolDecision::Reject(reason) => (reason, false),
             ag::tool::ToolDecision::InvalidArguments {
@@ -105,25 +122,6 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                 .to_string(),
                 false,
             ),
-            ag::tool::ToolDecision::Allow
-                if ag::tool_platform::run_production_guards(
-                    facts.turn_id,
-                    &facts.call.id,
-                    &facts.call.name,
-                    facts.params,
-                )
-                .is_err() =>
-            {
-                let err = ag::tool_platform::run_production_guards(
-                    facts.turn_id,
-                    &facts.call.id,
-                    &facts.call.name,
-                    facts.params,
-                )
-                .unwrap_err();
-                execution_failure = Some(err.clone());
-                (format!("工具守卫拦截：[{}] {}", err.code, err.message), false)
-            }
             ag::tool::ToolDecision::Allow if facts.call.name == "edit_blocked" => {
                 match ag::tool_exec::exec_edit_blocked(facts.params) {
                     Ok(result) => {
@@ -418,6 +416,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     }
                 }
             },
+        }
         }
     };
     ToolExecutionOutcome {

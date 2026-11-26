@@ -455,7 +455,12 @@ pub fn run_production_guards(
 ) -> Result<(), IpcError> {
     let (registry, pipeline) = production_tool_platform();
     let Some(tool) = registry.get(tool_name) else {
-        return Ok(());
+        return Err(IpcError::new(
+            "AG_TOOL_UNKNOWN",
+            &format!("工具 `{tool_name}` 未在统一工具平台登记，拒绝放行"),
+            false,
+            false,
+        ));
     };
     let desc = tool.descriptor();
     let ctx = ToolHookContext {

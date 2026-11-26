@@ -504,14 +504,6 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             self.st.messages = rebuilt;
             self.token_meter.reset_anchor();
             self.compaction_count += 1;
-            {
-                use crate::ag::core::ports::{CoreTurnEvent, TurnSinkPort};
-                let sink = super::core_adapter::BinderTurnSinkAdapter::new(self.emitter);
-                sink.emit(CoreTurnEvent::Compacted {
-                    trigger: trigger.to_string(),
-                    summarized_count: plan.summarized_message_count,
-                });
-            }
             let _ = self.emitter.record_internal(
                 "context_compacted",
                 serde_json::json!({

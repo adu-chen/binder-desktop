@@ -12,16 +12,16 @@ use crate::ag::core::ports::{
 };
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
 
-fn ipc_to_core_error(err: IpcError) -> CoreError {
+pub(crate) fn ipc_to_core_error(err: IpcError) -> CoreError {
     CoreError::new(err.code, err.message, err.retriable).with_reauth_required(err.reauth_required)
 }
 
-pub(super) fn core_to_ipc_error(err: CoreError) -> IpcError {
+pub(crate) fn core_to_ipc_error(err: CoreError) -> IpcError {
     IpcError::new(&err.code, &err.message, err.retriable, err.reauth_required)
 }
 
 /// 生产端口实现：`GatePort` → `await_turn_operation(..., ent::gateway::check_gate_detailed())`。
-pub(super) struct BinderGateAdapter<'a> {
+pub(crate) struct BinderGateAdapter<'a> {
     pub state: &'a AppState,
     pub session_id: &'a str,
     pub turn_id: &'a str,
@@ -102,6 +102,25 @@ impl<'s> LlmPort for AiGatewayLlmAdapter<'s> {
         on_chunk: &'a mut (dyn FnMut(String) + Send),
     ) -> BoxFuture<'a, Result<CoreLlmOutcome, CoreError>> {
         Box::pin(async move {
+            let mut chunk_ok = |chunk: String| -> Result<(), CoreError> {
+                on_chunk(chunk);
+                Ok(())
+            };
+            let mut observe_noop =
+                |_kind: &str, _payload: serde_json::Value| -> Result<(), CoreError> { Ok(()) };
+            self.invoke_round_with_observer(request, cancelled, &mut chunk_ok, &mut observe_noop)
+                .await
+        })
+    }
+
+    fn invoke_round_with_observer<'a>(
+        &'a self,
+        request: CoreLlmRequest,
+        cancelled: Arc<AtomicBool>,
+        on_chunk: &'a mut (dyn FnMut(String) -> Result<(), CoreError> + Send),
+        on_observe: &'a mut (dyn FnMut(&str, serde_json::Value) -> Result<(), CoreError> + Send),
+    ) -> BoxFuture<'a, Result<CoreLlmOutcome, CoreError>> {
+        Box::pin(async move {
             if cancelled.load(Ordering::Acquire) {
                 return Ok(CoreLlmOutcome::Cancelled);
             }
@@ -109,17 +128,16 @@ impl<'s> LlmPort for AiGatewayLlmAdapter<'s> {
                 (self.state, self.session_id.as_deref())
             {
                 let (abort_handle, registration) = futures_util::future::AbortHandle::new_pair();
-                if install_agent_turn_abort_handle(state, session_id, &request.turn_id, abort_handle)
-                    .is_err()
-                {
+                if let Err(err) = install_agent_turn_abort_handle(
+                    state,
+                    session_id,
+                    &request.turn_id,
+                    abort_handle,
+                ) {
                     if cancelled.load(Ordering::Acquire) {
                         return Ok(CoreLlmOutcome::Cancelled);
                     }
-                    return Err(CoreError::new(
-                        "AG_TURN_ABORT_INSTALL_FAILED",
-                        "无法安装回合中止句柄",
-                        false,
-                    ));
+                    return Err(ipc_to_core_error(err));
                 }
                 Some(registration)
             } else {
@@ -144,8 +162,7 @@ impl<'s> LlmPort for AiGatewayLlmAdapter<'s> {
                     }
                     visible_chars += chunk.chars().count();
                     text.push_str(&chunk);
-                    on_chunk(chunk);
-                    Ok(())
+                    on_chunk(chunk).map_err(core_to_ipc_error)
                 },
                 |kind, payload| {
                     if kind == "provider_usage_observed" {
@@ -164,7 +181,7 @@ impl<'s> LlmPort for AiGatewayLlmAdapter<'s> {
                     } else if kind == "provider_retry_after_observed" {
                         observed_retry_after_ms = payload["retryAfterMs"].as_u64();
                     }
-                    Ok(())
+                    on_observe(kind, payload).map_err(core_to_ipc_error)
                 },
             );
             let round = if let Some(reg) = abort_registration {

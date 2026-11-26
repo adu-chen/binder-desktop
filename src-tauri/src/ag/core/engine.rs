@@ -48,6 +48,13 @@ impl Default for CoreTurnConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CoreCompactionOutcome {
+    Applied,
+    Skipped,
+    Cancelled,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CoreTurnTerminal {
     Completed { stop_reason: String, rounds: usize },
@@ -128,18 +135,26 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
         out
     }
 
-    async fn run_compaction(&mut self, trigger: &str, round_index: usize) -> bool {
+    async fn run_compaction(
+        &mut self,
+        trigger: &str,
+        round_index: usize,
+    ) -> CoreCompactionOutcome {
+        if self.cancelled.load(Ordering::Acquire) {
+            return CoreCompactionOutcome::Cancelled;
+        }
         let Some(plan) = build_compaction_plan(
             &self.frozen_base_messages,
             &self.continuation_messages,
             self.config.input_limit_tokens,
         ) else {
-            return false;
+            return CoreCompactionOutcome::Skipped;
         };
         if let Some(gate) = self.gate {
             match gate.check_gate(round_index + 1).await {
                 Ok(CoreGateOutcome::Passed) => {}
-                _ => return false,
+                Ok(CoreGateOutcome::Cancelled) => return CoreCompactionOutcome::Cancelled,
+                _ => return CoreCompactionOutcome::Skipped,
             }
         }
         let req = CoreLlmRequest {
@@ -156,7 +171,11 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
             .invoke_round(req, self.cancelled.clone(), &mut collect)
             .await
         {
+            Ok(CoreLlmOutcome::Cancelled) => CoreCompactionOutcome::Cancelled,
             Ok(CoreLlmOutcome::Done { text, .. }) => {
+                if self.cancelled.load(Ordering::Acquire) {
+                    return CoreCompactionOutcome::Cancelled;
+                }
                 let final_summary = if summary.trim().is_empty() {
                     text
                 } else {
@@ -166,7 +185,7 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                     &final_summary,
                     plan.shadowed_estimated_tokens,
                 ) {
-                    return false;
+                    return CoreCompactionOutcome::Skipped;
                 }
                 apply_compaction_summary(
                     &mut self.frozen_base_messages,
@@ -189,9 +208,15 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                     trigger: trigger.to_string(),
                     summarized_count: plan.summarized_message_count,
                 });
-                true
+                CoreCompactionOutcome::Applied
             }
-            _ => false,
+            _ => {
+                if self.cancelled.load(Ordering::Acquire) {
+                    CoreCompactionOutcome::Cancelled
+                } else {
+                    CoreCompactionOutcome::Skipped
+                }
+            }
         }
     }
 
@@ -311,17 +336,23 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                             && !self.overflow_compaction_used
                         {
                             self.overflow_compaction_used = true;
-                            if self.run_compaction("overflow_rescue", round_index).await {
-                                active_messages = self.assemble_messages();
-                                self.store.record_internal_event(
-                                    "context_overflow_rescued",
-                                    serde_json::json!({
-                                        "roundIndex": round_index,
-                                        "attempt": attempt,
-                                        "code": error.code,
-                                    }),
-                                );
-                                continue;
+                            match self.run_compaction("overflow_rescue", round_index).await {
+                                CoreCompactionOutcome::Applied => {
+                                    active_messages = self.assemble_messages();
+                                    self.store.record_internal_event(
+                                        "context_overflow_rescued",
+                                        serde_json::json!({
+                                            "roundIndex": round_index,
+                                            "attempt": attempt,
+                                            "code": error.code,
+                                        }),
+                                    );
+                                    continue;
+                                }
+                                CoreCompactionOutcome::Cancelled => {
+                                    break CoreLlmOutcome::Cancelled;
+                                }
+                                CoreCompactionOutcome::Skipped => {}
                             }
                         }
                         // 2. 瞬态错误 / 长度截断重试（含 Retry-After 与可取消退避）
@@ -507,9 +538,15 @@ impl<'a, L: LlmPort, T: ToolHostPort, S: TurnStorePort, K: TurnSinkPort>
                             .saturating_mul(COMPACTION_TRIGGER_PCT)
                             / 100
                         && self.compaction_count < self.config.max_compactions
-                        && self.continuation_messages.len() >= 4
+                        && (self.continuation_messages.len() >= 4
+                            || self.frozen_base_messages.len() > 2)
                     {
-                        let _ = self.run_compaction("budget_threshold", round_index).await;
+                        if self.run_compaction("budget_threshold", round_index).await
+                            == CoreCompactionOutcome::Cancelled
+                        {
+                            self.sink.emit(CoreTurnEvent::Cancelled);
+                            return CoreTurnTerminal::Cancelled;
+                        }
                     }
                 }
             }
@@ -744,6 +781,63 @@ mod tests {
             assert!(
                 matches!(terminal, CoreTurnTerminal::Failed(ref e) if e.code == "AG_QUOTA_EXCEEDED"),
                 "expected AG_QUOTA_EXCEEDED, got {terminal:?}"
+            );
+        });
+    }
+
+    struct OverflowThenCancelLlm;
+    impl LlmPort for OverflowThenCancelLlm {
+        fn invoke_round<'a>(
+            &'a self,
+            request: CoreLlmRequest,
+            _cancelled: Arc<AtomicBool>,
+            _on_chunk: &'a mut (dyn FnMut(String) + Send),
+        ) -> BoxFuture<'a, Result<CoreLlmOutcome, CoreError>> {
+            Box::pin(async move {
+                if request.internal_compaction {
+                    Ok(CoreLlmOutcome::Cancelled)
+                } else {
+                    Ok(CoreLlmOutcome::Failed {
+                        error: CoreError::new("GW_CONTEXT_OVERFLOW", "context window exceeded", false),
+                        visible_output_chars: 0,
+                    })
+                }
+            })
+        }
+    }
+
+    #[test]
+    fn core_engine_compaction_cancellation_returns_cancelled_not_failed() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("current_thread runtime");
+        rt.block_on(async {
+            let llm = OverflowThenCancelLlm;
+            let host = NoopHost;
+            let store = NoopStore;
+            let sink = NoopSink;
+            let mut initial = vec![serde_json::json!({"role": "system", "content": "sys"})];
+            for i in 0..8 {
+                initial.push(serde_json::json!({
+                    "role": if i % 2 == 0 { "user" } else { "assistant" },
+                    "content": "x".repeat(900),
+                }));
+            }
+            let mut engine = CoreTurnEngine::new(
+                &llm,
+                &host,
+                &store,
+                &sink,
+                CoreTurnConfig::default(),
+                initial,
+                SteerInbox::default(),
+                Arc::new(AtomicBool::new(false)),
+            );
+            let terminal = engine.run().await;
+            assert_eq!(
+                terminal,
+                CoreTurnTerminal::Cancelled,
+                "cancelled overflow compaction must settle as Cancelled, not Failed"
             );
         });
     }

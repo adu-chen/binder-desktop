@@ -206,18 +206,6 @@ pub(super) async fn exec_web_research_tool(
     cancelled: Arc<AtomicBool>,
 ) -> Result<String, IpcError> {
     let timeout_ms = super::tool_registry::timeout_ms_for(name);
-    let hook_ctx = ToolHookContext {
-        turn_id: String::new(),
-        tool_call_id: String::new(),
-        tool_name: name.to_string(),
-        permission: super::tool_registry::ToolPermission::ReadOnly,
-        capability_id: "web_research",
-        timeout_ms,
-        read_ctx: None,
-    };
-    super::tool_platform::production_read_platform()
-        .1
-        .check_guards_only(&hook_ctx, args)?;
     let timeout = std::time::Duration::from_millis(timeout_ms);
     let mut body = match name {
         "web_search" => {

@@ -106,15 +106,6 @@ pub struct CoreToolOutcome {
     pub content: String,
 }
 
-/// 工具批次执行后的流程裁决（支持 `propose_edit` 提前结束与 `DecisionRequest` 停靠）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CoreBatchOutcome {
-    Continue,
-    EarlyStopProposal,
-    EarlyStopDecision,
-    Ended,
-}
-
 /// 内核向 UI / 观察者输出的纯事件（不绑定任何 Tauri Channel）。
 #[derive(Debug, Clone, PartialEq)]
 pub enum CoreTurnEvent {
@@ -154,6 +145,31 @@ pub trait LlmPort: Send + Sync {
         cancelled: Arc<AtomicBool>,
         on_chunk: &'a mut (dyn FnMut(String) + Send),
     ) -> BoxFuture<'a, Result<CoreLlmOutcome, CoreError>>;
+
+    /// 带可中止流回调与观测事件回调的完整传输入口（供生产主对话流与压缩共享同一 `LlmPort` 通道）。
+    fn invoke_round_with_observer<'a>(
+        &'a self,
+        request: CoreLlmRequest,
+        cancelled: Arc<AtomicBool>,
+        on_chunk: &'a mut (dyn FnMut(String) -> Result<(), CoreError> + Send),
+        _on_observe: &'a mut (dyn FnMut(&str, serde_json::Value) -> Result<(), CoreError> + Send),
+    ) -> BoxFuture<'a, Result<CoreLlmOutcome, CoreError>> {
+        Box::pin(async move {
+            let mut chunk_err: Option<CoreError> = None;
+            let mut fwd = |chunk: String| {
+                if chunk_err.is_none() {
+                    if let Err(err) = on_chunk(chunk) {
+                        chunk_err = Some(err);
+                    }
+                }
+            };
+            let res = self.invoke_round(request, cancelled, &mut fwd).await;
+            if let Some(err) = chunk_err {
+                return Err(err);
+            }
+            res
+        })
+    }
 }
 
 /// 门禁裁决结果（解耦 `ent::gateway::GateDecision`）。

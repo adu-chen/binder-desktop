@@ -103,6 +103,7 @@ async fn run_provider_round(
     state: &AppState,
     emitter: &TurnEventEmitter<'_>,
     latch: &ag::turn::TerminalLatch,
+    cancelled: &Arc<AtomicBool>,
     session_id: &str,
     turn_id: &str,
     provider: &str,
@@ -130,7 +131,6 @@ async fn run_provider_round(
         );
         audit_log.capture(audit);
     }
-    let msgs = serde_json::Value::Array(provider_messages);
     emitter.record_internal(
         "provider_started",
         serde_json::json!({
@@ -140,85 +140,95 @@ async fn run_provider_round(
             "protocolVersion": "binder-response-v2",
         }),
     )?;
-    let (abort_handle, abort_registration) = futures_util::future::AbortHandle::new_pair();
-    if let Err(error) = install_agent_turn_abort_handle(state, session_id, turn_id, abort_handle) {
-        return Ok(ProviderRoundResult::Failed {
-            error,
-            visible_output_chars: 0,
-            retry_after_ms: None,
-        });
-    }
     let mut decoder = ag::model_output::ModelOutputDecoder::default();
     let mut visible_output_chars = 0usize;
     let mut visible_output = String::new();
     let sent_serialized_chars = ag::token_meter::serialized_chars_len(messages, tools);
     let mut observed_usage: Option<(usize, Option<usize>, Option<usize>)> = None;
     let mut observed_retry_after_ms: Option<u64> = None;
-    let round = match futures_util::future::Abortable::new(
-        ent::gateway::stream_round_with_session(
-            Some(session_id),
-            turn_id,
-            model_call_ordinal,
-            provider,
-            model,
-            &msgs,
-            tools,
-            |text| {
-                for visible in decoder.push(&text)? {
-                    // Reject a resource-final handoff before exposing its finished-looking
-                    // prose. The response can then be corrected without a duplicate answer.
-                    if decoder.parsed_control().is_some_and(|control| {
-                        control.next_action == ag::model_output::ModelNextAction::Final
-                            && control.intent.side_effect_intent
-                                == ag::context::SideEffectIntentV2::StructurePlan
-                            && control.completion.is_none()
-                            && !workspace_plan_completed
-                    }) {
-                        continue;
-                    }
-                    visible_output_chars += visible.chars().count();
-                    visible_output.push_str(&visible);
-                    emitter.emit_stream_chunk(latch, visible)?;
+
+    use crate::ag::core::ports::{CoreLlmOutcome, CoreLlmRequest, LlmPort};
+    let llm_adapter = super::core_adapter::AiGatewayLlmAdapter {
+        state: Some(state),
+        session_id: Some(session_id.to_string()),
+        provider: provider.to_string(),
+        model: model.to_string(),
+    };
+    let mut on_chunk = |text: String| -> Result<(), crate::ag::core::ports::CoreError> {
+        for visible in decoder
+            .push(&text)
+            .map_err(super::core_adapter::ipc_to_core_error)?
+        {
+            // Reject a resource-final handoff before exposing its finished-looking
+            // prose. The response can then be corrected without a duplicate answer.
+            if decoder.parsed_control().is_some_and(|control| {
+                control.next_action == ag::model_output::ModelNextAction::Final
+                    && control.intent.side_effect_intent
+                        == ag::context::SideEffectIntentV2::StructurePlan
+                    && control.completion.is_none()
+                    && !workspace_plan_completed
+            }) {
+                continue;
+            }
+            visible_output_chars += visible.chars().count();
+            visible_output.push_str(&visible);
+            emitter
+                .emit_stream_chunk(latch, visible)
+                .map_err(super::core_adapter::ipc_to_core_error)?;
+        }
+        Ok(())
+    };
+    let mut on_observe =
+        |kind: &str, details: serde_json::Value| -> Result<(), crate::ag::core::ports::CoreError> {
+            if kind == "provider_usage_observed" {
+                if let Some(pt) = details["promptTokens"].as_u64() {
+                    observed_usage = Some((
+                        pt as usize,
+                        details["cacheReadTokens"].as_u64().map(|v| v as usize),
+                        details["cacheWriteTokens"].as_u64().map(|v| v as usize),
+                    ));
                 }
-                Ok(())
-            },
-            |kind, details| {
-                if kind == "provider_usage_observed" {
-                    if let Some(pt) = details["promptTokens"].as_u64() {
-                        observed_usage = Some((
-                            pt as usize,
-                            details["cacheReadTokens"].as_u64().map(|v| v as usize),
-                            details["cacheWriteTokens"].as_u64().map(|v| v as usize),
-                        ));
-                    }
-                } else if kind == "provider_retry_after_observed" {
-                    if let Some(ms) = details["retryAfterMs"].as_u64() {
-                        observed_retry_after_ms = Some(ms);
-                    }
-                } else if kind == "provider_progress_observed" {
-                    let phase = details["phase"].as_str().unwrap_or("upstream");
-                    let (action, label) = match phase {
-                        "reasoning" => ("generating", "正在深度思考…"),
-                        "tool_arguments" => ("generating", "正在组织工具参数…"),
-                        _ => ("generating", "正在等待模型响应…"),
-                    };
-                    let _ = emitter.emit(
-                        latch,
-                        AgTurnEventPayload::StepProgress {
-                            action: action.to_string(),
-                            label: label.to_string(),
-                            detail: None,
-                        },
-                    );
+            } else if kind == "provider_retry_after_observed" {
+                if let Some(ms) = details["retryAfterMs"].as_u64() {
+                    observed_retry_after_ms = Some(ms);
                 }
-                emitter.record_internal(kind, details).map(|_| ())
+            } else if kind == "provider_progress_observed" {
+                let phase = details["phase"].as_str().unwrap_or("upstream");
+                let (action, label) = match phase {
+                    "reasoning" => ("generating", "正在深度思考…"),
+                    "tool_arguments" => ("generating", "正在组织工具参数…"),
+                    _ => ("generating", "正在等待模型响应…"),
+                };
+                let _ = emitter.emit(
+                    latch,
+                    AgTurnEventPayload::StepProgress {
+                        action: action.to_string(),
+                        label: label.to_string(),
+                        detail: None,
+                    },
+                );
+            }
+            emitter
+                .record_internal(kind, details)
+                .map(|_| ())
+                .map_err(super::core_adapter::ipc_to_core_error)
+        };
+    let round = match llm_adapter
+        .invoke_round_with_observer(
+            CoreLlmRequest {
+                turn_id: turn_id.to_string(),
+                round_index: model_call_ordinal,
+                messages: provider_messages,
+                tools: tools.clone(),
+                internal_compaction: false,
             },
-        ),
-        abort_registration,
-    )
-    .await
+            Arc::clone(cancelled),
+            &mut on_chunk,
+            &mut on_observe,
+        )
+        .await
     {
-        Err(_) => {
+        Ok(CoreLlmOutcome::Cancelled) => {
             let _ = emitter.flush_stream_chunks(latch);
             emitter.record_internal(
                 "provider_finished",
@@ -226,7 +236,9 @@ async fn run_provider_round(
             )?;
             return Ok(ProviderRoundResult::Cancelled);
         }
-        Ok(Err(error)) => {
+        Err(core_err) => {
+            let retry_after_ms = core_err.retry_after_ms.or(observed_retry_after_ms);
+            let error = super::core_adapter::core_to_ipc_error(core_err);
             let _ = emitter.flush_stream_chunks(latch);
             emitter.record_internal(
                 "provider_finished",
@@ -242,28 +254,51 @@ async fn run_provider_round(
             return Ok(ProviderRoundResult::Failed {
                 error,
                 visible_output_chars,
-                retry_after_ms: observed_retry_after_ms,
+                retry_after_ms,
             });
         }
-        Ok(Ok(outcome)) => {
+        Ok(CoreLlmOutcome::Failed { error: core_err, .. }) => {
             emitter.flush_stream_chunks(latch)?;
-            let outcome_name = match &outcome {
-                ent::gateway::RoundOutcome::Failed(_) => "failed",
-                ent::gateway::RoundOutcome::Done { .. } => "done",
-                ent::gateway::RoundOutcome::ToolCalls(..) => "tool_calls",
-            };
             emitter.record_internal(
                 "provider_finished",
-                serde_json::json!({"roundIndex": model_call_ordinal, "outcome": outcome_name}),
+                serde_json::json!({"roundIndex": model_call_ordinal, "outcome": "failed"}),
             )?;
-            if let ent::gateway::RoundOutcome::Failed(error) = outcome {
-                return Ok(ProviderRoundResult::Failed {
-                    error,
-                    visible_output_chars,
-                    retry_after_ms: observed_retry_after_ms,
-                });
-            }
-            outcome
+            let retry_after_ms = core_err.retry_after_ms.or(observed_retry_after_ms);
+            return Ok(ProviderRoundResult::Failed {
+                error: super::core_adapter::core_to_ipc_error(core_err),
+                visible_output_chars,
+                retry_after_ms,
+            });
+        }
+        Ok(CoreLlmOutcome::Done { stop_reason, .. }) => {
+            emitter.flush_stream_chunks(latch)?;
+            emitter.record_internal(
+                "provider_finished",
+                serde_json::json!({"roundIndex": model_call_ordinal, "outcome": "done"}),
+            )?;
+            ent::gateway::RoundOutcome::Done { stop_reason }
+        }
+        Ok(CoreLlmOutcome::ToolCalls {
+            calls,
+            reasoning_state,
+            ..
+        }) => {
+            emitter.flush_stream_chunks(latch)?;
+            emitter.record_internal(
+                "provider_finished",
+                serde_json::json!({"roundIndex": model_call_ordinal, "outcome": "tool_calls"}),
+            )?;
+            ent::gateway::RoundOutcome::ToolCalls(
+                calls
+                    .into_iter()
+                    .map(|c| ent::gateway::GwToolCall {
+                        id: c.id,
+                        name: c.name,
+                        arguments: c.arguments,
+                    })
+                    .collect(),
+                reasoning_state,
+            )
         }
     };
     Ok(ProviderRoundResult::Ready(ProviderRoundReady {
@@ -392,6 +427,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 self.ctx.state,
                 self.emitter,
                 &self.ctx.terminal_latch,
+                &self.ctx.cancelled,
                 &self.ctx.session_id,
                 &self.ctx.turn_id,
                 &self.ctx.provider,
@@ -503,16 +539,6 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             *retry_after_ms,
                         )
                     };
-                    {
-                        use crate::ag::core::ports::{CoreTurnEvent, TurnSinkPort};
-                        let sink = super::core_adapter::BinderTurnSinkAdapter::new(self.emitter);
-                        sink.emit(CoreTurnEvent::RetryScheduled {
-                            round_index: model_call_ordinal,
-                            attempt,
-                            code: error.code.clone(),
-                            delay_ms,
-                        });
-                    }
                     self.emitter.record_internal(
                         "attempt_retry",
                         serde_json::json!({
