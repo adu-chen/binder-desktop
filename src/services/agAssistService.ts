@@ -9,12 +9,15 @@ export async function uploadByok(provider: string, key: string): Promise<void> {
   await invoke("byok_upload", { provider, key });
 }
 
-/** dev GW `/models` 预设模型条目（TERM-AG-010，桌面端仅消费标识符）。 */
+/** dev GW `/models` 预设模型条目（TERM-AG-010，桌面端仅消费；可选携带 V2 声明式能力/容量元数据）。 */
 export interface PresetModelDto {
   provider: string;
   model: string;
   label: string;
   source: string;
+  driver?: string;
+  limits?: Record<string, unknown>;
+  capabilities?: Record<string, unknown>;
 }
 
 /** 拉取预设模型清单（AG-MODEL-CATALOG / TERM-AG-010）：经后端 ent::gateway fetch_models。 */

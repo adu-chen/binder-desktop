@@ -697,6 +697,9 @@ function toAnthropicTools(tools) {
 
 // Anthropic Messages API：请求/tools 翻译 + tool_use 流式解析。
 async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, tools }, res, { signal, onStage, ttfbTimeoutMs, idleTimeoutMs }) {
+  const descriptor = getModelDescriptor(provider.id, model);
+  const effectiveIdleTimeoutMs = idleTimeoutMs
+    ?? (descriptor?.limits?.streamIdleDeadlineSecs ? descriptor.limits.streamIdleDeadlineSecs * 1000 : undefined);
   const { system, messages: amsgs } = toAnthropicMessages(messages);
   const body = { model, messages: amsgs, stream: true, max_tokens: outputLimit(maxTokens) ?? 4096 };
   onStage?.('upstream_request_configured', { requestedMaxTokens: body.max_tokens });
@@ -795,7 +798,7 @@ async function streamAnthropic(provider, { model, messages, apiKey, maxTokens, t
       completionSeen = true;
       finishReason = json.delta.stop_reason;
     }
-  }, onStage, { idleTimeoutMs, signal });
+  }, onStage, { idleTimeoutMs: effectiveIdleTimeoutMs, signal });
     if (midStreamError) {
       sse(res, 'error', midStreamError);
       return;

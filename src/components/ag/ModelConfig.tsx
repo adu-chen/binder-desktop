@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { modelKey, modelStore, useModelStore, type AgentCapability } from "../../store/modelStore";
 import { uploadByok, listPresetModels, byokListProviders, byokDeleteKey, type ByokProviderStatus } from "../../services/agService";
 
-const PROVIDERS = ["deepseek", "openai", "anthropic"];
+const PROVIDERS = ["deepseek", "openai", "anthropic", "gemini"];
 
 /** 四类 agent 能力展示项（REQ-AG-006 / BR-AG-DATA-007）。 */
 const CAPABILITY_ITEMS: { cap: AgentCapability; label: string }[] = [
@@ -40,7 +40,15 @@ export function ModelConfig({ onClose }: { onClose: () => void }) {
         if (cancelled) return;
         if (list.length) {
           modelStore.mergePresetModels(
-            list.map((m) => ({ provider: m.provider, model: m.model, label: m.label, source: "preset" as const })),
+            list.map((m) => ({
+              provider: m.provider,
+              model: m.model,
+              label: m.label,
+              source: "preset" as const,
+              ...(m.driver ? { driver: m.driver } : {}),
+              ...(m.limits ? { limits: m.limits } : {}),
+              ...(m.capabilities ? { capabilities: m.capabilities } : {}),
+            })),
           );
           setPresetStatus(`已同步 ${list.length} 个预设模型`);
         } else {
@@ -54,7 +62,15 @@ export function ModelConfig({ onClose }: { onClose: () => void }) {
       .then((providers) => {
         if (!cancelled) setByokProviders(providers);
       })
-      .catch(() => undefined);
+      .catch((e) => {
+        if (cancelled) return;
+        const err = e as { code?: string; message?: string; reauth_required?: boolean };
+        if (err?.reauth_required) {
+          setByokStatus("✗ 登录态已失效，请重新登录后管理 BYOK 密钥");
+        } else if (err?.message) {
+          setByokStatus(`✗ BYOK 状态拉取失败：${err.message}`);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -79,10 +95,18 @@ export function ModelConfig({ onClose }: { onClose: () => void }) {
       await uploadByok(byokProvider, byokKey);
       setByokKey(""); // 客户端不保留密钥
       setByokStatus(`✓ ${byokProvider} 密钥已送网关`);
-      setByokProviders(await byokListProviders().catch(() => []));
+      try {
+        setByokProviders(await byokListProviders());
+      } catch {
+        // 刷新列表失败时保留已有视图，不清空已配置状态。
+      }
     } catch (e) {
-      const err = e as { message?: string };
-      setByokStatus(`✗ ${err?.message ?? "上送失败"}`);
+      const err = e as { code?: string; message?: string; reauth_required?: boolean };
+      setByokStatus(
+        err?.reauth_required
+          ? "✗ 登录态已失效，请重新登录后再上送密钥"
+          : `✗ ${err?.message ?? "上送失败"}`,
+      );
     }
   };
 
@@ -92,8 +116,12 @@ export function ModelConfig({ onClose }: { onClose: () => void }) {
       setByokProviders((prev) => prev.filter((p) => p.provider !== provider));
       setByokStatus(`✓ ${provider} 密钥已删除`);
     } catch (e) {
-      const err = e as { message?: string };
-      setByokStatus(`✗ ${err?.message ?? "删除失败"}`);
+      const err = e as { code?: string; message?: string; reauth_required?: boolean };
+      setByokStatus(
+        err?.reauth_required
+          ? "✗ 登录态已失效，请重新登录后再删除密钥"
+          : `✗ ${err?.message ?? "删除失败"}`,
+      );
     }
   };
 

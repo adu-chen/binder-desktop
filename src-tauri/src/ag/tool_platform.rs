@@ -336,8 +336,11 @@ fn exec_list_tables_adapter(ctx: &crate::ag::blocks::AgentReadContext, args: &se
 fn exec_list_images_adapter(ctx: &crate::ag::blocks::AgentReadContext, args: &serde_json::Value) -> Result<String, IpcError> {
     super::tool_exec::exec_core_workspace_read_tool(ctx, "list_images", args)
 }
+fn exec_check_document_adapter(ctx: &crate::ag::blocks::AgentReadContext, args: &serde_json::Value) -> Result<String, IpcError> {
+    super::tool_exec::exec_core_workspace_read_tool(ctx, "check_document", args)
+}
 
-/// 生产级只读工具平台单例（`OnceLock`）：承载全部 13 个工作区只读工具的统一注册表、真实 Schema 与单调守卫管线。
+/// 生产级只读工具平台单例（`OnceLock`）：承载全部 14 个工作区只读工具的统一注册表、真实 Schema 与单调守卫管线。
 pub fn production_read_platform() -> &'static (ToolPlatformRegistry, ToolPipeline) {
     static PLATFORM: std::sync::OnceLock<(ToolPlatformRegistry, ToolPipeline)> =
         std::sync::OnceLock::new();
@@ -350,6 +353,7 @@ pub fn production_read_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
             ("list_blocks", "读取文档结构化块目录", exec_list_blocks_adapter),
             ("list_tables", "读取文档表格结构快照", exec_list_tables_adapter),
             ("list_images", "读取文档图片锚点快照", exec_list_images_adapter),
+            ("check_document", "只读检查文档结构与排版问题", exec_check_document_adapter),
             ("search_text", "工作区文本与正则检索", super::doc_review_tools::exec_enhanced_search_text),
             ("compare_docs", "双文档结构化差异比对", super::doc_review_tools::exec_compare_docs),
             ("read_spreadsheet_overview", "读取 XLSX 工作簿概览", super::spreadsheet_tools::exec_read_spreadsheet_overview),

@@ -1510,6 +1510,15 @@ where
         } else {
             body
         };
+        // /invoke/stream 门禁额度耗尽（HTTP 429 + quota_exceeded）属于确定性拒判，不进入瞬态 3 次重试。
+        if code == 429 && message.contains("quota_exceeded") {
+            return Ok(RoundOutcome::Failed(IpcError::new(
+                "AG_QUOTA_EXCEEDED",
+                "当日模型调用额度已用尽，请稍后再试或升级套餐。",
+                false,
+                false,
+            )));
+        }
         return Ok(RoundOutcome::Failed(normalize_gateway_http_error(
             code,
             &format!("AG_GW_HTTP_{code}"),

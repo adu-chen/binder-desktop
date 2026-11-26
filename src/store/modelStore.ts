@@ -14,6 +14,9 @@ export interface ModelOption {
   label: string;
   /** 来源分层（BR-AG-DATA-006）：preset=预设模型（云端下发/订阅可调用，TERM-AG-010）；byok=BYOK 模型（用户自带密钥、网关代持）。注册表不保存密钥（X-FORBID-001）。 */
   source: "preset" | "byok";
+  driver?: string;
+  limits?: Record<string, unknown>;
+  capabilities?: Record<string, unknown>;
 }
 
 /** 四类 agent 能力（REQ-AG-006）：辅助续写 / 局部修改 / 代理编辑 / 代理构建。 */
@@ -200,13 +203,22 @@ export const modelStore = {
   /** 合并云端预设清单；选中项消失时保留其键，发送显式失败。 */
   mergePresetModels(presetModels: ModelOption[]) {
     if (!presetModels.length) return;
-    const seen = new Set<string>();
     const merged: ModelOption[] = state.models.filter((m) => m.source === "byok");
+    // 先将已有 BYOK key 放入 seen，避免用户自定义同名 BYOK 模型与云端预设重叠导致 React 重复 key。
+    const seen = new Set<string>(merged.map((m) => modelKey(m)));
     for (const m of presetModels) {
       const key = modelKey(m);
       if (seen.has(key)) continue;
       seen.add(key);
-      merged.push({ provider: m.provider, model: m.model, label: m.label, source: "preset" });
+      merged.push({
+        provider: m.provider,
+        model: m.model,
+        label: m.label,
+        source: "preset",
+        ...(m.driver ? { driver: m.driver } : {}),
+        ...(m.limits ? { limits: m.limits } : {}),
+        ...(m.capabilities ? { capabilities: m.capabilities } : {}),
+      });
     }
     if (!merged.length) return;
     setState({ ...state, models: merged });

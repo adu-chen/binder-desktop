@@ -2127,7 +2127,13 @@ async function startTurnWithOptions(
           }
           agStore.finishMessage(sessionId, assistantId);
           agStore.settleStaleTurnTools(sessionId, turnId);
-          agStore.setTurnStatus(sessionId, turnId, ev.code === "AG_GATE_DENIED" || ev.code === "AG_GATE_OFFLINE" ? "gate_rejected" : "error");
+          agStore.setTurnStatus(
+            sessionId,
+            turnId,
+            ev.code === "AG_GATE_DENIED" || ev.code === "AG_GATE_OFFLINE" || ev.code === "AG_QUOTA_EXCEEDED"
+              ? "gate_rejected"
+              : "error",
+          );
           agStore.pushMessage(sessionId, {
             id: uid(),
             role: "assistant",
@@ -2135,10 +2141,15 @@ async function startTurnWithOptions(
             error: true,
             turnId,
             relPath: turnActiveDocPath ?? null,
-            turnStatus: ev.code === "AG_GATE_DENIED" || ev.code === "AG_GATE_OFFLINE" ? "gate_rejected" : "error",
+            turnStatus:
+              ev.code === "AG_GATE_DENIED" || ev.code === "AG_GATE_OFFLINE" || ev.code === "AG_QUOTA_EXCEEDED"
+                ? "gate_rejected"
+                : "error",
           });
           void saveCurrentTurn(
-            ev.code === "AG_GATE_DENIED" || ev.code === "AG_GATE_OFFLINE" ? "gate_rejected" : "error",
+            ev.code === "AG_GATE_DENIED" || ev.code === "AG_GATE_OFFLINE" || ev.code === "AG_QUOTA_EXCEEDED"
+              ? "gate_rejected"
+              : "error",
             turnActiveDocPath,
             { code: ev.code, message: ev.message, retriable: ev.retriable, diagnostic: failureDiagnostic(ev.diagnostic) },
           );

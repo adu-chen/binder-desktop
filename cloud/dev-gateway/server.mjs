@@ -18,6 +18,7 @@ import { recordUsage } from './usage.mjs';
 import { fetchPublicWebPage, searchPublicWeb, WebResearchError } from './web_research.mjs';
 
 const PORT = Number(process.env.GW_PORT) || 8787;
+const HOST = process.env.GW_HOST || '127.0.0.1';
 // Frozen at process start: editing files without restarting cannot claim a new build.
 const GATEWAY_BUILD = createHash('sha256')
   .update(readFileSync(new URL('./server.mjs', import.meta.url)))
@@ -403,8 +404,10 @@ const server = createServer(async (req, res) => {
         });
       }
     } finally {
-      // 仅在通过前置校验并进入上游流式调用后记账，落库真实 token/cache 计量（REQ-GW-003/006）。
-      recordUsage({ userId: verdict.userId, provider: name, model: body.model, usage: observedUsage });
+      // BYOK / 请求自带密钥透传不扣减平台日额度（ent::byok 契约）；仅平台密钥调用计入 usage。
+      if (keySource === 'env') {
+        recordUsage({ userId: verdict.userId, provider: name, model: body.model, usage: observedUsage });
+      }
     }
     if (!res.destroyed && !res.writableEnded) res.end();
     // 终态摘要放在响应收尾之后，作为该请求在日志里的最后一条记录。
@@ -429,7 +432,11 @@ const server = createServer(async (req, res) => {
       });
     }
     const abortController = new AbortController();
-    req.on('aborted', () => abortController.abort());
+    const onWebDisconnect = () => {
+      if (!res.writableEnded) abortController.abort();
+    };
+    req.once('aborted', onWebDisconnect);
+    res.once('close', onWebDisconnect);
     try {
       const payload =
         req.url === '/v1/web/search'
@@ -462,10 +469,11 @@ const server = createServer(async (req, res) => {
   json(res, 404, { error: 'not found' });
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, HOST, () => {
   const started = {
     ts: new Date().toISOString(),
     phase: 'gateway_started',
+    host: HOST,
     port: PORT,
     build: GATEWAY_BUILD,
     providers: Object.keys(PROVIDERS),
@@ -474,7 +482,7 @@ server.listen(PORT, () => {
   };
   appendGatewayLog(started);
   console.log(
-    `[dev-gateway] http://localhost:${PORT} build=${GATEWAY_BUILD} — providers: ${Object.keys(PROVIDERS).join(', ')} | 模块: providers/auth/gate/lic/byok/db(sqlite)/kms(信封)`,
+    `[dev-gateway] http://${HOST}:${PORT} build=${GATEWAY_BUILD} — providers: ${Object.keys(PROVIDERS).join(', ')} | 模块: providers/auth/gate/lic/byok/db(sqlite)/kms(信封)`,
   );
   console.log(`[dev-gateway] trace_log=${started.logFile} max_bytes=${LOG_MAX_BYTES}`);
 });
