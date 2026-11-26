@@ -16,6 +16,14 @@ export interface FunctionPlotOptions {
   height?: number;
   /** 采样点数，默认 480。 */
   samples?: number;
+  /** 首条曲线颜色（hex，如 "#1D4ED8"）。 */
+  strokeColor?: string;
+  /** 曲线线条粗细（px，默认 2，范围 1–5）。 */
+  strokeWidth?: number;
+  /** 是否显示网格线，默认 true。 */
+  showGrid?: boolean;
+  /** 可选图像标题。 */
+  title?: string;
 }
 
 const ALLOWED = /^[0-9xX+\-*/^().,\s a-z]*$/i;
@@ -82,7 +90,13 @@ export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
     if (options.yMax === undefined) yMax += pad;
   }
 
-  const margin = { left: 44, right: 16, top: 16, bottom: 32 };
+  const titleText = options.title?.trim() ?? "";
+  const showGrid = options.showGrid !== false;
+  const strokeWidth = Math.max(1, Math.min(5, Number(options.strokeWidth) || 2));
+  const primaryColor = options.strokeColor && /^#[0-9a-f]{6}$/i.test(options.strokeColor.trim())
+    ? options.strokeColor.trim()
+    : COLORS[0];
+  const margin = { left: 44, right: 16, top: titleText ? 30 : 16, bottom: 32 };
   const plotW = width - margin.left - margin.right;
   const plotH = height - margin.top - margin.bottom;
   const toX = (x: number) => margin.left + ((x - xMin) / (xMax - xMin)) * plotW;
@@ -93,6 +107,10 @@ export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Helvetica, Arial, sans-serif" font-size="11">`,
   );
   parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff"/>`);
+  if (titleText) {
+    const escTitle = titleText.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    parts.push(`<text x="${(width / 2).toFixed(1)}" y="18" text-anchor="middle" font-size="13" font-weight="600" fill="#0F172A">${escTitle}</text>`);
+  }
 
   // 网格与刻度
   const stepX = niceStep(xMax - xMin);
@@ -100,12 +118,16 @@ export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
   const grid: string[] = [];
   for (let x = Math.ceil(xMin / stepX) * stepX; x <= xMax + 1e-9; x += stepX) {
     const px = toX(x);
-    grid.push(`<line x1="${px.toFixed(1)}" y1="${margin.top}" x2="${px.toFixed(1)}" y2="${(margin.top + plotH).toFixed(1)}" stroke="#E5E7EB"/>`);
+    if (showGrid) {
+      grid.push(`<line x1="${px.toFixed(1)}" y1="${margin.top}" x2="${px.toFixed(1)}" y2="${(margin.top + plotH).toFixed(1)}" stroke="#E5E7EB"/>`);
+    }
     grid.push(`<text x="${px.toFixed(1)}" y="${(margin.top + plotH + 14).toFixed(1)}" text-anchor="middle" fill="#6B7280">${Number(x.toFixed(2))}</text>`);
   }
   for (let y = Math.ceil(yMin / stepY) * stepY; y <= yMax + 1e-9; y += stepY) {
     const py = toY(y);
-    grid.push(`<line x1="${margin.left}" y1="${py.toFixed(1)}" x2="${(margin.left + plotW).toFixed(1)}" y2="${py.toFixed(1)}" stroke="#E5E7EB"/>`);
+    if (showGrid) {
+      grid.push(`<line x1="${margin.left}" y1="${py.toFixed(1)}" x2="${(margin.left + plotW).toFixed(1)}" y2="${py.toFixed(1)}" stroke="#E5E7EB"/>`);
+    }
     grid.push(`<text x="${(margin.left - 6).toFixed(1)}" y="${(py + 4).toFixed(1)}" text-anchor="end" fill="#6B7280">${Number(y.toFixed(2))}</text>`);
   }
   parts.push(...grid);
@@ -120,7 +142,7 @@ export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
 
   // 曲线：连续有效点连成路径，遇到 NaN/越界断开
   series.forEach((values, index) => {
-    const color = COLORS[index % COLORS.length];
+    const color = index === 0 ? primaryColor : COLORS[index % COLORS.length];
     let path = "";
     let open = false;
     values.forEach((value, sampleIndex) => {
@@ -134,7 +156,7 @@ export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
       open = true;
     });
     if (path) {
-      parts.push(`<path d="${path.trim()}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`);
+      parts.push(`<path d="${path.trim()}" fill="none" stroke="${color}" stroke-width="${strokeWidth}" stroke-linecap="round"/>`);
     }
   });
 

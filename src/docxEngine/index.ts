@@ -108,6 +108,13 @@ export {
   type DocxV2SessionEntry,
 } from './v2SessionStore'
 export {
+  buildCommentsXml,
+  COMMENTS_CONTENT_TYPE,
+  COMMENTS_PART_PATH,
+  COMMENTS_REL_TYPE,
+  ensureCommentsPackageEntries,
+} from './commentsPatch'
+export {
   buildEmptyNotesXml,
   deleteNoteInXml,
   ensureContentTypeOverride,

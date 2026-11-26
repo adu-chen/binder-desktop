@@ -98,15 +98,19 @@ export function recordDocxV2NoteOverride(
 
 export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | undefined {
   const entry = sessions.get(relPath);
-  if (!entry) return undefined;
-  const hasStyles = Object.keys(entry.styleOverrides).length > 0;
-  const hasHf = Object.keys(entry.headerFooterOverrides).length > 0;
-  const hasNotes = Object.keys(entry.noteOverrides).length > 0;
-  if (!hasStyles && !hasHf && !hasNotes) return undefined;
+  const extraComments = standaloneComments.get(relPath) ?? [];
+  const comments = entry ? entry.comments : extraComments;
+  if (!entry && comments.length === 0) return undefined;
+  const hasStyles = Boolean(entry && Object.keys(entry.styleOverrides).length > 0);
+  const hasHf = Boolean(entry && Object.keys(entry.headerFooterOverrides).length > 0);
+  const hasNotes = Boolean(entry && Object.keys(entry.noteOverrides).length > 0);
+  const hasComments = comments.length > 0;
+  if (!hasStyles && !hasHf && !hasNotes && !hasComments) return undefined;
   return {
-    ...(hasStyles ? { styleOverrides: { ...entry.styleOverrides } } : {}),
-    ...(hasHf ? { headerFooterOverrides: { ...entry.headerFooterOverrides } } : {}),
-    ...(hasNotes ? { noteOverrides: { ...entry.noteOverrides } } : {}),
+    ...(hasStyles && entry ? { styleOverrides: { ...entry.styleOverrides } } : {}),
+    ...(hasHf && entry ? { headerFooterOverrides: { ...entry.headerFooterOverrides } } : {}),
+    ...(hasNotes && entry ? { noteOverrides: { ...entry.noteOverrides } } : {}),
+    ...(hasComments ? { comments: [...comments] } : {}),
   };
 }
 

@@ -6015,3 +6015,18 @@ html.ed-focus-mode .work {
   color: var(--ink, #0f172a);
   line-height: 1.45;
 }
+
+/* DOCX2-DEEP-FIX-01: 符号栏单行不裁切（VULN-P2-01）+ 柱状图标题 */
+.ed-rb-symbol-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+}
+.ed-column-title {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink, #0f172a);
+  margin-bottom: 6px;
+}

@@ -15,9 +15,11 @@ const KIND_LABEL: Record<string, string> = {
   table: "表格",
   image: "图片",
   shape: "形状",
+  columnChart: "柱状图",
+  callout: "提示框",
   coverPage: "封面",
   tocBlock: "目录",
-  protectedDocxObject: "受保护对象",
+  protectedDocxObject: "文本框 / 受保护对象",
 };
 
 type TableBorderStyle = "" | "grid" | "horizontal" | "none";
@@ -180,6 +182,16 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
   const [cellVAlign, setCellVAlign] = useState<"" | "top" | "center" | "bottom">("");
   const [repeatHeader, setRepeatHeader] = useState(false);
   const [tablePreset, setTablePreset] = useState<TableStylePresetId>("");
+  const [strokeWidthPx, setStrokeWidthPx] = useState("1");
+  const [shapeText, setShapeText] = useState("");
+  const [chartTitle, setChartTitle] = useState("");
+  const [chartBarColor, setChartBarColor] = useState("#4679a8");
+  const [boxBorderColor, setBoxBorderColor] = useState("#2563EB");
+  const [boxBgColor, setBoxBgColor] = useState("#EFF6FF");
+  const [tbWidthPt, setTbWidthPt] = useState("240");
+  const [tbHeightPt, setTbHeightPt] = useState("96");
+  const [tbBorderColor, setTbBorderColor] = useState("#111827");
+  const [tbBgColor, setTbBgColor] = useState("#FFFFFF");
 
   const node = editor && pos !== null ? editor.state.doc.nodeAt(pos) : null;
   useEffect(() => {
@@ -189,11 +201,29 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
       setRotation(String(node.attrs.rotation ?? 0));
       setWidth(String(node.attrs.width ?? ""));
       setHeight(String(node.attrs.height ?? ""));
+      setStrokeWidthPx(String(node.attrs.strokeWidthPx ?? 1));
+      setShapeText(String(node.attrs.text ?? ""));
       setAlt(String(node.attrs.alt ?? ""));
       setCropTop(String(clampImageCropPercent(node.attrs.cropTop)));
       setCropRight(String(clampImageCropPercent(node.attrs.cropRight)));
       setCropBottom(String(clampImageCropPercent(node.attrs.cropBottom)));
       setCropLeft(String(clampImageCropPercent(node.attrs.cropLeft)));
+    } else if (node.type.name === "columnChart") {
+      setChartTitle(String(node.attrs.title ?? ""));
+      setChartBarColor(String(node.attrs.barColor ?? "#4679a8"));
+    } else if (node.type.name === "callout") {
+      setBoxBorderColor(String(node.attrs.borderColor ?? "#2563EB"));
+      setBoxBgColor(String(node.attrs.bgColor ?? "#EFF6FF"));
+    } else if (node.type.name === "protectedDocxObject" && node.attrs.docxProtectedKind === "textbox") {
+      const style = String(node.attrs.paperStyle ?? "");
+      const wMatch = style.match(/width:\s*(\d+)/i);
+      const hMatch = style.match(/min-height:\s*(\d+)/i);
+      const bcMatch = style.match(/border-color:\s*(#[0-9a-f]{6})/i);
+      const bgMatch = style.match(/background:\s*(#[0-9a-f]{6})/i);
+      setTbWidthPt(wMatch?.[1] ?? "240");
+      setTbHeightPt(hMatch?.[1] ?? "96");
+      setTbBorderColor(bcMatch?.[1] ?? "#111827");
+      setTbBgColor(bgMatch?.[1] ?? "#FFFFFF");
     } else if (node.type.name === "table") {
       const b = node.attrs.borderStyle;
       setTableBorder(b === "grid" || b === "horizontal" || b === "none" ? b : "");
@@ -242,18 +272,81 @@ export function ObjectPropertiesPanel({ editor, pos, onClose }: ObjectProperties
           event.preventDefault();
           if (editor.state.doc.nodeAt(pos) !== node) return;
           const tr = editor.state.tr;
-          if (updateObjectAttrs(tr, pos, { width: Number(width), height: Number(height), rotation: Number(rotation), ...paint })) editor.view.dispatch(tr);
+          if (updateObjectAttrs(tr, pos, {
+            width: Number(width),
+            height: Number(height),
+            rotation: Number(rotation),
+            strokeWidthPx: Math.max(0.5, Math.min(12, Number(strokeWidthPx) || 1)),
+            text: shapeText,
+            ...paint,
+          })) editor.view.dispatch(tr);
           onClose();
         }}>
           <label>宽度(px)<input required type="number" min="1" max="10000" step="any" value={width} onChange={e => setWidth(e.target.value)} /></label>
           <label>高度(px)<input required type="number" min="1" max="10000" step="any" value={height} onChange={e => setHeight(e.target.value)} /></label>
           <label>旋转角度<input required type="number" min="0" max="359.99" step="any" value={rotation} onChange={e => setRotation(e.target.value)} /></label>
+          <label>边框粗细(px)<input aria-label="形状边框粗细" type="number" min="0.5" max="12" step="0.5" value={strokeWidthPx} onChange={e => setStrokeWidthPx(e.target.value)} /></label>
+          <label>形状文字<input aria-label="形状文字" type="text" value={shapeText} onChange={e => setShapeText(e.target.value)} placeholder="可选内嵌文字…" /></label>
           {([["fillColor", "填充"], ["strokeColor", "描边"]] as const).map(([key, label]) => (
             <label key={key}>{label}<input type="color" value={`#${String(paint[key] ?? node.attrs[key] ?? (key === "fillColor" ? "E0F2FE" : "0369A1")).replace(/^#/, "")}`}
               onChange={e => setPaint({ ...paint, [key]: e.target.value.slice(1).toUpperCase() })} /></label>
           ))}
           <button type="submit">应用</button>
         </form>
+      )}
+      {node.type.name === "columnChart" && (
+        <div className="ed-object-props-form">
+          <label>图表标题<input aria-label="图表标题" value={chartTitle} onChange={e => setChartTitle(e.target.value)} placeholder="输入图表标题…" /></label>
+          <label>柱子颜色<input aria-label="柱子颜色" type="color" value={chartBarColor} onChange={e => setChartBarColor(e.target.value)} /></label>
+          <button
+            type="button"
+            onClick={() => {
+              const tr = editor.state.tr;
+              if (updateObjectAttrs(tr, pos, { title: chartTitle.trim(), barColor: chartBarColor })) {
+                editor.view.dispatch(tr);
+              }
+            }}
+          >
+            应用图表样式
+          </button>
+        </div>
+      )}
+      {node.type.name === "callout" && (
+        <div className="ed-object-props-form">
+          <label>边框颜色<input aria-label="提示框边框颜色" type="color" value={boxBorderColor} onChange={e => setBoxBorderColor(e.target.value)} /></label>
+          <label>背景底色<input aria-label="提示框背景底色" type="color" value={boxBgColor} onChange={e => setBoxBgColor(e.target.value)} /></label>
+          <button
+            type="button"
+            onClick={() => {
+              const tr = editor.state.tr;
+              if (updateObjectAttrs(tr, pos, { borderColor: boxBorderColor, bgColor: boxBgColor })) {
+                editor.view.dispatch(tr);
+              }
+            }}
+          >
+            应用提示框样式
+          </button>
+        </div>
+      )}
+      {node.type.name === "protectedDocxObject" && node.attrs.docxProtectedKind === "textbox" && (
+        <div className="ed-object-props-form">
+          <label>宽度(pt)<input aria-label="文本框宽度" type="number" min="80" max="500" value={tbWidthPt} onChange={e => setTbWidthPt(e.target.value)} /></label>
+          <label>最小高度(pt)<input aria-label="文本框高度" type="number" min="40" max="600" value={tbHeightPt} onChange={e => setTbHeightPt(e.target.value)} /></label>
+          <label>边框颜色<input aria-label="文本框边框颜色" type="color" value={tbBorderColor} onChange={e => setTbBorderColor(e.target.value)} /></label>
+          <label>背景底色<input aria-label="文本框背景底色" type="color" value={tbBgColor} onChange={e => setTbBgColor(e.target.value)} /></label>
+          <button
+            type="button"
+            onClick={() => {
+              const paperStyle = `width:${Math.max(80, Number(tbWidthPt) || 240)}pt; min-height:${Math.max(40, Number(tbHeightPt) || 96)}pt; border-color:${tbBorderColor}; background:${tbBgColor}`;
+              const tr = editor.state.tr;
+              if (updateObjectAttrs(tr, pos, { paperStyle })) {
+                editor.view.dispatch(tr);
+              }
+            }}
+          >
+            应用文本框样式
+          </button>
+        </div>
       )}
       {node.type.name === "image" && (
         <div className="ed-object-props-form">

@@ -28,6 +28,16 @@ export const ColumnChart = Node.create({
         parseHTML: el => readColumns(el),
         renderHTML: attrs => ({ "data-columns": JSON.stringify(attrs.columns) }),
       },
+      title: {
+        default: "",
+        parseHTML: el => el.getAttribute("data-chart-title") ?? "",
+        renderHTML: attrs => (attrs.title ? { "data-chart-title": String(attrs.title) } : {}),
+      },
+      barColor: {
+        default: "#4679a8",
+        parseHTML: el => el.getAttribute("data-bar-color") ?? "#4679a8",
+        renderHTML: attrs => (attrs.barColor ? { "data-bar-color": String(attrs.barColor) } : {}),
+      },
     };
   },
   parseHTML() { return [{ tag: 'div[data-type="columnChart"]', getAttrs: el => readColumns(el) ? {} : false }]; },
@@ -37,6 +47,8 @@ export const ColumnChart = Node.create({
       const dom = document.createElement("figure");
       dom.className = "ed-column-chart";
       dom.contentEditable = "false";
+      const caption = document.createElement("figcaption");
+      caption.className = "ed-column-title";
       const plot = document.createElement("div");
       plot.className = "ed-column-plot";
       const details = document.createElement("details");
@@ -52,7 +64,7 @@ export const ColumnChart = Node.create({
       submit.textContent = "应用";
       form.append(fields, add, submit);
       details.append(summary, form);
-      dom.append(plot, details);
+      dom.append(caption, plot, details);
       let current = node;
       function appendRow(column: Column) {
         const line = document.createElement("div");
@@ -76,6 +88,10 @@ export const ColumnChart = Node.create({
       }
       function render() {
         const rows: Column[] = current.attrs.columns;
+        const chartTitle = typeof current.attrs.title === "string" ? current.attrs.title.trim() : "";
+        const barColor = typeof current.attrs.barColor === "string" && current.attrs.barColor ? current.attrs.barColor : "#4679a8";
+        caption.textContent = chartTitle;
+        caption.hidden = !chartTitle;
         fields.replaceChildren();
         plot.replaceChildren();
         const values = rows.map(row => Number(row.value));
@@ -93,6 +109,7 @@ export const ColumnChart = Node.create({
           const v = Number(row.value);
           bar.style.bottom = ((Math.min(v, 0) / scale - low / scale) / span * 100) + "%";
           bar.style.height = (Math.abs(v / scale) / span * 100) + "%";
+          bar.style.background = barColor;
           const label = document.createElement("span");
           label.textContent = row.label + " · " + row.value;
           item.append(bar, label);
@@ -128,7 +145,10 @@ export const ColumnChart = Node.create({
       return { dom, stopEvent: event => dom.contains(event.target as HTMLElement), ignoreMutation: () => true,
         update(next) {
           if (next.type !== current.type) return false;
-          const changed = JSON.stringify(next.attrs.columns) !== JSON.stringify(current.attrs.columns);
+          const changed =
+            JSON.stringify(next.attrs.columns) !== JSON.stringify(current.attrs.columns)
+            || next.attrs.title !== current.attrs.title
+            || next.attrs.barColor !== current.attrs.barColor;
           current = next;
           if (changed) render();
           return true;

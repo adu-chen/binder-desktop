@@ -15,8 +15,11 @@ import {
 } from "../../store/edViewPrefsStore";
 import type { PageSetupMeta } from "../../services/docService";
 import { edStore, type EditFormat, type TabState } from "../../store/edStore";
-import { FunctionPlotDialog } from "./FunctionPlotDialog";
-import { writeEditMedia } from "../../services/docService";
+import { FunctionPlotDialog, type FunctionPlotSpec } from "./FunctionPlotDialog";
+import {
+  importProjectImageData,
+  writeEditMedia,
+} from "../../services/docService";
 import { triggerActiveSave } from "../../services/edLocate";
 import { TbBtn } from "./edToolbarParts";
 import { canRunEdCommand, isEdCommandActive, runEdCommand } from "./edCommands";
@@ -924,34 +927,53 @@ export function EditorToolbar({
     runEdCommand(editor, "insertCallout");
   };
 
+  /** 顶层块插入守卫（VULN-P1-02 / VULN-P1-05）：若光标位于 callout/table/blockquote 容器内，自动跳出至容器后插入并滚入视口。 */
+  const insertTopLevelBlock = (content: Record<string, unknown>) => {
+    const $from = editor.state?.selection?.$from;
+    let exitPos: number | null = null;
+    if ($from) {
+      for (let depth = $from.depth; depth >= 1; depth -= 1) {
+        const name = $from.node(depth).type.name;
+        if (name === "callout" || name === "table" || name === "blockquote") {
+          exitPos = $from.after(depth);
+        }
+      }
+    }
+    const base = exitPos !== null ? chain().insertContentAt(exitPos, content) : chain().insertContent(content);
+    const maybeScroll = base as unknown as { scrollIntoView?: () => { run: () => void }; run: () => void };
+    if (typeof maybeScroll.scrollIntoView === "function") {
+      maybeScroll.scrollIntoView().run();
+    } else {
+      maybeScroll.run();
+    }
+  };
+
   // Binder 新建浮动文本框：先以无 docxIndex 的受保护文本布局进入编辑器，
   // 保存时由 native_docx 生成 VML textbox；重开后沿用可编辑受保护文本布局。
   const insertFloatingTextBox = () => {
-    chain()
-      .insertContent({
-        type: "protectedDocxObject",
-        attrs: {
-          docxProtected: "1",
-          docxProtectedKind: "textbox",
-          binderAuthored: "1",
-          editLayout: "1",
-          fallback: "",
-          paperStyle: "width:240pt; min-height:96pt",
+    insertTopLevelBlock({
+      type: "protectedDocxObject",
+      attrs: {
+        docxProtected: "1",
+        docxProtectedKind: "textbox",
+        binderAuthored: "1",
+        editLayout: "1",
+        fallback: "",
+        paperStyle: "width:240pt; min-height:96pt",
+      },
+      content: [
+        {
+          type: "protectedDocxLine",
+          content: [
+            {
+              type: "protectedDocxRun",
+              attrs: { slot: 0 },
+              content: [{ type: "text", text: "请输入文本框内容" }],
+            },
+          ],
         },
-        content: [
-          {
-            type: "protectedDocxLine",
-            content: [
-              {
-                type: "protectedDocxRun",
-                attrs: { slot: 0 },
-                content: [{ type: "text", text: "请输入文本框内容" }],
-              },
-            ],
-          },
-        ],
-      })
-      .run();
+      ],
+    });
   };
 
   const insertTableOfContents = () => runEdCommand(editor, "insertToc");
@@ -1062,9 +1084,41 @@ export function EditorToolbar({
     chain().setImage({ src: trimmed }).run();
     setImageUrlDraft({ open: false, value: "" });
   };
-  const insertFunctionPlot = async (svg: string) => {
+  const insertFunctionPlot = async (
+    svg: string,
+    spec?: FunctionPlotSpec,
+    pngDataUrl?: string | null,
+  ) => {
     const snapshot = edStore.getSnapshot();
     if (!snapshot.openPath) throw new Error("没有打开的文档");
+    const specJson = spec ? JSON.stringify(spec) : null;
+    const alt = spec?.title?.trim() || "函数图像";
+    // VULN-P0-02：DOCX 模式优先走高分 PNG 受控媒体导入 + asset:// 投影，彻底消除 [?] 裂图与 DOC_LAYOUT_IMAGE_FAILED
+    if (editFormat === "html" && pngDataUrl) {
+      const imported = await importProjectImageData(
+        snapshot.openPath,
+        `function-plot-${Date.now()}.png`,
+        pngDataUrl,
+        snapshot.baseline,
+      );
+      insertTopLevelBlock({
+        type: "paragraph",
+        attrs: { textAlign: "center" },
+        content: [
+          {
+            type: "image",
+            attrs: {
+              src: imported.displaySrc || pngDataUrl,
+              binderMediaSrc: imported.mediaRef,
+              alt,
+              width: "480",
+              fnPlotSpec: specJson,
+            },
+          },
+        ],
+      });
+      return;
+    }
     const bytes = new TextEncoder().encode(svg);
     const { src } = await writeEditMedia(
       snapshot.openPath,
@@ -1072,7 +1126,16 @@ export function EditorToolbar({
       bytes,
       snapshot.baseline,
     );
-    chain().setImage({ src }).run();
+    const fallbackSrc = src.startsWith("data:") || src.startsWith("http") || src.startsWith("asset:")
+      ? src
+      : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    chain()
+      .insertContent({
+        type: "image",
+        attrs: { src: fallbackSrc, alt, width: "480", fnPlotSpec: specJson },
+      })
+      .scrollIntoView()
+      .run();
   };
   const saveCurrent = async () => {
     if (saveState === "saving") return;
@@ -1890,12 +1953,12 @@ export function EditorToolbar({
                             <RibbonBigButton icon="clear" label="分隔线" title="插入水平分隔线" onClick={() => runEdCommand(editor, "insertHorizontalRule")} />
                             <RibbonBigButton icon="cover" label="封面" title={hasCoverPage ? "文档已含封面页" : "插入封面"} disabled={hasCoverPage} onClick={insertCoverPage} />
                             <RibbonBigButton icon="callout" label="提示框" title="插入边框底纹框" onClick={insertCalloutBox} />
-                            <RibbonBigButton icon="table" label="柱状图" title="插入柱状图" onClick={() => chain().insertContent({ type: "columnChart" }).run()} />
+                            <RibbonBigButton icon="table" label="柱状图" title="插入柱状图" onClick={() => insertTopLevelBlock({ type: "columnChart" })} />
                             <RibbonMenu icon="callout" title="插入形状" label="形状" big>
                               {Object.entries({ rect: "矩形", roundRect: "圆角矩形", ellipse: "椭圆", line: "直线", arrow: "箭头" }).map(([preset, label]) => (
-                                <TbBtn key={preset} title={`插入${label}`} onClick={() => chain().insertContent({
+                                <TbBtn key={preset} title={`插入${label}`} onClick={() => insertTopLevelBlock({
                                   type: "shape", attrs: { preset, width: 160, height: ["line", "arrow"].includes(preset) ? 16 : 90 },
-                                }).run()}>{label}</TbBtn>
+                                })}>{label}</TbBtn>
                               ))}
                             </RibbonMenu>
                             <RibbonBigButton icon="textBox" label="文本框" title="插入浮动文本框" onClick={insertFloatingTextBox} />

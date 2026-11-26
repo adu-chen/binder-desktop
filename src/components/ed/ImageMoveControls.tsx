@@ -27,6 +27,7 @@ interface ImageControlView {
   alt: string | null;
   width: string | null;
   alignment: "left" | "center" | "right";
+  fnPlotSpec: string | null;
 }
 
 function currentImageAlignment(editor: Editor, imagePos: number): ImageControlView["alignment"] {
@@ -47,10 +48,12 @@ export function ImageMoveControls({
   editor,
   enabled = true,
   onProperties,
+  onEditFunctionPlot,
 }: {
   editor: Editor | null;
   enabled?: boolean;
   onProperties?: (pos: number) => void;
+  onEditFunctionPlot?: (pos: number, specJson: string) => void;
 }) {
   const [view, setView] = useState<ImageControlView | null>(null);
   // 图片右键（CTX-MENU-01）：删除图片快捷入口（stopPropagation 避免冒泡到编辑器右键）。
@@ -74,6 +77,7 @@ export function ImageMoveControls({
           alt: typeof attributes.alt === "string" ? attributes.alt : null,
           width: typeof attributes.width === "string" ? attributes.width : null,
           alignment: currentImageAlignment(editor, snapshot.imagePos),
+          fnPlotSpec: typeof attributes.fnPlotSpec === "string" ? attributes.fnPlotSpec : null,
         }
       : null);
   }, [editor, enabled]);
@@ -197,6 +201,19 @@ export function ImageMoveControls({
           }}
         >
           属性
+        </button>
+      )}
+      {onEditFunctionPlot && view.fnPlotSpec && (
+        <button
+          type="button"
+          aria-label="编辑函数图像参数与样式"
+          title="重新打开函数图像编辑器修改表达式、范围与线条样式"
+          onClick={() => {
+            const snap = editor ? activeImageSnapshot(editor) : null;
+            if (snap && view.fnPlotSpec) onEditFunctionPlot(snap.imagePos, view.fnPlotSpec);
+          }}
+        >
+          编辑函数
         </button>
       )}
       {altDraft.open && (

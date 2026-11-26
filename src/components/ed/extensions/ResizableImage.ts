@@ -145,6 +145,12 @@ export const ResizableImage = Image.extend({
         parseHTML: (el) => clampImageCropPercent(el.getAttribute("data-crop-left")),
         renderHTML: (attrs) => (clampImageCropPercent(attrs.cropLeft) > 0 ? { "data-crop-left": String(clampImageCropPercent(attrs.cropLeft)) } : {}),
       },
+      /** 函数图像可二次编辑元数据（JSON 字符串，VULN-P0-02）。 */
+      fnPlotSpec: {
+        default: null as string | null,
+        parseHTML: (el) => el.getAttribute("data-fnplot-spec"),
+        renderHTML: (attrs) => (attrs.fnPlotSpec ? { "data-fnplot-spec": String(attrs.fnPlotSpec) } : {}),
+      },
     };
   },
 

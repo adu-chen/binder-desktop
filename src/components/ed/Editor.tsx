@@ -109,6 +109,7 @@ import { HeaderFooterInlineBar, type HeaderFooterKind } from "./HeaderFooterInli
 import { NotesEditorPanel } from "./NotesEditorPanel";
 import { QualityCheckPanel } from "./QualityCheckPanel";
 import { CommentsPanel } from "./CommentsPanel";
+import { FunctionPlotDialog, type FunctionPlotSpec } from "./FunctionPlotDialog";
 import {
   parseHeaderFooterTextToSpecs,
   recordDocxV2HeaderFooterOverride,
@@ -929,7 +930,21 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [qcPanelOpen, setQcPanelOpen] = useState(false);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
+  const [editingFnPlot, setEditingFnPlot] = useState<{ pos: number; spec: FunctionPlotSpec } | null>(null);
   const [focusMode, setFocusMode] = useState(false);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "u") return;
+      const active = editorInstanceRef.current;
+      if (!active || !active.isFocused || editFormat !== "html") return;
+      event.preventDefault();
+      active.chain().focus().toggleUnderline().run();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [editFormat]);
+
   useEffect(() => {
     if (typeof document === "undefined") return;
     document.documentElement.classList.toggle("ed-focus-mode", focusMode);
@@ -3336,6 +3351,51 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         editor={editor}
         enabled={!loading}
         onProperties={setPropsPanel}
+        onEditFunctionPlot={(pos, specJson) => {
+          try {
+            const parsed = JSON.parse(specJson) as FunctionPlotSpec;
+            if (parsed && typeof parsed.expressions === "string") {
+              setEditingFnPlot({ pos, spec: parsed });
+            }
+          } catch {
+            // 忽略非法 JSON 规格
+          }
+        }}
+      />
+      <FunctionPlotDialog
+        open={Boolean(editingFnPlot)}
+        initialSpec={editingFnPlot?.spec ?? null}
+        onClose={() => setEditingFnPlot(null)}
+        onInsert={async (svg, spec, pngDataUrl) => {
+          if (!editor || !editingFnPlot || !openPath) return;
+          const targetNode = editor.state.doc.nodeAt(editingFnPlot.pos);
+          if (!targetNode || targetNode.type.name !== "image") return;
+          const specJson = spec ? JSON.stringify(spec) : targetNode.attrs.fnPlotSpec;
+          const alt = spec?.title?.trim() || targetNode.attrs.alt || "函数图像";
+          let nextSrc = pngDataUrl || `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+          let nextMediaSrc = targetNode.attrs.binderMediaSrc ?? null;
+          if (editFormat === "html" && pngDataUrl) {
+            const imported = await importProjectImageData(
+              openPath,
+              `function-plot-${Date.now()}.png`,
+              pngDataUrl,
+              edStore.getSnapshot().baseline,
+            );
+            nextMediaSrc = imported.mediaRef;
+            nextSrc = imported.displaySrc || pngDataUrl;
+          }
+          editor.view.dispatch(
+            editor.state.tr.setNodeMarkup(editingFnPlot.pos, undefined, {
+              ...targetNode.attrs,
+              src: nextSrc,
+              binderMediaSrc: nextMediaSrc,
+              alt,
+              fnPlotSpec: specJson,
+              ooxmlOriginalXml: null,
+            }),
+          );
+          setEditingFnPlot(null);
+        }}
       />
       <EditorStatusBar
         editor={editor}

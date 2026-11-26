@@ -2014,3 +2014,170 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
     }
   });
 });
+
+// covers: BR-DOC-DATA-002, BR-ED-DATA-003, BR-ED-DATA-007
+describe("DOCX2-DEEP-FIX-01: P0 零数据丢失守卫 / 函数图像样式与二次编辑 / 对象属性与批注落盘", () => {
+  it("VULN-P0-01 + P1-04: pmToDocxPatch 对新建高级块抛出安全回退、不丢纯格式改动并落盘 word/comments.xml", async () => {
+    const { patchDocxFromPmJson } = await import("../../docxEngine/index");
+    const JSZip = (await import("jszip")).default;
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
+    );
+    const origPara = '<w:p><w:r><w:t>Hello</w:t></w:r></w:p>';
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${origPara}<w:sectPr/></w:body></w:document>`,
+    );
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+
+    // 1. 新建 callout / columnChart / math 必须触发回退而非静默丢失
+    await expect(
+      patchDocxFromPmJson(baseBytes, {
+        type: "doc",
+        content: [{ type: "callout", content: [{ type: "paragraph", content: [{ type: "text", text: "提示" }] }] }],
+      }),
+    ).rejects.toThrow(/DOCX_V2_PATCH_REQUIRES_NATIVE_FALLBACK/);
+
+    await expect(
+      patchDocxFromPmJson(baseBytes, {
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "math", attrs: { latex: "E=mc^2", display: "inline" } }] }],
+      }),
+    ).rejects.toThrow(/DOCX_V2_PATCH_REQUIRES_NATIVE_FALLBACK: math/);
+
+    // 2. 仅改格式（加粗）不改文字 + 新增分隔线 + 批注落盘 word/comments.xml
+    const res = await patchDocxFromPmJson(
+      baseBytes,
+      {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            attrs: { docxIndex: "0", ooxmlOriginalXml: origPara },
+            content: [{ type: "text", text: "Hello", marks: [{ type: "bold" }] }],
+          },
+          { type: "horizontalRule", attrs: { dataPageBreak: "1" } },
+        ],
+      },
+      {
+        comments: [
+          {
+            id: "cmt_1",
+            author: "审阅者",
+            text: "请核实数据",
+            quote: "Hello",
+            blockId: null,
+            resolved: false,
+            createdAt: "2026-11-26 02:00",
+          },
+        ],
+      },
+    );
+    const outZip = await JSZip.loadAsync(res.bytes);
+    const outDoc = await outZip.file("word/document.xml")!.async("string");
+    expect(outDoc).toContain("<w:b/>");
+    expect(outDoc).toContain('w:type="page"');
+    const commentsXml = await outZip.file("word/comments.xml")?.async("string");
+    expect(commentsXml).toContain("请核实数据");
+  });
+
+  it("VULN-P0-02: 函数图像支持颜色/线条粗细/网格线/标题样式及二次编辑模式", async () => {
+    const { buildFunctionPlotSvg } = await import("../../services/edFunctionPlot");
+    const { FunctionPlotDialog } = await import("./FunctionPlotDialog");
+
+    const svg = buildFunctionPlotSvg({
+      expressions: ["sin(x) * 3"],
+      xMin: -6,
+      xMax: 6,
+      strokeColor: "#DC2626",
+      strokeWidth: 3.5,
+      showGrid: false,
+      title: "正弦波测试",
+    });
+    expect(svg).toContain('stroke="#DC2626"');
+    expect(svg).toContain('stroke-width="3.5"');
+    expect(svg).toContain("正弦波测试");
+    expect(svg).not.toContain('stroke="#E5E7EB"');
+
+    const onInsert = vi.fn();
+    render(
+      <FunctionPlotDialog
+        open={true}
+        onClose={vi.fn()}
+        onInsert={onInsert}
+        initialSpec={{
+          expressions: "cos(x)",
+          xMin: "-3",
+          xMax: "3",
+          yMin: "",
+          yMax: "",
+          strokeColor: "#15803D",
+          strokeWidth: 3,
+          showGrid: true,
+          title: "余弦曲线",
+        }}
+      />,
+    );
+    expect(screen.getByText("编辑函数图像")).toBeTruthy();
+    expect(screen.getByLabelText("曲线颜色")).toBeTruthy();
+    expect(screen.getByLabelText("线条粗细")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "更新图像" })).toBeTruthy();
+  });
+
+  it("VULN-P1-02/03: ObjectPropertiesPanel 支持柱状图/提示框/文本框/形状线粗与文字属性编辑", async () => {
+    const { ObjectPropertiesPanel } = await import("./ObjectPropertiesPanel");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          { type: "columnChart" },
+          {
+            type: "callout",
+            attrs: { borderColor: "#2563EB", bgColor: "#EFF6FF" },
+            content: [{ type: "paragraph", content: [{ type: "text", text: "提示" }] }],
+          },
+        ],
+      },
+    });
+
+    try {
+      let chartPos = -1;
+      let calloutPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === "columnChart") chartPos = pos;
+        if (node.type.name === "callout") calloutPos = pos;
+      });
+      expect(chartPos).toBeGreaterThanOrEqual(0);
+      expect(calloutPos).toBeGreaterThanOrEqual(0);
+
+      const { rerender } = render(<ObjectPropertiesPanel editor={editor} pos={chartPos} onClose={vi.fn()} />);
+      fireEvent.change(screen.getByLabelText("图表标题"), { target: { value: "季度营收" } });
+      fireEvent.change(screen.getByLabelText("柱子颜色"), { target: { value: "#dc2626" } });
+      fireEvent.click(screen.getByRole("button", { name: "应用图表样式" }));
+      expect(editor.state.doc.nodeAt(chartPos)?.attrs?.title).toBe("季度营收");
+      expect(editor.state.doc.nodeAt(chartPos)?.attrs?.barColor).toBe("#dc2626");
+
+      rerender(<ObjectPropertiesPanel editor={editor} pos={calloutPos} onClose={vi.fn()} />);
+      fireEvent.change(screen.getByLabelText("提示框边框颜色"), { target: { value: "#16a34a" } });
+      fireEvent.click(screen.getByRole("button", { name: "应用提示框样式" }));
+      expect(editor.state.doc.nodeAt(calloutPos)?.attrs?.borderColor).toBe("#16a34a");
+    } finally {
+      editor.destroy();
+    }
+  });
+});

@@ -22,6 +22,12 @@ import {
   upsertNoteInXml,
   type NotePartOverrides,
 } from "./notesPatch";
+import {
+  buildCommentsXml,
+  COMMENTS_PART_PATH,
+  ensureCommentsPackageEntries,
+} from "./commentsPatch";
+import type { DocxV2CommentItem } from "./v2SessionStore";
 import type { CellBorders, TableBorders, TabStop } from "./types";
 
 type BorderSideSpec = CellBorders["top"];
@@ -39,6 +45,8 @@ export interface PatchDocxOptions {
   >;
   /** 需要同步回写的脚注/尾注变更（自动维护 Content_Types 与 document.xml.rels） */
   noteOverrides?: Partial<Record<NoteKind, NotePartOverrides>>;
+  /** 需要同步回写的文档批注列表（写入 word/comments.xml 与包关系） */
+  comments?: readonly DocxV2CommentItem[];
 }
 
 export interface PatchDocxStats {
@@ -312,7 +320,8 @@ function buildTableXml(node: JSONContent): string {
         : "<w:p/>";
       return `<w:tc>${tcPr}${paras}</w:tc>`;
     }).join("");
-    return `<w:tr>${cellsXml}</w:tr>`;
+    const trPr = row.attrs?.repeatHeader === true ? "<w:trPr><w:tblHeader/></w:trPr>" : "";
+    return `<w:tr>${trPr}${cellsXml}</w:tr>`;
   }).join("");
 
   return `<w:tbl>${tblPr}${gridCols}${rowsXml}</w:tbl>`;
@@ -330,12 +339,83 @@ function flattenListNodes(node: JSONContent, out: JSONContent[]): void {
       if (child.type === "bulletList" || child.type === "orderedList") {
         flattenListNodes(child, out);
       } else {
-        out.push(child);
+        out.push({
+          ...child,
+          attrs: {
+            ...(child.attrs ?? {}),
+            __fromListWrapper: true,
+          },
+        });
       }
     }
     return;
   }
   out.push(node);
+}
+
+function paragraphNeedsNativeFallback(node: JSONContent, origXml: string | null): string | null {
+  const children = Array.isArray(node.content) ? node.content : [];
+  for (const child of children) {
+    if (child.type === "math") return "math";
+    if (child.type === "image" && typeof child.attrs?.ooxmlOriginalXml !== "string") {
+      return "new_image";
+    }
+    if (Array.isArray(child.marks)) {
+      for (const m of child.marks) {
+        if (m.type === "link" && (!origXml || !origXml.includes("<w:hyperlink"))) {
+          return "new_hyperlink";
+        }
+      }
+    }
+  }
+  if (node.attrs?.__fromListWrapper && !node.attrs?.ooxmlNumId && (!origXml || !origXml.includes("<w:numPr"))) {
+    return "new_list_without_numid";
+  }
+  return null;
+}
+
+function paragraphFormattingDiffers(origXml: string, node: JSONContent): boolean {
+  const attrs = node.attrs ?? {};
+  if (attrs.keepNext === true && !origXml.includes("<w:keepNext")) return true;
+  if (attrs.keepLines === true && !origXml.includes("<w:keepLines")) return true;
+  if (attrs.pageBreakBefore === "before" && !origXml.includes("<w:pageBreakBefore")) return true;
+  if (typeof attrs.textAlign === "string" && attrs.textAlign !== "left") {
+    const jc = attrs.textAlign === "justify" ? "both" : attrs.textAlign;
+    if (!origXml.includes(`w:val="${jc}"`)) return true;
+  }
+  const bg = parseHex6(attrs.backgroundColor);
+  if (bg && !origXml.toUpperCase().includes(`W:FILL="${bg}"`)) return true;
+  for (const child of node.content ?? []) {
+    for (const m of child.marks ?? []) {
+      if (m.type === "bold" && !origXml.includes("<w:b")) return true;
+      if (m.type === "italic" && !origXml.includes("<w:i")) return true;
+      if (m.type === "underline" && !origXml.includes("<w:u")) return true;
+      if (m.type === "strike" && !origXml.includes("<w:strike")) return true;
+      if (m.type === "textStyle" && m.attrs) {
+        const hex = parseHex6(m.attrs.color);
+        if (hex && !origXml.toUpperCase().includes(`W:VAL="${hex}"`)) return true;
+      }
+      if (m.type === "highlight" && m.attrs) {
+        const hex = parseHex6(m.attrs.color);
+        if (hex && !origXml.toUpperCase().includes(hex)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function tableFormattingDiffers(origXml: string, node: JSONContent): boolean {
+  const attrs = node.attrs ?? {};
+  if (attrs.borderStyle === "horizontal" || attrs.borderStyle === "none") return true;
+  for (const row of node.content ?? []) {
+    if (row.attrs?.repeatHeader === true && !origXml.includes("<w:tblHeader")) return true;
+    for (const cell of row.content ?? []) {
+      const bg = parseHex6(cell.attrs?.backgroundColor);
+      if (bg && !origXml.toUpperCase().includes(`W:FILL="${bg}"`)) return true;
+      if (cell.attrs?.ooxmlVAlign && !origXml.includes(`w:val="${cell.attrs.ooxmlVAlign}"`)) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -393,16 +473,20 @@ export async function patchDocxFromPmJson(
         : Number.NaN;
     const origXml = origXmlFromAttr ?? (Number.isFinite(docxIdx) ? (origElementsByIndex.get(docxIdx) ?? null) : null);
 
-    // 1. 受保护复杂对象：无条件字节级原样透传
+    // 1. 受保护复杂对象：有原 XML 时字节级透传；trailing <w:sectPr> 已由 trailingSectPr 保留；新建用户对象交由 Rust native_docx 完整生成
     if (node.type === "protectedDocxObject" || attrs.docxProtected === "1") {
       if (origXml) {
         outFragments.push(origXml);
         preservedByteIdentical += 1;
+        continue;
       }
-      continue;
+      if (attrs.docxProtectedKind === "Section properties") {
+        continue;
+      }
+      throw new Error(`DOCX_V2_PATCH_REQUIRES_NATIVE_FALLBACK: new_protected_${String(attrs.docxProtectedKind ?? "object")}`);
     }
 
-    // 2. 独立图片段落：若带原 XML 且未修改裁剪/尺寸，直接原样保留
+    // 2. 独立图片段落：带原 XML 直接保留；新建图片（含函数图像 PNG）交由 Rust native_docx 打包 word/media/
     if (node.type === "paragraph" && Array.isArray(node.content) && node.content.length === 1 && node.content[0]?.type === "image") {
       const imgOrig = typeof node.content[0].attrs?.ooxmlOriginalXml === "string"
         ? node.content[0].attrs.ooxmlOriginalXml
@@ -412,14 +496,59 @@ export async function patchDocxFromPmJson(
         preservedByteIdentical += 1;
         continue;
       }
+      throw new Error("DOCX_V2_PATCH_REQUIRES_NATIVE_FALLBACK: new_standalone_image");
     }
 
-    // 3. 段落/标题：若文本与原 XML 完全一致且无新增/修改制表位，直接字节级复用原 XML（保留所有未建模 rPr/pPr/rsid/批注/书签）
+    // 3. 分页符 / 水平分隔线原生序列化
+    if (node.type === "horizontalRule") {
+      if (attrs.dataPageBreak === "1") {
+        outFragments.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+      } else {
+        outFragments.push('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CBD5E1"/></w:pBdr></w:pPr></w:p>');
+      }
+      insertedBlocks += 1;
+      continue;
+    }
+
+    // 4. 引用块 / 代码块原生序列化
+    if (node.type === "blockquote") {
+      const inner = Array.isArray(node.content) ? node.content : [];
+      for (const child of inner) {
+        const textRuns = Array.isArray(child.content) ? child.content.map(buildRunXml).join("") : "";
+        outFragments.push(
+          `<w:p><w:pPr><w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="94A3B8"/></w:pBdr><w:ind w:left="360"/></w:pPr>${textRuns}</w:p>`,
+        );
+      }
+      insertedBlocks += 1;
+      continue;
+    }
+    if (node.type === "codeBlock") {
+      const rawText = extractPlainTextFromPmNode(node);
+      const lines = rawText.split("\n");
+      for (const line of lines) {
+        outFragments.push(
+          `<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/></w:rPr><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`,
+        );
+      }
+      insertedBlocks += 1;
+      continue;
+    }
+
+    // 5. 段落/标题：检测未建模内联对象（公式/新图/新超链接/新列表）+ 格式变更守卫，绝不静默丢弃格式或内容
     if (node.type === "paragraph" || node.type === "heading") {
+      const fallbackReason = paragraphNeedsNativeFallback(node, origXml);
+      if (fallbackReason) {
+        throw new Error(`DOCX_V2_PATCH_REQUIRES_NATIVE_FALLBACK: ${fallbackReason}`);
+      }
       const pmText = extractPlainTextFromPmNode(node);
       const tabsXml = serializeTabsXml(attrs.ooxmlTabs);
       const tabsChanged = Boolean(tabsXml && (!origXml || !origXml.includes(tabsXml)));
-      if (origXml && !tabsChanged && extractPlainTextFromOoxml(origXml) === pmText) {
+      if (
+        origXml
+        && !tabsChanged
+        && extractPlainTextFromOoxml(origXml) === pmText
+        && !paragraphFormattingDiffers(origXml, node)
+      ) {
         outFragments.push(origXml);
         preservedByteIdentical += 1;
         continue;
@@ -430,10 +559,14 @@ export async function patchDocxFromPmJson(
       continue;
     }
 
-    // 4. 表格：若文本内容与原表格 XML 完全一致且未改动边框，原样透传；否则重建 <w:tbl>
+    // 6. 表格：检测纯文本与边框/底纹/垂直对齐/跨页表头变更，绝不静默丢弃样式修改
     if (node.type === "table") {
       const pmTableText = extractPlainTextFromPmNode(node);
-      if (origXml && extractPlainTextFromOoxml(origXml) === pmTableText) {
+      if (
+        origXml
+        && extractPlainTextFromOoxml(origXml) === pmTableText
+        && !tableFormattingDiffers(origXml, node)
+      ) {
         outFragments.push(origXml);
         preservedByteIdentical += 1;
         continue;
@@ -444,10 +577,12 @@ export async function patchDocxFromPmJson(
       continue;
     }
 
-    // 5. 其他块节点安全回退
+    // 7. 其他高级块节点（columnChart / shape / callout / coverPage / tocBlock 等）：有原 XML 透传，新建时安全回退 Rust native_docx
     if (origXml) {
       outFragments.push(origXml);
       preservedByteIdentical += 1;
+    } else {
+      throw new Error(`DOCX_V2_PATCH_REQUIRES_NATIVE_FALLBACK: new_block_${String(node.type ?? "unknown")}`);
     }
   }
 
@@ -516,6 +651,21 @@ export async function patchDocxFromPmJson(
       const relTarget = partPath.replace(/^word\//, "");
       zip.file(relsPath, ensureRelationship(baseRels, NOTE_REL_TYPE[kind], relTarget));
     }
+  }
+
+  // 若调用方传入批注列表，同步写入 word/comments.xml 与包关系（VULN-P1-04）
+  if (options?.comments && options.comments.length > 0) {
+    zip.file(COMMENTS_PART_PATH, buildCommentsXml(options.comments));
+    const ctEntry = zip.file("[Content_Types].xml");
+    const relsPath = "word/_rels/document.xml.rels";
+    const relsEntry = zip.file(relsPath);
+    const baseCt = ctEntry ? await ctEntry.async("string") : "";
+    const baseRels = relsEntry
+      ? await relsEntry.async("string")
+      : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+    const updated = ensureCommentsPackageEntries(baseCt, baseRels);
+    if (ctEntry) zip.file("[Content_Types].xml", updated.contentTypesXml);
+    zip.file(relsPath, updated.relsXml);
   }
 
   const bytes = await zip.generateAsync({
