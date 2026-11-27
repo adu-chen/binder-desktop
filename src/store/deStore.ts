@@ -176,6 +176,8 @@ export interface DiffView {
   draftApplied?: boolean;
   /** 草稿应用前的完整编辑器内容，用于 reject 后判断是否可恢复原标签态。 */
   draftBaseContent?: string;
+  /** BDocx 预览前的完整 ProseMirror JSON 树（仅前端内存态，不持久化），用于 reject 无损回滚并保留 OOXML 原位属性。 */
+  draftBasePmDoc?: Record<string, unknown>;
   /** 草稿应用后（刚应用完那一刻）的编辑器内容快照，用于 D4 后置编辑检测：
    *  reject 时比较当前内容与该字段：相等 = 无后置编辑，不等 = 用户又编辑过。 */
   draftAfterContent?: string;
@@ -348,7 +350,14 @@ export const deStore = {
   applyBackendState(diffId: string, rustState: RustDiffState, _terminal: boolean) {
     mapDiff(diffId, (d) => {
       if (["accepted", "rejected", "expired"].includes(d.state)) return d;
-      return { ...d, state: mapRustDiffState(rustState) };
+      const nextState = mapRustDiffState(rustState);
+      return {
+        ...d,
+        state: nextState,
+        ...(nextState === "accepted" || nextState === "rejected" || nextState === "expired"
+          ? { draftBasePmDoc: undefined }
+          : {}),
+      };
     });
   },
 
@@ -367,7 +376,7 @@ export const deStore = {
   expireLocal(id: string, patch: Partial<DiffView> = {}) {
     mapDiff(id, (d) => {
       if (["accepted", "rejected", "expired"].includes(d.state)) return d;
-      return { ...d, state: "expired", readonly: true, ...patch };
+      return { ...d, state: "expired", readonly: true, draftBasePmDoc: undefined, ...patch };
     });
   },
 
@@ -418,7 +427,13 @@ export const deStore = {
    *  A-CORE-C-T-01 §5.4），使 reject 后可通过比较当前内容与 afterContent 准确判断是否有后置编辑。
    *  baseContent/baseTabState 从 edStore 活动会话取；baseDirty 取该时的 tabState === "dirty"；
    *  afterContent 为 diff 应用后的编辑器内容快照。 */
-  markDraftApplied(id: string, baseContent?: string, baseTabState?: TabState, afterContent?: string) {
+  markDraftApplied(
+    id: string,
+    baseContent?: string,
+    baseTabState?: TabState,
+    afterContent?: string,
+    basePmDoc?: Record<string, unknown>,
+  ) {
     const baseDirty = baseTabState === "dirty";
     let transitioned = false;
     mapDiff(id, (d) => {
@@ -428,6 +443,7 @@ export const deStore = {
         draftPreviewState: "applied",
         draftApplied: true,
         draftBaseContent: baseContent,
+        draftBasePmDoc: basePmDoc,
         draftBaseTabState: baseTabState,
         draftBaseDirty: baseDirty,
         draftAfterContent: afterContent,

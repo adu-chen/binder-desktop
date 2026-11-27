@@ -980,3 +980,60 @@ it("重新打开文档时恢复已保存的缩放与滚动位置，且不产生�
     view.unmount();
   }
 });
+
+// covers: BR-ED-DATA-003, BR-ED-STATE-001
+it("BDocx 拒绝回滚经 pmDoc 无损写回时完整保留 ooxmlOriginalXml / ooxmlRawPPr / ooxmlTabs", async () => {
+  const { Editor: TiptapEditor } = await import("@tiptap/core");
+  const { buildEditorExtensions } = await import("./extensions");
+  const { registerEditor, applyEditOps } = await import("../../services/edLocate");
+
+  const origXml = '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>原段落</w:t></w:r></w:p>';
+  const rawPPr = '<w:pPr><w:jc w:val="center"/></w:pPr>';
+  const tabs = [{ pos: 720, val: "left" }];
+  const initialDoc = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        attrs: {
+          blockId: "p-ooxml-1",
+          ooxmlStyleId: "Normal",
+          ooxmlRawPPr: rawPPr,
+          ooxmlOriginalXml: origXml,
+          ooxmlTabs: tabs,
+        },
+        content: [{ type: "text", text: "原段落" }],
+      },
+    ],
+  };
+
+  const editor = new TiptapEditor({
+    extensions: buildEditorExtensions(),
+    content: initialDoc,
+  });
+  try {
+    registerEditor(editor);
+    const capturedPmDoc = editor.getJSON() as Record<string, unknown>;
+    const capturedHtml = editor.getHTML();
+
+    // 模拟 Diff 预览修改了正文
+    editor.commands.setContent({
+      type: "doc",
+      content: [{ type: "paragraph", attrs: { blockId: "p-ooxml-1" }, content: [{ type: "text", text: "预览改写" }] }],
+    });
+    expect(editor.getJSON().content?.[0]?.attrs?.ooxmlOriginalXml).toBeNull();
+
+    // 模拟 rejectDiff 携带 pmDoc 无损回滚
+    const result = applyEditOps([
+      { op: "replace_document", content: capturedHtml, format: "html", contentFormat: "html", pmDoc: capturedPmDoc },
+    ]);
+    expect(result).toEqual({ ok: true });
+    const restoredAttrs = editor.getJSON().content?.[0]?.attrs;
+    expect(restoredAttrs?.ooxmlOriginalXml).toBe(origXml);
+    expect(restoredAttrs?.ooxmlRawPPr).toBe(rawPPr);
+    expect(restoredAttrs?.ooxmlTabs).toEqual(tabs);
+  } finally {
+    registerEditor(null);
+    editor.destroy();
+  }
+});

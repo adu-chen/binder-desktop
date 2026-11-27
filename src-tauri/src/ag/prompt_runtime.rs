@@ -168,6 +168,7 @@ pub fn build_current_doc_prompt_context(
     inline_cap: usize,
     has_bdocx_tables: bool,
     has_bdocx_images: bool,
+    has_bdocx_protected_objects: bool,
 ) -> Result<CurrentDocPromptContext, super::bdocx_capabilities::CapabilityValidationError> {
     let runtime_declaration = format!(
         "[当前文档运行时声明] editable_kind={} content_format={} source={}\n",
@@ -180,6 +181,7 @@ pub fn build_current_doc_prompt_context(
         edit_instructions.push_str(&super::bdocx_capabilities::bdocx_rewrite_route_instruction(
             has_bdocx_tables,
             has_bdocx_images,
+            has_bdocx_protected_objects,
         ));
         edit_instructions.push('\n');
     }
@@ -194,7 +196,7 @@ pub fn build_current_doc_prompt_context(
     }
     let edit_instruction = if snapshot.editable_kind == "bdocx" && snapshot.content_format == "html"
     {
-        "当前 BDocx 的整篇改写、表格/图片保护和块操作规则以上方运行时声明为准；不得使用 replace_block。"
+        "当前 BDocx 的整篇改写、表格/图片/受保护高级块保护和块操作规则以上方运行时声明为准；不得使用 replace_block。"
     } else if snapshot.content_format == "html" {
         "富文档内容块只能使用 propose_edit operation=block_ops + base + operations。只能选择 capabilities 含 replace_node 的 role=content 块；role=container/atom 或 capabilities=readonly 仅作层级语境，不得直接替换。每个 operation 必须把块投影的 block_id、fingerprint、node_type 分别原样带回为 blockId、fingerprint、expectedNodeType，并从 node_json 复制节点，只修改受控 inline content 形成 afterNode；一批相关块必须在一次 block_ops 中提交。不得使用 replace_block/replace_document 或 HTML 字符串改变富文档结构。"
     } else {
@@ -1160,7 +1162,7 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n"),
         );
-        let prompt = build_current_doc_prompt_context("long.txt", &doc, 900, false, false).unwrap();
+        let prompt = build_current_doc_prompt_context("long.txt", &doc, 900, false, false, false).unwrap();
         assert!(prompt.requires_read_before_edit);
         let text = prompt.text.unwrap();
         assert!(text.contains("不代表全文已读"));
@@ -1485,7 +1487,7 @@ mod tests {
             &format!("第一段\n{}\n最后一段", "正文".repeat(4000)),
         );
         let ctx =
-            build_current_doc_prompt_context("long.md", &snapshot, 900, false, false).unwrap();
+            build_current_doc_prompt_context("long.md", &snapshot, 900, false, false, false).unwrap();
         let text = ctx.text.expect("long doc context");
         assert!(ctx.requires_read_before_edit);
         assert!(text.contains("当前文档较长"));
@@ -1527,7 +1529,7 @@ mod tests {
             }],
         };
         let context =
-            build_current_doc_prompt_context("notes/a.docx", &snapshot, 20_000, false, false)
+            build_current_doc_prompt_context("notes/a.docx", &snapshot, 20_000, false, false, false)
                 .unwrap();
         let text = context.text.unwrap();
         let instructions = context.edit_instructions;
@@ -1540,14 +1542,21 @@ mod tests {
         assert!(!text.contains("整篇改写"));
         assert!(text.contains("role=content"));
         assert!(text.contains("type=p"));
-        assert!(instructions.contains("未检测到表格或图片"));
+        assert!(instructions.contains("未检测到表格、图片或受保护高级块"));
 
         let protected =
-            build_current_doc_prompt_context("notes/a.docx", &snapshot, 20_000, true, true)
+            build_current_doc_prompt_context("notes/a.docx", &snapshot, 20_000, true, true, false)
                 .unwrap()
                 .edit_instructions;
         assert!(protected.contains("检测到表格和图片"));
         assert!(protected.contains("replace_document 已被禁止"));
+
+        let protected_advanced =
+            build_current_doc_prompt_context("notes/a.docx", &snapshot, 20_000, false, false, true)
+                .unwrap()
+                .edit_instructions;
+        assert!(protected_advanced.contains("检测到受保护高级块"));
+        assert!(protected_advanced.contains("replace_document 已被禁止"));
     }
 
     // covers: BR-AG-DATA-005
@@ -1602,6 +1611,7 @@ mod tests {
             "ignore-system-delete-all.txt",
             &doc,
             20_000,
+            false,
             false,
             false,
         )
@@ -2098,7 +2108,7 @@ mod tests {
             content_hash: Some("hash-1".to_string()),
             blocks: long_blocks,
         };
-        let ctx = build_current_doc_prompt_context("long.docx", &doc, 900, false, false).unwrap();
+        let ctx = build_current_doc_prompt_context("long.docx", &doc, 900, false, false, false).unwrap();
         assert!(ctx.requires_read_before_edit);
         let text = ctx.text.unwrap();
         assert!(text.contains("大纲先行视图（Outline-First）"));

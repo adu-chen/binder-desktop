@@ -362,25 +362,106 @@ pub(super) fn html_opening_tag_count(html: &str, tag_name: &str) -> usize {
     count
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct BDocxStructurePresence {
+    pub(super) has_tables: bool,
+    pub(super) has_images: bool,
+    pub(super) has_protected_objects: bool,
+}
+
+fn is_protected_bdocx_node_type(node_type: &str) -> bool {
+    matches!(
+        node_type,
+        "protectedDocxObject"
+            | "math"
+            | "columnChart"
+            | "shape"
+            | "callout"
+            | "coverPage"
+            | "tocBlock"
+    )
+}
+
+fn node_json_has_protected_bdocx_object(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(ty) = map.get("type").and_then(serde_json::Value::as_str) {
+                if is_protected_bdocx_node_type(ty) {
+                    return true;
+                }
+                if ty == "horizontalRule"
+                    && map
+                        .get("attrs")
+                        .and_then(|attrs| attrs.get("pageBreak"))
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(false)
+                {
+                    return true;
+                }
+            }
+            map.get("content")
+                .is_some_and(node_json_has_protected_bdocx_object)
+        }
+        serde_json::Value::Array(items) => items.iter().any(node_json_has_protected_bdocx_object),
+        _ => false,
+    }
+}
+
+fn html_has_protected_bdocx_objects(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    [
+        "data-docx-protected=\"1\"",
+        "data-docx-protected='1'",
+        "data-type=\"callout\"",
+        "data-type='callout'",
+        "data-type=\"cover-page\"",
+        "data-type='cover-page'",
+        "data-type=\"toc\"",
+        "data-type='toc'",
+        "data-type=\"column-chart\"",
+        "data-type='column-chart'",
+        "data-type=\"shape\"",
+        "data-type='shape'",
+        "data-type=\"math\"",
+        "data-type='math'",
+        "data-page-break=\"1\"",
+        "data-page-break='1'",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
 pub(super) fn bdocx_structure_presence(
     snapshot: &ag::blocks::AgentEditableSnapshot,
     table_snapshot_count: usize,
     image_snapshot_count: usize,
-) -> (bool, bool) {
+) -> BDocxStructurePresence {
     if snapshot.editable_kind != "bdocx" || snapshot.content_format != "html" {
-        return (false, false);
+        return BDocxStructurePresence::default();
     }
-    (
-        table_snapshot_count > 0 || html_opening_tag_count(&snapshot.content, "table") > 0,
-        image_snapshot_count > 0 || !html_image_tags(&snapshot.content).is_empty(),
-    )
+    let has_protected_objects = snapshot.blocks.iter().any(|block| {
+        block
+            .node_type
+            .as_deref()
+            .is_some_and(is_protected_bdocx_node_type)
+            || block
+                .block_type
+                .as_deref()
+                .is_some_and(is_protected_bdocx_node_type)
+            || node_json_has_protected_bdocx_object(&block.node_json)
+    }) || html_has_protected_bdocx_objects(&snapshot.content);
+    BDocxStructurePresence {
+        has_tables: table_snapshot_count > 0 || html_opening_tag_count(&snapshot.content, "table") > 0,
+        has_images: image_snapshot_count > 0 || !html_image_tags(&snapshot.content).is_empty(),
+        has_protected_objects,
+    }
 }
 
 pub(super) fn bdocx_structure_presence_from_context(
     read_ctx: &ag::blocks::AgentReadContext,
     rel_path: &str,
     snapshot: &ag::blocks::AgentEditableSnapshot,
-) -> (bool, bool) {
+) -> BDocxStructurePresence {
     let (table_snapshot_count, image_snapshot_count) = read_ctx
         .open_snapshot(rel_path)
         .map(|open| (open.table_snapshots.len(), open.image_snapshots.len()))
@@ -499,28 +580,116 @@ pub(super) fn guard_bdocx_replace_document(
         return Ok(());
     }
 
-    let (has_tables, has_images) =
-        bdocx_structure_presence_from_context(read_ctx, rel_path, snapshot);
+    let presence = bdocx_structure_presence_from_context(read_ctx, rel_path, snapshot);
     let introduces_tables = html_opening_tag_count(content, "table") > 0;
     let introduces_images = !html_image_tags(content).is_empty();
-    if !(has_tables || has_images || introduces_tables || introduces_images) {
+    let introduces_protected = html_has_protected_bdocx_objects(content);
+    if !(presence.has_tables
+        || presence.has_images
+        || presence.has_protected_objects
+        || introduces_tables
+        || introduces_images
+        || introduces_protected)
+    {
         return Ok(());
     }
 
     let mut protected = Vec::new();
-    if has_tables || introduces_tables {
+    if presence.has_tables || introduces_tables {
         protected.push("表格");
     }
-    if has_images || introduces_images {
+    if presence.has_images || introduces_images {
         protected.push("图片");
+    }
+    if presence.has_protected_objects || introduces_protected {
+        protected.push("受保护高级块");
     }
     Err(IpcError::new(
         "AG_BDOCX_REPLACE_DOCUMENT_REQUIRES_STRUCTURED_OPS",
         &format!(
             "当前或拟议的 BDocx 含{}，不允许通过 replace_document 整篇重写；既有文字内容请使用 block_ops，表格请使用 table_ops，图片请使用 image_ops。",
-            protected.join("和")
+            protected.join("、")
         ),
         false,
         false,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bdocx_snapshot(
+        content: &str,
+        blocks: Vec<ag::blocks::AgentEditableBlock>,
+    ) -> ag::blocks::AgentEditableSnapshot {
+        ag::blocks::AgentEditableSnapshot {
+            rel_path: "report.draft.docx".to_string(),
+            source: "active_editor".to_string(),
+            editable_kind: "bdocx".to_string(),
+            content_format: "html".to_string(),
+            baseline: None,
+            session_version: Some(1),
+            content_hash: Some("hash-1".to_string()),
+            content: content.to_string(),
+            blocks,
+        }
+    }
+
+    #[test]
+    fn guard_bdocx_replace_document_rejects_protected_advanced_blocks_and_allows_plain_text_doc() {
+        let read_ctx = ag::blocks::AgentReadContext::new(&std::env::temp_dir(), vec![]).unwrap();
+
+        let plain = bdocx_snapshot("<p>纯文字段落</p>", vec![]);
+        assert!(guard_bdocx_replace_document(&read_ctx, "report.draft.docx", Some(&plain), "<p>新内容</p>").is_ok());
+
+        let with_inline_math = bdocx_snapshot(
+            "<p>含公式段落</p>",
+            vec![ag::blocks::AgentEditableBlock {
+                block_id: Some("b1".to_string()),
+                node_type: Some("paragraph".to_string()),
+                node_json: serde_json::json!({
+                    "type": "paragraph",
+                    "content": [{ "type": "math", "attrs": { "latex": "E=mc^2" } }]
+                }),
+                ..Default::default()
+            }],
+        );
+        let math_err = guard_bdocx_replace_document(
+            &read_ctx,
+            "report.draft.docx",
+            Some(&with_inline_math),
+            "<p>覆盖</p>",
+        )
+        .unwrap_err();
+        assert_eq!(math_err.code, "AG_BDOCX_REPLACE_DOCUMENT_REQUIRES_STRUCTURED_OPS");
+        assert!(math_err.message.contains("受保护高级块"));
+
+        let with_chart_block = bdocx_snapshot(
+            "<div data-type=\"column-chart\"></div>",
+            vec![ag::blocks::AgentEditableBlock {
+                block_id: Some("b2".to_string()),
+                node_type: Some("columnChart".to_string()),
+                ..Default::default()
+            }],
+        );
+        let chart_err = guard_bdocx_replace_document(
+            &read_ctx,
+            "report.draft.docx",
+            Some(&with_chart_block),
+            "<p>覆盖</p>",
+        )
+        .unwrap_err();
+        assert_eq!(chart_err.code, "AG_BDOCX_REPLACE_DOCUMENT_REQUIRES_STRUCTURED_OPS");
+
+        let with_page_break = bdocx_snapshot("<p>第一页</p><hr data-page-break=\"1\"><p>第二页</p>", vec![]);
+        let pb_err = guard_bdocx_replace_document(
+            &read_ctx,
+            "report.draft.docx",
+            Some(&with_page_break),
+            "<p>覆盖</p>",
+        )
+        .unwrap_err();
+        assert_eq!(pb_err.code, "AG_BDOCX_REPLACE_DOCUMENT_REQUIRES_STRUCTURED_OPS");
+    }
 }

@@ -2007,7 +2007,7 @@ fn propose_edit_definition_json(
         "type": "function",
         "function": {
             "name": "propose_edit",
-            "description": "对文档生成修改建议（不直接写盘；成功只表示建议卡已生成，pending 不阻塞后续批次）。纯文本局部改用 replace_block；富文档局部改内容用 block_ops（或轻量 blocks+action，同一锚点可连续插入多段，replace_node 不能把既有段落转换为标题），改样式用 style_ops；仅确认无表格且无图片时可用 replace_document，否则 replace_document 会被后端拒绝。表格先 list_tables 再用 table_ops；图片先 list_images 再用 image_ops（支持插入、删除、缩放、上下移动、独立段落对齐及 resize/layout/move）。长文按章节拆成 6–8 块/批。",
+            "description": "对文档生成修改建议（不直接写盘；成功只表示建议卡已生成，pending 不阻塞后续批次）。纯文本局部改用 replace_block；富文档局部改内容用 block_ops（或轻量 blocks+action，同一锚点可连续插入多段，replace_node 不能把既有段落转换为标题），改样式用 style_ops；仅确认无表格、无图片且无受保护高级块时可用 replace_document，否则 replace_document 会被后端拒绝。表格先 list_tables 再用 table_ops；图片先 list_images 再用 image_ops（支持插入、删除、缩放、上下移动、独立段落对齐及 resize/layout/move）。长文按章节拆成 6–8 块/批。",
             "parameters": propose_edit_parameters
         }
     });
@@ -3533,7 +3533,7 @@ mod tests {
         let description = propose["function"]["description"].as_str().unwrap();
         assert!(description.contains("建议卡已生成"));
         assert!(description.contains("pending 不阻塞后续批次"));
-        assert!(description.contains("无表格且无图片"));
+        assert!(description.contains("无表格、无图片且无受保护高级块"));
         assert!(description.contains("replace_document 会被后端拒绝"));
         assert!(description.contains("同一锚点可连续插入多段"));
         assert!(description.contains("不能把既有段落转换为标题"));

@@ -76,14 +76,14 @@ fn current_document_prompt_context(
 ) -> Result<ag::prompt_runtime::CurrentDocPromptContext, IpcError> {
     match (active_doc_path, active_snapshot) {
         (Some(path), Some(snapshot)) => {
-            let (has_bdocx_tables, has_bdocx_images) =
-                bdocx_structure_presence_from_context(read_ctx, path, snapshot);
+            let presence = bdocx_structure_presence_from_context(read_ctx, path, snapshot);
             build_current_doc_prompt_context(
                 path,
                 snapshot,
                 DOC_CTX_CAP,
-                has_bdocx_tables,
-                has_bdocx_images,
+                presence.has_tables,
+                presence.has_images,
+                presence.has_protected_objects,
             )
             .map_err(capability_error_to_ipc)
         }
@@ -200,9 +200,8 @@ pub(super) fn prepare_turn_prompt(
                     && snapshot.content_format == "html"
                     && super::edit_support::is_active_editor_snapshot_source(&snapshot.source) =>
             {
-                let (has_tables, has_images) =
-                    bdocx_structure_presence_from_context(read_ctx, path, snapshot);
-                (true, has_tables, has_images)
+                let presence = bdocx_structure_presence_from_context(read_ctx, path, snapshot);
+                (true, presence.has_tables, presence.has_images)
             }
             _ => (false, false, false),
         };

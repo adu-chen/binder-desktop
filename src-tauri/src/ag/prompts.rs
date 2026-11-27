@@ -25,7 +25,7 @@ pub const WORKSPACE_OPERATION_INSTRUCTIONS: &str = r###"- 工作区感知按层�
 pub const DOCUMENT_EDIT_INSTRUCTIONS: &str = r###"【文档修改能力】
 用户明确要求修改且目标唯一时，读取必要内容后调用 propose_edit 生成 DiffCard（propose_edit 只生成建议，不直接写盘；未收到回执不得宣称已预览、已接受或已保存）。
 操作按改动范围选择：
-- 纯文本局部修改用 replace_block（仅限纯文本，不接受 HTML 标签）；整篇重写用 replace_document（当前 BDocx 仅在确认无表格且无图片时可用）。
+- 纯文本局部修改用 replace_block（仅限纯文本，不接受 HTML 标签）；整篇重写用 replace_document（当前 BDocx 仅在确认无表格、无图片且无受保护高级块时可用）。
 - 富文档局部修改用 block_ops（已有块 replace_node 保留节点类型，既有块类型转换为人工专属；支持原样带回 base/blockId/fingerprint/expectedNodeType，也支持直接传入轻量 blocks 数组与 action=append|insert_before|insert_after 由运行时编译）。
 - 样式修改用 style_ops；表格/图片先 list_tables/list_images 再用 table_ops/image_ops。
 后续批次直接使用 currentDocument 的最新 LogicalState；长文按本轮 [RUNTIME DIRECTIVE] 输出预算分章节拆批并在同一回合内继续提交下一批，无需等待用户先接受上一批。"###;
@@ -124,7 +124,7 @@ mod tests {
         assert!(!instructions.contains("base=empty"));
         assert!(instructions.contains("确认前不创建文件"));
         assert!(!instructions.contains("create_doc 直接创建"));
-        assert!(instructions.contains("无表格且无图片"));
+        assert!(instructions.contains("无表格、无图片且无受保护高级块"));
         assert!(instructions.contains("既有块类型转换为人工专属"));
         assert!(instructions.contains("只生成建议"));
         assert!(WORKSPACE_OPERATION_BATCH_TRANSPORT.contains("唯一原生 binder_tool_batch"));

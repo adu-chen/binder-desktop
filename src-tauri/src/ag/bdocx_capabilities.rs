@@ -1109,12 +1109,12 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
             "operation": {
                 "type": "string",
                 "enum": operations,
-                "description": "replace_block=纯文本块替换；block_ops=富文档受控内容节点替换；replace_document=完整文档重写（BDocx 仅当前快照无表格且无图片时可用，后端强制校验）；style_ops=文本/块样式；table_ops=受限表格结构与单元格属性；image_ops=受限图片操作"
+                "description": "replace_block=纯文本块替换；block_ops=富文档受控内容节点替换；replace_document=完整文档重写（BDocx 仅当前快照无表格、无图片且无受保护高级块时可用，后端强制校验）；style_ops=文本/块样式；table_ops=受限表格结构与单元格属性；image_ops=受限图片操作"
             },
             "block_id": { "type": "string", "minLength": 1, "description": "块列表 [id=…] 的完整稳定锚" },
             "block_index": { "type": "integer", "minimum": 0, "description": "没有 block_id 时使用的 0 起块号" },
             "new_text": { "type": "string", "description": "replace_block 的块内新内容（仅限纯文本，禁止传入 HTML 标签）" },
-            "content": { "type": "string", "description": "replace_document 的完整文档内容；获准的 BDocx 整篇重写必须提供完整 HTML，且不得引入表格或图片" },
+            "content": { "type": "string", "description": "replace_document 的完整文档内容；获准的 BDocx 整篇重写必须提供完整 HTML，且不得引入表格、图片或受保护高级块" },
             "action": { "type": "string", "enum": ["insert_before", "insert_after", "append"], "description": "block_ops 轻量块输入模式的动作" },
             "targetBlockId": { "type": "string", "description": "block_ops 轻量块输入模式的锚点块 id；append 时省略" },
             "blocks": {
@@ -1271,15 +1271,28 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
 ///
 /// 清单说明可用操作的静态形状；表格和图片的存在性属于同轮 LogicalState 的动态事实，
 /// 因此必须由调用方传入，且后端会用同一条件再次拒绝不安全的 `replace_document`。
-pub fn bdocx_rewrite_route_instruction(has_tables: bool, has_images: bool) -> String {
-    let protected = match (has_tables, has_images) {
-        (true, true) => "表格和图片",
-        (true, false) => "表格",
-        (false, true) => "图片",
-        (false, false) => "",
+pub fn bdocx_rewrite_route_instruction(
+    has_tables: bool,
+    has_images: bool,
+    has_protected_objects: bool,
+) -> String {
+    let mut protected_parts = Vec::new();
+    if has_tables {
+        protected_parts.push("表格");
+    }
+    if has_images {
+        protected_parts.push("图片");
+    }
+    if has_protected_objects {
+        protected_parts.push("受保护高级块");
+    }
+    let protected = if protected_parts.len() == 2 {
+        format!("{}和{}", protected_parts[0], protected_parts[1])
+    } else {
+        protected_parts.join("、")
     };
     if protected.is_empty() {
-        "[当前 BDocx 重写路由] 当前快照未检测到表格或图片。用户要求整篇重写或大幅重排时，可用 propose_edit operation=replace_document 并提交完整 HTML；不得提交片段，也不得在新内容中引入 table 或 img。局部文字修改仍使用 block_ops。新增块用 block_ops 的 insert_before/insert_after/append（afterNode.type 可为 paragraph/heading/codeBlock）；append 只追加到文档末尾、不能用于章节中部；章节中部多段插入用一个锚点块承载全部新块（insert_before 与 insert_after 二选一），同一锚点可连续插入多段，按 operations 数组顺序落位并自动合入同一张卡，但同一锚点不得混用 insert_before 与 insert_after；replace_node 必须保留既有块的 node type，不能把既有段落转换成标题，既有块的类型转换为人工专属。".to_string()
+        "[当前 BDocx 重写路由] 当前快照未检测到表格、图片或受保护高级块（公式/图表/形状/标注/封面/目录/分页符）。用户要求整篇重写或大幅重排时，可用 propose_edit operation=replace_document 并提交完整 HTML；不得提交片段，也不得在新内容中引入 table、img 或受保护高级块。局部文字修改仍使用 block_ops。新增块用 block_ops 的 insert_before/insert_after/append（afterNode.type 可为 paragraph/heading/codeBlock）；append 只追加到文档末尾、不能用于章节中部；章节中部多段插入用一个锚点块承载全部新块（insert_before 与 insert_after 二选一），同一锚点可连续插入多段，按 operations 数组顺序落位并自动合入同一张卡，但同一锚点不得混用 insert_before 与 insert_after；replace_node 必须保留既有块的 node type，不能把既有段落转换成标题，既有块的类型转换为人工专属。".to_string()
     } else {
         format!(
             "[当前 BDocx 重写路由] 当前快照检测到{protected}。replace_document 已被禁止，后端会拒绝该操作；包括大幅改写在内的既有文字内容只能用 block_ops，表格只能用 table_ops，图片只能用 image_ops。新增小标题仍可用 block_ops 的 insert_before/insert_after/append 插入 afterNode.type=heading；replace_node 必须保留既有块的 node type，不能把既有段落转换成标题，既有块的类型转换为人工专属。"
@@ -1365,7 +1378,7 @@ pub fn prompt_projection() -> Result<String, CapabilityValidationError> {
         .collect::<Vec<_>>()
         .join("；");
     Ok(format!(
-        "[当前 BDocx 编辑能力声明] manifestId={} version={}（editable_kind={} content_format={}）\n文档操作：{}。整篇改写路由以当前文档运行时声明中的表格/图片状态为准：两者都不存在时可用 replace_document 提交完整 HTML；任一存在时禁止 replace_document，既有文字用 block_ops，表格/图片分别用 table_ops/image_ops。block_ops 必须基于活动 ProseMirror LogicalState，replace_node 只命中 capabilities=replace_node 的内容块，原样带回 sessionVersion/contentHash、blockId、fingerprint、expectedNodeType 与 node attrs；delete_node 可命中 capabilities 含 delete_node 的内容块及非受保护文本容器（bulletList/orderedList/blockquote），其他受保护容器/原子块只读，多块同批原子提交。插入位置与顺序：append 只追加到文档最后一个块之后，不能用于章节中部；章节中部插入用一个锚点块承载全部新块（insert_before 与 insert_after 二选一），同一锚点可连续插入多段，按 operations 数组顺序落位并自动合入同一张卡；同一锚点可先 replace_node 再插入（卡内 replace 先写、插入后写）；不得混用 insert_before 与 insert_after。正文末尾追加多段用多个 append。adjudicationGroup 仅合并文档顺序相邻的块，不同章用不同组名；replace_node 必须保留既有块类型，既有块的类型转换是人工专属。不得使用 replace_block 或原始 HTML 绕过受保护结构。\nStyleOp（range 为块内纯文本半开区间，单位={}，批内原子）：marks={}；blockAttrs={}；最多 {} 项。\nTableOperation（先 list_tables，原样带回 sessionVersion/contentHash/tableId/fingerprint，服从 capabilities 与 moveDirections）：{}。\nImageOperation（先 list_images，原样带回 sessionVersion/contentHash、imageId/fingerprint、capabilities/resizeBounds/moveDirections；插入须带回 assetId/sourcePath/sourceHash；同一图片单批可各含至多一个 {}，{} 必须独占；禁止远程/绝对/越界来源且不删除源文件）：{}。list_images 不提供图片像素、OCR 或视觉识别；workspace 内非受控图片先调 import_image_asset；确实无法安全提案时调用 edit_blocked 说明原因。\n人工专属、代理不可调用：{}。",
+        "[当前 BDocx 编辑能力声明] manifestId={} version={}（editable_kind={} content_format={}）\n文档操作：{}。整篇改写路由以当前文档运行时声明中的表格/图片/受保护高级块状态为准：三者都不存在时可用 replace_document 提交完整 HTML；任一存在时禁止 replace_document，既有文字用 block_ops，表格/图片分别用 table_ops/image_ops。block_ops 必须基于活动 ProseMirror LogicalState，replace_node 只命中 capabilities=replace_node 的内容块，原样带回 sessionVersion/contentHash、blockId、fingerprint、expectedNodeType 与 node attrs；delete_node 可命中 capabilities 含 delete_node 的内容块及非受保护文本容器（bulletList/orderedList/blockquote），其他受保护容器/原子块只读，多块同批原子提交。插入位置与顺序：append 只追加到文档最后一个块之后，不能用于章节中部；章节中部插入用一个锚点块承载全部新块（insert_before 与 insert_after 二选一），同一锚点可连续插入多段，按 operations 数组顺序落位并自动合入同一张卡；同一锚点可先 replace_node 再插入（卡内 replace 先写、插入后写）；不得混用 insert_before 与 insert_after。正文末尾追加多段用多个 append。adjudicationGroup 仅合并文档顺序相邻的块，不同章用不同组名；replace_node 必须保留既有块类型，既有块的类型转换是人工专属。不得使用 replace_block 或原始 HTML 绕过受保护结构。\nStyleOp（range 为块内纯文本半开区间，单位={}，批内原子）：marks={}；blockAttrs={}；最多 {} 项。\nTableOperation（先 list_tables，原样带回 sessionVersion/contentHash/tableId/fingerprint，服从 capabilities 与 moveDirections）：{}。\nImageOperation（先 list_images，原样带回 sessionVersion/contentHash、imageId/fingerprint、capabilities/resizeBounds/moveDirections；插入须带回 assetId/sourcePath/sourceHash；同一图片单批可各含至多一个 {}，{} 必须独占；禁止远程/绝对/越界来源且不删除源文件）：{}。list_images 不提供图片像素、OCR 或视觉识别；workspace 内非受控图片先调 import_image_asset；确实无法安全提案时调用 edit_blocked 说明原因。\n人工专属、代理不可调用：{}。",
         value.manifest_id,
         value.version,
         value.editable_kind,
@@ -2060,7 +2073,7 @@ mod tests {
         let prompt = prompt_projection().unwrap();
         assert!(prompt.contains("version=2.0.0"));
         assert!(prompt.contains("block_ops"));
-        assert!(prompt.contains("两者都不存在时可用 replace_document"));
+        assert!(prompt.contains("三者都不存在时可用 replace_document"));
         assert!(prompt.contains("同一锚点可连续插入多段"));
         assert!(prompt.contains("既有块的类型转换是人工专属"));
         assert!(prompt.contains("utf16_code_unit"));
@@ -2119,23 +2132,27 @@ mod tests {
         assert!(serialized.contains("assetId"));
         assert!(serialized.contains("sourceHash"));
         assert!(serialized.contains("additionalProperties"));
-        assert!(serialized.contains("当前快照无表格且无图片时可用"));
+        assert!(serialized.contains("当前快照无表格、无图片且无受保护高级块时可用"));
     }
 
     #[test]
     fn bdocx_rewrite_route_is_explicit_about_snapshot_protection_and_heading_insertion() {
-        let unprotected = bdocx_rewrite_route_instruction(false, false);
-        assert!(unprotected.contains("未检测到表格或图片"));
+        let unprotected = bdocx_rewrite_route_instruction(false, false, false);
+        assert!(unprotected.contains("未检测到表格、图片或受保护高级块"));
         assert!(unprotected.contains("replace_document"));
         assert!(unprotected.contains("同一锚点可连续插入多段"));
         assert!(unprotected.contains("不能把既有段落转换成标题"));
 
-        let protected = bdocx_rewrite_route_instruction(true, true);
+        let protected = bdocx_rewrite_route_instruction(true, true, false);
         assert!(protected.contains("检测到表格和图片"));
         assert!(protected.contains("replace_document 已被禁止"));
         assert!(protected.contains("文字内容只能用 block_ops"));
         assert!(protected.contains("表格只能用 table_ops"));
         assert!(protected.contains("图片只能用 image_ops"));
+
+        let protected_advanced = bdocx_rewrite_route_instruction(false, false, true);
+        assert!(protected_advanced.contains("检测到受保护高级块"));
+        assert!(protected_advanced.contains("replace_document 已被禁止"));
     }
 
     // covers: BR-SYS-DATA-006, BR-ED-DATA-005

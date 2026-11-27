@@ -752,6 +752,56 @@ describe("deService 草稿 diff 裁决", () => {
     expect(edStore.getSnapshot()).toMatchObject({ loadedContent: "<p>旧</p>", tabState: "saved" });
   });
 
+  // covers: BR-DE-STATE-001, BR-ED-DATA-003
+  it("rejectDiff：BDocx 携带内存 draftBasePmDoc 时走无损 PM JSON 回滚，终态后自动释放", async () => {
+    const pmDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: {
+            blockId: "b1",
+            ooxmlOriginalXml: "<w:p><w:r><w:t>旧</w:t></w:r></w:p>",
+            ooxmlRawPPr: "<w:pPr><w:jc w:val=\"center\"/></w:pPr>",
+          },
+          content: [{ type: "text", text: "旧" }],
+        },
+      ],
+    };
+    edStore.loadDoc("doc.draft.docx", "<p>新</p>", 1, null, "html", "html");
+    deStore.addDiff({
+      diffId: "diff-pm-rollback",
+      blockId: "b1",
+      relPath: "doc.draft.docx",
+      title: "BDocx 样式修改",
+      before: "旧",
+      after: "新",
+      state: "pending",
+      patchKind: "style_ops",
+      styleOpsPayload: [{ op: "set_mark", blockId: "b1", start: 0, end: 1, mark: { type: "bold" } }],
+    });
+    deStore.markDraftApplied("diff-pm-rollback", "<p>旧</p>", "saved", "<p>新</p>", pmDoc);
+    expect(deStore.getSnapshot().diffs[0]?.draftBasePmDoc).toEqual(pmDoc);
+
+    invokeMock.mockResolvedValue({ result: { rejected: true } });
+    edLocateMock.getActiveDocumentContent.mockReturnValueOnce("<p>新</p>");
+    edLocateMock.applyEditOps.mockClear();
+
+    await rejectDiff("diff-pm-rollback");
+
+    expect(edLocateMock.applyEditOps).toHaveBeenCalledWith([
+      {
+        op: "replace_document",
+        content: "<p>旧</p>",
+        format: "html",
+        contentFormat: "html",
+        pmDoc,
+      },
+    ]);
+    deStore.applyBackendState("diff-pm-rollback", "Rejected", true);
+    expect(deStore.getSnapshot().diffs[0]?.draftBasePmDoc).toBeUndefined();
+  });
+
   // covers: BR-DE-DATA-002, BR-ED-DATA-003
   it("rejectDiff：ImageOperation 即使有 anchor blockId 也按草稿前全文恢复", async () => {
     edStore.loadDoc("a.docx", '<p data-block-id="b1">旧</p><p><img src="media/new.png"></p>', 1, null, "html");

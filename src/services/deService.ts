@@ -653,7 +653,13 @@ export async function rejectDiff(diffId: string): Promise<void> {
       const hasPostDraftEdit = diff.draftAfterContent !== undefined
         && preRollbackContent !== null
         && preRollbackContent !== diff.draftAfterContent;
-      const restored = applyEditOps([{ op: "replace_document", content: diff.draftBaseContent, format: editFormat, contentFormat }]);
+      const restored = applyEditOps([{
+        op: "replace_document",
+        content: diff.draftBaseContent,
+        format: editFormat,
+        contentFormat,
+        ...(diff.draftBasePmDoc ? { pmDoc: diff.draftBasePmDoc } : {}),
+      }]);
       if (!restored.ok) {
         deStore.setLocalView(diffId, "error", { errorCode: "ED_DRAFT_ROLLBACK_RESTORE_FAILED" });
         return;

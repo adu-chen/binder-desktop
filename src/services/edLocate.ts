@@ -361,7 +361,7 @@ function textToDoc(text: string) {
 export type ApplyEditOp =
   | { op: "replace_text"; blockId: string; start: number; end: number; text: string }
   | { op: "replace_block"; blockId: string; text: string }
-  | { op: "replace_document"; content: string; format: EditFormat; contentFormat?: ContentFormat };
+  | { op: "replace_document"; content: string; format: EditFormat; contentFormat?: ContentFormat; pmDoc?: Record<string, unknown> };
 
 export type ApplyEditResult = { ok: true } | { ok: false; reason: string };
 
@@ -399,7 +399,7 @@ export function applyEditOps(ops: ApplyEditOp[]): ApplyEditResult {
   if (!ed) return { ok: false, reason: "no_active_editor" };
   for (const op of ops) {
     if (op.op === "replace_document") {
-      const located = setActiveDocumentContent(op.content, op.format, op.contentFormat);
+      const located = setActiveDocumentContent(op.content, op.format, op.contentFormat, op.pmDoc);
       if (located !== "located") return { ok: false, reason: "replace_document_failed" };
       continue;
     }
@@ -437,13 +437,22 @@ export function replaceActiveBlockText(blockId: string, text: string): LocateRes
   return applyEditOps([{ op: "replace_block", blockId, text }]).ok ? "located" : "anchor_lost";
 }
 
-export function setActiveDocumentContent(content: string, format: EditFormat, contentFormat?: ContentFormat): LocateResult {
+export function setActiveDocumentContent(
+  content: string,
+  format: EditFormat,
+  contentFormat?: ContentFormat,
+  pmDoc?: Record<string, unknown>,
+): LocateResult {
   const ed = activeEditor;
   if (!ed) return "anchor_lost";
   try {
     if (format === "html_file" && contentFormat === "text") {
       if (!writeActiveHtmlSource) return "anchor_lost";
       writeActiveHtmlSource(content);
+      return "located";
+    }
+    if (pmDoc && (contentFormat === "html" || format === "html")) {
+      ed.chain().setMeta("allowProtectedMutation", true).setContent(pmDoc, { emitUpdate: true }).run();
       return "located";
     }
     if (contentFormat === "html" || format === "html" || format === "html_file" || (format === "markdown" && contentFormat !== "text")) {
