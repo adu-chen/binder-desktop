@@ -2884,21 +2884,21 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .planstep-ok .planstep-label::after { content: " ✓"; color: var(--forest); }
 .planstep-failed .planstep-label::after { content: " ✕"; color: var(--rust); }
 
-.composer { border-top: 0.5px solid var(--rule); padding: var(--sp-2) var(--sp-3); background: var(--bg-elevated); }
+.composer { padding: var(--sp-2) var(--sp-3); background: var(--bg-elevated); }
 /* 输入框体（PI-AG-UI-01 需求4）：textarea 与底部功能条同框。 */
 .composer-box {
-  border: 0.5px solid var(--rule-strong); border-radius: var(--r-1); background: var(--bg-card);
+  border: 0.5px solid var(--rule-strong); border-radius: var(--r-3); background: var(--bg-card);
 }
 .composer-box:focus-within { border-color: var(--rust-tint); }
 .composer-input {
-  width: 100%; resize: none; border: none; border-radius: var(--r-1) var(--r-1) 0 0;
+  width: 100%; resize: none; border: none; border-radius: var(--r-3) var(--r-3) 0 0;
   padding: var(--sp-2); font-family: var(--font-sans); font-size: 13px; background: transparent; color: var(--ink);
 }
 .composer-input:focus { outline: none; }
 .composer-editor {
   min-height: 74px;
   padding: var(--sp-2);
-  border-radius: var(--r-1) var(--r-1) 0 0;
+  border-radius: var(--r-3) var(--r-3) 0 0;
 }
 .composer-prosemirror {
   min-height: 58px;
