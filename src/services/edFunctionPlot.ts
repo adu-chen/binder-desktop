@@ -22,6 +22,10 @@ export interface FunctionPlotOptions {
   strokeWidth?: number;
   /** 是否显示网格线，默认 true。 */
   showGrid?: boolean;
+  /** 是否显示曲线图例，默认 false。 */
+  showLegend?: boolean;
+  /** 是否启用 1:1 等比例坐标轴（仅在 Y 范围自动时生效），默认 false。 */
+  equalAspect?: boolean;
   /** 可选图像标题。 */
   title?: string;
 }
@@ -92,6 +96,7 @@ export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
 
   const titleText = options.title?.trim() ?? "";
   const showGrid = options.showGrid !== false;
+  const showLegend = options.showLegend === true;
   const strokeWidth = Math.max(1, Math.min(5, Number(options.strokeWidth) || 2));
   const primaryColor = options.strokeColor && /^#[0-9a-f]{6}$/i.test(options.strokeColor.trim())
     ? options.strokeColor.trim()
@@ -99,6 +104,12 @@ export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
   const margin = { left: 44, right: 16, top: titleText ? 30 : 16, bottom: 32 };
   const plotW = width - margin.left - margin.right;
   const plotH = height - margin.top - margin.bottom;
+  if (options.equalAspect && options.yMin === undefined && options.yMax === undefined) {
+    const targetYSpan = ((xMax - xMin) * plotH) / plotW;
+    const yCenter = (yMin + yMax) / 2;
+    yMin = yCenter - targetYSpan / 2;
+    yMax = yCenter + targetYSpan / 2;
+  }
   const toX = (x: number) => margin.left + ((x - xMin) / (xMax - xMin)) * plotW;
   const toY = (y: number) => margin.top + ((yMax - y) / (yMax - yMin)) * plotH;
 
@@ -159,6 +170,31 @@ export function buildFunctionPlotSvg(options: FunctionPlotOptions): string {
       parts.push(`<path d="${path.trim()}" fill="none" stroke="${color}" stroke-width="${strokeWidth}" stroke-linecap="round"/>`);
     }
   });
+
+  // 可选图例（右上角半透明卡片）
+  if (showLegend && options.expressions.length > 0) {
+    const labels = options.expressions.map((expr) => {
+      const clean = expr.trim();
+      const short = clean.length > 18 ? `${clean.slice(0, 17)}…` : clean;
+      return `y = ${short}`;
+    });
+    const maxChars = Math.max(...labels.map((l) => l.length), 6);
+    const boxW = Math.min(plotW - 12, Math.max(76, maxChars * 6.4 + 28));
+    const rowH = 16;
+    const boxH = labels.length * rowH + 8;
+    const boxX = margin.left + plotW - boxW - 6;
+    const boxY = margin.top + 6;
+    parts.push(`<g class="ed-fnplot-legend">`);
+    parts.push(`<rect x="${boxX.toFixed(1)}" y="${boxY.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH.toFixed(1)}" rx="4" fill="#ffffff" fill-opacity="0.9" stroke="#E5E7EB"/>`);
+    labels.forEach((label, index) => {
+      const color = index === 0 ? primaryColor : COLORS[index % COLORS.length];
+      const ly = boxY + 4 + index * rowH + 10;
+      const escLabel = label.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      parts.push(`<line x1="${(boxX + 8).toFixed(1)}" y1="${(ly - 3).toFixed(1)}" x2="${(boxX + 20).toFixed(1)}" y2="${(ly - 3).toFixed(1)}" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`);
+      parts.push(`<text x="${(boxX + 25).toFixed(1)}" y="${ly.toFixed(1)}" fill="#1E293B" font-size="10">${escLabel}</text>`);
+    });
+    parts.push(`</g>`);
+  }
 
   parts.push("</svg>");
   return parts.join("");

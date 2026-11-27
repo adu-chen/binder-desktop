@@ -13,6 +13,8 @@ export interface HeaderFooterParagraphSpec {
   bold?: boolean;
   italic?: boolean;
   colorHex?: string;
+  /** 可选分隔线（页眉下边框 / 页脚上边框），写回 OOXML `<w:pBdr>`。 */
+  borderRule?: "bottom" | "top";
 }
 
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -43,9 +45,14 @@ function buildRunPropsXml(spec: HeaderFooterParagraphSpec): string {
 }
 
 function buildHeaderFooterParagraphXml(spec: HeaderFooterParagraphSpec): string {
-  const pPr = spec.align && spec.align !== "left"
-    ? `<w:pPr><w:jc w:val="${spec.align}"/></w:pPr>`
-    : "";
+  const pPrParts: string[] = [];
+  if (spec.align && spec.align !== "left") {
+    pPrParts.push(`<w:jc w:val="${spec.align}"/>`);
+  }
+  if (spec.borderRule === "bottom" || spec.borderRule === "top") {
+    pPrParts.push(`<w:pBdr><w:${spec.borderRule} w:val="single" w:sz="6" w:space="4" w:color="94A3B8"/></w:pBdr>`);
+  }
+  const pPr = pPrParts.length ? `<w:pPr>${pPrParts.join("")}</w:pPr>` : "";
   const rPr = buildRunPropsXml(spec);
   const segments = (spec.text ?? "").split(FIELD_TOKEN_RE).filter((seg) => seg.length > 0);
   if (segments.length === 0) {
@@ -66,13 +73,23 @@ function buildHeaderFooterParagraphXml(spec: HeaderFooterParagraphSpec): string 
   return `<w:p>${pPr}${runsXml}</w:p>`;
 }
 
-/** 将多行文本拆分为页眉/页脚多段落规格。 */
+/** 将多行文本拆分为页眉/页脚多段落规格（可选透传粗斜体、颜色与分隔线）。 */
 export function parseHeaderFooterTextToSpecs(
   text: string,
   align: HeaderFooterAlign = "left",
+  style?: { bold?: boolean; italic?: boolean; colorHex?: string | null; borderRule?: "bottom" | "top" },
 ): HeaderFooterParagraphSpec[] {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  return lines.map((line) => ({ text: line, align }));
+  return lines.map((line, index) => ({
+    text: line,
+    align,
+    ...(style?.bold ? { bold: true } : {}),
+    ...(style?.italic ? { italic: true } : {}),
+    ...(style?.colorHex ? { colorHex: style.colorHex } : {}),
+    ...(style?.borderRule && index === (style.borderRule === "top" ? 0 : lines.length - 1)
+      ? { borderRule: style.borderRule }
+      : {}),
+  }));
 }
 
 /**

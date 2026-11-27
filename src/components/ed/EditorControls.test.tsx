@@ -2612,4 +2612,630 @@ describe("DOCX2-NATIVE-PARITY-RESTORE-01: HTML 剔除并轨后原生链路全元
     expect(peekDocxV2PatchOptions(rel)?.comments?.map((c) => c.id)).toEqual(["c1", "c2"]);
     clearDocxV2Session(rel);
   });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-003
+  it("Phase 1.3 底座往返：visualKind/visualSpec、制表符/软换行与 codeBlock 经 OOXML 写回重开无损保留", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx } = await import("../../docxEngine/parse");
+    const { docxModelToPmJson } = await import("../../docxEngine/docxToPmJson");
+    const { patchDocxFromPmJson } = await import("../../docxEngine/pmToDocxPatch");
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>初始</w:t></w:r></w:p></w:body></w:document>',
+    );
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+
+    // 1x1 透明 PNG
+    const tinyPngDataUrl =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const mermaidSpec = "flowchart LR\n  A[需求] --> B[设计]";
+
+    const patched = await patchDocxFromPmJson(baseBytes, {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "左列\t右列" },
+            { type: "hardBreak" },
+            { type: "text", text: "第二行" },
+          ],
+        },
+        {
+          type: "codeBlock",
+          content: [{ type: "text", text: "function hi() {\n\treturn 42;\n}" }],
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "image",
+              attrs: {
+                src: tinyPngDataUrl,
+                alt: "系统架构图",
+                width: "320",
+                height: "180",
+                visualKind: "mermaid",
+                visualSpec: mermaidSpec,
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outXml = await outZip.file("word/document.xml")!.async("string");
+    expect(outXml).toContain("<w:tab/>");
+    expect(outXml).toContain("<w:br/>");
+    expect(outXml).toContain('<w:pStyle w:val="CodeBlock"/>');
+    expect(outXml).toContain("[visual:");
+
+    const parsed = await parseDocx(patched.bytes);
+    const { doc } = docxModelToPmJson(parsed);
+    const nodes = doc.content ?? [];
+
+    // 1) 段落制表符 + 软换行往返
+    const tabPara = nodes[0];
+    expect(tabPara?.type).toBe("paragraph");
+    const tabParaTexts = (tabPara?.content ?? []).map((c) => (c.type === "hardBreak" ? "\n" : c.text ?? "")).join("");
+    expect(tabParaTexts).toContain("左列\t右列");
+    expect(tabPara?.content?.some((c) => c.type === "hardBreak")).toBe(true);
+
+    // 2) codeBlock 保持为单个 codeBlock 节点而非退化为普通段落
+    const codeNode = nodes.find((n) => n.type === "codeBlock");
+    expect(codeNode).toBeTruthy();
+    expect(codeNode?.content?.[0]?.text).toBe("function hi() {\n\treturn 42;\n}");
+
+    // 3) 图片 visualKind / visualSpec 元数据无损恢复
+    const imgNode = nodes
+      .flatMap((n) => (n.type === "paragraph" ? (n.content ?? []) : []))
+      .find((n) => n.type === "image");
+    expect(imgNode?.attrs?.visualKind).toBe("mermaid");
+    expect(imgNode?.attrs?.visualSpec).toBe(mermaidSpec);
+  });
+});
+
+// covers: BR-ED-DATA-003
+describe("ED-FNPLOT-RIBBON-01: 函数图像独立动态工具栏（与图片格式互斥解耦）", () => {
+  it("buildFunctionPlotSvg 支持图例（showLegend）与等比例坐标轴（equalAspect）", async () => {
+    const { buildFunctionPlotSvg } = await import("../../services/edFunctionPlot");
+    const svgWithLegend = buildFunctionPlotSvg({
+      expressions: ["sin(x)", "cos(x)"],
+      xMin: -6,
+      xMax: 6,
+      showLegend: true,
+      equalAspect: true,
+    });
+    expect(svgWithLegend).toContain('class="ed-fnplot-legend"');
+    expect(svgWithLegend).toContain("y = sin(x)");
+    expect(svgWithLegend).toContain("y = cos(x)");
+
+    const svgNoLegend = buildFunctionPlotSvg({
+      expressions: ["sin(x)"],
+      xMin: -6,
+      xMax: 6,
+      showLegend: false,
+    });
+    expect(svgNoLegend).not.toContain('class="ed-fnplot-legend"');
+  });
+
+  it("detectRibbonContext 与 EditorToolbar 严格互斥区分函数图像与普通图片，并支持快捷参数原地更新", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { NodeSelection } = await import("@tiptap/pm/state");
+    const { buildEditorExtensions } = await import("./extensions");
+    const { detectRibbonContext } = await import("./RibbonContextualTabs");
+    const { EditorToolbar } = await import("./EditorToolbar");
+    const { DEFAULT_FUNCTION_PLOT_SPEC } = await import("./FunctionPlotDialog");
+
+    const fnSpecJson = JSON.stringify({
+      ...DEFAULT_FUNCTION_PLOT_SPEC,
+      expressions: "x^2 - 2",
+      xMin: "-4",
+      xMax: "4",
+      showGrid: true,
+      showLegend: false,
+      equalAspect: false,
+      title: "抛物线",
+    });
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "image",
+                attrs: {
+                  src: "data:image/png;base64,iVBORw0KGgo=",
+                  alt: "普通照片",
+                  width: "320",
+                  binderImageId: "img_regular_1",
+                },
+              },
+            ],
+          },
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "image",
+                attrs: {
+                  src: "data:image/png;base64,iVBORw0KGgo=",
+                  alt: "抛物线",
+                  width: "480",
+                  fnPlotSpec: fnSpecJson,
+                  binderImageId: "img_fnplot_1",
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    try {
+      const imagePositions: number[] = [];
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === "image") imagePositions.push(pos);
+      });
+      expect(imagePositions.length).toBe(2);
+      const [regularImgPos, fnPlotPos] = imagePositions;
+
+      // 1) 选中普通图片 → 仅 imagePos 命中，fnPlotPos 为 null
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, regularImgPos)));
+      expect(editor.state.selection instanceof NodeSelection).toBe(true);
+      const imgCtx = detectRibbonContext(editor);
+      expect(imgCtx).toEqual({
+        inTable: false,
+        imagePos: regularImgPos,
+        fnPlotPos: null,
+        shapePos: null,
+        textboxPos: null,
+        chartPos: null,
+      });
+
+      // 2) 选中函数图像 → 仅 fnPlotPos 命中，imagePos 为 null
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, fnPlotPos)));
+      const fnCtx = detectRibbonContext(editor);
+      expect(fnCtx.fnPlotPos).toBe(fnPlotPos);
+      expect(fnCtx.imagePos).toBeNull();
+
+      const onEditFnPlot = vi.fn();
+      const { rerender } = render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+          onEditFnPlot={onEditFnPlot}
+        />,
+      );
+
+      // 函数图像动态标签自动激活，且不出现「图片格式」
+      expect(screen.getByRole("tab", { name: "函数图像" })).toBeTruthy();
+      expect(screen.queryByRole("tab", { name: "图片格式" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "替换图片" })).toBeNull();
+
+      // 点击「编辑函数」透传 (pos, spec) 到宿主编辑弹窗
+      fireEvent.click(screen.getByRole("button", { name: "打开函数编辑器，修改表达式与完整参数" }));
+      expect(onEditFnPlot).toHaveBeenCalledTimes(1);
+      expect(onEditFnPlot.mock.calls[0][0]).toBe(fnPlotPos);
+      expect(onEditFnPlot.mock.calls[0][1].expressions).toBe("x^2 - 2");
+
+      // 直接在动态工具栏切换网格线 / 图例 / 等比轴，节点 fnPlotSpec 原地更新且选区不丢失
+      fireEvent.click(screen.getByRole("button", { name: "显示或隐藏坐标网格线" }));
+      fireEvent.click(screen.getByRole("button", { name: "显示或隐藏函数曲线图例" }));
+      fireEvent.click(screen.getByRole("button", { name: "启用 1:1 等比例坐标轴（Y 范围自动时生效）" }));
+
+      const updatedNode = editor.state.doc.nodeAt(fnPlotPos);
+      const updatedSpec = JSON.parse(String(updatedNode?.attrs?.fnPlotSpec ?? "{}"));
+      expect(updatedSpec.showGrid).toBe(false);
+      expect(updatedSpec.showLegend).toBe(true);
+      expect(updatedSpec.equalAspect).toBe(true);
+      expect(editor.state.selection instanceof NodeSelection).toBe(true);
+
+      // 修改 X 区间并失焦重绘
+      const xMaxInput = screen.getByLabelText("X 最大值") as HTMLInputElement;
+      fireEvent.change(xMaxInput, { target: { value: "8" } });
+      fireEvent.blur(xMaxInput);
+      const afterRangeSpec = JSON.parse(String(editor.state.doc.nodeAt(fnPlotPos)?.attrs?.fnPlotSpec ?? "{}"));
+      expect(afterRangeSpec.xMax).toBe("8");
+
+      // 切换回普通图片 → 仅出现「图片格式」，不再显示「函数图像」或「编辑函数」
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, regularImgPos)));
+      rerender(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+          onEditFnPlot={onEditFnPlot}
+        />,
+      );
+      expect(screen.getByRole("tab", { name: "图片格式" })).toBeTruthy();
+      expect(screen.queryByRole("tab", { name: "函数图像" })).toBeNull();
+      expect(screen.getByRole("button", { name: "替换图片" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "编辑函数图像" })).toBeNull();
+    } finally {
+      editor.destroy();
+    }
+  });
+});
+
+// covers: BR-ED-DATA-003, BR-ED-DATA-007
+describe("ED-TABLE-RIBBON-01: 表格工具动态标签升级与表格编辑能力增强", () => {
+  it("edTableActions 支持按列排序（跳过表头/防跨行合并）、复制当前行、精准列宽与重置、斑马纹切换及行列选择", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { CellSelection } = await import("@tiptap/pm/tables");
+    const { buildEditorExtensions } = await import("./extensions");
+    const {
+      applyTableBorderStyle,
+      canSortActiveTable,
+      duplicateCurrentTableRow,
+      hasTableBandedRows,
+      readActiveColumnWidth,
+      resetTableColumnWidths,
+      selectTableColumn,
+      selectTableRow,
+      setActiveColumnWidth,
+      sortTableByActiveColumn,
+      toggleTableBandedRows,
+    } = await import("../../services/edTableActions");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "table",
+            content: [
+              {
+                type: "tableRow",
+                content: [
+                  { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "项目" }] }] },
+                  { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "金额" }] }] },
+                ],
+              },
+              {
+                type: "tableRow",
+                content: [
+                  { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "丙项" }] }] },
+                  { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "¥300" }] }] },
+                ],
+              },
+              {
+                type: "tableRow",
+                content: [
+                  { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "甲项" }] }] },
+                  { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "¥50" }] }] },
+                ],
+              },
+              {
+                type: "tableRow",
+                content: [
+                  { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "乙项" }] }] },
+                  { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "¥1200" }] }] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    try {
+      // 光标定位到第 2 列（金额）数据行
+      let amountCellPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === "¥300") amountCellPos = pos;
+      });
+      expect(amountCellPos).toBeGreaterThan(0);
+      editor.commands.setTextSelection(amountCellPos);
+
+      // 1) 按数值列升序 / 降序排序（跳过首行表头）
+      expect(canSortActiveTable(editor).ok).toBe(true);
+      expect(sortTableByActiveColumn(editor, "asc")).toBe(true);
+      const getColTexts = (colIdx: number) => {
+        const tbl = editor.state.doc.firstChild!;
+        const out: string[] = [];
+        for (let r = 0; r < tbl.childCount; r += 1) {
+          out.push(tbl.child(r).child(colIdx).textContent.trim());
+        }
+        return out;
+      };
+      expect(getColTexts(1)).toEqual(["金额", "¥50", "¥300", "¥1200"]);
+
+      // 光标切回第 2 列并降序
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === "¥50") amountCellPos = pos;
+      });
+      editor.commands.setTextSelection(amountCellPos);
+      expect(sortTableByActiveColumn(editor, "desc")).toBe(true);
+      expect(getColTexts(1)).toEqual(["金额", "¥1200", "¥300", "¥50"]);
+
+      // 2) 复制当前行（复制首行表头时自动转为普通 tableCell）
+      let headerTextPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === "项目") headerTextPos = pos;
+      });
+      editor.commands.setTextSelection(headerTextPos);
+      expect(duplicateCurrentTableRow(editor)).toBe(true);
+      const tblAfterDup = editor.state.doc.firstChild!;
+      expect(tblAfterDup.childCount).toBe(5);
+      expect(tblAfterDup.child(1).firstChild?.type.name).toBe("tableCell");
+      expect(tblAfterDup.child(1).firstChild?.textContent.trim()).toBe("项目");
+
+      // 3) 精准列宽设置 & 重置列宽
+      expect(setActiveColumnWidth(editor, 180)).toBe(true);
+      expect(readActiveColumnWidth(editor)).toBe(180);
+      expect(resetTableColumnWidths(editor)).toBe(true);
+      expect(readActiveColumnWidth(editor)).toBeNull();
+
+      // 4) 边框预设写入真实 borderStyle 并清除 ooxmlBorders
+      expect(applyTableBorderStyle(editor, "horizontal")).toBe(true);
+      expect(editor.state.doc.firstChild?.attrs?.borderStyle).toBe("horizontal");
+      expect(editor.state.doc.firstChild?.attrs?.ooxmlBorders ?? null).toBeNull();
+
+      // 5) 隔行斑马纹切换（不触碰首行表头）
+      expect(hasTableBandedRows(editor.state.doc.firstChild)).toBe(false);
+      expect(toggleTableBandedRows(editor)).toBe(true);
+      expect(hasTableBandedRows(editor.state.doc.firstChild)).toBe(true);
+      expect(editor.state.doc.firstChild?.child(0).firstChild?.attrs?.backgroundColor ?? null).toBeNull();
+      expect(editor.state.doc.firstChild?.child(1).firstChild?.attrs?.backgroundColor).toBe("#F8FAFC");
+      expect(toggleTableBandedRows(editor)).toBe(true);
+      expect(hasTableBandedRows(editor.state.doc.firstChild)).toBe(false);
+
+      // 6) 选整行 / 选整列
+      expect(selectTableRow(editor)).toBe(true);
+      expect(editor.state.selection instanceof CellSelection).toBe(true);
+      expect(selectTableColumn(editor)).toBe(true);
+      expect(editor.state.selection instanceof CellSelection).toBe(true);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("EditorToolbar 光标进入表格自动切入「表格工具」，可视化样式库/边框预设/列宽/斑马纹/排序即时生效", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+    const { EditorToolbar } = await import("./EditorToolbar");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "table",
+            content: [
+              {
+                type: "tableRow",
+                content: [
+                  { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "名称" }] }] },
+                  { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "数值" }] }] },
+                ],
+              },
+              {
+                type: "tableRow",
+                content: [
+                  { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "B" }] }] },
+                  { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "20" }] }] },
+                ],
+              },
+              {
+                type: "tableRow",
+                content: [
+                  { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "A" }] }] },
+                  { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "10" }] }] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    try {
+      let cellPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === "B") cellPos = pos;
+      });
+      editor.commands.setTextSelection(cellPos);
+
+      render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+        />,
+      );
+
+      // 自动切入「表格工具」动态标签
+      expect(screen.getByRole("tab", { name: "表格工具" })).toBeTruthy();
+      expect(screen.getByRole("listbox", { name: "表格样式库" })).toBeTruthy();
+
+      // 点击样式卡片「套用 学术三线表」
+      fireEvent.click(screen.getByRole("option", { name: "套用 学术三线表" }));
+      expect(editor.state.doc.firstChild?.attrs?.borderStyle).toBe("horizontal");
+      expect(editor.state.doc.firstChild?.firstChild?.attrs?.repeatHeader).toBe(true);
+
+      // 点击「无边框」按钮写入真实 borderStyle
+      fireEvent.click(screen.getByRole("button", { name: "无边框" }));
+      expect(editor.state.doc.firstChild?.attrs?.borderStyle).toBe("none");
+
+      // 修改当前列宽
+      const colWInput = screen.getByLabelText("当前列宽") as HTMLInputElement;
+      fireEvent.change(colWInput, { target: { value: "160" } });
+      fireEvent.blur(colWInput);
+      expect(editor.state.doc.firstChild?.child(1).firstChild?.attrs?.colwidth).toEqual([160]);
+
+      // 点击「升序」排序数据行（B, A → A, B）
+      fireEvent.click(screen.getByRole("button", { name: "按当前列升序排列数据行" }));
+      expect(editor.state.doc.firstChild?.child(1).firstChild?.textContent.trim()).toBe("A");
+      expect(editor.state.doc.firstChild?.child(2).firstChild?.textContent.trim()).toBe("B");
+    } finally {
+      editor.destroy();
+    }
+  });
+});
+
+// covers: BR-DOC-DATA-002, BR-ED-DATA-003
+describe("ED-HF-RIBBON-01: 页眉页脚编辑能力与动态工具栏升级", () => {
+  it("headerFooterPatch 与 populatePageObject 支持分隔线、对齐/粗斜色样式及 {PAGE}/{NUMPAGES}/{DATE} 域展开", async () => {
+    const { parseHeaderFooterTextToSpecs, patchHeaderFooterXml } = await import("../../docxEngine/headerFooterPatch");
+    const { populatePageObject } = await import("../../documentLayout/pageObjects");
+
+    const specs = parseHeaderFooterTextToSpecs("机密报告 · 第 {PAGE} 页 / 共 {NUMPAGES} 页", "right", {
+      bold: true,
+      italic: true,
+      colorHex: "#156082",
+      borderRule: "bottom",
+    });
+    const xml = patchHeaderFooterXml(null, "header", specs);
+    expect(xml).toContain('<w:jc w:val="right"/>');
+    expect(xml).toContain("<w:pBdr><w:bottom");
+    expect(xml).toContain("<w:b/>");
+    expect(xml).toContain("<w:i/>");
+    expect(xml).toContain('<w:color w:val="156082"/>');
+    expect(xml).toContain('w:instr=" PAGE "');
+    expect(xml).toContain('w:instr=" NUMPAGES "');
+
+    const el = document.createElement("span");
+    populatePageObject(
+      el,
+      {
+        part: "word/header1.xml",
+        text: "第 {PAGE} 页 / 共 {NUMPAGES} 页",
+        pageNumber: false,
+        watermark: null,
+        align: "right",
+        bold: true,
+        italic: true,
+        colorHex: "#156082",
+        borderRule: true,
+      },
+      "2",
+      8,
+      "header",
+    );
+    expect(el.textContent).toBe("第 2 页 / 共 8 页");
+    expect(el.style.textAlign).toBe("right");
+    expect(el.style.fontWeight).toBe("600");
+    expect(el.style.fontStyle).toBe("italic");
+    expect(el.style.borderBottom).toContain("1px solid");
+  });
+
+  it("HeaderFooterInlineBar 支持页眉↔页脚快捷切换，EditorToolbar 暴露版式卡片、焦点插域、样式与距边距离", async () => {
+    const { HeaderFooterInlineBar } = await import("./HeaderFooterInlineBar");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+    const { EditorToolbar } = await import("./EditorToolbar");
+    const { defaultPageSetup } = await import("../../store/edViewPrefsStore");
+
+    const onSwitchKind = vi.fn();
+    const { unmount } = render(
+      <HeaderFooterInlineBar
+        kind="header"
+        initialText="草稿页眉"
+        editable
+        showPageNumber={false}
+        onCommit={vi.fn()}
+        onSwitchKind={onSwitchKind}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "切到页脚" }));
+    expect(onSwitchKind).toHaveBeenCalledWith("footer");
+    unmount();
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<p>正文内容</p>",
+    });
+    const onUpdatePageSetup = vi.fn();
+    const onChangeHeaderFooterTarget = vi.fn();
+    try {
+      render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+          paper="A4"
+          pageSetup={{
+            ...defaultPageSetup(),
+            headerText: "初始页眉",
+            footerText: "初始页脚",
+            headerAlign: "left",
+            footerAlign: "center",
+            headerDistanceMm: 12.7,
+            footerDistanceMm: 12.7,
+          }}
+          onUpdatePageSetup={onUpdatePageSetup}
+          headerFooterActive
+          headerFooterTarget="header"
+          onChangeHeaderFooterTarget={onChangeHeaderFooterTarget}
+        />,
+      );
+
+      // 1) 版式模板卡片库渲染并可一键套用学术论文模板（含页眉分隔线）
+      expect(screen.getByRole("listbox", { name: "页眉页脚版式模板" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("option", { name: "套用 学术论文（页眉标题+分隔线+页码）" }));
+      expect(onUpdatePageSetup).toHaveBeenCalledWith(
+        expect.objectContaining({
+          headerText: "学术论文草稿",
+          footerText: "第 {PAGE} 页",
+          headerBorderRule: true,
+        }),
+      );
+
+      // 2) 当前焦点为「页眉」时，点击「第X/Y页」精准追加到 headerText（不再硬编码到页脚）
+      onUpdatePageSetup.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "在当前页眉插入“第 {PAGE} 页 / 共 {NUMPAGES} 页”" }));
+      expect(onUpdatePageSetup).toHaveBeenCalledWith({
+        headerText: "初始页眉 第 {PAGE} 页 / 共 {NUMPAGES} 页",
+      });
+
+      // 3) 样式与距边距离控制
+      onUpdatePageSetup.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "页眉页脚粗体" }));
+      expect(onUpdatePageSetup).toHaveBeenCalledWith({ headerBold: true });
+
+      fireEvent.click(screen.getByRole("button", { name: "显示或隐藏页眉下分隔线" }));
+      expect(onUpdatePageSetup).toHaveBeenCalledWith({ headerBorderRule: true });
+
+      fireEvent.change(screen.getByLabelText("页眉距顶端距离"), { target: { value: "18" } });
+      expect(onUpdatePageSetup).toHaveBeenCalledWith({ headerDistanceMm: 18 });
+
+      // 4) 切换到页脚目标联动回调
+      fireEvent.click(screen.getByRole("button", { name: "切换到页脚编辑" }));
+      expect(onChangeHeaderFooterTarget).toHaveBeenCalledWith("footer");
+    } finally {
+      editor.destroy();
+    }
+  });
 });

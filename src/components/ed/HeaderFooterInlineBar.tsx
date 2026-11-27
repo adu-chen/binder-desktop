@@ -16,6 +16,7 @@ export interface HeaderFooterInlineBarProps {
     showPageNumber: boolean;
     align?: HeaderFooterInlineAlign;
   }) => void;
+  onSwitchKind?: (nextKind: HeaderFooterKind) => void;
   onClose: () => void;
 }
 
@@ -48,6 +49,7 @@ export function HeaderFooterInlineBar({
   showPageNumber,
   pageNumberEditable = true,
   onCommit,
+  onSwitchKind,
   onClose,
 }: HeaderFooterInlineBarProps) {
   const [text, setText] = useState(initialText);
@@ -159,6 +161,16 @@ export function HeaderFooterInlineBar({
         </label>
       )}
       <div className="ed-hf-inline-actions">
+        {onSwitchKind && (
+          <button
+            type="button"
+            className="ed-hf-chip"
+            title={kind === "header" ? "切换到页脚编辑" : "切换到页眉编辑"}
+            onClick={() => onSwitchKind(kind === "header" ? "footer" : "header")}
+          >
+            {kind === "header" ? "切到页脚" : "切到页眉"}
+          </button>
+        )}
         <button type="button" className="ed-hf-inline-save" onClick={submit}>
           完成
         </button>

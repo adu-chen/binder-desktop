@@ -312,7 +312,7 @@ function pageStrip(page: PageFrame, kind: "header"|"footer", totalPages?: number
   strip.dataset.hfKind = kind;
   strip.dataset.hfPage = String(page.displayNumber);
   const content=kind==="header"?page.header:page.footer;
-  if (content) populatePageObject(strip, content, page.displayNumber, totalPages ?? 1);
+  if (content) populatePageObject(strip, content, page.displayNumber, totalPages ?? 1, kind);
   strip.contentEditable="false"; strip.setAttribute("aria-hidden","true");
   strip.style.left=`${page.left}px`; strip.style.width=`${page.width-page.left-page.right}px`;
   return strip;

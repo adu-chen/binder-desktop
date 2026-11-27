@@ -3322,6 +3322,12 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onToggleFocusMode={() => setFocusMode((v) => !v)}
         headerFooterActive={Boolean(hfEdit)}
         onToggleHeaderFooter={editFormat === "html" ? (open) => setHfEdit(open ? { kind: "header" } : null) : undefined}
+        headerFooterTarget={hfEdit?.kind}
+        onChangeHeaderFooterTarget={
+          editFormat === "html"
+            ? (kind) => setHfEdit((prev) => ({ kind, pageNumber: prev?.pageNumber }))
+            : undefined
+        }
         onEditFnPlot={(pos, spec) => setEditingFnPlot({ pos, spec })}
         onUpdateFnPlot={(pos, spec) => commitFnPlotUpdate(pos, spec)}
       />
@@ -3368,12 +3374,17 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             kind={hfEdit.kind}
             pageNumber={hfEdit.pageNumber}
             initialText={isHeader ? (projected.headerText ?? "") : (projected.footerText ?? "")}
+            initialAlign={isHeader ? (projected.headerAlign ?? "left") : (projected.footerAlign ?? "center")}
             editable={editable}
             showPageNumber={Boolean(projected.showPageNumber)}
             pageNumberEditable={pageNumEditable}
+            onSwitchKind={(nextKind) => setHfEdit({ kind: nextKind, pageNumber: hfEdit.pageNumber })}
             onCommit={({ text, showPageNumber, align }) => {
+              const resolvedAlign = align ?? (isHeader ? (projected.headerAlign ?? "left") : (projected.footerAlign ?? "center"));
               updateActivePageSetup({
-                ...(isHeader ? { headerText: text } : { footerText: text }),
+                ...(isHeader
+                  ? { headerText: text, headerAlign: resolvedAlign }
+                  : { footerText: text, footerAlign: resolvedAlign }),
                 showPageNumber,
               });
               if (openPath) {
@@ -3381,7 +3392,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                   openPath,
                   isHeader ? "word/header1.xml" : "word/footer1.xml",
                   hfEdit.kind,
-                  parseHeaderFooterTextToSpecs(text, align ?? "left"),
+                  parseHeaderFooterTextToSpecs(text, resolvedAlign, {
+                    bold: isHeader ? projected.headerBold : projected.footerBold,
+                    italic: isHeader ? projected.headerItalic : projected.footerItalic,
+                    colorHex: isHeader ? projected.headerColorHex : projected.footerColorHex,
+                    borderRule: (isHeader ? projected.headerBorderRule : projected.footerBorderRule)
+                      ? (isHeader ? "bottom" : "top")
+                      : undefined,
+                  }),
                 );
               }
             }}

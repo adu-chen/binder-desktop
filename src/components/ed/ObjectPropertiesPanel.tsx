@@ -23,20 +23,30 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 type TableBorderStyle = "" | "grid" | "horizontal" | "none";
-export type TableStylePresetId = "" | "academic_three_line" | "official_cn" | "zebra_blue" | "zebra_gray";
+export type TableStylePresetId =
+  | ""
+  | "classic_grid"
+  | "academic_three_line"
+  | "official_cn"
+  | "zebra_blue"
+  | "zebra_gray"
+  | "navy_accent";
 
 export const TABLE_STYLE_PRESETS: ReadonlyArray<{
   id: Exclude<TableStylePresetId, "">;
   label: string;
+  shortLabel: string;
   borderStyle: TableBorderStyle;
   headerBg: string | null;
   oddRowBg: string | null;
   repeatHeader: boolean;
 }> = [
-  { id: "academic_three_line", label: "学术三线表", borderStyle: "horizontal", headerBg: null, oddRowBg: null, repeatHeader: true },
-  { id: "official_cn", label: "公文标准表", borderStyle: "grid", headerBg: "#F1F5F9", oddRowBg: null, repeatHeader: true },
-  { id: "zebra_blue", label: "商务蓝斑马纹", borderStyle: "grid", headerBg: "#DBEAFE", oddRowBg: "#F8FAFC", repeatHeader: true },
-  { id: "zebra_gray", label: "极简灰斑马纹", borderStyle: "horizontal", headerBg: "#F1F5F9", oddRowBg: "#F8FAFC", repeatHeader: true },
+  { id: "classic_grid", label: "经典网格", shortLabel: "网格", borderStyle: "grid", headerBg: null, oddRowBg: null, repeatHeader: false },
+  { id: "official_cn", label: "公文标准表", shortLabel: "公文", borderStyle: "grid", headerBg: "#F1F5F9", oddRowBg: null, repeatHeader: true },
+  { id: "academic_three_line", label: "学术三线表", shortLabel: "三线", borderStyle: "horizontal", headerBg: null, oddRowBg: null, repeatHeader: true },
+  { id: "zebra_blue", label: "商务蓝斑马纹", shortLabel: "蓝纹", borderStyle: "grid", headerBg: "#DBEAFE", oddRowBg: "#F8FAFC", repeatHeader: true },
+  { id: "zebra_gray", label: "极简灰斑马纹", shortLabel: "灰纹", borderStyle: "horizontal", headerBg: "#F1F5F9", oddRowBg: "#F8FAFC", repeatHeader: true },
+  { id: "navy_accent", label: "深蓝强调表", shortLabel: "深蓝", borderStyle: "grid", headerBg: "#156082", oddRowBg: "#EFF6FF", repeatHeader: true },
 ];
 
 /** 一键套用表格预设样式（边框、表头底纹、隔行斑马纹与表头跨页重复，DOCX2-TOOLBAR-P2-01）。 */
@@ -52,6 +62,7 @@ export function applyTableStylePresetToEditor(
   tr.setNodeMarkup(tablePos, undefined, {
     ...tableNode.attrs,
     borderStyle: preset.borderStyle || null,
+    ooxmlBorders: null,
   });
   let rowIdx = 0;
   let relOffset = 0;

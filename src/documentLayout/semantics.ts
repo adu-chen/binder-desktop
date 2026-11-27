@@ -17,6 +17,11 @@ export interface HeaderFooterContent {
   pageNumber: boolean;
   watermark: string | null;
   paragraphs?: PageObjectParagraph[];
+  align?: "left" | "center" | "right";
+  bold?: boolean;
+  italic?: boolean;
+  colorHex?: string | null;
+  borderRule?: boolean;
 }
 export interface HeaderFooterVariants {
   default: HeaderFooterContent | null;
@@ -155,6 +160,18 @@ export function projectPageSetup(
     evenAndOddHeaders: ps.layout.evenAndOddHeaders,
     pageNumberStart: section.pageNumberStart,
     pageNumberFormat: section.pageNumberFormat,
+    headerAlign: section.headers[variant]?.align ?? ps.headerAlign,
+    footerAlign: section.footers[variant]?.align ?? ps.footerAlign,
+    headerBold: section.headers[variant]?.bold ?? ps.headerBold,
+    footerBold: section.footers[variant]?.bold ?? ps.footerBold,
+    headerItalic: section.headers[variant]?.italic ?? ps.headerItalic,
+    footerItalic: section.footers[variant]?.italic ?? ps.footerItalic,
+    headerColorHex: section.headers[variant]?.colorHex ?? ps.headerColorHex ?? null,
+    footerColorHex: section.footers[variant]?.colorHex ?? ps.footerColorHex ?? null,
+    headerBorderRule: section.headers[variant]?.borderRule ?? ps.headerBorderRule,
+    footerBorderRule: section.footers[variant]?.borderRule ?? ps.footerBorderRule,
+    headerDistanceMm: Number(((section.headerDistance / 1440) * 25.4).toFixed(1)),
+    footerDistanceMm: Number(((section.footerDistance / 1440) * 25.4).toFixed(1)),
   };
 }
 /**
@@ -230,10 +247,25 @@ export function updateSectionSettings(
           columnWidths: patch.columns !== undefined && patch.columns !== s.settings.columns
             ? null : s.columnWidths,
           titlePage: patch.titlePage ?? s.titlePage,
+          headerDistance:
+            patch.headerDistanceMm !== undefined && Number.isFinite(patch.headerDistanceMm)
+              ? Math.round((Math.max(5, Math.min(40, patch.headerDistanceMm)) / 25.4) * 1440)
+              : s.headerDistance,
+          footerDistance:
+            patch.footerDistanceMm !== undefined && Number.isFinite(patch.footerDistanceMm)
+              ? Math.round((Math.max(5, Math.min(40, patch.footerDistanceMm)) / 25.4) * 1440)
+              : s.footerDistance,
           pageNumberStart: patch.pageNumberStart !== undefined ? patch.pageNumberStart : s.pageNumberStart,
           pageNumberFormat: patch.pageNumberFormat ?? s.pageNumberFormat,
           headers:
-            patch.headerText !== undefined || patch.watermark !== undefined || patch.showHeaderPageNumber !== undefined
+            patch.headerText !== undefined ||
+            patch.watermark !== undefined ||
+            patch.showHeaderPageNumber !== undefined ||
+            patch.headerAlign !== undefined ||
+            patch.headerBold !== undefined ||
+            patch.headerItalic !== undefined ||
+            patch.headerColorHex !== undefined ||
+            patch.headerBorderRule !== undefined
               ? {
                   ...s.headers,
                   [variant]: {
@@ -242,20 +274,38 @@ export function updateSectionSettings(
                       patch.watermark !== undefined
                         ? patch.watermark
                         : (s.headers[variant]?.watermark ?? null),
+                    align: patch.headerAlign !== undefined ? patch.headerAlign : s.headers[variant]?.align,
+                    bold: patch.headerBold !== undefined ? patch.headerBold : s.headers[variant]?.bold,
+                    italic: patch.headerItalic !== undefined ? patch.headerItalic : s.headers[variant]?.italic,
+                    colorHex: patch.headerColorHex !== undefined ? patch.headerColorHex : s.headers[variant]?.colorHex,
+                    borderRule: patch.headerBorderRule !== undefined ? patch.headerBorderRule : s.headers[variant]?.borderRule,
                   },
                 }
               : s.headers,
           footers:
-            patch.footerText !== undefined || patch.showPageNumber !== undefined
+            patch.footerText !== undefined ||
+            patch.showPageNumber !== undefined ||
+            patch.footerAlign !== undefined ||
+            patch.footerBold !== undefined ||
+            patch.footerItalic !== undefined ||
+            patch.footerColorHex !== undefined ||
+            patch.footerBorderRule !== undefined
               ? {
                   ...s.footers,
-                  [variant]: content(
-                    s.footers[variant],
-                    patch.footerText,
-                    patch.showPageNumber ??
-                      s.footers[variant]?.pageNumber ??
-                      false,
-                  ),
+                  [variant]: {
+                    ...content(
+                      s.footers[variant],
+                      patch.footerText,
+                      patch.showPageNumber ??
+                        s.footers[variant]?.pageNumber ??
+                        false,
+                    ),
+                    align: patch.footerAlign !== undefined ? patch.footerAlign : s.footers[variant]?.align,
+                    bold: patch.footerBold !== undefined ? patch.footerBold : s.footers[variant]?.bold,
+                    italic: patch.footerItalic !== undefined ? patch.footerItalic : s.footers[variant]?.italic,
+                    colorHex: patch.footerColorHex !== undefined ? patch.footerColorHex : s.footers[variant]?.colorHex,
+                    borderRule: patch.footerBorderRule !== undefined ? patch.footerBorderRule : s.footers[variant]?.borderRule,
+                  },
                 }
               : s.footers,
         };

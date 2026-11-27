@@ -27,7 +27,8 @@ export type ToolIconName =
   | "zoomIn" | "zoomOut" | "zoomActual" | "fit" | "find" | "jump" | "stats"
   | "pagePrev" | "pageNext" | "pin" | "more" | "chevronDown"
   // 动态上下文：表格
-  | "tableSelectAll" | "tableHeaderRow" | "tableRepeatHeader"
+  | "tableSelectAll" | "tableHeaderRow" | "tableHeaderCol" | "tableRepeatHeader" | "tableBandedRows"
+  | "selectRow" | "selectCol" | "sortAsc" | "sortDesc"
   | "rowAbove" | "rowBelow" | "colLeft" | "colRight"
   | "delRow" | "delCol" | "trash"
   | "mergeCells" | "splitCell" | "distributeCols"
@@ -155,7 +156,13 @@ const PATHS: Record<ToolIconName, string> = {
   // 动态上下文：表格
   tableSelectAll: '<rect x="4" y="4" width="16" height="16" rx="1.5" stroke-dasharray="2.5 1.5"/><path d="M8 8h8v8H8z" fill="currentColor" opacity=".18"/>',
   tableHeaderRow: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9h16"/><rect x="4" y="4" width="16" height="5" fill="currentColor" opacity=".25" stroke="none"/>',
+  tableHeaderCol: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M9.5 4v16"/><rect x="4" y="4" width="5.5" height="16" fill="currentColor" opacity=".25" stroke="none"/>',
   tableRepeatHeader: '<rect x="4" y="4" width="16" height="5" rx=".8" fill="currentColor" opacity=".22"/><path d="M4 13h10M16 14l2.5 2.5L16 19M18.5 16.5H13"/>',
+  tableBandedRows: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><rect x="4" y="8" width="16" height="4" fill="currentColor" opacity=".22" stroke="none"/><rect x="4" y="16" width="16" height="4" fill="currentColor" opacity=".22" stroke="none"/>',
+  selectRow: '<rect x="4" y="4" width="16" height="16" rx="1.5" opacity=".45"/><rect x="4" y="9.5" width="16" height="5" rx=".5" fill="currentColor" opacity=".24"/>',
+  selectCol: '<rect x="4" y="4" width="16" height="16" rx="1.5" opacity=".45"/><rect x="9.5" y="4" width="5" height="16" rx=".5" fill="currentColor" opacity=".24"/>',
+  sortAsc: '<path d="M7 18V6M4.5 8.5 7 6l2.5 2.5"/><path d="M13 8h7M13 12h5M13 16h3"/>',
+  sortDesc: '<path d="M7 6v12M4.5 15.5 7 18l2.5-2.5"/><path d="M13 8h3M13 12h5M13 16h7"/>',
   rowAbove: '<rect x="4" y="11" width="16" height="9" rx="1"/><path d="M4 15.5h16M12 4v5M9.5 6.5h5"/>',
   rowBelow: '<rect x="4" y="4" width="16" height="9" rx="1"/><path d="M4 8.5h16M12 15v5M9.5 17.5h5"/>',
   colLeft: '<rect x="11" y="4" width="9" height="16" rx="1"/><path d="M15.5 4v16M4 12h5M6.5 9.5v5"/>',

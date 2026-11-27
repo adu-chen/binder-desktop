@@ -44,6 +44,18 @@ export interface PageSetupMeta {
   evenAndOddHeaders?: boolean;
   pageNumberStart?: number | null;
   pageNumberFormat?: string;
+  headerAlign?: "left" | "center" | "right";
+  footerAlign?: "left" | "center" | "right";
+  headerBold?: boolean;
+  footerBold?: boolean;
+  headerItalic?: boolean;
+  footerItalic?: boolean;
+  headerColorHex?: string | null;
+  footerColorHex?: string | null;
+  headerBorderRule?: boolean;
+  footerBorderRule?: boolean;
+  headerDistanceMm?: number;
+  footerDistanceMm?: number;
 }
 
 export interface DocxDraftResult {

@@ -11,26 +11,60 @@ export interface PartHeights {
   footer: number;
 }
 export type PageObjectHeights = Record<keyof HeaderFooterVariants, PartHeights>;
+function expandHeaderFooterTokens(raw: string, pageNumber: string, totalPages: number): string {
+  const today = new Date().toISOString().slice(0, 10);
+  return raw
+    .split(PAGE_MARK).join(pageNumber)
+    .split(TOTAL_PAGES_MARK).join(String(totalPages))
+    .replace(/\{PAGE\}/g, pageNumber)
+    .replace(/\{NUMPAGES\}/g, String(totalPages))
+    .replace(/\{DATE\}/g, today);
+}
+
 export function populatePageObject(
   target: HTMLElement,
   part: HeaderFooterContent,
   pageNumber: string,
   totalPages: number,
+  kind?: "header" | "footer",
 ): void {
+  if (part.align) target.style.textAlign = part.align;
+  if (part.bold) target.style.fontWeight = "600";
+  if (part.italic) target.style.fontStyle = "italic";
+  if (part.colorHex) target.style.color = part.colorHex;
+  if (part.borderRule) {
+    if (kind === "footer") {
+      target.style.borderTop = "1px solid #94A3B8";
+      target.style.paddingTop = "4px";
+    } else {
+      target.style.borderBottom = "1px solid #94A3B8";
+      target.style.paddingBottom = "4px";
+    }
+  }
   if (!part.paragraphs) {
-    target.textContent = part.text.split(PAGE_MARK).join(pageNumber).split(TOTAL_PAGES_MARK).join(String(totalPages))
-      + (part.pageNumber && !part.text.includes(PAGE_MARK) ? ` ${pageNumber}` : "");
+    const hasPageToken = part.text.includes(PAGE_MARK) || part.text.includes("{PAGE}");
+    target.textContent =
+      expandHeaderFooterTokens(part.text, pageNumber, totalPages) +
+      (part.pageNumber && !hasPageToken ? ` ${pageNumber}` : "");
     return;
   }
   for (const paragraph of part.paragraphs) {
     const line = document.createElement("span");
     line.style.display = "block";
-    line.style.textAlign = paragraph.align === "both" || paragraph.align === "distribute" ? "justify" : paragraph.align ?? "center";
+    line.style.textAlign =
+      part.align ??
+      (paragraph.align === "both" || paragraph.align === "distribute" ? "justify" : paragraph.align ?? "center");
     for (const run of paragraph.runs) {
       const span = document.createElement("span");
-      span.style.fontWeight = run.bold ? "bold" : "";
-      span.style.fontStyle = run.italic ? "italic" : "";
-      span.textContent = run.field === "page" ? pageNumber : run.field === "totalPages" ? String(totalPages) : run.text;
+      span.style.fontWeight = (part.bold || run.bold) ? "bold" : "";
+      span.style.fontStyle = (part.italic || run.italic) ? "italic" : "";
+      if (part.colorHex) span.style.color = part.colorHex;
+      span.textContent =
+        run.field === "page"
+          ? pageNumber
+          : run.field === "totalPages"
+            ? String(totalPages)
+            : expandHeaderFooterTokens(run.text, pageNumber, totalPages);
       line.append(span);
     }
     target.append(line);
