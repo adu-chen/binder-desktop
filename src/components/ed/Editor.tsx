@@ -34,7 +34,7 @@ import {
   type ViewportRect,
 } from "./extensions/paginationViewportAnchor";
 import { isContainerBlock } from "./extensions/BlockIdExtension";
-import { encodeFnPlotAlt } from "./extensions/ResizableImage";
+import { encodeFnPlotAlt, encodeVisualAssetAlt } from "./extensions/ResizableImage";
 import { MATH_CLIPBOARD_MIME, mathClipboardText } from "./extensions/MathNode";
 import { applyGreenReview, type GreenReviewValue } from "./extensions/DiffDecorationExtension";
 import {
@@ -115,6 +115,7 @@ import {
   rasterizeSvgToPngDataUrl,
   type FunctionPlotSpec,
 } from "./FunctionPlotDialog";
+import { VisualDiagramDialog, type VisualDiagramSpec } from "./VisualDiagramDialog";
 import { ChartDataModal, ChartQuickPopover } from "./ChartDataModal";
 import {
   CHART_QUICK_ACTION_EVENT,
@@ -974,6 +975,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const pendingVisualRenderKeysRef = useRef<Set<string>>(new Set());
   const [visualRenderTick, setVisualRenderTick] = useState(0);
   const [editingFnPlot, setEditingFnPlot] = useState<{ pos: number; spec: FunctionPlotSpec } | null>(null);
+  const [editingVisual, setEditingVisual] = useState<{ pos: number; spec: VisualDiagramSpec } | null>(null);
   const [editingChartDataPos, setEditingChartDataPos] = useState<number | null>(null);
   const [chartQuickPop, setChartQuickPop] = useState<{
     pos: number;
@@ -3248,6 +3250,58 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     editor.view.dispatch(tr);
   };
 
+  const commitVisualUpdate = async (
+    pos: number,
+    visual: VisualDiagramSpec,
+    prebuiltDataUrl?: string,
+    prebuiltWidth?: number,
+  ) => {
+    if (!editor || !openPath) return;
+    const targetNode = editor.state.doc.nodeAt(pos);
+    if (!targetNode || targetNode.type.name !== "image") return;
+    let dataUrl = prebuiltDataUrl;
+    let nextWidth = prebuiltWidth;
+    if (!dataUrl) {
+      const rendered = await renderVisualAssetToDataUrl(visual.kind, visual.spec, {
+        width: Number(targetNode.attrs.width) || 520,
+      });
+      if (!rendered.ok) return;
+      dataUrl = rendered.dataUrl;
+      nextWidth = rendered.width;
+    }
+    const encodedAlt = encodeVisualAssetAlt(visual.alt, { kind: visual.kind, spec: visual.spec });
+    let nextSrc = dataUrl;
+    let nextMediaSrc = targetNode.attrs.binderMediaSrc ?? null;
+    if (editFormat === "html" && dataUrl.startsWith("data:image/png;base64,")) {
+      const imported = await importProjectImageData(
+        openPath,
+        `visual-${visual.kind}-${Date.now()}.png`,
+        dataUrl,
+        edStore.getSnapshot().baseline,
+      );
+      nextMediaSrc = imported.mediaRef;
+      nextSrc = imported.displaySrc || dataUrl;
+    }
+    const freshNode = editor.state.doc.nodeAt(pos);
+    if (!freshNode || freshNode.type.name !== "image") return;
+    const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+      ...freshNode.attrs,
+      src: nextSrc,
+      binderMediaSrc: nextMediaSrc,
+      alt: encodedAlt,
+      ...(nextWidth && !freshNode.attrs.width ? { width: String(nextWidth) } : {}),
+      visualKind: visual.kind,
+      visualSpec: visual.spec,
+      ooxmlOriginalXml: null,
+    });
+    try {
+      tr.setSelection(NodeSelection.create(tr.doc, pos));
+    } catch {
+      // 忽略选区恢复异常
+    }
+    editor.view.dispatch(tr);
+  };
+
   return (
     <div className={`editor-host${focusMode ? " ed-focus-mode" : ""}`} ref={hostRef}>
       {/* 标签栏由 center TabStrip 统一承载（PI-FE-26）；冲突裁决移入底部状态栏（PI-ED-07 #4） */}
@@ -3330,6 +3384,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }
         onEditFnPlot={(pos, spec) => setEditingFnPlot({ pos, spec })}
         onUpdateFnPlot={(pos, spec) => commitFnPlotUpdate(pos, spec)}
+        onEditVisualDiagram={(pos, spec) => setEditingVisual({ pos, spec })}
+        onUpdateVisualDiagram={(pos, spec) => commitVisualUpdate(pos, spec)}
       />
       {layoutError && <div className="ed-inline-banner" role="alert">
         <span>页面布局不可用：{layoutError}。编辑内容已保留。</span>
@@ -3637,6 +3693,16 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             pngDataUrl ?? null,
           );
           setEditingFnPlot(null);
+        }}
+      />
+      <VisualDiagramDialog
+        open={Boolean(editingVisual)}
+        initialSpec={editingVisual?.spec ?? null}
+        onClose={() => setEditingVisual(null)}
+        onSubmit={async ({ kind, spec, alt, dataUrl, width }) => {
+          if (!editingVisual) return;
+          await commitVisualUpdate(editingVisual.pos, { kind, spec, alt }, dataUrl, width);
+          setEditingVisual(null);
         }}
       />
       <ChartDataModal

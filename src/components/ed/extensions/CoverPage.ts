@@ -132,6 +132,16 @@ export const CoverPage = Node.create({
         parseHTML: (el) => el.getAttribute("data-cover-source") === "binder",
         renderHTML: (attrs) => (attrs.owned ? { "data-cover-source": "binder" } : {}),
       },
+      coverStyle: {
+        default: "classic",
+        parseHTML: (el) => el.getAttribute("data-cover-style") || "classic",
+        renderHTML: (attrs) => (attrs.coverStyle && attrs.coverStyle !== "classic" ? { "data-cover-style": String(attrs.coverStyle) } : {}),
+      },
+      accentColor: {
+        default: "#156082",
+        parseHTML: (el) => el.getAttribute("data-cover-accent") || "#156082",
+        renderHTML: (attrs) => (attrs.accentColor ? { "data-cover-accent": String(attrs.accentColor) } : {}),
+      },
     };
   },
 
@@ -145,10 +155,15 @@ export const CoverPage = Node.create({
       const field = line.attrs.field as CoverField | null;
       if (field) values[field] = line.textContent;
     });
+    const coverStyle = String(node.attrs.coverStyle || "classic");
+    const accentColor = String(node.attrs.accentColor || "#156082");
     return ["div", mergeAttributes(HTMLAttributes, {
       "data-type": "cover-page",
       "data-cover-page-break": node.attrs.breakAfter ? "1" : "0",
-      class: "ed-cover-page ed-cover-page-paper",
+      "data-cover-style": coverStyle,
+      "data-cover-accent": accentColor,
+      style: `--ed-cover-accent: ${accentColor}`,
+      class: `ed-cover-page ed-cover-page-paper ed-cover-style-${coverStyle}`,
       "data-title": values.title,
       "data-subtitle": values.subtitle,
       "data-author": values.author,

@@ -3,6 +3,7 @@ import type { Editor } from "@tiptap/react";
 import { NodeSelection } from "@tiptap/pm/state";
 import {
   encodeFnPlotAlt,
+  encodeVisualAssetAlt,
   clampImageCropPercent,
   IMAGE_STYLE_PRESETS,
   IMAGE_FILTER_PRESETS,
@@ -11,6 +12,22 @@ import {
   type ImageShadowPreset,
   type ImageStylePreset,
 } from "./extensions/ResizableImage";
+import {
+  detectMermaidDirection,
+  detectMermaidTheme,
+  MERMAID_TEMPLATES,
+  MERMAID_THEMES,
+  renderVisualAssetToDataUrl,
+  setMermaidDirection,
+  setMermaidTheme,
+  type MermaidTheme,
+} from "../../services/edVisualRender";
+import {
+  parseVisualDiagramSpec,
+  type VisualDiagramSpec,
+} from "./VisualDiagramDialog";
+import { mathClipboardText } from "./extensions/MathNode";
+import { extractTocEntries } from "./extensions/TocBlock";
 import { normalizeTableCellShading } from "./extensions/TableCellShading";
 import { activeTableSnapshot } from "../../services/edTableOps";
 import {
@@ -67,6 +84,12 @@ export type ContextualRibbonTab =
   | "table"
   | "pictureFormat"
   | "functionPlot"
+  | "visualDiagram"
+  | "mathFormat"
+  | "calloutFormat"
+  | "tocFormat"
+  | "coverFormat"
+  | "codeBlockFormat"
   | "shapeFormat"
   | "chartFormat"
   | "headerFooter";
@@ -75,6 +98,12 @@ export interface RibbonContextState {
   inTable: boolean;
   imagePos: number | null;
   fnPlotPos: number | null;
+  visualPos: number | null;
+  mathPos: number | null;
+  calloutPos: number | null;
+  tocPos: number | null;
+  coverPos: number | null;
+  codeBlockPos: number | null;
   shapePos: number | null;
   textboxPos: number | null;
   chartPos: number | null;
@@ -107,12 +136,31 @@ const FNPLOT_STROKE_WIDTHS = [1, 1.5, 2, 2.5, 3, 4, 5] as const;
 /** 从当前选区计算激活的动态上下文对象状态（纯函数）。 */
 export function detectRibbonContext(editor: Editor | null): RibbonContextState {
   if (!editor || editor.isDestroyed || !editor.state?.selection) {
-    return { inTable: false, imagePos: null, fnPlotPos: null, shapePos: null, textboxPos: null, chartPos: null };
+    return {
+      inTable: false,
+      imagePos: null,
+      fnPlotPos: null,
+      visualPos: null,
+      mathPos: null,
+      calloutPos: null,
+      tocPos: null,
+      coverPos: null,
+      codeBlockPos: null,
+      shapePos: null,
+      textboxPos: null,
+      chartPos: null,
+    };
   }
   const sel = editor.state.selection;
   let inTable = false;
   let imagePos: number | null = null;
   let fnPlotPos: number | null = null;
+  let visualPos: number | null = null;
+  let mathPos: number | null = null;
+  let calloutPos: number | null = null;
+  let tocPos: number | null = null;
+  let coverPos: number | null = null;
+  let codeBlockPos: number | null = null;
   let shapePos: number | null = null;
   let textboxPos: number | null = null;
   let chartPos: number | null = null;
@@ -122,10 +170,17 @@ export function detectRibbonContext(editor: Editor | null): RibbonContextState {
     if (name === "image") {
       if (parseFunctionPlotSpec(sel.node.attrs.fnPlotSpec, sel.node.attrs.alt)) {
         fnPlotPos = sel.from;
+      } else if (parseVisualDiagramSpec(sel.node.attrs.visualKind, sel.node.attrs.visualSpec, sel.node.attrs.alt)) {
+        visualPos = sel.from;
       } else {
         imagePos = sel.from;
       }
-    } else if (name === "shape") shapePos = sel.from;
+    } else if (name === "math") mathPos = sel.from;
+    else if (name === "callout") calloutPos = sel.from;
+    else if (name === "tocBlock") tocPos = sel.from;
+    else if (name === "coverPage") coverPos = sel.from;
+    else if (name === "codeBlock") codeBlockPos = sel.from;
+    else if (name === "shape") shapePos = sel.from;
     else if (name === "columnChart") chartPos = sel.from;
     else if (name === "protectedDocxObject" && sel.node.attrs.docxProtectedKind === "textbox") {
       textboxPos = sel.from;
@@ -139,6 +194,15 @@ export function detectRibbonContext(editor: Editor | null): RibbonContextState {
     for (let d = $from.depth; d > 0; d -= 1) {
       const ancestor = $from.node(d);
       if (ancestor.type.name === "table") inTable = true;
+      if (calloutPos === null && ancestor.type.name === "callout") {
+        calloutPos = $from.before(d);
+      }
+      if (coverPos === null && ancestor.type.name === "coverPage") {
+        coverPos = $from.before(d);
+      }
+      if (codeBlockPos === null && ancestor.type.name === "codeBlock") {
+        codeBlockPos = $from.before(d);
+      }
       if (
         textboxPos === null &&
         ancestor.type.name === "protectedDocxObject" &&
@@ -149,7 +213,7 @@ export function detectRibbonContext(editor: Editor | null): RibbonContextState {
     }
   }
 
-  return { inTable, imagePos, fnPlotPos, shapePos, textboxPos, chartPos };
+  return { inTable, imagePos, fnPlotPos, visualPos, mathPos, calloutPos, tocPos, coverPos, codeBlockPos, shapePos, textboxPos, chartPos };
 }
 
 function parseStylePx(paperStyle: string, prop: "width" | "min-height"): number | "" {
@@ -978,6 +1042,920 @@ function FunctionPlotContextualPanel({
   );
 }
 
+const MATH_STRUCTURES: ReadonlyArray<{ label: string; title: string; snippet: string }> = [
+  { label: "a/b", title: "插入分式 \\frac{a}{b}", snippet: "\\frac{a}{b}" },
+  { label: "√x", title: "插入根式 \\sqrt{x}", snippet: "\\sqrt{x}" },
+  { label: "xⁿ", title: "插入上下标 x^{n}_{i}", snippet: "x^{n}_{i}" },
+  { label: "∫", title: "插入定积分 \\int_{a}^{b} f(x)\\,dx", snippet: "\\int_{a}^{b} f(x)\\,dx" },
+  { label: "∑", title: "插入求和 \\sum_{i=1}^{n} x_i", snippet: "\\sum_{i=1}^{n} x_i" },
+  { label: "lim", title: "插入极限 \\lim_{x \\to 0}", snippet: "\\lim_{x \\to 0}" },
+  { label: "[M]", title: "插入 2×2 矩阵", snippet: "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}" },
+  { label: "{f", title: "插入分段函数/方程组", snippet: "\\begin{cases} x + y = 1 \\\\ x - y = 0 \\end{cases}" },
+];
+
+const MATH_SYMBOLS: ReadonlyArray<{ label: string; snippet: string }> = [
+  { label: "α", snippet: "\\alpha" },
+  { label: "β", snippet: "\\beta" },
+  { label: "π", snippet: "\\pi" },
+  { label: "θ", snippet: "\\theta" },
+  { label: "±", snippet: "\\pm" },
+  { label: "≠", snippet: "\\neq" },
+  { label: "≤", snippet: "\\leq" },
+  { label: "≥", snippet: "\\geq" },
+  { label: "∞", snippet: "\\infty" },
+  { label: "→", snippet: "\\to" },
+];
+
+/** 公式动态上下文面板（4 分组：LaTeX 源码 / 显示方式 / 数学结构 / 常用符号）。 */
+function MathContextualPanel({ editor, pos }: { editor: Editor; pos: number }) {
+  const mathNode = editor.state.doc.nodeAt(pos);
+  const currentLatex = mathNode?.type.name === "math" ? String(mathNode.attrs.latex ?? "") : "";
+  const [latexDraft, setLatexDraft] = useState(currentLatex);
+
+  useEffect(() => {
+    setLatexDraft(currentLatex);
+  }, [pos, currentLatex]);
+
+  if (!mathNode || mathNode.type.name !== "math") return null;
+  const display: "inline" | "block" = mathNode.attrs.display === "block" ? "block" : "inline";
+  const readOnly = Boolean(mathNode.attrs.sourceReadOnly);
+
+  const updateMath = (patch: Record<string, unknown>) => {
+    if (readOnly) return;
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "math") return;
+    const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...fresh.attrs, ...patch });
+    try {
+      tr.setSelection(NodeSelection.create(tr.doc, pos));
+    } catch {
+      // 忽略选区恢复异常
+    }
+    editor.view.dispatch(tr);
+  };
+
+  const commitLatex = () => {
+    const trimmed = latexDraft.trim();
+    if (!trimmed || trimmed === currentLatex) return;
+    updateMath({ latex: trimmed });
+  };
+
+  const appendSnippet = (snippet: string) => {
+    if (readOnly) return;
+    const next = currentLatex ? `${currentLatex} ${snippet}` : snippet;
+    setLatexDraft(next);
+    updateMath({ latex: next });
+  };
+
+  const deleteMath = () => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "math") return;
+    editor.view.dispatch(editor.state.tr.delete(pos, pos + fresh.nodeSize));
+    editor.view.focus();
+  };
+
+  return (
+    <>
+      <CtxGroup label="LaTeX 源码">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="编辑 LaTeX 公式（回车或失焦更新）">
+              <ToolIcon name="formula" size={14} />
+              <input
+                type="text"
+                aria-label="公式 LaTeX 源码"
+                disabled={readOnly}
+                style={{ width: 176, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}
+                value={latexDraft}
+                onChange={(e) => setLatexDraft(e.target.value)}
+                onBlur={commitLatex}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitLatex();
+                  }
+                }}
+              />
+            </label>
+          </div>
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="copy"
+              label="复制 LaTeX"
+              title="复制当前公式 LaTeX 文本"
+              onClick={() => {
+                void navigator.clipboard?.writeText?.(mathClipboardText(currentLatex, display)).catch(() => {});
+              }}
+            />
+            <CtxIconBtn icon="trash" title="删除当前公式" ariaLabel="删除公式" danger onClick={deleteMath} />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="显示方式">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="formula"
+              label="行内公式"
+              title="嵌入正文行内显示"
+              active={display === "inline"}
+              disabled={readOnly}
+              onClick={() => updateMath({ display: "inline" })}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="alignCenter"
+              label="独立块级"
+              title="单独成行居中显示"
+              active={display === "block"}
+              disabled={readOnly}
+              onClick={() => updateMath({ display: "block" })}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="数学结构">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            {MATH_STRUCTURES.slice(0, 4).map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                className="ed-rb-med"
+                title={item.title}
+                aria-label={item.title}
+                disabled={readOnly}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => appendSnippet(item.snippet)}
+              >
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="ed-rb-row">
+            {MATH_STRUCTURES.slice(4).map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                className="ed-rb-med"
+                title={item.title}
+                aria-label={item.title}
+                disabled={readOnly}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => appendSnippet(item.snippet)}
+              >
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="常用符号">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            {MATH_SYMBOLS.slice(0, 5).map((sym) => (
+              <button
+                key={sym.label}
+                type="button"
+                className="ed-rb-icon-btn"
+                title={`插入 ${sym.label} (${sym.snippet})`}
+                aria-label={`插入符号 ${sym.label}`}
+                disabled={readOnly}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => appendSnippet(sym.snippet)}
+              >
+                <span>{sym.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="ed-rb-row">
+            {MATH_SYMBOLS.slice(5).map((sym) => (
+              <button
+                key={sym.label}
+                type="button"
+                className="ed-rb-icon-btn"
+                title={`插入 ${sym.label} (${sym.snippet})`}
+                aria-label={`插入符号 ${sym.label}`}
+                disabled={readOnly}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => appendSnippet(sym.snippet)}
+              >
+                <span>{sym.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </CtxGroup>
+    </>
+  );
+}
+
+const CALLOUT_STYLE_PRESETS = [
+  { id: "info", label: "信息蓝", shortLabel: "信息", borderColor: "#2563EB", bgColor: "#EFF6FF" },
+  { id: "success", label: "成功绿", shortLabel: "成功", borderColor: "#16A34A", bgColor: "#F0FDF4" },
+  { id: "warning", label: "警告橙", shortLabel: "警告", borderColor: "#D97706", bgColor: "#FFFBEB" },
+  { id: "danger", label: "危险红", shortLabel: "危险", borderColor: "#DC2626", bgColor: "#FEF2F2" },
+  { id: "neutral", label: "极简灰", shortLabel: "极简", borderColor: "#475569", bgColor: "#F8FAFC" },
+  { id: "academic", label: "学术紫", shortLabel: "学术", borderColor: "#7C3AED", bgColor: "#F5F3FF" },
+] as const;
+
+/** 提示框动态上下文面板（3 分组：语义样式库 / 自定义配色 / 操作）。 */
+function CalloutContextualPanel({ editor, pos }: { editor: Editor; pos: number }) {
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node || node.type.name !== "callout") return null;
+  const borderColor = String(node.attrs.borderColor || "#2563EB").toUpperCase();
+  const bgColor = String(node.attrs.bgColor || "#EFF6FF").toUpperCase();
+
+  const updateCallout = (patch: Record<string, unknown>) => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "callout") return;
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(pos, undefined, {
+        ...fresh.attrs,
+        paperStyle: null,
+        ...patch,
+      }),
+    );
+  };
+
+  const unwrapCallout = () => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "callout") return;
+    editor.view.dispatch(editor.state.tr.replaceWith(pos, pos + fresh.nodeSize, fresh.content));
+    editor.view.focus();
+  };
+
+  const deleteCallout = () => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "callout") return;
+    editor.view.dispatch(editor.state.tr.delete(pos, pos + fresh.nodeSize));
+    editor.view.focus();
+  };
+
+  return (
+    <>
+      <CtxGroup label="语义样式">
+        <div className="ed-shape-style-gallery" role="listbox" aria-label="提示框样式库">
+          {CALLOUT_STYLE_PRESETS.map((preset) => {
+            const isActive =
+              borderColor === preset.borderColor.toUpperCase() &&
+              bgColor === preset.bgColor.toUpperCase();
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                role="option"
+                aria-selected={isActive}
+                className={`ed-shape-style-card${isActive ? " is-active" : ""}`}
+                title={`套用「${preset.label}」提示框`}
+                aria-label={`套用 ${preset.label}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => updateCallout({ borderColor: preset.borderColor, bgColor: preset.bgColor })}
+              >
+                <span
+                  className="ed-shape-style-mini"
+                  style={{
+                    background: preset.bgColor,
+                    borderColor: preset.borderColor,
+                    borderLeftWidth: 4,
+                    color: preset.borderColor,
+                  }}
+                  aria-hidden="true"
+                >
+                  ≡
+                </span>
+                <span className="ed-shape-style-name">{preset.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="自定义配色">
+        <div className="ed-rb-row">
+          <label className="ed-rb-field" title="提示框边框色">
+            <ToolIcon name="strokeColor" size={14} />
+            <input
+              type="color"
+              aria-label="提示框边框色"
+              value={borderColor}
+              onChange={(e) => updateCallout({ borderColor: e.target.value.toUpperCase() })}
+            />
+          </label>
+          <label className="ed-rb-field" title="提示框背景色">
+            <ToolIcon name="fillColor" size={14} />
+            <input
+              type="color"
+              aria-label="提示框背景色"
+              value={bgColor}
+              onChange={(e) => updateCallout({ bgColor: e.target.value.toUpperCase() })}
+            />
+          </label>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="操作">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="clear"
+              label="转为正文"
+              title="移除提示框外壳并保留内部段落"
+              onClick={unwrapCallout}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <CtxIconBtn icon="trash" title="删除整个提示框" ariaLabel="删除提示框" danger onClick={deleteCallout} />
+          </div>
+        </div>
+      </CtxGroup>
+    </>
+  );
+}
+
+/** 目录动态上下文面板（4 分组：目录更新 / 目录标题 / 显示层级 / 管理）。 */
+function TocContextualPanel({ editor, pos }: { editor: Editor; pos: number }) {
+  const tocNode = editor.state.doc.nodeAt(pos);
+  const currentTitle = tocNode?.type.name === "tocBlock" ? String(tocNode.attrs.tocTitle ?? "目录") : "目录";
+  const [titleDraft, setTitleDraft] = useState(currentTitle);
+
+  useEffect(() => {
+    setTitleDraft(currentTitle);
+  }, [pos, currentTitle]);
+
+  if (!tocNode || tocNode.type.name !== "tocBlock") return null;
+  const maxLevel = Number(tocNode.attrs.maxLevel ?? 3) || 3;
+  const canRefresh = tocNode.attrs.canRefresh !== false;
+
+  const updateToc = (patch: Record<string, unknown>) => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "tocBlock") return;
+    const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...fresh.attrs, ...patch });
+    try {
+      tr.setSelection(NodeSelection.create(tr.doc, pos));
+    } catch {
+      // 忽略选区恢复异常
+    }
+    editor.view.dispatch(tr);
+  };
+
+  const refreshToc = (targetLevel = maxLevel) => {
+    if (!canRefresh) return;
+    const entries = extractTocEntries(editor.state.doc, targetLevel);
+    updateToc({
+      maxLevel: targetLevel,
+      entriesJson: JSON.stringify(entries),
+      generated: true,
+    });
+  };
+
+  const commitTitle = () => {
+    const next = titleDraft.trim() || "目录";
+    if (next === currentTitle) return;
+    updateToc({ tocTitle: next });
+  };
+
+  const deleteToc = () => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "tocBlock") return;
+    editor.view.dispatch(editor.state.tr.delete(pos, pos + fresh.nodeSize));
+    editor.view.focus();
+  };
+
+  return (
+    <>
+      <CtxGroup label="目录更新">
+        <div className="ed-rb-row">
+          <CtxBigBtn
+            icon="resetSize"
+            label="更新目录"
+            title={canRefresh ? "按当前文档标题重新生成目录条目" : "当前目录为外部受保护目录，暂不可自动刷新"}
+            active={canRefresh}
+            disabled={!canRefresh}
+            onClick={() => refreshToc(maxLevel)}
+          />
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="目录标题">
+        <div className="ed-rb-row">
+          <label className="ed-rb-field" title="目录区块标题（回车或失焦应用）">
+            <ToolIcon name="toc" size={14} />
+            <input
+              type="text"
+              aria-label="目录区块标题"
+              style={{ width: 112 }}
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitTitle();
+                }
+              }}
+            />
+          </label>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="显示层级">
+        <div className="ed-rb-row">
+          {([2, 3, 4, 6] as const).map((lvl) => (
+            <CtxMedBtn
+              key={lvl}
+              icon="toc"
+              label={`1–${lvl} 级`}
+              title={`目录包含 1 至 ${lvl} 级标题`}
+              active={maxLevel === lvl}
+              onClick={() => (canRefresh ? refreshToc(lvl) : updateToc({ maxLevel: lvl }))}
+            />
+          ))}
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="管理">
+        <div className="ed-rb-row">
+          <CtxIconBtn icon="trash" title="删除目录块" ariaLabel="删除目录" danger onClick={deleteToc} />
+        </div>
+      </CtxGroup>
+    </>
+  );
+}
+
+const COVER_STYLE_PRESETS = [
+  { id: "classic", label: "经典居中", shortLabel: "经典" },
+  { id: "accent", label: "商务色条", shortLabel: "商务" },
+  { id: "academic", label: "学术论文", shortLabel: "学术" },
+  { id: "minimal", label: "极简留白", shortLabel: "极简" },
+] as const;
+
+/** 封面页动态上下文面板（4 分组：封面版式 / 主题色 / 选项 / 管理）。 */
+function CoverContextualPanel({ editor, pos }: { editor: Editor; pos: number }) {
+  const coverNode = editor.state.doc.nodeAt(pos);
+  if (!coverNode || coverNode.type.name !== "coverPage") return null;
+  const coverStyle = String(coverNode.attrs.coverStyle || "classic");
+  const accentColor = String(coverNode.attrs.accentColor || "#156082").toUpperCase();
+  const breakAfter = coverNode.attrs.breakAfter !== false;
+
+  const updateCover = (patch: Record<string, unknown>) => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "coverPage") return;
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...fresh.attrs, ...patch }));
+  };
+
+  const setTodayDate = () => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "coverPage") return;
+    const today = new Date().toISOString().slice(0, 10);
+    let offset = pos + 1;
+    for (let i = 0; i < fresh.childCount; i += 1) {
+      const line = fresh.child(i);
+      if (line.attrs.field === "date") {
+        const from = offset + 1;
+        const to = offset + line.nodeSize - 1;
+        editor.view.dispatch(editor.state.tr.replaceWith(from, to, editor.state.schema.text(today)));
+        return;
+      }
+      offset += line.nodeSize;
+    }
+  };
+
+  const deleteCover = () => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "coverPage") return;
+    editor.view.dispatch(editor.state.tr.delete(pos, pos + fresh.nodeSize));
+    editor.view.focus();
+  };
+
+  return (
+    <>
+      <CtxGroup label="封面版式">
+        <div className="ed-hf-template-gallery" role="listbox" aria-label="封面版式模板">
+          {COVER_STYLE_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              role="option"
+              aria-selected={coverStyle === preset.id}
+              className={`ed-hf-template-card${coverStyle === preset.id ? " is-active" : ""}`}
+              title={`应用「${preset.label}」封面版式`}
+              aria-label={`套用 ${preset.label}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => updateCover({ coverStyle: preset.id })}
+            >
+              <span className="ed-hf-template-mini" aria-hidden="true">
+                <i className="ed-hf-mini-top is-on" style={{ background: preset.id === "accent" ? accentColor : "#334155" }} />
+                <i className="ed-hf-mini-body" />
+                <i className="ed-hf-mini-bot is-on" />
+              </span>
+              <span className="ed-hf-template-name">{preset.shortLabel}</span>
+            </button>
+          ))}
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="主题色">
+        <div className="ed-rb-row">
+          <label className="ed-rb-field" title="封面主题色">
+            <ToolIcon name="pageColor" size={14} />
+            <input
+              type="color"
+              aria-label="封面主题色"
+              value={accentColor}
+              onChange={(e) => updateCover({ accentColor: e.target.value.toUpperCase() })}
+            />
+          </label>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="选项">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="pageBreak"
+              label="封面后分页"
+              title="封面页结束后自动另起新页"
+              active={breakAfter}
+              onClick={() => updateCover({ breakAfter: !breakAfter })}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="date"
+              label="设为今日"
+              title="将封面日期更新为今天"
+              onClick={setTodayDate}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="管理">
+        <div className="ed-rb-row">
+          <CtxIconBtn icon="trash" title="删除封面页" ariaLabel="删除封面" danger onClick={deleteCover} />
+        </div>
+      </CtxGroup>
+    </>
+  );
+}
+
+const CODE_BLOCK_LANGUAGES: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "", label: "纯文本" },
+  { value: "typescript", label: "TypeScript" },
+  { value: "javascript", label: "JavaScript" },
+  { value: "python", label: "Python" },
+  { value: "rust", label: "Rust" },
+  { value: "go", label: "Go" },
+  { value: "java", label: "Java" },
+  { value: "cpp", label: "C / C++" },
+  { value: "sql", label: "SQL" },
+  { value: "bash", label: "Bash / Shell" },
+  { value: "json", label: "JSON" },
+  { value: "html", label: "HTML" },
+  { value: "css", label: "CSS" },
+  { value: "yaml", label: "YAML" },
+  { value: "markdown", label: "Markdown" },
+];
+
+/** 代码块动态上下文面板（3 分组：编程语言 / 代码操作 / 结构）。 */
+function CodeBlockContextualPanel({ editor, pos }: { editor: Editor; pos: number }) {
+  const codeNode = editor.state.doc.nodeAt(pos);
+  if (!codeNode || codeNode.type.name !== "codeBlock") return null;
+  const language = String(codeNode.attrs.language ?? "");
+
+  const updateLanguage = (nextLang: string) => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "codeBlock") return;
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(pos, undefined, { ...fresh.attrs, language: nextLang || null }),
+    );
+  };
+
+  const copyCode = () => {
+    void navigator.clipboard?.writeText?.(codeNode.textContent).catch(() => {});
+  };
+
+  const deleteCodeBlock = () => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "codeBlock") return;
+    editor.view.dispatch(editor.state.tr.delete(pos, pos + fresh.nodeSize));
+    editor.view.focus();
+  };
+
+  return (
+    <>
+      <CtxGroup label="编程语言">
+        <div className="ed-rb-row">
+          <RibbonDropdown
+            icon="codeBlock"
+            title="选择代码块语言"
+            ariaLabel="代码块语言"
+            value={language}
+            width={118}
+            options={CODE_BLOCK_LANGUAGES.map((l) => ({ value: l.value, label: l.label }))}
+            onChange={updateLanguage}
+          />
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="代码操作">
+        <div className="ed-rb-row">
+          <CtxMedBtn
+            icon="copy"
+            label="复制代码"
+            title="复制当前代码块全部内容"
+            onClick={copyCode}
+          />
+          <CtxMedBtn
+            icon="clear"
+            label="转为正文"
+            title="取消代码块格式，转为普通段落"
+            onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+          />
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="管理">
+        <div className="ed-rb-row">
+          <CtxIconBtn icon="trash" title="删除整个代码块" ariaLabel="删除代码块" danger onClick={deleteCodeBlock} />
+        </div>
+      </CtxGroup>
+    </>
+  );
+}
+
+/** 独立视觉图示（Mermaid / SVG）动态上下文面板：与「图片格式」「函数图像」三者互斥。 */
+function VisualDiagramContextualPanel({
+  editor,
+  pos,
+  visual,
+  attrs,
+  onEditVisualDiagram,
+  onUpdateVisualDiagram,
+  onInsertCaption,
+}: {
+  editor: Editor;
+  pos: number;
+  visual: VisualDiagramSpec;
+  attrs: Record<string, unknown>;
+  onEditVisualDiagram?: (pos: number, spec: VisualDiagramSpec) => void;
+  onUpdateVisualDiagram?: (pos: number, spec: VisualDiagramSpec) => void | Promise<void>;
+  onInsertCaption: (kind: "figure" | "table") => void;
+}) {
+  const isMermaid = visual.kind === "mermaid";
+  const currentTheme: MermaidTheme = isMermaid ? detectMermaidTheme(visual.spec) : "default";
+  const currentDir = isMermaid ? detectMermaidDirection(visual.spec) : null;
+
+  const commitVisual = (next: VisualDiagramSpec) => {
+    if (onUpdateVisualDiagram) {
+      void onUpdateVisualDiagram(pos, next);
+      return;
+    }
+    // 独立挂载兜底路径（如测试环境直接渲染 EditorToolbar 时原地更新节点）
+    const applyDirect = (nextSrc?: string) => {
+      const fresh = editor.state.doc.nodeAt(pos);
+      if (!fresh || fresh.type.name !== "image") return;
+      const encodedAlt = encodeVisualAssetAlt(next.alt, { kind: next.kind, spec: next.spec });
+      const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+        ...fresh.attrs,
+        ...(nextSrc ? { src: nextSrc } : {}),
+        alt: encodedAlt,
+        visualKind: next.kind,
+        visualSpec: next.spec,
+        ooxmlOriginalXml: null,
+      });
+      try {
+        tr.setSelection(NodeSelection.create(tr.doc, pos));
+      } catch {
+        // 忽略选区恢复异常
+      }
+      editor.view.dispatch(tr);
+    };
+    applyDirect();
+    void renderVisualAssetToDataUrl(next.kind, next.spec, {
+      width: Number(attrs.width) || 520,
+    }).then((res) => {
+      if (res.ok) applyDirect(res.dataUrl);
+    });
+  };
+
+  const updateImgAttrs = (patch: Record<string, unknown>) => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "image") return;
+    const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...fresh.attrs, ...patch });
+    try {
+      tr.setSelection(NodeSelection.create(tr.doc, pos));
+    } catch {
+      // 忽略选区恢复异常
+    }
+    editor.view.dispatch(tr);
+  };
+
+  const setDiagramAlign = (align: "left" | "center" | "right") => {
+    const $pos = editor.state.doc.resolve(pos);
+    const paraPos = $pos.depth > 0 ? $pos.before($pos.depth) : null;
+    if (paraPos === null) return;
+    const para = editor.state.doc.nodeAt(paraPos);
+    if (!para || para.type.name !== "paragraph") return;
+    const tr = editor.state.tr.setNodeMarkup(paraPos, undefined, {
+      ...para.attrs,
+      textAlign: align === "left" ? null : align,
+    });
+    try {
+      tr.setSelection(NodeSelection.create(tr.doc, pos));
+    } catch {
+      // 忽略选区恢复异常
+    }
+    editor.view.dispatch(tr);
+  };
+
+  const copySource = () => {
+    void navigator.clipboard?.writeText?.(visual.spec).catch(() => {});
+  };
+
+  const exportSvg = () => {
+    void renderVisualAssetToDataUrl(visual.kind, visual.spec, {
+      width: Number(attrs.width) || 520,
+    }).then((res) => {
+      if (!res.ok) return;
+      const blob = new Blob([res.svgMarkup], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const safeName = (visual.alt || "diagram").replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 40) || "diagram";
+      a.href = url;
+      a.download = `${safeName}.svg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+  };
+
+  const currentWrap = String(attrs.ooxmlWrap ?? "");
+  const currentWidth = attrs.width ? String(attrs.width) : "";
+  const $resolved = editor.state.doc.resolve(pos);
+  const parentPara = $resolved.depth > 0 ? editor.state.doc.nodeAt($resolved.before($resolved.depth)) : null;
+  const diagramAlign = String(parentPara?.attrs?.textAlign ?? "left");
+
+  return (
+    <>
+      <CtxGroup label="图示源码">
+        <div className="ed-rb-row">
+          <CtxBigBtn
+            icon="codeBlock"
+            label="编辑源码"
+            title="打开图示编辑器，修改 Mermaid 或 SVG 源码"
+            active
+            onClick={() => onEditVisualDiagram?.(pos, visual)}
+          />
+          <div className="ed-rb-stack">
+            <div className="ed-rb-row">
+              <CtxMedBtn
+                icon="copy"
+                label="复制源码"
+                title="复制当前图示源码到剪贴板"
+                onClick={copySource}
+              />
+              <CtxMedBtn
+                icon="export"
+                label="导出 SVG"
+                title="导出当前图示为矢量 SVG 文件"
+                onClick={exportSvg}
+              />
+            </div>
+            <div className="ed-rb-row">
+              <CtxMedBtn
+                icon="caption"
+                label="图题注"
+                title="在图示下方插入自动编号图题注"
+                onClick={() => onInsertCaption("figure")}
+              />
+            </div>
+          </div>
+        </div>
+      </CtxGroup>
+
+      {isMermaid && (
+        <CtxGroup label="Mermaid 样式">
+          <div className="ed-rb-stack">
+            <div className="ed-rb-row">
+              <RibbonDropdown
+                icon="theme"
+                title="切换 Mermaid 配色主题"
+                ariaLabel="Mermaid 配色主题"
+                value={currentTheme}
+                width={98}
+                options={MERMAID_THEMES.map((t) => ({ value: t.value, label: t.label }))}
+                onChange={(val) =>
+                  commitVisual({ ...visual, spec: setMermaidTheme(visual.spec, val as MermaidTheme) })
+                }
+              />
+            </div>
+            <div className="ed-rb-row">
+              <CtxMedBtn
+                icon="rowBelow"
+                label="纵向 TD"
+                title="切换为自上而下（TD）流程方向"
+                active={currentDir === "TD"}
+                disabled={!currentDir}
+                onClick={() => commitVisual({ ...visual, spec: setMermaidDirection(visual.spec, "TD") })}
+              />
+              <CtxMedBtn
+                icon="colRight"
+                label="横向 LR"
+                title="切换为从左到右（LR）流程方向"
+                active={currentDir === "LR"}
+                disabled={!currentDir}
+                onClick={() => commitVisual({ ...visual, spec: setMermaidDirection(visual.spec, "LR") })}
+              />
+            </div>
+          </div>
+        </CtxGroup>
+      )}
+
+      {isMermaid && (
+        <CtxGroup label="快捷模板">
+          <div className="ed-rb-stack">
+            <div className="ed-rb-row">
+              {MERMAID_TEMPLATES.slice(0, 2).map((tpl) => (
+                <CtxMedBtn
+                  key={tpl.id}
+                  icon="shapes"
+                  label={tpl.label}
+                  title={`替换为「${tpl.label}」模板`}
+                  onClick={() => commitVisual({ kind: "mermaid", spec: tpl.spec, alt: tpl.alt })}
+                />
+              ))}
+            </div>
+            <div className="ed-rb-row">
+              {MERMAID_TEMPLATES.slice(2, 4).map((tpl) => (
+                <CtxMedBtn
+                  key={tpl.id}
+                  icon="shapes"
+                  label={tpl.label}
+                  title={`替换为「${tpl.label}」模板`}
+                  onClick={() => commitVisual({ kind: "mermaid", spec: tpl.spec, alt: tpl.alt })}
+                />
+              ))}
+            </div>
+          </div>
+        </CtxGroup>
+      )}
+
+      <CtxGroup label="排版与尺寸">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <div className="ed-rb-seg" role="group" aria-label="图示对齐">
+              <CtxIconBtn icon="alignLeft" title="左对齐" ariaLabel="图示左对齐" size={14} active={diagramAlign !== "center" && diagramAlign !== "right"} onClick={() => setDiagramAlign("left")} />
+              <CtxIconBtn icon="alignCenter" title="居中" ariaLabel="图示居中" size={14} active={diagramAlign === "center"} onClick={() => setDiagramAlign("center")} />
+              <CtxIconBtn icon="alignRight" title="右对齐" ariaLabel="图示右对齐" size={14} active={diagramAlign === "right"} onClick={() => setDiagramAlign("right")} />
+            </div>
+            <RibbonDropdown
+              icon="wrapText"
+              title="环绕文字"
+              ariaLabel="图示环绕文字"
+              value={currentWrap}
+              width={106}
+              options={IMAGE_WRAP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+              onChange={(val) => updateImgAttrs({ ooxmlWrap: val || null })}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="图示宽度">
+              <span>宽度</span>
+              <input
+                type="number"
+                aria-label="图示宽度"
+                min={160}
+                max={1200}
+                step={10}
+                style={{ width: 62 }}
+                value={currentWidth}
+                placeholder="520"
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  updateImgAttrs({ width: Number.isFinite(n) && n >= 160 ? String(Math.round(n)) : null, height: null });
+                }}
+              />
+              <span>px</span>
+            </label>
+            <CtxIconBtn
+              icon="resetSize"
+              title="重置图示宽度为默认 520px"
+              ariaLabel="重置图示尺寸"
+              onClick={() => updateImgAttrs({ width: "520", height: null })}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+    </>
+  );
+}
+
 /** 升级后的形状格式动态上下文面板（6 分组：形状样式库 / 类型与效果 / 填充与轮廓 / 形状文字 / 排列与翻转 / 尺寸）。 */
 function ShapeContextualPanel({
   editor,
@@ -1760,6 +2738,8 @@ export interface RibbonContextualPanelsProps {
   onReplaceImage: () => void;
   onEditFnPlot: (pos: number, spec: FunctionPlotSpec) => void;
   onUpdateFnPlot?: (pos: number, spec: FunctionPlotSpec) => void | Promise<void>;
+  onEditVisualDiagram?: (pos: number, spec: VisualDiagramSpec) => void;
+  onUpdateVisualDiagram?: (pos: number, spec: VisualDiagramSpec) => void | Promise<void>;
   onEditChartData?: (pos: number) => void;
   onApplyTablePreset: (preset: "grid" | "three-line" | "none") => void;
   onCloseHeaderFooter?: () => void;
@@ -1825,6 +2805,8 @@ export function RibbonContextualPanels({
   onReplaceImage,
   onEditFnPlot,
   onUpdateFnPlot,
+  onEditVisualDiagram,
+  onUpdateVisualDiagram,
   onEditChartData,
   onApplyTablePreset,
   onCloseHeaderFooter,
@@ -2524,6 +3506,51 @@ export function RibbonContextualPanels({
     );
   }
 
+  // 4c. 动态上下文：图示工具 (visualDiagram — Mermaid / SVG，与图片格式和函数图像三者互斥)
+  if (activeRibbon === "visualDiagram" && context.visualPos !== null) {
+    const vPos = context.visualPos;
+    const vNode = editor.state.doc.nodeAt(vPos);
+    if (!vNode || vNode.type.name !== "image") return null;
+    const visual = parseVisualDiagramSpec(vNode.attrs.visualKind, vNode.attrs.visualSpec, vNode.attrs.alt);
+    if (!visual) return null;
+    return (
+      <VisualDiagramContextualPanel
+        editor={editor}
+        pos={vPos}
+        visual={visual}
+        attrs={vNode.attrs as Record<string, unknown>}
+        onEditVisualDiagram={onEditVisualDiagram}
+        onUpdateVisualDiagram={onUpdateVisualDiagram}
+        onInsertCaption={onInsertCaption}
+      />
+    );
+  }
+
+  // 4d. 动态上下文：公式工具 (mathFormat)
+  if (activeRibbon === "mathFormat" && context.mathPos !== null) {
+    return <MathContextualPanel editor={editor} pos={context.mathPos} />;
+  }
+
+  // 4e. 动态上下文：提示框 (calloutFormat)
+  if (activeRibbon === "calloutFormat" && context.calloutPos !== null) {
+    return <CalloutContextualPanel editor={editor} pos={context.calloutPos} />;
+  }
+
+  // 4f. 动态上下文：目录工具 (tocFormat)
+  if (activeRibbon === "tocFormat" && context.tocPos !== null) {
+    return <TocContextualPanel editor={editor} pos={context.tocPos} />;
+  }
+
+  // 4g. 动态上下文：封面页 (coverFormat)
+  if (activeRibbon === "coverFormat" && context.coverPos !== null) {
+    return <CoverContextualPanel editor={editor} pos={context.coverPos} />;
+  }
+
+  // 4h. 动态上下文：代码块 (codeBlockFormat)
+  if (activeRibbon === "codeBlockFormat" && context.codeBlockPos !== null) {
+    return <CodeBlockContextualPanel editor={editor} pos={context.codeBlockPos} />;
+  }
+
   // 5. 动态上下文：形状格式 (shapeFormat) — 统一承接 shape 与 textbox
   if (activeRibbon === "shapeFormat" && (context.shapePos !== null || context.textboxPos !== null)) {
     if (context.shapePos !== null) {
@@ -2545,34 +3572,130 @@ export function RibbonContextualPanels({
             .setNodeMarkup(pos, undefined, { ...fresh.attrs, paperStyle: nextStyle }),
         );
       };
+      const updateTextBoxProps = (patches: Array<[string, string | null]>) => {
+        const fresh = editor.state.doc.nodeAt(pos);
+        if (!fresh) return;
+        let nextStyle = String(fresh.attrs.paperStyle ?? "");
+        for (const [prop, value] of patches) {
+          nextStyle = patchPaperStyleProp(nextStyle, prop, value);
+        }
+        editor.view.dispatch(
+          editor.state.tr
+            .setMeta("allowProtectedMutation", true)
+            .setNodeMarkup(pos, undefined, { ...fresh.attrs, paperStyle: nextStyle }),
+        );
+      };
       const curW = parseStylePx(paperStyle, "width");
       const curH = parseStylePx(paperStyle, "min-height");
       const curBgMatch = /(?:^|;)\s*background(?:-color)?\s*:\s*(#[0-9a-fA-F]{6})/i.exec(paperStyle);
       const curBorderMatch = /(?:^|;)\s*border-color\s*:\s*(#[0-9a-fA-F]{6})/i.exec(paperStyle);
+      const curBorderWidthMatch = /(?:^|;)\s*border-width\s*:\s*([0-9.]+)px/i.exec(paperStyle);
+      const curBorderStyleMatch = /(?:^|;)\s*border-style\s*:\s*(solid|dashed|dotted|none)/i.exec(paperStyle);
+      const curRadiusMatch = /(?:^|;)\s*border-radius\s*:\s*([0-9.]+)px/i.exec(paperStyle);
+      const curShadow = /(?:^|;)\s*box-shadow\s*:/i.test(paperStyle);
       const curBg = curBgMatch ? curBgMatch[1].toUpperCase() : "#FFFFFF";
       const curBorder = curBorderMatch ? curBorderMatch[1].toUpperCase() : "#94A3B8";
+      const curBorderW = curBorderWidthMatch ? curBorderWidthMatch[1] : "1";
+      const curBorderStyle = curBorderStyleMatch ? curBorderStyleMatch[1].toLowerCase() : "solid";
+      const curRadius = curRadiusMatch ? curRadiusMatch[1] : "0";
       return (
         <>
           <CtxGroup label="文本框样式">
-            <div className="ed-rb-row">
-              <label className="ed-rb-field" title="文本框填充色">
-                <ToolIcon name="fillColor" size={14} />
-                <input
-                  type="color"
-                  aria-label="文本框填充色"
-                  value={curBg}
-                  onChange={(e) => updateTextBoxStyle("background", e.target.value.toUpperCase())}
+            <div className="ed-rb-stack">
+              <div className="ed-rb-row">
+                <label className="ed-rb-field" title="文本框填充色">
+                  <ToolIcon name="fillColor" size={14} />
+                  <input
+                    type="color"
+                    aria-label="文本框填充色"
+                    value={curBg}
+                    onChange={(e) => updateTextBoxStyle("background", e.target.value.toUpperCase())}
+                  />
+                </label>
+                <label className="ed-rb-field" title="文本框轮廓色">
+                  <ToolIcon name="strokeColor" size={14} />
+                  <input
+                    type="color"
+                    aria-label="文本框轮廓色"
+                    value={curBorder}
+                    onChange={(e) => updateTextBoxStyle("border-color", e.target.value.toUpperCase())}
+                  />
+                </label>
+              </div>
+              <div className="ed-rb-row">
+                <RibbonDropdown
+                  icon="strokeWeight"
+                  title="文本框边框粗细"
+                  ariaLabel="文本框边框粗细"
+                  value={curBorderW}
+                  width={76}
+                  options={[
+                    { value: "0", label: "无框" },
+                    { value: "1", label: "1 px" },
+                    { value: "1.5", label: "1.5 px" },
+                    { value: "2", label: "2 px" },
+                    { value: "3", label: "3 px" },
+                  ]}
+                  onChange={(val) => updateTextBoxStyle("border-width", `${val}px`)}
                 />
-              </label>
-              <label className="ed-rb-field" title="文本框轮廓色">
-                <ToolIcon name="strokeColor" size={14} />
-                <input
-                  type="color"
-                  aria-label="文本框轮廓色"
-                  value={curBorder}
-                  onChange={(e) => updateTextBoxStyle("border-color", e.target.value.toUpperCase())}
+                <RibbonDropdown
+                  icon="hrLine"
+                  title="文本框边框线型"
+                  ariaLabel="文本框边框线型"
+                  value={curBorderStyle}
+                  width={76}
+                  options={[
+                    { value: "solid", label: "实线" },
+                    { value: "dashed", label: "虚线" },
+                    { value: "dotted", label: "点线" },
+                  ]}
+                  onChange={(val) => updateTextBoxStyle("border-style", val)}
                 />
-              </label>
+              </div>
+            </div>
+          </CtxGroup>
+          <CtxGroup label="圆角与效果">
+            <div className="ed-rb-stack">
+              <div className="ed-rb-row">
+                <RibbonDropdown
+                  icon="shapes"
+                  title="文本框圆角"
+                  ariaLabel="文本框圆角"
+                  value={curRadius}
+                  width={78}
+                  options={[
+                    { value: "0", label: "直角" },
+                    { value: "4", label: "圆角 4" },
+                    { value: "8", label: "圆角 8" },
+                    { value: "12", label: "圆角 12" },
+                  ]}
+                  onChange={(val) => updateTextBoxStyle("border-radius", val === "0" ? null : `${val}px`)}
+                />
+                <CtxMedBtn
+                  icon="shading"
+                  label="阴影"
+                  title="切换文本框柔和阴影"
+                  active={curShadow}
+                  onClick={() => updateTextBoxStyle("box-shadow", curShadow ? null : "0 2px 8px rgba(15,23,42,0.12)")}
+                />
+              </div>
+              <div className="ed-rb-row">
+                <CtxMedBtn
+                  icon="resetSize"
+                  label="重置样式"
+                  title="重置文本框配色、圆角与阴影"
+                  onClick={() =>
+                    updateTextBoxProps([
+                      ["background", "#FFFFFF"],
+                      ["border-color", "#94A3B8"],
+                      ["border-width", "1px"],
+                      ["border-style", "solid"],
+                      ["border-radius", null],
+                      ["box-shadow", null],
+                    ])
+                  }
+                />
+              </div>
             </div>
           </CtxGroup>
           <CtxGroup label="文本框尺寸">

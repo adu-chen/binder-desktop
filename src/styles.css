@@ -7641,6 +7641,21 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-hf-template-card:hover {
   border-color: rgba(194, 65, 12, 0.55);
 }
+.ed-hf-template-card.is-active {
+  border-color: var(--rust, #c2410c);
+  box-shadow: 0 0 0 1.5px rgba(194, 65, 12, 0.22);
+}
+.ed-cover-page.ed-cover-style-accent {
+  border-left: 6px solid var(--ed-cover-accent, #156082);
+  padding-left: 24px;
+}
+.ed-cover-page.ed-cover-style-academic {
+  border-top: 3px solid var(--ed-cover-accent, #156082);
+  border-bottom: 3px solid var(--ed-cover-accent, #156082);
+}
+.ed-cover-page.ed-cover-style-minimal {
+  text-align: left;
+}
 .ed-hf-template-mini {
   display: flex;
   flex-direction: column;

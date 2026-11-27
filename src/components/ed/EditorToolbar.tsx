@@ -18,6 +18,8 @@ import {
 import type { PageSetupMeta } from "../../services/docService";
 import { edStore, type EditFormat, type TabState } from "../../store/edStore";
 import { FunctionPlotDialog, type FunctionPlotSpec } from "./FunctionPlotDialog";
+import { VisualDiagramDialog, type VisualDiagramSpec } from "./VisualDiagramDialog";
+import { encodeVisualAssetAlt } from "./extensions/ResizableImage";
 import {
   importProjectImageData,
   writeEditMedia,
@@ -858,6 +860,8 @@ export function EditorToolbar({
   onChangeHeaderFooterTarget,
   onEditFnPlot,
   onUpdateFnPlot,
+  onEditVisualDiagram,
+  onUpdateVisualDiagram,
 }: {
   editor: Editor | null;
   zoom: number;
@@ -913,6 +917,8 @@ export function EditorToolbar({
   onChangeHeaderFooterTarget?: (target: "header" | "footer") => void;
   onEditFnPlot?: (pos: number, spec: FunctionPlotSpec) => void;
   onUpdateFnPlot?: (pos: number, spec: FunctionPlotSpec) => void | Promise<void>;
+  onEditVisualDiagram?: (pos: number, spec: VisualDiagramSpec) => void;
+  onUpdateVisualDiagram?: (pos: number, spec: VisualDiagramSpec) => void | Promise<void>;
 }) {
   const [, tick] = useReducer((count: number) => count + 1, 0);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -950,6 +956,7 @@ export function EditorToolbar({
   const [imageUrlDraft, setImageUrlDraft] = useState<{ open: boolean; value: string; error?: string }>({ open: false, value: "" });
   const [tableGridHover, setTableGridHover] = useState<{ r: number; c: number } | null>(null);
   const [showFunctionPlot, setShowFunctionPlot] = useState(false);
+  const [showVisualDiagram, setShowVisualDiagram] = useState(false);
   const [activeThemeId, setActiveThemeId] = useState<string>("");
   const [pinyinInput, setPinyinInput] = useState("");
   const [customStylePreview, setCustomStylePreview] = useState<
@@ -1151,7 +1158,19 @@ export function EditorToolbar({
   const [headerFooterMode, setHeaderFooterMode] = useState(false);
   const [readOnlyLocked, setReadOnlyLocked] = useState(false);
   const lastRegularTabRef = useRef<RegularRibbonTab | null>(null);
-  const prevCtxRef = useRef({ inTable: false, inImage: false, inFnPlot: false, inShape: false, inChart: false });
+  const prevCtxRef = useRef({
+    inTable: false,
+    inImage: false,
+    inFnPlot: false,
+    inVisual: false,
+    inMath: false,
+    inCallout: false,
+    inToc: false,
+    inCover: false,
+    inCodeBlock: false,
+    inShape: false,
+    inChart: false,
+  });
 
   useEffect(() => {
     if (headerFooterActive && !headerFooterMode) {
@@ -1185,6 +1204,12 @@ export function EditorToolbar({
   const ribbonContext = detectRibbonContext(editor);
   const inImageCtx = ribbonContext.imagePos !== null;
   const inFnPlotCtx = ribbonContext.fnPlotPos !== null;
+  const inVisualCtx = ribbonContext.visualPos !== null;
+  const inMathCtx = ribbonContext.mathPos !== null;
+  const inCalloutCtx = ribbonContext.calloutPos !== null;
+  const inTocCtx = ribbonContext.tocPos !== null;
+  const inCoverCtx = ribbonContext.coverPos !== null;
+  const inCodeBlockCtx = ribbonContext.codeBlockPos !== null;
   const inShapeCtx = ribbonContext.shapePos !== null || ribbonContext.textboxPos !== null;
   const inChartCtx = ribbonContext.chartPos !== null;
 
@@ -1194,6 +1219,12 @@ export function EditorToolbar({
       inTable: ribbonContext.inTable,
       inImage: inImageCtx,
       inFnPlot: inFnPlotCtx,
+      inVisual: inVisualCtx,
+      inMath: inMathCtx,
+      inCallout: inCalloutCtx,
+      inToc: inTocCtx,
+      inCover: inCoverCtx,
+      inCodeBlock: inCodeBlockCtx,
       inShape: inShapeCtx,
       inChart: inChartCtx,
     };
@@ -1201,8 +1232,20 @@ export function EditorToolbar({
       setActiveRibbon("functionPlot");
       return;
     }
+    if (inVisualCtx && !prev.inVisual) {
+      setActiveRibbon("visualDiagram");
+      return;
+    }
     if (inImageCtx && !prev.inImage) {
       setActiveRibbon("pictureFormat");
+      return;
+    }
+    if (inMathCtx && !prev.inMath) {
+      setActiveRibbon("mathFormat");
+      return;
+    }
+    if (inTocCtx && !prev.inToc) {
+      setActiveRibbon("tocFormat");
       return;
     }
     if (inShapeCtx && !prev.inShape) {
@@ -1217,11 +1260,32 @@ export function EditorToolbar({
       setActiveRibbon("table");
       return;
     }
+    if (inCalloutCtx && !prev.inCallout) {
+      setActiveRibbon("calloutFormat");
+      return;
+    }
+    if (inCoverCtx && !prev.inCover) {
+      setActiveRibbon("coverFormat");
+      return;
+    }
+    if (inCodeBlockCtx && !prev.inCodeBlock) {
+      setActiveRibbon("codeBlockFormat");
+      return;
+    }
     if (!inFnPlotCtx && prev.inFnPlot) {
       setActiveRibbon((cur) => (cur === "functionPlot" ? (headerFooterMode ? "headerFooter" : lastRegularTabRef.current) : cur));
     }
+    if (!inVisualCtx && prev.inVisual) {
+      setActiveRibbon((cur) => (cur === "visualDiagram" ? (headerFooterMode ? "headerFooter" : lastRegularTabRef.current) : cur));
+    }
     if (!inImageCtx && prev.inImage) {
       setActiveRibbon((cur) => (cur === "pictureFormat" ? (headerFooterMode ? "headerFooter" : lastRegularTabRef.current) : cur));
+    }
+    if (!inMathCtx && prev.inMath) {
+      setActiveRibbon((cur) => (cur === "mathFormat" ? lastRegularTabRef.current : cur));
+    }
+    if (!inTocCtx && prev.inToc) {
+      setActiveRibbon((cur) => (cur === "tocFormat" ? lastRegularTabRef.current : cur));
     }
     if (!inShapeCtx && prev.inShape) {
       setActiveRibbon((cur) => (cur === "shapeFormat" ? lastRegularTabRef.current : cur));
@@ -1232,7 +1296,16 @@ export function EditorToolbar({
     if (!ribbonContext.inTable && prev.inTable) {
       setActiveRibbon((cur) => (cur === "table" ? lastRegularTabRef.current : cur));
     }
-  }, [ribbonContext.inTable, inImageCtx, inFnPlotCtx, inShapeCtx, inChartCtx, headerFooterMode]);
+    if (!inCalloutCtx && prev.inCallout) {
+      setActiveRibbon((cur) => (cur === "calloutFormat" ? lastRegularTabRef.current : cur));
+    }
+    if (!inCoverCtx && prev.inCover) {
+      setActiveRibbon((cur) => (cur === "coverFormat" ? lastRegularTabRef.current : cur));
+    }
+    if (!inCodeBlockCtx && prev.inCodeBlock) {
+      setActiveRibbon((cur) => (cur === "codeBlockFormat" ? lastRegularTabRef.current : cur));
+    }
+  }, [ribbonContext.inTable, inImageCtx, inFnPlotCtx, inVisualCtx, inMathCtx, inCalloutCtx, inTocCtx, inCoverCtx, inCodeBlockCtx, inShapeCtx, inChartCtx, headerFooterMode]);
 
   if (!editor) return null;
   const chain = () => editor.chain().focus();
@@ -2251,6 +2324,12 @@ export function EditorToolbar({
       : []),
     ...(inImageCtx ? [{ id: "pictureFormat" as const, label: "图片格式", contextual: true }] : []),
     ...(inFnPlotCtx ? [{ id: "functionPlot" as const, label: "函数图像", contextual: true }] : []),
+    ...(inVisualCtx ? [{ id: "visualDiagram" as const, label: "图示工具", contextual: true }] : []),
+    ...(inMathCtx ? [{ id: "mathFormat" as const, label: "公式工具", contextual: true }] : []),
+    ...(inCalloutCtx ? [{ id: "calloutFormat" as const, label: "提示框", contextual: true }] : []),
+    ...(inTocCtx ? [{ id: "tocFormat" as const, label: "目录工具", contextual: true }] : []),
+    ...(inCoverCtx ? [{ id: "coverFormat" as const, label: "封面页", contextual: true }] : []),
+    ...(inCodeBlockCtx ? [{ id: "codeBlockFormat" as const, label: "代码块", contextual: true }] : []),
     ...(inShapeCtx ? [{ id: "shapeFormat" as const, label: "形状格式", contextual: true }] : []),
     ...(inChartCtx ? [{ id: "chartFormat" as const, label: "图表工具", contextual: true }] : []),
     ...(headerFooterMode ? [{ id: "headerFooter" as const, label: "页眉和页脚", contextual: true }] : []),
@@ -3484,7 +3563,10 @@ export function EditorToolbar({
                                   ))}
                                 </div>
                               </RibbonMenu>
-                              <RibbonMedButton icon="fnPlot" label="函数图" title="插入函数图像（生成 SVG 图片）" active={showFunctionPlot} onClick={() => setShowFunctionPlot(true)} />
+                              <div className="ed-rb-row">
+                                <RibbonMedButton icon="fnPlot" label="函数图" title="插入函数图像（生成 SVG 图片）" active={showFunctionPlot} onClick={() => setShowFunctionPlot(true)} />
+                                <RibbonMedButton icon="codeBlock" label="图示" title="插入 Mermaid 流程图 / 架构图 / 思维导图或 SVG 图示" active={showVisualDiagram} onClick={() => setShowVisualDiagram(true)} />
+                              </div>
                             </div>
                           </>
                         )}
@@ -4316,6 +4398,12 @@ export function EditorToolbar({
                   activeRibbon === "table" ||
                   activeRibbon === "pictureFormat" ||
                   activeRibbon === "functionPlot" ||
+                  activeRibbon === "visualDiagram" ||
+                  activeRibbon === "mathFormat" ||
+                  activeRibbon === "calloutFormat" ||
+                  activeRibbon === "tocFormat" ||
+                  activeRibbon === "coverFormat" ||
+                  activeRibbon === "codeBlockFormat" ||
                   activeRibbon === "shapeFormat" ||
                   activeRibbon === "chartFormat" ||
                   activeRibbon === "headerFooter") && (
@@ -4375,6 +4463,14 @@ export function EditorToolbar({
                       }
                     }}
                     onUpdateFnPlot={onUpdateFnPlot}
+                    onEditVisualDiagram={(pos, spec) => {
+                      if (onEditVisualDiagram) {
+                        onEditVisualDiagram(pos, spec);
+                      } else {
+                        setShowVisualDiagram(true);
+                      }
+                    }}
+                    onUpdateVisualDiagram={onUpdateVisualDiagram}
                     onApplyTablePreset={(preset) => {
                       const sel = editor.state.selection;
                       const $from = sel.$from;
@@ -4661,6 +4757,46 @@ export function EditorToolbar({
         open={showFunctionPlot}
         onClose={() => setShowFunctionPlot(false)}
         onInsert={insertFunctionPlot}
+      />
+      <VisualDiagramDialog
+        open={showVisualDiagram}
+        onClose={() => setShowVisualDiagram(false)}
+        onSubmit={async ({ kind, spec, alt, dataUrl, width }) => {
+          const encodedAlt = encodeVisualAssetAlt(alt, { kind, spec });
+          const snap = edStore.getSnapshot();
+          let nextSrc = dataUrl;
+          let nextMediaSrc: string | null = null;
+          if (editFormat === "html" && snap.openPath && dataUrl.startsWith("data:image/png;base64,")) {
+            try {
+              const imported = await importProjectImageData(
+                snap.openPath,
+                `visual-${kind}-${Date.now()}.png`,
+                dataUrl,
+                snap.baseline,
+              );
+              nextMediaSrc = imported.mediaRef;
+              nextSrc = imported.displaySrc || dataUrl;
+            } catch {
+              // 回退 dataUrl
+            }
+          }
+          insertTopLevelBlock({
+            type: "paragraph",
+            content: [
+              {
+                type: "image",
+                attrs: {
+                  src: nextSrc,
+                  ...(nextMediaSrc ? { binderMediaSrc: nextMediaSrc } : {}),
+                  alt: encodedAlt,
+                  width: String(width || 520),
+                  visualKind: kind,
+                  visualSpec: spec,
+                },
+              },
+            ],
+          });
+        }}
       />
     </div>
   );

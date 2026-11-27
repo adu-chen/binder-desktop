@@ -2807,6 +2807,12 @@ describe("ED-FNPLOT-RIBBON-01: 函数图像独立动态工具栏（与图片格�
         inTable: false,
         imagePos: regularImgPos,
         fnPlotPos: null,
+        visualPos: null,
+        mathPos: null,
+        calloutPos: null,
+        tocPos: null,
+        coverPos: null,
+        codeBlockPos: null,
         shapePos: null,
         textboxPos: null,
         chartPos: null,
@@ -3393,6 +3399,337 @@ describe("ED-SHAPE-RIBBON-01: 形状编辑能力与「形状格式」动态工�
     } finally {
       editor.destroy();
       host.remove();
+    }
+  });
+});
+
+// covers: BR-ED-DATA-003
+describe("ED-VISUAL-RIBBON-01: 视觉图示（Mermaid/SVG）独立动态工具栏（与图片格式/函数图像三者互斥）", () => {
+  it("detectMermaidTheme/setMermaidTheme 与 detectMermaidDirection/setMermaidDirection 准确读写 Mermaid 源码指令", async () => {
+    const {
+      detectMermaidDirection,
+      detectMermaidTheme,
+      setMermaidDirection,
+      setMermaidTheme,
+    } = await import("../../services/edVisualRender");
+
+    const raw = "flowchart TD\n  A[开始] --> B[结束]";
+    expect(detectMermaidTheme(raw)).toBe("default");
+    expect(detectMermaidDirection(raw)).toBe("TD");
+
+    const themed = setMermaidTheme(raw, "forest");
+    expect(themed).toContain("'theme': 'forest'");
+    expect(detectMermaidTheme(themed)).toBe("forest");
+    expect(detectMermaidDirection(themed)).toBe("TD");
+
+    const horiz = setMermaidDirection(themed, "LR");
+    expect(detectMermaidDirection(horiz)).toBe("LR");
+    expect(horiz).toContain("flowchart LR");
+
+    const resetTheme = setMermaidTheme(horiz, "default");
+    expect(detectMermaidTheme(resetTheme)).toBe("default");
+    expect(resetTheme).not.toContain("%%{init:");
+  });
+
+  it("detectRibbonContext 与 EditorToolbar 三路严格互斥区分图示/函数图像/普通图片，并支持切换方向与编辑源码", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { NodeSelection } = await import("@tiptap/pm/state");
+    const { buildEditorExtensions } = await import("./extensions");
+    const { detectRibbonContext } = await import("./RibbonContextualTabs");
+    const { EditorToolbar } = await import("./EditorToolbar");
+
+    const mermaidSpec = "flowchart TD\n  A[用户] --> B[引擎]";
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "image",
+                attrs: {
+                  src: "data:image/png;base64,iVBORw0KGgo=",
+                  alt: "系统架构图",
+                  width: "520",
+                  visualKind: "mermaid",
+                  visualSpec: mermaidSpec,
+                  binderImageId: "img_visual_1",
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    try {
+      let visualPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === "image") visualPos = pos;
+      });
+      expect(visualPos).toBeGreaterThan(0);
+
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, visualPos)));
+      const ctx = detectRibbonContext(editor);
+      expect(ctx.visualPos).toBe(visualPos);
+      expect(ctx.imagePos).toBeNull();
+      expect(ctx.fnPlotPos).toBeNull();
+
+      const onEditVisualDiagram = vi.fn();
+      render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+          onEditVisualDiagram={onEditVisualDiagram}
+        />,
+      );
+
+      // 仅出现「图示工具」，不出现「图片格式」与「函数图像」
+      expect(screen.getByRole("tab", { name: "图示工具" })).toBeTruthy();
+      expect(screen.queryByRole("tab", { name: "图片格式" })).toBeNull();
+      expect(screen.queryByRole("tab", { name: "函数图像" })).toBeNull();
+
+      // 点击「编辑源码」透传 (pos, visual)
+      fireEvent.click(screen.getByRole("button", { name: "打开图示编辑器，修改 Mermaid 或 SVG 源码" }));
+      expect(onEditVisualDiagram).toHaveBeenCalledTimes(1);
+      expect(onEditVisualDiagram.mock.calls[0][0]).toBe(visualPos);
+      expect(onEditVisualDiagram.mock.calls[0][1].kind).toBe("mermaid");
+      expect(onEditVisualDiagram.mock.calls[0][1].spec).toBe(mermaidSpec);
+
+      // 切换流程方向为「横向 LR」，节点 visualSpec 原地更新且保持 NodeSelection
+      fireEvent.click(screen.getByRole("button", { name: "切换为从左到右（LR）流程方向" }));
+      expect(editor.state.doc.nodeAt(visualPos)?.attrs?.visualSpec).toContain("flowchart LR");
+      expect(editor.state.selection instanceof NodeSelection).toBe(true);
+    } finally {
+      editor.destroy();
+    }
+  });
+});
+
+// covers: BR-ED-DATA-003, BR-DOC-DATA-002
+describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具与文本框增强动态工具栏", () => {
+  it("选中公式节点自动切入「公式工具」，支持行内/块级切换、LaTeX 编辑、结构/符号插入并保持 NodeSelection", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { NodeSelection } = await import("@tiptap/pm/state");
+    const { buildEditorExtensions } = await import("./extensions");
+    const { EditorToolbar } = await import("./EditorToolbar");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "math", attrs: { latex: "E = mc^2", display: "inline" } }],
+          },
+        ],
+      },
+    });
+
+    try {
+      let mathPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === "math") mathPos = pos;
+      });
+      expect(mathPos).toBeGreaterThan(0);
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, mathPos)));
+
+      render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByRole("tab", { name: "公式工具" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "单独成行居中显示" }));
+      expect(editor.state.doc.nodeAt(mathPos)?.attrs?.display).toBe("block");
+
+      fireEvent.click(screen.getByRole("button", { name: "插入符号 α" }));
+      expect(editor.state.doc.nodeAt(mathPos)?.attrs?.latex).toContain("\\alpha");
+      expect(editor.state.selection instanceof NodeSelection).toBe(true);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("光标进入提示框自动切入「提示框」，支持 6 套语义样式卡片与转为正文", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+    const { EditorToolbar } = await import("./EditorToolbar");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "callout",
+            attrs: { borderColor: "#2563EB", bgColor: "#EFF6FF" },
+            content: [{ type: "paragraph", content: [{ type: "text", text: "重要提示" }] }],
+          },
+        ],
+      },
+    });
+
+    try {
+      let textPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === "重要提示") textPos = pos;
+      });
+      editor.commands.setTextSelection(textPos);
+
+      render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByRole("tab", { name: "提示框" })).toBeTruthy();
+      expect(screen.getByRole("listbox", { name: "提示框样式库" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("option", { name: "套用 警告橙" }));
+      expect(editor.state.doc.firstChild?.attrs?.borderColor).toBe("#D97706");
+      expect(editor.state.doc.firstChild?.attrs?.bgColor).toBe("#FFFBEB");
+
+      fireEvent.click(screen.getByRole("button", { name: "移除提示框外壳并保留内部段落" }));
+      expect(editor.state.doc.firstChild?.type.name).toBe("paragraph");
+      expect(editor.state.doc.firstChild?.textContent).toBe("重要提示");
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("选中目录块自动切入「目录工具」，支持修改标题、切换深度并即时刷新目录条目", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { NodeSelection } = await import("@tiptap/pm/state");
+    const { buildEditorExtensions } = await import("./extensions");
+    const { EditorToolbar } = await import("./EditorToolbar");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          { type: "tocBlock", attrs: { tocTitle: "目录", maxLevel: 3, entriesJson: "[]", canRefresh: true } },
+          { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "第一章 总论" }] },
+          { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "1.1 背景" }] },
+          { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "1.1.1 细节" }] },
+        ],
+      },
+    });
+
+    try {
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)));
+
+      render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByRole("tab", { name: "目录工具" })).toBeTruthy();
+      const titleInput = screen.getByLabelText("目录区块标题") as HTMLInputElement;
+      fireEvent.change(titleInput, { target: { value: "本文目录" } });
+      fireEvent.blur(titleInput);
+      expect(editor.state.doc.firstChild?.attrs?.tocTitle).toBe("本文目录");
+
+      // 切换为 1–2 级，自动刷新目录条目（仅含 1/2 级标题，共 2 条）
+      fireEvent.click(screen.getByRole("button", { name: "目录包含 1 至 2 级标题" }));
+      const entries = JSON.parse(String(editor.state.doc.firstChild?.attrs?.entriesJson ?? "[]"));
+      expect(editor.state.doc.firstChild?.attrs?.maxLevel).toBe(2);
+      expect(entries.length).toBe(2);
+      expect(entries[0].text).toBe("第一章 总论");
+      expect(entries[1].text).toBe("1.1 背景");
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("光标进入封面页自动切入「封面页」，支持版式切换、主题色与封面后分页开关；进入代码块切入「代码块」并支持转回正文", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+    const { EditorToolbar } = await import("./EditorToolbar");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "coverPage",
+            attrs: { breakAfter: true, owned: true, coverStyle: "classic", accentColor: "#156082" },
+            content: [
+              { type: "coverLine", attrs: { field: "title", editable: true }, content: [{ type: "text", text: "年度报告" }] },
+              { type: "coverLine", attrs: { field: "date", editable: true }, content: [{ type: "text", text: "2025-01-01" }] },
+            ],
+          },
+          {
+            type: "codeBlock",
+            attrs: { language: "typescript" },
+            content: [{ type: "text", text: "const x = 1;" }],
+          },
+        ],
+      },
+    });
+
+    try {
+      let titlePos = -1;
+      let codeTextPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === "年度报告") titlePos = pos;
+        if (node.isText && node.text === "const x = 1;") codeTextPos = pos;
+      });
+      editor.commands.setTextSelection(titlePos);
+
+      const { rerender } = render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByRole("tab", { name: "封面页" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("option", { name: "套用 商务色条" }));
+      expect(editor.state.doc.firstChild?.attrs?.coverStyle).toBe("accent");
+      fireEvent.click(screen.getByRole("button", { name: "封面页结束后自动另起新页" }));
+      expect(editor.state.doc.firstChild?.attrs?.breakAfter).toBe(false);
+
+      // 切换光标到代码块 → 自动切入「代码块」并支持转为正文
+      editor.commands.setTextSelection(codeTextPos);
+      rerender(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole("tab", { name: "代码块" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "取消代码块格式，转为普通段落" }));
+      expect(editor.state.doc.lastChild?.type.name).toBe("paragraph");
+    } finally {
+      editor.destroy();
     }
   });
 });
