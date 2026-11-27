@@ -841,6 +841,8 @@ export function EditorToolbar({
   onToggleFocusMode,
   headerFooterActive = false,
   onToggleHeaderFooter,
+  onEditFnPlot,
+  onUpdateFnPlot,
 }: {
   editor: Editor | null;
   zoom: number;
@@ -892,6 +894,8 @@ export function EditorToolbar({
   onToggleFocusMode?: () => void;
   headerFooterActive?: boolean;
   onToggleHeaderFooter?: (open: boolean) => void;
+  onEditFnPlot?: (pos: number, spec: FunctionPlotSpec) => void;
+  onUpdateFnPlot?: (pos: number, spec: FunctionPlotSpec) => void | Promise<void>;
 }) {
   const [, tick] = useReducer((count: number) => count + 1, 0);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -1130,7 +1134,7 @@ export function EditorToolbar({
   const [headerFooterMode, setHeaderFooterMode] = useState(false);
   const [readOnlyLocked, setReadOnlyLocked] = useState(false);
   const lastRegularTabRef = useRef<RegularRibbonTab | null>(null);
-  const prevCtxRef = useRef({ inTable: false, inImage: false, inShape: false });
+  const prevCtxRef = useRef({ inTable: false, inImage: false, inFnPlot: false, inShape: false, inChart: false });
 
   useEffect(() => {
     if (headerFooterActive && !headerFooterMode) {
@@ -1163,29 +1167,51 @@ export function EditorToolbar({
 
   const ribbonContext = detectRibbonContext(editor);
   const inImageCtx = ribbonContext.imagePos !== null;
+  const inFnPlotCtx = ribbonContext.fnPlotPos !== null;
   const inShapeCtx = ribbonContext.shapePos !== null || ribbonContext.textboxPos !== null;
+  const inChartCtx = ribbonContext.chartPos !== null;
 
   useEffect(() => {
     const prev = prevCtxRef.current;
-    prevCtxRef.current = { inTable: ribbonContext.inTable, inImage: inImageCtx, inShape: inShapeCtx };
+    prevCtxRef.current = {
+      inTable: ribbonContext.inTable,
+      inImage: inImageCtx,
+      inFnPlot: inFnPlotCtx,
+      inShape: inShapeCtx,
+      inChart: inChartCtx,
+    };
+    if (inFnPlotCtx && !prev.inFnPlot) {
+      setActiveRibbon("functionPlot");
+      return;
+    }
     if (inImageCtx && !prev.inImage) {
       setActiveRibbon("pictureFormat");
       return;
-    }
-    if (!inImageCtx && prev.inImage) {
-      setActiveRibbon((cur) => (cur === "pictureFormat" ? (headerFooterMode ? "headerFooter" : lastRegularTabRef.current) : cur));
     }
     if (inShapeCtx && !prev.inShape) {
       setActiveRibbon("shapeFormat");
       return;
     }
+    if (inChartCtx && !prev.inChart) {
+      setActiveRibbon("chartFormat");
+      return;
+    }
+    if (!inFnPlotCtx && prev.inFnPlot) {
+      setActiveRibbon((cur) => (cur === "functionPlot" ? (headerFooterMode ? "headerFooter" : lastRegularTabRef.current) : cur));
+    }
+    if (!inImageCtx && prev.inImage) {
+      setActiveRibbon((cur) => (cur === "pictureFormat" ? (headerFooterMode ? "headerFooter" : lastRegularTabRef.current) : cur));
+    }
     if (!inShapeCtx && prev.inShape) {
       setActiveRibbon((cur) => (cur === "shapeFormat" ? lastRegularTabRef.current : cur));
+    }
+    if (!inChartCtx && prev.inChart) {
+      setActiveRibbon((cur) => (cur === "chartFormat" ? lastRegularTabRef.current : cur));
     }
     if (!ribbonContext.inTable && prev.inTable) {
       setActiveRibbon((cur) => (cur === "table" ? lastRegularTabRef.current : cur));
     }
-  }, [ribbonContext.inTable, inImageCtx, inShapeCtx, headerFooterMode]);
+  }, [ribbonContext.inTable, inImageCtx, inFnPlotCtx, inShapeCtx, inChartCtx, headerFooterMode]);
 
   if (!editor) return null;
   const chain = () => editor.chain().focus();
@@ -2174,7 +2200,9 @@ export function EditorToolbar({
       ? [{ id: "table" as const, label: "表格", contextual: true }]
       : []),
     ...(inImageCtx ? [{ id: "pictureFormat" as const, label: "图片格式", contextual: true }] : []),
+    ...(inFnPlotCtx ? [{ id: "functionPlot" as const, label: "函数图像", contextual: true }] : []),
     ...(inShapeCtx ? [{ id: "shapeFormat" as const, label: "形状格式", contextual: true }] : []),
+    ...(inChartCtx ? [{ id: "chartFormat" as const, label: "图表工具", contextual: true }] : []),
     ...(headerFooterMode ? [{ id: "headerFooter" as const, label: "页眉和页脚", contextual: true }] : []),
   ];
   const showTextRibbon = isPlainText || isSourceView;
@@ -4237,12 +4265,25 @@ export function EditorToolbar({
                 {(activeRibbon === "references" ||
                   activeRibbon === "table" ||
                   activeRibbon === "pictureFormat" ||
+                  activeRibbon === "functionPlot" ||
                   activeRibbon === "shapeFormat" ||
+                  activeRibbon === "chartFormat" ||
                   activeRibbon === "headerFooter") && (
                   <RibbonContextualPanels
                     activeRibbon={activeRibbon}
                     editor={editor}
                     context={ribbonContext}
+                    onEditChartData={(pos) => {
+                      window.dispatchEvent(
+                        new CustomEvent("binder:chart-quick-action", {
+                          detail: {
+                            pos,
+                            action: "data",
+                            rect: { left: 200, top: 140, right: 200, bottom: 140, width: 0, height: 0 },
+                          },
+                        }),
+                      );
+                    }}
                     onInsertToc={insertTableOfContents}
                     onInsertCaption={insertAutoCaption}
                     onInsertNote={(kind) => {
@@ -4276,9 +4317,14 @@ export function EditorToolbar({
                     onReplaceImage={() => {
                       localImageInputRef.current?.click();
                     }}
-                    onEditFnPlot={() => {
-                      setShowFunctionPlot(true);
+                    onEditFnPlot={(pos, spec) => {
+                      if (onEditFnPlot) {
+                        onEditFnPlot(pos, spec);
+                      } else {
+                        setShowFunctionPlot(true);
+                      }
                     }}
+                    onUpdateFnPlot={onUpdateFnPlot}
                     onApplyTablePreset={(preset) => {
                       const sel = editor.state.selection;
                       const $from = sel.$from;

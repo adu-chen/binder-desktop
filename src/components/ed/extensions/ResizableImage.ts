@@ -89,6 +89,57 @@ export function decodeFnPlotSpecFromAlt(alt: string | null | undefined): string 
   return null;
 }
 
+/** 通用视觉资产 alt 元数据标记（支持 Mermaid / 受限 SVG / 图表 spec 随 OOXML wp:docPr descr 持久化往返）。 */
+export type VisualAssetKind = "mermaid" | "svg" | "chart";
+export interface VisualAssetMeta {
+  kind: VisualAssetKind;
+  spec: string;
+}
+
+const VISUAL_ASSET_ALT_MARKER = " [visual:";
+const VALID_VISUAL_KINDS = new Set<VisualAssetKind>(["mermaid", "svg", "chart"]);
+
+export function encodeVisualAssetAlt(
+  title: string | null | undefined,
+  meta: VisualAssetMeta | null | undefined,
+): string {
+  const raw = (title ?? "").trim();
+  const markerIdx = raw.indexOf(VISUAL_ASSET_ALT_MARKER);
+  const clean = (markerIdx >= 0 ? raw.slice(0, markerIdx) : raw).trim() || "视觉图示";
+  if (!meta || !VALID_VISUAL_KINDS.has(meta.kind) || !meta.spec.trim()) return clean;
+  return `${clean}${VISUAL_ASSET_ALT_MARKER}${JSON.stringify({ kind: meta.kind, spec: meta.spec })}]`;
+}
+
+export function decodeVisualAssetMetaFromAlt(alt: string | null | undefined): VisualAssetMeta | null {
+  if (!alt) return null;
+  const idx = alt.indexOf(VISUAL_ASSET_ALT_MARKER);
+  if (idx < 0 || !alt.endsWith("]")) return null;
+  const rawCandidate = alt.slice(idx + VISUAL_ASSET_ALT_MARKER.length, -1).trim();
+  if (!rawCandidate) return null;
+  const candidate = rawCandidate
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+  try {
+    const parsed = JSON.parse(candidate) as Record<string, unknown>;
+    if (
+      parsed
+      && typeof parsed === "object"
+      && typeof parsed.kind === "string"
+      && VALID_VISUAL_KINDS.has(parsed.kind as VisualAssetKind)
+      && typeof parsed.spec === "string"
+      && parsed.spec.trim().length > 0
+    ) {
+      return { kind: parsed.kind as VisualAssetKind, spec: parsed.spec };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /** 裁剪百分比钳制（0..45%，防止图片裁成 0 面积不可见）。 */
 export function clampImageCropPercent(raw: unknown): number {
   const n = typeof raw === "number" ? raw : Number.parseFloat(String(raw ?? ""));
@@ -188,6 +239,21 @@ export const ResizableImage = Image.extend({
         default: null as string | null,
         parseHTML: (el) => el.getAttribute("data-fnplot-spec") || decodeFnPlotSpecFromAlt(el.getAttribute("alt")),
         renderHTML: (attrs) => (attrs.fnPlotSpec ? { "data-fnplot-spec": String(attrs.fnPlotSpec) } : {}),
+      },
+      /** 通用视觉资产生成源类型（mermaid / svg / chart）与源码（支持离线重绘与 DOCX wp:docPr/@descr 往返）。 */
+      visualKind: {
+        default: null as VisualAssetKind | null,
+        parseHTML: (el) => {
+          const direct = el.getAttribute("data-visual-kind");
+          if (direct && VALID_VISUAL_KINDS.has(direct as VisualAssetKind)) return direct as VisualAssetKind;
+          return decodeVisualAssetMetaFromAlt(el.getAttribute("alt"))?.kind ?? null;
+        },
+        renderHTML: (attrs) => (attrs.visualKind ? { "data-visual-kind": String(attrs.visualKind) } : {}),
+      },
+      visualSpec: {
+        default: null as string | null,
+        parseHTML: (el) => el.getAttribute("data-visual-spec") || decodeVisualAssetMetaFromAlt(el.getAttribute("alt"))?.spec || null,
+        renderHTML: (attrs) => (attrs.visualSpec ? { "data-visual-spec": String(attrs.visualSpec) } : {}),
       },
       /** 图片旋转角度（0/90/180/270）与水平/垂直翻转。 */
       rotation: {

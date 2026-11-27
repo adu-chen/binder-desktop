@@ -97,12 +97,30 @@ function tryDecodeColumnChartBlock(block: Block, allocBlockId: () => string): JS
     if (!columns.length) return null;
     let title = "";
     let barColor = "#4679a8";
+    const extraAttrs: Record<string, unknown> = {};
     const metaRaw = extractDocPrTitle(xml);
     if (metaRaw) {
       try {
-        const meta = JSON.parse(metaRaw) as { title?: unknown; barColor?: unknown };
+        const meta = JSON.parse(metaRaw) as Record<string, unknown>;
         if (typeof meta.title === "string") title = meta.title;
         if (typeof meta.barColor === "string" && /^#[0-9a-f]{6}$/i.test(meta.barColor)) barColor = meta.barColor;
+        if (typeof meta.chartType === "string") extraAttrs.chartType = meta.chartType;
+        if (Array.isArray(meta.categories)) extraAttrs.categories = meta.categories;
+        if (Array.isArray(meta.series)) extraAttrs.series = meta.series;
+        if (typeof meta.paletteId === "string") extraAttrs.paletteId = meta.paletteId;
+        if (typeof meta.stylePreset === "string") extraAttrs.stylePreset = meta.stylePreset;
+        if (typeof meta.legendPos === "string") extraAttrs.legendPos = meta.legendPos;
+        if (typeof meta.showDataLabels === "boolean") extraAttrs.showDataLabels = meta.showDataLabels;
+        if (typeof meta.showGridlines === "boolean") extraAttrs.showGridlines = meta.showGridlines;
+        if (typeof meta.smooth === "boolean") extraAttrs.smooth = meta.smooth;
+        if (typeof meta.stacked === "boolean") extraAttrs.stacked = meta.stacked;
+        if (typeof meta.rounded === "boolean") extraAttrs.rounded = meta.rounded;
+        if (typeof meta.shadow === "boolean") extraAttrs.shadow = meta.shadow;
+        if (typeof meta.xAxisTitle === "string") extraAttrs.xAxisTitle = meta.xAxisTitle;
+        if (typeof meta.yAxisTitle === "string") extraAttrs.yAxisTitle = meta.yAxisTitle;
+        if (typeof meta.width === "number") extraAttrs.width = meta.width;
+        if (typeof meta.height === "number") extraAttrs.height = meta.height;
+        if (typeof meta.align === "string") extraAttrs.align = meta.align;
       } catch {
         title = metaRaw;
       }
@@ -115,6 +133,7 @@ function tryDecodeColumnChartBlock(block: Block, allocBlockId: () => string): JS
         columns,
         title,
         barColor,
+        ...extraAttrs,
       },
     };
   } catch {

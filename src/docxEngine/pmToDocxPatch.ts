@@ -428,36 +428,106 @@ async function buildParagraphXmlAsync(ctx: PackagePatchContext, node: JSONConten
   return `<w:p>${ppr}${runs.join("")}</w:p>`;
 }
 
-function buildColumnChartPartXml(
-  title: string,
-  barColorHex: string,
-  rows: readonly { label: string; value: number }[],
-): string {
-  const safeRows = rows.length ? rows : [{ label: "系列1", value: 10 }];
-  const cats = safeRows
-    .map((r, i) => `<c:pt idx="${i}"><c:v>${escapeXml(r.label)}</c:v></c:pt>`)
+const CHART_OOXML_PALETTES: Record<string, readonly string[]> = {
+  office: ["156082", "E97132", "196B24", "0F9ED5", "A02B93", "4EA72E"],
+  academic: ["1E3A8A", "2563EB", "0284C7", "0D9488", "64748B", "475569"],
+  pastel: ["5B8C85", "D48C70", "7D9D9C", "E4B363", "8E7C93", "A5B592"],
+  forest: ["14532D", "15803D", "22C55E", "84CC16", "0D9488", "047857"],
+  vivid: ["E11D48", "F97316", "EAB308", "10B981", "3B82F6", "8B5CF6"],
+  mono: ["1E293B", "475569", "64748B", "94A3B8", "CBD5E1", "334155"],
+};
+
+interface ChartXmlSpec {
+  chartType: string;
+  title: string;
+  barColorHex: string;
+  paletteId: string;
+  categories: string[];
+  series: Array<{ name: string; color?: string; values: number[] }>;
+  legendPos: string;
+  showDataLabels: boolean;
+  smooth: boolean;
+  stacked: boolean;
+}
+
+function buildColumnChartPartXml(spec: ChartXmlSpec): string {
+  const safeCats = spec.categories.length ? spec.categories : ["分类1"];
+  const safeSeries = spec.series.length ? spec.series : [{ name: "系列 1", values: [10] }];
+  const pal = CHART_OOXML_PALETTES[spec.paletteId] ?? CHART_OOXML_PALETTES.office;
+  const catsXml = safeCats
+    .map((label, i) => `<c:pt idx="${i}"><c:v>${escapeXml(label)}</c:v></c:pt>`)
     .join("");
-  const vals = safeRows
-    .map((r, i) => `<c:pt idx="${i}"><c:v>${Number.isFinite(r.value) ? r.value : 0}</c:v></c:pt>`)
-    .join("");
-  const titleXml = title
-    ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${escapeXml(title)}</a:t></a:r></a:p></c:rich></c:tx></c:title>`
+  const titleXml = spec.title
+    ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${escapeXml(spec.title)}</a:t></a:r></a:p></c:rich></c:tx></c:title>`
     : "";
+  const dLblsXml = `<c:dLbls><c:showVal val="${spec.showDataLabels ? 1 : 0}"/></c:dLbls>`;
+  const legendMap: Record<string, string> = { top: "t", bottom: "b", right: "r" };
+  const legendXml =
+    spec.legendPos !== "none" && legendMap[spec.legendPos]
+      ? `<c:legend><c:legendPos val="${legendMap[spec.legendPos]}"/></c:legend>`
+      : "";
+
+  const isScatter = spec.chartType === "scatter";
+  const isPieLike = spec.chartType === "pie" || spec.chartType === "donut";
+  const seriesXml = (isPieLike ? safeSeries.slice(0, 1) : safeSeries)
+    .map((s, sIdx) => {
+      const serHex = parseHex6(s.color) ?? (sIdx === 0 && safeSeries.length === 1 && spec.barColorHex !== "4679A8" ? spec.barColorHex : pal[sIdx % pal.length]);
+      const valsXml = safeCats
+        .map((_, i) => `<c:pt idx="${i}"><c:v>${Number.isFinite(s.values[i]) ? s.values[i] : 0}</c:v></c:pt>`)
+        .join("");
+      if (isScatter) {
+        const xPts = safeCats.map((_, i) => `<c:pt idx="${i}"><c:v>${i + 1}</c:v></c:pt>`).join("");
+        return (
+          `<c:ser><c:idx val="${sIdx}"/><c:order val="${sIdx}"/>`
+          + `<c:tx><c:v>${escapeXml(s.name)}</c:v></c:tx>`
+          + `<c:spPr><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></c:spPr>`
+          + `<c:xVal><c:numRef><c:numCache><c:ptCount val="${safeCats.length}"/>${xPts}</c:numCache></c:numRef></c:xVal>`
+          + `<c:yVal><c:numRef><c:numCache><c:ptCount val="${safeCats.length}"/>${valsXml}</c:numCache></c:numRef></c:yVal>`
+          + `</c:ser>`
+        );
+      }
+      const smoothXml = spec.chartType === "line" ? `<c:smooth val="${spec.smooth ? 1 : 0}"/>` : "";
+      return (
+        `<c:ser><c:idx val="${sIdx}"/><c:order val="${sIdx}"/>`
+        + `<c:tx><c:v>${escapeXml(s.name)}</c:v></c:tx>`
+        + `<c:spPr><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></c:spPr>`
+        + `<c:cat><c:strRef><c:strCache><c:ptCount val="${safeCats.length}"/>${catsXml}</c:strCache></c:strRef></c:cat>`
+        + `<c:val><c:numRef><c:numCache><c:ptCount val="${safeCats.length}"/>${valsXml}</c:numCache></c:numRef></c:val>`
+        + `${smoothXml}</c:ser>`
+      );
+    })
+    .join("");
+
+  const cartesianAxes =
+    `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>`
+    + `<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`;
+
+  let plotXml = "";
+  if (spec.chartType === "pie") {
+    plotXml = `<c:pieChart>${seriesXml}${dLblsXml}</c:pieChart>`;
+  } else if (spec.chartType === "donut") {
+    plotXml = `<c:doughnutChart>${seriesXml}${dLblsXml}<c:holeSize val="55"/></c:doughnutChart>`;
+  } else if (spec.chartType === "line") {
+    plotXml = `<c:lineChart><c:grouping val="standard"/>${seriesXml}${dLblsXml}<c:axId val="1"/><c:axId val="2"/></c:lineChart>${cartesianAxes}`;
+  } else if (spec.chartType === "area") {
+    plotXml = `<c:areaChart><c:grouping val="${spec.stacked ? "stacked" : "standard"}"/>${seriesXml}${dLblsXml}<c:axId val="1"/><c:axId val="2"/></c:areaChart>${cartesianAxes}`;
+  } else if (spec.chartType === "scatter") {
+    plotXml =
+      `<c:scatterChart><c:scatterStyle val="marker"/>${seriesXml}${dLblsXml}<c:axId val="1"/><c:axId val="2"/></c:scatterChart>`
+      + `<c:valAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:valAx>`
+      + `<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`;
+  } else if (spec.chartType === "radar") {
+    plotXml = `<c:radarChart><c:radarStyle val="filled"/>${seriesXml}${dLblsXml}<c:axId val="1"/><c:axId val="2"/></c:radarChart>${cartesianAxes}`;
+  } else {
+    const dir = spec.chartType === "bar" ? "bar" : "col";
+    const grouping = spec.stacked ? "stacked" : "clustered";
+    plotXml = `<c:barChart><c:barDir val="${dir}"/><c:grouping val="${grouping}"/>${seriesXml}${dLblsXml}<c:axId val="1"/><c:axId val="2"/></c:barChart>${cartesianAxes}`;
+  }
+
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
     + `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">`
-    + `<c:chart>${titleXml}<c:plotArea><c:layout/><c:barChart>`
-    + `<c:barDir val="col"/><c:grouping val="clustered"/>`
-    + `<c:ser><c:idx val="0"/><c:order val="0"/>`
-    + `<c:spPr><a:solidFill><a:srgbClr val="${barColorHex}"/></a:solidFill></c:spPr>`
-    + `<c:cat><c:strRef><c:strCache><c:ptCount val="${safeRows.length}"/>${cats}</c:strCache></c:strRef></c:cat>`
-    + `<c:val><c:numRef><c:numCache><c:ptCount val="${safeRows.length}"/>${vals}</c:numCache></c:numRef></c:val>`
-    + `</c:ser>`
-    + `<c:axId val="1"/><c:axId val="2"/>`
-    + `</c:barChart>`
-    + `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>`
-    + `<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`
-    + `</c:plotArea></c:chart></c:chartSpace>`
+    + `<c:chart>${titleXml}<c:plotArea><c:layout/>${plotXml}</c:plotArea>${legendXml}</c:chart></c:chartSpace>`
   );
 }
 
@@ -470,24 +540,91 @@ function buildColumnChartBlockXml(ctx: PackagePatchContext, node: JSONContent): 
       label: typeof c.label === "string" ? c.label : String(c.label ?? ""),
       value: Number(c.value ?? 0),
     }));
+  const categories: string[] =
+    Array.isArray(attrs.categories) && attrs.categories.length > 0
+      ? attrs.categories.map((c: unknown, i: number) => (typeof c === "string" && c.trim() ? c : `分类 ${i + 1}`))
+      : rows.map((r) => r.label);
+  const series: Array<{ name: string; color?: string; values: number[] }> =
+    Array.isArray(attrs.series) && attrs.series.length > 0
+      ? attrs.series.map((s: { name?: unknown; color?: unknown; values?: unknown[] }, idx: number) => ({
+          name: typeof s?.name === "string" && s.name.trim() ? s.name : `系列 ${idx + 1}`,
+          color: typeof s?.color === "string" && s.color ? s.color : undefined,
+          values: Array.isArray(s?.values) ? s.values.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0)) : [],
+        }))
+      : [{ name: "系列 1", values: rows.map((r) => (Number.isFinite(r.value) ? r.value : 0)) }];
+
   const title = typeof attrs.title === "string" ? attrs.title : "";
   const barHex = parseHex6(attrs.barColor) ?? "4679A8";
+  const chartType = typeof attrs.chartType === "string" ? attrs.chartType : "column";
+  const paletteId = typeof attrs.paletteId === "string" ? attrs.paletteId : "office";
+  const stylePreset = typeof attrs.stylePreset === "string" ? attrs.stylePreset : "classic";
+  const legendPos = typeof attrs.legendPos === "string" ? attrs.legendPos : "bottom";
+  const showDataLabels = attrs.showDataLabels !== false;
+  const showGridlines = attrs.showGridlines !== false;
+  const smooth = Boolean(attrs.smooth);
+  const stacked = Boolean(attrs.stacked);
+  const rounded = Boolean(attrs.rounded);
+  const shadow = Boolean(attrs.shadow);
+  const xAxisTitle = typeof attrs.xAxisTitle === "string" ? attrs.xAxisTitle : "";
+  const yAxisTitle = typeof attrs.yAxisTitle === "string" ? attrs.yAxisTitle : "";
+  const widthPx = Math.max(320, Math.min(760, Number(attrs.width) || 540));
+  const heightPx = Math.max(200, Math.min(560, Number(attrs.height) || 290));
+  const align = attrs.align === "left" || attrs.align === "right" ? attrs.align : "center";
+
   const chartName = `chart_v2_${ctx.chartSeq++}.xml`;
   const chartPath = `word/charts/${chartName}`;
-  ctx.zip.file(chartPath, buildColumnChartPartXml(title, barHex, rows));
+  ctx.zip.file(
+    chartPath,
+    buildColumnChartPartXml({
+      chartType,
+      title,
+      barColorHex: barHex,
+      paletteId,
+      categories,
+      series,
+      legendPos,
+      showDataLabels,
+      smooth,
+      stacked,
+    }),
+  );
   ctx.contentTypesXml = ensureContentTypeOverride(ctx.contentTypesXml, `/${chartPath}`, CHART_CONTENT_TYPE);
   ctx.ctDirty = true;
   const relId = allocateRel(ctx, CHART_REL_TYPE, `charts/${chartName}`);
   const docPrId = ctx.nextDocPrId++;
   const descrJson = escapeXml(JSON.stringify(rows));
-  const metaJson = escapeXml(JSON.stringify({ title, barColor: `#${barHex}` }));
+  const metaJson = escapeXml(
+    JSON.stringify({
+      title,
+      barColor: `#${barHex}`,
+      chartType,
+      categories,
+      series,
+      paletteId,
+      stylePreset,
+      legendPos,
+      showDataLabels,
+      showGridlines,
+      smooth,
+      stacked,
+      rounded,
+      shadow,
+      xAxisTitle,
+      yAxisTitle,
+      width: widthPx,
+      height: heightPx,
+      align,
+    }),
+  );
   ctx.neededNamespaces.add("wp");
   ctx.neededNamespaces.add("a");
   ctx.neededNamespaces.add("c");
   ctx.neededNamespaces.add("r");
+  const cx = Math.round(widthPx * 9525);
+  const cy = Math.round(heightPx * 9525);
   return (
     `<w:p><w:r><w:drawing><wp:inline>`
-    + `<wp:extent cx="4572000" cy="2743200"/>`
+    + `<wp:extent cx="${cx}" cy="${cy}"/>`
     + `<wp:docPr id="${docPrId}" name="Binder Column Chart" descr="${descrJson}" title="${metaJson}"/>`
     + `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">`
     + `<c:chart r:id="${relId}"/>`

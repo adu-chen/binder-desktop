@@ -1,25 +1,49 @@
+import { useEffect, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { NodeSelection } from "@tiptap/pm/state";
 import { CellSelection, TableMap } from "@tiptap/pm/tables";
-import { decodeFnPlotSpecFromAlt, clampImageCropPercent } from "./extensions/ResizableImage";
+import { encodeFnPlotAlt, clampImageCropPercent } from "./extensions/ResizableImage";
 import { normalizeTableCellShading } from "./extensions/TableCellShading";
 import { activeTableSnapshot } from "../../services/edTableOps";
 import { runEdCommand } from "./edCommands";
 import { ToolIcon, type ToolIconName } from "./editorToolbarIcons";
-import type { FunctionPlotSpec } from "./FunctionPlotDialog";
+import {
+  buildSvgFromFunctionPlotSpec,
+  DEFAULT_FUNCTION_PLOT_SPEC,
+  parseFunctionPlotSpec,
+  rasterizeSvgToPngDataUrl,
+  type FunctionPlotSpec,
+} from "./FunctionPlotDialog";
 import { RibbonDropdown } from "./EditorToolbar";
+import {
+  CHART_PALETTES,
+  CHART_STYLE_PRESETS,
+  CHART_TYPE_LABELS,
+  normalizeChartData,
+  normalizeChartType,
+  syncColumnsFromMatrix,
+  transposeChartData,
+  type ChartAlign,
+  type ChartAttrs,
+  type ChartLegendPos,
+  type ChartType,
+} from "./extensions/ColumnChart";
 
 export type ContextualRibbonTab =
   | "table"
   | "pictureFormat"
+  | "functionPlot"
   | "shapeFormat"
+  | "chartFormat"
   | "headerFooter";
 
 export interface RibbonContextState {
   inTable: boolean;
   imagePos: number | null;
+  fnPlotPos: number | null;
   shapePos: number | null;
   textboxPos: number | null;
+  chartPos: number | null;
 }
 
 export const IMAGE_WRAP_OPTIONS = [
@@ -43,21 +67,31 @@ const CELL_SHADING_PRESETS = [
   { label: "浅珊红", hex: "#FEF2F2" },
 ] as const;
 
+const FNPLOT_STROKE_WIDTHS = [1, 1.5, 2, 2.5, 3, 4, 5] as const;
+
 /** 从当前选区计算激活的动态上下文对象状态（纯函数）。 */
 export function detectRibbonContext(editor: Editor | null): RibbonContextState {
   if (!editor || editor.isDestroyed || !editor.state?.selection) {
-    return { inTable: false, imagePos: null, shapePos: null, textboxPos: null };
+    return { inTable: false, imagePos: null, fnPlotPos: null, shapePos: null, textboxPos: null, chartPos: null };
   }
   const sel = editor.state.selection;
   let inTable = false;
   let imagePos: number | null = null;
+  let fnPlotPos: number | null = null;
   let shapePos: number | null = null;
   let textboxPos: number | null = null;
+  let chartPos: number | null = null;
 
   if (sel instanceof NodeSelection) {
     const name = sel.node.type.name;
-    if (name === "image") imagePos = sel.from;
-    else if (name === "shape") shapePos = sel.from;
+    if (name === "image") {
+      if (parseFunctionPlotSpec(sel.node.attrs.fnPlotSpec, sel.node.attrs.alt)) {
+        fnPlotPos = sel.from;
+      } else {
+        imagePos = sel.from;
+      }
+    } else if (name === "shape") shapePos = sel.from;
+    else if (name === "columnChart") chartPos = sel.from;
     else if (name === "protectedDocxObject" && sel.node.attrs.docxProtectedKind === "textbox") {
       textboxPos = sel.from;
     } else if (name === "table") {
@@ -80,7 +114,7 @@ export function detectRibbonContext(editor: Editor | null): RibbonContextState {
     }
   }
 
-  return { inTable, imagePos, shapePos, textboxPos };
+  return { inTable, imagePos, fnPlotPos, shapePos, textboxPos, chartPos };
 }
 
 function findActiveTablePos(editor: Editor): number | null {
@@ -231,6 +265,425 @@ function CtxBigBtn({
   );
 }
 
+/** 上下文下拉菜单大按钮（与常驻 RibbonMenu 共享 .ed-rb-menu 样式）。 */
+function CtxMenu({
+  icon,
+  label,
+  title,
+  big,
+  children,
+}: {
+  icon: ToolIconName;
+  label: string;
+  title?: string;
+  big?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="ed-rb-menu">
+      <summary
+        className={big ? "ed-rb-big" : "ed-rb-med"}
+        title={title ?? label}
+        aria-label={title ?? label}
+        onMouseDown={(e) => e.preventDefault()}
+      >
+        <ToolIcon name={icon} size={big ? 20 : 14} />
+        <span>
+          {label}
+          <ToolIcon name="chevronDown" size={10} />
+        </span>
+      </summary>
+      <div className="ed-rb-menu-panel">{children}</div>
+    </details>
+  );
+}
+
+/** 独立函数图像动态上下文面板：函数与导出 / 坐标范围 / 曲线与网格 / 排版与尺寸。 */
+function FunctionPlotContextualPanel({
+  editor,
+  pos,
+  spec,
+  attrs,
+  onEditFnPlot,
+  onUpdateFnPlot,
+  onInsertCaption,
+}: {
+  editor: Editor;
+  pos: number;
+  spec: FunctionPlotSpec;
+  attrs: Record<string, unknown>;
+  onEditFnPlot: (pos: number, spec: FunctionPlotSpec) => void;
+  onUpdateFnPlot?: (pos: number, spec: FunctionPlotSpec) => void | Promise<void>;
+  onInsertCaption: (kind: "figure" | "table") => void;
+}) {
+  const [titleDraft, setTitleDraft] = useState(spec.title);
+  const [xMinDraft, setXMinDraft] = useState(spec.xMin);
+  const [xMaxDraft, setXMaxDraft] = useState(spec.xMax);
+  const [yMinDraft, setYMinDraft] = useState(spec.yMin);
+  const [yMaxDraft, setYMaxDraft] = useState(spec.yMax);
+
+  useEffect(() => {
+    setTitleDraft(spec.title);
+    setXMinDraft(spec.xMin);
+    setXMaxDraft(spec.xMax);
+    setYMinDraft(spec.yMin);
+    setYMaxDraft(spec.yMax);
+  }, [pos, spec.title, spec.xMin, spec.xMax, spec.yMin, spec.yMax]);
+
+  const commitSpec = (patch: Partial<FunctionPlotSpec>) => {
+    const nextSpec: FunctionPlotSpec = { ...spec, ...patch };
+    let svg: string;
+    try {
+      svg = buildSvgFromFunctionPlotSpec(nextSpec);
+    } catch {
+      // 参数非法（如 xMax <= xMin）时回退草稿，不覆盖有效图像
+      setTitleDraft(spec.title);
+      setXMinDraft(spec.xMin);
+      setXMaxDraft(spec.xMax);
+      setYMinDraft(spec.yMin);
+      setYMaxDraft(spec.yMax);
+      return;
+    }
+    if (onUpdateFnPlot) {
+      void onUpdateFnPlot(pos, nextSpec);
+      return;
+    }
+    // 独立挂载兜底路径（如测试环境直接渲染 EditorToolbar 时原地更新节点）
+    const specJson = JSON.stringify(nextSpec);
+    const applyMarkup = (nextSrc: string) => {
+      const fresh = editor.state.doc.nodeAt(pos);
+      if (!fresh || fresh.type.name !== "image") return;
+      const alt = encodeFnPlotAlt(nextSpec.title || String(fresh.attrs.alt ?? ""), specJson);
+      const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+        ...fresh.attrs,
+        src: nextSrc,
+        alt,
+        fnPlotSpec: specJson,
+        ooxmlOriginalXml: null,
+      });
+      try {
+        tr.setSelection(NodeSelection.create(tr.doc, pos));
+      } catch {
+        // 忽略选区恢复异常
+      }
+      editor.view.dispatch(tr);
+    };
+    const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    applyMarkup(svgDataUrl);
+    void rasterizeSvgToPngDataUrl(svg, 480, 360).then((png) => {
+      if (png) applyMarkup(png);
+    });
+  };
+
+  const commitRangeDrafts = () => {
+    const nextXMin = xMinDraft.trim();
+    const nextXMax = xMaxDraft.trim();
+    const nextYMin = yMinDraft.trim();
+    const nextYMax = yMaxDraft.trim();
+    if (
+      nextXMin === spec.xMin &&
+      nextXMax === spec.xMax &&
+      nextYMin === spec.yMin &&
+      nextYMax === spec.yMax
+    ) {
+      return;
+    }
+    commitSpec({ xMin: nextXMin, xMax: nextXMax, yMin: nextYMin, yMax: nextYMax });
+  };
+
+  const commitTitleDraft = () => {
+    const nextTitle = titleDraft.trim();
+    if (nextTitle === spec.title) return;
+    commitSpec({ title: nextTitle });
+  };
+
+  const updateImgAttrs = (patch: Record<string, unknown>) => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "image") return;
+    const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...fresh.attrs, ...patch });
+    try {
+      tr.setSelection(NodeSelection.create(tr.doc, pos));
+    } catch {
+      // 忽略选区恢复异常
+    }
+    editor.view.dispatch(tr);
+  };
+
+  const setPlotAlign = (align: "left" | "center" | "right") => {
+    const $pos = editor.state.doc.resolve(pos);
+    const paraPos = $pos.depth > 0 ? $pos.before($pos.depth) : null;
+    if (paraPos === null) return;
+    const para = editor.state.doc.nodeAt(paraPos);
+    if (!para || para.type.name !== "paragraph") return;
+    const tr = editor.state.tr.setNodeMarkup(paraPos, undefined, {
+      ...para.attrs,
+      textAlign: align === "left" ? null : align,
+    });
+    try {
+      tr.setSelection(NodeSelection.create(tr.doc, pos));
+    } catch {
+      // 忽略选区恢复异常
+    }
+    editor.view.dispatch(tr);
+  };
+
+  const exportSvg = () => {
+    try {
+      const svg = buildSvgFromFunctionPlotSpec(spec);
+      const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const safeName = (spec.title || "function-plot").replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 40) || "function-plot";
+      a.href = url;
+      a.download = `${safeName}.svg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      // 忽略导出异常
+    }
+  };
+
+  const currentWrap = String(attrs.ooxmlWrap ?? "");
+  const currentWidth = attrs.width ? String(attrs.width) : "";
+  const $resolved = editor.state.doc.resolve(pos);
+  const parentPara = $resolved.depth > 0 ? editor.state.doc.nodeAt($resolved.before($resolved.depth)) : null;
+  const plotAlign = String(parentPara?.attrs?.textAlign ?? "left");
+  const isManualY = Boolean(spec.yMin.trim() || spec.yMax.trim());
+
+  return (
+    <>
+      <CtxGroup label="函数">
+        <div className="ed-rb-row">
+          <CtxBigBtn
+            icon="fnPlot"
+            label="编辑函数"
+            title="打开函数编辑器，修改表达式与完整参数"
+            active
+            onClick={() => onEditFnPlot(pos, spec)}
+          />
+          <div className="ed-rb-stack">
+            <div className="ed-rb-row">
+              <label className="ed-rb-field" title="函数图像标题（回车或失焦应用）">
+                <span>标题</span>
+                <input
+                  type="text"
+                  aria-label="函数图像标题"
+                  style={{ width: 108 }}
+                  value={titleDraft}
+                  placeholder="可选标题…"
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onBlur={commitTitleDraft}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      commitTitleDraft();
+                    }
+                  }}
+                />
+              </label>
+            </div>
+            <div className="ed-rb-row">
+              <CtxMedBtn
+                icon="caption"
+                label="图题注"
+                title="在函数图像下方插入图题注"
+                onClick={() => onInsertCaption("figure")}
+              />
+              <CtxMedBtn
+                icon="export"
+                label="导出 SVG"
+                title="导出当前函数图像为矢量 SVG 文件"
+                onClick={exportSvg}
+              />
+            </div>
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="坐标范围">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="X 轴最小值">
+              <span>X</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="X 最小值"
+                style={{ width: 44 }}
+                value={xMinDraft}
+                onChange={(e) => setXMinDraft(e.target.value)}
+                onBlur={commitRangeDrafts}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitRangeDrafts(); } }}
+              />
+            </label>
+            <label className="ed-rb-field" title="X 轴最大值">
+              <span>~</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="X 最大值"
+                style={{ width: 44 }}
+                value={xMaxDraft}
+                onChange={(e) => setXMaxDraft(e.target.value)}
+                onBlur={commitRangeDrafts}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitRangeDrafts(); } }}
+              />
+            </label>
+            <CtxIconBtn
+              icon="resetSize"
+              title="重置坐标范围（X: -6~6，Y: 自动）"
+              ariaLabel="重置坐标范围"
+              onClick={() =>
+                commitSpec({
+                  xMin: DEFAULT_FUNCTION_PLOT_SPEC.xMin,
+                  xMax: DEFAULT_FUNCTION_PLOT_SPEC.xMax,
+                  yMin: "",
+                  yMax: "",
+                })
+              }
+            />
+          </div>
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="Y 轴最小值（留空自动）">
+              <span>Y</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Y 最小值"
+                style={{ width: 44 }}
+                value={yMinDraft}
+                placeholder="自动"
+                onChange={(e) => setYMinDraft(e.target.value)}
+                onBlur={commitRangeDrafts}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitRangeDrafts(); } }}
+              />
+            </label>
+            <label className="ed-rb-field" title="Y 轴最大值（留空自动）">
+              <span>~</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Y 最大值"
+                style={{ width: 44 }}
+                value={yMaxDraft}
+                placeholder="自动"
+                onChange={(e) => setYMaxDraft(e.target.value)}
+                onBlur={commitRangeDrafts}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitRangeDrafts(); } }}
+              />
+            </label>
+            <CtxMedBtn
+              icon="fit"
+              label="自动Y"
+              title="清空手动 Y 范围，恢复自动缩放"
+              disabled={!isManualY}
+              onClick={() => commitSpec({ yMin: "", yMax: "" })}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="曲线与网格">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="主曲线颜色">
+              <ToolIcon name="strokeColor" size={14} />
+              <input
+                type="color"
+                aria-label="曲线颜色"
+                value={spec.strokeColor || "#1D4ED8"}
+                onChange={(e) => commitSpec({ strokeColor: e.target.value.toUpperCase() })}
+              />
+            </label>
+            <RibbonDropdown
+              icon="strokeWeight"
+              title="曲线线宽"
+              ariaLabel="曲线线宽"
+              value={String(spec.strokeWidth || 2)}
+              width={82}
+              options={FNPLOT_STROKE_WIDTHS.map((w) => ({ value: String(w), label: `${w} px` }))}
+              onChange={(val) => commitSpec({ strokeWidth: Number(val) || 2 })}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="grid"
+              label="网格线"
+              title="显示或隐藏坐标网格线"
+              active={spec.showGrid}
+              onClick={() => commitSpec({ showGrid: !spec.showGrid })}
+            />
+            <CtxMedBtn
+              icon="toc"
+              label="图例"
+              title="显示或隐藏函数曲线图例"
+              active={Boolean(spec.showLegend)}
+              onClick={() => commitSpec({ showLegend: !spec.showLegend })}
+            />
+            <CtxMedBtn
+              icon="zoomActual"
+              label="等比轴"
+              title="启用 1:1 等比例坐标轴（Y 范围自动时生效）"
+              active={Boolean(spec.equalAspect)}
+              disabled={isManualY}
+              onClick={() => commitSpec({ equalAspect: !spec.equalAspect })}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="排版与尺寸">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <div className="ed-rb-seg" role="group" aria-label="函数图像对齐">
+              <CtxIconBtn icon="alignLeft" title="左对齐" ariaLabel="函数图像左对齐" size={14} active={plotAlign !== "center" && plotAlign !== "right"} onClick={() => setPlotAlign("left")} />
+              <CtxIconBtn icon="alignCenter" title="居中" ariaLabel="函数图像居中" size={14} active={plotAlign === "center"} onClick={() => setPlotAlign("center")} />
+              <CtxIconBtn icon="alignRight" title="右对齐" ariaLabel="函数图像右对齐" size={14} active={plotAlign === "right"} onClick={() => setPlotAlign("right")} />
+            </div>
+            <RibbonDropdown
+              icon="wrapText"
+              title="环绕文字"
+              ariaLabel="函数图像环绕文字"
+              value={currentWrap}
+              width={106}
+              options={IMAGE_WRAP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+              onChange={(val) => updateImgAttrs({ ooxmlWrap: val || null })}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="函数图像宽度">
+              <span>宽度</span>
+              <input
+                type="number"
+                aria-label="函数图像宽度"
+                min={160}
+                max={1200}
+                step={10}
+                style={{ width: 62 }}
+                value={currentWidth}
+                placeholder="480"
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  updateImgAttrs({ width: Number.isFinite(n) && n >= 160 ? String(Math.round(n)) : null, height: null });
+                }}
+              />
+              <span>px</span>
+            </label>
+            <CtxIconBtn
+              icon="resetSize"
+              title="重置函数图像宽度为默认 480px"
+              ariaLabel="重置函数图像尺寸"
+              onClick={() => updateImgAttrs({ width: "480", height: null })}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+    </>
+  );
+}
+
 export interface RibbonContextualPanelsProps {
   activeRibbon: string;
   editor: Editor;
@@ -242,6 +695,8 @@ export interface RibbonContextualPanelsProps {
   onInsertLink: () => void;
   onReplaceImage: () => void;
   onEditFnPlot: (pos: number, spec: FunctionPlotSpec) => void;
+  onUpdateFnPlot?: (pos: number, spec: FunctionPlotSpec) => void | Promise<void>;
+  onEditChartData?: (pos: number) => void;
   onApplyTablePreset: (preset: "grid" | "three-line" | "none") => void;
   onCloseHeaderFooter?: () => void;
   headerText?: string;
@@ -275,6 +730,8 @@ export function RibbonContextualPanels({
   onInsertLink,
   onReplaceImage,
   onEditFnPlot,
+  onUpdateFnPlot,
+  onEditChartData,
   onApplyTablePreset,
   onCloseHeaderFooter,
   headerText = "",
@@ -548,23 +1005,12 @@ export function RibbonContextualPanels({
     );
   }
 
-  // 4. 动态上下文：图片格式 (pictureFormat)
+  // 4. 动态上下文：图片格式 (pictureFormat — 仅普通图片，函数图像由独立 functionPlot 面板承接)
   if (activeRibbon === "pictureFormat" && context.imagePos !== null) {
     const imgPos = context.imagePos;
     const imgNode = editor.state.doc.nodeAt(imgPos);
     if (!imgNode || imgNode.type.name !== "image") return null;
     const attrs = imgNode.attrs;
-    const rawFnSpec = (typeof attrs.fnPlotSpec === "string" && attrs.fnPlotSpec)
-      ? attrs.fnPlotSpec
-      : decodeFnPlotSpecFromAlt(typeof attrs.alt === "string" ? attrs.alt : null);
-    let parsedFnSpec: FunctionPlotSpec | null = null;
-    if (rawFnSpec) {
-      try {
-        parsedFnSpec = JSON.parse(rawFnSpec) as FunctionPlotSpec;
-      } catch {
-        parsedFnSpec = null;
-      }
-    }
     const updateImg = (patch: Record<string, unknown>) => {
       const fresh = editor.state.doc.nodeAt(imgPos);
       if (!fresh || fresh.type.name !== "image") return;
@@ -595,15 +1041,6 @@ export function RibbonContextualPanels({
         <CtxGroup label="调整">
           <div className="ed-rb-row">
             <CtxBigBtn icon="replaceImage" label="替换图片" title="替换图片" onClick={onReplaceImage} />
-            {parsedFnSpec && (
-              <CtxBigBtn
-                icon="fnPlot"
-                label="编辑函数"
-                title="编辑函数图像"
-                active
-                onClick={() => onEditFnPlot(imgPos, parsedFnSpec!)}
-              />
-            )}
           </div>
         </CtxGroup>
         <CtxGroup label="对齐与环绕">
@@ -702,6 +1139,26 @@ export function RibbonContextualPanels({
           </div>
         </CtxGroup>
       </>
+    );
+  }
+
+  // 4b. 动态上下文：函数图像 (functionPlot — 独立于图片格式)
+  if (activeRibbon === "functionPlot" && context.fnPlotPos !== null) {
+    const fnPos = context.fnPlotPos;
+    const fnNode = editor.state.doc.nodeAt(fnPos);
+    if (!fnNode || fnNode.type.name !== "image") return null;
+    const parsedSpec = parseFunctionPlotSpec(fnNode.attrs.fnPlotSpec, fnNode.attrs.alt);
+    if (!parsedSpec) return null;
+    return (
+      <FunctionPlotContextualPanel
+        editor={editor}
+        pos={fnPos}
+        spec={parsedSpec}
+        attrs={fnNode.attrs as Record<string, unknown>}
+        onEditFnPlot={onEditFnPlot}
+        onUpdateFnPlot={onUpdateFnPlot}
+        onInsertCaption={onInsertCaption}
+      />
     );
   }
 
@@ -1049,6 +1506,377 @@ export function RibbonContextualPanels({
               active
               onClick={() => onCloseHeaderFooter?.()}
             />
+          </div>
+        </CtxGroup>
+      </>
+    );
+  }
+
+  // 7. 动态上下文：图表工具 (chartFormat) — 对齐 Word / WPS 图表工具
+  if (activeRibbon === "chartFormat" && context.chartPos !== null) {
+    const pos = context.chartPos;
+    const chartNode = editor.state.doc.nodeAt(pos);
+    if (!chartNode || chartNode.type.name !== "columnChart") return null;
+    const attrs = chartNode.attrs as ChartAttrs;
+    const chartType = normalizeChartType(attrs.chartType);
+    const paletteId = attrs.paletteId ?? "office";
+    const stylePreset = attrs.stylePreset ?? "classic";
+    const legendPos: ChartLegendPos = attrs.legendPos ?? "bottom";
+    const showDataLabels = attrs.showDataLabels ?? true;
+    const showGridlines = attrs.showGridlines ?? true;
+    const smooth = Boolean(attrs.smooth);
+    const stacked = Boolean(attrs.stacked);
+    const rounded = Boolean(attrs.rounded);
+    const shadow = Boolean(attrs.shadow);
+    const width = Number(attrs.width) || 540;
+    const height = Number(attrs.height) || 290;
+    const align: ChartAlign = attrs.align === "left" || attrs.align === "right" ? attrs.align : "center";
+
+    const updateChart = (patch: Partial<ChartAttrs>) => {
+      const liveNode = editor.state.doc.nodeAt(pos);
+      if (!liveNode || liveNode.type.name !== "columnChart") return;
+      const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+        ...liveNode.attrs,
+        ...patch,
+      });
+      try {
+        tr.setSelection(NodeSelection.create(tr.doc, pos));
+      } catch {
+        // ignore selection fallback
+      }
+      editor.view.dispatch(tr);
+    };
+
+    const handleTranspose = () => {
+      const norm = normalizeChartData(attrs);
+      const next = transposeChartData(norm.categories, norm.series);
+      updateChart({
+        categories: next.categories,
+        series: next.series,
+        columns: syncColumnsFromMatrix(next.categories, next.series),
+      });
+    };
+
+    const canStack = chartType === "column" || chartType === "bar" || chartType === "area";
+    const canSmooth = chartType === "line" || chartType === "area";
+
+    return (
+      <>
+        <CtxGroup label="图表元素">
+          <div className="ed-rb-row">
+            <CtxMenu icon="grid" label="添加元素" title="显示或隐藏图表元素" big>
+              <div className="ed-rb-menu-list">
+                <button
+                  type="button"
+                  className={`ed-rb-menu-item${attrs.title ? " is-active" : ""}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => updateChart({ title: attrs.title ? "" : "图表标题" })}
+                >
+                  <span>{attrs.title ? "✓ " : "　 "}图表标题</span>
+                </button>
+                <button
+                  type="button"
+                  className={`ed-rb-menu-item${showDataLabels ? " is-active" : ""}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => updateChart({ showDataLabels: !showDataLabels })}
+                >
+                  <span>{showDataLabels ? "✓ " : "　 "}数据标签</span>
+                </button>
+                <button
+                  type="button"
+                  className={`ed-rb-menu-item${showGridlines ? " is-active" : ""}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => updateChart({ showGridlines: !showGridlines })}
+                >
+                  <span>{showGridlines ? "✓ " : "　 "}网格线</span>
+                </button>
+                <div className="ed-rb-menu-sep" />
+                <div className="ed-rb-menu-section-title">图例位置</div>
+                {(
+                  [
+                    { id: "top", label: "图例置顶" },
+                    { id: "bottom", label: "图例置底" },
+                    { id: "right", label: "图例靠右" },
+                    { id: "none", label: "隐藏图例" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`ed-rb-menu-item${legendPos === opt.id ? " is-active" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      updateChart({ legendPos: opt.id });
+                      e.currentTarget.closest("details")?.removeAttribute("open");
+                    }}
+                  >
+                    <span>{legendPos === opt.id ? "✓ " : "　 "}{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            </CtxMenu>
+            <CtxMenu icon="columns" label="快速布局" title="一键套用常用图表布局" big>
+              <div className="ed-rb-menu-list">
+                <button
+                  type="button"
+                  className="ed-rb-menu-item"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    updateChart({ title: attrs.title || "数据概览", legendPos: "bottom", showDataLabels: true, showGridlines: true });
+                    e.currentTarget.closest("details")?.removeAttribute("open");
+                  }}
+                >
+                  <span>标准完整（标题 + 底部图例 + 数值）</span>
+                </button>
+                <button
+                  type="button"
+                  className="ed-rb-menu-item"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    updateChart({ title: "", legendPos: "none", showDataLabels: true, showGridlines: false });
+                    e.currentTarget.closest("details")?.removeAttribute("open");
+                  }}
+                >
+                  <span>极简数据（无网格 + 突出数值）</span>
+                </button>
+                <button
+                  type="button"
+                  className="ed-rb-menu-item"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    updateChart({ title: attrs.title || "数据分析", legendPos: "top", showDataLabels: false, showGridlines: true });
+                    e.currentTarget.closest("details")?.removeAttribute("open");
+                  }}
+                >
+                  <span>清爽商务（顶部图例 + 简洁坐标）</span>
+                </button>
+                <button
+                  type="button"
+                  className="ed-rb-menu-item"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    updateChart({ stylePreset: "academic", legendPos: "right", showDataLabels: false, showGridlines: true, rounded: false, shadow: false });
+                    e.currentTarget.closest("details")?.removeAttribute("open");
+                  }}
+                >
+                  <span>学术期刊（细线坐标 + 右侧图例）</span>
+                </button>
+              </div>
+            </CtxMenu>
+          </div>
+        </CtxGroup>
+
+        <CtxGroup label="样式与配色">
+          <div className="ed-rb-row">
+            <CtxMenu icon="pageColor" label="更改颜色" title="切换图表配色方案" big>
+              <div className="ed-rb-menu-list ed-chart-palette-menu">
+                {CHART_PALETTES.map((pal) => (
+                  <button
+                    key={pal.id}
+                    type="button"
+                    className={`ed-rb-menu-item${paletteId === pal.id ? " is-active" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      updateChart({ paletteId: pal.id, barColor: pal.colors[0] });
+                      e.currentTarget.closest("details")?.removeAttribute("open");
+                    }}
+                  >
+                    <span className="ed-chart-palette-dots">
+                      {pal.colors.slice(0, 5).map((c) => (
+                        <i key={c} style={{ background: c }} />
+                      ))}
+                    </span>
+                    <span>{pal.label}</span>
+                  </button>
+                ))}
+              </div>
+            </CtxMenu>
+            <div className="ed-chart-style-gallery" role="listbox" aria-label="图表样式库">
+              {CHART_STYLE_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  role="option"
+                  aria-selected={stylePreset === preset.id}
+                  className={`ed-chart-style-card${stylePreset === preset.id ? " is-active" : ""}${preset.dark ? " is-dark" : ""}`}
+                  title={`应用「${preset.label}」图表样式`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() =>
+                    updateChart({
+                      stylePreset: preset.id,
+                      rounded: preset.rounded,
+                      shadow: preset.shadow,
+                      showGridlines: preset.showGridlines,
+                      bgColor: "",
+                      borderColor: "",
+                    })
+                  }
+                >
+                  <span className="ed-chart-style-mini" aria-hidden="true">
+                    <i style={{ height: "45%" }} />
+                    <i style={{ height: "85%" }} />
+                    <i style={{ height: "65%" }} />
+                  </span>
+                  <span className="ed-chart-style-name">{preset.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </CtxGroup>
+
+        <CtxGroup label="数据">
+          <div className="ed-rb-row">
+            <CtxBigBtn
+              icon="table"
+              label="编辑数据"
+              title="打开多系列表格数据编辑器（支持 Excel / WPS 粘贴）"
+              onClick={() => onEditChartData?.(pos)}
+            />
+            <div className="ed-rb-stack">
+              <CtxMedBtn
+                icon="flipH"
+                label="切换行/列"
+                title="转置图表分类与系列"
+                onClick={handleTranspose}
+              />
+              <CtxMedBtn
+                icon="resetSize"
+                label="重置样式"
+                title="恢复默认经典办公样式与尺寸"
+                onClick={() =>
+                  updateChart({
+                    stylePreset: "classic",
+                    paletteId: "office",
+                    barColor: "#156082",
+                    rounded: false,
+                    shadow: false,
+                    smooth: false,
+                    stacked: false,
+                    bgColor: "",
+                    borderColor: "",
+                    width: 540,
+                    height: 290,
+                  })
+                }
+              />
+            </div>
+          </div>
+        </CtxGroup>
+
+        <CtxGroup label="类型">
+          <div className="ed-rb-row">
+            <CtxMenu icon="chart" label="更改类型" title="一键切换 8 种图表类型" big>
+              <div className="ed-rb-menu-list">
+                {(Object.entries(CHART_TYPE_LABELS) as Array<[ChartType, string]>).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`ed-rb-menu-item${chartType === k ? " is-active" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      updateChart({ chartType: k });
+                      e.currentTarget.closest("details")?.removeAttribute("open");
+                    }}
+                  >
+                    <span>{chartType === k ? "✓ " : "　 "}{lbl}</span>
+                  </button>
+                ))}
+              </div>
+            </CtxMenu>
+            <div className="ed-rb-stack">
+              <CtxMedBtn
+                icon="columns"
+                label="堆积模式"
+                title="切换簇状/堆积显示（柱状图 / 条形图 / 面积图）"
+                active={stacked}
+                disabled={!canStack}
+                onClick={() => updateChart({ stacked: !stacked })}
+              />
+              <CtxMedBtn
+                icon="fnPlot"
+                label="平滑曲线"
+                title="折线图 / 面积图启用平滑曲线"
+                active={smooth}
+                disabled={!canSmooth}
+                onClick={() => updateChart({ smooth: !smooth })}
+              />
+            </div>
+          </div>
+        </CtxGroup>
+
+        <CtxGroup label="效果与尺寸">
+          <div className="ed-rb-stack">
+            <div className="ed-rb-row">
+              <CtxMedBtn
+                icon="shapes"
+                label="圆角"
+                title="柱条/卡片启用圆角"
+                active={rounded}
+                onClick={() => updateChart({ rounded: !rounded })}
+              />
+              <CtxMedBtn
+                icon="shading"
+                label="阴影"
+                title="启用图表卡片柔和投影"
+                active={shadow}
+                onClick={() => updateChart({ shadow: !shadow })}
+              />
+              <CtxMedBtn
+                icon="alignLeft"
+                label="左"
+                title="图表左对齐"
+                active={align === "left"}
+                onClick={() => updateChart({ align: "left" })}
+              />
+              <CtxMedBtn
+                icon="alignCenter"
+                label="中"
+                title="图表居中对齐"
+                active={align === "center"}
+                onClick={() => updateChart({ align: "center" })}
+              />
+              <CtxMedBtn
+                icon="alignRight"
+                label="右"
+                title="图表右对齐"
+                active={align === "right"}
+                onClick={() => updateChart({ align: "right" })}
+              />
+            </div>
+            <div className="ed-rb-row">
+              <label className="ed-rb-field">
+                <span>宽</span>
+                <input
+                  type="number"
+                  aria-label="图表宽度"
+                  className="ed-rb-input ed-rb-input-xs"
+                  min={320}
+                  max={760}
+                  step={10}
+                  value={width}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    if (Number.isFinite(n) && n >= 320 && n <= 760) updateChart({ width: Math.round(n) });
+                  }}
+                />
+              </label>
+              <label className="ed-rb-field">
+                <span>高</span>
+                <input
+                  type="number"
+                  aria-label="图表高度"
+                  className="ed-rb-input ed-rb-input-xs"
+                  min={200}
+                  max={560}
+                  step={10}
+                  value={height}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    if (Number.isFinite(n) && n >= 200 && n <= 560) updateChart({ height: Math.round(n) });
+                  }}
+                />
+              </label>
+            </div>
           </div>
         </CtxGroup>
       </>

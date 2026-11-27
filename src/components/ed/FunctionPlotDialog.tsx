@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { buildFunctionPlotSvg } from "../../services/edFunctionPlot";
+import { decodeFnPlotSpecFromAlt } from "./extensions/ResizableImage";
 
 export interface FunctionPlotSpec {
   expressions: string;
@@ -10,6 +11,8 @@ export interface FunctionPlotSpec {
   strokeColor: string;
   strokeWidth: number;
   showGrid: boolean;
+  showLegend?: boolean;
+  equalAspect?: boolean;
   title: string;
 }
 
@@ -22,8 +25,58 @@ export const DEFAULT_FUNCTION_PLOT_SPEC: FunctionPlotSpec = {
   strokeColor: "#1D4ED8",
   strokeWidth: 2,
   showGrid: true,
+  showLegend: false,
+  equalAspect: false,
   title: "",
 };
+
+/** 从节点 attrs.fnPlotSpec 或 alt 元数据解析合法函数图像规格；非函数图像返回 null。 */
+export function parseFunctionPlotSpec(rawSpec: unknown, alt?: unknown): FunctionPlotSpec | null {
+  const json =
+    typeof rawSpec === "string" && rawSpec.trim()
+      ? rawSpec
+      : decodeFnPlotSpecFromAlt(typeof alt === "string" ? alt : null);
+  if (!json) return null;
+  try {
+    const parsed = JSON.parse(json) as Partial<FunctionPlotSpec> | null;
+    if (!parsed || typeof parsed.expressions !== "string") return null;
+    return {
+      expressions: parsed.expressions,
+      xMin: typeof parsed.xMin === "string" ? parsed.xMin : DEFAULT_FUNCTION_PLOT_SPEC.xMin,
+      xMax: typeof parsed.xMax === "string" ? parsed.xMax : DEFAULT_FUNCTION_PLOT_SPEC.xMax,
+      yMin: typeof parsed.yMin === "string" ? parsed.yMin : "",
+      yMax: typeof parsed.yMax === "string" ? parsed.yMax : "",
+      strokeColor: typeof parsed.strokeColor === "string" && parsed.strokeColor ? parsed.strokeColor : "#1D4ED8",
+      strokeWidth: Number.isFinite(Number(parsed.strokeWidth)) && Number(parsed.strokeWidth) > 0 ? Number(parsed.strokeWidth) : 2,
+      showGrid: parsed.showGrid !== false,
+      showLegend: Boolean(parsed.showLegend),
+      equalAspect: Boolean(parsed.equalAspect),
+      title: typeof parsed.title === "string" ? parsed.title : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 按 FunctionPlotSpec 生成 SVG 字符串（供弹窗预览与动态工具栏即时重绘共用）。 */
+export function buildSvgFromFunctionPlotSpec(spec: FunctionPlotSpec): string {
+  const list = spec.expressions.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (!list.length) throw new Error("请填写至少一个表达式");
+  const parseRange = (value: string) => (value.trim() === "" ? undefined : Number(value));
+  return buildFunctionPlotSvg({
+    expressions: list,
+    xMin: Number(spec.xMin),
+    xMax: Number(spec.xMax),
+    yMin: parseRange(spec.yMin),
+    yMax: parseRange(spec.yMax),
+    strokeColor: spec.strokeColor,
+    strokeWidth: spec.strokeWidth,
+    showGrid: spec.showGrid,
+    showLegend: Boolean(spec.showLegend),
+    equalAspect: Boolean(spec.equalAspect),
+    title: spec.title,
+  });
+}
 
 /** 将 SVG 字符串光栅化为 2x 高分 PNG Data URL（供 DOCX word/media/ 稳定落盘与渲染，失败回退 null）。 */
 export async function rasterizeSvgToPngDataUrl(
@@ -76,6 +129,8 @@ export function FunctionPlotDialog({ open, onClose, onInsert, initialSpec }: Fun
   const [strokeColor, setStrokeColor] = useState(DEFAULT_FUNCTION_PLOT_SPEC.strokeColor);
   const [strokeWidth, setStrokeWidth] = useState(DEFAULT_FUNCTION_PLOT_SPEC.strokeWidth);
   const [showGrid, setShowGrid] = useState(DEFAULT_FUNCTION_PLOT_SPEC.showGrid);
+  const [showLegend, setShowLegend] = useState(Boolean(DEFAULT_FUNCTION_PLOT_SPEC.showLegend));
+  const [equalAspect, setEqualAspect] = useState(Boolean(DEFAULT_FUNCTION_PLOT_SPEC.equalAspect));
   const [title, setTitle] = useState(DEFAULT_FUNCTION_PLOT_SPEC.title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,31 +146,32 @@ export function FunctionPlotDialog({ open, onClose, onInsert, initialSpec }: Fun
     setStrokeColor(src.strokeColor || "#1D4ED8");
     setStrokeWidth(src.strokeWidth || 2);
     setShowGrid(src.showGrid !== false);
+    setShowLegend(Boolean(src.showLegend));
+    setEqualAspect(Boolean(src.equalAspect));
     setTitle(src.title ?? "");
     setError(null);
   }, [open, initialSpec]);
 
   const preview = useMemo(() => {
-    const list = expressions.split("\n").map((line) => line.trim()).filter(Boolean);
-    if (!list.length) return { error: "请填写至少一个表达式" };
-    const parseRange = (value: string) => (value.trim() === "" ? undefined : Number(value));
     try {
-      const svg = buildFunctionPlotSvg({
-        expressions: list,
-        xMin: Number(xMin),
-        xMax: Number(xMax),
-        yMin: parseRange(yMin),
-        yMax: parseRange(yMax),
+      const svg = buildSvgFromFunctionPlotSpec({
+        expressions,
+        xMin,
+        xMax,
+        yMin,
+        yMax,
         strokeColor,
         strokeWidth,
         showGrid,
+        showLegend,
+        equalAspect,
         title,
       });
       return { svg };
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : String(cause) };
     }
-  }, [expressions, xMin, xMax, yMin, yMax, strokeColor, strokeWidth, showGrid, title]);
+  }, [expressions, xMin, xMax, yMin, yMax, strokeColor, strokeWidth, showGrid, showLegend, equalAspect, title]);
 
   if (!open) return null;
 
@@ -132,6 +188,8 @@ export function FunctionPlotDialog({ open, onClose, onInsert, initialSpec }: Fun
       strokeColor,
       strokeWidth,
       showGrid,
+      showLegend,
+      equalAspect,
       title,
     };
     try {
@@ -191,6 +249,24 @@ export function FunctionPlotDialog({ open, onClose, onInsert, initialSpec }: Fun
               onChange={(event) => setShowGrid(event.target.checked)}
             />
             <span>显示网格线</span>
+          </label>
+          <label className="ed-hf-inline-toggle">
+            <input
+              type="checkbox"
+              aria-label="显示图例"
+              checked={showLegend}
+              onChange={(event) => setShowLegend(event.target.checked)}
+            />
+            <span>显示图例</span>
+          </label>
+          <label className="ed-hf-inline-toggle">
+            <input
+              type="checkbox"
+              aria-label="等比例坐标轴"
+              checked={equalAspect}
+              onChange={(event) => setEqualAspect(event.target.checked)}
+            />
+            <span>等比例坐标轴</span>
           </label>
         </div>
         <div className="ed-fnplot-preview">

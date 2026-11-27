@@ -69,6 +69,7 @@ import {
 } from "../../services/docService";
 import { useWsStore } from "../../store/wsStore";
 import { exportDoc } from "../../services/prvService";
+import { renderVisualAssetToDataUrl } from "../../services/edVisualRender";
 import { serializeMarkdownDocument, parseMarkdownForEditing } from "./markdown/markdownCodec";
 import {
   registerEditor,
@@ -108,7 +109,18 @@ import { HeaderFooterInlineBar, type HeaderFooterKind } from "./HeaderFooterInli
 import { NotesEditorPanel } from "./NotesEditorPanel";
 import { QualityCheckPanel } from "./QualityCheckPanel";
 import { CommentsPanel } from "./CommentsPanel";
-import { FunctionPlotDialog, type FunctionPlotSpec } from "./FunctionPlotDialog";
+import {
+  buildSvgFromFunctionPlotSpec,
+  FunctionPlotDialog,
+  rasterizeSvgToPngDataUrl,
+  type FunctionPlotSpec,
+} from "./FunctionPlotDialog";
+import { ChartDataModal, ChartQuickPopover } from "./ChartDataModal";
+import {
+  CHART_QUICK_ACTION_EVENT,
+  type ChartAttrs,
+  type ChartQuickActionDetail,
+} from "./extensions/ColumnChart";
 import {
   getDocxV2Session,
   parseHeaderFooterTextToSpecs,
@@ -958,7 +970,36 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [qcPanelOpen, setQcPanelOpen] = useState(false);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
+  const renderedVisualsRef = useRef<Map<string, { dataUrl: string; height: number } | { error: string }>>(new Map());
+  const pendingVisualRenderKeysRef = useRef<Set<string>>(new Set());
+  const [visualRenderTick, setVisualRenderTick] = useState(0);
   const [editingFnPlot, setEditingFnPlot] = useState<{ pos: number; spec: FunctionPlotSpec } | null>(null);
+  const [editingChartDataPos, setEditingChartDataPos] = useState<number | null>(null);
+  const [chartQuickPop, setChartQuickPop] = useState<{
+    pos: number;
+    action: "elements" | "style";
+    rect: ChartQuickActionDetail["rect"];
+  } | null>(null);
+
+  useEffect(() => {
+    const onChartAction = (e: Event) => {
+      const detail = (e as CustomEvent<ChartQuickActionDetail>).detail;
+      if (!detail || typeof detail.pos !== "number") return;
+      if (detail.action === "data") {
+        setChartQuickPop(null);
+        setEditingChartDataPos(detail.pos);
+      } else {
+        const popAction = detail.action;
+        setChartQuickPop((cur) =>
+          cur && cur.pos === detail.pos && cur.action === popAction
+            ? null
+            : { pos: detail.pos, action: popAction, rect: detail.rect },
+        );
+      }
+    };
+    window.addEventListener(CHART_QUICK_ACTION_EVENT, onChartAction);
+    return () => window.removeEventListener(CHART_QUICK_ACTION_EVENT, onChartAction);
+  }, []);
   const [focusMode, setFocusMode] = useState(false);
   const [nextTabType, setNextTabType] = useState<TabStop["val"]>("left");
   const [activeLinkPop, setActiveLinkPop] = useState<{ href: string; left: number; top: number } | null>(null);
@@ -2621,9 +2662,47 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }
       } else if (hasImageOps && d.imageOpsPayload) {
         const session = open ? ed.sessions[open] : undefined;
+        let waitingVisualRender = false;
+        let visualRenderError: string | null = null;
+        const hydratedOps = d.imageOpsPayload.operations.map((op, opIndex) => {
+          if (op.op !== "insert_visual" || op.renderedDataUrl) return op;
+          const cacheKey = `${d.diffId}:${opIndex}`;
+          const cached = renderedVisualsRef.current.get(cacheKey);
+          if (cached) {
+            if ("error" in cached) {
+              visualRenderError = cached.error;
+              return op;
+            }
+            return { ...op, renderedDataUrl: cached.dataUrl, renderedHeight: cached.height };
+          }
+          waitingVisualRender = true;
+          if (!pendingVisualRenderKeysRef.current.has(cacheKey)) {
+            pendingVisualRenderKeysRef.current.add(cacheKey);
+            void renderVisualAssetToDataUrl(op.visualKind, op.visualSpec, { width: op.width }).then((res) => {
+              pendingVisualRenderKeysRef.current.delete(cacheKey);
+              if (res.ok) {
+                renderedVisualsRef.current.set(cacheKey, { dataUrl: res.dataUrl, height: res.height });
+              } else {
+                renderedVisualsRef.current.set(cacheKey, { error: res.reason });
+              }
+              setVisualRenderTick((tick) => tick + 1);
+            });
+          }
+          return op;
+        });
+        if (visualRenderError) {
+          failDraftPreview(visualRenderError);
+          continue;
+        }
+        if (waitingVisualRender) {
+          continue;
+        }
+        const hydratedDiff = hydratedOps === d.imageOpsPayload.operations
+          ? d
+          : { ...d, imageOpsPayload: { ...d.imageOpsPayload, operations: hydratedOps } };
         const imageApplied = applyPendingImageDiffToEditor(
           editor,
-          d,
+          hydratedDiff,
           session,
           baseContent,
           tabState,
@@ -2735,7 +2814,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       }
     }
     applyGreenReview(editor.view, map);
-  }, [editor, diffs, editFormat, contentFormat, tabState, openPath, loadSeq]);
+  }, [editor, diffs, editFormat, contentFormat, tabState, openPath, loadSeq, visualRenderTick]);
 
   // BR-CORE-STATE-003：background PendingDiff 在目标文档打开后立即迁移到 LogicalState 分流。
   // 迁移不裁决 DiffCard；紧随其后的预览 effect 把同一 payload 应用并在未裁决期间显示绿色增量。
@@ -3119,6 +3198,56 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     if (htmlSourceMode && openPath) scheduleEditorSessionSnapshotPersist(openPath);
   };
 
+  const commitFnPlotUpdate = async (
+    pos: number,
+    spec: FunctionPlotSpec,
+    prebuiltSvg?: string,
+    prebuiltPng?: string | null,
+  ) => {
+    if (!editor || !openPath) return;
+    const targetNode = editor.state.doc.nodeAt(pos);
+    if (!targetNode || targetNode.type.name !== "image") return;
+    let svg = prebuiltSvg;
+    if (!svg) {
+      try {
+        svg = buildSvgFromFunctionPlotSpec(spec);
+      } catch {
+        return;
+      }
+    }
+    const pngDataUrl = prebuiltPng !== undefined ? prebuiltPng : await rasterizeSvgToPngDataUrl(svg, 480, 360);
+    const specJson = JSON.stringify(spec);
+    const alt = encodeFnPlotAlt(spec.title || targetNode.attrs.alt, specJson);
+    let nextSrc = pngDataUrl || `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    let nextMediaSrc = targetNode.attrs.binderMediaSrc ?? null;
+    if (editFormat === "html" && pngDataUrl) {
+      const imported = await importProjectImageData(
+        openPath,
+        `function-plot-${Date.now()}.png`,
+        pngDataUrl,
+        edStore.getSnapshot().baseline,
+      );
+      nextMediaSrc = imported.mediaRef;
+      nextSrc = imported.displaySrc || pngDataUrl;
+    }
+    const freshNode = editor.state.doc.nodeAt(pos);
+    if (!freshNode || freshNode.type.name !== "image") return;
+    const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+      ...freshNode.attrs,
+      src: nextSrc,
+      binderMediaSrc: nextMediaSrc,
+      alt,
+      fnPlotSpec: specJson,
+      ooxmlOriginalXml: null,
+    });
+    try {
+      tr.setSelection(NodeSelection.create(tr.doc, pos));
+    } catch {
+      // 忽略选区恢复异常
+    }
+    editor.view.dispatch(tr);
+  };
+
   return (
     <div className={`editor-host${focusMode ? " ed-focus-mode" : ""}`} ref={hostRef}>
       {/* 标签栏由 center TabStrip 统一承载（PI-FE-26）；冲突裁决移入底部状态栏（PI-ED-07 #4） */}
@@ -3193,6 +3322,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onToggleFocusMode={() => setFocusMode((v) => !v)}
         headerFooterActive={Boolean(hfEdit)}
         onToggleHeaderFooter={editFormat === "html" ? (open) => setHfEdit(open ? { kind: "header" } : null) : undefined}
+        onEditFnPlot={(pos, spec) => setEditingFnPlot({ pos, spec })}
+        onUpdateFnPlot={(pos, spec) => commitFnPlotUpdate(pos, spec)}
       />
       {layoutError && <div className="ed-inline-banner" role="alert">
         <span>页面布局不可用：{layoutError}。编辑内容已保留。</span>
@@ -3480,34 +3611,63 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         initialSpec={editingFnPlot?.spec ?? null}
         onClose={() => setEditingFnPlot(null)}
         onInsert={async (svg, spec, pngDataUrl) => {
-          if (!editor || !editingFnPlot || !openPath) return;
-          const targetNode = editor.state.doc.nodeAt(editingFnPlot.pos);
-          if (!targetNode || targetNode.type.name !== "image") return;
-          const specJson = spec ? JSON.stringify(spec) : targetNode.attrs.fnPlotSpec;
-          const alt = encodeFnPlotAlt(spec?.title || targetNode.attrs.alt, specJson);
-          let nextSrc = pngDataUrl || `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-          let nextMediaSrc = targetNode.attrs.binderMediaSrc ?? null;
-          if (editFormat === "html" && pngDataUrl) {
-            const imported = await importProjectImageData(
-              openPath,
-              `function-plot-${Date.now()}.png`,
-              pngDataUrl,
-              edStore.getSnapshot().baseline,
-            );
-            nextMediaSrc = imported.mediaRef;
-            nextSrc = imported.displaySrc || pngDataUrl;
-          }
-          editor.view.dispatch(
-            editor.state.tr.setNodeMarkup(editingFnPlot.pos, undefined, {
-              ...targetNode.attrs,
-              src: nextSrc,
-              binderMediaSrc: nextMediaSrc,
-              alt,
-              fnPlotSpec: specJson,
-              ooxmlOriginalXml: null,
-            }),
+          if (!editingFnPlot) return;
+          await commitFnPlotUpdate(
+            editingFnPlot.pos,
+            spec ?? editingFnPlot.spec,
+            svg,
+            pngDataUrl ?? null,
           );
           setEditingFnPlot(null);
+        }}
+      />
+      <ChartDataModal
+        open={editingChartDataPos !== null}
+        attrs={
+          editingChartDataPos !== null && editor
+            ? ((editor.state.doc.nodeAt(editingChartDataPos)?.attrs as Partial<ChartAttrs>) ?? null)
+            : null
+        }
+        onClose={() => setEditingChartDataPos(null)}
+        onApply={(patch) => {
+          if (!editor || editingChartDataPos === null) return;
+          const targetNode = editor.state.doc.nodeAt(editingChartDataPos);
+          if (!targetNode || targetNode.type.name !== "columnChart") return;
+          const tr = editor.state.tr.setNodeMarkup(editingChartDataPos, undefined, {
+            ...targetNode.attrs,
+            ...patch,
+          });
+          try {
+            tr.setSelection(NodeSelection.create(tr.doc, editingChartDataPos));
+          } catch {
+            // ignore
+          }
+          editor.view.dispatch(tr);
+        }}
+      />
+      <ChartQuickPopover
+        action={chartQuickPop?.action ?? null}
+        rect={chartQuickPop?.rect ?? null}
+        attrs={
+          chartQuickPop && editor
+            ? ((editor.state.doc.nodeAt(chartQuickPop.pos)?.attrs as Partial<ChartAttrs>) ?? null)
+            : null
+        }
+        onClose={() => setChartQuickPop(null)}
+        onPatch={(patch) => {
+          if (!editor || !chartQuickPop) return;
+          const targetNode = editor.state.doc.nodeAt(chartQuickPop.pos);
+          if (!targetNode || targetNode.type.name !== "columnChart") return;
+          const tr = editor.state.tr.setNodeMarkup(chartQuickPop.pos, undefined, {
+            ...targetNode.attrs,
+            ...patch,
+          });
+          try {
+            tr.setSelection(NodeSelection.create(tr.doc, chartQuickPop.pos));
+          } catch {
+            // ignore
+          }
+          editor.view.dispatch(tr);
         }}
       />
       <EditorStatusBar
