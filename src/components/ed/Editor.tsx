@@ -100,7 +100,9 @@ import { mark as markTiming } from "../../services/edTiming";
 import { annotateLayoutSections, layoutDiagnostic } from "../../services/edLayoutSections";
 import { ObjectFloatingToolbar } from "./ObjectFloatingToolbar";
 import { ObjectPropertiesPanel } from "./ObjectPropertiesPanel";
-import { HorizontalRuler } from "./HorizontalRuler";
+import { cycleTabStopAlign } from "./HorizontalRuler";
+import { HorizontalRulerBar, VerticalRuler } from "./RulerChrome";
+import type { TabStop } from "../../docxEngine/types";
 import { HeaderFooterInlineBar, type HeaderFooterKind } from "./HeaderFooterInlineBar";
 import { NotesEditorPanel } from "./NotesEditorPanel";
 import { QualityCheckPanel } from "./QualityCheckPanel";
@@ -542,6 +544,7 @@ export function applyPendingImageDiffToEditor(
   baseTabState: TabState,
   serializeAfter: () => string,
   persistSnapshots: typeof persistImageDiffSnapshots = persistImageDiffSnapshots,
+  basePmDoc?: Record<string, unknown>,
 ): ImageOperationApplyResult | null {
   const payload = diff.imageOpsPayload;
   if (!payload) return null;
@@ -553,6 +556,11 @@ export function applyPendingImageDiffToEditor(
     deStore.markDraftPreviewFailed(diff.diffId, "ED_IMAGE_SNAPSHOT_STALE");
     return null;
   }
+  const capturedBasePmDoc = basePmDoc ?? (
+    session.editFormat === "html" && typeof editor.getJSON === "function"
+      ? (editor.getJSON() as Record<string, unknown>)
+      : undefined
+  );
   const applied = applyImageOperations(editor, payload);
   if (!applied) {
     deStore.markDraftPreviewFailed(diff.diffId, "ED_IMAGE_OPERATION_FAILED");
@@ -564,6 +572,7 @@ export function applyPendingImageDiffToEditor(
     baseContent,
     baseTabState,
     serializeAfter(),
+    capturedBasePmDoc,
   );
   void persistSnapshots(
     diff.diffId,
@@ -950,6 +959,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
   const [editingFnPlot, setEditingFnPlot] = useState<{ pos: number; spec: FunctionPlotSpec } | null>(null);
   const [focusMode, setFocusMode] = useState(false);
+  const [nextTabType, setNextTabType] = useState<TabStop["val"]>("left");
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
@@ -2497,7 +2507,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       });
       if (alreadyApplied) {
         const current = serialize(editor, editFormat, contentFormat, open);
-        deStore.markDraftApplied(d.diffId, current, tabState, current);
+        const currentPmDoc = editFormat === "html" ? (editor.getJSON() as Record<string, unknown>) : undefined;
+        deStore.markDraftApplied(d.diffId, current, tabState, current, currentPmDoc);
         continue;
       }
       const cohort = resolveProposalBatchCohort(deStore.getSnapshot().diffs, d);
@@ -2519,6 +2530,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           continue;
         }
         const baseContent = serialize(editor, editFormat, contentFormat, open);
+        const basePmDoc = editFormat === "html" ? (editor.getJSON() as Record<string, unknown>) : undefined;
         const combinedPayload = {
           payloadVersion: firstPayload.payloadVersion,
           base: firstPayload.base,
@@ -2536,7 +2548,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }
         const appliedContent = serialize(editor, editFormat, contentFormat, open);
         for (const item of cohort.diffs) {
-          deStore.markDraftApplied(item.diffId, baseContent, tabState, appliedContent);
+          deStore.markDraftApplied(item.diffId, baseContent, tabState, appliedContent, basePmDoc);
         }
         edStore.updateContent(open, appliedContent);
         void expireOverlappingPendingDiffs(
@@ -2552,6 +2564,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         continue;
       }
       const baseContent = serialize(editor, editFormat, contentFormat, open);
+      const basePmDoc = editFormat === "html" ? (editor.getJSON() as Record<string, unknown>) : undefined;
       const syntheticAfter = isSyntheticAfter(d.after);
       const failDraftPreview = (reason: string) => {
         deStore.markDraftPreviewFailed(d.diffId, reason);
@@ -2591,6 +2604,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           baseContent,
           tabState,
           () => serialize(editor, editFormat, contentFormat, open),
+          persistImageDiffSnapshots,
+          basePmDoc,
         );
         if (!imageApplied) {
           continue;
@@ -2632,6 +2647,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           baseContent,
           tabState,
           serialize(editor, editFormat, contentFormat, open),
+          basePmDoc,
         );
       }
       // applyEditOps/结构化操作可能同步触发 onUpdate；显式写回同一序列化结果确保 Ack 所携带的
@@ -3231,7 +3247,32 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           </div>
         </div>
       )}
-      <div
+      {editFormat === "html" && !htmlSourceMode && paperPrefs?.showRuler && activeGeometry && (
+        <HorizontalRulerBar
+          editor={editor}
+          paperRef={paperRef}
+          zoom={zoom}
+          width={activeGeometry.width}
+          marginLeft={activeGeometry.margins?.left ?? activeGeometry.marginX}
+          marginRight={activeGeometry.margins?.right ?? activeGeometry.marginX}
+          nextTabType={nextTabType}
+          onCycleTabType={() => setNextTabType((prev) => cycleTabStopAlign(prev))}
+          onMarginsChange={updateActivePageSetup}
+        />
+      )}
+      <div className="ed-paper-workspace">
+        {editFormat === "html" && !htmlSourceMode && paperPrefs?.showRuler && activeGeometry && (
+          <VerticalRuler
+            editor={editor}
+            paperRef={paperRef}
+            zoom={zoom}
+            height={activeGeometry.height}
+            marginTop={activeGeometry.margins?.top ?? activeGeometry.marginY}
+            marginBottom={activeGeometry.margins?.bottom ?? activeGeometry.marginY}
+            onMarginsChange={updateActivePageSetup}
+          />
+        )}
+        <div
         className={
           `editor-paper${imageDropActive ? " editor-paper-image-drop-active" : ""}`
           + (editFormat === "html" && paperPrefs?.showGridlines ? " ed-show-gridlines" : "")
@@ -3278,13 +3319,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         {editFormat === "html" ? (
           <div className="ed-docx-scaled-host" ref={zoomHostRef}>
             <div className="ed-docx-scaled-stage" ref={zoomStageRef}>
-              {paperPrefs?.showRuler && activeGeometry && (
-                <HorizontalRuler
-                  editor={editor}
-                  width={activeGeometry.width}
-                  marginX={activeGeometry.marginX}
-                />
-              )}
               <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
             </div>
           </div>
@@ -3327,6 +3361,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             <button type="button" onClick={() => setImageDropError(null)}>关闭</button>
           </div>
         )}
+        </div>
       </div>
       <TableMoveControls
         editor={editor}

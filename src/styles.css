@@ -6995,3 +6995,267 @@ div[data-type="callout"].ProseMirror-selectednode {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Office / GenOffice 级完整标尺体系：固定顶栏水平标尺 + 左上角制表位切换器 + 固定左侧垂直标尺 + 拖拽参考线 */
+.ed-paper-workspace {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  position: relative;
+  overflow: hidden;
+}
+.ed-ruler-top-bar {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  height: 26px;
+  background: var(--bg-sunken, #eae6dd);
+  border-bottom: 0.5px solid var(--rule, rgba(14, 12, 10, 0.14));
+  position: relative;
+  z-index: 15;
+  user-select: none;
+}
+.ed-ruler-corner-btn {
+  width: 22px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-right: 0.5px solid var(--rule, rgba(14, 12, 10, 0.14));
+  background: var(--bg-elevated, #f6f3ec);
+  color: var(--ink-2, #334155);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.ed-ruler-corner-btn:hover {
+  background: var(--bg-card, #ffffff);
+  color: var(--rust, #c2410c);
+}
+.ed-ruler-top-track-wrap {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+}
+.ed-ruler-top-host {
+  position: absolute;
+  top: 2px;
+  bottom: 0;
+  overflow: visible;
+}
+.ed-ruler-top-scale {
+  height: 22px;
+}
+.ed-ruler-top-bar .ed-paper-ruler {
+  margin: 0;
+  border-radius: 2px;
+  background: var(--bg-card, #ffffff);
+  box-shadow: 0 0.5px 2px rgba(14, 12, 10, 0.08);
+}
+.ed-paper-ruler-tick.quarter {
+  font-size: 0;
+  height: 4px;
+}
+.ed-paper-ruler-tick.quarter::before {
+  height: 3px;
+  background: rgba(14, 12, 10, 0.22);
+}
+.ed-ruler-default-tab {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 3px;
+  background: rgba(100, 116, 139, 0.45);
+  pointer-events: none;
+}
+.ed-ruler-margin-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+  z-index: 2;
+}
+.ed-ruler-margin-handle:hover::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1.5px;
+  background: var(--rust, #c2410c);
+}
+/* Word 经典沙漏三件套：首行 ▼ / 悬挂 ▲ / 左缩进滑块 ▬ */
+.ed-ruler-handle-first {
+  top: 0;
+  width: 9px;
+  height: 7px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: var(--rust, #c2410c);
+  border: 0;
+  z-index: 5;
+}
+.ed-ruler-handle-hanging {
+  top: 9px;
+  width: 9px;
+  height: 7px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: var(--rust, #c2410c);
+  border: 0;
+  z-index: 5;
+}
+.ed-ruler-handle-left {
+  bottom: 0;
+  width: 9px;
+  height: 5px;
+  clip-path: none;
+  border-radius: 1px;
+  background: var(--rust, #c2410c);
+  border: 0;
+  z-index: 5;
+}
+.ed-ruler-handle-right {
+  bottom: 1px;
+  width: 9px;
+  height: 8px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: var(--ink-3, #475569);
+  border: 0;
+  z-index: 5;
+}
+/* 左侧固定垂直标尺条 */
+.ed-vruler-bar {
+  flex: none;
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-sunken, #eae6dd);
+  border-right: 0.5px solid var(--rule, rgba(14, 12, 10, 0.14));
+  user-select: none;
+  z-index: 14;
+}
+.ed-vruler-host {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+}
+.ed-vruler {
+  position: relative;
+  width: 18px;
+  background: var(--bg-card, #ffffff);
+  border: 0.5px solid var(--rule, rgba(14, 12, 10, 0.16));
+  border-radius: 2px;
+  box-shadow: 0 0.5px 2px rgba(14, 12, 10, 0.08);
+}
+.ed-vruler-margin-top,
+.ed-vruler-margin-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: rgba(14, 12, 10, 0.09);
+  pointer-events: none;
+}
+.ed-vruler-margin-top {
+  top: 0;
+  border-bottom: 1px solid rgba(194, 65, 12, 0.45);
+}
+.ed-vruler-margin-bottom {
+  bottom: 0;
+  border-top: 1px solid rgba(194, 65, 12, 0.45);
+}
+.ed-vruler-tick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  transform: translateY(-50%);
+  font-size: 8px;
+  line-height: 1;
+  text-align: center;
+  color: var(--ink-4, #64748b);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.ed-vruler-tick::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 3px;
+  height: 1px;
+  background: rgba(14, 12, 10, 0.35);
+}
+.ed-vruler-tick.minor {
+  font-size: 0;
+}
+.ed-vruler-tick.minor::before {
+  width: 4px;
+  background: rgba(14, 12, 10, 0.25);
+}
+.ed-vruler-tick.in-margin {
+  color: var(--ink-5, #94a3b8);
+}
+.ed-vruler-margin-handle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform: translateY(-50%);
+  cursor: ns-resize;
+  z-index: 4;
+}
+.ed-vruler-margin-handle:hover::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 1.5px;
+  background: var(--rust, #c2410c);
+}
+/* 拖拽贯穿虚线参考线与实时厘米提示 */
+.ed-ruler-drag-guide {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9998;
+}
+.ed-ruler-drag-guide-v {
+  width: 0;
+  border-left: 1px dashed var(--rust, #c2410c);
+}
+.ed-ruler-drag-guide-h {
+  height: 0;
+  border-top: 1px dashed var(--rust, #c2410c);
+}
+.ed-ruler-drag-tip {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #ffffff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+@media print {
+  .ed-ruler-top-bar,
+  .ed-vruler-bar,
+  .ed-ruler-drag-guide,
+  .ed-ruler-drag-tip {
+    display: none !important;
+  }
+}
