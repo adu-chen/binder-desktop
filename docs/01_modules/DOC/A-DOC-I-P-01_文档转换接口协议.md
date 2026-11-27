@@ -16,22 +16,24 @@
 
 ```
 A-SYS-I-P-02（骨架）→ 本文（DOC 转换 command）→ 实现 + @GOV(追溯 A-DOC-M-T-01)
-编辑链：原生 .docx → doc.create_draft(overwrite=false) → BDocx；ed.open_session(b-docx) → doc.open_for_edit（纯 Rust native_docx）→ 编辑模型；save → doc.save_from_edit → BDocx → ws 落盘
+编辑链（DOCX 2.0 零 HTML 唯一主链，2026-11-26 彻底切轨）：原生 .docx → doc.create_draft(overwrite=false) → BDocx；ed.open_session(b-docx) → doc.open_ooxml_package（is_bdocx 强校验 + 原包字节 + baseline + pageSetup）→ src/docxEngine 零 HTML 解析为 ProseMirror JSON（继承 w14:paraId 与 customXml/binder-anchors.xml 稳定 blockId）；save → pmToDocxPatch 原位外科写回 → doc.save_ooxml_package（is_bdocx + WS_SAVE_CONFLICT + ooxml_validator 硬门禁 + WS 原子落盘）
 预览与导出链：原生 DOCX/PPTX/XLSX/PDF 走前端 GenOffice 原生与 Rust calamine 表格预览（零 LibreOffice）；导出经 prv.export 调用纯 Rust DOC 引擎执行 md/txt↔docx 互转（零 Pandoc），PDF 导出收敛至原生打印（window.print）
 ```
 
-X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command，其他模块无二进制转换入口。
+X-SEQ-004 接口落实：docx 等二进制格式的磁盘包校验、硬门禁与落盘唯一经本文 command，其他模块无二进制落盘入口。
 
 ## §2 编辑链转换（DOC-CONVERT / SM-DOC-01）
 
 | command | 参数（语义） | 结果 | 特有错误/状态 | 归属 |
 |---|---|---|---|---|
 | `doc.create_draft` | sourcePath（原生 `.docx`）、`overwrite`（可选 bool，默认 `false`） | 创建或直接返回同目录 `{stem}.draft.docx`（EditDraft / b-docx）路径与 `alreadyExisted` 标记 | `DOC_DRAFT_SOURCE_IS_BDOCX`（禁止对既有 `*.draft.docx` 或 `is_bdocx = true` 二次套娃）；目标已存在且 `overwrite=false` 返回既有草稿不覆盖；守界 X-FORBID-004 | TERM-DOC-002/003、BR-DOC-DATA-001 |
-| `doc.open_for_edit` | DocRef（强校验 `b-docx`）、`projection`（可选 bool，默认 `false`，只读影子投影开关） | 统一编辑模型（HTML，含 Callout / `<w:sdt>` 封面目录 / `<m:oMath>` / PageSetup 元数据 / 受保护 OOXML 只读标记）+ 会话级 `data-block-id` & `data-docx-index` + `app_data_dir/doc-runtime/` baseline 媒体目录 + 同次 `style_report`（含五档检测、`fontSubstitutions`、保护块计数）；`projection=true` 时**附加** `projection`（`schemaVersion=1` 的版本化结构投影） | 拒绝非 BDocx；**convert_failed**（→SM-DOC-01 OpenError，会话不建立，对接 ed loadFail/parseFail）；媒体授权失败 | BR-DOC-DATA-001/002/003、BR-DOC-STATE-001 |
-| `doc.restore_edit_media` | DocRef、规范 HTML、持久快照 baseline | `app_data_dir/doc-runtime/` 媒体目录授权 + baseline；必要时从同基线 DOCX 重建媒体 | `DOC_IMAGE_MEDIA_RESTORE_CONFLICT`（旧缓存缺失且磁盘已偏离基线）；`DOC_IMAGE_RESOURCE_MISSING`；媒体授权失败 | BR-DOC-DATA-002/003；BR-WS-OBS-001 |
+| `doc.open_ooxml_package` | DocRef（强校验 `is_bdocx = true`） | BDocx 原始 `.docx` 字节流（base64）、加载基线 `baseline`（u64 十进制字符串）与 `pageSetup` 元数据；前端 `src/docxEngine/` 零 HTML 解析为 OOXML-Native ProseMirror JSON 并继承 `w14:paraId` + `customXml/binder-anchors.xml` 持久 `blockId` | 拒绝非 BDocx；文件读取/解析失败（→SM-DOC-01 OpenError，会话不建立） | DOCX 2.0 唯一打开主链、BR-DOC-DATA-001/002、BR-ED-DATA-001 |
+| `doc.save_ooxml_package` | DocRef（强校验 `is_bdocx = true`）、外科写回后的完整 `.docx` 字节流（base64）、加载基线 `baseline`（必填）、`override`（默认 `false`） | 新基线哈希（docx 字节内容哈希，IPC 十进制字符串）；同步记时间轴 save 节点并翻转 DE `awaiting_save→saved` | 拒绝非 BDocx；`DOC_BASELINE_REQUIRED`；`ooxml_validator` 硬门禁失败（结构/关系/`CT_Settings`/`CT_SectPr` 非法，原文件不变）；**WS_SAVE_CONFLICT**（磁盘≠基线且未 override，原文件不变） | DOCX 2.0 唯一保存主链、SM-DOC-01 SaveConverting、BR-DOC-DATA-002、BR-WS-OBS-001 |
+| `doc.open_for_edit`（历史遗留兼容） | DocRef（`b-docx`） | 历史 DOCX 1.0 HTML 编辑模型（仅保留用于读取旧版 HTML 快照迁移兼容，不再作为 BDocx 常规打开主链） | 拒绝非 BDocx；convert_failed | 历史兼容（DOCX 2.0 已切轨至 `doc.open_ooxml_package`） |
+| `doc.restore_edit_media`（历史遗留兼容） | DocRef、规范 HTML、持久快照 baseline | 仅用于旧版 HTML 快照恢复时的媒体目录重建与授权 | `DOC_IMAGE_MEDIA_RESTORE_CONFLICT`；`DOC_IMAGE_RESOURCE_MISSING` | 历史兼容 |
 | `doc.import_project_image` | 活动 BDocx DocRef、baseline，以及三选一人工来源：系统拖放绝对 sourcePath、项目文件树规范相对 sourcePath、剪贴板 sourceName+PNG/JPEG base64 data URL | 受控项目 assetId/sourcePath/sourceHash + baseline mediaRef/显示授权；受控根内复用，否则复制到首个配置图片根的 `imported/` | 来源多选/缺失、相对路径越界、data URL 类型/编码无效、非普通文件/符号链接/空文件/超限/扩展名与 PNG/JPEG magic 不匹配/复制失败明确拒绝 | BR-DOC-DATA-002；BR-WS-DATA-001；源文件不移动、不删除、不改写；data URL 不进入 LogicalState |
 | `doc.materialize_project_image`（内部服务） | workspace root、项目相对路径、预期 SHA-256、BDocx baseline | baseline 媒体目录内稳定 mediaRef + 已验证来源元数据 | `DOC_PROJECT_IMAGE_INVALID/CHANGED`；越界/符号链接/格式或 magic 不匹配 | BR-DOC-DATA-002；BR-WS-DATA-001；TERM-ED-008 |
-| `doc.save_from_edit` | DocRef（强校验 `b-docx`）、编辑模型（规范 HTML + PageSetup）、加载基线（必填）、override（默认 false） | 新基线哈希（docx 字节内容哈希，IPC 十进制字符串）+ 新 baseline 媒体显示授权 | 拒绝非 BDocx；`DOC_BASELINE_REQUIRED`；convert_failed（→SaveError，原文件不变）；`DOC_IMAGE_RESOURCE_INVALID/MISSING`；`DOC_IMAGE_ROUNDTRIP_LOSS`（图片数量、嵌入媒体内容/顺序或 `wp:extent` 不一致）；**WS_SAVE_CONFLICT**（磁盘≠基线且未 override，原文件不变） | SM-DOC-01 SaveConverting；BR-DOC-DATA-002；BR-DOC-STATE-001；BR-WS-OBS-001 |
+| `doc.save_from_edit`（已退役） | — | 已于 2026-11-26 DOCX 2.0 彻底切轨退役，不再承担 BDocx 编辑保存角色 | — | 已由 `doc.save_ooxml_package` 取代 |
 | `doc.get_style_report` | DocRef（b-docx） | 独立取得同一转换逻辑的四方对齐五档报告：实际命中特性、`fontSubstitutions`、受保护复杂 OOXML 统计、颜色/单元格底纹/图片恢复计数及风险告知 | `DOC_EDIT_COLOR_PROCESS_FAIL`；`DOC_EDIT_CELL_SHADING_PROCESS_FAIL`；`DOC_IMAGE_OOXML_INVALID`；OOXML 解析错误 | TERM-DOC-001 StyleSubset；TERM-DOC-005 TableCellShading；用户可知 |
 
 > 结构化投影（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）是 `doc.open_for_edit` 的**只读附加字段**，不是装载真值：
@@ -75,8 +77,8 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 
 | 环节 | 调用 | 文档 |
 |---|---|---|
-| docx 装载/重启恢复 | `ed.open_session(docx)` → `doc.open_for_edit`；持久镜像 → `doc.restore_edit_media` → ED 装载 | A-ED-I-P-01 §2 / SM-DOC-01 §3 |
-| docx 落盘 | `doc.save_from_edit`（HTML→docx）→ WS 保存机 baseline guard + 原子落盘 | A-WS-I-P-01 §3 / SM-DOC-01 §3 |
+| docx 装载/重启恢复 | `ed.open_session(docx)` → `doc.open_ooxml_package` → `src/docxEngine/` 零 HTML 解析（继承 `w14:paraId` + `customXml/binder-anchors.xml` 稳定 `blockId`）；仅遗留旧 HTML 快照兼容 `doc.restore_edit_media` | A-ED-I-P-01 §2 / SM-DOC-01 §3 |
+| docx 落盘 | `pmToDocxPatch` 零 HTML 外科写回 → `doc.save_ooxml_package`（`is_bdocx` + `ooxml_validator` 硬门禁 + WS baseline guard 与原子落盘） | A-WS-I-P-01 §3 / SM-DOC-01 §3 |
 | 原生预览 | PRV 前端渲染（DOCX / PPTX / 媒体）+ `prv.table_data`（表格） | A-PRV-M-T-01 §2 |
 | 导出 | PRV `prv.export` → 纯 Rust DOC 引擎执行 `md/txt↔docx` 互转（PDF 收敛至打印） | A-PRV-M-T-01 §3 |
 
@@ -125,5 +127,6 @@ X-SEQ-004 接口落实：docx 等二进制格式的转换唯一经本文 command
 | 2026-11-09 | v1.17 | DOCX-NATIVE-ALIGNMENT-01：补齐 `doc.create_draft(overwrite=false)` 防静默覆盖/禁套娃契约、`is_bdocx` 开存强校验、`app_data_dir/doc-runtime/` 临时目录收敛、纯 Rust `prv.export`（`md/txt↔docx`，零 Pandoc）、受保护复杂 OOXML 节点锁定、Callout/SDT/OMML/PageSetup/列宽及原生 `<w:drawing>` 块/行内图片契约，移除历史 Pandoc/LO 残留表述。 |
 
 | 2026-11-10 | layout-v1 | 同步经人类确认的页面语义、来源映射和布局失败接口 |
+| 2026-11-27 | v1.22 | 文档对齐同步：登记 DOCX 2.0 唯一开存主链 `doc.open_ooxml_package` 与 `doc.save_ooxml_package`（含 `w14:paraId` + `customXml/binder-anchors.xml` Block ID 持久继承与 `ooxml_validator` 硬门禁），标明 `doc.save_from_edit` 已退役、`doc.open_for_edit` / `doc.restore_edit_media` 降为历史遗留兼容，消除与 `A-DOC-M-D-01/S-01/T-01` 的直接矛盾。 |
 
 `doc.save_from_edit` 的 `revision_blocks` 以段落 blockId 为键返回处理修订后从新文档投影的段落 HTML。普通保存返回空映射。处理修订时要求磁盘基线与加载基线一致，冲突返回 `DOCX_REVISION_BASELINE_CHANGED`。

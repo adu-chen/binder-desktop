@@ -165,10 +165,12 @@ AgentSession 的 Proposal（含无归属旧记录）不进入该事实集；投�
 运行时视图投影约定：AG 的 `propose_edit` 必须在 `DiffProposed` 前通过 `ToolResult` 返回
 `DiffProjection`，字段包括 `{diff_id, proposal_batch_id, group_index, group_count, rel_path, patch_kind, block_id?, block_index?, before_text,
 after_text, location_label, draft_mode, snapshot_source, base_session_version?, base_content_hash?,
-style_ops?, block_ops?, table_ops?, image_ops?}`。`draft_mode` 仅允许 `current_editor / open_session / background`。DE/前端建 DiffCard 与 ED 草稿只能消费该投影，
+style_ops?, block_ops?, table_ops?, image_ops?}`。`draft_mode` 允许 `current_editor / open_session / headless_session / background`。DE/前端建 DiffCard 与 ED 草稿只能消费该投影，
 不得用当前编辑器整篇内容截尾或 `tool_request.params` 重建 before/after。`replace_block` 的 before/after
 必须来自同一目标 Block；`replace_document` 只在显式整篇替换时使用整篇基准。`draft_mode=open_session`
-必须携带 session 基线元数据，且只能用于已打开非激活文档；`draft_mode=background` 只能用于未打开文档。
+必须携带 session 基线元数据，用于已打开非激活文档；`draft_mode=headless_session` 必须携带无头逻辑会话的
+session 基线元数据，用于未打开的常规可编辑文档（BDocx / MD / TXT / HTML 及后续接入的 PPTX/XLSX 编辑会话，收敛至 `BR-CORE-STATE-001`）；
+`draft_mode=background` 仅保留给尚无前端编辑模型的纯后台格式（如当前后台 PPTX 操作流），且接受落盘前必须强制校验 `base_disk_hash` 基线一致（偏离即报 `WS_SAVE_CONFLICT`，禁止静默覆盖）。
 同一文档同批块级多卡的 `target_blocks` 必须互不重叠，且各卡 `block_ops` 或稳定 `replace_block` 的
 before/after fingerprint 只覆盖本卡目标；前端不得为每卡复制整篇 after 作为裁决 guard。其余
 patch_kind 在当前协议中 `group_count=1`。
@@ -199,12 +201,7 @@ pending 时即经 ED 受控接口把 after/样式操作应用为草稿并产生�
 一次原子预览，再分别保持可接受/拒绝。显式接受
 不得再次应用内容或写盘；保存仍有效的 pending 预览时，必须先裁决为 accepted/awaiting_save，再经保存链写盘。若保存前
 本卡目标不再匹配 after fingerprint，必须将该卡置 expired，保存当前 LogicalState 但不得把它裁决为 accepted；
-同批预览或互不重叠兄弟卡裁决造成的整篇版本推进本身不构成失效。pending 后打开的后台目标必须以同一 DiffPayload 建立
-LogicalState、在未裁决期间显示 GreenReview 并切换到这一路径。无 LogicalState 的后台 diff 才可走 accepted→SM-WS-02
-apply 路径，且仅适用于文本/.html 等可直接应用载荷。既有 BDocx 的磁盘权威是 docx 字节，DiffPayload
-中的 HTML/Block 投影不得经后台 raw apply 写入 `.docx`；未在当前编辑器 HTML 草稿中成功应用的 BDocx
-diff 必须进入 error（如 `DE_BDOCX_DRAFT_REQUIRED`），等待用户打开目标 BDocx 后由 BR-CORE-STATE-003
-迁移或重新生成。本卡进入 accepted/rejected/expired 终态时，ED 必须立即复位其 GreenReview；
+同批预览或互不重叠兄弟卡裁决造成的整篇版本推进本身不构成失效。未打开的常规可编辑文档（含 BDocx / MD / TXT / HTML）由 ED 按需建立无头 `LogicalState`（`draft_mode=headless_session`）收敛至本条规则的预览/裁决链，打开为 UI 标签时零二次解析升级并显示 GreenReview；仅尚无前端编辑模型的纯后台格式走 `draft_mode=background`（accepted→SM-WS-02 原子落盘前强制校验 `base_disk_hash`，基线偏离返 `WS_SAVE_CONFLICT`），若期间打开为编辑态则以同一 DiffPayload 建立 `LogicalState` 并迁移。既有 BDocx 禁止经后台 raw apply 写 `.docx` 字节（未建逻辑态时拒绝并提示 `DE_BDOCX_DRAFT_REQUIRED`）。本卡进入 accepted/rejected/expired 终态时，ED 必须立即复位其 GreenReview；
 GreenReview 只覆盖未裁决期间，保存不再承担装饰复位。
 rejected/expired 不写文件；若普通文本草稿已应用，rejected 经 ED 受控接口按 before 回滚；若
 block_ops 草稿已应用，拒绝前必须验证当前目标仍匹配 afterNode fingerprint，再在一个事务中恢复
@@ -529,3 +526,4 @@ status: mapped
 
 | 2026-11-24 | PPTX 恢复 | 确认异常退出后重新提案的后端契约，保留原卡终态与新卡来源。 |
 | 2026-11-24 | GREEN-REVIEW-LIFECYCLE-01 | GreenReview 只覆盖未裁决期间；accepted/rejected/expired 成立即复位，保存不再承担装饰复位；BR-DE-STATE-001 与审阅/验收口径同步。 |
+| 2026-11-27 | v1.23 | 文档对齐同步：更新 `draft_mode` 枚举纳入 `headless_session`，同步未打开常规可编辑文档收敛至无头 `LogicalState`（`BR-CORE-STATE-001`）与纯后台格式 `base_disk_hash` 基线守卫，消除与 `A-CORE-C-T-01` / `A-SYS-I-P-01` 的口径矛盾。 |

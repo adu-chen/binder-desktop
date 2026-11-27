@@ -265,10 +265,9 @@ BDocx 经 DOCX 2.0 OOXML 原生 `w14:paraId` + `customXml/binder-anchors.xml` �
 ## §5 md / b-docx / html 统一编辑模型（ED-EDIT）
 
 Markdown、b-docx 与 **.html**（裁定 D-1，REQ-ED-008）在 ED 内共用**同一结构化编辑模型与交互**：Markdown 经统一 Markdown Codec 解析
-装载；原生 `.docx` 不进入 ED 编辑态，只走 PRV 前端内化 `src/components/prv/docx-parser` + `src/documentLayout` 原生只读预览链（经 `doc.create_draft(overwrite=false)` 即时创建或打开 EditDraft `*.draft.docx` 后才可进 ED）；b-docx 由 DOC `native_docx` 转换为统一编辑模型后进入
-编辑，存盘时经 DOC `native_docx` 块级写回 docx（DOCX 往返，REQ-CORE-004）；.html 为文本格式直接解析装载、
+装载；原生 `.docx` 不进入 ED 编辑态，只走 PRV 前端内化 `src/components/prv/docx-parser` + `src/documentLayout` 原生只读预览链（经 `doc.create_draft(overwrite=false)` 即时创建或打开 EditDraft `*.draft.docx` 后才可进 ED）；自 2026-11-26 DOCX 2.0 彻底切轨起，b-docx 由 DOC `doc.open_ooxml_package` 校验 `is_bdocx` 并提供原包字节基线，经共享统一 OOXML 引擎（`src/docxEngine/`）零 HTML 解析为 OOXML-Native ProseMirror JSON 进编辑，存盘时经 `pmToDocxPatch.ts` 原位外科写回字节包并经 `doc.save_ooxml_package`（`ooxml_validator` 硬门禁 + WS 原子落盘）写盘（DOCX 往返，REQ-CORE-004）；.html 为文本格式直接解析装载、
 序列化 HTML 往返（读写经 WS 文本路径，**不经 DOC 二进制管线**，X-SEQ-004 无涉），且 .html 源可
-落盘 `data-block-id`（blockId 跨保存稳定，锚定强于 md 不注入策略）。ED 不含 docx 二进制解析/生成代码。
+落盘 `data-block-id`（blockId 跨保存稳定，锚定强于 md 不注入策略）。ED 组件层不私自绕过 `src/docxEngine/` 与 DOC 门禁直接操作 docx 字节。
 
 > **格式与内容编码分离**：`editFormat` 决定 DiskState 的解析/保存管线（text/markdown/html/html_file）；
 > `contentFormat` 决定 EditSession/OpenDocSnapshot 中 LogicalState 的序列化编码（text/html）。受支持
@@ -280,8 +279,7 @@ rule_id: BR-ED-DATA-002
 主链路: ED-EDIT
 域: DATA
 -->
-Markdown、b-docx 与 .html 必须共用同一结构化编辑模型（内容块模型，§4），纯文本继续使用 text 模型：Markdown 的 DiskState 必须经 Markdown Codec 进入 ProseMirror LogicalState，保存时从 LogicalState 经同一 Codec 序列化为 Markdown；b-docx 的 docx 字节解析与
-生成全部归 DOC，ED 仅编辑 DOC 转换后的统一模型，ED 代码不得包含 docx 二进制处理路径；原生 docx
+Markdown、b-docx 与 .html 必须共用同一结构化编辑模型（内容块模型，§4），纯文本继续使用 text 模型：Markdown 的 DiskState 必须经 Markdown Codec 进入 ProseMirror LogicalState，保存时从 LogicalState 经同一 Codec 序列化为 Markdown；b-docx 的磁盘包读取、`is_bdocx` 强校验、`ooxml_validator` 硬门禁与原子落盘由 DOC/WS 把关，前端经统一 OOXML 引擎（`src/docxEngine/`）零 HTML 解析与外科写回，ED 编辑器组件不得绕过该受控通道私自拼装或直写 docx 字节；原生 docx
 不得直接进入 ED 统一编辑模型，必须先经 `doc.create_draft(overwrite=false)` 转成 EditDraft（b-docx）或走 PRV 只读预览；.html 为文本格式经 WS
 文本读写路径直接解析/序列化往返，不引入独立转换管线；docx 往返中编辑模型与样式子集的承载范围以
 本文与 DOC L2 的联合契约为准（ED-04/ED-05 延 DOC G2 联合敲定，本规则先锁分工：转换归 DOC、
@@ -865,8 +863,7 @@ reason: 文档缩放与阅读位置属于按文档持久化的本地视图态，
   已修复。未来若要求 Word 级自然行分页，必须新开架构课题并继续满足 PI-ED-15 防跳硬门槛。
 - **open_session StyleOp 无头事务**：文本/块/整篇替换可在 `EditSession.content` 上执行；StyleOp 需要不依赖
   当前 ProseMirror editor instance 的事务实现。未落地前应返回不支持并让 DiffCard 失效，不能后台写 DiskState。
-- **孤立 ED session 镜像清理**：本轮恢复链路只保证孤立 `ed_session_snapshots` 不会打开文档；历史镜像的
-  GC/清理策略暂不实现，后续可在 workspace 维护任务中按 `ed_open_tabs` 差集清理。
+- **孤立 ED session 镜像清理（2026-11-27 已闭合）**：除恢复链路保证孤立 `ed_session_snapshots` 不会打开文档外，已在强制放弃脏标签（`ed.delete_session_snapshot`）、回收干净无头会话以及删文件/删目录/重命名路由中同步清理对应 `ed_session_snapshots` 行，防止幽灵脏行阻断关闭与删改。
 - §11.1 各推荐选型均待实现期验证后转正式锁定；验证不符须回写本文并复核 DE/DOC 依赖方。
 
 ### §11.3 BDocx 基础表格结构编辑（2026-07-28）
@@ -1122,3 +1119,4 @@ BR-ED-DATA-003 / BR-DOC-DATA-002：编辑器与预览统一共享 `src/docxEngin
 | 2026-11-25 | ED-INITIAL-FIT-VIEW-RESTORE-01 | 新增 BR-ED-DATA-012：文档首次适宽一次、固定 zoom、按文档持久化滚动并在布局稳定后恢复；视图态不影响文档内容/dirty。 |
 | 2026-11-25 | v1.69 | DOCX 2.0（Phase 1–6b）：落地统一 `src/docxEngine/`、OOXML-Native 属性与零 HTML 外科写回热路径（`edService.ts` + `v2SessionStore`）、样式表全文联动、标尺制表位、页眉页脚域、脚注/尾注交互面板 `NotesEditorPanel` 与度量兼容字体栈（`ED-ED-EDIT-102` ~ `111`）。 |
 | 2026-11-26 | v1.70 | DOCX 2.0 彻底切轨（人类裁决）：BDocx 打开/恢复/保存/后台 `saveAll` 全面收口为 DOCX 2.0 零 HTML 唯一主链，退役 S10 投影/块写回双轨与 `NATIVE_FALLBACK` HTML 回退，并明确声明工作区独立 `.html`/`.htm` 文件（`html_file`）业务分支不受影响。 |
+| 2026-11-27 | v1.71 | 文档对齐同步：更新 §5 与 `BR-ED-DATA-002` 与 DOCX 2.0 统一 OOXML 引擎（`src/docxEngine/` + `doc.open_ooxml_package`/`doc.save_ooxml_package`）保持一致，并闭合孤立 `ed_session_snapshots` 清理债务。 |

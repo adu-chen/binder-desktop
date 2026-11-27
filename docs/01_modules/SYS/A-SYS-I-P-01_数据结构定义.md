@@ -201,11 +201,11 @@ REQ-SYS-002（L1）→ 本文（共享数据结构 SSOT）→ REQ_MAP → RULE/C
 | session_version | ED session 版本 | 每次受控修改递增；用于防多重编辑与基线偏移 |
 | content_hash | content 的稳定哈希 | 与 `session_version` 共同构成自动应用基线 |
 | captured_at | 采集时间 | 仅用于诊断，不作为一致性判定主键 |
-| block_snapshots | 可空层级块投影 | 仅活动富文档必填；必须与 content/session_version/content_hash 来自同次 ProseMirror LogicalState |
+| block_snapshots | 可空层级块投影 | 活动富文档及无头 BDocx 逻辑会话提供；必须与 content/session_version/content_hash 来自同次 ProseMirror LogicalState |
 
-> 边界：OpenDocSnapshot 是已打开文档进入 AG/DE 链路的唯一读取门禁。AG 轮次、只读工具、
-> ReferencePayload.selection 校验、DiffProjection 生成必须优先使用它。未打开文档没有
-> OpenDocSnapshot 时，AG 才允许读取 DiskState 快照。v2 通用准入可只携打开资源身份；此时快照集合不完整
+> 边界：OpenDocSnapshot 是已打开文档及无头 `LogicalState`（`session_mode='headless'`）进入 AG/DE 链路的唯一读取门禁。AG 轮次、只读工具、
+> ReferencePayload.selection 校验、DiffProjection 生成必须优先使用它。仅尚无前端编辑模型的纯后台格式（无
+> OpenDocSnapshot）才允许 AG 读取 DiskState 快照。v2 通用准入可只携打开资源身份；此时快照集合不完整
 > 不改变 opened 身份，不得以“未命中快照”为由降级为 DiskState。实际内容消费仍必须取得有效 LogicalState。
 > `ed_session_snapshots` 现有表无独立 baseline 列时，允许持久化适配器在数据库 `content` 列内部使用
 > 版本受控的短 envelope 编码 BDocx baseline，但 `ed.list_session_snapshots` 返回前必须解码并移除；
@@ -273,9 +273,9 @@ REQ-SYS-002（L1）→ 本文（共享数据结构 SSOT）→ REQ_MAP → RULE/C
 | preview_checkpoint_required | 是否要求编辑器预览回执 | true 时只要求技术预览回执；回执不启动/恢复 TaskRun，不作为用户接受/保存或任务继续条件 |
 | cross_doc | 是否跨文档提案 | 可空兼容旧载荷；新载荷应显式给出 |
 
-> 边界：DiffProjection 是跨 AG/DE/ED 的最小互操作载荷。`draft_mode=open_session` 时，
+> 边界：DiffProjection 是跨 AG/DE/ED 的最小互操作载荷。`draft_mode=open_session` 与 `draft_mode=headless_session` 时，
 > ED 必须以 `base_session_version` 与 `base_content_hash` 校验当前 LogicalState；校验失败不得应用，
-> DiffCard 进入不可裁决的失效/冲突状态。`draft_mode=background` 只允许目标文档未打开。
+> DiffCard 进入不可裁决的失效/冲突状态。`draft_mode=background` 仅保留给尚无前端编辑模型的纯后台格式，且接受落盘时强制校验 `base_disk_hash`。
 > 对同一文档同批结构化多卡，这两个字段只校验一次聚合前向事务；事务成功后，逐卡接受/拒绝改用本卡
 > 类型化载荷中的目标 after fingerprint。卡片不得复制整篇 after 充当局部裁决真值。
 > 旧 DiffProjection 的 `batch:{id,index,total}` 仅允许迁移读取并转换为上述三字段，不得继续生产或作为
@@ -771,3 +771,4 @@ status: mapped
 | 2026-08-14 | v1.14 | AG-1.0-D1-SYS-SHARED-CONTRACT-01：新增 §3.1 Agent 1.0 共享运行时对象契约（RuntimeProfile/AgentSession/AgentTurn/IntentResult/CapabilityGrant/TaskRun/TaskStep/StructuredVisibleEvent/ExternalContentRef/MemorySelectionRef 的职责、身份、事件真值、隔离与迁移边界，不锁实现细节）；注册 BR-SYS-STATE-007/008、BR-SYS-DATA-007 与 X-SHARED-002；REQ_MAP 补齐 REQ-SYS-008~012；§9.1 登记冻结基线漂移债务（澄清终态、AgentSession 隔离键、意图/授权收窄、TaskRun 契约、外部内容/记忆引用）；§10 明确 D2/D3 设计输入。 |
 | 2026-08-21 | v1.15 | 工作区资源操作基线重构：共享契约新增 WorkspaceTimelineEntry、WorkspaceOperationPlan、WorkspaceOperationEntry、CreateDocumentBundle；schema 基线新增资源计划/历史/新建绑定表；重启未终态资源操作统一 Interrupted 且不自动执行。 |
 | 2026-08-26 | v1.16 | CHAIN-INTEGRITY-REPAIR-01：补齐 DiffProjection 实际跨模块传输字段，明确设计文档为字段语义源，Rust 共享类型模块为唯一后端定义。 |
+| 2026-11-27 | v1.17 | 文档对齐同步：统一 OpenDocSnapshot（`block_snapshots` 覆盖无头 BDocx）与 DiffProjection 边界段落的 `headless_session` / `base_disk_hash` 口径，消除同文档前后不一致。 |

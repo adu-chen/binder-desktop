@@ -129,8 +129,8 @@ constraint_id: X-SEQ-003
   Denied 不可绕过）；SM-AG-02 `propose_edit` 将修改建议（ChangeProposal）交 SM-DE-01 Generating，
   成功回传 ToolResult + DiffProposed，失败回传结构化 ToolResult 且允许模型调整路线（**双侧已就绪**，A-DE-M-S-01 §3）；SM-AG-03 accept 驱动
   SM-ED-01 edit（采纳即用户编辑，双侧已就绪）（A-AG-M-S-01 §6）。
-  AG 发起回合前必须携带 OpenDocSnapshot 构建 AgentReadContext；已有 LogicalState 的 diff 经 DE 分流到
-  SM-ED-01 预览，未打开文档保持背景临时挂载，只有用户接受才可经 SM-WS-02 落盘；背景 pending 被打开时
+  AG 发起回合前必须携带 OpenDocSnapshot 构建 AgentReadContext；已有 LogicalState（含未打开常规可编辑文档按需建立的无头 `LogicalState`）的 diff 经 DE 分流到
+  SM-ED-01 预览，仅尚无前端编辑模型的纯后台格式保持背景临时挂载，用户接受且通过 `base_disk_hash` 基线校验后才可经 SM-WS-02 落盘；背景 pending 被打开时
   必须先迁移到 SM-ED-01。至此「代理回合生成 diff→三分流预览/挂载→用户裁决→保存或背景落盘」核心交互
   AG→DE→ED/WS 状态机链全链建机完毕。
 - **应用关闭协调**（2026-07-20 新增）：SM-SYS-02（A-SYS-M-S-02 §2）在关闭请求（窗口关闭/Cmd+Q/
@@ -279,3 +279,4 @@ status: mapped
 | 2026-08-14 | v1.13 | AG-1.0-DOC-CLOSURE-DCLOSURE-01：§3.1 回填——TaskRun 行 planned→active（machine_id=SM-AG-04，D3 建机）；AgentSession/ExternalContentRef/MemorySelectionRef 三行判定为无独立状态机（投影契约+history 双作用域 / payload 一次性 data-only）并注明落地 Scope；§10 D1 债务状态更新为已回填。 |
 | 2026-08-21 | v1.14 | 工作区资源操作基线重构：总图登记 SM-WS-04；新增 TaskRun→DecisionRequest→WorkspaceOperation 跨模块转移，明确资源操作不进入 SM-DE-01、CreateDocumentBundle 仅在资源创建后衔接初始内容 Diff、重启双方 Interrupted。 |
 | 2026-08-31 | v1.15 | AG-DOC-CONSOLIDATION-01：Agent 1.0 跨模块边界收敛为无 AG↔CBT Build 接管/回落、无自动 AST 记忆转移、无自动 TPL 委托；重算总图为 16 台已定义状态机，清除“仅 SM-SYS-01 active”、“12 台”及 D2/D3 待回填等过期正文。 |
+| 2026-11-27 | v1.21 | 文档对齐同步：更新 §5 diff 跨模块转移表述，区分未打开常规可编辑文档的无头 `LogicalState` 预览链与纯后台格式的 `base_disk_hash` 落盘链。 |

@@ -245,7 +245,7 @@ AI 产出在进入受控路径前的内容分类。存在 LogicalState 时，受
 | `save_with_baseline_guard()` | `DiskState` 保存前 guard | 比对当前磁盘哈希与加载基线；冲突时不进入 `save_atomic()`，避免静默覆盖 |
 | TipTap ProseMirror `doc`（`editor.state.doc`） | `LogicalState` 权威真源 §1.2 | 逻辑态的唯一权威形态，任何人取内容真值必须从此取 |
 | `edStore.EditSession.content` | `LogicalState` 序列化持有者 §1.2 | 激活文档为 ProseMirror `doc` 的派生缓存；已打开非激活文档为当前 LogicalState 的序列化持有者，必须携带 session 版本与内容哈希 |
-| `ed_session_snapshots` | `LogicalState` 持久化镜像 §1.2 | 已打开文档 LogicalState 的内部持久化镜像，用于恢复、AG 轮次基线校验和防止非激活文档自动应用后丢失 |
+| `ed_session_snapshots` | `LogicalState` 持久化镜像 §1.2 | 已打开文档（`session_mode='ui_tab'`）与无头逻辑会话（`session_mode='headless'`）的内部持久化镜像，用于恢复（仅 `ed_open_tabs` 集合）、AG 轮次基线校验、关闭清点与异常退出清算；强制丢弃标签或资源删改时同步清理 |
 | `ed_open_tabs` | `LogicalState` 控制态元数据 §1.2 | 记录关闭前打开的文档集合、顺序和当前文档；不保存正文内容。启动恢复以它限定打开集合，再恢复对应 `ed_session_snapshots` |
 | `applyEditOps()` / `applyStyleOps()` / ED session apply | `LogicalState` 受控修改入口 | AI 草稿应用、已打开非激活文档自动应用、reject 回滚、显式局部修改都经受控入口修改 LogicalState |
 | `pending_diffs` 行 status=pending（+ `DiffPayload`） | `LogicalCandidate` §3 | 持久化的未裁决 diff；已有 LogicalState 时可被预览投影，无 LogicalState 时只由 DiffCard 临时挂载 |

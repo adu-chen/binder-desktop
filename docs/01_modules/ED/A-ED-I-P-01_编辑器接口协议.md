@@ -36,8 +36,9 @@ ED 接口分两类：**（a）编辑会话 command**（前端 Store/Service ↔ 
 | `ed.get_open_snapshots` | — | OpenDocSnapshot[]（全部已打开文档 LogicalState 快照） | active live 序列化失败/缺 session 版本 → 错误 | AG/DE 读门禁（A-SYS-I-P-01 OpenDocSnapshot） |
 | `ed.persist_open_tabs` | EditorOpenTab[] | ok | 无 workspace / active 数量非法 / open_index 冲突 → 错误 | `ed_open_tabs` 打开集合控制态 |
 | `ed.list_open_tabs` | workspace_id | EditorOpenTab[] | 无打开标签 → 空列表 | 重启恢复打开集合、顺序与当前文档 |
-| `ed.persist_session_snapshot` | OpenDocSnapshot；BDocx 须含 baseline 且图片为规范相对引用 | ok | 无 workspace / session 缺失 / baseline 非 u64 → 错误 | `ed_session_snapshots` 内部镜像 |
-| `ed.list_session_snapshots` | workspace_id | OpenDocSnapshot[]；BDocx 恢复投影含 baseline、纯净规范 HTML | 无镜像 → 空列表 | 重启恢复已打开文档 LogicalState 镜像 |
+| `ed.persist_session_snapshot` | OpenDocSnapshot（含 `sessionMode`: `ui_tab` \| `headless`）；BDocx 须含 baseline | ok | 无 workspace / session 缺失 / baseline 非 u64 → 错误 | `ed_session_snapshots` 内部镜像 |
+| `ed.delete_session_snapshot` | relPath | ok | 无 workspace / 路径越界 → 错误 | 强制丢弃脏标签或回收会话时清理 `ed_session_snapshots` 行，防幽灵脏行阻断关闭与删改 |
+| `ed.list_session_snapshots` | workspace_id | OpenDocSnapshot[]（DOCX 2.0 BDocx 为 ProseMirror JSON + baseline；兼容遗留 HTML 快照） | 无镜像 → 空列表 | 重启恢复已打开文档 LogicalState 镜像 |
 | `ed.confirm_discard` | 会话句柄 | 确认丢弃脏态并关闭 | — | 显式确认语义 |
 | `ed.resolve_conflict` | 会话句柄、选择（keep_mine / reload） | 重置态（Editing/Loading） | 非 Conflicted 态调用→协议错误 | SM-ED-01 Conflicted（BR-ED-STATE-003，对接 ws.save_doc override / external_change） |
 
@@ -50,9 +51,8 @@ ED 接口分两类：**（a）编辑会话 command**（前端 Store/Service ↔ 
 > 失败时调用方必须阻断，不得读取 DiskState。
 > 重启恢复必须先调用 `ed.list_open_tabs` 得到打开集合、顺序与当前文档，再只恢复这些路径对应的
 > `ed.list_session_snapshots` 镜像；不在 `ed_open_tabs` 中的孤立 session 镜像不得打开文档。
-> BDocx 图片的 `asset://` 地址只属于当前 WebView 显示投影。持久化前必须按
-> `data-binder-media-src` 还原规范相对 `src`；恢复后携 snapshot baseline 调
-> `doc.restore_edit_media` 重新授权/同基线重建媒体，再生成本进程显示地址。内部存储 envelope 必须在
+> DOCX 2.0 BDocx 会话以 ProseMirror JSON 持久化，原包字节与媒体由 `v2SessionStore` 随原包基线持有；
+> 仅针对遗留旧版 HTML 快照兼容 `data-binder-media-src` 与 `doc.restore_edit_media` 恢复链。内部存储 envelope 必须在
 > `ed.list_session_snapshots` 返回前移除，不能进入 TipTap LogicalState。
 
 ## §3 装饰层接口（ED-DECOR / BR-ED-STATE-002 / X-FORBID-005）
@@ -74,18 +74,18 @@ ED 接口分两类：**（a）编辑会话 command**（前端 Store/Service ↔ 
 | `ed.get_cursor_ref` | 会话句柄 | 光标位置（CharAnchor：blockId + 块内偏移） | 无会话/无光标 → null | AG 光标感知（按需查询，非常驻投影） |
 | `ed.get_selection_ref` | 会话句柄 | SelectionRef {path, blockId, start, end, text}；折叠选区 → null | — | AG 选区感知 / 选区拖拽引用（PI-ED-10） |
 | `ed.apply_edit` | 会话句柄、编辑操作序列（op 粒度表 §4.1） | 新编辑模型态 + 脏态 | 越权（绕过受控接口）→拒绝；op 目标 anchor_lost → 拒绝该 op | 采纳内联候选/样式操作的落点（AG 经此，BR-AG-STATE-003）；X-FORBID-005 唯一通道 |
-| `ed.apply_session_diff` | relPath、DiffProjection、base_session_version、base_content_hash | 更新目标 open session content/version/hash + 脏态；返回新 OpenDocSnapshot | 目标未打开/基线不匹配/锚失效/StyleOp 无头事务不支持 → 拒绝且不修改 | `draft_mode=open_session` 自动应用事务；DE autoApplyOk/autoApplyFail |
+| `ed.apply_session_diff` | relPath、DiffProjection、base_session_version、base_content_hash | 更新目标非激活或无头 session content/version/hash + 脏态；返回新 OpenDocSnapshot | 无对应逻辑会话/基线不匹配/锚失效/不支持的结构化操作 → 拒绝且不修改 | `draft_mode=open_session` 与 `headless_session`（含无头 BDocx PM JSON 事务与 `html_file` 文本无头会话）受控预览事务 |
 
 > `ed.apply_edit` 是 inline-assist/autocomplete/内联样式操作采纳「作为用户编辑操作」进入模型的
 > 接口——经此驱动 SM-ED-01 edit→SM-WS-01 脏态，区别于 diff 落盘路径（后者经 DE→WS）。
-> 偏移均在**块内纯文本平面**（BR-ED-DATA-004）；锚有效期=编辑会话内（重开须重新取块）。
+> 偏移均在**块内纯文本平面**（BR-ED-DATA-004）；BDocx 经 DOCX 2.0 `w14:paraId` + `customXml/binder-anchors.xml` 持久化 `blockId`，跨保存与同进程重开稳定继承（纯文本/Markdown 块级锚与跨进程字符偏移仍以会话内有效为准，见 `BR-ED-DATA-001/004`）。
 > **实现回写（2026-07-12）**：当前前端进程内落地为 `applyEditOps()`（内容类 op）与
 > `applyStyleOps()`（StyleOp 批处理）。`applyEditOps()` 已覆盖 `replace_text`、`replace_block`、
 > `replace_document`；StyleOp 的 `set_mark` / `unset_mark` / `set_block_attr` 由 `applyStyleOps()`
 > 单事务批内原子应用。`insert_block` 仍是接口预留，未在本轮实现。
-> `ed.apply_session_diff` 是 `draft_mode=open_session` 的唯一入口。它不依赖用户切换到目标窗口，
-> 但必须只作用于已打开非激活文档的 `EditSession.content`；成功后调用 `ed.persist_session_snapshot`，
-> 并由 DE 记录 previewApplied；`de.accept_draft_diff(open_session)` 只由后续用户接受或保存触发。失败时
+> `ed.apply_session_diff` 是 `draft_mode=open_session` 与 `draft_mode=headless_session` 的统一入口。它不依赖用户切换到目标窗口，
+> 作用于已打开非激活文档或按需建立的无头逻辑会话的 `EditSession.content`（无头 BDocx 经 `edHeadlessPm` 直接操作 ProseMirror JSON）；成功后调用 `ed.persist_session_snapshot`，
+> 并由 DE 记录 previewApplied；`de.accept_draft_diff(open_session | headless_session)` 只由后续用户接受或保存触发。失败时
 > 必须保持原 LogicalState 不变。
 > DE 对活动编辑器同文档同批、具稳定 blockId/逐块 before/after 的 `replace_block` 调用，必须先收齐后
 > 合成一个 `applyEditOps()` 操作序列；与下述 `block_ops` 一样只产生一次前向事务。整篇、样式、表格、
@@ -249,3 +249,4 @@ ED 会话订阅 `ws.external_change` 事件的逻辑契约：无脏态自动重�
 | 2026-11-09 | v1.18 | DOCX-NATIVE-ALIGNMENT-01：移除 `§4.4` 对 Pandoc 的归因，明确按 `native_docx` 原生 `<w:p><w:r><w:drawing>` 与 `<w:r><w:drawing>` 结构区分独立/行内图片；补充工具栏受控工作区图片选择器（`doc.import_project_image`）、`data-docx-protected` 只读锁定呈现与移除旧过渡提示文案。 |
 
 | 2026-11-10 | layout-v1 | 同步经人类确认的页面语义、来源映射和布局失败接口 |
+| 2026-11-27 | v1.19 | 文档对齐同步：新增 `ed.delete_session_snapshot` 接口、`ed.persist_session_snapshot` 补 `sessionMode`、同步 DOCX 2.0 BDocx PM JSON 快照与 Block ID 跨重开继承语义，并扩展 `ed.apply_session_diff` 覆盖 `headless_session`。 |

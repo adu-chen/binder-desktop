@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { useWorkspaceShell } from "../store/workspaceShell";
+import { workspaceShell, useWorkspaceShell } from "../store/workspaceShell";
 import { LeftRail, type RailPanelId } from "../components/shell/LeftRail";
 import { Splitter } from "../components/shell/Splitter";
 import { layoutStore, useLayoutStore } from "../store/layoutStore";
@@ -36,7 +36,7 @@ import { WorkspaceSaveAll } from "../components/shell/WorkspaceSaveAll";
  * boundary: in=ActiveWorkspaceProjectionAndViewNavigationState | out=WorkspaceBoundWorkbenchPanels | delegate=startSmListeners,stopSmListeners | does_not=store_workspace_control_state_locally
  */
 export function Workbench() {
-  const { activeWorkspace } = useWorkspaceShell();
+  const { activeWorkspace, notice } = useWorkspaceShell();
   const [activePanel, setActivePanel] = useState<RailPanelId>("files");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editorVisible, setEditorVisible] = useState(true);
@@ -210,6 +210,20 @@ export function Workbench() {
       </div>
 
       <WorkspaceSaveAll />
+      {notice && (
+        <div className="workspace-save-all failed" role="alert">
+          <div className="workspace-save-all-head">
+            <span>{notice}</span>
+            <button
+              type="button"
+              aria-label="关闭工作区提示"
+              onClick={() => workspaceShell.setNotice(null)}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
       {settingsOpen && <ModelConfig onClose={() => setSettingsOpen(false)} />}
     </div>
   );
