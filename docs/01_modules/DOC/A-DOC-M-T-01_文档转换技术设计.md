@@ -240,9 +240,11 @@ docx 进入编辑态必须按真实四方对齐的 StyleSubset 执行与告知�
 > 顺序约束：`TextStyle` 须先于依赖它的 `Color`/`FontFamily`/`FontSize`；StarterKit 禁其 v3 自带
 > `link`/`underline` 避重复。扩展集变更须与本表及 `bdocx-agent-capabilities.json` 同步（ED 承载范围 ↔ DOC 子集契约一致）。
 
-## §5 blockId 会话级生命周期与手术式 Patch（DOC-CONVERT）
+## §5 blockId 跨会话持久化与手术式 Patch（DOC-CONVERT · 2026-11-27 升级）
 
-承 A-ED-M-T-01 §11.2 与人类裁决（`裁决 5 = 10a`）：`blockId`（`data-block-id`）为**会话级（Session-Scoped）工作锚**。
+2026-11-27（`DOCX2-BLOCK-ID-HEADLESS-LOGICALSTATE-01`）取代旧 Pandoc 期“会话级工作锚（重开必换锚）”限制：
+- **段落与标题（`<w:p>`）**：使用 ECMA-376 / MS-DOCX 原生属性 `w14:paraId`（8 位大写 Hex，映射为 `b_p_<HEX8>`）落盘持久化，写回时自动补齐 `xmlns:w14`，Word/WPS 原生兼容且零视觉副作用。
+- **非段落顶级块（表格/SDT/图表/形状/文本框/封面/目录/受保护对象）**：在 ZIP 内维护轻量级 `customXml/binder-anchors.xml`（同步注册 `[Content_Types].xml` 与 `word/_rels/document.xml.rels` 并经 `ooxml_validator` 校验），重开时按 `docxIndex + kind` 优先、`kind + fingerprint` 回退匹配，表格单元格派生自稳定 `tableBlockId`，确保关闭重开与插删段落后 100% 稳定继承。
 在打开阶段，`docx_to_edit_html` / `block_backfill` 为缺少或重复 `data-block-id` 的块级元素确定性分配会话级 `blockId` 与 `data-docx-index`；
 在保存阶段，纯 Rust `native_docx` 借助会话内 `data-docx-index` 与块摘要完成未修改块的 100% 字节级 OOXML 手术式复用，不向 `.docx` XML 写入专有持久化自定义 ID；重新打开文档时通过 `block_backfill` 按确定性块序重建会话 `blockId` 供当次会话内 ED/DE/REF 使用。
 

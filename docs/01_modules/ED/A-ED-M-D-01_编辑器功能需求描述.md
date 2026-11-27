@@ -179,7 +179,7 @@ status: active
 summary: 编辑器提供会话内字符级内容锚（blockId + 块内纯文本偏移）与光标/选区位置的受控查询，供 agent 精确编辑定位与位置引用生成（选区可拖拽携带位置信息入 AG 输入面）；锚失效可感知
 source_doc: REQ-CORE-002、2026-07-03 人类需求 #1/#2/#6 与裁定 D-2（A-ED-X-L-02 §2：会话内锚定，跨会话显式延后）
 acceptance: agent 可经 {blockId,start,end} 精确定位目标字符区间（各格式统一纯文本平面）；光标/选区可按需查询；选区拖入 AG 输入面生成含位置的引用；锚失效回明确信号不静默错位
-open_issues: 跨会话字符锚（内容哈希重建）显式延后（D-2 + PI-ED-09 实测 0% 往返保留）；技术契约归 ED L2（BR-ED-DATA-004）
+open_issues: BDocx 经 DOCX 2.0（w14:paraId + customXml/binder-anchors.xml）已实现跨保存与同进程关闭重开的 blockId 稳定继承（2026-11-27 解除旧 Pandoc 期 D-2 0% 保留限制）；跨进程重启字符偏移重建仍受 X-FORBID-011 约束，技术契约归 ED L2（BR-ED-DATA-004）
 -->
 
 <!-- REQ

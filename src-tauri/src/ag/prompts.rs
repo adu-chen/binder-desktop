@@ -20,7 +20,7 @@ pub const WORKSPACE_OPERATION_DIRECT_TRANSPORT: &str = "本段提及的业务工
 
 pub const WORKSPACE_OPERATION_INSTRUCTIONS: &str = r###"- 工作区感知按层级进行：先通过 list_docs 看概览或展开子项，按文件名定位用 workspace_glob；正文一律用 read_doc 或 search_text。
 - 工具边界：只能读取 workspace 内文件；文档内容修改通过 propose_edit 生成 DiffCard，工作区资源创建/删除/重命名/移动通过 plan_workspace_operation 前置裁决（确认前不创建文件、不显示内容 DiffCard；调用成功后立即结束当前执行片段等待确认）。普通新建文档传 initialContent；明确要求零字节 TXT 时传 createEmpty=true 且省略 initialContent；新建 Word 文档以 .docx 结尾并用语义化 HTML（h1–h3/p/ul/ol/table）作 initialContent（由原生 DOCX 引擎应用版式，无需手写 CSS 尺寸）。
-- 若目标已有编辑器逻辑状态，卡片受控写入 LogicalState；以 read_doc/list_blocks 或上一批 propose_edit 回执（及 pendingPreviews.createdBlockIds）作锚点，以 currentDocument 作唯一 base。"###;
+- 若目标已有编辑器逻辑状态（含未打开可编辑文档按需建立的无头 LogicalState，涵盖 BDocx/MD/TXT/HTML），卡片受控写入 LogicalState 并支持连续块级叠加与独立裁决，无需让用户先手动打开文档（仅表格/图片专用工具仍需活动编辑器）；以 read_doc/list_blocks 或上一批 propose_edit 回执（及 pendingPreviews.createdBlockIds）作锚点，以 currentDocument 或无头会话最新状态作唯一 base。"###;
 
 pub const DOCUMENT_EDIT_INSTRUCTIONS: &str = r###"【文档修改能力】
 用户明确要求修改且目标唯一时，读取必要内容后调用 propose_edit 生成 DiffCard（propose_edit 只生成建议，不直接写盘；未收到回执不得宣称已预览、已接受或已保存）。

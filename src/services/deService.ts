@@ -44,7 +44,8 @@ async function callCommand<T>(command: string, params: Record<string, unknown>):
 }
 
 const snippet = (s: string, n = 48) => (s.length > n ? `${s.slice(0, n)}…` : s);
-// isDocxPath 已移除（2026-07-26 · D2）：BDocx background diff 不再阻断，直写盘
+// 2026-11-27（DOCX2-BLOCK-ID-HEADLESS-LOGICALSTATE-01）：常规未打开文档（含 BDocx/MD/TXT/HTML）统一经 headless_session 进入 LogicalState，
+// 仅无前端编辑模型的后台格式保留 background 路径并强制 base_disk_hash 冲突校验。
 const errMsg = (e: unknown) => {
   const x = e as { code?: string; message?: string };
   return x?.code ? `[${x.code}] ${x.message ?? ""}` : String(e);

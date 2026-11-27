@@ -1,4 +1,12 @@
 /**
+ * @GOV
+ * codes:    BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-001-DATA-ED-ED-EDIT-080, BR-ED-DATA-004-DATA-ED-ED-EDIT-080
+ * type:     DATA
+ * chain:    DOC-CONVERT, ED-EDIT
+ * rules:    BR-DOC-DATA-002, BR-ED-DATA-001, BR-ED-DATA-004
+ * boundary: in=OoxmlParagraphXmlAndNonParaBlockEntries | out=StableCrossSessionBlockIdsAndCustomXmlAnchors | does_not=write_disk_or_mutate_dom
+ */
+/**
  * DOCX 2.0 跨会话 Block ID 持久化锚点编解码（BR-DOC-DATA-002 / BR-ED-DATA-001 / BR-ED-DATA-004）。
  *
  * - 段落/标题（`<w:p>`）：使用 ECMA-376 / MS-DOCX 标准 `w14:paraId`（8 位大写十六进制，
