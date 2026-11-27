@@ -254,6 +254,20 @@ button:disabled { opacity: 0.5; cursor: default; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.app-titlebar-brand {
+  grid-column: 2;
+  justify-self: center;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--ink);
+  pointer-events: none;
+}
+.app-titlebar-brand > span {
+  display: inline-flex;
+  align-items: center;
+}
 
 @media (max-width: 900px) {
   .app-titlebar {
@@ -465,16 +479,22 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding: 0;
 }
 .rail-btn:hover { color: var(--ink-2); background: var(--bg-overlay); }
-.rail-btn.active { color: var(--ink); }
+.rail-btn.active {
+  color: var(--rust);
+  background: var(--rust-bg);
+}
 .rail-btn.active::before {
   content: "";
   position: absolute;
-  left: -8px;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
+  left: -6px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
   background: var(--rust);
 }
+.rail-btn.active .rail-btn-glyph { font-weight: 700; }
+.rail-btn.active .rail-btn-num { color: var(--rust); }
 .rail-btn-glyph {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -546,7 +566,14 @@ button:disabled { opacity: 0.5; cursor: default; }
   cursor: pointer; white-space: nowrap; max-width: 200px;
 }
 .tab:hover { color: var(--ink-2); }
-.tab.active { color: var(--ink); background: var(--bg-page); border-top-color: var(--rust); }
+.tab.active {
+  color: var(--ink);
+  background: var(--bg-page);
+  border-top-color: var(--rust);
+  /* 激活标签比标签栏矮 4px，底部对齐；顶部空隙露出 tabstrip 背景。 */
+  align-self: flex-end;
+  height: calc(var(--topbar-h) - 4.5px);
+}
 .tab-glyph { font-family: var(--font-mono); font-size: 9px; color: var(--ink-5); }
 .tab-name { overflow: hidden; text-overflow: ellipsis; }
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--rust); }
@@ -2025,7 +2052,14 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   white-space: nowrap; user-select: none;
 }
 .agtab:hover { color: var(--ink-2); background: var(--bg-overlay); }
-.agtab.active { color: var(--ink); background: var(--bg-page); border-top-color: var(--rust); }
+.agtab.active {
+  color: var(--ink);
+  background: var(--bg-page);
+  border-top-color: var(--rust);
+  /* 与编辑器标签一致：缩短标签高度并从底部对齐，顶部露出标签栏背景。 */
+  align-self: flex-end;
+  height: calc(var(--topbar-h) - 4.5px);
+}
 .agtab-title { overflow: hidden; text-overflow: ellipsis; max-width: 108px; }
 .agtab-x {
   border: none; background: transparent; color: var(--ink-5); font-size: 13px; line-height: 1;
@@ -2918,7 +2952,7 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .cbar-pop-item:hover { background: var(--bg-card); }
 .cbar-pop-item.selected { font-weight: 600; }
 .cbar-pop-hint { font-size: 11px; white-space: nowrap; }
-/* 来源标记（BR-AG-DATA-006）：下拉内辨识预设/BYOK */
+/* 来源标记（BR-AG-DATA-006）：仅 BYOK 显示来源徽标，预设不再重复标注。 */
 .cbar-pop-src { font-size: 10px; padding: 1px 4px; border-radius: 3px; background: var(--bg-card); border: 0.5px solid var(--rule); white-space: nowrap; }
 .cbar-pop-add { border-top: 0.5px dashed var(--rule); border-radius: 0 0 4px 4px; color: var(--rust); }
 /* 发送按钮三态（需求4）：空内容禁用 / 待发送 / AI 回复中。 */

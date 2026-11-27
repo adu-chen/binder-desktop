@@ -762,7 +762,7 @@ export function Composer() {
                 }}
               >
                 {currentModel?.label ?? `模型不可用：${agentModelKey}`}{" "}
-                {currentModel && <span className="label cbar-pop-src">{currentModel.source === "byok" ? "BYOK" : "预设"}</span>}{" "}
+                {currentModel?.source === "byok" && <span className="label cbar-pop-src">BYOK</span>}{" "}
                 <span className="cbar-caret">▾</span>
               </button>
               {resumingClarification && <span className="label" title="补充说明会沿用原回合模型">续行沿用原模型</span>}
@@ -783,7 +783,7 @@ export function Composer() {
                       >
                         {agentModelKey === key ? "✓ " : ""}
                         {m.label}
-                        <span className="label cbar-pop-src">{m.source === "byok" ? "BYOK" : "预设"}</span>
+                        {m.source === "byok" && <span className="label cbar-pop-src">BYOK</span>}
                         <span className="label cbar-pop-hint">{key}</span>
                       </button>
                     );

@@ -436,8 +436,10 @@ describe("Composer · 引用令牌", () => {
     renderComposer();
     const selector = screen.getByTitle("模型选择");
     expect(selector.textContent).toContain("DeepSeek Chat");
+    expect(selector.textContent).not.toContain("预设");
     fireEvent.click(selector);
     await waitFor(() => expect(screen.getByText("DeepSeek Flash（网关）")).toBeTruthy());
+    expect(screen.getByRole("menu").textContent).not.toContain("预设");
     expect(agServiceMock.listPresetModels).toHaveBeenCalledTimes(1);
     expect(modelStore.getSnapshot().selectedKey).toBe(chatKey);
     expect(modelKey(modelStore.resolveFor("agentEdit"))).toBe(chatKey);

@@ -143,7 +143,7 @@ export function ModelConfig({ onClose }: { onClose: () => void }) {
         >
           {selectedKey === key ? "✓ " : ""}
           {m.label}
-          <span className="label modelcfg-src">{m.source === "byok" ? "BYOK" : "预设"}</span>
+          {m.source === "byok" && <span className="label modelcfg-src">BYOK</span>}
           {capBadges.length > 0 && <span className="label modelcfg-cap">{capBadges.join(" · ")}</span>}
           <span className="label modelcfg-key">{key}</span>
         </button>
@@ -186,7 +186,7 @@ export function ModelConfig({ onClose }: { onClose: () => void }) {
             const key = modelKey(m);
             return (
               <option key={key} value={key}>
-                {m.label}（{m.source === "byok" ? "BYOK" : "预设"}）
+                {m.label}{m.source === "byok" ? "（BYOK）" : ""}
               </option>
             );
           })}

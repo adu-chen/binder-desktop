@@ -221,7 +221,7 @@ export function Workbench() {
       className={"workbench" + (sideOnly ? " is-side-only" : "")}
       style={{ "--side-w": `${sideW}px`, "--chat-w": `${chatW}px` } as CSSProperties}
     >
-      <AppTitleBar />
+      <AppTitleBar brand />
 
       <div className="workbench-pane-toggles">
         <button
