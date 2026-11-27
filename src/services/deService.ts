@@ -112,7 +112,8 @@ function replaceTextBlock(content: string, blockIndex: number | undefined, nextT
 
 function applyOpenSessionPatch(diff: DiffView, content: string, editFormat: string, contentFormat: string): string | null {
   if (diff.patchKind === "block_ops" || diff.patchKind === "style_ops" || diff.patchKind === "table_ops" || diff.patchKind === "image_ops") return null;
-  const isRich = contentFormat === "html" || editFormat === "html" || editFormat === "html_file";
+  // html_file 在无头/纯源码态下 contentFormat === "text"，应允许按文本行/整文档补丁应用。
+  const isRich = contentFormat === "html" || editFormat === "html";
   if (isRich) return null;
   if (diff.patchKind === "replace_document") return diff.after;
   if (diff.patchKind === "replace_block") {

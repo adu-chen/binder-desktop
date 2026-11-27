@@ -218,7 +218,9 @@ export async function openWorkspace(): Promise<void> {
       await hydrateAgentHistory();
     });
   } catch (e) {
-    console.error(`ws.open_workspace failed ${ipcMessage(e)}`);
+    const msg = ipcMessage(e);
+    console.error(`ws.open_workspace failed ${msg}`);
+    workspaceShell.setNotice(`打开工作区失败：${msg}`);
   }
 }
 
@@ -246,7 +248,9 @@ export async function switchWorkspace(workspaceId: string): Promise<void> {
       await hydrateAgentHistory();
     });
   } catch (e) {
-    console.error(`ws.switch_workspace failed ${ipcMessage(e)}`);
+    const msg = ipcMessage(e);
+    console.error(`ws.switch_workspace failed ${msg}`);
+    workspaceShell.setNotice(`切换工作区失败：${msg}`);
   }
 }
 

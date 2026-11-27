@@ -164,12 +164,13 @@ describe("edStore · 多文档会话 (PI-FE-27)", () => {
     });
   });
 
-  it("closeSession 保留会话缓存；关活动会话则置空活动", () => {
+  it("closeSession 保留会话缓存并降级为 isHeadless；关活动会话则置空活动", () => {
     edStore.loadDoc("a.md", "A", 1);
     edStore.loadDoc("b.md", "B", 2);
     edStore.closeSession("b.md");
     let s = edStore.getSnapshot();
     expect(s.sessions["b.md"]?.content).toBe("B");
+    expect(s.sessions["b.md"]?.isHeadless).toBe(true);
     expect(s.openPath).toBeNull();
     expect(s.tabState).toBe("normal");
     edStore.setActivePath("a.md");

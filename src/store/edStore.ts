@@ -643,11 +643,16 @@ export const edStore = {
     patchSession(path, { tabState });
   },
   /** 关闭某文档会话（关闭标签时调用）；若为活动会话则置空活动（相邻激活由 tabsStore 决定）。
-   *  审计修复（2026-07-26 · D11）：不 delete session，保留缓存逻辑状态供重开时 setActivePath 复用。
+   *  审计修复（2026-07-26 · D11）：不 delete session，保留缓存逻辑状态供重开时复用并降级为 isHeadless=true，
+   *  使关标签后的后台修改能被 FileTree 徽标、全部保存与关闭流程统一感知。
    *  workspace 切换时 reset() 全清，不会跨 workspace 污染。 */
   closeSession(path: string) {
-    if (!state.sessions[path]) return;
-    const sessions = { ...state.sessions };
+    const cur = state.sessions[path];
+    if (!cur) return;
+    const sessions = {
+      ...state.sessions,
+      [path]: { ...cur, isHeadless: true },
+    };
     commit({
       sessions,
       activePath: state.activePath === path ? null : state.activePath,

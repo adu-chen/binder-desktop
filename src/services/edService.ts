@@ -986,7 +986,9 @@ async function performSaveAll(): Promise<SaveAllResult> {
     try {
       const outcome = candidate.isActive
         ? await saveActiveCandidate(candidate.relPath)
-        : await saveSessionInBackground(candidate.relPath);
+        : session.isHeadless
+          ? await saveHeadlessSession(candidate.relPath)
+          : await saveSessionInBackground(candidate.relPath);
       if (outcome.ok) {
         result.saved.push(candidate.relPath);
       } else {

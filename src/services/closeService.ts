@@ -183,24 +183,31 @@ export async function submitDecision(decision: CloseDecision): Promise<void> {
       await rejectAllDiffs();
     }
 
+    // 合并初始快照与裁决后新变脏的内存会话（含无头会话），避免 acceptAllDiffs 新产生的脏文档被漏保存。
+    const dirtyPaths = new Set(snap.dirtyDocuments.map((doc) => doc.relPath));
+    for (const [relPath, session] of Object.entries(edStore.getSnapshot().sessions)) {
+      if (isDirtyTabState(session.tabState)) dirtyPaths.add(relPath);
+    }
+
     if (decision === "acceptAllAndSave" || decision === "rejectAllAndSave") {
       const failures: string[] = [];
-      for (const doc of snap.dirtyDocuments) {
-        const hasUiTab = tabsStore.getSnapshot().tabs.some((t) => t.kind === "doc" && t.path === doc.relPath);
+      for (const relPath of dirtyPaths) {
+        const hasUiTab = tabsStore.getSnapshot().tabs.some((t) => t.kind === "doc" && t.path === relPath);
         const result = hasUiTab
-          ? await activateAndSave(doc.relPath)
-          : await saveHeadlessSession(doc.relPath);
-        if (!result.ok) failures.push(`${doc.relPath}: ${result.message ?? "保存失败"}`);
+          ? await activateAndSave(relPath)
+          : await saveHeadlessSession(relPath);
+        if (!result.ok) failures.push(`${relPath}: ${result.message ?? "保存失败"}`);
       }
       if (failures.length > 0) {
         closeStore.setFailed(`保存失败：${failures.join("；")}`);
         return;
       }
+      await flushEditorStateBeforeExit();
     } else {
       // rejectAllAndDiscard：显式放弃未保存修改（terminal_reason=user_discarded_on_close）。
       await callCommand("ws.discard_unsaved_sessions");
-      for (const doc of snap.dirtyDocuments) {
-        edStore.setTabState(doc.relPath, "normal");
+      for (const relPath of dirtyPaths) {
+        edStore.setTabState(relPath, "normal");
       }
     }
   } catch (e) {

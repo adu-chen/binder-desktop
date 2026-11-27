@@ -236,6 +236,49 @@ describe("closeService.submitDecision（BR-SYS-STATE-004 决策 + 复核）", ()
     await submitDecision("rejectAllAndDiscard");
     expect(invokeMock).not.toHaveBeenCalled();
   });
+
+  it("acceptAllAndSave：合并 acceptAllDiffs 后新变脏的无头会话并保存 + flush 后复核通过", async () => {
+    // 初始弹窗快照里 dirtyDocuments 为空，但无头文档 note.md 在 acceptAllDiffs 后变为 dirty
+    edStore.loadHeadlessDoc("note.md", "旧内容", 1, "text", "text");
+    const sess = edStore.getSnapshot().sessions["note.md"];
+    deStore.addDiff({
+      diffId: "d-headless",
+      blockId: "",
+      relPath: "note.md",
+      title: "修改 note.md",
+      before: "旧内容",
+      after: "新内容",
+      state: "pending",
+      patchKind: "replace_document",
+      draftMode: "headless_session",
+      baseSessionVersion: sess.sessionVersion,
+      baseContentHash: sess.contentHash,
+    });
+    closeStore.setAwaitingDecision(1, []);
+
+    const savedPaths: string[] = [];
+    invokeMock.mockImplementation(async (command, arg) => {
+      if (command !== "dispatch") return undefined;
+      const req = (arg as { request: { command: string; params?: Record<string, unknown> } }).request;
+      if (req.command === "ed.persist_session_snapshot") return ok({ ok: true });
+      if (req.command === "de.accept_draft_diff") return ok({ accepted: true });
+      if (req.command === "ws.save_doc") {
+        savedPaths.push(String(req.params?.relPath ?? ""));
+        return ok({ baseline: "2" });
+      }
+      if (req.command === "sys.inspect_close") {
+        return ok({ pendingDiffCount: 0, awaitingSaveCount: 0, dirtyDocuments: [] });
+      }
+      return ok({});
+    });
+
+    await submitDecision("acceptAllAndSave");
+
+    expect(savedPaths).toEqual(["note.md"]);
+    expect(workspaceServiceMock.flushEditorStateBeforeExit).toHaveBeenCalled();
+    expect(windowMock.close).toHaveBeenCalled();
+    expect(closeStore.getSnapshot().phase).toBe("closing");
+  });
 });
 
 describe("closeService.forceQuit（2026-07-20 人类决策 3，BR-SYS-STATE-006）", () => {
