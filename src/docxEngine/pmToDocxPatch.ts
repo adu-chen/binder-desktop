@@ -354,6 +354,68 @@ async function buildImageRunXml(ctx: PackagePatchContext, imgNode: JSONContent):
       ? `<a:srcRect l="${cropL}" t="${cropT}" r="${cropR}" b="${cropB}"/>`
       : "";
 
+  const rot = Number(attrs.rotation ?? 0) || 0;
+  const flipH = Boolean(attrs.flipH);
+  const flipV = Boolean(attrs.flipV);
+  const xfrmAttrs = [
+    rot ? `rot="${Math.round(((rot % 360) + 360) % 360 * 60000)}"` : "",
+    flipH ? `flipH="1"` : "",
+    flipV ? `flipV="1"` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const xfrmOpen = xfrmAttrs ? `<a:xfrm ${xfrmAttrs}>` : "<a:xfrm>";
+
+  const stylePreset = typeof attrs.stylePreset === "string" ? attrs.stylePreset : "none";
+  const borderWidth = Math.max(0, Math.min(8, Number(attrs.borderWidth ?? 0) || 0));
+  const borderHex = parseHex6(attrs.borderColor);
+  const borderStyle = attrs.borderStyle === "dashed" ? "dash" : attrs.borderStyle === "dotted" ? "sysDot" : "solid";
+  const borderRadius = Math.max(0, Math.min(50, Number(attrs.borderRadius ?? 0) || 0));
+  const shadow = typeof attrs.shadow === "string" ? attrs.shadow : "none";
+  const opacity = Math.max(10, Math.min(100, Number(attrs.opacity ?? 100) || 100));
+  const filterPreset = typeof attrs.filterPreset === "string" ? attrs.filterPreset : "none";
+  const brightness = Math.max(50, Math.min(150, Number(attrs.brightness ?? 100) || 100));
+  const contrast = Math.max(50, Math.min(150, Number(attrs.contrast ?? 100) || 100));
+
+  const geomPrst = stylePreset === "circle" || borderRadius >= 50 ? "ellipse" : borderRadius > 0 ? "roundRect" : "rect";
+  const lnXml =
+    borderWidth > 0 && borderHex
+      ? `<a:ln w="${Math.round(borderWidth * 9525)}"><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill><a:prstDash val="${borderStyle}"/></a:ln>`
+      : "";
+  const effectXml =
+    shadow && shadow !== "none"
+      ? `<a:effectLst><a:outerShdw blurRad="${shadow === "elevated" ? 152400 : 101600}" dist="${shadow === "elevated" ? 76200 : 38100}" dir="5400000" algn="tl"><a:srgbClr val="0F172A"><a:alpha val="${shadow === "elevated" ? 32000 : 22000}"/></a:srgbClr></a:outerShdw></a:effectLst>`
+      : "";
+  const blipChildren = [
+    opacity < 100 ? `<a:alphaModFix amt="${opacity * 1000}"/>` : "",
+    filterPreset === "grayscale" ? "<a:grayscl/>" : "",
+  ].join("");
+  const blipXml = blipChildren
+    ? `<a:blip r:embed="${relId}">${blipChildren}</a:blip>`
+    : `<a:blip r:embed="${relId}"/>`;
+
+  const hasImgStyleMeta =
+    rot !== 0 || flipH || flipV || stylePreset !== "none" || borderWidth > 0 || borderRadius > 0
+    || shadow !== "none" || opacity < 100 || filterPreset !== "none" || brightness !== 100 || contrast !== 100;
+  const imgStyleMetaAttr = hasImgStyleMeta
+    ? ` title="${escapeXml(JSON.stringify({
+        binderImgStyle: 1,
+        rotation: rot,
+        flipH,
+        flipV,
+        stylePreset,
+        borderColor: borderHex ? `#${borderHex}` : "",
+        borderWidth,
+        borderStyle: attrs.borderStyle || "solid",
+        borderRadius,
+        shadow,
+        opacity,
+        filterPreset,
+        brightness,
+        contrast,
+      }))}"`
+    : "";
+
   ctx.neededNamespaces.add("wp");
   ctx.neededNamespaces.add("a");
   ctx.neededNamespaces.add("pic");
@@ -364,13 +426,13 @@ async function buildImageRunXml(ctx: PackagePatchContext, imgNode: JSONContent):
     + `<wp:inline distT="0" distB="0" distL="0" distR="0">`
     + `<wp:extent cx="${cx}" cy="${cy}"/>`
     + `<wp:effectExtent l="0" t="0" r="0" b="0"/>`
-    + `<wp:docPr id="${docPrId}" name="${escapeXml(mediaName)}"${descrAttr}/>`
+    + `<wp:docPr id="${docPrId}" name="${escapeXml(mediaName)}"${descrAttr}${imgStyleMetaAttr}/>`
     + `<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`
     + `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">`
     + `<pic:pic>`
     + `<pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${escapeXml(mediaName)}"${descrAttr}/><pic:cNvPicPr/></pic:nvPicPr>`
-    + `<pic:blipFill><a:blip r:embed="${relId}"/>${srcRectXml}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
-    + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>`
+    + `<pic:blipFill>${blipXml}${srcRectXml}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
+    + `<pic:spPr>${xfrmOpen}<a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="${geomPrst}"><a:avLst/></a:prstGeom>${lnXml}${effectXml}</pic:spPr>`
     + `</pic:pic>`
     + `</a:graphicData></a:graphic>`
     + `</wp:inline>`
@@ -637,9 +699,15 @@ function buildShapeBlockXml(ctx: PackagePatchContext, node: JSONContent): string
   const attrs = node.attrs ?? {};
   const widthPt = Math.round(((Number(attrs.width) || 160) * 72) / 96);
   const heightPt = Math.round(((Number(attrs.height) || 90) * 72) / 96);
-  const fill = `#${parseHex6(attrs.fillColor) ?? "E0F2FE"}`;
+  const noFill = attrs.fillColor === "none";
+  const fillAttr = noFill ? 'filled="f"' : `fillcolor="#${parseHex6(attrs.fillColor) ?? "E0F2FE"}"`;
+  const rawStrokeW = attrs.strokeWidthPx;
+  const noStroke = rawStrokeW !== null && rawStrokeW !== undefined && Number(rawStrokeW) === 0;
   const stroke = `#${parseHex6(attrs.strokeColor) ?? "0369A1"}`;
-  const strokePt = Math.max(0.5, Number(attrs.strokeWidthPx ?? 1) * 0.75);
+  const strokePt = Math.max(0.5, Number(rawStrokeW ?? 1) * 0.75);
+  const strokeAttr = noStroke ? 'stroked="f"' : `strokecolor="${stroke}" strokeweight="${strokePt}pt"`;
+  const dashStyle = attrs.strokeDash === "dashed" ? "dash" : attrs.strokeDash === "dotted" ? "dot" : null;
+  const strokeEl = dashStyle && !noStroke ? `<v:stroke dashstyle="${dashStyle}"/>` : "";
   const rotStyle = typeof attrs.rotation === "number" && Number.isFinite(attrs.rotation) && attrs.rotation !== 0
     ? `;rotation:${attrs.rotation}deg`
     : "";
@@ -647,13 +715,24 @@ function buildShapeBlockXml(ctx: PackagePatchContext, node: JSONContent): string
   const preset = typeof attrs.preset === "string" ? attrs.preset : "rect";
   const shapeId = `binder_shape_${ctx.nextDocPrId++}`;
   ctx.neededNamespaces.add("v");
+  const rPrParts: string[] = [];
+  if (attrs.textBold) rPrParts.push("<w:b/>");
+  const textColorHex = parseHex6(attrs.textColor);
+  if (textColorHex) rPrParts.push(`<w:color w:val="${textColorHex}"/>`);
+  const textSizePx = Number(attrs.textSizePx ?? 12);
+  if (Number.isFinite(textSizePx) && textSizePx > 0 && textSizePx !== 12) {
+    const halfPts = Math.max(12, Math.round(textSizePx * 1.5));
+    rPrParts.push(`<w:sz w:val="${halfPts}"/><w:szCs w:val="${halfPts}"/>`);
+  }
+  const rPr = rPrParts.length ? `<w:rPr>${rPrParts.join("")}</w:rPr>` : "";
   const innerPara = text
-    ? `<w:p><w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`
+    ? `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r>${rPr}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`
     : "<w:p/>";
+  const outerAlign = attrs.align === "center" || attrs.align === "right" ? `<w:pPr><w:jc w:val="${attrs.align}"/></w:pPr>` : "";
   return (
-    `<w:p><w:r><w:pict>`
-    + `<v:shape id="${shapeId}" alt="${escapeXml(preset)}" style="width:${widthPt}pt;height:${heightPt}pt${rotStyle}" fillcolor="${fill}" strokecolor="${stroke}" strokeweight="${strokePt}pt">`
-    + `<v:textbox><w:txbxContent>${innerPara}</w:txbxContent></v:textbox>`
+    `<w:p>${outerAlign}<w:r><w:pict>`
+    + `<v:shape id="${shapeId}" alt="${escapeXml(preset)}" style="width:${widthPt}pt;height:${heightPt}pt${rotStyle}" ${fillAttr} ${strokeAttr}>`
+    + `${strokeEl}<v:textbox><w:txbxContent>${innerPara}</w:txbxContent></v:textbox>`
     + `</v:shape>`
     + `</w:pict></w:r></w:p>`
   );
@@ -775,6 +854,21 @@ function imageNodeChangedFromOoxml(imgOrig: string, imgNode: JSONContent): boole
     const targetCx = Math.max(95250, Math.round(parseImagePxDimension(attrs.width, 480) * 9525));
     const origCxMatch = /<wp:extent\b[^>]*\bcx="(\d+)"/.exec(imgOrig);
     if (origCxMatch && Math.abs(Number(origCxMatch[1]) - targetCx) > 9525) return true;
+  }
+  if (
+    Number(attrs.rotation ?? 0) !== 0
+    || Boolean(attrs.flipH)
+    || Boolean(attrs.flipV)
+    || (attrs.stylePreset && attrs.stylePreset !== "none")
+    || Number(attrs.borderWidth ?? 0) > 0
+    || Number(attrs.borderRadius ?? 0) > 0
+    || (attrs.shadow && attrs.shadow !== "none")
+    || Number(attrs.opacity ?? 100) < 100
+    || (attrs.filterPreset && attrs.filterPreset !== "none")
+    || Number(attrs.brightness ?? 100) !== 100
+    || Number(attrs.contrast ?? 100) !== 100
+  ) {
+    return true;
   }
   const hasCrop = ["cropLeft", "cropTop", "cropRight", "cropBottom"].some((k) => Number(attrs[k] ?? 0) > 0);
   if (hasCrop) {

@@ -2874,7 +2874,7 @@ describe("ED-FNPLOT-RIBBON-01: 函数图像独立动态工具栏（与图片格�
       );
       expect(screen.getByRole("tab", { name: "图片格式" })).toBeTruthy();
       expect(screen.queryByRole("tab", { name: "函数图像" })).toBeNull();
-      expect(screen.getByRole("button", { name: "替换图片" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /替换.*图片/ })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "编辑函数图像" })).toBeNull();
     } finally {
       editor.destroy();
@@ -3236,6 +3236,163 @@ describe("ED-HF-RIBBON-01: 页眉页脚编辑能力与动态工具栏升级", ()
       expect(onChangeHeaderFooterTarget).toHaveBeenCalledWith("footer");
     } finally {
       editor.destroy();
+    }
+  });
+});
+
+// covers: BR-ED-DATA-003, BR-DOC-DATA-002
+describe("ED-SHAPE-RIBBON-01: 形状编辑能力与「形状格式」动态工具栏升级", () => {
+  it("EditorToolbar 形状格式 6 分组支持样式库、无填充、阴影、文字样式、对齐、翻转与精确旋转且保持 NodeSelection", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { NodeSelection } = await import("@tiptap/pm/state");
+    const { buildEditorExtensions } = await import("./extensions");
+    const { EditorToolbar } = await import("./EditorToolbar");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "shape",
+            attrs: {
+              preset: "rect",
+              width: 160,
+              height: 90,
+              fillColor: "#E0F2FE",
+              strokeColor: "#0369A1",
+              text: "初始图形",
+            },
+          },
+        ],
+      },
+    });
+
+    try {
+      const shapePos = 0;
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, shapePos)));
+
+      render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByRole("tab", { name: "形状格式" })).toBeTruthy();
+      expect(screen.getByRole("listbox", { name: "形状样式库" })).toBeTruthy();
+
+      // 1) 套用「深蓝强调」卡片（自动配白字）
+      fireEvent.click(screen.getByRole("option", { name: "套用 深蓝强调" }));
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.fillColor).toBe("#156082");
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.textColor).toBe("#FFFFFF");
+      expect(editor.state.selection instanceof NodeSelection).toBe(true);
+
+      // 2) 切换无填充 & 阴影
+      fireEvent.click(screen.getByRole("button", { name: "切换透明背景（无填充）" }));
+      fireEvent.click(screen.getByRole("button", { name: "启用或关闭形状柔和阴影" }));
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.fillColor).toBe("none");
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.shadow).toBe(true);
+
+      // 3) 编辑形状文字与粗体
+      const textInput = screen.getByLabelText("形状内文字") as HTMLInputElement;
+      fireEvent.change(textInput, { target: { value: "核心流程" } });
+      fireEvent.blur(textInput);
+      fireEvent.click(screen.getByRole("button", { name: "形状文字粗体" }));
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.text).toBe("核心流程");
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.textBold).toBe(true);
+
+      // 4) 对齐、翻转、精确旋转与重置变换
+      fireEvent.click(screen.getByRole("button", { name: "形状居中" }));
+      fireEvent.click(screen.getByRole("button", { name: "形状水平翻转" }));
+      fireEvent.click(screen.getByRole("button", { name: "形状垂直翻转" }));
+      fireEvent.change(screen.getByLabelText("形状旋转角度"), { target: { value: "45" } });
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.align).toBe("center");
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.flipH).toBe(true);
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.flipV).toBe(true);
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.rotation).toBe(45);
+
+      fireEvent.click(screen.getByRole("button", { name: "重置形状变换" }));
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.rotation).toBe(0);
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.flipH).toBe(false);
+      expect(editor.state.doc.nodeAt(shapePos)?.attrs?.flipV).toBe(false);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("shapeNodeView 支持双击形状画布内联直编文字，且 pmToDocxPatch 写回无填充/虚线/对齐/文字样式", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+    const { patchDocxFromPmJson } = await import("../../docxEngine/pmToDocxPatch");
+    const JSZip = (await import("jszip")).default;
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const editor = new Editor({
+      element: host,
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "shape",
+            attrs: {
+              preset: "roundRect",
+              width: 180,
+              height: 90,
+              fillColor: "none",
+              strokeColor: "#334155",
+              strokeWidthPx: 2,
+              strokeDash: "dashed",
+              align: "center",
+              text: "旧文本",
+              textColor: "#156082",
+              textSizePx: 16,
+              textBold: true,
+            },
+          },
+        ],
+      },
+    });
+
+    try {
+      const shapeEl = host.querySelector(".ed-shape-node") as HTMLElement;
+      expect(shapeEl).toBeTruthy();
+      fireEvent.doubleClick(shapeEl);
+      const inlineInput = host.querySelector(".ed-shape-inline-input") as HTMLInputElement;
+      expect(inlineInput).toBeTruthy();
+      expect(inlineInput.value).toBe("旧文本");
+
+      fireEvent.change(inlineInput, { target: { value: "双击直编成功" } });
+      fireEvent.keyDown(inlineInput, { key: "Enter" });
+      expect(editor.state.doc.nodeAt(0)?.attrs?.text).toBe("双击直编成功");
+
+      // 验证 OOXML 写回
+      const baseZip = new JSZip();
+      baseZip.file(
+        "word/document.xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>init</w:t></w:r></w:p></w:body></w:document>',
+      );
+      baseZip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>');
+      baseZip.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>');
+      const baseBytes = await baseZip.generateAsync({ type: "uint8array" });
+
+      const patched = await patchDocxFromPmJson(baseBytes, editor.getJSON());
+      const outZip = await JSZip.loadAsync(patched.bytes);
+      const outXml = await outZip.file("word/document.xml")!.async("string");
+      expect(outXml).toContain('filled="f"');
+      expect(outXml).toContain('<v:stroke dashstyle="dash"/>');
+      expect(outXml).toContain('<w:jc w:val="center"/>');
+      expect(outXml).toContain("<w:b/>");
+      expect(outXml).toContain('<w:color w:val="156082"/>');
+      expect(outXml).toContain("双击直编成功");
+    } finally {
+      editor.destroy();
+      host.remove();
     }
   });
 });

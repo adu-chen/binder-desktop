@@ -1,13 +1,73 @@
 import { DOMSerializer } from "@tiptap/pm/model";
+import { NodeSelection } from "@tiptap/pm/state";
 import type { NodeViewRendererProps } from "@tiptap/core";
 
-/** Pointer moves preview locally. Releasing commits one geometry transaction. */
+/** Pointer moves preview locally. Releasing commits one geometry transaction. Double-click edits shape text inline. */
 export function shapeNodeView({ editor, node, getPos }: NodeViewRendererProps) {
   const dom = DOMSerializer.fromSchema(editor.schema).serializeNode(node) as HTMLElement;
   const svg = dom.querySelector("svg")!;
   dom.contentEditable = "false";
   const handles = dom.ownerDocument.createElement("span");
   handles.className = "ed-shape-handles";
+  let inlineInput: HTMLInputElement | null = null;
+
+  const openInlineTextEditor = () => {
+    if (!editor.isEditable || inlineInput) return;
+    const input = dom.ownerDocument.createElement("input");
+    input.type = "text";
+    input.className = "ed-shape-inline-input";
+    input.setAttribute("aria-label", "编辑形状文字");
+    input.value = String(node.attrs.text ?? "");
+    inlineInput = input;
+
+    let finished = false;
+    const close = (commit: boolean) => {
+      if (finished) return;
+      finished = true;
+      const nextText = input.value;
+      input.remove();
+      inlineInput = null;
+      if (!commit) return;
+      const pos = getPos();
+      if (typeof pos !== "number") return;
+      const fresh = editor.state.doc.nodeAt(pos);
+      if (!fresh || fresh.type.name !== "shape") return;
+      if (nextText !== String(fresh.attrs.text ?? "")) {
+        const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...fresh.attrs, text: nextText });
+        try {
+          tr.setSelection(NodeSelection.create(tr.doc, pos));
+        } catch {
+          // 忽略选区恢复异常
+        }
+        editor.view.dispatch(tr);
+      }
+    };
+
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        close(true);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        close(false);
+      }
+    });
+    input.addEventListener("pointerdown", (e) => e.stopPropagation());
+    input.addEventListener("mousedown", (e) => e.stopPropagation());
+    input.addEventListener("blur", () => close(true));
+
+    dom.append(input);
+    input.focus();
+    input.select();
+  };
+
+  dom.addEventListener("dblclick", (event) => {
+    if (event.target instanceof Element && handles.contains(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openInlineTextEditor();
+  });
   const applyBoxSize = (w: number, h: number) => {
     dom.style.width = `${w}px`;
     dom.style.height = `${h}px`;
@@ -90,7 +150,9 @@ export function shapeNodeView({ editor, node, getPos }: NodeViewRendererProps) {
     dom,
     selectNode: () => dom.classList.add("ProseMirror-selectednode"),
     deselectNode: () => dom.classList.remove("ProseMirror-selectednode"),
-    stopEvent: (event: Event) => event.target instanceof Element && handles.contains(event.target),
+    stopEvent: (event: Event) =>
+      (event.target instanceof Element && handles.contains(event.target))
+      || (inlineInput !== null && event.target instanceof Node && inlineInput.contains(event.target)),
     ignoreMutation: () => true,
   };
 }

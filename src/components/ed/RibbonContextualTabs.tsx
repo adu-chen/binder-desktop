@@ -1,7 +1,16 @@
 import { useEffect, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { NodeSelection } from "@tiptap/pm/state";
-import { encodeFnPlotAlt, clampImageCropPercent } from "./extensions/ResizableImage";
+import {
+  encodeFnPlotAlt,
+  clampImageCropPercent,
+  IMAGE_STYLE_PRESETS,
+  IMAGE_FILTER_PRESETS,
+  IMAGE_CROP_MODE_EVENT,
+  type ImageBorderStyle,
+  type ImageShadowPreset,
+  type ImageStylePreset,
+} from "./extensions/ResizableImage";
 import { normalizeTableCellShading } from "./extensions/TableCellShading";
 import { activeTableSnapshot } from "../../services/edTableOps";
 import {
@@ -34,6 +43,12 @@ import {
   type FunctionPlotSpec,
 } from "./FunctionPlotDialog";
 import { RibbonDropdown, RibbonMenu } from "./EditorToolbar";
+import {
+  SHAPE_PRESET_OPTIONS,
+  SHAPE_STYLE_PRESETS,
+  type ShapeAlign,
+  type ShapeStrokeDash,
+} from "./extensions/Shape";
 import {
   CHART_PALETTES,
   CHART_STYLE_PRESETS,
@@ -74,7 +89,8 @@ export const IMAGE_WRAP_OPTIONS = [
   { value: "front", label: "浮于文字上方" },
 ] as const;
 
-const SHAPE_OUTLINE_WEIGHTS = [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6] as const;
+const SHAPE_OUTLINE_WEIGHTS = [0, 0.5, 1, 1.5, 2.25, 3, 4.5, 6] as const;
+const SHAPE_TEXT_SIZES = [10, 12, 14, 16, 18, 20, 24] as const;
 
 const CELL_SHADING_PRESETS = [
   { label: "无颜色", hex: "" },
@@ -962,6 +978,341 @@ function FunctionPlotContextualPanel({
   );
 }
 
+/** 升级后的形状格式动态上下文面板（6 分组：形状样式库 / 类型与效果 / 填充与轮廓 / 形状文字 / 排列与翻转 / 尺寸）。 */
+function ShapeContextualPanel({
+  editor,
+  pos,
+}: {
+  editor: Editor;
+  pos: number;
+}) {
+  const shapeNode = editor.state.doc.nodeAt(pos);
+  const sa = (shapeNode && shapeNode.type.name === "shape" ? shapeNode.attrs : null) as Record<string, unknown> | null;
+  const currentText = String(sa?.text ?? "");
+  const [textDraft, setTextDraft] = useState(currentText);
+
+  useEffect(() => {
+    setTextDraft(currentText);
+  }, [pos, currentText]);
+
+  if (!sa) return null;
+
+  const updateShape = (patch: Record<string, unknown>) => {
+    const fresh = editor.state.doc.nodeAt(pos);
+    if (!fresh || fresh.type.name !== "shape") return;
+    const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...fresh.attrs, ...patch });
+    try {
+      tr.setSelection(NodeSelection.create(tr.doc, pos));
+    } catch {
+      // 忽略选区恢复异常
+    }
+    editor.view.dispatch(tr);
+  };
+
+  const commitTextDraft = () => {
+    if (textDraft === currentText) return;
+    updateShape({ text: textDraft });
+  };
+
+  const preset = String(sa.preset ?? "rect");
+  const isNoFill = sa.fillColor === "none";
+  const fillColor = isNoFill ? "#E0F2FE" : String(sa.fillColor || "#E0F2FE");
+  const strokeColor = String(sa.strokeColor || "#0369A1");
+  const strokeWidthPx = sa.strokeWidthPx === null || sa.strokeWidthPx === undefined ? 1 : Number(sa.strokeWidthPx);
+  const strokeDash: ShapeStrokeDash =
+    sa.strokeDash === "dashed" || sa.strokeDash === "dotted" ? sa.strokeDash : "solid";
+  const shadow = Boolean(sa.shadow);
+  const align: ShapeAlign = sa.align === "center" || sa.align === "right" ? sa.align : "left";
+  const textColor = String(sa.textColor || "#0F172A");
+  const textSizePx = Number(sa.textSizePx ?? 12) || 12;
+  const textBold = Boolean(sa.textBold);
+  const rotation = Math.round(Number(sa.rotation ?? 0));
+  const flipH = Boolean(sa.flipH);
+  const flipV = Boolean(sa.flipV);
+
+  return (
+    <>
+      <CtxGroup label="形状样式">
+        <div className="ed-shape-style-gallery" role="listbox" aria-label="形状样式库">
+          {SHAPE_STYLE_PRESETS.map((style) => {
+            const isActive =
+              (style.fillColor === "none" ? isNoFill : fillColor.toUpperCase() === style.fillColor.toUpperCase()) &&
+              strokeColor.toUpperCase() === style.strokeColor.toUpperCase() &&
+              shadow === style.shadow;
+            return (
+              <button
+                key={style.id}
+                type="button"
+                role="option"
+                aria-selected={isActive}
+                className={`ed-shape-style-card${isActive ? " is-active" : ""}`}
+                title={`套用「${style.label}」`}
+                aria-label={`套用 ${style.label}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() =>
+                  updateShape({
+                    fillColor: style.fillColor,
+                    strokeColor: style.strokeColor,
+                    strokeWidthPx: style.strokeWidthPx,
+                    textColor: style.textColor,
+                    shadow: style.shadow,
+                  })
+                }
+              >
+                <span
+                  className="ed-shape-style-mini"
+                  style={{
+                    background: style.fillColor === "none" ? "transparent" : style.fillColor,
+                    borderColor: style.strokeColor,
+                    color: style.textColor,
+                    boxShadow: style.shadow ? "0 2px 4px rgba(15,23,42,0.22)" : "none",
+                  }}
+                  aria-hidden="true"
+                >
+                  Aa
+                </span>
+                <span className="ed-shape-style-name">{style.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="类型与效果">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <RibbonDropdown
+              icon="shapes"
+              title="更换形状类型"
+              ariaLabel="更换形状"
+              value={preset}
+              width={96}
+              options={SHAPE_PRESET_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+              onChange={(val) => updateShape({ preset: val })}
+            />
+            <CtxMedBtn
+              icon="borderNone"
+              label="无填充"
+              title="切换透明背景（无填充）"
+              active={isNoFill}
+              onClick={() => updateShape({ fillColor: isNoFill ? "#E0F2FE" : "none" })}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <RibbonDropdown
+              icon="hrLine"
+              title="轮廓线型"
+              ariaLabel="轮廓线型"
+              value={strokeDash}
+              width={86}
+              options={[
+                { value: "solid", label: "实线" },
+                { value: "dashed", label: "虚线" },
+                { value: "dotted", label: "点线" },
+              ]}
+              onChange={(val) => updateShape({ strokeDash: val })}
+            />
+            <CtxMedBtn
+              icon="shading"
+              label="阴影"
+              title="启用或关闭形状柔和阴影"
+              active={shadow}
+              onClick={() => updateShape({ shadow: !shadow })}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="填充与轮廓">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="形状填充色">
+              <ToolIcon name="fillColor" size={14} />
+              <input
+                type="color"
+                aria-label="形状填充色"
+                value={fillColor}
+                onChange={(e) => updateShape({ fillColor: e.target.value.toUpperCase() })}
+              />
+            </label>
+            <label className="ed-rb-field" title="形状轮廓色">
+              <ToolIcon name="strokeColor" size={14} />
+              <input
+                type="color"
+                aria-label="形状轮廓色"
+                value={strokeColor}
+                onChange={(e) => updateShape({ strokeColor: e.target.value.toUpperCase() })}
+              />
+            </label>
+          </div>
+          <div className="ed-rb-row">
+            <RibbonDropdown
+              icon="strokeWeight"
+              title="轮廓粗细"
+              ariaLabel="轮廓粗细"
+              value={String(strokeWidthPx)}
+              width={92}
+              options={SHAPE_OUTLINE_WEIGHTS.map((w) => ({
+                value: String(w),
+                label: w === 0 ? "无轮廓" : `${w} pt`,
+              }))}
+              onChange={(val) => updateShape({ strokeWidthPx: Number(val) })}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="形状文字">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="形状内文字（回车或失焦应用，也可双击形状直接编辑）">
+              <span>文字</span>
+              <input
+                type="text"
+                aria-label="形状内文字"
+                style={{ width: 112 }}
+                value={textDraft}
+                placeholder="双击或输入…"
+                onChange={(e) => setTextDraft(e.target.value)}
+                onBlur={commitTextDraft}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitTextDraft();
+                  }
+                }}
+              />
+            </label>
+          </div>
+          <div className="ed-rb-row">
+            <CtxIconBtn
+              icon="bold"
+              title="形状文字粗体"
+              ariaLabel="形状文字粗体"
+              size={14}
+              active={textBold}
+              onClick={() => updateShape({ textBold: !textBold })}
+            />
+            <RibbonDropdown
+              icon="fontUp"
+              title="形状文字字号"
+              ariaLabel="形状文字字号"
+              value={String(textSizePx)}
+              width={72}
+              options={SHAPE_TEXT_SIZES.map((sz) => ({ value: String(sz), label: `${sz} px` }))}
+              onChange={(val) => updateShape({ textSizePx: Number(val) || 12 })}
+            />
+            <label className="ed-rb-field" title="形状文字颜色">
+              <input
+                type="color"
+                aria-label="形状文字颜色"
+                value={textColor}
+                onChange={(e) => updateShape({ textColor: e.target.value.toUpperCase() })}
+              />
+            </label>
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="排列与翻转">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <div className="ed-rb-seg" role="group" aria-label="形状水平对齐">
+              <CtxIconBtn icon="alignLeft" title="左对齐" ariaLabel="形状左对齐" size={14} active={align === "left"} onClick={() => updateShape({ align: "left" })} />
+              <CtxIconBtn icon="alignCenter" title="居中对齐" ariaLabel="形状居中" size={14} active={align === "center"} onClick={() => updateShape({ align: "center" })} />
+              <CtxIconBtn icon="alignRight" title="右对齐" ariaLabel="形状右对齐" size={14} active={align === "right"} onClick={() => updateShape({ align: "right" })} />
+            </div>
+          </div>
+          <div className="ed-rb-row">
+            <CtxIconBtn
+              icon="rotateLeft"
+              title="向左旋转 90°"
+              ariaLabel="左转 90°"
+              onClick={() => updateShape({ rotation: ((rotation - 90) % 360 + 360) % 360 })}
+            />
+            <CtxIconBtn
+              icon="rotateRight"
+              title="向右旋转 90°"
+              ariaLabel="右转 90°"
+              onClick={() => updateShape({ rotation: (rotation + 90) % 360 })}
+            />
+            <CtxIconBtn
+              icon="flipH"
+              title="水平翻转"
+              ariaLabel="形状水平翻转"
+              active={flipH}
+              onClick={() => updateShape({ flipH: !flipH })}
+            />
+            <CtxIconBtn
+              icon="flipV"
+              title="垂直翻转"
+              ariaLabel="形状垂直翻转"
+              active={flipV}
+              onClick={() => updateShape({ flipV: !flipV })}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="尺寸">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <label className="ed-rb-field">
+              <span>宽</span>
+              <input
+                type="number"
+                aria-label="形状宽度"
+                min={20}
+                max={1000}
+                style={{ width: 54 }}
+                value={Number(sa.width ?? 160)}
+                onChange={(e) => updateShape({ width: Math.max(20, Math.min(1000, Number(e.target.value) || 160)) })}
+              />
+            </label>
+            <label className="ed-rb-field">
+              <span>高</span>
+              <input
+                type="number"
+                aria-label="形状高度"
+                min={20}
+                max={1000}
+                style={{ width: 54 }}
+                value={Number(sa.height ?? 90)}
+                onChange={(e) => updateShape({ height: Math.max(20, Math.min(1000, Number(e.target.value) || 90)) })}
+              />
+            </label>
+          </div>
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="精确旋转角度（0–359°）">
+              <span>角度</span>
+              <input
+                type="number"
+                aria-label="形状旋转角度"
+                min={0}
+                max={359}
+                step={15}
+                style={{ width: 52 }}
+                value={rotation}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isFinite(n)) updateShape({ rotation: ((Math.round(n) % 360) + 360) % 360 });
+                }}
+              />
+              <span>°</span>
+            </label>
+            <CtxIconBtn
+              icon="resetSize"
+              title="重置旋转角度与翻转状态"
+              ariaLabel="重置形状变换"
+              onClick={() => updateShape({ rotation: 0, flipH: false, flipV: false })}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+    </>
+  );
+}
+
 /** 升级后的页眉和页脚动态上下文面板（6 分组：版式模板 / 编辑与导航 / 页码与域 / 样式与位置 / 选项与节 / 关闭）。 */
 function HeaderFooterContextualPanel({
   activeHfTarget,
@@ -1623,9 +1974,13 @@ export function RibbonContextualPanels({
     const updateImg = (patch: Record<string, unknown>) => {
       const fresh = editor.state.doc.nodeAt(imgPos);
       if (!fresh || fresh.type.name !== "image") return;
-      editor.view.dispatch(
-        editor.state.tr.setNodeMarkup(imgPos, undefined, { ...fresh.attrs, ...patch }),
-      );
+      const tr = editor.state.tr.setNodeMarkup(imgPos, undefined, { ...fresh.attrs, ...patch });
+      try {
+        tr.setSelection(NodeSelection.create(tr.doc, imgPos));
+      } catch {
+        // ignore selection fallback
+      }
+      editor.view.dispatch(tr);
     };
     const setImageAlign = (align: "left" | "center" | "right") => {
       const $pos = editor.state.doc.resolve(imgPos);
@@ -1640,19 +1995,307 @@ export function RibbonContextualPanels({
         }),
       );
     };
+    const applyAspectCrop = (targetRatio: number) => {
+      const domNode = editor.view.nodeDOM(imgPos) as HTMLElement | null;
+      const imgEl = domNode?.querySelector("img");
+      const natW = imgEl?.naturalWidth || imgEl?.clientWidth || 400;
+      const natH = imgEl?.naturalHeight || imgEl?.clientHeight || 300;
+      const curRatio = natW / Math.max(1, natH);
+      if (Math.abs(curRatio - targetRatio) < 0.02) {
+        updateImg({ cropTop: 0, cropRight: 0, cropBottom: 0, cropLeft: 0 });
+        return;
+      }
+      if (curRatio > targetRatio) {
+        // 太宽 → 裁左右
+        const keepW = targetRatio / curRatio;
+        const side = clampImageCropPercent(((1 - keepW) / 2) * 100);
+        updateImg({ cropTop: 0, cropBottom: 0, cropLeft: side, cropRight: side });
+      } else {
+        // 太高 → 裁上下
+        const keepH = curRatio / targetRatio;
+        const vert = clampImageCropPercent(((1 - keepH) / 2) * 100);
+        updateImg({ cropTop: vert, cropBottom: vert, cropLeft: 0, cropRight: 0 });
+      }
+    };
+
     const currentWrap = String(attrs.ooxmlWrap ?? "");
     const currentWidth = attrs.width ? String(attrs.width) : "";
+    const currentHeight = attrs.height ? String(attrs.height) : "";
+    const stylePreset = (attrs.stylePreset as ImageStylePreset) || "none";
+    const borderColor = String(attrs.borderColor ?? "");
+    const borderWidth = Number(attrs.borderWidth ?? 0);
+    const borderStyle = (attrs.borderStyle as ImageBorderStyle) || "solid";
+    const borderRadius = Number(attrs.borderRadius ?? 0);
+    const shadow = (attrs.shadow as ImageShadowPreset) || "none";
+    const opacity = Number(attrs.opacity ?? 100);
+    const filterPreset = String(attrs.filterPreset ?? "none");
+    const brightness = Number(attrs.brightness ?? 100);
+    const contrast = Number(attrs.contrast ?? 100);
+    const lockAspect = attrs.lockAspect !== false;
+    const currentAlt = String(attrs.alt ?? "");
+
     const $imgResolved = editor.state.doc.resolve(imgPos);
     const parentPara = $imgResolved.depth > 0 ? editor.state.doc.nodeAt($imgResolved.before($imgResolved.depth)) : null;
     const imgAlign = String(parentPara?.attrs?.textAlign ?? "left");
+
+    const BORDER_SWATCHES = [
+      { label: "无边框", hex: "" },
+      { label: "极简灰", hex: "#CBD5E1" },
+      { label: "商务蓝", hex: "#156082" },
+      { label: "深炭黑", hex: "#1E293B" },
+      { label: "主题赤", hex: "#C2410C" },
+      { label: "森林绿", hex: "#15803D" },
+      { label: "琥珀橙", hex: "#D97706" },
+    ] as const;
+
     return (
       <>
         <CtxGroup label="调整">
           <div className="ed-rb-row">
-            <CtxBigBtn icon="replaceImage" label="替换图片" title="替换图片" onClick={onReplaceImage} />
+            <CtxBigBtn icon="replaceImage" label="替换图片" title="替换当前图片" onClick={onReplaceImage} />
+            <RibbonMenu icon="theme" label="色彩滤镜" title="调整图片滤镜、亮度、对比度与透明度" big>
+              <div className="ed-rb-menu-list ed-img-filter-menu">
+                <div className="ed-rb-menu-section-title">一键滤镜</div>
+                {IMAGE_FILTER_PRESETS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`ed-rb-menu-item${filterPreset === f.id ? " is-active" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => updateImg({ filterPreset: f.id })}
+                  >
+                    <span>{filterPreset === f.id ? "✓ " : "　 "}{f.label}</span>
+                  </button>
+                ))}
+                <div className="ed-rb-menu-sep" />
+                <label className="ed-img-slider-row">
+                  <span>亮度 {brightness}%</span>
+                  <input
+                    type="range"
+                    min={50}
+                    max={150}
+                    step={5}
+                    value={brightness}
+                    onChange={(e) => updateImg({ brightness: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="ed-img-slider-row">
+                  <span>对比度 {contrast}%</span>
+                  <input
+                    type="range"
+                    min={50}
+                    max={150}
+                    step={5}
+                    value={contrast}
+                    onChange={(e) => updateImg({ contrast: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="ed-img-slider-row">
+                  <span>不透明度 {opacity}%</span>
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={opacity}
+                    onChange={(e) => updateImg({ opacity: Number(e.target.value) })}
+                  />
+                </label>
+              </div>
+            </RibbonMenu>
+            <CtxBigBtn
+              icon="resetSize"
+              label="重置图片"
+              title="重置图片大小、裁剪、旋转、样式与滤镜"
+              onClick={() =>
+                updateImg({
+                  width: null,
+                  height: null,
+                  cropTop: 0,
+                  cropRight: 0,
+                  cropBottom: 0,
+                  cropLeft: 0,
+                  rotation: 0,
+                  flipH: false,
+                  flipV: false,
+                  stylePreset: "none",
+                  borderColor: "",
+                  borderWidth: 0,
+                  borderStyle: "solid",
+                  borderRadius: 0,
+                  shadow: "none",
+                  opacity: 100,
+                  filterPreset: "none",
+                  brightness: 100,
+                  contrast: 100,
+                })
+              }
+            />
           </div>
         </CtxGroup>
-        <CtxGroup label="对齐与环绕">
+
+        <CtxGroup label="图片样式">
+          <div className="ed-img-style-gallery" role="listbox" aria-label="图片样式库">
+            {IMAGE_STYLE_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                role="option"
+                aria-selected={stylePreset === preset.id}
+                className={`ed-img-style-card${stylePreset === preset.id ? " is-active" : ""}`}
+                title={`套用「${preset.label}」图片样式`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() =>
+                  updateImg({
+                    stylePreset: preset.id,
+                    borderColor: preset.borderColor,
+                    borderWidth: preset.borderWidth,
+                    borderStyle: preset.borderStyle,
+                    borderRadius: preset.borderRadius,
+                    shadow: preset.shadow,
+                  })
+                }
+              >
+                <span className={`ed-img-style-thumb is-${preset.id}`} aria-hidden="true" />
+                <span className="ed-img-style-name">{preset.label}</span>
+              </button>
+            ))}
+          </div>
+        </CtxGroup>
+
+        <CtxGroup label="边框与效果">
+          <div className="ed-rb-row">
+            <RibbonMenu icon="border" label="图片边框" title="设置图片边框颜色、线宽与线型" big>
+              <div className="ed-rb-menu-list ed-img-border-menu">
+                <div className="ed-rb-menu-section-title">边框颜色</div>
+                <div className="ed-img-swatch-row">
+                  {BORDER_SWATCHES.map((s) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      className={`ed-img-swatch-btn${borderColor === s.hex ? " is-active" : ""}`}
+                      title={s.label}
+                      style={{ background: s.hex || "#ffffff" }}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        updateImg({
+                          borderColor: s.hex,
+                          borderWidth: s.hex ? Math.max(1, borderWidth || 1) : 0,
+                        })
+                      }
+                    >
+                      {!s.hex ? "×" : ""}
+                    </button>
+                  ))}
+                  <input
+                    type="color"
+                    className="ed-rb-color-pick-mini"
+                    title="自定义边框颜色"
+                    value={borderColor || "#156082"}
+                    onChange={(e) =>
+                      updateImg({
+                        borderColor: e.target.value,
+                        borderWidth: Math.max(1, borderWidth || 1),
+                      })
+                    }
+                  />
+                </div>
+                <div className="ed-rb-menu-sep" />
+                <div className="ed-rb-menu-section-title">边框粗细</div>
+                <div className="ed-img-chip-row">
+                  {[0, 1, 2, 3, 5].map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      className={borderWidth === w ? "is-active" : ""}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        updateImg({
+                          borderWidth: w,
+                          borderColor: w > 0 ? borderColor || "#CBD5E1" : "",
+                        })
+                      }
+                    >
+                      {w === 0 ? "无" : `${w}px`}
+                    </button>
+                  ))}
+                </div>
+                <div className="ed-rb-menu-sep" />
+                <div className="ed-rb-menu-section-title">边框线型</div>
+                <div className="ed-img-chip-row">
+                  {(
+                    [
+                      { id: "solid", label: "实线" },
+                      { id: "dashed", label: "虚线" },
+                      { id: "dotted", label: "点线" },
+                    ] as const
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      className={borderStyle === st.id ? "is-active" : ""}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => updateImg({ borderStyle: st.id })}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </RibbonMenu>
+            <RibbonMenu icon="shading" label="图片效果" title="设置图片阴影、圆角与透明度" big>
+              <div className="ed-rb-menu-list ed-img-effect-menu">
+                <div className="ed-rb-menu-section-title">阴影效果</div>
+                {(
+                  [
+                    { id: "none", label: "无阴影" },
+                    { id: "soft", label: "柔和投影" },
+                    { id: "elevated", label: "立体悬浮" },
+                    { id: "frame", label: "相框阴影" },
+                  ] as const
+                ).map((sh) => (
+                  <button
+                    key={sh.id}
+                    type="button"
+                    className={`ed-rb-menu-item${shadow === sh.id ? " is-active" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => updateImg({ shadow: sh.id })}
+                  >
+                    <span>{shadow === sh.id ? "✓ " : "　 "}{sh.label}</span>
+                  </button>
+                ))}
+                <div className="ed-rb-menu-sep" />
+                <div className="ed-rb-menu-section-title">圆角大小</div>
+                <div className="ed-img-chip-row">
+                  {[
+                    { r: 0, label: "直角" },
+                    { r: 6, label: "微圆" },
+                    { r: 12, label: "圆角" },
+                    { r: 20, label: "大圆" },
+                    { r: 50, label: "圆形" },
+                  ].map((item) => (
+                    <button
+                      key={item.r}
+                      type="button"
+                      className={borderRadius === item.r ? "is-active" : ""}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        updateImg({
+                          borderRadius: item.r,
+                          stylePreset: item.r >= 50 ? "circle" : stylePreset === "circle" ? "none" : stylePreset,
+                        })
+                      }
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </RibbonMenu>
+          </div>
+        </CtxGroup>
+
+        <CtxGroup label="排列与变换">
           <div className="ed-rb-stack">
             <div className="ed-rb-row">
               <div className="ed-rb-seg" role="group" aria-label="图片对齐">
@@ -1665,7 +2308,7 @@ export function RibbonContextualPanels({
                 title="环绕文字"
                 ariaLabel="图片环绕文字"
                 value={currentWrap}
-                width={106}
+                width={102}
                 options={IMAGE_WRAP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
                 onChange={(val) => updateImg({ ooxmlWrap: val || null })}
               />
@@ -1698,52 +2341,162 @@ export function RibbonContextualPanels({
             </div>
           </div>
         </CtxGroup>
-        <CtxGroup label="大小与裁剪">
+
+        <CtxGroup label="裁剪">
+          <div className="ed-rb-row">
+            <CtxBigBtn
+              icon="crop"
+              label="自由裁剪"
+              title="在画布上进入自由拖拽裁剪模式（拖动黑角框，Enter 完成）"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent(IMAGE_CROP_MODE_EVENT, { detail: { pos: imgPos } }));
+              }}
+            />
+            <RibbonMenu icon="columns" label="比例裁剪" title="按标准纵横比或统一边距快速裁剪" big>
+              <div className="ed-rb-menu-list">
+                <button
+                  type="button"
+                  className="ed-rb-menu-item"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    updateImg({ cropTop: 0, cropRight: 0, cropBottom: 0, cropLeft: 0 });
+                    e.currentTarget.closest("details")?.removeAttribute("open");
+                  }}
+                >
+                  <span>取消裁剪（恢复全图）</span>
+                </button>
+                <div className="ed-rb-menu-sep" />
+                <div className="ed-rb-menu-section-title">纵横比裁剪</div>
+                {[
+                  { label: "1:1 正方形", ratio: 1 },
+                  { label: "4:3 标准", ratio: 4 / 3 },
+                  { label: "16:9 宽屏", ratio: 16 / 9 },
+                  { label: "3:2 摄影", ratio: 3 / 2 },
+                ].map((r) => (
+                  <button
+                    key={r.label}
+                    type="button"
+                    className="ed-rb-menu-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      applyAspectCrop(r.ratio);
+                      e.currentTarget.closest("details")?.removeAttribute("open");
+                    }}
+                  >
+                    <span>{r.label}</span>
+                  </button>
+                ))}
+                <div className="ed-rb-menu-sep" />
+                <div className="ed-rb-menu-section-title">四周统一裁剪</div>
+                {[5, 10, 15].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    className="ed-rb-menu-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      updateImg({ cropTop: pct, cropRight: pct, cropBottom: pct, cropLeft: pct });
+                      e.currentTarget.closest("details")?.removeAttribute("open");
+                    }}
+                  >
+                    <span>四周各裁 {pct}%</span>
+                  </button>
+                ))}
+              </div>
+            </RibbonMenu>
+          </div>
+        </CtxGroup>
+
+        <CtxGroup label="大小与信息">
           <div className="ed-rb-stack">
             <div className="ed-rb-row">
               <label className="ed-rb-field" title="图片宽度">
-                <span>宽度</span>
+                <span>宽</span>
                 <input
                   type="number"
                   aria-label="图片宽度"
+                  className="ed-rb-input ed-rb-input-xs"
                   min={40}
                   max={1200}
                   step={10}
-                  style={{ width: 62 }}
                   value={currentWidth}
                   placeholder="自动"
                   onChange={(e) => {
                     const n = Number(e.target.value);
-                    updateImg({ width: Number.isFinite(n) && n >= 40 ? String(Math.round(n)) : null, height: null });
+                    updateImg({
+                      width: Number.isFinite(n) && n >= 40 ? String(Math.round(n)) : null,
+                      ...(lockAspect ? { height: null } : {}),
+                    });
                   }}
                 />
-                <span>px</span>
+              </label>
+              <label className="ed-rb-field" title="图片高度">
+                <span>高</span>
+                <input
+                  type="number"
+                  aria-label="图片高度"
+                  className="ed-rb-input ed-rb-input-xs"
+                  min={30}
+                  max={1200}
+                  step={10}
+                  value={currentHeight}
+                  placeholder="自动"
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    updateImg({ height: Number.isFinite(n) && n >= 30 ? String(Math.round(n)) : null });
+                  }}
+                />
               </label>
               <CtxIconBtn
-                icon="resetSize"
-                title="重置图片大小、裁剪与旋转"
-                ariaLabel="重置大小"
-                onClick={() => updateImg({ width: null, height: null, cropTop: 0, cropRight: 0, cropBottom: 0, cropLeft: 0, rotation: 0, flipH: false, flipV: false })}
+                icon={lockAspect ? "lock" : "unlock"}
+                title={lockAspect ? "已锁定纵横比（点击解除）" : "自由比例（点击锁定）"}
+                active={lockAspect}
+                onClick={() => updateImg({ lockAspect: !lockAspect })}
               />
             </div>
             <div className="ed-rb-row">
-              <RibbonDropdown
-                icon="crop"
-                title="四边统一裁剪百分比"
-                ariaLabel="图片裁剪预设"
-                value={String(clampImageCropPercent(attrs.cropTop))}
-                width={98}
-                options={[
-                  { value: "0", label: "无裁剪" },
-                  { value: "5", label: "四周 5%" },
-                  { value: "10", label: "四周 10%" },
-                  { value: "15", label: "四周 15%" },
-                ]}
-                onChange={(val) => {
-                  const pct = clampImageCropPercent(val);
-                  updateImg({ cropTop: pct, cropRight: pct, cropBottom: pct, cropLeft: pct });
-                }}
+              <RibbonMenu icon="fit" label="快捷尺寸" title="一键按页宽比例缩放图片">
+                <div className="ed-rb-menu-list">
+                  {[
+                    { label: "适应页宽 (100%)", w: "600" },
+                    { label: "中等宽度 (75%)", w: "450" },
+                    { label: "半栏宽度 (50%)", w: "300" },
+                    { label: "三分之一 (33%)", w: "200" },
+                    { label: "原始尺寸", w: null },
+                  ].map((sz) => (
+                    <button
+                      key={sz.label}
+                      type="button"
+                      className="ed-rb-menu-item"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={(e) => {
+                        updateImg({ width: sz.w, height: null });
+                        e.currentTarget.closest("details")?.removeAttribute("open");
+                      }}
+                    >
+                      <span>{sz.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </RibbonMenu>
+              <CtxMedBtn
+                icon="caption"
+                label="题注"
+                title="在图片下方插入自动编号题注（图 N）"
+                onClick={() => onInsertCaption("figure")}
               />
+              <RibbonMenu icon="comment" label="替代文字" title="编辑图片替代文字（Alt Text）">
+                <div className="ed-rb-menu-list ed-img-alt-menu">
+                  <div className="ed-rb-menu-section-title">替代文字（Alt Text）</div>
+                  <input
+                    type="text"
+                    className="ed-img-alt-input"
+                    placeholder="描述图片内容（用于无障碍与导出）"
+                    value={currentAlt}
+                    onChange={(e) => updateImg({ alt: e.target.value })}
+                  />
+                </div>
+              </RibbonMenu>
             </div>
           </div>
         </CtxGroup>
@@ -1774,90 +2527,7 @@ export function RibbonContextualPanels({
   // 5. 动态上下文：形状格式 (shapeFormat) — 统一承接 shape 与 textbox
   if (activeRibbon === "shapeFormat" && (context.shapePos !== null || context.textboxPos !== null)) {
     if (context.shapePos !== null) {
-      const pos = context.shapePos;
-      const shapeNode = editor.state.doc.nodeAt(pos);
-      if (!shapeNode || shapeNode.type.name !== "shape") return null;
-      const sa = shapeNode.attrs;
-      const updateShape = (patch: Record<string, unknown>) => {
-        const fresh = editor.state.doc.nodeAt(pos);
-        if (!fresh || fresh.type.name !== "shape") return;
-        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...fresh.attrs, ...patch }));
-      };
-      return (
-        <>
-          <CtxGroup label="形状样式">
-            <div className="ed-rb-row">
-              <label className="ed-rb-field" title="形状填充色">
-                <ToolIcon name="fillColor" size={14} />
-                <input
-                  type="color"
-                  aria-label="形状填充色"
-                  value={String(sa.fillColor || "#DBEAFE")}
-                  onChange={(e) => updateShape({ fillColor: e.target.value.toUpperCase() })}
-                />
-              </label>
-              <label className="ed-rb-field" title="形状轮廓色">
-                <ToolIcon name="strokeColor" size={14} />
-                <input
-                  type="color"
-                  aria-label="形状轮廓色"
-                  value={String(sa.strokeColor || "#2563EB")}
-                  onChange={(e) => updateShape({ strokeColor: e.target.value.toUpperCase() })}
-                />
-              </label>
-              <RibbonDropdown
-                icon="strokeWeight"
-                title="轮廓粗细"
-                ariaLabel="轮廓粗细"
-                value={String(sa.strokeWidthPx ?? 1.5)}
-                width={84}
-                options={SHAPE_OUTLINE_WEIGHTS.map((w) => ({ value: String(w), label: `${w} pt` }))}
-                onChange={(val) => updateShape({ strokeWidthPx: Number(val) })}
-              />
-            </div>
-          </CtxGroup>
-          <CtxGroup label="尺寸与旋转">
-            <div className="ed-rb-row">
-              <label className="ed-rb-field">
-                <span>宽</span>
-                <input
-                  type="number"
-                  aria-label="形状宽度"
-                  min={20}
-                  max={1000}
-                  style={{ width: 58 }}
-                  value={Number(sa.width ?? 160)}
-                  onChange={(e) => updateShape({ width: Math.max(20, Number(e.target.value) || 160) })}
-                />
-              </label>
-              <label className="ed-rb-field">
-                <span>高</span>
-                <input
-                  type="number"
-                  aria-label="形状高度"
-                  min={20}
-                  max={1000}
-                  style={{ width: 58 }}
-                  value={Number(sa.height ?? 90)}
-                  onChange={(e) => updateShape({ height: Math.max(20, Number(e.target.value) || 90) })}
-                />
-              </label>
-              <CtxIconBtn
-                icon="rotateLeft"
-                title="向左旋转 90°"
-                ariaLabel="左转 90°"
-                onClick={() => updateShape({ rotation: ((Number(sa.rotation ?? 0) - 90) % 360 + 360) % 360 })}
-              />
-              <CtxIconBtn
-                icon="rotateRight"
-                title="向右旋转 90°"
-                ariaLabel="右转 90°"
-                onClick={() => updateShape({ rotation: (Number(sa.rotation ?? 0) + 90) % 360 })}
-              />
-            </div>
-          </CtxGroup>
-        </>
-      );
+      return <ShapeContextualPanel editor={editor} pos={context.shapePos} />;
     }
 
     if (context.textboxPos !== null) {

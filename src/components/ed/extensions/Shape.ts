@@ -2,6 +2,56 @@ import { Node, mergeAttributes } from "@tiptap/core";
 import { shapeNodeView } from "./shapeHandles";
 import type { DOMOutputSpec } from "@tiptap/pm/model";
 
+export type ShapeStrokeDash = "solid" | "dashed" | "dotted";
+export type ShapeAlign = "left" | "center" | "right";
+
+export interface ShapeStylePreset {
+  id: string;
+  label: string;
+  shortLabel: string;
+  fillColor: string;
+  strokeColor: string;
+  strokeWidthPx: number;
+  textColor: string;
+  shadow: boolean;
+}
+
+export const SHAPE_STYLE_PRESETS: readonly ShapeStylePreset[] = [
+  { id: "sky", label: "浅蓝默认", shortLabel: "浅蓝", fillColor: "#E0F2FE", strokeColor: "#0369A1", strokeWidthPx: 1.5, textColor: "#0F172A", shadow: false },
+  { id: "navy", label: "深蓝强调", shortLabel: "深蓝", fillColor: "#156082", strokeColor: "#0E445D", strokeWidthPx: 1.5, textColor: "#FFFFFF", shadow: false },
+  { id: "outline", label: "极简线框", shortLabel: "线框", fillColor: "none", strokeColor: "#334155", strokeWidthPx: 1.5, textColor: "#0F172A", shadow: false },
+  { id: "emerald", label: "翠绿标注", shortLabel: "翠绿", fillColor: "#DCFCE7", strokeColor: "#15803D", strokeWidthPx: 1.5, textColor: "#14532D", shadow: false },
+  { id: "amber", label: "暖橙高亮", shortLabel: "暖橙", fillColor: "#FEF3C7", strokeColor: "#D97706", strokeWidthPx: 1.5, textColor: "#78350F", shadow: false },
+  { id: "violet", label: "紫韵卡片", shortLabel: "紫韵", fillColor: "#EDE9FE", strokeColor: "#7C3AED", strokeWidthPx: 1.5, textColor: "#4C1D95", shadow: true },
+];
+
+export const SHAPE_PRESET_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "rect", label: "矩形" },
+  { value: "roundRect", label: "圆角矩形" },
+  { value: "ellipse", label: "椭圆" },
+  { value: "diamond", label: "菱形" },
+  { value: "triangle", label: "三角形" },
+  { value: "rightTriangle", label: "直角三角形" },
+  { value: "parallelogram", label: "平行四边形" },
+  { value: "trapezoid", label: "梯形" },
+  { value: "pentagon", label: "五边形" },
+  { value: "hexagon", label: "六边形" },
+  { value: "star5", label: "五角星" },
+  { value: "rightBlockArrow", label: "右粗箭头" },
+  { value: "leftArrow", label: "左粗箭头" },
+  { value: "upArrow", label: "上粗箭头" },
+  { value: "downArrow", label: "下粗箭头" },
+  { value: "arrow", label: "单向箭头线" },
+  { value: "doubleArrow", label: "双向箭头线" },
+  { value: "line", label: "直线" },
+  { value: "dashedLine", label: "虚线" },
+  { value: "callout", label: "标注框" },
+  { value: "cloudCallout", label: "云朵标注" },
+  { value: "flowTerminator", label: "流程起止" },
+  { value: "flowDocument", label: "流程文档" },
+  { value: "cylinder", label: "数据库圆柱" },
+];
+
 /** 形状节点（ED-X-R-07 P1c-3）：行内几何编辑及结构化保存。 */
 export const Shape = Node.create({
   name: "shape",
@@ -24,7 +74,13 @@ export const Shape = Node.create({
       fillColor: { rendered: false, default: null },
       strokeColor: { rendered: false, default: null },
       strokeWidthPx: { rendered: false, default: null },
+      strokeDash: { rendered: false, default: "solid" },
+      shadow: { rendered: false, default: false },
+      align: { rendered: false, default: "left" },
       text: { rendered: false, default: "" },
+      textColor: { rendered: false, default: null },
+      textSizePx: { rendered: false, default: 12 },
+      textBold: { rendered: false, default: false },
       shapeId: { rendered: false, default: null },
       flipH: { rendered: false, default: false },
       flipV: { rendered: false, default: false },
@@ -38,14 +94,23 @@ export const Shape = Node.create({
         const el = dom as HTMLElement;
         const attr = (key: string) => el.getAttribute(`data-shape-${key}`);
         const number = (key: string, fallback: number) => attr(key) === null ? fallback : Number(attr(key));
+        const dashRaw = attr("stroke-dash");
+        const alignRaw = attr("align");
         return {
           preset: attr("preset") ?? "rect", anchor: attr("anchor") ?? "inline",
           x: number("x", 0), y: number("y", 0),
           width: number("width", 160), height: number("height", 90),
           rotation: attr("rotation") === null ? null : number("rotation", 0) / 60000,
           strokeWidthPx: attr("stroke-width-emu") === null ? null : number("stroke-width-emu", 0) / 9525,
+          strokeDash: dashRaw === "dashed" || dashRaw === "dotted" ? dashRaw : "solid",
+          shadow: attr("shadow") === "1",
+          align: alignRaw === "center" || alignRaw === "right" ? alignRaw : "left",
           fillColor: attr("fill"), strokeColor: attr("stroke"), shapeId: attr("id"),
-          text: el.textContent ?? "", flipH: attr("flip-h") === "1", flipV: attr("flip-v") === "1",
+          text: attr("text") ?? el.textContent ?? "",
+          textColor: attr("text-color"),
+          textSizePx: attr("text-size") === null ? 12 : number("text-size", 12),
+          textBold: attr("text-bold") === "1",
+          flipH: attr("flip-h") === "1", flipV: attr("flip-v") === "1",
         };
       },
     }];
@@ -54,9 +119,17 @@ export const Shape = Node.create({
   renderHTML({ node, HTMLAttributes }) {
     const width = Number(node.attrs.width) || 160;
     const height = Number(node.attrs.height) || 90;
-    const fill = `#${String(node.attrs.fillColor ?? "E0F2FE").replace(/^#/, "")}`;
-    const stroke = `#${String(node.attrs.strokeColor ?? "0369A1").replace(/^#/, "")}`;
-    const strokeWidth = Number(node.attrs.strokeWidthPx ?? 1);
+    const rawFill = node.attrs.fillColor;
+    const fill = rawFill === "none" ? "none" : `#${String(rawFill ?? "E0F2FE").replace(/^#/, "")}`;
+    const rawStrokeW = node.attrs.strokeWidthPx;
+    const strokeWidth = rawStrokeW === null || rawStrokeW === undefined ? 1 : Math.max(0, Number(rawStrokeW));
+    const stroke = strokeWidth === 0 ? "none" : `#${String(node.attrs.strokeColor ?? "0369A1").replace(/^#/, "")}`;
+    const strokeDash: ShapeStrokeDash =
+      node.attrs.strokeDash === "dashed" || node.attrs.strokeDash === "dotted" ? node.attrs.strokeDash : "solid";
+    const dashArray = strokeDash === "dashed" ? "6 4" : strokeDash === "dotted" ? "2 3" : undefined;
+    const shadow = Boolean(node.attrs.shadow);
+    const align: ShapeAlign =
+      node.attrs.align === "center" || node.attrs.align === "right" ? node.attrs.align : "left";
     const preset = String(node.attrs.preset ?? "rect");
     const rotation = node.attrs.rotation === null || node.attrs.rotation === undefined
       ? null
@@ -212,14 +285,47 @@ export const Shape = Node.create({
       }];
     }
 
+    if (dashArray && Array.isArray(graphic) && typeof graphic[1] === "object" && graphic[1] !== null && !("stroke-dasharray" in graphic[1])) {
+      graphic = [graphic[0], { ...(graphic[1] as Record<string, unknown>), "stroke-dasharray": dashArray }, ...graphic.slice(2)] as DOMOutputSpec;
+    }
+
     const label = String(node.attrs.text ?? "");
-    const textSpec: DOMOutputSpec | null = label
-      ? ["text", {
-        x: width / 2, y: height / 2,
-        "text-anchor": "middle", "dominant-baseline": "middle",
-        "font-size": 12, fill: "#0F172A",
-      }, label]
+    const textColor = `#${String(node.attrs.textColor ?? "0F172A").replace(/^#/, "")}`;
+    const textSizePx = Math.max(8, Math.min(48, Number(node.attrs.textSizePx ?? 12) || 12));
+    const textBold = Boolean(node.attrs.textBold);
+    const lines = label ? label.split("\n") : [];
+    const lineHeight = textSizePx * 1.3;
+    const startY = height / 2 - ((lines.length - 1) * lineHeight) / 2;
+    const textSpec: DOMOutputSpec | null = lines.length > 0
+      ? [
+        "text",
+        {
+          x: width / 2,
+          y: startY,
+          "text-anchor": "middle",
+          "dominant-baseline": "middle",
+          "font-size": textSizePx,
+          "font-weight": textBold ? "700" : "400",
+          fill: textColor,
+        },
+        ...(lines.length === 1
+          ? [lines[0]]
+          : lines.map((ln, idx): DOMOutputSpec => [
+            "tspan",
+            { x: width / 2, dy: idx === 0 ? 0 : lineHeight },
+            ln || " ",
+          ])),
+      ]
       : null;
+
+    const svgStyleParts: string[] = [];
+    const transformStr = [
+      node.attrs.flipH ? "scale(-1, 1)" : "",
+      node.attrs.flipV ? "scale(1, -1)" : "",
+      rotation === null ? "" : `rotate(${rotation}deg)`,
+    ].filter(Boolean).join(" ") || "none";
+    svgStyleParts.push(`transform: ${transformStr}`);
+    if (shadow) svgStyleParts.push("filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.22))");
 
     return ["div", mergeAttributes(HTMLAttributes, {
       "data-type": "shape",
@@ -230,17 +336,20 @@ export const Shape = Node.create({
       "data-shape-id": node.attrs.shapeId, "data-shape-fill": node.attrs.fillColor,
       "data-shape-stroke": node.attrs.strokeColor,
       "data-shape-stroke-width-emu": node.attrs.strokeWidthPx == null ? null : Math.round(node.attrs.strokeWidthPx * 9525),
+      "data-shape-stroke-dash": strokeDash !== "solid" ? strokeDash : null,
+      "data-shape-shadow": shadow ? "1" : null,
+      "data-shape-align": align !== "left" ? align : null,
+      "data-shape-text": label || null,
+      "data-shape-text-color": node.attrs.textColor || null,
+      "data-shape-text-size": textSizePx !== 12 ? String(textSizePx) : null,
+      "data-shape-text-bold": textBold ? "1" : null,
       "data-shape-flip-h": node.attrs.flipH ? "1" : null, "data-shape-flip-v": node.attrs.flipV ? "1" : null,
       class: "ed-shape-node",
     }), [
       "http://www.w3.org/2000/svg svg", {
         width, height,
         viewBox: `0 0 ${width} ${height}`,
-        style: `transform: ${[
-          node.attrs.flipH ? "scale(-1, 1)" : "",
-          node.attrs.flipV ? "scale(1, -1)" : "",
-          rotation === null ? "" : `rotate(${rotation}deg)`,
-        ].filter(Boolean).join(" ") || "none"}`,
+        style: svgStyleParts.join("; "),
       },
       graphic,
       ...(preset === "arrow" ? [["polygon", { points: `${width},${height / 2} ${width - 9},${height / 2 - 4} ${width - 9},${height / 2 + 4}`, fill: stroke }]] : []),
