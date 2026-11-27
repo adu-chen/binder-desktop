@@ -358,6 +358,23 @@ const COMMON_FONT_FAMILIES = [
 type ExportFormat = "pdf" | "docx" | "html" | "md" | "txt";
 type RegularRibbonTab = "start" | "insert" | "page" | "references" | "review" | "view";
 type RibbonTab = RegularRibbonTab | ContextualRibbonTab;
+const CONTEXTUAL_RIBBON_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
+  "table",
+  "pictureFormat",
+  "functionPlot",
+  "visualDiagram",
+  "mathFormat",
+  "calloutFormat",
+  "tocFormat",
+  "coverFormat",
+  "codeBlockFormat",
+  "shapeFormat",
+  "chartFormat",
+  "headerFooter",
+]);
+function isContextualRibbonTab(tab: RibbonTab | null): boolean {
+  return tab !== null && CONTEXTUAL_RIBBON_TABS.has(tab);
+}
 type RibbonColorKind = "font" | "highlight";
 interface RibbonColorPop { kind: RibbonColorKind; left: number; top: number }
 
@@ -862,6 +879,7 @@ export function EditorToolbar({
   onUpdateFnPlot,
   onEditVisualDiagram,
   onUpdateVisualDiagram,
+  onRibbonOverlayHeightChange,
 }: {
   editor: Editor | null;
   zoom: number;
@@ -919,6 +937,7 @@ export function EditorToolbar({
   onUpdateFnPlot?: (pos: number, spec: FunctionPlotSpec) => void | Promise<void>;
   onEditVisualDiagram?: (pos: number, spec: VisualDiagramSpec) => void;
   onUpdateVisualDiagram?: (pos: number, spec: VisualDiagramSpec) => void | Promise<void>;
+  onRibbonOverlayHeightChange?: (height: number) => void;
 }) {
   const [, tick] = useReducer((count: number) => count + 1, 0);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -965,6 +984,41 @@ export function EditorToolbar({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const ribbonScrollRef = useRef<HTMLDivElement>(null);
   const localImageInputRef = useRef<HTMLInputElement>(null);
+
+  // 将覆盖式 Ribbon 的实际高度报告给 Editor，用于滚动补偿/顶部可滚出留白。
+  useEffect(() => {
+    const root = toolbarRef.current;
+    if (!root) return;
+    let observed: HTMLElement | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    const report = () => {
+      const ribbon = root.querySelector<HTMLElement>(".ed-rb-ribbon:not([hidden])");
+      onRibbonOverlayHeightChange?.(ribbon ? ribbon.getBoundingClientRect().height : 0);
+      if (ribbon !== observed) {
+        resizeObserver?.disconnect();
+        observed = ribbon;
+        if (ribbon) resizeObserver?.observe(ribbon);
+      }
+    };
+    if (typeof ResizeObserver !== "undefined") resizeObserver = new ResizeObserver(report);
+    const mutationObserver = typeof MutationObserver !== "undefined"
+      ? new MutationObserver(report)
+      : null;
+    mutationObserver?.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden", "class", "style"],
+    });
+    report();
+    window.addEventListener("resize", report);
+    return () => {
+      mutationObserver?.disconnect();
+      resizeObserver?.disconnect();
+      window.removeEventListener("resize", report);
+    };
+  }, [onRibbonOverlayHeightChange]);
+
   // 本地字体库（ED-FONT-LOCAL-LIBRARY-01）：懒加载 + 可用性过滤；失败回退常用子集，不阻塞编辑。
   const [localFamilies, setLocalFamilies] = useState<string[] | null>(null);
   useEffect(() => {
@@ -1128,12 +1182,13 @@ export function EditorToolbar({
       const target = event.target;
       if (target instanceof Element && target.closest(".ed-rb")) return;
       setColorPop(null);
-      if (!ribbonPinned) setActiveRibbon(null);
+      // 动态对象工具跟随元素选中态，不因点击正文/其他面板而收起；失选由上下文 effect 统一处理。
+      if (!ribbonPinned && !isContextualRibbonTab(activeRibbon)) setActiveRibbon(null);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setColorPop(null);
-      if (!ribbonPinned) setActiveRibbon(null);
+      if (!ribbonPinned && !isContextualRibbonTab(activeRibbon)) setActiveRibbon(null);
     };
     document.addEventListener("pointerdown", closeWhenInteractionLeavesRibbon, true);
     document.addEventListener("keydown", closeOnEscape);
@@ -1321,7 +1376,11 @@ export function EditorToolbar({
   const openRibbon = (tab: RibbonTab) => {
     setColorPop(null);
     if (isRegularTab(tab)) lastRegularTabRef.current = tab;
-    setActiveRibbon((current) => (current === tab ? (ribbonPinned ? current : null) : tab));
+    setActiveRibbon((current) => {
+      // 上下文标签由元素选中态持有；再次点击同一上下文标签不收起，直到元素失选。
+      if (current === tab && isContextualRibbonTab(tab)) return current;
+      return current === tab ? (ribbonPinned ? current : null) : tab;
+    });
   };
   const openColorPop = (kind: RibbonColorKind, target: HTMLElement) => {
     const rect = target.getBoundingClientRect();

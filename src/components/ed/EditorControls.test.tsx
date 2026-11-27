@@ -2734,7 +2734,7 @@ describe("ED-FNPLOT-RIBBON-01: 函数图像独立动态工具栏（与图片格�
     expect(svgNoLegend).not.toContain('class="ed-fnplot-legend"');
   });
 
-  it("detectRibbonContext 与 EditorToolbar 严格互斥区分函数图像与普通图片，并支持快捷参数原地更新", async () => {
+  it("detectRibbonContext 与 EditorToolbar 严格互斥区分函数图像与普通图片，选中态持续显示并支持快捷参数原地更新", async () => {
     const { Editor } = await import("@tiptap/core");
     const { NodeSelection } = await import("@tiptap/pm/state");
     const { buildEditorExtensions } = await import("./extensions");
@@ -2841,6 +2841,16 @@ describe("ED-FNPLOT-RIBBON-01: 函数图像独立动态工具栏（与图片格�
       expect(screen.queryByRole("tab", { name: "图片格式" })).toBeNull();
       expect(screen.queryByRole("button", { name: "替换图片" })).toBeNull();
 
+      // 元素保持选中时，点击外部 / Esc / 再次点击当前动态标签都不收起工具栏
+      fireEvent.pointerDown(document.body);
+      expect(screen.getByRole("tab", { name: "函数图像" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "打开函数编辑器，修改表达式与完整参数" })).toBeTruthy();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.getByRole("tab", { name: "函数图像" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("tab", { name: "函数图像" }));
+      expect(screen.getByRole("tab", { name: "函数图像" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "打开函数编辑器，修改表达式与完整参数" })).toBeTruthy();
+
       // 点击「编辑函数」透传 (pos, spec) 到宿主编辑弹窗
       fireEvent.click(screen.getByRole("button", { name: "打开函数编辑器，修改表达式与完整参数" }));
       expect(onEditFnPlot).toHaveBeenCalledTimes(1);
@@ -2882,6 +2892,21 @@ describe("ED-FNPLOT-RIBBON-01: 函数图像独立动态工具栏（与图片格�
       expect(screen.queryByRole("tab", { name: "函数图像" })).toBeNull();
       expect(screen.getByRole("button", { name: /替换.*图片/ })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "编辑函数图像" })).toBeNull();
+
+      // 元素失焦/失选后，动态标签与动态工具栏自动隐藏
+      editor.commands.setTextSelection(1);
+      rerender(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+          onEditFnPlot={onEditFnPlot}
+        />,
+      );
+      expect(screen.queryByRole("tab", { name: "图片格式" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /替换.*图片/ })).toBeNull();
     } finally {
       editor.destroy();
     }

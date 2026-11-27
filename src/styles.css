@@ -1373,6 +1373,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 .editor-paper > div:not(.ed-docx-scaled-host):not(.ed-paper-ruler):not(.editor-loading):not(.editor-image-drop-error) {
   width: 100%; display: flex; justify-content: center; align-items: flex-start;
 }
+/* 覆盖式 Ribbon 的顶部可滚动留白；由 Editor 按实际 Ribbon 高度写入 height。 */
+.editor-paper > .ed-toolbar-overlay-spacer {
+  flex: 0 0 auto;
+  width: 100%;
+  display: block;
+  pointer-events: none;
+}
 /* Markdown 源码视图：等宽字体全高编辑区，深色背景增强对比。 */
 .editor-source-view {
   width: 100%; max-width: var(--ed-content-width, 720px); height: 100%; min-height: 60vh;
@@ -4107,22 +4114,31 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   color: var(--ink-4);
 }
 
-/* 方案 C：卡片分组精工 Ribbon（Crafted Card-Group Ribbon），白底卡片仅包裹控件区，底部分组标题落于卡片下方暖纸底面；隐藏横向滚动条但保留触控板/滚轮横滚 */
+/* 方案 C：卡片分组精工 Ribbon（Crafted Card-Group Ribbon），白底卡片仅包裹控件区，底部分组标题落于卡片下方暖纸底面；隐藏横向滚动条但保留触控板/滚轮横滚。
+   高度由内容最高的分组决定，所有分组白卡拉伸到同一高度，避免图标框高低不齐。 */
 .ed-rb-ribbon {
-  flex: 0 0 84px;
-  height: 84px;
+  /* 覆盖式功能区：不参与编辑区纵向布局，避免开合时正文上下跳动。 */
+  position: absolute;
+  top: 32px;
+  left: 0;
+  right: 0;
+  z-index: 81;
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 84px;
   display: flex;
   align-items: stretch;
   background: var(--bg-page);
   border-bottom: 0.5px solid var(--rule);
-  position: relative;
+  box-shadow: 0 8px 20px rgba(36, 27, 18, 0.10);
   min-width: 0;
 }
 .ed-rb-ribbon[hidden] { display: none !important; }
 .ed-rb-scroll {
   flex: 1 1 auto;
   min-width: 0;
-  height: 100%;
+  height: auto;
+  min-height: 84px;
   display: flex;
   align-items: stretch;
   gap: 8px;
@@ -4348,7 +4364,8 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   border-radius: 1px;
 }
 .ed-rb-style {
-  height: 38px;
+  /* 与 ed-rb-style-card 的 44px 对齐，避免样式卡片与同步按钮高低不一。 */
+  height: 44px;
   min-width: 48px;
   padding: 3px 6px;
   border: 0.5px solid var(--rule);

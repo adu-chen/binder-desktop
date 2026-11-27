@@ -4,6 +4,7 @@ import { loadDocxForPreview } from "../prv/docxEngineBridge";
 import { renderProtectedDocxObject } from "../prv/DocxPreview";
 import { projectPageSetup, updateSectionSettings } from "../../documentLayout/semantics";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -943,6 +944,11 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const paperRef = useRef<HTMLDivElement>(null);
   const zoomHostRef = useRef<HTMLDivElement>(null);
   const zoomStageRef = useRef<HTMLDivElement>(null);
+  const [ribbonOverlayHeight, setRibbonOverlayHeight] = useState(0);
+  const ribbonOverlayHeightRef = useRef(0);
+  const prevRibbonOverlayHeightRef = useRef(0);
+  const paperScrollTopRef = useRef(0);
+  const overlayAnchorScrollTopRef = useRef(0);
   const [stoppedPreviews, setStoppedPreviews] = useState<Map<string, symbol>>(() => new Map());
   const [previewRevision, setPreviewRevision] = useState(0);
   const session = openPath ? edStore.getSnapshot().sessions[openPath] : undefined;
@@ -980,6 +986,34 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     action: "elements" | "style";
     rect: ChartQuickActionDetail["rect"];
   } | null>(null);
+
+  const handleRibbonOverlayHeightChange = useCallback((height: number) => {
+    const next = Math.max(0, Math.round(height * 100) / 100);
+    if (Math.abs(ribbonOverlayHeightRef.current - next) < 0.5) return;
+    // 在 React 提交前记录当前可视滚动位置；关闭 Ribbon 时 spacer 移除可能先触发
+    // 浏览器 scrollTop clamp，此处锚点不受该事件影响。
+    if (paperRef.current) overlayAnchorScrollTopRef.current = paperRef.current.scrollTop;
+    setRibbonOverlayHeight(next);
+  }, []);
+
+  // Ribbon 以覆盖层出现，不参与页面布局；为保持正文视觉位置不变，同步补偿滚动位置。
+  // 顶部额外留出 overlay 高度，保证工具栏盖住的页首仍可向上滚出来。
+  useLayoutEffect(() => {
+    const prev = prevRibbonOverlayHeightRef.current;
+    const next = ribbonOverlayHeight;
+    if (Math.abs(prev - next) < 0.5) return;
+    const paper = paperRef.current;
+    if (paper && next !== prev) {
+      const target = Math.max(0, overlayAnchorScrollTopRef.current + (next - prev));
+      ribbonOverlayHeightRef.current = next;
+      paper.scrollTop = target;
+      paperScrollTopRef.current = paper.scrollTop;
+      overlayAnchorScrollTopRef.current = paper.scrollTop;
+    } else {
+      ribbonOverlayHeightRef.current = next;
+    }
+    prevRibbonOverlayHeightRef.current = next;
+  }, [ribbonOverlayHeight]);
 
   useEffect(() => {
     const onChartAction = (e: Event) => {
@@ -1126,7 +1160,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       if (jumpLine !== null && editor) {
         jumpToLine(editor, jumpLine);
       } else {
-        paperRef.current.scrollTop = savedTop ?? 0;
+        paperRef.current.scrollTop = (savedTop ?? 0) + ribbonOverlayHeightRef.current;
+        paperScrollTopRef.current = paperRef.current.scrollTop;
       }
     });
   };
@@ -1209,7 +1244,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     const flush = () => {
       const currentPath = edStore.getSnapshot().openPath;
       const currentTop = paperRef.current?.scrollTop;
-      if (currentPath && currentTop !== undefined) flushScrollTop(currentPath, currentTop);
+      if (currentPath && currentTop !== undefined) {
+        flushScrollTop(currentPath, Math.max(0, currentTop - ribbonOverlayHeightRef.current));
+      }
     };
     window.addEventListener("pagehide", flush);
     return () => {
@@ -1972,7 +2009,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         edStore.updateContent(prev, serialize(editor, prevSess.editFormat, prevSess.contentFormat, prev));
       }
       persistEditorSessionSnapshot(prev);
-      if (paperRef.current) flushScrollTop(prev, paperRef.current.scrollTop);
+      if (paperRef.current) {
+        flushScrollTop(prev, Math.max(0, paperRef.current.scrollTop - ribbonOverlayHeightRef.current));
+      }
     }
     clearHtmlProjection(editor);
     if (editFormat === "html_file" && contentFormat !== "text") {
@@ -3384,6 +3423,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onUpdateFnPlot={(pos, spec) => commitFnPlotUpdate(pos, spec)}
         onEditVisualDiagram={(pos, spec) => setEditingVisual({ pos, spec })}
         onUpdateVisualDiagram={(pos, spec) => commitVisualUpdate(pos, spec)}
+        onRibbonOverlayHeightChange={handleRibbonOverlayHeightChange}
       />
       {layoutError && <div className="ed-inline-banner" role="alert">
         <span>页面布局不可用：{layoutError}。编辑内容已保留。</span>
@@ -3471,11 +3511,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           if (!openPath || !paperRef.current) return;
           const path = openPath;
           const scrollTop = paperRef.current.scrollTop;
-          scrollMemo.set(path, scrollTop);
+          paperScrollTopRef.current = scrollTop;
+          // 覆盖式 Ribbon 的可滚动顶部留白不计入文档阅读位置。
+          const contentScrollTop = Math.max(0, scrollTop - ribbonOverlayHeightRef.current);
+          scrollMemo.set(path, contentScrollTop);
           if (scrollSaveTimerRef.current !== null) clearTimeout(scrollSaveTimerRef.current);
           scrollSaveTimerRef.current = setTimeout(() => {
             scrollSaveTimerRef.current = null;
-            persistScrollTop(path, scrollTop);
+            persistScrollTop(path, contentScrollTop);
           }, 180);
         }}
         style={
@@ -3542,6 +3585,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onDragLeaveCapture={htmlSourceMode ? undefined : handlePaperImageDragLeave}
         onDropCapture={htmlSourceMode ? undefined : handlePaperImageDrop}
       >
+        {ribbonOverlayHeight > 0 && (
+          <div
+            className="ed-toolbar-overlay-spacer"
+            style={{ height: ribbonOverlayHeight }}
+            aria-hidden="true"
+          />
+        )}
         {editFormat === "html" ? (
           <div className="ed-docx-scaled-host" ref={zoomHostRef}>
             <div className="ed-docx-scaled-stage" ref={zoomStageRef}>
