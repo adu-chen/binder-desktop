@@ -84,6 +84,7 @@ APC §6 列举的核心链（非穷举）及其状态机登记状态。`active` 
 | 代理会话（AgentSession）生命周期 | AG（展示/持久化/恢复隔离键） | AG | —（无独立状态机） | contract | 按 X-FORBID-007 投影 + history 双作用域（workspace+session）持久化/恢复，不建独立状态机 |
 | 外部内容引用（ExternalContentRef）暂存/清除 | REF（读取路径）+ AG（当前任务消费） | REF/AG | —（无独立状态机） | contract | 一次性 data-only、当前任务范围、不自动持久化；payload 随发送即弃（BR-SYS-DATA-007） |
 | 显式项目记忆引用（MemorySelectionRef） | AST（用户管理）+ REF（选择注入） | AST/REF | —（无独立状态机） | contract | 仅显式选择进入当前回合、不自动写入/检索/注入（BR-SYS-DATA-007） |
+| 排版视觉自检与反向 UI 桥接子循环 | AG 承载视觉自检轮次守卫与反向 UI 工具等待态，SYS 承载反向请求-回执契约 | AG | SM-AG-05 | candidate（G2 已登记，待实现） | 附属于 SM-AG-01/02；`Diff Preview → LayoutAudit/VisualCapture → Self-Refine` 轮次硬上限、超时/取消立即作废（BR-AG-STATE-006 / BR-SYS-STATE-009） |
 
 > 归属原则：SYS 总图只登记契约与跨模块转移点，不定义内部；TaskRun 投影/回合/会话等运行时状态机归 AG，
 > Proposal 链归 DE，保存/落盘归 WS，LogicalState 投影归 ED，引用/记忆消费归 REF/AST。
@@ -157,6 +158,10 @@ constraint_id: X-SEQ-003
   AgentTurn/TaskRun 当前任务内经 REF 以 data-only 注入 AG（BR-SYS-DATA-007），任务结束/重启/跨会话
   不恢复；MemorySelectionRef 仅用户显式选择进入回合。两者不得触发 AST 自动写入（SM-AST-01 仅用户
   管理路径）；若后续出现独立暂存/清除与来源令牌链，再按 X-SEQ-003 判定是否建机登记。
+- **AG ↔ 前端 `UiAgentBridge`（视觉自检与视图协同）**：SM-AG-02 / SM-AG-05 在通过 `CapabilityGrant`
+  后经 `ag:ui_tool_request` 向前端发起只读感知或白名单视图命令，进入反向等待态并受硬超时与回合取消约束；
+  排版自检在 DE 受控预览渲染完成后按需触发 L2/L3，未达轮次硬上限前可发起新 Proposal 迭代，达上限或无硬伤后
+  交由用户裁决 DiffCard；严禁经该通道触发 SM-ED-01 写入或 SM-WS-04 资源变更（X-FORBID-012）。
 
 <!-- CONSTRAINT
 constraint_id: X-INTER-001
@@ -280,3 +285,4 @@ status: mapped
 | 2026-08-21 | v1.14 | 工作区资源操作基线重构：总图登记 SM-WS-04；新增 TaskRun→DecisionRequest→WorkspaceOperation 跨模块转移，明确资源操作不进入 SM-DE-01、CreateDocumentBundle 仅在资源创建后衔接初始内容 Diff、重启双方 Interrupted。 |
 | 2026-08-31 | v1.15 | AG-DOC-CONSOLIDATION-01：Agent 1.0 跨模块边界收敛为无 AG↔CBT Build 接管/回落、无自动 AST 记忆转移、无自动 TPL 委托；重算总图为 16 台已定义状态机，清除“仅 SM-SYS-01 active”、“12 台”及 D2/D3 待回填等过期正文。 |
 | 2026-11-27 | v1.21 | 文档对齐同步：更新 §5 diff 跨模块转移表述，区分未打开常规可编辑文档的无头 `LogicalState` 预览链与纯后台格式的 `base_disk_hash` 落盘链。 |
+| 2026-11-27 | v1.22 | AGENT-VISUAL-WORKBENCH G2：§3.1 登记 `SM-AG-05`（candidate，排版视觉自检与反向 UI 桥接子循环），§5 新增 `AG ↔ 前端 UiAgentBridge` 跨模块转移契约（受 X-FORBID-012 约束）。 |

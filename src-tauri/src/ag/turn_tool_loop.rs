@@ -2166,6 +2166,7 @@ struct RoundState {
     repeat_tool_counts: std::collections::BTreeMap<String, usize>,
     pending_repeat_reminder: Option<(usize, String)>,
     pending_vision_attachments: Vec<serde_json::Value>,
+    visual_self_check: ag::visual_self_check::VisualSelfCheckContext,
     current_round_index: usize,
     consecutive_all_fail_rounds: usize,
     wind_down_injected: bool,
@@ -3155,6 +3156,9 @@ pub(super) async fn run_turn_tool_loop<R: tauri::Runtime>(
         repeat_tool_counts: std::collections::BTreeMap::new(),
         pending_repeat_reminder: None,
         pending_vision_attachments: Vec::new(),
+        visual_self_check: ag::visual_self_check::VisualSelfCheckContext::new(
+            ag::vision_tools::supports_vision(&round_context.provider, &round_context.model),
+        ),
         current_round_index: 0,
         consecutive_all_fail_rounds: 0,
         wind_down_injected: false,

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -13,6 +14,23 @@ import {
   hasUnsavedOrPendingWork,
 } from "./closeService";
 import { startSmListeners, stopSmListeners } from "./smListeners";
+import { edViewPrefsStore } from "../store/edViewPrefsStore";
+import { collectUiSnapshot, registerWorkbenchSnapshotProvider } from "./uiSnapshot";
+import { runLayoutAudit } from "./layoutAuditProbe";
+import { captureVisualTarget } from "./visualCapture";
+import {
+  dismissUiAgentToast,
+  dismissUiSpotlight,
+  executeUiCommand,
+  getUiFeedbackSnapshot,
+  registerUiCommandHandler,
+} from "./uiCommandRegistry";
+import { markUserInteraction, stopUserInteractionLock } from "./uiInteractionLock";
+import {
+  executeUiBridgeRequest,
+  startUiAgentBridge,
+  stopUiAgentBridge,
+} from "./uiAgentBridge";
 
 // Migrated intact from src/services/closeService.test.ts.
 {
@@ -321,6 +339,218 @@ describe("smListeners 启动控制", () => {
       "sm:SM-AG-01:state_changed",
       expect.any(Function),
     );
+  });
+});
+
+// covers: BR-SYS-DATA-009
+// covers: BR-SYS-STATE-009
+// covers: BR-SYS-VERIFY-002
+describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
+  afterEach(() => {
+    stopUiAgentBridge();
+    stopUserInteractionLock();
+    dismissUiAgentToast();
+    dismissUiSpotlight();
+    registerUiCommandHandler("ui.modal.open", null);
+    registerWorkbenchSnapshotProvider(null);
+  });
+
+  it("collectUiSnapshot 读取工作台投影、标签与纯本地视图辅助态且不写盘", () => {
+    edStore.loadDoc("docs/report.docx", "正文", 1);
+    tabsStore.openDoc("docs/report.docx");
+    edViewPrefsStore.setShowRuler("docs/report.docx", true);
+    edViewPrefsStore.setZoom("docs/report.docx", 125);
+    registerWorkbenchSnapshotProvider(() => ({
+      activePanel: "outline",
+      editorVisible: true,
+      agentVisible: true,
+      activeModal: null,
+    }));
+
+    const snap = collectUiSnapshot();
+    expect(snap.activePanel).toBe("outline");
+    expect(snap.activeDocPath).toBe("docs/report.docx");
+    expect(snap.viewPrefs.showRuler).toBe(true);
+    expect(snap.viewPrefs.zoom).toBe(125);
+    expect(snap.tabs).toHaveLength(1);
+  });
+
+  it("runLayoutAudit 检出表格横向溢出、断链图片与 PPTX 越界/重叠", () => {
+    const doc = document;
+    const root = doc.createElement("div");
+    const page = doc.createElement("div");
+    page.className = "doc-page";
+    page.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+    const table = doc.createElement("table");
+    table.setAttribute("data-block-id", "tbl-1");
+    Object.defineProperty(table, "clientWidth", { value: 300 });
+    Object.defineProperty(table, "scrollWidth", { value: 360 });
+    page.appendChild(table);
+
+    const img = doc.createElement("img");
+    img.setAttribute("id", "img-broken");
+    img.setAttribute("src", "missing.png");
+    Object.defineProperty(img, "complete", { value: true });
+    Object.defineProperty(img, "naturalWidth", { value: 0 });
+    page.appendChild(img);
+
+    const objA = doc.createElement("div");
+    objA.setAttribute("data-object-id", "shape-a");
+    objA.getBoundingClientRect = () =>
+      ({ left: 10, top: 10, right: 120, bottom: 100, width: 110, height: 90, x: 10, y: 10, toJSON: () => ({}) }) as DOMRect;
+    const objB = doc.createElement("div");
+    objB.setAttribute("data-object-id", "shape-b");
+    objB.getBoundingClientRect = () =>
+      ({ left: 80, top: 50, right: 440, bottom: 140, width: 360, height: 90, x: 80, y: 50, toJSON: () => ({}) }) as DOMRect;
+    page.appendChild(objA);
+    page.appendChild(objB);
+    root.appendChild(page);
+
+    const report = runLayoutAudit({ relPath: "deck.pptx", root });
+    expect(report.pageCount).toBe(1);
+    expect(report.format).toBe("pptx");
+    const kinds = report.issues.map((i) => i.kind);
+    expect(kinds).toContain("horizontal_overflow");
+    expect(kinds).toContain("broken_image");
+    expect(kinds).toContain("pptx_out_of_bounds");
+    expect(kinds).toContain("pptx_overlap");
+
+    // 多页场景：验证 vertical_clip 与页尾标题孤行 orphan_line 检出
+    const page2 = doc.createElement("div");
+    page2.className = "doc-page";
+    const clipped = doc.createElement("div");
+    clipped.setAttribute("data-block-id", "blk-clip");
+    clipped.style.overflowY = "hidden";
+    Object.defineProperty(clipped, "clientHeight", { value: 40 });
+    Object.defineProperty(clipped, "scrollHeight", { value: 90 });
+    page.appendChild(clipped);
+    const orphanHeading = doc.createElement("h2");
+    orphanHeading.setAttribute("data-block-id", "h-orphan");
+    orphanHeading.textContent = "孤立标题";
+    page.appendChild(orphanHeading);
+    const p2Body = doc.createElement("p");
+    p2Body.textContent = "第二页正文";
+    page2.appendChild(p2Body);
+    root.appendChild(page2);
+
+    const multiReport = runLayoutAudit({ relPath: "report.docx", root });
+    expect(multiReport.pageCount).toBe(2);
+    const multiKinds = multiReport.issues.map((i) => i.kind);
+    expect(multiKinds).toContain("vertical_clip");
+    expect(multiKinds).toContain("orphan_line");
+  });
+
+  it("executeUiBridgeRequest 放行 L1/L2 并对未开放操作返回统一错误形状，startUiAgentBridge 并发幂等", async () => {
+    listenMock.mockResolvedValue(vi.fn());
+    await Promise.all([startUiAgentBridge(), startUiAgentBridge()]);
+    expect(listenMock).toHaveBeenCalledWith("ag:ui_tool_cancel", expect.any(Function));
+    expect(listenMock).toHaveBeenCalledWith("ag:ui_tool_request", expect.any(Function));
+
+    const snapResp = await executeUiBridgeRequest({
+      callId: "c-snap",
+      turnId: "t-1",
+      op: "get_snapshot",
+      args: {},
+      timeoutMs: 5000,
+      issuedAt: 1,
+    });
+    expect(snapResp.ok).toBe(true);
+
+    const forbidden = await executeUiBridgeRequest({
+      callId: "c-bad",
+      turnId: "t-1",
+      op: "exec_command",
+      args: { commandId: "ws.deleteFile" },
+      timeoutMs: 5000,
+      issuedAt: 1,
+    });
+    expect(forbidden.ok).toBe(false);
+    expect(forbidden.error?.code).toBe("UI_COMMAND_FORBIDDEN");
+  });
+
+  it("UiCommandRegistry 执行标尺/缩放/脏态标签保护，遵守用户交互锁与 Spotlight 导览（PI-AVW-05/06）", async () => {
+    edStore.loadDoc("docs/guide.docx", "内容", 1);
+    tabsStore.openDoc("docs/guide.docx");
+
+    const rulerRes = await executeUiCommand("ui.view.setRuler", { enabled: true });
+    expect(rulerRes.ok).toBe(true);
+    expect(edViewPrefsStore.getPrefs("docs/guide.docx").showRuler).toBe(true);
+    expect(getUiFeedbackSnapshot().toast?.message).toContain("标尺");
+
+    // 脏态标签禁止被 ui.tabs.closeClean 自动关闭
+    edStore.setTabState("docs/guide.docx", "dirty");
+    const dirtyClose = await executeUiCommand("ui.tabs.closeClean", { path: "docs/guide.docx" });
+    expect(dirtyClose.ok).toBe(false);
+    expect(dirtyClose.error?.code).toBe("UI_TAB_DIRTY_PROTECTED");
+
+    // 用户正在输入/拖拽时，UiAgentBridge 避让不抢焦点
+    markUserInteraction(Date.now(), true);
+    const deferred = await executeUiBridgeRequest({
+      callId: "c-locked",
+      turnId: "t-1",
+      op: "exec_command",
+      args: { commandId: "ui.view.setZoom", params: { zoom: 110 } },
+      timeoutMs: 5000,
+      issuedAt: 1,
+    });
+    expect(deferred.ok).toBe(false);
+    expect(deferred.deferredByUserLock).toBe(true);
+    expect(deferred.error?.code).toBe("UI_DEFERRED_BY_USER_LOCK");
+    stopUserInteractionLock();
+
+    // Spotlight 导览与受控弹窗白名单
+    let openedModal = "";
+    registerUiCommandHandler("ui.modal.open", (params) => {
+      openedModal = String(params.modal ?? "");
+      return { opened: true };
+    });
+    const hl = await executeUiBridgeRequest({
+      callId: "c-hl",
+      turnId: "t-1",
+      op: "highlight_target",
+      args: { targetId: "toolbar-export", label: "点这里导出 PDF", openModal: "model_config" },
+      timeoutMs: 5000,
+      issuedAt: 1,
+    });
+    expect(hl.ok).toBe(true);
+    expect(openedModal).toBe("model_config");
+    expect(getUiFeedbackSnapshot().spotlight?.targetId).toBe("toolbar-export");
+
+    const badModal = await executeUiBridgeRequest({
+      callId: "c-bad-modal",
+      turnId: "t-1",
+      op: "highlight_target",
+      args: { openModal: "delete_workspace_confirm" },
+      timeoutMs: 5000,
+      issuedAt: 1,
+    });
+    expect(badModal.ok).toBe(false);
+    expect(badModal.error?.code).toBe("UI_MODAL_FORBIDDEN");
+  });
+
+  it("captureVisualTarget 直接导出目标区域内 <canvas> 为 PNG 且不触发系统录屏", async () => {
+    const doc = document;
+    const root = doc.createElement("div");
+    const slide = doc.createElement("div");
+    slide.className = "pptx-slide-canvas";
+    slide.getBoundingClientRect = () =>
+      ({ left: 10, top: 20, right: 650, bottom: 380, width: 640, height: 360, x: 10, y: 20, toJSON: () => ({}) }) as DOMRect;
+    const canvas = doc.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    canvas.toDataURL = () => "data:image/png;base64,iVBORw0KGgo=";
+    slide.appendChild(canvas);
+    root.appendChild(slide);
+
+    const captured = await captureVisualTarget({ targetKind: "slide", pageIndex: 1, root });
+    expect(captured.mime).toBe("image/png");
+    expect(captured.targetKind).toBe("slide");
+    expect(captured.widthPx).toBe(640);
+    expect(captured.heightPx).toBe(360);
+    expect(captured.dataBase64).toBe("iVBORw0KGgo=");
+    expect(captured.byteLen).toBeGreaterThan(0);
   });
 });
 }

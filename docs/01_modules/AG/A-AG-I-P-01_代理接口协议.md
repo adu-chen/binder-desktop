@@ -789,10 +789,43 @@ list_tables 返回值为准，ImageOperation 仍以 list_images 的当前基线�
 | 受控内容/资源写入 | `propose_edit` / `edit_blocked` / `import_image_asset` | `WriteIntent` / 终态 / 资源 | 否 | 15,000–30,000 | `edit_diff` / `asset` | `propose_edit` 统一承接块/样式/表/图建议卡（`X-FORBID-006`）；不直接写盘 |
 | 任务级前置裁决 | `propose_decision` / `ask_user_question` / `plan_workspace_operation` / `propose_format_convert` | `TaskControl` | 否 | 15,000–20,000 | `decision` / `workspace_plan` | 统一经 `DecisionRequest` 停泊于 `AwaitingDecision`；确认前零磁盘副作用 |
 
+## §12 视觉感知与工作台具身协同工具契约（BR-AG-DATA-017 · G2 规划）
+
+承接 REQ-AG-019 / REQ-AG-020 与 `SYS-UI-BRIDGE`（A-SYS-I-P-02 §5.2）：规划新增 5 个经反向 UI 桥接执行的模型可见工具（实现后并入 `tool_registry::TOOLS` 与 L1 稳定工具清单）：
+
+| 工具名 | 授权档位 | 并发 | `timeout_ms` | `ui_view_kind` | 入参 / 回执核心契约 |
+|---|---|---|---|---:|---|
+| `ui_get_snapshot` | `read_ui`（只读） | 是 | 5,000 | `read` | 入参 `{ include_expanded_folders?: boolean }`；回执 `UiSnapshotV1`（L1 工作台状态快照） |
+| `ui_audit_layout` | `read_ui`（只读） | 是 | 6,000 | `read` | 入参 `{ rel_path?: string, page_range?: [number, number] }`；回执 `LayoutAuditReportV1`（L2 客观布局与样式体检） |
+| `ui_capture_visual` | `capture_visual`（只读+Vision 门控） | 否 | 8,000 | `asset` | 入参 `{ target_kind: "page"\|"slide"\|"selection"\|"diff_preview"\|"workbench", page_index?: number, rel_path?: string }`；受 `supports_vision` 门控并复用 `vision_tools` `[IMAGE ATTACHMENT — DATA ONLY]` 管道（≤ 4 MiB），纯文本模型诚实降级返回 `visual_attached: false` 与 L2 建议 |
+| `ui_exec_command` | `exec_view_cmd`（纯视图命令） | 否 | 5,000 | `generic` | 入参 `{ command_id: string, params?: object, toast_hint?: string }`；`command_id` 必须命中 `UiCommandRegistry` 白名单（A-SYS-C-T-02 §5.1），受用户交互锁保护，严禁写盘或绕过 `Diff Edit`/`WorkspaceOperation` |
+| `ui_highlight_target` | `guide_ui`（导览） | 否 | 5,000 | `generic` | 入参 `{ target_id: string, label?: string, open_modal?: "model_config"\|"export"\|"print"\|"page_setup"\|"timeline" }`；高亮 `data-ui-target` 锚点或仅打开指定受控弹窗，绝不代点确认 |
+
+<!-- RULE
+rule_id: BR-AG-DATA-017
+主链路: AG-VISUAL-WORKBENCH
+域: DATA
+-->
+视觉感知与工作台协同工具 Schema 契约：`ui_get_snapshot`、`ui_audit_layout`、`ui_capture_visual`、`ui_exec_command`、`ui_highlight_target` 经 `SYS-UI-BRIDGE` 反向请求-回执通道执行，载荷对齐 `BR-SYS-DATA-009`；`ui_capture_visual` 复用既有视觉附件管道与 4 MiB 上限，纯文本模型诚实降级；`ui_exec_command` 与 `ui_highlight_target` 严格限定纯视图/导航/导览与只打开不提交的受控弹窗。
+
+<!-- REQ_MAP
+req_id: REQ-AG-019
+target_type: RULE
+target_id: BR-AG-DATA-017
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-020
+target_type: RULE
+target_id: BR-AG-DATA-017
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-27 | v1.57 | AGENT-VISUAL-WORKBENCH G2：新增 §12 视觉感知与工作台具身协同 5 工具契约（`ui_get_snapshot`/`ui_audit_layout`/`ui_capture_visual`/`ui_exec_command`/`ui_highlight_target`）、规则 `BR-AG-DATA-017` 与 `REQ-AG-019/020` 映射。 |
 | 2026-11-23 | v1.56 | DOC-SYNC：新增 §11 全量 27 个模型可见工具契约总表，清理 §2.2 旧 `write_content` 独立表述。 |
 | 2026-11-23 | v1.55 | Phase 2 受控格式转换提案（BR-AG-DATA-016）：新增 §10 `propose_format_convert` 工具与 CreateDocumentBundle 复用契约。 |
 | 2026-11-23 | v1.54 | Phase 2 受控网络研究（BR-AG-DATA-015）：新增 §9 `web_search` / `web_fetch` 工具与 `/v1/web/search`、`/v1/web/fetch` 网关代理契约及 SSRF/跨源重定向错误码。 |

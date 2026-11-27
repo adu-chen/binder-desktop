@@ -224,15 +224,11 @@ fn build_registry() -> CommandRegistry {
     reg.register("prv.open_url");
     reg.register("fonts.list_fonts");
     reg.register("doc.create_draft");
-    reg.register("doc.open_for_edit");
     reg.register("doc.open_ooxml_package");
     reg.register("doc.restore_edit_media");
     reg.register("doc.import_project_image");
-    reg.register("doc.get_style_report");
     reg.register("doc.check_quality");
-    reg.register("doc.save_from_edit");
     reg.register("doc.save_ooxml_package");
-    reg.register("doc.apply_block_changes");
     reg.register("doc.write_edit_media");
     reg.register("ws.list_timeline");
     reg.register("ws.preview_node");
@@ -378,15 +374,11 @@ fn dispatch(
             "prv.open_url" => route_open_url(&request),
             "fonts.list_fonts" => route_list_fonts(),
             "doc.create_draft" => route_create_draft(&request, &state),
-            "doc.open_for_edit" => route_open_for_edit(&request, &state, &app),
             "doc.open_ooxml_package" => route_open_ooxml_package(&request, &state, &app),
             "doc.restore_edit_media" => route_restore_edit_media(&request, &state, &app),
             "doc.import_project_image" => route_import_project_image(&request, &state, &app),
-            "doc.get_style_report" => route_get_style_report(&request, &state),
             "doc.check_quality" => route_check_quality(&request, &state),
-            "doc.save_from_edit" => route_save_from_edit(&request, &state, &app),
             "doc.save_ooxml_package" => route_save_ooxml_package(&request, &state, &app),
-            "doc.apply_block_changes" => route_apply_block_changes(&request, &state, &app),
             "doc.write_edit_media" => route_write_edit_media(&request, &state, &app),
             "ws.list_timeline" => route_list_timeline(&request, &state),
             "ws.preview_node" => route_preview_node(&request, &state),
@@ -481,9 +473,19 @@ fn clamp_initial_window_width<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let _ = window.set_size(tauri::LogicalSize::new(max_width, height));
 }
 
+/// PI-AVW-01 · 前端 `UiAgentBridge` 回传反向 UI 工具执行回执（BR-SYS-STATE-009）。
+#[tauri::command]
+fn ag_ui_tool_response(
+    response: ipc::ui_bridge::UiBridgeResponseV1,
+    hub: tauri::State<'_, ipc::ui_bridge::UiBridgeHub>,
+) -> Result<bool, IpcError> {
+    hub.deliver_response(response)
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(ComponentSessions::default())
+        .manage(ipc::ui_bridge::UiBridgeHub::default())
         .register_uri_scheme_protocol(COMPONENT_SCHEME, serve_component)
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("local-navigation")
             .on_navigation(|webview, url| {
@@ -573,6 +575,7 @@ pub fn run() {
             ag_cancel_turn,
             ag::turn_control::ag_steer_turn,
             ag_ack_preview,
+            ag_ui_tool_response,
             byok_upload,
             byok_list_providers,
             byok_delete_key,

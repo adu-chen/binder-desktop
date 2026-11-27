@@ -131,6 +131,22 @@ StyleBlueprint/LayoutProposal、开放式自主规划、多 Agent、自动或批
 > A3 的采纳是**编辑操作**（用户显式动作，经 ED），不是 AI 直写文件，与 REQ-CORE-002 裁决语义
 > 一致；触发/latest-wins/空候选机制见 BR-AG-STATE-003 与 SM-AG-03，成本与延迟数值只在 G5 标定。
 
+**A4 · 视觉感知与排版自检闭环**（承接 REQ-CORE-022 / REQ-AG-019）
+
+| step | actor | input | action | output | next | exception |
+|---|---|---|---|---|---|---|
+| 1 | AG / DE | 排版或样式修改提案 | 生成结构化 Diff 并在前端受控预览区渲染（不写盘） | 已渲染预览态 | 2 | 预览渲染失败→按既有 DE 异常回退，不进入视觉自检 |
+| 2 | AG | 自检触发（按需） | 校验 `CapabilityGrant` 与自检轮次预算，经 SYS 反向 UI 桥拉取 L2 `LayoutAudit` 客观布局体检；若当前模型支持 Vision 且需审美/构图判断，再按需触发 L3 局部 `VisualCapture` | 布局体检报告与（可选）局部视觉附件 | 3 或 4 | 纯文本模型→自动降级仅使用 L1+L2，不触发 400；回合取消/超时→立即作废请求 |
+| 3 | AG（模型） | 体检发现溢出/断页/重叠/观感缺陷且未达轮次上限 | 生成修正后的新 Proposal 并重新受控预览 | 更新后预览态 | 2 | 达到自检轮次硬上限→停止自检并转入 4 |
+| 4 | AG / 用户 | 最终预览态与 DiffCard | 呈现最终 DiffCard 由用户显式接受或拒绝 | 人类裁决终态 | 终态 | 用户取消或拒绝→零磁盘副作用 |
+
+**A5 · 工作台协同操控与交互导览**（承接 REQ-CORE-022 / REQ-AG-020）
+
+| step | actor | input | action | output | next | exception |
+|---|---|---|---|---|---|---|
+| 1 | AG | 视图/导航/导览意图 | 校验 `CapabilityGrant`（仅允许白名单视图命令、Spotlight 高亮或受控弹窗调起，拒绝任何文档内容写入或资源变更） | 已授权 UI 指令 | 2 | 越权指令→拒绝并回注原因 |
+| 2 | SYS / 前端 | UI 指令 | 检查用户交互锁（不抢占当前输入/拖拽焦点），经统一命令总线执行纯视图动作或高亮目标控件，并展示轻提示 | 执行回执与更新后 L1 状态 | 终态 | 用户正交互→避让/排队或返回可重试忙态；回合取消→作废未执行动作 |
+
 ## §5 模块级需求声明（REQ-AG-*）
 
 <!-- REQ
@@ -361,6 +377,7 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 | AG-13 | IMPLEMENTATION_GAP | 需求已收敛，待设计/实现对齐 | 简单目标仅 AgentTurn；复杂或跨执行片段目标的 TaskRun/TaskPlan 只作模型路线与事件事实投影。WaitingConfirm 只由 DecisionRequest 驱动，澄清补充恢复原 AgentTurn；不得以静态计划调度、未来工具预授权、空 TaskRun、DiffCard 裁决、后台队列或自动重试代替。 |
 | AG-15 | IMPLEMENTATION_GAP | 需求已收敛，待设计/实现对齐 | ProjectReport 必须由读取证据派生；同一 ProposalBatch 的不连续或可独立裁决块组生成独立 DiffCard。模型强制 `report_project` 与整文档单卡路径须在后续设计/实现 Scope 移除。 |
 | AG-14 | DESIGN_RISK | REQ-AG-016 待设计；REQ-AG-017 已闭合 | 外部内容的可读格式、快照/清除与失败呈现仍待 REF/SYS 联合设计；用户选择记忆的 data-only 消费/隔离已由 BR-AG-STATE-004 映射 REQ-AG-017，不自动写入、检索或注入。 |
+| AG-16 | DESIGN_RISK | G1 已收敛，待 G2 设计 | REQ-AG-019/020 所涉工具 Schema、四档 `CapabilityGrant` 授权矩阵、视觉自检轮次预算上限、Prompt 调用规范及与 SYS 反向 UI 桥的状态机转移，统一归 G2（A-AG-I-P-01 / A-AG-M-T-01 / A-AG-M-S-01 / A-AG-M-T-02）联合 SYS 闭合。 |
 
 > 术语：回合、工具调用、局部修改等 AG 主责核心概念在 AG L2 评估注册 TERM；订阅门禁/AI网关/会话
 > 令牌/BYOK透传已由 SYS 注册（TERM-CLOUD-001~004），AG 引用不重注册。
@@ -368,8 +385,8 @@ REQ-AG-015 只在本文件声明用户可见需求与验收边界。TaskRun、Ta
 ## §8 设计承接状态
 
 1. 当前 Agent 1.0 需求已由 Active M-T/M-S/I-P 承接；旧 G1/G2 动作已退出当前计划链，不再作待执行项。
-2. REQ-AG-001～013、015、017、018 为 active 且已有当前映射；REQ-AG-014、016 正式标记为 `deferred / DESIGN_PENDING`，未经独立 DESIGN Scope 不得从代码、旧计划或相邻规则补齐。
-3. 实现与验证只承接 A-AG-X-L-04 与 A-VAL-X-V-04；本文不宣布实现完成或验证通过。
+2. REQ-AG-001～013、015、017、018 为 active 且已有当前映射；REQ-AG-014、016 正式标记为 `deferred / DESIGN_PENDING`，未经独立 DESIGN Scope 不得从代码、旧计划或相邻规则补齐；REQ-AG-019、020 为 2026-11-27 新增 G1 active 需求，待 G2 联合 SYS 完成 `REQ_MAP` 与技术设计承接。
+3. 实现与验证只承接 A-AG-X-L-04 与 A-VAL-X-V-04（REQ-AG-019/020 将由后续 G3 专项计划承接）；本文不宣布实现完成或验证通过。
 
 <!-- REQ
 req_id: REQ-AG-018
@@ -379,6 +396,26 @@ status: active
 summary: 读取已授权可编辑工作簿概览与范围，以值、公式、清空提出类型化批次；越权或无效批次返回原因。
 source_doc: REQ-CORE-021，2026-11-23 人类裁决 D1–D3
 acceptance: 手改数量 3 后代理读到 3；生成卡片含目标表与范围，失败批次零副作用。
+-->
+
+<!-- REQ
+req_id: REQ-AG-019
+title: 视觉感知与排版自检闭环
+owner_module: AG
+status: active
+summary: 在活跃 AgentTurn 中按需提供三层只读视觉感知工具：L1 工作台结构化状态快照、L2 渲染布局与样式体检探针（页数、溢出、断页/孤行、图片异常、PPTX 越界/重叠、实际生效字体字号）、L3 局部真实渲染视觉捕获（复用既有 vision 能力检测、固定视觉 Token 计价与 DATA-ONLY 附件管道）。支持在 Diff Edit 受控预览阶段对 BDocx/PPTX 等排版修改执行受轮次预算硬上限约束的自检修正闭环；模型不支持 Vision 时自动降级至 L1+L2 并诚实说明，不得静默伪称看懂图片或触发 400；回合取消或桥接超时立即作废请求。
+source_doc: REQ-CORE-022，2026-11-27 人类确认视觉与工作台具身基线（P0）
+acceptance: 模型可按需获取 L1 快照与 L2 布局体检报告；具备 Vision 能力模型可按需拉取局部 L3 视觉捕获并结合 L2 指标在受控预览阶段完成最多硬上限轮次的排版自检修正，最终仍交用户裁决 DiffCard；纯文本模型自动降级仅消费 L1+L2 且不报错；取消回合后迟到感知回执零副作用。
+-->
+
+<!-- REQ
+req_id: REQ-AG-020
+title: 工作台协同操控与交互导览
+owner_module: AG
+status: active
+summary: 在活跃 AgentTurn 中受 CapabilityGrant 白名单约束调用统一前端命令总线执行纯视图与导航类工作台操作（切换侧栏面板、文件树展开/折叠/定位、打开或切换标签、滚屏定位至页/标题/Block/Diff/幻灯片、调整三栏宽、切换标尺/网格线/格式标记/深色页/缩放/视图模式），并提供交互式控件高亮导览（Spotlight）与受控弹窗调起（如模型设置、导出/打印、页面设置、时间轴，仅打开不代点确认）。严禁通过 UI 操控修改文档内容、样式、写盘页面设置或执行文件增删改移；所有可见 UI 动作必须附带轻提示、遵守用户交互锁不抢焦点，且随回合取消立即作废。
+source_doc: REQ-CORE-022，2026-11-27 人类确认视觉与工作台具身基线（P1/P2）
+acceptance: 白名单内视图/导航/辅助态命令均经统一命令总线执行且零写盘副作用；越权命令（含任何试图绕过 Diff Edit 或 WorkspaceOperation 的请求）被 CapabilityGrant 拒绝；Spotlight 可高亮目标控件并受控弹出指定面板而不自动提交确认；用户正在输入/拖拽时不抢占焦点，回合取消后不发生幽灵 UI 动作。
 -->
 
 ## 变更记录
@@ -427,3 +464,4 @@ acceptance: 手改数量 3 后代理读到 3；生成卡片含目标表与范围
 | 2026-11-23 | v2.36 | Phase 2 人类裁决激活 REQ-AG-010：活跃 AgentTurn 默认开放经云网关代理的受控公开网页研究（web_search / web_fetch），保持双重 SSRF 守卫、仅出站查询/URL、[DATA-ONLY] 隔离与来源可追溯。 |
 | 2026-11-23 | v2.37 | Phase 2 人类裁决激活 REQ-AG-012：开放 TXT <-> Markdown 目标副本格式转换提案工具（propose_format_convert），经 CreateDocumentBundle 前置裁决、绝不改写来源并明示有损边界。 |
 | 2026-11-23 | v2.38 | DOC-SYNC：同步 §8 需求状态汇总段（REQ-AG-010/012/018 已 active，仅 REQ-AG-014/016 为 deferred）。 |
+| 2026-11-27 | v2.39 | AGENT-VISUAL-WORKBENCH G1：新增流程 A4/A5、REQ-AG-019（视觉感知与排版自检闭环）与 REQ-AG-020（工作台协同操控与交互导览），补充 AG-16 待设计项并更新 §8 状态。 |

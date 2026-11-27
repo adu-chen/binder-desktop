@@ -722,6 +722,7 @@ pub(crate) fn ag_cancel_turn(
     state: tauri::State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<(), IpcError> {
+    crate::ipc::ui_bridge::cancel_turn_bridge_calls(&app, &turn_id);
     let outcome = cancel_active_agent_turn(&state, &session_id, &turn_id)?;
     if let Some(source) = outcome.parked_source {
         let emitter = super::turn_events::TurnEventEmitter::without_channel(&state, &turn_id);

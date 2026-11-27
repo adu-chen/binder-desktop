@@ -691,6 +691,33 @@ target_id: X-SHARED-002
 status: mapped
 -->
 
+### §3.9 Agent 视觉感知与工作台具身协同共享结构（BR-SYS-DATA-009）
+
+承接 REQ-SYS-013 / REQ-CORE-022：定义 Rust `AG` 与前端 `UiAgentBridge`（TERM-SYS-003）跨进程传递的共享载荷骨架。所有字段均为只读视图投影或视图命令载体，不作为权威业务态落盘，也不新增 `workspace.db` 表：
+
+| 结构名 | 主责 | 核心语义字段 | 边界与上限 |
+|---|---|---|---|
+| `UiBridgeRequestV1` | SYS/AG | `call_id`、`turn_id`、`op`（`get_snapshot`/`audit_layout`/`capture_visual`/`exec_command`/`highlight_target`）、`args`、`timeout_ms`、`issued_at` | 由 Rust `AG` 经 `CapabilityGrant` 校验后发出；`timeout_ms` 上限受控（默认 5000ms，视觉捕获默认 8000ms） |
+| `UiBridgeResponseV1` | SYS | `call_id`、`turn_id`、`ok`、`payload`、`error`（统一错误形状）、`deferred_by_user_lock` | 与 `UiBridgeRequestV1` 经 `call_id` 精确匹配；迟到或终态后回执由后端丢弃 |
+| `UiSnapshotV1` | SYS/AG | `active_panel`、`side_w`、`chat_w`、`editor_visible`、`agent_visible`、`expanded_folders[]`（上限截断）、`tabs[]`、`active_tab_id`、`view_prefs`（`zoom`/`show_ruler`/`show_gridlines`/`show_formatting_marks`/`dark_page`/`view_mode`）、`active_modal` | 纯前端视图态快照（L1），不替代 `LogicalState`/`DiskState` 权威数据 |
+| `LayoutAuditReportV1` | ED/AG | `target_path`、`format`、`page_count`、`issues[]`（`kind`: `horizontal_overflow`/`vertical_clip`/`orphan_line`/`broken_image`/`font_fallback`/`pptx_overlap`/`pptx_out_of_bounds`、`page_index`、`element_id`、`severity`、`metrics`）、`computed_styles_sample[]` | L2 客观布局与样式体检结果；`issues` 条数受控截断并保留总数 |
+| `VisualCaptureResultV1` | SYS/AG | `mime`（`image/png`/`image/jpeg`）、`width_px`、`height_px`、`byte_len`、`crop_rect`、`target_kind`（`page`/`slide`/`selection`/`diff_preview`/`workbench`）、`data_base64` | 仅限应用内 WebView 目标区域裁剪，单图字节上限严格不超过既有 `MAX_IMAGE_BYTES`（4 MiB），作为 `[DATA-ONLY]` 附件复用既有视觉管道 |
+| `UiCommandRequestV1` | SYS | `command_id`（必须命中 `UiCommandRegistry` 白名单）、`params`、`toast_hint` | 仅允许纯视图、导航、辅助态与受控弹窗打开命令；严禁任何写盘或绕过 `Diff Edit`/`WorkspaceOperation` 的命令 |
+
+<!-- RULE
+rule_id: BR-SYS-DATA-009
+主链路: SYS-UI-BRIDGE
+域: DATA
+-->
+Agent 视觉感知与工作台具身共享数据结构契约：跨进程传递的 `UiBridgeRequestV1`、`UiBridgeResponseV1`、`UiSnapshotV1`、`LayoutAuditReportV1`、`VisualCaptureResultV1`、`UiCommandRequestV1` 以本文 §3.9 为唯一共享结构定义；均为纯视图投影或受控视图指令载荷，不作为权威业务态落盘、不新增 `workspace.db` 表；`VisualCaptureResultV1` 须满足单图字节上限（≤ 4 MiB）并限定应用内目标裁剪区域。
+
+<!-- REQ_MAP
+req_id: REQ-SYS-013
+target_type: RULE
+target_id: BR-SYS-DATA-009
+status: mapped
+-->
+
 ## §8 测试与验收
 
 - **共享结构单一来源**（BR-SYS-DATA-002 / X-SHARED-001）：跨模块共享实体与枚举集合仅本文定义一处；
@@ -740,6 +767,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-27 | v1.26 | AGENT-VISUAL-WORKBENCH G2：新增 §3.9 共享数据结构（`UiBridgeRequestV1`/`UiBridgeResponseV1`/`UiSnapshotV1`/`LayoutAuditReportV1`/`VisualCaptureResultV1`/`UiCommandRequestV1`）、规则 `BR-SYS-DATA-009` 与 `REQ-SYS-013` 映射。 |
 | 2026-10-31 | v1.25 | PI-AG-CONTINUATION-13：连续 Proposal 改为多卡并存，后预览不自动失效前卡；实际基线冲突在裁决/保存时失败并保留卡片。 |
 | 2026-10-31 | v1.24 | PI-AG-EFFECT-12：write_content 生成 PendingDiff 时回执为 succeeded/waiting/proposal_created；已结算 unknown 的 pending_diff 可经 accepted+saved 或 rejected/expired 收敛，避免永久阻断写入；无迁移。 |
 | 2026-10-31 | v1.23 | PI-AG-CTX-FACTS-07：§3.1.1 增 currentDocument 与 pendingPreviews 加法事实（预览三态 previewed/accepted/saved、createdBlockIds、base 与上限）；previewed 只来自宿主已确认的草稿应用，不授予编辑/保存权限；旧载荷缺省兼容，无 schema 迁移。 |

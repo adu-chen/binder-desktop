@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useWsStore, type DocRefView } from "../../store/wsStore";
+import { registerUiCommandHandler } from "../../services/uiCommandRegistry";
+import { registerExpandedFoldersProvider } from "../../services/uiSnapshot";
 import { loadDocs, createDoc, createFolder, renameDoc, deleteDoc, deleteFolder, searchDocs, type SearchHitDto } from "../../services/wsService";
 import { openDocument } from "../../services/edService";
 import { clearDocxV2Session } from "../../docxEngine/v2SessionStore";
@@ -125,8 +127,70 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   // 文件树选中态只投影活动标签（单一来源）：全部标签关闭后 activeTabPath 为 null，树内不应保留旧选中。
   // 不再维护本地 last-open 路径，避免关闭全部文档后旧文件行仍显示 ftn-open。
   const activeTabPath = tabs.find((tab) => tab.id === activeTabId)?.path ?? null;
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+  const [agentRevealPath, setAgentRevealPath] = useState<string | null>(null);
   const { diffs } = useDeStore();
   const tree = useMemo(() => buildTree(docs), [docs]);
+  const allFolderPaths = useMemo(() => {
+    const folders = new Set<string>();
+    for (const doc of docs) {
+      if (doc.isDir) {
+        folders.add(doc.relPath);
+        continue;
+      }
+      const parts = doc.relPath.split("/").filter(Boolean);
+      for (let i = 1; i < parts.length; i += 1) {
+        folders.add(parts.slice(0, i).join("/"));
+      }
+    }
+    return [...folders].sort();
+  }, [docs]);
+  const handleToggleFolder = useCallback((path: string, nextExpanded: boolean) => {
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev);
+      if (nextExpanded) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
+  const expandedFoldersRef = useRef<string[]>([]);
+  expandedFoldersRef.current = allFolderPaths.filter((p) => !collapsedFolders.has(p));
+
+  useEffect(() => {
+    registerExpandedFoldersProvider(() => expandedFoldersRef.current);
+    registerUiCommandHandler("ui.fileTree.expandFolder", (params) => {
+      const path = typeof params.path === "string" ? params.path.trim() : "";
+      if (!path) throw new Error("ui.fileTree.expandFolder 缺少 path 参数");
+      handleToggleFolder(path, true);
+      return { path, expanded: true };
+    });
+    registerUiCommandHandler("ui.fileTree.collapseFolder", (params) => {
+      const path = typeof params.path === "string" ? params.path.trim() : "";
+      if (!path) throw new Error("ui.fileTree.collapseFolder 缺少 path 参数");
+      handleToggleFolder(path, false);
+      return { path, expanded: false };
+    });
+    registerUiCommandHandler("ui.fileTree.revealFile", (params) => {
+      const path = typeof params.path === "string" ? params.path.trim() : "";
+      if (!path) throw new Error("ui.fileTree.revealFile 缺少 path 参数");
+      const parts = path.split("/").filter(Boolean);
+      setCollapsedFolders((prev) => {
+        const next = new Set(prev);
+        for (let i = 1; i < parts.length; i += 1) {
+          next.delete(parts.slice(0, i).join("/"));
+        }
+        return next;
+      });
+      setAgentRevealPath(path);
+      return { path, revealed: true };
+    });
+    return () => {
+      registerExpandedFoldersProvider(null);
+      registerUiCommandHandler("ui.fileTree.expandFolder", null);
+      registerUiCommandHandler("ui.fileTree.collapseFolder", null);
+      registerUiCommandHandler("ui.fileTree.revealFile", null);
+    };
+  }, [handleToggleFolder]);
   const draftPaths = useMemo(
     () => new Set(docs.filter((d) => !d.isDir && /\.draft\.docx$/i.test(d.relPath)).map((d) => d.relPath)),
     [docs],
@@ -690,7 +754,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
             node={n}
             depth={0}
             openPath={activeTabPath}
-            revealPath={revealPath}
+            revealPath={agentRevealPath ?? revealPath}
             onOpenFile={handleOpenFile}
             onPreviewFile={handlePreviewFile}
             onContextMenu={(path, x, y, kind) => setMenu({ path, x, y, kind })}
@@ -698,6 +762,8 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
             pendingCount={pendingCount}
             activeDir={activeDir}
             onActivateDir={setActiveDir}
+            collapsedFolders={collapsedFolders}
+            onToggleFolder={handleToggleFolder}
           />
         ))}
       </div>

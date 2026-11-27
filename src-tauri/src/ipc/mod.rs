@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod ui_bridge;
+
 #[cfg(test)]
 mod system_tests;
 use crate::types::ProjectReportV2;

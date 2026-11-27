@@ -166,6 +166,11 @@ pub(super) fn resolve_capability_grant_v2(
             "compute_stats",
             "present_deliverables",
             "check_document",
+            "ui_get_snapshot",
+            "ui_audit_layout",
+            "ui_capture_visual",
+            "ui_exec_command",
+            "ui_highlight_target",
         ]);
     }
     if matches!(purpose, CapabilityGrantPurposeV2::PromptManifest) {
@@ -1273,6 +1278,46 @@ pub const TOOLS: &[ToolDef] = &[
         ui_view_kind: super::tool_platform::ToolPresentationKind::Asset,
     },
     ToolDef {
+        name: "ui_get_snapshot",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "ui_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+    },
+    ToolDef {
+        name: "ui_audit_layout",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "ui_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 6_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+    },
+    ToolDef {
+        name: "ui_capture_visual",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "ui_visual",
+        requires_fresh_host_context: false,
+        timeout_ms: 8_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Asset,
+    },
+    ToolDef {
+        name: "ui_exec_command",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "ui_view_cmd",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Generic,
+    },
+    ToolDef {
+        name: "ui_highlight_target",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "ui_guide",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Generic,
+    },
+    ToolDef {
         name: "propose_format_convert",
         permission: ToolPermission::TaskControl,
         capability_id: "format_convert",
@@ -1344,7 +1389,16 @@ pub fn is_parallel_read_prefetch_safe(name: &str) -> bool {
     is_concurrency_safe(name)
         && !matches!(
             name,
-            "read_doc_history" | "kb_search" | "list_templates" | "load_template" | "read_image"
+            "read_doc_history"
+                | "kb_search"
+                | "list_templates"
+                | "load_template"
+                | "read_image"
+                | "ui_get_snapshot"
+                | "ui_audit_layout"
+                | "ui_capture_visual"
+                | "ui_exec_command"
+                | "ui_highlight_target"
         )
 }
 
@@ -1859,6 +1913,100 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
         {
             "type": "function",
             "function": {
+                "name": "ui_get_snapshot",
+                "description": "只读获取 Binder 当前工作台结构化视图状态快照（L1）：包含当前侧栏面板、文件树展开目录、打开的标签栏、活跃标签、编辑器纯本地视图辅助态（标尺/网格/格式标记/深色页/缩放）及活动弹窗（零 UI 与磁盘副作用）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "include_expanded_folders": { "type": "boolean", "description": "是否包含当前文件树已展开目录列表，默认 true" }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "ui_audit_layout",
+                "description": "只读运行前端渲染布局与样式体检探针（L2）：检测当前或指定文档渲染后的页数、横向溢出、纵向截断、断链图片、PPTX 元素越界/重叠与关键计算样式采样（纯客观指标，纯文本模型亦可用，零 UI 与磁盘副作用）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "rel_path": { "type": "string", "description": "可选目标文档相对路径，省略则体检当前活动编辑器/预览画布" },
+                        "page_range": {
+                            "type": "array",
+                            "items": { "type": "integer" },
+                            "description": "可选页码范围 [startPage, endPage]（1-based）"
+                        }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "ui_capture_visual",
+                "description": "按需捕获 Binder 应用内局部真实渲染视觉截图（L3，仅限目标页/幻灯片/选区/Diff 预览，≤ 4 MiB，零系统录屏权限）：支持视觉的模型会收到像素附件用于评估排版观感与构图；纯文本模型自动降级返回 visual_attached=false 并建议使用 ui_audit_layout。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "target_kind": {
+                            "type": "string",
+                            "enum": ["page", "slide", "selection", "diff_preview", "workbench"],
+                            "description": "目标区域类型，默认 page"
+                        },
+                        "page_index": { "type": "integer", "description": "可选目标页码/幻灯片编号（1-based）" },
+                        "rel_path": { "type": "string", "description": "可选目标文档相对路径" }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "ui_exec_command",
+                "description": "通过 Binder 统一工作台命令总线执行白名单纯视图/导航/辅助态命令（切换侧栏面板、文件树展开折叠定位、打开/切换/关闭无脏态标签、滚屏定位、调整栏宽、开关标尺/网格/格式标记/深色页/缩放）；严禁用于修改文档内容或磁盘文件（X-FORBID-012）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "command_id": { "type": "string", "description": "白名单纯视图命令 ID（如 ui.view.setRuler / ui.panel.switch / ui.tabs.open）" },
+                        "params": { "type": "object", "description": "命令参数对象" },
+                        "toast_hint": { "type": "string", "description": "展示给用户的克制轻提示文案" }
+                    },
+                    "required": ["command_id"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "ui_highlight_target",
+                "description": "对工作台控件执行 Spotlight 高亮导览或受控打开指定弹窗（model_config/export/print/page_setup/timeline），仅负责引导与呈现，绝不代用户点击确认提交。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "target_id": { "type": "string", "description": "目标控件的 data-ui-target 标识" },
+                        "label": { "type": "string", "description": "导览提示文案" },
+                        "open_modal": {
+                            "type": "string",
+                            "enum": ["model_config", "export", "print", "page_setup", "timeline"],
+                            "description": "可选受控打开的弹窗名"
+                        }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "propose_format_convert",
                 "description": "受控最小格式转换提案（仅支持 .txt → .md 与 .md → .txt）：以冻结来源（已打开读 LogicalState，未打开读 DiskState）生成目标副本 CreateDocumentBundle 前置确认卡，绝不改写来源，Markdown → TXT 明示有损。",
                 "parameters": {
@@ -2007,7 +2155,7 @@ fn propose_edit_definition_json(
         "type": "function",
         "function": {
             "name": "propose_edit",
-            "description": "对文档生成修改建议（不直接写盘；成功只表示建议卡已生成，pending 不阻塞后续批次）。纯文本局部改用 replace_block；富文档局部改内容用 block_ops（或轻量 blocks+action，同一锚点可连续插入多段，replace_node 不能把既有段落转换为标题），改样式用 style_ops；仅确认无表格、无图片且无受保护高级块时可用 replace_document，否则 replace_document 会被后端拒绝。表格先 list_tables 再用 table_ops；图片先 list_images 再用 image_ops（支持插入、删除、缩放、上下移动、独立段落对齐及 resize/layout/move）。长文按章节拆成 6–8 块/批。",
+            "description": "对文档生成修改建议（不直接写盘；成功只表示建议卡已生成，pending 不阻塞后续批次）。纯文本局部改用 replace_block；富文档局部改内容用 block_ops（或轻量 blocks+action，支持 paragraph/heading/list/blockquote/code_block/table 从零新建表格，同一锚点可连续插入多段，replace_node 不能把既有段落转换为标题），改样式用 style_ops；仅确认无表格、无图片且无受保护高级块时可用 replace_document，否则 replace_document 会被后端拒绝。修改既有表格先 list_tables 再用 table_ops；图片与视觉图示用 image_ops（insert_image 需先 list_images；复杂流程图/架构图/甘特图等直接用 insert_visual 提交 Mermaid 或安全 SVG 离线渲染为高清图；支持删除、缩放、上下移动、独立段落对齐及 resize/layout/move）。长文按章节拆成 6–8 块/批。",
             "parameters": propose_edit_parameters
         }
     });
@@ -2244,6 +2392,73 @@ pub fn compile_write_content_params(
                     "type": pm_type,
                     "attrs": {},
                     "content": list_items,
+                })
+            }
+            "table" => {
+                let rows_input = block
+                    .get("rows")
+                    .and_then(|v| v.as_array())
+                    .filter(|arr| !arr.is_empty())
+                    .ok_or_else(|| invalid("table 块必须提供非空 rows 二维数组"))?;
+                let headers_input = block.get("headers").and_then(|v| v.as_array());
+                let total_rows = rows_input.len() + usize::from(headers_input.is_some());
+                if total_rows > 50 {
+                    return Err(invalid("table 块最多 50 行"));
+                }
+                let mut expected_cols: Option<usize> = None;
+                let mut pm_rows = Vec::with_capacity(total_rows);
+                let mut push_row = |cells: &[serde_json::Value], is_header: bool| -> Result<(), crate::ipc::IpcError> {
+                    if cells.is_empty() || cells.len() > 12 {
+                        return Err(invalid("table 块每行必须包含 1..=12 个单元格"));
+                    }
+                    if let Some(cols) = expected_cols {
+                        if cells.len() != cols {
+                            return Err(invalid("table 块每行列数必须一致"));
+                        }
+                    } else {
+                        expected_cols = Some(cells.len());
+                    }
+                    let cell_type = if is_header { "tableHeader" } else { "tableCell" };
+                    let mut pm_cells = Vec::with_capacity(cells.len());
+                    for cell in cells {
+                        let text = cell
+                            .as_str()
+                            .ok_or_else(|| invalid("table 单元格值必须是字符串"))?;
+                        total_chars += text.chars().count();
+                        let para = if text.is_empty() {
+                            serde_json::json!({ "type": "paragraph", "attrs": {} })
+                        } else {
+                            serde_json::json!({
+                                "type": "paragraph",
+                                "attrs": {},
+                                "content": [{ "type": "text", "text": text }],
+                            })
+                        };
+                        pm_cells.push(serde_json::json!({
+                            "type": cell_type,
+                            "attrs": {},
+                            "content": [para],
+                        }));
+                    }
+                    pm_rows.push(serde_json::json!({
+                        "type": "tableRow",
+                        "content": pm_cells,
+                    }));
+                    Ok(())
+                };
+                if let Some(headers) = headers_input {
+                    push_row(headers, true)?;
+                }
+                for row in rows_input {
+                    let cells = row
+                        .as_array()
+                        .ok_or_else(|| invalid("table.rows 每项必须是字符串数组"))?;
+                    push_row(cells, false)?;
+                }
+                serde_json::json!({
+                    "type": "table",
+                    "attrs": {},
+                    "content": pm_rows,
                 })
             }
             _ => return Err(invalid("write_content.blocks 含不支持的块类型")),
@@ -2639,7 +2854,7 @@ mod tests {
 
     #[test]
     fn tools_registered_with_expected_permissions() {
-        assert_eq!(TOOLS.len(), 28);
+        assert_eq!(TOOLS.len(), 33);
         assert!(is_registered("read_doc"));
         assert!(is_registered("list_docs"));
         assert!(is_registered("search_text"));
@@ -2658,6 +2873,11 @@ mod tests {
         assert!(is_registered("read_spreadsheet_overview"));
         assert!(is_registered("read_spreadsheet_range"));
         assert!(is_registered("read_image"));
+        assert!(is_registered("ui_get_snapshot"));
+        assert!(is_registered("ui_audit_layout"));
+        assert!(is_registered("ui_capture_visual"));
+        assert!(is_registered("ui_exec_command"));
+        assert!(is_registered("ui_highlight_target"));
         assert!(is_registered("propose_format_convert"));
         assert!(is_registered("compute_math"));
         assert!(is_registered("compute_stats"));

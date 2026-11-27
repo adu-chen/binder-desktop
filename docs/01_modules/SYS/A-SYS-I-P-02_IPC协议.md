@@ -161,6 +161,33 @@ rule_id: BR-SYS-STATE-003
 后端可漂移的并行业务态。状态以落库为权威、广播为其投影，广播失败不得中断业务流程。本广播只传状态
 转移，不替代 §5 流式数据通道；经 IPC 流式的终态须与 BR-SYS-STATE-002 一致。
 
+### §5.2 后端代理反向请求前端 UI 桥接契约（SYS-UI-BRIDGE，承接 REQ-SYS-013）
+
+为支持 Agent 视觉感知与工作台具身协同，在统一 IPC 协议骨架上增设**受控反向请求-回执通道**（仅限活跃 `AgentTurn` 经 `CapabilityGrant` 放行后发起）：
+
+- **下行请求事件**：`ag:ui_tool_request`，载荷为 `UiBridgeRequestV1`（`call_id`、`turn_id`、`op`、`args`、`timeout_ms`、`issued_at`）。
+- **上行回执 command**：`ag_ui_tool_response`（与 `ag_start_turn` / `ag_ack_preview` 保持同款 Tauri command 命名），载荷为 `UiBridgeResponseV1`（`call_id`、`turn_id`、`ok`、`payload`、`error`、`deferred_by_user_lock`），遵循 §3 注册约定与 §4 统一错误形状。
+- **生命周期与结算语义**：
+  1. 后端按 `call_id` 登记一次性挂起通道并启动硬超时计时器；
+  2. 回合取消（`cancel_settlement`）或进入任一终态时，立即移除挂起通道并向前端广播取消/作废信号，迟到回执一律静默丢弃、零副作用；
+  3. 仅允许单回合内按工具调用顺序受控发起，前端执行器必须校验白名单与用户交互锁。
+
+<!-- CHAIN
+chain_id: SYS-UI-BRIDGE
+主责模块: SYS
+status: planned
+risk_tier: P1
+integration_test: deferred: agent-visual-workbench-slice-1
+-->
+后端代理向前端发起的受控反向 UI 感知与视图命令桥接链：Rust AG 下行 `ag:ui_tool_request` → 前端 `UiAgentBridge` 白名单/交互锁校验与执行（L1 快照 / L2 布局探针 / L3 应用内局部视觉捕获 / 视图命令 / Spotlight）→ 上行 `ag_ui_tool_response` 回执 → Rust AG 按 `call_id` 核验回合活动态结算。
+
+<!-- RULE
+rule_id: BR-SYS-STATE-009
+主链路: SYS-UI-BRIDGE
+域: STATE
+-->
+后端代理反向 UI 请求-回执契约：后端仅可在活跃 AgentTurn 经 CapabilityGrant 校验后通过 `ag:ui_tool_request` 下发携带唯一 `call_id`、`turn_id` 与硬超时上限的请求，前端经注册 command `ag_ui_tool_response` 回传结果或统一错误形状；超时或回合取消/终态立即作废挂起请求并丢弃迟到回执，确保零副作用。
+
 ## §6 结构约束（复用，不新增）
 
 本文不新增 CONSTRAINT：前端不得跨层直连 FS/DB/网络、必经 Service→command→Rust 的结构约束已由
@@ -205,6 +232,18 @@ target_type: RULE
 target_id: BR-SYS-STATE-003
 status: mapped
 -->
+<!-- REQ_MAP
+req_id: REQ-SYS-013
+target_type: CHAIN
+target_id: SYS-UI-BRIDGE
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-SYS-013
+target_type: RULE
+target_id: BR-SYS-STATE-009
+status: mapped
+-->
 
 ## §9 测试与验收
 
@@ -245,3 +284,4 @@ status: mapped
 | 2026-06-10 | v1.0 | 初版（SYS G2）：IPC / Tauri command 协议骨架——命名/注册约定、请求-响应信封、统一错误形状（BR-SYS-OBS-002，云错误 BR-SYS-OBS-001 对齐其上）、流式回传逻辑契约（BR-SYS-STATE-002，物理传输 SY-02 延实现）；链路 IPC-CALL（P1）、规则 BR-SYS-DATA-003；复用 X-SEQ-002 不新增约束；REQ_MAP（REQ-SYS-001）；术语归属说明；测试验收与债务盲区 |
 | 2026-06-27 | v1.1 | 收口状态机投影广播的设计 SSOT（A-CORE-X-L-04 §3 缺口）：§5.1 新增「状态机投影广播契约」+ 注册规则 **BR-SYS-STATE-003**（事件名 `sm:{machine_id}:state_changed`、统一信封 SmStatePayload、权威先于广播、不替代流式数据通道、承接 X-FORBID-007）；§8 REQ_MAP 补 BR-SYS-STATE-003（承 REQ-SYS-001）；§9 验收补广播条；§11 后续动作补 generate 注册与代码 @GOV 追溯。此前该广播仅存于 L3 计划，本次落入 L2 设计 SSOT |
 | 2026-08-05 | v1.2 | ED-FONT-LOCAL-LIBRARY-01：登记新 command `fonts.list_fonts`（ED 字体组本地字体库同步）——无参数、返回 `{ families: string[] }`（macOS CoreText 只读枚举字体族名）；遵循 §3 命名/注册约定与 §4 统一错误形状；只读系统能力，不触达 workspace。 |
+| 2026-11-27 | v1.3 | AGENT-VISUAL-WORKBENCH G2：新增 §5.2 反向 UI 桥接协议（`ag:ui_tool_request` + `ag.ui_tool_response`）、链路 `SYS-UI-BRIDGE`（planned）、规则 `BR-SYS-STATE-009` 与 `REQ-SYS-013` 映射。 |

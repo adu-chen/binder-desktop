@@ -1,0 +1,280 @@
+//! PI-AVW-04 · SM-AG-05 排版视觉自检与反向 UI 桥接子状态机（AG-VISUAL-WORKBENCH）
+//!
+//! 承接 A-AG-M-S-01 §4.1（SM-AG-05 / BR-AG-STATE-006）：
+//! 附属于 SM-AG-01/02 的单回合反向 UI 桥接等待态与 Diff Edit 受控预览后的
+//! `VisualSelfCheck` 迭代控制；强制执行：
+//! - 默认最多 2 轮排版自检修正硬上限（防审美震荡与预算失控）；
+//! - 纯文本模型（`vision_enabled == false`）严禁进入 `CapturingVisual`；
+//! - 超时或回合取消立即进入终态，终态后迟到回执严禁触发二次转移。
+
+use crate::ipc::IpcError;
+use serde::{Deserialize, Serialize};
+
+/// 排版视觉自检默认修正轮次硬上限（A-AG-M-S-01 §4.1）。
+pub const DEFAULT_MAX_SELF_CHECK_ROUNDS: u8 = 2;
+
+/// SM-AG-05 状态枚举。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualSelfCheckState {
+    Idle,
+    AwaitingUiBridge,
+    AuditingLayout,
+    CapturingVisual,
+    RefiningProposal,
+    // 终态
+    CheckPassed,
+    CheckBudgetExhausted,
+    BridgeTimedOut,
+    Cancelled,
+    BridgeFailed,
+}
+
+impl VisualSelfCheckState {
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            Self::CheckPassed
+                | Self::CheckBudgetExhausted
+                | Self::BridgeTimedOut
+                | Self::Cancelled
+                | Self::BridgeFailed
+        )
+    }
+}
+
+/// SM-AG-05 驱动事件。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VisualSelfCheckEvent {
+    /// 已通过 CapabilityGrant 下发 `ag:ui_tool_request`。
+    UiToolDispatched,
+    /// 收到 L1 / 命令 / 导览回执（单步完成）。
+    UiBridgeSingleStepResponded,
+    /// 收到 L2 `LayoutAudit` 回执，进入布局缺陷判定。
+    UiBridgeLayoutAuditResponded,
+    /// 模型在 L2 之后按需请求 L3 局部 `VisualCapture`。
+    VisualRequested,
+    /// L2 / L3 自检无阻断级排版缺陷，交用户裁决 DiffCard。
+    LayoutClean,
+    /// L2 / L3 检出排版缺陷，请求进入修正提案阶段。
+    LayoutIssuesFound,
+    /// 新 Proposal 受控预览就绪，回到 Idle 准备下一轮受控自检。
+    ProposalRefined,
+    /// 反向 UI 桥接等待超时。
+    UiBridgeTimeout,
+    /// 反向 UI 桥接越权/未注册/执行错误。
+    UiBridgeError,
+    /// 上层 `SM-AG-01` 取消或进入终态。
+    TurnCancelled,
+}
+
+/// SM-AG-05 运行上下文。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VisualSelfCheckContext {
+    pub state: VisualSelfCheckState,
+    pub self_check_round: u8,
+    pub max_self_check_rounds: u8,
+    pub vision_enabled: bool,
+    pub visual_captures_used: u8,
+    pub max_visual_captures: u8,
+}
+
+impl VisualSelfCheckContext {
+    pub fn new(vision_enabled: bool) -> Self {
+        Self {
+            state: VisualSelfCheckState::Idle,
+            self_check_round: 0,
+            max_self_check_rounds: DEFAULT_MAX_SELF_CHECK_ROUNDS,
+            vision_enabled,
+            visual_captures_used: 0,
+            max_visual_captures: 3,
+        }
+    }
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-STATE-006-RB-AG-AG-VISUAL-WORKBENCH-004
+ * type:     RB
+ * chain:    AG-VISUAL-WORKBENCH
+ * rules:    BR-AG-STATE-006
+ * term_ref: TERM-AG-027
+ * boundary: in=VisualSelfCheckContextAndVisualSelfCheckEvent | out=NextVisualSelfCheckStateOrForbiddenTransitionError | does_not=bypass_diff_edit_or_mutate_disk_state
+ */
+/// 执行一次 `SM-AG-05` 状态转移，拒绝所有非法转移与终态后迟到事件。
+pub fn transition(
+    ctx: &mut VisualSelfCheckContext,
+    event: VisualSelfCheckEvent,
+) -> Result<VisualSelfCheckState, IpcError> {
+    if ctx.state.is_terminal() {
+        return Err(IpcError::new(
+            "SM_AG_05_TERMINAL_LOCKED",
+            &format!("SM-AG-05 已处于终态 {:?}，拒绝事件 {:?}", ctx.state, event),
+            false,
+            false,
+        ));
+    }
+
+    if event == VisualSelfCheckEvent::TurnCancelled {
+        ctx.state = VisualSelfCheckState::Cancelled;
+        return Ok(ctx.state);
+    }
+
+    let next = match (ctx.state, event) {
+        (VisualSelfCheckState::Idle, VisualSelfCheckEvent::UiToolDispatched) => {
+            VisualSelfCheckState::AwaitingUiBridge
+        }
+        (VisualSelfCheckState::AwaitingUiBridge, VisualSelfCheckEvent::UiBridgeSingleStepResponded) => {
+            VisualSelfCheckState::CheckPassed
+        }
+        (VisualSelfCheckState::AwaitingUiBridge, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded) => {
+            VisualSelfCheckState::AuditingLayout
+        }
+        (VisualSelfCheckState::AwaitingUiBridge | VisualSelfCheckState::CapturingVisual, VisualSelfCheckEvent::UiBridgeTimeout) => {
+            VisualSelfCheckState::BridgeTimedOut
+        }
+        (VisualSelfCheckState::AwaitingUiBridge | VisualSelfCheckState::CapturingVisual, VisualSelfCheckEvent::UiBridgeError) => {
+            VisualSelfCheckState::BridgeFailed
+        }
+        (VisualSelfCheckState::AuditingLayout, VisualSelfCheckEvent::VisualRequested) => {
+            if !ctx.vision_enabled {
+                return Err(IpcError::new(
+                    "SM_AG_05_VISION_DISABLED",
+                    "纯文本模型禁止进入 CapturingVisual，请基于 L1/L2 布局体检结果继续",
+                    false,
+                    false,
+                ));
+            }
+            if ctx.visual_captures_used >= ctx.max_visual_captures {
+                return Err(IpcError::new(
+                    "SM_AG_05_CAPTURE_QUOTA_EXCEEDED",
+                    "单回合局部视觉捕获配额已用尽",
+                    false,
+                    false,
+                ));
+            }
+            ctx.visual_captures_used += 1;
+            VisualSelfCheckState::CapturingVisual
+        }
+        (
+            VisualSelfCheckState::AuditingLayout | VisualSelfCheckState::CapturingVisual,
+            VisualSelfCheckEvent::LayoutClean,
+        ) => VisualSelfCheckState::CheckPassed,
+        (
+            VisualSelfCheckState::AuditingLayout | VisualSelfCheckState::CapturingVisual,
+            VisualSelfCheckEvent::LayoutIssuesFound,
+        ) => {
+            if ctx.self_check_round < ctx.max_self_check_rounds {
+                ctx.self_check_round += 1;
+                VisualSelfCheckState::RefiningProposal
+            } else {
+                VisualSelfCheckState::CheckBudgetExhausted
+            }
+        }
+        (VisualSelfCheckState::RefiningProposal, VisualSelfCheckEvent::ProposalRefined) => {
+            VisualSelfCheckState::Idle
+        }
+        (from, ev) => {
+            return Err(IpcError::new(
+                "SM_AG_05_FORBIDDEN_TRANSITION",
+                &format!("SM-AG-05 禁止从 {:?} 经 {:?} 转移", from, ev),
+                false,
+                false,
+            ));
+        }
+    };
+
+    ctx.state = next;
+    Ok(next)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // covers: BR-AG-STATE-006
+    #[test]
+    fn self_check_refines_within_budget_and_passes_when_clean() {
+        let mut ctx = VisualSelfCheckContext::new(true);
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap(),
+            VisualSelfCheckState::AwaitingUiBridge
+        );
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded).unwrap(),
+            VisualSelfCheckState::AuditingLayout
+        );
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::VisualRequested).unwrap(),
+            VisualSelfCheckState::CapturingVisual
+        );
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::LayoutIssuesFound).unwrap(),
+            VisualSelfCheckState::RefiningProposal
+        );
+        assert_eq!(ctx.self_check_round, 1);
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::ProposalRefined).unwrap(),
+            VisualSelfCheckState::Idle
+        );
+
+        // Round 2 clean -> CheckPassed
+        transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        transition(&mut ctx, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded).unwrap();
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::LayoutClean).unwrap(),
+            VisualSelfCheckState::CheckPassed
+        );
+        assert!(ctx.state.is_terminal());
+    }
+
+    // covers: BR-AG-STATE-006
+    #[test]
+    fn self_check_exhausts_budget_after_two_refinement_rounds_preventing_loop() {
+        let mut ctx = VisualSelfCheckContext::new(false);
+        for expected_round in 1..=2 {
+            transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+            transition(&mut ctx, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded).unwrap();
+            assert_eq!(
+                transition(&mut ctx, VisualSelfCheckEvent::LayoutIssuesFound).unwrap(),
+                VisualSelfCheckState::RefiningProposal
+            );
+            assert_eq!(ctx.self_check_round, expected_round);
+            transition(&mut ctx, VisualSelfCheckEvent::ProposalRefined).unwrap();
+        }
+
+        // 3rd time issues found -> CheckBudgetExhausted (terminal)
+        transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        transition(&mut ctx, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded).unwrap();
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::LayoutIssuesFound).unwrap(),
+            VisualSelfCheckState::CheckBudgetExhausted
+        );
+        assert!(ctx.state.is_terminal());
+    }
+
+    // covers: BR-AG-STATE-006
+    #[test]
+    fn text_only_model_is_forbidden_from_entering_capturing_visual() {
+        let mut ctx = VisualSelfCheckContext::new(false);
+        transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        transition(&mut ctx, VisualSelfCheckEvent::UiBridgeLayoutAuditResponded).unwrap();
+        let err = transition(&mut ctx, VisualSelfCheckEvent::VisualRequested).unwrap_err();
+        assert_eq!(err.code, "SM_AG_05_VISION_DISABLED");
+        assert_eq!(ctx.state, VisualSelfCheckState::AuditingLayout);
+    }
+
+    // covers: BR-AG-STATE-006
+    #[test]
+    fn terminal_state_rejects_late_events_and_cancel_works_from_any_active_state() {
+        let mut ctx = VisualSelfCheckContext::new(true);
+        transition(&mut ctx, VisualSelfCheckEvent::UiToolDispatched).unwrap();
+        assert_eq!(
+            transition(&mut ctx, VisualSelfCheckEvent::TurnCancelled).unwrap(),
+            VisualSelfCheckState::Cancelled
+        );
+        let late_err = transition(&mut ctx, VisualSelfCheckEvent::UiBridgeSingleStepResponded)
+            .unwrap_err();
+        assert_eq!(late_err.code, "SM_AG_05_TERMINAL_LOCKED");
+    }
+}

@@ -189,6 +189,12 @@
         "src/components/brand/**",
         "src/services/closeService*",
         "src/services/smListeners*",
+        "src/services/uiAgentBridge*",
+        "src/services/uiSnapshot*",
+        "src/services/layoutAuditProbe*",
+        "src/services/visualCapture*",
+        "src/services/uiCommandRegistry*",
+        "src/services/uiInteractionLock*",
         "src/store/closeStore*",
         "src/store/layoutStore*",
         "src/store/tabsStore*",
@@ -267,7 +273,8 @@
         "src-tauri/src/ed/**",
         "docs/01_modules/ED/**",
         "src/documentLayout/**",
-        "src/docxEngine/**"
+        "src/docxEngine/**",
+        "src/ooxmlShared/**"
       ],
       "test_globs": [
         "src/components/ed/**/*.test.ts",

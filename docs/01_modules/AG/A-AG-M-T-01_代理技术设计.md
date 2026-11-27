@@ -283,6 +283,42 @@ forbidden: 读取日志, 证据列表, 阅读记录, evidence log, 工具证据
 与新鲜度。它不接受模型自报写入，不授予访问或编辑权限，是 ProjectReport 已读/未读与不确定性计算的
 唯一证据来源。
 
+<!-- TERM
+term_id: TERM-AG-024
+chains: AG-VISUAL-WORKBENCH, SYS-UI-BRIDGE
+zh: 工作台结构化状态快照
+en: UiSnapshot
+forbidden: 界面JSON, 前端状态树, UI转储
+-->
+L1 只读工作台视图态快照（含当前侧栏面板、文件树展开状态、标签栏列表、活跃标签、编辑器纯本地视图辅助态与活动弹窗）；供 Agent 精确获知当前工作台布景，不承载业务权威态。
+
+<!-- TERM
+term_id: TERM-AG-025
+chains: AG-VISUAL-WORKBENCH, SYS-UI-BRIDGE
+zh: 渲染布局与样式体检
+en: LayoutAudit
+forbidden: 排版扫描, DOM体检, 样式巡检
+-->
+L2 客观渲染布局诊断报告，基于真实渲染几何与计算样式采集页数、横向/纵向溢出、孤行寡行、断链图片、字体回退与 PPTX 元素越界/重叠等机器可判指标，作为排版自检的客观依据及纯文本模型降级时的主要判据。
+
+<!-- TERM
+term_id: TERM-AG-026
+chains: AG-VISUAL-WORKBENCH, SYS-UI-BRIDGE
+zh: 局部真实渲染视觉捕获
+en: VisualCapture
+forbidden: 全屏截屏, 系统录屏, 桌面截图
+-->
+L3 应用内 WebView 目标区域（指定文档页、PPTX 幻灯片、选区或 Diff 预览区）的局部像素视觉捕获，基于 WKWebView 原生 `takeSnapshot` 裁剪，无需系统录屏权限，复用 `[IMAGE ATTACHMENT — DATA ONLY]` 多模态管道。
+
+<!-- TERM
+term_id: TERM-AG-027
+chains: AG-VISUAL-WORKBENCH
+zh: 排版视觉自检闭环
+en: VisualSelfCheck
+forbidden: 自动审稿循环, 无限改排版, 视觉自动重做
+-->
+在 Diff Edit 受控预览渲染完成后，由 Agent 按需触发 L2 `LayoutAudit` 与（具备 Vision 能力时）L3 `VisualCapture`，在轮次预算硬上限内自我发现并修正排版缺陷、再将最终高质量 DiffCard 交由用户裁决的受控闭环。
+
 ## §1 文档定位
 
 ```
@@ -1284,10 +1320,69 @@ status: mapped
    - **写作域确定性计算与统计（`compute_tools.rs`）**：`compute_math`（递归下降安全表达式求值器，含 `pct_change`/`cagr`）、`compute_stats`（数组/多序列/`.xlsx` 按表头或范围直算描述统计与增长率）。
    - **结构化澄清与交付物核验（`interaction_tools.rs`）**：`ask_user_question`（编译为既有 `DecisionRequest` `plan_choice` 停泊于 `AwaitingDecision`）、`present_deliverables`（逐项核验工作区真实文件存在性、体积与来源状态）。
 
+## 视觉感知、排版自检与工作台具身协同（AG-VISUAL-WORKBENCH）
+
+<!-- CHAIN
+chain_id: AG-VISUAL-WORKBENCH
+主责模块: AG
+status: planned
+risk_tier: P1
+integration_test: deferred: agent-visual-workbench-slice-2
+-->
+Agent 视觉感知、排版自检闭环与工作台协同操控链：AG 经四档 `CapabilityGrant` 放行 → 调用 `SYS-UI-BRIDGE` 拉取 L1 `UiSnapshot` / L2 `LayoutAudit` / 按需 L3 `VisualCapture` 或执行白名单视图/导览命令 → 在 `Diff Edit` 受控预览后执行有界 `VisualSelfCheck` → 最终仍由人类裁决 DiffCard。
+
+### 四档 UI / 视觉 `CapabilityGrant` 授权矩阵（BR-AG-VERIFY-002）
+
+| 授权档位 | 覆盖工具 | 运行时前置守卫 | 副作用与降级边界 |
+|---|---|---|---|
+| `read_ui` | `ui_get_snapshot`、`ui_audit_layout` | 活跃 `AgentTurn`、未取消、未达工具循环上限 | 纯只读，零 UI 变化、零磁盘副作用；所有模型（含纯文本模型）均可用 |
+| `capture_visual` | `ui_capture_visual` | 活跃 `AgentTurn` + 复核 `supports_vision(provider, model)` + 单回合截图配额守卫 | 纯只读、≤ 4 MiB、`[DATA-ONLY]`；纯文本模型自动降级返回 `visual_attached: false` 与 L2 引导，不触发 400 |
+| `exec_view_cmd` | `ui_exec_command` | 活跃 `AgentTurn` + 命中 `UiCommandRegistry` 白名单 + 符合 `X-FORBID-012` | 仅限前端纯视图/导航/辅助态（`edViewPrefsStore` / 侧栏 / 文件树浏览 / Tab 导航）；服从用户交互锁与轻提示 |
+| `guide_ui` | `ui_highlight_target` | 活跃 `AgentTurn` + 命中 `data-ui-target` 或受控弹窗白名单 | 仅高亮提示或打开弹窗，绝不代点提交/确认按钮 |
+
+<!-- RULE
+rule_id: BR-AG-VERIFY-002
+主链路: AG-VISUAL-WORKBENCH
+域: VERIFY
+-->
+视觉与工作台具身能力四档授权规则：运行时按 `read_ui` / `capture_visual` / `exec_view_cmd` / `guide_ui` 四档动态计算并校验 `CapabilityGrant`；`capture_visual` 须经 `supports_vision` 门控并在纯文本模型下自动降级至 L1+L2 且诚实说明；`exec_view_cmd` 与 `guide_ui` 仅放行白名单纯视图/导览与只打开不提交弹窗，任何试图经 UI 写文档内容/写盘页面设置或绕过 `WorkspaceOperation` 的请求均按 `X-FORBID-012` 拒绝。
+
+<!-- REQ_MAP
+req_id: REQ-CORE-022
+target_type: CHAIN
+target_id: AG-VISUAL-WORKBENCH
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-019
+target_type: CHAIN
+target_id: AG-VISUAL-WORKBENCH
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-019
+target_type: RULE
+target_id: BR-AG-VERIFY-002
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-020
+target_type: RULE
+target_id: BR-AG-VERIFY-002
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-020
+target_type: CONSTRAINT
+target_id: X-FORBID-012
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-27 | v2.93 | AGENT-VISUAL-WORKBENCH G2：注册术语 `TERM-AG-024..027`（`UiSnapshot`/`LayoutAudit`/`VisualCapture`/`VisualSelfCheck`），新增链路 `AG-VISUAL-WORKBENCH`（planned）、四档授权规则 `BR-AG-VERIFY-002` 与 `REQ-CORE-022`/`REQ-AG-019`/`REQ-AG-020` 映射。 |
 | 2026-11-23 | v2.92 | DOC-SYNC：修正 §8 导语（REQ-AG-010/012/018 已 active）；补充 Phase 1 工具循环加固/平台层与 Phase 2 全量 27 工具技术设计基线。 |
 | 2026-11-23 | v2.91 | Phase 2 受控格式转换提案（REQ-AG-012）：新增 BR-AG-DATA-016 与 REQ_MAP，定义 propose_format_convert（TXT <-> Markdown 目标副本 CreateDocumentBundle + 有损说明）。 |
 | 2026-11-23 | v2.90 | Phase 2 受控网络研究（REQ-AG-010）：新增 BR-AG-DATA-015 与 REQ_MAP，定义经云网关代理的 web_search / web_fetch 只读工具、客户端+服务端双重 SSRF 守卫、跨源重定向阻断与 EvidenceLedger 来源溯源。 |

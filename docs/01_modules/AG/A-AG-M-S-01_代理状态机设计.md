@@ -416,10 +416,76 @@ terminal_states: Accepted, Dismissed
 - **SM-AG-01 / SM-AG-02 单 Turn 连续提案循环**：`propose_edit` 在 `SM-AG-02`（`proposalRecorded -> LoopCompleted`）回归 `SM-AG-01`（`toolRoundCompleted -> Assembling`）时，不再强制以 `waiting_preview` 结束当前 `AgentTurn`，而是通过内置预览同步握手原地更新 `read_ctx` 的 `sessionVersion`/`contentHash`/`blocks` 快照，并在同一 `AgentTurn` 内继续 `Assembling -> AwaitingGate -> Streaming` 下一批修改，直至模型发出 `modelFinal` 或 `modelClarification`。
 - **零封套直通**：新回合无工具调用的非空自然语言回复直接触发 `finalAnswer -> LoopCompleted -> modelFinal`，无需 `<binder-turn-control>` XML 封套；原生工具调用无需携带 `_binderTurn` 即可进入 `ToolValidating`。
 
+## §4.1 SM-AG-05 · 排版视觉自检与反向 UI 桥接子状态机（G2 候选）
+
+<!-- STATE_MACHINE
+machine_id: SM-AG-05
+owner_module: AG
+status: candidate
+summary: 附属于 SM-AG-01/02 的反向 UI 桥接等待态与排版视觉自检闭环子状态机（含轮次硬上限、超时与取消作废）
+source_type: design
+chain: AG-VISUAL-WORKBENCH, SYS-UI-BRIDGE
+rules: BR-AG-STATE-006, BR-AG-VERIFY-002, BR-SYS-STATE-009
+initial_state: Idle
+terminal_states: CheckPassed, CheckBudgetExhausted, BridgeTimedOut, Cancelled, BridgeFailed
+-->
+
+- **machine_id**：`SM-AG-05`　**owner_module**：`AG`　**scope**：单次活跃 `AgentTurn` 内的反向 UI 工具请求等待与 `Diff Edit` 受控预览后的 `VisualSelfCheck` 迭代控制。
+- **context**：`turn_id`、`call_id`、`self_check_round`（初始 0）、`max_self_check_rounds`（默认硬上限 `2`）、`vision_enabled`、`target_path`。
+- **states**：`Idle`、`AwaitingUiBridge`、`AuditingLayout`、`CapturingVisual`、`RefiningProposal`、`CheckPassed`、`CheckBudgetExhausted`、`BridgeTimedOut`、`Cancelled`、`BridgeFailed`。
+- **events**：`uiToolDispatched`、`uiBridgeResponded`、`uiBridgeDeferredByUserLock`、`uiBridgeTimeout`、`uiBridgeError`、`layoutIssuesFound`、`layoutClean`、`visualRequested`、`proposalRefined`、`budgetReached`、`turnCancelled`。
+- **transitions（主表）**：
+
+| from | event | guard | to | action |
+|---|---|---|---|---|
+| `Idle` | `uiToolDispatched` | `CapabilityGrant` 通过且回合未取消 | `AwaitingUiBridge` | 下发 `ag:ui_tool_request(call_id)` 并启动硬超时 |
+| `AwaitingUiBridge` | `uiBridgeResponded` | `call_id` 匹配且为 L1/命令/导览回执 | `CheckPassed` | 回注模型，结束本次 UI 桥接调用 |
+| `AwaitingUiBridge` | `uiBridgeResponded` | `call_id` 匹配且为 L2 `LayoutAudit` 回执 | `AuditingLayout` | 评估客观布局缺陷与是否需 L3 |
+| `AuditingLayout` | `visualRequested` | `vision_enabled == true` 且未超单回合截图配额 | `CapturingVisual` | 发起 L3 局部 `VisualCapture` |
+| `AuditingLayout` / `CapturingVisual` | `layoutClean` | 无阻断级溢出/重叠/观感缺陷 | `CheckPassed` | 结束自检，交用户裁决 DiffCard |
+| `AuditingLayout` / `CapturingVisual` | `layoutIssuesFound` | `self_check_round < max_self_check_rounds` | `RefiningProposal` | `self_check_round += 1`，回注缺陷由模型生成修正 Proposal |
+| `AuditingLayout` / `CapturingVisual` | `budgetReached` | `self_check_round >= max_self_check_rounds` | `CheckBudgetExhausted` | 强制停止自检并诚实报告残余告警，交用户裁决 |
+| `RefiningProposal` | `proposalRefined` | 新 Proposal 受控预览就绪 | `Idle` | 允许按需进入下一轮受控自检 |
+| `AwaitingUiBridge` / `CapturingVisual` | `uiBridgeTimeout` | 超时计时器触发 | `BridgeTimedOut` | 移除挂起通道，丢弃后续迟到回执 |
+| `AwaitingUiBridge` / `CapturingVisual` | `uiBridgeError` | 越权/未注册/前端不可用 | `BridgeFailed` | 按统一错误形状回注模型 |
+| 任一非终态 | `turnCancelled` | 上层 `SM-AG-01` 取消或进入终态 | `Cancelled` | 立即作废挂起 `call_id` 并广播前端取消信号 |
+
+- **forbidden_transitions**：
+  - 禁止在 `self_check_round >= max_self_check_rounds` 时继续进入 `RefiningProposal`（防止审美震荡与预算失控）；
+  - 禁止在 `vision_enabled == false` 时进入 `CapturingVisual`（必须降级仅用 L1+L2）；
+  - 禁止在任一终态后接收迟到 `ag_ui_tool_response` 触发二次状态转移或 UI 动作；
+  - 禁止经 `SM-AG-05` 绕过 `SM-DE-01` 写文档或绕过 `SM-WS-04` 改磁盘。
+- **acceptance_criteria & test_matrix**：
+  - L2 检出溢出 → 触发 `RefiningProposal`（第 1 轮）→ 修复后 `CheckPassed`；
+  - 连续 2 轮仍存在瑕疵 → 触发 `CheckBudgetExhausted` 强制收尾，不死循环；
+  - 纯文本模型请求 `ui_capture_visual` → 守卫拒绝进入 `CapturingVisual`，降级 L1+L2；
+  - `AwaitingUiBridge` 期间 `turnCancelled` 或超时 → 迟到 `ag_ui_tool_response` 被丢弃且零副作用。
+
+<!-- RULE
+rule_id: BR-AG-STATE-006
+主链路: AG-VISUAL-WORKBENCH
+域: STATE
+-->
+排版视觉自检与反向 UI 桥接状态机规则：反向 UI 工具调用与 `Diff Edit` 受控预览后的 `VisualSelfCheck` 必须受 `SM-AG-05` 约束，遵循自检轮次硬上限（默认最多 2 轮修正）、纯文本模型禁止进入视觉捕获态、硬超时结算与回合取消立即作废迟到回执，严禁死循环或幽灵 UI 动作。
+
+<!-- REQ_MAP
+req_id: REQ-AG-019
+target_type: RULE
+target_id: BR-AG-STATE-006
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-020
+target_type: RULE
+target_id: BR-AG-STATE-006
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-27 | v2.41 | AGENT-VISUAL-WORKBENCH G2：新增 §4.1 `SM-AG-05`（candidate，排版视觉自检与反向 UI 桥接子状态机）、规则 `BR-AG-STATE-006` 与 `REQ-AG-019/020` 映射。 |
 | 2026-11-13 | v2.40 | AG-BASELINE-CONVERGENCE-01：SM-AG-01/02 对齐单 Turn 内置预览同步握手连续提案循环与零封套直通语义，下线跨 Turn 伪造 Prompt 续跑依赖。 |
 | 2026-10-30 | v2.37 | 补齐 SM-AG-02 同批多 ToolCall 转移：新增 nextToolCall（ResultRecording→ModelStreaming），中间项保持同一激活，最后一项 recorded 完成；明确每次 provider continuation 经 SM-AG-01 Gate 后开启新激活；禁止直接赋值状态绕过转移引擎。 |
 | 2026-10-25 | v2.36 | 正常停止与正文结构风险分离，保留既有Completed转移及TaskRun真实未完成语义；裁决恢复消费真实效果。 |

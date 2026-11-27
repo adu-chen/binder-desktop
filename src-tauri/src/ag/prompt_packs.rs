@@ -47,6 +47,13 @@ pub const PACK_CRAFT_COMMON: PromptPack = PromptPack {
     content: prompts::CRAFT_MINDSET_COMMON,
 };
 
+pub const PACK_CRAFT_VISUAL_WORKBENCH: PromptPack = PromptPack {
+    id: "craft/visual_workbench",
+    dimension: PromptPackDimension::CraftDomain,
+    max_tokens: 280,
+    content: prompts::CRAFT_VISUAL_WORKBENCH,
+};
+
 pub const PACK_FORMAT_DOCX: PromptPack = PromptPack {
     id: "format/docx",
     dimension: PromptPackDimension::Format,
@@ -98,6 +105,7 @@ pub const PACK_EDIT_CONTINUATION: PromptPack = PromptPack {
 
 pub const ALL_REGISTERED_PACKS: &[PromptPack] = &[
     PACK_CRAFT_COMMON,
+    PACK_CRAFT_VISUAL_WORKBENCH,
     PACK_FORMAT_DOCX,
     PACK_FORMAT_HTML,
     PACK_FORMAT_MARKDOWN,
@@ -125,6 +133,7 @@ pub fn resolve_prompt_packs(req: &PromptPackRequest<'_>) -> Vec<&'static PromptP
     if req.craft_eligible {
         selected.push(&PACK_CRAFT_COMMON);
         if !is_micro {
+            selected.push(&PACK_CRAFT_VISUAL_WORKBENCH);
             // 维度 A：格式操作包（互斥单选）
             match req.target_format {
                 Some(TargetCraftFormat::Docx) => selected.push(&PACK_FORMAT_DOCX),

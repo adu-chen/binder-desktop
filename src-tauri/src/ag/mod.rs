@@ -58,6 +58,12 @@ pub mod spreadsheet_tools;
 /// Phase 2 · 多模态视觉读取工具（read_image）。
 pub mod vision_tools;
 
+/// AGENT-VISUAL-WORKBENCH Slice 1/2 · 视觉感知与工作台具身协同工具（ui_get_snapshot / ui_audit_layout / ui_capture_visual）。
+pub mod ui_tools;
+
+/// AGENT-VISUAL-WORKBENCH Slice 2 · SM-AG-05 排版视觉自检与反向 UI 桥接子状态机。
+pub mod visual_self_check;
+
 /// Phase 2 · 受控格式转换提案工具（propose_format_convert，BR-AG-DATA-016）。
 pub mod format_convert_tools;
 

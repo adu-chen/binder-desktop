@@ -56,6 +56,24 @@ EditorDecoration（TERM-ED-002）的具体实例，基于 ProseMirror Decoration
 与裁决过程；不替换 DOM、不阻挡编辑，与 DiffCard（TERM-DE-003）双向同步。
 视觉规范：docs/binder_ui/binder-showcase-2.jsx §05 Green Review。
 
+<!-- TERM
+term_id: TERM-SYS-003
+chains: SYS-UI-BRIDGE
+zh: 前端UI代理桥接
+en: UiAgentBridge
+forbidden: UI机器人, GUI代理层, 前端遥控器, DOM点击代理
+-->
+前端承接后端代理 `ag:ui_tool_request` 反向请求的受控薄适配层：负责白名单校验、用户交互锁判定、聚合 L1/L2 只读感知与 L3 应用内局部视觉捕获、调用 `UiCommandRegistry` 执行纯视图命令、触发 Spotlight 轻提示并通过 `ag.ui_tool_response` 回传结果；不持有业务权威态。
+
+<!-- TERM
+term_id: TERM-SYS-004
+chains: SYS-UI-BRIDGE
+zh: 工作台统一命令总线
+en: UiCommandRegistry
+forbidden: 工具栏模拟点击, 假点击总线, 按钮脚本器
+-->
+前端工作台纯视图、导航与辅助态命令的唯一注册与分发总线（覆盖侧栏面板切换、文件树展开/定位/打开、标签切换、滚屏定位、三栏宽调节、标尺/网格/格式标记/深色页/缩放/视图模式切换与受控弹窗打开）；人类控件与 Agent 共享同一命令实现，严禁注册任何修改文档内容/写盘页面设置或绕过 `WorkspaceOperation` 的写命令。
+
 ## §1 文档定位
 
 本文回答 Q3 暴露的体系空白——此前前端交互被隐式分散在各模块状态机与 command 表，缺一处统一收口。
@@ -420,6 +438,27 @@ backdrop 点击关闭、`role="menu"/"menuitem"`。样式沿用 `.ftn-menu` toke
 | 显式项目记忆引用 | AST（用户管理）+ REF（显式引用）+ AG（组装） | 只有用户当轮明确选择的既有项目记忆以 data-only 快照进入回合；KB/TPL 不自动检索、执行或注入 |
 | 外部变更冲突 | WS（感知/基线）+ ED（会话裁决）+ 用户（选择） | WS 发外部变更事件→无脏态自动重载/有脏态进 Conflicted→用户选保留或重载（双向损失均显式） |
 | 账户/订阅 | ACCT（会话）+ ENT（用量/门禁）+ 门户（浏览器） | 状态栏展示→购买/管理跳转门户（桌面端不内置支付） |
+| Agent 视觉感知与工作台协同 | SYS（`UiAgentBridge`/`UiCommandRegistry`）+ AG（授权/自检）+ ED/WS（探针/视图命令） | 反向请求经白名单与用户交互锁校验；只读感知拉取 L1/L2/L3；视图命令带轻提示执行且零写盘副作用 |
+
+### §5.1 前端 UI 代理桥接、命令总线与导览底座（SYS-UI-BRIDGE，BR-SYS-VERIFY-002）
+
+1. **统一视图命令总线（`UiCommandRegistry`）**：白名单命令集合限定为纯视图与导航域：
+   - 面板与布局：`ui.panel.switch`、`ui.layout.setPaneWidth`、`ui.layout.toggleEditor`；
+   - 文件树浏览：`ui.fileTree.expandFolder`、`ui.fileTree.collapseFolder`、`ui.fileTree.revealFile`；
+   - 文档导航与视口：`ui.tabs.open`（只读预览或既有可编辑打开）、`ui.tabs.focus`、`ui.tabs.closeClean`（仅无脏态标签）、`ui.editor.scrollTo`（页码/大纲标题/Block/Diff/幻灯片）；
+   - 编辑器视图辅助态（直接对齐 `edViewPrefsStore` 非写盘集合）：`ui.view.setRuler`、`ui.view.setGridlines`、`ui.view.setFormattingMarks`、`ui.view.setDarkPage`、`ui.view.setZoom`、`ui.view.switchMode`；
+   - 受控弹窗调起（只打开，绝不代点确认）：`ui.modal.open`（`model_config` / `export` / `print` / `page_setup` / `timeline`）。
+2. **局部视觉捕获（无录屏权限）**：当前主实现采用应用内 WebView `<canvas>` 直出 + 关键计算样式内联的 SVG `foreignObject` 离屏光栅化裁剪（零外部依赖、零系统屏幕录制权限）；macOS 原生 WKWebView `takeSnapshot` 桥接作为后续可选原生增强（需经依赖评审）。
+3. **人机主权与交互锁**：
+   - 维护轻量用户交互锁（键入、选区拖拽、指针按下窗口期内），视图命令遇到交互锁时避让或返回 `deferred_by_user_lock: true`，不抢占焦点；
+   - 所有可见 UI 命令与 Spotlight 高亮（基于稳定 `data-ui-target` 锚点）必须伴随克制的轻提示与一键取消/接管入口。
+
+<!-- RULE
+rule_id: BR-SYS-VERIFY-002
+主链路: SYS-UI-BRIDGE
+域: VERIFY
+-->
+前端 UI 代理桥接与命令总线白名单规则：`UiAgentBridge` 仅可执行 `UiCommandRegistry` 中登记的纯视图、导航、辅助态与只打开不提交的受控弹窗命令，以及只读 L1/L2 感知与限定应用内 WebView 区域的 L3 局部视觉捕获（不得触发系统录屏权限）；未注册或写盘越权命令一律按统一错误形状拒绝；可见 UI 动作必须遵守用户交互锁不抢焦点并附带可感知轻提示。
 
 ## §6 前端状态投影约束（CONSTRAINT）
 
@@ -428,6 +467,13 @@ constraint_id: X-FORBID-007
 摘要: 前端 Store 不得另立权威业务状态，须投影后端状态机（SM-*）与控制态（workspace.db）；界面流转由后端状态决定，前端只呈现与转达意图，不得本地维护与后端可漂移的并行业务状态
 涉及模块: SYS, WS, ED, DE, AG, CBT, DOC, AST, KB, TPL, REF, PRV, ACCT, ENT
 链路影响: ED-EDIT, AG-TURN, DE-DIFF, WS-FS, WS-SAVE, CBT-BUILD
+-->
+
+<!-- CONSTRAINT
+constraint_id: X-FORBID-012
+摘要: 禁止经前端 UI 命令总线、模拟工具栏点击或视觉桥接绕过 Diff Edit 修改文档内容、样式或写盘页面设置，或绕过 WorkspaceOperation 前置裁决修改磁盘资源
+涉及模块: SYS, AG, ED, WS, DE
+链路影响: SYS-UI-BRIDGE, AG-VISUAL-WORKBENCH, DE-DIFF, WS-FS
 -->
 
 > X-FORBID-007 是本文的核心约束：防止前端状态与后端状态机漂移（如前端自存"已保存"标志而非投影
@@ -441,6 +487,24 @@ constraint_id: X-FORBID-007
 req_id: REQ-SYS-006
 target_type: CONSTRAINT
 target_id: X-FORBID-007
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-SYS-013
+target_type: RULE
+target_id: BR-SYS-VERIFY-002
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-SYS-013
+target_type: CONSTRAINT
+target_id: X-FORBID-012
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-CORE-022
+target_type: CONSTRAINT
+target_id: X-FORBID-012
 status: mapped
 -->
 
@@ -523,3 +587,4 @@ status: mapped
 | 2026-11-20 | v1.37 | MODEL-CONFIG-DOC-SYNC-01：按当前实现同步模型配置口径——BYOK 管理在桌面模型配置（上送/截断脱敏 preview/删除），不在账户门户；门户仅购买/账单/设备会话/注销；已配置模型 key 按宽度截断；弹窗无 Esc/焦点陷阱登记为 P1 UI 债务。 |
 | 2026-11-23 | v1.38 | UI-SIDE-ONLY-01：默认窗口宽 1200→1440（启动按屏幕宽度钳制，增量归编辑区）；无 tab 时编辑区默认隐藏，打开/激活文档自动显示；编辑器与 Agent 同时隐藏时侧栏占满（side-only），标题栏全宽、切换按钮保留。 |
 | 2026-11-24 | v1.39 | GREEN-REVIEW-LIFECYCLE-01：对话→diff 流程把 GreenReview 复位从保存节点移到接受/拒绝/失效节点；保存只清脏态并标记落盘。 |
+| 2026-11-27 | v1.40 | AGENT-VISUAL-WORKBENCH G2：注册术语 `TERM-SYS-003 (UiAgentBridge)` / `TERM-SYS-004 (UiCommandRegistry)`，新增 §5.1 命令总线/局部视觉捕获/交互锁规范、`BR-SYS-VERIFY-002`、跨模块硬约束 `X-FORBID-012` 与 `REQ-SYS-013`/`REQ-CORE-022` 映射。 |

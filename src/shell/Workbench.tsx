@@ -10,11 +10,17 @@ import { MemoryPanel } from "../components/ws/MemoryPanel";
 import { PrvPanel } from "../components/prv/PrvPanel";
 import { TabStrip } from "../components/shell/TabStrip";
 import { useTabsStore } from "../store/tabsStore";
+import { edStore } from "../store/edStore";
 import { Editor } from "../components/ed/Editor";
 import { OutlinePanel } from "../components/ed/OutlinePanel";
 import { AgentPanel } from "../components/ag/AgentPanel";
 import { ModelConfig } from "../components/ag/ModelConfig";
 import { startSmListeners, stopSmListeners } from "../services/smListeners";
+import { startUiAgentBridge, stopUiAgentBridge } from "../services/uiAgentBridge";
+import { registerUiCommandHandler } from "../services/uiCommandRegistry";
+import { startUserInteractionLock, stopUserInteractionLock } from "../services/uiInteractionLock";
+import { registerWorkbenchSnapshotProvider } from "../services/uiSnapshot";
+import { UiSpotlightOverlay } from "../components/shell/UiSpotlightOverlay";
 import { WorkspaceSaveAll } from "../components/shell/WorkspaceSaveAll";
 
 /**
@@ -66,10 +72,111 @@ export function Workbench() {
   }, [tabs, activeTabId]);
   // 面板重挂键：workspace 变更即重挂 FileTree/Editor/AgentPanel，载入新项目内容。
   const wsKey = activeWorkspace?.workspaceId ?? "none";
-  // 启动状态机广播监听（A-CORE-X-L-04 §5.5 · X-FORBID-007）：后端 SM-* 转移经 IPC 投影到 store。
+  // 启动状态机广播监听（A-CORE-X-L-04 §5.5 · X-FORBID-007）与前端 UI 代理桥接（SYS-UI-BRIDGE）。
+  const shellSnapshotRef = useRef({
+    activePanel,
+    editorVisible,
+    agentVisible,
+    activeModal: settingsOpen ? "model_config" : null as string | null,
+  });
+  shellSnapshotRef.current = {
+    activePanel,
+    editorVisible,
+    agentVisible,
+    activeModal: settingsOpen ? "model_config" : null,
+  };
   useEffect(() => {
+    registerWorkbenchSnapshotProvider(() => shellSnapshotRef.current);
+    registerUiCommandHandler("ui.panel.switch", (params) => {
+      const panel = typeof params.panel === "string" ? params.panel : "files";
+      if (["files", "outline", "timeline", "memory", "prv"].includes(panel)) {
+        setActivePanel(panel as RailPanelId);
+      }
+      return { activePanel: panel };
+    });
+    registerUiCommandHandler("ui.layout.toggleEditor", (params) => {
+      const next =
+        typeof params.visible === "boolean"
+          ? params.visible
+          : !shellSnapshotRef.current.editorVisible;
+      setEditorVisible(next);
+      return { editorVisible: next };
+    });
+    registerUiCommandHandler("ui.modal.open", (params) => {
+      const modal = typeof params.modal === "string" ? params.modal : "";
+      if (modal === "model_config") {
+        setSettingsOpen(true);
+        return { modal, opened: true };
+      }
+      if (modal === "timeline") {
+        setActivePanel("timeline" as RailPanelId);
+        return { modal, opened: true };
+      }
+      if (modal === "print" && typeof window !== "undefined" && typeof window.print === "function") {
+        window.print();
+        return { modal, opened: true };
+      }
+      const err = new Error(`当前界面无独立弹窗入口：${modal}，请使用 ui_highlight_target 引导用户操作工具栏`) as Error & { code?: string };
+      err.code = "UI_MODAL_UNAVAILABLE";
+      throw err;
+    });
+    registerUiCommandHandler("ui.editor.scrollTo", (params) => {
+      if (typeof document === "undefined") {
+        throw new Error("当前运行环境无可用 DOM 视口");
+      }
+      const blockId = typeof params.blockId === "string" ? params.blockId.trim() : "";
+      const pageIndex = typeof params.pageIndex === "number" ? params.pageIndex : null;
+      let target: Element | null = null;
+      if (blockId) {
+        target = document.querySelector(`[data-block-id="${CSS.escape ? CSS.escape(blockId) : blockId}"]`);
+      } else if (pageIndex !== null && pageIndex >= 1) {
+        const pages = document.querySelectorAll("[data-page-index], .doc-page, .docx-page, .pptx-slide-canvas");
+        target = pages[pageIndex - 1] ?? null;
+      }
+      if (!target) {
+        const err = new Error("未在当前视口找到目标定位元素") as Error & { code?: string };
+        err.code = "UI_SCROLL_TARGET_NOT_FOUND";
+        throw err;
+      }
+      if (typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
+      return { scrolled: true, blockId: blockId || null, pageIndex };
+    });
+    registerUiCommandHandler("ui.view.switchMode", (params) => {
+      const mode = typeof params.mode === "string" ? params.mode : "";
+      const activePath = edStore.getSnapshot().activePath;
+      if (!activePath) {
+        const err = new Error("当前无活动文档，无法切换视图模式") as Error & { code?: string };
+        err.code = "UI_NO_ACTIVE_DOC";
+        throw err;
+      }
+      if (mode === "source") {
+        edStore.setSourceView(activePath, true);
+        return { path: activePath, mode: "source" };
+      }
+      if (mode === "edit" || mode === "wysiwyg") {
+        edStore.setSourceView(activePath, false);
+        return { path: activePath, mode: "edit" };
+      }
+      const err = new Error(`不支持的视图模式切换：${mode}`) as Error & { code?: string };
+      err.code = "UI_COMMAND_INVALID_PARAMS";
+      throw err;
+    });
+    startUserInteractionLock();
     void startSmListeners();
-    return () => stopSmListeners();
+    void startUiAgentBridge();
+    return () => {
+      registerUiCommandHandler("ui.panel.switch", null);
+      registerUiCommandHandler("ui.layout.toggleEditor", null);
+      registerUiCommandHandler("ui.modal.open", null);
+      registerUiCommandHandler("ui.editor.scrollTo", null);
+      registerUiCommandHandler("ui.view.switchMode", null);
+      registerWorkbenchSnapshotProvider(null);
+      stopUserInteractionLock();
+      stopUiAgentBridge();
+      stopSmListeners();
+    };
   }, []);
 
   const hidePane: CSSProperties = {
@@ -90,6 +197,7 @@ export function Workbench() {
     <div className="side-tabs" role="group" aria-label="工作区视图">
       <button
         type="button"
+        data-ui-target="side-tab-files"
         className={"side-tab" + (activePanel === "files" ? " active" : "")}
         aria-pressed={activePanel === "files"}
         onClick={() => setActivePanel("files")}
@@ -98,6 +206,7 @@ export function Workbench() {
       </button>
       <button
         type="button"
+        data-ui-target="side-tab-outline"
         className={"side-tab" + (activePanel === "outline" ? " active" : "")}
         aria-pressed={activePanel === "outline"}
         onClick={() => setActivePanel("outline")}
@@ -203,7 +312,7 @@ export function Workbench() {
           onResize={(dx) => layoutStore.setChatW(layoutStore.getSnapshot().chatW - dx)}
           onReset={() => layoutStore.resetChat()}
         />}
-        <aside id="workbench-agent" className="chat" aria-hidden={!agentVisible}
+        <aside id="workbench-agent" data-ui-target="workbench-agent" className="chat" aria-hidden={!agentVisible}
           style={agentVisible ? undefined : { ...hidePane, width: "var(--chat-w)" }}>
           <AgentPanel key={wsKey} />
         </aside>
@@ -225,6 +334,7 @@ export function Workbench() {
         </div>
       )}
       {settingsOpen && <ModelConfig onClose={() => setSettingsOpen(false)} />}
+      <UiSpotlightOverlay />
     </div>
   );
 }

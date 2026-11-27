@@ -424,10 +424,20 @@ length/max_tokens保持未完成：记录实际输出限额、供应商安全用
 3. **三家思考签名不透明回放与统一模型目录**：网关与 Rust 运行时已支持 Anthropic `thinking+signature`、Gemini `thoughtSignature` 与 DeepSeek `reasoning_content` 的不透明 `reasoning_state` 多轮回放；`model_capacity` 与 `supports_vision` 优先消费 `/models` 同步的 `MODEL_CATALOG_CACHE`（离线平滑回退内置保守表）。
 4. **写作特化 6 段式上下文压缩提示词（`WRITING_COMPACTION_SYSTEM_PROMPT`）**：由纯内核 `ag::compaction` 统一持有，经 `check_gate_detailed` 门禁在 82% 真实 `TokenMeter` 水位或上游 400 上下文溢出时执行无工具内部摘要（Log vs. Model View 分离，且接入 `Abortable` 即时取消与 `fence_data_only` 数据围栏）。
 
+### 视觉感知与工作台具身协同提示词策略（2026-11-27；承接 REQ-AG-019 / REQ-AG-020）
+
+作为 L3 按需 Craft Pack（不污染 L0 唯一静态 `system` 缓存前缀），为视觉感知与工作台协同确立四条提示词纪律：
+
+1. **L1 → L2 → L3 渐进拉取纪律**：优先调用低成本的 `ui_get_snapshot`（L1）与 `ui_audit_layout`（L2）定位工作台状态与客观排版硬伤（溢出/断页/重叠/字体回退）；仅在需要评估整体排版观感、留白层次、图表或 PPTX 幻灯片视觉构图时，才按需调用局部 `ui_capture_visual`（L3），严禁每轮无目的截屏。
+2. **纯文本模型诚实降级**：当 `ui_capture_visual` 返回 `visual_attached: false` 时，必须完全依据 L1/L2 客观指标与文档结构作答或修正，严禁假装看到了像素画面。
+3. **排版自检克制收敛**：在 `Diff Edit` 受控预览后触发 `VisualSelfCheck` 时，优先一次性集中修复 L2 报告的全部硬伤，尊重 `SM-AG-05` 轮次硬上限（最多 2 轮），不得因主观微调陷入反复修改。
+4. **工作台协同边界**：`ui_exec_command` 与 `ui_highlight_target` 仅用于替用户布景、导航定位、开关本地视图辅助态（如标尺/网格/缩放）或高亮导览/打开受控弹窗；一切文档内容、样式、写盘页面设置修改必须走 `propose_edit`，一切文件增删改移必须走 `plan_workspace_operation`（`X-FORBID-012`）。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-27 | v1.56 | AGENT-VISUAL-WORKBENCH G2：新增视觉感知与工作台具身协同 L3 按需提示词策略（L1→L2→L3 渐进拉取、纯文本模型诚实降级、自检克制收敛与 `X-FORBID-012` 操控边界）。 |
 | 2026-11-23 | v1.55 | DOC-SYNC：清理 §5.1 旧 `write_content` 独立表述，统一指向已并入 `propose_edit(blocks)` 的载荷边界。 |
 | 2026-11-23 | v1.54 | AG-V2-WAVE2-UI-SYNC-01：`direct_protocol_prompt()` 彻底移除 `<binder-turn-control>`/`_binderTurn` 强制要求并禁止复述内部编号；登记纯内核 `WRITING_COMPACTION_SYSTEM_PROMPT` 6 段式写作摘要压缩提示词。 |
 | 2026-11-17 | v1.53 | M7 工具契约与富文档操作编译器：`propose_edit(blocks)` 扩展支持 `bullet_list`/`ordered_list`/`blockquote`/`code_block` 与 `runs` 内联格式组合，并打通 `block_ops.rs` 与 `edBlockOps.ts` 受控容器插入与回滚。 |

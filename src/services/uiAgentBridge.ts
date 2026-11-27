@@ -1,0 +1,328 @@
+/**
+ * PI-AVW-01 / PI-AVW-02 · 前端 UI 代理桥接（UiAgentBridge）
+ *
+ * 承接 A-SYS-I-P-02 §5.2（BR-SYS-STATE-009）与 A-SYS-C-T-02 §5.1（BR-SYS-VERIFY-002 / TERM-SYS-003）：
+ * 监听后端 `ag:ui_tool_request` 与 `ag:ui_tool_cancel`，在白名单内执行 L1/L2 只读感知
+ * （后续 Slice 2/3 接入 L3 视觉捕获、统一命令总线与 Spotlight），并通过 `ag_ui_tool_response` 回传。
+ */
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { collectUiSnapshot } from "./uiSnapshot";
+import { runLayoutAudit } from "./layoutAuditProbe";
+import { captureVisualTarget, type VisualCaptureTargetKind } from "./visualCapture";
+import {
+  executeUiCommand,
+  isAllowedUiModal,
+  triggerUiSpotlight,
+} from "./uiCommandRegistry";
+import { isUserInteracting } from "./uiInteractionLock";
+
+export type UiBridgeOp =
+  | "get_snapshot"
+  | "audit_layout"
+  | "capture_visual"
+  | "exec_command"
+  | "highlight_target";
+
+export interface UiBridgeRequestV1 {
+  callId: string;
+  turnId: string;
+  op: UiBridgeOp;
+  args: Record<string, unknown>;
+  timeoutMs: number;
+  issuedAt: number;
+}
+
+export interface UiBridgeError {
+  code: string;
+  message: string;
+  retriable: boolean;
+  reauth_required: boolean;
+}
+
+export interface UiBridgeResponseV1 {
+  callId: string;
+  turnId: string;
+  ok: boolean;
+  payload?: unknown;
+  error?: UiBridgeError;
+  deferredByUserLock: boolean;
+}
+
+export interface UiBridgeCancelNoticeV1 {
+  callId: string;
+  turnId: string;
+  reason: string;
+}
+
+const unlisteners: UnlistenFn[] = [];
+let startPromise: Promise<void> | null = null;
+let bridgeGeneration = 0;
+const cancelledCallIds = new Set<string>();
+const MAX_CANCEL_HISTORY = 256;
+
+function markCancelled(callId: string): void {
+  if (cancelledCallIds.size >= MAX_CANCEL_HISTORY) {
+    const first = cancelledCallIds.values().next().value;
+    if (first !== undefined) cancelledCallIds.delete(first);
+  }
+  cancelledCallIds.add(callId);
+}
+
+/**
+ * @GOV
+ * codes:    BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007
+ * type:     API
+ * chain:    SYS-UI-BRIDGE
+ * rules:    BR-SYS-VERIFY-002, BR-SYS-STATE-009
+ * term_ref: TERM-SYS-003
+ * boundary: in=UiBridgeRequestV1(callId,turnId,op,args) | out=UiBridgeResponseV1(whitelistedReadResultOrUnifiedError) | delegate=collectUiSnapshot,runLayoutAudit | does_not=execute_unregistered_or_disk_mutating_command
+ */
+export async function executeUiBridgeRequest(
+  req: UiBridgeRequestV1,
+): Promise<UiBridgeResponseV1> {
+  if (cancelledCallIds.has(req.callId)) {
+    return {
+      callId: req.callId,
+      turnId: req.turnId,
+      ok: false,
+      error: {
+        code: "UI_BRIDGE_CANCELLED",
+        message: "请求已取消，跳过执行",
+        retriable: false,
+        reauth_required: false,
+      },
+      deferredByUserLock: false,
+    };
+  }
+
+  try {
+    if (req.op === "get_snapshot") {
+      const includeExpandedFolders =
+        typeof req.args?.includeExpandedFolders === "boolean"
+          ? req.args.includeExpandedFolders
+          : true;
+      const snapshot = collectUiSnapshot({ includeExpandedFolders });
+      return {
+        callId: req.callId,
+        turnId: req.turnId,
+        ok: true,
+        payload: snapshot,
+        deferredByUserLock: false,
+      };
+    }
+
+    if (req.op === "audit_layout") {
+      const relPath =
+        typeof req.args?.relPath === "string" ? req.args.relPath : null;
+      const pageRange = Array.isArray(req.args?.pageRange) && req.args.pageRange.length === 2
+        ? ([Number(req.args.pageRange[0]), Number(req.args.pageRange[1])] as [number, number])
+        : null;
+      const report = runLayoutAudit({ relPath, pageRange });
+      return {
+        callId: req.callId,
+        turnId: req.turnId,
+        ok: true,
+        payload: report,
+        deferredByUserLock: false,
+      };
+    }
+
+    if (req.op === "capture_visual") {
+      const rawKind = typeof req.args?.targetKind === "string" ? req.args.targetKind : "page";
+      const targetKind = (
+        ["page", "slide", "selection", "diff_preview", "workbench"].includes(rawKind)
+          ? rawKind
+          : "page"
+      ) as VisualCaptureTargetKind;
+      const pageIndex =
+        typeof req.args?.pageIndex === "number" ? req.args.pageIndex : undefined;
+      const captured = await captureVisualTarget({ targetKind, pageIndex });
+      return {
+        callId: req.callId,
+        turnId: req.turnId,
+        ok: true,
+        payload: captured,
+        deferredByUserLock: false,
+      };
+    }
+
+    if (req.op === "exec_command") {
+      if (isUserInteracting()) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: {
+            code: "UI_DEFERRED_BY_USER_LOCK",
+            message: "用户正在输入或拖拽操作，已避让本次视图命令以防抢占焦点",
+            retriable: true,
+            reauth_required: false,
+          },
+          deferredByUserLock: true,
+        };
+      }
+      const commandId =
+        typeof req.args?.commandId === "string" ? req.args.commandId : "";
+      const params =
+        req.args?.params && typeof req.args.params === "object" && !Array.isArray(req.args.params)
+          ? (req.args.params as Record<string, unknown>)
+          : {};
+      const toastHint =
+        typeof req.args?.toastHint === "string" ? req.args.toastHint : undefined;
+      const execRes = await executeUiCommand(commandId, params, toastHint);
+      return {
+        callId: req.callId,
+        turnId: req.turnId,
+        ok: execRes.ok,
+        payload: execRes.result,
+        error: execRes.error,
+        deferredByUserLock: false,
+      };
+    }
+
+    if (req.op === "highlight_target") {
+      const targetId =
+        typeof req.args?.targetId === "string" ? req.args.targetId.trim() : "";
+      const label =
+        typeof req.args?.label === "string" ? req.args.label : undefined;
+      const openModal =
+        typeof req.args?.openModal === "string" ? req.args.openModal.trim() : "";
+
+      if (openModal) {
+        if (!isAllowedUiModal(openModal)) {
+          return {
+            callId: req.callId,
+            turnId: req.turnId,
+            ok: false,
+            error: {
+              code: "UI_MODAL_FORBIDDEN",
+              message: `弹窗 ${openModal} 不在受控导览白名单内`,
+              retriable: false,
+              reauth_required: false,
+            },
+            deferredByUserLock: false,
+          };
+        }
+        const modalRes = await executeUiCommand("ui.modal.open", { modal: openModal }, label);
+        if (!modalRes.ok) {
+          return {
+            callId: req.callId,
+            turnId: req.turnId,
+            ok: false,
+            error: modalRes.error,
+            deferredByUserLock: false,
+          };
+        }
+      }
+
+      if (targetId) {
+        triggerUiSpotlight(targetId, label);
+      }
+
+      return {
+        callId: req.callId,
+        turnId: req.turnId,
+        ok: true,
+        payload: {
+          highlighted: Boolean(targetId),
+          targetId: targetId || null,
+          openedModal: openModal || null,
+        },
+        deferredByUserLock: false,
+      };
+    }
+
+    return {
+      callId: req.callId,
+      turnId: req.turnId,
+      ok: false,
+      error: {
+        code: "UI_BRIDGE_OP_UNSUPPORTED",
+        message: `当前切片尚未开放 UI 桥接操作: ${req.op}`,
+        retriable: false,
+        reauth_required: false,
+      },
+      deferredByUserLock: false,
+    };
+  } catch (err) {
+    return {
+      callId: req.callId,
+      turnId: req.turnId,
+      ok: false,
+      error: {
+        code: "UI_BRIDGE_EXEC_ERROR",
+        message: err instanceof Error ? err.message : String(err),
+        retriable: true,
+        reauth_required: false,
+      },
+      deferredByUserLock: false,
+    };
+  }
+}
+
+/** 启动前端 `UiAgentBridge` 监听（幂等，在 Workbench 挂载时调用）。 */
+export async function startUiAgentBridge(): Promise<void> {
+  if (unlisteners.length > 0) return;
+  if (startPromise) return startPromise;
+  const generation = ++bridgeGeneration;
+  const task = (async () => {
+    const listeners: UnlistenFn[] = [];
+    const register = async <Payload>(
+      event: string,
+      handler: (event: { payload: Payload }) => void,
+    ) => {
+      const unlisten = await listen<Payload>(event, handler);
+      if (generation !== bridgeGeneration) {
+        unlisten();
+        for (const registered of listeners) registered();
+        return false;
+      }
+      listeners.push(unlisten);
+      return true;
+    };
+
+    if (
+      !(await register<UiBridgeCancelNoticeV1>("ag:ui_tool_cancel", ({ payload }) => {
+        markCancelled(payload.callId);
+      }))
+    ) {
+      return;
+    }
+
+    if (
+      !(await register<UiBridgeRequestV1>("ag:ui_tool_request", ({ payload }) => {
+        void (async () => {
+          const response = await executeUiBridgeRequest(payload);
+          if (cancelledCallIds.has(payload.callId)) return;
+          try {
+            await invoke("ag_ui_tool_response", { response });
+          } catch {
+            /* 后端超时/回合终态后通道已释放，静默忽略 */
+          }
+        })();
+      }))
+    ) {
+      return;
+    }
+
+    unlisteners.push(...listeners);
+  })();
+
+  startPromise = task;
+  try {
+    await task;
+  } finally {
+    if (startPromise === task) startPromise = null;
+  }
+}
+
+/** 注销前端 `UiAgentBridge` 监听（Workbench 卸载时调用）。 */
+export function stopUiAgentBridge(): void {
+  bridgeGeneration += 1;
+  for (const un of unlisteners) un();
+  unlisteners.length = 0;
+  startPromise = null;
+  cancelledCallIds.clear();
+}

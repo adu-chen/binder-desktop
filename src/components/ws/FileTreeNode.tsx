@@ -83,6 +83,10 @@ interface FileTreeNodeProps {
   activeDir?: string;
   /** 目录行点击时同步设为激活区域。 */
   onActivateDir?: (path: string) => void;
+  /** 可选受控折叠目录集（供 UiCommandRegistry 与 L1 UiSnapshot 精确同步）。 */
+  collapsedFolders?: Set<string>;
+  /** 可选目录展开/折叠回调。 */
+  onToggleFolder?: (path: string, nextExpanded: boolean) => void;
 }
 
 export function FileTreeNode({
@@ -97,26 +101,31 @@ export function FileTreeNode({
   onPreviewFile,
   activeDir,
   onActivateDir,
+  collapsedFolders,
+  onToggleFolder,
 }: FileTreeNodeProps) {
-  const [expanded, setExpanded] = useState(true);
+  const [localExpanded, setLocalExpanded] = useState(true);
+  const expanded = collapsedFolders ? !collapsedFolders.has(node.path) : localExpanded;
   const indent = { paddingLeft: `${depth * 12 + 8}px` };
 
   // 活动标签切换时展开其所有祖先目录；用户之后仍可手动折叠。
   useEffect(() => {
     if (!revealPath) return;
     if (revealPath === node.path || revealPath.startsWith(`${node.path}/`)) {
-      setExpanded(true);
+      if (onToggleFolder) onToggleFolder(node.path, true);
+      else setLocalExpanded(true);
     }
-  }, [revealPath, node.path]);
+  }, [revealPath, node.path, onToggleFolder]);
 
   if (node.kind === "dir") {
     return (
-      <div className="ftn-dir">
+      <div className="ftn-dir" data-tree-path={node.path}>
         <button
           className={`ftn-row ftn-dir-row${activeDir === node.path ? " ftn-dir-active" : ""}`}
           style={indent}
           onClick={() => {
-            setExpanded((v) => !v);
+            if (onToggleFolder) onToggleFolder(node.path, !expanded);
+            else setLocalExpanded((v) => !v);
             onActivateDir?.(node.path);
           }}
           onContextMenu={(e) => {
@@ -143,6 +152,8 @@ export function FileTreeNode({
               onPreviewFile={onPreviewFile}
               activeDir={activeDir}
               onActivateDir={onActivateDir}
+              collapsedFolders={collapsedFolders}
+              onToggleFolder={onToggleFolder}
             />
           ))}
       </div>

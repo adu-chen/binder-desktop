@@ -91,6 +91,14 @@ SYS 为基础设施，给出其所承载契约的代表性流程表，标注模�
 | 1 | owner 模块 | 该模块核心链状态机定义(M-S) | 向 SYS 总图登记 machine_id / 跨模块转移点 | 注册项 | 2 | 缺状态机定义→该链不得进入实现（APC §6、ADP SC-06/07） |
 | 2 | SYS 总图 | 注册项集合 | 汇总核心链总图与跨模块转移契约 | 状态机总图清单 | 终态 | 跨模块转移冲突→暴露为 DESIGN_RISK 待裁决 |
 
+**F4 · 后端代理反向请求前端 UI 桥接**（承接 REQ-CORE-022 / REQ-SYS-013）
+
+| step | actor | input | action | output | next | exception |
+|---|---|---|---|---|---|---|
+| 1 | Rust AG | 已过 `CapabilityGrant` 校验的 UI 感知或视图命令请求 | 经反向桥接事件发往前端并挂起带超时的等待回执（绑定 `turn_id` / `call_id`） | 挂起请求 | 2 | 回合取消或等待超时→立即结算作废，丢弃后续迟到回执 |
+| 2 | 前端 `UiAgentBridge` | 反向 UI 请求 | 校验白名单与用户交互锁；只读感知拉取 L1 快照 / L2 布局探针 / L3 WKWebView 局部视觉捕获；视图命令经统一命令总线执行并展示轻提示 | 结构化回执或局部图像数据 | 3 | 未注册命令/越权→统一错误形状拒绝；用户正输入/拖拽→避让并返回忙态 |
+| 3 | Rust AG | 前端回执 | 核验 `call_id` 与回合活动态，消费结果或按统一错误形状回注模型 | 工具调用完成 | 终态 | 回合已进入终态→丢弃迟到回执，零副作用 |
+
 ## §5 模块级需求声明（REQ-SYS-*）
 
 > owner_module = SYS。每条经 source_doc 标注所承接的产品级 REQ-CORE-* 与 APC 锚点。
@@ -228,6 +236,17 @@ acceptance: 共享契约可区分外部文件元数据引用、已读/未读内�
 open_issues: 可读格式能力、快照/暂存/清除、来源/选择令牌、大小/上下文预算、传输提示、脱敏 Trace、关闭/删除传播、事件、IPC、schema、状态机和 UI 归 SYS/AG/REF/AST DESIGN Scope；本 L1 不定义接口或实现
 -->
 
+<!-- REQ
+req_id: REQ-SYS-013
+title: 前端 UI 代理桥接、统一命令总线与局部视觉捕获底座契约
+owner_module: SYS
+status: active
+summary: 为 Agent 视觉感知与工作台具身协同提供跨层底座契约：1）在统一 IPC 体系内补齐后端代理向前端发起的受控反向请求-回执通道，绑定 `turn_id` / `call_id`、超时上限、回合取消作废与统一错误形状；2）建立前端统一命令总线（人类控件与 Agent 共享白名单视图/导航/辅助态命令，严禁注册写盘或绕过 Diff Edit/WorkspaceOperation 的命令）；3）提供无需系统录屏权限的 WKWebView 原生局部视觉捕获（按目标 DOM Rect 裁剪与大小/格式上限控制）；4）提供用户交互锁（不抢占用户输入/拖拽焦点）、轻提示反馈与 `data-ui-target` Spotlight 导览锚点基础设施。
+source_doc: REQ-CORE-022、REQ-AG-019/020、2026-11-27 人类确认视觉与工作台具身基线
+acceptance: 反向 UI 请求与回执可按 `call_id` 精确关联，超时或回合取消后迟到回执被丢弃且零副作用；未注册或越权命令被拒绝并返回统一错误形状；局部视觉捕获仅限应用自身 WebView 目标区域、不触发 macOS 屏幕录制权限弹窗并满足图像大小上限；用户交互锁与 Spotlight 锚点可稳定工作且不引入违反 X-FORBID-007 的并行业务权威态。
+open_issues: 反向事件与回执 command 详细信封、图像内存/分辨率上限、WKWebView 桥接异常处理、命令总线注册表结构、用户交互锁判定窗口与 Spotlight 协议归 SYS G2（A-SYS-I-P-01 / A-SYS-I-P-02 / A-SYS-C-T-02）联合 AG/ED/WS 设计；本 L1 不定义具体报文或实现
+-->
+
 ## §6 模块边界与约束（边界闭合）
 
 - **职责边界**：SYS 只承载架构契约与底座（§2 J1–J5），不实现任何业务功能；越界即范围外（CLAUDE.md §1 范围纪律）。
@@ -238,6 +257,7 @@ open_issues: 可读格式能力、快照/暂存/清除、来源/选择令牌、�
 - **Agent 运行时边界**（REQ-SYS-010）：SYS 只定义 profile/turn/session/intent/grant/事件/恢复的共享契约，不以 workspace 代替 AgentSession 隔离，也不以兼容默认值扩大 `agent-edit-1.0`；模型内部推理、长期记忆自动写入和具体运行时实现不属于 SYS L1。
 - **Agent 任务链边界**（REQ-SYS-011）：SYS 只定义 TaskRun/TaskPlan、回合、ProposalBatch、工具证据和进度的共享投影契约，不把它实现为静态调度器、未来授权、后台队列、任务级事务或自动跨重启续跑；连续 Proposal 的真值是当前 LogicalState，模型内部推理和具体进度 UI 不属于 SYS L1。
 - **外部内容与记忆边界**（REQ-SYS-012）：SYS 只定义当前任务外部内容与 workspace 项目记忆的隔离/保留契约；外部内容不因会话恢复变成可复读资产，项目记忆不因附件、历史或相似任务自动产生/注入。格式、暂存、存储、事件、状态机和 UI 不属于 SYS L1。
+- **UI 代理桥接与命令总线边界**（REQ-SYS-013）：SYS 只承载反向请求-回执协议、统一视图命令总线骨架、应用内 WKWebView 局部视觉捕获与交互锁/Spotlight 底座，不承载具体 Agent 排版策略或业务写盘逻辑；命令总线仅限视图/导航/辅助态，严禁绕过 Diff Edit 或 WorkspaceOperation，也不得违反 X-FORBID-007 在前端另立业务权威态；不含研发期 UI 测试自动化框架。
 - **L4 原料边界**：取材见台账 §4.2（SYS）；旧 binder 文档为原料不为权威，REQ 重新撰写（APC §8）。云契约部分无 L4 原料（greenfield，台账 §4.15）。
 
 ## §7 G1 问题暴露清单
@@ -257,6 +277,7 @@ NEEDS_HUMAN_DECISION/DESIGN_RISK）。各项均**显式延期**至 G2/G5 并记�
 | SY-07 | FLOW_INCOMPLETE | 已识别，待 G2 | REQ-SYS-010 的 profile 强制入参、AgentTurn 等待澄清/全活动态取消/首终态、IntentResult/CapabilityGrant/AgentSession 的共享字段、结构化事件、持久化恢复与现有 workspace 级历史迁移均待 SYS/AG DESIGN Scope；不得以旧兼容或 UI 表现替代。 |
 | SY-08 | FLOW_INCOMPLETE | 需求已收敛，待 G2 | REQ-SYS-010/011 的 append-only 事件、TaskRun/TaskPlan 投影、ProposalBatch、动态 CapabilityGrant、真实工作状态、确认点、中断/新回合重试、并发与恢复待 SYS/AG/DE DESIGN Scope；不得以静态调度、未来预授权、后台队列、静态 spinner 或旧 payload 续编替代。 |
 | SY-09 | DESIGN_RISK | 已识别，待 G2 | REQ-SYS-012 的外部内容可读能力、当前任务快照/清除、来源与记忆选择、跨会话/重启隔离、关闭/删除传播与脱敏 Trace 待 SYS/AG/REF/AST DESIGN Scope；不得把附件或历史隐式持久化/注入为项目记忆。 |
+| SY-10 | DESIGN_RISK | G1 已收敛，待 G2 | REQ-SYS-013 的反向 IPC 协议信封、超时/取消语义、WKWebView 局部截图桥接、统一命令总线注册表、用户交互锁与 Spotlight 规范待 SYS G2（A-SYS-I-P-01 / A-SYS-I-P-02 / A-SYS-C-T-02）联合 AG/ED/WS 闭合。 |
 
 ## §8 后续动作
 
@@ -283,3 +304,4 @@ NEEDS_HUMAN_DECISION/DESIGN_RISK）。各项均**显式延期**至 G2/G5 并记�
 | 2026-08-14 | v1.7 | AG-1.0-R5C-MEMORY-EXTERNAL-READ-REQUIREMENTS-01：新增 REQ-SYS-012，承接外部文件一次性 data-only 内容引用的当前任务/会话/重启隔离，以及项目记忆的 workspace 本地、显式选择、无自动写入/提议/注入边界；具体格式、暂存、字段与状态机留待 DESIGN Scope。 |
 | 2026-08-21 | v1.8 | 工作区资源操作基线重构：扩展 REQ-SYS-002/003，纳入 WorkspaceOperationPlan/Entry、CreateDocumentBundle、统一 WorkspaceTimeline、SM-WS-04 前置裁决/补偿与重启 Interrupted/partial_failed 跨模块边界。 |
 | 2026-09-03 | v1.9 | AG-ADAPTIVE-RUNTIME-REQ-01：REQ-SYS-010/011 收敛为 append-only 事件事实源、运行时动态授权和可重建投影；TaskRun/TaskPlan 不再承担静态调度或未来授权职责。 |
+| 2026-11-27 | v1.10 | AGENT-VISUAL-WORKBENCH G1：新增流程 F4 与 REQ-SYS-013（前端 UI 代理桥接、统一命令总线与局部视觉捕获底座契约），补齐 §6 边界与 SY-10 待设计项。 |

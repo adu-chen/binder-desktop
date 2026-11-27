@@ -243,6 +243,190 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 };
                 Some(res)
                 }
+            } else if c.name == "ui_get_snapshot" || c.name == "ui_audit_layout" {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
+                } else {
+                    let res = if c.name == "ui_get_snapshot" {
+                        ag::ui_tools::exec_ui_get_snapshot(
+                            &self.ctx.app,
+                            &self.ctx.turn_id,
+                            &c.id,
+                            params,
+                            Some(self.ctx.cancelled.as_ref()),
+                        )
+                        .await
+                    } else {
+                        if matches!(
+                            self.st.visual_self_check.state,
+                            ag::visual_self_check::VisualSelfCheckState::CheckPassed
+                                | ag::visual_self_check::VisualSelfCheckState::BridgeTimedOut
+                                | ag::visual_self_check::VisualSelfCheckState::BridgeFailed
+                        ) {
+                            // 开启新一次同回合检查周期时复位至 Idle，保留 self_check_round 与配额计数；
+                            // CheckBudgetExhausted 与 Cancelled 永久锁存，绝不复位。
+                            self.st.visual_self_check.state =
+                                ag::visual_self_check::VisualSelfCheckState::Idle;
+                        }
+                        if self.st.visual_self_check.state == ag::visual_self_check::VisualSelfCheckState::RefiningProposal {
+                            let _ = ag::visual_self_check::transition(
+                                &mut self.st.visual_self_check,
+                                ag::visual_self_check::VisualSelfCheckEvent::ProposalRefined,
+                            );
+                        }
+                        if self.st.visual_self_check.state == ag::visual_self_check::VisualSelfCheckState::Idle {
+                            let _ = ag::visual_self_check::transition(
+                                &mut self.st.visual_self_check,
+                                ag::visual_self_check::VisualSelfCheckEvent::UiToolDispatched,
+                            );
+                        }
+                        let raw = ag::ui_tools::exec_ui_audit_layout(
+                            &self.ctx.app,
+                            &self.ctx.turn_id,
+                            &c.id,
+                            params,
+                            Some(self.ctx.cancelled.as_ref()),
+                        )
+                        .await;
+                        match raw {
+                            Ok(json_str) => {
+                                let _ = ag::visual_self_check::transition(
+                                    &mut self.st.visual_self_check,
+                                    ag::visual_self_check::VisualSelfCheckEvent::UiBridgeLayoutAuditResponded,
+                                );
+                                let has_issues = serde_json::from_str::<serde_json::Value>(&json_str)
+                                    .ok()
+                                    .and_then(|v| v.get("totalIssues").and_then(|n| n.as_u64()))
+                                    .unwrap_or(0)
+                                    > 0;
+                                if has_issues {
+                                    let next_state = ag::visual_self_check::transition(
+                                        &mut self.st.visual_self_check,
+                                        ag::visual_self_check::VisualSelfCheckEvent::LayoutIssuesFound,
+                                    );
+                                    if matches!(
+                                        next_state,
+                                        Ok(ag::visual_self_check::VisualSelfCheckState::CheckBudgetExhausted)
+                                    ) {
+                                        if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&json_str) {
+                                            parsed["self_check_budget_exhausted"] = serde_json::json!(true);
+                                            parsed["self_check_note"] = serde_json::json!(
+                                                "已达到单回合排版自检修正轮次硬上限（2 轮），请停止继续微调并将当前结果交由用户裁决。"
+                                            );
+                                            Ok(parsed.to_string())
+                                        } else {
+                                            Ok(json_str)
+                                        }
+                                    } else {
+                                        Ok(json_str)
+                                    }
+                                } else {
+                                    let _ = ag::visual_self_check::transition(
+                                        &mut self.st.visual_self_check,
+                                        ag::visual_self_check::VisualSelfCheckEvent::LayoutClean,
+                                    );
+                                    Ok(json_str)
+                                }
+                            }
+                            Err(err) => {
+                                let ev = if err.code == "UI_BRIDGE_TIMEOUT" {
+                                    ag::visual_self_check::VisualSelfCheckEvent::UiBridgeTimeout
+                                } else if err.code == "UI_BRIDGE_CANCELLED" {
+                                    ag::visual_self_check::VisualSelfCheckEvent::TurnCancelled
+                                } else {
+                                    ag::visual_self_check::VisualSelfCheckEvent::UiBridgeError
+                                };
+                                let _ = ag::visual_self_check::transition(
+                                    &mut self.st.visual_self_check,
+                                    ev,
+                                );
+                                Err(err)
+                            }
+                        }
+                    };
+                    Some(res)
+                }
+            } else if c.name == "ui_capture_visual" {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
+                } else {
+                    let vision_enabled =
+                        ag::vision_tools::supports_vision(&self.ctx.provider, &self.ctx.model);
+                    if vision_enabled
+                        && self.st.visual_self_check.visual_captures_used
+                            >= self.st.visual_self_check.max_visual_captures
+                    {
+                        Some(Err(IpcError::new(
+                            "SM_AG_05_CAPTURE_QUOTA_EXCEEDED",
+                            "单回合局部视觉捕获配额（3 次）已用尽，请基于已有 L1/L2/L3 证据收尾",
+                            false,
+                            false,
+                        )))
+                    } else {
+                        match ag::ui_tools::exec_ui_capture_visual(
+                            &self.ctx.app,
+                            &self.ctx.turn_id,
+                            &c.id,
+                            params,
+                            vision_enabled,
+                            &self.ctx.provider,
+                            &self.ctx.model,
+                            Some(self.ctx.cancelled.as_ref()),
+                        )
+                        .await
+                        {
+                            Ok((meta_json, att)) => {
+                                if let Some(attachment) = att {
+                                    self.st.visual_self_check.visual_captures_used =
+                                        self.st.visual_self_check.visual_captures_used.saturating_add(1);
+                                    self.st.pending_vision_attachments.push(attachment);
+                                }
+                                Some(Ok(meta_json))
+                            }
+                            Err(err) => Some(Err(err)),
+                        }
+                    }
+                }
+            } else if c.name == "ui_exec_command" || c.name == "ui_highlight_target" {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
+                } else {
+                    let res = if c.name == "ui_exec_command" {
+                        ag::ui_tools::exec_ui_exec_command(
+                            &self.ctx.app,
+                            &self.ctx.turn_id,
+                            &c.id,
+                            params,
+                            Some(self.ctx.cancelled.as_ref()),
+                        )
+                        .await
+                    } else {
+                        ag::ui_tools::exec_ui_highlight_target(
+                            &self.ctx.app,
+                            &self.ctx.turn_id,
+                            &c.id,
+                            params,
+                            Some(self.ctx.cancelled.as_ref()),
+                        )
+                        .await
+                    };
+                    Some(res)
+                }
             } else if matches!(
                 c.name.as_str(),
                 "read_doc_history" | "kb_search" | "list_templates" | "load_template"
