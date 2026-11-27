@@ -1,10 +1,29 @@
 import { useEffect, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { NodeSelection } from "@tiptap/pm/state";
-import { CellSelection, TableMap } from "@tiptap/pm/tables";
 import { encodeFnPlotAlt, clampImageCropPercent } from "./extensions/ResizableImage";
 import { normalizeTableCellShading } from "./extensions/TableCellShading";
 import { activeTableSnapshot } from "../../services/edTableOps";
+import {
+  applyTableBorderStyle,
+  canSortActiveTable,
+  distributeTableColumns,
+  duplicateCurrentTableRow,
+  findActiveTableLocation,
+  hasTableBandedRows,
+  readActiveColumnWidth,
+  resetTableColumnWidths,
+  selectTableColumn,
+  selectTableRow,
+  selectWholeTable,
+  setActiveColumnWidth,
+  sortTableByActiveColumn,
+  toggleTableBandedRows,
+} from "../../services/edTableActions";
+import {
+  applyTableStylePresetToEditor,
+  TABLE_STYLE_PRESETS,
+} from "./ObjectPropertiesPanel";
 import { runEdCommand } from "./edCommands";
 import { ToolIcon, type ToolIconName } from "./editorToolbarIcons";
 import {
@@ -14,7 +33,7 @@ import {
   rasterizeSvgToPngDataUrl,
   type FunctionPlotSpec,
 } from "./FunctionPlotDialog";
-import { RibbonDropdown } from "./EditorToolbar";
+import { RibbonDropdown, RibbonMenu } from "./EditorToolbar";
 import {
   CHART_PALETTES,
   CHART_STYLE_PRESETS,
@@ -115,16 +134,6 @@ export function detectRibbonContext(editor: Editor | null): RibbonContextState {
   }
 
   return { inTable, imagePos, fnPlotPos, shapePos, textboxPos, chartPos };
-}
-
-function findActiveTablePos(editor: Editor): number | null {
-  const sel = editor.state.selection;
-  if (sel instanceof NodeSelection && sel.node.type.name === "table") return sel.from;
-  const $from = sel.$from;
-  for (let d = $from.depth; d > 0; d -= 1) {
-    if ($from.node(d).type.name === "table") return $from.before(d);
-  }
-  return null;
 }
 
 function parseStylePx(paperStyle: string, prop: "width" | "min-height"): number | "" {
@@ -265,36 +274,305 @@ function CtxBigBtn({
   );
 }
 
-/** 上下文下拉菜单大按钮（与常驻 RibbonMenu 共享 .ed-rb-menu 样式）。 */
-function CtxMenu({
-  icon,
-  label,
-  title,
-  big,
-  children,
+/** 升级后的表格动态上下文面板（6 分组：表格样式库 / 行与列 / 合并与列宽 / 对齐与底纹 / 边框与选项 / 数据与选择）。 */
+function TableContextualPanel({
+  editor,
+  onApplyTablePreset,
+  onInsertCaption,
 }: {
-  icon: ToolIconName;
-  label: string;
-  title?: string;
-  big?: boolean;
-  children: React.ReactNode;
+  editor: Editor;
+  onApplyTablePreset: (preset: "grid" | "three-line" | "none") => void;
+  onInsertCaption: (kind: "figure" | "table") => void;
 }) {
+  const loc = findActiveTableLocation(editor);
+  const activeColW = readActiveColumnWidth(editor);
+  const [colWidthDraft, setColWidthDraft] = useState(activeColW !== null ? String(activeColW) : "");
+
+  useEffect(() => {
+    setColWidthDraft(activeColW !== null ? String(activeColW) : "");
+  }, [loc?.tablePos, loc?.col, activeColW]);
+
+  if (!loc) return null;
+
+  const { tablePos, tableNode } = loc;
+  const snap = activeTableSnapshot(editor);
+  const activeCellShading = normalizeTableCellShading(
+    editor.getAttributes(editor.isActive("tableHeader") ? "tableHeader" : "tableCell").backgroundColor,
+  );
+  const canMerge = editor.can().mergeCells();
+  const canSplit = editor.can().splitCell();
+
+  const firstRowPos = tableNode.childCount > 0 ? tablePos + 1 : null;
+  const firstRowNode = firstRowPos !== null ? editor.state.doc.nodeAt(firstRowPos) : null;
+  const repeatHeader = firstRowNode?.type.name === "tableRow" && firstRowNode.attrs?.repeatHeader === true;
+  const toggleRepeatHeader = () => {
+    if (firstRowPos === null || !firstRowNode || firstRowNode.type.name !== "tableRow") return;
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(firstRowPos, undefined, {
+        ...firstRowNode.attrs,
+        repeatHeader: !repeatHeader,
+      }),
+    );
+  };
+
+  let hasHeaderCol = false;
+  if (tableNode.childCount > 1) {
+    let allFirstColHeaders = true;
+    for (let r = 0; r < tableNode.childCount; r += 1) {
+      const firstCell = tableNode.child(r).firstChild;
+      if (!firstCell || firstCell.type.name !== "tableHeader") {
+        allFirstColHeaders = false;
+        break;
+      }
+    }
+    hasHeaderCol = allFirstColHeaders;
+  }
+
+  const bandedRows = hasTableBandedRows(tableNode);
+  const sortCheck = canSortActiveTable(editor);
+
+  const setCellVAlign = (vAlign: "top" | "center" | "bottom") => {
+    editor.chain().focus().setCellAttribute("ooxmlVAlign", vAlign).run();
+  };
+  const activeCellVAlign = String(
+    editor.getAttributes(editor.isActive("tableHeader") ? "tableHeader" : "tableCell").ooxmlVAlign ?? "top",
+  );
+  const rawBorderStyle = String(tableNode.attrs?.borderStyle ?? "grid");
+  const activeBorderUi: "grid" | "three-line" | "none" =
+    rawBorderStyle === "horizontal"
+      ? "three-line"
+      : rawBorderStyle === "none"
+        ? "none"
+        : "grid";
+  const firstHeaderBg = normalizeTableCellShading(firstRowNode?.firstChild?.attrs?.backgroundColor);
+
+  const cellAlignCenter = editor.isActive({ textAlign: "center" });
+  const cellAlignRight = editor.isActive({ textAlign: "right" });
+  const cellAlignLeft = !cellAlignCenter && !cellAlignRight;
+
+  const commitColWidth = () => {
+    const trimmed = colWidthDraft.trim();
+    if (!trimmed) return;
+    const n = Number(trimmed);
+    if (!Number.isFinite(n) || n < 40) {
+      setColWidthDraft(activeColW !== null ? String(activeColW) : "");
+      return;
+    }
+    setActiveColumnWidth(editor, n);
+  };
+
+  const applyBorder = (preset: "grid" | "three-line" | "none") => {
+    applyTableBorderStyle(editor, preset === "three-line" ? "horizontal" : preset);
+    onApplyTablePreset(preset);
+  };
+
   return (
-    <details className="ed-rb-menu">
-      <summary
-        className={big ? "ed-rb-big" : "ed-rb-med"}
-        title={title ?? label}
-        aria-label={title ?? label}
-        onMouseDown={(e) => e.preventDefault()}
-      >
-        <ToolIcon name={icon} size={big ? 20 : 14} />
-        <span>
-          {label}
-          <ToolIcon name="chevronDown" size={10} />
-        </span>
-      </summary>
-      <div className="ed-rb-menu-panel">{children}</div>
-    </details>
+    <>
+      <CtxGroup label="表格样式">
+        <div className="ed-table-style-gallery" role="listbox" aria-label="表格样式库">
+          {TABLE_STYLE_PRESETS.map((preset) => {
+            const isActive =
+              (preset.borderStyle === "horizontal" ? activeBorderUi === "three-line" : activeBorderUi === "grid") &&
+              (preset.headerBg ?? null) === (firstHeaderBg ?? null) &&
+              Boolean(preset.oddRowBg) === bandedRows;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                role="option"
+                aria-selected={isActive}
+                className={`ed-table-style-card${isActive ? " is-active" : ""}`}
+                title={`套用「${preset.label}」`}
+                aria-label={`套用 ${preset.label}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyTableStylePresetToEditor(editor, tablePos, preset.id)}
+              >
+                <span
+                  className={`ed-table-style-mini${preset.borderStyle === "horizontal" ? " is-three-line" : ""}`}
+                  aria-hidden="true"
+                >
+                  <i style={{ background: preset.headerBg ?? "transparent" }} />
+                  <i style={{ background: preset.oddRowBg ?? "transparent" }} />
+                  <i style={{ background: "transparent" }} />
+                </span>
+                <span className="ed-table-style-name">{preset.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="行与列">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <CtxIconBtn icon="rowAbove" title="上方插入行" ariaLabel="+上行" onClick={() => editor.chain().focus().addRowBefore().run()} />
+            <CtxIconBtn icon="rowBelow" title="下方插入行" ariaLabel="+下行" onClick={() => editor.chain().focus().addRowAfter().run()} />
+            <CtxIconBtn icon="colLeft" title="左侧插入列" ariaLabel="+左列" onClick={() => editor.chain().focus().addColumnBefore().run()} />
+            <CtxIconBtn icon="colRight" title="右侧插入列" ariaLabel="+右列" onClick={() => editor.chain().focus().addColumnAfter().run()} />
+          </div>
+          <div className="ed-rb-row">
+            <CtxIconBtn icon="delRow" title="删除当前行" ariaLabel="删行" danger onClick={() => editor.chain().focus().deleteRow().run()} />
+            <CtxIconBtn icon="delCol" title="删除当前列" ariaLabel="删列" danger onClick={() => editor.chain().focus().deleteColumn().run()} />
+            <CtxIconBtn icon="copy" title="在下方复制当前行" ariaLabel="复制行" onClick={() => duplicateCurrentTableRow(editor)} />
+            <CtxIconBtn icon="trash" title="删除整张表格" ariaLabel="删表" danger onClick={() => editor.chain().focus().deleteTable().run()} />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="合并与列宽">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <CtxIconBtn icon="mergeCells" title="合并单元格" ariaLabel="合并" disabled={!canMerge} onClick={() => editor.chain().focus().mergeCells().run()} />
+            <CtxIconBtn icon="splitCell" title="拆分单元格" ariaLabel="拆分" disabled={!canSplit} onClick={() => editor.chain().focus().splitCell().run()} />
+            <CtxIconBtn icon="distributeCols" title="均分列宽" ariaLabel="均分列宽" onClick={() => distributeTableColumns(editor)} />
+            <CtxIconBtn icon="resetSize" title="重置所有列宽为自动适应" ariaLabel="重置列宽" onClick={() => resetTableColumnWidths(editor)} />
+          </div>
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="当前列宽（回车或失焦应用）">
+              <span>列宽</span>
+              <input
+                type="number"
+                aria-label="当前列宽"
+                min={40}
+                max={1000}
+                step={10}
+                style={{ width: 56 }}
+                value={colWidthDraft}
+                placeholder="自动"
+                onChange={(e) => setColWidthDraft(e.target.value)}
+                onBlur={commitColWidth}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitColWidth();
+                  }
+                }}
+              />
+              <span>px</span>
+            </label>
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="对齐与底纹">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <div className="ed-rb-seg" role="group" aria-label="单元格水平对齐">
+              <CtxIconBtn icon="alignLeft" title="左对齐" ariaLabel="单元格左对齐" size={14} active={cellAlignLeft} onClick={() => runEdCommand(editor, "alignLeft")} />
+              <CtxIconBtn icon="alignCenter" title="居中" ariaLabel="单元格居中" size={14} active={cellAlignCenter} onClick={() => runEdCommand(editor, "alignCenter")} />
+              <CtxIconBtn icon="alignRight" title="右对齐" ariaLabel="单元格右对齐" size={14} active={cellAlignRight} onClick={() => runEdCommand(editor, "alignRight")} />
+            </div>
+            <div className="ed-rb-seg" role="group" aria-label="单元格垂直对齐">
+              <CtxIconBtn icon="vAlignTop" title="垂直靠上对齐" ariaLabel="靠上" size={14} active={activeCellVAlign === "top"} onClick={() => setCellVAlign("top")} />
+              <CtxIconBtn icon="vAlignMiddle" title="垂直居中对齐" ariaLabel="垂直中" size={14} active={activeCellVAlign === "center"} onClick={() => setCellVAlign("center")} />
+              <CtxIconBtn icon="vAlignBottom" title="垂直靠下对齐" ariaLabel="靠下" size={14} active={activeCellVAlign === "bottom"} onClick={() => setCellVAlign("bottom")} />
+            </div>
+          </div>
+          <div className="ed-rb-row">
+            {CELL_SHADING_PRESETS.map((swatch) => (
+              <button
+                key={swatch.label}
+                type="button"
+                className="ed-rb-swatch"
+                title={swatch.label}
+                aria-label={`底纹 ${swatch.label}`}
+                style={{ backgroundColor: swatch.hex || "#FFFFFF" }}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() =>
+                  editor.chain().focus().setCellAttribute("backgroundColor", swatch.hex || null).run()
+                }
+              >
+                {!swatch.hex ? "×" : ""}
+              </button>
+            ))}
+            <label className="ed-rb-field" title="自定义底纹色">
+              <input
+                type="color"
+                aria-label="自定义单元格底纹"
+                value={activeCellShading ?? "#FFF2CC"}
+                onChange={(e) =>
+                  editor.chain().focus().setCellAttribute("backgroundColor", e.target.value.toUpperCase()).run()
+                }
+              />
+            </label>
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="边框与选项">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <div className="ed-rb-seg" role="group" aria-label="边框预设">
+              <CtxIconBtn icon="borderGrid" title="网格框" size={14} active={activeBorderUi === "grid"} onClick={() => applyBorder("grid")} />
+              <CtxIconBtn icon="borderThreeLine" title="学术三线表" ariaLabel="三线表" size={14} active={activeBorderUi === "three-line"} onClick={() => applyBorder("three-line")} />
+              <CtxIconBtn icon="borderNone" title="无边框" size={14} active={activeBorderUi === "none"} onClick={() => applyBorder("none")} />
+            </div>
+            <CtxMedBtn
+              icon="tableBandedRows"
+              label="斑马纹"
+              title="切换数据行隔行斑马纹底纹"
+              active={bandedRows}
+              onClick={() => toggleTableBandedRows(editor)}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="tableHeaderRow"
+              label="标题行"
+              title="切换首行为标题行"
+              active={Boolean(snap?.headerRow)}
+              onClick={() => editor.chain().focus().toggleHeaderRow().run()}
+            />
+            <CtxMedBtn
+              icon="tableRepeatHeader"
+              label="重复表头"
+              title="跨页时自动重复表格标题行"
+              active={repeatHeader}
+              onClick={toggleRepeatHeader}
+            />
+            <CtxMedBtn
+              icon="tableHeaderCol"
+              label="首列"
+              title="切换首列强调（标题列）"
+              active={hasHeaderCol}
+              onClick={() => editor.chain().focus().toggleHeaderColumn().run()}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="数据与选择">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="sortAsc"
+              label="升序"
+              title={sortCheck.ok ? "按当前列升序排列数据行" : (sortCheck.reason ?? "暂不支持排序")}
+              disabled={!sortCheck.ok}
+              onClick={() => sortTableByActiveColumn(editor, "asc")}
+            />
+            <CtxMedBtn
+              icon="sortDesc"
+              label="降序"
+              title={sortCheck.ok ? "按当前列降序排列数据行" : (sortCheck.reason ?? "暂不支持排序")}
+              disabled={!sortCheck.ok}
+              onClick={() => sortTableByActiveColumn(editor, "desc")}
+            />
+            <CtxMedBtn
+              icon="caption"
+              label="表题注"
+              title="插入表题注"
+              onClick={() => onInsertCaption("table")}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <CtxIconBtn icon="selectRow" title="选中当前整行" ariaLabel="选整行" onClick={() => selectTableRow(editor)} />
+            <CtxIconBtn icon="selectCol" title="选中当前整列" ariaLabel="选整列" onClick={() => selectTableColumn(editor)} />
+            <CtxMedBtn icon="tableSelectAll" label="选整表" title="选中整张表格" onClick={() => selectWholeTable(editor)} />
+          </div>
+        </div>
+      </CtxGroup>
+    </>
   );
 }
 
@@ -684,6 +962,441 @@ function FunctionPlotContextualPanel({
   );
 }
 
+/** 升级后的页眉和页脚动态上下文面板（6 分组：版式模板 / 编辑与导航 / 页码与域 / 样式与位置 / 选项与节 / 关闭）。 */
+function HeaderFooterContextualPanel({
+  activeHfTarget,
+  onChangeHfTarget,
+  headerText,
+  footerText,
+  onChangeHeaderText,
+  onChangeFooterText,
+  onApplyHeaderFooterTemplate,
+  headerFooterTemplates,
+  headerAlign,
+  footerAlign,
+  onChangeHeaderAlign,
+  onChangeFooterAlign,
+  headerBold,
+  footerBold,
+  onToggleHeaderBold,
+  onToggleFooterBold,
+  headerItalic,
+  footerItalic,
+  onToggleHeaderItalic,
+  onToggleFooterItalic,
+  headerColorHex,
+  footerColorHex,
+  onChangeHeaderColorHex,
+  onChangeFooterColorHex,
+  headerBorderRule,
+  footerBorderRule,
+  onToggleHeaderBorderRule,
+  onToggleFooterBorderRule,
+  headerDistanceMm,
+  footerDistanceMm,
+  onChangeHeaderDistanceMm,
+  onChangeFooterDistanceMm,
+  pageObjectVariant,
+  onChangePageObjectVariant,
+  pageObjectScope,
+  onChangePageObjectScope,
+  titlePage,
+  evenAndOddHeaders,
+  onToggleTitlePage,
+  onToggleEvenAndOddHeaders,
+  showHeaderPageNumber,
+  showFooterPageNumber,
+  onToggleHeaderPageNumber,
+  onToggleFooterPageNumber,
+  pageNumberFormat,
+  onChangePageNumberFormat,
+  pageNumberStart,
+  onChangePageNumberStart,
+  onCloseHeaderFooter,
+}: {
+  activeHfTarget?: "header" | "footer";
+  onChangeHfTarget?: (target: "header" | "footer") => void;
+  headerText: string;
+  footerText: string;
+  onChangeHeaderText?: (v: string) => void;
+  onChangeFooterText?: (v: string) => void;
+  onApplyHeaderFooterTemplate?: (templateId: string) => void;
+  headerFooterTemplates: ReadonlyArray<{ id: string; label: string; shortLabel?: string; hasHeader?: boolean; hasFooter?: boolean; hasRule?: boolean }>;
+  headerAlign: "left" | "center" | "right";
+  footerAlign: "left" | "center" | "right";
+  onChangeHeaderAlign?: (align: "left" | "center" | "right") => void;
+  onChangeFooterAlign?: (align: "left" | "center" | "right") => void;
+  headerBold: boolean;
+  footerBold: boolean;
+  onToggleHeaderBold?: () => void;
+  onToggleFooterBold?: () => void;
+  headerItalic: boolean;
+  footerItalic: boolean;
+  onToggleHeaderItalic?: () => void;
+  onToggleFooterItalic?: () => void;
+  headerColorHex: string | null;
+  footerColorHex: string | null;
+  onChangeHeaderColorHex?: (hex: string | null) => void;
+  onChangeFooterColorHex?: (hex: string | null) => void;
+  headerBorderRule: boolean;
+  footerBorderRule: boolean;
+  onToggleHeaderBorderRule?: () => void;
+  onToggleFooterBorderRule?: () => void;
+  headerDistanceMm: number;
+  footerDistanceMm: number;
+  onChangeHeaderDistanceMm?: (mm: number) => void;
+  onChangeFooterDistanceMm?: (mm: number) => void;
+  pageObjectVariant: "default" | "first" | "even";
+  onChangePageObjectVariant?: (variant: "default" | "first" | "even") => void;
+  pageObjectScope: "section" | "shared";
+  onChangePageObjectScope?: (scope: "section" | "shared") => void;
+  titlePage: boolean;
+  evenAndOddHeaders: boolean;
+  onToggleTitlePage?: () => void;
+  onToggleEvenAndOddHeaders?: () => void;
+  showHeaderPageNumber: boolean;
+  showFooterPageNumber: boolean;
+  onToggleHeaderPageNumber?: () => void;
+  onToggleFooterPageNumber?: () => void;
+  pageNumberFormat: string;
+  onChangePageNumberFormat?: (fmt: string) => void;
+  pageNumberStart: number | null;
+  onChangePageNumberStart?: (start: number | null) => void;
+  onCloseHeaderFooter?: () => void;
+}) {
+  const [localTarget, setLocalTarget] = useState<"header" | "footer">(activeHfTarget ?? "header");
+  useEffect(() => {
+    if (activeHfTarget) setLocalTarget(activeHfTarget);
+  }, [activeHfTarget]);
+
+  const target = activeHfTarget ?? localTarget;
+  const setTarget = (next: "header" | "footer") => {
+    setLocalTarget(next);
+    onChangeHfTarget?.(next);
+  };
+
+  const isHeader = target === "header";
+  const currentText = isHeader ? headerText : footerText;
+  const setCurrentText = (val: string) => {
+    if (isHeader) onChangeHeaderText?.(val);
+    else onChangeFooterText?.(val);
+  };
+  const appendFieldToActive = (token: string) => {
+    const next = currentText ? `${currentText} ${token}` : token;
+    setCurrentText(next);
+  };
+
+  const currentAlign = isHeader ? headerAlign : footerAlign;
+  const setCurrentAlign = (align: "left" | "center" | "right") => {
+    if (isHeader) onChangeHeaderAlign?.(align);
+    else onChangeFooterAlign?.(align);
+  };
+  const currentBold = isHeader ? headerBold : footerBold;
+  const toggleCurrentBold = () => (isHeader ? onToggleHeaderBold?.() : onToggleFooterBold?.());
+  const currentItalic = isHeader ? headerItalic : footerItalic;
+  const toggleCurrentItalic = () => (isHeader ? onToggleHeaderItalic?.() : onToggleFooterItalic?.());
+  const currentColor = (isHeader ? headerColorHex : footerColorHex) ?? "#475569";
+  const setCurrentColor = (hex: string) => (isHeader ? onChangeHeaderColorHex?.(hex) : onChangeFooterColorHex?.(hex));
+  const currentBorderRule = isHeader ? headerBorderRule : footerBorderRule;
+  const toggleCurrentBorderRule = () => (isHeader ? onToggleHeaderBorderRule?.() : onToggleFooterBorderRule?.());
+
+  return (
+    <>
+      {onApplyHeaderFooterTemplate && headerFooterTemplates.length > 0 && (
+        <CtxGroup label="版式模板">
+          <div className="ed-hf-template-gallery" role="listbox" aria-label="页眉页脚版式模板">
+            {headerFooterTemplates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                role="option"
+                aria-selected={false}
+                className="ed-hf-template-card"
+                title={tpl.label}
+                aria-label={`套用 ${tpl.label}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onApplyHeaderFooterTemplate(tpl.id)}
+              >
+                <span className="ed-hf-template-mini" aria-hidden="true">
+                  <i className={`ed-hf-mini-top${tpl.hasHeader ? " is-on" : ""}${tpl.hasRule ? " has-rule" : ""}`} />
+                  <i className="ed-hf-mini-body" />
+                  <i className={`ed-hf-mini-bot${tpl.hasFooter ? " is-on" : ""}`} />
+                </span>
+                <span className="ed-hf-template-name">{tpl.shortLabel ?? tpl.label.slice(0, 2)}</span>
+              </button>
+            ))}
+          </div>
+        </CtxGroup>
+      )}
+
+      <CtxGroup label="编辑与导航">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <div className="ed-rb-seg" role="group" aria-label="页眉页脚编辑目标">
+              <CtxMedBtn
+                icon="header"
+                label="页眉"
+                title="切换到页眉编辑"
+                active={isHeader}
+                onClick={() => setTarget("header")}
+              />
+              <CtxMedBtn
+                icon="footer"
+                label="页脚"
+                title="切换到页脚编辑"
+                active={!isHeader}
+                onClick={() => setTarget("footer")}
+              />
+            </div>
+            <CtxIconBtn
+              icon="clear"
+              title={`清空当前${isHeader ? "页眉" : "页脚"}`}
+              ariaLabel={`清空${isHeader ? "页眉" : "页脚"}`}
+              onClick={() => setCurrentText("")}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title={isHeader ? "页眉文本" : "页脚文本"}>
+              <ToolIcon name={isHeader ? "header" : "footer"} size={14} />
+              <input
+                type="text"
+                aria-label={isHeader ? "页眉文本" : "页脚文本"}
+                className="ed-rb-input"
+                style={{ width: 152 }}
+                value={currentText}
+                placeholder={isHeader ? "输入页眉文本…" : "输入页脚文本…"}
+                onChange={(e) => setCurrentText(e.target.value)}
+              />
+            </label>
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="页码与域">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="pageNumber"
+              label="页码"
+              title={`在当前${isHeader ? "页眉" : "页脚"}追加页码域 {PAGE}`}
+              onClick={() => appendFieldToActive("{PAGE}")}
+            />
+            <CtxMedBtn
+              icon="field"
+              label="总页数"
+              title={`在当前${isHeader ? "页眉" : "页脚"}追加总页数域 {NUMPAGES}`}
+              onClick={() => appendFieldToActive("{NUMPAGES}")}
+            />
+            <CtxMedBtn
+              icon="date"
+              label="日期"
+              title={`在当前${isHeader ? "页眉" : "页脚"}追加日期域 {DATE}`}
+              onClick={() => appendFieldToActive("{DATE}")}
+            />
+            <CtxMedBtn
+              icon="caption"
+              label="第X/Y页"
+              title={`在当前${isHeader ? "页眉" : "页脚"}插入“第 {PAGE} 页 / 共 {NUMPAGES} 页”`}
+              onClick={() => appendFieldToActive("第 {PAGE} 页 / 共 {NUMPAGES} 页")}
+            />
+          </div>
+          <div className="ed-rb-row">
+            {onToggleHeaderPageNumber && (
+              <CtxMedBtn
+                icon="header"
+                label="眉码"
+                title="页眉自动显示页码"
+                active={showHeaderPageNumber}
+                onClick={onToggleHeaderPageNumber}
+              />
+            )}
+            {onToggleFooterPageNumber && (
+              <CtxMedBtn
+                icon="footer"
+                label="脚码"
+                title="页脚自动显示页码"
+                active={showFooterPageNumber}
+                onClick={onToggleFooterPageNumber}
+              />
+            )}
+            {onChangePageNumberFormat && (
+              <RibbonDropdown
+                icon="pageNumber"
+                title="页眉页脚页码格式"
+                ariaLabel="页眉页脚页码格式"
+                value={pageNumberFormat}
+                width={86}
+                options={[
+                  { value: "decimal", label: "1, 2, 3" },
+                  { value: "upperRoman", label: "I, II, III" },
+                  { value: "lowerRoman", label: "i, ii, iii" },
+                  { value: "upperLetter", label: "A, B, C" },
+                  { value: "lowerLetter", label: "a, b, c" },
+                ]}
+                onChange={(val) => onChangePageNumberFormat(val)}
+              />
+            )}
+            {onChangePageNumberStart && (
+              <label className="ed-rb-field" title="起始页码（留空续前节）">
+                <span>起始</span>
+                <input
+                  type="number"
+                  aria-label="页眉页脚起始页码"
+                  className="ed-rb-input ed-rb-input-xs"
+                  style={{ width: 46 }}
+                  min={0}
+                  max={4294967295}
+                  placeholder="续前"
+                  value={pageNumberStart ?? ""}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const n = Number(v);
+                    if (!v || (Number.isInteger(n) && n >= 0)) {
+                      onChangePageNumberStart(v ? n : null);
+                    }
+                  }}
+                />
+              </label>
+            )}
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="样式与位置">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <div className="ed-rb-seg" role="group" aria-label="页眉页脚对齐">
+              <CtxIconBtn icon="alignLeft" title="左对齐" ariaLabel="页眉页脚左对齐" size={14} active={currentAlign === "left"} onClick={() => setCurrentAlign("left")} />
+              <CtxIconBtn icon="alignCenter" title="居中对齐" ariaLabel="页眉页脚居中" size={14} active={currentAlign === "center"} onClick={() => setCurrentAlign("center")} />
+              <CtxIconBtn icon="alignRight" title="右对齐" ariaLabel="页眉页脚右对齐" size={14} active={currentAlign === "right"} onClick={() => setCurrentAlign("right")} />
+            </div>
+            <CtxIconBtn icon="bold" title="粗体" ariaLabel="页眉页脚粗体" size={14} active={currentBold} onClick={toggleCurrentBold} />
+            <CtxIconBtn icon="italic" title="斜体" ariaLabel="页眉页脚斜体" size={14} active={currentItalic} onClick={toggleCurrentItalic} />
+            <label className="ed-rb-field" title="页眉页脚文字颜色">
+              <input
+                type="color"
+                aria-label="页眉页脚文字颜色"
+                value={currentColor}
+                onChange={(e) => setCurrentColor(e.target.value.toUpperCase())}
+              />
+            </label>
+            <CtxMedBtn
+              icon="hrLine"
+              label="分隔线"
+              title={isHeader ? "显示或隐藏页眉下分隔线" : "显示或隐藏页脚上分隔线"}
+              active={currentBorderRule}
+              onClick={toggleCurrentBorderRule}
+            />
+          </div>
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="页眉距顶端距离（mm）">
+              <span>上距</span>
+              <input
+                type="number"
+                aria-label="页眉距顶端距离"
+                min={5}
+                max={40}
+                step={0.5}
+                style={{ width: 50 }}
+                value={headerDistanceMm}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isFinite(n) && n >= 5 && n <= 40) onChangeHeaderDistanceMm?.(n);
+                }}
+              />
+              <span>mm</span>
+            </label>
+            <label className="ed-rb-field" title="页脚距底端距离（mm）">
+              <span>下距</span>
+              <input
+                type="number"
+                aria-label="页脚距底端距离"
+                min={5}
+                max={40}
+                step={0.5}
+                style={{ width: 50 }}
+                value={footerDistanceMm}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isFinite(n) && n >= 5 && n <= 40) onChangeFooterDistanceMm?.(n);
+                }}
+              />
+              <span>mm</span>
+            </label>
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="选项与节">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            {onToggleTitlePage && (
+              <CtxMedBtn
+                icon="firstPage"
+                label="首页不同"
+                active={titlePage}
+                onClick={onToggleTitlePage}
+              />
+            )}
+            {onToggleEvenAndOddHeaders && (
+              <CtxMedBtn
+                icon="evenPages"
+                label="奇偶页"
+                title="奇偶页不同"
+                active={evenAndOddHeaders}
+                onClick={onToggleEvenAndOddHeaders}
+              />
+            )}
+          </div>
+          <div className="ed-rb-row">
+            {onChangePageObjectVariant && (
+              <RibbonDropdown
+                icon="pageView"
+                title="当前编辑页面变体"
+                ariaLabel="页眉页脚变体"
+                value={pageObjectVariant}
+                width={78}
+                options={[
+                  { value: "default", label: "默认页" },
+                  { value: "first", label: "首页", disabled: !titlePage },
+                  { value: "even", label: "偶数页", disabled: !evenAndOddHeaders },
+                ]}
+                onChange={(val) => onChangePageObjectVariant(val as "default" | "first" | "even")}
+              />
+            )}
+            {onChangePageObjectScope && (
+              <RibbonDropdown
+                icon="columns"
+                title="页眉页脚应用范围"
+                ariaLabel="页眉页脚应用范围"
+                value={pageObjectScope}
+                width={78}
+                options={[
+                  { value: "shared", label: "整篇" },
+                  { value: "section", label: "当前节" },
+                ]}
+                onChange={(val) => onChangePageObjectScope(val as "section" | "shared")}
+              />
+            )}
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="关闭">
+        <div className="ed-rb-row">
+          <CtxBigBtn
+            icon="close"
+            label="关闭页眉"
+            title="关闭页眉和页脚"
+            active
+            onClick={() => onCloseHeaderFooter?.()}
+          />
+        </div>
+      </CtxGroup>
+    </>
+  );
+}
+
 export interface RibbonContextualPanelsProps {
   activeRibbon: string;
   editor: Editor;
@@ -699,12 +1412,42 @@ export interface RibbonContextualPanelsProps {
   onEditChartData?: (pos: number) => void;
   onApplyTablePreset: (preset: "grid" | "three-line" | "none") => void;
   onCloseHeaderFooter?: () => void;
+  activeHfTarget?: "header" | "footer";
+  onChangeHfTarget?: (target: "header" | "footer") => void;
   headerText?: string;
   footerText?: string;
   onChangeHeaderText?: (v: string) => void;
   onChangeFooterText?: (v: string) => void;
   onApplyHeaderFooterTemplate?: (templateId: string) => void;
-  headerFooterTemplates?: ReadonlyArray<{ id: string; label: string }>;
+  headerFooterTemplates?: ReadonlyArray<{ id: string; label: string; shortLabel?: string; hasHeader?: boolean; hasFooter?: boolean; hasRule?: boolean }>;
+  headerAlign?: "left" | "center" | "right";
+  footerAlign?: "left" | "center" | "right";
+  onChangeHeaderAlign?: (align: "left" | "center" | "right") => void;
+  onChangeFooterAlign?: (align: "left" | "center" | "right") => void;
+  headerBold?: boolean;
+  footerBold?: boolean;
+  onToggleHeaderBold?: () => void;
+  onToggleFooterBold?: () => void;
+  headerItalic?: boolean;
+  footerItalic?: boolean;
+  onToggleHeaderItalic?: () => void;
+  onToggleFooterItalic?: () => void;
+  headerColorHex?: string | null;
+  footerColorHex?: string | null;
+  onChangeHeaderColorHex?: (hex: string | null) => void;
+  onChangeFooterColorHex?: (hex: string | null) => void;
+  headerBorderRule?: boolean;
+  footerBorderRule?: boolean;
+  onToggleHeaderBorderRule?: () => void;
+  onToggleFooterBorderRule?: () => void;
+  headerDistanceMm?: number;
+  footerDistanceMm?: number;
+  onChangeHeaderDistanceMm?: (mm: number) => void;
+  onChangeFooterDistanceMm?: (mm: number) => void;
+  pageObjectVariant?: "default" | "first" | "even";
+  onChangePageObjectVariant?: (variant: "default" | "first" | "even") => void;
+  pageObjectScope?: "section" | "shared";
+  onChangePageObjectScope?: (scope: "section" | "shared") => void;
   titlePage?: boolean;
   evenAndOddHeaders?: boolean;
   onToggleTitlePage?: () => void;
@@ -734,12 +1477,42 @@ export function RibbonContextualPanels({
   onEditChartData,
   onApplyTablePreset,
   onCloseHeaderFooter,
+  activeHfTarget,
+  onChangeHfTarget,
   headerText = "",
   footerText = "",
   onChangeHeaderText,
   onChangeFooterText,
   onApplyHeaderFooterTemplate,
   headerFooterTemplates = [],
+  headerAlign = "left",
+  footerAlign = "center",
+  onChangeHeaderAlign,
+  onChangeFooterAlign,
+  headerBold = false,
+  footerBold = false,
+  onToggleHeaderBold,
+  onToggleFooterBold,
+  headerItalic = false,
+  footerItalic = false,
+  onToggleHeaderItalic,
+  onToggleFooterItalic,
+  headerColorHex = null,
+  footerColorHex = null,
+  onChangeHeaderColorHex,
+  onChangeFooterColorHex,
+  headerBorderRule = false,
+  footerBorderRule = false,
+  onToggleHeaderBorderRule,
+  onToggleFooterBorderRule,
+  headerDistanceMm = 12.7,
+  footerDistanceMm = 12.7,
+  onChangeHeaderDistanceMm,
+  onChangeFooterDistanceMm,
+  pageObjectVariant = "default",
+  onChangePageObjectVariant,
+  pageObjectScope = "shared",
+  onChangePageObjectScope,
   titlePage = false,
   evenAndOddHeaders = false,
   onToggleTitlePage,
@@ -830,178 +1603,14 @@ export function RibbonContextualPanels({
     );
   }
 
-  // 2. 动态上下文：表格 (table — 合并原表格设计与表格布局)
+  // 2. 动态上下文：表格工具 (table)
   if (activeRibbon === "table" && context.inTable) {
-    const snap = activeTableSnapshot(editor);
-    const activeCellShading = normalizeTableCellShading(
-      editor.getAttributes(editor.isActive("tableHeader") ? "tableHeader" : "tableCell").backgroundColor,
-    );
-    const canMerge = editor.can().mergeCells();
-    const canSplit = editor.can().splitCell();
-    const selectWholeTable = () => {
-      const tablePos = findActiveTablePos(editor);
-      if (tablePos === null) return;
-      const tableNode = editor.state.doc.nodeAt(tablePos);
-      if (!tableNode || tableNode.type.name !== "table") return;
-      const map = TableMap.get(tableNode);
-      if (map.map.length === 0) return;
-      const sel = CellSelection.create(
-        editor.state.doc,
-        tablePos + 1 + map.map[0],
-        tablePos + 1 + map.map[map.map.length - 1],
-      );
-      editor.view.dispatch(editor.state.tr.setSelection(sel));
-      editor.view.focus();
-    };
-    const distributeColumns = () => {
-      const tablePos = findActiveTablePos(editor);
-      if (tablePos === null) return;
-      const tableNode = editor.state.doc.nodeAt(tablePos);
-      if (!tableNode || tableNode.type.name !== "table") return;
-      const map = TableMap.get(tableNode);
-      if (map.width <= 0) return;
-      const equalWidth = Math.max(48, Math.round(600 / map.width));
-      const tr = editor.state.tr;
-      const seen = new Set<number>();
-      for (const offset of map.map) {
-        if (seen.has(offset)) continue;
-        seen.add(offset);
-        const cellPos = tablePos + 1 + offset;
-        const cell = editor.state.doc.nodeAt(cellPos);
-        if (!cell) continue;
-        const colspan = Number(cell.attrs.colspan ?? 1);
-        tr.setNodeMarkup(cellPos, undefined, {
-          ...cell.attrs,
-          colwidth: Array.from({ length: colspan }, () => equalWidth),
-        });
-      }
-      if (tr.docChanged) editor.view.dispatch(tr);
-    };
-    const activeTablePos = findActiveTablePos(editor);
-    const activeTableNode = activeTablePos !== null ? editor.state.doc.nodeAt(activeTablePos) : null;
-    const firstRowPos = activeTablePos !== null && activeTableNode && activeTableNode.childCount > 0
-      ? activeTablePos + 1
-      : null;
-    const firstRowNode = firstRowPos !== null ? editor.state.doc.nodeAt(firstRowPos) : null;
-    const repeatHeader = firstRowNode?.type.name === "tableRow" && firstRowNode.attrs?.repeatHeader === true;
-    const toggleRepeatHeader = () => {
-      if (firstRowPos === null || !firstRowNode || firstRowNode.type.name !== "tableRow") return;
-      editor.view.dispatch(
-        editor.state.tr.setNodeMarkup(firstRowPos, undefined, {
-          ...firstRowNode.attrs,
-          repeatHeader: !repeatHeader,
-        }),
-      );
-    };
-    const setCellVAlign = (vAlign: "top" | "center" | "bottom") => {
-      editor.chain().focus().setCellAttribute("ooxmlVAlign", vAlign).run();
-    };
-    const activeCellVAlign = String(
-      editor.getAttributes(editor.isActive("tableHeader") ? "tableHeader" : "tableCell").ooxmlVAlign ?? "top",
-    );
-    const activeBorderPreset = String(activeTableNode?.attrs?.borderPreset ?? "grid");
-    const cellAlignCenter = editor.isActive({ textAlign: "center" });
-    const cellAlignRight = editor.isActive({ textAlign: "right" });
-    const cellAlignLeft = !cellAlignCenter && !cellAlignRight;
     return (
-      <>
-        <CtxGroup label="选择与结构">
-          <div className="ed-rb-stack">
-            <div className="ed-rb-row">
-              <CtxMedBtn icon="tableSelectAll" label="选整表" title="选整表" onClick={selectWholeTable} />
-              <CtxMedBtn
-                icon="tableHeaderRow"
-                label="标题行"
-                title="标题行"
-                active={Boolean(snap?.headerRow)}
-                onClick={() => editor.chain().focus().toggleHeaderRow().run()}
-              />
-            </div>
-            <div className="ed-rb-row">
-              <CtxMedBtn
-                icon="tableRepeatHeader"
-                label="重复表头"
-                title="跨页时自动重复表格标题行"
-                active={repeatHeader}
-                onClick={toggleRepeatHeader}
-              />
-            </div>
-          </div>
-        </CtxGroup>
-        <CtxGroup label="行和列">
-          <div className="ed-rb-stack">
-            <div className="ed-rb-row">
-              <CtxIconBtn icon="rowAbove" title="上方插入行" ariaLabel="+上行" onClick={() => editor.chain().focus().addRowBefore().run()} />
-              <CtxIconBtn icon="rowBelow" title="下方插入行" ariaLabel="+下行" onClick={() => editor.chain().focus().addRowAfter().run()} />
-              <CtxIconBtn icon="colLeft" title="左侧插入列" ariaLabel="+左列" onClick={() => editor.chain().focus().addColumnBefore().run()} />
-              <CtxIconBtn icon="colRight" title="右侧插入列" ariaLabel="+右列" onClick={() => editor.chain().focus().addColumnAfter().run()} />
-            </div>
-            <div className="ed-rb-row">
-              <CtxIconBtn icon="delRow" title="删除当前行" ariaLabel="删行" danger onClick={() => editor.chain().focus().deleteRow().run()} />
-              <CtxIconBtn icon="delCol" title="删除当前列" ariaLabel="删列" danger onClick={() => editor.chain().focus().deleteColumn().run()} />
-              <CtxIconBtn icon="trash" title="删除整张表格" ariaLabel="删表" danger onClick={() => editor.chain().focus().deleteTable().run()} />
-            </div>
-          </div>
-        </CtxGroup>
-        <CtxGroup label="合并与对齐">
-          <div className="ed-rb-stack">
-            <div className="ed-rb-row">
-              <CtxIconBtn icon="mergeCells" title="合并单元格" ariaLabel="合并" disabled={!canMerge} onClick={() => editor.chain().focus().mergeCells().run()} />
-              <CtxIconBtn icon="splitCell" title="拆分单元格" ariaLabel="拆分" disabled={!canSplit} onClick={() => editor.chain().focus().splitCell().run()} />
-              <CtxIconBtn icon="distributeCols" title="均分列宽" onClick={distributeColumns} />
-            </div>
-            <div className="ed-rb-row">
-              <div className="ed-rb-seg" role="group" aria-label="单元格水平对齐">
-                <CtxIconBtn icon="alignLeft" title="左对齐" ariaLabel="单元格左对齐" size={14} active={cellAlignLeft} onClick={() => runEdCommand(editor, "alignLeft")} />
-                <CtxIconBtn icon="alignCenter" title="居中" ariaLabel="单元格居中" size={14} active={cellAlignCenter} onClick={() => runEdCommand(editor, "alignCenter")} />
-                <CtxIconBtn icon="alignRight" title="右对齐" ariaLabel="单元格右对齐" size={14} active={cellAlignRight} onClick={() => runEdCommand(editor, "alignRight")} />
-              </div>
-              <div className="ed-rb-seg" role="group" aria-label="单元格垂直对齐">
-                <CtxIconBtn icon="vAlignTop" title="垂直靠上对齐" ariaLabel="靠上" size={14} active={activeCellVAlign === "top"} onClick={() => setCellVAlign("top")} />
-                <CtxIconBtn icon="vAlignMiddle" title="垂直居中对齐" ariaLabel="垂直中" size={14} active={activeCellVAlign === "center"} onClick={() => setCellVAlign("center")} />
-                <CtxIconBtn icon="vAlignBottom" title="垂直靠下对齐" ariaLabel="靠下" size={14} active={activeCellVAlign === "bottom"} onClick={() => setCellVAlign("bottom")} />
-              </div>
-            </div>
-          </div>
-        </CtxGroup>
-        <CtxGroup label="边框预设">
-          <div className="ed-rb-seg" role="group" aria-label="边框预设">
-            <CtxIconBtn icon="borderGrid" title="网格框" size={14} active={activeBorderPreset === "grid"} onClick={() => onApplyTablePreset("grid")} />
-            <CtxIconBtn icon="borderThreeLine" title="学术三线表" ariaLabel="三线表" size={14} active={activeBorderPreset === "three-line"} onClick={() => onApplyTablePreset("three-line")} />
-            <CtxIconBtn icon="borderNone" title="无边框" size={14} active={activeBorderPreset === "none"} onClick={() => onApplyTablePreset("none")} />
-          </div>
-        </CtxGroup>
-        <CtxGroup label="单元格底纹">
-          <div className="ed-rb-row">
-            {CELL_SHADING_PRESETS.map((swatch) => (
-              <button
-                key={swatch.label}
-                type="button"
-                className="ed-rb-swatch"
-                title={swatch.label}
-                aria-label={`底纹 ${swatch.label}`}
-                style={{ backgroundColor: swatch.hex || "#FFFFFF" }}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() =>
-                  editor.chain().focus().setCellAttribute("backgroundColor", swatch.hex || null).run()
-                }
-              >
-                {!swatch.hex ? "×" : ""}
-              </button>
-            ))}
-            <label className="ed-rb-field" title="自定义底纹色">
-              <input
-                type="color"
-                aria-label="自定义单元格底纹"
-                value={activeCellShading ?? "#FFF2CC"}
-                onChange={(e) =>
-                  editor.chain().focus().setCellAttribute("backgroundColor", e.target.value.toUpperCase()).run()
-                }
-              />
-            </label>
-          </div>
-        </CtxGroup>
-      </>
+      <TableContextualPanel
+        editor={editor}
+        onApplyTablePreset={onApplyTablePreset}
+        onInsertCaption={onInsertCaption}
+      />
     );
   }
 
@@ -1341,174 +1950,58 @@ export function RibbonContextualPanels({
 
   // 6. 动态上下文：页眉和页脚 (headerFooter)
   if (activeRibbon === "headerFooter") {
-    const appendFieldToFooter = (token: string) => {
-      const next = footerText ? `${footerText} ${token}` : token;
-      onChangeFooterText?.(next);
-    };
     return (
-      <>
-        <CtxGroup label="页眉和页脚">
-          <div className="ed-rb-stack">
-            <div className="ed-rb-row">
-              <label className="ed-rb-field" title="页眉文本">
-                <ToolIcon name="header" size={14} />
-                <input
-                  type="text"
-                  aria-label="页眉文本"
-                  className="ed-rb-input"
-                  value={headerText}
-                  placeholder="输入页眉…"
-                  onChange={(e) => onChangeHeaderText?.(e.target.value)}
-                />
-              </label>
-              <label className="ed-rb-field" title="页脚文本">
-                <ToolIcon name="footer" size={14} />
-                <input
-                  type="text"
-                  aria-label="页脚文本"
-                  className="ed-rb-input"
-                  value={footerText}
-                  placeholder="输入页脚…"
-                  onChange={(e) => onChangeFooterText?.(e.target.value)}
-                />
-              </label>
-              {onApplyHeaderFooterTemplate && headerFooterTemplates.length > 0 && (
-                <RibbonDropdown
-                  icon="headerFooter"
-                  title="页眉页脚模板"
-                  ariaLabel="页眉页脚模板"
-                  value=""
-                  displayLabel="模板"
-                  width={76}
-                  options={[
-                    { value: "", label: "模板…", disabled: true },
-                    ...headerFooterTemplates.map((tpl) => ({ value: tpl.id, label: tpl.label })),
-                  ]}
-                  onChange={(val) => {
-                    if (val) onApplyHeaderFooterTemplate(val);
-                  }}
-                />
-              )}
-            </div>
-          </div>
-        </CtxGroup>
-        <CtxGroup label="插入域">
-          <div className="ed-rb-stack">
-            <div className="ed-rb-row">
-              <CtxMedBtn
-                icon="pageNumber"
-                label="页码"
-                title="在页脚追加当前页码域 {PAGE}"
-                onClick={() => appendFieldToFooter("{PAGE}")}
-              />
-              <CtxMedBtn
-                icon="field"
-                label="总页数"
-                title="在页脚追加总页数域 {NUMPAGES}"
-                onClick={() => appendFieldToFooter("{NUMPAGES}")}
-              />
-            </div>
-            <div className="ed-rb-row">
-              <CtxMedBtn
-                icon="date"
-                label="日期"
-                title="在页脚追加当前日期域 {DATE}"
-                onClick={() => appendFieldToFooter("{DATE}")}
-              />
-            </div>
-          </div>
-        </CtxGroup>
-        <CtxGroup label="页码与选项">
-          <div className="ed-rb-stack">
-            <div className="ed-rb-row">
-              {onToggleHeaderPageNumber && (
-                <CtxMedBtn
-                  icon="header"
-                  label="页眉页码"
-                  active={showHeaderPageNumber}
-                  onClick={onToggleHeaderPageNumber}
-                />
-              )}
-              {onToggleFooterPageNumber && (
-                <CtxMedBtn
-                  icon="footer"
-                  label="页脚页码"
-                  active={showFooterPageNumber}
-                  onClick={onToggleFooterPageNumber}
-                />
-              )}
-              {onToggleTitlePage && (
-                <CtxMedBtn
-                  icon="firstPage"
-                  label="首页不同"
-                  active={titlePage}
-                  onClick={onToggleTitlePage}
-                />
-              )}
-              {onToggleEvenAndOddHeaders && (
-                <CtxMedBtn
-                  icon="evenPages"
-                  label="奇偶页"
-                  title="奇偶页不同"
-                  active={evenAndOddHeaders}
-                  onClick={onToggleEvenAndOddHeaders}
-                />
-              )}
-            </div>
-            <div className="ed-rb-row">
-              {onChangePageNumberFormat && (
-                <RibbonDropdown
-                  icon="pageNumber"
-                  title="页眉页脚页码格式"
-                  ariaLabel="页眉页脚页码格式"
-                  value={pageNumberFormat}
-                  width={92}
-                  options={[
-                    { value: "decimal", label: "1, 2, 3" },
-                    { value: "upperRoman", label: "I, II, III" },
-                    { value: "lowerRoman", label: "i, ii, iii" },
-                    { value: "upperLetter", label: "A, B, C" },
-                    { value: "lowerLetter", label: "a, b, c" },
-                  ]}
-                  onChange={(val) => onChangePageNumberFormat(val)}
-                />
-              )}
-              {onChangePageNumberStart && (
-                <label className="ed-rb-field">
-                  <span>起始</span>
-                  <input
-                    type="number"
-                    aria-label="页眉页脚起始页码"
-                    className="ed-rb-input ed-rb-input-xs"
-                    min={0}
-                    max={4294967295}
-                    placeholder="续前节"
-                    value={pageNumberStart ?? ""}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      const n = Number(v);
-                      if (!v || (Number.isInteger(n) && n >= 0)) {
-                        onChangePageNumberStart(v ? n : null);
-                      }
-                    }}
-                  />
-                </label>
-              )}
-            </div>
-          </div>
-        </CtxGroup>
-        <CtxGroup label="关闭">
-          <div className="ed-rb-row">
-            <CtxBigBtn
-              icon="close"
-              label="关闭页眉"
-              title="关闭页眉和页脚"
-              active
-              onClick={() => onCloseHeaderFooter?.()}
-            />
-          </div>
-        </CtxGroup>
-      </>
+      <HeaderFooterContextualPanel
+        activeHfTarget={activeHfTarget}
+        onChangeHfTarget={onChangeHfTarget}
+        headerText={headerText}
+        footerText={footerText}
+        onChangeHeaderText={onChangeHeaderText}
+        onChangeFooterText={onChangeFooterText}
+        onApplyHeaderFooterTemplate={onApplyHeaderFooterTemplate}
+        headerFooterTemplates={headerFooterTemplates}
+        headerAlign={headerAlign}
+        footerAlign={footerAlign}
+        onChangeHeaderAlign={onChangeHeaderAlign}
+        onChangeFooterAlign={onChangeFooterAlign}
+        headerBold={headerBold}
+        footerBold={footerBold}
+        onToggleHeaderBold={onToggleHeaderBold}
+        onToggleFooterBold={onToggleFooterBold}
+        headerItalic={headerItalic}
+        footerItalic={footerItalic}
+        onToggleHeaderItalic={onToggleHeaderItalic}
+        onToggleFooterItalic={onToggleFooterItalic}
+        headerColorHex={headerColorHex}
+        footerColorHex={footerColorHex}
+        onChangeHeaderColorHex={onChangeHeaderColorHex}
+        onChangeFooterColorHex={onChangeFooterColorHex}
+        headerBorderRule={headerBorderRule}
+        footerBorderRule={footerBorderRule}
+        onToggleHeaderBorderRule={onToggleHeaderBorderRule}
+        onToggleFooterBorderRule={onToggleFooterBorderRule}
+        headerDistanceMm={headerDistanceMm}
+        footerDistanceMm={footerDistanceMm}
+        onChangeHeaderDistanceMm={onChangeHeaderDistanceMm}
+        onChangeFooterDistanceMm={onChangeFooterDistanceMm}
+        pageObjectVariant={pageObjectVariant}
+        onChangePageObjectVariant={onChangePageObjectVariant}
+        pageObjectScope={pageObjectScope}
+        onChangePageObjectScope={onChangePageObjectScope}
+        titlePage={titlePage}
+        evenAndOddHeaders={evenAndOddHeaders}
+        onToggleTitlePage={onToggleTitlePage}
+        onToggleEvenAndOddHeaders={onToggleEvenAndOddHeaders}
+        showHeaderPageNumber={showHeaderPageNumber}
+        showFooterPageNumber={showFooterPageNumber}
+        onToggleHeaderPageNumber={onToggleHeaderPageNumber}
+        onToggleFooterPageNumber={onToggleFooterPageNumber}
+        pageNumberFormat={pageNumberFormat}
+        onChangePageNumberFormat={onChangePageNumberFormat}
+        pageNumberStart={pageNumberStart}
+        onChangePageNumberStart={onChangePageNumberStart}
+        onCloseHeaderFooter={onCloseHeaderFooter}
+      />
     );
   }
 
@@ -1564,7 +2057,7 @@ export function RibbonContextualPanels({
       <>
         <CtxGroup label="图表元素">
           <div className="ed-rb-row">
-            <CtxMenu icon="grid" label="添加元素" title="显示或隐藏图表元素" big>
+            <RibbonMenu icon="grid" label="添加元素" title="显示或隐藏图表元素" big>
               <div className="ed-rb-menu-list">
                 <button
                   type="button"
@@ -1614,8 +2107,8 @@ export function RibbonContextualPanels({
                   </button>
                 ))}
               </div>
-            </CtxMenu>
-            <CtxMenu icon="columns" label="快速布局" title="一键套用常用图表布局" big>
+            </RibbonMenu>
+            <RibbonMenu icon="columns" label="快速布局" title="一键套用常用图表布局" big>
               <div className="ed-rb-menu-list">
                 <button
                   type="button"
@@ -1662,13 +2155,13 @@ export function RibbonContextualPanels({
                   <span>学术期刊（细线坐标 + 右侧图例）</span>
                 </button>
               </div>
-            </CtxMenu>
+            </RibbonMenu>
           </div>
         </CtxGroup>
 
         <CtxGroup label="样式与配色">
           <div className="ed-rb-row">
-            <CtxMenu icon="pageColor" label="更改颜色" title="切换图表配色方案" big>
+            <RibbonMenu icon="pageColor" label="更改颜色" title="切换图表配色方案" big>
               <div className="ed-rb-menu-list ed-chart-palette-menu">
                 {CHART_PALETTES.map((pal) => (
                   <button
@@ -1690,7 +2183,7 @@ export function RibbonContextualPanels({
                   </button>
                 ))}
               </div>
-            </CtxMenu>
+            </RibbonMenu>
             <div className="ed-chart-style-gallery" role="listbox" aria-label="图表样式库">
               {CHART_STYLE_PRESETS.map((preset) => (
                 <button
@@ -1765,7 +2258,7 @@ export function RibbonContextualPanels({
 
         <CtxGroup label="类型">
           <div className="ed-rb-row">
-            <CtxMenu icon="chart" label="更改类型" title="一键切换 8 种图表类型" big>
+            <RibbonMenu icon="chart" label="更改类型" title="一键切换 8 种图表类型" big>
               <div className="ed-rb-menu-list">
                 {(Object.entries(CHART_TYPE_LABELS) as Array<[ChartType, string]>).map(([k, lbl]) => (
                   <button
@@ -1782,7 +2275,7 @@ export function RibbonContextualPanels({
                   </button>
                 ))}
               </div>
-            </CtxMenu>
+            </RibbonMenu>
             <div className="ed-rb-stack">
               <CtxMedBtn
                 icon="columns"

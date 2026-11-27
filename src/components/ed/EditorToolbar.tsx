@@ -217,10 +217,11 @@ const LETTER_SPACING_OPTIONS = [
   { value: "0.32em", glyph: "200%", label: "超宽 200%" },
 ] as const;
 const HEADER_FOOTER_TEMPLATES = [
-  { id: "official", label: "公文标准（居中页码）", header: "", footer: "- {PAGE} -", align: "center" as const, showPageNumber: true },
-  { id: "academic", label: "学术论文（页眉标题+页码）", header: "学术论文草稿", footer: "第 {PAGE} 页", align: "right" as const, showPageNumber: true },
-  { id: "business", label: "商务报告（机密+共N页）", header: "内部资料 · 商务报告", footer: "第 {PAGE} 页 / 共 {NUMPAGES} 页", align: "center" as const, showPageNumber: true },
-  { id: "clear", label: "清空页眉页脚", header: "", footer: "", align: "left" as const, showPageNumber: false },
+  { id: "official", label: "公文标准（居中页码）", shortLabel: "公文", header: "", footer: "- {PAGE} -", headerAlign: "left" as const, footerAlign: "center" as const, headerBorderRule: false, showPageNumber: true, hasHeader: false, hasFooter: true, hasRule: false },
+  { id: "academic", label: "学术论文（页眉标题+分隔线+页码）", shortLabel: "学术", header: "学术论文草稿", footer: "第 {PAGE} 页", headerAlign: "right" as const, footerAlign: "center" as const, headerBorderRule: true, showPageNumber: true, hasHeader: true, hasFooter: true, hasRule: true },
+  { id: "business", label: "商务报告（页眉+分隔线+共N页）", shortLabel: "商务", header: "内部资料 · 商务报告", footer: "第 {PAGE} 页 / 共 {NUMPAGES} 页", headerAlign: "left" as const, footerAlign: "center" as const, headerBorderRule: true, showPageNumber: true, hasHeader: true, hasFooter: true, hasRule: true },
+  { id: "minimal", label: "极简页码（右对齐页码）", shortLabel: "极简", header: "", footer: "{PAGE}", headerAlign: "left" as const, footerAlign: "right" as const, headerBorderRule: false, showPageNumber: true, hasHeader: false, hasFooter: true, hasRule: false },
+  { id: "clear", label: "清空页眉页脚", shortLabel: "清空", header: "", footer: "", headerAlign: "left" as const, footerAlign: "center" as const, headerBorderRule: false, showPageNumber: false, hasHeader: false, hasFooter: false, hasRule: false },
 ] as const;
 const SPECIAL_SYMBOLS = [
   "—", "…", "·", "§", "¶", "†", "©", "®", "™", "°", "±", "×", "÷", "≤", "≥", "≠",
@@ -518,7 +519,7 @@ function RibbonGroup({ label, ariaLabel, children }: { label: string; ariaLabel?
 }
 
 /** 图标弹出菜单：保留原生 details 可访问语义，展开时紧锁触发按钮正下方，外部 pointer/focus 关闭。 */
-function RibbonMenu({ icon, title, label, big, hideCaret, children }: {
+export function RibbonMenu({ icon, title, label, big, hideCaret, children }: {
   icon: ToolIconName;
   title: string;
   label?: string;
@@ -537,11 +538,20 @@ function RibbonMenu({ icon, title, label, big, hideCaret, children }: {
       if (target instanceof Node && menu.contains(target)) return;
       menu.open = false;
     };
+    const closeOnExternalScroll = (event: Event) => {
+      const menu = menuRef.current;
+      if (!menu?.open) return;
+      const target = event.target;
+      if (target instanceof Node && menu.contains(target)) return;
+      menu.open = false;
+    };
     document.addEventListener("pointerdown", closeWhenInteractionLeavesMenu, true);
     document.addEventListener("focusin", closeWhenInteractionLeavesMenu);
+    window.addEventListener("scroll", closeOnExternalScroll, true);
     return () => {
       document.removeEventListener("pointerdown", closeWhenInteractionLeavesMenu, true);
       document.removeEventListener("focusin", closeWhenInteractionLeavesMenu);
+      window.removeEventListener("scroll", closeOnExternalScroll, true);
     };
   }, []);
   const syncAnchor = () => {
@@ -553,9 +563,12 @@ function RibbonMenu({ icon, title, label, big, hideCaret, children }: {
     }
     const rect = sum.getBoundingClientRect();
     const panelEl = menu.querySelector<HTMLElement>(".ed-rb-menu-panel");
-    const panelW = panelEl ? Math.max(panelEl.offsetWidth || 0, 260) : 260;
+    const panelW = panelEl ? Math.max(panelEl.offsetWidth || 0, 180) : 220;
+    const toolbarRect = menu.closest(".ed-toolbar")?.getBoundingClientRect();
+    const minLeft = toolbarRect ? Math.max(8, toolbarRect.left + 4) : 8;
+    const maxRight = toolbarRect ? Math.min(window.innerWidth - 8, toolbarRect.right - 4) : window.innerWidth - 12;
     setAnchorPos({
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - panelW - 12)),
+      left: Math.max(minLeft, Math.min(rect.left, maxRight - panelW)),
       top: rect.bottom + 4,
     });
   };
@@ -841,6 +854,8 @@ export function EditorToolbar({
   onToggleFocusMode,
   headerFooterActive = false,
   onToggleHeaderFooter,
+  headerFooterTarget,
+  onChangeHeaderFooterTarget,
   onEditFnPlot,
   onUpdateFnPlot,
 }: {
@@ -894,6 +909,8 @@ export function EditorToolbar({
   onToggleFocusMode?: () => void;
   headerFooterActive?: boolean;
   onToggleHeaderFooter?: (open: boolean) => void;
+  headerFooterTarget?: "header" | "footer";
+  onChangeHeaderFooterTarget?: (target: "header" | "footer") => void;
   onEditFnPlot?: (pos: number, spec: FunctionPlotSpec) => void;
   onUpdateFnPlot?: (pos: number, spec: FunctionPlotSpec) => void | Promise<void>;
 }) {
@@ -1194,6 +1211,10 @@ export function EditorToolbar({
     }
     if (inChartCtx && !prev.inChart) {
       setActiveRibbon("chartFormat");
+      return;
+    }
+    if (ribbonContext.inTable && !prev.inTable) {
+      setActiveRibbon("table");
       return;
     }
     if (!inFnPlotCtx && prev.inFnPlot) {
@@ -1627,6 +1648,38 @@ export function EditorToolbar({
     }
   };
 
+  const syncHeaderFooterOoxmlOverride = (
+    kind: "header" | "footer",
+    text: string,
+    opts?: {
+      align?: "left" | "center" | "right";
+      bold?: boolean;
+      italic?: boolean;
+      colorHex?: string | null;
+      borderRule?: boolean;
+    },
+  ) => {
+    const activePath = edStore.getSnapshot().openPath;
+    if (!activePath) return;
+    const isHeader = kind === "header";
+    const align = opts?.align ?? (isHeader ? (pageSetup?.headerAlign ?? "left") : (pageSetup?.footerAlign ?? "center"));
+    const bold = opts?.bold ?? (isHeader ? Boolean(pageSetup?.headerBold) : Boolean(pageSetup?.footerBold));
+    const italic = opts?.italic ?? (isHeader ? Boolean(pageSetup?.headerItalic) : Boolean(pageSetup?.footerItalic));
+    const colorHex = opts?.colorHex !== undefined ? opts.colorHex : (isHeader ? pageSetup?.headerColorHex : pageSetup?.footerColorHex);
+    const hasRule = opts?.borderRule ?? (isHeader ? Boolean(pageSetup?.headerBorderRule) : Boolean(pageSetup?.footerBorderRule));
+    recordDocxV2HeaderFooterOverride(
+      activePath,
+      isHeader ? "word/header1.xml" : "word/footer1.xml",
+      kind,
+      parseHeaderFooterTextToSpecs(text, align, {
+        bold,
+        italic,
+        colorHex,
+        borderRule: hasRule ? (isHeader ? "bottom" : "top") : undefined,
+      }),
+    );
+  };
+
   const applyHeaderFooterTemplate = (templateId: string) => {
     const tpl = HEADER_FOOTER_TEMPLATES.find((t) => t.id === templateId);
     if (!tpl) return;
@@ -1634,6 +1687,10 @@ export function EditorToolbar({
       onUpdatePageSetup({
         headerText: tpl.header || null,
         footerText: tpl.footer || null,
+        headerAlign: tpl.headerAlign,
+        footerAlign: tpl.footerAlign,
+        headerBorderRule: tpl.headerBorderRule,
+        footerBorderRule: false,
         showPageNumber: tpl.showPageNumber,
       });
     } else {
@@ -1643,21 +1700,14 @@ export function EditorToolbar({
         showPageNumbers: tpl.showPageNumber,
       });
     }
-    const activePath = edStore.getSnapshot().openPath;
-    if (activePath) {
-      recordDocxV2HeaderFooterOverride(
-        activePath,
-        "word/header1.xml",
-        "header",
-        parseHeaderFooterTextToSpecs(tpl.header, tpl.align),
-      );
-      recordDocxV2HeaderFooterOverride(
-        activePath,
-        "word/footer1.xml",
-        "footer",
-        parseHeaderFooterTextToSpecs(tpl.footer, tpl.align),
-      );
-    }
+    syncHeaderFooterOoxmlOverride("header", tpl.header, {
+      align: tpl.headerAlign,
+      borderRule: tpl.headerBorderRule,
+    });
+    syncHeaderFooterOoxmlOverride("footer", tpl.footer, {
+      align: tpl.footerAlign,
+      borderRule: false,
+    });
   };
 
   const insertCalloutBox = () => {
@@ -2197,7 +2247,7 @@ export function EditorToolbar({
     { id: "review", label: "审阅" },
     { id: "view", label: "视图" },
     ...(ribbonContext.inTable
-      ? [{ id: "table" as const, label: "表格", contextual: true }]
+      ? [{ id: "table" as const, label: "表格工具", contextual: true }]
       : []),
     ...(inImageCtx ? [{ id: "pictureFormat" as const, label: "图片格式", contextual: true }] : []),
     ...(inFnPlotCtx ? [{ id: "functionPlot" as const, label: "函数图像", contextual: true }] : []),
@@ -4336,7 +4386,8 @@ export function EditorToolbar({
                             editor.view.dispatch(
                               editor.state.tr.setNodeMarkup(tablePos, undefined, {
                                 ...tableNode.attrs,
-                                borderPreset: preset,
+                                borderStyle: preset === "three-line" ? "horizontal" : preset,
+                                ooxmlBorders: null,
                               }),
                             );
                           }
@@ -4344,18 +4395,86 @@ export function EditorToolbar({
                         }
                       }
                     }}
+                    activeHfTarget={headerFooterTarget}
+                    onChangeHfTarget={onChangeHeaderFooterTarget}
                     headerText={effectiveHeaderText}
                     footerText={effectiveFooterText}
                     onChangeHeaderText={(val) => {
                       if (onUpdatePageSetup) onUpdatePageSetup({ headerText: val || null });
                       else onUpdateViewPrefs?.({ headerText: val });
+                      syncHeaderFooterOoxmlOverride("header", val);
                     }}
                     onChangeFooterText={(val) => {
                       if (onUpdatePageSetup) onUpdatePageSetup({ footerText: val || null });
                       else onUpdateViewPrefs?.({ footerText: val });
+                      syncHeaderFooterOoxmlOverride("footer", val);
                     }}
                     headerFooterTemplates={HEADER_FOOTER_TEMPLATES}
                     onApplyHeaderFooterTemplate={applyHeaderFooterTemplate}
+                    headerAlign={pageSetup?.headerAlign ?? "left"}
+                    footerAlign={pageSetup?.footerAlign ?? "center"}
+                    onChangeHeaderAlign={onUpdatePageSetup ? (align) => {
+                      onUpdatePageSetup({ headerAlign: align });
+                      syncHeaderFooterOoxmlOverride("header", effectiveHeaderText, { align });
+                    } : undefined}
+                    onChangeFooterAlign={onUpdatePageSetup ? (align) => {
+                      onUpdatePageSetup({ footerAlign: align });
+                      syncHeaderFooterOoxmlOverride("footer", effectiveFooterText, { align });
+                    } : undefined}
+                    headerBold={Boolean(pageSetup?.headerBold)}
+                    footerBold={Boolean(pageSetup?.footerBold)}
+                    onToggleHeaderBold={onUpdatePageSetup ? () => {
+                      const next = !pageSetup?.headerBold;
+                      onUpdatePageSetup({ headerBold: next });
+                      syncHeaderFooterOoxmlOverride("header", effectiveHeaderText, { bold: next });
+                    } : undefined}
+                    onToggleFooterBold={onUpdatePageSetup ? () => {
+                      const next = !pageSetup?.footerBold;
+                      onUpdatePageSetup({ footerBold: next });
+                      syncHeaderFooterOoxmlOverride("footer", effectiveFooterText, { bold: next });
+                    } : undefined}
+                    headerItalic={Boolean(pageSetup?.headerItalic)}
+                    footerItalic={Boolean(pageSetup?.footerItalic)}
+                    onToggleHeaderItalic={onUpdatePageSetup ? () => {
+                      const next = !pageSetup?.headerItalic;
+                      onUpdatePageSetup({ headerItalic: next });
+                      syncHeaderFooterOoxmlOverride("header", effectiveHeaderText, { italic: next });
+                    } : undefined}
+                    onToggleFooterItalic={onUpdatePageSetup ? () => {
+                      const next = !pageSetup?.footerItalic;
+                      onUpdatePageSetup({ footerItalic: next });
+                      syncHeaderFooterOoxmlOverride("footer", effectiveFooterText, { italic: next });
+                    } : undefined}
+                    headerColorHex={pageSetup?.headerColorHex ?? null}
+                    footerColorHex={pageSetup?.footerColorHex ?? null}
+                    onChangeHeaderColorHex={onUpdatePageSetup ? (colorHex) => {
+                      onUpdatePageSetup({ headerColorHex: colorHex });
+                      syncHeaderFooterOoxmlOverride("header", effectiveHeaderText, { colorHex });
+                    } : undefined}
+                    onChangeFooterColorHex={onUpdatePageSetup ? (colorHex) => {
+                      onUpdatePageSetup({ footerColorHex: colorHex });
+                      syncHeaderFooterOoxmlOverride("footer", effectiveFooterText, { colorHex });
+                    } : undefined}
+                    headerBorderRule={Boolean(pageSetup?.headerBorderRule)}
+                    footerBorderRule={Boolean(pageSetup?.footerBorderRule)}
+                    onToggleHeaderBorderRule={onUpdatePageSetup ? () => {
+                      const next = !pageSetup?.headerBorderRule;
+                      onUpdatePageSetup({ headerBorderRule: next });
+                      syncHeaderFooterOoxmlOverride("header", effectiveHeaderText, { borderRule: next });
+                    } : undefined}
+                    onToggleFooterBorderRule={onUpdatePageSetup ? () => {
+                      const next = !pageSetup?.footerBorderRule;
+                      onUpdatePageSetup({ footerBorderRule: next });
+                      syncHeaderFooterOoxmlOverride("footer", effectiveFooterText, { borderRule: next });
+                    } : undefined}
+                    headerDistanceMm={pageSetup?.headerDistanceMm ?? 12.7}
+                    footerDistanceMm={pageSetup?.footerDistanceMm ?? 12.7}
+                    onChangeHeaderDistanceMm={onUpdatePageSetup ? (mm) => onUpdatePageSetup({ headerDistanceMm: mm }) : undefined}
+                    onChangeFooterDistanceMm={onUpdatePageSetup ? (mm) => onUpdatePageSetup({ footerDistanceMm: mm }) : undefined}
+                    pageObjectVariant={pageObjectTarget?.variant ?? "default"}
+                    onChangePageObjectVariant={onPageObjectVariantChange}
+                    pageObjectScope={pageObjectTarget?.scope ?? "shared"}
+                    onChangePageObjectScope={onPageObjectScopeChange}
                     titlePage={Boolean(pageSetup?.titlePage)}
                     evenAndOddHeaders={Boolean(pageSetup?.evenAndOddHeaders)}
                     onToggleTitlePage={onUpdatePageSetup ? () => onUpdatePageSetup({ titlePage: !pageSetup?.titlePage }) : undefined}

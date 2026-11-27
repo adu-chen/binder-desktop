@@ -57,7 +57,7 @@ describe("BDocx 结构化投影装载", () => {
     );
   });
 
-  it("柱状图改值通过编辑器事务保存并可重开", () => {
+  it("柱状图改值通过编辑器事务保存并可重开", async () => {
     const columns = [{ label: "净额", value: "-2" }];
     const content = projectionToDocJSON({schemaVersion: 1, blockCount: 2, blocks: [
       {kind: "columnChart", docxIndex: 0, protected: false, columns},
@@ -74,15 +74,21 @@ describe("BDocx 结构化投影装载", () => {
     expect(buildBlockChangeSet([foreign], editorDocToBlocks(mixed.state.doc).filter(b => b.docxIndex === 1))).toEqual([]);
     mixed.destroy();
     const baseline = editorDocToBlocks(editor.state.doc);
-    const input = editor.view.dom.querySelector<HTMLInputElement>('input[type="number"]')!;
     document.body.appendChild(editor.view.dom.parentElement ?? editor.view.dom);
-    const details = editor.view.dom.querySelector("details")!;
-    expect(details.open).toBe(false);
-    editor.view.dom.querySelector<HTMLElement>(".ed-column-plot i")!.click();
-    expect(details.open).toBe(true);
-    expect(document.activeElement).toBe(input);
-    input.value = "3.5";
-    editor.view.dom.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    // 升级后画布为纯净 WYSIWYG SVG（无内联 <details> 表单），支持快捷按钮与事务改值
+    expect(editor.view.dom.querySelector("details")).toBeNull();
+    expect(editor.view.dom.querySelector(".ed-chart-svg")).not.toBeNull();
+    expect(editor.view.dom.querySelector('.ed-chart-quick-btn[data-action="data"]')).not.toBeNull();
+    const chartPos = 0;
+    const chartNode = editor.state.doc.nodeAt(chartPos)!;
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(chartPos, undefined, {
+        ...chartNode.attrs,
+        columns: [{ label: "净额", value: "3.5" }],
+        categories: ["净额"],
+        series: [{ name: "系列 1", values: [3.5] }],
+      }),
+    );
     const blocks = editorDocToBlocks(editor.state.doc);
     expect(buildBlockChangeSet(baseline, blocks)).toMatchObject([{ op: "update", docxIndex: 0, block: { columns: [{label: "净额", value: "3.5"}] } }]);
     editor.commands.setContent(editor.getHTML());
@@ -90,8 +96,22 @@ describe("BDocx 结构化投影装载", () => {
     editor.commands.clearContent();
     editor.commands.insertContent({ type: "columnChart" });
     const inserted = editorDocToBlocks(editor.state.doc).find(block => block.kind === "columnChart")!;
-    editor.view.dom.querySelector<HTMLInputElement>('input[type="number"]')!.value = "-7.5";
-    editor.view.dom.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    const insPos = 0;
+    const insNode = editor.state.doc.nodeAt(insPos)!;
+    // 先隔离插入历史分组，使 undo() 精确回退到改值前的初始柱状图
+    editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
+    const { closeHistory } = await import("@tiptap/pm/history");
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    editor.view.dispatch(
+      closeHistory(
+        editor.state.tr.setNodeMarkup(insPos, undefined, {
+          ...insNode.attrs,
+          columns: [{ label: "一月", value: "-7.5" }],
+          categories: ["一月"],
+          series: [{ name: "系列 1", values: [-7.5] }],
+        }),
+      ),
+    );
     expect(editor.commands.undo()).toBe(true);
     expect(editorDocToBlocks(editor.state.doc).find(block => block.kind === "columnChart")?.columns).toEqual(inserted.columns);
     expect(editor.commands.redo()).toBe(true);

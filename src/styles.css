@@ -648,6 +648,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* 编辑器工具栏：两条常驻行。对象级工具挂在图片/表格节点附近，不额外占用工具栏高度。 */
 .ed-toolbar {
+  position: relative;
+  z-index: 60;
   display: flex; flex-direction: column; gap: 3px;
   padding: var(--sp-1) var(--sp-2);
   background: var(--bg-elevated);
@@ -3987,7 +3989,7 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   border-bottom: 0.5px solid var(--rule);
   flex-shrink: 0;
   position: relative;
-  z-index: 20;
+  z-index: 80;
 }
 .ed-rb-top {
   flex: 0 0 32px;
@@ -7550,6 +7552,137 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-chart-style-card.is-dark .ed-chart-style-mini > i:nth-child(2) { background: #fb923c; }
 .ed-chart-style-card.is-dark .ed-chart-style-mini > i:nth-child(3) { background: #4ade80; }
 .ed-chart-style-name {
+  font-size: 9.5px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* 表格工具 Ribbon: 6-card miniature style gallery */
+.ed-table-style-gallery {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px;
+}
+.ed-table-style-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: 44px;
+  height: 44px;
+  padding: 3px 3px 2px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 5px;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.ed-table-style-card:hover {
+  border-color: rgba(194, 65, 12, 0.55);
+}
+.ed-table-style-card.is-active {
+  border-color: var(--rust, #c2410c);
+  box-shadow: 0 0 0 1.5px rgba(194, 65, 12, 0.22);
+}
+.ed-table-style-mini {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 22px;
+  border: 1px solid #cbd5e1;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.ed-table-style-mini > i {
+  display: block;
+  flex: 1 1 0;
+  border-bottom: 1px solid #cbd5e1;
+}
+.ed-table-style-mini > i:last-child {
+  border-bottom: none;
+}
+.ed-table-style-mini.is-three-line {
+  border-left: none;
+  border-right: none;
+  border-top: 1.5px solid #334155;
+  border-bottom: 1.5px solid #334155;
+  border-radius: 0;
+}
+.ed-table-style-name {
+  font-size: 9.5px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* 页眉页脚 Ribbon: 5-card miniature page template gallery */
+.ed-hf-template-gallery {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px;
+}
+.ed-hf-template-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: 40px;
+  height: 44px;
+  padding: 3px 4px 2px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 5px;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.ed-hf-template-card:hover {
+  border-color: rgba(194, 65, 12, 0.55);
+}
+.ed-hf-template-mini {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 22px;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid #cbd5e1;
+  border-radius: 2px;
+  background: #f8fafc;
+}
+.ed-hf-mini-top,
+.ed-hf-mini-bot {
+  display: block;
+  height: 3px;
+  border-radius: 1px;
+  background: transparent;
+}
+.ed-hf-mini-top.is-on {
+  background: #64748b;
+}
+.ed-hf-mini-top.has-rule {
+  border-bottom: 1px solid #156082;
+}
+.ed-hf-mini-body {
+  display: block;
+  flex: 1 1 auto;
+  margin: 2px 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    #e2e8f0 0,
+    #e2e8f0 1.5px,
+    transparent 1.5px,
+    transparent 4px
+  );
+}
+.ed-hf-mini-bot.is-on {
+  width: 60%;
+  margin: 0 auto;
+  background: #156082;
+}
+.ed-hf-template-name {
   font-size: 9.5px;
   line-height: 1.1;
   white-space: nowrap;
