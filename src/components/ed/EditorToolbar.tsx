@@ -44,7 +44,14 @@ import {
   type DocumentThemeId,
 } from "../../docxEngine/index";
 
-const PAPER_KINDS: PaperKind[] = ["A4", "A3", "A5", "B5", "Letter", "Legal"];
+const PAPER_SIZE_OPTIONS: ReadonlyArray<{ value: PaperKind; label: string; sublabel: string }> = [
+  { value: "A4", label: "A4", sublabel: "210×297mm" },
+  { value: "A3", label: "A3", sublabel: "297×420mm" },
+  { value: "A5", label: "A5", sublabel: "148×210mm" },
+  { value: "B5", label: "B5", sublabel: "182×257mm" },
+  { value: "Letter", label: "Letter", sublabel: "216×279mm" },
+  { value: "Legal", label: "Legal", sublabel: "216×356mm" },
+];
 const CHINESE_FONT_SIZES = [
   { label: "初号 (42pt)", pt: 42 },
   { label: "小初 (36pt)", pt: 36 },
@@ -64,33 +71,33 @@ const CHINESE_FONT_SIZES = [
   { label: "八号 (5pt)", pt: 5 },
 ] as const;
 const FONT_SIZES = [5, 5.5, 6.5, 7.5, 8, 9, 10, 10.5, 11, 12, 14, 15, 16, 18, 20, 22, 24, 26, 28, 36, 42, 48, 72] as const;
-const CURATED_22_SHAPES: ReadonlyArray<{ preset: string; label: string; isLine?: boolean }> = [
+const CURATED_22_SHAPES: ReadonlyArray<{ preset: string; label: string; glyph: string; isLine?: boolean }> = [
   // 线条与箭头 (5)
-  { preset: "line", label: "直线", isLine: true },
-  { preset: "arrow", label: "单箭头", isLine: true },
-  { preset: "doubleArrow", label: "双箭头", isLine: true },
-  { preset: "elbowConnector", label: "肘形线", isLine: true },
-  { preset: "curvedConnector", label: "曲线", isLine: true },
+  { preset: "line", label: "直线", glyph: "─", isLine: true },
+  { preset: "arrow", label: "单箭头", glyph: "→", isLine: true },
+  { preset: "doubleArrow", label: "双箭头", glyph: "↔", isLine: true },
+  { preset: "elbowConnector", label: "肘形线", glyph: "┐", isLine: true },
+  { preset: "curvedConnector", label: "曲线", glyph: "∿", isLine: true },
   // 基本形状 (8)
-  { preset: "rect", label: "矩形" },
-  { preset: "roundRect", label: "圆角矩形" },
-  { preset: "ellipse", label: "椭圆" },
-  { preset: "diamond", label: "菱形" },
-  { preset: "triangle", label: "三角形" },
-  { preset: "rightTriangle", label: "直角三角" },
-  { preset: "parallelogram", label: "平行四边形" },
-  { preset: "trapezoid", label: "梯形" },
+  { preset: "rect", label: "矩形", glyph: "▭" },
+  { preset: "roundRect", label: "圆角矩形", glyph: "▢" },
+  { preset: "ellipse", label: "椭圆", glyph: "○" },
+  { preset: "diamond", label: "菱形", glyph: "◇" },
+  { preset: "triangle", label: "三角形", glyph: "△" },
+  { preset: "rightTriangle", label: "直角三角", glyph: "◿" },
+  { preset: "parallelogram", label: "平行四边形", glyph: "▱" },
+  { preset: "trapezoid", label: "梯形", glyph: "⏢" },
   // 基础流程图 (6)
-  { preset: "flowProcess", label: "流程·过程" },
-  { preset: "flowDecision", label: "流程·决策" },
-  { preset: "flowTerminator", label: "流程·终止" },
-  { preset: "flowDocument", label: "流程·文档" },
-  { preset: "flowData", label: "流程·数据" },
-  { preset: "flowPreparation", label: "流程·准备" },
+  { preset: "flowProcess", label: "流程·过程", glyph: "▯" },
+  { preset: "flowDecision", label: "流程·决策", glyph: "◈" },
+  { preset: "flowTerminator", label: "流程·终止", glyph: "⬭" },
+  { preset: "flowDocument", label: "流程·文档", glyph: "📄" },
+  { preset: "flowData", label: "流程·数据", glyph: "⏥" },
+  { preset: "flowPreparation", label: "流程·准备", glyph: "⬡" },
   // 标注框 (3)
-  { preset: "callout", label: "矩形标注" },
-  { preset: "roundCallout", label: "圆角标注" },
-  { preset: "cloudCallout", label: "云形标注" },
+  { preset: "callout", label: "矩形标注", glyph: "💬" },
+  { preset: "roundCallout", label: "圆角标注", glyph: "🗨" },
+  { preset: "cloudCallout", label: "云形标注", glyph: "☁" },
 ];
 const MODERN_COVER_PRESETS = [
   { id: "minimal", label: "极简封面", title: "文档标题", subtitle: "副标题与核心摘要", author: "作者 · Binder" },
@@ -526,6 +533,149 @@ function RibbonSplitCaret({ title, ariaLabel, summaryText = "▾", summaryClassN
         {children}
       </div>
     </details>
+  );
+}
+
+export interface RibbonDropdownOption {
+  value: string;
+  label: string;
+  sublabel?: string;
+  swatch?: string;
+  disabled?: boolean;
+}
+
+/** 统一 macOS 毛玻璃细线框下拉组件：紧锁按钮正下方，兼容隐藏 select 测试查询。 */
+export function RibbonDropdown({
+  icon,
+  title,
+  ariaLabel,
+  value,
+  displayLabel,
+  width,
+  options,
+  onChange,
+  compatSelect = true,
+}: {
+  icon?: ToolIconName;
+  title: string;
+  ariaLabel: string;
+  value: string;
+  displayLabel?: string;
+  width?: number;
+  options: ReadonlyArray<RibbonDropdownOption>;
+  onChange: (value: string) => void;
+  compatSelect?: boolean;
+}) {
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
+  const [anchorPos, setAnchorPos] = useState<{ left: number; top: number } | null>(null);
+  useEffect(() => {
+    const closeWhenOutside = (event: Event) => {
+      const menu = menuRef.current;
+      if (!menu?.open) return;
+      const target = event.target;
+      if (target instanceof Node && menu.contains(target)) return;
+      menu.open = false;
+    };
+    document.addEventListener("pointerdown", closeWhenOutside, true);
+    document.addEventListener("focusin", closeWhenOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeWhenOutside, true);
+      document.removeEventListener("focusin", closeWhenOutside);
+    };
+  }, []);
+  const syncAnchor = () => {
+    const menu = menuRef.current;
+    const sum = summaryRef.current;
+    if (!menu?.open || !sum || typeof window === "undefined") {
+      setAnchorPos(null);
+      return;
+    }
+    const rect = sum.getBoundingClientRect();
+    setAnchorPos({
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - 230)),
+      top: rect.bottom + 4,
+    });
+  };
+  const activeOpt = options.find((opt) => opt.value === value);
+  const shownText = displayLabel ?? activeOpt?.label ?? value;
+  return (
+    <span className="ed-rb-dropdown-wrap">
+      {compatSelect && (
+        <select
+          className="ed-rb-hidden-input"
+          aria-label={ariaLabel}
+          value={value}
+          tabIndex={-1}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {options.map((opt) => (
+            <option key={opt.value || "__empty__"} value={opt.value} disabled={opt.disabled}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      )}
+      <details ref={menuRef} className="ed-rb-menu ed-rb-split-caret" onToggle={syncAnchor}>
+        <summary
+          ref={summaryRef}
+          className="ed-rb-combo-trigger"
+          style={width ? { width } : undefined}
+          title={title}
+          aria-label={compatSelect ? undefined : ariaLabel}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {icon && <ToolIcon name={icon} size={14} />}
+          {activeOpt?.swatch !== undefined && (
+            <span
+              className="ed-rb-dd-swatch"
+              style={{ backgroundColor: activeOpt.swatch || "#FFFFFF" }}
+              aria-hidden="true"
+            />
+          )}
+          <span className="ed-rb-combo-text">{shownText}</span>
+          <span className="ed-rb-menu-caret" aria-hidden="true">▾</span>
+        </summary>
+        <div
+          className={"ed-rb-menu-panel" + (anchorPos ? " ed-rb-anchored" : "")}
+          style={anchorPos ? { left: anchorPos.left, top: anchorPos.top } : undefined}
+          role="menu"
+          aria-label={`${title}选项`}
+        >
+          <div className="ed-rb-menu-list ed-rb-menu-scroll">
+            {options.map((opt) => {
+              const isSelected = opt.value === value;
+              return (
+                <button
+                  key={opt.value || "__empty__"}
+                  type="button"
+                  className={"ed-rb-menu-item" + (isSelected ? " active" : "")}
+                  title={opt.sublabel ? `${opt.label} (${opt.sublabel})` : opt.label}
+                  disabled={opt.disabled}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    onChange(opt.value);
+                    if (menuRef.current) menuRef.current.open = false;
+                  }}
+                >
+                  {opt.swatch !== undefined ? (
+                    <span
+                      className="ed-rb-dd-swatch"
+                      style={{ backgroundColor: opt.swatch || "#FFFFFF" }}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <span className="ed-rb-menu-glyph">{isSelected ? "✓" : ""}</span>
+                  )}
+                  <span className="ed-rb-dd-label">{opt.label}</span>
+                  {opt.sublabel && <span className="ed-rb-dd-sub">{opt.sublabel}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </details>
+    </span>
   );
 }
 
@@ -1698,49 +1848,62 @@ export function EditorToolbar({
     setExportMessage(outcome.message ?? (outcome.ok ? "导出完成" : "导出失败"));
   };
 
+  const isReviewBig = activeRibbon === "review" && !isPlainText && !isSourceView;
   const findMenu = (
-    <RibbonMenu icon="find" title="查找和替换">
-      <label className="ed-rb-field ed-rb-field-wide">
-        <span>查找</span>
-        <input aria-label="查找内容" value={findQuery} onChange={(event) => setFindQuery(event.target.value)} />
-      </label>
-      <label className="ed-rb-field ed-rb-field-wide">
-        <span>替换</span>
-        <input aria-label="替换内容" value={replaceText} onChange={(event) => setReplaceText(event.target.value)} />
-      </label>
-      <TbBtn title="查找下一处" onClick={findNext}>下一处</TbBtn>
-      <TbBtn title="替换当前匹配" onClick={replaceCurrent}>替换</TbBtn>
-      <TbBtn title="替换全部匹配" onClick={replaceAll}>全部替换</TbBtn>
-      {(findMessage || findQuery) && (
-        <span className="ed-rb-menu-state" role="status">{findMessage || `${queryMatches.length} 处匹配`}</span>
-      )}
+    <RibbonMenu icon="find" title="查找和替换" label={isReviewBig ? "查找替换" : undefined} big={isReviewBig}>
+      <div className="ed-rb-para-pop">
+        <div className="ed-rb-para-grid">
+          <span>查找</span>
+          <input aria-label="查找内容" className="ed-rb-input" value={findQuery} onChange={(event) => setFindQuery(event.target.value)} />
+          <span>替换</span>
+          <input aria-label="替换内容" className="ed-rb-input" value={replaceText} onChange={(event) => setReplaceText(event.target.value)} />
+        </div>
+        <div className="ed-rb-row" style={{ marginTop: 8 }}>
+          <TbBtn title="查找下一处" onClick={findNext}>下一处</TbBtn>
+          <TbBtn title="替换当前匹配" onClick={replaceCurrent}>替换</TbBtn>
+          <TbBtn title="替换全部匹配" onClick={replaceAll}>全部替换</TbBtn>
+        </div>
+        {(findMessage || findQuery) && (
+          <span className="ed-rb-menu-state" role="status">{findMessage || `${queryMatches.length} 处匹配`}</span>
+        )}
+      </div>
     </RibbonMenu>
   );
 
   const jumpMenu = (
-    <RibbonMenu icon="jump" title={isSourceView || isPlainText ? "跳转行号" : "跳转段落"}>
-      <label className="ed-rb-field">
-        <span>{isSourceView || isPlainText ? "行号" : "段落"}</span>
-        <input
-          aria-label={isSourceView || isPlainText ? "跳转行号输入" : "跳转段落输入"}
-          type="number"
-          min="1"
-          value={jumpValue}
-          onChange={(event) => setJumpValue(event.target.value)}
-        />
-      </label>
-      <TbBtn
-        title={isSourceView || isPlainText ? "跳转到行号" : "跳转到段落"}
-        onClick={jumpToLocation}
-      >
-        跳转
-      </TbBtn>
-      {jumpMessage && <span className="ed-rb-menu-state" role="status">{jumpMessage}</span>}
+    <RibbonMenu
+      icon="jump"
+      title={isSourceView || isPlainText ? "跳转行号" : "跳转段落"}
+      label={isReviewBig ? "定位跳转" : undefined}
+      big={isReviewBig}
+    >
+      <div className="ed-rb-para-pop">
+        <div className="ed-rb-row">
+          <label className="ed-rb-field">
+            <span>{isSourceView || isPlainText ? "行号" : "段落"}</span>
+            <input
+              aria-label={isSourceView || isPlainText ? "跳转行号输入" : "跳转段落输入"}
+              className="ed-rb-input ed-rb-input-xs"
+              type="number"
+              min="1"
+              value={jumpValue}
+              onChange={(event) => setJumpValue(event.target.value)}
+            />
+          </label>
+          <TbBtn
+            title={isSourceView || isPlainText ? "跳转到行号" : "跳转到段落"}
+            onClick={jumpToLocation}
+          >
+            跳转
+          </TbBtn>
+        </div>
+        {jumpMessage && <span className="ed-rb-menu-state" role="status">{jumpMessage}</span>}
+      </div>
     </RibbonMenu>
   );
 
   const statsMenu = (
-    <RibbonMenu icon="stats" title="文档字数统计">
+    <RibbonMenu icon="stats" title="文档字数统计" label={isReviewBig ? "字数统计" : undefined} big={isReviewBig}>
       <div className="ed-rb-stats-grid">
         <span>总字数：<b>{docStats.totalWords}</b></span>
         <span>字符（不计空格）：<b>{docStats.charsNoSpaces}</b></span>
@@ -1753,21 +1916,23 @@ export function EditorToolbar({
   );
 
   const pageNavMenu = pageInfo.total > 0 ? (
-    <RibbonMenu icon="paper" title="分页导航">
-      <TbBtn title="上一页" disabled={pageInfo.current <= 1} onClick={() => goToPage(pageInfo.current - 1)}>上一页</TbBtn>
-      <label className="ed-rb-field">
-        <span>页码</span>
-        <select
-          aria-label="选择页码"
-          value={pageInfo.current}
-          onChange={(event) => goToPage(Number(event.target.value))}
-        >
-          {Array.from({ length: pageInfo.total }, (_, index) => (
-            <option key={index + 1} value={index + 1}>第 {index + 1} 页</option>
-          ))}
-        </select>
-      </label>
-      <TbBtn title="下一页" disabled={pageInfo.current >= pageInfo.total} onClick={() => goToPage(pageInfo.current + 1)}>下一页</TbBtn>
+    <RibbonMenu icon="paper" title="分页导航" label={isReviewBig ? "分页导航" : undefined} big={isReviewBig}>
+      <div className="ed-rb-row">
+        <TbBtn title="上一页" disabled={pageInfo.current <= 1} onClick={() => goToPage(pageInfo.current - 1)}>上一页</TbBtn>
+        <label className="ed-rb-field">
+          <span>页码</span>
+          <select
+            aria-label="选择页码"
+            value={pageInfo.current}
+            onChange={(event) => goToPage(Number(event.target.value))}
+          >
+            {Array.from({ length: pageInfo.total }, (_, index) => (
+              <option key={index + 1} value={index + 1}>第 {index + 1} 页</option>
+            ))}
+          </select>
+        </label>
+        <TbBtn title="下一页" disabled={pageInfo.current >= pageInfo.total} onClick={() => goToPage(pageInfo.current + 1)}>下一页</TbBtn>
+      </div>
     </RibbonMenu>
   ) : null;
 
@@ -2729,49 +2894,72 @@ export function EditorToolbar({
                       <RibbonGroup label="页面">
                         <div className="ed-rb-row">
                           <RibbonMenu icon="cover" title="封面与现代预设" label="封面" big>
-                            <TbBtn title={hasCoverPage ? "文档已含封面页" : "插入封面"} disabled={hasCoverPage} onClick={insertCoverPage}>
-                              默认封面
-                            </TbBtn>
-                            {MODERN_COVER_PRESETS.map((cp) => (
-                              <TbBtn
-                                key={cp.id}
-                                title={`插入${cp.label}`}
+                            <div className="ed-rb-menu-list" role="menu" aria-label="封面预设">
+                              <button
+                                type="button"
+                                className="ed-rb-menu-item"
+                                title={hasCoverPage ? "文档已含封面页" : "插入封面"}
                                 disabled={hasCoverPage}
-                                onClick={() => {
-                                  editor.chain().focus().insertContentAt(0, {
-                                    type: "coverPage",
-                                    content: [
-                                      { type: "heading", attrs: { level: 1, textAlign: "center" }, content: [{ type: "text", text: cp.title }] },
-                                      { type: "paragraph", attrs: { textAlign: "center" }, content: [{ type: "text", text: cp.subtitle }] },
-                                      { type: "paragraph", attrs: { textAlign: "center" }, content: [{ type: "text", text: cp.author }] },
-                                    ],
-                                  }).run();
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => {
+                                  insertCoverPage();
+                                  e.currentTarget.closest("details")?.removeAttribute("open");
                                 }}
                               >
-                                {cp.label}
-                              </TbBtn>
-                            ))}
-                            {hasCoverPage && (
-                              <TbBtn
-                                title="删除当前封面页"
-                                onClick={() => {
-                                  let coverRange: { from: number; to: number } | null = null;
-                                  editor.state.doc.descendants((node, pos) => {
-                                    if (!coverRange && node.type.name === "coverPage") {
-                                      coverRange = { from: pos, to: pos + node.nodeSize };
-                                      return false;
+                                <span className="ed-rb-menu-glyph">📄</span>
+                                <span>默认封面</span>
+                              </button>
+                              {MODERN_COVER_PRESETS.map((cp, idx) => (
+                                <button
+                                  key={cp.id}
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  title={`插入${cp.label}`}
+                                  disabled={hasCoverPage}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    editor.chain().focus().insertContentAt(0, {
+                                      type: "coverPage",
+                                      content: [
+                                        { type: "heading", attrs: { level: 1, textAlign: "center" }, content: [{ type: "text", text: cp.title }] },
+                                        { type: "paragraph", attrs: { textAlign: "center" }, content: [{ type: "text", text: cp.subtitle }] },
+                                        { type: "paragraph", attrs: { textAlign: "center" }, content: [{ type: "text", text: cp.author }] },
+                                      ],
+                                    }).run();
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span className="ed-rb-menu-glyph">{["▬", "❖", "🎓", "▎", "■"][idx] ?? "▣"}</span>
+                                  <span>{cp.label}</span>
+                                </button>
+                              ))}
+                              {hasCoverPage && (
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item danger"
+                                  title="删除当前封面页"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    let coverRange: { from: number; to: number } | null = null;
+                                    editor.state.doc.descendants((node, pos) => {
+                                      if (!coverRange && node.type.name === "coverPage") {
+                                        coverRange = { from: pos, to: pos + node.nodeSize };
+                                        return false;
+                                      }
+                                      return true;
+                                    });
+                                    if (coverRange) {
+                                      const range = coverRange as { from: number; to: number };
+                                      editor.view.dispatch(editor.state.tr.delete(range.from, range.to));
                                     }
-                                    return true;
-                                  });
-                                  if (coverRange) {
-                                    const range = coverRange as { from: number; to: number };
-                                    editor.view.dispatch(editor.state.tr.delete(range.from, range.to));
-                                  }
-                                }}
-                              >
-                                删除当前封面
-                              </TbBtn>
-                            )}
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span className="ed-rb-menu-glyph">✕</span>
+                                  <span>删除当前封面</span>
+                                </button>
+                              )}
+                            </div>
                           </RibbonMenu>
                           <div className="ed-rb-stack">
                             <div className="ed-rb-row">
@@ -2810,9 +2998,10 @@ export function EditorToolbar({
                                       aria-label={`插入 ${r} 行 ${c} 列表格`}
                                       onMouseEnter={() => setTableGridHover({ r, c })}
                                       onMouseDown={(e) => e.preventDefault()}
-                                      onClick={() => {
+                                      onClick={(e) => {
                                         chain().insertTable({ rows: r, cols: c, withHeaderRow: true }).run();
                                         setTableGridHover(null);
+                                        e.currentTarget.closest("details")?.removeAttribute("open");
                                       }}
                                     />
                                   );
@@ -2820,59 +3009,82 @@ export function EditorToolbar({
                               )}
                             </div>
                             <div style={{ display: "flex", gap: 4, justifyContent: "center", marginTop: 6, paddingTop: 6, borderTop: "1px solid #e5e7eb", width: "100%" }}>
-                              <TbBtn title="插入表格（3×3）" onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>3×3</TbBtn>
+                              <TbBtn title="插入表格（3×3）" onClick={() => { chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); }}>3×3</TbBtn>
                               {!isMarkdown && (
                                 <>
-                                  <TbBtn title="插入 2×2 表格" onClick={() => chain().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run()}>2×2</TbBtn>
-                                  <TbBtn title="插入 4×4 表格" onClick={() => chain().insertTable({ rows: 4, cols: 4, withHeaderRow: true }).run()}>4×4</TbBtn>
-                                  <TbBtn title="插入 5×4 表格" onClick={() => chain().insertTable({ rows: 5, cols: 4, withHeaderRow: true }).run()}>5×4</TbBtn>
+                                  <TbBtn title="插入 2×2 表格" onClick={() => { chain().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run(); }}>2×2</TbBtn>
+                                  <TbBtn title="插入 4×4 表格" onClick={() => { chain().insertTable({ rows: 4, cols: 4, withHeaderRow: true }).run(); }}>4×4</TbBtn>
+                                  <TbBtn title="插入 5×4 表格" onClick={() => { chain().insertTable({ rows: 5, cols: 4, withHeaderRow: true }).run(); }}>5×4</TbBtn>
                                 </>
                               )}
                             </div>
                           </div>
                         </RibbonMenu>
                         <RibbonMenu icon="image" title="插入图片" label="图片" big>
-                          <TbBtn
-                            title="插入函数图像（生成 SVG 图片）"
-                            active={showFunctionPlot}
-                            onClick={() => setShowFunctionPlot(true)}
-                          >
-                            函数图像
-                          </TbBtn>
-                          {localImageDropOnly ? (
-                            <TbBtn title="请将本地 PNG/JPEG 图片拖入文档" disabled onClick={() => undefined}>
-                              请将本地 PNG/JPEG 图片拖入文档
-                            </TbBtn>
-                          ) : (
-                            <TbBtn title="插入网络图片" active={imageUrlDraft.open} onClick={openImagePopover}>插入网络图片</TbBtn>
-                          )}
-                          {onInsertWorkspaceImage && (
-                            <TbBtn
-                              title="从工作区选择图片"
-                              active={showWorkspaceImagePicker}
-                              onClick={() => setShowWorkspaceImagePicker((open) => !open)}
-                            >
-                              工作区图片
-                            </TbBtn>
-                          )}
-                          {localImageDropOnly && onPickLocalImageFile && (
-                            <>
-                              <input
-                                ref={localImageInputRef}
-                                type="file"
-                                accept="image/png,image/jpeg"
-                                hidden
-                                onChange={(event) => {
-                                  const file = event.target.files?.[0];
-                                  if (file) onPickLocalImageFile(file);
-                                  event.target.value = "";
+                          <div className="ed-rb-menu-list" role="menu" aria-label="插入图片方式">
+                            {localImageDropOnly && onPickLocalImageFile && (
+                              <button
+                                type="button"
+                                className="ed-rb-menu-item"
+                                title="选择本地 PNG/JPEG 图片导入"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => {
+                                  localImageInputRef.current?.click();
+                                  e.currentTarget.closest("details")?.removeAttribute("open");
                                 }}
-                              />
-                              <TbBtn title="选择本地 PNG/JPEG 图片导入" onClick={() => localImageInputRef.current?.click()}>
-                                导入本地图
-                              </TbBtn>
-                            </>
-                          )}
+                              >
+                                <span className="ed-rb-menu-glyph">📁</span>
+                                <span>导入本地图</span>
+                              </button>
+                            )}
+                            {onInsertWorkspaceImage && (
+                              <button
+                                type="button"
+                                className={"ed-rb-menu-item" + (showWorkspaceImagePicker ? " active" : "")}
+                                title="从工作区选择图片"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => setShowWorkspaceImagePicker((open) => !open)}
+                              >
+                                <span className="ed-rb-menu-glyph">🗂</span>
+                                <span>工作区图片</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className={"ed-rb-menu-item" + (showFunctionPlot ? " active" : "")}
+                              title="插入函数图像（生成 SVG 图片）"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                setShowFunctionPlot(true);
+                                e.currentTarget.closest("details")?.removeAttribute("open");
+                              }}
+                            >
+                              <span className="ed-rb-menu-glyph">📈</span>
+                              <span>函数图像</span>
+                            </button>
+                            {localImageDropOnly ? (
+                              <button
+                                type="button"
+                                className="ed-rb-menu-item"
+                                title="请将本地 PNG/JPEG 图片拖入文档"
+                                disabled
+                              >
+                                <span className="ed-rb-menu-glyph" aria-hidden="true">↘</span>
+                                <span>请将本地 PNG/JPEG 图片拖入文档</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className={"ed-rb-menu-item" + (imageUrlDraft.open ? " active" : "")}
+                                title="插入网络图片"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={openImagePopover}
+                              >
+                                <span className="ed-rb-menu-glyph" aria-hidden="true">🌐</span>
+                                <span>插入网络图片</span>
+                              </button>
+                            )}
+                          </div>
                           {!localImageDropOnly && imageUrlDraft.open && (
                             <form
                               className="ed-rb-inline-form"
@@ -2912,9 +3124,10 @@ export function EditorToolbar({
                                     className="ed-rb-image-item"
                                     title={`插入 ${imgPath}`}
                                     onMouseDown={(event) => event.preventDefault()}
-                                    onClick={() => {
+                                    onClick={(e) => {
                                       onInsertWorkspaceImage(imgPath);
                                       setShowWorkspaceImagePicker(false);
+                                      e.currentTarget.closest("details")?.removeAttribute("open");
                                     }}
                                   >
                                     {imgPath}
@@ -2929,16 +3142,23 @@ export function EditorToolbar({
                             <RibbonMenu icon="shapes" title="插入形状（22 种高频精选）" label="形状" big>
                               <div className="ed-rb-shape-grid" role="group" aria-label="22 种精选形状">
                                 {CURATED_22_SHAPES.map((s) => (
-                                  <TbBtn
+                                  <button
                                     key={s.preset}
+                                    type="button"
+                                    className="ed-rb-shape-item"
                                     title={`插入${s.label}`}
-                                    onClick={() => insertTopLevelBlock({
-                                      type: "shape",
-                                      attrs: { preset: s.preset, width: 160, height: s.isLine ? 24 : 90 },
-                                    })}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={(e) => {
+                                      insertTopLevelBlock({
+                                        type: "shape",
+                                        attrs: { preset: s.preset, width: 160, height: s.isLine ? 24 : 90 },
+                                      });
+                                      e.currentTarget.closest("details")?.removeAttribute("open");
+                                    }}
                                   >
-                                    {s.label}
-                                  </TbBtn>
+                                    <span className="ed-rb-shape-glyph" aria-hidden="true">{s.glyph}</span>
+                                    <span>{s.label}</span>
+                                  </button>
                                 ))}
                               </div>
                             </RibbonMenu>
@@ -2956,23 +3176,41 @@ export function EditorToolbar({
                         {editFormat === "html" && (
                           <>
                             <RibbonMenu icon="callout" title="插入提示框（5 色预设）" label="提示框" big>
-                              <TbBtn title="插入边框底纹框" onClick={insertCalloutBox}>默认提示框</TbBtn>
-                              {CALLOUT_COLOR_PRESETS.map((preset) => (
-                                <TbBtn
-                                  key={preset.label}
-                                  title={`插入${preset.label}提示框`}
-                                  onClick={() =>
-                                    insertTopLevelBlock({
-                                      type: "callout",
-                                      attrs: { borderColor: preset.borderColor, bgColor: preset.bgColor },
-                                      content: [{ type: "paragraph", content: [{ type: "text", text: "提示框内容" }] }],
-                                    })
-                                  }
+                              <div className="ed-rb-menu-list" role="menu" aria-label="提示框颜色预设">
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  title="插入边框底纹框"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    insertCalloutBox();
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
                                 >
-                                  <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, backgroundColor: preset.borderColor, marginRight: 6 }} />
-                                  {preset.label}
-                                </TbBtn>
-                              ))}
+                                  <span className="ed-rb-dd-swatch" style={{ backgroundColor: "#2563EB" }} aria-hidden="true" />
+                                  <span>默认提示框</span>
+                                </button>
+                                {CALLOUT_COLOR_PRESETS.map((preset) => (
+                                  <button
+                                    key={preset.label}
+                                    type="button"
+                                    className="ed-rb-menu-item"
+                                    title={`插入${preset.label}提示框`}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={(e) => {
+                                      insertTopLevelBlock({
+                                        type: "callout",
+                                        attrs: { borderColor: preset.borderColor, bgColor: preset.bgColor },
+                                        content: [{ type: "paragraph", content: [{ type: "text", text: "提示框内容" }] }],
+                                      });
+                                      e.currentTarget.closest("details")?.removeAttribute("open");
+                                    }}
+                                  >
+                                    <span className="ed-rb-dd-swatch" style={{ backgroundColor: preset.borderColor }} aria-hidden="true" />
+                                    <span>{preset.label}</span>
+                                  </button>
+                                ))}
+                              </div>
                             </RibbonMenu>
                             <RibbonBigButton icon="textBox" label="文本框" title="插入浮动文本框" onClick={insertFloatingTextBox} />
                           </>
@@ -3000,33 +3238,6 @@ export function EditorToolbar({
                           </select>
                         )}
                       </div>
-                      {linkDraft.open && (
-                        <form
-                          className="ed-rb-inline-form ed-rb-inline-form-wide"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            submitLinkDraft();
-                          }}
-                        >
-                          <input
-                            autoFocus
-                            type="text"
-                            aria-label="链接 URL 输入"
-                            placeholder="https://example.com（留空移除）"
-                            value={linkDraft.value}
-                            onChange={(event) => setLinkDraft({ open: true, value: event.target.value })}
-                            onKeyDown={(event) => {
-                              if (event.key === "Escape") {
-                                event.preventDefault();
-                                setLinkDraft({ open: false, value: "" });
-                              }
-                            }}
-                          />
-                          <button type="submit">确定</button>
-                          <button type="button" onClick={() => setLinkDraft({ open: false, value: "" })}>取消</button>
-                          {linkDraft.error && <span className="ed-rb-menu-state error" role="alert">{linkDraft.error}</span>}
-                        </form>
-                      )}
                     </RibbonGroup>
 
                     {(editFormat === "html" || (!isMarkdown && onOpenNotesPanel)) && (
@@ -3046,8 +3257,34 @@ export function EditorToolbar({
                               <div className="ed-rb-row">
                                 <RibbonMedButton icon="toc" label="目录" title="插入目录" onClick={insertTableOfContents} />
                                 <RibbonMenu icon="caption" title="插入自动编号题注" label="题注">
-                                  <TbBtn title="插入图题注（自动递增编号）" onClick={() => insertAutoCaption("figure")}>图题注 (图 N)</TbBtn>
-                                  <TbBtn title="插入表题注（自动递增编号）" onClick={() => insertAutoCaption("table")}>表题注 (表 N)</TbBtn>
+                                  <div className="ed-rb-menu-list" role="menu" aria-label="题注类型">
+                                    <button
+                                      type="button"
+                                      className="ed-rb-menu-item"
+                                      title="插入图题注（自动递增编号）"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        insertAutoCaption("figure");
+                                        e.currentTarget.closest("details")?.removeAttribute("open");
+                                      }}
+                                    >
+                                      <span className="ed-rb-menu-glyph">图</span>
+                                      <span>图题注 (图 N)</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ed-rb-menu-item"
+                                      title="插入表题注（自动递增编号）"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        insertAutoCaption("table");
+                                        e.currentTarget.closest("details")?.removeAttribute("open");
+                                      }}
+                                    >
+                                      <span className="ed-rb-menu-glyph">表</span>
+                                      <span>表题注 (表 N)</span>
+                                    </button>
+                                  </div>
                                 </RibbonMenu>
                               </div>
                             )}
@@ -3078,34 +3315,36 @@ export function EditorToolbar({
                                 }
                               }}
                             />
-                            <select
-                              aria-label="公式显示方式"
-                              className="ed-rb-select"
+                            <RibbonDropdown
+                              title="公式显示方式"
+                              ariaLabel="公式显示方式"
                               value={formulaDisplay}
-                              onChange={(event) => setFormulaDisplay(event.target.value === "block" ? "block" : "inline")}
-                            >
-                              <option value="inline">行内</option>
-                              <option value="block">独立块</option>
-                            </select>
-                            <select
-                              aria-label="常用公式预设"
-                              className="ed-rb-select"
+                              width={72}
+                              options={[
+                                { value: "inline", label: "行内" },
+                                { value: "block", label: "独立块" },
+                              ]}
+                              onChange={(v) => setFormulaDisplay(v === "block" ? "block" : "inline")}
+                            />
+                            <RibbonDropdown
+                              title="常用公式预设"
+                              ariaLabel="常用公式预设"
                               value=""
-                              onChange={(event) => {
-                                const picked = event.target.value;
+                              displayLabel="常用公式"
+                              width={92}
+                              options={[
+                                { value: "", label: "常用公式…", disabled: true },
+                                ...FORMULA_PRESETS.map((fp) => ({ value: fp.latex, label: fp.label })),
+                              ]}
+                              onChange={(picked) => {
                                 if (!picked) return;
                                 setFormulaLatex(picked);
                                 editor.chain().focus().insertContent({
                                   type: "math",
-                                  attrs: { latex: picked, display: formulaDisplay === "block" },
+                                  attrs: { latex: picked, display: formulaDisplay },
                                 }).run();
                               }}
-                            >
-                              <option value="">常用公式…</option>
-                              {FORMULA_PRESETS.map((fp) => (
-                                <option key={fp.label} value={fp.latex}>{fp.label}</option>
-                              ))}
-                            </select>
+                            />
                             <RibbonIconButton icon="formula" title="插入数学公式" onClick={insertMathFormula} />
                           </div>
                           <div className="ed-rb-symbol-row" role="group" aria-label="特殊符号">
@@ -3130,7 +3369,10 @@ export function EditorToolbar({
                                     className="ed-rb-symbol"
                                     title={`插入符号 ${sym}`}
                                     onMouseDown={(event) => event.preventDefault()}
-                                    onClick={() => chain().insertContent(sym).run()}
+                                    onClick={(e) => {
+                                      chain().insertContent(sym).run();
+                                      e.currentTarget.closest("details")?.removeAttribute("open");
+                                    }}
                                   >
                                     {sym}
                                   </button>
@@ -3149,20 +3391,19 @@ export function EditorToolbar({
                     <RibbonGroup label="页面设置" ariaLabel="页面设置（写入文档）">
                       <div className="ed-rb-stack">
                         <div className="ed-rb-row">
-                          <label className="ed-rb-field" title="纸张大小">
-                            <ToolIcon name="paper" size={14} />
-                            <select
-                              aria-label="纸张"
-                              value={effectivePaper}
-                              onChange={(event) => {
-                                const next = event.target.value as PaperKind;
-                                if (onUpdatePageSetup) onUpdatePageSetup({ paperSize: next });
-                                else onPaperChange?.(next);
-                              }}
-                            >
-                              {PAPER_KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
-                            </select>
-                          </label>
+                          <RibbonDropdown
+                            icon="paper"
+                            title="纸张大小"
+                            ariaLabel="纸张"
+                            value={effectivePaper}
+                            width={74}
+                            options={PAPER_SIZE_OPTIONS}
+                            onChange={(next) => {
+                              const kind = next as PaperKind;
+                              if (onUpdatePageSetup) onUpdatePageSetup({ paperSize: kind });
+                              else onPaperChange?.(kind);
+                            }}
+                          />
                           <RibbonMedButton
                             icon={effectiveOrientation === "landscape" ? "landscape" : "portrait"}
                             label={effectiveOrientation === "landscape" ? "横向" : "竖向"}
@@ -3174,89 +3415,95 @@ export function EditorToolbar({
                               else onOrientationChange?.(next);
                             }}
                           />
-                          <label className="ed-rb-field" title="页边距">
-                            <ToolIcon name="margins" size={14} />
-                            <select
-                              aria-label="页边距"
-                              value={effectiveMarginPreset}
-                              onChange={(event) => {
-                                const preset = event.target.value as MarginPreset;
-                                if (onUpdatePageSetup) {
-                                  const mm = marginPresetToMm(preset);
-                                  onUpdatePageSetup({
-                                    marginTopMm: mm.top,
-                                    marginRightMm: mm.right,
-                                    marginBottomMm: mm.bottom,
-                                    marginLeftMm: mm.left,
-                                  });
-                                } else onUpdateViewPrefs?.({ marginPreset: preset });
-                              }}
-                            >
-                              {(Object.keys(MARGIN_PRESETS) as MarginPreset[]).map((preset) => (
-                                <option key={preset} value={preset}>{MARGIN_PRESETS[preset].label}</option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="ed-rb-field" title="分栏">
-                            <ToolIcon name="columns" size={14} />
-                            <select
-                              aria-label="分栏"
-                              value={effectiveColumns}
-                              onChange={(event) => {
-                                const cols = Math.max(1, Math.min(4, Number(event.target.value) || 1)) as 1 | 2 | 3 | 4;
-                                if (onUpdatePageSetup) onUpdatePageSetup({ columns: cols });
-                                else onUpdateViewPrefs?.({ columns: cols });
-                              }}
-                            >
-                              <option value={1}>一栏</option>
-                              <option value={2}>两栏</option>
-                              <option value={3}>三栏</option>
-                              <option value={4}>四栏</option>
-                            </select>
-                          </label>
+                          <RibbonDropdown
+                            icon="margins"
+                            title="页边距"
+                            ariaLabel="页边距"
+                            value={effectiveMarginPreset}
+                            width={78}
+                            options={(Object.keys(MARGIN_PRESETS) as MarginPreset[]).map((preset) => ({
+                              value: preset,
+                              label: MARGIN_PRESETS[preset].label,
+                            }))}
+                            onChange={(val) => {
+                              const preset = val as MarginPreset;
+                              if (onUpdatePageSetup) {
+                                const mm = marginPresetToMm(preset);
+                                onUpdatePageSetup({
+                                  marginTopMm: mm.top,
+                                  marginRightMm: mm.right,
+                                  marginBottomMm: mm.bottom,
+                                  marginLeftMm: mm.left,
+                                });
+                              } else onUpdateViewPrefs?.({ marginPreset: preset });
+                            }}
+                          />
+                          <RibbonDropdown
+                            icon="columns"
+                            title="分栏"
+                            ariaLabel="分栏"
+                            value={String(effectiveColumns)}
+                            width={74}
+                            options={[
+                              { value: "1", label: "一栏" },
+                              { value: "2", label: "两栏" },
+                              { value: "3", label: "三栏" },
+                              { value: "4", label: "四栏" },
+                            ]}
+                            onChange={(val) => {
+                              const cols = Math.max(1, Math.min(4, Number(val) || 1)) as 1 | 2 | 3 | 4;
+                              if (onUpdatePageSetup) onUpdatePageSetup({ columns: cols });
+                              else onUpdateViewPrefs?.({ columns: cols });
+                            }}
+                          />
                         </div>
                         <div className="ed-rb-row">
-                          <label className="ed-rb-field" title="页面背景">
-                            <ToolIcon name="pageColor" size={14} />
-                            <select
-                              aria-label="页面背景"
-                              value={effectivePageColor}
-                              onChange={(event) => {
-                                if (onUpdatePageSetup) onUpdatePageSetup({ pageColor: event.target.value || null });
-                                else onUpdateViewPrefs?.({ pageColor: event.target.value });
-                              }}
-                            >
-                              {PAGE_COLOR_PRESETS.map((p) => <option key={p.label} value={p.hex}>{p.label}</option>)}
-                            </select>
-                          </label>
-                          <label className="ed-rb-field" title="页面水印">
-                            <ToolIcon name="watermark" size={14} />
-                            <select
-                              aria-label="页面水印"
-                              value={effectiveWatermark}
-                              onChange={(event) => {
-                                if (onUpdatePageSetup) onUpdatePageSetup({ watermark: event.target.value || null });
-                                else onUpdateViewPrefs?.({ watermarkText: event.target.value });
-                              }}
-                            >
-                              {WATERMARK_PRESETS.map((wm) => <option key={wm || "none"} value={wm}>{wm || "无水印"}</option>)}
-                            </select>
-                          </label>
-                          <label className="ed-rb-field" title="页面文档主题">
-                            <ToolIcon name="theme" size={14} />
-                            <select
-                              aria-label="页面文档主题"
-                              value={activeThemeId}
-                              onChange={(event) => applyThemePreset(event.target.value)}
-                            >
-                              <option value="">默认主题</option>
-                              {Object.values(DOCUMENT_THEMES).map((theme) => (
-                                <option key={theme.id} value={theme.id} title={theme.description}>
-                                  {theme.label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
+                          <RibbonDropdown
+                            icon="pageColor"
+                            title="页面背景"
+                            ariaLabel="页面背景"
+                            value={effectivePageColor}
+                            width={106}
+                            options={PAGE_COLOR_PRESETS.map((p) => ({
+                              value: p.hex,
+                              label: p.label,
+                              swatch: p.hex || "#FFFFFF",
+                            }))}
+                            onChange={(val) => {
+                              if (onUpdatePageSetup) onUpdatePageSetup({ pageColor: val || null });
+                              else onUpdateViewPrefs?.({ pageColor: val });
+                            }}
+                          />
+                          <RibbonDropdown
+                            icon="watermark"
+                            title="页面水印"
+                            ariaLabel="页面水印"
+                            value={effectiveWatermark}
+                            width={92}
+                            options={WATERMARK_PRESETS.map((wm) => ({
+                              value: wm,
+                              label: wm || "无水印",
+                            }))}
+                            onChange={(val) => {
+                              if (onUpdatePageSetup) onUpdatePageSetup({ watermark: val || null });
+                              else onUpdateViewPrefs?.({ watermarkText: val });
+                            }}
+                          />
+                          <RibbonDropdown
+                            icon="theme"
+                            title="页面文档主题"
+                            ariaLabel="页面文档主题"
+                            value={activeThemeId}
+                            width={108}
+                            options={[
+                              { value: "", label: "默认主题" },
+                              ...Object.values(DOCUMENT_THEMES).map((theme) => ({
+                                value: theme.id,
+                                label: theme.label,
+                              })),
+                            ]}
+                            onChange={(val) => applyThemePreset(val)}
+                          />
                         </div>
                       </div>
                     </RibbonGroup>
@@ -3269,6 +3516,7 @@ export function EditorToolbar({
                             <input
                               aria-label="页眉文本"
                               className="ed-rb-input"
+                              style={{ width: 108 }}
                               disabled={pageObjectTarget?.headerTextEditable === false}
                               placeholder="输入页眉…"
                               value={effectiveHeaderText}
@@ -3283,6 +3531,7 @@ export function EditorToolbar({
                             <input
                               aria-label="页脚文本"
                               className="ed-rb-input"
+                              style={{ width: 108 }}
                               disabled={pageObjectTarget?.footerTextEditable === false}
                               placeholder="输入页脚…"
                               value={effectiveFooterText}
@@ -3292,45 +3541,45 @@ export function EditorToolbar({
                               }}
                             />
                           </label>
-                          <label className="ed-rb-field" title="页眉页脚模板">
-                            <ToolIcon name="headerFooter" size={14} />
-                            <select
-                              aria-label="页眉页脚模板"
-                              value=""
-                              onChange={(event) => applyHeaderFooterTemplate(event.target.value)}
-                            >
-                              <option value="">模板…</option>
-                              {HEADER_FOOTER_TEMPLATES.map((tpl) => (
-                                <option key={tpl.id} value={tpl.id}>{tpl.label}</option>
-                              ))}
-                            </select>
-                          </label>
+                          <RibbonDropdown
+                            icon="headerFooter"
+                            title="页眉页脚模板"
+                            ariaLabel="页眉页脚模板"
+                            value=""
+                            displayLabel="模板"
+                            width={74}
+                            options={[
+                              { value: "", label: "模板…", disabled: true },
+                              ...HEADER_FOOTER_TEMPLATES.map((tpl) => ({ value: tpl.id, label: tpl.label })),
+                            ]}
+                            onChange={(val) => { if (val) applyHeaderFooterTemplate(val); }}
+                          />
                         </div>
                         {pageObjectTarget && (
                           <div className="ed-rb-row">
-                            <label className="ed-rb-field">
-                              <span>第 {pageObjectTarget.section} 节</span>
-                              <select
-                                aria-label="页眉页脚变体"
-                                value={pageObjectTarget.variant}
-                                onChange={(event) => onPageObjectVariantChange?.(event.target.value as "default" | "first" | "even")}
-                              >
-                                <option value="default">默认页</option>
-                                <option value="first">首页</option>
-                                <option value="even">偶数页</option>
-                              </select>
-                            </label>
-                            <label className="ed-rb-field">
-                              <span>范围</span>
-                              <select
-                                aria-label="页眉页脚编辑范围"
-                                value={pageObjectTarget.scope}
-                                onChange={(event) => onPageObjectScopeChange?.(event.target.value as "section" | "shared")}
-                              >
-                                <option value="section">仅此节</option>
-                                <option value="shared">所有链接节</option>
-                              </select>
-                            </label>
+                            <RibbonDropdown
+                              title={`第 ${pageObjectTarget.section} 节页眉页脚变体`}
+                              ariaLabel="页眉页脚变体"
+                              value={pageObjectTarget.variant}
+                              width={82}
+                              options={[
+                                { value: "default", label: "默认页" },
+                                { value: "first", label: "首页" },
+                                { value: "even", label: "偶数页" },
+                              ]}
+                              onChange={(val) => onPageObjectVariantChange?.(val as "default" | "first" | "even")}
+                            />
+                            <RibbonDropdown
+                              title="页眉页脚编辑范围"
+                              ariaLabel="页眉页脚编辑范围"
+                              value={pageObjectTarget.scope}
+                              width={88}
+                              options={[
+                                { value: "section", label: "仅此节" },
+                                { value: "shared", label: "所有链接节" },
+                              ]}
+                              onChange={(val) => onPageObjectScopeChange?.(val as "section" | "shared")}
+                            />
                             <RibbonMedButton icon="firstPage" label="首页不同" title="首页不同" active={pageSetup?.titlePage} onClick={() => onUpdatePageSetup?.({ titlePage: !pageSetup?.titlePage })} />
                             <RibbonMedButton icon="evenPages" label="奇偶页" title="奇偶页不同" active={pageSetup?.evenAndOddHeaders} onClick={() => onUpdatePageSetup?.({ evenAndOddHeaders: !pageSetup?.evenAndOddHeaders })} />
                           </div>
@@ -3361,20 +3610,21 @@ export function EditorToolbar({
                                 }}
                               />
                             </label>
-                            <label className="ed-rb-field" title="页码编号格式">
-                              <ToolIcon name="pageNumber" size={14} />
-                              <select
-                                aria-label="页码编号格式"
-                                value={pageSetup?.pageNumberFormat ?? "decimal"}
-                                onChange={(event) => onUpdatePageSetup?.({ pageNumberFormat: event.target.value })}
-                              >
-                                <option value="decimal">1, 2, 3</option>
-                                <option value="upperRoman">I, II, III</option>
-                                <option value="lowerRoman">i, ii, iii</option>
-                                <option value="upperLetter">A, B, C</option>
-                                <option value="lowerLetter">a, b, c</option>
-                              </select>
-                            </label>
+                            <RibbonDropdown
+                              icon="pageNumber"
+                              title="页码编号格式"
+                              ariaLabel="页码编号格式"
+                              value={pageSetup?.pageNumberFormat ?? "decimal"}
+                              width={92}
+                              options={[
+                                { value: "decimal", label: "1, 2, 3" },
+                                { value: "upperRoman", label: "I, II, III" },
+                                { value: "lowerRoman", label: "i, ii, iii" },
+                                { value: "upperLetter", label: "A, B, C" },
+                                { value: "lowerLetter", label: "a, b, c" },
+                              ]}
+                              onChange={(val) => onUpdatePageSetup?.({ pageNumberFormat: val })}
+                            />
                           </div>
                         )}
                         <div className="ed-rb-row">
@@ -3440,7 +3690,7 @@ export function EditorToolbar({
                         <span className={"ed-rb-review-state" + (tabState === "pending_diff" ? " pending" : "")}>
                           待裁决修改：{tabState === "pending_diff" ? "有" : "无"}
                         </span>
-                        <span className="ed-rb-note">裁决在右侧代理面板处理；此处提供统计、质检与只读保护。</span>
+                        <span className="ed-rb-note">待裁决修改在右侧代理面板处理</span>
                       </div>
                     </RibbonGroup>
                     <RibbonGroup label="保护">
@@ -3554,16 +3804,26 @@ export function EditorToolbar({
                     editor={editor}
                     context={ribbonContext}
                     onInsertToc={insertTableOfContents}
-                    onInsertCaption={(kind) => {
-                      const label = kind === "figure" ? "图 1：" : "表 1：";
-                      editor.chain().focus().insertContent({
-                        type: "paragraph",
-                        attrs: { textAlign: "center" },
-                        content: [{ type: "text", text: label }],
-                      }).run();
-                    }}
+                    onInsertCaption={insertAutoCaption}
                     onInsertNote={(kind) => {
-                      const marker = kind === "footnote" ? "[1]" : "[i]";
+                      const romanList = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+                      let maxFn = 0;
+                      let maxEn = 0;
+                      editor.state.doc.descendants((node) => {
+                        if (node.isText && node.text && node.marks.some((m) => m.type.name === "superscript")) {
+                          const fnMatch = node.text.match(/^\[(\d+)\]$/);
+                          if (fnMatch) maxFn = Math.max(maxFn, Number(fnMatch[1]));
+                          const enMatch = node.text.match(/^\[([ivx]+)\]$/);
+                          if (enMatch) {
+                            const idx = romanList.indexOf(enMatch[1]);
+                            if (idx >= 0) maxEn = Math.max(maxEn, idx + 1);
+                          }
+                        }
+                        return true;
+                      });
+                      const marker = kind === "footnote"
+                        ? `[${maxFn + 1}]`
+                        : `[${romanList[maxEn] ?? `${maxEn + 1}`}]`;
                       editor.chain().focus().insertContent({
                         type: "text",
                         text: marker,
@@ -3734,6 +3994,47 @@ export function EditorToolbar({
             />
           </label>
         </div>
+      )}
+      {linkDraft.open && (
+        <form
+          className="ed-rb-inline-form ed-rb-link-float"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitLinkDraft();
+          }}
+        >
+          <span className="ed-rb-link-float-title">超链接 URL</span>
+          <input
+            autoFocus
+            type="text"
+            aria-label="链接 URL 输入"
+            placeholder="https://example.com（留空移除）"
+            value={linkDraft.value}
+            onChange={(event) => setLinkDraft({ open: true, value: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setLinkDraft({ open: false, value: "" });
+              }
+            }}
+          />
+          <button type="submit">确定</button>
+          <button type="button" onClick={() => setLinkDraft({ open: false, value: "" })}>取消</button>
+          {linkDraft.error && <span className="ed-rb-menu-state error" role="alert">{linkDraft.error}</span>}
+        </form>
+      )}
+      {onPickLocalImageFile && (
+        <input
+          ref={localImageInputRef}
+          type="file"
+          accept="image/png,image/jpeg"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) onPickLocalImageFile(file);
+            event.target.value = "";
+          }}
+        />
       )}
       {/* 函数图像对话框必须脱离 RibbonMenu 的 details/panel，否则 fixed 浮层会被菜单面板裁切/限宽。 */}
       <FunctionPlotDialog

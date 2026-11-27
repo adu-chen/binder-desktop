@@ -6683,3 +6683,102 @@ div[data-type="callout"].ProseMirror-selectednode {
   font-weight: 600;
   color: var(--ink-4, #64748b);
 }
+/* 8. 统一 RibbonDropdown / 形状网格 / 浮动超链接毛玻璃弹层 */
+.ed-rb-dropdown-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.ed-rb-dd-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 0.5px solid rgba(15, 23, 42, 0.24);
+  flex: 0 0 auto;
+}
+.ed-rb-dd-label {
+  flex: 1 1 auto;
+  text-align: left;
+  white-space: nowrap;
+}
+.ed-rb-dd-sub {
+  margin-left: 10px;
+  font-size: 10.5px;
+  color: var(--ink-4, #94a3b8);
+  white-space: nowrap;
+}
+.ed-rb-menu-item.danger {
+  color: #dc2626;
+}
+.ed-rb-menu-item.danger:hover {
+  background: rgba(220, 38, 38, 0.08);
+}
+.ed-rb-shape-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 0.5px solid rgba(15, 23, 42, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--ink, #1e293b);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+.ed-rb-shape-item:hover {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.28);
+}
+.ed-rb-shape-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--ink-2, #334155);
+}
+.ed-rb-link-float {
+  position: fixed;
+  top: 186px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content !important;
+  max-width: calc(100vw - 32px);
+  z-index: 120;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 0.5px solid rgba(15, 23, 42, 0.16);
+  background: rgba(255, 255, 255, 0.90);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+.ed-rb-link-float-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2, #475569);
+  white-space: nowrap;
+}
+.ed-rb-link-float input {
+  flex: 0 0 240px !important;
+  width: 240px !important;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 0.5px solid rgba(15, 23, 42, 0.22);
+  background: #ffffff;
+  font-size: 12px;
+}
+.ed-rb-field input:not([type="color"]),
+.ed-rb-input {
+  border: 0.5px solid rgba(15, 23, 42, 0.18);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.72);
+}

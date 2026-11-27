@@ -7,6 +7,7 @@ import { activeTableSnapshot } from "../../services/edTableOps";
 import { runEdCommand } from "./edCommands";
 import { ToolIcon, type ToolIconName } from "./editorToolbarIcons";
 import type { FunctionPlotSpec } from "./FunctionPlotDialog";
+import { RibbonDropdown } from "./EditorToolbar";
 
 export type ContextualRibbonTab =
   | "table"
@@ -441,24 +442,33 @@ export function RibbonContextualPanels({
     const activeCellVAlign = String(
       editor.getAttributes(editor.isActive("tableHeader") ? "tableHeader" : "tableCell").ooxmlVAlign ?? "top",
     );
+    const activeBorderPreset = String(activeTableNode?.attrs?.borderPreset ?? "grid");
+    const cellAlignCenter = editor.isActive({ textAlign: "center" });
+    const cellAlignRight = editor.isActive({ textAlign: "right" });
+    const cellAlignLeft = !cellAlignCenter && !cellAlignRight;
     return (
       <>
         <CtxGroup label="选择与结构">
-          <div className="ed-rb-row">
-            <CtxIconBtn icon="tableSelectAll" title="选整表" onClick={selectWholeTable} />
-            <CtxIconBtn
-              icon="tableHeaderRow"
-              title="标题行"
-              active={Boolean(snap?.headerRow)}
-              onClick={() => editor.chain().focus().toggleHeaderRow().run()}
-            />
-            <CtxIconBtn
-              icon="tableRepeatHeader"
-              title="跨页时自动重复表格标题行"
-              ariaLabel="重复表头"
-              active={repeatHeader}
-              onClick={toggleRepeatHeader}
-            />
+          <div className="ed-rb-stack">
+            <div className="ed-rb-row">
+              <CtxMedBtn icon="tableSelectAll" label="选整表" title="选整表" onClick={selectWholeTable} />
+              <CtxMedBtn
+                icon="tableHeaderRow"
+                label="标题行"
+                title="标题行"
+                active={Boolean(snap?.headerRow)}
+                onClick={() => editor.chain().focus().toggleHeaderRow().run()}
+              />
+            </div>
+            <div className="ed-rb-row">
+              <CtxMedBtn
+                icon="tableRepeatHeader"
+                label="重复表头"
+                title="跨页时自动重复表格标题行"
+                active={repeatHeader}
+                onClick={toggleRepeatHeader}
+              />
+            </div>
           </div>
         </CtxGroup>
         <CtxGroup label="行和列">
@@ -485,9 +495,9 @@ export function RibbonContextualPanels({
             </div>
             <div className="ed-rb-row">
               <div className="ed-rb-seg" role="group" aria-label="单元格水平对齐">
-                <CtxIconBtn icon="alignLeft" title="左对齐" ariaLabel="单元格左对齐" size={14} onClick={() => runEdCommand(editor, "alignLeft")} />
-                <CtxIconBtn icon="alignCenter" title="居中" ariaLabel="单元格居中" size={14} onClick={() => runEdCommand(editor, "alignCenter")} />
-                <CtxIconBtn icon="alignRight" title="右对齐" ariaLabel="单元格右对齐" size={14} onClick={() => runEdCommand(editor, "alignRight")} />
+                <CtxIconBtn icon="alignLeft" title="左对齐" ariaLabel="单元格左对齐" size={14} active={cellAlignLeft} onClick={() => runEdCommand(editor, "alignLeft")} />
+                <CtxIconBtn icon="alignCenter" title="居中" ariaLabel="单元格居中" size={14} active={cellAlignCenter} onClick={() => runEdCommand(editor, "alignCenter")} />
+                <CtxIconBtn icon="alignRight" title="右对齐" ariaLabel="单元格右对齐" size={14} active={cellAlignRight} onClick={() => runEdCommand(editor, "alignRight")} />
               </div>
               <div className="ed-rb-seg" role="group" aria-label="单元格垂直对齐">
                 <CtxIconBtn icon="vAlignTop" title="垂直靠上对齐" ariaLabel="靠上" size={14} active={activeCellVAlign === "top"} onClick={() => setCellVAlign("top")} />
@@ -499,9 +509,9 @@ export function RibbonContextualPanels({
         </CtxGroup>
         <CtxGroup label="边框预设">
           <div className="ed-rb-seg" role="group" aria-label="边框预设">
-            <CtxIconBtn icon="borderGrid" title="网格框" size={14} onClick={() => onApplyTablePreset("grid")} />
-            <CtxIconBtn icon="borderThreeLine" title="学术三线表" ariaLabel="三线表" size={14} onClick={() => onApplyTablePreset("three-line")} />
-            <CtxIconBtn icon="borderNone" title="无边框" size={14} onClick={() => onApplyTablePreset("none")} />
+            <CtxIconBtn icon="borderGrid" title="网格框" size={14} active={activeBorderPreset === "grid"} onClick={() => onApplyTablePreset("grid")} />
+            <CtxIconBtn icon="borderThreeLine" title="学术三线表" ariaLabel="三线表" size={14} active={activeBorderPreset === "three-line"} onClick={() => onApplyTablePreset("three-line")} />
+            <CtxIconBtn icon="borderNone" title="无边框" size={14} active={activeBorderPreset === "none"} onClick={() => onApplyTablePreset("none")} />
           </div>
         </CtxGroup>
         <CtxGroup label="单元格底纹">
@@ -577,6 +587,9 @@ export function RibbonContextualPanels({
     };
     const currentWrap = String(attrs.ooxmlWrap ?? "");
     const currentWidth = attrs.width ? String(attrs.width) : "";
+    const $imgResolved = editor.state.doc.resolve(imgPos);
+    const parentPara = $imgResolved.depth > 0 ? editor.state.doc.nodeAt($imgResolved.before($imgResolved.depth)) : null;
+    const imgAlign = String(parentPara?.attrs?.textAlign ?? "left");
     return (
       <>
         <CtxGroup label="调整">
@@ -597,22 +610,19 @@ export function RibbonContextualPanels({
           <div className="ed-rb-stack">
             <div className="ed-rb-row">
               <div className="ed-rb-seg" role="group" aria-label="图片对齐">
-                <CtxIconBtn icon="alignLeft" title="左对齐" ariaLabel="图片左对齐" size={14} onClick={() => setImageAlign("left")} />
-                <CtxIconBtn icon="alignCenter" title="居中" ariaLabel="图片居中" size={14} onClick={() => setImageAlign("center")} />
-                <CtxIconBtn icon="alignRight" title="右对齐" ariaLabel="图片右对齐" size={14} onClick={() => setImageAlign("right")} />
+                <CtxIconBtn icon="alignLeft" title="左对齐" ariaLabel="图片左对齐" size={14} active={imgAlign !== "center" && imgAlign !== "right"} onClick={() => setImageAlign("left")} />
+                <CtxIconBtn icon="alignCenter" title="居中" ariaLabel="图片居中" size={14} active={imgAlign === "center"} onClick={() => setImageAlign("center")} />
+                <CtxIconBtn icon="alignRight" title="右对齐" ariaLabel="图片右对齐" size={14} active={imgAlign === "right"} onClick={() => setImageAlign("right")} />
               </div>
-              <label className="ed-rb-field" title="环绕文字">
-                <ToolIcon name="wrapText" size={14} />
-                <select
-                  aria-label="图片环绕文字"
-                  value={currentWrap}
-                  onChange={(e) => updateImg({ ooxmlWrap: e.target.value || null })}
-                >
-                  {IMAGE_WRAP_OPTIONS.map((opt) => (
-                    <option key={opt.value || "inline"} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
-              </label>
+              <RibbonDropdown
+                icon="wrapText"
+                title="环绕文字"
+                ariaLabel="图片环绕文字"
+                value={currentWrap}
+                width={106}
+                options={IMAGE_WRAP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+                onChange={(val) => updateImg({ ooxmlWrap: val || null })}
+              />
             </div>
             <div className="ed-rb-row">
               <CtxIconBtn
@@ -671,22 +681,23 @@ export function RibbonContextualPanels({
               />
             </div>
             <div className="ed-rb-row">
-              <label className="ed-rb-field" title="四边统一裁剪百分比">
-                <ToolIcon name="crop" size={14} />
-                <select
-                  aria-label="图片裁剪预设"
-                  value={String(clampImageCropPercent(attrs.cropTop))}
-                  onChange={(e) => {
-                    const pct = clampImageCropPercent(e.target.value);
-                    updateImg({ cropTop: pct, cropRight: pct, cropBottom: pct, cropLeft: pct });
-                  }}
-                >
-                  <option value="0">无裁剪</option>
-                  <option value="5">四周 5%</option>
-                  <option value="10">四周 10%</option>
-                  <option value="15">四周 15%</option>
-                </select>
-              </label>
+              <RibbonDropdown
+                icon="crop"
+                title="四边统一裁剪百分比"
+                ariaLabel="图片裁剪预设"
+                value={String(clampImageCropPercent(attrs.cropTop))}
+                width={98}
+                options={[
+                  { value: "0", label: "无裁剪" },
+                  { value: "5", label: "四周 5%" },
+                  { value: "10", label: "四周 10%" },
+                  { value: "15", label: "四周 15%" },
+                ]}
+                onChange={(val) => {
+                  const pct = clampImageCropPercent(val);
+                  updateImg({ cropTop: pct, cropRight: pct, cropBottom: pct, cropLeft: pct });
+                }}
+              />
             </div>
           </div>
         </CtxGroup>
@@ -728,18 +739,15 @@ export function RibbonContextualPanels({
                   onChange={(e) => updateShape({ strokeColor: e.target.value.toUpperCase() })}
                 />
               </label>
-              <label className="ed-rb-field" title="轮廓粗细">
-                <ToolIcon name="strokeWeight" size={14} />
-                <select
-                  aria-label="轮廓粗细"
-                  value={String(sa.strokeWidthPx ?? 1.5)}
-                  onChange={(e) => updateShape({ strokeWidthPx: Number(e.target.value) })}
-                >
-                  {SHAPE_OUTLINE_WEIGHTS.map((w) => (
-                    <option key={w} value={w}>{w} pt</option>
-                  ))}
-                </select>
-              </label>
+              <RibbonDropdown
+                icon="strokeWeight"
+                title="轮廓粗细"
+                ariaLabel="轮廓粗细"
+                value={String(sa.strokeWidthPx ?? 1.5)}
+                width={84}
+                options={SHAPE_OUTLINE_WEIGHTS.map((w) => ({ value: String(w), label: `${w} pt` }))}
+                onChange={(val) => updateShape({ strokeWidthPx: Number(val) })}
+              />
             </div>
           </CtxGroup>
           <CtxGroup label="尺寸与旋转">
@@ -803,6 +811,10 @@ export function RibbonContextualPanels({
       };
       const curW = parseStylePx(paperStyle, "width");
       const curH = parseStylePx(paperStyle, "min-height");
+      const curBgMatch = /(?:^|;)\s*background(?:-color)?\s*:\s*(#[0-9a-fA-F]{6})/i.exec(paperStyle);
+      const curBorderMatch = /(?:^|;)\s*border-color\s*:\s*(#[0-9a-fA-F]{6})/i.exec(paperStyle);
+      const curBg = curBgMatch ? curBgMatch[1].toUpperCase() : "#FFFFFF";
+      const curBorder = curBorderMatch ? curBorderMatch[1].toUpperCase() : "#94A3B8";
       return (
         <>
           <CtxGroup label="文本框样式">
@@ -812,7 +824,7 @@ export function RibbonContextualPanels({
                 <input
                   type="color"
                   aria-label="文本框填充色"
-                  defaultValue="#FFFFFF"
+                  value={curBg}
                   onChange={(e) => updateTextBoxStyle("background", e.target.value.toUpperCase())}
                 />
               </label>
@@ -821,7 +833,7 @@ export function RibbonContextualPanels({
                 <input
                   type="color"
                   aria-label="文本框轮廓色"
-                  defaultValue="#94A3B8"
+                  value={curBorder}
                   onChange={(e) => updateTextBoxStyle("border-color", e.target.value.toUpperCase())}
                 />
               </label>
@@ -904,21 +916,21 @@ export function RibbonContextualPanels({
                 />
               </label>
               {onApplyHeaderFooterTemplate && headerFooterTemplates.length > 0 && (
-                <label className="ed-rb-field" title="页眉页脚模板">
-                  <ToolIcon name="headerFooter" size={14} />
-                  <select
-                    aria-label="页眉页脚模板"
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value) onApplyHeaderFooterTemplate(e.target.value);
-                    }}
-                  >
-                    <option value="">模板…</option>
-                    {headerFooterTemplates.map((tpl) => (
-                      <option key={tpl.id} value={tpl.id}>{tpl.label}</option>
-                    ))}
-                  </select>
-                </label>
+                <RibbonDropdown
+                  icon="headerFooter"
+                  title="页眉页脚模板"
+                  ariaLabel="页眉页脚模板"
+                  value=""
+                  displayLabel="模板"
+                  width={76}
+                  options={[
+                    { value: "", label: "模板…", disabled: true },
+                    ...headerFooterTemplates.map((tpl) => ({ value: tpl.id, label: tpl.label })),
+                  ]}
+                  onChange={(val) => {
+                    if (val) onApplyHeaderFooterTemplate(val);
+                  }}
+                />
               )}
             </div>
           </div>
@@ -988,20 +1000,21 @@ export function RibbonContextualPanels({
             </div>
             <div className="ed-rb-row">
               {onChangePageNumberFormat && (
-                <label className="ed-rb-field">
-                  <span>格式</span>
-                  <select
-                    aria-label="页眉页脚页码格式"
-                    value={pageNumberFormat}
-                    onChange={(e) => onChangePageNumberFormat(e.target.value)}
-                  >
-                    <option value="decimal">1, 2, 3</option>
-                    <option value="upperRoman">I, II, III</option>
-                    <option value="lowerRoman">i, ii, iii</option>
-                    <option value="upperLetter">A, B, C</option>
-                    <option value="lowerLetter">a, b, c</option>
-                  </select>
-                </label>
+                <RibbonDropdown
+                  icon="pageNumber"
+                  title="页眉页脚页码格式"
+                  ariaLabel="页眉页脚页码格式"
+                  value={pageNumberFormat}
+                  width={92}
+                  options={[
+                    { value: "decimal", label: "1, 2, 3" },
+                    { value: "upperRoman", label: "I, II, III" },
+                    { value: "lowerRoman", label: "i, ii, iii" },
+                    { value: "upperLetter", label: "A, B, C" },
+                    { value: "lowerLetter", label: "a, b, c" },
+                  ]}
+                  onChange={(val) => onChangePageNumberFormat(val)}
+                />
               )}
               {onChangePageNumberStart && (
                 <label className="ed-rb-field">
