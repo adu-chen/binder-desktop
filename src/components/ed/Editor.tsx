@@ -3128,6 +3128,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onOpenCommentsPanel={editFormat === "html" ? () => setCommentsPanelOpen((v) => !v) : undefined}
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode((v) => !v)}
+        headerFooterActive={Boolean(hfEdit)}
+        onToggleHeaderFooter={editFormat === "html" ? (open) => setHfEdit(open ? { kind: "header" } : null) : undefined}
       />
       {layoutError && <div className="ed-inline-banner" role="alert">
         <span>页面布局不可用：{layoutError}。编辑内容已保留。</span>

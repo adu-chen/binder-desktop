@@ -282,6 +282,75 @@ export const ProtectedDocxObject = Node.create({
           target.addEventListener("click", select);
           outline.append(target);
         }
+        // 8 向拖拽调宽高手柄（ED-X-R-08 Phase 1：补齐文本框自由缩放能力）
+        for (const gripEdge of ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const) {
+          const grip = document.createElement("button");
+          grip.type = "button";
+          grip.tabIndex = -1;
+          grip.className = `ed-textbox-grip ed-textbox-grip-${gripEdge}`;
+          grip.dataset.edge = gripEdge;
+          grip.setAttribute("aria-label", "调整文本框尺寸");
+          grip.title = "拖拽调整文本框尺寸";
+          grip.addEventListener("pointerdown", (down) => {
+            if (down.button !== 0 || !editor.isEditable) return;
+            down.preventDefault();
+            down.stopPropagation();
+            const box = body.getBoundingClientRect();
+            if (!box.width || !box.height) return;
+            const startX = down.clientX;
+            const startY = down.clientY;
+            const startW = Math.round(box.width);
+            const startH = Math.round(box.height);
+            let nextW = startW;
+            let nextH = startH;
+            const applyPreview = (ev: PointerEvent) => {
+              if (ev.pointerId !== down.pointerId) return;
+              if (/[ew]/.test(gripEdge)) {
+                const dx = (ev.clientX - startX) * (gripEdge.includes("w") ? -1 : 1);
+                nextW = Math.max(80, Math.min(800, Math.round(startW + dx)));
+                body.style.width = `${nextW}px`;
+              }
+              if (/[ns]/.test(gripEdge)) {
+                const dy = (ev.clientY - startY) * (gripEdge.includes("n") ? -1 : 1);
+                nextH = Math.max(40, Math.min(800, Math.round(startH + dy)));
+                body.style.minHeight = `${nextH}px`;
+              }
+            };
+            const cleanup = () => {
+              grip.onpointermove = grip.onpointerup = grip.onlostpointercapture = null;
+            };
+            grip.setPointerCapture(down.pointerId);
+            grip.onpointermove = applyPreview;
+            grip.onlostpointercapture = () => {
+              cleanup();
+              body.style.cssText = current.attrs.paperStyle;
+            };
+            grip.onpointerup = (up) => {
+              if (up.pointerId !== down.pointerId) return;
+              applyPreview(up);
+              cleanup();
+              const pos = getPos();
+              if (typeof pos !== "number") return;
+              const fresh = editor.state.doc.nodeAt(pos);
+              if (!fresh || fresh.type.name !== "protectedDocxObject") return;
+              const decls = String(fresh.attrs.paperStyle ?? "")
+                .split(";")
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .filter((d) => {
+                  const k = d.split(":")[0]?.trim().toLowerCase();
+                  return k !== "width" && k !== "min-height";
+                });
+              decls.push(`width:${nextW}px`, `min-height:${nextH}px`);
+              editor.view.dispatch(
+                editor.state.tr
+                  .setMeta("allowProtectedMutation", true)
+                  .setNodeMarkup(pos, undefined, { ...fresh.attrs, paperStyle: decls.join("; ") }),
+              );
+            };
+          });
+          outline.append(grip);
+        }
         const frame = document.createElement("div");
         frame.className = "ed-textbox-frame";
         frame.append(body, outline);

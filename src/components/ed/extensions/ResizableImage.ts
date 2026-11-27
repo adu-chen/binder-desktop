@@ -189,6 +189,25 @@ export const ResizableImage = Image.extend({
         parseHTML: (el) => el.getAttribute("data-fnplot-spec") || decodeFnPlotSpecFromAlt(el.getAttribute("alt")),
         renderHTML: (attrs) => (attrs.fnPlotSpec ? { "data-fnplot-spec": String(attrs.fnPlotSpec) } : {}),
       },
+      /** 图片旋转角度（0/90/180/270）与水平/垂直翻转。 */
+      rotation: {
+        default: 0,
+        parseHTML: (el) => {
+          const v = Number(el.getAttribute("data-rotation") ?? 0);
+          return Number.isFinite(v) ? ((v % 360) + 360) % 360 : 0;
+        },
+        renderHTML: (attrs) => (Number(attrs.rotation) ? { "data-rotation": String(Number(attrs.rotation)) } : {}),
+      },
+      flipH: {
+        default: false,
+        parseHTML: (el) => el.getAttribute("data-flip-h") === "1",
+        renderHTML: (attrs) => (attrs.flipH ? { "data-flip-h": "1" } : {}),
+      },
+      flipV: {
+        default: false,
+        parseHTML: (el) => el.getAttribute("data-flip-v") === "1",
+        renderHTML: (attrs) => (attrs.flipV ? { "data-flip-v": "1" } : {}),
+      },
     };
   },
 
@@ -213,6 +232,17 @@ export const ResizableImage = Image.extend({
         const clip = imageClipPathFromCrop(current.attrs);
         if (clip) img.style.clipPath = clip;
         else img.style.removeProperty("clip-path");
+        const wrapMode = typeof current.attrs.ooxmlWrap === "string" ? current.attrs.ooxmlWrap.trim() : "";
+        if (wrapMode) wrap.dataset.ooxmlWrap = wrapMode;
+        else delete wrap.dataset.ooxmlWrap;
+        const rot = Number(current.attrs.rotation ?? 0);
+        const sx = current.attrs.flipH ? -1 : 1;
+        const sy = current.attrs.flipV ? -1 : 1;
+        const transforms: string[] = [];
+        if (rot) transforms.push(`rotate(${rot}deg)`);
+        if (sx !== 1 || sy !== 1) transforms.push(`scale(${sx}, ${sy})`);
+        if (transforms.length > 0) img.style.transform = transforms.join(" ");
+        else img.style.removeProperty("transform");
       };
       syncImg();
 

@@ -1,5 +1,5 @@
 import StarterKit from "@tiptap/starter-kit";
-import { Extension, type Extensions } from "@tiptap/core";
+import { Extension, Node as TiptapNode, type Extensions } from "@tiptap/core";
 import { Code } from "@tiptap/extension-code";
 import { Link } from "@tiptap/extension-link";
 import { ResizableImage } from "./ResizableImage";
@@ -19,7 +19,7 @@ import { TableMap } from "@tiptap/pm/tables";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { CharacterCount } from "@tiptap/extension-character-count";
-import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
+import { BulletList, OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import { Markdown } from "@tiptap/markdown";
 import { BlockIdExtension } from "./BlockIdExtension";
 import { OoxmlNativeAttrsExtension } from "./OoxmlNativeAttrsExtension";
@@ -239,15 +239,68 @@ const BinderTableHeader = TableHeader.extend({
  *  - 部分支持（保留并明示）：文本颜色(TextStyle+Color)/字体(FontFamily)/字号(FontSize)；
  *  - 增强：高亮/上下标(Highlight/Sub/Superscript)。
  */
+/** 行内注音节点（拼音指南 <ruby>文字<rt>pīn yīn</rt></ruby>）。 */
+const RubyNode = TiptapNode.create({
+  name: "ruby",
+  inline: true,
+  group: "inline",
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return {
+      base: { default: "" },
+      reading: { default: "" },
+    };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "ruby",
+        getAttrs: (el) => {
+          if (!(el instanceof HTMLElement)) return false;
+          const rt = el.querySelector("rt")?.textContent?.trim() ?? "";
+          const clone = el.cloneNode(true) as HTMLElement;
+          clone.querySelectorAll("rt, rp").forEach((n) => n.remove());
+          const base = clone.textContent?.trim() ?? "";
+          return base ? { base, reading: rt } : false;
+        },
+      },
+    ];
+  },
+  renderHTML({ node }) {
+    const base = String(node.attrs.base ?? "");
+    const reading = String(node.attrs.reading ?? "");
+    return ["ruby", { "data-type": "ruby" }, base, ["rt", {}, reading]];
+  },
+});
+
 export function buildEditorExtensions(): Extensions {
   return [
     ObjectSelection,
     ColumnChart,
     Shape,
+    RubyNode,
     // 基础富文本；禁用 v3 StarterKit 自带 link/underline/code，改用下方独立配置（避免重复扩展报错，并解除 code 的排他性）。
     StarterKit.configure({
-      link: false, underline: false, code: false, orderedList: false,
+      link: false, underline: false, code: false, bulletList: false, orderedList: false,
       trailingNode: { notAfter: ["protectedDocxObject"] },
+    }),
+    BulletList.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          bulletStyle: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-bullet-style") || null,
+            renderHTML: (attrs) => {
+              const st = attrs.bulletStyle as string | null;
+              if (!st) return {};
+              const cssType = st === "diamond" ? "'◆ '" : st === "check" ? "'✓ '" : st;
+              return { "data-bullet-style": st, style: `list-style-type: ${cssType}` };
+            },
+          },
+        };
+      },
     }),
     OrderedList.extend({
       addAttributes() {
@@ -285,12 +338,44 @@ export function buildEditorExtensions(): Extensions {
     ImageIdExtension,
     Link.configure({ openOnClick: false }),
     // 文本样式族（顺序：TextStyle 先于依赖它的 Color/FontFamily/FontSize）。
-    TextStyle,
+    TextStyle.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          letterSpacing: {
+            default: null,
+            parseHTML: (el) => (el instanceof HTMLElement && el.style.letterSpacing ? el.style.letterSpacing : null),
+            renderHTML: (attrs) => (attrs.letterSpacing ? { style: `letter-spacing: ${attrs.letterSpacing}` } : {}),
+          },
+        };
+      },
+    }),
     Color,
     FontFamily,
     FontSize,
     TextAlign.configure({ types: ["heading", "paragraph"] }),
-    Underline,
+    Underline.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          decorationStyle: {
+            default: null,
+            parseHTML: (el) => {
+              if (!(el instanceof HTMLElement)) return null;
+              return el.getAttribute("data-underline-style") || el.style.textDecorationStyle || null;
+            },
+            renderHTML: (attrs) => {
+              if (!attrs.decorationStyle) return {};
+              const st = String(attrs.decorationStyle);
+              return {
+                "data-underline-style": st,
+                style: `text-decoration-line: underline; text-decoration-style: ${st}`,
+              };
+            },
+          },
+        };
+      },
+    }),
     Subscript,
     Superscript,
     Highlight.extend({

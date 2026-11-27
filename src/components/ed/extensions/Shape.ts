@@ -68,8 +68,38 @@ export const Shape = Node.create({
         cx: width / 2, cy: height / 2, rx: width / 2, ry: height / 2,
         fill, stroke, "stroke-width": strokeWidth,
       }];
-    } else if (preset === "callout") {
-      // 标注框：矩形 + 左下角尾巴（比例近似，未解析 adjust 值）。
+    } else if (preset === "diamond" || preset === "flowDecision") {
+      const d = `M${width / 2},0 L${width},${height / 2} L${width / 2},${height} L0,${height / 2} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "triangle") {
+      const d = `M${width / 2},0 L${width},${height} L0,${height} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "rightTriangle") {
+      const d = `M0,0 L${width},${height} L0,${height} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "parallelogram" || preset === "flowData") {
+      const slant = Math.min(24, width * 0.18);
+      const d = `M${slant},0 H${width} L${width - slant},${height} H0 Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "trapezoid") {
+      const inset = Math.min(24, width * 0.16);
+      const d = `M${inset},0 H${width - inset} L${width},${height} H0 Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "flowTerminator") {
+      graphic = ["rect", {
+        x: 0, y: 0, width, height,
+        rx: height / 2, ry: height / 2,
+        fill, stroke, "stroke-width": strokeWidth,
+      }];
+    } else if (preset === "flowDocument") {
+      const wave = Math.min(16, height * 0.18);
+      const d = `M0,0 H${width} V${height - wave} Q${width * 0.75},${height - wave * 2} ${width * 0.5},${height - wave} T0,${height - wave} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "flowPreparation") {
+      const inset = Math.min(22, width * 0.16);
+      const d = `M${inset},0 H${width - inset} L${width},${height / 2} L${width - inset},${height} H${inset} L0,${height / 2} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "callout" || preset === "roundCallout") {
       const tailW = Math.max(8, width * 0.16);
       const tailH = Math.max(8, height * 0.22);
       const path = [
@@ -77,6 +107,9 @@ export const Shape = Node.create({
         `M${width * 0.18},${height} L${width * 0.1},${height + tailH} L${width * 0.18 + tailW},${height} Z`,
       ].join(" ");
       graphic = ["path", { d: path, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "cloudCallout") {
+      const d = `M${width * 0.2},${height * 0.75} C${width * 0.02},${height * 0.72} ${width * 0.02},${height * 0.32} ${width * 0.22},${height * 0.28} C${width * 0.28},${height * 0.05} ${width * 0.62},${height * 0.05} ${width * 0.72},${height * 0.24} C${width * 0.96},${height * 0.24} ${width * 0.98},${height * 0.68} ${width * 0.78},${height * 0.74} C${width * 0.7},${height * 0.92} ${width * 0.32},${height * 0.92} ${width * 0.2},${height * 0.75} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
     } else if (preset === "arrowCallout") {
       // 向下箭头标注：矩形 + 底部箭头。
       const arrowW = Math.max(16, width * 0.3);
@@ -87,11 +120,25 @@ export const Shape = Node.create({
         `L${width / 2 - arrowW / 2},${height + headH} V${height} H0 Z`,
       ].join(" ");
       graphic = ["path", { d: path, fill, stroke, "stroke-width": strokeWidth }];
-    } else if (preset === "line" || preset === "arrow") {
+    } else if (preset === "line") {
       graphic = ["line", {
         x1: 0, y1: height / 2, x2: width, y2: height / 2,
         stroke, "stroke-width": strokeWidth,
       }];
+    } else if (preset === "arrow") {
+      const ah = Math.min(10, height * 0.25);
+      const d = `M0,${height / 2} H${width} M${width - ah},${height / 2 - ah * 0.6} L${width},${height / 2} L${width - ah},${height / 2 + ah * 0.6}`;
+      graphic = ["path", { d, fill: "none", stroke, "stroke-width": Math.max(1.5, strokeWidth) }];
+    } else if (preset === "doubleArrow") {
+      const ah = Math.min(10, height * 0.25);
+      const d = `M0,${height / 2} H${width} M${ah},${height / 2 - ah * 0.6} L0,${height / 2} L${ah},${height / 2 + ah * 0.6} M${width - ah},${height / 2 - ah * 0.6} L${width},${height / 2} L${width - ah},${height / 2 + ah * 0.6}`;
+      graphic = ["path", { d, fill: "none", stroke, "stroke-width": Math.max(1.5, strokeWidth) }];
+    } else if (preset === "elbowConnector") {
+      const d = `M0,${height * 0.25} H${width / 2} V${height * 0.75} H${width}`;
+      graphic = ["path", { d, fill: "none", stroke, "stroke-width": Math.max(1.5, strokeWidth) }];
+    } else if (preset === "curvedConnector") {
+      const d = `M0,${height * 0.75} C${width * 0.35},${height * 0.1} ${width * 0.65},${height * 0.9} ${width},${height * 0.25}`;
+      graphic = ["path", { d, fill: "none", stroke, "stroke-width": Math.max(1.5, strokeWidth) }];
     } else {
       graphic = ["rect", {
         x: 0, y: 0, width, height,

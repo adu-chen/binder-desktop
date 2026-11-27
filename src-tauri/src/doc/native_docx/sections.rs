@@ -31,6 +31,8 @@ fn classify_paper_size(w_twips: u32, h_twips: u32) -> &'static str {
         "Legal"
     } else if near(short, long, 16838, 23811) {
         "A3"
+    } else if near(short, long, 10318, 14570) {
+        "B5"
     } else if near(short, long, 8391, 11906) {
         "A5"
     } else {
@@ -43,6 +45,7 @@ pub(super) fn paper_size_portrait_twips(paper: &str) -> (u32, u32) {
         "Letter" => (12240, 15840),
         "Legal" => (12240, 20160),
         "A3" => (16838, 23811),
+        "B5" => (10318, 14570),
         "A5" => (8391, 11906),
         _ => (11906, 16838),
     }

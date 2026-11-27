@@ -458,7 +458,7 @@ describe("EditorToolbar · 格式工具集", () => {
     openRibbonTab("开始");
 
     // 快速样式切换为文档标题 (Title)
-    fireEvent.change(screen.getByLabelText("块类型"), { target: { value: "title" } });
+    fireEvent.click(screen.getByTitle("样式：文档标题 (28pt 居中)"));
     expect(setParagraph).toHaveBeenCalled();
     expect(updateAttributes).toHaveBeenCalledWith(
       "paragraph",
@@ -473,8 +473,8 @@ describe("EditorToolbar · 格式工具集", () => {
     fireEvent.click(screen.getByTitle("增大字号"));
     expect(setFontSize).toHaveBeenCalledWith("14pt");
 
-    // 段落行距与首行缩进
-    fireEvent.change(screen.getByLabelText("行距"), { target: { value: "1.5" } });
+    // 段落行距与首行缩进（升级为下拉图标菜单）
+    fireEvent.click(screen.getByTitle("行距 1.5 倍"));
     expect(updateAttributes).toHaveBeenCalledWith("paragraph", { lineHeight: "1.5" });
     fireEvent.click(screen.getByTitle("首行缩进 2字符"));
     expect(updateAttributes).toHaveBeenCalledWith("paragraph", { textIndent: "2em" });
@@ -495,16 +495,26 @@ describe("EditorToolbar · 格式工具集", () => {
 
     // 标题切换清除残留 docxStyleId/docxStyleRole
     openRibbonTab("开始");
-    fireEvent.change(screen.getByLabelText("块类型"), { target: { value: "h2" } });
+    fireEvent.click(screen.getByTitle("样式：标题 2"));
     expect(updateAttributes).toHaveBeenCalledWith(
       "heading",
       expect.objectContaining({ docxStyleId: null, docxStyleRole: null }),
     );
 
-    // Ribbon 分类筛选：切换到“插入”时仅展示插入组，隐藏文字/段落组
+    // Ribbon 分类筛选：切换到“插入”时展示清晰分类的插入组（方案 A），隐藏文字/段落组，且无旧版文字胶囊残留
     fireEvent.click(screen.getByRole("tab", { name: "插入" }));
-    expect(screen.getAllByLabelText("插入内容").length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText("表格与插图").length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText("块与链接").length).toBeGreaterThan(0);
     expect(screen.queryAllByLabelText("文字格式")).toHaveLength(0);
+    expect(document.querySelectorAll(".ed-rb-group-label").length).toBeGreaterThan(0);
+    expect(document.querySelectorAll(".ed-rb-pill")).toHaveLength(0);
+    expect(document.querySelectorAll(".ed-rb-ctx-group")).toHaveLength(0);
+
+    // 视图标签页使用分段图标组控制缩放，不再渲染纯文字胶囊
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    expect(screen.getByRole("group", { name: "缩放控制" }).classList.contains("ed-rb-seg")).toBe(true);
+    expect(screen.getByTitle("缩小视图")).toBeTruthy();
+    expect(screen.getByTitle("放大视图")).toBeTruthy();
   });
 
   it("原生 OOXML 插入控件（封面/目录/边框底纹框/公式）、受控插图选择、字体禁用清单与页面设置/视图辅助边界隔离", async () => {
@@ -1803,7 +1813,7 @@ describe("DOCX2-TOOLBAR-P0-P1-01: P0+P1 工具栏能力补齐", () => {
     }
   });
 
-  it("EditorToolbar 暴露文档主题、段落分页控制、空白页/分隔线、文档质检、专注模式与横滚按钮", async () => {
+  it("EditorToolbar 暴露文档主题、段落分页控制、空白页/分隔线、文档质检、专注模式，且不再渲染横滚箭头", async () => {
     const { EditorToolbar } = await import("./EditorToolbar");
     const { Editor } = await import("@tiptap/core");
     const { buildEditorExtensions } = await import("./extensions");
@@ -1832,11 +1842,11 @@ describe("DOCX2-TOOLBAR-P0-P1-01: P0+P1 工具栏能力补齐", () => {
         />,
       );
 
-      // 开始 Tab：文档主题 + 段落分页控制 + 左右横滚按钮
+      // 开始 Tab：文档主题 + 段落分页控制；工具栏不再渲染左右横滚箭头
       fireEvent.click(screen.getByRole("tab", { name: "开始" }));
-      expect(screen.getByLabelText("向左滚动工具栏")).toBeTruthy();
-      expect(screen.getByLabelText("向右滚动工具栏")).toBeTruthy();
-      expect(screen.getByLabelText("文档主题")).toBeTruthy();
+      expect(screen.queryByLabelText("向左滚动工具栏")).toBeNull();
+      expect(screen.queryByLabelText("向右滚动工具栏")).toBeNull();
+      expect(screen.getAllByLabelText("文档主题")[0]).toBeTruthy();
       const spacingSummary = screen.getAllByLabelText("段落间距 / 边框")[0];
       const detailsEl = spacingSummary.closest("details");
       if (detailsEl) detailsEl.open = true;
@@ -1931,12 +1941,10 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
         />,
       );
 
-      // 开始 Tab：中西文混排 + 编号样式
+      // 开始 Tab：文档主题大按钮（合并原混排入口）+ 有序列表分裂编号样式
       fireEvent.click(screen.getByRole("tab", { name: "开始" }));
-      const pairSelect = screen.getByLabelText("中西文混排字体") as HTMLSelectElement;
-      fireEvent.change(pairSelect, { target: { value: "official" } });
-      const listSelect = screen.getByLabelText("编号样式") as HTMLSelectElement;
-      fireEvent.change(listSelect, { target: { value: "I" } });
+      expect(screen.getAllByLabelText("文档主题")[0]).toBeTruthy();
+      fireEvent.click(screen.getByTitle("编号样式 I, II, III"));
       expect(editor.isActive("orderedList")).toBe(true);
       expect(editor.getAttributes("orderedList").type).toBe("I");
 

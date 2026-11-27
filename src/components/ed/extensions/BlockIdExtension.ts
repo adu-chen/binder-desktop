@@ -293,9 +293,40 @@ export const BlockIdExtension = Extension.create({
           },
           borderBottom: {
             default: null,
-            parseHTML: (el) => extractRawStyleProp(el, "border-bottom"),
+            parseHTML: (el) => {
+              const all = extractRawStyleProp(el, "border");
+              if (all) return `all:${all}`;
+              const top = extractRawStyleProp(el, "border-top");
+              if (top) return `top:${top}`;
+              const left = extractRawStyleProp(el, "border-left");
+              if (left) return `left:${left}`;
+              const right = extractRawStyleProp(el, "border-right");
+              if (right) return `right:${right}`;
+              return extractRawStyleProp(el, "border-bottom");
+            },
+            renderHTML: (attrs) => {
+              const raw = attrs.borderBottom ? String(attrs.borderBottom) : "";
+              if (!raw) return {};
+              if (raw.startsWith("all:")) return { style: `border: ${raw.slice(4)}; padding: 4px 8px` };
+              if (raw.startsWith("top:")) return { style: `border-top: ${raw.slice(4)}` };
+              if (raw.startsWith("left:")) return { style: `border-left: ${raw.slice(5)}; padding-left: 8px` };
+              if (raw.startsWith("right:")) return { style: `border-right: ${raw.slice(6)}; padding-right: 8px` };
+              return { style: `border-bottom: ${raw}` };
+            },
+          },
+          textAlignLast: {
+            default: null,
+            parseHTML: (el) =>
+              el.getAttribute("data-align-distributed") === "1"
+                ? "justify"
+                : extractRawStyleProp(el, "text-align-last"),
             renderHTML: (attrs) =>
-              attrs.borderBottom ? { style: `border-bottom: ${attrs.borderBottom}` } : {},
+              attrs.textAlignLast
+                ? {
+                    "data-align-distributed": "1",
+                    style: `text-align: justify; text-align-last: ${attrs.textAlignLast}; text-justify: inter-character`,
+                  }
+                : {},
           },
 
         },

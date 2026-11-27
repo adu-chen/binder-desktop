@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-11-26T17:00:45.704Z -->
+<!-- 最后生成时间：2026-11-26T21:52:23.714Z -->
 
 ### 模块编码表
 
@@ -1133,10 +1133,10 @@
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-014                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sdt.rs             | 216  | -               |
 | BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-213                                              | QUERY  | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sdt.rs             | 250  | -               |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-218                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sdt.rs             | 320  | -               |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-199                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sections.rs        | 317  | -               |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-016                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sections.rs        | 562  | -               |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-018                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sections.rs        | 750  | -               |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-019                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sections.rs        | 798  | -               |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-199                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sections.rs        | 320  | -               |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-016                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sections.rs        | 565  | -               |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-018                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sections.rs        | 753  | -               |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-019                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/sections.rs        | 801  | -               |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-003                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/styles.rs          | 90   | -               |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-002                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/styles.rs          | 522  | -               |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-004                                                 | RB     | BR-DOC-DATA-002                                                                     | src-tauri/src/doc/native_docx/styles.rs          | 782  | -               |
@@ -1256,7 +1256,7 @@
 | BR-ED-DATA-007-RB-ED-ED-EDIT-018                                                                                  | RB     | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005                    | src/services/edTableOps.ts                                | 417  | DE-DIFF         |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014                                                                              | EFFECT | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005                    | src/services/edTableOps.ts                                | 465  | DE-DIFF         |
 | BR-ED-STATE-001-RB-ED-ED-EDIT-002                                                                                 | RB     | BR-ED-STATE-001                                                       | src/store/edStore.ts                                      | 293  | -               |
-| BR-ED-DATA-012-IO-ED-ED-EDIT-120                                                                                  | IO     | BR-ED-DATA-012                                                        | src/store/edViewPrefsStore.ts                             | 248  | -               |
+| BR-ED-DATA-012-IO-ED-ED-EDIT-120                                                                                  | IO     | BR-ED-DATA-012                                                        | src/store/edViewPrefsStore.ts                             | 254  | -               |
 | BR-ED-DATA-005-QUERY-ED-ED-EDIT-009                                                                               | QUERY  | BR-ED-DATA-005 term_ref: TERM-ED-006, TERM-ED-004                     | src-tauri/src/ag/blocks.rs                                | 1199 | -               |
 
 #### IPC-CALL
@@ -2160,10 +2160,10 @@
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-014                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/sdt.rs                | 216  |
 | BR-DOC-DATA-002-QUERY-DOC-DOC-CONVERT-213                                              | QUERY  | DOC-CONVERT | src-tauri/src/doc/native_docx/sdt.rs                | 250  |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-218                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/sdt.rs                | 320  |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-199                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/sections.rs           | 317  |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-016                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/sections.rs           | 562  |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-018                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/sections.rs           | 750  |
-| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-019                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/sections.rs           | 798  |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-199                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/sections.rs           | 320  |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-016                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/sections.rs           | 565  |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-018                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/sections.rs           | 753  |
+| BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-019                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/sections.rs           | 801  |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-003                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/styles.rs             | 90   |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-002                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/styles.rs             | 522  |
 | BR-DOC-DATA-002-RB-DOC-DOC-CONVERT-004                                                 | RB     | DOC-CONVERT | src-tauri/src/doc/native_docx/styles.rs             | 782  |
@@ -2447,7 +2447,7 @@
 | codes                                | type   | chain   | 文件                            | 行号  |
 | ------------------------------------ | ------ | ------- | ----------------------------- | --- |
 | BR-ED-DATA-012-EFFECT-ED-ED-EDIT-121 | EFFECT | ED-EDIT | src/components/ed/Editor.tsx  | 996 |
-| BR-ED-DATA-012-IO-ED-ED-EDIT-120     | IO     | ED-EDIT | src/store/edViewPrefsStore.ts | 248 |
+| BR-ED-DATA-012-IO-ED-ED-EDIT-120     | IO     | ED-EDIT | src/store/edViewPrefsStore.ts | 254 |
 
 #### BR-ED-STATE-001
 

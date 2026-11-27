@@ -3994,9 +3994,11 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   color: var(--ink-2);
   cursor: pointer;
   flex: 0 0 auto;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
 .ed-rb-icon-btn:hover:not(:disabled) { background: var(--bg-overlay); color: var(--ink); }
-.ed-rb-icon-btn.active { background: var(--bg-sunken); color: var(--ink); border-color: var(--rule); }
+.ed-rb-icon-btn.active { background: var(--rust-bg); color: var(--rust); border-color: var(--rust-tint); }
+.ed-rb-icon-btn.danger:hover:not(:disabled) { background: var(--rust-bg); color: var(--rust); }
 .ed-rb-icon-btn:disabled { opacity: 0.35; cursor: default; }
 .ed-rb-icon { display: block; flex: 0 0 auto; }
 .ed-rb-save-state {
@@ -4065,12 +4067,13 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   color: var(--ink-4);
 }
 
+/* 方案 C：卡片分组精工 Ribbon（Crafted Card-Group Ribbon），白底卡片仅包裹控件区，底部分组标题落于卡片下方暖纸底面；隐藏横向滚动条但保留触控板/滚轮横滚 */
 .ed-rb-ribbon {
-  flex: 0 0 68px;
-  height: 68px;
+  flex: 0 0 84px;
+  height: 84px;
   display: flex;
   align-items: stretch;
-  background: var(--bg-elevated);
+  background: var(--bg-page);
   border-bottom: 0.5px solid var(--rule);
   position: relative;
   min-width: 0;
@@ -4082,50 +4085,112 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   height: 100%;
   display: flex;
   align-items: stretch;
-  padding-right: 38px;
+  gap: 8px;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
-  padding: 2px 42px 1px 6px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ink-6) transparent;
+  padding: 5px 10px 4px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-.ed-rb-scroll::-webkit-scrollbar { height: 4px; }
-.ed-rb-scroll::-webkit-scrollbar-thumb { background: var(--ink-6); border-radius: 3px; }
+.ed-rb-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
 .ed-rb-group {
   display: flex;
-  align-items: center;
-  min-height: 60px;
-  padding: 0 6px;
-  border-right: 0.5px solid var(--rule);
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  border: 0;
   flex: 0 0 auto;
 }
-.ed-rb-group:first-child { padding-left: 2px; }
-.ed-rb-group:last-child { border-right: 0; }
+.ed-rb-group-body {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 1 1 auto;
+  padding: 4px 8px;
+  background: var(--bg-card);
+  border: 0.5px solid var(--rule);
+  border-radius: 5px;
+  box-shadow: 0 1px 2px rgba(14, 12, 10, 0.035);
+}
+.ed-rb-group-label {
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  color: var(--ink-4);
+  text-align: center;
+  white-space: nowrap;
+  padding: 0 2px;
+  margin: 0;
+  user-select: none;
+}
 .ed-rb-row { display: flex; align-items: center; gap: 2px; }
-.ed-rb-stack { display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+.ed-rb-stack { display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+
+/* 紧凑分段图标组（对齐/边框/缩放） */
+.ed-rb-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: var(--r-2);
+  background: var(--bg-page);
+  border: 0.5px solid var(--rule-faint);
+  flex: 0 0 auto;
+}
+.ed-rb-seg .ed-rb-icon-btn {
+  width: 24px;
+  height: 20px;
+  border-radius: var(--r-1);
+}
+.ed-rb-seg .ed-rb-icon-btn.active {
+  background: var(--bg-card);
+  color: var(--rust);
+  border-color: var(--rule);
+}
+.ed-rb-zoom-readout {
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-rb-zoom-readout:hover { background: var(--bg-overlay); color: var(--ink); }
 
 .ed-rb-big {
-  width: 56px;
-  height: 56px;
+  min-width: 44px;
+  height: 46px;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  padding: 4px 3px 3px;
+  padding: 4px 5px 2px;
   border: 1px solid transparent;
-  border-radius: var(--r-1);
+  border-radius: var(--r-2);
   background: transparent;
   color: var(--ink-2);
   font-family: var(--font-sans);
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1.1;
   cursor: pointer;
   flex: 0 0 auto;
+  white-space: nowrap;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
 .ed-rb-big:hover:not(:disabled) { background: var(--bg-overlay); color: var(--ink); }
-.ed-rb-big.active { background: var(--bg-sunken); border-color: var(--rule); color: var(--ink); }
+.ed-rb-big.active { background: var(--rust-bg); border-color: var(--rust-tint); color: var(--rust); }
 .ed-rb-big:disabled { opacity: 0.35; cursor: default; }
 .ed-rb-big > span { text-align: center; }
 
@@ -4134,17 +4199,20 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 0 5px;
+  padding: 0 6px;
   border: 1px solid transparent;
   border-radius: var(--r-1);
   background: transparent;
   color: var(--ink-2);
-  font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-family: var(--font-sans);
+  font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
-.ed-rb-med:hover { background: var(--bg-overlay); color: var(--ink); }
+.ed-rb-med:hover:not(:disabled) { background: var(--bg-overlay); color: var(--ink); }
+.ed-rb-med.active { background: var(--rust-bg); border-color: var(--rust-tint); color: var(--rust); font-weight: 500; }
+.ed-rb-med:disabled { opacity: 0.35; cursor: default; }
 
 .ed-rb-field {
   display: inline-flex;
@@ -4158,18 +4226,41 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 }
 .ed-rb-field > span { max-width: 58px; overflow: hidden; text-overflow: ellipsis; }
 .ed-rb-field select,
-.ed-rb-select {
+.ed-rb-select,
+.ed-rb-row > select {
+  -webkit-appearance: none;
+  appearance: none;
   height: 22px;
-  max-width: 122px;
-  padding: 0 16px 0 5px;
+  max-width: 118px;
+  padding: 0 18px 0 6px;
   border: 0.5px solid var(--rule);
   border-radius: var(--r-1);
-  background: var(--bg-card);
+  background-color: var(--bg-elevated);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-opacity='0.55' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 5px center;
+  background-size: 10px 10px;
   color: var(--ink-2);
   font-family: var(--font-sans);
-  font-size: 10px;
+  font-size: 10.5px;
+  line-height: 20px;
   cursor: pointer;
+  transition: border-color 110ms ease, background-color 110ms ease;
 }
+.ed-rb-field select:hover,
+.ed-rb-select:hover,
+.ed-rb-row > select:hover {
+  border-color: var(--rule-strong);
+}
+.ed-rb-field select:focus-visible,
+.ed-rb-select:focus-visible,
+.ed-rb-row > select:focus-visible {
+  outline: none;
+  border-color: var(--rust);
+}
+.ed-rb-select-font { width: 92px; }
+.ed-rb-select-size { width: 72px; }
+.ed-rb-select-compact { max-width: 72px; }
 .ed-rb-field input:not([type="color"]),
 .ed-rb-input {
   height: 22px;
@@ -4233,29 +4324,29 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .ed-rb-style.active { border-color: var(--rust); background: var(--rust-bg); color: var(--ink); font-weight: 600; }
 
 .ed-rb-pin {
-  position: absolute;
-  top: 4px;
-  right: 6px;
-  width: 24px;
-  height: 24px;
+  margin-left: 6px;
+  width: 22px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: 0.5px solid var(--rule);
   border-radius: var(--r-1);
-  background: var(--bg-card);
+  background: transparent;
   color: var(--ink-3);
-  z-index: 3;
+  flex: 0 0 auto;
   cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
-.ed-rb-pin:hover { border-color: var(--rule-strong); color: var(--ink); }
-.ed-rb-pin.active { background: var(--rust); border-color: var(--rust); color: var(--bg-card); }
+.ed-rb-pin:hover { background: var(--bg-overlay); border-color: var(--rule-strong); color: var(--ink); }
+.ed-rb-pin.active { background: var(--rust-bg); border-color: var(--rust-tint); color: var(--rust); }
 
 .ed-rb-menu { position: relative; flex: 0 0 auto; }
 .ed-rb-menu > summary {
-  width: 26px;
+  min-width: 26px;
   height: 24px;
+  padding: 0 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4265,6 +4356,15 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   border-radius: var(--r-1);
   color: var(--ink-2);
   cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+.ed-rb-menu.big > summary {
+  min-width: 44px;
+  height: 46px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 5px 2px;
+  border-radius: var(--r-2);
 }
 .ed-rb-menu > summary::-webkit-details-marker { display: none; }
 .ed-rb-menu > summary:hover, .ed-rb-menu[open] > summary {
@@ -4273,8 +4373,9 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   color: var(--ink);
 }
 .ed-rb-menu > summary span {
-  font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  line-height: 1.1;
   white-space: nowrap;
 }
 .ed-rb-menu-panel {
@@ -4379,32 +4480,149 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .ed-rb-color-pop {
   position: fixed;
   z-index: 140;
-  width: 196px;
-  padding: 9px 10px 8px;
+  width: 252px;
+  padding: 10px 10px 8px;
   border: 0.5px solid var(--rule-strong);
   border-radius: var(--r-2);
   background: var(--bg-card);
   box-shadow: var(--shadow-3);
 }
-.ed-rb-color-title {
-  margin-bottom: 7px;
-  padding-bottom: 5px;
-  border-bottom: 0.5px solid var(--rule);
-  font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 0.06em;
-  color: var(--ink-4);
-}
-.ed-rb-color-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
-.ed-rb-color-swatch {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0.5px solid var(--rule-strong);
-  border-radius: 3px;
+.ed-rb-color-auto {
+  width: 100%;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  margin-bottom: 8px;
+  border: 0.5px solid var(--rule);
+  border-radius: 4px;
+  background: var(--bg-elevated, #faf9f6);
+  color: var(--ink, #1e293b);
+  font-size: 12px;
   cursor: pointer;
 }
-.ed-rb-color-swatch:hover { outline: 1px solid var(--ink-3); }
+.ed-rb-color-auto:hover {
+  background: var(--hover, rgba(24, 24, 27, 0.06));
+}
+.ed-rb-color-auto-chip {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  border: 0.5px solid var(--rule-strong);
+  flex-shrink: 0;
+}
+.ed-rb-color-section {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ink-4, #64748b);
+  margin: 6px 0 4px;
+}
+.ed-rb-color-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 3px;
+}
+.ed-rb-color-theme-grid .ed-rb-color-swatch:nth-child(-n+10) {
+  margin-bottom: 3px;
+}
+.ed-rb-color-std-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 3px;
+}
+.ed-rb-color-hl-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+.ed-rb-color-swatch {
+  width: 100%;
+  height: 18px;
+  padding: 0;
+  border: 0.5px solid rgba(15, 23, 42, 0.16);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: transform 80ms ease, box-shadow 80ms ease;
+}
+.ed-rb-color-swatch:hover {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 1.5px #2563eb;
+  z-index: 2;
+}
+.ed-rb-color-custom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 0.5px solid var(--rule);
+  font-size: 11.5px;
+  color: var(--ink-2, #334155);
+}
+.ed-rb-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 168px;
+  padding: 2px;
+}
+.ed-rb-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink, #1e293b);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-rb-menu-item:hover:not(:disabled) {
+  background: var(--hover, rgba(24, 24, 27, 0.06));
+}
+.ed-rb-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ed-rb-menu-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  border-radius: 3px;
+  background: rgba(24, 24, 27, 0.06);
+  color: var(--ink-2, #334155);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  flex-shrink: 0;
+}
+.ed-rb-style-card {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  height: 44px;
+  padding: 2px 8px;
+  gap: 1px;
+}
+.ed-rb-style-sample {
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.ed-rb-style-caption {
+  font-size: 9.5px;
+  color: var(--ink-4, #64748b);
+  line-height: 1;
+}
 .ed-rb-color-none {
   display: inline-flex;
   align-items: center;
@@ -5815,28 +6033,7 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   justify-content: space-between;
 }
 
-/* DOCX2-TOOLBAR-P0-P1-01: Ribbon horizontal scroll buttons, QualityCheckPanel, Focus mode */
-.ed-rb-scroll-btn {
-  flex: 0 0 auto;
-  width: 20px;
-  align-self: stretch;
-  border: 0;
-  background: var(--bg-panel, #f8fafc);
-  color: var(--ink-3, #64748b);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.ed-rb-scroll-btn:hover {
-  background: var(--bg-overlay, rgba(15, 23, 42, 0.08));
-  color: var(--ink, #0f172a);
-}
-.ed-rb-scroll-btn-next {
-  margin-right: 30px;
-}
+/* DOCX2-TOOLBAR-P0-P1-01: QualityCheckPanel, Focus mode */
 .ed-qc-panel {
   display: flex;
   flex-direction: column;
@@ -6034,4 +6231,455 @@ html.ed-focus-mode .work {
   font-weight: 600;
   color: var(--ink, #0f172a);
   margin-bottom: 6px;
+}
+
+/* ED-X-R-08 v2.4（方案 A）：动态上下文标签页与色板统一使用 Binder Core VI Token；旧 .ed-rb-ctx-group/.ed-rb-pill 已彻底清理 */
+.ed-rb-tab.contextual {
+  color: var(--rust);
+  background: var(--rust-bg);
+  border-radius: var(--r-2) var(--r-2) 0 0;
+  margin-left: 3px;
+  font-weight: 500;
+}
+.ed-rb-tab.contextual.active {
+  color: var(--rust);
+  background: var(--rust-bg);
+  border-bottom-color: var(--rust);
+  font-weight: 600;
+}
+.ed-rb-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: var(--r-1);
+  border: 1px solid var(--rule-strong);
+  cursor: pointer;
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--ink-4);
+}
+.ed-rb-swatch:hover {
+  outline: 1.5px solid var(--rust);
+  outline-offset: 1px;
+}
+
+/* 表格空间手柄（左上角全选拖动 + 右下角等比缩放） */
+.tableWrapper {
+  position: relative;
+}
+.ed-table-corner-handle,
+.ed-table-resize-handle {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 1px solid #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  line-height: 1;
+  z-index: 12;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+.ed-table-corner-handle {
+  top: -10px;
+  left: -10px;
+  cursor: grab;
+}
+.ed-table-corner-handle:active {
+  cursor: grabbing;
+  background: #2563eb;
+  color: #ffffff;
+}
+.ed-table-resize-handle {
+  right: -10px;
+  bottom: -10px;
+  cursor: nwse-resize;
+}
+.ed-table-resize-handle:hover {
+  background: #2563eb;
+  color: #ffffff;
+}
+.ed-table-scale-badge {
+  position: absolute;
+  right: 14px;
+  bottom: -12px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #1e293b;
+  color: #ffffff;
+  font-size: 11px;
+  z-index: 13;
+  pointer-events: none;
+}
+
+/* 文本框 8 向拖拽缩放手柄 */
+.ed-textbox-grip {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 1px solid #2563eb;
+  background: #ffffff;
+  border-radius: 1px;
+  opacity: 0;
+  pointer-events: auto;
+  z-index: 10;
+}
+.ed-protected-object-selected .ed-textbox-grip,
+.ed-textbox-frame:hover .ed-textbox-grip {
+  opacity: 1;
+}
+.ed-textbox-grip-nw { top: -4px; left: -4px; cursor: nwse-resize; }
+.ed-textbox-grip-n  { top: -4px; left: calc(50% - 4px); cursor: ns-resize; }
+.ed-textbox-grip-ne { top: -4px; right: -4px; cursor: nesw-resize; }
+.ed-textbox-grip-e  { top: calc(50% - 4px); right: -4px; cursor: ew-resize; }
+.ed-textbox-grip-se { bottom: -4px; right: -4px; cursor: nwse-resize; }
+.ed-textbox-grip-s  { bottom: -4px; left: calc(50% - 4px); cursor: ns-resize; }
+.ed-textbox-grip-sw { bottom: -4px; left: -4px; cursor: nesw-resize; }
+.ed-textbox-grip-w  { top: calc(50% - 4px); left: -4px; cursor: ew-resize; }
+
+/* 图片环绕文字（ooxmlWrap）真实流式呈现 */
+.ed-img-wrap[data-ooxml-wrap="square-left"] {
+  float: left;
+  margin: 4px 16px 8px 0;
+}
+.ed-img-wrap[data-ooxml-wrap="square-right"] {
+  float: right;
+  margin: 4px 0 8px 16px;
+}
+.ed-img-wrap[data-ooxml-wrap="topBottom"] {
+  display: block;
+  margin: 12px auto;
+  clear: both;
+}
+.ed-img-wrap[data-ooxml-wrap="behind"] {
+  opacity: 0.88;
+}
+.ed-img-wrap[data-ooxml-wrap="front"] {
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
+}
+
+/* 提示框（Callout）整体选中外框反馈 */
+div[data-type="callout"].ProseMirror-selectednode {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* ED-X-R-08 Phase 2: 交互式表格尺寸网格 */
+.ed-rb-table-grid-wrap {
+  padding: 6px;
+  border-bottom: 1px solid var(--border, #e2ded6);
+  margin-bottom: 4px;
+}
+.ed-rb-table-grid-title {
+  font-size: 11px;
+  color: var(--ink-3, #64748b);
+  margin-bottom: 5px;
+  text-align: center;
+}
+.ed-rb-table-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 15px);
+  gap: 2px;
+}
+.ed-rb-table-grid-cell {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 2px;
+  background: #ffffff;
+  cursor: pointer;
+}
+.ed-rb-table-grid-cell.active {
+  background: #dbeafe;
+  border-color: #2563eb;
+}
+.ed-rb-symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 26px);
+  gap: 2px;
+  padding: 4px;
+}
+.ed-rb-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(68px, auto));
+  gap: 3px;
+  padding: 4px;
+  max-width: 340px;
+}
+/* 二级下拉菜单竖排 + 图标徽标（高优先级覆盖 .ed-rb-menu-pop / .ed-rb-menu-panel 横向按钮样式） */
+.ed-rb-menu-pop .ed-rb-menu-list,
+.ed-rb-menu-panel .ed-rb-menu-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 172px;
+  padding: 3px;
+}
+.ed-rb-menu-pop .ed-rb-menu-item,
+.ed-rb-menu-panel .ed-rb-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink, #1e293b);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-rb-menu-pop .ed-rb-menu-item:hover:not(:disabled),
+.ed-rb-menu-panel .ed-rb-menu-item:hover:not(:disabled) {
+  background: var(--hover, rgba(24, 24, 27, 0.06));
+}
+.ed-rb-menu-pop .ed-rb-menu-glyph,
+.ed-rb-menu-panel .ed-rb-menu-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 20px;
+  border-radius: 4px;
+  background: rgba(24, 24, 27, 0.06);
+  color: var(--ink-2, #334155);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  flex-shrink: 0;
+}
+/* 10×6 专业主题色板 */
+.ed-rb-color-pop .ed-rb-color-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 3px;
+}
+.ed-rb-color-pop .ed-rb-color-std-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 3px;
+}
+.ed-rb-color-pop .ed-rb-color-hl-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+.ed-rb-color-pop .ed-rb-color-swatch {
+  width: 100%;
+  height: 18px;
+}
+/* 真实分散对齐（兼容 WebKit/Safari 中日韩字符无空格分布） */
+.ProseMirror [data-align-distributed="1"] {
+  text-align: justify !important;
+  text-align-last: justify !important;
+  text-justify: inter-character;
+  letter-spacing: 0.14em;
+}
+/* 复选/分裂按钮样式（图标 + 下拉箭头，如无序/有序列表、下划线样式、行距、字距） */
+.ed-rb-split {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.ed-rb-split:hover {
+  background: var(--hover, rgba(24, 24, 27, 0.05));
+  border-color: var(--rule, rgba(24, 24, 27, 0.1));
+}
+.ed-rb-split > .ed-rb-icon {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.ed-rb-split-caret {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+}
+.ed-rb-split-caret > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 24px;
+  cursor: pointer;
+  color: var(--ink-3, #64748b);
+  font-size: 9px;
+  border-radius: 0 4px 4px 0;
+  padding: 0;
+}
+.ed-rb-split-caret > summary::-webkit-details-marker { display: none; }
+.ed-rb-split-caret > summary:hover {
+  background: rgba(24, 24, 27, 0.08);
+  color: var(--ink, #0f172a);
+}
+/* 段落间距/边框优化二级弹窗 */
+.ed-rb-para-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 236px;
+  padding: 6px;
+}
+.ed-rb-para-grid {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 12px;
+  color: var(--ink-2, #334155);
+}
+.ed-rb-para-grid select {
+  width: 100%;
+  height: 26px;
+  border: 0.5px solid var(--rule-strong, #d4d0c8);
+  border-radius: 4px;
+  background: var(--bg-card, #ffffff);
+  color: var(--ink, #1e293b);
+  font-size: 12px;
+  padding: 0 6px;
+}
+.ed-rb-para-divider {
+  height: 0.5px;
+  background: var(--rule, #e5e2db);
+  margin: 2px 0;
+}
+/* 快捷格式双小图标竖排 */
+.ed-rb-stack-compact {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.ed-rb-menu-item.active {
+  background: rgba(194, 74, 42, 0.1);
+  color: #b45309;
+  font-weight: 600;
+}
+.ed-rb-menu-item.active .ed-rb-menu-glyph {
+  background: rgba(194, 74, 42, 0.16);
+  color: #b45309;
+}
+/* 1. 下拉选择框去掉底色，改为透明细线框 */
+.ed-rb-select,
+.ed-rb-field select {
+  background-color: transparent !important;
+  border: 0.5px solid rgba(15, 23, 42, 0.18) !important;
+}
+.ed-rb-select:hover,
+.ed-rb-field select:hover {
+  border-color: rgba(15, 23, 42, 0.34) !important;
+  background-color: rgba(255, 255, 255, 0.5) !important;
+}
+/* 2. 全量二级弹出菜单克隆 macOS 原生毛玻璃风格（纯白微透 + 模糊 + 窄线框 + 柔和外阴影 + 紧锁原按钮） */
+.ed-rb-menu-panel,
+.ed-rb-menu-pop,
+.ed-rb-color-pop {
+  background: rgba(255, 255, 255, 0.88) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 0.5px solid rgba(15, 23, 42, 0.14) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08) !important;
+}
+.ed-rb-menu-panel.ed-rb-anchored {
+  position: fixed !important;
+  right: auto !important;
+  z-index: 220 !important;
+  margin-top: 0 !important;
+}
+/* 3. 下划线 5 种样式强约束渲染 */
+.ProseMirror u[data-underline-style="solid"]  { text-decoration-line: underline; text-decoration-style: solid !important; }
+.ProseMirror u[data-underline-style="double"] { text-decoration-line: underline; text-decoration-style: double !important; }
+.ProseMirror u[data-underline-style="dashed"] { text-decoration-line: underline; text-decoration-style: dashed !important; }
+.ProseMirror u[data-underline-style="dotted"] { text-decoration-line: underline; text-decoration-style: dotted !important; }
+.ProseMirror u[data-underline-style="wavy"]   { text-decoration-line: underline; text-decoration-style: wavy !important; }
+/* 4. 行内拼音注音 <ruby> */
+.ProseMirror ruby {
+  ruby-position: over;
+  ruby-align: center;
+}
+.ProseMirror ruby rt {
+  font-size: 0.6em;
+  line-height: 1.1;
+  color: var(--ink-2, #475569);
+  font-weight: 400;
+}
+/* 5. 段落对齐分组去底色，改为细线框 */
+.ed-rb-seg {
+  background: transparent !important;
+  border: 0.5px solid rgba(15, 23, 42, 0.16) !important;
+  border-radius: 6px;
+  padding: 1px;
+  gap: 1px;
+}
+.ed-rb-seg .ed-rb-icon-btn.active {
+  background: rgba(194, 74, 42, 0.1) !important;
+  box-shadow: none !important;
+}
+/* 6. 所有可下拉菜单按钮统一带小箭头 ▾ */
+.ed-rb-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ed-rb-menu-caret {
+  font-size: 9px;
+  line-height: 1;
+  color: var(--ink-3, #64748b);
+  margin-left: 1px;
+}
+.ed-rb-menu.big > summary .ed-rb-menu-caret {
+  margin-left: 2px;
+}
+/* 7. 自定义字体/字号细线框下拉触发器 + 滚动菜单 */
+.ed-rb-combo-trigger {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px !important;
+  border: 0.5px solid rgba(15, 23, 42, 0.18) !important;
+  border-radius: 5px;
+  background: transparent !important;
+  color: var(--ink, #1e293b);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-rb-combo-trigger:hover {
+  border-color: rgba(15, 23, 42, 0.34) !important;
+  background: rgba(255, 255, 255, 0.5) !important;
+}
+.ed-rb-combo-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-rb-menu-scroll {
+  max-height: 300px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.ed-rb-menu-section-label {
+  padding: 4px 8px 2px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-4, #64748b);
 }

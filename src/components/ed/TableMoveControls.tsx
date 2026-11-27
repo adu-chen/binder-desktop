@@ -76,7 +76,16 @@ export function TableMoveControls({
   onProperties?: (pos: number) => void;
 }) {
   const drag = useRef<{ doc: Editor["state"]["doc"]; row: number; table: HTMLTableElement; pointer: number } | null>(null);
-  const tableDrag = useRef<{ startY: number; pointer: number } | null>(null);
+  const tableDrag = useRef<{ startY: number; pointer: number; moved: boolean } | null>(null);
+  const tableScale = useRef<{
+    startX: number;
+    startWidth: number;
+    pointer: number;
+    tableEl: HTMLTableElement;
+    colWidths: number[];
+    tablePos: number;
+  } | null>(null);
+  const [scalePreviewPx, setScalePreviewPx] = useState<number | null>(null);
   const [view, setView] = useState<MoveControlView | null>(null);
   // 表格右键（CTX-MENU-01）：删除表格快捷入口（stopPropagation 避免冒泡到编辑器右键）。
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
@@ -157,7 +166,158 @@ export function TableMoveControls({
     safeEditor?.getAttributes?.(safeEditor.isActive?.("tableHeader") ? "tableHeader" : "tableCell").backgroundColor,
   );
 
+  const selectWholeTable = () => {
+    if (!editor) return;
+    const tablePos = findActiveTablePos(editor);
+    if (tablePos === null) return;
+    const tableNode = editor.state.doc.nodeAt(tablePos);
+    if (!tableNode || tableNode.type.name !== "table") return;
+    const map = TableMap.get(tableNode);
+    if (map.map.length === 0) return;
+    const firstCellPos = tablePos + 1 + map.map[0];
+    const lastCellPos = tablePos + 1 + map.map[map.map.length - 1];
+    const sel = CellSelection.create(editor.state.doc, firstCellPos, lastCellPos);
+    editor.view.dispatch(editor.state.tr.setSelection(sel));
+    editor.view.focus();
+    requestAnimationFrame(update);
+  };
+
+  const commitTableScale = (tablePos: number, baseColWidths: number[], ratio: number) => {
+    if (!editor || editor.isDestroyed) return;
+    const tableNode = editor.state.doc.nodeAt(tablePos);
+    if (!tableNode || tableNode.type.name !== "table") return;
+    const map = TableMap.get(tableNode);
+    const scaled = baseColWidths.map((w) => Math.max(36, Math.round(w * ratio)));
+    const tr = editor.state.tr;
+    const seen = new Set<number>();
+    for (let i = 0; i < map.map.length; i += 1) {
+      const offset = map.map[i];
+      if (seen.has(offset)) continue;
+      seen.add(offset);
+      const cellPos = tablePos + 1 + offset;
+      const cell = editor.state.doc.nodeAt(cellPos);
+      if (!cell) continue;
+      const col = i % map.width;
+      const colspan = Number(cell.attrs.colspan ?? 1);
+      const nextWidths = Array.from({ length: colspan }, (_, k) => scaled[col + k] ?? 80);
+      tr.setNodeMarkup(cellPos, undefined, { ...cell.attrs, colwidth: nextWidths });
+    }
+    if (tr.docChanged) editor.view.dispatch(tr);
+  };
+
   return createPortal(
+    <>
+      <button
+        type="button"
+        className="ed-table-corner-handle"
+        aria-label="全选或拖动表格"
+        title="单击选中整表；按住上下拖动整张表格"
+        style={{ touchAction: "none" }}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onPointerDown={(event) => {
+          if (!editor || event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          tableDrag.current = { startY: event.clientY, pointer: event.pointerId, moved: false };
+        }}
+        onPointerMove={(event) => {
+          const state = tableDrag.current;
+          if (!state || state.pointer !== event.pointerId) return;
+          const deltaY = event.clientY - state.startY;
+          if (Math.abs(deltaY) < 26) return;
+          const direction = deltaY < 0 ? "up" : "down";
+          const result = moveActiveTable(direction);
+          if (result.ok) {
+            state.startY = event.clientY;
+            state.moved = true;
+            requestAnimationFrame(update);
+          }
+        }}
+        onLostPointerCapture={() => { tableDrag.current = null; }}
+        onPointerUp={(event) => {
+          const state = tableDrag.current;
+          if (state?.pointer === event.pointerId) {
+            tableDrag.current = null;
+            if (!state.moved) selectWholeTable();
+          }
+        }}
+      >
+        ✛
+      </button>
+      <button
+        type="button"
+        className="ed-table-resize-handle"
+        aria-label="等比缩放整个表格"
+        title="按住拖拽等比放大或缩小整张表格"
+        style={{ touchAction: "none" }}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onPointerDown={(event) => {
+          const tableEl = view.anchor.querySelector("table");
+          if (!editor || !tableEl || event.button !== 0 || !editor.isEditable) return;
+          const tablePos = findActiveTablePos(editor);
+          if (tablePos === null) return;
+          const tableNode = editor.state.doc.nodeAt(tablePos);
+          if (!tableNode || tableNode.type.name !== "table") return;
+          const map = TableMap.get(tableNode);
+          if (map.width <= 0) return;
+          const rect = tableEl.getBoundingClientRect();
+          if (rect.width <= 0) return;
+          const colEls = Array.from(tableEl.querySelectorAll("colgroup col"));
+          const fallbackW = Math.max(48, Math.round(rect.width / map.width));
+          const colWidths = Array.from({ length: map.width }, (_, idx) => {
+            const w = Number.parseFloat((colEls[idx] as HTMLElement | undefined)?.style.width ?? "");
+            return Number.isFinite(w) && w >= 36 ? w : fallbackW;
+          });
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          tableScale.current = {
+            startX: event.clientX,
+            startWidth: rect.width,
+            pointer: event.pointerId,
+            tableEl,
+            colWidths,
+            tablePos,
+          };
+          setScalePreviewPx(Math.round(rect.width));
+        }}
+        onPointerMove={(event) => {
+          const st = tableScale.current;
+          if (!st || st.pointer !== event.pointerId) return;
+          const nextW = Math.max(160, Math.min(960, st.startWidth + (event.clientX - st.startX)));
+          st.tableEl.style.width = `${Math.round(nextW)}px`;
+          setScalePreviewPx(Math.round(nextW));
+        }}
+        onLostPointerCapture={() => {
+          if (tableScale.current) tableScale.current.tableEl.style.removeProperty("width");
+          tableScale.current = null;
+          setScalePreviewPx(null);
+        }}
+        onPointerUp={(event) => {
+          const st = tableScale.current;
+          if (!st || st.pointer !== event.pointerId) return;
+          tableScale.current = null;
+          const nextW = Math.max(160, Math.min(960, st.startWidth + (event.clientX - st.startX)));
+          st.tableEl.style.removeProperty("width");
+          setScalePreviewPx(null);
+          const ratio = nextW / st.startWidth;
+          if (Math.abs(ratio - 1) > 0.02) {
+            commitTableScale(st.tablePos, st.colWidths, ratio);
+          }
+        }}
+      >
+        ⤡
+      </button>
+      {scalePreviewPx !== null && (
+        <span className="ed-table-scale-badge" role="status">{scalePreviewPx}px</span>
+      )}
     <div
       className="ed-table-move-controls"
       role="group"
@@ -202,7 +362,7 @@ export function TableMoveControls({
           if (!editor || event.button !== 0) return;
           event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
-          tableDrag.current = { startY: event.clientY, pointer: event.pointerId };
+          tableDrag.current = { startY: event.clientY, pointer: event.pointerId, moved: false };
         }}
         onPointerMove={event => {
           const state = tableDrag.current;
@@ -366,7 +526,8 @@ export function TableMoveControls({
       {ctxMenu && ctxMenuItems && (
         <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />
       )}
-    </div>,
+    </div>
+    </>,
     view.anchor,
   );
 }

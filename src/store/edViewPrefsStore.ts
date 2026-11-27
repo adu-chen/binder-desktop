@@ -10,7 +10,7 @@ import type { PageSetupMeta } from "../services/docService";
  *    由 `edStore.pageSetup`（`PageSetupMeta`）持有，随 `doc.save_from_edit` 持久化到 `<w:sectPr>` / header / footer。
  */
 
-export type PaperKind = "A4" | "A3" | "A5" | "Letter";
+export type PaperKind = "A4" | "A3" | "A5" | "B5" | "Letter" | "Legal";
 export type PaperOrientation = "portrait" | "landscape";
 export type MarginPreset = "normal" | "narrow" | "moderate" | "wide";
 
@@ -24,12 +24,14 @@ export interface PageGeometry {
   margins?: {left:number;right:number;top:number;bottom:number};
 }
 
-/** 纸张预设（竖排基准尺寸，px @96dpi；ISO 216 / US Letter）。 */
+/** 纸张预设（竖排基准尺寸，px @96dpi；ISO 216 / JIS B5 / US Letter & Legal）。 */
 export const PAPERS: Record<PaperKind, { width: number; height: number }> = {
   A4: { width: 794, height: 1123 },
   A3: { width: 1123, height: 1587 },
   A5: { width: 559, height: 794 },
+  B5: { width: 688, height: 971 },
   Letter: { width: 816, height: 1056 },
+  Legal: { width: 816, height: 1344 },
 };
 
 export const MARGIN_PRESETS: Record<MarginPreset, { label: string; marginX: number; marginY: number }> = {
@@ -85,8 +87,12 @@ export function paperKindFromPageSetup(paperSize?: string | null): PaperKind {
       return "A3";
     case "A5":
       return "A5";
+    case "B5":
+      return "B5";
     case "Letter":
       return "Letter";
+    case "Legal":
+      return "Legal";
     default:
       return "A4";
   }
