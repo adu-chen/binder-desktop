@@ -439,8 +439,10 @@ function RibbonMenu({ icon, title, label, big, hideCaret, children }: {
       return;
     }
     const rect = sum.getBoundingClientRect();
+    const panelEl = menu.querySelector<HTMLElement>(".ed-rb-menu-panel");
+    const panelW = panelEl ? Math.max(panelEl.offsetWidth || 0, 260) : 260;
     setAnchorPos({
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - 260)),
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - panelW - 12)),
       top: rect.bottom + 4,
     });
   };
@@ -643,7 +645,7 @@ export function RibbonDropdown({
           aria-label={`${title}选项`}
         >
           <div className="ed-rb-menu-list ed-rb-menu-scroll">
-            {options.map((opt) => {
+            {options.filter((opt) => !(opt.disabled && opt.value === "")).map((opt) => {
               const isSelected = opt.value === value;
               return (
                 <button
@@ -1520,7 +1522,7 @@ export function EditorToolbar({
     if ($from) {
       for (let depth = $from.depth; depth >= 1; depth -= 1) {
         const name = $from.node(depth).type.name;
-        if (name === "callout" || name === "table" || name === "blockquote") {
+        if (name === "callout" || name === "table" || name === "blockquote" || name === "coverPage") {
           exitPos = $from.after(depth);
         }
       }
@@ -3224,7 +3226,53 @@ export function EditorToolbar({
                             onClick={openLinkPopover}
                           />
                           {!isMarkdown && (
-                            <RibbonMedButton icon="date" label="日期" title="插入当前日期" onClick={() => chain().insertContent(new Date().toISOString().slice(0, 10)).run()} />
+                            <RibbonMenu icon="date" label="日期/域" title="插入日期、时间或文件名字段">
+                              <div className="ed-rb-menu-list" role="menu" aria-label="日期与字段">
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  title="插入当前日期"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    chain().insertContent(new Date().toISOString().slice(0, 10)).run();
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span className="ed-rb-menu-glyph" aria-hidden="true">📅</span>
+                                  <span>当前日期 ({new Date().toISOString().slice(0, 10)})</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  title="插入当前时间"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    const now = new Date();
+                                    const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+                                    chain().insertContent(hhmm).run();
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span className="ed-rb-menu-glyph" aria-hidden="true">🕒</span>
+                                  <span>当前时间</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  title="插入当前文档文件名"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    const openPath = edStore.getSnapshot().openPath ?? "";
+                                    const baseName = openPath.split(/[\\/]/).pop() || "未命名文档.docx";
+                                    chain().insertContent(baseName).run();
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span className="ed-rb-menu-glyph" aria-hidden="true">📄</span>
+                                  <span>文件名</span>
+                                </button>
+                              </div>
+                            </RibbonMenu>
                           )}
                         </div>
                         {workspaceComponents && onInsertWorkspaceComponent && (
