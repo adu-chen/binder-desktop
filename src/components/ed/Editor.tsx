@@ -105,7 +105,7 @@ import { cycleTabStopAlign } from "./HorizontalRuler";
 import { HorizontalRulerBar, VerticalRuler } from "./RulerChrome";
 import type { TabStop } from "../../docxEngine/types";
 import { openExternalUrl } from "../../services/prvService";
-import { HeaderFooterInlineBar, type HeaderFooterKind } from "./HeaderFooterInlineBar";
+import { type HeaderFooterKind } from "./HeaderFooterInlineBar";
 import { NotesEditorPanel } from "./NotesEditorPanel";
 import { QualityCheckPanel } from "./QualityCheckPanel";
 import { CommentsPanel } from "./CommentsPanel";
@@ -124,8 +124,6 @@ import {
 } from "./extensions/ColumnChart";
 import {
   getDocxV2Session,
-  parseHeaderFooterTextToSpecs,
-  recordDocxV2HeaderFooterOverride,
 } from "../../docxEngine/index";
 import { updateDocxV2PmDoc } from "../../docxEngine/v2SessionStore";
 import { preparePrintInternalLinks } from "./printLinks";
@@ -3420,49 +3418,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           onClose={() => setCommentsPanelOpen(false)}
         />
       )}
-      {hfEdit && editFormat === "html" && pageSetup && (() => {
-        const projected = projectPageSetup(pageSetup, activeSectionId, pageVariant);
-        const isHeader = hfEdit.kind === "header";
-        const editable = isHeader ? canEditPagePart(headerPart, "text") : canEditPagePart(footerPart, "text");
-        const pageNumEditable = isHeader ? canEditPagePart(headerPart, "page") : canEditPagePart(footerPart, "page");
-        return (
-          <HeaderFooterInlineBar
-            kind={hfEdit.kind}
-            pageNumber={hfEdit.pageNumber}
-            initialText={isHeader ? (projected.headerText ?? "") : (projected.footerText ?? "")}
-            initialAlign={isHeader ? (projected.headerAlign ?? "left") : (projected.footerAlign ?? "center")}
-            editable={editable}
-            showPageNumber={Boolean(projected.showPageNumber)}
-            pageNumberEditable={pageNumEditable}
-            onSwitchKind={(nextKind) => setHfEdit({ kind: nextKind, pageNumber: hfEdit.pageNumber })}
-            onCommit={({ text, showPageNumber, align }) => {
-              const resolvedAlign = align ?? (isHeader ? (projected.headerAlign ?? "left") : (projected.footerAlign ?? "center"));
-              updateActivePageSetup({
-                ...(isHeader
-                  ? { headerText: text, headerAlign: resolvedAlign }
-                  : { footerText: text, footerAlign: resolvedAlign }),
-                showPageNumber,
-              });
-              if (openPath) {
-                recordDocxV2HeaderFooterOverride(
-                  openPath,
-                  isHeader ? "word/header1.xml" : "word/footer1.xml",
-                  hfEdit.kind,
-                  parseHeaderFooterTextToSpecs(text, resolvedAlign, {
-                    bold: isHeader ? projected.headerBold : projected.footerBold,
-                    italic: isHeader ? projected.headerItalic : projected.footerItalic,
-                    colorHex: isHeader ? projected.headerColorHex : projected.footerColorHex,
-                    borderRule: (isHeader ? projected.headerBorderRule : projected.footerBorderRule)
-                      ? (isHeader ? "bottom" : "top")
-                      : undefined,
-                  }),
-                );
-              }
-            }}
-            onClose={() => setHfEdit(null)}
-          />
-        );
-      })()}
       {conflictConfirm && (
         <div className="ed-inline-confirm" role="alertdialog" aria-label="保存冲突确认">
           <span>{conflictConfirm.message}</span>
@@ -3507,7 +3462,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           + (editFormat === "html" && paperPrefs?.showGridlines ? " ed-show-gridlines" : "")
           + (editFormat === "html" && paperPrefs?.showFormattingMarks ? " ed-show-pilcrow" : "")
           + (editFormat === "html" && paperPrefs?.darkPage ? " ed-dark-page" : "")
+          + (editFormat === "html" && hfEdit ? " ed-hf-editing" : "")
         }
+        data-hf-active={hfEdit?.kind ?? undefined}
         ref={paperRef}
         aria-busy={loading}
         onScroll={() => {
@@ -3530,7 +3487,19 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }
         onContextMenu={onEditorContextMenu}
         onClick={(event) => {
-          const anchor = (event.target as HTMLElement | null)?.closest?.(".ProseMirror a[href]") as HTMLAnchorElement | null;
+          const targetEl = event.target as HTMLElement | null;
+          if (hfEdit && editFormat === "html") {
+            const hfStrip = targetEl?.closest?.("[data-hf-kind]") as HTMLElement | null;
+            if (hfStrip) {
+              const kind = hfStrip.dataset.hfKind === "header" ? "header" : hfStrip.dataset.hfKind === "footer" ? "footer" : null;
+              if (kind) {
+                const num = Number.parseInt(hfStrip.dataset.hfPage ?? "", 10);
+                setHfEdit({ kind, pageNumber: Number.isFinite(num) ? num : hfEdit.pageNumber });
+                return;
+              }
+            }
+          }
+          const anchor = targetEl?.closest?.(".ProseMirror a[href]") as HTMLAnchorElement | null;
           if (!anchor) {
             setActiveLinkPop(null);
             return;
@@ -3555,12 +3524,18 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           if (editFormat !== "html" || htmlSourceMode || sourceView) return;
           const target = event.target as HTMLElement | null;
           const strip = target?.closest?.("[data-hf-kind]") as HTMLElement | null;
-          if (!strip) return;
-          const kind = strip.dataset.hfKind === "header" ? "header" : strip.dataset.hfKind === "footer" ? "footer" : null;
-          if (!kind) return;
-          event.preventDefault();
-          const num = Number.parseInt(strip.dataset.hfPage ?? "", 10);
-          setHfEdit({ kind, pageNumber: Number.isFinite(num) ? num : undefined });
+          if (strip) {
+            const kind = strip.dataset.hfKind === "header" ? "header" : strip.dataset.hfKind === "footer" ? "footer" : null;
+            if (!kind) return;
+            event.preventDefault();
+            const num = Number.parseInt(strip.dataset.hfPage ?? "", 10);
+            setHfEdit({ kind, pageNumber: Number.isFinite(num) ? num : undefined });
+            return;
+          }
+          if (hfEdit) {
+            event.preventDefault();
+            setHfEdit(null);
+          }
         }}
         onDragEnterCapture={htmlSourceMode ? undefined : handlePaperImageDrag}
         onDragOverCapture={htmlSourceMode ? undefined : handlePaperImageDrag}

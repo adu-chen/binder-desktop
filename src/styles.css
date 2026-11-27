@@ -8364,3 +8364,75 @@ div[data-type="callout"].ProseMirror-selectednode {
   background: #ffffff;
   color: #0f172a;
 }
+
+/* ==========================================================================
+   Header / Footer Canvas WYSIWYG Editing Mode & Ribbon Pixel Polish
+   ========================================================================== */
+.rm-page-header,
+.rm-page-footer {
+  pointer-events: auto;
+  min-height: 24px;
+  box-sizing: border-box;
+}
+.rm-page-header[data-hf-empty="1"],
+.rm-page-footer[data-hf-empty="1"] {
+  min-height: 28px;
+}
+
+/* 进入页眉页脚编辑态：正文柔和变淡，页眉/页脚呈现 Word/WPS 同款虚线框与角标 */
+.editor-paper.ed-hf-editing .ProseMirror > *:not(.ProseMirror-widget) {
+  opacity: 0.48;
+  transition: opacity 150ms ease;
+}
+.editor-paper.ed-hf-editing .rm-page-header,
+.editor-paper.ed-hf-editing .rm-page-footer {
+  border: 1px dashed #94a3b8;
+  border-radius: 3px;
+  padding: 2px 6px;
+  min-height: 28px;
+  cursor: pointer;
+  background: rgba(248, 250, 252, 0.55);
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.editor-paper.ed-hf-editing .rm-page-header::before,
+.editor-paper.ed-hf-editing .rm-page-footer::before {
+  content: attr(data-hf-label);
+  position: absolute;
+  left: 0;
+  top: -17px;
+  padding: 1px 6px;
+  border-radius: 3px 3px 0 0;
+  background: #64748b;
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.editor-paper.ed-hf-editing[data-hf-active="header"] .rm-page-header,
+.editor-paper.ed-hf-editing[data-hf-active="footer"] .rm-page-footer {
+  border: 1.5px dashed var(--rust, #c2410c);
+  background: rgba(194, 65, 12, 0.045);
+  z-index: 3 !important;
+}
+.editor-paper.ed-hf-editing[data-hf-active="header"] .rm-page-header::before,
+.editor-paper.ed-hf-editing[data-hf-active="footer"] .rm-page-footer::before {
+  background: var(--rust, #c2410c);
+}
+
+/* Header/Footer Ribbon pixel spacing & active template card */
+.ed-hf-dist-row {
+  gap: 10px !important;
+}
+.ed-hf-unit {
+  font-size: 10.5px;
+  color: var(--ink-4, #64748b);
+  margin-left: 1px;
+}
+.ed-hf-template-card.is-active {
+  border-color: var(--rust, #c2410c) !important;
+  box-shadow: 0 0 0 1.5px rgba(194, 65, 12, 0.22);
+}

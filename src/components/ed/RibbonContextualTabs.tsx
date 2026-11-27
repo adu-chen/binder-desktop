@@ -2434,26 +2434,34 @@ function HeaderFooterContextualPanel({
       {onApplyHeaderFooterTemplate && headerFooterTemplates.length > 0 && (
         <CtxGroup label="版式模板">
           <div className="ed-hf-template-gallery" role="listbox" aria-label="页眉页脚版式模板">
-            {headerFooterTemplates.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                role="option"
-                aria-selected={false}
-                className="ed-hf-template-card"
-                title={tpl.label}
-                aria-label={`套用 ${tpl.label}`}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onApplyHeaderFooterTemplate(tpl.id)}
-              >
-                <span className="ed-hf-template-mini" aria-hidden="true">
-                  <i className={`ed-hf-mini-top${tpl.hasHeader ? " is-on" : ""}${tpl.hasRule ? " has-rule" : ""}`} />
-                  <i className="ed-hf-mini-body" />
-                  <i className={`ed-hf-mini-bot${tpl.hasFooter ? " is-on" : ""}`} />
-                </span>
-                <span className="ed-hf-template-name">{tpl.shortLabel ?? tpl.label.slice(0, 2)}</span>
-              </button>
-            ))}
+            {headerFooterTemplates.map((tpl) => {
+              const isMatched =
+                (tpl.id === "clear" && !headerText && !footerText && !showFooterPageNumber)
+                || (tpl.id === "official" && !headerText && footerText === "- {PAGE} -")
+                || (tpl.id === "academic" && headerText === "学术论文草稿" && footerText === "第 {PAGE} 页")
+                || (tpl.id === "business" && headerText === "内部资料 · 商务报告" && footerText === "第 {PAGE} 页 / 共 {NUMPAGES} 页")
+                || (tpl.id === "minimal" && !headerText && footerText === "{PAGE}");
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isMatched}
+                  className={`ed-hf-template-card${isMatched ? " is-active" : ""}`}
+                  title={tpl.label}
+                  aria-label={`套用 ${tpl.label}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onApplyHeaderFooterTemplate(tpl.id)}
+                >
+                  <span className="ed-hf-template-mini" aria-hidden="true">
+                    <i className={`ed-hf-mini-top${tpl.hasHeader ? " is-on" : ""}${tpl.hasRule ? " has-rule" : ""}`} />
+                    <i className="ed-hf-mini-body" />
+                    <i className={`ed-hf-mini-bot${tpl.hasFooter ? " is-on" : ""}`} />
+                  </span>
+                  <span className="ed-hf-template-name">{tpl.shortLabel ?? tpl.label.slice(0, 2)}</span>
+                </button>
+              );
+            })}
           </div>
         </CtxGroup>
       )}
@@ -2601,14 +2609,14 @@ function HeaderFooterContextualPanel({
             </div>
             <CtxIconBtn icon="bold" title="粗体" ariaLabel="页眉页脚粗体" size={14} active={currentBold} onClick={toggleCurrentBold} />
             <CtxIconBtn icon="italic" title="斜体" ariaLabel="页眉页脚斜体" size={14} active={currentItalic} onClick={toggleCurrentItalic} />
-            <label className="ed-rb-field" title="页眉页脚文字颜色">
-              <input
-                type="color"
-                aria-label="页眉页脚文字颜色"
-                value={currentColor}
-                onChange={(e) => setCurrentColor(e.target.value.toUpperCase())}
-              />
-            </label>
+            <input
+              type="color"
+              className="ed-rb-color-pick-mini"
+              title="页眉页脚文字颜色"
+              aria-label="页眉页脚文字颜色"
+              value={currentColor}
+              onChange={(e) => setCurrentColor(e.target.value.toUpperCase())}
+            />
             <CtxMedBtn
               icon="hrLine"
               label="分隔线"
@@ -2617,40 +2625,42 @@ function HeaderFooterContextualPanel({
               onClick={toggleCurrentBorderRule}
             />
           </div>
-          <div className="ed-rb-row">
+          <div className="ed-rb-row ed-hf-dist-row">
             <label className="ed-rb-field" title="页眉距顶端距离（mm）">
               <span>上距</span>
               <input
                 type="number"
                 aria-label="页眉距顶端距离"
+                className="ed-rb-input ed-rb-input-xs"
                 min={5}
                 max={40}
                 step={0.5}
-                style={{ width: 50 }}
+                style={{ width: 48 }}
                 value={headerDistanceMm}
                 onChange={(e) => {
                   const n = Number(e.target.value);
                   if (Number.isFinite(n) && n >= 5 && n <= 40) onChangeHeaderDistanceMm?.(n);
                 }}
               />
-              <span>mm</span>
+              <span className="ed-hf-unit">mm</span>
             </label>
             <label className="ed-rb-field" title="页脚距底端距离（mm）">
               <span>下距</span>
               <input
                 type="number"
                 aria-label="页脚距底端距离"
+                className="ed-rb-input ed-rb-input-xs"
                 min={5}
                 max={40}
                 step={0.5}
-                style={{ width: 50 }}
+                style={{ width: 48 }}
                 value={footerDistanceMm}
                 onChange={(e) => {
                   const n = Number(e.target.value);
                   if (Number.isFinite(n) && n >= 5 && n <= 40) onChangeFooterDistanceMm?.(n);
                 }}
               />
-              <span>mm</span>
+              <span className="ed-hf-unit">mm</span>
             </label>
           </div>
         </div>

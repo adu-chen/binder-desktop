@@ -1184,6 +1184,13 @@ export function EditorToolbar({
     }
   }, [headerFooterActive]);
 
+  // 切换任意 Ribbon 标签（含动态上下文标签）时归零横向滚动，避免残留上一标签的滚动偏移导致首屏左侧核心分组被裁切
+  useEffect(() => {
+    if (ribbonScrollRef.current) {
+      ribbonScrollRef.current.scrollLeft = 0;
+    }
+  }, [activeRibbon]);
+
   const toggleReadOnlyProtection = () => {
     if (!editor || editor.isDestroyed) return;
     const next = !readOnlyLocked;
@@ -1740,9 +1747,21 @@ export function EditorToolbar({
     const italic = opts?.italic ?? (isHeader ? Boolean(pageSetup?.headerItalic) : Boolean(pageSetup?.footerItalic));
     const colorHex = opts?.colorHex !== undefined ? opts.colorHex : (isHeader ? pageSetup?.headerColorHex : pageSetup?.footerColorHex);
     const hasRule = opts?.borderRule ?? (isHeader ? Boolean(pageSetup?.headerBorderRule) : Boolean(pageSetup?.footerBorderRule));
+    const variant = pageObjectTarget?.variant ?? "default";
+    const partPath = isHeader
+      ? variant === "first"
+        ? "word/headerFirst.xml"
+        : variant === "even"
+          ? "word/headerEven.xml"
+          : "word/header1.xml"
+      : variant === "first"
+        ? "word/footerFirst.xml"
+        : variant === "even"
+          ? "word/footerEven.xml"
+          : "word/footer1.xml";
     recordDocxV2HeaderFooterOverride(
       activePath,
-      isHeader ? "word/header1.xml" : "word/footer1.xml",
+      partPath,
       kind,
       parseHeaderFooterTextToSpecs(text, align, {
         bold,
@@ -2332,7 +2351,7 @@ export function EditorToolbar({
     ...(inCodeBlockCtx ? [{ id: "codeBlockFormat" as const, label: "代码块", contextual: true }] : []),
     ...(inShapeCtx ? [{ id: "shapeFormat" as const, label: "形状格式", contextual: true }] : []),
     ...(inChartCtx ? [{ id: "chartFormat" as const, label: "图表工具", contextual: true }] : []),
-    ...(headerFooterMode ? [{ id: "headerFooter" as const, label: "页眉和页脚", contextual: true }] : []),
+    ...(headerFooterMode ? [{ id: "headerFooter" as const, label: "页眉页脚", contextual: true }] : []),
   ];
   const showTextRibbon = isPlainText || isSourceView;
   return (

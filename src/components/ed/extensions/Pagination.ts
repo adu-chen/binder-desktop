@@ -311,8 +311,13 @@ function pageStrip(page: PageFrame, kind: "header"|"footer", totalPages?: number
   const strip=document.createElement("span"); strip.className=`rm-page-${kind}`;
   strip.dataset.hfKind = kind;
   strip.dataset.hfPage = String(page.displayNumber);
+  strip.dataset.hfLabel = `${kind === "header" ? "页眉" : "页脚"} · 第 ${page.displayNumber} 页`;
   const content=kind==="header"?page.header:page.footer;
-  if (content) populatePageObject(strip, content, page.displayNumber, totalPages ?? 1, kind);
+  if (content) {
+    populatePageObject(strip, content, page.displayNumber, totalPages ?? 1, kind);
+  } else {
+    strip.dataset.hfEmpty = "1";
+  }
   strip.contentEditable="false"; strip.setAttribute("aria-hidden","true");
   strip.style.left=`${page.left}px`; strip.style.width=`${page.width-page.left-page.right}px`;
   return strip;
@@ -427,9 +432,8 @@ function buildDecorations(
         if(text) {const watermark=document.createElement("span");watermark.className="rm-page-watermark";watermark.textContent=text;paper.appendChild(watermark);}
         group.appendChild(paper);
         for (const kind of ["header", "footer"] as const) {
-          if (!page[kind]) continue;
           const strip = pageStrip(page, kind, plan.pages?.length);
-          const offset = kind === "header" ? page.headerDistance : page.height - page.footerDistance;
+          const offset = kind === "header" ? (page.headerDistance || 36) : page.height - (page.footerDistance || 36);
           strip.style.top = `calc(${y + offset}px + ${page.index} * var(--rm-page-gap))`;
           if (kind === "footer") strip.style.transform = "translateY(-100%)";
           strip.style.zIndex = "1";

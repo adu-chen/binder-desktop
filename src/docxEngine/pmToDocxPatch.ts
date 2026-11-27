@@ -101,6 +101,8 @@ export interface PatchDocxOptions {
     marginRightMm?: number;
     marginBottomMm?: number;
     marginLeftMm?: number;
+    headerDistanceMm?: number;
+    footerDistanceMm?: number;
   } | null;
   /** 可选自定义图片字节解析器（用于将非 data: URL 解析为二进制图像） */
   resolveMediaBytes?: (src: string) => Promise<{ bytes: Uint8Array; ext: string; contentType: string } | null>;
@@ -129,7 +131,10 @@ function patchSectPrPageSetup(
     && typeof pageSetup.marginRightMm === "number"
     && typeof pageSetup.marginBottomMm === "number"
     && typeof pageSetup.marginLeftMm === "number";
-  if (!hasSize && !hasMargins) return trailingSectPr;
+  const hasHfDist =
+    (typeof pageSetup.headerDistanceMm === "number" && Number.isFinite(pageSetup.headerDistanceMm))
+    || (typeof pageSetup.footerDistanceMm === "number" && Number.isFinite(pageSetup.footerDistanceMm));
+  if (!hasSize && !hasMargins && !hasHfDist) return trailingSectPr;
 
   let sectPr = trailingSectPr && trailingSectPr.includes("<w:sectPr")
     ? trailingSectPr
@@ -154,14 +159,20 @@ function patchSectPrPageSetup(
     }
   }
 
-  if (hasMargins) {
-    const top = mmToTwips(pageSetup.marginTopMm!);
-    const right = mmToTwips(pageSetup.marginRightMm!);
-    const bottom = mmToTwips(pageSetup.marginBottomMm!);
-    const left = mmToTwips(pageSetup.marginLeftMm!);
+  if (hasMargins || hasHfDist) {
     const existingMar = /<w:pgMar\b([^>]*)\/>/.exec(sectPr)?.[1] ?? "";
-    const headerAttr = /\bw:header="[^"]*"/.exec(existingMar)?.[0] ?? 'w:header="851"';
-    const footerAttr = /\bw:footer="[^"]*"/.exec(existingMar)?.[0] ?? 'w:footer="992"';
+    const top = hasMargins ? mmToTwips(pageSetup.marginTopMm!) : (/\bw:top="(\d+)"/.exec(existingMar)?.[1] ?? "1440");
+    const right = hasMargins ? mmToTwips(pageSetup.marginRightMm!) : (/\bw:right="(\d+)"/.exec(existingMar)?.[1] ?? "1440");
+    const bottom = hasMargins ? mmToTwips(pageSetup.marginBottomMm!) : (/\bw:bottom="(\d+)"/.exec(existingMar)?.[1] ?? "1440");
+    const left = hasMargins ? mmToTwips(pageSetup.marginLeftMm!) : (/\bw:left="(\d+)"/.exec(existingMar)?.[1] ?? "1440");
+    const headerAttr =
+      typeof pageSetup.headerDistanceMm === "number" && Number.isFinite(pageSetup.headerDistanceMm)
+        ? `w:header="${mmToTwips(pageSetup.headerDistanceMm)}"`
+        : (/\bw:header="[^"]*"/.exec(existingMar)?.[0] ?? 'w:header="851"');
+    const footerAttr =
+      typeof pageSetup.footerDistanceMm === "number" && Number.isFinite(pageSetup.footerDistanceMm)
+        ? `w:footer="${mmToTwips(pageSetup.footerDistanceMm)}"`
+        : (/\bw:footer="[^"]*"/.exec(existingMar)?.[0] ?? 'w:footer="992"');
     const gutterAttr = /\bw:gutter="[^"]*"/.exec(existingMar)?.[0] ?? 'w:gutter="0"';
     const pgMarTag = `<w:pgMar w:top="${top}" w:right="${right}" w:bottom="${bottom}" w:left="${left}" ${headerAttr} ${footerAttr} ${gutterAttr}/>`;
     if (/<w:pgMar\b[^>]*\/>/.test(sectPr)) {
