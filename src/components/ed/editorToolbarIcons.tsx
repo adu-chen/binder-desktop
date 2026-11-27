@@ -24,7 +24,7 @@ export type ToolIconName =
   // 审阅与视图
   | "check" | "comment" | "commentNew" | "lock" | "unlock" | "close"
   | "pageView" | "focus" | "read" | "ruler" | "grid" | "marks" | "moon" | "source"
-  | "zoomIn" | "zoomOut" | "fit" | "find" | "jump" | "stats"
+  | "zoomIn" | "zoomOut" | "zoomActual" | "fit" | "find" | "jump" | "stats"
   | "pagePrev" | "pageNext" | "pin" | "more" | "chevronDown"
   // 动态上下文：表格
   | "tableSelectAll" | "tableHeaderRow" | "tableRepeatHeader"
@@ -141,6 +141,7 @@ const PATHS: Record<ToolIconName, string> = {
   source: '<path d="m8 7-4 5 4 5M16 7l4 5-4 5M13 5l-2 14"/>',
   zoomOut: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5M8 10.5h5"/>',
   zoomIn: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5M8 10.5h5M10.5 8v5"/>',
+  zoomActual: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M7.3 10.2 8.8 8.7v6.6M14.7 10.2l1.5-1.5v6.6"/><circle cx="12" cy="10.2" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="13.8" r="0.9" fill="currentColor" stroke="none"/>',
   fit: '<path d="M4 5v14M20 5v14M7 12h10M9.5 9.5 7 12l2.5 2.5M14.5 9.5 17 12l-2.5 2.5"/>',
   find: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
   jump: '<path d="M4 12h13M13 7l5 5-5 5M4 5v14"/>',

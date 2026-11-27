@@ -2286,13 +2286,14 @@ export function EditorToolbar({
               )}
               <button
                 type="button"
-                className={"ed-rb-top-qbtn ed-rb-top-qbtn-text" + (Math.round(zoom * 100) === 100 ? " active" : "")}
+                className={"ed-rb-top-qbtn" + (Math.round(zoom * 100) === 100 ? " active" : "")}
                 title="一键调整至 100% 比例"
                 aria-label="100% 比例"
+                aria-pressed={Math.round(zoom * 100) === 100}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={onZoomReset}
               >
-                100%
+                <ToolIcon name="zoomActual" size={14} />
               </button>
             </div>
           )}
@@ -4212,16 +4213,12 @@ export function EditorToolbar({
                           </button>
                           <RibbonIconButton icon="zoomIn" title="放大视图" onClick={onZoomIn} />
                         </div>
-                        <button
-                          type="button"
-                          className={"ed-rb-med" + (Math.round(zoom * 100) === 100 ? " active" : "")}
+                        <RibbonIconButton
+                          icon="zoomActual"
                           title="一键调整页面比例至 100%"
-                          aria-label="调整至 100%"
-                          onMouseDown={(event) => event.preventDefault()}
+                          active={Math.round(zoom * 100) === 100}
                           onClick={onZoomReset}
-                        >
-                          <span>100%</span>
-                        </button>
+                        />
                         {onFitWidth && <RibbonIconButton icon="fit" title="适应页面宽度" onClick={onFitWidth} />}
                         {pageNavMenu}
                       </div>
