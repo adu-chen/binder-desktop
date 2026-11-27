@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useEdStore } from "../../store/edStore";
 import { listTimeline, previewNode, restoreNode, type TimelineEntryDto } from "../../services/wsService";
 import { openDocument } from "../../services/edService";
+import { clearDocxV2Session } from "../../docxEngine/v2SessionStore";
 import { activeSession, agStore } from "../../store/agStore";
 
 /**
@@ -77,7 +78,10 @@ export function TimelinePanel() {
         setPreview("已生成资源恢复确认；确认后系统会重新核验并执行，历史不会被覆盖。");
         return;
       }
-      if (openPath) await openDocument(openPath); // 重载编辑器为还原后内容
+      if (openPath) {
+        clearDocxV2Session(openPath);
+        await openDocument(openPath); // 重载编辑器为还原后内容
+      }
       await load();
     } catch (e) {
       const err = e as { message?: string };

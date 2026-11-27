@@ -154,6 +154,7 @@ export function CloseConfirmDialog() {
                     {dirtyDocuments.map((d) => (
                       <li key={d.relPath}>
                         {d.relPath}
+                        {d.isHeadless ? " · 后台未打开" : ""}
                         {d.hasAcceptedAwaitingSave ? " · 含已接受未保存的 AI 修改" : ""} · 未保存
                       </li>
                     ))}

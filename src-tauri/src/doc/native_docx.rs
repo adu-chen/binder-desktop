@@ -48,7 +48,9 @@ mod xml;
 mod tests;
 
 pub use blank::build_blank_docx_bytes;
-pub use markdown::{docx_to_markdown, extract_plain_text, markdown_to_docx};
+pub use markdown::{
+    docx_to_markdown, extract_plain_text, extract_plain_text_from_bytes, markdown_to_docx,
+};
 pub use patch::{
     html_to_docx, html_to_docx_with_page_setup, patch_docx_with_html,
     patch_docx_with_html_and_page_setup,

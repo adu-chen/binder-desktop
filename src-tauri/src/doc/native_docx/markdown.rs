@@ -26,7 +26,12 @@ use std::path::Path;
 pub fn extract_plain_text(docx_path: &Path) -> Result<String, IpcError> {
     let bytes =
         std::fs::read(docx_path).map_err(|e| convert_fail(format!("读取 docx 文件失败: {e}")))?;
-    let mut archive = image_media::open_bounded_zip_archive(&bytes, "DOC_CONVERT_FAILED")?;
+    extract_plain_text_from_bytes(&bytes)
+}
+
+/// 从内存 `.docx` ZIP 字节流提取可读纯文本（供时间轴快照预览复用，避免向前端输出二进制乱码）。
+pub fn extract_plain_text_from_bytes(bytes: &[u8]) -> Result<String, IpcError> {
+    let mut archive = image_media::open_bounded_zip_archive(bytes, "DOC_CONVERT_FAILED")?;
     let mut total_bytes = 0u64;
     let doc_xml = image_media::read_bounded_zip_by_name_string(
         &mut archive,

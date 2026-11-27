@@ -1050,8 +1050,18 @@ pub(crate) fn route_preview_node(
         }));
     }
     let bytes = workspace::timeline::preview_node(&conn, &entry_id)?;
+    let content = if bytes.starts_with(b"PK\x03\x04") {
+        // BDocx（.docx）快照为 ZIP 二进制包：提取可读纯文本，避免输出二进制乱码。
+        match doc::native_docx::extract_plain_text_from_bytes(&bytes) {
+            Ok(text) if !text.trim().is_empty() => text,
+            Ok(_) => "（DOCX 快照：空文档）".to_string(),
+            Err(_) => format!("（DOCX 二进制快照，{} 字节）", bytes.len()),
+        }
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
     Ok(serde_json::json!({
-        "content": String::from_utf8_lossy(&bytes),
+        "content": content,
         "entry_kind": "document",
     }))
 }
@@ -1139,8 +1149,20 @@ pub(crate) fn route_restore_node(
             rel_path: rel_path.clone(),
         };
         // 前进式记新节点（不抹历史；复用同一快照内容，内容寻址去重）。
-        workspace::timeline::append_node(&conn, &doc, "restore", &snapshot_ref, Some("还原"))
-            .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))
+        let restored_entry =
+            workspace::timeline::append_node(&conn, &doc, "restore", &snapshot_ref, Some("还原"))
+                .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
+        // 还原后磁盘基准已变：自动失效该文档下陈旧的 pending diff，避免旧卡继续作用于已还原版本。
+        let pending_for_doc: Vec<String> = de::lifecycle::list_pending(&conn, &ws.workspace_id)
+            .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?
+            .into_iter()
+            .filter(|row| row.rel_path == rel_path)
+            .map(|row| row.diff_id)
+            .collect();
+        if !pending_for_doc.is_empty() {
+            let _ = de::lifecycle::expire_diffs(&conn, &pending_for_doc, Some("timeline_restored"));
+        }
+        Ok(restored_entry)
     };
     match restore() {
         Ok(entry) => {

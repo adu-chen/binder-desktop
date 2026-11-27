@@ -22,6 +22,7 @@ export type CloseDecision =
 export interface DirtyDocumentInfo {
   relPath: string;
   hasAcceptedAwaitingSave: boolean;
+  isHeadless?: boolean;
 }
 
 export interface CloseState {

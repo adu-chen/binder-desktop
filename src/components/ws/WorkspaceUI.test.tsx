@@ -708,5 +708,66 @@ describe("FileTree 原生 DOCX 右键 EditDraft 编辑入口", () => {
     expect(refreshing.classList.contains("is-loading")).toBe(true);
     expect(refreshing.title).toBe("文件树刷新中");
   });
+
+  it("删除当前活动文件只销毁该单文件会话，绝不误清空其他已打开脏文档会话", async () => {
+    edStore.reset();
+    tabsStore.reset();
+    tabsStore.openDoc("a.md");
+    edStore.loadDoc("a.md", "doc-a", "b1");
+    tabsStore.openDoc("b.md");
+    edStore.loadDoc("b.md", "doc-b-dirty", "b2");
+    edStore.setTabState("b.md", "dirty");
+    // 切回 a.md 为当前活动文档
+    const tabA = tabsStore.getSnapshot().tabs.find((t) => t.path === "a.md")!;
+    tabsStore.activate(tabA.id);
+    expect(edStore.getSnapshot().openPath).toBe("a.md");
+
+    const { container } = renderFileTree([doc("a.md"), doc("b.md")]);
+    const fileButtons = Array.from(container.querySelectorAll(".ftn-file")) as HTMLButtonElement[];
+    const btnA = fileButtons.find((b) => b.textContent?.includes("a.md"))!;
+    fireEvent.contextMenu(btnA, { clientX: 10, clientY: 10 });
+    clickMenuItem(container, "删除");
+    const dangerBtn = container.querySelector(".ftn-confirm-danger") as HTMLButtonElement;
+    await act(async () => {
+      fireEvent.click(dangerBtn);
+    });
+
+    expect(edStore.getSnapshot().sessions["a.md"]).toBeUndefined();
+    expect(edStore.getSnapshot().sessions["b.md"]?.content).toBe("doc-b-dirty");
+    expect(edStore.getSnapshot().sessions["b.md"]?.tabState).toBe("dirty");
+  });
+
+  it("点击已存在无头 LogicalState 的文件时，仍调用 openDocument 完成 UI Tab 升级", () => {
+    edStore.reset();
+    tabsStore.reset();
+    mockedOpenDocument.mockClear();
+    edStore.loadHeadlessDoc("headless.md", "# Title", "b1", "markdown", "text");
+    expect(edStore.getSnapshot().sessions["headless.md"]?.isHeadless).toBe(true);
+
+    const { container } = renderFileTree([doc("headless.md")]);
+    fireEvent.click(container.querySelector(".ftn-file") as HTMLButtonElement);
+    expect(mockedOpenDocument).toHaveBeenCalledWith("headless.md");
+  });
+
+  it("无 edStore 会话的纯后台 pending diff 也在文件树节点显示待裁决徽标", async () => {
+    const { deStore } = await import("../../store/deStore");
+    edStore.reset();
+    tabsStore.reset();
+    deStore.reset();
+    deStore.addDiff({
+      diffId: "bg-pptx-1",
+      blockId: "",
+      relPath: "deck.pptx",
+      title: "后台演示文稿修改",
+      before: "old",
+      after: "new",
+      state: "pending",
+      draftMode: "background",
+    });
+
+    const { container } = renderFileTree([doc("deck.pptx", "pptx")]);
+    expect(container.querySelector(".ftn-badge")?.textContent).toBe("1");
+    deStore.reset();
+  });
 });
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useWsStore, type DocRefView } from "../../store/wsStore";
 import { loadDocs, createDoc, createFolder, renameDoc, deleteDoc, deleteFolder, searchDocs, type SearchHitDto } from "../../services/wsService";
 import { openDocument } from "../../services/edService";
+import { clearDocxV2Session } from "../../docxEngine/v2SessionStore";
 import { isNativeDocxPreview } from "../../services/docService";
 import { nativeDocxDraftPath, openNativeDocxDraft } from "../../services/edDraft";
 import { edStore, isDirtyTabState, useEdStore } from "../../store/edStore";
@@ -56,18 +57,22 @@ export function buildTree(docs: DocRefView[]): TreeNode[] {
 
 /**
  * WS-RESOURCE-WRITE-GUARD-01（F3）：列出 path 前缀（含自身）下存在未保存修改（dirty）的
- * 打开文档会话。删除/重命名前提示，配合后端 WS_DELETE_DIRTY_TARGET / WS_RENAME_DIRTY_TARGET 硬阻断。
+ * 文档会话（同时覆盖 UI 打开标签与无头逻辑态 isHeadless）。删除/重命名前提示，配合后端硬阻断。
  */
 function dirtyDocTabsUnder(pathPrefix: string): string[] {
-  return tabsStore
-    .getSnapshot()
-    .tabs.filter((tab) => {
-      if (tab.kind !== "doc") return false;
-      if (tab.path !== pathPrefix && !tab.path.startsWith(`${pathPrefix}/`)) return false;
-      const session = edStore.getSnapshot().sessions[tab.path];
-      return !!session && isDirtyTabState(session.tabState);
-    })
-    .map((tab) => tab.path);
+  const dirtySet = new Set<string>();
+  const sessions = edStore.getSnapshot().sessions;
+  for (const tab of tabsStore.getSnapshot().tabs) {
+    if (tab.kind !== "doc") continue;
+    if (tab.path !== pathPrefix && !tab.path.startsWith(`${pathPrefix}/`)) continue;
+    const session = sessions[tab.path];
+    if (session && isDirtyTabState(session.tabState)) dirtySet.add(tab.path);
+  }
+  for (const [relPath, session] of Object.entries(sessions)) {
+    if (relPath !== pathPrefix && !relPath.startsWith(`${pathPrefix}/`)) continue;
+    if (isDirtyTabState(session.tabState)) dirtySet.add(relPath);
+  }
+  return [...dirtySet];
 }
 
 /** 工作区操作确认的视口锚点：靠近触发菜单/文件行，避免固定弹到侧栏顶部。 */
@@ -147,16 +152,18 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     return { dirty, editable, files, folders: folders.size };
   }, [docs, sessions]);
 
-  // 投影每个已打开文档会话的真实态到对应节点（优先级 external > pending > dirty；X-FORBID-007）。
+  // 投影每个文档会话（含无头逻辑态）与纯后台 pending diff 的真实态到对应节点（优先级 pending > dirty；X-FORBID-007）。
   const { stateOverride, pendingCount } = useMemo(() => {
     const override: Record<string, FileNodeState> = {};
     const counts: Record<string, number> = {};
+    for (const d of diffs) {
+      if (d.state !== "pending" || !d.relPath) continue;
+      counts[d.relPath] = (counts[d.relPath] ?? 0) + 1;
+      override[d.relPath] = "pending_diff";
+    }
     for (const [path, sess] of Object.entries(sessions)) {
-      const pending = diffs.filter((d) => d.state === "pending" && d.relPath === path).length;
-      if (pending > 0) {
-        override[path] = "pending_diff";
-        counts[path] = pending;
-      } else if (sess.tabState === "dirty") override[path] = "dirty_open";
+      if (override[path] === "pending_diff") continue;
+      if (isDirtyTabState(sess.tabState)) override[path] = "dirty_open";
     }
     return { stateOverride: override, pendingCount: counts };
   }, [sessions, diffs]);
@@ -229,13 +236,16 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   const handleOpenFile = (path: string) => {
     const already = edStore.getSnapshot().sessions[path];
     tabsStore.openDoc(path);
-    if (!already) {
+    // 无会话或仅为无头逻辑态（isHeadless）时，必须调用 openDocument 完成首次加载或无缝升级为 UI Tab
+    if (!already || already.isHeadless) {
       void openDocument(path).catch((error: unknown) => {
         reportDocumentOpenFailure("file_tree", path, error);
         // 打开失败且本次新建标签（already=false）→ 关闭僵尸标签，避免空标签被持久化，
         // 下次启动 hydrateEditorState 因无 session 快照跳过并告警（workspaceService.ts）。
-        const tab = tabsStore.getSnapshot().tabs.find((t) => t.kind === "doc" && t.path === path);
-        if (tab) tabsStore.close(tab.id, { force: true });
+        if (!already) {
+          const tab = tabsStore.getSnapshot().tabs.find((t) => t.kind === "doc" && t.path === path);
+          if (tab) tabsStore.close(tab.id, { force: true });
+        }
       });
     }
   };
@@ -296,7 +306,10 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
       // 打开分流：仅「＋」下拉新建按类型分流（预览类进预览）；目录右键（无 format）保持原编辑路径。
       const ext = created.split(".").pop()?.toLowerCase() ?? "";
       if (format && PREVIEW_ONLY.has(ext)) tabsStore.openPreview(created);
-      else await openDocument(created);
+      else {
+        tabsStore.openDoc(created);
+        await openDocument(created);
+      }
     } catch (e) {
       const err = e as { code?: string; message?: string };
       setNotice({ kind: "error", text: `新建失败：${err?.message ?? String(e)}` });
@@ -309,9 +322,16 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   const executeRename = async (from: string, to: string) => {
     setNotice(null);
     try {
+      const wasActive = edStore.getSnapshot().openPath === from;
+      const oldTabs = tabsStore.getSnapshot().tabs.filter((t) => t.path === from);
+      const hadDocTab = oldTabs.some((t) => t.kind === "doc");
       const renamed = await renameDoc(from, to);
+      for (const t of oldTabs) tabsStore.close(t.id, { force: true });
+      edStore.discardSession(from);
+      clearDocxV2Session(from);
       await loadDocs();
-      if (edStore.getSnapshot().openPath === from) {
+      if (wasActive || hadDocTab) {
+        tabsStore.openDoc(renamed);
         await openDocument(renamed);
       }
     } catch (e) {
@@ -370,7 +390,9 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
       for (const t of tabsStore.getSnapshot().tabs) {
         if (t.path === path) tabsStore.close(t.id, { force: true });
       }
-      if (edStore.getSnapshot().openPath === path) edStore.reset();
+      // 仅销毁被删单文件会话与 BDocx 缓存，严禁调用全局 edStore.reset() 误清空其他打开文档的未保存编辑
+      edStore.discardSession(path);
+      clearDocxV2Session(path);
       await loadDocs();
     } catch (e) {
       const err = e as { code?: string; message?: string };
@@ -402,6 +424,9 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
       const prefix = `${path}/`;
       for (const t of tabsStore.getSnapshot().tabs) {
         if (t.path.startsWith(prefix)) tabsStore.close(t.id, { force: true });
+      }
+      for (const relPath of Object.keys(edStore.getSnapshot().sessions)) {
+        if (relPath === path || relPath.startsWith(prefix)) clearDocxV2Session(relPath);
       }
       edStore.closeDocsUnder(path);
       await loadDocs();
