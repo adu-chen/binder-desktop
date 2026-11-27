@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-11-27T12:38:38.997Z -->
+<!-- 最后生成时间：2026-11-27T12:41:58.864Z -->
 
 ### 模块编码表
 
@@ -1227,11 +1227,11 @@
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-038, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-038                                         | QUERY  | BR-ED-DATA-003, BR-PRV-DATA-002                                       | src/documentLayout/tocNavigation.ts                       | 20   | PRV-VIEW        |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115                                           | DATA   | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/commentsPatch.ts                           | 20   | -               |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112                                               | RB     | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/documentThemes.ts                          | 65   | -               |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007                        | src/docxEngine/docxToPmJson.ts                            | 813  | -               |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007                        | src/docxEngine/docxToPmJson.ts                            | 853  | -               |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-108, BR-ED-DATA-003-RB-ED-ED-EDIT-108                                               | RB     | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/headerFooterPatch.ts                       | 96   | -               |
 | BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102   | QUERY  | BR-PRV-DATA-001, BR-PRV-DATA-002, BR-ED-DATA-003                      | src/docxEngine/index.ts                                   | 154  | -               |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109                                               | RB     | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/notesPatch.ts                              | 90   | -               |
-| BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105                                               | RB     | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/pmToDocxPatch.ts                           | 1189 | -               |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105                                               | RB     | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/pmToDocxPatch.ts                           | 1266 | -               |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106                                               | RB     | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/styleRegistry.ts                           | 143  | -               |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110                                           | DATA   | BR-DOC-DATA-002, BR-ED-DATA-003                                       | src/docxEngine/v2SessionStore.ts                          | 36   | -               |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-006                                                                                  | RB     | BR-ED-DATA-003                                                        | src/services/docService.ts                                | 278  | -               |
@@ -2120,7 +2120,7 @@
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112                                              | RB     | ED-EDIT              | src/docxEngine/documentThemes.ts                    | 65   |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-108, BR-ED-DATA-003-RB-ED-ED-EDIT-108                                              | RB     | ED-EDIT              | src/docxEngine/headerFooterPatch.ts                 | 96   |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109                                              | RB     | ED-EDIT              | src/docxEngine/notesPatch.ts                        | 90   |
-| BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105                                              | RB     | ED-EDIT              | src/docxEngine/pmToDocxPatch.ts                     | 1189 |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105                                              | RB     | ED-EDIT              | src/docxEngine/pmToDocxPatch.ts                     | 1266 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106                                              | RB     | ED-EDIT              | src/docxEngine/styleRegistry.ts                     | 143  |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110                                          | DATA   | ED-EDIT              | src/docxEngine/v2SessionStore.ts                    | 36   |
 | BR-DOC-DATA-002-EFFECT-ED-ED-EDIT-044, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-044                                      | EFFECT | ED-EDIT              | src/services/edService.ts                           | 766  |
@@ -2261,7 +2261,7 @@
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-002, BR-ED-DATA-007-DATA-ED-ED-EDIT-002                                            | DATA   | ED-EDIT              | src/components/ed/extensions/TableIdExtension.ts | 18  |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-097, BR-ED-DATA-003-RB-ED-ED-EDIT-097                                                | RB     | ED-EDIT              | src/components/ed/pasteOptions.ts                | 176 |
 | BR-DOC-DATA-002-DATA-DOC-DOC-CONVERT-080, BR-ED-DATA-001-DATA-ED-ED-EDIT-080, BR-ED-DATA-004-DATA-ED-ED-EDIT-080  | DATA   | DOC-CONVERT, ED-EDIT | src/docxEngine/blockAnchors.ts                   | 2   |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | ED-EDIT              | src/docxEngine/docxToPmJson.ts                   | 813 |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | ED-EDIT              | src/docxEngine/docxToPmJson.ts                   | 853 |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120                                     | EFFECT | ED-EDIT, DE-DIFF     | src/services/edHeadlessPm.ts                     | 166 |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-024, BR-ED-DATA-003-QUERY-ED-ED-EDIT-024                                          | QUERY  | ED-EDIT              | src/services/edImageOps.ts                       | 251 |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-021, BR-ED-DATA-003-QUERY-ED-ED-EDIT-021                                          | QUERY  | ED-EDIT              | src/services/edImageOps.ts                       | 624 |
@@ -2327,11 +2327,11 @@
 | BR-ED-DATA-003-QUERY-ED-ED-EDIT-038, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-038                                         | QUERY  | ED-EDIT, PRV-VIEW | src/documentLayout/tocNavigation.ts                       | 20   |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-115, BR-ED-DATA-003-DATA-ED-ED-EDIT-115                                           | DATA   | ED-EDIT           | src/docxEngine/commentsPatch.ts                           | 20   |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-112, BR-ED-DATA-003-RB-ED-ED-EDIT-112                                               | RB     | ED-EDIT           | src/docxEngine/documentThemes.ts                          | 65   |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | ED-EDIT           | src/docxEngine/docxToPmJson.ts                            | 813  |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104              | RB     | ED-EDIT           | src/docxEngine/docxToPmJson.ts                            | 853  |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-108, BR-ED-DATA-003-RB-ED-ED-EDIT-108                                               | RB     | ED-EDIT           | src/docxEngine/headerFooterPatch.ts                       | 96   |
 | BR-PRV-DATA-001-QUERY-ED-ED-EDIT-102, BR-PRV-DATA-002-QUERY-ED-ED-EDIT-102, BR-ED-DATA-003-QUERY-ED-ED-EDIT-102   | QUERY  | ED-EDIT           | src/docxEngine/index.ts                                   | 154  |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-109, BR-ED-DATA-003-RB-ED-ED-EDIT-109                                               | RB     | ED-EDIT           | src/docxEngine/notesPatch.ts                              | 90   |
-| BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105                                               | RB     | ED-EDIT           | src/docxEngine/pmToDocxPatch.ts                           | 1189 |
+| BR-DOC-DATA-002-RB-ED-ED-EDIT-105, BR-ED-DATA-003-RB-ED-ED-EDIT-105                                               | RB     | ED-EDIT           | src/docxEngine/pmToDocxPatch.ts                           | 1266 |
 | BR-DOC-DATA-002-RB-ED-ED-EDIT-106, BR-ED-DATA-003-RB-ED-ED-EDIT-106                                               | RB     | ED-EDIT           | src/docxEngine/styleRegistry.ts                           | 143  |
 | BR-DOC-DATA-002-DATA-ED-ED-EDIT-110, BR-ED-DATA-003-DATA-ED-ED-EDIT-110                                           | DATA   | ED-EDIT           | src/docxEngine/v2SessionStore.ts                          | 36   |
 | BR-ED-DATA-003-RB-ED-ED-EDIT-006                                                                                  | RB     | ED-EDIT           | src/services/docService.ts                                | 278  |
@@ -2410,7 +2410,7 @@
 | codes                                                                                                | type | chain   | 文件                                                        | 行号  |
 | ---------------------------------------------------------------------------------------------------- | ---- | ------- | --------------------------------------------------------- | --- |
 | BR-ED-DATA-003-DATA-ED-ED-EDIT-103, BR-ED-DATA-007-DATA-ED-ED-EDIT-103                               | DATA | ED-EDIT | src/components/ed/extensions/OoxmlNativeAttrsExtension.ts | 50  |
-| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB   | ED-EDIT | src/docxEngine/docxToPmJson.ts                            | 813 |
+| BR-ED-DATA-001-RB-ED-ED-EDIT-104, BR-ED-DATA-003-RB-ED-ED-EDIT-104, BR-ED-DATA-007-RB-ED-ED-EDIT-104 | RB   | ED-EDIT | src/docxEngine/docxToPmJson.ts                            | 853 |
 
 #### BR-ED-DATA-007 term_ref: TERM-ED-001
 
@@ -3572,18 +3572,18 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 28；Rust 内联测试文件 105；Rust 集成测试文件 2；测试用例约 1545。
+动态发现：前端测试文件 28；Rust 内联测试文件 105；Rust 集成测试文件 2；测试用例约 1547。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
 | CORE | high | 8 | 198 | component:1, governance:1, service:2, unit:4 | 1/1 → 1 |
 | SYS | critical | 46 | 767 | component:3, integration:2, service:6, state:1, unit:34 | 3/3 → 3 |
 | WS | critical | 27 | 441 | component:1, integration:1, service:4, unit:21 | 2/2 → 2 |
-| ED | critical | 30 | 806 | component:5, service:9, state:1, unit:15 | 13/13 → 13 |
+| ED | critical | 30 | 808 | component:5, service:9, state:1, unit:15 | 13/13 → 13 |
 | DE | critical | 22 | 451 | component:3, integration:1, service:3, unit:15 | 2/2 → 2 |
 | AG | critical | 62 | 702 | component:2, integration:1, service:1, state:1, unit:57 | 3/3 → 3 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
-| DOC | critical | 21 | 367 | component:2, service:2, unit:17 | 1/1 → 1 |
+| DOC | critical | 21 | 369 | component:2, service:2, unit:17 | 1/1 → 1 |
 | PRV | high | 8 | 146 | component:2, service:1, unit:5 | 2/2 → 2 |
 | REF | high | 9 | 231 | component:1, service:2, unit:6 | 1/1 → 1 |
 | AST | high | 3 | 8 | unit:3 | 0/0 → 0 |

@@ -141,6 +141,45 @@ function tryDecodeColumnChartBlock(block: Block, allocBlockId: () => string): JS
   }
 }
 
+function applyImageStyleFromXml(xml: string | undefined, imgAttrs: Record<string, unknown>): void {
+  if (!xml) return;
+  const titleRaw = extractDocPrTitle(xml);
+  if (titleRaw) {
+    try {
+      const meta = JSON.parse(titleRaw) as Record<string, unknown>;
+      if (meta && meta.binderImgStyle === 1) {
+        if (typeof meta.rotation === "number") imgAttrs.rotation = meta.rotation;
+        if (typeof meta.flipH === "boolean") imgAttrs.flipH = meta.flipH;
+        if (typeof meta.flipV === "boolean") imgAttrs.flipV = meta.flipV;
+        if (typeof meta.stylePreset === "string") imgAttrs.stylePreset = meta.stylePreset;
+        if (typeof meta.borderColor === "string") imgAttrs.borderColor = meta.borderColor;
+        if (typeof meta.borderWidth === "number") imgAttrs.borderWidth = meta.borderWidth;
+        if (typeof meta.borderStyle === "string") imgAttrs.borderStyle = meta.borderStyle;
+        if (typeof meta.borderRadius === "number") imgAttrs.borderRadius = meta.borderRadius;
+        if (typeof meta.shadow === "string") imgAttrs.shadow = meta.shadow;
+        if (typeof meta.opacity === "number") imgAttrs.opacity = meta.opacity;
+        if (typeof meta.filterPreset === "string") imgAttrs.filterPreset = meta.filterPreset;
+        if (typeof meta.brightness === "number") imgAttrs.brightness = meta.brightness;
+        if (typeof meta.contrast === "number") imgAttrs.contrast = meta.contrast;
+        return;
+      }
+    } catch {
+      // ignore non-JSON title
+    }
+  }
+  // 通用 OOXML <a:xfrm> 兜底解析
+  const xfrm = /<a:xfrm\b([^>]*)>/.exec(xml)?.[1];
+  if (xfrm) {
+    const rotMatch = /\brot="(-?\d+)"/.exec(xfrm);
+    if (rotMatch) {
+      const deg = Math.round(Number(rotMatch[1]) / 60000);
+      if (Number.isFinite(deg) && deg !== 0) imgAttrs.rotation = ((deg % 360) + 360) % 360;
+    }
+    if (/\bflipH="1"/.test(xfrm)) imgAttrs.flipH = true;
+    if (/\bflipV="1"/.test(xfrm)) imgAttrs.flipV = true;
+  }
+}
+
 function tryDecodeShapeBlock(block: Block, allocBlockId: () => string): JSONContent | null {
   const xml = block.originalXml ?? "";
   if (!xml) return null;
@@ -624,6 +663,7 @@ function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = fals
           imgAttrs.visualSpec = visualMeta.spec;
         }
       }
+      applyImageStyleFromXml(run.image.xml, imgAttrs);
       out.push({ type: "image", attrs: imgAttrs });
       continue;
     }
@@ -1128,7 +1168,10 @@ export function docxModelToPmJson(
           imgAttrs.cropLeft = clampCropFractionToPct(block.imageCrop.l);
         }
         if (block.imageWrap) imgAttrs.ooxmlWrap = block.imageWrap;
-        if (block.originalXml) imgAttrs.ooxmlOriginalXml = block.originalXml;
+        if (block.originalXml) {
+          imgAttrs.ooxmlOriginalXml = block.originalXml;
+          applyImageStyleFromXml(block.originalXml, imgAttrs);
+        }
 
         const paraAttrs: Record<string, unknown> = { blockId: allocBlockId() };
         if (block.docxIndex !== null) paraAttrs.docxIndex = String(block.docxIndex);

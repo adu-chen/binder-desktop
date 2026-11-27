@@ -1,13 +1,71 @@
 import { Image } from "@tiptap/extension-image";
 
 /**
- * 可交互图片（PI-ED-08）：width/height/media identity 都是图片节点属性；NodeView 只提供选中态与
- * 拖宽手柄。`data-display` 仅兼容旧会话 HTML，不属于 BDocx 持久能力：OOXML DOCX 往返不保留
+ * 可交互图片（PI-ED-08）：width/height/media identity 及图片样式/裁剪/滤镜均为图片节点属性；
+ * NodeView 提供选中态、8 向缩放手柄 + 实时尺寸浮标、画布内可视化自由裁剪态。
+ * `data-display` 仅兼容旧会话 HTML，不属于 BDocx 持久能力：OOXML DOCX 往返不保留
  * 该自定义属性，独立图片改由“段落仅含图片”的真实文档结构识别。
  */
 
 /** 拖拽调宽的最小宽度（px）。 */
 const MIN_WIDTH = 40;
+const MIN_HEIGHT = 30;
+
+export type ImageStylePreset = "none" | "thinBorder" | "rounded" | "softShadow" | "polaroid" | "circle";
+export type ImageShadowPreset = "none" | "soft" | "elevated" | "frame";
+export type ImageFilterPreset = "none" | "grayscale" | "sepia" | "document" | "soft";
+export type ImageBorderStyle = "solid" | "dashed" | "dotted";
+
+export interface ImageStylePresetDef {
+  id: ImageStylePreset;
+  label: string;
+  borderColor: string;
+  borderWidth: number;
+  borderStyle: ImageBorderStyle;
+  borderRadius: number;
+  shadow: ImageShadowPreset;
+}
+
+export const IMAGE_STYLE_PRESETS: readonly ImageStylePresetDef[] = [
+  { id: "none", label: "默认无框", borderColor: "", borderWidth: 0, borderStyle: "solid", borderRadius: 0, shadow: "none" },
+  { id: "thinBorder", label: "极简细框", borderColor: "#CBD5E1", borderWidth: 1, borderStyle: "solid", borderRadius: 2, shadow: "none" },
+  { id: "rounded", label: "现代圆角", borderColor: "#E2E8F0", borderWidth: 1, borderStyle: "solid", borderRadius: 12, shadow: "none" },
+  { id: "softShadow", label: "柔和投影", borderColor: "", borderWidth: 0, borderStyle: "solid", borderRadius: 8, shadow: "soft" },
+  { id: "polaroid", label: "拍立得框", borderColor: "#E2E8F0", borderWidth: 1, borderStyle: "solid", borderRadius: 3, shadow: "frame" },
+  { id: "circle", label: "圆形裁切", borderColor: "#E2E8F0", borderWidth: 2, borderStyle: "solid", borderRadius: 50, shadow: "soft" },
+];
+
+export const IMAGE_FILTER_PRESETS: ReadonlyArray<{ id: ImageFilterPreset; label: string; css: string }> = [
+  { id: "none", label: "原图色彩", css: "" },
+  { id: "grayscale", label: "黑白灰度", css: "grayscale(100%)" },
+  { id: "document", label: "文档扫描增强", css: "grayscale(20%) contrast(125%) brightness(106%)" },
+  { id: "sepia", label: "暖色怀旧", css: "sepia(55%) contrast(104%)" },
+  { id: "soft", label: "柔和淡雅", css: "saturate(78%) brightness(105%) contrast(94%)" },
+];
+
+export const IMAGE_SHADOW_CSS: Record<ImageShadowPreset, string> = {
+  none: "",
+  soft: "0 6px 20px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08)",
+  elevated: "0 14px 34px rgba(15, 23, 42, 0.22), 0 4px 10px rgba(15, 23, 42, 0.10)",
+  frame: "0 8px 24px rgba(15, 23, 42, 0.16)",
+};
+
+export const IMAGE_CROP_MODE_EVENT = "binder:image-crop-mode";
+export interface ImageCropModeDetail {
+  pos: number;
+  active?: boolean;
+}
+
+export function buildImageCssFilter(attrs: Record<string, unknown>): string {
+  const parts: string[] = [];
+  const preset = IMAGE_FILTER_PRESETS.find((f) => f.id === attrs.filterPreset);
+  if (preset?.css) parts.push(preset.css);
+  const br = Number(attrs.brightness ?? 100);
+  if (Number.isFinite(br) && br !== 100) parts.push(`brightness(${Math.max(50, Math.min(150, Math.round(br)))}%)`);
+  const ct = Number(attrs.contrast ?? 100);
+  if (Number.isFinite(ct) && ct !== 100) parts.push(`contrast(${Math.max(50, Math.min(150, Math.round(ct)))}%)`);
+  return parts.join(" ");
+}
 
 /** OOXML `wp:extent` 解析为 CSS 物理长度；编辑器统一换算为 96dpi CSS px。 */
 export function imageCssLengthToPx(raw: string | null | undefined): string | null {
@@ -156,6 +214,12 @@ export function imageClipPathFromCrop(attrs: Record<string, unknown>): string | 
   return `inset(${t}% ${r}% ${b}% ${l}%)`;
 }
 
+function clampNum(raw: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof raw === "number" ? raw : Number.parseFloat(String(raw ?? ""));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
 /**
  * @GOV
  * codes:    BR-ED-DATA-003-EFFECT-ED-ED-EDIT-020, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-020
@@ -177,7 +241,7 @@ export const ResizableImage = Image.extend({
         parseHTML: (el) => styleDimension(el as HTMLElement, "width"),
         renderHTML: (attrs) => (attrs.width ? { width: attrs.width } : {}),
       },
-      /** 来源图片高度（px）；人工拖动调宽后清空，让浏览器按固有比例重新计算。 */
+      /** 来源图片高度（px）；等比拖宽后清空，让浏览器按固有比例重新计算。 */
       height: {
         default: null as string | null,
         parseHTML: (el) => styleDimension(el as HTMLElement, "height"),
@@ -274,13 +338,71 @@ export const ResizableImage = Image.extend({
         parseHTML: (el) => el.getAttribute("data-flip-v") === "1",
         renderHTML: (attrs) => (attrs.flipV ? { "data-flip-v": "1" } : {}),
       },
+      /** 图片样式预设、边框、圆角、阴影、透明度与色彩滤镜。 */
+      stylePreset: {
+        default: "none" as ImageStylePreset,
+        parseHTML: (el) => (el.getAttribute("data-style-preset") as ImageStylePreset) || "none",
+        renderHTML: (attrs) => (attrs.stylePreset && attrs.stylePreset !== "none" ? { "data-style-preset": String(attrs.stylePreset) } : {}),
+      },
+      borderColor: {
+        default: "",
+        parseHTML: (el) => el.getAttribute("data-border-color") ?? "",
+        renderHTML: (attrs) => (attrs.borderColor ? { "data-border-color": String(attrs.borderColor) } : {}),
+      },
+      borderWidth: {
+        default: 0,
+        parseHTML: (el) => clampNum(el.getAttribute("data-border-width"), 0, 8, 0),
+        renderHTML: (attrs) => (clampNum(attrs.borderWidth, 0, 8, 0) > 0 ? { "data-border-width": String(clampNum(attrs.borderWidth, 0, 8, 0)) } : {}),
+      },
+      borderStyle: {
+        default: "solid" as ImageBorderStyle,
+        parseHTML: (el) => (el.getAttribute("data-border-style") as ImageBorderStyle) || "solid",
+        renderHTML: (attrs) => (attrs.borderStyle && attrs.borderStyle !== "solid" ? { "data-border-style": String(attrs.borderStyle) } : {}),
+      },
+      borderRadius: {
+        default: 0,
+        parseHTML: (el) => clampNum(el.getAttribute("data-border-radius"), 0, 50, 0),
+        renderHTML: (attrs) => (clampNum(attrs.borderRadius, 0, 50, 0) > 0 ? { "data-border-radius": String(clampNum(attrs.borderRadius, 0, 50, 0)) } : {}),
+      },
+      shadow: {
+        default: "none" as ImageShadowPreset,
+        parseHTML: (el) => (el.getAttribute("data-shadow") as ImageShadowPreset) || "none",
+        renderHTML: (attrs) => (attrs.shadow && attrs.shadow !== "none" ? { "data-shadow": String(attrs.shadow) } : {}),
+      },
+      opacity: {
+        default: 100,
+        parseHTML: (el) => clampNum(el.getAttribute("data-opacity"), 10, 100, 100),
+        renderHTML: (attrs) => (clampNum(attrs.opacity, 10, 100, 100) < 100 ? { "data-opacity": String(clampNum(attrs.opacity, 10, 100, 100)) } : {}),
+      },
+      filterPreset: {
+        default: "none" as ImageFilterPreset,
+        parseHTML: (el) => (el.getAttribute("data-filter-preset") as ImageFilterPreset) || "none",
+        renderHTML: (attrs) => (attrs.filterPreset && attrs.filterPreset !== "none" ? { "data-filter-preset": String(attrs.filterPreset) } : {}),
+      },
+      brightness: {
+        default: 100,
+        parseHTML: (el) => clampNum(el.getAttribute("data-brightness"), 50, 150, 100),
+        renderHTML: (attrs) => (clampNum(attrs.brightness, 50, 150, 100) !== 100 ? { "data-brightness": String(clampNum(attrs.brightness, 50, 150, 100)) } : {}),
+      },
+      contrast: {
+        default: 100,
+        parseHTML: (el) => clampNum(el.getAttribute("data-contrast"), 50, 150, 100),
+        renderHTML: (attrs) => (clampNum(attrs.contrast, 50, 150, 100) !== 100 ? { "data-contrast": String(clampNum(attrs.contrast, 50, 150, 100)) } : {}),
+      },
+      lockAspect: {
+        default: true,
+        parseHTML: (el) => el.getAttribute("data-lock-aspect") !== "0",
+        renderHTML: (attrs) => (attrs.lockAspect === false ? { "data-lock-aspect": "0" } : {}),
+      },
     };
   },
 
   addNodeView() {
     return ({ node, editor, getPos }) => {
       let current = node;
+      let cropMode = false;
       const isBlock = () => current.attrs.display === "block";
+
       // Image 配置为 inline node，NodeView DOM 必须保持行内容器；旧 block 投影只通过 CSS 兼容。
       const wrap = document.createElement("span");
       wrap.className = "ed-img-view";
@@ -288,6 +410,43 @@ export const ResizableImage = Image.extend({
 
       const img = document.createElement("img");
       img.className = "editor-image";
+
+      // 实时尺寸浮标（拖拽时显示）
+      const sizeBadge = document.createElement("span");
+      sizeBadge.className = "ed-img-size-badge";
+      sizeBadge.hidden = true;
+
+      // 8 方向缩放手柄（其中 se 保留 .ed-img-handle 类名兼容既有单测）
+      const handlesWrap = document.createElement("span");
+      handlesWrap.className = "ed-img-handles";
+      handlesWrap.contentEditable = "false";
+      const resizeEdges = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
+      const handleEls: HTMLElement[] = [];
+
+      // 画布内可视化自由裁剪框（8 枚黑色边角手柄 + 暗化遮罩）
+      const cropOverlay = document.createElement("span");
+      cropOverlay.className = "ed-img-crop-overlay";
+      cropOverlay.contentEditable = "false";
+      cropOverlay.hidden = true;
+      const cropBox = document.createElement("span");
+      cropBox.className = "ed-img-crop-box";
+      const cropEdges = ["t", "r", "b", "l", "tl", "tr", "bl", "br"] as const;
+      for (const ce of cropEdges) {
+        const ch = document.createElement("span");
+        ch.className = "ed-img-crop-handle";
+        ch.dataset.cropEdge = ce;
+        ch.title = "拖动裁剪图片边缘（Enter 完成）";
+        cropBox.append(ch);
+      }
+      cropOverlay.append(cropBox);
+
+      const syncCropBox = (t: number, r: number, b: number, l: number) => {
+        cropBox.style.top = `${t}%`;
+        cropBox.style.right = `${r}%`;
+        cropBox.style.bottom = `${b}%`;
+        cropBox.style.left = `${l}%`;
+      };
+
       const syncImg = () => {
         if (img.getAttribute("src") !== current.attrs.src) img.src = current.attrs.src as string;
         if (current.attrs.alt) img.alt = current.attrs.alt as string;
@@ -295,12 +454,21 @@ export const ResizableImage = Image.extend({
         else img.removeAttribute("width");
         if (current.attrs.height) img.setAttribute("height", String(current.attrs.height));
         else img.removeAttribute("height");
+
+        const t = clampImageCropPercent(current.attrs.cropTop);
+        const r = clampImageCropPercent(current.attrs.cropRight);
+        const b = clampImageCropPercent(current.attrs.cropBottom);
+        const l = clampImageCropPercent(current.attrs.cropLeft);
+        syncCropBox(t, r, b, l);
+
         const clip = imageClipPathFromCrop(current.attrs);
-        if (clip) img.style.clipPath = clip;
+        if (clip && !cropMode) img.style.clipPath = clip;
         else img.style.removeProperty("clip-path");
+
         const wrapMode = typeof current.attrs.ooxmlWrap === "string" ? current.attrs.ooxmlWrap.trim() : "";
         if (wrapMode) wrap.dataset.ooxmlWrap = wrapMode;
         else delete wrap.dataset.ooxmlWrap;
+
         const rot = Number(current.attrs.rotation ?? 0);
         const sx = current.attrs.flipH ? -1 : 1;
         const sy = current.attrs.flipV ? -1 : 1;
@@ -309,21 +477,57 @@ export const ResizableImage = Image.extend({
         if (sx !== 1 || sy !== 1) transforms.push(`scale(${sx}, ${sy})`);
         if (transforms.length > 0) img.style.transform = transforms.join(" ");
         else img.style.removeProperty("transform");
+
+        // 样式预设、边框、圆角、阴影、透明度与滤镜
+        const presetId = (current.attrs.stylePreset as ImageStylePreset) || "none";
+        wrap.dataset.stylePreset = presetId;
+        const bw = clampNum(current.attrs.borderWidth, 0, 8, 0);
+        const bc = typeof current.attrs.borderColor === "string" ? current.attrs.borderColor.trim() : "";
+        const bs = (current.attrs.borderStyle as ImageBorderStyle) || "solid";
+        if (bw > 0 && bc) img.style.border = `${bw}px ${bs} ${bc}`;
+        else img.style.removeProperty("border");
+
+        const br = clampNum(current.attrs.borderRadius, 0, 50, 0);
+        if (presetId === "circle" || br >= 50) {
+          img.style.borderRadius = "50%";
+          img.style.objectFit = "cover";
+        } else if (br > 0) {
+          img.style.borderRadius = `${br}px`;
+          img.style.removeProperty("object-fit");
+        } else {
+          img.style.removeProperty("border-radius");
+          img.style.removeProperty("object-fit");
+        }
+
+        const shadowKey = (current.attrs.shadow as ImageShadowPreset) || "none";
+        const shadowCss = IMAGE_SHADOW_CSS[shadowKey] ?? "";
+        if (shadowCss) img.style.boxShadow = shadowCss;
+        else img.style.removeProperty("box-shadow");
+
+        if (presetId === "polaroid") {
+          img.style.padding = "8px 8px 24px 8px";
+          img.style.background = "#FFFFFF";
+        } else {
+          img.style.removeProperty("padding");
+          img.style.removeProperty("background");
+        }
+
+        const op = clampNum(current.attrs.opacity, 10, 100, 100);
+        if (op < 100) img.style.opacity = String(op / 100);
+        else img.style.removeProperty("opacity");
+
+        const cssFilter = buildImageCssFilter(current.attrs);
+        if (cssFilter) img.style.filter = cssFilter;
+        else img.style.removeProperty("filter");
       };
       syncImg();
 
-      // 右下角调宽手柄（选中时显示）；document 捕获阶段监听兼容 WebKit 丢失 pointer capture 的情况。
-      const handle = document.createElement("span");
-      handle.className = "ed-img-handle";
-      handle.contentEditable = "false";
-      handle.setAttribute("role", "separator");
-      handle.setAttribute("aria-label", "拖拽调整图片宽度");
-      handle.setAttribute("aria-orientation", "vertical");
-      handle.setAttribute("title", "拖拽调整图片宽度");
       let removeDragListeners: (() => void) | null = null;
 
-      const commitWidth = (width: number) => {
+      const commitAttrs = (patch: Record<string, unknown>) => {
         img.style.removeProperty("width");
+        img.style.removeProperty("height");
+        sizeBadge.hidden = true;
         const pos = typeof getPos === "function" ? getPos() : undefined;
         if (typeof pos !== "number") {
           syncImg();
@@ -334,51 +538,96 @@ export const ResizableImage = Image.extend({
           syncImg();
           return;
         }
-        const nextWidth = String(width);
-        if (String(imageNode.attrs.width ?? "") === nextWidth) {
-          syncImg();
-          return;
-        }
-        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, {
-          ...imageNode.attrs,
-          width: nextWidth,
-          height: null,
-        }));
+        editor.view.dispatch(
+          editor.state.tr.setNodeMarkup(pos, undefined, {
+            ...imageNode.attrs,
+            ...patch,
+          }),
+        );
       };
 
-      const beginResize = (event: MouseEvent) => {
+      const beginResize = (edge: (typeof resizeEdges)[number], event: MouseEvent) => {
         if (event.button !== 0) return;
         event.preventDefault();
         event.stopPropagation();
         removeDragListeners?.();
         const ownerDocument = wrap.ownerDocument;
         const zoom = editorZoom(editor.view.dom);
-        const startWidth = Math.max(MIN_WIDTH, img.getBoundingClientRect().width / zoom);
+        const rect = img.getBoundingClientRect();
+        const startWidth = Math.max(MIN_WIDTH, rect.width / zoom);
+        const startHeight = Math.max(MIN_HEIGHT, rect.height / zoom);
+        const aspect = startWidth / Math.max(1, startHeight);
         const parentWidth = wrap.parentElement?.getBoundingClientRect().width ?? 0;
         const maxWidth = parentWidth > 0 ? Math.max(MIN_WIDTH, parentWidth / zoom) : Number.POSITIVE_INFINITY;
         const startX = event.clientX;
+        const startY = event.clientY;
+        const lockAspect = current.attrs.lockAspect !== false;
         let previewWidth = Math.min(maxWidth, startWidth);
+        let previewHeight: number | null = null;
         let moved = false;
+
+        const isCorner = edge.length === 2;
+        const isHorizontalOnly = edge === "e" || edge === "w";
+        const isVerticalOnly = edge === "n" || edge === "s";
 
         const move = (moveEvent: MouseEvent) => {
           moveEvent.preventDefault();
-          moved = moved || moveEvent.clientX !== startX;
-          previewWidth = Math.max(
-            MIN_WIDTH,
-            Math.min(maxWidth, Math.round(startWidth + (moveEvent.clientX - startX) / zoom)),
-          );
+          const dx = (moveEvent.clientX - startX) / zoom;
+          const dy = (moveEvent.clientY - startY) / zoom;
+          if (dx !== 0 || dy !== 0) moved = true;
+
+          const freeRatio = !lockAspect || moveEvent.shiftKey;
+          if (isHorizontalOnly) {
+            const sign = edge === "w" ? -1 : 1;
+            previewWidth = Math.max(MIN_WIDTH, Math.min(maxWidth, Math.round(startWidth + sign * dx)));
+            previewHeight = freeRatio ? Math.round(startHeight) : null;
+          } else if (isVerticalOnly) {
+            const sign = edge === "n" ? -1 : 1;
+            const nextH = Math.max(MIN_HEIGHT, Math.round(startHeight + sign * dy));
+            if (freeRatio) {
+              previewWidth = Math.round(startWidth);
+              previewHeight = nextH;
+            } else {
+              previewWidth = Math.max(MIN_WIDTH, Math.min(maxWidth, Math.round(nextH * aspect)));
+              previewHeight = null;
+            }
+          } else if (isCorner) {
+            const signX = edge.includes("w") ? -1 : 1;
+            const signY = edge.includes("n") ? -1 : 1;
+            previewWidth = Math.max(MIN_WIDTH, Math.min(maxWidth, Math.round(startWidth + signX * dx)));
+            previewHeight = freeRatio ? Math.max(MIN_HEIGHT, Math.round(startHeight + signY * dy)) : null;
+          }
+
           img.style.width = `${previewWidth}px`;
           img.setAttribute("width", String(previewWidth));
+          if (previewHeight !== null) {
+            img.style.height = `${previewHeight}px`;
+            img.setAttribute("height", String(previewHeight));
+          } else {
+            img.style.removeProperty("height");
+            img.removeAttribute("height");
+          }
+          const displayH = previewHeight ?? Math.round(previewWidth / Math.max(0.05, aspect));
+          sizeBadge.textContent = `${previewWidth} × ${displayH} px`;
+          sizeBadge.hidden = false;
         };
+
         const finish = (upEvent: MouseEvent) => {
           upEvent.preventDefault();
           removeDragListeners?.();
-          if (moved) commitWidth(Math.round(previewWidth));
-          else {
+          if (moved) {
+            commitAttrs({
+              width: String(Math.round(previewWidth)),
+              height: previewHeight !== null ? String(Math.round(previewHeight)) : null,
+            });
+          } else {
             img.style.removeProperty("width");
+            img.style.removeProperty("height");
+            sizeBadge.hidden = true;
             syncImg();
           }
         };
+
         removeDragListeners = () => {
           ownerDocument.removeEventListener("mousemove", move, true);
           ownerDocument.removeEventListener("mouseup", finish, true);
@@ -387,9 +636,98 @@ export const ResizableImage = Image.extend({
         ownerDocument.addEventListener("mousemove", move, true);
         ownerDocument.addEventListener("mouseup", finish, true);
       };
-      handle.addEventListener("mousedown", beginResize);
 
-      wrap.append(img, handle);
+      for (const edge of resizeEdges) {
+        const h = document.createElement("span");
+        h.className = edge === "se" ? "ed-img-handle ed-img-h-se" : `ed-img-h ed-img-h-${edge}`;
+        h.dataset.edge = edge;
+        h.contentEditable = "false";
+        h.setAttribute("role", "separator");
+        h.setAttribute("aria-label", edge === "se" ? "拖拽调整图片宽度" : `拖拽调整图片尺寸 (${edge})`);
+        h.setAttribute("title", "拖拽调整图片尺寸（按住 Shift 自由比例）");
+        const onDown = (e: MouseEvent) => beginResize(edge, e);
+        h.addEventListener("mousedown", onDown);
+        handleEls.push(h);
+        handlesWrap.append(h);
+      }
+
+      // 自由裁剪拖拽交互
+      cropBox.addEventListener("mousedown", (e) => {
+        const target = e.target as HTMLElement | null;
+        const edge = target?.dataset.cropEdge;
+        if (!edge || e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        removeDragListeners?.();
+        const ownerDocument = wrap.ownerDocument;
+        const rect = img.getBoundingClientRect();
+        const imgW = Math.max(40, rect.width);
+        const imgH = Math.max(40, rect.height);
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const initT = clampImageCropPercent(current.attrs.cropTop);
+        const initR = clampImageCropPercent(current.attrs.cropRight);
+        const initB = clampImageCropPercent(current.attrs.cropBottom);
+        const initL = clampImageCropPercent(current.attrs.cropLeft);
+        let nextT = initT;
+        let nextR = initR;
+        let nextB = initB;
+        let nextL = initL;
+
+        const move = (ev: MouseEvent) => {
+          ev.preventDefault();
+          const dxPct = ((ev.clientX - startX) / imgW) * 100;
+          const dyPct = ((ev.clientY - startY) / imgH) * 100;
+          if (edge.includes("t")) nextT = clampImageCropPercent(Math.min(90 - initB - 10, initT + dyPct));
+          if (edge.includes("b")) nextB = clampImageCropPercent(Math.min(90 - initT - 10, initB - dyPct));
+          if (edge.includes("l")) nextL = clampImageCropPercent(Math.min(90 - initR - 10, initL + dxPct));
+          if (edge.includes("r")) nextR = clampImageCropPercent(Math.min(90 - initL - 10, initR - dxPct));
+          syncCropBox(nextT, nextR, nextB, nextL);
+        };
+        const finish = (ev: MouseEvent) => {
+          ev.preventDefault();
+          removeDragListeners?.();
+          commitAttrs({ cropTop: nextT, cropRight: nextR, cropBottom: nextB, cropLeft: nextL });
+        };
+        removeDragListeners = () => {
+          ownerDocument.removeEventListener("mousemove", move, true);
+          ownerDocument.removeEventListener("mouseup", finish, true);
+          removeDragListeners = null;
+        };
+        ownerDocument.addEventListener("mousemove", move, true);
+        ownerDocument.addEventListener("mouseup", finish, true);
+      });
+
+      const setCropMode = (next: boolean) => {
+        cropMode = next;
+        wrap.classList.toggle("is-cropping", cropMode);
+        cropOverlay.hidden = !cropMode;
+        handlesWrap.hidden = cropMode;
+        syncImg();
+      };
+
+      const onCropModeEvent = (e: Event) => {
+        const detail = (e as CustomEvent<ImageCropModeDetail>).detail;
+        const pos = typeof getPos === "function" ? getPos() : undefined;
+        if (!detail || typeof pos !== "number") return;
+        if (detail.pos === pos) {
+          setCropMode(typeof detail.active === "boolean" ? detail.active : !cropMode);
+        } else if (cropMode) {
+          setCropMode(false);
+        }
+      };
+
+      const onKeyExitCrop = (e: KeyboardEvent) => {
+        if (cropMode && (e.key === "Enter" || e.key === "Escape")) {
+          e.preventDefault();
+          setCropMode(false);
+        }
+      };
+
+      window.addEventListener(IMAGE_CROP_MODE_EVENT, onCropModeEvent);
+      window.addEventListener("keydown", onKeyExitCrop);
+
+      wrap.append(img, handlesWrap, cropOverlay, sizeBadge);
       return {
         dom: wrap,
         update(next) {
@@ -404,17 +742,22 @@ export const ResizableImage = Image.extend({
         },
         deselectNode() {
           wrap.classList.remove("selected");
+          if (cropMode) setCropMode(false);
         },
         ignoreMutation(m) {
           // 手柄拖动的 DOM 预览变更不回灌 ProseMirror（提交经 command）。
           return m.type !== "selection";
         },
         stopEvent(event) {
-          return event.target === handle || handle.contains(event.target as Node);
+          const t = event.target as Node | null;
+          if (!t) return false;
+          return handlesWrap.contains(t) || cropOverlay.contains(t);
         },
         destroy() {
           removeDragListeners?.();
-          handle.removeEventListener("mousedown", beginResize);
+          window.removeEventListener(IMAGE_CROP_MODE_EVENT, onCropModeEvent);
+          window.removeEventListener("keydown", onKeyExitCrop);
+          handleEls.length = 0;
         },
       };
     };
