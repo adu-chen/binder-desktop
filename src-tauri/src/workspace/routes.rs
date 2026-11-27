@@ -884,6 +884,10 @@ pub(crate) fn route_rename_doc(
         &rel_path,
         &new_rel_path,
     )?;
+    let _ = conn.execute(
+        "DELETE FROM ed_session_snapshots WHERE workspace_id = ?1 AND rel_path = ?2",
+        rusqlite::params![ws.workspace_id, rel_path],
+    );
     Ok(serde_json::json!({ "rel_path": new_rel_path, "entry_id": entry.entry_id }))
 }
 
@@ -905,6 +909,10 @@ pub(crate) fn route_delete_doc(
         crate::types::WorkspaceResourceKind::File,
         false,
     )?;
+    let _ = conn.execute(
+        "DELETE FROM ed_session_snapshots WHERE workspace_id = ?1 AND rel_path = ?2",
+        rusqlite::params![ws.workspace_id, rel_path],
+    );
     Ok(serde_json::json!({ "rel_path": rel_path, "deleted": true, "entry_id": entry.entry_id }))
 }
 
@@ -935,6 +943,11 @@ pub(crate) fn route_delete_folder(
         crate::types::WorkspaceResourceKind::Folder,
         mode == "recursive",
     )?;
+    let prefix = format!("{rel_path}/%");
+    let _ = conn.execute(
+        "DELETE FROM ed_session_snapshots WHERE workspace_id = ?1 AND (rel_path = ?2 OR rel_path LIKE ?3)",
+        rusqlite::params![ws.workspace_id, rel_path, prefix],
+    );
     Ok(serde_json::json!({ "rel_path": rel_path, "deleted": true, "entry_id": entry.entry_id }))
 }
 

@@ -270,6 +270,7 @@ let state: EdState = {
   ...derive({ sessions: {}, activePath: null, loadSeq: 0, jumpLine: null }),
 };
 const listeners = new Set<() => void>();
+const discardListeners = new Set<(path: string) => void>();
 
 function emit() {
   for (const l of listeners) l();
@@ -314,6 +315,10 @@ export const edStore = {
   subscribe(cb: () => void) {
     listeners.add(cb);
     return () => listeners.delete(cb);
+  },
+  onSessionDiscarded(cb: (path: string) => void) {
+    discardListeners.add(cb);
+    return () => discardListeners.delete(cb);
   },
   getSnapshot(): EdState {
     return state;
@@ -671,6 +676,7 @@ export const edStore = {
       loadSeq: state.loadSeq,
       jumpLine: state.jumpLine,
     });
+    for (const listener of discardListeners) listener(path);
   },
   /** 丢弃尚未形成逻辑内容的打开占位会话。
    * 与 closeSession 不同：后者保留已加载会话以维护 BDocx 的稳定 blockId；本方法只供打开失败路径

@@ -248,6 +248,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("de.list_diffs");
     reg.register("de.update_image_diff_snapshots");
     reg.register("ed.persist_session_snapshot");
+    reg.register("ed.delete_session_snapshot");
     reg.register("ed.list_session_snapshots");
     reg.register("ed.persist_open_tabs");
     reg.register("ed.list_open_tabs");
@@ -395,6 +396,7 @@ fn dispatch(
             "de.list_diffs" => route_list_diffs(&request, &state),
             "de.update_image_diff_snapshots" => route_update_image_diff_snapshots(&request, &state),
             "ed.persist_session_snapshot" => route_persist_session_snapshot(&request, &state),
+            "ed.delete_session_snapshot" => route_delete_session_snapshot(&request, &state),
             "ed.list_session_snapshots" => route_list_session_snapshots(&state),
             "ed.persist_open_tabs" => route_persist_open_tabs(&request, &state),
             "ed.list_open_tabs" => route_list_open_tabs(&state),

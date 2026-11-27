@@ -179,6 +179,20 @@ describe("edStore · 多文档会话 (PI-FE-27)", () => {
     expect(s.loadedContent).toBe("A");
   });
 
+  it("onSessionDiscarded 仅在 discardSession 时触发，workspace reset 不误删快照", () => {
+    const discarded: string[] = [];
+    const unsub = edStore.onSessionDiscarded((path) => discarded.push(path));
+    try {
+      edStore.loadDoc("a.md", "A", 1);
+      edStore.loadDoc("b.md", "B", 2);
+      edStore.discardSession("a.md");
+      edStore.reset();
+      expect(discarded).toEqual(["a.md"]);
+    } finally {
+      unsub();
+    }
+  });
+
   it("setActivePath 对未打开路径/同路径为空操作", () => {
     edStore.loadDoc("a.md", "A", 1);
     const seq = edStore.getSnapshot().loadSeq;

@@ -11,7 +11,7 @@ import { fetchDocs } from "./wsService";
 import { clearDocProjection } from "./docService";
 import { clearAllDocxV2Sessions } from "../docxEngine/v2SessionStore";
 import { hydrateAgentHistory, resetAgServiceState } from "./agService";
-import { persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessionSnapshots } from "./edService";
+import { deleteSessionSnapshot, persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessionSnapshots } from "./edService";
 
 /**
  * 切换/打开/关闭 workspace 时重置下游 store——文件树 / 编辑会话 / diff 均清空，
@@ -32,6 +32,7 @@ function resetDownstreamStores() {
 let editorOpenTabsPersistenceBound = false;
 let editorOpenTabsPersistenceSuspended = false;
 let editorOpenTabsPersistTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+const pendingSessionSnapshotDeletes = new Set<Promise<void>>();
 /** React StrictMode 会重放启动 effect；恢复过程必须单飞，不能并发重复水合编辑器会话。 */
 let activeWorkspaceRestore: Promise<void> | null = null;
 
@@ -53,6 +54,9 @@ async function flushEditorOpenTabs(throwOnFailure = false): Promise<void> {
     editorOpenTabsPersistTimer = null;
   }
   try {
+    if (pendingSessionSnapshotDeletes.size > 0) {
+      await Promise.allSettled(Array.from(pendingSessionSnapshotDeletes));
+    }
     await persistCurrentEditorSessionSnapshots();
     await persistCurrentEditorOpenTabs();
   } catch (e) {
@@ -70,6 +74,18 @@ export async function flushEditorStateBeforeExit(): Promise<void> {
 function bindEditorOpenTabsPersistence() {
   if (editorOpenTabsPersistenceBound) return;
   editorOpenTabsPersistenceBound = true;
+  edStore.onSessionDiscarded((relPath) => {
+    if (editorOpenTabsPersistenceSuspended) return;
+    if (!workspaceShell.getSnapshot().activeWorkspace) return;
+    const task = deleteSessionSnapshot(relPath)
+      .catch((e) => {
+        console.error(`ed session snapshot delete failed ${relPath} ${ipcMessage(e)}`);
+      })
+      .finally(() => {
+        pendingSessionSnapshotDeletes.delete(task);
+      });
+    pendingSessionSnapshotDeletes.add(task);
+  });
   tabsStore.subscribe(() => {
     if (editorOpenTabsPersistenceSuspended) return;
     if (!workspaceShell.getSnapshot().activeWorkspace) return;

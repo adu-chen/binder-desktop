@@ -127,6 +127,22 @@ pub(crate) fn route_persist_session_snapshot(
     Ok(serde_json::json!({ "ok": true }))
 }
 
+pub(crate) fn route_delete_session_snapshot(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let ws = active_ws(state)?;
+    let rel_path = str_param(request, "relPath", "ED_SESSION_REL_PATH_REQUIRED")?;
+    workspace::resolve_in_workspace(std::path::Path::new(&ws.root_path), &rel_path)?;
+    let conn = lock_db(state)?;
+    conn.execute(
+        "DELETE FROM ed_session_snapshots WHERE workspace_id = ?1 AND rel_path = ?2",
+        rusqlite::params![ws.workspace_id, rel_path],
+    )
+    .map_err(|e| IpcError::new("ED_SESSION_DB_ERROR", &e.to_string(), true, false))?;
+    Ok(serde_json::json!({ "ok": true }))
+}
+
 pub(crate) fn route_list_session_snapshots(
     state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
@@ -306,4 +322,47 @@ pub(crate) fn route_list_open_tabs(state: &AppState) -> Result<serde_json::Value
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|e| IpcError::new("ED_OPEN_TABS_DB_ERROR", &e.to_string(), true, false))?;
     Ok(serde_json::json!({ "tabs": tabs }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_session_snapshot_clears_discarded_dirty_row_from_inspect_close() {
+        let root = std::env::temp_dir().join(format!("binder-ed-del-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws-ed-del', ?1, 1, 0)",
+            [root.to_string_lossy().as_ref()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ed_session_snapshots (workspace_id, rel_path, content, edit_format, content_format, dirty, session_version, content_hash, session_mode, updated_at) \
+             VALUES ('ws-ed-del', 'note.md', 'dirty draft', 'markdown', 'text', 1, 2, 'h2', 'ui_tab', 1)",
+            [],
+        )
+        .unwrap();
+        let state = AppState {
+            db: std::sync::Arc::new(std::sync::Mutex::new(conn)),
+            registry: build_registry(),
+            assist_terminals: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            active_agent_turns: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        };
+        let before = crate::workspace::routes::route_inspect_close(&state).unwrap();
+        assert_eq!(before["dirtyDocuments"].as_array().unwrap().len(), 1);
+
+        let req = CommandRequest {
+            command: "ed.delete_session_snapshot".into(),
+            correlation_id: "del-1".into(),
+            params: serde_json::json!({ "relPath": "note.md" }),
+        };
+        route_delete_session_snapshot(&req, &state).unwrap();
+
+        let after = crate::workspace::routes::route_inspect_close(&state).unwrap();
+        assert_eq!(after["dirtyDocuments"].as_array().unwrap().len(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
