@@ -493,10 +493,18 @@ pub(crate) fn route_open_ooxml_package<R: tauri::Runtime>(
 ) -> Result<serde_json::Value, IpcError> {
     use doc::convert::{transition, DocConvertEvent, DocConvertState};
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let draft_from_native = bool_param(request, "draftFromNative", false);
     let (ws, abs) = resolve_active(state, &rel_path)?;
-    if !is_docx_rel_path(&rel_path)
-        || !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
-    {
+    if !is_docx_rel_path(&rel_path) {
+        return Err(IpcError::new(
+            "DOC_NOT_BDOCX",
+            "目标文件不是 .docx 文档",
+            false,
+            false,
+        ));
+    }
+    let is_bdocx = workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path);
+    if !is_bdocx && !draft_from_native {
         return Err(IpcError::new(
             "DOC_NOT_BDOCX",
             "原生 docx 不能直接编辑，请先创建 BDocx",
@@ -537,11 +545,23 @@ pub(crate) fn route_open_ooxml_package<R: tauri::Runtime>(
     let ready = transition(opening, DocConvertEvent::ConvertOk)
         .expect("OpenConverting+ConvertOk→Ready");
     emit_doc01(app, &rel_path, ready);
+    // 方案 B（内存无头草稿）：从原生 .docx 只读读取字节派生内存草稿时，baseline 返回 null（尚未落盘），
+    // 不写磁盘，直到用户显式保存时才原子落盘创建 {stem}.draft.docx。
+    let draft_rel_path = if !is_bdocx && draft_from_native {
+        let stem = rel_path
+            .strip_suffix(".docx")
+            .or_else(|| rel_path.strip_suffix(".DOCX"))
+            .unwrap_or(&rel_path);
+        Some(format!("{stem}.draft.docx"))
+    } else {
+        None
+    };
     Ok(serde_json::json!({
         "format": "ooxml",
         "docx_base64": base64_encode(&bytes),
-        "baseline": baseline.to_string(),
+        "baseline": if draft_rel_path.is_some() { serde_json::Value::Null } else { serde_json::json!(baseline.to_string()) },
         "page_setup": page_setup,
+        "draft_rel_path": draft_rel_path,
     }))
 }
 
@@ -568,20 +588,23 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
         .get("docxBase64")
         .and_then(|v| v.as_str())
         .ok_or_else(|| IpcError::new("DOC_OOXML_BYTES_REQUIRED", "缺少 docxBase64 参数", false, false))?;
-    let baseline =
-        optional_u64_param(request, "baseline", "DOC_BASELINE_INVALID")?.ok_or_else(|| {
-            IpcError::new(
-                "DOC_BASELINE_REQUIRED",
-                "保存 BDocx 必须携带加载基线",
-                false,
-                false,
-            )
-        })?;
+    let baseline = optional_u64_param(request, "baseline", "DOC_BASELINE_INVALID")?;
     let override_confirmed = bool_param(request, "override", false);
 
     let (ws, abs) = resolve_active(state, &rel_path)?;
+    let is_draft_suffix = rel_path.to_ascii_lowercase().ends_with(".draft.docx");
+    let unsaved_draft_create = baseline.is_none();
+    if unsaved_draft_create && !is_draft_suffix {
+        return Err(IpcError::new(
+            "DOC_BASELINE_REQUIRED",
+            "保存 BDocx 必须携带加载基线",
+            false,
+            false,
+        ));
+    }
     if !is_docx_rel_path(&rel_path)
-        || !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
+        || (!unsaved_draft_create
+            && !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path))
     {
         return Err(IpcError::new(
             "DOC_NOT_BDOCX",
@@ -591,21 +614,39 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
         ));
     }
 
-    let existing_docx = std::fs::read(&abs).map_err(|e| {
-        IpcError::new(
-            "WS_READ_FAILED",
-            &format!("保存前读取当前磁盘内容失败: {e}"),
-            true,
-            false,
-        )
-    })?;
-    if !override_confirmed && workspace::save::content_hash(&existing_docx) != baseline {
-        return Err(IpcError::new(
-            "WS_SAVE_CONFLICT",
-            "磁盘内容已在打开后变化，请确认覆盖或重载",
-            false,
-            false,
-        ));
+    if unsaved_draft_create {
+        if abs.exists() && !override_confirmed {
+            return Err(IpcError::new(
+                "WS_EXISTS",
+                "编辑草稿目标已被外部创建，拒绝覆盖（请改名或确认覆盖后重试）",
+                false,
+                false,
+            ));
+        }
+        if let Some(parent) = abs.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                IpcError::new("WS_IO_ERROR", &format!("创建父目录失败: {e}"), true, false)
+            })?;
+        }
+    } else {
+        let existing_docx = std::fs::read(&abs).map_err(|e| {
+            IpcError::new(
+                "WS_READ_FAILED",
+                &format!("保存前读取当前磁盘内容失败: {e}"),
+                true,
+                false,
+            )
+        })?;
+        if !override_confirmed
+            && Some(workspace::save::content_hash(&existing_docx)) != baseline
+        {
+            return Err(IpcError::new(
+                "WS_SAVE_CONFLICT",
+                "磁盘内容已在打开后变化，请确认覆盖或重载",
+                false,
+                false,
+            ));
+        }
     }
 
     let saving = transition(DocConvertState::Ready, DocConvertEvent::SaveDocx)
@@ -650,7 +691,7 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
         &rel_path,
         &abs,
         &docx_bytes,
-        Some(baseline),
+        baseline,
         override_confirmed,
     ) {
         Ok(s) => s,
@@ -661,6 +702,18 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
             return Err(e);
         }
     };
+    if unsaved_draft_create {
+        workspace::listing::mark_bdocx(std::path::Path::new(&ws.root_path), &rel_path).map_err(
+            |e| {
+                IpcError::new(
+                    "WS_BDOCX_MARK_FAILED",
+                    &format!("草稿已落盘，但 BDocx 身份登记失败: [{}] {}", e.code, e.message),
+                    true,
+                    false,
+                )
+            },
+        )?;
+    }
     let ready = transition(saving, DocConvertEvent::SaveConvertOk)
         .expect("SaveConverting+SaveConvertOk→Ready");
     emit_doc01(app, &rel_path, ready);
@@ -1691,6 +1744,77 @@ mod tests {
         let decoded = base64_decode(opened["docx_base64"].as_str().unwrap()).unwrap();
         assert_eq!(decoded, initial_docx);
         assert!(opened.get("page_setup").is_some());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+    #[test]
+    fn open_and_save_ooxml_package_supports_in_memory_draft_from_native_docx() {
+        let root = temp_ws("in-memory-native-draft");
+        let native_rel = "native.docx";
+        let draft_rel = "native.draft.docx";
+        let initial_docx = doc::edit_chain::html_to_docx("<p>原生原件正文</p>", None).unwrap();
+        let updated_docx = doc::edit_chain::html_to_docx("<p>内存草稿修改后正文</p>", None).unwrap();
+        std::fs::write(root.join(native_rel), &initial_docx).unwrap();
+
+        let (state, app) = setup_state_and_app(&root);
+
+        // 1. draftFromNative=true 仅只读读取原件字节，返回 baseline=null 与 draft_rel_path，磁盘零写入
+        let opened = route_open_ooxml_package(
+            &req(
+                "doc.open_ooxml_package",
+                serde_json::json!({ "relPath": native_rel, "draftFromNative": true }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        assert!(opened["baseline"].is_null());
+        assert_eq!(opened["draft_rel_path"].as_str(), Some(draft_rel));
+        assert_eq!(base64_decode(opened["docx_base64"].as_str().unwrap()).unwrap(), initial_docx);
+        assert!(!root.join(draft_rel).exists(), "未保存前不得在磁盘创建实体草稿");
+
+        // 2. 用户保存时携带 baseline=null 首次原子落盘创建 *.draft.docx，原件保持字节不变
+        let saved = route_save_ooxml_package(
+            &req(
+                "doc.save_ooxml_package",
+                serde_json::json!({
+                    "relPath": draft_rel,
+                    "docxBase64": base64_encode(&updated_docx),
+                    "baseline": null,
+                    "override": false,
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        assert_eq!(
+            saved["baseline"].as_str().unwrap(),
+            workspace::save::content_hash(&updated_docx).to_string()
+        );
+        assert!(root.join(draft_rel).exists());
+        assert_eq!(std::fs::read(root.join(draft_rel)).unwrap(), updated_docx);
+        assert_eq!(std::fs::read(root.join(native_rel)).unwrap(), initial_docx);
+        assert!(workspace::listing::is_bdocx(&root, draft_rel));
+
+        // 3. 若磁盘已存在同名草稿而仍传 baseline=null，返回 WS_EXISTS 拒绝覆盖
+        let exists_err = route_save_ooxml_package(
+            &req(
+                "doc.save_ooxml_package",
+                serde_json::json!({
+                    "relPath": draft_rel,
+                    "docxBase64": base64_encode(&updated_docx),
+                    "baseline": null,
+                    "override": false,
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap_err();
+        assert_eq!(exists_err.code, "WS_EXISTS");
 
         let _ = std::fs::remove_dir_all(&root);
     }

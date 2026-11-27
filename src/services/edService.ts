@@ -2,10 +2,11 @@ import type { JSONContent } from "@tiptap/core";
 import { htmlWithSavedSourceAnchors } from "../documentLayout/semantics";
 import { assertLayout, updateSectionSettings } from "../documentLayout/semantics";
 import { invoke } from "@tauri-apps/api/core";
-import { readDoc, saveDoc } from "./wsService";
+import { loadDocs, readDoc, saveDoc } from "./wsService";
 import {
   clearDocProjection,
   isDocxEditable,
+  isNativeDocxPreview,
   openDocxForEdit,
   openOoxmlPackage,
   prepareDocxSnapshotHtml,
@@ -15,6 +16,8 @@ import {
   saveOoxmlPackage,
   type PageSetupMeta,
 } from "./docService";
+import { nativeDocxDraftPath } from "./edDraft";
+import { wsStore } from "../store/wsStore";
 import {
   commitDocxV2SavedBytes,
   docxModelToPmJson,
@@ -547,6 +550,7 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
     if (isDocxEditable(relPath)) {
       markTiming("open:begin");
       const pkg = await openOoxmlPackage(relPath);
+      if (pkg.baseline === null) throw new Error("DOC_BASELINE_REQUIRED");
       const parsed = await parseDocx(pkg.bytes);
       const { doc } = docxModelToPmJson(parsed);
       setDocxV2BaseSession(relPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
@@ -820,7 +824,7 @@ async function saveDocxSession(
       ?? getDocxV2Session(path)?.pmDoc
       ?? getDocxV2Session(path)?.initialPmDoc
       ?? tryParsePmDocJson(html);
-    if (effectivePmJson && baseline !== null) {
+    if (effectivePmJson && (baseline !== null || path.toLowerCase().endsWith(".draft.docx"))) {
       const v2Sess = getDocxV2Session(path);
       if (v2Sess?.baseBytes) {
         const basePatchOpts = peekDocxV2PatchOptions(path);
@@ -832,6 +836,7 @@ async function saveDocxSession(
         commitDocxV2SavedBytes(path, patched.bytes);
         updateDocxV2PmDoc(path, effectivePmJson);
         saved = { baseline: ooxmlSaved.baseline };
+        if (baseline === null) void loadDocs().catch(() => {});
       }
     }
     if (!saved) {
@@ -1057,10 +1062,16 @@ async function saveSessionInBackground(relPath: string): Promise<SaveOutcome> {
 
 const inFlightHeadlessLoads = new Map<string, Promise<OpenDocSnapshot | null>>();
 
-/** 判断路径是否属于可建立无头 LogicalState 的常规可编辑格式（BDocx / MD / TXT / HTML）。 */
+/** 判断路径是否属于可建立无头 LogicalState 的常规可编辑格式（BDocx / 工作区内既有原生 .docx 派生内存草稿 / MD / TXT / HTML）。 */
 export function isHeadlessEditablePath(relPath: string): boolean {
   if (!relPath) return false;
   if (isDocxEditable(relPath)) return true;
+  if (
+    isNativeDocxPreview(relPath)
+    && wsStore.getSnapshot().docs.some((d) => !d.isDir && d.relPath === relPath)
+  ) {
+    return true;
+  }
   if (isMarkdownFile(relPath) || isHtmlFile(relPath)) return true;
   return relPath.toLowerCase().endsWith(".txt");
 }
@@ -1074,40 +1085,51 @@ export function isHeadlessEditablePath(relPath: string): boolean {
  * boundary: in=UnopenedEditableDocRelPath | out=HeadlessLogicalStateSnapshot(noUiTabCreated) | does_not=activate_tab_or_write_disk
  */
 /** 为未打开的可编辑文档按需建立无头 LogicalState（Headless LogicalSession）。
- *  带单飞去重与工作区切换守卫：BDocx 走同一 DOCX 2.0 零 HTML 链路并缓存 v2SessionStore；
- *  MD/TXT/HTML 以 contentFormat=text 承载无损文本逻辑态（打开 UI Tab 时再按需升为 WYSIWYG）。 */
+ *  带单飞去重与工作区切换守卫：
+ *  - 原生 .docx（is_bdocx=false）走方案 B：若磁盘已有同目录 *.draft.docx 则复用，否则仅在内存中读取原件字节
+ *    建立 *.draft.docx 的无头逻辑态（baseline=null，不写磁盘，用户保存时才原子落盘创建实体草稿）；
+ *  - BDocx 走同一 DOCX 2.0 零 HTML 链路并缓存 v2SessionStore；
+ *  - MD/TXT/HTML 以 contentFormat=text 承载无损文本逻辑态（打开 UI Tab 时再按需升为 WYSIWYG）。 */
 export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot | null> {
-  const existing = edStore.getSnapshot().sessions[relPath];
+  // 原生 .docx：映射到同目录 *.draft.docx；若磁盘已存在该草稿则复用既有草稿，否则在内存派生未落盘无头草稿
+  const nativeSourcePath = isNativeDocxPreview(relPath) ? relPath : null;
+  const targetPath = nativeSourcePath ? nativeDocxDraftPath(nativeSourcePath) : relPath;
+  if (nativeSourcePath && wsStore.getSnapshot().docs.some((d) => !d.isDir && d.relPath === targetPath)) {
+    return ensureHeadlessSession(targetPath);
+  }
+  const existing = edStore.getSnapshot().sessions[targetPath];
   if (existing && existing.content !== null) {
-    const snaps = edStore.getOpenSnapshots("active_editor_session", relPath);
+    const snaps = edStore.getOpenSnapshots("active_editor_session", targetPath);
     const snap = snaps[0] ?? null;
     if (snap && existing.isHeadless && existing.editFormat === "html") {
-      const pmDoc = getDocxV2Session(relPath)?.pmDoc ?? tryParsePmDocJson(existing.content);
+      const pmDoc = getDocxV2Session(targetPath)?.pmDoc ?? tryParsePmDocJson(existing.content);
       if (pmDoc) return Promise.resolve({ ...snap, blockSnapshots: extractHeadlessBlockSnapshots(pmDoc) });
     }
     return Promise.resolve(snap);
   }
-  const inflight = inFlightHeadlessLoads.get(relPath);
+  const inflight = inFlightHeadlessLoads.get(targetPath);
   if (inflight) return inflight;
   const scope = captureWorkspaceScope();
   const task = (async (): Promise<OpenDocSnapshot | null> => {
-    if (isDocxEditable(relPath)) {
-      const pkg = await openOoxmlPackage(relPath);
+    if (nativeSourcePath || isDocxEditable(targetPath)) {
+      const pkg = nativeSourcePath
+        ? await openOoxmlPackage(nativeSourcePath, { draftFromNative: true })
+        : await openOoxmlPackage(targetPath);
       if (!scope.isCurrent()) return null;
       const parsed = await parseDocx(pkg.bytes);
       if (!scope.isCurrent()) return null;
       const { doc } = docxModelToPmJson(parsed);
-      setDocxV2BaseSession(relPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
-      clearDocProjection(relPath);
-      clearStructuredSnapshot(relPath);
+      setDocxV2BaseSession(targetPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
+      clearDocProjection(targetPath);
+      clearStructuredSnapshot(targetPath);
       const pmContent = JSON.stringify(doc);
-      edStore.loadHeadlessDoc(relPath, pmContent, pkg.baseline, "html", "html", {
+      edStore.loadHeadlessDoc(targetPath, pmContent, pkg.baseline, "html", "html", {
         pageSetup: pkg.pageSetup,
       });
-      const sess = edStore.getSnapshot().sessions[relPath];
+      const sess = edStore.getSnapshot().sessions[targetPath];
       if (!sess) return null;
       const snapshot: OpenDocSnapshot = {
-        ...makePersistedSnapshot(relPath, pmContent, "html", false, sess.sessionVersion, "html"),
+        ...makePersistedSnapshot(targetPath, pmContent, "html", false, sess.sessionVersion, "html"),
         baseline: pkg.baseline,
         source: "headless_editor_session",
         sessionMode: "headless",
@@ -1117,22 +1139,22 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
       await persistSessionSnapshot(snapshot);
       return snapshot;
     }
-    const { content, baseline } = await readDoc(relPath);
+    const { content, baseline } = await readDoc(targetPath);
     if (!scope.isCurrent()) return null;
-    const editFormat: EditFormat = isHtmlFile(relPath)
+    const editFormat: EditFormat = isHtmlFile(targetPath)
       ? "html_file"
-      : isMarkdownFile(relPath)
+      : isMarkdownFile(targetPath)
         ? "markdown"
         : "text";
     // 无头文本/Markdown/HTML 均以 contentFormat=text 持有原文，确保 replace_block/replace_document 往返无损；
     // 打开为 UI Tab 时由 openDocument 就地升为 WYSIWYG HTML。
-    edStore.loadHeadlessDoc(relPath, content, baseline, editFormat, "text", {
+    edStore.loadHeadlessDoc(targetPath, content, baseline, editFormat, "text", {
       ...(editFormat === "markdown" ? { markdownSource: content } : {}),
     });
-    const sess = edStore.getSnapshot().sessions[relPath];
+    const sess = edStore.getSnapshot().sessions[targetPath];
     if (!sess) return null;
     const snapshot: OpenDocSnapshot = {
-      ...makePersistedSnapshot(relPath, content, editFormat, false, sess.sessionVersion, "text"),
+      ...makePersistedSnapshot(targetPath, content, editFormat, false, sess.sessionVersion, "text"),
       baseline,
       source: "headless_editor_session",
       sessionMode: "headless",
@@ -1140,9 +1162,9 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
     await persistSessionSnapshot(snapshot);
     return snapshot;
   })().finally(() => {
-    inFlightHeadlessLoads.delete(relPath);
+    inFlightHeadlessLoads.delete(targetPath);
   });
-  inFlightHeadlessLoads.set(relPath, task);
+  inFlightHeadlessLoads.set(targetPath, task);
   return task;
 }
 

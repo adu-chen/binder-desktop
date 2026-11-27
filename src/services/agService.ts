@@ -2483,18 +2483,22 @@ async function startTurnWithOptions(
           : undefined;
         const autoContinueTarget = opts?.autoContinue && opts.continuation?.taskRunId
           && turnActiveDocTarget.relPath ? [turnActiveDocTarget.relPath] : [];
-        // 对显式 @引用的未打开可编辑文档按需建立无头 LogicalState（失败静默回退，不阻断回合）
+        // 对显式 @引用的未打开可编辑文档（含原生 .docx 派生内存无头草稿）按需建立无头 LogicalState（失败静默回退，不阻断回合）
         const referencedDocPaths = [...new Set(
           references
             .filter((r): r is { kind: "doc"; relPath: string; label?: string } => r.kind === "doc")
             .map((r) => r.relPath)
             .filter((p) => isHeadlessEditablePath(p) && !edStore.getSnapshot().sessions[p]),
         )];
+        const resolvedHeadlessPaths: string[] = [];
         if (referencedDocPaths.length > 0) {
-          await Promise.all(referencedDocPaths.map((p) => ensureHeadlessSession(p).catch(() => null)));
+          const created = await Promise.all(referencedDocPaths.map((p) => ensureHeadlessSession(p).catch(() => null)));
+          for (const snap of created) {
+            if (snap?.relPath) resolvedHeadlessPaths.push(snap.relPath);
+          }
         }
         const captured = collectAgentContextV2(turnId, sessionId, turnActiveDocTarget, ++contextRevision, references, factBlockRefs, undefined,
-          [...new Set([...selectionPaths, ...referencedDocPaths, ...(previewPath ? [previewPath] : []), ...autoContinueTarget])]);
+          [...new Set([...selectionPaths, ...referencedDocPaths, ...resolvedHeadlessPaths, ...(previewPath ? [previewPath] : []), ...autoContinueTarget])]);
         openDocSnapshots = captured.snapshots;
         agentContextFacts = captured.facts;
       } catch (e) {
@@ -2527,10 +2531,10 @@ async function startTurnWithOptions(
         const missingHeadless = request.paths.filter(
           (p) => isHeadlessEditablePath(p) && !edStore.getSnapshot().sessions[p],
         );
-        const runSupply = () => {
+        const runSupply = (extraPaths: string[] = []) => {
           if (settled || terminalSeen || request.workspaceId !== workspaceId || request.sessionId !== sessionId || request.turnId !== turnId) return;
           try {
-            const captured = collectAgentContextV2(turnId, sessionId, turnActiveDocTarget, request.contextRevision, references, factBlockRefs, contextInventory, [...request.paths, ...selectionPaths], request.allDocuments);
+            const captured = collectAgentContextV2(turnId, sessionId, turnActiveDocTarget, request.contextRevision, references, factBlockRefs, contextInventory, [...new Set([...request.paths, ...extraPaths, ...selectionPaths])], request.allDocuments);
             // Keep the admission inventory: backend owns accepted revision and repeated acquisition after a failed response.
             contextRevision = Math.max(contextRevision, request.contextRevision);
             contextInventory = captured.facts;
@@ -2544,7 +2548,10 @@ async function startTurnWithOptions(
           }
         };
         if (missingHeadless.length > 0) {
-          void Promise.all(missingHeadless.map((p) => ensureHeadlessSession(p).catch(() => null))).then(runSupply);
+          void Promise.all(missingHeadless.map((p) => ensureHeadlessSession(p).catch(() => null))).then((snaps) => {
+            const extra = snaps.flatMap((s) => (s?.relPath ? [s.relPath] : []));
+            runSupply(extra);
+          });
         } else {
           runSupply();
         }

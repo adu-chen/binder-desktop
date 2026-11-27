@@ -723,35 +723,46 @@ function base64ToUint8(encoded: string): Uint8Array {
 
 export interface OpenedOoxmlPackage {
   bytes: Uint8Array;
-  baseline: number | string;
+  baseline: number | string | null;
   pageSetup: PageSetupMeta | null;
+  draftRelPath?: string | null;
 }
 
 /**
  * DOCX 2.0 彻底切轨：读取 BDocx 原包字节、加载基线与页面设置（doc.open_ooxml_package，零 HTML 中转）。
+ * 传入 draftFromNative=true 时允许只读读取原生 .docx 字节并在内存中派生未落盘的 *.draft.docx（baseline=null）。
  */
-export async function openOoxmlPackage(relPath: string): Promise<OpenedOoxmlPackage> {
+export async function openOoxmlPackage(
+  relPath: string,
+  options?: { draftFromNative?: boolean },
+): Promise<OpenedOoxmlPackage> {
   const res = await callCommand<{
     format: string;
     docx_base64: string;
-    baseline: number | string;
+    baseline: number | string | null;
     page_setup?: PageSetupMeta | null;
-  }>("doc.open_ooxml_package", { relPath });
+    draft_rel_path?: string | null;
+  }>("doc.open_ooxml_package", {
+    relPath,
+    ...(options?.draftFromNative ? { draftFromNative: true } : {}),
+  });
   return {
     bytes: base64ToUint8(res.docx_base64),
-    baseline: res.baseline,
+    baseline: res.baseline ?? null,
     pageSetup: res.page_setup ?? null,
+    draftRelPath: res.draft_rel_path ?? null,
   };
 }
 
 /**
  * DOCX 2.0 Phase 3：保存前端 OOXML 外科 Patch 字节包（doc.save_ooxml_package）。
- * Rust 侧强制执行 BDocx 身份检查、baseline 冲突保护、ooxml_validator 硬门禁与原子落盘。
+ * Rust 侧强制执行 BDocx 身份检查、baseline 冲突保护（未落盘 *.draft.docx 传 baseline=null 走首次创建 + WS_EXISTS 防撞）、
+ * ooxml_validator 硬门禁与原子落盘。
  */
 export async function saveOoxmlPackage(
   relPath: string,
   docxBytes: Uint8Array,
-  baseline: number | string,
+  baseline: number | string | null,
   override = false,
 ): Promise<{ baseline: number | string }> {
   return callCommand<{ baseline: number | string }>("doc.save_ooxml_package", {

@@ -110,7 +110,7 @@ pub(super) fn ag_propose_edit<R: tauri::Runtime>(
 /// 防止 `.pptx`/`.xlsx` 误走纯文本 `replace_block`/`replace_document` 破坏包结构，并为 PPTX/XLSX 编辑适配器预留统一分流点。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum EditableFormatRoute {
-    BDocxHtml,
+    BDocx,
     PptxPresentation,
     XlsxWorkbook,
     UnsupportedBinary,
@@ -120,7 +120,7 @@ pub(super) enum EditableFormatRoute {
 pub(super) fn resolve_editable_format_route(rel_path: &str) -> EditableFormatRoute {
     let lower = rel_path.to_ascii_lowercase();
     if is_docx_rel_path(rel_path) {
-        EditableFormatRoute::BDocxHtml
+        EditableFormatRoute::BDocx
     } else if lower.ends_with(".pptx") {
         EditableFormatRoute::PptxPresentation
     } else if lower.ends_with(".xlsx") || lower.ends_with(".xls") {
@@ -158,8 +158,28 @@ pub(super) fn guard_editable_format_route(rel_path: &str) -> Result<EditableForm
             false,
             false,
         )),
-        EditableFormatRoute::BDocxHtml | EditableFormatRoute::PlainText => Ok(route),
+        EditableFormatRoute::BDocx | EditableFormatRoute::PlainText => Ok(route),
     }
+}
+
+fn native_docx_draft_rel_path(rel_path: &str) -> String {
+    let stem = rel_path
+        .strip_suffix(".docx")
+        .or_else(|| rel_path.strip_suffix(".DOCX"))
+        .unwrap_or(rel_path);
+    format!("{stem}.draft.docx")
+}
+
+fn has_logical_state_snapshot(read_ctx: &ag::blocks::AgentReadContext, rel_path: &str) -> bool {
+    read_ctx
+        .snapshot(rel_path)
+        .map(|s| {
+            matches!(
+                s.source.as_str(),
+                "active_editor" | "active_editor_session" | "open_editor_session" | "headless_editor_session"
+            )
+        })
+        .unwrap_or(false)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -193,19 +213,43 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
             false,
         ));
     }
-    let rel_path = ag::target_set::normalize_existing_target(
-        std::path::Path::new(&ws.root_path),
-        &requested_rel_path,
-    )?;
+    let root_path = std::path::Path::new(&ws.root_path);
+    let mut rel_path = match ag::target_set::normalize_existing_target(root_path, &requested_rel_path) {
+        Ok(normalized) => normalized,
+        Err(err) => {
+            // 方案 B（内存无头草稿）：未落盘的 *.draft.docx 允许通过已建立的 LogicalState 会话直接编辑。
+            let candidate = requested_rel_path.trim().trim_start_matches("./").to_string();
+            if candidate.to_ascii_lowercase().ends_with(".draft.docx")
+                && has_logical_state_snapshot(read_ctx, &candidate)
+            {
+                candidate
+            } else {
+                return Err(err);
+            }
+        }
+    };
+    // 原生 .docx（is_bdocx=false）永不直接改写；若前端已为其派生同目录内存/磁盘 *.draft.docx 逻辑会话，
+    // 自动将本次 propose_edit 重定向到该编辑草稿；否则返回明确只读原件错误。
+    if is_docx_rel_path(&rel_path) && !workspace::listing::is_bdocx(root_path, &rel_path) {
+        let draft_rel = native_docx_draft_rel_path(&rel_path);
+        if has_logical_state_snapshot(read_ctx, &draft_rel) {
+            rel_path = draft_rel;
+        } else {
+            return Err(IpcError::new(
+                "AG_NATIVE_DOCX_READONLY_ORIGINAL",
+                "原生 .docx 为只读原件，禁止直接修改；未建立对应编辑草稿（*.draft.docx）逻辑会话。",
+                false,
+                false,
+            ));
+        }
+    }
     // 路径限 workspace 内（X-FORBID-004）。
-    let abs = workspace::resolve_in_workspace(std::path::Path::new(&ws.root_path), &rel_path)?;
+    let abs = workspace::resolve_in_workspace(root_path, &rel_path)?;
 
-    // 目标集双守（BR-AG-DATA-003）：既有文档必须属于 ExplicitEditTargetSet；未授权目标稳定拒绝，
-    // 错误回注模型后只能由显式引用或 scope DecisionRequest 确认扩展。AG 与 DE 两侧均须通过。
-    let target_exists = abs.exists();
-    // WS-RESOURCE-WRITE-GUARD-01（F1，X-FORBID-006）：内容 Diff 不得创建资源。目标路径不存在即拒绝，
-    // 与意图分类无关——此前 Edit/其他意图下 propose_edit 到不存在路径会经 ReplaceDocument + 接受
-    // 落盘创建文件，已封闭；新建文档唯一入口是 plan_workspace_operation。
+    // 目标集双守（BR-AG-DATA-003）：既有文档或已建内存无头草稿均须守界；内容 Diff 不得凭空创建普通资源。
+    let in_memory_draft = rel_path.to_ascii_lowercase().ends_with(".draft.docx")
+        && has_logical_state_snapshot(read_ctx, &rel_path);
+    let target_exists = abs.exists() || in_memory_draft;
     guard_propose_edit_target(target_exists)?;
     let _format_route = guard_editable_format_route(&rel_path)?;
     // V2 副本拆门禁 #7: 放宽工作区内既有文档编辑（不直写盘，仍经 DE DiffCard 审阅），

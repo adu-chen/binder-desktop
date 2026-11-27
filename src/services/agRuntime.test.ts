@@ -80,6 +80,7 @@ const edLocateMock = vi.hoisted(() => ({
 }));
 const docServiceMock = vi.hoisted(() => ({
   isDocxEditable: vi.fn(() => false),
+  isNativeDocxPreview: vi.fn(() => false),
   ensureDocumentMediaDisplayBase: vi.fn(async () => undefined),
   projectDocumentMediaDisplaySrc: vi.fn(
     (relPath: string, mediaRef: string) => `asset://document/${relPath}/${mediaRef}`,

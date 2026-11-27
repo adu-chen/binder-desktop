@@ -13,7 +13,7 @@ pub const SYSTEM_PROMPT_CHAT: &str = include_str!("../../resources/prompts/l0_sy
 
 pub const DOCUMENT_READ_INSTRUCTIONS: &str = r###"【文档读取能力】
 读取范围限于 workspace。list_docs/workspace_glob 仅返回结构与文件信息；正文用 read_doc 或 search_text，块目录用 list_blocks。
-已知标题或关键词时先用 search_text 定位 block_id，再用 read_doc(blocks) 读取目标块；确需完整目录才分页调用 list_blocks（后续页原样传入上一页 next_cursor）。read_doc 分页时按 next_cursor 继续读取；complete=false 时说明未覆盖范围。表格及 capabilities=readonly 的块可读取文本。工作区内原生 .docx 可只读投影读取，不因此获得编辑权限。"###;
+已知标题或关键词时先用 search_text 定位 block_id，再用 read_doc(blocks) 读取目标块；确需完整目录才分页调用 list_blocks（后续页原样传入上一页 next_cursor）。read_doc 分页时按 next_cursor 继续读取；complete=false 时说明未覆盖范围。表格及 capabilities=readonly 的块可读取文本。工作区内原生 .docx 原件始终只读；对其发起修改时，系统自动在内存中派生同目录 *.draft.docx 无头逻辑态（仅用户保存时才落盘创建实体草稿），原件永不被改写。"###;
 
 pub const WORKSPACE_OPERATION_BATCH_TRANSPORT: &str = "本段提及的业务工具是唯一原生 binder_tool_batch 的 calls[].toolName 值；只提交一个 binder_tool_batch({control,calls:[{toolName,params}]})，业务 params 不含控制字段。";
 pub const WORKSPACE_OPERATION_DIRECT_TRANSPORT: &str = "本段提及的业务工具是本轮可直接调用的原生函数；直接传入工具 schema 定义的业务参数，业务权限以 CapabilityGrant 和执行回执为准。";
