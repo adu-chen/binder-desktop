@@ -1,5 +1,5 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 
 const imageIdPluginKey = new PluginKey("binderImageId");
 
@@ -72,6 +72,13 @@ export const ImageIdExtension = Extension.create({
             });
           }
         });
+        if (newState.selection instanceof NodeSelection) {
+          try {
+            transaction.setSelection(NodeSelection.create(transaction.doc, newState.selection.from));
+          } catch {
+            // 保留默认映射选区
+          }
+        }
         transaction.setMeta("addToHistory", false);
         return transaction;
       },
