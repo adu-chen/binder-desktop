@@ -2,13 +2,17 @@ import { Node, mergeAttributes } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 
 type Column = { label: string; value: string };
-export type ChartType = "column" | "bar" | "line" | "pie";
-const VALID_CHART_TYPES = new Set<ChartType>(["column", "bar", "line", "pie"]);
+export type ChartType = "column" | "bar" | "line" | "area" | "pie" | "donut" | "scatter" | "radar";
+const VALID_CHART_TYPES = new Set<ChartType>(["column", "bar", "line", "area", "pie", "donut", "scatter", "radar"]);
 const CHART_TYPE_LABELS: Record<ChartType, string> = {
   column: "柱状图",
   bar: "条形图",
   line: "折线图",
+  area: "面积图",
   pie: "饼图",
+  donut: "环形图",
+  scatter: "散点图",
+  radar: "雷达图",
 };
 const PIE_PALETTE = ["#156082", "#E97132", "#196B24", "#0F9ED5", "#A02B93", "#4EA72E", "#44546A", "#C04F15"];
 const initial: Column[] = [{ label: "一月", value: "10" }, { label: "二月", value: "20" }, { label: "三月", value: "15" }];
@@ -164,9 +168,9 @@ export const ColumnChart = Node.create({
             item.append(lbl, track, val);
             plot.append(item);
           }
-        } else if (chartType === "line") {
+        } else if (chartType === "line" || chartType === "area" || chartType === "scatter") {
           const W = 420;
-          const H = 170;
+          const H = 176;
           const padL = 34;
           const padR = 20;
           const padT = 22;
@@ -179,7 +183,7 @@ export const ColumnChart = Node.create({
           const pts = rows.map((row, idx) => {
             const x = rows.length === 1 ? padL + innerW / 2 : padL + (idx / (rows.length - 1)) * innerW;
             const y = padT + (1 - (Number(row.value) - minV) / range) * innerH;
-            return { x, y, row };
+            return { x, y, row, color: PIE_PALETTE[idx % PIE_PALETTE.length] };
           });
           const polyPts = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
           const areaPts = `${padL},${padT + innerH} ${polyPts} ${(pts[pts.length - 1]?.x ?? padL).toFixed(1)},${padT + innerH}`;
@@ -195,18 +199,19 @@ export const ColumnChart = Node.create({
           const dots = pts
             .map(
               (p) =>
-                `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="${barColor}" stroke="#fff" stroke-width="1.5" />` +
-                `<text x="${p.x.toFixed(1)}" y="${(p.y - 8).toFixed(1)}" text-anchor="middle" font-size="10" fill="#334155">${p.row.value}</text>` +
+                `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${chartType === "scatter" ? 6 : 4}" fill="${chartType === "scatter" ? p.color : barColor}" stroke="#fff" stroke-width="1.5" />` +
+                `<text x="${p.x.toFixed(1)}" y="${(p.y - 9).toFixed(1)}" text-anchor="middle" font-size="10" fill="#334155">${p.row.value}</text>` +
                 `<text x="${p.x.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="10" fill="#64748b">${p.row.label.slice(0, 8)}</text>`,
             )
             .join("");
-          svg.innerHTML =
-            gridLines +
-            `<polygon points="${areaPts}" fill="${barColor}" fill-opacity="0.12" />` +
-            `<polyline fill="none" stroke="${barColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${polyPts}" />` +
-            dots;
+          const fillOpacity = chartType === "area" ? "0.34" : "0.10";
+          const lineAndArea = chartType === "scatter"
+            ? `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + innerH}" stroke="#94a3b8" stroke-width="1.2" /><line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="#94a3b8" stroke-width="1.2" />`
+            : `<polygon points="${areaPts}" fill="${barColor}" fill-opacity="${fillOpacity}" />` +
+              `<polyline fill="none" stroke="${barColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${polyPts}" />`;
+          svg.innerHTML = gridLines + lineAndArea + dots;
           plot.append(svg);
-        } else if (chartType === "pie") {
+        } else if (chartType === "pie" || chartType === "donut") {
           const total = values.reduce((acc, v) => acc + Math.max(0, v), 0) || 1;
           const wrap = document.createElement("div");
           wrap.className = "ed-pie-wrap";
@@ -241,9 +246,58 @@ export const ColumnChart = Node.create({
             item.innerHTML = `<i style="background:${color}"></i><span>${row.label}</span><b>${row.value} (${Math.round(frac * 100)}%)</b>`;
             legend.append(item);
           });
+          if (chartType === "donut") {
+            slices.push(
+              `<circle cx="90" cy="90" r="38" fill="#ffffff" />` +
+              `<text x="90" y="86" text-anchor="middle" font-size="10" fill="#64748b">合计</text>` +
+              `<text x="90" y="102" text-anchor="middle" font-size="13" font-weight="600" fill="#1e293b">${Math.round(total * 100) / 100}</text>`,
+            );
+          }
           svg.innerHTML = slices.join("");
           wrap.append(svg, legend);
           plot.append(wrap);
+        } else if (chartType === "radar") {
+          const cx = 130, cy = 105, R = 74;
+          const n = Math.max(3, rows.length);
+          const maxV = Math.max(...values.map((v) => Math.max(0, v)), 1);
+          const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.setAttribute("viewBox", "0 0 260 210");
+          svg.setAttribute("class", "ed-chart-svg");
+          svg.style.maxWidth = "280px";
+          const rings = [0.25, 0.5, 0.75, 1]
+            .map((ratio) => {
+              const pts = Array.from({ length: n }, (_, i) => {
+                const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+                return `${(cx + R * ratio * Math.cos(a)).toFixed(1)},${(cy + R * ratio * Math.sin(a)).toFixed(1)}`;
+              }).join(" ");
+              return `<polygon points="${pts}" fill="none" stroke="#e2e8f0" stroke-width="1" />`;
+            })
+            .join("");
+          const spokes = rows
+            .map((row, i) => {
+              const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+              const x2 = cx + R * Math.cos(a);
+              const y2 = cy + R * Math.sin(a);
+              const lx = cx + (R + 16) * Math.cos(a);
+              const ly = cy + (R + 14) * Math.sin(a);
+              return (
+                `<line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#cbd5e1" stroke-width="1" />` +
+                `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#475569">${row.label.slice(0, 6)}</text>`
+              );
+            })
+            .join("");
+          const dataPts = rows
+            .map((row, i) => {
+              const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+              const r = (Math.max(0, Number(row.value)) / maxV) * R;
+              return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+            });
+          const poly = dataPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+          const dots = dataPts
+            .map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="${barColor}" stroke="#fff" stroke-width="1.2" />`)
+            .join("");
+          svg.innerHTML = rings + spokes + `<polygon points="${poly}" fill="${barColor}" fill-opacity="0.26" stroke="${barColor}" stroke-width="2" />` + dots;
+          plot.append(svg);
         } else {
           for (const row of rows) {
             const item = document.createElement("button");

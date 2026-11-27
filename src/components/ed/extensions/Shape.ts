@@ -125,10 +125,36 @@ export const Shape = Node.create({
         x1: 0, y1: height / 2, x2: width, y2: height / 2,
         stroke, "stroke-width": strokeWidth,
       }];
+    } else if (preset === "dashedLine") {
+      graphic = ["line", {
+        x1: 0, y1: height / 2, x2: width, y2: height / 2,
+        stroke, "stroke-width": Math.max(1.5, strokeWidth),
+        "stroke-dasharray": "6 4",
+      }];
     } else if (preset === "arrow") {
       const ah = Math.min(10, height * 0.25);
       const d = `M0,${height / 2} H${width} M${width - ah},${height / 2 - ah * 0.6} L${width},${height / 2} L${width - ah},${height / 2 + ah * 0.6}`;
       graphic = ["path", { d, fill: "none", stroke, "stroke-width": Math.max(1.5, strokeWidth) }];
+    } else if (preset === "leftArrow") {
+      const shaftH = height * 0.36;
+      const headW = Math.min(width * 0.36, 44);
+      const d = `M0,${height / 2} L${headW},0 V${(height - shaftH) / 2} H${width} V${(height + shaftH) / 2} H${headW} V${height} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "rightBlockArrow") {
+      const shaftH = height * 0.36;
+      const headW = Math.min(width * 0.36, 44);
+      const d = `M0,${(height - shaftH) / 2} H${width - headW} V0 L${width},${height / 2} L${width - headW},${height} V${(height + shaftH) / 2} H0 Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "upArrow") {
+      const shaftW = width * 0.36;
+      const headH = Math.min(height * 0.4, 38);
+      const d = `M${width / 2},0 L${width},${headH} H${(width + shaftW) / 2} V${height} H${(width - shaftW) / 2} V${headH} H0 Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "downArrow") {
+      const shaftW = width * 0.36;
+      const headH = Math.min(height * 0.4, 38);
+      const d = `M${(width - shaftW) / 2},0 H${(width + shaftW) / 2} V${height - headH} H${width} L${width / 2},${height} L0,${height - headH} H${(width - shaftW) / 2} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
     } else if (preset === "doubleArrow") {
       const ah = Math.min(10, height * 0.25);
       const d = `M0,${height / 2} H${width} M${ah},${height / 2 - ah * 0.6} L0,${height / 2} L${ah},${height / 2 + ah * 0.6} M${width - ah},${height / 2 - ah * 0.6} L${width},${height / 2} L${width - ah},${height / 2 + ah * 0.6}`;
@@ -139,6 +165,45 @@ export const Shape = Node.create({
     } else if (preset === "curvedConnector") {
       const d = `M0,${height * 0.75} C${width * 0.35},${height * 0.1} ${width * 0.65},${height * 0.9} ${width},${height * 0.25}`;
       graphic = ["path", { d, fill: "none", stroke, "stroke-width": Math.max(1.5, strokeWidth) }];
+    } else if (preset === "pentagon" || preset === "hexagon" || preset === "octagon") {
+      const sides = preset === "pentagon" ? 5 : preset === "hexagon" ? 6 : 8;
+      const rx = width / 2;
+      const ry = height / 2;
+      const pts = Array.from({ length: sides }, (_, i) => {
+        const a = -Math.PI / 2 + (i * 2 * Math.PI) / sides;
+        return `${(rx + rx * Math.cos(a)).toFixed(1)},${(ry + ry * Math.sin(a)).toFixed(1)}`;
+      }).join(" ");
+      graphic = ["polygon", { points: pts, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "star5" || preset === "star6") {
+      const spikes = preset === "star5" ? 5 : 6;
+      const rx = width / 2;
+      const ry = height / 2;
+      const pts = Array.from({ length: spikes * 2 }, (_, i) => {
+        const a = -Math.PI / 2 + (i * Math.PI) / spikes;
+        const rScale = i % 2 === 0 ? 1 : 0.44;
+        return `${(rx + rx * rScale * Math.cos(a)).toFixed(1)},${(ry + ry * rScale * Math.sin(a)).toFixed(1)}`;
+      }).join(" ");
+      graphic = ["polygon", { points: pts, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "plus") {
+      const x1 = width * 0.34, x2 = width * 0.66, y1 = height * 0.32, y2 = height * 0.68;
+      const d = `M${x1},0 H${x2} V${y1} H${width} V${y2} H${x2} V${height} H${x1} V${y2} H0 V${y1} H${x1} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "heart") {
+      const d = `M${width / 2},${height * 0.92} C${width * 0.12},${height * 0.66} 0,${height * 0.34} ${width * 0.24},${height * 0.14} C${width * 0.38},${height * 0.02} ${width * 0.5},${height * 0.16} ${width / 2},${height * 0.28} C${width * 0.5},${height * 0.16} ${width * 0.62},${height * 0.02} ${width * 0.76},${height * 0.14} C${width},${height * 0.34} ${width * 0.88},${height * 0.66} ${width / 2},${height * 0.92} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "lightning") {
+      const d = `M${width * 0.56},0 L${width * 0.14},${height * 0.54} H${width * 0.46} L${width * 0.36},${height} L${width * 0.86},${height * 0.42} H${width * 0.52} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "cylinder") {
+      const ry = Math.min(14, height * 0.16);
+      const d = `M0,${ry} A${width / 2},${ry} 0 0,1 ${width},${ry} V${height - ry} A${width / 2},${ry} 0 0,1 0,${height - ry} Z M0,${ry} A${width / 2},${ry} 0 0,0 ${width},${ry}`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "braceLeft") {
+      const d = `M${width * 0.75},2 C${width * 0.42},2 ${width * 0.48},${height * 0.46} ${width * 0.22},${height / 2} C${width * 0.48},${height * 0.54} ${width * 0.42},${height - 2} ${width * 0.75},${height - 2}`;
+      graphic = ["path", { d, fill: "none", stroke, "stroke-width": Math.max(2, strokeWidth) }];
+    } else if (preset === "braceRight") {
+      const d = `M${width * 0.25},2 C${width * 0.58},2 ${width * 0.52},${height * 0.46} ${width * 0.78},${height / 2} C${width * 0.52},${height * 0.54} ${width * 0.58},${height - 2} ${width * 0.25},${height - 2}`;
+      graphic = ["path", { d, fill: "none", stroke, "stroke-width": Math.max(2, strokeWidth) }];
     } else {
       graphic = ["rect", {
         x: 0, y: 0, width, height,

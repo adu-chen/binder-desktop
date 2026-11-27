@@ -42,6 +42,13 @@ pub(crate) fn route_open_external(
     Ok(serde_json::json!({ "opened": true }))
 }
 
+/// 路由 `prv.open_url`：安全校验 http/https/mailto 后用系统默认浏览器打开超链接。
+pub(crate) fn route_open_url(request: &CommandRequest) -> Result<serde_json::Value, IpcError> {
+    let url = str_param(request, "url", "PRV_URL_REQUIRED")?;
+    prv::open_url(&url)?;
+    Ok(serde_json::json!({ "opened": true }))
+}
+
 /// 路由 `prv.media_src`：守界解析媒体文件绝对路径（X-FORBID-004）+ 仅把**该单个文件**加入 asset 协议
 /// scope（最小暴露，不开放整目录）；前端 convertFileSrc(abs) 流式播放音视频（不进内存，只读）。
 pub(crate) fn route_media_src(

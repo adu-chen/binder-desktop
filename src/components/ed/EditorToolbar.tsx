@@ -72,13 +72,18 @@ const CHINESE_FONT_SIZES = [
 ] as const;
 const FONT_SIZES = [5, 5.5, 6.5, 7.5, 8, 9, 10, 10.5, 11, 12, 14, 15, 16, 18, 20, 22, 24, 26, 28, 36, 42, 48, 72] as const;
 const CURATED_22_SHAPES: ReadonlyArray<{ preset: string; label: string; glyph: string; isLine?: boolean }> = [
-  // 线条与箭头 (5)
+  // 线条与箭头 (10)
   { preset: "line", label: "直线", glyph: "─", isLine: true },
+  { preset: "dashedLine", label: "虚线", glyph: "╌", isLine: true },
   { preset: "arrow", label: "单箭头", glyph: "→", isLine: true },
   { preset: "doubleArrow", label: "双箭头", glyph: "↔", isLine: true },
   { preset: "elbowConnector", label: "肘形线", glyph: "┐", isLine: true },
   { preset: "curvedConnector", label: "曲线", glyph: "∿", isLine: true },
-  // 基本形状 (8)
+  { preset: "rightBlockArrow", label: "右粗箭头", glyph: "➡" },
+  { preset: "leftArrow", label: "左粗箭头", glyph: "⬅" },
+  { preset: "upArrow", label: "上粗箭头", glyph: "⬆" },
+  { preset: "downArrow", label: "下粗箭头", glyph: "⬇" },
+  // 基本几何 (11)
   { preset: "rect", label: "矩形", glyph: "▭" },
   { preset: "roundRect", label: "圆角矩形", glyph: "▢" },
   { preset: "ellipse", label: "椭圆", glyph: "○" },
@@ -87,13 +92,25 @@ const CURATED_22_SHAPES: ReadonlyArray<{ preset: string; label: string; glyph: s
   { preset: "rightTriangle", label: "直角三角", glyph: "◿" },
   { preset: "parallelogram", label: "平行四边形", glyph: "▱" },
   { preset: "trapezoid", label: "梯形", glyph: "⏢" },
-  // 基础流程图 (6)
+  { preset: "pentagon", label: "五边形", glyph: "⬠" },
+  { preset: "hexagon", label: "六边形", glyph: "⬡" },
+  { preset: "octagon", label: "八边形", glyph: "🛑" },
+  // 星形与装饰 (7)
+  { preset: "star5", label: "五角星", glyph: "★" },
+  { preset: "star6", label: "六角星", glyph: "✡" },
+  { preset: "plus", label: "十字形", glyph: "✚" },
+  { preset: "heart", label: "心形", glyph: "♥" },
+  { preset: "lightning", label: "闪电", glyph: "⚡" },
+  { preset: "braceLeft", label: "左大括号", glyph: "{" },
+  { preset: "braceRight", label: "右大括号", glyph: "}" },
+  // 基础流程图 (7)
   { preset: "flowProcess", label: "流程·过程", glyph: "▯" },
   { preset: "flowDecision", label: "流程·决策", glyph: "◈" },
   { preset: "flowTerminator", label: "流程·终止", glyph: "⬭" },
   { preset: "flowDocument", label: "流程·文档", glyph: "📄" },
   { preset: "flowData", label: "流程·数据", glyph: "⏥" },
-  { preset: "flowPreparation", label: "流程·准备", glyph: "⬡" },
+  { preset: "flowPreparation", label: "流程·准备", glyph: "⬢" },
+  { preset: "cylinder", label: "数据库/圆柱", glyph: "🛢" },
   // 标注框 (3)
   { preset: "callout", label: "矩形标注", glyph: "💬" },
   { preset: "roundCallout", label: "圆角标注", glyph: "🗨" },
@@ -166,6 +183,9 @@ const PAGE_COLOR_PRESETS = [
   { label: "羊皮纸暖色", hex: "#FDF6E3" },
   { label: "豆沙护眼绿", hex: "#EBF5EE" },
   { label: "极简浅灰", hex: "#F4F6F8" },
+  { label: "淡雅天蓝", hex: "#EFF6FF" },
+  { label: "柔和樱粉", hex: "#FDF2F8" },
+  { label: "浅薰衣草", hex: "#F5F3FF" },
 ] as const;
 const WATERMARK_PRESETS = ["", "机密", "内部资料", "草稿", "样本", "严禁复制"] as const;
 const ORDERED_LIST_STYLES = [
@@ -211,7 +231,11 @@ const SYMBOL_CATEGORIES = [
   {
     id: "common",
     label: "常用",
-    items: SPECIAL_SYMBOLS,
+    items: [
+      "—", "–", "…", "·", "•", "§", "¶", "†", "‡", "©", "®", "™", "℃", "℉", "°", "‰", "‱", "№",
+      "±", "×", "÷", "≤", "≥", "≠", "≈", "∞", "√", "µ", "★", "☆", "✓", "✔", "✗", "✘", "☑", "☐",
+      "●", "○", "■", "□", "◆", "◇", "▲", "△", "▼", "▽", "♠", "♣", "♥", "♦", "♪", "♫", "☀", "☁",
+    ],
   },
   {
     id: "greek",
@@ -221,26 +245,62 @@ const SYMBOL_CATEGORIES = [
       "ν", "ξ", "ο", "π", "ρ", "σ", "τ", "υ", "φ", "χ", "ψ", "ω",
       "Α", "Β", "Γ", "Δ", "Ε", "Ζ", "Η", "Θ", "Ι", "Κ", "Λ", "Μ",
       "Ν", "Ξ", "Ο", "Π", "Ρ", "Σ", "Τ", "Υ", "Φ", "Χ", "Ψ", "Ω",
+      "ϑ", "ϕ", "ϖ", "ϱ", "ς", "ϵ",
     ],
   },
   {
     id: "roman",
-    label: "罗马数字",
+    label: "罗马序号",
     items: [
       "Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ", "Ⅺ", "Ⅻ",
       "ⅰ", "ⅱ", "ⅲ", "ⅳ", "ⅴ", "ⅵ", "ⅶ", "ⅷ", "ⅸ", "ⅹ", "ⅺ", "ⅻ",
       "①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫",
       "⑬", "⑭", "⑮", "⑯", "⑰", "⑱", "⑲", "⑳",
+      "⑴", "⑵", "⑶", "⑷", "⑸", "⑹", "⑺", "⑻", "⑼", "⑽",
+      "㈠", "㈡", "㈢", "㈣", "㈤", "㈥", "㈦", "㈧", "㈨", "㈩",
+      "Ⓐ", "Ⓑ", "Ⓒ", "Ⓓ", "Ⓔ", "Ⓕ", "Ⓖ", "Ⓗ", "Ⓘ", "Ⓙ",
     ],
   },
   {
     id: "math",
-    label: "数学箭头",
+    label: "数学运算",
     items: [
-      "∀", "∃", "∈", "∉", "⊂", "⊃", "⊆", "⊇", "∪", "∩", "∅", "∑",
-      "∏", "∫", "∬", "∮", "∂", "∇", "∆", "∞", "√", "∛", "∝", "∠",
-      "⊥", "∥", "≅", "≡", "≈", "≠", "≤", "≥", "≪", "≫", "±", "∓",
-      "←", "→", "↑", "↓", "↔", "↕", "⇐", "⇒", "⇔", "↦", "∴", "∵",
+      "∀", "∃", "∄", "∈", "∉", "∋", "⊂", "⊃", "⊄", "⊆", "⊇", "∪", "∩", "∅", "∖",
+      "∑", "∏", "∐", "∫", "∬", "∭", "∮", "∂", "∇", "∆", "∞", "√", "∛", "∜", "∝",
+      "∠", "∡", "⊥", "∥", "∦", "≅", "≃", "∼", "≡", "≢", "≈", "≠", "≤", "≥", "≪", "≫",
+      "±", "∓", "×", "÷", "⋅", "∘", "⊗", "⊕", "¬", "∧", "∨", "⊤", "⊥", "⊢", "⊨", "∴", "∵",
+    ],
+  },
+  {
+    id: "arrows",
+    label: "箭头方向",
+    items: [
+      "←", "→", "↑", "↓", "↔", "↕", "↖", "↗", "↘", "↙",
+      "⇐", "⇒", "⇑", "⇓", "⇔", "⇕", "⇖", "⇗", "⇘", "⇙",
+      "⟵", "⟶", "⟷", "⟸", "⟹", "⟺", "↦", "↤", "↩", "↪",
+      "↺", "↻", "↰", "↱", "↲", "↳", "⇄", "⇅", "⇆", "⇇", "⇉", "⇈", "⇊",
+      "➜", "➔", "➤", "➥", "➦", "➧", "➨",
+    ],
+  },
+  {
+    id: "units",
+    label: "单位货币",
+    items: [
+      "¥", "$", "€", "£", "₩", "₹", "₽", "₿", "¢", "¤", "฿", "₫",
+      "℃", "℉", "K", "Å", "Ω", "℧", "㎜", "㎝", "㎞", "㎡", "㎥",
+      "㎎", "㎏", "㎖", "㎗", "㎘", "㎐", "㎑", "㎒", "㎓", "㎔",
+      "㎴", "㎵", "㎶", "㎷", "㎸", "㎹", "㎺", "㎻", "㎼", "㎽", "㎾", "㎿",
+      "㍱", "㍲", "㍳", "㍴", "㍵", "㍶",
+    ],
+  },
+  {
+    id: "box",
+    label: "方框图形",
+    items: [
+      "┌", "┬", "┐", "├", "┼", "┤", "└", "┴", "┘", "─", "│",
+      "╔", "╦", "╗", "╠", "╬", "╣", "╚", "╩", "╝", "═", "║",
+      "■", "□", "▪", "▫", "▬", "▮", "▯", "◆", "◇", "◈", "●", "○", "◎", "◉",
+      "▲", "△", "▶", "▷", "▼", "▽", "◀", "◁", "★", "☆", "✦", "✧", "❖", "✿",
     ],
   },
 ] as const;
@@ -255,11 +315,27 @@ const FORMULA_PRESETS = [
   { label: "圆的面积", latex: "A = \\pi r^2" },
   { label: "二次求根公式", latex: "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}" },
   { label: "勾股定理", latex: "a^2 + b^2 = c^2" },
+  { label: "余弦定理", latex: "c^2 = a^2 + b^2 - 2ab\\cos C" },
   { label: "质能方程", latex: "E = mc^2" },
+  { label: "欧拉恒等式", latex: "e^{i\\pi} + 1 = 0" },
   { label: "求和公式", latex: "\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}" },
   { label: "二项式定理", latex: "(x+a)^n = \\sum_{k=0}^{n} \\binom{n}{k} x^k a^{n-k}" },
   { label: "泰勒展开", latex: "e^x = \\sum_{n=0}^{\\infty} \\frac{x^n}{n!}" },
   { label: "三角恒等式", latex: "\\sin^2\\theta + \\cos^2\\theta = 1" },
+  { label: "定积分", latex: "\\int_{a}^{b} f(x)\\,dx = F(b) - F(a)" },
+  { label: "高斯积分", latex: "\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}" },
+  { label: "傅里叶变换", latex: "\\hat{f}(\\xi) = \\int_{-\\infty}^{\\infty} f(x)e^{-2\\pi i x \\xi}\\,dx" },
+  { label: "偏导数", latex: "\\frac{\\partial f}{\\partial x} = \\lim_{h \\to 0} \\frac{f(x+h, y) - f(x, y)}{h}" },
+  { label: "极限定义", latex: "\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1" },
+  { label: "正态分布密度", latex: "f(x) = \\frac{1}{\\sigma\\sqrt{2\\pi}} e^{-\\frac{(x-\\mu)^2}{2\\sigma^2}}" },
+  { label: "贝叶斯定理", latex: "P(A|B) = \\frac{P(B|A)P(A)}{P(B)}" },
+  { label: "香农信息熵", latex: "H(X) = -\\sum_{i=1}^{n} p(x_i)\\log_2 p(x_i)" },
+  { label: "2×2 矩阵", latex: "A = \\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}" },
+  { label: "行列式", latex: "\\det(A) = ad - bc" },
+  { label: "薛定谔方程", latex: "i\\hbar\\frac{\\partial}{\\partial t}\\Psi = \\hat{H}\\Psi" },
+  { label: "麦克斯韦方程（高斯定律）", latex: "\\nabla \\cdot \\mathbf{E} = \\frac{\\rho}{\\varepsilon_0}" },
+  { label: "向量点积", latex: "\\mathbf{a} \\cdot \\mathbf{b} = |\\mathbf{a}||\\mathbf{b}|\\cos\\theta" },
+  { label: "海伦公式", latex: "S = \\sqrt{p(p-a)(p-b)(p-c)}" },
 ] as const;
 
 // 常用子集（固定优先项，仅本地可用时展示）：涵盖中英文主流办公字体。
@@ -849,6 +925,7 @@ export function EditorToolbar({
   }>({ open: false, value: "", text: "", initialText: "", from: 0, to: 0 });
   const [symbolCategory, setSymbolCategory] = useState<(typeof SYMBOL_CATEGORIES)[number]["id"]>("common");
   const [customWatermark, setCustomWatermark] = useState("");
+  const [customPageColor, setCustomPageColor] = useState("#FFFDF7");
   const [imageUrlDraft, setImageUrlDraft] = useState<{ open: boolean; value: string; error?: string }>({ open: false, value: "" });
   const [tableGridHover, setTableGridHover] = useState<{ r: number; c: number } | null>(null);
   const [showFunctionPlot, setShowFunctionPlot] = useState(false);
@@ -2180,7 +2257,45 @@ export function EditorToolbar({
               工具
             </button>
           )}
-          <span className="ed-rb-hint">⌘S 保存全部 · ESC 关闭</span>
+          {!showTextRibbon && (
+            <div className="ed-rb-top-quick" role="group" aria-label="快捷视图控制">
+              {onToggleFocusMode && (
+                <button
+                  type="button"
+                  className={"ed-rb-top-qbtn" + (focusMode ? " active" : "")}
+                  title={focusMode ? "退出专注模式" : "专注模式"}
+                  aria-label="专注模式"
+                  aria-pressed={Boolean(focusMode)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={onToggleFocusMode}
+                >
+                  <ToolIcon name="focus" size={14} />
+                </button>
+              )}
+              {onFitWidth && (
+                <button
+                  type="button"
+                  className="ed-rb-top-qbtn"
+                  title="适应页面宽度"
+                  aria-label="适应宽度"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={onFitWidth}
+                >
+                  <ToolIcon name="fit" size={14} />
+                </button>
+              )}
+              <button
+                type="button"
+                className={"ed-rb-top-qbtn ed-rb-top-qbtn-text" + (Math.round(zoom * 100) === 100 ? " active" : "")}
+                title="一键调整至 100% 比例"
+                aria-label="100% 比例"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={onZoomReset}
+              >
+                100%
+              </button>
+            </div>
+          )}
           {!showTextRibbon && activeRibbon && (
             <button
               type="button"
@@ -3232,8 +3347,8 @@ export function EditorToolbar({
                         </RibbonMenu>
                         {editFormat === "html" && (
                           <>
-                            <RibbonMenu icon="shapes" title="插入形状（22 种高频精选）" label="形状" big>
-                              <div className="ed-rb-shape-grid" role="group" aria-label="22 种精选形状">
+                            <RibbonMenu icon="shapes" title="插入形状（38 种精选预设）" label="形状" big>
+                              <div className="ed-rb-shape-grid" role="group" aria-label="精选形状">
                                 {CURATED_22_SHAPES.map((s) => (
                                   <button
                                     key={s.preset}
@@ -3256,14 +3371,18 @@ export function EditorToolbar({
                               </div>
                             </RibbonMenu>
                             <div className="ed-rb-stack">
-                              <RibbonMenu icon="chart" label="图表" title="插入图表（柱状图 / 条形图 / 折线图 / 饼图）">
+                              <RibbonMenu icon="chart" label="图表" title="插入图表（柱状图 / 条形图 / 折线图 / 面积图 / 饼图 / 环形图 / 散点图 / 雷达图）">
                                 <div className="ed-rb-menu-list" role="menu" aria-label="图表类型">
                                   {(
                                     [
                                       { chartType: "column", glyph: "📊", label: "柱状图", title: "插入柱状图" },
                                       { chartType: "bar", glyph: "▤", label: "条形图", title: "插入条形图" },
                                       { chartType: "line", glyph: "📈", label: "折线图", title: "插入折线图" },
+                                      { chartType: "area", glyph: "⛰", label: "面积图", title: "插入面积图" },
                                       { chartType: "pie", glyph: "◔", label: "饼图", title: "插入饼图" },
+                                      { chartType: "donut", glyph: "◎", label: "环形图", title: "插入环形图" },
+                                      { chartType: "scatter", glyph: "⁘", label: "散点图", title: "插入散点图" },
+                                      { chartType: "radar", glyph: "🕸", label: "雷达图", title: "插入雷达图" },
                                     ] as const
                                   ).map((item) => (
                                     <button
@@ -3643,22 +3762,93 @@ export function EditorToolbar({
                           />
                         </div>
                         <div className="ed-rb-row">
-                          <RibbonDropdown
-                            icon="pageColor"
-                            title="页面背景"
-                            ariaLabel="页面背景"
-                            value={effectivePageColor}
-                            width={106}
-                            options={PAGE_COLOR_PRESETS.map((p) => ({
-                              value: p.hex,
-                              label: p.label,
-                              swatch: p.hex || "#FFFFFF",
-                            }))}
-                            onChange={(val) => {
-                              if (onUpdatePageSetup) onUpdatePageSetup({ pageColor: val || null });
-                              else onUpdateViewPrefs?.({ pageColor: val });
-                            }}
-                          />
+                          <span className="ed-rb-dropdown-wrap">
+                            <select
+                              className="ed-rb-hidden-input"
+                              aria-label="页面背景"
+                              value={effectivePageColor}
+                              tabIndex={-1}
+                              onChange={(event) => {
+                                const val = event.target.value;
+                                if (onUpdatePageSetup) onUpdatePageSetup({ pageColor: val || null });
+                                else onUpdateViewPrefs?.({ pageColor: val });
+                              }}
+                            >
+                              {PAGE_COLOR_PRESETS.map((p) => (
+                                <option key={p.hex || "default"} value={p.hex}>{p.label}</option>
+                              ))}
+                              {effectivePageColor && !PAGE_COLOR_PRESETS.some((p) => p.hex.toLowerCase() === effectivePageColor.toLowerCase()) && (
+                                <option value={effectivePageColor}>{effectivePageColor}</option>
+                              )}
+                            </select>
+                            <RibbonSplitCaret
+                              title="页面背景颜色（含自定义）"
+                              ariaLabel="页面背景颜色选项"
+                              summaryClassName="ed-rb-combo-trigger"
+                              summaryStyle={{ width: 106 }}
+                              summaryText={`${PAGE_COLOR_PRESETS.find((p) => p.hex.toLowerCase() === effectivePageColor.toLowerCase())?.label ?? (effectivePageColor || "默认纯白")} ▾`}
+                            >
+                              <div className="ed-rb-wm-pop" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 218 }}>
+                                <div className="ed-rb-menu-list" role="menu" aria-label="页面背景预设">
+                                  {PAGE_COLOR_PRESETS.map((p) => {
+                                    const active = p.hex.toLowerCase() === effectivePageColor.toLowerCase();
+                                    return (
+                                      <button
+                                        key={p.hex || "default"}
+                                        type="button"
+                                        className={"ed-rb-menu-item" + (active ? " active" : "")}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          if (onUpdatePageSetup) onUpdatePageSetup({ pageColor: p.hex || null });
+                                          else onUpdateViewPrefs?.({ pageColor: p.hex });
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                        }}
+                                      >
+                                        <span className="ed-rb-dd-swatch" style={{ backgroundColor: p.hex || "#FFFFFF" }} aria-hidden="true" />
+                                        <span>{p.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                <div className="ed-rb-para-divider" />
+                                <form
+                                  className="ed-rb-wm-custom"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const hex = customPageColor.trim();
+                                    if (!/^#[0-9a-fA-F]{3,8}$/.test(hex)) return;
+                                    if (onUpdatePageSetup) onUpdatePageSetup({ pageColor: hex });
+                                    else onUpdateViewPrefs?.({ pageColor: hex });
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <input
+                                    type="color"
+                                    aria-label="自定义页面颜色选择器"
+                                    className="ed-rb-color-pick-mini"
+                                    value={/^#[0-9a-fA-F]{6}$/.test(customPageColor) ? customPageColor : "#FFFDF7"}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setCustomPageColor(val);
+                                      if (onUpdatePageSetup) onUpdatePageSetup({ pageColor: val });
+                                      else onUpdateViewPrefs?.({ pageColor: val });
+                                    }}
+                                  />
+                                  <input
+                                    type="text"
+                                    className="ed-rb-input"
+                                    aria-label="自定义页面背景色值"
+                                    placeholder="#FAF8F5"
+                                    value={customPageColor}
+                                    onChange={(e) => setCustomPageColor(e.target.value)}
+                                  />
+                                  <button type="submit" className="ed-tb-btn">
+                                    应用
+                                  </button>
+                                </form>
+                              </div>
+                            </RibbonSplitCaret>
+                          </span>
                           <span className="ed-rb-dropdown-wrap">
                             <select
                               className="ed-rb-hidden-input"
@@ -4022,6 +4212,16 @@ export function EditorToolbar({
                           </button>
                           <RibbonIconButton icon="zoomIn" title="放大视图" onClick={onZoomIn} />
                         </div>
+                        <button
+                          type="button"
+                          className={"ed-rb-med" + (Math.round(zoom * 100) === 100 ? " active" : "")}
+                          title="一键调整页面比例至 100%"
+                          aria-label="调整至 100%"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={onZoomReset}
+                        >
+                          <span>100%</span>
+                        </button>
                         {onFitWidth && <RibbonIconButton icon="fit" title="适应页面宽度" onClick={onFitWidth} />}
                         {pageNavMenu}
                       </div>

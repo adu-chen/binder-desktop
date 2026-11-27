@@ -221,6 +221,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("prv.close_component");
     reg.register("prv.table_data");
     reg.register("prv.open_external");
+    reg.register("prv.open_url");
     reg.register("fonts.list_fonts");
     reg.register("doc.create_draft");
     reg.register("doc.open_for_edit");
@@ -373,6 +374,7 @@ fn dispatch(
             "prv.close_component" => route_close_component(&request, &app.state()),
             "prv.table_data" => route_table_data(&request, &state),
             "prv.open_external" => route_open_external(&request, &state),
+            "prv.open_url" => route_open_url(&request),
             "fonts.list_fonts" => route_list_fonts(),
             "doc.create_draft" => route_create_draft(&request, &state),
             "doc.open_for_edit" => route_open_for_edit(&request, &state, &app),

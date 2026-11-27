@@ -243,6 +243,34 @@ pub fn open_external(abs_path: &Path) -> Result<(), IpcError> {
     Ok(())
 }
 
+/// 外部超链接跳转：仅允许 http/https/mailto 协议，交系统默认浏览器/邮件客户端打开。
+pub fn open_url(url: &str) -> Result<(), IpcError> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let allowed = lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:");
+    if !allowed || trimmed.chars().any(|c| c.is_control()) {
+        return Err(IpcError::new(
+            "PRV_INVALID_URL",
+            "仅支持打开 http://、https:// 或 mailto: 链接",
+            false,
+            false,
+        ));
+    }
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(trimmed).status();
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "start", "", trimmed])
+        .status();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let status = std::process::Command::new("xdg-open").arg(trimmed).status();
+
+    status.map_err(|e| IpcError::new("PRV_OPEN_URL_FAILED", &format!("打开链接失败: {e}"), true, false))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

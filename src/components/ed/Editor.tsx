@@ -103,6 +103,7 @@ import { ObjectPropertiesPanel } from "./ObjectPropertiesPanel";
 import { cycleTabStopAlign } from "./HorizontalRuler";
 import { HorizontalRulerBar, VerticalRuler } from "./RulerChrome";
 import type { TabStop } from "../../docxEngine/types";
+import { openExternalUrl } from "../../services/prvService";
 import { HeaderFooterInlineBar, type HeaderFooterKind } from "./HeaderFooterInlineBar";
 import { NotesEditorPanel } from "./NotesEditorPanel";
 import { QualityCheckPanel } from "./QualityCheckPanel";
@@ -960,6 +961,29 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [editingFnPlot, setEditingFnPlot] = useState<{ pos: number; spec: FunctionPlotSpec } | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [nextTabType, setNextTabType] = useState<TabStop["val"]>("left");
+  const [activeLinkPop, setActiveLinkPop] = useState<{ href: string; left: number; top: number } | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  const navigateHyperlink = (rawHref: string) => {
+    const href = rawHref.trim();
+    if (!href) return;
+    if (href.startsWith("#")) {
+      const targetKey = decodeURIComponent(href.slice(1)).trim();
+      const root = paperRef.current?.querySelector<HTMLElement>(".ProseMirror");
+      if (!root || !targetKey) return;
+      const byId = root.querySelector<HTMLElement>(`[id="${CSS.escape(targetKey)}"], [data-bookmark="${CSS.escape(targetKey)}"]`);
+      if (byId) {
+        byId.scrollIntoView({ block: "center", behavior: "smooth" });
+        return;
+      }
+      const headings = Array.from(root.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6"));
+      const match = headings.find((el) => (el.textContent ?? "").trim() === targetKey);
+      match?.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
+    const url = /^(https?:\/\/|mailto:)/i.test(href) ? href : `https://${href}`;
+    void openExternalUrl(url);
+  };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
@@ -3300,6 +3324,28 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           } as CSSProperties
         }
         onContextMenu={onEditorContextMenu}
+        onClick={(event) => {
+          const anchor = (event.target as HTMLElement | null)?.closest?.(".ProseMirror a[href]") as HTMLAnchorElement | null;
+          if (!anchor) {
+            setActiveLinkPop(null);
+            return;
+          }
+          const href = anchor.getAttribute("href") ?? "";
+          if (!href) return;
+          if (event.metaKey || event.ctrlKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            navigateHyperlink(href);
+            return;
+          }
+          const rect = anchor.getBoundingClientRect();
+          setLinkCopied(false);
+          setActiveLinkPop({
+            href,
+            left: Math.max(12, Math.min(window.innerWidth - 320, rect.left)),
+            top: Math.min(window.innerHeight - 48, rect.bottom + 6),
+          });
+        }}
         onDoubleClick={(event) => {
           if (editFormat !== "html" || htmlSourceMode || sourceView) return;
           const target = event.target as HTMLElement | null;
@@ -3363,6 +3409,52 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         )}
         </div>
       </div>
+      {activeLinkPop && (
+        <div
+          className="ed-link-action-pop"
+          role="dialog"
+          aria-label="超链接操作"
+          style={{ left: activeLinkPop.left, top: activeLinkPop.top }}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <span className="ed-link-action-href" title={activeLinkPop.href}>
+            {activeLinkPop.href}
+          </span>
+          <button
+            type="button"
+            className="ed-link-action-btn primary"
+            title="打开链接（也可按住 ⌘/Ctrl 点击）"
+            onClick={() => {
+              navigateHyperlink(activeLinkPop.href);
+              setActiveLinkPop(null);
+            }}
+          >
+            打开 ↗
+          </button>
+          <button
+            type="button"
+            className="ed-link-action-btn"
+            title="复制链接地址"
+            onClick={() => {
+              void navigator.clipboard?.writeText(activeLinkPop.href);
+              setLinkCopied(true);
+            }}
+          >
+            {linkCopied ? "已复制" : "复制"}
+          </button>
+          <button
+            type="button"
+            className="ed-link-action-btn"
+            title="移除超链接"
+            onClick={() => {
+              editor?.chain().focus().extendMarkRange("link").unsetLink().run();
+              setActiveLinkPop(null);
+            }}
+          >
+            移除
+          </button>
+        </div>
+      )}
       <TableMoveControls
         editor={editor}
         enabled={!loading}

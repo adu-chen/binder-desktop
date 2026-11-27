@@ -34,6 +34,19 @@ export async function openExternal(relPath: string): Promise<void> {
   await callCommand<{ opened: boolean }>("prv.open_external", { relPath });
 }
 
+/** 外部超链接跳转：桌面端经 prv.open_url 调系统默认浏览器打开，Web/测试环境回退 window.open。 */
+export async function openExternalUrl(url: string): Promise<void> {
+  const trimmed = url.trim();
+  if (!trimmed) return;
+  try {
+    await callCommand<{ opened: boolean }>("prv.open_url", { url: trimmed });
+  } catch {
+    if (typeof window !== "undefined" && typeof window.open === "function") {
+      window.open(trimmed, "_blank", "noopener,noreferrer");
+    }
+  }
+}
+
 /** 导出文档为目标格式（落 workspace 内，守界）；回导出文件 rel_path。 */
 export async function exportDoc(relPath: string, format: "docx" | "html" | "md" | "txt"): Promise<string> {
   const res = await callCommand<{ rel_path: string }>("prv.export", { relPath, format });
