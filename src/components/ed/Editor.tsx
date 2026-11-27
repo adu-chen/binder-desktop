@@ -223,15 +223,38 @@ function clearPointerActivatedInputScrollGuard(view: EditorView): void {
 }
 
 /**
- * 跳转到目标行对应块（搜索命中跳行）：行号 → 顶层块索引（钳制），定位光标 + 滚动到视区。
- * text/source-protected Markdown 按行装载；结构化 Markdown 按顶层块定位。
+ * 跳转到目标行/段落（搜索命中跳行 / 审阅定位跳转）：
+ * 收集文档全部真实文本块（段落/标题，跳过非文本原子节点并穿透封面/表格/列表容器），
+ * 定位光标至第 line 段首部并平滑滚动至视口中央。
  */
 function jumpToLine(editor: NonNullable<ReturnType<typeof useEditor>>, line: number) {
   const doc = editor.state.doc;
-  const idx = Math.min(Math.max(line - 1, 0), Math.max(doc.childCount - 1, 0));
-  let pos = 1; // doc 起始内偏移
-  for (let j = 0; j < idx; j++) pos += doc.child(j).nodeSize;
-  editor.chain().focus().setTextSelection(pos).scrollIntoView().run();
+  const textblockPositions: number[] = [];
+  doc.descendants((node, pos) => {
+    if (node.isTextblock) {
+      textblockPositions.push(pos + 1);
+      return false;
+    }
+    return true;
+  });
+  let targetPos = 1;
+  if (textblockPositions.length > 0) {
+    const idx = Math.min(Math.max(line - 1, 0), textblockPositions.length - 1);
+    targetPos = textblockPositions[idx];
+  } else {
+    const idx = Math.min(Math.max(line - 1, 0), Math.max(doc.childCount - 1, 0));
+    let pos = 1;
+    for (let j = 0; j < idx; j++) pos += doc.child(j).nodeSize;
+    targetPos = Math.min(pos, doc.content.size);
+  }
+  editor.chain().focus().setTextSelection(targetPos).scrollIntoView().run();
+  try {
+    const domInfo = editor.view.domAtPos(targetPos);
+    const el = domInfo.node instanceof Element ? domInfo.node : domInfo.node.parentElement;
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  } catch {
+    // 兼容 jsdom / 虚拟环境无 scrollIntoView 实现
+  }
 }
 
 

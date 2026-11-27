@@ -1828,53 +1828,87 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="custom_xml"]::before { content: "自定义 XML · 只读保留（保存时原样写回 XML）"; }
 .editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="drawing"]::before { content: "复杂绘图对象 · 只读保留（保存时原样写回 XML）"; }
 .ed-paper-ruler {
+  position: relative;
   width: var(--rm-page-width, 794px);
-  max-width: 100%;
+  max-width: none;
   height: 22px;
-  margin-bottom: 6px;
+  margin: 0 auto 6px;
   background: var(--bg-elevated);
   border: 0.5px solid var(--rule);
   border-radius: var(--r-1);
   flex: none;
   user-select: none;
-  pointer-events: none;
+  pointer-events: auto;
 }
 .ed-paper-ruler-track {
   position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
+  width: 100%;
   height: 100%;
-  padding: 0 8px;
+  overflow: hidden;
 }
 .ed-paper-ruler-margin-left,
 .ed-paper-ruler-margin-right {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgba(14, 12, 10, 0.06);
+  background: rgba(14, 12, 10, 0.08);
+  pointer-events: none;
 }
 .ed-paper-ruler-margin-left {
   left: 0;
-  border-right: 1px solid var(--rust);
+  border-right: 1px solid rgba(194, 65, 12, 0.55);
 }
 .ed-paper-ruler-margin-right {
   right: 0;
-  border-left: 1px solid var(--rust);
+  border-left: 1px solid rgba(194, 65, 12, 0.55);
 }
 .ed-paper-ruler-tick {
-  position: relative;
+  position: absolute;
+  bottom: 1px;
+  transform: translateX(-50%);
   z-index: 1;
   font-family: var(--font-mono);
   font-size: 9px;
-  color: var(--ink-4);
-  line-height: 1.2;
+  color: var(--ink-3, #475569);
+  line-height: 1;
+  padding-top: 6px;
+  pointer-events: none;
 }
-.editor-paper.ed-show-gridlines .ProseMirror {
+.ed-paper-ruler-tick::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1px;
+  height: 5px;
+  background: rgba(15, 23, 42, 0.28);
+}
+.ed-paper-ruler-tick.minor {
+  height: 6px;
+  padding-top: 0;
+}
+.ed-paper-ruler-tick.minor::before {
+  top: auto;
+  bottom: 0;
+  height: 4px;
+  background: rgba(15, 23, 42, 0.18);
+}
+.ed-paper-ruler-tick.in-margin {
+  color: var(--ink-5, #94a3b8);
+}
+.editor-paper.ed-show-gridlines .ProseMirror:not(.rm-paginated),
+.editor-paper.ed-show-gridlines .rm-page-backdrop {
   background-image:
-    linear-gradient(to right, rgba(14, 12, 10, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(14, 12, 10, 0.045) 1px, transparent 1px);
-  background-size: 24px 24px;
+    linear-gradient(to right, rgba(100, 116, 139, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(100, 116, 139, 0.22) 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
+}
+.editor-paper.ed-dark-page.ed-show-gridlines .ProseMirror:not(.rm-paginated),
+.editor-paper.ed-dark-page.ed-show-gridlines .rm-page-backdrop {
+  background-image:
+    linear-gradient(to right, rgba(226, 232, 240, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 232, 240, 0.14) 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
 }
 .editor-paper.ed-show-pilcrow .ProseMirror p::after,
 .editor-paper.ed-show-pilcrow .ProseMirror h1::after,
@@ -5032,8 +5066,8 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .ed-column-chart { margin: 1em 0; }
 .ed-column-plot { display: flex; gap: 12px; margin-bottom: 2em; padding: 0 12px; overflow-x: auto; height: 13em; }
 .ed-column-plot > button { appearance: none; background: transparent; color: inherit; font: inherit; border: 0; padding: 0; cursor: pointer; position: relative; flex: 1 0 3em; margin: .5em 0 2em; }
-.ed-column-plot i { position: absolute; left: 20%; width: 60%; background: #4679a8; }
-.ed-column-plot span { position: absolute; top: 100%; left: 0; width: 100%; text-align: center; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-column-plot > button > i { position: absolute; left: 20%; width: 60%; background: #4679a8; }
+.ed-column-plot > button > span { position: absolute; top: 100%; left: 0; width: 100%; text-align: center; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ed-column-chart summary { cursor: pointer; }
 .ed-column-chart form input { max-width: 35%; }
 
@@ -5730,10 +5764,9 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   user-select: none;
 }
 
-/* Wave 4b + QA-FIX-01: Sticky interactive horizontal ruler */
+/* Wave 4b + QA-FIX-01: Interactive horizontal ruler (relative inside scaled stage to avoid transform+sticky drift) */
 .ed-paper-ruler {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 12;
   pointer-events: auto;
 }
@@ -6789,4 +6822,176 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ed-rb-med.active:hover {
   background: rgba(194, 65, 12, 0.13);
+}
+/* 9. 多图表（条形/折线/饼图）、分类符号盘、自定义水印、批注载体预览、超链接显示文字 */
+.ed-chart-meta-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.ed-chart-meta-row select,
+.ed-chart-meta-row input {
+  height: 26px;
+  padding: 0 6px;
+  border: 0.5px solid rgba(15, 23, 42, 0.22);
+  border-radius: 5px;
+  font-size: 12px;
+  background: #fff;
+}
+.ed-chart-meta-row input {
+  flex: 1 1 auto;
+}
+.ed-column-plot.ed-chart-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: auto;
+  min-height: 120px;
+  padding: 12px 10px;
+}
+.ed-hbar-row {
+  display: grid;
+  grid-template-columns: 72px 1fr 42px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  cursor: pointer;
+  text-align: left;
+}
+.ed-hbar-label {
+  font-size: 12px;
+  color: var(--ink-2, #334155);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-hbar-track {
+  position: relative;
+  height: 18px;
+  background: rgba(15, 23, 42, 0.06);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.ed-hbar-track > i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+.ed-hbar-val {
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  color: var(--ink-3, #475569);
+  text-align: right;
+}
+.ed-column-plot.ed-chart-line,
+.ed-column-plot.ed-chart-pie {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  min-height: 170px;
+  padding: 8px;
+}
+.ed-chart-svg {
+  width: 100%;
+  max-width: 460px;
+  height: auto;
+}
+.ed-pie-wrap {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.ed-pie-svg {
+  width: 164px;
+  height: 164px;
+  flex: none;
+}
+.ed-pie-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.ed-pie-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink, #1e293b);
+}
+.ed-pie-legend-item > i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: none;
+}
+.ed-pie-legend-item > b {
+  font-weight: 500;
+  color: var(--ink-3, #64748b);
+  margin-left: 4px;
+}
+.ed-rb-symbol-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 280px;
+}
+.ed-rb-symbol-tabs {
+  display: flex;
+  gap: 4px;
+  padding-bottom: 5px;
+  border-bottom: 0.5px solid rgba(15, 23, 42, 0.12);
+}
+.ed-rb-symbol-tab {
+  flex: 1 1 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 0.5px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3, #475569);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-rb-symbol-tab:hover {
+  background: rgba(15, 23, 42, 0.05);
+}
+.ed-rb-symbol-tab.active {
+  border-color: rgba(194, 65, 12, 0.35);
+  background: rgba(194, 65, 12, 0.08);
+  color: #9a3412;
+  font-weight: 500;
+}
+.ed-rb-wm-custom {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 4px 2px 2px;
+}
+.ed-rb-wm-custom input {
+  width: 120px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11.5px;
+}
+.ed-rb-link-text-input {
+  flex: 0 0 140px !important;
+  width: 140px !important;
+}
+.ed-comments-anchor {
+  padding: 4px 8px;
+  margin-bottom: 6px;
+  border-radius: 5px;
+  border-left: 2.5px solid #d97706;
+  background: rgba(254, 243, 199, 0.55);
+  font-size: 11.5px;
+  color: #78350f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

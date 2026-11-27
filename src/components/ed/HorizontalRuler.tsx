@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
@@ -208,6 +209,7 @@ export function HorizontalRuler({
   width: number;
   marginX: number;
 }) {
+  const rulerRef = useRef<HTMLDivElement>(null);
   const [indents, setIndents] = useState<RulerIndents>(() => readActiveBlockIndents(editor));
   const [tabs, setTabs] = useState<TabStop[]>(() => readActiveBlockTabs(editor));
   const [dragging, setDragging] = useState<HandleKind | null>(null);
@@ -228,7 +230,17 @@ export function HorizontalRuler({
   }, [editor]);
 
   const bodyWidth = Math.max(RULER_MIN_BODY_PX, width - marginX * 2);
-  const cmCount = Math.max(1, Math.floor(width / 37.8));
+  const PX_PER_CM = 96 / 2.54; // ~37.795px = 1cm at 96dpi
+  const bodyCmCount = Math.max(1, Math.floor(bodyWidth / PX_PER_CM));
+  const leftMarginCmCount = Math.floor(marginX / PX_PER_CM);
+  const rightMarginCmCount = Math.floor(marginX / PX_PER_CM);
+
+  const getScale = () => {
+    const rect = rulerRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || width <= 0) return 1;
+    const ratio = rect.width / width;
+    return Number.isFinite(ratio) && ratio > 0.1 ? ratio : 1;
+  };
 
   const commit = (next: RulerIndents) => {
     const clamped = clampRulerIndents(next, bodyWidth);
@@ -248,7 +260,8 @@ export function HorizontalRuler({
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    const clickX = event.clientX - rect.left;
+    const scale = getScale();
+    const clickX = (event.clientX - rect.left) / scale;
     const relPx = snapRulerPx(clickX - marginX, !event.altKey);
     if (relPx < RULER_SNAP_PX || relPx > bodyWidth - RULER_SNAP_PX) return;
     const posTwips = Math.round(relPx * 15);
@@ -278,11 +291,12 @@ export function HorizontalRuler({
     if (!editor) return;
     event.preventDefault();
     const startX = event.clientX;
+    const scale = getScale();
     const start = { ...indents };
     setDragging(kind);
 
     const onMove = (moveEvent: globalThis.PointerEvent) => {
-      const dx = moveEvent.clientX - startX;
+      const dx = (moveEvent.clientX - startX) / scale;
       const snap = !moveEvent.altKey;
       if (kind === "left") {
         commit({ ...start, marginLeft: snapRulerPx(start.marginLeft + dx, snap) });
@@ -324,8 +338,29 @@ export function HorizontalRuler({
   const firstLinePos = marginX + indents.marginLeft + indents.textIndent;
   const rightPos = width - marginX - indents.marginRight;
 
+  // 构建以左页边距为 0cm 原点的标准 Word 刻度（厘米主刻度 + 半厘米次刻度）
+  const ticks: Array<{ key: string; left: number; label?: string; minor?: boolean; inMargin?: boolean }> = [];
+  for (let cm = 1; cm <= leftMarginCmCount; cm += 1) {
+    const x = marginX - cm * PX_PER_CM;
+    if (x >= 4) ticks.push({ key: `lm-${cm}`, left: x, label: String(cm), inMargin: true });
+    const halfX = marginX - (cm - 0.5) * PX_PER_CM;
+    if (halfX >= 4) ticks.push({ key: `lmh-${cm}`, left: halfX, minor: true, inMargin: true });
+  }
+  ticks.push({ key: "zero", left: marginX, label: "0" });
+  for (let cm = 1; cm <= bodyCmCount; cm += 1) {
+    const halfX = marginX + (cm - 0.5) * PX_PER_CM;
+    if (halfX < width - marginX - 2) ticks.push({ key: `bh-${cm}`, left: halfX, minor: true });
+    const x = marginX + cm * PX_PER_CM;
+    if (x <= width - marginX - 2) ticks.push({ key: `b-${cm}`, left: x, label: String(cm) });
+  }
+  for (let cm = 1; cm <= rightMarginCmCount; cm += 1) {
+    const x = width - marginX + cm * PX_PER_CM;
+    if (x <= width - 6) ticks.push({ key: `rm-${cm}`, left: x, label: String(cm), inMargin: true });
+  }
+
   return (
     <div
+      ref={rulerRef}
       className={`ed-paper-ruler${dragging ? " is-dragging" : ""}`}
       aria-label="水平标尺"
       data-testid="ed-horizontal-ruler"
@@ -333,10 +368,20 @@ export function HorizontalRuler({
     >
       <div className="ed-paper-ruler-track" onClick={onTrackClick}>
         <div className="ed-paper-ruler-margin-left" style={{ width: marginX }} />
-        {Array.from({ length: cmCount }, (_, idx) => (
-          <span key={idx + 1} className="ed-paper-ruler-tick">{idx + 1}</span>
-        ))}
         <div className="ed-paper-ruler-margin-right" style={{ width: marginX }} />
+        {ticks.map((t) => (
+          <span
+            key={t.key}
+            className={
+              "ed-paper-ruler-tick" +
+              (t.minor ? " minor" : "") +
+              (t.inMargin ? " in-margin" : "")
+            }
+            style={{ left: t.left }}
+          >
+            {t.label ?? ""}
+          </span>
+        ))}
       </div>
       {tabs.map((stop, idx) => {
         const stopPx = marginX + Math.round(stop.pos / 15);

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import type { Editor } from "@tiptap/core";
 import {
   deleteDocxV2Comment,
@@ -15,22 +15,66 @@ export interface CommentsPanelProps {
   onClose: () => void;
 }
 
-function readSelectionAnchor(editor: Editor | null): { quote: string; blockId: string | null } {
-  if (!editor) return { quote: "", blockId: null };
+interface SelectionAnchor {
+  from: number;
+  to: number;
+  quote: string;
+  blockPreview: string;
+  blockId: string | null;
+}
+
+function readSelectionAnchor(editor: Editor | null): SelectionAnchor {
+  if (!editor?.state?.selection) {
+    return { from: 0, to: 0, quote: "", blockPreview: "", blockId: null };
+  }
   const { from, to } = editor.state.selection;
   const quote = from < to
     ? editor.state.doc.textBetween(from, to, " ").trim().slice(0, 80)
     : "";
   let blockId: string | null = null;
+  let blockPreview = "";
   const $from = editor.state.selection.$from;
   for (let d = $from.depth; d >= 1; d -= 1) {
-    const id = $from.node(d).attrs?.blockId;
-    if (typeof id === "string" && id.trim()) {
+    const node = $from.node(d);
+    if (!blockPreview && node.isTextblock) {
+      blockPreview = node.textContent.trim().slice(0, 60);
+    }
+    const id = node.attrs?.blockId;
+    if (!blockId && typeof id === "string" && id.trim()) {
       blockId = id;
-      break;
     }
   }
-  return { quote, blockId };
+  return { from, to, quote, blockPreview, blockId };
+}
+
+function jumpToQuoteInEditor(editor: Editor, quote: string): boolean {
+  const needle = quote.trim();
+  if (!needle || !editor.state?.doc) return false;
+  let found: { from: number; to: number } | null = null;
+  editor.state.doc.descendants((node, pos) => {
+    if (found) return false;
+    if (node.isTextblock) {
+      const text = node.textContent;
+      const idx = text.indexOf(needle);
+      if (idx >= 0) {
+        const start = pos + 1 + idx;
+        found = { from: start, to: Math.min(pos + node.nodeSize - 1, start + needle.length) };
+        return false;
+      }
+    }
+    return true;
+  });
+  if (!found) return false;
+  const match = found as { from: number; to: number };
+  editor.chain().focus().setTextSelection(match).scrollIntoView().run();
+  try {
+    const domInfo = editor.view.domAtPos(match.from);
+    const el = domInfo.node instanceof Element ? domInfo.node : domInfo.node.parentElement;
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  } catch {
+    // ignore DOM scroll fallback errors in jsdom
+  }
+  return true;
 }
 
 /**
@@ -45,6 +89,22 @@ export function CommentsPanel({ relPath, editor, onDirty, onClose }: CommentsPan
   const [comments, setComments] = useState<DocxV2CommentItem[]>(() => getDocxV2Comments(relPath));
   const [draftText, setDraftText] = useState("");
   const [filter, setFilter] = useState<"all" | "open">("all");
+  const [anchor, setAnchor] = useState<SelectionAnchor>(() => readSelectionAnchor(editor));
+
+  useEffect(() => {
+    if (!editor) return;
+    const sync = () => {
+      const next = readSelectionAnchor(editor);
+      if (next.quote || next.blockPreview || next.blockId) {
+        setAnchor(next);
+      }
+    };
+    sync();
+    editor.on("selectionUpdate", sync);
+    return () => {
+      editor.off("selectionUpdate", sync);
+    };
+  }, [editor]);
 
   const visibleComments = filter === "open"
     ? comments.filter((c) => !c.resolved)
@@ -53,13 +113,27 @@ export function CommentsPanel({ relPath, editor, onDirty, onClose }: CommentsPan
   const handleAdd = () => {
     const text = draftText.trim();
     if (!text) return;
-    const { quote, blockId } = readSelectionAnchor(editor);
+    const live = readSelectionAnchor(editor);
+    const effective = (live.quote || live.blockPreview || live.blockId) ? live : anchor;
+    const carrierQuote = effective.quote || effective.blockPreview;
+    // 为选区文字添加批注浅琥珀标记，使文档画布上清晰可见批注位置载体
+    if (editor && effective.from < effective.to && effective.to <= editor.state.doc.content.size) {
+      try {
+        editor
+          .chain()
+          .setTextSelection({ from: effective.from, to: effective.to })
+          .setHighlight({ color: "#FEF3C7" })
+          .run();
+      } catch {
+        // 兼容无 highlight 扩展的精简测试编辑器
+      }
+    }
     const nextItem: DocxV2CommentItem = {
       id: `cmt_${Date.now()}_${comments.length + 1}`,
       author: "审阅者",
       text,
-      quote,
-      blockId,
+      quote: carrierQuote,
+      blockId: effective.blockId,
       resolved: false,
       createdAt: new Date().toISOString().slice(0, 16).replace("T", " "),
     };
@@ -82,7 +156,11 @@ export function CommentsPanel({ relPath, editor, onDirty, onClose }: CommentsPan
   };
 
   const handleJump = (item: DocxV2CommentItem) => {
-    if (item.blockId) {
+    let jumped = false;
+    if (editor && item.quote) {
+      jumped = jumpToQuoteInEditor(editor, item.quote);
+    }
+    if (!jumped && item.blockId) {
       locateBlock(item.blockId);
     }
   };
@@ -93,6 +171,12 @@ export function CommentsPanel({ relPath, editor, onDirty, onClose }: CommentsPan
       onClose();
     }
   };
+
+  const anchorLabel = anchor.quote
+    ? `批注载体（选区）：“${anchor.quote}”`
+    : anchor.blockPreview
+      ? `批注载体（当前段）：“${anchor.blockPreview}”`
+      : "请先在正文中选中文字或定位段落";
 
   return (
     <section
@@ -123,6 +207,10 @@ export function CommentsPanel({ relPath, editor, onDirty, onClose }: CommentsPan
             关闭
           </button>
         </div>
+      </div>
+
+      <div className="ed-comments-anchor" title={anchorLabel}>
+        {anchorLabel}
       </div>
 
       <div className="ed-comments-add">
@@ -158,7 +246,7 @@ export function CommentsPanel({ relPath, editor, onDirty, onClose }: CommentsPan
               <div className="ed-comment-meta">
                 <span>{item.author} · {item.createdAt}</span>
                 <div className="ed-comment-actions">
-                  {item.blockId && (
+                  {(item.blockId || item.quote) && (
                     <button type="button" onClick={() => handleJump(item)}>
                       定位
                     </button>
