@@ -24,7 +24,9 @@ import {
   peekDocxV2PatchOptions,
   setDocxV2BaseSession,
 } from "../docxEngine/index";
-import { updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import { clearDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import { extractHeadlessBlockSnapshots } from "./edHeadlessPm";
+import { captureWorkspaceScope } from "./agWorkspaceRuntime";
 import { mark as markTiming } from "./edTiming";
 import { clearStructuredSnapshot } from "./edStructuredSnapshot";
 import type { WireBlockChange } from "./edBlockModel";
@@ -78,7 +80,9 @@ const latestOpenRequestByPath = new Map<string, number>();
 
 /** 保存成功广播（时间轴面板监听刷新；detail.path 供匹配当前文档）。 */
 function emitDocSaved(path: string): void {
-  window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path } }));
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path } }));
+  }
 }
 
 async function callCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
@@ -498,6 +502,40 @@ function applyOpenResult(
 /** 打开文档：BDocx 经 DOCX 2.0 零 HTML 链路（doc.open_ooxml_package → parseDocx → docxModelToPmJson），
  *  独立 .html/.htm（html_file）与其余文本经 ws.read_doc → 载入编辑器；jumpLine 时载入后跳转到该行。 */
 export async function openDocument(relPath: string, jumpLine: number | null = null): Promise<void> {
+  // BR-CORE-STATE-003（无头 LogicalState 升级）：目标已存在无头逻辑态时，
+  // 直接零二次解析升级为 UI Tab 会话，保留未保存修改与全部 pending diff，绝不重读磁盘覆盖。
+  const existingHeadless = edStore.getSnapshot().sessions[relPath];
+  if (existingHeadless?.isHeadless && existingHeadless.content !== null) {
+    edStore.promoteHeadlessToUiTab(relPath, jumpLine);
+    // 无头 Markdown 以 contentFormat=text 持有原文，升级为 UI Tab 时就地转 WYSIWYG HTML 并保留脏态
+    if (existingHeadless.editFormat === "markdown" && existingHeadless.contentFormat === "text") {
+      const parsed = parseMarkdownForEditing(existingHeadless.content);
+      if (parsed.ok) {
+        const wasDirty = isDirtyTabState(existingHeadless.tabState);
+        edStore.setContentFormat(relPath, parsed.contentFormat);
+        edStore.updateContent(relPath, parsed.html);
+        if (wasDirty) edStore.setTabState(relPath, existingHeadless.tabState);
+      } else {
+        edStore.setSourceView(relPath, true);
+      }
+    }
+    const promoted = edStore.getSnapshot().sessions[relPath];
+    if (promoted && promoted.content !== null) {
+      await persistSessionSnapshot({
+        ...makePersistedSnapshot(
+          relPath,
+          promoted.content,
+          promoted.editFormat,
+          isDirtyTabState(promoted.tabState),
+          promoted.sessionVersion,
+          promoted.contentFormat,
+        ),
+        source: "active_editor_session",
+        sessionMode: "ui_tab",
+      });
+    }
+    return;
+  }
   const requestId = beginOpenRequest(relPath);
   const hadSession = Boolean(edStore.getSnapshot().sessions[relPath]);
   if (!hadSession) edStore.openDoc(relPath);
@@ -919,6 +957,14 @@ async function performSaveAll(): Promise<SaveAllResult> {
     if (!isDirtyTabState(session.tabState)) continue;
     candidates.push({ relPath: tab.path, isActive: activeTab?.path === tab.path });
   }
+  // 将无 UI Tab 的无头脏会话（isHeadless=true）一并纳入“保存全部”
+  const tabPaths = new Set(candidates.map((c) => c.relPath));
+  for (const [relPath, session] of Object.entries(edStore.getSnapshot().sessions)) {
+    if (tabPaths.has(relPath) || !session.isHeadless) continue;
+    if (session.content === null || session.converting || session.tabState === "saving") continue;
+    if (!isDirtyTabState(session.tabState)) continue;
+    candidates.push({ relPath, isActive: false });
+  }
 
   const ordered = [
     ...candidates.filter((candidate) => candidate.isActive),
@@ -1001,6 +1047,124 @@ async function saveSessionInBackground(relPath: string): Promise<SaveOutcome> {
     default:
       return { ok: false, message: "不支持的编辑格式" };
   }
+}
+
+const inFlightHeadlessLoads = new Map<string, Promise<OpenDocSnapshot | null>>();
+
+/** 判断路径是否属于可建立无头 LogicalState 的常规可编辑格式（BDocx / MD / TXT / HTML）。 */
+export function isHeadlessEditablePath(relPath: string): boolean {
+  if (!relPath) return false;
+  if (isDocxEditable(relPath)) return true;
+  if (isMarkdownFile(relPath) || isHtmlFile(relPath)) return true;
+  return relPath.toLowerCase().endsWith(".txt");
+}
+
+/**
+ * @GOV
+ * codes:    BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-121, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-121
+ * type:     EFFECT
+ * chain:    ED-EDIT, DE-DIFF
+ * rules:    BR-CORE-STATE-001, BR-ED-DATA-003
+ * boundary: in=UnopenedEditableDocRelPath | out=HeadlessLogicalStateSnapshot(noUiTabCreated) | does_not=activate_tab_or_write_disk
+ */
+/** 为未打开的可编辑文档按需建立无头 LogicalState（Headless LogicalSession）。
+ *  带单飞去重与工作区切换守卫：BDocx 走同一 DOCX 2.0 零 HTML 链路并缓存 v2SessionStore；
+ *  MD/TXT/HTML 以 contentFormat=text 承载无损文本逻辑态（打开 UI Tab 时再按需升为 WYSIWYG）。 */
+export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot | null> {
+  const existing = edStore.getSnapshot().sessions[relPath];
+  if (existing && existing.content !== null) {
+    const snaps = edStore.getOpenSnapshots("active_editor_session", relPath);
+    const snap = snaps[0] ?? null;
+    if (snap && existing.isHeadless && existing.editFormat === "html") {
+      const pmDoc = getDocxV2Session(relPath)?.pmDoc ?? tryParsePmDocJson(existing.content);
+      if (pmDoc) return Promise.resolve({ ...snap, blockSnapshots: extractHeadlessBlockSnapshots(pmDoc) });
+    }
+    return Promise.resolve(snap);
+  }
+  const inflight = inFlightHeadlessLoads.get(relPath);
+  if (inflight) return inflight;
+  const scope = captureWorkspaceScope();
+  const task = (async (): Promise<OpenDocSnapshot | null> => {
+    if (isDocxEditable(relPath)) {
+      const pkg = await openOoxmlPackage(relPath);
+      if (!scope.isCurrent()) return null;
+      const parsed = await parseDocx(pkg.bytes);
+      if (!scope.isCurrent()) return null;
+      const { doc } = docxModelToPmJson(parsed);
+      setDocxV2BaseSession(relPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
+      clearDocProjection(relPath);
+      clearStructuredSnapshot(relPath);
+      const pmContent = JSON.stringify(doc);
+      edStore.loadHeadlessDoc(relPath, pmContent, pkg.baseline, "html", "html", {
+        pageSetup: pkg.pageSetup,
+      });
+      const sess = edStore.getSnapshot().sessions[relPath];
+      if (!sess) return null;
+      const snapshot: OpenDocSnapshot = {
+        ...makePersistedSnapshot(relPath, pmContent, "html", false, sess.sessionVersion, "html"),
+        baseline: pkg.baseline,
+        source: "headless_editor_session",
+        sessionMode: "headless",
+        pageSetup: pkg.pageSetup,
+        blockSnapshots: extractHeadlessBlockSnapshots(doc),
+      };
+      await persistSessionSnapshot(snapshot);
+      return snapshot;
+    }
+    const { content, baseline } = await readDoc(relPath);
+    if (!scope.isCurrent()) return null;
+    const editFormat: EditFormat = isHtmlFile(relPath)
+      ? "html_file"
+      : isMarkdownFile(relPath)
+        ? "markdown"
+        : "text";
+    // 无头文本/Markdown/HTML 均以 contentFormat=text 持有原文，确保 replace_block/replace_document 往返无损；
+    // 打开为 UI Tab 时由 openDocument 就地升为 WYSIWYG HTML。
+    edStore.loadHeadlessDoc(relPath, content, baseline, editFormat, "text", {
+      ...(editFormat === "markdown" ? { markdownSource: content } : {}),
+    });
+    const sess = edStore.getSnapshot().sessions[relPath];
+    if (!sess) return null;
+    const snapshot: OpenDocSnapshot = {
+      ...makePersistedSnapshot(relPath, content, editFormat, false, sess.sessionVersion, "text"),
+      baseline,
+      source: "headless_editor_session",
+      sessionMode: "headless",
+    };
+    await persistSessionSnapshot(snapshot);
+    return snapshot;
+  })().finally(() => {
+    inFlightHeadlessLoads.delete(relPath);
+  });
+  inFlightHeadlessLoads.set(relPath, task);
+  return task;
+}
+
+/** 当无头会话已干净（无脏态）且该路径无待裁决 pending diff 时，回收内存会话与 v2SessionStore 字节缓存。 */
+export function reclaimHeadlessSessionIfClean(relPath: string): boolean {
+  const sess = edStore.getSnapshot().sessions[relPath];
+  if (!sess?.isHeadless) return false;
+  if (isDirtyTabState(sess.tabState)) return false;
+  const hasPending = deStore.getSnapshot().diffs.some(
+    (d) => d.relPath === relPath && d.state === "pending",
+  );
+  if (hasPending) return false;
+  edStore.discardSession(relPath);
+  clearDocxV2Session(relPath);
+  return true;
+}
+
+/** 后台直接保存无头脏会话（供关闭流程 SM-SYS-02 与文件树/DiffCard 后台保存复用，不要求激活 UI Tab）。 */
+export async function saveHeadlessSession(relPath: string): Promise<SaveOutcome> {
+  const outcome = await saveSessionInBackground(relPath);
+  if (outcome.ok) {
+    const sess = edStore.getSnapshot().sessions[relPath];
+    if (sess?.isHeadless && sess.tabState !== "pending_diff") {
+      edStore.setTabState(relPath, "saved");
+    }
+    reclaimHeadlessSessionIfClean(relPath);
+  }
+  return outcome;
 }
 
 /** 重载：重新从磁盘载入。 */

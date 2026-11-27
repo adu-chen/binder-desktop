@@ -278,7 +278,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                 .filter(|projection| {
                                     matches!(
                                         projection.draft_mode.as_str(),
-                                        "current_editor" | "open_session"
+                                        "current_editor" | "open_session" | "headless_session"
                                     )
                                 })
                                 .map(|projection| projection.diff_id.clone());

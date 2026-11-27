@@ -4,7 +4,7 @@ import { agStore } from "../store/agStore";
 import { edStore } from "../store/edStore";
 import { closeStore } from "../store/closeStore";
 import { tabsStore } from "../store/tabsStore";
-import { openDocument, persistSessionSnapshot } from "./edService";
+import { openDocument, persistSessionSnapshot, reclaimHeadlessSessionIfClean } from "./edService";
 import { loadDocs } from "./wsService";
 import { applyEditOps, getActiveDocumentContent, getActiveEditor } from "./edLocate";
 import type { DocumentImageSnapshot } from "./edImageOps";
@@ -12,6 +12,12 @@ import {
   applyStructuredBlockOperations,
   validateStructuredBlockOperations,
 } from "./edBlockOps";
+import {
+  applyHeadlessBlockOps,
+  applyHeadlessReplaceBlock,
+} from "./edHeadlessPm";
+import { getDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import type { JSONContent } from "@tiptap/core";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
 
 /**
@@ -79,8 +85,8 @@ export interface DiffDetailDto extends PendingDiffDto {
     before_text?: string;
     after_text?: string;
     location_label?: string;
-    draft_mode?: "current_editor" | "open_session" | "background";
-    snapshot_source?: "active_editor" | "active_editor_session" | "open_editor_session" | "disk_snapshot";
+    draft_mode?: "current_editor" | "open_session" | "headless_session" | "background";
+    snapshot_source?: "active_editor" | "active_editor_session" | "open_editor_session" | "headless_editor_session" | "disk_snapshot";
     base_session_version?: number | null;
     base_content_hash?: string | null;
     style_ops?: unknown;
@@ -311,7 +317,8 @@ export async function loadPersistedDiffs(isCurrent?: () => boolean): Promise<voi
  */
 export async function applyOpenSessionDiff(diffId: string, isCurrent?: () => boolean): Promise<void> {
   const diff = deStore.getSnapshot().diffs.find((d) => d.diffId === diffId);
-  if (!diff || diff.draftMode !== "open_session" || diff.state !== "pending") return;
+  if (!diff || (diff.draftMode !== "open_session" && diff.draftMode !== "headless_session") || diff.state !== "pending") return;
+  if (diff.draftApplied) return;
   if (!diff.relPath) {
     await expireDiff(diffId, "block_resolve_failed", "DE_OPEN_SESSION_REL_PATH_MISSING", isCurrent);
     return;
@@ -329,11 +336,66 @@ export async function applyOpenSessionDiff(diffId: string, isCurrent?: () => boo
     await expireDiff(diffId, "block_resolve_failed", "ED_OPEN_SESSION_REQUIRED", isCurrent);
     return;
   }
-  if (diff.patchKind === "block_ops" || diff.patchKind === "style_ops" || diff.patchKind === "table_ops" || diff.patchKind === "image_ops") {
+  if (diff.patchKind === "style_ops" || diff.patchKind === "table_ops" || diff.patchKind === "image_ops") {
     await expireDiff(diffId, "apply_replace_failed", "ED_OPEN_SESSION_STRUCTURED_OPS_UNSUPPORTED", isCurrent);
     return;
   }
-  const nextContent = applyOpenSessionPatch(diff, session.content, session.editFormat, session.contentFormat);
+
+  let nextContent: string | null = null;
+  let nextPmDoc: JSONContent | null = null;
+
+  // DOCX 2.0 无头/非激活 BDocx 路径：直接经 edHeadlessPm 在 ProseMirror JSON 上执行块级前向事务
+  if (session.editFormat === "html") {
+    let basePmDoc: JSONContent | null = getDocxV2Session(diff.relPath)?.pmDoc ?? null;
+    if (!basePmDoc) {
+      try {
+        const parsed = JSON.parse(session.content) as JSONContent;
+        if (parsed && typeof parsed === "object" && parsed.type === "doc") basePmDoc = parsed;
+      } catch {
+        basePmDoc = null;
+      }
+    }
+    if (basePmDoc) {
+      if (diff.patchKind === "block_ops" && diff.blockOpsPayload) {
+        const res = applyHeadlessBlockOps(basePmDoc, diff.blockOpsPayload, "forward");
+        if (!res.ok) {
+          await expireDiff(diffId, "block_resolve_failed", res.reason, isCurrent);
+          return;
+        }
+        nextPmDoc = res.nextDoc;
+        nextContent = JSON.stringify(res.nextDoc);
+      } else if (diff.patchKind === "replace_block") {
+        const res = applyHeadlessReplaceBlock(
+          basePmDoc,
+          { blockId: diff.blockId, blockIndex: diff.blockIndex },
+          diff.after,
+        );
+        if (!res.ok) {
+          await expireDiff(diffId, "block_resolve_failed", res.reason, isCurrent);
+          return;
+        }
+        nextPmDoc = res.nextDoc;
+        nextContent = JSON.stringify(res.nextDoc);
+      } else if (diff.patchKind === "replace_document") {
+        try {
+          const parsedAfter = JSON.parse(diff.after) as JSONContent;
+          if (parsedAfter && typeof parsedAfter === "object" && parsedAfter.type === "doc") {
+            nextPmDoc = parsedAfter;
+            nextContent = diff.after;
+          }
+        } catch {
+          nextContent = null;
+        }
+      }
+    }
+  } else {
+    if (diff.patchKind === "block_ops") {
+      await expireDiff(diffId, "apply_replace_failed", "ED_OPEN_SESSION_STRUCTURED_OPS_UNSUPPORTED", isCurrent);
+      return;
+    }
+    nextContent = applyOpenSessionPatch(diff, session.content, session.editFormat, session.contentFormat);
+  }
+
   if (nextContent === null) {
     await expireDiff(diffId, "block_resolve_failed", "ED_OPEN_SESSION_APPLY_FAILED", isCurrent);
     return;
@@ -348,9 +410,15 @@ export async function applyOpenSessionDiff(diffId: string, isCurrent?: () => boo
     await expireDiff(diffId, "document_revision_advanced", applied.code, isCurrent);
     return;
   }
-  // 审计修复（2026-07-26 · D1）：open_session diff 不再 auto-accept。apply 只修改 session 内容，
-  // 不调用 de.accept_draft_diff。accept 由后续用户操作驱动。
-  await persistSessionSnapshot(applied.snapshot);
+  if (nextPmDoc) {
+    updateDocxV2PmDoc(diff.relPath, nextPmDoc);
+  }
+  // 审计修复（2026-07-26 · D1）：open_session / headless_session diff 不再 auto-accept。
+  await persistSessionSnapshot({
+    ...applied.snapshot,
+    source: session.isHeadless ? "headless_editor_session" : "open_editor_session",
+    sessionMode: session.isHeadless ? "headless" : "ui_tab",
+  });
   if (isCurrent && !isCurrent()) return;
   deStore.markDraftApplied(diffId, session.content, session.tabState, nextContent);
   await expireOverlappingPendingDiffs(
@@ -464,14 +532,14 @@ export async function acceptDiff(diffId: string): Promise<void> {
         return;
       }
     }
-    if (diff?.draftMode === "open_session") {
-      // open_session 在 diff 返回时已受控预览；此处仅由用户显式确认卡片。
+    if (diff?.draftMode === "open_session" || diff?.draftMode === "headless_session") {
+      // open_session / headless_session 在 diff 返回时已受控预览；此处仅由用户显式确认卡片。
       await applyOpenSessionDiff(diffId);
       if (!scope.isCurrent()) return;
       if (deStore.getSnapshot().diffs.find((d) => d.diffId === diffId)?.draftApplied) {
         await callCommand<{ accepted: boolean }>("de.accept_draft_diff", {
           diffId,
-          applyContext: "open_session",
+          applyContext: diff.draftMode,
           baseSessionVersion: diff.baseSessionVersion,
           baseContentHash: diff.baseContentHash,
         });
@@ -535,13 +603,26 @@ export async function rejectDiff(diffId: string): Promise<void> {
         }
       : undefined;
     const inactiveSession = inactiveDraft ? edStore.getSnapshot().sessions[inactiveDraft.relPath] : undefined;
-    if (inactiveSession && inactiveDraft?.afterContent !== undefined && inactiveSession.content !== inactiveDraft.afterContent) {
+    const canBlockLevelReverseInactive = Boolean(
+      inactiveSession
+      && inactiveSession.content !== null
+      && (
+        (inactiveSession.editFormat === "html" && (diff?.blockOpsPayload || diff?.patchKind === "replace_block"))
+        || (inactiveSession.editFormat !== "html" && diff?.patchKind === "replace_block" && typeof diff.blockIndex === "number")
+      ),
+    );
+    if (
+      inactiveSession
+      && !canBlockLevelReverseInactive
+      && inactiveDraft?.afterContent !== undefined
+      && inactiveSession.content !== inactiveDraft.afterContent
+    ) {
       deStore.setLocalView(diffId, "conflict", { errorCode: "ED_OPEN_SESSION_AFTER_MISMATCH" });
       return;
     }
-    const activeEditor = diff?.draftApplied && diff.blockOpsPayload ? getActiveEditor() : null;
-    if (diff?.draftApplied && diff.blockOpsPayload) {
-      if (!activeEditor || diff.relPath !== edStore.getSnapshot().openPath) {
+    const activeEditor = diff?.draftApplied && diff.blockOpsPayload && diff.relPath === edStore.getSnapshot().openPath ? getActiveEditor() : null;
+    if (diff?.draftApplied && diff.blockOpsPayload && diff.relPath === edStore.getSnapshot().openPath) {
+      if (!activeEditor) {
         deStore.setLocalView(diffId, "conflict", { errorCode: "ED_BLOCK_OPERATION_EDITOR_MISSING" });
         return;
       }
@@ -589,25 +670,71 @@ export async function rejectDiff(diffId: string): Promise<void> {
       return;
     }
     const { openPath, editFormat, contentFormat } = edStore.getSnapshot();
-    if (inactiveSession && inactiveDraft?.baseContent !== undefined) {
-      edStore.updateContent(inactiveDraft.relPath, inactiveDraft.baseContent);
-      edStore.setTabState(
-        inactiveDraft.relPath,
-        inactiveDraft.baseDirty ? "dirty" : (inactiveDraft.baseTabState ?? "normal"),
-      );
-      const restored = edStore.getSnapshot().sessions[inactiveDraft.relPath];
-      if (restored?.content !== null) {
-        await persistSessionSnapshot({
-          relPath: inactiveDraft.relPath,
-          content: restored.content,
-          editFormat: restored.editFormat,
-          contentFormat: restored.contentFormat,
-          source: "open_editor_session",
-          dirty: restored.tabState === "dirty",
-          sessionVersion: restored.sessionVersion,
-          contentHash: restored.contentHash,
-          capturedAt: Date.now(),
-        });
+    if (inactiveSession && inactiveDraft && inactiveSession.content !== null) {
+      let restoredContent: string | null = null;
+      let restoredPmDoc: JSONContent | null = null;
+      if (canBlockLevelReverseInactive) {
+        if (inactiveSession.editFormat === "html") {
+          let curPm: JSONContent | null = getDocxV2Session(inactiveDraft.relPath)?.pmDoc ?? null;
+          if (!curPm) {
+            try {
+              const parsed = JSON.parse(inactiveSession.content) as JSONContent;
+              if (parsed && typeof parsed === "object" && parsed.type === "doc") curPm = parsed;
+            } catch {
+              curPm = null;
+            }
+          }
+          if (curPm) {
+            const rev = diff?.blockOpsPayload
+              ? applyHeadlessBlockOps(curPm, diff.blockOpsPayload, "reverse")
+              : applyHeadlessReplaceBlock(
+                  curPm,
+                  { blockId: diff?.blockId, blockIndex: diff?.blockIndex },
+                  diff?.before ?? "",
+                );
+            if (!rev.ok) {
+              deStore.setLocalView(diffId, "error", { errorCode: rev.reason });
+              return;
+            }
+            restoredPmDoc = rev.nextDoc;
+            restoredContent = JSON.stringify(rev.nextDoc);
+          }
+        } else if (diff?.patchKind === "replace_block" && typeof diff.blockIndex === "number") {
+          restoredContent = replaceTextBlock(inactiveSession.content, diff.blockIndex, diff.before);
+        }
+      } else if (inactiveDraft.baseContent !== undefined) {
+        restoredContent = inactiveDraft.baseContent;
+      }
+      if (restoredContent !== null) {
+        edStore.updateContent(inactiveDraft.relPath, restoredContent);
+        if (restoredPmDoc) {
+          updateDocxV2PmDoc(inactiveDraft.relPath, restoredPmDoc);
+        }
+        const matchesBase = inactiveDraft.baseContent !== undefined && restoredContent === inactiveDraft.baseContent;
+        edStore.setTabState(
+          inactiveDraft.relPath,
+          matchesBase
+            ? (inactiveDraft.baseDirty ? "dirty" : (inactiveDraft.baseTabState ?? "normal"))
+            : "dirty",
+        );
+        const restored = edStore.getSnapshot().sessions[inactiveDraft.relPath];
+        if (restored?.content !== null) {
+          await persistSessionSnapshot({
+            relPath: inactiveDraft.relPath,
+            content: restored.content,
+            editFormat: restored.editFormat,
+            contentFormat: restored.contentFormat,
+            source: restored.isHeadless ? "headless_editor_session" : "open_editor_session",
+            sessionMode: restored.isHeadless ? "headless" : "ui_tab",
+            dirty: restored.tabState === "dirty",
+            sessionVersion: restored.sessionVersion,
+            contentHash: restored.contentHash,
+            capturedAt: Date.now(),
+          });
+          if (restored.isHeadless && typeof reclaimHeadlessSessionIfClean === "function") {
+            reclaimHeadlessSessionIfClean(inactiveDraft.relPath);
+          }
+        }
       }
       return;
     }

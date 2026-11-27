@@ -399,7 +399,7 @@ pub(crate) fn route_accept_draft_diff<R: tauri::Runtime>(
         .get("applyContext")
         .and_then(|v| v.as_str())
         .unwrap_or("current_editor");
-    if apply_context == "open_session" {
+    if apply_context == "open_session" || apply_context == "headless_session" {
         let has_base_version = request
             .params
             .get("baseSessionVersion")
@@ -414,7 +414,7 @@ pub(crate) fn route_accept_draft_diff<R: tauri::Runtime>(
         if !has_base_version || !has_base_hash {
             return Err(IpcError::new(
                 "DE_OPEN_SESSION_BASE_REQUIRED",
-                "open_session diff 确认必须携带 baseSessionVersion/baseContentHash",
+                &format!("{apply_context} diff 确认必须携带 baseSessionVersion/baseContentHash"),
                 false,
                 false,
             ));
@@ -612,7 +612,24 @@ pub(crate) fn background_review_baseline(
         check_review_base(&expected, &review_digest(&bytes))?;
         Ok(Some(workspace::save::content_hash(&bytes)))
     } else {
-        Ok(None)
+        // P0 安全阀（DOCX2-BLOCK-ID-HEADLESS-LOGICALSTATE-01 / BR-CORE-STATE-002）：
+        // 所有非新建文档的后台落盘必须携带基线哈希进入 apply_diff 冲突守卫，
+        // 彻底杜绝多张后台 Diff 卡接受时后者静默覆盖前者（a+b 被 a+c 覆写）。
+        let stored = crate::de::store::load_payload_for_diff(conn, diff_id)?;
+        if stored.is_new_doc {
+            return Ok(None);
+        }
+        let expected = stored
+            .base_disk_hash
+            .as_deref()
+            .and_then(|raw| raw.parse::<u64>().ok())
+            .or_else(|| {
+                stored
+                    .before_snapshot
+                    .as_deref()
+                    .map(|before| workspace::save::content_hash(before.as_bytes()))
+            });
+        Ok(expected)
     }
 }
 
@@ -1416,5 +1433,72 @@ mod image_diff_history_tests {
         let rdoc_proj = &arr.iter().find(|d| d["diff_id"] == "d-rdoc").unwrap()["projection"];
         assert_eq!(rdoc_proj["patch_kind"], "replace_document");
         assert!(rdoc_proj["style_ops"].is_null());
+    }
+
+    // covers: BR-CORE-STATE-002, BR-WS-STATE-001
+    // P0 安全阀回归：未打开文档原内容 a，卡1(a+b)与卡2(a+c)同基于 a 生成；
+    // 接受卡1落盘 a+b 后，接受卡2必触发 WS_SAVE_CONFLICT，绝不静默覆写为 a+c。
+    #[test]
+    fn background_accept_enforces_base_disk_hash_preventing_multi_diff_overwrite() {
+        let dir = std::env::temp_dir().join(format!(
+            "binder_p0_bg_baseline_{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let abs = dir.join("note.md");
+        std::fs::write(&abs, b"a").unwrap();
+
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws1', ?1, 1, 0)",
+            [dir.to_string_lossy().as_ref()],
+        )
+        .unwrap();
+
+        let doc = crate::types::DocRef {
+            workspace_id: "ws1".into(),
+            rel_path: "note.md".into(),
+            doc_type: "md".into(),
+        };
+        for (diff_id, after) in [("d1", b"a+b".to_vec()), ("d2", b"a+c".to_vec())] {
+            let payload_ref = format!("pl_{diff_id}");
+            let payload = crate::de::generate::DiffPayload {
+                target: doc.clone(),
+                after_content: after,
+                before_snapshot: Some("a".into()),
+                is_new_doc: false,
+                style_ops: None,
+            };
+            crate::de::store::persist_payload(&conn, &payload_ref, &payload).unwrap();
+            let pending = crate::types::PendingDiff {
+                diff_id: diff_id.into(),
+                proposal_batch_id: diff_id.into(),
+                group_index: 1,
+                group_count: 1,
+                target: doc.clone(),
+                origin_module: "AG".into(),
+                status: crate::types::DiffStatus::Pending,
+                payload_ref,
+                created_at: 1,
+            };
+            workspace::diff_apply::persist_diff(&conn, &pending).unwrap();
+        }
+
+        // 卡 1：基线匹配 a → 成功落盘 a+b
+        let b1 = background_review_baseline(&conn, "d1", &doc, &abs).unwrap();
+        assert!(b1.is_some());
+        workspace::diff_apply::apply_diff(&conn, "d1", &doc, &abs, b"a+b", b1).unwrap();
+        assert_eq!(std::fs::read(&abs).unwrap(), b"a+b");
+
+        // 卡 2：仍持有旧基线 a → 必被 WS_SAVE_CONFLICT 拦截，盘面保持 a+b
+        let b2 = background_review_baseline(&conn, "d2", &doc, &abs).unwrap();
+        assert!(b2.is_some());
+        let err = workspace::diff_apply::apply_diff(&conn, "d2", &doc, &abs, b"a+c", b2)
+            .unwrap_err();
+        assert_eq!(err.code, "WS_SAVE_CONFLICT");
+        assert_eq!(std::fs::read(&abs).unwrap(), b"a+b");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

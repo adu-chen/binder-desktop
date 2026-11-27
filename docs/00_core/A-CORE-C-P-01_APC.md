@@ -21,7 +21,7 @@ Binder 是一款 AI 原生的桌面写作应用（AI writing），目标商业�
 - 本地优先：用户内容（文档、记忆、模板、聊天历史、知识库、引用）全部本地存储；
   workspace 是用户选定的本地目录，是文件操作、搜索、diff、上下文读取的边界。
 - 云端职责（薄）：账号/认证、订阅/计费、AI 网关；不承载用户内容，不做内容云同步。
-- 核心交互：用户通过对话让 AI 生成文档修改 diff；已有 LogicalState 时预览直接修改逻辑内容，显式接受/拒绝裁决卡片，保存有效 pending 预览也等同接受并写文件；无 LogicalState 时 diff 卡临时挂载内容，接受后才原子写入文件；
+- 核心交互：用户通过对话让 AI 生成文档修改 diff；所有常规可编辑文档（含未打开的 BDocx/MD/TXT/HTML 及后续接入的 PPTX/XLSX 编辑会话）统一经 `LogicalState`（含无头逻辑态 Headless LogicalSession）受控预览直接修改逻辑内容，显式接受/拒绝裁决卡片，保存有效 pending 预览也等同接受并写文件；仅无前端编辑模型的后台受控格式（如当前后台 PPTX 操作流）保留无 LogicalState 的卡片挂载路径，接受后强制校验磁盘基线并原子写入文件；
   并支持 agent 构建多文件文档项目（CBT）。
 - 参考来源：旧 binder（/Users/chenzhenqiang/Desktop/test/binder-project）与后续调研文档
   仅作 L4 参考原料，不作为本项目权威源（见 §3、§8）。

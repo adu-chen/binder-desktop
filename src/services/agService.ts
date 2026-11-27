@@ -146,6 +146,7 @@ function devTrace(
   }
 }
 import { applyOpenSessionDiff, loadDiffDetails, loadPersistedDiffs } from "./deService";
+import { ensureHeadlessSession, isHeadlessEditablePath } from "./edService";
 import type { MessageContentPart, ReferencePayload } from "./referencePayload";
 import { parseStyleOps } from "./edStyleOps";
 import { parseStructuredBlockEditPayload } from "./edBlockOps";
@@ -2383,7 +2384,10 @@ async function startTurnWithOptions(
           // 新 Proposal 不再自动让旧 pending 卡失效：分块任务需要多张卡并存并统一裁决。
           // 旧卡是否还能安全裁决由 accept/save 路径按实际基线校验，不在生成时静默改写生命周期。
           // 已打开非激活文档在 diff 返回时即受控预览到其 LogicalState；预览不自动接受。
-          if (projection?.draft_mode === "open_session" && state === "pending") {
+          if (
+            (projection?.draft_mode === "open_session" || projection?.draft_mode === "headless_session")
+            && state === "pending"
+          ) {
             await applyOpenSessionDiff(ev.diffId, () => isWorkspaceScopeCurrent(workspaceId, originEpoch));
             if (!isWorkspaceScopeCurrent(workspaceId, originEpoch)) {
               terminalSeen = true;
@@ -2479,8 +2483,18 @@ async function startTurnWithOptions(
           : undefined;
         const autoContinueTarget = opts?.autoContinue && opts.continuation?.taskRunId
           && turnActiveDocTarget.relPath ? [turnActiveDocTarget.relPath] : [];
+        // 对显式 @引用的未打开可编辑文档按需建立无头 LogicalState（失败静默回退，不阻断回合）
+        const referencedDocPaths = [...new Set(
+          references
+            .filter((r): r is { kind: "doc"; relPath: string; label?: string } => r.kind === "doc")
+            .map((r) => r.relPath)
+            .filter((p) => isHeadlessEditablePath(p) && !edStore.getSnapshot().sessions[p]),
+        )];
+        if (referencedDocPaths.length > 0) {
+          await Promise.all(referencedDocPaths.map((p) => ensureHeadlessSession(p).catch(() => null)));
+        }
         const captured = collectAgentContextV2(turnId, sessionId, turnActiveDocTarget, ++contextRevision, references, factBlockRefs, undefined,
-          [...new Set([...selectionPaths, ...(previewPath ? [previewPath] : []), ...autoContinueTarget])]);
+          [...new Set([...selectionPaths, ...referencedDocPaths, ...(previewPath ? [previewPath] : []), ...autoContinueTarget])]);
         openDocSnapshots = captured.snapshots;
         agentContextFacts = captured.facts;
       } catch (e) {
@@ -2510,18 +2524,29 @@ async function startTurnWithOptions(
       const supplyContextNow = (request: AgentContextRequest) => {
         if (settled || terminalSeen || request.workspaceId !== workspaceId || request.sessionId !== sessionId || request.turnId !== turnId) return;
         if (!Number.isSafeInteger(request.contextRevision) || request.contextRevision <= admissionRevision) return;
-        try {
-          const captured = collectAgentContextV2(turnId, sessionId, turnActiveDocTarget, request.contextRevision, references, factBlockRefs, contextInventory, [...request.paths, ...selectionPaths], request.allDocuments);
-          // Keep the admission inventory: backend owns accepted revision and repeated acquisition after a failed response.
-          contextRevision = Math.max(contextRevision, request.contextRevision);
-          contextInventory = captured.facts;
-          void invoke("ag_supply_context", { response: { requestId: request.requestId, facts: captured.facts, snapshots: captured.snapshots } }).catch((error) => {
-            console.warn("Agent context response rejected", error);
-          });
-        } catch (error) {
-          // Identity loss cannot be repaired with old facts; cancel the owning turn rather than retarget it.
-          console.warn("Agent context collection failed", error);
-          void invoke("ag_cancel_turn", { sessionId, turnId }).catch((cancelError) => console.warn("Agent context cancellation failed", cancelError));
+        const missingHeadless = request.paths.filter(
+          (p) => isHeadlessEditablePath(p) && !edStore.getSnapshot().sessions[p],
+        );
+        const runSupply = () => {
+          if (settled || terminalSeen || request.workspaceId !== workspaceId || request.sessionId !== sessionId || request.turnId !== turnId) return;
+          try {
+            const captured = collectAgentContextV2(turnId, sessionId, turnActiveDocTarget, request.contextRevision, references, factBlockRefs, contextInventory, [...request.paths, ...selectionPaths], request.allDocuments);
+            // Keep the admission inventory: backend owns accepted revision and repeated acquisition after a failed response.
+            contextRevision = Math.max(contextRevision, request.contextRevision);
+            contextInventory = captured.facts;
+            void invoke("ag_supply_context", { response: { requestId: request.requestId, facts: captured.facts, snapshots: captured.snapshots } }).catch((error) => {
+              console.warn("Agent context response rejected", error);
+            });
+          } catch (error) {
+            // Identity loss cannot be repaired with old facts; cancel the owning turn rather than retarget it.
+            console.warn("Agent context collection failed", error);
+            void invoke("ag_cancel_turn", { sessionId, turnId }).catch((cancelError) => console.warn("Agent context cancellation failed", cancelError));
+          }
+        };
+        if (missingHeadless.length > 0) {
+          void Promise.all(missingHeadless.map((p) => ensureHeadlessSession(p).catch(() => null))).then(runSupply);
+        } else {
+          runSupply();
         }
       };
       onContextRequest.onmessage = (request) => {

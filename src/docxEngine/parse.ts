@@ -15,6 +15,12 @@ import { computeListMarkerInfos, type ListItemRef } from './list-markers'
 import { FONT_TABLE_PART_PATH, parseFontTable, readEmbeddedFonts } from './font-table'
 import { DEFAULT_THEME_COLORS, THEME_PART_PATH, readThemeColors, readThemeFonts } from './theme'
 import { PAGE_MARK, TOTAL_PAGES_MARK } from './types'
+import {
+  BINDER_ANCHORS_PART_PATH,
+  extractParaBlockIdFromXml,
+  parseBinderAnchorsXml,
+  type BinderAnchorEntry,
+} from './blockAnchors'
 import { assertZipWithinLimits, loadDocxZip } from './zip-load'
 import type {
   Block,
@@ -472,8 +478,11 @@ export async function parseDocx(bytes: Uint8Array): Promise<ParsedDoc & { extras
     }
   }
 
+  const binderAnchorsXml = await zip.file(BINDER_ANCHORS_PART_PATH)?.async('string')
+  const binderAnchors: BinderAnchorEntry[] = parseBinderAnchorsXml(binderAnchorsXml)
   return {
     blocks,
+    binderAnchors,
     comments,
     protection,
     writeProtection,
@@ -609,7 +618,13 @@ async function buildBlock(
   xml: string,
   ctx: BuildContext,
 ): Promise<Block> {
-  const base = { id: `b${index}`, docxIndex: index, originalXml: xml }
+  const persistedBlockId = el.name === 'w:p' ? extractParaBlockIdFromXml(xml) : null
+  const base = {
+    id: `b${index}`,
+    docxIndex: index,
+    originalXml: xml,
+    ...(persistedBlockId ? { persistedBlockId } : {}),
+  }
 
   if (el.name === 'w:ins' || el.name === 'w:del') {
     const openEnd = xml.indexOf('>') + 1

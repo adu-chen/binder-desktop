@@ -77,6 +77,12 @@ export function clearDocxV2Session(relPath: string): void {
   sessions.delete(relPath);
 }
 
+/** 切换/重置 workspace 时清空全部 BDocx 内存会话与独立批注缓存，防止跨工作区串档。 */
+export function clearAllDocxV2Sessions(): void {
+  sessions.clear();
+  standaloneComments.clear();
+}
+
 export function recordDocxV2StyleOverride(
   relPath: string,
   styleId: string,

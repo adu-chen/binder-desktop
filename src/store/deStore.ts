@@ -100,8 +100,13 @@ export type ExpiredReason =
   | "external_file_changed"
   | "apply_replace_failed";
 
-export type DiffDraftMode = "current_editor" | "open_session" | "background";
-export type DiffSnapshotSource = "active_editor" | "active_editor_session" | "open_editor_session" | "disk_snapshot";
+export type DiffDraftMode = "current_editor" | "open_session" | "headless_session" | "background";
+export type DiffSnapshotSource =
+  | "active_editor"
+  | "active_editor_session"
+  | "open_editor_session"
+  | "headless_editor_session"
+  | "disk_snapshot";
 /** 当前编辑器草稿的本地预览状态；与后端 pending/accepted/rejected 裁决态分离。 */
 export type DraftPreviewState = "queued" | "applied" | "failed";
 

@@ -22,11 +22,12 @@ export interface DiffProjectionDto {
   before_text: string;
   after_text: string;
   location_label: string;
-  draft_mode: "current_editor" | "open_session" | "background";
+  draft_mode: "current_editor" | "open_session" | "headless_session" | "background";
   snapshot_source:
     | "active_editor"
     | "active_editor_session"
     | "open_editor_session"
+    | "headless_editor_session"
     | "disk_snapshot";
   base_session_version?: number | null;
   base_content_hash?: string | null;

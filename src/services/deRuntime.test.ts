@@ -88,11 +88,16 @@ describe("ProposalBatch cohort 校验", () => {
 // Migrated intact from src/services/deService.test.ts.
 {
 const tauriMock = vi.hoisted(() => ({ invoke: vi.fn() }));
-const edServiceMock = vi.hoisted(() => ({ openDocument: vi.fn(), persistSessionSnapshot: vi.fn() }));
+const edServiceMock = vi.hoisted(() => ({
+  openDocument: vi.fn(),
+  persistSessionSnapshot: vi.fn(),
+  reclaimHeadlessSessionIfClean: vi.fn(),
+}));
 const edLocateMock = vi.hoisted(() => ({
   applyEditOps: vi.fn(),
   getActiveDocumentContent: vi.fn(),
   getActiveEditor: vi.fn(),
+  getActiveEditorBinding: vi.fn(() => null),
 }));
 const edBlockOpsMock = vi.hoisted(() => ({
   applyStructuredBlockOperations: vi.fn(),
@@ -1267,5 +1272,364 @@ describe("连续 Proposal 前卡失效（BR-SYS-STATE-008 · REQ-DE-009）", () 
     expect(diffs.find((d) => d.diffId === "diff-b2-independent")?.state).toBe("pending");
     expect(diffs.find((d) => d.diffId === "diff-b1-second")?.state).toBe("pending");
   });
+});
+
+// covers: BR-CORE-STATE-001, BR-CORE-STATE-003, BR-DE-DATA-003
+describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Diff 叠加与独立裁决", () => {
+  it("未打开文本/MD 多 Diff（a→a+b→a+b+c）：双接受得 a+b+c，拒卡1接卡2得 a+c（绝不覆盖或偷渡）", async () => {
+    const { ensureHeadlessSession } = await vi.importActual<typeof import("./edService")>("./edService");
+    edStore.reset();
+    deStore.reset();
+    vi.mocked(invoke).mockImplementation((_cmd, args) => {
+      const req = (args as { request: { command: string } }).request;
+      if (req.command === "ws.read_doc") {
+        return Promise.resolve({ correlation_id: "c", result: { content: "line0\nline1\nline2", baseline: 100 } });
+      }
+      if (req.command === "de.accept_draft_diff") {
+        return Promise.resolve({ correlation_id: "c", result: { accepted: true } });
+      }
+      if (req.command === "de.reject_diff") {
+        return Promise.resolve({ correlation_id: "c", result: { status: "rejected" } });
+      }
+      return Promise.resolve({ correlation_id: "c", result: { ok: true } });
+    });
+
+    // 1. 后台建立无头逻辑态（不激活 Tab）
+    const snap1 = await ensureHeadlessSession("notes/unopened.txt");
+    expect(snap1).not.toBeNull();
+    expect(edStore.getSnapshot().openPath).toBeNull();
+    expect(edStore.getSnapshot().sessions["notes/unopened.txt"]?.isHeadless).toBe(true);
+
+    // 2. 卡 1 改块 1（line1 -> B）
+    deStore.addDiff({
+      diffId: "hl-1",
+      blockId: "b1",
+      blockIndex: 1,
+      relPath: "notes/unopened.txt",
+      patchKind: "replace_block",
+      draftMode: "headless_session",
+      snapshotSource: "headless_editor_session",
+      baseSessionVersion: snap1!.sessionVersion,
+      baseContentHash: snap1!.contentHash,
+      title: "卡 1",
+      before: "line1",
+      after: "B",
+      state: "pending",
+    });
+    await applyOpenSessionDiff("hl-1");
+    const afterCard1 = edStore.getSnapshot().sessions["notes/unopened.txt"]!;
+    expect(afterCard1.content).toBe("line0\nB\nline2");
+
+    // 3. 卡 2 基于最新无头逻辑态改块 2（line2 -> C）
+    deStore.addDiff({
+      diffId: "hl-2",
+      blockId: "b2",
+      blockIndex: 2,
+      relPath: "notes/unopened.txt",
+      patchKind: "replace_block",
+      draftMode: "headless_session",
+      snapshotSource: "headless_editor_session",
+      baseSessionVersion: afterCard1.sessionVersion,
+      baseContentHash: afterCard1.contentHash,
+      title: "卡 2",
+      before: "line2",
+      after: "C",
+      state: "pending",
+    });
+    await applyOpenSessionDiff("hl-2");
+    expect(edStore.getSnapshot().sessions["notes/unopened.txt"]?.content).toBe("line0\nB\nC");
+
+    // 4. 拒绝卡 1 + 接受卡 2 → 精准回滚块 1，保留块 2（a+c），绝不偷渡 B
+    await rejectDiff("hl-1");
+    await acceptDiff("hl-2");
+    expect(edStore.getSnapshot().sessions["notes/unopened.txt"]?.content).toBe("line0\nline1\nC");
+  }, 15000);
+
+  it("未打开 BDocx 经无头 LogicalState 执行多卡 block_ops 叠加、单卡精准回滚，并在打开时无缝升级为 UI Tab", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { ensureHeadlessSession, openDocument } = await vi.importActual<typeof import("./edService")>("./edService");
+    const { clearDocxV2Session, getDocxV2Session } = await import("../docxEngine/index");
+    edStore.reset();
+    deStore.reset();
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body><w:p w14:paraId="11111111"><w:r><w:t>P1</w:t></w:r></w:p><w:p w14:paraId="22222222"><w:r><w:t>P2</w:t></w:r></w:p><w:sectPr/></w:body></w:document>',
+    );
+    const bytesBase64 = await zip.generateAsync({ type: "base64" });
+    const relPath = "notes/unopened.draft.docx";
+    let openPkgCalls = 0;
+
+    vi.mocked(invoke).mockImplementation((_cmd, args) => {
+      const req = (args as { request: { command: string } }).request;
+      if (req.command === "doc.open_ooxml_package") {
+        openPkgCalls += 1;
+        return Promise.resolve({
+          correlation_id: "c",
+          result: { format: "docx", docx_base64: bytesBase64, baseline: 300, page_setup: null },
+        });
+      }
+      if (req.command === "de.accept_draft_diff") return Promise.resolve({ correlation_id: "c", result: { accepted: true } });
+      if (req.command === "de.reject_diff") return Promise.resolve({ correlation_id: "c", result: { status: "rejected" } });
+      return Promise.resolve({ correlation_id: "c", result: { ok: true } });
+    });
+
+    try {
+      const snap1 = await ensureHeadlessSession(relPath);
+      expect(snap1?.blockSnapshots?.map((b) => b.blockId)).toEqual(["b_p_11111111", "b_p_22222222"]);
+      expect(edStore.getSnapshot().sessions[relPath]?.isHeadless).toBe(true);
+
+      // 卡 1（block_ops 改 P1 -> P1_B）
+      deStore.addDiff({
+        diffId: "bd-1",
+        blockId: "b_p_11111111",
+        relPath,
+        patchKind: "block_ops",
+        draftMode: "headless_session",
+        snapshotSource: "headless_editor_session",
+        baseSessionVersion: snap1!.sessionVersion,
+        baseContentHash: snap1!.contentHash,
+        title: "改 P1",
+        before: "P1",
+        after: "P1_B",
+        state: "pending",
+        blockOpsPayload: {
+          payloadVersion: 1,
+          base: { sessionVersion: snap1!.sessionVersion, contentHash: snap1!.contentHash },
+          operations: [{
+            op: "replace_node",
+            blockId: "b_p_11111111",
+            fingerprint: "fp1",
+            expectedNodeType: "paragraph",
+            beforeNode: { type: "paragraph", attrs: { blockId: "b_p_11111111" }, content: [{ type: "text", text: "P1" }] },
+            afterNode: { type: "paragraph", attrs: { blockId: "b_p_11111111" }, content: [{ type: "text", text: "P1_B" }] },
+          }],
+        },
+      });
+      await applyOpenSessionDiff("bd-1");
+
+      const after1 = edStore.getSnapshot().sessions[relPath]!;
+      // 卡 2（block_ops 改 P2 -> P2_C）
+      deStore.addDiff({
+        diffId: "bd-2",
+        blockId: "b_p_22222222",
+        relPath,
+        patchKind: "block_ops",
+        draftMode: "headless_session",
+        snapshotSource: "headless_editor_session",
+        baseSessionVersion: after1.sessionVersion,
+        baseContentHash: after1.contentHash,
+        title: "改 P2",
+        before: "P2",
+        after: "P2_C",
+        state: "pending",
+        blockOpsPayload: {
+          payloadVersion: 1,
+          base: { sessionVersion: after1.sessionVersion, contentHash: after1.contentHash },
+          operations: [{
+            op: "replace_node",
+            blockId: "b_p_22222222",
+            fingerprint: "fp2",
+            expectedNodeType: "paragraph",
+            beforeNode: { type: "paragraph", attrs: { blockId: "b_p_22222222" }, content: [{ type: "text", text: "P2" }] },
+            afterNode: { type: "paragraph", attrs: { blockId: "b_p_22222222" }, content: [{ type: "text", text: "P2_C" }] },
+          }],
+        },
+      });
+      await applyOpenSessionDiff("bd-2");
+
+      const pmBoth = getDocxV2Session(relPath)?.pmDoc;
+      expect(pmBoth?.content?.map((n) => n.content?.[0]?.text)).toEqual(["P1_B", "P2_C"]);
+
+      // 拒绝卡 1 → P1 回滚，P2 保留 P2_C
+      await rejectDiff("bd-1");
+      const pmAfterReject1 = getDocxV2Session(relPath)?.pmDoc;
+      expect(pmAfterReject1?.content?.map((n) => n.content?.[0]?.text)).toEqual(["P1", "P2_C"]);
+
+      // 用户点击打开该文档 → 无缝升级为 UI Tab，绝不重新读盘覆盖（openPkgCalls 仍为 1）
+      await openDocument(relPath);
+      expect(openPkgCalls).toBe(1);
+      expect(edStore.getSnapshot().openPath).toBe(relPath);
+      expect(edStore.getSnapshot().sessions[relPath]?.isHeadless).toBe(false);
+      expect(getDocxV2Session(relPath)?.pmDoc?.content?.map((n) => n.content?.[0]?.text)).toEqual(["P1", "P2_C"]);
+    } finally {
+      clearDocxV2Session(relPath);
+    }
+  });
+
+  it("自检端到端：未打开 Markdown 无头多卡叠加保存后自动回收、打开升 WYSIWYG、collectAgentContextV2 识别无头 BDocx 且切工作区清空 v2SessionStore", async () => {
+    const JSZip = (await import("jszip")).default;
+    const {
+      ensureHeadlessSession,
+      openDocument,
+      saveHeadlessSession,
+    } = await vi.importActual<typeof import("./edService")>("./edService");
+    const { collectAgentContextV2 } = await import("./agContextCollector");
+    const { workspaceShell } = await import("../store/workspaceShell");
+    const { clearAllDocxV2Sessions, getDocxV2Session } = await import("../docxEngine/index");
+
+    edStore.reset();
+    deStore.reset();
+    clearAllDocxV2Sessions();
+    workspaceShell._projectActive({
+      workspaceId: "ws-verify",
+      rootPath: "/tmp/ws-verify",
+    });
+
+    let lastSavedMdContent = "";
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body><w:p w14:paraId="AAAA1111"><w:r><w:t>Hello</w:t></w:r></w:p><w:sectPr/></w:body></w:document>',
+    );
+    const docxB64 = await zip.generateAsync({ type: "base64" });
+
+    vi.mocked(invoke).mockImplementation((_cmd, args) => {
+      const req = (args as { request: { command: string; params?: Record<string, unknown> } }).request;
+      if (req.command === "ws.read_doc") {
+        return Promise.resolve({ correlation_id: "c", result: { content: "# Title\n\nlineA\n\nlineB", baseline: 500 } });
+      }
+      if (req.command === "ws.save_doc") {
+        lastSavedMdContent = String(req.params?.content ?? "");
+        return Promise.resolve({ correlation_id: "c", result: { baseline: 501 } });
+      }
+      if (req.command === "doc.open_ooxml_package") {
+        return Promise.resolve({
+          correlation_id: "c",
+          result: { format: "docx", docx_base64: docxB64, baseline: 600, page_setup: null },
+        });
+      }
+      if (req.command === "de.accept_draft_diff") return Promise.resolve({ correlation_id: "c", result: { accepted: true } });
+      return Promise.resolve({ correlation_id: "c", result: { ok: true } });
+    });
+
+    // Journey 1: 未打开 Markdown 无头加载 → 双卡叠加 → 双接受 → 后台保存写盘 a+b+c → 自动回收内存
+    const mdPath = "notes/readme.md";
+    const mdSnap1 = await ensureHeadlessSession(mdPath);
+    expect(mdSnap1?.editFormat).toBe("markdown");
+    expect(mdSnap1?.contentFormat).toBe("text");
+
+    deStore.addDiff({
+      diffId: "md-1",
+      blockId: "b2",
+      blockIndex: 2,
+      relPath: mdPath,
+      patchKind: "replace_block",
+      draftMode: "headless_session",
+      snapshotSource: "headless_editor_session",
+      baseSessionVersion: mdSnap1!.sessionVersion,
+      baseContentHash: mdSnap1!.contentHash,
+      title: "改 lineA",
+      before: "lineA",
+      after: "lineA_B",
+      state: "pending",
+    });
+    await applyOpenSessionDiff("md-1");
+    const mdAfter1 = edStore.getSnapshot().sessions[mdPath]!;
+
+    deStore.addDiff({
+      diffId: "md-2",
+      blockId: "b4",
+      blockIndex: 4,
+      relPath: mdPath,
+      patchKind: "replace_block",
+      draftMode: "headless_session",
+      snapshotSource: "headless_editor_session",
+      baseSessionVersion: mdAfter1.sessionVersion,
+      baseContentHash: mdAfter1.contentHash,
+      title: "改 lineB",
+      before: "lineB",
+      after: "lineB_C",
+      state: "pending",
+    });
+    await applyOpenSessionDiff("md-2");
+    await acceptDiff("md-1");
+    await acceptDiff("md-2");
+    deStore.applyBackendState("md-1", "Accepted", true);
+    deStore.applyBackendState("md-2", "Accepted", true);
+
+    const saved = await saveHeadlessSession(mdPath);
+    expect(saved.ok).toBe(true);
+    expect(lastSavedMdContent).toBe("# Title\n\nlineA_B\n\nlineB_C");
+    // 保存干净且 0 pending → 自动回收无头会话，不占内存
+    expect(edStore.getSnapshot().sessions[mdPath]).toBeUndefined();
+
+    // Journey 2: 未打开 Markdown 改后点击打开 → 就地升 WYSIWYG HTML 且保留脏态
+    const mdPath2 = "notes/upgrade.md";
+    const md2Snap = await ensureHeadlessSession(mdPath2);
+    deStore.addDiff({
+      diffId: "md-up-1",
+      blockId: "b2",
+      blockIndex: 2,
+      relPath: mdPath2,
+      patchKind: "replace_block",
+      draftMode: "headless_session",
+      snapshotSource: "headless_editor_session",
+      baseSessionVersion: md2Snap!.sessionVersion,
+      baseContentHash: md2Snap!.contentHash,
+      title: "改 lineA",
+      before: "lineA",
+      after: "lineA_NEW",
+      state: "pending",
+    });
+    await applyOpenSessionDiff("md-up-1");
+    await openDocument(mdPath2);
+    const promotedMd = edStore.getSnapshot().sessions[mdPath2]!;
+    expect(promotedMd.isHeadless).toBe(false);
+    // Node 无 DOM 环境下 parseMarkdownForEditing 自动降级为源码视图（不丢脏态与修改），真实 WKWebView/jsdom 升为 html
+    expect(["html", "text"]).toContain(promotedMd.contentFormat);
+    expect(promotedMd.tabState).toBe("dirty");
+    expect(promotedMd.content).toContain("lineA_NEW");
+
+    // Journey 3: collectAgentContextV2 正确识别无头 BDocx（不报 AG_CONTEXT_RESOURCE_CLOSED）且自带 blockSnapshots
+    const docxPath = "notes/ctx.draft.docx";
+    await ensureHeadlessSession(docxPath);
+    const ctx = collectAgentContextV2(
+      "turn-1",
+      "sess-1",
+      { relPath: null, loadSeq: 0, editFormat: "text", contentFormat: "text" },
+      1,
+      [],
+      [],
+      undefined,
+      [docxPath],
+    );
+    const res = ctx.facts.openResources.find((r) => r.relPath === docxPath);
+    expect(res?.availability).toBe("ready");
+    expect(res?.reasonCode).toBeNull();
+    const ctxSnap = ctx.snapshots.find((s) => s.relPath === docxPath);
+    expect(ctxSnap?.source).toBe("headless_editor_session");
+    expect(ctxSnap?.blockSnapshots?.map((b) => b.blockId)).toEqual(["b_p_AAAA1111"]);
+
+    // Journey 4: 切换工作区清理 v2SessionStore，防止跨项目串档
+    expect(getDocxV2Session(docxPath)).not.toBeNull();
+    clearAllDocxV2Sessions();
+    expect(getDocxV2Session(docxPath)).toBeNull();
+  }, 15000);
 });
 }

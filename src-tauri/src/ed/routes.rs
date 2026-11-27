@@ -50,6 +50,10 @@ pub(crate) fn route_persist_session_snapshot(
             ))
         }
     };
+    let requested_session_mode = snapshot_value
+        .get("sessionMode")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
     let snapshot: ag::blocks::OpenDocSnapshot =
         serde_json::from_value(snapshot_value).map_err(|e| {
             IpcError::new(
@@ -93,11 +97,18 @@ pub(crate) fn route_persist_session_snapshot(
                 false,
             )
         })?;
+    let session_mode = if requested_session_mode.as_deref() == Some("headless")
+        || snapshot.source == "headless_editor_session"
+    {
+        "headless"
+    } else {
+        "ui_tab"
+    };
     let conn = lock_db(state)?;
     conn.execute(
         "INSERT OR REPLACE INTO ed_session_snapshots \
-         (workspace_id, rel_path, content, edit_format, content_format, dirty, session_version, content_hash, page_setup_json, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+         (workspace_id, rel_path, content, edit_format, content_format, dirty, session_version, content_hash, page_setup_json, session_mode, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         rusqlite::params![
             ws.workspace_id,
             snapshot.rel_path,
@@ -108,6 +119,7 @@ pub(crate) fn route_persist_session_snapshot(
             session_version,
             snapshot.content_hash,
             page_setup_json,
+            session_mode,
             now_millis(),
         ],
     )
@@ -122,7 +134,7 @@ pub(crate) fn route_list_session_snapshots(
     let conn = lock_db(state)?;
     let mut stmt = conn
         .prepare(
-            "SELECT rel_path, content, edit_format, content_format, dirty, session_version, content_hash, page_setup_json, updated_at \
+            "SELECT rel_path, content, edit_format, content_format, dirty, session_version, content_hash, page_setup_json, session_mode, updated_at \
              FROM ed_session_snapshots WHERE workspace_id = ?1 ORDER BY updated_at ASC",
         )
         .map_err(|e| IpcError::new("ED_SESSION_DB_ERROR", &e.to_string(), true, false))?;
@@ -140,14 +152,21 @@ pub(crate) fn route_list_session_snapshots(
                     Err(e) => (None,Some(format!("DOC_LAYOUT_RECOVERY_FAILED: {e}；正文快照已保留，未重置页面设置"))),
                 },
             };
-            let updated_at: i64 = r.get(8)?;
+            let session_mode: String = r.get::<_, Option<String>>(8)?.unwrap_or_else(|| "ui_tab".to_string());
+            let updated_at: i64 = r.get(9)?;
+            let source = if session_mode == "headless" {
+                "headless_editor_session"
+            } else {
+                "open_editor_session"
+            };
             Ok(serde_json::json!({
                 "relPath": r.get::<_, String>(0)?,
                 "content": content,
                 "baseline": baseline.map(|value| value.to_string()),
                 "editFormat": r.get::<_, String>(2)?,
                 "contentFormat": r.get::<_, String>(3)?,
-                "source": "open_editor_session",
+                "source": source,
+                "sessionMode": session_mode,
                 "dirty": dirty != 0,
                 "sessionVersion": session_version.max(0),
                 "contentHash": r.get::<_, String>(6)?,

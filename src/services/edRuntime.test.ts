@@ -1384,4 +1384,106 @@ describe("DOCX 2.0 Phase 6: saveDocxDocument 零 HTML 外科热路径与冲突�
   });
 });
 
+// covers: BR-DOC-DATA-002, BR-ED-DATA-001, BR-ED-DATA-004
+describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anchors.xml）", () => {
+  it("段落、标题与表格在修改、插入新段导致 docxIndex 偏移并关闭重开后，全部 blockId 100% 稳定继承", async () => {
+    const JSZip = (await import("jszip")).default;
+    const {
+      BINDER_ANCHORS_PART_PATH,
+      docxModelToPmJson,
+      parseDocx,
+      patchDocxFromPmJson,
+    } = await import("../docxEngine/index");
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>第一段原文</w:t></w:r></w:p><w:p><w:r><w:t>第二段原文</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>单元格A</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>',
+    );
+    const initialBytes = await zip.generateAsync({ type: "uint8array" });
+
+    // 首次打开：生成稳定持久化 ID
+    const parsed1 = await parseDocx(initialBytes);
+    const pm1 = docxModelToPmJson(parsed1).doc;
+    const nodes1 = pm1.content ?? [];
+    expect(nodes1.length).toBe(3);
+    const p1Id = nodes1[0].attrs?.blockId as string;
+    const p2Id = nodes1[1].attrs?.blockId as string;
+    const tblId = nodes1[2].attrs?.blockId as string;
+    expect(p1Id).toMatch(/^b_p_[0-9A-F]{8}$/);
+    expect(p2Id).toMatch(/^b_p_[0-9A-F]{8}$/);
+    expect(tblId).toMatch(/^b_x_[0-9A-F]{8}$/);
+
+    // 模拟编辑：改第一段文字，并在表格前插入一个全新段落（令表格 docxIndex 发生偏移）
+    const insertedId = "b_p_ABCDEF12";
+    const editedPm = {
+      type: "doc",
+      content: [
+        { ...nodes1[0], content: [{ type: "text", text: "第一段已修改" }] },
+        nodes1[1],
+        { type: "paragraph", attrs: { blockId: insertedId }, content: [{ type: "text", text: "新插入段落" }] },
+        nodes1[2],
+      ],
+    };
+
+    const saved = await patchDocxFromPmJson(initialBytes, editedPm);
+
+    // 验证 OOXML 包内已落盘 w14:paraId 与 customXml/binder-anchors.xml
+    const savedZip = await JSZip.loadAsync(saved.bytes);
+    const docXml = await savedZip.file("word/document.xml")!.async("string");
+    expect(docXml).toContain("xmlns:w14=");
+    expect(docXml).toContain(`w14:paraId="${p1Id.slice(4)}"`);
+    expect(docXml).toContain(`w14:paraId="${p2Id.slice(4)}"`);
+    expect(docXml).toContain('w14:paraId="ABCDEF12"');
+    const anchorsXml = await savedZip.file(BINDER_ANCHORS_PART_PATH)!.async("string");
+    expect(anchorsXml).toContain(`blockId="${tblId}"`);
+    const relsXml = await savedZip.file("word/_rels/document.xml.rels")!.async("string");
+    expect(relsXml).toContain(`../${BINDER_ANCHORS_PART_PATH}`);
+
+    // 模拟关闭后重新打开：所有原块与新插入块的 blockId 必须 100% 稳定继承
+    const parsed2 = await parseDocx(saved.bytes);
+    const pm2 = docxModelToPmJson(parsed2).doc;
+    const nodes2 = pm2.content ?? [];
+    expect(nodes2.length).toBe(4);
+    expect(nodes2[0].attrs?.blockId).toBe(p1Id);
+    expect(nodes2[1].attrs?.blockId).toBe(p2Id);
+    expect(nodes2[2].attrs?.blockId).toBe(insertedId);
+    expect(nodes2[3].attrs?.blockId).toBe(tblId);
+  });
+
+  it("jsdom 环境下无头 Markdown 脏会话经 openDocument 无缝升级为 WYSIWYG HTML 且保留脏态", async () => {
+    const { ensureHeadlessSession, openDocument } = await import("./edService");
+    edStore.reset();
+    invokeMock.mockImplementation((_cmd, args) => {
+      const req = (args as { request: { command: string } }).request;
+      if (req.command === "ws.read_doc") {
+        return Promise.resolve(ok({ content: "# Title\n\nlineA\n\nlineB", baseline: 700 }));
+      }
+      return Promise.resolve(ok({ ok: true }));
+    });
+    const relPath = "notes/headless-wysiwyg.md";
+    const snap = await ensureHeadlessSession(relPath);
+    expect(snap?.contentFormat).toBe("text");
+    edStore.applySessionContent(relPath, "# Title\n\nlineA_EDITED\n\nlineB", snap!.sessionVersion, snap!.contentHash);
+    await openDocument(relPath);
+    const promoted = edStore.getSnapshot().sessions[relPath]!;
+    expect(promoted.isHeadless).toBe(false);
+    expect(promoted.contentFormat).toBe("html");
+    expect(promoted.tabState).toBe("dirty");
+    expect(promoted.content).toContain("lineA_EDITED");
+  });
+});
+
 }

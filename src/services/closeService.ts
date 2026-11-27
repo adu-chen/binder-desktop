@@ -6,6 +6,7 @@ import { deStore } from "../store/deStore";
 import { tabsStore } from "../store/tabsStore";
 import { acceptAllDiffs, rejectAllDiffs } from "./deService";
 import { triggerActiveSave, getActiveEditorBinding } from "./edLocate";
+import { saveHeadlessSession } from "./edService";
 import { flushEditorStateBeforeExit } from "./workspaceService";
 
 /**
@@ -45,7 +46,7 @@ function ipcMessage(e: unknown): string {
 interface InspectCloseDto {
   pendingDiffCount: number;
   awaitingSaveCount: number;
-  dirtyDocuments: { relPath: string; hasAcceptedAwaitingSave: boolean }[];
+  dirtyDocuments: { relPath: string; hasAcceptedAwaitingSave: boolean; isHeadless?: boolean }[];
 }
 
 async function inspectClose(): Promise<InspectCloseDto> {
@@ -185,7 +186,10 @@ export async function submitDecision(decision: CloseDecision): Promise<void> {
     if (decision === "acceptAllAndSave" || decision === "rejectAllAndSave") {
       const failures: string[] = [];
       for (const doc of snap.dirtyDocuments) {
-        const result = await activateAndSave(doc.relPath);
+        const hasUiTab = tabsStore.getSnapshot().tabs.some((t) => t.kind === "doc" && t.path === doc.relPath);
+        const result = hasUiTab
+          ? await activateAndSave(doc.relPath)
+          : await saveHeadlessSession(doc.relPath);
         if (!result.ok) failures.push(`${doc.relPath}: ${result.message ?? "保存失败"}`);
       }
       if (failures.length > 0) {

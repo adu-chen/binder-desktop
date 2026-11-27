@@ -264,10 +264,10 @@ REQ-SYS-002（L1）→ 本文（共享数据结构 SSOT）→ REQ_MAP → RULE/C
 | before_text / after_text | 候选变更文本 | 内容在转正前属于 LogicalCandidate |
 | block_id / block_index | 块定位信息 | 块级替换至少应提供一种；锚语义归 ED |
 | location_label | 卡片位置说明 | 仅用于可见投影，不参与锚校验 |
-| draft_mode | 应用路径 | current_editor / open_session / background |
-| snapshot_source | 生成基线来源 | active_editor / active_editor_session / open_editor_session / disk_snapshot |
-| base_session_version | 生成时 ED session 版本 | 已打开文档必填；同一文档同批结构化卡必须相同；未打开文档为空 |
-| base_content_hash | 生成时内容哈希 | 已打开文档必填；同一文档同批结构化卡必须相同；未打开文档可使用 DiskState baseline |
+| draft_mode | 应用路径 | current_editor / open_session / headless_session / background |
+| snapshot_source | 生成基线来源 | active_editor / active_editor_session / open_editor_session / headless_editor_session / disk_snapshot |
+| base_session_version | 生成时 ED session 版本 | 已打开文档及无头逻辑会话必填；同一文档同批结构化卡必须相同；纯后台格式为空 |
+| base_content_hash | 生成时内容哈希 | 已打开文档及无头逻辑会话必填；同一文档同批结构化卡必须相同；纯后台格式必填 `base_disk_hash` 用于防覆盖校验 |
 | style_ops / block_ops / table_ops / image_ops | 可空的类型化操作载荷 | 与 patch_kind 对应的字段必填；执行与详细 Diff 的唯一真值 |
 | proposal_batch_id / group_index / group_count | ProposalBatch 身份与卡片稳定顺序 | 新载荷必填；每卡独立裁决，三字段不得藏入自由形状 JSON |
 | preview_checkpoint_required | 是否要求编辑器预览回执 | true 时只要求技术预览回执；回执不启动/恢复 TaskRun，不作为用户接受/保存或任务继续条件 |
@@ -548,7 +548,7 @@ BR-SYS-PERSIST-001 约束）**
 | agent_turn_events | event_id(PK)、workspace_id、session_id、turn_id、seq、kind、payload_version、payload_json、occurred_at | append-only 回合事实；(turn_id,seq) 唯一，禁止更新/删除单项事件；删除整个 AgentSession 时随历史一起删除 | AG |
 | agent_turn_payloads | payload_ref(PK)、workspace_id、payload_json、payload_size、created_at | 可重建的回合展示物化缓存（AG 私有 v2 JSON；lastEventSeq、工具摘要只读、Diff 仅引用），不得覆盖事件/状态事实 | AG |
 | ed_open_tabs | workspace_id、rel_path、kind、open_index、is_active、updated_at | 编辑器打开文档标签元数据；重启恢复打开集合、顺序与当前文档，正文不在此表 | ED |
-| ed_session_snapshots | workspace_id、rel_path、content、edit_format、content_format、dirty、session_version、content_hash、updated_at | 已打开文档 LogicalState 的持久化镜像；只对 `ed_open_tabs` 中仍打开的文档参与恢复和自动应用基线校验；旧记录迁移时 content_format 按 edit_format 安全回填 | ED |
+| ed_session_snapshots | workspace_id、rel_path、content、edit_format、content_format、dirty、session_version、content_hash、session_mode（2026-11-27 新增：`ui_tab` / `headless`，默认 `ui_tab`）、updated_at | 文档 LogicalState 的持久化镜像；`session_mode='ui_tab'` 仅对 `ed_open_tabs` 中仍打开的文档参与 UI 恢复；`session_mode='headless'` 承载未打开文档的无头逻辑态（预留 PPTX/XLSX 扩展槽位），不触发 UI Tab 恢复但纳入关闭清点（`BR-SYS-STATE-004`）与异常退出清算（`BR-SYS-STATE-005`） | ED |
 | build_runs | run_id(PK)、workspace_id、status、plan_ref（任务计划载荷）、interrupted_at(可空)、created_at、updated_at | 构建控制态（BR-CBT-PERSIST-001：重启恢复至中断点或明确关闭，无悬挂） | CBT |
 | workflow_runs | run_id(PK)、workspace_id、workflow_id、current_step、status、created_at、updated_at | 工作流执行控制态（BR-TPL-STATE-001：可恢复无悬挂） | TPL |
 | templates | template_id(PK)、workspace_id、template_kind、body、organization、created_at、updated_at | 模板定义（BR-TPL-DATA-001） | TPL |

@@ -62,8 +62,8 @@ rule_id: BR-SYS-STATE-004
 -->
 应用正常退出（窗口关闭、Cmd+Q、Dock 退出、菜单退出、系统关机通知等一切非崩溃路径）必须满足：
 退出前当前 workspace 的全部待裁决 diff（`pending_diffs.status='pending'`）、全部未确认写盘的已接受
-效果（`status='accepted' AND effect_status='awaiting_save'`）与全部未保存文档（含非激活文档，
-`ed_session_snapshots.dirty=1` 或激活文档脏态）清零后才允许实际关闭窗口/进程。检查前必须同步 flush
+效果（`status='accepted' AND effect_status='awaiting_save'`）与全部未保存文档（含非激活 UI 标签与
+`session_mode='headless'` 无头逻辑会话，`ed_session_snapshots.dirty=1` 或激活文档脏态）清零后才允许实际关闭窗口/进程。对于无 UI Tab 的无头脏会话，关闭保存流程直接经按路径后台保存（不要求激活 UI Tab）写盘。检查前必须同步 flush
 编辑器快照；flush 失败即拒绝放行，不得用旧数据库快照判定"无未保存内容"。不满足则必须先阻断关闭并
 呈现统一决策入口，不得静默丢弃裁决权或未保存内容，也不得静默继续退出。
 

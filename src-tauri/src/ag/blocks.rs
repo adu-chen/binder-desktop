@@ -399,7 +399,11 @@ impl AgentReadContext {
                 }
             }
             let effective_rel = open.rel_path.as_str();
-            let computed = if open.content_format == "html" && open.source == "active_editor" {
+            let computed = if open.content_format == "html"
+                && (open.source == "active_editor"
+                    || (open.source == "headless_editor_session"
+                        && !open.block_snapshots.is_empty()))
+            {
                 if open.block_snapshots.is_empty() {
                     return Err(IpcError::new(
                         "AG_STRUCTURED_SNAPSHOT_REQUIRED",

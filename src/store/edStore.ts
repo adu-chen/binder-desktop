@@ -44,7 +44,13 @@ export type EditFormat = "text" | "markdown" | "html" | "html_file";
 /** EditSession/OpenDocSnapshot.content 的编码；与磁盘 editFormat 分离。 */
 export type ContentFormat = "text" | "html";
 
-export type OpenDocSnapshotSource = "active_editor" | "active_editor_session" | "open_editor_session";
+export type OpenDocSnapshotSource =
+  | "active_editor"
+  | "active_editor_session"
+  | "open_editor_session"
+  | "headless_editor_session";
+
+export type EdSessionMode = "ui_tab" | "headless";
 
 export type AgentEditableBlockRole = "content" | "container" | "atom";
 
@@ -90,6 +96,8 @@ export interface OpenDocSnapshot {
   editFormat: EditFormat;
   contentFormat: ContentFormat;
   source: OpenDocSnapshotSource;
+  /** 会话模式：ui_tab（UI 打开标签）或 headless（无头逻辑态，预留 PPTX/XLSX 扩展槽位）。 */
+  sessionMode?: EdSessionMode;
   dirty: boolean;
   sessionVersion: number;
   contentHash: string;
@@ -198,6 +206,8 @@ export interface EditSession {
   sourceView?: boolean;
   /** 打开时磁盘上的 Markdown 原文；源码视图优先展示它，避免从受保护/有损 LogicalState 反序列化。 */
   markdownSource?: string;
+  /** 是否为无头逻辑态（未占用 UI Tab，供未打开文档多 Diff 块级叠加与后台保存）。 */
+  isHeadless?: boolean;
 }
 
 interface EdState {
@@ -353,6 +363,58 @@ export const edStore = {
       jumpLine: activate ? jumpLine : state.jumpLine,
     });
   },
+  /** 后台建立无头逻辑态（不抢占 activePath/loadSeq，不建 UI Tab）。 */
+  loadHeadlessDoc(
+    path: string,
+    content: string,
+    baseline: number | string | null,
+    editFormat: EditFormat = "text",
+    contentFormat: ContentFormat = editFormat === "html" || editFormat === "html_file" ? "html" : "text",
+    options: { pageSetup?: PageSetupMeta | null; markdownSource?: string } = {},
+  ) {
+    const existing = state.sessions[path];
+    if (existing && existing.content !== null) return;
+    const session = makeSession(
+      content,
+      baseline,
+      "normal",
+      editFormat,
+      contentFormat,
+      1,
+      false,
+      [],
+      options.pageSetup,
+      options.markdownSource,
+    );
+    session.isHeadless = true;
+    commit({
+      sessions: {
+        ...state.sessions,
+        [path]: session,
+      },
+      activePath: state.activePath,
+      loadSeq: state.loadSeq,
+      jumpLine: state.jumpLine,
+    });
+  },
+  /** 将已存在的无头逻辑态无缝升级为 UI Tab 会话（零二次解析，完整保留脏态、pmDoc 与 pending diff）。 */
+  promoteHeadlessToUiTab(path: string, jumpLine: number | null = null): boolean {
+    const cur = state.sessions[path];
+    if (!cur || !cur.isHeadless) return false;
+    commit({
+      sessions: {
+        ...state.sessions,
+        [path]: {
+          ...cur,
+          isHeadless: false,
+        },
+      },
+      activePath: path,
+      loadSeq: state.loadSeq + 1,
+      jumpLine,
+    });
+    return true;
+  },
   /** 切换活动会话到已打开文档（不重新读盘 → 保留该会话未保存编辑）；loadSeq 递增触发编辑器载入会话内容。 */
   setActivePath(path: string) {
     if (path === state.activePath || !state.sessions[path]) return;
@@ -432,7 +494,12 @@ export const edStore = {
           baseline: sess.baseline,
           editFormat: sess.editFormat,
           contentFormat: sess.contentFormat,
-          source: path === state.activePath ? activeSource : "open_editor_session",
+          source: path === state.activePath
+            ? activeSource
+            : sess.isHeadless
+              ? "headless_editor_session"
+              : "open_editor_session",
+          sessionMode: sess.isHeadless ? "headless" : "ui_tab",
           dirty: isDirtyTabState(sess.tabState),
           sessionVersion: sess.sessionVersion,
           contentHash: sess.contentHash,

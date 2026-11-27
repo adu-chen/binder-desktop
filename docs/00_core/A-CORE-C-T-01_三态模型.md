@@ -61,8 +61,8 @@ X-SEQ-002（前端不跨层直连 FS）  →  本文件（三态单向数据流�
 | 项目 | 内容 |
 |------|------|
 | **正式中英文名** | 逻辑态 / LogicalState |
-| **定义** | 编辑器加载磁盘态、pending 后打开迁移，或打开 CreateDocumentBundle 已创建真实目标后建立的内存结构化模型与持久化控制态，是所有"真实编辑内容"的权威层。存在 LogicalState 时，AI diff 的受控预览直接修改这一层；显式接受或对仍有效的 pending diff 执行保存，都会改变其裁决生命周期。只有执行内容保存时，才把"保存那一刻的逻辑态"写回已存目标的磁盘态 |
-| **唯一持有者** | **ProseMirror `doc` 结构化模型**（激活文档权威真源） + `edStore.EditSession`（已打开非激活文档的序列化 LogicalState，激活文档为派生缓存） + workspace.db 中的 `ed_open_tabs`/`ed_session_snapshots`/`pending_diffs`/`timeline`/`diff_payloads`（持久化控制态） |
+| **定义** | 编辑器加载磁盘态、未打开文档按需建立无头逻辑态（Headless LogicalSession）、pending 后打开迁移，或打开 CreateDocumentBundle 已创建真实目标后建立的内存结构化模型与持久化控制态，是所有"真实编辑内容"的权威层。存在 LogicalState（含 UI 打开态与无头逻辑态）时，AI diff 的受控预览直接修改这一层；显式接受或对仍有效的 pending diff 执行保存，都会改变其裁决生命周期。只有执行内容保存时，才把"保存那一刻的逻辑态"写回已存目标的磁盘态。无头逻辑态协议按格式可扩展，除当前 BDocx/MD/TXT/HTML 外，预留即将上线的 PPTX/XLSX 编辑会话接入槽位 |
+| **唯一持有者** | **ProseMirror `doc` 结构化模型**（激活文档权威真源） + `edStore.EditSession`（已打开非激活文档与无头逻辑会话 `isHeadless=true` 的序列化 LogicalState，激活文档为派生缓存） + `v2SessionStore`（BDocx 原始字节与实时 `pmDoc`） + workspace.db 中的 `ed_open_tabs`/`ed_session_snapshots`（区分 `session_mode='ui_tab'\|'headless'`）/`pending_diffs`/`timeline`/`diff_payloads`（持久化控制态） |
 | **谁有权修改** | 用户编辑操作（经受控 editor command）、存在 LogicalState 时 AI diff 的受控预览或打开迁移（均经 ED 受控接口）、样式操作（StyleOp 经受控接口）；**显示层不得直接修改**（见 §1.4） |
 | **修改路径必须经过** | ED 受控编辑接口（`editor.chain().command()`、`insertContentAt`、`setContent` 等，X-FORBID-005） |
 | **保存写入磁盘的前提** | 必须触发 SM-WS-01 保存动作（`save_atomic`），不绕过 |
@@ -164,18 +164,16 @@ rule_id: BR-CORE-STATE-002
 主链路: DE-DIFF, WS-DIFF-APPLY
 域: STATE
 -->
-**无 LogicalState 的卡片挂载与接受落盘**：目标文档尚无 LogicalState 时，PendingDiff 只能由 DiffCard 临时挂载
-DiffPayload/前后对比，不得提前建立或修改 LogicalState，也不得提前写 DiskState。用户接受该仍为后台分支的
-PendingDiff 时，DE 必须驱动 WS-DIFF-APPLY 原子写入 DiskState；拒绝、过期或落盘失败均不得写入文件。
+**无 LogicalState 的卡片挂载与接受落盘（收敛边界，2026-11-27 更新）**：常规可编辑文档（BDocx/MD/TXT/HTML 及后续接入的 PPTX/XLSX 编辑会话）未打开时一律按需建立无头 `LogicalState`（`headless_session`），收敛至 `BR-CORE-STATE-001`；本规则仅保留给尚无前端编辑模型的受控后台格式（如当前后台 PPTX 操作流）。在此分支下，PendingDiff 只能由 DiffCard 临时挂载 DiffPayload/前后对比，不得提前修改磁盘；用户接受时 DE 必须强制校验 `base_disk_hash` 基线一致后方驱动 `WS-DIFF-APPLY` 原子写入 DiskState，基线偏离一律返回 `WS_SAVE_CONFLICT`，严禁静默覆盖前序修改；拒绝、过期或落盘失败均不得写入文件。
 
 <!-- RULE
 rule_id: BR-CORE-STATE-003
 主链路: DE-DIFF, ED-EDIT, ED-DECOR, WS-SAVE
 域: STATE
 -->
-**pending 后打开文档的迁移**：无 LogicalState 的 PendingDiff 在 pending 期间若用户打开目标文档，ED 必须以
-同一 DiffPayload 和基准建立该文档的 LogicalState，把 diff 修改继承进内容并显示绿色增量；该 DiffCard 随即
-切换为已有 LogicalState 的路径。之后显式接受只改变卡片生命周期；对仍有效 pending 卡执行保存则同时表达接受意图并写入 DiskState。不得再走后台接受落盘。
+**无头 LogicalState / 后台 pending 后打开文档的迁移（2026-11-27 更新）**：
+1. 已建立无头 `LogicalState`（`headless_session`）的文档在用户打开为 UI 标签时，ED 必须直接接管该内存逻辑会话（保留既有 `pmDoc`/`content`/`sessionVersion` 与全部 pending diff），零二次解析升级为 UI `LogicalState` 并显示 GreenReview，不得重新从磁盘读取覆盖未保存内容。
+2. 仍处于 `BR-CORE-STATE-002` 后台分支的 PendingDiff 在 pending 期间若用户打开目标文档，ED 必须以同一 DiffPayload 和基准建立该文档的 LogicalState，把 diff 修改继承进内容并显示绿色增量；该 DiffCard 随即切换为已有 LogicalState 的路径。之后显式接受只改变卡片生命周期；对仍有效 pending 卡执行保存则同时表达接受意图并写入 DiskState。不得再走后台接受落盘。
 
 <!-- CONSTRAINT
 constraint_id: X-FORBID-008

@@ -1166,6 +1166,8 @@ export interface StrayIndent {
 export interface Block {
   /** stable id for editor bookkeeping */
   id: string
+  /** 跨会话持久化块 ID（来自 w14:paraId 或 customXml/binder-anchors.xml） */
+  persistedBlockId?: string | null
   type: BlockType
   /**
    * Index of the top-level element in <w:body> of the ORIGINAL document.xml.
@@ -1841,6 +1843,8 @@ export interface ThemeColors {
 
 export interface ParsedDoc {
   blocks: Block[]
+  /** 跨会话持久化非段落块锚点（来自 customXml/binder-anchors.xml） */
+  binderAnchors?: Array<{ docxIndex: number; kind: string; blockId: string; fingerprint: string }>
   /** comments from word/comments.xml, in file order */
   comments: CommentInfo[]
   /** footnotes from word/footnotes.xml (separators excluded), file order */

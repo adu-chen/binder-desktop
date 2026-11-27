@@ -9,6 +9,7 @@ import { assistStore } from "../store/assistStore";
 import { tabsStore } from "../store/tabsStore";
 import { fetchDocs } from "./wsService";
 import { clearDocProjection } from "./docService";
+import { clearAllDocxV2Sessions } from "../docxEngine/v2SessionStore";
 import { hydrateAgentHistory, resetAgServiceState } from "./agService";
 import { persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessionSnapshots } from "./edService";
 
@@ -18,6 +19,7 @@ import { persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessio
  */
 function resetDownstreamStores() {
   clearDocProjection();
+  clearAllDocxV2Sessions();
   resetAgServiceState();
   assistStore.close();
   wsStore.reset();

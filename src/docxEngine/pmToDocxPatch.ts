@@ -29,9 +29,20 @@ import {
   COMMENTS_PART_PATH,
   ensureCommentsPackageEntries,
 } from "./commentsPatch";
-import { encodeFnPlotAlt } from "../components/ed/extensions/ResizableImage";
+import { encodeFnPlotAlt, encodeVisualAssetAlt, type VisualAssetKind } from "../components/ed/extensions/ResizableImage";
 import type { DocxV2CommentItem } from "./v2SessionStore";
 import type { CellBorders, TableBorders, TabStop } from "./types";
+import {
+  BINDER_ANCHORS_CONTENT_TYPE,
+  BINDER_ANCHORS_PART_PATH,
+  BINDER_ANCHORS_REL_TYPE,
+  W14_NAMESPACE,
+  blockIdToParaIdHex,
+  buildBinderAnchorsXml,
+  computeBlockAnchorFingerprint,
+  ensureParaIdOnParagraphXml,
+  type BinderAnchorEntry,
+} from "./blockAnchors";
 
 const IMAGE_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 const HYPERLINK_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
@@ -48,6 +59,7 @@ const XMLNS_BY_PREFIX: Record<string, string> = {
   m: "http://schemas.openxmlformats.org/officeDocument/2006/math",
   v: "urn:schemas-microsoft-com:vml",
   c: "http://schemas.openxmlformats.org/drawingml/2006/chart",
+  w14: W14_NAMESPACE,
 };
 
 const DEFAULT_NUMBERING_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -323,8 +335,14 @@ async function buildImageRunXml(ctx: PackagePatchContext, imgNode: JSONContent):
   const cy = Math.max(95250, Math.round(heightPx * 9525));
 
   const fnPlotSpec = typeof attrs.fnPlotSpec === "string" && attrs.fnPlotSpec.trim() ? attrs.fnPlotSpec.trim() : null;
+  const visualKind = attrs.visualKind === "mermaid" || attrs.visualKind === "svg" || attrs.visualKind === "chart"
+    ? (attrs.visualKind as VisualAssetKind)
+    : null;
+  const visualSpec = typeof attrs.visualSpec === "string" && attrs.visualSpec.trim() ? attrs.visualSpec : null;
   const rawAlt = typeof attrs.alt === "string" ? attrs.alt : "";
-  const descrText = fnPlotSpec ? encodeFnPlotAlt(rawAlt, fnPlotSpec) : rawAlt;
+  const descrText = fnPlotSpec
+    ? encodeFnPlotAlt(rawAlt, fnPlotSpec)
+    : (visualKind && visualSpec ? encodeVisualAssetAlt(rawAlt, { kind: visualKind, spec: visualSpec }) : rawAlt);
   const descrAttr = descrText ? ` descr="${escapeXml(descrText)}"` : "";
 
   const cropL = Math.max(0, Math.min(45, Number(attrs.cropLeft ?? 0) || 0)) * 1000;
@@ -600,8 +618,17 @@ function imageNodeChangedFromOoxml(imgOrig: string, imgNode: JSONContent): boole
   const attrs = imgNode.attrs ?? {};
   if (attrs.ooxmlOriginalXml === null) return true;
   const fnPlotSpec = typeof attrs.fnPlotSpec === "string" && attrs.fnPlotSpec.trim() ? attrs.fnPlotSpec.trim() : null;
+  const visualKind = attrs.visualKind === "mermaid" || attrs.visualKind === "svg" || attrs.visualKind === "chart"
+    ? (attrs.visualKind as VisualAssetKind)
+    : null;
+  const visualSpec = typeof attrs.visualSpec === "string" && attrs.visualSpec.trim() ? attrs.visualSpec : null;
   if (fnPlotSpec) {
     const expectedDescr = escapeXml(encodeFnPlotAlt(typeof attrs.alt === "string" ? attrs.alt : "", fnPlotSpec));
+    if (!imgOrig.includes(`descr="${expectedDescr}"`)) return true;
+  } else if (visualKind && visualSpec) {
+    const expectedDescr = escapeXml(
+      encodeVisualAssetAlt(typeof attrs.alt === "string" ? attrs.alt : "", { kind: visualKind, spec: visualSpec }),
+    );
     if (!imgOrig.includes(`descr="${expectedDescr}"`)) return true;
   } else if (typeof attrs.alt === "string" && attrs.alt.trim()) {
     const escapedAlt = escapeXml(attrs.alt.trim());
@@ -745,7 +772,14 @@ function buildRunXml(node: JSONContent): string {
     }
   }
   const rpr = rprParts.length ? `<w:rPr>${rprParts.join("")}</w:rPr>` : "";
-  return `<w:r>${rpr}<w:t xml:space="preserve">${escapeXml(node.text)}</w:t></w:r>`;
+  if (!node.text.includes("\t")) {
+    return `<w:r>${rpr}<w:t xml:space="preserve">${escapeXml(node.text)}</w:t></w:r>`;
+  }
+  const runBody = node.text
+    .split("\t")
+    .map((segment) => (segment ? `<w:t xml:space="preserve">${escapeXml(segment)}</w:t>` : ""))
+    .join("<w:tab/>");
+  return `<w:r>${rpr}${runBody}</w:r>`;
 }
 
 function serializeTabsXml(rawTabs: unknown): string {
@@ -1067,6 +1101,31 @@ export async function patchDocxFromPmJson(
   let insertedBlocks = 0;
 
   const outFragments: string[] = [];
+  const usedParaIds = new Set<string>();
+  const binderAnchors: BinderAnchorEntry[] = [];
+
+  const pushFragmentWithAnchor = (node: JSONContent, fragment: string) => {
+    const attrs = node.attrs ?? {};
+    const blockId = typeof attrs.blockId === "string" && attrs.blockId.trim() ? attrs.blockId.trim() : null;
+    const nodeType = node.type ?? "paragraph";
+    const isParagraphXml = /^\s*<w:p(?:\s|>|\/)/.test(fragment);
+    if (isParagraphXml && (nodeType === "paragraph" || nodeType === "heading")) {
+      const paraIdHex = blockIdToParaIdHex(blockId, usedParaIds);
+      ctx.neededNamespaces.add("w14");
+      outFragments.push(ensureParaIdOnParagraphXml(fragment, paraIdHex));
+      return;
+    }
+    const docxIndex = outFragments.length;
+    outFragments.push(fragment);
+    if (blockId) {
+      binderAnchors.push({
+        docxIndex,
+        kind: nodeType,
+        blockId,
+        fingerprint: computeBlockAnchorFingerprint(nodeType, extractPlainTextFromPmNode(node)),
+      });
+    }
+  };
 
   for (const node of flatNodes) {
     const attrs = node.attrs ?? {};
@@ -1084,11 +1143,11 @@ export async function patchDocxFromPmJson(
       }
       const isEditableTextBox = attrs.docxProtectedKind === "textbox" || attrs.binderAuthored === "1";
       if (origXml && (!isEditableTextBox || extractPlainTextFromOoxml(origXml) === extractPlainTextFromPmNode(node))) {
-        outFragments.push(origXml);
+        pushFragmentWithAnchor(node, origXml);
         preservedByteIdentical += 1;
         continue;
       }
-      outFragments.push(buildProtectedObjectBlockXml(ctx, node));
+      pushFragmentWithAnchor(node, buildProtectedObjectBlockXml(ctx, node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;
       continue;
@@ -1103,13 +1162,13 @@ export async function patchDocxFromPmJson(
           ? imgNode.attrs.ooxmlOriginalXml
           : origXml);
       if (imgOrig && !imageNodeChangedFromOoxml(imgOrig, imgNode)) {
-        outFragments.push(imgOrig);
+        pushFragmentWithAnchor(node, imgOrig);
         preservedByteIdentical += 1;
         continue;
       }
       const ppr = buildParagraphPPr(node);
       const drawingRun = await buildImageRunXml(ctx, imgNode);
-      outFragments.push(`<w:p>${ppr}${drawingRun}</w:p>`);
+      pushFragmentWithAnchor(node, `<w:p>${ppr}${drawingRun}</w:p>`);
       if (imgOrig || origXml) patchedBlocks += 1;
       else insertedBlocks += 1;
       continue;
@@ -1118,9 +1177,9 @@ export async function patchDocxFromPmJson(
     // 3. 分页符 / 水平分隔线原生序列化
     if (node.type === "horizontalRule") {
       if (attrs.dataPageBreak === "1") {
-        outFragments.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+        pushFragmentWithAnchor(node, '<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
       } else {
-        outFragments.push('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CBD5E1"/></w:pBdr></w:pPr></w:p>');
+        pushFragmentWithAnchor(node, '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CBD5E1"/></w:pBdr></w:pPr></w:p>');
       }
       insertedBlocks += 1;
       continue;
@@ -1141,16 +1200,29 @@ export async function patchDocxFromPmJson(
     if (node.type === "codeBlock") {
       const rawText = extractPlainTextFromPmNode(node);
       const lines = rawText.split("\n");
+      const codePPr =
+        `<w:pPr>`
+        + `<w:pStyle w:val="CodeBlock"/>`
+        + `<w:pBdr><w:left w:val="single" w:sz="12" w:space="6" w:color="CBD5E1"/></w:pBdr>`
+        + `<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>`
+        + `<w:spacing w:before="40" w:after="40" w:line="260" w:lineRule="auto"/>`
+        + `<w:ind w:left="180" w:right="180"/>`
+        + `</w:pPr>`;
+      const codeRPr = `<w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr>`;
       for (const line of lines) {
-        outFragments.push(
-          `<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/></w:rPr><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`,
-        );
+        const lineBody = line.includes("\t")
+          ? line
+            .split("\t")
+            .map((segment) => (segment ? `<w:t xml:space="preserve">${escapeXml(segment)}</w:t>` : ""))
+            .join("<w:tab/>")
+          : `<w:t xml:space="preserve">${escapeXml(line)}</w:t>`;
+        outFragments.push(`<w:p>${codePPr}<w:r>${codeRPr}${lineBody}</w:r></w:p>`);
       }
       insertedBlocks += 1;
       continue;
     }
 
-    // 5. 段落/标题：未改块字节保留；含公式/新图/新超链接/新列表或内容/格式变更均原生 OOXML 写回（零回退）
+    // 5. 段落/标题：未改块字节保留（缺失 w14:paraId 时仅在开标签补写持久化锚点）；含公式/新图/新超链接/新列表或内容/格式变更均原生 OOXML 写回（零回退）
     if (node.type === "paragraph" || node.type === "heading") {
       const hasDynamic = paragraphHasDynamicInlineOrNewList(node, origXml);
       const pmText = extractPlainTextFromPmNode(node);
@@ -1163,11 +1235,11 @@ export async function patchDocxFromPmJson(
         && extractPlainTextFromOoxml(origXml) === pmText
         && !paragraphFormattingDiffers(origXml, node)
       ) {
-        outFragments.push(origXml);
+        pushFragmentWithAnchor(node, origXml);
         preservedByteIdentical += 1;
         continue;
       }
-      outFragments.push(await buildParagraphXmlAsync(ctx, node));
+      pushFragmentWithAnchor(node, await buildParagraphXmlAsync(ctx, node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;
       continue;
@@ -1181,11 +1253,11 @@ export async function patchDocxFromPmJson(
         && extractPlainTextFromOoxml(origXml) === pmTableText
         && !tableFormattingDiffers(origXml, node)
       ) {
-        outFragments.push(origXml);
+        pushFragmentWithAnchor(node, origXml);
         preservedByteIdentical += 1;
         continue;
       }
-      outFragments.push(buildTableXml(node));
+      pushFragmentWithAnchor(node, buildTableXml(node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;
       continue;
@@ -1193,32 +1265,48 @@ export async function patchDocxFromPmJson(
 
     // 7. 可编辑高级块节点（columnChart / shape / callout / coverPage / tocBlock）：始终按最新节点状态原生写回，避免重开编辑被旧 origXml 吞掉
     if (node.type === "columnChart") {
-      outFragments.push(buildColumnChartBlockXml(ctx, node));
+      pushFragmentWithAnchor(node, buildColumnChartBlockXml(ctx, node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;
     } else if (node.type === "shape") {
-      outFragments.push(buildShapeBlockXml(ctx, node));
+      pushFragmentWithAnchor(node, buildShapeBlockXml(ctx, node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;
     } else if (node.type === "callout") {
-      outFragments.push(await buildCalloutBlockXml(ctx, node));
+      pushFragmentWithAnchor(node, await buildCalloutBlockXml(ctx, node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;
     } else if (node.type === "coverPage") {
-      outFragments.push(buildCoverPageBlockXml(node));
+      pushFragmentWithAnchor(node, buildCoverPageBlockXml(node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;
     } else if (node.type === "tocBlock") {
-      outFragments.push(buildTocBlockXml(node));
+      pushFragmentWithAnchor(node, buildTocBlockXml(node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;
     } else if (origXml) {
-      outFragments.push(origXml);
+      pushFragmentWithAnchor(node, origXml);
       preservedByteIdentical += 1;
     } else {
-      outFragments.push(buildParagraphXml(node));
+      pushFragmentWithAnchor(node, buildParagraphXml(node));
       insertedBlocks += 1;
     }
+  }
+
+  if (binderAnchors.length > 0) {
+    zip.file(BINDER_ANCHORS_PART_PATH, buildBinderAnchorsXml(binderAnchors));
+    ctx.contentTypesXml = ensureContentTypeOverride(
+      ctx.contentTypesXml,
+      `/${BINDER_ANCHORS_PART_PATH}`,
+      BINDER_ANCHORS_CONTENT_TYPE,
+    );
+    ctx.ctDirty = true;
+    ctx.relsXml = ensureRelationship(
+      ctx.relsXml,
+      BINDER_ANCHORS_REL_TYPE,
+      `../${BINDER_ANCHORS_PART_PATH}`,
+    );
+    ctx.relsDirty = true;
   }
 
   if (ctx.needNumbering && !zip.file("word/numbering.xml")) {

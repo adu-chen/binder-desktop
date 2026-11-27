@@ -6,6 +6,9 @@ import { workspaceShell } from "../store/workspaceShell";
 import { listActiveTables } from "./edTableOps";
 import { projectDocumentImages } from "./edImageOps";
 import { getActiveDocumentContent, getActiveEditor, getActiveEditorBinding } from "./edLocate";
+import { extractHeadlessBlockSnapshots } from "./edHeadlessPm";
+import { getDocxV2Session } from "../docxEngine/v2SessionStore";
+import type { JSONContent } from "@tiptap/core";
 import { projectAgentEditableBlocks } from "./edBlockOps";
 import type { ReferencePayload } from "./referencePayload";
 
@@ -49,6 +52,24 @@ export interface AgentContextFacts {
     effectStatus?: DiffEffectStatus;
     saved: boolean;
   }[];
+}
+
+function attachHeadlessStructuredSnapshots(snapshots: AgentOpenDocSnapshot[]): AgentOpenDocSnapshot[] {
+  return snapshots.map((snap) => {
+    if (snap.source !== "headless_editor_session" || snap.editFormat !== "html" || snap.blockSnapshots?.length) {
+      return snap;
+    }
+    let pmDoc: JSONContent | null = getDocxV2Session(snap.relPath)?.pmDoc ?? null;
+    if (!pmDoc) {
+      try {
+        const parsed = JSON.parse(snap.content) as JSONContent;
+        if (parsed && typeof parsed === "object" && parsed.type === "doc") pmDoc = parsed;
+      } catch {
+        pmDoc = null;
+      }
+    }
+    return pmDoc ? { ...snap, blockSnapshots: extractHeadlessBlockSnapshots(pmDoc) } : snap;
+  });
 }
 
 /**
@@ -295,8 +316,15 @@ export function collectAgentContextV2(
   const workspaceId = workspaceShell.getSnapshot().activeWorkspace?.workspaceId;
   if (!workspaceId || (previous && previous.workspaceId !== workspaceId)) throw snapshotError("AG_CONTEXT_FACTS_IDENTITY_MISMATCH", "工作区已切换，请重新提交");
   const initial = edStore.getSnapshot();
-  // ED keeps closed sessions as caches. Only tabs and the live active path prove an open resource.
-  const openPaths = new Set([...tabsStore.getSnapshot().tabs.filter((t) => t.kind === "doc").map((t) => t.path), ...(initial.openPath ? [initial.openPath] : [])]);
+  // ED keeps closed sessions as caches. Only tabs, the live active path, and active headless LogicalState prove a live resource.
+  const headlessPaths = Object.entries(initial.sessions)
+    .filter(([, s]) => Boolean(s.isHeadless && s.content !== null))
+    .map(([p]) => p);
+  const openPaths = new Set([
+    ...tabsStore.getSnapshot().tabs.filter((t) => t.kind === "doc").map((t) => t.path),
+    ...headlessPaths,
+    ...(initial.openPath ? [initial.openPath] : []),
+  ]);
   if (!previous && target.relPath) openPaths.add(target.relPath);
   const allPaths = new Set([...openPaths, ...(previous?.openResources.map((r) => r.relPath) ?? [])]);
   const wanted = new Set(allDocuments ? [...openPaths] : requested);
@@ -331,7 +359,9 @@ export function collectAgentContextV2(
           snapshot = edStore.getOpenSnapshots("active_editor_session", relPath)[0];
         }
       } else {
-        snapshot = edStore.getOpenSnapshots("active_editor_session", relPath)[0];
+        snapshot = attachHeadlessStructuredSnapshots(
+          edStore.getOpenSnapshots("active_editor_session", relPath),
+        )[0];
       }
       if (snapshot) availability = "ready";
     }
@@ -462,7 +492,7 @@ export function collectOpenDocSnapshots(target?: ActiveDocTarget): AgentOpenDocS
     editFormat: ed.editFormat,
     contentFormat: ed.contentFormat,
   };
-  if (!activeTarget.relPath) return edStore.getOpenSnapshots("active_editor_session");
+  if (!activeTarget.relPath) return attachHeadlessStructuredSnapshots(edStore.getOpenSnapshots("active_editor_session"));
 
   flushBoundActiveEditor(ed);
 
@@ -474,7 +504,7 @@ export function collectOpenDocSnapshots(target?: ActiveDocTarget): AgentOpenDocS
       throw snapshotError("AG_ACTIVE_SNAPSHOT_REQUIRED", "当前打开文档无法序列化，已阻断代理回合");
     }
     edStore.updateContent(activeTarget.relPath, activeContent);
-    return attachActiveStructuredSnapshots(edStore.getOpenSnapshots(), activeTarget.relPath);
+    return attachHeadlessStructuredSnapshots(attachActiveStructuredSnapshots(edStore.getOpenSnapshots(), activeTarget.relPath));
   }
 
   latest = edStore.getSnapshot();

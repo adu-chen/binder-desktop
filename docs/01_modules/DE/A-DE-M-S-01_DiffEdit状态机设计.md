@@ -58,7 +58,7 @@ terminal_states: Accepted, Rejected, Expired, GenFailed
 | Pending | userAccept | 目标已有 LogicalState 且本卡全部目标仍匹配各自 after fingerprint | Accepted | status=accepted（不可逆）；ED 立即复位本卡 GreenReview；不触发 SM-WS-02，后续仅由用户 save 落盘；同批其他卡不变 |
 | Pending | userSave | 目标已有 LogicalState 且本卡全部目标仍匹配各自 after fingerprint | Accepted | 保存即接受：逐卡置 accepted/awaiting_save 时立即复位该卡 GreenReview，再经 SM-WS-01 写盘；成功回 saved，失败保留 awaiting_save |
 | Pending | userAccept / userSave | DiffCard 显式接受或保存时发现本卡任一目标已偏离 after fingerprint | Expired | 只使本卡失效；ED 立即复位该卡装饰；保留当前 LogicalState并标记 `document_revision_advanced`，保存当前内容仍可继续 |
-| Pending | userAccept | draft_mode=background 且目标文档未打开 | Accepted | status=accepted（不可逆）；触发 SM-WS-02 accepted（后台 apply 路径） |
+| Pending | userAccept | draft_mode=background 且目标文档无 LogicalState（仅限无前端编辑模型的后台格式，如当前后台 PPTX），且 `base_disk_hash` 与当前磁盘哈希一致 | Accepted | status=accepted（不可逆）；触发 SM-WS-02 accepted（后台 apply 路径，强制携带 loaded_baseline 守卫；哈希偏离必返 `WS_SAVE_CONFLICT`，严禁静默覆盖） |
 | Pending | userReject | 目标已有 LogicalState，且本卡全部目标仍匹配各自 after fingerprint | Rejected | status=rejected；只以本卡 before/反向操作单事务恢复本卡目标；同批其他目标保持，ED 装饰复位，不落盘 |
 | Pending | userReject | 目标无 LogicalState | Rejected | status=rejected；解除 DiffCard 临时挂载，不写文件 |
 | Pending | userReject | block_ops 当前节点与 afterNode fingerprint 不匹配 | Pending（视觉 conflict） | 不提交不可逆 reject；保留当前 LogicalState，提示目标已被后置编辑 |

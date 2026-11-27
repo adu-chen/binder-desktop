@@ -498,3 +498,47 @@ pub(crate) fn validate_docx_bytes(bytes: &[u8]) -> OoxmlValidationReport {
 
     OoxmlValidationReport::from_errors(errors)
 }
+
+#[cfg(test)]
+mod anchor_validation_tests {
+    use super::*;
+    use std::io::Write;
+
+    // covers: BR-DOC-DATA-002
+    #[test]
+    fn validates_docx_with_w14_para_id_and_binder_anchors_custom_xml() {
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut cursor);
+            let opts = zip::write::FileOptions::default();
+            zip.start_file("[Content_Types].xml", opts).unwrap();
+            zip.write_all(
+                br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/customXml/binder-anchors.xml" ContentType="application/xml"/></Types>"#,
+            )
+            .unwrap();
+            zip.start_file("_rels/.rels", opts).unwrap();
+            zip.write_all(
+                br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#,
+            )
+            .unwrap();
+            zip.start_file("word/_rels/document.xml.rels", opts).unwrap();
+            zip.write_all(
+                br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../customXml/binder-anchors.xml"/></Relationships>"#,
+            )
+            .unwrap();
+            zip.start_file("word/document.xml", opts).unwrap();
+            zip.write_all(
+                br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body><w:p w14:paraId="1A2B3C4D"><w:r><w:t>Hello</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>"#,
+            )
+            .unwrap();
+            zip.start_file("customXml/binder-anchors.xml", opts).unwrap();
+            zip.write_all(
+                br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><binderAnchors version="1"><anchor docxIndex="1" kind="table" blockId="b_x_99887766" fingerprint="table:AABBCCDD"/></binderAnchors>"#,
+            )
+            .unwrap();
+            zip.finish().unwrap();
+        }
+        let report = validate_docx_bytes(&cursor.into_inner());
+        assert!(report.ok, "OOXML validation errors: {:?}", report.errors);
+    }
+}

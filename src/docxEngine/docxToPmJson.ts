@@ -8,8 +8,16 @@ import type {
   TableCell,
   TableModel,
 } from "./types";
-import { decodeFnPlotSpecFromAlt } from "../components/ed/extensions/ResizableImage";
+import { decodeFnPlotSpecFromAlt, decodeVisualAssetMetaFromAlt } from "../components/ed/extensions/ResizableImage";
 import { ommlToLatex } from "./math";
+import {
+  allocateUniqueNonParaBlockId,
+  allocateUniqueParaBlockId,
+  computeBlockAnchorFingerprint,
+  createAnchorResolver,
+  extractParaBlockIdFromXml,
+  type BinderAnchorEntry,
+} from "./blockAnchors";
 
 function decodeXmlEntities(raw: string): string {
   return raw
@@ -425,6 +433,7 @@ function detectCalloutStyle(block: Block): { borderColor: string; bgColor: strin
 export interface ParsedDocxForPm {
   blocks: readonly Block[];
   sections?: readonly SectionInfo[];
+  binderAnchors?: readonly BinderAnchorEntry[];
 }
 
 export interface DocxToPmOptions {
@@ -590,6 +599,11 @@ function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = fals
         imgAttrs.alt = descr;
         const spec = decodeFnPlotSpecFromAlt(descr);
         if (spec) imgAttrs.fnPlotSpec = spec;
+        const visualMeta = decodeVisualAssetMetaFromAlt(descr);
+        if (visualMeta) {
+          imgAttrs.visualKind = visualMeta.kind;
+          imgAttrs.visualSpec = visualMeta.spec;
+        }
       }
       out.push({ type: "image", attrs: imgAttrs });
       continue;
@@ -953,8 +967,9 @@ export function docxModelToPmJson(
         }
       }
 
-      // 2) 连续带左粗框+底纹的提示框段落聚合还原为 callout 容器
-      const calloutStyle = detectCalloutStyle(block);
+      // 2) 连续带左粗框+底纹的提示框段落聚合还原为 callout 容器（显式 CodeBlock 样式优先归入代码块）
+      const isExplicitCodeStyle = /^(code|codeblock|sourcecode|verbatim|preformatted)$/i.test(block.styleId ?? "");
+      const calloutStyle = isExplicitCodeStyle ? null : detectCalloutStyle(block);
       if (calloutStyle) {
         const calloutParas: JSONContent[] = [];
         let cursor = blockIdx;
@@ -1077,6 +1092,11 @@ export function docxModelToPmJson(
           imgAttrs.alt = docPrDescr;
           const restoredFnPlotSpec = decodeFnPlotSpecFromAlt(docPrDescr);
           if (restoredFnPlotSpec) imgAttrs.fnPlotSpec = restoredFnPlotSpec;
+          const restoredVisual = decodeVisualAssetMetaFromAlt(docPrDescr);
+          if (restoredVisual) {
+            imgAttrs.visualKind = restoredVisual.kind;
+            imgAttrs.visualSpec = restoredVisual.spec;
+          }
         } else if (block.label) {
           imgAttrs.alt = block.label;
         }
@@ -1167,9 +1187,97 @@ export function docxModelToPmJson(
     topContent.push({ type: "paragraph", attrs: { blockId: allocBlockId() } });
   }
 
+  // DOCX2-BLOCK-ID-HEADLESS-LOGICALSTATE-01（BR-DOC-DATA-002 / BR-ED-DATA-001）：
+  // 统一把临时序号替换为跨会话持久化 blockId：
+  // - 段落/标题（<w:p>）优先继承 w14:paraId（b_p_<HEX8>）；
+  // - 非段落顶级块优先继承 customXml/binder-anchors.xml（docxIndex+kind → kind+fingerprint 回退）；
+  // - 表格单元格及单元格段落派生自稳定 tableBlockId，确保重开后全树 100% 稳定。
+  const blockByDocxIndex = new Map<number, Block>();
+  for (const b of parsed.blocks) {
+    if (b.docxIndex !== null && !blockByDocxIndex.has(b.docxIndex)) {
+      blockByDocxIndex.set(b.docxIndex, b);
+    }
+  }
+  const usedBlockIds = new Set<string>();
+  const anchorResolver = createAnchorResolver(parsed.binderAnchors ?? []);
+
+  const extractPmPlainText = (node: JSONContent): string => {
+    if (typeof node.text === "string") return node.text;
+    if (!Array.isArray(node.content)) return "";
+    return node.content.map(extractPmPlainText).join("");
+  };
+
+  const parseDocxIndexAttr = (node: JSONContent): number | null => {
+    const raw = node.attrs?.docxIndex;
+    if (raw === null || raw === undefined || raw === "") return null;
+    const n = Number.parseInt(String(raw), 10);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  const assignListIds = (listNode: JSONContent): string | null => {
+    let firstItemParaId: string | null = null;
+    for (const item of listNode.content ?? []) {
+      if (item.type !== "listItem") continue;
+      let itemParaId: string | null = null;
+      for (const child of item.content ?? []) {
+        if (child.type === "paragraph" || child.type === "heading") {
+          const idx = parseDocxIndexAttr(child);
+          const srcBlock = idx !== null ? blockByDocxIndex.get(idx) : undefined;
+          const preferred = srcBlock?.persistedBlockId ?? extractParaBlockIdFromXml(srcBlock?.originalXml);
+          const id = allocateUniqueParaBlockId(preferred, usedBlockIds);
+          child.attrs = { ...(child.attrs ?? {}), blockId: id };
+          if (!itemParaId) itemParaId = id;
+        } else if (child.type === "bulletList" || child.type === "orderedList") {
+          assignListIds(child);
+        }
+      }
+      const liPreferred = itemParaId ? `${itemParaId}_li` : null;
+      const liId = allocateUniqueNonParaBlockId(liPreferred, usedBlockIds);
+      item.attrs = { ...(item.attrs ?? {}), blockId: liId };
+      if (!firstItemParaId && itemParaId) firstItemParaId = itemParaId;
+    }
+    const listPreferred = firstItemParaId ? `${firstItemParaId}_list` : null;
+    const listId = allocateUniqueNonParaBlockId(listPreferred, usedBlockIds);
+    listNode.attrs = { ...(listNode.attrs ?? {}), blockId: listId };
+    return firstItemParaId;
+  };
+
+  for (const node of topContent) {
+    const type = node.type ?? "paragraph";
+    const docxIdx = parseDocxIndexAttr(node);
+    if (type === "paragraph" || type === "heading") {
+      const srcBlock = docxIdx !== null ? blockByDocxIndex.get(docxIdx) : undefined;
+      const preferred = srcBlock?.persistedBlockId ?? extractParaBlockIdFromXml(srcBlock?.originalXml);
+      const id = allocateUniqueParaBlockId(preferred, usedBlockIds);
+      node.attrs = { ...(node.attrs ?? {}), blockId: id };
+    } else if (type === "bulletList" || type === "orderedList") {
+      assignListIds(node);
+    } else {
+      const fp = computeBlockAnchorFingerprint(type, extractPmPlainText(node));
+      const matched = anchorResolver.match(docxIdx, type, fp);
+      const id = allocateUniqueNonParaBlockId(matched, usedBlockIds);
+      node.attrs = { ...(node.attrs ?? {}), blockId: id };
+      if (type === "table") {
+        const rows = Array.isArray(node.content) ? node.content : [];
+        rows.forEach((row, rIdx) => {
+          const cells = Array.isArray(row.content) ? row.content : [];
+          cells.forEach((cell, cIdx) => {
+            const cellId = allocateUniqueNonParaBlockId(`${id}_c_${rIdx}_${cIdx}`, usedBlockIds);
+            cell.attrs = { ...(cell.attrs ?? {}), blockId: cellId };
+            const paras = Array.isArray(cell.content) ? cell.content : [];
+            paras.forEach((p, pIdx) => {
+              const pId = allocateUniqueParaBlockId(`${id}_p_${rIdx}_${cIdx}_${pIdx}`, usedBlockIds);
+              p.attrs = { ...(p.attrs ?? {}), blockId: pId };
+            });
+          });
+        });
+      }
+    }
+  }
+
   return {
     doc: { type: "doc", content: topContent },
-    blockCount: blockSeq,
+    blockCount: usedBlockIds.size || blockSeq,
     tableCount,
     protectedCount,
   };

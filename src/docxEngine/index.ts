@@ -2,6 +2,20 @@ export * from './types'
 export { deobfuscateOdttf, isSfnt, parseFontTable, readEmbeddedFonts } from './font-table'
 export { decodeEntities } from './parse-xml-text'
 export { parseDocx, styleRunFormat, type ParseExtras } from './parse'
+export {
+  BINDER_ANCHORS_PART_PATH,
+  W14_NAMESPACE,
+  allocateUniqueNonParaBlockId,
+  allocateUniqueParaBlockId,
+  blockIdToParaIdHex,
+  buildBinderAnchorsXml,
+  computeBlockAnchorFingerprint,
+  createAnchorResolver,
+  ensureParaIdOnParagraphXml,
+  extractParaBlockIdFromXml,
+  parseBinderAnchorsXml,
+  type BinderAnchorEntry,
+} from './blockAnchors'
 export { loadDocxZip } from './zip-load'
 export { parseRels, resolveMainDocumentPath } from './parse-package'
 export {
@@ -93,6 +107,7 @@ export {
   type HeaderFooterPartKind,
 } from './headerFooterPatch'
 export {
+  clearAllDocxV2Sessions,
   clearDocxV2Session,
   commitDocxV2SavedBytes,
   deleteDocxV2Comment,

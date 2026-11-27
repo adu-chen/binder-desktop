@@ -524,6 +524,14 @@ const MIGRATIONS: &[Migration] = &[
             task_run_id TEXT NOT NULL
         );",
     },
+    Migration {
+        version: 24,
+        // DOCX2-BLOCK-ID-HEADLESS-LOGICALSTATE-01:
+        // 1) ed_session_snapshots.session_mode 区分 ui_tab 与无头逻辑会话 headless（兼容未来 PPTX/XLSX 扩展）；
+        // 2) diff_payloads.base_disk_hash 为后台落盘路径提供全格式强制基线哈希守卫。
+        sql: "ALTER TABLE ed_session_snapshots ADD COLUMN session_mode TEXT NOT NULL DEFAULT 'ui_tab';
+              ALTER TABLE diff_payloads ADD COLUMN base_disk_hash TEXT;",
+    },
 ];
 
 fn now_millis() -> i64 {
@@ -1241,5 +1249,40 @@ mod tests {
             )
             .unwrap();
         assert_eq!(legacy_ps, None);
+    }
+
+    // covers: BR-SYS-PERSIST-001, BR-CORE-STATE-002
+    #[test]
+    fn migration_v24_adds_session_mode_and_base_disk_hash() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_to(&mut conn, 23);
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws1','/w',1,0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ed_session_snapshots (workspace_id, rel_path, content, edit_format, content_format, dirty, session_version, content_hash, updated_at) VALUES ('ws1','a.md','hi','markdown','text',1,1,'h1',10)",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(migrate(&mut conn).unwrap(), latest());
+        let mode: String = conn
+            .query_row(
+                "SELECT session_mode FROM ed_session_snapshots WHERE workspace_id='ws1' AND rel_path='a.md'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(mode, "ui_tab");
+        let hash_col_exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('diff_payloads') WHERE name='base_disk_hash'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(hash_col_exists, 1);
     }
 }

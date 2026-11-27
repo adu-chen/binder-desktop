@@ -17,11 +17,13 @@ fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
-/// 取回的落盘载荷（accept 落盘所需：目标相对路径 + 提案后内容 + 样式操作序列可空）。
+/// 取回的落盘载荷（accept 落盘所需：目标相对路径 + 提案后内容 + 基线快照/磁盘哈希 + 样式操作序列可空）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredPayload {
     pub rel_path: String,
     pub after_content: Vec<u8>,
+    pub before_snapshot: Option<String>,
+    pub base_disk_hash: Option<String>,
     pub is_new_doc: bool,
     /// 样式操作序列（StyleOp JSON，可空；PI-ED-11——审阅呈现与未来样式 apply 语义载体）。
     pub style_ops: Option<String>,
@@ -44,16 +46,21 @@ pub fn persist_payload(
     payload_ref: &str,
     payload: &DiffPayload,
 ) -> rusqlite::Result<()> {
+    let base_disk_hash = payload
+        .before_snapshot
+        .as_deref()
+        .map(|before| crate::workspace::save::content_hash(before.as_bytes()).to_string());
     conn.execute(
         "INSERT OR REPLACE INTO diff_payloads \
-         (payload_ref, workspace_id, rel_path, after_content, before_snapshot, is_new_doc, style_ops, created_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+         (payload_ref, workspace_id, rel_path, after_content, before_snapshot, base_disk_hash, is_new_doc, style_ops, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         rusqlite::params![
             payload_ref,
             payload.target.workspace_id,
             payload.target.rel_path,
             payload.after_content,
             payload.before_snapshot,
+            base_disk_hash,
             payload.is_new_doc as i64,
             payload.style_ops,
             now_millis(),
@@ -111,7 +118,7 @@ pub fn persist_proposal_batch(
 pub fn load_payload_for_diff(conn: &Connection, diff_id: &str) -> Result<StoredPayload, IpcError> {
     let row = conn
         .query_row(
-            "SELECT p.rel_path, p.after_content, p.is_new_doc, p.style_ops \
+            "SELECT p.rel_path, p.after_content, p.before_snapshot, p.base_disk_hash, p.is_new_doc, p.style_ops \
              FROM pending_diffs d JOIN diff_payloads p ON d.payload_ref = p.payload_ref \
              WHERE d.diff_id = ?1",
             [diff_id],
@@ -119,8 +126,10 @@ pub fn load_payload_for_diff(conn: &Connection, diff_id: &str) -> Result<StoredP
                 Ok(StoredPayload {
                     rel_path: r.get(0)?,
                     after_content: r.get(1)?,
-                    is_new_doc: r.get::<_, i64>(2)? != 0,
-                    style_ops: r.get(3)?,
+                    before_snapshot: r.get(2)?,
+                    base_disk_hash: r.get(3)?,
+                    is_new_doc: r.get::<_, i64>(4)? != 0,
+                    style_ops: r.get(5)?,
                 })
             },
         )

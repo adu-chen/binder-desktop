@@ -226,14 +226,19 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
         .as_ref()
         .map(|s| s.source == "open_editor_session")
         .unwrap_or(false);
+    let target_is_headless_session = snapshot
+        .as_ref()
+        .map(|s| s.source == "headless_editor_session")
+        .unwrap_or(false);
     if target_exists
         && is_docx_rel_path(&rel_path)
         && !target_is_current_editor
         && !target_is_open_session
+        && !target_is_headless_session
     {
         return Err(IpcError::new(
             "AG_BDOCX_EDIT_REQUIRES_OPEN_EDITOR",
-            "BDocx 修改必须先打开为编辑器会话后生成，避免后台裁决把 HTML 当 docx 字节写入。",
+            "BDocx 修改必须先建立活动、已打开或无头 LogicalState 会话后生成，避免后台裁决把 HTML 当 docx 字节写入。",
             false,
             false,
         ));
@@ -263,8 +268,11 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
         ));
     }
     if edit_operation == AgentEditOperation::BlockOps
-        && (!target_is_current_editor
-            || snapshot.as_ref().map(|current| current.source.as_str()) != Some("active_editor")
+        && ((!target_is_current_editor && !target_is_headless_session)
+            || !matches!(
+                snapshot.as_ref().map(|current| current.source.as_str()),
+                Some("active_editor" | "headless_editor_session")
+            )
             || snapshot
                 .as_ref()
                 .map(|current| current.content_format.as_str())
@@ -272,7 +280,7 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
     {
         return Err(IpcError::new(
             "AG_BLOCK_OPERATION_REQUIRES_ACTIVE_EDITOR",
-            "富文档结构化块修改仅支持当前活动编辑器 LogicalState；请先打开并激活目标文档。",
+            "富文档结构化块修改仅支持当前活动编辑器或无头 LogicalState；请先建立目标文档逻辑态。",
             false,
             false,
         ));
@@ -453,7 +461,7 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
                     "beforeText": before_text.clone(),
                     "afterText": after_text.clone(),
                     "locationLabel": location_label.clone(),
-                    "draftMode": if target_is_current_editor { "current_editor" } else if target_is_open_session { "open_session" } else { "background" },
+                    "draftMode": if target_is_current_editor { "current_editor" } else if target_is_open_session { "open_session" } else if target_is_headless_session { "headless_session" } else { "background" },
                     "snapshotSource": snapshot.as_ref().map(|item| item.source.as_str()).unwrap_or("disk_snapshot"),
                     "baseSessionVersion": snapshot.as_ref().and_then(|item| item.session_version),
                     "baseContentHash": snapshot.as_ref().and_then(|item| item.content_hash.clone()),
@@ -506,6 +514,8 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
                 "current_editor"
             } else if target_is_open_session {
                 "open_session"
+            } else if target_is_headless_session {
+                "headless_session"
             } else {
                 "background"
             }
@@ -516,6 +526,7 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
                     "active_editor" => "active_editor",
                     "active_editor_session" => "active_editor_session",
                     "open_editor_session" => "open_editor_session",
+                    "headless_editor_session" => "headless_editor_session",
                     _ => "disk_snapshot",
                 })
                 .unwrap_or("disk_snapshot")
@@ -529,7 +540,9 @@ fn ag_propose_edit_with_effect_boundary<R: tauri::Runtime>(
             proposal_batch_id: proposal_batch_id.clone(),
             group_index,
             group_count,
-            preview_checkpoint_required: target_is_current_editor || target_is_open_session,
+            preview_checkpoint_required: target_is_current_editor
+                || target_is_open_session
+                || target_is_headless_session,
             cross_doc: Some(cross_doc),
         });
     }

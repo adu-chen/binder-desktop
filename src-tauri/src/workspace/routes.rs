@@ -1212,18 +1212,23 @@ pub(crate) fn route_inspect_close(state: &AppState) -> Result<serde_json::Value,
         .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
 
     let mut stmt = conn
-        .prepare("SELECT rel_path FROM ed_session_snapshots WHERE workspace_id=?1 AND dirty=1")
+        .prepare("SELECT rel_path, session_mode FROM ed_session_snapshots WHERE workspace_id=?1 AND dirty=1")
         .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
-    let dirty_rel_paths: Vec<String> = stmt
-        .query_map([&ws.workspace_id], |r| r.get::<_, String>(0))
+    let dirty_rows: Vec<(String, String)> = stmt
+        .query_map([&ws.workspace_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?.unwrap_or_else(|| "ui_tab".to_string()),
+            ))
+        })
         .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
     drop(stmt);
 
-    let dirty_documents: Vec<serde_json::Value> = dirty_rel_paths
+    let dirty_documents: Vec<serde_json::Value> = dirty_rows
         .iter()
-        .map(|rel_path| -> Result<serde_json::Value, IpcError> {
+        .map(|(rel_path, session_mode)| -> Result<serde_json::Value, IpcError> {
             let has_awaiting: bool = conn
                 .query_row(
                     "SELECT COUNT(*) FROM pending_diffs \
@@ -1233,7 +1238,11 @@ pub(crate) fn route_inspect_close(state: &AppState) -> Result<serde_json::Value,
                 )
                 .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?
                 > 0;
-            Ok(serde_json::json!({ "relPath": rel_path, "hasAcceptedAwaitingSave": has_awaiting }))
+            Ok(serde_json::json!({
+                "relPath": rel_path,
+                "hasAcceptedAwaitingSave": has_awaiting,
+                "isHeadless": session_mode == "headless",
+            }))
         })
         .collect::<Result<Vec<_>, IpcError>>()?;
 
