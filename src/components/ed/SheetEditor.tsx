@@ -136,8 +136,20 @@ export function SheetEditor({ path }: { path: string }) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
   const [activeCellRef, setActiveCellRef] = useState("A1");
+  const [reloadToken, setReloadToken] = useState(0);
 
   const saving = isExternalSessionSaving(path);
+
+  useEffect(() => {
+    const onDocRestored = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string }>).detail;
+      if (detail?.path === path) {
+        setReloadToken((n) => n + 1);
+      }
+    };
+    window.addEventListener("binder:doc-restored", onDocRestored);
+    return () => window.removeEventListener("binder:doc-restored", onDocRestored);
+  }, [path]);
 
   useEffect(() => {
     let alive = true;
@@ -167,7 +179,7 @@ export function SheetEditor({ path }: { path: string }) {
     return () => {
       alive = false;
     };
-  }, [path]);
+  }, [path, reloadToken]);
 
   const sheets = session?.workbook.sheets ?? [];
   const safeSheetIdx = Math.min(activeSheetIdx, Math.max(0, sheets.length - 1));

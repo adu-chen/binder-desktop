@@ -97,8 +97,20 @@ export function PptxEditor({ path }: { path: string }) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [zoom, setZoom] = useState<number>(ZOOM.default);
+  const [reloadToken, setReloadToken] = useState(0);
 
   const saving = isExternalSessionSaving(path);
+
+  useEffect(() => {
+    const onDocRestored = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string }>).detail;
+      if (detail?.path === path) {
+        setReloadToken((n) => n + 1);
+      }
+    };
+    window.addEventListener("binder:doc-restored", onDocRestored);
+    return () => window.removeEventListener("binder:doc-restored", onDocRestored);
+  }, [path]);
 
   useEffect(() => {
     let alive = true;
@@ -127,7 +139,7 @@ export function PptxEditor({ path }: { path: string }) {
     return () => {
       alive = false;
     };
-  }, [path]);
+  }, [path, reloadToken]);
 
   useEffect(() => {
     const fonts = session?.previewDeck.embeddedFonts;
