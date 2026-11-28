@@ -2146,6 +2146,26 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 loadSeq 驱动载入；openPath/loadedContent/editFormat 在 loadSeq 变更时同步刷新，单独入依赖会引发重复 setContent
   }, [editor, loadSeq]);
 
+  // 关闭最后一个文档标签（openPath 变为 null，loadSeq 不递增）时，把当前编辑器最新内容刷回无头 LogicalState 与快照。
+  useEffect(() => {
+    if (!editor || openPath !== null) return;
+    const prev = lastPathRef.current;
+    if (!prev) return;
+    const prevSess = edStore.getSnapshot().sessions[prev];
+    if (prevSess && prevSess.editFormat !== "html_file") {
+      if (prevSess.editFormat === "html") updateDocxV2PmDoc(prev, editor.getJSON());
+      edStore.updateContent(prev, serialize(editor, prevSess.editFormat, prevSess.contentFormat, prev));
+    }
+    if (prevSess) {
+      persistEditorSessionSnapshot(prev);
+    }
+    if (paperRef.current) {
+      flushScrollTop(prev, Math.max(0, paperRef.current.scrollTop - ribbonOverlayHeightRef.current));
+    }
+    lastPathRef.current = null;
+    clearActiveEditorBinding();
+  }, [editor, openPath]);
+
   useEffect(() => {
     if (!editor || !openPath || editFormat !== "html" || baseline === null) return;
     const controller = new AbortController();

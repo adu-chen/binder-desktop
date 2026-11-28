@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { edStore, isDirtyTabState } from "./edStore";
+import { edStore } from "./edStore";
 import { clearExternalSession, isExternalSessionDirty } from "../services/edSessionAdapter";
 
 /**
@@ -100,17 +100,16 @@ export const tabsStore = {
     if (tab?.kind === "doc") edStore.setActivePath(tab.path);
   },
 
-  /** 关闭标签；激活相邻。关闭文档标签 → 销毁其编辑会话；若相邻激活的是文档标签则切其活动会话。
-   *  非强制关闭脏文档时挂起到 pendingCloseTabId，交由 TabStrip 内联确认（禁止原生 confirm 弹窗）。 */
+  /** 关闭标签；激活相邻。
+   *  常规文档（BDocx / MD / TXT / HTML）关闭标签不打断、不丢弃修改：静默降级为后台无头 LogicalState
+   *  （isHeadless=true），由文件树徽标、⌘S 全部保存与应用关闭弹窗统一兜底；仅 force=true（删除/重命名/显式放弃）
+   *  才彻底丢弃会话。尚未接入无头态的外部编辑会话（BPptx / BXlsx）仍经 pendingCloseTabId 内联确认防丢数据。 */
   close(id: string, options: { force?: boolean } = {}): boolean {
     const idx = state.tabs.findIndex((t) => t.id === id);
     if (idx === -1) return false;
     const closing = state.tabs[idx];
-    const session = closing.kind === "doc" ? edStore.getSnapshot().sessions[closing.path] : undefined;
-    const isDirty =
-      closing.kind === "doc" &&
-      ((session && isDirtyTabState(session.tabState)) || isExternalSessionDirty(closing.path));
-    if (!options.force && isDirty) {
+    const externalDirty = closing.kind === "doc" && isExternalSessionDirty(closing.path);
+    if (!options.force && externalDirty) {
       pendingCloseTabId = closing.id;
       emit();
       return false;
@@ -123,7 +122,7 @@ export const tabsStore = {
     const activeTabId = wasActive ? neighborId(tabs, idx) : state.activeTabId;
     setState({ tabs, activeTabId });
     if (closing.kind === "doc") {
-      if (options.force || isDirty) {
+      if (options.force) {
         edStore.discardSession(closing.path);
       } else {
         edStore.closeSession(closing.path);

@@ -527,17 +527,22 @@ export async function acceptDiff(diffId: string): Promise<void> {
     const { openPath } = edStore.getSnapshot();
     if (diff?.draftApplied && diff.blockOpsPayload) {
       const activeEditor = getActiveEditor();
-      if (!activeEditor || diff.relPath !== openPath) {
+      if (diff.relPath === openPath) {
+        if (!activeEditor) {
+          deStore.setLocalView(diffId, "conflict", { errorCode: "ED_BLOCK_OPERATION_EDITOR_MISSING" });
+          return;
+        }
+        const preflight = validateStructuredBlockOperations(
+          activeEditor,
+          diff.blockOpsPayload,
+          "reverse",
+        );
+        if (!preflight.ok) {
+          deStore.setLocalView(diffId, "conflict", { errorCode: preflight.reason });
+          return;
+        }
+      } else if (!diff.relPath || !edStore.getSnapshot().sessions[diff.relPath]?.content) {
         deStore.setLocalView(diffId, "conflict", { errorCode: "ED_BLOCK_OPERATION_EDITOR_MISSING" });
-        return;
-      }
-      const preflight = validateStructuredBlockOperations(
-        activeEditor,
-        diff.blockOpsPayload,
-        "reverse",
-      );
-      if (!preflight.ok) {
-        deStore.setLocalView(diffId, "conflict", { errorCode: preflight.reason });
         return;
       }
     }
@@ -555,11 +560,16 @@ export async function acceptDiff(diffId: string): Promise<void> {
       }
       return;
     }
-    if (diff?.draftApplied && diff.relPath === openPath) {
+    if (diff?.draftApplied && diff.relPath && edStore.getSnapshot().sessions[diff.relPath]) {
       const session = edStore.getSnapshot().sessions[diff.relPath];
+      const applyContext = diff.relPath === openPath
+        ? "current_editor"
+        : session.isHeadless
+          ? "headless_session"
+          : "open_session";
       const result = await callCommand<{ accepted: boolean; expired?: boolean; reason?: string }>("de.accept_draft_diff", {
         diffId,
-        applyContext: "current_editor",
+        applyContext,
         ...(session
           ? {
               logicalSessionVersion: session.sessionVersion,

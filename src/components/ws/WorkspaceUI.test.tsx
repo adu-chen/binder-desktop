@@ -50,18 +50,20 @@ function assertUnsavedTabCloseGuard() {
   edStore.setTabState("draft.md", "dirty");
   const tab = tabsStore.getSnapshot().tabs[0];
 
-  expect(tabsStore.close(tab.id)).toBe(false);
-  expect(tabsStore.getPendingCloseTabId()).toBe(tab.id);
-  tabsStore.cancelPendingClose();
-  expect(tabsStore.getPendingCloseTabId()).toBeNull();
-  expect(tabsStore.getSnapshot().tabs).toHaveLength(1);
-  expect(edStore.getSnapshot().sessions["draft.md"]).toBeDefined();
-
-  expect(tabsStore.close(tab.id)).toBe(false);
-  expect(tabsStore.getPendingCloseTabId()).toBe(tab.id);
-  expect(tabsStore.confirmPendingClose()).toBe(true);
+  // 常规文档关闭标签不弹窗打断：静默降级为后台无头 LogicalState，保留未保存修改
+  expect(tabsStore.close(tab.id)).toBe(true);
   expect(tabsStore.getPendingCloseTabId()).toBeNull();
   expect(tabsStore.getSnapshot().tabs).toHaveLength(0);
+  expect(edStore.getSnapshot().sessions["draft.md"]).toMatchObject({
+    content: "尚未保存",
+    tabState: "dirty",
+    isHeadless: true,
+  });
+
+  // 显式 force 关闭（如删除/重命名）仍彻底销毁会话
+  tabsStore.openDoc("draft.md");
+  const reopened = tabsStore.getSnapshot().tabs[0];
+  expect(tabsStore.close(reopened.id, { force: true })).toBe(true);
   expect(edStore.getSnapshot().sessions["draft.md"]).toBeUndefined();
 }
 
