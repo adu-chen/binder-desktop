@@ -2446,4 +2446,31 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(tblLegacy.content![2]!.content!.length).toBe(4);
     expect(tblLegacy.content![3]!.content!.map((c) => c.attrs?.colspan)).toEqual([1, 2, 1]);
   });
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-007
+  it("WPS 不透明样式 id：封面 SDT(binder-cover-page)、目录条目与 Quote 样式在草稿中不退化为普通段落", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx, docxModelToPmJson } = await import("../../../docxEngine/index");
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
+    zip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    zip.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+    zip.file("word/styles.xml", `<?xml version="1.0" encoding="UTF-8"?><w:styles ${W}><w:style w:type="paragraph" w:styleId="2"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="16"><w:name w:val="Quote"/></w:style><w:style w:type="paragraph" w:styleId="9"><w:name w:val="toc 1"/></w:style></w:styles>`);
+    zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body>` +
+      '<w:sdt><w:sdtPr><w:tag w:val="binder-cover-page"/><w:docPartObj><w:docPartGallery w:val="AutoText"/></w:docPartObj></w:sdtPr><w:sdtContent><w:p><w:r><w:t>封面标题</w:t></w:r></w:p><w:p><w:r><w:t>封面副标题</w:t></w:r></w:p></w:sdtContent></w:sdt>' +
+      '<w:sdt><w:sdtPr><w:tag w:val="binder-toc"/><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr><w:sdtContent><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> TOC \\o "1-3" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r></w:p><w:p><w:pPr><w:pStyle w:val="9"/></w:pPr><w:r><w:t>第一章 概述</w:t></w:r></w:p><w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:sdtContent></w:sdt>' +
+      '<w:p><w:pPr><w:pStyle w:val="2"/></w:pPr><w:r><w:t>第一章 概述</w:t></w:r></w:p>' +
+      '<w:p><w:pPr><w:pStyle w:val="16"/></w:pPr><w:r><w:t>引用内容</w:t></w:r></w:p>' +
+      '<w:sectPr/></w:body></w:document>');
+    const parsed = await parseDocx(await zip.generateAsync({ type: "uint8array" }));
+    const { doc } = docxModelToPmJson(parsed);
+    const types = (doc.content ?? []).map((n) => n.type);
+    expect(types[0]).toBe("coverPage");
+    expect(types).toContain("tocBlock");
+    expect(types).toContain("blockquote");
+    const toc = doc.content!.find((n) => n.type === "tocBlock")!;
+    const entries = JSON.parse(String(toc.attrs?.entriesJson));
+    expect(entries.map((e: { text: string }) => e.text)).toEqual(["第一章 概述"]);
+    expect(entries[0].level).toBe(1);
+  });
 });

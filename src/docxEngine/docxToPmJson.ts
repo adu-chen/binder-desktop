@@ -381,6 +381,10 @@ const COVER_FALLBACK_STYLES: Record<string, string> = {
   date: "margin-bottom:12pt;font-size:11pt;color:#64748B",
 };
 
+function isCoverSdtOpenXml(openXml: string): boolean {
+  return /docPartGallery\b[^>]*val="Cover Pages"/i.test(openXml) || /<w:tag\b[^>]*w:val="binder-cover-page/i.test(openXml);
+}
+
 function buildCoverPageFromBlocks(
   groupBlocks: readonly Block[],
   allocBlockId: () => string,
@@ -607,6 +611,8 @@ export interface ParsedDocxForPm {
   blocks: readonly Block[];
   sections?: readonly SectionInfo[];
   binderAnchors?: readonly BinderAnchorEntry[];
+  /** styleId → StyleInfo；用于 WPS 等生成的不透明样式 id（如 "16"）按样式名识别 Quote/Code */
+  styles?: ReadonlyMap<string, { name?: string }>;
 }
 
 export interface DocxToPmOptions {
@@ -1013,6 +1019,12 @@ export function docxModelToPmJson(
   let tableSeq = 0;
   let tableCount = 0;
   let protectedCount = 0;
+  const styleMatches = (re: RegExp, styleId: string | undefined): boolean => {
+    const id = styleId ?? "";
+    if (re.test(id)) return true;
+    const name = parsed.styles?.get(id)?.name;
+    return Boolean(name && re.test(name.replace(/\s+/g, "")));
+  };
 
   const allocBlockId = () => `b_v2_${++blockSeq}`;
   const allocTableId = () => `table_v2_${++tableSeq}`;
@@ -1038,7 +1050,7 @@ export function docxModelToPmJson(
     // 0b. 聚合 parseDocx 拆开的 Cover Pages / Table of Contents SDT 块组（同一 sdtShell.group）
     if (
       block.sdtShell?.openXml
-      && (/docPartGallery\b[^>]*val="Cover Pages"/i.test(block.sdtShell.openXml)
+      && (isCoverSdtOpenXml(block.sdtShell.openXml)
         || /docPartGallery\b[^>]*val="Table of Contents"/i.test(block.sdtShell.openXml))
     ) {
       flushLists();
@@ -1049,7 +1061,7 @@ export function docxModelToPmJson(
         groupBlocks.push(parsed.blocks[cursor]);
         cursor += 1;
       }
-      if (/docPartGallery\b[^>]*val="Cover Pages"/i.test(block.sdtShell.openXml)) {
+      if (isCoverSdtOpenXml(block.sdtShell.openXml)) {
         blockIdx = cursor - 1;
         topContent.push(buildCoverPageFromBlocks(groupBlocks, allocBlockId));
         continue;
@@ -1059,6 +1071,30 @@ export function docxModelToPmJson(
         originalXml: groupBlocks.map((b) => b.originalXml ?? "").join(""),
       };
       const decodedSdtGroup = tryDecodeSdtSpecialBlock(syntheticBlock, allocBlockId);
+      if (decodedSdtGroup?.type === "tocBlock" && decodedSdtGroup.attrs?.entriesJson === "[]") {
+        // WPS/第三方生成的 TOC 条目使用不透明样式 id（如 "9"/"10"），无法靠 TOCn 识别：
+        // 回退到分组内「TOC entry」透传块的文本，并以同名标题块推断层级。
+        const headingLevelByText = new Map<string, number>();
+        for (const b of parsed.blocks) {
+          if (b.type !== "heading" || typeof b.level !== "number") continue;
+          const t = (b.runs ?? []).map((r) => r.text ?? "").join("").trim();
+          if (t && !headingLevelByText.has(t)) headingLevelByText.set(t, b.level);
+        }
+        const fallbackEntries: Array<{ text: string; level: number; page?: string }> = [];
+        for (const gb of groupBlocks) {
+          if (gb.label !== "TOC entry") continue;
+          const parts = (gb.previewText ?? "").split("\t");
+          const text = (parts[0] ?? "").trim();
+          if (!text) continue;
+          const last = parts.length > 1 ? parts[parts.length - 1].trim() : "";
+          fallbackEntries.push({
+            text,
+            level: Math.max(1, Math.min(9, headingLevelByText.get(text) ?? 1)),
+            ...(/^\d+$/.test(last) ? { page: last } : {}),
+          });
+        }
+        if (fallbackEntries.length) decodedSdtGroup.attrs = { ...decodedSdtGroup.attrs, entriesJson: JSON.stringify(fallbackEntries) };
+      }
       if (decodedSdtGroup) {
         blockIdx = cursor - 1;
         topContent.push(decodedSdtGroup);
@@ -1175,7 +1211,7 @@ export function docxModelToPmJson(
       }
 
       // 2) 连续带左粗框+底纹的提示框段落聚合还原为 callout 容器（显式 CodeBlock 样式优先归入代码块）
-      const isExplicitCodeStyle = /^(code|codeblock|sourcecode|verbatim|preformatted)$/i.test(block.styleId ?? "");
+      const isExplicitCodeStyle = styleMatches(/^(code|codeblock|sourcecode|verbatim|preformatted)$/i, block.styleId);
       const calloutStyle = isExplicitCodeStyle ? null : detectCalloutStyle(block);
       if (calloutStyle) {
         const calloutParas: JSONContent[] = [];
@@ -1209,7 +1245,7 @@ export function docxModelToPmJson(
 
       // 3) Quote / Blockquote 样式段落还原为 blockquote 容器（P2-6）
       const isQuoteBlock = (b: Block | undefined): boolean =>
-        Boolean(b && b.type === "paragraph" && /^(quote|intensequote|blocktext|blockquote)$/i.test(b.styleId ?? ""));
+        Boolean(b && b.type === "paragraph" && styleMatches(/^(quote|intensequote|blocktext|blockquote)$/i, b.styleId));
       if (isQuoteBlock(block)) {
         const quoteParas: JSONContent[] = [];
         let cursor = blockIdx;
@@ -1238,7 +1274,7 @@ export function docxModelToPmJson(
       // 4) CodeBlock / VerbatimChar 整段代码还原为 codeBlock 节点（P2-7）
       const isCodeBlockPara = (b: Block | undefined): boolean => {
         if (!b || b.type !== "paragraph") return false;
-        if (/^(code|codeblock|sourcecode|verbatim|preformatted)$/i.test(b.styleId ?? "")) return true;
+        if (styleMatches(/^(code|codeblock|sourcecode|verbatim|preformatted)$/i, b.styleId)) return true;
         const nonEmptyRuns = (b.runs ?? []).filter((r) => Boolean((r.text ?? "").trim()));
         if (!nonEmptyRuns.length) return false;
         if (b.originalXml && /<w:rStyle\s+w:val="(?:VerbatimChar|SourceCode|CodeChar)"/i.test(b.originalXml)) {
