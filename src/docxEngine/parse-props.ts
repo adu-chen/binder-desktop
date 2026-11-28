@@ -344,14 +344,43 @@ export function ptabDisplayStops(pNode: XNode): import('./types').TabStop[] {
 export const SIMPLE_INLINE_FIELD_RE =
   /^\s*(DATE|TIME|CREATEDATE|SAVEDATE|NUMPAGES|FILENAME|AUTHOR|PAGE)\b/
 
-/** HYPERLINK "url" (optional \o "tip"): the only field form folded into an editable link run;
- * any other switch (\l bookmark, \t frame...) keeps the protected-passthrough path */
+/** HYPERLINK "url" (with benign switches like \o "tip", \t "_blank", \n, \h, \* MERGEFORMAT):
+ * folded into an editable link run; switches that change semantics (\l bookmark, \m image map...)
+ * keep the protected-passthrough path. */
 export function convertibleHyperlink(instr: string): { href: string; tooltip?: string } | null {
-  const m = /^\s*HYPERLINK\s+"([^"\\]+)"\s*(?:\\o\s+"([^"]*)"\s*)?$/.exec(
-    decodeNumericCharRefs(instr),
-  )
-  if (!m) return null
-  return { href: m[1], ...(m[2] ? { tooltip: m[2] } : {}) }
+  const decoded = decodeEntities(instr).trim()
+  const head = /^HYPERLINK\s+(?:"([^"\\]+)"|([^\s"\\]+))(.*)$/i.exec(decoded)
+  if (!head) return null
+  const href = head[1] ?? head[2] ?? ''
+  if (!href || href.startsWith('\\')) return null
+  let rest = head[3] ?? ''
+  let tooltip: string | undefined
+  while (rest.trim().length > 0) {
+    rest = rest.trimStart()
+    const tip = /^\\o\s+"([^"]*)"/i.exec(rest)
+    if (tip) {
+      tooltip = tip[1]
+      rest = rest.slice(tip[0].length)
+      continue
+    }
+    const target = /^\\t\s+(?:"[^"]*"|\S+)/i.exec(rest)
+    if (target) {
+      rest = rest.slice(target[0].length)
+      continue
+    }
+    const flag = /^\\[nh](?=\s|$)/i.exec(rest)
+    if (flag) {
+      rest = rest.slice(flag[0].length)
+      continue
+    }
+    const fmt = /^\\\*\s*(?:MERGEFORMAT|CHARFORMAT)(?=\s|$)/i.exec(rest)
+    if (fmt) {
+      rest = rest.slice(fmt[0].length)
+      continue
+    }
+    return null
+  }
+  return { href, ...(tooltip ? { tooltip } : {}) }
 }
 
 /** every field instruction is EMBED/LINK (the object-field forms of legacy OLE) */
@@ -365,24 +394,67 @@ export function onlyOleFields(xml: string): boolean {
 }
 
 export function onlyXeFields(xml: string): boolean {
-  if (xml.includes('<w:fldSimple')) return false
-  const instrs = xml.match(/<w:instrText[^>]*>[\s\S]*?<\/w:instrText>/g) ?? []
-  if (instrs.length === 0) return false
-  let checkboxInstrs = 0
-  const ok = instrs.every((fragment) => {
-    const text = decodeEntities(fragment.replace(/<[^>]+>/g, ''))
-    if (/^\s*FORMCHECKBOX\s*$/.test(text)) {
-      checkboxInstrs++
-      return true
+  let fieldCount = 0
+  if (xml.includes('<w:fldSimple')) {
+    const simpleMatches = xml.match(/<w:fldSimple\b[^>]*>/g) ?? []
+    if (simpleMatches.length === 0) return false
+    for (const tag of simpleMatches) {
+      const instrAttr = /\bw:instr="([^"]*)"/.exec(tag)?.[1]
+      if (!instrAttr || convertibleHyperlink(instrAttr) === null) return false
+      fieldCount++
     }
-    return (
-      /^\s*XE[\s"]/.test(text) ||
-      /^\s*REF\s/.test(text) ||
-      SIMPLE_INLINE_FIELD_RE.test(text) ||
-      convertibleHyperlink(text) !== null
-    )
-  })
-  if (!ok) return false
+  }
+  const hasComplex = xml.includes('<w:fldChar') || xml.includes('<w:instrText')
+  let checkboxInstrs = 0
+  if (hasComplex) {
+    // Aggregate multi-fragment <w:instrText> runs per top-level complex field
+    // (Word / WPS frequently split a single HYPERLINK / REF instruction across runs).
+    const tokenRe =
+      /<w:fldChar\b[^>]*\bw:fldCharType="(begin|separate|end)"[^>]*\/?>|<w:instrText\b[^>]*>([\s\S]*?)<\/w:instrText>/g
+    const fields: string[] = []
+    let depth = 0
+    let inInstr = false
+    let currentInstr = ''
+    let m: RegExpExecArray | null
+    while ((m = tokenRe.exec(xml)) !== null) {
+      const charType = m[1]
+      if (charType === 'begin') {
+        depth++
+        if (depth > 1) return false
+        inInstr = true
+        currentInstr = ''
+      } else if (charType === 'separate') {
+        if (depth === 1) inInstr = false
+      } else if (charType === 'end') {
+        if (depth <= 0) return false
+        depth--
+        if (depth === 0) {
+          fields.push(currentInstr)
+          currentInstr = ''
+          inInstr = false
+        }
+      } else {
+        if (depth !== 1 || !inInstr) return false
+        currentInstr += decodeEntities(m[2] ?? '')
+      }
+    }
+    if (depth !== 0 || fields.length === 0) return false
+    const ok = fields.every((text) => {
+      if (/^\s*FORMCHECKBOX\s*$/.test(text)) {
+        checkboxInstrs++
+        return true
+      }
+      return (
+        /^\s*XE[\s"]/.test(text) ||
+        /^\s*REF\s/.test(text) ||
+        SIMPLE_INLINE_FIELD_RE.test(text) ||
+        convertibleHyperlink(text) !== null
+      )
+    })
+    if (!ok) return false
+    fieldCount += fields.length
+  }
+  if (fieldCount === 0) return false
   // a FORMCHECKBOX without its w:checkBox definition can't fold into a glyph
   // run; keep the paragraph on the byte-preserving passthrough path instead
   // of silently dropping the field on save

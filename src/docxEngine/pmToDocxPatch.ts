@@ -1716,7 +1716,10 @@ function paragraphHasDynamicInlineOrNewList(node: JSONContent, origXml: string |
       for (const m of child.marks) {
         if (m.type === "link") {
           pmHasLink = true;
-          if (!origXml || !origXml.includes("<w:hyperlink")) return true;
+          const origHasLink = Boolean(
+            origXml && (origXml.includes("<w:hyperlink") || /\bHYPERLINK\b/i.test(origXml)),
+          );
+          if (!origHasLink) return true;
         }
       }
     }
@@ -1726,7 +1729,8 @@ function paragraphHasDynamicInlineOrNewList(node: JSONContent, origXml: string |
     const origImageCount = countOoxmlInlineImages(origXml);
     if (origImageCount !== pmImageCount) return true;
     if (/<m:oMath\b/.test(origXml)) return true;
-    if (origXml.includes("<w:hyperlink") && !pmHasLink) return true;
+    const origHasLink = origXml.includes("<w:hyperlink") || /\bHYPERLINK\b/i.test(origXml);
+    if (origHasLink && !pmHasLink) return true;
   }
   if (node.attrs?.__fromListWrapper && !node.attrs?.ooxmlNumId && (!origXml || !origXml.includes("<w:numPr"))) {
     return true;

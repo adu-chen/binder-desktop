@@ -1,6 +1,10 @@
 import { Node, mergeAttributes, type Editor, type Range } from "@tiptap/core";
 import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import { renderChartDisplay } from "../../prv/chartDisplayRender";
+import type { ChartDisplay } from "../../../docxEngine/types";
 import { setObjectLayoutOffset } from "../../../services/edObjectCommands";
 
 interface ProtectedPresentation {
@@ -149,6 +153,7 @@ export const ProtectedDocxObject = Node.create({
         default: "", rendered: false,
         parseHTML: (el) => el.getAttribute("data-docx-text-layout") === "1" ? "" : el.textContent ?? "",
       },
+      chartJson: { default: null, rendered: false },
       editLayout: {
         default: null,
         parseHTML: (el) => el.getAttribute("data-docx-text-layout"),
@@ -188,6 +193,7 @@ export const ProtectedDocxObject = Node.create({
     return ({ node, editor, getPos }) => {
       let current = node;
       let currentHtml: string | undefined;
+      let currentChartJson: string | undefined;
       const editable = node.attrs.editLayout === "1";
       const storage = editor.storage.protectedDocxObject;
       const dom = document.createElement("div");
@@ -440,6 +446,19 @@ export const ProtectedDocxObject = Node.create({
             return;
           }
           dom.setAttribute("aria-label", "原生对象，可整块选中");
+          if (typeof current.attrs.chartJson === "string" && current.attrs.chartJson) {
+            if (current.attrs.chartJson !== currentChartJson) {
+              currentChartJson = current.attrs.chartJson;
+              try {
+                const chart = JSON.parse(currentChartJson) as ChartDisplay;
+                body.innerHTML = renderToStaticMarkup(createElement("div", null, renderChartDisplay(chart, "#1f2328")));
+                dom.classList.add("ed-protected-object-rendered", "ed-protected-chart");
+                return;
+              } catch { currentChartJson = undefined; }
+            } else return;
+          }
+          currentChartJson = undefined;
+          dom.classList.remove("ed-protected-chart");
           const html = presentations.get(String(current.attrs.blockId));
           dom.classList.toggle("ed-protected-object-rendered", Boolean(html));
           if (html && html !== currentHtml) body.innerHTML = html;

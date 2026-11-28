@@ -1425,6 +1425,7 @@ export function docxModelToPmJson(
         docxProtected: "1",
         docxProtectedKind: block.label ?? "object",
         fallback: block.previewText ?? block.label ?? "受保护对象",
+        ...(block.chartDisplay ? { chartJson: JSON.stringify(block.chartDisplay) } : {}),
       },
     });
   }

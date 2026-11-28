@@ -2473,4 +2473,190 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(entries.map((e: { text: string }) => e.text)).toEqual(["第一章 概述"]);
     expect(entries[0].level).toBe(1);
   });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-007
+  it("草稿中的原生 <c:chart> 受保护块携带 chartJson 并在编辑器 NodeView 中直接渲染 SVG，保存时无损透传原图", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { Editor } = await import("@tiptap/core");
+    const { parseDocx, docxModelToPmJson, patchDocxFromPmJson } = await import("../../../docxEngine/index");
+    const { buildEditorExtensions } = await import("./index");
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        '<Override PartName="/word/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>' +
+        "</Types>",
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+        "</Relationships>",
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rIdChart1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="charts/chart1.xml"/>' +
+        "</Relationships>",
+    );
+    zip.file(
+      "word/charts/chart1.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+        "<c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>原生链路性能对比</a:t></a:r></a:p></c:rich></c:tx></c:title>" +
+        "<c:plotArea><c:barChart><c:barDir val=\"col\"/><c:ser><c:idx val=\"0\"/><c:order val=\"0\"/>" +
+        "<c:tx><c:strRef><c:strCache><c:ptCount val=\"1\"/><c:pt idx=\"0\"><c:v>Binder</c:v></c:pt></c:strCache></c:strRef></c:tx>" +
+        "<c:cat><c:strRef><c:strCache><c:ptCount val=\"2\"/><c:pt idx=\"0\"><c:v>首开</c:v></c:pt><c:pt idx=\"1\"><c:v>写回</c:v></c:pt></c:strCache></c:strRef></c:cat>" +
+        "<c:val><c:numRef><c:numCache><c:ptCount val=\"2\"/><c:pt idx=\"0\"><c:v>18</c:v></c:pt><c:pt idx=\"1\"><c:v>6</c:v></c:pt></c:numCache></c:numRef></c:val>" +
+        "</c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>",
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+        'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+        'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ' +
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        "<w:body>" +
+        "<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"4572000\" cy=\"2590800\"/><wp:docPr id=\"1\" name=\"Chart 1\"/>" +
+        '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="rIdChart1"/></a:graphicData></a:graphic>' +
+        "</wp:inline></w:drawing></w:r></w:p>" +
+        "<w:p><w:r><w:t>后续正文段落</w:t></w:r></w:p>" +
+        "<w:sectPr/></w:body></w:document>",
+    );
+
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(bytes);
+    const { doc } = docxModelToPmJson(parsed);
+
+    const chartNode = doc.content!.find((n) => n.type === "protectedDocxObject");
+    expect(chartNode).toBeTruthy();
+    expect(chartNode?.attrs?.docxProtectedKind).toBe("Chart");
+    expect(typeof chartNode?.attrs?.chartJson).toBe("string");
+    const parsedChart = JSON.parse(String(chartNode?.attrs?.chartJson));
+    expect(parsedChart.title).toBe("原生链路性能对比");
+    expect(parsedChart.categories).toEqual(["首开", "写回"]);
+
+    const host = document.createElement("div");
+    const editor = new Editor({
+      element: host,
+      extensions: buildEditorExtensions("html"),
+      content: doc,
+    });
+    try {
+      const domEl = host.querySelector(".ed-protected-object.ed-protected-chart");
+      expect(domEl).not.toBeNull();
+      expect(domEl?.classList.contains("ed-protected-object-rendered")).toBe(true);
+      expect(domEl?.querySelector("svg")).not.toBeNull();
+      expect(domEl?.querySelectorAll("svg rect").length).toBeGreaterThanOrEqual(2);
+      expect(domEl?.textContent).toContain("原生链路性能对比");
+    } finally {
+      editor.destroy();
+    }
+
+    // 修改后续段落文本并写回：受保护图表原 XML 必须零损耗保留
+    doc.content![1]!.content = [{ type: "text", text: "后续正文已编辑" }];
+    const patched = await patchDocxFromPmJson(bytes, doc);
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outDocXml = await outZip.file("word/document.xml")!.async("string");
+    expect(outDocXml).toContain("后续正文已编辑");
+    expect(outDocXml).toContain('r:id="rIdChart1"');
+    expect(await outZip.file("word/charts/chart1.xml")!.async("string")).toContain("原生链路性能对比");
+  });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-007
+  it("WPS/Word 复杂域超链接（分段 instrText + \\t/_blank/MERGEFORMAT 及 fldSimple）折叠为可编辑富文本段落，\\l 书签仍受保护", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx, docxModelToPmJson, patchDocxFromPmJson } = await import("../../../docxEngine/index");
+
+    const zip = new JSZip();
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body>` +
+        // 1) WPS 风格富文本段落：加粗 + 颜色 + 高亮 + 分段 instrText HYPERLINK（含 &quot;、\t "_blank"、\* MERGEFORMAT）
+        '<w:p>' +
+        '<w:r><w:t xml:space="preserve">富文本行内样式：</w:t></w:r>' +
+        '<w:r><w:rPr><w:b/></w:rPr><w:t>加粗</w:t></w:r>' +
+        '<w:r><w:t xml:space="preserve"> · </w:t></w:r>' +
+        '<w:r><w:rPr><w:color w:val="C00000"/></w:rPr><w:t>红字</w:t></w:r>' +
+        '<w:r><w:t xml:space="preserve"> · </w:t></w:r>' +
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+        '<w:r><w:instrText xml:space="preserve"> HYPERLINK </w:instrText></w:r>' +
+        '<w:r><w:instrText xml:space="preserve">&quot;https://example.com/docs&quot; \\t &quot;_blank&quot; \\o &quot;官网&quot; \\* MERGEFORMAT </w:instrText></w:r>' +
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+        '<w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t>外部超链接</w:t></w:r>' +
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>' +
+        "</w:p>" +
+        // 2) fldSimple HYPERLINK 段落
+        '<w:p><w:r><w:t>简单域：</w:t></w:r><w:fldSimple w:instr="HYPERLINK &quot;https://binder.dev&quot;"><w:r><w:t>Binder</w:t></w:r></w:fldSimple></w:p>' +
+        // 3) 带 \l 内部书签开关的超链接域 → 仍受保护
+        '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> HYPERLINK \\l &quot;sec1&quot; </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>跳转章节</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>' +
+        "<w:sectPr/></w:body></w:document>",
+    );
+
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(bytes);
+    const { doc } = docxModelToPmJson(parsed);
+    const nodes = doc.content ?? [];
+
+    // 段落 1 必须为可编辑 paragraph，不得退化为 protectedDocxObject
+    expect(nodes[0]?.type).toBe("paragraph");
+    const p1Link = (nodes[0]?.content ?? []).find(
+      (n) => n.text === "外部超链接" && (n.marks ?? []).some((m) => m.type === "link"),
+    );
+    expect(p1Link).toBeTruthy();
+    expect(p1Link?.marks?.find((m) => m.type === "link")?.attrs?.href).toBe("https://example.com/docs");
+    const p1Bold = (nodes[0]?.content ?? []).find(
+      (n) => n.text === "加粗" && (n.marks ?? []).some((m) => m.type === "bold"),
+    );
+    expect(p1Bold).toBeTruthy();
+
+    // 段落 2（fldSimple HYPERLINK）也折叠为可编辑 paragraph 且带 link mark
+    expect(nodes[1]?.type).toBe("paragraph");
+    const p2Link = (nodes[1]?.content ?? []).find(
+      (n) => n.text === "Binder" && (n.marks ?? []).some((m) => m.type === "link"),
+    );
+    expect(p2Link?.marks?.find((m) => m.type === "link")?.attrs?.href).toBe("https://binder.dev");
+
+    // 段落 3（\l 内部书签超链接域）保持受保护透传
+    expect(nodes[2]?.type).toBe("protectedDocxObject");
+
+    // 未编辑段落 1 直接写回：字节级保留原始 fldChar XML
+    const unchanged = await patchDocxFromPmJson(bytes, doc);
+    const unchangedXml = await (await JSZip.loadAsync(unchanged.bytes)).file("word/document.xml")!.async("string");
+    expect(unchangedXml).toContain('w:fldCharType="begin"');
+    expect(unchangedXml).toContain("https://example.com/docs");
+
+    // 编辑段落 1 后写回：正常写出标准 <w:hyperlink r:id="..."> 与外部关系
+    const editedDoc = JSON.parse(JSON.stringify(doc));
+    editedDoc.content[0].content[0].text = "已编辑富文本：";
+    const edited = await patchDocxFromPmJson(bytes, editedDoc);
+    const editedZip = await JSZip.loadAsync(edited.bytes);
+    const editedXml = await editedZip.file("word/document.xml")!.async("string");
+    const editedRels = await editedZip.file("word/_rels/document.xml.rels")!.async("string");
+    expect(editedXml).toContain("已编辑富文本：");
+    expect(editedXml).toContain("<w:hyperlink ");
+    expect(editedRels).toContain("https://example.com/docs");
+  });
 });

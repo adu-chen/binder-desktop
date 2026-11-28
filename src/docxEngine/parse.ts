@@ -3276,9 +3276,16 @@ function extractRuns(
       } else if (name === 'w:fldSimple') {
         // single-element field form: the children are the cached result runs
         // (Word shows them until the field refreshes) — MERGEFIELD address
-        // labels, DATE stamps... Dropping them blanks mail-merge documents.
+        // labels, DATE stamps, HYPERLINK... Dropping them blanks mail-merge documents.
         // Skip only inside an enclosing complex field's instruction phase.
-        if (fieldDepth === 0 || fieldSeparated) walk(childrenOf(node), link, rev)
+        if (fieldDepth === 0 || fieldSeparated) {
+          const instr = attrsOf(node)['w:instr']
+          const hyper = instr ? convertibleHyperlink(instr) : null
+          const nextLink = hyper
+            ? { href: hyper.href, ...(hyper.tooltip ? { tooltip: hyper.tooltip } : {}) }
+            : link
+          walk(childrenOf(node), nextLink, rev)
+        }
       } else if (name === 'w:br') {
         // Word honors a <w:br> sitting outside any <w:r> (direct child of w:p / w:ins)
         pushRun({ text: BREAK_CHAR[attrsOf(node)['w:type'] ?? ''] ?? '\n' }, rev)
