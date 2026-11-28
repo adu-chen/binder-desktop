@@ -27,7 +27,7 @@ import {
   type VisualDiagramSpec,
 } from "./VisualDiagramDialog";
 import { mathClipboardText } from "./extensions/MathNode";
-import { extractTocEntries } from "./extensions/TocBlock";
+import { extractTocEntries, isTocStale, type TocLeaderId, type TocStyleId } from "./extensions/TocBlock";
 import { normalizeTableCellShading } from "./extensions/TableCellShading";
 import { activeTableSnapshot } from "../../services/edTableOps";
 import {
@@ -1454,6 +1454,12 @@ function TocContextualPanel({ editor, pos }: { editor: Editor; pos: number }) {
     updateToc({ tocTitle: next });
   };
 
+  const tocStyle = String(tocNode.attrs.tocStyle || "classic") as TocStyleId;
+  const showPageNumbers = tocNode.attrs.showPageNumbers !== false;
+  const leader = String(tocNode.attrs.leader || "dot") as TocLeaderId;
+  const breakAfter = Boolean(tocNode.attrs.breakAfter);
+  const stale = isTocStale(editor.state.doc, tocNode);
+
   const deleteToc = () => {
     const fresh = editor.state.doc.nodeAt(pos);
     if (!fresh || fresh.type.name !== "tocBlock") return;
@@ -1467,54 +1473,114 @@ function TocContextualPanel({ editor, pos }: { editor: Editor; pos: number }) {
         <div className="ed-rb-row">
           <CtxBigBtn
             icon="resetSize"
-            label="更新目录"
-            title={canRefresh ? "按当前文档标题重新生成目录条目" : "当前目录为外部受保护目录，暂不可自动刷新"}
-            active={canRefresh}
+            label={stale ? "更新目录 •" : "更新目录"}
+            title={
+              !canRefresh
+                ? "当前目录为外部受保护目录，暂不可自动刷新"
+                : stale
+                  ? "正文标题已变动，点击同步最新目录条目"
+                  : "按当前文档标题重新生成目录条目"
+            }
+            active={canRefresh && stale}
             disabled={!canRefresh}
             onClick={() => refreshToc(maxLevel)}
           />
         </div>
       </CtxGroup>
 
-      <CtxGroup label="目录标题">
-        <div className="ed-rb-row">
-          <label className="ed-rb-field" title="目录区块标题（回车或失焦应用）">
-            <ToolIcon name="toc" size={14} />
-            <input
-              type="text"
-              aria-label="目录区块标题"
-              style={{ width: 112 }}
-              value={titleDraft}
-              onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={commitTitle}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  commitTitle();
-                }
-              }}
-            />
-          </label>
+      <CtxGroup label="标题与版式">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="目录区块标题（回车或失焦应用）">
+              <ToolIcon name="toc" size={14} />
+              <input
+                type="text"
+                aria-label="目录区块标题"
+                style={{ width: 112 }}
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={commitTitle}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitTitle();
+                  }
+                }}
+              />
+            </label>
+          </div>
+          <div className="ed-rb-row">
+            {([
+              { id: "classic", label: "经典" },
+              { id: "modern", label: "商务" },
+              { id: "compact", label: "紧凑" },
+            ] as const).map((item) => (
+              <CtxMedBtn
+                key={item.id}
+                icon="toc"
+                label={item.label}
+                title={`切换为「${item.label}」目录版式`}
+                active={tocStyle === item.id}
+                onClick={() => updateToc({ tocStyle: item.id })}
+              />
+            ))}
+          </div>
         </div>
       </CtxGroup>
 
-      <CtxGroup label="显示层级">
-        <div className="ed-rb-row">
-          {([2, 3, 4, 6] as const).map((lvl) => (
+      <CtxGroup label="层级与选项">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            {([2, 3, 4, 6] as const).map((lvl) => (
+              <CtxMedBtn
+                key={lvl}
+                icon="toc"
+                label={`1–${lvl} 级`}
+                title={`目录包含 1 至 ${lvl} 级标题`}
+                active={maxLevel === lvl}
+                onClick={() => (canRefresh ? refreshToc(lvl) : updateToc({ maxLevel: lvl }))}
+              />
+            ))}
+          </div>
+          <div className="ed-rb-row">
             <CtxMedBtn
-              key={lvl}
-              icon="toc"
-              label={`1–${lvl} 级`}
-              title={`目录包含 1 至 ${lvl} 级标题`}
-              active={maxLevel === lvl}
-              onClick={() => (canRefresh ? refreshToc(lvl) : updateToc({ maxLevel: lvl }))}
+              icon="pageNumber"
+              label="显示页码"
+              title="在目录条目右侧显示对应页码"
+              active={showPageNumbers}
+              onClick={() => updateToc({ showPageNumbers: !showPageNumbers })}
             />
-          ))}
+            <label className="ed-rb-field" title="制表符前导符样式">
+              <select
+                aria-label="目录前导符"
+                value={leader}
+                disabled={!showPageNumbers}
+                onChange={(e) => updateToc({ leader: e.target.value as TocLeaderId })}
+              >
+                <option value="dot">点线前导符</option>
+                <option value="dash">虚线前导符</option>
+                <option value="none">无前导符</option>
+              </select>
+            </label>
+            <CtxMedBtn
+              icon="pageBreak"
+              label="目录后分页"
+              title="目录区块结束后自动另起新页"
+              active={breakAfter}
+              onClick={() => updateToc({ breakAfter: !breakAfter })}
+            />
+          </div>
         </div>
       </CtxGroup>
 
       <CtxGroup label="管理">
         <div className="ed-rb-row">
+          <CtxMedBtn
+            icon="copy"
+            label="转为手动"
+            title="转为普通可编辑段落（后续由手动维护）"
+            onClick={() => editor.commands.convertTocToManual(pos)}
+          />
           <CtxIconBtn icon="trash" title="删除目录块" ariaLabel="删除目录" danger onClick={deleteToc} />
         </div>
       </CtxGroup>

@@ -1681,35 +1681,65 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .ed-toc-remove:hover { color: var(--rust); border-color: var(--rust); }
 .ed-toc-refresh:hover { background: var(--bg-overlay); color: var(--ink); }
-.editor-paper .ProseMirror .ed-toc-bar { margin: 0 0 4px; }
+.editor-paper .ProseMirror .ed-toc {
+  position: relative;
+  margin: 8px 0 22px;
+  padding: 14px 16px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.editor-paper .ProseMirror .ed-toc:hover {
+  border-color: rgba(15, 71, 97, 0.16);
+}
+.editor-paper .ProseMirror .ed-toc.ProseMirror-selectednode {
+  border-color: rgba(21, 96, 130, 0.48);
+  background: rgba(21, 96, 130, 0.03);
+}
+.editor-paper .ProseMirror .ed-toc-bar { margin: 0 0 8px; }
 .ed-toc-title {
+  margin: 0 !important;
   font-weight: 650;
   color: #0f4761;
 }
-.ed-toc-actions {
-  display: inline-flex;
-  gap: 6px;
-  background: var(--bg-card);
+/* 目录版式：商务（左侧主题色条 + 浅底） / 紧凑（缩窄行距） */
+.editor-paper .ProseMirror .ed-toc.ed-toc-style-modern {
+  border-left: 3px solid #156082;
+  border-radius: 2px 6px 6px 2px;
+  background: #f8fafc;
+  padding: 16px 18px;
 }
-.ed-toc-level-select {
-  height: 22px;
-  padding: 0 4px;
-  border: 0.5px solid var(--rule);
-  border-radius: var(--r-1);
-  background: var(--bg-card);
-  font-size: 11px;
-  color: var(--ink-2);
+.editor-paper .ProseMirror .ed-toc.ed-toc-style-modern .ed-toc-title {
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(21, 96, 130, 0.22);
+  letter-spacing: 0.02em;
+}
+.editor-paper .ProseMirror .ed-toc.ed-toc-style-compact {
+  padding: 10px 12px;
+}
+.editor-paper .ProseMirror .ed-toc.ed-toc-style-compact .ed-toc-entry {
+  margin: 0 0 2px !important;
+  font-size: 0.94em;
 }
 .ed-toc-entry {
   display: flex;
   align-items: baseline;
-  margin: 0 0 4px !important;
+  margin: 0 0 5px !important;
 }
 .ed-toc-leader {
   flex: 1;
   min-width: .5em;
   margin-inline-start: .5em;
   border-bottom: 1px dotted var(--rule-strong);
+}
+.ed-toc.ed-toc-leader-dash .ed-toc-leader {
+  border-bottom-style: dashed;
+}
+.ed-toc.ed-toc-leader-none .ed-toc-leader {
+  border-bottom-color: transparent;
+}
+.ed-toc.is-no-pages .ed-toc-entry {
+  justify-content: flex-start;
 }
 .ed-toc-page {
   flex: 0 0 5ch;
@@ -3832,7 +3862,7 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 /* Physical page frames are derived from the shared result, including mixed paper sizes. */
 .editor-paper .ProseMirror.rm-paginated { position:relative; isolation:isolate; background:transparent; box-shadow:none; }
 .rm-page-backdrop { position:absolute; left:0; display:block; pointer-events:none; z-index:-1; background:var(--ed-page-bg,var(--bg-card)); box-shadow:0 1px 10px rgba(14,12,10,.14); }
-.rm-page-watermark { position:absolute; left:10%; top:45%; width:80%; text-align:center; transform:rotate(-30deg); font:64px serif; color:rgba(80,80,80,.12); }
+.rm-page-watermark { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%) rotate(-45deg); text-align:center; white-space:nowrap; pointer-events:none; user-select:none; font:98px "PingFang SC","Microsoft YaHei",sans-serif; color:#CBD5E1; opacity:.38; }
 
 /* Native document defaults, shared with preview; explicit paragraph/run styles retain precedence. */
 .editor-paper .ProseMirror.rm-paginated { font-family:var(--rm-doc-font,serif); font-size:var(--rm-doc-font-size,10.5pt); line-height:var(--rm-doc-line-height,1.15); color:var(--rm-doc-color,#1f2328); }

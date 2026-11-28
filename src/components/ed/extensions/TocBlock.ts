@@ -13,6 +13,9 @@ export interface TocEntry {
   page?: string;
 }
 
+export type TocStyleId = "classic" | "modern" | "compact";
+export type TocLeaderId = "dot" | "dash" | "none";
+
 export interface TocBlockOptions {
   HTMLAttributes: Record<string, unknown>;
 }
@@ -20,8 +23,16 @@ export interface TocBlockOptions {
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
     tocBlock: {
-      insertTocBlock: (attrs?: { tocTitle?: string; maxLevel?: number }) => ReturnType;
+      insertTocBlock: (attrs?: {
+        tocTitle?: string;
+        maxLevel?: number;
+        tocStyle?: TocStyleId;
+        showPageNumbers?: boolean;
+        leader?: TocLeaderId;
+        breakAfter?: boolean;
+      }) => ReturnType;
       refreshTocBlocks: (options?: { pos: number; maxLevel?: number }) => ReturnType;
+      convertTocToManual: (pos?: number) => ReturnType;
     };
   }
 }
@@ -80,6 +91,17 @@ export function extractTocEntries(doc: PMNode, maxLevel = 3): TocEntry[] {
     const anchor = existing ?? (id ? `_TocB${id}` : undefined);
     return { level, text, ...(blockId ? { targetBlockId: blockId } : {}), ...(anchor ? { anchor } : {}) };
   });
+}
+
+/** 判断当前目录条目是否落后于正文最新标题列表（用于顶栏/浮条过期提示）。 */
+export function isTocStale(doc: PMNode, tocNode: PMNode): boolean {
+  if (!tocNode || tocNode.type.name !== "tocBlock" || tocNode.attrs.canRefresh === false) return false;
+  const maxLevel = clampTocLevel(tocNode.attrs.maxLevel ?? 3);
+  const currentEntries = parseTocEntriesJson(tocNode.attrs.entriesJson as string | undefined);
+  const liveHeadings = headingTargets(doc)
+    .filter(({ level }) => level <= maxLevel)
+    .map(({ level, text }) => [level, text]);
+  return JSON.stringify(currentEntries.map((e) => [e.level, e.text])) !== JSON.stringify(liveHeadings);
 }
 
 /** Wait briefly for generated directory page caches when a save follows an edit immediately. */
@@ -188,6 +210,32 @@ export const TocBlock = Node.create<TocBlockOptions>({
         parseHTML: (el) => el.getAttribute("data-toc-refreshable") !== "0",
         renderHTML: (attrs) => attrs.canRefresh ? {} : { "data-toc-refreshable": "0" },
       },
+      tocStyle: {
+        default: "classic",
+        parseHTML: (el) => {
+          const v = el.getAttribute("data-toc-style");
+          return v === "modern" || v === "compact" ? v : "classic";
+        },
+        renderHTML: (attrs) => (attrs.tocStyle && attrs.tocStyle !== "classic" ? { "data-toc-style": String(attrs.tocStyle) } : {}),
+      },
+      showPageNumbers: {
+        default: true,
+        parseHTML: (el) => el.getAttribute("data-toc-pages") !== "0",
+        renderHTML: (attrs) => (attrs.showPageNumbers === false ? { "data-toc-pages": "0" } : {}),
+      },
+      leader: {
+        default: "dot",
+        parseHTML: (el) => {
+          const v = el.getAttribute("data-toc-leader");
+          return v === "dash" || v === "none" ? v : "dot";
+        },
+        renderHTML: (attrs) => (attrs.leader && attrs.leader !== "dot" ? { "data-toc-leader": String(attrs.leader) } : {}),
+      },
+      breakAfter: {
+        default: false,
+        parseHTML: (el) => el.getAttribute("data-toc-break") === "1",
+        renderHTML: (attrs) => (attrs.breakAfter ? { "data-toc-break": "1" } : {}),
+      },
     };
   },
 
@@ -198,6 +246,9 @@ export const TocBlock = Node.create<TocBlockOptions>({
   renderHTML({ node, HTMLAttributes }) {
     const tocTitle = String(node.attrs.tocTitle ?? "目录") || "目录";
     const maxLevel = clampTocLevel(node.attrs.maxLevel ?? 3);
+    const tocStyle = String(node.attrs.tocStyle || "classic");
+    const leader = String(node.attrs.leader || "dot");
+    const showPageNumbers = node.attrs.showPageNumbers !== false;
     const entries = parseTocEntriesJson(node.attrs.entriesJson as string | undefined);
     const entriesJson = JSON.stringify(entries);
 
@@ -213,9 +264,13 @@ export const TocBlock = Node.create<TocBlockOptions>({
       "div",
       mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
         "data-type": "toc",
-        class: "ed-toc",
+        class: `ed-toc ed-toc-style-${tocStyle} ed-toc-leader-${leader}${showPageNumbers ? "" : " is-no-pages"}`,
         "data-toc-title": tocTitle,
         "data-max-level": String(maxLevel),
+        "data-toc-style": tocStyle,
+        "data-toc-leader": leader,
+        "data-toc-pages": showPageNumbers ? "1" : "0",
+        ...(node.attrs.breakAfter ? { "data-toc-break": "1" } : {}),
         "data-entries-json": entriesJson,
       }),
       ["p", { class: "ed-toc-title" }, tocTitle],
@@ -235,6 +290,10 @@ export const TocBlock = Node.create<TocBlockOptions>({
             attrs: {
               tocTitle: attrs?.tocTitle?.trim() || "目录",
               maxLevel,
+              tocStyle: attrs?.tocStyle ?? "classic",
+              showPageNumbers: attrs?.showPageNumbers ?? true,
+              leader: attrs?.leader ?? "dot",
+              breakAfter: attrs?.breakAfter ?? false,
               entriesJson: JSON.stringify(entries),
               generated: true,
             },
@@ -260,11 +319,54 @@ export const TocBlock = Node.create<TocBlockOptions>({
           if (updated && dispatch) dispatch(tr);
           return updated;
         },
+      convertTocToManual:
+        (targetPos) =>
+        ({ state, dispatch }) => {
+          let tocPos = typeof targetPos === "number" ? targetPos : -1;
+          let tocNode: PMNode | null = tocPos >= 0 ? state.doc.nodeAt(tocPos) : null;
+          if (!tocNode || tocNode.type.name !== this.name) {
+            state.doc.descendants((node, pos) => {
+              if (!tocNode && node.type.name === this.name) {
+                tocNode = node;
+                tocPos = pos;
+                return false;
+              }
+              return true;
+            });
+          }
+          if (!tocNode || tocNode.type.name !== this.name || tocPos < 0) return false;
+          const nodeRef = tocNode as PMNode;
+          const showPages = nodeRef.attrs.showPageNumbers !== false;
+          const headings = headingTargets(state.doc);
+          const paragraphs = [
+            { text: String(nodeRef.attrs.tocTitle ?? "目录"), level: 1 },
+            ...parseTocEntriesJson(nodeRef.attrs.entriesJson as string | undefined).map((entry) => {
+              const target = resolveTocHeading(entry, headings);
+              const page = showPages ? ((target && pageNumberAtPosition(state, target.pos)) || entry.page) : undefined;
+              return { level: entry.level, text: page ? `${entry.text}\u00a0\u00a0${page}` : entry.text };
+            }),
+          ];
+          const nodes = paragraphs.map(({ text, level }, index) =>
+            state.schema.nodes.paragraph.create(
+              {
+                ...(level > 1 ? { marginLeft: `${(level - 1) * 12}pt` } : {}),
+                layoutSection: nodeRef.attrs.layoutSection,
+                ...(index === 0 ? { pageBreakBefore: nodeRef.attrs.pageBreakBefore } : {}),
+                ...(index + 1 === paragraphs.length ? { layoutSectionEnd: nodeRef.attrs.layoutSectionEnd } : {}),
+              },
+              text ? state.schema.text(text) : undefined,
+            ),
+          );
+          if (dispatch) {
+            dispatch(closeHistory(state.tr.replaceWith(tocPos, tocPos + nodeRef.nodeSize, Fragment.fromArray(nodes))));
+          }
+          return true;
+        },
     };
   },
 
   addNodeView() {
-    return ({ node, editor, getPos }) => {
+    return ({ node, editor }) => {
       let currentNode = node;
       const dom = document.createElement("div");
       dom.className = "ed-toc";
@@ -276,88 +378,7 @@ export const TocBlock = Node.create<TocBlockOptions>({
 
       const titleEl = document.createElement("p");
       titleEl.className = "ed-toc-title";
-
-      const actions = document.createElement("div");
-      actions.className = "ed-toc-actions";
-
-      const levelSelect = document.createElement("select");
-      levelSelect.className = "ed-toc-level-select";
-      levelSelect.setAttribute("aria-label", "目录最大级别");
-      for (const lvl of [1, 2, 3, 4, 5, 6]) {
-        const opt = document.createElement("option");
-        opt.value = String(lvl);
-        opt.textContent = `1–${lvl} 级`;
-        levelSelect.append(opt);
-      }
-      levelSelect.addEventListener("change", () => {
-        if (!editor.isEditable) return;
-        const pos = typeof getPos === "function" ? getPos() : undefined;
-        if (typeof pos !== "number") return;
-        editor.commands.refreshTocBlocks({ pos, maxLevel: Number(levelSelect.value) });
-      });
-
-      const refreshBtn = document.createElement("button");
-      refreshBtn.type = "button";
-      refreshBtn.className = "ed-toc-refresh";
-      refreshBtn.textContent = "刷新目录";
-      refreshBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!editor.isEditable) return;
-        const pos = typeof getPos === "function" ? getPos() : undefined;
-        if (typeof pos !== "number") return;
-        editor.commands.refreshTocBlocks({ pos });
-      });
-
-      const removeBtn = document.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.className = "ed-toc-remove";
-      removeBtn.textContent = "移除";
-      removeBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!editor.isEditable) return;
-        const pos = typeof getPos === "function" ? getPos() : undefined;
-        if (typeof pos !== "number") return;
-        editor.view.dispatch(editor.state.tr.delete(pos, pos + currentNode.nodeSize));
-      });
-
-      const titleInput = document.createElement("input");
-      titleInput.className = "ed-toc-title-input";
-      titleInput.setAttribute("aria-label", "目录标题");
-      titleInput.addEventListener("change", () => {
-        const pos = getPos();
-        const tocTitle = titleInput.value.trim();
-        if (!editor.isEditable || typeof pos !== "number" || !tocTitle || tocTitle === currentNode.attrs.tocTitle) return;
-        editor.view.dispatch(closeHistory(editor.state.tr.setNodeMarkup(pos, undefined, { ...currentNode.attrs, tocTitle })));
-      });
-
-      const manual = document.createElement("button");
-      manual.type = "button";
-      manual.className = "ed-toc-refresh";
-      manual.textContent = "转为手动目录";
-      manual.title = "转成可编辑段落，之后由手动维护";
-      manual.addEventListener("click", () => {
-        const pos = getPos();
-        if (!editor.isEditable || typeof pos !== "number") return;
-        const headings = headingTargets(editor.state.doc);
-        const paragraphs = [{ text: String(currentNode.attrs.tocTitle), level: 1 },
-          ...parseTocEntriesJson(currentNode.attrs.entriesJson).map((entry) => {
-            const target = resolveTocHeading(entry, headings);
-            const page = (target && pageNumberAtPosition(editor.state, target.pos)) || entry.page;
-            return { level: entry.level, text: page ? `${entry.text}  ${page}` : entry.text };
-          })];
-        const nodes = paragraphs.map(({ text, level }, index) => editor.schema.nodes.paragraph.create({
-          ...(level > 1 ? { marginLeft: `${(level - 1) * 12}pt` } : {}),
-          layoutSection: currentNode.attrs.layoutSection,
-          ...(index === 0 ? { pageBreakBefore: currentNode.attrs.pageBreakBefore } : {}),
-          ...(index + 1 === paragraphs.length ? { layoutSectionEnd: currentNode.attrs.layoutSectionEnd } : {}),
-        }, editor.schema.text(text)));
-        editor.view.dispatch(closeHistory(editor.state.tr.replaceWith(pos, pos + currentNode.nodeSize, Fragment.fromArray(nodes))));
-      });
-
-      actions.append(titleInput, levelSelect, refreshBtn, manual, removeBtn);
-      header.append(titleEl, actions);
+      header.append(titleEl);
 
       const list = document.createElement("div");
       list.className = "ed-toc-list";
@@ -367,42 +388,44 @@ export const TocBlock = Node.create<TocBlockOptions>({
         currentNode = n;
         const tocTitle = String(n.attrs.tocTitle ?? "目录") || "目录";
         const maxLevel = clampTocLevel(n.attrs.maxLevel ?? 3);
+        const tocStyle = String(n.attrs.tocStyle || "classic");
+        const leader = String(n.attrs.leader || "dot");
+        const showPageNumbers = n.attrs.showPageNumbers !== false;
+        const breakAfter = Boolean(n.attrs.breakAfter);
         const entries = parseTocEntriesJson(n.attrs.entriesJson as string | undefined);
         const entriesJson = JSON.stringify(entries);
 
+        dom.className = `ed-toc ed-toc-style-${tocStyle} ed-toc-leader-${leader}${showPageNumbers ? "" : " is-no-pages"}${breakAfter ? " has-break-after" : ""}`;
         dom.setAttribute("data-toc-title", tocTitle);
         dom.setAttribute("data-max-level", String(maxLevel));
+        dom.setAttribute("data-toc-style", tocStyle);
+        dom.setAttribute("data-toc-leader", leader);
+        dom.setAttribute("data-toc-pages", showPageNumbers ? "1" : "0");
+        if (breakAfter) dom.setAttribute("data-toc-break", "1");
+        else dom.removeAttribute("data-toc-break");
         dom.setAttribute("data-entries-json", entriesJson);
         if (n.attrs.docxIndex) dom.setAttribute("data-docx-index", String(n.attrs.docxIndex));
         else dom.removeAttribute("data-docx-index");
 
         titleEl.textContent = tocTitle;
-        levelSelect.value = String(maxLevel);
-        const editable = editor.isEditable;
-        actions.hidden = !editable;
-        if (document.activeElement !== titleInput) titleInput.value = tocTitle;
-        levelSelect.disabled = !editable || !n.attrs.canRefresh;
-        refreshBtn.disabled = !n.attrs.canRefresh;
-        refreshBtn.title = n.attrs.canRefresh ? "按正文标题更新目录" : "保留源文档的自定义目录字段";
-        refreshBtn.hidden = !editable;
-        removeBtn.hidden = !editable;
 
         const headings = headingTargets(editor.state.doc);
         const presentation = entries.map((entry) => {
           const target = resolveTocHeading(entry, headings);
-          return { entry, target: Boolean(target), page: (target && pageNumberAtPosition(editor.state, target.pos)) || entry.page };
+          return {
+            entry,
+            target: Boolean(target),
+            page: showPageNumbers ? ((target && pageNumberAtPosition(editor.state, target.pos)) || entry.page) : undefined,
+          };
         });
-        const currentTitles = headings.filter(({ level }) => level <= maxLevel).map(({ level, text }) => [level, text]);
-        const stale = JSON.stringify(entries.map((entry) => [entry.level, entry.text])) !== JSON.stringify(currentTitles);
-        refreshBtn.textContent = !n.attrs.canRefresh ? "保留源目录" : stale ? "更新目录 · 标题有变化" : "更新目录";
-        const signature = JSON.stringify(presentation);
+        const signature = JSON.stringify({ presentation, showPageNumbers, leader, tocStyle });
         if (signature === lastPresentation) return;
         lastPresentation = signature;
         list.replaceChildren();
         if (entries.length === 0) {
           const empty = document.createElement("p");
           empty.className = "ed-toc-empty";
-          empty.textContent = "暂无标题，添加标题后点击“刷新目录”";
+          empty.textContent = "暂无标题，添加标题后点击「更新目录」";
           list.append(empty);
           return;
         }
@@ -416,17 +439,22 @@ export const TocBlock = Node.create<TocBlockOptions>({
           if (title instanceof HTMLButtonElement) {
             title.type = "button";
             title.title = "跳转到正文标题";
-            title.addEventListener("click", () => {
+            title.addEventListener("click", (e) => {
+              e.stopPropagation();
               const heading = resolveTocHeading(entry, headingTargets(editor.state.doc));
               if (heading) editor.chain().focus().setTextSelection(heading.pos + 1).scrollIntoView().run();
             });
           }
-          const leader = document.createElement("span");
-          leader.className = "ed-toc-leader";
-          const number = document.createElement("span");
-          number.className = "ed-toc-page";
-          number.textContent = page ?? "";
-          row.append(title, leader, number);
+          if (showPageNumbers) {
+            const leaderEl = document.createElement("span");
+            leaderEl.className = "ed-toc-leader";
+            const number = document.createElement("span");
+            number.className = "ed-toc-page";
+            number.textContent = page ?? "";
+            row.append(title, leaderEl, number);
+          } else {
+            row.append(title);
+          }
           list.append(row);
         }
       };
@@ -447,7 +475,7 @@ export const TocBlock = Node.create<TocBlockOptions>({
         },
         stopEvent(event) {
           const target = event.target;
-          return target instanceof HTMLButtonElement || target instanceof HTMLSelectElement || target instanceof HTMLInputElement;
+          return target instanceof HTMLButtonElement;
         },
         ignoreMutation() {
           return true;

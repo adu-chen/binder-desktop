@@ -429,7 +429,22 @@ function buildDecorations(
         const paper=document.createElement("span");paper.className="rm-page-backdrop";
         Object.assign(paper.style,{top:`calc(${y}px + ${page.index} * var(--rm-page-gap))`,width:`${page.width}px`,height:`${page.height}px`});
         const text=page.header?.watermark??page.footer?.watermark;
-        if(text) {const watermark=document.createElement("span");watermark.className="rm-page-watermark";watermark.textContent=text;paper.appendChild(watermark);}
+        if(text) {
+          const wmStyle=page.header?.watermarkStyle??page.footer?.watermarkStyle;
+          const watermark=document.createElement("span");
+          watermark.className="rm-page-watermark";
+          watermark.textContent=text;
+          const sizeKey=wmStyle?.size==="sm"||wmStyle?.size==="lg"?wmStyle.size:"md";
+          const basePx=sizeKey==="sm"?64:sizeKey==="lg"?132:98;
+          const fontPx=text.length>4?Math.max(38,Math.round((basePx*4)/text.length)):basePx;
+          const rot=typeof wmStyle?.rotation==="number"&&Number.isFinite(wmStyle.rotation)?wmStyle.rotation:-45;
+          watermark.style.color=wmStyle?.color||"#CBD5E1";
+          watermark.style.opacity=typeof wmStyle?.opacity==="number"&&Number.isFinite(wmStyle.opacity)?String(wmStyle.opacity):"0.38";
+          watermark.style.fontSize=`${fontPx}px`;
+          if(wmStyle?.fontFamily) watermark.style.fontFamily=`"${wmStyle.fontFamily}", "PingFang SC", "Microsoft YaHei", sans-serif`;
+          watermark.style.transform=`translate(-50%, -50%) rotate(${rot}deg)`;
+          paper.appendChild(watermark);
+        }
         group.appendChild(paper);
         for (const kind of ["header", "footer"] as const) {
           const strip = pageStrip(page, kind, plan.pages?.length);
@@ -1227,7 +1242,7 @@ function measurePaginationPlan(
     const hardBreaks:number[]=[];
     if(block.node.type.name!=="table")block.node.descendants((node,pos)=>{if(node.type.name==="hardBreak"&&node.attrs.docxPageBreak)hardBreaks.push(block.pos+1+pos);});
     const semantics = {sectionId,keepNext:block.node.attrs.keepNext??undefined,keepLines:block.node.attrs.keepLines??undefined,widowControl:block.node.attrs.widowControl??undefined, forcedLinePositions:hardBreaks.map(pos=>pos+1), breakBefore: Boolean(block.node.attrs.pageBreakBefore),
-      breakAfter: hardBreaks.includes(block.pos+block.node.nodeSize-2) || (block.node.type.name === "coverPage" && block.node.attrs.breakAfter) || (block.node.type.name === "horizontalRule" && block.node.attrs.dataPageBreak === "1")};
+      breakAfter: hardBreaks.includes(block.pos+block.node.nodeSize-2) || (block.node.type.name === "coverPage" && block.node.attrs.breakAfter) || (block.node.type.name === "tocBlock" && block.node.attrs.breakAfter) || (block.node.type.name === "horizontalRule" && block.node.attrs.dataPageBreak === "1")};
     const atomic: RenderedFlowBlock = {
       ...semantics,
       endPos:block.pos+block.node.nodeSize,

@@ -341,16 +341,13 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     expect(openDocChanged).toBe(0);
     expect(element.querySelector(".ed-toc-list")?.textContent).toContain("旧条目");
 
-    // 点击 TocBlock 的「刷新目录」按钮更新为当前标题
-    const refreshBtn = element.querySelector(".ed-toc-refresh") as HTMLButtonElement;
-    refreshBtn.click();
+    // 通过统一命令刷新目录（已收敛至「目录工具」上下文栏与快捷浮条）
+    editor.commands.refreshTocBlocks();
     expect(element.querySelector(".ed-toc-list")?.textContent).toContain("第一章 实测标题");
     expect(element.querySelector(".ed-toc-list")?.textContent).not.toContain("旧条目");
 
-    // 切换目录级别下拉并测试 extractTocEntries / 移除
-    const levelSelect = element.querySelector(".ed-toc-level-select") as HTMLSelectElement;
-    levelSelect.value = "1";
-    levelSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    // 切换目录级别并测试 extractTocEntries
+    editor.commands.refreshTocBlocks({ pos: 0, maxLevel: 1 });
     expect(extractTocEntries(editor.state.doc, 1)).toMatchObject([{ level: 1, text: "第一章 实测标题" }]);
 
     // 分页符 HR 与表格 <colgroup><col> 列宽映射
@@ -427,7 +424,18 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     editor.commands.setNodeSelection(0);
     editor.commands.deleteSelection();
     expect(element.querySelector(".ed-cover-page")).toBeNull();
-    (element.querySelector(".ed-toc-remove") as HTMLButtonElement).click();
+    let removeTocPos = -1;
+    let removeTocSize = 0;
+    editor.state.doc.descendants((n, pos) => {
+      if (removeTocPos < 0 && n.type.name === "tocBlock") {
+        removeTocPos = pos;
+        removeTocSize = n.nodeSize;
+        return false;
+      }
+      return true;
+    });
+    expect(removeTocPos).toBeGreaterThanOrEqual(0);
+    editor.view.dispatch(editor.state.tr.delete(removeTocPos, removeTocPos + removeTocSize));
     expect(element.querySelector(".ed-toc")).toBeNull();
 
     // Binder 浮动文本框：无 docxIndex 的受保护文本布局进入编辑器，保存时由 DOC 转为 VML textbox。
@@ -496,12 +504,19 @@ describe("BlockIdExtension · reconcileBlockIds (BR-ED-DATA-001)", () => {
     expect(resolveTocHeading({ ...reference, anchor: "_TocMissing" }, [first])).toBeUndefined();
     expect(resolveTocHeading({ ...reference, targetBlockId: "b_same_2", anchor: "_Toc1" }, [first, second])).toBe(second);
     expect(editor.getHTML()).not.toContain('&quot;text&quot;:&quot;超出目录层级&quot;');
-    const name = element.querySelector<HTMLInputElement>(".ed-toc-title-input")!;
-    name.value = "手动编辑名称";
-    name.dispatchEvent(new Event("change", { bubbles: true }));
+    let tocPos = -1;
+    editor.state.doc.descendants((n, pos) => {
+      if (tocPos < 0 && n.type.name === "tocBlock") {
+        tocPos = pos;
+        return false;
+      }
+      return true;
+    });
+    expect(tocPos).toBeGreaterThanOrEqual(0);
+    const tocNode = editor.state.doc.nodeAt(tocPos)!;
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(tocPos, undefined, { ...tocNode.attrs, tocTitle: "手动编辑名称" }));
     expect(element.querySelector(".ed-toc-title")?.textContent).toBe("手动编辑名称");
-    Array.from(element.querySelectorAll<HTMLButtonElement>(".ed-toc-actions button"))
-      .find((button) => button.textContent === "转为手动目录")!.click();
+    expect(editor.commands.convertTocToManual(tocPos)).toBe(true);
     expect(element.querySelector(".ed-toc")).toBeNull();
     expect(Array.from(element.querySelectorAll("p")).some((p) => p.textContent === "手动编辑名称")).toBe(true);
     editor.commands.undo();
@@ -2086,6 +2101,67 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
           .setMeta("allowProtectedMutation", true),
       );
       expect(editor.state.doc.child(0).type.name).toBe("paragraph");
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("TocBlock 版式/页码/前导符/分页配置及 DOCX 原生右对齐制表位双向往返", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx } = await import("../../../docxEngine/parse");
+    const { docxModelToPmJson } = await import("../../../docxEngine/docxToPmJson");
+    const { patchDocxFromPmJson } = await import("../../../docxEngine/pmToDocxPatch");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<h1>第一章 总览</h1><h2>1.1 背景</h2>",
+    });
+    try {
+      expect(
+        editor.commands.insertTocBlock({
+          tocTitle: "本文目录",
+          maxLevel: 4,
+          tocStyle: "modern",
+          showPageNumbers: true,
+          leader: "dash",
+          breakAfter: true,
+        }),
+      ).toBe(true);
+
+      const tocEl = editor.view.dom.querySelector<HTMLElement>(".ed-toc");
+      expect(tocEl?.classList.contains("ed-toc-style-modern")).toBe(true);
+      expect(tocEl?.classList.contains("ed-toc-leader-dash")).toBe(true);
+      expect(tocEl?.getAttribute("data-toc-break")).toBe("1");
+      expect(tocEl?.querySelector(".ed-toc-actions")).toBeNull();
+
+      const zip = new JSZip();
+      zip.file(
+        "[Content_Types].xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+      );
+      zip.file(
+        "_rels/.rels",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+      );
+      zip.file(
+        "word/document.xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>placeholder</w:t></w:r></w:p><w:sectPr/></w:body></w:document>',
+      );
+      const baseBytes = await zip.generateAsync({ type: "uint8array" });
+      const patched = await patchDocxFromPmJson(baseBytes, editor.getJSON());
+      const outZip = await JSZip.loadAsync(patched.bytes);
+      const docXml = await outZip.file("word/document.xml")!.async("string");
+      expect(docXml).toContain("binder:toc:style=modern;pages=1;leader=dash;break=1");
+      expect(docXml).toContain('<w:tab w:val="right" w:leader="hyphen" w:pos="9026"/>');
+
+      const reparsed = await parseDocx(patched.bytes);
+      const rePm = docxModelToPmJson(reparsed);
+      const restoredToc = rePm.doc.content?.find((n) => n.type === "tocBlock");
+      expect(restoredToc?.attrs?.tocTitle).toBe("本文目录");
+      expect(restoredToc?.attrs?.tocStyle).toBe("modern");
+      expect(restoredToc?.attrs?.showPageNumbers).toBe(true);
+      expect(restoredToc?.attrs?.leader).toBe("dash");
+      expect(restoredToc?.attrs?.breakAfter).toBe(true);
     } finally {
       editor.destroy();
     }

@@ -30,6 +30,8 @@ import {
   ensureCommentsPackageEntries,
 } from "./commentsPatch";
 import { encodeFnPlotAlt, encodeVisualAssetAlt, type VisualAssetKind } from "../components/ed/extensions/ResizableImage";
+import { patchWatermarkInHeaderXml, readWatermarkStyle, readWatermarkText } from "./watermark";
+import type { WatermarkStyle } from "../services/docService";
 import type { DocxV2CommentItem } from "./v2SessionStore";
 import type { CellBorders, TableBorders, TabStop } from "./types";
 import {
@@ -212,6 +214,8 @@ export interface PatchDocxOptions {
     marginLeftMm?: number;
     headerDistanceMm?: number;
     footerDistanceMm?: number;
+    watermark?: string | null;
+    watermarkStyle?: WatermarkStyle | null;
   } | null;
   /** 可选自定义图片字节解析器（用于将非 data: URL 解析为二进制图像） */
   resolveMediaBytes?: (src: string) => Promise<{ bytes: Uint8Array; ext: string; contentType: string } | null>;
@@ -976,6 +980,14 @@ function buildTocBlockXml(node: JSONContent): string {
   const attrs = node.attrs ?? {};
   const title = typeof attrs.tocTitle === "string" && attrs.tocTitle.trim() ? attrs.tocTitle.trim() : "目录";
   const maxLevel = Math.max(1, Math.min(6, Number(attrs.maxLevel ?? 3) || 3));
+  const rawStyle = typeof attrs.tocStyle === "string" ? attrs.tocStyle : "classic";
+  const tocStyle = rawStyle === "modern" || rawStyle === "compact" ? rawStyle : "classic";
+  const showPageNumbers = attrs.showPageNumbers !== false;
+  const rawLeader = typeof attrs.leader === "string" ? attrs.leader : "dot";
+  const leader = rawLeader === "dash" || rawLeader === "none" ? rawLeader : "dot";
+  const breakAfter = Boolean(attrs.breakAfter);
+  const ooxmlLeader = leader === "dash" ? "hyphen" : leader === "none" ? "none" : "dot";
+
   let entries: Array<{ text?: string; level?: number; page?: string | number }> = [];
   if (typeof attrs.entriesJson === "string") {
     try {
@@ -985,18 +997,33 @@ function buildTocBlockXml(node: JSONContent): string {
       // 忽略畸形 JSON
     }
   }
-  const titlePara = `<w:p><w:pPr><w:pStyle w:val="TOCHeading"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(title)}</w:t></w:r></w:p>`;
-  const instr = `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-${maxLevel}" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r></w:p>`;
+  const titlePara = `<w:p><w:pPr><w:pStyle w:val="TOCHeading"/>${tocStyle === "modern" ? '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="156082"/></w:pBdr>' : ""}</w:pPr><w:r><w:rPr><w:b/><w:color w:val="0F4761"/></w:rPr><w:t xml:space="preserve">${escapeXml(title)}</w:t></w:r></w:p>`;
+  const instrFlags = showPageNumbers ? `\\o "1-${maxLevel}" \\h \\z \\u` : `\\o "1-${maxLevel}" \\n \\h \\z \\u`;
+  const instr = `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC ${instrFlags} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r></w:p>`;
   const entryParas = entries.map((e) => {
     const lvl = Math.max(1, Math.min(9, Number(e.level ?? 1) || 1));
     const label = typeof e.text === "string" ? e.text : "";
-    const page = e.page !== undefined && e.page !== null ? `\t${String(e.page)}` : "";
-    return `<w:p><w:pPr><w:pStyle w:val="TOC${lvl}"/></w:pPr><w:r><w:t xml:space="preserve">${escapeXml(`${label}${page}`)}</w:t></w:r></w:p>`;
+    const pageStr = showPageNumbers && e.page !== undefined && e.page !== null && String(e.page).trim() ? String(e.page).trim() : "";
+    const indentTwips = lvl > 1 ? (lvl - 1) * 240 : 0;
+    const pPrParts: string[] = [`<w:pStyle w:val="TOC${lvl}"/>`];
+    if (indentTwips > 0) pPrParts.push(`<w:ind w:left="${indentTwips}"/>`);
+    if (showPageNumbers) {
+      pPrParts.push(`<w:tabs><w:tab w:val="right" w:leader="${ooxmlLeader}" w:pos="9026"/></w:tabs>`);
+    }
+    if (tocStyle === "compact") {
+      pPrParts.push('<w:spacing w:after="40"/>');
+    }
+    const runs = pageStr
+      ? `<w:r><w:t xml:space="preserve">${escapeXml(label)}</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t xml:space="preserve">${escapeXml(pageStr)}</w:t></w:r>`
+      : `<w:r><w:t xml:space="preserve">${escapeXml(label)}</w:t></w:r>`;
+    return `<w:p><w:pPr>${pPrParts.join("")}</w:pPr>${runs}</w:p>`;
   });
   const endField = `<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`;
+  const pageBreakPara = breakAfter ? '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' : "";
+  const tocTag = `binder:toc:style=${tocStyle};pages=${showPageNumbers ? "1" : "0"};leader=${leader};break=${breakAfter ? "1" : "0"}`;
   return (
-    `<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr>`
-    + `<w:sdtContent>${titlePara}${instr}${entryParas.join("")}${endField}</w:sdtContent></w:sdt>`
+    `<w:sdt><w:sdtPr><w:tag w:val="${tocTag}"/><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr>`
+    + `<w:sdtContent>${titlePara}${instr}${entryParas.join("")}${endField}${pageBreakPara}</w:sdtContent></w:sdt>`
   );
 }
 
@@ -1760,6 +1787,66 @@ export async function patchDocxFromPmJson(
     ctx.relsDirty = true;
   }
 
+  let finalSectPr = patchSectPrPageSetup(trailingSectPr, options?.pageSetup);
+
+  if (options?.pageSetup && (options.pageSetup.watermark !== undefined || options.pageSetup.watermarkStyle !== undefined)) {
+    const reqWm = options.pageSetup.watermark;
+    const reqStyle = options.pageSetup.watermarkStyle;
+    const headerRefMatch =
+      /<w:headerReference\b[^>]*\bw:type=["']default["'][^>]*\br:id=["']([^"']+)["'][^>]*\/?>/.exec(finalSectPr)
+      ?? /<w:headerReference\b[^>]*\br:id=["']([^"']+)["'][^>]*\bw:type=["']default["'][^>]*\/?>/.exec(finalSectPr)
+      ?? /<w:headerReference\b(?![^>]*\bw:type=)[^>]*\br:id=["']([^"']+)["'][^>]*\/?>/.exec(finalSectPr);
+
+    let headerPartPath: string | null = null;
+    if (headerRefMatch) {
+      const rid = headerRefMatch[1];
+      const relTarget = new RegExp(
+        `<Relationship\\b[^>]*\\bId=["']${rid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'][^>]*\\bTarget=["']([^"']+)["']`,
+      ).exec(ctx.relsXml)?.[1];
+      if (relTarget) {
+        headerPartPath = relTarget.startsWith("/")
+          ? relTarget.slice(1)
+          : relTarget.startsWith("word/")
+            ? relTarget
+            : `word/${relTarget.replace(/^\.\//, "")}`;
+      }
+    }
+
+    if (headerPartPath) {
+      const existingHdr = zip.file(headerPartPath);
+      const baseHdrXml = existingHdr ? await existingHdr.async("string") : null;
+      const curText = baseHdrXml ? readWatermarkText(baseHdrXml) : null;
+      const curStyle = baseHdrXml ? readWatermarkStyle(baseHdrXml) : null;
+      const nextText = reqWm !== undefined ? reqWm : curText;
+      const nextStyle = reqStyle !== undefined ? reqStyle : curStyle;
+      if (nextText !== curText || JSON.stringify(nextStyle ?? null) !== JSON.stringify(curStyle ?? null)) {
+        const nextHdrXml = patchWatermarkInHeaderXml(baseHdrXml, nextText ?? null, nextStyle);
+        zip.file(headerPartPath, nextHdrXml);
+      }
+    } else if (reqWm?.trim()) {
+      const candidateName = zip.file("word/header1.xml") ? "header_watermark.xml" : "header1.xml";
+      const newPartPath = `word/${candidateName}`;
+      const HEADER_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+      const HEADER_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml";
+      const relRes = ensureRelationship(ctx.relsXml, HEADER_REL_TYPE, candidateName);
+      ctx.relsXml = relRes;
+      ctx.relsDirty = true;
+      ctx.contentTypesXml = ensureContentTypeOverride(ctx.contentTypesXml, `/${newPartPath}`, HEADER_CONTENT_TYPE);
+      ctx.ctDirty = true;
+      const ridMatch = new RegExp(
+        `<Relationship\\b[^>]*\\bId=["']([^"']+)["'][^>]*\\bTarget=["']${candidateName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']`,
+      ).exec(ctx.relsXml);
+      const rid = ridMatch?.[1];
+      if (rid) {
+        finalSectPr = finalSectPr.replace(
+          /<w:sectPr\b([^>]*)>/,
+          `<w:sectPr$1><w:headerReference w:type="default" r:id="${rid}"/>`,
+        );
+      }
+      zip.file(newPartPath, patchWatermarkInHeaderXml(null, reqWm, reqStyle));
+    }
+  }
+
   if (ctx.relsDirty) {
     zip.file(relsPath, ctx.relsXml);
   }
@@ -1767,7 +1854,6 @@ export async function patchDocxFromPmJson(
     zip.file("[Content_Types].xml", ctx.contentTypesXml);
   }
 
-  const finalSectPr = patchSectPrPageSetup(trailingSectPr, options?.pageSetup);
   const nextBodyInner = outFragments.join("") + finalSectPr;
   const rawNextDocXml =
     originalDocXml.slice(0, bodyScan.innerStart)

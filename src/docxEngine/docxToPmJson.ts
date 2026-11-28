@@ -498,7 +498,8 @@ function buildCoverPageFromBlocks(
 
 function tryDecodeSdtSpecialBlock(block: Block, allocBlockId: () => string): JSONContent | null {
   const xml = block.originalXml ?? "";
-  if (!xml || !xml.includes("<w:sdt")) return null;
+  const sdtHeaderXml = `${block.sdtShell?.openXml ?? ""}\n${xml}`;
+  if (!sdtHeaderXml.includes("<w:sdt")) return null;
 
   // 1) Cover Page SDT
   if (/docPartGallery\b[^>]*val="Cover Pages"/i.test(xml)) {
@@ -530,10 +531,15 @@ function tryDecodeSdtSpecialBlock(block: Block, allocBlockId: () => string): JSO
   }
 
   // 2) Table of Contents SDT
-  if (/docPartGallery\b[^>]*val="Table of Contents"/i.test(xml)) {
+  if (/docPartGallery\b[^>]*val="Table of Contents"/i.test(sdtHeaderXml)) {
     const contentXml = /<w:sdtContent>([\s\S]*?)<\/w:sdtContent>/.exec(xml)?.[1] ?? xml;
     const maxLevelMatch = /TOC\s+\\o\s+"1-(\d)"/i.exec(contentXml);
     const maxLevel = maxLevelMatch ? Number.parseInt(maxLevelMatch[1], 10) : 3;
+    const tocTagMatch = /binder:toc:style=([a-z]+);pages=([01]);leader=([a-z]+);break=([01])/i.exec(sdtHeaderXml);
+    const tocStyle = tocTagMatch?.[1] === "modern" || tocTagMatch?.[1] === "compact" ? tocTagMatch[1] : "classic";
+    const showPageNumbers = tocTagMatch ? tocTagMatch[2] !== "0" : true;
+    const leader = tocTagMatch?.[3] === "dash" || tocTagMatch?.[3] === "none" ? tocTagMatch[3] : "dot";
+    const breakAfter = tocTagMatch ? tocTagMatch[4] === "1" : /<w:br\b[^>]*w:type="page"/i.test(contentXml);
     let tocTitle = "目录";
     const entries: Array<{ text: string; level: number; page?: string }> = [];
     const pRe = /<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g;
@@ -566,8 +572,13 @@ function tryDecodeSdtSpecialBlock(block: Block, allocBlockId: () => string): JSO
         docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
         tocTitle,
         maxLevel,
+        tocStyle,
+        showPageNumbers,
+        leader,
+        breakAfter,
         entriesJson: JSON.stringify(entries),
-        showPageNumber: true,
+        generated: true,
+        canRefresh: true,
       },
     };
   }

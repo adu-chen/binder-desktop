@@ -5,6 +5,7 @@ import { objectToolbarModel, type ObjectToolbarModel } from "./extensions/Object
 import { deleteObject, duplicateObject, moveObject, setObjectWrapMode, type ObjectWrapMode } from "../../services/edObjectCommands";
 import { CHART_QUICK_ACTION_EVENT, type ChartQuickActionDetail } from "./extensions/ColumnChart";
 import { mathClipboardText } from "./extensions/MathNode";
+import { isTocStale } from "./extensions/TocBlock";
 
 interface ObjectFloatingToolbarProps {
   editor: Editor | null;
@@ -253,17 +254,28 @@ export function ObjectFloatingToolbar({ editor, onProperties }: ObjectFloatingTo
   const isEditing = model.interactionState === "editing";
   const currentNode = editor.state.doc.nodeAt(model.pos);
 
+  // 封面页由「封面页」上下文 Ribbon 全权承载，不再弹出只读且无用的孤立「属性」浮条。
+  if (model.kind === "coverPage") return null;
+
+  const tocCanRefresh = model.kind === "tocBlock" && currentNode?.attrs.canRefresh !== false;
+  const tocStale = model.kind === "tocBlock" && currentNode ? isTocStale(editor.state.doc, currentNode) : false;
+
   const renderPrimaryActions = () => {
-    if (model.kind === "coverPage" || model.kind === "tocBlock") {
+    if (model.kind === "tocBlock") {
       return (
         <button
           type="button"
-          className="ed-obj-btn ed-obj-btn-text"
-          title="对象属性"
+          className={`ed-obj-btn ed-obj-btn-text${tocStale ? " is-active" : ""}`}
+          title={tocCanRefresh ? (tocStale ? "正文标题已变动，点击更新目录" : "按当前文档标题更新目录") : "受保护源目录暂不可自动刷新"}
+          aria-label="更新目录"
+          disabled={!tocCanRefresh}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => runOverflowAction("properties")}
+          onClick={() => {
+            editor.commands.refreshTocBlocks({ pos: model.pos });
+            setOpenMenu(null);
+          }}
         >
-          属性
+          {tocStale ? "更新目录 •" : "更新目录"}
         </button>
       );
     }
@@ -498,10 +510,8 @@ export function ObjectFloatingToolbar({ editor, onProperties }: ObjectFloatingTo
   };
 
   const hasOverflow =
-    model.kind !== "coverPage"
-    && model.kind !== "tocBlock"
-    && model.kind !== "math"
-    && model.actions.length > 0;
+    model.kind === "tocBlock"
+    || (model.kind !== "math" && model.actions.length > 0);
 
   return (
     <div
@@ -601,7 +611,40 @@ export function ObjectFloatingToolbar({ editor, onProperties }: ObjectFloatingTo
         </div>
       )}
 
-      {openMenu === "more" && hasOverflow && (
+      {openMenu === "more" && hasOverflow && model.kind === "tocBlock" && (
+        <div className="ed-obj-popover" role="menu" aria-label="更多目录操作">
+          <button
+            type="button"
+            role="menuitem"
+            className="ed-obj-menu-item"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              editor.commands.convertTocToManual(model.pos);
+              setOpenMenu(null);
+            }}
+          >
+            <span>转为手动目录</span>
+          </button>
+          <span className="ed-obj-menu-divider" aria-hidden="true" />
+          <button
+            type="button"
+            role="menuitem"
+            className="ed-obj-menu-item is-danger"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const fresh = editor.state.doc.nodeAt(model.pos);
+              if (fresh && fresh.type.name === "tocBlock") {
+                editor.view.dispatch(editor.state.tr.delete(model.pos, model.pos + fresh.nodeSize));
+              }
+              setOpenMenu(null);
+            }}
+          >
+            <span>删除目录</span>
+          </button>
+        </div>
+      )}
+
+      {openMenu === "more" && hasOverflow && model.kind !== "tocBlock" && (
         <div className="ed-obj-popover" role="menu" aria-label="更多对象操作">
           {model.actions
             .filter((action) => action.id !== "delete")
