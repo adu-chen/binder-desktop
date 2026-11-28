@@ -23,6 +23,7 @@ import {
   docxModelToPmJson,
   getDocxV2Session,
   parseDocx,
+  buildDocxStylesCss,
   patchDocxFromPmJson,
   peekDocxV2PatchOptions,
   setDocxV2BaseSession,
@@ -268,7 +269,13 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
         const pkg = await openOoxmlPackage(snapshot.relPath);
         const parsed = await parseDocx(pkg.bytes);
         const { doc } = docxModelToPmJson(parsed);
-        setDocxV2BaseSession(snapshot.relPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
+        setDocxV2BaseSession(
+          snapshot.relPath,
+          pkg.bytes,
+          doc,
+          parsedCommentsToV2Items(parsed.comments),
+          buildDocxStylesCss(parsed.styles),
+        );
         const pmContent = JSON.stringify(doc);
         return {
           ...snapshot,
@@ -494,7 +501,13 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
       if (pkg.baseline === null) throw new Error("DOC_BASELINE_REQUIRED");
       const parsed = await parseDocx(pkg.bytes);
       const { doc } = docxModelToPmJson(parsed);
-      setDocxV2BaseSession(relPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
+      setDocxV2BaseSession(
+        relPath,
+        pkg.bytes,
+        doc,
+        parsedCommentsToV2Items(parsed.comments),
+        buildDocxStylesCss(parsed.styles),
+      );
       clearDocProjection(relPath);
       markTiming("open:end");
       const pmContent = JSON.stringify(doc);
@@ -1133,7 +1146,13 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
       const parsed = await parseDocx(pkg.bytes);
       if (!scope.isCurrent()) return null;
       const { doc } = docxModelToPmJson(parsed);
-      setDocxV2BaseSession(targetPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
+      setDocxV2BaseSession(
+        targetPath,
+        pkg.bytes,
+        doc,
+        parsedCommentsToV2Items(parsed.comments),
+        buildDocxStylesCss(parsed.styles),
+      );
       clearDocProjection(targetPath);
       const pmContent = JSON.stringify(doc);
       edStore.loadHeadlessDoc(targetPath, pmContent, pkg.baseline, "html", "html", {

@@ -89,6 +89,7 @@ export {
 export {
   BUILTIN_DOCX_STYLES,
   applyStyleUpdateToEditor,
+  buildDocxStylesCss,
   patchStylesXml,
   type BuiltinStyleId,
   type DocxStylePatch,

@@ -28,6 +28,8 @@ export interface DocxV2SessionEntry {
   noteOverrides: Partial<Record<NoteKind, NotePartOverrides>>;
   comments: DocxV2CommentItem[];
   commentsDirty: boolean;
+  /** 由 word/styles.xml 派生的编辑器作用域 CSS（还原 Quote/标题颜色/斜体等样式表继承外观）。 */
+  stylesCss?: string;
 }
 
 const sessions = new Map<string, DocxV2SessionEntry>();
@@ -45,6 +47,7 @@ export function setDocxV2BaseSession(
   baseBytes: Uint8Array,
   initialPmDoc: JSONContent | null = null,
   initialComments?: DocxV2CommentItem[],
+  stylesCss?: string,
 ): void {
   const existing = sessions.get(relPath);
   const preserveDirtyComments = Boolean(existing?.commentsDirty);
@@ -59,6 +62,7 @@ export function setDocxV2BaseSession(
       ? (existing?.comments ?? [])
       : (initialComments ? [...initialComments] : (existing?.comments ?? [])),
     commentsDirty: preserveDirtyComments,
+    stylesCss: stylesCss !== undefined ? stylesCss : existing?.stylesCss,
   });
 }
 

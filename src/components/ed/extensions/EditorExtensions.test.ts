@@ -2672,4 +2672,74 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(editedXml).toContain("<w:hyperlink ");
     expect(editedRels).toContain("https://example.com/docs");
   });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-003
+  it("buildDocxStylesCss 还原 WPS 样式表中的 Quote 斜体/字色/灰蓝左竖线/透明底纹及标题颜色，并在 blockquote DOM 输出 data-ooxml-style-id", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { Editor } = await import("@tiptap/core");
+    const { parseDocx, docxModelToPmJson, buildDocxStylesCss } = await import("../../../docxEngine/index");
+    const { buildEditorExtensions } = await import("./index");
+
+    const zip = new JSZip();
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/styles.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:styles ${W}>` +
+        '<w:style w:type="paragraph" w:styleId="2"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="0F4761"/><w:sz w:val="36"/></w:rPr></w:style>' +
+        '<w:style w:type="paragraph" w:styleId="16"><w:name w:val="Quote"/><w:pPr><w:pBdr><w:left w:val="single" w:color="94A3B8" w:sz="18" w:space="12"/></w:pBdr><w:ind w:left="360"/></w:pPr><w:rPr><w:i/><w:color w:val="475569"/></w:rPr></w:style>' +
+        "</w:styles>",
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body>` +
+        '<w:p><w:pPr><w:pStyle w:val="2"/></w:pPr><w:r><w:t>第一章 样式</w:t></w:r></w:p>' +
+        '<w:p><w:pPr><w:pStyle w:val="16"/></w:pPr><w:r><w:t>这是一段引用块</w:t></w:r></w:p>' +
+        "<w:sectPr/></w:body></w:document>",
+    );
+
+    const parsed = await parseDocx(await zip.generateAsync({ type: "uint8array" }));
+    const css = buildDocxStylesCss(parsed.styles);
+    expect(css).toContain('[data-ooxml-style-id="2"]{color:#0F4761;}');
+    expect(css).toContain('[data-ooxml-style-id="16"]{color:#475569;}');
+    expect(css).toContain('[data-ooxml-style-id="16"]{font-style:italic;}');
+    expect(css).toContain('blockquote[data-ooxml-style-id="16"]{border-left:2.25pt solid #94A3B8;padding:2px 0 2px 12pt;margin-left:18.0pt;}');
+    expect(css).toContain('blockquote[data-ooxml-style-id="16"]{background:transparent;}');
+
+    const { doc } = docxModelToPmJson(parsed);
+    const bq = doc.content!.find((n) => n.type === "blockquote");
+    expect(bq?.attrs?.ooxmlStyleId).toBe("16");
+
+    const host = document.createElement("div");
+    const editor = new Editor({
+      element: host,
+      extensions: buildEditorExtensions("html"),
+      content: doc,
+    });
+    try {
+      const bqEl = host.querySelector('blockquote[data-ooxml-style-id="16"]');
+      expect(bqEl).not.toBeNull();
+      const h1El = host.querySelector('h1[data-ooxml-style-id="2"]');
+      expect(h1El).not.toBeNull();
+    } finally {
+      editor.destroy();
+    }
+  });
 });

@@ -60,7 +60,7 @@ export const OoxmlNativeAttrsExtension = Extension.create({
   addGlobalAttributes() {
     return [
       {
-        types: ["paragraph", "heading", "listItem"],
+        types: ["paragraph", "heading", "listItem", "blockquote"],
         attributes: {
           ooxmlStyleId: {
             default: null,

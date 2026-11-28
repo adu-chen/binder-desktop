@@ -3585,6 +3585,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onDragLeaveCapture={htmlSourceMode ? undefined : handlePaperImageDragLeave}
         onDropCapture={htmlSourceMode ? undefined : handlePaperImageDrop}
       >
+        {editFormat === "html" && openPath && (() => {
+          const css = getDocxV2Session(openPath)?.stylesCss;
+          return css ? <style data-docx-styles="1">{css}</style> : null;
+        })()}
         {ribbonOverlayHeight > 0 && (
           <div
             className="ed-toolbar-overlay-spacer"

@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import type { StyleInfo } from "./types";
 
 export type BuiltinStyleId =
   | "Normal"
@@ -289,4 +290,78 @@ export function patchStylesXml(
     return stylesXml.slice(0, closeIdx) + newStyle + stylesXml.slice(closeIdx);
   }
   return stylesXml;
+}
+
+function escapeCssAttrVal(val: string): string {
+  return val.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+function isQuoteStyleName(name: string): boolean {
+  const norm = name.toLowerCase().replace(/[\s_-]+/g, "");
+  return norm === "quote" || norm === "intensequote" || norm === "blocktext" || norm === "blockquote";
+}
+
+/**
+ * 根据 `word/styles.xml` 解析出的 `StyleInfo` 表生成编辑器作用域 CSS：
+ * - 按 `[data-ooxml-style-id="<id>"]` 还原样式表继承的字体颜色、斜体、粗体、标题字号、装饰线、大小写；
+ * - 对 DOCX 引用块（`blockquote[data-ooxml-style-id]`）按真实 `w:pBdr`/`w:shd`/`w:ind` 覆盖默认 Markdown 金色引用样式；
+ * - 颜色规则限定在 `.editor-paper:not(.ed-dark-page)` 下以保证深色护眼模式可读性。
+ */
+export function buildDocxStylesCss(styles: ReadonlyMap<string, StyleInfo> | undefined): string {
+  if (!styles || styles.size === 0) return "";
+  const rules: string[] = [];
+  for (const style of styles.values()) {
+    if (style.type !== "paragraph" || !style.display) continue;
+    const d = style.display;
+    const esc = escapeCssAttrVal(style.styleId);
+    const lightDecls: string[] = [];
+    const sharedDecls: string[] = [];
+
+    const colorHex = d.color && d.color !== "auto" ? normalizeHex6(d.color) : null;
+    if (colorHex) lightDecls.push(`color:#${colorHex}`);
+    if (d.italic === true) sharedDecls.push("font-style:italic");
+    else if (d.italic === false) sharedDecls.push("font-style:normal");
+    if (d.bold === true) sharedDecls.push("font-weight:700");
+    else if (d.bold === false) sharedDecls.push("font-weight:400");
+    if (style.headingLevel && typeof d.sizeHalfPoints === "number" && d.sizeHalfPoints > 0) {
+      sharedDecls.push(`font-size:${(d.sizeHalfPoints / 2).toFixed(1)}pt`);
+    }
+    if (d.underline && d.strike) sharedDecls.push("text-decoration:underline line-through");
+    else if (d.underline) sharedDecls.push("text-decoration:underline");
+    else if (d.strike) sharedDecls.push("text-decoration:line-through");
+    if (d.caps === "all") sharedDecls.push("text-transform:uppercase");
+    else if (d.caps === "small") sharedDecls.push("font-variant:small-caps");
+
+    if (lightDecls.length) {
+      rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror [data-ooxml-style-id="${esc}"]{${lightDecls.join(";")};}`);
+    }
+    if (sharedDecls.length) {
+      rules.push(`.editor-paper .ProseMirror [data-ooxml-style-id="${esc}"]{${sharedDecls.join(";")};}`);
+    }
+
+    const leftBdr = d.borderSides?.l;
+    const shadingHex = d.shadingFill ? normalizeHex6(d.shadingFill) : null;
+    if (leftBdr || isQuoteStyleName(style.name)) {
+      const bqShared: string[] = [];
+      const bqLight: string[] = [];
+      if (leftBdr) {
+        const wPt = Math.max(1, leftBdr.szPt ?? 2.25);
+        const bdrHex = leftBdr.color && leftBdr.color !== "auto" ? normalizeHex6(leftBdr.color) : null;
+        bqShared.push(`border-left:${wPt.toFixed(2)}pt solid #${bdrHex ?? "94A3B8"}`);
+        bqShared.push("padding:2px 0 2px 12pt");
+      }
+      if (typeof d.indentLeftTwips === "number" && d.indentLeftTwips > 0) {
+        bqShared.push(`margin-left:${(d.indentLeftTwips / 20).toFixed(1)}pt`);
+      }
+      bqLight.push(`background:${shadingHex ? `#${shadingHex}` : "transparent"}`);
+      if (bqShared.length) {
+        rules.push(`.editor-paper .ProseMirror blockquote[data-ooxml-style-id="${esc}"]{${bqShared.join(";")};}`);
+      }
+      if (bqLight.length) {
+        rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror blockquote[data-ooxml-style-id="${esc}"]{${bqLight.join(";")};}`);
+      }
+      rules.push(`.editor-paper .ProseMirror blockquote[data-ooxml-style-id="${esc}"]>p{margin:0;}`);
+    }
+  }
+  return rules.join("\n");
 }

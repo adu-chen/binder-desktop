@@ -1422,7 +1422,10 @@ export function docxModelToPmJson(
         blockIdx = cursor - 1;
         topContent.push({
           type: "blockquote",
-          attrs: { blockId: allocBlockId() },
+          attrs: {
+            blockId: allocBlockId(),
+            ...(block.styleId ? { ooxmlStyleId: block.styleId } : {}),
+          },
           content: quoteParas,
         });
         continue;
