@@ -311,6 +311,57 @@ export function buildDocxStylesCss(styles: ReadonlyMap<string, StyleInfo> | unde
   if (!styles || styles.size === 0) return "";
   const rules: string[] = [];
   for (const style of styles.values()) {
+    if (style.type === "table" && style.tableDisplay) {
+      const td = style.tableDisplay;
+      const esc = escapeCssAttrVal(style.styleId);
+      const tblLight = `.editor-paper:not(.ed-dark-page) .ProseMirror [data-ooxml-tbl-style-id="${esc}"]`;
+      const tblAny = `.editor-paper .ProseMirror [data-ooxml-tbl-style-id="${esc}"]`;
+
+      const wholeLight: string[] = [];
+      const wholeShared: string[] = [];
+      const fillHex = td.fill ? normalizeHex6(td.fill) : null;
+      if (fillHex) wholeLight.push(`background-color:#${fillHex}`);
+      const wtColor = td.wholeTable?.color ? normalizeHex6(td.wholeTable.color) : null;
+      if (wtColor) wholeLight.push(`color:#${wtColor}`);
+      if (td.wholeTable?.bold === true) wholeShared.push("font-weight:700");
+      if (td.wholeTable?.italic === true) wholeShared.push("font-style:italic");
+      const anyBdr = td.borders?.insideH ?? td.borders?.insideV ?? td.borders?.top ?? td.borders?.bottom;
+      if (anyBdr && anyBdr.style && anyBdr.style !== "none" && anyBdr.style !== "nil") {
+        const bColor = anyBdr.color && anyBdr.color !== "auto" ? normalizeHex6(anyBdr.color) : null;
+        const bPx = Math.max(0.75, ((anyBdr.szEighths ?? 4) / 8) * (96 / 72));
+        if (bColor) wholeLight.push(`border:${bPx.toFixed(2)}px solid #${bColor}`);
+      }
+      if (wholeLight.length) {
+        rules.push(`${tblLight} td,${tblLight} th{${wholeLight.join(";")};}`);
+      }
+      if (wholeShared.length) {
+        rules.push(`${tblAny} td,${tblAny} th{${wholeShared.join(";")};}`);
+      }
+      const b1 = td.band1Fill ? normalizeHex6(td.band1Fill) : null;
+      const b2 = td.band2Fill ? normalizeHex6(td.band2Fill) : null;
+      if (b1) {
+        rules.push(`${tblLight} tr:nth-child(even) > td{background-color:#${b1};}`);
+      }
+      if (b2) {
+        rules.push(`${tblLight} tr:nth-child(odd):not(:first-child) > td{background-color:#${b2};}`);
+      }
+      if (td.firstRow) {
+        const frLight: string[] = [];
+        const frShared: string[] = [];
+        const frFill = td.firstRow.fill ? normalizeHex6(td.firstRow.fill) : null;
+        const frColor = td.firstRow.color ? normalizeHex6(td.firstRow.color) : null;
+        if (frFill) frLight.push(`background-color:#${frFill}`);
+        if (frColor) frLight.push(`color:#${frColor}`);
+        if (td.firstRow.bold === true) frShared.push("font-weight:700");
+        if (frLight.length) {
+          rules.push(`${tblLight} tr:first-child > th,${tblLight} tr:first-child > td{${frLight.join(";")};}`);
+        }
+        if (frShared.length) {
+          rules.push(`${tblAny} tr:first-child > th,${tblAny} tr:first-child > td{${frShared.join(";")};}`);
+        }
+      }
+      continue;
+    }
     if (style.type !== "paragraph" || !style.display) continue;
     const d = style.display;
     const esc = escapeCssAttrVal(style.styleId);

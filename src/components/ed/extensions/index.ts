@@ -239,6 +239,50 @@ const BinderTableHeader = TableHeader.extend({
  *  - 部分支持（保留并明示）：文本颜色(TextStyle+Color)/字体(FontFamily)/字号(FontSize)；
  *  - 增强：高亮/上下标(Highlight/Sub/Superscript)。
  */
+/** 脚注/尾注行内引用原子节点（保留 w:footnoteReference / w:endnoteReference 语义，防编辑后断链）。 */
+const NoteRefNode = TiptapNode.create({
+  name: "noteRef",
+  inline: true,
+  group: "inline",
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return {
+      kind: { default: "footnote" },
+      id: { default: "" },
+      label: { default: "" },
+    };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "sup[data-ooxml-note-ref]",
+        getAttrs: (el) => {
+          if (!(el instanceof HTMLElement)) return false;
+          const kind = el.getAttribute("data-ooxml-note-ref") === "endnote" ? "endnote" : "footnote";
+          const id = el.getAttribute("data-ooxml-note-id") ?? "";
+          const label = el.textContent?.trim() || id;
+          return id ? { kind, id, label } : false;
+        },
+      },
+    ];
+  },
+  renderHTML({ node }) {
+    const kind = node.attrs.kind === "endnote" ? "endnote" : "footnote";
+    const id = String(node.attrs.id ?? "");
+    const label = String(node.attrs.label ?? "") || id;
+    return [
+      "sup",
+      {
+        class: "ed-note-ref",
+        "data-ooxml-note-ref": kind,
+        "data-ooxml-note-id": id,
+      },
+      label,
+    ];
+  },
+});
+
 /** 行内注音节点（拼音指南 <ruby>文字<rt>pīn yīn</rt></ruby>）。 */
 const RubyNode = TiptapNode.create({
   name: "ruby",
@@ -403,6 +447,7 @@ export function buildEditorExtensions(profile: EditorExtensionProfile = "full"):
     ColumnChart,
     Shape,
     RubyNode,
+    NoteRefNode,
     // 基础富文本；禁用 v3 StarterKit 自带 link/underline/code，改用下方独立配置（避免重复扩展报错，并解除 code 的排他性）。
     StarterKit.configure({
       link: false, underline: false, code: false, bulletList: false, orderedList: false,

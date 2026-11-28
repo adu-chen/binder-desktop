@@ -1,4 +1,6 @@
 import { Extension } from "@tiptap/core";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { CellBorders } from "../../../docxEngine/types";
 
 type BorderSideSpec = CellBorders["top"];
@@ -56,6 +58,30 @@ function parseJsonAttr<T>(raw: string | null): T | null {
  */
 export const OoxmlNativeAttrsExtension = Extension.create({
   name: "ooxmlNativeAttrs",
+
+  addProseMirrorPlugins() {
+    const key = new PluginKey("ooxmlTableStyleAttr");
+    return [
+      new Plugin({
+        key,
+        props: {
+          decorations(state) {
+            const decos: Decoration[] = [];
+            state.doc.descendants((node, pos) => {
+              if (node.type.name === "table" && typeof node.attrs.ooxmlTblStyleId === "string" && node.attrs.ooxmlTblStyleId) {
+                decos.push(
+                  Decoration.node(pos, pos + node.nodeSize, {
+                    "data-ooxml-tbl-style-id": node.attrs.ooxmlTblStyleId,
+                  }),
+                );
+              }
+            });
+            return decos.length ? DecorationSet.create(state.doc, decos) : DecorationSet.empty;
+          },
+        },
+      }),
+    ];
+  },
 
   addGlobalAttributes() {
     return [

@@ -1017,16 +1017,17 @@ function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = fals
       continue;
     }
 
-    // 3) 脚注/尾注引用上标
+    // 3) 脚注/尾注引用原子节点（保留 kind + id，编辑写回不丢 <w:footnoteReference>/<w:endnoteReference>）
     if (run.noteRef) {
       const refText = (run.text ?? "").trim() || run.noteRef.id;
-      if (refText) {
-        out.push({
-          type: "text",
-          text: refText,
-          marks: [{ type: "superscript" }],
-        });
-      }
+      out.push({
+        type: "noteRef",
+        attrs: {
+          kind: run.noteRef.kind,
+          id: run.noteRef.id,
+          label: refText,
+        },
+      });
       continue;
     }
 

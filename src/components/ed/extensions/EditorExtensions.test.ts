@@ -2879,4 +2879,91 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(para4Match).not.toContain('w:val="center"');
     expect(para4Match).not.toContain("<w:b/>");
   });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-003
+  it("审计 P2 回归：脚注/尾注 noteRef 原子节点编辑后无损写回，表格样式表 tableDisplay 注入作用域 CSS", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { Editor } = await import("@tiptap/core");
+    const { parseDocx, docxModelToPmJson, patchDocxFromPmJson, buildDocxStylesCss } = await import("../../../docxEngine/index");
+    const { buildEditorExtensions } = await import("./index");
+
+    const zip = new JSZip();
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+        '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/footnotes.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:footnotes ${W}>` +
+        '<w:footnote w:id="1"><w:p><w:r><w:t>第一条脚注说明</w:t></w:r></w:p></w:footnote></w:footnotes>',
+    );
+    zip.file(
+      "word/styles.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:styles ${W}>` +
+        '<w:style w:type="table" w:styleId="GridBlue"><w:name w:val="Grid Blue"/>' +
+        '<w:tblPr><w:tblBorders><w:insideH w:val="single" w:sz="4" w:color="CBD5E1"/></w:tblBorders></w:tblPr>' +
+        '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:tcPr><w:shd w:val="clear" w:fill="156082"/></w:tcPr></w:tblStylePr>' +
+        '<w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:fill="F1F5F9"/></w:tcPr></w:tblStylePr>' +
+        "</w:style></w:styles>",
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body>` +
+        '<w:p><w:r><w:t>带脚注正文</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="1"/></w:r></w:p>' +
+        '<w:tbl><w:tblPr><w:tblStyle w:val="GridBlue"/></w:tblPr><w:tr><w:tc><w:p><w:r><w:t>表头</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>行2</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+        "<w:sectPr/></w:body></w:document>",
+    );
+
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(bytes);
+    const css = buildDocxStylesCss(parsed.styles);
+    expect(css).toContain('[data-ooxml-tbl-style-id="GridBlue"] tr:first-child > th');
+    expect(css).toContain("background-color:#156082");
+    expect(css).toContain("background-color:#F1F5F9");
+
+    const { doc } = docxModelToPmJson(parsed);
+    const noteNode = (doc.content![0]?.content ?? []).find((n) => n.type === "noteRef");
+    expect(noteNode?.attrs).toMatchObject({ kind: "footnote", id: "1" });
+
+    const host = document.createElement("div");
+    const editor = new Editor({
+      element: host,
+      extensions: buildEditorExtensions("html"),
+      content: doc,
+    });
+    let editorJson: import("@tiptap/core").JSONContent;
+    try {
+      const supEl = host.querySelector('sup[data-ooxml-note-ref="footnote"][data-ooxml-note-id="1"]');
+      expect(supEl).not.toBeNull();
+      const tblEl = host.querySelector('[data-ooxml-tbl-style-id="GridBlue"]');
+      expect(tblEl).not.toBeNull();
+      editorJson = editor.getJSON();
+    } finally {
+      editor.destroy();
+    }
+
+    // 编辑脚注所在段落正文并写回：<w:footnoteReference w:id="1"/> 必须无损保留不退化为纯数字
+    editorJson.content![0]!.content![0]!.text = "已编辑带脚注正文";
+    const patched = await patchDocxFromPmJson(bytes, editorJson);
+    const outXml = await (await JSZip.loadAsync(patched.bytes)).file("word/document.xml")!.async("string");
+    expect(outXml).toContain("已编辑带脚注正文");
+    expect(outXml).toContain('<w:footnoteReference w:id="1"/>');
+  });
 });

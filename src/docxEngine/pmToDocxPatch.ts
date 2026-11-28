@@ -575,6 +575,14 @@ async function buildInlineNodeXml(ctx: PackagePatchContext, node: JSONContent): 
   if (node.type === "image") {
     return buildImageRunXml(ctx, node);
   }
+  if (node.type === "noteRef") {
+    const kind = node.attrs?.kind === "endnote" ? "endnote" : "footnote";
+    const id = String(node.attrs?.id ?? "").trim();
+    if (!id) return "";
+    const style = kind === "endnote" ? "EndnoteReference" : "FootnoteReference";
+    const tag = kind === "endnote" ? "w:endnoteReference" : "w:footnoteReference";
+    return `<w:r><w:rPr><w:rStyle w:val="${style}"/><w:vertAlign w:val="superscript"/></w:rPr><${tag} w:id="${escapeXml(id)}"/></w:r>`;
+  }
   if (node.type === "text" && node.text && Array.isArray(node.marks)) {
     const linkMark = node.marks.find((m) => m.type === "link" && typeof m.attrs?.href === "string" && m.attrs.href.trim());
     if (linkMark && typeof linkMark.attrs?.href === "string") {
@@ -1742,14 +1750,30 @@ function extractOmmlLatexList(xml: string): string[] {
   return frags.map((f) => (ommlToLatex(f) ?? "").trim());
 }
 
+function extractNoteRefKeysFromOoxml(xml: string): string[] {
+  const out: string[] = [];
+  const re = /<w:(footnote|endnote)Reference\b[^>]*\bw:id="([^"]+)"/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) {
+    out.push(`${m[1]}:${m[2]}`);
+  }
+  return out;
+}
+
 function paragraphHasDynamicInlineOrNewList(node: JSONContent, origXml: string | null): boolean {
   const children = Array.isArray(node.content) ? node.content : [];
   let pmImageCount = 0;
   let pmHasLink = false;
   const pmMathLatexes: string[] = [];
+  const pmNoteRefs: string[] = [];
   for (const child of children) {
     if (child.type === "math") {
       pmMathLatexes.push(String(child.attrs?.latex ?? "").trim());
+      continue;
+    }
+    if (child.type === "noteRef") {
+      const kind = child.attrs?.kind === "endnote" ? "endnote" : "footnote";
+      pmNoteRefs.push(`${kind}:${String(child.attrs?.id ?? "")}`);
       continue;
     }
     if (child.type === "image") {
@@ -1770,7 +1794,7 @@ function paragraphHasDynamicInlineOrNewList(node: JSONContent, origXml: string |
     }
   }
   if (origXml) {
-    // 反向（删除）校验：origXml 曾含行内图片/公式/超链接，但 PM 已删除或编辑时，严禁字节级复用旧 origXml
+    // 反向（删除）校验：origXml 曾含行内图片/公式/脚注/超链接，但 PM 已删除或编辑时，严禁字节级复用旧 origXml
     const origImageCount = countOoxmlInlineImages(origXml);
     if (origImageCount !== pmImageCount) return true;
     const origMathLatexes = extractOmmlLatexList(origXml);
@@ -1778,9 +1802,14 @@ function paragraphHasDynamicInlineOrNewList(node: JSONContent, origXml: string |
     for (let i = 0; i < pmMathLatexes.length; i += 1) {
       if (pmMathLatexes[i] !== origMathLatexes[i]) return true;
     }
+    const origNoteRefs = extractNoteRefKeysFromOoxml(origXml);
+    if (origNoteRefs.length !== pmNoteRefs.length) return true;
+    for (let i = 0; i < pmNoteRefs.length; i += 1) {
+      if (pmNoteRefs[i] !== origNoteRefs[i]) return true;
+    }
     const origHasLink = origXml.includes("<w:hyperlink") || /\bHYPERLINK\b/i.test(origXml);
     if (origHasLink && !pmHasLink) return true;
-  } else if (pmMathLatexes.length > 0) {
+  } else if (pmMathLatexes.length > 0 || pmNoteRefs.length > 0) {
     return true;
   }
   if (node.attrs?.__fromListWrapper && !node.attrs?.ooxmlNumId && (!origXml || !origXml.includes("<w:numPr"))) {
