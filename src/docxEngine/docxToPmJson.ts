@@ -131,6 +131,51 @@ export function computeColumnChartFingerprint(attrs: Record<string, unknown>): s
   });
 }
 
+/**
+ * 计算高级容器块（coverPage / tocBlock / shape / callout）的规范化内容与关键属性指纹，
+ * 用于外科写回时的脏检查：未编辑时字节级保留原 OOXML，编辑后原生重写。
+ */
+export function computeBlockNodeFingerprint(node: JSONContent): string {
+  const cleanVal = (v: unknown): unknown => {
+    if (v === undefined || v === null || v === "" || v === false) return null;
+    if (Array.isArray(v)) return v.map(cleanVal);
+    if (typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const k of Object.keys(v as Record<string, unknown>).sort()) {
+        if (
+          k === "blockId"
+          || k === "docxIndex"
+          || k === "ooxmlOriginalXml"
+          || k === "ooxmlNativeSnapshot"
+          || k === "ooxmlRawPPr"
+        ) {
+          continue;
+        }
+        const cv = cleanVal((v as Record<string, unknown>)[k]);
+        if (cv !== null) out[k] = cv;
+      }
+      return out;
+    }
+    return v;
+  };
+  const walk = (n: JSONContent): unknown => ({
+    t: n.type ?? "",
+    ...(typeof n.text === "string" ? { x: n.text } : {}),
+    ...(n.attrs ? { a: cleanVal(n.attrs) } : {}),
+    ...(Array.isArray(n.marks) && n.marks.length ? { m: n.marks.map((m) => ({ t: m.type, a: cleanVal(m.attrs ?? {}) })) } : {}),
+    ...(Array.isArray(n.content) && n.content.length ? { c: n.content.map(walk) } : {}),
+  });
+  return JSON.stringify(walk(node));
+}
+
+function attachNativeSnapshot(node: JSONContent, origXml: string | null | undefined): JSONContent {
+  if (!origXml) return node;
+  const attrs: Record<string, unknown> = { ...(node.attrs ?? {}), ooxmlOriginalXml: origXml };
+  const stamped: JSONContent = { ...node, attrs };
+  attrs.ooxmlNativeSnapshot = computeBlockNodeFingerprint(stamped);
+  return stamped;
+}
+
 function mapNativeChartKind(
   cd: NonNullable<Block["chartDisplay"]>,
 ): "column" | "bar" | "line" | "area" | "pie" | "donut" | "scatter" | null {
@@ -563,6 +608,7 @@ function isCoverSdtOpenXml(openXml: string): boolean {
 function buildCoverPageFromBlocks(
   groupBlocks: readonly Block[],
   allocBlockId: () => string,
+  styles?: ReadonlyMap<string, { name?: string }>,
 ): JSONContent {
   const fields = ["title", "subtitle", "author", "date"];
   let breakAfter = false;
@@ -593,10 +639,11 @@ function buildCoverPageFromBlocks(
 
   const lines: JSONContent[] = contentBlocks.map((b, idx) => {
     const styleIdLower = (b.styleId ?? "").toLowerCase();
+    const styleNameLower = (b.styleId ? styles?.get(b.styleId)?.name : undefined)?.toLowerCase().replace(/\s+/g, "") ?? "";
     const field =
-      styleIdLower === "title"
+      styleIdLower === "title" || styleNameLower === "title"
         ? "title"
-        : styleIdLower === "subtitle"
+        : styleIdLower === "subtitle" || styleNameLower === "subtitle"
           ? "subtitle"
           : (fields[idx] ?? null);
     const fmt = b.format;
@@ -675,7 +722,11 @@ function buildCoverPageFromBlocks(
   };
 }
 
-function tryDecodeSdtSpecialBlock(block: Block, allocBlockId: () => string): JSONContent | null {
+function tryDecodeSdtSpecialBlock(
+  block: Block,
+  allocBlockId: () => string,
+  styles?: ReadonlyMap<string, { name?: string }>,
+): JSONContent | null {
   const xml = block.originalXml ?? "";
   const sdtHeaderXml = `${block.sdtShell?.openXml ?? ""}\n${xml}`;
   if (!sdtHeaderXml.includes("<w:sdt")) return null;
@@ -728,11 +779,12 @@ function tryDecodeSdtSpecialBlock(block: Block, allocBlockId: () => string): JSO
       const styleId = /<w:pStyle\b[^>]*w:val="([^"]+)"/.exec(pInner)?.[1] ?? "";
       const text = extractParagraphTextsFromXml(`<w:p>${pInner}</w:p>`)[0]?.trim() ?? "";
       if (!text) continue;
-      if (/^TOCHeading$/i.test(styleId)) {
+      const styleName = (styleId ? styles?.get(styleId)?.name : undefined)?.replace(/\s+/g, "") ?? "";
+      if (/^TOCHeading$/i.test(styleId) || /^TOCHeading$/i.test(styleName)) {
         tocTitle = text;
         continue;
       }
-      const tocLvlMatch = /^TOC(\d)$/i.exec(styleId);
+      const tocLvlMatch = /^TOC(\d)$/i.exec(styleId) ?? /^TOC(\d)$/i.exec(styleName);
       if (tocLvlMatch) {
         const parts = text.split("\t");
         const label = parts[0]?.trim() ?? text;
@@ -1238,14 +1290,21 @@ export function docxModelToPmJson(
       }
       if (isCoverSdtOpenXml(block.sdtShell.openXml)) {
         blockIdx = cursor - 1;
-        topContent.push(buildCoverPageFromBlocks(groupBlocks, allocBlockId));
+        const coverOrigXml = groupBlocks.map((b) => b.originalXml ?? "").join("");
+        topContent.push(
+          attachNativeSnapshot(
+            buildCoverPageFromBlocks(groupBlocks, allocBlockId, parsed.styles),
+            coverOrigXml,
+          ),
+        );
         continue;
       }
+      const tocOrigXml = groupBlocks.map((b) => b.originalXml ?? "").join("");
       const syntheticBlock: Block = {
         ...block,
-        originalXml: groupBlocks.map((b) => b.originalXml ?? "").join(""),
+        originalXml: tocOrigXml,
       };
-      const decodedSdtGroup = tryDecodeSdtSpecialBlock(syntheticBlock, allocBlockId);
+      const decodedSdtGroup = tryDecodeSdtSpecialBlock(syntheticBlock, allocBlockId, parsed.styles);
       if (decodedSdtGroup?.type === "tocBlock" && decodedSdtGroup.attrs?.entriesJson === "[]") {
         // WPS/第三方生成的 TOC 条目使用不透明样式 id（如 "9"/"10"），无法靠 TOCn 识别：
         // 回退到分组内「TOC entry」透传块的文本，并以同名标题块推断层级。
@@ -1272,7 +1331,7 @@ export function docxModelToPmJson(
       }
       if (decodedSdtGroup) {
         blockIdx = cursor - 1;
-        topContent.push(decodedSdtGroup);
+        topContent.push(attachNativeSnapshot(decodedSdtGroup, tocOrigXml));
         continue;
       }
     }
@@ -1407,16 +1466,22 @@ export function docxModelToPmJson(
           calloutParas.push(cInline.length ? { type: "paragraph", attrs: cAttrs, content: cInline } : { type: "paragraph", attrs: cAttrs });
           cursor += 1;
         }
+        const calloutOrigXml = parsed.blocks.slice(blockIdx, cursor).map((b) => b.originalXml ?? "").join("");
         blockIdx = cursor - 1;
-        topContent.push({
-          type: "callout",
-          attrs: {
-            blockId: allocBlockId(),
-            borderColor: calloutStyle.borderColor,
-            bgColor: calloutStyle.bgColor,
-          },
-          content: calloutParas,
-        });
+        topContent.push(
+          attachNativeSnapshot(
+            {
+              type: "callout",
+              attrs: {
+                blockId: allocBlockId(),
+                borderColor: calloutStyle.borderColor,
+                bgColor: calloutStyle.bgColor,
+              },
+              content: calloutParas,
+            },
+            calloutOrigXml,
+          ),
+        );
         continue;
       }
 
@@ -1457,7 +1522,8 @@ export function docxModelToPmJson(
         if (styleMatches(/^(code|codeblock|sourcecode|verbatim|preformatted)$/i, b.styleId)) return true;
         const nonEmptyRuns = (b.runs ?? []).filter((r) => Boolean((r.text ?? "").trim()));
         if (!nonEmptyRuns.length) return false;
-        if (b.originalXml && /<w:rStyle\s+w:val="(?:VerbatimChar|SourceCode|CodeChar)"/i.test(b.originalXml)) {
+        const rStyleMatch = b.originalXml ? /<w:rStyle\s+w:val="([^"]+)"/i.exec(b.originalXml)?.[1] : undefined;
+        if (rStyleMatch && styleMatches(/^(?:VerbatimChar|SourceCode|CodeChar)$/i, rStyleMatch)) {
           // 仅当整段所有非空 run 均为等宽代码字体时才识别为代码块，避免把行内代码段落误升为代码块
           return nonEmptyRuns.every((r) => Boolean(r.font && /^(consolas|menlo|monaco|courier|fira code|jetbrains mono|sf mono|monospace)/i.test(r.font)));
         }
@@ -1581,7 +1647,7 @@ export function docxModelToPmJson(
     }
     const decodedShape = tryDecodeShapeBlock(block, allocBlockId);
     if (decodedShape) {
-      topContent.push(decodedShape);
+      topContent.push(attachNativeSnapshot(decodedShape, block.originalXml));
       continue;
     }
     const decodedTextBox = tryDecodeTextBoxBlock(block, allocBlockId);
@@ -1589,9 +1655,9 @@ export function docxModelToPmJson(
       topContent.push(decodedTextBox);
       continue;
     }
-    const decodedSdt = tryDecodeSdtSpecialBlock(block, allocBlockId);
+    const decodedSdt = tryDecodeSdtSpecialBlock(block, allocBlockId, parsed.styles);
     if (decodedSdt) {
-      topContent.push(decodedSdt);
+      topContent.push(attachNativeSnapshot(decodedSdt, block.originalXml));
       continue;
     }
 

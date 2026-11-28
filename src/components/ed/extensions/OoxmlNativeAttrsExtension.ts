@@ -174,6 +174,21 @@ export const OoxmlNativeAttrsExtension = Extension.create({
         },
       },
       {
+        types: ["coverPage", "tocBlock", "shape", "callout"],
+        attributes: {
+          ooxmlOriginalXml: {
+            default: null,
+            parseHTML: () => null,
+            renderHTML: () => ({}),
+          },
+          ooxmlNativeSnapshot: {
+            default: null,
+            parseHTML: () => null,
+            renderHTML: () => ({}),
+          },
+        },
+      },
+      {
         types: ["image", "shape", "columnChart", "protectedDocxObject"],
         attributes: {
           ooxmlWrap: {

@@ -2792,4 +2792,91 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(String(textboxes[0]?.attrs?.paperStyle)).toContain("background:#F0F9FF");
     expect(String(textboxes[1]?.attrs?.paperStyle)).toContain("border:none");
   });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-003, BR-ED-DATA-007
+  it("审计 P0/P1 综合回归：Quote/修订批注/OMML 公式/Callout 未改零损耗保留，反向去格式与编辑后正确写回", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx, docxModelToPmJson, patchDocxFromPmJson } = await import("../../../docxEngine/index");
+
+    const zip = new JSZip();
+    const NS =
+      'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+      'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" ' +
+      'xmlns:v="urn:schemas-microsoft-com:vml"';
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/styles.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:styles ${NS}>` +
+        '<w:style w:type="paragraph" w:styleId="16"><w:name w:val="Quote"/><w:rPr><w:i/><w:color w:val="475569"/></w:rPr></w:style>' +
+        "</w:styles>",
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body>` +
+        // 0: Quote 样式引用块
+        '<w:p><w:pPr><w:pStyle w:val="16"/></w:pPr><w:r><w:t>未改引用块</w:t></w:r></w:p>' +
+        // 1: 含原生修订 + 批注锚点的段落
+        '<w:p><w:commentRangeStart w:id="1"/><w:r><w:t>正文</w:t></w:r><w:commentRangeEnd w:id="1"/><w:ins w:id="2" w:author="A"><w:r><w:t>新增</w:t></w:r></w:ins><w:del w:id="3" w:author="A"><w:r><w:delText>旧文</w:delText></w:r></w:del></w:p>' +
+        // 2: 含原生行内 OMML 公式的段落
+        '<w:p><w:r><w:t>能量 </w:t></w:r><m:oMath><m:r><m:t>E=mc</m:t></m:r></m:oMath><w:r><w:t> 守恒</w:t></w:r></w:p>' +
+        // 3: Callout 提示框
+        '<w:p><w:pPr><w:pBdr><w:top w:val="single" w:color="3B82F6" w:sz="8"/><w:left w:val="single" w:color="3B82F6" w:sz="24"/><w:bottom w:val="single" w:color="3B82F6" w:sz="8"/><w:right w:val="single" w:color="3B82F6" w:sz="8"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="EFF6FF"/></w:pPr><w:r><w:t>未改提示框</w:t></w:r></w:p>' +
+        // 4: 居中加粗段落（用于测试反向取消格式）
+        '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>居中粗体</w:t></w:r></w:p>' +
+        // 5: 尾段（用于触发保存）
+        '<w:p><w:r><w:t>尾段原文</w:t></w:r></w:p>' +
+        "<w:sectPr/></w:body></w:document>",
+    );
+
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(bytes);
+    const { doc } = docxModelToPmJson(parsed);
+
+    // 1) 仅修改尾段文字，其余 Quote/修订批注/OMML/Callout 必须字节级零损耗保留
+    const doc1 = JSON.parse(JSON.stringify(doc));
+    doc1.content[5].content[0].text = "尾段已改";
+    const res1 = await patchDocxFromPmJson(bytes, doc1);
+    const xml1 = await (await JSZip.loadAsync(res1.bytes)).file("word/document.xml")!.async("string");
+    expect(xml1).toContain('<w:pStyle w:val="16"/>');
+    expect(xml1).toContain("<w:commentRangeStart");
+    expect(xml1).toContain("<w:ins ");
+    expect(xml1).toContain("<w:del ");
+    expect(xml1).toContain("<m:oMath><m:r><m:t>E=mc</m:t></m:r></m:oMath>");
+    expect(xml1).toContain('w:sz="24"'); // 原 Callout 左边框粗细未降级
+    expect(xml1).toContain("尾段已改");
+
+    // 2) 反向去格式（把居中粗体改成左对齐去粗体）+ 编辑 Quote 加入超链接：必须正确触发重建
+    const doc2 = JSON.parse(JSON.stringify(doc));
+    doc2.content[0].content[0].content = [
+      { type: "text", text: "已改引用", marks: [{ type: "link", attrs: { href: "https://binder.dev" } }] },
+    ];
+    doc2.content[4].attrs.textAlign = "left";
+    doc2.content[4].content = [{ type: "text", text: "居中粗体" }];
+    const res2 = await patchDocxFromPmJson(bytes, doc2);
+    const xml2 = await (await JSZip.loadAsync(res2.bytes)).file("word/document.xml")!.async("string");
+    expect(xml2).toContain('<w:pStyle w:val="16"/>');
+    expect(xml2).toContain("<w:hyperlink ");
+    expect(xml2).toContain("已改引用");
+    // 居中与粗体已移除
+    const para4Match = /<w:p\b[^>]*>[^]*?居中粗体[^]*?<\/w:p>/.exec(xml2)?.[0] ?? "";
+    expect(para4Match).not.toContain('w:val="center"');
+    expect(para4Match).not.toContain("<w:b/>");
+  });
 });

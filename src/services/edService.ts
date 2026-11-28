@@ -301,7 +301,14 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
     if (dirtyPmDoc) {
       try {
         const pkg = await openOoxmlPackage(snapshot.relPath);
-        setDocxV2BaseSession(snapshot.relPath, pkg.bytes, dirtyPmDoc);
+        let stylesCss: string | undefined;
+        try {
+          const parsed = await parseDocx(pkg.bytes);
+          stylesCss = buildDocxStylesCss(parsed.styles);
+        } catch {
+          // 样式表解析失败不阻断脏草稿正文恢复
+        }
+        setDocxV2BaseSession(snapshot.relPath, pkg.bytes, dirtyPmDoc, undefined, stylesCss);
       } catch {
         // 磁盘不可读时保留脏 PM JSON 快照，后续保存由冲突/错误守卫处理
       }
