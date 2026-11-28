@@ -841,10 +841,19 @@ function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = fals
   return out;
 }
 
-function computeCellRowspan(rows: TableCell[][], rowIdx: number, colIdx: number): number {
+function computeCellRowspan(rows: TableCell[][], rowIdx: number, targetLogicalCol: number): number {
   let span = 1;
   for (let r = rowIdx + 1; r < rows.length; r += 1) {
-    const below = rows[r]?.[colIdx];
+    let col = 0;
+    let below: TableCell | undefined;
+    for (const c of rows[r] ?? []) {
+      if (col === targetLogicalCol) {
+        below = c;
+        break;
+      }
+      col += Math.max(1, c.colSpan ?? 1);
+      if (col > targetLogicalCol) break;
+    }
     if (below?.vMerge === "continue") span += 1;
     else break;
   }
@@ -859,19 +868,24 @@ function tableBlockToPmNode(
 ): JSONContent {
   const colPx = (table.colWidthsTwips ?? []).map((tw) => twipsToPxInt(tw));
   const repeatRows = table.repeatHeaderRows;
+  const maxRowCols = table.rows.reduce(
+    (max, r) => Math.max(max, r.reduce((s, c) => s + Math.max(1, c.colSpan ?? 1), 0)),
+    0,
+  );
+  const totalCols = Math.max(colPx.length, maxRowCols);
 
   const pmRows: JSONContent[] = table.rows.map((row, rowIdx) => {
     const isHeaderRow = Boolean(repeatRows?.[rowIdx]);
     const pmCells: JSONContent[] = [];
     let logicalCol = 0;
 
-    row.forEach((cell, cellIdx) => {
+    row.forEach((cell) => {
       const colspan = Math.max(1, cell.colSpan ?? 1);
       if (cell.vMerge === "continue") {
         logicalCol += colspan;
         return;
       }
-      const rowspan = cell.vMerge === "restart" ? computeCellRowspan(table.rows, rowIdx, cellIdx) : 1;
+      const rowspan = cell.vMerge === "restart" ? computeCellRowspan(table.rows, rowIdx, logicalCol) : 1;
       const cellWidths: number[] = [];
       for (let i = 0; i < colspan; i += 1) {
         const w = colPx[logicalCol + i];
@@ -918,6 +932,24 @@ function tableBlockToPmNode(
         content: paras,
       });
     });
+
+    // Pad short rows (fewer grid columns than tblGrid) with trailing empty cells so
+    // ProseMirror TableMap aligns every column identically to Word/WPS.
+    while (logicalCol < totalCols) {
+      const padAttrs: Record<string, unknown> = {
+        blockId: allocBlockId(),
+        colspan: 1,
+        rowspan: 1,
+      };
+      const w = colPx[logicalCol];
+      if (w) padAttrs.colwidth = [w];
+      pmCells.push({
+        type: isHeaderRow ? "tableHeader" : "tableCell",
+        attrs: padAttrs,
+        content: [{ type: "paragraph", attrs: { blockId: allocBlockId() } }],
+      });
+      logicalCol += 1;
+    }
 
     if (!pmCells.length) {
       pmCells.push({

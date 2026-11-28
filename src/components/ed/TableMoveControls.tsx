@@ -49,10 +49,29 @@ function tableWrapperFromTable(table: HTMLElement | null): HTMLElement | null {
 
 interface MoveControlView {
   anchor: HTMLElement;
+  table: HTMLElement;
   moveDirections: Array<"up" | "down">;
   tableId: string | null;
   capabilities: NonNullable<ReturnType<typeof activeTableSnapshot>>["capabilities"];
   headerRow: boolean;
+}
+
+function syncTableBoundsVars(anchor: HTMLElement, table: HTMLElement): void {
+  const w = table.offsetWidth;
+  const h = table.offsetHeight;
+  if (w > 0 && h > 0) {
+    const left = table.offsetLeft;
+    const top = table.offsetTop;
+    anchor.style.setProperty("--ed-table-left", `${left}px`);
+    anchor.style.setProperty("--ed-table-top", `${top}px`);
+    anchor.style.setProperty("--ed-table-right", `${left + w}px`);
+    anchor.style.setProperty("--ed-table-bottom", `${top + h}px`);
+  } else {
+    anchor.style.removeProperty("--ed-table-left");
+    anchor.style.removeProperty("--ed-table-top");
+    anchor.style.removeProperty("--ed-table-right");
+    anchor.style.removeProperty("--ed-table-bottom");
+  }
 }
 
 /**
@@ -97,9 +116,11 @@ export function TableMoveControls({
     const snapshot = activeTableSnapshot(editor);
     const table = activeTableElement(editor);
     const anchor = tableWrapperFromTable(table);
-    setView(anchor
+    if (anchor && table) syncTableBoundsVars(anchor, table);
+    setView(anchor && table
       ? {
           anchor,
+          table,
           moveDirections: snapshot?.moveDirections ?? [],
           tableId: snapshot?.tableId ?? null,
           capabilities: snapshot?.capabilities ?? [],
@@ -107,6 +128,17 @@ export function TableMoveControls({
         }
       : null);
   }, [editor, enabled]);
+
+  useEffect(() => {
+    if (!view) return;
+    const { anchor, table } = view;
+    syncTableBoundsVars(anchor, table);
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => syncTableBoundsVars(anchor, table));
+    ro.observe(table);
+    ro.observe(anchor);
+    return () => ro.disconnect();
+  }, [view]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -315,6 +347,7 @@ export function TableMoveControls({
           if (!st || st.pointer !== event.pointerId) return;
           const nextW = Math.max(160, Math.min(960, st.startWidth + (event.clientX - st.startX)));
           st.tableEl.style.width = `${Math.round(nextW)}px`;
+          syncTableBoundsVars(view.anchor, st.tableEl);
           setScalePreviewPx(Math.round(nextW));
         }}
         onLostPointerCapture={() => {

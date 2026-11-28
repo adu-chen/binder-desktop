@@ -684,8 +684,10 @@ button:disabled { opacity: 0.5; cursor: default; }
   flex-shrink: 0;
 }
 .ed-table-move-controls {
-  position: absolute; z-index: 80; top: calc(-6px / var(--ed-zoom, 1)); right: 0;
-  transform: translateY(-100%) scale(calc(1 / var(--ed-zoom, 1)));
+  position: absolute; z-index: 80;
+  top: calc(var(--ed-table-top, 0px) - 6px / var(--ed-zoom, 1));
+  left: var(--ed-table-right, 100%);
+  transform: translate(-100%, -100%) scale(calc(1 / var(--ed-zoom, 1)));
   transform-origin: bottom right;
   display: inline-flex; flex-direction: row; gap: 2px;
   align-items: center; box-sizing: border-box; width: auto; padding: 2px 3px;
@@ -1470,9 +1472,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .editor-paper .ProseMirror a { color: var(--blue, #2563eb); text-decoration: underline; text-underline-offset: 2px; }
 .editor-paper .ProseMirror img { max-width: 100%; height: auto; border-radius: var(--r-1); }
 .editor-paper .ProseMirror .tableWrapper {
-  position: relative; overflow-x: auto;
-  /* 为活动表格横向迷你工具条保留稳定安全区；所有表格一致，避免选区切换时发生布局跳动。 */
-  padding-top: var(--sp-3);
+  position: relative;
+  overflow: visible;
+  margin: var(--sp-4) 0;
+  padding-top: 0;
 }
 .editor-paper .ProseMirror .tableWrapper.ProseMirror-selectednode {
   outline: 2px solid var(--accent, #2563eb);
@@ -1480,7 +1483,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   border-radius: var(--r-1);
 }
 .editor-paper .ProseMirror table {
-  width: 100%; margin: var(--sp-4) 0; overflow: hidden;
+  width: 100%; margin: 0; overflow: hidden;
   border-collapse: collapse; table-layout: fixed;
 }
 .editor-paper .ProseMirror table colgroup { display: table-column-group; }
@@ -6560,9 +6563,10 @@ html.ed-focus-mode .work {
   outline-offset: 1px;
 }
 
-/* 表格空间手柄（左上角全选拖动 + 右下角等比缩放） */
+/* 表格空间手柄（左上角全选拖动 + 右下角等比缩放），严格锚定在 table 几何四角且随缩放反比补偿 */
 .tableWrapper {
   position: relative;
+  overflow: visible;
 }
 .ed-table-corner-handle,
 .ed-table-resize-handle {
@@ -6579,12 +6583,14 @@ html.ed-focus-mode .work {
   color: #1d4ed8;
   font-size: 12px;
   line-height: 1;
-  z-index: 12;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  z-index: 26;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
+  transform: translate(-50%, -50%) scale(calc(1 / var(--ed-zoom, 1)));
+  transform-origin: center center;
 }
 .ed-table-corner-handle {
-  top: -10px;
-  left: -10px;
+  top: var(--ed-table-top, 0px);
+  left: var(--ed-table-left, 0px);
   cursor: grab;
 }
 .ed-table-corner-handle:active {
@@ -6593,8 +6599,8 @@ html.ed-focus-mode .work {
   color: #ffffff;
 }
 .ed-table-resize-handle {
-  right: -10px;
-  bottom: -10px;
+  top: var(--ed-table-bottom, 100%);
+  left: var(--ed-table-right, 100%);
   cursor: nwse-resize;
 }
 .ed-table-resize-handle:hover {
@@ -6603,14 +6609,16 @@ html.ed-focus-mode .work {
 }
 .ed-table-scale-badge {
   position: absolute;
-  right: 14px;
-  bottom: -12px;
+  top: var(--ed-table-bottom, 100%);
+  left: calc(var(--ed-table-right, 100%) - 16px / var(--ed-zoom, 1));
+  transform: translate(-100%, -50%) scale(calc(1 / var(--ed-zoom, 1)));
+  transform-origin: right center;
   padding: 1px 6px;
   border-radius: 4px;
   background: #1e293b;
   color: #ffffff;
   font-size: 11px;
-  z-index: 13;
+  z-index: 27;
   pointer-events: none;
 }
 

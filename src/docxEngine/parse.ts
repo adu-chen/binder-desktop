@@ -3691,9 +3691,13 @@ function reconcileGridColumns(
     let pos = 0
     for (let c = 0; c < rows[r].length; c++) {
       const span = rows[r][c].colSpan ?? 1
+      const gridSpanW = gridCols?.slice(pos, pos + span).reduce((sum, v) => sum + v, 0)
       let w = rowTcws[r][c]
-      if (!(w !== undefined && w > 0)) {
-        w = gridCols?.slice(pos, pos + span).reduce((sum, v) => sum + v, 0)
+      if (
+        !(w !== undefined && w > 0) ||
+        (span > 1 && gridSpanW !== undefined && gridSpanW > 0 && w < gridSpanW * 0.75)
+      ) {
+        w = gridSpanW
       }
       if (!(w !== undefined && w > 0)) return undefined
       x += w
@@ -3709,6 +3713,11 @@ function reconcileGridColumns(
   }
   // Word caps table grids at 63 columns; a wider union means garbage input
   if (reps.length === 0 || reps.length > 96) return undefined
+  // When every row already fits within tblGrid (e.g. a short row with trailing empty slots),
+  // do not fragment tblGrid into extra sliver columns or overwrite valid gridSpan attributes.
+  if (gridCols && spanSums.every((sum) => sum <= colCount) && reps.length > colCount) {
+    return undefined
+  }
   const repIndex = (b: number) => {
     let lo = 0
     let hi = reps.length - 1
