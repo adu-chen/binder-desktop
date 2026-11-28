@@ -1557,8 +1557,9 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
       expect(tabsStore.close(xlsxTab.id)).toBe(true);
       expect(getXlsxV2Session(xlsxPath)).toBeNull();
 
-      // 4. ED-FOUNDATION-HARDENING-01：外部会话订阅通知、单飞保存去重与 closeService.hasUnsavedOrPendingWork 覆盖
+      // 4. ED-FOUNDATION-HARDENING-01：外部会话订阅通知、单飞保存去重、干净会话目录清理与 closeService.hasUnsavedOrPendingWork 覆盖
       const {
+        clearExternalSessionsUnder,
         getExternalSessionVersion,
         saveExternalSession,
         subscribeExternalSessions,
@@ -1595,6 +1596,10 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
       expect(r2.ok).toBe(true);
       expect(saveCalls).toBe(1);
       expect(hasUnsavedOrPendingWork()).toBe(false);
+      // 目录删除清理应同时回收已保存（干净）的外部宿主内存缓存
+      expect(getXlsxV2Session(xlsxPath)).not.toBeNull();
+      clearExternalSessionsUnder("sheets");
+      expect(getXlsxV2Session(xlsxPath)).toBeNull();
       unsub();
     } finally {
       clearAllPptxV2Sessions();

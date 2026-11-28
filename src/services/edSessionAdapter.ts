@@ -36,6 +36,8 @@ export interface EdSessionAdapter {
   isDirty?: (relPath: string) => boolean;
   /** 列出当前处于未保存脏态的全部外部宿主路径。 */
   listDirtyPaths?: () => string[];
+  /** 列出当前已缓存在内存中的全部外部宿主路径（含干净会话，供目录级清理复用）。 */
+  listSessionPaths?: () => string[];
   /** 关闭标签或重置时清理该路径对应的外部宿主内存会话。 */
   clearSession?: (relPath: string) => void;
 }
@@ -95,10 +97,17 @@ export function saveExternalSession(relPath: string): Promise<SessionSaveOutcome
   return task;
 }
 
-/** 清理指定路径前缀下的全部外部宿主会话（目录删除/重命名守卫复用）。 */
+/** 清理指定路径前缀下的全部外部宿主会话（含干净与脏会话，目录删除/重命名守卫复用）。 */
 export function clearExternalSessionsUnder(pathPrefix: string): void {
   const prefix = `${pathPrefix}/`;
-  for (const relPath of listExternalDirtyPaths()) {
+  const allPaths = new Set<string>(listExternalDirtyPaths());
+  for (const adapter of adapters.values()) {
+    if (!adapter.isExternalHost || !adapter.listSessionPaths) continue;
+    for (const relPath of adapter.listSessionPaths()) {
+      allPaths.add(relPath);
+    }
+  }
+  for (const relPath of allPaths) {
     if (relPath === pathPrefix || relPath.startsWith(prefix)) {
       clearExternalSession(relPath);
     }

@@ -130,6 +130,11 @@ export function listDirtyXlsxV2Paths(): string[] {
   return out;
 }
 
+/** 列出全部已缓存的 BXlsx 会话路径（含干净会话，供目录删除等前缀清理使用）。 */
+export function listXlsxV2SessionPaths(): string[] {
+  return Array.from(sessions.keys());
+}
+
 /** 读取单元格当前有效输入文本（优先内存覆写，其次原公式 `=…`，再次单元格值）。 */
 export function getEffectiveCellInput(
   sheet: XlsxSheet,

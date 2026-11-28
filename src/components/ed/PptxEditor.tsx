@@ -220,6 +220,9 @@ export function PptxEditor({ path }: { path: string }) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "s") {
+        if (typeof document !== "undefined" && document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+          return;
+        }
         e.preventDefault();
         void handleSave();
       }

@@ -33,6 +33,7 @@ import {
   commitPptxV2SavedBytes,
   getPptxV2Session,
   listDirtyPptxV2Paths,
+  listPptxV2SessionPaths,
   openPptxForPreview,
   patchPptxPackageBytes,
 } from "../pptxEngine";
@@ -41,6 +42,7 @@ import {
   commitXlsxV2SavedBytes,
   getXlsxV2Session,
   listDirtyXlsxV2Paths,
+  listXlsxV2SessionPaths,
   parseXlsxWorkbook,
   patchXlsxPackageBytes,
 } from "../xlsxEngine";
@@ -1013,6 +1015,7 @@ registerSessionAdapter({
   matchesHeadlessPath: (relPath) => isPptxEditable(relPath),
   isDirty: (relPath) => Boolean(getPptxV2Session(relPath)?.dirty),
   listDirtyPaths: () => listDirtyPptxV2Paths(),
+  listSessionPaths: () => listPptxV2SessionPaths(),
   clearSession: (relPath) => clearPptxV2Session(relPath),
   saveInBackground: async () => ({ ok: false, message: "BPptx 使用外部宿主保存通路" }),
   saveExternalInBackground: async (relPath) => {
@@ -1050,6 +1053,7 @@ registerSessionAdapter({
   matchesHeadlessPath: (relPath) => isXlsxEditable(relPath),
   isDirty: (relPath) => Boolean(getXlsxV2Session(relPath)?.dirty),
   listDirtyPaths: () => listDirtyXlsxV2Paths(),
+  listSessionPaths: () => listXlsxV2SessionPaths(),
   clearSession: (relPath) => clearXlsxV2Session(relPath),
   saveInBackground: async () => ({ ok: false, message: "BXlsx 使用外部宿主保存通路" }),
   saveExternalInBackground: async (relPath) => {

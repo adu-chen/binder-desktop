@@ -116,6 +116,11 @@ export function listDirtyPptxV2Paths(): string[] {
   return out;
 }
 
+/** 列出全部已缓存的 BPptx 会话路径（含干净会话，供目录删除等前缀清理使用）。 */
+export function listPptxV2SessionPaths(): string[] {
+  return Array.from(sessions.keys());
+}
+
 /**
  * 将内存中的文本覆写投影到渲染用 `Slide` 副本（DisplayState 实时预览，不修改原 `Slide` 实例）。
  */
