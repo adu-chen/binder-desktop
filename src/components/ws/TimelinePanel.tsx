@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { edStore, isDirtyTabState, useEdStore } from "../../store/edStore";
-import { useTabsStore } from "../../store/tabsStore";
+import { tabsStore, useTabsStore } from "../../store/tabsStore";
 import {
   listTimeline,
   loadDocs,
@@ -11,7 +11,6 @@ import {
   type TimelinePreviewDto,
 } from "../../services/wsService";
 import { openDocument } from "../../services/edService";
-import { resolveDecision } from "../../services/agService";
 import {
   clearExternalSession,
   findExternalAdapterForPath,
@@ -19,7 +18,6 @@ import {
   notifyExternalSessionChange,
 } from "../../services/edSessionAdapter";
 import { clearDocxV2Session } from "../../docxEngine/v2SessionStore";
-import { activeSession, agStore } from "../../store/agStore";
 
 type TimelineScope = "document" | "workspace";
 type TimelineKindFilter = "all" | "document" | "workspace_operation";
@@ -103,11 +101,6 @@ export function TimelinePanel() {
   const [preview, setPreview] = useState<TimelinePreviewDto | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [confirmRestoreNode, setConfirmRestoreNode] = useState<TimelineEntryDto | null>(null);
-  const [pendingOpDecision, setPendingOpDecision] = useState<{
-    entryId: string;
-    requestId: string;
-    summary: string;
-  } | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
@@ -136,7 +129,6 @@ export function TimelinePanel() {
     setSelected(null);
     setPreview(null);
     setConfirmRestoreNode(null);
-    setPendingOpDecision(null);
     setRestoreError(null);
     setRestoreNotice(null);
     void load();
@@ -228,29 +220,34 @@ export function TimelinePanel() {
     setRestoreNotice(null);
     setConfirmRestoreNode(null);
     try {
-      const result = await restoreNode(
-        node.entry_id,
-        node.entry_kind === "workspace_operation"
-          ? activeSession(agStore.getSnapshot()).id
-          : undefined,
-      );
-      if (result.decision_request) {
-        const payloadObj = result.decision_request.payload && typeof result.decision_request.payload === "object"
-          ? (result.decision_request.payload as Record<string, unknown>)
-          : null;
-        const summary = typeof payloadObj?.summary === "string" && payloadObj.summary.trim()
-          ? payloadObj.summary
-          : `恢复 ${node.label || basenameOf(node.target?.rel_path) || "工作区资源"}`;
-        agStore.setPendingDecision({
-          requestId: result.decision_request.request_id,
-          kind: result.decision_request.kind,
-          payload: result.decision_request.payload,
-        });
-        setPendingOpDecision({
-          entryId: node.entry_id,
-          requestId: result.decision_request.request_id,
-          summary,
-        });
+      const res = await restoreNode(node.entry_id);
+      if (node.entry_kind === "workspace_operation") {
+        const beforePaths = res?.before_paths ?? [];
+        const restoredPaths = res?.restored_paths ?? [];
+        const restoredSet = new Set(restoredPaths);
+        let hadOpenMovedTab = false;
+        for (const oldPath of beforePaths) {
+          if (!oldPath || restoredSet.has(oldPath)) continue;
+          const prefix = `${oldPath}/`;
+          const staleTabs = tabsStore
+            .getSnapshot()
+            .tabs.filter((tab) => tab.path === oldPath || tab.path.startsWith(prefix));
+          for (const tab of staleTabs) {
+            hadOpenMovedTab = true;
+            tabsStore.close(tab.id, { force: true });
+          }
+        }
+        // 单文件撤销重命名/移动时，若旧路径标签已打开，自动平滑切到恢复后的原路径标签。
+        if (hadOpenMovedTab && beforePaths.length === 1 && restoredPaths.length === 1) {
+          const nextPath = restoredPaths[0];
+          tabsStore.openDoc(nextPath);
+          if (!findExternalAdapterForPath(nextPath)) {
+            await openDocument(nextPath).catch(() => undefined);
+          }
+        }
+        await loadDocs().catch(() => undefined);
+        setRestoreNotice("资源已恢复并记录新的时间轴条目");
+        await load();
         return;
       }
       const targetPath = node.target?.rel_path || effectivePath;
@@ -264,15 +261,11 @@ export function TimelinePanel() {
           await openDocument(targetPath);
         }
       }
-      setRestoreNotice(
-        node.entry_kind === "document"
-          ? `已还原至 #${node.version_seq} 并记录新时间轴节点`
-          : "已执行还原",
-      );
+      setRestoreNotice(`已还原至 #${node.version_seq} 并记录新时间轴节点`);
       await load();
     } catch (e) {
       const err = e as { message?: string };
-      setRestoreError(`还原失败：${err?.message ?? e}`);
+      setRestoreError(`恢复失败：${err?.message ?? e}`);
     } finally {
       setRestoring(false);
     }
@@ -282,44 +275,7 @@ export function TimelinePanel() {
     if (restoring) return;
     setRestoreError(null);
     setRestoreNotice(null);
-    setPendingOpDecision(null);
-    if (node.entry_kind === "document") {
-      setConfirmRestoreNode(node);
-      return;
-    }
-    void executeRestore(node);
-  };
-
-  const resolveOpRestoreDecision = async (outcome: "confirm" | "cancel") => {
-    if (!pendingOpDecision || restoring) return;
-    setRestoring(true);
-    setRestoreError(null);
-    setRestoreNotice(null);
-    const current = pendingOpDecision;
-    try {
-      const res = await resolveDecision(current.requestId, outcome);
-      if (agStore.getSnapshot().pendingDecision?.requestId === current.requestId) {
-        agStore.setPendingDecision(null);
-      }
-      setPendingOpDecision(null);
-      if (outcome === "cancel") {
-        setRestoreNotice("已取消资源恢复");
-        return;
-      }
-      const receipt = res.workspaceOperationReceipt;
-      if (receipt && receipt.final_status !== "completed") {
-        setRestoreError(`资源恢复未完全完成（${receipt.final_status}），请核对磁盘与时间轴记录。`);
-      } else {
-        setRestoreNotice("资源已恢复并记录新的时间轴条目");
-      }
-      await loadDocs().catch(() => undefined);
-      await load();
-    } catch (e) {
-      const err = e as { message?: string };
-      setRestoreError(`恢复执行失败：${err?.message ?? e}`);
-    } finally {
-      setRestoring(false);
-    }
+    setConfirmRestoreNode(node);
   };
 
   const confirmTargetDirty = useMemo(
@@ -474,9 +430,9 @@ export function TimelinePanel() {
                 onClick={() => requestRestore(selectedNode)}
               >
                 {restoring
-                  ? "还原中…"
+                  ? "恢复中…"
                   : selectedNode.entry_kind === "workspace_operation"
-                    ? "生成恢复确认"
+                    ? "恢复此操作"
                     : "还原此版本"}
               </button>
               <button
@@ -496,14 +452,27 @@ export function TimelinePanel() {
           </div>
 
           {confirmRestoreNode?.entry_id === selected && (
-            <div className="ftn-confirm" role="alertdialog" aria-label="确认还原历史版本">
-              <p className="ftn-confirm-msg">
-                还原到版本 #{confirmRestoreNode.version_seq}？当前磁盘内容将被该版本覆盖（会前进式记录一个新的时间轴节点，历史不丢失）。
-              </p>
-              {confirmTargetDirty && (
-                <p className="tl-dirty-warn" role="alert">
-                  当前文档有未保存修改，还原将覆盖这些未保存内容。
+            <div
+              className="ftn-confirm"
+              role="alertdialog"
+              aria-label={confirmRestoreNode.entry_kind === "workspace_operation" ? "确认恢复工作区资源" : "确认还原历史版本"}
+            >
+              {confirmRestoreNode.entry_kind === "workspace_operation" ? (
+                <p className="ftn-confirm-msg">
+                  确认恢复「{confirmRestoreNode.label || basenameOf(confirmRestoreNode.target?.rel_path) || "该资源操作"}」？
+                  若目标路径已存在同名文件将拒绝覆盖，恢复后会前进式追加一条新的时间轴记录。
                 </p>
+              ) : (
+                <>
+                  <p className="ftn-confirm-msg">
+                    还原到版本 #{confirmRestoreNode.version_seq}？当前磁盘内容将被该版本覆盖（会前进式记录一个新的时间轴节点，历史不丢失）。
+                  </p>
+                  {confirmTargetDirty && (
+                    <p className="tl-dirty-warn" role="alert">
+                      当前文档有未保存修改，还原将覆盖这些未保存内容。
+                    </p>
+                  )}
+                </>
               )}
               <div className="ftn-confirm-actions">
                 <button
@@ -512,34 +481,13 @@ export function TimelinePanel() {
                   disabled={restoring}
                   onClick={() => void executeRestore(confirmRestoreNode)}
                 >
-                  {confirmTargetDirty ? "覆盖未保存并还原" : "确认还原"}
+                  {confirmRestoreNode.entry_kind === "workspace_operation"
+                    ? "确认恢复"
+                    : confirmTargetDirty
+                      ? "覆盖未保存并还原"
+                      : "确认还原"}
                 </button>
-                <button type="button" onClick={() => setConfirmRestoreNode(null)}>
-                  取消
-                </button>
-              </div>
-            </div>
-          )}
-
-          {pendingOpDecision?.entryId === selected && (
-            <div className="ftn-confirm" role="alertdialog" aria-label="确认恢复工作区资源">
-              <p className="ftn-confirm-msg">
-                {pendingOpDecision.summary}？确认后系统会重新核验路径冲突并恢复资源，同时追加新的时间轴条目。
-              </p>
-              <div className="ftn-confirm-actions">
-                <button
-                  type="button"
-                  className="ftn-confirm-danger"
-                  disabled={restoring}
-                  onClick={() => void resolveOpRestoreDecision("confirm")}
-                >
-                  {restoring ? "恢复中…" : "确认恢复"}
-                </button>
-                <button
-                  type="button"
-                  disabled={restoring}
-                  onClick={() => void resolveOpRestoreDecision("cancel")}
-                >
+                <button type="button" disabled={restoring} onClick={() => setConfirmRestoreNode(null)}>
                   取消
                 </button>
               </div>

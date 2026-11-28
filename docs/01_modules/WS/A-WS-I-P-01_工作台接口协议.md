@@ -83,7 +83,7 @@ TaskStep 只允许保存 operation_id/request_id 的事件关联，不是调用�
 |---|---|---|---|---|
 | `ws.list_timeline` | workspace_id、可选 DocRef/entry_kind 过滤 | 文档内容 TimelineEntry 与 WorkspaceOperationEntry 的统一序列 | — | BR-WS-DATA-002 / BR-WS-DATA-003 |
 | `ws.preview_node` | entry_id | 按 entry_kind 返回内容快照或资源操作/恢复清单 | 快照不可取回 | SM-WS-03 或 SM-WS-04 Planning |
-| `ws.restore_node` | entry_id | 文档内容还原回执，或新的 WorkspaceOperationPlan（资源条目） | 还原失败/资源冲突/不可恢复条目 | 内容走 SM-WS-03；资源恢复必须新建计划并重新 DecisionRequest，不直接执行 |
+| `ws.restore_node` | entry_id | 文档内容还原回执，或 WS 自主资源恢复回执（含新追加的 WorkspaceOperationEntry） | 还原失败/目标冲突（WS_RESTORE_CONFLICT）/脏会话（WS_RESTORE_DIRTY_TARGET）/不可恢复条目 | 文档内容走 SM-WS-03；人工时间轴资源恢复走 WS 自主受控执行器（BR-WS-STATE-009），冲突不覆盖、不进入 Agent DecisionRequest |
 
 ## §6 事件回传（流式逻辑契约，I-P-02 §5）
 
@@ -133,3 +133,4 @@ TaskStep 只允许保存 operation_id/request_id 的事件关联，不是调用�
 | 2026-08-21 | v1.10 | 工作区资源操作基线重构：新增 ws.plan/get/execute/cancel/list_operation 语义接口；Agent 资源操作不得直接调用低层文件 command；统一 WorkspaceTimeline 支持类型化资源条目，资源恢复返回新的前置裁决计划。 |
 | 2026-09-03 | v1.11 | AG-ADAPTIVE-RUNTIME-DESIGN-01：资源操作接口调用方收敛为受当前 CapabilityGrant 约束的 AgentTurn 运行时；TaskRun 仅保留可选关联，不再充当调用方或授权来源。 |
 | 2026-09-03 | v1.12 | AG-ADAPTIVE-RUNTIME-DESIGN-01：单条 ws.persist_diff 收敛为 ws.persist_diff_batch，保证 ProposalBatch 与全部 PendingDiff/DiffPayload 单事务持久化、失败零残留。 |
+| 2026-11-28 | v1.13 | 人类裁决同步：§5 `ws.restore_node` 人工时间轴资源恢复改走 WS 自主受控执行器（对齐 BR-WS-STATE-009），返回恢复回执与新条目，不再生成 Agent DecisionRequest。 |

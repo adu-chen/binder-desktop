@@ -169,14 +169,19 @@ export async function previewNode(entryId: string): Promise<string> {
   return r.content;
 }
 
-/** 还原到节点版本（ws.restore_node，写回 + 前进式记新节点，BR-WS-STATE-002）。 */
-export async function restoreNode(
-  entryId: string,
-  sessionId?: string,
-): Promise<{
-  decision_request?: { request_id: string; kind: string; payload: unknown };
-}> {
-  return callCommand("ws.restore_node", { entryId, ...(sessionId ? { sessionId } : {}) });
+export interface RestoreNodeResultDto {
+  restored?: boolean;
+  entry_kind?: "document" | "workspace_operation";
+  entry_id?: string;
+  operation_id?: string;
+  final_status?: string;
+  before_paths?: string[];
+  restored_paths?: string[];
+}
+
+/** 还原到节点版本或恢复资源操作（ws.restore_node，WS 自主受控执行，BR-WS-STATE-002 / BR-WS-STATE-009）。 */
+export async function restoreNode(entryId: string): Promise<RestoreNodeResultDto> {
+  return callCommand<RestoreNodeResultDto>("ws.restore_node", { entryId });
 }
 
 /** 拉取当前活动 workspace 文件列表（裸调用，不投影）；供 loadDocs 与启动探测复用。 */

@@ -163,12 +163,15 @@ rule_id: BR-WS-STATE-009
 主链路: WS-FS, WS-TIMELINE
 域: STATE
 -->
-人工文件树（用户 UI 直调 ws.create_doc/create_folder/rename_doc/delete_doc/delete_folder）的删除与重命名
+人工文件树（用户 UI 直调 ws.create_doc/create_folder/rename_doc/delete_doc/delete_folder）的删除与重命名，
+以及人工时间轴资源恢复（用户 UI 直调 ws.restore_node 恢复 WorkspaceOperationEntry），
 必须复用与 Agent 资源操作一致的安全底线：命中 dirty 编辑会话阻断（WS_DELETE_DIRTY_TARGET /
-WS_RENAME_DIRTY_TARGET），不得静默丢弃未保存编辑；删除前保存可恢复快照并写 WorkspaceTimeline 条目
-（restore_kind=manual_delete/manual_rename），删除后可经时间轴生成新计划与 DecisionRequest 恢复；
-成功后使受影响的有效内容 Diff 失效。人工创建保持直写（低风险、无破坏性）；人工动作不进入
-DecisionRequest 前置裁决——WS-OPERATION 链仅限 Agent 意图（2026-08-22，WS-RESOURCE-WRITE-GUARD-01）。
+WS_RENAME_DIRTY_TARGET / WS_RESTORE_DIRTY_TARGET），不得静默丢弃未保存编辑；恢复目标已存在时拒绝覆盖
+（WS_RESTORE_CONFLICT）；删除前保存可恢复快照并写 WorkspaceTimeline 条目
+（restore_kind=manual_delete/manual_rename），恢复后同步 BDocx 身份、失效受影响内容 Diff，并前进式追加
+`restore_kind=manual_restore` 条目；人工创建保持直写（低风险、无破坏性）。人工文件树与人工时间轴操作均由 WS
+自主受控执行，不进入 DecisionRequest / TaskRun / AgentTurn——WS-OPERATION 链仅限 Agent 意图
+（2026-08-22 WS-RESOURCE-WRITE-GUARD-01；2026-11-28 人工时间轴资源恢复解耦裁决）。
 
 ## 4. 操作策略
 
@@ -223,8 +226,11 @@ DecisionRequest 前置裁决——WS-OPERATION 链仅限 Agent 意图（2026-08-
 WorkspaceOperationEntry 分支。资源条目必须保存足以执行类型化反向操作的信息，而不是写入不可取回的
 `snapshot_ref="deleted"` 占位值。
 
-还原动作本身也先生成 WorkspaceOperationPlan 并经 DecisionRequest 前置裁决；确认后执行还原并追加新条目，
-不删除、改写或倒退既有历史。被拒绝且从未进入 DiskState 的初始内容只保留在 Diff 审计历史，不进入时间轴快照。
+资源恢复按**发起方分轨**（2026-11-28 人类裁决）：
+- **人工时间轴恢复（UI 直调 `ws.restore_node`）**：与人工文件树删除/重命名同轨（BR-WS-STATE-009），由前端本地确认后交 WS 自主受控执行器（`execute_manual_restore`）直接校验守界、路径冲突（已存在目标拒绝覆盖，不静默覆写）、dirty 会话与快照完整性后执行恢复，同步 BDocx 身份与受影响内容 Diff，并前进式追加 `restore_kind="manual_restore"` 条目；**不进入 `DecisionRequest` / `TaskRun` / `AgentTurn`，不污染 Agent 会话**。
+- **Agent 发起的资源恢复**：仍须先生成 WorkspaceOperationPlan 并经 DecisionRequest 前置裁决；确认后由 AgentTurn 运行时交 WS 再核验执行并追加新条目。
+
+两种路径均不删除、改写或倒退既有历史。被拒绝且从未进入 DiskState 的初始内容只保留在 Diff 审计历史，不进入时间轴快照。
 
 ## 8. AgentTurn 与 TaskRun 投影边界
 
@@ -305,6 +311,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |---|---|---|
+| 2026-11-28 | v1.5 | 人类裁决：人工时间轴资源恢复与人工文件树操作对齐（BR-WS-STATE-009），改由 WS 自主受控执行器直接核验（冲突拒覆盖 / dirty 阻断 / BDocx 身份同步 / 前进式追加 manual_restore），彻底解耦 Agent DecisionRequest / TaskRun / AgentTurn；Agent 发起的资源恢复仍走 WS-OPERATION 前置裁决。 |
 | 2026-10-24 | v1.4 | 将已有真实保存屏障统一到含初始内容的单独创建；原确认/回合保持等待，资源存在不等于内容已保存。 |
 | 2026-10-24 | v1.3 | 组合初始内容真实保存屏障、保存后重验、旧组整组补偿及只清理空目录；保留历史条目和部分效果。 |
 | 2026-08-21 | v1.0 | 根据人类确认的八项决策建立 WorkspaceOperation/WorkspaceOperationPlan、前置裁决直接写盘、统一 WorkspaceTimeline、CreateDocumentBundle、fail-fast 补偿、dirty 阻断与 TaskRun 边界。 |

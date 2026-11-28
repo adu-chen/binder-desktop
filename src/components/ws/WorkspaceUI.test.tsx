@@ -1031,11 +1031,11 @@ describe("TimelinePanel 时间轴交互与安全闭环", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "覆盖未保存并还原" }));
     });
-    expect(restoreNode).toHaveBeenCalledWith("e_doc_1", undefined);
+    expect(restoreNode).toHaveBeenCalledWith("e_doc_1");
     expect(openDocument).toHaveBeenCalledWith("notes/draft.md");
   });
 
-  it("资源操作生成恢复确认后可直接在时间轴内确认执行并刷新文件树", async () => {
+  it("资源操作恢复由 WS 自主确认并直接执行，不触碰 Agent 裁决与 agStore", async () => {
     const now = Date.now();
     vi.mocked(listTimeline).mockResolvedValue([
       {
@@ -1067,23 +1067,12 @@ describe("TimelinePanel 时间轴交互与安全闭环", () => {
       },
     });
     vi.mocked(restoreNode).mockResolvedValue({
-      decision_request: {
-        request_id: "dec-restore-1",
-        kind: "permission",
-        payload: { summary: "恢复已删除文件 notes/deleted.md" },
-      },
+      restored: true,
+      entry_kind: "workspace_operation",
+      entry_id: "wop-entry-restored",
+      restored_paths: ["notes/deleted.md"],
     });
-    vi.mocked(resolveDecision).mockResolvedValue({
-      taskRunId: "task-restore-1",
-      status: "completed",
-      workspaceOperationReceipt: {
-        operation_id: "op-restored-1",
-        plan_id: "plan-restore-1",
-        final_status: "completed",
-        item_receipts: [],
-        compensation_receipts: [],
-      },
-    });
+    vi.mocked(resolveDecision).mockClear();
     vi.mocked(loadDocs).mockClear();
 
     render(<TimelinePanel />);
@@ -1091,17 +1080,80 @@ describe("TimelinePanel 时间轴交互与安全闭环", () => {
     await act(async () => {
       fireEvent.click(row);
     });
-    const genBtn = await screen.findByRole("button", { name: "生成恢复确认" });
+    const restoreBtn = await screen.findByRole("button", { name: "恢复此操作" });
     await act(async () => {
-      fireEvent.click(genBtn);
+      fireEvent.click(restoreBtn);
     });
     expect(await screen.findByRole("alertdialog", { name: "确认恢复工作区资源" })).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "确认恢复" }));
     });
 
-    expect(resolveDecision).toHaveBeenCalledWith("dec-restore-1", "confirm");
+    expect(restoreNode).toHaveBeenCalledWith("op_del_inline");
     expect(loadDocs).toHaveBeenCalled();
+    expect(resolveDecision).not.toHaveBeenCalled();
+    expect(agStore.getSnapshot().pendingDecision).toBeNull();
     expect(await screen.findByText("资源已恢复并记录新的时间轴条目")).toBeTruthy();
+  });
+
+  it("撤销重命名后自动关闭旧路径干净标签并切换到恢复后的原路径标签", async () => {
+    const now = Date.now();
+    tabsStore.openDoc("notes/moved.md");
+    edStore.loadDoc("notes/moved.md", "正文", "b1");
+
+    vi.mocked(listTimeline).mockResolvedValue([
+      {
+        entry_id: "op_ren_1",
+        entry_kind: "workspace_operation",
+        action_label: "重命名",
+        status_label: "已完成",
+        target: { rel_path: "notes/moved.md", doc_type: "md" },
+        version_seq: 0,
+        label: "重命名 · orig.md → moved.md",
+        created_at: now,
+        recoverable: true,
+      },
+    ]);
+    vi.mocked(previewNodeDetail).mockResolvedValue({
+      content: "{}",
+      entry_kind: "workspace_operation",
+      operation_detail: {
+        action_label: "重命名",
+        status_label: "已完成",
+        summary: "重命名 · orig.md → moved.md",
+        restore_kind: "manual_rename",
+        before_paths: ["notes/orig.md"],
+        after_paths: ["notes/moved.md"],
+        affected_count: 1,
+        receipt_count: 1,
+        compensation_count: 0,
+        recoverable: true,
+      },
+    });
+    vi.mocked(restoreNode).mockResolvedValue({
+      restored: true,
+      entry_kind: "workspace_operation",
+      entry_id: "wop-entry-undo-ren",
+      before_paths: ["notes/moved.md"],
+      restored_paths: ["notes/orig.md"],
+    });
+
+    render(<TimelinePanel />);
+    const row = await screen.findByText("重命名 · orig.md → moved.md");
+    await act(async () => {
+      fireEvent.click(row);
+    });
+    const restoreBtn = await screen.findByRole("button", { name: "恢复此操作" });
+    await act(async () => {
+      fireEvent.click(restoreBtn);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "确认恢复" }));
+    });
+
+    const paths = tabsStore.getSnapshot().tabs.map((t) => t.path);
+    expect(paths).not.toContain("notes/moved.md");
+    expect(paths).toContain("notes/orig.md");
+    expect(openDocument).toHaveBeenCalledWith("notes/orig.md");
   });
 });

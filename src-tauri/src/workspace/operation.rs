@@ -446,19 +446,28 @@ pub fn record_manual_delete(
         super::fileops::delete_doc(&abs)?;
     }
     super::listing::cleanup_bdocx_under(root, rel_path)?;
+    let now = now_millis();
     let entry = WorkspaceOperationEntry {
         entry_id: generated_id("wop-entry"),
-        operation_id,
+        operation_id: operation_id.clone(),
         plan_id: String::new(),
         workspace_id: workspace_id.to_string(),
         before_manifest: before_manifest.into_iter().collect(),
         after_manifest: Vec::new(),
-        item_receipts: Vec::new(),
+        item_receipts: vec![WorkspaceOperationItemReceipt {
+            item_id: format!("manual-del-{operation_id}"),
+            seq: 0,
+            status: WorkspaceOperationItemStatus::Completed,
+            error_code: None,
+            error_message: None,
+            snapshot_ref: Some(snapshot_ref.clone()),
+            completed_at: now,
+        }],
         compensation_receipts: Vec::new(),
         restore_kind: "manual_delete".into(),
         restore_payload_ref: Some(snapshot_ref),
         final_status: WorkspaceOperationStatus::Completed,
-        created_at: now_millis(),
+        created_at: now,
     };
     append_operation_entry(conn, &entry)
         .map_err(|error| db_error("记录人工删除时间轴条目失败", error))?;
@@ -502,24 +511,447 @@ pub fn record_manual_rename(
     super::listing::update_bdocx_for_rename(root, from, to)?;
     let after_manifest = capture_baseline(root, to).ok();
     let operation_id = generated_id("wop-manual");
+    let now = now_millis();
     let entry = WorkspaceOperationEntry {
         entry_id: generated_id("wop-entry"),
-        operation_id,
+        operation_id: operation_id.clone(),
         plan_id: String::new(),
         workspace_id: workspace_id.to_string(),
         before_manifest: before_manifest.into_iter().collect(),
         after_manifest: after_manifest.into_iter().collect(),
-        item_receipts: Vec::new(),
+        item_receipts: vec![WorkspaceOperationItemReceipt {
+            item_id: format!("manual-ren-{operation_id}"),
+            seq: 0,
+            status: WorkspaceOperationItemStatus::Completed,
+            error_code: None,
+            error_message: None,
+            snapshot_ref: None,
+            completed_at: now,
+        }],
         compensation_receipts: Vec::new(),
         restore_kind: "manual_rename".into(),
         restore_payload_ref: None,
         final_status: WorkspaceOperationStatus::Completed,
-        created_at: now_millis(),
+        created_at: now,
     };
     append_operation_entry(conn, &entry)
         .map_err(|error| db_error("记录人工重命名时间轴条目失败", error))?;
     invalidate_affected_diffs(conn, workspace_id, &targets, &entry.operation_id)?;
     Ok(entry)
+}
+
+/**
+ * @GOV
+ * codes:    BR-WS-STATE-009-EFFECT-WS-WS-TIMELINE-004, BR-WS-DATA-003-EFFECT-WS-WS-TIMELINE-004, BR-WS-PERSIST-003-EFFECT-WS-WS-TIMELINE-004
+ * type:     EFFECT
+ * chain:    WS-TIMELINE
+ * rules:    BR-WS-STATE-009, BR-WS-DATA-003, BR-WS-PERSIST-003
+ * term_ref: TERM-WS-005, TERM-WS-006
+ * boundary: in=WorkspaceOperationEntryIdAndActiveWorkspace | out=RestoredDiskStateAndManualRestoreTimelineEntry(rejectedOnConflictOrDirtySession)
+ *           | does_not=enter_decision_request_or_agent_turn
+ */
+/// 人工时间轴资源恢复（BR-WS-STATE-009，2026-11-28 人类裁决）：
+/// 由 WS 自主受控执行，不进入 Agent DecisionRequest / TaskRun / AgentTurn。
+/// 完整保留安全底线：路径守界（X-FORBID-004）、目标已存在拒绝覆盖（WS_RESTORE_CONFLICT）、
+/// dirty 会话阻断（WS_RESTORE_DIRTY_TARGET）、BDocx 身份同步、fail-fast 逆序补偿与前进式
+/// 追加 `restore_kind="manual_restore"` 时间轴条目。
+pub fn execute_manual_restore(
+    conn: &Connection,
+    root: &Path,
+    workspace_id: &str,
+    entry_id: &str,
+) -> Result<WorkspaceOperationEntry, IpcError> {
+    let source_entry = load_operation_entry_by_entry_id(conn, entry_id)
+        .map_err(|error| db_error("读取资源历史条目失败", error))?
+        .ok_or_else(|| operation_error("WS_NODE_NOT_FOUND", "时间轴资源条目不存在", false))?;
+    if source_entry.workspace_id != workspace_id {
+        return Err(operation_error(
+            "WS_OPERATION_WORKSPACE_MISMATCH",
+            "资源历史条目不属于当前 workspace",
+            false,
+        ));
+    }
+    let intents = restore_intents_from_entry(conn, &source_entry)?;
+
+    // ① 前置核验：在任何磁盘写入之前，全量检查守界、目标冲突、快照完整性与 dirty 会话。
+    // 使用虚拟存在集模拟前序意图对路径的影响，避免链式多步反向恢复（如先 rename b→a 再 delete a）误报缺失。
+    let mut dirty_check_targets = Vec::new();
+    let mut virtual_created: BTreeSet<String> = BTreeSet::new();
+    let mut virtual_removed: BTreeSet<String> = BTreeSet::new();
+    let virtually_exists =
+        |rel: &str, abs: &Path, created: &BTreeSet<String>, removed: &BTreeSet<String>| -> bool {
+            if created.contains(rel) {
+                true
+            } else if removed.contains(rel) {
+                false
+            } else {
+                abs.exists()
+            }
+        };
+    for intent in &intents {
+        match intent.kind {
+            WorkspaceOperationKind::RestoreResource => {
+                let target = intent.target_path.as_deref().ok_or_else(|| {
+                    operation_error("WS_RESTORE_INVALID_TARGET", "恢复意图缺少目标路径", false)
+                })?;
+                let target_abs = super::resolve_in_workspace(root, target)?;
+                if virtually_exists(target, &target_abs, &virtual_created, &virtual_removed) {
+                    return Err(operation_error(
+                        "WS_RESTORE_CONFLICT",
+                        format!("恢复目标已存在: {target}（为防止覆盖现有文件，已拒绝恢复）"),
+                        false,
+                    ));
+                }
+                let snapshot_ref = intent.restore_payload_ref.as_deref().ok_or_else(|| {
+                    operation_error(
+                        "WS_OPERATION_SNAPSHOT_MISSING",
+                        "资源快照引用缺失，无法恢复",
+                        false,
+                    )
+                })?;
+                let members = load_snapshot_members(conn, snapshot_ref)
+                    .map_err(|error| db_error("读取资源快照失败", error))?;
+                let original_root = members
+                    .first()
+                    .map(|m| m.0.as_str())
+                    .ok_or_else(|| {
+                        operation_error(
+                            "WS_OPERATION_SNAPSHOT_MISSING",
+                            "资源快照为空或不可取回",
+                            false,
+                        )
+                    })?;
+                let mut rebased_paths = Vec::with_capacity(members.len());
+                for (member, _, _) in &members {
+                    let rebased = rebase_snapshot_path(original_root, target, member);
+                    let member_abs = super::resolve_in_workspace(root, &rebased)?;
+                    if virtually_exists(&rebased, &member_abs, &virtual_created, &virtual_removed) {
+                        return Err(operation_error(
+                            "WS_RESTORE_CONFLICT",
+                            format!("恢复路径已存在: {rebased}（为防止覆盖现有文件，已拒绝恢复）"),
+                            false,
+                        ));
+                    }
+                    rebased_paths.push(rebased);
+                }
+                virtual_removed.remove(target);
+                virtual_created.insert(target.to_string());
+                for rebased in rebased_paths {
+                    virtual_removed.remove(&rebased);
+                    virtual_created.insert(rebased);
+                }
+            }
+            WorkspaceOperationKind::RenameResource | WorkspaceOperationKind::MoveResource => {
+                let source = intent.source_path.as_deref().ok_or_else(|| {
+                    operation_error("WS_RESTORE_INVALID_TARGET", "反向重命名缺少源路径", false)
+                })?;
+                let target = intent.target_path.as_deref().ok_or_else(|| {
+                    operation_error("WS_RESTORE_INVALID_TARGET", "反向重命名缺少目标路径", false)
+                })?;
+                let source_abs = super::resolve_in_workspace(root, source)?;
+                let target_abs = super::resolve_in_workspace(root, target)?;
+                if !virtually_exists(source, &source_abs, &virtual_created, &virtual_removed) {
+                    return Err(operation_error(
+                        "WS_RESTORE_SOURCE_MISSING",
+                        format!("无法撤销重命名：当前路径不存在 {source}"),
+                        false,
+                    ));
+                }
+                if virtually_exists(target, &target_abs, &virtual_created, &virtual_removed) {
+                    return Err(operation_error(
+                        "WS_RESTORE_CONFLICT",
+                        format!("无法撤销重命名：原路径已存在 {target}（已拒绝覆盖）"),
+                        false,
+                    ));
+                }
+                dirty_check_targets.push(source.to_string());
+                virtual_created.remove(source);
+                virtual_removed.insert(source.to_string());
+                virtual_removed.remove(target);
+                virtual_created.insert(target.to_string());
+            }
+            WorkspaceOperationKind::DeleteResource
+            | WorkspaceOperationKind::DiscardCreatedResource => {
+                let source = intent.source_path.as_deref().ok_or_else(|| {
+                    operation_error("WS_RESTORE_INVALID_TARGET", "撤销创建缺少目标路径", false)
+                })?;
+                let source_abs = super::resolve_in_workspace(root, source)?;
+                if !virtually_exists(source, &source_abs, &virtual_created, &virtual_removed) {
+                    return Err(operation_error(
+                        "WS_RESTORE_SOURCE_MISSING",
+                        format!("无法撤销创建：目标已不存在 {source}"),
+                        false,
+                    ));
+                }
+                dirty_check_targets.push(source.to_string());
+                virtual_created.remove(source);
+                virtual_removed.insert(source.to_string());
+            }
+            WorkspaceOperationKind::CreateDocument | WorkspaceOperationKind::CreateFolder => {
+                let target = intent.target_path.as_deref().ok_or_else(|| {
+                    operation_error("WS_RESTORE_INVALID_TARGET", "恢复创建缺少目标路径", false)
+                })?;
+                let target_abs = super::resolve_in_workspace(root, target)?;
+                if virtually_exists(target, &target_abs, &virtual_created, &virtual_removed) {
+                    return Err(operation_error(
+                        "WS_RESTORE_CONFLICT",
+                        format!("恢复目标已存在: {target}（已拒绝覆盖）"),
+                        false,
+                    ));
+                }
+                virtual_removed.remove(target);
+                virtual_created.insert(target.to_string());
+            }
+        }
+    }
+    if !dirty_check_targets.is_empty() {
+        if let Some(dirty) = has_dirty_affected_session(conn, workspace_id, &dirty_check_targets)? {
+            return Err(operation_error(
+                "WS_RESTORE_DIRTY_TARGET",
+                format!("目标存在未保存编辑的打开会话: {dirty}；请先保存或放弃后再恢复"),
+                true,
+            ));
+        }
+    }
+
+    // ② 按 fail_fast_compensate 执行恢复并收集回执。
+    let operation_id = generated_id("wop-restore");
+    let mut before_manifest = Vec::new();
+    let mut after_manifest = Vec::new();
+    let mut item_receipts = Vec::new();
+    let mut compensation_receipts = Vec::new();
+    let mut completed_steps: Vec<(WorkspaceOperationItem, Option<String>)> = Vec::new();
+    let mut affected_paths = Vec::new();
+    let mut failure: Option<IpcError> = None;
+
+    for (idx, intent) in intents.iter().enumerate() {
+        let item_id = format!("manual-restore-{operation_id}-{idx}");
+        let item = WorkspaceOperationItem {
+            item_id: item_id.clone(),
+            seq: idx as u32,
+            kind: intent.kind,
+            source_rel_path: intent.source_path.clone(),
+            target_rel_path: intent.target_path.clone(),
+            resource_kind: intent.resource_kind.unwrap_or(WorkspaceResourceKind::File),
+            recursive: intent.recursive,
+            restore_payload_ref: intent.restore_payload_ref.clone(),
+        };
+        if let Some(src) = item.source_rel_path.as_deref() {
+            if let Ok(b) = capture_baseline(root, src) {
+                before_manifest.push(b);
+            }
+            affected_paths.push(src.to_string());
+        }
+        if let Some(dst) = item.target_rel_path.as_deref() {
+            affected_paths.push(dst.to_string());
+        }
+
+        let exec_res: Result<Option<String>, IpcError> = match item.kind {
+            WorkspaceOperationKind::RestoreResource => (|| {
+                let target = item.target_rel_path.as_deref().expect("validated target");
+                let snapshot_ref = item
+                    .restore_payload_ref
+                    .as_deref()
+                    .expect("validated snapshot_ref");
+                let members = load_snapshot_members(conn, snapshot_ref)
+                    .map_err(|error| db_error("读取资源快照失败", error))?;
+                let original_root = members
+                    .first()
+                    .map(|m| m.0.clone())
+                    .ok_or_else(|| {
+                        operation_error("WS_OPERATION_SNAPSHOT_MISSING", "资源快照为空", false)
+                    })?;
+                for (member, kind, content) in &members {
+                    let rebased = rebase_snapshot_path(&original_root, target, member);
+                    let abs = super::resolve_in_workspace(root, &rebased)?;
+                    if kind == "folder" {
+                        std::fs::create_dir_all(&abs).map_err(|error| {
+                            operation_error(
+                                "WS_OPERATION_RESTORE_FAILED",
+                                format!("恢复目录失败: {error}"),
+                                true,
+                            )
+                        })?;
+                    } else {
+                        if let Some(parent) = abs.parent() {
+                            std::fs::create_dir_all(parent).map_err(|error| {
+                                operation_error(
+                                    "WS_OPERATION_RESTORE_FAILED",
+                                    format!("恢复父目录失败: {error}"),
+                                    true,
+                                )
+                            })?;
+                        }
+                        std::fs::write(&abs, content.as_deref().unwrap_or_default()).map_err(
+                            |error| {
+                                operation_error(
+                                    "WS_OPERATION_RESTORE_FAILED",
+                                    format!("恢复文件失败: {error}"),
+                                    true,
+                                )
+                            },
+                        )?;
+                        if kind == "bdocx_file"
+                            || rebased.to_ascii_lowercase().ends_with(".draft.docx")
+                        {
+                            super::listing::mark_bdocx(root, &rebased)?;
+                        }
+                    }
+                }
+                if let Ok(a) = capture_baseline(root, target) {
+                    after_manifest.push(a);
+                }
+                Ok(Some(snapshot_ref.to_string()))
+            })(),
+            WorkspaceOperationKind::RenameResource | WorkspaceOperationKind::MoveResource => (|| {
+                let source = item.source_rel_path.as_deref().expect("validated source");
+                let target = item.target_rel_path.as_deref().expect("validated target");
+                super::fileops::rename_doc(
+                    &super::resolve_in_workspace(root, source)?,
+                    &super::resolve_in_workspace(root, target)?,
+                )?;
+                super::listing::update_bdocx_for_rename(root, source, target)?;
+                let _ = super::timeline::migrate_rel_path(conn, workspace_id, source, target);
+                if let Ok(a) = capture_baseline(root, target) {
+                    after_manifest.push(a);
+                }
+                Ok(None)
+            })(),
+            WorkspaceOperationKind::DeleteResource
+            | WorkspaceOperationKind::DiscardCreatedResource => (|| {
+                let source = item.source_rel_path.as_deref().expect("validated source");
+                let snap = format!("wop-snapshot-{operation_id}-{idx}");
+                snapshot_resource(conn, root, source, &snap)?;
+                let abs = super::resolve_in_workspace(root, source)?;
+                if item.resource_kind == WorkspaceResourceKind::Folder {
+                    super::fileops::delete_folder(&abs, item.recursive)?;
+                } else {
+                    super::fileops::delete_doc(&abs)?;
+                }
+                super::listing::cleanup_bdocx_under(root, source)?;
+                Ok(Some(snap))
+            })(),
+            WorkspaceOperationKind::CreateFolder => (|| {
+                let target = item.target_rel_path.as_deref().expect("validated target");
+                super::fileops::create_folder(&super::resolve_in_workspace(root, target)?)?;
+                if let Ok(a) = capture_baseline(root, target) {
+                    after_manifest.push(a);
+                }
+                Ok(None)
+            })(),
+            WorkspaceOperationKind::CreateDocument => (|| {
+                let target = item.target_rel_path.as_deref().expect("validated target");
+                let bytes = empty_document_bytes(target)?;
+                super::fileops::create_doc(&super::resolve_in_workspace(root, target)?, &bytes)?;
+                if target.to_ascii_lowercase().ends_with(".docx") {
+                    super::listing::mark_bdocx(root, target)?;
+                }
+                if let Ok(a) = capture_baseline(root, target) {
+                    after_manifest.push(a);
+                }
+                Ok(None)
+            })(),
+        };
+
+        match exec_res {
+            Ok(snap_ref) => {
+                item_receipts.push(WorkspaceOperationItemReceipt {
+                    item_id: item_id.clone(),
+                    seq: idx as u32,
+                    status: WorkspaceOperationItemStatus::Completed,
+                    error_code: None,
+                    error_message: None,
+                    snapshot_ref: snap_ref.clone(),
+                    completed_at: now_millis(),
+                });
+                completed_steps.push((item, snap_ref));
+            }
+            Err(err) => {
+                item_receipts.push(WorkspaceOperationItemReceipt {
+                    item_id: item_id.clone(),
+                    seq: idx as u32,
+                    status: WorkspaceOperationItemStatus::Failed,
+                    error_code: Some(err.code.clone()),
+                    error_message: Some(err.message.clone()),
+                    snapshot_ref: None,
+                    completed_at: now_millis(),
+                });
+                failure = Some(err);
+                break;
+            }
+        }
+    }
+
+    // ③ 若中途失败，逆序补偿已完成项并记实失败条目。
+    if let Some(err) = failure {
+        let mut all_compensated = true;
+        let db = OperationDb::Borrowed(conn);
+        for (completed_item, snap_ref) in completed_steps.into_iter().rev() {
+            match compensate_item_with_db(&db, root, &completed_item, snap_ref.as_deref()) {
+                Ok(()) => compensation_receipts.push(WorkspaceOperationItemReceipt {
+                    item_id: completed_item.item_id,
+                    seq: completed_item.seq,
+                    status: WorkspaceOperationItemStatus::Compensated,
+                    error_code: None,
+                    error_message: None,
+                    snapshot_ref: snap_ref,
+                    completed_at: now_millis(),
+                }),
+                Err(comp_err) => {
+                    all_compensated = false;
+                    compensation_receipts.push(WorkspaceOperationItemReceipt {
+                        item_id: completed_item.item_id,
+                        seq: completed_item.seq,
+                        status: WorkspaceOperationItemStatus::Failed,
+                        error_code: Some(comp_err.code),
+                        error_message: Some(comp_err.message),
+                        snapshot_ref: snap_ref,
+                        completed_at: now_millis(),
+                    });
+                }
+            }
+        }
+        let failed_entry = WorkspaceOperationEntry {
+            entry_id: generated_id("wop-entry"),
+            operation_id,
+            plan_id: String::new(),
+            workspace_id: workspace_id.to_string(),
+            before_manifest,
+            after_manifest,
+            item_receipts,
+            compensation_receipts,
+            restore_kind: "manual_restore".into(),
+            restore_payload_ref: None,
+            final_status: if all_compensated {
+                WorkspaceOperationStatus::FailedCompensated
+            } else {
+                WorkspaceOperationStatus::PartialFailed
+            },
+            created_at: now_millis(),
+        };
+        let _ = append_operation_entry(conn, &failed_entry);
+        return Err(err);
+    }
+
+    // ④ 全部成功：失效受影响内容 Diff，前进式追加 manual_restore 时间轴条目。
+    let restored_entry = WorkspaceOperationEntry {
+        entry_id: generated_id("wop-entry"),
+        operation_id,
+        plan_id: String::new(),
+        workspace_id: workspace_id.to_string(),
+        before_manifest,
+        after_manifest,
+        item_receipts,
+        compensation_receipts,
+        restore_kind: "manual_restore".into(),
+        restore_payload_ref: None,
+        final_status: WorkspaceOperationStatus::Completed,
+        created_at: now_millis(),
+    };
+    append_operation_entry(conn, &restored_entry)
+        .map_err(|error| db_error("记录人工资源恢复时间轴条目失败", error))?;
+    invalidate_affected_diffs(conn, workspace_id, &affected_paths, &restored_entry.operation_id)?;
+    Ok(restored_entry)
 }
 
 pub fn load_operation_entry(
@@ -825,6 +1257,13 @@ fn manual_restore_intents(
                     restore_payload_ref: None,
                 });
             }
+        }
+        "manual_restore" => {
+            return Err(operation_error(
+                "WS_OPERATION_NOT_RECOVERABLE",
+                "恢复记录本身不提供二次恢复",
+                false,
+            ));
         }
         _ => {
             return Err(operation_error(
@@ -4594,6 +5033,174 @@ mod tests {
         assert_eq!(intents[0].kind, WorkspaceOperationKind::RenameResource);
         assert_eq!(intents[0].source_path.as_deref(), Some("b.md"));
         assert_eq!(intents[0].target_path.as_deref(), Some("a.md"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // covers: BR-WS-STATE-009
+    // covers: BR-WS-DATA-003
+    // covers: BR-WS-PERSIST-003
+    // 人工时间轴资源恢复（2026-11-28 裁决）：WS 自主恢复已删除 .draft.docx 并同步 BDocx 身份、
+    // 冲突拒覆盖（WS_RESTORE_CONFLICT）、反向恢复重命名，全程零 TaskRun / DecisionRequest 写入。
+    #[test]
+    fn manual_restore_recovers_deleted_draft_rejects_conflict_and_touches_zero_ag_tables() {
+        let (conn, ws, root) = temp_workspace("manual-restore-autonomous");
+        let draft_path = "sample.draft.docx";
+        std::fs::write(root.join(draft_path), b"PK\x03\x04draft-bytes").unwrap();
+        super::super::listing::mark_bdocx(&root, draft_path).unwrap();
+
+        let deleted = record_manual_delete(
+            &conn,
+            &root,
+            &ws.workspace_id,
+            draft_path,
+            WorkspaceResourceKind::File,
+            false,
+        )
+        .unwrap();
+        assert_eq!(deleted.item_receipts.len(), 1, "人工删除应记录真实回执");
+        assert!(!root.join(draft_path).exists());
+
+        // 1) WS 自主恢复：文件与 BDocx 身份恢复、前进式记 manual_restore 条目、零 AG 表写入
+        let restored =
+            execute_manual_restore(&conn, &root, &ws.workspace_id, &deleted.entry_id).unwrap();
+        assert_eq!(restored.restore_kind, "manual_restore");
+        assert_eq!(restored.final_status, WorkspaceOperationStatus::Completed);
+        assert_eq!(restored.item_receipts.len(), 1);
+        assert_eq!(
+            std::fs::read(root.join(draft_path)).unwrap(),
+            b"PK\x03\x04draft-bytes"
+        );
+        assert!(
+            super::super::listing::is_bdocx(&root, draft_path),
+            "恢复 .draft.docx 后必须保留 BDocx 身份"
+        );
+        let task_runs_cnt: i64 = conn
+            .query_row("SELECT COUNT(*) FROM task_runs", [], |r| r.get(0))
+            .unwrap();
+        let decisions_cnt: i64 = conn
+            .query_row("SELECT COUNT(*) FROM decision_requests", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(task_runs_cnt, 0, "人工时间轴恢复不得创建 TaskRun");
+        assert_eq!(decisions_cnt, 0, "人工时间轴恢复不得创建 DecisionRequest");
+
+        // 2) 目标已存在时再次恢复：拒绝覆盖并报 WS_RESTORE_CONFLICT，不覆写当前内容
+        std::fs::write(root.join(draft_path), b"newer-content").unwrap();
+        let conflict =
+            execute_manual_restore(&conn, &root, &ws.workspace_id, &deleted.entry_id).unwrap_err();
+        assert_eq!(conflict.code, "WS_RESTORE_CONFLICT");
+        assert_eq!(
+            std::fs::read(root.join(draft_path)).unwrap(),
+            b"newer-content",
+            "冲突拒绝不得覆盖现有文件"
+        );
+
+        // 3) 恢复记录本身不可二次恢复
+        let not_rec = restore_intents_from_entry(&conn, &restored).unwrap_err();
+        assert_eq!(not_rec.code, "WS_OPERATION_NOT_RECOVERABLE");
+
+        // 4) 重命名恢复：反向还原到原路径
+        std::fs::write(root.join("orig.md"), "hello").unwrap();
+        let renamed =
+            record_manual_rename(&conn, &root, &ws.workspace_id, "orig.md", "moved.md").unwrap();
+        assert_eq!(renamed.item_receipts.len(), 1);
+        let undone =
+            execute_manual_restore(&conn, &root, &ws.workspace_id, &renamed.entry_id).unwrap();
+        assert_eq!(undone.restore_kind, "manual_restore");
+        assert!(root.join("orig.md").exists());
+        assert!(!root.join("moved.md").exists());
+
+        // 5) 链式多步 Agent 批量条目反向恢复（create a.md + rename a.md→b.md；反向先 rename b→a 再 delete a）：
+        // 虚拟存在集应允许第 2 步 delete a.md 通过预检并完整清理 b.md/a.md。
+        let plan_id = "plan-chained-restore";
+        let op_id = "op-chained-restore";
+        let entry_id = "entry-chained-restore";
+        std::fs::write(root.join("b.md"), "chained").unwrap();
+        let chained_plan = WorkspaceOperationPlan {
+            plan_id: plan_id.into(),
+            operation_id: Some(op_id.into()),
+            idempotency_key: "idem-chained-restore".into(),
+            workspace_id: ws.workspace_id.clone(),
+            task_run_id: None,
+            source_turn_id: None,
+            decision_request_id: None,
+            operation_items: vec![
+                WorkspaceOperationItem {
+                    item_id: "i1".into(),
+                    seq: 0,
+                    kind: WorkspaceOperationKind::CreateDocument,
+                    source_rel_path: None,
+                    target_rel_path: Some("a.md".into()),
+                    resource_kind: WorkspaceResourceKind::File,
+                    recursive: false,
+                    restore_payload_ref: None,
+                },
+                WorkspaceOperationItem {
+                    item_id: "i2".into(),
+                    seq: 1,
+                    kind: WorkspaceOperationKind::RenameResource,
+                    source_rel_path: Some("a.md".into()),
+                    target_rel_path: Some("b.md".into()),
+                    resource_kind: WorkspaceResourceKind::File,
+                    recursive: false,
+                    restore_payload_ref: None,
+                },
+            ],
+            frozen_manifest: Vec::new(),
+            baseline_set: Vec::new(),
+            consequences: WorkspaceOperationConsequences {
+                affected_sessions: Vec::new(),
+                affected_diffs: Vec::new(),
+                affected_references: Vec::new(),
+                recursive_count: 1,
+                recoverable: true,
+            },
+            compensation_policy: "fail_fast_compensate".into(),
+            initial_content_ref: None,
+            status: WorkspaceOperationStatus::Completed,
+            created_at: 1,
+            updated_at: 1,
+        };
+        insert_plan(&conn, &chained_plan).unwrap();
+        let chained_entry = WorkspaceOperationEntry {
+            entry_id: entry_id.into(),
+            operation_id: op_id.into(),
+            plan_id: plan_id.into(),
+            workspace_id: ws.workspace_id.clone(),
+            before_manifest: Vec::new(),
+            after_manifest: capture_baseline(&root, "b.md").ok().into_iter().collect(),
+            item_receipts: vec![
+                WorkspaceOperationItemReceipt {
+                    item_id: "i1".into(),
+                    seq: 0,
+                    status: WorkspaceOperationItemStatus::Completed,
+                    error_code: None,
+                    error_message: None,
+                    snapshot_ref: None,
+                    completed_at: 1,
+                },
+                WorkspaceOperationItemReceipt {
+                    item_id: "i2".into(),
+                    seq: 1,
+                    status: WorkspaceOperationItemStatus::Completed,
+                    error_code: None,
+                    error_message: None,
+                    snapshot_ref: None,
+                    completed_at: 2,
+                },
+            ],
+            compensation_receipts: Vec::new(),
+            restore_kind: "workspace_operation".into(),
+            restore_payload_ref: None,
+            final_status: WorkspaceOperationStatus::Completed,
+            created_at: 2,
+        };
+        append_operation_entry(&conn, &chained_entry).unwrap();
+        let chained_undone =
+            execute_manual_restore(&conn, &root, &ws.workspace_id, entry_id).unwrap();
+        assert_eq!(chained_undone.final_status, WorkspaceOperationStatus::Completed);
+        assert!(!root.join("b.md").exists());
+        assert!(!root.join("a.md").exists());
+
         let _ = std::fs::remove_dir_all(root);
     }
 }

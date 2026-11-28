@@ -1010,6 +1010,7 @@ fn describe_operation_entry(entry: &crate::types::WorkspaceOperationEntry) -> (S
     let action_label = match entry.restore_kind.as_str() {
         "manual_delete" => "删除".to_string(),
         "manual_rename" => "重命名".to_string(),
+        "manual_restore" => "恢复".to_string(),
         "discard_created_resource" => "放弃新建".to_string(),
         _ => {
             if !before_paths.is_empty() && after_paths.is_empty() {
@@ -1299,54 +1300,36 @@ pub(crate) fn route_restore_node(
     let entry_id = str_param(request, "entryId", "WS_ENTRY_ID_REQUIRED")?;
     let ws = active_ws(state)?;
     let conn = lock_db(state)?;
-    if let Some(operation_entry) =
+    if let Some(_operation_entry) =
         workspace::operation::load_operation_entry_by_entry_id(&conn, &entry_id)
             .map_err(|error| IpcError::new("WS_DB_ERROR", &error.to_string(), true, false))?
     {
-        if operation_entry.workspace_id != ws.workspace_id {
-            return Err(IpcError::new(
-                "WS_OPERATION_WORKSPACE_MISMATCH",
-                "资源历史条目不属于当前 workspace",
-                false,
-                false,
-            ));
-        }
-        // 先核验条目是否可生成恢复意图，避免在不可恢复条目上提前创建 TaskRun。
-        let intents = workspace::operation::restore_intents_from_entry(&conn, &operation_entry)?;
-        // 使用独立的时间轴恢复会话 ID，避免与 Agent 对话区未终结 TaskRun 互锁导致
-        // `unfinished task run requires explicit continuation`；仍遵守 DecisionRequest 前置裁决。
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        let restore_session_id = format!("timeline-restore-{entry_id}-{now_ms}");
-        let task_run_id = ag::task::begin_turn(
+        // 人工时间轴资源恢复（BR-WS-STATE-009）：由 WS 自主受控执行，不进入 Agent DecisionRequest / TaskRun / AgentTurn。
+        let restored = workspace::operation::execute_manual_restore(
             &conn,
+            std::path::Path::new(&ws.root_path),
             &ws.workspace_id,
-            &restore_session_id,
-            Some("恢复工作区资源历史"),
-        )
-        .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))?;
-        drop(conn);
-        let synthetic = CommandRequest {
-            command: "ws.plan_operation".into(),
-            correlation_id: request.correlation_id.clone(),
-            params: serde_json::json!({
-                "taskRunId": task_run_id,
-                "sourceTurnId": format!("timeline-restore-{entry_id}"),
-                "operations": intents,
-            }),
-        };
-        let planned = route_plan_workspace_operation(&synthetic, state);
-        if planned.is_err() {
-            if let Ok(cleanup_conn) = lock_db(state) {
-                let _ = cleanup_conn.execute(
-                    "UPDATE task_runs SET status='failed', updated_at=?2 WHERE task_run_id=?1",
-                    rusqlite::params![task_run_id, now_ms as i64],
-                );
-            }
-        }
-        return planned;
+            &entry_id,
+        )?;
+        let before_paths: Vec<String> = restored
+            .before_manifest
+            .iter()
+            .map(|baseline| baseline.rel_path.clone())
+            .collect();
+        let restored_paths: Vec<String> = restored
+            .after_manifest
+            .iter()
+            .map(|baseline| baseline.rel_path.clone())
+            .collect();
+        return Ok(serde_json::json!({
+            "restored": true,
+            "entry_kind": "workspace_operation",
+            "entry_id": restored.entry_id,
+            "operation_id": restored.operation_id,
+            "final_status": restored.final_status,
+            "before_paths": before_paths,
+            "restored_paths": restored_paths,
+        }));
     }
     let (rel_path, snapshot_ref) = workspace::timeline::node_locator(&conn, &entry_id)
         .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?
