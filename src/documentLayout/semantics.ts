@@ -1,4 +1,4 @@
-import type { PageSetupMeta } from "../services/docService";
+import type { PageSetupMeta, WatermarkStyle } from "../services/docService";
 
 export interface PageObjectRun {
   text: string;
@@ -16,6 +16,7 @@ export interface HeaderFooterContent {
   text: string;
   pageNumber: boolean;
   watermark: string | null;
+  watermarkStyle?: WatermarkStyle | null;
   paragraphs?: PageObjectParagraph[];
   align?: "left" | "center" | "right";
   bold?: boolean;
@@ -156,6 +157,10 @@ export function projectPageSetup(
     showPageNumber: section.footers[variant]?.pageNumber ?? false,
     showHeaderPageNumber: section.headers[variant]?.pageNumber ?? false,
     watermark: section.headers[variant]?.watermark ?? section.footers[variant]?.watermark ?? null,
+    watermarkStyle:
+      section.headers[variant]?.watermarkStyle ??
+      section.footers[variant]?.watermarkStyle ??
+      null,
     titlePage: section.titlePage,
     evenAndOddHeaders: ps.layout.evenAndOddHeaders,
     pageNumberStart: section.pageNumberStart,
@@ -260,6 +265,7 @@ export function updateSectionSettings(
           headers:
             patch.headerText !== undefined ||
             patch.watermark !== undefined ||
+            patch.watermarkStyle !== undefined ||
             patch.showHeaderPageNumber !== undefined ||
             patch.headerAlign !== undefined ||
             patch.headerBold !== undefined ||
@@ -274,6 +280,10 @@ export function updateSectionSettings(
                       patch.watermark !== undefined
                         ? patch.watermark
                         : (s.headers[variant]?.watermark ?? null),
+                    watermarkStyle:
+                      patch.watermarkStyle !== undefined
+                        ? patch.watermarkStyle
+                        : (s.headers[variant]?.watermarkStyle ?? null),
                     align: patch.headerAlign !== undefined ? patch.headerAlign : s.headers[variant]?.align,
                     bold: patch.headerBold !== undefined ? patch.headerBold : s.headers[variant]?.bold,
                     italic: patch.headerItalic !== undefined ? patch.headerItalic : s.headers[variant]?.italic,

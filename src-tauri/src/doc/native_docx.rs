@@ -84,6 +84,21 @@ const REL_TYPE_SETTINGS: &str =
  * rules: BR-DOC-DATA-002
  * boundary: in=extract_page_setup | out=PageSetupMeta | consumer=build_or_update_sect_pr
  */
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatermarkStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageSetupMeta {
@@ -106,6 +121,8 @@ pub struct PageSetupMeta {
     pub show_page_number: bool,
     #[serde(default)]
     pub watermark: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watermark_style: Option<WatermarkStyle>,
 }
 
 impl Default for PageSetupMeta {
@@ -124,6 +141,7 @@ impl Default for PageSetupMeta {
             footer_text: None,
             show_page_number: false,
             watermark: None,
+            watermark_style: None,
         }
     }
 }

@@ -4,7 +4,7 @@ use super::math::resolve_word_rel_zip_path;
 use super::sections::{extract_header_footer_non_field_text, extract_page_setup};
 use super::styles::{parse_rels_xml, DocxPackageContext};
 use super::xml::{direct_child_elements, find_first_child, xml_attr};
-use super::PageSetupMeta;
+use super::{PageSetupMeta, WatermarkStyle};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -26,6 +26,8 @@ pub struct HeaderFooterContent {
     pub text: String,
     pub page_number: bool,
     pub watermark: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watermark_style: Option<WatermarkStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paragraphs: Option<Vec<PageObjectParagraph>>,
 }
@@ -212,6 +214,9 @@ fn variant_refs(
                     .get(&part)
                     .map(|xml| extract_header_footer_non_field_text(xml))
                     .unwrap_or_default();
+                let watermark_style = parts
+                    .get(&part)
+                    .and_then(|xml| super::sections::extract_watermark_style(xml));
                 let paragraphs = parts
                     .get(&part)
                     .and_then(|xml| super::sections::page_object_paragraphs(xml));
@@ -224,6 +229,7 @@ fn variant_refs(
                             .any(|p| p.runs.iter().any(|r| r.field.as_deref() == Some("page")))
                     }),
                     watermark,
+                    watermark_style,
                     paragraphs,
                 }
             });
@@ -555,10 +561,12 @@ pub(super) fn normalize_requested_layout(
                     text: String::new(),
                     page_number: false,
                     watermark: None,
+                    watermark_style: None,
                     paragraphs: None,
                 };
                 if clean(&flat.header_text) != clean(&original.header_text)
                     || clean(&flat.watermark) != clean(&original.watermark)
+                    || flat.watermark_style != original.watermark_style
                 {
                     let header = section.headers.default.get_or_insert_with(empty_part);
                     if clean(&flat.header_text) != clean(&original.header_text) {
@@ -566,6 +574,9 @@ pub(super) fn normalize_requested_layout(
                     }
                     if clean(&flat.watermark) != clean(&original.watermark) {
                         header.watermark = clean(&flat.watermark);
+                    }
+                    if flat.watermark_style != original.watermark_style {
+                        header.watermark_style = flat.watermark_style.clone();
                     }
                 }
                 if clean(&flat.footer_text) != clean(&original.footer_text)

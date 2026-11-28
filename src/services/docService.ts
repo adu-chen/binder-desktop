@@ -25,6 +25,14 @@ async function callCommand<T>(command: string, params: Record<string, unknown>):
   return response.result;
 }
 
+export interface WatermarkStyle {
+  color?: string | null;
+  opacity?: number | null;
+  rotation?: number | null;
+  size?: "sm" | "md" | "lg" | null;
+  fontFamily?: string | null;
+}
+
 export interface PageSetupMeta {
   layout?: import("../documentLayout/semantics").DocumentLayoutMetadata;
   paperSize: string;
@@ -40,6 +48,7 @@ export interface PageSetupMeta {
   showPageNumber: boolean;
   showHeaderPageNumber?: boolean;
   watermark?: string | null;
+  watermarkStyle?: WatermarkStyle | null;
   titlePage?: boolean;
   evenAndOddHeaders?: boolean;
   pageNumberStart?: number | null;

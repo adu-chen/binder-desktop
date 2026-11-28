@@ -5,7 +5,7 @@
  */
 export type ToolIconName =
   // 顶部 Chrome 与剪贴板
-  | "save" | "export" | "print" | "undo" | "redo" | "paste" | "cut" | "copy" | "painter"
+  | "save" | "export" | "print" | "openExternal" | "undo" | "redo" | "paste" | "cut" | "copy" | "painter"
   // 字体与字符格式
   | "fontUp" | "fontDown" | "bold" | "italic" | "underline" | "strike"
   | "superscript" | "subscript" | "fontColor" | "highlight" | "case" | "code" | "clear"
@@ -43,6 +43,7 @@ const PATHS: Record<ToolIconName, string> = {
   save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/><path d="M8 20v-6h8v6"/>',
   export: '<path d="M12 15V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4 15v5h16v-5"/>',
   print: '<path d="M7 8V3h10v5"/><rect x="4" y="8" width="16" height="8" rx="1.5"/><path d="M7 14h10v7H7z"/><circle cx="8" cy="11" r=".7" fill="currentColor" stroke="none"/>',
+  openExternal: '<path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/>',
   undo: '<path d="m9 7-5 5 5 5"/><path d="M5 12h8a6 6 0 0 1 6 6v1"/>',
   redo: '<path d="m15 7 5 5-5 5"/><path d="M19 12h-8a6 6 0 0 0-6 6v1"/>',
   paste: '<rect x="6" y="5" width="12" height="16" rx="1.5"/><path d="M9 5V3.5h6V5"/><path d="M9.5 11h5M9.5 15h5"/>',

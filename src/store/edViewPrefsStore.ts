@@ -78,6 +78,7 @@ export function defaultPageSetup(): PageSetupMeta {
     footerText: null,
     showPageNumber: false,
     watermark: null,
+    watermarkStyle: null,
   };
 }
 

@@ -29,9 +29,15 @@ export async function previewDoc(relPath: string): Promise<string> {
   return convertFileSrc(res.abs_path);
 }
 
-/** 本地打开：以系统默认应用打开 workspace 内文件（只读查看，X-FORBID-004 守界）。 */
-export async function openExternal(relPath: string): Promise<void> {
-  await callCommand<{ opened: boolean }>("prv.open_external", { relPath });
+export interface OpenExternalResult {
+  opened: boolean;
+  mode?: "office" | "system" | "reveal";
+  app?: string | null;
+}
+
+/** 本地打开：Office 优先 Word/WPS，无办公工具则打开文件路径；非 Office 走系统默认应用（只读查看，X-FORBID-004 守界）。 */
+export async function openExternal(relPath: string): Promise<OpenExternalResult> {
+  return callCommand<OpenExternalResult>("prv.open_external", { relPath });
 }
 
 /** 外部超链接跳转：桌面端经 prv.open_url 调系统默认浏览器打开，Web/测试环境回退 window.open。 */

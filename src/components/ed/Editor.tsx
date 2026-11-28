@@ -69,7 +69,7 @@ import {
   type PageSetupMeta,
 } from "../../services/docService";
 import { useWsStore } from "../../store/wsStore";
-import { exportDoc } from "../../services/prvService";
+import { exportDoc, openExternal } from "../../services/prvService";
 import { renderVisualAssetToDataUrl } from "../../services/edVisualRender";
 import { serializeMarkdownDocument, parseMarkdownForEditing } from "./markdown/markdownCodec";
 import {
@@ -1087,6 +1087,11 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     resolve: (confirmed: boolean) => void;
   } | null>(null);
   const conflictResolveRef = useRef<((confirmed: boolean) => void) | null>(null);
+  const [localOpenConfirm, setLocalOpenConfirm] = useState<{
+    message: string;
+    resolve: (confirmed: boolean) => void;
+  } | null>(null);
+  const localOpenResolveRef = useRef<((confirmed: boolean) => void) | null>(null);
   const [imageDropActive, setImageDropActive] = useState(false);
   const [sourceViewText, setSourceViewText] = useState<string>("");
   const sourceViewTextRef = useRef<string>("");
@@ -2374,10 +2379,12 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
 
   useEffect(() => {
     conflictResolveRef.current?.(false);
+    localOpenResolveRef.current?.(false);
   }, [openPath]);
 
   useEffect(() => () => {
     conflictResolveRef.current?.(false);
+    localOpenResolveRef.current?.(false);
   }, []);
 
   const exportCurrent = async (format: "pdf" | "docx" | "html" | "md" | "txt") => {
@@ -2401,6 +2408,44 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     } catch (error) {
       const message = error as { message?: string };
       return { ok: false, message: message.message ?? "导出失败" };
+    }
+  };
+
+  const openCurrentExternal = async (): Promise<{ ok: boolean; message?: string }> => {
+    if (!openPath) return { ok: false, message: "没有可打开的文档" };
+    const currentTabState = edStore.getSnapshot().tabState;
+    if (isDirtySessionState(currentTabState) || isDirtySessionState(tabState)) {
+      const confirmed = await new Promise<boolean>((resolve) => {
+        localOpenResolveRef.current?.(false);
+        const done = (value: boolean) => {
+          localOpenResolveRef.current = null;
+          setLocalOpenConfirm(null);
+          resolve(value);
+        };
+        localOpenResolveRef.current = done;
+        setLocalOpenConfirm({
+          message: "当前文档有未保存修改，是否先保存并在本地打开？",
+          resolve: done,
+        });
+      });
+      if (!confirmed) return { ok: true };
+      const saved = await saveCurrent();
+      if (!saved.ok) {
+        return { ok: false, message: saved.message ?? "请先完成保存后再在本地打开" };
+      }
+    }
+    try {
+      const outcome = await openExternal(openPath);
+      if (outcome.mode === "reveal") {
+        return { ok: true, message: "未检测到本地办公工具，已打开文件位置" };
+      }
+      if (outcome.app) {
+        return { ok: true, message: `已用 ${outcome.app} 打开` };
+      }
+      return { ok: true, message: "已在本地打开" };
+    } catch (error) {
+      const message = error as { message?: string };
+      return { ok: false, message: message.message ?? "本地打开失败" };
     }
   };
 
@@ -3347,6 +3392,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }}
         exportTargets={exportTargetsForPath(openPath)}
         onExport={exportCurrent}
+        onOpenExternal={openPath ? openCurrentExternal : undefined}
         onOpenNotesPanel={editFormat === "html" ? () => setNotesPanelOpen((v) => !v) : undefined}
         onOpenQualityCheck={editFormat === "html" ? () => setQcPanelOpen((v) => !v) : undefined}
         onOpenCommentsPanel={editFormat === "html" ? () => setCommentsPanelOpen((v) => !v) : undefined}
@@ -3407,6 +3453,19 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
               覆盖保存
             </button>
             <button type="button" onClick={() => conflictConfirm.resolve(false)}>
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+      {localOpenConfirm && (
+        <div className="ed-inline-confirm" role="alertdialog" aria-label="本地打开未保存确认">
+          <span>{localOpenConfirm.message}</span>
+          <div className="ed-inline-confirm-actions">
+            <button type="button" onClick={() => localOpenConfirm.resolve(true)}>
+              保存并打开
+            </button>
+            <button type="button" onClick={() => localOpenConfirm.resolve(false)}>
               取消
             </button>
           </div>

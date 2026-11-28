@@ -10,7 +10,7 @@ use super::xml::{
     direct_child_elements, escape_xml_attr, escape_xml_text, extract_tag_name, find_first_child,
     find_xml_tag_end, unescape_entities, xml_attr,
 };
-use super::{PageSetupMeta, NS_O, NS_V};
+use super::{PageSetupMeta, WatermarkStyle, NS_O, NS_V};
 use std::collections::BTreeMap;
 
 fn twips_to_mm_round1(twips: u32) -> f64 {
@@ -56,6 +56,115 @@ fn field_instr_is_page(instr: &str) -> bool {
         .split_whitespace()
         .next()
         .is_some_and(|token| token.eq_ignore_ascii_case("PAGE"))
+}
+
+fn parse_vml_style_prop<'a>(style: &'a str, key: &str) -> Option<&'a str> {
+    for part in style.split(';') {
+        if let Some((k, v)) = part.split_once(':') {
+            if k.trim().eq_ignore_ascii_case(key) {
+                let val = v.trim();
+                if !val.is_empty() {
+                    return Some(val);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn normalize_vml_color(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("silver") {
+        return "#C0C0C0".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("gray") || trimmed.eq_ignore_ascii_case("grey") {
+        return "#808080".to_string();
+    }
+    trimmed.to_string()
+}
+
+pub(super) fn extract_watermark_style(xml: &str) -> Option<WatermarkStyle> {
+    let mut search_from = 0usize;
+    let (tp_pos, tp_end) = loop {
+        let rel = xml[search_from..].find("<v:textpath")?;
+        let pos = search_from + rel;
+        let end = find_xml_tag_end(xml, pos)?;
+        if xml_attr(&xml[pos..end], "string").is_some() {
+            break (pos, end);
+        }
+        search_from = end;
+    };
+    let tp_tag = &xml[tp_pos..tp_end];
+
+    let mut style = WatermarkStyle::default();
+    if let Some(tp_style) = xml_attr(tp_tag, "style") {
+        if let Some(ff) = parse_vml_style_prop(&tp_style, "font-family") {
+            let cleaned = ff.trim_matches(|c| c == '"' || c == '\'').trim();
+            if !cleaned.is_empty() {
+                style.font_family = Some(cleaned.to_string());
+            }
+        }
+    }
+
+    if let Some(shape_pos) = xml[..tp_pos].rfind("<v:shape") {
+        if let Some(shape_end) = find_xml_tag_end(xml, shape_pos) {
+            let shape_tag = &xml[shape_pos..shape_end];
+            if let Some(fc) = xml_attr(shape_tag, "fillcolor") {
+                if !fc.trim().is_empty() {
+                    style.color = Some(normalize_vml_color(&fc));
+                }
+            }
+            if let Some(s) = xml_attr(shape_tag, "style") {
+                if let Some(rot_str) = parse_vml_style_prop(&s, "rotation") {
+                    if let Ok(deg) = rot_str.parse::<f64>() {
+                        let norm = (deg.round() as i32).rem_euclid(360);
+                        let css_deg = if norm > 180 { norm - 360 } else { norm };
+                        style.rotation = Some(css_deg);
+                    }
+                }
+                if let Some(w_str) = parse_vml_style_prop(&s, "width") {
+                    let pt = w_str
+                        .trim_end_matches("pt")
+                        .trim()
+                        .parse::<f64>()
+                        .ok();
+                    if let Some(w) = pt {
+                        style.size = Some(if w < 360.0 {
+                            "sm".to_string()
+                        } else if w > 520.0 {
+                            "lg".to_string()
+                        } else {
+                            "md".to_string()
+                        });
+                    }
+                }
+            }
+        }
+        let shape_slice = &xml[shape_pos..tp_pos];
+        if let Some(fill_pos) = shape_slice.find("<v:fill") {
+            if let Some(fill_end) = find_xml_tag_end(shape_slice, fill_pos) {
+                if let Some(op_str) = xml_attr(&shape_slice[fill_pos..fill_end], "opacity") {
+                    let op_trim = op_str.trim();
+                    let parsed = if let Some(pct) = op_trim.strip_suffix('%') {
+                        pct.trim().parse::<f64>().ok().map(|v| v / 100.0)
+                    } else {
+                        op_trim.parse::<f64>().ok()
+                    };
+                    if let Some(val) = parsed {
+                        if val.is_finite() && val > 0.0 {
+                            style.opacity = Some(val.clamp(0.05, 1.0));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if style == WatermarkStyle::default() {
+        None
+    } else {
+        Some(style)
+    }
 }
 
 pub(super) fn extract_header_footer_non_field_text(xml: &str) -> (String, bool, Option<String>) {
@@ -641,6 +750,7 @@ pub(super) fn extract_page_setup(
                     ps.header_text = Some(text);
                 }
                 ps.watermark = watermark;
+                ps.watermark_style = extract_watermark_style(hdr_xml);
             }
         }
         if let Some((_rid, target_key)) = find_default_sect_ref_rid_and_target(

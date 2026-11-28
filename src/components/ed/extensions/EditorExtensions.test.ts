@@ -2166,4 +2166,74 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
       editor.destroy();
     }
   });
+
+  // covers: BR-DOC-DATA-002
+  it("删除段内混排图片/公式/超链接且文字不变时，patchDocxFromPmJson 必须重建段落而非复活旧 origXml", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx } = await import("../../../docxEngine/parse");
+    const { docxModelToPmJson } = await import("../../../docxEngine/docxToPmJson");
+    const { patchDocxFromPmJson } = await import("../../../docxEngine/pmToDocxPatch");
+
+    const tinyPng = Uint8Array.from(
+      atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),
+      (c) => c.charCodeAt(0),
+    );
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/><Relationship Id="rIdLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com" TargetMode="External"/></Relationships>',
+    );
+    zip.file("word/media/image1.png", tinyPng);
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">' +
+        "<w:body>" +
+        '<w:p><w:r><w:t>前缀文字</w:t></w:r><w:r><w:drawing><wp:inline><wp:extent cx="952500" cy="952500"/><wp:docPr id="1" name="img1"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="img1"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg"/></pic:blipFill><pic:spPr/></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r><w:r><w:t>后缀文字</w:t></w:r></w:p>' +
+        '<w:p><w:r><w:t>公式前</w:t></w:r><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath><w:r><w:t>公式后</w:t></w:r></w:p>' +
+        '<w:p><w:hyperlink r:id="rIdLink"><w:r><w:t>示例链接</w:t></w:r></w:hyperlink></w:p>' +
+        "<w:sectPr/>" +
+        "</w:body></w:document>",
+    );
+
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(baseBytes);
+    const { doc } = docxModelToPmJson(parsed);
+
+    // 1. 删除第 0 段的混排图片（保留全部文字不变）
+    const p0 = doc.content![0]!;
+    expect(p0.content?.some((c) => c.type === "image")).toBe(true);
+    p0.content = (p0.content ?? []).filter((c) => c.type !== "image");
+
+    // 2. 删除第 1 段的公式节点（保留文字不变）
+    const p1 = doc.content![1]!;
+    p1.content = (p1.content ?? []).filter((c) => c.type !== "math");
+
+    // 3. 取消第 2 段的超链接 mark（保留文字不变）
+    const p2 = doc.content![2]!;
+    p2.content = (p2.content ?? []).map((c) => ({
+      ...c,
+      marks: (c.marks ?? []).filter((m) => m.type !== "link"),
+    }));
+
+    const patched = await patchDocxFromPmJson(baseBytes, doc);
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outDocXml = await outZip.file("word/document.xml")!.async("string");
+
+    expect(outDocXml).not.toContain("<w:drawing");
+    expect(outDocXml).not.toContain("<a:blip");
+    expect(outDocXml).not.toContain("<m:oMath");
+    expect(outDocXml).not.toContain("<w:hyperlink");
+    expect(outDocXml).toContain("前缀文字");
+    expect(outDocXml).toContain("后缀文字");
+    expect(outDocXml).toContain("示例链接");
+  });
 });

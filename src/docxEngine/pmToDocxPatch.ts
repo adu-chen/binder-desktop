@@ -1433,16 +1433,38 @@ function flattenListNodes(
   out.push(node);
 }
 
+function countOoxmlInlineImages(xml: string): number {
+  const drawingImages = xml.match(/<a:blip\b/g)?.length ?? 0;
+  const vmlImages = xml.match(/<v:imagedata\b/g)?.length ?? 0;
+  return drawingImages + vmlImages;
+}
+
 function paragraphHasDynamicInlineOrNewList(node: JSONContent, origXml: string | null): boolean {
   const children = Array.isArray(node.content) ? node.content : [];
+  let pmImageCount = 0;
+  let pmHasLink = false;
   for (const child of children) {
     if (child.type === "math") return true;
-    if (child.type === "image" && typeof child.attrs?.ooxmlOriginalXml !== "string") return true;
+    if (child.type === "image") {
+      pmImageCount += 1;
+      const imgOrig = child.attrs?.ooxmlOriginalXml;
+      if (typeof imgOrig !== "string" || imageNodeChangedFromOoxml(imgOrig, child)) return true;
+    }
     if (Array.isArray(child.marks)) {
       for (const m of child.marks) {
-        if (m.type === "link" && (!origXml || !origXml.includes("<w:hyperlink"))) return true;
+        if (m.type === "link") {
+          pmHasLink = true;
+          if (!origXml || !origXml.includes("<w:hyperlink")) return true;
+        }
       }
     }
+  }
+  if (origXml) {
+    // 反向（删除）校验：origXml 曾含行内图片/公式/超链接，但 PM 已删除时，严禁字节级复用旧 origXml
+    const origImageCount = countOoxmlInlineImages(origXml);
+    if (origImageCount !== pmImageCount) return true;
+    if (/<m:oMath\b/.test(origXml)) return true;
+    if (origXml.includes("<w:hyperlink") && !pmHasLink) return true;
   }
   if (node.attrs?.__fromListWrapper && !node.attrs?.ooxmlNumId && (!origXml || !origXml.includes("<w:numPr"))) {
     return true;

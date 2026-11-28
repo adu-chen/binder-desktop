@@ -684,14 +684,16 @@ button:disabled { opacity: 0.5; cursor: default; }
   flex-shrink: 0;
 }
 .ed-table-move-controls {
-  position: absolute; z-index: 80; top: -6px; right: 0;
-  transform: translateY(-100%);
-  display: flex; flex-direction: row; gap: 2px;
-  align-items: center; box-sizing: border-box; width: auto; padding: 3px 4px;
+  position: absolute; z-index: 80; top: calc(-6px / var(--ed-zoom, 1)); right: 0;
+  transform: translateY(-100%) scale(calc(1 / var(--ed-zoom, 1)));
+  transform-origin: bottom right;
+  display: inline-flex; flex-direction: row; gap: 2px;
+  align-items: center; box-sizing: border-box; width: auto; padding: 2px 3px;
   overflow: visible;
-  border: 0.5px solid var(--rule); border-radius: 8px;
+  border: 0.5px solid var(--rule); border-radius: 7px;
   background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); backdrop-filter: blur(8px);
+  font-size: 11.5px;
 }
 .ed-table-move-controls button:disabled {
   color: var(--ink-3); opacity: .38; cursor: default;
@@ -1288,13 +1290,15 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ed-img-view.selected { outline: 2px solid var(--blue, #2563eb); outline-offset: 2px; }
 .ed-img-view.selected .ed-img-handle { display: block; }
 .ed-image-move-controls {
-  position: absolute; z-index: 81; top: -8px; right: 0;
-  transform: translateY(-100%);
-  display: flex; flex-direction: row; align-items: center; gap: 2px;
-  box-sizing: border-box; width: auto; padding: 3px 4px; overflow: visible;
-  border: 0.5px solid var(--rule); border-radius: 8px;
+  position: absolute; z-index: 81; top: calc(-6px / var(--ed-zoom, 1)); right: 0;
+  transform: translateY(-100%) scale(calc(1 / var(--ed-zoom, 1)));
+  transform-origin: bottom right;
+  display: inline-flex; flex-direction: row; align-items: center; gap: 2px;
+  box-sizing: border-box; width: auto; padding: 2px 3px; overflow: visible;
+  border: 0.5px solid var(--rule); border-radius: 7px;
   background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12); backdrop-filter: blur(8px);
+  font-size: 11.5px;
 }
 .ed-image-move-controls button:disabled {
   color: var(--ink-3); opacity: .38; cursor: default;
@@ -5026,13 +5030,13 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px 4px;
-  border-radius: 8px;
+  padding: 2px 3px;
+  border-radius: 7px;
   background: color-mix(in srgb, var(--bg-elevated, #fff) 96%, transparent);
   border: 0.5px solid var(--rule, #e5e7eb);
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
   backdrop-filter: blur(8px);
-  font-size: 12px;
+  font-size: 11.5px;
   transition: opacity 120ms ease;
 }
 .ed-object-toolbar.is-editing {
@@ -5053,14 +5057,14 @@ body.ed-obj-dragging .ed-image-move-controls {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  min-width: 24px;
-  height: 24px;
+  min-width: 22px;
+  height: 22px;
   padding: 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--ink-2, #374151);
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;

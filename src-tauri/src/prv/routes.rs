@@ -38,8 +38,12 @@ pub(crate) fn route_open_external(
 ) -> Result<serde_json::Value, IpcError> {
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let (_, abs) = resolve_active(state, &rel_path)?;
-    prv::open_external(&abs)?;
-    Ok(serde_json::json!({ "opened": true }))
+    let outcome = prv::open_external(&abs)?;
+    Ok(serde_json::json!({
+        "opened": true,
+        "mode": outcome.mode,
+        "app": outcome.app,
+    }))
 }
 
 /// 路由 `prv.open_url`：安全校验 http/https/mailto 后用系统默认浏览器打开超链接。

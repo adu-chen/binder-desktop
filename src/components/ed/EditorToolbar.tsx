@@ -15,7 +15,7 @@ import {
   type PaperKind,
   type PaperOrientation,
 } from "../../store/edViewPrefsStore";
-import type { PageSetupMeta } from "../../services/docService";
+import type { PageSetupMeta, WatermarkStyle } from "../../services/docService";
 import { edStore, type EditFormat, type TabState } from "../../store/edStore";
 import { FunctionPlotDialog, type FunctionPlotSpec } from "./FunctionPlotDialog";
 import { VisualDiagramDialog, type VisualDiagramSpec } from "./VisualDiagramDialog";
@@ -1946,6 +1946,14 @@ export function EditorToolbar({
     : (viewPrefs?.columns ?? 1);
   const effectivePageColor = pageSetup ? (pageSetup.pageColor ?? "") : (viewPrefs?.pageColor ?? "");
   const effectiveWatermark = pageSetup ? (pageSetup.watermark ?? "") : (viewPrefs?.watermarkText ?? "");
+  const effectiveWatermarkStyle: WatermarkStyle = pageSetup?.watermarkStyle ?? {};
+  const updateWatermarkStyle = (patch: Partial<WatermarkStyle>) => {
+    if (!onUpdatePageSetup) return;
+    onUpdatePageSetup({
+      ...(effectiveWatermark ? {} : { watermark: "草稿" }),
+      watermarkStyle: { ...effectiveWatermarkStyle, ...patch },
+    });
+  };
   const effectiveHeaderText = pageSetup ? (pageSetup.headerText ?? "") : (viewPrefs?.headerText ?? "");
   const effectiveFooterText = pageSetup ? (pageSetup.footerText ?? "") : (viewPrefs?.footerText ?? "");
   const effectiveShowPageNumbers = pageSetup ? Boolean(pageSetup.showPageNumber) : Boolean(viewPrefs?.showPageNumbers);
@@ -4186,6 +4194,103 @@ export function EditorToolbar({
                                     应用
                                   </button>
                                 </form>
+                                {onUpdatePageSetup && (
+                                  <>
+                                    <div className="ed-rb-para-divider" />
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }} aria-label="水印样式设置">
+                                      <div className="ed-rb-row" style={{ justifyContent: "space-between", gap: 4 }}>
+                                        <span style={{ fontSize: 11, opacity: 0.75 }}>排布</span>
+                                        <div className="ed-rb-row" style={{ gap: 4 }}>
+                                          <TbBtn
+                                            title="斜向水印 (-45°)"
+                                            active={(effectiveWatermarkStyle.rotation ?? -45) !== 0}
+                                            onClick={() => updateWatermarkStyle({ rotation: -45 })}
+                                          >
+                                            斜向
+                                          </TbBtn>
+                                          <TbBtn
+                                            title="水平水印 (0°)"
+                                            active={effectiveWatermarkStyle.rotation === 0}
+                                            onClick={() => updateWatermarkStyle({ rotation: 0 })}
+                                          >
+                                            水平
+                                          </TbBtn>
+                                        </div>
+                                      </div>
+                                      <div className="ed-rb-row" style={{ justifyContent: "space-between", gap: 4 }}>
+                                        <span style={{ fontSize: 11, opacity: 0.75 }}>大小</span>
+                                        <div className="ed-rb-row" style={{ gap: 4 }}>
+                                          {([
+                                            { id: "sm", label: "小" },
+                                            { id: "md", label: "中" },
+                                            { id: "lg", label: "大" },
+                                          ] as const).map((opt) => (
+                                            <TbBtn
+                                              key={opt.id}
+                                              title={`水印字号：${opt.label}`}
+                                              active={(effectiveWatermarkStyle.size ?? "md") === opt.id}
+                                              onClick={() => updateWatermarkStyle({ size: opt.id })}
+                                            >
+                                              {opt.label}
+                                            </TbBtn>
+                                          ))}
+                                        </div>
+                                      </div>
+                                      <div className="ed-rb-row" style={{ justifyContent: "space-between", gap: 4 }}>
+                                        <span style={{ fontSize: 11, opacity: 0.75 }}>深浅</span>
+                                        <div className="ed-rb-row" style={{ gap: 4 }}>
+                                          {([
+                                            { val: 0.2, label: "淡" },
+                                            { val: 0.38, label: "适中" },
+                                            { val: 0.55, label: "深" },
+                                          ] as const).map((opt) => (
+                                            <TbBtn
+                                              key={opt.val}
+                                              title={`水印透明度 ${Math.round(opt.val * 100)}%`}
+                                              active={Math.abs((effectiveWatermarkStyle.opacity ?? 0.38) - opt.val) < 0.05}
+                                              onClick={() => updateWatermarkStyle({ opacity: opt.val })}
+                                            >
+                                              {opt.label}
+                                            </TbBtn>
+                                          ))}
+                                        </div>
+                                      </div>
+                                      <div className="ed-rb-row" style={{ justifyContent: "space-between", gap: 4 }}>
+                                        <span style={{ fontSize: 11, opacity: 0.75 }}>颜色</span>
+                                        <div className="ed-rb-row" style={{ gap: 4, alignItems: "center" }}>
+                                          {["#CBD5E1", "#94A3B8", "#FCA5A5", "#93C5FD", "#FCD34D"].map((hex) => (
+                                            <button
+                                              key={hex}
+                                              type="button"
+                                              title={`水印颜色 ${hex}`}
+                                              aria-label={`水印颜色 ${hex}`}
+                                              onMouseDown={(e) => e.preventDefault()}
+                                              onClick={() => updateWatermarkStyle({ color: hex })}
+                                              style={{
+                                                width: 16,
+                                                height: 16,
+                                                borderRadius: "50%",
+                                                background: hex,
+                                                border: (effectiveWatermarkStyle.color ?? "#CBD5E1").toUpperCase() === hex
+                                                  ? "2px solid var(--blue, #2563eb)"
+                                                  : "1px solid rgba(0,0,0,0.2)",
+                                                cursor: "pointer",
+                                                padding: 0,
+                                              }}
+                                            />
+                                          ))}
+                                          <input
+                                            type="color"
+                                            aria-label="自定义水印颜色"
+                                            value={effectiveWatermarkStyle.color || "#CBD5E1"}
+                                            onChange={(e) => updateWatermarkStyle({ color: e.target.value.toUpperCase() })}
+                                            style={{ width: 20, height: 18, padding: 0, border: "none", background: "transparent", cursor: "pointer" }}
+                                          />
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </>
+                                )}
                               </div>
                             </RibbonSplitCaret>
                           </span>

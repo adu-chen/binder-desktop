@@ -222,6 +222,89 @@ pub fn export(
     result
 }
 
+/// 本地打开结果：`office`（Word/WPS 等办公工具）、`system`（系统默认应用）、`reveal`（降级打开文件路径）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenExternalOutcome {
+    pub mode: &'static str,
+    pub app: Option<&'static str>,
+}
+
+fn office_app_candidates(ext_lower: &str) -> &'static [(&'static str, &'static str)] {
+    match ext_lower {
+        "doc" | "docx" => &[
+            ("Microsoft Word", "Microsoft Word"),
+            ("WPS Office", "WPS Office"),
+            ("wpsoffice", "WPS Office"),
+        ],
+        "xls" | "xlsx" => &[
+            ("Microsoft Excel", "Microsoft Excel"),
+            ("WPS Office", "WPS Office"),
+            ("wpsoffice", "WPS Office"),
+        ],
+        "ppt" | "pptx" => &[
+            ("Microsoft PowerPoint", "Microsoft PowerPoint"),
+            ("WPS Office", "WPS Office"),
+            ("wpsoffice", "WPS Office"),
+        ],
+        _ => &[],
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn try_open_macos_app(abs_path: &Path, app_name: &str) -> bool {
+    let exists = std::process::Command::new("open")
+        .args(["-Ra", app_name])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !exists {
+        return false;
+    }
+    std::process::Command::new("open")
+        .arg("-a")
+        .arg(app_name)
+        .arg(abs_path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+fn reveal_in_file_manager(abs_path: &Path) -> Result<(), IpcError> {
+    let status = std::process::Command::new("open")
+        .arg("-R")
+        .arg(abs_path)
+        .status()
+        .map_err(|e| IpcError::new("PRV_OPEN_FAILED", &format!("打开文件位置失败: {e}"), true, false))?;
+    if !status.success() {
+        return Err(IpcError::new("PRV_OPEN_FAILED", "打开文件位置失败", true, false));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn reveal_in_file_manager(abs_path: &Path) -> Result<(), IpcError> {
+    std::process::Command::new("explorer")
+        .arg(format!("/select,{}", abs_path.display()))
+        .status()
+        .map_err(|e| IpcError::new("PRV_OPEN_FAILED", &format!("打开文件位置失败: {e}"), true, false))?;
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn reveal_in_file_manager(abs_path: &Path) -> Result<(), IpcError> {
+    let target = abs_path.parent().unwrap_or(abs_path);
+    std::process::Command::new("xdg-open")
+        .arg(target)
+        .status()
+        .map_err(|e| IpcError::new("PRV_OPEN_FAILED", &format!("打开文件位置失败: {e}"), true, false))?;
+    Ok(())
+}
+
 /**
  * @GOV
  * codes:    BR-PRV-DATA-002-IO-PRV-PRV-VIEW-003
@@ -230,17 +313,80 @@ pub fn export(
  * rules:    BR-PRV-DATA-002
  * boundary: in=workspaceFileAbsolutePath | out=systemDefaultAppOpened(readOnlyNoWriteback)
  */
-/// 本地打开（BR-PRV-DATA-002 只读边界）：以系统默认应用打开 workspace 内文件（macOS `open`），
-/// 只读查看不写回；落点守界由调用方 resolve_in_workspace 保证（X-FORBID-004）。打开失败回明确错误。
-pub fn open_external(abs_path: &Path) -> Result<(), IpcError> {
+/// 本地打开（BR-PRV-DATA-002 只读边界）：
+/// - Office 文档优先使用本机 Word / WPS 等办公工具打开；未安装或拉起失败则降级打开文件路径；
+/// - 非 Office 文档（宽松模式）使用系统默认应用打开，打不开则降级打开文件路径；
+/// - 落点守界由调用方 resolve_in_workspace 保证（X-FORBID-004）。
+pub fn open_external(abs_path: &Path) -> Result<OpenExternalOutcome, IpcError> {
     if !abs_path.is_file() {
         return Err(IpcError::new("PRV_NOT_FOUND", "文件不存在", false, false));
     }
-    std::process::Command::new("open")
-        .arg(abs_path)
-        .status()
-        .map_err(|e| IpcError::new("PRV_OPEN_FAILED", &format!("打开失败: {e}"), true, false))?;
-    Ok(())
+    let ext_lower = abs_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let office_candidates = office_app_candidates(&ext_lower);
+
+    #[cfg(target_os = "macos")]
+    {
+        if !office_candidates.is_empty() {
+            for &(app_name, label) in office_candidates {
+                if try_open_macos_app(abs_path, app_name) {
+                    return Ok(OpenExternalOutcome { mode: "office", app: Some(label) });
+                }
+            }
+            reveal_in_file_manager(abs_path)?;
+            return Ok(OpenExternalOutcome { mode: "reveal", app: None });
+        }
+
+        let opened = std::process::Command::new("open")
+            .arg(abs_path)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if opened {
+            return Ok(OpenExternalOutcome { mode: "system", app: None });
+        }
+        reveal_in_file_manager(abs_path)?;
+        return Ok(OpenExternalOutcome { mode: "reveal", app: None });
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let opened = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &abs_path.to_string_lossy()])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if opened {
+            return Ok(OpenExternalOutcome {
+                mode: if office_candidates.is_empty() { "system" } else { "office" },
+                app: None,
+            });
+        }
+        reveal_in_file_manager(abs_path)?;
+        return Ok(OpenExternalOutcome { mode: "reveal", app: None });
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let opened = std::process::Command::new("xdg-open")
+            .arg(abs_path)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if opened {
+            return Ok(OpenExternalOutcome {
+                mode: if office_candidates.is_empty() { "system" } else { "office" },
+                app: None,
+            });
+        }
+        reveal_in_file_manager(abs_path)?;
+        Ok(OpenExternalOutcome { mode: "reveal", app: None })
+    }
 }
 
 /// 外部超链接跳转：仅允许 http/https/mailto 协议，交系统默认浏览器/邮件客户端打开。
@@ -388,5 +534,17 @@ mod tests {
         let missing = std::path::Path::new("/nonexistent/binder-open-external.docx");
         let err = open_external(missing).unwrap_err();
         assert_eq!(err.code, "PRV_NOT_FOUND");
+    }
+
+    // covers: BR-PRV-DATA-002
+    // 本地打开：Office 扩展名映射 Word/Excel/PPT/WPS，非 Office 走宽松默认模式。
+    #[test]
+    fn office_app_candidates_match_extensions() {
+        assert!(office_app_candidates("docx").iter().any(|(_, label)| *label == "Microsoft Word"));
+        assert!(office_app_candidates("docx").iter().any(|(_, label)| *label == "WPS Office"));
+        assert!(office_app_candidates("xlsx").iter().any(|(_, label)| *label == "Microsoft Excel"));
+        assert!(office_app_candidates("pptx").iter().any(|(_, label)| *label == "Microsoft PowerPoint"));
+        assert!(office_app_candidates("md").is_empty());
+        assert!(office_app_candidates("txt").is_empty());
     }
 }

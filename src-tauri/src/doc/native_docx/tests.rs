@@ -886,6 +886,7 @@ fn page_setup_roundtrips_bidirectionally_with_ooxml_parts() {
         footer_text: Some("机密文件请勿外传".to_string()),
         show_page_number: true,
         watermark: Some("DRAFT".to_string()),
+        watermark_style: None,
     };
     let docx = html_to_docx_with_page_setup("<p>正文段落</p>", None, Some(&initial_ps))
         .expect("html + page_setup → docx");
@@ -3193,4 +3194,17 @@ fn w4d_table_border_presets_and_image_crop_ooxml_roundtrip() {
     );
 
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+// covers: BR-DOC-DATA-002
+// 解析 VML 水印样式（颜色、透明度、旋转角度、尺寸与字体）供前端与 Word/WPS 对齐渲染。
+#[test]
+fn extracts_vml_watermark_style_attributes() {
+    let xml = r##"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml"><w:p><w:r><w:pict><v:shape id="PowerPlusWaterMarkObject1" style="position:absolute;width:468pt;height:117pt;rotation:315" fillcolor="#CBD5E1" stroked="f"><v:fill opacity=".38"/><v:textpath style="font-family:&quot;PingFang SC&quot;;font-size:1pt" string="草稿"/></v:shape></w:pict></w:r></w:p></w:hdr>"##;
+    let style = super::sections::extract_watermark_style(xml).expect("watermark style");
+    assert_eq!(style.color.as_deref(), Some("#CBD5E1"));
+    assert_eq!(style.opacity, Some(0.38));
+    assert_eq!(style.rotation, Some(-45));
+    assert_eq!(style.size.as_deref(), Some("md"));
+    assert_eq!(style.font_family.as_deref(), Some("PingFang SC"));
 }

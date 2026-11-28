@@ -4047,3 +4047,133 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     }
   });
 });
+
+describe("EditorToolbar · 本地打开", () => {
+  afterEach(cleanup);
+
+  it("点击「本地打开」单按钮触发回调并展示状态提示；未传回调时不渲染", async () => {
+    const mockEditor = {
+      chain: () => ({}),
+      isActive: () => false,
+      getAttributes: () => ({}),
+      can: () => ({ undo: () => true, redo: () => true }),
+      on: vi.fn(),
+      off: vi.fn(),
+    } as unknown as Editor;
+    const onOpenExternal = vi.fn(async () => ({ ok: true, message: "未检测到本地办公工具，已打开文件位置" }));
+    render(
+      <EditorToolbar
+        editor={mockEditor}
+        zoom={1}
+        onZoomIn={() => undefined}
+        onZoomOut={() => undefined}
+        onZoomReset={() => undefined}
+        onOpenExternal={onOpenExternal}
+      />,
+    );
+
+    const btn = screen.getByRole("button", { name: "本地打开" });
+    fireEvent.click(btn);
+    await waitFor(() => {
+      expect(onOpenExternal).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText("未检测到本地办公工具，已打开文件位置")).toBeTruthy();
+
+    cleanup();
+    render(
+      <EditorToolbar
+        editor={mockEditor}
+        zoom={1}
+        onZoomIn={() => undefined}
+        onZoomOut={() => undefined}
+        onZoomReset={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "本地打开" })).toBeNull();
+  });
+});
+
+describe("EditorToolbar & watermark · 水印样式编辑与 VML 双向解析", () => {
+  afterEach(cleanup);
+
+  it("工具栏水印面板支持编辑排布/大小/深浅/颜色，并与 VML XML 双向往返", async () => {
+    const {
+      patchWatermarkInHeaderXml,
+      readWatermarkStyle,
+      readWatermarkText,
+    } = await import("../../docxEngine/watermark");
+
+    const updated = patchWatermarkInHeaderXml(
+      '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>页眉</w:t></w:r></w:p></w:hdr>',
+      "草稿",
+      { color: "#93C5FD", opacity: 0.55, rotation: 0, size: "lg", fontFamily: "PingFang SC" },
+    );
+    expect(updated).toContain("页眉");
+    expect(readWatermarkText(updated)).toBe("草稿");
+    expect(readWatermarkStyle(updated)).toEqual({
+      color: "#93C5FD",
+      opacity: 0.55,
+      rotation: 0,
+      size: "lg",
+      fontFamily: "PingFang SC",
+    });
+
+    const mockEditor = {
+      chain: () => ({}),
+      isActive: () => false,
+      getAttributes: () => ({}),
+      can: () => ({ undo: () => true, redo: () => true }),
+      on: vi.fn(),
+      off: vi.fn(),
+    } as unknown as Editor;
+    const onUpdatePageSetup = vi.fn();
+
+    render(
+      <EditorToolbar
+        editor={mockEditor}
+        zoom={1}
+        onZoomIn={() => undefined}
+        onZoomOut={() => undefined}
+        onZoomReset={() => undefined}
+        paper="A4"
+        orientation="portrait"
+        pageSetup={{
+          paperSize: "A4",
+          orientation: "portrait",
+          marginTopMm: 25.4,
+          marginRightMm: 25.4,
+          marginBottomMm: 25.4,
+          marginLeftMm: 25.4,
+          columns: 1,
+          showPageNumber: false,
+          watermark: "草稿",
+          watermarkStyle: { color: "#CBD5E1", opacity: 0.38, rotation: -45, size: "md" },
+        }}
+        onUpdatePageSetup={onUpdatePageSetup}
+      />,
+    );
+
+    openRibbonTab("页面");
+    const wmDetails = screen.getAllByLabelText("页面水印选项")[0]?.closest("details");
+    if (wmDetails) wmDetails.setAttribute("open", "");
+    fireEvent.click(screen.getByRole("button", { name: "水平水印 (0°)" }));
+    expect(onUpdatePageSetup).toHaveBeenCalledWith({
+      watermarkStyle: expect.objectContaining({ rotation: 0 }),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "水印字号：大" }));
+    expect(onUpdatePageSetup).toHaveBeenCalledWith({
+      watermarkStyle: expect.objectContaining({ size: "lg" }),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "水印透明度 55%" }));
+    expect(onUpdatePageSetup).toHaveBeenCalledWith({
+      watermarkStyle: expect.objectContaining({ opacity: 0.55 }),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "水印颜色 #93C5FD" }));
+    expect(onUpdatePageSetup).toHaveBeenCalledWith({
+      watermarkStyle: expect.objectContaining({ color: "#93C5FD" }),
+    });
+  });
+});
