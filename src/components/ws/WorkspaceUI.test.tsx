@@ -18,6 +18,10 @@ vi.mock("../../services/wsService", () => ({
   deleteDoc: vi.fn().mockResolvedValue(undefined),
   deleteFolder: vi.fn().mockResolvedValue(undefined),
   searchDocs: vi.fn().mockResolvedValue([]),
+  listTimeline: vi.fn().mockResolvedValue([]),
+  previewNode: vi.fn().mockResolvedValue(""),
+  previewNodeDetail: vi.fn().mockResolvedValue({ content: "" }),
+  restoreNode: vi.fn().mockResolvedValue({}),
 }));
 vi.mock("../../services/edService", () => ({
   openDocument: vi.fn().mockResolvedValue(undefined),
@@ -34,13 +38,22 @@ vi.mock("../../services/docService", async (importOriginal) => {
   };
 });
 
-import { createDoc, createFolder, deleteFolder, loadDocs } from "../../services/wsService";
+import {
+  createDoc,
+  createFolder,
+  deleteFolder,
+  listTimeline,
+  loadDocs,
+  previewNodeDetail,
+  restoreNode,
+} from "../../services/wsService";
 import { openDocument } from "../../services/edService";
 import { createDocxDraft } from "../../services/docService";
-import { resolveDecisionAndContinue } from "../../services/agService";
+import { resolveDecision, resolveDecisionAndContinue } from "../../services/agService";
 import { agStore } from "../../store/agStore";
 import { DecisionBar } from "../ag/DecisionBar";
 import { FileTree } from "./FileTree";
+import { TimelinePanel } from "./TimelinePanel";
 
 function assertUnsavedTabCloseGuard() {
   tabsStore.reset();
@@ -773,3 +786,238 @@ describe("FileTree 原生 DOCX 右键 EditDraft 编辑入口", () => {
   });
 });
 }
+
+// covers: BR-WS-DATA-002
+// covers: BR-WS-DATA-003
+// covers: BR-WS-STATE-002
+describe("TimelinePanel 时间轴交互与安全闭环", () => {
+  beforeEach(() => {
+    tabsStore.reset();
+    edStore.reset();
+    agStore.reset();
+    vi.mocked(listTimeline).mockReset().mockResolvedValue([]);
+    vi.mocked(previewNodeDetail).mockReset().mockResolvedValue({ content: "" });
+    vi.mocked(restoreNode).mockReset().mockResolvedValue({});
+    vi.mocked(openDocument).mockReset().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("按日期分组展示可读标签、当前徽标，并支持当前文档/工作区视角切换", async () => {
+    const now = Date.now();
+    const yesterday = now - 86_400_000;
+    tabsStore.openDoc("notes/report.md");
+    edStore.loadDoc("notes/report.md", "当前正文", "b1");
+
+    vi.mocked(listTimeline).mockResolvedValue([
+      {
+        entry_id: "e1",
+        entry_kind: "document",
+        source_kind: "save",
+        target: { rel_path: "notes/report.md", doc_type: "md" },
+        version_seq: 1,
+        label: "保存",
+        created_at: yesterday,
+        recoverable: true,
+      },
+      {
+        entry_id: "e2",
+        entry_kind: "document",
+        source_kind: "apply",
+        target: { rel_path: "notes/report.md", doc_type: "md" },
+        version_seq: 2,
+        label: "AI 修改落盘",
+        created_at: now,
+        recoverable: true,
+      },
+    ]);
+
+    render(<TimelinePanel />);
+    expect(await screen.findByText("今天")).toBeTruthy();
+    expect(screen.getByText("昨天")).toBeTruthy();
+    expect(screen.getByText("AI 修改落盘")).toBeTruthy();
+    expect(screen.getByText("保存")).toBeTruthy();
+    expect(screen.getByText("当前")).toBeTruthy();
+    expect(listTimeline).toHaveBeenCalledWith("notes/report.md", { entryKind: "all" });
+
+    // 切到「工作区」视角：可浏览全工作区资源操作（含已删除文件）
+    vi.mocked(listTimeline).mockResolvedValueOnce([
+      {
+        entry_id: "op1",
+        entry_kind: "workspace_operation",
+        action_label: "删除",
+        status_label: "已完成",
+        target: { rel_path: "notes/deleted.md", doc_type: "md" },
+        version_seq: 0,
+        label: "删除 · deleted.md",
+        created_at: now,
+        recoverable: true,
+      },
+    ]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "工作区" }));
+    });
+    expect(await screen.findByText("删除 · deleted.md")).toBeTruthy();
+    expect(listTimeline).toHaveBeenLastCalledWith(null, { entryKind: "all" });
+  });
+
+  it("资源操作节点预览以结构化中文卡片呈现而非原始 JSON", async () => {
+    const now = Date.now();
+    vi.mocked(listTimeline).mockResolvedValue([
+      {
+        entry_id: "op_del_1",
+        entry_kind: "workspace_operation",
+        action_label: "删除",
+        status_label: "已完成",
+        target: { rel_path: "notes/old.md", doc_type: "md" },
+        version_seq: 0,
+        label: "删除 · old.md",
+        created_at: now,
+        recoverable: true,
+      },
+    ]);
+    vi.mocked(previewNodeDetail).mockResolvedValue({
+      content: "{\"raw\":\"json\"}",
+      entry_kind: "workspace_operation",
+      operation_detail: {
+        action_label: "删除",
+        status_label: "已完成",
+        summary: "删除 · old.md",
+        restore_kind: "manual_delete",
+        before_paths: ["notes/old.md"],
+        after_paths: [],
+        affected_count: 1,
+        receipt_count: 1,
+        compensation_count: 0,
+        recoverable: true,
+      },
+    });
+
+    render(<TimelinePanel />);
+    const row = await screen.findByText("删除 · old.md");
+    await act(async () => {
+      fireEvent.click(row);
+    });
+
+    expect(await screen.findByText("资源操作详情")).toBeTruthy();
+    expect(screen.getByText("已完成 · 可恢复")).toBeTruthy();
+    expect(screen.getByText("执行 1 项")).toBeTruthy();
+    expect(screen.queryByText(/\"raw\"/)).toBeNull();
+  });
+
+  it("未保存脏态文档还原时显式提示覆盖风险，确认后重载目标路径", async () => {
+    const now = Date.now();
+    tabsStore.openDoc("notes/draft.md");
+    edStore.loadDoc("notes/draft.md", "未保存的新改动", "b1");
+    edStore.setTabState("notes/draft.md", "dirty");
+
+    vi.mocked(listTimeline).mockResolvedValue([
+      {
+        entry_id: "e_doc_1",
+        entry_kind: "document",
+        source_kind: "save",
+        target: { rel_path: "notes/draft.md", doc_type: "md" },
+        version_seq: 1,
+        label: "保存",
+        created_at: now,
+        recoverable: true,
+      },
+    ]);
+    vi.mocked(previewNodeDetail).mockResolvedValue({
+      content: "旧版本正文内容",
+      entry_kind: "document",
+      byte_len: 21,
+      version_seq: 1,
+    });
+
+    render(<TimelinePanel />);
+    const row = await screen.findByText("保存");
+    await act(async () => {
+      fireEvent.click(row);
+    });
+    expect(await screen.findByText("旧版本正文内容")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "还原此版本" }));
+    });
+    expect(screen.getByText(/当前文档有未保存修改/)).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "覆盖未保存并还原" }));
+    });
+    expect(restoreNode).toHaveBeenCalledWith("e_doc_1", undefined);
+    expect(openDocument).toHaveBeenCalledWith("notes/draft.md");
+  });
+
+  it("资源操作生成恢复确认后可直接在时间轴内确认执行并刷新文件树", async () => {
+    const now = Date.now();
+    vi.mocked(listTimeline).mockResolvedValue([
+      {
+        entry_id: "op_del_inline",
+        entry_kind: "workspace_operation",
+        action_label: "删除",
+        status_label: "已完成",
+        target: { rel_path: "notes/deleted.md", doc_type: "md" },
+        version_seq: 0,
+        label: "删除 · deleted.md",
+        created_at: now,
+        recoverable: true,
+      },
+    ]);
+    vi.mocked(previewNodeDetail).mockResolvedValue({
+      content: "{}",
+      entry_kind: "workspace_operation",
+      operation_detail: {
+        action_label: "删除",
+        status_label: "已完成",
+        summary: "删除 · deleted.md",
+        restore_kind: "manual_delete",
+        before_paths: ["notes/deleted.md"],
+        after_paths: [],
+        affected_count: 1,
+        receipt_count: 1,
+        compensation_count: 0,
+        recoverable: true,
+      },
+    });
+    vi.mocked(restoreNode).mockResolvedValue({
+      decision_request: {
+        request_id: "dec-restore-1",
+        kind: "permission",
+        payload: { summary: "恢复已删除文件 notes/deleted.md" },
+      },
+    });
+    vi.mocked(resolveDecision).mockResolvedValue({
+      taskRunId: "task-restore-1",
+      status: "completed",
+      workspaceOperationReceipt: {
+        operation_id: "op-restored-1",
+        plan_id: "plan-restore-1",
+        final_status: "completed",
+        item_receipts: [],
+        compensation_receipts: [],
+      },
+    });
+    vi.mocked(loadDocs).mockClear();
+
+    render(<TimelinePanel />);
+    const row = await screen.findByText("删除 · deleted.md");
+    await act(async () => {
+      fireEvent.click(row);
+    });
+    const genBtn = await screen.findByRole("button", { name: "生成恢复确认" });
+    await act(async () => {
+      fireEvent.click(genBtn);
+    });
+    expect(await screen.findByRole("alertdialog", { name: "确认恢复工作区资源" })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "确认恢复" }));
+    });
+
+    expect(resolveDecision).toHaveBeenCalledWith("dec-restore-1", "confirm");
+    expect(loadDocs).toHaveBeenCalled();
+    expect(await screen.findByText("资源已恢复并记录新的时间轴条目")).toBeTruthy();
+  });
+});

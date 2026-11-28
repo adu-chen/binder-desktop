@@ -97,25 +97,77 @@ pub fn append_node(
  */
 /// 列出文档时间轴节点，按 version_seq 升序（BR-WS-DATA-002 consumer：节点可浏览、保序）。
 pub fn list_timeline(conn: &Connection, doc: &DocRef) -> rusqlite::Result<Vec<TimelineEntry>> {
+    Ok(list_timeline_with_kind(conn, doc)?
+        .into_iter()
+        .map(|(entry, _)| entry)
+        .collect())
+}
+
+/// 列出文档时间轴节点及其来源类型（save / apply / restore），按 version_seq 升序。
+pub(crate) fn list_timeline_with_kind(
+    conn: &Connection,
+    doc: &DocRef,
+) -> rusqlite::Result<Vec<(TimelineEntry, String)>> {
     let mut stmt = conn.prepare(
-        "SELECT entry_id, rel_path, version_seq, label, created_at FROM timeline \
+        "SELECT entry_id, rel_path, version_seq, entry_kind, label, created_at FROM timeline \
          WHERE workspace_id = ?1 AND rel_path = ?2 ORDER BY version_seq",
     )?;
     let rows = stmt.query_map((&doc.workspace_id, &doc.rel_path), |r| {
         let rel_path: String = r.get(1)?;
-        Ok(TimelineEntry {
-            entry_id: r.get(0)?,
-            target: DocRef {
-                workspace_id: doc.workspace_id.clone(),
-                doc_type: doc_type_of(&rel_path),
-                rel_path,
+        let source_kind: String = r.get(3)?;
+        Ok((
+            TimelineEntry {
+                entry_id: r.get(0)?,
+                target: DocRef {
+                    workspace_id: doc.workspace_id.clone(),
+                    doc_type: doc_type_of(&rel_path),
+                    rel_path,
+                },
+                version_seq: r.get::<_, i64>(2)? as u64,
+                label: r.get(4)?,
+                created_at: r.get(5)?,
             },
-            version_seq: r.get::<_, i64>(2)? as u64,
-            label: r.get(3)?,
-            created_at: r.get(4)?,
-        })
+            source_kind,
+        ))
     })?;
     rows.collect()
+}
+
+/// 查询节点 version_seq（供还原节点生成「还原自 #N」可读标签与预览元信息）。
+pub(crate) fn node_version_seq(
+    conn: &Connection,
+    entry_id: &str,
+) -> rusqlite::Result<Option<u64>> {
+    conn.query_row(
+        "SELECT version_seq FROM timeline WHERE entry_id = ?1",
+        [entry_id],
+        |r| Ok(r.get::<_, i64>(0)? as u64),
+    )
+    .optional()
+}
+
+/// 文件重命名时延续文档时间轴（仅当目标路径尚无时间轴节点时迁移 rel_path，避免 UNIQUE 冲突）。
+pub(crate) fn migrate_rel_path(
+    conn: &Connection,
+    ws_id: &str,
+    old_rel: &str,
+    new_rel: &str,
+) -> rusqlite::Result<usize> {
+    if old_rel == new_rel {
+        return Ok(0);
+    }
+    let target_existing: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM timeline WHERE workspace_id = ?1 AND rel_path = ?2",
+        (ws_id, new_rel),
+        |r| r.get(0),
+    )?;
+    if target_existing > 0 {
+        return Ok(0);
+    }
+    conn.execute(
+        "UPDATE timeline SET rel_path = ?3 WHERE workspace_id = ?1 AND rel_path = ?2",
+        (ws_id, old_rel, new_rel),
+    )
 }
 
 /// 最近一个节点的 snapshot_ref（按 version_seq 倒序取 1 条），save 准入判定内容是否变化用。
@@ -448,5 +500,54 @@ mod tests {
         // 终态判定（Task 2-W3 集成用）：仅 Restored 为终态。
         assert!(is_terminal(Restored));
         assert!(!is_terminal(Restoring) && !is_terminal(RestoreError) && !is_terminal(Browsing));
+    }
+
+    // covers: BR-WS-DATA-002
+    // list_timeline_with_kind 保留真实来源类型；node_version_seq 返回准确序号；重命名迁移不丢历史且遇目标已有节点时不覆盖。
+    #[test]
+    fn timeline_kind_seq_and_rename_migration() {
+        let conn = fresh_db();
+        conn.execute(
+            "INSERT INTO workspaces (workspace_id, root_path, is_active, opened_at) VALUES ('ws1','/w',1,0)",
+            [],
+        )
+        .unwrap();
+        let d = doc();
+        let s1 = record_save_node(&conn, &d, b"alpha").unwrap().unwrap();
+        let a2 = append_node(&conn, &d, "apply", "blob_apply", None).unwrap();
+        let r3 = append_node(&conn, &d, "restore", "blob_apply", Some("还原自 #1")).unwrap();
+
+        let with_kind = list_timeline_with_kind(&conn, &d).unwrap();
+        assert_eq!(
+            with_kind
+                .iter()
+                .map(|(e, k)| (e.version_seq, k.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(1, "save"), (2, "apply"), (3, "restore")]
+        );
+        assert_eq!(node_version_seq(&conn, &s1.entry_id).unwrap(), Some(1));
+        assert_eq!(node_version_seq(&conn, &a2.entry_id).unwrap(), Some(2));
+        assert_eq!(node_version_seq(&conn, &r3.entry_id).unwrap(), Some(3));
+
+        // 重命名到空白路径：完整迁移 3 条节点
+        let moved = migrate_rel_path(&conn, "ws1", "a.md", "b.md").unwrap();
+        assert_eq!(moved, 3);
+        let d_new = DocRef {
+            workspace_id: "ws1".into(),
+            rel_path: "b.md".into(),
+            doc_type: "md".into(),
+        };
+        assert_eq!(list_timeline(&conn, &d).unwrap().len(), 0);
+        assert_eq!(list_timeline(&conn, &d_new).unwrap().len(), 3);
+
+        // 目标已有节点时跳过迁移，避免 UNIQUE 冲突
+        let other = DocRef {
+            workspace_id: "ws1".into(),
+            rel_path: "c.md".into(),
+            doc_type: "md".into(),
+        };
+        record_save_node(&conn, &other, b"existing").unwrap();
+        assert_eq!(migrate_rel_path(&conn, "ws1", "b.md", "c.md").unwrap(), 0);
+        assert_eq!(list_timeline(&conn, &d_new).unwrap().len(), 3);
     }
 }

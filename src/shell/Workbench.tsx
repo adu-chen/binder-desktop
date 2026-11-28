@@ -268,7 +268,7 @@ export function Workbench() {
           onChange={setActivePanel}
           onOpenSettings={() => setSettingsOpen(true)}
         />
-        <aside className={"side" + (activePanel === "files" ? " side-files" : "")}>
+        <aside className={"side" + (activePanel === "files" ? " side-files" : activePanel === "timeline" ? " side-timeline" : "")}>
           {activePanel === "files" ? (
             // 按 workspaceId 重挂：切换项目即刷新文件树为新项目内容（PI-FE-10）。
             <FileTree key={wsKey} headerTabs={sidePanelTabs} />

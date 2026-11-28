@@ -884,6 +884,7 @@ pub(crate) fn route_rename_doc(
         &rel_path,
         &new_rel_path,
     )?;
+    let _ = workspace::timeline::migrate_rel_path(&conn, &ws.workspace_id, &rel_path, &new_rel_path);
     let _ = conn.execute(
         "DELETE FROM ed_session_snapshots WHERE workspace_id = ?1 AND rel_path = ?2",
         rusqlite::params![ws.workspace_id, rel_path],
@@ -951,6 +952,121 @@ pub(crate) fn route_delete_folder(
     Ok(serde_json::json!({ "rel_path": rel_path, "deleted": true, "entry_id": entry.entry_id }))
 }
 
+fn timeline_doc_source_label(source_kind: &str) -> &'static str {
+    match source_kind {
+        "save" => "保存",
+        "apply" => "AI 修改落盘",
+        "restore" => "还原",
+        _ => "保存",
+    }
+}
+
+fn operation_status_label(status: crate::types::WorkspaceOperationStatus) -> &'static str {
+    use crate::types::WorkspaceOperationStatus::*;
+    match status {
+        Completed => "已完成",
+        FailedCompensated => "已补偿",
+        PartialFailed => "部分失败",
+        Interrupted => "已中断",
+        Rejected => "已拒绝",
+        Expired => "已过期",
+        AwaitingContent => "待保存内容",
+        Planning => "规划中",
+        WaitingConfirm => "待确认",
+        Revalidating => "核验中",
+        Executing => "执行中",
+        Compensating => "补偿中",
+    }
+}
+
+fn basename_of(rel_path: &str) -> &str {
+    rel_path.rsplit('/').next().unwrap_or(rel_path)
+}
+
+fn describe_operation_entry(entry: &crate::types::WorkspaceOperationEntry) -> (String, String, String, usize) {
+    let status_label = operation_status_label(entry.final_status).to_string();
+    let before_paths: Vec<&str> = entry
+        .before_manifest
+        .iter()
+        .map(|b| b.rel_path.as_str())
+        .collect();
+    let after_paths: Vec<&str> = entry
+        .after_manifest
+        .iter()
+        .map(|b| b.rel_path.as_str())
+        .collect();
+    let target_path = after_paths
+        .first()
+        .or_else(|| before_paths.first())
+        .copied()
+        .unwrap_or("")
+        .to_string();
+    let affected_count = before_paths
+        .len()
+        .max(after_paths.len())
+        .max(entry.item_receipts.len())
+        .max(1);
+
+    let action_label = match entry.restore_kind.as_str() {
+        "manual_delete" => "删除".to_string(),
+        "manual_rename" => "重命名".to_string(),
+        "discard_created_resource" => "放弃新建".to_string(),
+        _ => {
+            if !before_paths.is_empty() && after_paths.is_empty() {
+                "删除".to_string()
+            } else if before_paths.is_empty() && !after_paths.is_empty() {
+                "新建".to_string()
+            } else if before_paths.len() == 1
+                && after_paths.len() == 1
+                && before_paths[0] != after_paths[0]
+            {
+                let before_dir = before_paths[0].rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+                let after_dir = after_paths[0].rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+                if before_dir == after_dir {
+                    "重命名".to_string()
+                } else {
+                    "移动".to_string()
+                }
+            } else {
+                "资源操作".to_string()
+            }
+        }
+    };
+
+    let summary = if action_label == "重命名" || action_label == "移动" {
+        if let (Some(from), Some(to)) = (before_paths.first(), after_paths.first()) {
+            format!("{action_label} · {} → {}", basename_of(from), basename_of(to))
+        } else if !target_path.is_empty() {
+            format!("{action_label} · {}", basename_of(&target_path))
+        } else {
+            format!("{action_label} · {status_label}")
+        }
+    } else if !target_path.is_empty() {
+        if affected_count > 1 {
+            format!("{action_label} · {} 等 {} 项", basename_of(&target_path), affected_count)
+        } else {
+            format!("{action_label} · {}", basename_of(&target_path))
+        }
+    } else {
+        format!("{action_label} · {status_label}")
+    };
+
+    (action_label, status_label, summary, affected_count)
+}
+
+fn is_readonly_native_office_target(root: &std::path::Path, rel_path: &str) -> bool {
+    let lower = rel_path.to_ascii_lowercase();
+    if lower.ends_with(".docx") {
+        !workspace::listing::is_bdocx(root, rel_path) && !lower.ends_with(".draft.docx")
+    } else if lower.ends_with(".pptx") {
+        !lower.ends_with(".draft.pptx")
+    } else if lower.ends_with(".xlsx") {
+        !lower.ends_with(".draft.xlsx")
+    } else {
+        false
+    }
+}
+
 /// 路由 `ws.list_timeline`：统一投影文档内容节点与命中当前路径的资源操作条目。
 pub(crate) fn route_list_timeline(
     request: &CommandRequest,
@@ -963,72 +1079,97 @@ pub(crate) fn route_list_timeline(
         .and_then(|value| value.as_str())
         .filter(|value| !value.trim().is_empty())
         .map(str::to_owned);
+    let entry_kind_filter = request
+        .params
+        .get("entryKind")
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.trim().is_empty() && *value != "all");
+    let include_document = entry_kind_filter.map(|k| k == "document").unwrap_or(true);
+    let include_operation = entry_kind_filter
+        .map(|k| k == "workspace_operation")
+        .unwrap_or(true);
+
     let conn = lock_db(state)?;
     let mut unified = Vec::new();
-    if let Some(rel_path) = rel_path.as_deref() {
-        let doc = crate::types::DocRef {
-            workspace_id: ws.workspace_id.clone(),
-            doc_type: doc_type_of(rel_path),
-            rel_path: rel_path.to_string(),
-        };
-        let document_entries = workspace::timeline::list_timeline(&conn, &doc)
-            .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
-        unified.extend(document_entries.into_iter().map(|entry| {
-            serde_json::json!({
-                "entry_id": entry.entry_id,
-                "entry_kind": "document",
-                "target": entry.target,
-                "version_seq": entry.version_seq,
-                "label": entry.label,
-                "created_at": entry.created_at,
-                "recoverable": true,
-            })
-        }));
-    }
-    let operation_entries =
-        workspace::operation::list_operation_entries(&conn, &ws.workspace_id)
-            .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
-    unified.extend(
-        operation_entries
-            .into_iter()
-            .filter(|entry| {
-                rel_path
-                    .as_deref()
-                    .map(|path| workspace::operation::entry_affects_path(entry, path))
-                    .unwrap_or(true)
-            })
-            .map(|entry| {
-                let recoverable = workspace::operation::restore_intents_from_entry(&conn, &entry)
-                    .map(|intents| !intents.is_empty())
-                    .unwrap_or(false);
-                let status = serde_json::to_value(entry.final_status)
-                    .ok()
-                    .and_then(|value| value.as_str().map(str::to_owned))
-                    .unwrap_or_else(|| "unknown".into());
-                let target_path = entry
-                    .after_manifest
-                    .iter()
-                    .chain(entry.before_manifest.iter())
-                    .map(|baseline| baseline.rel_path.as_str())
-                    .next()
-                    .unwrap_or("")
-                    .to_string();
+    if include_document {
+        if let Some(rel_path) = rel_path.as_deref() {
+            let doc = crate::types::DocRef {
+                workspace_id: ws.workspace_id.clone(),
+                doc_type: doc_type_of(rel_path),
+                rel_path: rel_path.to_string(),
+            };
+            let document_entries = workspace::timeline::list_timeline_with_kind(&conn, &doc)
+                .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
+            unified.extend(document_entries.into_iter().map(|(entry, source_kind)| {
+                let label = entry
+                    .label
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| timeline_doc_source_label(&source_kind).to_string());
                 serde_json::json!({
                     "entry_id": entry.entry_id,
-                    "entry_kind": "workspace_operation",
-                    "target": {
-                        "workspace_id": ws.workspace_id,
-                        "doc_type": doc_type_of(&target_path),
-                        "rel_path": target_path,
-                    },
-                    "version_seq": 0,
-                    "label": format!("资源操作 · {status}"),
+                    "entry_kind": "document",
+                    "source_kind": source_kind,
+                    "target": entry.target,
+                    "version_seq": entry.version_seq,
+                    "label": label,
                     "created_at": entry.created_at,
-                    "recoverable": recoverable,
+                    "recoverable": true,
                 })
-            }),
-    );
-    unified.sort_by_key(|entry| entry["created_at"].as_i64().unwrap_or(0));
+            }));
+        }
+    }
+    if include_operation {
+        let operation_entries =
+            workspace::operation::list_operation_entries(&conn, &ws.workspace_id)
+                .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
+        unified.extend(
+            operation_entries
+                .into_iter()
+                .filter(|entry| {
+                    rel_path
+                        .as_deref()
+                        .map(|path| workspace::operation::entry_affects_path(entry, path))
+                        .unwrap_or(true)
+                })
+                .map(|entry| {
+                    let recoverable = workspace::operation::restore_intents_from_entry(&conn, &entry)
+                        .map(|intents| !intents.is_empty())
+                        .unwrap_or(false);
+                    let (action_label, status_label, summary_label, affected_count) =
+                        describe_operation_entry(&entry);
+                    let target_path = entry
+                        .after_manifest
+                        .iter()
+                        .chain(entry.before_manifest.iter())
+                        .map(|baseline| baseline.rel_path.as_str())
+                        .next()
+                        .unwrap_or("")
+                        .to_string();
+                    serde_json::json!({
+                        "entry_id": entry.entry_id,
+                        "entry_kind": "workspace_operation",
+                        "action_label": action_label,
+                        "status_label": status_label,
+                        "affected_count": affected_count,
+                        "target": {
+                            "workspace_id": ws.workspace_id,
+                            "doc_type": doc_type_of(&target_path),
+                            "rel_path": target_path,
+                        },
+                        "version_seq": 0,
+                        "label": summary_label,
+                        "created_at": entry.created_at,
+                        "recoverable": recoverable,
+                    })
+                }),
+        );
+    }
+    unified.sort_by_key(|entry| {
+        (
+            entry["created_at"].as_i64().unwrap_or(0),
+            entry["version_seq"].as_u64().unwrap_or(0),
+        )
+    });
     Ok(serde_json::Value::Array(unified))
 }
 
@@ -1051,6 +1192,21 @@ pub(crate) fn route_preview_node(
                 false,
             ));
         }
+        let recoverable = workspace::operation::restore_intents_from_entry(&conn, &entry)
+            .map(|intents| !intents.is_empty())
+            .unwrap_or(false);
+        let (action_label, status_label, summary_label, affected_count) =
+            describe_operation_entry(&entry);
+        let before_paths: Vec<String> = entry
+            .before_manifest
+            .iter()
+            .map(|b| b.rel_path.clone())
+            .collect();
+        let after_paths: Vec<String> = entry
+            .after_manifest
+            .iter()
+            .map(|b| b.rel_path.clone())
+            .collect();
         return Ok(serde_json::json!({
             "content": serde_json::to_string_pretty(&serde_json::json!({
                 "before": entry.before_manifest,
@@ -1060,9 +1216,24 @@ pub(crate) fn route_preview_node(
                 "status": entry.final_status,
             })).unwrap_or_default(),
             "entry_kind": "workspace_operation",
+            "operation_detail": {
+                "action_label": action_label,
+                "status_label": status_label,
+                "summary": summary_label,
+                "restore_kind": entry.restore_kind,
+                "before_paths": before_paths,
+                "after_paths": after_paths,
+                "affected_count": affected_count,
+                "receipt_count": entry.item_receipts.len(),
+                "compensation_count": entry.compensation_receipts.len(),
+                "recoverable": recoverable,
+            },
         }));
     }
     let bytes = workspace::timeline::preview_node(&conn, &entry_id)?;
+    let byte_len = bytes.len();
+    let version_seq = workspace::timeline::node_version_seq(&conn, &entry_id)
+        .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
     let content = if bytes.starts_with(b"PK\x03\x04") {
         // OOXML / ZIP 二进制快照：按包内主入口区分 DOCX / PPTX / XLSX，避免将演示文稿或工作簿误判为 DOCX。
         let zip_kind = zip::ZipArchive::new(std::io::Cursor::new(&bytes))
@@ -1095,6 +1266,8 @@ pub(crate) fn route_preview_node(
     Ok(serde_json::json!({
         "content": content,
         "entry_kind": "document",
+        "byte_len": byte_len,
+        "version_seq": version_seq,
     }))
 }
 
@@ -1138,15 +1311,22 @@ pub(crate) fn route_restore_node(
                 false,
             ));
         }
-        let session_id = str_param(request, "sessionId", "AG_SESSION_ID_REQUIRED")?;
+        // 先核验条目是否可生成恢复意图，避免在不可恢复条目上提前创建 TaskRun。
+        let intents = workspace::operation::restore_intents_from_entry(&conn, &operation_entry)?;
+        // 使用独立的时间轴恢复会话 ID，避免与 Agent 对话区未终结 TaskRun 互锁导致
+        // `unfinished task run requires explicit continuation`；仍遵守 DecisionRequest 前置裁决。
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let restore_session_id = format!("timeline-restore-{entry_id}-{now_ms}");
         let task_run_id = ag::task::begin_turn(
             &conn,
             &ws.workspace_id,
-            &session_id,
+            &restore_session_id,
             Some("恢复工作区资源历史"),
         )
         .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))?;
-        let intents = workspace::operation::restore_intents_from_entry(&conn, &operation_entry)?;
         drop(conn);
         let synthetic = CommandRequest {
             command: "ws.plan_operation".into(),
@@ -1157,11 +1337,33 @@ pub(crate) fn route_restore_node(
                 "operations": intents,
             }),
         };
-        return route_plan_workspace_operation(&synthetic, state);
+        let planned = route_plan_workspace_operation(&synthetic, state);
+        if planned.is_err() {
+            if let Ok(cleanup_conn) = lock_db(state) {
+                let _ = cleanup_conn.execute(
+                    "UPDATE task_runs SET status='failed', updated_at=?2 WHERE task_run_id=?1",
+                    rusqlite::params![task_run_id, now_ms as i64],
+                );
+            }
+        }
+        return planned;
     }
     let (rel_path, snapshot_ref) = workspace::timeline::node_locator(&conn, &entry_id)
         .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?
         .ok_or_else(|| IpcError::new("WS_NODE_NOT_FOUND", "时间轴节点不存在", false, false))?;
+    if is_readonly_native_office_target(std::path::Path::new(&ws.root_path), &rel_path) {
+        return Err(IpcError::new(
+            "WS_READONLY_NATIVE_TARGET",
+            "原生只读 Office 原件不允许经时间轴直接覆写",
+            false,
+            false,
+        ));
+    }
+    let source_seq = workspace::timeline::node_version_seq(&conn, &entry_id)
+        .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
+    let restore_label = source_seq
+        .map(|seq| format!("还原自 #{seq}"))
+        .unwrap_or_else(|| "还原".to_string());
     // ① 集成：用户确认还原 → Restoring（经状态机；前端预览态为 Previewing）。
     let restoring = transition(RestoreState::Previewing, RestoreEvent::ConfirmRestore)
         .expect("SM-WS-03: Previewing+ConfirmRestore→Restoring");
@@ -1182,7 +1384,7 @@ pub(crate) fn route_restore_node(
         };
         // 前进式记新节点（不抹历史；复用同一快照内容，内容寻址去重）。
         let restored_entry =
-            workspace::timeline::append_node(&conn, &doc, "restore", &snapshot_ref, Some("还原"))
+            workspace::timeline::append_node(&conn, &doc, "restore", &snapshot_ref, Some(&restore_label))
                 .map_err(|e| IpcError::new("WS_DB_ERROR", &e.to_string(), true, false))?;
         // 还原后磁盘基准已变：自动失效该文档下陈旧的 pending diff，避免旧卡继续作用于已还原版本。
         let pending_for_doc: Vec<String> = de::lifecycle::list_pending(&conn, &ws.workspace_id)

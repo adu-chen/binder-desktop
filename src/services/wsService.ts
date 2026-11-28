@@ -60,33 +60,44 @@ export async function saveDoc(
   return res.baseline;
 }
 
+function notifyTimelineChanged(path?: string): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("binder:timeline-changed", { detail: { path } }));
+  }
+}
+
 /** 新建文档（ws.create_doc，守界，已存在拒绝 WS_EXISTS）。回新文件 rel_path。 */
 export async function createDoc(relPath: string, content = ""): Promise<string> {
   const r = await callCommand<{ rel_path: string }>("ws.create_doc", { relPath, content });
+  notifyTimelineChanged(r.rel_path);
   return r.rel_path;
 }
 
 /** 新建目录（ws.create_folder，守界；目标已为目录则幂等成功，目标为文件拒绝）。回 rel_path。 */
 export async function createFolder(relPath: string): Promise<string> {
   const r = await callCommand<{ rel_path: string }>("ws.create_folder", { relPath });
+  notifyTimelineChanged(r.rel_path);
   return r.rel_path;
 }
 
 /** 重命名/移动文档（ws.rename_doc，守界，目标已存在拒绝）。回新 rel_path。 */
 export async function renameDoc(relPath: string, newRelPath: string): Promise<string> {
   const r = await callCommand<{ rel_path: string }>("ws.rename_doc", { relPath, newRelPath });
+  notifyTimelineChanged(r.rel_path);
   return r.rel_path;
 }
 
 /** 删除文档（ws.delete_doc，守界，不存在拒绝）。 */
 export async function deleteDoc(relPath: string): Promise<void> {
   await callCommand("ws.delete_doc", { relPath });
+  notifyTimelineChanged(relPath);
 }
 
 /** 删除目录（ws.delete_folder，守界，两级语义）：mode=empty 仅删空目录（非空拒 WS_NOT_EMPTY），
  *  mode=recursive 递归删除；不存在/目标为文件拒绝。 */
 export async function deleteFolder(relPath: string, mode: "empty" | "recursive"): Promise<void> {
   await callCommand("ws.delete_folder", { relPath, mode });
+  notifyTimelineChanged(relPath);
 }
 
 export interface SearchHitDto {
@@ -104,6 +115,10 @@ export async function searchDocs(query: string): Promise<SearchHitDto[]> {
 export interface TimelineEntryDto {
   entry_id: string;
   entry_kind: "document" | "workspace_operation";
+  source_kind?: "save" | "apply" | "restore";
+  action_label?: string;
+  status_label?: string;
+  affected_count?: number;
   target: { rel_path: string; doc_type: string };
   version_seq: number;
   label: string | null;
@@ -111,14 +126,46 @@ export interface TimelineEntryDto {
   recoverable?: boolean;
 }
 
-/** 列文档时间轴节点（ws.list_timeline，version_seq 升序，BR-WS-DATA-002）。 */
-export async function listTimeline(relPath?: string | null): Promise<TimelineEntryDto[]> {
-  return callCommand<TimelineEntryDto[]>("ws.list_timeline", relPath ? { relPath } : {});
+export interface TimelineOperationDetailDto {
+  action_label: string;
+  status_label: string;
+  summary: string;
+  restore_kind: string;
+  before_paths: string[];
+  after_paths: string[];
+  affected_count: number;
+  receipt_count: number;
+  compensation_count: number;
+  recoverable: boolean;
 }
 
-/** 预览节点版本内容（ws.preview_node，SM-WS-03 Previewing）。 */
+export interface TimelinePreviewDto {
+  content: string;
+  entry_kind?: "document" | "workspace_operation";
+  byte_len?: number;
+  version_seq?: number | null;
+  operation_detail?: TimelineOperationDetailDto;
+}
+
+/** 列文档/工作区时间轴节点（ws.list_timeline，BR-WS-DATA-002 / BR-WS-DATA-003）。 */
+export async function listTimeline(
+  relPath?: string | null,
+  opts?: { entryKind?: "all" | "document" | "workspace_operation" },
+): Promise<TimelineEntryDto[]> {
+  const params: Record<string, unknown> = {};
+  if (relPath) params.relPath = relPath;
+  if (opts?.entryKind && opts.entryKind !== "all") params.entryKind = opts.entryKind;
+  return callCommand<TimelineEntryDto[]>("ws.list_timeline", params);
+}
+
+/** 预览节点版本内容与结构化详情（ws.preview_node，SM-WS-03 Previewing）。 */
+export async function previewNodeDetail(entryId: string): Promise<TimelinePreviewDto> {
+  return callCommand<TimelinePreviewDto>("ws.preview_node", { entryId });
+}
+
+/** 预览节点版本内容文本（兼容旧调用方）。 */
 export async function previewNode(entryId: string): Promise<string> {
-  const r = await callCommand<{ content: string }>("ws.preview_node", { entryId });
+  const r = await previewNodeDetail(entryId);
   return r.content;
 }
 
