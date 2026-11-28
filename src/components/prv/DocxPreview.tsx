@@ -365,8 +365,14 @@ function renderRunNode(
     );
   }
 
+  const firstCommentId = run.commentIds?.[0];
   return (
-    <span key={key} style={style} title={run.link?.tooltip || run.link?.href}>
+    <span
+      key={key}
+      data-docx-comment-id={firstCommentId}
+      style={firstCommentId ? { ...style, cursor: "pointer" } : style}
+      title={run.link?.tooltip || run.link?.href || (firstCommentId ? "点击查看批注" : undefined)}
+    >
       {displayText.split("\f").map((part,index)=><Fragment key={index}>{index>0&&<br className="doc-page-br"/>}{part}</Fragment>)}
     </span>
   );
@@ -1095,6 +1101,61 @@ function DocxBlockView({
  * rules:    BR-PRV-DATA-001, BR-PRV-DATA-002
  * boundary: in=docRelativePathAndZoom | out=fixedSectionPagesOrExplicitLayoutFailure(readOnlyZeroLibreOffice) | delegate=measurePreviewPages
  */
+function pageBorderCssStyle(val: string | undefined): string {
+  const v = (val ?? "single").toLowerCase();
+  if (v === "double" || v.includes("thinthick") || v.includes("thickthin")) return "double";
+  if (v.includes("dash")) return "dashed";
+  if (v.includes("dot")) return "dotted";
+  return "solid";
+}
+
+function pageBorderOverlayStyle(
+  section: DocxPreviewDocument["sections"][number] | undefined,
+  frame: { width: number; height: number; top: number; right: number; bottom: number; left: number },
+  pageIndex: number,
+): CSSProperties | null {
+  const settings = section?.settings;
+  if (!settings?.pageBorder || !settings.pageBorderProps) return null;
+  const bp = settings.pageBorderProps;
+  if (bp.display === "firstPage" && pageIndex > 0) return null;
+  if (bp.display === "notFirstPage" && pageIndex === 0) return null;
+
+  const defaultHex = bp.color && bp.color !== "auto" ? `#${bp.color.replace(/^#/, "")}` : "#334155";
+  const sideBorder = (sideKey: "top" | "right" | "bottom" | "left"): string | undefined => {
+    const s = bp.sides?.[sideKey];
+    if (bp.sides && !s) return undefined;
+    const wPt = Math.max(0.75, s?.widthPt ?? bp.widthPt ?? 1);
+    const color = s?.color && s.color !== "auto" ? `#${s.color.replace(/^#/, "")}` : defaultHex;
+    return `${wPt.toFixed(2)}pt ${pageBorderCssStyle(s?.val)} ${color}`;
+  };
+  const bt = sideBorder("top");
+  const br = sideBorder("right");
+  const bb = sideBorder("bottom");
+  const bl = sideBorder("left");
+  if (!bt && !br && !bb && !bl) return null;
+
+  const spacePx = Math.round(((bp.spacePt ?? 24) * 96) / 72);
+  const fromText = bp.offsetFrom === "text";
+  const top = fromText ? Math.max(4, frame.top - spacePx) : Math.max(4, spacePx);
+  const right = fromText ? Math.max(4, frame.right - spacePx) : Math.max(4, spacePx);
+  const bottom = fromText ? Math.max(4, frame.bottom - spacePx) : Math.max(4, spacePx);
+  const left = fromText ? Math.max(4, frame.left - spacePx) : Math.max(4, spacePx);
+
+  return {
+    position: "absolute",
+    top,
+    right,
+    bottom,
+    left,
+    pointerEvents: "none",
+    boxSizing: "border-box",
+    ...(bt ? { borderTop: bt } : {}),
+    ...(br ? { borderRight: br } : {}),
+    ...(bb ? { borderBottom: bb } : {}),
+    ...(bl ? { borderLeft: bl } : {}),
+  };
+}
+
 export function DocxPreview({
   path,
   zoom = 1,
@@ -1119,6 +1180,8 @@ export function DocxPreview({
   const [layout, setLayout] = useState<ComputedLayout>({ frames: [], sourceBlocks: [], totalPages: 1 });
   const [currentPage, setCurrentPage] = useState(1);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
 
   const measureFlowRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -1366,6 +1429,7 @@ export function DocxPreview({
   }
 
   const allNotes = [...(doc.parsed.footnotes ?? []), ...(doc.parsed.endnotes ?? [])];
+  const allComments = doc.parsed.comments ?? [];
   const substitutionEntries = Array.from(doc.fontSubstitutions.entries());
 
   return (
@@ -1415,6 +1479,13 @@ export function DocxPreview({
       {/* Fixed pages consume the measured fragments; zoom never reflows their text. */}
       <div ref={canvasRef} className="docx-preview-canvas" onScroll={handleCanvasScroll} onClick={(event) => {
         if (!(event.target instanceof Element)) return;
+        const commentHit = event.target.closest<HTMLElement>("[data-docx-comment-id]");
+        const commentId = commentHit?.dataset.docxCommentId;
+        if (commentId && allComments.length > 0) {
+          setActiveCommentId(commentId);
+          setCommentsOpen(true);
+          return;
+        }
         const entry = event.target.closest<HTMLElement>("[data-docx-toc-target]");
         const target = entry?.dataset.docxTocTarget;
         if (target === undefined) return;
@@ -1425,9 +1496,11 @@ export function DocxPreview({
           <article ref={paperRef} data-testid="docx-paper-sheet" style={{transform:`scale(${zoom>0?zoom:1})`,transformOrigin:"top left",width:Math.max(pageBox.width,...layout.frames.map(f=>f.width))}}>
             {layout.frames.map((frame,index)=>{
               const watermark = frame.header?.watermark ?? frame.footer?.watermark;
+              const pageBorderStyle = pageBorderOverlayStyle(doc.sections[frame.section], frame, index);
               return <Fragment key={index}>
               {index>0&&<div data-testid="docx-page-seam" data-docx-page-seam={index+1} style={{height:22}}/>}
               <section className="docx-paper-sheet-flow" data-layout-page={index+1} style={{position:"relative",marginLeft:"auto",marginRight:"auto",width:frame.width,height:frame.height,overflow:"hidden",backgroundColor:doc.pageColor?`#${doc.pageColor}`:"#fff"}}>
+                {pageBorderStyle&&<div className="docx-page-border" data-testid="docx-page-border" aria-hidden="true" style={pageBorderStyle}/>}
                 <div style={{position:"absolute",left:frame.left,top:twipsToPx(doc.metadata.sections[frame.section].headerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="header" doc={doc} totalPages={layout.totalPages}/></div>
                 {watermark&&<div className="docx-watermark" aria-hidden="true">{watermark}</div>}
                 <FrozenPageBody frame={frame} sourceBlocks={layout.sourceBlocks} doc={doc} tocPageLabels={tocPageLabels}/>
@@ -1437,6 +1510,36 @@ export function DocxPreview({
           </article>
         </div>
       </div>
+
+      {/* 只读批注折叠抽屉（点击批注高亮或底部「批注」按钮展开查看作者与正文） */}
+      {allComments.length > 0 && commentsOpen && (
+        <div className="docx-notes-drawer" data-testid="docx-comments-drawer" role="region" aria-label="文档批注">
+          <div className="docx-notes-hd">
+            <span>批注（{allComments.length}）</span>
+            <button type="button" className="pptx-nav-btn" onClick={() => setCommentsOpen(false)}>
+              收起
+            </button>
+          </div>
+          <div className="docx-notes-body">
+            {allComments.map((c, idx) => {
+              const isActive = activeCommentId === c.id;
+              return (
+                <div
+                  key={`${c.id}-${idx}`}
+                  className="docx-note-item"
+                  data-comment-id={c.id}
+                  style={isActive ? { backgroundColor: "#fef3c7", borderRadius: 4, padding: "2px 6px" } : undefined}
+                >
+                  <strong>{c.author || "匿名"}</strong>
+                  {c.date ? <span style={{ marginLeft: 6, fontSize: "0.85em", opacity: 0.7 }}>{c.date.slice(0, 10)}</span> : null}
+                  {"："}
+                  {c.text}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
 
       {/* 脚注/尾注折叠抽屉（当文档含脚注/尾注时可展开查看） */}
@@ -1493,6 +1596,15 @@ export function DocxPreview({
                 100%
               </button>
             </>
+          )}
+          {allComments.length > 0 && (
+            <button
+              type="button"
+              className={`pptx-nav-btn${commentsOpen ? " is-active" : ""}`}
+              onClick={() => setCommentsOpen((v) => !v)}
+            >
+              批注 ({allComments.length})
+            </button>
           )}
           {allNotes.length > 0 && (
             <button

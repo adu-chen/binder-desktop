@@ -2966,4 +2966,69 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(outXml).toContain("已编辑带脚注正文");
     expect(outXml).toContain('<w:footnoteReference w:id="1"/>');
   });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-003
+  it("预览图表渲染支持折线/饼图/面积/散点/堆叠柱状图 SVG，w:pgBorders 输出编辑器页面边框 CSS", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { renderChartDisplay } = await import("../../prv/chartDisplayRender");
+    const { parseDocx, buildDocxStylesCss, readSections } = await import("../../../docxEngine/index");
+
+    for (const sample of [
+      { kind: "line" as const, expectedKind: "line" },
+      { kind: "pie" as const, expectedKind: "pie" },
+      { kind: "area" as const, expectedKind: "area" },
+      { kind: "scatter" as const, expectedKind: "scatter" },
+      { kind: "bar" as const, grouping: "stacked" as const, expectedKind: "column" },
+    ]) {
+      const html = renderToStaticMarkup(
+        renderChartDisplay(
+          {
+            partPath: "word/charts/chart1.xml",
+            kind: sample.kind,
+            grouping: sample.grouping,
+            title: `测试-${sample.kind}`,
+            categories: ["Q1", "Q2", "Q3"],
+            series: [{ name: "S1", color: "156082", values: [120, 480, 1480] }],
+          },
+          "#111827",
+        ) as React.ReactElement,
+      );
+      expect(html).toContain(`data-chart-kind="${sample.expectedKind}"`);
+      expect(html).toContain("<svg");
+      expect(html).toContain(`测试-${sample.kind}`);
+    }
+
+    // w:pgBorders → buildDocxStylesCss 输出纸张边框规则
+    const zip = new JSZip();
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body>` +
+        "<w:p><w:r><w:t>带页面边框文档</w:t></w:r></w:p>" +
+        '<w:sectPr><w:pgBorders w:offsetFrom="page">' +
+        '<w:top w:val="double" w:sz="12" w:space="24" w:color="156082"/>' +
+        '<w:bottom w:val="double" w:sz="12" w:space="24" w:color="156082"/>' +
+        '<w:left w:val="single" w:sz="8" w:space="24" w:color="156082"/>' +
+        '<w:right w:val="single" w:sz="8" w:space="24" w:color="156082"/>' +
+        "</w:pgBorders></w:sectPr></w:body></w:document>",
+    );
+    const parsed = await parseDocx(await zip.generateAsync({ type: "uint8array" }));
+    const css = buildDocxStylesCss(parsed.styles, readSections(parsed));
+    expect(css).toContain(".ProseMirror.rm-paginated{");
+    expect(css).toContain("border-top:1.50pt double #156082");
+    expect(css).toContain("border-left:1.00pt solid #156082");
+  });
 });

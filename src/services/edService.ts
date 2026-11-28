@@ -26,6 +26,7 @@ import {
   buildDocxStylesCss,
   patchDocxFromPmJson,
   peekDocxV2PatchOptions,
+  readSections,
   setDocxV2BaseSession,
 } from "../docxEngine/index";
 import { clearDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
@@ -274,7 +275,7 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
           pkg.bytes,
           doc,
           parsedCommentsToV2Items(parsed.comments),
-          buildDocxStylesCss(parsed.styles),
+          buildDocxStylesCss(parsed.styles, readSections(parsed)),
         );
         const pmContent = JSON.stringify(doc);
         return {
@@ -304,7 +305,7 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
         let stylesCss: string | undefined;
         try {
           const parsed = await parseDocx(pkg.bytes);
-          stylesCss = buildDocxStylesCss(parsed.styles);
+          stylesCss = buildDocxStylesCss(parsed.styles, readSections(parsed));
         } catch {
           // 样式表解析失败不阻断脏草稿正文恢复
         }
@@ -513,7 +514,7 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
         pkg.bytes,
         doc,
         parsedCommentsToV2Items(parsed.comments),
-        buildDocxStylesCss(parsed.styles),
+        buildDocxStylesCss(parsed.styles, readSections(parsed)),
       );
       clearDocProjection(relPath);
       markTiming("open:end");
@@ -1158,7 +1159,7 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
         pkg.bytes,
         doc,
         parsedCommentsToV2Items(parsed.comments),
-        buildDocxStylesCss(parsed.styles),
+        buildDocxStylesCss(parsed.styles, readSections(parsed)),
       );
       clearDocProjection(targetPath);
       const pmContent = JSON.stringify(doc);

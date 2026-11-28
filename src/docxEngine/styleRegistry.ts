@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/core";
-import type { StyleInfo } from "./types";
+import type { SectionInfo, StyleInfo } from "./types";
 
 export type BuiltinStyleId =
   | "Normal"
@@ -301,15 +301,48 @@ function isQuoteStyleName(name: string): boolean {
   return norm === "quote" || norm === "intensequote" || norm === "blocktext" || norm === "blockquote";
 }
 
+function ooxmlBorderValToCss(val: string | undefined): string {
+  const v = (val ?? "single").toLowerCase();
+  if (v === "double" || v.includes("thinthick") || v.includes("thickthin")) return "double";
+  if (v.includes("dash")) return "dashed";
+  if (v.includes("dot")) return "dotted";
+  return "solid";
+}
+
 /**
- * 根据 `word/styles.xml` 解析出的 `StyleInfo` 表生成编辑器作用域 CSS：
+ * 根据 `word/styles.xml` 解析出的 `StyleInfo` 表（及可选节属性 `sections`）生成编辑器作用域 CSS：
  * - 按 `[data-ooxml-style-id="<id>"]` 还原样式表继承的字体颜色、斜体、粗体、标题字号、装饰线、大小写；
  * - 对 DOCX 引用块（`blockquote[data-ooxml-style-id]`）按真实 `w:pBdr`/`w:shd`/`w:ind` 覆盖默认 Markdown 金色引用样式；
+ * - 按 `[data-ooxml-tbl-style-id="<id>"]` 还原表格样式表级首行/斑马纹/边框；
+ * - 若文档首节含 `w:pgBorders`（`pageBorderProps`），为编辑纸张注入对应页面边框；
  * - 颜色规则限定在 `.editor-paper:not(.ed-dark-page)` 下以保证深色护眼模式可读性。
  */
-export function buildDocxStylesCss(styles: ReadonlyMap<string, StyleInfo> | undefined): string {
-  if (!styles || styles.size === 0) return "";
+export function buildDocxStylesCss(
+  styles: ReadonlyMap<string, StyleInfo> | undefined,
+  sections?: readonly SectionInfo[],
+): string {
   const rules: string[] = [];
+  const firstSec = sections?.[0]?.settings;
+  if (firstSec?.pageBorder && firstSec.pageBorderProps) {
+    const bp = firstSec.pageBorderProps;
+    const defaultHex = (bp.color && bp.color !== "auto" ? normalizeHex6(bp.color) : null) ?? "334155";
+    const sideCss = (sideKey: "top" | "right" | "bottom" | "left"): string | null => {
+      const s = bp.sides?.[sideKey];
+      if (bp.sides && !s) return null;
+      const wPt = Math.max(0.75, s?.widthPt ?? bp.widthPt ?? 1);
+      const hex = (s?.color && s.color !== "auto" ? normalizeHex6(s.color) : null) ?? defaultHex;
+      return `${wPt.toFixed(2)}pt ${ooxmlBorderValToCss(s?.val)} #${hex}`;
+    };
+    const bDecls: string[] = [];
+    for (const sideKey of ["top", "right", "bottom", "left"] as const) {
+      const cssVal = sideCss(sideKey);
+      if (cssVal) bDecls.push(`border-${sideKey}:${cssVal}`);
+    }
+    if (bDecls.length) {
+      rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror.rm-paginated{${bDecls.join(";")};}`);
+    }
+  }
+  if (!styles || styles.size === 0) return rules.join("\n");
   for (const style of styles.values()) {
     if (style.type === "table" && style.tableDisplay) {
       const td = style.tableDisplay;
