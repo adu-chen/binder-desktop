@@ -2436,9 +2436,19 @@ export async function patchDocxFromPmJson(
     zip.file(relsPath, updated.relsXml);
   }
 
+  // 大文件写回优化：已压缩二进制媒体（PNG/JPEG/WebP/字体/内嵌包）采用 STORE 透传，避免重复 DEFLATE 耗尽主线程 CPU
+  const PRECOMPRESSED_ENTRY_RE = /\.(?:png|jpe?g|gif|webp|avif|mp4|zip|xlsx|pptx|docx|woff2?)$/i;
+  zip.forEach((relativePath, entry) => {
+    if (!entry.dir && PRECOMPRESSED_ENTRY_RE.test(relativePath)) {
+      const mutable = entry as unknown as { options?: { compression?: string } };
+      if (mutable.options) mutable.options.compression = "STORE";
+    }
+  });
+
   const bytes = await zip.generateAsync({
     type: "uint8array",
     compression: "DEFLATE",
+    compressionOptions: { level: 3 },
   });
 
   return {

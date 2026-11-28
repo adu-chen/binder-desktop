@@ -123,7 +123,7 @@ import {
 import {
   getDocxV2Session,
 } from "../../docxEngine/index";
-import { updateDocxV2PmDoc } from "../../docxEngine/v2SessionStore";
+import { getDocxV2StylesCss, updateDocxV2PmDoc } from "../../docxEngine/v2SessionStore";
 import { preparePrintInternalLinks } from "./printLinks";
 import { PasteOptionsChip } from "./PasteOptionsChip";
 import {
@@ -1585,7 +1585,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       if (ed.openPath && ed.editFormat === "html") {
         const { doc, schema } = activeEditor.state;
         clearDocProjection(ed.openPath);
-        updateDocxV2PmDoc(ed.openPath, activeEditor.getJSON());
+        updateDocxV2PmDoc(ed.openPath, () => activeEditor.getJSON());
         edStore.updateEditorRevision(ed.openPath, () => getHTMLFromFragment(doc.content, schema));
       } else {
         if (ed.openPath) {
@@ -3586,7 +3586,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onDropCapture={htmlSourceMode ? undefined : handlePaperImageDrop}
       >
         {editFormat === "html" && openPath && (() => {
-          const css = getDocxV2Session(openPath)?.stylesCss;
+          const css = getDocxV2StylesCss(openPath);
           return css ? <style data-docx-styles="1">{css}</style> : null;
         })()}
         {ribbonOverlayHeight > 0 && (

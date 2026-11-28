@@ -1156,6 +1156,21 @@ function pageBorderOverlayStyle(
   };
 }
 
+/** 预览页数超过该阈值时启用视口分页虚拟化，仅挂载当前页前后 ±PREVIEW_VIRTUAL_OVERSCAN 页的 DOM 内容。 */
+export const PREVIEW_VIRTUAL_PAGE_THRESHOLD = 8;
+export const PREVIEW_VIRTUAL_OVERSCAN = 2;
+
+export function isPreviewPageMounted(
+  pageIndex: number,
+  currentPage: number,
+  totalPages: number,
+  overscan = PREVIEW_VIRTUAL_OVERSCAN,
+): boolean {
+  if (totalPages <= PREVIEW_VIRTUAL_PAGE_THRESHOLD) return true;
+  const activeIdx = Math.max(0, Math.min(totalPages - 1, currentPage - 1));
+  return Math.abs(pageIndex - activeIdx) <= overscan;
+}
+
 export function DocxPreview({
   path,
   zoom = 1,
@@ -1489,22 +1504,40 @@ export function DocxPreview({
         const entry = event.target.closest<HTMLElement>("[data-docx-toc-target]");
         const target = entry?.dataset.docxTocTarget;
         if (target === undefined) return;
-        paperRef.current?.querySelector<HTMLElement>(`[data-idx="${target}"]`)
-          ?.scrollIntoView({ block: "start", behavior: "smooth" });
+        const mountedEl = paperRef.current?.querySelector<HTMLElement>(`[data-idx="${target}"]`);
+        if (mountedEl) {
+          mountedEl.scrollIntoView({ block: "start", behavior: "smooth" });
+          return;
+        }
+        const src = layout.sourceBlocks.find((b) => b.el.dataset.idx === target);
+        if (src) {
+          const frameIdx = layout.frames.findIndex((f) => src.top >= f.slice.start && src.top < f.slice.end);
+          if (frameIdx >= 0) scrollToPage(frameIdx + 1);
+        }
       }}>
         <div className="docx-paper-zoom-host" style={{width:Math.max(pageBox.width,...layout.frames.map(f=>f.width))*zoom,height:layout.frames.reduce((sum,f)=>sum+f.height+22,0)*zoom}}>
           <article ref={paperRef} data-testid="docx-paper-sheet" style={{transform:`scale(${zoom>0?zoom:1})`,transformOrigin:"top left",width:Math.max(pageBox.width,...layout.frames.map(f=>f.width))}}>
             {layout.frames.map((frame,index)=>{
-              const watermark = frame.header?.watermark ?? frame.footer?.watermark;
-              const pageBorderStyle = pageBorderOverlayStyle(doc.sections[frame.section], frame, index);
+              const mounted = isPreviewPageMounted(index, currentPage, layout.frames.length);
+              const watermark = mounted ? (frame.header?.watermark ?? frame.footer?.watermark) : undefined;
+              const pageBorderStyle = mounted ? pageBorderOverlayStyle(doc.sections[frame.section], frame, index) : null;
               return <Fragment key={index}>
               {index>0&&<div data-testid="docx-page-seam" data-docx-page-seam={index+1} style={{height:22}}/>}
-              <section className="docx-paper-sheet-flow" data-layout-page={index+1} style={{position:"relative",marginLeft:"auto",marginRight:"auto",width:frame.width,height:frame.height,overflow:"hidden",backgroundColor:doc.pageColor?`#${doc.pageColor}`:"#fff"}}>
-                {pageBorderStyle&&<div className="docx-page-border" data-testid="docx-page-border" aria-hidden="true" style={pageBorderStyle}/>}
-                <div style={{position:"absolute",left:frame.left,top:twipsToPx(doc.metadata.sections[frame.section].headerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="header" doc={doc} totalPages={layout.totalPages}/></div>
-                {watermark&&<div className="docx-watermark" aria-hidden="true">{watermark}</div>}
-                <FrozenPageBody frame={frame} sourceBlocks={layout.sourceBlocks} doc={doc} tocPageLabels={tocPageLabels}/>
-                <div style={{position:"absolute",left:frame.left,bottom:twipsToPx(doc.metadata.sections[frame.section].footerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="footer" doc={doc} totalPages={layout.totalPages}/></div>
+              <section
+                className={`docx-paper-sheet-flow${mounted ? "" : " docx-paper-sheet-placeholder"}`}
+                data-layout-page={index+1}
+                data-virtual-placeholder={mounted ? undefined : "1"}
+                style={{position:"relative",marginLeft:"auto",marginRight:"auto",width:frame.width,height:frame.height,overflow:"hidden",backgroundColor:doc.pageColor?`#${doc.pageColor}`:"#fff"}}
+              >
+                {mounted && (
+                  <>
+                    {pageBorderStyle&&<div className="docx-page-border" data-testid="docx-page-border" aria-hidden="true" style={pageBorderStyle}/>}
+                    <div style={{position:"absolute",left:frame.left,top:twipsToPx(doc.metadata.sections[frame.section].headerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="header" doc={doc} totalPages={layout.totalPages}/></div>
+                    {watermark&&<div className="docx-watermark" aria-hidden="true">{watermark}</div>}
+                    <FrozenPageBody frame={frame} sourceBlocks={layout.sourceBlocks} doc={doc} tocPageLabels={tocPageLabels}/>
+                    <div style={{position:"absolute",left:frame.left,bottom:twipsToPx(doc.metadata.sections[frame.section].footerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="footer" doc={doc} totalPages={layout.totalPages}/></div>
+                  </>
+                )}
               </section>
             </Fragment>;})}
           </article>

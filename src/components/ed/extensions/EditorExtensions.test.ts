@@ -3031,4 +3031,68 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(css).toContain("border-top:1.50pt double #156082");
     expect(css).toContain("border-left:1.00pt solid #156082");
   });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-003
+  it("大文件治理优化：预览视口虚拟化窗口、惰性 PM 采样零击键序列化、以及媒体 STORE 快速打包", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { isPreviewPageMounted } = await import("../../prv/DocxPreview");
+    const {
+      clearDocxV2Session,
+      getDocxV2Session,
+      getDocxV2StylesCss,
+      setDocxV2BaseSession,
+      updateDocxV2PmDoc,
+    } = await import("../../../docxEngine/v2SessionStore");
+    const { patchDocxFromPmJson } = await import("../../../docxEngine/index");
+
+    // 1) 视口虚拟化：<=8 页全挂，>8 页仅挂载当前页前后 ±2 页
+    expect(isPreviewPageMounted(0, 1, 6)).toBe(true);
+    expect(isPreviewPageMounted(5, 1, 6)).toBe(true);
+    expect(isPreviewPageMounted(0, 10, 50)).toBe(false);
+    expect(isPreviewPageMounted(7, 10, 50)).toBe(true); // page 8 (active index 9 - 2)
+    expect(isPreviewPageMounted(9, 10, 50)).toBe(true); // page 10
+    expect(isPreviewPageMounted(11, 10, 50)).toBe(true); // page 12 (active index 9 + 2)
+    expect(isPreviewPageMounted(12, 10, 50)).toBe(false);
+
+    // 2) 惰性 PM 采样：多次击键不触发 getJSON，读 stylesCss 不触发 getJSON，首次 getDocxV2Session 仅触发一次并缓存
+    const p = "large-lazy-test.draft.docx";
+    let calls = 0;
+    try {
+      setDocxV2BaseSession(p, new Uint8Array([1, 2, 3]), null, undefined, ".test{}");
+      updateDocxV2PmDoc(p, () => {
+        calls += 1;
+        return { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "v1" }] }] };
+      });
+      updateDocxV2PmDoc(p, () => {
+        calls += 1;
+        return { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "v2" }] }] };
+      });
+      expect(getDocxV2StylesCss(p)).toBe(".test{}");
+      expect(calls).toBe(0);
+      const sess1 = getDocxV2Session(p);
+      expect(calls).toBe(1);
+      expect(JSON.stringify(sess1?.pmDoc)).toContain("v2");
+      const sess2 = getDocxV2Session(p);
+      expect(calls).toBe(1);
+      expect(sess2?.pmDoc).toBe(sess1?.pmDoc);
+    } finally {
+      clearDocxV2Session(p);
+    }
+
+    // 3) 含 PNG 媒体包的快速写回产物仍为完整有效 ZIP
+    const zip = new JSZip();
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    zip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    zip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body><w:p><w:r><w:t>原文</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`);
+    zip.file("word/media/image1.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    const base = await zip.generateAsync({ type: "uint8array" });
+    const out = await patchDocxFromPmJson(base, {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "新文" }] }],
+    });
+    const outZip = await JSZip.loadAsync(out.bytes);
+    expect(await outZip.file("word/document.xml")!.async("string")).toContain("新文");
+    expect((await outZip.file("word/media/image1.png")!.async("uint8array")).length).toBe(8);
+  });
 });

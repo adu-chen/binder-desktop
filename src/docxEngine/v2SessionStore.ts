@@ -20,6 +20,8 @@ export interface DocxV2SessionEntry {
   initialPmDoc: JSONContent | null;
   /** 编辑器最新实时 ProseMirror JSON（供切标签、重载与后台 saveAll 零 HTML 保存）。 */
   pmDoc: JSONContent | null;
+  /** 惰性 PM JSON 采样器：长文档每次击键只挂轻量闭包，读取时按需 materialize 并缓存。 */
+  pendingPmDocGetter?: (() => JSONContent) | null;
   styleOverrides: Record<string, DocxStylePatch>;
   headerFooterOverrides: Record<
     string,
@@ -66,15 +68,35 @@ export function setDocxV2BaseSession(
   });
 }
 
-/** 同步当前 BDocx 会话的实时 ProseMirror JSON（供切标签恢复与后台 saveAll 零 HTML 写回）。 */
-export function updateDocxV2PmDoc(relPath: string, pmDoc: JSONContent): void {
+/** 同步当前 BDocx 会话的实时 ProseMirror JSON（支持惰性 getter，长文档击键零全树序列化开销）。 */
+export function updateDocxV2PmDoc(relPath: string, pmDocOrGetter: JSONContent | (() => JSONContent)): void {
   const existing = sessions.get(relPath);
   if (!existing) return;
-  existing.pmDoc = pmDoc;
+  if (typeof pmDocOrGetter === "function") {
+    existing.pendingPmDocGetter = pmDocOrGetter;
+  } else {
+    existing.pendingPmDocGetter = null;
+    existing.pmDoc = pmDocOrGetter;
+  }
 }
 
 export function getDocxV2Session(relPath: string): DocxV2SessionEntry | null {
-  return sessions.get(relPath) ?? null;
+  const existing = sessions.get(relPath);
+  if (!existing) return null;
+  if (existing.pendingPmDocGetter) {
+    const getter = existing.pendingPmDocGetter;
+    existing.pendingPmDocGetter = null;
+    try {
+      existing.pmDoc = getter();
+    } catch {
+      // 编辑器已销毁时保留上次缓存的 pmDoc
+    }
+  }
+  return existing;
+}
+
+export function getDocxV2StylesCss(relPath: string): string | undefined {
+  return sessions.get(relPath)?.stylesCss;
 }
 
 export function clearDocxV2Session(relPath: string): void {
