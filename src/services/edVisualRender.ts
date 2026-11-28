@@ -100,6 +100,7 @@ export interface VisualRenderError {
 }
 
 const MAX_VISUAL_SPEC_BYTES = 32_768;
+const MAX_RENDERED_SVG_BYTES = 512_000;
 const DEFAULT_WIDTH_PX = 520;
 const DEFAULT_HEIGHT_PX = 320;
 
@@ -107,10 +108,13 @@ let mermaidInitialized = false;
 let renderSeq = 0;
 
 /** 严格清洗受限 SVG：拒绝脚本、外部引用、事件处理器与 foreignObject。 */
-export function sanitizeSvgMarkup(rawSvg: string): { ok: true; svg: string } | { ok: false; reason: string } {
+export function sanitizeSvgMarkup(
+  rawSvg: string,
+  maxBytes = MAX_VISUAL_SPEC_BYTES,
+): { ok: true; svg: string } | { ok: false; reason: string } {
   const trimmed = rawSvg.trim();
   if (!trimmed) return { ok: false, reason: "ED_VISUAL_SPEC_EMPTY" };
-  if (trimmed.length > MAX_VISUAL_SPEC_BYTES) return { ok: false, reason: "ED_VISUAL_SPEC_TOO_LARGE" };
+  if (trimmed.length > maxBytes) return { ok: false, reason: "ED_VISUAL_SPEC_TOO_LARGE" };
   const lower = trimmed.toLowerCase();
   if (!lower.includes("<svg") || !lower.includes("</svg>")) {
     return { ok: false, reason: "ED_VISUAL_SVG_INVALID_ROOT" };
@@ -228,13 +232,20 @@ export async function renderVisualAssetToDataUrl(
           startOnLoad: false,
           securityLevel: "strict",
           theme: "default",
+          htmlLabels: false,
+          flowchart: { htmlLabels: false },
+          class: { htmlLabels: false },
           fontFamily: "system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif",
         });
         mermaidInitialized = true;
       }
       const id = `binder-visual-${Date.now()}-${++renderSeq}`;
       const rendered = await mermaid.render(id, trimmed);
-      const sanitized = sanitizeSvgMarkup(rendered.svg);
+      // Mermaid v11 在部分图类型（如空边标签）仍可能输出空 <foreignObject .../> 占位，移除后走严格安全校验
+      const cleanedMermaidSvg = rendered.svg
+        .replace(/<foreignObject\b[^>]*>\s*(?:<div[^>]*>\s*<\/div>\s*)?<\/foreignObject>/gi, "")
+        .replace(/<foreignObject\b[^>]*\/>/gi, "");
+      const sanitized = sanitizeSvgMarkup(cleanedMermaidSvg, MAX_RENDERED_SVG_BYTES);
       if (!sanitized.ok) return sanitized;
       svgMarkup = sanitized.svg;
     } catch {

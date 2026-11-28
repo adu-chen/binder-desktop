@@ -24,6 +24,20 @@ export const DEFAULT_VISUAL_DIAGRAM_SPEC: VisualDiagramSpec = {
   alt: MERMAID_TEMPLATES[0].alt,
 };
 
+export const DEFAULT_SVG_DIAGRAM_SPEC = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 180" width="480" height="180">
+  <rect x="12" y="12" width="456" height="156" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="34" y="62" width="110" height="56" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="89" y="95" text-anchor="middle" font-size="14" fill="#1E3A8A">输入数据</text>
+  <line x1="144" y1="90" x2="180" y2="90" stroke="#64748B" stroke-width="2"/>
+  <polygon points="180,85 190,90 180,95" fill="#64748B"/>
+  <rect x="190" y="62" width="110" height="56" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+  <text x="245" y="95" text-anchor="middle" font-size="14" fill="#065F46">核心处理</text>
+  <line x1="300" y1="90" x2="336" y2="90" stroke="#64748B" stroke-width="2"/>
+  <polygon points="336,85 346,90 336,95" fill="#64748B"/>
+  <rect x="346" y="62" width="100" height="56" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.5"/>
+  <text x="396" y="95" text-anchor="middle" font-size="14" fill="#92400E">输出结果</text>
+</svg>`;
+
 /** 从图片节点 attrs 解析可二次编辑的视觉图示元数据（mermaid / svg）。 */
 export function parseVisualDiagramSpec(
   visualKind: unknown,
@@ -151,7 +165,21 @@ export function VisualDiagramDialog({ open, onClose, initialSpec, onSubmit }: Vi
             <select
               aria-label="图示源码类型"
               value={kind}
-              onChange={(e) => setKind(e.target.value as RenderableVisualKind)}
+              onChange={(e) => {
+                const nextKind = e.target.value as RenderableVisualKind;
+                setKind(nextKind);
+                if (nextKind === "svg" && !spec.trim().toLowerCase().startsWith("<svg")) {
+                  setSpec(DEFAULT_SVG_DIAGRAM_SPEC);
+                  if (!alt.trim() || MERMAID_TEMPLATES.some((t) => t.alt === alt.trim())) {
+                    setAlt("矢量示意图");
+                  }
+                } else if (nextKind === "mermaid" && (!spec.trim() || spec.trim().toLowerCase().startsWith("<svg"))) {
+                  setSpec(MERMAID_TEMPLATES[0].spec);
+                  if (!alt.trim() || alt.trim() === "矢量示意图") {
+                    setAlt(MERMAID_TEMPLATES[0].alt);
+                  }
+                }
+              }}
             >
               <option value="mermaid">Mermaid 图示</option>
               <option value="svg">受限 SVG</option>
