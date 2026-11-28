@@ -4198,6 +4198,8 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   max-width: 100%;
   box-sizing: border-box;
   border-style: solid;
+  border-width: 1px;
+  border-color: #cbd5e1;
   padding: 6pt 8pt;
 }
 

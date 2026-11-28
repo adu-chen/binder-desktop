@@ -491,14 +491,32 @@ function tryDecodeTextBoxBlock(block: Block, allocBlockId: () => string): JSONCo
   const rawLines = extractParagraphTextsFromXml(txbxInner);
   const nonEmptyOrOne = rawLines.length ? rawLines : [""];
   const vShapeOpen = /<v:shape\b([^>]*)>/.exec(xml)?.[1] ?? "";
+  const vStrokeTag = /<v:stroke\b([^>]*)\/?>/i.exec(xml)?.[1] ?? "";
   const styleRaw = /\bstyle="([^"]+)"/.exec(vShapeOpen)?.[1] ?? "";
   const widthStr = /\bwidth:\s*([^;]+)/i.exec(styleRaw)?.[1]?.trim() ?? "240pt";
   const heightStr = /\bheight:\s*([^;]+)/i.exec(styleRaw)?.[1]?.trim() ?? "96pt";
-  const fill = /\bfillcolor="([^"]+)"/i.exec(vShapeOpen)?.[1];
-  const stroke = /\bstrokecolor="([^"]+)"/i.exec(vShapeOpen)?.[1];
+  const tbDisplay = block.textboxes?.[0];
+  const fill =
+    /\bfillcolor="([^"]+)"/i.exec(vShapeOpen)?.[1]
+    ?? (tbDisplay?.fill ? `#${tbDisplay.fill.replace(/^#/, "")}` : undefined);
+  const strokeOff =
+    /\bstroked="(?:f|false)"/i.test(vShapeOpen)
+    || /\bon="(?:f|false)"/i.test(vStrokeTag);
+  const stroke =
+    /\bcolor="([^"]+)"/i.exec(vStrokeTag)?.[1]
+    ?? /\bstrokecolor="([^"]+)"/i.exec(vShapeOpen)?.[1]
+    ?? (tbDisplay?.borderColor ? `#${tbDisplay.borderColor.replace(/^#/, "")}` : undefined);
+  const strokeWeight =
+    /\bweight="([^"]+)"/i.exec(vStrokeTag)?.[1]?.trim()
+    ?? /\bstrokeweight="([^"]+)"/i.exec(vShapeOpen)?.[1]?.trim();
   const styleParts = [`width:${widthStr}`, `min-height:${heightStr}`];
   if (fill) styleParts.push(`background:${fill}`);
-  if (stroke) styleParts.push(`border-color:${stroke}`);
+  if (strokeOff) {
+    styleParts.push("border:none");
+  } else {
+    if (stroke) styleParts.push(`border-color:${stroke}`);
+    if (strokeWeight) styleParts.push(`border-width:${strokeWeight}`);
+  }
 
   const lines: JSONContent[] = nonEmptyOrOne.map((lineText) => ({
     type: "protectedDocxLine",
@@ -1380,7 +1398,9 @@ export function docxModelToPmJson(
             break;
           }
           const cInline = runsToPmInline(cand.runs);
-          const cAttrs = buildParaAttrs(cand.format, {
+          // 外框四边 w:pBdr 已由 callout 容器承接，子段落不再重复透传 borders（避免内部多出一条底线）
+          const innerFmt = cand.format ? { ...cand.format, borders: undefined } : undefined;
+          const cAttrs = buildParaAttrs(innerFmt, {
             blockId: allocBlockId(),
             docxIndex: cand.docxIndex,
           });

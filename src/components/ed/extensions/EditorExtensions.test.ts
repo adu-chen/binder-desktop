@@ -2720,8 +2720,9 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(css).toContain('[data-ooxml-style-id="2"]{color:#0F4761;}');
     expect(css).toContain('[data-ooxml-style-id="16"]{color:#475569;}');
     expect(css).toContain('[data-ooxml-style-id="16"]{font-style:italic;}');
-    expect(css).toContain('blockquote[data-ooxml-style-id="16"]{border-left:2.25pt solid #94A3B8;padding:2px 0 2px 12pt;margin-left:18.0pt;}');
-    expect(css).toContain('blockquote[data-ooxml-style-id="16"]{background:transparent;}');
+    expect(css).toContain('blockquote[data-ooxml-style-id="16"]');
+    expect(css).toContain('blockquote:has(> [data-ooxml-style-id="16"]){border-left:2.25pt solid #94A3B8;padding:2px 0 2px 12pt;margin-left:18.0pt;}');
+    expect(css).toContain('blockquote:has(> [data-ooxml-style-id="16"]){background:transparent;}');
 
     const { doc } = docxModelToPmJson(parsed);
     const bq = doc.content!.find((n) => n.type === "blockquote");
@@ -2741,5 +2742,54 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     } finally {
       editor.destroy();
     }
+  });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-003
+  it("Callout 内部段落不重复继承外框 borderBottom，VML 文本框解析 <v:stroke> 边框色与线宽", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx, docxModelToPmJson } = await import("../../../docxEngine/index");
+
+    const zip = new JSZip();
+    const NS =
+      'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+      'xmlns:v="urn:schemas-microsoft-com:vml"';
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body>` +
+        // 1) 四边边框提示框 → callout 容器 + 内部段落不得带 borderBottom
+        '<w:p><w:pPr><w:pBdr><w:top w:val="single" w:color="3B82F6" w:sz="8"/><w:left w:val="single" w:color="3B82F6" w:sz="24"/><w:bottom w:val="single" w:color="3B82F6" w:sz="8"/><w:right w:val="single" w:color="3B82F6" w:sz="8"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="EFF6FF"/></w:pPr><w:r><w:t>提示框内容</w:t></w:r></w:p>' +
+        // 2) VML 文本框通过 <v:stroke> 指定边框色与线宽
+        '<w:p><w:r><w:pict><v:shape style="width:420pt;height:54pt" fillcolor="#F0F9FF" filled="t" stroked="t"><v:stroke weight="1.5pt" color="#0284C7"/><v:textbox><w:txbxContent><w:p><w:r><w:t>VML 文本框</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>' +
+        // 3) 无边框 VML 文本框（stroked="f"）
+        '<w:p><w:r><w:pict><v:shape style="width:200pt;height:40pt" fillcolor="#FFFFFF" stroked="f"><v:textbox><w:txbxContent><w:p><w:r><w:t>无边框文本框</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>' +
+        "<w:sectPr/></w:body></w:document>",
+    );
+
+    const parsed = await parseDocx(await zip.generateAsync({ type: "uint8array" }));
+    const { doc } = docxModelToPmJson(parsed);
+    const nodes = doc.content ?? [];
+
+    const callout = nodes.find((n) => n.type === "callout");
+    expect(callout).toBeTruthy();
+    expect(callout?.content?.[0]?.attrs?.borderBottom).toBeUndefined();
+
+    const textboxes = nodes.filter((n) => n.type === "protectedDocxObject" && n.attrs?.docxProtectedKind === "textbox");
+    expect(textboxes).toHaveLength(2);
+    expect(String(textboxes[0]?.attrs?.paperStyle)).toContain("border-color:#0284C7");
+    expect(String(textboxes[0]?.attrs?.paperStyle)).toContain("border-width:1.5pt");
+    expect(String(textboxes[0]?.attrs?.paperStyle)).toContain("background:#F0F9FF");
+    expect(String(textboxes[1]?.attrs?.paperStyle)).toContain("border:none");
   });
 });

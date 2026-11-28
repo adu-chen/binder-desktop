@@ -354,13 +354,15 @@ export function buildDocxStylesCss(styles: ReadonlyMap<string, StyleInfo> | unde
         bqShared.push(`margin-left:${(d.indentLeftTwips / 20).toFixed(1)}pt`);
       }
       bqLight.push(`background:${shadingHex ? `#${shadingHex}` : "transparent"}`);
+      const bqSel = `blockquote[data-ooxml-style-id="${esc}"], .editor-paper .ProseMirror blockquote:has(> [data-ooxml-style-id="${esc}"])`;
+      const bqLightSel = `blockquote[data-ooxml-style-id="${esc}"], .editor-paper:not(.ed-dark-page) .ProseMirror blockquote:has(> [data-ooxml-style-id="${esc}"])`;
       if (bqShared.length) {
-        rules.push(`.editor-paper .ProseMirror blockquote[data-ooxml-style-id="${esc}"]{${bqShared.join(";")};}`);
+        rules.push(`.editor-paper .ProseMirror ${bqSel}{${bqShared.join(";")};}`);
       }
       if (bqLight.length) {
-        rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror blockquote[data-ooxml-style-id="${esc}"]{${bqLight.join(";")};}`);
+        rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror ${bqLightSel}{${bqLight.join(";")};}`);
       }
-      rules.push(`.editor-paper .ProseMirror blockquote[data-ooxml-style-id="${esc}"]>p{margin:0;}`);
+      rules.push(`.editor-paper .ProseMirror blockquote[data-ooxml-style-id="${esc}"]>p, .editor-paper .ProseMirror blockquote:has(> [data-ooxml-style-id="${esc}"])>p{margin:0;}`);
     }
   }
   return rules.join("\n");
