@@ -87,6 +87,10 @@ interface FileTreeNodeProps {
   collapsedFolders?: Set<string>;
   /** 可选目录展开/折叠回调。 */
   onToggleFolder?: (path: string, nextExpanded: boolean) => void;
+  /** reveal 滚动完成后回调（用于消费一次性的 Agent reveal）。 */
+  onRevealHandled?: (path: string) => void;
+  /** Agent reveal 的递增序号：同一路径再次 reveal 时也强制重新滚动。 */
+  revealNonce?: number;
 }
 
 export function FileTreeNode({
@@ -103,6 +107,8 @@ export function FileTreeNode({
   onActivateDir,
   collapsedFolders,
   onToggleFolder,
+  onRevealHandled,
+  revealNonce = 0,
 }: FileTreeNodeProps) {
   const [localExpanded, setLocalExpanded] = useState(true);
   const expanded = collapsedFolders ? !collapsedFolders.has(node.path) : localExpanded;
@@ -154,6 +160,8 @@ export function FileTreeNode({
               onActivateDir={onActivateDir}
               collapsedFolders={collapsedFolders}
               onToggleFolder={onToggleFolder}
+              onRevealHandled={onRevealHandled}
+              revealNonce={revealNonce}
             />
           ))}
       </div>
@@ -187,9 +195,10 @@ export function FileTreeNode({
       if (typeof row.scrollIntoView === "function") {
         row.scrollIntoView({ block: "center", inline: "nearest" });
       }
+      onRevealHandled?.(node.path);
     });
     return () => cancelAnimationFrame(frame);
-  }, [revealPath, node.path]);
+  }, [revealPath, node.path, revealNonce, onRevealHandled]);
 
   return (
     <button

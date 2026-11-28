@@ -145,8 +145,15 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   // 文件树选中态只投影活动标签（单一来源）：全部标签关闭后 activeTabPath 为 null，树内不应保留旧选中。
   // 不再维护本地 last-open 路径，避免关闭全部文档后旧文件行仍显示 ftn-open。
   const activeTabPath = tabs.find((tab) => tab.id === activeTabId)?.path ?? null;
+  const activeTabPathRef = useRef<string | null>(activeTabPath);
+  activeTabPathRef.current = activeTabPath;
+  /** 文件树内直接打开的文件：本次活动标签变化不触发纵向滚动，避免点击后视口跳动。 */
+  const treeOpenedPathRef = useRef<string | null>(null);
+  /** Agent/外部 reveal 期间暂不回落 reveal 当前活动标签，防止清空 reveal 后二次滚动。 */
+  const suppressActiveRevealRef = useRef<string | null>(null);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
   const [agentRevealPath, setAgentRevealPath] = useState<string | null>(null);
+  const [agentRevealNonce, setAgentRevealNonce] = useState(0);
   const { diffs } = useDeStore();
   const tree = useMemo(() => buildTree(docs), [docs]);
   const allFolderPaths = useMemo(() => {
@@ -170,6 +177,15 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
       else next.add(path);
       return next;
     });
+  }, []);
+  const markTreeOpened = useCallback((path: string) => {
+    treeOpenedPathRef.current = path;
+    // 当前活动标签（若有）不因这次点击产生 reveal；活动标签离开后自动解除。
+    suppressActiveRevealRef.current = activeTabPathRef.current;
+    setAgentRevealPath(null);
+  }, []);
+  const handleRevealHandled = useCallback((path: string) => {
+    setAgentRevealPath((current) => (current === path ? null : current));
   }, []);
   const expandedFoldersRef = useRef<string[]>([]);
   expandedFoldersRef.current = allFolderPaths.filter((p) => !collapsedFolders.has(p));
@@ -199,6 +215,9 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
         }
         return next;
       });
+      // Agent/外部 reveal 优先于活动标签 reveal；清空后不立刻回落到当前活动标签。
+      suppressActiveRevealRef.current = activeTabPathRef.current;
+      setAgentRevealNonce((n) => n + 1);
       setAgentRevealPath(path);
       return { path, revealed: true };
     });
@@ -262,8 +281,33 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   const [results, setResults] = useState<SearchHitDto[]>([]);
   const [searching, setSearching] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // 文件树直接点击打开的文件只更新选中态，不触发 reveal；
+  // Agent/外部活动标签变化仍可 reveal，但 Agent reveal 期间抑制当前活动标签的回落定位。
+  const activeRevealPath =
+    activeTabPath &&
+    activeTabPath !== treeOpenedPathRef.current &&
+    activeTabPath !== suppressActiveRevealRef.current
+      ? activeTabPath
+      : null;
   // 搜索结果显示结果列表时豁免 reveal；退出搜索后自动恢复活动标签的定位。
-  const revealPath = query.trim() ? null : activeTabPath;
+  const revealPath = agentRevealPath ?? (query.trim() ? null : activeRevealPath);
+
+  // 文件树点击产生的活动标签变化一旦离开该路径，就恢复正常 reveal 能力。
+  useEffect(() => {
+    if (treeOpenedPathRef.current && activeTabPath !== treeOpenedPathRef.current) {
+      treeOpenedPathRef.current = null;
+    }
+    if (suppressActiveRevealRef.current && activeTabPath !== suppressActiveRevealRef.current) {
+      suppressActiveRevealRef.current = null;
+    }
+  }, [activeTabPath]);
+
+  // Agent reveal 是一次性定位：等首帧滚动完成后清空，避免永久覆盖活动标签 reveal。
+  useEffect(() => {
+    if (!agentRevealPath) return;
+    const timer = window.setTimeout(() => setAgentRevealPath(null), 600);
+    return () => window.clearTimeout(timer);
+  }, [agentRevealPath]);
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -322,6 +366,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   };
 
   const handleOpenFile = (path: string) => {
+    markTreeOpened(path);
     if (findExternalAdapterForPath(path)) {
       tabsStore.openDoc(path);
       return;
@@ -343,6 +388,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   };
   // 点击预览类型文件：开/激活预览标签（office/媒体/图片，多标签共存）。
   const handlePreviewFile = (path: string) => {
+    markTreeOpened(path);
     tabsStore.openPreview(path);
   };
 
@@ -350,6 +396,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   // 调用 doc.create_draft(overwrite=false)：若同目录草稿已存在则不静默覆盖，原件永不被改写。
   const handleEditDraft = (path: string) => {
     setNotice(null);
+    markTreeOpened(nativeDraftPath(path));
     void (async () => {
       try {
         await openNativeDraft(path);
@@ -796,6 +843,8 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
             onActivateDir={setActiveDir}
             collapsedFolders={collapsedFolders}
             onToggleFolder={handleToggleFolder}
+            onRevealHandled={handleRevealHandled}
+            revealNonce={agentRevealPath ? agentRevealNonce : 0}
           />
         ))}
       </div>

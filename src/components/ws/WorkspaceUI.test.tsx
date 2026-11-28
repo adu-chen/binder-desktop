@@ -54,6 +54,7 @@ import { agStore } from "../../store/agStore";
 import { DecisionBar } from "../ag/DecisionBar";
 import { FileTree } from "./FileTree";
 import { TimelinePanel } from "./TimelinePanel";
+import { executeUiCommand } from "../../services/uiCommandRegistry";
 
 function assertUnsavedTabCloseGuard() {
   tabsStore.reset();
@@ -786,6 +787,89 @@ describe("FileTree 原生 DOCX 右键 EditDraft 编辑入口", () => {
   });
 });
 }
+
+describe("FileTree 活动标签 reveal 稳定性", () => {
+  const revealDoc = (relPath: string, docType = "md"): DocRefView => ({ relPath, docType, isDir: false });
+  const renderRevealTree = (docs: DocRefView[]) => {
+    wsStore._projectDocs(docs);
+    return render(<FileTree />);
+  };
+  const originalScrollIntoView = Element.prototype.scrollIntoView;
+  let scrollSpy: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    tabsStore.reset();
+    edStore.reset();
+    scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy as unknown as typeof Element.prototype.scrollIntoView;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    });
+  });
+
+  afterEach(() => {
+    Element.prototype.scrollIntoView = originalScrollIntoView;
+    vi.unstubAllGlobals();
+  });
+
+  it("直接点击文件行只切换活动标签，不把该行滚到视口中间", async () => {
+    const { container } = renderRevealTree([revealDoc("a.md"), revealDoc("b.md")]);
+    const target = [...container.querySelectorAll(".ftn-file")].find((row) =>
+      row.textContent?.includes("b.md"),
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      fireEvent.click(target);
+    });
+
+    const snapshot = tabsStore.getSnapshot();
+    const activePath = snapshot.tabs.find((tab) => tab.id === snapshot.activeTabId)?.path;
+    expect(activePath).toBe("b.md");
+    expect(scrollSpy).not.toHaveBeenCalled();
+  });
+
+  it("外部切换活动标签仍会 reveal 对应文件行", async () => {
+    renderRevealTree([revealDoc("a.md"), revealDoc("b.md")]);
+
+    await act(async () => {
+      tabsStore.openDoc("b.md");
+    });
+
+    expect(scrollSpy).toHaveBeenCalledWith({ block: "center", inline: "nearest" });
+  });
+
+  it("Agent revealFile 仍可定位文件，且使用居中滚动", async () => {
+    renderRevealTree([revealDoc("a.md"), revealDoc("b.md")]);
+
+    await act(async () => {
+      const result = await executeUiCommand("ui.fileTree.revealFile", { path: "b.md" });
+      expect(result.ok).toBe(true);
+    });
+
+    expect(scrollSpy).toHaveBeenCalledWith({ block: "center", inline: "nearest" });
+  });
+
+  it("Agent reveal 消费后不会回落到活动标签造成二次滚动", async () => {
+    renderRevealTree([revealDoc("a.md"), revealDoc("b.md")]);
+
+    await act(async () => {
+      tabsStore.openDoc("b.md");
+    });
+    scrollSpy.mockClear();
+
+    await act(async () => {
+      const result = await executeUiCommand("ui.fileTree.revealFile", { path: "b.md" });
+      expect(result.ok).toBe(true);
+    });
+
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 30));
+    });
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+  });
+});
 
 // covers: BR-WS-DATA-002
 // covers: BR-WS-DATA-003
