@@ -814,24 +814,149 @@ function buildColumnChartBlockXml(ctx: PackagePatchContext, node: JSONContent): 
   return `<w:p><w:r><w:drawing>${wrapDrawingXml(wrapMode, docPrId, cx, cy, afterExtentXml, attrs.layoutOffsetX, attrs.layoutOffsetY, attrs.layoutZOrder)}</w:drawing></w:r></w:p>`;
 }
 
+function buildStarVmlPath(spikes: number): string {
+  const cx = 10800;
+  const cy = 10800;
+  const outerR = 10800;
+  const innerR = Math.round(outerR * 0.4);
+  const pts: string[] = [];
+  for (let i = 0; i < spikes * 2; i += 1) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = (Math.PI * i) / spikes - Math.PI / 2;
+    const x = Math.round(cx + r * Math.cos(angle));
+    const y = Math.round(cy + r * Math.sin(angle));
+    pts.push(`${x},${y}`);
+  }
+  return `m ${pts[0]} l ${pts.slice(1).join(",")} x e`;
+}
+
+function buildRegularPolygonVmlPath(sides: number): string {
+  const cx = 10800;
+  const cy = 10800;
+  const r = 10800;
+  const pts: string[] = [];
+  for (let i = 0; i < sides; i += 1) {
+    const angle = (2 * Math.PI * i) / sides - Math.PI / 2;
+    const x = Math.round(cx + r * Math.cos(angle));
+    const y = Math.round(cy + r * Math.sin(angle));
+    pts.push(`${x},${y}`);
+  }
+  return `m ${pts[0]} l ${pts.slice(1).join(",")} x e`;
+}
+
+/** 为各形状预设生成 21600×21600 坐标系下的标准 VML path，确保 Word/WPS 精准渲染几何轮廓而非退化为矩形。 */
+function vmlPathForShapePreset(preset: string): { path: string; isLine?: boolean; startArrow?: boolean; endArrow?: boolean } {
+  switch (preset) {
+    case "roundRect":
+      return {
+        path: "m 2400,0 l 19200,0 c 20525,0,21600,1075,21600,2400 l 21600,19200 c 21600,20525,20525,21600,19200,21600 l 2400,21600 c 1075,21600,0,20525,0,19200 l 0,2400 c 0,1075,1075,0,2400,0 x e",
+      };
+    case "ellipse":
+      return {
+        path: "m 10800,0 c 16765,0,21600,4835,21600,10800 c 21600,16765,16765,21600,10800,21600 c 4835,21600,0,16765,0,10800 c 0,4835,4835,0,10800,0 x e",
+      };
+    case "diamond":
+    case "flowDecision":
+      return { path: "m 10800,0 l 21600,10800,10800,21600,0,10800 x e" };
+    case "triangle":
+      return { path: "m 10800,0 l 21600,21600,0,21600 x e" };
+    case "rightTriangle":
+      return { path: "m 0,0 l 21600,21600,0,21600 x e" };
+    case "parallelogram":
+      return { path: "m 4320,0 l 21600,0,17280,21600,0,21600 x e" };
+    case "trapezoid":
+      return { path: "m 4320,0 l 17280,0,21600,21600,0,21600 x e" };
+    case "pentagon":
+      return { path: buildRegularPolygonVmlPath(5) };
+    case "hexagon":
+      return { path: "m 5400,0 l 16200,0,21600,10800,16200,21600,5400,21600,0,10800 x e" };
+    case "star5":
+      return { path: buildStarVmlPath(5) };
+    case "star6":
+      return { path: buildStarVmlPath(6) };
+    case "rightBlockArrow":
+      return { path: "m 0,5400 l 12960,5400,12960,0,21600,10800,12960,21600,12960,16200,0,16200 x e" };
+    case "leftArrow":
+      return { path: "m 21600,5400 l 8640,5400,8640,0,0,10800,8640,21600,8640,16200,21600,16200 x e" };
+    case "upArrow":
+      return { path: "m 5400,21600 l 5400,8640,0,8640,10800,0,21600,8640,16200,8640,16200,21600 x e" };
+    case "downArrow":
+      return { path: "m 5400,0 l 16200,0,16200,12960,21600,12960,10800,21600,0,12960,5400,12960 x e" };
+    case "callout":
+      return { path: "m 0,0 l 21600,0,21600,16200,8640,16200,4320,21600,4320,16200,0,16200 x e" };
+    case "cloudCallout":
+      return {
+        path: "m 4800,15600 c 1600,15600,0,13600,0,10800 c 0,8000,2000,6000,4600,6000 c 5600,2400,9000,400,12400,1200 c 15400,1800,17400,4200,17800,6800 c 20200,7200,21600,9200,21600,11400 c 21600,14000,19600,15600,16800,15600 l 9600,15600,5600,21200,6200,15600 x e",
+      };
+    case "flowTerminator":
+      return {
+        path: "m 6480,0 l 15120,0 c 18700,0,21600,4835,21600,10800 c 21600,16765,18700,21600,15120,21600 l 6480,21600 c 2900,21600,0,16765,0,10800 c 0,4835,2900,0,6480,0 x e",
+      };
+    case "flowDocument":
+      return { path: "m 0,0 l 21600,0,21600,18000 c 16200,14400,10800,21600,5400,19800 c 2700,19200,1200,18400,0,17600 x e" };
+    case "cylinder":
+      return {
+        path: "m 0,3200 c 0,1430,4835,0,10800,0 c 16765,0,21600,1430,21600,3200 l 21600,18400 c 21600,20170,16765,21600,10800,21600 c 4835,21600,0,20170,0,18400 x e",
+      };
+    case "line":
+    case "dashedLine":
+      return { path: "m 0,10800 l 21600,10800 e", isLine: true };
+    case "arrow":
+      return { path: "m 0,10800 l 21600,10800 e", isLine: true, endArrow: true };
+    case "doubleArrow":
+      return { path: "m 0,10800 l 21600,10800 e", isLine: true, startArrow: true, endArrow: true };
+    default:
+      return { path: "m 0,0 l 21600,0,21600,21600,0,21600 x e" };
+  }
+}
+
+function cssDimensionToVmlPt(raw: string | undefined, fallbackPt: number): string {
+  if (!raw) return `${fallbackPt}pt`;
+  const trimmed = raw.trim();
+  const pxMatch = /^(\d+(?:\.\d+)?)px$/i.exec(trimmed);
+  if (pxMatch) {
+    const pt = Math.max(1, Math.round((Number(pxMatch[1]) * 72 / 96) * 10) / 10);
+    return `${pt}pt`;
+  }
+  if (/^\d+(?:\.\d+)?(?:pt|in|cm|mm)$/i.test(trimmed)) {
+    return trimmed;
+  }
+  const numOnly = /^(\d+(?:\.\d+)?)$/.exec(trimmed);
+  if (numOnly) {
+    const pt = Math.max(1, Math.round((Number(numOnly[1]) * 72 / 96) * 10) / 10);
+    return `${pt}pt`;
+  }
+  return `${fallbackPt}pt`;
+}
+
 function buildShapeBlockXml(ctx: PackagePatchContext, node: JSONContent): string {
   const attrs = node.attrs ?? {};
   const widthPt = Math.round(((Number(attrs.width) || 160) * 72) / 96);
   const heightPt = Math.round(((Number(attrs.height) || 90) * 72) / 96);
-  const noFill = attrs.fillColor === "none";
+  const preset = typeof attrs.preset === "string" ? attrs.preset : "rect";
+  const vmlGeom = vmlPathForShapePreset(preset);
+  const noFill = attrs.fillColor === "none" || Boolean(vmlGeom.isLine);
   const fillAttr = noFill ? 'filled="f"' : `fillcolor="#${parseHex6(attrs.fillColor) ?? "E0F2FE"}"`;
   const rawStrokeW = attrs.strokeWidthPx;
   const noStroke = rawStrokeW !== null && rawStrokeW !== undefined && Number(rawStrokeW) === 0;
   const stroke = `#${parseHex6(attrs.strokeColor) ?? "0369A1"}`;
   const strokePt = Math.max(0.5, Number(rawStrokeW ?? 1) * 0.75);
   const strokeAttr = noStroke ? 'stroked="f"' : `strokecolor="${stroke}" strokeweight="${strokePt}pt"`;
-  const dashStyle = attrs.strokeDash === "dashed" ? "dash" : attrs.strokeDash === "dotted" ? "dot" : null;
-  const strokeEl = dashStyle && !noStroke ? `<v:stroke dashstyle="${dashStyle}"/>` : "";
+  const dashStyle =
+    attrs.strokeDash === "dashed" || preset === "dashedLine"
+      ? "dash"
+      : attrs.strokeDash === "dotted"
+        ? "dot"
+        : null;
+  const strokeParts: string[] = [];
+  if (dashStyle) strokeParts.push(`dashstyle="${dashStyle}"`);
+  if (vmlGeom.startArrow) strokeParts.push('startarrow="classic"');
+  if (vmlGeom.endArrow) strokeParts.push('endarrow="classic"');
+  const strokeEl = strokeParts.length && !noStroke ? `<v:stroke ${strokeParts.join(" ")}/>` : "";
   const rotStyle = typeof attrs.rotation === "number" && Number.isFinite(attrs.rotation) && attrs.rotation !== 0
     ? `;rotation:${attrs.rotation}deg`
     : "";
   const text = typeof attrs.text === "string" ? attrs.text : "";
-  const preset = typeof attrs.preset === "string" ? attrs.preset : "rect";
   const shapeId = `binder_shape_${ctx.nextDocPrId++}`;
   ctx.neededNamespaces.add("v");
   const rPrParts: string[] = [];
@@ -855,10 +980,13 @@ function buildShapeBlockXml(ctx: PackagePatchContext, node: JSONContent): string
     attrs.layoutOffsetY,
     attrs.layoutZOrder,
   );
+  const textboxXml = vmlGeom.isLine && !text
+    ? ""
+    : `<v:textbox><w:txbxContent>${innerPara}</w:txbxContent></v:textbox>`;
   return (
     `<w:p>${outerAlign}<w:r><w:pict>`
-    + `<v:shape id="${shapeId}" alt="${escapeXml(preset)}" style="width:${widthPt}pt;height:${heightPt}pt${rotStyle}${styleSuffix}" ${fillAttr} ${strokeAttr}>`
-    + `${strokeEl}<v:textbox><w:txbxContent>${innerPara}</w:txbxContent></v:textbox>${wrapXml}`
+    + `<v:shape id="${shapeId}" alt="${escapeXml(preset)}" coordsize="21600,21600" path="${vmlGeom.path}" style="width:${widthPt}pt;height:${heightPt}pt${rotStyle}${styleSuffix}" ${fillAttr} ${strokeAttr}>`
+    + `${strokeEl}${textboxXml}${wrapXml}`
     + `</v:shape>`
     + `</w:pict></w:r></w:p>`
   );
@@ -1030,8 +1158,8 @@ function buildTocBlockXml(node: JSONContent): string {
 function buildProtectedObjectBlockXml(ctx: PackagePatchContext, node: JSONContent): string {
   const attrs = node.attrs ?? {};
   const paperStyle = typeof attrs.paperStyle === "string" ? attrs.paperStyle : "";
-  const widthStr = /\bwidth:\s*([^;]+)/i.exec(paperStyle)?.[1]?.trim() ?? "240pt";
-  const heightStr = /\b(?:min-)?height:\s*([^;]+)/i.exec(paperStyle)?.[1]?.trim() ?? "96pt";
+  const widthStr = cssDimensionToVmlPt(/\bwidth:\s*([^;]+)/i.exec(paperStyle)?.[1], 240);
+  const heightStr = cssDimensionToVmlPt(/\b(?:min-)?height:\s*([^;]+)/i.exec(paperStyle)?.[1], 96);
   const fill = /\bbackground(?:-color)?:\s*(#[0-9a-f]{6})/i.exec(paperStyle)?.[1]?.toUpperCase() ?? "#FFFFFF";
   const stroke = /\bborder-color:\s*(#[0-9a-f]{6})/i.exec(paperStyle)?.[1]?.toUpperCase() ?? "#94A3B8";
   const lineNodes = Array.isArray(node.content) && node.content.length ? node.content : null;
@@ -1353,32 +1481,156 @@ function buildTableXml(node: JSONContent): string {
     : "";
   const tblPr = `<w:tblPr>${tblStyle}<w:tblW w:w="0" w:type="auto"/>${buildTableBordersXml(node)}</w:tblPr>`;
 
-  const colTwips: number[] = Array.isArray(node.attrs?.ooxmlColWidthsTwips)
+  const origColTwips: number[] = Array.isArray(node.attrs?.ooxmlColWidthsTwips)
     ? (node.attrs.ooxmlColWidthsTwips as number[])
     : [];
-  const gridCols = colTwips.length
-    ? `<w:tblGrid>${colTwips.map((w) => `<w:gridCol w:w="${Math.max(360, Math.round(w))}"/>`).join("")}</w:tblGrid>`
+
+  // Pre-pass: reconstruct logical column count and per-column twips from PM colwidth + rowspan occupancy
+  const measuredColTwips: number[] = [];
+  const preOccupied: number[] = [];
+  let gridColCount = 0;
+  for (const row of rows) {
+    const cells = Array.isArray(row.content) ? row.content : [];
+    let col = 0;
+    const advanceOccupied = () => {
+      while ((preOccupied[col] ?? 0) > 0) {
+        preOccupied[col] -= 1;
+        col += 1;
+      }
+    };
+    for (const cell of cells) {
+      advanceOccupied();
+      const ca = cell.attrs ?? {};
+      const colspan = Math.max(1, Number(ca.colspan ?? 1));
+      const rowspan = Math.max(1, Number(ca.rowspan ?? 1));
+      if (Array.isArray(ca.colwidth)) {
+        for (let k = 0; k < colspan; k += 1) {
+          const wPx = ca.colwidth[k];
+          if (typeof wPx === "number" && wPx > 0 && !measuredColTwips[col + k]) {
+            measuredColTwips[col + k] = Math.round(wPx * 15);
+          }
+        }
+      }
+      if (rowspan > 1) {
+        for (let k = 0; k < colspan; k += 1) {
+          preOccupied[col + k] = rowspan - 1;
+        }
+      }
+      col += colspan;
+    }
+    while (col < preOccupied.length && (preOccupied[col] ?? 0) > 0) {
+      preOccupied[col] -= 1;
+      col += 1;
+    }
+    gridColCount = Math.max(gridColCount, col);
+  }
+
+  const effectiveColTwips: number[] = [];
+  const finalColCount = Math.max(gridColCount, origColTwips.length);
+  for (let i = 0; i < finalColCount; i += 1) {
+    const w = measuredColTwips[i] || origColTwips[i];
+    if (w && w > 0) effectiveColTwips.push(w);
+  }
+  const gridCols = effectiveColTwips.length
+    ? `<w:tblGrid>${effectiveColTwips.map((w) => `<w:gridCol w:w="${Math.max(360, Math.round(w))}"/>`).join("")}</w:tblGrid>`
     : "";
+
+  type ActiveVMerge = {
+    remaining: number;
+    colspan: number;
+    widthTwips: number;
+    bg: string | null;
+    borders?: CellBorders;
+  };
+  const activeMerges: Array<ActiveVMerge | "covered" | null> = [];
+
+  const buildCellBordersXml = (cb: CellBorders): string => {
+    const bParts: string[] = [];
+    if (cb.top) bParts.push(borderSideXml("top", cb.top));
+    if (cb.left) bParts.push(borderSideXml("left", cb.left));
+    if (cb.bottom) bParts.push(borderSideXml("bottom", cb.bottom));
+    if (cb.right) bParts.push(borderSideXml("right", cb.right));
+    return bParts.length ? `<w:tcBorders>${bParts.join("")}</w:tcBorders>` : "";
+  };
+
+  const emitContinueCell = (col: number): { xml: string; span: number } => {
+    const entry = activeMerges[col] as ActiveVMerge;
+    const tcPrParts: string[] = [];
+    if (entry.widthTwips > 0) {
+      tcPrParts.push(`<w:tcW w:w="${entry.widthTwips}" w:type="dxa"/>`);
+    }
+    if (entry.colspan > 1) {
+      tcPrParts.push(`<w:gridSpan w:val="${entry.colspan}"/>`);
+    }
+    tcPrParts.push("<w:vMerge/>");
+    if (entry.borders) {
+      const bXml = buildCellBordersXml(entry.borders);
+      if (bXml) tcPrParts.push(bXml);
+    }
+    if (entry.bg) {
+      tcPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${entry.bg}"/>`);
+    }
+    entry.remaining -= 1;
+    if (entry.remaining <= 0) {
+      for (let k = 0; k < entry.colspan; k += 1) activeMerges[col + k] = null;
+    }
+    return {
+      xml: `<w:tc><w:tcPr>${tcPrParts.join("")}</w:tcPr><w:p/></w:tc>`,
+      span: entry.colspan,
+    };
+  };
 
   const rowsXml = rows.map((row) => {
     const cells = Array.isArray(row.content) ? row.content : [];
-    const cellsXml = cells.map((cell) => {
+    const cellXmlParts: string[] = [];
+    let col = 0;
+
+    const flushActiveMergesAtCol = () => {
+      while (col < activeMerges.length && activeMerges[col] && activeMerges[col] !== "covered") {
+        const cont = emitContinueCell(col);
+        cellXmlParts.push(cont.xml);
+        col += cont.span;
+      }
+    };
+
+    for (const cell of cells) {
+      flushActiveMergesAtCol();
       const ca = cell.attrs ?? {};
+      const colspan = Math.max(1, Number(ca.colspan ?? 1));
+      const rowspan = Math.max(1, Number(ca.rowspan ?? 1));
       const tcPrParts: string[] = [];
-      if (Array.isArray(ca.colwidth) && typeof ca.colwidth[0] === "number" && ca.colwidth[0] > 0) {
-        tcPrParts.push(`<w:tcW w:w="${Math.round(ca.colwidth[0] * 15)}" w:type="dxa"/>`);
+
+      // Sum colwidth across all spanned columns (not just colwidth[0])
+      let widthTwips = 0;
+      if (Array.isArray(ca.colwidth)) {
+        for (let k = 0; k < colspan; k += 1) {
+          const wPx = ca.colwidth[k];
+          if (typeof wPx === "number" && wPx > 0) {
+            widthTwips += Math.round(wPx * 15);
+          } else if (effectiveColTwips[col + k]) {
+            widthTwips += Math.round(effectiveColTwips[col + k]);
+          }
+        }
+      } else if (effectiveColTwips.length) {
+        for (let k = 0; k < colspan; k += 1) {
+          if (effectiveColTwips[col + k]) widthTwips += Math.round(effectiveColTwips[col + k]);
+        }
       }
-      if (typeof ca.colspan === "number" && ca.colspan > 1) {
-        tcPrParts.push(`<w:gridSpan w:val="${ca.colspan}"/>`);
+      if (widthTwips > 0) {
+        tcPrParts.push(`<w:tcW w:w="${widthTwips}" w:type="dxa"/>`);
       }
-      if (ca.ooxmlBorders && typeof ca.ooxmlBorders === "object") {
-        const cb = ca.ooxmlBorders as CellBorders;
-        const bParts: string[] = [];
-        if (cb.top) bParts.push(borderSideXml("top", cb.top));
-        if (cb.left) bParts.push(borderSideXml("left", cb.left));
-        if (cb.bottom) bParts.push(borderSideXml("bottom", cb.bottom));
-        if (cb.right) bParts.push(borderSideXml("right", cb.right));
-        if (bParts.length) tcPrParts.push(`<w:tcBorders>${bParts.join("")}</w:tcBorders>`);
+      if (colspan > 1) {
+        tcPrParts.push(`<w:gridSpan w:val="${colspan}"/>`);
+      }
+      if (rowspan > 1) {
+        tcPrParts.push('<w:vMerge w:val="restart"/>');
+      }
+      const borders = ca.ooxmlBorders && typeof ca.ooxmlBorders === "object"
+        ? (ca.ooxmlBorders as CellBorders)
+        : undefined;
+      if (borders) {
+        const bXml = buildCellBordersXml(borders);
+        if (bXml) tcPrParts.push(bXml);
       }
       const bg = parseHex6(ca.backgroundColor);
       if (bg) tcPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`);
@@ -1389,10 +1641,20 @@ function buildTableXml(node: JSONContent): string {
       const paras = Array.isArray(cell.content) && cell.content.length
         ? cell.content.map(buildParagraphXml).join("")
         : "<w:p/>";
-      return `<w:tc>${tcPr}${paras}</w:tc>`;
-    }).join("");
+      cellXmlParts.push(`<w:tc>${tcPr}${paras}</w:tc>`);
+
+      if (rowspan > 1) {
+        activeMerges[col] = { remaining: rowspan - 1, colspan, widthTwips, bg, borders };
+        for (let k = 1; k < colspan; k += 1) activeMerges[col + k] = "covered";
+      }
+      col += colspan;
+    }
+
+    // Flush any trailing vertical merge continuation cells at the right edge of the row
+    flushActiveMergesAtCol();
+
     const trPr = row.attrs?.repeatHeader === true ? "<w:trPr><w:tblHeader/></w:trPr>" : "";
-    return `<w:tr>${trPr}${cellsXml}</w:tr>`;
+    return `<w:tr>${trPr}${cellXmlParts.join("")}</w:tr>`;
   }).join("");
 
   return `<w:tbl>${tblPr}${gridCols}${rowsXml}</w:tbl>`;
@@ -1628,8 +1890,11 @@ export async function patchDocxFromPmJson(
       }
       const isEditableTextBox = attrs.docxProtectedKind === "textbox" || attrs.binderAuthored === "1";
       const hasExplicitWrap = Boolean(normalizeOoxmlWrap(attrs.ooxmlWrap));
+      const hasLegacyPxVmlSize =
+        Boolean(origXml && origXml.includes("binder_textbox_") && /style="[^"]*\b(?:width|height):\s*\d+(?:\.\d+)?px\b/i.test(origXml));
       if (
         origXml
+        && !hasLegacyPxVmlSize
         && (
           !isEditableTextBox
           || (!hasExplicitWrap && extractPlainTextFromOoxml(origXml) === extractPlainTextFromPmNode(node))

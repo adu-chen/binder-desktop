@@ -2236,4 +2236,214 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(outDocXml).toContain("后缀文字");
     expect(outDocXml).toContain("示例链接");
   });
+
+  // covers: BR-DOC-DATA-002
+  it("VML 文本框 px→pt 换算防 WPS 宽度溢出，且五角星等非矩形形状输出标准 coordsize + VML path 双向往返", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx } = await import("../../../docxEngine/parse");
+    const { docxModelToPmJson } = await import("../../../docxEngine/docxToPmJson");
+    const { patchDocxFromPmJson } = await import("../../../docxEngine/pmToDocxPatch");
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml"><w:body>' +
+        '<w:p><w:r><w:pict><v:shape id="binder_textbox_113" style="width:588px;height:76px" fillcolor="#F0F9FF" strokecolor="#0284C7" strokeweight="0.75pt"><v:textbox><w:txbxContent><w:p><w:r><w:t>文本框内容</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>' +
+        "<w:sectPr/></w:body></w:document>",
+    );
+    const baseBytes = await zip.generateAsync({ type: "uint8array" });
+
+    const pmDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "protectedDocxObject",
+          attrs: {
+            docxIndex: "0",
+            label: "文本框",
+            kind: "textbox",
+            editable: true,
+            paperStyle: "width:588px;height:76px;background-color:#F0F9FF;border-color:#0284C7;",
+          },
+          content: [
+            {
+              type: "protectedDocxLine",
+              content: [{ type: "text", text: "文本框内容" }],
+            },
+          ],
+        },
+        {
+          type: "shape",
+          attrs: {
+            preset: "star5",
+            width: 264,
+            height: 260,
+            fillColor: "#E0F2FE",
+            strokeColor: "#0369A1",
+            strokeWidthPx: 1,
+          },
+        },
+        {
+          type: "shape",
+          attrs: {
+            preset: "ellipse",
+            width: 160,
+            height: 90,
+            fillColor: "#DCFCE7",
+            strokeColor: "#15803D",
+          },
+        },
+      ],
+    };
+
+    const patched = await patchDocxFromPmJson(baseBytes, pmDoc);
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outDocXml = await outZip.file("word/document.xml")!.async("string");
+
+    // 1. 文本框 588px/76px 必须换算为 441pt/57pt，不再输出 px
+    expect(outDocXml).toContain("width:441pt;height:57pt");
+    expect(outDocXml).not.toContain("width:588px");
+
+    // 2. 五角星与椭圆必须带有 coordsize 与精确 VML path，不再是裸矩形
+    expect(outDocXml).toContain('alt="star5" coordsize="21600,21600" path="m 10800,0 l ');
+    expect(outDocXml).toContain('alt="ellipse" coordsize="21600,21600" path="m 10800,0 c ');
+
+    // 3. 重新解析往返，Binder 仍能无损还原 star5 与 ellipse 预设
+    const reparsed = await parseDocx(patched.bytes);
+    const rePm = docxModelToPmJson(reparsed);
+    const shapes = (rePm.doc.content ?? []).filter((n) => n.type === "shape");
+    expect(shapes.map((s) => s.attrs?.preset)).toEqual(["star5", "ellipse"]);
+  });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-007
+  it("表格 gridSpan + vMerge + tblGrid 双向往返无损，且对缺单元格短行不破坏跨列合并", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx, docxModelToPmJson, patchDocxFromPmJson } = await import("../../../docxEngine/index");
+
+    const buildZipWithBody = async (bodyXml: string) => {
+      const zip = new JSZip();
+      zip.file(
+        "[Content_Types].xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+          '<Default Extension="xml" ContentType="application/xml"/>' +
+          '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+          "</Types>",
+      );
+      zip.file(
+        "_rels/.rels",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+          "</Relationships>",
+      );
+      zip.file(
+        "word/document.xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+          bodyXml +
+          "<w:sectPr/></w:body></w:document>",
+      );
+      return zip.generateAsync({ type: "uint8array" });
+    };
+
+    // Case 1: 标准 4 列合并表（Row 0/3 gridSpan=2，Row 1-2 Col 0 vMerge restart/continue）
+    const tblXml =
+      '<w:tbl>' +
+      '<w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="2200"/><w:gridCol w:w="2200"/><w:gridCol w:w="2400"/><w:gridCol w:w="2200"/></w:tblGrid>' +
+      '<w:tr><w:trPr><w:tblHeader/></w:trPr>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>模块分层</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="4600" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>原生特性验证项</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>预期结论</w:t></w:r></w:p></w:tc>' +
+      "</w:tr>" +
+      '<w:tr>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>PRV 原生预览</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>R1C1</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>R1C2</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>R1C3</w:t></w:r></w:p></w:tc>' +
+      "</w:tr>" +
+      '<w:tr>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/><w:vMerge/></w:tcPr><w:p/></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>R2C1</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>R2C2</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>R2C3</w:t></w:r></w:p></w:tc>' +
+      "</w:tr>" +
+      '<w:tr>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>DOC 块修补</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="4600" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>textbox</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>零损耗</w:t></w:r></w:p></w:tc>' +
+      "</w:tr></w:tbl>";
+
+    const bytes1 = await buildZipWithBody(tblXml);
+    const parsed1 = await parseDocx(bytes1);
+    const { doc: pm1 } = docxModelToPmJson(parsed1);
+    const tbl1 = pm1.content![0]!;
+    expect(tbl1.type).toBe("table");
+    // 修改一个单元格触发 patchDocxFromPmJson 重建 <w:tbl>
+    tbl1.content![3]!.content![0]!.content![0]!.content = [{ type: "text", text: "DOC 块修补-已改" }];
+
+    const patched = await patchDocxFromPmJson(bytes1, pm1);
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const outXml = await outZip.file("word/document.xml")!.async("string");
+    expect(outXml).toContain('<w:vMerge w:val="restart"/>');
+    expect(outXml).toContain("<w:vMerge/>");
+    // 跨列 tcW 应为两列之和（~4605 dxa），绝不是单列 2205 dxa
+    expect(outXml).toMatch(/<w:tcW w:w="46\d\d" w:type="dxa"\/><w:gridSpan w:val="2"\/>/);
+
+    // 重开后应仍为精确 4 列且无多余列，gridSpan=2 与 rowspan=2 均保真
+    const reparsed = await parseDocx(patched.bytes);
+    const { doc: pm2 } = docxModelToPmJson(reparsed);
+    const tbl2 = pm2.content![0]!;
+    expect(tbl2.content![0]!.content!.map((c) => c.attrs?.colspan)).toEqual([1, 2, 1]);
+    expect(tbl2.content![1]!.content![0]!.attrs?.rowspan).toBe(2);
+    expect(tbl2.content![2]!.content!.length).toBe(3); // Col 0 被 vMerge 合并省略
+    expect(tbl2.content![3]!.content!.map((c) => c.attrs?.colspan)).toEqual([1, 2, 1]);
+
+    // Case 2: 历史残缺短行（Row 2 仅 3 格，且 Row 0/3 gridSpan=2 的 tcW 被误写为单列 2205）
+    const legacyShortRowXml =
+      '<w:tbl>' +
+      '<w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="2200"/><w:gridCol w:w="2200"/><w:gridCol w:w="2400"/><w:gridCol w:w="2200"/></w:tblGrid>' +
+      '<w:tr>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>模块分层</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>原生特性验证项</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>预期结论</w:t></w:r></w:p></w:tc>' +
+      "</w:tr>" +
+      '<w:tr>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>C</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>D</w:t></w:r></w:p></w:tc>' +
+      "</w:tr>" +
+      '<w:tr>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>E</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>F</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>G</w:t></w:r></w:p></w:tc>' +
+      "</w:tr>" +
+      '<w:tr>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>H</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>I</w:t></w:r></w:p></w:tc>' +
+      '<w:tc><w:tcPr><w:tcW w:w="2205" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>J</w:t></w:r></w:p></w:tc>' +
+      "</w:tr></w:tbl>";
+
+    const bytes2 = await buildZipWithBody(legacyShortRowXml);
+    const parsed2 = await parseDocx(bytes2);
+    const { doc: pmLegacy } = docxModelToPmJson(parsed2);
+    const tblLegacy = pmLegacy.content![0]!;
+    // 仍为 4 列，Row 0/3 保留 gridSpan=2，Row 2 自动在末尾补齐 1 个空格
+    expect(tblLegacy.content![0]!.content!.map((c) => c.attrs?.colspan)).toEqual([1, 2, 1]);
+    expect(tblLegacy.content![2]!.content!.length).toBe(4);
+    expect(tblLegacy.content![3]!.content!.map((c) => c.attrs?.colspan)).toEqual([1, 2, 1]);
+  });
 });
