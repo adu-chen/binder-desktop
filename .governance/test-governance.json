@@ -198,6 +198,7 @@
         "src/store/closeStore*",
         "src/store/layoutStore*",
         "src/store/tabsStore*",
+        "src-tauri/src/action_engine/**",
         "src-tauri/src/db/**",
         "src-tauri/src/ipc/**",
         "src-tauri/src/session/**",

@@ -1,0 +1,538 @@
+//! WP-AE-07 / WP-AE-09 · `discover_actions` 与 `invoke_action` 元工具实现。
+//!
+//! 承接 A-AG-I-P-01 §13（BR-AG-DATA-018 / TERM-AG-030）与
+//! A-AG-M-S-01 §4.2（BR-AG-STATE-007 / SM-AG-02 策略分流）：
+//! - `discover_actions`：在本地确定性检索 `ActionRegistryHub`（< 5ms，零云端调用）；
+//! - `invoke_action`：执行存在性检查 → `params_schema` 字段级校验 → 动态冲突探测 →
+//!   `ActionPolicyEngine` 裁决（5 分支）→ `ActionRouter` 双路路由执行。
+
+use crate::action_engine::registry::ActionRegistryHub;
+use crate::action_engine::router::{
+    dispatch_backend_action, dispatch_frontend_ui_action, ActionRouterContext,
+};
+use crate::action_engine::spec::{
+    validate_action_params, ActionDomain, ActionInvokeResult, ActionOutcomeKind, ActionRuntime,
+    SideEffectTier,
+};
+use crate::ag::action_providers::{compute_draft_rel_path, compute_export_dest_rel_path};
+use crate::ag::blocks::AgentReadContext;
+use crate::ag::policy_engine::{evaluate_action_policy, ActionPolicyContext, PolicyDecision};
+use crate::ipc::IpcError;
+use crate::workspace::resolve_in_workspace;
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+
+/// OpenAI function-calling schema for `discover_actions`（常驻 L1 元原语）。
+pub fn discover_actions_definition_json() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "discover_actions",
+            "description": "按中英文关键词与领域检索 Binder 统一应用动作注册表（涵盖后端文档质检/草稿派生/导出/表格/计算/知识库/模板/时间轴与前端视图导览命令）。遇到常驻工具未直接覆盖的需求或用户询问软件功能时优先调用本工具查证实时可用动作、参数 Schema、副作用分级与挂载状态。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "中英文检索关键词，如「导出pdf」「创建草稿」「标尺」「时间轴」「对比文档」「统计计算」「知识库」"
+                    },
+                    "domain": {
+                        "type": "string",
+                        "enum": ["document", "workspace", "history", "export", "view", "visual", "asset", "system"],
+                        "description": "可选领域过滤"
+                    },
+                    "include_guide_only": {
+                        "type": "boolean",
+                        "description": "是否包含仅导览受保护功能（默认 true，便于精准指路）"
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "返回条数，默认 5，最大 8"
+                    }
+                },
+                "required": ["query"]
+            }
+        }
+    })
+}
+
+/// OpenAI function-calling schema for `invoke_action`（常驻 L1 元原语）。
+pub fn invoke_action_definition_json() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "invoke_action",
+            "description": "按 action_id 调用通过 discover_actions 发现的 Binder 应用动作。运行时将执行参数 Schema 字段级校验与 ActionPolicyEngine 三门禁分级裁决：S0 只读与 S1 可逆本地动作直接执行；S2 内容修改路由至 propose_edit；S3 破坏性或目标冲突覆写停泊至 DecisionRequest；GuideOnly 返回界面导览锚点。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action_id": {
+                        "type": "string",
+                        "description": "discover_actions 返回的精确动作 ID（如 prv.export、doc.create_draft、ui.view.setRuler）"
+                    },
+                    "params": {
+                        "type": "object",
+                        "description": "符合该动作 params_schema 的业务参数对象"
+                    },
+                    "toast_hint": {
+                        "type": "string",
+                        "description": "可选：前端可见 UI 动作执行时向用户展示的简短轻提示文案"
+                    }
+                },
+                "required": ["action_id"]
+            }
+        }
+    })
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-018-QUERY-AG-AG-ACTION-ENGINE-002
+ * type:     QUERY
+ * chain:    AG-ACTION-ENGINE
+ * rules:    BR-AG-DATA-018
+ * term_ref: TERM-AG-030, TERM-SYS-006
+ * boundary: in=DiscoverActionsQueryDomainLimitAndActionRegistryHub | out=DeterministicTopKActionCatalogJsonWithMountedStatus | does_not=execute_any_action_or_call_cloud_service
+ */
+/// 执行 `discover_actions`：纯本地毫秒级确定性检索。
+pub fn exec_discover_actions(hub: &ActionRegistryHub, args: &Value) -> Result<String, IpcError> {
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let domain = args
+        .get("domain")
+        .and_then(Value::as_str)
+        .and_then(ActionDomain::parse_str);
+    let include_guide_only = args
+        .get("include_guide_only")
+        .or_else(|| args.get("includeGuideOnly"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(5)
+        .clamp(1, 8) as usize;
+
+    let (matches, total_registered) = hub.discover(query, domain, include_guide_only, limit);
+    let hint = if matches.is_empty() {
+        "未在实时动作注册表中找到匹配项；可尝试更换更简短的中英文关键词或省略 domain 过滤，若确无对应能力请如实告知用户。".to_string()
+    } else {
+        "请根据返回项的 paramsSchema 调用 invoke_action；若 policyHint 为 guide_only 请引导用户操作对应 uiAnchor；若 mounted 为 false 请先提示用户打开对应面板或文档。".to_string()
+    };
+
+    serde_json::to_string(&json!({
+        "query": query,
+        "domain": domain.map(ActionDomain::as_str),
+        "matches": matches,
+        "totalRegistered": total_registered,
+        "hint": hint,
+    }))
+    .map_err(|e| IpcError::new("AG_JSON_ENCODE", &e.to_string(), false, false))
+}
+
+/// 检测 S1 本地派生动作是否存在目标已存在冲突（存在时由策略引擎动态升格至 S3 停泊裁决）。
+pub fn detect_s1_target_exists_conflict(
+    action_id: &str,
+    ws_root: Option<&Path>,
+    params: &Value,
+) -> bool {
+    let Some(root) = ws_root else {
+        return false;
+    };
+    match action_id {
+        "prv.export" => {
+            let Some(rel_path) = params
+                .get("relPath")
+                .or_else(|| params.get("path"))
+                .and_then(Value::as_str)
+            else {
+                return false;
+            };
+            let Some(format) = params.get("format").and_then(Value::as_str) else {
+                return false;
+            };
+            let dest_rel = compute_export_dest_rel_path(rel_path, format);
+            resolve_in_workspace(root, &dest_rel)
+                .map(|abs| abs.exists())
+                .unwrap_or(false)
+        }
+        "doc.create_draft" => {
+            let overwrite = params
+                .get("overwrite")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if !overwrite {
+                // overwrite=false 时 doc.create_draft 幂等返回已有草稿，无覆写风险
+                return false;
+            }
+            let Some(rel_path) = params
+                .get("relPath")
+                .or_else(|| params.get("path"))
+                .and_then(Value::as_str)
+            else {
+                return false;
+            };
+            compute_draft_rel_path(rel_path)
+                .ok()
+                .and_then(|(draft_rel, _)| resolve_in_workspace(root, &draft_rel).ok())
+                .map(|abs| abs.exists())
+                .unwrap_or(false)
+        }
+        _ => false,
+    }
+}
+
+/// `invoke_action` 运行上下文（同时支持生产 Tauri Runtime 与无头单元测试）。
+pub struct InvokeActionRuntime<'a> {
+    pub hub: &'a ActionRegistryHub,
+    pub profile: &'a str,
+    pub gate_passed: bool,
+    pub cancelled_flag: bool,
+    pub terminal: bool,
+    pub read_ctx: &'a AgentReadContext,
+    pub workspace_id: &'a str,
+    pub ws_root: &'a Path,
+    pub db: &'a Arc<Mutex<Connection>>,
+    pub turn_id: &'a str,
+    pub call_id: &'a str,
+    pub cancelled: Option<&'a AtomicBool>,
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-DATA-018-RB-AG-AG-ACTION-ENGINE-003, BR-AG-STATE-007-RB-AG-AG-ACTION-ENGINE-003
+ * type:     RB
+ * chain:    AG-ACTION-ENGINE
+ * rules:    BR-AG-DATA-018, BR-AG-STATE-007
+ * term_ref: TERM-AG-029, TERM-SYS-006
+ * boundary: in=InvokeActionArgsRuntimeContextAndOptionalTauriAppHandle | out=ActionInvokeResultJsonWithSmAg02PolicyBranch | does_not=bypass_schema_validation_policy_engine_or_compile_time_handles
+ */
+/// 执行 `invoke_action`（支持后端 Rust 动作直调与经 Tauri `UiBridgeHub` 转发前端动作）。
+pub async fn exec_invoke_action<R: tauri::Runtime>(
+    app: Option<&tauri::AppHandle<R>>,
+    rt: &InvokeActionRuntime<'_>,
+    args: &Value,
+) -> Result<String, IpcError> {
+    let action_id = args
+        .get("action_id")
+        .or_else(|| args.get("actionId"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    if action_id.is_empty() {
+        return Err(IpcError::new(
+            "ACTION_INVALID_PARAMS",
+            "invoke_action 缺少必填参数 action_id，请先调用 discover_actions 获取准确动作 ID",
+            false,
+            false,
+        ));
+    }
+
+    let params = args
+        .get("params")
+        .cloned()
+        .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+    let toast_hint = args
+        .get("toast_hint")
+        .or_else(|| args.get("toastHint"))
+        .and_then(Value::as_str);
+
+    // 1. 查 ActionRegistry
+    let Some((registered, mounted)) = rt.hub.get_action(action_id) else {
+        let out = ActionInvokeResult {
+            action_id: action_id.to_string(),
+            ok: false,
+            outcome_kind: ActionOutcomeKind::Unavailable,
+            payload: Some(json!({
+                "policyBranch": "denied",
+                "hint": "请先调用 discover_actions 查询实时已注册的 action_id"
+            })),
+            error: Some(IpcError::new(
+                "ACTION_NOT_FOUND",
+                &format!("动作 `{action_id}` 未在 ActionRegistry 中注册"),
+                false,
+                false,
+            )),
+        };
+        return encode_invoke_result(&out);
+    };
+
+    // 2. 字段级 JSON Schema 严格校验（零副作用，供模型单轮自纠错）
+    if let Err(val_err) = validate_action_params(&registered.spec.params_schema, &params) {
+        let out = ActionInvokeResult {
+            action_id: action_id.to_string(),
+            ok: false,
+            outcome_kind: ActionOutcomeKind::InvalidParams,
+            payload: Some(json!({
+                "policyBranch": "denied",
+                "validationErrors": val_err,
+            })),
+            error: Some(IpcError::new(
+                "ACTION_INVALID_PARAMS",
+                &val_err.summary_message(),
+                false,
+                false,
+            )),
+        };
+        return encode_invoke_result(&out);
+    }
+
+    // 3. 动态冲突探测（如 S1 导出目标文件已存在 → 升格 S3 停泊裁决）
+    let target_exists_conflict = if registered.spec.effect_tier == SideEffectTier::S1ReversibleLocal
+    {
+        detect_s1_target_exists_conflict(action_id, Some(rt.ws_root), &params)
+    } else {
+        false
+    };
+
+    // 4. ActionPolicyEngine 裁决（3 条硬门禁 × S0/S1/S2/S3 → SM-AG-02 五分支）
+    let policy_ctx = ActionPolicyContext {
+        profile: rt.profile,
+        gate_passed: rt.gate_passed,
+        cancelled: rt.cancelled_flag,
+        terminal: rt.terminal,
+        ws_root: Some(rt.ws_root),
+        mounted,
+        target_exists_conflict,
+    };
+    let decision = evaluate_action_policy(&registered.spec, &policy_ctx, &params);
+
+    let result = match decision {
+        PolicyDecision::Denied { code, reason } => ActionInvokeResult {
+            action_id: action_id.to_string(),
+            ok: false,
+            outcome_kind: if code == "ACTION_UI_NOT_MOUNTED" {
+                ActionOutcomeKind::Unavailable
+            } else {
+                ActionOutcomeKind::Denied
+            },
+            payload: Some(json!({
+                "policyBranch": "denied",
+                "mounted": mounted,
+            })),
+            error: Some(IpcError::new(&code, &reason, code == "ACTION_UI_NOT_MOUNTED", false)),
+        },
+        PolicyDecision::GuideOnly { ui_anchor, message } => ActionInvokeResult {
+            action_id: action_id.to_string(),
+            ok: true,
+            outcome_kind: ActionOutcomeKind::GuideOnly,
+            payload: Some(json!({
+                "policyBranch": "guide_only",
+                "guideOnly": true,
+                "uiAnchor": ui_anchor,
+                "message": message,
+                "summary": registered.spec.summary,
+            })),
+            error: None,
+        },
+        PolicyDecision::RoutedToDiff {
+            suggested_tool,
+            reason,
+        } => ActionInvokeResult {
+            action_id: action_id.to_string(),
+            ok: false,
+            outcome_kind: ActionOutcomeKind::DiffProposed,
+            payload: Some(json!({
+                "policyBranch": "routed_to_diff",
+                "suggestedTool": suggested_tool,
+                "reason": reason,
+                "executed": false,
+            })),
+            error: Some(IpcError::new("ACTION_REQUIRES_DIFF_EDIT", &reason, false, false)),
+        },
+        PolicyDecision::ParkedForDecision {
+            reason,
+            escalation_from_s1,
+        } => ActionInvokeResult {
+            action_id: action_id.to_string(),
+            ok: false,
+            outcome_kind: ActionOutcomeKind::DecisionParked,
+            payload: Some(json!({
+                "policyBranch": "parked_for_decision",
+                "decisionRequired": true,
+                "escalationFromS1": escalation_from_s1,
+                "suggestedTool": if escalation_from_s1 { "propose_decision" } else { "plan_workspace_operation" },
+                "reason": reason,
+                "executed": false,
+            })),
+            error: Some(IpcError::new("ACTION_DECISION_REQUIRED", &reason, false, false)),
+        },
+        PolicyDecision::DirectExec => match registered.spec.runtime {
+            ActionRuntime::BackendRust => {
+                let router_ctx = ActionRouterContext {
+                    read_ctx: rt.read_ctx,
+                    workspace_id: rt.workspace_id,
+                    ws_root: rt.ws_root,
+                    db: rt.db,
+                    turn_id: rt.turn_id,
+                    call_id: rt.call_id,
+                    cancelled: rt.cancelled,
+                };
+                let mut res = dispatch_backend_action(&registered, &router_ctx, &params);
+                if let Some(Value::Object(ref mut map)) = res.payload {
+                    map.insert("policyBranch".into(), json!("direct_exec"));
+                }
+                res
+            }
+            ActionRuntime::FrontendUi => {
+                if let Some(app_handle) = app {
+                    let mut res = dispatch_frontend_ui_action(
+                        app_handle,
+                        &registered,
+                        mounted,
+                        rt.turn_id,
+                        rt.call_id,
+                        &params,
+                        toast_hint,
+                        rt.cancelled,
+                    )
+                    .await;
+                    if let Some(Value::Object(ref mut map)) = res.payload {
+                        map.insert("policyBranch".into(), json!("direct_exec"));
+                    }
+                    res
+                } else {
+                    ActionInvokeResult {
+                        action_id: action_id.to_string(),
+                        ok: false,
+                        outcome_kind: ActionOutcomeKind::Unavailable,
+                        payload: Some(json!({ "policyBranch": "direct_exec", "mounted": mounted })),
+                        error: Some(IpcError::new(
+                            "ACTION_UI_BRIDGE_UNAVAILABLE",
+                            "当前无头运行环境不支持前端 UI 桥接分发",
+                            false,
+                            false,
+                        )),
+                    }
+                }
+            }
+            ActionRuntime::GuideOnly => unreachable!("GuideOnly already handled"),
+        },
+    };
+
+    encode_invoke_result(&result)
+}
+
+fn encode_invoke_result(res: &ActionInvokeResult) -> Result<String, IpcError> {
+    serde_json::to_string(res)
+        .map_err(|e| IpcError::new("AG_JSON_ENCODE", &e.to_string(), false, false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::action_engine::spec::UiActionAvailabilitySyncV1;
+    use crate::ag::turn::AGENT_EDIT_1_0_PROFILE;
+
+    // covers: BR-AG-DATA-018, BR-AG-STATE-007, BR-AG-VERIFY-003
+    #[tokio::test]
+    async fn discover_and_invoke_end_to_end_covers_s0_s1_escalation_s3_and_invalid_params() {
+        let dir = std::env::temp_dir().join(format!("binder-meta-tools-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("note.md"), "# 标题\n\n正文内容").unwrap();
+
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        let db = Arc::new(Mutex::new(conn));
+        let read_ctx = AgentReadContext::new(&dir, vec![]).unwrap();
+        let hub = ActionRegistryHub::new_with_builtin_providers();
+
+        // 1. discover_actions 毫秒级命中（NFR < 5ms）
+        let t0 = std::time::Instant::now();
+        let disc_json = exec_discover_actions(&hub, &json!({ "query": "数学计算", "limit": 5 }))
+            .expect("discover_actions 应成功");
+        assert!(
+            t0.elapsed().as_millis() < 50,
+            "本地检索应极速完成: {:?}",
+            t0.elapsed()
+        );
+        assert!(disc_json.contains("compute.math"));
+
+        let rt = InvokeActionRuntime {
+            hub: &hub,
+            profile: AGENT_EDIT_1_0_PROFILE,
+            gate_passed: true,
+            cancelled_flag: false,
+            terminal: false,
+            read_ctx: &read_ctx,
+            workspace_id: "ws-test",
+            ws_root: &dir,
+            db: &db,
+            turn_id: "turn-1",
+            call_id: "call-1",
+            cancelled: None,
+        };
+
+        // 2. S0 直接执行 compute.math
+        let math_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt,
+            &json!({ "action_id": "compute.math", "params": { "expression": "15 * 4 + 2" } }),
+        )
+        .await
+        .unwrap();
+        let math_val: Value = serde_json::from_str(&math_res).unwrap();
+        assert_eq!(math_val["ok"], true);
+        assert_eq!(math_val["outcomeKind"], "executed");
+        assert_eq!(math_val["payload"]["policyBranch"], "direct_exec");
+
+        // 3. 缺少必填参数 → 字段级自纠错诊断（invalid_params）
+        let bad_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt,
+            &json!({ "action_id": "prv.export", "params": { "format": "invalid_fmt" } }),
+        )
+        .await
+        .unwrap();
+        let bad_val: Value = serde_json::from_str(&bad_res).unwrap();
+        assert_eq!(bad_val["ok"], false);
+        assert_eq!(bad_val["outcomeKind"], "invalid_params");
+        assert_eq!(
+            bad_val["payload"]["validationErrors"]["missingFields"][0],
+            "relPath"
+        );
+
+        // 4. S1 目标已存在时自动升格 S3 decision_parked（绝不静默覆写）
+        std::fs::write(dir.join("note.html"), "existing html").unwrap();
+        let esc_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt,
+            &json!({ "action_id": "prv.export", "params": { "relPath": "note.md", "format": "html" } }),
+        )
+        .await
+        .unwrap();
+        let esc_val: Value = serde_json::from_str(&esc_res).unwrap();
+        assert_eq!(esc_val["ok"], false);
+        assert_eq!(esc_val["outcomeKind"], "decision_parked");
+        assert_eq!(esc_val["payload"]["escalationFromS1"], true);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("note.html")).unwrap(),
+            "existing html"
+        );
+
+        // 5. 未挂载 UI 动作快速诚实拒绝
+        hub.sync_ui_availability(UiActionAvailabilitySyncV1 {
+            mounted_action_ids: vec!["ui.panel.switch".into()],
+            mounted_anchors: vec![],
+            revision: 1,
+        });
+        let unmounted_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt,
+            &json!({ "action_id": "ui.view.setRuler", "params": { "enabled": true } }),
+        )
+        .await
+        .unwrap();
+        let unmounted_val: Value = serde_json::from_str(&unmounted_res).unwrap();
+        assert_eq!(unmounted_val["ok"], false);
+        assert_eq!(unmounted_val["error"]["code"], "ACTION_UI_NOT_MOUNTED");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

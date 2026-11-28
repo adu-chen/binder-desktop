@@ -6,6 +6,7 @@
  * 写盘页面设置或绕过 WorkspaceOperation 的命令；所有可见命令附带轻提示状态。
  */
 
+import { invoke } from "@tauri-apps/api/core";
 import { edStore, isDirtyTabState } from "../store/edStore";
 import { edViewPrefsStore } from "../store/edViewPrefsStore";
 import { layoutStore } from "../store/layoutStore";
@@ -122,6 +123,81 @@ export function dismissUiSpotlight(): void {
   emitFeedback();
 }
 
+const BUILTIN_STORE_BACKED_COMMANDS: readonly UiViewCommandId[] = [
+  "ui.layout.setPaneWidth",
+  "ui.tabs.open",
+  "ui.tabs.focus",
+  "ui.tabs.closeClean",
+  "ui.view.setRuler",
+  "ui.view.setGridlines",
+  "ui.view.setFormattingMarks",
+  "ui.view.setDarkPage",
+  "ui.view.setZoom",
+];
+
+let availabilitySyncRevision = 0;
+let availabilitySyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+export interface UiActionAvailabilityPayload {
+  mountedActionIds: string[];
+  mountedAnchors: string[];
+  revision: number;
+}
+
+/** 采集当前前端已挂载的 UI 动作集合与 DOM `data-ui-target` 锚点集合。 */
+export function collectUiActionAvailability(): UiActionAvailabilityPayload {
+  const mounted = new Set<string>(BUILTIN_STORE_BACKED_COMMANDS);
+  mounted.add("ui.guide.spotlight");
+  for (const id of customHandlers.keys()) {
+    mounted.add(id);
+  }
+  const anchors = new Set<string>();
+  if (typeof document !== "undefined") {
+    const nodes = document.querySelectorAll<HTMLElement>("[data-ui-target]");
+    for (const node of nodes) {
+      const target = node.getAttribute("data-ui-target")?.trim();
+      if (target) anchors.add(target);
+    }
+  }
+  availabilitySyncRevision += 1;
+  return {
+    mountedActionIds: Array.from(mounted).sort(),
+    mountedAnchors: Array.from(anchors).sort(),
+    revision: availabilitySyncRevision,
+  };
+}
+
+/**
+ * @GOV
+ * codes:    BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-009
+ * type:     API
+ * chain:    SYS-ACTION-BUS
+ * rules:    BR-SYS-VERIFY-003
+ * term_ref: TERM-SYS-004, TERM-SYS-006
+ * boundary: in=MountedUiCommandHandlersAndDomAnchors | out=SyncedBackendActionRegistryAvailability | does_not=grant_write_permissions_or_persist_business_state
+ */
+/** 立即将当前前端挂载的 UI 动作与锚点同步至后端 `ActionRegistryHub`。 */
+export async function syncUiActionAvailabilityNow(): Promise<UiActionAvailabilityPayload> {
+  const payload = collectUiActionAvailability();
+  try {
+    await invoke("sys_sync_ui_action_availability", { sync: payload });
+  } catch {
+    /* 非 Tauri 环境（如纯浏览器/单测）静默忽略 */
+  }
+  return payload;
+}
+
+/** 防抖同步前端 UI 动作挂载状态，避免组件批量挂载期间高频 IPC。 */
+export function scheduleUiActionAvailabilitySync(): void {
+  if (availabilitySyncTimer) {
+    clearTimeout(availabilitySyncTimer);
+  }
+  availabilitySyncTimer = setTimeout(() => {
+    availabilitySyncTimer = null;
+    void syncUiActionAvailabilityNow();
+  }, 50);
+}
+
 export function registerUiCommandHandler(
   commandId: UiViewCommandId,
   handler: UiCommandHandler | null,
@@ -131,6 +207,7 @@ export function registerUiCommandHandler(
   } else {
     customHandlers.delete(commandId);
   }
+  scheduleUiActionAvailabilitySync();
 }
 
 export function isAllowedUiViewCommand(commandId: string): commandId is UiViewCommandId {
@@ -342,9 +419,24 @@ export async function executeUiCommand(
         edViewPrefsStore.setDarkPage(docPath, enabled);
         showUiAgentToast(toastHint ?? `Agent 已${enabled ? "开启" : "关闭"}深色纸张`);
       } else if (commandId === "ui.view.setZoom") {
-        const zoom = Math.max(50, Math.min(200, Math.round(Number(params.zoom) || 100)));
-        edViewPrefsStore.setZoom(docPath, zoom);
-        showUiAgentToast(toastHint ?? `Agent 已调整缩放至 ${zoom}%`);
+        const raw = Number(params.zoom);
+        if (!Number.isFinite(raw) || raw <= 0) {
+          return {
+            ok: false,
+            error: {
+              code: "UI_COMMAND_INVALID_PARAMS",
+              message: "ui.view.setZoom 需要有效正数 zoom（倍率 0.5–2.0 或百分比 50–200）",
+              retriable: false,
+              reauth_required: false,
+            },
+          };
+        }
+        // edViewPrefsStore.zoom 使用倍率小数（0.5–2.0）；同时兼容模型传入百分比（50–200）自动换算。
+        const normalized = raw > 10 ? raw / 100 : raw;
+        const ratio = Math.round(Math.max(0.5, Math.min(2.0, normalized)) * 100) / 100;
+        const pct = Math.round(ratio * 100);
+        edViewPrefsStore.setZoom(docPath, ratio);
+        showUiAgentToast(toastHint ?? `Agent 已调整缩放至 ${pct}%`);
       }
       return { ok: true, result: { path: docPath, viewPrefs: edViewPrefsStore.getPrefs(docPath) } };
     }

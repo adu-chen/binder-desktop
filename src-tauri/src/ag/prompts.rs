@@ -34,6 +34,8 @@ pub const DOCUMENT_EDIT_MICRO_INSTRUCTIONS: &str =
     include_str!("../../resources/prompts/edit/micro.md");
 pub const CRAFT_VISUAL_WORKBENCH: &str =
     include_str!("../../resources/prompts/craft_visual_workbench.md");
+pub const CRAFT_ACTION_DIRECTORY: &str =
+    include_str!("../../resources/prompts/craft_action_directory.md");
 pub const DOCUMENT_EDIT_POLISH_INSTRUCTIONS: &str =
     include_str!("../../resources/prompts/edit/polish.md");
 pub const DOCUMENT_EDIT_STRUCTURAL_INSTRUCTIONS: &str =

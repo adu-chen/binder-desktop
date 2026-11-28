@@ -38,7 +38,7 @@ interface LeftRailProps {
 
 export function LeftRail({ active, onChange, onOpenSettings }: LeftRailProps) {
   return (
-    <nav className="rail" aria-label="模块导航" data-tauri-drag-region>
+    <nav className="rail" aria-label="模块导航" data-ui-target="nav-rail" data-tauri-drag-region>
       <div className="rail-logo">
         <WorkspaceMenu
           placement="rail"
@@ -51,6 +51,7 @@ export function LeftRail({ active, onChange, onOpenSettings }: LeftRailProps) {
         <button
           key={it.id}
           className={`rail-btn${active === it.id ? " active" : ""}`}
+          data-ui-target={`nav-${it.id}-btn`}
           onClick={() => onChange(it.id)}
           title={it.label}
           aria-pressed={active === it.id}
@@ -63,6 +64,7 @@ export function LeftRail({ active, onChange, onOpenSettings }: LeftRailProps) {
       {/* 时间轴与设置同属底部工具区；外显样式对齐设置按钮，点击仍切换到时间轴面板。 */}
       <button
         className={"rail-btn rail-settings rail-timeline" + (active === "timeline" ? " active" : "")}
+        data-ui-target="nav-timeline-btn"
         title="时间轴"
         aria-pressed={active === "timeline"}
         onClick={() => onChange("timeline")}
@@ -70,7 +72,12 @@ export function LeftRail({ active, onChange, onOpenSettings }: LeftRailProps) {
         <span className="rail-btn-glyph">·</span>
         <span className="rail-btn-num">TL</span>
       </button>
-      <button className="rail-btn rail-settings" title="设置" onClick={onOpenSettings}>
+      <button
+        className="rail-btn rail-settings"
+        data-ui-target="nav-settings-btn"
+        title="设置"
+        onClick={onOpenSettings}
+      >
         <span className="rail-btn-glyph">·</span>
         <span className="rail-btn-num">SET</span>
       </button>

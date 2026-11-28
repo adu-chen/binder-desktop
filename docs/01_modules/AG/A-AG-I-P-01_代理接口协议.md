@@ -821,10 +821,48 @@ target_id: BR-AG-DATA-017
 status: mapped
 -->
 
+## §13 统一应用动作引擎元工具与按需发现协议（BR-AG-DATA-018）
+
+承接 REQ-AG-021 / REQ-CORE-016 / REQ-CORE-022 与 `SYS-ACTION-BUS`（A-SYS-I-P-02 §5.3）：
+
+1. **L1 常驻核心原语集（`defer_loading: false`，目标 ~14–16 个，全回合字节级稳定）**：
+   - 读写检索（5）：`list_docs`、`workspace_glob`、`search_text`、`read_doc`、`list_blocks`
+   - 核心写与控制（4）：`propose_edit`、`plan_workspace_operation`、`ask_user_question`、`edit_blocked`
+   - 视觉与具身感知（3）：`ui_get_snapshot`、`ui_audit_layout`、`ui_capture_visual`
+   - 富文档高频结构读取（2，按需保留）：`list_tables`、`list_images`
+   - **元能力原语（2）**：`discover_actions`、`invoke_action`
+   - *(过渡期兼容：已迁入 `Deferred` 的旧工具名仍由后端兼容路由识别，防止旧会话历史回放或模型惯性调用异常，但不再占用 L1 常驻 `tools[]` Token 预算。)*
+2. **`discover_actions` 元工具契约（`S0_PureRead`、可并发、无状态、超时 5,000ms）**：
+   - 入参：`{ query: string, domain?: "document"|"workspace"|"history"|"export"|"view"|"visual"|"asset"|"system", include_guide_only?: boolean, limit?: number }`（`limit` 默认 5、硬上限 8）。
+   - 检索：100% 本地确定性中英文分词 + ID/关键词/摘要加权打分（< 5ms，零云端依赖）。
+   - 回执：`{ matches: ActionCatalogEntry[], total_registered: number, hint: string }`，每项包含 `action_id`、`domain`、`summary`、`effect_tier`、`reversible`、`runtime`、`mounted`、`policy_hint`、`params_schema`、`example_args`、`ui_anchor`。
+3. **`invoke_action` 元工具契约（按目标动作 `SideEffectTier` 动态裁决、超时 20,000ms）**：
+   - 入参：`{ action_id: string, params?: object, toast_hint?: string }`。
+   - 执行与自纠错回执：
+     - 未注册：`ACTION_NOT_FOUND`（提示先调 `discover_actions`）；
+     - 缺参/类型错误：`ACTION_INVALID_PARAMS`（返回字段级 `missing_fields` / `type_mismatches` 与 `expected_schema` 供模型单轮自纠错）；
+     - 未挂载 UI 动作：`ACTION_UI_NOT_MOUNTED`（后端即时拒绝，不等待前端超时）；
+     - 策略路由结果：按 `ActionInvokeResult` 返回 `executed` / `diff_proposed` / `decision_parked` / `guide_only` / `denied`，并追加 `TurnEvent`。
+
+<!-- RULE
+rule_id: BR-AG-DATA-018
+主链路: AG-ACTION-ENGINE
+域: DATA
+-->
+统一应用动作引擎元工具协议：L1 常驻工具集收敛为核心原语加 `discover_actions` 与 `invoke_action` 以保护 KV-Cache 与 Prompt 预算；`discover_actions` 在本地确定性检索 `ActionRegistry` 并如实返回 Top-K（默认 5、上限 8）完整 `params_schema`、`mounted` 状态与 `ui_anchor`；`invoke_action` 在执行前强制校验 `action_id` 存在性、`params_schema` 字段合法性与前端挂载态，非法入参返回字段级自纠错诊断且零副作用。
+
+<!-- REQ_MAP
+req_id: REQ-AG-021
+target_type: RULE
+target_id: BR-AG-DATA-018
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-28 | v1.58 | AGENT-ACTION-ENGINE-V2 G2：新增 §13 统一应用动作引擎元工具与按需发现协议（L1 常驻原语收敛、`discover_actions`/`invoke_action` 契约）、规则 `BR-AG-DATA-018` 与 `REQ-AG-021` 映射。 |
 | 2026-11-27 | v1.57 | AGENT-VISUAL-WORKBENCH G2：新增 §12 视觉感知与工作台具身协同 5 工具契约（`ui_get_snapshot`/`ui_audit_layout`/`ui_capture_visual`/`ui_exec_command`/`ui_highlight_target`）、规则 `BR-AG-DATA-017` 与 `REQ-AG-019/020` 映射。 |
 | 2026-11-23 | v1.56 | DOC-SYNC：新增 §11 全量 27 个模型可见工具契约总表，清理 §2.2 旧 `write_content` 独立表述。 |
 | 2026-11-23 | v1.55 | Phase 2 受控格式转换提案（BR-AG-DATA-016）：新增 §10 `propose_format_convert` 工具与 CreateDocumentBundle 复用契约。 |

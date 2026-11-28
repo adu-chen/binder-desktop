@@ -171,6 +171,8 @@ pub(super) fn resolve_capability_grant_v2(
             "ui_capture_visual",
             "ui_exec_command",
             "ui_highlight_target",
+            "discover_actions",
+            "invoke_action",
         ]);
     }
     if matches!(purpose, CapabilityGrantPurposeV2::PromptManifest) {
@@ -1085,13 +1087,15 @@ pub struct ToolDef {
     pub timeout_ms: u64,
     /// 前端统一卡片投影视图分类。
     pub ui_view_kind: super::tool_platform::ToolPresentationKind,
+    /// 是否按需延迟加载（true 时移出 L1 PromptManifest 常驻 tools[]，经 `discover_actions` 发现；
+    /// 执行期仍保留兼容识别以保障旧会话历史回放）。
+    pub defer_loading: bool,
 }
 
-/// v1 工具集（A-AG-X-L-02 PI-AG-08）。
+/// v1/v2 统一工具注册表（A-AG-I-P-01 §13 / BR-AG-DATA-018）。
 ///
-/// propose_edit 标记 WriteIntent 表示其**执行**走 DE 修改建议路径，但它本身不直写盘
-/// （`direct_write_intent=false`）；plan_workspace_operation 只生成前置裁决计划，不直写磁盘；
-/// import_image_asset 是受控复制白名单，不直接修改文档内容。
+/// L1 常驻核心原语（`defer_loading: false`，共 17 个，保护 KV-Cache 与 Prompt 预算）；
+/// 其余 18 个长尾工具标记 `defer_loading: true`，改由 `ActionRegistry` + `discover_actions`/`invoke_action` 按需发现。
 pub const TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "read_doc",
@@ -1100,6 +1104,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: true,
         timeout_ms: DEFAULT_TOOL_TIMEOUT_MS,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: false,
     },
     ToolDef {
         name: "list_docs",
@@ -1108,6 +1113,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Search,
+        defer_loading: false,
     },
     ToolDef {
         name: "search_text",
@@ -1116,6 +1122,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: true,
         timeout_ms: DEFAULT_TOOL_TIMEOUT_MS,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Search,
+        defer_loading: false,
     },
     ToolDef {
         name: "list_blocks",
@@ -1124,6 +1131,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: true,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: false,
     },
     ToolDef {
         name: "workspace_glob",
@@ -1132,6 +1140,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Search,
+        defer_loading: false,
     },
     ToolDef {
         name: "list_tables",
@@ -1140,6 +1149,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: true,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+        defer_loading: true,
     },
     ToolDef {
         name: "list_images",
@@ -1148,6 +1158,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: true,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Asset,
+        defer_loading: true,
     },
     ToolDef {
         name: "check_document",
@@ -1156,6 +1167,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: true,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: true,
     },
     ToolDef {
         name: "plan_workspace_operation",
@@ -1164,6 +1176,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: DEFAULT_TOOL_TIMEOUT_MS,
         ui_view_kind: super::tool_platform::ToolPresentationKind::WorkspacePlan,
+        defer_loading: false,
     },
     ToolDef {
         name: "import_image_asset",
@@ -1172,6 +1185,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: DEFAULT_TOOL_TIMEOUT_MS,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Asset,
+        defer_loading: true,
     },
     ToolDef {
         name: "edit_blocked",
@@ -1180,6 +1194,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Generic,
+        defer_loading: false,
     },
     ToolDef {
         name: "propose_edit",
@@ -1188,6 +1203,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: true,
         timeout_ms: DEFAULT_TOOL_TIMEOUT_MS,
         ui_view_kind: super::tool_platform::ToolPresentationKind::EditDiff,
+        defer_loading: false,
     },
     ToolDef {
         name: "propose_decision",
@@ -1196,6 +1212,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: DEFAULT_TOOL_TIMEOUT_MS,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Decision,
+        defer_loading: false,
     },
     ToolDef {
         name: "web_search",
@@ -1204,6 +1221,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Web,
+        defer_loading: true,
     },
     ToolDef {
         name: "web_fetch",
@@ -1212,6 +1230,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Web,
+        defer_loading: true,
     },
     ToolDef {
         name: "compare_docs",
@@ -1220,6 +1239,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: true,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: true,
     },
     ToolDef {
         name: "read_doc_history",
@@ -1228,6 +1248,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: true,
     },
     ToolDef {
         name: "kb_search",
@@ -1236,6 +1257,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Search,
+        defer_loading: true,
     },
     ToolDef {
         name: "list_templates",
@@ -1244,6 +1266,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 10_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Search,
+        defer_loading: true,
     },
     ToolDef {
         name: "load_template",
@@ -1252,6 +1275,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 10_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: true,
     },
     ToolDef {
         name: "read_spreadsheet_overview",
@@ -1260,6 +1284,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+        defer_loading: true,
     },
     ToolDef {
         name: "read_spreadsheet_range",
@@ -1268,6 +1293,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+        defer_loading: true,
     },
     ToolDef {
         name: "read_image",
@@ -1276,6 +1302,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Asset,
+        defer_loading: true,
     },
     ToolDef {
         name: "ui_get_snapshot",
@@ -1284,6 +1311,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 5_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: false,
     },
     ToolDef {
         name: "ui_audit_layout",
@@ -1292,6 +1320,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 6_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: false,
     },
     ToolDef {
         name: "ui_capture_visual",
@@ -1300,6 +1329,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 8_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Asset,
+        defer_loading: false,
     },
     ToolDef {
         name: "ui_exec_command",
@@ -1308,6 +1338,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 5_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Generic,
+        defer_loading: true,
     },
     ToolDef {
         name: "ui_highlight_target",
@@ -1316,6 +1347,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 5_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Generic,
+        defer_loading: true,
     },
     ToolDef {
         name: "propose_format_convert",
@@ -1324,6 +1356,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: true,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::WorkspacePlan,
+        defer_loading: true,
     },
     ToolDef {
         name: "compute_math",
@@ -1332,6 +1365,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 5_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Generic,
+        defer_loading: true,
     },
     ToolDef {
         name: "compute_stats",
@@ -1340,6 +1374,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 5_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+        defer_loading: true,
     },
     ToolDef {
         name: "ask_user_question",
@@ -1348,6 +1383,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Decision,
+        defer_loading: false,
     },
     ToolDef {
         name: "present_deliverables",
@@ -1356,6 +1392,25 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 5_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: true,
+    },
+    ToolDef {
+        name: "discover_actions",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "action_discovery",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Search,
+        defer_loading: false,
+    },
+    ToolDef {
+        name: "invoke_action",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "action_invoke",
+        requires_fresh_host_context: false,
+        timeout_ms: 25_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Generic,
+        defer_loading: false,
     },
 ];
 
@@ -1378,9 +1433,10 @@ pub fn ui_view_kind_for(name: &str) -> super::tool_platform::ToolPresentationKin
         .unwrap_or(super::tool_platform::ToolPresentationKind::Generic)
 }
 
-/// Wave 1B: Fail-Closed 并发安全判定——仅已注册且为 ReadOnly 的工具允许进入并发读池。
+/// Wave 1B: Fail-Closed 并发安全判定——仅已注册且为 ReadOnly 的工具允许进入并发读池（`invoke_action` 强制串行落写屏障）。
 pub fn is_concurrency_safe(name: &str) -> bool {
-    lookup(name).is_some_and(|tool| tool.permission == ToolPermission::ReadOnly)
+    name != "invoke_action"
+        && lookup(name).is_some_and(|tool| tool.permission == ToolPermission::ReadOnly)
 }
 
 /// M4 单源并发预取判定（Fail-Closed）：仅允许已注册、ReadOnly 且不依赖主线程/DB 锁或
@@ -1399,6 +1455,8 @@ pub fn is_parallel_read_prefetch_safe(name: &str) -> bool {
                 | "ui_capture_visual"
                 | "ui_exec_command"
                 | "ui_highlight_target"
+                | "discover_actions"
+                | "invoke_action"
         )
 }
 
@@ -1412,7 +1470,7 @@ pub fn tool_descriptor(name: &str) -> Option<super::tool_platform::ToolDescripto
         requires_fresh_host_context: tool.requires_fresh_host_context,
         timeout_ms: tool.timeout_ms,
         ui_view_kind: tool.ui_view_kind,
-        defer_loading: false,
+        defer_loading: tool.defer_loading,
     })
 }
 
@@ -1520,7 +1578,7 @@ pub(crate) fn common_tool_definitions_json() -> serde_json::Value {
 }
 
 fn build_common_tool_definitions_json() -> serde_json::Value {
-    serde_json::json!([
+    let mut defs = serde_json::json!([
         {
             "type": "function",
             "function": {
@@ -2141,7 +2199,12 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
                 }
             }
         }
-    ])
+    ]);
+    if let Some(arr) = defs.as_array_mut() {
+        arr.push(super::action_meta_tools::discover_actions_definition_json());
+        arr.push(super::action_meta_tools::invoke_action_definition_json());
+    }
+    defs
 }
 
 fn propose_edit_definition_json(
@@ -2491,6 +2554,53 @@ pub fn tool_definitions_json(
     Ok(all)
 }
 
+/// 统计 L1 PromptManifest 延迟加载瘦身前后的工具数量与估算 Token（含总计与剔除 `propose_edit` 后的通用工具表）。
+pub fn l1_prompt_manifest_token_budget_stats(
+) -> Result<(usize, usize, usize, usize, usize, usize), super::bdocx_capabilities::CapabilityValidationError>
+{
+    let full = tool_definitions_json()?;
+    let full_arr = full.as_array().cloned().unwrap_or_default();
+    let full_count = full_arr.len();
+    let full_tokens = super::prompt_packs::estimate_cjk_tokens(&full.to_string());
+    let full_non_propose: Vec<_> = full_arr
+        .iter()
+        .filter(|d| d["function"]["name"] != "propose_edit")
+        .cloned()
+        .collect();
+    let non_propose_full_tokens = super::prompt_packs::estimate_cjk_tokens(
+        &serde_json::Value::Array(full_non_propose).to_string(),
+    );
+
+    let prompt_grant = resolve_capability_grant_v2(
+        AGENT_EDIT_1_0_PROFILE,
+        "t-l1-budget",
+        &[],
+        CapabilityFactorsV2::default(),
+        CapabilityGrantPurposeV2::PromptManifest,
+    );
+    let slim = tool_definitions_json_for_grant(&prompt_grant)?;
+    let slim_arr = slim.as_array().cloned().unwrap_or_default();
+    let slim_count = slim_arr.len();
+    let slim_tokens = super::prompt_packs::estimate_cjk_tokens(&slim.to_string());
+    let slim_non_propose: Vec<_> = slim_arr
+        .iter()
+        .filter(|d| d["function"]["name"] != "propose_edit")
+        .cloned()
+        .collect();
+    let non_propose_slim_tokens = super::prompt_packs::estimate_cjk_tokens(
+        &serde_json::Value::Array(slim_non_propose).to_string(),
+    );
+
+    Ok((
+        full_count,
+        slim_count,
+        full_tokens,
+        slim_tokens,
+        non_propose_full_tokens,
+        non_propose_slim_tokens,
+    ))
+}
+
 /// 只把逐回合授权的工具暴露给模型。注册表可以包含未来能力，但 1.0 模型不可枚举未授权项。
 pub fn tool_definitions_json_for_grant(
     grant: &CapabilityGrantV2,
@@ -2508,7 +2618,19 @@ pub fn tool_definitions_json_for_grant(
         .filter(|definition| {
             definition["function"]["name"]
                 .as_str()
-                .map(|name| grant.allows(name))
+                .map(|name| {
+                    if !grant.allows(name) {
+                        return false;
+                    }
+                    // WP-AE-11（BR-AG-DATA-018）：PromptManifest L1 只暴露核心常驻原语（defer_loading == false），
+                    // 长尾工具移出 L1 由 discover_actions / invoke_action 按需发现；执行期仍保留完整兼容授权。
+                    if grant.is_prompt_manifest()
+                        && lookup(name).is_some_and(|tool| tool.defer_loading)
+                    {
+                        return false;
+                    }
+                    true
+                })
                 .unwrap_or(false)
         })
         .cloned()
@@ -2704,7 +2826,14 @@ mod tests {
             .map(|tool| tool["function"]["name"].as_str().unwrap().to_string())
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(names.len(), compact.as_array().unwrap().len());
-        assert_eq!(names, plain.allowed_tools.iter().cloned().collect());
+        let expected_l1_names = plain
+            .allowed_tools
+            .iter()
+            .filter(|name| !lookup(name).is_some_and(|tool| tool.defer_loading))
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(names, expected_l1_names);
+        assert!(names.contains("discover_actions") && names.contains("invoke_action"));
         assert!(
             !names.contains("write_content"),
             "PromptManifest 仅暴露唯一写工具 propose_edit"
@@ -2854,7 +2983,13 @@ mod tests {
 
     #[test]
     fn tools_registered_with_expected_permissions() {
-        assert_eq!(TOOLS.len(), 33);
+        assert_eq!(TOOLS.len(), 35);
+        assert!(is_registered("discover_actions"));
+        assert!(is_registered("invoke_action"));
+        assert!(!lookup("discover_actions").unwrap().defer_loading);
+        assert!(!lookup("invoke_action").unwrap().defer_loading);
+        assert!(lookup("compute_math").unwrap().defer_loading);
+        assert!(lookup("ui_exec_command").unwrap().defer_loading);
         assert!(is_registered("read_doc"));
         assert!(is_registered("list_docs"));
         assert!(is_registered("search_text"));

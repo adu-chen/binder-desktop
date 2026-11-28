@@ -147,6 +147,15 @@ StyleBlueprint/LayoutProposal、开放式自主规划、多 Agent、自动或批
 | 1 | AG | 视图/导航/导览意图 | 校验 `CapabilityGrant`（仅允许白名单视图命令、Spotlight 高亮或受控弹窗调起，拒绝任何文档内容写入或资源变更） | 已授权 UI 指令 | 2 | 越权指令→拒绝并回注原因 |
 | 2 | SYS / 前端 | UI 指令 | 检查用户交互锁（不抢占当前输入/拖拽焦点），经统一命令总线执行纯视图动作或高亮目标控件，并展示轻提示 | 执行回执与更新后 L1 状态 | 终态 | 用户正交互→避让/排队或返回可重试忙态；回合取消→作废未执行动作 |
 
+**A6 · 按需能力发现与副作用分级策略执行**（承接 REQ-CORE-016 / REQ-CORE-022 / REQ-AG-021）
+
+| step | actor | input | action | output | next | exception |
+|---|---|---|---|---|---|---|
+| 1 | AG（模型） | 常驻核心原语未直接覆盖的用户需求或软件功能咨询 | 调用 `discover_actions(query, domain?)` 检索统一 `ActionRegistry` | Top-K 动作规格（含 Schema、副作用等级、`mounted` 状态与 `ui_anchor`） | 2 | 无匹配能力→如实告知用户能力边界，不凭记忆编造 |
+| 2 | AG（模型） | 目标动作与参数 | 若动作标记为 `guide_only` 则经导览动作高亮或文字指路；否则调用 `invoke_action(action_id, params)` | 动作调用请求 | 3 | 参数缺失或歧义→向用户澄清或根据 Schema 自纠错 |
+| 3 | AG `ActionPolicyEngine` | 动作规格与当前回合上下文 | 核验 3 条硬门禁（边界/密钥/订阅、不可逆写门禁、data-only 隔离）及 `SideEffectTier`（S0/S1 默认放行，S2 路由至 `Diff Edit`，S3 停泊 `DecisionRequest`） | 策略裁决结果 | 4 | 命中硬门禁拒绝→返回结构化拒绝原因并记入事件；未挂载 UI 动作→快速诚实拒绝 |
+| 4 | SYS `ActionRouter` | 已授权动作请求 | 分发至对应后端 Rust 类型安全句柄处理器或前端 `UiAgentBridge` 执行，并写入 append-only `TurnEvent` | 结构化执行回执 | 终态 | 回合取消/超时→立即作废且迟到回执零副作用 |
+
 ## §5 模块级需求声明（REQ-AG-*）
 
 <!-- REQ
@@ -418,10 +427,21 @@ source_doc: REQ-CORE-022，2026-11-27 人类确认视觉与工作台具身基线
 acceptance: 白名单内视图/导航/辅助态命令均经统一命令总线执行且零写盘副作用；越权命令（含任何试图绕过 Diff Edit 或 WorkspaceOperation 的请求）被 CapabilityGrant 拒绝；Spotlight 可高亮目标控件并受控弹出指定面板而不自动提交确认；用户正在输入/拖拽时不抢占焦点，回合取消后不发生幽灵 UI 动作。
 -->
 
+<!-- REQ
+req_id: REQ-AG-021
+title: 统一应用动作按需发现、副作用分级策略与自我能力认知
+owner_module: AG
+status: active
+summary: 在活跃 AgentTurn 中收敛 L1 常驻 `tools[]` 至 ~14–16 个高频核心原语，并引入 `discover_actions` 与 `invoke_action` 两个元原语对接统一 `ActionRegistry` 与 `ActionPolicyEngine`：1）模型面对常驻原语未覆盖的宿主能力或用户询问软件功能时，优先经 `discover_actions` 执行本地确定性检索获取实时能力规格、挂载状态与导览锚点，避免“宿主已有能力而 Agent 声称不能做”；2）`ActionPolicyEngine` 只守 3 条硬门禁（边界/密钥/订阅、不可逆内容写经 `Diff Edit` 与破坏性资源改经 `DecisionRequest`、外部与引用数据仅限 data-only），对 `S0_PureRead` 与 `S1_ReversibleLocal` 动作默认开放，对 `S2_ContentProposal` 强制路由至 `Diff Edit`，对 `S3_DestructiveOrExternal` 强制停泊 `DecisionRequest`；3）`invoke_action` 执行 Schema 字段级校验、策略裁决、取消结算与 append-only 事件留痕，长尾宿主能力以 `Deferred` 方式加载以显著降低 L1 Token 开销并稳定 KV-Cache 前缀。
+source_doc: REQ-CORE-016、REQ-CORE-022、2026-11-28 人类确认 AGENT-ACTION-ENGINE-V2 基线
+acceptance: L1 常驻工具集收敛至核心原语并保持全回合字节级稳定；`discover_actions` 能在本地毫秒级检索已注册前后端动作并返回完整 Schema、副作用分级、`mounted` 状态与 `guide_only` 导览锚点；`invoke_action` 严格执行 3 条硬门禁与 `S0/S1/S2/S3` 策略裁决，非法参数返回字段级自纠错提示，Prompt Injection 无法诱骗绕过 `Diff Edit` 或 `DecisionRequest`；回合取消后迟到执行回执零副作用。
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-28 | v2.40 | AGENT-ACTION-ENGINE-V2 G1：新增流程 A6 与 REQ-AG-021（统一应用动作按需发现、副作用分级策略与自我能力认知）。 |
 | 2026-09-01 | v2.32 | AG-MAPPING-REGISTRY-CLOSURE-01：将尚无 L2 设计的 REQ-AG-010/012/014/016 从 active 正式调整为 deferred，与 DESIGN_PENDING 事实一致；不改变需求正文、P1 能力边界或未来设计入口。 |
 | 2026-06-11 | v1.0 | 初版（P3 首件）：AG 对话代理模块级 L1；声明 REQ-AG-001~005（单文档 chat 回合 / 工具调用回合 / 门禁网关前置 / 上下文组装 / 内联辅助与自动补全），承接 REQ-CORE-001/002/006/008/009 与 2026-06-11 人类归属决策（inline-assist/autocomplete 归 AG）；代表性流程 A1–A3；云薄端硬边界与唯一落盘路径锁定；G1 暴露清单 AG-01~05 |
 | 2026-07-04 | v2.0 | 术语沿革澄清回写（人类裁决）：REQ-AG-001 更名「代理编辑回合（编辑模式）」、去单文档限定（默认当前文档+显式指向可跨/新建）；REQ-AG-005 更名「辅助续写与局部修改」（手动触发/防抖、局部修改多轮不持久化、续写单候选 50–100 字）；A-J1/A-J5 职责与边界澄清同步（文件树整理直接执行·删除须确认；构建移交判据=项目级构建意图，原对话窗口实现）；模块正式名「代理（Agent）」 |

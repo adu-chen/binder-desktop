@@ -452,6 +452,7 @@ backdrop 点击关闭、`role="menu"/"menuitem"`。样式沿用 `.ftn-menu` toke
 3. **人机主权与交互锁**：
    - 维护轻量用户交互锁（键入、选区拖拽、指针按下窗口期内），视图命令遇到交互锁时避让或返回 `deferred_by_user_lock: true`，不抢占焦点；
    - 所有可见 UI 命令与 Spotlight 高亮（基于稳定 `data-ui-target` 锚点）必须伴随克制的轻提示与一键取消/接管入口。
+4. **与统一应用动作引擎收敛（`SYS-ACTION-BUS`）**：`UiCommandRegistry` 作为 `ActionRegistry` 在前端 `FrontendUi` 运行时的统一提供者，注册/卸载命令或锚点变化时通过 `sys_sync_ui_action_availability` 实时同步挂载状态至后端；`X-FORBID-012` 收敛为 `ActionPolicyEngine` 与 `X-FORBID-013` 在前端运行时的特化防线，不再维护第二套独立静态白名单。
 
 <!-- RULE
 rule_id: BR-SYS-VERIFY-002
@@ -588,3 +589,4 @@ status: mapped
 | 2026-11-23 | v1.38 | UI-SIDE-ONLY-01：默认窗口宽 1200→1440（启动按屏幕宽度钳制，增量归编辑区）；无 tab 时编辑区默认隐藏，打开/激活文档自动显示；编辑器与 Agent 同时隐藏时侧栏占满（side-only），标题栏全宽、切换按钮保留。 |
 | 2026-11-24 | v1.39 | GREEN-REVIEW-LIFECYCLE-01：对话→diff 流程把 GreenReview 复位从保存节点移到接受/拒绝/失效节点；保存只清脏态并标记落盘。 |
 | 2026-11-27 | v1.40 | AGENT-VISUAL-WORKBENCH G2：注册术语 `TERM-SYS-003 (UiAgentBridge)` / `TERM-SYS-004 (UiCommandRegistry)`，新增 §5.1 命令总线/局部视觉捕获/交互锁规范、`BR-SYS-VERIFY-002`、跨模块硬约束 `X-FORBID-012` 与 `REQ-SYS-013`/`REQ-CORE-022` 映射。 |
+| 2026-11-28 | v1.41 | AGENT-ACTION-ENGINE-V2 G2：§5.1 明确 `UiCommandRegistry` 经 `sys_sync_ui_action_availability` 收敛入 `ActionRegistry`（`FrontendUi` 运行时），`X-FORBID-012` 收敛为 `ActionPolicyEngine` + `X-FORBID-013` 在前端的特化规则。 |

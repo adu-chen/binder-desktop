@@ -19,11 +19,14 @@ import { collectUiSnapshot, registerWorkbenchSnapshotProvider } from "./uiSnapsh
 import { runLayoutAudit } from "./layoutAuditProbe";
 import { captureVisualTarget } from "./visualCapture";
 import {
+  ALLOWED_UI_VIEW_COMMANDS,
+  collectUiActionAvailability,
   dismissUiAgentToast,
   dismissUiSpotlight,
   executeUiCommand,
   getUiFeedbackSnapshot,
   registerUiCommandHandler,
+  syncUiActionAvailabilityNow,
 } from "./uiCommandRegistry";
 import { markUserInteraction, stopUserInteractionLock } from "./uiInteractionLock";
 import {
@@ -479,6 +482,17 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(edViewPrefsStore.getPrefs("docs/guide.docx").showRuler).toBe(true);
     expect(getUiFeedbackSnapshot().toast?.message).toContain("标尺");
 
+    // 缩放同时兼容倍率小数（0.8）与百分比（120），均归一化为倍率小数存入 edViewPrefsStore
+    const zoomRatioRes = await executeUiCommand("ui.view.setZoom", { zoom: 0.8 });
+    expect(zoomRatioRes.ok).toBe(true);
+    expect(edViewPrefsStore.getPrefs("docs/guide.docx").zoom).toBe(0.8);
+    expect(getUiFeedbackSnapshot().toast?.message).toContain("80%");
+
+    const zoomPctRes = await executeUiCommand("ui.view.setZoom", { zoom: 120 });
+    expect(zoomPctRes.ok).toBe(true);
+    expect(edViewPrefsStore.getPrefs("docs/guide.docx").zoom).toBe(1.2);
+    expect(getUiFeedbackSnapshot().toast?.message).toContain("120%");
+
     // 脏态标签禁止被 ui.tabs.closeClean 自动关闭
     edStore.setTabState("docs/guide.docx", "dirty");
     const dirtyClose = await executeUiCommand("ui.tabs.closeClean", { path: "docs/guide.docx" });
@@ -500,7 +514,11 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(deferred.error?.code).toBe("UI_DEFERRED_BY_USER_LOCK");
     stopUserInteractionLock();
 
-    // Spotlight 导览与受控弹窗白名单
+    // Spotlight 导览与受控弹窗白名单：目标锚点存在才成功高亮，不存在时诚实报错
+    const exportBtn = document.createElement("button");
+    exportBtn.setAttribute("data-ui-target", "toolbar-export");
+    document.body.appendChild(exportBtn);
+
     let openedModal = "";
     registerUiCommandHandler("ui.modal.open", (params) => {
       openedModal = String(params.modal ?? "");
@@ -517,6 +535,18 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(hl.ok).toBe(true);
     expect(openedModal).toBe("model_config");
     expect(getUiFeedbackSnapshot().spotlight?.targetId).toBe("toolbar-export");
+    exportBtn.remove();
+
+    const missingTarget = await executeUiBridgeRequest({
+      callId: "c-missing-hl",
+      turnId: "t-1",
+      op: "highlight_target",
+      args: { targetId: "non-existent-anchor", label: "不存在的锚点" },
+      timeoutMs: 5000,
+      issuedAt: 1,
+    });
+    expect(missingTarget.ok).toBe(false);
+    expect(missingTarget.error?.code).toBe("UI_TARGET_NOT_FOUND");
 
     const badModal = await executeUiBridgeRequest({
       callId: "c-bad-modal",
@@ -551,6 +581,32 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     expect(captured.heightPx).toBe(360);
     expect(captured.dataBase64).toBe("iVBORw0KGgo=");
     expect(captured.byteLen).toBeGreaterThan(0);
+  });
+
+  // covers: BR-SYS-VERIFY-003
+  it("UiCommandRegistry 采集挂载动作与 DOM 锚点并经 sys_sync_ui_action_availability 同步后端", async () => {
+    const anchor = document.createElement("button");
+    anchor.setAttribute("data-ui-target", "nav-timeline-btn");
+    document.body.appendChild(anchor);
+
+    registerUiCommandHandler("ui.panel.switch", () => ({ switched: true }));
+    const payload = await syncUiActionAvailabilityNow();
+
+    expect(ALLOWED_UI_VIEW_COMMANDS).toHaveLength(17);
+    expect(payload.mountedActionIds).toContain("ui.panel.switch");
+    expect(payload.mountedActionIds).toContain("ui.view.setRuler");
+    expect(payload.mountedActionIds).toContain("ui.guide.spotlight");
+    expect(payload.mountedAnchors).toContain("nav-timeline-btn");
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("sys_sync_ui_action_availability", {
+      sync: payload,
+    });
+
+    // 卸载自定义处理器后不再出现在 mountedActionIds 中
+    registerUiCommandHandler("ui.panel.switch", null);
+    const afterUnregister = collectUiActionAvailability();
+    expect(afterUnregister.mountedActionIds).not.toContain("ui.panel.switch");
+    expect(afterUnregister.revision).toBeGreaterThan(payload.revision);
+    anchor.remove();
   });
 });
 }

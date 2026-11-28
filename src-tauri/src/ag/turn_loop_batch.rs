@@ -397,6 +397,47 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                         }
                     }
                 }
+            } else if c.name == "discover_actions" || c.name == "invoke_action" {
+                if let Err(err) = ag::tool_platform::run_production_guards(
+                    &self.ctx.turn_id,
+                    &c.id,
+                    &c.name,
+                    params,
+                ) {
+                    Some(Err(err))
+                } else {
+                    use tauri::Manager;
+                    let hub = self.ctx.app.state::<crate::action_engine::ActionRegistryHub>();
+                    if c.name == "discover_actions" {
+                        Some(ag::action_meta_tools::exec_discover_actions(&hub, params))
+                    } else {
+                        let rt = ag::action_meta_tools::InvokeActionRuntime {
+                            hub: &hub,
+                            profile: &self.ctx.runtime_profile,
+                            gate_passed: execution_grant.gate_passed,
+                            cancelled_flag: self
+                                .ctx
+                                .cancelled
+                                .load(std::sync::atomic::Ordering::SeqCst),
+                            terminal: self.ctx.terminal_latch.is_set(),
+                            read_ctx: &self.st.read_ctx,
+                            workspace_id: &self.ctx.workspace_id_for_turn,
+                            ws_root: self.st.read_ctx.root(),
+                            db: &self.ctx.state.db,
+                            turn_id: &self.ctx.turn_id,
+                            call_id: &c.id,
+                            cancelled: Some(self.ctx.cancelled.as_ref()),
+                        };
+                        Some(
+                            ag::action_meta_tools::exec_invoke_action(
+                                Some(&self.ctx.app),
+                                &rt,
+                                params,
+                            )
+                            .await,
+                        )
+                    }
+                }
             } else if c.name == "ui_exec_command" || c.name == "ui_highlight_target" {
                 if let Err(err) = ag::tool_platform::run_production_guards(
                     &self.ctx.turn_id,

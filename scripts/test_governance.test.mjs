@@ -156,11 +156,14 @@ describe('Test Governance', () => {
       .map((entry) => entry.req_id)
       .sort();
 
-    expect(requirements).toHaveLength(18);
-    expect(activeRequirements).toHaveLength(16);
+    expect(requirements).toHaveLength(21);
+    expect(activeRequirements).toHaveLength(19);
     expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-010');
     expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-012');
     expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-018');
+    expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-019');
+    expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-020');
+    expect(activeRequirements.map(entry => entry.req_id)).toContain('REQ-AG-021');
     expect(deferredRequirements).toEqual([
       'REQ-AG-014', 'REQ-AG-016',
     ]);

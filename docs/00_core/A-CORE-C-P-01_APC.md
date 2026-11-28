@@ -23,6 +23,7 @@ Binder 是一款 AI 原生的桌面写作应用（AI writing），目标商业�
 - 云端职责（薄）：账号/认证、订阅/计费、AI 网关；不承载用户内容，不做内容云同步。
 - 核心交互：用户通过对话让 AI 生成文档修改 diff；所有常规可编辑文档（含未打开的 BDocx/MD/TXT/HTML 及后续接入的 PPTX/XLSX 编辑会话）统一经 `LogicalState`（含无头逻辑态 Headless LogicalSession）受控预览直接修改逻辑内容，显式接受/拒绝裁决卡片，保存有效 pending 预览也等同接受并写文件；仅无前端编辑模型的后台受控格式（如当前后台 PPTX 操作流）保留无 LogicalState 的卡片挂载路径，接受后强制校验磁盘基线并原子写入文件；
   并支持 agent 构建多文件文档项目（CBT）。
+- 代理具身与权限定位（2026-11-28 人类决策 `AGENT-ACTION-ENGINE-V2`）：Agent 通过统一应用动作引擎（`ActionRegistry` + `ActionPolicyEngine` + 按需发现）复用 Binder 前后端宿主能力；权限架构只守 **3 条不可妥协的硬门禁**（工作区/密钥/订阅边界、不可逆内容写经 `Diff Edit` 与破坏性资源改经 `DecisionRequest`、外部与引用数据仅限 data-only 隔离），在此之外按副作用分级对 `S0` 纯只读与 `S1` 可逆本地动作默认开放，并以编译期类型句柄锁兜底防误标越权。
 - 参考来源：旧 binder（/Users/chenzhenqiang/Desktop/test/binder-project）与后续调研文档
   仅作 L4 参考原料，不作为本项目权威源（见 §3、§8）。
 - v1 范围确认（2026-06-09 人类决策）：文档级时间轴/历史回溯（归 WS）与音视频预览（归 PRV）
@@ -274,3 +275,4 @@ APC 被新版取代时旧版改为 X。治理成熟度只能由人类推进。
 | 2026-11-17 | v1.9 | `GENOFFICE-REFACTOR-GOVERNANCE-01` 人类裁决 1–3 授权同步：移除独立顶层 `packages/genoffice/`，将分页核心内化至 `src/documentLayout/`、只读解析子集内化至 `src/components/prv/{docx-parser,pptx-parser}`，同步更新 §4.1 `PRV` 描述。 |
 | 2026-11-23 | v1.9 | 按产品负责人确认的 F1–F9 更新 PPTX 编辑范围与 ED/DOC 职责。 |
 | 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
+| 2026-11-28 | v1.10 | `AGENT-ACTION-ENGINE-V2` 人类授权同步：§1 确立“3 条硬门禁 + 统一应用动作引擎（`S0/S1` 默认开放、`S2/S3` 强制门禁 + 编译期句柄隔离）”的代理具身与权限基线。 |

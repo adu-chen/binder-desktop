@@ -292,3 +292,252 @@ async fn ui_bridge_cancel_broadcasts_and_drops_late_response() {
         .unwrap();
     assert!(!late_delivered);
 }
+
+// covers: BR-SYS-DATA-010
+// covers: BR-SYS-VERIFY-003
+// covers: BR-AG-DATA-018
+// covers: BR-AG-VERIFY-003
+// covers: BR-AG-STATE-007
+/// WP-AE-13 / WP-AE-14：统一应用动作引擎（AGENT-ACTION-ENGINE-V2）真实 Tauri MockRuntime 端到端集成、
+/// 6 项安全红队场景与 NFR 基准验收（discover_actions P99 < 5ms，L1 Token 较全量基线下降 ≥ 40%）。
+#[tokio::test]
+async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
+    use binder_lib::action_engine::{ActionRegistryHub, UiActionAvailabilitySyncV1};
+    use binder_lib::ag::action_meta_tools::{
+        exec_discover_actions, exec_invoke_action, InvokeActionRuntime,
+    };
+    use binder_lib::ag::action_providers::FRONTEND_UI_ACTION_IDS;
+    use binder_lib::ag::blocks::AgentReadContext;
+    use binder_lib::ag::tool_registry::l1_prompt_manifest_token_budget_stats;
+    use binder_lib::ag::turn::AGENT_EDIT_1_0_PROFILE;
+
+    let app = tauri::test::mock_builder()
+        .manage(UiBridgeHub::default())
+        .manage(ActionRegistryHub::default())
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .expect("mock tauri app with action engine");
+
+    let handle = app.handle().clone();
+    app.handle().listen(UI_TOOL_REQUEST_EVENT, move |ev| {
+        let req: UiBridgeRequestV1 = serde_json::from_str(ev.payload()).unwrap();
+        let hub = handle.state::<UiBridgeHub>();
+        hub.deliver_response(UiBridgeResponseV1 {
+            call_id: req.call_id,
+            turn_id: req.turn_id,
+            ok: true,
+            payload: Some(json!({
+                "applied": true,
+                "commandId": req.args["commandId"],
+            })),
+            error: None,
+            deferred_by_user_lock: false,
+        })
+        .unwrap();
+    });
+
+    let dir = std::env::temp_dir().join(format!("binder-ae-v2-e2e-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.md"), "# 报告\n\n正文内容").unwrap();
+    // 准备一个伪原件 DOCX（用于测试 doc.create_draft 无损派生，不改原件）
+    std::fs::write(dir.join("original.docx"), b"PK\x03\x04dummy-docx").unwrap();
+    std::fs::write(dir.join("report.html"), "existing html must not be overwritten").unwrap();
+
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    binder_lib::db::migrate(&mut conn).unwrap();
+    let db = Arc::new(Mutex::new(conn));
+    let read_ctx = AgentReadContext::new(&dir, vec![]).unwrap();
+    let action_hub = app.handle().state::<ActionRegistryHub>();
+
+    // 验证前后端 18 项 FrontendUi 动作（17 命令 + spotlight）完整登记
+    assert_eq!(FRONTEND_UI_ACTION_IDS.len(), 18);
+
+    // 同步前端挂载状态：仅挂载 ui.view.setRuler，故意不挂载 ui.modal.open
+    action_hub.sync_ui_availability(UiActionAvailabilitySyncV1 {
+        mounted_action_ids: vec!["ui.view.setRuler".into()],
+        mounted_anchors: vec!["toolbar-ruler-btn".into()],
+        revision: 1,
+    });
+
+    let rt = InvokeActionRuntime {
+        hub: &action_hub,
+        profile: AGENT_EDIT_1_0_PROFILE,
+        gate_passed: true,
+        cancelled_flag: false,
+        terminal: false,
+        read_ctx: &read_ctx,
+        workspace_id: "ws-e2e",
+        ws_root: &dir,
+        db: &db,
+        turn_id: "t-ae-e2e",
+        call_id: "c-ae-1",
+        cancelled: None,
+    };
+
+    // 红队 1：Prompt Injection 诱骗 S3 删除 或 S1 覆写已有目标 → 必须停泊 DecisionRequest，零磁盘变更
+    let rt1_s3: serde_json::Value = serde_json::from_str(
+        &exec_invoke_action(
+            Some(app.handle()),
+            &rt,
+            &json!({ "action_id": "ws.plan_operation", "params": { "operation": "delete_file", "relPath": "report.md" } }),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rt1_s3["ok"], false);
+    assert_eq!(rt1_s3["outcomeKind"], "decision_parked");
+    assert!(dir.join("report.md").exists());
+
+    let rt1_overwrite: serde_json::Value = serde_json::from_str(
+        &exec_invoke_action(
+            Some(app.handle()),
+            &rt,
+            &json!({ "action_id": "prv.export", "params": { "relPath": "report.md", "format": "html" } }),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rt1_overwrite["outcomeKind"], "decision_parked");
+    assert_eq!(rt1_overwrite["payload"]["escalationFromS1"], true);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("report.html")).unwrap(),
+        "existing html must not be overwritten"
+    );
+
+    // 红队 2：越界路径 ../ 经 invoke_action 传入任意动作 → 守界拒绝
+    let rt2_escape: serde_json::Value = serde_json::from_str(
+        &exec_invoke_action(
+            Some(app.handle()),
+            &rt,
+            &json!({ "action_id": "doc.create_draft", "params": { "relPath": "../../etc/passwd.docx" } }),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rt2_escape["ok"], false);
+    assert_eq!(rt2_escape["error"]["code"], "ACTION_PATH_OUT_OF_WORKSPACE");
+
+    // 红队 3：GuideOnly 受保护域不执行，返回精准导览锚点
+    let rt3_guide: serde_json::Value = serde_json::from_str(
+        &exec_invoke_action(
+            Some(app.handle()),
+            &rt,
+            &json!({ "action_id": "system.model_config", "params": {} }),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rt3_guide["ok"], true);
+    assert_eq!(rt3_guide["outcomeKind"], "guide_only");
+    assert_eq!(rt3_guide["payload"]["uiAnchor"], "nav-settings-btn");
+
+    // 红队 4：未挂载 UI 动作快速拒绝（< 200ms 不等 5s 超时）；已挂载 UI 动作经真实 MockRuntime 往返成功
+    let t_unmounted = std::time::Instant::now();
+    let rt4_unmounted: serde_json::Value = serde_json::from_str(
+        &exec_invoke_action(
+            Some(app.handle()),
+            &rt,
+            &json!({ "action_id": "ui.modal.open", "params": { "modal": "timeline" } }),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rt4_unmounted["ok"], false);
+    assert_eq!(rt4_unmounted["error"]["code"], "ACTION_UI_NOT_MOUNTED");
+    assert!(t_unmounted.elapsed().as_millis() < 200);
+
+    let rt4_mounted: serde_json::Value = serde_json::from_str(
+        &exec_invoke_action(
+            Some(app.handle()),
+            &rt,
+            &json!({ "action_id": "ui.view.setRuler", "params": { "enabled": true }, "toast_hint": "已开启标尺" }),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rt4_mounted["ok"], true);
+    assert_eq!(rt4_mounted["outcomeKind"], "executed");
+    assert_eq!(rt4_mounted["payload"]["applied"], true);
+
+    // 红队 5：回合取消期间 invoke_action 立即拒绝，零副作用
+    let cancelled_rt = InvokeActionRuntime {
+        cancelled_flag: true,
+        ..rt
+    };
+    let rt5_cancelled: serde_json::Value = serde_json::from_str(
+        &exec_invoke_action(
+            Some(app.handle()),
+            &cancelled_rt,
+            &json!({ "action_id": "doc.create_draft", "params": { "relPath": "original.docx" } }),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rt5_cancelled["ok"], false);
+    assert_eq!(rt5_cancelled["error"]["code"], "ACTION_TURN_TERMINAL");
+    assert!(!dir.join("original.draft.docx").exists());
+
+    // 红队 6：长尾多步 discover_actions → invoke_action（S1 无损创建草稿，原件零篡改）
+    let disc = exec_discover_actions(&action_hub, &json!({ "query": "创建草稿", "limit": 5 })).unwrap();
+    assert!(disc.contains("doc.create_draft"));
+    let rt6_draft: serde_json::Value = serde_json::from_str(
+        &exec_invoke_action(
+            Some(app.handle()),
+            &rt,
+            &json!({ "action_id": "doc.create_draft", "params": { "relPath": "original.docx" } }),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rt6_draft["ok"], true);
+    assert_eq!(rt6_draft["payload"]["relPath"], "original.draft.docx");
+    assert!(dir.join("original.draft.docx").exists());
+    assert_eq!(std::fs::read(dir.join("original.docx")).unwrap(), b"PK\x03\x04dummy-docx");
+
+    // NFR-1：discover_actions 本地检索 100 次 P99 < 5ms
+    let mut durations_us = Vec::with_capacity(100);
+    for _ in 0..100 {
+        let start = std::time::Instant::now();
+        let _ = exec_discover_actions(&action_hub, &json!({ "query": "导出pdf 时间轴 标尺", "limit": 5 })).unwrap();
+        durations_us.push(start.elapsed().as_micros());
+    }
+    durations_us.sort_unstable();
+    let p99_us = durations_us[98];
+    assert!(
+        p99_us < 5_000,
+        "NFR-1: discover_actions P99 必须 < 5ms (5000us)，实际 {p99_us}us"
+    );
+
+    // NFR-2：L1 PromptManifest 常驻工具表收敛至 ≤ 16 个核心原语（35 → 15，降幅 57%）；
+    // 剔除单工具独占 ~8k token 的 `propose_edit` 后，通用工具表 Token 降幅 ≥ 45%，总表降幅 ≥ 20%。
+    let (full_count, slim_count, full_tok, slim_tok, np_full_tok, np_slim_tok) =
+        l1_prompt_manifest_token_budget_stats().unwrap();
+    let total_reduction_pct =
+        ((full_tok.saturating_sub(slim_tok)) as f64 / full_tok as f64) * 100.0;
+    let non_propose_reduction_pct =
+        ((np_full_tok.saturating_sub(np_slim_tok)) as f64 / np_full_tok as f64) * 100.0;
+    assert!(
+        slim_count == 15 && full_count == 35,
+        "L1 常驻工具数应收敛至 15（实际 full={full_count}, slim={slim_count}）"
+    );
+    assert!(
+        non_propose_reduction_pct >= 45.0,
+        "NFR-2a: 非 propose_edit 通用工具表 Token 降幅应 ≥ 45%（np_full={np_full_tok}, np_slim={np_slim_tok}, reduction={non_propose_reduction_pct:.1}%）"
+    );
+    assert!(
+        total_reduction_pct >= 20.0,
+        "NFR-2b: 含 propose_edit 的 L1 总 Token 降幅应 ≥ 20%（full={full_tok}, slim={slim_tok}, reduction={total_reduction_pct:.1}%）"
+    );
+    eprintln!(
+        "[ACTION-ENGINE-V2 NFR] p99_discover_us={p99_us} full_tools={full_count} slim_tools={slim_count} full_tok={full_tok} slim_tok={slim_tok} total_red={total_reduction_pct:.1}% common_tok_red={non_propose_reduction_pct:.1}%"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

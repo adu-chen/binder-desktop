@@ -591,18 +591,39 @@ constraint_id: X-SHARED-001
 
 <!-- CONSTRAINT
 constraint_id: X-SHARED-002
-摘要: Agent 1.0 共享运行时对象（RuntimeProfile/AgentSession/AgentTurn/IntentResult/CapabilityGrant/TaskRun/TaskPlan/TaskStep/TurnEvent/EvidenceLedger/ExternalContentRef/MemorySelectionRef/AgentContextFacts/ProjectReport）的职责、身份、事件真值、隔离与迁移边界以 SYS 数据结构契约层（A-SYS-I-P-01 §3.1）为唯一契约来源；任何模块不得以旧设计、现有代码、已注册工具、Prompt、前端参数、兼容默认值或测试绿灯反向改写冻结需求语义或隐式扩大授权
+摘要: Agent 运行时共享对象（RuntimeProfile/AgentSession/AgentTurn/IntentResult/CapabilityGrant/TaskRun/TaskPlan/TaskStep/TurnEvent/EvidenceLedger/ExternalContentRef/MemorySelectionRef/AgentContextFacts/ProjectReport/AppActionSpec）的职责、身份、事件真值、隔离与边界以 SYS 数据结构契约层（A-SYS-I-P-01 §3.1/§3.10）为唯一契约来源；3 条硬门禁（工作区/密钥/订阅边界、不可逆内容写经 Diff Edit 与破坏性/外部操作经 DecisionRequest、外部与引用数据仅限 data-only）及 S2/S3 写路径始终维持 fail-closed，任何模块不得以 Prompt、前端参数或模型请求绕过；在硬门禁之内，S0 纯只读与 S1 可逆本地动作允许经统一 ActionRegistry 与 ActionPolicyEngine 按需发现与放行
 涉及模块: SYS, AG, DE, ED, WS, REF, AST
-链路影响: AG-TURN, DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY, REF-INJECT, AST-MEMORY, IPC-CALL
+链路影响: AG-TURN, AG-ACTION-ENGINE, SYS-ACTION-BUS, DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY, REF-INJECT, AST-MEMORY, IPC-CALL
 -->
 
-## §6 术语归属说明（为何本文不注册 TERM）
+<!-- CONSTRAINT
+constraint_id: X-FORBID-013
+摘要: 声明不可替代安全兜底（Untrusted Metadata 原则）：AppActionSpec.effect_tier 与 reversible 仅用于发现排序与策略路由提示，S0_PureRead 与 S1_ReversibleLocal 动作处理器在 Rust 编译期句柄层严禁获取 DiskState 写句柄或既有文档 LogicalState 写句柄，物理杜绝元数据误标导致越权写盘或绕过 Diff Edit/DecisionRequest
+涉及模块: SYS, AG, WS, ED, DE, DOC, PRV
+链路影响: SYS-ACTION-BUS, AG-ACTION-ENGINE, DE-DIFF, WS-FS
+-->
 
-workspace、diff / pending_diff、文档时间轴等核心业务名词的 **TERM 主责是其 owner 模块**
-（workspace / timeline → WS，diff 终态 → DE；ADU §3.2「只主责模块注册」），将在各模块 L2 注册，
-本文不抢注，避免 TERM_DUPLICATE 与主责漂移。本文以**数据结构契约**身份引用这些实体；待 owner 模块
-注册 TERM、且 SYS 代码以 `term_ref` 引用时，按 ADU §3.2 关联其 TERM。SYS 数据结构层自身未引入需要
-术语治理的新业务名词（schema/迁移为技术框架词，不注册）。
+## §6 术语注册与归属说明
+
+workspace、diff / pending_diff、文档时间轴等业务名词的 **TERM 主责仍归其 owner 模块**（workspace / timeline → WS，diff 终态 → DE；ADU §3.2「只主责模块注册」），本文不抢注。针对 SYS 底座主责的统一应用动作引擎核心概念，在此注册 `TERM-SYS-005` 与 `TERM-SYS-006`：
+
+<!-- TERM
+term_id: TERM-SYS-005
+chains: SYS-ACTION-BUS, AG-ACTION-ENGINE
+zh: 统一应用动作声明
+en: AppActionSpec
+forbidden: 静态工具白名单项, 硬编码命令描述, 自由脚本声明
+-->
+Binder 宿主（后端 Rust 领域与前端 React 工作台）与 Agent 共享的单一动作元数据契约，包含 `action_id`、`domain`、`runtime`（`BackendRust` / `FrontendUi` / `GuideOnly`）、`summary`、`keywords`、`params_schema`、`example_args`、`effect_tier`（`S0_PureRead`～`S3_DestructiveOrExternal`）、`reversible`、`defer_loading` 与可选 `ui_anchor`。
+
+<!-- TERM
+term_id: TERM-SYS-006
+chains: SYS-ACTION-BUS, AG-ACTION-ENGINE
+zh: 统一应用动作注册表
+en: ActionRegistry
+forbidden: 双轨命令表, 孤立工具清单, 动态插件市场
+-->
+合并 Binder 后端 Rust 自注册动作与前端已挂载 `FrontendUi` 动作的单一权威能力目录；负责唯一性校验、实时挂载态同步、本地确定性检索（`discover_actions`）与路由查找（`invoke_action`）。
 
 ## §7 需求到规则映射（REQ_MAP）
 
@@ -718,6 +739,44 @@ target_id: BR-SYS-DATA-009
 status: mapped
 -->
 
+### §3.10 统一应用动作引擎共享结构（BR-SYS-DATA-010）
+
+承接 REQ-SYS-014 / REQ-CORE-016 / REQ-CORE-022：定义跨模块共享的统一应用动作契约与前后端可用性同步载荷（不新增 `workspace.db` 表，不替代领域持久化真源）：
+
+| 结构名 | 主责 | 核心语义字段 | 边界与不变量 |
+|---|---|---|---|
+| `AppActionSpec` | SYS | `action_id`、`domain`（`document`/`workspace`/`history`/`export`/`view`/`visual`/`asset`/`system`）、`runtime`（`BackendRust`/`FrontendUi`/`GuideOnly`）、`summary`、`keywords[]`、`effect_tier`（`S0_PureRead`/`S1_ReversibleLocal`/`S2_ContentProposal`/`S3_DestructiveOrExternal`）、`reversible`、`defer_loading`、`params_schema`、`example_args`、`ui_anchor` | 全库唯一 `action_id`；`effect_tier` 仅作路由与策略提示，物理写能力由 `X-FORBID-013` 编译期句柄强制兜底 |
+| `ActionCatalogEntry` | SYS/AG | `AppActionSpec` 摘要投影 + `mounted: bool` + `policy_hint`（`direct_exec`/`diff_edit`/`decision_request`/`guide_only`）+ `score` | `discover_actions` 本地确定性检索返回项，如实暴露前端挂载态与 `guide_only` 导览锚点 |
+| `ActionInvokeRequest` | SYS/AG | `action_id`、`params`、`toast_hint`、`turn_id`、`call_id` | 经 Schema 校验与 `ActionPolicyEngine` 裁决后交 `ActionRouter` 执行 |
+| `ActionInvokeResult` | SYS/AG | `action_id`、`ok`、`outcome_kind`（`executed`/`diff_proposed`/`decision_parked`/`guide_only`/`denied`/`invalid_params`/`unavailable`）、`payload`、`error` | 统一回执形状，追加至 append-only `TurnEvent` |
+| `UiActionAvailabilitySyncV1` | SYS | `mounted_action_ids[]`、`mounted_anchors[]`、`revision` | 前端 `UiCommandRegistry` 挂载/卸载或 `data-ui-target` 变化时防抖上报后端 `ActionRegistry` |
+
+<!-- RULE
+rule_id: BR-SYS-DATA-010
+主链路: SYS-ACTION-BUS
+域: DATA
+-->
+统一应用动作引擎共享数据结构契约：跨模块传递的 `AppActionSpec`、`ActionCatalogEntry`、`ActionInvokeRequest`、`ActionInvokeResult` 与 `UiActionAvailabilitySyncV1` 以本文 §3.10 为唯一结构定义；`action_id` 在 `ActionRegistry` 中全局唯一且禁止重复覆盖；`AppActionSpec.effect_tier` 须与 Rust 编译期四级句柄（`S0ReadHandle`～`S3DecisionHandle`）严格绑定以落实 `X-FORBID-013`。
+
+<!-- REQ_MAP
+req_id: REQ-SYS-014
+target_type: RULE
+target_id: BR-SYS-DATA-010
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-SYS-014
+target_type: CONSTRAINT
+target_id: X-FORBID-013
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-SYS-014
+target_type: CONSTRAINT
+target_id: X-SHARED-002
+status: mapped
+-->
+
 ## §8 测试与验收
 
 - **共享结构单一来源**（BR-SYS-DATA-002 / X-SHARED-001）：跨模块共享实体与枚举集合仅本文定义一处；
@@ -767,6 +826,7 @@ status: mapped
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-28 | v1.27 | AGENT-ACTION-ENGINE-V2 G2：正式修订 `X-SHARED-002`（守 3 条硬门禁、开放 S0/S1 经统一动作引擎放行）；新增 `X-FORBID-013`（Untrusted Metadata 编译期句柄隔离）、`TERM-SYS-005 (AppActionSpec)` / `TERM-SYS-006 (ActionRegistry)`、§3.10 共享结构、`BR-SYS-DATA-010` 与 `REQ-SYS-014` 映射。 |
 | 2026-11-27 | v1.26 | AGENT-VISUAL-WORKBENCH G2：新增 §3.9 共享数据结构（`UiBridgeRequestV1`/`UiBridgeResponseV1`/`UiSnapshotV1`/`LayoutAuditReportV1`/`VisualCaptureResultV1`/`UiCommandRequestV1`）、规则 `BR-SYS-DATA-009` 与 `REQ-SYS-013` 映射。 |
 | 2026-10-31 | v1.25 | PI-AG-CONTINUATION-13：连续 Proposal 改为多卡并存，后预览不自动失效前卡；实际基线冲突在裁决/保存时失败并保留卡片。 |
 | 2026-10-31 | v1.24 | PI-AG-EFFECT-12：write_content 生成 PendingDiff 时回执为 succeeded/waiting/proposal_created；已结算 unknown 的 pending_diff 可经 accepted+saved 或 rejected/expired 收敛，避免永久阻断写入；无迁移。 |

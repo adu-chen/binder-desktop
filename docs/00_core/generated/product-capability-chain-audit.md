@@ -16,6 +16,7 @@
 | 文件夹删除两级语义 | WS-FS | 无 | 自动化部分覆盖 |
 | 保存成功记时间轴节点 | WS-TIMELINE | 无 | 自动化部分覆盖 |
 | 预览缓存落盘与本地打开 | PRV-VIEW | 无 | 自动化已通过，待系统验证 |
+| 按需动作发现、三门禁分级策略与跨端动作路由 | AG-ACTION-ENGINE | 无 | 自动化已通过，待系统验证 |
 
 ## 阻断问题
 
@@ -23,4 +24,18 @@
 
 ## 重复候选与警告
 
-- 无待确认候选。
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-EDIT-MARKDOWN-SAFE-SAVE）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-EDIT-BDOCX-SUPPORTED-SUBSET）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-OPEN-NATIVE-DOCX-PREVIEW）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-WS-CREATE-RESOURCE）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-WS-DELETE-FOLDER）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-WS-SAVE-TIMELINE）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-AG-MODEL-CONFIG）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-PRV-CACHE-LOCAL-OPEN）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-PRV-TOOLBAR-ADAPTIVE）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-CTX-MENU-UNIFIED）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-ED-SELECTION-PERSIST）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-ED-SELECTION-DRAG）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-EDIT-TOOLBAR-CONTEXTUAL）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-EDIT-FONT-LOCAL-LIBRARY）
+- **PCG_AGENT_EXPOSURE_UNDECLARED**：用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）（VAR-EDIT-HIGHLIGHT-BACKGROUND）

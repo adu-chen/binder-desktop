@@ -319,6 +319,33 @@ forbidden: 自动审稿循环, 无限改排版, 视觉自动重做
 -->
 在 Diff Edit 受控预览渲染完成后，由 Agent 按需触发 L2 `LayoutAudit` 与（具备 Vision 能力时）L3 `VisualCapture`，在轮次预算硬上限内自我发现并修正排版缺陷、再将最终高质量 DiffCard 交由用户裁决的受控闭环。
 
+<!-- TERM
+term_id: TERM-AG-028
+chains: AG-ACTION-ENGINE, SYS-ACTION-BUS
+zh: 动作副作用分级
+en: SideEffectTier
+forbidden: 粗粒度读写开关, 一刀切权限档
+-->
+统一应用动作的四级正交副作用分类：`S0_PureRead`（零副作用只读）、`S1_ReversibleLocal`（可逆本地视图/无损派生）、`S2_ContentProposal`（既有文档内容变更提案，必经 `Diff Edit`）、`S3_DestructiveOrExternal`（破坏性磁盘/资源/覆写/外部动作，必经前置 `DecisionRequest`）。
+
+<!-- TERM
+term_id: TERM-AG-029
+chains: AG-ACTION-ENGINE
+zh: 动作策略裁决引擎
+en: ActionPolicyEngine
+forbidden: 硬编码白名单判断, 提示词权限判断
+-->
+以 3 条不可妥协硬门禁（工作区/密钥/订阅边界、不可逆写经 `Diff Edit`/`DecisionRequest`、外部与引用数据仅限 data-only）及 `SideEffectTier × reversible` 为输入的统一运行时策略裁决器；在硬门禁之内默认放行 `S0/S1`，强制门禁 `S2/S3`，并拒绝一切越界或未挂载请求。
+
+<!-- TERM
+term_id: TERM-AG-030
+chains: AG-ACTION-ENGINE
+zh: 按需动作发现
+en: DeferredActionDiscovery
+forbidden: 全量工具灌注, 动态改写System提示词
+-->
+L1 仅保留 ~14–16 个高频核心原语，其余长尾前后端宿主能力以 `defer_loading: true` 登记在 `ActionRegistry` 中，由模型在需要时经 `discover_actions` 本地毫秒级检索并获取 Schema、再经 `invoke_action` 执行的渐进式能力加载机制。
+
 ## §1 文档定位
 
 ```
@@ -1378,10 +1405,68 @@ target_id: X-FORBID-012
 status: mapped
 -->
 
+## 统一应用动作引擎与副作用分级策略（AG-ACTION-ENGINE）
+
+<!-- CHAIN
+chain_id: AG-ACTION-ENGINE
+主责模块: AG
+status: active
+risk_tier: P0
+integration_test: src-tauri/tests/sm_broadcast.rs
+-->
+统一应用动作按需发现、策略裁决与执行主链：模型经 `discover_actions` 本地检索 `ActionRegistry` 获取实时能力与 `mounted` 状态 → 调用 `invoke_action` → 参数 Schema 校验 → `ActionPolicyEngine` 核验 3 条硬门禁与 `SideEffectTier`（S0/S1 直接放行、S2 路由至 `Diff Edit`、S3 停泊 `DecisionRequest`、`GuideOnly` 返回导览提示）→ 交 `SYS-ACTION-BUS` `ActionRouter` 分发执行并记录 append-only `TurnEvent`。
+
+### 3 条硬门禁 × 四级 `SideEffectTier` 策略裁决矩阵（BR-AG-VERIFY-003）
+
+1. **硬门禁 1（边界/密钥/订阅门）**：所有路径入参强制过 `workspace::resolve_in_workspace`（拒绝 `../` 与绝对路径逃逸）；永不暴露账号/密钥/订阅内部写入动作；回合须持有效服务端 `GatePassed`。
+2. **硬门禁 2（不可逆破坏门）**：`S2_ContentProposal` 强制经 `Diff Edit` 产生 `PendingDiff` 供后置裁决；`S3_DestructiveOrExternal`（含目标文件已存在时的覆写导出、删除/移动/重命名资源等）强制停泊于 `DecisionRequest`，确认前零磁盘副作用。
+3. **硬门禁 3（数据/指令隔离门）**：外部网页、外部文件、视觉截图与引用内容一律标为 `[DATA-ONLY]`，不得提升授权等级或绕过 `S2/S3` 门禁。
+
+| `SideEffectTier` | 典型动作示例 | 默认裁决结果 | 编译期句柄兜底（`X-FORBID-013`） |
+|---|---|---|---|
+| `S0_PureRead` | `doc.check_quality`、`compare_docs`、`read_spreadsheet_*`、`compute_*`、`kb_search`、`list_templates`、`present_deliverables`、`ws.list_operations` | `DirectExec`（默认全面放行） | 仅 `S0ReadHandle`（编译期无写盘/DE/可变状态句柄） |
+| `S1_ReversibleLocal` | 前端 17 条视图/导航/辅助态命令、Spotlight 导览、`doc.create_draft`（不覆写原件）、`prv.export`（仅目标不存在时无损新建导出） | `DirectExec`（默认放行；前端服从交互锁与轻提示；目标若已存在动态升格为 `S3`） | 仅 `S1ReversibleHandle`（禁止覆写既有原件或修改已有 `LogicalState`） |
+| `S2_ContentProposal` | 既有文档内容/样式/表格/图片修改提案 | `RoutedToDiff`（必须产 `PendingDiff`） | 仅 `S2ProposalHandle`（无直接 `save_atomic` 入口） |
+| `S3_DestructiveOrExternal` | 资源删除/移动/重命名、目标已存在覆写导出、历史还原写盘 | `ParkedForDecision`（停泊 `AwaitingDecision`） | 仅 `S3DecisionHandle`（仅可编译不可变计划并停泊裁决） |
+| `GuideOnly`（运行时标注） | 账号/订阅/密钥设置入口等受保护域 | `GuideOnly`（返回 `ui_anchor` 与操作指引，不执行） | 无后端执行句柄 |
+
+<!-- RULE
+rule_id: BR-AG-VERIFY-003
+主链路: AG-ACTION-ENGINE
+域: VERIFY
+-->
+统一应用动作策略裁决规则：`ActionPolicyEngine` 仅守 3 条硬门禁（工作区/密钥/订阅边界、S2 经 `Diff Edit` 与 S3 经前置 `DecisionRequest`、外部与引用数据仅限 data-only），在硬门禁之内对 `ActionRegistry` 已注册的 `S0_PureRead` 与 `S1_ReversibleLocal` 动作默认放行；遇动态冲突（如导出目标已存在）自动升格为 `S3` 停泊裁决；`GuideOnly` 动作只返回导览指引与锚点；任何越界路径、未注册动作、未挂载前端动作或试图绕过 `S2/S3` 的请求均 fail-closed 拒绝。
+
+<!-- REQ_MAP
+req_id: REQ-CORE-016
+target_type: RULE
+target_id: BR-AG-VERIFY-003
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-CORE-022
+target_type: CHAIN
+target_id: AG-ACTION-ENGINE
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-021
+target_type: CHAIN
+target_id: AG-ACTION-ENGINE
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-AG-021
+target_type: RULE
+target_id: BR-AG-VERIFY-003
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-28 | v2.94 | AGENT-ACTION-ENGINE-V2 G2：注册术语 `TERM-AG-028..030`（`SideEffectTier`/`ActionPolicyEngine`/`DeferredActionDiscovery`），新增主链 `AG-ACTION-ENGINE`（active，P0）、规则 `BR-AG-VERIFY-003`（3 条硬门禁 × 四级副作用矩阵）与 `REQ-CORE-016/022`、`REQ-AG-021` 映射。 |
 | 2026-11-27 | v2.93 | AGENT-VISUAL-WORKBENCH G2：注册术语 `TERM-AG-024..027`（`UiSnapshot`/`LayoutAudit`/`VisualCapture`/`VisualSelfCheck`），新增链路 `AG-VISUAL-WORKBENCH`（planned）、四档授权规则 `BR-AG-VERIFY-002` 与 `REQ-CORE-022`/`REQ-AG-019`/`REQ-AG-020` 映射。 |
 | 2026-11-23 | v2.92 | DOC-SYNC：修正 §8 导语（REQ-AG-010/012/018 已 active）；补充 Phase 1 工具循环加固/平台层与 Phase 2 全量 27 工具技术设计基线。 |
 | 2026-11-23 | v2.91 | Phase 2 受控格式转换提案（REQ-AG-012）：新增 BR-AG-DATA-016 与 REQ_MAP，定义 propose_format_convert（TXT <-> Markdown 目标副本 CreateDocumentBundle + 有损说明）。 |

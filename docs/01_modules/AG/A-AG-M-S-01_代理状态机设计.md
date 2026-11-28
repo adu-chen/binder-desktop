@@ -199,10 +199,10 @@ status: mapped
 machine_id: SM-AG-02
 owner_module: AG
 status: active
-summary: 回合内逐 ToolCall 事实循环（按当前硬事实计算 CapabilityGrant→校验→执行→记录结果→回上层重新装配；写盘禁令、上限、可中断）
+summary: 回合内逐 ToolCall / Action 事实循环（按当前硬事实计算 CapabilityGrant 并经 ActionPolicyEngine 分级裁决→执行或停泊→记录结果→回上层重新装配；写盘禁令、上限、可中断）
 source_type: design
-chain: AG-TOOL
-rules: BR-AG-STATE-002, BR-AG-VERIFY-001, BR-AG-DATA-003, BR-AG-DATA-008, BR-AG-DATA-009, BR-AG-DATA-010, BR-AG-DATA-011, BR-AG-DATA-012, BR-AG-DATA-013, BR-AG-OBS-001, BR-AG-PERSIST-001, BR-SYS-STATE-008
+chain: AG-TOOL, AG-ACTION-ENGINE
+rules: BR-AG-STATE-002, BR-AG-STATE-007, BR-AG-VERIFY-001, BR-AG-VERIFY-003, BR-AG-DATA-003, BR-AG-DATA-008, BR-AG-DATA-009, BR-AG-DATA-010, BR-AG-DATA-011, BR-AG-DATA-012, BR-AG-DATA-013, BR-AG-DATA-018, BR-AG-OBS-001, BR-AG-PERSIST-001, BR-SYS-STATE-008
 initial_state: ModelStreaming
 terminal_states: LoopCompleted, LoopAborted
 -->
@@ -481,10 +481,37 @@ target_id: BR-AG-STATE-006
 status: mapped
 -->
 
+### §4.2 `SM-AG-02` 统一应用动作策略裁决扩展（BR-AG-STATE-007）
+
+不新建顶层状态机：`discover_actions` 为无状态本地只读检索；`invoke_action` 在既有 `SM-AG-02` `ToolValidating` 阶段由 `ActionPolicyEngine` 产出 5 类显式策略分支：
+
+| 策略分支 | 触发条件 | `SM-AG-02` 转移 | 副作用与取消语义 |
+|---|---|---|---|
+| `DirectExec` | 通过 3 条硬门禁且为 `S0_PureRead` / `S1_ReversibleLocal`（前端须 `mounted == true`） | `ToolValidating → ToolExecuting → ResultRecording` | 使用编译期 `S0ReadHandle` / `S1ReversibleHandle` 或 `SYS-UI-BRIDGE` 执行；取消时立即作废迟到回执 |
+| `RoutedToDiff` | `S2_ContentProposal` 动作 | `ToolValidating → ToolExecuting (DE) → ResultRecording (proposalRecorded)` | 强制产出 `PendingDiff` 交 `SM-DE-01`，无直接写盘 |
+| `ParkedForDecision` | `S3_DestructiveOrExternal` 或动态升格 S3（如目标已存在覆写导出） | `ToolValidating → ResultRecording (decisionHandoff) → LoopCompleted` | 回上层 `SM-AG-01` 进入 `AwaitingDecision`，确认前零磁盘副作用 |
+| `GuideOnly` | 标记为 `GuideOnly` 的受保护功能（账号/订阅/密钥等） | `ToolValidating → ResultRecording` | 不进 `ToolExecuting`，返回导览指引与 `ui_anchor` |
+| `Denied` | 越界路径、未注册、Schema 非法、未挂载 UI 或违背 3 条硬门禁 | `ToolValidating (validateFail) → ResultRecording` | 不进 `ToolExecuting`，返回结构化错误码或字段级纠错提示，零副作用 |
+
+<!-- RULE
+rule_id: BR-AG-STATE-007
+主链路: AG-ACTION-ENGINE
+域: STATE
+-->
+统一应用动作状态机分流规则：`invoke_action` 复用并扩展 `SM-AG-02` 工具调用循环，在 `ToolValidating` 内由 `ActionPolicyEngine` 确定性分流至 `DirectExec` / `RoutedToDiff` / `ParkedForDecision` / `GuideOnly` / `Denied` 五支；`GuideOnly` 与 `Denied` 严禁进入 `ToolExecuting`，`ParkedForDecision` 须经 `decisionHandoff` 停泊于 `SM-AG-01 AwaitingDecision`，回合取消在任意分支即时结算且迟到回执零副作用。
+
+<!-- REQ_MAP
+req_id: REQ-AG-021
+target_type: RULE
+target_id: BR-AG-STATE-007
+status: mapped
+-->
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-28 | v2.42 | AGENT-ACTION-ENGINE-V2 G2：扩展 `SM-AG-02` 接入 `AG-ACTION-ENGINE`，新增 §4.2 策略分流表（`DirectExec`/`RoutedToDiff`/`ParkedForDecision`/`GuideOnly`/`Denied`）、规则 `BR-AG-STATE-007` 与 `REQ-AG-021` 映射。 |
 | 2026-11-27 | v2.41 | AGENT-VISUAL-WORKBENCH G2：新增 §4.1 `SM-AG-05`（candidate，排版视觉自检与反向 UI 桥接子状态机）、规则 `BR-AG-STATE-006` 与 `REQ-AG-019/020` 映射。 |
 | 2026-11-13 | v2.40 | AG-BASELINE-CONVERGENCE-01：SM-AG-01/02 对齐单 Turn 内置预览同步握手连续提案循环与零封套直通语义，下线跨 Turn 伪造 Prompt 续跑依赖。 |
 | 2026-10-30 | v2.37 | 补齐 SM-AG-02 同批多 ToolCall 转移：新增 nextToolCall（ResultRecording→ModelStreaming），中间项保持同一激活，最后一项 recorded 完成；明确每次 provider continuation 经 SM-AG-01 Gate 后开启新激活；禁止直接赋值状态绕过转移引擎。 |

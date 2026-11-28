@@ -14,6 +14,7 @@ import { captureVisualTarget, type VisualCaptureTargetKind } from "./visualCaptu
 import {
   executeUiCommand,
   isAllowedUiModal,
+  syncUiActionAvailabilityNow,
   triggerUiSpotlight,
 } from "./uiCommandRegistry";
 import { isUserInteracting } from "./uiInteractionLock";
@@ -218,7 +219,31 @@ export async function executeUiBridgeRequest(
       }
 
       if (targetId) {
-        triggerUiSpotlight(targetId, label);
+        const escaped =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(targetId)
+            : targetId.replace(/"/g, '\\"');
+        const targetEl =
+          typeof document !== "undefined"
+            ? document.querySelector<HTMLElement>(`[data-ui-target="${escaped}"]`)
+            : null;
+        if (!targetEl && !openModal) {
+          return {
+            callId: req.callId,
+            turnId: req.turnId,
+            ok: false,
+            error: {
+              code: "UI_TARGET_NOT_FOUND",
+              message: `当前界面未找到导览锚点 data-ui-target="${targetId}"，无法渲染 Spotlight 高亮`,
+              retriable: false,
+              reauth_required: false,
+            },
+            deferredByUserLock: false,
+          };
+        }
+        if (targetEl) {
+          triggerUiSpotlight(targetId, label);
+        }
       }
 
       return {
@@ -308,6 +333,7 @@ export async function startUiAgentBridge(): Promise<void> {
     }
 
     unlisteners.push(...listeners);
+    void syncUiActionAvailabilityNow();
   })();
 
   startPromise = task;

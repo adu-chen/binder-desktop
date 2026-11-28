@@ -258,13 +258,13 @@ open_issues: 目标清单卡、用户选择/候选确认交互、跨文档计划
 
 <!-- REQ
 req_id: REQ-CORE-016
-title: Agent 运行时、意图授权与会话隔离
+title: Agent 运行时、分级动态授权与会话隔离
 owner_module: CORE
 status: active
-summary: Agent 1.0 P0 只能以 agent-edit-1.0 启动；未知或缺失运行配置必须在模型、工具与 Proposal 前失败关闭，Build/CBT 保持 P2。每个用户发送对应一个 AgentTurn，澄清为等待用户输入的非终态，取消可在任一活动阶段生效，首个终态后迟到事件/工具不得产生副作用。模型负责结合当前输入与真实工具证据形成并持续更新 IntentResult、选择工具和调整路线；IntentResult 只表达任务目标、编辑目标候选、预期副作用、所需上下文、歧义与确认点，不授予工具权限。运行时依据 profile、工具注册、显式目标、格式/动态能力、DecisionRequest、Gate、预算和终态生成并逐次校验 CapabilityGrant。用户只见结构化任务事件，不见模型内部推理；workspace/AgentSession/AgentTurn 三层隔离，历史与编辑事实本地保存
-source_doc: 2026-08-14 人类 R5-A 确认、R-CORE-X-D-02 §3/§4
-acceptance: 缺失/未知 profile 不会到达 Gate、provider、工具或 Proposal；澄清不被表现为完成，取消/失败/拒绝/完成互斥且不伪成功；IntentResult 可随真实证据更新但不得包含或等价承载授权工具清单，关键词分类、Prompt 文本、已注册工具和模型请求均不能自行扩权；每次工具调用必须命中当时有效的 CapabilityGrant，写入歧义只能澄清或请求目标确认；可见事件可追溯任务结论、读取/工具、Proposal/操作卡、等待确认和终态原因但不泄露内部推理；不同 workspace/AgentSession 的消息、任务事件、工具卡、Diff、引用和未保存上下文不串线，重启恢复不伪造成功；长期项目记忆不因本要求自动写入或注入
-open_issues: Runtime Profile 的兼容迁移、AgentTurn 等待澄清/取消/终态状态机、IntentResult/CapabilityGrant/AgentSession/事件/Trace 字段、本地历史存储恢复和会话管理交互归 AG/SYS DESIGN Scope；本 L1 不定义接口、数据字段、Prompt、UI 或实现算法
+summary: Agent 1.0 P0 只能以 agent-edit-1.0 启动；未知或缺失运行配置必须在模型、工具与 Proposal 前失败关闭，Build/CBT 保持 P2。每个用户发送对应一个 AgentTurn，澄清为等待用户输入的非终态，取消可在任一活动阶段生效，首个终态后迟到事件/工具不得产生副作用。模型负责结合当前输入与真实工具证据形成并持续更新 IntentResult、按需发现并选择动作及调整路线；IntentResult 只表达任务目标、编辑目标候选、预期副作用、所需上下文、歧义与确认点，不授予工具权限。运行时通过统一 ActionPolicyEngine 严守 3 条硬门禁（工作区/密钥/订阅边界、不可逆内容写入经 Diff Edit 与破坏性/外部操作经 DecisionRequest、外部与引用数据仅限 data-only），并在硬门禁之内按副作用分级（S0 纯只读与 S1 可逆本地动作默认开放、S2 内容提案经 Diff Edit、S3 破坏性/外部操作经前置 DecisionRequest）结合 profile、注册目录、显式目标、Gate、预算和终态计算并逐次校验 CapabilityGrant。用户只见结构化任务事件，不见模型内部推理；workspace/AgentSession/AgentTurn 三层隔离，历史与编辑事实本地保存
+source_doc: 2026-08-14 人类 R5-A 确认、R-CORE-X-D-02 §3/§4、2026-11-28 人类确认 AGENT-ACTION-ENGINE-V2 权限基线
+acceptance: 缺失/未知 profile 不会到达 Gate、provider、工具或 Proposal；澄清不被表现为完成，取消/失败/拒绝/完成互斥且不伪成功；IntentResult 可随真实证据更新但不得包含或等价承载授权工具清单，关键词分类、Prompt 文本和模型请求均不能绕过 3 条硬门禁；已注册的 S0 纯只读与 S1 可逆本地动作可在统一策略裁决下按需发现与执行，S2/S3 写路径始终维持 fail-closed 与对应裁决门禁；可见事件可追溯任务结论、读取/动作调用、Proposal/操作卡、等待确认和终态原因但不泄露内部推理；不同 workspace/AgentSession 的消息、任务事件、工具卡、Diff、引用和未保存上下文不串线，重启恢复不伪造成功；长期项目记忆不因本要求自动写入或注入
+open_issues: Runtime Profile 的兼容迁移、AgentTurn 等待澄清/取消/终态状态机、ActionPolicyEngine 四级裁决矩阵与编译期句柄隔离归 AG/SYS DESIGN Scope；本 L1 不定义接口、数据字段、Prompt、UI 或实现算法
 -->
 
 <!-- REQ
@@ -366,18 +366,19 @@ acceptance: 手改未保存值可被授权代理读取；拒绝保留手改；�
 
 <!-- REQ
 req_id: REQ-CORE-022
-title: Agent 视觉感知、排版自检与工作台具身协同
+title: Agent 视觉感知、工作台具身协同与统一应用动作引擎
 owner_module: CORE
 status: active
-summary: 面向产品内写作与排版场景，为 Agent 提供「视觉理解与排版自检（P0）」「工作台视图与导航协同操控（P1）」「交互导览与受控弹窗（P2）」三层产品能力（不含研发期 UI 测试自动化）。感知侧分层提供结构化工作台快照（L1）、渲染布局与样式体检探针（L2）及按需局部真实渲染视觉捕获（L3，无需系统录屏权限），并在 Diff Edit 受控预览阶段支持带轮次预算上限的排版自检修正，纯文本模型自动降级至 L1+L2。操控侧经统一前端命令总线执行纯视图/导航/辅助态操作（如文件树展开定位、标签切换、滚屏定位、标尺/网格/格式标记/缩放/深色页）及交互高亮导览与受控弹窗调起，严守两条红线：不得经 UI 操控绕过 Diff Edit 修改文档内容/样式/页面设置，不得经 UI 操控绕过 WorkspaceOperation 前置裁决修改磁盘资源；所有可见 UI 动作必须可感知、不抢占用户当前输入焦点且随回合取消立即作废。
-source_doc: 2026-11-27 产品负责人确认 Agent 视觉与工作台具身能力基线（AG 领衔 + SYS 底座 + ED/WS 适配）
-acceptance: BDocx/PPTX 等排版提案在受控预览后可触发 L2 客观布局体检与按需 L3 局部视觉捕获并完成受限自检修正，无 Vision 能力模型诚实降级至 L1+L2 不报错；文件树展开定位、打开/切换标签、滚屏定位、标尺/网格/缩放等纯视图辅助态经统一命令总线执行且零写盘副作用；交互导览可高亮目标控件并受控弹出设置/导出等弹窗而不代点确认；用户交互锁与回合取消结算生效，无绕过 Diff Edit 或 WorkspaceOperation 的写路径。
+summary: 面向产品内写作与排版场景，为 Agent 提供「视觉理解与排版自检（P0）」「工作台视图与导航协同操控（P1）」「交互导览与受控弹窗（P2）」以及「统一应用动作引擎与按需能力发现（V2）」能力（不含研发期 UI 测试自动化与通用 OS Shell 逃逸）。感知侧分层提供结构化工作台快照（L1）、渲染布局与样式体检探针（L2）及按需局部真实渲染视觉捕获（L3，无需系统录屏权限），并在 Diff Edit 受控预览阶段支持带轮次预算上限的排版自检修正，纯文本模型自动降级至 L1+L2。能力发现与执行侧通过统一 ActionRegistry 聚合 Binder 后端 Rust 领域能力与前端已挂载 UI 动作，以常驻核心原语 + 按需检索（discover_actions）与统一执行（invoke_action）替代静态工具表膨胀；全引擎严格遵守 3 条硬门禁与四级副作用裁决（S0 纯只读与 S1 可逆本地动作默认开放，S2 走 Diff Edit，S3 走 DecisionRequest），并以编译期能力句柄隔离防止元数据误标越权；所有可见 UI 动作必须可感知、不抢占用户当前输入焦点且随回合取消立即作废。
+source_doc: 2026-11-27 视觉与工作台具身基线；2026-11-28 人类确认 AGENT-ACTION-ENGINE-V2 统一应用动作引擎基线
+acceptance: BDocx/PPTX 等排版提案在受控预览后可触发 L2 客观布局体检与按需 L3 局部视觉捕获并完成受限自检修正，无 Vision 能力模型诚实降级至 L1+L2 不报错；前后端宿主能力经 ActionRegistry 统一注册，模型可经 discover_actions 实时发现能力与挂载状态（含 guide_only 能力的导览锚点），再经 invoke_action 按副作用分级路由执行；S0/S1 动作物理隔离于写盘句柄，S2/S3 写路径不绕过 Diff Edit 或 WorkspaceOperation；用户交互锁与回合取消结算生效，常驻工具表收敛以保护 KV-Cache。
 -->
 
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-28 | v2.10 | AGENT-ACTION-ENGINE-V2 G1：修订 REQ-CORE-016 与 REQ-CORE-022，确立“3 条硬门禁 + 副作用四级动态授权（S0/S1 默认开放）+ 统一应用动作引擎与按需发现”产品基线。 |
 | 2026-06-09 | v1.0 | 初版：产品定位/目标用户、v1 能力范围（含三项范围确认）、核心场景主流程骨架、产品级 REQ-CORE-001~009、产品边界、G1 问题暴露清单 |
 | 2026-06-09 | v1.1 | 处置 §7 G1 暴露清单：PO-01 确定 v1 主用户群、PO-06 BYOK 纳入 v1 GA（§2/§5/§7）；为 REQ-CORE-* 补定性验收（§5）；PO-04 量化延 G5、PO-05 改归 WS-G2、PO-02/PO-03 显式延期；产品级 G1 具备闭合条件 |
 | 2026-07-04 | v1.2 | 术语沿革回写（人类裁决）：REQ-CORE-002 summary「单文档 chat-agent」→「代理编辑（编辑/构建双模式）」；REQ-CORE-003 summary 补构建全流程、「Chat↔Build 接管」→「构建移交/回落」；§3 能力表与 S1 场景名同步（「对话编辑」退役为「代理编辑」禁用别名） |

@@ -131,6 +131,7 @@ mod macos_exit_guard {
 }
 
 // —— 系统底座（PI-SYS-01~04）——
+pub mod action_engine; // AGENT-ACTION-ENGINE-V2 统一应用动作引擎底座（SYS-ACTION-BUS）
 pub mod db; // PI-SYS-03 workspace.db schema 与版本化迁移
 pub mod ipc; // PI-SYS-01 IPC 信封/错误/command 注册表
 pub mod session;
@@ -482,10 +483,34 @@ fn ag_ui_tool_response(
     hub.deliver_response(response)
 }
 
+/**
+ * @GOV
+ * codes:    BR-SYS-VERIFY-003-API-SYS-SYS-ACTION-BUS-008
+ * type:     API
+ * chain:    SYS-ACTION-BUS
+ * rules:    BR-SYS-VERIFY-003
+ * term_ref: TERM-SYS-006
+ * boundary: in=UiActionAvailabilitySyncV1FromFrontend | out=SyncedCountsAndRevisionJson | does_not=persist_to_workspace_db_or_execute_business_write
+ */
+/// 前端 `UiCommandRegistry` 挂载/卸载处理器或 `data-ui-target` 锚点变化时同步实时可用动作集合。
+#[tauri::command]
+fn sys_sync_ui_action_availability(
+    sync: action_engine::UiActionAvailabilitySyncV1,
+    hub: tauri::State<'_, action_engine::ActionRegistryHub>,
+) -> Result<serde_json::Value, IpcError> {
+    let (actions_count, anchors_count, revision) = hub.sync_ui_availability(sync);
+    Ok(serde_json::json!({
+        "mountedActions": actions_count,
+        "mountedAnchors": anchors_count,
+        "revision": revision,
+    }))
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(ComponentSessions::default())
         .manage(ipc::ui_bridge::UiBridgeHub::default())
+        .manage(action_engine::ActionRegistryHub::default())
         .register_uri_scheme_protocol(COMPONENT_SCHEME, serve_component)
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("local-navigation")
             .on_navigation(|webview, url| {
@@ -576,6 +601,7 @@ pub fn run() {
             ag::turn_control::ag_steer_turn,
             ag_ack_preview,
             ag_ui_tool_response,
+            sys_sync_ui_action_availability,
             byok_upload,
             byok_list_providers,
             byok_delete_key,

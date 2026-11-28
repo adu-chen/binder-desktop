@@ -433,10 +433,19 @@ length/max_tokens保持未完成：记录实际输出限额、供应商安全用
 3. **排版自检克制收敛**：在 `Diff Edit` 受控预览后触发 `VisualSelfCheck` 时，优先一次性集中修复 L2 报告的全部硬伤，尊重 `SM-AG-05` 轮次硬上限（最多 2 轮），不得因主观微调陷入反复修改。
 4. **工作台协同边界**：`ui_exec_command` 与 `ui_highlight_target` 仅用于替用户布景、导航定位、开关本地视图辅助态（如标尺/网格/缩放）或高亮导览/打开受控弹窗；一切文档内容、样式、写盘页面设置修改必须走 `propose_edit`，一切文件增删改移必须走 `plan_workspace_operation`（`X-FORBID-012`）。
 
+### 统一应用动作引擎与按需发现提示词策略（2026-11-28；承接 REQ-AG-021）
+
+为解决长尾宿主能力“失明”同时避免 L1 `tools[]` 膨胀破坏 KV-Cache，建立三层协同提示词策略：
+
+1. **L0 唯一静态 `system`（≤ 800 tokens）**：仅增补 2 条极简元原则——当常驻工具未直接覆盖用户请求或用户询问 Binder 软件功能时，先调用 `discover_actions` 查证实时宿主动作目录，再经 `invoke_action` 执行或基于 `ui_anchor` 指路；绝不凭记忆断定 Binder 做不到。
+2. **L1 不可变 `tools[]`**：锁定 ~14–16 个高频核心原语 + `discover_actions` / `invoke_action`，全回合与跨格式字节级稳定，显著降低 L1 Token 预算（较 33 工具基线下降 ≥ 40%）。
+3. **L3 域目录索引提示（≤ 150 tokens）**：仅按需声明 Binder 宿主动作域清单（`document`/`workspace`/`history`/`export`/`view`/`visual`/`asset`/`system`）与一句话职责，绝不在提示词中硬编码具体长尾工具 Schema，保持与 `ActionRegistry` 单一真源一致。
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
 |------|------|---------|
+| 2026-11-28 | v1.57 | AGENT-ACTION-ENGINE-V2 G2：新增统一应用动作引擎 L0/L1/L3 提示词策略（L0 2 条发现元原则、L1 稳定常驻原语收敛与 L3 精简域目录提示）。 |
 | 2026-11-27 | v1.56 | AGENT-VISUAL-WORKBENCH G2：新增视觉感知与工作台具身协同 L3 按需提示词策略（L1→L2→L3 渐进拉取、纯文本模型诚实降级、自检克制收敛与 `X-FORBID-012` 操控边界）。 |
 | 2026-11-23 | v1.55 | DOC-SYNC：清理 §5.1 旧 `write_content` 独立表述，统一指向已并入 `propose_edit(blocks)` 的载荷边界。 |
 | 2026-11-23 | v1.54 | AG-V2-WAVE2-UI-SYNC-01：`direct_protocol_prompt()` 彻底移除 `<binder-turn-control>`/`_binderTurn` 强制要求并禁止复述内部编号；登记纯内核 `WRITING_COMPACTION_SYSTEM_PROMPT` 6 段式写作摘要压缩提示词。 |

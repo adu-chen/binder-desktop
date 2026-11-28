@@ -420,3 +420,4 @@ UI 稿仅描述界面形态，界面规则的 SSOT 仍在各模块 L2 技术设�
 | 2026-11-23 | PPTX G1 | 登记 PPTX 完整首版范围。 |
 | 2026-11-23 | XLSX G1 | 同步标准 XLSX 编辑的产品边界与模块验收。 |
 | 2026-11-27 | v1.63 | AGENT-VISUAL-WORKBENCH G1/G2/G3：登记 Agent 视觉感知、排版自检与工作台具身协同专题（`REQ-CORE-022` / `REQ-AG-019~020` / `REQ-SYS-013`），挂接专项开发计划 `docs/01_modules/AG/A-AG-X-L-05_代理视觉与工作台具身能力开发计划.md`（Slice 1–3，PI-AVW-01～06，独立分支推进）。 |
+| 2026-11-28 | v1.64 | AGENT-ACTION-ENGINE-V2 G1/G2/G3：登记统一应用动作引擎专题（`REQ-CORE-016/022` / `REQ-AG-021` / `REQ-SYS-014`、`SYS-ACTION-BUS` / `AG-ACTION-ENGINE`、`BR-SYS-DATA-010`/`BR-SYS-VERIFY-003`/`BR-AG-DATA-018`/`BR-AG-VERIFY-003`/`BR-AG-STATE-007`、`X-FORBID-013`），挂接正式 L3 计划 `docs/01_modules/AG/A-AG-X-L-06_统一应用动作引擎开发计划.md`（`WP-AE-01`～`WP-AE-14`，分支 `feat/ag-action-engine-v2`）。 |

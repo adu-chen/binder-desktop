@@ -99,6 +99,14 @@ SYS 为基础设施，给出其所承载契约的代表性流程表，标注模�
 | 2 | 前端 `UiAgentBridge` | 反向 UI 请求 | 校验白名单与用户交互锁；只读感知拉取 L1 快照 / L2 布局探针 / L3 WKWebView 局部视觉捕获；视图命令经统一命令总线执行并展示轻提示 | 结构化回执或局部图像数据 | 3 | 未注册命令/越权→统一错误形状拒绝；用户正输入/拖拽→避让并返回忙态 |
 | 3 | Rust AG | 前端回执 | 核验 `call_id` 与回合活动态，消费结果或按统一错误形状回注模型 | 工具调用完成 | 终态 | 回合已进入终态→丢弃迟到回执，零副作用 |
 
+**F5 · 统一应用动作注册、可用性同步与双路路由**（承接 REQ-CORE-016 / REQ-CORE-022 / REQ-SYS-014）
+
+| step | actor | input | action | output | next | exception |
+|---|---|---|---|---|---|---|
+| 1 | 业务模块 / 前端工作台 | `AppActionSpec` 元数据声明与类型安全处理器 | 启动时向统一 `ActionRegistry` 注册后端 Rust 动作与前端 `FrontendUi` 静态动作表；前端组件挂载/卸载时经轻量 IPC 同步当前已挂载动作与锚点集合 | 实时一致的权威动作目录 | 2 | 重复 `action_id` 或非法声明→启动/注册阶段快速失败 |
+| 2 | Rust AG | `discover_actions` / `invoke_action` 请求 | 发现阶段在本地执行确定性分词检索并返回 Top-K 动作规格与实时 `mounted` 状态；执行阶段先做参数 Schema 校验并交 `ActionPolicyEngine` 裁决 | 发现列表或已授权执行请求 | 3 | 未注册动作→提示先发现；参数不合法→字段级纠错回执；未挂载 UI 动作→后端快速诚实拒绝 |
+| 3 | SYS `ActionRouter` | 已授权动作与编译期分级句柄 | 按 `runtime` 路由：`BackendRust` 使用与声明等级匹配的编译期句柄直调处理器；`FrontendUi` 经 `UiAgentBridge` 转发前端执行 | 结构化动作回执 | 终态 | S0/S1 在编译期不暴露写盘句柄（X-FORBID-013）；回合取消或超时→立即作废零副作用 |
+
 ## §5 模块级需求声明（REQ-SYS-*）
 
 > owner_module = SYS。每条经 source_doc 标注所承接的产品级 REQ-CORE-* 与 APC 锚点。
@@ -247,6 +255,17 @@ acceptance: 反向 UI 请求与回执可按 `call_id` 精确关联，超时或�
 open_issues: 反向事件与回执 command 详细信封、图像内存/分辨率上限、WKWebView 桥接异常处理、命令总线注册表结构、用户交互锁判定窗口与 Spotlight 协议归 SYS G2（A-SYS-I-P-01 / A-SYS-I-P-02 / A-SYS-C-T-02）联合 AG/ED/WS 设计；本 L1 不定义具体报文或实现
 -->
 
+<!-- REQ
+req_id: REQ-SYS-014
+title: 统一应用动作注册表、编译期副作用句柄隔离与双路路由底座
+owner_module: SYS
+status: active
+summary: 为消除 Binder 宿主能力与 Agent 工具链的双轨割裂，在 SYS 底座建立前后端统一的 `ActionRegistry`、`AppActionSpec` 共享契约、编译期副作用能力句柄隔离机制及 `ActionRouter` 双路分发通道：1）各业务模块通过标准 `ActionProvider` 自注册后端 Rust 动作，前端工作台组件通过轻量同步命令实时上报已挂载 UI 动作与锚点集合；2）在 Rust 类型层按 `S0_PureRead / S1_ReversibleLocal / S2_ContentProposal / S3_DestructiveOrExternal` 提供隔离句柄，物理保证 S0/S1 动作处理器无法拿到 `DiskState` 或既有 `LogicalState` 写句柄；3）统一承载 JSON Schema 参数校验、本地确定性检索索引、后端直调与经 `UiAgentBridge` 转发前端执行的双路路由。
+source_doc: REQ-CORE-016、REQ-CORE-022、REQ-AG-021、2026-11-28 人类确认 AGENT-ACTION-ENGINE-V2 基线
+acceptance: 后端与前端宿主动作在单一 `ActionRegistry` 中无冲突注册并支持按查询与域的本地确定性检索；前端未挂载的 UI 动作返回 `mounted: false` 且在后端快速拒绝不浪费桥接超时；S0/S1 动作处理器在编译期无写盘或绕过 `Diff Edit`/`DecisionRequest` 的能力句柄；业务模块接入新动作无需修改 `ag/` 核心调度循环。
+open_issues: `AppActionSpec` / `ActionInvokeRequest` / `ActionInvokeResult` 共享结构、`sys_sync_ui_action_availability` 握手报文与 `X-FORBID-013` 约束定义归 SYS G2（A-SYS-I-P-01 / A-SYS-I-P-02 / A-SYS-C-T-02）闭合；本 L1 不定义具体字段与实现细节
+-->
+
 ## §6 模块边界与约束（边界闭合）
 
 - **职责边界**：SYS 只承载架构契约与底座（§2 J1–J5），不实现任何业务功能；越界即范围外（CLAUDE.md §1 范围纪律）。
@@ -258,6 +277,7 @@ open_issues: 反向事件与回执 command 详细信封、图像内存/分辨率
 - **Agent 任务链边界**（REQ-SYS-011）：SYS 只定义 TaskRun/TaskPlan、回合、ProposalBatch、工具证据和进度的共享投影契约，不把它实现为静态调度器、未来授权、后台队列、任务级事务或自动跨重启续跑；连续 Proposal 的真值是当前 LogicalState，模型内部推理和具体进度 UI 不属于 SYS L1。
 - **外部内容与记忆边界**（REQ-SYS-012）：SYS 只定义当前任务外部内容与 workspace 项目记忆的隔离/保留契约；外部内容不因会话恢复变成可复读资产，项目记忆不因附件、历史或相似任务自动产生/注入。格式、暂存、存储、事件、状态机和 UI 不属于 SYS L1。
 - **UI 代理桥接与命令总线边界**（REQ-SYS-013）：SYS 只承载反向请求-回执协议、统一视图命令总线骨架、应用内 WKWebView 局部视觉捕获与交互锁/Spotlight 底座，不承载具体 Agent 排版策略或业务写盘逻辑；命令总线仅限视图/导航/辅助态，严禁绕过 Diff Edit 或 WorkspaceOperation，也不得违反 X-FORBID-007 在前端另立业务权威态；不含研发期 UI 测试自动化框架。
+- **统一应用动作总线边界**（REQ-SYS-014）：SYS 只承载 `ActionRegistry`、`AppActionSpec` 共享契约、编译期分级句柄与双路路由骨架，不承载各业务领域具体业务逻辑或 Agent 策略裁决语义；任何业务模块自注册动作须受编译期句柄类型约束，禁止通过元数据误标突破写盘门禁。
 - **L4 原料边界**：取材见台账 §4.2（SYS）；旧 binder 文档为原料不为权威，REQ 重新撰写（APC §8）。云契约部分无 L4 原料（greenfield，台账 §4.15）。
 
 ## §7 G1 问题暴露清单
@@ -278,6 +298,7 @@ NEEDS_HUMAN_DECISION/DESIGN_RISK）。各项均**显式延期**至 G2/G5 并记�
 | SY-08 | FLOW_INCOMPLETE | 需求已收敛，待 G2 | REQ-SYS-010/011 的 append-only 事件、TaskRun/TaskPlan 投影、ProposalBatch、动态 CapabilityGrant、真实工作状态、确认点、中断/新回合重试、并发与恢复待 SYS/AG/DE DESIGN Scope；不得以静态调度、未来预授权、后台队列、静态 spinner 或旧 payload 续编替代。 |
 | SY-09 | DESIGN_RISK | 已识别，待 G2 | REQ-SYS-012 的外部内容可读能力、当前任务快照/清除、来源与记忆选择、跨会话/重启隔离、关闭/删除传播与脱敏 Trace 待 SYS/AG/REF/AST DESIGN Scope；不得把附件或历史隐式持久化/注入为项目记忆。 |
 | SY-10 | DESIGN_RISK | G1 已收敛，待 G2 | REQ-SYS-013 的反向 IPC 协议信封、超时/取消语义、WKWebView 局部截图桥接、统一命令总线注册表、用户交互锁与 Spotlight 规范待 SYS G2（A-SYS-I-P-01 / A-SYS-I-P-02 / A-SYS-C-T-02）联合 AG/ED/WS 闭合。 |
+| SY-11 | DESIGN_RISK | G1 已收敛，待 G2 | REQ-SYS-014 的 `AppActionSpec`/`ActionRegistry` 共享结构、编译期句柄约束（`X-FORBID-013`）、`X-SHARED-002` 修订与 `sys_sync_ui_action_availability` 握手协议待 SYS G2（A-SYS-I-P-01 / A-SYS-I-P-02 / A-SYS-C-T-02）联合 AG 闭合。 |
 
 ## §8 后续动作
 
@@ -305,3 +326,4 @@ NEEDS_HUMAN_DECISION/DESIGN_RISK）。各项均**显式延期**至 G2/G5 并记�
 | 2026-08-21 | v1.8 | 工作区资源操作基线重构：扩展 REQ-SYS-002/003，纳入 WorkspaceOperationPlan/Entry、CreateDocumentBundle、统一 WorkspaceTimeline、SM-WS-04 前置裁决/补偿与重启 Interrupted/partial_failed 跨模块边界。 |
 | 2026-09-03 | v1.9 | AG-ADAPTIVE-RUNTIME-REQ-01：REQ-SYS-010/011 收敛为 append-only 事件事实源、运行时动态授权和可重建投影；TaskRun/TaskPlan 不再承担静态调度或未来授权职责。 |
 | 2026-11-27 | v1.10 | AGENT-VISUAL-WORKBENCH G1：新增流程 F4 与 REQ-SYS-013（前端 UI 代理桥接、统一命令总线与局部视觉捕获底座契约），补齐 §6 边界与 SY-10 待设计项。 |
+| 2026-11-28 | v1.11 | AGENT-ACTION-ENGINE-V2 G1：新增流程 F5 与 REQ-SYS-014（统一应用动作注册表、编译期副作用句柄隔离与双路路由底座），补齐 §6 边界与 SY-11 待设计项。 |

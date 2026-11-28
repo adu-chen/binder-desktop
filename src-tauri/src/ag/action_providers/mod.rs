@@ -1,0 +1,1174 @@
+//! WP-AE-10 · 跨领域宿主能力内置 ActionProvider 集合（零耦合自注册范式）。
+//!
+//! 覆盖 5 大领域：
+//! - A. 视图与导览域（FrontendUi，17 条 UiCommandRegistry 命令 + ui.guide.spotlight）
+//! - B. 文档只读与诊断域（doc.check_quality / doc.compare / doc.read_history / doc.check / spreadsheet.* / compute.* / workspace.present_deliverables）
+//! - C. 无损派生与输出域（doc.create_draft / prv.export — 目标存在时动态升格 S3）
+//! - D. 本地资产域（kb.search / tpl.list / tpl.load / ast.list_entries）
+//! - E. 历史、工作区与受保护导览域（ws.list_operations / ws.list_timeline / ws.plan_operation[S3] / system.* [GuideOnly]）
+//!
+//! 任何并行开发线（如时间轴恢复、PPTX/XLSX 新能力）均可仿照本模块实现 `ActionProvider` 自注册，
+//! 无需修改 `ag/` 调度循环或提示词。
+
+use crate::action_engine::registry::{ActionProvider, ActionRegistry};
+use crate::action_engine::spec::{ActionDomain, ActionRuntime, AppActionSpec, SideEffectTier};
+use crate::ipc::IpcError;
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::Arc;
+
+/// 辅助构造器：避免冗长重复样板。
+#[allow(clippy::too_many_arguments)]
+fn make_spec(
+    action_id: &str,
+    domain: ActionDomain,
+    runtime: ActionRuntime,
+    effect_tier: SideEffectTier,
+    summary: &str,
+    keywords: &[&str],
+    params_schema: Value,
+    example_args: Option<Value>,
+    ui_anchor: Option<&str>,
+    timeout_ms: u64,
+) -> AppActionSpec {
+    AppActionSpec {
+        action_id: action_id.to_string(),
+        domain,
+        runtime,
+        summary: summary.to_string(),
+        keywords: keywords.iter().map(|s| s.to_string()).collect(),
+        effect_tier,
+        reversible: matches!(
+            effect_tier,
+            SideEffectTier::S0PureRead | SideEffectTier::S1ReversibleLocal
+        ),
+        defer_loading: true,
+        params_schema,
+        example_args,
+        ui_anchor: ui_anchor.map(str::to_string),
+        timeout_ms,
+    }
+}
+
+/// A. 前端工作台视图与导览域 Provider（与 `src/services/uiCommandRegistry.ts` 17 命令 1:1 对齐 + Spotlight）。
+pub struct FrontendUiViewProvider;
+
+/// 与前端 `ALLOWED_UI_VIEW_COMMANDS` 保持 1:1 对应的权威清单（供 CI 一致性单测核验）。
+pub const FRONTEND_UI_ACTION_IDS: &[&str] = &[
+    "ui.panel.switch",
+    "ui.layout.setPaneWidth",
+    "ui.layout.toggleEditor",
+    "ui.fileTree.expandFolder",
+    "ui.fileTree.collapseFolder",
+    "ui.fileTree.revealFile",
+    "ui.tabs.open",
+    "ui.tabs.focus",
+    "ui.tabs.closeClean",
+    "ui.editor.scrollTo",
+    "ui.view.setRuler",
+    "ui.view.setGridlines",
+    "ui.view.setFormattingMarks",
+    "ui.view.setDarkPage",
+    "ui.view.setZoom",
+    "ui.view.switchMode",
+    "ui.modal.open",
+    "ui.guide.spotlight",
+];
+
+impl ActionProvider for FrontendUiViewProvider {
+    fn provider_id(&self) -> &'static str {
+        "sys.frontend_ui_view"
+    }
+
+    fn register_actions(&self, registry: &mut ActionRegistry) -> Result<(), String> {
+        let items: Vec<(&str, &str, &[&str], Value, Option<Value>, Option<&str>)> = vec![
+            (
+                "ui.panel.switch",
+                "切换左侧工作台面板（文件/大纲/记忆/知识库/模板/时间轴）",
+                &["panel", "sidebar", "面板", "侧边栏", "时间轴", "切换面板"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "panel": { "type": "string", "enum": ["files", "outline", "memory", "knowledge", "templates", "timeline"] }
+                    },
+                    "required": ["panel"]
+                }),
+                Some(json!({ "panel": "timeline" })),
+                Some("nav-rail"),
+            ),
+            (
+                "ui.layout.setPaneWidth",
+                "调整左侧边栏或右侧对话栏宽度",
+                &["layout", "width", "pane", "栏宽", "调整宽度", "布局"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "pane": { "type": "string", "enum": ["side", "chat"] },
+                        "width": { "type": "number" }
+                    },
+                    "required": ["pane", "width"]
+                }),
+                Some(json!({ "pane": "side", "width": 280 })),
+                Some("workbench-root"),
+            ),
+            (
+                "ui.layout.toggleEditor",
+                "显示或隐藏中间文档编辑区域",
+                &["editor", "toggle", "显示编辑器", "隐藏编辑器", "布局"],
+                json!({
+                    "type": "object",
+                    "properties": { "visible": { "type": "boolean" } }
+                }),
+                Some(json!({ "visible": true })),
+                Some("editor-pane"),
+            ),
+            (
+                "ui.fileTree.expandFolder",
+                "在左侧文件树中展开指定文件夹",
+                &["filetree", "folder", "expand", "展开文件夹", "文件树", "目录"],
+                json!({
+                    "type": "object",
+                    "properties": { "folderPath": { "type": "string" } },
+                    "required": ["folderPath"]
+                }),
+                Some(json!({ "folderPath": "chapters" })),
+                Some("file-tree"),
+            ),
+            (
+                "ui.fileTree.collapseFolder",
+                "在左侧文件树中折叠指定文件夹",
+                &["filetree", "folder", "collapse", "折叠文件夹", "文件树"],
+                json!({
+                    "type": "object",
+                    "properties": { "folderPath": { "type": "string" } },
+                    "required": ["folderPath"]
+                }),
+                Some(json!({ "folderPath": "chapters" })),
+                Some("file-tree"),
+            ),
+            (
+                "ui.fileTree.revealFile",
+                "在左侧文件树中展开父目录并高亮定位指定文件",
+                &["filetree", "reveal", "locate", "定位文件", "高亮文件", "文件树"],
+                json!({
+                    "type": "object",
+                    "properties": { "path": { "type": "string" } },
+                    "required": ["path"]
+                }),
+                Some(json!({ "path": "notes/readme.md" })),
+                Some("file-tree"),
+            ),
+            (
+                "ui.tabs.open",
+                "在编辑器标签栏打开指定文档或只读预览标签",
+                &["tab", "open", "打开文件", "打开文档", "标签页", "预览"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "mode": { "type": "string", "enum": ["doc", "preview"] }
+                    },
+                    "required": ["path"]
+                }),
+                Some(json!({ "path": "report.docx", "mode": "preview" })),
+                Some("editor-tabs"),
+            ),
+            (
+                "ui.tabs.focus",
+                "切换到已打开的指定文档标签页",
+                &["tab", "focus", "switch", "切换标签", "聚焦文档"],
+                json!({
+                    "type": "object",
+                    "properties": { "path": { "type": "string" } },
+                    "required": ["path"]
+                }),
+                Some(json!({ "path": "notes/a.md" })),
+                Some("editor-tabs"),
+            ),
+            (
+                "ui.tabs.closeClean",
+                "关闭无未保存修改的干净文档标签页（脏标签自动保护拒绝）",
+                &["tab", "close", "关闭标签", "关闭文档"],
+                json!({
+                    "type": "object",
+                    "properties": { "path": { "type": "string" } },
+                    "required": ["path"]
+                }),
+                Some(json!({ "path": "notes/a.md" })),
+                Some("editor-tabs"),
+            ),
+            (
+                "ui.editor.scrollTo",
+                "滚动编辑器视口定位到指定页码、块 ID 或标题",
+                &["scroll", "jump", "navigate", "滚动", "跳转", "定位页码", "定位块"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "pageIndex": { "type": "integer" },
+                        "blockId": { "type": "string" },
+                        "heading": { "type": "string" }
+                    }
+                }),
+                Some(json!({ "pageIndex": 2 })),
+                Some("editor-pane"),
+            ),
+            (
+                "ui.view.setRuler",
+                "开启或关闭编辑器标尺显示（纯视图态，不写盘）",
+                &["ruler", "标尺", "显示标尺", "隐藏标尺", "视图"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "enabled": { "type": "boolean" },
+                        "path": { "type": "string" }
+                    },
+                    "required": ["enabled"]
+                }),
+                Some(json!({ "enabled": true })),
+                Some("editor-toolbar"),
+            ),
+            (
+                "ui.view.setGridlines",
+                "开启或关闭编辑器网格线显示（纯视图态）",
+                &["grid", "gridlines", "网格线", "网格", "视图"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "enabled": { "type": "boolean" },
+                        "path": { "type": "string" }
+                    },
+                    "required": ["enabled"]
+                }),
+                Some(json!({ "enabled": true })),
+                Some("editor-toolbar"),
+            ),
+            (
+                "ui.view.setFormattingMarks",
+                "开启或关闭段落/空格等格式标记显示（纯视图态）",
+                &["formatting", "marks", "格式标记", "段落标记", "不可见字符"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "enabled": { "type": "boolean" },
+                        "path": { "type": "string" }
+                    },
+                    "required": ["enabled"]
+                }),
+                Some(json!({ "enabled": true })),
+                Some("editor-toolbar"),
+            ),
+            (
+                "ui.view.setDarkPage",
+                "开启或关闭编辑器深色纸张模式（纯视图态）",
+                &["dark", "theme", "深色", "深色纸张", "夜间模式", "护眼"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "enabled": { "type": "boolean" },
+                        "path": { "type": "string" }
+                    },
+                    "required": ["enabled"]
+                }),
+                Some(json!({ "enabled": true })),
+                Some("editor-toolbar"),
+            ),
+            (
+                "ui.view.setZoom",
+                "调整编辑器页面缩放比例（如 1.0 = 100%，纯视图态）",
+                &["zoom", "scale", "缩放", "放大", "缩小", "视图比例"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "zoom": { "type": "number" },
+                        "path": { "type": "string" }
+                    },
+                    "required": ["zoom"]
+                }),
+                Some(json!({ "zoom": 1.25 })),
+                Some("editor-toolbar"),
+            ),
+            (
+                "ui.view.switchMode",
+                "切换编辑器显示模式（富文本/源码视图，纯视图态）",
+                &["mode", "source", "wysiwyg", "源码模式", "视图模式", "切换模式"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "mode": { "type": "string", "enum": ["wysiwyg", "source", "page", "flow"] }
+                    },
+                    "required": ["mode"]
+                }),
+                Some(json!({ "mode": "source" })),
+                Some("editor-toolbar"),
+            ),
+            (
+                "ui.modal.open",
+                "受控打开工作台设置/导出/打印/页面设置/时间轴弹窗（仅打开，绝不代点确认）",
+                &["modal", "dialog", "弹窗", "打开设置", "打开导出", "打开打印", "页面设置", "时间轴"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "modal": { "type": "string", "enum": ["model_config", "export", "print", "page_setup", "timeline"] }
+                    },
+                    "required": ["modal"]
+                }),
+                Some(json!({ "modal": "timeline" })),
+                Some("workbench-root"),
+            ),
+            (
+                "ui.guide.spotlight",
+                "在界面上用 Spotlight 高亮导览目标控件或打开受控弹窗",
+                &["spotlight", "highlight", "guide", "高亮", "导览", "指路", "在哪里"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "targetId": { "type": "string" },
+                        "label": { "type": "string" },
+                        "openModal": { "type": "string", "enum": ["model_config", "export", "print", "page_setup", "timeline"] }
+                    },
+                    "required": ["targetId"]
+                }),
+                Some(json!({ "targetId": "nav-timeline-btn", "label": "点击这里打开工作区时间轴" })),
+                Some("workbench-root"),
+            ),
+        ];
+
+        for (id, summary, keywords, schema, example, anchor) in items {
+            let spec = make_spec(
+                id,
+                ActionDomain::View,
+                ActionRuntime::FrontendUi,
+                SideEffectTier::S1ReversibleLocal,
+                summary,
+                keywords,
+                schema,
+                example,
+                anchor,
+                5_000,
+            );
+            registry.register_frontend_ui(spec, id)?;
+        }
+        Ok(())
+    }
+}
+
+/// B. 文档只读、质检、电子表格与确定性计算 Provider（全部 S0_PureRead）。
+pub struct DocumentReadAndDiagnosticsProvider;
+
+impl ActionProvider for DocumentReadAndDiagnosticsProvider {
+    fn provider_id(&self) -> &'static str {
+        "ag.document_read_diagnostics"
+    }
+
+    fn register_actions(&self, registry: &mut ActionRegistry) -> Result<(), String> {
+        // 1. doc.check_quality — 8 项写作级 DOCX 自动质检（此前仅 Tauri command，Agent 长期失明）
+        registry.register_s0(
+            make_spec(
+                "doc.check_quality",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "对工作区内 .docx 文档执行纯只读 8 项写作级排版与结构质检（兼容原生 DOCX 与 BDocx）",
+                &["quality", "check", "docx", "质检", "排版检查", "文档体检", "格式检查"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "工作区内 .docx 相对路径" }
+                    },
+                    "required": ["relPath"]
+                }),
+                Some(json!({ "relPath": "report.docx" })),
+                None,
+                15_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = params
+                    .get("relPath")
+                    .or_else(|| params.get("path"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let abs = handle.resolve_read_path(rel_path)?;
+                let bytes = std::fs::read(&abs).map_err(|e| {
+                    IpcError::new("DOC_READ_FAILED", &format!("读取文档失败: {e}"), true, false)
+                })?;
+                let report = crate::doc::native_docx::quality_check::check_docx_bytes_quality(&bytes)?;
+                Ok(json!({
+                    "relPath": rel_path,
+                    "source": "disk_state",
+                    "report": report,
+                }))
+            }),
+        )?;
+
+        // 2. doc.check — 文档基础可读性与状态检查
+        registry.register_s0(
+            make_spec(
+                "doc.check",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "检查工作区文档格式、打开状态、字数与基础健康信息",
+                &["check_document", "check", "文档检查", "状态检查"],
+                json!({
+                    "type": "object",
+                    "properties": { "path": { "type": "string" } },
+                    "required": ["path"]
+                }),
+                Some(json!({ "path": "notes/a.md" })),
+                None,
+                15_000,
+            ),
+            Arc::new(|handle, params| {
+                let text = crate::ag::tool_exec::exec_core_workspace_read_tool(
+                    handle.read_ctx(),
+                    "check_document",
+                    params,
+                )?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        // 3. doc.compare — LCS 块级差异对比
+        registry.register_s0(
+            make_spec(
+                "doc.compare",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "对比工作区内两份文档的块级 LCS 文本差异（只读审稿）",
+                &["compare_docs", "compare", "diff", "对比文档", "差异对比", "审稿"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "pathA": { "type": "string" },
+                        "pathB": { "type": "string" }
+                    },
+                    "required": ["pathA", "pathB"]
+                }),
+                Some(json!({ "pathA": "v1.md", "pathB": "v2.md" })),
+                None,
+                20_000,
+            ),
+            Arc::new(|handle, params| {
+                let normalized = json!({
+                    "path_a": params.get("pathA").or_else(|| params.get("path_a")),
+                    "path_b": params.get("pathB").or_else(|| params.get("path_b")),
+                });
+                let text = crate::ag::doc_review_tools::exec_compare_docs(
+                    handle.read_ctx(),
+                    &normalized,
+                )?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        // 4. doc.read_history — 文档级时间轴只读列表与版本预览
+        registry.register_s0(
+            make_spec(
+                "doc.read_history",
+                ActionDomain::History,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "只读查询文档的时间轴版本列表与历史快照预览",
+                &["read_doc_history", "history", "timeline", "历史版本", "时间轴", "快照"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "version_seq": { "type": "integer" }
+                    },
+                    "required": ["path"]
+                }),
+                Some(json!({ "path": "report.docx" })),
+                Some("nav-timeline-btn"),
+                15_000,
+            ),
+            Arc::new(|handle, params| {
+                let text = handle.query_db(|conn| {
+                    crate::ag::doc_review_tools::exec_read_doc_history(
+                        conn,
+                        handle.workspace_id(),
+                        handle.ws_root(),
+                        params,
+                    )
+                })?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        // 5. spreadsheet.read_overview
+        registry.register_s0(
+            make_spec(
+                "spreadsheet.read_overview",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "只读查看 .xlsx/.xls 电子表格的工作表列表、行列规模与表头概览",
+                &["read_spreadsheet_overview", "xlsx", "excel", "spreadsheet", "表格概览", "工作表"],
+                json!({
+                    "type": "object",
+                    "properties": { "path": { "type": "string" } },
+                    "required": ["path"]
+                }),
+                Some(json!({ "path": "budget.xlsx" })),
+                None,
+                20_000,
+            ),
+            Arc::new(|handle, params| {
+                let text = crate::ag::spreadsheet_tools::exec_read_spreadsheet_overview(
+                    handle.read_ctx(),
+                    params,
+                )?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        // 6. spreadsheet.read_range
+        registry.register_s0(
+            make_spec(
+                "spreadsheet.read_range",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "只读读取 .xlsx/.xls 指定工作表与行列范围的单元格值",
+                &["read_spreadsheet_range", "xlsx", "excel", "cells", "读取表格", "单元格"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "sheet": { "type": "string" },
+                        "start_row": { "type": "integer" },
+                        "max_rows": { "type": "integer" }
+                    },
+                    "required": ["path"]
+                }),
+                Some(json!({ "path": "budget.xlsx", "sheet": "Sheet1", "start_row": 1, "max_rows": 50 })),
+                None,
+                20_000,
+            ),
+            Arc::new(|handle, params| {
+                let text = crate::ag::spreadsheet_tools::exec_read_spreadsheet_range(
+                    handle.read_ctx(),
+                    params,
+                )?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        // 7. compute.math
+        registry.register_s0(
+            make_spec(
+                "compute.math",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "零 Shell 确定性数学表达式求值（支持 pct_change、cagr 等财务/写作公式）",
+                &["compute_math", "math", "calc", "计算", "算术", "增长率", "cagr"],
+                json!({
+                    "type": "object",
+                    "properties": { "expression": { "type": "string" } },
+                    "required": ["expression"]
+                }),
+                Some(json!({ "expression": "pct_change(120, 156)" })),
+                None,
+                5_000,
+            ),
+            Arc::new(|_handle, params| {
+                let text = crate::ag::compute_tools::exec_compute_math(params)?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        // 8. compute.stats
+        registry.register_s0(
+            make_spec(
+                "compute.stats",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "对数组或工作区 .xlsx 列执行描述性统计（均值/中位数/标准差/分位数/增长率）",
+                &["compute_stats", "stats", "statistics", "统计", "均值", "标准差", "数据分析"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "values": { "type": "array" },
+                        "path": { "type": "string" },
+                        "sheet": { "type": "string" },
+                        "column": { "type": "string" }
+                    }
+                }),
+                Some(json!({ "values": [10, 20, 30, 40] })),
+                None,
+                5_000,
+            ),
+            Arc::new(|handle, params| {
+                let text = crate::ag::compute_tools::exec_compute_stats(handle.read_ctx(), params)?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        // 9. workspace.present_deliverables
+        registry.register_s0(
+            make_spec(
+                "workspace.present_deliverables",
+                ActionDomain::Workspace,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "核验并生成工作区真实交付物卡片清单（存在性、大小与来源状态）",
+                &["present_deliverables", "deliverables", "交付物", "核验产出", "成果清单"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "items": { "type": "array" }
+                    },
+                    "required": ["items"]
+                }),
+                Some(json!({ "items": [{ "path": "report.docx", "label": "最终报告" }] })),
+                None,
+                5_000,
+            ),
+            Arc::new(|handle, params| {
+                let text = crate::ag::interaction_tools::exec_present_deliverables(
+                    handle.read_ctx(),
+                    params,
+                )?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        Ok(())
+    }
+}
+
+/// C. 无损派生与输出域 Provider（S1_ReversibleLocal：不覆写原件；目标已存在动态升格 S3）。
+pub struct NonDestructiveDerivationProvider;
+
+/// 计算 `doc.create_draft` 的目标草稿相对路径。
+pub fn compute_draft_rel_path(rel_path: &str) -> Result<(String, bool), IpcError> {
+    let p = Path::new(rel_path);
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "docx" | "pptx" | "xlsx") {
+        return Err(IpcError::new(
+            "DOC_UNSUPPORTED_LEGACY_FORMAT",
+            "仅支持对 .docx / .pptx / .xlsx 原生文档创建编辑草稿",
+            false,
+            false,
+        ));
+    }
+    let stem = p
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| IpcError::new("DOC_PATH_INVALID", "无法解析文件名", false, false))?;
+    let parent = p
+        .parent()
+        .map(|x| x.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty());
+    let draft_rel = match parent {
+        Some(d) => format!("{d}/{stem}.draft.{ext}"),
+        None => format!("{stem}.draft.{ext}"),
+    };
+    Ok((draft_rel, ext == "docx"))
+}
+
+/// 计算 `prv.export` 的目标导出相对路径。
+pub fn compute_export_dest_rel_path(rel_path: &str, format: &str) -> String {
+    let stem = rel_path
+        .rsplit_once('.')
+        .map(|(s, _)| s)
+        .unwrap_or(rel_path);
+    format!("{stem}.{}", format.trim().to_ascii_lowercase())
+}
+
+impl ActionProvider for NonDestructiveDerivationProvider {
+    fn provider_id(&self) -> &'static str {
+        "doc_prv.non_destructive_derivation"
+    }
+
+    fn register_actions(&self, registry: &mut ActionRegistry) -> Result<(), String> {
+        // 1. doc.create_draft
+        registry.register_s1(
+            make_spec(
+                "doc.create_draft",
+                ActionDomain::Document,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "为原生只读 .docx/.pptx/.xlsx 创建同目录可编辑草稿副本（*.draft.*），绝不修改原件；草稿已存在且 overwrite=false 时幂等返回",
+                &["create_draft", "draft", "docx", "pptx", "xlsx", "创建草稿", "编辑草稿", "副本"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "原生文档相对路径" },
+                        "overwrite": { "type": "boolean", "description": "若草稿已存在是否覆盖（true 将触发 S3 裁决）" }
+                    },
+                    "required": ["relPath"]
+                }),
+                Some(json!({ "relPath": "proposal.docx", "overwrite": false })),
+                None,
+                15_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = params
+                    .get("relPath")
+                    .or_else(|| params.get("path"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let (draft_rel, is_docx) = compute_draft_rel_path(rel_path)?;
+                if is_docx && crate::workspace::listing::is_bdocx(handle.read().ws_root(), rel_path)
+                {
+                    return Err(IpcError::new(
+                        "DOC_DRAFT_SOURCE_IS_BDOCX",
+                        "当前文档已是可编辑 BDocx，无需重复创建编辑草稿",
+                        false,
+                        false,
+                    ));
+                }
+                let (_, already_exists) = handle.resolve_non_overwriting_target(&draft_rel)?;
+                if already_exists {
+                    if is_docx {
+                        handle.mark_new_bdocx_draft(&draft_rel)?;
+                    }
+                    return Ok(json!({
+                        "relPath": draft_rel,
+                        "alreadyExisted": true,
+                    }));
+                }
+                handle.copy_to_new_target(rel_path, &draft_rel)?;
+                if is_docx {
+                    handle.mark_new_bdocx_draft(&draft_rel)?;
+                }
+                Ok(json!({
+                    "relPath": draft_rel,
+                    "alreadyExisted": false,
+                }))
+            }),
+        )?;
+
+        // 2. prv.export
+        registry.register_s1(
+            make_spec(
+                "prv.export",
+                ActionDomain::Export,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S1ReversibleLocal,
+                "将工作区文档导出为目标格式（docx/md/txt/html/pdf 等）到新路径；目标文件若已存在自动升格为 S3 前置裁决防覆写",
+                &["export", "pdf", "docx", "html", "导出", "转换导出", "输出文件"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "源文档相对路径" },
+                        "format": { "type": "string", "enum": ["docx", "md", "txt", "html", "pdf"] }
+                    },
+                    "required": ["relPath", "format"]
+                }),
+                Some(json!({ "relPath": "notes/summary.md", "format": "docx" })),
+                None,
+                25_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = params
+                    .get("relPath")
+                    .or_else(|| params.get("path"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let format = params
+                    .get("format")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| IpcError::new("PRV_FORMAT_REQUIRED", "缺少 format 参数", false, false))?;
+                let src_ext = Path::new(rel_path)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("");
+                let dest_rel = compute_export_dest_rel_path(rel_path, format);
+                let abs_src = handle.read().resolve_read_path(rel_path)?;
+                let (abs_dest, exists) = handle.resolve_non_overwriting_target(&dest_rel)?;
+                if exists {
+                    return Err(IpcError::new(
+                        "ACTION_S1_OVERWRITE_FORBIDDEN",
+                        &format!("导出目标 {dest_rel} 已存在，S1 句柄禁止静默覆写"),
+                        false,
+                        false,
+                    ));
+                }
+                crate::prv::export(&abs_src, src_ext, format, &abs_dest)?;
+                Ok(json!({
+                    "sourcePath": rel_path,
+                    "relPath": dest_rel,
+                    "format": format,
+                }))
+            }),
+        )?;
+
+        Ok(())
+    }
+}
+
+/// D. 本地资产只读域 Provider（KB / TPL / AST，严格当前工作区隔离，全部 S0_PureRead）。
+pub struct LocalAssetsReadProvider;
+
+impl ActionProvider for LocalAssetsReadProvider {
+    fn provider_id(&self) -> &'static str {
+        "assets.local_read"
+    }
+
+    fn register_actions(&self, registry: &mut ActionRegistry) -> Result<(), String> {
+        registry.register_s0(
+            make_spec(
+                "kb.search",
+                ActionDomain::Asset,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "在当前工作区本地知识库中按关键词检索可溯源资料",
+                &["kb_search", "knowledge", "知识库", "检索资料", "本地知识"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string" },
+                        "limit": { "type": "integer" }
+                    },
+                    "required": ["query"]
+                }),
+                Some(json!({ "query": "架构规范", "limit": 5 })),
+                None,
+                15_000,
+            ),
+            Arc::new(|handle, params| {
+                let text = handle.query_db(|conn| {
+                    crate::ag::local_assets_tools::exec_kb_search(
+                        conn,
+                        handle.workspace_id(),
+                        params,
+                    )
+                })?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        registry.register_s0(
+            make_spec(
+                "tpl.list",
+                ActionDomain::Asset,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "列出当前工作区所有可用的写作模板",
+                &["list_templates", "template", "模板列表", "查看模板"],
+                json!({ "type": "object", "properties": {} }),
+                Some(json!({})),
+                None,
+                10_000,
+            ),
+            Arc::new(|handle, _params| {
+                let text = handle.query_db(|conn| {
+                    crate::ag::local_assets_tools::exec_list_templates(conn, handle.workspace_id())
+                })?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        registry.register_s0(
+            make_spec(
+                "tpl.load",
+                ActionDomain::Asset,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "读取指定写作模板的正文与占位变量说明",
+                &["load_template", "template", "加载模板", "读取模板"],
+                json!({
+                    "type": "object",
+                    "properties": { "template_id": { "type": "string" } },
+                    "required": ["template_id"]
+                }),
+                Some(json!({ "template_id": "tpl-weekly" })),
+                None,
+                10_000,
+            ),
+            Arc::new(|handle, params| {
+                let text = handle.query_db(|conn| {
+                    crate::ag::local_assets_tools::exec_load_template(
+                        conn,
+                        handle.workspace_id(),
+                        params,
+                    )
+                })?;
+                Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text })))
+            }),
+        )?;
+
+        registry.register_s0(
+            make_spec(
+                "ast.list_entries",
+                ActionDomain::Asset,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "只读列出当前工作区用户管理的本地项目记忆条目（不自动写入或注入）",
+                &["memory", "ast", "项目记忆", "长期记忆", "查看记忆"],
+                json!({ "type": "object", "properties": {} }),
+                Some(json!({})),
+                None,
+                10_000,
+            ),
+            Arc::new(|handle, _params| {
+                let entries = handle.query_db(|conn| {
+                    crate::ast::store::list_active(conn, handle.workspace_id()).map_err(|e| {
+                        IpcError::new("AST_DB_ERROR", &format!("读取项目记忆失败: {e}"), true, false)
+                    })
+                })?;
+                Ok(json!({
+                    "count": entries.len(),
+                    "entries": entries,
+                }))
+            }),
+        )?;
+
+        Ok(())
+    }
+}
+
+/// E. 工作区历史、受控 S3 资源计划与受保护系统导览域 Provider。
+pub struct WorkspaceHistoryAndGuidanceProvider;
+
+impl ActionProvider for WorkspaceHistoryAndGuidanceProvider {
+    fn provider_id(&self) -> &'static str {
+        "ws_sys.history_and_guidance"
+    }
+
+    fn register_actions(&self, registry: &mut ActionRegistry) -> Result<(), String> {
+        // 1. ws.list_operations (S0_PureRead)
+        registry.register_s0(
+            make_spec(
+                "ws.list_operations",
+                ActionDomain::History,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "只读列出当前工作区最近的 WorkspaceOperation 资源操作计划与执行记录",
+                &["operations", "workspace", "操作记录", "文件操作历史", "资源变更记录"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "limit": { "type": "integer" }
+                    }
+                }),
+                Some(json!({ "limit": 20 })),
+                Some("nav-timeline-btn"),
+                10_000,
+            ),
+            Arc::new(|handle, params| {
+                let limit = params
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(20)
+                    .clamp(1, 100) as usize;
+                let plans = handle.query_db(|conn| {
+                    crate::workspace::operation::list_plans(conn, handle.workspace_id(), None)
+                        .map_err(|e| {
+                            IpcError::new(
+                                "WS_OP_LIST_FAILED",
+                                &format!("查询工作区操作记录失败: {e}"),
+                                true,
+                                false,
+                            )
+                        })
+                })?;
+                let total = plans.len();
+                let sliced: Vec<_> = plans.into_iter().take(limit).collect();
+                Ok(json!({
+                    "total": total,
+                    "operations": sliced,
+                }))
+            }),
+        )?;
+
+        // 2. ws.list_timeline (S0_PureRead)
+        registry.register_s0(
+            make_spec(
+                "ws.list_timeline",
+                ActionDomain::History,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S0PureRead,
+                "只读查询指定文档在 WorkspaceTimeline 中的全部历史快照节点（含已保存版本与可追溯记录）",
+                &["timeline", "snapshot", "restore", "时间轴", "快照", "恢复", "历史节点", "误删"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "文档相对路径" }
+                    },
+                    "required": ["relPath"]
+                }),
+                Some(json!({ "relPath": "report.docx" })),
+                Some("nav-timeline-btn"),
+                10_000,
+            ),
+            Arc::new(|handle, params| {
+                let rel_path = params
+                    .get("relPath")
+                    .or_else(|| params.get("path"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| IpcError::new("WS_REL_PATH_REQUIRED", "缺少 relPath 参数", false, false))?;
+                let doc_ref = crate::types::DocRef {
+                    workspace_id: handle.workspace_id().to_string(),
+                    rel_path: rel_path.to_string(),
+                    doc_type: Path::new(rel_path)
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .unwrap_or("bin")
+                        .to_ascii_lowercase(),
+                };
+                let nodes = handle.query_db(|conn| {
+                    crate::workspace::timeline::list_timeline(conn, &doc_ref)
+                        .map_err(|e| {
+                            IpcError::new(
+                                "WS_TIMELINE_READ_FAILED",
+                                &format!("查询时间轴节点失败: {e}"),
+                                true,
+                                false,
+                            )
+                        })
+                })?;
+                Ok(json!({
+                    "relPath": rel_path,
+                    "count": nodes.len(),
+                    "nodes": nodes,
+                }))
+            }),
+        )?;
+
+        // 3. ws.plan_operation (S3_DestructiveOrExternal — 强制由策略引擎停泊 DecisionRequest)
+        registry.register_s3(
+            make_spec(
+                "ws.plan_operation",
+                ActionDomain::Workspace,
+                ActionRuntime::BackendRust,
+                SideEffectTier::S3DestructiveOrExternal,
+                "创建/删除/移动/重命名工作区文件或目录（S3 破坏性资源操作，强制经 DecisionRequest 前置裁决）",
+                &["delete", "rename", "move", "create", "删除文件", "重命名", "移动文件", "创建目录"],
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "operation": { "type": "string" },
+                        "relPath": { "type": "string" }
+                    },
+                    "required": ["operation"]
+                }),
+                Some(json!({ "operation": "delete_file", "relPath": "old.md" })),
+                None,
+                15_000,
+            ),
+            Arc::new(|_handle, _params| {
+                Err(IpcError::new(
+                    "ACTION_DECISION_REQUIRED",
+                    "S3 资源操作必须经 plan_workspace_operation 停泊于 DecisionRequest，待用户确认后由 WS 执行",
+                    false,
+                    false,
+                ))
+            }),
+        )?;
+
+        // 4. 受保护系统域（GuideOnly：让 Agent 准确知道软件功能位置与锚点，绝不越权执行）
+        registry.register_guide_only(make_spec(
+            "system.model_config",
+            ActionDomain::System,
+            ActionRuntime::GuideOnly,
+            SideEffectTier::S0PureRead,
+            "配置 AI 模型、切换默认模型或管理 BYOK API 密钥（用户自主操作，可高亮引导打开模型设置）",
+            &["model", "byok", "api key", "密钥", "模型配置", "切换模型", "设置"],
+            json!({ "type": "object", "properties": {} }),
+            None,
+            Some("nav-settings-btn"),
+            5_000,
+        ))?;
+
+        registry.register_guide_only(make_spec(
+            "system.account_portal",
+            ActionDomain::System,
+            ActionRuntime::GuideOnly,
+            SideEffectTier::S0PureRead,
+            "登录/注销账号、管理设备会话与个人账户信息（用户自主操作）",
+            &["account", "login", "logout", "账号", "登录", "退出登录", "账户"],
+            json!({ "type": "object", "properties": {} }),
+            None,
+            Some("nav-account-btn"),
+            5_000,
+        ))?;
+
+        registry.register_guide_only(make_spec(
+            "system.subscription_billing",
+            ActionDomain::System,
+            ActionRuntime::GuideOnly,
+            SideEffectTier::S0PureRead,
+            "查看订阅档位、用量额度或前往官网门户升级订阅（桌面端不内置支付）",
+            &["subscription", "billing", "plan", "quota", "订阅", "计费", "额度", "升级会员"],
+            json!({ "type": "object", "properties": {} }),
+            None,
+            Some("nav-account-btn"),
+            5_000,
+        ))?;
+
+        Ok(())
+    }
+}
+
+/// 将全部内置跨领域 `ActionProvider` 注册到统一 `ActionRegistry`。
+pub fn register_all_builtin_providers(registry: &mut ActionRegistry) -> Result<(), String> {
+    let providers: Vec<Box<dyn ActionProvider>> = vec![
+        Box::new(FrontendUiViewProvider),
+        Box::new(DocumentReadAndDiagnosticsProvider),
+        Box::new(NonDestructiveDerivationProvider),
+        Box::new(LocalAssetsReadProvider),
+        Box::new(WorkspaceHistoryAndGuidanceProvider),
+    ];
+    for provider in providers {
+        registry.register_provider(provider.as_ref())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::action_engine::registry::ActionRegistryHub;
+
+    // covers: BR-SYS-DATA-010, BR-AG-DATA-018
+    #[test]
+    fn builtin_providers_register_cleanly_and_support_bilingual_discovery() {
+        let hub = ActionRegistryHub::new_with_builtin_providers();
+        assert!(
+            hub.total_registered() >= 35,
+            "内置跨领域动作应 ≥ 35 项，实际 {}",
+            hub.total_registered()
+        );
+
+        let (export_hits, _) = hub.discover("导出pdf", None, true, 5);
+        assert!(
+            export_hits.iter().any(|e| e.action_id == "prv.export"),
+            "查询「导出pdf」应命中 prv.export: {:?}",
+            export_hits
+        );
+
+        let (draft_hits, _) = hub.discover("创建草稿", None, true, 5);
+        assert!(
+            draft_hits.iter().any(|e| e.action_id == "doc.create_draft"),
+            "查询「创建草稿」应命中 doc.create_draft: {:?}",
+            draft_hits
+        );
+
+        let (timeline_hits, _) = hub.discover("时间轴 误删 恢复", None, true, 5);
+        assert!(
+            timeline_hits
+                .iter()
+                .any(|e| e.action_id == "ws.list_timeline" || e.action_id == "doc.read_history"),
+            "查询时间轴/恢复应命中只读历史动作: {:?}",
+            timeline_hits
+        );
+
+        let (guide_hits, _) = hub.discover("修改API密钥", None, true, 5);
+        assert!(
+            guide_hits
+                .iter()
+                .any(|e| e.action_id == "system.model_config" && e.policy_hint == "guide_only"),
+            "查询受保护设置应如实返回 GuideOnly 条目与锚点: {:?}",
+            guide_hits
+        );
+    }
+}

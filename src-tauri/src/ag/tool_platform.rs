@@ -434,6 +434,8 @@ pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
             ("plan_workspace_operation", "生成工作区资源操作确认计划"),
             ("propose_format_convert", "生成受控格式转换提案"),
             ("ask_user_question", "向用户发起结构化澄清确认卡"),
+            ("discover_actions", "本地检索 Binder 统一应用动作注册表"),
+            ("invoke_action", "按策略分级执行已发现的应用动作"),
         ];
         for &(name, description) in hosted_tools {
             registry
@@ -712,6 +714,8 @@ mod tests {
             "compute_stats",
             "ask_user_question",
             "present_deliverables",
+            "discover_actions",
+            "invoke_action",
         ];
         assert_eq!(
             names.len(),

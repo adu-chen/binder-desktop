@@ -91,11 +91,27 @@ export function Workbench() {
   useEffect(() => {
     registerWorkbenchSnapshotProvider(() => shellSnapshotRef.current);
     registerUiCommandHandler("ui.panel.switch", (params) => {
-      const panel = typeof params.panel === "string" ? params.panel : "files";
-      if (["files", "outline", "timeline", "memory", "prv"].includes(panel)) {
-        setActivePanel(panel as RailPanelId);
+      const raw = typeof params.panel === "string" ? params.panel.trim() : "files";
+      const aliasMap: Record<string, RailPanelId> = {
+        ws: "files",
+        files: "files",
+        outline: "outline",
+        ast: "memory",
+        memory: "memory",
+        kb: "knowledge",
+        knowledge: "knowledge",
+        tpl: "templates",
+        templates: "templates",
+        timeline: "timeline",
+      };
+      const resolved = aliasMap[raw];
+      if (!resolved) {
+        const err = new Error(`不支持的侧栏面板：${raw}`) as Error & { code?: string };
+        err.code = "UI_COMMAND_INVALID_PARAMS";
+        throw err;
       }
-      return { activePanel: panel };
+      setActivePanel(resolved);
+      return { activePanel: resolved };
     });
     registerUiCommandHandler("ui.layout.toggleEditor", (params) => {
       const next =

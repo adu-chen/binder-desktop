@@ -10,6 +10,7 @@ export const DELIVERY_STATES = new Set(['not_started', 'in_progress', 'implement
 export const AUTOMATION_STATES = new Set(['none', 'partial', 'passed', 'failed']);
 export const SYSTEM_VALIDATION_STATES = new Set(['not_required', 'pending', 'passed', 'failed', 'blocked']);
 export const RELEASE_STATES = new Set(['planned', 'internal', 'available', 'not_ready', 'unsupported']);
+export const AGENT_EXPOSURE_STATES = new Set(['action_registered', 'guide_only', 'not_applicable']);
 
 const skippedDirectories = new Set(['node_modules', 'target', 'dist', 'build', 'generated']);
 const unique = values => [...new Set(values.filter(Boolean))];
@@ -112,6 +113,14 @@ export function auditProductCapabilityRegistry(root = DEFAULT_ROOT, suppliedRegi
       if (state.system_validation === 'passed' && !variant.evidence?.validations?.length) add(findings, 'PCG_SYSTEM_VALIDATION_EVIDENCE_MISSING', 'system_validation=passed 但没有验证证据', { variant: variant.id });
       if (state.release === 'available' && (state.automation !== 'passed' || !['passed', 'not_required'].includes(state.system_validation))) add(findings, 'PCG_RELEASE_PROMOTION_INVALID', 'release=available 需要自动化与系统验证闭合', { variant: variant.id });
       if (variant.evidence_stale) add(findings, 'PCG_EVIDENCE_STALE', '上游变化后证据待复核', { variant: variant.id });
+      if (variant.agent_exposure !== undefined) {
+        enumValue(findings, variant.agent_exposure, AGENT_EXPOSURE_STATES, variant.id, 'agent_exposure');
+        if (variant.agent_exposure === 'action_registered' && !variant.action_ids?.length) {
+          add(findings, 'PCG_ACTION_IDS_MISSING', 'agent_exposure=action_registered 必须声明非空 action_ids', { variant: variant.id });
+        }
+      } else if (variant.actor === 'user' && variant.support === 'supported') {
+        warnings.push({ type: 'PCG_AGENT_EXPOSURE_UNDECLARED', message: '用户可见能力尚未声明 agent_exposure（action_registered/guide_only/not_applicable）', variant: variant.id });
+      }
       if (variant.duplicate_candidates?.length) warnings.push({ type: 'PCG_DUPLICATE_CANDIDATE', message: '存在待治理确认的重复实现候选', variant: variant.id, candidates: variant.duplicate_candidates });
       if (state.definition === 'confirmed' && !(variant.evidence?.tests?.length || variant.evidence?.validations?.length)) warnings.push({ type: 'PCG_EVIDENCE_EMPTY', message: '已确认变体尚无证据', variant: variant.id });
     }

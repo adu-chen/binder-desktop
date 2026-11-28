@@ -3525,7 +3525,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           {
             "--ed-zoom": String(zoom),
             "--ed-content-width": contentWidth === "full" ? "none" : `${contentWidth}px`,
-            ...(editFormat === "html" && effectivePageColor ? { "--ed-page-bg": effectivePageColor } : {}),
+            ...(editFormat === "html" && effectivePageColor && !paperPrefs?.darkPage
+              ? { "--ed-page-bg": effectivePageColor }
+              : {}),
           } as CSSProperties
         }
         onContextMenu={onEditorContextMenu}

@@ -64,6 +64,15 @@ pub mod ui_tools;
 /// AGENT-VISUAL-WORKBENCH Slice 2 · SM-AG-05 排版视觉自检与反向 UI 桥接子状态机。
 pub mod visual_self_check;
 
+/// AGENT-ACTION-ENGINE-V2 · 统一应用动作策略裁决引擎（3 条硬门禁 × S0–S3 分级裁决）。
+pub mod policy_engine;
+
+/// AGENT-ACTION-ENGINE-V2 · `discover_actions` / `invoke_action` 按需发现与统一执行元工具。
+pub mod action_meta_tools;
+
+/// AGENT-ACTION-ENGINE-V2 · 跨领域宿主能力内置 ActionProvider 自注册集合。
+pub mod action_providers;
+
 /// Phase 2 · 受控格式转换提案工具（propose_format_convert，BR-AG-DATA-016）。
 pub mod format_convert_tools;
 

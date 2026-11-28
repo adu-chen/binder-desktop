@@ -188,6 +188,31 @@ rule_id: BR-SYS-STATE-009
 -->
 后端代理反向 UI 请求-回执契约：后端仅可在活跃 AgentTurn 经 CapabilityGrant 校验后通过 `ag:ui_tool_request` 下发携带唯一 `call_id`、`turn_id` 与硬超时上限的请求，前端经注册 command `ag_ui_tool_response` 回传结果或统一错误形状；超时或回合取消/终态立即作废挂起请求并丢弃迟到回执，确保零副作用。
 
+### §5.3 统一应用动作总线与前端可用性同步协议（SYS-ACTION-BUS，承接 REQ-SYS-014）
+
+在既有统一 IPC 与 `SYS-UI-BRIDGE` 之上建立跨端统一应用动作总线：
+
+- **前端可用性同步 command**：`sys_sync_ui_action_availability`，载荷为 `UiActionAvailabilitySyncV1`（`mounted_action_ids[]`、`mounted_anchors[]`、`revision`），由前端 `UiCommandRegistry` / `Workbench` 在命令处理器注册、卸载及导览锚点变化时防抖上报，刷新后端 `ActionRegistry` 中 `FrontendUi` 动作的实时 `mounted` 位。
+- **编译期安全句柄与双路分发**：
+  1. 后端 `BackendRust` 动作注册时必须绑定与 `AppActionSpec.effect_tier` 匹配的编译期类型安全句柄处理器（`S0ReadHandle` / `S1ReversibleHandle` / `S2ProposalHandle` / `S3DecisionHandle`），从类型系统杜绝 S0/S1 动作误标获取写盘句柄（`X-FORBID-013`）；
+  2. `FrontendUi` 动作路由前先核对 `mounted == true`，未挂载时在后端直接返回 `ACTION_UI_NOT_MOUNTED` 快速诚实失败，不浪费 5 秒前端桥接超时；已挂载时复用 `SYS-UI-BRIDGE` 下发执行并遵守用户交互锁与回合取消结算。
+
+<!-- CHAIN
+chain_id: SYS-ACTION-BUS
+主责模块: SYS
+status: active
+risk_tier: P1
+integration_test: src-tauri/tests/sm_broadcast.rs
+-->
+跨端统一应用动作注册、前端挂载同步、参数 Schema 校验与后端/前端双路路由链路：业务模块 `ActionProvider` 自注册 + 前端 `sys_sync_ui_action_availability` 同步 → `ActionRegistry` 本地检索/查表 → 参数校验 → `ActionRouter` 按编译期分级句柄直调后端或经 `SYS-UI-BRIDGE` 转发前端执行。
+
+<!-- RULE
+rule_id: BR-SYS-VERIFY-003
+主链路: SYS-ACTION-BUS
+域: VERIFY
+-->
+统一应用动作总线验证与可用性同步规则：所有注册进 `ActionRegistry` 的后端动作必须经 Rust 编译期四级能力句柄隔离写权限（`X-FORBID-013`），调用前须通过 `params_schema` 字段级校验；前端 `FrontendUi` 动作须经 `sys_sync_ui_action_availability` 实时同步挂载状态，未挂载动作必须在后端快速诚实拒绝并标明 `mounted: false`，禁止伪成功或无意义等待桥接超时。
+
 ## §6 结构约束（复用，不新增）
 
 本文不新增 CONSTRAINT：前端不得跨层直连 FS/DB/网络、必经 Service→command→Rust 的结构约束已由
@@ -244,6 +269,18 @@ target_type: RULE
 target_id: BR-SYS-STATE-009
 status: mapped
 -->
+<!-- REQ_MAP
+req_id: REQ-SYS-014
+target_type: CHAIN
+target_id: SYS-ACTION-BUS
+status: mapped
+-->
+<!-- REQ_MAP
+req_id: REQ-SYS-014
+target_type: RULE
+target_id: BR-SYS-VERIFY-003
+status: mapped
+-->
 
 ## §9 测试与验收
 
@@ -285,3 +322,4 @@ status: mapped
 | 2026-06-27 | v1.1 | 收口状态机投影广播的设计 SSOT（A-CORE-X-L-04 §3 缺口）：§5.1 新增「状态机投影广播契约」+ 注册规则 **BR-SYS-STATE-003**（事件名 `sm:{machine_id}:state_changed`、统一信封 SmStatePayload、权威先于广播、不替代流式数据通道、承接 X-FORBID-007）；§8 REQ_MAP 补 BR-SYS-STATE-003（承 REQ-SYS-001）；§9 验收补广播条；§11 后续动作补 generate 注册与代码 @GOV 追溯。此前该广播仅存于 L3 计划，本次落入 L2 设计 SSOT |
 | 2026-08-05 | v1.2 | ED-FONT-LOCAL-LIBRARY-01：登记新 command `fonts.list_fonts`（ED 字体组本地字体库同步）——无参数、返回 `{ families: string[] }`（macOS CoreText 只读枚举字体族名）；遵循 §3 命名/注册约定与 §4 统一错误形状；只读系统能力，不触达 workspace。 |
 | 2026-11-27 | v1.3 | AGENT-VISUAL-WORKBENCH G2：新增 §5.2 反向 UI 桥接协议（`ag:ui_tool_request` + `ag.ui_tool_response`）、链路 `SYS-UI-BRIDGE`（planned）、规则 `BR-SYS-STATE-009` 与 `REQ-SYS-013` 映射。 |
+| 2026-11-28 | v1.4 | AGENT-ACTION-ENGINE-V2 G2：新增 §5.3 统一应用动作总线与 `sys_sync_ui_action_availability` 握手协议、链路 `SYS-ACTION-BUS`（active）、规则 `BR-SYS-VERIFY-003` 与 `REQ-SYS-014` 映射。 |

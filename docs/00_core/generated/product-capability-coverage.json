@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-11-18T06:19:09.951Z",
+  "generated_at": "2026-11-28T19:13:24.468Z",
   "summary": {
     "product_areas": 1,
     "journeys": 1,
-    "capabilities": 7,
-    "variants": 19,
+    "capabilities": 8,
+    "variants": 20,
     "support": {
-      "supported": 16,
+      "supported": 17,
       "partial": 3,
       "unsupported": 0,
       "unknown": 0,
@@ -15,12 +15,12 @@
     "automation": {
       "none": 0,
       "partial": 10,
-      "passed": 9,
+      "passed": 10,
       "failed": 0
     },
     "system_validation": {
       "not_required": 0,
-      "pending": 17,
+      "pending": 18,
       "passed": 0,
       "failed": 0,
       "blocked": 2
@@ -1087,6 +1087,96 @@
       ],
       "term_refs": [
         "TERM-ED-001"
+      ]
+    },
+    {
+      "id": "VAR-AG-UNIFIED-ACTION-ENGINE",
+      "name": "按需动作发现、三门禁分级策略与跨端动作路由",
+      "stage": "代理协作",
+      "actor": "agent",
+      "formats": [
+        "markdown",
+        "text",
+        "html",
+        "bdocx",
+        "docx",
+        "pptx",
+        "xlsx"
+      ],
+      "operation": "discover_and_invoke_unified_app_actions",
+      "support": "supported",
+      "side_effect": true,
+      "canonical_chain": "AG-ACTION-ENGINE",
+      "agent_exposure": "action_registered",
+      "action_ids": [
+        "discover_actions",
+        "invoke_action",
+        "doc.check_quality",
+        "doc.create_draft",
+        "prv.export",
+        "ws.list_operations",
+        "ws.list_timeline",
+        "ui.view.setRuler",
+        "ui.guide.spotlight"
+      ],
+      "requirements": [
+        "REQ-CORE-016",
+        "REQ-CORE-022",
+        "REQ-AG-021",
+        "REQ-SYS-014"
+      ],
+      "rules": [
+        "BR-SYS-DATA-010",
+        "BR-SYS-VERIFY-003",
+        "BR-AG-DATA-018",
+        "BR-AG-VERIFY-003",
+        "BR-AG-STATE-007"
+      ],
+      "terms": [
+        "TERM-SYS-005",
+        "TERM-SYS-006",
+        "TERM-AG-028",
+        "TERM-AG-029",
+        "TERM-AG-030"
+      ],
+      "acceptance": [
+        "L1 常驻工具表收敛至 15 个核心原语（35→15，非 propose_edit 通用工具表 Token 下降 ≥ 45%，总表下降 ≥ 20%），长尾宿主能力经 discover_actions 本地毫秒级检索发现",
+        "ActionPolicyEngine 严格守住 3 条硬门禁，S0/S1 默认放行且 S1 目标已存在自动升格 S3，S0/S1 编译期句柄物理隔离写盘（X-FORBID-013）",
+        "前端 UiCommandRegistry 经 sys_sync_ui_action_availability 实时同步挂载态，未挂载 UI 动作后端即时诚实拒绝"
+      ],
+      "evidence": {
+        "tests": [
+          "src-tauri/src/action_engine/spec.rs",
+          "src-tauri/src/action_engine/handles.rs",
+          "src-tauri/src/action_engine/registry.rs",
+          "src-tauri/src/ag/policy_engine.rs",
+          "src-tauri/src/ag/action_meta_tools.rs",
+          "src-tauri/src/ag/action_providers/mod.rs",
+          "src-tauri/tests/sm_broadcast.rs",
+          "src/services/systemRuntime.test.ts"
+        ],
+        "validations": []
+      },
+      "state": {
+        "definition": "confirmed",
+        "delivery": "implemented",
+        "automation": "passed",
+        "system_validation": "pending",
+        "release": "not_ready"
+      },
+      "capability_id": "CAP-AGENT-ACTION-ENGINE",
+      "capability_name": "统一应用动作引擎与按需能力发现",
+      "capability_summary": "合并 Binder 后端领域能力与前端工作台 UI 命令至单一 ActionRegistry，以 3 条硬门禁与四级副作用策略（S0/S1 默认开放、S2 经 Diff Edit、S3 经 DecisionRequest）驱动按需发现与编译期句柄隔离执行。",
+      "area_name": "文档协作",
+      "journey_names": [
+        "完成一次文档协作"
+      ],
+      "term_refs": [
+        "TERM-SYS-005",
+        "TERM-SYS-006",
+        "TERM-AG-028",
+        "TERM-AG-029",
+        "TERM-AG-030"
       ]
     }
   ]

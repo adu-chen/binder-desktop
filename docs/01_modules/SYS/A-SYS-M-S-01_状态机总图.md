@@ -162,6 +162,7 @@ constraint_id: X-SEQ-003
   后经 `ag:ui_tool_request` 向前端发起只读感知或白名单视图命令，进入反向等待态并受硬超时与回合取消约束；
   排版自检在 DE 受控预览渲染完成后按需触发 L2/L3，未达轮次硬上限前可发起新 Proposal 迭代，达上限或无硬伤后
   交由用户裁决 DiffCard；严禁经该通道触发 SM-ED-01 写入或 SM-WS-04 资源变更（X-FORBID-012）。
+- **AG `SM-AG-02` / `ActionPolicyEngine` ↔ SYS `ActionRouter`（统一应用动作总线）**：`discover_actions` 为无状态本地只读检索（不建新顶层状态机）；`invoke_action` 在 `SM-AG-02` `ToolValidating` 内由 `ActionPolicyEngine` 执行 3 条硬门禁与 `S0/S1/S2/S3` 裁决后分流：`S0/S1` 经 `ActionRouter` 直接执行（后端编译期只读/可逆句柄，前端经 `SYS-UI-BRIDGE`）；`S2` 强制路由至 `SM-DE-01`（`Diff Edit`）；`S3` 强制停泊于 `SM-AG-01` `AwaitingDecision` / `SM-WS-04`（`DecisionRequest`）；`GuideOnly` 仅返回导览与锚点提示；违规或未挂载在校验期直接拒绝，零副作用。
 
 <!-- CONSTRAINT
 constraint_id: X-INTER-001
@@ -286,3 +287,4 @@ status: mapped
 | 2026-08-31 | v1.15 | AG-DOC-CONSOLIDATION-01：Agent 1.0 跨模块边界收敛为无 AG↔CBT Build 接管/回落、无自动 AST 记忆转移、无自动 TPL 委托；重算总图为 16 台已定义状态机，清除“仅 SM-SYS-01 active”、“12 台”及 D2/D3 待回填等过期正文。 |
 | 2026-11-27 | v1.21 | 文档对齐同步：更新 §5 diff 跨模块转移表述，区分未打开常规可编辑文档的无头 `LogicalState` 预览链与纯后台格式的 `base_disk_hash` 落盘链。 |
 | 2026-11-27 | v1.22 | AGENT-VISUAL-WORKBENCH G2：§3.1 登记 `SM-AG-05`（candidate，排版视觉自检与反向 UI 桥接子循环），§5 新增 `AG ↔ 前端 UiAgentBridge` 跨模块转移契约（受 X-FORBID-012 约束）。 |
+| 2026-11-28 | v1.23 | AGENT-ACTION-ENGINE-V2 G2：§5 新增 `SM-AG-02 / ActionPolicyEngine ↔ SYS ActionRouter` 跨模块转移契约（不新建顶层状态机，`discover_actions` 无状态、`invoke_action` 复用并扩展 `SM-AG-02` 策略分流）。 |
