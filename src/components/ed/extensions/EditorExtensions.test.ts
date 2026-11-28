@@ -2475,7 +2475,7 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
   });
 
   // covers: BR-DOC-DATA-002, BR-ED-DATA-007
-  it("草稿中的原生 <c:chart> 受保护块携带 chartJson 并在编辑器 NodeView 中直接渲染 SVG，保存时无损透传原图", async () => {
+  it("草稿中的原生 <c:chart> 常规图表直接升格为可编辑 columnChart（含工具栏/Ribbon 语义），未编辑字节级保留原图、编辑后原生写回", async () => {
     const JSZip = (await import("jszip")).default;
     const { Editor } = await import("@tiptap/core");
     const { parseDocx, docxModelToPmJson, patchDocxFromPmJson } = await import("../../../docxEngine/index");
@@ -2513,6 +2513,7 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
         "<c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>原生链路性能对比</a:t></a:r></a:p></c:rich></c:tx></c:title>" +
         "<c:plotArea><c:barChart><c:barDir val=\"col\"/><c:ser><c:idx val=\"0\"/><c:order val=\"0\"/>" +
         "<c:tx><c:strRef><c:strCache><c:ptCount val=\"1\"/><c:pt idx=\"0\"><c:v>Binder</c:v></c:pt></c:strCache></c:strRef></c:tx>" +
+        "<c:spPr><a:solidFill><a:srgbClr val=\"C0504D\"/></a:solidFill></c:spPr>" +
         "<c:cat><c:strRef><c:strCache><c:ptCount val=\"2\"/><c:pt idx=\"0\"><c:v>首开</c:v></c:pt><c:pt idx=\"1\"><c:v>写回</c:v></c:pt></c:strCache></c:strRef></c:cat>" +
         "<c:val><c:numRef><c:numCache><c:ptCount val=\"2\"/><c:pt idx=\"0\"><c:v>18</c:v></c:pt><c:pt idx=\"1\"><c:v>6</c:v></c:pt></c:numCache></c:numRef></c:val>" +
         "</c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>",
@@ -2537,13 +2538,14 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     const parsed = await parseDocx(bytes);
     const { doc } = docxModelToPmJson(parsed);
 
-    const chartNode = doc.content!.find((n) => n.type === "protectedDocxObject");
+    const chartNode = doc.content!.find((n) => n.type === "columnChart");
     expect(chartNode).toBeTruthy();
-    expect(chartNode?.attrs?.docxProtectedKind).toBe("Chart");
-    expect(typeof chartNode?.attrs?.chartJson).toBe("string");
-    const parsedChart = JSON.parse(String(chartNode?.attrs?.chartJson));
-    expect(parsedChart.title).toBe("原生链路性能对比");
-    expect(parsedChart.categories).toEqual(["首开", "写回"]);
+    expect(doc.content!.some((n) => n.type === "protectedDocxObject")).toBe(false);
+    expect(chartNode?.attrs?.title).toBe("原生链路性能对比");
+    expect(chartNode?.attrs?.chartType).toBe("column");
+    expect(chartNode?.attrs?.categories).toEqual(["首开", "写回"]);
+    expect(chartNode?.attrs?.series).toEqual([{ name: "Binder", color: "#C0504D", values: [18, 6] }]);
+    expect(typeof chartNode?.attrs?.nativeChartSnapshot).toBe("string");
 
     const host = document.createElement("div");
     const editor = new Editor({
@@ -2551,25 +2553,36 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
       extensions: buildEditorExtensions("html"),
       content: doc,
     });
+    let jsonFromEditor: import("@tiptap/core").JSONContent;
     try {
-      const domEl = host.querySelector(".ed-protected-object.ed-protected-chart");
+      const domEl = host.querySelector("figure.ed-column-chart");
       expect(domEl).not.toBeNull();
-      expect(domEl?.classList.contains("ed-protected-object-rendered")).toBe(true);
       expect(domEl?.querySelector("svg")).not.toBeNull();
       expect(domEl?.querySelectorAll("svg rect").length).toBeGreaterThanOrEqual(2);
       expect(domEl?.textContent).toContain("原生链路性能对比");
+      // 经过 TipTap/PM 补全默认属性后，getJSON() 的快照指纹仍须完全匹配
+      jsonFromEditor = editor.getJSON();
     } finally {
       editor.destroy();
     }
 
-    // 修改后续段落文本并写回：受保护图表原 XML 必须零损耗保留
-    doc.content![1]!.content = [{ type: "text", text: "后续正文已编辑" }];
-    const patched = await patchDocxFromPmJson(bytes, doc);
-    const outZip = await JSZip.loadAsync(patched.bytes);
-    const outDocXml = await outZip.file("word/document.xml")!.async("string");
-    expect(outDocXml).toContain("后续正文已编辑");
-    expect(outDocXml).toContain('r:id="rIdChart1"');
-    expect(await outZip.file("word/charts/chart1.xml")!.async("string")).toContain("原生链路性能对比");
+    // 1) 未修改图表、仅修改后续段落文本并写回：原 <c:chart r:id="rIdChart1"> 与 chart1.xml 必须字节级零损耗保留
+    jsonFromEditor.content![1]!.content = [{ type: "text", text: "后续正文已编辑" }];
+    const patchedUnchanged = await patchDocxFromPmJson(bytes, jsonFromEditor);
+    const outZip1 = await JSZip.loadAsync(patchedUnchanged.bytes);
+    const outDocXml1 = await outZip1.file("word/document.xml")!.async("string");
+    expect(outDocXml1).toContain("后续正文已编辑");
+    expect(outDocXml1).toContain('r:id="rIdChart1"');
+    expect(await outZip1.file("word/charts/chart1.xml")!.async("string")).toContain("原生链路性能对比");
+
+    // 2) 编辑图表标题并写回：触发原生重写，写出最新标题的新 chart XML
+    const editedJson = JSON.parse(JSON.stringify(jsonFromEditor));
+    editedJson.content[0].attrs.title = "已编辑图表标题";
+    const patchedEdited = await patchDocxFromPmJson(bytes, editedJson);
+    const outZip2 = await JSZip.loadAsync(patchedEdited.bytes);
+    const chartFiles = Object.keys(outZip2.files).filter((p) => p.startsWith("word/charts/") && p.endsWith(".xml"));
+    const allChartXml = (await Promise.all(chartFiles.map((p) => outZip2.file(p)!.async("string")))).join("\n");
+    expect(allChartXml).toContain("已编辑图表标题");
   });
 
   // covers: BR-DOC-DATA-002, BR-ED-DATA-007

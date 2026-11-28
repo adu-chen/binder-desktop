@@ -78,71 +78,228 @@ function parseCssLenToPx(raw: string | undefined, fallback: number): number {
   return Math.round(n);
 }
 
+/**
+ * 计算 columnChart 可编辑属性的规范化指纹，用于外部原生 OOXML `<c:chart>`
+ * 解码为可编辑 `columnChart` 后的脏检查：未编辑时写回字节级保留原 `chartN.xml`。
+ */
+export function computeColumnChartFingerprint(attrs: Record<string, unknown>): string {
+  const normCols = Array.isArray(attrs.columns)
+    ? attrs.columns.map((c: unknown) => {
+        const obj = (c && typeof c === "object" ? c : {}) as { label?: unknown; value?: unknown };
+        return { label: String(obj.label ?? ""), value: String(obj.value ?? "0") };
+      })
+    : [];
+  const normCats = Array.isArray(attrs.categories)
+    ? attrs.categories.map((c: unknown) => String(c ?? ""))
+    : null;
+  const normSeries = Array.isArray(attrs.series)
+    ? attrs.series.map((s: unknown) => {
+        const obj = (s && typeof s === "object" ? s : {}) as { name?: unknown; color?: unknown; values?: unknown[] };
+        return {
+          name: String(obj.name ?? ""),
+          color: typeof obj.color === "string" && obj.color ? obj.color.toUpperCase() : null,
+          values: Array.isArray(obj.values) ? obj.values.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0)) : [],
+        };
+      })
+    : null;
+  return JSON.stringify({
+    columns: normCols,
+    categories: normCats,
+    series: normSeries,
+    title: typeof attrs.title === "string" ? attrs.title : "",
+    chartType: typeof attrs.chartType === "string" && attrs.chartType ? attrs.chartType : "column",
+    barColor: typeof attrs.barColor === "string" && attrs.barColor ? attrs.barColor.toUpperCase() : "#4679A8",
+    paletteId: typeof attrs.paletteId === "string" && attrs.paletteId ? attrs.paletteId : "office",
+    stylePreset: typeof attrs.stylePreset === "string" && attrs.stylePreset ? attrs.stylePreset : "classic",
+    legendPos: typeof attrs.legendPos === "string" && attrs.legendPos ? attrs.legendPos : "bottom",
+    showDataLabels: attrs.showDataLabels !== false,
+    showGridlines: attrs.showGridlines !== false,
+    smooth: Boolean(attrs.smooth),
+    stacked: Boolean(attrs.stacked),
+    rounded: Boolean(attrs.rounded),
+    shadow: Boolean(attrs.shadow),
+    xAxisTitle: typeof attrs.xAxisTitle === "string" ? attrs.xAxisTitle : "",
+    yAxisTitle: typeof attrs.yAxisTitle === "string" ? attrs.yAxisTitle : "",
+    bgColor: typeof attrs.bgColor === "string" ? attrs.bgColor : "",
+    borderColor: typeof attrs.borderColor === "string" ? attrs.borderColor : "",
+    width: Number(attrs.width) || 540,
+    height: Number(attrs.height) || 290,
+    align: typeof attrs.align === "string" && attrs.align ? attrs.align : "center",
+    ooxmlWrap: typeof attrs.ooxmlWrap === "string" && attrs.ooxmlWrap ? attrs.ooxmlWrap : null,
+    layoutOffsetX: typeof attrs.layoutOffsetX === "number" && Number.isFinite(attrs.layoutOffsetX) ? Math.round(attrs.layoutOffsetX) : null,
+    layoutOffsetY: typeof attrs.layoutOffsetY === "number" && Number.isFinite(attrs.layoutOffsetY) ? Math.round(attrs.layoutOffsetY) : null,
+  });
+}
+
+function mapNativeChartKind(
+  cd: NonNullable<Block["chartDisplay"]>,
+): "column" | "bar" | "line" | "area" | "pie" | "donut" | "scatter" | null {
+  switch (cd.kind) {
+    case "bar":
+      return cd.horizontal ? "bar" : "column";
+    case "line":
+      return "line";
+    case "area":
+      return "area";
+    case "pie":
+      return typeof cd.holePct === "number" && cd.holePct > 0 ? "donut" : "pie";
+    case "scatter":
+      return "scatter";
+    default:
+      return null;
+  }
+}
+
+function normalizeChartHex(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const clean = raw.replace(/^#/, "").trim();
+  return /^[0-9A-Fa-f]{6}$/.test(clean) ? `#${clean.toUpperCase()}` : undefined;
+}
+
 function tryDecodeColumnChartBlock(block: Block, allocBlockId: () => string): JSONContent | null {
   const xml = block.originalXml ?? "";
   if (!xml) return null;
   const isBinderChart = xml.includes("Binder Column Chart") || (xml.includes("<c:chart") && xml.includes("descr=\"["));
-  if (!isBinderChart) return null;
-  const descr = extractDocPrDescr(xml);
-  if (!descr) return null;
-  try {
-    const parsed = JSON.parse(descr);
-    if (!Array.isArray(parsed) || !parsed.length) return null;
-    const columns = parsed
-      .filter((r): r is { label?: unknown; value?: unknown } => Boolean(r && typeof r === "object"))
-      .map((r) => ({
-        label: typeof r.label === "string" ? r.label : String(r.label ?? ""),
-        value: String(r.value ?? "0"),
-      }));
-    if (!columns.length) return null;
-    let title = "";
-    let barColor = "#4679a8";
-    const extraAttrs: Record<string, unknown> = {};
-    const metaRaw = extractDocPrTitle(xml);
-    if (metaRaw) {
+  if (isBinderChart) {
+    const descr = extractDocPrDescr(xml);
+    if (descr) {
       try {
-        const meta = JSON.parse(metaRaw) as Record<string, unknown>;
-        if (typeof meta.title === "string") title = meta.title;
-        if (typeof meta.barColor === "string" && /^#[0-9a-f]{6}$/i.test(meta.barColor)) barColor = meta.barColor;
-        if (typeof meta.chartType === "string") extraAttrs.chartType = meta.chartType;
-        if (Array.isArray(meta.categories)) extraAttrs.categories = meta.categories;
-        if (Array.isArray(meta.series)) extraAttrs.series = meta.series;
-        if (typeof meta.paletteId === "string") extraAttrs.paletteId = meta.paletteId;
-        if (typeof meta.stylePreset === "string") extraAttrs.stylePreset = meta.stylePreset;
-        if (typeof meta.legendPos === "string") extraAttrs.legendPos = meta.legendPos;
-        if (typeof meta.showDataLabels === "boolean") extraAttrs.showDataLabels = meta.showDataLabels;
-        if (typeof meta.showGridlines === "boolean") extraAttrs.showGridlines = meta.showGridlines;
-        if (typeof meta.smooth === "boolean") extraAttrs.smooth = meta.smooth;
-        if (typeof meta.stacked === "boolean") extraAttrs.stacked = meta.stacked;
-        if (typeof meta.rounded === "boolean") extraAttrs.rounded = meta.rounded;
-        if (typeof meta.shadow === "boolean") extraAttrs.shadow = meta.shadow;
-        if (typeof meta.xAxisTitle === "string") extraAttrs.xAxisTitle = meta.xAxisTitle;
-        if (typeof meta.yAxisTitle === "string") extraAttrs.yAxisTitle = meta.yAxisTitle;
-        if (typeof meta.width === "number") extraAttrs.width = meta.width;
-        if (typeof meta.height === "number") extraAttrs.height = meta.height;
-        if (typeof meta.align === "string") extraAttrs.align = meta.align;
+        const parsed = JSON.parse(descr);
+        if (Array.isArray(parsed) && parsed.length) {
+          const columns = parsed
+            .filter((r): r is { label?: unknown; value?: unknown } => Boolean(r && typeof r === "object"))
+            .map((r) => ({
+              label: typeof r.label === "string" ? r.label : String(r.label ?? ""),
+              value: String(r.value ?? "0"),
+            }));
+          if (columns.length) {
+            let title = "";
+            let barColor = "#4679a8";
+            const extraAttrs: Record<string, unknown> = {};
+            const metaRaw = extractDocPrTitle(xml);
+            if (metaRaw) {
+              try {
+                const meta = JSON.parse(metaRaw) as Record<string, unknown>;
+                if (typeof meta.title === "string") title = meta.title;
+                if (typeof meta.barColor === "string" && /^#[0-9a-f]{6}$/i.test(meta.barColor)) barColor = meta.barColor;
+                if (typeof meta.chartType === "string") extraAttrs.chartType = meta.chartType;
+                if (Array.isArray(meta.categories)) extraAttrs.categories = meta.categories;
+                if (Array.isArray(meta.series)) extraAttrs.series = meta.series;
+                if (typeof meta.paletteId === "string") extraAttrs.paletteId = meta.paletteId;
+                if (typeof meta.stylePreset === "string") extraAttrs.stylePreset = meta.stylePreset;
+                if (typeof meta.legendPos === "string") extraAttrs.legendPos = meta.legendPos;
+                if (typeof meta.showDataLabels === "boolean") extraAttrs.showDataLabels = meta.showDataLabels;
+                if (typeof meta.showGridlines === "boolean") extraAttrs.showGridlines = meta.showGridlines;
+                if (typeof meta.smooth === "boolean") extraAttrs.smooth = meta.smooth;
+                if (typeof meta.stacked === "boolean") extraAttrs.stacked = meta.stacked;
+                if (typeof meta.rounded === "boolean") extraAttrs.rounded = meta.rounded;
+                if (typeof meta.shadow === "boolean") extraAttrs.shadow = meta.shadow;
+                if (typeof meta.xAxisTitle === "string") extraAttrs.xAxisTitle = meta.xAxisTitle;
+                if (typeof meta.yAxisTitle === "string") extraAttrs.yAxisTitle = meta.yAxisTitle;
+                if (typeof meta.width === "number") extraAttrs.width = meta.width;
+                if (typeof meta.height === "number") extraAttrs.height = meta.height;
+                if (typeof meta.align === "string") extraAttrs.align = meta.align;
+              } catch {
+                title = metaRaw;
+              }
+            }
+            const layout = extractOoxmlLayoutFromXml(xml);
+            return {
+              type: "columnChart",
+              attrs: {
+                blockId: allocBlockId(),
+                docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+                columns,
+                title,
+                barColor,
+                ...(layout.ooxmlWrap ? { ooxmlWrap: layout.ooxmlWrap } : {}),
+                ...(layout.layoutOffsetX !== undefined ? { layoutOffsetX: layout.layoutOffsetX } : {}),
+                ...(layout.layoutOffsetY !== undefined ? { layoutOffsetY: layout.layoutOffsetY } : {}),
+                ...extraAttrs,
+              },
+            };
+          }
+        }
       } catch {
-        title = metaRaw;
+        // 回退到原生 chartDisplay 解码
       }
     }
-    const layout = extractOoxmlLayoutFromXml(xml);
-    return {
-      type: "columnChart",
-      attrs: {
-        blockId: allocBlockId(),
-        docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
-        columns,
-        title,
-        barColor,
-        ...(layout.ooxmlWrap ? { ooxmlWrap: layout.ooxmlWrap } : {}),
-        ...(layout.layoutOffsetX !== undefined ? { layoutOffsetX: layout.layoutOffsetX } : {}),
-        ...(layout.layoutOffsetY !== undefined ? { layoutOffsetY: layout.layoutOffsetY } : {}),
-        ...extraAttrs,
-      },
-    };
-  } catch {
-    return null;
   }
+
+  // 外部 Word/WPS 原生 <c:chart>（柱/条/折/面/饼/环/散点）→ 升格为一等公民可编辑 columnChart，
+  // 并附带 nativeChartSnapshot 指纹：未编辑保存时字节级保留原 chartN.xml，编辑后按最新数据重写。
+  const cd = block.chartDisplay;
+  if (!cd || !cd.series.length) return null;
+  const chartType = mapNativeChartKind(cd);
+  if (!chartType) return null;
+  const maxLen = Math.max(cd.categories.length, ...cd.series.map((s) => s.values.length), 0);
+  if (maxLen === 0) return null;
+
+  const categories =
+    cd.categories.length > 0
+      ? cd.categories.map((c, idx) => (c && c.trim() ? c : `分类 ${idx + 1}`))
+      : Array.from({ length: maxLen }, (_, idx) => `分类 ${idx + 1}`);
+
+  const series = cd.series.map((s, idx) => {
+    const color = normalizeChartHex(s.color) ?? normalizeChartHex(cd.palette?.[idx]);
+    return {
+      name: (s.name && s.name.trim()) ? s.name.trim() : `系列 ${idx + 1}`,
+      ...(color ? { color } : {}),
+      values: categories.map((_, cIdx) => {
+        const v = s.values[cIdx];
+        return typeof v === "number" && Number.isFinite(v) ? v : 0;
+      }),
+    };
+  });
+
+  const columns = categories.map((label, i) => ({
+    label,
+    value: String(series[0]?.values[i] ?? 0),
+  }));
+  const barColor = series[0]?.color ?? "#4679a8";
+  const legendPos =
+    cd.legendPos === "t"
+      ? "top"
+      : cd.legendPos === "b"
+        ? "bottom"
+        : cd.legendPos === "r" || cd.legendPos === "tr" || cd.legendPos === "l"
+          ? "right"
+          : "none";
+  const stacked = cd.grouping === "stacked" || cd.grouping === "percentStacked";
+  const width = typeof cd.widthPx === "number" && Number.isFinite(cd.widthPx)
+    ? Math.max(320, Math.min(760, Math.round(cd.widthPx)))
+    : 540;
+  const height = typeof cd.heightPx === "number" && Number.isFinite(cd.heightPx)
+    ? Math.max(200, Math.min(560, Math.round(cd.heightPx)))
+    : 290;
+  const align = block.imageAlign === "left" || block.imageAlign === "right" ? block.imageAlign : "center";
+  const layout = extractOoxmlLayoutFromXml(xml);
+
+  const attrs: Record<string, unknown> = {
+    blockId: allocBlockId(),
+    docxIndex: block.docxIndex !== null ? String(block.docxIndex) : null,
+    columns,
+    categories,
+    series,
+    title: cd.title ?? "",
+    chartType,
+    barColor,
+    legendPos,
+    showDataLabels: false,
+    showGridlines: true,
+    stacked,
+    width,
+    height,
+    align,
+    ...(layout.ooxmlWrap ? { ooxmlWrap: layout.ooxmlWrap } : {}),
+    ...(layout.layoutOffsetX !== undefined ? { layoutOffsetX: layout.layoutOffsetX } : {}),
+    ...(layout.layoutOffsetY !== undefined ? { layoutOffsetY: layout.layoutOffsetY } : {}),
+  };
+  attrs.nativeChartSnapshot = computeColumnChartFingerprint(attrs);
+  return {
+    type: "columnChart",
+    attrs,
+  };
 }
 
 /** 从 DrawingML <wp:anchor> 或 VML <w10:wrap> 提取统一布局属性（ooxmlWrap + 浮动偏移坐标）。 */

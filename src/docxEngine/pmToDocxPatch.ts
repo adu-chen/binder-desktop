@@ -45,6 +45,7 @@ import {
   ensureParaIdOnParagraphXml,
   type BinderAnchorEntry,
 } from "./blockAnchors";
+import { computeColumnChartFingerprint } from "./docxToPmJson";
 
 const IMAGE_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 const HYPERLINK_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
@@ -2024,8 +2025,21 @@ export async function patchDocxFromPmJson(
       continue;
     }
 
-    // 7. 可编辑高级块节点（columnChart / shape / callout / coverPage / tocBlock）：始终按最新节点状态原生写回，避免重开编辑被旧 origXml 吞掉
+    // 7. 可编辑高级块节点（columnChart / shape / callout / coverPage / tocBlock）：
+    //    外部原生 <c:chart> 解码而来的 columnChart 携带 nativeChartSnapshot：未修改时字节级保留原 chart XML，修改后重写。
     if (node.type === "columnChart") {
+      const nativeSnap = typeof node.attrs?.nativeChartSnapshot === "string"
+        ? node.attrs.nativeChartSnapshot
+        : null;
+      if (
+        origXml
+        && nativeSnap
+        && computeColumnChartFingerprint((node.attrs ?? {}) as Record<string, unknown>) === nativeSnap
+      ) {
+        pushFragmentWithAnchor(node, origXml);
+        preservedByteIdentical += 1;
+        continue;
+      }
       pushFragmentWithAnchor(node, buildColumnChartBlockXml(ctx, node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;

@@ -919,6 +919,11 @@ export const ColumnChart = Node.create({
         parseHTML: (el) => (el.getAttribute("data-align") as ChartAlign) || "center",
         renderHTML: (attrs) => (attrs.align && attrs.align !== "center" ? { "data-align": String(attrs.align) } : {}),
       },
+      nativeChartSnapshot: {
+        default: null,
+        parseHTML: () => null,
+        renderHTML: () => ({}),
+      },
     };
   },
   parseHTML() {
