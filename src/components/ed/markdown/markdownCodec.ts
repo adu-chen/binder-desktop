@@ -51,7 +51,7 @@ let extensions: Extensions | null = null;
 let manager: MarkdownManager | null = null;
 
 function codecExtensions(): Extensions {
-  if (!extensions) extensions = buildEditorExtensions();
+  if (!extensions) extensions = buildEditorExtensions("markdown");
   return extensions;
 }
 

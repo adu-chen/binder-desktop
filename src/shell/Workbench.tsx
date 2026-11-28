@@ -12,6 +12,9 @@ import { TabStrip } from "../components/shell/TabStrip";
 import { useTabsStore } from "../store/tabsStore";
 import { edStore } from "../store/edStore";
 import { Editor } from "../components/ed/Editor";
+import { PptxEditor } from "../components/ed/PptxEditor";
+import { SheetEditor } from "../components/ed/SheetEditor";
+import { resolveEditorHostKind } from "../components/ed/editorHostRegistry";
 import { OutlinePanel } from "../components/ed/OutlinePanel";
 import { AgentPanel } from "../components/ag/AgentPanel";
 import { ModelConfig } from "../components/ag/ModelConfig";
@@ -300,11 +303,32 @@ export function Workbench() {
             ...hidePane, width: "max(1px, calc(100% - var(--rail-w) - var(--side-w) - var(--chat-w) - 2 * var(--gutter-w)))",
           }}>
           <TabStrip />
-          {activeTab?.kind === "preview" ? (
-            <PrvPanel key={activeTab.path} path={activeTab.path} />
-          ) : (
-            <Editor key={wsKey} visible={editorVisible} />
-          )}
+          {(() => {
+            const hostKind = resolveEditorHostKind(activeTab?.kind, undefined, activeTab?.path);
+            const isPreviewActive = hostKind === "preview" && Boolean(activeTab);
+            const isPptxActive = hostKind === "pptx" && Boolean(activeTab);
+            const isSheetActive = hostKind === "sheet" && Boolean(activeTab);
+            const hideRichEditor = isPreviewActive || isPptxActive || isSheetActive;
+            return (
+              <>
+                {isPreviewActive && activeTab && (
+                  <PrvPanel key={activeTab.path} path={activeTab.path} />
+                )}
+                {isPptxActive && activeTab && (
+                  <PptxEditor key={activeTab.path} path={activeTab.path} />
+                )}
+                {isSheetActive && activeTab && (
+                  <SheetEditor key={activeTab.path} path={activeTab.path} />
+                )}
+                <div
+                  style={hideRichEditor ? { display: "none" } : { display: "contents" }}
+                  aria-hidden={hideRichEditor || undefined}
+                >
+                  <Editor key={wsKey} visible={editorVisible && !hideRichEditor} />
+                </div>
+              </>
+            );
+          })()}
         </main>
         {editorVisible && agentVisible && <Splitter
           className="gut-right"

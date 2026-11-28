@@ -14,19 +14,64 @@ fn is_docx_rel_path(rel_path: &str) -> bool {
     doc_type_of(rel_path) == "docx"
 }
 
-/// 路由 `doc.create_draft`：原生 `.docx` → 同目录草稿副本 `{stem}.draft.docx`（守界 X-FORBID-004）。
+fn is_pptx_rel_path(rel_path: &str) -> bool {
+    doc_type_of(rel_path) == "pptx"
+}
+
+fn is_draft_pptx_rel_path(rel_path: &str) -> bool {
+    rel_path.to_ascii_lowercase().ends_with(".draft.pptx")
+}
+
+fn is_xlsx_rel_path(rel_path: &str) -> bool {
+    doc_type_of(rel_path) == "xlsx"
+}
+
+fn is_draft_xlsx_rel_path(rel_path: &str) -> bool {
+    rel_path.to_ascii_lowercase().ends_with(".draft.xlsx")
+}
+
+fn validate_pptx_package_bytes(bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() < 4 || bytes[0] != 0x50 || bytes[1] != 0x4b {
+        return Err("目标文件不是有效的 OOXML (.pptx) 压缩包".to_string());
+    }
+    let cursor = std::io::Cursor::new(bytes);
+    let mut archive = zip::ZipArchive::new(cursor)
+        .map_err(|e| format!("无法解析 PPTX ZIP 压缩包: {e}"))?;
+    if archive.by_name("ppt/presentation.xml").is_err() {
+        return Err("PPTX 包缺少核心部件 ppt/presentation.xml".to_string());
+    }
+    Ok(())
+}
+
+fn validate_xlsx_package_bytes(bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() < 4 || bytes[0] != 0x50 || bytes[1] != 0x4b {
+        return Err("目标文件不是有效的 OOXML (.xlsx) 压缩包".to_string());
+    }
+    let cursor = std::io::Cursor::new(bytes);
+    let mut archive = zip::ZipArchive::new(cursor)
+        .map_err(|e| format!("无法解析 XLSX ZIP 压缩包: {e}"))?;
+    if archive.by_name("xl/workbook.xml").is_err() {
+        return Err("XLSX 包缺少核心部件 xl/workbook.xml".to_string());
+    }
+    Ok(())
+}
+
+/// 路由 `doc.create_draft`：原生 `.docx` / `.pptx` / `.xlsx` → 同目录草稿副本 `{stem}.draft.{ext}`（守界 X-FORBID-004）。
 /// 默认 `overwrite=false`：若草稿已存在则不静默覆盖，直接返回 `{ rel_path, alreadyExisted: true }`；
-/// 显式传入 `overwrite=true` 时才从原 `.docx` 重建。源路径若已是 BDocx（`*.draft.docx` 或已在清单中）
-/// 则拒绝重复创建草稿（`DOC_DRAFT_SOURCE_IS_BDOCX`）。
+/// 显式传入 `overwrite=true` 时才从原件重建。源路径若已是 BDocx / BPptx / BXlsx
+/// 则拒绝重复创建草稿（`DOC_DRAFT_SOURCE_IS_BDOCX` / `DOC_DRAFT_SOURCE_IS_BPPTX` / `DOC_DRAFT_SOURCE_IS_BXLSX`）。
 pub(crate) fn route_create_draft(
     request: &CommandRequest,
     state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
-    if !is_docx_rel_path(&rel_path) {
+    let is_docx = is_docx_rel_path(&rel_path);
+    let is_pptx = is_pptx_rel_path(&rel_path);
+    let is_xlsx = is_xlsx_rel_path(&rel_path);
+    if !is_docx && !is_pptx && !is_xlsx {
         return Err(IpcError::new(
             "DOC_UNSUPPORTED_LEGACY_FORMAT",
-            "旧版二进制格式不支持创建编辑草稿，请先转换为 .docx",
+            "旧版二进制格式不支持创建编辑草稿，请先转换为 .docx / .pptx / .xlsx",
             false,
             false,
         ));
@@ -37,7 +82,13 @@ pub(crate) fn route_create_draft(
         .file_stem()
         .and_then(|s| s.to_str())
         .ok_or_else(|| IpcError::new("DOC_PATH_INVALID", "无法解析文件名", false, false))?;
-    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("docx");
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or(if is_pptx {
+        "pptx"
+    } else if is_xlsx {
+        "xlsx"
+    } else {
+        "docx"
+    });
     let parent = p
         .parent()
         .map(|x| x.to_string_lossy().to_string())
@@ -48,10 +99,26 @@ pub(crate) fn route_create_draft(
     };
     let (ws, abs_src) = resolve_active(state, &rel_path)?;
     let ws_root = std::path::Path::new(&ws.root_path);
-    if workspace::listing::is_bdocx(ws_root, &rel_path) {
+    if is_docx && workspace::listing::is_bdocx(ws_root, &rel_path) {
         return Err(IpcError::new(
             "DOC_DRAFT_SOURCE_IS_BDOCX",
             "当前文档已是可编辑 BDocx，无需重复创建编辑草稿",
+            false,
+            false,
+        ));
+    }
+    if is_pptx && is_draft_pptx_rel_path(&rel_path) {
+        return Err(IpcError::new(
+            "DOC_DRAFT_SOURCE_IS_BPPTX",
+            "当前演示文稿已是可编辑 BPptx，无需重复创建编辑草稿",
+            false,
+            false,
+        ));
+    }
+    if is_xlsx && is_draft_xlsx_rel_path(&rel_path) {
+        return Err(IpcError::new(
+            "DOC_DRAFT_SOURCE_IS_BXLSX",
+            "当前工作簿已是可编辑 BXlsx，无需重复创建编辑草稿",
             false,
             false,
         ));
@@ -61,7 +128,9 @@ pub(crate) fn route_create_draft(
         return Err(IpcError::new("DOC_NOT_FOUND", "原文档不存在", false, false));
     }
     if abs_draft.exists() && !overwrite {
-        workspace::listing::mark_bdocx(ws_root, &draft_rel)?;
+        if is_docx {
+            workspace::listing::mark_bdocx(ws_root, &draft_rel)?;
+        }
         return Ok(serde_json::json!({
             "rel_path": draft_rel,
             "alreadyExisted": true,
@@ -78,7 +147,9 @@ pub(crate) fn route_create_draft(
             false,
         )
     })?;
-    workspace::listing::mark_bdocx(ws_root, &draft_rel)?;
+    if is_docx {
+        workspace::listing::mark_bdocx(ws_root, &draft_rel)?;
+    }
     Ok(serde_json::json!({
         "rel_path": draft_rel,
         "alreadyExisted": false,
@@ -95,110 +166,6 @@ pub(crate) fn emit_doc01<R: tauri::Runtime>(
         app,
         sm_events::SmStatePayload::new("SM-DOC-01", rel_path, &format!("{st:?}"), false),
     );
-}
-
-/**
- * @GOV
- * codes: BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-202, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-202
- * type: IO
- * chain: DOC-CONVERT
- * rules: BR-DOC-DATA-002, BR-DOC-DATA-003
- * term_ref: TERM-DOC-001, TERM-DOC-002, TERM-DOC-003
- * boundary: in=BDocxOrEditDraftOpenRequest | out=EditableHtmlWithStyleSubsetAndPageSetupAndDiskBaseline(andOptionalStructuredProjection) | delegate=edit_chain::docx_to_edit_html,native_docx::project_edit_document
- */
-/// 路由 `doc.open_for_edit`（A-DOC-I-P-01 §2 编辑链）：docx → 可编辑 HTML 与 `page_setup`（纯 Rust
-/// 原生 OOXML 解析，保留样式子集供 TipTap）；回 baseline（docx 字节内容哈希）供保存冲突保护
-/// （SM-WS-01）。转换失败回 convert_failed 不建会话（对接 SM-DOC-01 OpenError / ed loadFail）。
-pub(crate) fn route_open_for_edit<R: tauri::Runtime>(
-    request: &CommandRequest,
-    state: &AppState,
-    app: &tauri::AppHandle<R>,
-) -> Result<serde_json::Value, IpcError> {
-    use doc::convert::{transition, DocConvertEvent, DocConvertState};
-    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
-    let (ws, abs) = resolve_active(state, &rel_path)?;
-    if is_docx_rel_path(&rel_path)
-        && !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
-    {
-        return Err(IpcError::new(
-            "DOC_NOT_BDOCX",
-            "原生 docx 不能直接编辑，请先创建 BDocx",
-            false,
-            false,
-        ));
-    }
-    // 加载基线：docx 原始字节内容哈希（供 save_from_edit 校验外部变更，BR-WS-OBS-001）。
-    let baseline = std::fs::read(&abs)
-        .map(|b| workspace::save::content_hash(&b))
-        .map_err(|e| {
-            IpcError::new(
-                "DOC_READ_FAILED",
-                &format!("读 docx 失败: {e}"),
-                true,
-                false,
-            )
-        })?;
-    // ① 集成：开始打开转换 → OpenConverting（经 SM-DOC-01）。
-    let opening = transition(DocConvertState::Idle, DocConvertEvent::OpenDocx)
-        .expect("SM-DOC-01: Idle+OpenDocx→OpenConverting");
-    emit_doc01(app, &rel_path, opening);
-    // 编辑链：docx → HTML；extract-media 工作目录按文档隔离（图片解出供编辑器；缓存策略实现期）。
-    let work_dir = doc::image_media::edit_media_dir(baseline);
-    // 需要投影时走一次读取同时产出 HTML + 原生块投影的入口；否则保持既有打开路径与耗时。
-    let want_projection = bool_param(request, "projection", false);
-    let opened = if want_projection {
-        doc::edit_chain::docx_to_edit_with_projection(&abs, &work_dir)
-            .map(|(edit_model, projection)| (edit_model, Some(projection)))
-    } else {
-        doc::edit_chain::docx_to_edit_html(&abs, &work_dir).map(|edit_model| (edit_model, None))
-    };
-    match opened {
-        Ok((edit_model, projection)) => {
-            if let Err(error) = doc::image_media::authorize_media_files(app, &work_dir) {
-                let st = transition(opening, DocConvertEvent::ConvertFail)
-                    .expect("OpenConverting+ConvertFail→OpenError");
-                emit_doc01(app, &rel_path, st);
-                return Err(error);
-            }
-            let st = transition(opening, DocConvertEvent::ConvertOk)
-                .expect("OpenConverting+ConvertOk→Ready");
-            emit_doc01(app, &rel_path, st);
-            // 图文呈现（BR-DOC-DATA-002 嵌入图片必需子集）：extract-media 把图片解到 work_dir（按 baseline
-            // 隔离），HTML 内为相对 `media/…` 路径。逐文件授权入 asset 协议 scope（最小暴露，同 prv.media_src，
-            // X-FORBID-004 守界由后端把关）；回 media_base 供前端将相对 <img src> 改写为 asset URL（只读呈现）。
-            // 结构化投影为可选只读附加字段（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）：默认关闭时响应与既有形状逐字段一致。
-            let projection = match projection {
-                Some(projection) => Some(serde_json::to_value(projection).map_err(|e| {
-                    IpcError::new(
-                        "DOC_PROJECTION_FAILED",
-                        &format!("结构化投影序列化失败: {e}"),
-                        false,
-                        false,
-                    )
-                })?),
-                None => None,
-            };
-            let mut response = serde_json::json!({
-                "format": "html",
-                "html": edit_model.html,
-                "baseline": baseline.to_string(),
-                "media_base": work_dir.to_string_lossy(),
-                "style_report": edit_model.style_report,
-                "page_setup": edit_model.page_setup,
-            });
-            if let (Some(projection), Some(object)) = (projection, response.as_object_mut()) {
-                object.insert("projection".to_string(), projection);
-            }
-            Ok(response)
-        }
-        Err(e) => {
-            // 转换失败：不建编辑会话，OpenError（原文件不受影响）。
-            let st = transition(opening, DocConvertEvent::ConvertFail)
-                .expect("OpenConverting+ConvertFail→OpenError");
-            emit_doc01(app, &rel_path, st);
-            Err(e)
-        }
-    }
 }
 
 /// 恢复持久化 BDocx LogicalState 的显示媒体：前端只回稳定 HTML 相对引用和原加载 baseline，
@@ -400,37 +367,6 @@ pub(crate) fn route_import_project_image<R: tauri::Runtime>(
     }))
 }
 
-/// 路由样式报告：复用与打开链完全相同的 DOCX→HTML 颜色恢复与实际检测，不返回正文或授权媒体。
-pub(crate) fn route_get_style_report(
-    request: &CommandRequest,
-    state: &AppState,
-) -> Result<serde_json::Value, IpcError> {
-    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
-    let (ws, abs) = resolve_active(state, &rel_path)?;
-    if is_docx_rel_path(&rel_path)
-        && !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
-    {
-        return Err(IpcError::new(
-            "DOC_NOT_BDOCX",
-            "原生 docx 不能进入可编辑样式报告，请先创建 BDocx",
-            false,
-            false,
-        ));
-    }
-    let source = std::fs::read(&abs).map_err(|e| {
-        IpcError::new(
-            "DOC_READ_FAILED",
-            &format!("读 docx 失败: {e}"),
-            true,
-            false,
-        )
-    })?;
-    let work_dir = doc::runtime_sub_dir("style-report")
-        .join(format!("{:x}", workspace::save::content_hash(&source)));
-    let edit_model = doc::edit_chain::docx_to_edit_html(&abs, &work_dir)?;
-    Ok(serde_json::json!({ "style_report": edit_model.style_report }))
-}
-
 /**
  * @GOV
  * codes: BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-213
@@ -469,14 +405,6 @@ pub(crate) fn route_check_quality(
 
 /**
  * @GOV
- * codes: BR-DOC-DATA-002-EFFECT-DOC-DOC-CONVERT-203, BR-DOC-DATA-003-EFFECT-DOC-DOC-CONVERT-203
- * type: EFFECT
- * chain: DOC-CONVERT
- * rules: BR-DOC-DATA-002, BR-DOC-DATA-003
- * boundary: in=BDocxSaveRequestAndDiskBaseline | out=SavedBaselineAndCanonicalEditProjection | delegate=patch_docx_with_html_and_page_setup,save_atomic_sm
- */
-/**
- * @GOV
  * codes: BR-DOC-DATA-002-IO-DOC-DOC-CONVERT-246, BR-DOC-DATA-003-IO-DOC-DOC-CONVERT-246
  * type: IO
  * chain: DOC-CONVERT
@@ -495,19 +423,40 @@ pub(crate) fn route_open_ooxml_package<R: tauri::Runtime>(
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let draft_from_native = bool_param(request, "draftFromNative", false);
     let (ws, abs) = resolve_active(state, &rel_path)?;
-    if !is_docx_rel_path(&rel_path) {
+    let is_docx = is_docx_rel_path(&rel_path);
+    let is_pptx = is_pptx_rel_path(&rel_path);
+    let is_xlsx = is_xlsx_rel_path(&rel_path);
+    if !is_docx && !is_pptx && !is_xlsx {
         return Err(IpcError::new(
             "DOC_NOT_BDOCX",
-            "目标文件不是 .docx 文档",
+            "目标文件不是 .docx / .pptx / .xlsx 文档",
             false,
             false,
         ));
     }
-    let is_bdocx = workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path);
-    if !is_bdocx && !draft_from_native {
+    let is_editable_ooxml = if is_docx {
+        workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
+    } else if is_pptx {
+        is_draft_pptx_rel_path(&rel_path)
+    } else {
+        is_draft_xlsx_rel_path(&rel_path)
+    };
+    if !is_editable_ooxml && !draft_from_native {
         return Err(IpcError::new(
-            "DOC_NOT_BDOCX",
-            "原生 docx 不能直接编辑，请先创建 BDocx",
+            if is_pptx {
+                "DOC_NOT_BPPTX"
+            } else if is_xlsx {
+                "DOC_NOT_BXLSX"
+            } else {
+                "DOC_NOT_BDOCX"
+            },
+            if is_pptx {
+                "原生 pptx 不能直接编辑，请先创建 BPptx 编辑草稿"
+            } else if is_xlsx {
+                "原生 xlsx 不能直接编辑，请先创建 BXlsx 编辑草稿"
+            } else {
+                "原生 docx 不能直接编辑，请先创建 BDocx"
+            },
             false,
             false,
         ));
@@ -523,13 +472,27 @@ pub(crate) fn route_open_ooxml_package<R: tauri::Runtime>(
             emit_doc01(app, &rel_path, st);
             return Err(IpcError::new(
                 "DOC_READ_FAILED",
-                &format!("读 docx 失败: {e}"),
+                &format!("读 OOXML 文件失败: {e}"),
                 true,
                 false,
             ));
         }
     };
-    if bytes.len() < 4 || bytes[0] != 0x50 || bytes[1] != 0x4b {
+    if is_pptx {
+        if let Err(msg) = validate_pptx_package_bytes(&bytes) {
+            let st = transition(opening, DocConvertEvent::ConvertFail)
+                .expect("OpenConverting+ConvertFail→OpenError");
+            emit_doc01(app, &rel_path, st);
+            return Err(IpcError::new("DOC_EDIT_CONVERT_FAIL", &msg, false, false));
+        }
+    } else if is_xlsx {
+        if let Err(msg) = validate_xlsx_package_bytes(&bytes) {
+            let st = transition(opening, DocConvertEvent::ConvertFail)
+                .expect("OpenConverting+ConvertFail→OpenError");
+            emit_doc01(app, &rel_path, st);
+            return Err(IpcError::new("DOC_EDIT_CONVERT_FAIL", &msg, false, false));
+        }
+    } else if bytes.len() < 4 || bytes[0] != 0x50 || bytes[1] != 0x4b {
         let st = transition(opening, DocConvertEvent::ConvertFail)
             .expect("OpenConverting+ConvertFail→OpenError");
         emit_doc01(app, &rel_path, st);
@@ -541,24 +504,44 @@ pub(crate) fn route_open_ooxml_package<R: tauri::Runtime>(
         ));
     }
     let baseline = workspace::save::content_hash(&bytes);
-    let page_setup = doc::native_docx::read_page_setup(&bytes).ok();
-    let ready = transition(opening, DocConvertEvent::ConvertOk)
-        .expect("OpenConverting+ConvertOk→Ready");
-    emit_doc01(app, &rel_path, ready);
-    // 方案 B（内存无头草稿）：从原生 .docx 只读读取字节派生内存草稿时，baseline 返回 null（尚未落盘），
-    // 不写磁盘，直到用户显式保存时才原子落盘创建 {stem}.draft.docx。
-    let draft_rel_path = if !is_bdocx && draft_from_native {
-        let stem = rel_path
-            .strip_suffix(".docx")
-            .or_else(|| rel_path.strip_suffix(".DOCX"))
-            .unwrap_or(&rel_path);
-        Some(format!("{stem}.draft.docx"))
+    let page_setup = if is_docx {
+        doc::native_docx::read_page_setup(&bytes).ok()
     } else {
         None
     };
+    let ready = transition(opening, DocConvertEvent::ConvertOk)
+        .expect("OpenConverting+ConvertOk→Ready");
+    emit_doc01(app, &rel_path, ready);
+    // 方案 B（内存无头草稿）：从原生 .docx / .pptx / .xlsx 只读读取字节派生内存草稿时，baseline 返回 null（尚未落盘），
+    // 不写磁盘，直到用户显式保存时才原子落盘创建 {stem}.draft.{ext}。
+    let draft_rel_path = if !is_editable_ooxml && draft_from_native {
+        if is_pptx {
+            let stem = rel_path
+                .strip_suffix(".pptx")
+                .or_else(|| rel_path.strip_suffix(".PPTX"))
+                .unwrap_or(&rel_path);
+            Some(format!("{stem}.draft.pptx"))
+        } else if is_xlsx {
+            let stem = rel_path
+                .strip_suffix(".xlsx")
+                .or_else(|| rel_path.strip_suffix(".XLSX"))
+                .unwrap_or(&rel_path);
+            Some(format!("{stem}.draft.xlsx"))
+        } else {
+            let stem = rel_path
+                .strip_suffix(".docx")
+                .or_else(|| rel_path.strip_suffix(".DOCX"))
+                .unwrap_or(&rel_path);
+            Some(format!("{stem}.draft.docx"))
+        }
+    } else {
+        None
+    };
+    let b64 = base64_encode(&bytes);
     Ok(serde_json::json!({
-        "format": "ooxml",
-        "docx_base64": base64_encode(&bytes),
+        "format": if is_pptx { "pptx_ooxml" } else if is_xlsx { "xlsx_ooxml" } else { "ooxml" },
+        "docx_base64": b64,
+        "package_base64": b64,
         "baseline": if draft_rel_path.is_some() { serde_json::Value::Null } else { serde_json::json!(baseline.to_string()) },
         "page_setup": page_setup,
         "draft_rel_path": draft_rel_path,
@@ -571,11 +554,11 @@ pub(crate) fn route_open_ooxml_package<R: tauri::Runtime>(
  * type: IO
  * chain: DOC-CONVERT
  * rules: BR-DOC-DATA-002, BR-DOC-DATA-003
- * term_ref: TERM-DOC-001, TERM-DOC-002
- * boundary: in=BDocxRelPathOoxmlBase64AndBaseline | out=ValidatedAtomicSavedBaseline | does_not=write_native_docx_or_bypass_ooxml_validator
+ * term_ref: TERM-DOC-001, TERM-DOC-002, TERM-DOC-006, TERM-DOC-007
+ * boundary: in=EditableOoxmlRelPathBase64AndBaseline | out=ValidatedAtomicSavedBaseline | does_not=write_native_ooxml_or_bypass_ooxml_validator
  */
-/// 路由 `doc.save_ooxml_package`（DOCX 2.0 Phase 3）：接收前端 OOXML 外科 Patch 字节包，
-/// 强制校验 BDocx 身份、baseline 冲突保护与 `ooxml_validator::validate_docx_bytes` 硬门禁后原子落盘。
+/// 路由 `doc.save_ooxml_package`（DOCX 2.0 / BPptx / BXlsx）：接收前端 OOXML 外科 Patch 字节包，
+/// 强制校验 BDocx / BPptx / BXlsx 身份、baseline 冲突保护与 OOXML 硬门禁后原子落盘。
 pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
     request: &CommandRequest,
     state: &AppState,
@@ -585,30 +568,60 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let encoded = request
         .params
-        .get("docxBase64")
+        .get("packageBase64")
+        .or_else(|| request.params.get("docxBase64"))
         .and_then(|v| v.as_str())
-        .ok_or_else(|| IpcError::new("DOC_OOXML_BYTES_REQUIRED", "缺少 docxBase64 参数", false, false))?;
+        .ok_or_else(|| IpcError::new("DOC_OOXML_BYTES_REQUIRED", "缺少 docxBase64/packageBase64 参数", false, false))?;
     let baseline = optional_u64_param(request, "baseline", "DOC_BASELINE_INVALID")?;
     let override_confirmed = bool_param(request, "override", false);
 
     let (ws, abs) = resolve_active(state, &rel_path)?;
-    let is_draft_suffix = rel_path.to_ascii_lowercase().ends_with(".draft.docx");
+    let is_docx = is_docx_rel_path(&rel_path);
+    let is_pptx = is_pptx_rel_path(&rel_path);
+    let is_xlsx = is_xlsx_rel_path(&rel_path);
+    let is_draft_suffix = if is_pptx {
+        is_draft_pptx_rel_path(&rel_path)
+    } else if is_xlsx {
+        is_draft_xlsx_rel_path(&rel_path)
+    } else {
+        rel_path.to_ascii_lowercase().ends_with(".draft.docx")
+    };
     let unsaved_draft_create = baseline.is_none();
     if unsaved_draft_create && !is_draft_suffix {
         return Err(IpcError::new(
             "DOC_BASELINE_REQUIRED",
-            "保存 BDocx 必须携带加载基线",
+            if is_pptx {
+                "保存 BPptx 必须携带加载基线"
+            } else if is_xlsx {
+                "保存 BXlsx 必须携带加载基线"
+            } else {
+                "保存 BDocx 必须携带加载基线"
+            },
             false,
             false,
         ));
     }
-    if !is_docx_rel_path(&rel_path)
-        || (!unsaved_draft_create
+    if (!is_docx && !is_pptx && !is_xlsx)
+        || (is_docx
+            && !unsaved_draft_create
             && !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path))
+        || ((is_pptx || is_xlsx) && !is_draft_suffix)
     {
         return Err(IpcError::new(
-            "DOC_NOT_BDOCX",
-            "原生 docx 不能通过编辑链写回，请先创建编辑草稿（BDocx）",
+            if is_pptx {
+                "DOC_NOT_BPPTX"
+            } else if is_xlsx {
+                "DOC_NOT_BXLSX"
+            } else {
+                "DOC_NOT_BDOCX"
+            },
+            if is_pptx {
+                "原生 pptx 不能通过编辑链写回，请先创建编辑草稿（BPptx）"
+            } else if is_xlsx {
+                "原生 xlsx 不能通过编辑链写回，请先创建编辑草稿（BXlsx）"
+            } else {
+                "原生 docx 不能通过编辑链写回，请先创建编辑草稿（BDocx）"
+            },
             false,
             false,
         ));
@@ -668,22 +681,48 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
         emit_doc01(app, &rel_path, st);
         return Err(IpcError::new(
             "DOC_OOXML_VALIDATION_FAILED",
-            "DOCX 内容为空，拒绝写盘",
+            "OOXML 内容为空，拒绝写盘",
             false,
             false,
         ));
     }
-    let validation = doc::native_docx::validate_docx_bytes(&docx_bytes);
-    if !validation.ok {
-        let st = transition(saving, DocConvertEvent::SaveConvertFail)
-            .expect("SaveConverting+SaveConvertFail→SaveError");
-        emit_doc01(app, &rel_path, st);
-        return Err(IpcError::new(
-            "DOC_OOXML_VALIDATION_FAILED",
-            &format!("OOXML 硬门禁校验失败，原文件未修改: {}", validation.errors.join("; ")),
-            false,
-            false,
-        ));
+    if is_pptx {
+        if let Err(err_msg) = validate_pptx_package_bytes(&docx_bytes) {
+            let st = transition(saving, DocConvertEvent::SaveConvertFail)
+                .expect("SaveConverting+SaveConvertFail→SaveError");
+            emit_doc01(app, &rel_path, st);
+            return Err(IpcError::new(
+                "DOC_OOXML_VALIDATION_FAILED",
+                &format!("PPTX OOXML 硬门禁校验失败，原文件未修改: {err_msg}"),
+                false,
+                false,
+            ));
+        }
+    } else if is_xlsx {
+        if let Err(err_msg) = validate_xlsx_package_bytes(&docx_bytes) {
+            let st = transition(saving, DocConvertEvent::SaveConvertFail)
+                .expect("SaveConverting+SaveConvertFail→SaveError");
+            emit_doc01(app, &rel_path, st);
+            return Err(IpcError::new(
+                "DOC_OOXML_VALIDATION_FAILED",
+                &format!("XLSX OOXML 硬门禁校验失败，原文件未修改: {err_msg}"),
+                false,
+                false,
+            ));
+        }
+    } else {
+        let validation = doc::native_docx::validate_docx_bytes(&docx_bytes);
+        if !validation.ok {
+            let st = transition(saving, DocConvertEvent::SaveConvertFail)
+                .expect("SaveConverting+SaveConvertFail→SaveError");
+            emit_doc01(app, &rel_path, st);
+            return Err(IpcError::new(
+                "DOC_OOXML_VALIDATION_FAILED",
+                &format!("OOXML 硬门禁校验失败，原文件未修改: {}", validation.errors.join("; ")),
+                false,
+                false,
+            ));
+        }
     }
 
     let saved = match save_atomic_sm(
@@ -702,7 +741,7 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
             return Err(e);
         }
     };
-    if unsaved_draft_create {
+    if unsaved_draft_create && is_docx {
         workspace::listing::mark_bdocx(std::path::Path::new(&ws.root_path), &rel_path).map_err(
             |e| {
                 IpcError::new(
@@ -740,390 +779,16 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
                 false,
             )
         })?;
+    workspace::operation::mark_create_document_bundles_saved_for_path(
+        &conn,
+        &doc_ref.workspace_id,
+        &doc_ref.rel_path,
+    )
+    .map_err(|error| IpcError::new("WS_OPERATION_DB_ERROR", &error.to_string(), true, false))?;
     Ok(serde_json::json!({
         "baseline": saved.baseline.to_string(),
     }))
 }
-
-/// 路由 `doc.save_from_edit`（A-DOC-I-P-01 §2 编辑链）：写前强制校验 BDocx 身份，经纯 Rust 原生
-/// OOXML 手术式 Patch 写回（含可选 `pageSetup`），再交 WS 原子落盘（SM-WS-01，baseline 校验
-/// 外部变更、原文件不变保护）。转换失败回 convert_failed（SM-DOC-01 SaveError，原 docx 不变）。
-pub(crate) fn route_save_from_edit<R: tauri::Runtime>(
-    request: &CommandRequest,
-    state: &AppState,
-    app: &tauri::AppHandle<R>,
-) -> Result<serde_json::Value, IpcError> {
-    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
-    let html = request
-        .params
-        .get("html")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| IpcError::new("DOC_HTML_REQUIRED", "缺少 html 参数", false, false))?;
-    let baseline =
-        optional_u64_param(request, "baseline", "DOC_BASELINE_INVALID")?.ok_or_else(|| {
-            IpcError::new(
-                "DOC_BASELINE_REQUIRED",
-                "保存 BDocx 必须携带打开或持久恢复时的加载基线",
-                false,
-                false,
-            )
-        })?;
-    let override_confirmed = bool_param(request, "override", false);
-    let page_setup: Option<doc::native_docx::PageSetupMeta> = match request.params.get("pageSetup")
-    {
-        Some(v) if !v.is_null() => Some(serde_json::from_value(v.clone()).map_err(|e| {
-            IpcError::new(
-                "DOC_PAGE_SETUP_INVALID",
-                &format!("页面设置参数无效: {e}"),
-                false,
-                false,
-            )
-        })?),
-        _ => None,
-    };
-    let (ws, abs) = resolve_active(state, &rel_path)?;
-    if !is_docx_rel_path(&rel_path)
-        || !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
-    {
-        return Err(IpcError::new(
-            "DOC_NOT_BDOCX",
-            "原生 docx 不能通过编辑链写回，请先创建编辑草稿（BDocx）",
-            false,
-            false,
-        ));
-    }
-    let existing_docx = std::fs::read(&abs).map_err(|e| {
-        IpcError::new(
-            "WS_READ_FAILED",
-            &format!("保存前读取当前磁盘内容失败: {e}"),
-            true,
-            false,
-        )
-    })?;
-    let resolving_revisions = html.contains("data-docx-revision-decision=");
-    let baseline_changed = workspace::save::content_hash(&existing_docx) != baseline;
-    if resolving_revisions && baseline_changed {
-        return Err(IpcError::new(
-            "DOCX_REVISION_BASELINE_CHANGED",
-            "磁盘文档已变化，无法在其他版本上处理原修订。请重新打开后核对修订。",
-            false,
-            false,
-        ));
-    }
-    if !override_confirmed && baseline_changed {
-        let ws_saving = workspace::save::transition(
-            workspace::save::SaveState::Dirty,
-            workspace::save::SaveEvent::Save,
-        )
-        .expect("SM-WS-01: Dirty+Save→Saving");
-        emit_ws01(app, &rel_path, ws_saving);
-        let ws_err = workspace::save::transition(ws_saving, workspace::save::SaveEvent::SaveFail)
-            .expect("SM-WS-01: Saving+SaveFail→SaveError");
-        emit_ws01(app, &rel_path, ws_err);
-        let doc_saving = doc::convert::transition(
-            doc::convert::DocConvertState::Ready,
-            doc::convert::DocConvertEvent::SaveDocx,
-        )
-        .expect("SM-DOC-01: Ready+SaveDocx→SaveConverting");
-        emit_doc01(app, &rel_path, doc_saving);
-        let doc_err =
-            doc::convert::transition(doc_saving, doc::convert::DocConvertEvent::SaveConvertFail)
-                .expect("SM-DOC-01: SaveConverting+SaveConvertFail→SaveError");
-        emit_doc01(app, &rel_path, doc_err);
-        return Err(IpcError::new(
-            "WS_SAVE_CONFLICT",
-            "磁盘内容已在打开后变化，请确认覆盖或重载",
-            false,
-            false,
-        ));
-    }
-    let saving = doc::convert::transition(
-        doc::convert::DocConvertState::Ready,
-        doc::convert::DocConvertEvent::SaveDocx,
-    )
-    .expect("SM-DOC-01: Ready+SaveDocx→SaveConverting");
-    emit_doc01(app, &rel_path, saving);
-    let media_dir = doc::image_media::edit_media_dir(baseline);
-    if let Err(error) = doc::image_media::materialize_project_images_for_html(
-        std::path::Path::new(&ws.root_path),
-        baseline,
-        html,
-    ) {
-        let st = doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
-            .expect("SaveConverting+SaveConvertFail→SaveError");
-        emit_doc01(app, &rel_path, st);
-        return Err(error);
-    }
-    let submitted = doc::native_docx::SubmittedEdit::parse(html);
-    let source_anchors = submitted.source_anchors();
-    let revision_targets = if resolving_revisions { submitted.revision_targets() } else { Vec::new() };
-    let convert_res = submitted.patch(
-        &existing_docx,
-        Some(&media_dir),
-        page_setup.as_ref(),
-    );
-    let docx_bytes = match convert_res {
-        Ok(b) => b,
-        Err(e) => {
-            let st =
-                doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
-                    .expect("SaveConverting+SaveConvertFail→SaveError");
-            emit_doc01(app, &rel_path, st);
-            return Err(e);
-        }
-    };
-    let (saved_page_setup, revision_blocks) =
-        match doc::native_docx::saved_edit_state_from_targets(&docx_bytes, &revision_targets, resolving_revisions) {
-            Ok(saved) => saved,
-            Err(error) => {
-                let st = doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
-                    .expect("SaveConverting+SaveConvertFail→SaveError");
-                emit_doc01(app, &rel_path, st);
-                return Err(error);
-            }
-        };
-    let next_baseline = workspace::save::content_hash(&docx_bytes);
-    if let Err(error) = doc::image_media::carry_html_media_forward(html, baseline, next_baseline) {
-        let st = doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
-            .expect("SaveConverting+SaveConvertFail→SaveError");
-        emit_doc01(app, &rel_path, st);
-        return Err(error);
-    }
-    let next_media_dir = doc::image_media::edit_media_dir(next_baseline);
-    if let Err(error) = std::fs::create_dir_all(&next_media_dir)
-        .map_err(|cause| {
-            IpcError::new(
-                "DOC_IMAGE_MEDIA_CARRY_FAILED",
-                &format!("创建新 baseline 编辑媒体目录失败: {cause}"),
-                true,
-                false,
-            )
-        })
-        .and_then(|_| doc::image_media::authorize_media_files(app, &next_media_dir))
-    {
-        let st = doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
-            .expect("SaveConverting+SaveConvertFail→SaveError");
-        emit_doc01(app, &rel_path, st);
-        return Err(error);
-    }
-    match save_atomic_sm(
-        app,
-        &rel_path,
-        &abs,
-        &docx_bytes,
-        Some(baseline),
-        override_confirmed && !resolving_revisions,
-    ) {
-        Ok(saved) => {
-            let st = doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertOk)
-                .expect("SaveConverting+SaveConvertOk→Ready");
-            emit_doc01(app, &rel_path, st);
-            // 与文本保存路径相同：文件成功转换并写入后，效果态同步失败必须向调用方暴露，不能
-            // 静默把历史留在 awaiting_save。先记时间轴 save 节点（BR-WS-DATA-002，内容变化才记、
-            // 内容寻址幂等），再翻效果态。
-            let conn = lock_db(state)?;
-            let doc = crate::types::DocRef {
-                workspace_id: ws.workspace_id,
-                doc_type: doc_type_of(&rel_path),
-                rel_path,
-            };
-            workspace::timeline::record_save_node(&conn, &doc, &docx_bytes).map_err(|e| {
-                IpcError::new(
-                    "WS_DB_ERROR",
-                    &format!("文件已保存，但时间轴节点记录失败: {e}"),
-                    true,
-                    false,
-                )
-            })?;
-            de::lifecycle::flip_awaiting_save_to_saved(&conn, &doc.workspace_id, &doc.rel_path)
-                .map_err(|e| {
-                    IpcError::new(
-                        "DE_EFFECT_STATUS_SYNC_FAILED",
-                        &format!("文件已保存，但 diff 效果状态同步失败: {e}"),
-                        true,
-                        false,
-                    )
-                })?;
-            workspace::operation::mark_create_document_bundles_saved_for_path(
-                &conn,
-                &doc.workspace_id,
-                &doc.rel_path,
-            )
-            .map_err(|error| {
-                IpcError::new("WS_OPERATION_DB_ERROR", &error.to_string(), true, false)
-            })?;
-            Ok(serde_json::json!({
-                "baseline": saved.baseline.to_string(),
-                "media_base": next_media_dir.to_string_lossy(),
-                "page_setup": saved_page_setup,
-                "source_anchors": source_anchors,
-                "revision_blocks": revision_blocks,
-            }))
-        }
-        Err(e) => {
-            let st =
-                doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
-                    .expect("SaveConverting+SaveConvertFail→SaveError");
-            emit_doc01(app, &rel_path, st);
-            Err(e)
-        }
-    }
-}
-
-/**
- * @GOV
- * codes: BR-DOC-DATA-003-RB-DOC-DOC-CONVERT-260
- * type: RB
- * chain: DOC-CONVERT
- * rules: BR-DOC-DATA-003
- * boundary: in=bdocxBaselineAndBlockChangeSet | out=savedDocxWithBytesPreservedUnchangedBlocks
- * summary: 按结构化块变更集写回 BDocx；未改动块保持字节不变，冲突与状态机沿用保存路径
- */
-pub(crate) fn route_apply_block_changes<R: tauri::Runtime>(
-    request: &CommandRequest,
-    state: &AppState,
-    app: &tauri::AppHandle<R>,
-) -> Result<serde_json::Value, IpcError> {
-    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
-    let changes = request
-        .params
-        .get("changes")
-        .filter(|value| value.is_object())
-        .cloned()
-        .ok_or_else(|| {
-            IpcError::new(
-                "DOC_BLOCK_CHANGES_REQUIRED",
-                "缺少 changes 参数",
-                false,
-                false,
-            )
-        })?;
-    let baseline =
-        optional_u64_param(request, "baseline", "DOC_BASELINE_INVALID")?.ok_or_else(|| {
-            IpcError::new(
-                "DOC_BASELINE_REQUIRED",
-                "写回 BDocx 必须携带打开或持久恢复时的加载基线",
-                false,
-                false,
-            )
-        })?;
-    let override_confirmed = bool_param(request, "override", false);
-    let (ws, abs) = resolve_active(state, &rel_path)?;
-    if !is_docx_rel_path(&rel_path)
-        || !workspace::listing::is_bdocx(std::path::Path::new(&ws.root_path), &rel_path)
-    {
-        return Err(IpcError::new(
-            "DOC_NOT_BDOCX",
-            "原生 docx 不能通过编辑链写回，请先创建编辑草稿（BDocx）",
-            false,
-            false,
-        ));
-    }
-    let existing_docx = std::fs::read(&abs).map_err(|e| {
-        IpcError::new(
-            "WS_READ_FAILED",
-            &format!("写回前读取当前磁盘内容失败: {e}"),
-            true,
-            false,
-        )
-    })?;
-   let baseline_changed = workspace::save::content_hash(&existing_docx) != baseline;
-    if !override_confirmed && baseline_changed {
-        let ws_saving = workspace::save::transition(
-            workspace::save::SaveState::Dirty,
-            workspace::save::SaveEvent::Save,
-        )
-        .expect("SM-WS-01: Dirty+Save→Saving");
-        emit_ws01(app, &rel_path, ws_saving);
-        let ws_err = workspace::save::transition(ws_saving, workspace::save::SaveEvent::SaveFail)
-            .expect("SM-WS-01: Saving+SaveFail→SaveError");
-        emit_ws01(app, &rel_path, ws_err);
-        let doc_saving = doc::convert::transition(
-            doc::convert::DocConvertState::Ready,
-            doc::convert::DocConvertEvent::SaveDocx,
-        )
-        .expect("SM-DOC-01: Ready+SaveDocx→SaveConverting");
-        emit_doc01(app, &rel_path, doc_saving);
-        let doc_err =
-            doc::convert::transition(doc_saving, doc::convert::DocConvertEvent::SaveConvertFail)
-                .expect("SM-DOC-01: SaveConverting+SaveConvertFail→SaveError");
-        emit_doc01(app, &rel_path, doc_err);
-        return Err(IpcError::new(
-            "WS_SAVE_CONFLICT",
-            "磁盘内容已在打开后变化，请确认覆盖或重载",
-            false,
-            false,
-        ));
-    }
-    let saving = doc::convert::transition(
-        doc::convert::DocConvertState::Ready,
-        doc::convert::DocConvertEvent::SaveDocx,
-    )
-    .expect("SM-DOC-01: Ready+SaveDocx→SaveConverting");
-    emit_doc01(app, &rel_path, saving);
-    // 含图段落需要能读到编辑媒体目录（与保存路径同一取值）。
-    let media_dir = doc::image_media::edit_media_dir(baseline);
-    let docx_bytes =
-        match doc::native_docx::apply_block_changes(&existing_docx, &changes, Some(&media_dir)) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            let st =
-                doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
-                    .expect("SaveConverting+SaveConvertFail→SaveError");
-            emit_doc01(app, &rel_path, st);
-            return Err(error);
-        }
-    };
-    let saved_layout = request.params.get("submittedHtml").and_then(|v| v.as_str())
-        .map(|html| doc::native_docx::read_page_setup(&docx_bytes).map(|layout|
-            (layout, doc::native_docx::SubmittedEdit::parse(html).source_anchors())))
-        .transpose()?;
-    match save_atomic_sm(app, &rel_path, &abs, &docx_bytes, Some(baseline), override_confirmed) {
-        Ok(saved) => {
-            let st =
-                doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertOk)
-                    .expect("SaveConverting+SaveConvertOk→Ready");
-            emit_doc01(app, &rel_path, st);
-            let conn = lock_db(state)?;
-            let doc = crate::types::DocRef {
-                workspace_id: ws.workspace_id,
-                doc_type: doc_type_of(&rel_path),
-                rel_path,
-            };
-            workspace::timeline::record_save_node(&conn, &doc, &docx_bytes).map_err(|e| {
-                IpcError::new(
-                    "WS_DB_ERROR",
-                    &format!("文件已保存，但时间轴节点记录失败: {e}"),
-                    true,
-                    false,
-                )
-            })?;
-            de::lifecycle::flip_awaiting_save_to_saved(&conn, &doc.workspace_id, &doc.rel_path)
-                .map_err(|e| {
-                    IpcError::new(
-                        "DE_EFFECT_STATUS_SYNC_FAILED",
-                        &format!("文件已保存，但 diff 效果状态同步失败: {e}"),
-                        true,
-                        false,
-                    )
-                })?;
-            let mut response = serde_json::json!({ "baseline": saved.baseline.to_string() });
-            if let Some((layout, anchors)) = saved_layout {
-                response["page_setup"] = serde_json::json!(layout);
-                response["source_anchors"] = serde_json::json!(anchors);
-            }
-            Ok(response)
-        }
-        Err(e) => {
-            let st =
-                doc::convert::transition(saving, doc::convert::DocConvertEvent::SaveConvertFail)
-                    .expect("SaveConverting+SaveConvertFail→SaveError");
-            emit_doc01(app, &rel_path, st);
-            Err(e)
-        }
-    }
-}
-
 
 /**
  * @GOV
@@ -1374,231 +1039,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // covers: BR-DOC-DATA-001, BR-DOC-DATA-002, X-FORBID-004
-    // save_from_edit 写前强校验 is_bdocx（原生 .docx 不可被写入）；BDocx 打开→保存→重开持久化 page_setup。
-    #[test]
-    fn save_from_edit_blocks_native_docx_and_roundtrips_bdocx_page_setup() {
-        let root = temp_ws("save-guard");
-        let native_bytes = doc::edit_chain::html_to_docx("<p>受保护原件</p>", None).unwrap();
-        std::fs::write(root.join("native.docx"), &native_bytes).unwrap();
-        let (state, app) = setup_state_and_app(&root);
-
-        let err = route_save_from_edit(
-            &req(
-                "doc.save_from_edit",
-                serde_json::json!({
-                    "relPath": "native.docx",
-                    "html": "<p>篡改内容</p>",
-                    "baseline": "12345"
-                }),
-            ),
-            &state,
-            &app.handle(),
-        )
-        .unwrap_err();
-        assert_eq!(err.code, "DOC_NOT_BDOCX");
-        assert_eq!(
-            std::fs::read(root.join("native.docx")).unwrap(),
-            native_bytes
-        );
-
-        let draft = route_create_draft(
-            &req(
-                "doc.create_draft",
-                serde_json::json!({ "relPath": "native.docx" }),
-            ),
-            &state,
-        )
-        .unwrap();
-        let draft_rel = draft["rel_path"].as_str().unwrap().to_string();
-        let opened = route_open_for_edit(
-            &req(
-                "doc.open_for_edit",
-                serde_json::json!({ "relPath": draft_rel }),
-            ),
-            &state,
-            &app.handle(),
-        )
-        .unwrap();
-        let baseline = opened["baseline"].as_str().unwrap().to_string();
-        assert_eq!(opened["page_setup"]["paperSize"], "A4");
-
-        let next_ps = serde_json::json!({
-            "paperSize": "Letter",
-            "orientation": "landscape",
-            "marginTopMm": 20.0,
-            "marginRightMm": 15.0,
-            "marginBottomMm": 20.0,
-            "marginLeftMm": 15.0,
-            "columns": 2,
-            "pageColor": "#F8FAFC",
-            "headerText": "页眉测试",
-            "footerText": "页脚测试",
-            "showPageNumber": true,
-            "watermark": "INTERNAL"
-        });
-        let saved = route_save_from_edit(
-            &req(
-                "doc.save_from_edit",
-                serde_json::json!({
-                    "relPath": draft_rel,
-                    "html": "<p>已编辑草稿</p>",
-                    "baseline": baseline,
-                    "pageSetup": next_ps
-                }),
-            ),
-            &state,
-            &app.handle(),
-        )
-        .unwrap();
-        assert!(saved["baseline"].as_str().is_some());
-
-        let reopened = route_open_for_edit(
-            &req(
-                "doc.open_for_edit",
-                serde_json::json!({ "relPath": draft_rel }),
-            ),
-            &state,
-            &app.handle(),
-        )
-        .unwrap();
-        assert!(reopened["html"].as_str().unwrap().contains("已编辑草稿"));
-        assert_eq!(reopened["page_setup"]["paperSize"], "Letter");
-        assert_eq!(reopened["page_setup"]["orientation"], "landscape");
-        assert_eq!(reopened["page_setup"]["columns"], 2);
-        assert_eq!(reopened["page_setup"]["pageColor"], "#F8FAFC");
-        assert_eq!(reopened["page_setup"]["headerText"], "页眉测试");
-        assert_eq!(reopened["page_setup"]["footerText"], "页脚测试");
-        assert_eq!(reopened["page_setup"]["showPageNumber"], true);
-        assert_eq!(reopened["page_setup"]["watermark"], "INTERNAL");
-        // 原件保持只读未改
-        assert_eq!(
-            std::fs::read(root.join("native.docx")).unwrap(),
-            native_bytes
-        );
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    // covers: BR-WS-OBS-001, BR-DOC-DATA-002
-    #[test]
-    fn save_from_edit_rejects_conflict_before_creating_next_media_dir() {
-        let root = temp_ws("save-conflict");
-        let initial_bytes = doc::edit_chain::html_to_docx("<p>初始草稿</p>", None).unwrap();
-        let disk_changed_bytes =
-            doc::edit_chain::html_to_docx("<p>外部已修改磁盘内容</p>", None).unwrap();
-        let draft_rel = "conflict.draft.docx";
-        std::fs::write(root.join(draft_rel), &initial_bytes).unwrap();
-        workspace::listing::mark_bdocx(&root, draft_rel).unwrap();
-        let (state, app) = setup_state_and_app(&root);
-
-        let opened = route_open_for_edit(
-            &req(
-                "doc.open_for_edit",
-                serde_json::json!({ "relPath": draft_rel }),
-            ),
-            &state,
-            &app.handle(),
-        )
-        .unwrap();
-        let stale_baseline = opened["baseline"].as_str().unwrap().to_string();
-
-        // Simulate external modification after open_for_edit
-        std::fs::write(root.join(draft_rel), &disk_changed_bytes).unwrap();
-
-        let edited_html = "<p>冲突后试图保存的正文</p>";
-        let would_be_next_bytes =
-            doc::edit_chain::patch_docx_with_html(&initial_bytes, edited_html, None).unwrap();
-        let next_media_dir =
-            doc::image_media::edit_media_dir(workspace::save::content_hash(&would_be_next_bytes));
-        let _ = std::fs::remove_dir_all(&next_media_dir);
-
-        let err = route_save_from_edit(
-            &req(
-                "doc.save_from_edit",
-                serde_json::json!({
-                    "relPath": draft_rel,
-                    "html": edited_html,
-                    "baseline": stale_baseline,
-                    "override": false
-                }),
-            ),
-            &state,
-            &app.handle(),
-        )
-        .unwrap_err();
-        assert_eq!(err.code, "WS_SAVE_CONFLICT");
-        assert_eq!(
-            std::fs::read(root.join(draft_rel)).unwrap(),
-            disk_changed_bytes
-        );
-        assert!(
-            !next_media_dir.exists(),
-            "发生保存冲突前不得预先创建 next_media_dir"
-        );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    // covers: BR-DOC-DATA-002
-    // 结构化投影是可选只读附加字段（BDOCX-STRUCTURED-EDIT-PROTOCOL-01）：
-    // 未请求时响应形状不变；请求时只追加 projection，html/page_setup/baseline 全部守恒。
-    #[test]
-    fn open_for_edit_projection_is_opt_in_and_additive() {
-        let root = temp_ws("open-projection");
-        let bytes = doc::edit_chain::html_to_docx("<h1>标题</h1><p>正文</p>", None).unwrap();
-        std::fs::write(root.join("source.docx"), &bytes).unwrap();
-        let (state, app) = setup_state_and_app(&root);
-        let draft = route_create_draft(
-            &req(
-                "doc.create_draft",
-                serde_json::json!({ "relPath": "source.docx" }),
-            ),
-            &state,
-        )
-        .unwrap();
-        let draft_rel = draft["rel_path"].as_str().unwrap().to_string();
-
-        let plain = route_open_for_edit(
-            &req(
-                "doc.open_for_edit",
-                serde_json::json!({ "relPath": draft_rel }),
-            ),
-            &state,
-            &app.handle(),
-        )
-        .unwrap();
-        assert!(
-            plain.get("projection").is_none(),
-            "未请求投影时响应不得出现 projection 字段"
-        );
-
-        let projected = route_open_for_edit(
-            &req(
-                "doc.open_for_edit",
-                serde_json::json!({ "relPath": draft_rel, "projection": true }),
-            ),
-            &state,
-            &app.handle(),
-        )
-        .unwrap();
-        let projection = projected.get("projection").expect("请求投影时必须返回");
-        assert_eq!(projection["schemaVersion"], 1);
-        assert!(projection["blockCount"].as_u64().unwrap() >= 2);
-        assert_eq!(projection["blocks"][0]["kind"], "heading");
-        assert_eq!(projected["format"], "html");
-        // 打开链每次注入新的会话内 blockId（block_backfill），故此处比对顶层锚点数量而非 HTML 字面量。
-        let plain_html = plain["html"].as_str().unwrap();
-        let projected_html = projected["html"].as_str().unwrap();
-        assert_eq!(
-            plain_html.matches("data-docx-index=").count(),
-            projected_html.matches("data-docx-index=").count()
-        );
-        assert!(projected_html.contains("标题") && projected_html.contains("正文"));
-        assert_eq!(projected["baseline"], plain["baseline"]);
-        assert_eq!(projected["page_setup"], plain["page_setup"]);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
     #[test]
     fn save_ooxml_package_enforces_bdocx_conflict_validator_and_atomic_save() {
         let root = temp_ws("save-ooxml-pkg");
@@ -1815,6 +1255,194 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(exists_err.code, "WS_EXISTS");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+    #[test]
+    fn create_draft_and_ooxml_package_roundtrip_supports_bpptx() {
+        use std::io::Write;
+        fn minimal_pptx(slide_text: &str) -> Vec<u8> {
+            let mut buf = std::io::Cursor::new(Vec::new());
+            {
+                let mut zip = zip::ZipWriter::new(&mut buf);
+                let opts = zip::write::FileOptions::default();
+                zip.start_file("ppt/presentation.xml", opts).unwrap();
+                zip.write_all(b"<p:presentation xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"/>").unwrap();
+                zip.start_file("ppt/slides/slide1.xml", opts).unwrap();
+                zip.write_all(format!("<p:sld><a:t>{slide_text}</a:t></p:sld>").as_bytes()).unwrap();
+                zip.finish().unwrap();
+            }
+            buf.into_inner()
+        }
+
+        let root = temp_ws("bpptx-roundtrip");
+        let native_rel = "deck.pptx";
+        let draft_rel = "deck.draft.pptx";
+        let initial_pptx = minimal_pptx("Slide 1 Initial");
+        let updated_pptx = minimal_pptx("Slide 1 Edited");
+        std::fs::write(root.join(native_rel), &initial_pptx).unwrap();
+
+        let (state, app) = setup_state_and_app(&root);
+
+        // 1. 原生 .pptx 不能直接走编辑链打开
+        let err_native = route_open_ooxml_package(
+            &req("doc.open_ooxml_package", serde_json::json!({ "relPath": native_rel })),
+            &state,
+            &app.handle(),
+        )
+        .unwrap_err();
+        assert_eq!(err_native.code, "DOC_NOT_BPPTX");
+
+        // 2. 创建同目录 BPptx 编辑草稿，且二次调用幂等不覆盖
+        let created = route_create_draft(
+            &req("doc.create_draft", serde_json::json!({ "relPath": native_rel })),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(created["rel_path"].as_str(), Some(draft_rel));
+        assert_eq!(created["alreadyExisted"].as_bool(), Some(false));
+
+        let reused = route_create_draft(
+            &req("doc.create_draft", serde_json::json!({ "relPath": native_rel })),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(reused["alreadyExisted"].as_bool(), Some(true));
+
+        // 3. 对 *.draft.pptx 拒绝二次创建草稿
+        let dup_err = route_create_draft(
+            &req("doc.create_draft", serde_json::json!({ "relPath": draft_rel })),
+            &state,
+        )
+        .unwrap_err();
+        assert_eq!(dup_err.code, "DOC_DRAFT_SOURCE_IS_BPPTX");
+
+        // 4. 打开并原子保存 BPptx，原件保持字节不变
+        let opened = route_open_ooxml_package(
+            &req("doc.open_ooxml_package", serde_json::json!({ "relPath": draft_rel })),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        assert_eq!(opened["format"], "pptx_ooxml");
+        let baseline = opened["baseline"].as_str().unwrap().to_string();
+
+        let saved = route_save_ooxml_package(
+            &req(
+                "doc.save_ooxml_package",
+                serde_json::json!({
+                    "relPath": draft_rel,
+                    "packageBase64": base64_encode(&updated_pptx),
+                    "baseline": baseline,
+                    "override": false,
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        assert_eq!(
+            saved["baseline"].as_str().unwrap(),
+            workspace::save::content_hash(&updated_pptx).to_string()
+        );
+        assert_eq!(std::fs::read(root.join(draft_rel)).unwrap(), updated_pptx);
+        assert_eq!(std::fs::read(root.join(native_rel)).unwrap(), initial_pptx);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-DOC-DATA-002, BR-DOC-DATA-003
+    #[test]
+    fn create_draft_and_ooxml_package_roundtrip_supports_bxlsx() {
+        use std::io::Write;
+        fn minimal_xlsx(cell_val: &str) -> Vec<u8> {
+            let mut buf = std::io::Cursor::new(Vec::new());
+            {
+                let mut zip = zip::ZipWriter::new(&mut buf);
+                let opts = zip::write::FileOptions::default();
+                zip.start_file("xl/workbook.xml", opts).unwrap();
+                zip.write_all(b"<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>").unwrap();
+                zip.start_file("xl/worksheets/sheet1.xml", opts).unwrap();
+                zip.write_all(format!("<worksheet><sheetData><row r=\"1\"><c r=\"A1\"><v>{cell_val}</v></c></row></sheetData></worksheet>").as_bytes()).unwrap();
+                zip.finish().unwrap();
+            }
+            buf.into_inner()
+        }
+
+        let root = temp_ws("bxlsx-roundtrip");
+        let native_rel = "budget.xlsx";
+        let draft_rel = "budget.draft.xlsx";
+        let initial_xlsx = minimal_xlsx("100");
+        let updated_xlsx = minimal_xlsx("250");
+        std::fs::write(root.join(native_rel), &initial_xlsx).unwrap();
+
+        let (state, app) = setup_state_and_app(&root);
+
+        // 1. 原生 .xlsx 不能直接走编辑链打开
+        let err_native = route_open_ooxml_package(
+            &req("doc.open_ooxml_package", serde_json::json!({ "relPath": native_rel })),
+            &state,
+            &app.handle(),
+        )
+        .unwrap_err();
+        assert_eq!(err_native.code, "DOC_NOT_BXLSX");
+
+        // 2. 创建同目录 BXlsx 编辑草稿，且二次调用幂等不覆盖
+        let created = route_create_draft(
+            &req("doc.create_draft", serde_json::json!({ "relPath": native_rel })),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(created["rel_path"].as_str(), Some(draft_rel));
+        assert_eq!(created["alreadyExisted"].as_bool(), Some(false));
+
+        let reused = route_create_draft(
+            &req("doc.create_draft", serde_json::json!({ "relPath": native_rel })),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(reused["alreadyExisted"].as_bool(), Some(true));
+
+        // 3. 对 *.draft.xlsx 拒绝二次创建草稿
+        let dup_err = route_create_draft(
+            &req("doc.create_draft", serde_json::json!({ "relPath": draft_rel })),
+            &state,
+        )
+        .unwrap_err();
+        assert_eq!(dup_err.code, "DOC_DRAFT_SOURCE_IS_BXLSX");
+
+        // 4. 打开并原子保存 BXlsx，原件保持字节不变
+        let opened = route_open_ooxml_package(
+            &req("doc.open_ooxml_package", serde_json::json!({ "relPath": draft_rel })),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        assert_eq!(opened["format"], "xlsx_ooxml");
+        let baseline = opened["baseline"].as_str().unwrap().to_string();
+
+        let saved = route_save_ooxml_package(
+            &req(
+                "doc.save_ooxml_package",
+                serde_json::json!({
+                    "relPath": draft_rel,
+                    "packageBase64": base64_encode(&updated_xlsx),
+                    "baseline": baseline,
+                    "override": false,
+                }),
+            ),
+            &state,
+            &app.handle(),
+        )
+        .unwrap();
+        assert_eq!(
+            saved["baseline"].as_str().unwrap(),
+            workspace::save::content_hash(&updated_xlsx).to_string()
+        );
+        assert_eq!(std::fs::read(root.join(draft_rel)).unwrap(), updated_xlsx);
+        assert_eq!(std::fs::read(root.join(native_rel)).unwrap(), initial_xlsx);
 
         let _ = std::fs::remove_dir_all(&root);
     }

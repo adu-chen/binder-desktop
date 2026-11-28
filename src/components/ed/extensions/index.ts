@@ -274,7 +274,130 @@ const RubyNode = TiptapNode.create({
   },
 });
 
-export function buildEditorExtensions(): Extensions {
+export type EditorExtensionProfile = "full" | "html" | "markdown" | "html_file" | "text";
+
+/**
+ * 按文档格式分层装配 TipTap 扩展集（ED-AUDIT-PHASE1B-HOST-DECOUPLE-01）：
+ * - `"full"` / `"html"`（默认，兼容无参调用）：完整 BDocx 2.0 扩展栈；
+ * - `"markdown"`：仅包含 Markdown 编解码与富文本编辑支持的安全节点/标记（不含 Pagination / OoxmlNativeAttrs / ProtectedDocxObject / CoverPage / Shape / ColumnChart / TocBlock / RubyNode / Underline）；
+ * - `"html_file"`：仅包含独立 HTML 富投影所需的基础文本、列表、表格、链接、图片与装饰层（不含 DOCX 专属扩展）；
+ * - `"text"`：纯文本最小骨架（禁用 StarterKit Markdown 输入规则与富文本快捷键，避免 `.txt` 输入 `# `/` - ` 吞前缀）。
+ */
+export function buildEditorExtensions(profile: EditorExtensionProfile = "full"): Extensions {
+  if (profile === "text") {
+    return [
+      StarterKit.configure({
+        blockquote: false,
+        bold: false,
+        bulletList: false,
+        code: false,
+        codeBlock: false,
+        heading: false,
+        horizontalRule: false,
+        italic: false,
+        link: false,
+        listItem: false,
+        orderedList: false,
+        strike: false,
+        underline: false,
+      }),
+      BlockIdExtension,
+      DiffDecorationExtension,
+      SelectionPersistExtension,
+      CharacterCount,
+    ];
+  }
+
+  const bulletListExt = BulletList.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        bulletStyle: {
+          default: null,
+          parseHTML: (el) => el.getAttribute("data-bullet-style") || null,
+          renderHTML: (attrs) => {
+            const st = attrs.bulletStyle as string | null;
+            if (!st) return {};
+            const cssType = st === "diamond" ? "'◆ '" : st === "check" ? "'✓ '" : st;
+            return { "data-bullet-style": st, style: `list-style-type: ${cssType}` };
+          },
+        },
+      };
+    },
+  });
+
+  const orderedListExt = OrderedList.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        type: {
+          default: null,
+          parseHTML: (el) => {
+            const value = el.getAttribute("type");
+            return value && /^[1aAiI]$/.test(value) ? value : null;
+          },
+          renderHTML: (attrs) => attrs.type ? { type: attrs.type } : {},
+        },
+      };
+    },
+  });
+
+  const codeExt = Code.extend({ excludes: "" });
+
+  if (profile === "markdown") {
+    return [
+      StarterKit.configure({
+        link: false,
+        underline: false,
+        code: false,
+        bulletList: false,
+        orderedList: false,
+      }),
+      bulletListExt,
+      orderedListExt,
+      codeExt,
+      Markdown.configure({ indentation: { style: "space", size: 2 }, markedOptions: { gfm: true } }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      EmbeddedComponent,
+      ResizableImage.configure({ inline: true, allowBase64: true, HTMLAttributes: { class: "editor-image" } }),
+      Link.configure({ openOnClick: false }),
+      Table.configure({ resizable: false }),
+      TableRow,
+      BinderTableHeader,
+      BinderTableCell,
+      BlockIdExtension,
+      DiffDecorationExtension,
+      SelectionPersistExtension,
+      CharacterCount,
+    ];
+  }
+
+  if (profile === "html_file") {
+    return [
+      StarterKit.configure({
+        link: false,
+        underline: false,
+        code: false,
+        bulletList: false,
+        orderedList: false,
+      }),
+      bulletListExt,
+      orderedListExt,
+      codeExt,
+      ResizableImage.configure({ inline: true, allowBase64: true, HTMLAttributes: { class: "editor-image" } }),
+      Link.configure({ openOnClick: false }),
+      Table.configure({ resizable: false }),
+      TableRow,
+      BinderTableHeader,
+      BinderTableCell,
+      BlockIdExtension,
+      DiffDecorationExtension,
+      SelectionPersistExtension,
+      CharacterCount,
+    ];
+  }
+
   return [
     ObjectSelection,
     ColumnChart,
@@ -285,39 +408,9 @@ export function buildEditorExtensions(): Extensions {
       link: false, underline: false, code: false, bulletList: false, orderedList: false,
       trailingNode: { notAfter: ["protectedDocxObject"] },
     }),
-    BulletList.extend({
-      addAttributes() {
-        return {
-          ...this.parent?.(),
-          bulletStyle: {
-            default: null,
-            parseHTML: (el) => el.getAttribute("data-bullet-style") || null,
-            renderHTML: (attrs) => {
-              const st = attrs.bulletStyle as string | null;
-              if (!st) return {};
-              const cssType = st === "diamond" ? "'◆ '" : st === "check" ? "'✓ '" : st;
-              return { "data-bullet-style": st, style: `list-style-type: ${cssType}` };
-            },
-          },
-        };
-      },
-    }),
-    OrderedList.extend({
-      addAttributes() {
-        return {
-          ...this.parent?.(),
-          type: {
-            default: null,
-            parseHTML: (el) => {
-              const value = el.getAttribute("type");
-              return value && /^[1aAiI]$/.test(value) ? value : null;
-            },
-            renderHTML: (attrs) => attrs.type ? { type: attrs.type } : {},
-          },
-        };
-      },
-    }),
-    Code.extend({ excludes: "" }),
+    bulletListExt,
+    orderedListExt,
+    codeExt,
     // 官方 TipTap Markdown 与当前 3.27.1 扩展栈对齐；缩进遵循 CommonMark（四空格/Tab 为代码块）。
     // Markdown 保存前仍须经过 markdownCodec 的能力与语义往返校验，不能直接把 getMarkdown() 写盘。
     Markdown.configure({ indentation: { style: "space", size: 2 }, markedOptions: { gfm: true } }),

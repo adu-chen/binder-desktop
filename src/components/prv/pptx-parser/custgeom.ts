@@ -1,1 +1,1 @@
-export * from '../ooxml-shared/custgeom'
+export * from '../../../ooxmlShared/custgeom'

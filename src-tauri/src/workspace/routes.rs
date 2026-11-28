@@ -1064,11 +1064,30 @@ pub(crate) fn route_preview_node(
     }
     let bytes = workspace::timeline::preview_node(&conn, &entry_id)?;
     let content = if bytes.starts_with(b"PK\x03\x04") {
-        // BDocx（.docx）快照为 ZIP 二进制包：提取可读纯文本，避免输出二进制乱码。
-        match doc::native_docx::extract_plain_text_from_bytes(&bytes) {
-            Ok(text) if !text.trim().is_empty() => text,
-            Ok(_) => "（DOCX 快照：空文档）".to_string(),
-            Err(_) => format!("（DOCX 二进制快照，{} 字节）", bytes.len()),
+        // OOXML / ZIP 二进制快照：按包内主入口区分 DOCX / PPTX / XLSX，避免将演示文稿或工作簿误判为 DOCX。
+        let zip_kind = zip::ZipArchive::new(std::io::Cursor::new(&bytes))
+            .ok()
+            .map(|mut archive| {
+                if archive.by_name("ppt/presentation.xml").is_ok() {
+                    "pptx"
+                } else if archive.by_name("xl/workbook.xml").is_ok() {
+                    "xlsx"
+                } else if archive.by_name("word/document.xml").is_ok() {
+                    "docx"
+                } else {
+                    "zip"
+                }
+            })
+            .unwrap_or("zip");
+        match zip_kind {
+            "docx" => match doc::native_docx::extract_plain_text_from_bytes(&bytes) {
+                Ok(text) if !text.trim().is_empty() => text,
+                Ok(_) => "（DOCX 快照：空文档）".to_string(),
+                Err(_) => format!("（DOCX 二进制快照，{} 字节）", bytes.len()),
+            },
+            "pptx" => format!("（PPTX 二进制快照，{} 字节）", bytes.len()),
+            "xlsx" => format!("（XLSX 二进制快照，{} 字节）", bytes.len()),
+            _ => format!("（ZIP 二进制快照，{} 字节）", bytes.len()),
         }
     } else {
         String::from_utf8_lossy(&bytes).into_owned()

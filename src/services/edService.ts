@@ -1,5 +1,4 @@
 import type { JSONContent } from "@tiptap/core";
-import { htmlWithSavedSourceAnchors } from "../documentLayout/semantics";
 import { assertLayout, updateSectionSettings } from "../documentLayout/semantics";
 import { invoke } from "@tauri-apps/api/core";
 import { loadDocs, readDoc, saveDoc } from "./wsService";
@@ -7,13 +6,14 @@ import {
   clearDocProjection,
   isDocxEditable,
   isNativeDocxPreview,
-  openDocxForEdit,
+  isPptxEditable,
+  isXlsxEditable,
   openOoxmlPackage,
   prepareDocxSnapshotHtml,
   restoreDocxEditMedia,
-  restoreMediaSrc,
-  saveDocxFromEdit,
   saveOoxmlPackage,
+  savePptxPackage,
+  saveXlsxPackage,
   type PageSetupMeta,
 } from "./docService";
 import { nativeDocxDraftPath } from "./edDraft";
@@ -28,11 +28,33 @@ import {
   setDocxV2BaseSession,
 } from "../docxEngine/index";
 import { clearDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import {
+  clearPptxV2Session,
+  commitPptxV2SavedBytes,
+  getPptxV2Session,
+  listDirtyPptxV2Paths,
+  openPptxForPreview,
+  patchPptxPackageBytes,
+} from "../pptxEngine";
+import {
+  clearXlsxV2Session,
+  commitXlsxV2SavedBytes,
+  getXlsxV2Session,
+  listDirtyXlsxV2Paths,
+  parseXlsxWorkbook,
+  patchXlsxPackageBytes,
+} from "../xlsxEngine";
 import { extractHeadlessBlockSnapshots } from "./edHeadlessPm";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
 import { mark as markTiming } from "./edTiming";
-import { clearStructuredSnapshot } from "./edStructuredSnapshot";
-import type { WireBlockChange } from "./edBlockModel";
+import {
+  findExternalAdapterForPath,
+  findHeadlessAdapterForPath,
+  getSessionAdapter,
+  listExternalDirtyPaths,
+  registerSessionAdapter,
+  saveExternalSession,
+} from "./edSessionAdapter";
 import {
   edStore,
   hashLogicalContent,
@@ -211,88 +233,6 @@ export async function flushOpenEditorSessionSnapshots(): Promise<void> {
 }
 
 /** Recover source-backed editing markup in older session snapshots. */
-async function restoreLegacySourceMarkup(snapshot: OpenDocSnapshot, baseline: number | string | null): Promise<string> {
-  if (!snapshot.content.includes("data-docx-index")
-    || !/cover-page|data-docx-protected-kind/.test(snapshot.content)) return snapshot.content;
-  const draft = document.createElement("template");
-  draft.innerHTML = snapshot.content;
-  const covers = Array.from(draft.content.querySelectorAll(
-    '[data-type="cover-page"][data-docx-index]:not([data-cover-page-break])',
-  ));
-  const protectedObjects = Array.from(draft.content.querySelectorAll(
-    ':is([data-docx-protected-kind="textbox"], [data-docx-protected-kind="revision"], [data-docx-protected-kind="comment"])'
-      + '[data-docx-protected="1"][data-docx-index]:not([data-docx-text-layout])',
-  ));
-  const oldRevisions = Array.from(draft.content.querySelectorAll(
-    '[data-docx-protected-kind="revision"][data-docx-text-layout="1"]:not([data-docx-revision-model])',
-  ));
-  if (!covers.length && !protectedObjects.length && !oldRevisions.length) return snapshot.content;
-  if (baseline === null) {
-    if (covers.length) throw new Error("旧封面快照缺少来源基线，请重新打开文档");
-    return snapshot.content;
-  }
-  const original = await openDocxForEdit(snapshot.relPath);
-  if (String(original.baseline) !== String(baseline)) {
-    if (covers.length) throw new Error("旧封面快照与磁盘文档的来源基线已不同，请先处理恢复冲突");
-    return snapshot.content;
-  }
-  const source = document.createElement("template");
-  source.innerHTML = original.html;
-  function sourceIndexFor(node: Element) {
-    const blockId = node.getAttribute("data-block-id");
-    const rebased = blockId ? snapshot.pageSetup?.layout?.sourceAnchors?.[blockId] : undefined;
-    return rebased === undefined ? node.getAttribute("data-docx-index") : String(rebased);
-  }
-
-  const sourceCovers = Array.from(source.content.querySelectorAll('[data-type="cover-page"][data-cover-page-break]'));
-  for (const cover of covers) {
-    const sourceIndex = sourceIndexFor(cover);
-    const matches = sourceCovers.filter((candidate) => candidate.getAttribute("data-docx-index") === sourceIndex);
-    if (matches.length !== 1) throw new Error("无法定位旧快照的原始封面，请先处理恢复冲突");
-    const sourceCover = matches[0];
-    for (const name of ["title", "subtitle", "author", "date"]) {
-      const draftText = cover.getAttribute(`data-${name}`) ?? cover.getAttribute(`data-cover-${name}`);
-      const sourceText = sourceCover.getAttribute(`data-${name}`);
-      const writable = sourceCover.querySelector(`[data-cover-field="${name}"][data-cover-editable="1"]`);
-      if (draftText !== null && draftText !== sourceText && !writable) {
-        throw new Error("旧封面快照修改了无法安全写回的字段，请先处理恢复冲突");
-      }
-    }
-    cover.setAttribute("data-cover-page-break", sourceCover.getAttribute("data-cover-page-break")!);
-    cover.replaceChildren(...Array.from(sourceCover.children, (row) => row.cloneNode(true)));
-  }
-  const sourceObjects = Array.from(source.content.querySelectorAll(
-    '[data-docx-protected="1"][data-docx-index][data-docx-text-layout]',
-  ));
-  for (const object of protectedObjects) {
-    const sourceIndex = sourceIndexFor(object);
-    const kind = object.getAttribute("data-docx-protected-kind");
-    const matches = sourceObjects.filter((candidate) => candidate.getAttribute("data-docx-index") === sourceIndex
-      && candidate.getAttribute("data-docx-protected-kind") === kind);
-    if (matches.length !== 1) continue;
-    const upgraded = matches[0].cloneNode(true) as Element;
-    for (const attribute of ["data-block-id", "data-docx-index", "data-layout-section"]) {
-      const value = object.getAttribute(attribute);
-      if (value !== null) upgraded.setAttribute(attribute, value);
-    }
-    object.replaceWith(upgraded);
-  }
-  for (const object of oldRevisions) {
-    const index = sourceIndexFor(object);
-    const matches = sourceObjects.filter((candidate) => candidate.getAttribute("data-docx-index") === index
-      && candidate.getAttribute("data-docx-revision-model") === "1");
-    if (matches.length !== 1) continue;
-    const originalRuns = Array.from(matches[0].querySelectorAll("[data-docx-locked-run]"));
-    const savedRuns = Array.from(object.querySelectorAll("[data-docx-locked-run]"));
-    if (originalRuns.length !== savedRuns.length || originalRuns.some((run, i) =>
-      run.getAttribute("data-docx-locked-run") !== savedRuns[i].getAttribute("data-docx-locked-run")
-      || run.textContent !== savedRuns[i].textContent)) continue;
-    originalRuns.forEach((run, i) => savedRuns[i].replaceWith(run.cloneNode(true)));
-    object.setAttribute("data-docx-revision-model", "1");
-  }
-  return draft.innerHTML;
-}
-
 function tryParsePmDocJson(raw: string | null | undefined): JSONContent | null {
   if (!raw) return null;
   const trimmed = raw.trimStart();
@@ -327,7 +267,6 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
         const parsed = await parseDocx(pkg.bytes);
         const { doc } = docxModelToPmJson(parsed);
         setDocxV2BaseSession(snapshot.relPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
-        clearStructuredSnapshot(snapshot.relPath);
         const pmContent = JSON.stringify(doc);
         return {
           ...snapshot,
@@ -361,7 +300,7 @@ export async function restoreSessionSnapshots(): Promise<OpenDocSnapshot[]> {
     }
     try {
       if (snapshot.pageSetup?.layout) assertLayout(snapshot.pageSetup.layout);
-      const content = await restoreLegacySourceMarkup(snapshot, persistedBaseline);
+      const content = snapshot.content;
       const snapshotLayout = snapshot.pageSetup?.layout;
       const needsColumnMetadata = snapshotLayout?.sections.some(s =>
         s.settings.columns > 1 && s.columnWidths === undefined);
@@ -555,7 +494,6 @@ export async function openDocument(relPath: string, jumpLine: number | null = nu
       const { doc } = docxModelToPmJson(parsed);
       setDocxV2BaseSession(relPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
       clearDocProjection(relPath);
-      clearStructuredSnapshot(relPath);
       markTiming("open:end");
       const pmContent = JSON.stringify(doc);
       if (
@@ -730,39 +668,6 @@ async function saveMarkdownSession(
   }
 }
 
-function applySavedRevisionBlocks(
-  html: string,
-  blocks: Record<string, string>,
-  submittedHtml: string,
-): { content: string; markup: ReadonlyMap<string, string> } {
-  const documentTemplate = document.createElement("template");
-  documentTemplate.innerHTML = html;
-  const submitted = document.createElement("template");
-  submitted.innerHTML = submittedHtml;
-  const submittedById = new Map(Array.from(submitted.content.children)
-    .map((block) => [block.getAttribute("data-block-id"), block.outerHTML]));
-  const markup = new Map<string, string>();
-  for (const current of Array.from(documentTemplate.content.children)) {
-    const id = current.getAttribute("data-block-id");
-    if (!id || !Object.prototype.hasOwnProperty.call(blocks, id)) continue;
-    if (current.outerHTML !== submittedById.get(id)) {
-      throw new Error("修订已写盘，但会话中的目标段落发生变化。请重新打开文档。");
-    }
-    const canonical = document.createElement("template");
-    canonical.innerHTML = blocks[id];
-    const replacement = canonical.content.firstElementChild;
-    if (!replacement || canonical.content.children.length !== 1) {
-      throw new Error("修订已写盘，但无法同步保存后的段落。请重新打开文档。");
-    }
-    replacement.setAttribute("data-block-id", id);
-    markup.set(id, replacement.outerHTML);
-    current.replaceWith(replacement);
-  }
-  if (markup.size !== Object.keys(blocks).length) {
-    throw new Error("修订已写盘，但会话中的目标段落发生变化。请重新打开文档。");
-  }
-  return { content: documentTemplate.innerHTML, markup };
-}
 
 const activeDocxSaves = new Set<string>();
 
@@ -772,33 +677,31 @@ const activeDocxSaves = new Set<string>();
  * type: EFFECT
  * chain: ED-EDIT
  * rules: BR-DOC-DATA-002, BR-ED-DATA-003
- * boundary: in=EditorHtmlAndBDocxSessionBaseline | out=SaveOutcomeAndRebasedSession | effect=IPC | delegate=doc.save_from_edit | does_not=mark_newer_session_content_saved
+ * boundary: in=EditorPmDocAndBDocxSessionBaseline | out=SaveOutcomeAndRebasedSession | effect=IPC | delegate=doc.save_ooxml_package | does_not=mark_newer_session_content_saved
  */
 /**
- * 保存 docx 文档（⌘S，编辑链）：编辑 HTML → doc.save_from_edit。
+ * 保存 BDocx 文档（⌘S，DOCX 2.0 唯一主链）：PM JSON → patchDocxFromPmJson → doc.save_ooxml_package。
  */
 export async function saveDocxDocument(
   html: string,
   override = false,
   onRebase?: (blocks: ReadonlyMap<string, string>) => string | undefined,
   writeHtml = html,
-  changes?: WireBlockChange[],
   pmJson?: JSONContent,
 ): Promise<SaveOutcome> {
   const path = edStore.getSnapshot().openPath;
   if (!path) return { ok: false, message: "无打开的文档" };
-  return saveDocxSession(path, html, { override, onRebase, writeHtml, changes, pmJson });
+  return saveDocxSession(path, html, { override, onRebase, writeHtml, pmJson });
 }
 
 interface DocxSessionSaveOptions {
   override?: boolean;
   onRebase?: (blocks: ReadonlyMap<string, string>) => string | undefined;
   writeHtml?: string;
-  changes?: WireBlockChange[];
   pmJson?: JSONContent;
 }
 
-/** 按路径保存 BDocx 会话；后台路径不提供编辑器 rebase 回调，直接回写会话内容。 */
+/** 按路径保存 BDocx 会话（DOCX 2.0 零 HTML 唯一写回链，无 DOCX 1.0 回退）。 */
 async function saveDocxSession(
   path: string,
   html: string,
@@ -813,70 +716,37 @@ async function saveDocxSession(
   const baseline = submitted.baseline;
   const pageSetup = submitted.pageSetup ?? null;
   const override = options.override ?? false;
-  const writeHtml = options.writeHtml ?? html;
   if (submitted.tabState !== "pending_diff") edStore.setTabState(path, "saving");
   try {
     await acceptAppliedPendingDiffsForSave(path, html);
-    // DOCX 2.0 唯一主链（已移除 S10 抢跑）：具备原始字节基线与 ProseMirror JSON 时，直接走零 HTML 外科写回
-    type DocxSaveResult = Awaited<ReturnType<typeof saveDocxFromEdit>>;
-    let saved: (Partial<DocxSaveResult> & { baseline: number | string }) | null = null;
     const effectivePmJson = options.pmJson
       ?? getDocxV2Session(path)?.pmDoc
       ?? getDocxV2Session(path)?.initialPmDoc
       ?? tryParsePmDocJson(html);
-    if (effectivePmJson && (baseline !== null || path.toLowerCase().endsWith(".draft.docx"))) {
-      const v2Sess = getDocxV2Session(path);
-      if (v2Sess?.baseBytes) {
-        const basePatchOpts = peekDocxV2PatchOptions(path);
-        const patchOpts = pageSetup
-          ? { ...(basePatchOpts ?? {}), pageSetup }
-          : basePatchOpts;
-        const patched = await patchDocxFromPmJson(v2Sess.baseBytes, effectivePmJson, patchOpts);
-        const ooxmlSaved = await saveOoxmlPackage(path, patched.bytes, baseline, override);
-        commitDocxV2SavedBytes(path, patched.bytes);
-        updateDocxV2PmDoc(path, effectivePmJson);
-        saved = { baseline: ooxmlSaved.baseline };
-        if (baseline === null) void loadDocs().catch(() => {});
+    const v2Sess = getDocxV2Session(path);
+    if (!effectivePmJson || !v2Sess?.baseBytes || (baseline === null && !path.toLowerCase().endsWith(".draft.docx"))) {
+      if (edStore.getSnapshot().sessions[path]?.instance === submitted.instance) {
+        edStore.setTabState(path, "dirty");
       }
+      return { ok: false, message: "BDocx 2.0 原生会话未就绪（缺少基础字节或文档模型），请重新打开文档后再保存" };
     }
-    if (!saved) {
-      const restored = restoreMediaSrc(htmlWithSavedSourceAnchors(writeHtml, pageSetup?.layout));
-      saved = await saveDocxFromEdit(path, restored, baseline, override, pageSetup);
-    }
+    const basePatchOpts = peekDocxV2PatchOptions(path);
+    const patchOpts = pageSetup
+      ? { ...(basePatchOpts ?? {}), pageSetup }
+      : basePatchOpts;
+    const patched = await patchDocxFromPmJson(v2Sess.baseBytes, effectivePmJson, patchOpts);
+    const ooxmlSaved = await saveOoxmlPackage(path, patched.bytes, baseline, override);
+    commitDocxV2SavedBytes(path, patched.bytes);
+    if (baseline === null) void loadDocs().catch(() => {});
     const current = edStore.getSnapshot().sessions[path];
     if (current?.instance !== submitted.instance) return { ok: true };
     const unchanged = current.sessionVersion === submitted.sessionVersion;
-    const revisionBlocks = saved.revisionBlocks ?? null;
-    if (revisionBlocks && Object.keys(revisionBlocks).length) {
-      const rebased = applySavedRevisionBlocks(unchanged ? html : current.content ?? html, revisionBlocks, html);
-      edStore.updateContent(path, options.onRebase?.(rebased.markup) ?? rebased.content);
-    } else if (unchanged) {
+    if (unchanged) {
+      updateDocxV2PmDoc(path, effectivePmJson);
       edStore.updateContent(path, html);
     }
-    if (saved.pageSetup?.layout) {
-      const canonical = saved.pageSetup;
-      canonical.layout = { ...canonical.layout!, sourceAnchors: saved.sourceAnchors };
-      const next = unchanged
-        ? canonical
-        : current.pageSetup?.layout
-          ? {
-              ...current.pageSetup,
-              layout: {
-                ...current.pageSetup.layout,
-                sourceAnchors: saved.sourceAnchors,
-                sections: current.pageSetup.layout.sections.map((section, i) => ({
-                  ...section,
-                  startIndex: canonical.layout!.sections[i].startIndex,
-                  endIndex: canonical.layout!.sections[i].endIndex,
-                })),
-              },
-            }
-          : canonical;
-      edStore.setPageSetup(path, next, false);
-    }
-    edStore.setBaseline(path, saved.baseline);
+    edStore.setBaseline(path, ooxmlSaved.baseline);
     clearDocProjection(path);
-    if (!options.onRebase) clearStructuredSnapshot(path);
     if (current.tabState !== "pending_diff") {
       edStore.setTabState(path, unchanged ? "saved" : "dirty");
     }
@@ -947,9 +817,16 @@ async function performSaveAll(): Promise<SaveAllResult> {
 
   const { tabs, activeTabId } = tabsStore.getSnapshot();
   const activeTab = tabs.find((tab) => tab.id === activeTabId && tab.kind === "doc") ?? null;
-  const candidates: Array<{ relPath: string; isActive: boolean }> = [];
+  const candidates: Array<{ relPath: string; isActive: boolean; isExternal?: boolean }> = [];
   for (const tab of tabs) {
     if (tab.kind !== "doc") continue;
+    const externalAdapter = findExternalAdapterForPath(tab.path);
+    if (externalAdapter) {
+      if (externalAdapter.isDirty?.(tab.path)) {
+        candidates.push({ relPath: tab.path, isActive: false, isExternal: true });
+      }
+      continue;
+    }
     const session = edStore.getSnapshot().sessions[tab.path];
     if (!session || session.content === null) {
       result.skipped.push({ relPath: tab.path, reason: "会话未载入" });
@@ -966,13 +843,19 @@ async function performSaveAll(): Promise<SaveAllResult> {
     if (!isDirtyTabState(session.tabState)) continue;
     candidates.push({ relPath: tab.path, isActive: activeTab?.path === tab.path });
   }
-  // 将无 UI Tab 的无头脏会话（isHeadless=true）一并纳入“保存全部”
+  // 将无 UI Tab 的无头脏会话（isHeadless=true）与外部独立宿主（BPptx / BXlsx）脏会话一并纳入“保存全部”
   const tabPaths = new Set(candidates.map((c) => c.relPath));
   for (const [relPath, session] of Object.entries(edStore.getSnapshot().sessions)) {
     if (tabPaths.has(relPath) || !session.isHeadless) continue;
     if (session.content === null || session.converting || session.tabState === "saving") continue;
     if (!isDirtyTabState(session.tabState)) continue;
     candidates.push({ relPath, isActive: false });
+    tabPaths.add(relPath);
+  }
+  for (const extPath of listExternalDirtyPaths()) {
+    if (tabPaths.has(extPath)) continue;
+    candidates.push({ relPath: extPath, isActive: false, isExternal: true });
+    tabPaths.add(extPath);
   }
 
   const ordered = [
@@ -987,6 +870,30 @@ async function performSaveAll(): Promise<SaveAllResult> {
     if (closeStore.getSnapshot().phase !== "idle") {
       result.skipped.push({ relPath: candidate.relPath, reason: "应用正在关闭" });
       break;
+    }
+    if (candidate.isExternal) {
+      const adapter = findExternalAdapterForPath(candidate.relPath);
+      if (!adapter?.isDirty?.(candidate.relPath)) {
+        continue;
+      }
+      try {
+        const outcome = await saveExternalSession(candidate.relPath);
+        if (outcome.ok) {
+          result.saved.push(candidate.relPath);
+        } else {
+          result.failed.push({
+            relPath: candidate.relPath,
+            message: outcome.message,
+            ...(outcome.conflict ? { conflict: true } : {}),
+          });
+        }
+      } catch (error) {
+        result.failed.push({
+          relPath: candidate.relPath,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+      continue;
     }
     const session = edStore.getSnapshot().sessions[candidate.relPath];
     if (!session || session.content === null || session.tabState === "saving" || !isDirtyTabState(session.tabState)) {
@@ -1031,49 +938,152 @@ async function saveSessionInBackground(relPath: string): Promise<SaveOutcome> {
   const session = edStore.getSnapshot().sessions[relPath];
   if (!session || session.content === null) return { ok: false, message: "会话未载入" };
   if (session.layoutRecoveryError) return { ok: false, message: session.layoutRecoveryError };
-  switch (session.editFormat) {
-    case "text":
-      return saveTextSession(relPath, session.content);
-    case "html_file":
-      if (session.contentFormat !== "text") {
-        return { ok: false, message: "旧版 HTML 草稿只含富文本片段，请先保留草稿并从磁盘重新打开。" };
-      }
-      return saveTextSession(relPath, session.content);
-    case "markdown": {
-      if (session.sourceView && session.contentFormat !== "text") {
-        return { ok: false, message: "该 Markdown 文档正在源码视图，需切换到该标签保存" };
-      }
-      if (session.contentFormat === "text") {
-        return saveMarkdownSession(relPath, session.content, session.content, "text");
-      }
-      const serialized = serializeMarkdownFromHtml(session.content, session.markdownSource ?? "");
-      if (!serialized.ok) return { ok: false, message: serialized.message };
-      return saveMarkdownSession(relPath, serialized.markdown, session.content, "html");
-    }
-    case "html": {
-      const v2Sess = getDocxV2Session(relPath);
-      const pmJson = v2Sess?.pmDoc ?? v2Sess?.initialPmDoc ?? tryParsePmDocJson(session.content);
-      return saveDocxSession(relPath, session.content, pmJson ? { pmJson } : undefined);
-    }
-    default:
-      return { ok: false, message: "不支持的编辑格式" };
-  }
+  const adapter = getSessionAdapter(session.editFormat);
+  if (!adapter) return { ok: false, message: "不支持的编辑格式" };
+  return adapter.saveInBackground(relPath, session);
 }
+
+// 注册现役 4 格式的统一 SessionAdapter（ED-AUDIT-PHASE1B-HOST-DECOUPLE-01）；
+// 后续 BPptx / BXlsx 接入时直接经 registerSessionAdapter 挂载，无需改动主保存调度。
+registerSessionAdapter({
+  format: "text",
+  diffStrategy: "logical_state_preview",
+  supportsHeadless: true,
+  matchesHeadlessPath: (relPath) => relPath.toLowerCase().endsWith(".txt"),
+  saveInBackground: (relPath, session) => saveTextSession(relPath, session.content!),
+});
+
+registerSessionAdapter({
+  format: "html_file",
+  diffStrategy: "logical_state_preview",
+  supportsHeadless: true,
+  matchesHeadlessPath: (relPath) => isHtmlFile(relPath),
+  saveInBackground: (relPath, session) => {
+    if (session.contentFormat !== "text") {
+      return Promise.resolve({
+        ok: false,
+        message: "旧版 HTML 草稿只含富文本片段，请先保留草稿并从磁盘重新打开。",
+      });
+    }
+    return saveTextSession(relPath, session.content!);
+  },
+});
+
+registerSessionAdapter({
+  format: "markdown",
+  diffStrategy: "logical_state_preview",
+  supportsHeadless: true,
+  matchesHeadlessPath: (relPath) => isMarkdownFile(relPath),
+  saveInBackground: (relPath, session) => {
+    if (session.sourceView && session.contentFormat !== "text") {
+      return Promise.resolve({
+        ok: false,
+        message: "该 Markdown 文档正在源码视图，需切换到该标签保存",
+      });
+    }
+    if (session.contentFormat === "text") {
+      return saveMarkdownSession(relPath, session.content!, session.content!, "text");
+    }
+    const serialized = serializeMarkdownFromHtml(session.content!, session.markdownSource ?? "");
+    if (!serialized.ok) return Promise.resolve({ ok: false, message: serialized.message });
+    return saveMarkdownSession(relPath, serialized.markdown, session.content!, "html");
+  },
+});
+
+registerSessionAdapter({
+  format: "html",
+  diffStrategy: "logical_state_preview",
+  supportsHeadless: true,
+  matchesHeadlessPath: (relPath) =>
+    isDocxEditable(relPath)
+    || (isNativeDocxPreview(relPath)
+      && wsStore.getSnapshot().docs.some((d) => !d.isDir && d.relPath === relPath)),
+  saveInBackground: (relPath, session) => {
+    const v2Sess = getDocxV2Session(relPath);
+    const pmJson = v2Sess?.pmDoc ?? v2Sess?.initialPmDoc ?? tryParsePmDocJson(session.content!);
+    return saveDocxSession(relPath, session.content!, pmJson ? { pmJson } : undefined);
+  },
+});
+
+registerSessionAdapter({
+  format: "bpptx",
+  diffStrategy: "logical_state_preview",
+  supportsHeadless: false,
+  isExternalHost: true,
+  matchesHeadlessPath: (relPath) => isPptxEditable(relPath),
+  isDirty: (relPath) => Boolean(getPptxV2Session(relPath)?.dirty),
+  listDirtyPaths: () => listDirtyPptxV2Paths(),
+  clearSession: (relPath) => clearPptxV2Session(relPath),
+  saveInBackground: async () => ({ ok: false, message: "BPptx 使用外部宿主保存通路" }),
+  saveExternalInBackground: async (relPath) => {
+    const current = getPptxV2Session(relPath);
+    if (!current) return { ok: false, message: "BPptx 会话未载入" };
+    try {
+      const patchedBytes = await patchPptxPackageBytes(
+        current.baseBytes,
+        current.previewDeck.deck,
+        current.textOverrides,
+      );
+      const saved = await savePptxPackage(relPath, patchedBytes, current.baseline, false);
+      const nextDeck = await openPptxForPreview(patchedBytes);
+      commitPptxV2SavedBytes(relPath, patchedBytes, saved.baseline, nextDeck);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path: relPath } }));
+      }
+      return { ok: true };
+    } catch (e) {
+      const err = e as { code?: string; message?: string };
+      return {
+        ok: false,
+        message: err?.message ?? String(e),
+        conflict: err?.code === "WS_SAVE_CONFLICT" || err?.code === "WS_EXISTS",
+      };
+    }
+  },
+});
+
+registerSessionAdapter({
+  format: "bxlsx",
+  diffStrategy: "logical_state_preview",
+  supportsHeadless: false,
+  isExternalHost: true,
+  matchesHeadlessPath: (relPath) => isXlsxEditable(relPath),
+  isDirty: (relPath) => Boolean(getXlsxV2Session(relPath)?.dirty),
+  listDirtyPaths: () => listDirtyXlsxV2Paths(),
+  clearSession: (relPath) => clearXlsxV2Session(relPath),
+  saveInBackground: async () => ({ ok: false, message: "BXlsx 使用外部宿主保存通路" }),
+  saveExternalInBackground: async (relPath) => {
+    const current = getXlsxV2Session(relPath);
+    if (!current) return { ok: false, message: "BXlsx 会话未载入" };
+    try {
+      const patchedBytes = await patchXlsxPackageBytes(
+        current.baseBytes,
+        current.workbook,
+        current.cellOverrides,
+      );
+      const saved = await saveXlsxPackage(relPath, patchedBytes, current.baseline, false);
+      const nextWorkbook = await parseXlsxWorkbook(patchedBytes);
+      commitXlsxV2SavedBytes(relPath, patchedBytes, saved.baseline, nextWorkbook);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path: relPath } }));
+      }
+      return { ok: true };
+    } catch (e) {
+      const err = e as { code?: string; message?: string };
+      return {
+        ok: false,
+        message: err?.message ?? String(e),
+        conflict: err?.code === "WS_SAVE_CONFLICT" || err?.code === "WS_EXISTS",
+      };
+    }
+  },
+});
 
 const inFlightHeadlessLoads = new Map<string, Promise<OpenDocSnapshot | null>>();
 
-/** 判断路径是否属于可建立无头 LogicalState 的常规可编辑格式（BDocx / 工作区内既有原生 .docx 派生内存草稿 / MD / TXT / HTML）。 */
+/** 判断路径是否属于可建立无头 LogicalState 的常规可编辑格式（统一经 SessionAdapter 注册表判定）。 */
 export function isHeadlessEditablePath(relPath: string): boolean {
-  if (!relPath) return false;
-  if (isDocxEditable(relPath)) return true;
-  if (
-    isNativeDocxPreview(relPath)
-    && wsStore.getSnapshot().docs.some((d) => !d.isDir && d.relPath === relPath)
-  ) {
-    return true;
-  }
-  if (isMarkdownFile(relPath) || isHtmlFile(relPath)) return true;
-  return relPath.toLowerCase().endsWith(".txt");
+  return Boolean(findHeadlessAdapterForPath(relPath));
 }
 
 /**
@@ -1121,7 +1131,6 @@ export function ensureHeadlessSession(relPath: string): Promise<OpenDocSnapshot 
       const { doc } = docxModelToPmJson(parsed);
       setDocxV2BaseSession(targetPath, pkg.bytes, doc, parsedCommentsToV2Items(parsed.comments));
       clearDocProjection(targetPath);
-      clearStructuredSnapshot(targetPath);
       const pmContent = JSON.stringify(doc);
       edStore.loadHeadlessDoc(targetPath, pmContent, pkg.baseline, "html", "html", {
         pageSetup: pkg.pageSetup,

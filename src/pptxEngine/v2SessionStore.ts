@@ -1,0 +1,158 @@
+import type { PptxPreviewDeck, Slide, SlideElement } from "../components/prv/pptxEngineBridge";
+import type { TextElement } from "../components/prv/pptx-parser/types";
+import { notifyExternalSessionChange } from "../services/edSessionAdapter";
+
+export interface PptxV2SessionEntry {
+  baseBytes: Uint8Array;
+  baseline: number | string | null;
+  previewDeck: PptxPreviewDeck;
+  /** 按 `${slide.path}::${element.id}` 索引的文本外科覆写（LogicalState 脏态，不落盘）。 */
+  textOverrides: Record<string, string>;
+  dirty: boolean;
+  revision: number;
+}
+
+const sessions = new Map<string, PptxV2SessionEntry>();
+
+export function pptxTextOverrideKey(slidePath: string, elementId: string): string {
+  return `${slidePath}::${elementId}`;
+}
+
+export function extractTextElementPlainText(el: TextElement): string {
+  if (!el.text?.paragraphs?.length) return "";
+  return el.text.paragraphs
+    .map((p) => p.runs.map((r) => r.text).join(""))
+    .join("\n");
+}
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-DATA-ED-ED-EDIT-120, BR-ED-DATA-003-DATA-ED-ED-EDIT-120
+ * type: DATA
+ * chain: ED-EDIT
+ * rules: BR-DOC-DATA-002, BR-ED-DATA-003
+ * term_ref: TERM-DOC-006
+ * boundary: in=relPathBasePptxBytesAndBaseline | out=inMemoryBPptxSessionState | does_not=write_disk_or_mutate_native_pptx
+ */
+export function setPptxV2BaseSession(
+  relPath: string,
+  baseBytes: Uint8Array,
+  baseline: number | string | null,
+  previewDeck: PptxPreviewDeck,
+): PptxV2SessionEntry {
+  const existing = sessions.get(relPath);
+  const entry: PptxV2SessionEntry = {
+    baseBytes,
+    baseline,
+    previewDeck,
+    textOverrides: existing?.dirty ? { ...existing.textOverrides } : {},
+    dirty: Boolean(existing?.dirty),
+    revision: (existing?.revision ?? 0) + 1,
+  };
+  sessions.set(relPath, entry);
+  notifyExternalSessionChange();
+  return entry;
+}
+
+export function getPptxV2Session(relPath: string): PptxV2SessionEntry | null {
+  return sessions.get(relPath) ?? null;
+}
+
+export function updatePptxElementTextOverride(
+  relPath: string,
+  slidePath: string,
+  elementId: string,
+  nextText: string,
+): PptxV2SessionEntry | null {
+  const entry = sessions.get(relPath);
+  if (!entry) return null;
+  const key = pptxTextOverrideKey(slidePath, elementId);
+  entry.textOverrides = { ...entry.textOverrides, [key]: nextText };
+  entry.dirty = true;
+  entry.revision += 1;
+  notifyExternalSessionChange();
+  return entry;
+}
+
+export function commitPptxV2SavedBytes(
+  relPath: string,
+  nextBytes: Uint8Array,
+  nextBaseline: number | string,
+  nextPreviewDeck: PptxPreviewDeck,
+): PptxV2SessionEntry {
+  const existing = sessions.get(relPath);
+  const entry: PptxV2SessionEntry = {
+    baseBytes: nextBytes,
+    baseline: nextBaseline,
+    previewDeck: nextPreviewDeck,
+    textOverrides: {},
+    dirty: false,
+    revision: (existing?.revision ?? 0) + 1,
+  };
+  sessions.set(relPath, entry);
+  notifyExternalSessionChange();
+  return entry;
+}
+
+export function clearPptxV2Session(relPath: string): void {
+  if (sessions.delete(relPath)) {
+    notifyExternalSessionChange();
+  }
+}
+
+export function clearAllPptxV2Sessions(): void {
+  if (sessions.size > 0) {
+    sessions.clear();
+    notifyExternalSessionChange();
+  }
+}
+
+/** 列出全部处于脏态（dirty=true）的 BPptx 会话路径（供 edSessionAdapter / saveAll / 脏态守卫复用）。 */
+export function listDirtyPptxV2Paths(): string[] {
+  const out: string[] = [];
+  for (const [relPath, entry] of sessions.entries()) {
+    if (entry.dirty) out.push(relPath);
+  }
+  return out;
+}
+
+/**
+ * 将内存中的文本覆写投影到渲染用 `Slide` 副本（DisplayState 实时预览，不修改原 `Slide` 实例）。
+ */
+export function applyPptxTextOverridesToSlide(
+  slide: Slide,
+  textOverrides: Record<string, string>,
+): Slide {
+  let changed = false;
+  const nextElements: SlideElement[] = slide.elements.map((el) => {
+    if (el.type !== "text" && el.type !== "shape") return el;
+    const key = pptxTextOverrideKey(slide.path, el.id);
+    if (!(key in textOverrides)) return el;
+    changed = true;
+    const lines = textOverrides[key]!.split(/\r?\n/);
+    const templatePara = el.text?.paragraphs?.[0];
+    const templateRun = templatePara?.runs?.[0];
+    const paragraphs = lines.map((line, idx) => {
+      const basePara = el.text?.paragraphs?.[idx] ?? templatePara;
+      const baseRun = basePara?.runs?.[0] ?? templateRun;
+      return {
+        ...(basePara ?? { runs: [] }),
+        runs: [
+          {
+            ...(baseRun ?? {}),
+            text: line,
+          },
+        ],
+      };
+    });
+    return {
+      ...el,
+      dirty: true,
+      text: {
+        ...(el.text ?? { paragraphs: [] }),
+        paragraphs,
+      },
+    };
+  });
+  return changed ? { ...slide, elements: nextElements } : slide;
+}

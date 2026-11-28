@@ -1037,3 +1037,77 @@ it("BDocx 拒绝回滚经 pmDoc 无损写回时完整保留 ooxmlOriginalXml / o
     editor.destroy();
   }
 });
+
+// covers: BR-ED-STATE-001, BR-ED-DATA-010
+it("Markdown 源码视图修改必须标脏且源码保护态保存不得丢弃源码编辑", async () => {
+  const { Editor: DocumentEditor } = await import("./Editor");
+  edStore.reset();
+  // 1. 常规 Markdown（contentFormat=html）：切源码修改后 tabState 必须转 dirty
+  edStore.loadDoc("notes.md", "<p>初始正文</p>", 1, null, "markdown", "html", {
+    markdownSource: "初始正文",
+  });
+  edStore.setSourceView("notes.md", true);
+  const view = render(<DocumentEditor />);
+  try {
+    const textarea = await waitFor(() =>
+      view.getByLabelText("Markdown 源码编辑区") as HTMLTextAreaElement,
+    );
+    expect(edStore.getSnapshot().tabState).toBe("saved");
+    fireEvent.change(textarea, { target: { value: "初始正文\n\n新增源码段落" } });
+    expect(edStore.getSnapshot().tabState).toBe("dirty");
+  } finally {
+    view.unmount();
+  }
+
+  // 2. 源码保护型 Markdown（contentFormat=text）：源码视图修改后同样标脏
+  edStore.reset();
+  const protectedMd = "正文\n\n<!-- binder:comment -->\n";
+  edStore.loadDoc("protected.md", protectedMd, 2, null, "markdown", "text", {
+    markdownSource: protectedMd,
+  });
+  edStore.setSourceView("protected.md", true);
+  const view2 = render(<DocumentEditor />);
+  try {
+    const textarea2 = await waitFor(() =>
+      view2.getByLabelText("Markdown 源码编辑区") as HTMLTextAreaElement,
+    );
+    fireEvent.change(textarea2, { target: { value: `${protectedMd}\n追加源码` } });
+    expect(edStore.getSnapshot().tabState).toBe("dirty");
+    expect(textarea2.value).toContain("追加源码");
+  } finally {
+    view2.unmount();
+  }
+});
+
+// covers: BR-ED-DATA-002, BR-ED-DATA-010
+it("ED-FORMAT-TEXT-MD-HTML-01：Markdown 粘贴自动净化不支持样式后可无损保存，HTML 剥离 OOXML 残留属性", async () => {
+  const { Editor: TiptapEditor } = await import("@tiptap/core");
+  const { Slice } = await import("@tiptap/pm/model");
+  const { sanitizeSliceForFormat } = await import("./pasteOptions");
+  const { serializeMarkdownDocument } = await import("./markdown/markdownCodec");
+
+  const editor = new TiptapEditor({
+    extensions: buildEditorExtensions(),
+    content: '<p style="text-align:center" data-ooxml-style-id="Heading1"><span style="color:#ff0000"><u><mark>加粗红字</mark></u></span><strong>保留加粗</strong></p>',
+  });
+  try {
+    const rawSlice = new Slice(editor.state.doc.content, 0, 0);
+
+    // 1. Markdown 净化：剥离 color/underline/highlight/textAlign/ooxml*，保留 bold，序列化不再触发 ED_MARKDOWN_UNSUPPORTED_MODEL
+    const mdSlice = sanitizeSliceForFormat(rawSlice, "markdown");
+    const mdDoc = editor.state.schema.topNodeType.create(null, mdSlice.content);
+    const mdSerialized = serializeMarkdownDocument(mdDoc.toJSON());
+    expect(mdSerialized.ok).toBe(true);
+    if (mdSerialized.ok) {
+      expect(mdSerialized.markdown).toContain("加粗红字");
+      expect(mdSerialized.markdown).toContain("**保留加粗**");
+    }
+
+    // 2. html_file 净化：剥离 ooxmlStyleId
+    const htmlSlice = sanitizeSliceForFormat(rawSlice, "html_file");
+    const firstPara = htmlSlice.content.firstChild;
+    expect(firstPara?.attrs.ooxmlStyleId).toBeNull();
+  } finally {
+    editor.destroy();
+  }
+});

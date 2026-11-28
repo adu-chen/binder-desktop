@@ -1631,5 +1631,54 @@ describe("未打开文档无头 LogicalState（Headless LogicalSession）多 Dif
     clearAllDocxV2Sessions();
     expect(getDocxV2Session(docxPath)).toBeNull();
   }, 15000);
+
+  // covers: BR-CORE-STATE-001, BR-DE-DATA-001, BR-ED-DATA-002
+  it("ED-FORMAT-TEXT-MD-HTML-01：非激活 Markdown WYSIWYG 会话支持 replace_document Diff 投影", async () => {
+    const jsdomModule = "jsdom";
+    const { JSDOM } = (await import(/* @vite-ignore */ jsdomModule)) as { JSDOM: new (html: string) => { window: Window & typeof globalThis } };
+    const dom = new JSDOM("<!doctype html><html><body></body></html>");
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
+    Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true });
+    try {
+      edStore.reset();
+      deStore.reset();
+      // 1. 打开两个文档：notes/bg.md（非激活 WYSIWYG Markdown）与 notes/active.txt（激活）
+      edStore.loadDoc("notes/bg.md", "<p>旧标题</p>", 10, null, "markdown", "html", {
+        markdownSource: "旧标题",
+      });
+      edStore.loadDoc("notes/active.txt", "活动文档", 11, null, "text", "text");
+      const bgSession = edStore.getSnapshot().sessions["notes/bg.md"]!;
+
+      const diffId = "d-bg-md-replace";
+      deStore.addDiff({
+        diffId,
+        blockId: "",
+        title: "替换 Markdown",
+        relPath: "notes/bg.md",
+        before: "旧标题",
+        after: "# 新标题\n\n**加粗段落**",
+        state: "pending",
+        patchKind: "replace_document",
+        draftMode: "open_session",
+        snapshotSource: "open_editor_session",
+        baseSessionVersion: bgSession.sessionVersion,
+        baseContentHash: bgSession.contentHash,
+      });
+
+      vi.mocked(invoke).mockResolvedValue({ correlation_id: "c", result: {} });
+      await applyOpenSessionDiff(diffId);
+
+      const updated = edStore.getSnapshot().sessions["notes/bg.md"]!;
+      expect(updated.tabState).toBe("dirty");
+      expect(updated.content).toContain("<h1>新标题</h1>");
+      expect(updated.content).toContain("<strong>加粗段落</strong>");
+      expect(deStore.getSnapshot().diffs.find((d) => d.diffId === diffId)?.draftApplied).toBe(true);
+    } finally {
+      Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+      Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
+    }
+  });
 });
 }

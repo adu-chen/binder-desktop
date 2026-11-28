@@ -14,7 +14,7 @@ import {
 } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { EditorView } from "@tiptap/pm/view";
-import { DOMParser as ProseMirrorDOMParser, Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { generateJSON, getHTMLFromFragment, type Editor as TiptapEditor } from "@tiptap/core";
 import { HtmlFilePreviewNode, HtmlPreviewSettings, LegacyHtmlDraft, loadHtmlProjection, clearHtmlProjection, resetEditorHistory, serializeHtmlProjection } from "./HtmlFileEditor";
@@ -95,11 +95,8 @@ import { startReferenceDrag } from "../../services/referenceDrag";
 // dragstart 执行 clearData() 之后）回写到 DataTransfer，规避自定义 MIME 被清除。
 let dragStartSelectionRef: ReturnType<typeof getSelectionRef> = null;
 import { applyStyleOps } from "../../services/edStyleOps";
-import {
-  runProjectionShadowCompare,
-} from "../../services/edProjectionShadow";
 import { mark as markTiming } from "../../services/edTiming";
-import { annotateLayoutSections, layoutDiagnostic } from "../../services/edLayoutSections";
+import { annotateLayoutSections } from "../../services/edLayoutSections";
 import { ObjectFloatingToolbar } from "./ObjectFloatingToolbar";
 import { ObjectPropertiesPanel } from "./ObjectPropertiesPanel";
 import { cycleTabStopAlign } from "./HorizontalRuler";
@@ -135,6 +132,7 @@ import {
   caretStyleMark,
   consumeForeignPaste,
   mergeFormattingFragment,
+  sanitizeSliceForFormat,
   stashPastePayload,
   takeTextReroute,
 } from "./pasteOptions";
@@ -143,14 +141,6 @@ import { contextActionsFor, objectKindOf } from "../../services/edObjectActions"
 import { deleteObject, duplicateObject, moveObject } from "../../services/edObjectCommands";
 import { moveTableRow } from "../../services/edTableCommands";
 import "../../services/edBench";
-import { captureEditorBaseline, clearEditorBaseline, reportBlockChanges } from "../../services/edBlockChanges";
-import { editorDocToBlocks } from "../../services/edBlockModel";
-import {
-  captureStructuredSnapshot,
-  clearStructuredSnapshot,
-  setStructuredSnapshot,
-} from "../../services/edStructuredSnapshot";
-import { paginationKey } from "../../components/ed/extensions/Pagination";
 import { clearDocProjection } from "../../services/docService";
 import { applyTableOperations } from "../../services/edTableOps";
 import {
@@ -1064,9 +1054,15 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       if (event.key.toLowerCase() !== "u") return;
       const active = editorInstanceRef.current;
-      if (!active || !active.isFocused || editFormat !== "html") return;
-      event.preventDefault();
-      active.chain().focus().toggleUnderline().run();
+      if (!active || !active.isFocused) return;
+      if (editFormat === "html") {
+        event.preventDefault();
+        active.chain().focus().toggleUnderline().run();
+      } else if (editFormat === "markdown" || editFormat === "text") {
+        // Markdown / 纯文本不支持下划线标记；拦截 TipTap 内置 Mod-u 避免写入不可保存模型。
+        event.preventDefault();
+        event.stopPropagation();
+      }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
@@ -1650,6 +1646,15 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         paste: (view, event) => {
           const dataTransfer = event.clipboardData;
           if (!dataTransfer) return false;
+          const snap = edStore.getSnapshot();
+          const isPlainTextPaste =
+            snap.editFormat === "text" || (snap.editFormat === "markdown" && snap.contentFormat === "text");
+          if (isPlainTextPaste) {
+            event.preventDefault();
+            const plain = dataTransfer.getData("text/plain") ?? "";
+            if (plain) view.pasteText(plain);
+            return true;
+          }
           const imageFiles = clipboardImageFiles(dataTransfer);
           if (!imageFiles.length) {
             const html = dataTransfer.getData("text/html");
@@ -1678,13 +1683,15 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
               event.preventDefault();
               return true;
             }
-            const foreignMode = beginForeignPaste(html);
-            if (foreignMode) {
-              stashPastePayload({
-                html,
-                text: dataTransfer.getData("text/plain") ?? "",
-                mode: foreignMode,
-              });
+            if (snap.editFormat === "html") {
+              const foreignMode = beginForeignPaste(html);
+              if (foreignMode) {
+                stashPastePayload({
+                  html,
+                  text: dataTransfer.getData("text/plain") ?? "",
+                  mode: foreignMode,
+                });
+              }
             }
             return false;
           }
@@ -1710,6 +1717,11 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         },
       },
       transformPasted: (slice, view) => {
+        const snap = edStore.getSnapshot();
+        if (snap.editFormat === "markdown" || snap.editFormat === "html_file") {
+          consumeForeignPaste();
+          return sanitizeSliceForFormat(slice, snap.editFormat);
+        }
         const mode = consumeForeignPaste();
         if (mode !== "merge") return slice;
         const marks = view.state.storedMarks ?? view.state.selection.$from.marks();
@@ -1734,6 +1746,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         const mod = event.metaKey || event.ctrlKey;
         if (!mod) return false;
         const key = event.key.toLowerCase();
+        const snap = edStore.getSnapshot();
+        const isPlainTextKeys =
+          snap.editFormat === "text" || (snap.editFormat === "markdown" && snap.contentFormat === "text");
+        if (isPlainTextKeys && !event.altKey && (key === "b" || key === "i" || key === "u" || key === "e")) {
+          // 纯文本 / 源码保护态屏蔽富文本快捷键，避免产生保存即丢的假格式。
+          event.preventDefault();
+          return true;
+        }
 
         // ⌘K InlineAssist：有选区时替换选区；无选区时按光标插入。
       if (key === "k") {
@@ -1872,6 +1892,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   useEffect(() => {
     if (!editor) return;
     const onAssistShortcut = (event: KeyboardEvent) => {
+      if (!visible) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key !== "j" && key !== "k") return;
@@ -1886,6 +1907,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         return;
       }
       if (target?.closest(".assist-pop")) return;
+      if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return;
+      if (edStore.getSnapshot().sourceView || htmlSourceMode) return;
       if (!(target && host.contains(target)) && !(active && host.contains(active))) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1895,13 +1918,24 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     window.addEventListener("keydown", onAssistShortcut, true);
     return () => window.removeEventListener("keydown", onAssistShortcut, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 触发时从 edStore/ref 读取当前上下文，避免 useEditor 初始化闭包过期。
-  }, [editor, openPath, loadSeq]);
+  }, [editor, openPath, loadSeq, visible]);
 
   // 文档切换/重载会使 assist 锚失效；旧请求返回后也不应再展示或应用。右键菜单同步关闭。
   useEffect(() => {
     finishCurrentAssist("dismiss");
     setCtxMenu(null);
   }, [openPath, loadSeq]);
+
+  // 纯文本 / 源码保护态禁用 StarterKit Markdown 输入规则与粘贴规则，避免 `# ` / `- ` 前缀被静默吞掉。
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const isPlainTextMode =
+      editFormat === "text" || (editFormat === "markdown" && contentFormat === "text");
+    editor.setOptions({
+      enableInputRules: !isPlainTextMode,
+      enablePasteRules: !isPlainTextMode,
+    });
+  }, [editor, editFormat, contentFormat]);
 
   // AG-ASSIST 交互锚生命周期：点击浮层外即视为用户放弃；旧请求后续返回由 requestId 失效拦截。
   useEffect(() => {
@@ -2074,67 +2108,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         );
         markTiming("load:annotate:end");
       }
-      try {
-        const scope = globalThis as unknown as Record<string, unknown>;
-        const sections = openPath
-          ? edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sections
-          : undefined;
-        scope.__bdocxLayout = () => layoutDiagnostic(editor, sections);
-        // 分页计划摘要：页数、每页起始块与断点位置，用于定位"白条/错页"。
-        scope.__bdocxPages = () => {
-          const state = paginationKey.getState(editor.state);
-          const plan = state?.plan;
-          if (!plan) return { enabled: state?.enabled ?? false, pages: 0 };
-          // 把断点位置翻译成附近块文字，便于直接对上界面上的白条。
-          const doc = editor.state.doc;
-          const describe = (breakInfo: unknown) => {
-            const info = breakInfo as { pos?: number; from?: number };
-            const pos = Number(info.pos ?? info.from ?? 0);
-            try {
-              const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
-              const text = ($pos.parent.textContent ?? "").trim().slice(0, 28);
-              return { ...info, text };
-            } catch {
-              return info;
-            }
-          };
-          const breaks = (plan.breaks ?? []).slice(0, 12).map(describe);
-          // 页框：确认页码编号与页高是否自洽（页脚位置由帧决定）。
-          const frames = (plan.pages ?? []).slice(0, 5).map((frame) => ({
-            index: frame.index,
-            number: frame.number,
-            displayNumber: frame.displayNumber,
-            height: Math.round(frame.height * 10) / 10,
-            footerDistance: frame.footerDistance,
-            hasFooter: Boolean(frame.footer),
-            hasHeader: Boolean(frame.header),
-          }));
-          return {
-            enabled: state?.enabled ?? false,
-            pages: plan.pages?.length ?? 0,
-            breaks,
-            frames,
-            lastFill: plan.lastFill ?? null,
-          };
-        };
-      } catch {
-        // 诊断不可用不影响装载。
-      }
-      // S10-2：装载完成后记录块级基线；保存时据此计算块级变更（当前只诊断）。
-      if (editFormat === "html" && openPath) {
-        captureEditorBaseline(openPath, editor.state.doc);
-      } else if (openPath) {
-        clearEditorBaseline(openPath);
-      }
       markTiming("load:content");
-      // 影子装载比较（默认关闭）：开启后只读比对，差异只记录，不改文档、不阻塞首帧、不抛错。
-      if (editFormat === "html" && !v2PmDoc) {
-        queueMicrotask(() => {
-          markTiming("shadow:begin");
-          runProjectionShadowCompare(editor, openPath);
-          markTiming("shadow:end");
-        });
-      }
     } else {
       // 纯文本或无法无损处理的 Markdown：源码保护，按行装载，不丢失原始语句。
       resetEditorHistory(editor);
@@ -2276,6 +2250,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     }
     if (!sourceView) {
       setSourceError(null);
+      clearActiveEditorBinding();
       edStore.setSourceView(openPath, true);
       return;
     }
@@ -2335,77 +2310,23 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }
         revisionBlocks.forEach((id) => saving.add(id));
         try {
-          // S10-2 诊断：块级变更集（保存链仍走 HTML，不消费该结果）。
-          if (import.meta.env.DEV && openPath) {
-            const report = reportBlockChanges(openPath, editor.state.doc);
-            if (report.changes.length) {
-              console.info(`[bdocx-block-changes] ${openPath}`, report.changes.slice(0, 20));
-            }
-          }
           const html = serialize(editor, "html", "html", openPath);
-          const submittedDoc = editor.state.doc;
-          const outcome = await saveDocxDocument(html, override, (blocks) => {
-            if (editor.isDestroyed || edStore.getSnapshot().openPath !== openPath || lastPathRef.current !== openPath) return;
-            const tr = editor.state.tr;
-            const parser = ProseMirrorDOMParser.fromSchema(editor.schema);
-            editor.state.doc.forEach((block, pos) => {
-              const markup = blocks.get(block.attrs.blockId);
-              if (!markup) return;
-              const template = document.createElement("template");
-              template.innerHTML = markup;
-              const parsed = parser.parse(template.content);
-              if (parsed.childCount !== 1) {
-                throw new Error("修订已写盘，但无法同步保存后的段落。请重新打开文档。");
-              }
-              const replacement = parsed.child(0);
-              tr.replaceWith(tr.mapping.map(pos), tr.mapping.map(pos + block.nodeSize), replacement);
-            });
-            if (tr.docChanged) {
-              editor.view.dispatch(tr.setMeta("allowProtectedMutation", true)
-                .setMeta("addToHistory", false).setMeta("preventUpdate", true));
-              return editor.getHTML();
-            }
-          }, serializeTocPages(editor, html), undefined, editor.getJSON());
-          // 保存成功后刷新两份基线，避免下一次保存重复提交同一批变更。
-          if (outcome.ok && openPath && !editor.isDestroyed && edStore.getSnapshot().openPath === openPath) {
-            const anchors = edStore.getSnapshot().sessions[openPath]?.pageSetup?.layout?.sourceAnchors;
-            const unchanged = submittedDoc === editor.state.doc;
-            if (anchors) {
-              const tr = editor.state.tr;
-              tr.doc.descendants((node, pos) => {
-                const index = anchors[node.attrs.blockId];
-                if (index !== undefined && String(index) !== node.attrs.docxIndex) {
-                  tr.setNodeMarkup(pos, undefined, { ...node.attrs, docxIndex: String(index) });
-                }
-              });
-              if (tr.docChanged) editor.view.dispatch(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true).setMeta("allowProtectedMutation", true));
-            }
-            if (unchanged) {
-              captureEditorBaseline(openPath, editor.state.doc);
-              try {
-                setStructuredSnapshot(openPath, captureStructuredSnapshot(editorDocToBlocks(editor.state.doc)));
-              } catch {
-                clearStructuredSnapshot(openPath);
-              }
-            } else {
-              clearStructuredSnapshot(openPath);
-            }
-          }
+          const outcome = await saveDocxDocument(html, override, undefined, serializeTocPages(editor, html), editor.getJSON());
           return outcome;
         } finally {
           revisionBlocks.forEach((id) => saving.delete(id));
         }
       }
-      if (editFormat === "markdown" && contentFormat === "html") {
-        if (sourceView) {
-          const source = sourceViewTextRef.current;
-          const parsed = parseMarkdownForEditing(source);
-          if (!parsed.ok || !parsed.html) {
-            // 源码含富文本不支持的结构时，仍允许按源码文本保存；不伪造可编辑的富文本模型。
-            return saveMarkdownDocument(source, source, "text", override);
-          }
-          return saveMarkdownDocument(source, parsed.html, "html", override);
+      if (editFormat === "markdown" && sourceView) {
+        const source = sourceViewTextRef.current;
+        const parsed = parseMarkdownForEditing(source);
+        if (!parsed.ok || !parsed.html) {
+          // 源码含富文本不支持的结构时，仍允许按源码文本保存；不伪造可编辑的富文本模型。
+          return saveMarkdownDocument(source, source, "text", override);
         }
+        return saveMarkdownDocument(source, parsed.html, "html", override);
+      }
+      if (editFormat === "markdown" && contentFormat === "html") {
         const candidate = serializeMarkdownDocument(editor.getJSON());
         if (!candidate.ok) return { ok: false as const, message: candidate.message };
         return saveMarkdownDocument(candidate.markdown, editor.getHTML(), "html", override);
@@ -3375,7 +3296,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onPageObjectScopeChange={setPageObjectScope}
         onUpdatePageSetup={editFormat === "html" ? updateActivePageSetup : undefined}
         viewPrefs={editFormat === "html" && paperPrefs ? paperPrefs : undefined}
-        onUpdateViewPrefs={(patch) => openPath && edViewPrefsStore.patchPrefs(openPath, patch)}
+        onUpdateViewPrefs={editFormat === "html" ? (patch) => openPath && edViewPrefsStore.patchPrefs(openPath, patch) : undefined}
         localImageDropOnly={editFormat === "html"}
         workspaceComponents={workspaceComponents}
         onInsertWorkspaceComponent={insertWorkspaceComponent}
@@ -3610,12 +3531,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             )}
             <textarea
               className="editor-source-view"
-            value={sourceViewText}
-            onChange={(e) => {
-              setSourceViewText(e.target.value);
-              sourceViewTextRef.current = e.target.value;
-            }}
-            spellCheck={false}
+              value={sourceViewText}
+              onChange={(e) => updateSourceText(e.target.value)}
+              spellCheck={false}
               aria-label="Markdown 源码编辑区"
             />
           </>
@@ -3704,6 +3622,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             // 忽略非法 JSON 规格
           }
         }}
+        onEditVisualDiagram={(pos, spec) => {
+          setEditingVisual({ pos, spec });
+        }}
       />
       <FunctionPlotDialog
         open={Boolean(editingFnPlot)}
@@ -3791,13 +3712,18 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onZoomChange={(value) => setZoom(value)}
         editFormat={editFormat}
         sourceView={htmlSourceMode || sourceView}
+        sourceText={htmlSourceMode ? edStore.getSnapshot().loadedContent ?? "" : sourceView ? sourceViewText : undefined}
         onSave={() => { void saveCurrent(); }}
       />
-      <ObjectFloatingToolbar editor={editor} onProperties={setPropsPanel} />
-      <ObjectPropertiesPanel editor={editor} pos={propsPanel} onClose={() => setPropsPanel(null)} />
+      {editFormat === "html" && (
+        <>
+          <ObjectFloatingToolbar editor={editor} onProperties={setPropsPanel} />
+          <ObjectPropertiesPanel editor={editor} pos={propsPanel} onClose={() => setPropsPanel(null)} />
+        </>
+      )}
       <PasteOptionsChip
         editor={editor}
-        enabled={!loading && !htmlSourceMode && !sourceView && (editFormat === "html" || editFormat === "markdown")}
+        enabled={!loading && !htmlSourceMode && !sourceView && editFormat === "html"}
       />
       <InlineAssistPopover onGenerate={generateInline} onApply={applyInline} onDismiss={dismissAssist} />
       <AutocompleteOverlay

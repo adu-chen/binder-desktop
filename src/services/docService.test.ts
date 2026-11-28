@@ -9,19 +9,16 @@ import { wsStore } from "../store/wsStore";
 import {
   createDocxDraft,
   ensureDocumentMediaDisplayBase,
-  getDocxStyleReport,
   importProjectImage,
   importProjectImageData,
   isDocxEditable,
   isNativeDocxPreview,
-  openDocxForEdit,
   prepareDocxSnapshotHtml,
   projectDocumentMediaDisplaySrc,
   projectMediaDisplaySrc,
   restoreDocxEditMedia,
   restoreMediaSrc,
   rewriteMediaSrc,
-  saveDocxFromEdit,
 } from "./docService";
 
 const invokeMock = vi.mocked(invoke);
@@ -179,16 +176,6 @@ describe("docService · rewriteMediaSrc (BR-ED-DATA-003)", () => {
     )).toBe("asset://localhost//cache/13/media/new.png");
   });
 
-  it("保存成功后切换到新 baseline 媒体目录，后续代理图片不沿用旧缓存", async () => {
-    invokeMock.mockResolvedValue({
-      correlation_id: "c",
-      result: { baseline: "8", media_base: "/cache/8" },
-    });
-    await saveDocxFromEdit("x.draft.docx", "<p>正文</p>", "7");
-    expect(projectDocumentMediaDisplaySrc("x.draft.docx", "media/new.png"))
-      .toBe("asset://localhost//cache/8/media/new.png");
-  });
-
   it("受控导入返回稳定项目身份、媒体引用与仅用于显示的 asset URL", async () => {
     const hash = "a".repeat(64);
     invokeMock.mockResolvedValue({
@@ -270,35 +257,6 @@ describe("docService · rewriteMediaSrc (BR-ED-DATA-003)", () => {
   });
 });
 
-describe("docService · DOCX 样式报告", () => {
-  it("打开结果透传同次转换的样式报告", async () => {
-    invokeMock.mockResolvedValue({
-      correlation_id: "c",
-      result: {
-        format: "html",
-        html: "<p><span style=\"color:#FF0000\">红字</span></p>",
-        baseline: "9",
-        style_report: { notices: ["样式已检测"], verified: ["text_color"] },
-      },
-    });
-    await expect(openDocxForEdit("x.draft.docx")).resolves.toMatchObject({
-      baseline: "9",
-      styleReport: { verified: ["text_color"] },
-    });
-    expect(invokeMock).toHaveBeenCalledWith("dispatch", expect.objectContaining({
-      request: expect.objectContaining({ command: "doc.open_for_edit" }),
-    }));
-  });
-
-  it("独立样式报告调用已注册 command", async () => {
-    invokeMock.mockResolvedValue({ correlation_id: "c", result: { style_report: { notices: ["风险"] } } });
-    await expect(getDocxStyleReport("x.draft.docx")).resolves.toMatchObject({ notices: ["风险"] });
-    expect(invokeMock).toHaveBeenCalledWith("dispatch", expect.objectContaining({
-      request: expect.objectContaining({ command: "doc.get_style_report", params: { relPath: "x.draft.docx" } }),
-    }));
-  });
-});
-
 // covers: BR-DOC-DATA-001
 // covers: BR-DOC-DATA-002
 describe("docService · EditDraft 创建、BDocx 路由与 PageSetup 透传", () => {
@@ -355,73 +313,6 @@ describe("docService · EditDraft 创建、BDocx 路由与 PageSetup 透传", ()
     expect(isNativeDocxPreview("docs/generated.docx")).toBe(false);
     expect(isDocxEditable("docs/external.docx")).toBe(false);
     expect(isNativeDocxPreview("docs/external.docx")).toBe(true);
-  });
-
-  it("openDocxForEdit 与 saveDocxFromEdit 往返透传 pageSetup", async () => {
-    const samplePageSetup = {
-      paperSize: "Letter",
-      orientation: "landscape",
-      marginTopMm: 12.7,
-      marginRightMm: 12.7,
-      marginBottomMm: 12.7,
-      marginLeftMm: 12.7,
-      columns: 2,
-      pageColor: "#FAF8F5",
-      headerText: "机密报告",
-      footerText: "第 1 节",
-      showPageNumber: true,
-      watermark: "内部资料",
-    };
-
-    invokeMock.mockResolvedValueOnce({
-      correlation_id: "c1",
-      result: {
-        format: "html",
-        html: "<p>正文</p>",
-        baseline: "21",
-        style_report: { notices: [] },
-        page_setup: samplePageSetup,
-      },
-    });
-    const opened = await openDocxForEdit("docs/generated.docx");
-    expect(opened.pageSetup).toEqual(samplePageSetup);
-
-    invokeMock.mockResolvedValueOnce({
-      correlation_id: "c2",
-      result: {
-        format: "html",
-        html: "<p>无页面设置</p>",
-        baseline: "22",
-        style_report: { notices: [] },
-      },
-    });
-    const openedWithoutPageSetup = await openDocxForEdit("docs/plain.draft.docx");
-    expect(openedWithoutPageSetup.pageSetup).toBeNull();
-
-    invokeMock.mockResolvedValueOnce({
-      correlation_id: "c3",
-      result: { baseline: "23" },
-    });
-    await saveDocxFromEdit("docs/generated.docx", "<p>正文</p>", "21", false, samplePageSetup);
-    expect(invokeMock).toHaveBeenLastCalledWith("dispatch", expect.objectContaining({
-      request: expect.objectContaining({
-        command: "doc.save_from_edit",
-        params: expect.objectContaining({
-          relPath: "docs/generated.docx",
-          pageSetup: samplePageSetup,
-        }),
-      }),
-    }));
-
-    invokeMock.mockResolvedValueOnce({
-      correlation_id: "c4",
-      result: { baseline: "24" },
-    });
-    await saveDocxFromEdit("docs/generated.docx", "<p>正文</p>", "23", false, null);
-    const lastCallParams = (invokeMock.mock.calls[invokeMock.mock.calls.length - 1]?.[1] as {
-      request: { params: Record<string, unknown> };
-    }).request.params;
-    expect(lastCallParams).not.toHaveProperty("pageSetup");
   });
 
   // covers: BR-DOC-DATA-002

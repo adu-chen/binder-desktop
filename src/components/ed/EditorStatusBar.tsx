@@ -19,11 +19,26 @@ const FORMAT_TEXT: Record<EditFormat, string> = {
 };
 
 /**
+ * 去 TipTap 耦合的状态栏指标抽象（ED-AUDIT-PHASE1B-HOST-DECOUPLE-01）。
+ * 供未来 BPptx（页码/对象数）、BXlsx（工作表/选区单元格）及纯文本宿主直接复用 EditorStatusBar。
+ */
+export interface StatusMetrics {
+  primaryLabel: string;
+  primaryTitle?: string;
+  charCount: number;
+  selectedCount?: number;
+  lineCount?: number;
+  cursorLabel?: string;
+  formatLabel?: string;
+}
+
+/**
  * 编辑器状态栏（ED-TOOLBAR-RIBBON-01）。
  * 只投影现有真实数据：保存态、分页、字数/光标、格式、解析/样式提示、缩放。
  */
 export function EditorStatusBar({
   editor,
+  metrics,
   tabState,
   converting,
   styleNotices = [],
@@ -34,9 +49,12 @@ export function EditorStatusBar({
   onZoomChange,
   editFormat = "html",
   sourceView = false,
+  sourceText,
   onSave,
 }: {
   editor: Editor | null;
+  /** 可选：非 TipTap 宿主（如 BPptx / BXlsx / PlainText）直接注入的指标；存在时不要求 editor 非空。 */
+  metrics?: StatusMetrics | null;
   tabState: TabState;
   converting: boolean;
   /** DOCX 转换报告的风险告知；无告知时不增加状态栏噪声。 */
@@ -48,6 +66,8 @@ export function EditorStatusBar({
   onZoomChange?: (value: number) => void;
   editFormat?: EditFormat;
   sourceView?: boolean;
+  /** 源码模式下由宿主传入源码原文，避免读取隐藏 TipTap 状态导致字数/行数失真。 */
+  sourceText?: string;
   onSave?: () => void;
 }) {
   const [, tick] = useReducer((n: number) => n + 1, 0);
@@ -99,7 +119,7 @@ export function EditorStatusBar({
     };
   }, [editor]);
 
-  if (!editor) {
+  if (!editor && !metrics) {
     return (
       <div className="ed-statusbar ed-rb-statusbar" role="status">
         <button
@@ -117,21 +137,41 @@ export function EditorStatusBar({
     );
   }
 
-  const chars = (editor.storage as { characterCount?: { characters: () => number; words: () => number } })
-    .characterCount;
-  const charCount = chars?.characters() ?? editor.state.doc.textContent.length;
-  const { from, to, head } = editor.state.selection;
-  const selectedCount = from === to ? 0 : editor.state.doc.textBetween(from, to, "\n").replace(/\s/g, "").length;
-  const fullText = editor.state.doc.textBetween(0, editor.state.doc.content.size, "\n");
-  const lineCount = fullText === "" ? 1 : fullText.split("\n").length;
-  const beforeCursor = editor.state.doc.textBetween(0, head, "\n");
-  const cursorLine = (beforeCursor.match(/\n/g)?.length ?? 0) + 1;
-  const cursorCol = beforeCursor.length - (beforeCursor.lastIndexOf("\n") + 1) + 1;
+  const chars = editor
+    ? (editor.storage as { characterCount?: { characters: () => number; words: () => number } }).characterCount
+    : undefined;
+  const useSourceMetrics = !metrics && sourceView && typeof sourceText === "string";
+  const charCount = metrics
+    ? metrics.charCount
+    : useSourceMetrics
+      ? sourceText.length
+      : (chars?.characters() ?? editor!.state.doc.textContent.length);
+  const { from, to, head } = editor ? editor.state.selection : { from: 0, to: 0, head: 0 };
+  const selectedCount = metrics
+    ? (metrics.selectedCount ?? 0)
+    : useSourceMetrics || from === to
+      ? 0
+      : editor!.state.doc.textBetween(from, to, "\n").replace(/\s/g, "").length;
+  const fullText = metrics
+    ? ""
+    : useSourceMetrics
+      ? sourceText
+      : editor!.state.doc.textBetween(0, editor!.state.doc.content.size, "\n");
+  const lineCount = metrics
+    ? (metrics.lineCount ?? 1)
+    : fullText === "" ? 1 : fullText.split("\n").length;
+  const beforeCursor = metrics || useSourceMetrics ? "" : editor!.state.doc.textBetween(0, head, "\n");
+  const cursorLine = metrics || useSourceMetrics ? 1 : (beforeCursor.match(/\n/g)?.length ?? 0) + 1;
+  const cursorCol = metrics || useSourceMetrics ? 1 : beforeCursor.length - (beforeCursor.lastIndexOf("\n") + 1) + 1;
   const showPage = editFormat === "html";
   const pageLabel = pageInfo.total > 0
     ? `第 ${pageInfo.current}/${pageInfo.total} 页`
     : "第 1/1 页";
-  const formatLabel = sourceView ? `${FORMAT_TEXT[editFormat]} · 源码` : FORMAT_TEXT[editFormat];
+  const primaryTitle = metrics?.primaryTitle ?? (showPage ? "分页" : "行数");
+  const primaryLabel = metrics?.primaryLabel ?? (showPage ? pageLabel : `行 ${lineCount}`);
+  const cursorLabel = metrics?.cursorLabel ?? `${cursorLine}:${cursorCol}`;
+  const formatLabel = metrics?.formatLabel ?? (sourceView ? `${FORMAT_TEXT[editFormat]} · 源码` : FORMAT_TEXT[editFormat]);
+  const statusSummary = converting ? "解析中" : STATE_TEXT[tabState];
 
   return (
     <div className="ed-statusbar ed-rb-statusbar" role="status">
@@ -147,13 +187,13 @@ export function EditorStatusBar({
         {STATE_TEXT[tabState]}
       </button>
       <span className="ed-rb-status-sep" aria-hidden="true" />
-      <span className="ed-rb-status-item ed-rb-status-page" title={showPage ? "分页" : "行数"}>
-        {showPage ? pageLabel : `行 ${lineCount}`}
+      <span className="ed-rb-status-item ed-rb-status-page" title={primaryTitle}>
+        {primaryLabel}
       </span>
       <span className="ed-rb-status-item ed-rb-status-words" title="字数">
         字数 {selectedCount > 0 ? `${selectedCount}/${charCount}` : charCount}
       </span>
-      <span className="ed-rb-status-item ed-rb-status-cursor" title="光标位置">{cursorLine}:{cursorCol}</span>
+      <span className="ed-rb-status-item ed-rb-status-cursor" title="光标位置">{cursorLabel}</span>
       <span className="ed-rb-status-item ed-rb-status-format" title="文档格式">{formatLabel}</span>
       <span className="ed-rb-status-spacer" aria-hidden="true" />
       {converting && <span className="ed-rb-status-item ed-rb-status-wait" title="正在解析文档">正在解析文档…</span>}
@@ -166,7 +206,7 @@ export function EditorStatusBar({
           样式提示：{styleNotices.length}
         </span>
       )}
-      <span className="ed-rb-status-item ed-rb-status-message">就绪</span>
+      <span className="ed-rb-status-item ed-rb-status-message">{statusSummary}</span>
       <div className="ed-rb-status-zoom" aria-label="缩放">
         <button type="button" title="缩小" aria-label="缩小" onClick={onZoomOut} disabled={!onZoomOut}>−</button>
         <input

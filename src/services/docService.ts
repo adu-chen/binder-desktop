@@ -320,14 +320,8 @@ const mediaBaseByRelPath = new Map<string, {
   baseline: string;
 }>();
 
-/** 结构化投影的进程内缓存（BDOCX-STRUCTURED-EDIT-PROTOCOL-01 S3）。
- *  只服务影子比较：不是会话真值，重开即覆盖；未请求投影时不写入。 */
+/** 结构化投影的进程内缓存（兼容清理入口）。 */
 const docProjectionByRelPath = new Map<string, DocProjection>();
-
-function registerDocProjection(relPath: string, projection: DocProjection | null | undefined): void {
-  if (projection) docProjectionByRelPath.set(relPath, projection);
-  else docProjectionByRelPath.delete(relPath);
-}
 
 /** 取当前进程最近一次打开得到的结构化投影；未请求或已切换文档时为空。 */
 export function getDocProjection(relPath: string): DocProjection | null {
@@ -532,57 +526,7 @@ export async function restoreDocxEditMedia(
   };
 }
 
-/**
- * 打开 docx 进入编辑（doc.open_for_edit）：docx → 可编辑 HTML + 加载基线。
- * media_base 存在时将相对 <img src> 改写为 asset URL（图文呈现，BR-ED-DATA-003）。
- * 失败抛 IpcError（convert_failed/依赖缺失）——调用方据此不建立编辑会话（SM-DOC-01 OpenError）。
- */
-export async function openDocxForEdit(
-  relPath: string,
-  options?: { projection?: boolean },
-): Promise<DocxEditModel> {
-  const params: Record<string, unknown> = { relPath };
-  // 只读影子投影：默认不请求，打开路径与响应形状保持既有行为。
-  if (options?.projection) params.projection = true;
-  const res = await callCommand<{
-    format: string;
-    html: string;
-    baseline: number | string;
-    media_base?: string;
-    style_report: DocxStyleReport;
-    page_setup?: PageSetupMeta | null;
-    projection?: DocProjection | null;
-  }>(
-    "doc.open_for_edit",
-    params,
-  );
-  if (res.media_base) registerDocumentMediaBase(relPath, res.media_base, res.baseline);
-  registerDocProjection(relPath, res.projection ?? null);
-  const html = res.media_base ? rewriteMediaSrc(res.html, res.media_base) : res.html;
-  return {
-    html,
-    baseline: res.baseline,
-    styleReport: res.style_report,
-    pageSetup: res.page_setup ?? null,
-    ...(res.projection ? { projection: res.projection } : {}),
-  };
-}
-
-/** 读取 BDocx 的独立样式报告。通常编辑器直接使用 open_for_edit 同次结果；本接口供刷新/诊断页调用。 */
-export async function getDocxStyleReport(relPath: string): Promise<DocxStyleReport> {
-  const res = await callCommand<{ style_report: DocxStyleReport }>("doc.get_style_report", { relPath });
-  return res.style_report;
-}
-
-/**
- * 保存编辑回 docx（doc.save_from_edit）：编辑 HTML → docx → WS 原子落盘。
- * 返回新内容哈希。
- */
-/**
- * S10-3c：按结构化块变更集写回 BDocx（未接入默认保存路径）。
- * `changes` 为 { changes: [{ op, docxIndex?, afterDocxIndex?, block }] }；冲突与基线校验同保存。
- */
-/** 把生成的图片字节写入编辑媒体目录，返回可直接插入的相对 src（S10-6 函数图插入用）。 */
+/** 把生成的图片字节写入编辑媒体目录，返回可直接插入的相对 src（函数图/视觉图示插入用）。 */
 export async function writeEditMedia(
   relPath: string,
   filename: string,
@@ -599,39 +543,6 @@ export async function writeEditMedia(
     ...(baseline === undefined || baseline === null ? {} : { baseline }),
   });
   return { src: res.src };
-}
-
-export async function applyBlockChanges(
-  relPath: string,
-  changes: { changes: unknown[] },
-  baseline: number | string | null,
-  override = false,
-  submittedHtml?: string,
-): Promise<{ baseline: number | string; pageSetup?: PageSetupMeta; sourceAnchors?: Record<string, number> }> {
-  const res = await callCommand<{ baseline: number | string; page_setup?: PageSetupMeta; source_anchors?: Record<string, number> }>("doc.apply_block_changes", {
-    relPath, changes, baseline, override,
-    ...(submittedHtml === undefined ? {} : { submittedHtml }),
-  });
-  return { baseline: res.baseline, pageSetup: res.page_setup, sourceAnchors: res.source_anchors };
-}
-
-export async function saveDocxFromEdit(
-  relPath: string,
-  html: string,
-  baseline: number | string | null,
-  override = false,
-  pageSetup: PageSetupMeta | null = null,
-): Promise<{baseline: number | string; pageSetup?: PageSetupMeta; sourceAnchors?: Record<string,number>; revisionBlocks?: Record<string,string>}> {
-  const params: Record<string, unknown> = {
-    relPath,
-    html,
-    baseline,
-    override,
-  };
-  if (pageSetup) params.pageSetup = pageSetup;
-  const res = await callCommand<{ baseline: number | string; media_base?: string; page_setup?: PageSetupMeta; source_anchors?: Record<string,number>; revision_blocks?: Record<string,string> }>("doc.save_from_edit", params);
-  if (res.media_base) registerDocumentMediaBase(relPath, res.media_base, res.baseline);
-  return { baseline: res.baseline, pageSetup: res.page_setup, sourceAnchors: res.source_anchors, revisionBlocks: res.revision_blocks };
 }
 
 /**
@@ -668,6 +579,68 @@ export function isDocxEditable(relPath: string): boolean {
 /** 是否原生 docx（docx/doc 但非草稿）：点击走只读预览，经"创建草稿"进编辑（旧版成熟流程）。 */
 export function isNativeDocxPreview(relPath: string): boolean {
   return isDocxFile(relPath) && !isDocxEditable(relPath);
+}
+
+/** 是否 pptx 文件（仅原生 .pptx，旧版二进制 .ppt 声明不支持）。 */
+function isPptxFile(relPath: string): boolean {
+  const ext = relPath.toLowerCase().split(".").pop() ?? "";
+  return ext === "pptx";
+}
+
+/** 是否 BPptx（严格 *.draft.pptx 编辑草稿，TERM-DOC-006）：直接进 PPTX 编辑器宿主；原生 .pptx 保持只读预览。 */
+export function isPptxEditable(relPath: string): boolean {
+  return isPptxFile(relPath) && relPath.toLowerCase().endsWith(".draft.pptx");
+}
+
+/** 是否原生 pptx（.pptx 且非 *.draft.pptx）：点击走只读预览，经"创建编辑草稿"派生 BPptx。 */
+export function isNativePptxPreview(relPath: string): boolean {
+  return isPptxFile(relPath) && !isPptxEditable(relPath);
+}
+
+/**
+ * 创建 BPptx 编辑草稿（doc.create_draft）：原生 `.pptx` → 同目录 `{stem}.draft.pptx`（TERM-DOC-006）。
+ * 默认 overwrite=false：若草稿已存在则不静默覆盖，返回 `{ relPath, alreadyExisted: true }` 供直接打开。
+ */
+export async function createPptxDraft(relPath: string, overwrite = false): Promise<DocxDraftResult> {
+  const res = await callCommand<{ rel_path: string; alreadyExisted?: boolean }>("doc.create_draft", {
+    relPath,
+    overwrite,
+  });
+  return {
+    relPath: res.rel_path,
+    alreadyExisted: Boolean(res.alreadyExisted),
+  };
+}
+
+/** 是否 xlsx 文件（仅原生 .xlsx，旧版二进制 .xls 声明不支持编辑草稿）。 */
+function isXlsxFile(relPath: string): boolean {
+  const ext = relPath.toLowerCase().split(".").pop() ?? "";
+  return ext === "xlsx";
+}
+
+/** 是否 BXlsx（严格 *.draft.xlsx 编辑草稿，TERM-DOC-007）：直接进表格编辑器宿主；原生 .xlsx 保持只读预览。 */
+export function isXlsxEditable(relPath: string): boolean {
+  return isXlsxFile(relPath) && relPath.toLowerCase().endsWith(".draft.xlsx");
+}
+
+/** 是否原生 xlsx（.xlsx 且非 *.draft.xlsx）：点击走只读预览，经"创建编辑草稿"派生 BXlsx。 */
+export function isNativeXlsxPreview(relPath: string): boolean {
+  return isXlsxFile(relPath) && !isXlsxEditable(relPath);
+}
+
+/**
+ * 创建 BXlsx 编辑草稿（doc.create_draft）：原生 `.xlsx` → 同目录 `{stem}.draft.xlsx`（TERM-DOC-007）。
+ * 默认 overwrite=false：若草稿已存在则不静默覆盖，返回 `{ relPath, alreadyExisted: true }` 供直接打开。
+ */
+export async function createXlsxDraft(relPath: string, overwrite = false): Promise<DocxDraftResult> {
+  const res = await callCommand<{ rel_path: string; alreadyExisted?: boolean }>("doc.create_draft", {
+    relPath,
+    overwrite,
+  });
+  return {
+    relPath: res.rel_path,
+    alreadyExisted: Boolean(res.alreadyExisted),
+  };
 }
 
 export interface DocQualityIssue {
@@ -768,6 +741,90 @@ export async function saveOoxmlPackage(
   return callCommand<{ baseline: number | string }>("doc.save_ooxml_package", {
     relPath,
     docxBase64: uint8ToBase64(docxBytes),
+    baseline,
+    override,
+  });
+}
+
+/**
+ * BPptx 打开链：读取 `*.draft.pptx` 原包字节与加载基线（doc.open_ooxml_package，TERM-DOC-006）。
+ */
+export async function openPptxPackage(
+  relPath: string,
+  options?: { draftFromNative?: boolean },
+): Promise<{ bytes: Uint8Array; baseline: number | string | null; draftRelPath?: string | null }> {
+  const res = await callCommand<{
+    format: string;
+    package_base64?: string;
+    docx_base64?: string;
+    baseline: number | string | null;
+    draft_rel_path?: string | null;
+  }>("doc.open_ooxml_package", {
+    relPath,
+    ...(options?.draftFromNative ? { draftFromNative: true } : {}),
+  });
+  const encoded = res.package_base64 ?? res.docx_base64 ?? "";
+  return {
+    bytes: base64ToUint8(encoded),
+    baseline: res.baseline ?? null,
+    draftRelPath: res.draft_rel_path ?? null,
+  };
+}
+
+/**
+ * BPptx 保存链：提交前端外科 Patch 后的 `.draft.pptx` 字节包（doc.save_ooxml_package，TERM-DOC-006）。
+ */
+export async function savePptxPackage(
+  relPath: string,
+  pptxBytes: Uint8Array,
+  baseline: number | string | null,
+  override = false,
+): Promise<{ baseline: number | string }> {
+  return callCommand<{ baseline: number | string }>("doc.save_ooxml_package", {
+    relPath,
+    packageBase64: uint8ToBase64(pptxBytes),
+    baseline,
+    override,
+  });
+}
+
+/**
+ * BXlsx 打开链：读取 `*.draft.xlsx` 原包字节与加载基线（doc.open_ooxml_package，TERM-DOC-007）。
+ */
+export async function openXlsxPackage(
+  relPath: string,
+  options?: { draftFromNative?: boolean },
+): Promise<{ bytes: Uint8Array; baseline: number | string | null; draftRelPath?: string | null }> {
+  const res = await callCommand<{
+    format: string;
+    package_base64?: string;
+    docx_base64?: string;
+    baseline: number | string | null;
+    draft_rel_path?: string | null;
+  }>("doc.open_ooxml_package", {
+    relPath,
+    ...(options?.draftFromNative ? { draftFromNative: true } : {}),
+  });
+  const encoded = res.package_base64 ?? res.docx_base64 ?? "";
+  return {
+    bytes: base64ToUint8(encoded),
+    baseline: res.baseline ?? null,
+    draftRelPath: res.draft_rel_path ?? null,
+  };
+}
+
+/**
+ * BXlsx 保存链：提交前端外科 Patch 后的 `.draft.xlsx` 字节包（doc.save_ooxml_package，TERM-DOC-007）。
+ */
+export async function saveXlsxPackage(
+  relPath: string,
+  xlsxBytes: Uint8Array,
+  baseline: number | string | null,
+  override = false,
+): Promise<{ baseline: number | string }> {
+  return callCommand<{ baseline: number | string }>("doc.save_ooxml_package", {
+    relPath,
+    packageBase64: uint8ToBase64(xlsxBytes),
     baseline,
     override,
   });

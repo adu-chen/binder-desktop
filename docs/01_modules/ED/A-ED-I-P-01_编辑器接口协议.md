@@ -44,15 +44,15 @@ ED 接口分两类：**（a）编辑会话 command**（前端 Store/Service ↔ 
 
 > `ed.resolve_conflict(keep_mine)` 后续 `ws.save_doc` 须带 override=true（用户显式覆盖语义链）；
 > `reload` 经 `ws.read_doc` 重载并刷新基线。
-> `editFormat` 枚举为 `text / markdown / html / html_file`；`contentFormat` 枚举为 `text / html`。
+> `editFormat` 现役枚举为 `text / markdown / html / html_file`（`edSessionAdapter.ts` 中 `SessionFormat` 已预留 `bpptx / bxlsx` 槽位，统一锁定 `diffStrategy = logical_state_preview`）；`contentFormat` 枚举为 `text / html`。
 > 受支持 Markdown 的 LogicalState 快照必须是 `editFormat=markdown, contentFormat=html`，源码保护路径为
-> `editFormat=markdown, contentFormat=text`。`ed.get_open_snapshots` 是 AG/DE 读取已打开文档的唯一门禁：激活文档必须从 ProseMirror `doc`
-> 实时序列化，非激活打开文档必须从 `EditSession.content` 读取并附带 sessionVersion/contentHash。
+> `editFormat=markdown, contentFormat=text`。独立 HTML（`html_file`）以原始 HTML 源码为保存真值（`contentFormat=text`）。
+> `ed.get_open_snapshots` 是 AG/DE 读取已打开文档的唯一门禁：激活文档必须从实时 LogicalState 序列化，非激活打开文档必须从 `EditSession.content` 读取并附带 sessionVersion/contentHash。
 > 失败时调用方必须阻断，不得读取 DiskState。
 > 重启恢复必须先调用 `ed.list_open_tabs` 得到打开集合、顺序与当前文档，再只恢复这些路径对应的
 > `ed.list_session_snapshots` 镜像；不在 `ed_open_tabs` 中的孤立 session 镜像不得打开文档。
 > DOCX 2.0 BDocx 会话以 ProseMirror JSON 持久化，原包字节与媒体由 `v2SessionStore` 随原包基线持有；
-> 仅针对遗留旧版 HTML 快照兼容 `data-binder-media-src` 与 `doc.restore_edit_media` 恢复链。内部存储 envelope 必须在
+> 旧版 DOCX 1.0 路由（`doc.open_for_edit` / `doc.save_from_edit` / `doc.apply_block_changes` / `doc.get_style_report`）已彻底移除。内部存储 envelope 必须在
 > `ed.list_session_snapshots` 返回前移除，不能进入 TipTap LogicalState。
 
 ## §3 装饰层接口（ED-DECOR / BR-ED-STATE-002 / X-FORBID-005）

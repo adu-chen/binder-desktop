@@ -50,7 +50,7 @@ terminal_states: Closed
 | from | event | guard | to | action |
 |---|---|---|---|---|
 | Closed | open | 路径在 workspace root 内（X-FORBID-004，WS 侧守护） | Loading | 经 WS 读取内容 |
-| Loading | loadOk | 内容按 editFormat 解析成功且 LogicalState 编码已声明 | Ready | Markdown 经 Codec 装载为终态模型；b-docx/.html 经 HTML 模型；text 逐行装载；读取本地视图状态，首次无 zoom 时只计算一次适宽；分页稳定后恢复滚动（jumpLine 优先），过程不改正文/dirty（BR-ED-DATA-012） |
+| Loading | loadOk | 内容按 editFormat/SessionFormat 解析成功且 LogicalState 编码已声明 | Ready | Markdown 经 Codec 装载为终态模型；BDocx 经 DOCX 2.0 OOXML-Native PM JSON 装载（零 HTML）；独立 `.html` 经原文投影装载；text 逐行装载；后续 `BPptx`/`BXlsx` 经对应 `SessionAdapter` 装载且统一遵循「Diff 预览即写 LogicalState、显式保存写 DiskState」；读取本地视图状态，首次无 zoom 时只计算一次适宽；分页稳定后恢复滚动（jumpLine 优先），过程不改正文/dirty（BR-ED-DATA-012） |
 | Loading | parseFail | 解析失败或命中无法无损承载结构 | ReadOnly | 保留原始源码并进入源码保护/只读呈现，不构造部分富文本后继续保存 |
 | Loading | loadFail | — | Closed | 统一错误形状，会话不建立 |
 | Ready | edit | — | Editing | 更新编辑模型；驱动 SM-WS-01 Idle→Dirty（X-INTER-001） |

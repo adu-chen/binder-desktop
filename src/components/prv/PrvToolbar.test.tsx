@@ -3,7 +3,7 @@ const { webcrypto } = await import("node:" + "crypto");
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import JSZip from "jszip";
-import { PrvToolbar, canCreateDraft, draftPathForNativeDocx } from "./PrvToolbar";
+import { PrvToolbar, canCreateDraft, draftPathForNativeDocx, draftPathForNativePreview } from "./PrvToolbar";
 import { PrvPanel } from "./PrvPanel";
 import * as prvService from "../../services/prvService";
 import * as docService from "../../services/docService";
@@ -224,17 +224,29 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     }
   });
 
-  it("canCreateDraft 只对原生 docx 为真，*.draft.docx 不再创建草稿", () => {
+  it("canCreateDraft 对原生 docx / pptx / xlsx 为真，*.draft.* 与旧版二进制/CSV 不创建草稿", () => {
     expect(canCreateDraft("docs/report.docx")).toBe(true);
     expect(canCreateDraft("docs/REPORT.DOCX")).toBe(true);
     expect(canCreateDraft("docs/report.draft.docx")).toBe(false);
     expect(canCreateDraft("docs/report.doc")).toBe(false);
-    expect(canCreateDraft("docs/slides.pptx")).toBe(false);
+    expect(canCreateDraft("docs/slides.pptx")).toBe(true);
+    expect(canCreateDraft("docs/SLIDES.PPTX")).toBe(true);
+    expect(canCreateDraft("docs/slides.draft.pptx")).toBe(false);
+    expect(canCreateDraft("docs/slides.ppt")).toBe(false);
+    expect(canCreateDraft("docs/budget.xlsx")).toBe(true);
+    expect(canCreateDraft("docs/BUDGET.XLSX")).toBe(true);
+    expect(canCreateDraft("docs/budget.draft.xlsx")).toBe(false);
+    expect(canCreateDraft("docs/budget.xls")).toBe(false);
+    expect(canCreateDraft("docs/table.csv")).toBe(false);
   });
 
-  it("draftPathForNativeDocx 计算同目录草稿路径", () => {
+  it("draftPathForNativeDocx / draftPathForNativePreview 计算同目录草稿路径", () => {
     expect(draftPathForNativeDocx("docs/report.docx")).toBe("docs/report.draft.docx");
     expect(draftPathForNativeDocx("report.DOCX")).toBe("report.draft.docx");
+    expect(draftPathForNativePreview("docs/slides.pptx")).toBe("docs/slides.draft.pptx");
+    expect(draftPathForNativePreview("slides.PPTX")).toBe("slides.draft.pptx");
+    expect(draftPathForNativePreview("docs/budget.xlsx")).toBe("docs/budget.draft.xlsx");
+    expect(draftPathForNativePreview("budget.XLSX")).toBe("budget.draft.xlsx");
   });
 
   it("已有草稿时编辑按钮 title 为打开编辑草稿并使用图标", () => {
@@ -252,22 +264,33 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(screen.getByTitle("放大")).toBeTruthy();
   });
 
-  it("PDF/表格/PPTX：无编辑草稿入口；表格与 PPTX 支持缩放", () => {
+  it("PDF/CSV 无编辑草稿入口；原生 PPTX / XLSX 提供 BPptx / BXlsx 编辑草稿入口并支持缩放", () => {
     const pdf = render(<PrvToolbar mode="pdf" path="note.pdf" {...base} />);
     expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
     expect(screen.queryByTitle("缩小")).toBeNull();
     pdf.unmount();
 
-    const table = render(<PrvToolbar mode="table" path="data.xlsx" {...base} />);
+    const csv = render(<PrvToolbar mode="table" path="data.csv" {...base} />);
     expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
-    table.unmount();
+    csv.unmount();
 
-    render(<PrvToolbar mode="pptx" path="slides.pptx" {...base} />);
-    expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
+    const xlsx = render(<PrvToolbar mode="table" path="data.xlsx" {...base} />);
+    expect(screen.getByTitle("创建编辑草稿").querySelector("svg")).toBeTruthy();
     expect(screen.getByTitle("缩小")).toBeTruthy();
     expect(screen.getByTitle("放大")).toBeTruthy();
+    xlsx.unmount();
+
+    const pptxNew = render(<PrvToolbar mode="pptx" path="slides.pptx" {...base} />);
+    expect(screen.getByTitle("创建编辑草稿").querySelector("svg")).toBeTruthy();
+    expect(screen.getByTitle("缩小")).toBeTruthy();
+    expect(screen.getByTitle("放大")).toBeTruthy();
+    pptxNew.unmount();
+
+    render(<PrvToolbar mode="pptx" path="slides.pptx" hasDraft {...base} />);
+    expect(screen.getByTitle("打开编辑草稿").querySelector("svg")).toBeTruthy();
+    expect(screen.queryByTitle("创建编辑草稿")).toBeNull();
   });
 
   it("image：仅只读徽标与缩放，无编辑草稿/导出/打印", () => {
@@ -938,6 +961,25 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
       expect(summary.sections).toBeGreaterThanOrEqual(1);
     } finally {
       _setDocxParseWorkerFactoryForTest(null);
+    }
+  });
+
+  // covers: BR-PRV-DATA-002
+  it("ED-AUDIT-PHASE0：图片 onError 触发显式错误态，且不再静默停留在就绪态", async () => {
+    const spy = vi.spyOn(prvService, "mediaSrc").mockResolvedValue("asset://localhost/broken.png");
+    try {
+      const { container } = render(<PrvPanel path="broken.png" />);
+      const img = await waitFor(() => {
+        const el = container.querySelector("img.prv-image");
+        expect(el).toBeTruthy();
+        return el as HTMLImageElement;
+      });
+      fireEvent.error(img);
+      await waitFor(() => {
+        expect(screen.getByRole("alert").textContent).toContain("图片加载失败");
+      });
+    } finally {
+      spy.mockRestore();
     }
   });
 });

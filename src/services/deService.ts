@@ -17,6 +17,7 @@ import {
   applyHeadlessReplaceBlock,
 } from "./edHeadlessPm";
 import { getDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec";
 import type { JSONContent } from "@tiptap/core";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
 
@@ -112,6 +113,12 @@ function replaceTextBlock(content: string, blockIndex: number | undefined, nextT
 
 function applyOpenSessionPatch(diff: DiffView, content: string, editFormat: string, contentFormat: string): string | null {
   if (diff.patchKind === "block_ops" || diff.patchKind === "style_ops" || diff.patchKind === "table_ops" || diff.patchKind === "image_ops") return null;
+  // 非激活 Markdown WYSIWYG 会话（contentFormat=html）：replace_document 经同一 Codec 解析为安全 HTML LogicalState。
+  if (editFormat === "markdown" && contentFormat === "html") {
+    if (diff.patchKind !== "replace_document") return null;
+    const parsed = parseMarkdownForEditing(diff.after);
+    return parsed.ok && parsed.html ? parsed.html : null;
+  }
   // html_file 在无头/纯源码态下 contentFormat === "text"，应允许按文本行/整文档补丁应用。
   const isRich = contentFormat === "html" || editFormat === "html";
   if (isRich) return null;

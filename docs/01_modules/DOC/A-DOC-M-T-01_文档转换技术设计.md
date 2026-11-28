@@ -63,6 +63,24 @@ BDocx 样式子集中由 `tableCell/tableHeader.backgroundColor` 与 DOCX `w:tcP
 单元格不透明纯色及主题底纹填充。支持显式 `#RRGGBB`、清除以及基于 `w:themeFill` + `w:themeFillTint/Shade`
 的主题色计算映射；透明度、渐变和图案不属于该术语的支持子集。
 
+<!-- TERM
+term_id: TERM-DOC-006
+chains: DOC-CONVERT, ED-EDIT
+zh: b-pptx
+en: BPptx
+forbidden: 模拟pptx, 可编辑pptx, pptx编辑稿, ppt草稿
+-->
+BPptx 是 Binder 内可编辑的演示文稿文档（2026-11-27 人类裁决，与 `BDocx` 完全对称双轨）：原生 `.pptx` 在 `PRV` 保持只读预览不被就地改写；经新建或显式创建编辑草稿（`*.draft.pptx`）形成 `BPptx` 后进入 `ED` 编辑会话。`BPptx` 的 Diff Edit 统一遵循「预览即写入 `LogicalState` 并置脏，显式保存写入 `DiskState`」。
+
+<!-- TERM
+term_id: TERM-DOC-007
+chains: DOC-CONVERT, ED-EDIT
+zh: b-xlsx
+en: BXlsx
+forbidden: 模拟xlsx, 可编辑xlsx, xlsx编辑稿, excel草稿
+-->
+BXlsx 是 Binder 内可编辑的工作簿文档（2026-11-27 人类裁决，与 `BDocx` 完全对称双轨）：原生 `.xlsx` 在 `PRV` 保持只读预览不被就地改写；经新建或显式创建编辑草稿（`*.draft.xlsx`）形成 `BXlsx` 后进入 `ED` 编辑会话。`BXlsx` 的 Diff Edit 统一遵循「预览即写入 `LogicalState` 并置脏，显式保存写入 `DiskState`」。
+
 b-docx 是 Binder 内可编辑的 docx 类文档，区别于原生 `.docx`。2026-11-26 起全面切换至 **DOCX 2.0 零 HTML 统一架构**：打开时由 DOC 校验 `is_bdocx` 并提供原包字节流与磁盘基线，前端统一 OOXML 引擎（`src/docxEngine/`）直接解析为 OOXML-Native ProseMirror JSON 模型供 ED 编辑；保存时由 `pmToDocxPatch.ts` 基于原包字节执行全对象外科手术式 OOXML 写回，经 `doc.save_ooxml_package` 通过 Rust `ooxml_validator` 硬门禁后经 WS 原子落盘。来源包括：原生 docx 经 `doc.create_draft(overwrite=false)` 生成或打开的 EditDraft（`*.draft.docx`）、文件树新建的 docx 文档、Agent 创建的 docx 文档。原生 `.docx`（`is_bdocx = false`）只走 PRV 原生只读预览路径，不进入 BDocx 编辑写回通道。**工作区独立 `.html`/`.htm` 文件（`editFormat = html_file`）属于独立业务分支，不受 BDocx 切除 HTML 路径影响。**
 
 ## §1 文档定位

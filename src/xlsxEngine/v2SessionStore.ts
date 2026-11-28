@@ -1,0 +1,146 @@
+import { notifyExternalSessionChange } from "../services/edSessionAdapter";
+
+export interface XlsxCell {
+  ref: string;
+  row: number;
+  col: number;
+  value: string;
+  formula?: string;
+  type?: string;
+  styleIndex?: number;
+}
+
+export interface XlsxSheet {
+  name: string;
+  sheetId: string;
+  partPath: string;
+  cells: Record<string, XlsxCell>;
+  maxRow: number;
+  maxCol: number;
+}
+
+export interface XlsxWorkbook {
+  sheets: XlsxSheet[];
+}
+
+export interface XlsxV2SessionEntry {
+  baseBytes: Uint8Array;
+  baseline: number | string | null;
+  workbook: XlsxWorkbook;
+  /** 按 `${sheet.partPath}::${cellRef}` 索引的单元格覆写（LogicalState 脏态，不落盘）。 */
+  cellOverrides: Record<string, string>;
+  dirty: boolean;
+  revision: number;
+}
+
+const sessions = new Map<string, XlsxV2SessionEntry>();
+
+export function xlsxCellOverrideKey(partPath: string, cellRef: string): string {
+  return `${partPath}::${cellRef.toUpperCase()}`;
+}
+
+/**
+ * @GOV
+ * codes: BR-DOC-DATA-002-DATA-ED-ED-EDIT-130, BR-ED-DATA-003-DATA-ED-ED-EDIT-130
+ * type: DATA
+ * chain: ED-EDIT
+ * rules: BR-DOC-DATA-002, BR-ED-DATA-003
+ * term_ref: TERM-DOC-007
+ * boundary: in=relPathBaseXlsxBytesAndBaseline | out=inMemoryBXlsxSessionState | does_not=write_disk_or_mutate_native_xlsx
+ */
+export function setXlsxV2BaseSession(
+  relPath: string,
+  baseBytes: Uint8Array,
+  baseline: number | string | null,
+  workbook: XlsxWorkbook,
+): XlsxV2SessionEntry {
+  const existing = sessions.get(relPath);
+  const entry: XlsxV2SessionEntry = {
+    baseBytes,
+    baseline,
+    workbook,
+    cellOverrides: existing?.dirty ? { ...existing.cellOverrides } : {},
+    dirty: Boolean(existing?.dirty),
+    revision: (existing?.revision ?? 0) + 1,
+  };
+  sessions.set(relPath, entry);
+  notifyExternalSessionChange();
+  return entry;
+}
+
+export function getXlsxV2Session(relPath: string): XlsxV2SessionEntry | null {
+  return sessions.get(relPath) ?? null;
+}
+
+export function updateXlsxCellOverride(
+  relPath: string,
+  partPath: string,
+  cellRef: string,
+  nextRawInput: string,
+): XlsxV2SessionEntry | null {
+  const entry = sessions.get(relPath);
+  if (!entry) return null;
+  const key = xlsxCellOverrideKey(partPath, cellRef);
+  entry.cellOverrides = { ...entry.cellOverrides, [key]: nextRawInput };
+  entry.dirty = true;
+  entry.revision += 1;
+  notifyExternalSessionChange();
+  return entry;
+}
+
+export function commitXlsxV2SavedBytes(
+  relPath: string,
+  nextBytes: Uint8Array,
+  nextBaseline: number | string,
+  nextWorkbook: XlsxWorkbook,
+): XlsxV2SessionEntry {
+  const existing = sessions.get(relPath);
+  const entry: XlsxV2SessionEntry = {
+    baseBytes: nextBytes,
+    baseline: nextBaseline,
+    workbook: nextWorkbook,
+    cellOverrides: {},
+    dirty: false,
+    revision: (existing?.revision ?? 0) + 1,
+  };
+  sessions.set(relPath, entry);
+  notifyExternalSessionChange();
+  return entry;
+}
+
+export function clearXlsxV2Session(relPath: string): void {
+  if (sessions.delete(relPath)) {
+    notifyExternalSessionChange();
+  }
+}
+
+export function clearAllXlsxV2Sessions(): void {
+  if (sessions.size > 0) {
+    sessions.clear();
+    notifyExternalSessionChange();
+  }
+}
+
+/** 列出全部处于脏态（dirty=true）的 BXlsx 会话路径（供 edSessionAdapter / saveAll / 脏态守卫复用）。 */
+export function listDirtyXlsxV2Paths(): string[] {
+  const out: string[] = [];
+  for (const [relPath, entry] of sessions.entries()) {
+    if (entry.dirty) out.push(relPath);
+  }
+  return out;
+}
+
+/** 读取单元格当前有效输入文本（优先内存覆写，其次原公式 `=…`，再次单元格值）。 */
+export function getEffectiveCellInput(
+  sheet: XlsxSheet,
+  cellRef: string,
+  cellOverrides: Record<string, string>,
+): string {
+  const upper = cellRef.toUpperCase();
+  const key = xlsxCellOverrideKey(sheet.partPath, upper);
+  if (key in cellOverrides) return cellOverrides[key]!;
+  const cell = sheet.cells[upper];
+  if (!cell) return "";
+  if (cell.formula !== undefined) return `=${cell.formula}`;
+  return cell.value;
+}

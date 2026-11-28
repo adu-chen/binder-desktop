@@ -783,27 +783,21 @@ afterEach(() => {
 // covers: BR-ED-DATA-001
 // covers: BR-ED-DATA-003
 describe("ImageMoveControls", () => {
-  it("控件直接挂到选中图片 NodeView 上方，遵循可移动方向且删除走受控操作", () => {
+  it("控件直接挂到选中图片 NodeView 上方，主条保留高频裁剪与环绕，通用操作收纳至更多菜单且删除走受控操作", () => {
     const viewDom = document.createElement("div");
     const imageView = document.createElement("span");
     imageView.className = "ed-img-view selected";
     viewDom.append(imageView);
     document.body.append(viewDom);
-    const setNodeMarkup = vi.fn();
-    const transaction = { setNodeMarkup };
-    setNodeMarkup.mockReturnValue(transaction);
-    const dispatch = vi.fn();
     const updateAttributes = vi.fn(() => ({ run: () => true }));
     const imageParagraph = { attrs: { blockId: "image-block" }, type: { name: "paragraph" } };
     const editor = {
       state: {
         doc: { resolve: () => ({ parent: imageParagraph, depth: 1, before: () => 0 }) },
-        tr: transaction,
       },
       view: {
         dom: viewDom,
         nodeDOM: () => imageView,
-        dispatch,
       },
       chain: () => ({ focus: () => ({ updateAttributes }) }),
       on: vi.fn(),
@@ -818,35 +812,27 @@ describe("ImageMoveControls", () => {
     expect(group.style.left).toBe("");
     expect(group.getAttribute("data-block-id")).toBe("image-block");
     expect(group.getAttribute("data-standalone")).toBe("true");
-    expect(screen.getByRole("button", { name: "编辑图片替代文本" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "恢复图片原始宽度" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "图片左对齐" })).toHaveProperty("disabled", false);
-    expect(screen.getByRole("button", { name: "图片居中" })).toHaveProperty("disabled", false);
-    expect(screen.getByRole("button", { name: "图片右对齐" })).toHaveProperty("disabled", false);
-    fireEvent.click(screen.getByRole("button", { name: "图片居中" }));
-    expect(setNodeMarkup).toHaveBeenCalledWith(0, undefined, { blockId: "image-block", textAlign: "center" });
-    expect(dispatch).toHaveBeenCalledWith(transaction);
-    expect(screen.getByRole("button", { name: "图片上移一块" })).toHaveProperty("disabled", false);
-    expect(screen.getByRole("button", { name: "图片下移一块" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "裁剪图片" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "图片环绕方式" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "编辑图片替代文本" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "图片居中" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "图片环绕方式" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "四周靠左" }));
+    expect(updateAttributes).toHaveBeenCalledWith("image", { ooxmlWrap: "square-left" });
 
     const mouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     group.dispatchEvent(mouseDown);
     expect(mouseDown.defaultPrevented).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "图片上移一块" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多图片操作" }));
+    expect(screen.getByRole("menuitem", { name: "图片上移一块" })).toHaveProperty("disabled", false);
+    expect(screen.getByRole("menuitem", { name: "图片下移一块" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("menuitem", { name: "图片上移一块" }));
     expect(moveActiveImage).toHaveBeenCalledWith(editor, "up");
 
-    // Alt 替代文本内联表单（无 window.prompt）
-    const promptSpy = vi.spyOn(window, "prompt");
-    fireEvent.click(screen.getByRole("button", { name: "编辑图片替代文本" }));
-    const altInput = screen.getByLabelText("图片替代文本输入") as HTMLInputElement;
-    fireEvent.change(altInput, { target: { value: "系统结构图" } });
-    fireEvent.click(screen.getByRole("button", { name: "确定图片替代文本" }));
-    expect(updateAttributes).toHaveBeenCalledWith("image", { alt: "系统结构图" });
-    expect(promptSpy).not.toHaveBeenCalled();
-    promptSpy.mockRestore();
-
-    fireEvent.click(screen.getByRole("button", { name: "删除图片" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多图片操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除图片" }));
     expect(deleteActiveImage).toHaveBeenCalledWith(editor);
     expect(screen.queryByRole("group", { name: "图片操作" })).toBeNull();
   });
@@ -871,10 +857,10 @@ describe("ImageMoveControls", () => {
 
     render(<ImageMoveControls editor={editor} />);
 
-    expect(screen.getByRole("button", { name: "图片上移一块" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "图片下移一块" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "图片居中" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "删除图片" })).toHaveProperty("disabled", false);
+    fireEvent.click(screen.getByRole("button", { name: "更多图片操作" }));
+    expect(screen.getByRole("menuitem", { name: "图片上移一块" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("menuitem", { name: "图片下移一块" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("menuitem", { name: "删除图片" })).toHaveProperty("disabled", false);
   });
 });
 }
@@ -889,7 +875,7 @@ afterEach(() => {
 
 // covers: BR-ED-DATA-007
 describe("TableMoveControls", () => {
-  it("控件直接挂到活动 TableView wrapper，遵循可移动方向且 mousedown 不丢失选区", () => {
+  it("控件直接挂到活动 TableView wrapper，主条精简为高频结构动作，通用项收纳至更多菜单且 mousedown 不丢失选区", () => {
     const viewDom = document.createElement("div");
     const wrapper = document.createElement("div");
     wrapper.className = "tableWrapper";
@@ -927,7 +913,6 @@ describe("TableMoveControls", () => {
       },
       view: {
         dom: viewDom,
-        // 真实 domAtPos 通常返回单元格段落内的 Text；控件须向上识别 TableView 的 table。
         domAtPos: () => ({ node: cellText, offset: 0 }),
         nodeDOM: () => wrapper,
       },
@@ -947,24 +932,27 @@ describe("TableMoveControls", () => {
     expect(group.parentElement).toBe(wrapper);
     expect(group.style.top).toBe("");
     expect(group.style.left).toBe("");
-    const up = screen.getByRole("button", { name: "表格上移一块" }) as HTMLButtonElement;
-    const down = screen.getByRole("button", { name: "表格下移一块" }) as HTMLButtonElement;
     expect(screen.getByRole("button", { name: "上方插行" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "右侧插列" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "合并选中单元格" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "拆分当前单元格" })).toHaveProperty("disabled", true);
-    expect(screen.getByLabelText("单元格底纹颜色")).toBeTruthy();
-    expect(up.disabled).toBe(false);
-    expect(down.disabled).toBe(true);
+    expect(screen.queryByLabelText("单元格底纹颜色")).toBeNull();
 
     const mouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     group.dispatchEvent(mouseDown);
     expect(mouseDown.defaultPrevented).toBe(true);
 
+    fireEvent.click(screen.getByRole("button", { name: "更多表格操作" }));
+    const up = screen.getByRole("menuitem", { name: "表格上移一块" }) as HTMLButtonElement;
+    const down = screen.getByRole("menuitem", { name: "表格下移一块" }) as HTMLButtonElement;
+    expect(up.disabled).toBe(false);
+    expect(down.disabled).toBe(true);
+
     fireEvent.click(up);
     expect(moveActiveTable).toHaveBeenCalledWith("up");
 
-    fireEvent.click(screen.getByRole("button", { name: "删除表格" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多表格操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除表格" }));
     expect(run).toHaveBeenCalledOnce();
     expect(screen.queryByRole("group", { name: "表格位置移动" })).toBeNull();
   });
@@ -996,9 +984,10 @@ describe("TableMoveControls", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "表格上移一块" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "表格下移一块" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "删除表格" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "更多表格操作" }));
+    expect(screen.getByRole("menuitem", { name: "表格上移一块" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("menuitem", { name: "表格下移一块" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("menuitem", { name: "删除表格" })).toBeTruthy();
   });
 
   it("相同 ProseMirror 选区未更新时，pointerup 仍可从真实 DOM 唤起控件", async () => {
@@ -2364,10 +2353,10 @@ describe("DOCX2-OBJECT-INTERACTION-FIX-01: 对象选中/浮动栏/函数往返/�
 
       const { unmount } = render(<TableMoveControls editor={ed as never} enabled={true} />);
       try {
-        const selectAllBtn = screen.getByRole("button", { name: "选中整个表格" });
-        const dragTableBtn = screen.getByRole("button", { name: "拖动整张表格" });
+        expect(screen.getByRole("button", { name: "全选或拖动表格" })).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "更多表格操作" }));
+        const selectAllBtn = screen.getByRole("menuitem", { name: "选中整个表格" });
         expect(selectAllBtn).toBeTruthy();
-        expect(dragTableBtn).toBeTruthy();
 
         fireEvent.click(selectAllBtn);
         expect(ed.state.selection instanceof CellSelection).toBe(true);
@@ -3755,6 +3744,306 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
       expect(editor.state.doc.lastChild?.type.name).toBe("paragraph");
     } finally {
       editor.destroy();
+    }
+  });
+
+  it("ED-AUDIT-PHASE0 & PHASE1B: 非 DOCX 工具栏隔离、源码态统计与无 TipTap 状态栏指标", async () => {
+    const editor = new CoreEditor({
+      extensions: buildEditorExtensions(),
+      content: "<p>hello</p>",
+    }) as unknown as Editor;
+    try {
+      const { rerender } = render(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+          editFormat="text"
+        />,
+      );
+      expect(screen.getByText("纯文本模式")).toBeTruthy();
+      expect(screen.queryByRole("tab", { name: "开始" })).toBeNull();
+      expect(screen.queryByTitle("格式刷")).toBeNull();
+      expect(screen.queryByText("同步全文样式")).toBeNull();
+      expect(screen.queryByTitle("文档主题")).toBeNull();
+
+      rerender(
+        <EditorToolbar
+          editor={editor}
+          zoom={1}
+          onZoomIn={vi.fn()}
+          onZoomOut={vi.fn()}
+          onZoomReset={vi.fn()}
+          editFormat="html_file"
+        />,
+      );
+      openRibbonTab("开始");
+      expect(screen.queryByTitle("格式刷")).toBeNull();
+      expect(screen.queryByText("同步全文样式")).toBeNull();
+      expect(screen.queryByTitle("文档主题")).toBeNull();
+      expect(screen.getByLabelText("块类型")).toBeTruthy();
+      openRibbonTab("插入");
+      expect(screen.queryByLabelText("LaTeX 公式输入")).toBeNull();
+      expect(screen.getByTitle("插入当前日期")).toBeTruthy();
+
+      cleanup();
+      render(
+        <EditorStatusBar
+          editor={editor}
+          tabState="dirty"
+          converting={false}
+          editFormat="markdown"
+          sourceView={true}
+          sourceText={"第一行\n第二行\n第三行"}
+        />,
+      );
+      expect(screen.getByTitle("行数").textContent).toBe("行 3");
+      expect(screen.getByTitle("字数").textContent).toBe("字数 11");
+      expect(screen.getAllByText("未保存").length).toBeGreaterThanOrEqual(2);
+
+      const { resolveEditorHostKind, getEditorHostDescriptor } = await import("./editorHostRegistry");
+      expect(resolveEditorHostKind("preview", undefined, "slides.pptx")).toBe("preview");
+      expect(resolveEditorHostKind("doc", "html", "a.draft.docx")).toBe("rich_doc");
+      expect(resolveEditorHostKind("doc", "bpptx", "deck.draft.pptx")).toBe("pptx");
+      expect(resolveEditorHostKind("doc", "bxlsx", "book.draft.xlsx")).toBe("sheet");
+      expect(getEditorHostDescriptor("rich_doc").keepAliveOnPreview).toBe(true);
+
+      cleanup();
+      render(
+        <EditorStatusBar
+          editor={null}
+          metrics={{
+            primaryLabel: "第 2/10 页",
+            primaryTitle: "幻灯片",
+            charCount: 320,
+            cursorLabel: "对象 3",
+            formatLabel: "BPPTX",
+          }}
+          tabState="dirty"
+          converting={false}
+        />,
+      );
+      expect(screen.getByTitle("幻灯片").textContent).toBe("第 2/10 页");
+      expect(screen.getByTitle("字数").textContent).toBe("字数 320");
+      expect(screen.getByTitle("光标位置").textContent).toBe("对象 3");
+      expect(screen.getByTitle("文档格式").textContent).toBe("BPPTX");
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("ED-BPPTX-FOUNDATION-01: pptxEngine 文本外科 Patch 与 PptxEditor 编辑保存闭环", async () => {
+    const JSZip = (await import("jszip")).default;
+    const docService = await import("../../services/docService");
+    const {
+      clearAllPptxV2Sessions,
+      openPptxForPreview,
+      patchPptxPackageBytes,
+      pptxTextOverrideKey,
+    } = await import("../../pptxEngine");
+    const { PptxEditor } = await import("./PptxEditor");
+    const { getEditorHostDescriptor } = await import("./editorHostRegistry");
+
+    expect(getEditorHostDescriptor("pptx").implemented).toBe(true);
+
+    const xmlDecl = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const nsA = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    const nsR = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const nsP = "http://schemas.openxmlformats.org/presentationml/2006/main";
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      `${xmlDecl}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>' +
+        '<Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>' +
+        "</Types>",
+    );
+    zip.file(
+      "_rels/.rels",
+      `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>' +
+        "</Relationships>",
+    );
+    zip.file(
+      "ppt/presentation.xml",
+      `${xmlDecl}<p:presentation xmlns:a="${nsA}" xmlns:r="${nsR}" xmlns:p="${nsP}">` +
+        '<p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>' +
+        '<p:sldSz cx="12192000" cy="6858000" type="screen16x9"/></p:presentation>',
+    );
+    zip.file(
+      "ppt/_rels/presentation.xml.rels",
+      `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>' +
+        "</Relationships>",
+    );
+    zip.file(
+      "ppt/slides/slide1.xml",
+      `${xmlDecl}<p:sld xmlns:a="${nsA}" xmlns:r="${nsR}" xmlns:p="${nsP}"><p:cSld><p:spTree>` +
+        '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
+        '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>' +
+        '<p:sp><p:nvSpPr><p:cNvPr id="2" name="标题 1"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
+        '<p:spPr><a:xfrm><a:off x="457200" y="457200"/><a:ext cx="9144000" cy="1143000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>' +
+        '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="2400"/><a:t>原始幻灯片标题</a:t></a:r></a:p></p:txBody></p:sp>' +
+        "</p:spTree></p:cSld></p:sld>",
+    );
+    zip.file("ppt/custom/keep.txt", "untouched-entry");
+    const baseBytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+
+    // 1. 纯引擎层外科 Patch：仅改写目标文本框，非文本条目原样保留
+    const parsed = await openPptxForPreview(baseBytes);
+    const slide = parsed.deck.slides[0]!;
+    const titleEl = slide.elements[0]!;
+    const patchedBytes = await patchPptxPackageBytes(baseBytes, parsed.deck, {
+      [pptxTextOverrideKey(slide.path, titleEl.id)]: "更新后的标题",
+    });
+    const reparsedZip = await JSZip.loadAsync(patchedBytes);
+    expect(await reparsedZip.file("ppt/slides/slide1.xml")!.async("string")).toContain("更新后的标题");
+    expect(await reparsedZip.file("ppt/custom/keep.txt")!.async("string")).toBe("untouched-entry");
+
+    // 2. PptxEditor 组件：加载 BPptx → 修改文本框 → 标脏 → 点击保存经 edSessionAdapter 单飞调用 savePptxPackage
+    await import("../../services/edService");
+    clearAllPptxV2Sessions();
+    const openSpy = vi.spyOn(docService, "openPptxPackage").mockResolvedValue({
+      bytes: baseBytes,
+      baseline: "1001",
+      draftRelPath: null,
+    });
+    const saveSpy = vi.spyOn(docService, "savePptxPackage").mockResolvedValue({
+      baseline: "1002",
+    });
+    try {
+      render(<PptxEditor path="deck.draft.pptx" />);
+      const textarea = await screen.findByLabelText("编辑 标题 1");
+      expect((textarea as HTMLTextAreaElement).value).toBe("原始幻灯片标题");
+      fireEvent.change(textarea, { target: { value: "编辑后的 BPptx 标题" } });
+      expect(screen.getAllByText("未保存").length).toBeGreaterThanOrEqual(1);
+
+      const saveBtn = screen.getByTitle("保存 BPptx 草稿 (⌘S)");
+      fireEvent.click(saveBtn);
+      await waitFor(() => {
+        expect(saveSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(saveSpy.mock.calls[0]![0]).toBe("deck.draft.pptx");
+      expect(saveSpy.mock.calls[0]![2]).toBe("1001");
+      const savedZip = await JSZip.loadAsync(saveSpy.mock.calls[0]![1]);
+      expect(await savedZip.file("ppt/slides/slide1.xml")!.async("string")).toContain("编辑后的 BPptx 标题");
+    } finally {
+      openSpy.mockRestore();
+      saveSpy.mockRestore();
+      clearAllPptxV2Sessions();
+      cleanup();
+    }
+  });
+
+  it("ED-BXLSX-FOUNDATION-01: xlsxEngine 单元格/公式外科 Patch（保留样式索引）与 SheetEditor 编辑保存闭环", async () => {
+    const JSZip = (await import("jszip")).default;
+    const docService = await import("../../services/docService");
+    const {
+      clearAllXlsxV2Sessions,
+      parseXlsxWorkbook,
+      patchXlsxPackageBytes,
+      xlsxCellOverrideKey,
+    } = await import("../../xlsxEngine");
+    const { SheetEditor } = await import("./SheetEditor");
+    const { getEditorHostDescriptor } = await import("./editorHostRegistry");
+
+    expect(getEditorHostDescriptor("sheet").implemented).toBe(true);
+
+    const xmlDecl = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const zip = new JSZip();
+    zip.file(
+      "xl/workbook.xml",
+      `${xmlDecl}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+        '<sheets><sheet name="预算" sheetId="1" r:id="rId1"/><sheet name="汇总" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    );
+    zip.file(
+      "xl/_rels/workbook.xml.rels",
+      `${xmlDecl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>' +
+        "</Relationships>",
+    );
+    zip.file(
+      "xl/sharedStrings.xml",
+      `${xmlDecl}<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1" uniqueCount="1"><si><t>项目</t></si></sst>`,
+    );
+    zip.file(
+      "xl/worksheets/sheet1.xml",
+      `${xmlDecl}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+        '<row r="1"><c r="A1" t="s" s="3"><v>0</v></c><c r="B1" s="4"><v>100</v></c></row>' +
+        "</sheetData></worksheet>",
+    );
+    zip.file(
+      "xl/worksheets/sheet2.xml",
+      `${xmlDecl}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+        '<row r="1"><c r="A1"><v>42</v></c></row>' +
+        "</sheetData></worksheet>",
+    );
+    zip.file("xl/styles.xml", "<styleSheet>keep-styles-verbatim</styleSheet>");
+    const baseBytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+
+    // 1. 纯引擎层解析与外科 Patch：保留样式 s="4"、写回公式与新单元格、styles.xml 与 sheet2 原样透传
+    const wb = await parseXlsxWorkbook(baseBytes);
+    expect(wb.sheets).toHaveLength(2);
+    expect(wb.sheets[0]!.cells["A1"]?.value).toBe("项目");
+    expect(wb.sheets[0]!.cells["B1"]?.value).toBe("100");
+
+    const patchedBytes = await patchXlsxPackageBytes(baseBytes, wb, {
+      [xlsxCellOverrideKey("xl/worksheets/sheet1.xml", "B1")]: "250",
+      [xlsxCellOverrideKey("xl/worksheets/sheet1.xml", "C1")]: "=B1*2",
+    });
+    const outZip = await JSZip.loadAsync(patchedBytes);
+    const outSheet1 = await outZip.file("xl/worksheets/sheet1.xml")!.async("string");
+    expect(outSheet1).toContain('<c r="B1" s="4"><v>250</v></c>');
+    expect(outSheet1).toContain('<c r="C1"><f>B1*2</f></c>');
+    expect(await outZip.file("xl/styles.xml")!.async("string")).toBe("<styleSheet>keep-styles-verbatim</styleSheet>");
+
+    // 2. SheetEditor 组件：单活跃 <input> 底座 → 聚焦 B1 → 公式栏编辑 → 切工作表 → 点击保存经 edSessionAdapter 单飞调用 saveXlsxPackage
+    await import("../../services/edService");
+    clearAllXlsxV2Sessions();
+    const openSpy = vi.spyOn(docService, "openXlsxPackage").mockResolvedValue({
+      bytes: baseBytes,
+      baseline: "2001",
+      draftRelPath: null,
+    });
+    const saveSpy = vi.spyOn(docService, "saveXlsxPackage").mockResolvedValue({
+      baseline: "2002",
+    });
+    try {
+      render(<SheetEditor path="budget.draft.xlsx" />);
+      const b1Cell = await screen.findByLabelText("单元格 B1");
+      expect(b1Cell.textContent).toBe("100");
+      // 仅当前活跃单元格挂载 <input>（非活跃单元格渲染轻量 div，防止大表 DOM 膨胀）
+      expect(b1Cell.tagName).toBe("DIV");
+      fireEvent.focus(b1Cell);
+      const b1Input = screen.getByLabelText("单元格 B1") as HTMLInputElement;
+      expect(b1Input.tagName).toBe("INPUT");
+      expect(b1Input.value).toBe("100");
+      fireEvent.change(screen.getByLabelText("公式栏"), { target: { value: "360" } });
+      expect((screen.getByLabelText("单元格 B1") as HTMLInputElement).value).toBe("360");
+      expect(screen.getAllByText("未保存").length).toBeGreaterThanOrEqual(1);
+
+      fireEvent.click(screen.getByRole("tab", { name: "汇总" }));
+      const s2a1 = (await screen.findByLabelText("单元格 A1")) as HTMLInputElement;
+      expect(s2a1.value).toBe("42");
+
+      fireEvent.click(screen.getByTitle("保存 BXlsx 草稿 (⌘S)"));
+      await waitFor(() => {
+        expect(saveSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(saveSpy.mock.calls[0]![0]).toBe("budget.draft.xlsx");
+      expect(saveSpy.mock.calls[0]![2]).toBe("2001");
+      const savedZip = await JSZip.loadAsync(saveSpy.mock.calls[0]![1]);
+      expect(await savedZip.file("xl/worksheets/sheet1.xml")!.async("string")).toContain('<c r="B1" s="4"><v>360</v></c>');
+    } finally {
+      openSpy.mockRestore();
+      saveSpy.mockRestore();
+      clearAllXlsxV2Sessions();
+      cleanup();
     }
   });
 });

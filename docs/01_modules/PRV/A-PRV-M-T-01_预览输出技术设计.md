@@ -133,7 +133,7 @@ status: mapped
 
 ## §9 技术债务与盲区（诚实声明）
 
-- ~~Excel 经外部工具转 PDF 的保真度需实测（不达另议管线）~~ → **已兑现（2026-07-03 / 2026-11-09）**：Excel/csv 走表格式预览管线（xlsx 经 DOC calamine，X-SEQ-004 合规）；原生 `.docx` 与 `.pptx` 经前端入库 `packages/genoffice/` 实现原生只读预览（`DocxPreview` 与 `PptxPreview`），并按 `DOCX-NATIVE-ALIGNMENT-01` 补齐大文档上限保护、`fontSubstitutions` 提示与前端解析缓存；旧 `prv.preview` 仅处理原生 `.pdf`，无任何外部转换兼容后备。表格式预览的样式保真（列宽/颜色/合并单元格）为值投影边界外，登记 A 类。
+- ~~Excel 经外部工具转 PDF 的保真度需实测（不达另议管线）~~ → **已兑现（2026-07-03 / 2026-11-09 / 2026-11-27）**：Excel/csv 走表格式预览管线（xlsx 经 DOC calamine，X-SEQ-004 合规）；原生 `.docx` 与 `.pptx` 经内化引擎（`src/docxEngine/`、`src/components/prv/pptx-parser/`、`src/documentLayout/` 与公共 `src/ooxmlShared/`）实现原生只读预览（`DocxPreview` 与 `PptxPreview`），并按 `DOCX-NATIVE-ALIGNMENT-01` 补齐大文档上限保护、`fontSubstitutions` 提示与前端解析缓存；旧 `prv.preview` 仅处理原生 `.pdf`，无任何外部转换兼容后备。原生 `.docx`/`.pptx`/`.xlsx` 在 PRV 均只读，编辑统一派生 `BDocx` / `BPptx` / `BXlsx`。表格式预览的样式保真（列宽/颜色/合并单元格）为值投影边界外，登记 A 类。
 - 音视频支持格式清单随系统解码能力在实现期界定（PRV-02 余项）。
 - 导出格式清单与打印管线细节（PRV-03 余项）：`prv.export` 负责 DOCX/HTML/Markdown/TXT 互转（DOCX 保真中介），PDF 走系统打印转 PDF；预览工具栏不承担输出。
 - ~~预览缓存策略延实现期（引入缓存重建编排则触发 §5 豁免失效条件）~~ → **已兑现（2026-08-05 `PRV-PREVIEW-OPT-01` / 2026-11-09 扩展）**：`prv.preview` PDF 缓存与 `DocxPreview` `(relPath, fileSize, mtimeMs)` / 哈希只读缓存见 §5。

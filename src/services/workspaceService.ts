@@ -10,8 +10,11 @@ import { tabsStore } from "../store/tabsStore";
 import { fetchDocs } from "./wsService";
 import { clearDocProjection } from "./docService";
 import { clearAllDocxV2Sessions } from "../docxEngine/v2SessionStore";
+import { clearAllPptxV2Sessions } from "../pptxEngine/v2SessionStore";
+import { clearAllXlsxV2Sessions } from "../xlsxEngine/v2SessionStore";
 import { hydrateAgentHistory, resetAgServiceState } from "./agService";
 import { deleteSessionSnapshot, persistOpenTabs, persistSessionSnapshot, restoreOpenTabs, restoreSessionSnapshots } from "./edService";
+import { findExternalAdapterForPath } from "./edSessionAdapter";
 
 /**
  * 切换/打开/关闭 workspace 时重置下游 store——文件树 / 编辑会话 / diff 均清空，
@@ -20,6 +23,8 @@ import { deleteSessionSnapshot, persistOpenTabs, persistSessionSnapshot, restore
 function resetDownstreamStores() {
   clearDocProjection();
   clearAllDocxV2Sessions();
+  clearAllPptxV2Sessions();
+  clearAllXlsxV2Sessions();
   resetAgServiceState();
   assistStore.close();
   wsStore.reset();
@@ -118,14 +123,17 @@ async function hydrateEditorState(): Promise<void> {
     }
     const snapshots = await restoreSessionSnapshots();
     const byPath = new Map(snapshots.map((snapshot) => [snapshot.relPath, snapshot]));
-    const restorableTabs = openTabs.filter((tab) => byPath.has(tab.relPath));
+    // 外部独立宿主（BPptx / BXlsx）不写 edStore 快照，打开标签后由各自宿主从磁盘自加载，不得在重启恢复时误判丢弃。
+    const restorableTabs = openTabs.filter(
+      (tab) => byPath.has(tab.relPath) || Boolean(findExternalAdapterForPath(tab.relPath)),
+    );
     const restorableSnapshots = restorableTabs.flatMap((tab) => {
       const snapshot = byPath.get(tab.relPath);
       return snapshot ? [snapshot] : [];
     });
     if (restorableTabs.length !== openTabs.length) {
       const missing = openTabs
-        .filter((tab) => !byPath.has(tab.relPath))
+        .filter((tab) => !byPath.has(tab.relPath) && !findExternalAdapterForPath(tab.relPath))
         .map((tab) => tab.relPath)
         .join(", ");
       console.error(`ed open tabs skipped without session snapshot: ${missing}`);

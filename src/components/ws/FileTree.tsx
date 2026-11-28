@@ -1,12 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useWsStore, type DocRefView } from "../../store/wsStore";
 import { registerUiCommandHandler } from "../../services/uiCommandRegistry";
 import { registerExpandedFoldersProvider } from "../../services/uiSnapshot";
 import { loadDocs, createDoc, createFolder, renameDoc, deleteDoc, deleteFolder, searchDocs, type SearchHitDto } from "../../services/wsService";
 import { openDocument } from "../../services/edService";
 import { clearDocxV2Session } from "../../docxEngine/v2SessionStore";
-import { isNativeDocxPreview } from "../../services/docService";
-import { nativeDocxDraftPath, openNativeDocxDraft } from "../../services/edDraft";
+import { isNativeDraftablePreview, nativeDraftPath, openNativeDraft } from "../../services/edDraft";
+import {
+  clearExternalSession,
+  clearExternalSessionsUnder,
+  findExternalAdapterForPath,
+  getExternalSessionVersion,
+  listExternalDirtyPaths,
+  subscribeExternalSessions,
+} from "../../services/edSessionAdapter";
 import { edStore, isDirtyTabState, useEdStore } from "../../store/edStore";
 import { useDeStore } from "../../store/deStore";
 import { tabsStore, useTabsStore } from "../../store/tabsStore";
@@ -74,6 +81,10 @@ function dirtyDocTabsUnder(pathPrefix: string): string[] {
     if (relPath !== pathPrefix && !relPath.startsWith(`${pathPrefix}/`)) continue;
     if (isDirtyTabState(session.tabState)) dirtySet.add(relPath);
   }
+  for (const relPath of listExternalDirtyPaths()) {
+    if (relPath !== pathPrefix && !relPath.startsWith(`${pathPrefix}/`)) continue;
+    dirtySet.add(relPath);
+  }
   return [...dirtySet];
 }
 
@@ -116,7 +127,10 @@ const DIRECT_EDITABLE_DOC_TYPES = new Set(["md", "markdown", "txt", "text", "htm
 function isDirectlyEditableDoc(doc: DocRefView): boolean {
   if (doc.isDir) return false;
   if (doc.isBDocx) return true;
-  if (doc.docType === "docx") return doc.relPath.toLowerCase().endsWith(".draft.docx");
+  const lower = doc.relPath.toLowerCase();
+  if (doc.docType === "docx") return lower.endsWith(".draft.docx");
+  if (doc.docType === "pptx") return lower.endsWith(".draft.pptx");
+  if (doc.docType === "xlsx") return lower.endsWith(".draft.xlsx");
   return DIRECT_EDITABLE_DOC_TYPES.has(doc.docType);
 }
 
@@ -124,6 +138,10 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   const { docs, status, error } = useWsStore();
   const { sessions } = useEdStore();
   const { tabs, activeTabId } = useTabsStore();
+  const externalSessionVersion = useSyncExternalStore(
+    subscribeExternalSessions,
+    getExternalSessionVersion,
+  );
   // 文件树选中态只投影活动标签（单一来源）：全部标签关闭后 activeTabPath 为 null，树内不应保留旧选中。
   // 不再维护本地 last-open 路径，避免关闭全部文档后旧文件行仍显示 ftn-open。
   const activeTabPath = tabs.find((tab) => tab.id === activeTabId)?.path ?? null;
@@ -212,11 +230,13 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
         folders.add(parts.slice(0, i).join("/"));
       }
     }
-    const dirty = Object.values(sessions).filter((session) => isDirtyTabState(session.tabState)).length;
+    const dirty =
+      Object.values(sessions).filter((session) => isDirtyTabState(session.tabState)).length +
+      listExternalDirtyPaths().length;
     return { dirty, editable, files, folders: folders.size };
-  }, [docs, sessions]);
+  }, [docs, sessions, externalSessionVersion]);
 
-  // 投影每个文档会话（含无头逻辑态）与纯后台 pending diff 的真实态到对应节点（优先级 pending > dirty；X-FORBID-007）。
+  // 投影每个文档会话（含无头逻辑态、外部宿主）与纯后台 pending diff 的真实态到对应节点（优先级 pending > dirty；X-FORBID-007）。
   const { stateOverride, pendingCount } = useMemo(() => {
     const override: Record<string, FileNodeState> = {};
     const counts: Record<string, number> = {};
@@ -229,8 +249,12 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
       if (override[path] === "pending_diff") continue;
       if (isDirtyTabState(sess.tabState)) override[path] = "dirty_open";
     }
+    for (const extPath of listExternalDirtyPaths()) {
+      if (override[extPath] === "pending_diff") continue;
+      override[extPath] = "dirty_open";
+    }
     return { stateOverride: override, pendingCount: counts };
-  }, [sessions, diffs]);
+  }, [sessions, diffs, externalSessionVersion]);
 
   // 全文搜索（ws.search，防抖）：搜索框默认隐藏，点击顶部搜索按钮展开。
   const [searchOpen, setSearchOpen] = useState(false);
@@ -298,6 +322,10 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   };
 
   const handleOpenFile = (path: string) => {
+    if (findExternalAdapterForPath(path)) {
+      tabsStore.openDoc(path);
+      return;
+    }
     const already = edStore.getSnapshot().sessions[path];
     tabsStore.openDoc(path);
     // 无会话或仅为无头逻辑态（isHeadless）时，必须调用 openDocument 完成首次加载或无缝升级为 UI Tab
@@ -318,14 +346,13 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     tabsStore.openPreview(path);
   };
 
-  // 原生 docx 右键「创建/打开编辑草稿」（2026-08-04 / Q7）：即时创建或复用既有草稿并直接进入编辑。
-  // 调用 doc.create_draft(overwrite=false)：若 `{stem}.draft.docx` 已存在则返回 `alreadyExisted=true`
-  // 不静默覆盖，直接激活已有草稿标签（仅无会话时调用 openDocument 避免覆盖未保存编辑）。
-  const handleEditDocx = (path: string) => {
+  // 原生 docx / pptx / xlsx 右键「创建/打开编辑草稿」：即时创建或复用既有草稿并直接进入对应编辑器宿主。
+  // 调用 doc.create_draft(overwrite=false)：若同目录草稿已存在则不静默覆盖，原件永不被改写。
+  const handleEditDraft = (path: string) => {
     setNotice(null);
     void (async () => {
       try {
-        await openNativeDocxDraft(path);
+        await openNativeDraft(path);
       } catch (e) {
         const err = e as { code?: string; message?: string };
         setNotice({ kind: "error", text: `创建草稿失败：${err?.message ?? String(e)}` });
@@ -393,10 +420,13 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
       for (const t of oldTabs) tabsStore.close(t.id, { force: true });
       edStore.discardSession(from);
       clearDocxV2Session(from);
+      clearExternalSession(from);
       await loadDocs();
       if (wasActive || hadDocTab) {
         tabsStore.openDoc(renamed);
-        await openDocument(renamed);
+        if (!findExternalAdapterForPath(renamed)) {
+          await openDocument(renamed);
+        }
       }
     } catch (e) {
       const err = e as { code?: string; message?: string };
@@ -454,9 +484,10 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
       for (const t of tabsStore.getSnapshot().tabs) {
         if (t.path === path) tabsStore.close(t.id, { force: true });
       }
-      // 仅销毁被删单文件会话与 BDocx 缓存，严禁调用全局 edStore.reset() 误清空其他打开文档的未保存编辑
+      // 仅销毁被删单文件会话与 OOXML 缓存，严禁调用全局 edStore.reset() 误清空其他打开文档的未保存编辑
       edStore.discardSession(path);
       clearDocxV2Session(path);
+      clearExternalSession(path);
       await loadDocs();
     } catch (e) {
       const err = e as { code?: string; message?: string };
@@ -492,6 +523,7 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
       for (const relPath of Object.keys(edStore.getSnapshot().sessions)) {
         if (relPath === path || relPath.startsWith(prefix)) clearDocxV2Session(relPath);
       }
+      clearExternalSessionsUnder(path);
       edStore.closeDocsUnder(path);
       await loadDocs();
     } catch (e) {
@@ -567,14 +599,14 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
         },
       },
     ];
-    if (isNativeDocxPreview(menu.path)) {
-      const draftPath = nativeDocxDraftPath(menu.path);
+    if (isNativeDraftablePreview(menu.path)) {
+      const draftPath = nativeDraftPath(menu.path);
       const hasDraft = draftPaths.has(draftPath);
       items.push({
         type: "item",
         id: "edit-draft",
         label: hasDraft ? "打开编辑草稿" : "创建编辑草稿",
-        onSelect: () => void handleEditDocx(menu.path),
+        onSelect: () => void handleEditDraft(menu.path),
       });
     }
     for (const fmt of exportTargets(menu.path)) {

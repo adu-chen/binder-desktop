@@ -7,6 +7,12 @@ import { tabsStore } from "../store/tabsStore";
 import { acceptAllDiffs, rejectAllDiffs } from "./deService";
 import { triggerActiveSave, getActiveEditorBinding } from "./edLocate";
 import { saveHeadlessSession } from "./edService";
+import {
+  clearExternalSession,
+  findExternalAdapterForPath,
+  listExternalDirtyPaths,
+  saveExternalSession,
+} from "./edSessionAdapter";
 import { flushEditorStateBeforeExit } from "./workspaceService";
 
 /**
@@ -58,10 +64,24 @@ async function inspectClose(): Promise<InspectCloseDto> {
  * 或任一已打开文档（含非激活）存在未落盘内容。修复原实现仅检查激活文档 tabState 的漏检
  * （src/components/shell/WorkspaceMenu.tsx 原 hasUnsaved()）。
  */
+function mergeExternalDirtyDocuments(
+  backendDirty: InspectCloseDto["dirtyDocuments"],
+): InspectCloseDto["dirtyDocuments"] {
+  const seen = new Set(backendDirty.map((d) => d.relPath));
+  const merged = [...backendDirty];
+  for (const relPath of listExternalDirtyPaths()) {
+    if (seen.has(relPath)) continue;
+    seen.add(relPath);
+    merged.push({ relPath, hasAcceptedAwaitingSave: false });
+  }
+  return merged;
+}
+
 export function hasUnsavedOrPendingWork(): boolean {
   const pending = deStore.getSnapshot().diffs.some((d) => d.state === "pending");
   const dirty = Object.values(edStore.getSnapshot().sessions).some((s) => isDirtyTabState(s.tabState));
-  return pending || dirty;
+  const externalDirty = listExternalDirtyPaths().length > 0;
+  return pending || dirty || externalDirty;
 }
 
 function waitForActiveBinding(relPath: string, timeoutMs: number): Promise<boolean> {
@@ -155,11 +175,12 @@ export async function requestClose(): Promise<void> {
   }
   // 兼容升级期间旧后端响应未携带该字段；正式后端始终返回 0 或正整数。
   const awaitingSaveCount = report.awaitingSaveCount ?? 0;
-  if (report.pendingDiffCount === 0 && awaitingSaveCount === 0 && report.dirtyDocuments.length === 0) {
+  const dirtyDocuments = mergeExternalDirtyDocuments(report.dirtyDocuments);
+  if (report.pendingDiffCount === 0 && awaitingSaveCount === 0 && dirtyDocuments.length === 0) {
     await actuallyCloseWindow();
     return;
   }
-  closeStore.setAwaitingDecision(report.pendingDiffCount, report.dirtyDocuments, awaitingSaveCount);
+  closeStore.setAwaitingDecision(report.pendingDiffCount, dirtyDocuments, awaitingSaveCount);
 }
 
 /** 用户取消关闭：撤销屏障、恢复正常可用（不实际退出）。 */
@@ -183,19 +204,25 @@ export async function submitDecision(decision: CloseDecision): Promise<void> {
       await rejectAllDiffs();
     }
 
-    // 合并初始快照与裁决后新变脏的内存会话（含无头会话），避免 acceptAllDiffs 新产生的脏文档被漏保存。
+    // 合并初始快照、裁决后新变脏的内存会话（含无头会话）与外部宿主脏会话（BPptx / BXlsx），避免漏保存或误走 TipTap 绑定超时。
     const dirtyPaths = new Set(snap.dirtyDocuments.map((doc) => doc.relPath));
     for (const [relPath, session] of Object.entries(edStore.getSnapshot().sessions)) {
       if (isDirtyTabState(session.tabState)) dirtyPaths.add(relPath);
+    }
+    for (const relPath of listExternalDirtyPaths()) {
+      dirtyPaths.add(relPath);
     }
 
     if (decision === "acceptAllAndSave" || decision === "rejectAllAndSave") {
       const failures: string[] = [];
       for (const relPath of dirtyPaths) {
+        const isExternal = Boolean(findExternalAdapterForPath(relPath));
         const hasUiTab = tabsStore.getSnapshot().tabs.some((t) => t.kind === "doc" && t.path === relPath);
-        const result = hasUiTab
-          ? await activateAndSave(relPath)
-          : await saveHeadlessSession(relPath);
+        const result = isExternal
+          ? await saveExternalSession(relPath)
+          : hasUiTab
+            ? await activateAndSave(relPath)
+            : await saveHeadlessSession(relPath);
         if (!result.ok) failures.push(`${relPath}: ${result.message ?? "保存失败"}`);
       }
       if (failures.length > 0) {
@@ -208,6 +235,7 @@ export async function submitDecision(decision: CloseDecision): Promise<void> {
       await callCommand("ws.discard_unsaved_sessions");
       for (const relPath of dirtyPaths) {
         edStore.setTabState(relPath, "normal");
+        clearExternalSession(relPath);
       }
     }
   } catch (e) {
@@ -224,8 +252,9 @@ export async function submitDecision(decision: CloseDecision): Promise<void> {
     return;
   }
   const awaitingSaveCount = report.awaitingSaveCount ?? 0;
-  if (report.pendingDiffCount > 0 || awaitingSaveCount > 0 || report.dirtyDocuments.length > 0) {
-    closeStore.setAwaitingDecision(report.pendingDiffCount, report.dirtyDocuments, awaitingSaveCount);
+  const remainingDirty = mergeExternalDirtyDocuments(report.dirtyDocuments);
+  if (report.pendingDiffCount > 0 || awaitingSaveCount > 0 || remainingDirty.length > 0) {
+    closeStore.setAwaitingDecision(report.pendingDiffCount, remainingDirty, awaitingSaveCount);
     closeStore.setFailed("处理后仍有残留待处理项，请重试");
     return;
   }

@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { tabsStore, usePendingCloseTabId, useTabsStore, type OpenTab } from "../../store/tabsStore";
 import { useEdStore } from "../../store/edStore";
 import { useDeStore } from "../../store/deStore";
 import { startReferenceDrag } from "../../services/referenceDrag";
-import { isNativeDocxPreview } from "../../services/docService";
-import { nativeDocxDraftPath, openNativeDocxDraft } from "../../services/edDraft";
+import { isNativeDraftablePreview, nativeDraftPath, openNativeDraft } from "../../services/edDraft";
+import {
+  getExternalSessionVersion,
+  isExternalSessionDirty,
+  isExternalSessionSaving,
+  subscribeExternalSessions,
+} from "../../services/edSessionAdapter";
 import { wsStore } from "../../store/wsStore";
 import { makeDocReference } from "../../services/referencePayload";
 import { ContextMenu, type ContextMenuDef } from "./ContextMenu";
@@ -22,6 +27,7 @@ export function TabStrip() {
   const pendingCloseTabId = usePendingCloseTabId();
   const { sessions } = useEdStore();
   const { diffs } = useDeStore();
+  useSyncExternalStore(subscribeExternalSessions, getExternalSessionVersion);
   const stripRef = useRef<HTMLDivElement>(null);
   // 拖动排序态（视图瞬态）：拖动中的标签 id + 当前悬停目标（其前插入；null=末尾）。
   const [dragId, setDragId] = useState<string | null>(null);
@@ -54,9 +60,11 @@ export function TabStrip() {
 
   // 无标签时仍保留 34px 灰色条：三栏顶部对齐，并承载窗口拖拽区（data-tauri-drag-region）。
 
-  // 各文档标签按其会话独立投影有效态（互斥：external > pending_diff > 保存态），投影 edStore/deStore。
+  // 各文档标签按其会话独立投影有效态（互斥：external > pending_diff > 保存态），投影 edStore/deStore/外部宿主适配器。
   const marker = (tab: OpenTab) => {
     if (tab.kind !== "doc") return null;
+    if (isExternalSessionSaving(tab.path)) return <span className="tab-spinner" aria-label="保存中" />;
+    if (isExternalSessionDirty(tab.path)) return <span className="tab-dot" aria-label="未保存" />;
     const sess = sessions[tab.path];
     if (!sess) return null;
     const pending = diffs.filter((d) => d.state === "pending" && d.relPath === tab.path).length;
@@ -115,8 +123,8 @@ export function TabStrip() {
         const items: ContextMenuDef[] = [
           { type: "item", id: "close", label: "关闭标签", onSelect: () => tabsStore.close(ctxMenu.tabId) },
         ];
-        if (tab?.kind === "preview" && isNativeDocxPreview(tab.path)) {
-          const draftPath = nativeDocxDraftPath(tab.path);
+        if (tab?.kind === "preview" && isNativeDraftablePreview(tab.path)) {
+          const draftPath = nativeDraftPath(tab.path);
           const hasDraft = wsStore.getSnapshot().docs.some((doc) => !doc.isDir && doc.relPath === draftPath);
           items.push(
             { type: "separator", id: "sep-edit-draft" },
@@ -126,7 +134,7 @@ export function TabStrip() {
               label: hasDraft ? "打开编辑草稿" : "创建编辑草稿",
               onSelect: () => {
                 setCtxNotice(null);
-                void openNativeDocxDraft(tab.path).catch((error: unknown) => {
+                void openNativeDraft(tab.path).catch((error: unknown) => {
                   const err = error as { code?: string; message?: string };
                   setCtxNotice(`打开编辑草稿失败：${err?.message ?? String(error)}`);
                 });
@@ -169,11 +177,15 @@ export function TabStrip() {
                 ? "◳"
                 : /\.docx$/i.test(tab.path)
                   ? "DOC"
-                  : /\.html?$/i.test(tab.path)
-                    ? "<>"
-                    : /\.txt$/i.test(tab.path)
-                      ? "TXT"
-                      : "M↓"
+                  : /\.pptx$/i.test(tab.path)
+                    ? "PPT"
+                    : /\.xlsx$/i.test(tab.path)
+                      ? "XLS"
+                      : /\.html?$/i.test(tab.path)
+                        ? "<>"
+                        : /\.txt$/i.test(tab.path)
+                          ? "TXT"
+                          : "M↓"
             }</span>
             <span className="tab-name">{base(tab.path)}</span>
             {marker(tab)}

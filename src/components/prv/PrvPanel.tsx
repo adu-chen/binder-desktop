@@ -8,7 +8,7 @@ import { DocxPreview } from "./DocxPreview";
 import { isDocxPreviewFile } from "./docxEngineBridge";
 import { PrvToolbar } from "./PrvToolbar";
 import { invalidateDocxPreviewCache } from "./docxEngineBridge";
-import { openNativeDocxDraft } from "../../services/edDraft";
+import { openNativeDraft } from "../../services/edDraft";
 import { ZOOM, stepZoom, clampZoom } from "../ed/zoom";
 
 /**
@@ -93,11 +93,11 @@ export function PrvPanel({ path }: { path: string }) {
     };
   }, [mode]);
 
-  // docx 成熟流程（Q7）：原生 docx 预览 →「创建编辑草稿 / 打开编辑草稿」→ doc.create_draft(overwrite=false)
-  // 若草稿已存在则返回 alreadyExisted=true 直接打开，绝不静默覆盖既有草稿；若草稿尚未打开会话则载入。
+  // docx / pptx / xlsx 双轨流程：原生文件只读预览 →「创建编辑草稿 / 打开编辑草稿」→ doc.create_draft(overwrite=false)
+  // 若草稿已存在则返回 alreadyExisted=true 直接打开，绝不静默覆盖既有草稿；原件永不被改写。
   const enterEdit = async () => {
     try {
-      await openNativeDocxDraft(path);
+      await openNativeDraft(path);
     } catch (e) {
       const err = e as { code?: string; message?: string };
       setErrMsg(err?.message ? `[${err.code ?? "?"}] ${err.message}` : String(e));
@@ -177,7 +177,7 @@ export function PrvPanel({ path }: { path: string }) {
         className="prv-body"
         style={{ "--prv-zoom": mode === "pptx" || mode === "docx" ? "1" : String(zoom) } as React.CSSProperties}
       >
-        {mode === "table" && <TablePreview path={path} />}
+        {mode === "table" && status !== "error" && <TablePreview path={path} />}
         {mode === "pptx" && <PptxPreview path={path} zoom={zoom} onStatusChange={setStatus} />}
         {mode === "docx" && (
           <DocxPreview
@@ -191,8 +191,8 @@ export function PrvPanel({ path }: { path: string }) {
         {mode !== "table" && mode !== "pptx" && mode !== "docx" && status === "loading" && (
           <p className="muted">加载中…</p>
         )}
-        {mode !== "pptx" && mode !== "docx" && status === "error" && (
-          <p className="prv-error">
+        {status === "error" && errMsg && (
+          <p className="prv-error" role="alert">
             预览失败：{errMsg}
           </p>
         )}
@@ -200,13 +200,37 @@ export function PrvPanel({ path }: { path: string }) {
           <iframe className="prv-frame" src={url} title="文档预览" />
         )}
         {status === "ready" && url && mode === "video" && (
-          <video className="prv-media" src={url} controls />
+          <video
+            className="prv-media"
+            src={url}
+            controls
+            onError={() => {
+              setErrMsg("视频解码或加载失败，请使用「本地打开」查看");
+              setStatus("error");
+            }}
+          />
         )}
         {status === "ready" && url && mode === "audio" && (
-          <audio className="prv-media prv-audio" src={url} controls />
+          <audio
+            className="prv-media prv-audio"
+            src={url}
+            controls
+            onError={() => {
+              setErrMsg("音频解码或加载失败，请使用「本地打开」查看");
+              setStatus("error");
+            }}
+          />
         )}
         {status === "ready" && url && mode === "image" && (
-          <img className="prv-media prv-image" src={url} alt={name} />
+          <img
+            className="prv-media prv-image"
+            src={url}
+            alt={name}
+            onError={() => {
+              setErrMsg("图片加载失败或格式不受支持，请使用「本地打开」查看");
+              setStatus("error");
+            }}
+          />
         )}
       </div>
     </div>

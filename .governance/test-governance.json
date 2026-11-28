@@ -274,6 +274,8 @@
         "docs/01_modules/ED/**",
         "src/documentLayout/**",
         "src/docxEngine/**",
+        "src/pptxEngine/**",
+        "src/xlsxEngine/**",
         "src/ooxmlShared/**"
       ],
       "test_globs": [

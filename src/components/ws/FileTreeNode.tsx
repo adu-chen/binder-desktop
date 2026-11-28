@@ -164,10 +164,13 @@ export function FileTreeNode({
   // docx 成熟流程：原生 docx 点击 → 只读预览；编辑草稿入口统一在右键菜单（创建/打开编辑草稿）。
   //   BDocx（草稿/文件树新建/Agent 创建）点击 → 直接编辑（与 md 一致）。Excel/PPT/CSV/媒体/图片恒只读预览。
   const dt = node.docType ?? "";
+  const lowerName = node.name.toLowerCase();
   const isDocx = dt === "docx";
-  const isEditableDocx = isDocx && (node.isBDocx || node.name.toLowerCase().endsWith(".draft.docx"));
+  const isEditableDocx = isDocx && (node.isBDocx || lowerName.endsWith(".draft.docx"));
+  const isEditablePptx = dt === "pptx" && lowerName.endsWith(".draft.pptx");
+  const isEditableXlsx = dt === "xlsx" && lowerName.endsWith(".draft.xlsx");
   const nativeDocx = isDocx && !isEditableDocx;
-  const officePreview = PREVIEW_ONLY.has(dt) || nativeDocx;
+  const officePreview = (PREVIEW_ONLY.has(dt) && !isEditablePptx && !isEditableXlsx) || nativeDocx;
   const mediaPreview = MEDIA_TYPES.has(dt);
   const previewable = officePreview || mediaPreview;
   const overridden = stateOverride?.[node.path];

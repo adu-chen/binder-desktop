@@ -45,8 +45,7 @@ en: CharAnchor
 forbidden: 字符偏移锚, 文本锚, 偏移量锚, inline锚, 字符定位符
 -->
 会话内字符级内容锚：blockId + 块内纯文本偏移 {start,end}（偏移定义在块内纯文本平面，跨格式统一）。
-锚有效期为编辑会话内（重开必换锚，PI-ED-09 实测锁定）；是 agent 精确编辑与样式操作的定位基准
-（REQ-ED-006，BR-ED-DATA-004）。
+纯文本/Markdown 锚有效期为编辑会话内；BDocx（DOCX 2.0）块锚经 `w14:paraId` + `customXml/binder-anchors.xml` 跨重开稳定继承，字符偏移仍按当前会话实时计算（REQ-ED-006，BR-ED-DATA-001/004）。
 
 <!-- TERM
 term_id: TERM-ED-005
@@ -148,9 +147,7 @@ ED 编辑运行时（本文 SSOT）
 BR-ED-DATA-003 已有的纯呈现分页缝，可用于选择、前后翻页和滚动定位，但不得写入 LogicalState 或
 改变保存结果。
 
-导出不属于编辑命令：工具栏只向 PRV 已支持的 `prv.export` 发起当前已保存源文件的格式转换。文本和
-Markdown 可导出 DOCX；BDocx 可导出 Markdown；导出 PDF 收敛至原生预览打印（系统打印转 PDF）；无支持组合时不展示入口。**编辑态不提供打印**；
-打印只在 PRV 只读预览成功后触发，避免把编辑应用壳、未保存内容或未收敛分页作为打印产物。
+导出不属于编辑命令：工具栏向 PRV 已支持的 `prv.export` 发起格式转换（文本/Markdown/HTML ↔ DOCX）；输出 PDF 统一由编辑侧发起系统打印（`window.print()` / 存储为 PDF），PRV 只读预览工具栏不承担打印与导出（与 `A-ED-X-D-01` D2/D8/D9 及 `A-PRV-M-T-01` §2 对齐）。
 
 ### §3.2 文档工具增强与对象上下文（ED-DOCUMENT-TOOL-ENRICHMENT-01）
 
@@ -429,13 +426,14 @@ ProseMirror 规划语义并整批原子成功。
 `saveAllOpenDocuments()` 按 editFormat 从 `EditSession.content` 走按路径保存，不改变
 `activeTabId/activePath/loadSeq` 或焦点。工具栏与状态栏保存按钮继续只保存活动文档。
 
-| editFormat | 后台保存路径 | 边界 |
+| editFormat / SessionFormat | 后台保存路径（经 `edSessionAdapter` 注册表分发） | 边界 |
 |---|---|---|
 | `text` | `saveTextSession` → `ws.save_doc` | 纯文本直接写盘 |
-| `html_file` | `saveTextSession` → `ws.save_doc` | 旧草稿 `contentFormat !== "text"` 拒绝 |
+| `html_file` | `saveTextSession` → `ws.save_doc` | 原始 HTML 文本写盘；旧草稿 `contentFormat !== "text"` 拒绝 |
 | `markdown`（源码） | `saveMarkdownSession` → `ws.save_doc` | `contentFormat=text` 直接写源码 |
 | `markdown`（富文本） | `serializeMarkdownFromHtml` → `saveMarkdownSession` | 走同一 Codec 语义往返；front matter 从 `markdownSource` 保留；失败即拒绝写盘 |
-| `html`（BDocx） | `saveDocxSession` → `doc.save_from_edit` | 整篇 HTML 写回；应用 `revisionBlocks`；不做结构化块差分；不执行 `serializeTocPages` |
+| `html`（`BDocx`） | `saveDocxSession` → `patchDocxFromPmJson` → `doc.save_ooxml_package` | DOCX 2.0 零 HTML 唯一写回链（`doc.save_from_edit` 已彻底移除）；缺 `v2Session` 显式失败关闭 |
+| `bpptx` / `bxlsx`（预留槽位） | 经 `registerSessionAdapter` 挂载 | 与 `BDocx` 统一遵循原件只读双轨 + `diffStrategy = logical_state_preview`（2026-11-27 人类裁决） |
 
 后台 BDocx 保存不刷新目录页码缓存，下一次该文档激活保存时刷新；这是本合同的显式限制。每篇文档
 独立 best-effort 保存：单篇失败不阻塞其余文档，冲突不自动 `override=true` 并保持 dirty；应用关闭中
@@ -569,7 +567,7 @@ rule_id: BR-ED-DATA-012
 - **DiffProjection 消费边界**：AG 产生的草稿 diff 必须先携带后端权威 `DiffProjection`，ED 只消费
   其中的 `patch_kind/block_id/block_index/before_text/after_text/style_ops/draft_mode/snapshot_source/base_session_version/base_content_hash`。前端不得从工具请求参数、
   当前整篇内容或 DiffCard 文案反向推断编辑器草稿。文本/md 文档缺 blockId 时可在当前编辑会话内用
-  `block_index` 映射到实时 Block；BDocx 必须使用 DOC canonical HTML 中的 `data-block-id`，缺失或失效
+  `block_index` 映射到实时 Block；BDocx（DOCX 2.0）必须使用 OOXML-Native ProseMirror 模型中的稳定 `blockId`（持久化于 `w14:paraId` + `customXml/binder-anchors.xml`），缺失或失效
   即 error，不得用整篇替换或重建锚作为隐式降级。
 - **非激活打开文档呈现边界**：`draft_mode=open_session` 成功后内容已进入目标 session LogicalState；
   DiffCard 只显示已应用/不可裁决状态。目标文档被激活时，ED 不得再次应用该 diff，只能按当前
@@ -850,7 +848,8 @@ reason: 文档缩放与阅读位置属于按文档持久化的本地视图态，
 
 - **decoration 与 AG 局部修改的业务契约**：归属已确认 AG（2026-06-11），具体接口契约待 AG G2
   联合承接。
-- **blockId 会话生命周期与关闭重开重建（BR-ED-DATA-004 / 裁决 10a，更正 v1.66 口径）**：OOXML 源文件不持久化 Binder 私有 `data-block-id`；`native_docx` 与 `BlockIdExtension` / `TableIdExtension` 通过 `data-docx-index` 与 `data-docx-protected` 保证编辑会话内 `blockId` 稳定及未改动块 100% 字节级切片复用，分裂/复制自动去重并清除副本 `docxIndex`。文档关闭重开后由 `block_backfill` 按确定性块序重建会话级 `blockId`（与 `BR-ED-DATA-004`「锚有效期 = 编辑会话内、重开重建」一致；跨会话持久 `blockId` 不纳入当前方案）。
+- ~~blockId 会话生命周期与关闭重开重建~~ → **已由 DOCX 2.0 闭合（2026-11-27）**：BDocx 块锚经 `w14:paraId` + `customXml/binder-anchors.xml` 跨会话稳定继承（对齐 `BR-ED-DATA-001/004`）；纯文本/Markdown 仍按当前会话块序分配；旧版 `doc.open_for_edit`/`doc.save_from_edit` HTML 路径与 S10 过渡代码已彻底清空。
+- **多格式宿主与扩展解耦（`ED-AUDIT-PHASE1B-HOST-DECOUPLE-01`）**：已建立 `editorHostRegistry.ts`（切预览保活 `<Editor>`、预留 `pptx`/`sheet`/`plain_text` 槽位）、`edSessionAdapter.ts`（统一 `logical_state_preview` Diff 策略与后台保存分发）、分层 `buildEditorExtensions(profile)` 及去 TipTap 耦合的 `EditorStatusBar` `StatusMetrics`。
 - ~~分页光标/遮罩具体实现待敲定~~ → **已实现（PI-ED-15，2026-07-26）**：当前控制权、输入期冻结、
   光标激活周期与首帧揭示以 §6 为准；人类已确认当前发布需求并闭合 `SCROLL-JUMP-PAGINATION-01`，
   后续分页算法修改必须继续满足该课题的滚动稳定性回归门槛。

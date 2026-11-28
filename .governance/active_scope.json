@@ -1,4 +1,322 @@
 {
+  "ed_foundation_hardening_work_package": {
+    "id": "ED-FOUNDATION-HARDENING-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-11-27 人类回复「确认」，批准底座加固收口切片（修复自审计发现的全部 P0/P1 自阻断、冗余分叉与流畅性底座瓶颈，不做具体业务编辑功能）。",
+    "scope_reason": "建立外部宿主订阅与单飞保存底座，修复退出守卫自阻断/漏检、重启丢标签、脏态 UI 断链、隐藏态快捷键穿透、文件树清理漏点、草稿入口 4 处分叉以及 PptxEditor/SheetEditor 渲染性能瓶颈。",
+    "allowed_files": [
+      "src/services/edSessionAdapter.ts",
+      "src/services/edService.ts",
+      "src/services/edDraft.ts",
+      "src/services/closeService.ts",
+      "src/services/workspaceService.ts",
+      "src/pptxEngine/v2SessionStore.ts",
+      "src/xlsxEngine/v2SessionStore.ts",
+      "src/components/ed/Editor.tsx",
+      "src/components/ed/PptxEditor.tsx",
+      "src/components/ed/SheetEditor.tsx",
+      "src/components/prv/PrvToolbar.tsx",
+      "src/components/prv/PrvPanel.tsx",
+      "src/components/shell/TabStrip.tsx",
+      "src/components/ws/FileTree.tsx",
+      "src/services/edRuntime.test.ts",
+      "src/components/ed/EditorControls.test.tsx",
+      ".governance/active_scope.json"
+    ],
+    "validation": {
+      "tsc_no_emit": "passed (0 errors)",
+      "test_governance_audit": "passed (0 findings, 0 warnings, 330/330 executable sources mapped)",
+      "suite_4_files": "passed (146/146: edRuntime 59/59 + PrvToolbar 25/25 + WorkspaceUI 38/38 + ShellComponents 24/24)",
+      "editor_controls_external_hosts": "passed (2/2: ED-BPPTX-FOUNDATION-01 + ED-BXLSX-FOUNDATION-01 incl. single-active-input & immutable override verification)",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: 4 pre-existing unbuilt XLSX G1 business rules in repo-wide governance:audit remain outside this scope"
+    ],
+    "unresolved_items": [
+      "Pre-existing 4 unbuilt XLSX G1 business rules (BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004) remain intentionally unannotated until XLSX business editing is built.",
+      "WKWebView real-window verification not performed in this session."
+    ]
+  },
+  "ed_multiformat_foundation_closure_work_package": {
+    "id": "ED-MULTIFORMAT-FOUNDATION-CLOSURE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-11-27 人类回复「确认」，批准多格式端到端联动收口（仅做架构适配与底座能力搭建，不做表格等具体业务编辑开发）。",
+    "scope_reason": "打通 edSessionAdapter 多格式生命周期底座（isDirty / listDirtyPaths / clearSession / saveInBackground）、saveAllOpenDocuments 跨格式全量保存、FileTree/FileTreeNode 路由与右键草稿入口、tabsStore 脏态保护、workspaceService 切换清理以及 @GOV/ADUS 同步。",
+    "allowed_files": [
+      "src/services/edSessionAdapter.ts",
+      "src/services/edService.ts",
+      "src/services/workspaceService.ts",
+      "src/store/tabsStore.ts",
+      "src/components/ws/FileTree.tsx",
+      "src/components/ws/FileTreeNode.tsx",
+      "src/pptxEngine/v2SessionStore.ts",
+      "src/xlsxEngine/v2SessionStore.ts",
+      "src/components/ed/PptxEditor.tsx",
+      "src/components/ed/SheetEditor.tsx",
+      "src/services/edRuntime.test.ts",
+      "src/services/workspaceRuntime.test.ts",
+      "docs/00_core/A-CORE-C-R-01_ADUS.md",
+      ".governance/active_scope.json"
+    ],
+    "validation": {
+      "governance_generate": "passed (561 @GOV blocks indexed into ADUS.md; unindexed_block_ids = 0)",
+      "test_governance_audit": "passed (0 findings, 0 warnings, 330/330 executable sources mapped)",
+      "ed_and_workspace_runtime": "passed (68/68: edRuntime 59/59 + workspaceRuntime 9/9)",
+      "ws_and_shell_ui": "passed (62/62: WorkspaceUI 38/38 + ShellComponents 24/24)",
+      "tsc_no_emit": "0 errors in all scope files (1 out-of-scope error in RibbonContextualTabs.tsx:3352 from parallel external edits)",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: 4 pre-existing unbuilt XLSX G1 business rules in repo-wide governance:audit and 1 out-of-scope RibbonContextualTabs.tsx TS error from parallel external edits remain outside this scope"
+    ],
+    "unresolved_items": [
+      "Pre-existing 4 unbuilt XLSX G1 business rules (BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004) intentionally left unannotated until XLSX business editing/Diff is built.",
+      "WKWebView real-window verification not performed in this session."
+    ]
+  },
+  "ed_bxlsx_foundation_work_package": {
+    "id": "ED-BXLSX-FOUNDATION-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-11-27 人类回复「确认」，批准赛道 3 第一切片（BXlsx 共享引擎、原生 XLSX 只读/草稿双轨隔离与最小可编辑 SheetEditor 宿主闭环）。",
+    "scope_reason": "建立共享 xlsxEngine，打通原生 XLSX 只读预览 → *.draft.xlsx（BXlsx）双轨派生与最小可编辑 SheetEditor 宿主闭环。",
+    "allowed_files": [
+      "src/xlsxEngine/index.ts",
+      "src/xlsxEngine/v2SessionStore.ts",
+      "src/components/ed/SheetEditor.tsx",
+      "src/components/ed/editorHostRegistry.ts",
+      "src/shell/Workbench.tsx",
+      "src/components/prv/PrvToolbar.tsx",
+      "src/components/prv/PrvPanel.tsx",
+      "src/services/edDraft.ts",
+      "src/services/docService.ts",
+      "src-tauri/src/doc/routes.rs",
+      "src/components/prv/PrvToolbar.test.tsx",
+      "src/components/ed/EditorControls.test.tsx",
+      ".governance/test-governance.json",
+      ".governance/active_scope.json"
+    ],
+    "validation": {
+      "tsc_no_emit": "passed (0 errors)",
+      "test_governance_audit": "passed (0 findings, 0 warnings, 330/330 executable sources mapped)",
+      "rust_doc_routes": "passed (6/6, including create_draft_and_ooxml_package_roundtrip_supports_bxlsx)",
+      "prv_toolbar_test": "passed (25/25)",
+      "editor_controls_bxlsx": "passed (2/2: ED-BPPTX-FOUNDATION-01 + ED-BXLSX-FOUNDATION-01)",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: pre-existing 4 orphan XLSX G1 rules in repo-wide governance:audit remain outside this scope"
+    ],
+    "unresolved_items": [
+      "Pre-existing 4 orphan XLSX G1 rules (BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004) in full governance:audit require dedicated XLSX G1 Diff/WS/DOC @GOV alignment.",
+      "WKWebView real-window verification for SheetEditor not performed in this session."
+    ]
+  },
+  "ed_bpptx_foundation_work_package": {
+    "id": "ED-BPPTX-FOUNDATION-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-11-27 人类回复「确认」，批准赛道 2 第一切片（BPptx 共享引擎升格、原生 PPTX 只读/草稿双轨打通与最小可编辑 PptxEditor 宿主闭环）。",
+    "scope_reason": "升格共享 pptxEngine，打通原生 PPTX 只读预览 → *.draft.pptx（BPptx）双轨派生与最小可编辑 PptxEditor 宿主闭环。",
+    "allowed_files": [
+      "src/pptxEngine/index.ts",
+      "src/pptxEngine/v2SessionStore.ts",
+      "src/components/ed/PptxEditor.tsx",
+      "src/components/ed/editorHostRegistry.ts",
+      "src/shell/Workbench.tsx",
+      "src/components/prv/PrvToolbar.tsx",
+      "src/components/prv/PrvPanel.tsx",
+      "src/services/edDraft.ts",
+      "src/services/docService.ts",
+      "src-tauri/src/doc/routes.rs",
+      "src/components/prv/PrvToolbar.test.tsx",
+      "src/components/ed/EditorControls.test.tsx",
+      ".governance/test-governance.json",
+      ".governance/active_scope.json"
+    ],
+    "validation": {
+      "tsc_no_emit": "passed (0 errors)",
+      "test_governance_audit": "passed (0 findings, 0 warnings, 327/327 executable sources mapped)",
+      "rust_doc_routes": "passed (5/5, including create_draft_and_ooxml_package_roundtrip_supports_bpptx)",
+      "prv_toolbar_test": "passed (25/25)",
+      "editor_controls_bpptx": "passed (2/2: ED-AUDIT-PHASE0/PHASE1B + ED-BPPTX-FOUNDATION-01)",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: pre-existing 4 orphan XLSX G1 rules in repo-wide governance:audit remain outside this scope"
+    ],
+    "unresolved_items": [
+      "Pre-existing 4 orphan XLSX G1 rules (BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004) will be addressed during Track 3 (BXlsx).",
+      "WKWebView real-window verification for PptxEditor not performed in this session."
+    ]
+  },
+  "ed_format_text_md_html_work_package": {
+    "id": "ED-FORMAT-TEXT-MD-HTML-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-11-27 人类回复「确认」，批准赛道 1（TXT / Markdown / 独立 HTML 深化）。",
+    "scope_reason": "根治 TXT 富文本吞前缀损坏、Markdown 粘贴保存自阻断及非激活 Markdown Diff 预览失败。",
+    "allowed_files": [
+      "src/components/ed/pasteOptions.ts",
+      "src/components/ed/Editor.tsx",
+      "src/services/deService.ts",
+      "src/components/ed/EditorCore.test.tsx",
+      "src/services/deRuntime.test.ts",
+      ".governance/active_scope.json"
+    ],
+    "validation": {
+      "test_governance_audit": "passed (0 findings, 0 warnings, 324/324 executable sources mapped)",
+      "editorCore_track1": "passed (2/2: Markdown 源码视图 + ED-FORMAT-TEXT-MD-HTML-01 粘贴净化)",
+      "deRuntime_track1": "passed (1/1: ED-FORMAT-TEXT-MD-HTML-01 非激活 Markdown WYSIWYG replace_document Diff 投影)",
+      "tsc_no_emit": "0 errors in Track 1 files; 5 errors remain in out-of-scope RibbonContextualTabs.tsx from parallel external edits (textWrap/ooxmlWrap)"
+    },
+    "stop_conditions": [
+      "SC-04: out-of-scope RibbonContextualTabs.tsx has 5 TypeScript errors from parallel external edits (not touched by Track 1)"
+    ],
+    "unresolved_items": [
+      "Parallel external edit in src/components/ed/RibbonContextualTabs.tsx (lines 2286/3757/4199/4202/4205) still in progress outside Track 1 Scope."
+    ]
+  },
+  "ed_audit_phase1b_host_decouple_work_package": {
+    "id": "ED-AUDIT-PHASE1B-HOST-DECOUPLE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-11-27 人类回复「确认」，批准阶段 1B 核心宿主解耦（EditorHost 保活路由 + SessionAdapter 统一适配层 + 按格式拆分的 buildEditorExtensions + 去 TipTap 耦合 EditorStatusBar）。",
+    "scope_reason": "建立多格式编辑器底座：切预览保活 <Editor>、SessionAdapter 统一契约（锁定 diffStrategy=logical_state_preview）、按格式分层扩展集与抽象状态栏指标。",
+    "allowed_files": [
+      "src/components/ed/editorHostRegistry.ts",
+      "src/shell/Workbench.tsx",
+      "src/services/edSessionAdapter.ts",
+      "src/services/edService.ts",
+      "src/components/ed/extensions/index.ts",
+      "src/components/ed/markdown/markdownCodec.ts",
+      "src/components/ed/EditorStatusBar.tsx",
+      "src/components/ed/extensions/EditorExtensions.test.ts",
+      "src/components/ed/EditorControls.test.tsx",
+      "src/services/edRuntime.test.ts",
+      ".governance/active_scope.json"
+    ],
+    "validation": {
+      "tsc_no_emit": "passed (0 errors)",
+      "test_governance_audit": "passed (0 findings, 0 warnings, 324/324 executable sources mapped)",
+      "targeted_frontend": "passed: EditorExtensions (Markdown Codec 5/5 + ED-AUDIT-PHASE1B 1/1), EditorControls (StatusMetrics + editorHostRegistry 1/1), edRuntime (SessionAdapter 1/1), ShellComponents (24/24)",
+      "governance_audit": "pre-existing SC-04 debt outside scope (4 orphan XLSX G1 rules)",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: pre-existing governance:audit orphan XLSX G1 rules outside 1B scope"
+    ],
+    "unresolved_items": [
+      "Real WKWebView desktop verification of preview-tab switch keeping TipTap undo history intact not performed in this session."
+    ]
+  },
+  "ed_audit_phase1a_cleanup_work_package": {
+    "id": "ED-AUDIT-PHASE1A-CLEANUP-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-11-27 人类回复「确认」，批准阶段 1A 彻底清空 DOCX 1.0 编辑路由、S10 过渡期残留与死代码，并解除 docxEngine 分层倒置。",
+    "scope_reason": "彻底移除 DOCX 1.0 旧编辑路由（doc.open_for_edit/save_from_edit/apply_block_changes/get_style_report）、S10 死代码与过渡期空转，迁移 ooxmlShared/custgeom。",
+    "allowed_files": [
+      "src/services/edService.ts",
+      "src/services/docService.ts",
+      "src/services/edBench.ts",
+      "src/components/ed/Editor.tsx",
+      "src/components/ed/EditorToolbar.tsx",
+      "src/docxEngine/index.ts",
+      "src/docxEngine/parse.ts",
+      "src/components/prv/pptx-parser/custgeom.ts",
+      "src/ooxmlShared/custgeom.ts",
+      "src/services/edProjectionShadow.ts",
+      "src/services/edProjectionShadow.test.ts",
+      "src/services/edProjection.ts",
+      "src/services/edStructuredSnapshot.ts",
+      "src/services/edBlockChanges.ts",
+      "src/docxEngine/v2FeatureFlag.ts",
+      "src/components/prv/docx-parser/index.ts",
+      "src/components/prv/ooxml-shared/custgeom.ts",
+      "src/components/Editor/README.md",
+      "src-tauri/src/lib.rs",
+      "src-tauri/src/doc/routes.rs",
+      "src/services/edProjection.test.ts",
+      "src/services/edRuntime.test.ts",
+      "src/services/docService.test.ts",
+      "src/components/ed/extensions/EditorExtensions.test.ts",
+      ".governance/test-governance.json",
+      ".governance/active_scope.json"
+    ],
+    "validation": {
+      "tsc_no_emit": "passed (0 errors)",
+      "test_governance_audit": "passed (0 findings, 0 warnings, 322/322 executable sources mapped)",
+      "targeted_frontend": "passed: docService.test.ts (18/18), edRuntime.test.ts (58/58: 57/58 + settles BDocx save 1/1 after concurrent v2 pmDoc race fix)",
+      "rust_targeted": "passed: doc::routes (4/4), removed 748 lines of retired DOCX 1.0 routes",
+      "test_governance_unit": "pre-existing & expected count deltas in scripts/test_governance.test.mjs (AG reqs 18 vs 20 pre-existing; ED.frontend_owned 13 vs 12 due to deleting dead edProjectionShadow.test.ts)",
+      "governance_audit": "pre-existing SC-04 debt outside scope (4 orphan XLSX G1 rules)"
+    },
+    "stop_conditions": [
+      "SC-04: pre-existing governance:audit orphan XLSX G1 rules and scripts/test_governance.test.mjs hardcoded file count outside 1A scope"
+    ],
+    "unresolved_items": [
+      "Rust dead_code warnings in src-tauri/src/doc/native_docx.rs and edit_chain.rs unmasked after deleting DOCX 1.0 routes; can be pruned in follow-up Rust cleanup.",
+      "scripts/test_governance.test.mjs ED.frontend_owned expectation (13 -> 12) can be updated when governance baselines are refreshed in Phase 2.",
+      "Real WKWebView desktop observation not performed in this session."
+    ]
+  },
+  "ed_audit_phase0_stabilize_work_package": {
+    "id": "ED-AUDIT-PHASE0-STABILIZE-01",
+    "task_type": "CODE_CHANGE",
+    "governance_phase": "VALIDATION",
+    "status": "BLOCKED",
+    "confirmation": "YES",
+    "authorization": "2026-11-27 人类审阅编辑器全面审计报告并回复「确认」，授权按推荐节奏先执行阶段 0 止血修复，并锁定 PPTX/XLSX 原件只读双轨（BPptx/BXlsx）、统一 Diff 预览即写逻辑态、彻底移除 DOCX 1.0 旧逻辑。",
+    "scope_reason": "阶段 0 止血修复：优先消除已证实的 Markdown 源码态数据丢失、BDocx 2.0 效果态漏同步、格式能力泄漏/自阻断及预览 P0 稳定性缺陷。",
+    "allowed_files": [
+      "src/components/ed/Editor.tsx",
+      "src/components/ed/EditorToolbar.tsx",
+      "src/components/ed/RibbonContextualTabs.tsx",
+      "src/components/ed/EditorStatusBar.tsx",
+      "src/components/prv/PptxPreview.tsx",
+      "src/components/prv/PrvPanel.tsx",
+      "src/styles.css",
+      "src-tauri/src/doc/routes.rs",
+      "src-tauri/src/workspace/routes.rs",
+      "src/components/ed/EditorCore.test.tsx",
+      "src/components/ed/EditorControls.test.tsx",
+      "src/components/prv/PrvToolbar.test.tsx",
+      ".governance/active_scope.json"
+    ],
+    "validation": {
+      "tsc_no_emit": "passed (0 errors)",
+      "targeted_frontend": "passed: EditorCore.test.tsx (31/31), PrvToolbar.test.tsx (25/25), EditorControls.test.tsx (63/64 at 5s + ED-SHAPE-RIBBON-01 passed 2/2 at 5.1s with 15s timeout)",
+      "rust_targeted": "passed: workspace::timeline (4/4), cargo test build clean",
+      "test_plan": "passed (12 files mapped cleanly to AG/CORE/DE/DOC/ED/PRV/SYS/WS)",
+      "governance_audit": "failed (pre-existing debt outside scope: 4 orphan/uncovered XLSX G1 rules BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004; test_governance passed 0 findings; product_capability passed 0 findings)",
+      "real_window": "not verified (no WKWebView live observation in this session)"
+    },
+    "stop_conditions": [
+      "SC-04: governance:audit blocked by 4 pre-existing orphan XLSX G1 rules outside Phase 0 Scope"
+    ],
+    "unresolved_items": [
+      "Pre-existing XLSX G1 orphan rules (BR-DE-DATA-004, BR-DOC-DATA-004, BR-ED-DATA-011, BR-WS-DATA-004) will be resolved when XLSX / Phase 2 docs are aligned.",
+      "WKWebView real-window verification not performed in this session."
+    ]
+  },
   "scope_id": "DOCX-NATIVE-ALIGNMENT-01",
   "task_type": "CODE_CHANGE",
   "governance_phase": "IMPLEMENTATION",

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import {
   loadPptxPreviewDeck,
   type PptxPreviewDeck,
@@ -35,6 +36,7 @@ export function PptxPreview({
 
   useEffect(() => {
     let alive = true;
+    let releaseFonts: (() => void) | null = null;
     setStatus("loading");
     setErrMsg("");
     setActive(0);
@@ -48,8 +50,9 @@ export function PptxPreview({
     loadPptxPreviewDeck(path, customBytesLoader)
       .then((parsed) => {
         if (!alive) return;
-        // Best-effort register embedded fonts into document.fonts
-        if (typeof FontFace !== "undefined" && typeof document !== "undefined" && "fonts" in document) {
+        // Best-effort register embedded fonts with scoped lease cleanup so unmount never leaks into document.fonts
+        if (typeof FontFace !== "undefined" && typeof document !== "undefined" && "fonts" in document && parsed.embeddedFonts.length > 0) {
+          const loadPromises: Promise<FontFace | null>[] = [];
           for (const ef of parsed.embeddedFonts) {
             try {
               const copy = new Uint8Array(ef.sfnt.byteLength);
@@ -58,13 +61,18 @@ export function PptxPreview({
                 weight: ef.style === "bold" || ef.style === "boldItalic" ? "bold" : "normal",
                 style: ef.style === "italic" || ef.style === "boldItalic" ? "italic" : "normal",
               });
-              void face.load().then((loaded) => {
-                document.fonts.add(loaded);
-              });
+              loadPromises.push(face.load().catch(() => null));
             } catch {
               /* ignore unsupported embedded font subset */
             }
           }
+          void Promise.all(loadPromises).then((loadedFaces) => {
+            if (!alive) return;
+            const valid = loadedFaces.filter((f): f is FontFace => f !== null);
+            if (valid.length > 0) {
+              releaseFonts = retainEmbeddedFonts(valid);
+            }
+          });
         }
         console.info(
           `[prv-pptx] ${JSON.stringify({
@@ -100,6 +108,8 @@ export function PptxPreview({
 
     return () => {
       alive = false;
+      releaseFonts?.();
+      releaseFonts = null;
     };
   }, [path, customBytesLoader]);
 

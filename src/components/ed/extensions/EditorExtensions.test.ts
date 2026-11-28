@@ -1024,6 +1024,46 @@ describe("对象浮动条动作（#6c）", () => {
     expect(toolbarActionsFor("shape").map((action) => action.id)).toEqual([
       "moveUp", "moveDown", "duplicate", "delete", "properties",
     ]);
+    expect(toolbarActionsFor("math").map((action) => action.id)).toEqual(["delete"]);
+    expect(toolbarActionsFor("math", { readOnly: true })).toEqual([]);
+  });
+
+  it("objectToolbarModel 区分容器选中态（selected）与内部编辑态（editing），并识别公式节点", async () => {
+    const { objectToolbarModel } = await import("./ObjectSelection");
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: '<div data-type="callout"><p>提示文字</p></div><p><span data-type="math" data-latex="E=mc^2" data-display="inline">E=mc^2</span></p>',
+    });
+    try {
+      // 光标进入提示框内部段落 → editing 态
+      let textPos = -1;
+      let calloutPos = -1;
+      let mathPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === "callout") calloutPos = pos;
+        if (node.isText && node.text === "提示文字") textPos = pos + 1;
+        if (node.type.name === "math") mathPos = pos;
+      });
+      editor.commands.setTextSelection(textPos);
+      const editingModel = objectToolbarModel(editor.state);
+      expect(editingModel?.kind).toBe("callout");
+      expect(editingModel?.interactionState).toBe("editing");
+
+      // 提升为整节点选中 → selected 态
+      editor.commands.setNodeSelection(calloutPos);
+      const selectedModel = objectToolbarModel(editor.state);
+      expect(selectedModel?.kind).toBe("callout");
+      expect(selectedModel?.interactionState).toBe("selected");
+
+      // 选中公式节点 → math + selected 态
+      editor.commands.setNodeSelection(mathPos);
+      const mathModel = objectToolbarModel(editor.state);
+      expect(mathModel?.kind).toBe("math");
+      expect(mathModel?.interactionState).toBe("selected");
+      expect(mathModel?.readOnly).toBe(false);
+    } finally {
+      editor.destroy();
+    }
   });
 });
 
@@ -1124,14 +1164,10 @@ describe("DOCX 2.0 Phase 2: OOXML-Native 属性扩展与 docxModelToPmJson 零 H
   it("零 HTML 直接装载标题/段落/嵌套列表/合并与单元格级边框表格/裁剪图片/受保护块，并保留全部 OOXML 透传属性", async () => {
     const {
       docxModelToPmJson,
-      isDocxV2LoaderEnabled,
-      setDocxV2LoaderEnabled,
+      DOCX_ENGINE_VERSION,
     } = await import("../../../docxEngine/index");
 
-    setDocxV2LoaderEnabled(false);
-    expect(isDocxV2LoaderEnabled()).toBe(true);
-    setDocxV2LoaderEnabled(true);
-    expect(isDocxV2LoaderEnabled()).toBe(true);
+    expect(DOCX_ENGINE_VERSION).toBe("2.0.0");
 
     const parsed = {
       blocks: [
@@ -1588,21 +1624,11 @@ describe("DOCX 2.0 Phase 4b: 富内容页眉/页脚与脚注/尾注 OOXML 双向
 // covers: BR-DOC-DATA-002
 // covers: BR-ED-DATA-003
 describe("DOCX 2.0 Phase 5: BDOCX_V2_ENGINE 默认启用与全链路闭环验收", () => {
-  it("Phase D 彻底切轨后 isDocxV2LoaderEnabled 恒为 true（无旧 HTML 回滚），且导出 2.0.0 版本标识", async () => {
-    const {
-      DOCX_ENGINE_VERSION,
-      isDocxV2LoaderEnabled,
-      setDocxV2LoaderEnabled,
-    } = await import("../../../docxEngine/index");
+  it("彻底切轨后导出 2.0.0 版本标识且不再暴露旧 v2FeatureFlag 回滚开关", async () => {
+    const engine = await import("../../../docxEngine/index");
 
-    expect(DOCX_ENGINE_VERSION).toBe("2.0.0");
-    expect(isDocxV2LoaderEnabled()).toBe(true);
-
-    setDocxV2LoaderEnabled(false);
-    expect(isDocxV2LoaderEnabled()).toBe(true);
-
-    setDocxV2LoaderEnabled(true);
-    expect(isDocxV2LoaderEnabled()).toBe(true);
+    expect(engine.DOCX_ENGINE_VERSION).toBe("2.0.0");
+    expect("isDocxV2LoaderEnabled" in engine).toBe(false);
   });
 
   it("全链路闭环：parseDocx → docxModelToPmJson → 样式集级联/制表位 → patchDocxFromPmJson（样式+页眉+脚注）→ 重开验收", async () => {
@@ -1726,5 +1752,266 @@ describe("DOCX 2.0 Phase 6: v2SessionStore 生命周期与 resolveDocxFontStack 
     // resolveDocxFontStack 接入度量兼容字体栈（Calibri → Carlito）
     expect(resolveDocxFontStack("Calibri").fontFamily).toContain("Carlito");
     expect(resolveDocxFontStack("Cambria").fontFamily).toContain("Caladea");
+  });
+});
+
+// covers: BR-ED-DATA-002, BR-ED-DATA-010
+describe("ED-AUDIT-PHASE1B: buildEditorExtensions 按格式分层装配隔离", () => {
+  it("markdown / html_file / text 剥离 DOCX 专属扩展，full/html 保留完整扩展栈", () => {
+    const namesOf = (profile?: Parameters<typeof buildEditorExtensions>[0]) =>
+      new Set(buildEditorExtensions(profile).map((ext) => ext.name));
+
+    const fullNames = namesOf();
+    const mdNames = namesOf("markdown");
+    const htmlNames = namesOf("html_file");
+    const textNames = namesOf("text");
+
+    for (const docxOnly of [
+      "pagination",
+      "ooxmlNativeAttrs",
+      "protectedDocxObject",
+      "coverPage",
+      "shape",
+      "columnChart",
+      "tocBlock",
+      "ruby",
+    ]) {
+      expect(fullNames.has(docxOnly)).toBe(true);
+      expect(mdNames.has(docxOnly)).toBe(false);
+      expect(htmlNames.has(docxOnly)).toBe(false);
+      expect(textNames.has(docxOnly)).toBe(false);
+    }
+
+    expect(mdNames.has("underline")).toBe(false);
+    expect(mdNames.has("embeddedComponent")).toBe(true);
+    expect(mdNames.has("taskList")).toBe(true);
+    expect(textNames.has("blockId")).toBe(true);
+    expect(textNames.has("diffDecoration")).toBe(true);
+    expect(textNames.has("table")).toBe(false);
+  });
+});
+
+// covers: BR-ED-DATA-003, BR-DOC-DATA-002
+describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式 DOM 同步与 DOCX 往返", () => {
+  it("图片/图表/形状/文本框均将 ooxmlWrap 同步至对应 NodeView 的 data-ooxml-wrap 属性", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const editor = new Editor({
+      element: host,
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "image", attrs: { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", ooxmlWrap: "square-right" } }],
+          },
+          {
+            type: "shape",
+            attrs: { preset: "rect", width: 160, height: 80, text: "形状", ooxmlWrap: "front" },
+          },
+          {
+            type: "columnChart",
+            attrs: { title: "图表", columns: [{ label: "Q1", value: 10 }], ooxmlWrap: "square-left" },
+          },
+          {
+            type: "protectedDocxObject",
+            attrs: { docxProtected: "1", docxProtectedKind: "textbox", binderAuthored: "1", editLayout: "1", ooxmlWrap: "behind" },
+            content: [{ type: "protectedDocxLine", content: [{ type: "protectedDocxRun", attrs: { slot: 0 }, content: [{ type: "text", text: "文本框" }] }] }],
+          },
+        ],
+      },
+    });
+    try {
+      expect(host.querySelector(".ed-img-view")?.getAttribute("data-ooxml-wrap")).toBe("square-right");
+      expect(host.querySelector(".ed-shape-node")?.getAttribute("data-ooxml-wrap")).toBe("front");
+      expect(host.querySelector(".ed-column-chart")?.getAttribute("data-ooxml-wrap")).toBe("square-left");
+      expect(host.querySelector(".ed-protected-object")?.getAttribute("data-ooxml-wrap")).toBe("behind");
+    } finally {
+      editor.destroy();
+      host.remove();
+    }
+  });
+
+  it("patchDocxFromPmJson → parseDocx → docxModelToPmJson 无损往返图片/图表/形状/文本框的 ooxmlWrap", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx } = await import("../../../docxEngine/parse");
+    const { docxModelToPmJson } = await import("../../../docxEngine/docxToPmJson");
+    const { patchDocxFromPmJson } = await import("../../../docxEngine/pmToDocxPatch");
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>init</w:t></w:r></w:p></w:body></w:document>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
+    );
+    const baseBytes = new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
+
+    const png1x1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const pmDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "image", attrs: { src: png1x1, alt: "环绕图", width: "120", ooxmlWrap: "square-right" } }],
+        },
+        {
+          type: "columnChart",
+          attrs: { title: "环绕图柱状图", columns: [{ label: "A", value: 12 }, { label: "B", value: 24 }], ooxmlWrap: "square-left" },
+        },
+        {
+          type: "shape",
+          attrs: { preset: "rect", width: 160, height: 80, text: "浮层形状", ooxmlWrap: "front" },
+        },
+        {
+          type: "protectedDocxObject",
+          attrs: { docxProtected: "1", docxProtectedKind: "textbox", binderAuthored: "1", editLayout: "1", paperStyle: "width:200px; min-height:80px", ooxmlWrap: "behind" },
+          content: [{ type: "protectedDocxLine", content: [{ type: "protectedDocxRun", attrs: { slot: 0 }, content: [{ type: "text", text: "底层文本框" }] }] }],
+        },
+      ],
+    };
+
+    const patched = await patchDocxFromPmJson(baseBytes, pmDoc);
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const docXml = await outZip.file("word/document.xml")!.async("string");
+
+    // 验证 OOXML 输出包含标准 <wp:anchor> 与 <w10:wrap>
+    expect(docXml).toContain("<wp:anchor ");
+    expect(docXml).toContain('<wp:wrapSquare wrapText="bothSides"/>');
+    expect(docXml).toContain("<wp:align>right</wp:align>");
+    expect(docXml).toContain('<w10:wrap type="none"/>');
+    expect(docXml).toContain("z-index:251658240");
+    expect(docXml).toContain("z-index:-251658240");
+
+    // 反向解析回 ProseMirror JSON，确认 4 类对象 ooxmlWrap 全部无损还原
+    const reparsed = await parseDocx(patched.bytes);
+    const rePm = docxModelToPmJson(reparsed);
+    const flatNodes: Array<{ type?: string; attrs?: Record<string, unknown> }> = [];
+    const walk = (n: { type?: string; attrs?: Record<string, unknown>; content?: Array<{ type?: string; attrs?: Record<string, unknown>; content?: unknown[] }> }) => {
+      flatNodes.push(n);
+      if (Array.isArray(n.content)) {
+        for (const child of n.content) walk(child as never);
+      }
+    };
+    walk(rePm.doc as never);
+
+    const summary = flatNodes
+      .filter((n) => n.type && n.type !== "doc" && n.type !== "paragraph" && n.type !== "text" && n.type !== "protectedDocxLine" && n.type !== "protectedDocxRun")
+      .map((n) => ({ type: n.type, kind: n.attrs?.docxProtectedKind, ooxmlWrap: n.attrs?.ooxmlWrap }));
+    expect(summary).toEqual([
+      { type: "image", kind: undefined, ooxmlWrap: "square-right" },
+      { type: "columnChart", kind: undefined, ooxmlWrap: "square-left" },
+      { type: "shape", kind: undefined, ooxmlWrap: "front" },
+      { type: "protectedDocxObject", kind: "textbox", ooxmlWrap: "behind" },
+    ]);
+  });
+
+  it("ED-X-R-09 Phase 1: 句中图片切换四周环绕或上下型时自动提升为独立锚点段且正文不断裂", async () => {
+    const { setObjectWrapMode } = await import("../../../services/edObjectCommands");
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: '<p>受保<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" alt="图">护占位</p>',
+    });
+    try {
+      let imgPos = -1;
+      editor.state.doc.descendants((n, pos) => {
+        if (n.type.name === "image") imgPos = pos;
+      });
+      expect(imgPos).toBeGreaterThan(0);
+
+      const tr = editor.state.tr;
+      const res = setObjectWrapMode(tr, imgPos, "square-left");
+      expect(res.ok).toBe(true);
+      editor.view.dispatch(tr);
+
+      // 文档变为 2 个段落：第 1 段为独立图片段（带 square-left），第 2 段为完整正文「受保护占位」
+      expect(editor.state.doc.childCount).toBe(2);
+      const firstPara = editor.state.doc.child(0);
+      const secondPara = editor.state.doc.child(1);
+      expect(firstPara.childCount).toBe(1);
+      expect(firstPara.firstChild?.type.name).toBe("image");
+      expect(firstPara.firstChild?.attrs.ooxmlWrap).toBe("square-left");
+      expect(secondPara.textContent).toBe("受保护占位");
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("ED-X-R-09 Phase 2: front/behind 浮动偏移坐标（layoutOffsetX/Y）经 OOXML posOffset 与 VML margin 双向往返", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx } = await import("../../../docxEngine/parse");
+    const { docxModelToPmJson } = await import("../../../docxEngine/docxToPmJson");
+    const { patchDocxFromPmJson } = await import("../../../docxEngine/pmToDocxPatch");
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>init</w:t></w:r></w:p></w:body></w:document>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>',
+    );
+    const baseBytes = new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
+    const png1x1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+    const pmDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "image", attrs: { src: png1x1, alt: "浮层图", width: "120", ooxmlWrap: "front", layoutOffsetX: 120, layoutOffsetY: -24 } }],
+        },
+        {
+          type: "protectedDocxObject",
+          attrs: { docxProtected: "1", docxProtectedKind: "textbox", binderAuthored: "1", editLayout: "1", paperStyle: "width:200px; min-height:80px", ooxmlWrap: "behind", layoutOffsetX: 80, layoutOffsetY: 36 },
+          content: [{ type: "protectedDocxLine", content: [{ type: "protectedDocxRun", attrs: { slot: 0 }, content: [{ type: "text", text: "偏移文本框" }] }] }],
+        },
+      ],
+    };
+
+    const patched = await patchDocxFromPmJson(baseBytes, pmDoc);
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const docXml = await outZip.file("word/document.xml")!.async("string");
+    expect(docXml).toContain("<wp:posOffset>1143000</wp:posOffset>");
+    expect(docXml).toContain("<wp:posOffset>-228600</wp:posOffset>");
+    expect(docXml).toContain("margin-left:60.00pt;margin-top:27.00pt");
+
+    const reparsed = await parseDocx(patched.bytes);
+    const rePm = docxModelToPmJson(reparsed);
+    const flat: Array<{ type?: string; attrs?: Record<string, unknown> }> = [];
+    const walk = (n: { type?: string; attrs?: Record<string, unknown>; content?: unknown[] }) => {
+      flat.push(n);
+      if (Array.isArray(n.content)) for (const c of n.content) walk(c as never);
+    };
+    walk(rePm.doc as never);
+
+    const img = flat.find((n) => n.type === "image");
+    const tb = flat.find((n) => n.type === "protectedDocxObject" && n.attrs?.docxProtectedKind === "textbox");
+    expect(img?.attrs?.ooxmlWrap).toBe("front");
+    expect(img?.attrs?.layoutOffsetX).toBe(120);
+    expect(img?.attrs?.layoutOffsetY).toBe(-24);
+    expect(tb?.attrs?.ooxmlWrap).toBe("behind");
+    expect(tb?.attrs?.layoutOffsetX).toBe(80);
+    expect(tb?.attrs?.layoutOffsetY).toBe(36);
   });
 });

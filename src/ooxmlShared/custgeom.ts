@@ -8,7 +8,14 @@
  * declared w/h; arcTo is converted to cubic beziers; gdLst/avLst formulas are
  * evaluated first so pt/arcTo can reference them.
  */
-import type { CustomGeometry } from '../pptx-parser/types'
+export interface CustomGeometry {
+  /** Main fill+stroke path */
+  path?: string
+  /** stroke="0" subpath: fill only (e.g. the pie sector of arc shapes) */
+  fillPath?: string
+  /** fill="none" subpath: stroke only (e.g. guide arcs) */
+  strokePath?: string
+}
 
 // Tag matcher tolerating '>' inside attribute values (same pattern as scan.ts)
 const TAG_RE = /<\/?(?:[^<>"']|"[^"]*"|'[^']*')*>/g

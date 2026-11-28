@@ -119,11 +119,11 @@ const CURATED_22_SHAPES: ReadonlyArray<{ preset: string; label: string; glyph: s
   { preset: "cloudCallout", label: "云形标注", glyph: "☁" },
 ];
 const MODERN_COVER_PRESETS = [
-  { id: "minimal", label: "极简封面", title: "文档标题", subtitle: "副标题与核心摘要", author: "作者 · Binder" },
-  { id: "business", label: "商务封面", title: "2026 年度商业分析报告", subtitle: "季度复盘与增长策略", author: "战略分析部" },
-  { id: "academic", label: "学术封面", title: "研究论文题目", subtitle: "Abstract / 关键研究结论", author: "研究者 · 实验室" },
-  { id: "sidebar", label: "侧线封面", title: "项目技术方案书", subtitle: "架构设计与演进路线", author: "研发团队" },
-  { id: "darkblock", label: "深色块封面", title: "产品发布白皮书", subtitle: "版本亮点与能力矩阵", author: "产品中心" },
+  { id: "minimal", coverStyle: "minimal" as const, accentColor: "#0F172A", label: "极简封面", title: "文档标题", subtitle: "副标题与核心摘要", author: "作者 · Binder" },
+  { id: "business", coverStyle: "accent" as const, accentColor: "#156082", label: "商务封面", title: "2026 年度商业分析报告", subtitle: "季度复盘与增长策略", author: "战略分析部" },
+  { id: "academic", coverStyle: "academic" as const, accentColor: "#1E3A5F", label: "学术封面", title: "研究论文题目", subtitle: "Abstract / 关键研究结论", author: "研究者 · 实验室" },
+  { id: "sidebar", coverStyle: "accent" as const, accentColor: "#0F766E", label: "侧线封面", title: "项目技术方案书", subtitle: "架构设计与演进路线", author: "研发团队" },
+  { id: "darkblock", coverStyle: "darkblock" as const, accentColor: "#156082", label: "深色块封面", title: "产品发布白皮书", subtitle: "版本亮点与能力矩阵", author: "产品中心" },
 ] as const;
 const LINE_SPACINGS = ["1", "1.15", "1.5", "2", "2.5", "3"] as const;
 const SPACE_PT_OPTIONS = ["0pt", "4pt", "6pt", "8pt", "12pt", "18pt", "24pt"] as const;
@@ -955,8 +955,6 @@ export function EditorToolbar({
   const [ribbonPinned, setRibbonPinned] = useState(false);
   const [textToolsOpen, setTextToolsOpen] = useState(false);
   const [colorPop, setColorPop] = useState<RibbonColorPop | null>(null);
-  const [printNotice, setPrintNotice] = useState(false);
-  const printNoticeTimer = useRef<number | null>(null);
   const [formulaLatex, setFormulaLatex] = useState("E = mc^2");
   const [formulaDisplay, setFormulaDisplay] = useState<"inline" | "block">("inline");
   const [showWorkspaceImagePicker, setShowWorkspaceImagePicker] = useState(false);
@@ -1172,7 +1170,6 @@ export function EditorToolbar({
   }, [editor]);
 
   useEffect(() => () => {
-    if (printNoticeTimer.current !== null) window.clearTimeout(printNoticeTimer.current);
   }, []);
 
   // 功能区只展开一个；图钉固定后不因外部点击/Esc 收起。颜色盘不抢编辑选区。
@@ -1263,7 +1260,7 @@ export function EditorToolbar({
     onToggleHeaderFooter?.(true);
   };
 
-  const ribbonContext = detectRibbonContext(editor);
+  const ribbonContext = detectRibbonContext(editor, editFormat);
   const inImageCtx = ribbonContext.imagePos !== null;
   const inFnPlotCtx = ribbonContext.fnPlotPos !== null;
   const inVisualCtx = ribbonContext.visualPos !== null;
@@ -1399,6 +1396,7 @@ export function EditorToolbar({
     else chain().unsetHighlight().run();
     setColorPop(null);
   };
+  const isDocx = editFormat === "html";
   const isMarkdown = editFormat === "markdown";
   const isPlainText = editFormat === "text";
   const sourceFormat = isMarkdown ? "Markdown" : editFormat === "html_file" ? "HTML" : null;
@@ -2424,24 +2422,18 @@ export function EditorToolbar({
             onClick={() => { void saveCurrent(); }}
           />
           {exportMenu}
-          <RibbonIconButton
-            icon="print"
-            title="打印（占位）"
-            onClick={() => {
-              if (printNoticeTimer.current !== null) window.clearTimeout(printNoticeTimer.current);
-              setPrintNotice(true);
-              printNoticeTimer.current = window.setTimeout(() => {
-                setPrintNotice(false);
-                printNoticeTimer.current = null;
-              }, 2200);
-            }}
-          />
+          {onExport && exportTargets?.includes("pdf") && (
+            <RibbonIconButton
+              icon="print"
+              title="打印 / 输出 PDF"
+              onClick={() => { void onExport("pdf"); }}
+            />
+          )}
           {saveState !== "idle" && (
             <span className={"ed-rb-save-state " + saveState} role="status">
               {saveState === "saved" ? "已保存" : saveState === "error" ? `保存失败：${saveMessage}` : "正在保存"}
             </span>
           )}
-          {printNotice && <span className="ed-rb-print-state" role="status">打印占位：待接入打印流程</span>}
         </div>
 
         {!showTextRibbon ? (
@@ -2566,7 +2558,7 @@ export function EditorToolbar({
                   <>
                     <RibbonGroup label="快捷格式">
                       <div className="ed-rb-stack-compact">
-                        {!isMarkdown && (
+                        {isDocx && (
                           <RibbonIconButton
                             icon="painter"
                             title="格式刷"
@@ -2585,7 +2577,7 @@ export function EditorToolbar({
                     <RibbonGroup label="字体" ariaLabel="文字格式">
                       <div className="ed-rb-row" style={{ gap: 4 }}>
                         <div className="ed-rb-stack">
-                          {!isMarkdown && (
+                          {isDocx && (
                             <div className="ed-rb-row">
                               <RibbonSplitCaret
                                 title="字体选择"
@@ -3144,7 +3136,7 @@ export function EditorToolbar({
 
                     <RibbonGroup label="样式">
                       <div className="ed-rb-row">
-                        {isMarkdown && (
+                        {!isDocx && (
                           <label className="ed-rb-field">
                             <select aria-label="块类型" value={currentBlockValue} onChange={(event) => applyBlockStylePreset(event.target.value)}>
                               <option value="p">正文</option>
@@ -3152,7 +3144,7 @@ export function EditorToolbar({
                             </select>
                           </label>
                         )}
-                        {!isMarkdown && (
+                        {isDocx && (
                           <>
                             <button
                               type="button"
@@ -3378,13 +3370,12 @@ export function EditorToolbar({
                                     disabled={hasCoverPage}
                                     onMouseDown={(e) => e.preventDefault()}
                                     onClick={(e) => {
-                                      editor.chain().focus().insertContentAt(0, {
-                                        type: "coverPage",
-                                        content: [
-                                          { type: "heading", attrs: { level: 1, textAlign: "center" }, content: [{ type: "text", text: cp.title }] },
-                                          { type: "paragraph", attrs: { textAlign: "center" }, content: [{ type: "text", text: cp.subtitle }] },
-                                          { type: "paragraph", attrs: { textAlign: "center" }, content: [{ type: "text", text: cp.author }] },
-                                        ],
+                                      editor.chain().focus().insertCoverPage({
+                                        coverStyle: cp.coverStyle,
+                                        accentColor: cp.accentColor,
+                                        title: cp.title,
+                                        subtitle: cp.subtitle,
+                                        author: cp.author,
                                       }).run();
                                       e.currentTarget.closest("details")?.removeAttribute("open");
                                     }}
@@ -3410,7 +3401,11 @@ export function EditorToolbar({
                                       });
                                       if (coverRange) {
                                         const range = coverRange as { from: number; to: number };
-                                        editor.view.dispatch(editor.state.tr.delete(range.from, range.to));
+                                        editor.view.dispatch(
+                                          editor.state.tr
+                                            .delete(range.from, range.to)
+                                            .setMeta("allowProtectedMutation", true),
+                                        );
                                       }
                                       e.currentTarget.closest("details")?.removeAttribute("open");
                                     }}
@@ -3766,10 +3761,10 @@ export function EditorToolbar({
                       </div>
                     </RibbonGroup>
 
-                    {(editFormat === "html" || (!isMarkdown && onOpenNotesPanel)) && (
+                    {isDocx && (
                       <RibbonGroup label="结构与页眉">
                         <div className="ed-rb-row">
-                          {editFormat === "html" && (
+                          {isDocx && (
                             <RibbonBigButton
                               icon="headerFooter"
                               label="页眉页脚"
@@ -3779,7 +3774,7 @@ export function EditorToolbar({
                             />
                           )}
                           <div className="ed-rb-stack">
-                            {editFormat === "html" && (
+                            {isDocx && (
                               <div className="ed-rb-row">
                                 <RibbonMedButton icon="toc" label="目录" title="插入目录" onClick={insertTableOfContents} />
                                 <RibbonMenu icon="caption" title="插入自动编号题注" label="题注">
@@ -3814,7 +3809,7 @@ export function EditorToolbar({
                                 </RibbonMenu>
                               </div>
                             )}
-                            {!isMarkdown && onOpenNotesPanel && (
+                            {isDocx && onOpenNotesPanel && (
                               <div className="ed-rb-row">
                                 <RibbonMedButton icon="footnote" label="脚注/尾注" title="打开脚注与尾注编辑面板" onClick={onOpenNotesPanel} />
                               </div>
@@ -3824,7 +3819,7 @@ export function EditorToolbar({
                       </RibbonGroup>
                     )}
 
-                    {!isMarkdown && (
+                    {isDocx && (
                       <RibbonGroup label="公式与符号">
                         <div className="ed-rb-stack">
                           <div className="ed-rb-row">

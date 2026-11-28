@@ -1,18 +1,23 @@
 import { ZOOM, stepZoom, formatZoom } from "../ed/zoom";
 import { TbBtn, Sep } from "../ed/edToolbarParts";
-import { isNativeDocxPreview } from "../../services/docService";
+import { isNativeDraftablePreview, nativeDraftPath } from "../../services/edDraft";
 import { useWsStore } from "../../store/wsStore";
 
 type PreviewMode = "pdf" | "video" | "audio" | "image" | "table" | "pptx" | "docx";
 
-/** 是否原生 docx 预览（可「创建编辑草稿 / 打开编辑草稿」）。 */
+/** 是否原生 docx / pptx / xlsx 预览（可「创建编辑草稿 / 打开编辑草稿」，原件只读不改写）。 */
 export function canCreateDraft(path: string): boolean {
-  return isNativeDocxPreview(path);
+  return isNativeDraftablePreview(path);
 }
 
 /** 根据原生 `.docx` 相对路径计算同目录编辑草稿路径。 */
 export function draftPathForNativeDocx(path: string): string {
   return `${path.replace(/\.docx$/i, "")}.draft.docx`;
+}
+
+/** 根据原生 `.docx` / `.pptx` / `.xlsx` 相对路径计算同目录编辑草稿路径（BDocx / BPptx / BXlsx）。 */
+export function draftPathForNativePreview(path: string): string {
+  return nativeDraftPath(path);
 }
 
 /**
@@ -48,10 +53,10 @@ export function PrvToolbar({
   onOpenExternal?: () => void;
 }) {
   const { docs } = useWsStore();
-  const expectedDraftPath = draftPathForNativeDocx(path);
+  const expectedDraftPath = draftPathForNativePreview(path);
   const draftExists = hasDraft ?? docs.some((d) => !d.isDir && d.relPath === expectedDraftPath);
   const draftButtonLabel = draftExists ? "打开编辑草稿" : "创建编辑草稿";
-  const canCreate = mode === "docx" && canCreateDraft(path);
+  const canCreate = (mode === "docx" || mode === "pptx" || mode === "table") && canCreateDraft(path);
   // 缩放只属于查看；PDF 由 iframe 内原生查看器控制。
   const canZoom = mode === "image" || mode === "table" || mode === "pptx" || mode === "docx";
 

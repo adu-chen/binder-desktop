@@ -5,7 +5,7 @@ import type {
   ResolvedPos,
   Schema,
 } from "@tiptap/pm/model";
-import { Fragment } from "@tiptap/pm/model";
+import { Fragment, Slice } from "@tiptap/pm/model";
 import type { EditorState, SelectionBookmark, Transaction } from "@tiptap/pm/state";
 import type { Step } from "@tiptap/pm/transform";
 
@@ -306,4 +306,92 @@ export function changedRangeOfTransaction(tr: Transaction): { from: number; to: 
     });
   });
   return from <= to ? { from, to } : null;
+}
+
+// ── 非 DOCX 格式粘贴净化（ED-FORMAT-TEXT-MD-HTML-01） ─────────────────────────
+
+const MARKDOWN_SAFE_MARKS = new Set(["bold", "italic", "strike", "code", "link"]);
+
+const MARKDOWN_STRIPPED_BLOCK_ATTRS = new Set([
+  "textAlign",
+  "textAlignLast",
+  "lineHeight",
+  "marginLeft",
+  "marginRight",
+  "textIndent",
+  "spaceBefore",
+  "spaceAfter",
+  "backgroundColor",
+  "borderTop",
+  "borderBottom",
+  "borderLeft",
+  "borderRight",
+  "pageBreakBefore",
+  "keepWithNext",
+  "bulletStyle",
+  "colwidth",
+  "repeatHeader",
+]);
+
+function stripAttrsForFormat(
+  node: PmNode,
+  editFormat: "markdown" | "html_file",
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...node.attrs };
+  for (const key of Object.keys(next)) {
+    if (key.startsWith("ooxml") || key.startsWith("docx")) {
+      next[key] = null;
+      continue;
+    }
+    if (editFormat === "markdown") {
+      if (MARKDOWN_STRIPPED_BLOCK_ATTRS.has(key)) {
+        next[key] = null;
+      } else if (node.type.name === "orderedList" && key === "type") {
+        next[key] = null;
+      } else if (node.type.name === "image" && (key === "width" || key === "height" || key === "display")) {
+        next[key] = key === "display" ? "inline" : null;
+      }
+    }
+  }
+  return next;
+}
+
+/** 按目标文档格式净化粘贴片段：Markdown 剥离不可保存的标记与 DOCX 样式属性；HTML 剥离 OOXML 残留属性。 */
+export function sanitizeFragmentForFormat(
+  fragment: PmFragment,
+  editFormat: "markdown" | "html_file",
+): PmFragment {
+  const mapped: PmNode[] = [];
+  fragment.forEach((node) => {
+    if (node.isText) {
+      const marks = editFormat === "markdown"
+        ? node.marks.filter((mark) => MARKDOWN_SAFE_MARKS.has(mark.type.name))
+        : node.marks;
+      mapped.push(node.mark(marks));
+      return;
+    }
+    const content = sanitizeFragmentForFormat(node.content, editFormat);
+    const cleanedAttrs = stripAttrsForFormat(node, editFormat);
+    const marks = editFormat === "markdown"
+      ? node.marks.filter((mark) => MARKDOWN_SAFE_MARKS.has(mark.type.name))
+      : node.marks;
+    try {
+      mapped.push(node.type.create(cleanedAttrs, content, marks));
+    } catch {
+      mapped.push(node.copy(content));
+    }
+  });
+  return Fragment.from(mapped);
+}
+
+/** 对 ProseMirror 粘贴 Slice 执行格式安全净化（防止 Markdown 粘贴触发 ED_MARKDOWN_UNSUPPORTED_MODEL）。 */
+export function sanitizeSliceForFormat(
+  slice: Slice,
+  editFormat: "markdown" | "html_file",
+): Slice {
+  return new Slice(
+    sanitizeFragmentForFormat(slice.content, editFormat),
+    slice.openStart,
+    slice.openEnd,
+  );
 }

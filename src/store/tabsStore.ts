@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { edStore, isDirtyTabState } from "./edStore";
+import { clearExternalSession, isExternalSessionDirty } from "../services/edSessionAdapter";
 
 /**
  * center 标签栏状态（视图层导航态 · X-FORBID-007）。
@@ -106,7 +107,10 @@ export const tabsStore = {
     if (idx === -1) return false;
     const closing = state.tabs[idx];
     const session = closing.kind === "doc" ? edStore.getSnapshot().sessions[closing.path] : undefined;
-    if (!options.force && session && isDirtyTabState(session.tabState)) {
+    const isDirty =
+      closing.kind === "doc" &&
+      ((session && isDirtyTabState(session.tabState)) || isExternalSessionDirty(closing.path));
+    if (!options.force && isDirty) {
       pendingCloseTabId = closing.id;
       emit();
       return false;
@@ -119,11 +123,12 @@ export const tabsStore = {
     const activeTabId = wasActive ? neighborId(tabs, idx) : state.activeTabId;
     setState({ tabs, activeTabId });
     if (closing.kind === "doc") {
-      if (options.force || (session && isDirtyTabState(session.tabState))) {
+      if (options.force || isDirty) {
         edStore.discardSession(closing.path);
       } else {
         edStore.closeSession(closing.path);
       }
+      clearExternalSession(closing.path);
     }
     if (wasActive && activeTabId) {
       const next = tabs.find((t) => t.id === activeTabId);
