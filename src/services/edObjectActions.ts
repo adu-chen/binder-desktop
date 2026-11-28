@@ -11,6 +11,7 @@ export type ObjectKind =
   | "columnChart"
   | "callout"
   | "image"
+  | "math"
   | "coverPage"
   | "tocBlock"
   | "protectedDocxObject";
@@ -46,6 +47,7 @@ const KIND_ACTIONS: Record<ObjectKind, ObjectActionId[]> = {
   callout: ["moveUp", "moveDown", "duplicate", "delete", "properties"],
   table: ["selectAll", "moveUp", "moveDown", "duplicate", "delete", "properties"],
   image: ["moveUp", "moveDown", "duplicate", "delete", "properties"],
+  math: ["delete"],
   coverPage: ["properties"],
   tocBlock: ["properties"],
   protectedDocxObject: ["moveUp", "moveDown", "duplicate", "delete", "properties"],
@@ -57,6 +59,7 @@ const KIND_BY_NODE: Record<string, ObjectKind> = {
   columnChart: "columnChart",
   callout: "callout",
   image: "image",
+  math: "math",
   coverPage: "coverPage",
   tocBlock: "tocBlock",
   protectedDocxObject: "protectedDocxObject",

@@ -51,6 +51,7 @@ import {
   TABLE_STYLE_PRESETS,
 } from "./ObjectPropertiesPanel";
 import { runEdCommand } from "./edCommands";
+import { setObjectWrapMode, type ObjectWrapMode } from "../../services/edObjectCommands";
 import { ToolIcon, type ToolIconName } from "./editorToolbarIcons";
 import {
   buildSvgFromFunctionPlotSpec,
@@ -133,9 +134,13 @@ const CELL_SHADING_PRESETS = [
 
 const FNPLOT_STROKE_WIDTHS = [1, 1.5, 2, 2.5, 3, 4, 5] as const;
 
-/** 从当前选区计算激活的动态上下文对象状态（纯函数）。 */
-export function detectRibbonContext(editor: Editor | null): RibbonContextState {
-  if (!editor || editor.isDestroyed || !editor.state?.selection) {
+/** 从当前选区计算激活的动态上下文对象状态（纯函数）。
+ *  非 DOCX 格式仅开放安全子集（如代码块），屏蔽 DOCX 专属对象样式面板，避免向 Markdown/HTML/TXT 写入非法属性。 */
+export function detectRibbonContext(
+  editor: Editor | null,
+  editFormat: "html" | "markdown" | "html_file" | "text" = "html",
+): RibbonContextState {
+  if (!editor || editor.isDestroyed || !editor.state?.selection || editFormat === "text") {
     return {
       inTable: false,
       imagePos: null,
@@ -151,6 +156,7 @@ export function detectRibbonContext(editor: Editor | null): RibbonContextState {
       chartPos: null,
     };
   }
+  const isDocx = editFormat === "html";
   const sel = editor.state.selection;
   let inTable = false;
   let imagePos: number | null = null;
@@ -213,6 +219,22 @@ export function detectRibbonContext(editor: Editor | null): RibbonContextState {
     }
   }
 
+  if (!isDocx) {
+    return {
+      inTable: false,
+      imagePos: null,
+      fnPlotPos: null,
+      visualPos: null,
+      mathPos: null,
+      calloutPos: null,
+      tocPos: null,
+      coverPos: null,
+      codeBlockPos,
+      shapePos: null,
+      textboxPos: null,
+      chartPos: null,
+    };
+  }
   return { inTable, imagePos, fnPlotPos, visualPos, mathPos, calloutPos, tocPos, coverPos, codeBlockPos, shapePos, textboxPos, chartPos };
 }
 
@@ -236,6 +258,20 @@ function patchPaperStyleProp(paperStyle: string, prop: string, value: string | n
     entries.push(`${prop}:${value}`);
   }
   return entries.join("; ");
+}
+
+function applyRibbonObjectWrap(editor: Editor, pos: number, wrapVal: string, keepNodeSelection = true): void {
+  const tr = editor.state.tr;
+  const res = setObjectWrapMode(tr, pos, wrapVal as ObjectWrapMode);
+  if (!res.ok) return;
+  if (keepNodeSelection) {
+    try {
+      tr.setSelection(NodeSelection.create(tr.doc, res.nextPos));
+    } catch {
+      // ignore
+    }
+  }
+  editor.view.dispatch(tr);
 }
 
 /** 统一分组容器：与常驻 RibbonGroup 共享同一套 ed-rb-group + 底部极细组名样式。 */
@@ -1007,7 +1043,7 @@ function FunctionPlotContextualPanel({
               value={currentWrap}
               width={106}
               options={IMAGE_WRAP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
-              onChange={(val) => updateImgAttrs({ ooxmlWrap: val || null })}
+              onChange={(val) => applyRibbonObjectWrap(editor, pos, val)}
             />
           </div>
           <div className="ed-rb-row">
@@ -1491,20 +1527,35 @@ const COVER_STYLE_PRESETS = [
   { id: "accent", label: "商务色条", shortLabel: "商务" },
   { id: "academic", label: "学术论文", shortLabel: "学术" },
   { id: "minimal", label: "极简留白", shortLabel: "极简" },
+  { id: "darkblock", label: "深色横幅", shortLabel: "深色块" },
 ] as const;
 
-/** 封面页动态上下文面板（4 分组：封面版式 / 主题色 / 选项 / 管理）。 */
+const COVER_ACCENT_SWATCHES = [
+  { color: "#156082", label: "商务深蓝" },
+  { color: "#1E3A5F", label: "学术藏青" },
+  { color: "#0F766E", label: "青黛绿" },
+  { color: "#B45309", label: "琥珀棕" },
+  { color: "#991B1B", label: "深砖红" },
+  { color: "#1E293B", label: "石墨黑" },
+] as const;
+
+/** 封面页动态上下文面板（4 分组：封面版式 / 主题色 / 对齐与选项 / 管理）。 */
 function CoverContextualPanel({ editor, pos }: { editor: Editor; pos: number }) {
   const coverNode = editor.state.doc.nodeAt(pos);
   if (!coverNode || coverNode.type.name !== "coverPage") return null;
   const coverStyle = String(coverNode.attrs.coverStyle || "classic");
   const accentColor = String(coverNode.attrs.accentColor || "#156082").toUpperCase();
+  const coverAlign = String(coverNode.attrs.coverAlign || "auto");
   const breakAfter = coverNode.attrs.breakAfter !== false;
 
   const updateCover = (patch: Record<string, unknown>) => {
     const fresh = editor.state.doc.nodeAt(pos);
     if (!fresh || fresh.type.name !== "coverPage") return;
-    editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...fresh.attrs, ...patch }));
+    editor.view.dispatch(
+      editor.state.tr
+        .setNodeMarkup(pos, undefined, { ...fresh.attrs, ...patch })
+        .setMeta("allowProtectedMutation", true),
+    );
   };
 
   const setTodayDate = () => {
@@ -1527,7 +1578,11 @@ function CoverContextualPanel({ editor, pos }: { editor: Editor; pos: number }) 
   const deleteCover = () => {
     const fresh = editor.state.doc.nodeAt(pos);
     if (!fresh || fresh.type.name !== "coverPage") return;
-    editor.view.dispatch(editor.state.tr.delete(pos, pos + fresh.nodeSize));
+    editor.view.dispatch(
+      editor.state.tr
+        .delete(pos, pos + fresh.nodeSize)
+        .setMeta("allowProtectedMutation", true),
+    );
     editor.view.focus();
   };
 
@@ -1545,12 +1600,33 @@ function CoverContextualPanel({ editor, pos }: { editor: Editor; pos: number }) 
               title={`应用「${preset.label}」封面版式`}
               aria-label={`套用 ${preset.label}`}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => updateCover({ coverStyle: preset.id })}
+              onClick={() => updateCover({ coverStyle: preset.id, coverAlign: "auto" })}
             >
-              <span className="ed-hf-template-mini" aria-hidden="true">
-                <i className="ed-hf-mini-top is-on" style={{ background: preset.id === "accent" ? accentColor : "#334155" }} />
+              <span
+                className="ed-hf-template-mini"
+                aria-hidden="true"
+                style={
+                  preset.id === "accent"
+                    ? { borderLeft: `3px solid ${accentColor}` }
+                    : preset.id === "academic"
+                      ? { borderTop: `2px solid ${accentColor}`, borderBottom: `1.5px solid ${accentColor}` }
+                      : undefined
+                }
+              >
+                <i
+                  className="ed-hf-mini-top is-on"
+                  style={
+                    preset.id === "darkblock"
+                      ? { height: 9, background: accentColor }
+                      : preset.id === "minimal"
+                        ? { width: "45%", background: accentColor }
+                        : preset.id === "classic"
+                          ? { width: "70%", margin: "0 auto", background: accentColor }
+                          : { background: "#334155" }
+                  }
+                />
                 <i className="ed-hf-mini-body" />
-                <i className="ed-hf-mini-bot is-on" />
+                <i className="ed-hf-mini-bot is-on" style={preset.id === "minimal" || preset.id === "accent" ? { margin: 0, width: "50%" } : undefined} />
               </span>
               <span className="ed-hf-template-name">{preset.shortLabel}</span>
             </button>
@@ -1559,21 +1635,61 @@ function CoverContextualPanel({ editor, pos }: { editor: Editor; pos: number }) 
       </CtxGroup>
 
       <CtxGroup label="主题色">
-        <div className="ed-rb-row">
-          <label className="ed-rb-field" title="封面主题色">
-            <ToolIcon name="pageColor" size={14} />
-            <input
-              type="color"
-              aria-label="封面主题色"
-              value={accentColor}
-              onChange={(e) => updateCover({ accentColor: e.target.value.toUpperCase() })}
-            />
-          </label>
+        <div className="ed-rb-stack">
+          <div className="ed-cover-swatches" role="group" aria-label="封面快捷主题色">
+            {COVER_ACCENT_SWATCHES.map((sw) => (
+              <button
+                key={sw.color}
+                type="button"
+                className={`ed-cover-swatch${accentColor === sw.color ? " is-active" : ""}`}
+                style={{ background: sw.color }}
+                title={`主题色：${sw.label} (${sw.color})`}
+                aria-label={`主题色 ${sw.label}`}
+                aria-pressed={accentColor === sw.color}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => updateCover({ accentColor: sw.color })}
+              />
+            ))}
+          </div>
+          <div className="ed-rb-row">
+            <label className="ed-rb-field" title="自定义封面主题色">
+              <ToolIcon name="pageColor" size={14} />
+              <input
+                type="color"
+                aria-label="封面主题色"
+                value={accentColor}
+                onChange={(e) => updateCover({ accentColor: e.target.value.toUpperCase() })}
+              />
+            </label>
+          </div>
         </div>
       </CtxGroup>
 
-      <CtxGroup label="选项">
+      <CtxGroup label="对齐与选项">
         <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <CtxIconBtn
+              icon="alignLeft"
+              title="封面左对齐"
+              ariaLabel="封面左对齐"
+              active={coverAlign === "left"}
+              onClick={() => updateCover({ coverAlign: coverAlign === "left" ? "auto" : "left" })}
+            />
+            <CtxIconBtn
+              icon="alignCenter"
+              title="封面居中对齐"
+              ariaLabel="封面居中对齐"
+              active={coverAlign === "center"}
+              onClick={() => updateCover({ coverAlign: coverAlign === "center" ? "auto" : "center" })}
+            />
+            <CtxIconBtn
+              icon="alignRight"
+              title="封面右对齐"
+              ariaLabel="封面右对齐"
+              active={coverAlign === "right"}
+              onClick={() => updateCover({ coverAlign: coverAlign === "right" ? "auto" : "right" })}
+            />
+          </div>
           <div className="ed-rb-row">
             <CtxMedBtn
               icon="pageBreak"
@@ -1582,8 +1698,6 @@ function CoverContextualPanel({ editor, pos }: { editor: Editor; pos: number }) 
               active={breakAfter}
               onClick={() => updateCover({ breakAfter: !breakAfter })}
             />
-          </div>
-          <div className="ed-rb-row">
             <CtxMedBtn
               icon="date"
               label="设为今日"
@@ -1921,7 +2035,7 @@ function VisualDiagramContextualPanel({
               value={currentWrap}
               width={106}
               options={IMAGE_WRAP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
-              onChange={(val) => updateImgAttrs({ ooxmlWrap: val || null })}
+              onChange={(val) => applyRibbonObjectWrap(editor, pos, val)}
             />
           </div>
           <div className="ed-rb-row">
@@ -2259,6 +2373,17 @@ function ShapeContextualPanel({
                 onChange={(e) => updateShape({ height: Math.max(20, Math.min(1000, Number(e.target.value) || 90)) })}
               />
             </label>
+          </div>
+          <div className="ed-rb-row">
+            <RibbonDropdown
+              icon="wrapText"
+              title="形状文字环绕方式"
+              ariaLabel="形状文字环绕方式"
+              value={String(sa.ooxmlWrap ?? "")}
+              width={92}
+              options={IMAGE_WRAP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+              onChange={(val) => applyRibbonObjectWrap(editor, pos, val)}
+            />
           </div>
           <div className="ed-rb-row">
             <label className="ed-rb-field" title="精确旋转角度（0–359°）">
@@ -3302,7 +3427,7 @@ export function RibbonContextualPanels({
                 value={currentWrap}
                 width={102}
                 options={IMAGE_WRAP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
-                onChange={(val) => updateImg({ ooxmlWrap: val || null })}
+                onChange={(val) => applyRibbonObjectWrap(editor, context.imagePos!, val)}
               />
             </div>
             <div className="ed-rb-row">
@@ -3608,6 +3733,10 @@ export function RibbonContextualPanels({
       const curBorderW = curBorderWidthMatch ? curBorderWidthMatch[1] : "1";
       const curBorderStyle = curBorderStyleMatch ? curBorderStyleMatch[1].toLowerCase() : "solid";
       const curRadius = curRadiusMatch ? curRadiusMatch[1] : "0";
+      const curWrap = String(tbNode.attrs.ooxmlWrap ?? "");
+      const updateTextBoxWrap = (wrapVal: string) => {
+        applyRibbonObjectWrap(editor, pos, wrapVal, false);
+      };
       return (
         <>
           <CtxGroup label="文本框样式">
@@ -3709,12 +3838,24 @@ export function RibbonContextualPanels({
             </div>
           </CtxGroup>
           <CtxGroup label="文本框尺寸">
-            <div className="ed-rb-row">
-              <label className="ed-rb-field">
-                <span>宽</span>
-                <input
-                  type="number"
-                  aria-label="文本框宽度"
+            <div className="ed-rb-stack">
+              <div className="ed-rb-row">
+                <RibbonDropdown
+                  icon="wrapText"
+                  title="文本框文字环绕方式"
+                  ariaLabel="文本框文字环绕方式"
+                  value={curWrap}
+                  width={92}
+                  options={IMAGE_WRAP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+                  onChange={updateTextBoxWrap}
+                />
+              </div>
+              <div className="ed-rb-row">
+                <label className="ed-rb-field">
+                  <span>宽</span>
+                  <input
+                    type="number"
+                    aria-label="文本框宽度"
                   min={80}
                   max={800}
                   style={{ width: 64 }}
@@ -3744,6 +3885,7 @@ export function RibbonContextualPanels({
                 />
                 <span>px</span>
               </label>
+            </div>
             </div>
           </CtxGroup>
         </>
@@ -4137,6 +4279,17 @@ export function RibbonContextualPanels({
                 title="图表右对齐"
                 active={align === "right"}
                 onClick={() => updateChart({ align: "right" })}
+              />
+            </div>
+            <div className="ed-rb-row">
+              <RibbonDropdown
+                icon="wrapText"
+                title="图表文字环绕方式"
+                ariaLabel="图表文字环绕方式"
+                value={String(chartNode.attrs.ooxmlWrap ?? "")}
+                width={92}
+                options={IMAGE_WRAP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+                onChange={(val) => applyRibbonObjectWrap(editor, pos, val)}
               />
             </div>
             <div className="ed-rb-row">

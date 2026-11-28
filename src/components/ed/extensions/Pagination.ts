@@ -1064,6 +1064,48 @@ function measureTableFlowBlock(
   };
 }
 
+/**
+ * 浮动/浮层对象的分页测量守卫（ED-X-R-09 Phase 3）：
+ * - front / behind 浮层脱离文档流，返回零占位区间 [lastBottom, lastBottom]，避免拖拽偏移破坏单调高度差；
+ * - square-left / square-right 浮动块或含浮动图片的段落把真实底边纳入 activeFloatBottom，
+ *   确保伴随正文段落至少覆盖浮动对象底边，靠近页底时整体换页而非被分页缝截断。
+ */
+export function resolveLayoutAwareExtent(params: {
+  wrapMode: string | null;
+  top: number;
+  bottom: number;
+  floatedChildBottom: number | null;
+  lastBottom: number;
+  activeFloatBottom: number;
+}): { top: number; bottom: number; nextLastBottom: number; nextActiveFloatBottom: number } {
+  const { wrapMode, top, bottom, floatedChildBottom, lastBottom, activeFloatBottom } = params;
+  if (wrapMode === "front" || wrapMode === "behind") {
+    return {
+      top: lastBottom,
+      bottom: lastBottom,
+      nextLastBottom: lastBottom,
+      nextActiveFloatBottom: activeFloatBottom,
+    };
+  }
+  const isSideFloat = wrapMode === "square-left" || wrapMode === "square-right";
+  const effectiveFloatBottom = Math.max(
+    activeFloatBottom,
+    isSideFloat ? bottom : 0,
+    floatedChildBottom ?? 0,
+  );
+  const effectiveBottom =
+    effectiveFloatBottom > bottom && (isSideFloat || floatedChildBottom !== null || top < effectiveFloatBottom)
+      ? effectiveFloatBottom
+      : bottom;
+  const nextActiveFloatBottom = top >= effectiveFloatBottom ? 0 : effectiveFloatBottom;
+  return {
+    top,
+    bottom: effectiveBottom,
+    nextLastBottom: Math.max(lastBottom, effectiveBottom),
+    nextActiveFloatBottom,
+  };
+}
+
 /** 测量视觉流并直接生成 position 型分页方案。
  *  先以位置差分取得所有 Block 高度，只对当前页实际放不下的顶层普通段落启动自然视觉行定位。
  *  调用方在同一 rAF 内只撤下旧 paragraph-line widget；Block 页缝一直保留并从坐标中扣除。
@@ -1109,6 +1151,7 @@ function measurePaginationPlan(
 
   const blocks: MeasurableBlock[] = [];
   let lastBottom = 0;
+  let activeFloatBottom = 0;
   let lastDom: HTMLElement | null = null;
   // 展平遍历：容器块（orderedList/bulletList）透明，listItem 直接参与测量。
   const flat=flattenBlocks(doc);
@@ -1125,16 +1168,35 @@ function measurePaginationPlan(
       return;
     }
     const rect = dom.getBoundingClientRect();
-    const top = rect.top / scale;
-    const bottom = rect.bottom / scale;
+    const rawTop = rect.top / scale;
+    const rawBottom = rect.bottom / scale;
+    const wrapMode = dom.dataset.ooxmlWrap ?? null;
+    const floatedChild =
+      !wrapMode
+        ? dom.querySelector<HTMLElement>(
+            ':scope > .ed-img-view[data-ooxml-wrap="square-left"], :scope > .ed-img-view[data-ooxml-wrap="square-right"]',
+          )
+        : null;
+    const floatedChildBottom = floatedChild ? floatedChild.getBoundingClientRect().bottom / scale : null;
+    const resolved = resolveLayoutAwareExtent({
+      wrapMode,
+      top: rawTop,
+      bottom: rawBottom,
+      floatedChildBottom,
+      lastBottom,
+      activeFloatBottom,
+    });
     blocks.push({
       node,
       pos,
       dom,
-      extent: { pos, endPos: pos + node.nodeSize, top, bottom },
+      extent: { pos, endPos: pos + node.nodeSize, top: resolved.top, bottom: resolved.bottom },
     });
-    lastBottom = bottom;
-    lastDom = dom;
+    lastBottom = resolved.nextLastBottom;
+    activeFloatBottom = resolved.nextActiveFloatBottom;
+    if (wrapMode !== "front" && wrapMode !== "behind") {
+      lastDom = dom;
+    }
   });
   // marginBottom 只有末块需要——大文档（数千块）逐块 getComputedStyle 是主要卡顿源之一（2026-07-04）。
   const lastMb = lastDom ? parseFloat(window.getComputedStyle(lastDom).marginBottom) || 0 : 0;

@@ -75,14 +75,20 @@ export const ObjectSelection = Extension.create({
   },
 });
 
+export type ObjectInteractionState = "selected" | "editing";
+
 export interface ObjectToolbarModel {
   pos: number;
   kind: ObjectKind;
   readOnly: boolean;
+  /** 容器选中态（NodeSelection）vs 内部文本编辑态（光标在文本框/提示框内部）。 */
+  interactionState: ObjectInteractionState;
+  /** 仅用于区分受保护节点中的可编辑文本框。 */
+  isTextbox?: boolean;
   actions: ObjectAction[];
 }
 
-/** 当前选区的浮动条模型：支持整对象选中（NodeSelection）及光标位于提示框/用户新建文本框内部（DOCX2-OBJECT-INTERACTION-FIX-01）。 */
+/** 当前选区的浮动条模型：区分容器选中态与内部编辑态，支持整对象选中（NodeSelection）及光标位于提示框/文本框内部。 */
 export function objectToolbarModel(state: EditorState): ObjectToolbarModel | null {
   const selection = state.selection;
   if (selection instanceof NodeSelection) {
@@ -94,11 +100,14 @@ export function objectToolbarModel(state: EditorState): ObjectToolbarModel | nul
     const readOnly =
       kind === "coverPage"
       || kind === "tocBlock"
+      || (kind === "math" && Boolean(selection.node.attrs?.sourceReadOnly))
       || ((kind === "protectedDocxObject" || Boolean(selection.node.attrs?.docxProtected)) && !isUserAuthoredTextbox);
     return {
       pos: selection.from,
       kind,
       readOnly,
+      interactionState: "selected",
+      isTextbox: isUserAuthoredTextbox || undefined,
       actions: toolbarActionsFor(kind, { readOnly }),
     };
   }
@@ -114,6 +123,8 @@ export function objectToolbarModel(state: EditorState): ObjectToolbarModel | nul
     pos: found.pos,
     kind,
     readOnly: false,
+    interactionState: "editing",
+    isTextbox: isUserAuthoredTextbox || undefined,
     actions: toolbarActionsFor(kind, { readOnly: false }),
   };
 }

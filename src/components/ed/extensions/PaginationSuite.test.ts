@@ -1117,3 +1117,59 @@ describe("Wave 3a · 分页性能三件套（FollowUpChain / paginationFastPath 
     }
   });
 });
+
+// covers: BR-ED-DATA-003
+describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", () => {
+  it("front/behind 浮层节点返回零占位单调区间，不因拖拽负偏移破坏分页高度计算", async () => {
+    const { resolveLayoutAwareExtent } = await import("./Pagination");
+    const overlay = resolveLayoutAwareExtent({
+      wrapMode: "front",
+      top: 40, // 拖拽上移到前一段上方
+      bottom: 180,
+      floatedChildBottom: null,
+      lastBottom: 220,
+      activeFloatBottom: 0,
+    });
+    expect(overlay.top).toBe(220);
+    expect(overlay.bottom).toBe(220);
+    expect(overlay.nextLastBottom).toBe(220);
+  });
+
+  it("square-left/right 浮动图片段落及伴随正文段落保留浮动底边高度，避免跨页截断", async () => {
+    const { resolveLayoutAwareExtent } = await import("./Pagination");
+    // 锚点段落自身因 float 塌缩（top=100, bottom=100），但内部浮动图片底边在 260
+    const anchorPara = resolveLayoutAwareExtent({
+      wrapMode: null,
+      top: 100,
+      bottom: 100,
+      floatedChildBottom: 260,
+      lastBottom: 100,
+      activeFloatBottom: 0,
+    });
+    expect(anchorPara.bottom).toBe(260);
+    expect(anchorPara.nextActiveFloatBottom).toBe(260);
+
+    // 伴随右侧正文段落较短（top=100, bottom=160），测量底边扩展至浮动图底边 260
+    const companionPara = resolveLayoutAwareExtent({
+      wrapMode: null,
+      top: 100,
+      bottom: 160,
+      floatedChildBottom: null,
+      lastBottom: anchorPara.nextLastBottom,
+      activeFloatBottom: anchorPara.nextActiveFloatBottom,
+    });
+    expect(companionPara.bottom).toBe(260);
+
+    // 浮动图下方的新段落（top=270 >= 260）恢复正常测量并清空 activeFloatBottom
+    const clearedPara = resolveLayoutAwareExtent({
+      wrapMode: null,
+      top: 270,
+      bottom: 320,
+      floatedChildBottom: null,
+      lastBottom: companionPara.nextLastBottom,
+      activeFloatBottom: companionPara.nextActiveFloatBottom,
+    });
+    expect(clearedPara.bottom).toBe(320);
+    expect(clearedPara.nextActiveFloatBottom).toBe(0);
+  });
+});

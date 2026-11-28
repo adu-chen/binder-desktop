@@ -1,6 +1,7 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
+import { setObjectLayoutOffset } from "../../../services/edObjectCommands";
 
 export type Column = { label: string; value: string };
 export type ChartType = "column" | "bar" | "line" | "area" | "pie" | "donut" | "scatter" | "radar";
@@ -18,6 +19,7 @@ export interface ChartSeries {
 
 export interface ChartAttrs {
   columns: Column[];
+  ooxmlWrap?: string | null;
   categories?: string[] | null;
   series?: ChartSeries[] | null;
   title?: string;
@@ -937,55 +939,12 @@ export const ColumnChart = Node.create({
       const svgHost = document.createElement("div");
       svgHost.className = "ed-chart-svg-host";
 
-      // WPS-style 3 floating quick-action buttons on top-right of selected chart
-      const quickBar = document.createElement("div");
-      quickBar.className = "ed-chart-quick-bar";
-      const quickButtons: Array<{ action: ChartQuickAction; glyph: string; title: string }> = [
-        { action: "elements", glyph: "＋", title: "图表元素（标题 / 图例 / 数据标签 / 网格线）" },
-        { action: "style", glyph: "🎨", title: "图表样式与配色" },
-        { action: "data", glyph: "📊", title: "编辑图表数据" },
-      ];
-      for (const btnSpec of quickButtons) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "ed-chart-quick-btn";
-        btn.dataset.action = btnSpec.action;
-        btn.title = btnSpec.title;
-        btn.setAttribute("aria-label", btnSpec.title);
-        btn.textContent = btnSpec.glyph;
-        btn.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        });
-        btn.addEventListener("click", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const pos = getPos();
-          if (typeof pos !== "number") return;
-          const rect = btn.getBoundingClientRect();
-          window.dispatchEvent(
-            new CustomEvent<ChartQuickActionDetail>(CHART_QUICK_ACTION_EVENT, {
-              detail: {
-                pos,
-                action: btnSpec.action,
-                rect: {
-                  left: rect.left,
-                  top: rect.top,
-                  right: rect.right,
-                  bottom: rect.bottom,
-                  width: rect.width,
-                  height: rect.height,
-                },
-              },
-            }),
-          );
-        });
-        quickBar.append(btn);
-      }
-
-      // 8-direction resize handles
+      // 8-direction resize handles (快捷操作统一由 ObjectFloatingToolbar 承接，避免双浮动条重叠)
       const handles = document.createElement("div");
       handles.className = "ed-chart-handles";
+      const sizeBadge = document.createElement("span");
+      sizeBadge.className = "ed-obj-size-badge";
+      sizeBadge.hidden = true;
       const edges = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
       for (const edge of edges) {
         const h = document.createElement("span");
@@ -1001,6 +960,9 @@ export const ColumnChart = Node.create({
           const initH = Number(current.attrs.height) || 290;
           let nextW = initW;
           let nextH = initH;
+          document.body.classList.add("ed-obj-dragging");
+          sizeBadge.textContent = `${nextW} × ${nextH} px`;
+          sizeBadge.hidden = false;
           const onMove = (ev: PointerEvent) => {
             const dx = ev.clientX - startX;
             const dy = ev.clientY - startY;
@@ -1010,10 +972,13 @@ export const ColumnChart = Node.create({
             if (edge.includes("n")) nextH = Math.round(Math.max(200, Math.min(560, initH - dy)));
             frame.style.width = `${nextW}px`;
             frame.style.height = `${nextH}px`;
+            sizeBadge.textContent = `${nextW} × ${nextH} px`;
           };
           const onUp = () => {
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
+            document.body.classList.remove("ed-obj-dragging");
+            sizeBadge.hidden = true;
             const pos = getPos();
             if (typeof pos !== "number") return;
             if (nextW !== initW || nextH !== initH) {
@@ -1034,7 +999,56 @@ export const ColumnChart = Node.create({
         handles.append(h);
       }
 
-      frame.append(svgHost, handles, quickBar);
+      frame.append(svgHost, handles, sizeBadge);
+
+      // 浮于文字上方/衬于文字下方：拖拽图表外框自由移动偏移坐标（ED-X-R-09 Phase 2）
+      frame.addEventListener("pointerdown", (down) => {
+        if (down.target instanceof Element && down.target.closest(".ed-chart-handles")) return;
+        const wm = current.attrs.ooxmlWrap;
+        if (down.button !== 0 || !editor.isEditable || (wm !== "front" && wm !== "behind")) return;
+        const startX = down.clientX;
+        const startY = down.clientY;
+        const baseX = typeof current.attrs.layoutOffsetX === "number" ? current.attrs.layoutOffsetX : 0;
+        const baseY = typeof current.attrs.layoutOffsetY === "number" ? current.attrs.layoutOffsetY : 0;
+        let nextX = baseX;
+        let nextY = baseY;
+        let moved = false;
+        const onMove = (ev: PointerEvent) => {
+          const dx = ev.clientX - startX;
+          const dy = ev.clientY - startY;
+          if (!moved && Math.hypot(dx, dy) < 3) return;
+          if (!moved) {
+            moved = true;
+            document.body.classList.add("ed-obj-dragging");
+          }
+          nextX = Math.max(-400, Math.min(680, Math.round(baseX + dx)));
+          nextY = Math.max(-600, Math.min(800, Math.round(baseY + dy)));
+          dom.style.setProperty("--ed-offset-x", `${nextX}px`);
+          dom.style.setProperty("--ed-offset-y", `${nextY}px`);
+          sizeBadge.textContent = `X: ${nextX}, Y: ${nextY} px`;
+          sizeBadge.hidden = false;
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove, true);
+          window.removeEventListener("pointerup", onUp, true);
+          document.body.classList.remove("ed-obj-dragging");
+          sizeBadge.hidden = true;
+          if (!moved) return;
+          const pos = getPos();
+          if (typeof pos !== "number") return;
+          const tr = editor.state.tr;
+          if (setObjectLayoutOffset(tr, pos, nextX, nextY)) {
+            try {
+              tr.setSelection(NodeSelection.create(tr.doc, pos));
+            } catch {
+              // ignore
+            }
+            editor.view.dispatch(tr);
+          }
+        };
+        window.addEventListener("pointermove", onMove, true);
+        window.addEventListener("pointerup", onUp, true);
+      });
       dom.append(frame);
 
       // Clicking selects the node in ProseMirror (triggers dynamic `图表工具` Ribbon tab)
@@ -1094,6 +1108,18 @@ export const ColumnChart = Node.create({
         dom.dataset.chartType = chartType;
         dom.dataset.stylePreset = styleDef.id;
         dom.dataset.align = align;
+        const wrapMode = typeof current.attrs.ooxmlWrap === "string" ? current.attrs.ooxmlWrap.trim() : "";
+        if (wrapMode) dom.dataset.ooxmlWrap = wrapMode;
+        else delete dom.dataset.ooxmlWrap;
+        if (wrapMode === "front" || wrapMode === "behind") {
+          const ox = typeof current.attrs.layoutOffsetX === "number" ? current.attrs.layoutOffsetX : 0;
+          const oy = typeof current.attrs.layoutOffsetY === "number" ? current.attrs.layoutOffsetY : 0;
+          dom.style.setProperty("--ed-offset-x", `${ox}px`);
+          dom.style.setProperty("--ed-offset-y", `${oy}px`);
+        } else {
+          dom.style.removeProperty("--ed-offset-x");
+          dom.style.removeProperty("--ed-offset-y");
+        }
 
         frame.style.width = `${width}px`;
         frame.style.height = `${height}px`;
@@ -1102,7 +1128,6 @@ export const ColumnChart = Node.create({
         frame.classList.toggle("is-shadow", Boolean(hasShadow));
         frame.classList.toggle("is-dark", styleDef.dark);
 
-        quickBar.hidden = !editor.isEditable;
         handles.hidden = !editor.isEditable;
 
         svgHost.innerHTML = renderChartSvg(attrs);

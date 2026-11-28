@@ -171,11 +171,55 @@ export const OoxmlNativeAttrsExtension = Extension.create({
             parseHTML: () => null,
             renderHTML: () => ({}),
           },
+        },
+      },
+      {
+        types: ["image", "shape", "columnChart", "protectedDocxObject"],
+        attributes: {
           ooxmlWrap: {
             default: null,
             parseHTML: (el) => el.getAttribute("data-ooxml-wrap"),
             renderHTML: (attrs) =>
               attrs.ooxmlWrap ? { "data-ooxml-wrap": String(attrs.ooxmlWrap) } : {},
+          },
+          layoutOffsetX: {
+            default: null,
+            parseHTML: (el) => {
+              const raw = el.getAttribute("data-layout-offset-x");
+              if (raw === null || raw === "") return null;
+              const n = Number(raw);
+              return Number.isFinite(n) ? Math.round(n) : null;
+            },
+            renderHTML: (attrs) =>
+              typeof attrs.layoutOffsetX === "number" && Number.isFinite(attrs.layoutOffsetX)
+                ? { "data-layout-offset-x": String(Math.round(attrs.layoutOffsetX)) }
+                : {},
+          },
+          layoutOffsetY: {
+            default: null,
+            parseHTML: (el) => {
+              const raw = el.getAttribute("data-layout-offset-y");
+              if (raw === null || raw === "") return null;
+              const n = Number(raw);
+              return Number.isFinite(n) ? Math.round(n) : null;
+            },
+            renderHTML: (attrs) =>
+              typeof attrs.layoutOffsetY === "number" && Number.isFinite(attrs.layoutOffsetY)
+                ? { "data-layout-offset-y": String(Math.round(attrs.layoutOffsetY)) }
+                : {},
+          },
+          layoutZOrder: {
+            default: null,
+            parseHTML: (el) => {
+              const raw = el.getAttribute("data-layout-z-order");
+              if (raw === null || raw === "") return null;
+              const n = Number(raw);
+              return Number.isFinite(n) ? Math.round(n) : null;
+            },
+            renderHTML: (attrs) =>
+              typeof attrs.layoutZOrder === "number" && Number.isFinite(attrs.layoutZOrder)
+                ? { "data-layout-z-order": String(Math.round(attrs.layoutZOrder)) }
+                : {},
           },
         },
       },

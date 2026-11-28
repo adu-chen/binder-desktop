@@ -1,6 +1,7 @@
 import { Node, mergeAttributes, type Editor, type Range } from "@tiptap/core";
 import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
+import { setObjectLayoutOffset } from "../../../services/edObjectCommands";
 
 interface ProtectedPresentation {
   update: (presentations: ReadonlyMap<string, string>) => void;
@@ -280,6 +281,44 @@ export const ProtectedDocxObject = Node.create({
           if (edge !== "top") target.tabIndex = -1;
           target.addEventListener("mousedown", (event) => event.preventDefault());
           target.addEventListener("click", select);
+          target.addEventListener("pointerdown", (down) => {
+            const wm = current.attrs.ooxmlWrap;
+            if (down.button !== 0 || !editor.isEditable || (wm !== "front" && wm !== "behind")) return;
+            const startX = down.clientX;
+            const startY = down.clientY;
+            const baseX = typeof current.attrs.layoutOffsetX === "number" ? current.attrs.layoutOffsetX : 0;
+            const baseY = typeof current.attrs.layoutOffsetY === "number" ? current.attrs.layoutOffsetY : 0;
+            let nextX = baseX;
+            let nextY = baseY;
+            let moved = false;
+            const onMove = (ev: PointerEvent) => {
+              const dx = ev.clientX - startX;
+              const dy = ev.clientY - startY;
+              if (!moved && Math.hypot(dx, dy) < 3) return;
+              if (!moved) {
+                moved = true;
+                document.body.classList.add("ed-obj-dragging");
+              }
+              nextX = Math.max(-400, Math.min(680, Math.round(baseX + dx)));
+              nextY = Math.max(-600, Math.min(800, Math.round(baseY + dy)));
+              dom.style.setProperty("--ed-offset-x", `${nextX}px`);
+              dom.style.setProperty("--ed-offset-y", `${nextY}px`);
+            };
+            const onUp = () => {
+              window.removeEventListener("pointermove", onMove, true);
+              window.removeEventListener("pointerup", onUp, true);
+              document.body.classList.remove("ed-obj-dragging");
+              if (!moved) return;
+              const pos = getPos();
+              if (typeof pos !== "number") return;
+              const tr = editor.state.tr;
+              if (setObjectLayoutOffset(tr, pos, nextX, nextY)) {
+                editor.view.dispatch(tr);
+              }
+            };
+            window.addEventListener("pointermove", onMove, true);
+            window.addEventListener("pointerup", onUp, true);
+          });
           outline.append(target);
         }
         // 8 向拖拽调宽高手柄（ED-X-R-08 Phase 1：补齐文本框自由缩放能力）
@@ -318,9 +357,17 @@ export const ProtectedDocxObject = Node.create({
             };
             const cleanup = () => {
               grip.onpointermove = grip.onpointerup = grip.onlostpointercapture = null;
+              document.body.classList.remove("ed-obj-dragging");
+              sizeBadge.hidden = true;
             };
+            document.body.classList.add("ed-obj-dragging");
+            sizeBadge.textContent = `${nextW} × ${nextH} px`;
+            sizeBadge.hidden = false;
             grip.setPointerCapture(down.pointerId);
-            grip.onpointermove = applyPreview;
+            grip.onpointermove = (ev) => {
+              applyPreview(ev);
+              sizeBadge.textContent = `${nextW} × ${nextH} px`;
+            };
             grip.onlostpointercapture = () => {
               cleanup();
               body.style.cssText = current.attrs.paperStyle;
@@ -351,14 +398,43 @@ export const ProtectedDocxObject = Node.create({
           });
           outline.append(grip);
         }
+        const sizeBadge = document.createElement("span");
+        sizeBadge.className = "ed-obj-size-badge";
+        sizeBadge.hidden = true;
         const frame = document.createElement("div");
         frame.className = "ed-textbox-frame";
-        frame.append(body, outline);
+        frame.append(body, outline, sizeBadge);
         dom.append(frame);
+      }
+      const syncEditing = () => {
+        if (!editable || !textbox || editor.isDestroyed) return;
+        const pos = getPos();
+        if (typeof pos !== "number") return;
+        const sel = editor.state.selection;
+        const inside = !(sel.from === pos && sel.to === pos + current.nodeSize)
+          && sel.from > pos
+          && sel.to < pos + current.nodeSize;
+        dom.classList.toggle("ed-protected-object-editing", inside);
+      };
+      if (editable && textbox) {
+        editor.on("selectionUpdate", syncEditing);
+        syncEditing();
       }
       const view = {
         update(presentations: ReadonlyMap<string, string>) {
           dom.dataset.docxProtectedKind = current.attrs.docxProtectedKind ?? "";
+          const wrapMode = typeof current.attrs.ooxmlWrap === "string" ? current.attrs.ooxmlWrap.trim() : "";
+          if (wrapMode) dom.dataset.ooxmlWrap = wrapMode;
+          else delete dom.dataset.ooxmlWrap;
+          if (wrapMode === "front" || wrapMode === "behind") {
+            const ox = typeof current.attrs.layoutOffsetX === "number" ? current.attrs.layoutOffsetX : 0;
+            const oy = typeof current.attrs.layoutOffsetY === "number" ? current.attrs.layoutOffsetY : 0;
+            dom.style.setProperty("--ed-offset-x", `${ox}px`);
+            dom.style.setProperty("--ed-offset-y", `${oy}px`);
+          } else {
+            dom.style.removeProperty("--ed-offset-x");
+            dom.style.removeProperty("--ed-offset-y");
+          }
           if (editable) {
             body.style.cssText = current.attrs.paperStyle;
             return;
@@ -383,12 +459,22 @@ export const ProtectedDocxObject = Node.create({
           if (presentationChanged) view.update(storage.presentations);
           return true;
         },
-        selectNode: () => dom.classList.add("ed-protected-object-selected"),
-        deselectNode: () => dom.classList.remove("ed-protected-object-selected"),
+        selectNode: () => {
+          dom.classList.remove("ed-protected-object-editing");
+          dom.classList.add("ed-protected-object-selected");
+        },
+        deselectNode: () => {
+          dom.classList.remove("ed-protected-object-selected");
+          syncEditing();
+        },
         ignoreMutation: (mutation) => !editable || (mutation.type !== "selection"
           && (mutation.target === body ? mutation.type === "attributes" : !body.contains(mutation.target))),
         stopEvent: (event) => event.target instanceof Element && Boolean(event.target.closest(".ed-textbox-outline, .ed-docx-revision-actions, [data-docx-revision-id]:not([data-docx-revision-decision]), a")),
-        destroy: () => { closePanel(); storage.mounted.delete(view); },
+        destroy: () => {
+          if (editable && textbox) editor.off("selectionUpdate", syncEditing);
+          closePanel();
+          storage.mounted.delete(view);
+        },
       };
     };
   },

@@ -1,6 +1,7 @@
 import { DOMSerializer } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { NodeViewRendererProps } from "@tiptap/core";
+import { setObjectLayoutOffset } from "../../../services/edObjectCommands";
 
 /** Pointer moves preview locally. Releasing commits one geometry transaction. Double-click edits shape text inline. */
 export function shapeNodeView({ editor, node, getPos }: NodeViewRendererProps) {
@@ -75,6 +76,56 @@ export function shapeNodeView({ editor, node, getPos }: NodeViewRendererProps) {
     handles.style.height = `${h}px`;
   };
   applyBoxSize(Number(node.attrs.width) || 160, Number(node.attrs.height) || 90);
+  const initWrap = typeof node.attrs.ooxmlWrap === "string" ? node.attrs.ooxmlWrap.trim() : "";
+  if (initWrap === "front" || initWrap === "behind") {
+    const ox = typeof node.attrs.layoutOffsetX === "number" ? node.attrs.layoutOffsetX : 0;
+    const oy = typeof node.attrs.layoutOffsetY === "number" ? node.attrs.layoutOffsetY : 0;
+    dom.style.setProperty("--ed-offset-x", `${ox}px`);
+    dom.style.setProperty("--ed-offset-y", `${oy}px`);
+  }
+  svg.addEventListener("pointerdown", (down) => {
+    const wm = node.attrs.ooxmlWrap;
+    if (down.button !== 0 || !editor.isEditable || (wm !== "front" && wm !== "behind")) return;
+    const startX = down.clientX;
+    const startY = down.clientY;
+    const baseX = typeof node.attrs.layoutOffsetX === "number" ? node.attrs.layoutOffsetX : 0;
+    const baseY = typeof node.attrs.layoutOffsetY === "number" ? node.attrs.layoutOffsetY : 0;
+    let nextX = baseX;
+    let nextY = baseY;
+    let moved = false;
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      if (!moved) {
+        moved = true;
+        dom.ownerDocument.body.classList.add("ed-obj-dragging");
+      }
+      nextX = Math.max(-400, Math.min(680, Math.round(baseX + dx)));
+      nextY = Math.max(-600, Math.min(800, Math.round(baseY + dy)));
+      dom.style.setProperty("--ed-offset-x", `${nextX}px`);
+      dom.style.setProperty("--ed-offset-y", `${nextY}px`);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      dom.ownerDocument.body.classList.remove("ed-obj-dragging");
+      if (!moved) return;
+      const pos = getPos();
+      if (typeof pos !== "number") return;
+      const tr = editor.state.tr;
+      if (setObjectLayoutOffset(tr, pos, nextX, nextY)) {
+        try {
+          tr.setSelection(NodeSelection.create(tr.doc, pos));
+        } catch {
+          // ignore
+        }
+        editor.view.dispatch(tr);
+      }
+    };
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+  });
   const reset = () => {
     const w = Number(node.attrs.width) || 160;
     const h = Number(node.attrs.height) || 90;
@@ -125,9 +176,11 @@ export function shapeNodeView({ editor, node, getPos }: NodeViewRendererProps) {
         };
         const cancel = () => {
           grip.onpointermove = grip.onpointerup = grip.onlostpointercapture = null;
+          dom.ownerDocument.body.classList.remove("ed-obj-dragging");
           reset();
           svg.style.transform = initialTransform;
         };
+        dom.ownerDocument.body.classList.add("ed-obj-dragging");
         grip.setPointerCapture(down.pointerId);
         grip.onpointermove = preview;
         grip.onlostpointercapture = cancel;

@@ -1,4 +1,5 @@
 import { Image } from "@tiptap/extension-image";
+import { setObjectLayoutOffset } from "../../../services/edObjectCommands";
 
 /**
  * 可交互图片（PI-ED-08）：width/height/media identity 及图片样式/裁剪/滤镜均为图片节点属性；
@@ -468,6 +469,15 @@ export const ResizableImage = Image.extend({
         const wrapMode = typeof current.attrs.ooxmlWrap === "string" ? current.attrs.ooxmlWrap.trim() : "";
         if (wrapMode) wrap.dataset.ooxmlWrap = wrapMode;
         else delete wrap.dataset.ooxmlWrap;
+        if (wrapMode === "front" || wrapMode === "behind") {
+          const ox = typeof current.attrs.layoutOffsetX === "number" ? current.attrs.layoutOffsetX : 0;
+          const oy = typeof current.attrs.layoutOffsetY === "number" ? current.attrs.layoutOffsetY : 0;
+          wrap.style.setProperty("--ed-offset-x", `${ox}px`);
+          wrap.style.setProperty("--ed-offset-y", `${oy}px`);
+        } else {
+          wrap.style.removeProperty("--ed-offset-x");
+          wrap.style.removeProperty("--ed-offset-y");
+        }
 
         const rot = Number(current.attrs.rotation ?? 0);
         const sx = current.attrs.flipH ? -1 : 1;
@@ -628,7 +638,9 @@ export const ResizableImage = Image.extend({
           }
         };
 
+        ownerDocument.body.classList.add("ed-obj-dragging");
         removeDragListeners = () => {
+          ownerDocument.body.classList.remove("ed-obj-dragging");
           ownerDocument.removeEventListener("mousemove", move, true);
           ownerDocument.removeEventListener("mouseup", finish, true);
           removeDragListeners = null;
@@ -689,7 +701,9 @@ export const ResizableImage = Image.extend({
           removeDragListeners?.();
           commitAttrs({ cropTop: nextT, cropRight: nextR, cropBottom: nextB, cropLeft: nextL });
         };
+        ownerDocument.body.classList.add("ed-obj-dragging");
         removeDragListeners = () => {
+          ownerDocument.body.classList.remove("ed-obj-dragging");
           ownerDocument.removeEventListener("mousemove", move, true);
           ownerDocument.removeEventListener("mouseup", finish, true);
           removeDragListeners = null;
@@ -726,6 +740,50 @@ export const ResizableImage = Image.extend({
 
       window.addEventListener(IMAGE_CROP_MODE_EVENT, onCropModeEvent);
       window.addEventListener("keydown", onKeyExitCrop);
+
+      // 浮于文字上方/衬于文字下方：拖拽图片本体自由移动偏移坐标（ED-X-R-09 Phase 2）
+      img.addEventListener("pointerdown", (down) => {
+        const wm = current.attrs.ooxmlWrap;
+        if (down.button !== 0 || !editor.isEditable || cropMode || (wm !== "front" && wm !== "behind")) return;
+        const startX = down.clientX;
+        const startY = down.clientY;
+        const baseX = typeof current.attrs.layoutOffsetX === "number" ? current.attrs.layoutOffsetX : 0;
+        const baseY = typeof current.attrs.layoutOffsetY === "number" ? current.attrs.layoutOffsetY : 0;
+        const zoom = editorZoom(editor.view.dom);
+        let nextX = baseX;
+        let nextY = baseY;
+        let moved = false;
+        const onMove = (ev: PointerEvent) => {
+          const dx = (ev.clientX - startX) / zoom;
+          const dy = (ev.clientY - startY) / zoom;
+          if (!moved && Math.hypot(dx, dy) < 3) return;
+          if (!moved) {
+            moved = true;
+            wrap.ownerDocument.body.classList.add("ed-obj-dragging");
+          }
+          nextX = Math.max(-400, Math.min(680, Math.round(baseX + dx)));
+          nextY = Math.max(-600, Math.min(800, Math.round(baseY + dy)));
+          wrap.style.setProperty("--ed-offset-x", `${nextX}px`);
+          wrap.style.setProperty("--ed-offset-y", `${nextY}px`);
+          sizeBadge.textContent = `X: ${nextX}, Y: ${nextY} px`;
+          sizeBadge.hidden = false;
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove, true);
+          window.removeEventListener("pointerup", onUp, true);
+          wrap.ownerDocument.body.classList.remove("ed-obj-dragging");
+          sizeBadge.hidden = true;
+          if (!moved) return;
+          const pos = typeof getPos === "function" ? getPos() : undefined;
+          if (typeof pos !== "number") return;
+          const tr = editor.state.tr;
+          if (setObjectLayoutOffset(tr, pos, nextX, nextY)) {
+            editor.view.dispatch(tr);
+          }
+        };
+        window.addEventListener("pointermove", onMove, true);
+        window.addEventListener("pointerup", onUp, true);
+      });
 
       wrap.append(img, handlesWrap, cropOverlay, sizeBadge);
       return {

@@ -59,8 +59,117 @@ const XMLNS_BY_PREFIX: Record<string, string> = {
   m: "http://schemas.openxmlformats.org/officeDocument/2006/math",
   v: "urn:schemas-microsoft-com:vml",
   c: "http://schemas.openxmlformats.org/drawingml/2006/chart",
+  w10: "urn:schemas-microsoft-com:office:word",
   w14: W14_NAMESPACE,
 };
+
+type OoxmlWrapMode = "square-left" | "square-right" | "topBottom" | "behind" | "front";
+
+function normalizeOoxmlWrap(raw: unknown): OoxmlWrapMode | null {
+  if (
+    raw === "square-left"
+    || raw === "square-right"
+    || raw === "topBottom"
+    || raw === "behind"
+    || raw === "front"
+  ) {
+    return raw;
+  }
+  return null;
+}
+
+/** 按 ooxmlWrap + layoutOffsetX/Y/ZOrder 生成标准 DrawingML <wp:inline> 或 <wp:anchor> 包装（符合 ECMA-376 元素顺序）。 */
+function wrapDrawingXml(
+  wrapMode: OoxmlWrapMode | null,
+  docPrId: number,
+  cx: number,
+  cy: number,
+  afterExtentXml: string,
+  offsetX?: unknown,
+  offsetY?: unknown,
+  zOrder?: unknown,
+): string {
+  if (!wrapMode) {
+    return (
+      `<wp:inline distT="0" distB="0" distL="0" distR="0">`
+      + `<wp:extent cx="${cx}" cy="${cy}"/>`
+      + `<wp:effectExtent l="0" t="0" r="0" b="0"/>`
+      + afterExtentXml
+      + `</wp:inline>`
+    );
+  }
+  const behindDoc = wrapMode === "behind" ? "1" : "0";
+  const zDelta = typeof zOrder === "number" && Number.isFinite(zOrder) ? Math.round(zOrder) : 0;
+  const oxPx = typeof offsetX === "number" && Number.isFinite(offsetX) ? Math.round(offsetX) : 0;
+  const oyPx = typeof offsetY === "number" && Number.isFinite(offsetY) ? Math.round(offsetY) : 0;
+  const isOverlay = wrapMode === "front" || wrapMode === "behind";
+  const hAlign = wrapMode === "square-right" ? "right" : wrapMode === "square-left" ? "left" : "center";
+  const posHXml = isOverlay
+    ? `<wp:positionH relativeFrom="column"><wp:posOffset>${Math.round(oxPx * 9525)}</wp:posOffset></wp:positionH>`
+    : `<wp:positionH relativeFrom="column"><wp:align>${hAlign}</wp:align></wp:positionH>`;
+  const posVXml = `<wp:positionV relativeFrom="paragraph"><wp:posOffset>${isOverlay ? Math.round(oyPx * 9525) : 0}</wp:posOffset></wp:positionV>`;
+  const wrapTag =
+    wrapMode === "square-left" || wrapMode === "square-right"
+      ? `<wp:wrapSquare wrapText="bothSides"/>`
+      : wrapMode === "topBottom"
+        ? `<wp:wrapTopAndBottom/>`
+        : `<wp:wrapNone/>`;
+  return (
+    `<wp:anchor distT="114300" distB="114300" distL="114300" distR="114300" simplePos="0" relativeHeight="${251658240 + docPrId + zDelta}" behindDoc="${behindDoc}" locked="0" layoutInCell="1" allowOverlap="1">`
+    + `<wp:simplePos x="0" y="0"/>`
+    + posHXml
+    + posVXml
+    + `<wp:extent cx="${cx}" cy="${cy}"/>`
+    + `<wp:effectExtent l="0" t="0" r="0" b="0"/>`
+    + wrapTag
+    + afterExtentXml
+    + `</wp:anchor>`
+  );
+}
+
+/** 为 VML 形状与文本框生成标准 Word <w10:wrap> 与位置/层级样式片段。 */
+function buildVmlWrapFragments(
+  ctx: PackagePatchContext,
+  wrapMode: OoxmlWrapMode | null,
+  offsetX?: unknown,
+  offsetY?: unknown,
+  zOrder?: unknown,
+): { styleSuffix: string; wrapXml: string } {
+  if (!wrapMode) return { styleSuffix: "", wrapXml: "" };
+  ctx.neededNamespaces.add("w10");
+  const oxPx = typeof offsetX === "number" && Number.isFinite(offsetX) ? Math.round(offsetX) : 0;
+  const oyPx = typeof offsetY === "number" && Number.isFinite(offsetY) ? Math.round(offsetY) : 0;
+  const zDelta = typeof zOrder === "number" && Number.isFinite(zOrder) ? Math.round(zOrder) : 0;
+  if (wrapMode === "square-left") {
+    return {
+      styleSuffix: ";mso-position-horizontal:left;mso-wrap-style:square",
+      wrapXml: `<w10:wrap type="square" side="right"/>`,
+    };
+  }
+  if (wrapMode === "square-right") {
+    return {
+      styleSuffix: ";mso-position-horizontal:right;mso-wrap-style:square",
+      wrapXml: `<w10:wrap type="square" side="left"/>`,
+    };
+  }
+  if (wrapMode === "topBottom") {
+    return {
+      styleSuffix: ";mso-position-horizontal:center",
+      wrapXml: `<w10:wrap type="topAndBottom"/>`,
+    };
+  }
+  const marginStyle = `;position:absolute;margin-left:${(oxPx * 0.75).toFixed(2)}pt;margin-top:${(oyPx * 0.75).toFixed(2)}pt`;
+  if (wrapMode === "behind") {
+    return {
+      styleSuffix: `${marginStyle};z-index:${-251658240 + zDelta};mso-wrap-style:none`,
+      wrapXml: `<w10:wrap type="none"/>`,
+    };
+  }
+  return {
+    styleSuffix: `${marginStyle};z-index:${251658240 + zDelta};mso-wrap-style:none`,
+    wrapXml: `<w10:wrap type="none"/>`,
+  };
+}
 
 const DEFAULT_NUMBERING_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -432,12 +541,9 @@ async function buildImageRunXml(ctx: PackagePatchContext, imgNode: JSONContent):
   ctx.neededNamespaces.add("pic");
   ctx.neededNamespaces.add("r");
 
-  return (
-    `<w:r><w:drawing>`
-    + `<wp:inline distT="0" distB="0" distL="0" distR="0">`
-    + `<wp:extent cx="${cx}" cy="${cy}"/>`
-    + `<wp:effectExtent l="0" t="0" r="0" b="0"/>`
-    + `<wp:docPr id="${docPrId}" name="${escapeXml(mediaName)}"${descrAttr}${imgStyleMetaAttr}/>`
+  const wrapMode = normalizeOoxmlWrap(attrs.ooxmlWrap);
+  const afterExtentXml =
+    `<wp:docPr id="${docPrId}" name="${escapeXml(mediaName)}"${descrAttr}${imgStyleMetaAttr}/>`
     + `<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`
     + `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">`
     + `<pic:pic>`
@@ -445,10 +551,9 @@ async function buildImageRunXml(ctx: PackagePatchContext, imgNode: JSONContent):
     + `<pic:blipFill>${blipXml}${srcRectXml}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
     + `<pic:spPr>${xfrmOpen}<a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="${geomPrst}"><a:avLst/></a:prstGeom>${lnXml}${effectXml}</pic:spPr>`
     + `</pic:pic>`
-    + `</a:graphicData></a:graphic>`
-    + `</wp:inline>`
-    + `</w:drawing></w:r>`
-  );
+    + `</a:graphicData></a:graphic>`;
+
+  return `<w:r><w:drawing>${wrapDrawingXml(wrapMode, docPrId, cx, cy, afterExtentXml, attrs.layoutOffsetX, attrs.layoutOffsetY, attrs.layoutZOrder)}</w:drawing></w:r>`;
 }
 
 async function buildInlineNodeXml(ctx: PackagePatchContext, node: JSONContent): Promise<string> {
@@ -695,15 +800,14 @@ function buildColumnChartBlockXml(ctx: PackagePatchContext, node: JSONContent): 
   ctx.neededNamespaces.add("r");
   const cx = Math.round(widthPx * 9525);
   const cy = Math.round(heightPx * 9525);
-  return (
-    `<w:p><w:r><w:drawing><wp:inline>`
-    + `<wp:extent cx="${cx}" cy="${cy}"/>`
-    + `<wp:docPr id="${docPrId}" name="Binder Column Chart" descr="${descrJson}" title="${metaJson}"/>`
+  const wrapMode = normalizeOoxmlWrap(attrs.ooxmlWrap);
+  const afterExtentXml =
+    `<wp:docPr id="${docPrId}" name="Binder Column Chart" descr="${descrJson}" title="${metaJson}"/>`
+    + `<wp:cNvGraphicFramePr/>`
     + `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">`
     + `<c:chart r:id="${relId}"/>`
-    + `</a:graphicData></a:graphic>`
-    + `</wp:inline></w:drawing></w:r></w:p>`
-  );
+    + `</a:graphicData></a:graphic>`;
+  return `<w:p><w:r><w:drawing>${wrapDrawingXml(wrapMode, docPrId, cx, cy, afterExtentXml, attrs.layoutOffsetX, attrs.layoutOffsetY, attrs.layoutZOrder)}</w:drawing></w:r></w:p>`;
 }
 
 function buildShapeBlockXml(ctx: PackagePatchContext, node: JSONContent): string {
@@ -740,10 +844,17 @@ function buildShapeBlockXml(ctx: PackagePatchContext, node: JSONContent): string
     ? `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r>${rPr}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`
     : "<w:p/>";
   const outerAlign = attrs.align === "center" || attrs.align === "right" ? `<w:pPr><w:jc w:val="${attrs.align}"/></w:pPr>` : "";
+  const { styleSuffix, wrapXml } = buildVmlWrapFragments(
+    ctx,
+    normalizeOoxmlWrap(attrs.ooxmlWrap),
+    attrs.layoutOffsetX,
+    attrs.layoutOffsetY,
+    attrs.layoutZOrder,
+  );
   return (
     `<w:p>${outerAlign}<w:r><w:pict>`
-    + `<v:shape id="${shapeId}" alt="${escapeXml(preset)}" style="width:${widthPt}pt;height:${heightPt}pt${rotStyle}" ${fillAttr} ${strokeAttr}>`
-    + `${strokeEl}<v:textbox><w:txbxContent>${innerPara}</w:txbxContent></v:textbox>`
+    + `<v:shape id="${shapeId}" alt="${escapeXml(preset)}" style="width:${widthPt}pt;height:${heightPt}pt${rotStyle}${styleSuffix}" ${fillAttr} ${strokeAttr}>`
+    + `${strokeEl}<v:textbox><w:txbxContent>${innerPara}</w:txbxContent></v:textbox>${wrapXml}`
     + `</v:shape>`
     + `</w:pict></w:r></w:p>`
   );
@@ -832,10 +943,17 @@ function buildProtectedObjectBlockXml(ctx: PackagePatchContext, node: JSONConten
     : [`<w:p><w:r><w:t xml:space="preserve">${escapeXml(extractPlainTextFromPmNode(node))}</w:t></w:r></w:p>`];
   const shapeId = `binder_textbox_${ctx.nextDocPrId++}`;
   ctx.neededNamespaces.add("v");
+  const { styleSuffix, wrapXml } = buildVmlWrapFragments(
+    ctx,
+    normalizeOoxmlWrap(attrs.ooxmlWrap),
+    attrs.layoutOffsetX,
+    attrs.layoutOffsetY,
+    attrs.layoutZOrder,
+  );
   return (
     `<w:p><w:r><w:pict>`
-    + `<v:shape id="${shapeId}" style="width:${escapeXml(widthStr)};height:${escapeXml(heightStr)}" fillcolor="${fill}" strokecolor="${stroke}" strokeweight="0.75pt">`
-    + `<v:textbox><w:txbxContent>${paras.join("")}</w:txbxContent></v:textbox>`
+    + `<v:shape id="${shapeId}" style="width:${escapeXml(widthStr)};height:${escapeXml(heightStr)}${styleSuffix}" fillcolor="${fill}" strokecolor="${stroke}" strokeweight="0.75pt">`
+    + `<v:textbox><w:txbxContent>${paras.join("")}</w:txbxContent></v:textbox>${wrapXml}`
     + `</v:shape>`
     + `</w:pict></w:r></w:p>`
   );
@@ -870,6 +988,7 @@ function imageNodeChangedFromOoxml(imgOrig: string, imgNode: JSONContent): boole
     Number(attrs.rotation ?? 0) !== 0
     || Boolean(attrs.flipH)
     || Boolean(attrs.flipV)
+    || Boolean(normalizeOoxmlWrap(attrs.ooxmlWrap))
     || (attrs.stylePreset && attrs.stylePreset !== "none")
     || Number(attrs.borderWidth ?? 0) > 0
     || Number(attrs.borderRadius ?? 0) > 0
@@ -1384,7 +1503,14 @@ export async function patchDocxFromPmJson(
         continue;
       }
       const isEditableTextBox = attrs.docxProtectedKind === "textbox" || attrs.binderAuthored === "1";
-      if (origXml && (!isEditableTextBox || extractPlainTextFromOoxml(origXml) === extractPlainTextFromPmNode(node))) {
+      const hasExplicitWrap = Boolean(normalizeOoxmlWrap(attrs.ooxmlWrap));
+      if (
+        origXml
+        && (
+          !isEditableTextBox
+          || (!hasExplicitWrap && extractPlainTextFromOoxml(origXml) === extractPlainTextFromPmNode(node))
+        )
+      ) {
         pushFragmentWithAnchor(node, origXml);
         preservedByteIdentical += 1;
         continue;

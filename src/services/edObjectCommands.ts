@@ -62,3 +62,81 @@ export function updateObjectAttrs(
   tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...patch });
   return true;
 }
+
+export type ObjectWrapMode =
+  | ""
+  | "topBottom"
+  | "square-left"
+  | "square-right"
+  | "front"
+  | "behind";
+
+/**
+ * 统一对象环绕/嵌入模式切换命令（ED-X-R-09 Phase 1）：
+ * - 收敛属性互斥：非 front/behind 模式清零浮动偏移；image 清理遗留 display="block"；
+ * - 句中图片保护：当图片位于含文字段落内部且切换为 topBottom / square-left / square-right 时，
+ *   自动提升为该段落前的独立锚点图片段落，避免撕裂所在句子。
+ */
+export function setObjectWrapMode(
+  tr: Transaction,
+  pos: number,
+  wrapMode: ObjectWrapMode,
+): { ok: boolean; nextPos: number } {
+  const node = objectNodeAt(tr, pos);
+  if (!node) return { ok: false, nextPos: pos };
+  const isOverlay = wrapMode === "front" || wrapMode === "behind";
+  const nextAttrs: Record<string, unknown> = {
+    ...node.attrs,
+    ooxmlWrap: wrapMode || null,
+    layoutOffsetX: isOverlay ? (typeof node.attrs.layoutOffsetX === "number" ? node.attrs.layoutOffsetX : 0) : null,
+    layoutOffsetY: isOverlay ? (typeof node.attrs.layoutOffsetY === "number" ? node.attrs.layoutOffsetY : 0) : null,
+  };
+  if (node.type.name === "image") {
+    nextAttrs.display = "inline";
+  }
+  if (node.type.name === "protectedDocxObject") {
+    tr.setMeta("allowProtectedMutation", true);
+  }
+
+  // 句中图片切为上下型或四周环绕时，自动提升为紧邻其前的独立图片段落
+  const needsPromotion =
+    node.type.name === "image"
+    && (wrapMode === "topBottom" || wrapMode === "square-left" || wrapMode === "square-right");
+  if (needsPromotion) {
+    const $pos = tr.doc.resolve(pos);
+    const parent = $pos.depth > 0 ? $pos.parent : null;
+    if (parent && parent.type.name === "paragraph" && parent.childCount > 1) {
+      const paraPos = $pos.before($pos.depth);
+      const promotedImage = node.type.create(nextAttrs);
+      const standalonePara = parent.type.create(null, [promotedImage]);
+      tr.delete(pos, pos + node.nodeSize);
+      tr.insert(paraPos, standalonePara);
+      return { ok: true, nextPos: paraPos + 1 };
+    }
+  }
+
+  tr.setNodeMarkup(pos, undefined, nextAttrs);
+  return { ok: true, nextPos: pos };
+}
+
+/** 更新浮动对象（front/behind）的画布相对偏移坐标（px）。 */
+export function setObjectLayoutOffset(
+  tr: Transaction,
+  pos: number,
+  offsetX: number,
+  offsetY: number,
+): boolean {
+  const node = objectNodeAt(tr, pos);
+  if (!node) return false;
+  const clampedX = Math.max(-400, Math.min(680, Math.round(offsetX)));
+  const clampedY = Math.max(-600, Math.min(800, Math.round(offsetY)));
+  if (node.type.name === "protectedDocxObject") {
+    tr.setMeta("allowProtectedMutation", true);
+  }
+  tr.setNodeMarkup(pos, undefined, {
+    ...node.attrs,
+    layoutOffsetX: clampedX,
+    layoutOffsetY: clampedY,
+  });
+  return true;
+}

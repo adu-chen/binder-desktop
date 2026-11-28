@@ -125,6 +125,7 @@ function tryDecodeColumnChartBlock(block: Block, allocBlockId: () => string): JS
         title = metaRaw;
       }
     }
+    const layout = extractOoxmlLayoutFromXml(xml);
     return {
       type: "columnChart",
       attrs: {
@@ -133,6 +134,9 @@ function tryDecodeColumnChartBlock(block: Block, allocBlockId: () => string): JS
         columns,
         title,
         barColor,
+        ...(layout.ooxmlWrap ? { ooxmlWrap: layout.ooxmlWrap } : {}),
+        ...(layout.layoutOffsetX !== undefined ? { layoutOffsetX: layout.layoutOffsetX } : {}),
+        ...(layout.layoutOffsetY !== undefined ? { layoutOffsetY: layout.layoutOffsetY } : {}),
         ...extraAttrs,
       },
     };
@@ -141,8 +145,72 @@ function tryDecodeColumnChartBlock(block: Block, allocBlockId: () => string): JS
   }
 }
 
+/** 从 DrawingML <wp:anchor> 或 VML <w10:wrap> 提取统一布局属性（ooxmlWrap + 浮动偏移坐标）。 */
+function extractOoxmlLayoutFromXml(xml: string | undefined): {
+  ooxmlWrap: string | null;
+  layoutOffsetX?: number;
+  layoutOffsetY?: number;
+} {
+  if (!xml) return { ooxmlWrap: null };
+  if (/<wp:anchor\b/.test(xml)) {
+    const behind = /<wp:anchor\b[^>]*\bbehindDoc="(?:1|true)"/.test(xml);
+    let ooxmlWrap: string | null = null;
+    if (/<wp:wrapTopAndBottom\b/.test(xml)) ooxmlWrap = "topBottom";
+    else if (/<wp:wrap(?:Square|Tight|Through)\b/.test(xml)) {
+      const rightAlign = /<wp:positionH\b[^>]*>[\s\S]*?<wp:align>\s*right\s*<\/wp:align>/i.test(xml);
+      ooxmlWrap = rightAlign ? "square-right" : "square-left";
+    } else if (/<wp:wrapNone\b/.test(xml) || behind) {
+      ooxmlWrap = behind ? "behind" : "front";
+    }
+    if (ooxmlWrap === "front" || ooxmlWrap === "behind") {
+      const posHMatch = /<wp:positionH\b[^>]*>[\s\S]*?<wp:posOffset>(-?\d+)<\/wp:posOffset>/i.exec(xml)?.[1];
+      const posVMatch = /<wp:positionV\b[^>]*>[\s\S]*?<wp:posOffset>(-?\d+)<\/wp:posOffset>/i.exec(xml)?.[1];
+      return {
+        ooxmlWrap,
+        ...(posHMatch !== undefined ? { layoutOffsetX: Math.round(Number(posHMatch) / 9525) } : {}),
+        ...(posVMatch !== undefined ? { layoutOffsetY: Math.round(Number(posVMatch) / 9525) } : {}),
+      };
+    }
+    return { ooxmlWrap };
+  }
+  const vmlWrapMatch = /<w10:wrap\b([^>]*)\/?>/i.exec(xml)?.[1];
+  if (vmlWrapMatch) {
+    const typeVal = /\btype="([^"]+)"/i.exec(vmlWrapMatch)?.[1]?.toLowerCase() ?? "";
+    if (typeVal === "topandbottom") return { ooxmlWrap: "topBottom" };
+    if (typeVal === "square" || typeVal === "tight" || typeVal === "through") {
+      const isRight = /mso-position-horizontal\s*:\s*right/i.test(xml) || /\bside="left"/i.test(vmlWrapMatch);
+      return { ooxmlWrap: isRight ? "square-right" : "square-left" };
+    }
+    if (typeVal === "none") {
+      const ooxmlWrap = /\bz-index\s*:\s*-/i.test(xml) ? "behind" : "front";
+      const mlMatch = /\bmargin-left\s*:\s*(-?\d+(?:\.\d+)?)(pt|px)?/i.exec(xml);
+      const mtMatch = /\bmargin-top\s*:\s*(-?\d+(?:\.\d+)?)(pt|px)?/i.exec(xml);
+      const toPx = (m: RegExpExecArray | null) => {
+        if (!m) return undefined;
+        const n = Number.parseFloat(m[1]);
+        if (!Number.isFinite(n)) return undefined;
+        return Math.round((m[2]?.toLowerCase() === "px") ? n : (n * 96) / 72);
+      };
+      const ox = toPx(mlMatch);
+      const oy = toPx(mtMatch);
+      return {
+        ooxmlWrap,
+        ...(ox !== undefined ? { layoutOffsetX: ox } : {}),
+        ...(oy !== undefined ? { layoutOffsetY: oy } : {}),
+      };
+    }
+  }
+  return { ooxmlWrap: null };
+}
+
 function applyImageStyleFromXml(xml: string | undefined, imgAttrs: Record<string, unknown>): void {
   if (!xml) return;
+  const layout = extractOoxmlLayoutFromXml(xml);
+  if (!imgAttrs.ooxmlWrap && layout.ooxmlWrap) {
+    imgAttrs.ooxmlWrap = layout.ooxmlWrap;
+  }
+  if (layout.layoutOffsetX !== undefined) imgAttrs.layoutOffsetX = layout.layoutOffsetX;
+  if (layout.layoutOffsetY !== undefined) imgAttrs.layoutOffsetY = layout.layoutOffsetY;
   const titleRaw = extractDocPrTitle(xml);
   if (titleRaw) {
     try {
@@ -197,6 +265,7 @@ function tryDecodeShapeBlock(block: Block, allocBlockId: () => string): JSONCont
     const presetRaw = /\balt="([^"]+)"/i.exec(vShapeOpen)?.[1] ?? "rect";
     const textParas = extractParagraphTextsFromXml(xml);
     const text = textParas.join("\n").trim();
+    const layout = extractOoxmlLayoutFromXml(xml);
     return {
       type: "shape",
       attrs: {
@@ -211,6 +280,9 @@ function tryDecodeShapeBlock(block: Block, allocBlockId: () => string): JSONCont
         strokeColor,
         strokeWidthPx: strokeWeight ? Math.max(1, Math.round((parseCssLenToPx(strokeWeight, 1) || 1))) : 1,
         text,
+        ...(layout.ooxmlWrap ? { ooxmlWrap: layout.ooxmlWrap } : {}),
+        ...(layout.layoutOffsetX !== undefined ? { layoutOffsetX: layout.layoutOffsetX } : {}),
+        ...(layout.layoutOffsetY !== undefined ? { layoutOffsetY: layout.layoutOffsetY } : {}),
       },
     };
   }
@@ -230,6 +302,7 @@ function tryDecodeShapeBlock(block: Block, allocBlockId: () => string): JSONCont
     const strokeW = /\bw="(\d+)"/.exec(lnBlock)?.[1];
     const txbx = /<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/.exec(xml)?.[1] ?? "";
     const text = txbx ? extractParagraphTextsFromXml(txbx).join("\n").trim() : "";
+    const layout = extractOoxmlLayoutFromXml(xml);
     return {
       type: "shape",
       attrs: {
@@ -244,6 +317,9 @@ function tryDecodeShapeBlock(block: Block, allocBlockId: () => string): JSONCont
         strokeColor: strokeHex ? `#${strokeHex.toUpperCase()}` : "#0369A1",
         strokeWidthPx: strokeW ? Math.max(1, Math.round(Number(strokeW) / 9525)) : 1,
         text,
+        ...(layout.ooxmlWrap ? { ooxmlWrap: layout.ooxmlWrap } : {}),
+        ...(layout.layoutOffsetX !== undefined ? { layoutOffsetX: layout.layoutOffsetX } : {}),
+        ...(layout.layoutOffsetY !== undefined ? { layoutOffsetY: layout.layoutOffsetY } : {}),
       },
     };
   }
@@ -278,6 +354,7 @@ function tryDecodeTextBoxBlock(block: Block, allocBlockId: () => string): JSONCo
     ],
   }));
 
+  const layout = extractOoxmlLayoutFromXml(xml);
   return {
     type: "protectedDocxObject",
     attrs: {
@@ -289,6 +366,9 @@ function tryDecodeTextBoxBlock(block: Block, allocBlockId: () => string): JSONCo
       editLayout: "1",
       fallback: "",
       paperStyle: styleParts.join("; "),
+      ...(layout.ooxmlWrap ? { ooxmlWrap: layout.ooxmlWrap } : {}),
+      ...(layout.layoutOffsetX !== undefined ? { layoutOffsetX: layout.layoutOffsetX } : {}),
+      ...(layout.layoutOffsetY !== undefined ? { layoutOffsetY: layout.layoutOffsetY } : {}),
     },
     content: lines,
   };
@@ -652,6 +732,7 @@ function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = fals
       const imgAttrs: Record<string, unknown> = { src: run.image.dataUrl };
       if (run.image.widthPx) imgAttrs.width = String(Math.round(run.image.widthPx));
       if (run.image.heightPx) imgAttrs.height = String(Math.round(run.image.heightPx));
+      if (run.image.wrap) imgAttrs.ooxmlWrap = run.image.wrap;
       const descr = extractDocPrDescr(run.image.xml);
       if (descr) {
         imgAttrs.alt = descr;

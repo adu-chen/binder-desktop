@@ -3,9 +3,7 @@ import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
 import { NodeSelection } from "@tiptap/pm/state";
 import { CellSelection, TableMap } from "@tiptap/pm/tables";
-import { moveTableRowTo, currentRowIndex } from "../../services/edTableCommands";
 import { activeTableSnapshot, moveActiveTable } from "../../services/edTableOps";
-import { normalizeTableCellShading } from "./extensions/TableCellShading";
 import { ContextMenu, type ContextMenuDef } from "../shell/ContextMenu";
 
 function findActiveTablePos(editor: Editor): number | null {
@@ -75,7 +73,6 @@ export function TableMoveControls({
   enabled?: boolean;
   onProperties?: (pos: number) => void;
 }) {
-  const drag = useRef<{ doc: Editor["state"]["doc"]; row: number; table: HTMLTableElement; pointer: number } | null>(null);
   const tableDrag = useRef<{ startY: number; pointer: number; moved: boolean } | null>(null);
   const tableScale = useRef<{
     startX: number;
@@ -85,8 +82,10 @@ export function TableMoveControls({
     colWidths: number[];
     tablePos: number;
   } | null>(null);
+  const controlsRef = useRef<HTMLDivElement | null>(null);
   const [scalePreviewPx, setScalePreviewPx] = useState<number | null>(null);
   const [view, setView] = useState<MoveControlView | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   // 表格右键（CTX-MENU-01）：删除表格快捷入口（stopPropagation 避免冒泡到编辑器右键）。
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -108,6 +107,23 @@ export function TableMoveControls({
         }
       : null);
   }, [editor, enabled]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (controlsRef.current && e.target instanceof Node && controlsRef.current.contains(e.target)) return;
+      setMoreOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [moreOpen]);
 
   useEffect(() => {
     if (!editor || !enabled) {
@@ -142,15 +158,17 @@ export function TableMoveControls({
   if (!view) return null;
 
   const move = (direction: "up" | "down") => {
+    setMoreOpen(false);
     moveActiveTable(direction);
     requestAnimationFrame(update);
   };
   const remove = () => {
+    setMoreOpen(false);
     const removed = editor?.chain().focus().deleteTable().run() ?? false;
     if (removed) setView(null);
     else requestAnimationFrame(update);
   };
-  // 表格右键（CTX-MENU-01）：仅提供「删除表格」（行/列/合并/底纹等已有浮动控件）。
+  // 表格右键（CTX-MENU-01）：仅提供「删除表格」。
   const onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -162,11 +180,9 @@ export function TableMoveControls({
   const supports = (capability: MoveControlView["capabilities"][number]) => view.capabilities.includes(capability);
   const safeEditor = editor as Partial<Editor> | null;
   const tableCan = safeEditor?.can?.() as { mergeCells?: () => boolean; splitCell?: () => boolean } | undefined;
-  const activeCellShading = normalizeTableCellShading(
-    safeEditor?.getAttributes?.(safeEditor.isActive?.("tableHeader") ? "tableHeader" : "tableCell").backgroundColor,
-  );
 
   const selectWholeTable = () => {
+    setMoreOpen(false);
     if (!editor) return;
     const tablePos = findActiveTablePos(editor);
     if (tablePos === null) return;
@@ -223,6 +239,7 @@ export function TableMoveControls({
           event.stopPropagation();
           event.currentTarget.setPointerCapture(event.pointerId);
           tableDrag.current = { startY: event.clientY, pointer: event.pointerId, moved: false };
+          document.body.classList.add("ed-obj-dragging");
         }}
         onPointerMove={(event) => {
           const state = tableDrag.current;
@@ -237,9 +254,13 @@ export function TableMoveControls({
             requestAnimationFrame(update);
           }
         }}
-        onLostPointerCapture={() => { tableDrag.current = null; }}
+        onLostPointerCapture={() => {
+          tableDrag.current = null;
+          document.body.classList.remove("ed-obj-dragging");
+        }}
         onPointerUp={(event) => {
           const state = tableDrag.current;
+          document.body.classList.remove("ed-obj-dragging");
           if (state?.pointer === event.pointerId) {
             tableDrag.current = null;
             if (!state.moved) selectWholeTable();
@@ -278,6 +299,7 @@ export function TableMoveControls({
           event.preventDefault();
           event.stopPropagation();
           event.currentTarget.setPointerCapture(event.pointerId);
+          document.body.classList.add("ed-obj-dragging");
           tableScale.current = {
             startX: event.clientX,
             startWidth: rect.width,
@@ -299,9 +321,11 @@ export function TableMoveControls({
           if (tableScale.current) tableScale.current.tableEl.style.removeProperty("width");
           tableScale.current = null;
           setScalePreviewPx(null);
+          document.body.classList.remove("ed-obj-dragging");
         }}
         onPointerUp={(event) => {
           const st = tableScale.current;
+          document.body.classList.remove("ed-obj-dragging");
           if (!st || st.pointer !== event.pointerId) return;
           tableScale.current = null;
           const nextW = Math.max(160, Math.min(960, st.startWidth + (event.clientX - st.startX)));
@@ -318,215 +342,160 @@ export function TableMoveControls({
       {scalePreviewPx !== null && (
         <span className="ed-table-scale-badge" role="status">{scalePreviewPx}px</span>
       )}
-    <div
-      className="ed-table-move-controls"
-      role="group"
-      aria-label="表格位置移动"
-      data-table-id={view.tableId ?? undefined}
-      onContextMenu={onContextMenu}
-      onMouseDown={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-    >
-      <span className="ed-context-label">表格</span>
-      <button
-        type="button"
-        aria-label="选中整个表格"
-        title="选中整个表格（可复制、剪切、删除）"
-        onClick={() => {
-          if (!editor) return;
-          const tablePos = findActiveTablePos(editor);
-          if (tablePos === null) return;
-          const tableNode = editor.state.doc.nodeAt(tablePos);
-          if (!tableNode || tableNode.type.name !== "table") return;
-          const map = TableMap.get(tableNode);
-          if (map.map.length === 0) return;
-          const firstCellPos = tablePos + 1 + map.map[0];
-          const lastCellPos = tablePos + 1 + map.map[map.map.length - 1];
-          const sel = CellSelection.create(editor.state.doc, firstCellPos, lastCellPos);
-          editor.view.dispatch(editor.state.tr.setSelection(sel));
-          editor.view.focus();
-          requestAnimationFrame(update);
-        }}
-      >
-        整表
-      </button>
-      <button
-        type="button"
-        title="按住上下拖动整张表格在文档中的位置"
-        aria-label="拖动整张表格"
-        style={{ touchAction: "none", cursor: "grab" }}
-        disabled={!editor?.isEditable || view.moveDirections.length === 0}
-        onPointerDown={event => {
-          if (!editor || event.button !== 0) return;
+      <div
+        ref={controlsRef}
+        className="ed-table-move-controls"
+        role="group"
+        aria-label="表格位置移动"
+        data-table-id={view.tableId ?? undefined}
+        onContextMenu={onContextMenu}
+        onMouseDown={(event) => {
           event.preventDefault();
-          event.currentTarget.setPointerCapture(event.pointerId);
-          tableDrag.current = { startY: event.clientY, pointer: event.pointerId, moved: false };
-        }}
-        onPointerMove={event => {
-          const state = tableDrag.current;
-          if (!state || state.pointer !== event.pointerId) return;
-          const deltaY = event.clientY - state.startY;
-          if (Math.abs(deltaY) < 28) return;
-          const direction = deltaY < 0 ? "up" : "down";
-          const result = moveActiveTable(direction);
-          if (result.ok) {
-            state.startY = event.clientY;
-            requestAnimationFrame(update);
-          }
-        }}
-        onLostPointerCapture={() => { tableDrag.current = null; }}
-        onPointerUp={event => {
-          if (tableDrag.current?.pointer === event.pointerId) tableDrag.current = null;
+          event.stopPropagation();
         }}
       >
-        拖表
-      </button>
-      <button
-        type="button"
-        title="将当前行拖到同表的目标行"
-        aria-label="拖动当前行"
-        style={{ touchAction: "none", cursor: "grab" }}
-        disabled={!editor?.isEditable || !supports("insert_row")}
-        onPointerDown={event => {
-          const table = view.anchor.querySelector("table");
-          if (!editor || !table || event.button !== 0) return;
-          const row = currentRowIndex(editor.state.tr);
-          if (row === null) return;
-          event.preventDefault();
-          event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { doc: editor.state.doc, row, table, pointer: event.pointerId };
-        }}
-        onLostPointerCapture={() => { drag.current = null; }}
-        onPointerUp={event => {
-          const start = drag.current;
-          drag.current = null;
-          if (!editor || !start || start.pointer !== event.pointerId || start.doc !== editor.state.doc || currentRowIndex(editor.state.tr) !== start.row) return;
-          const target = event.currentTarget.ownerDocument.elementFromPoint(event.clientX, event.clientY)?.closest("tr");
-          if (!target || target.closest("table") !== start.table) return;
-          const tr = editor.state.tr;
-          if (moveTableRowTo(tr, target.rowIndex)) editor.view.dispatch(tr);
-        }}
-      >拖行</button>
-      <button
-        type="button"
-        aria-label="上方插行"
-        title="上方插行"
-        disabled={!supports("insert_row")}
-        onClick={() => editor?.chain().focus().addRowBefore().run()}
-      >
-        +行
-      </button>
-      <button
-        type="button"
-        aria-label="右侧插列"
-        title="右侧插列"
-        disabled={!supports("insert_column")}
-        onClick={() => editor?.chain().focus().addColumnAfter().run()}
-      >
-        +列
-      </button>
-      <button
-        type="button"
-        aria-label="删除当前行"
-        title="删除当前行"
-        disabled={!supports("delete_row")}
-        onClick={() => editor?.chain().focus().deleteRow().run()}
-      >
-        −行
-      </button>
-      <button
-        type="button"
-        aria-label="删除当前列"
-        title="删除当前列"
-        disabled={!supports("delete_column")}
-        onClick={() => editor?.chain().focus().deleteColumn().run()}
-      >
-        −列
-      </button>
-      <button
-        type="button"
-        aria-label="切换表头行"
-        title={view.headerRow ? "取消表头行" : "设为表头行"}
-        disabled={!supports("set_header_row")}
-        onClick={() => editor?.chain().focus().toggleHeaderRow().run()}
-      >
-        表头
-      </button>
-      <button
-        type="button"
-        aria-label="合并选中单元格"
-        title="合并矩形选区内的单元格"
-        disabled={!supports("merge_cells") || !(tableCan?.mergeCells?.() ?? false)}
-        onClick={() => editor?.chain().focus().mergeCells().run()}
-      >
-        合并
-      </button>
-      <button
-        type="button"
-        aria-label="拆分当前单元格"
-        title="拆分当前合并单元格"
-        disabled={!supports("split_cell") || !(tableCan?.splitCell?.() ?? false)}
-        onClick={() => editor?.chain().focus().splitCell().run()}
-      >
-        拆分
-      </button>
-      <label className="ed-context-color" title="设置所选单元格底纹">
-        <span>底纹</span>
-        <input
-          type="color"
-          aria-label="单元格底纹颜色"
-          value={activeCellShading ?? "#FFF2CC"}
-          disabled={!supports("set_cell_background")}
-          onChange={(event) => editor?.chain().focus().setCellAttribute("backgroundColor", event.target.value.toUpperCase()).run()}
-        />
-      </label>
-      {onProperties && (
         <button
           type="button"
-          aria-label="表格属性与边框列宽"
-          title="打开表格属性（边框预设与逐列列宽）"
-          onClick={() => {
-            if (!editor?.state) return;
-            const tablePos = findActiveTablePos(editor);
-            if (tablePos !== null) onProperties(tablePos);
-          }}
+          className="ed-obj-btn ed-obj-btn-text"
+          aria-label="上方插行"
+          title="上方插入行"
+          disabled={!supports("insert_row")}
+          onClick={() => editor?.chain().focus().addRowBefore().run()}
         >
-          属性
+          +行
         </button>
-      )}
-      <button
-        type="button"
-        aria-label="表格上移一块"
-        title="表格上移一块"
-        disabled={!view.moveDirections.includes("up")}
-        onClick={() => move("up")}
-      >
-        ↑
-      </button>
-      <button
-        type="button"
-        aria-label="表格下移一块"
-        title="表格下移一块"
-        disabled={!view.moveDirections.includes("down")}
-        onClick={() => move("down")}
-      >
-        ↓
-      </button>
-      <button
-        type="button"
-        className="ed-table-delete"
-        aria-label="删除表格"
-        title="删除表格"
-        onClick={remove}
-      >
-        ×
-      </button>
-      {ctxMenu && ctxMenuItems && (
-        <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />
-      )}
-    </div>
+        <button
+          type="button"
+          className="ed-obj-btn ed-obj-btn-text"
+          aria-label="右侧插列"
+          title="右侧插入列"
+          disabled={!supports("insert_column")}
+          onClick={() => editor?.chain().focus().addColumnAfter().run()}
+        >
+          +列
+        </button>
+        <button
+          type="button"
+          className="ed-obj-btn ed-obj-btn-text"
+          aria-label="合并选中单元格"
+          title="合并矩形选区内的单元格"
+          disabled={!supports("merge_cells") || !(tableCan?.mergeCells?.() ?? false)}
+          onClick={() => editor?.chain().focus().mergeCells().run()}
+        >
+          合并
+        </button>
+        <button
+          type="button"
+          className="ed-obj-btn ed-obj-btn-text"
+          aria-label="拆分当前单元格"
+          title="拆分当前合并单元格"
+          disabled={!supports("split_cell") || !(tableCan?.splitCell?.() ?? false)}
+          onClick={() => editor?.chain().focus().splitCell().run()}
+        >
+          拆分
+        </button>
+        <span className="ed-obj-sep" aria-hidden="true" />
+        <button
+          type="button"
+          className={`ed-obj-btn ed-obj-more-trigger${moreOpen ? " is-active" : ""}`}
+          aria-label="更多表格操作"
+          title="更多表格操作（选整表、删除行列、上下移、属性、删表）"
+          aria-expanded={moreOpen}
+          aria-haspopup="menu"
+          onClick={() => setMoreOpen((v) => !v)}
+        >
+          ⋯
+        </button>
+        {moreOpen && (
+          <div className="ed-obj-popover" role="menu" aria-label="更多表格操作">
+            <button
+              type="button"
+              role="menuitem"
+              className="ed-obj-menu-item"
+              aria-label="选中整个表格"
+              onClick={selectWholeTable}
+            >
+              <span>选中整表</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="ed-obj-menu-item"
+              aria-label="删除当前行"
+              disabled={!supports("delete_row")}
+              onClick={() => {
+                setMoreOpen(false);
+                editor?.chain().focus().deleteRow().run();
+              }}
+            >
+              <span>删除当前行</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="ed-obj-menu-item"
+              aria-label="删除当前列"
+              disabled={!supports("delete_column")}
+              onClick={() => {
+                setMoreOpen(false);
+                editor?.chain().focus().deleteColumn().run();
+              }}
+            >
+              <span>删除当前列</span>
+            </button>
+            <span className="ed-obj-menu-divider" aria-hidden="true" />
+            <button
+              type="button"
+              role="menuitem"
+              className="ed-obj-menu-item"
+              aria-label="表格上移一块"
+              disabled={!view.moveDirections.includes("up")}
+              onClick={() => move("up")}
+            >
+              <span>上移</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="ed-obj-menu-item"
+              aria-label="表格下移一块"
+              disabled={!view.moveDirections.includes("down")}
+              onClick={() => move("down")}
+            >
+              <span>下移</span>
+            </button>
+            {onProperties && (
+              <button
+                type="button"
+                role="menuitem"
+                className="ed-obj-menu-item"
+                aria-label="表格属性与边框列宽"
+                onClick={() => {
+                  setMoreOpen(false);
+                  if (!editor?.state) return;
+                  const tablePos = findActiveTablePos(editor);
+                  if (tablePos !== null) onProperties(tablePos);
+                }}
+              >
+                <span>对象属性</span>
+              </button>
+            )}
+            <span className="ed-obj-menu-divider" aria-hidden="true" />
+            <button
+              type="button"
+              role="menuitem"
+              className="ed-obj-menu-item is-danger"
+              aria-label="删除表格"
+              onClick={remove}
+            >
+              <span>删除表格</span>
+            </button>
+          </div>
+        )}
+        {ctxMenu && ctxMenuItems && (
+          <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />
+        )}
+      </div>
     </>,
     view.anchor,
   );
