@@ -21,14 +21,18 @@
 - [编辑器接口协议](A-ED-I-P-01_编辑器接口协议.md)
 - [工具栏与状态栏决策](A-ED-X-D-01_编辑器工具栏与状态栏决策.md)
 - [工具栏功能与兼容性清单](A-ED-X-R-03_编辑器工具栏功能与兼容性清单.md)
+- [多格式预览与编辑工程范式](R-ED-X-R-12_多格式预览与编辑工程范式.md) — 从 DOCX 收口提炼的 9 大跨格式不变式、差异矩阵与收口标准
 
 ## 格式专题
 
 - [DOCX](docx/A-ED-M-D-03_DOCX编辑需求.md) — BDocx 编辑、分页与保存
   - [DOCX 工具栏 Ribbon 目标蓝图](docx/A-ED-X-R-08_DOCX工具栏Ribbon目标蓝图.md) — 6 常驻 + 5 动态上下文工具栏全量矩阵与实施路线
 - [PPTX](pptx/R-ED-X-R-11_演示文稿编辑文档索引.md) — 演示文稿页面与对象编辑
+  - [PPTX 开发 Agent 上下文简报](pptx/R-ED-X-R-13_PPTX开发Agent上下文简报.md) — 场景图与四级继承映射及反照搬红线
 - [XLSX](xlsx/A-ED-M-D-04_工作簿编辑需求.md) — 独立工作簿的网格编辑与保存
+  - [XLSX 开发 Agent 上下文简报](xlsx/R-ED-X-R-14_XLSX开发Agent上下文简报.md) — 强类型网格与公式依赖映射及反照搬红线
 - [HTML](html/A-ED-M-D-05_独立HTML编辑需求.md) — 独立 HTML 文件的正文编辑与原位交互
+  - [HTML 开发 Agent 上下文简报](html/R-ED-X-R-15_HTML开发Agent上下文简报.md) — 源码补丁与受保护交互岛映射及反照搬红线
 - [Markdown](markdown/A-ED-M-D-06_Markdown编辑需求.md) — Markdown 富文本编辑、源码往返与嵌入块
 - [TXT](txt/R-ED-X-R-10_纯文本编辑与验证指引.md) — 纯文本编辑与 TXT、Markdown 之间的转换
 
