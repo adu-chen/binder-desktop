@@ -399,6 +399,19 @@ function buildCoverPageFromBlocks(
     contentBlocks.push(b);
   }
 
+  const openXml = groupBlocks[0]?.sdtShell?.openXml ?? "";
+  const tagMatch = /binder:cover:style=([a-z]+);accent=(#[0-9A-Fa-f]{6});align=([a-z]+)/i.exec(openXml);
+  const coverStyle = tagMatch?.[1] && ["classic", "accent", "academic", "minimal", "darkblock"].includes(tagMatch[1])
+    ? tagMatch[1]
+    : "classic";
+  const accentColor = tagMatch?.[2] ? tagMatch[2].toUpperCase() : "#156082";
+  const coverAlign = tagMatch?.[3] && ["auto", "left", "center", "right"].includes(tagMatch[3])
+    ? tagMatch[3]
+    : "auto";
+  const syntheticCoverColors = tagMatch
+    ? new Set(["#FFFFFF", "#0F172A", "#475569", "#334155", accentColor])
+    : null;
+
   const lines: JSONContent[] = contentBlocks.map((b, idx) => {
     const styleIdLower = (b.styleId ?? "").toLowerCase();
     const field =
@@ -409,14 +422,16 @@ function buildCoverPageFromBlocks(
           : (fields[idx] ?? null);
     const fmt = b.format;
     const styleParts: string[] = [];
-    const align = fmt?.align ?? "center";
-    styleParts.push(`text-align:${align}`);
+    if (!tagMatch) {
+      const align = fmt?.align ?? "center";
+      styleParts.push(`text-align:${align}`);
+    }
 
     const mt = twipsToPtCss(fmt?.spaceBefore);
     const mb = twipsToPtCss(fmt?.spaceAfter);
     if (mt) styleParts.push(`margin-top:${mt}`);
-    else if (field === "title") styleParts.push("margin-top:72pt");
-    else if (field === "author") styleParts.push("margin-top:48pt");
+    else if (field === "title") styleParts.push("margin-top:48pt");
+    else if (field === "author") styleParts.push("margin-top:40pt");
 
     if (mb) styleParts.push(`margin-bottom:${mb}`);
     else if (field === "title") styleParts.push("margin-bottom:12pt");
@@ -431,10 +446,16 @@ function buildCoverPageFromBlocks(
       const colorMatch = /color:[^;]+/.exec(COVER_FALLBACK_STYLES[field])?.[0];
       if (sizeMatch) styleParts.push(sizeMatch);
       if (weightMatch) styleParts.push(weightMatch);
-      if (colorMatch && !(b.runs ?? []).some((r) => Boolean(r.color))) styleParts.push(colorMatch);
+      if (!tagMatch && colorMatch && !(b.runs ?? []).some((r) => Boolean(r.color))) styleParts.push(colorMatch);
     }
 
-    const inline = runsToPmInline(b.runs);
+    const normalizedRuns = syntheticCoverColors
+      ? (b.runs ?? []).map((r) => {
+          const hex = r.color ? `#${r.color.replace(/^#/, "").toUpperCase()}` : null;
+          return hex && syntheticCoverColors.has(hex) ? { ...r, color: undefined } : r;
+        })
+      : b.runs;
+    const inline = runsToPmInline(normalizedRuns);
     return {
       type: "coverLine",
       attrs: {
@@ -452,7 +473,7 @@ function buildCoverPageFromBlocks(
       attrs: {
         field: "title",
         editable: true,
-        presentation: ["h1", { style: `text-align:center;${COVER_FALLBACK_STYLES.title}` }],
+        presentation: ["h1", { style: "margin-top:48pt;margin-bottom:12pt;font-size:28pt;font-weight:bold" }],
       },
       content: [{ type: "text", text: "文档标题" }],
     });
@@ -467,6 +488,9 @@ function buildCoverPageFromBlocks(
         : null,
       owned: true,
       breakAfter,
+      coverStyle,
+      accentColor,
+      coverAlign,
     },
     content: lines,
   };

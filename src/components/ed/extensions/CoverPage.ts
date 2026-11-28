@@ -5,11 +5,17 @@ import { Plugin } from "@tiptap/pm/state";
 const fields = ["title", "subtitle", "author", "date"] as const;
 type CoverField = typeof fields[number];
 
+export type CoverStyleId = "classic" | "accent" | "academic" | "minimal" | "darkblock";
+export type CoverAlign = "auto" | "left" | "center" | "right";
+
 export interface CoverPageAttrs {
   title: string;
   subtitle: string;
   author: string;
   date: string;
+  coverStyle?: CoverStyleId;
+  accentColor?: string;
+  coverAlign?: CoverAlign;
 }
 
 declare module "@tiptap/core" {
@@ -20,14 +26,13 @@ declare module "@tiptap/core" {
   }
 }
 
-
-
-// Measurements of the native template for newly inserted covers.
+// 仅保留结构级字号与行间节奏；对齐与配色交由 .ed-cover-page 版式类与 --ed-cover-accent 驱动，
+// 避免内联 text-align / color 锁死版式切换与主题色。
 const templateStyles = [
-  "margin-top:72pt;margin-bottom:12pt;font-size:28pt;font-weight:bold;color:#0F172A",
-  "margin-bottom:24pt;font-size:14pt;color:#475569",
-  "margin-top:48pt;margin-bottom:6pt;font-size:12pt;color:#334155",
-  "margin-bottom:12pt;font-size:11pt;color:#64748B",
+  "margin-top:48pt;margin-bottom:12pt;font-size:28pt;font-weight:bold",
+  "margin-bottom:24pt;font-size:14pt",
+  "margin-top:40pt;margin-bottom:6pt;font-size:12pt",
+  "margin-bottom:12pt;font-size:11pt",
 ];
 
 function buildCoverLine(
@@ -43,10 +48,10 @@ function buildCoverLine(
   return schema.nodes.coverLine.create({ field, editable, presentation }, inline);
 }
 
-function templateCover(schema: Schema, values: CoverPageAttrs) {
+function templateCover(schema: Schema, values: Pick<CoverPageAttrs, "title" | "subtitle" | "author" | "date">) {
   return fields.map((field, index) => buildCoverLine(schema, field, true, [
     index === 0 ? "h1" : "p",
-    { style: `text-align:center;${templateStyles[index]}` },
+    { style: templateStyles[index] },
   ], values[field]));
 }
 
@@ -142,6 +147,11 @@ export const CoverPage = Node.create({
         parseHTML: (el) => el.getAttribute("data-cover-accent") || "#156082",
         renderHTML: (attrs) => (attrs.accentColor ? { "data-cover-accent": String(attrs.accentColor) } : {}),
       },
+      coverAlign: {
+        default: "auto",
+        parseHTML: (el) => el.getAttribute("data-cover-align") || "auto",
+        renderHTML: (attrs) => (attrs.coverAlign && attrs.coverAlign !== "auto" ? { "data-cover-align": String(attrs.coverAlign) } : {}),
+      },
     };
   },
 
@@ -150,20 +160,23 @@ export const CoverPage = Node.create({
   },
 
   renderHTML({ node, HTMLAttributes }) {
-    const values: CoverPageAttrs = { title: "", subtitle: "", author: "", date: "" };
+    const values: Pick<CoverPageAttrs, "title" | "subtitle" | "author" | "date"> = { title: "", subtitle: "", author: "", date: "" };
     node.forEach((line) => {
       const field = line.attrs.field as CoverField | null;
       if (field) values[field] = line.textContent;
     });
     const coverStyle = String(node.attrs.coverStyle || "classic");
     const accentColor = String(node.attrs.accentColor || "#156082");
+    const coverAlign = String(node.attrs.coverAlign || "auto");
+    const alignClass = coverAlign !== "auto" ? ` ed-cover-align-${coverAlign}` : "";
     return ["div", mergeAttributes(HTMLAttributes, {
       "data-type": "cover-page",
       "data-cover-page-break": node.attrs.breakAfter ? "1" : "0",
       "data-cover-style": coverStyle,
       "data-cover-accent": accentColor,
+      ...(coverAlign !== "auto" ? { "data-cover-align": coverAlign } : {}),
       style: `--ed-cover-accent: ${accentColor}`,
-      class: `ed-cover-page ed-cover-page-paper ed-cover-style-${coverStyle}`,
+      class: `ed-cover-page ed-cover-page-paper ed-cover-style-${coverStyle}${alignClass}`,
       "data-title": values.title,
       "data-subtitle": values.subtitle,
       "data-author": values.author,
@@ -183,7 +196,14 @@ export const CoverPage = Node.create({
           author: attrs?.author ?? "作者",
           date: attrs?.date ?? new Date().toISOString().slice(0, 10),
         });
-        return commands.insertContentAt(0, this.type.create(null, rows).toJSON());
+        const nodeAttrs = {
+          owned: true,
+          breakAfter: true,
+          coverStyle: attrs?.coverStyle ?? "classic",
+          accentColor: attrs?.accentColor ?? "#156082",
+          coverAlign: attrs?.coverAlign ?? "auto",
+        };
+        return commands.insertContentAt(0, this.type.create(nodeAttrs, rows).toJSON());
       },
     };
   },

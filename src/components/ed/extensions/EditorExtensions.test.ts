@@ -2014,4 +2014,80 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(tb?.attrs?.layoutOffsetX).toBe(80);
     expect(tb?.attrs?.layoutOffsetY).toBe(36);
   });
+
+  it("CoverPage 版式/主题色/对齐切换、带 allowProtectedMutation 删除及 DOCX 原生双向往返", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx } = await import("../../../docxEngine/parse");
+    const { docxModelToPmJson } = await import("../../../docxEngine/docxToPmJson");
+    const { patchDocxFromPmJson } = await import("../../../docxEngine/pmToDocxPatch");
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<p>正文段落</p>",
+    });
+    try {
+      expect(
+        editor.commands.insertCoverPage({
+          coverStyle: "darkblock",
+          accentColor: "#0F766E",
+          coverAlign: "right",
+          title: "年度技术白皮书",
+          subtitle: "架构演进",
+          author: "研发团队",
+          date: "2026-11-28",
+        }),
+      ).toBe(true);
+
+      const coverNode = editor.state.doc.child(0);
+      expect(coverNode.type.name).toBe("coverPage");
+      expect(coverNode.attrs.coverStyle).toBe("darkblock");
+      expect(coverNode.attrs.accentColor).toBe("#0F766E");
+      expect(coverNode.attrs.coverAlign).toBe("right");
+
+      const coverEl = editor.view.dom.querySelector<HTMLElement>(".ed-cover-page");
+      expect(coverEl?.classList.contains("ed-cover-style-darkblock")).toBe(true);
+      expect(coverEl?.classList.contains("ed-cover-align-right")).toBe(true);
+      expect(coverEl?.getAttribute("data-cover-accent")).toBe("#0F766E");
+
+      // 端到端 DOCX 写回与重开还原
+      const zip = new JSZip();
+      zip.file(
+        "[Content_Types].xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+      );
+      zip.file(
+        "_rels/.rels",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+      );
+      zip.file(
+        "word/document.xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>placeholder</w:t></w:r></w:p><w:sectPr/></w:body></w:document>',
+      );
+      const baseBytes = await zip.generateAsync({ type: "uint8array" });
+      const patched = await patchDocxFromPmJson(baseBytes, editor.getJSON());
+      const outZip = await JSZip.loadAsync(patched.bytes);
+      const docXml = await outZip.file("word/document.xml")!.async("string");
+      expect(docXml).toContain('binder:cover:style=darkblock;accent=#0F766E;align=right');
+      expect(docXml).toContain('w:fill="0F766E"');
+      expect(docXml).toContain('w:val="right"');
+
+      const reparsed = await parseDocx(patched.bytes);
+      const rePm = docxModelToPmJson(reparsed);
+      const restoredCover = rePm.doc.content?.find((n) => n.type === "coverPage");
+      expect(restoredCover?.attrs?.coverStyle).toBe("darkblock");
+      expect(restoredCover?.attrs?.accentColor).toBe("#0F766E");
+      expect(restoredCover?.attrs?.coverAlign).toBe("right");
+
+      // 光标在封面内部时，带 allowProtectedMutation 的删除必须成功
+      editor.commands.setTextSelection(3);
+      editor.view.dispatch(
+        editor.state.tr
+          .delete(0, coverNode.nodeSize)
+          .setMeta("allowProtectedMutation", true),
+      );
+      expect(editor.state.doc.child(0).type.name).toBe("paragraph");
+    } finally {
+      editor.destroy();
+    }
+  });
 });

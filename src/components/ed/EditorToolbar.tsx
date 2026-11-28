@@ -866,6 +866,7 @@ export function EditorToolbar({
   onContentWidthChange,
   exportTargets = [],
   onExport,
+  onOpenExternal,
   onOpenNotesPanel,
   onOpenQualityCheck,
   onOpenCommentsPanel,
@@ -924,6 +925,7 @@ export function EditorToolbar({
   onContentWidthChange?: (width: ContentWidth) => void;
   exportTargets?: ExportFormat[];
   onExport?: (format: ExportFormat) => Promise<{ ok: boolean; message?: string }>;
+  onOpenExternal?: () => Promise<{ ok: boolean; message?: string }>;
   onOpenNotesPanel?: () => void;
   onOpenQualityCheck?: () => void;
   onOpenCommentsPanel?: () => void;
@@ -942,6 +944,8 @@ export function EditorToolbar({
   const [, tick] = useReducer((count: number) => count + 1, 0);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [saveMessage, setSaveMessage] = useState("");
+  const [localOpenState, setLocalOpenState] = useState<"idle" | "opening" | "done" | "error">("idle");
+  const [localOpenMessage, setLocalOpenMessage] = useState("");
   const [findQuery, setFindQuery] = useState("");
   const [replaceText, setReplaceText] = useState("");
   const [findMessage, setFindMessage] = useState("");
@@ -2247,6 +2251,19 @@ export function EditorToolbar({
     setExportState(outcome.ok ? "success" : "error");
     setExportMessage(outcome.message ?? (outcome.ok ? "导出完成" : "导出失败"));
   };
+  const openExternalCurrent = async () => {
+    if (!onOpenExternal || localOpenState === "opening") return;
+    setLocalOpenState("opening");
+    setLocalOpenMessage("");
+    try {
+      const outcome = await onOpenExternal();
+      setLocalOpenState(outcome.ok ? "done" : "error");
+      setLocalOpenMessage(outcome.message ?? "");
+    } catch (error) {
+      setLocalOpenState("error");
+      setLocalOpenMessage(error instanceof Error ? error.message : "本地打开失败");
+    }
+  };
 
   const isReviewBig = activeRibbon === "review" && !isPlainText && !isSourceView;
   const findMenu = (
@@ -2429,9 +2446,25 @@ export function EditorToolbar({
               onClick={() => { void onExport("pdf"); }}
             />
           )}
+          {onOpenExternal && (
+            <RibbonIconButton
+              icon="openExternal"
+              title="本地打开"
+              disabled={localOpenState === "opening"}
+              onClick={() => { void openExternalCurrent(); }}
+            />
+          )}
           {saveState !== "idle" && (
             <span className={"ed-rb-save-state " + saveState} role="status">
               {saveState === "saved" ? "已保存" : saveState === "error" ? `保存失败：${saveMessage}` : "正在保存"}
+            </span>
+          )}
+          {localOpenMessage && (
+            <span
+              className={"ed-rb-save-state " + (localOpenState === "error" ? "error" : "saved")}
+              role="status"
+            >
+              {localOpenMessage}
             </span>
           )}
         </div>

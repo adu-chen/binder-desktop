@@ -880,19 +880,94 @@ async function buildCalloutBlockXml(ctx: PackagePatchContext, node: JSONContent)
 }
 
 function buildCoverPageBlockXml(node: JSONContent): string {
+  const attrs = node.attrs ?? {};
+  const rawStyle = typeof attrs.coverStyle === "string" ? attrs.coverStyle : "classic";
+  const coverStyle = ["classic", "accent", "academic", "minimal", "darkblock"].includes(rawStyle)
+    ? rawStyle
+    : "classic";
+  const accentHex = parseHex6(attrs.accentColor) ?? "156082";
+  const rawAlign = typeof attrs.coverAlign === "string" ? attrs.coverAlign : "auto";
+  const coverAlign = ["left", "center", "right"].includes(rawAlign) ? rawAlign : "auto";
+  const effectiveJc =
+    coverAlign !== "auto"
+      ? coverAlign
+      : (coverStyle === "accent" || coverStyle === "minimal" || coverStyle === "darkblock" ? "left" : "center");
+
   const lines = Array.isArray(node.content) ? node.content : [];
-  const paras = lines.map((line) => {
-    const text = extractPlainTextFromPmNode(line);
+  const lastIdx = Math.max(0, lines.length - 1);
+  const paras = lines.map((line, idx) => {
     const field = typeof line.attrs?.field === "string" ? line.attrs.field : "";
-    const sz = field === "title" ? 48 : field === "subtitle" ? 28 : 22;
-    const bold = field === "title" ? "<w:b/>" : "";
-    return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr>${bold}<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+    const sz = field === "title" ? 56 : field === "subtitle" ? 28 : field === "author" ? 24 : 22;
+    const isTitle = field === "title";
+    const isSubtitle = field === "subtitle";
+    const isDarkBanner = coverStyle === "darkblock" && (isTitle || isSubtitle);
+
+    const pPrParts: string[] = [`<w:jc w:val="${effectiveJc}"/>`];
+    if (isTitle) {
+      pPrParts.push(`<w:spacing w:before="${coverStyle === "darkblock" ? 360 : 960}" w:after="240"/>`);
+    } else if (isSubtitle) {
+      pPrParts.push(`<w:spacing w:after="${coverStyle === "darkblock" ? 360 : 480}"/>`);
+    } else if (field === "author") {
+      pPrParts.push('<w:spacing w:before="800" w:after="120"/>');
+    } else if (field === "date") {
+      pPrParts.push('<w:spacing w:after="240"/>');
+    }
+
+    if (coverStyle === "accent") {
+      pPrParts.push(`<w:pBdr><w:left w:val="single" w:sz="48" w:space="12" w:color="${accentHex}"/></w:pBdr>`);
+      pPrParts.push('<w:ind w:left="240"/>');
+    } else if (coverStyle === "academic") {
+      if (idx === 0) {
+        pPrParts.push(`<w:pBdr><w:top w:val="double" w:sz="18" w:space="12" w:color="${accentHex}"/></w:pBdr>`);
+      } else if (idx === lastIdx) {
+        pPrParts.push(`<w:pBdr><w:bottom w:val="single" w:sz="12" w:space="12" w:color="${accentHex}"/></w:pBdr>`);
+      }
+    } else if (coverStyle === "minimal" && idx === 0) {
+      pPrParts.push(`<w:pBdr><w:top w:val="single" w:sz="18" w:space="12" w:color="${accentHex}"/></w:pBdr>`);
+    } else if (isDarkBanner) {
+      pPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${accentHex}"/>`);
+      pPrParts.push('<w:ind w:left="360" w:right="360"/>');
+    }
+
+    const defaultColor = isDarkBanner
+      ? "FFFFFF"
+      : (coverStyle === "classic" && isTitle) || (coverStyle === "accent" && isSubtitle) || (coverStyle === "academic" && field === "author")
+        ? accentHex
+        : isTitle
+          ? "0F172A"
+          : isSubtitle
+            ? "475569"
+            : "334155";
+    const defaultBold = isTitle ? "<w:b/>" : "";
+    const defaultRpr = `<w:rPr>${defaultBold}<w:color w:val="${defaultColor}"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr>`;
+
+    const inlineNodes = Array.isArray(line.content) ? line.content : [];
+    const hasCustomMarks = inlineNodes.some((child) => Array.isArray(child.marks) && child.marks.length > 0);
+    let runsXml = "";
+    if (hasCustomMarks) {
+      runsXml = inlineNodes.map((child) => {
+        const xml = buildRunXml(child);
+        if (!xml) return "";
+        if (!xml.includes("<w:rPr>")) return xml.replace("<w:r>", `<w:r>${defaultRpr}`);
+        const extras: string[] = [];
+        if (defaultBold && !xml.includes("<w:b")) extras.push("<w:b/>");
+        if (!xml.includes("<w:color ")) extras.push(`<w:color w:val="${defaultColor}"/>`);
+        if (!xml.includes("<w:sz ")) extras.push(`<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>`);
+        return extras.length ? xml.replace("<w:rPr>", `<w:rPr>${extras.join("")}`) : xml;
+      }).join("");
+    } else {
+      const text = extractPlainTextFromPmNode(line);
+      runsXml = text ? `<w:r>${defaultRpr}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r>` : "";
+    }
+
+    return `<w:p><w:pPr>${pPrParts.join("")}</w:pPr>${runsXml}</w:p>`;
   });
   if (node.attrs?.breakAfter !== false) {
     paras.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
   }
+  const coverTag = `binder:cover:style=${coverStyle};accent=#${accentHex};align=${coverAlign}`;
   return (
-    `<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Cover Pages"/><w:docPartUnique/></w:docPartObj></w:sdtPr>`
+    `<w:sdt><w:sdtPr><w:tag w:val="${coverTag}"/><w:docPartObj><w:docPartGallery w:val="Cover Pages"/><w:docPartUnique/></w:docPartObj></w:sdtPr>`
     + `<w:sdtContent>${paras.join("") || "<w:p/>"}</w:sdtContent></w:sdt>`
   );
 }
