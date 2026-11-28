@@ -123,6 +123,9 @@ export function summarizeImageOperation(operation: ImageOperation): string {
   if (operation.op === "insert_image") {
     return `插入 ${operation.sourcePath} · ${operation.position === "before" ? "锚点前" : "锚点后"}`;
   }
+  if (operation.op === "insert_visual") {
+    return `插入视觉图示（${operation.visualKind}）· ${operation.alt || (operation.position === "before" ? "锚点前" : "锚点后")}`;
+  }
   if (operation.op === "delete_image") return `删除图片 ${operation.imageId}`;
   if (operation.op === "resize_image") return `缩放图片 ${operation.imageId} · ${operation.width}px`;
   if (operation.op === "move_image") {

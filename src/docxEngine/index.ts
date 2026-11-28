@@ -73,11 +73,7 @@ export {
   type DocxToPmResult,
   type ParsedDocxForPm,
 } from './docxToPmJson'
-export {
-  DOCX_ENGINE_VERSION,
-  isDocxV2LoaderEnabled,
-  setDocxV2LoaderEnabled,
-} from './v2FeatureFlag'
+export const DOCX_ENGINE_VERSION = '2.0.0'
 export {
   patchDocxFromPmJson,
   type PatchDocxOptions,

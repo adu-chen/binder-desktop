@@ -190,6 +190,16 @@ function imageOperationDetails(diff: DiffView): Array<{ title: string; details: 
         ],
       };
     }
+    if (operation.op === "insert_visual") {
+      return {
+        title: `插入视觉图示（${operation.visualKind}）${operation.alt ? ` · ${operation.alt}` : ""}`,
+        details: [
+          `位置：Block ${operation.anchorBlockId} ${operation.position === "before" ? "之前" : "之后"}`,
+          `宽度：${operation.width === undefined ? "520px（默认）" : `${operation.width}px`}`,
+          `渲染模式：本地离线高清图（保留源码元数据，支持对话重绘）`,
+        ],
+      };
+    }
     const previous = diff.imageBefore?.find((image) => (
       image.imageId === operation.imageId && image.fingerprint === operation.fingerprint
     ));

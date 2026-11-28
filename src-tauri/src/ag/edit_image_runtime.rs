@@ -112,6 +112,20 @@ pub(super) fn image_ops_payload(
                     ));
                 }
             }
+            Some("insert_visual") => {
+                let anchor_block_id = operation["anchorBlockId"].as_str().unwrap_or_default();
+                if !top_level_block_ids.contains(anchor_block_id) {
+                    return Err(IpcError::new(
+                        "AG_IMAGE_ANCHOR_LOST",
+                        &format!(
+                            "未找到 anchorBlockId={anchor_block_id} 的当前 Block；请重新调用 list_blocks/list_images。"
+                        ),
+                        true,
+                        false,
+                    ));
+                }
+                insert_anchors.insert(anchor_block_id.to_string());
+            }
             Some(op @ ("delete_image" | "resize_image" | "move_image" | "set_image_layout")) => {
                 let image_id = operation["imageId"].as_str().unwrap_or_default();
                 let fingerprint = operation["fingerprint"].as_str().unwrap_or_default();

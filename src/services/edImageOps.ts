@@ -19,6 +19,9 @@ export interface DocumentImageSnapshot {
   capabilities: Array<"delete_image" | "resize_image" | "move_image" | "set_image_layout">;
   resizeBounds: { min: number; max: number };
   moveDirections: Array<"up" | "down">;
+  /** 视觉图示生成源（mermaid / svg / chart），供 Agent 读取原 DSL 后二次重绘。 */
+  visualKind?: "mermaid" | "svg" | "chart" | null;
+  visualSpec?: string | null;
 }
 
 export interface InsertImageOperation {
@@ -32,6 +35,19 @@ export interface InsertImageOperation {
   displaySrc?: string;
   alt?: string;
   width?: number;
+}
+
+export interface InsertVisualOperation {
+  op: "insert_visual";
+  anchorBlockId: string;
+  position: "before" | "after";
+  visualKind: "mermaid" | "svg";
+  visualSpec: string;
+  alt?: string;
+  width?: number;
+  /** 前端离屏渲染后的高清 PNG/SVG data URL（仅运行态注入，不由模型传入）。 */
+  renderedDataUrl?: string;
+  renderedHeight?: number;
 }
 
 export interface DeleteImageOperation {
@@ -63,6 +79,7 @@ export interface SetImageLayoutOperation {
 
 export type ImageOperation =
   | InsertImageOperation
+  | InsertVisualOperation
   | DeleteImageOperation
   | ResizeImageOperation
   | MoveImageOperation
@@ -201,6 +218,10 @@ function imageSnapshotsFromDoc(doc: PMNode, maxWidth = 4096): DocumentImageSnaps
       projectSourceHash,
     });
     const fingerprint = stableHash(identity);
+    const visualKind = node.attrs.visualKind === "mermaid" || node.attrs.visualKind === "svg" || node.attrs.visualKind === "chart"
+      ? node.attrs.visualKind
+      : null;
+    const visualSpec = nullableString(node.attrs.visualSpec);
     images.push({
       imageId,
       fingerprint,
@@ -218,6 +239,8 @@ function imageSnapshotsFromDoc(doc: PMNode, maxWidth = 4096): DocumentImageSnaps
       capabilities,
       resizeBounds: { min: 40, max: Math.max(40, maxWidth) },
       moveDirections,
+      ...(visualKind ? { visualKind } : {}),
+      ...(visualSpec ? { visualSpec } : {}),
     });
     return false;
   });
@@ -312,6 +335,37 @@ export function parseImageEditPayload(value: unknown): ImageEditPayload | null {
         ...(operation.displaySrc === undefined ? {} : { displaySrc: operation.displaySrc }),
         ...(operation.alt === undefined ? {} : { alt: operation.alt as string }),
         ...(operation.width === undefined ? {} : { width: operation.width as number }),
+      });
+    } else if (operation.op === "insert_visual") {
+      if (
+        !nonEmptyString(operation.anchorBlockId)
+        || (operation.position !== "before" && operation.position !== "after")
+        || (operation.visualKind !== "mermaid" && operation.visualKind !== "svg")
+        || typeof operation.visualSpec !== "string"
+        || !operation.visualSpec.trim()
+        || operation.visualSpec.length > 32_768
+        || (operation.alt !== undefined && (
+          typeof operation.alt !== "string"
+          || operation.alt.length > 512
+          || /[\u0000-\u001f\u007f]/.test(operation.alt)
+        ))
+        || (operation.width !== undefined && (
+          !Number.isSafeInteger(operation.width)
+          || (operation.width as number) < 1
+          || (operation.width as number) > 4096
+        ))
+        || (operation.renderedDataUrl !== undefined && !nonEmptyString(operation.renderedDataUrl))
+      ) return null;
+      operations.push({
+        op: "insert_visual",
+        anchorBlockId: operation.anchorBlockId,
+        position: operation.position,
+        visualKind: operation.visualKind,
+        visualSpec: operation.visualSpec,
+        ...(operation.alt === undefined ? {} : { alt: operation.alt as string }),
+        ...(operation.width === undefined ? {} : { width: operation.width as number }),
+        ...(operation.renderedDataUrl === undefined ? {} : { renderedDataUrl: operation.renderedDataUrl }),
+        ...(typeof operation.renderedHeight === "number" ? { renderedHeight: operation.renderedHeight } : {}),
       });
     } else if (operation.op === "delete_image") {
       if (!nonEmptyString(operation.imageId) || !nonEmptyString(operation.fingerprint)) return null;
@@ -745,13 +799,14 @@ export function applyImageOperations(
   const before = imageSnapshotsFromDoc(editor.state.doc, maxWidth);
   const plannedTargets = new Map<string, {
     target: DocumentImageSnapshot;
-    operations: Set<Exclude<ImageOperation["op"], "insert_image">>;
+    operations: Set<Exclude<ImageOperation["op"], "insert_image" | "insert_visual">>;
   }>();
   const affectedBlockIds = new Set<string>();
 
   for (const operation of payload.operations) {
-    if (operation.op === "insert_image") {
+    if (operation.op === "insert_image" || operation.op === "insert_visual") {
       if (!topLevelBlockById(editor.state.doc, operation.anchorBlockId)) return null;
+      if (operation.op === "insert_visual" && !operation.renderedDataUrl) return null;
       affectedBlockIds.add(operation.anchorBlockId);
       continue;
     }
@@ -761,7 +816,7 @@ export function applyImageOperations(
     if (!target || !target.capabilities.includes(operation.op)) return null;
     const planned = plannedTargets.get(operation.imageId);
     const operations = planned?.operations
-      ?? new Set<Exclude<ImageOperation["op"], "insert_image">>();
+      ?? new Set<Exclude<ImageOperation["op"], "insert_image" | "insert_visual">>();
     if (
       operations.has(operation.op)
       || operations.has("delete_image")
@@ -785,6 +840,7 @@ export function applyImageOperations(
   const afterInsertSizes = new Map<string, number>();
   const operationPriority: Record<ImageOperation["op"], number> = {
     insert_image: 0,
+    insert_visual: 0,
     resize_image: 1,
     set_image_layout: 2,
     move_image: 3,
@@ -798,24 +854,35 @@ export function applyImageOperations(
     ))
     .map(({ operation }) => operation);
   for (const operation of orderedOperations) {
-    if (operation.op === "insert_image") {
+    if (operation.op === "insert_image" || operation.op === "insert_visual") {
       const anchor = topLevelBlockById(transaction.doc, operation.anchorBlockId);
       if (!anchor) return null;
       const imageType = transaction.doc.type.schema.nodes.image;
       const paragraphType = transaction.doc.type.schema.nodes.paragraph;
       if (!imageType || !paragraphType) return null;
       const blockId = newImageBlockId();
-      const image = imageType.create({
-        src: operation.displaySrc ?? operation.mediaRef,
-        alt: operation.alt ?? null,
-        width: operation.width === undefined ? null : String(operation.width),
-        height: null,
-        binderMediaSrc: operation.mediaRef,
-        binderProjectSrc: operation.sourcePath,
-        binderProjectHash: operation.sourceHash,
-        binderImageId: newImageId(),
-        display: "inline",
-      });
+      const image = operation.op === "insert_image"
+        ? imageType.create({
+          src: operation.displaySrc ?? operation.mediaRef,
+          alt: operation.alt ?? null,
+          width: operation.width === undefined ? null : String(operation.width),
+          height: null,
+          binderMediaSrc: operation.mediaRef,
+          binderProjectSrc: operation.sourcePath,
+          binderProjectHash: operation.sourceHash,
+          binderImageId: newImageId(),
+          display: "inline",
+        })
+        : imageType.create({
+          src: operation.renderedDataUrl!,
+          alt: operation.alt ?? "视觉图示",
+          width: operation.width === undefined ? "520" : String(operation.width),
+          height: operation.renderedHeight === undefined ? null : String(operation.renderedHeight),
+          visualKind: operation.visualKind,
+          visualSpec: operation.visualSpec,
+          binderImageId: newImageId(),
+          display: "inline",
+        });
       const paragraph = paragraphType.create({ blockId, textAlign: "left" }, image);
       const priorAfterSize = afterInsertSizes.get(operation.anchorBlockId) ?? 0;
       const insertPos = operation.position === "before"

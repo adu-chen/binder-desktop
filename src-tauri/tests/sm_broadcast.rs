@@ -6,10 +6,20 @@
 //! - 无分层段时 `segment` 省略（serde skip_serializing_if），有段时携带。
 //! 这把「应该能工作」的广播原语变为「已观察到 emit→listen 实跑投递」。所有机器广播均经此单一原语。
 
+use binder_lib::ag::ui_tools::{
+    exec_ui_audit_layout, exec_ui_capture_visual, exec_ui_exec_command, exec_ui_get_snapshot,
+    exec_ui_highlight_target,
+};
+use binder_lib::ipc::ui_bridge::{
+    cancel_turn_bridge_calls, UiBridgeCancelNoticeV1, UiBridgeHub, UiBridgeRequestV1,
+    UiBridgeResponseV1, UI_TOOL_CANCEL_EVENT, UI_TOOL_REQUEST_EVENT,
+};
 use binder_lib::sm_events::{emit_sm_state, SmStatePayload};
+use serde_json::json;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::test::{mock_builder, mock_context, noop_assets};
-use tauri::Listener;
+use tauri::{Listener, Manager};
 
 fn mock_app() -> tauri::App<tauri::test::MockRuntime> {
     mock_builder().build(mock_context(noop_assets())).unwrap()
@@ -80,4 +90,205 @@ fn segment_is_carried_when_present() {
     );
     assert_eq!(v["segment"], "ent_invoke");
     assert_eq!(v["machine_id"], "SM-SYS-01");
+}
+
+fn mock_app_with_ui_bridge() -> tauri::App<tauri::test::MockRuntime> {
+    mock_builder()
+        .manage(UiBridgeHub::default())
+        .build(mock_context(noop_assets()))
+        .unwrap()
+}
+
+// covers: BR-SYS-STATE-009
+// covers: BR-AG-DATA-017
+// covers: BR-AG-VERIFY-002
+/// VAL-AVW-01 / VAL-AVW-04：真实 Tauri MockRuntime 事件回路端到端验证
+/// `exec_ui_get_snapshot` / `exec_ui_audit_layout` / `exec_ui_exec_command` / `exec_ui_highlight_target`。
+#[tokio::test]
+async fn ui_bridge_tauri_event_roundtrip_end_to_end() {
+    let app = mock_app_with_ui_bridge();
+    let handle = app.handle().clone();
+    let seen_ops: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_ops_clone = seen_ops.clone();
+
+    app.handle().listen(UI_TOOL_REQUEST_EVENT, move |ev| {
+        let req: UiBridgeRequestV1 = serde_json::from_str(ev.payload()).unwrap();
+        seen_ops_clone
+            .lock()
+            .unwrap()
+            .push(format!("{:?}", req.op));
+        let hub = handle.state::<UiBridgeHub>();
+        let payload = match req.op {
+            binder_lib::ipc::ui_bridge::UiBridgeOp::GetSnapshot => json!({
+                "activePanel": "files",
+                "viewPrefs": { "showRuler": true, "zoom": 125 }
+            }),
+            binder_lib::ipc::ui_bridge::UiBridgeOp::AuditLayout => json!({
+                "targetPath": "docs/overflow-table.docx",
+                "pageCount": 2,
+                "totalIssues": 1,
+                "issues": [{ "kind": "horizontal_overflow", "pageIndex": 1, "elementId": "tbl-1" }]
+            }),
+            binder_lib::ipc::ui_bridge::UiBridgeOp::ExecCommand => json!({
+                "commandId": req.args["commandId"],
+                "applied": true
+            }),
+            binder_lib::ipc::ui_bridge::UiBridgeOp::HighlightTarget => json!({
+                "highlighted": true,
+                "targetId": req.args["targetId"]
+            }),
+            binder_lib::ipc::ui_bridge::UiBridgeOp::CaptureVisual => json!({
+                "mime": "image/png",
+                "widthPx": 640,
+                "heightPx": 360,
+                "byteLen": 128,
+                "cropRect": { "x": 0, "y": 0, "width": 640, "height": 360 },
+                "dataBase64": "iVBORw0KGgo="
+            }),
+        };
+        hub.deliver_response(UiBridgeResponseV1 {
+            call_id: req.call_id,
+            turn_id: req.turn_id,
+            ok: true,
+            payload: Some(payload),
+            error: None,
+            deferred_by_user_lock: false,
+        })
+        .unwrap();
+    });
+
+    let snap = exec_ui_get_snapshot(app.handle(), "t-e2e", "c-1", &json!({}), None)
+        .await
+        .unwrap();
+    assert!(snap.contains("\"showRuler\":true"));
+
+    let audit = exec_ui_audit_layout(app.handle(), "t-e2e", "c-2", &json!({}), None)
+        .await
+        .unwrap();
+    assert!(audit.contains("horizontal_overflow"));
+
+    // VAL-AVW-02: Vision 模型走真实事件桥获取截图并生成 DATA-ONLY 附件
+    let (vis_meta, vis_att) = exec_ui_capture_visual(
+        app.handle(),
+        "t-e2e",
+        "c-3",
+        &json!({ "target_kind": "slide", "page_index": 1 }),
+        true,
+        "anthropic",
+        "claude-sonnet-4-6",
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(vis_meta.contains("\"visual_attached\":true"));
+    assert!(vis_att.is_some());
+
+    // VAL-AVW-03: 纯文本模型不发前端请求，直接诚实降级
+    let (downgraded_meta, downgraded_att) = exec_ui_capture_visual(
+        app.handle(),
+        "t-e2e",
+        "c-4",
+        &json!({ "target_kind": "page" }),
+        false,
+        "deepseek",
+        "deepseek-chat",
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(downgraded_meta.contains("\"visual_attached\":false"));
+    assert!(downgraded_meta.contains("ui_audit_layout"));
+    assert!(downgraded_att.is_none());
+
+    // VAL-AVW-04: 白名单视图命令放行
+    let cmd_ok = exec_ui_exec_command(
+        app.handle(),
+        "t-e2e",
+        "c-5",
+        &json!({ "command_id": "ui.view.setRuler", "params": { "enabled": true } }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(cmd_ok.contains("\"applied\":true"));
+
+    // VAL-AVW-05: X-FORBID-012 越权命令在发事件前即被硬拦截
+    let forbidden_err = exec_ui_exec_command(
+        app.handle(),
+        "t-e2e",
+        "c-6",
+        &json!({ "command_id": "ws.deleteFile" }),
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(forbidden_err.code, "AG_UI_COMMAND_FORBIDDEN");
+
+    // VAL-AVW-05: Spotlight 导览放行
+    let hl = exec_ui_highlight_target(
+        app.handle(),
+        "t-e2e",
+        "c-7",
+        &json!({ "target_id": "side-tab-outline", "label": "大纲入口" }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(hl.contains("side-tab-outline"));
+
+    // 验证仅有合法且未降级的 5 次请求真正到达前端事件总线（c-4 降级与 c-6 越权均未下发）
+    assert_eq!(seen_ops.lock().unwrap().len(), 5);
+}
+
+// covers: BR-SYS-STATE-009
+/// VAL-AVW-04：回合取消时经 Tauri 事件总线广播 `ag:ui_tool_cancel`，挂起请求立即结算，迟到回执丢弃。
+#[tokio::test]
+async fn ui_bridge_cancel_broadcasts_and_drops_late_response() {
+    let app = mock_app_with_ui_bridge();
+    let cancel_received: Arc<Mutex<Vec<UiBridgeCancelNoticeV1>>> = Arc::new(Mutex::new(Vec::new()));
+    let cancel_sink = cancel_received.clone();
+    app.handle().listen(UI_TOOL_CANCEL_EVENT, move |ev| {
+        let notice: UiBridgeCancelNoticeV1 = serde_json::from_str(ev.payload()).unwrap();
+        cancel_sink.lock().unwrap().push(notice);
+    });
+
+    let handle = app.handle().clone();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let cancelled_bg = cancelled.clone();
+    // 收到请求后主动触发回合取消而非回执
+    app.handle().listen(UI_TOOL_REQUEST_EVENT, move |ev| {
+        let req: UiBridgeRequestV1 = serde_json::from_str(ev.payload()).unwrap();
+        cancelled_bg.store(true, Ordering::SeqCst);
+        cancel_turn_bridge_calls(&handle, &req.turn_id);
+    });
+
+    let err = exec_ui_get_snapshot(
+        app.handle(),
+        "turn-stop",
+        "call-stop",
+        &json!({}),
+        Some(cancelled.as_ref()),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, "UI_BRIDGE_CANCELLED");
+
+    let notices = cancel_received.lock().unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].call_id, "call-stop");
+    assert_eq!(notices[0].turn_id, "turn-stop");
+
+    // 模拟前端迟到回执：必须被静默丢弃（Ok(false)）
+    let hub = app.handle().state::<UiBridgeHub>();
+    let late_delivered = hub
+        .deliver_response(UiBridgeResponseV1 {
+            call_id: "call-stop".to_string(),
+            turn_id: "turn-stop".to_string(),
+            ok: true,
+            payload: Some(json!({ "late": true })),
+            error: None,
+            deferred_by_user_lock: false,
+        })
+        .unwrap();
+    assert!(!late_delivered);
 }

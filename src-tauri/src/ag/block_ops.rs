@@ -13,7 +13,7 @@ use std::collections::{BTreeSet, HashMap};
 // 单张裁决卡的切分与载荷上限由 `edit_support` 的单一来源负责。
 const MAX_TEXT_UTF16: usize = 200_000;
 const WRITABLE_NODE_TYPES: &[&str] = &["paragraph", "heading", "codeBlock"];
-const INSERTABLE_CONTAINER_TYPES: &[&str] = &["bulletList", "orderedList", "blockquote"];
+const INSERTABLE_CONTAINER_TYPES: &[&str] = &["bulletList", "orderedList", "blockquote", "table"];
 const INLINE_NODE_TYPES: &[&str] = &["text", "hardBreak"];
 const MARK_TYPES: &[&str] = &[
     "bold",
@@ -398,6 +398,51 @@ fn validate_inserted_node(
                     }
                 }
             }
+            "table" => {
+                if content.len() > 50 {
+                    return Err(invalid("新建表格最多 50 行"));
+                }
+                let mut expected_cols: Option<usize> = None;
+                for row in content {
+                    let row_obj = object(row, "tableRow")?;
+                    if row_obj.get("type").and_then(Value::as_str) != Some("tableRow") {
+                        return Err(invalid("table 子节点必须是 tableRow"));
+                    }
+                    let cells = row_obj
+                        .get("content")
+                        .and_then(Value::as_array)
+                        .filter(|items| !items.is_empty())
+                        .ok_or_else(|| invalid("tableRow.content 必须是非空单元格数组"))?;
+                    if cells.len() > 12 {
+                        return Err(invalid("新建表格最多 12 列"));
+                    }
+                    if let Some(cols) = expected_cols {
+                        if cells.len() != cols {
+                            return Err(invalid("新建表格每行列数必须一致"));
+                        }
+                    } else {
+                        expected_cols = Some(cells.len());
+                    }
+                    for cell in cells {
+                        let cell_obj = object(cell, "tableCell")?;
+                        let cell_type = cell_obj.get("type").and_then(Value::as_str).unwrap_or("");
+                        if !matches!(cell_type, "tableCell" | "tableHeader") {
+                            return Err(invalid("tableRow 子节点必须是 tableCell 或 tableHeader"));
+                        }
+                        let cell_children = cell_obj
+                            .get("content")
+                            .and_then(Value::as_array)
+                            .filter(|items| !items.is_empty())
+                            .ok_or_else(|| invalid("表格单元格必须包含非空段落"))?;
+                        for grand in cell_children {
+                            let grand_type = validate_inserted_node(grand, text_utf16, depth + 1)?;
+                            if grand_type != "paragraph" {
+                                return Err(invalid("新建表格单元格仅允许包含纯文本段落"));
+                            }
+                        }
+                    }
+                }
+            }
             _ => {}
         }
         return Ok(node_type.to_string());
@@ -411,6 +456,7 @@ fn ensure_new_block_id(after_node: Value) -> Value {
     let mut node = after_node;
     if let Some(obj) = node.as_object_mut() {
         let node_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        let is_table = node_type == "table";
         let needs_block_id = WRITABLE_NODE_TYPES.contains(&node_type)
             || INSERTABLE_CONTAINER_TYPES.contains(&node_type)
             || node_type == "listItem";
@@ -427,6 +473,18 @@ fn ensure_new_block_id(after_node: Value) -> Value {
                 .or_insert_with(|| Value::Object(Map::new()));
             if let Some(attrs_obj) = attrs.as_object_mut() {
                 attrs_obj.insert("blockId".to_string(), Value::String(block_id));
+                if is_table
+                    && attrs_obj
+                        .get("tableId")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .is_none()
+                {
+                    attrs_obj.insert(
+                        "tableId".to_string(),
+                        Value::String(format!("tbl_{}", uuid::Uuid::new_v4())),
+                    );
+                }
             }
         }
         if let Some(children) = obj.get_mut("content").and_then(Value::as_array_mut) {
@@ -1740,5 +1798,67 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code, "AG_ANCHOR_LOST");
         assert!(err.message.contains("多处相同 fingerprint"));
+    }
+
+    #[test]
+    fn phase2a_insert_table_supports_rectangular_plain_table_and_assigns_ids() {
+        let current = snapshot();
+        let valid = validate_and_build(
+            &serde_json::json!({
+                "base": { "sessionVersion": 7, "contentHash": "base-hash" },
+                "operations": [{
+                    "op": "append",
+                    "afterNode": {
+                        "type": "table",
+                        "attrs": {},
+                        "content": [
+                            {
+                                "type": "tableRow",
+                                "content": [
+                                    { "type": "tableHeader", "attrs": {}, "content": [{ "type": "paragraph", "attrs": {}, "content": [{ "type": "text", "text": "模块" }] }] },
+                                    { "type": "tableHeader", "attrs": {}, "content": [{ "type": "paragraph", "attrs": {}, "content": [{ "type": "text", "text": "状态" }] }] }
+                                ]
+                            },
+                            {
+                                "type": "tableRow",
+                                "content": [
+                                    { "type": "tableCell", "attrs": {}, "content": [{ "type": "paragraph", "attrs": {}, "content": [{ "type": "text", "text": "DOCX2" }] }] },
+                                    { "type": "tableCell", "attrs": {}, "content": [{ "type": "paragraph", "attrs": {}, "content": [{ "type": "text", "text": "通过" }] }] }
+                                ]
+                            }
+                        ]
+                    }
+                }]
+            }),
+            &current,
+        )
+        .unwrap();
+        let table = &valid.operations[0].after_node;
+        assert_eq!(table["type"], "table");
+        assert!(table["attrs"]["blockId"].as_str().is_some_and(|s| s.starts_with("new_block_")));
+        assert!(table["attrs"]["tableId"].as_str().is_some_and(|s| s.starts_with("tbl_")));
+
+        // 不规则列数必须拒绝
+        let ragged = validate_and_build(
+            &serde_json::json!({
+                "base": { "sessionVersion": 7, "contentHash": "base-hash" },
+                "operations": [{
+                    "op": "append",
+                    "afterNode": {
+                        "type": "table",
+                        "attrs": {},
+                        "content": [
+                            { "type": "tableRow", "content": [{ "type": "tableCell", "attrs": {}, "content": [{ "type": "paragraph", "attrs": {}, "content": [{ "type": "text", "text": "A" }] }] }] },
+                            { "type": "tableRow", "content": [
+                                { "type": "tableCell", "attrs": {}, "content": [{ "type": "paragraph", "attrs": {}, "content": [{ "type": "text", "text": "B" }] }] },
+                                { "type": "tableCell", "attrs": {}, "content": [{ "type": "paragraph", "attrs": {}, "content": [{ "type": "text", "text": "C" }] }] }
+                            ] }
+                        ]
+                    }
+                }]
+            }),
+            &current,
+        );
+        assert!(ragged.is_err());
     }
 }

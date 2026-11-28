@@ -16,7 +16,7 @@
       "operation": "replace_document",
       "agentAvailability": "dynamic",
       "diffFidelity": "block",
-      "constraint": "Only when the current BDocx snapshot contains neither tables nor images. Submit complete HTML for a broad rewrite; the server rejects protected or newly introduced table/image structure."
+      "constraint": "Only when the current BDocx snapshot contains neither tables, images, nor protected advanced blocks (formulas, charts, shapes, callouts, cover pages, TOCs, or page breaks). Submit complete HTML for a broad rewrite; the server rejects protected or newly introduced table/image/advanced-block structure."
     }
   ],
   "styleOps": {
@@ -385,6 +385,22 @@
           { "name": "assetId", "kind": "string", "required": true },
           { "name": "sourcePath", "kind": "relative_path", "required": true },
           { "name": "sourceHash", "kind": "sha256", "required": true },
+          { "name": "alt", "kind": "string", "required": false },
+          { "name": "width", "kind": "positive_integer", "required": false }
+        ]
+      },
+      {
+        "capabilityId": "bdocx.image.insert_visual",
+        "op": "insert_visual",
+        "agentAvailability": "available",
+        "diffFidelity": "structured",
+        "roundtripFeature": "image",
+        "roundtripTier": "verified",
+        "fields": [
+          { "name": "anchorBlockId", "kind": "string", "required": true },
+          { "name": "position", "kind": "enum", "required": true, "values": ["before", "after"] },
+          { "name": "visualKind", "kind": "enum", "required": true, "values": ["mermaid", "svg"] },
+          { "name": "visualSpec", "kind": "visual_spec", "required": true },
           { "name": "alt", "kind": "string", "required": false },
           { "name": "width", "kind": "positive_integer", "required": false }
         ]

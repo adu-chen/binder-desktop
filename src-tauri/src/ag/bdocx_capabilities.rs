@@ -563,7 +563,12 @@ fn validate_manifest(value: &BDocxCapabilityManifest) -> Result<(), String> {
             if !fields.insert(field.name.as_str())
                 || !matches!(
                     field.kind.as_str(),
-                    "string" | "positive_integer" | "relative_path" | "sha256" | "enum"
+                    "string"
+                        | "positive_integer"
+                        | "relative_path"
+                        | "sha256"
+                        | "enum"
+                        | "visual_spec"
                 )
             {
                 return Err(format!(
@@ -859,6 +864,12 @@ fn image_field_schema(field: &TableFieldCapability) -> Value {
             "description": "list_images 返回的 workspace 相对图片路径；动态校验拒绝绝对、越界和符号链接"
         }),
         "sha256" => json!({ "type": "string", "pattern": "^[0-9a-f]{64}$" }),
+        "visual_spec" => json!({
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32768,
+            "description": "受限 Mermaid 或安全 SVG 源码（禁止 script/foreignObject/事件属性/外部 URL），前端离线渲染为高清图并持久化源码元数据"
+        }),
         "enum" => json!({ "type": "string", "enum": field.values }),
         _ if field.name == "alt" => {
             json!({ "type": "string", "maxLength": 512, "pattern": "^[^\\u0000]*$" })
@@ -1124,10 +1135,27 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
                 "items": {
                     "type": "object",
                     "properties": {
-                        "type": { "type": "string", "enum": ["paragraph", "heading", "bullet_list", "ordered_list", "blockquote", "code_block"] },
+                        "type": { "type": "string", "enum": ["paragraph", "heading", "bullet_list", "ordered_list", "blockquote", "code_block", "table"] },
                         "text": { "type": "string" },
                         "level": { "type": "integer", "enum": [1, 2, 3] },
                         "language": { "type": "string" },
+                        "headers": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 12,
+                            "items": { "type": "string" }
+                        },
+                        "rows": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 50,
+                            "items": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 12,
+                                "items": { "type": "string" }
+                            }
+                        },
                         "runs": {
                             "type": "array",
                             "minItems": 1,
@@ -1191,7 +1219,7 @@ pub fn propose_edit_parameters_schema() -> Result<Value, CapabilityValidationErr
                     "required": ["type"],
                     "additionalProperties": false
                 },
-                "description": "block_ops 轻量块输入模式（paragraph/heading/bullet_list/ordered_list/blockquote/code_block，支持 runs 内联格式与 items 列表项），由运行时自动编译为标准 block_ops"
+                "description": "block_ops 轻量块输入模式（paragraph/heading/bullet_list/ordered_list/blockquote/code_block/table，支持 runs 内联格式、items 列表项与 headers+rows 表格），由运行时自动编译为标准 block_ops"
             },
             "style_ops": style_operation_schema(value),
             "base": {
@@ -1933,6 +1961,9 @@ fn validate_image_field(field: &TableFieldCapability, value: &Value) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         }),
+        "visual_spec" => value.as_str().is_some_and(|text| {
+            !text.trim().is_empty() && text.len() <= 32_768 && !text.contains('\0')
+        }),
         "enum" => value
             .as_str()
             .is_some_and(|value| field.values.iter().any(|allowed| allowed == value)),
@@ -2012,6 +2043,46 @@ pub fn validate_image_operation_shapes(
                         field.name
                     )));
                 }
+            }
+        }
+        if op == "insert_visual"
+            && operation.get("visualKind").and_then(Value::as_str) == Some("svg")
+        {
+            let spec = operation
+                .get("visualSpec")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let lower = spec.to_ascii_lowercase();
+            let unsafe_svg = !lower.contains("<svg")
+                || !lower.contains("</svg>")
+                || [
+                    "<script",
+                    "<foreignobject",
+                    "<iframe",
+                    "<object",
+                    "<embed",
+                    "javascript:",
+                    "onload=",
+                    "onerror=",
+                    "onclick=",
+                    "onmouseover=",
+                    "href=\"http://",
+                    "href=\"https://",
+                    "href='http://",
+                    "href='https://",
+                    "url(http://",
+                    "url(https://",
+                    "url(\"http://",
+                    "url(\"https://",
+                    "url('http://",
+                    "url('https://",
+                ]
+                .iter()
+                .any(|marker| lower.contains(marker));
+            if unsafe_svg {
+                return Err(CapabilityValidationError::image(format!(
+                    "operations[{index}].visualSpec 含非法或不安全的 SVG 内容"
+                )));
             }
         }
     }
@@ -2261,5 +2332,48 @@ mod tests {
         assert!(serialized.contains("\"bulletList\""));
         assert!(serialized.contains("\"orderedList\""));
         assert!(serialized.contains("\"blockquote\""));
+        assert!(serialized.contains("\"table\""));
+        assert!(serialized.contains("\"insert_visual\""));
+    }
+
+    #[test]
+    fn phase2b_insert_visual_accepts_mermaid_and_safe_svg_and_rejects_unsafe_svg() {
+        assert!(validate_image_operation_shapes(&[
+            json!({
+                "op": "insert_visual",
+                "anchorBlockId": "b1",
+                "position": "after",
+                "visualKind": "mermaid",
+                "visualSpec": "flowchart LR\n  A[输入] --> B[输出]",
+                "alt": "流程图",
+                "width": 520
+            }),
+            json!({
+                "op": "insert_visual",
+                "anchorBlockId": "b1",
+                "position": "after",
+                "visualKind": "svg",
+                "visualSpec": "<svg viewBox=\"0 0 200 100\"><rect width=\"200\" height=\"100\" fill=\"#e2e8f0\"/></svg>",
+                "alt": "示意图"
+            }),
+        ])
+        .is_ok());
+
+        for unsafe_svg in [
+            "<svg><script>alert(1)</script></svg>",
+            "<svg onload=\"alert(1)\"><rect width=\"10\" height=\"10\"/></svg>",
+            "<svg><foreignObject><div>hi</div></foreignObject></svg>",
+            "<svg><image href=\"https://evil.example/a.png\"/></svg>",
+            "<div>not svg</div>",
+        ] {
+            assert!(validate_image_operation_shapes(&[json!({
+                "op": "insert_visual",
+                "anchorBlockId": "b1",
+                "position": "after",
+                "visualKind": "svg",
+                "visualSpec": unsafe_svg
+            })])
+            .is_err());
+        }
     }
 }

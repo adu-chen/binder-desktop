@@ -10,7 +10,6 @@
  */
 import { mark as markTiming, resetTiming, timingSnapshot } from "./edTiming";
 import { openDocument } from "./edService";
-import { isProjectionLoadEnabled, isProjectionShadowEnabled } from "./edProjectionShadow";
 
 export interface BenchRound {
   content: number;
@@ -20,9 +19,7 @@ export interface BenchRound {
 
 export interface BenchResult {
   relPath: string;
-  mode: "projection" | "html";
-  /** 影子比较是否开启；开启时每轮会额外解析整篇 HTML 并做全树 diff，数值不可直接对比。 */
-  shadow: boolean;
+  mode: "docx2";
   rounds: BenchRound[];
   median: BenchRound | null;
 }
@@ -79,17 +76,10 @@ export async function runLoadBench(
     : null;
   const result: BenchResult = {
     relPath,
-    mode: isProjectionLoadEnabled() ? "projection" : "html",
-    shadow: isProjectionShadowEnabled(),
+    mode: "docx2",
     rounds: results,
     median: medianRound,
   };
-  if (result.shadow) {
-    console.warn(
-      "[bdocx-bench] 影子比较开启中：每轮装载后还会跑整篇 HTML 解析与全树 diff，"
-        + "本次数值仅作参考；对照测量请先移除 binder.bdocxProjectionShadow 并重载页面。",
-    );
-  }
   console.log(`[bdocx-bench] ${result.mode} ${relPath}`, result);
   console.table(results.map((item, index) => ({ round: index + 1, ...item })));
   return result;

@@ -1555,4 +1555,60 @@ describe("edTableOps · 结构快照与原子规划", () => {
     }
   });
 });
+
+describe("Phase 2B: 受控视觉资产渲染管线与 insert_visual", () => {
+  // covers: BR-ED-DATA-003
+  it("sanitizeSvgMarkup 与 renderVisualAssetToDataUrl 放行安全 SVG 并拒绝脚本/外部链接，且 applyImageOperations 写入 visualKind/visualSpec", async () => {
+    const { sanitizeSvgMarkup, renderVisualAssetToDataUrl } = await import("./edVisualRender");
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("../components/ed/extensions");
+
+    const safeSvg = '<svg viewBox="0 0 240 120"><rect width="240" height="120" fill="#f8fafc"/><text x="20" y="60">OK</text></svg>';
+    expect(sanitizeSvgMarkup(safeSvg).ok).toBe(true);
+    expect(sanitizeSvgMarkup("<svg><script>alert(1)</script></svg>").ok).toBe(false);
+    expect(sanitizeSvgMarkup('<svg onload="x()"><rect/></svg>').ok).toBe(false);
+    expect(sanitizeSvgMarkup('<svg><image href="https://evil.test/x.png"/></svg>').ok).toBe(false);
+
+    const rendered = await renderVisualAssetToDataUrl("svg", safeSvg, { width: 480 });
+    expect(rendered.ok).toBe(true);
+    if (!rendered.ok) return;
+    expect(rendered.dataUrl.startsWith("data:image/")).toBe(true);
+    expect(rendered.width).toBe(480);
+    expect(rendered.height).toBe(240);
+
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: {
+        type: "doc",
+        content: [{ type: "paragraph", attrs: { blockId: "anchor-1" }, content: [{ type: "text", text: "引言" }] }],
+      },
+    });
+    try {
+      const applied = applyImageOperations(editor, {
+        base: { sessionVersion: 1, contentHash: "h1" },
+        operations: [{
+          op: "insert_visual",
+          anchorBlockId: "anchor-1",
+          position: "after",
+          visualKind: "svg",
+          visualSpec: safeSvg,
+          alt: "架构示意",
+          width: 480,
+          renderedDataUrl: rendered.dataUrl,
+          renderedHeight: rendered.height,
+        }],
+      });
+      expect(applied).not.toBeNull();
+      expect(applied?.after).toHaveLength(1);
+      expect(applied?.after[0]).toMatchObject({
+        alt: "架构示意",
+        width: "480",
+        visualKind: "svg",
+        visualSpec: safeSvg,
+      });
+    } finally {
+      editor.destroy();
+    }
+  });
+});
 }
