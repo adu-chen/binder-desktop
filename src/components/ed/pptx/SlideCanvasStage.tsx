@@ -1,0 +1,637 @@
+import { useEffect, useRef, useState } from "react";
+import type { Slide, SlideSize } from "../../../pptxEngine";
+import type {
+  PptxOp,
+  SlideObjectProjection,
+  SlideProjection,
+} from "../../../services/docServicePptx";
+import { PptxSlideView, emuToPx } from "../../prv/pptxSlideRenderer";
+import { objectKey, pxToEmu } from "./types";
+import {
+  computeResizedRect,
+  computeRotation60000ths,
+  computeSmartSnap,
+  rectsIntersect,
+  type EmuBox,
+  type ResizeHandle,
+  type SmartGuide,
+} from "./canvasMath";
+
+type InteractionState =
+  | {
+      mode: "move";
+      obj: SlideObjectProjection;
+      startClientX: number;
+      startClientY: number;
+      preview: EmuBox;
+      guides: SmartGuide[];
+    }
+  | {
+      mode: "resize";
+      handle: ResizeHandle;
+      obj: SlideObjectProjection;
+      startClientX: number;
+      startClientY: number;
+      preview: EmuBox;
+    }
+  | {
+      mode: "rotate";
+      obj: SlideObjectProjection;
+      centerClientX: number;
+      centerClientY: number;
+      rot60k: number;
+    }
+  | {
+      mode: "marquee";
+      startX: number;
+      startY: number;
+      curX: number;
+      curY: number;
+    };
+
+const HANDLES: Array<{ id: ResizeHandle; left: string; top: string; cursor: string }> = [
+  { id: "nw", left: "-5px", top: "-5px", cursor: "nwse-resize" },
+  { id: "n", left: "calc(50% - 5px)", top: "-5px", cursor: "ns-resize" },
+  { id: "ne", left: "calc(100% - 5px)", top: "-5px", cursor: "nesw-resize" },
+  { id: "e", left: "calc(100% - 5px)", top: "calc(50% - 5px)", cursor: "ew-resize" },
+  { id: "se", left: "calc(100% - 5px)", top: "calc(100% - 5px)", cursor: "nwse-resize" },
+  { id: "s", left: "calc(50% - 5px)", top: "calc(100% - 5px)", cursor: "ns-resize" },
+  { id: "sw", left: "-5px", top: "calc(100% - 5px)", cursor: "nesw-resize" },
+  { id: "w", left: "-5px", top: "calc(50% - 5px)", cursor: "ew-resize" },
+];
+
+export function SlideCanvasStage({
+  displaySlide,
+  activeProjSlide,
+  slideSize,
+  mediaUrls,
+  mainScale,
+  selectedKey,
+  onSelectKey,
+  onCommitOps,
+}: {
+  displaySlide: Slide;
+  activeProjSlide: SlideProjection | null;
+  slideSize: SlideSize;
+  mediaUrls: Record<string, string>;
+  mainScale: number;
+  selectedKey: string | null;
+  onSelectKey: (key: string | null) => void;
+  onCommitOps: (ops: PptxOp[]) => void;
+}) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [interaction, setInteraction] = useState<InteractionState | null>(null);
+  const [multiSelectedKeys, setMultiSelectedKeys] = useState<string[]>([]);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState("");
+  const imeComposingRef = useRef(false);
+
+  const objects = activeProjSlide?.objects ?? [];
+
+  // Reset inline edit & multi-selection on slide switch
+  useEffect(() => {
+    setEditingKey(null);
+    setMultiSelectedKeys([]);
+  }, [activeProjSlide?.slidePart]);
+
+  // Global mousemove/mouseup for 60fps move / 8-handle resize / rotate / marquee
+  useEffect(() => {
+    if (!interaction) return;
+    const onMove = (ev: MouseEvent) => {
+      if (interaction.mode === "move") {
+        const dxEmu = pxToEmu((ev.clientX - interaction.startClientX) / mainScale);
+        const dyEmu = pxToEmu((ev.clientY - interaction.startClientY) / mainScale);
+        const raw: EmuBox = {
+          x: Math.max(0, interaction.obj.x + dxEmu),
+          y: Math.max(0, interaction.obj.y + dyEmu),
+          cx: interaction.obj.cx,
+          cy: interaction.obj.cy,
+        };
+        const objK = objectKey(interaction.obj);
+        const others: EmuBox[] = objects
+          .filter((o) => objectKey(o) !== objK)
+          .map((o) => ({ x: o.x, y: o.y, cx: o.cx, cy: o.cy }));
+        const snap = ev.altKey
+          ? { snappedX: raw.x, snappedY: raw.y, guides: [] }
+          : computeSmartSnap(raw, others, slideSize);
+        setInteraction({
+          ...interaction,
+          preview: { ...raw, x: snap.snappedX, y: snap.snappedY },
+          guides: snap.guides,
+        });
+      } else if (interaction.mode === "resize") {
+        const dxEmu = pxToEmu((ev.clientX - interaction.startClientX) / mainScale);
+        const dyEmu = pxToEmu((ev.clientY - interaction.startClientY) / mainScale);
+        const nextBox = computeResizedRect(
+          {
+            x: interaction.obj.x,
+            y: interaction.obj.y,
+            cx: interaction.obj.cx,
+            cy: interaction.obj.cy,
+          },
+          interaction.handle,
+          dxEmu,
+          dyEmu,
+          ev.shiftKey,
+        );
+        setInteraction({ ...interaction, preview: nextBox });
+      } else if (interaction.mode === "rotate") {
+        const rot60k = computeRotation60000ths(
+          interaction.centerClientX,
+          interaction.centerClientY,
+          ev.clientX,
+          ev.clientY,
+          ev.shiftKey,
+        );
+        setInteraction({ ...interaction, rot60k });
+      } else if (interaction.mode === "marquee") {
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        setInteraction({
+          ...interaction,
+          curX: ev.clientX - rect.left,
+          curY: ev.clientY - rect.top,
+        });
+      }
+    };
+
+    const onUp = () => {
+      const cur = interaction;
+      setInteraction(null);
+      if (cur.mode === "move") {
+        if (cur.preview.x === cur.obj.x && cur.preview.y === cur.obj.y) return;
+        onCommitOps([
+          {
+            kind: "set_geometry",
+            target: cur.obj.refId,
+            x: cur.preview.x,
+            y: cur.preview.y,
+            cx: cur.preview.cx,
+            cy: cur.preview.cy,
+            rot: cur.obj.rot,
+          },
+        ]);
+      } else if (cur.mode === "resize") {
+        if (
+          cur.preview.x === cur.obj.x &&
+          cur.preview.y === cur.obj.y &&
+          cur.preview.cx === cur.obj.cx &&
+          cur.preview.cy === cur.obj.cy
+        ) {
+          return;
+        }
+        onCommitOps([
+          {
+            kind: "set_geometry",
+            target: cur.obj.refId,
+            x: cur.preview.x,
+            y: cur.preview.y,
+            cx: cur.preview.cx,
+            cy: cur.preview.cy,
+            rot: cur.obj.rot,
+          },
+        ]);
+      } else if (cur.mode === "rotate") {
+        if (cur.rot60k === cur.obj.rot) return;
+        onCommitOps([
+          {
+            kind: "set_geometry",
+            target: cur.obj.refId,
+            x: cur.obj.x,
+            y: cur.obj.y,
+            cx: cur.obj.cx,
+            cy: cur.obj.cy,
+            rot: cur.rot60k,
+          },
+        ]);
+      } else if (cur.mode === "marquee") {
+        const x1 = Math.min(cur.startX, cur.curX);
+        const y1 = Math.min(cur.startY, cur.curY);
+        const x2 = Math.max(cur.startX, cur.curX);
+        const y2 = Math.max(cur.startY, cur.curY);
+        if (x2 - x1 < 6 || y2 - y1 < 6) return;
+        const boxEmu: EmuBox = {
+          x: pxToEmu(x1 / mainScale),
+          y: pxToEmu(y1 / mainScale),
+          cx: pxToEmu((x2 - x1) / mainScale),
+          cy: pxToEmu((y2 - y1) / mainScale),
+        };
+        const hit = objects
+          .filter((o) => rectsIntersect(boxEmu, { x: o.x, y: o.y, cx: o.cx, cy: o.cy }))
+          .map(objectKey);
+        if (hit.length > 0) {
+          setMultiSelectedKeys(hit);
+          onSelectKey(hit[0]!);
+        }
+      }
+    };
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [interaction, mainScale, objects, slideSize, onCommitOps, onSelectKey]);
+
+  const startInlineEdit = (obj: SlideObjectProjection) => {
+    if (!obj.capabilities.includes("edit_text")) return;
+    const k = objectKey(obj);
+    onSelectKey(k);
+    setEditingKey(k);
+    setEditingDraft(obj.text ?? "");
+  };
+
+  const commitInlineEdit = (obj: SlideObjectProjection) => {
+    const nextVal = editingDraft;
+    setEditingKey(null);
+    if (nextVal !== (obj.text ?? "")) {
+      onCommitOps([
+        {
+          kind: "set_text",
+          target: obj.refId,
+          expectedText: obj.text ?? undefined,
+          newText: nextVal,
+        },
+      ]);
+    }
+  };
+
+  const selectedObj = objects.find((o) => objectKey(o) === selectedKey) ?? null;
+
+  return (
+    <section
+      aria-label="幻灯片画布"
+      onClick={() => {
+        onSelectKey(null);
+        setMultiSelectedKeys([]);
+        setEditingKey(null);
+      }}
+      style={{
+        flex: 1,
+        overflow: "auto",
+        display: "flex",
+        justifyContent: "center",
+        alignItems: "flex-start",
+        padding: "28px 24px",
+        background: "var(--canvas-bg, #edeae4)",
+      }}
+    >
+      <div
+        ref={stageRef}
+        data-testid="pptx-canvas-stage"
+        onMouseDown={(ev) => {
+          if (ev.target !== ev.currentTarget) return;
+          const rect = stageRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          const sx = ev.clientX - rect.left;
+          const sy = ev.clientY - rect.top;
+          setInteraction({ mode: "marquee", startX: sx, startY: sy, curX: sx, curY: sy });
+        }}
+        style={{
+          position: "relative",
+          flexShrink: 0,
+          boxShadow: "0 8px 28px rgba(15, 23, 42, 0.14)",
+          background: "#ffffff",
+        }}
+      >
+        {/* Bottom layer: Pixel-Fidelity OOXML Slide Renderer */}
+        <div style={{ pointerEvents: "none" }}>
+          <PptxSlideView
+            slide={displaySlide}
+            size={slideSize}
+            mediaUrls={mediaUrls}
+            scale={mainScale}
+            interactive={false}
+          />
+        </div>
+
+        {/* Direct-Manipulation Interaction Overlay */}
+        <div style={{ position: "absolute", inset: 0 }}>
+          {objects.map((obj) => {
+            const key = objectKey(obj);
+            const isSelected = key === selectedKey || multiSelectedKeys.includes(key);
+            const isPrimarySelected = key === selectedKey;
+            const isEditing = editingKey === key;
+
+            const activeBox: EmuBox =
+              interaction &&
+              (interaction.mode === "move" || interaction.mode === "resize") &&
+              objectKey(interaction.obj) === key
+                ? interaction.preview
+                : { x: obj.x, y: obj.y, cx: obj.cx, cy: obj.cy };
+
+            const activeRot =
+              interaction && interaction.mode === "rotate" && objectKey(interaction.obj) === key
+                ? interaction.rot60k
+                : obj.rot;
+
+            const left = emuToPx(activeBox.x) * mainScale;
+            const top = emuToPx(activeBox.y) * mainScale;
+            const width = Math.max(20, emuToPx(activeBox.cx) * mainScale);
+            const height = Math.max(20, emuToPx(activeBox.cy) * mainScale);
+            const deg = activeRot ? activeRot / 60000 : 0;
+
+            return (
+              <div
+                key={key}
+                data-testid={`pptx-obj-${obj.refId.shapeId}`}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  if (ev.shiftKey) {
+                    setMultiSelectedKeys((prev) =>
+                      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+                    );
+                  } else {
+                    setMultiSelectedKeys([]);
+                  }
+                  onSelectKey(key);
+                }}
+                onDoubleClick={(ev) => {
+                  ev.stopPropagation();
+                  startInlineEdit(obj);
+                }}
+                onMouseDown={(ev) => {
+                  if (isEditing || !obj.capabilities.includes("move_resize")) return;
+                  ev.stopPropagation();
+                  onSelectKey(key);
+                  setInteraction({
+                    mode: "move",
+                    obj,
+                    startClientX: ev.clientX,
+                    startClientY: ev.clientY,
+                    preview: { x: obj.x, y: obj.y, cx: obj.cx, cy: obj.cy },
+                    guides: [],
+                  });
+                }}
+                style={{
+                  position: "absolute",
+                  left,
+                  top,
+                  width,
+                  height,
+                  transform: deg ? `rotate(${deg}deg)` : undefined,
+                  transformOrigin: "center center",
+                  cursor: isEditing
+                    ? "text"
+                    : obj.capabilities.includes("move_resize")
+                      ? "move"
+                      : "default",
+                  border: isSelected
+                    ? "1.5px solid var(--rust, #b45309)"
+                    : "1px dashed transparent",
+                  boxSizing: "border-box",
+                }}
+              >
+                {/* WYSIWYG In-Place Canvas Text Editor */}
+                {isEditing && (
+                  <textarea
+                    autoFocus
+                    aria-label={`画布原地编辑 ${obj.name || obj.refId.shapeId}`}
+                    data-testid="pptx-inline-text-editor"
+                    value={editingDraft}
+                    onClick={(ev) => ev.stopPropagation()}
+                    onMouseDown={(ev) => ev.stopPropagation()}
+                    onChange={(ev) => setEditingDraft(ev.target.value)}
+                    onCompositionStart={() => {
+                      imeComposingRef.current = true;
+                    }}
+                    onCompositionEnd={() => {
+                      imeComposingRef.current = false;
+                    }}
+                    onKeyDown={(ev) => {
+                      if (imeComposingRef.current) return;
+                      if (ev.key === "Escape") {
+                        ev.preventDefault();
+                        setEditingKey(null);
+                      } else if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+                        ev.preventDefault();
+                        commitInlineEdit(obj);
+                      }
+                    }}
+                    onBlur={() => commitInlineEdit(obj)}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      width: "100%",
+                      height: "100%",
+                      resize: "none",
+                      border: "none",
+                      outline: "2px solid var(--accent, #2563eb)",
+                      background: "rgba(255, 255, 255, 0.94)",
+                      color: "#0f172a",
+                      padding: "4px 6px",
+                      fontFamily: "inherit",
+                      fontSize: `${Math.max(12, Math.round(16 * mainScale))}px`,
+                      lineHeight: 1.35,
+                      boxSizing: "border-box",
+                    }}
+                  />
+                )}
+
+                {/* 8-Direction Resize Handles + Top Rotation Handle */}
+                {isPrimarySelected && !isEditing && obj.capabilities.includes("move_resize") && (
+                  <>
+                    {HANDLES.map((h) => (
+                      <div
+                        key={h.id}
+                        data-testid={`pptx-handle-${h.id}`}
+                        onMouseDown={(ev) => {
+                          ev.stopPropagation();
+                          setInteraction({
+                            mode: "resize",
+                            handle: h.id,
+                            obj,
+                            startClientX: ev.clientX,
+                            startClientY: ev.clientY,
+                            preview: { x: obj.x, y: obj.y, cx: obj.cx, cy: obj.cy },
+                          });
+                        }}
+                        style={{
+                          position: "absolute",
+                          left: h.left,
+                          top: h.top,
+                          width: 9,
+                          height: 9,
+                          borderRadius: "2px",
+                          background: "#ffffff",
+                          border: "1.5px solid var(--rust, #b45309)",
+                          cursor: h.cursor,
+                          boxSizing: "border-box",
+                        }}
+                      />
+                    ))}
+
+                    {/* Top Rotation Stem & Handle */}
+                    <div
+                      data-testid="pptx-rotate-handle"
+                      title="拖动旋转（按住 Shift 吸附 15°）"
+                      onMouseDown={(ev) => {
+                        ev.stopPropagation();
+                        const boxRect = (
+                          ev.currentTarget.parentElement as HTMLElement
+                        ).getBoundingClientRect();
+                        setInteraction({
+                          mode: "rotate",
+                          obj,
+                          centerClientX: boxRect.left + boxRect.width / 2,
+                          centerClientY: boxRect.top + boxRect.height / 2,
+                          rot60k: obj.rot,
+                        });
+                      }}
+                      style={{
+                        position: "absolute",
+                        left: "calc(50% - 6px)",
+                        top: "-26px",
+                        width: 12,
+                        height: 12,
+                        borderRadius: "50%",
+                        background: "#ffffff",
+                        border: "1.5px solid var(--rust, #b45309)",
+                        cursor: "grab",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </>
+                )}
+              </div>
+            );
+          })}
+
+          {/* Floating Object Quick Bar (above primary selected object) */}
+          {selectedObj && !editingKey && !interaction && (
+            <div
+              data-testid="pptx-floating-bar"
+              onClick={(ev) => ev.stopPropagation()}
+              onMouseDown={(ev) => ev.stopPropagation()}
+              style={{
+                position: "absolute",
+                left: Math.max(4, emuToPx(selectedObj.x) * mainScale),
+                top: Math.max(4, emuToPx(selectedObj.y) * mainScale - 36),
+                display: "flex",
+                alignItems: "center",
+                gap: "3px",
+                padding: "3px 6px",
+                borderRadius: "6px",
+                background: "var(--bg-card, #ffffff)",
+                border: "0.5px solid var(--rule, #d1d5db)",
+                boxShadow: "0 4px 12px rgba(15, 23, 42, 0.14)",
+                zIndex: 30,
+                fontSize: "11px",
+              }}
+            >
+              {selectedObj.capabilities.includes("edit_text") && (
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-float-edit-text"
+                  onClick={() => startInlineEdit(selectedObj)}
+                >
+                  编辑文字
+                </button>
+              )}
+              {selectedObj.capabilities.includes("move_resize") && (
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-float-center-h"
+                  onClick={() =>
+                    onCommitOps([
+                      {
+                        kind: "set_geometry",
+                        target: selectedObj.refId,
+                        x: Math.max(0, Math.round((slideSize.cx - selectedObj.cx) / 2)),
+                        y: selectedObj.y,
+                        cx: selectedObj.cx,
+                        cy: selectedObj.cy,
+                        rot: selectedObj.rot,
+                      },
+                    ])
+                  }
+                >
+                  水平居中
+                </button>
+              )}
+              {selectedObj.capabilities.includes("z_order") && (
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  onClick={() =>
+                    onCommitOps([
+                      { kind: "reorder_object", target: selectedObj.refId, action: "front" },
+                    ])
+                  }
+                >
+                  置顶
+                </button>
+              )}
+              {selectedObj.capabilities.includes("delete") && (
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  onClick={() => {
+                    onSelectKey(null);
+                    onCommitOps([{ kind: "delete_object", target: selectedObj.refId }]);
+                  }}
+                >
+                  删除
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Smart Alignment Guides (Magenta 60fps snap lines) */}
+          {interaction?.mode === "move" &&
+            interaction.guides.map((g, i) =>
+              g.axis === "x" ? (
+                <div
+                  key={`gx-${i}`}
+                  data-testid="pptx-smart-guide"
+                  style={{
+                    position: "absolute",
+                    left: emuToPx(g.posEmu) * mainScale,
+                    top: emuToPx(g.startEmu) * mainScale,
+                    width: "1px",
+                    height: Math.max(1, emuToPx(g.endEmu - g.startEmu) * mainScale),
+                    background: "#ec4899",
+                    pointerEvents: "none",
+                  }}
+                />
+              ) : (
+                <div
+                  key={`gy-${i}`}
+                  data-testid="pptx-smart-guide"
+                  style={{
+                    position: "absolute",
+                    left: emuToPx(g.startEmu) * mainScale,
+                    top: emuToPx(g.posEmu) * mainScale,
+                    width: Math.max(1, emuToPx(g.endEmu - g.startEmu) * mainScale),
+                    height: "1px",
+                    background: "#ec4899",
+                    pointerEvents: "none",
+                  }}
+                />
+              ),
+            )}
+
+          {/* Multi-Select Marquee Rectangle */}
+          {interaction?.mode === "marquee" && (
+            <div
+              data-testid="pptx-marquee-box"
+              style={{
+                position: "absolute",
+                left: Math.min(interaction.startX, interaction.curX),
+                top: Math.min(interaction.startY, interaction.curY),
+                width: Math.abs(interaction.curX - interaction.startX),
+                height: Math.abs(interaction.curY - interaction.startY),
+                background: "rgba(37, 99, 235, 0.10)",
+                border: "1px solid #2563eb",
+                pointerEvents: "none",
+              }}
+            />
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

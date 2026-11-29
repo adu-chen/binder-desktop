@@ -4076,6 +4076,52 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
         );
       });
 
+      // M2 60fps 画布直接操纵：8向手柄 + 旋转手柄 + 浮动快捷条水平居中 + 双击画布原地 WYSIWYG 富文本编辑 + canvasMath 吸附/缩放
+      const { computeResizedRect, computeSmartSnap, computeRotation60000ths } = await import(
+        "./pptx/canvasMath"
+      );
+      expect(
+        computeResizedRect({ x: 1000000, y: 1000000, cx: 2000000, cy: 1000000 }, "nw", -200000, -100000),
+      ).toEqual({ x: 800000, y: 900000, cx: 2200000, cy: 1100000 });
+      const snapRes = computeSmartSnap(
+        { x: 5100000, y: 1000000, cx: 2000000, cy: 1000000 },
+        [],
+        { cx: 12192000, cy: 6858000 },
+      );
+      expect(snapRes.snappedX).toBe(5096000); // snaps center to slide center (6096000)
+      expect(snapRes.guides.some((g) => g.axis === "x")).toBe(true);
+      expect(computeRotation60000ths(100, 100, 200, 100, true)).toBe(90 * 60000);
+
+      const canvasObj = screen.getByTestId("pptx-obj-2");
+      fireEvent.click(canvasObj);
+      expect(await screen.findByTestId("pptx-handle-nw")).toBeTruthy();
+      expect(screen.getByTestId("pptx-handle-se")).toBeTruthy();
+      expect(screen.getByTestId("pptx-rotate-handle")).toBeTruthy();
+      expect(screen.getByTestId("pptx-floating-bar")).toBeTruthy();
+
+      fireEvent.click(screen.getByTestId("pptx-float-center-h"));
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          expect.any(Number),
+          expect.arrayContaining([
+            expect.objectContaining({ kind: "set_geometry", x: Math.round((12192000 - 9144000) / 2) }),
+          ]),
+        );
+      });
+
+      fireEvent.doubleClick(canvasObj);
+      const inlineEditor = await screen.findByTestId("pptx-inline-text-editor");
+      fireEvent.change(inlineEditor, { target: { value: "画布原地直编标题" } });
+      fireEvent.blur(inlineEditor);
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          expect.any(Number),
+          expect.arrayContaining([expect.objectContaining({ kind: "set_text", newText: "画布原地直编标题" })]),
+        );
+      });
+
       // M1 Binder Ribbon 切换标签页、上下文标签、大纲视图、图层树与全屏放映模式
       expect(await screen.findByTestId("pptx-ribbon-tab-shape_format")).toBeTruthy();
       fireEvent.click(screen.getByTestId("pptx-ribbon-tab-transitions"));

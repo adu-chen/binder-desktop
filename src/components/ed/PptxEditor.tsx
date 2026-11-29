@@ -26,14 +26,12 @@ import {
   openPptxForPreview,
   setPptxV2BaseSession,
 } from "../../pptxEngine";
-import { PptxSlideView, emuToPx } from "../prv/pptxSlideRenderer";
+import { emuToPx } from "../prv/pptxSlideRenderer";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
 import { ZOOM, clampZoom, stepZoom } from "./zoom";
 import {
   objectKey,
-  pxToEmu,
-  type DragState,
   type PptxContextTab,
   type PptxLeftRailMode,
   type PptxRibbonTab,
@@ -41,6 +39,7 @@ import {
 } from "./pptx/types";
 import { PptxRibbon, detectContextTab } from "./pptx/PptxRibbon";
 import { SlideThumbnailRail } from "./pptx/SlideThumbnailRail";
+import { SlideCanvasStage } from "./pptx/SlideCanvasStage";
 import { SlideInspectorDrawer } from "./pptx/SlideInspectorDrawer";
 import { SlideNotesDrawer } from "./pptx/SlideNotesDrawer";
 import { SlideshowOverlay } from "./pptx/SlideshowOverlay";
@@ -78,7 +77,6 @@ export function PptxEditor({ path }: { path: string }) {
   const [zoom, setZoom] = useState<number>(ZOOM.default);
   const [reloadToken, setReloadToken] = useState(0);
   const [reviewCards, setReviewCards] = useState<PptxReviewCard[]>([]);
-  const [drag, setDrag] = useState<DragState | null>(null);
   const [slideshowOpen, setSlideshowOpen] = useState(false);
   const [activeRibbonTab, setActiveRibbonTab] = useState<PptxRibbonTab | PptxContextTab>("home");
   const [leftRailMode, setLeftRailMode] = useState<PptxLeftRailMode>("thumbnails");
@@ -402,58 +400,6 @@ export function PptxEditor({ path }: { path: string }) {
   const mainScale = Math.max(0.25, Math.min(2, (720 / logicalW) * zoom));
   const thumbScale = Math.max(0.1, 132 / logicalW);
 
-  // Canvas drag / resize pointer listeners
-  useEffect(() => {
-    if (!drag) return;
-    const onMove = (ev: MouseEvent) => {
-      setDrag((prev) =>
-        prev
-          ? { ...prev, dxPx: ev.clientX - prev.startClientX, dyPx: ev.clientY - prev.startClientY }
-          : null,
-      );
-    };
-    const onUp = (ev: MouseEvent) => {
-      const dxPx = ev.clientX - drag.startClientX;
-      const dyPx = ev.clientY - drag.startClientY;
-      setDrag(null);
-      if (Math.abs(dxPx) < 2 && Math.abs(dyPx) < 2) return;
-      const dxEmu = pxToEmu(dxPx / mainScale);
-      const dyEmu = pxToEmu(dyPx / mainScale);
-      const o = drag.obj;
-      if (drag.mode === "move") {
-        void commitOps([
-          {
-            kind: "set_geometry",
-            target: o.refId,
-            x: Math.max(0, o.x + dxEmu),
-            y: Math.max(0, o.y + dyEmu),
-            cx: o.cx,
-            cy: o.cy,
-            rot: o.rot,
-          },
-        ]);
-      } else {
-        void commitOps([
-          {
-            kind: "set_geometry",
-            target: o.refId,
-            x: o.x,
-            y: o.y,
-            cx: Math.max(180000, o.cx + dxEmu),
-            cy: Math.max(180000, o.cy + dyEmu),
-            rot: o.rot,
-          },
-        ]);
-      }
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-  }, [drag, mainScale, commitOps]);
-
   const totalChars = useMemo(() => {
     if (!rustSnap) return 0;
     let count = 0;
@@ -630,113 +576,16 @@ export function PptxEditor({ path }: { path: string }) {
             />
 
             <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
-              <section
-                aria-label="幻灯片画布"
-                onClick={() => setSelectedKey(null)}
-                style={{
-                  flex: 1,
-                  overflow: "auto",
-                  display: "flex",
-                  justifyContent: "center",
-                  alignItems: "flex-start",
-                  padding: "20px",
-                  background: "var(--canvas-bg, #f3f4f6)",
-                }}
-              >
-              <div style={{ position: "relative", flexShrink: 0 }}>
-                <div style={{ pointerEvents: "none" }}>
-                  <PptxSlideView
-                    slide={displaySlide}
-                    size={slideSize}
-                    mediaUrls={v2Session.previewDeck.mediaUrls}
-                    scale={mainScale}
-                    interactive={false}
-                  />
-                </div>
-                <div style={{ position: "absolute", inset: 0 }}>
-                  {(activeProjSlide?.objects ?? []).map((obj) => {
-                    const key = objectKey(obj);
-                    const isSelected = key === selectedKey;
-                    const isDragging = drag && objectKey(drag.obj) === key;
-                    const left =
-                      emuToPx(obj.x) * mainScale +
-                      (isDragging && drag.mode === "move" ? drag.dxPx : 0);
-                    const top =
-                      emuToPx(obj.y) * mainScale +
-                      (isDragging && drag.mode === "move" ? drag.dyPx : 0);
-                    const width = Math.max(
-                      20,
-                      emuToPx(obj.cx) * mainScale +
-                        (isDragging && drag.mode === "resize" ? drag.dxPx : 0),
-                    );
-                    const height = Math.max(
-                      20,
-                      emuToPx(obj.cy) * mainScale +
-                        (isDragging && drag.mode === "resize" ? drag.dyPx : 0),
-                    );
-                    return (
-                      <div
-                        key={key}
-                        data-testid={`pptx-obj-${obj.refId.shapeId}`}
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          setSelectedKey(key);
-                        }}
-                        onMouseDown={(ev) => {
-                          if (!obj.capabilities.includes("move_resize")) return;
-                          ev.stopPropagation();
-                          setSelectedKey(key);
-                          setDrag({
-                            mode: "move",
-                            obj,
-                            startClientX: ev.clientX,
-                            startClientY: ev.clientY,
-                            dxPx: 0,
-                            dyPx: 0,
-                          });
-                        }}
-                        style={{
-                          position: "absolute",
-                          left,
-                          top,
-                          width,
-                          height,
-                          cursor: obj.capabilities.includes("move_resize") ? "move" : "default",
-                          border: isSelected ? "2px solid #2563eb" : "1px dashed transparent",
-                          boxSizing: "border-box",
-                        }}
-                      >
-                        {isSelected && obj.capabilities.includes("move_resize") && (
-                          <div
-                            onMouseDown={(ev) => {
-                              ev.stopPropagation();
-                              setDrag({
-                                mode: "resize",
-                                obj,
-                                startClientX: ev.clientX,
-                                startClientY: ev.clientY,
-                                dxPx: 0,
-                                dyPx: 0,
-                              });
-                            }}
-                            style={{
-                              position: "absolute",
-                              right: -5,
-                              bottom: -5,
-                              width: 10,
-                              height: 10,
-                              background: "#2563eb",
-                              border: "1px solid #fff",
-                              cursor: "nwse-resize",
-                            }}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              </section>
+              <SlideCanvasStage
+                displaySlide={displaySlide}
+                activeProjSlide={activeProjSlide}
+                slideSize={slideSize}
+                mediaUrls={v2Session.previewDeck.mediaUrls}
+                mainScale={mainScale}
+                selectedKey={selectedKey}
+                onSelectKey={setSelectedKey}
+                onCommitOps={(ops) => void commitOps(ops)}
+              />
               <SlideNotesDrawer
                 open={notesOpen}
                 activeProjSlide={activeProjSlide}
