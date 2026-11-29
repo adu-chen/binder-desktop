@@ -4084,7 +4084,10 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
       });
 
       // 经 edSessionAdapter 单飞保存路由至 Rust savePptxSession
-      const saveBtn = screen.getByTitle("保存 BPptx 草稿 (⌘S)");
+      const saveBtn = screen.getByTitle("保存 BPptx 草稿 (⌘S)") as HTMLButtonElement;
+      await waitFor(() => {
+        expect(saveBtn.disabled).toBe(false);
+      });
       fireEvent.click(saveBtn);
       await waitFor(() => {
         expect(saveSpy).toHaveBeenCalledWith("sess-pptx-1", false);

@@ -127,7 +127,22 @@ export type PptxOp =
   | { kind: "duplicate_slide"; slidePart: string }
   | { kind: "delete_slide"; slidePart: string }
   | { kind: "reorder_slides"; orderedSlideParts: string[] }
-  | { kind: "set_slide_notes"; slidePart: string; text: string };
+  | { kind: "set_slide_notes"; slidePart: string; text: string }
+  | {
+      kind: "set_picture_crop";
+      target: SlideObjectRef;
+      leftPct: number;
+      topPct: number;
+      rightPct: number;
+      bottomPct: number;
+    }
+  | { kind: "reorder_object"; target: SlideObjectRef; action: "front" | "back" | "forward" | "backward" }
+  | {
+      kind: "import_slide";
+      sourceRelPath: string;
+      sourceSlideIndex: number;
+      insertAfterSlidePart?: string;
+    };
 
 export interface PptxSaveResult {
   sessionId: string;

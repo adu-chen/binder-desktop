@@ -229,6 +229,25 @@ pub(crate) enum PptxOpDto {
     ReorderSlides { ordered_slide_parts: Vec<String> },
     #[serde(rename_all = "camelCase")]
     SetSlideNotes { slide_part: String, text: String },
+    #[serde(rename_all = "camelCase")]
+    SetPictureCrop {
+        target: SlideObjectRefDto,
+        left_pct: f32,
+        top_pct: f32,
+        right_pct: f32,
+        bottom_pct: f32,
+    },
+    #[serde(rename_all = "camelCase")]
+    ReorderObject {
+        target: SlideObjectRefDto,
+        action: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    ImportSlide {
+        source_rel_path: String,
+        source_slide_index: usize,
+        insert_after_slide_part: Option<String>,
+    },
 }
 
 pub(crate) fn resolve_dto_ops(
@@ -396,6 +415,43 @@ pub(crate) fn resolve_dto_ops(
             },
             PptxOpDto::SetSlideNotes { slide_part, text } => {
                 PptxOp::SetSlideNotes { slide_part, text }
+            }
+            PptxOpDto::SetPictureCrop {
+                target,
+                left_pct,
+                top_pct,
+                right_pct,
+                bottom_pct,
+            } => PptxOp::SetPictureCrop {
+                target: target.into(),
+                left_pct,
+                top_pct,
+                right_pct,
+                bottom_pct,
+            },
+            PptxOpDto::ReorderObject { target, action } => PptxOp::ReorderObject {
+                target: target.into(),
+                action,
+            },
+            PptxOpDto::ImportSlide {
+                source_rel_path,
+                source_slide_index,
+                insert_after_slide_part,
+            } => {
+                let (_, abs) = resolve_active(state, &source_rel_path)?;
+                let source_pptx_bytes = std::fs::read(&abs).map_err(|e| {
+                    IpcError::new(
+                        "WS_READ_FAILED",
+                        &format!("读取源演示文稿失败: {e}"),
+                        true,
+                        false,
+                    )
+                })?;
+                PptxOp::ImportSlideFromBytes {
+                    source_pptx_bytes,
+                    source_slide_index,
+                    insert_after_slide_part,
+                }
             }
         };
         out.push(op);

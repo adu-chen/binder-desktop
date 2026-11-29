@@ -447,6 +447,22 @@ pub enum PptxOp {
         slide_part: String,
         text: String,
     },
+    SetPictureCrop {
+        target: SlideObjectRef,
+        left_pct: f32,
+        top_pct: f32,
+        right_pct: f32,
+        bottom_pct: f32,
+    },
+    ReorderObject {
+        target: SlideObjectRef,
+        action: String,
+    },
+    ImportSlideFromBytes {
+        source_pptx_bytes: Vec<u8>,
+        source_slide_index: usize,
+        insert_after_slide_part: Option<String>,
+    },
 }
 
 pub struct Session {
@@ -520,7 +536,14 @@ impl Session {
             let slide_root = parse(&slide_xml)?;
             let mut objects = Vec::new();
             if let Some(sp_tree) = slide_root.path(&["p:cSld", "p:spTree"]).first() {
-                collect_objects(&slide_part, &slide_xml, sp_tree, &[], &mut objects);
+                collect_objects(
+                    &slide_part,
+                    &slide_xml,
+                    sp_tree,
+                    &[],
+                    Affine2D::identity(),
+                    &mut objects,
+                );
             }
             let title = objects
                 .iter()
@@ -954,11 +977,130 @@ fn extract_creation_id(nv_node: &Node) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Affine2D {
+    ox: f64,
+    oy: f64,
+    sx: f64,
+    sy: f64,
+}
+
+impl Affine2D {
+    fn identity() -> Self {
+        Self {
+            ox: 0.0,
+            oy: 0.0,
+            sx: 1.0,
+            sy: 1.0,
+        }
+    }
+
+    fn compose_group(&self, grp_node: &Node) -> Self {
+        let Some(xfrm) = grp_node.path(&["p:grpSpPr", "a:xfrm"]).into_iter().next() else {
+            return *self;
+        };
+        let (gx, gy) = xfrm
+            .path(&["a:off"])
+            .first()
+            .map(|o| {
+                (
+                    o.attr("x").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0),
+                    o.attr("y").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0),
+                )
+            })
+            .unwrap_or((0.0, 0.0));
+        let (gcx, gcy) = xfrm
+            .path(&["a:ext"])
+            .first()
+            .map(|e| {
+                (
+                    e.attr("cx").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0),
+                    e.attr("cy").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0),
+                )
+            })
+            .unwrap_or((0.0, 0.0));
+        let (chx, chy) = xfrm
+            .path(&["a:chOff"])
+            .first()
+            .map(|o| {
+                (
+                    o.attr("x").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0),
+                    o.attr("y").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0),
+                )
+            })
+            .unwrap_or((0.0, 0.0));
+        let (chcx, chcy) = xfrm
+            .path(&["a:chExt"])
+            .first()
+            .map(|e| {
+                (
+                    e.attr("cx").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0),
+                    e.attr("cy").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0),
+                )
+            })
+            .unwrap_or((0.0, 0.0));
+        let lsx = if chcx > 0.0 && gcx > 0.0 { gcx / chcx } else { 1.0 };
+        let lsy = if chcy > 0.0 && gcy > 0.0 { gcy / chcy } else { 1.0 };
+        // parent_coord = gx + (child_coord - chx) * lsx
+        // world_coord  = self.ox + parent_coord * self.sx
+        //              = (self.ox + (gx - chx * lsx) * self.sx) + child_coord * (self.sx * lsx)
+        Self {
+            ox: self.ox + (gx - chx * lsx) * self.sx,
+            oy: self.oy + (gy - chy * lsy) * self.sy,
+            sx: self.sx * lsx,
+            sy: self.sy * lsy,
+        }
+    }
+
+    fn apply_rect(&self, x: i64, y: i64, cx: i64, cy: i64) -> (i64, i64, i64, i64) {
+        (
+            (self.ox + (x as f64) * self.sx).round() as i64,
+            (self.oy + (y as f64) * self.sy).round() as i64,
+            ((cx as f64) * self.sx).round().max(0.0) as i64,
+            ((cy as f64) * self.sy).round().max(0.0) as i64,
+        )
+    }
+
+    fn invert_rect(&self, x: i64, y: i64, cx: i64, cy: i64) -> (i64, i64, i64, i64) {
+        let inv_sx = if self.sx.abs() > 1e-9 { 1.0 / self.sx } else { 1.0 };
+        let inv_sy = if self.sy.abs() > 1e-9 { 1.0 / self.sy } else { 1.0 };
+        (
+            (((x as f64) - self.ox) * inv_sx).round() as i64,
+            (((y as f64) - self.oy) * inv_sy).round() as i64,
+            ((cx as f64) * inv_sx).round().max(1.0) as i64,
+            ((cy as f64) * inv_sy).round().max(1.0) as i64,
+        )
+    }
+}
+
+fn group_affine_for_path(root: &Node, group_path: &[String]) -> Result<Affine2D> {
+    let mut container = one(root.path(&["p:cSld", "p:spTree"]))?;
+    let mut affine = Affine2D::identity();
+    for gid in group_path {
+        let grp = one(
+            container
+                .children
+                .iter()
+                .filter(|c| {
+                    c.name == "p:grpSp"
+                        && c.path(&["p:nvGrpSpPr", "p:cNvPr"])
+                            .iter()
+                            .any(|n| n.attr("id").ok() == Some(gid.as_str()))
+                })
+                .collect(),
+        )?;
+        affine = affine.compose_group(grp);
+        container = grp;
+    }
+    Ok(affine)
+}
+
 fn collect_objects(
     slide_part: &str,
     slide_xml: &[u8],
     container: &Node,
     group_path: &[String],
+    affine: Affine2D,
     out: &mut Vec<SlideObjectProjection>,
 ) {
     for child in &container.children {
@@ -986,14 +1128,19 @@ fn collect_objects(
                 } else {
                     "shape"
                 };
-                let (x, y, cx, cy, rot) = extract_xfrm(child);
+                let (lx, ly, lcx, lcy, rot) = extract_xfrm(child);
+                let (x, y, cx, cy) = affine.apply_rect(lx, ly, lcx, lcy);
                 let has_txbody = !child.path(&["p:txBody"]).is_empty();
                 let text = if has_txbody {
                     Some(child.plain_text(slide_xml))
                 } else {
                     None
                 };
-                let mut capabilities = vec!["move_resize".to_owned(), "delete".to_owned()];
+                let mut capabilities = vec![
+                    "move_resize".to_owned(),
+                    "delete".to_owned(),
+                    "z_order".to_owned(),
+                ];
                 if has_txbody {
                     capabilities.push("edit_text".to_owned());
                 }
@@ -1024,7 +1171,8 @@ fn collect_objects(
                 let Ok(shape_id) = cnv.attr("id") else {
                     continue;
                 };
-                let (x, y, cx, cy, rot) = extract_xfrm(child);
+                let (lx, ly, lcx, lcy, rot) = extract_xfrm(child);
+                let (x, y, cx, cy) = affine.apply_rect(lx, ly, lcx, lcy);
                 let object_hash = fnv1a_hex(&slide_xml[child.outer_span.clone()]);
                 out.push(SlideObjectProjection {
                     ref_id: SlideObjectRef {
@@ -1041,7 +1189,12 @@ fn collect_objects(
                     cy,
                     rot,
                     text: None,
-                    capabilities: vec!["move_resize".to_owned(), "delete".to_owned()],
+                    capabilities: vec![
+                        "move_resize".to_owned(),
+                        "delete".to_owned(),
+                        "z_order".to_owned(),
+                        "crop_picture".to_owned(),
+                    ],
                     object_hash,
                 });
             }
@@ -1065,17 +1218,26 @@ fn collect_objects(
                 let (kind, capabilities) = if is_chart {
                     (
                         "chart",
-                        vec!["edit_chart_data".to_owned(), "move_resize".to_owned()],
+                        vec![
+                            "edit_chart_data".to_owned(),
+                            "move_resize".to_owned(),
+                            "z_order".to_owned(),
+                        ],
                     )
                 } else if is_table {
                     (
                         "table",
-                        vec!["edit_table_cell".to_owned(), "move_resize".to_owned()],
+                        vec![
+                            "edit_table_cell".to_owned(),
+                            "move_resize".to_owned(),
+                            "z_order".to_owned(),
+                        ],
                     )
                 } else {
                     ("unsupported", vec![])
                 };
-                let (x, y, cx, cy, rot) = extract_xfrm(child);
+                let (lx, ly, lcx, lcy, rot) = extract_xfrm(child);
+                let (x, y, cx, cy) = affine.apply_rect(lx, ly, lcx, lcy);
                 let object_hash = fnv1a_hex(&slide_xml[child.outer_span.clone()]);
                 out.push(SlideObjectProjection {
                     ref_id: SlideObjectRef {
@@ -1109,7 +1271,8 @@ fn collect_objects(
                 };
                 let mut next_path = group_path.to_vec();
                 next_path.push(gid.to_owned());
-                collect_objects(slide_part, slide_xml, child, &next_path, out);
+                let next_affine = affine.compose_group(child);
+                collect_objects(slide_part, slide_xml, child, &next_path, next_affine, out);
             }
             _ => {}
         }
@@ -1357,6 +1520,40 @@ fn apply_single_op(
         PptxOp::SetSlideNotes { slide_part, text } => {
             op_set_slide_notes(package, slide_part, text)?;
             affected.insert(slide_part.clone());
+        }
+        PptxOp::SetPictureCrop {
+            target,
+            left_pct,
+            top_pct,
+            right_pct,
+            bottom_pct,
+        } => {
+            op_set_picture_crop(
+                package,
+                target,
+                *left_pct,
+                *top_pct,
+                *right_pct,
+                *bottom_pct,
+            )?;
+            affected.insert(target.slide_part.clone());
+        }
+        PptxOp::ReorderObject { target, action } => {
+            op_reorder_object(package, target, action)?;
+            affected.insert(target.slide_part.clone());
+        }
+        PptxOp::ImportSlideFromBytes {
+            source_pptx_bytes,
+            source_slide_index,
+            insert_after_slide_part,
+        } => {
+            let new_part = op_import_slide_from_bytes(
+                package,
+                source_pptx_bytes,
+                *source_slide_index,
+                insert_after_slide_part.as_deref(),
+            )?;
+            affected.insert(new_part);
         }
     }
     Ok(())
@@ -1684,6 +1881,12 @@ fn op_set_geometry(
     }
     let xml = package.read(&target_ref.slide_part)?;
     let root = parse(&xml)?;
+    let (wx, wy, wcx, wcy) = if target_ref.group_path.is_empty() {
+        (x, y, cx, cy)
+    } else {
+        let affine = group_affine_for_path(&root, &target_ref.group_path)?;
+        affine.invert_rect(x, y, cx, cy)
+    };
     let node = find_target_node(&root, target_ref)?;
     let xfrm = node
         .path(&["p:spPr", "a:xfrm"])
@@ -1706,7 +1909,7 @@ fn op_set_geometry(
         _ => String::new(),
     };
     let replacement = format!(
-        "<{tag_name}{rot_attr}><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></{tag_name}>"
+        "<{tag_name}{rot_attr}><a:off x=\"{wx}\" y=\"{wy}\"/><a:ext cx=\"{wcx}\" cy=\"{wcy}\"/></{tag_name}>"
     );
     let mut out = xml.to_vec();
     out.splice(xfrm.outer_span.clone(), replacement.into_bytes());
@@ -2251,6 +2454,379 @@ fn op_set_slide_notes(package: &mut Package, slide_part: &str, text: &str) -> Re
     package.set(notes_path, out)
 }
 
+fn op_set_picture_crop(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    left_pct: f32,
+    top_pct: f32,
+    right_pct: f32,
+    bottom_pct: f32,
+) -> Result<()> {
+    if !left_pct.is_finite()
+        || !top_pct.is_finite()
+        || !right_pct.is_finite()
+        || !bottom_pct.is_finite()
+    {
+        return Err("crop percentages must be finite".into());
+    }
+    let l = (left_pct.clamp(0.0, 90.0) * 1000.0).round() as i64;
+    let t = (top_pct.clamp(0.0, 90.0) * 1000.0).round() as i64;
+    let r = (right_pct.clamp(0.0, 90.0) * 1000.0).round() as i64;
+    let b = (bottom_pct.clamp(0.0, 90.0) * 1000.0).round() as i64;
+    if l + r > 95_000 || t + b > 95_000 {
+        return Err("crop sum exceeds 95%".into());
+    }
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let pic = find_target_node(&root, target_ref)?;
+    if pic.name != "p:pic" {
+        return Err("target object is not a picture".into());
+    }
+    let blip_fill = one(pic.path(&["p:blipFill"]))?;
+    let src_rect_tag = format!("<a:srcRect l=\"{l}\" t=\"{t}\" r=\"{r}\" b=\"{b}\"/>");
+    let mut out = xml.to_vec();
+    if let Some(existing) = blip_fill.path(&["a:srcRect"]).into_iter().next() {
+        out.splice(existing.outer_span.clone(), src_rect_tag.into_bytes());
+    } else {
+        let blip = one(blip_fill.path(&["a:blip"]))?;
+        let pos = blip.outer_span.end;
+        out.splice(pos..pos, src_rect_tag.into_bytes());
+    }
+    package.set(target_ref.slide_part.clone(), out)
+}
+
+fn op_reorder_object(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    action: &str,
+) -> Result<()> {
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let mut container = one(root.path(&["p:cSld", "p:spTree"]))?;
+    for gid in &target_ref.group_path {
+        container = one(
+            container
+                .children
+                .iter()
+                .filter(|c| {
+                    c.name == "p:grpSp"
+                        && c.path(&["p:nvGrpSpPr", "p:cNvPr"])
+                            .iter()
+                            .any(|n| n.attr("id").ok() == Some(gid.as_str()))
+                })
+                .collect(),
+        )?;
+    }
+    let visual: Vec<&Node> = container
+        .children
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.name.as_str(),
+                "p:sp" | "p:pic" | "p:graphicFrame" | "p:grpSp" | "p:cxnSp"
+            )
+        })
+        .collect();
+    if visual.len() <= 1 {
+        return Ok(());
+    }
+    let idx = visual
+        .iter()
+        .position(|c| {
+            let cnv = match c.name.as_str() {
+                "p:sp" => c.path(&["p:nvSpPr", "p:cNvPr"]),
+                "p:pic" => c.path(&["p:nvPicPr", "p:cNvPr"]),
+                "p:graphicFrame" => c.path(&["p:nvGraphicFramePr", "p:cNvPr"]),
+                "p:grpSp" => c.path(&["p:nvGrpSpPr", "p:cNvPr"]),
+                "p:cxnSp" => c.path(&["p:nvCxnSpPr", "p:cNvPr"]),
+                _ => Vec::new(),
+            };
+            cnv.iter()
+                .any(|n| n.attr("id").ok() == Some(target_ref.shape_id.as_str()))
+        })
+        .ok_or("target object not found in container")?;
+
+    let new_idx = match action {
+        "front" => visual.len() - 1,
+        "back" => 0,
+        "forward" => (idx + 1).min(visual.len() - 1),
+        "backward" => idx.saturating_sub(1),
+        _ => return Err("unsupported z-order action".into()),
+    };
+    if new_idx == idx {
+        return Ok(());
+    }
+
+    let mut slices: Vec<Vec<u8>> = visual
+        .iter()
+        .map(|n| xml[n.outer_span.clone()].to_vec())
+        .collect();
+    let moved = slices.remove(idx);
+    slices.insert(new_idx, moved);
+
+    let region_start = visual.first().unwrap().outer_span.start;
+    let region_end = visual.last().unwrap().outer_span.end;
+    let mut rebuilt = Vec::with_capacity(region_end - region_start);
+    for s in slices {
+        rebuilt.extend_from_slice(&s);
+    }
+    let mut out = xml.to_vec();
+    out.splice(region_start..region_end, rebuilt);
+    package.set(target_ref.slide_part.clone(), out)
+}
+
+fn next_numbered_part(package: &Package, prefix: &str, ext: &str) -> String {
+    let mut max_n = 0u32;
+    for name in package.all_part_names() {
+        if let Some(rest) = name.strip_prefix(prefix) {
+            if let Some(dot) = rest.find('.') {
+                if let Ok(n) = rest[..dot].parse::<u32>() {
+                    max_n = max_n.max(n);
+                }
+            }
+        }
+    }
+    format!("{prefix}{}.{ext}", max_n + 1)
+}
+
+fn ensure_content_type_default(package: &mut Package, ext: &str, content_type: &str) -> Result<()> {
+    let ct_xml = package.read("[Content_Types].xml")?;
+    let ct_root = parse(&ct_xml)?;
+    let exists = ct_root
+        .path(&["ct:Default"])
+        .iter()
+        .any(|d| d.attr("Extension").ok().is_some_and(|e| e.eq_ignore_ascii_case(ext)));
+    if !exists {
+        let tag = format!("<Default Extension=\"{ext}\" ContentType=\"{content_type}\"/>");
+        let mut out = ct_xml.to_vec();
+        let pos = ct_root.inner_span.end;
+        out.splice(pos..pos, tag.into_bytes());
+        package.set("[Content_Types].xml".to_owned(), out)?;
+    }
+    Ok(())
+}
+
+fn ensure_content_type_override(
+    package: &mut Package,
+    part_path: &str,
+    content_type: &str,
+) -> Result<()> {
+    let ct_xml = package.read("[Content_Types].xml")?;
+    let ct_root = parse(&ct_xml)?;
+    let part_name = format!("/{part_path}");
+    let exists = ct_root
+        .path(&["ct:Override"])
+        .iter()
+        .any(|o| o.attr("PartName").ok() == Some(part_name.as_str()));
+    if !exists {
+        let tag = format!("<Override PartName=\"{part_name}\" ContentType=\"{content_type}\"/>");
+        let mut out = ct_xml.to_vec();
+        let pos = ct_root.inner_span.end;
+        out.splice(pos..pos, tag.into_bytes());
+        package.set("[Content_Types].xml".to_owned(), out)?;
+    }
+    Ok(())
+}
+
+fn relative_target_between(from_part: &str, to_part: &str) -> String {
+    let from_dirs: Vec<&str> = from_part
+        .rsplit_once('/')
+        .map(|(d, _)| d.split('/').filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    let to_segs: Vec<&str> = to_part.split('/').filter(|s| !s.is_empty()).collect();
+    let mut common = 0usize;
+    while common < from_dirs.len() && common + 1 < to_segs.len() && from_dirs[common] == to_segs[common]
+    {
+        common += 1;
+    }
+    let mut out = Vec::new();
+    for _ in common..from_dirs.len() {
+        out.push("..");
+    }
+    for seg in &to_segs[common..] {
+        out.push(seg);
+    }
+    out.join("/")
+}
+
+fn copy_part_closure(
+    src_pkg: &Package,
+    dst_pkg: &mut Package,
+    src_part: &str,
+    rel_type: &str,
+    copied: &mut BTreeMap<String, String>,
+) -> Result<String> {
+    if let Some(existing) = copied.get(src_part) {
+        return Ok(existing.clone());
+    }
+    let ext = src_part
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_else(|| "bin".to_owned());
+    let dst_part = if rel_type.ends_with("/image") || src_part.starts_with("ppt/media/") {
+        let m = next_media_number(dst_pkg);
+        let p = format!("ppt/media/image{m}.{ext}");
+        let ct = match ext.as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            _ => "application/octet-stream",
+        };
+        ensure_content_type_default(dst_pkg, &ext, ct)?;
+        p
+    } else if rel_type.ends_with("/chart") || src_part.starts_with("ppt/charts/") {
+        let p = next_numbered_part(dst_pkg, "ppt/charts/chart", "xml");
+        ensure_content_type_override(
+            dst_pkg,
+            &p,
+            "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+        )?;
+        p
+    } else if src_part.starts_with("ppt/embeddings/") || ext == "xlsx" {
+        let p = next_numbered_part(dst_pkg, "ppt/embeddings/embedded", &ext);
+        if ext == "xlsx" {
+            ensure_content_type_default(
+                dst_pkg,
+                "xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )?;
+        }
+        p
+    } else {
+        next_numbered_part(dst_pkg, "ppt/imported/part", &ext)
+    };
+
+    let bytes = src_pkg.read(src_part)?.to_vec();
+    dst_pkg.set(dst_part.clone(), bytes)?;
+    copied.insert(src_part.to_owned(), dst_part.clone());
+
+    let src_rels = rels_path_for(src_part)?;
+    if src_pkg.has_part(&src_rels) {
+        let rels_xml = src_pkg.read(&src_rels)?;
+        let rels_root = parse(&rels_xml)?;
+        let mut rebuilt = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+        );
+        for rel in rels_root.path(&["rel:Relationship"]) {
+            let Ok(id) = rel.attr("Id") else { continue };
+            let Ok(ty) = rel.attr("Type") else { continue };
+            let Ok(tgt) = rel.attr("Target") else { continue };
+            let is_ext = rel.attr("TargetMode").ok() == Some("External");
+            if is_ext {
+                rebuilt.push_str(&format!(
+                    "<Relationship Id=\"{id}\" Type=\"{ty}\" Target=\"{}\" TargetMode=\"External\"/>",
+                    quick_xml::escape::escape(tgt)
+                ));
+                continue;
+            }
+            if let Ok(resolved) = resolve_rel_target(src_part, tgt) {
+                if src_pkg.has_part(&resolved) {
+                    let child_dst = copy_part_closure(src_pkg, dst_pkg, &resolved, ty, copied)?;
+                    let rel_tgt = relative_target_between(&dst_part, &child_dst);
+                    rebuilt.push_str(&format!(
+                        "<Relationship Id=\"{id}\" Type=\"{ty}\" Target=\"{rel_tgt}\"/>"
+                    ));
+                }
+            }
+        }
+        rebuilt.push_str("</Relationships>");
+        let dst_rels = rels_path_for(&dst_part)?;
+        dst_pkg.set(dst_rels, rebuilt.into_bytes())?;
+    }
+    Ok(dst_part)
+}
+
+fn op_import_slide_from_bytes(
+    package: &mut Package,
+    source_pptx_bytes: &[u8],
+    source_slide_index: usize,
+    insert_after: Option<&str>,
+) -> Result<String> {
+    let src_pkg = Package::open(Arc::from(source_pptx_bytes.to_vec()))?;
+    let src_slide_part = slide(&src_pkg, source_slide_index)?;
+    let src_slide_xml = src_pkg.read(&src_slide_part)?.to_vec();
+
+    // Determine a valid slideLayout target in the destination package.
+    let dst_ref_slide = match insert_after {
+        Some(p) => p.to_owned(),
+        None => slide(package, 0)?,
+    };
+    let dst_ref_rels = rels_path_for(&dst_ref_slide)?;
+    let dst_layout_rel = if package.has_part(&dst_ref_rels) {
+        let r_root = parse(&package.read(&dst_ref_rels)?)?;
+        r_root
+            .path(&["rel:Relationship"])
+            .into_iter()
+            .find(|r| r.attr("Type").ok() == Some(&format!("{OFFICE_RELS}/slideLayout")))
+            .and_then(|r| r.attr("Target").ok())
+            .map(ToOwned::to_owned)
+    } else {
+        None
+    }
+    .unwrap_or_else(|| "../slideLayouts/slideLayout1.xml".to_owned());
+
+    let n = next_slide_number(package);
+    let dst_slide_part = format!("ppt/slides/slide{n}.xml");
+    let dst_rels_path = format!("ppt/slides/_rels/slide{n}.xml.rels");
+    package.set(dst_slide_part.clone(), src_slide_xml)?;
+
+    let mut copied = BTreeMap::new();
+    let mut rebuilt_rels = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+    );
+    let mut has_layout = false;
+    let src_rels_path = rels_path_for(&src_slide_part)?;
+    if src_pkg.has_part(&src_rels_path) {
+        let rels_xml = src_pkg.read(&src_rels_path)?;
+        let rels_root = parse(&rels_xml)?;
+        for rel in rels_root.path(&["rel:Relationship"]) {
+            let Ok(id) = rel.attr("Id") else { continue };
+            let Ok(ty) = rel.attr("Type") else { continue };
+            let Ok(tgt) = rel.attr("Target") else { continue };
+            let is_ext = rel.attr("TargetMode").ok() == Some("External");
+            if is_ext {
+                rebuilt_rels.push_str(&format!(
+                    "<Relationship Id=\"{id}\" Type=\"{ty}\" Target=\"{}\" TargetMode=\"External\"/>",
+                    quick_xml::escape::escape(tgt)
+                ));
+                continue;
+            }
+            if ty.ends_with("/slideLayout") {
+                has_layout = true;
+                rebuilt_rels.push_str(&format!(
+                    "<Relationship Id=\"{id}\" Type=\"{ty}\" Target=\"{dst_layout_rel}\"/>"
+                ));
+                continue;
+            }
+            // Skip notesSlide during cross-deck import to avoid dangling notesMaster refs
+            if ty.ends_with("/notesSlide") {
+                continue;
+            }
+            if let Ok(resolved) = resolve_rel_target(&src_slide_part, tgt) {
+                if src_pkg.has_part(&resolved) {
+                    let dst_child =
+                        copy_part_closure(&src_pkg, package, &resolved, ty, &mut copied)?;
+                    let rel_tgt = relative_target_between(&dst_slide_part, &dst_child);
+                    rebuilt_rels.push_str(&format!(
+                        "<Relationship Id=\"{id}\" Type=\"{ty}\" Target=\"{rel_tgt}\"/>"
+                    ));
+                }
+            }
+        }
+    }
+    if !has_layout {
+        rebuilt_rels.push_str(&format!(
+            "<Relationship Id=\"rId999\" Type=\"{OFFICE_RELS}/slideLayout\" Target=\"{dst_layout_rel}\"/>"
+        ));
+    }
+    rebuilt_rels.push_str("</Relationships>");
+    package.set(dst_rels_path, rebuilt_rels.into_bytes())?;
+    register_slide_in_package(package, &dst_slide_part, insert_after)?;
+    Ok(dst_slide_part)
+}
+
 // Legacy W1 helpers preserved verbatim for `Edit::Title` and `Edit::ChartValue`.
 fn title(package: &mut Package, page: usize, id: &str, old: &str, new: &str) -> Result<()> {
     let path = slide(package, page)?;
@@ -2755,5 +3331,194 @@ mod tests {
                 .as_deref(),
             Some("演示文稿标题")
         );
+    }
+
+    #[test]
+    fn w6_nested_group_affine_projection_and_inverse_geometry() {
+        let mut session = Session::create_blank().expect("blank");
+        let slide1 = String::from_utf8(session.live.read("ppt/slides/slide1.xml").unwrap().to_vec()).unwrap();
+        let grp_xml = concat!(
+            r#"<p:grpSp>"#,
+            r#"<p:nvGrpSpPr><p:cNvPr id="50" name="Group 50"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"#,
+            r#"<p:grpSpPr><a:xfrm><a:off x="1000000" y="500000"/><a:ext cx="4000000" cy="2000000"/><a:chOff x="200000" y="100000"/><a:chExt cx="2000000" cy="1000000"/></a:xfrm></p:grpSpPr>"#,
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="51" name="Grouped Box"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>"#,
+            r#"<p:spPr><a:xfrm><a:off x="400000" y="300000"/><a:ext cx="500000" cy="250000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>"#,
+            r#"<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>编组内文本</a:t></a:r></a:p></p:txBody></p:sp>"#,
+            r#"</p:grpSp></p:spTree>"#
+        );
+        let replaced = slide1.replace("</p:spTree>", grp_xml);
+        session
+            .live
+            .set("ppt/slides/slide1.xml".to_owned(), replaced.into_bytes())
+            .unwrap();
+
+        let proj = session.project().unwrap();
+        let grouped = proj.slides[0]
+            .objects
+            .iter()
+            .find(|o| o.ref_id.shape_id == "51")
+            .expect("grouped shape");
+        // Scale is 2x in both axes:
+        // x = 1_000_000 + (400_000 - 200_000) * 2 = 1_400_000
+        // y = 500_000 + (300_000 - 100_000) * 2 = 900_000
+        assert_eq!((grouped.x, grouped.y, grouped.cx, grouped.cy), (1400000, 900000, 1000000, 500000));
+
+        // Now set geometry in slide-space EMU and verify inverse transform maps cleanly back
+        session
+            .apply_ops(
+                0,
+                &[PptxOp::SetGeometry {
+                    target: grouped.ref_id.clone(),
+                    x: 2000000,
+                    y: 1100000,
+                    cx: 1200000,
+                    cy: 600000,
+                    rot: None,
+                }],
+            )
+            .unwrap();
+        let proj2 = session.project().unwrap();
+        let grouped2 = proj2.slides[0]
+            .objects
+            .iter()
+            .find(|o| o.ref_id.shape_id == "51")
+            .unwrap();
+        assert_eq!(
+            (grouped2.x, grouped2.y, grouped2.cx, grouped2.cy),
+            (2000000, 1100000, 1200000, 600000)
+        );
+    }
+
+    #[test]
+    fn w6_picture_crop_and_z_order_roundtrip() {
+        let mut session = Session::create_blank().expect("blank");
+        let tiny_png: Vec<u8> = vec![
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x90, 0x77, 0x53, 0xDE,
+        ];
+        session
+            .apply_ops(
+                0,
+                &[
+                    PptxOp::InsertShape {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        preset: "rect".into(),
+                        x: 1000000,
+                        y: 1000000,
+                        cx: 1500000,
+                        cy: 1000000,
+                        text: Some("底层形状".into()),
+                        fill_hex: Some("#2563EB".into()),
+                        stroke_hex: None,
+                    },
+                    PptxOp::InsertPicture {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        media_ext: "png".into(),
+                        image_bytes: tiny_png,
+                        x: 2000000,
+                        y: 1500000,
+                        cx: 2000000,
+                        cy: 1500000,
+                    },
+                ],
+            )
+            .unwrap();
+        let proj = session.project().unwrap();
+        let title_ref = proj.slides[0].objects[0].ref_id.clone();
+        let pic_ref = proj.slides[0]
+            .objects
+            .iter()
+            .find(|o| o.ref_id.kind == "picture")
+            .unwrap()
+            .ref_id
+            .clone();
+
+        session
+            .apply_ops(
+                1,
+                &[
+                    PptxOp::SetPictureCrop {
+                        target: pic_ref.clone(),
+                        left_pct: 10.0,
+                        top_pct: 5.0,
+                        right_pct: 15.0,
+                        bottom_pct: 20.0,
+                    },
+                    PptxOp::ReorderObject {
+                        target: title_ref.clone(),
+                        action: "front".into(),
+                    },
+                ],
+            )
+            .unwrap();
+
+        let proj2 = session.project().unwrap();
+        assert_eq!(
+            proj2.slides[0].objects.last().unwrap().ref_id.shape_id,
+            title_ref.shape_id
+        );
+        let xml = String::from_utf8(session.live.read("ppt/slides/slide1.xml").unwrap().to_vec()).unwrap();
+        assert!(xml.contains(r#"<a:srcRect l="10000" t="5000" r="15000" b="20000"/>"#));
+        let (_, saved) = session.save_snapshot().unwrap();
+        let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+        assert!(val.ok, "validator errors: {:?}", val.errors);
+    }
+
+    #[test]
+    fn w6_cross_deck_slide_import_copies_media_and_passes_validator() {
+        let mut src = Session::create_blank().expect("src blank");
+        let tiny_png: Vec<u8> = vec![
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x90, 0x77, 0x53, 0xDE,
+        ];
+        let src_title = src.project().unwrap().slides[0].objects[0].ref_id.clone();
+        src.apply_ops(
+            0,
+            &[
+                PptxOp::SetText {
+                    target: src_title,
+                    expected_text: None,
+                    new_text: "来自源文稿的页面".into(),
+                },
+                PptxOp::InsertPicture {
+                    slide_part: "ppt/slides/slide1.xml".into(),
+                    media_ext: "png".into(),
+                    image_bytes: tiny_png,
+                    x: 1000000,
+                    y: 2000000,
+                    cx: 2000000,
+                    cy: 1500000,
+                },
+            ],
+        )
+        .unwrap();
+        let (_, src_bytes) = src.save_snapshot().unwrap();
+
+        let mut dst = Session::create_blank().expect("dst blank");
+        dst.apply_ops(
+            0,
+            &[PptxOp::ImportSlideFromBytes {
+                source_pptx_bytes: src_bytes,
+                source_slide_index: 0,
+                insert_after_slide_part: Some("ppt/slides/slide1.xml".into()),
+            }],
+        )
+        .unwrap();
+
+        let proj = dst.project().unwrap();
+        assert_eq!(proj.slides.len(), 2);
+        assert!(proj.slides[1]
+            .objects
+            .iter()
+            .any(|o| o.text.as_deref() == Some("来自源文稿的页面")));
+        assert!(proj.slides[1]
+            .objects
+            .iter()
+            .any(|o| o.ref_id.kind == "picture"));
+        let (_, saved) = dst.save_snapshot().unwrap();
+        let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+        assert!(val.ok, "imported deck validator errors: {:?}", val.errors);
     }
 }

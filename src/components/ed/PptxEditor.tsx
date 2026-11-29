@@ -784,6 +784,72 @@ export function PptxEditor({ path }: { path: string }) {
           >
             删除对象
           </button>
+          {selectedObj?.capabilities.includes("z_order") && (
+            <>
+              <button
+                type="button"
+                className="ed-tb-btn"
+                data-testid="pptx-zorder-front-btn"
+                onClick={() =>
+                  void commitOps([{ kind: "reorder_object", target: selectedObj.refId, action: "front" }])
+                }
+              >
+                置顶
+              </button>
+              <button
+                type="button"
+                className="ed-tb-btn"
+                data-testid="pptx-zorder-back-btn"
+                onClick={() =>
+                  void commitOps([{ kind: "reorder_object", target: selectedObj.refId, action: "back" }])
+                }
+              >
+                置底
+              </button>
+            </>
+          )}
+          {selectedObj?.capabilities.includes("crop_picture") && (
+            <>
+              <button
+                type="button"
+                className="ed-tb-btn"
+                data-testid="pptx-crop-10-btn"
+                onClick={() =>
+                  void commitOps([
+                    {
+                      kind: "set_picture_crop",
+                      target: selectedObj.refId,
+                      leftPct: 10,
+                      topPct: 10,
+                      rightPct: 10,
+                      bottomPct: 10,
+                    },
+                  ])
+                }
+              >
+                裁剪10%
+              </button>
+              <button
+                type="button"
+                className="ed-tb-btn"
+                data-testid="pptx-crop-reset-btn"
+                onClick={() =>
+                  void commitOps([
+                    {
+                      kind: "set_picture_crop",
+                      target: selectedObj.refId,
+                      leftPct: 0,
+                      topPct: 0,
+                      rightPct: 0,
+                      bottomPct: 0,
+                    },
+                  ])
+                }
+              >
+                重置裁剪
+              </button>
+            </>
+          )}
           {selectedObj?.capabilities.includes("edit_text") && (
             <>
               <button

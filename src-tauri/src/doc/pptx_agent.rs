@@ -61,7 +61,9 @@ fn extract_op_targets(ops: &[PptxOpDto]) -> (BTreeSet<(String, String)>, BTreeSe
             | PptxOpDto::SetGeometry { target, .. }
             | PptxOpDto::DeleteObject { target }
             | PptxOpDto::SetTableCell { target, .. }
-            | PptxOpDto::SetChartPoint { target, .. } => {
+            | PptxOpDto::SetChartPoint { target, .. }
+            | PptxOpDto::SetPictureCrop { target, .. }
+            | PptxOpDto::ReorderObject { target, .. } => {
                 obj_targets.insert((target.slide_part.clone(), target.shape_id.clone()));
                 slide_targets.insert(target.slide_part.clone());
             }
@@ -74,7 +76,8 @@ fn extract_op_targets(ops: &[PptxOpDto]) -> (BTreeSet<(String, String)>, BTreeSe
             PptxOpDto::AddSlide { .. }
             | PptxOpDto::DuplicateSlide { .. }
             | PptxOpDto::DeleteSlide { .. }
-            | PptxOpDto::ReorderSlides { .. } => {
+            | PptxOpDto::ReorderSlides { .. }
+            | PptxOpDto::ImportSlide { .. } => {
                 mutates_slide_structure = true;
             }
         }

@@ -105,6 +105,15 @@
       "roundtripTier": "verified"
     },
     {
+      "capabilityId": "bpptx.v2.w6_crop_zorder_import",
+      "opKind": "set_picture_crop|reorder_object|import_slide",
+      "phase": "V2-W6",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Supports picture a:srcRect crop (0-90%), object z-order (front|back|forward|backward), and cross-deck slide import with media/chart/xlsx relationship closure."
+    },
+    {
       "capabilityId": "bpptx.v2.master_smartart_ole_animation",
       "opKind": "master_edit|smartart_edit|ole_edit|animation_edit",
       "phase": "V2",
