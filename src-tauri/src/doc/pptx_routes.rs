@@ -248,6 +248,33 @@ pub(crate) enum PptxOpDto {
         source_slide_index: usize,
         insert_after_slide_part: Option<String>,
     },
+    #[serde(rename_all = "camelCase")]
+    AddTableRow {
+        target: SlideObjectRefDto,
+        insert_after_row: Option<usize>,
+        cells: Vec<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeleteTableRow {
+        target: SlideObjectRefDto,
+        row: usize,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetSlideBackground {
+        slide_part: String,
+        color_hex: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetThemeAccentColor {
+        slot: String,
+        color_hex: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetSlideTransition {
+        slide_part: String,
+        effect: String,
+        speed: Option<String>,
+    },
 }
 
 pub(crate) fn resolve_dto_ops(
@@ -453,6 +480,38 @@ pub(crate) fn resolve_dto_ops(
                     insert_after_slide_part,
                 }
             }
+            PptxOpDto::AddTableRow {
+                target,
+                insert_after_row,
+                cells,
+            } => PptxOp::AddTableRow {
+                target: target.into(),
+                insert_after_row,
+                cells,
+            },
+            PptxOpDto::DeleteTableRow { target, row } => PptxOp::DeleteTableRow {
+                target: target.into(),
+                row,
+            },
+            PptxOpDto::SetSlideBackground {
+                slide_part,
+                color_hex,
+            } => PptxOp::SetSlideBackground {
+                slide_part,
+                color_hex,
+            },
+            PptxOpDto::SetThemeAccentColor { slot, color_hex } => {
+                PptxOp::SetThemeAccentColor { slot, color_hex }
+            }
+            PptxOpDto::SetSlideTransition {
+                slide_part,
+                effect,
+                speed,
+            } => PptxOp::SetSlideTransition {
+                slide_part,
+                effect,
+                speed,
+            },
         };
         out.push(op);
     }

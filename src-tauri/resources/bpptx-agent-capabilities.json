@@ -114,6 +114,15 @@
       "constraint": "Supports picture a:srcRect crop (0-90%), object z-order (front|back|forward|backward), and cross-deck slide import with media/chart/xlsx relationship closure."
     },
     {
+      "capabilityId": "bpptx.v2.w7_table_rows_theme_bg_transition",
+      "opKind": "add_table_row|delete_table_row|set_slide_background|set_theme_accent_color|set_slide_transition",
+      "phase": "V2-W7",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Supports table row add/delete, per-slide solid background, global theme clrScheme slot updates, and slide transitions (none|fade|push|wipe|cut|cover)."
+    },
+    {
       "capabilityId": "bpptx.v2.master_smartart_ole_animation",
       "opKind": "master_edit|smartart_edit|ole_edit|animation_edit",
       "phase": "V2",

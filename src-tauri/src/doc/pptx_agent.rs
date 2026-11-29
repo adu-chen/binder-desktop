@@ -63,21 +63,26 @@ fn extract_op_targets(ops: &[PptxOpDto]) -> (BTreeSet<(String, String)>, BTreeSe
             | PptxOpDto::SetTableCell { target, .. }
             | PptxOpDto::SetChartPoint { target, .. }
             | PptxOpDto::SetPictureCrop { target, .. }
-            | PptxOpDto::ReorderObject { target, .. } => {
+            | PptxOpDto::ReorderObject { target, .. }
+            | PptxOpDto::AddTableRow { target, .. }
+            | PptxOpDto::DeleteTableRow { target, .. } => {
                 obj_targets.insert((target.slide_part.clone(), target.shape_id.clone()));
                 slide_targets.insert(target.slide_part.clone());
             }
             PptxOpDto::InsertTextbox { slide_part, .. }
             | PptxOpDto::InsertShape { slide_part, .. }
             | PptxOpDto::InsertPicture { slide_part, .. }
-            | PptxOpDto::SetSlideNotes { slide_part, .. } => {
+            | PptxOpDto::SetSlideNotes { slide_part, .. }
+            | PptxOpDto::SetSlideBackground { slide_part, .. }
+            | PptxOpDto::SetSlideTransition { slide_part, .. } => {
                 slide_targets.insert(slide_part.clone());
             }
             PptxOpDto::AddSlide { .. }
             | PptxOpDto::DuplicateSlide { .. }
             | PptxOpDto::DeleteSlide { .. }
             | PptxOpDto::ReorderSlides { .. }
-            | PptxOpDto::ImportSlide { .. } => {
+            | PptxOpDto::ImportSlide { .. }
+            | PptxOpDto::SetThemeAccentColor { .. } => {
                 mutates_slide_structure = true;
             }
         }

@@ -142,6 +142,33 @@ export type PptxOp =
       sourceRelPath: string;
       sourceSlideIndex: number;
       insertAfterSlidePart?: string;
+    }
+  | {
+      kind: "add_table_row";
+      target: SlideObjectRef;
+      insertAfterRow?: number;
+      cells: string[];
+    }
+  | {
+      kind: "delete_table_row";
+      target: SlideObjectRef;
+      row: number;
+    }
+  | {
+      kind: "set_slide_background";
+      slidePart: string;
+      colorHex?: string;
+    }
+  | {
+      kind: "set_theme_accent_color";
+      slot: string;
+      colorHex: string;
+    }
+  | {
+      kind: "set_slide_transition";
+      slidePart: string;
+      effect: "none" | "fade" | "push" | "wipe" | "cut" | "cover";
+      speed?: "slow" | "med" | "fast";
     };
 
 export interface PptxSaveResult {

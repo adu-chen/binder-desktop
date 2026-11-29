@@ -150,21 +150,52 @@ function TableCellQuickEditor({
         onChange={(e) => setText(e.target.value)}
         style={{ width: "100%", padding: "4px 6px", fontSize: "12px" }}
       />
-      <button
-        type="button"
-        className="ed-tb-btn"
-        onClick={() =>
-          onCommit({
-            kind: "set_table_cell",
-            target: obj.refId,
-            row,
-            col,
-            newText: text,
-          })
-        }
-      >
-        更新单元格
-      </button>
+      <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+        <button
+          type="button"
+          className="ed-tb-btn"
+          onClick={() =>
+            onCommit({
+              kind: "set_table_cell",
+              target: obj.refId,
+              row,
+              col,
+              newText: text,
+            })
+          }
+        >
+          更新单元格
+        </button>
+        <button
+          type="button"
+          className="ed-tb-btn"
+          data-testid={`pptx-table-add-row-${obj.refId.shapeId}`}
+          onClick={() =>
+            onCommit({
+              kind: "add_table_row",
+              target: obj.refId,
+              insertAfterRow: row,
+              cells: [text],
+            })
+          }
+        >
+          + 行
+        </button>
+        <button
+          type="button"
+          className="ed-tb-btn"
+          data-testid={`pptx-table-del-row-${obj.refId.shapeId}`}
+          onClick={() =>
+            onCommit({
+              kind: "delete_table_row",
+              target: obj.refId,
+              row,
+            })
+          }
+        >
+          删行
+        </button>
+      </div>
     </div>
   );
 }
@@ -295,6 +326,7 @@ export function PptxEditor({ path }: { path: string }) {
   const [reloadToken, setReloadToken] = useState(0);
   const [reviewCards, setReviewCards] = useState<PptxReviewCard[]>([]);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [slideshowOpen, setSlideshowOpen] = useState(false);
 
   const rustSessionIdRef = useRef<string | null>(null);
   const saving = isExternalSessionSaving(path);
@@ -523,6 +555,25 @@ export function PptxEditor({ path }: { path: string }) {
     },
     [rustSnap, safeIndex, commitOps],
   );
+
+  // Slideshow keyboard navigation (Escape / ArrowLeft / ArrowRight / Space)
+  useEffect(() => {
+    if (!slideshowOpen) return;
+    const onSlideKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSlideshowOpen(false);
+      } else if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
+        e.preventDefault();
+        setActiveIndex((i) => Math.min(Math.max(0, slides.length - 1), i + 1));
+      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        e.preventDefault();
+        setActiveIndex((i) => Math.max(0, i - 1));
+      }
+    };
+    window.addEventListener("keydown", onSlideKey);
+    return () => window.removeEventListener("keydown", onSlideKey);
+  }, [slideshowOpen, slides.length]);
 
   // Keyboard shortcuts: Cmd/Ctrl+S, Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Arrow nudge, Delete
   useEffect(() => {
@@ -984,6 +1035,66 @@ export function PptxEditor({ path }: { path: string }) {
           >
             删页
           </button>
+          <label
+            style={{ display: "inline-flex", alignItems: "center", gap: "3px", fontSize: "12px" }}
+            title="设置当前页纯色背景"
+          >
+            背景
+            <input
+              aria-label="幻灯片背景色"
+              data-testid="pptx-bg-color-input"
+              type="color"
+              defaultValue="#ffffff"
+              disabled={!activeProjSlide}
+              onChange={(e) =>
+                activeProjSlide &&
+                void commitOps([
+                  {
+                    kind: "set_slide_background",
+                    slidePart: activeProjSlide.slidePart,
+                    colorHex: e.target.value,
+                  },
+                ])
+              }
+              style={{ width: "24px", height: "22px", padding: 0, border: "none", cursor: "pointer" }}
+            />
+          </label>
+          <select
+            aria-label="幻灯片切换效果"
+            data-testid="pptx-transition-select"
+            defaultValue="none"
+            disabled={!activeProjSlide}
+            onChange={(e) => {
+              if (!activeProjSlide) return;
+              const effect = e.target.value as "none" | "fade" | "push" | "wipe" | "cut" | "cover";
+              void commitOps([
+                {
+                  kind: "set_slide_transition",
+                  slidePart: activeProjSlide.slidePart,
+                  effect,
+                  speed: "med",
+                },
+              ]);
+            }}
+            style={{ fontSize: "12px", padding: "2px 4px" }}
+          >
+            <option value="none">无切换</option>
+            <option value="fade">淡入淡出</option>
+            <option value="push">推入</option>
+            <option value="wipe">擦除</option>
+            <option value="cut">切出</option>
+            <option value="cover">覆盖</option>
+          </select>
+          <button
+            type="button"
+            className="ed-tb-btn"
+            data-testid="pptx-slideshow-btn"
+            disabled={!displaySlide}
+            onClick={() => setSlideshowOpen(true)}
+            title="全屏放映当前演示文稿"
+          >
+            ▶ 放映
+          </button>
           <button
             type="button"
             className="ed-tb-btn"
@@ -1388,6 +1499,63 @@ export function PptxEditor({ path }: { path: string }) {
         onZoomChange={(z) => setZoom(clampZoom(z))}
         onSave={() => void handleSave()}
       />
+
+      {slideshowOpen && displaySlide && v2Session && (
+        <div
+          role="dialog"
+          aria-label="全屏放映模式"
+          data-testid="pptx-slideshow-overlay"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "#0f172a",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "16px",
+            padding: "24px",
+          }}
+        >
+          <PptxSlideView
+            slide={displaySlide}
+            size={slideSize}
+            mediaUrls={v2Session.previewDeck.mediaUrls}
+            scale={Math.max(0.5, Math.min(1.5, 960 / logicalW))}
+            interactive={false}
+          />
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", color: "#f8fafc", fontSize: "13px" }}>
+            <button
+              type="button"
+              className="ed-tb-btn"
+              disabled={safeIndex <= 0}
+              onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+            >
+              上一页
+            </button>
+            <span>
+              第 {safeIndex + 1} / {slides.length} 页
+            </span>
+            <button
+              type="button"
+              className="ed-tb-btn"
+              disabled={safeIndex >= slides.length - 1}
+              onClick={() => setActiveIndex((i) => Math.min(slides.length - 1, i + 1))}
+            >
+              下一页
+            </button>
+            <button
+              type="button"
+              className="ed-tb-btn"
+              data-testid="pptx-slideshow-exit-btn"
+              onClick={() => setSlideshowOpen(false)}
+            >
+              退出放映 (Esc)
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

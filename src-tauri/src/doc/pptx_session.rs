@@ -463,6 +463,28 @@ pub enum PptxOp {
         source_slide_index: usize,
         insert_after_slide_part: Option<String>,
     },
+    AddTableRow {
+        target: SlideObjectRef,
+        insert_after_row: Option<usize>,
+        cells: Vec<String>,
+    },
+    DeleteTableRow {
+        target: SlideObjectRef,
+        row: usize,
+    },
+    SetSlideBackground {
+        slide_part: String,
+        color_hex: Option<String>,
+    },
+    SetThemeAccentColor {
+        slot: String,
+        color_hex: String,
+    },
+    SetSlideTransition {
+        slide_part: String,
+        effect: String,
+        speed: Option<String>,
+    },
 }
 
 pub struct Session {
@@ -1554,6 +1576,43 @@ fn apply_single_op(
                 insert_after_slide_part.as_deref(),
             )?;
             affected.insert(new_part);
+        }
+        PptxOp::AddTableRow {
+            target,
+            insert_after_row,
+            cells,
+        } => {
+            op_add_table_row(package, target, *insert_after_row, cells)?;
+            affected.insert(target.slide_part.clone());
+        }
+        PptxOp::DeleteTableRow { target, row } => {
+            op_delete_table_row(package, target, *row)?;
+            affected.insert(target.slide_part.clone());
+        }
+        PptxOp::SetSlideBackground {
+            slide_part,
+            color_hex,
+        } => {
+            op_set_slide_background(package, slide_part, color_hex.as_deref())?;
+            affected.insert(slide_part.clone());
+        }
+        PptxOp::SetThemeAccentColor { slot, color_hex } => {
+            op_set_theme_accent_color(package, slot, color_hex)?;
+            for s in package
+                .all_part_names()
+                .into_iter()
+                .filter(|n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
+            {
+                affected.insert(s);
+            }
+        }
+        PptxOp::SetSlideTransition {
+            slide_part,
+            effect,
+            speed,
+        } => {
+            op_set_slide_transition(package, slide_part, effect, speed.as_deref())?;
+            affected.insert(slide_part.clone());
         }
     }
     Ok(())
@@ -2827,6 +2886,189 @@ fn op_import_slide_from_bytes(
     Ok(dst_slide_part)
 }
 
+fn parse_rgb_hex(hex: &str) -> Result<String> {
+    let trimmed = hex.trim().trim_start_matches('#').to_ascii_uppercase();
+    if trimmed.len() != 6 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("colorHex must be 6-digit RGB hex".into());
+    }
+    Ok(trimmed)
+}
+
+fn op_add_table_row(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    insert_after_row: Option<usize>,
+    cells: &[String],
+) -> Result<()> {
+    for c in cells {
+        validate_xml_text(c)?;
+    }
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let frame = find_target_node(&root, target_ref)?;
+    let tbl = one(frame.path(&["a:graphic", "a:graphicData", "a:tbl"]))?;
+    let rows = tbl.path(&["a:tr"]);
+    if rows.is_empty() {
+        return Err("table has no existing rows".into());
+    }
+    let col_count = tbl
+        .path(&["a:tblGrid", "a:gridCol"])
+        .len()
+        .max(rows[0].path(&["a:tc"]).len());
+    if col_count == 0 {
+        return Err("table has zero columns".into());
+    }
+    let template_row = match insert_after_row {
+        Some(idx) => *rows.get(idx).ok_or("insert_after_row out of range")?,
+        None => *rows.last().unwrap(),
+    };
+    let h_attr = template_row.attr("h").unwrap_or("370840");
+    let mut new_row = format!("<a:tr h=\"{h_attr}\">");
+    for c in 0..col_count {
+        let text = cells.get(c).map(String::as_str).unwrap_or("");
+        let escaped = quick_xml::escape::escape(text);
+        new_row.push_str(&format!(
+            "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{escaped}</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>"
+        ));
+    }
+    new_row.push_str("</a:tr>");
+
+    let insert_pos = template_row.outer_span.end;
+    let mut out = xml.to_vec();
+    out.splice(insert_pos..insert_pos, new_row.into_bytes());
+    package.set(target_ref.slide_part.clone(), out)
+}
+
+fn op_delete_table_row(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    row_idx: usize,
+) -> Result<()> {
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let frame = find_target_node(&root, target_ref)?;
+    let tbl = one(frame.path(&["a:graphic", "a:graphicData", "a:tbl"]))?;
+    let rows = tbl.path(&["a:tr"]);
+    if rows.len() <= 1 {
+        return Err("cannot delete the last remaining table row".into());
+    }
+    let target_row = rows.get(row_idx).ok_or("table row out of range")?;
+    let mut out = xml.to_vec();
+    out.splice(target_row.outer_span.clone(), std::iter::empty());
+    package.set(target_ref.slide_part.clone(), out)
+}
+
+fn op_set_slide_background(
+    package: &mut Package,
+    slide_part: &str,
+    color_hex: Option<&str>,
+) -> Result<()> {
+    let xml = package.read(slide_part)?;
+    let root = parse(&xml)?;
+    let c_sld = one(root.path(&["p:cSld"]))?;
+    let existing_bg = c_sld.path(&["p:bg"]).into_iter().next();
+    let mut out = xml.to_vec();
+    match color_hex {
+        None => {
+            if let Some(bg) = existing_bg {
+                out.splice(bg.outer_span.clone(), std::iter::empty());
+            }
+        }
+        Some(raw) => {
+            let rgb = parse_rgb_hex(raw)?;
+            let bg_xml = format!(
+                "<p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"{rgb}\"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>"
+            );
+            if let Some(bg) = existing_bg {
+                out.splice(bg.outer_span.clone(), bg_xml.into_bytes());
+            } else {
+                let sp_tree = one(c_sld.path(&["p:spTree"]))?;
+                let pos = sp_tree.outer_span.start;
+                out.splice(pos..pos, bg_xml.into_bytes());
+            }
+        }
+    }
+    package.set(slide_part.to_owned(), out)
+}
+
+fn op_set_theme_accent_color(
+    package: &mut Package,
+    slot: &str,
+    color_hex: &str,
+) -> Result<()> {
+    let allowed = [
+        "dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5",
+        "accent6", "hlink", "folHlink",
+    ];
+    if !allowed.contains(&slot) {
+        return Err("unsupported theme color slot".into());
+    }
+    let rgb = parse_rgb_hex(color_hex)?;
+    let theme_part = package
+        .all_part_names()
+        .into_iter()
+        .find(|n| n.starts_with("ppt/theme/theme") && n.ends_with(".xml"))
+        .ok_or("no theme XML part found in package")?;
+    let xml = package.read(&theme_part)?;
+    let root = parse(&xml)?;
+    let slot_tag = format!("a:{slot}");
+    let slot_node = one(root.path(&["a:themeElements", "a:clrScheme", &slot_tag]))?;
+    let replacement = format!("<a:srgbClr val=\"{rgb}\"/>");
+    let mut out = xml.to_vec();
+    out.splice(slot_node.inner_span.clone(), replacement.into_bytes());
+    package.set(theme_part, out)
+}
+
+fn op_set_slide_transition(
+    package: &mut Package,
+    slide_part: &str,
+    effect: &str,
+    speed: Option<&str>,
+) -> Result<()> {
+    let spd = match speed.unwrap_or("med") {
+        "slow" => "slow",
+        "fast" => "fast",
+        _ => "med",
+    };
+    let effect_tag = match effect {
+        "none" => None,
+        "fade" => Some("<p:fade/>"),
+        "push" => Some("<p:push dir=\"l\"/>"),
+        "wipe" => Some("<p:wipe dir=\"l\"/>"),
+        "cut" => Some("<p:cut/>"),
+        "cover" => Some("<p:cover dir=\"l\"/>"),
+        _ => return Err("unsupported slide transition effect".into()),
+    };
+    let xml = package.read(slide_part)?;
+    let root = parse(&xml)?;
+    let existing = root.path(&["p:transition"]).into_iter().next();
+    let mut out = xml.to_vec();
+    match effect_tag {
+        None => {
+            if let Some(tr) = existing {
+                out.splice(tr.outer_span.clone(), std::iter::empty());
+            }
+        }
+        Some(inner) => {
+            let tr_xml = format!("<p:transition spd=\"{spd}\">{inner}</p:transition>");
+            if let Some(tr) = existing {
+                out.splice(tr.outer_span.clone(), tr_xml.into_bytes());
+            } else {
+                // Schema order in p:sld: cSld, clrMapOvr, transition, timing, extLst
+                let insert_pos = root
+                    .path(&["p:timing"])
+                    .into_iter()
+                    .next()
+                    .or_else(|| root.path(&["p:extLst"]).into_iter().next())
+                    .map(|n| n.outer_span.start)
+                    .unwrap_or(root.inner_span.end);
+                out.splice(insert_pos..insert_pos, tr_xml.into_bytes());
+            }
+        }
+    }
+    package.set(slide_part.to_owned(), out)
+}
+
 // Legacy W1 helpers preserved verbatim for `Edit::Title` and `Edit::ChartValue`.
 fn title(package: &mut Package, page: usize, id: &str, old: &str, new: &str) -> Result<()> {
     let path = slide(package, page)?;
@@ -3520,5 +3762,122 @@ mod tests {
         let (_, saved) = dst.save_snapshot().unwrap();
         let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
         assert!(val.ok, "imported deck validator errors: {:?}", val.errors);
+    }
+
+    #[test]
+    fn w7_table_add_and_delete_row_roundtrip() {
+        let mut session = Session::create_blank().expect("blank");
+        let slide1 = String::from_utf8(session.live.read("ppt/slides/slide1.xml").unwrap().to_vec()).unwrap();
+        let tbl_xml = concat!(
+            r#"<p:graphicFrame>"#,
+            r#"<p:nvGraphicFramePr><p:cNvPr id="70" name="Table 1"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>"#,
+            r#"<p:xfrm><a:off x="914400" y="1828800"/><a:ext cx="6000000" cy="1200000"/></p:xfrm>"#,
+            r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">"#,
+            r#"<a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="3000000"/><a:gridCol w="3000000"/></a:tblGrid>"#,
+            r#"<a:tr h="370840"><a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>项目</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc><a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>金额</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc></a:tr>"#,
+            r#"</a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree>"#
+        );
+        session
+            .live
+            .set(
+                "ppt/slides/slide1.xml".to_owned(),
+                slide1.replace("</p:spTree>", tbl_xml).into_bytes(),
+            )
+            .unwrap();
+        let tbl_ref = session
+            .project()
+            .unwrap()
+            .slides[0]
+            .objects
+            .iter()
+            .find(|o| o.ref_id.shape_id == "70")
+            .unwrap()
+            .ref_id
+            .clone();
+
+        session
+            .apply_ops(
+                0,
+                &[
+                    PptxOp::AddTableRow {
+                        target: tbl_ref.clone(),
+                        insert_after_row: Some(0),
+                        cells: vec!["云服务".into(), "120万".into()],
+                    },
+                    PptxOp::AddTableRow {
+                        target: tbl_ref.clone(),
+                        insert_after_row: None,
+                        cells: vec!["待删除行".into(), "0".into()],
+                    },
+                    PptxOp::DeleteTableRow {
+                        target: tbl_ref,
+                        row: 2,
+                    },
+                ],
+            )
+            .unwrap();
+
+        let xml = String::from_utf8(session.live.read("ppt/slides/slide1.xml").unwrap().to_vec()).unwrap();
+        assert!(xml.contains("<a:t>云服务</a:t>"));
+        assert!(xml.contains("<a:t>120万</a:t>"));
+        assert!(!xml.contains("待删除行"));
+        let (_, saved) = session.save_snapshot().unwrap();
+        assert!(crate::doc::pptx_validator::validate_pptx_bytes(&saved).ok);
+    }
+
+    #[test]
+    fn w7_slide_background_theme_color_and_transition_roundtrip() {
+        let mut session = Session::create_blank().expect("blank");
+        session
+            .apply_ops(
+                0,
+                &[
+                    PptxOp::SetSlideBackground {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        color_hex: Some("#0f172a".into()),
+                    },
+                    PptxOp::SetThemeAccentColor {
+                        slot: "accent1".into(),
+                        color_hex: "#10b981".into(),
+                    },
+                    PptxOp::SetSlideTransition {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        effect: "fade".into(),
+                        speed: Some("fast".into()),
+                    },
+                ],
+            )
+            .unwrap();
+
+        let slide_xml = String::from_utf8(session.live.read("ppt/slides/slide1.xml").unwrap().to_vec()).unwrap();
+        assert!(slide_xml.contains(r#"<p:bg><p:bgPr><a:solidFill><a:srgbClr val="0F172A"/>"#));
+        assert!(slide_xml.contains(r#"<p:transition spd="fast"><p:fade/></p:transition>"#));
+        let theme_xml = String::from_utf8(session.live.read("ppt/theme/theme1.xml").unwrap().to_vec()).unwrap();
+        assert!(theme_xml.contains(r#"<a:accent1><a:srgbClr val="10B981"/></a:accent1>"#));
+
+        // Update transition to wipe, then clear background & transition
+        session
+            .apply_ops(
+                1,
+                &[
+                    PptxOp::SetSlideTransition {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        effect: "wipe".into(),
+                        speed: Some("med".into()),
+                    },
+                    PptxOp::SetSlideBackground {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        color_hex: None,
+                    },
+                ],
+            )
+            .unwrap();
+        let slide_xml2 = String::from_utf8(session.live.read("ppt/slides/slide1.xml").unwrap().to_vec()).unwrap();
+        assert!(!slide_xml2.contains("<p:bg>"));
+        assert!(slide_xml2.contains(r#"<p:transition spd="med"><p:wipe dir="l"/></p:transition>"#));
+
+        let (_, saved) = session.save_snapshot().unwrap();
+        let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+        assert!(val.ok, "W7 validator errors: {:?}", val.errors);
     }
 }

@@ -4076,6 +4076,20 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
         );
       });
 
+      // F8 切换效果与全屏放映模式
+      fireEvent.change(screen.getByTestId("pptx-transition-select"), { target: { value: "fade" } });
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          expect.any(Number),
+          expect.arrayContaining([expect.objectContaining({ kind: "set_slide_transition", effect: "fade" })]),
+        );
+      });
+      fireEvent.click(screen.getByTestId("pptx-slideshow-btn"));
+      expect(await screen.findByTestId("pptx-slideshow-overlay")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-slideshow-exit-btn"));
+      expect(screen.queryByTestId("pptx-slideshow-overlay")).toBeNull();
+
       // F9 AgentEdit 待裁决卡片接受
       const acceptBtn = await screen.findByTestId("pptx-card-accept-btn");
       fireEvent.click(acceptBtn);
