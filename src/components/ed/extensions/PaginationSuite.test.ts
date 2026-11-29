@@ -1430,4 +1430,36 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
     );
     expect(multiColHeights).toEqual([120, 130, 134, 120, 120]);
   });
+
+  // covers: BR-ED-DATA-003
+  it("页底 front/behind 浮层锚点若剩余页高不足以容纳浮层底边，整体推进到下一页防跨缝垂落，且不改变后续正文重叠流高", () => {
+    const planner = createPaginationFlowPlanner(400);
+    // 前置内容占 320px，本页仅余 80px
+    planner.append({
+      blockPos: 0,
+      endPos: 50,
+      kind: "atomic",
+      fragments: [{ pos: 0, height: 320, kind: "block", blockPos: 0, lineIndex: 0, lineCount: 1 }],
+    });
+    // 锚点段自身仅高 20px，但携带 240px 高的 front 浮层图（240 > 80）→ 必须整体换到第 2 页
+    planner.append({
+      blockPos: 50,
+      endPos: 80,
+      kind: "atomic",
+      overlayVisualHeight: 240,
+      fragments: [{ pos: 50, height: 20, kind: "block", blockPos: 50, lineIndex: 0, lineCount: 1 }],
+    });
+    // 紧随其后的伴随说明段（高 40px）仍正常流在锚点段后（不额外扣 240px 占高）
+    planner.append({
+      blockPos: 80,
+      endPos: 120,
+      kind: "atomic",
+      fragments: [{ pos: 80, height: 40, kind: "block", blockPos: 80, lineIndex: 0, lineCount: 1 }],
+    });
+    const plan = planner.finish();
+    expect(plan.breaks).toHaveLength(1);
+    expect(plan.breaks[0]!.pos).toBe(50);
+    // 第 2 页实际流高仅 20 + 40 = 60px，末页补白 = 400 - 60 = 340px
+    expect(plan.lastFill).toBeCloseTo(340, 1);
+  });
 });

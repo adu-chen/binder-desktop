@@ -4127,7 +4127,7 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 
 /* Physical page frames are derived from the shared result, including mixed paper sizes. */
 .editor-paper .ProseMirror.rm-paginated { position:relative; isolation:isolate; background:transparent; box-shadow:none; }
-.rm-page-backdrop { position:absolute; left:0; display:block; pointer-events:none; z-index:-1; background:var(--ed-page-bg,var(--bg-card)); box-shadow:0 1px 10px rgba(14,12,10,.14); }
+.rm-page-backdrop { position:absolute; left:0; display:block; pointer-events:none; z-index:-2; background:var(--ed-page-bg,var(--bg-card)); box-shadow:0 1px 10px rgba(14,12,10,.14); }
 .rm-section-multicol-badge {
   position: relative;
   display: inline-flex;
@@ -7151,9 +7151,8 @@ html.ed-focus-mode .work {
   width: fit-content;
   max-width: 100%;
   margin: 0 !important;
-  z-index: 1;
-  opacity: 0.75;
-  mix-blend-mode: multiply;
+  z-index: -1;
+  opacity: 0.92;
   transform: translate(var(--ed-offset-x, 0px), var(--ed-offset-y, 0px));
   cursor: grab;
 }

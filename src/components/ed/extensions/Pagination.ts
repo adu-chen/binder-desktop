@@ -869,6 +869,7 @@ interface MeasurableBlock {
   pos: number;
   dom: HTMLElement | null;
   extent: RenderedBlockExtent;
+  overlayVisualHeight?: number;
 }
 
 type SegmenterPart = { index: number };
@@ -1322,6 +1323,20 @@ function measurePaginationPlan(
           )
         : null;
     const floatedChildBottom = floatedChild ? floatedChild.getBoundingClientRect().bottom / scale : null;
+    // 检测锚点块自身或其直接子级携带的 front/behind 浮层对象向下延伸高度，用于分页底边防骑缝校验
+    let overlayVisualHeight: number | undefined;
+    if (wrapMode === "front" || wrapMode === "behind") {
+      const h = rawBottom - rawTop;
+      if (Number.isFinite(h) && h > 1) overlayVisualHeight = h;
+    } else if (!wrapMode) {
+      const overlayChild = dom.querySelector<HTMLElement>(
+        ':scope > .ed-img-view[data-ooxml-wrap="front"], :scope > .ed-img-view[data-ooxml-wrap="behind"]',
+      );
+      if (overlayChild) {
+        const h = overlayChild.getBoundingClientRect().bottom / scale - rawTop;
+        if (Number.isFinite(h) && h > 1) overlayVisualHeight = h;
+      }
+    }
     const resolved = resolveLayoutAwareExtent({
       wrapMode,
       top: rawTop,
@@ -1335,6 +1350,7 @@ function measurePaginationPlan(
       pos,
       dom,
       extent: { pos, endPos: pos + node.nodeSize, top: resolved.top, bottom: resolved.bottom },
+      ...(overlayVisualHeight !== undefined ? { overlayVisualHeight } : {}),
     });
     lastBottom = resolved.nextLastBottom;
     activeFloatBottom = resolved.nextActiveFloatBottom;
@@ -1385,6 +1401,7 @@ function measurePaginationPlan(
     const hardBreaks:number[]=[];
     if(block.node.type.name!=="table")block.node.descendants((node,pos)=>{if(node.type.name==="hardBreak"&&node.attrs.docxPageBreak)hardBreaks.push(block.pos+1+pos);});
     const semantics = {sectionId,keepNext:block.node.attrs.keepNext??undefined,keepLines:block.node.attrs.keepLines??undefined,widowControl:block.node.attrs.widowControl??undefined, forcedLinePositions:hardBreaks.map(pos=>pos+1), breakBefore: Boolean(block.node.attrs.pageBreakBefore),
+      ...(block.overlayVisualHeight !== undefined ? { overlayVisualHeight: block.overlayVisualHeight } : {}),
       breakAfter: hardBreaks.includes(block.pos+block.node.nodeSize-2) || (block.node.type.name === "coverPage" && block.node.attrs.breakAfter) || (block.node.type.name === "tocBlock" && block.node.attrs.breakAfter) || (block.node.type.name === "horizontalRule" && block.node.attrs.dataPageBreak === "1")};
     const atomic: RenderedFlowBlock = {
       ...semantics,

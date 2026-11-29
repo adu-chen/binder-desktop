@@ -41,6 +41,10 @@ export interface BlockBox {
    *  top + height by border/rounding): the closing page must reach it or the
    *  preview treats the box as spilling and re-pins it */
   floatBottom?: number
+  /** downward visual extent (px from block top) of an anchored front/behind
+   *  overlay: checked for page fit so the overlay does not hang across a page
+   *  gap, without charging flow height against subsequent overlapping text */
+  overlayVisualHeight?: number
   /** floated w:tblpPr table with vertAnchor page/margin: target Y on the landing
    *  page (px from the page top for 'page', from the content top for 'margin');
    *  the engine resolves it into a --tblp-dy shift (SliceOutputs.floatVShifts) */

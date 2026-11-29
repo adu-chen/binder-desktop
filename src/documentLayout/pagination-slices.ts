@@ -666,6 +666,17 @@ export function computeSectionedSlicesF2(
       continue
     }
 
+    // 锚点块携带向下伸展的 front/behind 浮层对象时，若当前页剩余高度不足以容纳浮层底边，
+    // 将锚点块整体推进至下一页，防止浮层跨页骑缝垂落；推进后仍按 block.height 推进正文流，保持浮层重叠语义。
+    if (
+      block.overlayVisualHeight !== undefined &&
+      block.overlayVisualHeight > block.height &&
+      !fits(block.overlayVisualHeight) &&
+      !colEmpty()
+    ) {
+      advance(block.top, curSection)
+    }
+
     // a lifted table (negative text-relative w:tblpY) starts above the previous
     // block's bottom, so hand the overlap back: the column is charged only the
     // flow the table really advances. At the top of a page whose start lies

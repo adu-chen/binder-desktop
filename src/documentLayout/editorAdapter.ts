@@ -26,6 +26,7 @@ export interface RenderedFlowBlock {
   widowControl?: boolean;
   tableHeaderSignature?: string;
   tableHeaderRowCount?: number;
+  overlayVisualHeight?: number;
 }
 export interface PageBreak {
   id: string;
@@ -143,6 +144,9 @@ export function createPaginationFlowPlanner(
           breakBefore: b.breakBefore,
           breakAfter: b.breakAfter,
           keepNext: b.keepNext,
+          ...(b.overlayVisualHeight !== undefined && b.overlayVisualHeight > blockHeight
+            ? { overlayVisualHeight: b.overlayVisualHeight }
+            : {}),
           // 多栏节内单段高度未超栏高时按整段换栏/换页，避免在多栏末列段内插入带负 margin-top 的
           // rm-page-gap-inline 触发 CSS 父段零高度钳位，进而导致下一页顶部幽灵空白与跨页错位。
           keepLines: b.keepLines || (isMultiColSec && b.kind === "paragraph" && blockHeight <= budget),
