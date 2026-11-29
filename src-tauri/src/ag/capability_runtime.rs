@@ -198,6 +198,15 @@ pub(super) fn list_unresolved_effects(
                 Some(receipt) => {
                     let is_unresolved = receipt.effect_status
                         == crate::types::ToolCallEffectStatus::Unknown
+                        // 仅资源操作类工具：其 WS_* 校验失败发生在任何写入之前。提案类工具
+                        // 仍须依赖 proposal_batches 证据（legacy_proposal_precommit_failure）。
+                        && !(matches!(
+                            item.identity.tool_name.as_str(),
+                            "plan_workspace_operation" | "execute_workspace_operation"
+                        ) && receipt
+                            .failure
+                            .as_ref()
+                            .is_some_and(|f| super::tool_exec::is_pre_write_failure_code(&f.code)))
                         && !legacy_proposal_precommit_failure(conn, item)?
                         && !resolved_pending_diff_effect(conn, &item.identity.workspace_id, receipt)?
                         && !resolved_workspace_operation_effect(
@@ -990,6 +999,56 @@ mod tests {
             next.tool_call_id = "new".into();
             let result = start_fact(&conn, &next);
             assert_eq!(result.is_ok(), expect_start, "status={status}");
+        }
+    }
+
+    // covers: BR-AG-STATE-002
+    // covers: BR-AG-PERSIST-001
+    #[test]
+    fn historical_unknown_with_pre_write_failure_code_no_longer_blocks_new_effect() {
+        for (code, expect_start) in [
+            ("WS_OPERATION_DIRTY_TARGET", true),
+            ("AG_CAPABILITY_WORKER_FAILED", false),
+        ] {
+            let (_root, state) = state();
+            add_turn(&state, "session", "turn");
+            let conn = state.db.lock().unwrap();
+            let mut old = identity();
+            old.tool_name = "execute_workspace_operation".into();
+            old.tool_call_id = "old".into();
+            let failure = IpcError::new(code, "failure", false, false);
+            let mut receipt = super::super::tool_exec::tool_call_receipt(
+                old.clone(),
+                true,
+                false,
+                Some(&failure),
+                vec![],
+                vec![],
+            );
+            receipt.effect_status = crate::types::ToolCallEffectStatus::Unknown;
+            receipt.completion_status = crate::types::ToolCallCompletionStatus::Blocked;
+            receipt.next_action = crate::types::ToolCallNextAction::InspectEffect;
+            persist_fact(
+                &conn,
+                &CapabilityExecutionFactV1 {
+                    identity: old.clone(),
+                    phase: CapabilityExecutionPhase::Started,
+                    receipt: None,
+                },
+            )
+            .unwrap();
+            persist_fact(
+                &conn,
+                &CapabilityExecutionFactV1 {
+                    identity: old.clone(),
+                    phase: CapabilityExecutionPhase::Settled,
+                    receipt: Some(receipt),
+                },
+            )
+            .unwrap();
+            let mut next = old;
+            next.tool_call_id = "new".into();
+            assert_eq!(start_fact(&conn, &next).is_ok(), expect_start, "code={code}");
         }
     }
 

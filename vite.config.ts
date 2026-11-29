@@ -5,6 +5,14 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
+  // 依赖预构建只扫描本应用入口；否则会爬进 genoffice/ 参考工程，
+  // 把其 node_modules 里的第二份 prosemirror-view / tiptap 打进来，造成 DecorationSet 双实例。
+  optimizeDeps: {
+    entries: ["index.html"],
+  },
+  resolve: {
+    dedupe: ["prosemirror-view", "prosemirror-model", "prosemirror-state", "prosemirror-transform"],
+  },
   worker: {
     format: "es",
   },

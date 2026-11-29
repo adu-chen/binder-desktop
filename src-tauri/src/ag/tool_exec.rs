@@ -24,9 +24,13 @@ use std::path::Path;
  * boundary: in=ToolCallReceiptIdentityV1AndExecutionFactsAndArtifactReferences | out=ToolCallReceiptV1 | does_not=authorizeExecutionOrClaimAcceptanceOrSaveOrReplay | consumer=BR-AG-STATE-002,BR-SYS-DATA-008
  */
 fn failure_is_pre_write(failure: Option<&IpcError>) -> bool {
-    let Some(error) = failure else { return false };
+    failure.is_some_and(|error| is_pre_write_failure_code(error.code.as_str()))
+}
+
+/// 写入前失败码白名单；历史 Unknown 回执也据此收敛（见 capability_runtime::list_unresolved_effects）。
+pub(super) fn is_pre_write_failure_code(code: &str) -> bool {
     matches!(
-        error.code.as_str(),
+        code,
         "AG_TOOL_ARG"
             | "AG_TOOL_ARGUMENTS_INVALID"
             | "AG_WRITE_CONTENT_INVALID"
@@ -65,7 +69,7 @@ fn failure_is_pre_write(failure: Option<&IpcError>) -> bool {
             | "WS_OPERATION_WORKSPACE_MISMATCH"
             | "WS_OPERATION_DIRTY_TARGET"
             | "WS_OPERATION_BASELINE_DRIFT"
-    ) || error.code.starts_with("AG_BLOCK_OP_")
+    ) || code.starts_with("AG_BLOCK_OP_")
 }
 
 pub(super) fn tool_call_receipt(
