@@ -3027,7 +3027,8 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     );
     const parsed = await parseDocx(await zip.generateAsync({ type: "uint8array" }));
     const css = buildDocxStylesCss(parsed.styles, readSections(parsed));
-    expect(css).toContain(".ProseMirror.rm-paginated{");
+    expect(css).toContain(".rm-page-backdrop::after{");
+    expect(css).toContain("inset:24pt");
     expect(css).toContain("border-top:1.50pt double #156082");
     expect(css).toContain("border-left:1.00pt solid #156082");
   });

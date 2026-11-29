@@ -333,21 +333,19 @@ export function buildDocxStylesCss(
       const hex = (s?.color && s.color !== "auto" ? normalizeHex6(s.color) : null) ?? defaultHex;
       return `${wPt.toFixed(2)}pt ${ooxmlBorderValToCss(s?.val)} #${hex}`;
     };
-    const sideVals = (["top", "right", "bottom", "left"] as const).map((k) => sideCss(k));
-    const allUniform = sideVals.every((v) => v !== null && v === sideVals[0]);
-    if (allUniform && sideVals[0]) {
-      const insetPt = Math.max(8, Math.min(36, bp.spacePt ?? 24));
-      rules.push(
-        `.editor-paper:not(.ed-dark-page) .ProseMirror.rm-paginated{outline:${sideVals[0]};outline-offset:-${insetPt}pt;}`,
-      );
-    } else {
-      const bDecls: string[] = [];
-      (["top", "right", "bottom", "left"] as const).forEach((sideKey, idx) => {
-        if (sideVals[idx]) bDecls.push(`border-${sideKey}:${sideVals[idx]}`);
-      });
-      if (bDecls.length) {
-        rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror.rm-paginated{${bDecls.join(";")};}`);
-      }
+    const insetPt = Math.max(8, Math.min(36, bp.spacePt ?? 24));
+    const bDecls: string[] = [
+      'content:""',
+      "position:absolute",
+      `inset:${insetPt}pt`,
+      "pointer-events:none",
+    ];
+    for (const sideKey of ["top", "right", "bottom", "left"] as const) {
+      const cssVal = sideCss(sideKey);
+      if (cssVal) bDecls.push(`border-${sideKey}:${cssVal}`);
+    }
+    if (bDecls.length > 4) {
+      rules.push(`.editor-paper:not(.ed-dark-page) .rm-page-backdrop::after{${bDecls.join(";")};}`);
     }
   }
   if (!styles || styles.size === 0) return rules.join("\n");

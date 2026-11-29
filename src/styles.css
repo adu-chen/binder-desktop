@@ -1539,7 +1539,7 @@ button:disabled { opacity: 0.5; cursor: default; }
    但显式建立独立 block 盒，避免继承段落字号/行高后额外放大分页缝。 */
 .ProseMirror.rm-paginated .rm-page-gap {
   margin: 0 calc(-1 * var(--rm-page-margin-right, var(--rm-page-margin-x))) 0 calc(-1 * var(--rm-page-margin-left, var(--rm-page-margin-x)));
-  background: var(--ed-page-bg, var(--bg-card));
+  background: transparent;
   user-select: none;
   -webkit-user-select: none;
   pointer-events: none;
@@ -1570,16 +1570,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .ProseMirror.rm-paginated .rm-page-gap-fill {
   height: var(--rm-page-fill, 0px);
-  background: var(--ed-page-bg, var(--bg-card));
+  background: transparent;
 }
 .ProseMirror.rm-paginated .rm-page-gap-gutter {
   position: relative;
   height: var(--rm-page-gap);
   margin-top: var(--rm-page-margin-y);
   margin-bottom: var(--rm-page-margin-y);
-  background: var(--bg-sunken);
-  border-top: 0.5px solid var(--rule);
-  border-bottom: 0.5px solid var(--rule);
+  background: transparent;
+  border-top: none;
+  border-bottom: none;
 }
 .ProseMirror.rm-paginated .rm-page-gap-num {
   position: absolute;
@@ -1963,11 +1963,17 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .editor-paper.ed-dark-page {
   --ed-page-bg: #1e1e22;
 }
-.editor-paper.ed-dark-page .ProseMirror,
-.editor-paper.ed-dark-page .ProseMirror.rm-paginated {
+.editor-paper.ed-dark-page .ProseMirror {
   background: #1e1e22 !important;
   background-color: #1e1e22 !important;
   color: #e6e4df !important;
+}
+.editor-paper.ed-dark-page .ProseMirror.rm-paginated {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+.editor-paper.ed-dark-page .rm-page-backdrop {
+  background: #1e1e22 !important;
 }
 .editor-paper.ed-dark-page .ProseMirror .ed-cover-page,
 .editor-paper.ed-dark-page .ProseMirror .ed-cover-page-paper {
@@ -1976,7 +1982,7 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 }
 .editor-paper.ed-dark-page .ProseMirror .rm-page-gap,
 .editor-paper.ed-dark-page .ProseMirror .rm-page-gap-fill {
-  background-color: #1e1e22 !important;
+  background-color: transparent !important;
 }
 .editor-paper.ed-dark-page .ProseMirror h6 { color: #c7c5bf; }
 .editor-paper.ed-dark-page .ProseMirror p[data-docx-style-role="subtitle"] { color: #b4b2ac; }
