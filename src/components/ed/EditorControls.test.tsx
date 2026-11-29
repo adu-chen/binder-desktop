@@ -3945,7 +3945,6 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
 
   it("ED-BPPTX-FOUNDATION-01: pptxEngine 文本外科 Patch 与 PptxEditor 编辑保存闭环", async () => {
     const JSZip = (await import("jszip")).default;
-    const docService = await import("../../services/docService");
     const {
       clearAllPptxV2Sessions,
       openPptxForPreview,
@@ -4002,10 +4001,11 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     zip.file("ppt/custom/keep.txt", "untouched-entry");
     const baseBytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 
-    // 1. 纯引擎层外科 Patch：仅改写目标文本框，非文本条目原样保留
+    // 1. 纯引擎层外科 Patch 与坐标一致性校验：仅改写目标文本框，非文本条目原样保留，坐标与 EMU 一致
     const parsed = await openPptxForPreview(baseBytes);
     const slide = parsed.deck.slides[0]!;
     const titleEl = slide.elements[0]!;
+    expect(titleEl.transform.offset).toMatchObject({ x: 457200, y: 457200, cx: 9144000, cy: 1143000 });
     const patchedBytes = await patchPptxPackageBytes(baseBytes, parsed.deck, {
       [pptxTextOverrideKey(slide.path, titleEl.id)]: "更新后的标题",
     });
@@ -4013,36 +4013,298 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     expect(await reparsedZip.file("ppt/slides/slide1.xml")!.async("string")).toContain("更新后的标题");
     expect(await reparsedZip.file("ppt/custom/keep.txt")!.async("string")).toBe("untouched-entry");
 
-    // 2. PptxEditor 组件：加载 BPptx → 修改文本框 → 标脏 → 点击保存经 edSessionAdapter 单飞调用 savePptxPackage
+    // 2. PptxEditor（Route A 纯 Rust DOC 会话）：加载 → F1-F5 交互（文本/样式/表格/图表/备注）→ 审阅卡片 → 单飞保存
     await import("../../services/edService");
+    const docServicePptx = await import("../../services/docServicePptx");
     clearAllPptxV2Sessions();
-    const openSpy = vi.spyOn(docService, "openPptxPackage").mockResolvedValue({
+
+    const makeSnap = (revision: number, dirty: boolean, text: string, notesText = "") => ({
+      sessionId: "sess-pptx-1",
+      workspaceId: "ws-1",
+      relPath: "deck.draft.pptx",
+      revision,
+      savedRevision: 0,
+      dirty,
+      baseSha256: "sha-base",
+      undoDepth: revision,
+      redoDepth: 0,
+      affectedSlideParts: ["ppt/slides/slide1.xml"],
+      projection: {
+        slideWidthEmu: 12192000,
+        slideHeightEmu: 6858000,
+        slides: [
+          {
+            slideIndex: 0,
+            slidePart: "ppt/slides/slide1.xml",
+            title: text,
+            notesText,
+            objects: [
+              {
+                refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "2", groupPath: [], kind: "text" },
+                name: "标题 1",
+                x: 457200,
+                y: 457200,
+                cx: 9144000,
+                cy: 1143000,
+                rot: 0,
+                text,
+                capabilities: ["move_resize", "delete", "edit_text"],
+                objectHash: "h1",
+              },
+              {
+                refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "10", groupPath: [], kind: "table" },
+                name: "数据表",
+                x: 457200,
+                y: 1800000,
+                cx: 4000000,
+                cy: 1500000,
+                rot: 0,
+                text: null,
+                capabilities: ["edit_table_cell", "move_resize"],
+                objectHash: "h2",
+              },
+              {
+                refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "11", groupPath: [], kind: "chart" },
+                name: "销量图",
+                x: 5000000,
+                y: 1800000,
+                cx: 4000000,
+                cy: 1500000,
+                rot: 0,
+                text: null,
+                capabilities: ["edit_chart_data", "move_resize"],
+                objectHash: "h3",
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    let rev = 0;
+    let curText = "原始幻灯片标题";
+    let curNotes = "";
+    const openSpy = vi.spyOn(docServicePptx, "openPptxSession").mockResolvedValue(makeSnap(0, false, curText, curNotes));
+    const renderSpy = vi.spyOn(docServicePptx, "getPptxRenderBytes").mockResolvedValue({
+      revision: 0,
       bytes: baseBytes,
-      baseline: "1001",
-      draftRelPath: null,
     });
-    const saveSpy = vi.spyOn(docService, "savePptxPackage").mockResolvedValue({
-      baseline: "1002",
+    const promoteSpy = vi.spyOn(docServicePptx, "agentPromotePptxOnOpen").mockResolvedValue({
+      promoted: false,
     });
+    const listCardsSpy = vi.spyOn(docServicePptx, "agentListPptxCards").mockResolvedValue([
+      {
+        diffId: "diff-1",
+        turnId: "turn-1",
+        status: "pending",
+        summary: { batchCount: 1, opCount: 2, affectedSlideParts: ["ppt/slides/slide1.xml"] },
+      },
+    ]);
+    const resolveCardSpy = vi.spyOn(docServicePptx, "agentResolvePptxCard").mockResolvedValue({
+      diffId: "diff-1",
+      state: "accepted",
+      mode: "active",
+    });
+    const applySpy = vi.spyOn(docServicePptx, "applyPptxOps").mockImplementation(async (_sid, _expRev, ops) => {
+      rev += 1;
+      for (const op of ops) {
+        if (op.kind === "set_text") curText = op.newText;
+        if (op.kind === "set_slide_notes") curNotes = op.text;
+      }
+      return makeSnap(rev, true, curText, curNotes);
+    });
+    const saveSpy = vi.spyOn(docServicePptx, "savePptxSession").mockResolvedValue({
+      sessionId: "sess-pptx-1",
+      savedRevision: 1,
+      newBaseSha256: "sha-saved",
+      dirty: false,
+    });
+    const closeSpy = vi.spyOn(docServicePptx, "closePptxSession").mockResolvedValue(undefined);
+
     try {
       render(<PptxEditor path="deck.draft.pptx" />);
       const textarea = await screen.findByLabelText("编辑 标题 1");
       expect((textarea as HTMLTextAreaElement).value).toBe("原始幻灯片标题");
-      fireEvent.change(textarea, { target: { value: "编辑后的 BPptx 标题" } });
-      expect(screen.getAllByText("未保存").length).toBeGreaterThanOrEqual(1);
+      expect(promoteSpy).toHaveBeenCalledWith("sess-pptx-1", "deck.draft.pptx");
 
-      const saveBtn = screen.getByTitle("保存 BPptx 草稿 (⌘S)");
+      // F2 文本编辑 + 选区字号设置
+      fireEvent.focus(textarea);
+      fireEvent.change(textarea, { target: { value: "编辑后的 BPptx 标题" } });
+      fireEvent.blur(textarea);
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          0,
+          expect.arrayContaining([expect.objectContaining({ kind: "set_text", newText: "编辑后的 BPptx 标题" })]),
+        );
+      });
+
+      const fontSizeSelect = await screen.findByTestId("pptx-style-fontsize-select");
+      fireEvent.change(fontSizeSelect, { target: { value: "28" } });
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          expect.any(Number),
+          expect.arrayContaining([expect.objectContaining({ kind: "set_text_style", fontSizePt: 28 })]),
+        );
+      });
+
+      // F5 表格单元格 & 图表双写数据点编辑
+      fireEvent.change(screen.getByLabelText("单元格文本"), { target: { value: "Q4营收" } });
+      fireEvent.click(screen.getByRole("button", { name: "更新单元格" }));
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          expect.any(Number),
+          expect.arrayContaining([expect.objectContaining({ kind: "set_table_cell", row: 0, col: 0, newText: "Q4营收" })]),
+        );
+      });
+
+      fireEvent.change(screen.getByLabelText("图表原值"), { target: { value: "60" } });
+      fireEvent.change(screen.getByLabelText("图表新值"), { target: { value: "85" } });
+      fireEvent.click(screen.getByRole("button", { name: "更新图表数据" }));
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          expect.any(Number),
+          expect.arrayContaining([
+            expect.objectContaining({ kind: "set_chart_point", seriesIndex: 0, pointIndex: 0, expectedValue: 60, newValue: 85 }),
+          ]),
+        );
+      });
+
+      // F1 演讲者备注
+      const notesInput = screen.getByTestId("pptx-notes-input");
+      fireEvent.change(notesInput, { target: { value: "重点讲解图表变化" } });
+      fireEvent.blur(notesInput);
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          expect.any(Number),
+          expect.arrayContaining([expect.objectContaining({ kind: "set_slide_notes", text: "重点讲解图表变化" })]),
+        );
+      });
+
+      // M3 像素级渲染引擎校验：fillToRect 径向渐变焦点、校准阴影、SVG 图案填充
+      const {
+        computeRadialGradientAttrs,
+        buildOuterShadowCss,
+        buildTextShadowCss,
+        resolvePatternTileSpec,
+      } = await import("../prv/pptx-renderer/svgFills");
+      expect(computeRadialGradientAttrs({ l: 1, t: 1, r: 0, b: 0 })).toEqual({
+        cx: "100.0%",
+        cy: "100.0%",
+        r: "141.4%",
+      });
+      expect(buildOuterShadowCss({ dist: 38100, dirDeg: 45, blurRad: 76200, color: "rgba(0,0,0,0.4)" })).toBe(
+        "drop-shadow(2.83px 2.83px 4.00px rgba(0,0,0,0.4))",
+      );
+      expect(buildTextShadowCss({ dist: 19050, dirDeg: 90, blurRad: 38100, color: "#000000" })).toBe(
+        "0.00px 2.00px 2.00px #000000",
+      );
+      expect(
+        resolvePatternTileSpec({ type: "pattern", preset: "ltDnDiag", fg: "#1e293b", bg: "#ffffff" }),
+      ).toMatchObject({ kind: "dnDiag", fg: "#1e293b", bg: "#ffffff" });
+
+      // M2 60fps 画布直接操纵：8向手柄 + 旋转手柄 + 浮动快捷条水平居中 + 双击画布原地 WYSIWYG 富文本编辑 + canvasMath 吸附/缩放
+      const { computeResizedRect, computeSmartSnap, computeRotation60000ths } = await import(
+        "./pptx/canvasMath"
+      );
+      expect(
+        computeResizedRect({ x: 1000000, y: 1000000, cx: 2000000, cy: 1000000 }, "nw", -200000, -100000),
+      ).toEqual({ x: 800000, y: 900000, cx: 2200000, cy: 1100000 });
+      const snapRes = computeSmartSnap(
+        { x: 5100000, y: 1000000, cx: 2000000, cy: 1000000 },
+        [],
+        { cx: 12192000, cy: 6858000 },
+      );
+      expect(snapRes.snappedX).toBe(5096000); // snaps center to slide center (6096000)
+      expect(snapRes.guides.some((g) => g.axis === "x")).toBe(true);
+      expect(computeRotation60000ths(100, 100, 200, 100, true)).toBe(90 * 60000);
+
+      const canvasObj = screen.getByTestId("pptx-obj-2");
+      fireEvent.click(canvasObj);
+      expect(await screen.findByTestId("pptx-handle-nw")).toBeTruthy();
+      expect(screen.getByTestId("pptx-handle-se")).toBeTruthy();
+      expect(screen.getByTestId("pptx-rotate-handle")).toBeTruthy();
+      expect(screen.getByTestId("pptx-floating-bar")).toBeTruthy();
+
+      fireEvent.click(screen.getByTestId("pptx-float-center-h"));
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          expect.any(Number),
+          expect.arrayContaining([
+            expect.objectContaining({ kind: "set_geometry", x: Math.round((12192000 - 9144000) / 2) }),
+          ]),
+        );
+      });
+
+      fireEvent.doubleClick(canvasObj);
+      const inlineEditor = await screen.findByTestId("pptx-inline-text-editor");
+      fireEvent.change(inlineEditor, { target: { value: "画布原地直编标题" } });
+      fireEvent.blur(inlineEditor);
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          expect.any(Number),
+          expect.arrayContaining([expect.objectContaining({ kind: "set_text", newText: "画布原地直编标题" })]),
+        );
+      });
+
+      // M1 Binder Ribbon 切换标签页、上下文标签、大纲视图、图层树与全屏放映模式
+      expect(await screen.findByTestId("pptx-ribbon-tab-shape_format")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-ribbon-tab-transitions"));
+      fireEvent.click(await screen.findByTestId("pptx-transition-card-fade"));
+      await waitFor(() => {
+        expect(applySpy).toHaveBeenCalledWith(
+          "sess-pptx-1",
+          expect.any(Number),
+          expect.arrayContaining([expect.objectContaining({ kind: "set_slide_transition", effect: "fade" })]),
+        );
+      });
+      // M5 & M6: 画布 AI Diff 光晕 + 缩略图 AI 徽标 + 演讲者视图与激光笔
+      expect(await screen.findByTestId("pptx-ai-diff-halo")).toBeTruthy();
+      expect(screen.getByTestId("pptx-thumb-ai-0")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-rail-tab-outline"));
+      expect(await screen.findByTestId("pptx-outline-item-0")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-drawer-tab-layers"));
+      expect(await screen.findByTestId("pptx-layer-item-2")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-slideshow-btn"));
+      expect(await screen.findByTestId("pptx-slideshow-overlay")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-presenter-toggle"));
+      expect(await screen.findByTestId("pptx-presenter-panel")).toBeTruthy();
+      expect(screen.getByTestId("pptx-presenter-timer")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-laser-toggle"));
+      fireEvent.click(screen.getByTestId("pptx-slideshow-exit-btn"));
+      expect(screen.queryByTestId("pptx-slideshow-overlay")).toBeNull();
+
+      // F9 AgentEdit 待裁决卡片接受
+      const acceptBtn = await screen.findByTestId("pptx-card-accept-btn");
+      fireEvent.click(acceptBtn);
+      await waitFor(() => {
+        expect(resolveCardSpy).toHaveBeenCalledWith("diff-1", "accept");
+      });
+
+      // 经 edSessionAdapter 单飞保存路由至 Rust savePptxSession
+      const saveBtn = screen.getByTitle("保存 BPptx 草稿 (⌘S)") as HTMLButtonElement;
+      await waitFor(() => {
+        expect(saveBtn.disabled).toBe(false);
+      });
       fireEvent.click(saveBtn);
       await waitFor(() => {
-        expect(saveSpy).toHaveBeenCalledTimes(1);
+        expect(saveSpy).toHaveBeenCalledWith("sess-pptx-1", false);
       });
-      expect(saveSpy.mock.calls[0]![0]).toBe("deck.draft.pptx");
-      expect(saveSpy.mock.calls[0]![2]).toBe("1001");
-      const savedZip = await JSZip.loadAsync(saveSpy.mock.calls[0]![1]);
-      expect(await savedZip.file("ppt/slides/slide1.xml")!.async("string")).toContain("编辑后的 BPptx 标题");
     } finally {
       openSpy.mockRestore();
+      renderSpy.mockRestore();
+      promoteSpy.mockRestore();
+      listCardsSpy.mockRestore();
+      resolveCardSpy.mockRestore();
+      applySpy.mockRestore();
       saveSpy.mockRestore();
+      closeSpy.mockRestore();
       clearAllPptxV2Sessions();
       cleanup();
     }

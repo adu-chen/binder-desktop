@@ -16,6 +16,12 @@ import type {
 } from "./pptx-parser/types";
 import { buildPresetShapePath } from "./pptxPresetShapes";
 import { PptxChartView } from "./pptxChartRenderer";
+import {
+  buildOuterShadowCss,
+  buildTextShadowCss,
+  computeRadialGradientAttrs,
+  resolvePatternTileSpec,
+} from "./pptx-renderer/svgFills";
 
 /** 96 DPI 下 1 px = 9525 EMU，1 pt = 12700 EMU */
 const EMU_PER_PX = 9525;
@@ -257,6 +263,18 @@ function expandFontAliases(rawName: string): { families: string[]; inferredWeigh
     out.push("Cambria", "Caladea", "Georgia", "Times New Roman", "Songti SC");
   } else if (norm.includes("roboto")) {
     out.push("Roboto", "Helvetica Neue", "Arial");
+  } else if (norm.includes("阿里巴巴普惠体") || norm.includes("alibaba puhuiti")) {
+    out.push("Alibaba PuHuiTi", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei");
+  } else if (norm.includes("华文新魏") || norm.includes("stxinwei")) {
+    isSerifLike = true;
+    out.push("STXinwei", "Xingkai SC", "Baoli SC", "Kaiti SC", "Songti SC");
+  } else if (norm.includes("思源黑体") || norm.includes("source han sans") || norm.includes("noto sans")) {
+    out.push("Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB");
+  } else if (norm.includes("楷体") || norm.includes("kaiti")) {
+    isSerifLike = true;
+    out.push("Kaiti SC", "STKaiti", "KaiTi", "Songti SC");
+  } else if (norm.includes("segoe ui")) {
+    out.push("Segoe UI", "-apple-system", "SF Pro Text", "Helvetica Neue", "Arial");
   }
 
   return { families: out, inferredWeight, isSerifLike };
@@ -534,7 +552,7 @@ function renderRun(
       : {}),
     ...(run.shadow
       ? {
-          textShadow: `1px 1px ${Math.max(1, emuToPx(run.shadow.blurRad))}px ${run.shadow.color}`,
+          textShadow: buildTextShadowCss(run.shadow),
         }
       : {}),
     ...(run.outline
@@ -596,6 +614,7 @@ function renderShapeOrTextElement(
 
   const gradId = `grad-${el.id}`;
   const patImgId = `imgfill-${el.id}`;
+  const patGeomId = `patfill-${el.id}`;
   const strokeW = el.stroke ? Math.max(1, emuToPx(el.stroke.width)) : 0;
   const strokeColor =
     el.stroke?.fill.type === "solid"
@@ -614,12 +633,10 @@ function renderShapeOrTextElement(
           : effectiveFill.type === "image" && mediaUrls[effectiveFill.mediaRef]
             ? `url(#${patImgId})`
             : effectiveFill.type === "pattern"
-              ? effectiveFill.fg || effectiveFill.bg
+              ? `url(#${patGeomId})`
               : "none";
 
-  const filterShadow = el.shadow
-    ? `drop-shadow(${Math.round(emuToPx(el.shadow.dist) * Math.cos((el.shadow.dirDeg * Math.PI) / 180))}px ${Math.round(emuToPx(el.shadow.dist) * Math.sin((el.shadow.dirDeg * Math.PI) / 180))}px ${Math.max(1, Math.round(emuToPx(el.shadow.blurRad)))}px ${el.shadow.color})`
-    : undefined;
+  const filterShadow = buildOuterShadowCss(el.shadow);
 
   return (
     <div
@@ -653,11 +670,16 @@ function renderShapeOrTextElement(
               (effectiveFill.path === "circle" ||
               effectiveFill.path === "rect" ||
               effectiveFill.path === "shape" ? (
-                <radialGradient id={gradId} cx="50%" cy="50%" r="65%">
-                  {effectiveFill.stops.map((st, idx) => (
-                    <stop key={idx} offset={`${Math.round(st.pos * 100)}%`} stopColor={st.color} />
-                  ))}
-                </radialGradient>
+                (() => {
+                  const radAttrs = computeRadialGradientAttrs(effectiveFill.fillTo);
+                  return (
+                    <radialGradient id={gradId} cx={radAttrs.cx} cy={radAttrs.cy} r={radAttrs.r}>
+                      {effectiveFill.stops.map((st, idx) => (
+                        <stop key={idx} offset={`${Math.round(st.pos * 100)}%`} stopColor={st.color} />
+                      ))}
+                    </radialGradient>
+                  );
+                })()
               ) : (
                 (() => {
                   const rad = ((effectiveFill.angle ?? 0) * Math.PI) / 180;
@@ -678,6 +700,45 @@ function renderShapeOrTextElement(
                   );
                 })()
               ))}
+            {effectiveFill?.type === "pattern" &&
+              (() => {
+                const tile = resolvePatternTileSpec(effectiveFill);
+                const s = tile.size;
+                return (
+                  <pattern
+                    id={patGeomId}
+                    patternUnits="userSpaceOnUse"
+                    width={s}
+                    height={s}
+                  >
+                    <rect width={s} height={s} fill={tile.bg} />
+                    {tile.kind === "dots" && (
+                      <circle cx={s / 2} cy={s / 2} r={tile.strokeWidth / 2} fill={tile.fg} />
+                    )}
+                    {tile.kind === "horz" && (
+                      <line x1={0} y1={s / 2} x2={s} y2={s / 2} stroke={tile.fg} strokeWidth={tile.strokeWidth} />
+                    )}
+                    {tile.kind === "vert" && (
+                      <line x1={s / 2} y1={0} x2={s / 2} y2={s} stroke={tile.fg} strokeWidth={tile.strokeWidth} />
+                    )}
+                    {tile.kind === "dnDiag" && (
+                      <line x1={0} y1={0} x2={s} y2={s} stroke={tile.fg} strokeWidth={tile.strokeWidth} />
+                    )}
+                    {tile.kind === "upDiag" && (
+                      <line x1={0} y1={s} x2={s} y2={0} stroke={tile.fg} strokeWidth={tile.strokeWidth} />
+                    )}
+                    {tile.kind === "grid" && (
+                      <path d={`M ${s} 0 L 0 0 0 ${s}`} fill="none" stroke={tile.fg} strokeWidth={tile.strokeWidth} />
+                    )}
+                    {tile.kind === "check" && (
+                      <>
+                        <rect x={0} y={0} width={s / 2} height={s / 2} fill={tile.fg} />
+                        <rect x={s / 2} y={s / 2} width={s / 2} height={s / 2} fill={tile.fg} />
+                      </>
+                    )}
+                  </pattern>
+                );
+              })()}
             {effectiveFill?.type === "image" && mediaUrls[effectiveFill.mediaRef] && (
               <pattern id={patImgId} patternUnits="objectBoundingBox" width="1" height="1">
                 <image

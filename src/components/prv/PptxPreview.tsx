@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
+import { isNativeDraftablePreview, openNativeDraft } from "../../services/edDraft";
 import {
   loadPptxPreviewDeck,
   type PptxPreviewDeck,
@@ -282,15 +283,30 @@ export function PptxPreview({
           </button>
         </div>
 
-        {hasAnyNotes && (
-          <button
-            type="button"
-            className={`pptxpreview-notes-toggle${showNotes ? " active" : ""}`}
-            onClick={() => setShowNotes((v) => !v)}
-          >
-            {showNotes ? "隐藏备注" : "查看备注"}
-          </button>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          {hasAnyNotes && (
+            <button
+              type="button"
+              className={`pptxpreview-notes-toggle${showNotes ? " active" : ""}`}
+              onClick={() => setShowNotes((v) => !v)}
+            >
+              {showNotes ? "隐藏备注" : "查看备注"}
+            </button>
+          )}
+          {isNativeDraftablePreview(path) && /\.pptx$/i.test(path) && (
+            <button
+              type="button"
+              className="pptxpreview-nav-btn"
+              data-testid="pptx-preview-edit-draft-btn"
+              title="派生可编辑 BPptx 草稿（原始 .pptx 保持只读）"
+              onClick={() => {
+                void openNativeDraft(path).catch(() => {});
+              }}
+            >
+              编辑草稿
+            </button>
+          )}
+        </div>
       </footer>
     </div>
   );

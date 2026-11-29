@@ -6,7 +6,9 @@ export interface PptxV2SessionEntry {
   baseBytes: Uint8Array;
   baseline: number | string | null;
   previewDeck: PptxPreviewDeck;
-  /** 按 `${slide.path}::${element.id}` 索引的文本外科覆写（LogicalState 脏态，不落盘）。 */
+  /** Rust DOC 唯一写入权威会话 ID（Route A · Phase 0 融合）。 */
+  rustSessionId?: string | null;
+  /** 按 `${slide.path}::${element.id}` 索引的文本外科覆写（兼容历史测试）。 */
   textOverrides: Record<string, string>;
   dirty: boolean;
   revision: number;

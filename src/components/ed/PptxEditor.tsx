@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { openPptxPackage } from "../../services/docService";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   getExternalSessionVersion,
   isExternalSessionSaving,
@@ -7,67 +7,42 @@ import {
   subscribeExternalSessions,
 } from "../../services/edSessionAdapter";
 import {
-  applyPptxTextOverridesToSlide,
-  extractTextElementPlainText,
+  agentListPptxCards,
+  agentPromotePptxOnOpen,
+  agentReproposePptxCard,
+  agentResolvePptxCard,
+  applyPptxOps,
+  closePptxSession,
+  getPptxRenderBytes,
+  openPptxSession,
+  redoPptx,
+  undoPptx,
+  type PptxOp,
+  type PptxReviewCard,
+  type PptxSessionSnapshot,
+} from "../../services/docServicePptx";
+import {
   getPptxV2Session,
   openPptxForPreview,
-  pptxTextOverrideKey,
   setPptxV2BaseSession,
-  updatePptxElementTextOverride,
-  type Slide,
-  type SlideSize,
-  type TextElement,
 } from "../../pptxEngine";
-import { PptxSlideView, emuToPx } from "../prv/pptxSlideRenderer";
+import { emuToPx } from "../prv/pptxSlideRenderer";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
-import { ZOOM, clampZoom, formatZoom, stepZoom } from "./zoom";
-
-const PptxThumbItem = memo(function PptxThumbItem({
-  slide,
-  idx,
-  isActive,
-  slideSize,
-  mediaUrls,
-  thumbScale,
-  onSelect,
-}: {
-  slide: Slide;
-  idx: number;
-  isActive: boolean;
-  slideSize: SlideSize;
-  mediaUrls: Record<string, string>;
-  thumbScale: number;
-  onSelect: (idx: number) => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={isActive}
-      onClick={() => onSelect(idx)}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: "4px",
-        padding: "4px",
-        border: isActive ? "2px solid var(--accent, #2563eb)" : "1px solid var(--border, #d1d5db)",
-        borderRadius: "4px",
-        background: "transparent",
-        cursor: "pointer",
-      }}
-    >
-      <PptxSlideView
-        slide={slide}
-        size={slideSize}
-        mediaUrls={mediaUrls}
-        scale={thumbScale}
-        interactive={false}
-      />
-      <span style={{ fontSize: "11px" }}>第 {idx + 1} 页</span>
-    </button>
-  );
-});
+import { ZOOM, clampZoom, stepZoom } from "./zoom";
+import {
+  objectKey,
+  type PptxContextTab,
+  type PptxLeftRailMode,
+  type PptxRibbonTab,
+  type PptxRightDrawerMode,
+} from "./pptx/types";
+import { PptxRibbon, detectContextTab } from "./pptx/PptxRibbon";
+import { SlideThumbnailRail } from "./pptx/SlideThumbnailRail";
+import { SlideCanvasStage } from "./pptx/SlideCanvasStage";
+import { SlideInspectorDrawer } from "./pptx/SlideInspectorDrawer";
+import { SlideNotesDrawer } from "./pptx/SlideNotesDrawer";
+import { SlideshowOverlay } from "./pptx/SlideshowOverlay";
 
 /**
  * @GOV
@@ -79,27 +54,58 @@ const PptxThumbItem = memo(function PptxThumbItem({
  * boundary: in=bpptxDraftRelPath | out=interactiveSlideCanvasAndSurgicalSave | does_not=modify_native_pptx_or_require_tiptap
  */
 /**
- * BPptx 演示文稿编辑器宿主（`*.draft.pptx` · TERM-DOC-006 · ED-BPPTX-FOUNDATION-01）。
- * 复用 `pptx-parser` / `PptxSlideView` 画布与 `EditorStatusBar`，经 `edSessionAdapter.saveExternalSession` 统一单飞写回。
+ * BPptx 演示文稿编辑器宿主（`*.draft.pptx` · TERM-DOC-006 · Route A 纯 Rust DOC 唯一写入权威）。
+ * 复用 `pptx-parser` / `PptxSlideView` 底图、`EditorStatusBar` 与 `edSessionAdapter` 单飞写回；
+ * 全部编辑操作经 Rust `doc.pptx_apply_ops` / `undo` / `redo` 原子执行并通过 `pptx_validator` 硬校验落盘。
  */
 export function PptxEditor({ path }: { path: string }) {
   const sessionVersion = useSyncExternalStore(
     subscribeExternalSessions,
     getExternalSessionVersion,
   );
-  const session = useMemo(() => {
+  const v2Session = useMemo(() => {
     void sessionVersion;
     return getPptxV2Session(path);
   }, [path, sessionVersion]);
 
-  const [loading, setLoading] = useState<boolean>(() => !getPptxV2Session(path));
+  const [rustSnap, setRustSnap] = useState<PptxSessionSnapshot | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
   const [savedOnce, setSavedOnce] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(ZOOM.default);
   const [reloadToken, setReloadToken] = useState(0);
+  const [reviewCards, setReviewCards] = useState<PptxReviewCard[]>([]);
+  const [slideshowOpen, setSlideshowOpen] = useState(false);
+  const [activeRibbonTab, setActiveRibbonTab] = useState<PptxRibbonTab | PptxContextTab>("home");
+  const [leftRailMode, setLeftRailMode] = useState<PptxLeftRailMode>("thumbnails");
+  const [rightDrawerMode, setRightDrawerMode] = useState<PptxRightDrawerMode>("properties");
+  const [notesOpen, setNotesOpen] = useState(true);
 
+  const rustSessionIdRef = useRef<string | null>(null);
   const saving = isExternalSessionSaving(path);
+
+  const syncRustRenderToV2Store = useCallback(
+    async (snap: PptxSessionSnapshot) => {
+      const { bytes } = await getPptxRenderBytes(snap.sessionId);
+      const previewDeck = await openPptxForPreview(bytes);
+      const entry = setPptxV2BaseSession(path, bytes, snap.baseSha256, previewDeck);
+      entry.rustSessionId = snap.sessionId;
+      entry.dirty = snap.dirty;
+      setRustSnap(snap);
+    },
+    [path],
+  );
+
+  const refreshReviewCards = useCallback(async () => {
+    try {
+      const cards = await agentListPptxCards(path);
+      setReviewCards(cards);
+    } catch {
+      /* ignore when workspace not ready */
+    }
+  }, [path]);
 
   useEffect(() => {
     const onDocRestored = (event: Event) => {
@@ -114,21 +120,61 @@ export function PptxEditor({ path }: { path: string }) {
 
   useEffect(() => {
     let alive = true;
-    const cached = getPptxV2Session(path);
-    if (cached) {
-      setLoading(false);
-      setErrorMsg(null);
-      return;
-    }
+    let unlistenSession: (() => void) | undefined;
+    let unlistenReview: (() => void) | undefined;
+    void listen<{ relPath?: string }>("pptx-session-updated", (ev) => {
+      if (!alive || ev.payload?.relPath !== path) return;
+      setReloadToken((n) => n + 1);
+      void refreshReviewCards();
+    })
+      .then((fn) => {
+        if (alive) unlistenSession = fn;
+        else fn();
+      })
+      .catch(() => {});
+    void listen<{ relPath?: string }>("pptx-review-updated", (ev) => {
+      if (!alive || ev.payload?.relPath !== path) return;
+      void refreshReviewCards();
+    })
+      .then((fn) => {
+        if (alive) unlistenReview = fn;
+        else fn();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      unlistenSession?.();
+      unlistenReview?.();
+    };
+  }, [path, refreshReviewCards]);
+
+  // Open Rust DOC session on mount / reloadToken change
+  useEffect(() => {
+    let alive = true;
     setLoading(true);
     setErrorMsg(null);
-    openPptxPackage(path)
-      .then(async ({ bytes, baseline }) => {
-        const previewDeck = await openPptxForPreview(bytes);
-        if (!alive) return;
-        setPptxV2BaseSession(path, bytes, baseline, previewDeck);
-        setActiveIndex(0);
-        setLoading(false);
+    openPptxSession(path)
+      .then(async (snap) => {
+        if (!alive) {
+          void closePptxSession(snap.sessionId).catch(() => {});
+          return;
+        }
+        const prevSid = rustSessionIdRef.current;
+        if (prevSid && prevSid !== snap.sessionId) {
+          void closePptxSession(prevSid).catch(() => {});
+        }
+        rustSessionIdRef.current = snap.sessionId;
+        const promoted = await agentPromotePptxOnOpen(snap.sessionId, path).catch(() => ({
+          promoted: false,
+          revision: undefined as number | undefined,
+        }));
+        const effectiveSnap =
+          promoted.promoted && typeof promoted.revision === "number"
+            ? { ...snap, revision: promoted.revision, dirty: true }
+            : snap;
+        await syncRustRenderToV2Store(effectiveSnap);
+        await refreshReviewCards();
+        if (alive) setLoading(false);
       })
       .catch((e) => {
         if (!alive) return;
@@ -139,10 +185,20 @@ export function PptxEditor({ path }: { path: string }) {
     return () => {
       alive = false;
     };
-  }, [path, reloadToken]);
+  }, [path, reloadToken, syncRustRenderToV2Store, refreshReviewCards]);
 
+  // Close Rust session on unmount
   useEffect(() => {
-    const fonts = session?.previewDeck.embeddedFonts;
+    return () => {
+      const sid = rustSessionIdRef.current;
+      rustSessionIdRef.current = null;
+      if (sid) void closePptxSession(sid).catch(() => {});
+    };
+  }, []);
+
+  // Retain embedded fonts
+  useEffect(() => {
+    const fonts = v2Session?.previewDeck.embeddedFonts;
     if (
       !fonts?.length ||
       typeof FontFace === "undefined" ||
@@ -170,53 +226,60 @@ export function PptxEditor({ path }: { path: string }) {
     void Promise.all(loadPromises).then((loadedFaces) => {
       if (!alive) return;
       const valid = loadedFaces.filter((f): f is FontFace => f !== null);
-      if (valid.length > 0) {
-        release = retainEmbeddedFonts(valid);
-      }
+      if (valid.length > 0) release = retainEmbeddedFonts(valid);
     });
     return () => {
       alive = false;
       release?.();
-      release = null;
     };
-  }, [session?.previewDeck]);
+  }, [v2Session?.previewDeck]);
 
-  const slides = session?.previewDeck.deck.slides ?? [];
+  const slides = v2Session?.previewDeck.deck.slides ?? [];
   const safeIndex = Math.min(activeIndex, Math.max(0, slides.length - 1));
-  const baseSlide = slides[safeIndex] ?? null;
+  const displaySlide = slides[safeIndex] ?? null;
+  const activeProjSlide = rustSnap?.projection.slides[safeIndex] ?? null;
 
-  const displaySlides = useMemo(() => {
-    if (!session) return [];
-    return slides.map((s) => applyPptxTextOverridesToSlide(s, session.textOverrides));
-  }, [slides, session, session?.revision]);
+  const selectedObj = useMemo(() => {
+    if (!activeProjSlide || !selectedKey) return null;
+    return activeProjSlide.objects.find((o) => objectKey(o) === selectedKey) ?? null;
+  }, [activeProjSlide, selectedKey]);
 
-  const displaySlide = displaySlides[safeIndex] ?? null;
-
-  const editableElements = useMemo<TextElement[]>(() => {
-    if (!baseSlide) return [];
-    return baseSlide.elements.filter(
-      (el): el is TextElement => (el.type === "text" || el.type === "shape") && Boolean(el.text),
-    );
-  }, [baseSlide]);
-
-  const totalChars = useMemo(() => {
-    let count = 0;
-    for (const effective of displaySlides) {
-      for (const el of effective.elements) {
-        if ((el.type === "text" || el.type === "shape") && el.text) {
-          count += extractTextElementPlainText(el).replace(/\s+/g, "").length;
-        }
+  const commitOps = useCallback(
+    async (ops: PptxOp[]) => {
+      if (!rustSnap || ops.length === 0) return;
+      setErrorMsg(null);
+      try {
+        const next = await applyPptxOps(rustSnap.sessionId, rustSnap.revision, ops);
+        await syncRustRenderToV2Store(next);
+      } catch (e) {
+        const err = e as { message?: string };
+        setErrorMsg(err?.message ?? "操作失败，已保持上一修订");
       }
-    }
-    return count;
-  }, [displaySlides]);
-
-  const handleTextChange = useCallback(
-    (slidePath: string, elementId: string, value: string) => {
-      updatePptxElementTextOverride(path, slidePath, elementId, value);
     },
-    [path],
+    [rustSnap, syncRustRenderToV2Store],
   );
+
+  const handleUndo = useCallback(async () => {
+    if (!rustSnap || rustSnap.undoDepth === 0) return;
+    setErrorMsg(null);
+    try {
+      const next = await undoPptx(rustSnap.sessionId);
+      await syncRustRenderToV2Store(next);
+    } catch (e) {
+      setErrorMsg((e as { message?: string })?.message ?? "撤销失败");
+    }
+  }, [rustSnap, syncRustRenderToV2Store]);
+
+  const handleRedo = useCallback(async () => {
+    if (!rustSnap || rustSnap.redoDepth === 0) return;
+    setErrorMsg(null);
+    try {
+      const next = await redoPptx(rustSnap.sessionId);
+      await syncRustRenderToV2Store(next);
+    } catch (e) {
+      setErrorMsg((e as { message?: string })?.message ?? "重做失败");
+    }
+  }, [rustSnap, syncRustRenderToV2Store]);
 
   const handleSave = useCallback(async () => {
     if (!getPptxV2Session(path) || isExternalSessionSaving(path)) return;
@@ -224,29 +287,129 @@ export function PptxEditor({ path }: { path: string }) {
     const outcome = await saveExternalSession(path);
     if (outcome.ok) {
       setSavedOnce(true);
+      setRustSnap((prev) => (prev ? { ...prev, dirty: false, savedRevision: prev.revision } : prev));
     } else {
       setErrorMsg(outcome.message);
     }
   }, [path]);
 
+  const handleMoveSlide = useCallback(
+    async (delta: -1 | 1) => {
+      if (!rustSnap) return;
+      const parts = rustSnap.projection.slides.map((s) => s.slidePart);
+      const nextIdx = safeIndex + delta;
+      if (nextIdx < 0 || nextIdx >= parts.length) return;
+      const reordered = [...parts];
+      const [moved] = reordered.splice(safeIndex, 1);
+      reordered.splice(nextIdx, 0, moved!);
+      setActiveIndex(nextIdx);
+      await commitOps([{ kind: "reorder_slides", orderedSlideParts: reordered }]);
+    },
+    [rustSnap, safeIndex, commitOps],
+  );
+
+  const handleReorderSlidesDrag = useCallback(
+    async (fromIdx: number, toIdx: number) => {
+      if (!rustSnap || fromIdx === toIdx) return;
+      const parts = rustSnap.projection.slides.map((s) => s.slidePart);
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= parts.length || toIdx >= parts.length) return;
+      const reordered = [...parts];
+      const [moved] = reordered.splice(fromIdx, 1);
+      reordered.splice(toIdx, 0, moved!);
+      setActiveIndex(toIdx);
+      await commitOps([{ kind: "reorder_slides", orderedSlideParts: reordered }]);
+    },
+    [rustSnap, commitOps],
+  );
+
+  // Slideshow keyboard navigation (Escape / ArrowLeft / ArrowRight / Space)
+  useEffect(() => {
+    if (!slideshowOpen) return;
+    const onSlideKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSlideshowOpen(false);
+      } else if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
+        e.preventDefault();
+        setActiveIndex((i) => Math.min(Math.max(0, slides.length - 1), i + 1));
+      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        e.preventDefault();
+        setActiveIndex((i) => Math.max(0, i - 1));
+      }
+    };
+    window.addEventListener("keydown", onSlideKey);
+    return () => window.removeEventListener("keydown", onSlideKey);
+  }, [slideshowOpen, slides.length]);
+
+  // Keyboard shortcuts: Cmd/Ctrl+S, Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Arrow nudge, Delete
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "s") {
-        if (typeof document !== "undefined" && document.querySelector('[role="dialog"], [role="alertdialog"]')) {
-          return;
+      const activeTag = document.activeElement?.tagName;
+      const inInput = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+
+      if (e.metaKey || e.ctrlKey) {
+        const key = e.key.toLowerCase();
+        if (!e.shiftKey && key === "s") {
+          if (typeof document !== "undefined" && document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+            return;
+          }
+          e.preventDefault();
+          void handleSave();
+        } else if (key === "z" && !inInput) {
+          e.preventDefault();
+          if (e.shiftKey) void handleRedo();
+          else void handleUndo();
         }
+        return;
+      }
+
+      if (inInput || !selectedObj) return;
+      if ((e.key === "Delete" || e.key === "Backspace") && selectedObj.capabilities.includes("delete")) {
         e.preventDefault();
-        void handleSave();
+        setSelectedKey(null);
+        void commitOps([{ kind: "delete_object", target: selectedObj.refId }]);
+        return;
+      }
+      if (
+        selectedObj.capabilities.includes("move_resize") &&
+        (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown")
+      ) {
+        e.preventDefault();
+        const stepEmu = e.shiftKey ? 12700 : 127000; // 1pt or 10pt
+        const dx = e.key === "ArrowLeft" ? -stepEmu : e.key === "ArrowRight" ? stepEmu : 0;
+        const dy = e.key === "ArrowUp" ? -stepEmu : e.key === "ArrowDown" ? stepEmu : 0;
+        void commitOps([
+          {
+            kind: "set_geometry",
+            target: selectedObj.refId,
+            x: Math.max(0, selectedObj.x + dx),
+            y: Math.max(0, selectedObj.y + dy),
+            cx: selectedObj.cx,
+            cy: selectedObj.cy,
+            rot: selectedObj.rot,
+          },
+        ]);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSave]);
+  }, [handleSave, handleUndo, handleRedo, selectedObj, commitOps]);
 
-  const slideSize = session?.previewDeck.deck.size ?? { cx: 12192000, cy: 6858000 };
+  const slideSize = v2Session?.previewDeck.deck.size ?? { cx: 12192000, cy: 6858000 };
   const logicalW = Math.max(320, emuToPx(slideSize.cx));
   const mainScale = Math.max(0.25, Math.min(2, (720 / logicalW) * zoom));
   const thumbScale = Math.max(0.1, 132 / logicalW);
+
+  const totalChars = useMemo(() => {
+    if (!rustSnap) return 0;
+    let count = 0;
+    for (const s of rustSnap.projection.slides) {
+      for (const o of s.objects) {
+        if (o.text) count += o.text.replace(/\s+/g, "").length;
+      }
+    }
+    return count;
+  }, [rustSnap]);
 
   const statusMetrics: StatusMetrics = {
     primaryLabel: slides.length ? `第 ${safeIndex + 1} / ${slides.length} 页` : "空白演示文稿",
@@ -255,75 +418,62 @@ export function PptxEditor({ path }: { path: string }) {
     formatLabel: "BPPTX",
   };
 
-  const tabState = saving
-    ? "saving"
-    : session?.dirty
-      ? "dirty"
-      : savedOnce
-        ? "saved"
-        : "normal";
-
+  const isDirty = Boolean(rustSnap?.dirty ?? v2Session?.dirty);
+  const tabState = saving ? "saving" : isDirty ? "dirty" : savedOnce ? "saved" : "normal";
   const fileName = path.split("/").pop() ?? path;
+  const contextTab = detectContextTab(selectedObj);
+  const effectiveRibbonTab: PptxRibbonTab | PptxContextTab =
+    activeRibbonTab === "shape_format" ||
+    activeRibbonTab === "picture_format" ||
+    activeRibbonTab === "table_design" ||
+    activeRibbonTab === "chart_design"
+      ? (contextTab ?? "home")
+      : activeRibbonTab;
+  const pendingReviewCount = reviewCards.filter(
+    (c) => c.status === "pending" || (c.status === "expired" && !c.successorDiffId),
+  ).length;
+  const activePendingCard = reviewCards.find((c) => c.status === "pending") ?? null;
+  const affectedSlideParts = activePendingCard?.summary.affectedSlideParts ?? [];
 
   return (
-    <div className="ed-host pptx-editor" data-testid="pptx-editor" style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-      <div className="ed-toolbar" role="toolbar" aria-label="演示文稿编辑工具栏">
-        <div className="ed-tb-row" style={{ gap: "8px", alignItems: "center" }}>
-          <span className="prv-readonly-badge" title="BPptx 可编辑草稿，原始 .pptx 不受影响">BPPTX</span>
-          <span style={{ fontSize: "12px", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {fileName}
-          </span>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            disabled={safeIndex <= 0}
-            onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
-            title="上一页"
-          >
-            上一页
-          </button>
-          <span style={{ fontSize: "12px" }}>
-            {slides.length ? `${safeIndex + 1} / ${slides.length}` : "0 / 0"}
-          </span>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            disabled={safeIndex >= slides.length - 1}
-            onClick={() => setActiveIndex((i) => Math.min(slides.length - 1, i + 1))}
-            title="下一页"
-          >
-            下一页
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            onClick={() => setZoom((z) => stepZoom(z, -ZOOM.step))}
-            disabled={zoom <= ZOOM.min}
-            title="缩小"
-          >
-            −
-          </button>
-          <span style={{ fontSize: "12px" }}>{formatZoom(zoom)}</span>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            onClick={() => setZoom((z) => stepZoom(z, ZOOM.step))}
-            disabled={zoom >= ZOOM.max}
-            title="放大"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            disabled={!session?.dirty || saving}
-            onClick={() => void handleSave()}
-            title="保存 BPptx 草稿 (⌘S)"
-          >
-            {saving ? "保存中…" : "保存"}
-          </button>
-        </div>
-      </div>
+    <div
+      className="ed-host pptx-editor"
+      data-testid="pptx-editor"
+      style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}
+    >
+      <PptxRibbon
+        fileName={fileName}
+        activeTab={effectiveRibbonTab}
+        onSelectTab={setActiveRibbonTab}
+        contextTab={contextTab}
+        isDirty={isDirty}
+        saving={saving}
+        undoDepth={rustSnap?.undoDepth ?? 0}
+        redoDepth={rustSnap?.redoDepth ?? 0}
+        slideIndex={safeIndex}
+        slideCount={slides.length}
+        activeProjSlide={activeProjSlide}
+        selectedObj={selectedObj}
+        zoom={zoom}
+        leftRailMode={leftRailMode}
+        rightDrawerMode={rightDrawerMode}
+        notesOpen={notesOpen}
+        pendingReviewCount={pendingReviewCount}
+        onSave={() => void handleSave()}
+        onUndo={() => void handleUndo()}
+        onRedo={() => void handleRedo()}
+        onCommitOps={(ops) => void commitOps(ops)}
+        onMoveSlide={(d) => void handleMoveSlide(d)}
+        onClearSelection={() => setSelectedKey(null)}
+        onStartSlideshow={(fromStart) => {
+          if (fromStart) setActiveIndex(0);
+          setSlideshowOpen(true);
+        }}
+        onZoomChange={(z) => setZoom(clampZoom(z))}
+        onLeftRailModeChange={setLeftRailMode}
+        onRightDrawerModeChange={setRightDrawerMode}
+        onToggleNotes={() => setNotesOpen((v) => !v)}
+      />
 
       {errorMsg && (
         <div className="prv-error" role="alert" style={{ margin: "8px 12px" }}>
@@ -331,119 +481,154 @@ export function PptxEditor({ path }: { path: string }) {
         </div>
       )}
 
+      {reviewCards
+        .filter((c) => c.status === "pending" || (c.status === "expired" && !c.successorDiffId))
+        .slice(0, 1)
+        .map((card) => (
+          <div
+            key={card.diffId}
+            data-testid="pptx-review-banner"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "6px 12px",
+              fontSize: "12px",
+              background: card.status === "pending" ? "#eff6ff" : "#fefce8",
+              borderBottom: "1px solid var(--border, #e5e7eb)",
+            }}
+          >
+            <span>
+              {card.status === "pending"
+                ? `代理修改待裁决（${card.summary.batchCount ?? 1} 批 / ${card.summary.opCount ?? 1} 项操作）`
+                : "检测到异常退出遗留的未裁决代理修改"}
+            </span>
+            {card.status === "pending" ? (
+              <>
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-card-accept-btn"
+                  onClick={() =>
+                    void agentResolvePptxCard(card.diffId, "accept")
+                      .then(() => refreshReviewCards())
+                      .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "接受失败"))
+                  }
+                >
+                  接受
+                </button>
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-card-reject-btn"
+                  onClick={() =>
+                    void agentResolvePptxCard(card.diffId, "reject")
+                      .then(() => {
+                        setReloadToken((n) => n + 1);
+                        return refreshReviewCards();
+                      })
+                      .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "拒绝失败"))
+                  }
+                >
+                  拒绝
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="ed-tb-btn"
+                data-testid="pptx-card-repropose-btn"
+                onClick={() =>
+                  void agentReproposePptxCard(card.diffId)
+                    .then(() => refreshReviewCards())
+                    .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "重新提案失败"))
+                }
+              >
+                重新提案
+              </button>
+            )}
+          </div>
+        ))}
+
       <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
         {loading ? (
           <div style={{ padding: "24px" }} className="muted">
             正在加载 BPptx 演示文稿…
           </div>
-        ) : !session || !displaySlide ? (
+        ) : !v2Session || !displaySlide ? (
           <div style={{ padding: "24px" }} className="muted">
             当前演示文稿无可显示幻灯片。
           </div>
         ) : (
           <>
-            <aside
-              aria-label="幻灯片缩略图"
-              style={{
-                width: "164px",
-                borderRight: "1px solid var(--border, #e5e7eb)",
-                overflowY: "auto",
-                padding: "10px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "10px",
-                flexShrink: 0,
+            <SlideThumbnailRail
+              mode={leftRailMode}
+              onModeChange={setLeftRailMode}
+              slides={slides}
+              projSlides={rustSnap?.projection.slides ?? []}
+              affectedSlideParts={affectedSlideParts}
+              activeIndex={safeIndex}
+              slideSize={slideSize}
+              mediaUrls={v2Session.previewDeck.mediaUrls}
+              thumbScale={thumbScale}
+              onSelectSlide={(i) => {
+                setActiveIndex(i);
+                setSelectedKey(null);
               }}
-            >
-              {displaySlides.map((thumbSlide, idx) => (
-                <PptxThumbItem
-                  key={thumbSlide.path}
-                  slide={thumbSlide}
-                  idx={idx}
-                  isActive={idx === safeIndex}
-                  slideSize={slideSize}
-                  mediaUrls={session.previewDeck.mediaUrls}
-                  thumbScale={thumbScale}
-                  onSelect={setActiveIndex}
-                />
-              ))}
-            </aside>
+              onReorderSlides={(fromIdx, toIdx) => void handleReorderSlidesDrag(fromIdx, toIdx)}
+            />
 
-            <section
-              aria-label="幻灯片画布"
-              style={{
-                flex: 1,
-                overflow: "auto",
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "flex-start",
-                padding: "20px",
-                background: "var(--canvas-bg, #f3f4f6)",
-              }}
-            >
-              <PptxSlideView
-                slide={displaySlide}
-                size={slideSize}
-                mediaUrls={session.previewDeck.mediaUrls}
-                scale={mainScale}
-                interactive
-                onJumpSlide={(idx) => setActiveIndex(Math.max(0, Math.min(slides.length - 1, idx)))}
+            <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
+              <SlideCanvasStage
+                displaySlide={displaySlide}
+                activeProjSlide={activeProjSlide}
+                slideSize={slideSize}
+                mediaUrls={v2Session.previewDeck.mediaUrls}
+                mainScale={mainScale}
+                selectedKey={selectedKey}
+                pendingAiCard={
+                  activePendingCard
+                    ? {
+                        diffId: activePendingCard.diffId,
+                        opCount: activePendingCard.summary.opCount ?? 1,
+                        affectedSlideParts: activePendingCard.summary.affectedSlideParts,
+                      }
+                    : null
+                }
+                onSelectKey={setSelectedKey}
+                onCommitOps={(ops) => void commitOps(ops)}
+                onAcceptAiCard={(diffId) =>
+                  void agentResolvePptxCard(diffId, "accept")
+                    .then(() => refreshReviewCards())
+                    .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "接受失败"))
+                }
+                onRejectAiCard={(diffId) =>
+                  void agentResolvePptxCard(diffId, "reject")
+                    .then(() => {
+                      setReloadToken((n) => n + 1);
+                      return refreshReviewCards();
+                    })
+                    .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "拒绝失败"))
+                }
               />
-            </section>
+              <SlideNotesDrawer
+                open={notesOpen}
+                activeProjSlide={activeProjSlide}
+                revision={rustSnap?.revision ?? 0}
+                onToggle={() => setNotesOpen((v) => !v)}
+                onCommitOps={(ops) => void commitOps(ops)}
+              />
+            </div>
 
-            <aside
-              aria-label="幻灯片文本编辑区"
-              style={{
-                width: "280px",
-                borderLeft: "1px solid var(--border, #e5e7eb)",
-                overflowY: "auto",
-                padding: "12px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "12px",
-                flexShrink: 0,
-              }}
-            >
-              <div style={{ fontSize: "12px", fontWeight: 600 }}>
-                当前页文本框（{editableElements.length}）
-              </div>
-              {editableElements.length === 0 ? (
-                <p className="muted" style={{ fontSize: "12px" }}>
-                  当前页暂无可编辑文本框（图形、图表与 SmartArt 将在保存时原样保留）。
-                </p>
-              ) : (
-                editableElements.map((el, idx) => {
-                  const key = pptxTextOverrideKey(baseSlide!.path, el.id);
-                  const value = key in session.textOverrides
-                    ? session.textOverrides[key]!
-                    : extractTextElementPlainText(el);
-                  const label = el.name || el.placeholder || `文本框 ${idx + 1}`;
-                  return (
-                    <label
-                      key={el.id}
-                      style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}
-                    >
-                      <span>{label}</span>
-                      <textarea
-                        aria-label={`编辑 ${label}`}
-                        rows={Math.max(2, Math.min(8, value.split("\n").length + 1))}
-                        value={value}
-                        onChange={(e) => handleTextChange(baseSlide!.path, el.id, e.target.value)}
-                        style={{
-                          width: "100%",
-                          resize: "vertical",
-                          padding: "6px 8px",
-                          fontFamily: "inherit",
-                          fontSize: "12px",
-                          borderRadius: "4px",
-                          border: "1px solid var(--border, #d1d5db)",
-                        }}
-                      />
-                    </label>
-                  );
-                })
-              )}
-            </aside>
+            <SlideInspectorDrawer
+              mode={rightDrawerMode}
+              onModeChange={setRightDrawerMode}
+              activeProjSlide={activeProjSlide}
+              revision={rustSnap?.revision ?? 0}
+              selectedKey={selectedKey}
+              onSelectKey={setSelectedKey}
+              onCommitOps={(ops) => void commitOps(ops)}
+            />
           </>
         )}
       </div>
@@ -460,6 +645,20 @@ export function PptxEditor({ path }: { path: string }) {
         onZoomChange={(z) => setZoom(clampZoom(z))}
         onSave={() => void handleSave()}
       />
+
+      {slideshowOpen && displaySlide && v2Session && (
+        <SlideshowOverlay
+          slides={slides}
+          projSlides={rustSnap?.projection.slides ?? []}
+          slideSize={slideSize}
+          mediaUrls={v2Session.previewDeck.mediaUrls}
+          logicalWidth={logicalW}
+          slideIndex={safeIndex}
+          onPrev={() => setActiveIndex((i) => Math.max(0, i - 1))}
+          onNext={() => setActiveIndex((i) => Math.min(slides.length - 1, i + 1))}
+          onExit={() => setSlideshowOpen(false)}
+        />
+      )}
     </div>
   );
 }

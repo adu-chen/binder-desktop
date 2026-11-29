@@ -687,7 +687,7 @@ pub(crate) fn route_save_ooxml_package<R: tauri::Runtime>(
         ));
     }
     if is_pptx {
-        if let Err(err_msg) = validate_pptx_package_bytes(&docx_bytes) {
+        if let Err(err_msg) = doc::pptx_validator::validate_pptx_bytes(&docx_bytes).into_result() {
             let st = transition(saving, DocConvertEvent::SaveConvertFail)
                 .expect("SaveConverting+SaveConvertFail→SaveError");
             emit_doc01(app, &rel_path, st);

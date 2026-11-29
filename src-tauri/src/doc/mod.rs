@@ -54,5 +54,14 @@ pub mod docx_color;
 /// DOCX `w:tcPr/w:shd` 与编辑器 TableCellShading 属性的原生 OOXML 适配层。
 pub mod docx_cell_shading;
 
+/// 原生 PPTX 包级结构与关系闭环硬校验器（Phase 0 · ED-X-R-13）。
+pub mod pptx_validator;
+
+/// 原生 PPTX 会话 Tauri IPC 路由。
+pub mod pptx_routes;
+
+/// 原生 PPTX 代理逐批预览、按轮裁决与异常退出重提案运行时（W4/W5）。
+pub mod pptx_agent;
+
 /// Tauri command 适配与转换链编排。
 pub mod routes;

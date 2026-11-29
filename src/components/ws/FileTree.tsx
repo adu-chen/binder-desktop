@@ -6,6 +6,7 @@ import { loadDocs, createDoc, createFolder, renameDoc, deleteDoc, deleteFolder, 
 import { openDocument } from "../../services/edService";
 import { clearDocxV2Session } from "../../docxEngine/v2SessionStore";
 import { isNativeDraftablePreview, nativeDraftPath, openNativeDraft } from "../../services/edDraft";
+import { createBlankPptx } from "../../services/docServicePptx";
 import {
   clearExternalSession,
   clearExternalSessionsUnder,
@@ -115,6 +116,7 @@ const CREATE_FORMATS = [
   { key: "txt", label: "纯文本 (.txt)", ext: "txt" },
   { key: "html", label: "HTML (.html)", ext: "html" },
   { key: "docx", label: "Word 文档 (.docx)", ext: "docx" },
+  { key: "pptx", label: "演示文稿 (.draft.pptx)", ext: "draft.pptx" },
   { key: "csv", label: "CSV (.csv)", ext: "csv" },
   { key: "custom", label: "自定义格式…", ext: "custom" },
 ] as const;
@@ -437,6 +439,16 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
         await createFolder(rel);
         await loadDocs();
         closeOverlays();
+        return;
+      }
+      if (format === "pptx" || rel.toLowerCase().endsWith(".draft.pptx")) {
+        const pptxRel = rel.toLowerCase().endsWith(".draft.pptx")
+          ? rel
+          : `${rel.replace(/\.pptx$/i, "")}.draft.pptx`;
+        await createBlankPptx(pptxRel);
+        await loadDocs();
+        closeOverlays();
+        tabsStore.openDoc(pptxRel);
         return;
       }
       const created = await createDoc(rel);

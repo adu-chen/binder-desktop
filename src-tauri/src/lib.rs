@@ -231,6 +231,22 @@ fn build_registry() -> CommandRegistry {
     reg.register("doc.check_quality");
     reg.register("doc.save_ooxml_package");
     reg.register("doc.write_edit_media");
+    reg.register("doc.pptx_create_draft");
+    reg.register("doc.pptx_open_session");
+    reg.register("doc.pptx_create_blank");
+    reg.register("doc.pptx_apply_ops");
+    reg.register("doc.pptx_undo");
+    reg.register("doc.pptx_redo");
+    reg.register("doc.pptx_get_render_bytes");
+    reg.register("doc.pptx_save_session");
+    reg.register("doc.pptx_close_session");
+    reg.register("doc.pptx_agent_read");
+    reg.register("doc.pptx_agent_submit_batch");
+    reg.register("doc.pptx_agent_finalize_turn");
+    reg.register("doc.pptx_agent_resolve_card");
+    reg.register("doc.pptx_agent_repropose");
+    reg.register("doc.pptx_agent_list_cards");
+    reg.register("doc.pptx_agent_promote_on_open");
     reg.register("ws.list_timeline");
     reg.register("ws.preview_node");
     reg.register("ws.restore_node");
@@ -381,6 +397,38 @@ fn dispatch(
             "doc.check_quality" => route_check_quality(&request, &state),
             "doc.save_ooxml_package" => route_save_ooxml_package(&request, &state, &app),
             "doc.write_edit_media" => route_write_edit_media(&request, &state, &app),
+            "doc.pptx_create_draft" => doc::pptx_routes::route_pptx_create_draft(&request, &state),
+            "doc.pptx_open_session" => doc::pptx_routes::route_pptx_open_session(&request, &state),
+            "doc.pptx_create_blank" => doc::pptx_routes::route_pptx_create_blank(&request, &state),
+            "doc.pptx_apply_ops" => doc::pptx_routes::route_pptx_apply_ops(&request, &state),
+            "doc.pptx_undo" => doc::pptx_routes::route_pptx_undo(&request, &state),
+            "doc.pptx_redo" => doc::pptx_routes::route_pptx_redo(&request, &state),
+            "doc.pptx_get_render_bytes" => {
+                doc::pptx_routes::route_pptx_get_render_bytes(&request, &state)
+            }
+            "doc.pptx_save_session" => doc::pptx_routes::route_pptx_save_session(&request, &state),
+            "doc.pptx_close_session" => {
+                doc::pptx_routes::route_pptx_close_session(&request, &state)
+            }
+            "doc.pptx_agent_read" => doc::pptx_agent::route_pptx_agent_read(&request, &state),
+            "doc.pptx_agent_submit_batch" => {
+                doc::pptx_agent::route_pptx_agent_submit_batch(&request, &state)
+            }
+            "doc.pptx_agent_finalize_turn" => {
+                doc::pptx_agent::route_pptx_agent_finalize_turn(&request, &state)
+            }
+            "doc.pptx_agent_resolve_card" => {
+                doc::pptx_agent::route_pptx_agent_resolve_card(&request, &state)
+            }
+            "doc.pptx_agent_repropose" => {
+                doc::pptx_agent::route_pptx_agent_repropose(&request, &state)
+            }
+            "doc.pptx_agent_list_cards" => {
+                doc::pptx_agent::route_pptx_agent_list_cards(&request, &state)
+            }
+            "doc.pptx_agent_promote_on_open" => {
+                doc::pptx_agent::route_pptx_agent_promote_on_open(&request, &state)
+            }
             "ws.list_timeline" => route_list_timeline(&request, &state),
             "ws.preview_node" => route_preview_node(&request, &state),
             "ws.restore_node" => route_restore_node(&request, &state, &app),

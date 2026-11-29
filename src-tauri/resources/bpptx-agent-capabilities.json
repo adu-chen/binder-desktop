@@ -1,0 +1,144 @@
+{
+  "manifestId": "binder.bpptx.agent-edit",
+  "version": "2.0.0",
+  "editableKind": "bpptx",
+  "contentFormat": "ooxml_pptx",
+  "sourceSafety": {
+    "nativePptxReadOnly": true,
+    "editableSuffix": ".draft.pptx",
+    "termRef": "TERM-DOC-006"
+  },
+  "operations": [
+    {
+      "capabilityId": "bpptx.text.set_text",
+      "opKind": "set_text",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Target SlideObjectRef with edit_text capability. Pass expectedText to guard against concurrent edits."
+    },
+    {
+      "capabilityId": "bpptx.text.replace_text_run",
+      "opKind": "replace_text_run",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Surgical run-level text replacement by (paragraphIndex, runIndex); preserves adjacent runs, <a:fld> fields, hyperlinks, and cascade inheritance."
+    },
+    {
+      "capabilityId": "bpptx.text.set_text_style",
+      "opKind": "set_text_style",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Patches only explicitly supplied attributes (fontSizePt, colorHex, bold, italic, align); unspecified properties preserve cascade inheritance."
+    },
+    {
+      "capabilityId": "bpptx.geometry.set_geometry",
+      "opKind": "set_geometry",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Coordinates in EMU (1mm=36000 EMU, 1pt=12700 EMU). Extent cx/cy must be positive."
+    },
+    {
+      "capabilityId": "bpptx.object.insert_textbox",
+      "opKind": "insert_textbox",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified"
+    },
+    {
+      "capabilityId": "bpptx.object.insert_shape",
+      "opKind": "insert_shape",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "presets": ["rect", "roundRect", "ellipse", "rightArrow", "line"]
+    },
+    {
+      "capabilityId": "bpptx.object.delete_object",
+      "opKind": "delete_object",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified"
+    },
+    {
+      "capabilityId": "bpptx.media.insert_picture",
+      "opKind": "insert_picture",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "sourceRelPath must resolve inside active workspace; supports png/jpg/jpeg/webp/gif."
+    },
+    {
+      "capabilityId": "bpptx.table.set_table_cell",
+      "opKind": "set_table_cell",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified"
+    },
+    {
+      "capabilityId": "bpptx.chart.set_chart_point",
+      "opKind": "set_chart_point",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Synchronizes both chart XML numeric cache and embedded .xlsx workbook cell; rejects stale cache."
+    },
+    {
+      "capabilityId": "bpptx.slide.add_duplicate_delete_reorder_notes",
+      "opKind": "add_slide|duplicate_slide|delete_slide|reorder_slides|set_slide_notes",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified"
+    },
+    {
+      "capabilityId": "bpptx.v2.w6_crop_zorder_import",
+      "opKind": "set_picture_crop|reorder_object|import_slide",
+      "phase": "V2-W6",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Supports picture a:srcRect crop (0-90%), object z-order (front|back|forward|backward), and cross-deck slide import with media/chart/xlsx relationship closure."
+    },
+    {
+      "capabilityId": "bpptx.v2.w7_table_rows_theme_bg_transition",
+      "opKind": "add_table_row|delete_table_row|set_slide_background|set_theme_accent_color|set_slide_transition",
+      "phase": "V2-W7",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Supports table row add/delete, per-slide solid background, global theme clrScheme slot updates, and slide transitions (none|fade|push|wipe|cut|cover)."
+    },
+    {
+      "capabilityId": "bpptx.v2.w8_outline_and_uniform_style",
+      "opKind": "generate_outline_slides|apply_deck_uniform_style",
+      "phase": "V2-W8",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Atomically generates 1-50 structured outline slides (title + bullet body + optional background) or applies uniform deck-wide typography/colors/background/transitions while preserving charts, tables, and protected parts."
+    },
+    {
+      "capabilityId": "bpptx.v2.master_smartart_ole_animation",
+      "opKind": "master_edit|smartart_edit|ole_edit|animation_edit",
+      "phase": "V2",
+      "agentAvailability": "unavailable",
+      "diffFidelity": "summary",
+      "roundtripTier": "unsupported",
+      "constraint": "Protected objects in V1: preserved byte-for-byte on save, read-only for agent."
+    }
+  ]
+}

@@ -70,6 +70,7 @@ pub(super) fn settle_optional_task_run(
     turn_id: &str,
     outcome: ag::task::TurnOutcome,
 ) {
+    crate::doc::pptx_agent::finalize_pending_turns_on_conn(conn, turn_id);
     if let Some(task_run_id) = task_run_id {
         settle_task_run(conn, task_run_id, turn_id, outcome);
     }
