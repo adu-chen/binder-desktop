@@ -4310,6 +4310,209 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     }
   });
 
+  it("ED-BPPTX-PRO-01: 增量预览复用、图表弹窗、6x6 建表网格、形状样式、内阴影/发光滤镜与对象级 AI 交互", async () => {
+    const { mergeIncrementalPreviewDeck } = await import("./pptx/incrementalPreview");
+    const { buildElementEffectFilter, computeInnerShadowFilterSpec } = await import(
+      "../prv/pptx-renderer/svgFills"
+    );
+    const { ChartDataModal } = await import("./pptx/ChartDataModal");
+    const { PptxRibbon } = await import("./pptx/PptxRibbon");
+    const { SlideCanvasStage } = await import("./pptx/SlideCanvasStage");
+
+    // 1. 增量预览复用：仅 slide2.xml 受影响时保留 slide1.xml 与 mediaUrls 引用
+    const slide1Ref = { path: "ppt/slides/slide1.xml", originalXml: "", bodyPrefix: "", bodySuffix: "", elements: [] } as any;
+    const slide2Old = { path: "ppt/slides/slide2.xml", originalXml: "old", bodyPrefix: "", bodySuffix: "", elements: [] } as any;
+    const slide2New = { path: "ppt/slides/slide2.xml", originalXml: "new", bodyPrefix: "", bodySuffix: "", elements: [] } as any;
+    const prevDeck = { deck: { size: { cx: 12192000, cy: 6858000 }, slides: [slide1Ref, slide2Old] }, mediaUrls: { "a.png": "blob:1" } } as any;
+    const nextDeck = { deck: { size: { cx: 12192000, cy: 6858000 }, slides: [{ ...slide1Ref }, slide2New] }, mediaUrls: { "a.png": "blob:1" } } as any;
+    const merged = mergeIncrementalPreviewDeck(prevDeck, nextDeck, ["ppt/slides/slide2.xml"]);
+    expect(merged.deck.slides[0]).toBe(slide1Ref);
+    expect(merged.deck.slides[1]).toBe(slide2New);
+    expect(merged.mediaUrls).toBe(prevDeck.mediaUrls);
+
+    // 2. 内阴影与发光滤镜校准
+    expect(
+      buildElementEffectFilter(
+        { dist: 38100, dirDeg: 45, blurRad: 38100, color: "rgba(0,0,0,0.4)" },
+        { color: "#38bdf8", radius: 76200 },
+      ),
+    ).toContain("drop-shadow(0 0");
+    expect(
+      buildElementEffectFilter({ dist: 38100, dirDeg: 45, blurRad: 38100, color: "#000", inner: true }),
+    ).toBeUndefined();
+    expect(
+      computeInnerShadowFilterSpec({ dist: 38100, dirDeg: 0, blurRad: 38100, color: "#111", inner: true }),
+    ).toMatchObject({ dx: 4, dy: 0, floodColor: "#111" });
+
+    // 3. ChartDataModal 单元格编辑触发 set_chart_point
+    const committed: any[] = [];
+    const chartTarget = {
+      refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "9", groupPath: [], kind: "chart" },
+      name: "营收柱状图",
+      x: 0,
+      y: 0,
+      cx: 1000000,
+      cy: 1000000,
+      rot: 0,
+      text: null,
+      capabilities: ["edit_chart_data"],
+      objectHash: "h",
+    };
+    const fakeChartEl = {
+      id: "9",
+      type: "chart",
+      chart: {
+        kind: "bar",
+        categories: ["Q1", "Q2"],
+        series: [{ name: "营收", values: [120, 180] }],
+      },
+    } as any;
+    const { unmount: unmountModal } = render(
+      <ChartDataModal
+        chartEl={fakeChartEl}
+        selectedObj={chartTarget}
+        onClose={() => {}}
+        onCommitOps={(ops) => committed.push(...ops)}
+      />,
+    );
+    const cell01 = screen.getByTestId("pptx-chart-cell-0-1");
+    fireEvent.change(cell01, { target: { value: "215" } });
+    fireEvent.blur(cell01);
+    expect(committed).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "set_chart_point", seriesIndex: 0, pointIndex: 1, expectedValue: 180, newValue: 215 }),
+      ]),
+    );
+    unmountModal();
+
+    // 4. PptxRibbon 6x6 建表网格触发 insert_table & 形状格式触发 set_shape_style
+    const ribbonOps: any[] = [];
+    const activeProjSlide = {
+      slideIndex: 1,
+      slidePart: "ppt/slides/slide1.xml",
+      title: "测试页",
+      notesText: "",
+      objects: [
+        {
+          refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "2", groupPath: [], kind: "shape" },
+          name: "卡片",
+          x: 500000,
+          y: 500000,
+          cx: 2000000,
+          cy: 1000000,
+          rot: 0,
+          text: "标题",
+          capabilities: ["edit_text", "move_resize"],
+          objectHash: "h2",
+        },
+      ],
+    };
+    const { rerender: rerenderRibbon, unmount: unmountRibbon } = render(
+      <PptxRibbon
+        fileName="deck.draft.pptx"
+        activeTab="insert"
+        onSelectTab={() => {}}
+        contextTab="shape_format"
+        isDirty={false}
+        saving={false}
+        undoDepth={0}
+        redoDepth={0}
+        slideIndex={0}
+        slideCount={1}
+        activeProjSlide={activeProjSlide}
+        selectedObj={activeProjSlide.objects[0]!}
+        zoom={1}
+        leftRailMode="thumbnails"
+        rightDrawerMode="properties"
+        notesOpen={false}
+        pendingReviewCount={0}
+        onSave={() => {}}
+        onUndo={() => {}}
+        onRedo={() => {}}
+        onCommitOps={(ops) => ribbonOps.push(...ops)}
+        onMoveSlide={() => {}}
+        onClearSelection={() => {}}
+        onStartSlideshow={() => {}}
+        onZoomChange={() => {}}
+        onLeftRailModeChange={() => {}}
+        onRightDrawerModeChange={() => {}}
+        onToggleNotes={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("pptx-insert-table-trigger"));
+    fireEvent.click(screen.getByTestId("pptx-table-grid-3x4"));
+    expect(ribbonOps).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "insert_table", rows: 3, cols: 4 })]),
+    );
+    rerenderRibbon(
+      <PptxRibbon
+        fileName="deck.draft.pptx"
+        activeTab="shape_format"
+        onSelectTab={() => {}}
+        contextTab="shape_format"
+        isDirty={false}
+        saving={false}
+        undoDepth={0}
+        redoDepth={0}
+        slideIndex={0}
+        slideCount={1}
+        activeProjSlide={activeProjSlide}
+        selectedObj={activeProjSlide.objects[0]!}
+        zoom={1}
+        leftRailMode="thumbnails"
+        rightDrawerMode="properties"
+        notesOpen={false}
+        pendingReviewCount={0}
+        onSave={() => {}}
+        onUndo={() => {}}
+        onRedo={() => {}}
+        onCommitOps={(ops) => ribbonOps.push(...ops)}
+        onMoveSlide={() => {}}
+        onClearSelection={() => {}}
+        onStartSlideshow={() => {}}
+        onZoomChange={() => {}}
+        onLeftRailModeChange={() => {}}
+        onRightDrawerModeChange={() => {}}
+        onToggleNotes={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("pptx-shape-nofill-btn"));
+    expect(ribbonOps).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "set_shape_style", noFill: true })]),
+    );
+    unmountRibbon();
+
+    // 5. SlideCanvasStage 对象级 AI Diff 角标 + 浮动条 AI 润色事件派发
+    const { objectKey } = await import("./pptx/types");
+    const prefillSpy = vi.fn();
+    window.addEventListener("binder:ai-prompt-prefill", prefillSpy);
+    const { unmount: unmountStage } = render(
+      <SlideCanvasStage
+        relPath="deck.draft.pptx"
+        displaySlide={slide1Ref}
+        activeProjSlide={activeProjSlide}
+        slideSize={{ cx: 12192000, cy: 6858000 }}
+        mediaUrls={{}}
+        mainScale={0.6}
+        selectedKey={objectKey(activeProjSlide.objects[0]!)}
+        pendingAiCard={{
+          diffId: "diff-obj",
+          opCount: 1,
+          affectedSlideParts: ["ppt/slides/slide1.xml"],
+          affectedObjectKeys: ["ppt/slides/slide1.xml::2"],
+        }}
+        onSelectKey={() => {}}
+        onCommitOps={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("pptx-obj-ai-badge-2")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pptx-float-ai-trigger"));
+    expect(prefillSpy).toHaveBeenCalledTimes(1);
+    window.removeEventListener("binder:ai-prompt-prefill", prefillSpy);
+    unmountStage();
+    cleanup();
+  });
+
   it("ED-BXLSX-FOUNDATION-01: xlsxEngine 单元格/公式外科 Patch（保留样式索引）与 SheetEditor 编辑保存闭环", async () => {
     const JSZip = (await import("jszip")).default;
     const docService = await import("../../services/docService");

@@ -63,6 +63,24 @@
       "presets": ["rect", "roundRect", "ellipse", "rightArrow", "line"]
     },
     {
+      "capabilityId": "bpptx.table.insert_table",
+      "opKind": "insert_table",
+      "phase": "V2-PRO",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Inserts a styled OOXML table (rows 1..=12, cols 1..=10) directly into slide spTree."
+    },
+    {
+      "capabilityId": "bpptx.shape.set_shape_style",
+      "opKind": "set_shape_style",
+      "phase": "V2-PRO",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Surgically updates shape solidFill/noFill and outline color/width in p:spPr."
+    },
+    {
       "capabilityId": "bpptx.object.delete_object",
       "opKind": "delete_object",
       "phase": "V1",

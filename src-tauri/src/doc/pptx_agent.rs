@@ -58,6 +58,7 @@ fn extract_op_targets(ops: &[PptxOpDto]) -> (BTreeSet<(String, String)>, BTreeSe
             PptxOpDto::SetText { target, .. }
             | PptxOpDto::ReplaceTextRun { target, .. }
             | PptxOpDto::SetTextStyle { target, .. }
+            | PptxOpDto::SetShapeStyle { target, .. }
             | PptxOpDto::SetGeometry { target, .. }
             | PptxOpDto::DeleteObject { target }
             | PptxOpDto::SetTableCell { target, .. }
@@ -71,6 +72,7 @@ fn extract_op_targets(ops: &[PptxOpDto]) -> (BTreeSet<(String, String)>, BTreeSe
             }
             PptxOpDto::InsertTextbox { slide_part, .. }
             | PptxOpDto::InsertShape { slide_part, .. }
+            | PptxOpDto::InsertTable { slide_part, .. }
             | PptxOpDto::InsertPicture { slide_part, .. }
             | PptxOpDto::SetSlideNotes { slide_part, .. }
             | PptxOpDto::SetSlideBackground { slide_part, .. }
@@ -516,6 +518,11 @@ pub(crate) fn route_pptx_agent_finalize_turn(
     let payload_ref = format!("pl_{}", uuid::Uuid::new_v4());
     let now = now_millis();
     let affected: Vec<String> = agg.affected_slide_parts.iter().cloned().collect();
+    let (obj_targets, _, _) = extract_op_targets(&agg.ops);
+    let affected_object_keys: Vec<String> = obj_targets
+        .into_iter()
+        .map(|(sp, sid)| format!("{sp}::{sid}"))
+        .collect();
     let summary = serde_json::json!({
         "kind": "pptx_turn_card",
         "turnId": turn_id,
@@ -523,6 +530,7 @@ pub(crate) fn route_pptx_agent_finalize_turn(
         "batchCount": agg.batches_by_key.len(),
         "opCount": agg.ops.len(),
         "affectedSlideParts": affected,
+        "affectedObjectKeys": affected_object_keys,
     });
     let ops_json = serde_json::to_string(&agg.ops).unwrap_or_else(|_| "[]".to_owned());
     let summary_json = summary.to_string();

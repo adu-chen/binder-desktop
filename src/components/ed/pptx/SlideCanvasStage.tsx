@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Slide, SlideSize } from "../../../pptxEngine";
+import type { Slide, SlideElement, SlideSize } from "../../../pptxEngine";
 import type {
   PptxOp,
   SlideObjectProjection,
@@ -16,6 +16,54 @@ import {
   type ResizeHandle,
   type SmartGuide,
 } from "./canvasMath";
+
+function findSlideElementById(elements: SlideElement[], shapeId: string): SlideElement | null {
+  for (const el of elements) {
+    if (el.id === shapeId) return el;
+    if (el.type === "group" && "children" in el && Array.isArray(el.children)) {
+      const hit = findSlideElementById(el.children, shapeId);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+function resolveInlineEditorStyle(
+  elements: SlideElement[],
+  shapeId: string,
+  mainScale: number,
+): React.CSSProperties {
+  const el = findSlideElementById(elements, shapeId);
+  const textBody = el && (el.type === "text" || el.type === "shape") ? el.text : undefined;
+  const firstPara = textBody?.paragraphs?.[0];
+  const firstRun = firstPara?.runs?.find((r) => r.text.length > 0) ?? firstPara?.runs?.[0];
+  const fontScale = textBody?.fontScale && textBody.fontScale > 0 ? textBody.fontScale : 1;
+  const fontSizePt = (firstRun?.fontSize ?? firstPara?.defRPr?.fontSize ?? 18) * fontScale;
+  const fontSizePx = Math.max(11, Math.round(fontSizePt * (96 / 72) * mainScale));
+  const colorHex = firstRun?.color ?? firstPara?.defRPr?.color;
+  const color = colorHex || "#0f172a";
+  const fontFamily = firstRun?.fontFamily
+    ? `"${firstRun.fontFamily}", "PingFang SC", "Microsoft YaHei", sans-serif`
+    : "inherit";
+  const align = firstPara?.align;
+  const textAlign: React.CSSProperties["textAlign"] =
+    align === "center"
+      ? "center"
+      : align === "right"
+        ? "right"
+        : align === "justify"
+          ? "justify"
+          : "left";
+
+  return {
+    fontFamily,
+    fontSize: `${fontSizePx}px`,
+    fontWeight: firstRun?.bold ? 700 : 400,
+    fontStyle: firstRun?.italic ? "italic" : "normal",
+    color,
+    textAlign,
+  };
+}
 
 type InteractionState =
   | {
@@ -61,6 +109,7 @@ const HANDLES: Array<{ id: ResizeHandle; left: string; top: string; cursor: stri
 ];
 
 export function SlideCanvasStage({
+  relPath,
   displaySlide,
   activeProjSlide,
   slideSize,
@@ -73,13 +122,19 @@ export function SlideCanvasStage({
   onAcceptAiCard,
   onRejectAiCard,
 }: {
+  relPath?: string;
   displaySlide: Slide;
   activeProjSlide: SlideProjection | null;
   slideSize: SlideSize;
   mediaUrls: Record<string, string>;
   mainScale: number;
   selectedKey: string | null;
-  pendingAiCard?: { diffId: string; opCount: number; affectedSlideParts?: string[] } | null;
+  pendingAiCard?: {
+    diffId: string;
+    opCount: number;
+    affectedSlideParts?: string[];
+    affectedObjectKeys?: string[];
+  } | null;
   onSelectKey: (key: string | null) => void;
   onCommitOps: (ops: PptxOp[]) => void;
   onAcceptAiCard?: (diffId: string) => void;
@@ -390,11 +445,17 @@ export function SlideCanvasStage({
             const width = Math.max(20, emuToPx(activeBox.cx) * mainScale);
             const height = Math.max(20, emuToPx(activeBox.cy) * mainScale);
             const deg = activeRot ? activeRot / 60000 : 0;
+            const isAiModifiedObj = Boolean(
+              pendingAiCard?.affectedObjectKeys?.includes(
+                `${obj.refId.slidePart}::${obj.refId.shapeId}`,
+              ),
+            );
 
             return (
               <div
                 key={key}
                 data-testid={`pptx-obj-${obj.refId.shapeId}`}
+                data-ai-modified={isAiModifiedObj ? "true" : undefined}
                 onClick={(ev) => {
                   ev.stopPropagation();
                   if (ev.shiftKey) {
@@ -438,10 +499,37 @@ export function SlideCanvasStage({
                       : "default",
                   border: isSelected
                     ? "1.5px solid var(--rust, #b45309)"
-                    : "1px dashed transparent",
+                    : isAiModifiedObj
+                      ? "1.5px solid #2563eb"
+                      : "1px dashed transparent",
+                  boxShadow:
+                    isAiModifiedObj && !isSelected
+                      ? "0 0 0 2px rgba(37, 99, 235, 0.22)"
+                      : undefined,
                   boxSizing: "border-box",
                 }}
               >
+                {isAiModifiedObj && !isEditing && (
+                  <span
+                    data-testid={`pptx-obj-ai-badge-${obj.refId.shapeId}`}
+                    style={{
+                      position: "absolute",
+                      top: "-16px",
+                      left: "0px",
+                      fontSize: "9px",
+                      fontWeight: 700,
+                      padding: "1px 5px",
+                      borderRadius: "4px",
+                      background: "#2563eb",
+                      color: "#ffffff",
+                      pointerEvents: "none",
+                      whiteSpace: "nowrap",
+                      zIndex: 25,
+                    }}
+                  >
+                    ✦ AI 已修改
+                  </span>
+                )}
                 {/* WYSIWYG In-Place Canvas Text Editor */}
                 {isEditing && (
                   <textarea
@@ -477,13 +565,11 @@ export function SlideCanvasStage({
                       resize: "none",
                       border: "none",
                       outline: "2px solid var(--accent, #2563eb)",
-                      background: "rgba(255, 255, 255, 0.94)",
-                      color: "#0f172a",
+                      background: "rgba(255, 255, 255, 0.92)",
                       padding: "4px 6px",
-                      fontFamily: "inherit",
-                      fontSize: `${Math.max(12, Math.round(16 * mainScale))}px`,
-                      lineHeight: 1.35,
+                      lineHeight: 1.3,
                       boxSizing: "border-box",
+                      ...resolveInlineEditorStyle(displaySlide.elements, obj.refId.shapeId, mainScale),
                     }}
                   />
                 )}
@@ -589,6 +675,27 @@ export function SlideCanvasStage({
                   编辑文字
                 </button>
               )}
+              <button
+                type="button"
+                className="ed-tb-btn"
+                data-testid="pptx-float-ai-trigger"
+                title="带着当前对象上下文唤起 Binder AI 润色或改写"
+                style={{ color: "#1d4ed8", fontWeight: 600 }}
+                onClick={() => {
+                  window.dispatchEvent(
+                    new CustomEvent("binder:ai-prompt-prefill", {
+                      detail: {
+                        relPath,
+                        slidePart: selectedObj.refId.slidePart,
+                        shapeId: selectedObj.refId.shapeId,
+                        prompt: `请优化演示文稿 ${relPath ?? ""} 中 ${selectedObj.refId.slidePart} 的对象 #${selectedObj.refId.shapeId}（${selectedObj.name || selectedObj.refId.kind}）`,
+                      },
+                    }),
+                  );
+                }}
+              >
+                ✦ AI 润色
+              </button>
               {selectedObj.capabilities.includes("move_resize") && (
                 <button
                   type="button"

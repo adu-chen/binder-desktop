@@ -17,8 +17,9 @@ import type {
 import { buildPresetShapePath } from "./pptxPresetShapes";
 import { PptxChartView } from "./pptxChartRenderer";
 import {
-  buildOuterShadowCss,
+  buildElementEffectFilter,
   buildTextShadowCss,
+  computeInnerShadowFilterSpec,
   computeRadialGradientAttrs,
   resolvePatternTileSpec,
 } from "./pptx-renderer/svgFills";
@@ -636,7 +637,9 @@ function renderShapeOrTextElement(
               ? `url(#${patGeomId})`
               : "none";
 
-  const filterShadow = buildOuterShadowCss(el.shadow);
+  const filterShadow = buildElementEffectFilter(el.shadow, el.glow);
+  const innerShadowSpec = computeInnerShadowFilterSpec(el.shadow);
+  const innerShdwId = `pptx-ishdw-${el.id}`;
 
   return (
     <div
@@ -666,6 +669,22 @@ function renderShapeOrTextElement(
           }}
         >
           <defs>
+            {innerShadowSpec && (
+              <filter id={innerShdwId} x="-20%" y="-20%" width="140%" height="140%">
+                <feComponentTransfer in="SourceAlpha">
+                  <feFuncA type="table" tableValues="1 0" />
+                </feComponentTransfer>
+                <feGaussianBlur stdDeviation={innerShadowSpec.stdDeviation} />
+                <feOffset dx={innerShadowSpec.dx} dy={innerShadowSpec.dy} result="offsetblur" />
+                <feFlood floodColor={innerShadowSpec.floodColor} result="color" />
+                <feComposite in2="offsetblur" operator="in" />
+                <feComposite in2="SourceAlpha" operator="in" />
+                <feMerge>
+                  <feMergeNode in="SourceGraphic" />
+                  <feMergeNode />
+                </feMerge>
+              </filter>
+            )}
             {effectiveFill?.type === "gradient" &&
               (effectiveFill.path === "circle" ||
               effectiveFill.path === "rect" ||
@@ -791,6 +810,7 @@ function renderShapeOrTextElement(
                   strokeDasharray={strokeDashArray(el.stroke?.dash, strokeW)}
                   strokeLinecap={el.stroke?.cap === "flat" ? "butt" : (el.stroke?.cap ?? "butt")}
                   strokeLinejoin={el.stroke?.join ?? "miter"}
+                  filter={innerShadowSpec ? `url(#${innerShdwId})` : undefined}
                 />
               );
             })()
@@ -878,6 +898,7 @@ function renderPictureElement(
         opacity: el.opacity ?? 1,
         transform: transforms.length ? transforms.join(" ") : undefined,
         border: el.stroke ? borderCssFromStroke(el.stroke) : undefined,
+        filter: buildElementEffectFilter(el.shadow, el.glow),
         ...cssBackgroundFromFill(el.fill, mediaUrls),
       }}
     >

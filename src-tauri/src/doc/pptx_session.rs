@@ -422,6 +422,22 @@ pub enum PptxOp {
         fill_hex: Option<String>,
         stroke_hex: Option<String>,
     },
+    InsertTable {
+        slide_part: String,
+        rows: usize,
+        cols: usize,
+        x: i64,
+        y: i64,
+        cx: i64,
+        cy: i64,
+    },
+    SetShapeStyle {
+        target: SlideObjectRef,
+        fill_hex: Option<String>,
+        no_fill: Option<bool>,
+        stroke_hex: Option<String>,
+        stroke_width_pt: Option<f32>,
+    },
     DeleteObject {
         target: SlideObjectRef,
     },
@@ -1665,6 +1681,35 @@ fn apply_single_op(
                 affected.insert(p);
             }
         }
+        PptxOp::InsertTable {
+            slide_part,
+            rows,
+            cols,
+            x,
+            y,
+            cx,
+            cy,
+        } => {
+            op_insert_table(package, slide_part, *rows, *cols, *x, *y, *cx, *cy)?;
+            affected.insert(slide_part.clone());
+        }
+        PptxOp::SetShapeStyle {
+            target,
+            fill_hex,
+            no_fill,
+            stroke_hex,
+            stroke_width_pt,
+        } => {
+            op_set_shape_style(
+                package,
+                target,
+                fill_hex.as_deref(),
+                *no_fill,
+                stroke_hex.as_deref(),
+                *stroke_width_pt,
+            )?;
+            affected.insert(target.slide_part.clone());
+        }
     }
     Ok(())
 }
@@ -2110,6 +2155,194 @@ fn op_insert_shape(
     let insert_at = sp_tree.inner_span.end;
     out.splice(insert_at..insert_at, fragment.into_bytes());
     package.set(slide_part.to_owned(), out)
+}
+
+fn op_insert_table(
+    package: &mut Package,
+    slide_part: &str,
+    rows: usize,
+    cols: usize,
+    x: i64,
+    y: i64,
+    cx: i64,
+    cy: i64,
+) -> Result<()> {
+    if !(1..=12).contains(&rows) || !(1..=10).contains(&cols) {
+        return Err("table dimensions out of range (rows 1..=12, cols 1..=10)".into());
+    }
+    if cx <= 0 || cy <= 0 {
+        return Err("table extent must be positive".into());
+    }
+    let xml = package.read(slide_part)?;
+    let root = parse(&xml)?;
+    let sp_tree = one(root.path(&["p:cSld", "p:spTree"]))?;
+    let next_id = max_shape_id(&root) + 1;
+    let col_w = (cx / cols as i64).max(127_000);
+    let row_h = (cy / rows as i64).max(127_000);
+
+    let mut grid_xml = String::new();
+    for _ in 0..cols {
+        grid_xml.push_str(&format!("<a:gridCol w=\"{col_w}\"/>"));
+    }
+
+    let border_xml = concat!(
+        "<a:lnL w=\"12700\"><a:solidFill><a:srgbClr val=\"CBD5E1\"/></a:solidFill></a:lnL>",
+        "<a:lnR w=\"12700\"><a:solidFill><a:srgbClr val=\"CBD5E1\"/></a:solidFill></a:lnR>",
+        "<a:lnT w=\"12700\"><a:solidFill><a:srgbClr val=\"CBD5E1\"/></a:solidFill></a:lnT>",
+        "<a:lnB w=\"12700\"><a:solidFill><a:srgbClr val=\"CBD5E1\"/></a:solidFill></a:lnB>"
+    );
+
+    let mut rows_xml = String::new();
+    for r in 0..rows {
+        rows_xml.push_str(&format!("<a:tr h=\"{row_h}\">"));
+        let is_header = r == 0;
+        let fill_hex = if is_header {
+            "2563EB"
+        } else if r % 2 == 1 {
+            "FFFFFF"
+        } else {
+            "F8FAFC"
+        };
+        let text_color = if is_header { "FFFFFF" } else { "1E293B" };
+        let bold_attr = if is_header { " b=\"1\"" } else { "" };
+        for c in 0..cols {
+            let label = if is_header {
+                format!("表头 {}", c + 1)
+            } else {
+                String::new()
+            };
+            let escaped = quick_xml::escape::escape(&label);
+            rows_xml.push_str(&format!(
+                "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"zh-CN\" sz=\"1400\"{bold_attr}><a:solidFill><a:srgbClr val=\"{text_color}\"/></a:solidFill></a:rPr><a:t>{escaped}</a:t></a:r></a:p></a:txBody><a:tcPr marL=\"91440\" marR=\"91440\" marT=\"45720\" marB=\"45720\">{border_xml}<a:solidFill><a:srgbClr val=\"{fill_hex}\"/></a:solidFill></a:tcPr></a:tc>"
+            ));
+        }
+        rows_xml.push_str("</a:tr>");
+    }
+
+    let fragment = format!(
+        "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{next_id}\" name=\"Table {next_id}\"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></p:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl><a:tblPr firstRow=\"1\" bandRow=\"1\"/><a:tblGrid>{grid_xml}</a:tblGrid>{rows_xml}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"
+    );
+    let mut out = xml.to_vec();
+    let insert_at = sp_tree.inner_span.end;
+    out.splice(insert_at..insert_at, fragment.into_bytes());
+    package.set(slide_part.to_owned(), out)
+}
+
+fn op_set_shape_style(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    fill_hex: Option<&str>,
+    no_fill: Option<bool>,
+    stroke_hex: Option<&str>,
+    stroke_width_pt: Option<f32>,
+) -> Result<()> {
+    if let Some(hex) = fill_hex {
+        let clean = hex.trim_start_matches('#');
+        if clean.len() != 6 || !clean.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("invalid fill color hex".into());
+        }
+    }
+    if let Some(hex) = stroke_hex {
+        let clean = hex.trim_start_matches('#');
+        if !clean.is_empty()
+            && clean != "none"
+            && (clean.len() != 6 || !clean.chars().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err("invalid stroke color hex".into());
+        }
+    }
+    if let Some(w) = stroke_width_pt {
+        if !(0.0..=50.0).contains(&w) {
+            return Err("stroke width out of range (0..=50pt)".into());
+        }
+    }
+
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let shape = find_target_node(&root, target_ref)?;
+    let sp_pr = one(shape.path(&["p:spPr"]))?;
+
+    let update_fill = no_fill.is_some() || fill_hex.is_some();
+    let update_stroke = stroke_hex.is_some() || stroke_width_pt.is_some();
+    if !update_fill && !update_stroke {
+        return Ok(());
+    }
+
+    let fill_tags = ["a:solidFill", "a:gradFill", "a:pattFill", "a:blipFill", "a:noFill"];
+    let mut pre_fill = Vec::<String>::new();
+    let mut existing_fill = Vec::<String>::new();
+    let mut existing_ln: Option<String> = None;
+    let mut post_ln = Vec::<String>::new();
+
+    for child in &sp_pr.children {
+        let raw = String::from_utf8_lossy(&xml[child.outer_span.clone()]).into_owned();
+        if matches!(child.name.as_str(), "a:xfrm" | "a:prstGeom" | "a:custGeom") {
+            pre_fill.push(raw);
+        } else if fill_tags.contains(&child.name.as_str()) {
+            existing_fill.push(raw);
+        } else if child.name == "a:ln" {
+            existing_ln = Some(raw);
+        } else {
+            post_ln.push(raw);
+        }
+    }
+
+    let final_fill = if update_fill {
+        if no_fill == Some(true) {
+            "<a:noFill/>".to_owned()
+        } else if let Some(hex) = fill_hex {
+            format!(
+                "<a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill>",
+                hex.trim_start_matches('#').to_ascii_uppercase()
+            )
+        } else {
+            existing_fill.join("")
+        }
+    } else {
+        existing_fill.join("")
+    };
+
+    let final_ln = if update_stroke {
+        let width_emu = stroke_width_pt.map(|pt| (pt * 12700.0).round() as i64);
+        let w_attr = width_emu.map(|w| format!(" w=\"{w}\"")).unwrap_or_default();
+        match stroke_hex.map(|s| s.trim_start_matches('#')) {
+            Some("none") | Some("") => "<a:ln><a:noFill/></a:ln>".to_owned(),
+            Some(clean) => format!(
+                "<a:ln{w_attr}><a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill></a:ln>",
+                clean.to_ascii_uppercase()
+            ),
+            None => {
+                // Only width changed; preserve existing stroke color or default to slate
+                if let Some(prev) = existing_ln {
+                    if let Some(w) = width_emu {
+                        if let Some(gt) = prev.find('>') {
+                            let inner = &prev[gt..];
+                            format!("<a:ln w=\"{w}\"{inner}")
+                        } else {
+                            prev
+                        }
+                    } else {
+                        prev
+                    }
+                } else {
+                    format!("<a:ln{w_attr}><a:solidFill><a:srgbClr val=\"64748B\"/></a:solidFill></a:ln>")
+                }
+            }
+        }
+    } else {
+        existing_ln.unwrap_or_default()
+    };
+
+    let rebuilt = format!(
+        "{}{}{}{}",
+        pre_fill.join(""),
+        final_fill,
+        final_ln,
+        post_ln.join("")
+    );
+    let mut out = xml.to_vec();
+    out.splice(sp_pr.inner_span.clone(), rebuilt.into_bytes());
+    package.set(target_ref.slide_part.clone(), out)
 }
 
 fn op_delete_object(package: &mut Package, target_ref: &SlideObjectRef) -> Result<()> {
@@ -4119,5 +4352,104 @@ mod tests {
         let (_, saved) = session.save_snapshot().unwrap();
         let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
         assert!(val.ok, "W8 outline+uniform validator errors: {:?}", val.errors);
+    }
+
+    #[test]
+    fn p0_insert_table_and_set_shape_style_roundtrip() {
+        let mut session = Session::create_blank().expect("blank");
+        session
+            .apply_ops(
+                0,
+                &[
+                    PptxOp::InsertTable {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        rows: 3,
+                        cols: 4,
+                        x: 500_000,
+                        y: 1_200_000,
+                        cx: 7_200_000,
+                        cy: 2_400_000,
+                    },
+                    PptxOp::InsertShape {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        preset: "roundRect".into(),
+                        x: 500_000,
+                        y: 3_800_000,
+                        cx: 2_500_000,
+                        cy: 800_000,
+                        text: Some("高亮卡片".into()),
+                        fill_hex: Some("#3B82F6".into()),
+                        stroke_hex: None,
+                    },
+                ],
+            )
+            .unwrap();
+
+        let proj = session.project().unwrap();
+        let table_obj = proj.slides[0]
+            .objects
+            .iter()
+            .find(|o| o.ref_id.kind == "table")
+            .expect("inserted table projected");
+        let shape_obj = proj.slides[0]
+            .objects
+            .iter()
+            .find(|o| o.ref_id.kind == "shape")
+            .expect("inserted shape projected");
+
+        session
+            .apply_ops(
+                1,
+                &[
+                    PptxOp::SetTableCell {
+                        target: table_obj.ref_id.clone(),
+                        row: 1,
+                        col: 2,
+                        expected_text: Some(String::new()),
+                        new_text: "¥128万".into(),
+                    },
+                    PptxOp::SetShapeStyle {
+                        target: shape_obj.ref_id.clone(),
+                        fill_hex: Some("#10B981".into()),
+                        no_fill: None,
+                        stroke_hex: Some("#047857".into()),
+                        stroke_width_pt: Some(2.0),
+                    },
+                ],
+            )
+            .unwrap();
+
+        let xml = String::from_utf8(
+            session.live.read("ppt/slides/slide1.xml").unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(xml.contains("¥128万"));
+        assert!(xml.contains(r#"<a:srgbClr val="10B981"/>"#));
+        assert!(xml.contains(r#"w="25400""#));
+        assert!(xml.contains(r#"<a:srgbClr val="047857"/>"#));
+
+        // Switch shape to no_fill + no stroke
+        session
+            .apply_ops(
+                2,
+                &[PptxOp::SetShapeStyle {
+                    target: shape_obj.ref_id.clone(),
+                    fill_hex: None,
+                    no_fill: Some(true),
+                    stroke_hex: Some("none".into()),
+                    stroke_width_pt: None,
+                }],
+            )
+            .unwrap();
+        let xml2 = String::from_utf8(
+            session.live.read("ppt/slides/slide1.xml").unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(xml2.contains("<a:noFill/>"));
+        assert!(xml2.contains("<a:ln><a:noFill/></a:ln>"));
+
+        let (_, saved) = session.save_snapshot().unwrap();
+        let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+        assert!(val.ok, "P0 table/shape style validator errors: {:?}", val.errors);
     }
 }

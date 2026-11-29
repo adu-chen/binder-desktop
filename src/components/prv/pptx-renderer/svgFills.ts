@@ -5,6 +5,12 @@ export interface ShadowSpec {
   dirDeg?: number;
   blurRad?: number;
   color: string;
+  inner?: boolean;
+}
+
+export interface GlowSpec {
+  color: string;
+  radius: number;
 }
 
 const EMU_PER_PX = 9525;
@@ -45,13 +51,57 @@ export function computeRadialGradientAttrs(fillTo?: {
  * - Scales OOXML blurRad by 0.5 to match CSS Gaussian std-dev perception in PowerPoint
  */
 export function buildOuterShadowCss(shadow?: ShadowSpec): string | undefined {
-  if (!shadow) return undefined;
+  if (!shadow || shadow.inner) return undefined;
   const distPx = emuToPxLocal(shadow.dist);
   const rad = ((shadow.dirDeg ?? 0) * Math.PI) / 180;
   const dx = (distPx * Math.cos(rad)).toFixed(2);
   const dy = (distPx * Math.sin(rad)).toFixed(2);
   const blur = Math.max(0.5, emuToPxLocal(shadow.blurRad) * 0.5).toFixed(2);
   return `drop-shadow(${dx}px ${dy}px ${blur}px ${shadow.color})`;
+}
+
+/**
+ * Calibrated CSS drop-shadow for OOXML <a:glow>.
+ */
+export function buildGlowCss(glow?: GlowSpec): string | undefined {
+  if (!glow || !glow.radius) return undefined;
+  const blur = Math.max(1, emuToPxLocal(glow.radius) * 0.6).toFixed(2);
+  return `drop-shadow(0 0 ${blur}px ${glow.color})`;
+}
+
+/**
+ * Combine outer shadow and glow into a single CSS filter string.
+ */
+export function buildElementEffectFilter(
+  shadow?: ShadowSpec,
+  glow?: GlowSpec,
+): string | undefined {
+  const parts: string[] = [];
+  const sh = buildOuterShadowCss(shadow);
+  if (sh) parts.push(sh);
+  const gl = buildGlowCss(glow);
+  if (gl) parts.push(gl);
+  return parts.length ? parts.join(" ") : undefined;
+}
+
+/**
+ * Compute SVG <filter> parameters for OOXML <a:innerShdw>.
+ */
+export function computeInnerShadowFilterSpec(shadow?: ShadowSpec): {
+  dx: number;
+  dy: number;
+  stdDeviation: number;
+  floodColor: string;
+} | null {
+  if (!shadow || !shadow.inner) return null;
+  const distPx = emuToPxLocal(shadow.dist);
+  const rad = ((shadow.dirDeg ?? 45) * Math.PI) / 180;
+  return {
+    dx: Number((distPx * Math.cos(rad)).toFixed(2)),
+    dy: Number((distPx * Math.sin(rad)).toFixed(2)),
+    stdDeviation: Number(Math.max(0.5, emuToPxLocal(shadow.blurRad) * 0.5).toFixed(2)),
+    floodColor: shadow.color,
+  };
 }
 
 /**

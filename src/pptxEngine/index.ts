@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import {
   openPptxForPreview,
+  refreshPptxPreviewIncremental,
   isPptxFile,
   type PptxPreviewDeck,
   type Slide,
@@ -16,6 +17,7 @@ export const PPTX_ENGINE_VERSION = "1.0.0";
 
 export {
   openPptxForPreview,
+  refreshPptxPreviewIncremental,
   isPptxFile,
   type PptxPreviewDeck,
   type Slide,

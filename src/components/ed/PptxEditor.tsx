@@ -23,7 +23,7 @@ import {
 } from "../../services/docServicePptx";
 import {
   getPptxV2Session,
-  openPptxForPreview,
+  refreshPptxPreviewIncremental,
   setPptxV2BaseSession,
 } from "../../pptxEngine";
 import { emuToPx } from "../prv/pptxSlideRenderer";
@@ -43,6 +43,8 @@ import { SlideCanvasStage } from "./pptx/SlideCanvasStage";
 import { SlideInspectorDrawer } from "./pptx/SlideInspectorDrawer";
 import { SlideNotesDrawer } from "./pptx/SlideNotesDrawer";
 import { SlideshowOverlay } from "./pptx/SlideshowOverlay";
+import { ChartDataModal } from "./pptx/ChartDataModal";
+import { mergeIncrementalPreviewDeck } from "./pptx/incrementalPreview";
 
 /**
  * @GOV
@@ -78,22 +80,38 @@ export function PptxEditor({ path }: { path: string }) {
   const [reloadToken, setReloadToken] = useState(0);
   const [reviewCards, setReviewCards] = useState<PptxReviewCard[]>([]);
   const [slideshowOpen, setSlideshowOpen] = useState(false);
+  const [chartModalOpen, setChartModalOpen] = useState(false);
   const [activeRibbonTab, setActiveRibbonTab] = useState<PptxRibbonTab | PptxContextTab>("home");
   const [leftRailMode, setLeftRailMode] = useState<PptxLeftRailMode>("thumbnails");
   const [rightDrawerMode, setRightDrawerMode] = useState<PptxRightDrawerMode>("properties");
   const [notesOpen, setNotesOpen] = useState(true);
 
   const rustSessionIdRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
   const saving = isExternalSessionSaving(path);
 
   const syncRustRenderToV2Store = useCallback(
     async (snap: PptxSessionSnapshot) => {
       const { bytes } = await getPptxRenderBytes(snap.sessionId);
-      const previewDeck = await openPptxForPreview(bytes);
+      if (!isMountedRef.current) return;
+      const prevPreviewDeck = getPptxV2Session(path)?.previewDeck;
+      const rawPreviewDeck = await refreshPptxPreviewIncremental(
+        prevPreviewDeck,
+        bytes,
+        snap.affectedSlideParts,
+      );
+      if (!isMountedRef.current) return;
+      const previewDeck = mergeIncrementalPreviewDeck(
+        prevPreviewDeck,
+        rawPreviewDeck,
+        snap.affectedSlideParts,
+      );
       const entry = setPptxV2BaseSession(path, bytes, snap.baseSha256, previewDeck);
       entry.rustSessionId = snap.sessionId;
       entry.dirty = snap.dirty;
-      setRustSnap(snap);
+      if (isMountedRef.current) {
+        setRustSnap(snap);
+      }
     },
     [path],
   );
@@ -101,7 +119,9 @@ export function PptxEditor({ path }: { path: string }) {
   const refreshReviewCards = useCallback(async () => {
     try {
       const cards = await agentListPptxCards(path);
-      setReviewCards(cards);
+      if (isMountedRef.current) {
+        setReviewCards(cards);
+      }
     } catch {
       /* ignore when workspace not ready */
     }
@@ -187,9 +207,11 @@ export function PptxEditor({ path }: { path: string }) {
     };
   }, [path, reloadToken, syncRustRenderToV2Store, refreshReviewCards]);
 
-  // Close Rust session on unmount
+  // Close Rust session on unmount & guard async state updates
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       const sid = rustSessionIdRef.current;
       rustSessionIdRef.current = null;
       if (sid) void closePptxSession(sid).catch(() => {});
@@ -250,8 +272,10 @@ export function PptxEditor({ path }: { path: string }) {
       setErrorMsg(null);
       try {
         const next = await applyPptxOps(rustSnap.sessionId, rustSnap.revision, ops);
+        if (!isMountedRef.current) return;
         await syncRustRenderToV2Store(next);
       } catch (e) {
+        if (!isMountedRef.current) return;
         const err = e as { message?: string };
         setErrorMsg(err?.message ?? "操作失败，已保持上一修订");
       }
@@ -264,8 +288,10 @@ export function PptxEditor({ path }: { path: string }) {
     setErrorMsg(null);
     try {
       const next = await undoPptx(rustSnap.sessionId);
+      if (!isMountedRef.current) return;
       await syncRustRenderToV2Store(next);
     } catch (e) {
+      if (!isMountedRef.current) return;
       setErrorMsg((e as { message?: string })?.message ?? "撤销失败");
     }
   }, [rustSnap, syncRustRenderToV2Store]);
@@ -275,8 +301,10 @@ export function PptxEditor({ path }: { path: string }) {
     setErrorMsg(null);
     try {
       const next = await redoPptx(rustSnap.sessionId);
+      if (!isMountedRef.current) return;
       await syncRustRenderToV2Store(next);
     } catch (e) {
+      if (!isMountedRef.current) return;
       setErrorMsg((e as { message?: string })?.message ?? "重做失败");
     }
   }, [rustSnap, syncRustRenderToV2Store]);
@@ -285,6 +313,7 @@ export function PptxEditor({ path }: { path: string }) {
     if (!getPptxV2Session(path) || isExternalSessionSaving(path)) return;
     setErrorMsg(null);
     const outcome = await saveExternalSession(path);
+    if (!isMountedRef.current) return;
     if (outcome.ok) {
       setSavedOnce(true);
       setRustSnap((prev) => (prev ? { ...prev, dirty: false, savedRevision: prev.revision } : prev));
@@ -473,6 +502,7 @@ export function PptxEditor({ path }: { path: string }) {
         onLeftRailModeChange={setLeftRailMode}
         onRightDrawerModeChange={setRightDrawerMode}
         onToggleNotes={() => setNotesOpen((v) => !v)}
+        onOpenChartDataModal={() => setChartModalOpen(true)}
       />
 
       {errorMsg && (
@@ -580,6 +610,7 @@ export function PptxEditor({ path }: { path: string }) {
 
             <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
               <SlideCanvasStage
+                relPath={path}
                 displaySlide={displaySlide}
                 activeProjSlide={activeProjSlide}
                 slideSize={slideSize}
@@ -592,6 +623,7 @@ export function PptxEditor({ path }: { path: string }) {
                         diffId: activePendingCard.diffId,
                         opCount: activePendingCard.summary.opCount ?? 1,
                         affectedSlideParts: activePendingCard.summary.affectedSlideParts,
+                        affectedObjectKeys: activePendingCard.summary.affectedObjectKeys,
                       }
                     : null
                 }
@@ -645,6 +677,19 @@ export function PptxEditor({ path }: { path: string }) {
         onZoomChange={(z) => setZoom(clampZoom(z))}
         onSave={() => void handleSave()}
       />
+
+      {chartModalOpen && selectedObj && selectedObj.refId.kind === "chart" && displaySlide && (
+        <ChartDataModal
+          chartEl={
+            displaySlide.elements.find(
+              (el) => el.type === "chart" && el.id === selectedObj.refId.shapeId,
+            ) as import("../prv/pptx-parser/types").ChartElement | null ?? null
+          }
+          selectedObj={selectedObj}
+          onClose={() => setChartModalOpen(false)}
+          onCommitOps={(ops) => void commitOps(ops)}
+        />
+      )}
 
       {slideshowOpen && displaySlide && v2Session && (
         <SlideshowOverlay

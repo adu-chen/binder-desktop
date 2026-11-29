@@ -1,9 +1,11 @@
+import { useRef, useState } from "react";
 import type {
   PptxOp,
   PptxReviewCard,
   SlideObjectProjection,
   SlideProjection,
 } from "../../../services/docServicePptx";
+import { ToolIcon } from "../editorToolbarIcons";
 import { ZOOM, formatZoom } from "../zoom";
 import type {
   PptxContextTab,
@@ -98,6 +100,7 @@ export function PptxRibbon({
   onLeftRailModeChange,
   onRightDrawerModeChange,
   onToggleNotes,
+  onOpenChartDataModal,
 }: {
   fileName: string;
   activeTab: PptxRibbonTab | PptxContextTab;
@@ -128,7 +131,37 @@ export function PptxRibbon({
   onLeftRailModeChange: (mode: PptxLeftRailMode) => void;
   onRightDrawerModeChange: (mode: PptxRightDrawerMode) => void;
   onToggleNotes: () => void;
+  onOpenChartDataModal?: () => void;
 }) {
+  const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [hoverGrid, setHoverGrid] = useState<{ r: number; c: number }>({ r: 3, c: 4 });
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleLocalImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !activeProjSlide) return;
+    const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) return;
+      onCommitOps([
+        {
+          kind: "insert_picture",
+          slidePart: activeProjSlide.slidePart,
+          imageBase64: dataUrl,
+          mediaExt: ext,
+          x: 1_500_000,
+          y: 1_400_000,
+          cx: 4_572_000,
+          cy: 3_048_000,
+        },
+      ]);
+    };
+    reader.readAsDataURL(file);
+  };
+
   return (
     <div
       className="ed-toolbar pptx-ribbon"
@@ -180,7 +213,9 @@ export function PptxRibbon({
             disabled={!isDirty || saving}
             onClick={onSave}
             title="保存 BPptx 草稿 (⌘S)"
+            style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
           >
+            <ToolIcon name="save" size={14} />
             {saving ? "保存中…" : isDirty ? "保存 *" : "已保存"}
           </button>
           <button
@@ -190,7 +225,9 @@ export function PptxRibbon({
             disabled={undoDepth === 0}
             onClick={onUndo}
             title="撤销 (⌘Z)"
+            style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}
           >
+            <ToolIcon name="undo" size={14} />
             撤销
           </button>
           <button
@@ -200,7 +237,9 @@ export function PptxRibbon({
             disabled={redoDepth === 0}
             onClick={onRedo}
             title="重做 (⇧⌘Z)"
+            style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}
           >
+            <ToolIcon name="redo" size={14} />
             重做
           </button>
         </div>
@@ -430,37 +469,40 @@ export function PptxRibbon({
                   type="button"
                   className="ed-tb-btn"
                   data-testid="pptx-style-align-left-btn"
+                  title="左对齐"
                   disabled={!selectedObj?.capabilities.includes("edit_text")}
                   onClick={() =>
                     selectedObj &&
                     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "l" }])
                   }
                 >
-                  左
+                  <ToolIcon name="alignLeft" size={14} />
                 </button>
                 <button
                   type="button"
                   className="ed-tb-btn"
                   data-testid="pptx-style-align-ctr-btn"
+                  title="居中对齐"
                   disabled={!selectedObj?.capabilities.includes("edit_text")}
                   onClick={() =>
                     selectedObj &&
                     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "ctr" }])
                   }
                 >
-                  中
+                  <ToolIcon name="alignCenter" size={14} />
                 </button>
                 <button
                   type="button"
                   className="ed-tb-btn"
                   data-testid="pptx-style-align-right-btn"
+                  title="右对齐"
                   disabled={!selectedObj?.capabilities.includes("edit_text")}
                   onClick={() =>
                     selectedObj &&
                     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "r" }])
                   }
                 >
-                  右
+                  <ToolIcon name="alignRight" size={14} />
                 </button>
               </div>
             </RibbonGroup>
@@ -600,10 +642,116 @@ export function PptxRibbon({
                     },
                   ])
                 }
+                style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
               >
+                <ToolIcon name="textBox" size={15} />
                 横排文本框
               </button>
             </RibbonGroup>
+
+            <RibbonGroup label="表格与图片">
+              <div className="ed-rb-row" style={{ gap: "6px", position: "relative" }}>
+                <div style={{ position: "relative" }}>
+                  <button
+                    type="button"
+                    className="ed-tb-btn"
+                    data-testid="pptx-insert-table-trigger"
+                    disabled={!activeProjSlide}
+                    onClick={() => setTablePickerOpen((v) => !v)}
+                    style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
+                  >
+                    <ToolIcon name="table" size={15} />
+                    插入表格 ▾
+                  </button>
+                  {tablePickerOpen && activeProjSlide && (
+                    <div
+                      data-testid="pptx-insert-table-popover"
+                      style={{
+                        position: "fixed",
+                        zIndex: 60,
+                        marginTop: "4px",
+                        padding: "8px",
+                        background: "var(--bg-card, #ffffff)",
+                        border: "1px solid var(--rule, #cbd5e1)",
+                        borderRadius: "6px",
+                        boxShadow: "0 8px 20px rgba(15, 23, 42, 0.16)",
+                      }}
+                    >
+                      <div style={{ fontSize: "11px", color: "var(--ink-2, #475569)", marginBottom: "6px" }}>
+                        {hoverGrid.r} 行 × {hoverGrid.c} 列表格
+                      </div>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(6, 18px)",
+                          gap: "3px",
+                        }}
+                      >
+                        {Array.from({ length: 36 }, (_, idx) => {
+                          const r = Math.floor(idx / 6) + 1;
+                          const c = (idx % 6) + 1;
+                          const active = r <= hoverGrid.r && c <= hoverGrid.c;
+                          return (
+                            <button
+                              key={`${r}-${c}`}
+                              type="button"
+                              aria-label={`插入 ${r} 行 ${c} 列表格`}
+                              data-testid={`pptx-table-grid-${r}x${c}`}
+                              onMouseEnter={() => setHoverGrid({ r, c })}
+                              onClick={() => {
+                                setTablePickerOpen(false);
+                                onCommitOps([
+                                  {
+                                    kind: "insert_table",
+                                    slidePart: activeProjSlide.slidePart,
+                                    rows: r,
+                                    cols: c,
+                                    x: 914_400,
+                                    y: 1_500_000,
+                                    cx: 7_315_200,
+                                    cy: Math.min(4_000_000, r * 520_000),
+                                  },
+                                ]);
+                              }}
+                              style={{
+                                width: "18px",
+                                height: "18px",
+                                padding: 0,
+                                borderRadius: "2px",
+                                border: active ? "1px solid #2563eb" : "1px solid #cbd5e1",
+                                background: active ? "rgba(37, 99, 235, 0.22)" : "#ffffff",
+                                cursor: "pointer",
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  data-testid="pptx-insert-image-input"
+                  onChange={handleLocalImageSelect}
+                  style={{ display: "none" }}
+                />
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-insert-image-btn"
+                  disabled={!activeProjSlide}
+                  onClick={() => imageInputRef.current?.click()}
+                  style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
+                >
+                  <ToolIcon name="image" size={15} />
+                  插入本地图片
+                </button>
+              </div>
+            </RibbonGroup>
+
             <RibbonGroup label="基础形状库">
               <div className="ed-rb-row" style={{ gap: "4px" }}>
                 {(
@@ -857,6 +1005,75 @@ export function PptxRibbon({
 
         {activeTab === "shape_format" && selectedObj && (
           <>
+            <RibbonGroup label="形状填充与轮廓">
+              <div className="ed-rb-row" style={{ gap: "6px" }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12px" }}>
+                  <ToolIcon name="fillColor" size={14} />
+                  填充
+                  <input
+                    aria-label="形状填充色"
+                    data-testid="pptx-shape-fill-input"
+                    type="color"
+                    defaultValue="#2563eb"
+                    onChange={(e) =>
+                      onCommitOps([
+                        {
+                          kind: "set_shape_style",
+                          target: selectedObj.refId,
+                          fillHex: e.target.value,
+                        },
+                      ])
+                    }
+                    style={{ width: "24px", height: "22px", padding: 0, border: "none", cursor: "pointer" }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-shape-nofill-btn"
+                  onClick={() =>
+                    onCommitOps([
+                      { kind: "set_shape_style", target: selectedObj.refId, noFill: true },
+                    ])
+                  }
+                >
+                  无填充
+                </button>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12px" }}>
+                  <ToolIcon name="strokeColor" size={14} />
+                  轮廓
+                  <input
+                    aria-label="形状轮廓色"
+                    data-testid="pptx-shape-stroke-input"
+                    type="color"
+                    defaultValue="#1e40af"
+                    onChange={(e) =>
+                      onCommitOps([
+                        {
+                          kind: "set_shape_style",
+                          target: selectedObj.refId,
+                          strokeHex: e.target.value,
+                          strokeWidthPt: 1.5,
+                        },
+                      ])
+                    }
+                    style={{ width: "24px", height: "22px", padding: 0, border: "none", cursor: "pointer" }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-shape-nostroke-btn"
+                  onClick={() =>
+                    onCommitOps([
+                      { kind: "set_shape_style", target: selectedObj.refId, strokeHex: "none" },
+                    ])
+                  }
+                >
+                  无轮廓
+                </button>
+              </div>
+            </RibbonGroup>
             <RibbonGroup label="文本样式">
               <div className="ed-rb-row" style={{ gap: "4px" }}>
                 <button
@@ -866,7 +1083,7 @@ export function PptxRibbon({
                     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, bold: true }])
                   }
                 >
-                  <strong>B</strong>
+                  <ToolIcon name="bold" size={14} />
                 </button>
                 <button
                   type="button"
@@ -875,7 +1092,7 @@ export function PptxRibbon({
                     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, italic: true }])
                   }
                 >
-                  <em>I</em>
+                  <ToolIcon name="italic" size={14} />
                 </button>
                 <button
                   type="button"
@@ -884,7 +1101,7 @@ export function PptxRibbon({
                     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "ctr" }])
                   }
                 >
-                  居中
+                  <ToolIcon name="alignCenter" size={14} />
                 </button>
               </div>
             </RibbonGroup>
@@ -988,8 +1205,13 @@ export function PptxRibbon({
             <button
               type="button"
               className="ed-tb-btn"
-              onClick={() => onRightDrawerModeChange("properties")}
+              data-testid="pptx-open-chart-modal-btn"
+              onClick={() =>
+                onOpenChartDataModal ? onOpenChartDataModal() : onRightDrawerModeChange("properties")
+              }
+              style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
             >
+              <ToolIcon name="chart" size={14} />
               编辑 XML+Excel 数据
             </button>
           </RibbonGroup>

@@ -384,6 +384,70 @@ export async function openPptxForPreview(bytes: Uint8Array): Promise<PptxPreview
 }
 
 /**
+ * 解析级单页增量刷新（M1 性能优化）：
+ * 当 `affectedSlideParts` 仅包含具体幻灯片且页数/路径顺序与 `prevDeck` 对齐时，
+ * 仅对受影响的幻灯片执行 `parseSlideFromArchive` / `getSlideNotes`，
+ * 仅对新增 `ppt/media/*` 条目执行 Base64 编码，并直接复用未变页、已有 `mediaUrls` 与 `embeddedFonts`。
+ */
+export async function refreshPptxPreviewIncremental(
+  prevDeck: PptxPreviewDeck | undefined,
+  bytes: Uint8Array,
+  affectedSlideParts: string[] | undefined,
+): Promise<PptxPreviewDeck> {
+  if (
+    !prevDeck ||
+    !affectedSlideParts ||
+    affectedSlideParts.length === 0 ||
+    !affectedSlideParts.every((p) => p.startsWith("ppt/slides/slide"))
+  ) {
+    return openPptxForPreview(bytes);
+  }
+
+  const archive = await PackageArchive.open(bytes);
+  const { size, slidePaths } = archive.readPresentation();
+  if (
+    slidePaths.length !== prevDeck.deck.slides.length ||
+    slidePaths.some((p, idx) => prevDeck.deck.slides[idx]?.path !== p)
+  ) {
+    return openPptxForPreview(bytes);
+  }
+
+  const affectedSet = new Set(affectedSlideParts);
+  const slides: Slide[] = prevDeck.deck.slides.map((prevSlide, idx) => {
+    const slidePath = slidePaths[idx]!;
+    if (!affectedSet.has(slidePath)) return prevSlide;
+    return parseSlideFromArchive(archive, slidePath) ?? prevSlide;
+  });
+
+  const notesBySlide: string[] = prevDeck.notesBySlide.map((prevNote, idx) => {
+    const slidePath = slidePaths[idx]!;
+    if (!affectedSet.has(slidePath)) return prevNote;
+    return getSlideNotes(archive, slidePath);
+  });
+
+  let mediaUrls = prevDeck.mediaUrls;
+  let mediaCloned = false;
+  for (const [entryPath, entryBytes] of archive.entries) {
+    if (!entryPath.startsWith("ppt/media/")) continue;
+    if (entryPath in mediaUrls) continue;
+    const mime = mimeForPath(entryPath);
+    if (!mime) continue;
+    if (!mediaCloned) {
+      mediaUrls = { ...prevDeck.mediaUrls };
+      mediaCloned = true;
+    }
+    mediaUrls[entryPath] = `data:${mime};base64,${uint8ToBase64(entryBytes)}`;
+  }
+
+  return {
+    deck: { slides, size, originalHash: archive.originalHash },
+    mediaUrls,
+    notesBySlide,
+    embeddedFonts: prevDeck.embeddedFonts,
+  };
+}
+
+/**
  * 经受控只读通道 `prv.media_src`（X-FORBID-004 守界）加载工作区内 `.pptx` 字节并解析为只读预览模型。
  */
 export async function loadPptxPreviewDeck(

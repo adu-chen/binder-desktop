@@ -93,7 +93,9 @@ export type PptxOp =
   | {
       kind: "insert_picture";
       slidePart: string;
-      sourceRelPath: string;
+      sourceRelPath?: string;
+      imageBase64?: string;
+      mediaExt?: string;
       x: number;
       y: number;
       cx: number;
@@ -112,6 +114,24 @@ export type PptxOp =
       text?: string;
       fillHex?: string;
       strokeHex?: string;
+    }
+  | {
+      kind: "insert_table";
+      slidePart: string;
+      rows: number;
+      cols: number;
+      x: number;
+      y: number;
+      cx: number;
+      cy: number;
+    }
+  | {
+      kind: "set_shape_style";
+      target: SlideObjectRef;
+      fillHex?: string;
+      noFill?: boolean;
+      strokeHex?: string;
+      strokeWidthPt?: number;
     }
   | { kind: "delete_object"; target: SlideObjectRef }
   | { kind: "set_table_cell"; target: SlideObjectRef; row: number; col: number; expectedText?: string; newText: string }
@@ -321,6 +341,7 @@ export interface PptxReviewCard {
     batchCount?: number;
     opCount?: number;
     affectedSlideParts?: string[];
+    affectedObjectKeys?: string[];
     reason?: string;
   };
 }

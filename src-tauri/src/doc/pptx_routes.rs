@@ -173,7 +173,12 @@ pub(crate) enum PptxOpDto {
     #[serde(rename_all = "camelCase")]
     InsertPicture {
         slide_part: String,
-        source_rel_path: String,
+        #[serde(default)]
+        source_rel_path: Option<String>,
+        #[serde(default)]
+        image_base64: Option<String>,
+        #[serde(default)]
+        media_ext: Option<String>,
         x: i64,
         y: i64,
         cx: i64,
@@ -208,6 +213,24 @@ pub(crate) enum PptxOpDto {
         text: Option<String>,
         fill_hex: Option<String>,
         stroke_hex: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    InsertTable {
+        slide_part: String,
+        rows: usize,
+        cols: usize,
+        x: i64,
+        y: i64,
+        cx: i64,
+        cy: i64,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetShapeStyle {
+        target: SlideObjectRefDto,
+        fill_hex: Option<String>,
+        no_fill: Option<bool>,
+        stroke_hex: Option<String>,
+        stroke_width_pt: Option<f32>,
     },
     #[serde(rename_all = "camelCase")]
     DeleteObject { target: SlideObjectRefDto },
@@ -301,6 +324,47 @@ pub(crate) enum PptxOpDto {
     },
 }
 
+fn decode_base64_bytes(input: &str) -> Result<Vec<u8>, &'static str> {
+    let mut vals = Vec::with_capacity(input.len());
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => 64,
+            _ => return Err("invalid base64 character"),
+        };
+        vals.push(v);
+    }
+    if vals.len() % 4 != 0 {
+        return Err("invalid base64 length");
+    }
+    let mut out = Vec::with_capacity(vals.len() / 4 * 3);
+    for chunk in vals.chunks_exact(4) {
+        if chunk[0] == 64 || chunk[1] == 64 {
+            return Err("invalid base64 padding");
+        }
+        let b0 = (chunk[0] << 2) | (chunk[1] >> 4);
+        out.push(b0);
+        if chunk[2] != 64 {
+            let b1 = (chunk[1] << 4) | (chunk[2] >> 2);
+            out.push(b1);
+            if chunk[3] != 64 {
+                let b2 = (chunk[2] << 6) | chunk[3];
+                out.push(b2);
+            }
+        } else if chunk[3] != 64 {
+            return Err("invalid base64 padding");
+        }
+    }
+    Ok(out)
+}
+
 pub(crate) fn resolve_dto_ops(
     state: &AppState,
     dto_ops: &[PptxOpDto],
@@ -348,20 +412,73 @@ pub(crate) fn resolve_dto_ops(
             PptxOpDto::InsertPicture {
                 slide_part,
                 source_rel_path,
+                image_base64,
+                media_ext,
                 x,
                 y,
                 cx,
                 cy,
             } => {
-                let (_, abs) = resolve_active(state, &source_rel_path)?;
-                let ext = abs
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                let image_bytes = std::fs::read(&abs).map_err(|e| {
-                    IpcError::new("WS_READ_FAILED", &format!("读取图片失败: {e}"), true, false)
-                })?;
+                let (ext, image_bytes) = if let Some(b64) =
+                    image_base64.as_deref().filter(|s| !s.trim().is_empty())
+                {
+                    let (inferred_ext, raw_b64) = if let Some(rest) = b64.strip_prefix("data:") {
+                        let (meta, payload) = rest.split_once(',').ok_or_else(|| {
+                            IpcError::new(
+                                "DOC_PPTX_INVALID_IMAGE",
+                                "图片 Data URL 格式无效",
+                                false,
+                                false,
+                            )
+                        })?;
+                        let ext = if meta.contains("jpeg") || meta.contains("jpg") {
+                            "jpg"
+                        } else if meta.contains("webp") {
+                            "webp"
+                        } else if meta.contains("gif") {
+                            "gif"
+                        } else {
+                            "png"
+                        };
+                        (ext.to_owned(), payload)
+                    } else {
+                        ("png".to_owned(), b64)
+                    };
+                    let ext = media_ext
+                        .as_deref()
+                        .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(inferred_ext);
+                    let decoded = decode_base64_bytes(raw_b64).map_err(|e| {
+                        IpcError::new(
+                            "DOC_PPTX_INVALID_IMAGE",
+                            &format!("图片 Base64 解码失败: {e}"),
+                            false,
+                            false,
+                        )
+                    })?;
+                    (ext, decoded)
+                } else if let Some(rel) =
+                    source_rel_path.as_deref().filter(|s| !s.trim().is_empty())
+                {
+                    let (_, abs) = resolve_active(state, rel)?;
+                    let ext = abs
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    let image_bytes = std::fs::read(&abs).map_err(|e| {
+                        IpcError::new("WS_READ_FAILED", &format!("读取图片失败: {e}"), true, false)
+                    })?;
+                    (ext, image_bytes)
+                } else {
+                    return Err(IpcError::new(
+                        "DOC_PPTX_INVALID_IMAGE",
+                        "insert_picture 需要提供 sourceRelPath 或 imageBase64",
+                        false,
+                        false,
+                    ));
+                };
                 PptxOp::InsertPicture {
                     slide_part,
                     media_ext: ext,
@@ -422,6 +539,36 @@ pub(crate) fn resolve_dto_ops(
                 text,
                 fill_hex,
                 stroke_hex,
+            },
+            PptxOpDto::InsertTable {
+                slide_part,
+                rows,
+                cols,
+                x,
+                y,
+                cx,
+                cy,
+            } => PptxOp::InsertTable {
+                slide_part,
+                rows,
+                cols,
+                x,
+                y,
+                cx,
+                cy,
+            },
+            PptxOpDto::SetShapeStyle {
+                target,
+                fill_hex,
+                no_fill,
+                stroke_hex,
+                stroke_width_pt,
+            } => PptxOp::SetShapeStyle {
+                target: target.into(),
+                fill_hex,
+                no_fill,
+                stroke_hex,
+                stroke_width_pt,
             },
             PptxOpDto::DeleteObject { target } => PptxOp::DeleteObject {
                 target: target.into(),
