@@ -9,7 +9,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { collectUiSnapshot } from "./uiSnapshot";
-import { runLayoutAudit } from "./layoutAuditProbe";
+import { checkLayoutAuditTargetActive, runLayoutAudit } from "./layoutAuditProbe";
 import { captureVisualTarget, type VisualCaptureTargetKind } from "./visualCapture";
 import {
   executeUiCommand,
@@ -117,6 +117,23 @@ export async function executeUiBridgeRequest(
     if (req.op === "audit_layout") {
       const relPath =
         typeof req.args?.relPath === "string" ? req.args.relPath : null;
+      const targetCheck = checkLayoutAuditTargetActive(relPath);
+      if (!targetCheck.ok) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: {
+            code: "UI_AUDIT_TARGET_NOT_ACTIVE",
+            message:
+              targetCheck.reason ??
+              "目标文档未处于激活渲染状态，拒绝跨文档布局体检",
+            retriable: false,
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
       const pageRange = Array.isArray(req.args?.pageRange) && req.args.pageRange.length === 2
         ? ([Number(req.args.pageRange[0]), Number(req.args.pageRange[1])] as [number, number])
         : null;

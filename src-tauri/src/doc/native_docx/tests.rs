@@ -3208,3 +3208,44 @@ fn extracts_vml_watermark_style_attributes() {
     assert_eq!(style.size.as_deref(), Some("md"));
     assert_eq!(style.font_family.as_deref(), Some("PingFang SC"));
 }
+
+// covers: BR-DOC-DATA-002
+// Markdown 分隔线 `---` 与裸 HTML `<hr>` 不得吞掉后续章节与表格内容。
+#[test]
+fn markdown_and_html_hr_preserve_following_sections_and_tables() {
+    let md = concat!(
+        "# Binder 原生 DOCX 预览与编辑可视化验证清单\n\n",
+        "> 本工作区专为手动直观核对而生成。\n\n",
+        "---\n\n",
+        "## 一、文件清单与职责分工\n\n",
+        "| 文件名 | 用途 |\n",
+        "| --- | --- |\n",
+        "| 01_样本.docx | 只读预览 |\n\n",
+        "## 二、逐项直观核对要点\n\n",
+        "确认表格与后续章节完整导出。\n"
+    );
+    let md_docx = super::markdown_to_docx(md).expect("markdown_to_docx should succeed");
+    let md_plain =
+        super::extract_plain_text_from_bytes(&md_docx).expect("extract_plain_text_from_bytes");
+    assert!(
+        md_plain.contains("一、文件清单与职责分工"),
+        "expected section after --- to be preserved, got: {md_plain}"
+    );
+    assert!(
+        md_plain.contains("01_样本.docx") && md_plain.contains("只读预览"),
+        "expected table rows after --- to be preserved, got: {md_plain}"
+    );
+    assert!(
+        md_plain.contains("确认表格与后续章节完整导出"),
+        "expected trailing paragraph after --- to be preserved, got: {md_plain}"
+    );
+
+    let raw_html = "<h1>标题</h1><hr><h2>分隔线后章节</h2><p>正文仍在</p>";
+    let html_docx = html_to_docx(raw_html, None).expect("html_to_docx with bare <hr>");
+    let html_plain =
+        super::extract_plain_text_from_bytes(&html_docx).expect("extract html plain text");
+    assert!(
+        html_plain.contains("分隔线后章节") && html_plain.contains("正文仍在"),
+        "expected bare <hr> not to swallow following HTML blocks, got: {html_plain}"
+    );
+}

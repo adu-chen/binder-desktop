@@ -923,7 +923,10 @@ fn parse_agent_context_facts(
                             && !s.content_hash.is_empty()
                             && matches!(
                                 s.source.as_str(),
-                                "active_editor" | "active_editor_session" | "open_editor_session"
+                                "active_editor"
+                                    | "active_editor_session"
+                                    | "open_editor_session"
+                                    | "headless_editor_session"
                             )
                             && matches!(
                                 s.edit_format.as_str(),

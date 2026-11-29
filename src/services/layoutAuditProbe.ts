@@ -74,6 +74,48 @@ function rectsOverlap(a: DOMRect, b: DOMRect): boolean {
   return overlapX > 2 && overlapY > 2;
 }
 
+function normalizeAuditPath(path: string | null | undefined): string {
+  if (!path) return "";
+  return path.trim().replace(/\\/g, "/").replace(/^(?:\.\/|\/)+/, "");
+}
+
+/**
+ * 校验 ui_audit_layout 请求的目标文档是否与当前前台激活标签一致。
+ * 防止在目标文档未打开时扫描其他标签页的 DOM 并冠以目标文档名（跨文档误报）。
+ */
+export function checkLayoutAuditTargetActive(relPath?: string | null): {
+  ok: boolean;
+  activePath: string | null;
+  requestedPath: string | null;
+  reason?: string;
+} {
+  const tabsSnap = tabsStore.getSnapshot();
+  const activeTab = tabsSnap.tabs.find((t) => t.id === tabsSnap.activeTabId) ?? null;
+  const activePath = activeTab?.path ?? edStore.getSnapshot().activePath ?? null;
+  const requestedNorm = normalizeAuditPath(relPath);
+  if (!requestedNorm) {
+    return { ok: true, activePath, requestedPath: null };
+  }
+  const activeNorm = normalizeAuditPath(activePath);
+  if (!activeNorm) {
+    return {
+      ok: false,
+      activePath: null,
+      requestedPath: relPath?.trim() ?? null,
+      reason: `当前工作台没有激活渲染的文档，无法对「${relPath?.trim()}」执行渲染布局体检；请先通过 ui.tabs.open 打开该文档后再体检。`,
+    };
+  }
+  if (requestedNorm !== activeNorm) {
+    return {
+      ok: false,
+      activePath,
+      requestedPath: relPath?.trim() ?? null,
+      reason: `目标文档「${relPath?.trim()}」当前未处于激活渲染状态（当前激活标签为「${activePath}」），拒绝跨文档误报；请先通过 ui.tabs.open 打开目标文档后再调用 ui_audit_layout，或省略 rel_path 以体检当前激活文档。`,
+    };
+  }
+  return { ok: true, activePath, requestedPath: relPath?.trim() ?? null };
+}
+
 /**
  * @GOV
  * codes:    BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-006
@@ -90,8 +132,10 @@ export function runLayoutAudit(options?: {
 }): LayoutAuditReportV1 {
   const tabsSnap = tabsStore.getSnapshot();
   const activeTab = tabsSnap.tabs.find((t) => t.id === tabsSnap.activeTabId) ?? null;
-  const targetPath =
-    options?.relPath ?? activeTab?.path ?? edStore.getSnapshot().activePath ?? null;
+  const activePath = activeTab?.path ?? edStore.getSnapshot().activePath ?? null;
+  const targetPath = options?.root
+    ? options?.relPath ?? activePath
+    : activePath ?? options?.relPath ?? null;
   const format = inferFormat(targetPath);
 
   const root: ParentNode | null =

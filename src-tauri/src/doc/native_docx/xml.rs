@@ -230,7 +230,23 @@ pub(super) fn direct_child_elements(xml: &str) -> Vec<XmlElemSpan> {
             continue;
         }
         let name = extract_tag_name(open_tag).to_string();
-        let self_closing = open_tag.trim_end().ends_with("/>");
+        let is_html_void = matches!(
+            name.to_ascii_lowercase().as_str(),
+            "hr" | "br"
+                | "img"
+                | "input"
+                | "meta"
+                | "link"
+                | "area"
+                | "base"
+                | "col"
+                | "embed"
+                | "param"
+                | "source"
+                | "track"
+                | "wbr"
+        );
+        let self_closing = open_tag.trim_end().ends_with("/>") || is_html_void;
         if self_closing {
             out.push(XmlElemSpan {
                 name,

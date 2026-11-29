@@ -471,6 +471,34 @@ describe("UiAgentBridge + UiSnapshot + LayoutAudit（PI-AVW-01/02）", () => {
     });
     expect(forbidden.ok).toBe(false);
     expect(forbidden.error?.code).toBe("UI_COMMAND_FORBIDDEN");
+
+    // 跨文档布局体检防护：当前激活为 docs/active.docx 时，请求体检未打开的 docs/exported.docx 必须诚实报错
+    edStore.loadDoc("docs/active.docx", "当前文档", 1);
+    tabsStore.openDoc("docs/active.docx");
+    const mismatchAudit = await executeUiBridgeRequest({
+      callId: "c-audit-mismatch",
+      turnId: "t-1",
+      op: "audit_layout",
+      args: { relPath: "docs/exported.docx" },
+      timeoutMs: 5000,
+      issuedAt: 1,
+    });
+    expect(mismatchAudit.ok).toBe(false);
+    expect(mismatchAudit.error?.code).toBe("UI_AUDIT_TARGET_NOT_ACTIVE");
+    expect(mismatchAudit.error?.message).toContain("docs/exported.docx");
+    expect(mismatchAudit.error?.message).toContain("docs/active.docx");
+
+    // 目标与当前激活文档一致时放行
+    const matchAudit = await executeUiBridgeRequest({
+      callId: "c-audit-match",
+      turnId: "t-1",
+      op: "audit_layout",
+      args: { relPath: "docs/active.docx" },
+      timeoutMs: 5000,
+      issuedAt: 1,
+    });
+    expect(matchAudit.ok).toBe(true);
+    expect((matchAudit.payload as { targetPath?: string }).targetPath).toBe("docs/active.docx");
   });
 
   it("UiCommandRegistry 执行标尺/缩放/脏态标签保护，遵守用户交互锁与 Spotlight 导览（PI-AVW-05/06）", async () => {

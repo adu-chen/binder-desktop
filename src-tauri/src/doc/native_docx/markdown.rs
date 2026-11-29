@@ -235,7 +235,7 @@ pub fn markdown_to_docx(md: &str) -> Result<Vec<u8>, IpcError> {
         }
         // Horizontal rule
         if trimmed == "---" || trimmed == "***" || trimmed == "___" {
-            html.push_str("<hr>");
+            html.push_str("<hr/>");
             i += 1;
             continue;
         }
