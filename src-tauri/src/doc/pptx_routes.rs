@@ -1016,4 +1016,296 @@ mod tests {
         assert_eq!(closed["closed"].as_bool(), Some(true));
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    fn zip_part_map(bytes: &[u8]) -> std::collections::BTreeMap<String, Vec<u8>> {
+        use std::io::Read;
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut map = std::collections::BTreeMap::new();
+        for i in 0..archive.len() {
+            let mut f = archive.by_index(i).unwrap();
+            let mut data = Vec::new();
+            f.read_to_end(&mut data).unwrap();
+            map.insert(f.name().to_owned(), data);
+        }
+        map
+    }
+
+    fn changed_zip_parts(before: &[u8], after: &[u8]) -> Vec<String> {
+        let a = zip_part_map(before);
+        let b = zip_part_map(after);
+        let mut changed = Vec::new();
+        for (k, v) in &b {
+            if a.get(k) != Some(v) {
+                changed.push(k.clone());
+            }
+        }
+        for k in a.keys() {
+            if !b.contains_key(k) {
+                changed.push(format!("-{k}"));
+            }
+        }
+        changed
+    }
+
+    #[test]
+    fn phase3_real_corpus_roundtrip_validation_and_metrics() {
+        use std::time::Instant;
+        let samples_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../pptx-preview-samples");
+        let genoffice_fixtures = std::path::Path::new(
+            "/Users/imatstarbucks/binder/genoffice/packages/pptx-engine/tests/fixtures",
+        );
+        let out_dir = std::path::PathBuf::from("/tmp/binder-pptx-phase3-outputs");
+        let _ = std::fs::create_dir_all(&out_dir);
+
+        // S1: 01_standard_business.pptx (template ctrTitle run-level surgical edit)
+        let s1_path = genoffice_fixtures.join("01_standard_business.pptx");
+        if s1_path.exists() {
+            let orig = std::fs::read(&s1_path).unwrap();
+            let t0 = Instant::now();
+            let mut sess = Session::open(orig.clone()).unwrap();
+            let open_ms = t0.elapsed().as_millis();
+            let proj = sess.project().unwrap();
+            let title_obj = proj.slides[0]
+                .objects
+                .iter()
+                .find(|o| o.capabilities.contains(&"edit_text".to_owned()))
+                .expect("S1 editable text");
+            let t1 = Instant::now();
+            sess.apply_ops(
+                0,
+                &[PptxOp::ReplaceTextRun {
+                    target: title_obj.ref_id.clone(),
+                    paragraph_index: 0,
+                    run_index: 0,
+                    expected_text: None,
+                    new_text: "Binder Phase 3 商务演示验证".into(),
+                }],
+            )
+            .unwrap();
+            let op_ms = t1.elapsed().as_millis();
+            let t2 = Instant::now();
+            let (_, saved) = sess.save_snapshot().unwrap();
+            let save_ms = t2.elapsed().as_millis();
+            let t3 = Instant::now();
+            let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+            let val_ms = t3.elapsed().as_millis();
+            assert!(val.ok, "S1 validator errors: {:?}", val.errors);
+            let changed = changed_zip_parts(&orig, &saved);
+            assert_eq!(changed, vec!["ppt/slides/slide1.xml"]);
+            let _ = std::fs::write(out_dir.join("S1_standard_business_edited.pptx"), &saved);
+            println!(
+                "[PHASE3][S1] slides={} open={}ms op={}ms save={}ms validate={}ms changed={:?}",
+                proj.slides.len(),
+                open_ms,
+                op_ms,
+                save_ms,
+                val_ms,
+                changed
+            );
+        }
+
+        // S2: 05_unicode_cjk_emoji.pptx (CJK + Emoji + XML escape roundtrip)
+        let s2_path = genoffice_fixtures.join("05_unicode_cjk_emoji.pptx");
+        if s2_path.exists() {
+            let orig = std::fs::read(&s2_path).unwrap();
+            let t0 = Instant::now();
+            let mut sess = Session::open(orig.clone()).unwrap();
+            let open_ms = t0.elapsed().as_millis();
+            let proj = sess.project().unwrap();
+            let title_obj = proj.slides[0]
+                .objects
+                .iter()
+                .find(|o| o.capabilities.contains(&"edit_text".to_owned()))
+                .expect("S2 editable text");
+            let new_cjk = "中文排版 & Emoji 🚀 <保真校验>";
+            sess.apply_ops(
+                0,
+                &[PptxOp::SetText {
+                    target: title_obj.ref_id.clone(),
+                    expected_text: None,
+                    new_text: new_cjk.into(),
+                }],
+            )
+            .unwrap();
+            let (_, saved) = sess.save_snapshot().unwrap();
+            let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+            assert!(val.ok, "S2 validator errors: {:?}", val.errors);
+            let changed = changed_zip_parts(&orig, &saved);
+            assert_eq!(changed, vec!["ppt/slides/slide1.xml"]);
+            let reopened = Session::open(saved.clone()).unwrap();
+            let r_proj = reopened.project().unwrap();
+            assert_eq!(
+                r_proj.slides[0]
+                    .objects
+                    .iter()
+                    .find(|o| o.ref_id.shape_id == title_obj.ref_id.shape_id)
+                    .and_then(|o| o.text.as_deref()),
+                Some(new_cjk)
+            );
+            let _ = std::fs::write(out_dir.join("S2_unicode_cjk_emoji_edited.pptx"), &saved);
+            println!(
+                "[PHASE3][S2] slides={} open={}ms changed={:?}",
+                proj.slides.len(),
+                open_ms,
+                changed
+            );
+        }
+
+        // S3: 01_综合能力全覆盖演示.pptx (tables + charts untouched, text + geometry edited)
+        let s3_path = samples_dir.join("01_综合能力全覆盖演示.pptx");
+        if s3_path.exists() {
+            let orig = std::fs::read(&s3_path).unwrap();
+            let t0 = Instant::now();
+            let mut sess = Session::open(orig.clone()).unwrap();
+            let open_ms = t0.elapsed().as_millis();
+            let proj = sess.project().unwrap();
+            let target_obj = proj.slides[0]
+                .objects
+                .iter()
+                .find(|o| o.capabilities.contains(&"edit_text".to_owned()))
+                .expect("S3 editable text");
+            sess.apply_ops(
+                0,
+                &[
+                    PptxOp::SetText {
+                        target: target_obj.ref_id.clone(),
+                        expected_text: None,
+                        new_text: "综合能力全覆盖 · 已局部改写".into(),
+                    },
+                    PptxOp::SetGeometry {
+                        target: target_obj.ref_id.clone(),
+                        x: target_obj.x + 180_000,
+                        y: target_obj.y,
+                        cx: target_obj.cx,
+                        cy: target_obj.cy,
+                        rot: Some(target_obj.rot),
+                    },
+                ],
+            )
+            .unwrap();
+            let (_, saved) = sess.save_snapshot().unwrap();
+            let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+            assert!(val.ok, "S3 validator errors: {:?}", val.errors);
+            let changed = changed_zip_parts(&orig, &saved);
+            assert_eq!(changed, vec!["ppt/slides/slide1.xml"]);
+            let _ = std::fs::write(out_dir.join("S3_comprehensive_edited.pptx"), &saved);
+            println!(
+                "[PHASE3][S3] slides={} open={}ms changed={:?}",
+                proj.slides.len(),
+                open_ms,
+                changed
+            );
+        }
+
+        // S4: 商务汇报.pptx (21 slides, 4.4MB, grouped doughnut chart + embedded xlsx dual sync)
+        let s4_path = samples_dir.join("商务汇报.pptx");
+        if s4_path.exists() {
+            let orig = std::fs::read(&s4_path).unwrap();
+            let t0 = Instant::now();
+            let mut sess = Session::open(orig.clone()).unwrap();
+            let open_ms = t0.elapsed().as_millis();
+            let t_proj = Instant::now();
+            let proj = sess.project().unwrap();
+            let proj_ms = t_proj.elapsed().as_millis();
+            let chart_obj = proj.slides[13]
+                .objects
+                .iter()
+                .find(|o| o.ref_id.kind == "chart" && o.ref_id.shape_id == "54")
+                .expect("S4 slide14 chart 54");
+            let t1 = Instant::now();
+            sess.apply_ops(
+                0,
+                &[PptxOp::SetChartPoint {
+                    target: chart_obj.ref_id.clone(),
+                    series_index: 0,
+                    point_index: 0,
+                    expected_value: 5.0,
+                    new_value: 8.5,
+                }],
+            )
+            .unwrap();
+            let op_ms = t1.elapsed().as_millis();
+            let t2 = Instant::now();
+            let (_, saved) = sess.save_snapshot().unwrap();
+            let save_ms = t2.elapsed().as_millis();
+            let t3 = Instant::now();
+            let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+            let val_ms = t3.elapsed().as_millis();
+            assert!(val.ok, "S4 validator errors: {:?}", val.errors);
+            let changed = changed_zip_parts(&orig, &saved);
+            assert_eq!(
+                changed,
+                vec![
+                    "ppt/charts/chart1.xml",
+                    "ppt/embeddings/Microsoft_Excel____1.xlsx"
+                ]
+            );
+            let _ = std::fs::write(out_dir.join("S4_business_report_chart85.pptx"), &saved);
+            println!(
+                "[PHASE3][S4] bytes={} slides={} open={}ms proj={}ms op={}ms save={}ms validate={}ms changed={:?}",
+                orig.len(),
+                proj.slides.len(),
+                open_ms,
+                proj_ms,
+                op_ms,
+                save_ms,
+                val_ms,
+                changed
+            );
+        }
+
+        // S5: 02_SmartArt与OLE降级预览验证.pptx (protected diagrams preserved byte-for-byte)
+        let s5_path = samples_dir.join("02_SmartArt与OLE降级预览验证.pptx");
+        if s5_path.exists() {
+            let orig = std::fs::read(&s5_path).unwrap();
+            let mut sess = Session::open(orig.clone()).unwrap();
+            let proj = sess.project().unwrap();
+            let target_obj = proj.slides[0]
+                .objects
+                .iter()
+                .find(|o| o.capabilities.contains(&"edit_text".to_owned()))
+                .expect("S5 editable text");
+            sess.apply_ops(
+                0,
+                &[PptxOp::SetText {
+                    target: target_obj.ref_id.clone(),
+                    expected_text: None,
+                    new_text: "SmartArt 透传验证".into(),
+                }],
+            )
+            .unwrap();
+            let (_, saved) = sess.save_snapshot().unwrap();
+            let val_orig = crate::doc::pptx_validator::validate_pptx_bytes(&orig);
+            let val_saved = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+            // Fixture slide2.xml has a pre-existing dangling OLE rId3 (only previewPicture rId2 exists);
+            // verify editing slide1 introduces zero new validation errors and preserves all other parts byte-for-byte.
+            assert_eq!(
+                val_saved.errors, val_orig.errors,
+                "S5 introduced new validator errors: orig={:?} saved={:?}",
+                val_orig.errors, val_saved.errors
+            );
+            let changed = changed_zip_parts(&orig, &saved);
+            assert_eq!(changed, vec!["ppt/slides/slide1.xml"]);
+            // Verify every diagram & OLE slide part is 100% preserved byte-for-byte
+            assert!(!changed.iter().any(|p| p.contains("diagrams/")));
+            assert!(!changed.iter().any(|p| p == "ppt/slides/slide2.xml"));
+            let _ = std::fs::write(out_dir.join("S5_smartart_ole_passthrough.pptx"), &saved);
+            println!(
+                "[PHASE3][S5] slides={} changed={:?} pre_existing_fixture_errors={:?} (diagrams & slide2 untouched)",
+                proj.slides.len(),
+                changed,
+                val_orig.errors
+            );
+        }
+
+        // S6: 03_损坏文件错误态验证.pptx (must be rejected cleanly by both open and validator)
+        let s6_path = samples_dir.join("03_损坏文件错误态验证.pptx");
+        if s6_path.exists() {
+            let corrupt = std::fs::read(&s6_path).unwrap();
+            assert!(Session::open(corrupt.clone()).is_err());
+            assert!(!crate::doc::pptx_validator::validate_pptx_bytes(&corrupt).ok);
+            println!("[PHASE3][S6] corrupt_bytes={} rejected=true", corrupt.len());
+        }
+    }
 }
