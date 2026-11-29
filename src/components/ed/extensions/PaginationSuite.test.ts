@@ -1302,7 +1302,10 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
 
   // covers: BR-ED-DATA-003
   it("双栏纵向节末尾含零高度分节符转横向节时，断点精准落在横向节首块且不与上一节末段同页；双行合并表头正确上报 tableHeaderRows=2", () => {
+    const variants = { default: null, first: null, even: null };
     const metadata: DocumentLayoutMetadata = {
+      schemaVersion: 1,
+      evenAndOddHeaders: false,
       sections: [
         {
           id: "section-0",
@@ -1310,19 +1313,47 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
           endIndex: 2,
           pageWidth: 11906,
           pageHeight: 16838,
-          margins: { top: 1440, right: 1200, bottom: 1440, left: 1200, header: 720, footer: 720 },
-          orientation: "portrait",
-          settings: { breakType: "nextPage", columns: 2, columnSpace: 420 },
+          headerDistance: 720,
+          footerDistance: 720,
+          titlePage: false,
+          startType: "nextPage",
+          pageNumberStart: null,
+          pageNumberFormat: "decimal",
+          headers: variants,
+          footers: variants,
+          settings: {
+            paperSize: "A4",
+            orientation: "portrait",
+            marginTopMm: 25.4,
+            marginRightMm: 21.2,
+            marginBottomMm: 25.4,
+            marginLeftMm: 21.2,
+            columns: 2,
+          },
         },
         {
           id: "section-1",
           startIndex: 3,
-          endIndex: 4,
+          endIndex: null,
           pageWidth: 16838,
           pageHeight: 11906,
-          margins: { top: 1080, right: 1080, bottom: 1080, left: 1080, header: 600, footer: 600 },
-          orientation: "landscape",
-          settings: { breakType: "nextPage", columns: 1 },
+          headerDistance: 600,
+          footerDistance: 600,
+          titlePage: false,
+          startType: "nextPage",
+          pageNumberStart: null,
+          pageNumberFormat: "decimal",
+          headers: variants,
+          footers: variants,
+          settings: {
+            paperSize: "A4",
+            orientation: "landscape",
+            marginTopMm: 19.05,
+            marginRightMm: 19.05,
+            marginBottomMm: 19.05,
+            marginLeftMm: 19.05,
+            columns: 1,
+          },
         },
       ],
     };
@@ -1379,5 +1410,24 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
     const tableBreak = plan.breaks.find((b) => b.kind === "table-row");
     expect(tableBreak).toBeTruthy();
     expect(tableBreak?.tableHeaderRows).toBe(2);
+
+    // 多栏分页缝（带负 margin-top: -compression）还原上一页末块高度时必须加回 compression，
+    // 确保连续多页（含页末 margin-bottom 与页首 margin-top）高度严格守恒、不归零。
+    const multiColHeights = diffExtentsWithoutPageGaps(
+      [
+        { pos: 0, endPos: 10, top: 300, bottom: 420 }, // 第 1 页左栏末块（自然 300..420，高 120）
+        { pos: 10, endPos: 20, top: 420, bottom: 540 }, // 第 1 页右栏末块（自然 420..540，margin-bottom=10 → 550）
+        { pos: 20, endPos: 30, top: 744, bottom: 864 }, // 第 2 页左栏首块（pg-2: top=550-120=430, h=300 → bottom=730, margin-top=14 → 744）
+        { pos: 30, endPos: 40, top: 864, bottom: 984 }, // 第 2 页右栏末块（自然 864..984，高 120）
+        { pos: 40, endPos: 50, top: 1124, bottom: 1244 }, // 第 3 页首块（pg-3: top=984-160=824, h=300 → bottom=1124）
+      ],
+      [
+        { id: "pg-2", pos: 20, height: 300, top: 430, bottom: 730, compression: 120 },
+        { id: "pg-3", pos: 40, height: 300, top: 824, bottom: 1124, compression: 160 },
+      ],
+      0,
+      0,
+    );
+    expect(multiColHeights).toEqual([120, 130, 134, 120, 120]);
   });
 });

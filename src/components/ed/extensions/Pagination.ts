@@ -351,6 +351,7 @@ function renderGap(pageNumber: number, pageBreak: PageBreak, pages?: PageFrame[]
   // position 会随事务映射而变化，DOM 只能用同一方案内稳定的 id 识别。
   gap.dataset.rmPageBreakId = pageBreak.id;
   gap.dataset.rmPageBreakKind = pageBreak.kind;
+  gap.style.marginTop = `${-(pageBreak.compression ?? 0)}px`;
   gap.contentEditable = "false";
   gap.setAttribute("aria-hidden", "true");
   const childTag = pageBreak.kind === "paragraph-line" ? "span" : "div";
@@ -806,11 +807,14 @@ export function diffExtentsWithoutPageGaps(
   const blockGapsByPos = new Map<number, { firstTop: number; lastBottom: number }>();
   for (const gap of gaps) {
     if (gap.top === undefined || gap.bottom === undefined) continue;
+    // 多栏分页缝带负 margin-top: -compression，视觉顶边被上拉了 compression px；
+    // 还原上一页末块真实底边时必须加回 compression，与 gapHeightBeforePosition 的扣除口径严格守恒。
+    const uncompressedTop = gap.top + Math.max(0, gap.compression ?? 0);
     const existing = blockGapsByPos.get(gap.pos);
     if (!existing) {
-      blockGapsByPos.set(gap.pos, { firstTop: gap.top, lastBottom: gap.bottom });
+      blockGapsByPos.set(gap.pos, { firstTop: uncompressedTop, lastBottom: gap.bottom });
     } else {
-      existing.firstTop = Math.min(existing.firstTop, gap.top);
+      existing.firstTop = Math.min(existing.firstTop, uncompressedTop);
       existing.lastBottom = Math.max(existing.lastBottom, gap.bottom);
     }
   }
@@ -1144,7 +1148,6 @@ function measureTableFlowBlock(
   block: MeasurableBlock,
   height: number,
   gaps: RenderedPageGap[],
-  placementDy = 0,
 ): RenderedFlowBlock | null {
   if (!block.dom) return null;
   const scale = rectScale(view);
@@ -1158,7 +1161,7 @@ function measureTableFlowBlock(
     if (index >= joinedUntil) {
       rows.push({
         pos: index === 0 ? block.pos : pos,
-        top: index === 0 ? 0 : normalizeRenderedPositionY(dom.getBoundingClientRect().top / scale - placementDy, pos, "after", gaps) - tableTop,
+        top: index === 0 ? 0 : normalizeRenderedPositionY(dom.getBoundingClientRect().top / scale, pos, "after", gaps) - tableTop,
         header: row.attrs.repeatHeader === true,
       });
     }
@@ -1255,15 +1258,20 @@ function measurePaginationPlan(
 ): PageBreakPlan | null {
   const doc = view.state.doc;
   const scale = rectScale(view);
-  const renderedGapRects = new Map<string, { height: number; top: number; bottom: number }>();
+  const renderedGapRects = new Map<string, { height: number; top: number; bottom: number; appliedCompression: number }>();
   view.dom.querySelectorAll<HTMLElement>(".rm-page-gap[data-rm-page-break-id]").forEach((gap) => {
     const id = gap.dataset.rmPageBreakId;
     if (id) {
       const rect = gap.getBoundingClientRect();
+      // 直接读取该缝 DOM 当前实际生效的负 marginTop，确保 renderedGaps.compression 与 DOM 几何 100% 同源，
+      // 避免 widget 重建或首帧未同步时 plan.compression 与真实 DOM 负外边距脱节。
+      const parsedMarginTop = parseFloat(gap.style.marginTop);
+      const appliedCompression = Number.isFinite(parsedMarginTop) ? Math.max(0, -parsedMarginTop) : 0;
       renderedGapRects.set(id, {
         height: rect.height / scale,
         top: rect.top / scale,
         bottom: rect.bottom / scale,
+        appliedCompression,
       });
     }
   });
@@ -1281,19 +1289,10 @@ function measurePaginationPlan(
       height: rect?.height ?? 0,
       top: rect?.top,
       bottom: rect?.bottom,
-      compression: pageBreak.compression,
+      compression: rect ? rect.appliedCompression : pageBreak.compression,
     };
   });
 
-  // 多栏第 2+ 栏块通过 Decoration.node 的 transform:translate(dx, dy) 上移到对应栏顶；
-  // getBoundingClientRect() 会包含该 transform 偏移，测量自然流高时必须扣除 placementDy，
-  // 否则上一栏末块高度会被差分为 0、下一栏末块高度会被虚增 |dy|，引发跨节/跨页错位。
-  const placementDyByPos = new Map<number, number>();
-  for (const placement of plan.placements ?? []) {
-    if (!placement.inline && Number.isFinite(placement.dy) && Math.abs(placement.dy) >= 0.01) {
-      placementDyByPos.set(placement.from, placement.dy);
-    }
-  }
   const blocks: MeasurableBlock[] = [];
   let lastBottom = 0;
   let activeFloatBottom = 0;
@@ -1313,9 +1312,8 @@ function measurePaginationPlan(
       return;
     }
     const rect = dom.getBoundingClientRect();
-    const placementDy = placementDyByPos.get(pos) ?? 0;
-    const rawTop = rect.top / scale - placementDy;
-    const rawBottom = rect.bottom / scale - placementDy;
+    const rawTop = rect.top / scale;
+    const rawBottom = rect.bottom / scale;
     const wrapMode = dom.dataset.ooxmlWrap ?? null;
     const floatedChild =
       !wrapMode
@@ -1323,7 +1321,7 @@ function measurePaginationPlan(
             ':scope > .ed-img-view[data-ooxml-wrap="square-left"], :scope > .ed-img-view[data-ooxml-wrap="square-right"]',
           )
         : null;
-    const floatedChildBottom = floatedChild ? floatedChild.getBoundingClientRect().bottom / scale - placementDy : null;
+    const floatedChildBottom = floatedChild ? floatedChild.getBoundingClientRect().bottom / scale : null;
     const resolved = resolveLayoutAwareExtent({
       wrapMode,
       top: rawTop,
@@ -1403,7 +1401,7 @@ function measurePaginationPlan(
       }],
     };
     if (block.node.type.name === "table") {
-      const table = measureTableFlowBlock(view, block, measuredHeight, renderedGaps, placementDyByPos.get(block.pos) ?? 0);
+      const table = measureTableFlowBlock(view, block, measuredHeight, renderedGaps);
       planner.append(table ? { ...table, ...semantics, endPos: atomic.endPos } : atomic);
       return;
     }
