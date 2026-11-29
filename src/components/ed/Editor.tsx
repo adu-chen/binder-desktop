@@ -1,4 +1,5 @@
 import { awaitTocPagination, serializeTocPages } from "./extensions/TocBlock";
+import { guardSetOptionsDuringComposition } from "./editorComposeGuard";
 import { setProtectedDocxPresentations } from "./extensions/ProtectedDocxObject";
 import { loadDocxForPreview } from "../prv/docxEngineBridge";
 import { renderProtectedDocxObject } from "../prv/DocxPreview";
@@ -1780,6 +1781,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       },
     },
   });
+  if (editor) guardSetOptionsDuringComposition(editor);
   editorInstanceRef.current = editor;
   imageIngressRef.current = async (sources, anchor) => {
     const expected = edStore.getSnapshot();
