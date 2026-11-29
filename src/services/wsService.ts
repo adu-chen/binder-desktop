@@ -18,6 +18,7 @@ interface FsEntryDto {
   doc_type: string;
   is_dir: boolean;
   is_bdocx?: boolean;
+  is_editable_xlsx?: boolean;
 }
 
 let seq = 0;
@@ -192,6 +193,7 @@ export async function fetchDocs(): Promise<DocRefView[]> {
     docType: e.doc_type,
     isDir: e.is_dir,
     isBDocx: Boolean(e.is_bdocx),
+    isEditableXlsx: Boolean(e.is_editable_xlsx),
   }));
 }
 

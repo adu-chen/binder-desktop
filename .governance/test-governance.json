@@ -276,11 +276,13 @@
         "src/docxEngine/**",
         "src/pptxEngine/**",
         "src/xlsxEngine/**",
+        "src/sheet/**",
         "src/ooxmlShared/**"
       ],
       "test_globs": [
         "src/components/ed/**/*.test.ts",
         "src/components/ed/**/*.test.tsx",
+        "src/sheet/**/*.test.ts",
         "src/services/ed*.test.ts",
         "src/services/fontService.test.ts",
         "src/store/ed*.test.ts",

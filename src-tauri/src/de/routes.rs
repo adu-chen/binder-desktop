@@ -1176,6 +1176,49 @@ pub(crate) fn route_list_diff_details(
     Ok(serde_json::Value::Array(values))
 }
 
+/// 路由 `de.xlsx_list_proposals`：列出工作簿待裁决/已裁决提案并复验基线过期态（BR-DE-DATA-004）。
+pub(crate) fn route_xlsx_list_proposals(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let list = crate::de::xlsx_diff::list_xlsx_proposals(&ws.workspace_id, &rel_path)?;
+    serde_json::to_value(list).map_err(|e| {
+        IpcError::new("DE_XLSX_SERIALIZE_FAILED", &format!("序列化提案列表失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `de.xlsx_accept_proposal`：显式接受工作簿提案进入会话（仍等待保存落盘，BR-DE-DATA-004）。
+pub(crate) fn route_xlsx_accept_proposal(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let plan_id = str_param(request, "planId", "DE_XLSX_PLAN_ID_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let res = crate::de::xlsx_diff::accept_xlsx_proposal(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &plan_id,
+    )?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("DE_XLSX_SERIALIZE_FAILED", &format!("序列化接受结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `de.xlsx_reject_proposal`：拒绝工作簿提案，仅移除提案层并保留手工输入（BR-DE-DATA-004）。
+pub(crate) fn route_xlsx_reject_proposal(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let plan_id = str_param(request, "planId", "DE_XLSX_PLAN_ID_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let res = crate::de::xlsx_diff::reject_xlsx_proposal(&ws.workspace_id, &plan_id)?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("DE_XLSX_SERIALIZE_FAILED", &format!("序列化拒绝结果失败: {e}"), false, false)
+    })
+}
+
 #[cfg(test)]
 mod image_diff_history_tests {
     use super::*;

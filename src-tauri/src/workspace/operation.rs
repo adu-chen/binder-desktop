@@ -446,6 +446,7 @@ pub fn record_manual_delete(
         super::fileops::delete_doc(&abs)?;
     }
     super::listing::cleanup_bdocx_under(root, rel_path)?;
+    super::listing::cleanup_xlsx_under(root, rel_path)?;
     let now = now_millis();
     let entry = WorkspaceOperationEntry {
         entry_id: generated_id("wop-entry"),
@@ -509,6 +510,7 @@ pub fn record_manual_rename(
         &super::resolve_in_workspace(root, to)?,
     )?;
     super::listing::update_bdocx_for_rename(root, from, to)?;
+    super::listing::update_xlsx_for_rename(root, from, to)?;
     let after_manifest = capture_baseline(root, to).ok();
     let operation_id = generated_id("wop-manual");
     let now = now_millis();

@@ -1,4 +1,5 @@
 import { notifyExternalSessionChange } from "../services/edSessionAdapter";
+import type { XlsxSessionSnapshot } from "../services/xlsxService";
 
 export interface XlsxCell {
   ref: string;
@@ -31,6 +32,8 @@ export interface XlsxV2SessionEntry {
   cellOverrides: Record<string, string>;
   dirty: boolean;
   revision: number;
+  /** Rust 后端权威工作簿会话快照（存在时以 Rust 会话作为唯一真源）。 */
+  rustSnapshot?: XlsxSessionSnapshot;
 }
 
 const sessions = new Map<string, XlsxV2SessionEntry>();
@@ -70,6 +73,28 @@ export function setXlsxV2BaseSession(
 
 export function getXlsxV2Session(relPath: string): XlsxV2SessionEntry | null {
   return sessions.get(relPath) ?? null;
+}
+
+/**
+ * 同步 Rust 后端权威工作簿会话快照到前端 `edSessionAdapter` 状态投影（脏态红点、Save All、关闭前确认共享）。
+ */
+export function syncXlsxRustSession(
+  relPath: string,
+  snapshot: XlsxSessionSnapshot,
+): XlsxV2SessionEntry {
+  const existing = sessions.get(relPath);
+  const entry: XlsxV2SessionEntry = {
+    baseBytes: existing?.baseBytes ?? new Uint8Array(0),
+    baseline: snapshot.diskBaselineSha256,
+    workbook: existing?.workbook ?? { sheets: [] },
+    cellOverrides: {},
+    dirty: snapshot.dirty,
+    revision: snapshot.revision,
+    rustSnapshot: snapshot,
+  };
+  sessions.set(relPath, entry);
+  notifyExternalSessionChange();
+  return entry;
 }
 
 export function updateXlsxCellOverride(

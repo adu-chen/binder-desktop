@@ -47,6 +47,193 @@ pub struct Saved {
     pub baseline: u64,
 }
 
+/// 二进制工作簿原子保存结果（BR-WS-DATA-004）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BinarySaved {
+    pub sha256: String,
+    pub baseline: u64,
+    pub already_committed: bool,
+}
+
+fn is_same_file_inode(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+            return ma.dev() == mb.dev() && ma.ino() == mb.ino();
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        a == b
+    }
+}
+
+fn reject_symlink_or_source_alias(target: &Path, protected_source: Option<&Path>) -> Result<(), IpcError> {
+    if let Ok(meta) = std::fs::symlink_metadata(target) {
+        if meta.file_type().is_symlink() {
+            return Err(IpcError::new(
+                "WS_XLSX_SYMLINK_FORBIDDEN",
+                "目标工作簿为符号链接，拒绝写入以防覆盖原件或逃逸工作区",
+                false,
+                false,
+            ));
+        }
+    }
+    if let Some(src) = protected_source {
+        if src == target || is_same_file_inode(src, target) {
+            return Err(IpcError::new(
+                "WS_XLSX_ORIGINAL_PROTECTED",
+                "目标与只读原件指向同一物理文件（或硬链接），拒绝写入",
+                false,
+                false,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-004-EFFECT-WS-WS-SAVE-302
+ * type:     EFFECT
+ * chain:    WS-SAVE
+ * rules:    BR-WS-DATA-004
+ * boundary: in=TargetPathAndNewXlsxBytes | out=BinarySavedExclusiveCreatedWithoutOverwrite | effect=fs | does_not=overwriteExistingFileOrLeaveTempResidual
+ */
+/// 排他原子创建新二进制文件（BR-WS-DATA-004）：写同目录唯一临时文件并 sync_all，
+/// 再以硬链接排他发布（同名已存在必拒绝，不静默覆盖）。
+pub fn create_exclusive_atomic(path: &Path, content: &[u8]) -> Result<BinarySaved, IpcError> {
+    if path.try_exists().unwrap_or(false) {
+        return Err(IpcError::new(
+            "WS_ALREADY_EXISTS",
+            "目标文件已存在，拒绝覆盖",
+            false,
+            false,
+        ));
+    }
+    let dir = path
+        .parent()
+        .ok_or_else(|| IpcError::new("WS_PATH_INVALID", "目标路径无父目录", false, false))?;
+    std::fs::create_dir_all(dir).map_err(|e| {
+        IpcError::new("WS_IO_ERROR", &format!("创建父目录失败: {e}"), true, false)
+    })?;
+    let tmp = dir.join(format!(
+        ".{}.{}.tmp",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("xlsx"),
+        uuid::Uuid::new_v4()
+    ));
+    let io_err =
+        |e: std::io::Error| IpcError::new("WS_IO_ERROR", &format!("写入失败: {e}"), true, false);
+    let write_res = (|| -> Result<(), IpcError> {
+        use std::io::Write;
+        let mut f = std::fs::File::options()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(io_err)?;
+        f.write_all(content).map_err(io_err)?;
+        f.sync_all().map_err(io_err)?;
+        std::fs::hard_link(&tmp, path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                IpcError::new("WS_ALREADY_EXISTS", "目标文件已存在，拒绝覆盖", false, false)
+            } else {
+                io_err(e)
+            }
+        })?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    write_res?;
+    Ok(BinarySaved {
+        sha256: crate::doc::native_xlsx::sha256_hex(content),
+        baseline: content_hash(content),
+        already_committed: false,
+    })
+}
+
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-004-EFFECT-WS-WS-SAVE-303
+ * type:     EFFECT
+ * chain:    WS-SAVE
+ * rules:    BR-WS-DATA-004
+ * boundary: in=TargetPathExpectedSha256ContentOverrideAndProtectedSource | out=BinarySavedOrConflictWithoutOverwritingOriginal | effect=fs | does_not=clobberExternalModificationOrOriginalFile
+ */
+/// 带基线校验、原件防护与提交幂等的二进制原子保存（BR-WS-DATA-004）。
+/// - 拒绝符号链接或与原件同 inode 的硬链接；
+/// - 若磁盘当前 SHA-256 等于新内容 SHA-256（相同提交重试），直接幂等返回 `already_committed: true`；
+/// - 若外部修改导致磁盘 SHA-256 偏离 `expected_sha256` 且未显式 `allow_override`，返回 `WS_SAVE_CONFLICT` 并保留原文件。
+pub fn save_atomic_checked(
+    path: &Path,
+    expected_sha256: Option<&str>,
+    content: &[u8],
+    allow_override: bool,
+    protected_source: Option<&Path>,
+) -> Result<BinarySaved, IpcError> {
+    reject_symlink_or_source_alias(path, protected_source)?;
+    let new_sha = crate::doc::native_xlsx::sha256_hex(content);
+
+    if path.exists() {
+        let disk_bytes = std::fs::read(path).map_err(|e| {
+            IpcError::new("WS_READ_FAILED", &format!("复核目标磁盘版本失败: {e}"), true, false)
+        })?;
+        let disk_sha = crate::doc::native_xlsx::sha256_hex(&disk_bytes);
+        if disk_sha == new_sha {
+            return Ok(BinarySaved {
+                sha256: new_sha,
+                baseline: content_hash(content),
+                already_committed: true,
+            });
+        }
+        if let Some(exp) = expected_sha256 {
+            if !allow_override && disk_sha != exp {
+                return Err(IpcError::new(
+                    "WS_SAVE_CONFLICT",
+                    "工作簿已被外部程序修改，已保留本地编辑；请选择另存副本或放弃本地修改并重载",
+                    false,
+                    false,
+                ));
+            }
+        }
+    }
+
+    let dir = path
+        .parent()
+        .ok_or_else(|| IpcError::new("WS_PATH_INVALID", "目标路径无父目录", false, false))?;
+    let tmp = dir.join(format!(
+        ".{}.{}.tmp",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("xlsx"),
+        uuid::Uuid::new_v4()
+    ));
+    let io_err =
+        |e: std::io::Error| IpcError::new("WS_IO_ERROR", &format!("写入失败: {e}"), true, false);
+    let res = (|| -> Result<(), IpcError> {
+        use std::io::Write;
+        let mut f = std::fs::File::options()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(io_err)?;
+        f.write_all(content).map_err(io_err)?;
+        f.sync_all().map_err(io_err)?;
+        std::fs::rename(&tmp, path).map_err(io_err)?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res?;
+
+    Ok(BinarySaved {
+        sha256: new_sha,
+        baseline: content_hash(content),
+        already_committed: false,
+    })
+}
+
 /**
  * @GOV
  * codes:    BR-WS-PERSIST-001-EFFECT-WS-WS-SAVE-001
@@ -188,5 +375,46 @@ mod tests {
         assert_eq!(transition(Saving, Edit), None, "落盘中不得静默丢弃");
         assert_eq!(transition(Saved, SaveOk), None);
         assert_eq!(transition(Idle, Save), None);
+    }
+
+    // covers: BR-WS-DATA-004
+    #[test]
+    fn binary_save_enforces_exclusive_create_conflict_idempotency_and_original_protection() {
+        let dir = std::env::temp_dir().join(format!("binder_ws_xlsx_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let orig = dir.join("orig.xlsx");
+        let copy = dir.join("orig.draft.xlsx");
+        let hard = dir.join("hardlink.draft.xlsx");
+        std::fs::write(&orig, b"original-bytes").unwrap();
+
+        let s1 = create_exclusive_atomic(&copy, b"v1-bytes").unwrap();
+        assert!(!s1.already_committed);
+        let dup_err = create_exclusive_atomic(&copy, b"v2-bytes").unwrap_err();
+        assert_eq!(dup_err.code, "WS_ALREADY_EXISTS");
+        assert_eq!(std::fs::read(&copy).unwrap(), b"v1-bytes");
+
+        let s2 = save_atomic_checked(&copy, Some(&s1.sha256), b"v2-bytes", false, Some(&orig))
+            .unwrap();
+        assert!(!s2.already_committed);
+        assert_eq!(std::fs::read(&copy).unwrap(), b"v2-bytes");
+
+        let s2_retry =
+            save_atomic_checked(&copy, Some(&s1.sha256), b"v2-bytes", false, Some(&orig)).unwrap();
+        assert!(s2_retry.already_committed);
+
+        std::fs::write(&copy, b"external-edit").unwrap();
+        let conflict =
+            save_atomic_checked(&copy, Some(&s2.sha256), b"v3-bytes", false, Some(&orig))
+                .unwrap_err();
+        assert_eq!(conflict.code, "WS_SAVE_CONFLICT");
+        assert_eq!(std::fs::read(&copy).unwrap(), b"external-edit");
+
+        std::fs::hard_link(&orig, &hard).unwrap();
+        let link_err =
+            save_atomic_checked(&hard, None, b"evil", true, Some(&orig)).unwrap_err();
+        assert_eq!(link_err.code, "WS_XLSX_ORIGINAL_PROTECTED");
+        assert_eq!(std::fs::read(&orig).unwrap(), b"original-bytes");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

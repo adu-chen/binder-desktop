@@ -224,6 +224,26 @@ fn build_registry() -> CommandRegistry {
     reg.register("prv.open_url");
     reg.register("fonts.list_fonts");
     reg.register("doc.create_draft");
+    reg.register("ws.create_xlsx");
+    reg.register("ws.create_xlsx_copy");
+    reg.register("doc.xlsx_open");
+    reg.register("doc.xlsx_read_range");
+    reg.register("doc.xlsx_save_patches");
+    reg.register("ed.xlsx_open_session");
+    reg.register("ed.xlsx_read_range");
+    reg.register("ed.xlsx_commit_tx");
+    reg.register("ed.xlsx_undo");
+    reg.register("ed.xlsx_redo");
+    reg.register("ed.xlsx_save_session");
+    reg.register("ed.xlsx_close_session");
+    reg.register("ed.xlsx_apply_style");
+    reg.register("ed.xlsx_set_merge");
+    reg.register("ed.xlsx_add_sheet");
+    reg.register("ed.xlsx_rename_sheet");
+    reg.register("ed.xlsx_delete_sheet");
+    reg.register("de.xlsx_list_proposals");
+    reg.register("de.xlsx_accept_proposal");
+    reg.register("de.xlsx_reject_proposal");
     reg.register("doc.open_ooxml_package");
     reg.register("doc.restore_edit_media");
     reg.register("doc.import_project_image");
@@ -374,6 +394,26 @@ fn dispatch(
             "prv.open_url" => route_open_url(&request),
             "fonts.list_fonts" => route_list_fonts(),
             "doc.create_draft" => route_create_draft(&request, &state),
+            "ws.create_xlsx" => route_create_xlsx(&request, &state),
+            "ws.create_xlsx_copy" => route_create_xlsx_copy(&request, &state),
+            "doc.xlsx_open" => route_xlsx_open(&request, &state),
+            "doc.xlsx_read_range" => route_xlsx_read_range(&request, &state),
+            "doc.xlsx_save_patches" => route_xlsx_save_patches(&request, &state),
+            "ed.xlsx_open_session" => route_xlsx_open_session(&request, &state),
+            "ed.xlsx_read_range" => route_xlsx_session_read_range(&request, &state),
+            "ed.xlsx_commit_tx" => route_xlsx_commit_tx(&request, &state),
+            "ed.xlsx_undo" => route_xlsx_step_history(&request, &state, false),
+            "ed.xlsx_redo" => route_xlsx_step_history(&request, &state, true),
+            "ed.xlsx_save_session" => route_xlsx_save_session(&request, &state),
+            "ed.xlsx_close_session" => route_xlsx_close_session(&request, &state),
+            "ed.xlsx_apply_style" => route_xlsx_apply_style(&request, &state),
+            "ed.xlsx_set_merge" => route_xlsx_set_merge(&request, &state),
+            "ed.xlsx_add_sheet" => route_xlsx_add_sheet(&request, &state),
+            "ed.xlsx_rename_sheet" => route_xlsx_rename_sheet(&request, &state),
+            "ed.xlsx_delete_sheet" => route_xlsx_delete_sheet(&request, &state),
+            "de.xlsx_list_proposals" => route_xlsx_list_proposals(&request, &state),
+            "de.xlsx_accept_proposal" => route_xlsx_accept_proposal(&request, &state),
+            "de.xlsx_reject_proposal" => route_xlsx_reject_proposal(&request, &state),
             "doc.open_ooxml_package" => route_open_ooxml_package(&request, &state, &app),
             "doc.restore_edit_media" => route_restore_edit_media(&request, &state, &app),
             "doc.import_project_image" => route_import_project_image(&request, &state, &app),

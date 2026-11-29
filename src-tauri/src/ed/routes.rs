@@ -324,6 +324,301 @@ pub(crate) fn route_list_open_tabs(state: &AppState) -> Result<serde_json::Value
     Ok(serde_json::json!({ "tabs": tabs }))
 }
 
+/// 路由 `ed.xlsx_open_session`：打开或复用标准 XLSX 工作簿编辑会话（BR-ED-DATA-011）。
+pub(crate) fn route_xlsx_open_session(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let force_reload = bool_param(request, "forceReload", false);
+    let ws = active_ws(state)?;
+    let snap = crate::ed::xlsx_session::open_or_get_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        force_reload,
+    )?;
+    serde_json::to_value(snap).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化会话失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_read_range`：从工作簿会话读取合并磁盘基线与未保存增量的类型化范围。
+pub(crate) fn route_xlsx_session_read_range(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "DOC_XLSX_SHEET_ID_REQUIRED")?;
+    let start_row = request
+        .params
+        .get("startRow")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+    let end_row = request
+        .params
+        .get("endRow")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(start_row as u64 + 199) as u32;
+    let start_col = request
+        .params
+        .get("startCol")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+    let end_col = request
+        .params
+        .get("endCol")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(start_col as u64 + 31) as u32;
+    let max_cells = request
+        .params
+        .get("maxCells")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(crate::doc::native_xlsx::DEFAULT_MAX_READ_CELLS as u64) as usize;
+    let ws = active_ws(state)?;
+    let (range, revision) = crate::ed::xlsx_session::read_range_with_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_id,
+        start_row,
+        end_row,
+        start_col,
+        end_col,
+        max_cells,
+    )?;
+    Ok(serde_json::json!({
+        "revision": revision,
+        "range": range,
+    }))
+}
+
+/// 路由 `ed.xlsx_commit_tx`：提交一次手工工作簿事务（幂等 requestId + 基线 revision 校验）。
+pub(crate) fn route_xlsx_commit_tx(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let request_id = str_param(request, "requestId", "ED_XLSX_REQUEST_ID_REQUIRED")?;
+    let base_revision = request
+        .params
+        .get("baseRevision")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| {
+            IpcError::new("ED_XLSX_BASE_REVISION_REQUIRED", "缺少 baseRevision 参数", false, false)
+        })?;
+    let patches_val = request.params.get("patches").cloned().ok_or_else(|| {
+        IpcError::new("DOC_XLSX_PATCHES_REQUIRED", "缺少 patches 参数", false, false)
+    })?;
+    let patches: Vec<crate::doc::native_xlsx::XlsxCellPatch> = serde_json::from_value(patches_val)
+        .map_err(|e| {
+            IpcError::new(
+                "DOC_XLSX_PATCHES_INVALID",
+                &format!("无法解析事务补丁: {e}"),
+                false,
+                false,
+            )
+        })?;
+    let ws = active_ws(state)?;
+    let res = crate::ed::xlsx_session::commit_transaction(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &request_id,
+        base_revision,
+        "manual",
+        patches,
+    )?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化事务结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_undo` / `ed.xlsx_redo`：执行后端唯一事务历史撤销/重做。
+pub(crate) fn route_xlsx_step_history(
+    request: &CommandRequest,
+    state: &AppState,
+    redo: bool,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let res = crate::ed::xlsx_session::step_history(&ws.workspace_id, &rel_path, redo)?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化历史结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_save_session`：冻结当前会话版本并原子写回磁盘（活动/后台 Save All 通用）。
+pub(crate) fn route_xlsx_save_session(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let allow_override = bool_param(request, "override", false);
+    let ws = active_ws(state)?;
+    let res = crate::ed::xlsx_session::save_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        allow_override,
+    )?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化保存结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_close_session`：关闭内存工作簿会话。
+pub(crate) fn route_xlsx_close_session(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let closed = crate::ed::xlsx_session::close_session(&ws.workspace_id, &rel_path)?;
+    Ok(serde_json::json!({ "closed": closed }))
+}
+
+/// 路由 `ed.xlsx_apply_style`：对矩形选区增量应用样式补丁（支持一步撤销与 `styles.xml` 写回）。
+pub(crate) fn route_xlsx_apply_style(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let request_id = str_param(request, "requestId", "ED_XLSX_REQUEST_ID_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "DOC_XLSX_SHEET_ID_REQUIRED")?;
+    let base_revision = request
+        .params
+        .get("baseRevision")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| IpcError::new("ED_XLSX_BASE_REVISION_REQUIRED", "缺少 baseRevision", false, false))?;
+    let start_row = request.params.get("startRow").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let end_row = request.params.get("endRow").and_then(|v| v.as_u64()).unwrap_or(start_row as u64) as u32;
+    let start_col = request.params.get("startCol").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let end_col = request.params.get("endCol").and_then(|v| v.as_u64()).unwrap_or(start_col as u64) as u32;
+    let patch_val = request.params.get("patch").cloned().ok_or_else(|| {
+        IpcError::new("ED_XLSX_STYLE_PATCH_REQUIRED", "缺少 patch 参数", false, false)
+    })?;
+    let patch: crate::doc::xlsx_styles::XlsxStylePatch = serde_json::from_value(patch_val)
+        .map_err(|e| {
+            IpcError::new(
+                "ED_XLSX_STYLE_PATCH_INVALID",
+                &format!("无法解析样式补丁: {e}"),
+                false,
+                false,
+            )
+        })?;
+    let ws = active_ws(state)?;
+    let res = crate::ed::xlsx_session::commit_style_patch(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &request_id,
+        base_revision,
+        &sheet_id,
+        start_row,
+        end_row,
+        start_col,
+        end_col,
+        patch,
+    )?;
+    serde_json::to_value(res).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化样式更新结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_set_merge`：合并或取消合并矩形选区。
+pub(crate) fn route_xlsx_set_merge(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "DOC_XLSX_SHEET_ID_REQUIRED")?;
+    let base_revision = request
+        .params
+        .get("baseRevision")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| IpcError::new("ED_XLSX_BASE_REVISION_REQUIRED", "缺少 baseRevision", false, false))?;
+    let start_row = request.params.get("startRow").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let end_row = request.params.get("endRow").and_then(|v| v.as_u64()).unwrap_or(start_row as u64) as u32;
+    let start_col = request.params.get("startCol").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let end_col = request.params.get("endCol").and_then(|v| v.as_u64()).unwrap_or(start_col as u64) as u32;
+    let merge = bool_param(request, "merge", true);
+    let ws = active_ws(state)?;
+    let snap = crate::ed::xlsx_session::commit_merge_cells(
+        &ws.workspace_id,
+        &rel_path,
+        base_revision,
+        &sheet_id,
+        start_row,
+        end_row,
+        start_col,
+        end_col,
+        merge,
+    )?;
+    serde_json::to_value(snap).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化合并结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_add_sheet`：向工作簿追加空白工作表。
+pub(crate) fn route_xlsx_add_sheet(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_name = str_param(request, "sheetName", "DOC_XLSX_SHEET_NAME_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let snap = crate::ed::xlsx_session::add_sheet_in_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_name,
+    )?;
+    serde_json::to_value(snap).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化会话失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_rename_sheet`：重命名指定工作表。
+pub(crate) fn route_xlsx_rename_sheet(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "DOC_XLSX_SHEET_ID_REQUIRED")?;
+    let new_name = str_param(request, "newName", "DOC_XLSX_SHEET_NAME_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let snap = crate::ed::xlsx_session::rename_sheet_in_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_id,
+        &new_name,
+    )?;
+    serde_json::to_value(snap).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化会话失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_delete_sheet`：删除指定工作表（至少保留一张表）。
+pub(crate) fn route_xlsx_delete_sheet(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "DOC_XLSX_SHEET_ID_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let snap = crate::ed::xlsx_session::delete_sheet_in_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_id,
+    )?;
+    serde_json::to_value(snap).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化会话失败: {e}"), false, false)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -22,6 +22,9 @@ pub mod store;
 /// Tauri command 适配与 Diff 生命周期编排。
 pub mod routes;
 
+/// 标准 XLSX 工作簿独立提案预览层与裁决生命周期（BR-DE-DATA-004）。
+pub mod xlsx_diff;
+
 /// SM-DE-01 状态（A-DE-M-S-01 §2）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffState {

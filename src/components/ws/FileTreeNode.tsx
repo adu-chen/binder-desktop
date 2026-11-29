@@ -20,6 +20,7 @@ export interface TreeNode {
   kind: "dir" | "file";
   docType?: string;
   isBDocx?: boolean;
+  isEditableXlsx?: boolean;
   children?: TreeNode[];
 }
 
@@ -176,7 +177,7 @@ export function FileTreeNode({
   const isDocx = dt === "docx";
   const isEditableDocx = isDocx && (node.isBDocx || lowerName.endsWith(".draft.docx"));
   const isEditablePptx = dt === "pptx" && lowerName.endsWith(".draft.pptx");
-  const isEditableXlsx = dt === "xlsx" && lowerName.endsWith(".draft.xlsx");
+  const isEditableXlsx = dt === "xlsx" && (Boolean(node.isEditableXlsx) || lowerName.endsWith(".draft.xlsx"));
   const nativeDocx = isDocx && !isEditableDocx;
   const officePreview = (PREVIEW_ONLY.has(dt) && !isEditablePptx && !isEditableXlsx) || nativeDocx;
   const mediaPreview = MEDIA_TYPES.has(dt);

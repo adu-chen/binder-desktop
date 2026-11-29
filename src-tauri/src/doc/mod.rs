@@ -42,6 +42,18 @@ pub mod block_backfill;
 /// DOCX-NATIVE-ENGINE-01 · 原生 OOXML 创建、解析与手术式块级 Patch 引擎。
 pub mod native_docx;
 
+/// W2 · 纯 Rust 原生标准 XLSX 工作簿读写与字节级局部补丁引擎（BR-DOC-DATA-004）。
+pub mod native_xlsx;
+
+/// W4 · 标准 XLSX 首版确定性公式求值器（同表引用、四则、SUM，BR-DOC-DATA-004）。
+pub mod xlsx_formula;
+
+/// Phase 0 · 标准 XLSX 样式表（styles.xml）与列宽/行高解析器（BR-DOC-DATA-004）。
+pub mod xlsx_styles;
+
+/// Phase 0 · 纯 Rust 标准 XLSX OOXML 包级硬校验器（BR-DOC-DATA-004）。
+pub mod xlsx_validator;
+
 /// PI-DOC-01 · docx 编辑链 docx↔HTML 与纯 Rust md/txt↔docx（原生 OOXML 引擎承载，BR-DOC-DATA-001/002）。
 pub mod edit_chain;
 

@@ -1674,6 +1674,138 @@ pub(crate) fn save_atomic_sm<R: tauri::Runtime>(
     }
 }
 
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-004-API-WS-WS-SAVE-304
+ * type:     API
+ * chain:    WS-SAVE
+ * rules:    BR-WS-DATA-004
+ * boundary: in=WorkspaceCreateXlsxCommandRequest | out=RegisteredBlankXlsxArtifactPayload | effect=fs | does_not=overwriteExistingWorkbook
+ */
+/// 路由 `ws.create_xlsx`：在活动 workspace 内排他创建合法空白标准 `.xlsx` 并登记为可编辑产物（BR-WS-DATA-004）。
+pub(crate) fn route_create_xlsx(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let raw_rel = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let rel_path = if raw_rel.to_ascii_lowercase().ends_with(".xlsx") {
+        raw_rel
+    } else {
+        format!("{raw_rel}.xlsx")
+    };
+    let sheet_name = request
+        .params
+        .get("sheetName")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let (ws, abs_target) = resolve_active(state, &rel_path)?;
+    let bytes = crate::doc::native_xlsx::create_blank_xlsx_bytes(sheet_name)?;
+    let saved = crate::workspace::save::create_exclusive_atomic(&abs_target, &bytes)?;
+    let record = crate::workspace::listing::register_editable_xlsx(
+        std::path::Path::new(&ws.root_path),
+        &rel_path,
+        "new",
+        None,
+        &saved.sha256,
+    )?;
+    let overview = crate::doc::native_xlsx::inspect_workbook_bytes(&bytes)?;
+    Ok(serde_json::json!({
+        "relPath": record.rel_path,
+        "artifactId": record.artifact_id,
+        "kind": record.kind,
+        "baselineSha256": saved.sha256,
+        "overview": overview,
+    }))
+}
+
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-004-API-WS-WS-SAVE-305
+ * type:     API
+ * chain:    WS-SAVE
+ * rules:    BR-WS-DATA-004
+ * boundary: in=WorkspaceCreateXlsxCopyCommandRequest | out=RegisteredEditableXlsxCopyPayload | effect=fs | does_not=modifyOriginalOrOverwriteExistingFile
+ */
+/// 路由 `ws.create_xlsx_copy`：从工作区只读原件显式创建可编辑副本（默认同目录 `{stem}.draft.xlsx`），
+/// 校验原包合法性、排他创建不覆盖同名文件、登记产物身份，原件保持只读不变（BR-WS-DATA-004 / BR-PRV-DATA-001）。
+pub(crate) fn route_create_xlsx_copy(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let source_rel = str_param(request, "sourceRelPath", "WS_REL_PATH_REQUIRED")?;
+    if !source_rel.to_ascii_lowercase().ends_with(".xlsx") {
+        return Err(IpcError::new(
+            "WS_XLSX_UNSUPPORTED_SOURCE",
+            "仅支持从标准 .xlsx 文件创建可编辑副本",
+            false,
+            false,
+        ));
+    }
+    let (ws, abs_src) = resolve_active(state, &source_rel)?;
+    if !abs_src.exists() {
+        return Err(IpcError::new("WS_NOT_FOUND", "源工作簿文件不存在", false, false));
+    }
+    let target_rel = if let Some(custom) = request
+        .params
+        .get("targetRelPath")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if custom.to_ascii_lowercase().ends_with(".xlsx") {
+            custom.to_string()
+        } else {
+            format!("{custom}.xlsx")
+        }
+    } else {
+        let p = std::path::Path::new(&source_rel);
+        let stem = p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| IpcError::new("WS_PATH_INVALID", "无法解析源文件名", false, false))?;
+        let parent = p
+            .parent()
+            .map(|d| d.to_string_lossy().replace('\\', "/"))
+            .filter(|s| !s.is_empty());
+        match parent {
+            Some(dir) => format!("{dir}/{stem}.draft.xlsx"),
+            None => format!("{stem}.draft.xlsx"),
+        }
+    };
+    if target_rel == source_rel {
+        return Err(IpcError::new(
+            "WS_XLSX_ORIGINAL_PROTECTED",
+            "副本路径不能与只读原件路径相同",
+            false,
+            false,
+        ));
+    }
+    let (_, abs_target) = resolve_active(state, &target_rel)?;
+    let source_bytes = std::fs::read(&abs_src).map_err(|e| {
+        IpcError::new("WS_READ_FAILED", &format!("读取源工作簿失败: {e}"), true, false)
+    })?;
+    // 先验证源包为未加密/未签名的合法标准 XLSX，再创建副本
+    let overview = crate::doc::native_xlsx::inspect_workbook_bytes(&source_bytes)?;
+    let saved = crate::workspace::save::create_exclusive_atomic(&abs_target, &source_bytes)?;
+    let record = crate::workspace::listing::register_editable_xlsx(
+        std::path::Path::new(&ws.root_path),
+        &target_rel,
+        "copy",
+        Some(&source_rel),
+        &saved.sha256,
+    )?;
+    Ok(serde_json::json!({
+        "relPath": record.rel_path,
+        "sourceRelPath": source_rel,
+        "artifactId": record.artifact_id,
+        "kind": record.kind,
+        "baselineSha256": saved.sha256,
+        "overview": overview,
+    }))
+}
+
 #[cfg(test)]
 mod save_guard_tests {
     use super::*;

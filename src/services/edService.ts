@@ -47,7 +47,9 @@ import {
   listXlsxV2SessionPaths,
   parseXlsxWorkbook,
   patchXlsxPackageBytes,
+  syncXlsxRustSession,
 } from "../xlsxEngine";
+import { closeXlsxSession, saveXlsxSession } from "./xlsxService";
 import { extractHeadlessBlockSnapshots } from "./edHeadlessPm";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
 import { mark as markTiming } from "./edTiming";
@@ -1075,12 +1077,27 @@ registerSessionAdapter({
   isDirty: (relPath) => Boolean(getXlsxV2Session(relPath)?.dirty),
   listDirtyPaths: () => listDirtyXlsxV2Paths(),
   listSessionPaths: () => listXlsxV2SessionPaths(),
-  clearSession: (relPath) => clearXlsxV2Session(relPath),
+  clearSession: (relPath) => {
+    const current = getXlsxV2Session(relPath);
+    if (current?.rustSnapshot) {
+      void closeXlsxSession(relPath).catch(() => {});
+    }
+    clearXlsxV2Session(relPath);
+  },
   saveInBackground: async () => ({ ok: false, message: "BXlsx 使用外部宿主保存通路" }),
   saveExternalInBackground: async (relPath) => {
     const current = getXlsxV2Session(relPath);
     if (!current) return { ok: false, message: "BXlsx 会话未载入" };
     try {
+      if (current.rustSnapshot) {
+        const res = await saveXlsxSession(relPath, false);
+        syncXlsxRustSession(relPath, res.session);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path: relPath } }));
+          window.dispatchEvent(new CustomEvent("binder:timeline-changed", { detail: { path: relPath } }));
+        }
+        return { ok: true };
+      }
       const patchedBytes = await patchXlsxPackageBytes(
         current.baseBytes,
         current.workbook,
