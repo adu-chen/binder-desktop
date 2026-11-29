@@ -246,6 +246,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("doc.pptx_agent_resolve_card");
     reg.register("doc.pptx_agent_repropose");
     reg.register("doc.pptx_agent_list_cards");
+    reg.register("doc.pptx_agent_promote_on_open");
     reg.register("ws.list_timeline");
     reg.register("ws.preview_node");
     reg.register("ws.restore_node");
@@ -424,6 +425,9 @@ fn dispatch(
             }
             "doc.pptx_agent_list_cards" => {
                 doc::pptx_agent::route_pptx_agent_list_cards(&request, &state)
+            }
+            "doc.pptx_agent_promote_on_open" => {
+                doc::pptx_agent::route_pptx_agent_promote_on_open(&request, &state)
             }
             "ws.list_timeline" => route_list_timeline(&request, &state),
             "ws.preview_node" => route_preview_node(&request, &state),

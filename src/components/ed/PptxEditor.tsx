@@ -8,6 +8,7 @@ import {
 } from "../../services/edSessionAdapter";
 import {
   agentListPptxCards,
+  agentPromotePptxOnOpen,
   agentReproposePptxCard,
   agentResolvePptxCard,
   applyPptxOps,
@@ -209,7 +210,15 @@ export function PptxEditor({ path }: { path: string }) {
           void closePptxSession(prevSid).catch(() => {});
         }
         rustSessionIdRef.current = snap.sessionId;
-        await syncRustRenderToV2Store(snap);
+        const promoted = await agentPromotePptxOnOpen(snap.sessionId, path).catch(() => ({
+          promoted: false,
+          revision: undefined as number | undefined,
+        }));
+        const effectiveSnap =
+          promoted.promoted && typeof promoted.revision === "number"
+            ? { ...snap, revision: promoted.revision, dirty: true }
+            : snap;
+        await syncRustRenderToV2Store(effectiveSnap);
         await refreshReviewCards();
         if (alive) setLoading(false);
       })

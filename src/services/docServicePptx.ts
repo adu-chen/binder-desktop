@@ -275,3 +275,10 @@ export async function agentListPptxCards(relPath: string): Promise<PptxReviewCar
   });
   return res.cards ?? [];
 }
+
+export async function agentPromotePptxOnOpen(
+  sessionId: string,
+  relPath: string,
+): Promise<{ promoted: boolean; idempotentReplay?: boolean; diffId?: string; revision?: number }> {
+  return callPptxCommand("doc.pptx_agent_promote_on_open", { sessionId, relPath });
+}

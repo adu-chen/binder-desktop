@@ -762,6 +762,7 @@ pub(crate) fn route_pptx_save_session(
     })?;
 
     let new_sha = sha256_hex(&out_bytes);
+    let _ = crate::doc::pptx_agent::seal_and_accept_on_save(state, &ws.workspace_id, &rel_path)?;
     {
         let conn = lock_db(state)?;
         let doc = crate::types::DocRef {
