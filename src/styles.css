@@ -1835,41 +1835,27 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   color: var(--ink);
 }
 
-/* 原生 DOCX 复杂对象只读保护块（textbox / chart / smartart / revision / field 等无损透传回写） */
+/* 原生 DOCX 复杂对象只读保护块（textbox / chart / smartart / revision / field 等无损透传回写）：
+   纸面所见即所得——常态不凭空注入“OOXML 受保护对象”文案或虚线警示框，保持原段落外观；
+   仅在悬停/选中时通过不占布局空间的 outline + 浮动操作栏提示只读保护与交互（环绕/删除/转换）。 */
 .editor-paper .ProseMirror [data-docx-protected="1"] {
   position: relative;
-  border: 1px dashed rgba(181, 138, 46, 0.65);
-  border-left: 3px solid #B58A2E;
-  border-radius: var(--r-1);
-  background: rgba(181, 138, 46, 0.06);
-  padding: 20px 10px 8px;
-  margin: var(--sp-2) 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  padding: 0;
+  margin: 0 0 var(--sp-3);
   user-select: none;
   -webkit-user-select: none;
-  cursor: not-allowed;
+  cursor: default;
+}
+.editor-paper .ProseMirror [data-docx-protected="1"]:hover:not(.ed-protected-object-selected):not(.ed-protected-object-editable) {
+  outline: 1px dashed rgba(181, 138, 46, 0.48);
+  outline-offset: 2px;
 }
 .editor-paper .ProseMirror [data-docx-protected="1"]::before {
-  content: "OOXML 受保护对象（只读保留）";
-  position: absolute;
-  top: 2px;
-  left: 8px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  color: #854D0E;
+  content: none;
 }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="textbox"]::before { content: "文本框 · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="chart"]::before { content: "图表 Chart · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="smartart"]::before { content: "SmartArt 图形 · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="revision"]::before { content: "修订跟踪 · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="comment"]::before { content: "批注引用 · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="footnote"]::before { content: "脚注引用 · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="endnote"]::before { content: "尾注引用 · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="alternate_content"]::before { content: "兼容替代内容 · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="field"]::before { content: "复杂域代码 · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="sdt"]::before { content: "文档内容控件 · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="custom_xml"]::before { content: "自定义 XML · 只读保留（保存时原样写回 XML）"; }
-.editor-paper .ProseMirror [data-docx-protected="1"][data-docx-protected-kind="drawing"]::before { content: "复杂绘图对象 · 只读保留（保存时原样写回 XML）"; }
 .ed-paper-ruler {
   position: relative;
   width: var(--rm-page-width, 794px);
@@ -2027,11 +2013,8 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   color: #a1a1aa;
   border-top-color: rgba(230, 228, 223, 0.24);
 }
-.editor-paper.ed-dark-page .ProseMirror [data-docx-protected="1"] {
-  background: rgba(181, 138, 46, 0.14);
-}
-.editor-paper.ed-dark-page .ProseMirror [data-docx-protected="1"]::before {
-  color: #fcd34d;
+.editor-paper.ed-dark-page .ProseMirror [data-docx-protected="1"]:hover:not(.ed-protected-object-selected):not(.ed-protected-object-editable) {
+  outline-color: rgba(252, 211, 77, 0.48);
 }
 
 .chat {
