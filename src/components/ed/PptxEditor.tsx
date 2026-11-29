@@ -94,6 +94,173 @@ const PptxThumbItem = memo(function PptxThumbItem({
   );
 });
 
+function TableCellQuickEditor({
+  obj,
+  onCommit,
+}: {
+  obj: SlideObjectProjection;
+  onCommit: (op: PptxOp) => void;
+}) {
+  const [row, setRow] = useState(0);
+  const [col, setCol] = useState(0);
+  const [text, setText] = useState("");
+  return (
+    <div
+      data-testid={`pptx-table-editor-${obj.refId.shapeId}`}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "6px",
+        padding: "8px",
+        border: "1px solid var(--border, #d1d5db)",
+        borderRadius: "4px",
+        fontSize: "12px",
+      }}
+    >
+      <div style={{ fontWeight: 600 }}>表格：{obj.name || obj.refId.shapeId}</div>
+      <div style={{ display: "flex", gap: "6px" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+          行
+          <input
+            aria-label="表格行索引"
+            type="number"
+            min={0}
+            value={row}
+            onChange={(e) => setRow(Math.max(0, Number(e.target.value) || 0))}
+            style={{ width: "48px", padding: "2px 4px" }}
+          />
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+          列
+          <input
+            aria-label="表格列索引"
+            type="number"
+            min={0}
+            value={col}
+            onChange={(e) => setCol(Math.max(0, Number(e.target.value) || 0))}
+            style={{ width: "48px", padding: "2px 4px" }}
+          />
+        </label>
+      </div>
+      <input
+        aria-label="单元格文本"
+        type="text"
+        placeholder="输入新单元格内容"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        style={{ width: "100%", padding: "4px 6px", fontSize: "12px" }}
+      />
+      <button
+        type="button"
+        className="ed-tb-btn"
+        onClick={() =>
+          onCommit({
+            kind: "set_table_cell",
+            target: obj.refId,
+            row,
+            col,
+            newText: text,
+          })
+        }
+      >
+        更新单元格
+      </button>
+    </div>
+  );
+}
+
+function ChartPointQuickEditor({
+  obj,
+  onCommit,
+}: {
+  obj: SlideObjectProjection;
+  onCommit: (op: PptxOp) => void;
+}) {
+  const [seriesIndex, setSeriesIndex] = useState(0);
+  const [pointIndex, setPointIndex] = useState(0);
+  const [expectedValue, setExpectedValue] = useState("0");
+  const [newValue, setNewValue] = useState("0");
+  return (
+    <div
+      data-testid={`pptx-chart-editor-${obj.refId.shapeId}`}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "6px",
+        padding: "8px",
+        border: "1px solid var(--border, #d1d5db)",
+        borderRadius: "4px",
+        fontSize: "12px",
+      }}
+    >
+      <div style={{ fontWeight: 600 }}>图表（XML+Excel 双写）：{obj.name || obj.refId.shapeId}</div>
+      <div style={{ display: "flex", gap: "6px" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+          系列
+          <input
+            aria-label="图表系列索引"
+            type="number"
+            min={0}
+            value={seriesIndex}
+            onChange={(e) => setSeriesIndex(Math.max(0, Number(e.target.value) || 0))}
+            style={{ width: "44px", padding: "2px 4px" }}
+          />
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+          点
+          <input
+            aria-label="图表数据点索引"
+            type="number"
+            min={0}
+            value={pointIndex}
+            onChange={(e) => setPointIndex(Math.max(0, Number(e.target.value) || 0))}
+            style={{ width: "44px", padding: "2px 4px" }}
+          />
+        </label>
+      </div>
+      <div style={{ display: "flex", gap: "6px" }}>
+        <input
+          aria-label="图表原值"
+          type="number"
+          step="any"
+          placeholder="原值"
+          value={expectedValue}
+          onChange={(e) => setExpectedValue(e.target.value)}
+          style={{ width: "50%", padding: "4px 6px", fontSize: "12px" }}
+        />
+        <input
+          aria-label="图表新值"
+          type="number"
+          step="any"
+          placeholder="新值"
+          value={newValue}
+          onChange={(e) => setNewValue(e.target.value)}
+          style={{ width: "50%", padding: "4px 6px", fontSize: "12px" }}
+        />
+      </div>
+      <button
+        type="button"
+        className="ed-tb-btn"
+        onClick={() => {
+          const expNum = Number(expectedValue);
+          const nextNum = Number(newValue);
+          if (!Number.isFinite(expNum) || !Number.isFinite(nextNum)) return;
+          onCommit({
+            kind: "set_chart_point",
+            target: obj.refId,
+            seriesIndex,
+            pointIndex,
+            expectedValue: expNum,
+            newValue: nextNum,
+          });
+        }}
+      >
+        更新图表数据
+      </button>
+    </div>
+  );
+}
+
 /**
  * @GOV
  * codes: BR-DOC-DATA-002-RB-ED-ED-EDIT-122, BR-ED-DATA-003-RB-ED-ED-EDIT-122
@@ -342,26 +509,74 @@ export function PptxEditor({ path }: { path: string }) {
     }
   }, [path]);
 
-  // Keyboard shortcuts: Cmd/Ctrl+S, Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z
+  const handleMoveSlide = useCallback(
+    async (delta: -1 | 1) => {
+      if (!rustSnap) return;
+      const parts = rustSnap.projection.slides.map((s) => s.slidePart);
+      const nextIdx = safeIndex + delta;
+      if (nextIdx < 0 || nextIdx >= parts.length) return;
+      const reordered = [...parts];
+      const [moved] = reordered.splice(safeIndex, 1);
+      reordered.splice(nextIdx, 0, moved!);
+      setActiveIndex(nextIdx);
+      await commitOps([{ kind: "reorder_slides", orderedSlideParts: reordered }]);
+    },
+    [rustSnap, safeIndex, commitOps],
+  );
+
+  // Keyboard shortcuts: Cmd/Ctrl+S, Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Arrow nudge, Delete
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
-      const key = e.key.toLowerCase();
-      if (!e.shiftKey && key === "s") {
-        if (typeof document !== "undefined" && document.querySelector('[role="dialog"], [role="alertdialog"]')) {
-          return;
+      const activeTag = document.activeElement?.tagName;
+      const inInput = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+
+      if (e.metaKey || e.ctrlKey) {
+        const key = e.key.toLowerCase();
+        if (!e.shiftKey && key === "s") {
+          if (typeof document !== "undefined" && document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+            return;
+          }
+          e.preventDefault();
+          void handleSave();
+        } else if (key === "z" && !inInput) {
+          e.preventDefault();
+          if (e.shiftKey) void handleRedo();
+          else void handleUndo();
         }
+        return;
+      }
+
+      if (inInput || !selectedObj) return;
+      if ((e.key === "Delete" || e.key === "Backspace") && selectedObj.capabilities.includes("delete")) {
         e.preventDefault();
-        void handleSave();
-      } else if (key === "z" && document.activeElement?.tagName !== "TEXTAREA") {
+        setSelectedKey(null);
+        void commitOps([{ kind: "delete_object", target: selectedObj.refId }]);
+        return;
+      }
+      if (
+        selectedObj.capabilities.includes("move_resize") &&
+        (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown")
+      ) {
         e.preventDefault();
-        if (e.shiftKey) void handleRedo();
-        else void handleUndo();
+        const stepEmu = e.shiftKey ? 12700 : 127000; // 1pt or 10pt
+        const dx = e.key === "ArrowLeft" ? -stepEmu : e.key === "ArrowRight" ? stepEmu : 0;
+        const dy = e.key === "ArrowUp" ? -stepEmu : e.key === "ArrowDown" ? stepEmu : 0;
+        void commitOps([
+          {
+            kind: "set_geometry",
+            target: selectedObj.refId,
+            x: Math.max(0, selectedObj.x + dx),
+            y: Math.max(0, selectedObj.y + dy),
+            cx: selectedObj.cx,
+            cy: selectedObj.cy,
+            rot: selectedObj.rot,
+          },
+        ]);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSave, handleUndo, handleRedo]);
+  }, [handleSave, handleUndo, handleRedo, selectedObj, commitOps]);
 
   const slideSize = v2Session?.previewDeck.deck.size ?? { cx: 12192000, cy: 6858000 };
   const logicalW = Math.max(320, emuToPx(slideSize.cx));
@@ -535,6 +750,30 @@ export function PptxEditor({ path }: { path: string }) {
           <button
             type="button"
             className="ed-tb-btn"
+            data-testid="pptx-add-ellipse-btn"
+            disabled={!activeProjSlide}
+            onClick={() =>
+              activeProjSlide &&
+              void commitOps([
+                {
+                  kind: "insert_shape",
+                  slidePart: activeProjSlide.slidePart,
+                  preset: "ellipse",
+                  x: 2286000,
+                  y: 2000000,
+                  cx: 1828800,
+                  cy: 1828800,
+                  text: "圆形",
+                  fillHex: "#0EA5E9",
+                },
+              ])
+            }
+          >
+            + 椭圆
+          </button>
+          <button
+            type="button"
+            className="ed-tb-btn"
             data-testid="pptx-delete-obj-btn"
             disabled={!selectedObj}
             onClick={() => {
@@ -550,6 +789,7 @@ export function PptxEditor({ path }: { path: string }) {
               <button
                 type="button"
                 className="ed-tb-btn"
+                data-testid="pptx-style-bold-btn"
                 onClick={() =>
                   void commitOps([{ kind: "set_text_style", target: selectedObj.refId, bold: true }])
                 }
@@ -559,29 +799,70 @@ export function PptxEditor({ path }: { path: string }) {
               <button
                 type="button"
                 className="ed-tb-btn"
+                data-testid="pptx-style-italic-btn"
                 onClick={() =>
                   void commitOps([{ kind: "set_text_style", target: selectedObj.refId, italic: true }])
                 }
               >
                 <em>I</em>
               </button>
+              <select
+                aria-label="字号"
+                data-testid="pptx-style-fontsize-select"
+                defaultValue="18"
+                onChange={(e) => {
+                  const pt = Number(e.target.value);
+                  if (Number.isFinite(pt) && pt > 0) {
+                    void commitOps([{ kind: "set_text_style", target: selectedObj.refId, fontSizePt: pt }]);
+                  }
+                }}
+                style={{ fontSize: "12px", padding: "2px 4px" }}
+              >
+                {[12, 14, 16, 18, 20, 24, 28, 36, 48].map((pt) => (
+                  <option key={pt} value={pt}>
+                    {pt}pt
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label="文字颜色"
+                data-testid="pptx-style-color-input"
+                type="color"
+                defaultValue="#1e293b"
+                onChange={(e) =>
+                  void commitOps([{ kind: "set_text_style", target: selectedObj.refId, colorHex: e.target.value }])
+                }
+                style={{ width: "26px", height: "24px", padding: 0, border: "none", cursor: "pointer" }}
+              />
               <button
                 type="button"
                 className="ed-tb-btn"
+                data-testid="pptx-style-align-left-btn"
                 onClick={() =>
-                  void commitOps([{ kind: "set_text_style", target: selectedObj.refId, fontSizePt: 28 }])
+                  void commitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "l" }])
                 }
               >
-                28pt
+                左对齐
               </button>
               <button
                 type="button"
                 className="ed-tb-btn"
+                data-testid="pptx-style-align-ctr-btn"
                 onClick={() =>
                   void commitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "ctr" }])
                 }
               >
                 居中
+              </button>
+              <button
+                type="button"
+                className="ed-tb-btn"
+                data-testid="pptx-style-align-right-btn"
+                onClick={() =>
+                  void commitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "r" }])
+                }
+              >
+                右对齐
               </button>
             </>
           )}
@@ -598,6 +879,7 @@ export function PptxEditor({ path }: { path: string }) {
           <button
             type="button"
             className="ed-tb-btn"
+            data-testid="pptx-dup-slide-btn"
             disabled={!activeProjSlide}
             onClick={() =>
               activeProjSlide &&
@@ -609,6 +891,25 @@ export function PptxEditor({ path }: { path: string }) {
           <button
             type="button"
             className="ed-tb-btn"
+            data-testid="pptx-move-slide-up-btn"
+            disabled={!activeProjSlide || safeIndex <= 0}
+            onClick={() => void handleMoveSlide(-1)}
+          >
+            上移页
+          </button>
+          <button
+            type="button"
+            className="ed-tb-btn"
+            data-testid="pptx-move-slide-down-btn"
+            disabled={!activeProjSlide || safeIndex >= slides.length - 1}
+            onClick={() => void handleMoveSlide(1)}
+          >
+            下移页
+          </button>
+          <button
+            type="button"
+            className="ed-tb-btn"
+            data-testid="pptx-del-slide-btn"
             disabled={!activeProjSlide || slides.length <= 1}
             onClick={() =>
               activeProjSlide &&
@@ -922,6 +1223,88 @@ export function PptxEditor({ path }: { path: string }) {
                     </label>
                   );
                 })}
+
+              {(activeProjSlide?.objects ?? [])
+                .filter((o) => o.capabilities.includes("edit_table_cell"))
+                .map((obj) => (
+                  <TableCellQuickEditor
+                    key={objectKey(obj)}
+                    obj={obj}
+                    onCommit={(op) => void commitOps([op])}
+                  />
+                ))}
+
+              {(activeProjSlide?.objects ?? [])
+                .filter((o) => o.capabilities.includes("edit_chart_data"))
+                .map((obj) => (
+                  <ChartPointQuickEditor
+                    key={objectKey(obj)}
+                    obj={obj}
+                    onCommit={(op) => void commitOps([op])}
+                  />
+                ))}
+
+              {(activeProjSlide?.objects ?? [])
+                .filter((o) => o.capabilities.length === 0)
+                .map((obj) => (
+                  <div
+                    key={objectKey(obj)}
+                    style={{
+                      padding: "6px 8px",
+                      fontSize: "11px",
+                      color: "var(--muted, #64748b)",
+                      background: "var(--surface-2, #f8fafc)",
+                      borderRadius: "4px",
+                      border: "1px dashed var(--border, #cbd5e1)",
+                    }}
+                  >
+                    受保护对象（原样透传）：{obj.name || obj.refId.kind}
+                  </div>
+                ))}
+
+              {activeProjSlide && (
+                <label
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "4px",
+                    fontSize: "12px",
+                    marginTop: "8px",
+                    paddingTop: "8px",
+                    borderTop: "1px solid var(--border, #e5e7eb)",
+                  }}
+                >
+                  <span style={{ fontWeight: 600 }}>演讲者备注</span>
+                  <textarea
+                    aria-label="演讲者备注"
+                    data-testid="pptx-notes-input"
+                    rows={3}
+                    placeholder="输入本页演讲者备注…"
+                    defaultValue={activeProjSlide.notesText ?? ""}
+                    key={`notes-${activeProjSlide.slidePart}-${rustSnap?.revision ?? 0}`}
+                    onBlur={(e) => {
+                      if (e.target.value !== (activeProjSlide.notesText ?? "")) {
+                        void commitOps([
+                          {
+                            kind: "set_slide_notes",
+                            slidePart: activeProjSlide.slidePart,
+                            text: e.target.value,
+                          },
+                        ]);
+                      }
+                    }}
+                    style={{
+                      width: "100%",
+                      resize: "vertical",
+                      padding: "6px 8px",
+                      fontFamily: "inherit",
+                      fontSize: "12px",
+                      borderRadius: "4px",
+                      border: "1px solid var(--border, #d1d5db)",
+                    }}
+                  />
+                </label>
+              )}
             </aside>
           </>
         )}
