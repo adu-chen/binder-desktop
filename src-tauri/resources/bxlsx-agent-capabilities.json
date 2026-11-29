@@ -30,11 +30,24 @@
     "patchOps": [
       "set_value",
       "set_formula",
+      "set_style",
       "clear"
     ],
+    "sessionLayoutOps": [
+      "ed.xlsx_apply_style",
+      "ed.xlsx_set_merge",
+      "ed.xlsx_set_layout",
+      "ed.xlsx_add_sheet",
+      "ed.xlsx_rename_sheet",
+      "ed.xlsx_delete_sheet"
+    ],
     "supportedFormulaSubset": [
-      "arithmetic(+,-,*,/,parentheses,unary)",
-      "SUM(range,cell,literal)"
+      "arithmetic(+,-,*,/,^,%,&,comparisons,parentheses,unary)",
+      "math_stats(SUM,AVERAGE,MIN,MAX,MEDIAN,LARGE,SMALL,COUNT,COUNTA,COUNTBLANK,COUNTIF,COUNTIFS,SUMIF,AVERAGEIF,SUMIFS,SUMPRODUCT,PRODUCT,ROUND,ROUNDUP,ROUNDDOWN,ABS,INT,SIGN,MOD,POWER,SQRT,PI,EXP,LN,LOG10)",
+      "logic_info(IF,IFS,IFERROR,IFNA,AND,OR,NOT,ISBLANK,ISNUMBER,ISTEXT,ISERROR)",
+      "lookup(VLOOKUP,HLOOKUP,XLOOKUP,INDEX,MATCH,CHOOSE)",
+      "text(LEFT,RIGHT,MID,LEN,TRIM,UPPER,LOWER,CONCAT,CONCATENATE,TEXTJOIN,SUBSTITUTE,FIND,SEARCH,VALUE,REPT)",
+      "date(DATE,YEAR,MONTH,DAY,EDATE)"
     ],
     "guards": {
       "readOnlyOriginalProtected": true,

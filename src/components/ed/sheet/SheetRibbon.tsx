@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { listLocalFonts } from "../../../services/fontService";
 import type { XlsxStyleDef, XlsxStylePatch } from "../../../services/xlsxService";
 import { Sep, TbBtn, ToolbarMenu } from "../edToolbarParts";
 
@@ -43,21 +44,49 @@ const FONT_SIZES: ReadonlyArray<{ label: string; pt: number }> = [
 const SWATCH_COLORS = [
   "#0E0C0A",
   "#374151",
+  "#6B7280",
   "#C24A2A",
   "#B91C1C",
-  "#B58A2E",
+  "#D97706",
   "#2E6F4A",
   "#1D4ED8",
+  "#4338CA",
   "#6D28D9",
+  "#BE185D",
+  "#0F766E",
   "#FFFFFF",
   "#F8F5EC",
+  "#F3F4F6",
   "#FEE2E2",
+  "#FFEDD5",
   "#FEF3C7",
   "#DCFCE7",
   "#DBEAFE",
+  "#E0E7FF",
   "#F3E8FF",
-  "#E5E7EB",
+  "#FCE7F3",
+  "#CCFBF1",
 ] as const;
+
+function adjustDecimalFormat(curFmt: string | undefined, delta: 1 | -1): string {
+  const fmt = (curFmt ?? "").trim();
+  const isPercent = fmt.endsWith("%");
+  const base = isPercent ? fmt.slice(0, -1) : fmt;
+  const dotIdx = base.indexOf(".");
+  let decimals = 0;
+  let prefix = base;
+  if (dotIdx >= 0) {
+    prefix = base.slice(0, dotIdx);
+    const decPart = base.slice(dotIdx + 1);
+    decimals = (decPart.match(/0/g) ?? []).length;
+  } else if (!base || base === "General" || base === "@") {
+    prefix = "#,##0";
+    decimals = 0;
+  }
+  const nextDecimals = Math.max(0, Math.min(6, decimals + delta));
+  const decStr = nextDecimals > 0 ? `.${"0".repeat(nextDecimals)}` : "";
+  return `${prefix}${decStr}${isPercent ? "%" : ""}`;
+}
 
 const NUM_FMT_PRESETS: ReadonlyArray<{ label: string; numFmt: string | null; numFmtId?: number | null }> = [
   { label: "常规", numFmt: null, numFmtId: 0 },
@@ -97,10 +126,12 @@ export interface SheetRibbonProps {
   onSave: () => void;
   onCopy: () => void;
   onCut: () => void;
+  onPaste?: () => void;
   onClearSelection: () => void;
   onToggleFormatPainter: () => void;
   onApplyStyle: (patch: XlsxStylePatch) => void;
   onToggleMerge: () => void;
+  onMutateGrid?: (axis: "row" | "col", delta: number) => void;
   onInsertAutoSum: () => void;
   onInsertFormulaPrefix: (fnName: string) => void;
   onInsertChart: (kind: "bar" | "line" | "pie") => void;
@@ -111,6 +142,9 @@ export interface SheetRibbonProps {
   onSortDesc: () => void;
   onToggleAutoFilter: () => void;
   onClearFilters: () => void;
+  onAddConditionalFormat?: (preset: "data_bar" | "color_scale" | "highlight_gt_zero" | "highlight_lt_zero") => void;
+  onClearConditionalFormats?: () => void;
+  onSetDataValidation?: () => void;
   onExportCsv: () => void;
   onCiteToAgent: () => void;
   onToggleGridlines: () => void;
@@ -156,10 +190,12 @@ export function SheetRibbon({
   onSave,
   onCopy,
   onCut,
+  onPaste,
   onClearSelection,
   onToggleFormatPainter,
   onApplyStyle,
   onToggleMerge,
+  onMutateGrid,
   onInsertAutoSum,
   onInsertFormulaPrefix,
   onInsertChart,
@@ -170,6 +206,9 @@ export function SheetRibbon({
   onSortDesc,
   onToggleAutoFilter,
   onClearFilters,
+  onAddConditionalFormat,
+  onClearConditionalFormats,
+  onSetDataValidation,
   onExportCsv,
   onCiteToAgent,
   onToggleGridlines,
@@ -184,11 +223,27 @@ export function SheetRibbon({
   onNotice,
 }: SheetRibbonProps) {
   const [activeTab, setActiveTab] = useState<SheetRibbonTab>("home");
+  const [fontList, setFontList] = useState<string[]>([...FONT_FAMILIES]);
   void onNotice;
+
+  useEffect(() => {
+    let alive = true;
+    void listLocalFonts()
+      .then((res) => {
+        if (!alive || !res?.length) return;
+        const merged = Array.from(new Set([...FONT_FAMILIES, ...res]));
+        setFontList(merged);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const hasFreeze = freezeRows > 0 || freezeCols > 0;
   const curFont = activeStyle?.fontFamily ?? "PingFang SC";
   const curSize = activeStyle?.fontSize ?? 11;
+  const displayFonts = fontList.includes(curFont) ? fontList : [curFont, ...fontList];
 
   return (
     <div
@@ -318,6 +373,7 @@ export function SheetRibbon({
       >
         {activeTab === "home" && (
           <>
+            {onPaste && <TbBtn title="粘贴剪贴板内容 (⌘V)" onClick={onPaste}>粘贴</TbBtn>}
             <TbBtn title="复制选区 (⌘C)" onClick={onCopy}>复制</TbBtn>
             <TbBtn title="剪切选区 (⌘X)" onClick={onCut}>剪切</TbBtn>
             <TbBtn
@@ -331,15 +387,15 @@ export function SheetRibbon({
 
             <Sep />
 
-            {/* 字体 & 字号 */}
+            {/* 字体 & 字号（接入本机字体库） */}
             <select
               aria-label="字体"
               className="ed-tb-select"
-              value={FONT_FAMILIES.includes(curFont as (typeof FONT_FAMILIES)[number]) ? curFont : "PingFang SC"}
+              value={curFont}
               onChange={(e) => onApplyStyle({ fontFamily: e.target.value })}
-              style={{ height: "24px", fontSize: "12px", maxWidth: "112px" }}
+              style={{ height: "24px", fontSize: "12px", maxWidth: "118px" }}
             >
-              {FONT_FAMILIES.map((f) => (
+              {displayFonts.map((f) => (
                 <option key={f} value={f}>{f}</option>
               ))}
             </select>
@@ -384,49 +440,132 @@ export function SheetRibbon({
               <s>S</s>
             </TbBtn>
 
-            {/* 边框预设 */}
-            <ToolbarMenu label="边框" title="单元格边框预设">
+            {/* 边框预设（支持 OOXML 线型与颜色） */}
+            <ToolbarMenu label="边框" title="单元格边框线型与颜色">
               <button
                 type="button"
                 className="ed-tb-btn"
                 onClick={() =>
-                  onApplyStyle({ borderTop: true, borderRight: true, borderBottom: true, borderLeft: true })
+                  onApplyStyle({
+                    borderTopStyle: "thin",
+                    borderRightStyle: "thin",
+                    borderBottomStyle: "thin",
+                    borderLeftStyle: "thin",
+                  })
                 }
               >
-                所有框线
+                所有框线（细线）
               </button>
               <button
                 type="button"
                 className="ed-tb-btn"
                 onClick={() =>
-                  onApplyStyle({ borderTop: true, borderRight: false, borderBottom: true, borderLeft: false })
+                  onApplyStyle({
+                    borderTopStyle: "thick",
+                    borderRightStyle: "thick",
+                    borderBottomStyle: "thick",
+                    borderLeftStyle: "thick",
+                  })
                 }
               >
-                上下框线
+                粗外框线（thick）
               </button>
               <button
                 type="button"
                 className="ed-tb-btn"
                 onClick={() =>
-                  onApplyStyle({ borderTop: false, borderRight: false, borderBottom: true, borderLeft: false })
+                  onApplyStyle({
+                    borderTopStyle: "thin",
+                    borderRightStyle: null,
+                    borderBottomStyle: "double",
+                    borderLeftStyle: null,
+                  })
                 }
               >
-                底部框线
+                上细下双底框（财务合计）
               </button>
               <button
                 type="button"
                 className="ed-tb-btn"
                 onClick={() =>
-                  onApplyStyle({ borderTop: false, borderRight: false, borderBottom: false, borderLeft: false })
+                  onApplyStyle({
+                    borderTopStyle: "dashed",
+                    borderRightStyle: "dashed",
+                    borderBottomStyle: "dashed",
+                    borderLeftStyle: "dashed",
+                  })
+                }
+              >
+                虚线框（dashed）
+              </button>
+              <button
+                type="button"
+                className="ed-tb-btn"
+                onClick={() =>
+                  onApplyStyle({
+                    borderTopStyle: "dotted",
+                    borderRightStyle: "dotted",
+                    borderBottomStyle: "dotted",
+                    borderLeftStyle: "dotted",
+                  })
+                }
+              >
+                点线框（dotted）
+              </button>
+              <button
+                type="button"
+                className="ed-tb-btn"
+                onClick={() =>
+                  onApplyStyle({
+                    borderTopStyle: null,
+                    borderRightStyle: null,
+                    borderBottomStyle: "thin",
+                    borderLeftStyle: null,
+                  })
+                }
+              >
+                底部细框线
+              </button>
+              <button
+                type="button"
+                className="ed-tb-btn"
+                onClick={() =>
+                  onApplyStyle({
+                    borderTopStyle: null,
+                    borderRightStyle: null,
+                    borderBottomStyle: null,
+                    borderLeftStyle: null,
+                  })
                 }
               >
                 无框线
               </button>
+              <div style={{ padding: "4px", borderTop: "1px solid var(--rule)", marginTop: "4px" }}>
+                <div style={{ fontSize: "10px", color: "var(--ink-muted)", marginBottom: "4px" }}>边框颜色</div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 18px)", gap: "4px" }}>
+                  {SWATCH_COLORS.slice(0, 12).map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      title={hex}
+                      onClick={() => onApplyStyle({ borderColor: hex })}
+                      style={{
+                        width: "18px",
+                        height: "18px",
+                        border: "1px solid var(--rule-strong)",
+                        background: hex,
+                        cursor: "pointer",
+                        borderRadius: "2px",
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
             </ToolbarMenu>
 
             {/* 填充色 */}
             <ToolbarMenu label="填充" title="单元格填充颜色">
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(8, 18px)", gap: "4px", padding: "4px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 18px)", gap: "4px", padding: "4px" }}>
                 {SWATCH_COLORS.map((hex) => (
                   <button
                     key={hex}
@@ -455,8 +594,8 @@ export function SheetRibbon({
 
             {/* 字体颜色 */}
             <ToolbarMenu label="字色" title="文字颜色">
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(8, 18px)", gap: "4px", padding: "4px" }}>
-                {SWATCH_COLORS.slice(0, 8).map((hex) => (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 18px)", gap: "4px", padding: "4px" }}>
+                {SWATCH_COLORS.slice(0, 12).map((hex) => (
                   <button
                     key={hex}
                     type="button"
@@ -484,7 +623,7 @@ export function SheetRibbon({
 
             <Sep />
 
-            {/* 对齐 + 换行 + 合并居中 */}
+            {/* 水平 + 垂直对齐 + 换行 + 合并居中 */}
             <TbBtn
               title="左对齐"
               active={activeStyle?.hAlign === "left"}
@@ -507,6 +646,27 @@ export function SheetRibbon({
               右
             </TbBtn>
             <TbBtn
+              title="顶端对齐"
+              active={activeStyle?.vAlign === "top"}
+              onClick={() => onApplyStyle({ vAlign: "top" })}
+            >
+              顶
+            </TbBtn>
+            <TbBtn
+              title="垂直居中"
+              active={!activeStyle?.vAlign || activeStyle?.vAlign === "center"}
+              onClick={() => onApplyStyle({ vAlign: "center" })}
+            >
+              垂中
+            </TbBtn>
+            <TbBtn
+              title="底端对齐"
+              active={activeStyle?.vAlign === "bottom"}
+              onClick={() => onApplyStyle({ vAlign: "bottom" })}
+            >
+              底
+            </TbBtn>
+            <TbBtn
               title="自动换行"
               active={Boolean(activeStyle?.wrapText)}
               onClick={() => onApplyStyle({ wrapText: !activeStyle?.wrapText })}
@@ -523,7 +683,7 @@ export function SheetRibbon({
 
             <Sep />
 
-            {/* 数字格式 */}
+            {/* 数字格式 + 增减小数位 */}
             <ToolbarMenu label="数字格式" title="设置数字与日期显示格式">
               {NUM_FMT_PRESETS.map((p) => (
                 <button
@@ -550,6 +710,38 @@ export function SheetRibbon({
             <TbBtn title="千分位格式 (#,##0.00)" onClick={() => onApplyStyle({ numFmt: "#,##0.00" })}>
               ,
             </TbBtn>
+            <TbBtn
+              title="增加小数位数"
+              onClick={() => onApplyStyle({ numFmt: adjustDecimalFormat(activeStyle?.numFmt, 1) })}
+            >
+              .0+
+            </TbBtn>
+            <TbBtn
+              title="减少小数位数"
+              onClick={() => onApplyStyle({ numFmt: adjustDecimalFormat(activeStyle?.numFmt, -1) })}
+            >
+              .0-
+            </TbBtn>
+
+            {onMutateGrid && (
+              <>
+                <Sep />
+                <ToolbarMenu label="行列" title="插入或删除行/列（自动移位公式引用）">
+                  <button type="button" className="ed-tb-btn" onClick={() => onMutateGrid("row", 1)}>
+                    在上方插入行
+                  </button>
+                  <button type="button" className="ed-tb-btn" onClick={() => onMutateGrid("row", -1)}>
+                    删除当前行
+                  </button>
+                  <button type="button" className="ed-tb-btn" onClick={() => onMutateGrid("col", 1)}>
+                    在左侧插入列
+                  </button>
+                  <button type="button" className="ed-tb-btn" onClick={() => onMutateGrid("col", -1)}>
+                    删除当前列
+                  </button>
+                </ToolbarMenu>
+              </>
+            )}
 
             <Sep />
             <TbBtn title="对当前选区下方/右侧插入自动求和 =SUM(...)" onClick={onInsertAutoSum}>
@@ -633,6 +825,55 @@ export function SheetRibbon({
             {hasActiveFilters && (
               <TbBtn title="清除全部列筛选条件" onClick={onClearFilters}>
                 清除筛选
+              </TbBtn>
+            )}
+            {onAddConditionalFormat && (
+              <>
+                <Sep />
+                <ToolbarMenu label="条件格式" title="对当前选区应用数据条、三色阶或突出显示规则">
+                  <button
+                    type="button"
+                    className="ed-tb-btn"
+                    onClick={() => onAddConditionalFormat("data_bar")}
+                  >
+                    数据条（锈红比例条）
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-tb-btn"
+                    onClick={() => onAddConditionalFormat("color_scale")}
+                  >
+                    三色阶（红 → 琥珀 → 绿）
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-tb-btn"
+                    onClick={() => onAddConditionalFormat("highlight_gt_zero")}
+                  >
+                    突出显示 &gt; 0（绿色）
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-tb-btn"
+                    onClick={() => onAddConditionalFormat("highlight_lt_zero")}
+                  >
+                    突出显示 &lt; 0（红色警示）
+                  </button>
+                  {onClearConditionalFormats && (
+                    <button
+                      type="button"
+                      className="ed-tb-btn"
+                      onClick={onClearConditionalFormats}
+                    >
+                      清除当前表条件格式
+                    </button>
+                  )}
+                </ToolbarMenu>
+              </>
+            )}
+            {onSetDataValidation && (
+              <TbBtn title="为当前选区设置下拉列表数据验证" onClick={onSetDataValidation}>
+                数据验证
               </TbBtn>
             )}
             <Sep />

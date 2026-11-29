@@ -5,8 +5,12 @@ import { formatCellForCanvas } from "./model/NumFmtEngine";
 import {
   buildAutoSumPatches,
   buildFillHandlePatches,
+  buildMatrixPastePatches,
+  extractFormulaRefHighlights,
+  findDataBoundary,
   parseA1Address,
   parseTsvToPatches,
+  serializeSelectionToHtml,
   serializeSelectionToTsv,
   shiftFormulaReferences,
 } from "./interaction/SheetInteractionUtils";
@@ -19,6 +23,7 @@ import {
   serializeSheetToCsv,
 } from "./interaction/SheetDataOps";
 import { extractChartSeries } from "../components/ed/sheet/overlays/FloatingChartLayer";
+import { evaluateConditionalFormats, rangeContainsCell } from "./model/ConditionalFormatting";
 
 // covers: BR-ED-DATA-011
 // covers: BR-DOC-DATA-004
@@ -212,5 +217,84 @@ describe("BXlsx M0-M2 Canvas 表格内核（LayoutIndex / TileCache / NumFmt / F
     expect(chart.seriesNames).toEqual(["单价"]);
     expect(chart.labels).toEqual(["服务器", "网线", "交换机"]);
     expect(chart.series).toEqual([[300, 50, 180]]);
+  });
+
+  it("S2 公式彩色引用提取、⌘+方向跳数据边界与 HTML/选择性粘贴", () => {
+    const refs = extractFormulaRefHighlights("=SUM(A1:B3)+$C$5+IF(D1>0,\"E1\",A1:B3)");
+    expect(refs.map((r) => r.range)).toEqual([
+      { startRow: 0, endRow: 2, startCol: 0, endCol: 1 },
+      { startRow: 4, endRow: 4, startCol: 2, endCol: 2 },
+      { startRow: 0, endRow: 0, startCol: 3, endCol: 3 },
+    ]);
+
+    const model = new SheetDataModel("1", []);
+    model.mergeRangeResult([
+      { row: 0, col: 0, address: "A1", value: { kind: "number", value: 1 } },
+      { row: 1, col: 0, address: "A2", value: { kind: "number", value: 2 } },
+      { row: 2, col: 0, address: "A3", value: { kind: "number", value: 3 } },
+      { row: 6, col: 0, address: "A7", value: { kind: "number", value: 9 } },
+    ]);
+    // 连续区起点向下跳到最后一个非空格 A3 (row 2)
+    expect(findDataBoundary(model, 50, 20, 0, 0, 1, 0)).toEqual({ row: 2, col: 0 });
+    // 从 A3 跨空白跳到下一个非空格 A7 (row 6)
+    expect(findDataBoundary(model, 50, 20, 2, 0, 1, 0)).toEqual({ row: 6, col: 0 });
+
+    const html = serializeSelectionToHtml(model, { startRow: 0, endRow: 1, startCol: 0, endCol: 0 });
+    expect(html).toContain("<table><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table>");
+
+    const transposed = buildMatrixPastePatches(
+      "1",
+      0,
+      0,
+      [
+        ["A", "B"],
+        ["=1+2", "D"],
+      ],
+      { valuesOnly: true, transpose: true },
+    );
+    expect(transposed).toContainEqual({
+      sheetId: "1",
+      row: 0,
+      col: 1,
+      op: "set_value",
+      value: { kind: "text", value: "1+2" },
+    });
+  });
+
+  it("S3 条件格式（数据条 / 三色阶 / 突出显示）与区域包含判定", () => {
+    const model = new SheetDataModel("1", []);
+    model.mergeRangeResult([
+      { row: 0, col: 0, address: "A1", value: { kind: "number", value: -10 } },
+      { row: 1, col: 0, address: "A2", value: { kind: "number", value: 50 } },
+      { row: 2, col: 0, address: "A3", value: { kind: "number", value: 110 } },
+    ]);
+    const range = { startRow: 0, endRow: 2, startCol: 0, endCol: 0 };
+    expect(rangeContainsCell(range, 1, 0)).toBe(true);
+    expect(rangeContainsCell(range, 3, 0)).toBe(false);
+
+    const visuals = evaluateConditionalFormats(model, [
+      { id: "r1", sheetId: "1", range, kind: "data_bar", color: "#C24A2A" },
+      {
+        id: "r2",
+        sheetId: "1",
+        range,
+        kind: "color_scale",
+        lowColor: "#FEE2E2",
+        midColor: "#FEF3C7",
+        highColor: "#DCFCE7",
+      },
+      {
+        id: "r3",
+        sheetId: "1",
+        range,
+        kind: "highlight_lt",
+        threshold: 0,
+        bgColor: "#FEE2E2",
+        textColor: "#991B1B",
+      },
+    ]);
+    expect(visuals.get("2:0")?.barRatio).toBe(1);
+    expect(visuals.get("2:0")?.bgColor).toBe("#dcfce7");
+    expect(visuals.get("0:0")?.textColor).toBe("#991B1B");
   });
 });

@@ -104,6 +104,33 @@ pub struct XlsxSheetMeta {
     /// 0-based 行号 -> 自定义行高 pt（解析自 `<row ht>`）。
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub row_heights: HashMap<u32, f64>,
+    /// 冻结顶部行数（解析自 `<sheetViews><sheetView><pane ySplit="..."/>`）。
+    #[serde(default)]
+    pub freeze_row: u32,
+    /// 冻结左侧列数（解析自 `<sheetViews><sheetView><pane xSplit="..."/>`）。
+    #[serde(default)]
+    pub freeze_col: u32,
+}
+
+/// 工作表布局增量覆写（列宽、行高、冻结窗格），在显式保存时写回对应 `sheetN.xml`。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxSheetLayoutOverride {
+    #[serde(default)]
+    pub col_widths: HashMap<u32, f64>,
+    #[serde(default)]
+    pub row_heights: HashMap<u32, f64>,
+    pub freeze_row: Option<u32>,
+    pub freeze_col: Option<u32>,
+}
+
+impl XlsxSheetLayoutOverride {
+    pub fn is_empty(&self) -> bool {
+        self.col_widths.is_empty()
+            && self.row_heights.is_empty()
+            && self.freeze_row.is_none()
+            && self.freeze_col.is_none()
+    }
 }
 
 /// 工作簿概览元数据。
@@ -799,6 +826,7 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
         let (row_count, col_count, protected, merges) = inspect_worksheet_xml(&xml)?;
         let (col_widths, row_heights) =
             crate::doc::xlsx_styles::parse_sheet_dimensions_layout(&xml);
+        let (freeze_row, freeze_col) = crate::doc::xlsx_styles::parse_sheet_freeze_panes(&xml);
         sheets.push(XlsxSheetMeta {
             sheet_id,
             name,
@@ -809,6 +837,8 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
             merges,
             col_widths,
             row_heights,
+            freeze_row,
+            freeze_col,
         });
     }
 
@@ -1344,6 +1374,158 @@ fn patch_worksheet_merge_cells(xml: &[u8], merges: &[XlsxMergeRange]) -> Vec<u8>
         } else if let Some(pos) = text.rfind("</worksheet>") {
             text.insert_str(pos, &new_block);
         }
+    }
+    text.into_bytes()
+}
+
+/// 更新工作表 XML 的 `<cols>`（列宽覆写与既有列宽合并，按列号升序写出）。
+fn patch_worksheet_cols(xml: &[u8], col_widths: &HashMap<u32, f64>) -> Vec<u8> {
+    if col_widths.is_empty() {
+        return xml.to_vec();
+    }
+    let (mut merged, _) = crate::doc::xlsx_styles::parse_sheet_dimensions_layout(xml);
+    for (&col_idx, &w) in col_widths {
+        if w > 0.0 && w.is_finite() {
+            merged.insert(col_idx, w);
+        }
+    }
+    let mut ordered: Vec<(u32, f64)> = merged.into_iter().collect();
+    ordered.sort_by_key(|(c, _)| *c);
+    let mut cols_xml = String::from("<cols>");
+    for (c0, w) in ordered {
+        let c1 = c0 + 1;
+        cols_xml.push_str(&format!(
+            "<col min=\"{c1}\" max=\"{c1}\" width=\"{w:.2}\" customWidth=\"1\"/>"
+        ));
+    }
+    cols_xml.push_str("</cols>");
+
+    let mut text = String::from_utf8_lossy(xml).into_owned();
+    if let Some(start) = text.find("<cols") {
+        if let Some(end_rel) = text[start..].find("</cols>") {
+            let end = start + end_rel + "</cols>".len();
+            text.replace_range(start..end, &cols_xml);
+            return text.into_bytes();
+        }
+        if let Some(empty_rel) = text[start..].find("/>") {
+            let end = start + empty_rel + 2;
+            text.replace_range(start..end, &cols_xml);
+            return text.into_bytes();
+        }
+    }
+    if let Some(pos) = text.find("<sheetData") {
+        text.insert_str(pos, &cols_xml);
+    }
+    text.into_bytes()
+}
+
+/// 更新工作表 XML 中各 `<row r="N">` 的 `ht` 与 `customHeight="1"` 属性。
+fn patch_worksheet_row_heights(xml: &[u8], row_heights: &HashMap<u32, f64>) -> Vec<u8> {
+    if row_heights.is_empty() {
+        return xml.to_vec();
+    }
+    let mut text = String::from_utf8_lossy(xml).into_owned();
+    let mut missing_rows: Vec<(u32, f64)> = Vec::new();
+    for (&row0, &ht) in row_heights {
+        if !(ht > 0.0 && ht.is_finite()) {
+            continue;
+        }
+        let row1 = row0 + 1;
+        let needle = format!("<row r=\"{row1}\"");
+        if let Some(start) = text.find(&needle) {
+            if let Some(gt_rel) = text[start..].find('>') {
+                let tag_end = start + gt_rel;
+                let mut open = text[start..tag_end].to_string();
+                if let Some(ht_pos) = open.find(" ht=\"") {
+                    let val_start = ht_pos + 5;
+                    if let Some(q_rel) = open[val_start..].find('"') {
+                        open.replace_range(val_start..val_start + q_rel, &format!("{ht:.2}"));
+                    }
+                } else {
+                    let ins = if open.ends_with('/') { open.len() - 1 } else { open.len() };
+                    open.insert_str(ins, &format!(" ht=\"{ht:.2}\""));
+                }
+                if !open.contains("customHeight=") {
+                    let ins = if open.ends_with('/') { open.len() - 1 } else { open.len() };
+                    open.insert_str(ins, " customHeight=\"1\"");
+                }
+                text.replace_range(start..tag_end, &open);
+                continue;
+            }
+        }
+        missing_rows.push((row1, ht));
+    }
+    if !missing_rows.is_empty() {
+        missing_rows.sort_by_key(|(r, _)| *r);
+        let mut extra = String::new();
+        for (row1, ht) in missing_rows {
+            extra.push_str(&format!("<row r=\"{row1}\" ht=\"{ht:.2}\" customHeight=\"1\"/>"));
+        }
+        if let Some(pos) = text.find("</sheetData>") {
+            text.insert_str(pos, &extra);
+        }
+    }
+    text.into_bytes()
+}
+
+/// 更新工作表 XML 的 `<sheetViews><sheetView><pane .../></sheetView></sheetViews>` 冻结窗格定义。
+fn patch_worksheet_freeze_panes(xml: &[u8], freeze_row: u32, freeze_col: u32) -> Vec<u8> {
+    let mut text = String::from_utf8_lossy(xml).into_owned();
+    let pane_xml = if freeze_row == 0 && freeze_col == 0 {
+        String::new()
+    } else {
+        let top_left = format_a1(freeze_row, freeze_col);
+        let active_pane = match (freeze_row > 0, freeze_col > 0) {
+            (true, true) => "bottomRight",
+            (true, false) => "bottomLeft",
+            (false, true) => "topRight",
+            (false, false) => "topLeft",
+        };
+        let mut attrs = String::new();
+        if freeze_col > 0 {
+            attrs.push_str(&format!(" xSplit=\"{freeze_col}\""));
+        }
+        if freeze_row > 0 {
+            attrs.push_str(&format!(" ySplit=\"{freeze_row}\""));
+        }
+        format!(
+            "<pane{attrs} topLeftCell=\"{top_left}\" activePane=\"{active_pane}\" state=\"frozen\"/>"
+        )
+    };
+
+    // 先清理既有 <pane .../>
+    if let Some(p_start) = text.find("<pane") {
+        if let Some(p_end_rel) = text[p_start..].find("/>") {
+            let p_end = p_start + p_end_rel + 2;
+            text.replace_range(p_start..p_end, &pane_xml);
+            return text.into_bytes();
+        }
+    }
+    if pane_xml.is_empty() {
+        return text.into_bytes();
+    }
+    // 插入到 <sheetView ...> 内或新建 <sheetViews>
+    if let Some(sv_start) = text.find("<sheetView") {
+        if let Some(gt_rel) = text[sv_start..].find('>') {
+            let gt = sv_start + gt_rel;
+            if text.as_bytes().get(gt.saturating_sub(1)) == Some(&b'/') {
+                // 自闭合 <sheetView .../> 展开为含 <pane/> 的双标签
+                let open = &text[sv_start..gt - 1];
+                let expanded = format!("{open}>{pane_xml}</sheetView>");
+                text.replace_range(sv_start..=gt, &expanded);
+            } else {
+                text.insert_str(gt + 1, &pane_xml);
+            }
+            return text.into_bytes();
+        }
+    }
+    let views_xml = format!(
+        "<sheetViews><sheetView workbookViewId=\"0\">{pane_xml}</sheetView></sheetViews>"
+    );
+    if let Some(pos) = text.find("<cols") {
+        text.insert_str(pos, &views_xml);
+    } else if let Some(pos) = text.find("<sheetData") {
+        text.insert_str(pos, &views_xml);
     }
     text.into_bytes()
 }
@@ -1945,17 +2127,23 @@ pub fn apply_cell_patches_to_bytes(
     source_bytes: &[u8],
     patches: &[XlsxCellPatch],
 ) -> Result<(Vec<u8>, XlsxPatchReport), IpcError> {
-    apply_workbook_edits_to_bytes(source_bytes, patches, &[], &HashMap::new())
+    apply_workbook_edits_to_bytes(source_bytes, patches, &[], &HashMap::new(), &HashMap::new())
 }
 
-/// 对标准 XLSX 原包应用单元格补丁、新增样式（`xl/styles.xml` 增量追加）与合并区变更并执行 ECMA-376 + 读回硬校验。
+/// 对标准 XLSX 原包应用单元格补丁、新增样式（`xl/styles.xml` 增量追加）、合并区变更与布局覆写（列宽/行高/冻结窗格）并执行 ECMA-376 + 读回硬校验。
 pub fn apply_workbook_edits_to_bytes(
     source_bytes: &[u8],
     patches: &[XlsxCellPatch],
     appended_styles: &[crate::doc::xlsx_styles::XlsxStyleDef],
     merge_overrides: &HashMap<String, Vec<XlsxMergeRange>>,
+    layout_overrides: &HashMap<String, XlsxSheetLayoutOverride>,
 ) -> Result<(Vec<u8>, XlsxPatchReport), IpcError> {
-    if patches.is_empty() && appended_styles.is_empty() && merge_overrides.is_empty() {
+    let has_layout_override = layout_overrides.values().any(|l| !l.is_empty());
+    if patches.is_empty()
+        && appended_styles.is_empty()
+        && merge_overrides.is_empty()
+        && !has_layout_override
+    {
         return Err(IpcError::new(
             "DOC_XLSX_EMPTY_PATCH_BATCH",
             "补丁批次为空，无需写回",
@@ -1971,8 +2159,10 @@ pub fn apply_workbook_edits_to_bytes(
         .map(|s| (s.sheet_id.as_str(), s))
         .collect();
 
-    // 按 part_path → row → col 聚合（同格后项覆盖前项），同时完成能力/越界/保护/合并区校验
+    // 按 part_path → row → col 分离内容补丁与纯样式补丁（避免同一次保存中 SetStyle 覆盖先前未落盘的 SetValue/SetFormula）
     let mut patches_by_part: HashMap<String, BTreeMap<u32, BTreeMap<u32, XlsxCellPatchOp>>> =
+        HashMap::new();
+    let mut style_patches_by_part: HashMap<String, BTreeMap<u32, BTreeMap<u32, XlsxCellPatchOp>>> =
         HashMap::new();
     let mut final_expected: HashMap<(String, u32, u32), XlsxCellPatchOp> = HashMap::new();
 
@@ -2051,16 +2241,28 @@ pub fn apply_workbook_edits_to_bytes(
             }
         }
 
-        patches_by_part
-            .entry(meta.part_path.clone())
-            .or_default()
-            .entry(patch.row)
-            .or_default()
-            .insert(patch.col, patch.action.clone());
-        final_expected.insert(
-            (patch.sheet_id.clone(), patch.row, patch.col),
-            patch.action.clone(),
-        );
+        if matches!(patch.action, XlsxCellPatchOp::SetStyle { .. }) {
+            style_patches_by_part
+                .entry(meta.part_path.clone())
+                .or_default()
+                .entry(patch.row)
+                .or_default()
+                .insert(patch.col, patch.action.clone());
+            final_expected
+                .entry((patch.sheet_id.clone(), patch.row, patch.col))
+                .or_insert_with(|| patch.action.clone());
+        } else {
+            patches_by_part
+                .entry(meta.part_path.clone())
+                .or_default()
+                .entry(patch.row)
+                .or_default()
+                .insert(patch.col, patch.action.clone());
+            final_expected.insert(
+                (patch.sheet_id.clone(), patch.row, patch.col),
+                patch.action.clone(),
+            );
+        }
     }
 
     let mut archive = open_and_validate_zip(source_bytes)?;
@@ -2088,7 +2290,12 @@ pub fn apply_workbook_edits_to_bytes(
                 continue;
             }
 
-            if patches_by_part.contains_key(&name) || merge_overrides.contains_key(&name) {
+            let sheet_layout = layout_overrides.get(&name).filter(|l| !l.is_empty());
+            if patches_by_part.contains_key(&name)
+                || style_patches_by_part.contains_key(&name)
+                || merge_overrides.contains_key(&name)
+                || sheet_layout.is_some()
+            {
                 let options = FileOptions::default()
                     .compression_method(entry.compression())
                     .last_modified_time(entry.last_modified());
@@ -2108,8 +2315,28 @@ pub fn apply_workbook_edits_to_bytes(
                 } else {
                     xml
                 };
+                if let Some(style_row_map) = style_patches_by_part.get(&name) {
+                    let (px, inv) = patch_worksheet_xml(&patched_xml, style_row_map)?;
+                    total_invalidated_caches += inv;
+                    patched_xml = px;
+                }
                 if let Some(merges) = merge_overrides.get(&name) {
                     patched_xml = patch_worksheet_merge_cells(&patched_xml, merges);
+                }
+                if let Some(lo) = sheet_layout {
+                    if !lo.col_widths.is_empty() {
+                        patched_xml = patch_worksheet_cols(&patched_xml, &lo.col_widths);
+                    }
+                    if !lo.row_heights.is_empty() {
+                        patched_xml = patch_worksheet_row_heights(&patched_xml, &lo.row_heights);
+                    }
+                    if lo.freeze_row.is_some() || lo.freeze_col.is_some() {
+                        let (cur_fr, cur_fc) =
+                            crate::doc::xlsx_styles::parse_sheet_freeze_panes(&patched_xml);
+                        let fr = lo.freeze_row.unwrap_or(cur_fr);
+                        let fc = lo.freeze_col.unwrap_or(cur_fc);
+                        patched_xml = patch_worksheet_freeze_panes(&patched_xml, fr, fc);
+                    }
                 }
                 writer.start_file(&name, options).map_err(|e| {
                     IpcError::new(
@@ -2766,6 +2993,231 @@ pub fn delete_sheet_from_bytes(source_bytes: &[u8], sheet_id: &str) -> Result<Ve
                 })?;
                 writer.write_all(out.as_bytes()).map_err(|e| {
                     IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入 [Content_Types].xml 内容失败: {e}"), true, false)
+                })?;
+            } else {
+                writer.raw_copy_file(entry).map_err(|e| {
+                    IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("透传部件 {name} 失败: {e}"), true, false)
+                })?;
+            }
+        }
+        writer.finish().map_err(|e| {
+            IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("封装 ZIP 失败: {e}"), true, false)
+        })?;
+    }
+    let out_bytes = out_buf.into_inner();
+    crate::doc::xlsx_validator::validate_xlsx_bytes(&out_bytes)?;
+    Ok(out_bytes)
+}
+
+/// 在指定工作表中插入或删除行/列（`delta > 0` 插入，`delta < 0` 删除），
+/// 同步移位所有单元格坐标、公式引用（`shift_formula_for_row_col_edit`）与合并区，并执行 ECMA-376 硬校验。
+pub fn mutate_rows_or_cols_in_bytes(
+    source_bytes: &[u8],
+    sheet_id: &str,
+    is_row: bool,
+    at_index: u32,
+    delta: i32,
+) -> Result<Vec<u8>, IpcError> {
+    if delta == 0 {
+        return Ok(source_bytes.to_vec());
+    }
+    let overview = inspect_workbook_bytes(source_bytes)?;
+    let sheet = overview
+        .sheets
+        .iter()
+        .find(|s| s.sheet_id == sheet_id)
+        .ok_or_else(|| IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "工作表不存在", false, false))?;
+    if sheet.protected {
+        return Err(IpcError::new(
+            "DOC_XLSX_SHEET_PROTECTED",
+            &format!("工作表「{}」受保护，拒绝插删行列", sheet.name),
+            false,
+            false,
+        ));
+    }
+
+    let range = read_range_from_bytes(
+        source_bytes,
+        sheet_id,
+        0,
+        sheet.row_count.max(at_index + 1),
+        0,
+        sheet.col_count.max(at_index + 1),
+        250_000,
+    )?;
+
+    // 1. 重建移位后的按行分组单元格
+    let mut rows_map: BTreeMap<u32, Vec<XlsxCell>> = BTreeMap::new();
+    for mut cell in range.cells {
+        let (r, c) = (cell.row, cell.col);
+        let mut next_r = r as i64;
+        let mut next_c = c as i64;
+        let mut drop_cell = false;
+        if is_row {
+            if delta > 0 && r >= at_index {
+                next_r += delta as i64;
+            } else if delta < 0 {
+                let del_end = at_index as i64 + (-delta) as i64;
+                if (r as i64) >= at_index as i64 && (r as i64) < del_end {
+                    drop_cell = true;
+                } else if (r as i64) >= del_end {
+                    next_r += delta as i64;
+                }
+            }
+        } else if delta > 0 && c >= at_index {
+            next_c += delta as i64;
+        } else if delta < 0 {
+            let del_end = at_index as i64 + (-delta) as i64;
+            if (c as i64) >= at_index as i64 && (c as i64) < del_end {
+                drop_cell = true;
+            } else if (c as i64) >= del_end {
+                next_c += delta as i64;
+            }
+        }
+        if drop_cell || next_r < 0 || next_c < 0 || next_r >= MAX_XLSX_ROWS as i64 || next_c >= MAX_XLSX_COLS as i64 {
+            continue;
+        }
+        cell.row = next_r as u32;
+        cell.col = next_c as u32;
+        cell.address = format_a1(cell.row, cell.col);
+        if let Some(ref f) = cell.formula {
+            cell.formula = Some(crate::doc::xlsx_formula::shift_formula_for_row_col_edit(
+                f, is_row, at_index, delta,
+            ));
+        }
+        rows_map.entry(cell.row).or_default().push(cell);
+    }
+
+    let mut sheet_data_xml = String::from("<sheetData>");
+    for (row0, mut row_cells) in rows_map {
+        row_cells.sort_by_key(|c| c.col);
+        let row1 = row0 + 1;
+        sheet_data_xml.push_str(&format!("<row r=\"{row1}\">"));
+        for cell in row_cells {
+            let style_attr = cell.style_index.map(|s| s.to_string());
+            let op = if let Some(ref f) = cell.formula {
+                XlsxCellPatchOp::SetFormula { formula: f.clone() }
+            } else if matches!(cell.value, XlsxCellValue::Empty) {
+                if let Some(si) = cell.style_index {
+                    XlsxCellPatchOp::SetStyle { style_index: si }
+                } else {
+                    continue;
+                }
+            } else {
+                XlsxCellPatchOp::SetValue {
+                    value: cell.value.clone(),
+                }
+            };
+            if let Some(cell_xml) = serialize_cell_xml("", cell.row, cell.col, style_attr.as_deref(), &op) {
+                sheet_data_xml.push_str(&cell_xml);
+            }
+        }
+        sheet_data_xml.push_str("</row>");
+    }
+    sheet_data_xml.push_str("</sheetData>");
+
+    // 2. 移位合并区
+    let mut shifted_merges: Vec<XlsxMergeRange> = Vec::new();
+    for m in &sheet.merges {
+        let mut r0 = m.start_row as i64;
+        let mut r1 = m.end_row as i64;
+        let mut c0 = m.start_col as i64;
+        let mut c1 = m.end_col as i64;
+        if is_row {
+            if delta > 0 {
+                if r0 >= at_index as i64 {
+                    r0 += delta as i64;
+                }
+                if r1 >= at_index as i64 {
+                    r1 += delta as i64;
+                }
+            } else {
+                let del_start = at_index as i64;
+                let del_end = del_start + (-delta) as i64;
+                if r0 >= del_start && r1 < del_end {
+                    continue;
+                }
+                if r0 >= del_end {
+                    r0 += delta as i64;
+                } else if r0 >= del_start {
+                    r0 = del_start;
+                }
+                if r1 >= del_end {
+                    r1 += delta as i64;
+                } else if r1 >= del_start {
+                    r1 = del_start - 1;
+                }
+            }
+        } else if delta > 0 {
+            if c0 >= at_index as i64 {
+                c0 += delta as i64;
+            }
+            if c1 >= at_index as i64 {
+                c1 += delta as i64;
+            }
+        } else {
+            let del_start = at_index as i64;
+            let del_end = del_start + (-delta) as i64;
+            if c0 >= del_start && c1 < del_end {
+                continue;
+            }
+            if c0 >= del_end {
+                c0 += delta as i64;
+            } else if c0 >= del_start {
+                c0 = del_start;
+            }
+            if c1 >= del_end {
+                c1 += delta as i64;
+            } else if c1 >= del_start {
+                c1 = del_start - 1;
+            }
+        }
+        if r0 >= 0 && c0 >= 0 && r1 >= r0 && c1 >= c0 && (r1 > r0 || c1 > c0) {
+            let (sr, sc, er, ec) = (r0 as u32, c0 as u32, r1 as u32, c1 as u32);
+            shifted_merges.push(XlsxMergeRange {
+                start_row: sr,
+                start_col: sc,
+                end_row: er,
+                end_col: ec,
+                ref_a1: format!("{}:{}", format_a1(sr, sc), format_a1(er, ec)),
+            });
+        }
+    }
+
+    // 3. 写回目标 sheetN.xml，透传其他 ZIP 部件
+    let target_part = sheet.part_path.clone();
+    let mut archive = open_and_validate_zip(source_bytes)?;
+    let mut out_buf = Cursor::new(Vec::with_capacity(source_bytes.len() + 2048));
+    {
+        let mut writer = ZipWriter::new(&mut out_buf);
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).map_err(|e| {
+                IpcError::new("DOC_XLSX_INVALID_ARCHIVE", &format!("遍历 ZIP 失败: {e}"), false, false)
+            })?;
+            let name = entry.name().to_string();
+            if name == target_part {
+                let options = FileOptions::default()
+                    .compression_method(entry.compression())
+                    .last_modified_time(entry.last_modified());
+                let mut xml = String::new();
+                entry.read_to_string(&mut xml).map_err(|e| {
+                    IpcError::new("DOC_XLSX_INVALID_ARCHIVE", &format!("读取工作表失败: {e}"), false, false)
+                })?;
+                if let Some(sd_start) = xml.find("<sheetData") {
+                    if let Some(end_rel) = xml[sd_start..].find("</sheetData>") {
+                        let sd_end = sd_start + end_rel + "</sheetData>".len();
+                        xml.replace_range(sd_start..sd_end, &sheet_data_xml);
+                    } else if let Some(empty_rel) = xml[sd_start..].find("/>") {
+                        let sd_end = sd_start + empty_rel + 2;
+                        xml.replace_range(sd_start..sd_end, &sheet_data_xml);
+                    }
+                }
+                let patched = patch_worksheet_merge_cells(xml.as_bytes(), &shifted_merges);
+                writer.start_file(&name, options).map_err(|e| {
+                    IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入工作表失败: {e}"), true, false)
+                })?;
+                writer.write_all(&patched).map_err(|e| {
+                    IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入工作表内容失败: {e}"), true, false)
                 })?;
             } else {
                 writer.raw_copy_file(entry).map_err(|e| {

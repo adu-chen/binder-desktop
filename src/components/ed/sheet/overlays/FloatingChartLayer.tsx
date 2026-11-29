@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { cellToEditText } from "../../../../services/xlsxService";
 import type { GridRange } from "../../../../sheet/model/LayoutIndex";
 import type { SheetDataModel } from "../../../../sheet/model/TileCache";
@@ -229,27 +229,46 @@ export function FloatingChartLayer({
   onUpdateChart,
   onRemoveChart,
 }: FloatingChartLayerProps) {
-  const dragState = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
-  const [, setDragging] = useState(false);
+  const dragState = useRef<
+    | { kind: "move"; id: string; startX: number; startY: number; origX: number; origY: number }
+    | { kind: "resize"; id: string; startX: number; startY: number; origW: number; origH: number }
+    | null
+  >(null);
+
+  const startWindowDrag = (
+    next:
+      | { kind: "move"; id: string; startX: number; startY: number; origX: number; origY: number }
+      | { kind: "resize"; id: string; startX: number; startY: number; origW: number; origH: number },
+  ) => {
+    dragState.current = next;
+    const onMove = (ev: MouseEvent) => {
+      const d = dragState.current;
+      if (!d) return;
+      if (d.kind === "move") {
+        onUpdateChart(d.id, {
+          x: Math.max(8, d.origX + (ev.clientX - d.startX)),
+          y: Math.max(8, d.origY + (ev.clientY - d.startY)),
+        });
+      } else {
+        onUpdateChart(d.id, {
+          width: Math.max(240, Math.min(820, d.origW + (ev.clientX - d.startX))),
+          height: Math.max(160, Math.min(620, d.origH + (ev.clientY - d.startY))),
+        });
+      }
+    };
+    const onUp = () => {
+      dragState.current = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
   if (charts.length === 0) return null;
 
   return (
-    <div
-      style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 25 }}
-      onMouseMove={(e) => {
-        const d = dragState.current;
-        if (!d) return;
-        onUpdateChart(d.id, {
-          x: Math.max(8, d.origX + (e.clientX - d.startX)),
-          y: Math.max(8, d.origY + (e.clientY - d.startY)),
-        });
-      }}
-      onMouseUp={() => {
-        dragState.current = null;
-        setDragging(false);
-      }}
-    >
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 25 }}>
       {charts.map((chart) => {
         const parsed = extractChartSeries(data, chart.range);
         return (
@@ -273,14 +292,15 @@ export function FloatingChartLayer({
           >
             <div
               onMouseDown={(e) => {
-                dragState.current = {
+                e.preventDefault();
+                startWindowDrag({
+                  kind: "move",
                   id: chart.id,
                   startX: e.clientX,
                   startY: e.clientY,
                   origX: chart.x,
                   origY: chart.y,
-                };
-                setDragging(true);
+                });
               }}
               style={{
                 display: "flex",
@@ -331,8 +351,33 @@ export function FloatingChartLayer({
                 </button>
               </div>
             </div>
-            <div style={{ flex: 1, minHeight: 0 }}>
+            <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
               <ChartSvg kind={chart.kind} parsed={parsed} w={chart.width} h={chart.height - 28} />
+              <div
+                title="拖拽缩放图表尺寸"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  startWindowDrag({
+                    kind: "resize",
+                    id: chart.id,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origW: chart.width,
+                    origH: chart.height,
+                  });
+                }}
+                style={{
+                  position: "absolute",
+                  right: 0,
+                  bottom: 0,
+                  width: "14px",
+                  height: "14px",
+                  cursor: "nwse-resize",
+                  background:
+                    "linear-gradient(135deg, transparent 50%, var(--rule-strong, rgba(14,12,10,0.3)) 50%)",
+                }}
+              />
             </div>
           </div>
         );

@@ -45,9 +45,16 @@ export interface XlsxStyleDef {
   borderRight?: boolean;
   borderBottom?: boolean;
   borderLeft?: boolean;
+  borderTopStyle?: string;
+  borderRightStyle?: string;
+  borderBottomStyle?: string;
+  borderLeftStyle?: string;
+  borderColor?: string;
   hAlign?: string;
   vAlign?: string;
   wrapText?: boolean;
+  indent?: number;
+  textRotation?: number;
   numFmtId?: number;
   numFmt?: string;
 }
@@ -80,6 +87,8 @@ export interface XlsxSheetMeta {
   merges: XlsxMergeRange[];
   colWidths?: Record<string, number>;
   rowHeights?: Record<string, number>;
+  freezeRow?: number;
+  freezeCol?: number;
 }
 
 export interface XlsxWorkbookOverview {
@@ -325,9 +334,16 @@ export interface XlsxStylePatch {
   borderRight?: boolean;
   borderBottom?: boolean;
   borderLeft?: boolean;
+  borderTopStyle?: string | null;
+  borderRightStyle?: string | null;
+  borderBottomStyle?: string | null;
+  borderLeftStyle?: string | null;
+  borderColor?: string | null;
   hAlign?: string | null;
   vAlign?: string | null;
   wrapText?: boolean;
+  indent?: number | null;
+  textRotation?: number | null;
   numFmtId?: number | null;
   numFmt?: string | null;
 }
@@ -373,6 +389,43 @@ export async function setXlsxMerge(params: {
   merge: boolean;
 }): Promise<XlsxSessionSnapshot> {
   return callCommand<XlsxSessionSnapshot>("ed.xlsx_set_merge", params);
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-308
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=EditableXlsxSheetLayoutOverrides | out=XlsxSessionSnapshotWithPersistedLayoutState | effect=ipc | does_not=writeDiskBeforeExplicitSave
+ */
+export async function setXlsxLayout(params: {
+  relPath: string;
+  sheetId: string;
+  colWidths?: Record<string, number>;
+  rowHeights?: Record<string, number>;
+  freezeRow?: number;
+  freezeCol?: number;
+}): Promise<XlsxSessionSnapshot> {
+  return callCommand<XlsxSessionSnapshot>("ed.xlsx_set_layout", params);
+}
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-011-API-ED-ED-EDIT-309
+ * type:     API
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-011
+ * boundary: in=EditableXlsxRowOrColInsertDeleteDelta | out=XlsxSessionSnapshotWithShiftedCellsAndFormulas | effect=ipc | does_not=modifyReadOnlyOriginal
+ */
+export async function mutateXlsxGrid(params: {
+  relPath: string;
+  sheetId: string;
+  axis: "row" | "col";
+  atIndex: number;
+  delta: number;
+}): Promise<XlsxSessionSnapshot> {
+  return callCommand<XlsxSessionSnapshot>("ed.xlsx_mutate_grid", params);
 }
 
 export async function addXlsxSheet(relPath: string, sheetName: string): Promise<XlsxSessionSnapshot> {

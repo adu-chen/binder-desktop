@@ -29,9 +29,29 @@ export function FilterPopover({
 }: FilterPopoverProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [search, setSearch] = useState("");
+  const [condOp, setCondOp] = useState<"none" | "gt" | "lt" | "contains">("none");
+  const [condVal, setCondVal] = useState("");
   const [checked, setChecked] = useState<Set<string>>(() =>
     selectedValues ? new Set(selectedValues) : new Set(options.map((o) => o.value)),
   );
+
+  const applyConditionQuick = (op: "gt" | "lt" | "contains", raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const matched = new Set<string>();
+    for (const o of options) {
+      if (op === "contains") {
+        if (o.value.toLowerCase().includes(trimmed.toLowerCase())) matched.add(o.value);
+      } else {
+        const n = Number(o.value.replace(/,/g, ""));
+        const t = Number(trimmed);
+        if (Number.isFinite(n) && Number.isFinite(t)) {
+          if ((op === "gt" && n > t) || (op === "lt" && n < t)) matched.add(o.value);
+        }
+      }
+    }
+    setChecked(matched);
+  };
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -117,6 +137,52 @@ export function FilterPopover({
           outline: "none",
         }}
       />
+
+      {/* S3 · 文本/数值条件快筛 */}
+      <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+        <select
+          aria-label="条件筛选类型"
+          value={condOp}
+          onChange={(e) => {
+            const next = e.target.value as "none" | "gt" | "lt" | "contains";
+            setCondOp(next);
+            if (next !== "none" && condVal.trim()) applyConditionQuick(next, condVal);
+          }}
+          style={{
+            height: "22px",
+            fontSize: "11px",
+            border: "1px solid var(--rule-strong)",
+            borderRadius: "2px",
+            background: "var(--bg-card)",
+          }}
+        >
+          <option value="none">条件筛选</option>
+          <option value="gt">大于 (&gt;)</option>
+          <option value="lt">小于 (&lt;)</option>
+          <option value="contains">包含文本</option>
+        </select>
+        {condOp !== "none" && (
+          <input
+            type="text"
+            value={condVal}
+            onChange={(e) => {
+              setCondVal(e.target.value);
+              applyConditionQuick(condOp, e.target.value);
+            }}
+            placeholder="阈值或关键词"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              height: "22px",
+              padding: "0 5px",
+              border: "1px solid var(--rule-strong)",
+              borderRadius: "2px",
+              fontSize: "11px",
+              outline: "none",
+            }}
+          />
+        )}
+      </div>
 
       <div
         style={{

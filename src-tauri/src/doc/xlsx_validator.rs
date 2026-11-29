@@ -272,6 +272,65 @@ pub fn validate_xlsx_bytes(bytes: &[u8]) -> Result<(), IpcError> {
         ));
     }
 
+    // 6. S3 · styles.xml 索引边界硬校验：若存在 xl/styles.xml，核验所有工作表 <c s="N"> 不越界 cellXfs
+    let xf_count: usize = {
+        let mut st_xml = Vec::new();
+        if let Ok(mut st_entry) = archive.by_name("xl/styles.xml") {
+            let _ = st_entry.read_to_end(&mut st_xml);
+        }
+        if st_xml.is_empty() {
+            0
+        } else {
+            crate::doc::xlsx_styles::parse_styles_xml(&st_xml).len()
+        }
+    };
+    if xf_count > 0 {
+        let sheet_parts: Vec<String> = wb_rels
+            .values()
+            .filter(|t| t.starts_with("xl/worksheets/") && t.ends_with(".xml"))
+            .cloned()
+            .collect();
+        for part in sheet_parts {
+            let mut sh_xml = Vec::new();
+            if let Ok(mut sh_entry) = archive.by_name(&part) {
+                let _ = sh_entry.read_to_end(&mut sh_xml);
+            }
+            if sh_xml.is_empty() {
+                continue;
+            }
+            let mut reader = Reader::from_reader(sh_xml.as_slice());
+            reader.trim_text(false);
+            loop {
+                match reader.read_event() {
+                    Ok(Event::Start(e)) | Ok(Event::Empty(e))
+                        if local_name(e.name().as_ref()) == b"c" =>
+                    {
+                        for attr in e.attributes().flatten() {
+                            if attr.key.as_ref() == b"s" {
+                                if let Ok(v) = attr.unescape_value() {
+                                    if let Ok(idx) = v.parse::<usize>() {
+                                        if idx >= xf_count {
+                                            return Err(IpcError::new(
+                                                "DOC_XLSX_VALIDATOR_STYLE_INDEX_OOB",
+                                                &format!(
+                                                    "XLSX 校验失败：{part} 单元格样式索引 s={idx} 超出 styles.xml cellXfs 上界 ({xf_count})"
+                                                ),
+                                                false,
+                                                false,
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Ok(Event::Eof) | Err(_) => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -317,5 +376,30 @@ mod tests {
         }
         let err = validate_xlsx_bytes(&buf.into_inner()).unwrap_err();
         assert_eq!(err.code, "DOC_XLSX_VALIDATOR_DANGLING_REL");
+
+        // S3 · 样式索引越界（<c r="A1" s="99"/>）必须被硬校验拦截
+        let mut oob_buf = Cursor::new(Vec::new());
+        {
+            let mut src = ZipArchive::new(Cursor::new(blank.as_slice())).unwrap();
+            let mut zw = ZipWriter::new(&mut oob_buf);
+            for i in 0..src.len() {
+                let mut e = src.by_index(i).unwrap();
+                let mut raw = Vec::new();
+                e.read_to_end(&mut raw).unwrap();
+                zw.start_file(e.name(), FileOptions::default()).unwrap();
+                if e.name() == "xl/worksheets/sheet1.xml" {
+                    let s = String::from_utf8_lossy(&raw).replace(
+                        "<sheetData/>",
+                        "<sheetData><row r=\"1\"><c r=\"A1\" s=\"99\"><v>1</v></c></row></sheetData>",
+                    );
+                    zw.write_all(s.as_bytes()).unwrap();
+                } else {
+                    zw.write_all(&raw).unwrap();
+                }
+            }
+            zw.finish().unwrap();
+        }
+        let oob_err = validate_xlsx_bytes(&oob_buf.into_inner()).unwrap_err();
+        assert_eq!(oob_err.code, "DOC_XLSX_VALIDATOR_STYLE_INDEX_OOB");
     }
 }

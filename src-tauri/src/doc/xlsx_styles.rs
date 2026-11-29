@@ -36,12 +36,27 @@ pub struct XlsxStyleDef {
     pub border_bottom: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub border_left: bool,
+    /// OOXML 13 种边框线型（thin/medium/thick/double/dashed/dotted/hair/mediumDashed/dashDot/mediumDashDot/dashDotDot/mediumDashDotDot/slantDashDot）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_top_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_right_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_bottom_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_left_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub h_align: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub v_align: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrap_text: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indent: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_rotation: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub num_fmt_id: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -122,10 +137,11 @@ struct FontDef {
 
 #[derive(Default, Clone)]
 struct BorderDef {
-    top: bool,
-    right: bool,
-    bottom: bool,
-    left: bool,
+    top: Option<String>,
+    right: Option<String>,
+    bottom: Option<String>,
+    left: Option<String>,
+    color: Option<String>,
 }
 
 /// 解析 `xl/styles.xml` 返回按 `styleIndex`（0-based `cellXfs` 索引）排列的展示样式表。
@@ -188,10 +204,15 @@ pub fn parse_styles_xml(xml: &[u8]) -> Vec<XlsxStyleDef> {
                 b"borderId" => {
                     if let Ok(idx) = v.parse::<usize>() {
                         if let Some(b) = borders.get(idx) {
-                            xf.border_top = b.top;
-                            xf.border_right = b.right;
-                            xf.border_bottom = b.bottom;
-                            xf.border_left = b.left;
+                            xf.border_top = b.top.is_some();
+                            xf.border_right = b.right.is_some();
+                            xf.border_bottom = b.bottom.is_some();
+                            xf.border_left = b.left.is_some();
+                            xf.border_top_style = b.top.clone();
+                            xf.border_right_style = b.right.clone();
+                            xf.border_bottom_style = b.bottom.clone();
+                            xf.border_left_style = b.left.clone();
+                            xf.border_color = b.color.clone();
                         }
                     }
                 }
@@ -217,6 +238,20 @@ pub fn parse_styles_xml(xml: &[u8]) -> Vec<XlsxStyleDef> {
                 b"horizontal" => xf.h_align = Some(v.into_owned()),
                 b"vertical" => xf.v_align = Some(v.into_owned()),
                 b"wrapText" => xf.wrap_text = v == "1" || v.eq_ignore_ascii_case("true"),
+                b"indent" => {
+                    if let Ok(n) = v.parse::<u32>() {
+                        if n > 0 {
+                            xf.indent = Some(n);
+                        }
+                    }
+                }
+                b"textRotation" => {
+                    if let Ok(deg) = v.parse::<i32>() {
+                        if deg != 0 {
+                            xf.text_rotation = Some(deg);
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -248,19 +283,32 @@ pub fn parse_styles_xml(xml: &[u8]) -> Vec<XlsxStyleDef> {
                         cur_border = Some(BorderDef::default())
                     }
                     b"left" | b"right" | b"top" | b"bottom" if cur_border.is_some() => {
-                        let has_style = e.attributes().flatten().any(|a| {
-                            a.key.as_ref() == b"style"
-                                && a.unescape_value().map(|v| !v.is_empty() && v != "none").unwrap_or(false)
+                        let style_val = e.attributes().flatten().find_map(|a| {
+                            if a.key.as_ref() == b"style" {
+                                a.unescape_value()
+                                    .ok()
+                                    .map(|v| v.into_owned())
+                                    .filter(|v| !v.is_empty() && v != "none")
+                            } else {
+                                None
+                            }
                         });
-                        if has_style {
+                        if let Some(st_name) = style_val {
                             if let Some(b) = cur_border.as_mut() {
                                 match ln {
-                                    b"left" => b.left = true,
-                                    b"right" => b.right = true,
-                                    b"top" => b.top = true,
-                                    b"bottom" => b.bottom = true,
+                                    b"left" => b.left = Some(st_name),
+                                    b"right" => b.right = Some(st_name),
+                                    b"top" => b.top = Some(st_name),
+                                    b"bottom" => b.bottom = Some(st_name),
                                     _ => {}
                                 }
+                            }
+                        }
+                    }
+                    b"color" if cur_border.is_some() => {
+                        if let Some(b) = cur_border.as_mut() {
+                            if b.color.is_none() {
+                                b.color = extract_color_from_attrs(&e);
                             }
                         }
                     }
@@ -353,19 +401,32 @@ pub fn parse_styles_xml(xml: &[u8]) -> Vec<XlsxStyleDef> {
                         }
                     }
                     b"left" | b"right" | b"top" | b"bottom" if cur_border.is_some() => {
-                        let has_style = e.attributes().flatten().any(|a| {
-                            a.key.as_ref() == b"style"
-                                && a.unescape_value().map(|v| !v.is_empty() && v != "none").unwrap_or(false)
+                        let style_val = e.attributes().flatten().find_map(|a| {
+                            if a.key.as_ref() == b"style" {
+                                a.unescape_value()
+                                    .ok()
+                                    .map(|v| v.into_owned())
+                                    .filter(|v| !v.is_empty() && v != "none")
+                            } else {
+                                None
+                            }
                         });
-                        if has_style {
+                        if let Some(st_name) = style_val {
                             if let Some(b) = cur_border.as_mut() {
                                 match ln {
-                                    b"left" => b.left = true,
-                                    b"right" => b.right = true,
-                                    b"top" => b.top = true,
-                                    b"bottom" => b.bottom = true,
+                                    b"left" => b.left = Some(st_name),
+                                    b"right" => b.right = Some(st_name),
+                                    b"top" => b.top = Some(st_name),
+                                    b"bottom" => b.bottom = Some(st_name),
                                     _ => {}
                                 }
+                            }
+                        }
+                    }
+                    b"color" if cur_border.is_some() => {
+                        if let Some(b) = cur_border.as_mut() {
+                            if b.color.is_none() {
+                                b.color = extract_color_from_attrs(&e);
                             }
                         }
                     }
@@ -488,6 +549,61 @@ pub fn parse_sheet_dimensions_layout(xml: &[u8]) -> (HashMap<u32, f64>, HashMap<
     (col_widths, row_heights)
 }
 
+/// 从工作表 XML 的 `<sheetViews><sheetView><pane .../></sheetView></sheetViews>` 解析冻结行列数 `(freeze_row, freeze_col)`。
+pub fn parse_sheet_freeze_panes(xml: &[u8]) -> (u32, u32) {
+    let mut reader = Reader::from_reader(xml);
+    reader.trim_text(false);
+    let mut freeze_row = 0u32;
+    let mut freeze_col = 0u32;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) => {
+                let qn = e.name();
+                if local_name(qn.as_ref()) == b"pane" {
+                    let mut x_split = 0u32;
+                    let mut y_split = 0u32;
+                    let mut is_frozen = false;
+                    for attr in e.attributes().flatten() {
+                        match attr.key.as_ref() {
+                            b"xSplit" => {
+                                x_split = attr
+                                    .unescape_value()
+                                    .ok()
+                                    .and_then(|v| v.parse::<f64>().ok())
+                                    .map(|v| v.max(0.0).round() as u32)
+                                    .unwrap_or(0);
+                            }
+                            b"ySplit" => {
+                                y_split = attr
+                                    .unescape_value()
+                                    .ok()
+                                    .and_then(|v| v.parse::<f64>().ok())
+                                    .map(|v| v.max(0.0).round() as u32)
+                                    .unwrap_or(0);
+                            }
+                            b"state" => {
+                                if let Ok(v) = attr.unescape_value() {
+                                    is_frozen = v == "frozen" || v == "frozenSplit";
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if is_frozen || x_split > 0 || y_split > 0 {
+                        freeze_row = y_split;
+                        freeze_col = x_split;
+                        break;
+                    }
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => break,
+            _ => {}
+        }
+    }
+    (freeze_row, freeze_col)
+}
+
 /// 局部样式补丁（用于「开始」Ribbon 与格式刷对选区做增量属性更新，未提供字段保持原样）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -506,9 +622,16 @@ pub struct XlsxStylePatch {
     pub border_right: Option<bool>,
     pub border_bottom: Option<bool>,
     pub border_left: Option<bool>,
+    pub border_top_style: Option<Option<String>>,
+    pub border_right_style: Option<Option<String>>,
+    pub border_bottom_style: Option<Option<String>>,
+    pub border_left_style: Option<Option<String>>,
+    pub border_color: Option<Option<String>>,
     pub h_align: Option<Option<String>>,
     pub v_align: Option<Option<String>>,
     pub wrap_text: Option<bool>,
+    pub indent: Option<Option<u32>>,
+    pub text_rotation: Option<Option<i32>>,
     pub num_fmt_id: Option<Option<u32>>,
     pub num_fmt: Option<Option<String>>,
 }
@@ -542,15 +665,54 @@ pub fn apply_style_patch(base: &XlsxStyleDef, patch: &XlsxStylePatch) -> XlsxSty
     }
     if let Some(v) = patch.border_top {
         out.border_top = v;
+        if !v {
+            out.border_top_style = None;
+        } else if out.border_top_style.is_none() {
+            out.border_top_style = Some("thin".to_string());
+        }
     }
     if let Some(v) = patch.border_right {
         out.border_right = v;
+        if !v {
+            out.border_right_style = None;
+        } else if out.border_right_style.is_none() {
+            out.border_right_style = Some("thin".to_string());
+        }
     }
     if let Some(v) = patch.border_bottom {
         out.border_bottom = v;
+        if !v {
+            out.border_bottom_style = None;
+        } else if out.border_bottom_style.is_none() {
+            out.border_bottom_style = Some("thin".to_string());
+        }
     }
     if let Some(v) = patch.border_left {
         out.border_left = v;
+        if !v {
+            out.border_left_style = None;
+        } else if out.border_left_style.is_none() {
+            out.border_left_style = Some("thin".to_string());
+        }
+    }
+    if let Some(ref v) = patch.border_top_style {
+        out.border_top_style = v.clone();
+        out.border_top = v.is_some();
+    }
+    if let Some(ref v) = patch.border_right_style {
+        out.border_right_style = v.clone();
+        out.border_right = v.is_some();
+    }
+    if let Some(ref v) = patch.border_bottom_style {
+        out.border_bottom_style = v.clone();
+        out.border_bottom = v.is_some();
+    }
+    if let Some(ref v) = patch.border_left_style {
+        out.border_left_style = v.clone();
+        out.border_left = v.is_some();
+    }
+    if let Some(ref v) = patch.border_color {
+        out.border_color = v.as_deref().and_then(normalize_ooxml_rgb);
     }
     if let Some(ref v) = patch.h_align {
         out.h_align = v.clone();
@@ -560,6 +722,12 @@ pub fn apply_style_patch(base: &XlsxStyleDef, patch: &XlsxStylePatch) -> XlsxSty
     }
     if let Some(v) = patch.wrap_text {
         out.wrap_text = v;
+    }
+    if let Some(v) = patch.indent {
+        out.indent = v.filter(|&n| n > 0);
+    }
+    if let Some(v) = patch.text_rotation {
+        out.text_rotation = v.filter(|&d| d != 0);
     }
     if let Some(v) = patch.num_fmt_id {
         out.num_fmt_id = v;
@@ -813,24 +981,41 @@ pub fn append_styles_to_styles_xml(
             0
         };
 
-        // 4. border
-        let has_border = st.border_top || st.border_right || st.border_bottom || st.border_left;
+        // 4. border（支持全部 13 种 OOXML 边框线型与自定义颜色）
+        let has_border = st.border_top
+            || st.border_right
+            || st.border_bottom
+            || st.border_left
+            || st.border_top_style.is_some()
+            || st.border_right_style.is_some()
+            || st.border_bottom_style.is_some()
+            || st.border_left_style.is_some();
         let border_id = if has_border {
             let id = border_count;
             border_count += 1;
-            let side = |on: bool, name: &str| {
-                if on {
-                    format!("<{name} style=\"thin\"><color auto=\"1\"/></{name}>")
+            let color_tag = st
+                .border_color
+                .as_deref()
+                .and_then(to_ooxml_argb)
+                .map(|argb| format!("<color rgb=\"{argb}\"/>"))
+                .unwrap_or_else(|| "<color auto=\"1\"/>".to_string());
+            let side = |on: bool, st_opt: Option<&str>, name: &str| {
+                let effective = st_opt.or(if on { Some("thin") } else { None });
+                if let Some(style_name) = effective {
+                    format!(
+                        "<{name} style=\"{}\">{color_tag}</{name}>",
+                        xml_escape_attr(style_name)
+                    )
                 } else {
                     format!("<{name}/>")
                 }
             };
             add_borders.push_str(&format!(
                 "<border>{}{}{}{}<diagonal/></border>",
-                side(st.border_left, "left"),
-                side(st.border_right, "right"),
-                side(st.border_top, "top"),
-                side(st.border_bottom, "bottom"),
+                side(st.border_left, st.border_left_style.as_deref(), "left"),
+                side(st.border_right, st.border_right_style.as_deref(), "right"),
+                side(st.border_top, st.border_top_style.as_deref(), "top"),
+                side(st.border_bottom, st.border_bottom_style.as_deref(), "bottom"),
             ));
             id
         } else {
@@ -839,7 +1024,11 @@ pub fn append_styles_to_styles_xml(
 
         // 5. xf
         cell_xf_count += 1;
-        let has_align = st.h_align.is_some() || st.v_align.is_some() || st.wrap_text;
+        let has_align = st.h_align.is_some()
+            || st.v_align.is_some()
+            || st.wrap_text
+            || st.indent.is_some()
+            || st.text_rotation.is_some();
         let apply_num = if num_fmt_id != 0 { " applyNumberFormat=\"1\"" } else { "" };
         let apply_fill = if fill_id != 0 { " applyFill=\"1\"" } else { "" };
         let apply_border = if border_id != 0 { " applyBorder=\"1\"" } else { "" };
@@ -855,6 +1044,12 @@ pub fn append_styles_to_styles_xml(
             }
             if st.wrap_text {
                 align_attrs.push_str(" wrapText=\"1\"");
+            }
+            if let Some(ind) = st.indent {
+                align_attrs.push_str(&format!(" indent=\"{ind}\""));
+            }
+            if let Some(rot) = st.text_rotation {
+                align_attrs.push_str(&format!(" textRotation=\"{rot}\""));
             }
             add_xfs.push_str(&format!(
                 "<xf numFmtId=\"{num_fmt_id}\" fontId=\"{font_id}\" fillId=\"{fill_id}\" borderId=\"{border_id}\" xfId=\"0\" applyFont=\"1\"{apply_num}{apply_fill}{apply_border}{apply_align}><alignment{align_attrs}/></xf>"

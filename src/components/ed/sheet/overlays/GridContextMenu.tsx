@@ -1,13 +1,23 @@
 import { useEffect, useRef } from "react";
 
+export type GridContextMenuKind = "cell" | "row_header" | "col_header";
+
 export interface GridContextMenuProps {
   x: number;
   y: number;
+  kind?: GridContextMenuKind;
   hasFreeze: boolean;
+  isSelectionMerged?: boolean;
   onClose: () => void;
   onCopy: () => void;
   onCut: () => void;
+  onPaste?: () => void;
+  onPasteValues?: () => void;
   onClear: () => void;
+  onToggleMerge?: () => void;
+  onMutateGrid?: (axis: "row" | "col", delta: number) => void;
+  onSortAsc?: () => void;
+  onSortDesc?: () => void;
   onAutoSum: () => void;
   onFreezeAtActive: () => void;
   onUnfreeze: () => void;
@@ -15,16 +25,24 @@ export interface GridContextMenuProps {
 }
 
 /**
- * M3 · 电子表格右键上下文菜单（复用 Binder 硬朗纸面菜单视觉）。
+ * M3 / S2 · 电子表格多场景右键上下文菜单（单元格 / 行头 / 列头专属菜单）。
  */
 export function GridContextMenu({
   x,
   y,
+  kind = "cell",
   hasFreeze,
+  isSelectionMerged,
   onClose,
   onCopy,
   onCut,
+  onPaste,
+  onPasteValues,
   onClear,
+  onToggleMerge,
+  onMutateGrid,
+  onSortAsc,
+  onSortDesc,
   onAutoSum,
   onFreezeAtActive,
   onUnfreeze,
@@ -104,13 +122,45 @@ export function GridContextMenu({
     >
       {item("复制", "⌘C", onCopy)}
       {item("剪切", "⌘X", onCut)}
+      {onPaste && item("粘贴", "⌘V", onPaste)}
+      {onPasteValues && item("仅粘贴值", "⌘⇧V", onPasteValues)}
       {item("清空内容", "Del", onClear)}
-      <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
-      {item("Σ 自动求和", "", onAutoSum)}
-      {item("自适应当前列宽", "", onAutoFitCol)}
-      <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
-      {item("冻结窗格至此格", "", onFreezeAtActive)}
-      {hasFreeze && item("取消冻结窗格", "", onUnfreeze)}
+
+      {kind === "row_header" && onMutateGrid && (
+        <>
+          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
+          {item("在上方插入行", "", () => onMutateGrid("row", 1))}
+          {item("删除当前行", "", () => onMutateGrid("row", -1))}
+        </>
+      )}
+
+      {kind === "col_header" && (
+        <>
+          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
+          {onMutateGrid && item("在左侧插入列", "", () => onMutateGrid("col", 1))}
+          {onMutateGrid && item("删除当前列", "", () => onMutateGrid("col", -1))}
+          {item("自适应当前列宽", "", onAutoFitCol)}
+          {onSortAsc && item("按本列升序 (A→Z)", "", onSortAsc)}
+          {onSortDesc && item("按本列降序 (Z→A)", "", onSortDesc)}
+        </>
+      )}
+
+      {kind === "cell" && (
+        <>
+          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
+          {onToggleMerge && item(isSelectionMerged ? "取消合并单元格" : "合并居中", "", onToggleMerge)}
+          {onMutateGrid && item("在上方插入行", "", () => onMutateGrid("row", 1))}
+          {onMutateGrid && item("删除当前行", "", () => onMutateGrid("row", -1))}
+          {onMutateGrid && item("在左侧插入列", "", () => onMutateGrid("col", 1))}
+          {onMutateGrid && item("删除当前列", "", () => onMutateGrid("col", -1))}
+          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
+          {item("Σ 自动求和", "", onAutoSum)}
+          {item("自适应当前列宽", "", onAutoFitCol)}
+          <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
+          {item("冻结窗格至此格", "", onFreezeAtActive)}
+          {hasFreeze && item("取消冻结窗格", "", onUnfreeze)}
+        </>
+      )}
     </div>
   );
 }

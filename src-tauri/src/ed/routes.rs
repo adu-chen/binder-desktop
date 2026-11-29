@@ -442,7 +442,12 @@ pub(crate) fn route_xlsx_step_history(
 ) -> Result<serde_json::Value, IpcError> {
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let ws = active_ws(state)?;
-    let res = crate::ed::xlsx_session::step_history(&ws.workspace_id, &rel_path, redo)?;
+    let res = crate::ed::xlsx_session::step_history(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        redo,
+    )?;
     serde_json::to_value(res).map_err(|e| {
         IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化历史结果失败: {e}"), false, false)
     })
@@ -616,6 +621,93 @@ pub(crate) fn route_xlsx_delete_sheet(
     )?;
     serde_json::to_value(snap).map_err(|e| {
         IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化会话失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_set_layout`：持久化更新工作表列宽、行高或冻结窗格（随显式保存写入 OOXML）。
+pub(crate) fn route_xlsx_set_layout(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "DOC_XLSX_SHEET_ID_REQUIRED")?;
+    let col_widths: std::collections::HashMap<u32, f64> = request
+        .params
+        .get("colWidths")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    let row_heights: std::collections::HashMap<u32, f64> = request
+        .params
+        .get("rowHeights")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    let freeze_row = request
+        .params
+        .get("freezeRow")
+        .and_then(|v| v.as_u64())
+        .map(|n| n as u32);
+    let freeze_col = request
+        .params
+        .get("freezeCol")
+        .and_then(|v| v.as_u64())
+        .map(|n| n as u32);
+    let ws = active_ws(state)?;
+    let snap = crate::ed::xlsx_session::commit_layout_update(
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_id,
+        col_widths,
+        row_heights,
+        freeze_row,
+        freeze_col,
+    )?;
+    serde_json::to_value(snap).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化布局结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_mutate_grid`：在工作表中插入或删除行/列（自动移位公式引用与合并区）。
+pub(crate) fn route_xlsx_mutate_grid(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "DOC_XLSX_SHEET_ID_REQUIRED")?;
+    let axis = str_param(request, "axis", "ED_XLSX_AXIS_REQUIRED")?;
+    let is_row = match axis.as_str() {
+        "row" => true,
+        "col" => false,
+        _ => {
+            return Err(IpcError::new(
+                "ED_XLSX_INVALID_AXIS",
+                "axis 必须为 row 或 col",
+                false,
+                false,
+            ));
+        }
+    };
+    let at_index = request
+        .params
+        .get("atIndex")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+    let delta = request
+        .params
+        .get("delta")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0) as i32;
+    let ws = active_ws(state)?;
+    let snap = crate::ed::xlsx_session::mutate_grid_structure_in_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_id,
+        is_row,
+        at_index,
+        delta,
+    )?;
+    serde_json::to_value(snap).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化行列变更结果失败: {e}"), false, false)
     })
 }
 

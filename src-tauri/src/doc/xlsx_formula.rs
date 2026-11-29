@@ -1209,6 +1209,106 @@ fn eval_function(
             let delta = to_number(&eval_expr(&args[1], cells, memo, visiting)?)? as i32;
             Ok(XlsxCellValue::Number(ymd_to_excel_serial(y, m as i32 + delta, d as i32)?))
         }
+        "EOMONTH" if args.len() == 2 => {
+            let (y, m, _) = excel_serial_to_ymd(to_number(&eval_expr(&args[0], cells, memo, visiting)?)?)?;
+            let delta = to_number(&eval_expr(&args[1], cells, memo, visiting)?)? as i32;
+            // 下个月第 0 天即目标月最后一天
+            Ok(XlsxCellValue::Number(ymd_to_excel_serial(y, m as i32 + delta + 1, 0)?))
+        }
+        "TODAY" if args.is_empty() => {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            // 1970-01-01 在 Excel 1900 序列号中为 25569
+            let days = (secs / 86_400) as f64 + 25569.0;
+            Ok(XlsxCellValue::Number(days))
+        }
+        "NOW" if args.is_empty() => {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            Ok(XlsxCellValue::Number(secs / 86_400.0 + 25569.0))
+        }
+        "DATEDIF" if args.len() == 3 => {
+            let s1 = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.floor();
+            let s2 = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor();
+            if s2 < s1 {
+                return Err(FormulaEvalOutcome::Error("#NUM!".into()));
+            }
+            let unit = to_text(&eval_expr(&args[2], cells, memo, visiting)?)?.trim().to_ascii_uppercase();
+            let (y1, m1, d1) = excel_serial_to_ymd(s1)?;
+            let (y2, m2, d2) = excel_serial_to_ymd(s2)?;
+            let val = match unit.as_str() {
+                "D" => (s2 - s1) as i64,
+                "Y" => {
+                    let mut years = (y2 - y1) as i64;
+                    if (m2, d2) < (m1, d1) {
+                        years -= 1;
+                    }
+                    years.max(0)
+                }
+                "M" => {
+                    let mut months = (y2 - y1) as i64 * 12 + (m2 as i64 - m1 as i64);
+                    if d2 < d1 {
+                        months -= 1;
+                    }
+                    months.max(0)
+                }
+                _ => return Err(FormulaEvalOutcome::Error("#NUM!".into())),
+            };
+            Ok(XlsxCellValue::Number(val as f64))
+        }
+        "NETWORKDAYS" if args.len() == 2 => {
+            let s1 = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?.floor() as i64;
+            let s2 = to_number(&eval_expr(&args[1], cells, memo, visiting)?)?.floor() as i64;
+            let (lo, hi, sign) = if s1 <= s2 { (s1, s2, 1i64) } else { (s2, s1, -1i64) };
+            let mut workdays = 0i64;
+            // Excel 1900 序列号：1900-01-01 (1) 为周日(0)后推；25569 (1970-01-01) 为周四(4)
+            // (serial + 6) % 7: 0=Sat, 1=Sun, 2=Mon..6=Fri
+            for day in lo..=hi {
+                let wd = (day - 25569 + 4).rem_euclid(7); // 0=Sun, 1=Mon..5=Fri, 6=Sat
+                if wd >= 1 && wd <= 5 {
+                    workdays += 1;
+                }
+            }
+            Ok(XlsxCellValue::Number((workdays * sign) as f64))
+        }
+        "RANK" if args.len() == 2 || args.len() == 3 => {
+            let target = to_number(&eval_expr(&args[0], cells, memo, visiting)?)?;
+            let ascending = if args.len() == 3 {
+                to_number(&eval_expr(&args[2], cells, memo, visiting)?)? != 0.0
+            } else {
+                false
+            };
+            let vals = collect_range_vals(&args[1], cells, memo, visiting)?;
+            let mut nums: Vec<f64> = vals
+                .into_iter()
+                .filter_map(|v| match v {
+                    XlsxCellValue::Number(n) => Some(n),
+                    _ => None,
+                })
+                .collect();
+            if nums.is_empty() {
+                return Err(FormulaEvalOutcome::Error("#N/A".into()));
+            }
+            if ascending {
+                nums.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            } else {
+                nums.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+            }
+            match nums.iter().position(|&x| (x - target).abs() < 1e-12) {
+                Some(idx) => Ok(XlsxCellValue::Number((idx + 1) as f64)),
+                None => Err(FormulaEvalOutcome::Error("#N/A".into())),
+            }
+        }
+        "TEXT" if args.len() == 2 => {
+            let val = eval_expr(&args[0], cells, memo, visiting)?;
+            let fmt = to_text(&eval_expr(&args[1], cells, memo, visiting)?)?;
+            let formatted = format_text_builtin(&val, &fmt);
+            Ok(XlsxCellValue::Text(formatted))
+        }
 
         other => Err(FormulaEvalOutcome::Unsupported(format!("func:{other}"))),
     }
@@ -1390,6 +1490,330 @@ pub fn evaluate_sheet_cells(cells: &mut HashMap<(u32, u32), XlsxCell>) {
     }
 }
 
+/// 简易 `TEXT(val, fmt)` 格式化辅助（覆盖常见数字/百分比/千分位/日期格式串）。
+fn format_text_builtin(val: &XlsxCellValue, fmt: &str) -> String {
+    let XlsxCellValue::Number(n) = val else {
+        return to_text(val).unwrap_or_default();
+    };
+    let lower = fmt.to_ascii_lowercase();
+    if lower.contains("yyyy") || (lower.contains("mm") && lower.contains("dd")) {
+        if let Ok((y, m, d)) = excel_serial_to_ymd(*n) {
+            return fmt
+                .replace("yyyy", &format!("{y:04}"))
+                .replace("YYYY", &format!("{y:04}"))
+                .replace("mm", &format!("{m:02}"))
+                .replace("MM", &format!("{m:02}"))
+                .replace("dd", &format!("{d:02}"))
+                .replace("DD", &format!("{d:02}"));
+        }
+    }
+    let is_percent = fmt.contains('%');
+    let scaled = if is_percent { n * 100.0 } else { *n };
+    let decimals = fmt
+        .split('.')
+        .nth(1)
+        .map(|dec| dec.chars().filter(|&c| c == '0' || c == '#').count())
+        .unwrap_or(0);
+    let raw = format!("{scaled:.decimals$}");
+    let with_commas = if fmt.contains(',') {
+        let mut parts = raw.split('.');
+        let int_part = parts.next().unwrap_or("");
+        let frac_part = parts.next();
+        let neg = int_part.starts_with('-');
+        let digits = int_part.trim_start_matches('-');
+        let mut out = String::new();
+        for (i, ch) in digits.chars().rev().enumerate() {
+            if i > 0 && i % 3 == 0 {
+                out.push(',');
+            }
+            out.push(ch);
+        }
+        let rev: String = out.chars().rev().collect();
+        match frac_part {
+            Some(f) => format!("{}{rev}.{f}", if neg { "-" } else { "" }),
+            None => format!("{}{rev}", if neg { "-" } else { "" }),
+        }
+    } else {
+        raw
+    };
+    if is_percent {
+        format!("{with_commas}%")
+    } else {
+        with_commas
+    }
+}
+
+/// 将单格或区域跨表引用（如 `Sheet2!A1`、`'收入表'!B2:B4`）展开为等价字面量，供求值器在多表上下文中确定性求值。
+fn expand_cross_sheet_refs(
+    formula: &str,
+    other_sheets: &HashMap<String, HashMap<(u32, u32), XlsxCell>>,
+) -> String {
+    if !formula.contains('!') || other_sheets.is_empty() {
+        return formula.to_string();
+    }
+    let chars: Vec<char> = formula.chars().collect();
+    let mut out = String::with_capacity(formula.len() + 32);
+    let mut i = 0usize;
+    let mut in_str = false;
+
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '"' {
+            in_str = !in_str;
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        if in_str {
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+
+        // 尝试匹配 `'Sheet Name'!Ref` 或 `SheetName!Ref`
+        let start_i = i;
+        let sheet_name_opt: Option<(String, usize)> = if ch == '\'' {
+            let mut j = i + 1;
+            let mut name = String::new();
+            while j < chars.len() {
+                if chars[j] == '\'' {
+                    if j + 1 < chars.len() && chars[j + 1] == '\'' {
+                        name.push('\'');
+                        j += 2;
+                    } else {
+                        j += 1;
+                        break;
+                    }
+                } else {
+                    name.push(chars[j]);
+                    j += 1;
+                }
+            }
+            if j < chars.len() && chars[j] == '!' {
+                Some((name, j + 1))
+            } else {
+                None
+            }
+        } else if ch.is_alphabetic() || ch == '_' || !ch.is_ascii() {
+            let mut j = i;
+            let mut name = String::new();
+            while j < chars.len()
+                && (chars[j].is_alphanumeric() || chars[j] == '_' || !chars[j].is_ascii())
+            {
+                name.push(chars[j]);
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == '!' {
+                Some((name, j + 1))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        if let Some((sheet_name, after_bang)) = sheet_name_opt {
+            if let Some(target_map) = other_sheets.get(&sheet_name) {
+                let mut k = after_bang;
+                let mut ref_buf = String::new();
+                while k < chars.len()
+                    && (chars[k].is_ascii_alphanumeric() || chars[k] == '$' || chars[k] == ':')
+                {
+                    ref_buf.push(chars[k]);
+                    k += 1;
+                }
+                let val_to_lit = |v: &XlsxCellValue| -> String {
+                    match v {
+                        XlsxCellValue::Number(n) => format!("{n}"),
+                        XlsxCellValue::Bool(b) => if *b { "TRUE".into() } else { "FALSE".into() },
+                        XlsxCellValue::Text(s) => format!("\"{}\"", s.replace('"', "\"\"")),
+                        XlsxCellValue::Empty => "0".into(),
+                        XlsxCellValue::Error(e) => e.clone(),
+                    }
+                };
+                if let Some((lhs, rhs)) = ref_buf.split_once(':') {
+                    if let (Some((r0, c0)), Some((r1, c1))) = (
+                        parse_a1(&lhs.replace('$', "")),
+                        parse_a1(&rhs.replace('$', "")),
+                    ) {
+                        let (ra, rb) = (r0.min(r1), r0.max(r1));
+                        let (ca, cb) = (c0.min(c1), c0.max(c1));
+                        if ((rb - ra + 1) as usize) * ((cb - ca + 1) as usize) <= 500 {
+                            let mut lits = Vec::new();
+                            for r in ra..=rb {
+                                for c in ca..=cb {
+                                    let v = target_map
+                                        .get(&(r, c))
+                                        .map(|cell| &cell.value)
+                                        .unwrap_or(&XlsxCellValue::Empty);
+                                    lits.push(val_to_lit(v));
+                                }
+                            }
+                            out.push_str(&lits.join(","));
+                            i = k;
+                            continue;
+                        }
+                    }
+                } else if let Some((r, c)) = parse_a1(&ref_buf.replace('$', "")) {
+                    let v = target_map
+                        .get(&(r, c))
+                        .map(|cell| &cell.value)
+                        .unwrap_or(&XlsxCellValue::Empty);
+                    out.push_str(&val_to_lit(v));
+                    i = k;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[start_i]);
+        i = start_i + 1;
+    }
+    out
+}
+
+/// 在插入或删除行/列时自动重写公式中的单元格引用（保持 `$` 绝对锁与字符串字面量不被破坏；被删除的引用标为 `#REF!`）。
+pub fn shift_formula_for_row_col_edit(
+    formula: &str,
+    is_row: bool,
+    at_index: u32,
+    delta: i32,
+) -> String {
+    if delta == 0 {
+        return formula.to_string();
+    }
+    let chars: Vec<char> = formula.chars().collect();
+    let mut out = String::with_capacity(formula.len() + 8);
+    let mut i = 0usize;
+    let mut in_str = false;
+
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '"' {
+            in_str = !in_str;
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        if in_str {
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        // 识别单元格坐标：前驱不能是字母/数字/下划线/叹号（跨表引用不移位目标表坐标）
+        let prev_ok = i == 0
+            || !(chars[i - 1].is_ascii_alphanumeric()
+                || chars[i - 1] == '_'
+                || chars[i - 1] == '!');
+        if prev_ok && (ch == '$' || ch.is_ascii_alphabetic()) {
+            let mut j = i;
+            let col_abs = if j < chars.len() && chars[j] == '$' {
+                j += 1;
+                true
+            } else {
+                false
+            };
+            let col_start = j;
+            while j < chars.len() && chars[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            let col_end = j;
+            let row_abs = if j < chars.len() && chars[j] == '$' {
+                j += 1;
+                true
+            } else {
+                false
+            };
+            let row_start = j;
+            while j < chars.len() && chars[j].is_ascii_digit() {
+                j += 1;
+            }
+            let row_end = j;
+            let next_ok = j >= chars.len()
+                || !(chars[j].is_ascii_alphanumeric()
+                    || chars[j] == '_'
+                    || chars[j] == '('
+                    || chars[j] == '!');
+            if col_end > col_start && row_end > row_start && next_ok {
+                let col_str: String = chars[col_start..col_end].iter().collect();
+                let row_str: String = chars[row_start..row_end].iter().collect();
+                if let Some((row0, col0)) = parse_a1(&format!("{col_str}{row_str}")) {
+                    let mut next_r = row0 as i64;
+                    let mut next_c = col0 as i64;
+                    let mut broken = false;
+                    if is_row {
+                        if delta > 0 && row0 >= at_index {
+                            next_r += delta as i64;
+                        } else if delta < 0 {
+                            let del_end = at_index as i64 + (-delta) as i64;
+                            if (row0 as i64) >= at_index as i64 && (row0 as i64) < del_end {
+                                broken = true;
+                            } else if (row0 as i64) >= del_end {
+                                next_r += delta as i64;
+                            }
+                        }
+                    } else if delta > 0 && col0 >= at_index {
+                        next_c += delta as i64;
+                    } else if delta < 0 {
+                        let del_end = at_index as i64 + (-delta) as i64;
+                        if (col0 as i64) >= at_index as i64 && (col0 as i64) < del_end {
+                            broken = true;
+                        } else if (col0 as i64) >= del_end {
+                            next_c += delta as i64;
+                        }
+                    }
+                    if broken || next_r < 0 || next_c < 0 {
+                        out.push_str("#REF!");
+                    } else {
+                        let c_letters = crate::doc::native_xlsx::col_to_letters(next_c as u32);
+                        if col_abs {
+                            out.push('$');
+                        }
+                        out.push_str(&c_letters);
+                        if row_abs {
+                            out.push('$');
+                        }
+                        out.push_str(&(next_r + 1).to_string());
+                    }
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
+}
+
+/// 在多工作表上下文中执行公式求值（支持 `Sheet2!A1` / `'Sheet 2'!A1:B5` 跨表引用）。
+pub fn evaluate_sheet_cells_with_workbook(
+    cells: &mut HashMap<(u32, u32), XlsxCell>,
+    other_sheets: &HashMap<String, HashMap<(u32, u32), XlsxCell>>,
+) {
+    if !other_sheets.is_empty() {
+        let mut orig_formulas: HashMap<(u32, u32), String> = HashMap::new();
+        for (&coord, cell) in cells.iter_mut() {
+            if let Some(ref f) = cell.formula {
+                if f.contains('!') {
+                    let expanded = expand_cross_sheet_refs(f, other_sheets);
+                    if expanded != *f {
+                        orig_formulas.insert(coord, f.clone());
+                        cell.formula = Some(expanded);
+                    }
+                }
+            }
+        }
+        evaluate_sheet_cells(cells);
+        for (coord, orig) in orig_formulas {
+            if let Some(cell) = cells.get_mut(&coord) {
+                cell.formula = Some(orig);
+            }
+        }
+    } else {
+        evaluate_sheet_cells(cells);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1500,5 +1924,61 @@ mod tests {
         assert_eq!(cells[&(5, 2)].value, XlsxCellValue::Number(0.0));
         assert_eq!(cells[&(6, 2)].value, XlsxCellValue::Text("SKU-12.3".into()));
         assert_eq!(cells[&(7, 2)].value, XlsxCellValue::Number(2026.0));
+    }
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn evaluates_s2_new_functions_cross_sheet_and_ref_shift() {
+        let mut cells: HashMap<(u32, u32), XlsxCell> = HashMap::new();
+        cells.insert((0, 0), mk_num(0, 0, 100.0));
+        cells.insert((1, 0), mk_num(1, 0, 250.0));
+        cells.insert((2, 0), mk_num(2, 0, 150.0));
+
+        // RANK / TEXT / EOMONTH / DATEDIF / NETWORKDAYS / TODAY
+        cells.insert((0, 1), mk_formula(0, 1, "RANK(150,A1:A3)"));
+        cells.insert((1, 1), mk_formula(1, 1, "TEXT(1234.5,\"#,##0.00\")"));
+        cells.insert((2, 1), mk_formula(2, 1, "DAY(EOMONTH(DATE(2026,2,10),0))"));
+        cells.insert((3, 1), mk_formula(3, 1, "DATEDIF(DATE(2026,1,1),DATE(2026,1,11),\"D\")"));
+        cells.insert((4, 1), mk_formula(4, 1, "NETWORKDAYS(DATE(2026,1,5),DATE(2026,1,11))"));
+        cells.insert((5, 1), mk_formula(5, 1, "TODAY()>40000"));
+
+        // 跨工作表引用：Sheet2!A1 + '收入表'!A1:A2
+        cells.insert((6, 1), mk_formula(6, 1, "Sheet2!A1+SUM('收入表'!A1:A2)"));
+        let mut other_sheets: HashMap<String, HashMap<(u32, u32), XlsxCell>> = HashMap::new();
+        let mut s2 = HashMap::new();
+        s2.insert((0, 0), mk_num(0, 0, 42.0));
+        other_sheets.insert("Sheet2".into(), s2);
+        let mut rev = HashMap::new();
+        rev.insert((0, 0), mk_num(0, 0, 10.0));
+        rev.insert((1, 0), mk_num(1, 0, 20.0));
+        other_sheets.insert("收入表".into(), rev);
+
+        evaluate_sheet_cells_with_workbook(&mut cells, &other_sheets);
+
+        assert_eq!(cells[&(0, 1)].value, XlsxCellValue::Number(2.0));
+        assert_eq!(cells[&(1, 1)].value, XlsxCellValue::Text("1,234.50".into()));
+        assert_eq!(cells[&(2, 1)].value, XlsxCellValue::Number(28.0));
+        assert_eq!(cells[&(3, 1)].value, XlsxCellValue::Number(10.0));
+        assert_eq!(cells[&(4, 1)].value, XlsxCellValue::Number(5.0));
+        assert_eq!(cells[&(5, 1)].value, XlsxCellValue::Bool(true));
+        assert_eq!(cells[&(6, 1)].value, XlsxCellValue::Number(72.0));
+        assert_eq!(
+            cells[&(6, 1)].formula.as_deref(),
+            Some("Sheet2!A1+SUM('收入表'!A1:A2)")
+        );
+
+        // 公式引用移位（插入行 / 删除行触发 #REF! / 插入列）
+        assert_eq!(
+            shift_formula_for_row_col_edit("SUM(A1:A3)+$B$2", true, 1, 1),
+            "SUM(A1:A4)+$B$3"
+        );
+        assert_eq!(
+            shift_formula_for_row_col_edit("A2+B5", true, 1, -1),
+            "#REF!+B4"
+        );
+        assert_eq!(
+            shift_formula_for_row_col_edit("SUM(B1:C2)", false, 1, 2),
+            "SUM(D1:E2)"
+        );
     }
 }

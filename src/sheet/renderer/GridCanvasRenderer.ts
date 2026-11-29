@@ -2,6 +2,7 @@ import { colIndexToLetters0, type XlsxStyleDef } from "../../services/xlsxServic
 import { LayoutIndex, type GridRange } from "../model/LayoutIndex";
 import { cellKey, SheetDataModel } from "../model/TileCache";
 import { formatCellForCanvas } from "../model/NumFmtEngine";
+import type { CellConditionalVisual } from "../model/ConditionalFormatting";
 
 /**
  * M2 · High-DPI Canvas 2D 电子表格像素级渲染引擎（GridCanvasRenderer）
@@ -50,6 +51,10 @@ export interface GridRenderState {
   /** M6 · 是否显示打印分页虚线（A4 纵向/横向） */
   showPageBreaks?: boolean;
   pageOrientation?: "portrait" | "landscape";
+  /** S2 · 编辑公式时的彩色引用区域高亮列表 */
+  formulaRefHighlights?: ReadonlyArray<{ range: GridRange; color: string }>;
+  /** S3 · 条件格式预计算视觉映射（数据条 / 三色阶 / 突出显示） */
+  conditionalVisuals?: ReadonlyMap<string, CellConditionalVisual>;
 }
 
 const THEME = {
@@ -329,14 +334,30 @@ function paintQuadrant(
     const style =
       cell?.styleIndex !== undefined && cell.styleIndex >= 0 ? styles[cell.styleIndex] : undefined;
     const badge = state.proposalBadges.get(cellKey(row, col));
+    const cf = state.conditionalVisuals?.get(cellKey(row, col));
 
-    // 背景填充（合并单元格即使无色也用纸白盖掉内部网格线）
-    if (style?.bgColor) {
-      ctx.fillStyle = style.bgColor;
+    // 背景填充（条件格式色阶/高亮 > 单元格静态背景；合并单元格无色时用纸白遮罩内部网格线）
+    const fillBg = cf?.bgColor ?? style?.bgColor;
+    if (fillBg) {
+      ctx.fillStyle = fillBg;
       ctx.fillRect(x + 0.5, y + 0.5, Math.max(0, w - 0.5), Math.max(0, h - 0.5));
     } else if (isMerged) {
       ctx.fillStyle = THEME.paper;
       ctx.fillRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
+    }
+
+    // S3 · 条件格式数据条（绘制在文字底层、背景上层）
+    if (cf?.barRatio !== undefined && cf.barRatio > 0) {
+      const barPad = 2;
+      const barW = Math.max(2, Math.round((w - barPad * 2) * cf.barRatio));
+      const barH = Math.max(4, h - barPad * 2);
+      ctx.save();
+      ctx.fillStyle = `${cf.barColor ?? "#C24A2A"}38`;
+      ctx.fillRect(x + barPad, y + barPad, barW, barH);
+      ctx.strokeStyle = `${cf.barColor ?? "#C24A2A"}88`;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + barPad + 0.5, y + barPad + 0.5, Math.max(0, barW - 1), Math.max(0, barH - 1));
+      ctx.restore();
     }
 
     // AI Diff 淡琥珀底色
@@ -345,28 +366,68 @@ function paintQuadrant(
       ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
     }
 
-    // OOXML 四边边框
-    if (style && (style.borderTop || style.borderRight || style.borderBottom || style.borderLeft)) {
-      ctx.strokeStyle = THEME.cellBorder;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      if (style.borderTop) {
-        ctx.moveTo(x, px(y));
-        ctx.lineTo(x + w, px(y));
-      }
-      if (style.borderBottom) {
-        ctx.moveTo(x, px(y + h));
-        ctx.lineTo(x + w, px(y + h));
-      }
-      if (style.borderLeft) {
-        ctx.moveTo(px(x), y);
-        ctx.lineTo(px(x), y + h);
-      }
-      if (style.borderRight) {
-        ctx.moveTo(px(x + w), y);
-        ctx.lineTo(px(x + w), y + h);
-      }
-      ctx.stroke();
+    // OOXML 13 种边框线型与自定义颜色绘制
+    const topStyle = style?.borderTopStyle ?? (style?.borderTop ? "thin" : undefined);
+    const rightStyle = style?.borderRightStyle ?? (style?.borderRight ? "thin" : undefined);
+    const bottomStyle = style?.borderBottomStyle ?? (style?.borderBottom ? "thin" : undefined);
+    const leftStyle = style?.borderLeftStyle ?? (style?.borderLeft ? "thin" : undefined);
+    if (topStyle || rightStyle || bottomStyle || leftStyle) {
+      const borderColor = style?.borderColor ?? THEME.cellBorder;
+      const strokeSide = (
+        st: string | undefined,
+        x1: number,
+        y1: number,
+        x2: number,
+        y2: number,
+        isHoriz: boolean,
+      ) => {
+        if (!st || st === "none") return;
+        ctx.save();
+        ctx.strokeStyle = borderColor;
+        const isThick = st === "thick";
+        const isMedium =
+          st === "medium" ||
+          st === "mediumDashed" ||
+          st === "mediumDashDot" ||
+          st === "mediumDashDotDot";
+        ctx.lineWidth = isThick ? 2.5 : isMedium ? 1.8 : st === "hair" ? 0.6 : 1;
+        if (st === "dashed" || st === "mediumDashed") {
+          ctx.setLineDash([5, 3]);
+        } else if (st === "dotted" || st === "hair") {
+          ctx.setLineDash([2, 2]);
+        } else if (st === "dashDot" || st === "mediumDashDot" || st === "slantDashDot") {
+          ctx.setLineDash([6, 2, 2, 2]);
+        } else if (st === "dashDotDot" || st === "mediumDashDotDot") {
+          ctx.setLineDash([6, 2, 2, 2, 2, 2]);
+        }
+        if (st === "double") {
+          ctx.lineWidth = 1;
+          const off = 1.5;
+          ctx.beginPath();
+          if (isHoriz) {
+            ctx.moveTo(x1, px(y1 - off));
+            ctx.lineTo(x2, px(y2 - off));
+            ctx.moveTo(x1, px(y1 + off));
+            ctx.lineTo(x2, px(y2 + off));
+          } else {
+            ctx.moveTo(px(x1 - off), y1);
+            ctx.lineTo(px(x2 - off), y2);
+            ctx.moveTo(px(x1 + off), y1);
+            ctx.lineTo(px(x2 + off), y2);
+          }
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(isHoriz ? x1 : px(x1), isHoriz ? px(y1) : y1);
+          ctx.lineTo(isHoriz ? x2 : px(x2), isHoriz ? px(y2) : y2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+      strokeSide(topStyle, x, y, x + w, y, true);
+      strokeSide(bottomStyle, x, y + h, x + w, y + h, true);
+      strokeSide(leftStyle, x, y, x, y + h, false);
+      strokeSide(rightStyle, x + w, y, x + w, y + h, false);
     }
 
     // 文本渲染（公式模式 / 格式化值）
@@ -378,15 +439,26 @@ function paintQuadrant(
       if (formatted.text) {
         ctx.save();
         ctx.font = buildCanvasFont(style, layout.zoom);
-        ctx.fillStyle = formatted.overrideColor ?? style?.textColor ?? THEME.ink;
+        ctx.fillStyle = cf?.textColor ?? formatted.overrideColor ?? style?.textColor ?? THEME.ink;
 
-        const padX = Math.round(6 * layout.zoom);
+        const indentPx = (style?.indent ?? 0) * Math.round(10 * layout.zoom);
+        const padX = Math.round(6 * layout.zoom) + indentPx;
         const align = style?.hAlign ?? (formatted.isNumeric ? "right" : "left");
+
+        // 非换行数值宽度超出单元格时按 Excel 惯例显示 "###"
+        let displayText = formatted.text;
+        if (formatted.isNumeric && !style?.wrapText && !state.showFormulas) {
+          const numW = ctx.measureText(displayText).width + padX * 2;
+          if (numW > w + 2 && w >= 24) {
+            const hashCount = Math.max(3, Math.floor((w - padX * 2) / Math.max(5, ctx.measureText("#").width)));
+            displayText = "#".repeat(Math.min(12, hashCount));
+          }
+        }
 
         // 计算允许绘制的最大宽度（非换行且左对齐时，若右侧邻格为空则允许适度溢出，符合 Excel 习惯）
         let drawW = w;
         if (!style?.wrapText && !isMerged && align === "left") {
-          const textW = ctx.measureText(formatted.text).width + padX * 2;
+          const textW = ctx.measureText(displayText).width + padX * 2;
           if (textW > w) {
             let nextC = col + 1;
             while (drawW < textW && nextC < layout.colCount && nextC <= q.colEnd + 2) {
@@ -410,10 +482,11 @@ function paintQuadrant(
             : align === "right"
               ? x + drawW - padX
               : x + padX;
+        const fontPx = Math.max(9, Math.min(36, Math.round((style?.fontSize ?? 11) * 1.22 * layout.zoom)));
 
-        if (style?.wrapText || formatted.text.includes("\n")) {
+        if (style?.wrapText || displayText.includes("\n")) {
           const lineH = Math.round((style?.fontSize ?? 11) * 1.48 * layout.zoom);
-          const lines = wrapTextLines(ctx, formatted.text, Math.max(12, w - padX * 2));
+          const lines = wrapTextLines(ctx, displayText, Math.max(12, w - padX * 2));
           const totalTextH = lines.length * lineH;
           let startY = y + Math.round(3 * layout.zoom) + lineH * 0.78;
           if (style?.vAlign === "center" || !style?.vAlign) {
@@ -423,7 +496,25 @@ function paintQuadrant(
           }
           ctx.textBaseline = "alphabetic";
           for (let i = 0; i < lines.length; i += 1) {
-            ctx.fillText(lines[i]!, anchorX, startY + i * lineH);
+            const lineTxt = lines[i]!;
+            const ly = startY + i * lineH;
+            ctx.fillText(lineTxt, anchorX, ly);
+            if (style?.underline || style?.strike) {
+              const tw = Math.min(w - padX * 2, ctx.measureText(lineTxt).width);
+              const lx = align === "center" ? anchorX - tw / 2 : align === "right" ? anchorX - tw : anchorX;
+              ctx.strokeStyle = formatted.overrideColor ?? style?.textColor ?? THEME.ink;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              if (style.underline) {
+                ctx.moveTo(lx, px(ly + 2));
+                ctx.lineTo(lx + tw, px(ly + 2));
+              }
+              if (style.strike) {
+                ctx.moveTo(lx, px(ly - fontPx * 0.32));
+                ctx.lineTo(lx + tw, px(ly - fontPx * 0.32));
+              }
+              ctx.stroke();
+            }
           }
         } else {
           ctx.textBaseline = "middle";
@@ -433,16 +524,15 @@ function paintQuadrant(
               : style?.vAlign === "bottom"
                 ? y + h - Math.round(9 * layout.zoom)
                 : y + h / 2 + 0.5;
-          ctx.fillText(formatted.text, anchorX, anchorY);
+          ctx.fillText(displayText, anchorX, anchorY);
           if (style?.underline || style?.strike) {
-            const tw = Math.min(drawW - padX * 2, ctx.measureText(formatted.text).width);
+            const tw = Math.min(drawW - padX * 2, ctx.measureText(displayText).width);
             const lx =
               align === "center"
                 ? anchorX - tw / 2
                 : align === "right"
                   ? anchorX - tw
                   : anchorX;
-            const fontPx = Math.max(9, Math.min(36, Math.round((style?.fontSize ?? 11) * 1.22 * layout.zoom)));
             ctx.strokeStyle = formatted.overrideColor ?? style?.textColor ?? THEME.ink;
             ctx.lineWidth = 1;
             ctx.beginPath();
@@ -608,7 +698,26 @@ function paintQuadrant(
     ctx.restore();
   }
 
-  // 7. M6 · 打印分页虚线预览（A4 纵向 720×1020px / 横向 1020×720px 按缩放同步）
+  // 6b. S2 · 编辑公式时的彩色引用区域高亮框
+  if (state.formulaRefHighlights && state.formulaRefHighlights.length > 0) {
+    for (const ref of state.formulaRefHighlights) {
+      const rr = ref.range;
+      const rx = q.offsetX + layout.colLeft(rr.startCol);
+      const ry = q.offsetY + layout.rowTop(rr.startRow);
+      const rw = layout.colLeft(rr.endCol + 1) - layout.colLeft(rr.startCol);
+      const rh = layout.rowTop(rr.endRow + 1) - layout.rowTop(rr.startRow);
+      if (rw <= 0 || rh <= 0) continue;
+      ctx.save();
+      ctx.fillStyle = `${ref.color}1A`;
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeStyle = ref.color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(0, rw - 1), Math.max(0, rh - 1));
+      ctx.restore();
+    }
+  }
+
+  // 7. M6 · 打印分页虚线预览（A4 纵向/横向按缩放同步）
   if (state.showPageBreaks) {
     const pageW = Math.round((state.pageOrientation === "landscape" ? 1020 : 720) * layout.zoom);
     const pageH = Math.round((state.pageOrientation === "landscape" ? 720 : 1020) * layout.zoom);

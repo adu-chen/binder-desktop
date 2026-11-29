@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 export interface FormulaFuncCatalogItem {
   name: string;
   signature: string;
@@ -45,6 +47,13 @@ export const FORMULA_CATALOG: readonly FormulaFuncCatalogItem[] = [
   { name: "MONTH", signature: "MONTH(日期)", desc: "提取月份 (1-12)" },
   { name: "DAY", signature: "DAY(日期)", desc: "提取日期 (1-31)" },
   { name: "EDATE", signature: "EDATE(日期, 月数偏移)", desc: "返回前后偏移指定月数的日期" },
+  { name: "EOMONTH", signature: "EOMONTH(日期, 月数偏移)", desc: "返回偏移月数的月末日期" },
+  { name: "TODAY", signature: "TODAY()", desc: "返回当前日期序列号" },
+  { name: "NOW", signature: "NOW()", desc: "返回当前日期与时间序列号" },
+  { name: "DATEDIF", signature: "DATEDIF(开始日期, 结束日期, 单位)", desc: "计算两日期之间的年/月/日差 (Y/M/D)" },
+  { name: "NETWORKDAYS", signature: "NETWORKDAYS(开始日期, 结束日期)", desc: "计算两日期之间的工作日天数" },
+  { name: "RANK", signature: "RANK(数值, 区域, [升序])", desc: "返回数值在区域中的排名" },
+  { name: "TEXT", signature: "TEXT(数值, 格式串)", desc: "按指定数字/日期格式转换为文本" },
 ];
 
 /** 从正在输入的公式末尾提取当前函数前缀（如 `=SUM(A1)+VL` -> `VL`）。 */
@@ -72,10 +81,40 @@ export function FormulaAutocomplete({
   onSelect,
 }: FormulaAutocompleteProps) {
   const prefix = extractFormulaTokenPrefix(input);
-  if (!prefix) return null;
+  const matches = prefix
+    ? FORMULA_CATALOG.filter((f) => f.name.startsWith(prefix)).slice(0, 7)
+    : [];
+  const [selectedIdx, setSelectedIdx] = useState(0);
 
-  const matches = FORMULA_CATALOG.filter((f) => f.name.startsWith(prefix)).slice(0, 7);
-  if (matches.length === 0) return null;
+  useEffect(() => {
+    setSelectedIdx(0);
+  }, [prefix]);
+
+  useEffect(() => {
+    if (!prefix || matches.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        setSelectedIdx((i) => (i + 1) % matches.length);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        setSelectedIdx((i) => (i - 1 + matches.length) % matches.length);
+      } else if (e.key === "Tab") {
+        const picked = matches[selectedIdx];
+        if (picked) {
+          e.preventDefault();
+          e.stopPropagation();
+          onSelect(`${input.slice(0, input.length - prefix.length)}${picked.name}(`);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [prefix, matches, selectedIdx, input, onSelect]);
+
+  if (!prefix || matches.length === 0) return null;
 
   return (
     <div
@@ -96,11 +135,12 @@ export function FormulaAutocomplete({
         padding: "4px 0",
       }}
     >
-      {matches.map((item) => (
+      {matches.map((item, idx) => (
         <button
           key={item.name}
           type="button"
           role="option"
+          aria-selected={idx === selectedIdx}
           onMouseDown={(e) => {
             e.preventDefault();
             const replaced = `${input.slice(0, input.length - prefix.length)}${item.name}(`;
@@ -114,16 +154,11 @@ export function FormulaAutocomplete({
             width: "100%",
             padding: "5px 10px",
             border: "none",
-            background: "transparent",
+            background: idx === selectedIdx ? "var(--bg-elevated, #F8F5EC)" : "transparent",
             textAlign: "left",
             cursor: "pointer",
           }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.background = "var(--bg-elevated, #F8F5EC)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.background = "transparent";
-          }}
+          onMouseEnter={() => setSelectedIdx(idx)}
         >
           <span
             style={{

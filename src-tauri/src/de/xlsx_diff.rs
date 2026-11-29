@@ -330,3 +330,80 @@ pub fn reject_xlsx_proposal(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc::native_xlsx::{create_blank_xlsx_bytes, sha256_hex, XlsxCellPatchOp, XlsxCellValue};
+
+    // covers: BR-DE-DATA-004
+    #[test]
+    fn xlsx_diff_proposal_lifecycle_idempotent_accept_reject_and_sibling_expiry() {
+        let root = std::env::temp_dir().join(format!("binder-de-xlsx-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let blank = create_blank_xlsx_bytes(Some("Sheet1")).unwrap();
+        std::fs::write(root.join("p.xlsx"), &blank).unwrap();
+        let ws_id = "ws-de-xlsx-test";
+        crate::workspace::listing::register_editable_xlsx(
+            &root,
+            "p.xlsx",
+            "created",
+            None,
+            &sha256_hex(&blank),
+        )
+        .unwrap();
+        let _ = crate::ed::xlsx_session::open_or_get_session(&root, ws_id, "p.xlsx", true).unwrap();
+
+        let p1 = create_xlsx_proposal(
+            &root,
+            ws_id,
+            "p.xlsx",
+            "提案 1",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 0,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(10.0),
+                },
+            }],
+        )
+        .unwrap();
+        let p2 = create_xlsx_proposal(
+            &root,
+            ws_id,
+            "p.xlsx",
+            "提案 2",
+            vec![XlsxCellPatch {
+                sheet_id: "1".into(),
+                row: 0,
+                col: 1,
+                action: XlsxCellPatchOp::SetValue {
+                    value: XlsxCellValue::Number(20.0),
+                },
+            }],
+        )
+        .unwrap();
+
+        // 接受 p1 后：二次接受幂等，且同文件并发提案 p2 自动过期
+        let a1 = accept_xlsx_proposal(&root, ws_id, &p1.plan_id).unwrap();
+        assert!(!a1.idempotent_hit);
+        assert_eq!(a1.proposal.state, XlsxProposalState::Accepted);
+        let a1_dup = accept_xlsx_proposal(&root, ws_id, &p1.plan_id).unwrap();
+        assert!(a1_dup.idempotent_hit);
+
+        let listed = list_xlsx_proposals(ws_id, "p.xlsx").unwrap();
+        let p2_after = listed.iter().find(|p| p.plan_id == p2.plan_id).unwrap();
+        assert_eq!(p2_after.state, XlsxProposalState::Expired);
+
+        // 拒绝已过期提案后二次拒绝幂等
+        let r2 = reject_xlsx_proposal(ws_id, &p2.plan_id).unwrap();
+        assert!(!r2.idempotent_hit);
+        assert_eq!(r2.proposal.state, XlsxProposalState::Rejected);
+        let r2_dup = reject_xlsx_proposal(ws_id, &p2.plan_id).unwrap();
+        assert!(r2_dup.idempotent_hit);
+
+        let _ = crate::ed::xlsx_session::close_session(ws_id, "p.xlsx");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

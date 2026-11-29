@@ -229,3 +229,150 @@ export function buildAutoSumPatches(
   }
   return [];
 }
+
+const FORMULA_REF_PALETTE = [
+  "#1D4ED8",
+  "#C24A2A",
+  "#6D28D9",
+  "#2E6F4A",
+  "#B58A2E",
+  "#0F766E",
+] as const;
+
+/**
+ * S2 · 从正在编辑的公式文本中提取所有同表单元格/区域引用，供 Canvas 绘制彩色高亮框。
+ */
+export function extractFormulaRefHighlights(
+  formula: string,
+): Array<{ range: GridRange; color: string }> {
+  if (!formula.startsWith("=")) return [];
+  // 去掉字符串字面量避免误匹配引号内文本
+  const stripped = formula.replace(/"(?:""|[^"])*"/g, " ");
+  const out: Array<{ range: GridRange; color: string }> = [];
+  const seen = new Set<string>();
+  const re = /(?<![A-Za-z0-9_!])(\$?[A-Za-z]{1,3}\$?[0-9]{1,7})(?::(\$?[A-Za-z]{1,3}\$?[0-9]{1,7}))?(?![A-Za-z0-9_(!])/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(stripped)) !== null) {
+    const p1 = parseA1Address(m[1]!.replace(/\$/g, ""));
+    if (!p1) continue;
+    const p2 = m[2] ? parseA1Address(m[2].replace(/\$/g, "")) : p1;
+    if (!p2) continue;
+    const range: GridRange = {
+      startRow: Math.min(p1.row, p2.row),
+      endRow: Math.max(p1.row, p2.row),
+      startCol: Math.min(p1.col, p2.col),
+      endCol: Math.max(p1.col, p2.col),
+    };
+    const key = `${range.startRow}:${range.startCol}:${range.endRow}:${range.endCol}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ range, color: FORMULA_REF_PALETTE[out.length % FORMULA_REF_PALETTE.length]! });
+  }
+  return out;
+}
+
+/**
+ * S2 · Excel 语义的 `⌘+方向键` / `Ctrl+方向键` 跳至数据边界。
+ */
+export function findDataBoundary(
+  data: SheetDataModel,
+  rowCount: number,
+  colCount: number,
+  startRow: number,
+  startCol: number,
+  dr: number,
+  dc: number,
+): { row: number; col: number } {
+  const isNonEmpty = (r: number, c: number): boolean => {
+    const cell = data.getCell(r, c);
+    return Boolean(cell && (cell.value.kind !== "empty" || cell.formula));
+  };
+  const inBounds = (r: number, c: number) => r >= 0 && r < rowCount && c >= 0 && c < colCount;
+  const nr = startRow + dr;
+  const nc = startCol + dc;
+  if (!inBounds(nr, nc)) return { row: startRow, col: startCol };
+
+  const curFilled = isNonEmpty(startRow, startCol);
+  const nextFilled = isNonEmpty(nr, nc);
+  let r = nr;
+  let c = nc;
+
+  if (curFilled && nextFilled) {
+    // 沿连续非空区走到最后一个非空格
+    while (inBounds(r + dr, c + dc) && isNonEmpty(r + dr, c + dc)) {
+      r += dr;
+      c += dc;
+    }
+    return { row: r, col: c };
+  }
+  // 跨过空白区直到遇到下一个非空格或边界
+  while (inBounds(r, c) && !isNonEmpty(r, c)) {
+    if (!inBounds(r + dr, c + dc)) return { row: r, col: c };
+    r += dr;
+    c += dc;
+  }
+  return { row: r, col: c };
+}
+
+/**
+ * S2 · 将选区序列化为标准 HTML `<table>`（用于与 Excel / WPS 双向剪贴板互拷）。
+ */
+export function serializeSelectionToHtml(data: SheetDataModel, range: GridRange): string {
+  const esc = (s: string) =>
+    s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  const rows: string[] = [];
+  for (let r = range.startRow; r <= range.endRow; r += 1) {
+    const cols: string[] = [];
+    for (let c = range.startCol; c <= range.endCol; c += 1) {
+      const txt = cellToEditText(data.getCell(r, c));
+      cols.push(`<td>${esc(txt)}</td>`);
+    }
+    rows.push(`<tr>${cols.join("")}</tr>`);
+  }
+  return `<table><tbody>${rows.join("")}</tbody></table>`;
+}
+
+/**
+ * S2 · 从 HTML `<table>` 片段解析二维字符串矩阵（用于从 Excel / WPS / 网页粘贴）。
+ */
+export function parseHtmlTableToMatrix(html: string): string[][] | null {
+  if (!html || !/<table[\s>]/i.test(html)) return null;
+  if (typeof DOMParser === "undefined") return null;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const trs = Array.from(doc.querySelectorAll("tr"));
+  if (trs.length === 0) return null;
+  const matrix: string[][] = [];
+  for (const tr of trs) {
+    const cells = Array.from(tr.querySelectorAll("td, th")).map((td) =>
+      (td.textContent ?? "").replace(/\r\n/g, "\n").trimEnd(),
+    );
+    if (cells.length > 0) matrix.push(cells);
+  }
+  return matrix.length > 0 ? matrix : null;
+}
+
+/**
+ * S2 · 将二维矩阵转为补丁（支持普通粘贴、仅粘贴值、转置粘贴）。
+ */
+export function buildMatrixPastePatches(
+  sheetId: string,
+  startRow: number,
+  startCol: number,
+  matrix: readonly (readonly string[])[],
+  opts?: { valuesOnly?: boolean; transpose?: boolean },
+): XlsxCellPatch[] {
+  const patches: XlsxCellPatch[] = [];
+  matrix.forEach((rowVals, rOff) => {
+    rowVals.forEach((raw, cOff) => {
+      const rr = opts?.transpose ? startRow + cOff : startRow + rOff;
+      const cc = opts?.transpose ? startCol + rOff : startCol + cOff;
+      const effective = opts?.valuesOnly && raw.trim().startsWith("=") ? raw.trim().slice(1) : raw;
+      patches.push(normalizeRawInputToPatch(sheetId, rr, cc, effective));
+    });
+  });
+  return patches;
+}
