@@ -333,13 +333,21 @@ export function buildDocxStylesCss(
       const hex = (s?.color && s.color !== "auto" ? normalizeHex6(s.color) : null) ?? defaultHex;
       return `${wPt.toFixed(2)}pt ${ooxmlBorderValToCss(s?.val)} #${hex}`;
     };
-    const bDecls: string[] = [];
-    for (const sideKey of ["top", "right", "bottom", "left"] as const) {
-      const cssVal = sideCss(sideKey);
-      if (cssVal) bDecls.push(`border-${sideKey}:${cssVal}`);
-    }
-    if (bDecls.length) {
-      rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror.rm-paginated{${bDecls.join(";")};}`);
+    const sideVals = (["top", "right", "bottom", "left"] as const).map((k) => sideCss(k));
+    const allUniform = sideVals.every((v) => v !== null && v === sideVals[0]);
+    if (allUniform && sideVals[0]) {
+      const insetPt = Math.max(8, Math.min(36, bp.spacePt ?? 24));
+      rules.push(
+        `.editor-paper:not(.ed-dark-page) .ProseMirror.rm-paginated{outline:${sideVals[0]};outline-offset:-${insetPt}pt;}`,
+      );
+    } else {
+      const bDecls: string[] = [];
+      (["top", "right", "bottom", "left"] as const).forEach((sideKey, idx) => {
+        if (sideVals[idx]) bDecls.push(`border-${sideKey}:${sideVals[idx]}`);
+      });
+      if (bDecls.length) {
+        rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror.rm-paginated{${bDecls.join(";")};}`);
+      }
     }
   }
   if (!styles || styles.size === 0) return rules.join("\n");
@@ -447,6 +455,10 @@ export function buildDocxStylesCss(
         rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror ${bqLightSel}{${bqLight.join(";")};}`);
       }
       rules.push(`.editor-paper .ProseMirror blockquote[data-ooxml-style-id="${esc}"]>p, .editor-paper .ProseMirror blockquote:has(> [data-ooxml-style-id="${esc}"])>p{margin:0;}`);
+    } else if (shadingHex) {
+      const preDecls = [`background-color:#${shadingHex}`];
+      if (d.font) preDecls.push(`font-family:"${escapeCssAttrVal(d.font)}",monospace`);
+      rules.push(`.editor-paper:not(.ed-dark-page) .ProseMirror pre[data-ooxml-style-id="${esc}"]{${preDecls.join(";")};}`);
     }
   }
   return rules.join("\n");

@@ -3095,4 +3095,195 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(await outZip.file("word/document.xml")!.async("string")).toContain("新文");
     expect((await outZip.file("word/media/image1.png")!.async("uint8array")).length).toBe(8);
   });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-003, BR-ED-DATA-007
+  it("实测回归集：多节 SDT 边界对齐、三线表 Decoration、多级有序列表、CodeChar/CodeBlock、封面与气泡图一等编辑", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { renderChartDisplay } = await import("../../prv/chartDisplayRender");
+    const { parseDocx, docxModelToPmJson, patchDocxFromPmJson, buildDocxStylesCss, readSections } = await import(
+      "../../../docxEngine/index"
+    );
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./index");
+    const { sectionsForBlockMarks } = await import("../../../documentLayout/semantics");
+
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+    const C = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
+    const WP = 'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
+    const A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+        '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' +
+        '<Override PartName="/word/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rIdStyle" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        '<Relationship Id="rIdNum" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' +
+        '<Relationship Id="rIdChart1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="charts/chart1.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/styles.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:styles ${W}>` +
+        '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="0F4761"/></w:rPr></w:style>' +
+        '<w:style w:type="character" w:styleId="19"><w:name w:val="CodeChar"/><w:rPr><w:rFonts w:ascii="Menlo" w:hAnsi="Menlo"/><w:shd w:val="clear" w:fill="F1F5F9"/></w:rPr></w:style>' +
+        '<w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="CodeBlock"/><w:pPr><w:shd w:val="clear" w:fill="F8FAFC"/></w:pPr><w:rPr><w:rFonts w:ascii="Menlo" w:hAnsi="Menlo"/></w:rPr></w:style>' +
+        "</w:styles>",
+    );
+    zip.file(
+      "word/numbering.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:numbering ${W}>` +
+        '<w:abstractNum w:abstractNumId="1">' +
+        '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>' +
+        '<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/></w:lvl>' +
+        '<w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="lowerRoman"/><w:lvlText w:val="%3."/></w:lvl>' +
+        "</w:abstractNum>" +
+        '<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>',
+    );
+    zip.file(
+      "word/charts/chart1.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><c:chartSpace ${C} ${A}><c:chart>` +
+        "<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>气泡图样本</a:t></a:r></a:p></c:rich></c:tx></c:title>" +
+        "<c:plotArea><c:bubbleChart><c:ser><c:idx val=\"0\"/><c:order val=\"0\"/><c:tx><c:v>S1</c:v></c:tx>" +
+        '<c:xVal><c:numRef><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>20</c:v></c:pt></c:numCache></c:numRef></c:xVal>' +
+        '<c:yVal><c:numRef><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>40</c:v></c:pt><c:pt idx="1"><c:v>85</c:v></c:pt></c:numCache></c:numRef></c:yVal>' +
+        '<c:bubbleSize><c:numRef><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>12</c:v></c:pt><c:pt idx="1"><c:v>25</c:v></c:pt></c:numCache></c:numRef></c:bubbleSize>' +
+        "</c:ser></c:bubbleChart></c:plotArea></c:chart></c:chartSpace>",
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:document ${W} ${R} ${WP} ${A} ${C}><w:body>` +
+        // 导入封面 SDT（拆成 2 个子块，验证多节边界不受 SDT 偏移影响，且保留 24pt 字号与 owned=false）
+        '<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Cover Pages"/></w:docPartObj></w:sdtPr><w:sdtContent>' +
+        '<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>导入封面标题</w:t></w:r></w:p>' +
+        '<w:p><w:r><w:t>导入副标题</w:t></w:r></w:p>' +
+        "</w:sdtContent></w:sdt>" +
+        // 多级有序列表（1 / a / i）
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>一级</w:t></w:r></w:p>' +
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>二级</w:t></w:r></w:p>' +
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="2"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>三级</w:t></w:r></w:p>' +
+        // CodeChar 行内样式 + CodeBlock
+        '<w:p><w:r><w:rPr><w:rStyle w:val="19"/></w:rPr><w:t>code_token</w:t></w:r></w:p>' +
+        '<w:p><w:pPr><w:pStyle w:val="CodeBlock"/></w:pPr><w:r><w:t>const x = 1;</w:t></w:r></w:p>' +
+        // 学术三线表（仅横线边框）
+        '<w:tbl><w:tblPr><w:tblBorders>' +
+        '<w:top w:val="single" w:sz="12" w:color="334155"/><w:bottom w:val="single" w:sz="12" w:color="334155"/>' +
+        '<w:insideH w:val="single" w:sz="4" w:color="CBD5E1"/><w:left w:val="none"/><w:right w:val="none"/><w:insideV w:val="none"/>' +
+        "</w:tblBorders></w:tblPr><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr></w:tbl>" +
+        // 原生气泡图
+        '<w:p><w:r><w:drawing><wp:inline><wp:extent cx="4572000" cy="2743200"/>' +
+        '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="rIdChart1"/></a:graphicData></a:graphic>' +
+        "</wp:inline></w:drawing></w:r></w:p>" +
+        // 分节符 1 → 2
+        "<w:p><w:pPr><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:pPr></w:p>" +
+        "<w:p><w:r><w:t>第二节正文</w:t></w:r></w:p>" +
+        '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>' +
+        '<w:pgBorders w:offsetFrom="page"><w:top w:val="single" w:sz="12" w:space="24" w:color="156082"/>' +
+        '<w:right w:val="single" w:sz="12" w:space="24" w:color="156082"/>' +
+        '<w:bottom w:val="single" w:sz="12" w:space="24" w:color="156082"/>' +
+        '<w:left w:val="single" w:sz="12" w:space="24" w:color="156082"/></w:pgBorders></w:sectPr>' +
+        "</w:body></w:document>",
+    );
+
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(bytes);
+    const { doc } = docxModelToPmJson(parsed);
+    const top = doc.content ?? [];
+
+    // 1) 多节边界标注（覆盖 SDT 展开后偏移场景），sectionsForBlockMarks 无 DOC_LAYOUT_BOUNDARY_CONFLICT
+    const sectionEnds = top.filter((n) => n.attrs?.layoutSectionEnd === "1");
+    expect(sectionEnds.length).toBe(1);
+    expect(sectionEnds[0]?.attrs?.layoutSection).toBe("section-0");
+    expect(top[top.length - 1]?.attrs?.layoutSection).toBe("section-1");
+    const layoutStub = {
+      schemaVersion: 1 as const,
+      sections: [
+        { id: "section-0", startIndex: 0, endIndex: 0 },
+        { id: "section-1", startIndex: 1, endIndex: null },
+      ],
+    } as Parameters<typeof sectionsForBlockMarks>[0];
+    const resolvedSections = sectionsForBlockMarks(
+      layoutStub,
+      top.map((n) => ({ sectionEnd: (n.attrs?.layoutSectionEnd === "1" ? (n.attrs.layoutSection as string) : null) })),
+    );
+    expect(resolvedSections[0]).toBe("section-0");
+    expect(resolvedSections[resolvedSections.length - 1]).toBe("section-1");
+
+    // 2) 导入封面 owned=false 且解析 styles.xml 24pt 字号
+    const cover = top.find((n) => n.type === "coverPage");
+    expect(cover?.attrs?.owned).toBe(false);
+    const coverTitlePres = cover?.content?.[0]?.attrs?.presentation as [string, { style?: string }] | undefined;
+    expect(coverTitlePres?.[1]?.style).toContain("font-size:24pt");
+
+    // 3) 多级有序列表保留 type="a" 与 type="i"
+    const ol1 = top.find((n) => n.type === "orderedList");
+    const ol2 = ol1?.content?.[0]?.content?.find((n) => n.type === "orderedList");
+    const ol3 = ol2?.content?.[0]?.content?.find((n) => n.type === "orderedList");
+    expect(ol2?.attrs?.type).toBe("a");
+    expect(ol3?.attrs?.type).toBe("i");
+
+    // 4) CodeChar 级联字体与底纹 + CodeBlock 保留 ooxmlStyleId
+    const codeCharPara = top.find((n) => n.type === "paragraph" && n.content?.[0]?.text === "code_token");
+    const codeCharMarks = codeCharPara?.content?.[0]?.marks ?? [];
+    expect(codeCharMarks.some((m) => m.type === "textStyle" && m.attrs?.fontFamily === "Menlo")).toBe(true);
+    expect(codeCharMarks.some((m) => m.type === "highlight" && m.attrs?.color === "#F1F5F9")).toBe(true);
+    const codeBlock = top.find((n) => n.type === "codeBlock");
+    expect(codeBlock?.attrs?.ooxmlStyleId).toBe("CodeBlock");
+
+    // 5) 三线表 Decoration.node 注入 data-binder-table-border="horizontal"
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const editor = new Editor({ element: host, extensions: buildEditorExtensions(), content: doc });
+    try {
+      expect(host.querySelector('[data-binder-table-border="horizontal"]')).not.toBeNull();
+    } finally {
+      editor.destroy();
+      host.remove();
+    }
+
+    // 6) 气泡图晋升为一等可编辑 columnChart（chartType="bubble"），预览也渲染 SVG，且编辑后写回 <c:bubbleChart>
+    const bubbleNode = top.find((n) => n.type === "columnChart");
+    expect(bubbleNode?.attrs?.chartType).toBe("bubble");
+    const prvHtml = renderToStaticMarkup(
+      renderChartDisplay(
+        {
+          partPath: "word/charts/chart1.xml",
+          kind: "bubble",
+          title: "气泡图样本",
+          categories: ["10", "20"],
+          series: [{ name: "S1", values: [40, 85] }],
+        },
+        "#111827",
+      ) as React.ReactElement,
+    );
+    expect(prvHtml).toContain('data-chart-kind="bubble"');
+    expect(prvHtml).toContain("<svg");
+
+    // 编辑气泡图标题后写回 → 生成有效 <c:bubbleChart>
+    bubbleNode!.attrs!.title = "编辑后气泡图";
+    const patched = await patchDocxFromPmJson(bytes, doc);
+    const outZip2 = await JSZip.loadAsync(patched.bytes);
+    const chartFiles = Object.keys(outZip2.files).filter((k) => k.startsWith("word/charts/chart") && k.endsWith(".xml"));
+    const chartXmls = await Promise.all(chartFiles.map((f) => outZip2.file(f)!.async("string")));
+    expect(chartXmls.some((x) => x.includes("<c:bubbleChart>") && x.includes("编辑后气泡图"))).toBe(true);
+
+    // 7) 均匀 w:pgBorders 输出内缩 outline + CodeBlock 底纹 CSS
+    const css = buildDocxStylesCss(parsed.styles, readSections(parsed));
+    expect(css).toContain('pre[data-ooxml-style-id="CodeBlock"]{background-color:#F8FAFC');
+  });
 });

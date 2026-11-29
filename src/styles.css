@@ -6552,22 +6552,22 @@ body.ed-obj-dragging .ed-image-move-controls {
 }
 
 /* Wave 4c: Table border presets, object properties grid, PDF print internal links */
-.ProseMirror table[data-binder-table-border="horizontal"] td,
-.ProseMirror table[data-binder-table-border="horizontal"] th {
+.ProseMirror [data-binder-table-border="horizontal"] td,
+.ProseMirror [data-binder-table-border="horizontal"] th {
   border-left: none !important;
   border-right: none !important;
   border-top: 1px solid #cbd5e1;
   border-bottom: 1px solid #cbd5e1;
 }
-.ProseMirror table[data-binder-table-border="horizontal"] tr:first-child th,
-.ProseMirror table[data-binder-table-border="horizontal"] tr:first-child td {
+.ProseMirror [data-binder-table-border="horizontal"] tr:first-child th,
+.ProseMirror [data-binder-table-border="horizontal"] tr:first-child td {
   border-top: 2px solid #334155;
 }
-.ProseMirror table[data-binder-table-border="horizontal"] tr:last-child td {
+.ProseMirror [data-binder-table-border="horizontal"] tr:last-child td {
   border-bottom: 2px solid #334155;
 }
-.ProseMirror table[data-binder-table-border="none"] td,
-.ProseMirror table[data-binder-table-border="none"] th {
+.ProseMirror [data-binder-table-border="none"] td,
+.ProseMirror [data-binder-table-border="none"] th {
   border-color: transparent !important;
 }
 .ed-object-props-grid {
@@ -6943,6 +6943,37 @@ html.ed-focus-mode .work {
   float: right;
   margin: 4px 0 8px 16px;
   clear: right;
+}
+/* 浮动环绕对象所在段落建立独立 BFC，避免父段高度塌缩导致分页测量失真与跨页溢出 */
+.ProseMirror p:has(> .ed-img-view[data-ooxml-wrap="square-left"]),
+.ProseMirror p:has(> .ed-img-view[data-ooxml-wrap="square-right"]) {
+  display: flow-root;
+}
+/* 标题与分页缝必须清除上方浮动，避免环绕图片串入后续章节或覆盖页缝 */
+.ProseMirror :is(h1, h2, h3, h4, h5, h6),
+.ProseMirror.rm-paginated .rm-page-gap {
+  clear: both;
+}
+/* 分节符受保护块保持极简分隔线，不渲染为醒目的黄色受保护卡片 */
+.ed-protected-object[data-docx-protected-kind="Section break paragraph"] {
+  min-height: 2px;
+  height: 2px;
+  margin: 2px 0;
+  padding: 0;
+  border: none;
+  border-top: 1px dashed rgba(148, 163, 184, 0.35);
+  background: transparent;
+  box-shadow: none;
+}
+.ed-protected-object[data-docx-protected-kind="Section break paragraph"]::before,
+.ed-protected-object[data-docx-protected-kind="Section break paragraph"] .ed-protected-object-body {
+  display: none;
+}
+/* 兜底受保护图表卡片与选中框对齐 */
+.ed-protected-chart .docx-chart-card {
+  width: 100% !important;
+  box-sizing: border-box;
+  margin: 0 auto !important;
 }
 .ed-img-view[data-ooxml-wrap="topBottom"],
 .ed-protected-object[data-ooxml-wrap="topBottom"],
@@ -8283,7 +8314,7 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-cover-page.ed-cover-style-classic [data-cover-field="title"] :is(h1, p) {
   color: var(--ed-cover-accent, #156082) !important;
 }
-.ed-cover-page.ed-cover-style-classic [data-cover-field="subtitle"]::after {
+.ed-cover-page[data-cover-source="binder"].ed-cover-style-classic [data-cover-field="subtitle"]::after {
   content: "";
   display: block;
   width: 64px;

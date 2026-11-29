@@ -4,7 +4,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { setObjectLayoutOffset } from "../../../services/edObjectCommands";
 
 export type Column = { label: string; value: string };
-export type ChartType = "column" | "bar" | "line" | "area" | "pie" | "donut" | "scatter" | "radar";
+export type ChartType = "column" | "bar" | "line" | "area" | "pie" | "donut" | "scatter" | "bubble" | "radar";
 export type ChartPaletteId = "office" | "academic" | "pastel" | "forest" | "vivid" | "mono";
 export type ChartStylePreset = "classic" | "modern" | "minimal" | "dark" | "academic" | "elevated";
 export type ChartLegendPos = "top" | "bottom" | "right" | "none";
@@ -51,7 +51,7 @@ export interface ChartQuickActionDetail {
 
 export const CHART_QUICK_ACTION_EVENT = "binder:chart-quick-action";
 
-const VALID_CHART_TYPES = new Set<ChartType>(["column", "bar", "line", "area", "pie", "donut", "scatter", "radar"]);
+const VALID_CHART_TYPES = new Set<ChartType>(["column", "bar", "line", "area", "pie", "donut", "scatter", "bubble", "radar"]);
 
 export const CHART_TYPE_LABELS: Record<ChartType, string> = {
   column: "柱状图",
@@ -61,6 +61,7 @@ export const CHART_TYPE_LABELS: Record<ChartType, string> = {
   pie: "饼图",
   donut: "环形图",
   scatter: "散点图",
+  bubble: "气泡图",
   radar: "雷达图",
 };
 
@@ -744,6 +745,27 @@ export function renderChartSvg(attrs: Partial<ChartAttrs>): string {
           parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="${dotColor}" fill-opacity="0.88" stroke="${styleDef.dark ? styleDef.bgColor : "#fff"}" stroke-width="1.5" />`);
           if (showDataLabels) {
             parts.push(`<text x="${x.toFixed(1)}" y="${(y - 9).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="${styleDef.textColor}">${formatNum(v)}</text>`);
+          }
+        });
+      });
+    } else if (chartType === "bubble") {
+      const maxAbs = Math.max(1, ...series.flatMap((s) => s.values.map((v) => Math.abs(v ?? 0))));
+      series.forEach((s, sIdx) => {
+        const color = resolveSeriesColor(s, sIdx, colors, barColor, series.length);
+        categories.forEach((_, cIdx) => {
+          const v = s.values[cIdx] ?? 0;
+          const x = catCenterX(cIdx) + (series.length > 1 ? (sIdx - (series.length - 1) / 2) * 10 : 0);
+          const y = yOf(v);
+          const ratio = Math.sqrt(Math.max(0, Math.abs(v)) / maxAbs);
+          const r = 7 + ratio * 15;
+          const dotColor = series.length === 1 ? colors[cIdx % colors.length] : color;
+          parts.push(
+            `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${dotColor}" fill-opacity="0.56" stroke="${dotColor}" stroke-width="1.8" />`,
+          );
+          if (showDataLabels) {
+            parts.push(
+              `<text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${styleDef.textColor}">${formatNum(v)}</text>`,
+            );
           }
         });
       });

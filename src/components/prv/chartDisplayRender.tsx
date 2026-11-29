@@ -20,6 +20,8 @@ function mapDisplayChartType(chart: ChartDisplay): ChartType | null {
       return typeof chart.holePct === "number" && chart.holePct > 0 ? "donut" : "pie";
     case "scatter":
       return "scatter";
+    case "bubble":
+      return "bubble";
     default:
       return null;
   }

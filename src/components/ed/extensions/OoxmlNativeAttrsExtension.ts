@@ -68,12 +68,17 @@ export const OoxmlNativeAttrsExtension = Extension.create({
           decorations(state) {
             const decos: Decoration[] = [];
             state.doc.descendants((node, pos) => {
-              if (node.type.name === "table" && typeof node.attrs.ooxmlTblStyleId === "string" && node.attrs.ooxmlTblStyleId) {
-                decos.push(
-                  Decoration.node(pos, pos + node.nodeSize, {
-                    "data-ooxml-tbl-style-id": node.attrs.ooxmlTblStyleId,
-                  }),
-                );
+              if (node.type.name === "table") {
+                const decoAttrs: Record<string, string> = {};
+                if (typeof node.attrs.ooxmlTblStyleId === "string" && node.attrs.ooxmlTblStyleId) {
+                  decoAttrs["data-ooxml-tbl-style-id"] = node.attrs.ooxmlTblStyleId;
+                }
+                if (typeof node.attrs.borderStyle === "string" && node.attrs.borderStyle && node.attrs.borderStyle !== "full") {
+                  decoAttrs["data-binder-table-border"] = node.attrs.borderStyle;
+                }
+                if (Object.keys(decoAttrs).length > 0) {
+                  decos.push(Decoration.node(pos, pos + node.nodeSize, decoAttrs));
+                }
               }
             });
             return decos.length ? DecorationSet.create(state.doc, decos) : DecorationSet.empty;
@@ -86,7 +91,7 @@ export const OoxmlNativeAttrsExtension = Extension.create({
   addGlobalAttributes() {
     return [
       {
-        types: ["paragraph", "heading", "listItem", "blockquote"],
+        types: ["paragraph", "heading", "listItem", "blockquote", "codeBlock"],
         attributes: {
           ooxmlStyleId: {
             default: null,

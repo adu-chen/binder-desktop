@@ -469,6 +469,8 @@ function styleDisplayOf(
     // w:specVanish marks a style separator, not hidden text
     const vanish = onOffOf(rPr, 'w:vanish')
     if (vanish !== undefined && onOffOf(rPr, 'w:specVanish') !== true) display.vanish = vanish
+    const rShdDisp = shdDisplayFill(findChild(rPr, 'w:shd'))
+    if (rShdDisp) display.shadingFill = rShdDisp
   }
   const pPr = findChild(styleNode, 'w:pPr')
   if (pPr) {

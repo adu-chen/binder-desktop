@@ -4,6 +4,7 @@ import type {
   ParaFormat,
   Run,
   SectionInfo,
+  StyleInfo,
   TableBorders,
   TableCell,
   TableModel,
@@ -178,7 +179,7 @@ function attachNativeSnapshot(node: JSONContent, origXml: string | null | undefi
 
 function mapNativeChartKind(
   cd: NonNullable<Block["chartDisplay"]>,
-): "column" | "bar" | "line" | "area" | "pie" | "donut" | "scatter" | null {
+): "column" | "bar" | "line" | "area" | "pie" | "donut" | "scatter" | "bubble" | null {
   switch (cd.kind) {
     case "bar":
       return cd.horizontal ? "bar" : "column";
@@ -190,6 +191,8 @@ function mapNativeChartKind(
       return typeof cd.holePct === "number" && cd.holePct > 0 ? "donut" : "pie";
     case "scatter":
       return "scatter";
+    case "bubble":
+      return "bubble";
     default:
       return null;
   }
@@ -608,7 +611,7 @@ function isCoverSdtOpenXml(openXml: string): boolean {
 function buildCoverPageFromBlocks(
   groupBlocks: readonly Block[],
   allocBlockId: () => string,
-  styles?: ReadonlyMap<string, { name?: string }>,
+  styles?: ReadonlyMap<string, { name?: string; display?: StyleInfo["display"] }>,
 ): JSONContent {
   const fields = ["title", "subtitle", "author", "date"];
   let breakAfter = false;
@@ -666,13 +669,23 @@ function buildCoverPageFromBlocks(
     else if (field === "date") styleParts.push("margin-bottom:12pt");
 
     const hasRunSize = (b.runs ?? []).some((r) => typeof r.sizeHalfPoints === "number" && r.sizeHalfPoints > 0);
-    if (!hasRunSize && field && COVER_FALLBACK_STYLES[field]) {
-      const sizeMatch = /font-size:[^;]+/.exec(COVER_FALLBACK_STYLES[field])?.[0];
-      const weightMatch = /font-weight:[^;]+/.exec(COVER_FALLBACK_STYLES[field])?.[0];
-      const colorMatch = /color:[^;]+/.exec(COVER_FALLBACK_STYLES[field])?.[0];
-      if (sizeMatch) styleParts.push(sizeMatch);
-      if (weightMatch) styleParts.push(weightMatch);
-      if (!tagMatch && colorMatch && !(b.runs ?? []).some((r) => Boolean(r.color))) styleParts.push(colorMatch);
+    const styleDisp = b.styleId ? styles?.get(b.styleId)?.display : undefined;
+    if (!hasRunSize) {
+      if (typeof styleDisp?.sizeHalfPoints === "number" && styleDisp.sizeHalfPoints > 0) {
+        styleParts.push(`font-size:${styleDisp.sizeHalfPoints / 2}pt`);
+        if (styleDisp.bold) styleParts.push("font-weight:bold");
+        if (!tagMatch && styleDisp.color && styleDisp.color !== "auto" && !(b.runs ?? []).some((r) => Boolean(r.color))) {
+          const hex = normalizeHex(styleDisp.color);
+          if (hex) styleParts.push(`color:${hex}`);
+        }
+      } else if (field && COVER_FALLBACK_STYLES[field]) {
+        const sizeMatch = /font-size:[^;]+/.exec(COVER_FALLBACK_STYLES[field])?.[0];
+        const weightMatch = /font-weight:[^;]+/.exec(COVER_FALLBACK_STYLES[field])?.[0];
+        const colorMatch = /color:[^;]+/.exec(COVER_FALLBACK_STYLES[field])?.[0];
+        if (sizeMatch) styleParts.push(sizeMatch);
+        if (weightMatch) styleParts.push(weightMatch);
+        if (!tagMatch && colorMatch && !(b.runs ?? []).some((r) => Boolean(r.color))) styleParts.push(colorMatch);
+      }
     }
 
     const normalizedRuns = syntheticCoverColors
@@ -681,7 +694,7 @@ function buildCoverPageFromBlocks(
           return hex && syntheticCoverColors.has(hex) ? { ...r, color: undefined } : r;
         })
       : b.runs;
-    const inline = runsToPmInline(normalizedRuns);
+    const inline = runsToPmInline(normalizedRuns, false, styles);
     return {
       type: "coverLine",
       attrs: {
@@ -712,7 +725,7 @@ function buildCoverPageFromBlocks(
       docxIndex: groupBlocks[0]?.docxIndex !== null && groupBlocks[0]?.docxIndex !== undefined
         ? String(groupBlocks[0].docxIndex)
         : null,
-      owned: true,
+      owned: Boolean(tagMatch),
       breakAfter,
       coverStyle,
       accentColor,
@@ -838,8 +851,10 @@ export interface ParsedDocxForPm {
   blocks: readonly Block[];
   sections?: readonly SectionInfo[];
   binderAnchors?: readonly BinderAnchorEntry[];
-  /** styleId → StyleInfo；用于 WPS 等生成的不透明样式 id（如 "16"）按样式名识别 Quote/Code */
-  styles?: ReadonlyMap<string, { name?: string }>;
+  /** styleId → StyleInfo；用于 WPS 等生成的不透明样式 id（如 "16"）按样式名识别 Quote/Code 及字符样式级联 */
+  styles?: ReadonlyMap<string, { name?: string; display?: StyleInfo["display"] }>;
+  /** numId → 编号定义；用于多级有序列表还原 lowerLetter/lowerRoman 等编号格式 */
+  numbering?: ReadonlyMap<string, { levels?: Record<number, { numFmt?: string }> }>;
 }
 
 export interface DocxToPmOptions {
@@ -977,7 +992,11 @@ function buildParaAttrs(
   return attrs;
 }
 
-function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = false): JSONContent[] {
+function runsToPmInline(
+  runs: readonly Run[] | undefined,
+  isBlockMathPara = false,
+  styles?: ReadonlyMap<string, { name?: string; display?: StyleInfo["display"] }>,
+): JSONContent[] {
   if (!runs?.length) return [];
   const out: JSONContent[] = [];
 
@@ -1034,26 +1053,34 @@ function runsToPmInline(runs: readonly Run[] | undefined, isBlockMathPara = fals
     const text = run.text ?? "";
     if (!text) continue;
 
+    const rDisp = run.styleId ? styles?.get(run.styleId)?.display : undefined;
     const marks: Array<{ type: string; attrs?: Record<string, unknown> }> = [];
-    if (run.bold) marks.push({ type: "bold" });
-    if (run.italic) marks.push({ type: "italic" });
-    if (run.underline || run.ins) marks.push({ type: "underline" });
-    if (run.strike || run.del) marks.push({ type: "strike" });
+    if (run.bold ?? rDisp?.bold) marks.push({ type: "bold" });
+    if (run.italic ?? rDisp?.italic) marks.push({ type: "italic" });
+    if (run.underline || rDisp?.underline || run.ins) marks.push({ type: "underline" });
+    if (run.strike || rDisp?.strike || run.del) marks.push({ type: "strike" });
     if (run.vertAlign === "superscript") marks.push({ type: "superscript" });
     else if (run.vertAlign === "subscript") marks.push({ type: "subscript" });
 
     const tsAttrs: Record<string, string> = {};
-    const color = normalizeHex(run.color) ?? (run.del ? "#B91C1C" : run.ins ? "#15803D" : undefined);
+    const styleColor = rDisp?.color && rDisp.color !== "auto" ? normalizeHex(rDisp.color) : undefined;
+    const color = normalizeHex(run.color) ?? styleColor ?? (run.del ? "#B91C1C" : run.ins ? "#15803D" : undefined);
     if (color) tsAttrs.color = color;
-    if (typeof run.sizeHalfPoints === "number" && run.sizeHalfPoints > 0) {
-      tsAttrs.fontSize = `${run.sizeHalfPoints / 2}pt`;
+    const sizeHalf = typeof run.sizeHalfPoints === "number" && run.sizeHalfPoints > 0
+      ? run.sizeHalfPoints
+      : (typeof rDisp?.sizeHalfPoints === "number" && rDisp.sizeHalfPoints > 0 ? rDisp.sizeHalfPoints : undefined);
+    if (sizeHalf) {
+      tsAttrs.fontSize = `${sizeHalf / 2}pt`;
     }
-    if (run.font) tsAttrs.fontFamily = run.font;
+    const font = run.font ?? rDisp?.font;
+    if (font) tsAttrs.fontFamily = font;
     if (Object.keys(tsAttrs).length > 0) {
       marks.push({ type: "textStyle", attrs: tsAttrs });
     }
 
+    const styleShading = rDisp?.shadingFill ? normalizeHex(rDisp.shadingFill) : undefined;
     const hl = resolveHighlightColor(run)
+      ?? styleShading
       ?? (run.del ? "#FEE2E2" : run.ins ? "#DCFCE7" : run.commentIds?.length ? "#FEF3C7" : undefined);
     if (hl) marks.push({ type: "highlight", attrs: { color: hl } });
     if (run.link?.href) {
@@ -1352,9 +1379,25 @@ export function docxModelToPmJson(
       }
 
       if (listStack.length === 0 || listStack[listStack.length - 1].level < level) {
+        const numFmt = parsed.numbering?.get(block.list.numId)?.levels?.[level]?.numFmt;
+        const orderedType =
+          listType === "orderedList"
+            ? (numFmt === "lowerLetter"
+                ? "a"
+                : numFmt === "upperLetter"
+                  ? "A"
+                  : numFmt === "lowerRoman"
+                    ? "i"
+                    : numFmt === "upperRoman"
+                      ? "I"
+                      : null)
+            : null;
         const listNode: JSONContent = {
           type: listType,
-          attrs: { blockId: allocBlockId() },
+          attrs: {
+            blockId: allocBlockId(),
+            ...(orderedType ? { type: orderedType } : {}),
+          },
           content: [],
         };
         const parent = listStack[listStack.length - 1];
@@ -1367,7 +1410,7 @@ export function docxModelToPmJson(
         listStack.push({ kind, level, listNode, lastItem: null });
       }
 
-      const inline = runsToPmInline(block.runs);
+      const inline = runsToPmInline(block.runs, false, parsed.styles);
       const paraAttrs = buildParaAttrs(block.format, {
         blockId: allocBlockId(),
         docxIndex: block.docxIndex,
@@ -1401,7 +1444,7 @@ export function docxModelToPmJson(
 
     if (block.type === "heading") {
       const level = Math.max(1, Math.min(6, block.level ?? 1));
-      const inline = runsToPmInline(block.runs);
+      const inline = runsToPmInline(block.runs, false, parsed.styles);
       const attrs = buildParaAttrs(block.format, {
         blockId: allocBlockId(),
         docxIndex: block.docxIndex,
@@ -1457,7 +1500,7 @@ export function docxModelToPmJson(
           if (!candStyle || candStyle.borderColor !== calloutStyle.borderColor || candStyle.bgColor !== calloutStyle.bgColor) {
             break;
           }
-          const cInline = runsToPmInline(cand.runs);
+          const cInline = runsToPmInline(cand.runs, false, parsed.styles);
           // 外框四边 w:pBdr 已由 callout 容器承接，子段落不再重复透传 borders（避免内部多出一条底线）
           const innerFmt = cand.format ? { ...cand.format, borders: undefined } : undefined;
           const cAttrs = buildParaAttrs(innerFmt, {
@@ -1494,7 +1537,7 @@ export function docxModelToPmJson(
         let cursor = blockIdx;
         while (cursor < parsed.blocks.length && isQuoteBlock(parsed.blocks[cursor])) {
           const cand = parsed.blocks[cursor];
-          const qInline = runsToPmInline(cand.runs);
+          const qInline = runsToPmInline(cand.runs, false, parsed.styles);
           const qAttrs = buildParaAttrs(cand.format, {
             blockId: allocBlockId(),
             docxIndex: cand.docxIndex,
@@ -1547,6 +1590,7 @@ export function docxModelToPmJson(
           attrs: {
             blockId: allocBlockId(),
             ...(firstDocxIndex !== null ? { docxIndex: String(firstDocxIndex) } : {}),
+            ...(block.styleId ? { ooxmlStyleId: block.styleId } : {}),
           },
           ...(fullCode ? { content: [{ type: "text", text: fullCode }] } : {}),
         });
@@ -1555,7 +1599,7 @@ export function docxModelToPmJson(
 
       const isBlockMathPara = Boolean(block.originalXml?.includes("<m:oMathPara"))
         && (block.runs ?? []).filter((r) => !r.del).every((r) => Boolean(r.math?.omml) || !(r.text ?? "").trim());
-      const inline = runsToPmInline(block.runs, isBlockMathPara);
+      const inline = runsToPmInline(block.runs, isBlockMathPara, parsed.styles);
       const attrs = buildParaAttrs(block.format, {
         blockId: allocBlockId(),
         docxIndex: block.docxIndex,
@@ -1765,6 +1809,71 @@ export function docxModelToPmJson(
             });
           });
         });
+      }
+    }
+  }
+
+  // 节边界标注（layoutSection / layoutSectionEnd）：
+  // 按 parsed.blocks 中真实的 <w:sectPr> 位置计算节区间，避免 parseDocx 展开 <w:sdt>
+  // 导致 docxIndex 相对 Rust 顶层子元素序号偏移，进而引发分页器 DOC_LAYOUT_BOUNDARY_CONFLICT。
+  const sectionRanges: Array<{ id: string; startIndex: number; endIndex: number | null }> = [];
+  {
+    let first = 0;
+    for (const b of parsed.blocks) {
+      const xml = b.originalXml ?? "";
+      if (b.docxIndex == null || !xml.includes("<w:sectPr")) continue;
+      const isTrailingSectPr =
+        b.type === "passthrough" && (b.label === "Section properties" || /^\s*<w:sectPr\b/.test(xml));
+      sectionRanges.push({
+        id: `section-${sectionRanges.length}`,
+        startIndex: first,
+        endIndex: isTrailingSectPr ? null : b.docxIndex,
+      });
+      first = b.docxIndex + 1;
+    }
+    if (sectionRanges.length > 0 && sectionRanges[sectionRanges.length - 1].endIndex !== null) {
+      sectionRanges.push({
+        id: `section-${sectionRanges.length}`,
+        startIndex: first,
+        endIndex: null,
+      });
+    }
+  }
+  if (sectionRanges.length >= 2) {
+    const findSectionIndex = (docxIdx: number | null, fallbackIdx: number): number => {
+      if (docxIdx === null) return fallbackIdx;
+      const found = sectionRanges.findIndex(
+        (s) => docxIdx >= s.startIndex && docxIdx <= (s.endIndex ?? Number.MAX_SAFE_INTEGER),
+      );
+      return found >= 0 ? found : fallbackIdx;
+    };
+    const firstListItemDocxIdx = (item: JSONContent): number | null => {
+      for (const child of item.content ?? []) {
+        const idx = parseDocxIndexAttr(child);
+        if (idx !== null) return idx;
+      }
+      return null;
+    };
+    const lastNodeBySection = new Map<number, JSONContent>();
+    let curSecIdx = 0;
+    for (const node of topContent) {
+      if (node.type === "bulletList" || node.type === "orderedList") {
+        for (const item of node.content ?? []) {
+          if (item.type !== "listItem") continue;
+          curSecIdx = findSectionIndex(firstListItemDocxIdx(item), curSecIdx);
+          item.attrs = { ...(item.attrs ?? {}), layoutSection: sectionRanges[curSecIdx].id };
+          lastNodeBySection.set(curSecIdx, item);
+        }
+        continue;
+      }
+      curSecIdx = findSectionIndex(parseDocxIndexAttr(node), curSecIdx);
+      node.attrs = { ...(node.attrs ?? {}), layoutSection: sectionRanges[curSecIdx].id };
+      lastNodeBySection.set(curSecIdx, node);
+    }
+    for (let sIdx = 0; sIdx < sectionRanges.length - 1; sIdx += 1) {
+      const endNode = lastNodeBySection.get(sIdx);
+      if (endNode) {
+        endNode.attrs = { ...(endNode.attrs ?? {}), layoutSectionEnd: "1" };
       }
     }
   }

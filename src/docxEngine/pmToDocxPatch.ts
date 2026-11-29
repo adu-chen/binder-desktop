@@ -659,6 +659,7 @@ function buildColumnChartPartXml(spec: ChartXmlSpec): string {
       : "";
 
   const isScatter = spec.chartType === "scatter";
+  const isBubble = spec.chartType === "bubble";
   const isPieLike = spec.chartType === "pie" || spec.chartType === "donut";
   const seriesXml = (isPieLike ? safeSeries.slice(0, 1) : safeSeries)
     .map((s, sIdx) => {
@@ -666,15 +667,25 @@ function buildColumnChartPartXml(spec: ChartXmlSpec): string {
       const valsXml = safeCats
         .map((_, i) => `<c:pt idx="${i}"><c:v>${Number.isFinite(s.values[i]) ? s.values[i] : 0}</c:v></c:pt>`)
         .join("");
-      if (isScatter) {
-        const xPts = safeCats.map((_, i) => `<c:pt idx="${i}"><c:v>${i + 1}</c:v></c:pt>`).join("");
+      if (isScatter || isBubble) {
+        const xPts = safeCats
+          .map((label, i) => {
+            const parsedNum = Number(label);
+            return `<c:pt idx="${i}"><c:v>${Number.isFinite(parsedNum) && label.trim() !== "" ? parsedNum : i + 1}</c:v></c:pt>`;
+          })
+          .join("");
+        const bubbleXml = isBubble
+          ? `<c:bubbleSize><c:numRef><c:numCache><c:ptCount val="${safeCats.length}"/>${safeCats
+              .map((_, i) => `<c:pt idx="${i}"><c:v>${Math.max(1, Math.abs(Number.isFinite(s.values[i]) ? s.values[i] : 10))}</c:v></c:pt>`)
+              .join("")}</c:numCache></c:numRef></c:bubbleSize>`
+          : "";
         return (
           `<c:ser><c:idx val="${sIdx}"/><c:order val="${sIdx}"/>`
           + `<c:tx><c:v>${escapeXml(s.name)}</c:v></c:tx>`
           + `<c:spPr><a:solidFill><a:srgbClr val="${serHex}"/></a:solidFill></c:spPr>`
           + `<c:xVal><c:numRef><c:numCache><c:ptCount val="${safeCats.length}"/>${xPts}</c:numCache></c:numRef></c:xVal>`
           + `<c:yVal><c:numRef><c:numCache><c:ptCount val="${safeCats.length}"/>${valsXml}</c:numCache></c:numRef></c:yVal>`
-          + `</c:ser>`
+          + `${bubbleXml}</c:ser>`
         );
       }
       const smoothXml = spec.chartType === "line" ? `<c:smooth val="${spec.smooth ? 1 : 0}"/>` : "";
@@ -705,6 +716,11 @@ function buildColumnChartPartXml(spec: ChartXmlSpec): string {
   } else if (spec.chartType === "scatter") {
     plotXml =
       `<c:scatterChart><c:scatterStyle val="marker"/>${seriesXml}${dLblsXml}<c:axId val="1"/><c:axId val="2"/></c:scatterChart>`
+      + `<c:valAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:valAx>`
+      + `<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`;
+  } else if (spec.chartType === "bubble") {
+    plotXml =
+      `<c:bubbleChart><c:varyColors val="0"/>${seriesXml}${dLblsXml}<c:axId val="1"/><c:axId val="2"/></c:bubbleChart>`
       + `<c:valAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:valAx>`
       + `<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`;
   } else if (spec.chartType === "radar") {

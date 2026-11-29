@@ -3654,6 +3654,7 @@ export function EditorToolbar({
                                       { chartType: "pie", glyph: "◔", label: "饼图", title: "插入饼图" },
                                       { chartType: "donut", glyph: "◎", label: "环形图", title: "插入环形图" },
                                       { chartType: "scatter", glyph: "⁘", label: "散点图", title: "插入散点图" },
+                                      { chartType: "bubble", glyph: "🫧", label: "气泡图", title: "插入气泡图" },
                                       { chartType: "radar", glyph: "🕸", label: "雷达图", title: "插入雷达图" },
                                     ] as const
                                   ).map((item) => (
