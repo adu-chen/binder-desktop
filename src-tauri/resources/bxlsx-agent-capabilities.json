@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "1.0.0",
+  "format": "bxlsx",
+  "termRef": "TERM-DOC-007",
+  "rules": [
+    "BR-DOC-DATA-004",
+    "BR-WS-DATA-004",
+    "BR-ED-DATA-011",
+    "BR-DE-DATA-004",
+    "BR-AG-DATA-014"
+  ],
+  "authority": {
+    "sessionEngine": "rust::ed::xlsx_session",
+    "packageCodec": "rust::doc::native_xlsx",
+    "packageValidator": "rust::doc::xlsx_validator",
+    "formulaEvaluator": "rust::doc::xlsx_formula",
+    "diffLayer": "rust::de::xlsx_diff",
+    "identityManifest": ".binder/xlsx_manifest.json"
+  },
+  "capabilities": {
+    "read": [
+      "read_spreadsheet_overview",
+      "read_spreadsheet_range",
+      "read_workbook_session_overview",
+      "read_workbook_session_range"
+    ],
+    "propose": [
+      "propose_workbook_ops"
+    ],
+    "patchOps": [
+      "set_value",
+      "set_formula",
+      "clear"
+    ],
+    "supportedFormulaSubset": [
+      "arithmetic(+,-,*,/,parentheses,unary)",
+      "SUM(range,cell,literal)"
+    ],
+    "guards": {
+      "readOnlyOriginalProtected": true,
+      "mergeNonAnchorRejected": true,
+      "protectedSheetRejected": true,
+      "complexFormulaOverwriteRejected": true,
+      "ecma376HardValidationBeforeCommit": true,
+      "atomicTempRenameSave": true,
+      "explicitSaveRequiredAfterAccept": true
+    }
+  }
+}

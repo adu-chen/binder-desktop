@@ -535,6 +535,7 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
       "HTML (.html)",
       "Word 文档 (.docx)",
       "演示文稿 (.draft.pptx)",
+      "电子表格 (.xlsx)",
       "CSV (.csv)",
       "自定义格式…",
     ]);

@@ -55,6 +55,9 @@ pub mod local_assets_tools;
 /// Phase 2 · 标准 XLSX 代理只读工具（read_spreadsheet_overview / read_spreadsheet_range，BR-AG-DATA-014）。
 pub mod spreadsheet_tools;
 
+/// 标准 XLSX 可编辑工作簿会话读与提案工具（BR-AG-DATA-014）。
+pub mod xlsx_edit_tools;
+
 /// Phase 2 · 多模态视觉读取工具（read_image）。
 pub mod vision_tools;
 

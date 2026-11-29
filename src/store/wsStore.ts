@@ -13,6 +13,8 @@ export interface DocRefView {
   isDir: boolean;
   /** 后端登记的 BDocx 身份；true 时 doc/docx 走 DOC 编辑链，false 原生 docx 只预览。 */
   isBDocx?: boolean;
+  /** 后端 `.binder/xlsx_manifest.json` 登记的可编辑标准 XLSX 身份；false 原生 xlsx 只读预览。 */
+  isEditableXlsx?: boolean;
 }
 
 export type DocsStatus = "idle" | "loading" | "ready" | "error";

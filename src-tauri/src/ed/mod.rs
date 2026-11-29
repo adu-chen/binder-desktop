@@ -5,3 +5,6 @@
 
 /// Tauri command 适配层。
 pub mod routes;
+
+/// 标准 XLSX 工作簿后端共享会话、事务日志与唯一撤销栈（BR-ED-DATA-011）。
+pub mod xlsx_session;

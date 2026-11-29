@@ -1,0 +1,933 @@
+//! DOC-CONVERT · 标准 XLSX 样式表（`xl/styles.xml`）与工作表列宽/行高解析器（BR-DOC-DATA-004 / 不变式 8）
+//!
+//! 从原生 `xl/styles.xml` 派生 `cellXfs[s]` 对应的展示样式（字体/字号/粗斜体/字色/填充色/边框/对齐/自动换行/数字格式），
+//! 并解析工作表 `<cols>` 列宽与 `<row ht>` 行高，供 `SheetEditor` 与 `TablePreview` 共享高保真视觉呈现。
+
+use quick_xml::events::Event;
+use quick_xml::Reader;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// 单个 `cellXfs[style_index]` 的派生展示样式。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxStyleDef {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub italic: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strike: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bg_color: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub border_top: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub border_right: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub border_bottom: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub border_left: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub h_align: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub v_align: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wrap_text: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub num_fmt_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub num_fmt: Option<String>,
+}
+
+fn local_name(raw: &[u8]) -> &[u8] {
+    match raw.iter().rposition(|&b| b == b':') {
+        Some(idx) => &raw[idx + 1..],
+        None => raw,
+    }
+}
+
+/// 将 OOXML ARGB/RGB（如 `"FF1F4E79"` 或 `"1F4E79"`）归一化为 CSS `#RRGGBB`。
+fn normalize_ooxml_rgb(raw: &str) -> Option<String> {
+    let hex = raw.trim().trim_start_matches('#');
+    if hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        // 忽略全透明 00xxxxxx
+        if &hex[..2] == "00" {
+            return None;
+        }
+        return Some(format!("#{}", &hex[2..]));
+    }
+    if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(format!("#{hex}"));
+    }
+    None
+}
+
+/// Office 默认主题调色板近似映射（用于 `<color theme="N"/>` 兜底渲染）。
+fn theme_color_fallback(theme: u32) -> Option<&'static str> {
+    match theme {
+        0 => Some("#FFFFFF"),
+        1 => Some("#1F2937"),
+        2 => Some("#E7E6E6"),
+        3 => Some("#44546A"),
+        4 => Some("#4472C4"),
+        5 => Some("#ED7D31"),
+        6 => Some("#A5A5A5"),
+        7 => Some("#FFC000"),
+        8 => Some("#5B9BD5"),
+        9 => Some("#70AD47"),
+        _ => None,
+    }
+}
+
+fn extract_color_from_attrs(e: &quick_xml::events::BytesStart<'_>) -> Option<String> {
+    let mut rgb = None;
+    let mut theme = None;
+    for attr in e.attributes().flatten() {
+        match attr.key.as_ref() {
+            b"rgb" => {
+                if let Ok(v) = attr.unescape_value() {
+                    rgb = normalize_ooxml_rgb(&v);
+                }
+            }
+            b"theme" => {
+                if let Ok(v) = attr.unescape_value() {
+                    theme = v.parse::<u32>().ok();
+                }
+            }
+            _ => {}
+        }
+    }
+    rgb.or_else(|| theme.and_then(theme_color_fallback).map(str::to_string))
+}
+
+#[derive(Default, Clone)]
+struct FontDef {
+    family: Option<String>,
+    size: Option<f64>,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    color: Option<String>,
+}
+
+#[derive(Default, Clone)]
+struct BorderDef {
+    top: bool,
+    right: bool,
+    bottom: bool,
+    left: bool,
+}
+
+/// 解析 `xl/styles.xml` 返回按 `styleIndex`（0-based `cellXfs` 索引）排列的展示样式表。
+pub fn parse_styles_xml(xml: &[u8]) -> Vec<XlsxStyleDef> {
+    let mut reader = Reader::from_reader(xml);
+    reader.trim_text(false);
+
+    let mut num_fmts: HashMap<u32, String> = HashMap::new();
+    let mut fonts: Vec<FontDef> = Vec::new();
+    let mut fills: Vec<Option<String>> = Vec::new();
+    let mut borders: Vec<BorderDef> = Vec::new();
+    let mut styles: Vec<XlsxStyleDef> = Vec::new();
+
+    #[derive(PartialEq, Eq)]
+    enum Section {
+        None,
+        Fonts,
+        Fills,
+        Borders,
+        CellXfs,
+    }
+    let mut section = Section::None;
+    let mut cur_font: Option<FontDef> = None;
+    let mut cur_fill_pattern: Option<String> = None;
+    let mut cur_fill_color: Option<String> = None;
+    let mut cur_border: Option<BorderDef> = None;
+    let mut cur_xf: Option<XlsxStyleDef> = None;
+
+    let apply_xf_attrs = |xf: &mut XlsxStyleDef,
+                          e: &quick_xml::events::BytesStart<'_>,
+                          fonts: &[FontDef],
+                          fills: &[Option<String>],
+                          borders: &[BorderDef],
+                          num_fmts: &HashMap<u32, String>| {
+        for attr in e.attributes().flatten() {
+            let Ok(v) = attr.unescape_value() else {
+                continue;
+            };
+            match attr.key.as_ref() {
+                b"fontId" => {
+                    if let Ok(idx) = v.parse::<usize>() {
+                        if let Some(f) = fonts.get(idx) {
+                            xf.font_family = f.family.clone();
+                            xf.font_size = f.size;
+                            xf.bold = f.bold;
+                            xf.italic = f.italic;
+                            xf.underline = f.underline;
+                            xf.strike = f.strike;
+                            xf.text_color = f.color.clone();
+                        }
+                    }
+                }
+                b"fillId" => {
+                    if let Ok(idx) = v.parse::<usize>() {
+                        if let Some(bg) = fills.get(idx) {
+                            xf.bg_color = bg.clone();
+                        }
+                    }
+                }
+                b"borderId" => {
+                    if let Ok(idx) = v.parse::<usize>() {
+                        if let Some(b) = borders.get(idx) {
+                            xf.border_top = b.top;
+                            xf.border_right = b.right;
+                            xf.border_bottom = b.bottom;
+                            xf.border_left = b.left;
+                        }
+                    }
+                }
+                b"numFmtId" => {
+                    if let Ok(id) = v.parse::<u32>() {
+                        xf.num_fmt_id = Some(id);
+                        if let Some(code) = num_fmts.get(&id) {
+                            xf.num_fmt = Some(code.clone());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    };
+
+    let apply_alignment = |xf: &mut XlsxStyleDef, e: &quick_xml::events::BytesStart<'_>| {
+        for attr in e.attributes().flatten() {
+            let Ok(v) = attr.unescape_value() else {
+                continue;
+            };
+            match attr.key.as_ref() {
+                b"horizontal" => xf.h_align = Some(v.into_owned()),
+                b"vertical" => xf.v_align = Some(v.into_owned()),
+                b"wrapText" => xf.wrap_text = v == "1" || v.eq_ignore_ascii_case("true"),
+                _ => {}
+            }
+        }
+    };
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                let qn = e.name();
+                let ln = local_name(qn.as_ref());
+                match ln {
+                    b"fonts" => section = Section::Fonts,
+                    b"fills" => section = Section::Fills,
+                    b"borders" => section = Section::Borders,
+                    b"cellXfs" => section = Section::CellXfs,
+                    b"font" if section == Section::Fonts => cur_font = Some(FontDef::default()),
+                    b"fill" if section == Section::Fills => {
+                        cur_fill_pattern = None;
+                        cur_fill_color = None;
+                    }
+                    b"patternFill" if section == Section::Fills => {
+                        for attr in e.attributes().flatten() {
+                            if attr.key.as_ref() == b"patternType" {
+                                cur_fill_pattern = attr.unescape_value().ok().map(|v| v.into_owned());
+                            }
+                        }
+                    }
+                    b"border" if section == Section::Borders => {
+                        cur_border = Some(BorderDef::default())
+                    }
+                    b"left" | b"right" | b"top" | b"bottom" if cur_border.is_some() => {
+                        let has_style = e.attributes().flatten().any(|a| {
+                            a.key.as_ref() == b"style"
+                                && a.unescape_value().map(|v| !v.is_empty() && v != "none").unwrap_or(false)
+                        });
+                        if has_style {
+                            if let Some(b) = cur_border.as_mut() {
+                                match ln {
+                                    b"left" => b.left = true,
+                                    b"right" => b.right = true,
+                                    b"top" => b.top = true,
+                                    b"bottom" => b.bottom = true,
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    b"xf" if section == Section::CellXfs => {
+                        let mut xf = XlsxStyleDef::default();
+                        apply_xf_attrs(&mut xf, &e, &fonts, &fills, &borders, &num_fmts);
+                        cur_xf = Some(xf);
+                    }
+                    b"alignment" if cur_xf.is_some() => {
+                        if let Some(xf) = cur_xf.as_mut() {
+                            apply_alignment(xf, &e);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let qn = e.name();
+                let ln = local_name(qn.as_ref());
+                match ln {
+                    b"numFmt" => {
+                        let mut id = None;
+                        let mut code = None;
+                        for attr in e.attributes().flatten() {
+                            match attr.key.as_ref() {
+                                b"numFmtId" => {
+                                    id = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok())
+                                }
+                                b"formatCode" => {
+                                    code = attr.unescape_value().ok().map(|v| v.into_owned())
+                                }
+                                _ => {}
+                            }
+                        }
+                        if let (Some(id), Some(code)) = (id, code) {
+                            num_fmts.insert(id, code);
+                        }
+                    }
+                    b"b" if cur_font.is_some() => {
+                        if let Some(f) = cur_font.as_mut() {
+                            f.bold = true;
+                        }
+                    }
+                    b"i" if cur_font.is_some() => {
+                        if let Some(f) = cur_font.as_mut() {
+                            f.italic = true;
+                        }
+                    }
+                    b"u" if cur_font.is_some() => {
+                        if let Some(f) = cur_font.as_mut() {
+                            f.underline = true;
+                        }
+                    }
+                    b"strike" if cur_font.is_some() => {
+                        if let Some(f) = cur_font.as_mut() {
+                            f.strike = true;
+                        }
+                    }
+                    b"sz" if cur_font.is_some() => {
+                        if let Some(f) = cur_font.as_mut() {
+                            for attr in e.attributes().flatten() {
+                                if attr.key.as_ref() == b"val" {
+                                    f.size = attr.unescape_value().ok().and_then(|v| v.parse::<f64>().ok());
+                                }
+                            }
+                        }
+                    }
+                    b"name" if cur_font.is_some() => {
+                        if let Some(f) = cur_font.as_mut() {
+                            for attr in e.attributes().flatten() {
+                                if attr.key.as_ref() == b"val" {
+                                    f.family = attr.unescape_value().ok().map(|v| v.into_owned());
+                                }
+                            }
+                        }
+                    }
+                    b"color" if cur_font.is_some() => {
+                        if let Some(f) = cur_font.as_mut() {
+                            f.color = extract_color_from_attrs(&e);
+                        }
+                    }
+                    b"fgColor" if section == Section::Fills => {
+                        cur_fill_color = extract_color_from_attrs(&e);
+                    }
+                    b"patternFill" if section == Section::Fills => {
+                        for attr in e.attributes().flatten() {
+                            if attr.key.as_ref() == b"patternType" {
+                                cur_fill_pattern = attr.unescape_value().ok().map(|v| v.into_owned());
+                            }
+                        }
+                    }
+                    b"left" | b"right" | b"top" | b"bottom" if cur_border.is_some() => {
+                        let has_style = e.attributes().flatten().any(|a| {
+                            a.key.as_ref() == b"style"
+                                && a.unescape_value().map(|v| !v.is_empty() && v != "none").unwrap_or(false)
+                        });
+                        if has_style {
+                            if let Some(b) = cur_border.as_mut() {
+                                match ln {
+                                    b"left" => b.left = true,
+                                    b"right" => b.right = true,
+                                    b"top" => b.top = true,
+                                    b"bottom" => b.bottom = true,
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    b"xf" if section == Section::CellXfs => {
+                        let mut xf = XlsxStyleDef::default();
+                        apply_xf_attrs(&mut xf, &e, &fonts, &fills, &borders, &num_fmts);
+                        styles.push(xf);
+                    }
+                    b"alignment" if cur_xf.is_some() => {
+                        if let Some(xf) = cur_xf.as_mut() {
+                            apply_alignment(xf, &e);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::End(e)) => {
+                let qn = e.name();
+                let ln = local_name(qn.as_ref());
+                match ln {
+                    b"fonts" | b"fills" | b"borders" | b"cellXfs" => section = Section::None,
+                    b"font" if section == Section::Fonts => {
+                        if let Some(f) = cur_font.take() {
+                            fonts.push(f);
+                        }
+                    }
+                    b"fill" if section == Section::Fills => {
+                        let is_solid = cur_fill_pattern
+                            .as_deref()
+                            .map(|p| p.eq_ignore_ascii_case("solid"))
+                            .unwrap_or(false);
+                        fills.push(if is_solid { cur_fill_color.take() } else { None });
+                    }
+                    b"border" if section == Section::Borders => {
+                        if let Some(b) = cur_border.take() {
+                            borders.push(b);
+                        }
+                    }
+                    b"xf" if section == Section::CellXfs => {
+                        if let Some(xf) = cur_xf.take() {
+                            styles.push(xf);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => break,
+            _ => {}
+        }
+    }
+    styles
+}
+
+/// 从工作表 XML 解析列宽（0-based col -> Excel 字符宽）与自定义行高（0-based row -> pt）。
+pub fn parse_sheet_dimensions_layout(xml: &[u8]) -> (HashMap<u32, f64>, HashMap<u32, f64>) {
+    let mut col_widths = HashMap::new();
+    let mut row_heights = HashMap::new();
+    let mut reader = Reader::from_reader(xml);
+    reader.trim_text(false);
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) => {
+                let qn = e.name();
+                let ln = local_name(qn.as_ref());
+                if ln == b"col" {
+                    let mut min_c = None;
+                    let mut max_c = None;
+                    let mut width = None;
+                    for attr in e.attributes().flatten() {
+                        match attr.key.as_ref() {
+                            b"min" => {
+                                min_c = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok())
+                            }
+                            b"max" => {
+                                max_c = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok())
+                            }
+                            b"width" => {
+                                width = attr.unescape_value().ok().and_then(|v| v.parse::<f64>().ok())
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let (Some(c0), Some(c1), Some(w)) = (min_c, max_c, width) {
+                        if c0 >= 1 && w > 0.0 && w.is_finite() {
+                            // 上限最多展开前 256 列避免恶意全表 col 范围膨胀
+                            let hi = c1.min(256);
+                            for c in c0..=hi {
+                                col_widths.insert(c - 1, w);
+                            }
+                        }
+                    }
+                } else if ln == b"row" {
+                    let mut r1 = None;
+                    let mut ht = None;
+                    for attr in e.attributes().flatten() {
+                        match attr.key.as_ref() {
+                            b"r" => {
+                                r1 = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok())
+                            }
+                            b"ht" => {
+                                ht = attr.unescape_value().ok().and_then(|v| v.parse::<f64>().ok())
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let (Some(r), Some(h)) = (r1, ht) {
+                        if r >= 1 && h > 0.0 && h.is_finite() {
+                            row_heights.insert(r - 1, h);
+                        }
+                    }
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => break,
+            _ => {}
+        }
+    }
+    (col_widths, row_heights)
+}
+
+/// 局部样式补丁（用于「开始」Ribbon 与格式刷对选区做增量属性更新，未提供字段保持原样）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxStylePatch {
+    pub font_family: Option<Option<String>>,
+    pub font_size: Option<Option<f64>>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub strike: Option<bool>,
+    /// `Some(Some("#RRGGBB"))` 设色，`Some(None)` 清除颜色，`None` 保持原样。
+    pub text_color: Option<Option<String>>,
+    /// `Some(Some("#RRGGBB"))` 设填充色，`Some(None)` 清除填充，`None` 保持原样。
+    pub bg_color: Option<Option<String>>,
+    pub border_top: Option<bool>,
+    pub border_right: Option<bool>,
+    pub border_bottom: Option<bool>,
+    pub border_left: Option<bool>,
+    pub h_align: Option<Option<String>>,
+    pub v_align: Option<Option<String>>,
+    pub wrap_text: Option<bool>,
+    pub num_fmt_id: Option<Option<u32>>,
+    pub num_fmt: Option<Option<String>>,
+}
+
+/// 将 `XlsxStylePatch` 增量合入基础样式。
+pub fn apply_style_patch(base: &XlsxStyleDef, patch: &XlsxStylePatch) -> XlsxStyleDef {
+    let mut out = base.clone();
+    if let Some(ref v) = patch.font_family {
+        out.font_family = v.clone();
+    }
+    if let Some(v) = patch.font_size {
+        out.font_size = v;
+    }
+    if let Some(v) = patch.bold {
+        out.bold = v;
+    }
+    if let Some(v) = patch.italic {
+        out.italic = v;
+    }
+    if let Some(v) = patch.underline {
+        out.underline = v;
+    }
+    if let Some(v) = patch.strike {
+        out.strike = v;
+    }
+    if let Some(ref v) = patch.text_color {
+        out.text_color = v.as_deref().and_then(normalize_ooxml_rgb);
+    }
+    if let Some(ref v) = patch.bg_color {
+        out.bg_color = v.as_deref().and_then(normalize_ooxml_rgb);
+    }
+    if let Some(v) = patch.border_top {
+        out.border_top = v;
+    }
+    if let Some(v) = patch.border_right {
+        out.border_right = v;
+    }
+    if let Some(v) = patch.border_bottom {
+        out.border_bottom = v;
+    }
+    if let Some(v) = patch.border_left {
+        out.border_left = v;
+    }
+    if let Some(ref v) = patch.h_align {
+        out.h_align = v.clone();
+    }
+    if let Some(ref v) = patch.v_align {
+        out.v_align = v.clone();
+    }
+    if let Some(v) = patch.wrap_text {
+        out.wrap_text = v;
+    }
+    if let Some(v) = patch.num_fmt_id {
+        out.num_fmt_id = v;
+    }
+    if let Some(ref v) = patch.num_fmt {
+        out.num_fmt = v.clone();
+    }
+    out
+}
+
+/// 在工作簿样式表中去重查找或追加目标样式，返回稳定 0-based `styleIndex`。
+pub fn resolve_or_insert_style(styles: &mut Vec<XlsxStyleDef>, target: XlsxStyleDef) -> u32 {
+    if styles.is_empty() {
+        styles.push(XlsxStyleDef::default());
+    }
+    if let Some(idx) = styles.iter().position(|s| s == &target) {
+        return idx as u32;
+    }
+    let idx = styles.len() as u32;
+    styles.push(target);
+    idx
+}
+
+fn xml_escape_attr(raw: &str) -> String {
+    raw.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn to_ooxml_argb(css_hex: &str) -> Option<String> {
+    let hex = css_hex.trim().trim_start_matches('#');
+    if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(format!("FF{}", hex.to_ascii_uppercase()));
+    }
+    if hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(hex.to_ascii_uppercase());
+    }
+    None
+}
+
+fn count_existing_style_parts(xml: &[u8]) -> (usize, usize, usize, usize, usize, u32) {
+    let mut reader = Reader::from_reader(xml);
+    reader.trim_text(false);
+    let mut num_fmt_count = 0usize;
+    let mut font_count = 0usize;
+    let mut fill_count = 0usize;
+    let mut border_count = 0usize;
+    let mut cell_xf_count = 0usize;
+    let mut max_num_fmt_id = 163u32;
+    let mut in_cell_xfs = false;
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                let qn = e.name();
+                match local_name(qn.as_ref()) {
+                    b"cellXfs" => in_cell_xfs = true,
+                    b"font" => font_count += 1,
+                    b"fill" => fill_count += 1,
+                    b"border" => border_count += 1,
+                    b"xf" if in_cell_xfs => cell_xf_count += 1,
+                    b"numFmt" => {
+                        num_fmt_count += 1;
+                        for attr in e.attributes().flatten() {
+                            if attr.key.as_ref() == b"numFmtId" {
+                                if let Ok(v) = attr.unescape_value() {
+                                    if let Ok(id) = v.parse::<u32>() {
+                                        max_num_fmt_id = max_num_fmt_id.max(id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let qn = e.name();
+                match local_name(qn.as_ref()) {
+                    b"font" => font_count += 1,
+                    b"fill" => fill_count += 1,
+                    b"border" => border_count += 1,
+                    b"xf" if in_cell_xfs => cell_xf_count += 1,
+                    b"numFmt" => {
+                        num_fmt_count += 1;
+                        for attr in e.attributes().flatten() {
+                            if attr.key.as_ref() == b"numFmtId" {
+                                if let Ok(v) = attr.unescape_value() {
+                                    if let Ok(id) = v.parse::<u32>() {
+                                        max_num_fmt_id = max_num_fmt_id.max(id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::End(e)) => {
+                if local_name(e.name().as_ref()) == b"cellXfs" {
+                    in_cell_xfs = false;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    (
+        num_fmt_count,
+        font_count,
+        fill_count,
+        border_count,
+        cell_xf_count,
+        max_num_fmt_id,
+    )
+}
+
+fn update_tag_count(xml: &mut String, tag: &str, new_count: usize) {
+    let open_prefix = format!("<{tag}");
+    if let Some(start) = xml.find(&open_prefix) {
+        if let Some(end_rel) = xml[start..].find('>') {
+            let end = start + end_rel;
+            let open_tag = &xml[start..end];
+            if let Some(c_pos) = open_tag.find("count=\"") {
+                let val_start = start + c_pos + 7;
+                if let Some(q_rel) = xml[val_start..end].find('"') {
+                    xml.replace_range(val_start..val_start + q_rel, &new_count.to_string());
+                    return;
+                }
+            }
+            let insert_at = if xml.as_bytes()[end - 1] == b'/' {
+                end - 1
+            } else {
+                end
+            };
+            xml.insert_str(insert_at, &format!(" count=\"{new_count}\""));
+        }
+    }
+}
+
+fn insert_before_closing(xml: &mut String, tag: &str, snippet: &str) -> bool {
+    let closing = format!("</{tag}>");
+    if let Some(pos) = xml.rfind(&closing) {
+        xml.insert_str(pos, snippet);
+        return true;
+    }
+    false
+}
+
+const MINIMAL_STYLES_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>"#;
+
+/**
+ * @GOV
+ * codes:    BR-DOC-DATA-004-EFFECT-DOC-DOC-CONVERT-310
+ * type:     EFFECT
+ * chain:    DOC-CONVERT
+ * rules:    BR-DOC-DATA-004
+ * boundary: in=ExistingStylesXmlBytesAndAppendedStyleDefs | out=ValidOoxmlStylesXmlPreservingExistingIndices | effect=memory | does_not=reorderOrBreakExistingStyleIndices
+ */
+/// 将新增的 `XlsxStyleDef` 列表增量追加到 `xl/styles.xml`，100% 保留原有 `numFmts/fonts/fills/borders/cellXfs` 索引不变。
+pub fn append_styles_to_styles_xml(
+    existing_xml: Option<&[u8]>,
+    appended_styles: &[XlsxStyleDef],
+) -> Result<Vec<u8>, crate::ipc::IpcError> {
+    let mut xml = match existing_xml {
+        Some(bytes) if !bytes.is_empty() => String::from_utf8(bytes.to_vec()).map_err(|e| {
+            crate::ipc::IpcError::new(
+                "DOC_XLSX_STYLES_UTF8",
+                &format!("styles.xml 非合法 UTF-8: {e}"),
+                false,
+                false,
+            )
+        })?,
+        _ => MINIMAL_STYLES_XML.to_string(),
+    };
+    if appended_styles.is_empty() {
+        return Ok(xml.into_bytes());
+    }
+
+    let (mut num_fmt_count, mut font_count, mut fill_count, mut border_count, mut cell_xf_count, mut next_num_fmt_id) =
+        count_existing_style_parts(xml.as_bytes());
+    next_num_fmt_id = next_num_fmt_id.max(163) + 1;
+
+    let mut add_num_fmts = String::new();
+    let mut add_fonts = String::new();
+    let mut add_fills = String::new();
+    let mut add_borders = String::new();
+    let mut add_xfs = String::new();
+
+    for st in appended_styles {
+        // 1. numFmt
+        let num_fmt_id = if let Some(ref code) = st.num_fmt {
+            if !code.trim().is_empty() {
+                let id = next_num_fmt_id;
+                next_num_fmt_id += 1;
+                num_fmt_count += 1;
+                add_num_fmts.push_str(&format!(
+                    "<numFmt numFmtId=\"{id}\" formatCode=\"{}\"/>",
+                    xml_escape_attr(code)
+                ));
+                id
+            } else {
+                st.num_fmt_id.unwrap_or(0)
+            }
+        } else {
+            st.num_fmt_id.unwrap_or(0)
+        };
+
+        // 2. font
+        let font_id = font_count;
+        font_count += 1;
+        add_fonts.push_str("<font>");
+        if st.bold {
+            add_fonts.push_str("<b/>");
+        }
+        if st.italic {
+            add_fonts.push_str("<i/>");
+        }
+        if st.underline {
+            add_fonts.push_str("<u/>");
+        }
+        if st.strike {
+            add_fonts.push_str("<strike/>");
+        }
+        let sz = st.font_size.unwrap_or(11.0);
+        add_fonts.push_str(&format!("<sz val=\"{sz}\"/>"));
+        if let Some(ref c) = st.text_color {
+            if let Some(argb) = to_ooxml_argb(c) {
+                add_fonts.push_str(&format!("<color rgb=\"{argb}\"/>"));
+            }
+        }
+        let family = st.font_family.as_deref().unwrap_or("Calibri");
+        add_fonts.push_str(&format!("<name val=\"{}\"/>", xml_escape_attr(family)));
+        add_fonts.push_str("</font>");
+
+        // 3. fill
+        let fill_id = if let Some(ref bg) = st.bg_color {
+            if let Some(argb) = to_ooxml_argb(bg) {
+                let id = fill_count;
+                fill_count += 1;
+                add_fills.push_str(&format!(
+                    "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"{argb}\"/><bgColor indexed=\"64\"/></patternFill></fill>"
+                ));
+                id
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+
+        // 4. border
+        let has_border = st.border_top || st.border_right || st.border_bottom || st.border_left;
+        let border_id = if has_border {
+            let id = border_count;
+            border_count += 1;
+            let side = |on: bool, name: &str| {
+                if on {
+                    format!("<{name} style=\"thin\"><color auto=\"1\"/></{name}>")
+                } else {
+                    format!("<{name}/>")
+                }
+            };
+            add_borders.push_str(&format!(
+                "<border>{}{}{}{}<diagonal/></border>",
+                side(st.border_left, "left"),
+                side(st.border_right, "right"),
+                side(st.border_top, "top"),
+                side(st.border_bottom, "bottom"),
+            ));
+            id
+        } else {
+            0
+        };
+
+        // 5. xf
+        cell_xf_count += 1;
+        let has_align = st.h_align.is_some() || st.v_align.is_some() || st.wrap_text;
+        let apply_num = if num_fmt_id != 0 { " applyNumberFormat=\"1\"" } else { "" };
+        let apply_fill = if fill_id != 0 { " applyFill=\"1\"" } else { "" };
+        let apply_border = if border_id != 0 { " applyBorder=\"1\"" } else { "" };
+        let apply_align = if has_align { " applyAlignment=\"1\"" } else { "" };
+
+        if has_align {
+            let mut align_attrs = String::new();
+            if let Some(ref h) = st.h_align {
+                align_attrs.push_str(&format!(" horizontal=\"{}\"", xml_escape_attr(h)));
+            }
+            if let Some(ref v) = st.v_align {
+                align_attrs.push_str(&format!(" vertical=\"{}\"", xml_escape_attr(v)));
+            }
+            if st.wrap_text {
+                align_attrs.push_str(" wrapText=\"1\"");
+            }
+            add_xfs.push_str(&format!(
+                "<xf numFmtId=\"{num_fmt_id}\" fontId=\"{font_id}\" fillId=\"{fill_id}\" borderId=\"{border_id}\" xfId=\"0\" applyFont=\"1\"{apply_num}{apply_fill}{apply_border}{apply_align}><alignment{align_attrs}/></xf>"
+            ));
+        } else {
+            add_xfs.push_str(&format!(
+                "<xf numFmtId=\"{num_fmt_id}\" fontId=\"{font_id}\" fillId=\"{fill_id}\" borderId=\"{border_id}\" xfId=\"0\" applyFont=\"1\"{apply_num}{apply_fill}{apply_border}/>"
+            ));
+        }
+    }
+
+    if !add_num_fmts.is_empty() {
+        if insert_before_closing(&mut xml, "numFmts", &add_num_fmts) {
+            update_tag_count(&mut xml, "numFmts", num_fmt_count);
+        } else if let Some(fonts_pos) = xml.find("<fonts") {
+            let block = format!("<numFmts count=\"{num_fmt_count}\">{add_num_fmts}</numFmts>");
+            xml.insert_str(fonts_pos, &block);
+        }
+    }
+    if !add_fonts.is_empty() {
+        insert_before_closing(&mut xml, "fonts", &add_fonts);
+        update_tag_count(&mut xml, "fonts", font_count);
+    }
+    if !add_fills.is_empty() {
+        insert_before_closing(&mut xml, "fills", &add_fills);
+        update_tag_count(&mut xml, "fills", fill_count);
+    }
+    if !add_borders.is_empty() {
+        insert_before_closing(&mut xml, "borders", &add_borders);
+        update_tag_count(&mut xml, "borders", border_count);
+    }
+    if !add_xfs.is_empty() {
+        insert_before_closing(&mut xml, "cellXfs", &add_xfs);
+        update_tag_count(&mut xml, "cellXfs", cell_xf_count);
+    }
+
+    Ok(xml.into_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn append_styles_roundtrips_bold_underline_strike_colors_borders_and_numfmt() {
+        let mut custom = XlsxStyleDef::default();
+        custom.font_family = Some("PingFang SC".into());
+        custom.font_size = Some(14.0);
+        custom.bold = true;
+        custom.italic = true;
+        custom.underline = true;
+        custom.strike = true;
+        custom.text_color = Some("#C24A2A".into());
+        custom.bg_color = Some("#F8F5EC".into());
+        custom.border_top = true;
+        custom.border_bottom = true;
+        custom.h_align = Some("center".into());
+        custom.wrap_text = true;
+        custom.num_fmt = Some("¥#,##0.00".into());
+
+        let out = append_styles_to_styles_xml(None, &[custom.clone()]).unwrap();
+        let parsed = parse_styles_xml(&out);
+        assert_eq!(parsed.len(), 2);
+        let p = &parsed[1];
+        assert_eq!(p.font_family.as_deref(), Some("PingFang SC"));
+        assert_eq!(p.font_size, Some(14.0));
+        assert!(p.bold && p.italic && p.underline && p.strike);
+        assert_eq!(p.text_color.as_deref(), Some("#C24A2A"));
+        assert_eq!(p.bg_color.as_deref(), Some("#F8F5EC"));
+        assert!(p.border_top && p.border_bottom && !p.border_left && !p.border_right);
+        assert_eq!(p.h_align.as_deref(), Some("center"));
+        assert!(p.wrap_text);
+        assert_eq!(p.num_fmt.as_deref(), Some("¥#,##0.00"));
+    }
+}

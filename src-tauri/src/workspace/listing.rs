@@ -20,6 +20,9 @@ pub struct FsEntry {
     pub is_dir: bool,
     /// 是否 Binder 可编辑的 docx 类文档（BDocx）；原生 docx 保持 false，只走预览链。
     pub is_bdocx: bool,
+    /// 是否 Binder 已登记的可编辑标准 XLSX 工作簿（新建或显式创建的副本）；未登记原件保持 false，只走 PRV 预览。
+    #[serde(default)]
+    pub is_editable_xlsx: bool,
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -170,6 +173,174 @@ pub fn cleanup_bdocx_under(root: &Path, dir_rel: &str) -> Result<(), IpcError> {
     write_bdocx_manifest(root, &BDocxManifest { paths: retained })
 }
 
+/// 标准 XLSX 可编辑产物身份记录（.binder/xlsx_manifest.json，BR-WS-DATA-004）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxArtifactRecord {
+    pub artifact_id: String,
+    pub rel_path: String,
+    /// "new" | "copy"
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_rel_path: Option<String>,
+    pub baseline_sha256: String,
+}
+
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct XlsxManifest {
+    records: Vec<XlsxArtifactRecord>,
+}
+
+fn xlsx_manifest_path(root: &Path) -> PathBuf {
+    root.join(".binder").join("xlsx_manifest.json")
+}
+
+fn load_xlsx_manifest(root: &Path) -> XlsxManifest {
+    let path = xlsx_manifest_path(root);
+    let Ok(bytes) = std::fs::read(path) else {
+        return XlsxManifest::default();
+    };
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+fn write_xlsx_manifest(root: &Path, manifest: &XlsxManifest) -> Result<(), IpcError> {
+    let dir = root.join(".binder");
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        IpcError::new(
+            "WS_XLSX_MANIFEST_WRITE_FAILED",
+            &format!("创建 XLSX 身份目录失败: {e}"),
+            true,
+            false,
+        )
+    })?;
+    let bytes = serde_json::to_vec_pretty(manifest).map_err(|e| {
+        IpcError::new(
+            "WS_XLSX_MANIFEST_WRITE_FAILED",
+            &format!("序列化 XLSX 身份清单失败: {e}"),
+            true,
+            false,
+        )
+    })?;
+    crate::workspace::save::save_atomic(&xlsx_manifest_path(root), &bytes).map(|_| ())
+}
+
+fn is_xlsx_doc_type(doc_type: &str) -> bool {
+    doc_type == "xlsx"
+}
+
+/**
+ * @GOV
+ * codes:    BR-WS-DATA-004-EFFECT-WS-WS-SAVE-301
+ * type:     EFFECT
+ * chain:    WS-SAVE
+ * rules:    BR-WS-DATA-004
+ * boundary: in=WorkspaceRootRelPathKindSourceAndSha256 | out=RegisteredXlsxArtifactRecordInWorkspaceManifest | effect=fs | does_not=promoteUnregisteredOriginalToEditable
+ */
+/// 登记工作区内新建或显式创建的标准 XLSX 可编辑产物身份（BR-WS-DATA-004）。
+/// 未登记的原件（含外部移动进来的 *.draft.xlsx）一律视为只读原件。
+pub fn register_editable_xlsx(
+    root: &Path,
+    rel_path: &str,
+    kind: &str,
+    source_rel_path: Option<&str>,
+    baseline_sha256: &str,
+) -> Result<XlsxArtifactRecord, IpcError> {
+    let rel = normalize_rel_path(rel_path);
+    let doc_type = doc_type_of(Path::new(&rel));
+    if !is_xlsx_doc_type(&doc_type) {
+        return Err(IpcError::new(
+            "WS_XLSX_INVALID_EXT",
+            "仅支持将 .xlsx 文件登记为可编辑工作簿产物",
+            false,
+            false,
+        ));
+    }
+    let mut manifest = load_xlsx_manifest(root);
+    if let Some(existing) = manifest.records.iter_mut().find(|r| r.rel_path == rel) {
+        existing.baseline_sha256 = baseline_sha256.to_string();
+        let cloned = existing.clone();
+        write_xlsx_manifest(root, &manifest)?;
+        return Ok(cloned);
+    }
+    let record = XlsxArtifactRecord {
+        artifact_id: format!("xlsx-{}", uuid::Uuid::new_v4()),
+        rel_path: rel,
+        kind: kind.to_string(),
+        source_rel_path: source_rel_path.map(normalize_rel_path),
+        baseline_sha256: baseline_sha256.to_string(),
+    };
+    manifest.records.push(record.clone());
+    manifest.records.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    write_xlsx_manifest(root, &manifest)?;
+    Ok(record)
+}
+
+/// 查询已登记的标准 XLSX 可编辑产物身份；未登记返回 `None`（按原件只读处理）。
+pub fn get_editable_xlsx(root: &Path, rel_path: &str) -> Option<XlsxArtifactRecord> {
+    let rel = normalize_rel_path(rel_path);
+    if !is_xlsx_doc_type(&doc_type_of(Path::new(&rel))) {
+        return None;
+    }
+    load_xlsx_manifest(root)
+        .records
+        .into_iter()
+        .find(|r| r.rel_path == rel)
+}
+
+/// 判断工作区内某相对路径是否为已登记的可编辑标准 XLSX。
+pub fn is_editable_xlsx(root: &Path, rel_path: &str) -> bool {
+    get_editable_xlsx(root, rel_path).is_some()
+}
+
+/// 成功保存后更新已登记 XLSX 产物的基线 SHA-256。
+pub fn update_xlsx_baseline(
+    root: &Path,
+    rel_path: &str,
+    new_sha256: &str,
+) -> Result<(), IpcError> {
+    let rel = normalize_rel_path(rel_path);
+    let mut manifest = load_xlsx_manifest(root);
+    if let Some(rec) = manifest.records.iter_mut().find(|r| r.rel_path == rel) {
+        rec.baseline_sha256 = new_sha256.to_string();
+        write_xlsx_manifest(root, &manifest)?;
+    }
+    Ok(())
+}
+
+/// 文件重命名时同步更新 xlsx_manifest：仅已登记产物且新路径仍为 `.xlsx` 时延续身份；
+/// 原件重命名不会提升为可编辑产物。
+pub fn update_xlsx_for_rename(root: &Path, old_rel: &str, new_rel: &str) -> Result<(), IpcError> {
+    let old = normalize_rel_path(old_rel);
+    let new = normalize_rel_path(new_rel);
+    let mut manifest = load_xlsx_manifest(root);
+    let Some(pos) = manifest.records.iter().position(|r| r.rel_path == old) else {
+        return Ok(());
+    };
+    let mut rec = manifest.records.remove(pos);
+    if is_xlsx_doc_type(&doc_type_of(Path::new(&new))) {
+        rec.rel_path = new;
+        manifest.records.retain(|r| r.rel_path != rec.rel_path);
+        manifest.records.push(rec);
+        manifest.records.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    }
+    write_xlsx_manifest(root, &manifest)
+}
+
+/// 删除文件或目录后清洗 xlsx_manifest 中对应路径或其前缀下的陈旧登记。
+pub fn cleanup_xlsx_under(root: &Path, target_rel: &str) -> Result<(), IpcError> {
+    let target = normalize_rel_path(target_rel);
+    let prefix = format!("{target}/");
+    let mut manifest = load_xlsx_manifest(root);
+    let before = manifest.records.len();
+    manifest
+        .records
+        .retain(|r| r.rel_path != target && !r.rel_path.starts_with(&prefix));
+    if manifest.records.len() == before {
+        return Ok(());
+    }
+    write_xlsx_manifest(root, &manifest)
+}
+
 /**
  * @GOV
  * codes:    BR-WS-DATA-001-QUERY-WS-WS-FS-002
@@ -185,7 +356,12 @@ pub fn cleanup_bdocx_under(root: &Path, dir_rel: &str) -> Result<(), IpcError> {
 pub fn list_docs(root: &Path) -> Result<Vec<FsEntry>, IpcError> {
     let mut out = Vec::new();
     let bdocx_paths: HashSet<String> = load_bdocx_manifest(root).paths.into_iter().collect();
-    walk(root, root, &bdocx_paths, &mut out)?;
+    let xlsx_paths: HashSet<String> = load_xlsx_manifest(root)
+        .records
+        .into_iter()
+        .map(|r| r.rel_path)
+        .collect();
+    walk(root, root, &bdocx_paths, &xlsx_paths, &mut out)?;
     out.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     Ok(out)
 }
@@ -351,6 +527,7 @@ fn walk(
     root: &Path,
     dir: &Path,
     bdocx_paths: &HashSet<String>,
+    xlsx_paths: &HashSet<String>,
     out: &mut Vec<FsEntry>,
 ) -> Result<(), IpcError> {
     let entries = std::fs::read_dir(dir).map_err(|e| {
@@ -384,16 +561,20 @@ fn walk(
                 doc_type: String::new(),
                 is_dir: true,
                 is_bdocx: false,
+                is_editable_xlsx: false,
             });
-            walk(root, &path, bdocx_paths, out)?;
+            walk(root, &path, bdocx_paths, xlsx_paths, out)?;
         } else if file_type.is_file() {
             let doc_type = doc_type_of(&path);
             let is_bdocx = is_bdocx_rel(&rel, &doc_type, bdocx_paths);
+            let is_editable_xlsx =
+                is_xlsx_doc_type(&doc_type) && xlsx_paths.contains(&normalize_rel_path(&rel));
             out.push(FsEntry {
                 rel_path: rel,
                 doc_type,
                 is_dir: false,
                 is_bdocx,
+                is_editable_xlsx,
             });
         }
     }
@@ -1053,6 +1234,46 @@ mod tests {
         update_bdocx_for_rename(&tmp, "moved.docx", "moved.md").unwrap();
         assert!(!is_bdocx(&tmp, "moved.docx"));
         assert!(!is_bdocx(&tmp, "moved.md"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    // covers: BR-WS-DATA-004
+    #[test]
+    fn xlsx_manifest_identity_distinguishes_originals_and_tracks_rename_and_delete() {
+        let tmp = std::env::temp_dir().join(format!("binder_xlsx_id_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(tmp.join("sub")).unwrap();
+        std::fs::write(tmp.join("orig.xlsx"), b"orig").unwrap();
+        std::fs::write(tmp.join("stray.draft.xlsx"), b"stray").unwrap();
+        std::fs::write(tmp.join("sub/quote.draft.xlsx"), b"copy").unwrap();
+
+        assert!(!is_editable_xlsx(&tmp, "orig.xlsx"));
+        assert!(!is_editable_xlsx(&tmp, "stray.draft.xlsx"));
+        let rec = register_editable_xlsx(
+            &tmp,
+            "sub/quote.draft.xlsx",
+            "copy",
+            Some("orig.xlsx"),
+            "sha-init",
+        )
+        .unwrap();
+        assert!(rec.artifact_id.starts_with("xlsx-"));
+        assert!(is_editable_xlsx(&tmp, "sub/quote.draft.xlsx"));
+
+        let listed = list_docs(&tmp).unwrap();
+        let by = |p: &str| listed.iter().find(|e| e.rel_path == p).unwrap().clone();
+        assert!(!by("orig.xlsx").is_editable_xlsx);
+        assert!(!by("stray.draft.xlsx").is_editable_xlsx);
+        assert!(by("sub/quote.draft.xlsx").is_editable_xlsx);
+
+        update_xlsx_for_rename(&tmp, "orig.xlsx", "orig-renamed.xlsx").unwrap();
+        assert!(!is_editable_xlsx(&tmp, "orig-renamed.xlsx"));
+        update_xlsx_for_rename(&tmp, "sub/quote.draft.xlsx", "sub/quote-v2.xlsx").unwrap();
+        assert!(!is_editable_xlsx(&tmp, "sub/quote.draft.xlsx"));
+        assert!(is_editable_xlsx(&tmp, "sub/quote-v2.xlsx"));
+
+        cleanup_xlsx_under(&tmp, "sub").unwrap();
+        assert!(!is_editable_xlsx(&tmp, "sub/quote-v2.xlsx"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

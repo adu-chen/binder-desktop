@@ -55,6 +55,6 @@ export function resolveEditorHostKind(
   if (editFormat === "bxlsx") return "sheet";
   const lower = relPath?.toLowerCase() ?? "";
   if (lower.endsWith(".draft.pptx")) return "pptx";
-  if (lower.endsWith(".draft.xlsx")) return "sheet";
+  if (lower.endsWith(".draft.xlsx") || lower.endsWith(".xlsx")) return "sheet";
   return "rich_doc";
 }

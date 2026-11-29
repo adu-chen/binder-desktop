@@ -159,6 +159,8 @@ pub(super) fn resolve_capability_grant_v2(
             "load_template",
             "read_spreadsheet_overview",
             "read_spreadsheet_range",
+            "read_workbook_session_overview",
+            "read_workbook_session_range",
             "read_image",
             "web_search",
             "web_fetch",
@@ -181,6 +183,7 @@ pub(super) fn resolve_capability_grant_v2(
         if runtime_is_active {
             allowed_tools.extend([
                 "propose_edit",
+                "propose_workbook_ops",
                 "edit_blocked",
                 "list_tables",
                 "list_images",
@@ -190,7 +193,7 @@ pub(super) fn resolve_capability_grant_v2(
     } else {
         // V2 副本拆门禁 #7: 放宽工作区内既有文档编辑授权（仍严格经 DE DiffCard 审阅、不直写盘）。
         if runtime_is_active {
-            allowed_tools.extend(["propose_edit", "edit_blocked"]);
+            allowed_tools.extend(["propose_edit", "propose_workbook_ops", "edit_blocked"]);
         }
         if runtime_is_active && factors.active_bdocx && factors.table_ops_available {
             allowed_tools.push("list_tables");
@@ -856,6 +859,41 @@ pub fn validate_requested_tool_for_grant(
             return ToolDecision::Reject("read_spreadsheet_range 缺少 sheet 参数".to_string());
         }
     }
+    if matches!(
+        name,
+        "read_workbook_session_overview" | "read_workbook_session_range" | "propose_workbook_ops"
+    ) {
+        let raw = params
+            .get("relPath")
+            .or_else(|| params.get("path"))
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        if raw.trim().is_empty() {
+            return ToolDecision::Reject(format!("{name} 缺少 relPath 参数"));
+        }
+        if let Err(reason) = normalize_workspace_path(raw) {
+            return ToolDecision::Reject(reason);
+        }
+        if name == "read_workbook_session_range"
+            && params
+                .get("sheetId")
+                .and_then(|value| value.as_str())
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+        {
+            return ToolDecision::Reject("read_workbook_session_range 缺少 sheetId 参数".to_string());
+        }
+        if name == "propose_workbook_ops"
+            && params
+                .get("patches")
+                .and_then(|value| value.as_array())
+                .map(|a| a.is_empty())
+                .unwrap_or(true)
+        {
+            return ToolDecision::Reject("propose_workbook_ops 缺少非空 patches 数组".to_string());
+        }
+    }
     if name == "read_image" {
         let raw = params
             .get("path")
@@ -1310,6 +1348,33 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 20_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+        defer_loading: true,
+    },
+    ToolDef {
+        name: "read_workbook_session_overview",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "spreadsheet_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 20_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+        defer_loading: true,
+    },
+    ToolDef {
+        name: "read_workbook_session_range",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "spreadsheet_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 20_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Table,
+        defer_loading: true,
+    },
+    ToolDef {
+        name: "propose_workbook_ops",
+        permission: ToolPermission::WriteIntent,
+        capability_id: "document_edit",
+        requires_fresh_host_context: false,
+        timeout_ms: 25_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::EditDiff,
         defer_loading: true,
     },
     ToolDef {
@@ -1966,6 +2031,62 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
                         "end_col": { "type": "integer", "minimum": 1, "description": "结束列号（1-based，单次跨度最多 30 列）" }
                     },
                     "required": ["path", "sheet"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "read_workbook_session_overview",
+                "description": "读取可编辑标准 XLSX 工作簿当前会话概览（含最新未保存手工修改、工作表稳定 sheetId、行列规模、合并区与 revision）。修改表格前必须先调用此工具。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "可编辑工作簿相对路径（如 quote.draft.xlsx 或新建 .xlsx）" }
+                    },
+                    "required": ["relPath"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "read_workbook_session_range",
+                "description": "从可编辑 XLSX 工作簿会话读取指定 sheetId 与 0-based 矩形范围（合并磁盘基线、未保存手工增量与最新公式计算值）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "可编辑工作簿相对路径" },
+                        "sheetId": { "type": "string", "description": "稳定工作表 sheetId（来自 read_workbook_session_overview）" },
+                        "startRow": { "type": "integer", "minimum": 0, "description": "0-based 起始行" },
+                        "endRow": { "type": "integer", "minimum": 0, "description": "0-based 结束行" },
+                        "startCol": { "type": "integer", "minimum": 0, "description": "0-based 起始列" },
+                        "endCol": { "type": "integer", "minimum": 0, "description": "0-based 结束列" }
+                    },
+                    "required": ["relPath", "sheetId"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "propose_workbook_ops",
+                "description": "向可编辑标准 XLSX 工作簿提交范围级 Diff 提案（先经后端隔离 dry-run 与公式校验，绝不直写磁盘，也不绕过人类裁决）。只读原件将明确拒绝对话。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "relPath": { "type": "string", "description": "可编辑工作簿相对路径" },
+                        "summary": { "type": "string", "description": "中文变更摘要，供 DiffCard 呈现给用户审阅" },
+                        "patches": {
+                            "type": "array",
+                            "description": "类型化单元格补丁列表（set_value / set_formula / clear）",
+                            "items": { "type": "object" }
+                        }
+                    },
+                    "required": ["relPath", "summary", "patches"],
                     "additionalProperties": false
                 }
             }
@@ -3000,7 +3121,7 @@ mod tests {
 
     #[test]
     fn tools_registered_with_expected_permissions() {
-        assert_eq!(TOOLS.len(), 35);
+        assert_eq!(TOOLS.len(), 38);
         assert!(is_registered("discover_actions"));
         assert!(is_registered("invoke_action"));
         assert!(!lookup("discover_actions").unwrap().defer_loading);
@@ -3024,6 +3145,9 @@ mod tests {
         assert!(is_registered("load_template"));
         assert!(is_registered("read_spreadsheet_overview"));
         assert!(is_registered("read_spreadsheet_range"));
+        assert!(is_registered("read_workbook_session_overview"));
+        assert!(is_registered("read_workbook_session_range"));
+        assert!(is_registered("propose_workbook_ops"));
         assert!(is_registered("read_image"));
         assert!(is_registered("ui_get_snapshot"));
         assert!(is_registered("ui_audit_layout"));

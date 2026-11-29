@@ -397,6 +397,63 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     }
                 }
             }
+            // 写工具 propose_workbook_ops：经 DE 生成独立工作簿 pending proposal（不直写磁盘）。
+            ag::tool::ToolDecision::Allow if facts.call.name == "propose_workbook_ops" => {
+                let mut authorized: std::collections::HashSet<String> = facts
+                    .explicit_edit_target_set
+                    .paths()
+                    .into_iter()
+                    .collect();
+                if let Some(active) = facts.active_doc_path {
+                    authorized.insert(active.to_string());
+                }
+                if let Some(p) = facts
+                    .params
+                    .get("relPath")
+                    .or_else(|| facts.params.get("path"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    if let Some(root_str) = facts.ws_root {
+                        if crate::workspace::listing::get_editable_xlsx(
+                            std::path::Path::new(root_str),
+                            p,
+                        )
+                        .is_some()
+                        {
+                            authorized.insert(p.replace('\\', "/"));
+                        }
+                    }
+                }
+                match crate::ag::xlsx_edit_tools::exec_propose_workbook_ops(
+                    facts.read_ctx,
+                    facts.workspace_id,
+                    &authorized,
+                    facts.params,
+                ) {
+                    Ok(json_str) => {
+                        proposed_diff = true;
+                        end_after_diff = true;
+                        let rel_path = facts
+                            .params
+                            .get("relPath")
+                            .or_else(|| facts.params.get("path"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let _ = tauri::Emitter::emit(
+                            app,
+                            "binder:xlsx-proposals-changed",
+                            serde_json::json!({ "path": rel_path }),
+                        );
+                        (json_str, true)
+                    }
+                    Err(e) => {
+                        execution_failure = Some(e.clone());
+                        (format!("生成工作簿修改提案失败：{}", e.message), false)
+                    }
+                }
+            }
             // 只读工具：经 WS/KB 执行（限 active workspace）。
             ag::tool::ToolDecision::Allow => match facts.ws_root {
                 None => ("无活动 workspace，无法执行工具".to_string(), false),

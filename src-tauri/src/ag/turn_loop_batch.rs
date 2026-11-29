@@ -471,7 +471,12 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 }
             } else if matches!(
                 c.name.as_str(),
-                "read_doc_history" | "kb_search" | "list_templates" | "load_template"
+                "read_doc_history"
+                    | "kb_search"
+                    | "list_templates"
+                    | "load_template"
+                    | "read_workbook_session_overview"
+                    | "read_workbook_session_range"
             ) {
                 if let Err(err) = ag::tool_platform::run_production_guards(
                     &self.ctx.turn_id,
@@ -485,6 +490,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                 let tool_name = c.name.clone();
                 let ws_id = self.ctx.workspace_id_for_turn.clone();
                 let root = self.st.read_ctx.root().to_path_buf();
+                let read_ctx_owned = self.st.read_ctx.clone();
                 let params_owned = params.clone();
                 let timeout_ms = ag::tool_registry::timeout_ms_for(&c.name);
                 let task = tokio::task::spawn_blocking(move || {
@@ -508,6 +514,20 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                 &ws_id,
                                 &params_owned,
                             ),
+                            "read_workbook_session_overview" => {
+                                ag::xlsx_edit_tools::exec_read_workbook_session_overview(
+                                    &read_ctx_owned,
+                                    &ws_id,
+                                    &params_owned,
+                                )
+                            }
+                            "read_workbook_session_range" => {
+                                ag::xlsx_edit_tools::exec_read_workbook_session_range(
+                                    &read_ctx_owned,
+                                    &ws_id,
+                                    &params_owned,
+                                )
+                            }
                             _ => unreachable!(),
                         })
                 });

@@ -627,9 +627,12 @@ function isXlsxFile(relPath: string): boolean {
   return ext === "xlsx";
 }
 
-/** 是否 BXlsx（严格 *.draft.xlsx 编辑草稿，TERM-DOC-007）：直接进表格编辑器宿主；原生 .xlsx 保持只读预览。 */
+/** 是否 BXlsx（已登记的可编辑标准 XLSX 或 *.draft.xlsx，TERM-DOC-007）：直接进表格编辑器宿主；原生 .xlsx 保持只读预览。 */
 export function isXlsxEditable(relPath: string): boolean {
-  return isXlsxFile(relPath) && relPath.toLowerCase().endsWith(".draft.xlsx");
+  if (!isXlsxFile(relPath)) return false;
+  const normalized = relPath.replace(/\\/g, "/");
+  if (normalized.toLowerCase().endsWith(".draft.xlsx")) return true;
+  return Boolean(wsStore.getSnapshot().docs.find((doc) => doc.relPath === normalized)?.isEditableXlsx);
 }
 
 /** 是否原生 xlsx（.xlsx 且非 *.draft.xlsx）：点击走只读预览，经"创建编辑草稿"派生 BXlsx。 */

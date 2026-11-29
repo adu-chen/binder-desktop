@@ -4,6 +4,7 @@ import { registerUiCommandHandler } from "../../services/uiCommandRegistry";
 import { registerExpandedFoldersProvider } from "../../services/uiSnapshot";
 import { loadDocs, createDoc, createFolder, renameDoc, deleteDoc, deleteFolder, searchDocs, type SearchHitDto } from "../../services/wsService";
 import { discardDocumentSession, discardDocumentSessionsUnder, openDocument } from "../../services/edService";
+import { createBlankXlsx } from "../../services/xlsxService";
 import { clearDocxV2Session } from "../../docxEngine/v2SessionStore";
 import { isNativeDraftablePreview, nativeDraftPath, openNativeDraft } from "../../services/edDraft";
 import { createBlankPptx } from "../../services/docServicePptx";
@@ -54,7 +55,14 @@ export function buildTree(docs: DocRefView[]): TreeNode[] {
       // 文件条目的末段为叶子；其余段（及目录条目的所有段）均为目录。
       if (isLeaf && !doc.isDir) {
         if (!cursor.children!.some((c) => c.kind === "file" && c.name === part)) {
-          cursor.children!.push({ name: part, path, kind: "file", docType: doc.docType, isBDocx: doc.isBDocx });
+          cursor.children!.push({
+            name: part,
+            path,
+            kind: "file",
+            docType: doc.docType,
+            isBDocx: doc.isBDocx,
+            isEditableXlsx: doc.isEditableXlsx,
+          });
         }
       } else {
         cursor = ensureDir(cursor, part, path);
@@ -117,6 +125,7 @@ const CREATE_FORMATS = [
   { key: "html", label: "HTML (.html)", ext: "html" },
   { key: "docx", label: "Word 文档 (.docx)", ext: "docx" },
   { key: "pptx", label: "演示文稿 (.draft.pptx)", ext: "draft.pptx" },
+  { key: "xlsx", label: "电子表格 (.xlsx)", ext: "xlsx" },
   { key: "csv", label: "CSV (.csv)", ext: "csv" },
   { key: "custom", label: "自定义格式…", ext: "custom" },
 ] as const;
@@ -132,7 +141,7 @@ function isDirectlyEditableDoc(doc: DocRefView): boolean {
   const lower = doc.relPath.toLowerCase();
   if (doc.docType === "docx") return lower.endsWith(".draft.docx");
   if (doc.docType === "pptx") return lower.endsWith(".draft.pptx");
-  if (doc.docType === "xlsx") return lower.endsWith(".draft.xlsx");
+  if (doc.docType === "xlsx") return Boolean(doc.isEditableXlsx) || lower.endsWith(".draft.xlsx");
   return DIRECT_EDITABLE_DOC_TYPES.has(doc.docType);
 }
 
@@ -449,6 +458,13 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
         await loadDocs();
         closeOverlays();
         tabsStore.openDoc(pptxRel);
+        return;
+      }
+      if (format === "xlsx" || rel.toLowerCase().endsWith(".xlsx")) {
+        const res = await createBlankXlsx(rel);
+        await loadDocs();
+        tabsStore.openDoc(res.relPath);
+        closeOverlays();
         return;
       }
       const created = await createDoc(rel);
