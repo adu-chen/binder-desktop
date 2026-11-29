@@ -135,6 +135,16 @@ impl From<DeckProjection> for DeckProjectionDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OutlineSlideSpecDto {
+    pub title: String,
+    #[serde(default)]
+    pub bullets: Vec<String>,
+    #[serde(default)]
+    pub background_hex: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum PptxOpDto {
     #[serde(rename_all = "camelCase")]
@@ -274,6 +284,20 @@ pub(crate) enum PptxOpDto {
         slide_part: String,
         effect: String,
         speed: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    GenerateOutlineSlides {
+        slides: Vec<OutlineSlideSpecDto>,
+        insert_after_slide_part: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ApplyDeckUniformStyle {
+        title_font_size_pt: Option<f32>,
+        body_font_size_pt: Option<f32>,
+        title_color_hex: Option<String>,
+        body_color_hex: Option<String>,
+        background_hex: Option<String>,
+        transition_effect: Option<String>,
     },
 }
 
@@ -511,6 +535,35 @@ pub(crate) fn resolve_dto_ops(
                 slide_part,
                 effect,
                 speed,
+            },
+            PptxOpDto::GenerateOutlineSlides {
+                slides,
+                insert_after_slide_part,
+            } => PptxOp::GenerateOutlineSlides {
+                slides: slides
+                    .into_iter()
+                    .map(|s| crate::doc::pptx_session::OutlineSlideSpec {
+                        title: s.title,
+                        bullets: s.bullets,
+                        background_hex: s.background_hex,
+                    })
+                    .collect(),
+                insert_after_slide_part,
+            },
+            PptxOpDto::ApplyDeckUniformStyle {
+                title_font_size_pt,
+                body_font_size_pt,
+                title_color_hex,
+                body_color_hex,
+                background_hex,
+                transition_effect,
+            } => PptxOp::ApplyDeckUniformStyle {
+                title_font_size_pt,
+                body_font_size_pt,
+                title_color_hex,
+                body_color_hex,
+                background_hex,
+                transition_effect,
             },
         };
         out.push(op);

@@ -355,7 +355,15 @@ pub enum Edit<'a> {
     },
 }
 
-/// Formal V1 typed operations shared by manual ED editing and AgentEdit (SYS-I-P-06 §3).
+/// Spec for one generated slide in `PptxOp::GenerateOutlineSlides`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutlineSlideSpec {
+    pub title: String,
+    pub bullets: Vec<String>,
+    pub background_hex: Option<String>,
+}
+
+/// Formal V1/V2 typed operations shared by manual ED editing and AgentEdit (SYS-I-P-06 §3).
 #[derive(Debug, Clone, PartialEq)]
 pub enum PptxOp {
     SetText {
@@ -484,6 +492,18 @@ pub enum PptxOp {
         slide_part: String,
         effect: String,
         speed: Option<String>,
+    },
+    GenerateOutlineSlides {
+        slides: Vec<OutlineSlideSpec>,
+        insert_after_slide_part: Option<String>,
+    },
+    ApplyDeckUniformStyle {
+        title_font_size_pt: Option<f32>,
+        body_font_size_pt: Option<f32>,
+        title_color_hex: Option<String>,
+        body_color_hex: Option<String>,
+        background_hex: Option<String>,
+        transition_effect: Option<String>,
     },
 }
 
@@ -1613,6 +1633,37 @@ fn apply_single_op(
         } => {
             op_set_slide_transition(package, slide_part, effect, speed.as_deref())?;
             affected.insert(slide_part.clone());
+        }
+        PptxOp::GenerateOutlineSlides {
+            slides: specs,
+            insert_after_slide_part,
+        } => {
+            let created =
+                op_generate_outline_slides(package, specs, insert_after_slide_part.as_deref())?;
+            for p in created {
+                affected.insert(p);
+            }
+        }
+        PptxOp::ApplyDeckUniformStyle {
+            title_font_size_pt,
+            body_font_size_pt,
+            title_color_hex,
+            body_color_hex,
+            background_hex,
+            transition_effect,
+        } => {
+            let touched = op_apply_deck_uniform_style(
+                package,
+                *title_font_size_pt,
+                *body_font_size_pt,
+                title_color_hex.as_deref(),
+                body_color_hex.as_deref(),
+                background_hex.as_deref(),
+                transition_effect.as_deref(),
+            )?;
+            for p in touched {
+                affected.insert(p);
+            }
         }
     }
     Ok(())
@@ -3069,6 +3120,119 @@ fn op_set_slide_transition(
     package.set(slide_part.to_owned(), out)
 }
 
+fn op_generate_outline_slides(
+    package: &mut Package,
+    specs: &[OutlineSlideSpec],
+    insert_after: Option<&str>,
+) -> Result<Vec<String>> {
+    if specs.is_empty() || specs.len() > 50 {
+        return Err("outline slide count must be between 1 and 50".into());
+    }
+    let mut created = Vec::with_capacity(specs.len());
+    let mut cursor: Option<String> = insert_after.map(ToOwned::to_owned);
+    for spec in specs {
+        validate_xml_text(&spec.title)?;
+        for b in &spec.bullets {
+            validate_xml_text(b)?;
+        }
+        let new_part = op_add_slide(package, cursor.as_deref())?;
+        let slide_xml = package.read(&new_part)?;
+        let slide_root = parse(&slide_xml)?;
+        let sp_tree = one(slide_root.path(&["p:cSld", "p:spTree"]))?;
+
+        let esc_title = quick_xml::escape::escape(&spec.title);
+        let mut shapes_xml = format!(
+            "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Title\"/><p:cNvSpPr/><p:nvPr><p:ph type=\"title\"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"685800\" y=\"457200\"/><a:ext cx=\"10820400\" cy=\"1000000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr anchor=\"ctr\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"zh-CN\" sz=\"3200\" b=\"1\"><a:solidFill><a:srgbClr val=\"0F172A\"/></a:solidFill></a:rPr><a:t>{esc_title}</a:t></a:r></a:p></p:txBody></p:sp>"
+        );
+        if !spec.bullets.is_empty() {
+            let mut paras = String::new();
+            for b in &spec.bullets {
+                let esc_b = quick_xml::escape::escape(b);
+                paras.push_str(&format!(
+                    "<a:p><a:pPr marL=\"228600\" indent=\"-228600\"><a:buChar char=\"•\"/></a:pPr><a:r><a:rPr lang=\"zh-CN\" sz=\"1800\"><a:solidFill><a:srgbClr val=\"334155\"/></a:solidFill></a:rPr><a:t>{esc_b}</a:t></a:r></a:p>"
+                ));
+            }
+            shapes_xml.push_str(&format!(
+                "<p:sp><p:nvSpPr><p:cNvPr id=\"3\" name=\"Content\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"685800\" y=\"1650000\"/><a:ext cx=\"10820400\" cy=\"4500000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr wrap=\"square\"/><a:lstStyle/>{paras}</p:txBody></p:sp>"
+            ));
+        }
+
+        let mut out_slide = slide_xml.to_vec();
+        let pos = sp_tree.inner_span.end;
+        out_slide.splice(pos..pos, shapes_xml.into_bytes());
+        package.set(new_part.clone(), out_slide)?;
+
+        if let Some(bg) = spec.background_hex.as_deref() {
+            op_set_slide_background(package, &new_part, Some(bg))?;
+        }
+        cursor = Some(new_part.clone());
+        created.push(new_part);
+    }
+    Ok(created)
+}
+
+fn op_apply_deck_uniform_style(
+    package: &mut Package,
+    title_font_size_pt: Option<f32>,
+    body_font_size_pt: Option<f32>,
+    title_color_hex: Option<&str>,
+    body_color_hex: Option<&str>,
+    background_hex: Option<&str>,
+    transition_effect: Option<&str>,
+) -> Result<Vec<String>> {
+    let slide_parts: Vec<String> = package
+        .all_part_names()
+        .into_iter()
+        .filter(|n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
+        .collect();
+    let mut touched = Vec::new();
+    for slide_part in slide_parts {
+        let mut changed_this = false;
+        if let Some(bg) = background_hex {
+            op_set_slide_background(package, &slide_part, Some(bg))?;
+            changed_this = true;
+        }
+        if let Some(eff) = transition_effect {
+            op_set_slide_transition(package, &slide_part, eff, Some("med"))?;
+            changed_this = true;
+        }
+        if title_font_size_pt.is_some()
+            || body_font_size_pt.is_some()
+            || title_color_hex.is_some()
+            || body_color_hex.is_some()
+        {
+            let slide_xml = package.read(&slide_part)?;
+            let slide_root = parse(&slide_xml)?;
+            let sp_tree = one(slide_root.path(&["p:cSld", "p:spTree"]))?;
+            let mut objs = Vec::new();
+            collect_objects(
+                &slide_part,
+                &slide_xml,
+                sp_tree,
+                &[],
+                Affine2D::identity(),
+                &mut objs,
+            );
+            for obj in objs {
+                if !obj.capabilities.iter().any(|c| c == "edit_text") {
+                    continue;
+                }
+                let is_title = obj.ref_id.kind == "title";
+                let sz = if is_title { title_font_size_pt } else { body_font_size_pt };
+                let clr = if is_title { title_color_hex } else { body_color_hex };
+                if sz.is_some() || clr.is_some() {
+                    op_set_text_style(package, &obj.ref_id, sz, clr, None, None, None)?;
+                    changed_this = true;
+                }
+            }
+        }
+        if changed_this {
+            touched.push(slide_part);
+        }
+    }
+    Ok(touched)
+}
+
 // Legacy W1 helpers preserved verbatim for `Edit::Title` and `Edit::ChartValue`.
 fn title(package: &mut Package, page: usize, id: &str, old: &str, new: &str) -> Result<()> {
     let path = slide(package, page)?;
@@ -3879,5 +4043,81 @@ mod tests {
         let (_, saved) = session.save_snapshot().unwrap();
         let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
         assert!(val.ok, "W7 validator errors: {:?}", val.errors);
+    }
+
+    #[test]
+    fn w8_generate_outline_slides_and_uniform_deck_style_roundtrip() {
+        let mut session = Session::create_blank().expect("blank");
+        session
+            .apply_ops(
+                0,
+                &[PptxOp::GenerateOutlineSlides {
+                    slides: vec![
+                        OutlineSlideSpec {
+                            title: "一、季度经营概览".into(),
+                            bullets: vec!["营收同比增长 28%".into(), "毛利率提升 3.2pp".into()],
+                            background_hex: Some("#ffffff".into()),
+                        },
+                        OutlineSlideSpec {
+                            title: "二、核心产品进展".into(),
+                            bullets: vec!["Binder PPTX 引擎落地".into(), "AgentEdit 单卡审阅闭环".into()],
+                            background_hex: None,
+                        },
+                        OutlineSlideSpec {
+                            title: "三、下季度规划".into(),
+                            bullets: vec!["企业级客户试点".into()],
+                            background_hex: None,
+                        },
+                    ],
+                    insert_after_slide_part: Some("ppt/slides/slide1.xml".into()),
+                }],
+            )
+            .unwrap();
+        assert_eq!(session.project().unwrap().slides.len(), 4);
+
+        session
+            .apply_ops(
+                1,
+                &[PptxOp::ApplyDeckUniformStyle {
+                    title_font_size_pt: Some(36.0),
+                    body_font_size_pt: Some(16.0),
+                    title_color_hex: Some("#1E3A8A".into()),
+                    body_color_hex: Some("#334155".into()),
+                    background_hex: Some("#F8FAFC".into()),
+                    transition_effect: Some("fade".into()),
+                }],
+            )
+            .unwrap();
+
+        let proj = session.project().unwrap();
+        assert_eq!(proj.slides.len(), 4);
+        assert_eq!(proj.slides[1].title, "一、季度经营概览");
+        assert_eq!(proj.slides[2].title, "二、核心产品进展");
+        assert_eq!(proj.slides[3].title, "三、下季度规划");
+        for idx in 1..=4 {
+            let xml = String::from_utf8(
+                session
+                    .live
+                    .read(&format!("ppt/slides/slide{idx}.xml"))
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert!(xml.contains(r#"<a:srgbClr val="F8FAFC"/>"#));
+            assert!(xml.contains(r#"<p:transition spd="med"><p:fade/></p:transition>"#));
+            assert!(xml.contains(r#"sz="3600""#));
+        }
+
+        // Undo uniform style + undo outline returns cleanly to 1 slide; redo restores all 4
+        session.undo().unwrap();
+        session.undo().unwrap();
+        assert_eq!(session.project().unwrap().slides.len(), 1);
+        session.redo().unwrap();
+        session.redo().unwrap();
+        assert_eq!(session.project().unwrap().slides.len(), 4);
+
+        let (_, saved) = session.save_snapshot().unwrap();
+        let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+        assert!(val.ok, "W8 outline+uniform validator errors: {:?}", val.errors);
     }
 }

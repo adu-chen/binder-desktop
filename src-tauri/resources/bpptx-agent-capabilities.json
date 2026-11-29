@@ -1,6 +1,6 @@
 {
   "manifestId": "binder.bpptx.agent-edit",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "editableKind": "bpptx",
   "contentFormat": "ooxml_pptx",
   "sourceSafety": {
@@ -121,6 +121,15 @@
       "diffFidelity": "structured",
       "roundtripTier": "verified",
       "constraint": "Supports table row add/delete, per-slide solid background, global theme clrScheme slot updates, and slide transitions (none|fade|push|wipe|cut|cover)."
+    },
+    {
+      "capabilityId": "bpptx.v2.w8_outline_and_uniform_style",
+      "opKind": "generate_outline_slides|apply_deck_uniform_style",
+      "phase": "V2-W8",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Atomically generates 1-50 structured outline slides (title + bullet body + optional background) or applies uniform deck-wide typography/colors/background/transitions while preserving charts, tables, and protected parts."
     },
     {
       "capabilityId": "bpptx.v2.master_smartart_ole_animation",

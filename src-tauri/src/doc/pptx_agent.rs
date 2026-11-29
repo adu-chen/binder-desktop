@@ -82,7 +82,9 @@ fn extract_op_targets(ops: &[PptxOpDto]) -> (BTreeSet<(String, String)>, BTreeSe
             | PptxOpDto::DeleteSlide { .. }
             | PptxOpDto::ReorderSlides { .. }
             | PptxOpDto::ImportSlide { .. }
-            | PptxOpDto::SetThemeAccentColor { .. } => {
+            | PptxOpDto::SetThemeAccentColor { .. }
+            | PptxOpDto::GenerateOutlineSlides { .. }
+            | PptxOpDto::ApplyDeckUniformStyle { .. } => {
                 mutates_slide_structure = true;
             }
         }
@@ -1719,6 +1721,98 @@ mod tests {
             after_rej["slides"][0]["objects"][0]["text"].as_str(),
             Some("演示文稿标题")
         );
+
+        let _ = route_pptx_close_session(
+            &req("doc.pptx_close_session", serde_json::json!({ "sessionId": sid })),
+            &state,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn w8_agent_propose_outline_and_uniform_style_single_card_lifecycle() {
+        let dir = std::env::temp_dir().join(format!("binder-pptx-w8-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = make_test_state(&dir);
+
+        let created = route_pptx_create_blank(
+            &req("doc.pptx_create_blank", serde_json::json!({ "relPath": "w8.draft.pptx" })),
+            &state,
+        )
+        .unwrap();
+        let sid = created["sessionId"].as_str().unwrap().to_owned();
+
+        // Batch 1: generate 2 outline slides
+        route_pptx_agent_submit_batch(
+            &req(
+                "doc.pptx_agent_submit_batch",
+                serde_json::json!({
+                    "relPath": "w8.draft.pptx",
+                    "turnId": "turn-w8-1",
+                    "requestKey": "call-w8-1",
+                    "ops": [{
+                        "kind": "generate_outline_slides",
+                        "slides": [
+                            { "title": "背景与目标", "bullets": ["目标 A", "目标 B"] },
+                            { "title": "实施方案", "bullets": ["里程碑 1", "里程碑 2"] }
+                        ],
+                        "insertAfterSlidePart": "ppt/slides/slide1.xml"
+                    }]
+                }),
+            ),
+            &state,
+        )
+        .unwrap();
+
+        // Batch 2 (same turn): apply deck uniform style
+        route_pptx_agent_submit_batch(
+            &req(
+                "doc.pptx_agent_submit_batch",
+                serde_json::json!({
+                    "relPath": "w8.draft.pptx",
+                    "turnId": "turn-w8-1",
+                    "requestKey": "call-w8-2",
+                    "ops": [{
+                        "kind": "apply_deck_uniform_style",
+                        "titleFontSizePt": 34.0,
+                        "backgroundHex": "#F1F5F9",
+                        "transitionEffect": "fade"
+                    }]
+                }),
+            ),
+            &state,
+        )
+        .unwrap();
+
+        let card = route_pptx_agent_finalize_turn(
+            &req("doc.pptx_agent_finalize_turn", serde_json::json!({ "relPath": "w8.draft.pptx", "turnId": "turn-w8-1" })),
+            &state,
+        )
+        .unwrap();
+        let diff_id = card["diffId"].as_str().unwrap().to_owned();
+
+        let live_read = route_pptx_agent_read(
+            &req("doc.pptx_agent_read", serde_json::json!({ "relPath": "w8.draft.pptx" })),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(live_read["slides"].as_array().unwrap().len(), 3);
+        let ag_read_str = read_pptx_for_ag(&dir, "w8.draft.pptx", &serde_json::json!({})).unwrap();
+        let ag_read: serde_json::Value = serde_json::from_str(&ag_read_str).unwrap();
+        assert_eq!(ag_read["capabilitiesManifest"]["version"].as_str(), Some("2.0.0"));
+
+        // Rejecting the single card cleanly rolls back to the original 1-slide deck
+        route_pptx_agent_resolve_card(
+            &req("doc.pptx_agent_resolve_card", serde_json::json!({ "diffId": diff_id, "decision": "reject" })),
+            &state,
+        )
+        .unwrap();
+        let after_reject = route_pptx_agent_read(
+            &req("doc.pptx_agent_read", serde_json::json!({ "relPath": "w8.draft.pptx" })),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(after_reject["slides"].as_array().unwrap().len(), 1);
 
         let _ = route_pptx_close_session(
             &req("doc.pptx_close_session", serde_json::json!({ "sessionId": sid })),

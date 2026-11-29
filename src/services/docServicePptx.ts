@@ -169,6 +169,20 @@ export type PptxOp =
       slidePart: string;
       effect: "none" | "fade" | "push" | "wipe" | "cut" | "cover";
       speed?: "slow" | "med" | "fast";
+    }
+  | {
+      kind: "generate_outline_slides";
+      slides: Array<{ title: string; bullets?: string[]; backgroundHex?: string }>;
+      insertAfterSlidePart?: string;
+    }
+  | {
+      kind: "apply_deck_uniform_style";
+      titleFontSizePt?: number;
+      bodyFontSizePt?: number;
+      titleColorHex?: string;
+      bodyColorHex?: string;
+      backgroundHex?: string;
+      transitionEffect?: "none" | "fade" | "push" | "wipe" | "cut" | "cover";
     };
 
 export interface PptxSaveResult {
