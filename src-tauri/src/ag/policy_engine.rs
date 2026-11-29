@@ -46,6 +46,9 @@ pub struct ActionPolicyContext<'a> {
     pub mounted: bool,
     /// 动态冲突信号（如 `prv.export` 目标文件已存在、或 `doc.create_draft(overwrite=true)` 草稿已存在）。
     pub target_exists_conflict: bool,
+    /// 当前回合是否已持有经服务端持久化核验的用户确认凭证（`decision_requests.status='resolved' AND outcome='confirm'`），
+    /// 仅用于释放由 S1 动态升格的覆写冲突，绝不放宽真正 S3 破坏性动作。
+    pub s1_conflict_decision_confirmed: bool,
 }
 
 /// 受保护的密钥/认证/计费动作前缀：永不允许自动执行，仅允许 `GuideOnly` 导览。
@@ -191,10 +194,10 @@ pub fn evaluate_action_policy(
     match spec.effect_tier {
         SideEffectTier::S0PureRead => PolicyDecision::DirectExec,
         SideEffectTier::S1ReversibleLocal => {
-            if ctx.target_exists_conflict {
+            if ctx.target_exists_conflict && !ctx.s1_conflict_decision_confirmed {
                 PolicyDecision::ParkedForDecision {
                     reason: format!(
-                        "动作 `{}` 目标文件已存在，为防静默覆写已动态升格为 S3 前置裁决；请向用户确认是否覆盖或改用新文件名。",
+                        "动作 `{}` 目标文件已存在，为防静默覆写已动态升格为 S3 前置裁决；请调用 `propose_decision(kind=\"manual_confirm\")` 向用户确认是否覆盖或改用新文件名。",
                         spec.action_id
                     ),
                     escalation_from_s1: true,
@@ -260,6 +263,7 @@ mod tests {
             ws_root: Some(&dir),
             mounted: true,
             target_exists_conflict: false,
+            s1_conflict_decision_confirmed: false,
         };
 
         // 1. S0 & S1 默认全面开放
@@ -274,7 +278,7 @@ mod tests {
             PolicyDecision::DirectExec
         );
 
-        // 2. S1 遇目标已存在动态升格为 S3 ParkedForDecision
+        // 2. S1 遇目标已存在动态升格为 S3 ParkedForDecision；持当前回合用户 confirm 凭证后放行 DirectExec
         let conflict_ctx = ActionPolicyContext {
             target_exists_conflict: true,
             ..base_ctx
@@ -283,8 +287,17 @@ mod tests {
             evaluate_action_policy(&s1, &conflict_ctx, &serde_json::json!({"relPath": "a.md"})),
             PolicyDecision::ParkedForDecision { escalation_from_s1: true, .. }
         ));
+        let confirmed_conflict_ctx = ActionPolicyContext {
+            target_exists_conflict: true,
+            s1_conflict_decision_confirmed: true,
+            ..base_ctx
+        };
+        assert_eq!(
+            evaluate_action_policy(&s1, &confirmed_conflict_ctx, &serde_json::json!({"relPath": "a.md"})),
+            PolicyDecision::DirectExec
+        );
 
-        // 3. S2 强制 RoutedToDiff，S3 强制 ParkedForDecision
+        // 3. S2 强制 RoutedToDiff，S3 强制 ParkedForDecision（即便 s1_conflict_decision_confirmed=true 也不放宽真 S3）
         let s2 = sample_spec("doc.edit_body", ActionRuntime::BackendRust, SideEffectTier::S2ContentProposal);
         assert!(matches!(
             evaluate_action_policy(&s2, &base_ctx, &serde_json::json!({})),
@@ -292,7 +305,7 @@ mod tests {
         ));
         let s3 = sample_spec("ws.delete_file", ActionRuntime::BackendRust, SideEffectTier::S3DestructiveOrExternal);
         assert!(matches!(
-            evaluate_action_policy(&s3, &base_ctx, &serde_json::json!({})),
+            evaluate_action_policy(&s3, &confirmed_conflict_ctx, &serde_json::json!({})),
             PolicyDecision::ParkedForDecision { escalation_from_s1: false, .. }
         ));
 

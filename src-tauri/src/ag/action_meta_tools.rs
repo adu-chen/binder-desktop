@@ -202,6 +202,46 @@ pub struct InvokeActionRuntime<'a> {
     pub turn_id: &'a str,
     pub call_id: &'a str,
     pub cancelled: Option<&'a AtomicBool>,
+    /// 当前回合已关联的 `DecisionRequest` 凭证 ID（由 `execution_grant.decision_receipt_ids` 透传）。
+    pub decision_receipt_ids: &'a [String],
+}
+
+/// 核验当前 `(workspace_id, turn_id)` 是否持有至少一条持久化状态为 `resolved` 且 `outcome='confirm'` 的裁决凭证。
+/// 任何数据库异常、身份不匹配或 `outcome='cancel'` 均严格 fail-closed 返回 `false`。
+fn has_confirmed_decision_for_turn(
+    db: &Arc<Mutex<Connection>>,
+    workspace_id: &str,
+    turn_id: &str,
+    decision_receipt_ids: &[String],
+) -> bool {
+    if decision_receipt_ids.is_empty() {
+        return false;
+    }
+    let Ok(conn) = db.lock() else {
+        return false;
+    };
+    for request_id in decision_receipt_ids {
+        let confirmed = conn
+            .query_row(
+                "SELECT 1 FROM decision_requests d \
+                 JOIN task_runs r ON r.task_run_id = d.task_run_id \
+                 JOIN agent_turns t ON t.task_run_id = r.task_run_id \
+                 WHERE r.workspace_id = ?1 \
+                   AND t.turn_id = ?2 \
+                   AND t.workspace_id = ?1 \
+                   AND d.request_id = ?3 \
+                   AND d.status = 'resolved' \
+                   AND d.outcome = 'confirm' \
+                 LIMIT 1",
+                rusqlite::params![workspace_id, turn_id, request_id],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if confirmed {
+            return true;
+        }
+    }
+    false
 }
 
 /**
@@ -283,13 +323,20 @@ pub async fn exec_invoke_action<R: tauri::Runtime>(
         return encode_invoke_result(&out);
     }
 
-    // 3. 动态冲突探测（如 S1 导出目标文件已存在 → 升格 S3 停泊裁决）
+    // 3. 动态冲突探测（如 S1 导出目标文件已存在 → 升格 S3 停泊裁决；若当前回合已持有用户 confirm 凭证则放行）
     let target_exists_conflict = if registered.spec.effect_tier == SideEffectTier::S1ReversibleLocal
     {
         detect_s1_target_exists_conflict(action_id, Some(rt.ws_root), &params)
     } else {
         false
     };
+    let s1_conflict_decision_confirmed = target_exists_conflict
+        && has_confirmed_decision_for_turn(
+            rt.db,
+            rt.workspace_id,
+            rt.turn_id,
+            rt.decision_receipt_ids,
+        );
 
     // 4. ActionPolicyEngine 裁决（3 条硬门禁 × S0/S1/S2/S3 → SM-AG-02 五分支）
     let policy_ctx = ActionPolicyContext {
@@ -300,6 +347,7 @@ pub async fn exec_invoke_action<R: tauri::Runtime>(
         ws_root: Some(rt.ws_root),
         mounted,
         target_exists_conflict,
+        s1_conflict_decision_confirmed,
     };
     let decision = evaluate_action_policy(&registered.spec, &policy_ctx, &params);
 
@@ -373,6 +421,7 @@ pub async fn exec_invoke_action<R: tauri::Runtime>(
                     turn_id: rt.turn_id,
                     call_id: rt.call_id,
                     cancelled: rt.cancelled,
+                    s1_overwrite_confirmed: s1_conflict_decision_confirmed,
                 };
                 let mut res = dispatch_backend_action(&registered, &router_ctx, &params);
                 if let Some(Value::Object(ref mut map)) = res.payload {
@@ -467,6 +516,7 @@ mod tests {
             turn_id: "turn-1",
             call_id: "call-1",
             cancelled: None,
+            decision_receipt_ids: &[],
         };
 
         // 2. S0 直接执行 compute.math
@@ -515,6 +565,69 @@ mod tests {
             std::fs::read_to_string(dir.join("note.html")).unwrap(),
             "existing html"
         );
+
+        // 4b. 仅持有 cancel 裁决凭证时仍拒绝覆写（fail-closed）；持有同回合 confirm 凭证后放行覆写
+        {
+            let conn = db.lock().unwrap();
+            conn.execute(
+                "INSERT INTO task_runs (task_run_id, workspace_id, session_id, status, created_at, updated_at) \
+                 VALUES ('run-1', 'ws-test', 'sess-1', 'running', 1, 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO agent_turns (turn_id, workspace_id, rel_path, payload_ref, created_at, task_run_id) \
+                 VALUES ('turn-1', 'ws-test', 'note.md', 'ref', 1, 'run-1')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO decision_requests (request_id, task_run_id, kind, payload_json, status, outcome, proposed_at, resolved_at) \
+                 VALUES ('dec-cancel', 'run-1', 'manual_confirm', '{}', 'resolved', 'cancel', 1, 2), \
+                        ('dec-confirm', 'run-1', 'manual_confirm', '{}', 'resolved', 'confirm', 1, 2)",
+                [],
+            )
+            .unwrap();
+        }
+        let cancel_ids = vec!["dec-cancel".to_string()];
+        let rt_cancel = InvokeActionRuntime {
+            decision_receipt_ids: &cancel_ids,
+            ..rt
+        };
+        let cancel_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt_cancel,
+            &json!({ "action_id": "prv.export", "params": { "relPath": "note.md", "format": "html" } }),
+        )
+        .await
+        .unwrap();
+        let cancel_val: Value = serde_json::from_str(&cancel_res).unwrap();
+        assert_eq!(cancel_val["ok"], false);
+        assert_eq!(cancel_val["outcomeKind"], "decision_parked");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("note.html")).unwrap(),
+            "existing html"
+        );
+
+        let confirm_ids = vec!["dec-confirm".to_string()];
+        let rt_confirm = InvokeActionRuntime {
+            decision_receipt_ids: &confirm_ids,
+            ..rt
+        };
+        let confirm_res = exec_invoke_action::<tauri::Wry>(
+            None,
+            &rt_confirm,
+            &json!({ "action_id": "prv.export", "params": { "relPath": "note.md", "format": "html" } }),
+        )
+        .await
+        .unwrap();
+        let confirm_val: Value = serde_json::from_str(&confirm_res).unwrap();
+        assert_eq!(confirm_val["ok"], true);
+        assert_eq!(confirm_val["outcomeKind"], "executed");
+        assert_eq!(confirm_val["payload"]["policyBranch"], "direct_exec");
+        let overwritten = std::fs::read_to_string(dir.join("note.html")).unwrap();
+        assert_ne!(overwritten, "existing html");
+        assert!(overwritten.contains("正文内容"));
 
         // 5. 未挂载 UI 动作快速诚实拒绝
         hub.sync_ui_availability(UiActionAvailabilitySyncV1 {

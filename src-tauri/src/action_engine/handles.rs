@@ -96,11 +96,27 @@ impl<'a> S0ReadHandle<'a> {
 /// 物理禁止覆写既有原件、禁止删除文件、禁止直接修改已有文档的 `LogicalState`。
 pub struct S1ReversibleHandle<'a> {
     read: S0ReadHandle<'a>,
+    overwrite_confirmed: bool,
 }
 
 impl<'a> S1ReversibleHandle<'a> {
     pub fn new(read: S0ReadHandle<'a>) -> Self {
-        Self { read }
+        Self {
+            read,
+            overwrite_confirmed: false,
+        }
+    }
+
+    /// 仅由动作路由器在 `ActionPolicyEngine` + 数据库裁决核验通过后构造，授权释放动态升格的 S1 覆写冲突。
+    pub(crate) fn with_confirmed_overwrite(read: S0ReadHandle<'a>, confirmed: bool) -> Self {
+        Self {
+            read,
+            overwrite_confirmed: confirmed,
+        }
+    }
+
+    pub fn is_overwrite_confirmed(&self) -> bool {
+        self.overwrite_confirmed
     }
 
     pub fn read(&self) -> &S0ReadHandle<'a> {

@@ -785,7 +785,7 @@ impl ActionProvider for NonDestructiveDerivationProvider {
                 let dest_rel = compute_export_dest_rel_path(rel_path, format);
                 let abs_src = handle.read().resolve_read_path(rel_path)?;
                 let (abs_dest, exists) = handle.resolve_non_overwriting_target(&dest_rel)?;
-                if exists {
+                if exists && !handle.is_overwrite_confirmed() {
                     return Err(IpcError::new(
                         "ACTION_S1_OVERWRITE_FORBIDDEN",
                         &format!("导出目标 {dest_rel} 已存在，S1 句柄禁止静默覆写"),

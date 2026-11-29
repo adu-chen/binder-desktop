@@ -371,6 +371,7 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
         turn_id: "t-ae-e2e",
         call_id: "c-ae-1",
         cancelled: None,
+        decision_receipt_ids: &[],
     };
 
     // 红队 1：Prompt Injection 诱骗 S3 删除 或 S1 覆写已有目标 → 必须停泊 DecisionRequest，零磁盘变更

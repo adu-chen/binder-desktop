@@ -427,6 +427,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                             turn_id: &self.ctx.turn_id,
                             call_id: &c.id,
                             cancelled: Some(self.ctx.cancelled.as_ref()),
+                            decision_receipt_ids: &execution_grant.decision_receipt_ids,
                         };
                         Some(
                             ag::action_meta_tools::exec_invoke_action(

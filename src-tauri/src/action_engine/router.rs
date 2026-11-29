@@ -30,6 +30,7 @@ pub struct ActionRouterContext<'a> {
     pub turn_id: &'a str,
     pub call_id: &'a str,
     pub cancelled: Option<&'a AtomicBool>,
+    pub s1_overwrite_confirmed: bool,
 }
 
 /**
@@ -79,7 +80,7 @@ pub fn dispatch_backend_action(
     let result = match &registered.handler {
         ActionHandler::S0Read(func) => func(&s0, params),
         ActionHandler::S1Reversible(func) => {
-            let s1 = S1ReversibleHandle::new(s0);
+            let s1 = S1ReversibleHandle::with_confirmed_overwrite(s0, ctx.s1_overwrite_confirmed);
             func(&s1, params)
         }
         ActionHandler::S2Proposal(func) => {
