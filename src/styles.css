@@ -4183,11 +4183,12 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 /* The table stays a single editable model; only the visual seam occupies a display row. */
 .editor-paper .ProseMirror.rm-paginated :is(.tableWrapper, table):has(.ed-table-page-seam) { overflow: visible; }
 .ProseMirror.rm-paginated .ed-table-page-seam { pointer-events: none; }
-.ProseMirror.rm-paginated .ed-table-page-seam > td {
-  border: 0;
-  padding: 0;
-  min-width: 0;
-  background: none;
+.editor-paper .ProseMirror.rm-paginated tr.ed-table-page-seam > td {
+  border: 0 !important;
+  padding: 0 !important;
+  min-width: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
 }
 .ProseMirror.rm-paginated .ed-table-page-repeat {
   width: calc(100% - var(--rm-page-margin-left) - var(--rm-page-margin-right));

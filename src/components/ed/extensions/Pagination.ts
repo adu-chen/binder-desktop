@@ -145,12 +145,10 @@ function sectionGeometryDecorations(doc: PMNode, metadata?: DocumentLayoutMetada
   const firstLeft = sectionColumnGeometry(effective.sections[0]).left;
   const length = (value: unknown) => typeof value === "string" && /^-?[\d.]+(?:px|pt|in|mm|cm|em|rem|%)$/.test(value) ? value : "0px";
   const decorations: Decoration[] = [];
-  const badgedSections = new Set<string>();
   blocks.forEach(({ node, pos, inList }, index) => {
     const secId = ids[index];
     const secIdx = Math.max(0, effective.sections.findIndex((s) => s.id === secId));
     const section = effective.sections[secIdx] ?? effective.sections[0];
-    const origSection = metadata.sections[secIdx] ?? metadata.sections[0];
     const column = sectionColumnGeometry(section);
     const secWidthPx = (section.pageWidth || 11906) / 15;
     const centerOffset = Math.max(0, Math.round((maxWidthPx - secWidthPx) / 2));
@@ -158,27 +156,6 @@ function sectionGeometryDecorations(doc: PMNode, metadata?: DocumentLayoutMetada
     const leftPx = centerOffset + column.left - firstLeft;
     const style = `width:calc(${column.width}px${listIndent} - ${length(node.attrs.marginLeft)} - ${length(node.attrs.marginRight)});position:relative;left:${leftPx}px`;
     decorations.push(Decoration.node(pos, pos + node.nodeSize, { style }));
-    // 在原始多栏分节的首块上方插入轻量只读徽章，清晰提示当前节的多栏属性已无损保留
-    const origCols = origSection?.settings?.columns ?? 1;
-    if (origCols > 1 && !badgedSections.has(secId) && !inList) {
-      badgedSections.add(secId);
-      decorations.push(
-        Decoration.widget(
-          pos,
-          () => {
-            const badge = document.createElement("div");
-            badge.className = "rm-section-multicol-badge";
-            badge.contentEditable = "false";
-            badge.setAttribute("aria-hidden", "true");
-            badge.style.left = `${leftPx}px`;
-            badge.style.width = `${column.width}px`;
-            badge.textContent = `第 ${secIdx + 1} 节 · ${origCols} 栏排版（编辑态单栏稳定排布，保存原样保留，预览查看分栏效果）`;
-            return badge;
-          },
-          { side: -1, key: `multicol-badge-${secId}-${origCols}`, ignoreSelection: true },
-        ),
-      );
-    }
   });
   return DecorationSet.create(doc, decorations);
 }
