@@ -1,0 +1,116 @@
+import type { Fill } from "../pptx-parser/types";
+
+export interface ShadowSpec {
+  dist?: number;
+  dirDeg?: number;
+  blurRad?: number;
+  color: string;
+}
+
+const EMU_PER_PX = 9525;
+
+function emuToPxLocal(emu: number | undefined): number {
+  if (!emu || !Number.isFinite(emu)) return 0;
+  return emu / EMU_PER_PX;
+}
+
+/**
+ * Compute exact SVG radialGradient (cx, cy, r) from OOXML <a:fillToRect l/t/r/b>.
+ */
+export function computeRadialGradientAttrs(fillTo?: {
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+}): { cx: string; cy: string; r: string } {
+  if (!fillTo) {
+    return { cx: "50%", cy: "50%", r: "65%" };
+  }
+  const cxNum = Math.max(0, Math.min(1, (fillTo.l + (1 - fillTo.r)) / 2));
+  const cyNum = Math.max(0, Math.min(1, (fillTo.t + (1 - fillTo.b)) / 2));
+  // Distance to farthest corner of [0,1]x[0,1] ensures smooth coverage to edges
+  const dx = Math.max(cxNum, 1 - cxNum);
+  const dy = Math.max(cyNum, 1 - cyNum);
+  const radius = Math.max(0.5, Math.hypot(dx, dy));
+  return {
+    cx: `${(cxNum * 100).toFixed(1)}%`,
+    cy: `${(cyNum * 100).toFixed(1)}%`,
+    r: `${(radius * 100).toFixed(1)}%`,
+  };
+}
+
+/**
+ * Calibrated CSS drop-shadow for OOXML <a:outerShdw>:
+ * - Preserves sub-pixel (dx, dy) along dirDeg
+ * - Scales OOXML blurRad by 0.5 to match CSS Gaussian std-dev perception in PowerPoint
+ */
+export function buildOuterShadowCss(shadow?: ShadowSpec): string | undefined {
+  if (!shadow) return undefined;
+  const distPx = emuToPxLocal(shadow.dist);
+  const rad = ((shadow.dirDeg ?? 0) * Math.PI) / 180;
+  const dx = (distPx * Math.cos(rad)).toFixed(2);
+  const dy = (distPx * Math.sin(rad)).toFixed(2);
+  const blur = Math.max(0.5, emuToPxLocal(shadow.blurRad) * 0.5).toFixed(2);
+  return `drop-shadow(${dx}px ${dy}px ${blur}px ${shadow.color})`;
+}
+
+/**
+ * Calibrated CSS text-shadow for OOXML run <a:outerShdw> (using actual dist & dirDeg).
+ */
+export function buildTextShadowCss(shadow?: ShadowSpec): string | undefined {
+  if (!shadow) return undefined;
+  const distPx = emuToPxLocal(shadow.dist);
+  const rad = ((shadow.dirDeg ?? 45) * Math.PI) / 180;
+  const dx = (distPx * Math.cos(rad)).toFixed(2);
+  const dy = (distPx * Math.sin(rad)).toFixed(2);
+  const blur = Math.max(0.5, emuToPxLocal(shadow.blurRad) * 0.5).toFixed(2);
+  return `${dx}px ${dy}px ${blur}px ${shadow.color}`;
+}
+
+export interface PatternTileSpec {
+  size: number;
+  bg: string;
+  fg: string;
+  kind: "dots" | "horz" | "vert" | "dnDiag" | "upDiag" | "grid" | "check";
+  strokeWidth: number;
+}
+
+/**
+ * Map OOXML <a:pattFill prst="..."> presets to crisp SVG <pattern> tile specs.
+ */
+export function resolvePatternTileSpec(
+  fill: Extract<Fill, { type: "pattern" }>,
+): PatternTileSpec {
+  const prst = (fill.preset || "").toLowerCase();
+  const fg = fill.fg || "#334155";
+  const bg = fill.bg || "transparent";
+
+  if (prst.includes("horz")) {
+    return { size: 8, bg, fg, kind: "horz", strokeWidth: prst.includes("dk") ? 3 : 1.5 };
+  }
+  if (prst.includes("vert")) {
+    return { size: 8, bg, fg, kind: "vert", strokeWidth: prst.includes("dk") ? 3 : 1.5 };
+  }
+  if (prst.includes("dndiag")) {
+    return { size: 8, bg, fg, kind: "dnDiag", strokeWidth: prst.includes("dk") || prst.includes("wd") ? 2.5 : 1.2 };
+  }
+  if (prst.includes("updiag")) {
+    return { size: 8, bg, fg, kind: "upDiag", strokeWidth: prst.includes("dk") || prst.includes("wd") ? 2.5 : 1.2 };
+  }
+  if (prst.includes("grid") || prst.includes("cross") || prst.includes("trellis")) {
+    return { size: prst.includes("lg") ? 12 : 8, bg, fg, kind: "grid", strokeWidth: 1.2 };
+  }
+  if (prst.includes("check")) {
+    return { size: prst.includes("lg") ? 12 : 8, bg, fg, kind: "check", strokeWidth: 1 };
+  }
+  // pct5..pct90, dotGrid, dotDmnd, shingle, etc.
+  const pctMatch = /^pct(\d+)$/.exec(prst);
+  const density = pctMatch ? Number(pctMatch[1]) : 25;
+  return {
+    size: density >= 50 ? 6 : 8,
+    bg,
+    fg,
+    kind: "dots",
+    strokeWidth: density >= 50 ? 2.2 : 1.4,
+  };
+}

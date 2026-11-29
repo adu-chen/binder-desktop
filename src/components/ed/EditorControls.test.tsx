@@ -4076,6 +4076,28 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
         );
       });
 
+      // M3 像素级渲染引擎校验：fillToRect 径向渐变焦点、校准阴影、SVG 图案填充
+      const {
+        computeRadialGradientAttrs,
+        buildOuterShadowCss,
+        buildTextShadowCss,
+        resolvePatternTileSpec,
+      } = await import("../prv/pptx-renderer/svgFills");
+      expect(computeRadialGradientAttrs({ l: 1, t: 1, r: 0, b: 0 })).toEqual({
+        cx: "100.0%",
+        cy: "100.0%",
+        r: "141.4%",
+      });
+      expect(buildOuterShadowCss({ dist: 38100, dirDeg: 45, blurRad: 76200, color: "rgba(0,0,0,0.4)" })).toBe(
+        "drop-shadow(2.83px 2.83px 4.00px rgba(0,0,0,0.4))",
+      );
+      expect(buildTextShadowCss({ dist: 19050, dirDeg: 90, blurRad: 38100, color: "#000000" })).toBe(
+        "0.00px 2.00px 2.00px #000000",
+      );
+      expect(
+        resolvePatternTileSpec({ type: "pattern", preset: "ltDnDiag", fg: "#1e293b", bg: "#ffffff" }),
+      ).toMatchObject({ kind: "dnDiag", fg: "#1e293b", bg: "#ffffff" });
+
       // M2 60fps 画布直接操纵：8向手柄 + 旋转手柄 + 浮动快捷条水平居中 + 双击画布原地 WYSIWYG 富文本编辑 + canvasMath 吸附/缩放
       const { computeResizedRect, computeSmartSnap, computeRotation60000ths } = await import(
         "./pptx/canvasMath"
