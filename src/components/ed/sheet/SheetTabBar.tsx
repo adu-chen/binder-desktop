@@ -10,9 +10,13 @@ export interface SheetTabBarProps {
   onSelectSheet: (sheetId: string) => void;
   onZoomChange: (nextZoom: number) => void;
   onAddSheet: () => void;
+  onDuplicateSheet?: (sheetId: string, sourceName: string) => void;
+  onSetTabColor?: (sheetId: string, color: string | null) => void;
   onRenameSheet: (sheetId: string, newName: string) => void;
   onDeleteSheet: (sheetId: string) => void;
 }
+
+const TAB_COLOR_SWATCHES = ["#C24A2A", "#D97706", "#2E6F4A", "#1D4ED8", "#6D28D9", "#374151"] as const;
 
 function fmtStatNum(n: number): string {
   return Number.isInteger(n)
@@ -31,6 +35,8 @@ export function SheetTabBar({
   onSelectSheet,
   onZoomChange,
   onAddSheet,
+  onDuplicateSheet,
+  onSetTabColor,
   onRenameSheet,
   onDeleteSheet,
 }: SheetTabBarProps) {
@@ -145,9 +151,11 @@ export function SheetTabBar({
                 border: "none",
                 borderLeft: "1px solid var(--rule-faint, rgba(14,12,10,0.06))",
                 borderRight: "1px solid var(--rule-faint, rgba(14,12,10,0.06))",
-                borderBottom: isActive
-                  ? "2px solid var(--rust, #C24A2A)"
-                  : "2px solid transparent",
+                borderBottom: s.tabColor
+                  ? `3px solid ${s.tabColor}`
+                  : isActive
+                    ? "2px solid var(--rust, #C24A2A)"
+                    : "2px solid transparent",
                 background: isActive ? "var(--bg-card, #FFFFFF)" : "transparent",
                 color: isActive ? "var(--ink, #0E0C0A)" : "var(--ink-3, rgba(14,12,10,0.70))",
                 fontWeight: isActive ? 600 : 400,
@@ -200,6 +208,73 @@ export function SheetTabBar({
           >
             重命名工作表
           </button>
+          {onDuplicateSheet && (
+            <button
+              type="button"
+              onClick={() => {
+                const { sheetId, name } = tabMenu;
+                setTabMenu(null);
+                onDuplicateSheet(sheetId, name);
+              }}
+              style={{
+                display: "block",
+                width: "100%",
+                padding: "5px 12px",
+                border: "none",
+                background: "transparent",
+                textAlign: "left",
+                fontSize: "12px",
+                cursor: "pointer",
+              }}
+            >
+              复制工作表
+            </button>
+          )}
+          {onSetTabColor && (
+            <div style={{ padding: "5px 12px", borderTop: "1px solid var(--rule)" }}>
+              <div style={{ fontSize: "10px", color: "var(--ink-3)", marginBottom: "4px" }}>标签颜色</div>
+              <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                {TAB_COLOR_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    title={hex}
+                    onClick={() => {
+                      const sid = tabMenu.sheetId;
+                      setTabMenu(null);
+                      onSetTabColor(sid, hex);
+                    }}
+                    style={{
+                      width: "14px",
+                      height: "14px",
+                      borderRadius: "2px",
+                      border: "1px solid var(--rule-strong)",
+                      background: hex,
+                      cursor: "pointer",
+                    }}
+                  />
+                ))}
+                <button
+                  type="button"
+                  title="清除标签色"
+                  onClick={() => {
+                    const sid = tabMenu.sheetId;
+                    setTabMenu(null);
+                    onSetTabColor(sid, null);
+                  }}
+                  style={{
+                    fontSize: "10px",
+                    border: "1px solid var(--rule-strong)",
+                    background: "transparent",
+                    cursor: "pointer",
+                    padding: "0 3px",
+                  }}
+                >
+                  无
+                </button>
+              </div>
+            </div>
+          )}
           {sheets.length > 1 && (
             <button
               type="button"
@@ -252,6 +327,8 @@ export function SheetTabBar({
               <>
                 <span>求和: {fmtStatNum(stats.sum)}</span>
                 {stats.average !== null && <span>平均: {fmtStatNum(stats.average)}</span>}
+                {stats.min !== null && <span>最小: {fmtStatNum(stats.min)}</span>}
+                {stats.max !== null && <span>最大: {fmtStatNum(stats.max)}</span>}
               </>
             )}
           </div>

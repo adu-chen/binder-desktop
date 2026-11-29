@@ -26,6 +26,7 @@ export function FormulaBar({
 }: FormulaBarProps) {
   const [nameInput, setNameInput] = useState(addressLabel);
   const [nameEditing, setNameEditing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const composingRef = useRef(false);
 
   useEffect(() => {
@@ -37,7 +38,7 @@ export function FormulaBar({
       className="sheet-formula-bar"
       style={{
         display: "flex",
-        alignItems: "center",
+        alignItems: expanded ? "flex-start" : "center",
         gap: "4px",
         padding: "3px 10px",
         background: "var(--bg-elevated, #F8F5EC)",
@@ -158,12 +159,12 @@ export function FormulaBar({
         </span>
       </div>
 
-      {/* 主公式输入框 */}
-      <input
-        type="text"
+      {/* S4 · 可展开多行公式输入框 */}
+      <textarea
+        rows={expanded ? 3 : 1}
         aria-label="公式与单元格编辑栏"
         value={value}
-        placeholder="输入文本、数字或以 = 开头的公式（如 =SUM(B2:B10)）"
+        placeholder="输入文本、数字或以 = 开头的公式（如 =SUM(B2:B10)，编辑公式时可点击单元格插入坐标）"
         onFocus={onFocusEdit}
         onCompositionStart={() => {
           composingRef.current = true;
@@ -175,7 +176,7 @@ export function FormulaBar({
         onChange={(e) => onValueChange(e.target.value)}
         onKeyDown={(e) => {
           if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
-          if (e.key === "Enter") {
+          if (e.key === "Enter" && !e.altKey) {
             e.preventDefault();
             onCommit(e.currentTarget.value);
             e.currentTarget.blur();
@@ -187,8 +188,9 @@ export function FormulaBar({
         }}
         style={{
           flex: 1,
-          height: "24px",
-          padding: "0 8px",
+          height: expanded ? "66px" : "24px",
+          lineHeight: "20px",
+          padding: "2px 8px",
           fontSize: "12px",
           fontFamily: value.startsWith("=") ? "var(--font-mono)" : "var(--font-sans)",
           color: "var(--ink, #0E0C0A)",
@@ -196,9 +198,30 @@ export function FormulaBar({
           border: "1px solid var(--rule-strong, rgba(14,12,10,0.22))",
           borderRadius: "2px",
           outline: "none",
+          resize: "none",
+          overflowY: expanded ? "auto" : "hidden",
           boxSizing: "border-box",
         }}
       />
+      <button
+        type="button"
+        title={expanded ? "收起公式编辑栏" : "展开多行公式编辑栏"}
+        aria-label={expanded ? "收起公式编辑栏" : "展开多行公式编辑栏"}
+        onClick={() => setExpanded((v) => !v)}
+        style={{
+          width: "22px",
+          height: "24px",
+          border: "1px solid var(--rule-strong, rgba(14,12,10,0.2))",
+          borderRadius: "2px",
+          background: "var(--bg-card, #FFFFFF)",
+          color: "var(--ink-3)",
+          fontSize: "11px",
+          cursor: "pointer",
+          flexShrink: 0,
+        }}
+      >
+        {expanded ? "▴" : "▾"}
+      </button>
     </div>
   );
 }

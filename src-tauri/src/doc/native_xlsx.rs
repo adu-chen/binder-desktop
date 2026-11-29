@@ -110,9 +110,24 @@ pub struct XlsxSheetMeta {
     /// 冻结左侧列数（解析自 `<sheetViews><sheetView><pane xSplit="..."/>`）。
     #[serde(default)]
     pub freeze_col: u32,
+    /// 隐藏的 0-based 行号列表（解析自 `<row hidden="1">`）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_rows: Vec<u32>,
+    /// 隐藏的 0-based 列号列表（解析自 `<col hidden="1"/>`）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_cols: Vec<u32>,
+    /// 工作表标签颜色 `#RRGGBB`（解析自 `<sheetPr><tabColor rgb="..."/></sheetPr>`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_color: Option<String>,
+    /// 自动筛选区域（解析自 `<autoFilter ref="..."/>`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_filter_ref: Option<String>,
+    /// 数据验证下拉列表（解析自 `<dataValidations>`）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data_validations: Vec<crate::doc::xlsx_styles::XlsxDataValidationDef>,
 }
 
-/// 工作表布局增量覆写（列宽、行高、冻结窗格），在显式保存时写回对应 `sheetN.xml`。
+/// 工作表布局与结构扩展增量覆写（列宽、行高、冻结窗格、隐藏行列、标签色、自动筛选、数据验证），在显式保存时写回对应 `sheetN.xml`。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct XlsxSheetLayoutOverride {
@@ -122,6 +137,11 @@ pub struct XlsxSheetLayoutOverride {
     pub row_heights: HashMap<u32, f64>,
     pub freeze_row: Option<u32>,
     pub freeze_col: Option<u32>,
+    pub hidden_rows: Option<Vec<u32>>,
+    pub hidden_cols: Option<Vec<u32>>,
+    pub tab_color: Option<Option<String>>,
+    pub auto_filter_ref: Option<Option<String>>,
+    pub data_validations: Option<Vec<crate::doc::xlsx_styles::XlsxDataValidationDef>>,
 }
 
 impl XlsxSheetLayoutOverride {
@@ -130,6 +150,11 @@ impl XlsxSheetLayoutOverride {
             && self.row_heights.is_empty()
             && self.freeze_row.is_none()
             && self.freeze_col.is_none()
+            && self.hidden_rows.is_none()
+            && self.hidden_cols.is_none()
+            && self.tab_color.is_none()
+            && self.auto_filter_ref.is_none()
+            && self.data_validations.is_none()
     }
 }
 
@@ -827,6 +852,7 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
         let (col_widths, row_heights) =
             crate::doc::xlsx_styles::parse_sheet_dimensions_layout(&xml);
         let (freeze_row, freeze_col) = crate::doc::xlsx_styles::parse_sheet_freeze_panes(&xml);
+        let extras = crate::doc::xlsx_styles::parse_sheet_extras(&xml);
         sheets.push(XlsxSheetMeta {
             sheet_id,
             name,
@@ -839,6 +865,11 @@ pub fn inspect_workbook_bytes(bytes: &[u8]) -> Result<XlsxWorkbookOverview, IpcE
             row_heights,
             freeze_row,
             freeze_col,
+            hidden_rows: extras.hidden_rows,
+            hidden_cols: extras.hidden_cols,
+            tab_color: extras.tab_color,
+            auto_filter_ref: extras.auto_filter_ref,
+            data_validations: extras.data_validations,
         });
     }
 
@@ -1379,6 +1410,7 @@ fn patch_worksheet_merge_cells(xml: &[u8], merges: &[XlsxMergeRange]) -> Vec<u8>
 }
 
 /// 更新工作表 XML 的 `<cols>`（列宽覆写与既有列宽合并，按列号升序写出）。
+#[allow(dead_code)]
 fn patch_worksheet_cols(xml: &[u8], col_widths: &HashMap<u32, f64>) -> Vec<u8> {
     if col_widths.is_empty() {
         return xml.to_vec();
@@ -1463,6 +1495,11 @@ fn patch_worksheet_row_heights(xml: &[u8], row_heights: &HashMap<u32, f64>) -> V
         }
         if let Some(pos) = text.find("</sheetData>") {
             text.insert_str(pos, &extra);
+        } else if let Some(pos) = text.find("<sheetData/>") {
+            text.replace_range(
+                pos..pos + "<sheetData/>".len(),
+                &format!("<sheetData>{extra}</sheetData>"),
+            );
         }
     }
     text.into_bytes()
@@ -1526,6 +1563,182 @@ fn patch_worksheet_freeze_panes(xml: &[u8], freeze_row: u32, freeze_col: u32) ->
         text.insert_str(pos, &views_xml);
     } else if let Some(pos) = text.find("<sheetData") {
         text.insert_str(pos, &views_xml);
+    }
+    text.into_bytes()
+}
+
+/// 更新工作表 XML 的 `<cols>` 以写入列宽与隐藏列标记 `hidden="1"`。
+fn patch_worksheet_cols_with_hidden(
+    xml: &[u8],
+    col_widths: &HashMap<u32, f64>,
+    hidden_cols: Option<&[u32]>,
+) -> Vec<u8> {
+    let (mut merged_w, _) = crate::doc::xlsx_styles::parse_sheet_dimensions_layout(xml);
+    for (&c, &w) in col_widths {
+        if w > 0.0 && w.is_finite() {
+            merged_w.insert(c, w);
+        }
+    }
+    let hidden_set: std::collections::BTreeSet<u32> = match hidden_cols {
+        Some(list) => list.iter().copied().collect(),
+        None => crate::doc::xlsx_styles::parse_sheet_extras(xml)
+            .hidden_cols
+            .into_iter()
+            .collect(),
+    };
+    let mut all_cols: std::collections::BTreeSet<u32> = merged_w.keys().copied().collect();
+    all_cols.extend(hidden_set.iter().copied());
+    if all_cols.is_empty() {
+        return xml.to_vec();
+    }
+    let mut cols_xml = String::from("<cols>");
+    for c0 in all_cols {
+        let c1 = c0 + 1;
+        let w = merged_w.get(&c0).copied().unwrap_or(12.0);
+        let cw_attr = if merged_w.contains_key(&c0) { " customWidth=\"1\"" } else { "" };
+        let hid_attr = if hidden_set.contains(&c0) { " hidden=\"1\"" } else { "" };
+        cols_xml.push_str(&format!(
+            "<col min=\"{c1}\" max=\"{c1}\" width=\"{w:.2}\"{cw_attr}{hid_attr}/>"
+        ));
+    }
+    cols_xml.push_str("</cols>");
+
+    let mut text = String::from_utf8_lossy(xml).into_owned();
+    if let Some(start) = text.find("<cols") {
+        if let Some(end_rel) = text[start..].find("</cols>") {
+            text.replace_range(start..start + end_rel + "</cols>".len(), &cols_xml);
+            return text.into_bytes();
+        }
+        if let Some(empty_rel) = text[start..].find("/>") {
+            text.replace_range(start..start + empty_rel + 2, &cols_xml);
+            return text.into_bytes();
+        }
+    }
+    if let Some(pos) = text.find("<sheetData") {
+        text.insert_str(pos, &cols_xml);
+    }
+    text.into_bytes()
+}
+
+/// 更新工作表 `<row>` 的 `hidden="1"` 属性（仅操作 `<sheetData>` 内部，绝不触碰 `<cols>` 的隐藏列标记）。
+fn patch_worksheet_hidden_rows(xml: &[u8], hidden_rows: &[u32]) -> Vec<u8> {
+    let mut text = String::from_utf8_lossy(xml).into_owned();
+    // 仅清理 <sheetData> 内部既有的 hidden="1" / hidden="true"
+    if let (Some(sd_start), Some(sd_end_rel)) = (text.find("<sheetData"), text.find("</sheetData>")) {
+        let sd_end = sd_end_rel + "</sheetData>".len();
+        let cleaned_sd = text[sd_start..sd_end]
+            .replace(" hidden=\"1\"", "")
+            .replace(" hidden=\"true\"", "");
+        text.replace_range(sd_start..sd_end, &cleaned_sd);
+    }
+    let mut missing = Vec::new();
+    for &row0 in hidden_rows {
+        let row1 = row0 + 1;
+        let needle = format!("<row r=\"{row1}\"");
+        if let Some(start) = text.find(&needle) {
+            if let Some(gt_rel) = text[start..].find('>') {
+                let tag_end = start + gt_rel;
+                let mut open = text[start..tag_end].to_string();
+                let ins = if open.ends_with('/') { open.len() - 1 } else { open.len() };
+                open.insert_str(ins, " hidden=\"1\"");
+                text.replace_range(start..tag_end, &open);
+                continue;
+            }
+        }
+        missing.push(row1);
+    }
+    if !missing.is_empty() {
+        missing.sort_unstable();
+        missing.dedup();
+        let mut extra = String::new();
+        for r1 in missing {
+            extra.push_str(&format!("<row r=\"{r1}\" hidden=\"1\"/>"));
+        }
+        if let Some(pos) = text.find("</sheetData>") {
+            text.insert_str(pos, &extra);
+        } else if let Some(pos) = text.find("<sheetData/>") {
+            text.replace_range(
+                pos..pos + "<sheetData/>".len(),
+                &format!("<sheetData>{extra}</sheetData>"),
+            );
+        }
+    }
+    text.into_bytes()
+}
+
+/// 更新工作表 `<sheetPr><tabColor rgb="..."/></sheetPr>` 标签颜色。
+fn patch_worksheet_tab_color(xml: &[u8], tab_color: Option<&str>) -> Vec<u8> {
+    let mut text = String::from_utf8_lossy(xml).into_owned();
+    // 移除既有 <sheetPr>...</sheetPr> 或 <sheetPr .../>
+    if let Some(sp_start) = text.find("<sheetPr") {
+        if let Some(end_rel) = text[sp_start..].find("</sheetPr>") {
+            text.replace_range(sp_start..sp_start + end_rel + "</sheetPr>".len(), "");
+        } else if let Some(empty_rel) = text[sp_start..].find("/>") {
+            text.replace_range(sp_start..sp_start + empty_rel + 2, "");
+        }
+    }
+    if let Some(hex) = tab_color {
+        let clean = hex.trim().trim_start_matches('#').to_ascii_uppercase();
+        if clean.len() == 6 && clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let block = format!("<sheetPr><tabColor rgb=\"FF{clean}\"/></sheetPr>");
+            if let Some(ws_pos) = text.find("<worksheet") {
+                if let Some(gt_rel) = text[ws_pos..].find('>') {
+                    text.insert_str(ws_pos + gt_rel + 1, &block);
+                }
+            }
+        }
+    }
+    text.into_bytes()
+}
+
+/// 更新工作表 `<autoFilter ref="..."/>`。
+fn patch_worksheet_auto_filter(xml: &[u8], filter_ref: Option<&str>) -> Vec<u8> {
+    let mut text = String::from_utf8_lossy(xml).into_owned();
+    if let Some(af_start) = text.find("<autoFilter") {
+        if let Some(end_rel) = text[af_start..].find("</autoFilter>") {
+            text.replace_range(af_start..af_start + end_rel + "</autoFilter>".len(), "");
+        } else if let Some(empty_rel) = text[af_start..].find("/>") {
+            text.replace_range(af_start..af_start + empty_rel + 2, "");
+        }
+    }
+    if let Some(r) = filter_ref.map(str::trim).filter(|s| !s.is_empty()) {
+        let block = format!("<autoFilter ref=\"{}\"/>", xml_escape(r));
+        if let Some(pos) = text.find("</sheetData>") {
+            text.insert_str(pos + "</sheetData>".len(), &block);
+        } else if let Some(pos) = text.find("<sheetData/>") {
+            text.insert_str(pos + "<sheetData/>".len(), &block);
+        }
+    }
+    text.into_bytes()
+}
+
+/// 更新工作表 `<dataValidations>` 下拉列表定义。
+fn patch_worksheet_data_validations(
+    xml: &[u8],
+    dvs: &[crate::doc::xlsx_styles::XlsxDataValidationDef],
+) -> Vec<u8> {
+    let mut text = String::from_utf8_lossy(xml).into_owned();
+    if let Some(dv_start) = text.find("<dataValidations") {
+        if let Some(end_rel) = text[dv_start..].find("</dataValidations>") {
+            text.replace_range(dv_start..dv_start + end_rel + "</dataValidations>".len(), "");
+        } else if let Some(empty_rel) = text[dv_start..].find("/>") {
+            text.replace_range(dv_start..dv_start + empty_rel + 2, "");
+        }
+    }
+    if !dvs.is_empty() {
+        let mut block = format!("<dataValidations count=\"{}\">", dvs.len());
+        for dv in dvs {
+            let joined = dv.options.join(",");
+            block.push_str(&format!(
+                "<dataValidation type=\"list\" allowBlank=\"1\" sqref=\"{}\"><formula1>&quot;{}&quot;</formula1></dataValidation>",
+                xml_escape(&dv.sqref),
+                xml_escape(&joined)
+            ));
+        }
+        block.push_str("</dataValidations>");
+        if let Some(pos) = text.rfind("</worksheet>") {
+            text.insert_str(pos, &block);
+        }
     }
     text.into_bytes()
 }
@@ -2324,11 +2537,18 @@ pub fn apply_workbook_edits_to_bytes(
                     patched_xml = patch_worksheet_merge_cells(&patched_xml, merges);
                 }
                 if let Some(lo) = sheet_layout {
-                    if !lo.col_widths.is_empty() {
-                        patched_xml = patch_worksheet_cols(&patched_xml, &lo.col_widths);
+                    if !lo.col_widths.is_empty() || lo.hidden_cols.is_some() {
+                        patched_xml = patch_worksheet_cols_with_hidden(
+                            &patched_xml,
+                            &lo.col_widths,
+                            lo.hidden_cols.as_deref(),
+                        );
                     }
                     if !lo.row_heights.is_empty() {
                         patched_xml = patch_worksheet_row_heights(&patched_xml, &lo.row_heights);
+                    }
+                    if let Some(ref hr) = lo.hidden_rows {
+                        patched_xml = patch_worksheet_hidden_rows(&patched_xml, hr);
                     }
                     if lo.freeze_row.is_some() || lo.freeze_col.is_some() {
                         let (cur_fr, cur_fc) =
@@ -2336,6 +2556,15 @@ pub fn apply_workbook_edits_to_bytes(
                         let fr = lo.freeze_row.unwrap_or(cur_fr);
                         let fc = lo.freeze_col.unwrap_or(cur_fc);
                         patched_xml = patch_worksheet_freeze_panes(&patched_xml, fr, fc);
+                    }
+                    if let Some(ref tc) = lo.tab_color {
+                        patched_xml = patch_worksheet_tab_color(&patched_xml, tc.as_deref());
+                    }
+                    if let Some(ref af) = lo.auto_filter_ref {
+                        patched_xml = patch_worksheet_auto_filter(&patched_xml, af.as_deref());
+                    }
+                    if let Some(ref dvs) = lo.data_validations {
+                        patched_xml = patch_worksheet_data_validations(&patched_xml, dvs);
                     }
                 }
                 writer.start_file(&name, options).map_err(|e| {
@@ -2665,6 +2894,35 @@ pub fn add_sheet_to_bytes(
     source_bytes: &[u8],
     sheet_name: &str,
 ) -> Result<(Vec<u8>, XlsxSheetMeta), IpcError> {
+    add_sheet_xml_to_bytes(source_bytes, sheet_name, BLANK_WORKSHEET_XML.as_bytes())
+}
+
+/// 复制指定 `source_sheet_id` 的工作表为新工作表 `new_name`（完整复制单元格、样式索引、合并区、冻结窗格与布局），并执行 ECMA-376 硬校验。
+pub fn duplicate_sheet_in_bytes(
+    source_bytes: &[u8],
+    source_sheet_id: &str,
+    new_name: &str,
+) -> Result<(Vec<u8>, XlsxSheetMeta), IpcError> {
+    let overview = inspect_workbook_bytes(source_bytes)?;
+    let src_sheet = overview
+        .sheets
+        .iter()
+        .find(|s| s.sheet_id == source_sheet_id)
+        .ok_or_else(|| IpcError::new("DOC_XLSX_SHEET_NOT_FOUND", "源工作表不存在", false, false))?;
+    let mut archive = open_and_validate_zip(source_bytes)?;
+    let src_xml = read_zip_part(&mut archive, &src_sheet.part_path)?;
+    // 清理 tabSelected="1" 避免多表同时被 Excel 标为选中态
+    let cleaned_xml = String::from_utf8_lossy(&src_xml)
+        .replace(" tabSelected=\"1\"", "")
+        .into_bytes();
+    add_sheet_xml_to_bytes(source_bytes, new_name, &cleaned_xml)
+}
+
+fn add_sheet_xml_to_bytes(
+    source_bytes: &[u8],
+    sheet_name: &str,
+    worksheet_xml: &[u8],
+) -> Result<(Vec<u8>, XlsxSheetMeta), IpcError> {
     let overview = inspect_workbook_bytes(source_bytes)?;
     let valid_name = validate_sheet_name(sheet_name, &overview.sheets, None)?;
 
@@ -2779,7 +3037,7 @@ pub fn add_sheet_to_bytes(
             .map_err(|e| {
                 IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("创建新工作表部件失败: {e}"), true, false)
             })?;
-        writer.write_all(BLANK_WORKSHEET_XML.as_bytes()).map_err(|e| {
+        writer.write_all(worksheet_xml).map_err(|e| {
             IpcError::new("DOC_XLSX_WRITE_FAILED", &format!("写入新工作表内容失败: {e}"), true, false)
         })?;
         writer.finish().map_err(|e| {

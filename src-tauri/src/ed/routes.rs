@@ -651,6 +651,32 @@ pub(crate) fn route_xlsx_set_layout(
         .get("freezeCol")
         .and_then(|v| v.as_u64())
         .map(|n| n as u32);
+    let hidden_rows: Option<Vec<u32>> = request
+        .params
+        .get("hiddenRows")
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let hidden_cols: Option<Vec<u32>> = request
+        .params
+        .get("hiddenCols")
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    let tab_color: Option<Option<String>> = request.params.get("tabColor").map(|v| {
+        if v.is_null() {
+            None
+        } else {
+            v.as_str().map(|s| s.to_string())
+        }
+    });
+    let auto_filter_ref: Option<Option<String>> = request.params.get("autoFilterRef").map(|v| {
+        if v.is_null() {
+            None
+        } else {
+            v.as_str().map(|s| s.to_string())
+        }
+    });
+    let data_validations: Option<Vec<crate::doc::xlsx_styles::XlsxDataValidationDef>> = request
+        .params
+        .get("dataValidations")
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
     let ws = active_ws(state)?;
     let snap = crate::ed::xlsx_session::commit_layout_update(
         &ws.workspace_id,
@@ -660,9 +686,35 @@ pub(crate) fn route_xlsx_set_layout(
         row_heights,
         freeze_row,
         freeze_col,
+        hidden_rows,
+        hidden_cols,
+        tab_color,
+        auto_filter_ref,
+        data_validations,
     )?;
     serde_json::to_value(snap).map_err(|e| {
         IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化布局结果失败: {e}"), false, false)
+    })
+}
+
+/// 路由 `ed.xlsx_duplicate_sheet`：复制指定工作表（保留内容、样式、合并与布局）。
+pub(crate) fn route_xlsx_duplicate_sheet(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let sheet_id = str_param(request, "sheetId", "DOC_XLSX_SHEET_ID_REQUIRED")?;
+    let new_name = str_param(request, "newName", "DOC_XLSX_SHEET_NAME_REQUIRED")?;
+    let ws = active_ws(state)?;
+    let snap = crate::ed::xlsx_session::duplicate_sheet_in_session(
+        std::path::Path::new(&ws.root_path),
+        &ws.workspace_id,
+        &rel_path,
+        &sheet_id,
+        &new_name,
+    )?;
+    serde_json::to_value(snap).map_err(|e| {
+        IpcError::new("ED_XLSX_SERIALIZE_FAILED", &format!("序列化复制工作表结果失败: {e}"), false, false)
     })
 }
 

@@ -1814,6 +1814,165 @@ pub fn evaluate_sheet_cells_with_workbook(
     }
 }
 
+/// S4 · 工作表级公式 DAG 依赖图（支持下游拓扑排序与增量重算）。
+#[derive(Debug, Default, Clone)]
+pub struct FormulaDepGraph {
+    /// `cell -> 所依赖的上游单元格集合`
+    pub deps: HashMap<(u32, u32), Vec<(u32, u32)>>,
+    /// `cell -> 依赖它的下游公式单元格集合`
+    pub dependents: HashMap<(u32, u32), Vec<(u32, u32)>>,
+}
+
+fn collect_ast_refs(expr: &Expr, out: &mut Vec<(u32, u32)>) {
+    match expr {
+        Expr::Val(_) => {}
+        Expr::CellRef(r, c) => out.push((*r, *c)),
+        Expr::RangeRef((r0, c0), (r1, c1)) => {
+            let (ra, rb) = ((*r0).min(*r1), (*r0).max(*r1));
+            let (ca, cb) = ((*c0).min(*c1), (*c0).max(*c1));
+            if ((rb - ra + 1) as usize) * ((cb - ca + 1) as usize) <= 5_000 {
+                for r in ra..=rb {
+                    for c in ca..=cb {
+                        out.push((r, c));
+                    }
+                }
+            }
+        }
+        Expr::UnaryNeg(inner) | Expr::Percent(inner) => collect_ast_refs(inner, out),
+        Expr::Binary(_, l, r) => {
+            collect_ast_refs(l, out);
+            collect_ast_refs(r, out);
+        }
+        Expr::FuncCall(_, args) => {
+            for a in args {
+                collect_ast_refs(a, out);
+            }
+        }
+    }
+}
+
+impl FormulaDepGraph {
+    pub fn build(cells: &HashMap<(u32, u32), XlsxCell>) -> Self {
+        let mut graph = Self::default();
+        for (&coord, cell) in cells {
+            let Some(ref formula) = cell.formula else {
+                continue;
+            };
+            let Ok(tokens) = tokenize(formula) else {
+                continue;
+            };
+            let mut parser = Parser { tokens: &tokens, pos: 0 };
+            let Ok(ast) = parser.parse_comparison() else {
+                continue;
+            };
+            let mut refs = Vec::new();
+            collect_ast_refs(&ast, &mut refs);
+            refs.sort_unstable();
+            refs.dedup();
+            for &dep in &refs {
+                graph.dependents.entry(dep).or_default().push(coord);
+            }
+            graph.deps.insert(coord, refs);
+        }
+        graph
+    }
+
+    /// 计算受 `changed` 影响的下游公式单元格的拓扑重算顺序（仅覆盖受影响子图）。
+    pub fn downstream_topo_order(&self, changed: &[(u32, u32)]) -> Vec<(u32, u32)> {
+        let mut reachable: HashSet<(u32, u32)> = HashSet::new();
+        let mut queue: std::collections::VecDeque<(u32, u32)> = std::collections::VecDeque::new();
+        for &c in changed {
+            if let Some(ds) = self.dependents.get(&c) {
+                for &d in ds {
+                    if reachable.insert(d) {
+                        queue.push_back(d);
+                    }
+                }
+            }
+        }
+        while let Some(cur) = queue.pop_front() {
+            if let Some(ds) = self.dependents.get(&cur) {
+                for &d in ds {
+                    if reachable.insert(d) {
+                        queue.push_back(d);
+                    }
+                }
+            }
+        }
+        if reachable.is_empty() {
+            return Vec::new();
+        }
+        // Kahn 拓扑排序（环节点留在末尾由 eval_cell_recursive 检测 #CYCLE!）
+        let mut indegree: HashMap<(u32, u32), usize> = HashMap::new();
+        for &n in &reachable {
+            let deg = self
+                .deps
+                .get(&n)
+                .map(|ds| ds.iter().filter(|d| reachable.contains(d)).count())
+                .unwrap_or(0);
+            indegree.insert(n, deg);
+        }
+        let mut ready: std::collections::VecDeque<(u32, u32)> = indegree
+            .iter()
+            .filter(|(_, &deg)| deg == 0)
+            .map(|(&k, _)| k)
+            .collect();
+        let mut order = Vec::with_capacity(reachable.len());
+        while let Some(u) = ready.pop_front() {
+            order.push(u);
+            if let Some(ds) = self.dependents.get(&u) {
+                for &v in ds {
+                    if let Some(deg) = indegree.get_mut(&v) {
+                        *deg = deg.saturating_sub(1);
+                        if *deg == 0 {
+                            ready.push_back(v);
+                        }
+                    }
+                }
+            }
+        }
+        // 补入任何位于循环引用中的可达节点以便标记 #CYCLE!
+        for n in reachable {
+            if !order.contains(&n) {
+                order.push(n);
+            }
+        }
+        order
+    }
+}
+
+/// S4 · 基于 DAG 依赖图的增量下游重算：仅重算 `changed` 的拓扑下游公式节点，不重算无关公式。
+pub fn recalculate_dependents(
+    cells: &mut HashMap<(u32, u32), XlsxCell>,
+    changed: &[(u32, u32)],
+) -> Vec<(u32, u32)> {
+    let graph = FormulaDepGraph::build(cells);
+    let targets = graph.downstream_topo_order(changed);
+    if targets.is_empty() {
+        return Vec::new();
+    }
+    let snapshot = cells.clone();
+    let mut memo: HashMap<(u32, u32), FormulaEvalOutcome> = HashMap::new();
+    let mut visiting: HashSet<(u32, u32)> = HashSet::new();
+    for &coord in &targets {
+        let _ = eval_cell_recursive(coord, &snapshot, &mut memo, &mut visiting);
+        if let (Some(cell), Some(outcome)) = (cells.get_mut(&coord), memo.get(&coord)) {
+            match outcome {
+                FormulaEvalOutcome::Verified(val) => {
+                    cell.value = val.clone();
+                    cell.cache_state = Some(FormulaCacheState::Verified);
+                }
+                FormulaEvalOutcome::Error(err_code) => {
+                    cell.value = XlsxCellValue::Error(err_code.clone());
+                    cell.cache_state = Some(FormulaCacheState::Error);
+                }
+                FormulaEvalOutcome::Unsupported(_) => {}
+            }
+        }
+    }
+    targets
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1980,5 +2139,21 @@ mod tests {
             shift_formula_for_row_col_edit("SUM(B1:C2)", false, 1, 2),
             "SUM(D1:E2)"
         );
+
+        // S4 · DAG 拓扑增量重算：修改 A1 时仅重算下游 B1 -> C1，不触碰无关公式 D1
+        let mut dag_cells: HashMap<(u32, u32), XlsxCell> = HashMap::new();
+        dag_cells.insert((0, 0), mk_num(0, 0, 10.0));
+        dag_cells.insert((0, 1), mk_formula(0, 1, "A1*2"));
+        dag_cells.insert((0, 2), mk_formula(0, 2, "B1+5"));
+        dag_cells.insert((0, 3), mk_formula(0, 3, "100+200"));
+        evaluate_sheet_cells(&mut dag_cells);
+        assert_eq!(dag_cells[&(0, 2)].value, XlsxCellValue::Number(25.0));
+
+        // 仅改 A1 = 30，调用 DAG 增量重算
+        dag_cells.get_mut(&(0, 0)).unwrap().value = XlsxCellValue::Number(30.0);
+        let recalculated = recalculate_dependents(&mut dag_cells, &[(0, 0)]);
+        assert_eq!(recalculated, vec![(0, 1), (0, 2)]);
+        assert_eq!(dag_cells[&(0, 1)].value, XlsxCellValue::Number(60.0));
+        assert_eq!(dag_cells[&(0, 2)].value, XlsxCellValue::Number(65.0));
     }
 }

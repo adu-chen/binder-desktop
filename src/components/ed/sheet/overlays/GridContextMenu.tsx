@@ -16,6 +16,9 @@ export interface GridContextMenuProps {
   onClear: () => void;
   onToggleMerge?: () => void;
   onMutateGrid?: (axis: "row" | "col", delta: number) => void;
+  onHideAxis?: (axis: "row" | "col") => void;
+  onUnhideAll?: (axis: "row" | "col") => void;
+  onClearFormats?: () => void;
   onSortAsc?: () => void;
   onSortDesc?: () => void;
   onAutoSum: () => void;
@@ -41,6 +44,9 @@ export function GridContextMenu({
   onClear,
   onToggleMerge,
   onMutateGrid,
+  onHideAxis,
+  onUnhideAll,
+  onClearFormats,
   onSortAsc,
   onSortDesc,
   onAutoSum,
@@ -126,11 +132,13 @@ export function GridContextMenu({
       {onPasteValues && item("仅粘贴值", "⌘⇧V", onPasteValues)}
       {item("清空内容", "Del", onClear)}
 
-      {kind === "row_header" && onMutateGrid && (
+      {kind === "row_header" && (
         <>
           <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
-          {item("在上方插入行", "", () => onMutateGrid("row", 1))}
-          {item("删除当前行", "", () => onMutateGrid("row", -1))}
+          {onMutateGrid && item("在上方插入行", "", () => onMutateGrid("row", 1))}
+          {onMutateGrid && item("删除当前行", "", () => onMutateGrid("row", -1))}
+          {onHideAxis && item("隐藏当前行", "", () => onHideAxis("row"))}
+          {onUnhideAll && item("取消隐藏全部行", "", () => onUnhideAll("row"))}
         </>
       )}
 
@@ -139,6 +147,8 @@ export function GridContextMenu({
           <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
           {onMutateGrid && item("在左侧插入列", "", () => onMutateGrid("col", 1))}
           {onMutateGrid && item("删除当前列", "", () => onMutateGrid("col", -1))}
+          {onHideAxis && item("隐藏当前列", "", () => onHideAxis("col"))}
+          {onUnhideAll && item("取消隐藏全部列", "", () => onUnhideAll("col"))}
           {item("自适应当前列宽", "", onAutoFitCol)}
           {onSortAsc && item("按本列升序 (A→Z)", "", onSortAsc)}
           {onSortDesc && item("按本列降序 (Z→A)", "", onSortDesc)}
@@ -149,6 +159,7 @@ export function GridContextMenu({
         <>
           <div style={{ height: "1px", background: "var(--rule)", margin: "4px 0" }} />
           {onToggleMerge && item(isSelectionMerged ? "取消合并单元格" : "合并居中", "", onToggleMerge)}
+          {onClearFormats && item("清除格式", "", onClearFormats)}
           {onMutateGrid && item("在上方插入行", "", () => onMutateGrid("row", 1))}
           {onMutateGrid && item("删除当前行", "", () => onMutateGrid("row", -1))}
           {onMutateGrid && item("在左侧插入列", "", () => onMutateGrid("col", 1))}

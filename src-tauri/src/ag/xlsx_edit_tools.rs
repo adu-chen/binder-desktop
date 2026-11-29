@@ -179,14 +179,55 @@ pub fn exec_propose_workbook_ops(
         .ok_or_else(|| {
             IpcError::new("AG_TOOL_ARG", "缺少 operations 单元格操作数组", false, false)
         })?;
-    let patches: Vec<XlsxCellPatch> = serde_json::from_value(ops_val).map_err(|e| {
-        IpcError::new(
-            "AG_TOOL_ARG",
-            &format!("工作簿操作载荷解析失败: {e}"),
-            false,
-            false,
-        )
+    let ops_arr = ops_val.as_array().ok_or_else(|| {
+        IpcError::new("AG_TOOL_ARG", "operations 必须是 JSON 数组", false, false)
     })?;
+    let mut patches: Vec<XlsxCellPatch> = Vec::with_capacity(ops_arr.len());
+    for item in ops_arr {
+        if item.get("op").and_then(|v| v.as_str()) == Some("apply_style") {
+            let sheet_id = item
+                .get("sheetId")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "apply_style 缺少 sheetId", false, false))?;
+            let row = item
+                .get("row")
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "apply_style 缺少 row", false, false))?
+                as u32;
+            let col = item
+                .get("col")
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| IpcError::new("AG_TOOL_ARG", "apply_style 缺少 col", false, false))?
+                as u32;
+            let style_patch_val = item.get("stylePatch").cloned().ok_or_else(|| {
+                IpcError::new("AG_TOOL_ARG", "apply_style 缺少 stylePatch", false, false)
+            })?;
+            let style_patch: crate::doc::xlsx_styles::XlsxStylePatch =
+                serde_json::from_value(style_patch_val).map_err(|e| {
+                    IpcError::new("AG_TOOL_ARG", &format!("stylePatch 解析失败: {e}"), false, false)
+                })?;
+            let si = crate::ed::xlsx_session::resolve_style_index_for_patch(
+                ctx.root(),
+                workspace_id,
+                &rel,
+                sheet_id,
+                row,
+                col,
+                &style_patch,
+            )?;
+            patches.push(XlsxCellPatch {
+                sheet_id: sheet_id.to_string(),
+                row,
+                col,
+                action: crate::doc::native_xlsx::XlsxCellPatchOp::SetStyle { style_index: si },
+            });
+        } else {
+            let p: XlsxCellPatch = serde_json::from_value(item.clone()).map_err(|e| {
+                IpcError::new("AG_TOOL_ARG", &format!("工作簿操作载荷解析失败: {e}"), false, false)
+            })?;
+            patches.push(p);
+        }
+    }
     if patches.is_empty() {
         return Err(IpcError::new(
             "AG_TOOL_ARG",

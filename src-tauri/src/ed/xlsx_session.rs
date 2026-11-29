@@ -1432,6 +1432,45 @@ pub fn commit_style_patch(
  * rules:    BR-ED-DATA-011
  * boundary: in=SessionKeyRangeAndMergeFlag | out=XlsxSessionSnapshotWithUpdatedMerges | effect=memory | does_not=writeDiskBeforeExplicitSave
  */
+/// 将语义 `XlsxStylePatch` 相对于目标单元格当前样式解析为会话样式索引（供 Agent 语义样式提案使用，不推进 revision）。
+pub fn resolve_style_index_for_patch(
+    ws_root: &Path,
+    workspace_id: &str,
+    rel_path: &str,
+    sheet_id: &str,
+    row: u32,
+    col: u32,
+    patch: &XlsxStylePatch,
+) -> Result<u32, IpcError> {
+    let _ = open_or_get_session(ws_root, workspace_id, rel_path, false)?;
+    let rel = normalize_rel(rel_path);
+    let key = (workspace_id.to_string(), rel);
+    let mut guard = registry()
+        .lock()
+        .map_err(|_| IpcError::new("ED_XLSX_LOCK_POISONED", "工作簿会话锁异常", true, false))?;
+    let ses = guard.get_mut(&key).ok_or_else(|| {
+        IpcError::new("ED_XLSX_SESSION_NOT_OPEN", "工作簿编辑会话未打开", false, false)
+    })?;
+    let prev_si = ses
+        .style_overrides
+        .get(&(sheet_id.to_string(), row, col))
+        .copied()
+        .or_else(|| {
+            ses.overlay
+                .get(&(sheet_id.to_string(), row, col))
+                .and_then(|o| o.style_index)
+        })
+        .unwrap_or(0);
+    let base = ses
+        .overview
+        .styles
+        .get(prev_si as usize)
+        .cloned()
+        .unwrap_or_default();
+    let merged = apply_style_patch(&base, patch);
+    Ok(resolve_or_insert_style(&mut ses.overview.styles, merged))
+}
+
 /// 合并或取消合并矩形选区（自动更新工作表 `<mergeCells>` 覆盖层并推进会话 revision，显式保存落盘）。
 #[allow(clippy::too_many_arguments)]
 pub fn commit_merge_cells(
@@ -1538,7 +1577,7 @@ pub fn commit_merge_cells(
  * rules:    BR-ED-DATA-011
  * boundary: in=SessionKeySheetLayoutOverrides | out=XlsxSessionSnapshotWithPersistedLayoutState | effect=memory | does_not=writeDiskBeforeExplicitSave
  */
-/// 更新工作表列宽、行高或冻结窗格配置（写入会话内存增量覆盖层并标脏，显式 `⌘S` 时写回 `sheetN.xml`）。
+/// 更新工作表列宽、行高、冻结窗格、隐藏行列、标签颜色、自动筛选或数据验证（写入会话内存增量覆盖层并标脏，显式 `⌘S` 时写回 `sheetN.xml`）。
 #[allow(clippy::too_many_arguments)]
 pub fn commit_layout_update(
     workspace_id: &str,
@@ -1548,6 +1587,11 @@ pub fn commit_layout_update(
     row_heights: HashMap<u32, f64>,
     freeze_row: Option<u32>,
     freeze_col: Option<u32>,
+    hidden_rows: Option<Vec<u32>>,
+    hidden_cols: Option<Vec<u32>>,
+    tab_color: Option<Option<String>>,
+    auto_filter_ref: Option<Option<String>>,
+    data_validations: Option<Vec<crate::doc::xlsx_styles::XlsxDataValidationDef>>,
 ) -> Result<XlsxSessionSnapshot, IpcError> {
     let rel = normalize_rel(rel_path);
     let key = (workspace_id.to_string(), rel);
@@ -1595,6 +1639,31 @@ pub fn commit_layout_update(
     if let Some(fc) = freeze_col {
         sheet.freeze_col = fc;
         entry.freeze_col = Some(fc);
+        changed = true;
+    }
+    if let Some(hr) = hidden_rows {
+        sheet.hidden_rows = hr.clone();
+        entry.hidden_rows = Some(hr);
+        changed = true;
+    }
+    if let Some(hc) = hidden_cols {
+        sheet.hidden_cols = hc.clone();
+        entry.hidden_cols = Some(hc);
+        changed = true;
+    }
+    if let Some(tc) = tab_color {
+        sheet.tab_color = tc.clone();
+        entry.tab_color = Some(tc);
+        changed = true;
+    }
+    if let Some(af) = auto_filter_ref {
+        sheet.auto_filter_ref = af.clone();
+        entry.auto_filter_ref = Some(af);
+        changed = true;
+    }
+    if let Some(dvs) = data_validations {
+        sheet.data_validations = dvs.clone();
+        entry.data_validations = Some(dvs);
         changed = true;
     }
 
@@ -1710,6 +1779,23 @@ pub fn delete_sheet_in_session(
 ) -> Result<XlsxSessionSnapshot, IpcError> {
     mutate_sheet_structure(ws_root, workspace_id, rel_path, |bytes| {
         crate::doc::native_xlsx::delete_sheet_from_bytes(bytes, sheet_id)
+    })
+}
+
+pub fn duplicate_sheet_in_session(
+    ws_root: &Path,
+    workspace_id: &str,
+    rel_path: &str,
+    source_sheet_id: &str,
+    new_name: &str,
+) -> Result<XlsxSessionSnapshot, IpcError> {
+    mutate_sheet_structure(ws_root, workspace_id, rel_path, |bytes| {
+        let (out, _) = crate::doc::native_xlsx::duplicate_sheet_in_bytes(
+            bytes,
+            source_sheet_id,
+            new_name,
+        )?;
+        Ok(out)
     })
 }
 
@@ -2290,6 +2376,11 @@ mod tests {
             rh,
             Some(1),
             Some(2),
+            None,
+            None,
+            None,
+            None,
+            None,
         )
         .unwrap();
         assert!(s_layout.dirty);
@@ -2406,6 +2497,65 @@ mod tests {
         assert_eq!(a4.value, XlsxCellValue::Number(35.0));
 
         let _ = close_session(ws_id, "s2.xlsx");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // covers: BR-ED-DATA-011
+    // covers: BR-DOC-DATA-004
+    #[test]
+    fn s4_hidden_rows_cols_tab_color_autofilter_datavalidation_and_duplicate_sheet() {
+        let root = std::env::temp_dir().join(format!("binder-xlsx-s4-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let blank = crate::doc::native_xlsx::create_blank_xlsx_bytes(Some("主表")).unwrap();
+        std::fs::write(root.join("s4.xlsx"), &blank).unwrap();
+        let ws_id = "ws-s4-test";
+        crate::workspace::listing::register_editable_xlsx(
+            &root,
+            "s4.xlsx",
+            "created",
+            None,
+            &sha256_hex(&blank),
+        )
+        .unwrap();
+
+        let _ = open_or_get_session(&root, ws_id, "s4.xlsx", true).unwrap();
+        let _ = commit_layout_update(
+            ws_id,
+            "s4.xlsx",
+            "1",
+            HashMap::new(),
+            HashMap::new(),
+            Some(1),
+            Some(0),
+            Some(vec![2, 4]),
+            Some(vec![1]),
+            Some(Some("#C24A2A".into())),
+            Some(Some("A1:D10".into())),
+            Some(vec![crate::doc::xlsx_styles::XlsxDataValidationDef {
+                sqref: "C2:C10".into(),
+                options: vec!["进行中".into(), "已完成".into()],
+            }]),
+        )
+        .unwrap();
+        save_session(&root, ws_id, "s4.xlsx", false).unwrap();
+
+        let reloaded = open_or_get_session(&root, ws_id, "s4.xlsx", true).unwrap();
+        let sh = &reloaded.overview.sheets[0];
+        assert_eq!(sh.hidden_rows, vec![2, 4]);
+        assert_eq!(sh.hidden_cols, vec![1]);
+        assert_eq!(sh.tab_color.as_deref(), Some("#C24A2A"));
+        assert_eq!(sh.auto_filter_ref.as_deref(), Some("A1:D10"));
+        assert_eq!(sh.data_validations.len(), 1);
+        assert_eq!(sh.data_validations[0].options, vec!["进行中", "已完成"]);
+
+        // 复制工作表保留布局与元数据
+        let dup = duplicate_sheet_in_session(&root, ws_id, "s4.xlsx", "1", "主表 (2)").unwrap();
+        assert_eq!(dup.overview.sheets.len(), 2);
+        assert_eq!(dup.overview.sheets[1].name, "主表 (2)");
+        assert_eq!(dup.overview.sheets[1].tab_color.as_deref(), Some("#C24A2A"));
+        assert_eq!(dup.overview.sheets[1].auto_filter_ref.as_deref(), Some("A1:D10"));
+
+        let _ = close_session(ws_id, "s4.xlsx");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

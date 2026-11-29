@@ -140,6 +140,19 @@ export class LayoutIndex {
     this.rebuildRowPrefix(0);
   }
 
+  setHiddenCols(cols: Iterable<number>): void {
+    this.hiddenCols = new Set(cols);
+    this.rebuildColPrefix(0);
+  }
+
+  getHiddenRows(): number[] {
+    return Array.from(this.hiddenRows).sort((a, b) => a - b);
+  }
+
+  getHiddenCols(): number[] {
+    return Array.from(this.hiddenCols).sort((a, b) => a - b);
+  }
+
   getRowHeight(row: number): number {
     if (row < 0 || row >= this.rowCount || this.hiddenRows.has(row)) return 0;
     return Math.round(this.rowHeights[row]! * this._zoom);

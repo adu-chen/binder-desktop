@@ -89,6 +89,11 @@ export interface XlsxSheetMeta {
   rowHeights?: Record<string, number>;
   freezeRow?: number;
   freezeCol?: number;
+  hiddenRows?: number[];
+  hiddenCols?: number[];
+  tabColor?: string;
+  autoFilterRef?: string;
+  dataValidations?: Array<{ sqref: string; options: string[] }>;
 }
 
 export interface XlsxWorkbookOverview {
@@ -131,6 +136,7 @@ export interface XlsxRangeReadResult {
 export type XlsxCellPatch =
   | { sheetId: string; row: number; col: number; op: "set_value"; value: XlsxCellValue }
   | { sheetId: string; row: number; col: number; op: "set_formula"; formula: string }
+  | { sheetId: string; row: number; col: number; op: "set_style"; styleIndex: number }
   | { sheetId: string; row: number; col: number; op: "clear" };
 
 export interface XlsxAffectedCell {
@@ -406,8 +412,21 @@ export async function setXlsxLayout(params: {
   rowHeights?: Record<string, number>;
   freezeRow?: number;
   freezeCol?: number;
+  hiddenRows?: number[];
+  hiddenCols?: number[];
+  tabColor?: string | null;
+  autoFilterRef?: string | null;
+  dataValidations?: Array<{ sqref: string; options: string[] }>;
 }): Promise<XlsxSessionSnapshot> {
   return callCommand<XlsxSessionSnapshot>("ed.xlsx_set_layout", params);
+}
+
+export async function duplicateXlsxSheet(
+  relPath: string,
+  sheetId: string,
+  newName: string,
+): Promise<XlsxSessionSnapshot> {
+  return callCommand<XlsxSessionSnapshot>("ed.xlsx_duplicate_sheet", { relPath, sheetId, newName });
 }
 
 /**

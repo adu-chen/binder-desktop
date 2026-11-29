@@ -110,6 +110,9 @@ export function buildSortRangePatches(
       } else {
         patches.push({ sheetId, row: destRow, col: c, op: "set_value", value: srcCell.value });
       }
+      if (srcCell?.styleIndex !== undefined) {
+        patches.push({ sheetId, row: destRow, col: c, op: "set_style", styleIndex: srcCell.styleIndex });
+      }
     }
   }
   return { patches, sortedRange: { startRow, endRow, startCol, endCol } };

@@ -242,6 +242,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("ed.xlsx_set_layout");
     reg.register("ed.xlsx_mutate_grid");
     reg.register("ed.xlsx_add_sheet");
+    reg.register("ed.xlsx_duplicate_sheet");
     reg.register("ed.xlsx_rename_sheet");
     reg.register("ed.xlsx_delete_sheet");
     reg.register("de.xlsx_list_proposals");
@@ -432,6 +433,7 @@ fn dispatch(
             "ed.xlsx_set_layout" => route_xlsx_set_layout(&request, &state),
             "ed.xlsx_mutate_grid" => route_xlsx_mutate_grid(&request, &state),
             "ed.xlsx_add_sheet" => route_xlsx_add_sheet(&request, &state),
+            "ed.xlsx_duplicate_sheet" => route_xlsx_duplicate_sheet(&request, &state),
             "ed.xlsx_rename_sheet" => route_xlsx_rename_sheet(&request, &state),
             "ed.xlsx_delete_sheet" => route_xlsx_delete_sheet(&request, &state),
             "de.xlsx_list_proposals" => route_xlsx_list_proposals(&request, &state),

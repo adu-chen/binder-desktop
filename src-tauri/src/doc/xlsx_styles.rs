@@ -604,6 +604,199 @@ pub fn parse_sheet_freeze_panes(xml: &[u8]) -> (u32, u32) {
     (freeze_row, freeze_col)
 }
 
+/// 工作表数据验证下拉列表定义（对应 OOXML `<dataValidation type="list" sqref="..."><formula1>"a,b,c"</formula1></dataValidation>`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XlsxDataValidationDef {
+    pub sqref: String,
+    pub options: Vec<String>,
+}
+
+/// 从工作表 XML 解析的扩展元数据：隐藏行列、标签颜色、自动筛选范围、数据验证下拉。
+#[derive(Debug, Clone, Default)]
+pub struct XlsxSheetExtras {
+    pub hidden_rows: Vec<u32>,
+    pub hidden_cols: Vec<u32>,
+    pub tab_color: Option<String>,
+    pub auto_filter_ref: Option<String>,
+    pub data_validations: Vec<XlsxDataValidationDef>,
+}
+
+pub fn parse_sheet_extras(xml: &[u8]) -> XlsxSheetExtras {
+    let mut extras = XlsxSheetExtras::default();
+    let mut reader = Reader::from_reader(xml);
+    reader.trim_text(false);
+    let mut in_dv_sqref: Option<String> = None;
+    let mut in_formula1 = false;
+    let mut formula1_buf = String::new();
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                let qn = e.name();
+                let ln = local_name(qn.as_ref());
+                match ln {
+                    b"row" => {
+                        let mut r1 = None;
+                        let mut hidden = false;
+                        for attr in e.attributes().flatten() {
+                            match attr.key.as_ref() {
+                                b"r" => r1 = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok()),
+                                b"hidden" => hidden = attr.unescape_value().map(|v| v == "1" || v == "true").unwrap_or(false),
+                                _ => {}
+                            }
+                        }
+                        if hidden {
+                            if let Some(r) = r1.filter(|&n| n >= 1) {
+                                extras.hidden_rows.push(r - 1);
+                            }
+                        }
+                    }
+                    b"col" => {
+                        let (mut c0, mut c1, mut hidden) = (None, None, false);
+                        for attr in e.attributes().flatten() {
+                            match attr.key.as_ref() {
+                                b"min" => c0 = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok()),
+                                b"max" => c1 = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok()),
+                                b"hidden" => hidden = attr.unescape_value().map(|v| v == "1" || v == "true").unwrap_or(false),
+                                _ => {}
+                            }
+                        }
+                        if hidden {
+                            if let (Some(a), Some(b)) = (c0, c1) {
+                                for c in a.max(1)..=b.min(256) {
+                                    extras.hidden_cols.push(c - 1);
+                                }
+                            }
+                        }
+                    }
+                    b"tabColor" => {
+                        extras.tab_color = extract_color_from_attrs(&e);
+                    }
+                    b"autoFilter" => {
+                        for attr in e.attributes().flatten() {
+                            if attr.key.as_ref() == b"ref" {
+                                if let Ok(v) = attr.unescape_value() {
+                                    if !v.trim().is_empty() {
+                                        extras.auto_filter_ref = Some(v.into_owned());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    b"dataValidation" => {
+                        let mut is_list = false;
+                        let mut sqref = None;
+                        for attr in e.attributes().flatten() {
+                            match attr.key.as_ref() {
+                                b"type" => is_list = attr.unescape_value().map(|v| v == "list").unwrap_or(false),
+                                b"sqref" => sqref = attr.unescape_value().ok().map(|v| v.into_owned()),
+                                _ => {}
+                            }
+                        }
+                        if is_list {
+                            in_dv_sqref = sqref;
+                        }
+                    }
+                    b"formula1" if in_dv_sqref.is_some() => {
+                        in_formula1 = true;
+                        formula1_buf.clear();
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let qn = e.name();
+                let ln = local_name(qn.as_ref());
+                match ln {
+                    b"row" => {
+                        let mut r1 = None;
+                        let mut hidden = false;
+                        for attr in e.attributes().flatten() {
+                            match attr.key.as_ref() {
+                                b"r" => r1 = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok()),
+                                b"hidden" => hidden = attr.unescape_value().map(|v| v == "1" || v == "true").unwrap_or(false),
+                                _ => {}
+                            }
+                        }
+                        if hidden {
+                            if let Some(r) = r1.filter(|&n| n >= 1) {
+                                extras.hidden_rows.push(r - 1);
+                            }
+                        }
+                    }
+                    b"col" => {
+                        let (mut c0, mut c1, mut hidden) = (None, None, false);
+                        for attr in e.attributes().flatten() {
+                            match attr.key.as_ref() {
+                                b"min" => c0 = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok()),
+                                b"max" => c1 = attr.unescape_value().ok().and_then(|v| v.parse::<u32>().ok()),
+                                b"hidden" => hidden = attr.unescape_value().map(|v| v == "1" || v == "true").unwrap_or(false),
+                                _ => {}
+                            }
+                        }
+                        if hidden {
+                            if let (Some(a), Some(b)) = (c0, c1) {
+                                for c in a.max(1)..=b.min(256) {
+                                    extras.hidden_cols.push(c - 1);
+                                }
+                            }
+                        }
+                    }
+                    b"tabColor" => {
+                        extras.tab_color = extract_color_from_attrs(&e);
+                    }
+                    b"autoFilter" => {
+                        for attr in e.attributes().flatten() {
+                            if attr.key.as_ref() == b"ref" {
+                                if let Ok(v) = attr.unescape_value() {
+                                    if !v.trim().is_empty() {
+                                        extras.auto_filter_ref = Some(v.into_owned());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Text(t)) if in_formula1 => {
+                if let Ok(s) = t.unescape() {
+                    formula1_buf.push_str(&s);
+                }
+            }
+            Ok(Event::End(e)) => {
+                let qn = e.name();
+                let ln = local_name(qn.as_ref());
+                if ln == b"formula1" && in_formula1 {
+                    in_formula1 = false;
+                    if let Some(sqref) = in_dv_sqref.take() {
+                        let trimmed = formula1_buf.trim().trim_matches('"');
+                        let options: Vec<String> = trimmed
+                            .split(',')
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        if !options.is_empty() {
+                            extras.data_validations.push(XlsxDataValidationDef { sqref, options });
+                        }
+                    }
+                } else if ln == b"dataValidation" {
+                    in_dv_sqref = None;
+                    in_formula1 = false;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    extras.hidden_rows.sort_unstable();
+    extras.hidden_rows.dedup();
+    extras.hidden_cols.sort_unstable();
+    extras.hidden_cols.dedup();
+    extras
+}
+
 /// 局部样式补丁（用于「开始」Ribbon 与格式刷对选区做增量属性更新，未提供字段保持原样）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
