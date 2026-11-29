@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   getExternalSessionVersion,
@@ -20,277 +20,20 @@ import {
   type PptxOp,
   type PptxReviewCard,
   type PptxSessionSnapshot,
-  type SlideObjectProjection,
 } from "../../services/docServicePptx";
 import {
   getPptxV2Session,
   openPptxForPreview,
   setPptxV2BaseSession,
-  type Slide,
-  type SlideSize,
 } from "../../pptxEngine";
 import { PptxSlideView, emuToPx } from "../prv/pptxSlideRenderer";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
 import { ZOOM, clampZoom, formatZoom, stepZoom } from "./zoom";
-
-const PX_PER_EMU = 96 / 914400;
-function pxToEmu(px: number): number {
-  return Math.round(px / PX_PER_EMU);
-}
-
-interface DragState {
-  mode: "move" | "resize";
-  obj: SlideObjectProjection;
-  startClientX: number;
-  startClientY: number;
-  dxPx: number;
-  dyPx: number;
-}
-
-const PptxThumbItem = memo(function PptxThumbItem({
-  slide,
-  idx,
-  isActive,
-  slideSize,
-  mediaUrls,
-  thumbScale,
-  onSelect,
-}: {
-  slide: Slide;
-  idx: number;
-  isActive: boolean;
-  slideSize: SlideSize;
-  mediaUrls: Record<string, string>;
-  thumbScale: number;
-  onSelect: (idx: number) => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={isActive}
-      onClick={() => onSelect(idx)}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: "4px",
-        padding: "4px",
-        border: isActive ? "2px solid var(--accent, #2563eb)" : "1px solid var(--border, #d1d5db)",
-        borderRadius: "4px",
-        background: "transparent",
-        cursor: "pointer",
-      }}
-    >
-      <PptxSlideView
-        slide={slide}
-        size={slideSize}
-        mediaUrls={mediaUrls}
-        scale={thumbScale}
-        interactive={false}
-      />
-      <span style={{ fontSize: "11px" }}>第 {idx + 1} 页</span>
-    </button>
-  );
-});
-
-function TableCellQuickEditor({
-  obj,
-  onCommit,
-}: {
-  obj: SlideObjectProjection;
-  onCommit: (op: PptxOp) => void;
-}) {
-  const [row, setRow] = useState(0);
-  const [col, setCol] = useState(0);
-  const [text, setText] = useState("");
-  return (
-    <div
-      data-testid={`pptx-table-editor-${obj.refId.shapeId}`}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
-        padding: "8px",
-        border: "1px solid var(--border, #d1d5db)",
-        borderRadius: "4px",
-        fontSize: "12px",
-      }}
-    >
-      <div style={{ fontWeight: 600 }}>表格：{obj.name || obj.refId.shapeId}</div>
-      <div style={{ display: "flex", gap: "6px" }}>
-        <label style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-          行
-          <input
-            aria-label="表格行索引"
-            type="number"
-            min={0}
-            value={row}
-            onChange={(e) => setRow(Math.max(0, Number(e.target.value) || 0))}
-            style={{ width: "48px", padding: "2px 4px" }}
-          />
-        </label>
-        <label style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-          列
-          <input
-            aria-label="表格列索引"
-            type="number"
-            min={0}
-            value={col}
-            onChange={(e) => setCol(Math.max(0, Number(e.target.value) || 0))}
-            style={{ width: "48px", padding: "2px 4px" }}
-          />
-        </label>
-      </div>
-      <input
-        aria-label="单元格文本"
-        type="text"
-        placeholder="输入新单元格内容"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        style={{ width: "100%", padding: "4px 6px", fontSize: "12px" }}
-      />
-      <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
-        <button
-          type="button"
-          className="ed-tb-btn"
-          onClick={() =>
-            onCommit({
-              kind: "set_table_cell",
-              target: obj.refId,
-              row,
-              col,
-              newText: text,
-            })
-          }
-        >
-          更新单元格
-        </button>
-        <button
-          type="button"
-          className="ed-tb-btn"
-          data-testid={`pptx-table-add-row-${obj.refId.shapeId}`}
-          onClick={() =>
-            onCommit({
-              kind: "add_table_row",
-              target: obj.refId,
-              insertAfterRow: row,
-              cells: [text],
-            })
-          }
-        >
-          + 行
-        </button>
-        <button
-          type="button"
-          className="ed-tb-btn"
-          data-testid={`pptx-table-del-row-${obj.refId.shapeId}`}
-          onClick={() =>
-            onCommit({
-              kind: "delete_table_row",
-              target: obj.refId,
-              row,
-            })
-          }
-        >
-          删行
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ChartPointQuickEditor({
-  obj,
-  onCommit,
-}: {
-  obj: SlideObjectProjection;
-  onCommit: (op: PptxOp) => void;
-}) {
-  const [seriesIndex, setSeriesIndex] = useState(0);
-  const [pointIndex, setPointIndex] = useState(0);
-  const [expectedValue, setExpectedValue] = useState("0");
-  const [newValue, setNewValue] = useState("0");
-  return (
-    <div
-      data-testid={`pptx-chart-editor-${obj.refId.shapeId}`}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
-        padding: "8px",
-        border: "1px solid var(--border, #d1d5db)",
-        borderRadius: "4px",
-        fontSize: "12px",
-      }}
-    >
-      <div style={{ fontWeight: 600 }}>图表（XML+Excel 双写）：{obj.name || obj.refId.shapeId}</div>
-      <div style={{ display: "flex", gap: "6px" }}>
-        <label style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-          系列
-          <input
-            aria-label="图表系列索引"
-            type="number"
-            min={0}
-            value={seriesIndex}
-            onChange={(e) => setSeriesIndex(Math.max(0, Number(e.target.value) || 0))}
-            style={{ width: "44px", padding: "2px 4px" }}
-          />
-        </label>
-        <label style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-          点
-          <input
-            aria-label="图表数据点索引"
-            type="number"
-            min={0}
-            value={pointIndex}
-            onChange={(e) => setPointIndex(Math.max(0, Number(e.target.value) || 0))}
-            style={{ width: "44px", padding: "2px 4px" }}
-          />
-        </label>
-      </div>
-      <div style={{ display: "flex", gap: "6px" }}>
-        <input
-          aria-label="图表原值"
-          type="number"
-          step="any"
-          placeholder="原值"
-          value={expectedValue}
-          onChange={(e) => setExpectedValue(e.target.value)}
-          style={{ width: "50%", padding: "4px 6px", fontSize: "12px" }}
-        />
-        <input
-          aria-label="图表新值"
-          type="number"
-          step="any"
-          placeholder="新值"
-          value={newValue}
-          onChange={(e) => setNewValue(e.target.value)}
-          style={{ width: "50%", padding: "4px 6px", fontSize: "12px" }}
-        />
-      </div>
-      <button
-        type="button"
-        className="ed-tb-btn"
-        onClick={() => {
-          const expNum = Number(expectedValue);
-          const nextNum = Number(newValue);
-          if (!Number.isFinite(expNum) || !Number.isFinite(nextNum)) return;
-          onCommit({
-            kind: "set_chart_point",
-            target: obj.refId,
-            seriesIndex,
-            pointIndex,
-            expectedValue: expNum,
-            newValue: nextNum,
-          });
-        }}
-      >
-        更新图表数据
-      </button>
-    </div>
-  );
-}
+import { objectKey, pxToEmu, type DragState } from "./pptx/types";
+import { SlideThumbnailRail } from "./pptx/SlideThumbnailRail";
+import { SlideInspectorDrawer } from "./pptx/SlideInspectorDrawer";
+import { SlideshowOverlay } from "./pptx/SlideshowOverlay";
 
 /**
  * @GOV
@@ -483,9 +226,6 @@ export function PptxEditor({ path }: { path: string }) {
   const safeIndex = Math.min(activeIndex, Math.max(0, slides.length - 1));
   const displaySlide = slides[safeIndex] ?? null;
   const activeProjSlide = rustSnap?.projection.slides[safeIndex] ?? null;
-
-  const objectKey = (obj: SlideObjectProjection) =>
-    `${obj.refId.slidePart}::${obj.refId.groupPath.join("/")}/${obj.refId.shapeId}`;
 
   const selectedObj = useMemo(() => {
     if (!activeProjSlide || !selectedKey) return null;
@@ -1201,35 +941,17 @@ export function PptxEditor({ path }: { path: string }) {
           </div>
         ) : (
           <>
-            <aside
-              aria-label="幻灯片缩略图"
-              style={{
-                width: "164px",
-                borderRight: "1px solid var(--border, #e5e7eb)",
-                overflowY: "auto",
-                padding: "10px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "10px",
-                flexShrink: 0,
+            <SlideThumbnailRail
+              slides={slides}
+              activeIndex={safeIndex}
+              slideSize={slideSize}
+              mediaUrls={v2Session.previewDeck.mediaUrls}
+              thumbScale={thumbScale}
+              onSelectSlide={(i) => {
+                setActiveIndex(i);
+                setSelectedKey(null);
               }}
-            >
-              {slides.map((thumbSlide, idx) => (
-                <PptxThumbItem
-                  key={thumbSlide.path}
-                  slide={thumbSlide}
-                  idx={idx}
-                  isActive={idx === safeIndex}
-                  slideSize={slideSize}
-                  mediaUrls={v2Session.previewDeck.mediaUrls}
-                  thumbScale={thumbScale}
-                  onSelect={(i) => {
-                    setActiveIndex(i);
-                    setSelectedKey(null);
-                  }}
-                />
-              ))}
-            </aside>
+            />
 
             <section
               aria-label="幻灯片画布"
@@ -1339,150 +1061,13 @@ export function PptxEditor({ path }: { path: string }) {
               </div>
             </section>
 
-            <aside
-              aria-label="幻灯片文本编辑区"
-              style={{
-                width: "280px",
-                borderLeft: "1px solid var(--border, #e5e7eb)",
-                overflowY: "auto",
-                padding: "12px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "12px",
-                flexShrink: 0,
-              }}
-            >
-              <div style={{ fontSize: "12px", fontWeight: 600 }}>
-                当前页对象（{activeProjSlide?.objects.length ?? 0}）
-              </div>
-              {(activeProjSlide?.objects ?? [])
-                .filter((o) => o.capabilities.includes("edit_text"))
-                .map((obj, idx) => {
-                  const key = objectKey(obj);
-                  const label = obj.name || `文本框 ${idx + 1}`;
-                  return (
-                    <label
-                      key={key}
-                      style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}
-                    >
-                      <span>{label}</span>
-                      <textarea
-                        aria-label={`编辑 ${label}`}
-                        rows={Math.max(2, Math.min(8, (obj.text ?? "").split("\n").length + 1))}
-                        defaultValue={obj.text ?? ""}
-                        key={`${key}-${rustSnap?.revision ?? 0}`}
-                        onFocus={() => setSelectedKey(key)}
-                        onBlur={(e) => {
-                          if (e.target.value !== (obj.text ?? "")) {
-                            void commitOps([
-                              {
-                                kind: "set_text",
-                                target: obj.refId,
-                                expectedText: obj.text ?? undefined,
-                                newText: e.target.value,
-                              },
-                            ]);
-                          }
-                        }}
-                        style={{
-                          width: "100%",
-                          resize: "vertical",
-                          padding: "6px 8px",
-                          fontFamily: "inherit",
-                          fontSize: "12px",
-                          borderRadius: "4px",
-                          border:
-                            selectedKey === key
-                              ? "1px solid var(--accent, #2563eb)"
-                              : "1px solid var(--border, #d1d5db)",
-                        }}
-                      />
-                    </label>
-                  );
-                })}
-
-              {(activeProjSlide?.objects ?? [])
-                .filter((o) => o.capabilities.includes("edit_table_cell"))
-                .map((obj) => (
-                  <TableCellQuickEditor
-                    key={objectKey(obj)}
-                    obj={obj}
-                    onCommit={(op) => void commitOps([op])}
-                  />
-                ))}
-
-              {(activeProjSlide?.objects ?? [])
-                .filter((o) => o.capabilities.includes("edit_chart_data"))
-                .map((obj) => (
-                  <ChartPointQuickEditor
-                    key={objectKey(obj)}
-                    obj={obj}
-                    onCommit={(op) => void commitOps([op])}
-                  />
-                ))}
-
-              {(activeProjSlide?.objects ?? [])
-                .filter((o) => o.capabilities.length === 0)
-                .map((obj) => (
-                  <div
-                    key={objectKey(obj)}
-                    style={{
-                      padding: "6px 8px",
-                      fontSize: "11px",
-                      color: "var(--muted, #64748b)",
-                      background: "var(--surface-2, #f8fafc)",
-                      borderRadius: "4px",
-                      border: "1px dashed var(--border, #cbd5e1)",
-                    }}
-                  >
-                    受保护对象（原样透传）：{obj.name || obj.refId.kind}
-                  </div>
-                ))}
-
-              {activeProjSlide && (
-                <label
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "4px",
-                    fontSize: "12px",
-                    marginTop: "8px",
-                    paddingTop: "8px",
-                    borderTop: "1px solid var(--border, #e5e7eb)",
-                  }}
-                >
-                  <span style={{ fontWeight: 600 }}>演讲者备注</span>
-                  <textarea
-                    aria-label="演讲者备注"
-                    data-testid="pptx-notes-input"
-                    rows={3}
-                    placeholder="输入本页演讲者备注…"
-                    defaultValue={activeProjSlide.notesText ?? ""}
-                    key={`notes-${activeProjSlide.slidePart}-${rustSnap?.revision ?? 0}`}
-                    onBlur={(e) => {
-                      if (e.target.value !== (activeProjSlide.notesText ?? "")) {
-                        void commitOps([
-                          {
-                            kind: "set_slide_notes",
-                            slidePart: activeProjSlide.slidePart,
-                            text: e.target.value,
-                          },
-                        ]);
-                      }
-                    }}
-                    style={{
-                      width: "100%",
-                      resize: "vertical",
-                      padding: "6px 8px",
-                      fontFamily: "inherit",
-                      fontSize: "12px",
-                      borderRadius: "4px",
-                      border: "1px solid var(--border, #d1d5db)",
-                    }}
-                  />
-                </label>
-              )}
-            </aside>
+            <SlideInspectorDrawer
+              activeProjSlide={activeProjSlide}
+              revision={rustSnap?.revision ?? 0}
+              selectedKey={selectedKey}
+              onSelectKey={setSelectedKey}
+              onCommitOps={(ops) => void commitOps(ops)}
+            />
           </>
         )}
       </div>
@@ -1501,60 +1086,17 @@ export function PptxEditor({ path }: { path: string }) {
       />
 
       {slideshowOpen && displaySlide && v2Session && (
-        <div
-          role="dialog"
-          aria-label="全屏放映模式"
-          data-testid="pptx-slideshow-overlay"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9999,
-            background: "#0f172a",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "16px",
-            padding: "24px",
-          }}
-        >
-          <PptxSlideView
-            slide={displaySlide}
-            size={slideSize}
-            mediaUrls={v2Session.previewDeck.mediaUrls}
-            scale={Math.max(0.5, Math.min(1.5, 960 / logicalW))}
-            interactive={false}
-          />
-          <div style={{ display: "flex", alignItems: "center", gap: "12px", color: "#f8fafc", fontSize: "13px" }}>
-            <button
-              type="button"
-              className="ed-tb-btn"
-              disabled={safeIndex <= 0}
-              onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
-            >
-              上一页
-            </button>
-            <span>
-              第 {safeIndex + 1} / {slides.length} 页
-            </span>
-            <button
-              type="button"
-              className="ed-tb-btn"
-              disabled={safeIndex >= slides.length - 1}
-              onClick={() => setActiveIndex((i) => Math.min(slides.length - 1, i + 1))}
-            >
-              下一页
-            </button>
-            <button
-              type="button"
-              className="ed-tb-btn"
-              data-testid="pptx-slideshow-exit-btn"
-              onClick={() => setSlideshowOpen(false)}
-            >
-              退出放映 (Esc)
-            </button>
-          </div>
-        </div>
+        <SlideshowOverlay
+          slide={displaySlide}
+          slideSize={slideSize}
+          mediaUrls={v2Session.previewDeck.mediaUrls}
+          logicalWidth={logicalW}
+          slideIndex={safeIndex}
+          slideCount={slides.length}
+          onPrev={() => setActiveIndex((i) => Math.max(0, i - 1))}
+          onNext={() => setActiveIndex((i) => Math.min(slides.length - 1, i + 1))}
+          onExit={() => setSlideshowOpen(false)}
+        />
       )}
     </div>
   );
