@@ -1410,7 +1410,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* 选区高亮统一走 PM Decoration 链路（ED-SELECTION-PERSIST-01 · 统一链路）：原生 ::selection 透明
    禁用——原生是"连续大块"（line-box），span 是"分行"（内容盒），二者视觉不一致。统一后聚焦拖选
    与失焦持久化都是同一条 decoration 渲染（span 分行样式），聚焦/失焦观感完全一致。 */
-.editor-paper .ProseMirror ::selection {
+.editor-paper .ProseMirror::selection,
+.editor-paper .ProseMirror ::selection,
+.editor-paper .ProseMirror.ProseMirror-hideselection::selection,
+.editor-paper .ProseMirror.ProseMirror-hideselection *::selection,
+.ProseMirror.rm-paginated .rm-page-gap::selection,
+.ProseMirror.rm-paginated .rm-page-gap *::selection {
   background: transparent;
 }
 /* 选区失焦持久化（ED-SELECTION-PERSIST-01）：blur 后原生长条高亮消失，本装饰作为视觉副本，
