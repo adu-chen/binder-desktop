@@ -3299,4 +3299,48 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     const css = buildDocxStylesCss(parsed.styles, readSections(parsed));
     expect(css).toContain('pre[data-ooxml-style-id="CodeBlock"]{background-color:#F8FAFC');
   });
+
+  // covers: BR-DOC-DATA-002
+  it("pmToDocxPatch 宽进严出：外部乱序 <w:sectPr>（headerReference 在 pgMar 之后）写回时自动按 ECMA-376 CT_SectPr 顺序规范化", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx, docxModelToPmJson, patchDocxFromPmJson } = await import("../../../docxEngine/index");
+    const { normalizeSectPrChildOrder } = await import("../../../docxEngine/pmToDocxPatch");
+
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+    const disordered =
+      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440"/><w:cols w:num="2"/>' +
+      '<w:pgBorders><w:top w:val="single"/></w:pgBorders>' +
+      '<w:headerReference w:type="default" r:id="rIdH1"/><w:footerReference w:type="default" r:id="rIdF1"/></w:sectPr>';
+    const normalized = normalizeSectPrChildOrder(disordered);
+    expect(normalized).toBe(
+      '<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:footerReference w:type="default" r:id="rIdF1"/>' +
+        '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440"/><w:pgBorders><w:top w:val="single"/></w:pgBorders><w:cols w:num="2"/></w:sectPr>',
+    );
+
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    zip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:document ${W} ${R}><w:body>` +
+        "<w:p><w:r><w:t>第一节</w:t></w:r></w:p>" +
+        `<w:p><w:pPr>${disordered}</w:pPr></w:p>` +
+        "<w:p><w:r><w:t>第二节</w:t></w:r></w:p>" +
+        disordered +
+        "</w:body></w:document>",
+    );
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+    const parsed = await parseDocx(bytes);
+    const { doc } = docxModelToPmJson(parsed);
+    const patched = await patchDocxFromPmJson(bytes, doc);
+    const outXml = await (await JSZip.loadAsync(patched.bytes)).file("word/document.xml")!.async("string");
+    const sectMatches = [...outXml.matchAll(/<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/g)];
+    expect(sectMatches.length).toBe(2);
+    for (const m of sectMatches) {
+      expect(m[0].indexOf("<w:headerReference")).toBeLessThan(m[0].indexOf("<w:pgSz"));
+      expect(m[0].indexOf("<w:footerReference")).toBeLessThan(m[0].indexOf("<w:pgSz"));
+      expect(m[0].indexOf("<w:pgBorders")).toBeLessThan(m[0].indexOf("<w:cols"));
+    }
+  });
 });

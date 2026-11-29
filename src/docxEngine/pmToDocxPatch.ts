@@ -234,6 +234,113 @@ function mmToTwips(mm: number): number {
   return Math.max(0, Math.round((mm / 25.4) * 1440));
 }
 
+/** ECMA-376 CT_SectPr 法定子元素顺序（与 Rust ooxml_validator.rs SECT_PR_CHILD_ORDER 严格一致）。 */
+const SECT_PR_CHILD_ORDER: Readonly<Record<string, number>> = {
+  headerReference: 0,
+  footerReference: 1,
+  footnotePr: 2,
+  endnotePr: 3,
+  type: 4,
+  pgSz: 5,
+  pgMar: 6,
+  paperSrc: 7,
+  pgBorders: 8,
+  lnNumType: 9,
+  pgNumType: 10,
+  cols: 11,
+  formProt: 12,
+  vAlign: 13,
+  noEndnote: 14,
+  titlePg: 15,
+  textDirection: 16,
+  bidi: 17,
+  rtlGutter: 18,
+  docGrid: 19,
+  printerSettings: 20,
+  sectPrChange: 21,
+};
+
+/**
+ * 按 ECMA-376 CT_SectPr 的 xsd:sequence 法定顺序稳定重排单个 <w:sectPr> 的直接子元素；
+ * 已合法时原样返回，外部工具导出的乱序 <w:sectPr>（如 headerReference 在 pgMar 之后）自动规范化。
+ */
+export function normalizeSectPrChildOrder(sectPrXml: string): string {
+  const openMatch = /^<w:sectPr\b[^>]*>/.exec(sectPrXml);
+  if (!openMatch || !sectPrXml.endsWith("</w:sectPr>")) return sectPrXml;
+  const openTag = openMatch[0];
+  const inner = sectPrXml.slice(openTag.length, -"</w:sectPr>".length);
+  if (!inner.trim()) return sectPrXml;
+
+  const children: Array<{ xml: string; rank: number; idx: number }> = [];
+  let cursor = 0;
+  let depth = 0;
+  let elemStart = -1;
+  let elemLocal = "";
+  const len = inner.length;
+
+  while (cursor < len) {
+    const lt = inner.indexOf("<", cursor);
+    if (lt < 0) break;
+    if (inner.startsWith("<!--", lt)) {
+      const end = inner.indexOf("-->", lt + 4);
+      if (end < 0) return sectPrXml;
+      cursor = end + 3;
+      continue;
+    }
+    const gt = inner.indexOf(">", lt + 1);
+    if (gt < 0) return sectPrXml;
+    const rawTag = inner.slice(lt + 1, gt);
+    const isClosing = rawTag.startsWith("/");
+    const isSelfClosing = rawTag.endsWith("/");
+    if (isClosing) {
+      depth -= 1;
+      if (depth === 0 && elemStart >= 0) {
+        const xml = inner.slice(elemStart, gt + 1);
+        const rank = SECT_PR_CHILD_ORDER[elemLocal] ?? 999;
+        children.push({ xml, rank, idx: children.length });
+        elemStart = -1;
+        elemLocal = "";
+      }
+    } else {
+      const nameMatch = /^([^\s/>]+)/.exec(rawTag);
+      const qname = nameMatch?.[1] ?? "";
+      const local = qname.includes(":") ? qname.slice(qname.indexOf(":") + 1) : qname;
+      if (depth === 0) {
+        if (isSelfClosing) {
+          const xml = inner.slice(lt, gt + 1);
+          const rank = SECT_PR_CHILD_ORDER[local] ?? 999;
+          children.push({ xml, rank, idx: children.length });
+        } else {
+          elemStart = lt;
+          elemLocal = local;
+          depth = 1;
+        }
+      } else if (!isSelfClosing) {
+        depth += 1;
+      }
+    }
+    cursor = gt + 1;
+  }
+
+  if (depth !== 0 || children.length <= 1) return sectPrXml;
+  let alreadyOrdered = true;
+  for (let i = 1; i < children.length; i += 1) {
+    if (children[i].rank < children[i - 1].rank) {
+      alreadyOrdered = false;
+      break;
+    }
+  }
+  if (alreadyOrdered) return sectPrXml;
+
+  children.sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx));
+  return `${openTag}${children.map((c) => c.xml).join("")}</w:sectPr>`;
+}
+
+function normalizeAllSectPrsInXml(xml: string): string {
+  if (!xml.includes("<w:sectPr")) return xml;
+  return xml.replace(/<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/g, (match) => normalizeSectPrChildOrder(match));
+}
+
 function patchSectPrPageSetup(
   trailingSectPr: string,
   pageSetup: PatchDocxOptions["pageSetup"],
@@ -298,7 +405,7 @@ function patchSectPrPageSetup(
     }
   }
 
-  return sectPr;
+  return normalizeSectPrChildOrder(sectPr);
 }
 
 interface PackagePatchContext {
@@ -2372,7 +2479,7 @@ export async function patchDocxFromPmJson(
     zip.file("[Content_Types].xml", ctx.contentTypesXml);
   }
 
-  const nextBodyInner = outFragments.join("") + finalSectPr;
+  const nextBodyInner = normalizeAllSectPrsInXml(outFragments.join("") + finalSectPr);
   const rawNextDocXml =
     originalDocXml.slice(0, bodyScan.innerStart)
     + nextBodyInner
