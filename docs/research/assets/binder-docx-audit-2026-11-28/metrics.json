@@ -1,0 +1,34 @@
+{
+  "audit_date": "2026-11-28",
+  "binder_commit": "612c784",
+  "genoffice_commit": "004b8224",
+  "page_geometry_css_px": { "width": 793.72, "height": 1122.53, "dpr": 2 },
+  "page_counts": {
+    "01_原生DOCX只读预览_全要素样本.docx": [4, 5],
+    "02_BDocx直接编辑与双向保真.draft.docx": [4, 4],
+    "08_DOCX样式能力测试_全样式清单.docx": [3, 3],
+    "09_DOCX全要素样式能力测试.docx": [9, 10],
+    "16_格式验证.docx": [2, 2],
+    "000000.docx": [1, 1],
+    "07_函数图像与象限示意_重实现.docx": [4, 4],
+    "11_项目介绍_文档清单与概述_v2.docx": [6, 5]
+  },
+  "pixel_metrics": {
+    "cover_full": { "dx": 0, "dy": 0, "mae": 3.18, "rmse": 21.11, "pct_gt16": 2.29, "ssim": 0.4324 },
+    "cover_title_block": { "dx": 10, "dy": 18, "mae": 21.45, "rmse": 58.39, "pct_gt16": 15.79, "ssim": 0.4166, "ink_overlap_2px": 18.9, "ink_overlap_3px": 23.0 },
+    "cover_title_line": { "dx": 10, "dy": 18, "mae": 51.25, "rmse": 94.23, "pct_gt16": 34.91, "ssim": 0.2792 },
+    "page2_content": { "dx": -4, "dy": 10, "mae": 20.08, "rmse": 55.37, "pct_gt16": 19.66, "ssim": 0.2242, "ink_overlap_2px": 24.6, "ink_overlap_3px": 29.4 },
+    "page2_toc": { "dx": -2, "dy": -40, "mae": 14.56, "rmse": 49.13, "pct_gt16": 10.52, "ssim": 0.3538 },
+    "page2_ch1_heading": { "dx": 0, "dy": -10, "mae": 21.60, "rmse": 58.91, "pct_gt16": 16.26, "ssim": 0.3496 }
+  },
+  "text_geometry_css_px": {
+    "header_top": { "binder": 52.0, "genoffice": 78.5, "delta": 26.5 },
+    "toc_title_top": { "binder": 100.0, "genoffice": 132.0, "delta": 32.0 },
+    "body_line_height": { "binder": 16.1, "genoffice": 18.5 },
+    "body_line_pitch": { "binder": 23.0, "genoffice": 27.0 },
+    "title_line_box": { "binder": 44.8, "genoffice": 55.8, "delta_pct": 24.6 },
+    "title_css_line_height": { "binder": 42.93, "genoffice": 49.37 },
+    "title_font_weight": { "binder": 700, "genoffice": 600 }
+  },
+  "scores": { "binder": 3.45, "genoffice": 4.555 }
+}

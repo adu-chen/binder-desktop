@@ -1228,7 +1228,9 @@ function tableBlockToPmNode(
       });
     }
 
-    return { type: "tableRow", content: pmCells };
+    return isHeaderRow
+      ? { type: "tableRow", attrs: { repeatHeader: true }, content: pmCells }
+      : { type: "tableRow", content: pmCells };
   });
 
   const tableAttrs: Record<string, unknown> = {

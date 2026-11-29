@@ -3,7 +3,7 @@ import { useWsStore, type DocRefView } from "../../store/wsStore";
 import { registerUiCommandHandler } from "../../services/uiCommandRegistry";
 import { registerExpandedFoldersProvider } from "../../services/uiSnapshot";
 import { loadDocs, createDoc, createFolder, renameDoc, deleteDoc, deleteFolder, searchDocs, type SearchHitDto } from "../../services/wsService";
-import { openDocument } from "../../services/edService";
+import { discardDocumentSession, discardDocumentSessionsUnder, openDocument } from "../../services/edService";
 import { clearDocxV2Session } from "../../docxEngine/v2SessionStore";
 import { isNativeDraftablePreview, nativeDraftPath, openNativeDraft } from "../../services/edDraft";
 import { createBlankPptx } from "../../services/docServicePptx";
@@ -469,12 +469,15 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
 
   // 重命名：ws.rename_doc → 刷新；若重命名的是当前打开文档则重开新路径。
   // WS-RESOURCE-WRITE-GUARD-01（F3）：源路径存在 dirty 会话时走内联确认；后端另有硬阻断。
-  const executeRename = async (from: string, to: string) => {
+  const executeRename = async (from: string, to: string, discardDirty = false) => {
     setNotice(null);
     try {
       const wasActive = edStore.getSnapshot().openPath === from;
       const oldTabs = tabsStore.getSnapshot().tabs.filter((t) => t.path === from);
       const hadDocTab = oldTabs.some((t) => t.kind === "doc");
+      if (discardDirty) {
+        await discardDocumentSession(from);
+      }
       const renamed = await renameDoc(from, to);
       for (const t of oldTabs) tabsStore.close(t.id, { force: true });
       edStore.discardSession(from);
@@ -501,12 +504,12 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     if (dirtyPaths.length) {
       setPendingConfirm({
         message: `「${from}」有未保存修改的会话：${dirtyPaths.join("、")}。重命名将丢失这些未保存修改，仍继续？`,
-        confirmLabel: "确认重命名",
-        onConfirm: () => executeRename(from, to),
+        confirmLabel: "放弃修改并重命名",
+        onConfirm: () => executeRename(from, to, true),
       });
       return;
     }
-    await executeRename(from, to);
+    await executeRename(from, to, false);
   };
 
   // 导出：prv.export → 刷新文件树 + 内联状态告知落点。
@@ -534,9 +537,12 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
   // 删除：内联确认 → ws.delete_doc → 同步关闭该文件的文档/预览标签（含脏会话 force）→ 刷新。
   // WS-RESOURCE-WRITE-GUARD-01（F3）：删除前提示 dirty 会话（未保存修改将丢失）；删除已记录
   // 可恢复快照（后端写 WorkspaceTimeline），不再表述为"不可撤销"；后端另有 WS_DELETE_DIRTY_TARGET 硬阻断。
-  const executeDeleteDoc = async (path: string) => {
+  const executeDeleteDoc = async (path: string, discardDirty = false) => {
     setNotice(null);
     try {
+      if (discardDirty) {
+        await discardDocumentSession(path);
+      }
       await deleteDoc(path);
       // 文件已删除：标签栏必须与文件树同步，关闭该路径的文档/预览标签；
       // force 表示删除确认已覆盖“丢失未保存修改”的提示，不再二次弹确认。
@@ -558,22 +564,26 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     const anchor = menu ? confirmAnchor(menu.x, menu.y) : undefined;
     setMenu(null);
     const dirtyPaths = dirtyDocTabsUnder(path);
-    const message = dirtyPaths.length
+    const hasDirty = dirtyPaths.length > 0;
+    const message = hasDirty
       ? `删除「${path}」？有未保存修改的会话：${dirtyPaths.join("、")}，删除将丢失这些修改（文件快照会保留在时间轴）。`
       : `删除「${path}」？此操作会记录到工作区时间轴，可从时间轴恢复。`;
     setPendingConfirm({
       message,
-      confirmLabel: "确认删除",
-      onConfirm: () => executeDeleteDoc(path),
+      confirmLabel: hasDirty ? "放弃修改并删除" : "确认删除",
+      onConfirm: () => executeDeleteDoc(path, hasDirty),
       anchor,
     });
   };
 
   // 删除目录（WS-DIR-DELETE-01，两级）：空目录且无脏会话时直接删（mode=empty，无需确认）；非空或有脏会话走内联确认。
   // 空判断基于 docs 投影（无 dir/ 前缀条目）；删除后精确关闭被删目录下的标签与编辑器会话（不误伤其他目录未保存编辑）。
-  const executeDeleteFolder = async (path: string, isEmpty: boolean) => {
+  const executeDeleteFolder = async (path: string, isEmpty: boolean, discardDirty = false) => {
     setNotice(null);
     try {
+      if (discardDirty) {
+        await discardDocumentSessionsUnder(path);
+      }
       await deleteFolder(path, isEmpty ? "empty" : "recursive");
       const prefix = `${path}/`;
       for (const t of tabsStore.getSnapshot().tabs) {
@@ -596,17 +606,18 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     setMenu(null);
     const isEmpty = !docs.some((d) => d.relPath.startsWith(`${path}/`));
     const dirtyPaths = dirtyDocTabsUnder(path);
-    if (isEmpty && !dirtyPaths.length) {
-      await executeDeleteFolder(path, true);
+    const hasDirty = dirtyPaths.length > 0;
+    if (isEmpty && !hasDirty) {
+      await executeDeleteFolder(path, true, false);
       return;
     }
-    const message = dirtyPaths.length
+    const message = hasDirty
       ? `将删除文件夹「${path}」及其中所有内容？有未保存修改的会话：${dirtyPaths.join("、")}，删除将丢失这些修改（快照保留在时间轴）。`
       : `将删除文件夹「${path}」及其中所有内容？此操作会记录到工作区时间轴，可从时间轴恢复。`;
     setPendingConfirm({
       message,
-      confirmLabel: "确认删除",
-      onConfirm: () => executeDeleteFolder(path, isEmpty),
+      confirmLabel: hasDirty ? "放弃修改并删除" : "确认删除",
+      onConfirm: () => executeDeleteFolder(path, isEmpty, hasDirty),
       anchor,
     });
   };
@@ -679,6 +690,23 @@ export function FileTree({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     items.push(
       { type: "item", id: "copy-path", label: "复制路径", onSelect: () => void copyPath(menu.path) },
       { type: "separator", id: "sep-del" },
+    );
+    if (dirtyDocTabsUnder(menu.path).length > 0) {
+      const targetPath = menu.path;
+      items.push({
+        type: "item",
+        id: "discard-dirty",
+        label: "放弃未保存修改",
+        danger: true,
+        onSelect: () => {
+          setMenu(null);
+          void discardDocumentSession(targetPath).then(() => {
+            setNotice({ kind: "info", text: `已放弃未保存修改：${targetPath}` });
+          });
+        },
+      });
+    }
+    items.push(
       { type: "item", id: "delete", label: "删除", danger: true, onSelect: () => void doDelete(menu.path) },
     );
     return items;

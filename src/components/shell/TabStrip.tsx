@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { tabsStore, usePendingCloseTabId, useTabsStore, type OpenTab } from "../../store/tabsStore";
-import { useEdStore } from "../../store/edStore";
+import { isDirtyTabState, useEdStore } from "../../store/edStore";
+import { discardDocumentSession } from "../../services/edService";
 import { useDeStore } from "../../store/deStore";
 import { startReferenceDrag } from "../../services/referenceDrag";
 import { isNativeDraftablePreview, nativeDraftPath, openNativeDraft } from "../../services/edDraft";
@@ -123,6 +124,19 @@ export function TabStrip() {
         const items: ContextMenuDef[] = [
           { type: "item", id: "close", label: "关闭标签", onSelect: () => tabsStore.close(ctxMenu.tabId) },
         ];
+        if (
+          tab?.kind === "doc"
+          && ((sessions[tab.path] && isDirtyTabState(sessions[tab.path].tabState)) || isExternalSessionDirty(tab.path))
+        ) {
+          const targetPath = tab.path;
+          items.push({
+            type: "item",
+            id: "discard-dirty",
+            label: "放弃未保存修改",
+            danger: true,
+            onSelect: () => void discardDocumentSession(targetPath),
+          });
+        }
         if (tab?.kind === "preview" && isNativeDraftablePreview(tab.path)) {
           const draftPath = nativeDraftPath(tab.path);
           const hasDraft = wsStore.getSnapshot().docs.some((doc) => !doc.isDir && doc.relPath === draftPath);

@@ -413,8 +413,14 @@ export function buildDocxStylesCss(
     else if (d.italic === false) sharedDecls.push("font-style:normal");
     if (d.bold === true) sharedDecls.push("font-weight:700");
     else if (d.bold === false) sharedDecls.push("font-weight:400");
-    if (style.headingLevel && typeof d.sizeHalfPoints === "number" && d.sizeHalfPoints > 0) {
+    const isNonNormalStyle =
+      Boolean(style.headingLevel) ||
+      (!style.isDefault && style.styleId.toLowerCase() !== "normal");
+    if (isNonNormalStyle && typeof d.sizeHalfPoints === "number" && d.sizeHalfPoints > 0) {
       sharedDecls.push(`font-size:${(d.sizeHalfPoints / 2).toFixed(1)}pt`);
+    }
+    if (d.align && d.align !== "left") {
+      sharedDecls.push(`text-align:${d.align}`);
     }
     if (d.underline && d.strike) sharedDecls.push("text-decoration:underline line-through");
     else if (d.underline) sharedDecls.push("text-decoration:underline");

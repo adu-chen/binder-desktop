@@ -3343,4 +3343,63 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
       expect(m[0].indexOf("<w:pgBorders")).toBeLessThan(m[0].indexOf("<w:cols"));
     }
   });
+
+  // covers: BR-DOC-DATA-002, BR-ED-DATA-003
+  it("样式级居中对齐与非 Heading 标题字号（Title/Subtitle）由 buildDocxStylesCss 还原，且 <w:tblHeader/> 传递 tableRow.attrs.repeatHeader", async () => {
+    const JSZip = (await import("jszip")).default;
+    const { parseDocx, docxModelToPmJson, buildDocxStylesCss } = await import("../../../docxEngine/index");
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+    );
+    zip.file(
+      "word/styles.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:styles ${W}>` +
+        '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="21"/></w:rPr></w:style>' +
+        '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:pPr><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:sz w:val="44"/><w:color w:val="1B365D"/></w:rPr></w:style>' +
+        '<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:pPr><w:jc w:val="right"/></w:pPr><w:rPr><w:sz w:val="28"/></w:rPr></w:style>' +
+        "</w:styles>",
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body>` +
+        '<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>居中文档标题</w:t></w:r></w:p>' +
+        '<w:tbl>' +
+        '<w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>' +
+        '<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>编号</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>主表头</w:t></w:r></w:p></w:tc></w:tr>' +
+        '<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p><w:r><w:t>子表头</w:t></w:r></w:p></w:tc></w:tr>' +
+        '<w:tr><w:tc><w:p><w:r><w:t>R1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>数据1</w:t></w:r></w:p></w:tc></w:tr>' +
+        "</w:tbl>" +
+        "<w:sectPr/></w:body></w:document>",
+    );
+
+    const parsed = await parseDocx(await zip.generateAsync({ type: "uint8array" }));
+    const css = buildDocxStylesCss(parsed.styles);
+    expect(css).toContain('[data-ooxml-style-id="Title"]{font-weight:700;font-size:22.0pt;text-align:center;}');
+    expect(css).toContain('[data-ooxml-style-id="Subtitle"]{font-size:14.0pt;text-align:right;}');
+    // Normal 默认样式不强行覆盖编辑器正文字号
+    expect(css).not.toContain('[data-ooxml-style-id="Normal"]{font-size:');
+
+    const { doc } = docxModelToPmJson(parsed);
+    const tbl = doc.content!.find((n) => n.type === "table")!;
+    expect(tbl.content![0]!.attrs?.repeatHeader).toBe(true);
+    expect(tbl.content![1]!.attrs?.repeatHeader).toBe(true);
+    expect(tbl.content![2]!.attrs?.repeatHeader).toBeUndefined();
+  });
 });

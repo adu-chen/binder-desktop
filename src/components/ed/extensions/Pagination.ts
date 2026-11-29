@@ -1144,6 +1144,7 @@ function measureTableFlowBlock(
   block: MeasurableBlock,
   height: number,
   gaps: RenderedPageGap[],
+  placementDy = 0,
 ): RenderedFlowBlock | null {
   if (!block.dom) return null;
   const scale = rectScale(view);
@@ -1157,7 +1158,7 @@ function measureTableFlowBlock(
     if (index >= joinedUntil) {
       rows.push({
         pos: index === 0 ? block.pos : pos,
-        top: index === 0 ? 0 : normalizeRenderedPositionY(dom.getBoundingClientRect().top / scale, pos, "after", gaps) - tableTop,
+        top: index === 0 ? 0 : normalizeRenderedPositionY(dom.getBoundingClientRect().top / scale - placementDy, pos, "after", gaps) - tableTop,
         header: row.attrs.repeatHeader === true,
       });
     }
@@ -1174,13 +1175,28 @@ function measureTableFlowBlock(
     rowHeader: row.header,
   }));
   if (fragments.some((row) => !Number.isFinite(row.height) || row.height <= PAGINATION_PLAN_EPSILON)) return null;
+  let physicalHeaderRows = 0;
+  let scanningHeaders = true;
+  let headerSpanUntil = 0;
+  block.node.forEach((row, _offset, index) => {
+    if (!scanningHeaders) return;
+    if (row.attrs.repeatHeader === true || index < headerSpanUntil) {
+      physicalHeaderRows = index + 1;
+      row.forEach((cell) => {
+        headerSpanUntil = Math.max(headerSpanUntil, index + (Number(cell.attrs.rowspan) || 1));
+      });
+    } else {
+      scanningHeaders = false;
+    }
+  });
   const headers: unknown[] = [];
-  for (let index = 0; index < rows.length && rows[index].header; index++) {
+  for (let index = 0; index < physicalHeaderRows && index < block.node.childCount; index++) {
     headers.push(block.node.child(index).toJSON());
   }
   return {
     blockPos: block.pos, kind: "table", fragments,
     tableHeaderSignature: headers.length ? JSON.stringify(headers) : undefined,
+    ...(physicalHeaderRows > 0 ? { tableHeaderRowCount: physicalHeaderRows } : {}),
   };
 }
 
@@ -1269,6 +1285,15 @@ function measurePaginationPlan(
     };
   });
 
+  // 多栏第 2+ 栏块通过 Decoration.node 的 transform:translate(dx, dy) 上移到对应栏顶；
+  // getBoundingClientRect() 会包含该 transform 偏移，测量自然流高时必须扣除 placementDy，
+  // 否则上一栏末块高度会被差分为 0、下一栏末块高度会被虚增 |dy|，引发跨节/跨页错位。
+  const placementDyByPos = new Map<number, number>();
+  for (const placement of plan.placements ?? []) {
+    if (!placement.inline && Number.isFinite(placement.dy) && Math.abs(placement.dy) >= 0.01) {
+      placementDyByPos.set(placement.from, placement.dy);
+    }
+  }
   const blocks: MeasurableBlock[] = [];
   let lastBottom = 0;
   let activeFloatBottom = 0;
@@ -1288,8 +1313,9 @@ function measurePaginationPlan(
       return;
     }
     const rect = dom.getBoundingClientRect();
-    const rawTop = rect.top / scale;
-    const rawBottom = rect.bottom / scale;
+    const placementDy = placementDyByPos.get(pos) ?? 0;
+    const rawTop = rect.top / scale - placementDy;
+    const rawBottom = rect.bottom / scale - placementDy;
     const wrapMode = dom.dataset.ooxmlWrap ?? null;
     const floatedChild =
       !wrapMode
@@ -1297,7 +1323,7 @@ function measurePaginationPlan(
             ':scope > .ed-img-view[data-ooxml-wrap="square-left"], :scope > .ed-img-view[data-ooxml-wrap="square-right"]',
           )
         : null;
-    const floatedChildBottom = floatedChild ? floatedChild.getBoundingClientRect().bottom / scale : null;
+    const floatedChildBottom = floatedChild ? floatedChild.getBoundingClientRect().bottom / scale - placementDy : null;
     const resolved = resolveLayoutAwareExtent({
       wrapMode,
       top: rawTop,
@@ -1377,7 +1403,7 @@ function measurePaginationPlan(
       }],
     };
     if (block.node.type.name === "table") {
-      const table = measureTableFlowBlock(view, block, measuredHeight, renderedGaps);
+      const table = measureTableFlowBlock(view, block, measuredHeight, renderedGaps, placementDyByPos.get(block.pos) ?? 0);
       planner.append(table ? { ...table, ...semantics, endPos: atomic.endPos } : atomic);
       return;
     }

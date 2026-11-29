@@ -25,6 +25,7 @@ export interface RenderedFlowBlock {
   keepLines?: boolean;
   widowControl?: boolean;
   tableHeaderSignature?: string;
+  tableHeaderRowCount?: number;
 }
 export interface PageBreak {
   id: string;
@@ -100,14 +101,18 @@ export function createPaginationFlowPlanner(
     if (!Number.isFinite(budget) || budget <= 0)
       return { breaks: [], lastFill: 0 };
     let top = 0;
-    const fragments: Array<{ top: number; fragment: RenderedFlowFragment }> =
+    const fragments: Array<{ top: number; section: number; fragment: RenderedFlowFragment }> =
       [];
     const boxes: BlockBox[] = flow
       .filter((b) => b.fragments.length)
       .map((b) => {
         const start = top;
+        const secIdx = Math.max(
+          0,
+          metadata?.sections.findIndex((s) => s.id === b.sectionId) ?? 0,
+        );
         for (const f of b.fragments) {
-          fragments.push({ top, fragment: f });
+          fragments.push({ top, section: secIdx, fragment: f });
           top += Math.max(0, Number.isFinite(f.height) ? f.height : 0);
         }
         let offset = 0;
@@ -119,10 +124,6 @@ export function createPaginationFlowPlanner(
                 return row;
               })
             : undefined;
-        const secIdx = Math.max(
-          0,
-          metadata?.sections.findIndex((s) => s.id === b.sectionId) ?? 0,
-        );
         const isMultiColSec = (metadata?.sections[secIdx]?.settings?.columns ?? 1) > 1;
         const blockHeight = top - start;
         return {
@@ -162,7 +163,10 @@ export function createPaginationFlowPlanner(
       ? planDocumentPages(boxes, top, "editor", metadata)
       : { ...planMeasuredPages(boxes, geoms, top, "editor"), metrics: undefined };
     const breaks = result.slices.slice(1).map((slice, i) => {
+      // 优先匹配归属目标节的片段，防止上一节末尾的零高度分节占位块与下一节首块共享同一 top 时
+      // 被误选为分页断点，导致上一节末段与下一节首段落入同一页。
       const source =
+        fragments.find((f) => f.top >= slice.start - 0.01 && f.section === slice.section) ??
         fragments.find((f) => f.top >= slice.start - 0.01) ??
         fragments[fragments.length - 1];
       const previous = result.slices[i];
@@ -170,9 +174,13 @@ export function createPaginationFlowPlanner(
       const repeated = Boolean(slice.repeatHeader) || slice.regions?.some((region) => region.columns.some((column) => column.repeatHeader));
       let tableHeaderRows = 0;
       if (repeated) {
-        for (const row of rowSource?.fragments ?? []) {
-          if (!row.rowHeader) break;
-          tableHeaderRows++;
+        if (typeof rowSource?.tableHeaderRowCount === "number" && rowSource.tableHeaderRowCount > 0) {
+          tableHeaderRows = rowSource.tableHeaderRowCount;
+        } else {
+          for (const row of rowSource?.fragments ?? []) {
+            if (!row.rowHeader) break;
+            tableHeaderRows++;
+          }
         }
       }
       return {
@@ -216,6 +224,7 @@ export function createPaginationFlowPlanner(
               const selected = fragments.filter(
                 (f) =>
                   f.fragment.blockPos === block.blockPos &&
+                  f.section === region.section &&
                   f.top >= column.start - 0.01 &&
                   f.top < column.end - 0.01,
               );

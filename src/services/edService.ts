@@ -30,6 +30,7 @@ import {
   setDocxV2BaseSession,
 } from "../docxEngine/index";
 import { clearDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import { clearExternalSession, clearExternalSessionsUnder } from "./edSessionAdapter";
 import {
   clearPptxV2Session,
   commitPptxV2SavedBytes,
@@ -1246,6 +1247,42 @@ export async function saveHeadlessSession(relPath: string): Promise<SaveOutcome>
     reclaimHeadlessSessionIfClean(relPath);
   }
   return outcome;
+}
+
+/** 显式放弃单篇文档的全部未保存修改：关闭打开标签、清内存会话与 OOXML/外部缓存，并同步删除 SQLite 脏快照行。
+ *  用于保存失败/损坏文档的逃生通道，解除 WS_DELETE_DIRTY_TARGET / WS_RENAME_DIRTY_TARGET 与 Agent 删除阻断。 */
+export async function discardDocumentSession(relPath: string): Promise<void> {
+  for (const tab of tabsStore.getSnapshot().tabs) {
+    if (tab.kind === "doc" && tab.path === relPath) {
+      tabsStore.close(tab.id, { force: true });
+    }
+  }
+  edStore.discardSession(relPath);
+  clearDocxV2Session(relPath);
+  clearPptxV2Session(relPath);
+  clearXlsxV2Session(relPath);
+  clearExternalSession(relPath);
+  try {
+    await deleteSessionSnapshot(relPath);
+  } catch (e) {
+    console.error(`discardDocumentSession delete snapshot failed ${relPath}`, e);
+  }
+}
+
+/** 显式放弃某目录下全部文档的未保存修改（用于文件树确认删除含脏会话目录前清理数据库脏快照）。 */
+export async function discardDocumentSessionsUnder(dirPath: string): Promise<void> {
+  const prefix = `${dirPath}/`;
+  const targets = new Set<string>();
+  for (const relPath of Object.keys(edStore.getSnapshot().sessions)) {
+    if (relPath === dirPath || relPath.startsWith(prefix)) targets.add(relPath);
+  }
+  for (const relPath of listExternalDirtyPaths()) {
+    if (relPath === dirPath || relPath.startsWith(prefix)) targets.add(relPath);
+  }
+  for (const relPath of targets) {
+    await discardDocumentSession(relPath);
+  }
+  clearExternalSessionsUnder(dirPath);
 }
 
 /** 重载：重新从磁盘载入。 */

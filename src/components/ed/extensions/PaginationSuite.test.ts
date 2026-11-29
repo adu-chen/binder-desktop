@@ -1299,4 +1299,85 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
     })).toBe(true);
     expect(p0.style.height).toBe(`${Math.round(1123 * 1.18).toFixed(2)}px`);
   });
+
+  // covers: BR-ED-DATA-003
+  it("双栏纵向节末尾含零高度分节符转横向节时，断点精准落在横向节首块且不与上一节末段同页；双行合并表头正确上报 tableHeaderRows=2", () => {
+    const metadata: DocumentLayoutMetadata = {
+      sections: [
+        {
+          id: "section-0",
+          startIndex: 0,
+          endIndex: 2,
+          pageWidth: 11906,
+          pageHeight: 16838,
+          margins: { top: 1440, right: 1200, bottom: 1440, left: 1200, header: 720, footer: 720 },
+          orientation: "portrait",
+          settings: { breakType: "nextPage", columns: 2, columnSpace: 420 },
+        },
+        {
+          id: "section-1",
+          startIndex: 3,
+          endIndex: 4,
+          pageWidth: 16838,
+          pageHeight: 11906,
+          margins: { top: 1080, right: 1080, bottom: 1080, left: 1080, header: 600, footer: 600 },
+          orientation: "landscape",
+          settings: { breakType: "nextPage", columns: 1 },
+        },
+      ],
+    };
+    const planner = createPaginationFlowPlanner(930, metadata);
+    // section-0 末段（pos=100, height=130） + 零高度 Section break paragraph（pos=200, height=0）
+    planner.append({
+      blockPos: 100,
+      endPos: 200,
+      kind: "paragraph",
+      sectionId: "section-0",
+      fragments: [{ pos: 100, height: 130, kind: "block", blockPos: 100, lineIndex: 0, lineCount: 1 }],
+    });
+    planner.append({
+      blockPos: 200,
+      endPos: 202,
+      kind: "atomic",
+      sectionId: "section-0",
+      fragments: [{ pos: 200, height: 0, kind: "block", blockPos: 200, lineIndex: 0, lineCount: 1 }],
+    });
+    // section-1 首段（pos=202, 横向节）
+    planner.append({
+      blockPos: 202,
+      endPos: 260,
+      kind: "paragraph",
+      sectionId: "section-1",
+      fragments: [{ pos: 202, height: 40, kind: "block", blockPos: 202, lineIndex: 0, lineCount: 1 }],
+    });
+    // section-1 内跨页表格，前两行合并为一个逻辑表头片段（tableHeaderRowCount=2）
+    planner.append({
+      blockPos: 260,
+      endPos: 900,
+      kind: "table",
+      sectionId: "section-1",
+      tableHeaderRowCount: 2,
+      tableHeaderSignature: '[{"h":1},{"h":2}]',
+      fragments: [
+        { pos: 260, height: 80, kind: "block", blockPos: 260, lineIndex: 0, lineCount: 6, rowHeader: true },
+        { pos: 350, height: 160, kind: "table-row", blockPos: 260, lineIndex: 1, lineCount: 6 },
+        { pos: 450, height: 160, kind: "table-row", blockPos: 260, lineIndex: 2, lineCount: 6 },
+        { pos: 550, height: 160, kind: "table-row", blockPos: 260, lineIndex: 3, lineCount: 6 },
+        { pos: 650, height: 160, kind: "table-row", blockPos: 260, lineIndex: 4, lineCount: 6 },
+        { pos: 750, height: 160, kind: "table-row", blockPos: 260, lineIndex: 5, lineCount: 6 },
+      ],
+    });
+
+    const plan = planner.finish();
+    // 第 1 页纵向（width≈794），第 2 页起横向（width≈1123）
+    expect(plan.pages?.length).toBeGreaterThanOrEqual(3);
+    expect(plan.pages![0]!.width).toBeLessThan(900);
+    expect(plan.pages![1]!.width).toBeGreaterThan(1000);
+    // 节边界断点必须精确落在 section-1 首块 pos=202，而不是零高度分节块 pos=200 或上节末段 pos=100
+    expect(plan.breaks[0]!.pos).toBe(202);
+    // 跨页表格断点必须上报完整的 2 行合并表头
+    const tableBreak = plan.breaks.find((b) => b.kind === "table-row");
+    expect(tableBreak).toBeTruthy();
+    expect(tableBreak?.tableHeaderRows).toBe(2);
+  });
 });

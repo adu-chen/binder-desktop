@@ -25,6 +25,8 @@ vi.mock("../../services/wsService", () => ({
 }));
 vi.mock("../../services/edService", () => ({
   openDocument: vi.fn().mockResolvedValue(undefined),
+  discardDocumentSession: vi.fn().mockResolvedValue(undefined),
+  discardDocumentSessionsUnder: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../../services/agService", () => ({
   resolveDecision: vi.fn().mockResolvedValue({ taskRunId: "task", status: "cancelled" }),
@@ -41,13 +43,14 @@ vi.mock("../../services/docService", async (importOriginal) => {
 import {
   createDoc,
   createFolder,
+  deleteDoc,
   deleteFolder,
   listTimeline,
   loadDocs,
   previewNodeDetail,
   restoreNode,
 } from "../../services/wsService";
-import { openDocument } from "../../services/edService";
+import { discardDocumentSession, discardDocumentSessionsUnder, openDocument } from "../../services/edService";
 import { createDocxDraft } from "../../services/docService";
 import { resolveDecision, resolveDecisionAndContinue } from "../../services/agService";
 import { agStore } from "../../store/agStore";
@@ -614,7 +617,7 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
     await assertWorkspaceOperationDecisionProjection();
   });
 
-  it("WS-RESOURCE-WRITE-GUARD-01：目录下存在 dirty 会话时空目录删除也须确认提示", () => {
+  it("WS-RESOURCE-WRITE-GUARD-01：目录下存在 dirty 会话时空目录删除也须确认提示", async () => {
     tabsStore.reset();
     edStore.reset();
     tabsStore.openDoc("notes/x.md");
@@ -628,9 +631,44 @@ describe("FileTree「＋」新建下拉（WS-NEW-BUTTON-01）", () => {
     const confirmDialog = container.querySelector(".ftn-confirm")!;
     expect(confirmDialog).toBeTruthy();
     expect(confirmDialog.textContent).toContain("未保存");
-    fireEvent.click(confirmDialog.querySelector(".ftn-confirm-danger")!);
+    await act(async () => {
+      fireEvent.click(confirmDialog.querySelector(".ftn-confirm-danger")!);
+    });
+    expect(vi.mocked(discardDocumentSessionsUnder)).toHaveBeenCalledWith("notes");
     expect(mockedDeleteFolder).toHaveBeenCalledWith("notes", "empty");
     tabsStore.reset();
+    edStore.reset();
+  });
+
+  it("出错/脏文档右键提供「放弃未保存修改」逃生入口，确认删除脏文件先清脏快照再删除", async () => {
+    tabsStore.reset();
+    edStore.reset();
+    vi.mocked(discardDocumentSession).mockClear();
+    vi.mocked(deleteDoc).mockClear();
+    edStore.loadHeadlessDoc("broken.draft.docx", "{}", null, "html", "html");
+    edStore.setTabState("broken.draft.docx", "dirty");
+    const { container } = renderFileTree([
+      { relPath: "broken.draft.docx", docType: "docx", isDir: false, isBDocx: true },
+    ]);
+
+    // 1. 右键直接出现「放弃未保存修改」入口
+    fireEvent.contextMenu(container.querySelector(".ftn-row")!, { clientX: 1, clientY: 2 });
+    await act(async () => {
+      clickMenuItem(container, "放弃未保存修改");
+    });
+    expect(vi.mocked(discardDocumentSession)).toHaveBeenCalledWith("broken.draft.docx");
+
+    // 2. 脏文件右键「删除」→ 点击「放弃修改并删除」先放弃脏会话再调 deleteDoc
+    vi.mocked(discardDocumentSession).mockClear();
+    fireEvent.contextMenu(container.querySelector(".ftn-row")!, { clientX: 1, clientY: 2 });
+    clickMenuItem(container, "删除");
+    const confirmDialog = container.querySelector(".ftn-confirm")!;
+    expect(confirmDialog.textContent).toContain("放弃修改并删除");
+    await act(async () => {
+      fireEvent.click(confirmDialog.querySelector(".ftn-confirm-danger")!);
+    });
+    expect(vi.mocked(discardDocumentSession)).toHaveBeenCalledWith("broken.draft.docx");
+    expect(vi.mocked(deleteDoc)).toHaveBeenCalledWith("broken.draft.docx");
     edStore.reset();
   });
 });
