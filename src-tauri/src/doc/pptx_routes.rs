@@ -1,0 +1,997 @@
+//! DOC PPTX editing Tauri IPC routes (SYS-I-P-06 §4).
+//! Manages in-memory `Session` handles, WS path guard, SHA-256 disk baseline verification,
+//! atomic temporary-file save with roundtrip self-check, and workspace timeline recording.
+
+use crate::doc::pptx_session::{
+    ApplyOutcome, DeckProjection, PptxOp, Session, SlideObjectProjection, SlideObjectRef,
+    SlideProjection,
+};
+use crate::*;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::sync::OnceLock;
+
+static PPTX_SESSIONS: OnceLock<Mutex<HashMap<String, ManagedPptxSession>>> = OnceLock::new();
+
+pub(crate) fn pptx_sessions() -> &'static Mutex<HashMap<String, ManagedPptxSession>> {
+    PPTX_SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(crate) struct ManagedPptxSession {
+    pub(crate) workspace_id: String,
+    pub(crate) rel_path: String,
+    pub(crate) base_sha256: String,
+    pub(crate) saved_revision: u64,
+    pub(crate) session: Session,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SlideObjectRefDto {
+    pub slide_part: String,
+    pub shape_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creation_id: Option<String>,
+    #[serde(default)]
+    pub group_path: Vec<String>,
+    #[serde(default)]
+    pub kind: String,
+}
+
+impl From<SlideObjectRef> for SlideObjectRefDto {
+    fn from(r: SlideObjectRef) -> Self {
+        Self {
+            slide_part: r.slide_part,
+            shape_id: r.shape_id,
+            creation_id: r.creation_id,
+            group_path: r.group_path,
+            kind: r.kind,
+        }
+    }
+}
+
+impl From<SlideObjectRefDto> for SlideObjectRef {
+    fn from(d: SlideObjectRefDto) -> Self {
+        Self {
+            slide_part: d.slide_part,
+            shape_id: d.shape_id,
+            creation_id: d.creation_id,
+            group_path: d.group_path,
+            kind: d.kind,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SlideObjectProjectionDto {
+    ref_id: SlideObjectRefDto,
+    name: String,
+    x: i64,
+    y: i64,
+    cx: i64,
+    cy: i64,
+    rot: i64,
+    text: Option<String>,
+    capabilities: Vec<String>,
+    object_hash: String,
+}
+
+impl From<SlideObjectProjection> for SlideObjectProjectionDto {
+    fn from(o: SlideObjectProjection) -> Self {
+        Self {
+            ref_id: o.ref_id.into(),
+            name: o.name,
+            x: o.x,
+            y: o.y,
+            cx: o.cx,
+            cy: o.cy,
+            rot: o.rot,
+            text: o.text,
+            capabilities: o.capabilities,
+            object_hash: o.object_hash,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SlideProjectionDto {
+    slide_index: usize,
+    slide_part: String,
+    title: String,
+    notes_text: String,
+    objects: Vec<SlideObjectProjectionDto>,
+}
+
+impl From<SlideProjection> for SlideProjectionDto {
+    fn from(s: SlideProjection) -> Self {
+        Self {
+            slide_index: s.slide_index,
+            slide_part: s.slide_part,
+            title: s.title,
+            notes_text: s.notes_text,
+            objects: s.objects.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeckProjectionDto {
+    slide_width_emu: i64,
+    slide_height_emu: i64,
+    slides: Vec<SlideProjectionDto>,
+}
+
+impl From<DeckProjection> for DeckProjectionDto {
+    fn from(d: DeckProjection) -> Self {
+        Self {
+            slide_width_emu: d.slide_width_emu,
+            slide_height_emu: d.slide_height_emu,
+            slides: d.slides.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum PptxOpDto {
+    #[serde(rename_all = "camelCase")]
+    SetText {
+        target: SlideObjectRefDto,
+        expected_text: Option<String>,
+        new_text: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetTextStyle {
+        target: SlideObjectRefDto,
+        font_size_pt: Option<f32>,
+        color_hex: Option<String>,
+        bold: Option<bool>,
+        italic: Option<bool>,
+        align: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    InsertPicture {
+        slide_part: String,
+        source_rel_path: String,
+        x: i64,
+        y: i64,
+        cx: i64,
+        cy: i64,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetGeometry {
+        target: SlideObjectRefDto,
+        x: i64,
+        y: i64,
+        cx: i64,
+        cy: i64,
+        rot: Option<i64>,
+    },
+    #[serde(rename_all = "camelCase")]
+    InsertTextbox {
+        slide_part: String,
+        x: i64,
+        y: i64,
+        cx: i64,
+        cy: i64,
+        text: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    InsertShape {
+        slide_part: String,
+        preset: String,
+        x: i64,
+        y: i64,
+        cx: i64,
+        cy: i64,
+        text: Option<String>,
+        fill_hex: Option<String>,
+        stroke_hex: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeleteObject { target: SlideObjectRefDto },
+    #[serde(rename_all = "camelCase")]
+    SetTableCell {
+        target: SlideObjectRefDto,
+        row: usize,
+        col: usize,
+        expected_text: Option<String>,
+        new_text: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetChartPoint {
+        target: SlideObjectRefDto,
+        series_index: usize,
+        point_index: usize,
+        expected_value: f64,
+        new_value: f64,
+    },
+    #[serde(rename_all = "camelCase")]
+    AddSlide {
+        insert_after_slide_part: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DuplicateSlide { slide_part: String },
+    #[serde(rename_all = "camelCase")]
+    DeleteSlide { slide_part: String },
+    #[serde(rename_all = "camelCase")]
+    ReorderSlides { ordered_slide_parts: Vec<String> },
+    #[serde(rename_all = "camelCase")]
+    SetSlideNotes { slide_part: String, text: String },
+}
+
+pub(crate) fn resolve_dto_ops(
+    state: &AppState,
+    dto_ops: &[PptxOpDto],
+) -> Result<Vec<PptxOp>, IpcError> {
+    let mut out = Vec::with_capacity(dto_ops.len());
+    for dto in dto_ops {
+        let op = match dto.clone() {
+            PptxOpDto::SetText {
+                target,
+                expected_text,
+                new_text,
+            } => PptxOp::SetText {
+                target: target.into(),
+                expected_text,
+                new_text,
+            },
+            PptxOpDto::SetTextStyle {
+                target,
+                font_size_pt,
+                color_hex,
+                bold,
+                italic,
+                align,
+            } => PptxOp::SetTextStyle {
+                target: target.into(),
+                font_size_pt,
+                color_hex,
+                bold,
+                italic,
+                align,
+            },
+            PptxOpDto::InsertPicture {
+                slide_part,
+                source_rel_path,
+                x,
+                y,
+                cx,
+                cy,
+            } => {
+                let (_, abs) = resolve_active(state, &source_rel_path)?;
+                let ext = abs
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let image_bytes = std::fs::read(&abs).map_err(|e| {
+                    IpcError::new("WS_READ_FAILED", &format!("读取图片失败: {e}"), true, false)
+                })?;
+                PptxOp::InsertPicture {
+                    slide_part,
+                    media_ext: ext,
+                    image_bytes,
+                    x,
+                    y,
+                    cx,
+                    cy,
+                }
+            }
+            PptxOpDto::SetGeometry {
+                target,
+                x,
+                y,
+                cx,
+                cy,
+                rot,
+            } => PptxOp::SetGeometry {
+                target: target.into(),
+                x,
+                y,
+                cx,
+                cy,
+                rot,
+            },
+            PptxOpDto::InsertTextbox {
+                slide_part,
+                x,
+                y,
+                cx,
+                cy,
+                text,
+            } => PptxOp::InsertTextbox {
+                slide_part,
+                x,
+                y,
+                cx,
+                cy,
+                text,
+            },
+            PptxOpDto::InsertShape {
+                slide_part,
+                preset,
+                x,
+                y,
+                cx,
+                cy,
+                text,
+                fill_hex,
+                stroke_hex,
+            } => PptxOp::InsertShape {
+                slide_part,
+                preset,
+                x,
+                y,
+                cx,
+                cy,
+                text,
+                fill_hex,
+                stroke_hex,
+            },
+            PptxOpDto::DeleteObject { target } => PptxOp::DeleteObject {
+                target: target.into(),
+            },
+            PptxOpDto::SetTableCell {
+                target,
+                row,
+                col,
+                expected_text,
+                new_text,
+            } => PptxOp::SetTableCell {
+                target: target.into(),
+                row,
+                col,
+                expected_text,
+                new_text,
+            },
+            PptxOpDto::SetChartPoint {
+                target,
+                series_index,
+                point_index,
+                expected_value,
+                new_value,
+            } => PptxOp::SetChartPoint {
+                target: target.into(),
+                series_index,
+                point_index,
+                expected_value,
+                new_value,
+            },
+            PptxOpDto::AddSlide {
+                insert_after_slide_part,
+            } => PptxOp::AddSlide {
+                insert_after_slide_part,
+            },
+            PptxOpDto::DuplicateSlide { slide_part } => PptxOp::DuplicateSlide { slide_part },
+            PptxOpDto::DeleteSlide { slide_part } => PptxOp::DeleteSlide { slide_part },
+            PptxOpDto::ReorderSlides {
+                ordered_slide_parts,
+            } => PptxOp::ReorderSlides {
+                ordered_slide_parts,
+            },
+            PptxOpDto::SetSlideNotes { slide_part, text } => {
+                PptxOp::SetSlideNotes { slide_part, text }
+            }
+        };
+        out.push(op);
+    }
+    Ok(out)
+}
+
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+pub(crate) fn is_pptx_rel_path(rel_path: &str) -> bool {
+    std::path::Path::new(rel_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("pptx"))
+}
+
+pub(crate) fn read_pptx_disk_bytes(path: &std::path::Path) -> Result<Vec<u8>, IpcError> {
+    use std::io::Read;
+    const LIMIT: u64 = crate::doc::image_media::MAX_TOTAL_UNCOMPRESSED_BYTES;
+    let io_err = |e: std::io::Error| IpcError::new("WS_READ_FAILED", &e.to_string(), true, false);
+    let file = std::fs::File::open(path).map_err(io_err)?;
+    let meta = file.metadata().map_err(io_err)?;
+    if !meta.is_file() || meta.len() > LIMIT {
+        return Err(IpcError::new(
+            "DOC_PPTX_SIZE_LIMIT",
+            "演示文稿不是常规文件或超出读取大小预算",
+            false,
+            false,
+        ));
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_err)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(IpcError::new(
+            "DOC_PPTX_SIZE_LIMIT",
+            "演示文稿超出读取大小预算",
+            false,
+            false,
+        ));
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn pptx_err(e: Box<dyn std::error::Error>) -> IpcError {
+    IpcError::new("DOC_PPTX_ERROR", &e.to_string(), false, false)
+}
+
+fn build_session_payload(
+    session_id: &str,
+    managed: &ManagedPptxSession,
+    outcome: Option<&ApplyOutcome>,
+) -> Result<serde_json::Value, IpcError> {
+    let projection: DeckProjectionDto = managed.session.project().map_err(pptx_err)?.into();
+    let dirty = managed.session.revision() != managed.saved_revision;
+    Ok(serde_json::json!({
+        "sessionId": session_id,
+        "workspaceId": managed.workspace_id,
+        "relPath": managed.rel_path,
+        "revision": managed.session.revision(),
+        "savedRevision": managed.saved_revision,
+        "dirty": dirty,
+        "baseSha256": managed.base_sha256,
+        "undoDepth": managed.session.undo_depth(),
+        "redoDepth": managed.session.redo_depth(),
+        "affectedSlideParts": outcome.map(|o| o.affected_slide_parts.clone()).unwrap_or_default(),
+        "projection": projection,
+    }))
+}
+
+pub(crate) fn route_pptx_open_session(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    if !is_pptx_rel_path(&rel_path) {
+        return Err(IpcError::new(
+            "DOC_PPTX_UNSUPPORTED_FORMAT",
+            "仅支持打开普通未加密的 .pptx 演示文稿",
+            false,
+            false,
+        ));
+    }
+    let (ws, abs) = resolve_active(state, &rel_path)?;
+    let bytes = read_pptx_disk_bytes(&abs)?;
+    let base_sha256 = sha256_hex(&bytes);
+    let session = Session::open(bytes).map_err(pptx_err)?;
+    let session_id = format!("pptx_{}", uuid::Uuid::new_v4());
+    let managed = ManagedPptxSession {
+        workspace_id: ws.workspace_id,
+        rel_path,
+        base_sha256,
+        saved_revision: 0,
+        session,
+    };
+    let payload = build_session_payload(&session_id, &managed, None)?;
+    let mut guard = pptx_sessions()
+        .lock()
+        .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+    guard.insert(session_id, managed);
+    Ok(payload)
+}
+
+pub(crate) fn route_pptx_create_blank(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    if !is_pptx_rel_path(&rel_path) {
+        return Err(IpcError::new(
+            "DOC_PPTX_UNSUPPORTED_FORMAT",
+            "新建演示文稿必须使用 .pptx 扩展名",
+            false,
+            false,
+        ));
+    }
+    let (ws, abs) = resolve_active(state, &rel_path)?;
+    if abs.exists() {
+        return Err(IpcError::new(
+            "WS_ALREADY_EXISTS",
+            "目标 .pptx 文件已存在",
+            false,
+            false,
+        ));
+    }
+    let bytes = crate::doc::pptx_session::create_blank_pptx_bytes().map_err(pptx_err)?;
+    if let Some(parent) = abs.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| IpcError::new("WS_IO_ERROR", &e.to_string(), true, false))?;
+    }
+    workspace::save::save_atomic(&abs, &bytes)?;
+    let base_sha256 = sha256_hex(&bytes);
+    let session = Session::open(bytes).map_err(pptx_err)?;
+    let session_id = format!("pptx_{}", uuid::Uuid::new_v4());
+    let managed = ManagedPptxSession {
+        workspace_id: ws.workspace_id,
+        rel_path,
+        base_sha256,
+        saved_revision: 0,
+        session,
+    };
+    let payload = build_session_payload(&session_id, &managed, None)?;
+    let mut guard = pptx_sessions()
+        .lock()
+        .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+    guard.insert(session_id, managed);
+    Ok(payload)
+}
+
+pub(crate) fn route_pptx_apply_ops(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let session_id = str_param(request, "sessionId", "DOC_PPTX_SESSION_REQUIRED")?;
+    let expected_rev = request
+        .params
+        .get("expectedRevision")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| {
+            IpcError::new(
+                "DOC_PPTX_REVISION_REQUIRED",
+                "缺少 expectedRevision",
+                false,
+                false,
+            )
+        })?;
+    let ops_val = request.params.get("ops").cloned().ok_or_else(|| {
+        IpcError::new("DOC_PPTX_OPS_REQUIRED", "缺少 ops 操作列表", false, false)
+    })?;
+    let dto_ops: Vec<PptxOpDto> = serde_json::from_value(ops_val).map_err(|e| {
+        IpcError::new(
+            "DOC_PPTX_OPS_INVALID",
+            &format!("无效的 PPTX 操作载荷: {e}"),
+            false,
+            false,
+        )
+    })?;
+    let ops = resolve_dto_ops(state, &dto_ops)?;
+    let mut guard = pptx_sessions()
+        .lock()
+        .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+    let managed = guard.get_mut(&session_id).ok_or_else(|| {
+        IpcError::new(
+            "DOC_PPTX_SESSION_NOT_FOUND",
+            "未找到对应的 PPTX 编辑会话",
+            false,
+            false,
+        )
+    })?;
+    let outcome = managed
+        .session
+        .apply_ops(expected_rev, &ops)
+        .map_err(pptx_err)?;
+    build_session_payload(&session_id, managed, Some(&outcome))
+}
+
+pub(crate) fn route_pptx_undo(
+    request: &CommandRequest,
+    _state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let session_id = str_param(request, "sessionId", "DOC_PPTX_SESSION_REQUIRED")?;
+    let mut guard = pptx_sessions()
+        .lock()
+        .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+    let managed = guard.get_mut(&session_id).ok_or_else(|| {
+        IpcError::new(
+            "DOC_PPTX_SESSION_NOT_FOUND",
+            "未找到对应的 PPTX 编辑会话",
+            false,
+            false,
+        )
+    })?;
+    let outcome = managed.session.undo().map_err(pptx_err)?;
+    build_session_payload(&session_id, managed, Some(&outcome))
+}
+
+pub(crate) fn route_pptx_redo(
+    request: &CommandRequest,
+    _state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let session_id = str_param(request, "sessionId", "DOC_PPTX_SESSION_REQUIRED")?;
+    let mut guard = pptx_sessions()
+        .lock()
+        .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+    let managed = guard.get_mut(&session_id).ok_or_else(|| {
+        IpcError::new(
+            "DOC_PPTX_SESSION_NOT_FOUND",
+            "未找到对应的 PPTX 编辑会话",
+            false,
+            false,
+        )
+    })?;
+    let outcome = managed.session.redo().map_err(pptx_err)?;
+    build_session_payload(&session_id, managed, Some(&outcome))
+}
+
+pub(crate) fn route_pptx_get_render_bytes(
+    request: &CommandRequest,
+    _state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let session_id = str_param(request, "sessionId", "DOC_PPTX_SESSION_REQUIRED")?;
+    let guard = pptx_sessions()
+        .lock()
+        .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+    let managed = guard.get(&session_id).ok_or_else(|| {
+        IpcError::new(
+            "DOC_PPTX_SESSION_NOT_FOUND",
+            "未找到对应的 PPTX 编辑会话",
+            false,
+            false,
+        )
+    })?;
+    let (revision, bytes) = managed.session.save_snapshot().map_err(pptx_err)?;
+    Ok(serde_json::json!({
+        "sessionId": session_id,
+        "revision": revision,
+        "bytesBase64": encode_base64(&bytes),
+    }))
+}
+
+pub(crate) fn route_pptx_save_session(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let session_id = str_param(request, "sessionId", "DOC_PPTX_SESSION_REQUIRED")?;
+    let override_conflict = bool_param(request, "overrideConflict", false);
+    let (rel_path, expected_sha, frozen_rev, out_bytes) = {
+        let guard = pptx_sessions()
+            .lock()
+            .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+        let managed = guard.get(&session_id).ok_or_else(|| {
+            IpcError::new(
+                "DOC_PPTX_SESSION_NOT_FOUND",
+                "未找到对应的 PPTX 编辑会话",
+                false,
+                false,
+            )
+        })?;
+        let (rev, bytes) = managed.session.save_snapshot().map_err(pptx_err)?;
+        (
+            managed.rel_path.clone(),
+            managed.base_sha256.clone(),
+            rev,
+            bytes,
+        )
+    };
+
+    // Hard package validator + roundtrip self-check before touching disk (ED-X-R-13 §3 Invariant 6).
+    crate::doc::pptx_validator::validate_pptx_bytes(&out_bytes)
+        .into_result()
+        .map_err(|e| {
+            IpcError::new(
+                "DOC_OOXML_VALIDATION_FAILED",
+                &format!("PPTX 包硬校验失败，原文件未修改: {e}"),
+                false,
+                false,
+            )
+        })?;
+    Session::open(out_bytes.clone()).map_err(|e| {
+        IpcError::new(
+            "DOC_PPTX_VERIFY_FAILED",
+            &format!("保存前包自检失败: {e}"),
+            false,
+            false,
+        )
+    })?;
+
+    let (ws, abs) = resolve_active(state, &rel_path)?;
+    if !override_conflict && abs.exists() {
+        let disk_bytes = read_pptx_disk_bytes(&abs)?;
+        let disk_sha = sha256_hex(&disk_bytes);
+        if disk_sha != expected_sha {
+            return Err(IpcError::new(
+                "WS_SAVE_CONFLICT",
+                "磁盘上的演示文稿已被外部修改，已阻止覆盖",
+                false,
+                false,
+            ));
+        }
+    }
+
+    // Write unique temp file in same directory and atomically rename.
+    let dir = abs
+        .parent()
+        .ok_or_else(|| IpcError::new("WS_PATH_INVALID", "目标路径无父目录", false, false))?;
+    let tmp_name = format!(
+        ".{}.{}.tmp",
+        abs.file_name().and_then(|n| n.to_str()).unwrap_or("pptx"),
+        uuid::Uuid::new_v4()
+    );
+    let tmp_path = dir.join(tmp_name);
+    let io_err = |e: std::io::Error| IpcError::new("WS_IO_ERROR", &e.to_string(), true, false);
+    std::fs::write(&tmp_path, &out_bytes).map_err(io_err)?;
+    std::fs::rename(&tmp_path, &abs).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_path);
+        io_err(e)
+    })?;
+
+    let new_sha = sha256_hex(&out_bytes);
+    {
+        let conn = lock_db(state)?;
+        let doc = crate::types::DocRef {
+            workspace_id: ws.workspace_id.clone(),
+            doc_type: "pptx".to_owned(),
+            rel_path: rel_path.clone(),
+        };
+        workspace::timeline::record_save_node(&conn, &doc, &out_bytes).map_err(|e| {
+            IpcError::new(
+                "WS_DB_ERROR",
+                &format!("演示文稿已保存，但时间轴记录失败: {e}"),
+                true,
+                false,
+            )
+        })?;
+    }
+
+    let mut guard = pptx_sessions()
+        .lock()
+        .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+    let dirty = if let Some(managed) = guard.get_mut(&session_id) {
+        managed.base_sha256 = new_sha.clone();
+        managed.saved_revision = frozen_rev;
+        managed.session.revision() != managed.saved_revision
+    } else {
+        false
+    };
+
+    Ok(serde_json::json!({
+        "sessionId": session_id,
+        "savedRevision": frozen_rev,
+        "newBaseSha256": new_sha,
+        "dirty": dirty,
+    }))
+}
+
+pub(crate) fn route_pptx_close_session(
+    request: &CommandRequest,
+    _state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let session_id = str_param(request, "sessionId", "DOC_PPTX_SESSION_REQUIRED")?;
+    let mut guard = pptx_sessions()
+        .lock()
+        .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+    let existed = guard.remove(&session_id).is_some();
+    Ok(serde_json::json!({ "closed": existed }))
+}
+
+/// `doc.pptx_create_draft`: derive `{stem}.draft.pptx` (BPptx / TERM-DOC-006) from native `.pptx`
+/// without mutating the source file; refuses to overwrite an existing draft unless `overwrite=true`.
+pub(crate) fn route_pptx_create_draft(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    if !is_pptx_rel_path(&rel_path) {
+        return Err(IpcError::new(
+            "DOC_PPTX_UNSUPPORTED_FORMAT",
+            "仅支持从普通 .pptx 派生编辑草稿（*.draft.pptx）",
+            false,
+            false,
+        ));
+    }
+    if rel_path.to_ascii_lowercase().ends_with(".draft.pptx") {
+        return Err(IpcError::new(
+            "DOC_DRAFT_SOURCE_IS_BPPTX",
+            "当前文稿已是可编辑 BPptx 草稿，无需重复派生",
+            false,
+            false,
+        ));
+    }
+    let overwrite = bool_param(request, "overwrite", false);
+    let p = std::path::Path::new(&rel_path);
+    let stem = p
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| IpcError::new("DOC_PATH_INVALID", "无法解析文件名", false, false))?;
+    let parent = p
+        .parent()
+        .map(|x| x.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty());
+    let draft_rel = match parent {
+        Some(d) => format!("{d}/{stem}.draft.pptx"),
+        None => format!("{stem}.draft.pptx"),
+    };
+    let (_, abs_src) = resolve_active(state, &rel_path)?;
+    let (_, abs_draft) = resolve_active(state, &draft_rel)?;
+    if !abs_src.exists() {
+        return Err(IpcError::new("DOC_NOT_FOUND", "原演示文稿不存在", false, false));
+    }
+    if abs_draft.exists() && !overwrite {
+        return Ok(serde_json::json!({
+            "relPath": draft_rel,
+            "alreadyExisted": true,
+        }));
+    }
+    let bytes = read_pptx_disk_bytes(&abs_src)?;
+    crate::doc::pptx_validator::validate_pptx_bytes(&bytes)
+        .into_result()
+        .map_err(|e| {
+            IpcError::new(
+                "DOC_OOXML_VALIDATION_FAILED",
+                &format!("源 PPTX 结构校验失败，无法创建编辑草稿: {e}"),
+                false,
+                false,
+            )
+        })?;
+    workspace::save::save_atomic(&abs_draft, &bytes)?;
+    Ok(serde_json::json!({
+        "relPath": draft_rel,
+        "alreadyExisted": false,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc::pptx_session::Session;
+
+    #[test]
+    fn real_sample_chart_f64_dual_part_roundtrip_via_persistent_ref() {
+        let sample_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../pptx-preview-samples/商务汇报.pptx");
+        if !sample_path.exists() {
+            return;
+        }
+        let orig_bytes = std::fs::read(&sample_path).expect("read sample pptx");
+        let mut session = Session::open(orig_bytes).expect("open sample");
+        let proj = session.project().expect("project sample");
+        assert!(proj.slides.len() >= 14);
+        let slide14 = &proj.slides[13];
+        let chart_obj = slide14
+            .objects
+            .iter()
+            .find(|o| o.ref_id.kind == "chart" && o.ref_id.shape_id == "54")
+            .expect("locate chart 54 on slide 14 via persistent ref");
+        assert!(!chart_obj.ref_id.group_path.is_empty());
+
+        let outcome = session
+            .apply_ops(
+                0,
+                &[PptxOp::SetChartPoint {
+                    target: chart_obj.ref_id.clone(),
+                    series_index: 0,
+                    point_index: 0,
+                    expected_value: 5.0,
+                    new_value: 8.5,
+                }],
+            )
+            .expect("update chart point to 8.5");
+        assert_eq!(outcome.revision, 1);
+
+        let (_, saved_bytes) = session.save_snapshot().expect("snapshot");
+        let mut reopened = Session::open(saved_bytes).expect("reopen saved");
+        // Verify both cache and embedded workbook now expect 8.5
+        reopened
+            .apply_ops(
+                0,
+                &[PptxOp::SetChartPoint {
+                    target: chart_obj.ref_id.clone(),
+                    series_index: 0,
+                    point_index: 0,
+                    expected_value: 8.5,
+                    new_value: 5.0,
+                }],
+            )
+            .expect("revert chart point back to 5.0");
+    }
+
+    #[test]
+    fn route_lifecycle_create_edit_save_conflict_and_close() {
+        let dir = std::env::temp_dir().join(format!("binder-pptx-route-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut conn = crate::db::open_and_migrate(&dir.join("ws.db")).unwrap();
+        let ws_id = crate::workspace::lifecycle::open_workspace(&mut conn, dir.to_str().unwrap())
+            .unwrap()
+            .workspace_id;
+        let state = AppState {
+            db: std::sync::Arc::new(Mutex::new(conn)),
+            registry: build_registry(),
+            assist_terminals: std::sync::Arc::new(Mutex::new(HashMap::new())),
+            active_agent_turns: std::sync::Arc::new(Mutex::new(HashMap::new())),
+        };
+        let req = |cmd: &str, params: serde_json::Value| CommandRequest {
+            command: cmd.to_owned(),
+            correlation_id: "test".to_owned(),
+            params,
+        };
+
+        // Create blank
+        let created = route_pptx_create_blank(
+            &req("doc.pptx_create_blank", serde_json::json!({ "relPath": "demo.pptx" })),
+            &state,
+        )
+        .expect("create blank");
+        let sid = created["sessionId"].as_str().unwrap().to_owned();
+        assert_eq!(created["workspaceId"].as_str().unwrap(), ws_id);
+        let title_ref = created["projection"]["slides"][0]["objects"][0]["refId"].clone();
+
+        // Apply op
+        let edited = route_pptx_apply_ops(
+            &req(
+                "doc.pptx_apply_ops",
+                serde_json::json!({
+                    "sessionId": sid,
+                    "expectedRevision": 0,
+                    "ops": [{
+                        "kind": "set_text",
+                        "target": title_ref,
+                        "expectedText": "演示文稿标题",
+                        "newText": "新标题"
+                    }]
+                }),
+            ),
+            &state,
+        )
+        .expect("apply edit");
+        assert_eq!(edited["revision"].as_u64(), Some(1));
+        assert_eq!(edited["dirty"].as_bool(), Some(true));
+
+        // Render bytes
+        let render = route_pptx_get_render_bytes(
+            &req("doc.pptx_get_render_bytes", serde_json::json!({ "sessionId": sid })),
+            &state,
+        )
+        .expect("render bytes");
+        assert!(!render["bytesBase64"].as_str().unwrap().is_empty());
+
+        // Save cleanly
+        let saved = route_pptx_save_session(
+            &req("doc.pptx_save_session", serde_json::json!({ "sessionId": sid })),
+            &state,
+        )
+        .expect("save session");
+        assert_eq!(saved["dirty"].as_bool(), Some(false));
+
+        // Simulate external disk modification -> must block silent overwrite
+        std::fs::write(dir.join("demo.pptx"), b"external-change").unwrap();
+        let conflict = route_pptx_save_session(
+            &req("doc.pptx_save_session", serde_json::json!({ "sessionId": sid })),
+            &state,
+        );
+        assert_eq!(conflict.unwrap_err().code, "WS_SAVE_CONFLICT");
+
+        // Close
+        let closed = route_pptx_close_session(
+            &req("doc.pptx_close_session", serde_json::json!({ "sessionId": sid })),
+            &state,
+        )
+        .expect("close");
+        assert_eq!(closed["closed"].as_bool(), Some(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

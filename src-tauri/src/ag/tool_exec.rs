@@ -1441,6 +1441,9 @@ pub(super) fn exec_core_workspace_read_tool(
         }
         "read_doc" => {
             let rel = path_arg(args, "read_doc")?;
+            if rel.to_ascii_lowercase().ends_with(".pptx") {
+                return crate::doc::pptx_agent::read_pptx_for_ag(ctx.root(), &rel, args);
+            }
             let snapshot = ctx.snapshot(&rel)?;
             verify_read_version(args, &snapshot)?;
             if args.get("blocks").is_none()

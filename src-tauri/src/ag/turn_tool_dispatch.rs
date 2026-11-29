@@ -259,6 +259,24 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     _ => facts.params,
                 };
                 // V2 副本拆门禁 #4: 允许模型直接提议修改（不再硬拦 AG_CURRENT_DOC_READ_REQUIRED）。
+                if params.get("operation").and_then(|v| v.as_str()) == Some("slide_ops") {
+                    match crate::doc::pptx_agent::execute_ag_slide_ops(
+                        facts.state,
+                        app,
+                        &facts.capability_identity.turn_id,
+                        &facts.call.id,
+                        params,
+                    ) {
+                        Ok(payload_json) => (payload_json, true),
+                        Err(error) => {
+                            execution_failure = Some(error.clone());
+                            (
+                                format!("PPTX 批次操作失败：[{}] {}", error.code, error.message),
+                                false,
+                            )
+                        }
+                    }
+                } else {
                 let guarded_result = execute_proposal(
                     (*facts.state).clone(),
                     (*app).clone(),
@@ -377,6 +395,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                             (format!("生成修改建议失败：{}", e.message), false)
                         }
                     }
+                }
             }
             // 只读工具：经 WS/KB 执行（限 active workspace）。
             ag::tool::ToolDecision::Allow => match facts.ws_root {

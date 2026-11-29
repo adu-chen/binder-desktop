@@ -1,5 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { openPptxPackage } from "../../services/docService";
+import {
+  agentListPptxCards,
+  agentReproposePptxCard,
+  agentResolvePptxCard,
+  type PptxReviewCard,
+} from "../../services/docServicePptx";
 import {
   getExternalSessionVersion,
   isExternalSessionSaving,
@@ -98,8 +105,52 @@ export function PptxEditor({ path }: { path: string }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [zoom, setZoom] = useState<number>(ZOOM.default);
   const [reloadToken, setReloadToken] = useState(0);
+  const [reviewCards, setReviewCards] = useState<PptxReviewCard[]>([]);
 
   const saving = isExternalSessionSaving(path);
+
+  const refreshReviewCards = useCallback(async () => {
+    try {
+      const cards = await agentListPptxCards(path);
+      setReviewCards(cards);
+    } catch {
+      /* ignore when workspace not ready */
+    }
+  }, [path]);
+
+  useEffect(() => {
+    void refreshReviewCards();
+  }, [refreshReviewCards, reloadToken]);
+
+  useEffect(() => {
+    let alive = true;
+    let unlistenSession: (() => void) | undefined;
+    let unlistenReview: (() => void) | undefined;
+    void listen<{ relPath?: string }>("pptx-session-updated", (ev) => {
+      if (!alive || ev.payload?.relPath !== path) return;
+      setReloadToken((n) => n + 1);
+      void refreshReviewCards();
+    })
+      .then((fn) => {
+        if (alive) unlistenSession = fn;
+        else fn();
+      })
+      .catch(() => {});
+    void listen<{ relPath?: string }>("pptx-review-updated", (ev) => {
+      if (!alive || ev.payload?.relPath !== path) return;
+      void refreshReviewCards();
+    })
+      .then((fn) => {
+        if (alive) unlistenReview = fn;
+        else fn();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      unlistenSession?.();
+      unlistenReview?.();
+    };
+  }, [path, refreshReviewCards]);
 
   useEffect(() => {
     const onDocRestored = (event: Event) => {
@@ -330,6 +381,75 @@ export function PptxEditor({ path }: { path: string }) {
           {errorMsg}
         </div>
       )}
+
+      {reviewCards
+        .filter((c) => c.status === "pending" || (c.status === "expired" && !c.successorDiffId))
+        .slice(0, 1)
+        .map((card) => (
+          <div
+            key={card.diffId}
+            data-testid="pptx-review-banner"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "6px 12px",
+              fontSize: "12px",
+              background: card.status === "pending" ? "#eff6ff" : "#fefce8",
+              borderBottom: "1px solid var(--border, #e5e7eb)",
+            }}
+          >
+            <span>
+              {card.status === "pending"
+                ? `代理修改待裁决（${card.summary.batchCount ?? 1} 批 / ${card.summary.opCount ?? 1} 项操作）`
+                : "检测到异常退出遗留的未裁决代理修改"}
+            </span>
+            {card.status === "pending" ? (
+              <>
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-card-accept-btn"
+                  onClick={() =>
+                    void agentResolvePptxCard(card.diffId, "accept")
+                      .then(() => refreshReviewCards())
+                      .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "接受失败"))
+                  }
+                >
+                  接受
+                </button>
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  data-testid="pptx-card-reject-btn"
+                  onClick={() =>
+                    void agentResolvePptxCard(card.diffId, "reject")
+                      .then(() => {
+                        setReloadToken((n) => n + 1);
+                        return refreshReviewCards();
+                      })
+                      .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "拒绝失败"))
+                  }
+                >
+                  拒绝
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="ed-tb-btn"
+                data-testid="pptx-card-repropose-btn"
+                onClick={() =>
+                  void agentReproposePptxCard(card.diffId)
+                    .then(() => refreshReviewCards())
+                    .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "重新提案失败"))
+                }
+              >
+                重新提案
+              </button>
+            )}
+          </div>
+        ))}
 
       <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
         {loading ? (

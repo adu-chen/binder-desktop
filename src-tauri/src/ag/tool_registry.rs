@@ -692,9 +692,26 @@ pub fn validate_requested_tool_for_grant(
                     | "style_ops"
                     | "table_ops"
                     | "image_ops"
+                    | "slide_ops"
             )
         ) {
             return ToolDecision::Reject("propose_edit.operation 未注册或缺失".to_string());
+        }
+        if operation == Some("slide_ops") {
+            if !target.to_ascii_lowercase().ends_with(".pptx") {
+                return ToolDecision::Reject(
+                    "propose_edit(slide_ops) 仅支持普通 .pptx 演示文稿".to_string(),
+                );
+            }
+            if params
+                .get("ops")
+                .and_then(|v| v.as_array())
+                .is_none_or(|arr| arr.is_empty())
+            {
+                return ToolDecision::Reject(
+                    "propose_edit(slide_ops) 缺少非空 ops 数组".to_string(),
+                );
+            }
         }
         match operation {
             Some("replace_block") => {

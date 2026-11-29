@@ -1,0 +1,269 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/**
+ * PPTX 编辑会话前端服务（SYS-I-P-06 §4 · 路线 A 纯 Rust DOC 增量引擎）。
+ * 所有编辑操作经 Rust `doc.pptx_*` 统一执行器原子应用，前端仅持有投影与渲染视图。
+ */
+
+interface CommandResponse<T> {
+  correlation_id: string;
+  result?: T;
+  error?: { code: string; message: string; retriable: boolean; reauth_required: boolean };
+}
+
+let seq = 0;
+async function callPptxCommand<T>(command: string, params: Record<string, unknown>): Promise<T> {
+  const request = { command, correlation_id: `pptx-${Date.now()}-${(seq += 1)}`, params };
+  const response = await invoke<CommandResponse<T>>("dispatch", { request });
+  if (response.error) throw response.error;
+  if (response.result === undefined) {
+    throw { code: "IPC_EMPTY_RESULT", message: `${command} 无返回`, retriable: false, reauth_required: false };
+  }
+  return response.result;
+}
+
+export interface SlideObjectRef {
+  slidePart: string;
+  shapeId: string;
+  creationId?: string;
+  groupPath: string[];
+  kind: string;
+}
+
+export interface SlideObjectProjection {
+  refId: SlideObjectRef;
+  name: string;
+  x: number;
+  y: number;
+  cx: number;
+  cy: number;
+  rot: number;
+  text: string | null;
+  capabilities: string[];
+  objectHash: string;
+}
+
+export interface SlideProjection {
+  slideIndex: number;
+  slidePart: string;
+  title: string;
+  notesText: string;
+  objects: SlideObjectProjection[];
+}
+
+export interface DeckProjection {
+  slideWidthEmu: number;
+  slideHeightEmu: number;
+  slides: SlideProjection[];
+}
+
+export interface PptxSessionSnapshot {
+  sessionId: string;
+  workspaceId: string;
+  relPath: string;
+  revision: number;
+  savedRevision: number;
+  dirty: boolean;
+  baseSha256: string;
+  undoDepth: number;
+  redoDepth: number;
+  affectedSlideParts: string[];
+  projection: DeckProjection;
+}
+
+export type PptxOp =
+  | { kind: "set_text"; target: SlideObjectRef; expectedText?: string; newText: string }
+  | {
+      kind: "set_text_style";
+      target: SlideObjectRef;
+      fontSizePt?: number;
+      colorHex?: string;
+      bold?: boolean;
+      italic?: boolean;
+      align?: "l" | "ctr" | "r" | "just";
+    }
+  | {
+      kind: "insert_picture";
+      slidePart: string;
+      sourceRelPath: string;
+      x: number;
+      y: number;
+      cx: number;
+      cy: number;
+    }
+  | { kind: "set_geometry"; target: SlideObjectRef; x: number; y: number; cx: number; cy: number; rot?: number }
+  | { kind: "insert_textbox"; slidePart: string; x: number; y: number; cx: number; cy: number; text: string }
+  | {
+      kind: "insert_shape";
+      slidePart: string;
+      preset: "rect" | "roundRect" | "ellipse" | "rightArrow" | "line";
+      x: number;
+      y: number;
+      cx: number;
+      cy: number;
+      text?: string;
+      fillHex?: string;
+      strokeHex?: string;
+    }
+  | { kind: "delete_object"; target: SlideObjectRef }
+  | { kind: "set_table_cell"; target: SlideObjectRef; row: number; col: number; expectedText?: string; newText: string }
+  | {
+      kind: "set_chart_point";
+      target: SlideObjectRef;
+      seriesIndex: number;
+      pointIndex: number;
+      expectedValue: number;
+      newValue: number;
+    }
+  | { kind: "add_slide"; insertAfterSlidePart?: string }
+  | { kind: "duplicate_slide"; slidePart: string }
+  | { kind: "delete_slide"; slidePart: string }
+  | { kind: "reorder_slides"; orderedSlideParts: string[] }
+  | { kind: "set_slide_notes"; slidePart: string; text: string };
+
+export interface PptxSaveResult {
+  sessionId: string;
+  savedRevision: number;
+  newBaseSha256: string;
+  dirty: boolean;
+}
+
+export function isEditablePptxPath(relPath: string): boolean {
+  return relPath.toLowerCase().endsWith(".draft.pptx");
+}
+
+export async function createPptxDraft(
+  relPath: string,
+  overwrite = false,
+): Promise<{ relPath: string; alreadyExisted: boolean }> {
+  return callPptxCommand<{ relPath: string; alreadyExisted: boolean }>("doc.pptx_create_draft", {
+    relPath,
+    overwrite,
+  });
+}
+
+export async function openPptxSession(relPath: string): Promise<PptxSessionSnapshot> {
+  return callPptxCommand<PptxSessionSnapshot>("doc.pptx_open_session", { relPath });
+}
+
+export async function createBlankPptx(relPath: string): Promise<PptxSessionSnapshot> {
+  return callPptxCommand<PptxSessionSnapshot>("doc.pptx_create_blank", { relPath });
+}
+
+export async function applyPptxOps(
+  sessionId: string,
+  expectedRevision: number,
+  ops: PptxOp[],
+): Promise<PptxSessionSnapshot> {
+  return callPptxCommand<PptxSessionSnapshot>("doc.pptx_apply_ops", {
+    sessionId,
+    expectedRevision,
+    ops,
+  });
+}
+
+export async function undoPptx(sessionId: string): Promise<PptxSessionSnapshot> {
+  return callPptxCommand<PptxSessionSnapshot>("doc.pptx_undo", { sessionId });
+}
+
+export async function redoPptx(sessionId: string): Promise<PptxSessionSnapshot> {
+  return callPptxCommand<PptxSessionSnapshot>("doc.pptx_redo", { sessionId });
+}
+
+export async function getPptxRenderBytes(sessionId: string): Promise<{ revision: number; bytes: Uint8Array }> {
+  const res = await callPptxCommand<{ sessionId: string; revision: number; bytesBase64: string }>(
+    "doc.pptx_get_render_bytes",
+    { sessionId },
+  );
+  const bin = atob(res.bytesBase64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return { revision: res.revision, bytes };
+}
+
+export async function savePptxSession(
+  sessionId: string,
+  overrideConflict = false,
+): Promise<PptxSaveResult> {
+  return callPptxCommand<PptxSaveResult>("doc.pptx_save_session", {
+    sessionId,
+    overrideConflict,
+  });
+}
+
+export async function closePptxSession(sessionId: string): Promise<void> {
+  await callPptxCommand("doc.pptx_close_session", { sessionId });
+}
+
+export async function agentReadPptx(
+  relPath: string,
+  opts?: { slidePart?: string; slideIndex?: number },
+): Promise<Record<string, unknown>> {
+  return callPptxCommand("doc.pptx_agent_read", { relPath, ...opts });
+}
+
+export async function agentSubmitPptxBatch(
+  relPath: string,
+  turnId: string,
+  requestKey: string,
+  ops: PptxOp[],
+): Promise<{
+  idempotentReplay: boolean;
+  turnId: string;
+  relPath: string;
+  batchSeq: number;
+  revision: number;
+  affectedSlideParts: string[];
+}> {
+  return callPptxCommand("doc.pptx_agent_submit_batch", {
+    relPath,
+    turnId,
+    requestKey,
+    ops,
+  });
+}
+
+export async function agentFinalizePptxTurn(
+  relPath: string,
+  turnId: string,
+  reason: "completed" | "cancelled" | "interrupted" = "completed",
+): Promise<{ cardCreated: boolean; diffId?: string; summary?: Record<string, unknown> }> {
+  return callPptxCommand("doc.pptx_agent_finalize_turn", { relPath, turnId, reason });
+}
+
+export async function agentResolvePptxCard(
+  diffId: string,
+  decision: "accept" | "reject",
+): Promise<{ diffId: string; state: string; effectStatus?: string; mode: string }> {
+  return callPptxCommand("doc.pptx_agent_resolve_card", { diffId, decision });
+}
+
+export async function agentReproposePptxCard(
+  sourceDiffId: string,
+  turnId?: string,
+): Promise<{ idempotentReplay: boolean; sourceDiffId: string; diffId: string; relPath: string }> {
+  return callPptxCommand("doc.pptx_agent_repropose", { sourceDiffId, turnId });
+}
+
+export interface PptxReviewCard {
+  diffId: string;
+  sourceDiffId?: string | null;
+  successorDiffId?: string | null;
+  turnId: string;
+  status: "pending" | "expired";
+  summary: {
+    batchCount?: number;
+    opCount?: number;
+    affectedSlideParts?: string[];
+    reason?: string;
+  };
+}
+
+export async function agentListPptxCards(relPath: string): Promise<PptxReviewCard[]> {
+  const res = await callPptxCommand<{ cards: PptxReviewCard[] }>("doc.pptx_agent_list_cards", {
+    relPath,
+  });
+  return res.cards ?? [];
+}

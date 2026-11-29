@@ -532,6 +532,21 @@ const MIGRATIONS: &[Migration] = &[
         sql: "ALTER TABLE ed_session_snapshots ADD COLUMN session_mode TEXT NOT NULL DEFAULT 'ui_tab';
               ALTER TABLE diff_payloads ADD COLUMN base_disk_hash TEXT;",
     },
+    Migration {
+        version: 25,
+        // SYS-I-P-06 W4/W5：正式 PPTX 按轮多批聚合裁决与异常退出后显式重新提案记录（冻结 PptxOp 数组 schema）。
+        sql: "CREATE TABLE IF NOT EXISTS pptx_review_ops (
+            diff_id TEXT PRIMARY KEY REFERENCES pending_diffs(diff_id) ON DELETE CASCADE,
+            source_diff_id TEXT UNIQUE REFERENCES pptx_review_ops(diff_id) ON DELETE SET NULL,
+            workspace_id TEXT NOT NULL,
+            rel_path TEXT NOT NULL,
+            turn_id TEXT NOT NULL,
+            base_sha256 TEXT NOT NULL,
+            ops_json TEXT NOT NULL,
+            summary_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );",
+    },
 ];
 
 fn now_millis() -> i64 {
