@@ -119,13 +119,16 @@ export function createPaginationFlowPlanner(
                 return row;
               })
             : undefined;
+        const secIdx = Math.max(
+          0,
+          metadata?.sections.findIndex((s) => s.id === b.sectionId) ?? 0,
+        );
+        const isMultiColSec = (metadata?.sections[secIdx]?.settings?.columns ?? 1) > 1;
+        const blockHeight = top - start;
         return {
           top: start,
-          height: top - start,
-          section: Math.max(
-            0,
-            metadata?.sections.findIndex((s) => s.id === b.sectionId) ?? 0,
-          ),
+          height: blockHeight,
+          section: secIdx,
           innerBreaks: b.forcedLinePositions
             ?.map((pos) => {
               let y = 0;
@@ -135,11 +138,13 @@ export function createPaginationFlowPlanner(
               }
               return -1;
             })
-            .filter((y) => y > 0 && y < top - start),
+            .filter((y) => y > 0 && y < blockHeight),
           breakBefore: b.breakBefore,
           breakAfter: b.breakAfter,
           keepNext: b.keepNext,
-          keepLines: b.keepLines,
+          // 多栏节内单段高度未超栏高时按整段换栏/换页，避免在多栏末列段内插入带负 margin-top 的
+          // rm-page-gap-inline 触发 CSS 父段零高度钳位，进而导致下一页顶部幽灵空白与跨页错位。
+          keepLines: b.keepLines || (isMultiColSec && b.kind === "paragraph" && blockHeight <= budget),
           ...(metadata
             ? { widowControl: b.widowControl }
             : { widowControl: false, splitMinLines: 1 }),
@@ -215,7 +220,7 @@ export function createPaginationFlowPlanner(
                   f.top < column.end - 0.01,
               );
               if (!selected.length) continue;
-              if (block.kind === "paragraph" && block.endPos) {
+              if (block.kind === "paragraph" && block.endPos && selected.length < block.fragments.length) {
                 const first = selected[0].fragment,
                   last = selected[selected.length - 1].fragment;
                 const next = block.fragments[last.lineIndex + 1];

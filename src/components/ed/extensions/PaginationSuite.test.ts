@@ -1173,7 +1173,7 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
     expect(clearedPara.nextActiveFloatBottom).toBe(0);
   });
 
-  it("normalizeEditorLayoutMetadata 将编辑态多栏节归一化为单栏且不修改原始多栏元数据", async () => {
+  it("多栏节保留真实 columns=2，且短段整段换栏/换页避免产生段内负压缩页缝，整段右栏使用块级 placement", async () => {
     const { normalizeEditorLayoutMetadata } = await import("./Pagination");
     const variants = { default: null, first: null, even: null };
     const baseSettings = {
@@ -1183,34 +1183,17 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
       marginRightMm: 25.4,
       marginBottomMm: 25.4,
       marginLeftMm: 25.4,
-      columns: 1 as 1 | 2 | 3,
+      columns: 2 as 1 | 2 | 3,
     };
-    const orig = {
+    const meta = {
       schemaVersion: 1 as const,
       evenAndOddHeaders: false,
       sections: [
         {
           id: "section-0",
           startIndex: 0,
-          endIndex: 5,
-          settings: { ...baseSettings, columns: 1 as const },
-          pageWidth: 11906,
-          pageHeight: 16838,
-          headerDistance: 720,
-          footerDistance: 720,
-          titlePage: false,
-          startType: "nextPage",
-          pageNumberStart: null,
-          pageNumberFormat: "decimal",
-          headers: variants,
-          footers: variants,
-        },
-        {
-          id: "section-1",
-          startIndex: 6,
           endIndex: null,
-          settings: { ...baseSettings, columns: 2 as const },
-          columnWidths: [4000, 4000],
+          settings: baseSettings,
           pageWidth: 11906,
           pageHeight: 16838,
           headerDistance: 720,
@@ -1224,12 +1207,33 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
         },
       ],
     };
-    const normalized = normalizeEditorLayoutMetadata(orig)!;
-    expect(normalized.sections[1].settings.columns).toBe(1);
-    expect(normalized.sections[1].columnWidths).toBeUndefined();
-    // 原始元数据保持 columns=2，保证写回与预览无损
-    expect(orig.sections[1].settings.columns).toBe(2);
-    expect(orig.sections[1].columnWidths).toEqual([4000, 4000]);
+    expect(normalizeEditorLayoutMetadata(meta)?.sections[0].settings.columns).toBe(2);
+
+    // 构造多段多栏流：每段 3 行 × 40px = 120px，18 段超出单页双栏容量 → 触发换页
+    const planner = createPaginationFlowPlanner(930, meta);
+    let pos = 0;
+    for (let i = 0; i < 18; i += 1) {
+      const startPos = pos;
+      const endPos = pos + 30;
+      planner.append({
+        blockPos: startPos,
+        endPos,
+        sectionId: "section-0",
+        kind: "paragraph",
+        fragments: [
+          { pos: startPos, height: 40, kind: "block", blockPos: startPos, lineIndex: 0, lineCount: 3 },
+          { pos: startPos + 10, height: 40, kind: "paragraph-line", blockPos: startPos, lineIndex: 1, lineCount: 3 },
+          { pos: startPos + 20, height: 40, kind: "paragraph-line", blockPos: startPos, lineIndex: 2, lineCount: 3 },
+        ],
+      });
+      pos = endPos;
+    }
+    const plan = planner.finish();
+    // 1) 真实双栏必须产生右栏块级 placements（inline=false, dx > 0）
+    expect((plan.placements ?? []).some((p) => !p.inline && p.dx > 0)).toBe(true);
+    // 2) 多栏换页全部落在块边界（block），不产生会触发 CSS 零高度钳位的 paragraph-line 页缝
+    expect(plan.breaks.length).toBeGreaterThan(0);
+    expect(plan.breaks.every((b) => b.kind === "block")).toBe(true);
   });
 
   it("syncPageBackdropsToRealGaps 按真实分页缝 DOM 闭环校准纸张、页眉与页脚位置，消除跨页累积漂移", async () => {

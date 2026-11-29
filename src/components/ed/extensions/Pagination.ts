@@ -104,30 +104,13 @@ function measuredSectionIds(blocks: ReturnType<typeof flattenBlocks>, metadata: 
 }
 
 /**
- * 编辑态版面规范化（方案 A）：
- * 对多栏分节（columns > 1）在编辑态统一按单栏流式排布，彻底消除脆弱的
- * `position:relative + margin-top:-compression` 负边距跨页漂移与截断；
- * 原始 DocumentLayoutMetadata（含 columns 与 sectPr）保持不动，保存时 100% 无损写回，
- * 预览端（PRV）仍完整渲染真实多栏。
+ * 编辑态版面透传：保留真实多栏与混排纸张配置；多栏跨页稳定性由 editorAdapter 的
+ * 块级换栏/换页（keepLines）+ 闭环纸张校准（syncPageBackdropsToRealGaps）共同保证。
  */
 export function normalizeEditorLayoutMetadata(
   metadata: DocumentLayoutMetadata | undefined,
 ): DocumentLayoutMetadata | undefined {
-  if (!metadata) return undefined;
-  const hasMultiCol = metadata.sections.some((s) => (s.settings?.columns ?? 1) > 1);
-  if (!hasMultiCol) return metadata;
-  return {
-    ...metadata,
-    sections: metadata.sections.map((s) =>
-      (s.settings?.columns ?? 1) > 1
-        ? {
-            ...s,
-            columnWidths: undefined,
-            settings: { ...s.settings, columns: 1 },
-          }
-        : s,
-    ),
-  };
+  return metadata;
 }
 
 function sectionGeometryDecorations(doc: PMNode, metadata?: DocumentLayoutMetadata): DecorationSet {
