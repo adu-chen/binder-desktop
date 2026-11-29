@@ -677,6 +677,18 @@ impl Drop for AgentTurnEffectLease {
     }
 }
 
+pub(super) fn turn_has_effect_in_flight(state: &AppState, session_id: &str, turn_id: &str) -> bool {
+    state
+        .active_agent_turns
+        .lock()
+        .map(|turns| {
+            turns.get(session_id).is_some_and(|a| {
+                a.turn_id == turn_id && a.effects_in_flight.load(Ordering::Acquire) > 0
+            })
+        })
+        .unwrap_or(true)
+}
+
 pub(super) fn lock_agent_turn_effect(
     state: &AppState,
     session_id: &str,

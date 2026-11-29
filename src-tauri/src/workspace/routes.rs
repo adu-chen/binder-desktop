@@ -1856,9 +1856,22 @@ pub(crate) fn route_plan_workspace_operation(
     request: &CommandRequest,
     state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
-    plan_workspace_operation_with_prepare(request, state, |ws, intents, task, turn, content| {
-        workspace::operation::prepare_operation(ws, intents, task, turn, content)
-    })
+    route_plan_workspace_operation_with_boundary(request, state, None)
+}
+
+pub(crate) fn route_plan_workspace_operation_with_boundary(
+    request: &CommandRequest,
+    state: &AppState,
+    effect_boundary: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<serde_json::Value, IpcError> {
+    plan_workspace_operation_with_prepare_and_boundary(
+        request,
+        state,
+        |ws, intents, task, turn, content| {
+            workspace::operation::prepare_operation(ws, intents, task, turn, content)
+        },
+        effect_boundary,
+    )
 }
 
 pub(crate) fn plan_workspace_operation_with_prepare(
@@ -1871,6 +1884,21 @@ pub(crate) fn plan_workspace_operation_with_prepare(
         Option<&str>,
         Option<&str>,
     ) -> Result<workspace::operation::PreparedOperationPlan, IpcError>,
+) -> Result<serde_json::Value, IpcError> {
+    plan_workspace_operation_with_prepare_and_boundary(request, state, prepare, None)
+}
+
+pub(crate) fn plan_workspace_operation_with_prepare_and_boundary(
+    request: &CommandRequest,
+    state: &AppState,
+    prepare: impl FnOnce(
+        &crate::types::WorkspaceRef,
+        &[workspace::operation::WorkspaceOperationIntent],
+        Option<&str>,
+        Option<&str>,
+        Option<&str>,
+    ) -> Result<workspace::operation::PreparedOperationPlan, IpcError>,
+    effect_boundary: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<serde_json::Value, IpcError> {
     let ws = active_ws(state)?;
     let task_run_id = str_param(request, "taskRunId", "AG_TASK_RUN_ID_REQUIRED")?;
@@ -2142,6 +2170,9 @@ pub(crate) fn plan_workspace_operation_with_prepare(
             .map_err(|error| {
                 IpcError::new("WS_OPERATION_DB_ERROR", &error.to_string(), true, false)
             })?;
+    if let Some(boundary) = effect_boundary {
+        boundary.store(true, std::sync::atomic::Ordering::Release);
+    }
     tx.commit()
         .map_err(|error| IpcError::new("WS_OPERATION_DB_ERROR", &error.to_string(), true, false))?;
     eprintln!(

@@ -387,6 +387,29 @@ function projectTaskStep(step: TaskStepDto) {
   };
 }
 
+export interface UnresolvedEffectBlocker {
+  workspaceId: string;
+  sessionId: string;
+  turnId: string;
+  toolCallId: string;
+  toolName: string;
+  phase: string;
+  failureCode?: string | null;
+}
+
+/** 列出阻塞当前 workspace 写入的未结算/效果未知能力（只读）。 */
+export async function listUnresolvedEffects(): Promise<UnresolvedEffectBlocker[]> {
+  return dispatchCall<UnresolvedEffectBlocker[]>("ag.list_unresolved_effects", {});
+}
+
+/** 人工核对工作区后解除历史未结算阻塞；不重放任何操作。返回已解除数量。 */
+export async function acknowledgeEffects(
+  keys?: Array<{ sessionId: string; turnId: string; toolCallId: string }>,
+): Promise<number> {
+  const r = await dispatchCall<{ acknowledged: number }>("ag.acknowledge_effects", keys ? { keys } : {});
+  return r.acknowledged;
+}
+
 /** 查询会话受限任务实例（SM-AG-04 状态/步骤，倒序）；映射为 TaskRunView 投影到 agStore。 */
 export async function listSessionTaskRuns(sessionId: string): Promise<TaskRunView[]> {
   const runs = await dispatchCall<TaskRunDto[]>("ag.list_task_runs", { sessionId });

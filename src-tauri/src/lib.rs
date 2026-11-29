@@ -294,6 +294,8 @@ fn build_registry() -> CommandRegistry {
     reg.register("ag.delete_session");
     // AG-1.0-IMP-TASKRUN-UI-01：按会话列受限任务实例（SM-AG-04 状态/步骤，前端会话摘要呈现）。
     reg.register("ag.list_task_runs");
+    reg.register("ag.list_unresolved_effects");
+    reg.register("ag.acknowledge_effects");
     // AG-1.0-TASKRUN-REWORK-IMP-RUNTIME-01：任务级裁决（DecisionRequest，三层分离）。
     reg.register("ag.propose_decision");
     reg.register("ag.resolve_decision");
@@ -488,6 +490,12 @@ fn dispatch(
             "ag.list_turns" => route_list_agent_turns(&request, &state),
             "ag.list_turn_events" => {
                 ag::history_routes::route_list_agent_turn_events(&request, &state)
+            }
+            "ag.list_unresolved_effects" => {
+                ag::history_routes::route_list_unresolved_effects(&state)
+            }
+            "ag.acknowledge_effects" => {
+                ag::history_routes::route_acknowledge_effects(&request, &state)
             }
             "ag.list_task_runs" => route_list_agent_task_runs(&request, &state),
             "ag.propose_decision" => route_propose_decision(&request, &state),

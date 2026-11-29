@@ -98,17 +98,64 @@ pub(super) fn facts(
     Ok(facts)
 }
 
-fn start_fact(conn: &Connection, identity: &ToolCallReceiptIdentityV1) -> Result<(), IpcError> {
-    let owns: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_turns WHERE workspace_id=?1 AND session_id=?2 AND turn_id=?3 AND status NOT IN ('completed','error','cancelled','gate_rejected'))", params![identity.workspace_id,identity.session_id,identity.turn_id], |row| row.get(0)).map_err(db_error)?;
-    if !owns {
-        return Err(IpcError::new(
-            "AG_TURN_CANCELLED",
-            "回合已结束，能力未启动",
-            false,
-            false,
-        ));
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PendingEffectBlocker {
+    pub workspace_id: String,
+    pub session_id: String,
+    pub turn_id: String,
+    pub tool_call_id: String,
+    pub tool_name: String,
+    pub phase: String,
+    pub failure_code: Option<String>,
+    pub references: Vec<ToolCallReceiptReferenceV1>,
+}
+
+fn ack_key(workspace_id: &str, session_id: &str, turn_id: &str, tool_call_id: &str) -> String {
+    format!(
+        "ag-effect-ack:{}",
+        serde_json::to_string(&(workspace_id, session_id, turn_id, tool_call_id))
+            .expect("string identity")
+    )
+}
+
+fn acknowledged_effect_keys(
+    conn: &Connection,
+    workspace_id: &str,
+) -> rusqlite::Result<std::collections::HashSet<(String, String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT payload_json FROM agent_turn_payloads WHERE workspace_id=?1 AND payload_ref LIKE 'ag-effect-ack:%'",
+    )?;
+    let rows = stmt.query_map([workspace_id], |row| row.get::<_, String>(0))?;
+    let mut acked = std::collections::HashSet::new();
+    for row in rows {
+        let val: serde_json::Value = match serde_json::from_str(&row?) {
+            Ok(val) => val,
+            Err(_) => continue,
+        };
+        let Some(ws) = val.get("workspaceId").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if ws != workspace_id {
+            continue;
+        }
+        if let (Some(session), Some(turn), Some(call)) = (
+            val.get("sessionId").and_then(|v| v.as_str()),
+            val.get("turnId").and_then(|v| v.as_str()),
+            val.get("toolCallId").and_then(|v| v.as_str()),
+        ) {
+            acked.insert((session.to_string(), turn.to_string(), call.to_string()));
+        }
     }
-    let previous = facts(conn, &identity.workspace_id, None).map_err(db_error)?;
+    Ok(acked)
+}
+
+pub(super) fn list_unresolved_effects(
+    conn: &Connection,
+    workspace_id: &str,
+) -> rusqlite::Result<Vec<PendingEffectBlocker>> {
+    let previous = facts(conn, workspace_id, None)?;
+    let acked = acknowledged_effect_keys(conn, workspace_id)?;
     fn identity_key(
         id: &ToolCallReceiptIdentityV1,
     ) -> (&str, &str, &str, &str, &str, &str, &str, u32) {
@@ -131,35 +178,154 @@ fn start_fact(conn: &Connection, identity: &ToolCallReceiptIdentityV1) -> Result
                 .or_insert(item);
         }
     }
+    let mut blockers = Vec::new();
     for fact in previous
         .iter()
         .filter(|fact| fact.phase == CapabilityExecutionPhase::Started)
     {
+        if acked.contains(&(
+            fact.identity.session_id.clone(),
+            fact.identity.turn_id.clone(),
+            fact.identity.tool_call_id.clone(),
+        )) {
+            continue;
+        }
         let settlement = settled_by_identity.get(&identity_key(&fact.identity)).copied();
-        let unresolved = match settlement {
-            None => true,
+        let (unresolved, phase_label, failure_code, references) = match settlement {
+            None => (true, "started_unsettled".to_string(), None, Vec::new()),
             Some(item) => match item.receipt.as_ref() {
-                None => true,
+                None => (true, "started_unsettled".to_string(), None, Vec::new()),
                 Some(receipt) => {
-                    receipt.effect_status == crate::types::ToolCallEffectStatus::Unknown
-                        && !legacy_proposal_precommit_failure(conn, item).map_err(db_error)?
-                        && !resolved_pending_diff_effect(
+                    let is_unresolved = receipt.effect_status
+                        == crate::types::ToolCallEffectStatus::Unknown
+                        && !legacy_proposal_precommit_failure(conn, item)?
+                        && !resolved_pending_diff_effect(conn, &item.identity.workspace_id, receipt)?
+                        && !resolved_workspace_operation_effect(
                             conn,
                             &item.identity.workspace_id,
                             receipt,
-                        )
-                        .map_err(db_error)?
+                        )?;
+                    (
+                        is_unresolved,
+                        "unknown_effect".to_string(),
+                        receipt.failure.as_ref().map(|f| f.code.clone()),
+                        receipt.references.clone(),
+                    )
                 }
             },
         };
         if unresolved {
+            blockers.push(PendingEffectBlocker {
+                workspace_id: fact.identity.workspace_id.clone(),
+                session_id: fact.identity.session_id.clone(),
+                turn_id: fact.identity.turn_id.clone(),
+                tool_call_id: fact.identity.tool_call_id.clone(),
+                tool_name: fact.identity.tool_name.clone(),
+                phase: phase_label,
+                failure_code,
+                references,
+            });
+        }
+    }
+    Ok(blockers)
+}
+
+pub(super) fn acknowledge_unresolved_effects(
+    state: &AppState,
+    workspace_id: &str,
+    keys: Option<&[(String, String, String)]>,
+) -> Result<usize, IpcError> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| db_error("database lock poisoned"))?;
+    let blockers = list_unresolved_effects(&conn, workspace_id).map_err(db_error)?;
+    let targets: Vec<PendingEffectBlocker> = blockers
+        .into_iter()
+        .filter(|b| match keys {
+            None => true,
+            Some(list) => list
+                .iter()
+                .any(|(s, t, c)| s == &b.session_id && t == &b.turn_id && c == &b.tool_call_id),
+        })
+        .collect();
+    if targets.is_empty() {
+        return Ok(0);
+    }
+    for b in &targets {
+        if crate::ag::turn_control::turn_has_effect_in_flight(state, &b.session_id, &b.turn_id) {
             return Err(IpcError::new(
-                "AG_EFFECT_PENDING",
-                "工作区存在未结算或效果未知的能力；请核对原执行事实，禁止再次写入",
-                false,
+                "AG_TURN_ACTIVE",
+                "原能力仍在实时执行中，待结算完成后才可核对解除",
+                true,
                 false,
             ));
         }
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0);
+    let mut acked_count = 0usize;
+    for b in &targets {
+        let key = ack_key(&b.workspace_id, &b.session_id, &b.turn_id, &b.tool_call_id);
+        let payload = serde_json::json!({
+            "version": 1,
+            "workspaceId": b.workspace_id,
+            "sessionId": b.session_id,
+            "turnId": b.turn_id,
+            "toolCallId": b.tool_call_id,
+            "toolName": b.tool_name,
+            "originalPhase": b.phase,
+            "reason": "user_verified_workspace_effects",
+            "acknowledgedAt": now,
+        })
+        .to_string();
+        let inserted = conn
+            .execute(
+                "INSERT OR IGNORE INTO agent_turn_payloads (payload_ref,workspace_id,payload_json,payload_size,created_at) VALUES (?1,?2,?3,?4,?5)",
+                params![key, workspace_id, payload, payload.len(), now],
+            )
+            .map_err(db_error)?;
+        acked_count += inserted;
+    }
+    Ok(acked_count)
+}
+
+fn start_fact(conn: &Connection, identity: &ToolCallReceiptIdentityV1) -> Result<(), IpcError> {
+    let owns: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_turns WHERE workspace_id=?1 AND session_id=?2 AND turn_id=?3 AND status NOT IN ('completed','error','cancelled','gate_rejected'))", params![identity.workspace_id,identity.session_id,identity.turn_id], |row| row.get(0)).map_err(db_error)?;
+    if !owns {
+        return Err(IpcError::new(
+            "AG_TURN_CANCELLED",
+            "回合已结束，能力未启动",
+            false,
+            false,
+        ));
+    }
+    let blockers = list_unresolved_effects(conn, &identity.workspace_id).map_err(db_error)?;
+    if let Some(first) = blockers.first() {
+        let code_hint = first
+            .failure_code
+            .as_deref()
+            .map(|c| format!(" ({c})"))
+            .unwrap_or_default();
+        return Err(IpcError::new(
+            "AG_EFFECT_PENDING",
+            &format!(
+                "工作区存在 {} 项未结算或效果未知的能力（如 {}{}）；请核对原执行事实，禁止再次写入",
+                blockers.len(),
+                first.tool_name,
+                code_hint
+            ),
+            false,
+            false,
+        ));
+    }
+    let previous = facts(conn, &identity.workspace_id, None).map_err(db_error)?;
+    for fact in previous
+        .iter()
+        .filter(|fact| fact.phase == CapabilityExecutionPhase::Started)
+    {
         if fact.identity.turn_id == identity.turn_id
             && fact.identity.tool_call_id == identity.tool_call_id
         {
@@ -182,7 +348,7 @@ fn start_fact(conn: &Connection, identity: &ToolCallReceiptIdentityV1) -> Result
 }
 
 /// 已结算为 unknown 的写入若引用了持久化 PendingDiff，可用后续裁决事实收敛：
-/// accepted+saved 表示修改已落盘；rejected/expired 表示没有待生效修改。其他状态仍视为未结算。
+/// accepted+(saved|discarded_on_abnormal_exit) 表示磁盘已确定无残留；rejected/expired 表示没有待生效修改。其他状态仍视为未结算。
 fn resolved_pending_diff_effect(
     conn: &Connection,
     workspace_id: &str,
@@ -205,7 +371,10 @@ fn resolved_pending_diff_effect(
             return Ok(false);
         };
         let resolved = match status.as_str() {
-            "accepted" => effect_status.as_deref() == Some("saved"),
+            "accepted" => matches!(
+                effect_status.as_deref(),
+                Some("saved" | "discarded_on_abnormal_exit")
+            ),
             "rejected" | "expired" => true,
             _ => false,
         };
@@ -214,6 +383,96 @@ fn resolved_pending_diff_effect(
         }
     }
     Ok(saw_pending_diff)
+}
+
+/// WorkspaceOperationPlan / DecisionRequest 终态收敛：若关联的计划已到达已完成/已拒绝/已取消/已过期/已全额补偿等确定终态，
+/// 不再将历史 Unknown 锁定整个工作区。partial_failed 与 interrupted 仍保持阻塞待人工核对。
+fn resolved_workspace_operation_effect(
+    conn: &Connection,
+    workspace_id: &str,
+    receipt: &ToolCallReceiptV1,
+) -> rusqlite::Result<bool> {
+    let mut saw_op_ref = false;
+    for reference in &receipt.references {
+        match reference.kind {
+            crate::types::ToolCallReceiptReferenceKind::WorkspaceOperationPlan => {
+                saw_op_ref = true;
+                let status: Option<String> = conn
+                    .query_row(
+                        "SELECT status FROM workspace_operation_plans WHERE plan_id=?1 AND workspace_id=?2",
+                        params![reference.id, workspace_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                let resolved = status.as_deref().is_some_and(|s| {
+                    matches!(
+                        s,
+                        "completed"
+                            | "awaiting_content"
+                            | "rejected"
+                            | "cancelled"
+                            | "expired"
+                            | "failed_compensated"
+                    )
+                });
+                if !resolved {
+                    return Ok(false);
+                }
+            }
+            crate::types::ToolCallReceiptReferenceKind::DecisionRequest => {
+                saw_op_ref = true;
+                let row: Option<(String, Option<String>, String)> = conn
+                    .query_row(
+                        "SELECT d.status, d.outcome, d.payload_json FROM decision_requests d \
+                         JOIN task_runs t ON t.task_run_id = d.task_run_id \
+                         WHERE d.request_id=?1 AND t.workspace_id=?2",
+                        params![reference.id, workspace_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .optional()?;
+                let Some((status, outcome, payload_json)) = row else {
+                    return Ok(false);
+                };
+                if status != "resolved" {
+                    return Ok(false);
+                }
+                let plan_id = serde_json::from_str::<serde_json::Value>(&payload_json)
+                    .ok()
+                    .and_then(|v| {
+                        v.get("workspaceOperationPlanId")
+                            .and_then(|s| s.as_str())
+                            .map(str::to_owned)
+                    });
+                if let Some(pid) = plan_id {
+                    let pstatus: Option<String> = conn
+                        .query_row(
+                            "SELECT status FROM workspace_operation_plans WHERE plan_id=?1 AND workspace_id=?2",
+                            params![pid, workspace_id],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                    let resolved = pstatus.as_deref().is_some_and(|s| {
+                        matches!(
+                            s,
+                            "completed"
+                                | "awaiting_content"
+                                | "rejected"
+                                | "cancelled"
+                                | "expired"
+                                | "failed_compensated"
+                        )
+                    });
+                    if !resolved {
+                        return Ok(false);
+                    }
+                } else if outcome.as_deref() == Some("confirm") {
+                    return Ok(false);
+                }
+            }
+            crate::types::ToolCallReceiptReferenceKind::PendingDiff => {}
+        }
+    }
+    Ok(saw_op_ref)
 }
 
 /// Older builds classified every failed write adapter as an unknown effect. A propose_edit
@@ -268,33 +527,16 @@ pub(super) fn delete_settled_session_facts(
     workspace: &str,
     session: &str,
 ) -> rusqlite::Result<usize> {
+    let blockers = list_unresolved_effects(conn, workspace)?;
+    if blockers.iter().any(|b| b.session_id == session) {
+        return Err(rusqlite::Error::InvalidParameterName(
+            "AG_EFFECT_PENDING: cannot delete unresolved effect identity".into(),
+        ));
+    }
     let records = facts(conn, workspace, None)?
         .into_iter()
         .filter(|fact| fact.identity.session_id == session)
         .collect::<Vec<_>>();
-    for started in records
-        .iter()
-        .filter(|fact| fact.phase == CapabilityExecutionPhase::Started)
-    {
-        let receipt = records
-            .iter()
-            .find(|fact| {
-                fact.phase == CapabilityExecutionPhase::Settled && fact.identity == started.identity
-            })
-            .and_then(|fact| fact.receipt.as_ref());
-        let unresolved = match receipt {
-            None => true,
-            Some(receipt) => {
-                receipt.effect_status == crate::types::ToolCallEffectStatus::Unknown
-                    && !resolved_pending_diff_effect(conn, workspace, receipt)?
-            }
-        };
-        if unresolved {
-            return Err(rusqlite::Error::InvalidParameterName(
-                "AG_EFFECT_PENDING: cannot delete unresolved effect identity".into(),
-            ));
-        }
-    }
     let mut deleted = 0;
     for fact in records {
         deleted += conn.execute(
@@ -307,6 +549,18 @@ pub(super) fn delete_settled_session_facts(
                         CapabilityExecutionPhase::Started => "started",
                         CapabilityExecutionPhase::Settled => "settled",
                     }
+                )
+            ],
+        )?;
+        conn.execute(
+            "DELETE FROM agent_turn_payloads WHERE workspace_id=?1 AND payload_ref=?2",
+            params![
+                workspace,
+                ack_key(
+                    &fact.identity.workspace_id,
+                    &fact.identity.session_id,
+                    &fact.identity.turn_id,
+                    &fact.identity.tool_call_id
                 )
             ],
         )?;
@@ -367,6 +621,19 @@ pub(super) fn record_owned_execution(
             receipt.effect_status = crate::types::ToolCallEffectStatus::ResourceExecuted;
             receipt.completion_status = crate::types::ToolCallCompletionStatus::Waiting;
             receipt.next_action = crate::types::ToolCallNextAction::AwaitUser;
+        } else if matches!(
+            effect.final_status,
+            crate::types::WorkspaceOperationStatus::Expired
+                | crate::types::WorkspaceOperationStatus::Rejected
+        ) {
+            receipt.effect_status = crate::types::ToolCallEffectStatus::NotStarted;
+            receipt.completion_status = crate::types::ToolCallCompletionStatus::Blocked;
+            receipt.next_action = crate::types::ToolCallNextAction::RespondBlocked;
+        } else if effect.final_status == crate::types::WorkspaceOperationStatus::FailedCompensated
+        {
+            receipt.effect_status = crate::types::ToolCallEffectStatus::ResourceExecuted;
+            receipt.completion_status = crate::types::ToolCallCompletionStatus::Blocked;
+            receipt.next_action = crate::types::ToolCallNextAction::RespondBlocked;
         }
     }
     let conn = state
@@ -470,7 +737,14 @@ pub(super) async fn execute_with_effect_boundary<T: Send + 'static>(
                 vec![],
             );
             if result.is_err()
-                && identity.tool_name == "propose_edit"
+                && matches!(
+                    identity.tool_name.as_str(),
+                    "propose_edit"
+                        | "plan_workspace_operation"
+                        | "propose_format_convert"
+                        | "propose_decision"
+                        | "ask_user_question"
+                )
                 && effect_boundary
                     .as_ref()
                     .is_some_and(|entered| !entered.load(Ordering::Acquire))

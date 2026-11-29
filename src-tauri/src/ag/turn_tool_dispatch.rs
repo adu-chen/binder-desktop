@@ -4,7 +4,7 @@ use super::edit_runtime::execute_proposal;
 use super::turn_proposal_projection::{extract_last_proposal_anchor, proposal_result_projection};
 use crate::ag;
 use crate::ipc::{CommandRequest, IpcError};
-use crate::workspace::routes::route_plan_workspace_operation;
+use crate::workspace::routes::route_plan_workspace_operation_with_boundary;
 use crate::AppState;
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -177,11 +177,14 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                         .ok()
                         .and_then(|paths| paths.clone());
                     let source_turn = facts.turn_id.to_string();
-                    let executed = ag::capability_runtime::execute(
+                    let effect_boundary = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    let worker_boundary = effect_boundary.clone();
+                    let executed = ag::capability_runtime::execute_with_effect_boundary(
                         (*facts.state).clone(),
                         (*facts.capability_identity).clone(),
                         Arc::clone(facts.cancelled),
                         std::time::Duration::from_secs(30),
+                        Some(effect_boundary),
                         move |state| {
                             if name == "propose_decision" || name == "ask_user_question" {
                                 let (kind, payload) = if name == "ask_user_question" {
@@ -201,6 +204,7 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                     (kind, payload)
                                 };
                                 let conn = state.db.lock().map_err(|_| IpcError::new("WS_DB_BUSY", "数据库连接繁忙", true, false))?;
+                                worker_boundary.store(true, std::sync::atomic::Ordering::Release);
                                 let decision = ag::task::propose_decision(&conn, &task, kind, payload)
                                     .map_err(|error| IpcError::new("AG_TASK_DB_ERROR", &error.to_string(), true, false))?;
                                 let summary_msg = if name == "ask_user_question" {
@@ -217,9 +221,9 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                                     object.insert("taskRunId".into(), serde_json::Value::String(task));
                                     object.insert("sourceTurnId".into(), serde_json::Value::String(source_turn.clone()));
                                 }
-                                let value = route_plan_workspace_operation(&CommandRequest {
+                                let value = route_plan_workspace_operation_with_boundary(&CommandRequest {
                                     command: "ws.plan_operation".into(), correlation_id: format!("ag-wop-{source_turn}"), params: parameters,
-                                }, state)?;
+                                }, state, Some(&worker_boundary))?;
                                 let decision: crate::types::DecisionRequestV1 = value.get("decision_request").cloned()
                                     .and_then(|value| serde_json::from_value(value).ok())
                                     .ok_or_else(|| IpcError::new("AG_DECISION_RECEIPT_MISSING", "资源操作计划已创建，但确认回执缺失；请核对效果", false, false))?;

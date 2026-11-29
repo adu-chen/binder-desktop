@@ -6,7 +6,7 @@ import { DiffList } from "../de/DiffList";
 import { ToolCallCard } from "./ToolCallCard";
 import { PlanCard } from "./PlanCard";
 import { MessageFlow } from "./MessageFlow";
-import { startTurn, continueSavedResourceGroup, inspectTurnEffects } from "../../services/agService";
+import { startTurn, continueSavedResourceGroup, inspectTurnEffects, acknowledgeEffects } from "../../services/agService";
 import { currentActionLabel, isWaitingAction, selectTaskRunForSession } from "./taskRunView";
 import { parseSteerUserContent, splitFriendlyError } from "./toolLabels";
 import { useChatScrollFollow } from "./useChatScrollFollow";
@@ -132,6 +132,18 @@ export function MessageList() {
       const failure=error as {message?:string};
       setEffectFeedback(previous=>({...previous,[key]:failure?.message??String(error)}));
     } finally { setResumingSavedGroup(false); }
+  };
+  const acknowledgeAndRetry = async (message: typeof messages[number]) => {
+    const key = `${session.id}:${message.id}`;
+    try {
+      const n = await acknowledgeEffects();
+      setRetryFeedback((previous) => ({ ...previous, [key]: `已解除 ${n} 项历史阻塞（未重放任何操作）。` }));
+    } catch (error) {
+      const failure = error as { message?: string };
+      setRetryFeedback((previous) => ({ ...previous, [key]: failure?.message ?? String(error) }));
+      return;
+    }
+    await retryMessage(message);
   };
   const retryMessage = async (message: typeof messages[number], effectVerified = false) => {
     const key = `${session.id}:${message.id}`;
@@ -479,6 +491,16 @@ export function MessageList() {
                 >
                   重新生成
                 </button>
+                {m.turnFailure?.code === "AG_EFFECT_PENDING" && (
+                  <button
+                    type="button"
+                    className="msg-draft-retry-btn"
+                    disabled={retrying !== null || sending}
+                    onClick={() => void acknowledgeAndRetry(m)}
+                  >
+                    已核对工作区，解除阻塞并重试
+                  </button>
+                )}
               </div>
               {retryFeedback[detailKey] && (
                 <div className="msg-draft-notice-feedback" role="status">

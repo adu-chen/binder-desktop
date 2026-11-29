@@ -164,6 +164,60 @@ pub(crate) fn route_list_agent_turn_events(
     ws_json(&events)
 }
 
+/**
+ * @GOV
+ * codes:    BR-AG-PERSIST-001-API-AG-AG-TURN-025
+ * type:     API
+ * chain:    AG-TURN
+ * rules:    BR-AG-PERSIST-001
+ * boundary: in=ActiveWorkspaceId | out=UnresolvedCapabilityEffectBlockerList | effect=IPC-ag.list_unresolved_effects | does_not=writeAnyState | consumer=BR-AG-PERSIST-001
+ */
+pub(crate) fn route_list_unresolved_effects(
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let ws = active_ws(state)?;
+    let conn = lock_db(state)?;
+    let blockers = ag::capability_runtime::list_unresolved_effects(&conn, &ws.workspace_id)
+        .map_err(|error| IpcError::new("AG_HISTORY_DB_ERROR", &error.to_string(), true, false))?;
+    ws_json(&blockers)
+}
+
+/**
+ * @GOV
+ * codes:    BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-026
+ * type:     EFFECT
+ * chain:    AG-TURN
+ * rules:    BR-AG-PERSIST-001
+ * boundary: in=ActiveWorkspaceIdAndHumanVerifiedBlockers | out=AcknowledgedEffectCount | effect=IPC-ag.acknowledge_effects | does_not=replayOrModifyWorkspaceResources | consumer=BR-AG-PERSIST-001
+ */
+pub(crate) fn route_acknowledge_effects(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let ws = active_ws(state)?;
+    let keys: Option<Vec<(String, String, String)>> = request
+        .params
+        .get("keys")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|k| {
+                    Some((
+                        k.get("sessionId")?.as_str()?.to_string(),
+                        k.get("turnId")?.as_str()?.to_string(),
+                        k.get("toolCallId")?.as_str()?.to_string(),
+                    ))
+                })
+                .collect()
+        });
+    let count = ag::capability_runtime::acknowledge_unresolved_effects(
+        state,
+        &ws.workspace_id,
+        keys.as_deref(),
+    )?;
+    Ok(serde_json::json!({ "acknowledged": count }))
+}
+
 /// AG-1.0-IMP-TASKRUN-UI-01：`ag.list_task_runs` —— 按会话列受限任务实例
 /// （SM-AG-04 状态/步骤，updated_at 倒序；只读，不伪造进度，BR-SYS-STATE-008）。
 
