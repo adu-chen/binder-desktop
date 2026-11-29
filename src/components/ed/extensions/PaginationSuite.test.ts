@@ -1172,4 +1172,105 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
     expect(clearedPara.bottom).toBe(320);
     expect(clearedPara.nextActiveFloatBottom).toBe(0);
   });
+
+  it("normalizeEditorLayoutMetadata 将编辑态多栏节归一化为单栏且不修改原始多栏元数据", async () => {
+    const { normalizeEditorLayoutMetadata } = await import("./Pagination");
+    const variants = { default: null, first: null, even: null };
+    const baseSettings = {
+      paperSize: "A4" as const,
+      orientation: "portrait" as const,
+      marginTopMm: 25.4,
+      marginRightMm: 25.4,
+      marginBottomMm: 25.4,
+      marginLeftMm: 25.4,
+      columns: 1 as 1 | 2 | 3,
+    };
+    const orig = {
+      schemaVersion: 1 as const,
+      evenAndOddHeaders: false,
+      sections: [
+        {
+          id: "section-0",
+          startIndex: 0,
+          endIndex: 5,
+          settings: { ...baseSettings, columns: 1 as const },
+          pageWidth: 11906,
+          pageHeight: 16838,
+          headerDistance: 720,
+          footerDistance: 720,
+          titlePage: false,
+          startType: "nextPage",
+          pageNumberStart: null,
+          pageNumberFormat: "decimal",
+          headers: variants,
+          footers: variants,
+        },
+        {
+          id: "section-1",
+          startIndex: 6,
+          endIndex: null,
+          settings: { ...baseSettings, columns: 2 as const },
+          columnWidths: [4000, 4000],
+          pageWidth: 11906,
+          pageHeight: 16838,
+          headerDistance: 720,
+          footerDistance: 720,
+          titlePage: false,
+          startType: "nextPage",
+          pageNumberStart: null,
+          pageNumberFormat: "decimal",
+          headers: variants,
+          footers: variants,
+        },
+      ],
+    };
+    const normalized = normalizeEditorLayoutMetadata(orig)!;
+    expect(normalized.sections[1].settings.columns).toBe(1);
+    expect(normalized.sections[1].columnWidths).toBeUndefined();
+    // 原始元数据保持 columns=2，保证写回与预览无损
+    expect(orig.sections[1].settings.columns).toBe(2);
+    expect(orig.sections[1].columnWidths).toEqual([4000, 4000]);
+  });
+
+  it("syncPageBackdropsToRealGaps 按真实分页缝 DOM 闭环校准纸张、页眉与页脚位置，消除跨页累积漂移", async () => {
+    const { syncPageBackdropsToRealGaps } = await import("./Pagination");
+    const makeEl = (dataset: Record<string, string>, rect?: Partial<DOMRect>) => ({
+      dataset,
+      style: { top: "", height: "" },
+      getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, ...rect } as DOMRect),
+    });
+    const p0 = makeEl({ rmPageIndex: "0" });
+    const p1 = makeEl({ rmPageIndex: "1" });
+    const h1 = makeEl({ rmPageIndex: "1", rmStripKind: "header" });
+    const f0 = makeEl({ rmPageIndex: "0", rmStripKind: "footer" });
+    // 模拟第 0 页因表格跨页缝实际比标称 1123px 多出 45px（gutter top=1268, bottom=1296，相对 root top=100）
+    const gutter = makeEl({}, { top: 1268, bottom: 1296, left: 0, right: 794, width: 794, height: 28 });
+    const root = {
+      offsetWidth: 794,
+      getBoundingClientRect: () => ({ top: 100, bottom: 2500, left: 0, right: 794, width: 794, height: 2400 } as DOMRect),
+      querySelectorAll: (sel: string) => {
+        if (sel === ".rm-page-gap-gutter") return [gutter];
+        if (sel === ".rm-page-backdrop[data-rm-page-index]") return [p0, p1];
+        if (sel === "[data-rm-strip-kind][data-rm-page-index]") return [h1, f0];
+        return [];
+      },
+    } as unknown as HTMLElement;
+
+    const synced = syncPageBackdropsToRealGaps(root, {
+      breaks: [],
+      lastFill: 0,
+      pages: [
+        { index: 0, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "1", slice: { start: 0, end: 900, section: 0 } },
+        { index: 1, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "2", slice: { start: 900, end: 1800, section: 0 } },
+      ],
+    });
+    expect(synced).toBe(true);
+    // 第 0 页贴合真实 gutter top (1268 - 100 = 1168)
+    expect(p0.style.top).toBe("0.00px");
+    expect(p0.style.height).toBe("1168.00px");
+    expect(f0.style.top).toBe("1120.00px"); // 1168 - 48
+    // 第 1 页紧接真实 gutter bottom (1296 - 100 = 1196)，绝不与第 0 页漂移错位
+    expect(p1.style.top).toBe("1196.00px");
+    expect(h1.style.top).toBe("1244.00px"); // 1196 + 48
+  });
 });

@@ -103,24 +103,82 @@ function measuredSectionIds(blocks: ReturnType<typeof flattenBlocks>, metadata: 
   }));
 }
 
+/**
+ * 编辑态版面规范化（方案 A）：
+ * 对多栏分节（columns > 1）在编辑态统一按单栏流式排布，彻底消除脆弱的
+ * `position:relative + margin-top:-compression` 负边距跨页漂移与截断；
+ * 原始 DocumentLayoutMetadata（含 columns 与 sectPr）保持不动，保存时 100% 无损写回，
+ * 预览端（PRV）仍完整渲染真实多栏。
+ */
+export function normalizeEditorLayoutMetadata(
+  metadata: DocumentLayoutMetadata | undefined,
+): DocumentLayoutMetadata | undefined {
+  if (!metadata) return undefined;
+  const hasMultiCol = metadata.sections.some((s) => (s.settings?.columns ?? 1) > 1);
+  if (!hasMultiCol) return metadata;
+  return {
+    ...metadata,
+    sections: metadata.sections.map((s) =>
+      (s.settings?.columns ?? 1) > 1
+        ? {
+            ...s,
+            columnWidths: undefined,
+            settings: { ...s.settings, columns: 1 },
+          }
+        : s,
+    ),
+  };
+}
+
 function sectionGeometryDecorations(doc: PMNode, metadata?: DocumentLayoutMetadata): DecorationSet {
   if (!metadata) return DecorationSet.empty;
+  const effective = normalizeEditorLayoutMetadata(metadata) ?? metadata;
   const blocks = flattenBlocks(doc);
   let ids: string[];
   try {
-    ids = measuredSectionIds(blocks, metadata);
+    ids = measuredSectionIds(blocks, effective);
   } catch {
     // Measurement reports this unsupported container through the layout failure state.
     return DecorationSet.empty;
   }
-  const origin = sectionColumnGeometry(metadata.sections[0]).left;
+  const maxWidthPx = Math.max(...effective.sections.map((s) => (s.pageWidth || 11906) / 15));
+  const firstLeft = sectionColumnGeometry(effective.sections[0]).left;
   const length = (value: unknown) => typeof value === "string" && /^-?[\d.]+(?:px|pt|in|mm|cm|em|rem|%)$/.test(value) ? value : "0px";
-  const decorations = blocks.map(({ node, pos, inList }, index) => {
-    const section = metadata.sections.find((s) => s.id === ids[index]) ?? metadata.sections[0];
+  const decorations: Decoration[] = [];
+  const badgedSections = new Set<string>();
+  blocks.forEach(({ node, pos, inList }, index) => {
+    const secId = ids[index];
+    const secIdx = Math.max(0, effective.sections.findIndex((s) => s.id === secId));
+    const section = effective.sections[secIdx] ?? effective.sections[0];
+    const origSection = metadata.sections[secIdx] ?? metadata.sections[0];
     const column = sectionColumnGeometry(section);
+    const secWidthPx = (section.pageWidth || 11906) / 15;
+    const centerOffset = Math.max(0, Math.round((maxWidthPx - secWidthPx) / 2));
     const listIndent = inList ? " - var(--rm-list-indent, 1.6em)" : "";
-    const style = `width:calc(${column.width}px${listIndent} - ${length(node.attrs.marginLeft)} - ${length(node.attrs.marginRight)});position:relative;left:${column.left - origin}px`;
-    return Decoration.node(pos, pos + node.nodeSize, { style });
+    const leftPx = centerOffset + column.left - firstLeft;
+    const style = `width:calc(${column.width}px${listIndent} - ${length(node.attrs.marginLeft)} - ${length(node.attrs.marginRight)});position:relative;left:${leftPx}px`;
+    decorations.push(Decoration.node(pos, pos + node.nodeSize, { style }));
+    // 在原始多栏分节的首块上方插入轻量只读徽章，清晰提示当前节的多栏属性已无损保留
+    const origCols = origSection?.settings?.columns ?? 1;
+    if (origCols > 1 && !badgedSections.has(secId) && !inList) {
+      badgedSections.add(secId);
+      decorations.push(
+        Decoration.widget(
+          pos,
+          () => {
+            const badge = document.createElement("div");
+            badge.className = "rm-section-multicol-badge";
+            badge.contentEditable = "false";
+            badge.setAttribute("aria-hidden", "true");
+            badge.style.left = `${leftPx}px`;
+            badge.style.width = `${column.width}px`;
+            badge.textContent = `第 ${secIdx + 1} 节 · ${origCols} 栏排版（编辑态单栏稳定排布，保存原样保留，预览查看分栏效果）`;
+            return badge;
+          },
+          { side: -1, key: `multicol-badge-${secId}-${origCols}`, ignoreSelection: true },
+        ),
+      );
+    }
   });
   return DecorationSet.create(doc, decorations);
 }
@@ -424,10 +482,18 @@ function buildDecorations(
   if(plan.pages?.length) {
     decos.push(Decoration.widget(0,()=>{
       const group=document.createElement("span");group.contentEditable="false";group.setAttribute("aria-hidden","true");
+      const maxFrameWidth = Math.max(...plan.pages!.map((p) => p.width));
       let y=0;
       for(const page of plan.pages!) {
+        const offsetX = Math.max(0, Math.round((maxFrameWidth - page.width) / 2));
         const paper=document.createElement("span");paper.className="rm-page-backdrop";
-        Object.assign(paper.style,{top:`calc(${y}px + ${page.index} * var(--rm-page-gap))`,width:`${page.width}px`,height:`${page.height}px`});
+        paper.dataset.rmPageIndex = String(page.index);
+        Object.assign(paper.style,{
+          top:`calc(${y}px + ${page.index} * var(--rm-page-gap))`,
+          left:`${offsetX}px`,
+          width:`${page.width}px`,
+          height:`${page.height}px`,
+        });
         const text=page.header?.watermark??page.footer?.watermark;
         if(text) {
           const wmStyle=page.header?.watermarkStyle??page.footer?.watermarkStyle;
@@ -448,6 +514,9 @@ function buildDecorations(
         group.appendChild(paper);
         for (const kind of ["header", "footer"] as const) {
           const strip = pageStrip(page, kind, plan.pages?.length);
+          strip.dataset.rmPageIndex = String(page.index);
+          strip.dataset.rmStripKind = kind;
+          strip.style.left = `${offsetX + page.left}px`;
           const offset = kind === "header" ? (page.headerDistance || 36) : page.height - (page.footerDistance || 36);
           strip.style.top = `calc(${y + offset}px + ${page.index} * var(--rm-page-gap))`;
           if (kind === "footer") strip.style.transform = "translateY(-100%)";
@@ -481,6 +550,75 @@ function applyGapFills(dom: HTMLElement, plan: PageBreakPlan) {
       gap.style.setProperty("--rm-page-fill", value);
     }
   });
+}
+
+/**
+ * 闭环纸张校准：以真实 DOM 中的 `.rm-page-gap-gutter` 物理边界为准，
+ * 同步校准每一页 `.rm-page-backdrop` 与对应页眉/页脚的 `top` / `height`。
+ * 这些元素均位于 `Decoration.widget(0, { ignoreSelection: true })` 纯装饰层内且 `position: absolute`，
+ * 更新它们绝不会改变正文流高度或触发 ProseMirror DOMObserver，从根本上消灭跨页累积漂移。
+ */
+export function syncPageBackdropsToRealGaps(dom: HTMLElement, plan: PageBreakPlan): boolean {
+  const pages = plan.pages;
+  if (!pages || pages.length === 0) return false;
+  const rootRect = dom.getBoundingClientRect();
+  if (!Number.isFinite(rootRect.height) || rootRect.height <= 0) return false;
+  const gutters = Array.from(dom.querySelectorAll<HTMLElement>(".rm-page-gap-gutter"));
+  if (gutters.length !== pages.length - 1) return false;
+  const backdrops = dom.querySelectorAll<HTMLElement>(".rm-page-backdrop[data-rm-page-index]");
+  if (backdrops.length !== pages.length) return false;
+
+  const scale = dom.offsetWidth > 0 ? rootRect.width / dom.offsetWidth : 1;
+  const invScale = Number.isFinite(scale) && scale > 0.05 ? 1 / scale : 1;
+  const rootHeight = rootRect.height * invScale;
+  const gutterBounds = gutters.map((g) => {
+    const r = g.getBoundingClientRect();
+    return {
+      top: (r.top - rootRect.top) * invScale,
+      bottom: (r.bottom - rootRect.top) * invScale,
+    };
+  });
+
+  const backdropByIdx = new Map<number, HTMLElement>();
+  backdrops.forEach((el) => {
+    const idx = Number.parseInt(el.dataset.rmPageIndex ?? "", 10);
+    if (Number.isInteger(idx)) backdropByIdx.set(idx, el);
+  });
+  const headersByIdx = new Map<number, HTMLElement>();
+  const footersByIdx = new Map<number, HTMLElement>();
+  dom.querySelectorAll<HTMLElement>("[data-rm-strip-kind][data-rm-page-index]").forEach((el) => {
+    const idx = Number.parseInt(el.dataset.rmPageIndex ?? "", 10);
+    if (!Number.isInteger(idx)) return;
+    if (el.dataset.rmStripKind === "header") headersByIdx.set(idx, el);
+    else if (el.dataset.rmStripKind === "footer") footersByIdx.set(idx, el);
+  });
+
+  for (let i = 0; i < pages.length; i += 1) {
+    const page = pages[i];
+    const top = i === 0 ? 0 : gutterBounds[i - 1].bottom;
+    const bottom = i < gutterBounds.length
+      ? gutterBounds[i].top
+      : Math.max(top + page.height, rootHeight);
+    const height = Math.max(120, bottom - top);
+    const paper = backdropByIdx.get(page.index);
+    if (paper) {
+      const nextTop = `${top.toFixed(2)}px`;
+      const nextHeight = `${height.toFixed(2)}px`;
+      if (paper.style.top !== nextTop) paper.style.top = nextTop;
+      if (paper.style.height !== nextHeight) paper.style.height = nextHeight;
+    }
+    const header = headersByIdx.get(page.index);
+    if (header) {
+      const nextHeaderTop = `${(top + (page.headerDistance || 36)).toFixed(2)}px`;
+      if (header.style.top !== nextHeaderTop) header.style.top = nextHeaderTop;
+    }
+    const footer = footersByIdx.get(page.index);
+    if (footer) {
+      const nextFooterTop = `${(top + height - (page.footerDistance || 36)).toFixed(2)}px`;
+      if (footer.style.top !== nextFooterTop) footer.style.top = nextFooterTop;
+    }
+  }
+  return true;
 }
 
 /** 将末页补白高度写入 CSS 变量，使 .ProseMirror 通过 padding-bottom 撑开。
@@ -1352,7 +1490,9 @@ export const PaginationExtension = Extension.create({
           if (current?.enabled === enabled && !geometryChanged && !options.reset && !options.retry) return true;
           if (current?.enabled && enabled && !paperChanged && !options.reset && !options.retry &&
               !view.composing && current.settledRevision === current.measureRevision && before && layout) {
-            const refreshed = refreshPageObjects(current.plan, before, layout);
+            const normBefore = normalizeEditorLayoutMetadata(before);
+            const normLayout = normalizeEditorLayoutMetadata(layout);
+            const refreshed = normBefore && normLayout ? refreshPageObjects(current.plan, normBefore, normLayout) : undefined;
             if (refreshed) {
               view.dispatch(view.state.tr.setMeta(paginationKey, { plan: refreshed } as PaginationMeta).setMeta("addToHistory", false));
               return true;
@@ -1638,7 +1778,7 @@ export const PaginationExtension = Extension.create({
                   beforeMeasure.plan,
                   budget,
                   !hasParagraphGaps,
-                  ext.storage.layout,
+                  normalizeEditorLayoutMetadata(ext.storage.layout),
                 );
                 if (!nextPlan) {
                   if (hasParagraphGaps && paginationKey.getState(view.state)?.measuringNaturalLines) {
@@ -1740,8 +1880,13 @@ export const PaginationExtension = Extension.create({
                   dom.style.setProperty("--rm-page-margin-top",`${first.top}px`);
                   dom.style.setProperty("--rm-page-margin-bottom",`${last.bottom}px`);
                 }
+                applyEndFill(view.dom as HTMLElement, st.plan.lastFill || 0);
+                if (!st.measuringNaturalLines) {
+                  syncPageBackdropsToRealGaps(view.dom as HTMLElement, st.plan);
+                }
+              } else {
+                applyEndFill(view.dom as HTMLElement, 0);
               }
-              applyEndFill(view.dom as HTMLElement, st?.enabled ? (st.plan.lastFill || 0) : 0);
               if (st?.enabled && st.measureRevision !== previous?.measureRevision) {
                 if (
                   view.state.doc !== previousState.doc &&

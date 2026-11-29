@@ -4128,6 +4128,23 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 /* Physical page frames are derived from the shared result, including mixed paper sizes. */
 .editor-paper .ProseMirror.rm-paginated { position:relative; isolation:isolate; background:transparent; box-shadow:none; }
 .rm-page-backdrop { position:absolute; left:0; display:block; pointer-events:none; z-index:-1; background:var(--ed-page-bg,var(--bg-card)); box-shadow:0 1px 10px rgba(14,12,10,.14); }
+.rm-section-multicol-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  margin: 0 0 8px 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(21, 96, 130, 0.25);
+  background: rgba(240, 249, 255, 0.9);
+  color: #0f4761;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 11px;
+  line-height: 1.4;
+  user-select: none;
+  pointer-events: none;
+}
 .rm-page-watermark { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%) rotate(-45deg); text-align:center; white-space:nowrap; pointer-events:none; user-select:none; font:98px "PingFang SC","Microsoft YaHei",sans-serif; color:#CBD5E1; opacity:.38; }
 
 /* Native document defaults, shared with preview; explicit paragraph/run styles retain precedence. */
@@ -6350,6 +6367,13 @@ body.ed-obj-dragging .ed-image-move-controls {
   color: var(--rust, #2563eb);
   font-weight: 600;
 }
+.ed-top-panel-slot {
+  position: relative;
+  z-index: 45;
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+}
 .ed-notes-panel {
   box-sizing: border-box;
   width: 100%;
@@ -6411,6 +6435,12 @@ body.ed-obj-dragging .ed-image-move-controls {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.ed-notes-item.is-focused {
+  padding: 2px 4px;
+  border-radius: 5px;
+  background: rgba(21, 96, 130, 0.08);
+  box-shadow: 0 0 0 1px rgba(21, 96, 130, 0.35);
 }
 .ed-notes-id {
   font-family: var(--font-mono, monospace);
