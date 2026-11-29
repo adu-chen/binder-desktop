@@ -379,10 +379,10 @@ export function buildDocxStylesCss(
       const b1 = td.band1Fill ? normalizeHex6(td.band1Fill) : null;
       const b2 = td.band2Fill ? normalizeHex6(td.band2Fill) : null;
       if (b1) {
-        rules.push(`${tblLight} tr:not(.ed-table-page-seam):nth-child(even) > td{background-color:#${b1};}`);
+        rules.push(`${tblLight} tr:nth-child(even of :not(.ed-table-page-seam)) > td{background-color:#${b1};}`);
       }
       if (b2) {
-        rules.push(`${tblLight} tr:not(.ed-table-page-seam):nth-child(odd):not(:first-child) > td{background-color:#${b2};}`);
+        rules.push(`${tblLight} tr:nth-child(odd of :not(.ed-table-page-seam)):not(:first-child) > td{background-color:#${b2};}`);
       }
       if (td.firstRow) {
         const frLight: string[] = [];
