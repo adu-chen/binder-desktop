@@ -1082,7 +1082,15 @@ function runsToPmInline(
     const hl = resolveHighlightColor(run)
       ?? styleShading
       ?? (run.del ? "#FEE2E2" : run.ins ? "#DCFCE7" : run.commentIds?.length ? "#FEF3C7" : undefined);
-    if (hl) marks.push({ type: "highlight", attrs: { color: hl } });
+    if (hl) {
+      marks.push({
+        type: "highlight",
+        attrs: {
+          color: hl,
+          ...(run.commentIds?.length ? { commentIds: run.commentIds.join(",") } : {}),
+        },
+      });
+    }
     if (run.link?.href) {
       marks.push({ type: "link", attrs: { href: run.link.href } });
     }

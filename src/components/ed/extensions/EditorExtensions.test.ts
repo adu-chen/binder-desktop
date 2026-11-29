@@ -2586,7 +2586,7 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
   });
 
   // covers: BR-DOC-DATA-002, BR-ED-DATA-007
-  it("WPS/Word 复杂域超链接（分段 instrText + \\t/_blank/MERGEFORMAT 及 fldSimple）折叠为可编辑富文本段落，\\l 书签仍受保护", async () => {
+  it("WPS/Word 复杂域超链接（含 \\l 内部书签与 fldSimple）折叠为可编辑富文本段落并无损回写 w:anchor，\\m 图像映射仍受保护", async () => {
     const JSZip = (await import("jszip")).default;
     const { parseDocx, docxModelToPmJson, patchDocxFromPmJson } = await import("../../../docxEngine/index");
 
@@ -2623,8 +2623,10 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
         "</w:p>" +
         // 2) fldSimple HYPERLINK 段落
         '<w:p><w:r><w:t>简单域：</w:t></w:r><w:fldSimple w:instr="HYPERLINK &quot;https://binder.dev&quot;"><w:r><w:t>Binder</w:t></w:r></w:fldSimple></w:p>' +
-        // 3) 带 \l 内部书签开关的超链接域 → 仍受保护
+        // 3) 带 \l 内部书签开关的超链接域 → 折叠为 #sec1 行内链接，编辑后写回 <w:hyperlink w:anchor="sec1">
         '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> HYPERLINK \\l &quot;sec1&quot; </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>跳转章节</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>' +
+        // 4) 带 \m 图像映射等非常规语义开关的超链接域 → 仍受保护
+        '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> HYPERLINK &quot;https://example.com&quot; \\m </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>图像映射</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>' +
         "<w:sectPr/></w:body></w:document>",
     );
 
@@ -2652,8 +2654,15 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     );
     expect(p2Link?.marks?.find((m) => m.type === "link")?.attrs?.href).toBe("https://binder.dev");
 
-    // 段落 3（\l 内部书签超链接域）保持受保护透传
-    expect(nodes[2]?.type).toBe("protectedDocxObject");
+    // 段落 3（\l 内部书签超链接域）折叠为可编辑 paragraph 且带 #sec1 锚点链接
+    expect(nodes[2]?.type).toBe("paragraph");
+    const p3Link = (nodes[2]?.content ?? []).find(
+      (n) => n.text === "跳转章节" && (n.marks ?? []).some((m) => m.type === "link"),
+    );
+    expect(p3Link?.marks?.find((m) => m.type === "link")?.attrs?.href).toBe("#sec1");
+
+    // 段落 4（\m 图像映射）保持受保护透传
+    expect(nodes[3]?.type).toBe("protectedDocxObject");
 
     // 未编辑段落 1 直接写回：字节级保留原始 fldChar XML
     const unchanged = await patchDocxFromPmJson(bytes, doc);
@@ -2661,15 +2670,18 @@ describe("ED-WRAP-ROUNDTRIP-01: 图片/图表/形状/文本框统一环绕方式
     expect(unchangedXml).toContain('w:fldCharType="begin"');
     expect(unchangedXml).toContain("https://example.com/docs");
 
-    // 编辑段落 1 后写回：正常写出标准 <w:hyperlink r:id="..."> 与外部关系
+    // 编辑段落 1 与段落 3 后写回：外部链接写 r:id，内部书签写 <w:hyperlink w:anchor="sec1">
     const editedDoc = JSON.parse(JSON.stringify(doc));
     editedDoc.content[0].content[0].text = "已编辑富文本：";
+    editedDoc.content[2].content[0].text = "跳转到第一章";
     const edited = await patchDocxFromPmJson(bytes, editedDoc);
     const editedZip = await JSZip.loadAsync(edited.bytes);
     const editedXml = await editedZip.file("word/document.xml")!.async("string");
     const editedRels = await editedZip.file("word/_rels/document.xml.rels")!.async("string");
     expect(editedXml).toContain("已编辑富文本：");
     expect(editedXml).toContain("<w:hyperlink ");
+    expect(editedXml).toContain('<w:hyperlink w:anchor="sec1">');
+    expect(editedXml).toContain("跳转到第一章");
     expect(editedRels).toContain("https://example.com/docs");
   });
 

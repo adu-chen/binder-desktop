@@ -5316,6 +5316,19 @@ body.ed-obj-dragging .ed-image-move-controls {
   opacity: 0 !important;
   pointer-events: none !important;
 }
+.ed-obj-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #92400e;
+  background: rgba(254, 243, 199, 0.9);
+  border: 0.5px solid rgba(217, 119, 6, 0.35);
+  white-space: nowrap;
+  user-select: none;
+}
 .ed-obj-btn {
   display: inline-flex;
   align-items: center;
@@ -6960,26 +6973,40 @@ html.ed-focus-mode .work {
 .ProseMirror.rm-paginated .rm-page-gap {
   clear: both;
 }
-/* 分节符受保护块保持极简分隔线，不渲染为醒目的黄色受保护卡片 */
-.ed-protected-object[data-docx-protected-kind="Section break paragraph"] {
-  min-height: 2px;
-  height: 2px;
-  margin: 2px 0;
-  padding: 0;
-  border: none;
-  border-top: 1px dashed rgba(148, 163, 184, 0.35);
-  background: transparent;
-  box-shadow: none;
+/* 分节符受保护块零高度隐形保留（覆盖 .editor-paper .ProseMirror [data-docx-protected="1"] 权重），不渲染空白虚线占位框 */
+.editor-paper .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"] {
+  min-height: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
 }
-.ed-protected-object[data-docx-protected-kind="Section break paragraph"]::before,
-.ed-protected-object[data-docx-protected-kind="Section break paragraph"] .ed-protected-object-body {
-  display: none;
+.editor-paper .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"]::before,
+.editor-paper .ProseMirror .ed-protected-object[data-docx-protected-kind="Section break paragraph"] .ed-protected-object-body {
+  display: none !important;
 }
 /* 兜底受保护图表卡片与选中框对齐 */
 .ed-protected-chart .docx-chart-card {
   width: 100% !important;
   box-sizing: border-box;
   margin: 0 auto !important;
+}
+/* 批注锚点高亮可点击交互提示与面板焦点态 */
+.ProseMirror mark.ed-comment-anchor {
+  cursor: pointer;
+  border-bottom: 1.5px dashed rgba(217, 119, 6, 0.55);
+  border-radius: 2px;
+  transition: background-color 120ms ease;
+}
+.ProseMirror mark.ed-comment-anchor:hover {
+  background-color: #fde68a !important;
+}
+.ed-comment-card.is-focused {
+  border-color: #d97706 !important;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
 }
 .ed-img-view[data-ooxml-wrap="topBottom"],
 .ed-protected-object[data-ooxml-wrap="topBottom"],

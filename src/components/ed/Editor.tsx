@@ -965,6 +965,24 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [qcPanelOpen, setQcPanelOpen] = useState(false);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
+  const [focusedCommentId, setFocusedCommentId] = useState<string | null>(null);
+  useEffect(() => {
+    const paper = paperRef.current;
+    if (!paper) return;
+    const onPaperClick = (ev: MouseEvent) => {
+      const target = ev.target instanceof Element ? ev.target : null;
+      const anchorEl = target?.closest<HTMLElement>("[data-comment-ids]");
+      if (!anchorEl) return;
+      const rawIds = anchorEl.getAttribute("data-comment-ids") ?? "";
+      const firstId = rawIds.split(",").map((s) => s.trim()).filter(Boolean)[0] ?? null;
+      if (firstId) {
+        setFocusedCommentId(firstId);
+        setCommentsPanelOpen(true);
+      }
+    };
+    paper.addEventListener("click", onPaperClick);
+    return () => paper.removeEventListener("click", onPaperClick);
+  }, []);
   const renderedVisualsRef = useRef<Map<string, { dataUrl: string; height: number } | { error: string }>>(new Map());
   const pendingVisualRenderKeysRef = useRef<Set<string>>(new Set());
   const [visualRenderTick, setVisualRenderTick] = useState(0);
@@ -3441,8 +3459,12 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         <CommentsPanel
           relPath={openPath}
           editor={editor}
+          focusedCommentId={focusedCommentId}
           onDirty={() => edStore.setTabState(openPath, "dirty")}
-          onClose={() => setCommentsPanelOpen(false)}
+          onClose={() => {
+            setCommentsPanelOpen(false);
+            setFocusedCommentId(null);
+          }}
         />
       )}
       {conflictConfirm && (

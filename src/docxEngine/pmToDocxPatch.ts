@@ -587,8 +587,11 @@ async function buildInlineNodeXml(ctx: PackagePatchContext, node: JSONContent): 
     const linkMark = node.marks.find((m) => m.type === "link" && typeof m.attrs?.href === "string" && m.attrs.href.trim());
     if (linkMark && typeof linkMark.attrs?.href === "string") {
       const href = linkMark.attrs.href.trim();
-      const relId = allocateRel(ctx, HYPERLINK_REL_TYPE, href, true);
       const runXml = buildRunXml(node);
+      if (href.startsWith("#") && href.length > 1) {
+        return `<w:hyperlink w:anchor="${escapeXml(href.slice(1))}">${runXml}</w:hyperlink>`;
+      }
+      const relId = allocateRel(ctx, HYPERLINK_REL_TYPE, href, true);
       return `<w:hyperlink r:id="${relId}">${runXml}</w:hyperlink>`;
     }
   }

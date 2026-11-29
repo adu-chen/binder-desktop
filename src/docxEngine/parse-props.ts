@@ -344,15 +344,18 @@ export function ptabDisplayStops(pNode: XNode): import('./types').TabStop[] {
 export const SIMPLE_INLINE_FIELD_RE =
   /^\s*(DATE|TIME|CREATEDATE|SAVEDATE|NUMPAGES|FILENAME|AUTHOR|PAGE)\b/
 
-/** HYPERLINK "url" (with benign switches like \o "tip", \t "_blank", \n, \h, \* MERGEFORMAT):
- * folded into an editable link run; switches that change semantics (\l bookmark, \m image map...)
- * keep the protected-passthrough path. */
+/** HYPERLINK "url" or HYPERLINK \l "bookmark" (with benign switches like \o "tip", \t "_blank", \n, \h, \* MERGEFORMAT):
+ * folded into an editable link run (internal \l bookmarks use "#anchor" and roundtrip back to <w:hyperlink w:anchor>);
+ * switches that change semantics (\m image map...) keep the protected-passthrough path. */
 export function convertibleHyperlink(instr: string): { href: string; tooltip?: string } | null {
   const decoded = decodeEntities(instr).trim()
-  const head = /^HYPERLINK\s+(?:"([^"\\]+)"|([^\s"\\]+))(.*)$/i.exec(decoded)
+  const localHead = /^HYPERLINK\s+\\l\s+(?:"([^"\\]+)"|([^\s"\\]+))(.*)$/i.exec(decoded)
+  const extHead = !localHead ? /^HYPERLINK\s+(?:"([^"\\]+)"|([^\s"\\]+))(.*)$/i.exec(decoded) : null
+  const head = localHead ?? extHead
   if (!head) return null
-  const href = head[1] ?? head[2] ?? ''
-  if (!href || href.startsWith('\\')) return null
+  const rawTarget = head[1] ?? head[2] ?? ''
+  if (!rawTarget || rawTarget.startsWith('\\')) return null
+  const href = localHead ? `#${rawTarget.replace(/^#/, '')}` : rawTarget
   let rest = head[3] ?? ''
   let tooltip: string | undefined
   while (rest.trim().length > 0) {

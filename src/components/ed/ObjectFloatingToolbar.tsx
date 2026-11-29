@@ -218,6 +218,93 @@ export function ObjectFloatingToolbar({ editor, onProperties }: ObjectFloatingTo
     setOpenMenu(null);
   };
 
+  const convertProtectedChartToEditable = () => {
+    const node = editor.state.doc.nodeAt(model.pos);
+    if (!node || node.type.name !== "protectedDocxObject" || !node.attrs.chartJson) return;
+    const chartTypeNode = editor.state.schema.nodes.columnChart;
+    if (!chartTypeNode) return;
+    try {
+      const cd = JSON.parse(String(node.attrs.chartJson)) as {
+        title?: string;
+        categories?: string[];
+        series?: Array<{ name?: string; color?: string; values?: Array<number | null> }>;
+        legendPos?: string;
+        widthPx?: number;
+        heightPx?: number;
+      };
+      const rawSeries = Array.isArray(cd.series) ? cd.series : [];
+      const maxLen = Math.max(
+        Array.isArray(cd.categories) ? cd.categories.length : 0,
+        ...rawSeries.map((s) => (Array.isArray(s.values) ? s.values.length : 0)),
+        0,
+      );
+      const categories =
+        Array.isArray(cd.categories) && cd.categories.length > 0
+          ? cd.categories.slice(0, 64).map((c, idx) => (c && c.trim() ? c : `分类 ${idx + 1}`))
+          : Array.from({ length: Math.max(1, Math.min(maxLen, 64)) }, (_, idx) => `分类 ${idx + 1}`);
+      const series = rawSeries.length > 0
+        ? rawSeries.map((s, si) => {
+            const hex = s.color ? s.color.replace(/^#/, "").trim() : "";
+            return {
+              name: s.name && s.name.trim() ? s.name.trim() : `系列 ${si + 1}`,
+              ...(/^[0-9A-Fa-f]{6}$/.test(hex) ? { color: `#${hex.toUpperCase()}` } : {}),
+              values: categories.map((_, vi) => {
+                const v = s.values?.[vi];
+                return typeof v === "number" && Number.isFinite(v) ? v : 0;
+              }),
+            };
+          })
+        : [{ name: "系列 1", values: categories.map(() => 0) }];
+      const columns = categories.map((label, idx) => ({
+        label,
+        value: String(series[0]?.values[idx] ?? 0),
+      }));
+      const legendPos =
+        cd.legendPos === "t"
+          ? "top"
+          : cd.legendPos === "b"
+            ? "bottom"
+            : cd.legendPos === "r" || cd.legendPos === "tr" || cd.legendPos === "l"
+              ? "right"
+              : "none";
+      const nextNode = chartTypeNode.create({
+        chartType: "column",
+        title: cd.title ?? "",
+        categories,
+        series,
+        columns,
+        barColor: series[0]?.color ?? "#156082",
+        legendPos,
+        width: typeof cd.widthPx === "number" && Number.isFinite(cd.widthPx) ? Math.max(320, Math.min(720, Math.round(cd.widthPx))) : 520,
+        height: typeof cd.heightPx === "number" && Number.isFinite(cd.heightPx) ? Math.max(200, Math.min(540, Math.round(cd.heightPx))) : 300,
+        ooxmlWrap: node.attrs.ooxmlWrap ?? null,
+      });
+      const tr = editor.state.tr
+        .setMeta("allowProtectedMutation", true)
+        .replaceWith(model.pos, model.pos + node.nodeSize, nextNode);
+      try {
+        tr.setSelection(NodeSelection.create(tr.doc, model.pos));
+      } catch {
+        // ignore selection fallback
+      }
+      editor.view.dispatch(tr);
+      setOpenMenu(null);
+    } catch {
+      // invalid chartJson
+    }
+  };
+
+  const deleteProtectedNode = () => {
+    const node = editor.state.doc.nodeAt(model.pos);
+    if (!node || node.type.name !== "protectedDocxObject") return;
+    editor.view.dispatch(
+      editor.state.tr
+        .setMeta("allowProtectedMutation", true)
+        .delete(model.pos, model.pos + node.nodeSize),
+    );
+    setOpenMenu(null);
+  };
+
   const applyObjectWrap = (wrapVal: string) => {
     const tr = editor.state.tr;
     const res = setObjectWrapMode(tr, model.pos, wrapVal as ObjectWrapMode);
@@ -408,6 +495,54 @@ export function ObjectFloatingToolbar({ editor, onProperties }: ObjectFloatingTo
             onClick={() => setOpenMenu((cur) => (cur === "wrap" ? null : "wrap"))}
           >
             环绕
+          </button>
+        </>
+      );
+    }
+
+    if (model.kind === "protectedDocxObject" && !model.isTextbox) {
+      const hasChartJson = Boolean(currentNode?.attrs.chartJson);
+      return (
+        <>
+          <span
+            className="ed-obj-badge"
+            title={hasChartJson ? "该图表为复杂/扩展原生图型，当前只读保真，保存时字节级原样保留" : "该对象为原生受保护对象，保存时原样保留"}
+          >
+            {hasChartJson ? "只读保真图表" : "只读原样保留"}
+          </span>
+          {hasChartJson && (
+            <button
+              type="button"
+              className="ed-obj-btn ed-obj-btn-text"
+              title="转换为常规 2D 可编辑图表（将转为柱状图以便编辑数据与样式，可撤销）"
+              aria-label="转为可编辑图表"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={convertProtectedChartToEditable}
+            >
+              转为可编辑图表
+            </button>
+          )}
+          <button
+            type="button"
+            className={`ed-obj-btn ed-obj-btn-text${openMenu === "wrap" ? " is-active" : ""}`}
+            title="切换对象文字环绕方式"
+            aria-label="对象环绕方式"
+            aria-expanded={openMenu === "wrap"}
+            aria-haspopup="menu"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setOpenMenu((cur) => (cur === "wrap" ? null : "wrap"))}
+          >
+            环绕
+          </button>
+          <button
+            type="button"
+            className="ed-obj-btn ed-obj-btn-text"
+            title="删除此受保护对象（可撤销）"
+            aria-label="删除受保护对象"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={deleteProtectedNode}
+          >
+            删除
           </button>
         </>
       );

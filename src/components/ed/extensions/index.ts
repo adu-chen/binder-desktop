@@ -517,6 +517,23 @@ export function buildEditorExtensions(profile: EditorExtensionProfile = "full"):
     Subscript,
     Superscript,
     Highlight.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          commentIds: {
+            default: null as string | null,
+            parseHTML: (el) => el.getAttribute("data-comment-ids") || null,
+            renderHTML: (attrs) =>
+              attrs.commentIds
+                ? {
+                    "data-comment-ids": String(attrs.commentIds),
+                    class: "ed-comment-anchor",
+                    title: "点击查看批注",
+                  }
+                : {},
+          },
+        };
+      },
       parseHTML() {
         return [
           { tag: "mark" },

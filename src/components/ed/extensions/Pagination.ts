@@ -470,15 +470,57 @@ function buildDecorations(
 
 /** 更新稳定分页缝 DOM 的 fill；同一断点 id 的高度变化不得重建 Decoration.widget。 */
 function applyGapFills(dom: HTMLElement, plan: PageBreakPlan) {
+  // 清除上次多栏段内切页留下的父段 margin-bottom 补偿，避免重排时叠加
+  dom.querySelectorAll<HTMLElement>("[data-rm-inline-compression]").forEach((el) => {
+    el.style.removeProperty("margin-bottom");
+    delete el.dataset.rmInlineCompression;
+  });
   const fills = new Map(plan.breaks.map(brk => [brk.id, brk]));
+  const inlineCompressedGaps: HTMLElement[] = [];
   dom.querySelectorAll<HTMLElement>(".rm-page-gap[data-rm-page-break-id]").forEach((gap) => {
     const brk=fills.get(gap.dataset.rmPageBreakId??"");
-    gap.style.marginTop=`${-(brk?.compression??0)}px`;
+    const compression = brk?.compression ?? 0;
+    gap.style.marginTop=`${-compression}px`;
     const value = `${Math.max(0,brk?.fill??0)}px`;
     if (gap.style.getPropertyValue("--rm-page-fill") !== value) {
       gap.style.setProperty("--rm-page-fill", value);
     }
+    if (compression > 0.5 && gap.classList.contains("rm-page-gap-inline")) {
+      inlineCompressedGaps.push(gap);
+    }
   });
+  // 多栏末列段内跨页（rm-page-gap-inline）：gap 的负 margin-top 把缝与后半段拉回上一页底部，
+  // 若拉回后末行底边仍高于父段顶边，CSS 会把父段高度钳位为 0，在下一页顶部制造大片空白并把后续段挤出页底。
+  // 这里按实测钳位差值给父段补负 margin-bottom，使后续段紧接在后半段之下。
+  if (inlineCompressedGaps.length > 0 && typeof document !== "undefined") {
+    const scale = dom.offsetWidth > 0 ? dom.getBoundingClientRect().width / dom.offsetWidth : 1;
+    const invScale = Number.isFinite(scale) && scale > 0.05 ? 1 / scale : 1;
+    for (const gap of inlineCompressedGaps) {
+      const parent = gap.parentElement;
+      if (!parent || parent === dom) continue;
+      const pRect = parent.getBoundingClientRect();
+      const gRect = gap.getBoundingClientRect();
+      let tailBottom = gRect.bottom;
+      if (gap.nextSibling) {
+        try {
+          const range = document.createRange();
+          range.setStartAfter(gap);
+          range.setEnd(parent, parent.childNodes.length);
+          const tRect = range.getBoundingClientRect();
+          if (tRect.height > 0 || tRect.width > 0) {
+            tailBottom = Math.max(tailBottom, tRect.bottom);
+          }
+        } catch {
+          // ignore range errors in non-layout environments
+        }
+      }
+      const shortfall = (pRect.bottom - tailBottom) * invScale;
+      if (shortfall > 1) {
+        parent.style.marginBottom = `${(-shortfall).toFixed(2)}px`;
+        parent.dataset.rmInlineCompression = "1";
+      }
+    }
+  }
 }
 
 /** 将末页补白高度写入 CSS 变量，使 .ProseMirror 通过 padding-bottom 撑开。

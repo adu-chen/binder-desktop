@@ -11,6 +11,7 @@ import { locateBlock } from "../../services/edLocate";
 export interface CommentsPanelProps {
   relPath: string;
   editor: Editor | null;
+  focusedCommentId?: string | null;
   onDirty?: () => void;
   onClose: () => void;
 }
@@ -85,11 +86,15 @@ function jumpToQuoteInEditor(editor: Editor, quote: string): boolean {
  * rules: BR-DOC-DATA-002, BR-ED-DATA-003
  * boundary: in=relPathAndActiveEditorSelection | out=documentCommentsListAndBlockNavigation | does_not=write_disk_directly
  */
-export function CommentsPanel({ relPath, editor, onDirty, onClose }: CommentsPanelProps) {
+export function CommentsPanel({ relPath, editor, focusedCommentId, onDirty, onClose }: CommentsPanelProps) {
   const [comments, setComments] = useState<DocxV2CommentItem[]>(() => getDocxV2Comments(relPath));
   const [draftText, setDraftText] = useState("");
   const [filter, setFilter] = useState<"all" | "open">("all");
   const [anchor, setAnchor] = useState<SelectionAnchor>(() => readSelectionAnchor(editor));
+
+  useEffect(() => {
+    setComments(getDocxV2Comments(relPath));
+  }, [relPath, focusedCommentId]);
 
   useEffect(() => {
     if (!editor) return;
@@ -116,20 +121,21 @@ export function CommentsPanel({ relPath, editor, onDirty, onClose }: CommentsPan
     const live = readSelectionAnchor(editor);
     const effective = (live.quote || live.blockPreview || live.blockId) ? live : anchor;
     const carrierQuote = effective.quote || effective.blockPreview;
-    // 为选区文字添加批注浅琥珀标记，使文档画布上清晰可见批注位置载体
+    const nextId = `cmt_${Date.now()}_${comments.length + 1}`;
+    // 为选区文字添加批注浅琥珀标记并写入 commentIds，使点击该高亮块可直接定位此批注
     if (editor && effective.from < effective.to && effective.to <= editor.state.doc.content.size) {
       try {
         editor
           .chain()
           .setTextSelection({ from: effective.from, to: effective.to })
-          .setHighlight({ color: "#FEF3C7" })
+          .setHighlight({ color: "#FEF3C7", commentIds: nextId } as { color: string })
           .run();
       } catch {
         // 兼容无 highlight 扩展的精简测试编辑器
       }
     }
     const nextItem: DocxV2CommentItem = {
-      id: `cmt_${Date.now()}_${comments.length + 1}`,
+      id: nextId,
       author: "审阅者",
       text,
       quote: carrierQuote,
@@ -240,7 +246,7 @@ export function CommentsPanel({ relPath, editor, onDirty, onClose }: CommentsPan
           visibleComments.map((item) => (
             <div
               key={item.id}
-              className={`ed-comment-card${item.resolved ? " is-resolved" : ""}`}
+              className={`ed-comment-card${item.resolved ? " is-resolved" : ""}${focusedCommentId && String(item.id) === String(focusedCommentId) ? " is-focused" : ""}`}
               data-testid={`ed-comment-${item.id}`}
             >
               <div className="ed-comment-meta">
