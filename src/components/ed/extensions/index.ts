@@ -277,6 +277,7 @@ const NoteRefNode = TiptapNode.create({
         class: "ed-note-ref",
         "data-ooxml-note-ref": kind,
         "data-ooxml-note-id": id,
+        title: kind === "endnote" ? "点击查看/编辑尾注" : "点击查看/编辑脚注",
       },
       label,
     ];

@@ -971,11 +971,18 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     if (!paper) return;
     const onPaperClick = (ev: MouseEvent) => {
       const target = ev.target instanceof Element ? ev.target : null;
+      const noteEl = target?.closest<HTMLElement>("[data-ooxml-note-ref]");
+      if (noteEl) {
+        setCommentsPanelOpen(false);
+        setNotesPanelOpen(true);
+        return;
+      }
       const anchorEl = target?.closest<HTMLElement>("[data-comment-ids]");
       if (!anchorEl) return;
       const rawIds = anchorEl.getAttribute("data-comment-ids") ?? "";
       const firstId = rawIds.split(",").map((s) => s.trim()).filter(Boolean)[0] ?? null;
       if (firstId) {
+        setNotesPanelOpen(false);
         setFocusedCommentId(firstId);
         setCommentsPanelOpen(true);
       }
