@@ -67,8 +67,11 @@ export function SlideCanvasStage({
   mediaUrls,
   mainScale,
   selectedKey,
+  pendingAiCard,
   onSelectKey,
   onCommitOps,
+  onAcceptAiCard,
+  onRejectAiCard,
 }: {
   displaySlide: Slide;
   activeProjSlide: SlideProjection | null;
@@ -76,8 +79,11 @@ export function SlideCanvasStage({
   mediaUrls: Record<string, string>;
   mainScale: number;
   selectedKey: string | null;
+  pendingAiCard?: { diffId: string; opCount: number; affectedSlideParts?: string[] } | null;
   onSelectKey: (key: string | null) => void;
   onCommitOps: (ops: PptxOp[]) => void;
+  onAcceptAiCard?: (diffId: string) => void;
+  onRejectAiCard?: (diffId: string) => void;
 }) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [interaction, setInteraction] = useState<InteractionState | null>(null);
@@ -258,6 +264,12 @@ export function SlideCanvasStage({
   };
 
   const selectedObj = objects.find((o) => objectKey(o) === selectedKey) ?? null;
+  const slideHasPendingAi = Boolean(
+    pendingAiCard &&
+      activeProjSlide &&
+      (!pendingAiCard.affectedSlideParts?.length ||
+        pendingAiCard.affectedSlideParts.includes(activeProjSlide.slidePart)),
+  );
 
   return (
     <section
@@ -291,10 +303,57 @@ export function SlideCanvasStage({
         style={{
           position: "relative",
           flexShrink: 0,
-          boxShadow: "0 8px 28px rgba(15, 23, 42, 0.14)",
+          boxShadow: slideHasPendingAi
+            ? "0 0 0 2.5px #2563eb, 0 12px 32px rgba(37, 99, 235, 0.22)"
+            : "0 8px 28px rgba(15, 23, 42, 0.14)",
           background: "#ffffff",
         }}
       >
+        {/* Binder AI Canvas Diff Halo Pill */}
+        {slideHasPendingAi && pendingAiCard && (
+          <div
+            data-testid="pptx-ai-diff-halo"
+            onClick={(ev) => ev.stopPropagation()}
+            style={{
+              position: "absolute",
+              top: "-30px",
+              right: "0px",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "3px 8px",
+              borderRadius: "999px",
+              background: "#eff6ff",
+              border: "1px solid #93c5fd",
+              color: "#1d4ed8",
+              fontSize: "11px",
+              fontWeight: 600,
+              zIndex: 35,
+            }}
+          >
+            <span>✦ AI 候选修改（{pendingAiCard.opCount} 项）</span>
+            {onAcceptAiCard && (
+              <button
+                type="button"
+                className="ed-tb-btn"
+                onClick={() => onAcceptAiCard(pendingAiCard.diffId)}
+                style={{ fontSize: "10px", padding: "1px 6px" }}
+              >
+                接受
+              </button>
+            )}
+            {onRejectAiCard && (
+              <button
+                type="button"
+                className="ed-tb-btn"
+                onClick={() => onRejectAiCard(pendingAiCard.diffId)}
+                style={{ fontSize: "10px", padding: "1px 6px" }}
+              >
+                拒绝
+              </button>
+            )}
+          </div>
+        )}
         {/* Bottom layer: Pixel-Fidelity OOXML Slide Renderer */}
         <div style={{ pointerEvents: "none" }}>
           <PptxSlideView

@@ -4155,12 +4155,19 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
           expect.arrayContaining([expect.objectContaining({ kind: "set_slide_transition", effect: "fade" })]),
         );
       });
+      // M5 & M6: 画布 AI Diff 光晕 + 缩略图 AI 徽标 + 演讲者视图与激光笔
+      expect(await screen.findByTestId("pptx-ai-diff-halo")).toBeTruthy();
+      expect(screen.getByTestId("pptx-thumb-ai-0")).toBeTruthy();
       fireEvent.click(screen.getByTestId("pptx-rail-tab-outline"));
       expect(await screen.findByTestId("pptx-outline-item-0")).toBeTruthy();
       fireEvent.click(screen.getByTestId("pptx-drawer-tab-layers"));
       expect(await screen.findByTestId("pptx-layer-item-2")).toBeTruthy();
       fireEvent.click(screen.getByTestId("pptx-slideshow-btn"));
       expect(await screen.findByTestId("pptx-slideshow-overlay")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-presenter-toggle"));
+      expect(await screen.findByTestId("pptx-presenter-panel")).toBeTruthy();
+      expect(screen.getByTestId("pptx-presenter-timer")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-laser-toggle"));
       fireEvent.click(screen.getByTestId("pptx-slideshow-exit-btn"));
       expect(screen.queryByTestId("pptx-slideshow-overlay")).toBeNull();
 

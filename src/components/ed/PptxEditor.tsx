@@ -432,6 +432,8 @@ export function PptxEditor({ path }: { path: string }) {
   const pendingReviewCount = reviewCards.filter(
     (c) => c.status === "pending" || (c.status === "expired" && !c.successorDiffId),
   ).length;
+  const activePendingCard = reviewCards.find((c) => c.status === "pending") ?? null;
+  const affectedSlideParts = activePendingCard?.summary.affectedSlideParts ?? [];
 
   return (
     <div
@@ -564,6 +566,7 @@ export function PptxEditor({ path }: { path: string }) {
               onModeChange={setLeftRailMode}
               slides={slides}
               projSlides={rustSnap?.projection.slides ?? []}
+              affectedSlideParts={affectedSlideParts}
               activeIndex={safeIndex}
               slideSize={slideSize}
               mediaUrls={v2Session.previewDeck.mediaUrls}
@@ -583,8 +586,30 @@ export function PptxEditor({ path }: { path: string }) {
                 mediaUrls={v2Session.previewDeck.mediaUrls}
                 mainScale={mainScale}
                 selectedKey={selectedKey}
+                pendingAiCard={
+                  activePendingCard
+                    ? {
+                        diffId: activePendingCard.diffId,
+                        opCount: activePendingCard.summary.opCount ?? 1,
+                        affectedSlideParts: activePendingCard.summary.affectedSlideParts,
+                      }
+                    : null
+                }
                 onSelectKey={setSelectedKey}
                 onCommitOps={(ops) => void commitOps(ops)}
+                onAcceptAiCard={(diffId) =>
+                  void agentResolvePptxCard(diffId, "accept")
+                    .then(() => refreshReviewCards())
+                    .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "接受失败"))
+                }
+                onRejectAiCard={(diffId) =>
+                  void agentResolvePptxCard(diffId, "reject")
+                    .then(() => {
+                      setReloadToken((n) => n + 1);
+                      return refreshReviewCards();
+                    })
+                    .catch((e: { message?: string }) => setErrorMsg(e?.message ?? "拒绝失败"))
+                }
               />
               <SlideNotesDrawer
                 open={notesOpen}
@@ -623,12 +648,12 @@ export function PptxEditor({ path }: { path: string }) {
 
       {slideshowOpen && displaySlide && v2Session && (
         <SlideshowOverlay
-          slide={displaySlide}
+          slides={slides}
+          projSlides={rustSnap?.projection.slides ?? []}
           slideSize={slideSize}
           mediaUrls={v2Session.previewDeck.mediaUrls}
           logicalWidth={logicalW}
           slideIndex={safeIndex}
-          slideCount={slides.length}
           onPrev={() => setActiveIndex((i) => Math.max(0, i - 1))}
           onNext={() => setActiveIndex((i) => Math.min(slides.length - 1, i + 1))}
           onExit={() => setSlideshowOpen(false)}

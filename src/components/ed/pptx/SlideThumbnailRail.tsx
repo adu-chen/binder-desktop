@@ -9,6 +9,7 @@ const PptxThumbItem = memo(function PptxThumbItem({
   idx,
   isActive,
   isDragOver,
+  hasAiDiff,
   slideSize,
   mediaUrls,
   thumbScale,
@@ -22,6 +23,7 @@ const PptxThumbItem = memo(function PptxThumbItem({
   idx: number;
   isActive: boolean;
   isDragOver: boolean;
+  hasAiDiff: boolean;
   slideSize: SlideSize;
   mediaUrls: Record<string, string>;
   thumbScale: number;
@@ -43,6 +45,7 @@ const PptxThumbItem = memo(function PptxThumbItem({
       onDrop={onDrop}
       onDragEnd={onDragEnd}
       style={{
+        position: "relative",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -52,13 +55,34 @@ const PptxThumbItem = memo(function PptxThumbItem({
           ? "2px solid var(--rust, #b45309)"
           : isDragOver
             ? "2px dashed var(--accent, #2563eb)"
-            : "1px solid var(--rule, #d1d5db)",
+            : hasAiDiff
+              ? "1.5px solid #2563eb"
+              : "1px solid var(--rule, #d1d5db)",
         borderRadius: "5px",
         background: isActive ? "var(--bg-card, #ffffff)" : "transparent",
         cursor: "grab",
         boxShadow: isActive ? "0 2px 6px rgba(14, 12, 10, 0.08)" : "none",
       }}
     >
+      {hasAiDiff && (
+        <span
+          data-testid={`pptx-thumb-ai-${idx}`}
+          style={{
+            position: "absolute",
+            top: "4px",
+            right: "4px",
+            fontSize: "9px",
+            fontWeight: 700,
+            padding: "1px 4px",
+            borderRadius: "999px",
+            background: "#2563eb",
+            color: "#ffffff",
+            zIndex: 2,
+          }}
+        >
+          ✦ AI
+        </span>
+      )}
       <PptxSlideView
         slide={slide}
         size={slideSize}
@@ -76,6 +100,7 @@ export function SlideThumbnailRail({
   onModeChange,
   slides,
   projSlides,
+  affectedSlideParts,
   activeIndex,
   slideSize,
   mediaUrls,
@@ -87,6 +112,7 @@ export function SlideThumbnailRail({
   onModeChange: (mode: PptxLeftRailMode) => void;
   slides: Slide[];
   projSlides: SlideProjection[];
+  affectedSlideParts?: string[];
   activeIndex: number;
   slideSize: SlideSize;
   mediaUrls: Record<string, string>;
@@ -163,6 +189,9 @@ export function SlideThumbnailRail({
                 idx={idx}
                 isActive={idx === activeIndex}
                 isDragOver={dragOver === idx && dragFrom !== idx}
+                hasAiDiff={Boolean(
+                  affectedSlideParts?.includes(projSlides[idx]?.slidePart ?? thumbSlide.path),
+                )}
                 slideSize={slideSize}
                 mediaUrls={mediaUrls}
                 thumbScale={thumbScale}

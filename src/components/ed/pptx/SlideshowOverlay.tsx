@@ -1,27 +1,61 @@
+import { useEffect, useState } from "react";
 import type { Slide, SlideSize } from "../../../pptxEngine";
+import type { SlideProjection } from "../../../services/docServicePptx";
 import { PptxSlideView } from "../../prv/pptxSlideRenderer";
 
+function formatElapsed(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 export function SlideshowOverlay({
-  slide,
+  slides,
+  projSlides,
   slideSize,
   mediaUrls,
   logicalWidth,
   slideIndex,
-  slideCount,
   onPrev,
   onNext,
   onExit,
 }: {
-  slide: Slide;
+  slides: Slide[];
+  projSlides: SlideProjection[];
   slideSize: SlideSize;
   mediaUrls: Record<string, string>;
   logicalWidth: number;
   slideIndex: number;
-  slideCount: number;
   onPrev: () => void;
   onNext: () => void;
   onExit: () => void;
 }) {
+  const [presenterMode, setPresenterMode] = useState(false);
+  const [laserOn, setLaserOn] = useState(false);
+  const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [timerPaused, setTimerPaused] = useState(false);
+  const [notesFontSize, setNotesFontSize] = useState(14);
+
+  const slide = slides[slideIndex] ?? slides[0];
+  const nextSlide = slides[slideIndex + 1] ?? null;
+  const currentNotes = projSlides[slideIndex]?.notesText?.trim() || "本页无演讲者备注";
+
+  useEffect(() => {
+    if (timerPaused) return;
+    const id = window.setInterval(() => {
+      setElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerPaused]);
+
+  if (!slide) return null;
+
+  const mainScale = presenterMode
+    ? Math.max(0.4, Math.min(1.1, 720 / logicalWidth))
+    : Math.max(0.5, Math.min(1.5, 960 / logicalWidth));
+  const nextScale = Math.max(0.15, Math.min(0.4, 240 / logicalWidth));
+
   return (
     <div
       role="dialog"
@@ -31,28 +65,185 @@ export function SlideshowOverlay({
         position: "fixed",
         inset: 0,
         zIndex: 9999,
-        background: "#0f172a",
+        background: "#0b1120",
         display: "flex",
         flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: "16px",
-        padding: "24px",
+        padding: "16px 24px",
+        gap: "12px",
+        color: "#f8fafc",
       }}
     >
-      <PptxSlideView
-        slide={slide}
-        size={slideSize}
-        mediaUrls={mediaUrls}
-        scale={Math.max(0.5, Math.min(1.5, 960 / logicalWidth))}
-        interactive={false}
-      />
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: "24px",
+          minHeight: 0,
+        }}
+      >
+        {/* Main Slide Stage with Smooth Transition & Laser Pointer */}
+        <div
+          key={slide.path}
+          onMouseMove={(e) => {
+            if (!laserOn) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            setLaserPos({ x: e.clientX - r.left, y: e.clientY - r.top });
+          }}
+          onMouseLeave={() => setLaserPos(null)}
+          style={{
+            position: "relative",
+            cursor: laserOn ? "none" : "default",
+            boxShadow: "0 16px 48px rgba(0, 0, 0, 0.55)",
+            transition: "opacity 220ms ease, transform 220ms ease",
+          }}
+        >
+          <PptxSlideView
+            slide={slide}
+            size={slideSize}
+            mediaUrls={mediaUrls}
+            scale={mainScale}
+            interactive={false}
+          />
+          {laserOn && laserPos && (
+            <div
+              data-testid="pptx-laser-dot"
+              style={{
+                position: "absolute",
+                left: laserPos.x - 6,
+                top: laserPos.y - 6,
+                width: 12,
+                height: 12,
+                borderRadius: "50%",
+                background: "#ef4444",
+                boxShadow: "0 0 12px 4px rgba(239, 68, 68, 0.85)",
+                pointerEvents: "none",
+              }}
+            />
+          )}
+        </div>
+
+        {/* Presenter View Right Sidebar */}
+        {presenterMode && (
+          <aside
+            data-testid="pptx-presenter-panel"
+            style={{
+              width: "300px",
+              height: "100%",
+              maxHeight: "560px",
+              background: "#1e293b",
+              borderRadius: "8px",
+              border: "1px solid #334155",
+              padding: "14px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span style={{ fontSize: "12px", color: "#94a3b8" }}>演讲计时</span>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <span
+                  data-testid="pptx-presenter-timer"
+                  style={{ fontFamily: "monospace", fontSize: "16px", fontWeight: 700 }}
+                >
+                  {formatElapsed(elapsedSec)}
+                </span>
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  onClick={() => setTimerPaused((p) => !p)}
+                >
+                  {timerPaused ? "继续" : "暂停"}
+                </button>
+                <button
+                  type="button"
+                  className="ed-tb-btn"
+                  onClick={() => setElapsedSec(0)}
+                >
+                  重置
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "6px" }}>
+                下一张幻灯片
+              </div>
+              {nextSlide ? (
+                <div style={{ border: "1px solid #475569", display: "inline-block" }}>
+                  <PptxSlideView
+                    slide={nextSlide}
+                    size={slideSize}
+                    mediaUrls={mediaUrls}
+                    scale={nextScale}
+                    interactive={false}
+                  />
+                </div>
+              ) : (
+                <div style={{ fontSize: "12px", color: "#64748b", padding: "12px 0" }}>
+                  已是最后一页
+                </div>
+              )}
+            </div>
+
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: "6px",
+                }}
+              >
+                <span style={{ fontSize: "11px", color: "#94a3b8" }}>演讲者备注</span>
+                <div style={{ display: "flex", gap: "4px" }}>
+                  <button
+                    type="button"
+                    className="ed-tb-btn"
+                    onClick={() => setNotesFontSize((s) => Math.max(12, s - 2))}
+                  >
+                    A-
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-tb-btn"
+                    onClick={() => setNotesFontSize((s) => Math.min(24, s + 2))}
+                  >
+                    A+
+                  </button>
+                </div>
+              </div>
+              <div
+                data-testid="pptx-presenter-notes"
+                style={{
+                  flex: 1,
+                  overflowY: "auto",
+                  fontSize: `${notesFontSize}px`,
+                  lineHeight: 1.55,
+                  color: "#e2e8f0",
+                  whiteSpace: "pre-wrap",
+                  background: "#0f172a",
+                  borderRadius: "6px",
+                  padding: "10px",
+                }}
+              >
+                {currentNotes}
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {/* Bottom Presenter Control Bar */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
-          gap: "12px",
-          color: "#f8fafc",
+          justifyContent: "center",
+          gap: "10px",
           fontSize: "13px",
         }}
       >
@@ -65,15 +256,33 @@ export function SlideshowOverlay({
           上一页
         </button>
         <span>
-          第 {slideIndex + 1} / {slideCount} 页
+          第 {slideIndex + 1} / {slides.length} 页
         </span>
         <button
           type="button"
           className="ed-tb-btn"
-          disabled={slideIndex >= slideCount - 1}
+          disabled={slideIndex >= slides.length - 1}
           onClick={onNext}
         >
           下一页
+        </button>
+        <button
+          type="button"
+          className="ed-tb-btn"
+          data-testid="pptx-presenter-toggle"
+          aria-pressed={presenterMode}
+          onClick={() => setPresenterMode((v) => !v)}
+        >
+          {presenterMode ? "退出演讲者视图" : "演讲者视图"}
+        </button>
+        <button
+          type="button"
+          className="ed-tb-btn"
+          data-testid="pptx-laser-toggle"
+          aria-pressed={laserOn}
+          onClick={() => setLaserOn((v) => !v)}
+        >
+          {laserOn ? "关闭激光笔" : "激光笔"}
         </button>
         <button
           type="button"
