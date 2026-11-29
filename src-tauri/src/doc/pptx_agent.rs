@@ -591,6 +591,112 @@ pub(crate) fn route_pptx_agent_finalize_turn(
     }))
 }
 
+/// Called automatically by AG turn settlement (`ag::task_runtime::settle_optional_task_run`)
+/// to seal any unsealed PPTX turn aggregates for `turn_id` into single pending review cards.
+pub(crate) fn finalize_pending_turns_on_conn(conn: &rusqlite::Connection, turn_id: &str) {
+    let mut turns = match pptx_turns().lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    let matching_keys: Vec<(String, String, String)> = turns
+        .iter()
+        .filter(|((_, _, tid), agg)| {
+            tid == turn_id && agg.sealed_diff_id.is_none() && !agg.ops.is_empty()
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+
+    for key in matching_keys {
+        let Some(agg) = turns.get_mut(&key) else {
+            continue;
+        };
+        let (workspace_id, rel_path, tid) = key.clone();
+        let candidate_bytes = if let Some(sid) = agg.active_session_id.as_deref() {
+            let Ok(mut sessions) = pptx_sessions().lock() else {
+                continue;
+            };
+            sessions
+                .get_mut(sid)
+                .and_then(|s| s.session.save_snapshot().ok())
+                .map(|(_, b)| b)
+                .unwrap_or_default()
+        } else if let Some(ref mut bg) = agg.background_session {
+            bg.save_snapshot().ok().map(|(_, b)| b).unwrap_or_default()
+        } else {
+            continue;
+        };
+        if candidate_bytes.is_empty() {
+            continue;
+        }
+        let diff_id = format!("diff_{}", uuid::Uuid::new_v4());
+        let payload_ref = format!("pl_{}", uuid::Uuid::new_v4());
+        let now = now_millis();
+        let affected: Vec<String> = agg.affected_slide_parts.iter().cloned().collect();
+        let summary_json = serde_json::json!({
+            "kind": "pptx_turn_card",
+            "turnId": tid,
+            "reason": "turn_settled",
+            "batchCount": agg.batches_by_key.len(),
+            "opCount": agg.ops.len(),
+            "affectedSlideParts": affected,
+        })
+        .to_string();
+        let ops_json = serde_json::to_string(&agg.ops).unwrap_or_else(|_| "[]".to_owned());
+        let Ok(tx) = conn.unchecked_transaction() else {
+            continue;
+        };
+        let payload = crate::de::generate::DiffPayload {
+            target: crate::types::DocRef {
+                workspace_id: workspace_id.clone(),
+                doc_type: "pptx".to_owned(),
+                rel_path: rel_path.clone(),
+            },
+            after_content: candidate_bytes,
+            before_snapshot: Some(summary_json.clone()),
+            is_new_doc: false,
+            style_ops: None,
+        };
+        let pending = crate::types::PendingDiff {
+            diff_id: diff_id.clone(),
+            proposal_batch_id: format!("pb_{}", uuid::Uuid::new_v4()),
+            group_index: 1,
+            group_count: 1,
+            target: crate::types::DocRef {
+                workspace_id: workspace_id.clone(),
+                doc_type: "pptx".to_owned(),
+                rel_path: rel_path.clone(),
+            },
+            origin_module: "AG".to_owned(),
+            status: crate::types::DiffStatus::Pending,
+            created_at: now,
+            payload_ref: payload_ref.clone(),
+        };
+        if crate::de::store::persist_payload(&tx, &payload_ref, &payload).is_ok()
+            && crate::workspace::diff_apply::persist_diff(&tx, &pending).is_ok()
+            && tx
+                .execute(
+                    "INSERT INTO pptx_review_ops \
+                     (diff_id, source_diff_id, workspace_id, rel_path, turn_id, base_sha256, ops_json, summary_json, created_at) \
+                     VALUES (?1, NULL, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    rusqlite::params![
+                        diff_id,
+                        workspace_id,
+                        rel_path,
+                        tid,
+                        agg.base_sha256,
+                        ops_json,
+                        summary_json,
+                        now,
+                    ],
+                )
+                .is_ok()
+            && tx.commit().is_ok()
+        {
+            agg.sealed_diff_id = Some(diff_id);
+        }
+    }
+}
+
 /// `doc.pptx_agent_resolve_card`: accept or reject a sealed PPTX review card.
 /// - Active editor session: accept marks card `accepted` (awaiting user save); reject restores pre-turn snapshot.
 /// - Background file: accept verifies disk SHA-256 baseline, validates zip roundtrip, atomically saves,
