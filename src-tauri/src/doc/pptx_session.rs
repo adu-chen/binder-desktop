@@ -363,6 +363,13 @@ pub enum PptxOp {
         expected_text: Option<String>,
         new_text: String,
     },
+    ReplaceTextRun {
+        target: SlideObjectRef,
+        paragraph_index: usize,
+        run_index: usize,
+        expected_text: Option<String>,
+        new_text: String,
+    },
     SetTextStyle {
         target: SlideObjectRef,
         font_size_pt: Option<f32>,
@@ -1199,6 +1206,23 @@ fn apply_single_op(
             op_set_text(package, target, expected_text.as_deref(), new_text)?;
             affected.insert(target.slide_part.clone());
         }
+        PptxOp::ReplaceTextRun {
+            target,
+            paragraph_index,
+            run_index,
+            expected_text,
+            new_text,
+        } => {
+            op_replace_text_run(
+                package,
+                target,
+                *paragraph_index,
+                *run_index,
+                expected_text.as_deref(),
+                new_text,
+            )?;
+            affected.insert(target.slide_part.clone());
+        }
         PptxOp::SetTextStyle {
             target,
             font_size_pt,
@@ -1393,6 +1417,43 @@ fn op_set_text(
         out.splice(tx_body.inner_span.clone(), replacement.into_bytes());
         out
     };
+    package.set(target_ref.slide_part.clone(), updated)
+}
+
+/// Surgical run-level text replacement (ED-X-R-13 §2 Redline 2 & 3):
+/// replaces only the targeted `<a:t>` inside paragraph `paragraph_index`, run `run_index`,
+/// preserving all adjacent `<a:r>`, `<a:fld>` fields, hyperlinks, `<a:pPr>`, `<a:rPr>`, and inheritance.
+fn op_replace_text_run(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    paragraph_index: usize,
+    run_index: usize,
+    expected_text: Option<&str>,
+    new_text: &str,
+) -> Result<()> {
+    validate_xml_text(new_text)?;
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let shape = find_target_node(&root, target_ref)?;
+    let tx_body = one(shape.path(&["p:txBody"]))?;
+    let paragraphs = tx_body.path(&["a:p"]);
+    let para = paragraphs
+        .get(paragraph_index)
+        .ok_or("paragraph index out of range")?;
+    let runs = para.path(&["a:r"]);
+    let run = runs.get(run_index).ok_or("run index out of range")?;
+    let t_node = one(run.path(&["a:t"]))?;
+    if let Some(exp) = expected_text {
+        let cur = if let Ok(span) = t_node.span() {
+            quick_xml::escape::unescape(std::str::from_utf8(&xml[span])?)?.into_owned()
+        } else {
+            String::new()
+        };
+        if cur != exp {
+            return Err("stale run text value".into());
+        }
+    }
+    let updated = patch_node_text_unchecked(&xml, t_node, new_text)?;
     package.set(target_ref.slide_part.clone(), updated)
 }
 
@@ -2611,6 +2672,58 @@ mod tests {
             reopened.live.read("ppt/media/image1.png").unwrap().as_ref(),
             png_bytes.as_slice()
         );
+    }
+
+    #[test]
+    fn replace_text_run_preserves_adjacent_runs_and_fields() {
+        let mut session = Session::create_blank().expect("blank");
+        // Inject a multi-run paragraph with distinct color + <a:fld> slideNum field into slide1
+        let orig_xml = String::from_utf8(
+            session
+                .live
+                .read("ppt/slides/slide1.xml")
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        let multi_run = orig_xml.replace(
+            "<a:p><a:r><a:rPr lang=\"zh-CN\" sz=\"4400\" b=\"1\"/><a:t>演示文稿标题</a:t></a:r></a:p>",
+            "<a:p><a:r><a:rPr lang=\"zh-CN\" sz=\"4400\" b=\"1\"/><a:t>前半段</a:t></a:r><a:r><a:rPr lang=\"zh-CN\" sz=\"2400\"><a:solidFill><a:srgbClr val=\"DC2626\"/></a:solidFill></a:rPr><a:t>高亮后半段</a:t></a:r><a:fld id=\"{1234}\" type=\"slidenum\"><a:t>1</a:t></a:fld></a:p>",
+        );
+        session
+            .live
+            .set("ppt/slides/slide1.xml".into(), multi_run.into_bytes())
+            .unwrap();
+
+        let proj = session.project().unwrap();
+        let title_ref = proj.slides[0].objects[0].ref_id.clone();
+
+        session
+            .apply_ops(
+                0,
+                &[PptxOp::ReplaceTextRun {
+                    target: title_ref,
+                    paragraph_index: 0,
+                    run_index: 0,
+                    expected_text: Some("前半段".into()),
+                    new_text: "外科局部更新".into(),
+                }],
+            )
+            .expect("replace run 0");
+
+        let patched = String::from_utf8(
+            session
+                .live
+                .read("ppt/slides/slide1.xml")
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(patched.contains("<a:t>外科局部更新</a:t>"));
+        // Adjacent styled run and <a:fld> must remain untouched byte-for-byte
+        assert!(patched.contains("val=\"DC2626\""));
+        assert!(patched.contains("<a:t>高亮后半段</a:t>"));
+        assert!(patched.contains("<a:fld id=\"{1234}\" type=\"slidenum\"><a:t>1</a:t></a:fld>"));
     }
 
     #[test]

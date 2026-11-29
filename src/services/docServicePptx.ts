@@ -74,6 +74,14 @@ export interface PptxSessionSnapshot {
 export type PptxOp =
   | { kind: "set_text"; target: SlideObjectRef; expectedText?: string; newText: string }
   | {
+      kind: "replace_text_run";
+      target: SlideObjectRef;
+      paragraphIndex: number;
+      runIndex: number;
+      expectedText?: string;
+      newText: string;
+    }
+  | {
       kind: "set_text_style";
       target: SlideObjectRef;
       fontSizePt?: number;

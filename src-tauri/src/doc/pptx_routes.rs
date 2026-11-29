@@ -144,6 +144,14 @@ pub(crate) enum PptxOpDto {
         new_text: String,
     },
     #[serde(rename_all = "camelCase")]
+    ReplaceTextRun {
+        target: SlideObjectRefDto,
+        paragraph_index: usize,
+        run_index: usize,
+        expected_text: Option<String>,
+        new_text: String,
+    },
+    #[serde(rename_all = "camelCase")]
     SetTextStyle {
         target: SlideObjectRefDto,
         font_size_pt: Option<f32>,
@@ -236,6 +244,19 @@ pub(crate) fn resolve_dto_ops(
                 new_text,
             } => PptxOp::SetText {
                 target: target.into(),
+                expected_text,
+                new_text,
+            },
+            PptxOpDto::ReplaceTextRun {
+                target,
+                paragraph_index,
+                run_index,
+                expected_text,
+                new_text,
+            } => PptxOp::ReplaceTextRun {
+                target: target.into(),
+                paragraph_index,
+                run_index,
                 expected_text,
                 new_text,
             },

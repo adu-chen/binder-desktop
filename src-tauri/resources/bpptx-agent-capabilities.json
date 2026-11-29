@@ -19,6 +19,15 @@
       "constraint": "Target SlideObjectRef with edit_text capability. Pass expectedText to guard against concurrent edits."
     },
     {
+      "capabilityId": "bpptx.text.replace_text_run",
+      "opKind": "replace_text_run",
+      "phase": "V1",
+      "agentAvailability": "available",
+      "diffFidelity": "structured",
+      "roundtripTier": "verified",
+      "constraint": "Surgical run-level text replacement by (paragraphIndex, runIndex); preserves adjacent runs, <a:fld> fields, hyperlinks, and cascade inheritance."
+    },
+    {
       "capabilityId": "bpptx.text.set_text_style",
       "opKind": "set_text_style",
       "phase": "V1",
