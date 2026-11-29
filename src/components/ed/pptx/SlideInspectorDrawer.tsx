@@ -4,7 +4,7 @@ import type {
   SlideObjectProjection,
   SlideProjection,
 } from "../../../services/docServicePptx";
-import { objectKey } from "./types";
+import { objectKey, type PptxRightDrawerMode } from "./types";
 
 function TableCellQuickEditor({
   obj,
@@ -24,8 +24,9 @@ function TableCellQuickEditor({
         flexDirection: "column",
         gap: "6px",
         padding: "8px",
-        border: "1px solid var(--border, #d1d5db)",
-        borderRadius: "4px",
+        border: "0.5px solid var(--rule, #d1d5db)",
+        borderRadius: "5px",
+        background: "var(--bg-card, #ffffff)",
         fontSize: "12px",
       }}
     >
@@ -131,8 +132,9 @@ function ChartPointQuickEditor({
         flexDirection: "column",
         gap: "6px",
         padding: "8px",
-        border: "1px solid var(--border, #d1d5db)",
-        borderRadius: "4px",
+        border: "0.5px solid var(--rule, #d1d5db)",
+        borderRadius: "5px",
+        background: "var(--bg-card, #ffffff)",
         fontSize: "12px",
       }}
     >
@@ -204,163 +206,295 @@ function ChartPointQuickEditor({
   );
 }
 
+function kindBadge(kind: string): string {
+  switch (kind) {
+    case "title":
+      return "H";
+    case "textbox":
+    case "text":
+      return "T";
+    case "picture":
+      return "图";
+    case "table":
+      return "表";
+    case "chart":
+      return "柱";
+    case "shape":
+      return "形";
+    default:
+      return "锁";
+  }
+}
+
 export function SlideInspectorDrawer({
+  mode,
+  onModeChange,
   activeProjSlide,
   revision,
   selectedKey,
   onSelectKey,
   onCommitOps,
 }: {
+  mode: PptxRightDrawerMode;
+  onModeChange: (mode: PptxRightDrawerMode) => void;
   activeProjSlide: SlideProjection | null;
   revision: number;
   selectedKey: string | null;
-  onSelectKey: (key: string) => void;
+  onSelectKey: (key: string | null) => void;
   onCommitOps: (ops: PptxOp[]) => void;
 }) {
+  if (mode === "closed") return null;
+
+  const objects = activeProjSlide?.objects ?? [];
+
   return (
     <aside
       aria-label="幻灯片文本编辑区"
+      data-testid="pptx-right-drawer"
       style={{
-        width: "280px",
-        borderLeft: "1px solid var(--border, #e5e7eb)",
-        overflowY: "auto",
-        padding: "12px",
+        width: "284px",
+        borderLeft: "0.5px solid var(--rule, #e5e7eb)",
+        background: "var(--bg-subtle, #f8f6f2)",
         display: "flex",
         flexDirection: "column",
-        gap: "12px",
         flexShrink: 0,
+        minHeight: 0,
       }}
     >
-      <div style={{ fontSize: "12px", fontWeight: 600 }}>
-        当前页对象（{activeProjSlide?.objects.length ?? 0}）
-      </div>
-      {(activeProjSlide?.objects ?? [])
-        .filter((o) => o.capabilities.includes("edit_text"))
-        .map((obj, idx) => {
-          const key = objectKey(obj);
-          const label = obj.name || `文本框 ${idx + 1}`;
-          return (
-            <label
-              key={key}
-              style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}
-            >
-              <span>{label}</span>
-              <textarea
-                aria-label={`编辑 ${label}`}
-                rows={Math.max(2, Math.min(8, (obj.text ?? "").split("\n").length + 1))}
-                defaultValue={obj.text ?? ""}
-                key={`${key}-${revision}`}
-                onFocus={() => onSelectKey(key)}
-                onBlur={(e) => {
-                  if (e.target.value !== (obj.text ?? "")) {
-                    onCommitOps([
-                      {
-                        kind: "set_text",
-                        target: obj.refId,
-                        expectedText: obj.text ?? undefined,
-                        newText: e.target.value,
-                      },
-                    ]);
-                  }
-                }}
-                style={{
-                  width: "100%",
-                  resize: "vertical",
-                  padding: "6px 8px",
-                  fontFamily: "inherit",
-                  fontSize: "12px",
-                  borderRadius: "4px",
-                  border:
-                    selectedKey === key
-                      ? "1px solid var(--accent, #2563eb)"
-                      : "1px solid var(--border, #d1d5db)",
-                }}
-              />
-            </label>
-          );
-        })}
-
-      {(activeProjSlide?.objects ?? [])
-        .filter((o) => o.capabilities.includes("edit_table_cell"))
-        .map((obj) => (
-          <TableCellQuickEditor
-            key={objectKey(obj)}
-            obj={obj}
-            onCommit={(op) => onCommitOps([op])}
-          />
-        ))}
-
-      {(activeProjSlide?.objects ?? [])
-        .filter((o) => o.capabilities.includes("edit_chart_data"))
-        .map((obj) => (
-          <ChartPointQuickEditor
-            key={objectKey(obj)}
-            obj={obj}
-            onCommit={(op) => onCommitOps([op])}
-          />
-        ))}
-
-      {(activeProjSlide?.objects ?? [])
-        .filter((o) => o.capabilities.length === 0)
-        .map((obj) => (
-          <div
-            key={objectKey(obj)}
-            style={{
-              padding: "6px 8px",
-              fontSize: "11px",
-              color: "var(--muted, #64748b)",
-              background: "var(--surface-2, #f8fafc)",
-              borderRadius: "4px",
-              border: "1px dashed var(--border, #cbd5e1)",
-            }}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "6px 10px",
+          borderBottom: "0.5px solid var(--rule-faint, #ebe7e0)",
+          gap: "6px",
+        }}
+      >
+        <div className="ed-rb-seg">
+          <button
+            type="button"
+            className="ed-tb-btn"
+            data-testid="pptx-drawer-tab-properties"
+            aria-pressed={mode === "properties"}
+            onClick={() => onModeChange("properties")}
+            style={{ fontSize: "11px", padding: "2px 8px" }}
           >
-            受保护对象（原样透传）：{obj.name || obj.refId.kind}
-          </div>
-        ))}
-
-      {activeProjSlide && (
-        <label
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "4px",
-            fontSize: "12px",
-            marginTop: "8px",
-            paddingTop: "8px",
-            borderTop: "1px solid var(--border, #e5e7eb)",
-          }}
+            属性与内容
+          </button>
+          <button
+            type="button"
+            className="ed-tb-btn"
+            data-testid="pptx-drawer-tab-layers"
+            aria-pressed={mode === "layers"}
+            onClick={() => onModeChange("layers")}
+            style={{ fontSize: "11px", padding: "2px 8px" }}
+          >
+            图层 ({objects.length})
+          </button>
+        </div>
+        <button
+          type="button"
+          className="ed-tb-btn"
+          aria-label="关闭右侧面板"
+          onClick={() => onModeChange("closed")}
+          style={{ fontSize: "11px", padding: "2px 6px" }}
         >
-          <span style={{ fontWeight: 600 }}>演讲者备注</span>
-          <textarea
-            aria-label="演讲者备注"
-            data-testid="pptx-notes-input"
-            rows={3}
-            placeholder="输入本页演讲者备注…"
-            defaultValue={activeProjSlide.notesText ?? ""}
-            key={`notes-${activeProjSlide.slidePart}-${revision}`}
-            onBlur={(e) => {
-              if (e.target.value !== (activeProjSlide.notesText ?? "")) {
-                onCommitOps([
-                  {
-                    kind: "set_slide_notes",
-                    slidePart: activeProjSlide.slidePart,
-                    text: e.target.value,
-                  },
-                ]);
-              }
-            }}
-            style={{
-              width: "100%",
-              resize: "vertical",
-              padding: "6px 8px",
-              fontFamily: "inherit",
-              fontSize: "12px",
-              borderRadius: "4px",
-              border: "1px solid var(--border, #d1d5db)",
-            }}
-          />
-        </label>
-      )}
+          ✕
+        </button>
+      </div>
+
+      <div
+        style={{
+          flex: 1,
+          overflowY: "auto",
+          padding: "10px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "10px",
+        }}
+      >
+        {mode === "layers" ? (
+          [...objects].reverse().map((obj) => {
+            const key = objectKey(obj);
+            const isSelected = key === selectedKey;
+            return (
+              <div
+                key={key}
+                data-testid={`pptx-layer-item-${obj.refId.shapeId}`}
+                onClick={() => onSelectKey(key)}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "6px",
+                  padding: "6px 8px",
+                  borderRadius: "5px",
+                  border: isSelected
+                    ? "1.5px solid var(--rust, #b45309)"
+                    : "0.5px solid var(--rule, #e5e7eb)",
+                  background: "var(--bg-card, #ffffff)",
+                  cursor: "pointer",
+                  fontSize: "12px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                  <span
+                    style={{
+                      width: "20px",
+                      height: "20px",
+                      borderRadius: "4px",
+                      background: "var(--bg-overlay, #f1ede6)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: "10px",
+                      fontWeight: 700,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {kindBadge(obj.refId.kind)}
+                  </span>
+                  <span
+                    style={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {obj.name || `${obj.refId.kind} #${obj.refId.shapeId}`}
+                  </span>
+                </div>
+                <div style={{ display: "flex", gap: "2px", flexShrink: 0 }}>
+                  {obj.capabilities.includes("z_order") && (
+                    <>
+                      <button
+                        type="button"
+                        className="ed-tb-btn"
+                        title="上移一层"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCommitOps([{ kind: "reorder_object", target: obj.refId, action: "forward" }]);
+                        }}
+                        style={{ fontSize: "10px", padding: "1px 4px" }}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="ed-tb-btn"
+                        title="下移一层"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCommitOps([{ kind: "reorder_object", target: obj.refId, action: "backward" }]);
+                        }}
+                        style={{ fontSize: "10px", padding: "1px 4px" }}
+                      >
+                        ↓
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        ) : (
+          <>
+            {objects
+              .filter((o) => o.capabilities.includes("edit_text"))
+              .map((obj, idx) => {
+                const key = objectKey(obj);
+                const label = obj.name || `文本框 ${idx + 1}`;
+                return (
+                  <label
+                    key={key}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "4px",
+                      fontSize: "12px",
+                      padding: "8px",
+                      borderRadius: "5px",
+                      background: "var(--bg-card, #ffffff)",
+                      border:
+                        selectedKey === key
+                          ? "1.5px solid var(--rust, #b45309)"
+                          : "0.5px solid var(--rule, #e5e7eb)",
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>{label}</span>
+                    <textarea
+                      aria-label={`编辑 ${label}`}
+                      rows={Math.max(2, Math.min(8, (obj.text ?? "").split("\n").length + 1))}
+                      defaultValue={obj.text ?? ""}
+                      key={`${key}-${revision}`}
+                      onFocus={() => onSelectKey(key)}
+                      onBlur={(e) => {
+                        if (e.target.value !== (obj.text ?? "")) {
+                          onCommitOps([
+                            {
+                              kind: "set_text",
+                              target: obj.refId,
+                              expectedText: obj.text ?? undefined,
+                              newText: e.target.value,
+                            },
+                          ]);
+                        }
+                      }}
+                      style={{
+                        width: "100%",
+                        resize: "vertical",
+                        padding: "6px 8px",
+                        fontFamily: "inherit",
+                        fontSize: "12px",
+                        borderRadius: "4px",
+                        border: "0.5px solid var(--rule, #d1d5db)",
+                      }}
+                    />
+                  </label>
+                );
+              })}
+
+            {objects
+              .filter((o) => o.capabilities.includes("edit_table_cell"))
+              .map((obj) => (
+                <TableCellQuickEditor
+                  key={objectKey(obj)}
+                  obj={obj}
+                  onCommit={(op) => onCommitOps([op])}
+                />
+              ))}
+
+            {objects
+              .filter((o) => o.capabilities.includes("edit_chart_data"))
+              .map((obj) => (
+                <ChartPointQuickEditor
+                  key={objectKey(obj)}
+                  obj={obj}
+                  onCommit={(op) => onCommitOps([op])}
+                />
+              ))}
+
+            {objects
+              .filter((o) => o.capabilities.length === 0)
+              .map((obj) => (
+                <div
+                  key={objectKey(obj)}
+                  style={{
+                    padding: "6px 8px",
+                    fontSize: "11px",
+                    color: "var(--ink-4, #64748b)",
+                    background: "var(--bg-card, #ffffff)",
+                    borderRadius: "4px",
+                    border: "1px dashed var(--rule, #cbd5e1)",
+                  }}
+                >
+                  受保护对象（原样透传）：{obj.name || obj.refId.kind}
+                </div>
+              ))}
+          </>
+        )}
+      </div>
     </aside>
   );
 }

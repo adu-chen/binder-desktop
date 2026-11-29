@@ -4076,8 +4076,10 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
         );
       });
 
-      // F8 切换效果与全屏放映模式
-      fireEvent.change(screen.getByTestId("pptx-transition-select"), { target: { value: "fade" } });
+      // M1 Binder Ribbon 切换标签页、上下文标签、大纲视图、图层树与全屏放映模式
+      expect(await screen.findByTestId("pptx-ribbon-tab-shape_format")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-ribbon-tab-transitions"));
+      fireEvent.click(await screen.findByTestId("pptx-transition-card-fade"));
       await waitFor(() => {
         expect(applySpy).toHaveBeenCalledWith(
           "sess-pptx-1",
@@ -4085,6 +4087,10 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
           expect.arrayContaining([expect.objectContaining({ kind: "set_slide_transition", effect: "fade" })]),
         );
       });
+      fireEvent.click(screen.getByTestId("pptx-rail-tab-outline"));
+      expect(await screen.findByTestId("pptx-outline-item-0")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("pptx-drawer-tab-layers"));
+      expect(await screen.findByTestId("pptx-layer-item-2")).toBeTruthy();
       fireEvent.click(screen.getByTestId("pptx-slideshow-btn"));
       expect(await screen.findByTestId("pptx-slideshow-overlay")).toBeTruthy();
       fireEvent.click(screen.getByTestId("pptx-slideshow-exit-btn"));

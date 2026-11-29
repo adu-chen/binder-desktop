@@ -29,10 +29,20 @@ import {
 import { PptxSlideView, emuToPx } from "../prv/pptxSlideRenderer";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
-import { ZOOM, clampZoom, formatZoom, stepZoom } from "./zoom";
-import { objectKey, pxToEmu, type DragState } from "./pptx/types";
+import { ZOOM, clampZoom, stepZoom } from "./zoom";
+import {
+  objectKey,
+  pxToEmu,
+  type DragState,
+  type PptxContextTab,
+  type PptxLeftRailMode,
+  type PptxRibbonTab,
+  type PptxRightDrawerMode,
+} from "./pptx/types";
+import { PptxRibbon, detectContextTab } from "./pptx/PptxRibbon";
 import { SlideThumbnailRail } from "./pptx/SlideThumbnailRail";
 import { SlideInspectorDrawer } from "./pptx/SlideInspectorDrawer";
+import { SlideNotesDrawer } from "./pptx/SlideNotesDrawer";
 import { SlideshowOverlay } from "./pptx/SlideshowOverlay";
 
 /**
@@ -70,6 +80,10 @@ export function PptxEditor({ path }: { path: string }) {
   const [reviewCards, setReviewCards] = useState<PptxReviewCard[]>([]);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [slideshowOpen, setSlideshowOpen] = useState(false);
+  const [activeRibbonTab, setActiveRibbonTab] = useState<PptxRibbonTab | PptxContextTab>("home");
+  const [leftRailMode, setLeftRailMode] = useState<PptxLeftRailMode>("thumbnails");
+  const [rightDrawerMode, setRightDrawerMode] = useState<PptxRightDrawerMode>("properties");
+  const [notesOpen, setNotesOpen] = useState(true);
 
   const rustSessionIdRef = useRef<string | null>(null);
   const saving = isExternalSessionSaving(path);
@@ -296,6 +310,20 @@ export function PptxEditor({ path }: { path: string }) {
     [rustSnap, safeIndex, commitOps],
   );
 
+  const handleReorderSlidesDrag = useCallback(
+    async (fromIdx: number, toIdx: number) => {
+      if (!rustSnap || fromIdx === toIdx) return;
+      const parts = rustSnap.projection.slides.map((s) => s.slidePart);
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= parts.length || toIdx >= parts.length) return;
+      const reordered = [...parts];
+      const [moved] = reordered.splice(fromIdx, 1);
+      reordered.splice(toIdx, 0, moved!);
+      setActiveIndex(toIdx);
+      await commitOps([{ kind: "reorder_slides", orderedSlideParts: reordered }]);
+    },
+    [rustSnap, commitOps],
+  );
+
   // Slideshow keyboard navigation (Escape / ArrowLeft / ArrowRight / Space)
   useEffect(() => {
     if (!slideshowOpen) return;
@@ -447,6 +475,17 @@ export function PptxEditor({ path }: { path: string }) {
   const isDirty = Boolean(rustSnap?.dirty ?? v2Session?.dirty);
   const tabState = saving ? "saving" : isDirty ? "dirty" : savedOnce ? "saved" : "normal";
   const fileName = path.split("/").pop() ?? path;
+  const contextTab = detectContextTab(selectedObj);
+  const effectiveRibbonTab: PptxRibbonTab | PptxContextTab =
+    activeRibbonTab === "shape_format" ||
+    activeRibbonTab === "picture_format" ||
+    activeRibbonTab === "table_design" ||
+    activeRibbonTab === "chart_design"
+      ? (contextTab ?? "home")
+      : activeRibbonTab;
+  const pendingReviewCount = reviewCards.filter(
+    (c) => c.status === "pending" || (c.status === "expired" && !c.successorDiffId),
+  ).length;
 
   return (
     <div
@@ -454,406 +493,39 @@ export function PptxEditor({ path }: { path: string }) {
       data-testid="pptx-editor"
       style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}
     >
-      <div className="ed-toolbar" role="toolbar" aria-label="演示文稿编辑工具栏">
-        <div className="ed-tb-row" style={{ gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
-          <span className="prv-readonly-badge" title="BPptx 可编辑草稿，原始 .pptx 不受影响">
-            BPPTX
-          </span>
-          <span style={{ fontSize: "12px", fontWeight: 500, maxWidth: "180px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {fileName}
-          </span>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-save-btn"
-            disabled={!isDirty || saving}
-            onClick={() => void handleSave()}
-            title="保存 BPptx 草稿 (⌘S)"
-          >
-            {saving ? "保存中…" : isDirty ? "保存 *" : "已保存"}
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-undo-btn"
-            disabled={!rustSnap || rustSnap.undoDepth === 0}
-            onClick={() => void handleUndo()}
-            title="撤销 (⌘Z)"
-          >
-            撤销
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-redo-btn"
-            disabled={!rustSnap || rustSnap.redoDepth === 0}
-            onClick={() => void handleRedo()}
-            title="重做 (⇧⌘Z)"
-          >
-            重做
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-add-textbox-btn"
-            disabled={!activeProjSlide}
-            onClick={() =>
-              activeProjSlide &&
-              void commitOps([
-                {
-                  kind: "insert_textbox",
-                  slidePart: activeProjSlide.slidePart,
-                  x: 914400,
-                  y: 914400,
-                  cx: 3657600,
-                  cy: 731520,
-                  text: "新建文本框",
-                },
-              ])
-            }
-          >
-            + 文本框
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-add-rect-btn"
-            disabled={!activeProjSlide}
-            onClick={() =>
-              activeProjSlide &&
-              void commitOps([
-                {
-                  kind: "insert_shape",
-                  slidePart: activeProjSlide.slidePart,
-                  preset: "roundRect",
-                  x: 1828800,
-                  y: 1828800,
-                  cx: 2286000,
-                  cy: 1143000,
-                  text: "形状",
-                  fillHex: "#2563EB",
-                },
-              ])
-            }
-          >
-            + 矩形
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-add-ellipse-btn"
-            disabled={!activeProjSlide}
-            onClick={() =>
-              activeProjSlide &&
-              void commitOps([
-                {
-                  kind: "insert_shape",
-                  slidePart: activeProjSlide.slidePart,
-                  preset: "ellipse",
-                  x: 2286000,
-                  y: 2000000,
-                  cx: 1828800,
-                  cy: 1828800,
-                  text: "圆形",
-                  fillHex: "#0EA5E9",
-                },
-              ])
-            }
-          >
-            + 椭圆
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-delete-obj-btn"
-            disabled={!selectedObj}
-            onClick={() => {
-              if (!selectedObj) return;
-              setSelectedKey(null);
-              void commitOps([{ kind: "delete_object", target: selectedObj.refId }]);
-            }}
-          >
-            删除对象
-          </button>
-          {selectedObj?.capabilities.includes("z_order") && (
-            <>
-              <button
-                type="button"
-                className="ed-tb-btn"
-                data-testid="pptx-zorder-front-btn"
-                onClick={() =>
-                  void commitOps([{ kind: "reorder_object", target: selectedObj.refId, action: "front" }])
-                }
-              >
-                置顶
-              </button>
-              <button
-                type="button"
-                className="ed-tb-btn"
-                data-testid="pptx-zorder-back-btn"
-                onClick={() =>
-                  void commitOps([{ kind: "reorder_object", target: selectedObj.refId, action: "back" }])
-                }
-              >
-                置底
-              </button>
-            </>
-          )}
-          {selectedObj?.capabilities.includes("crop_picture") && (
-            <>
-              <button
-                type="button"
-                className="ed-tb-btn"
-                data-testid="pptx-crop-10-btn"
-                onClick={() =>
-                  void commitOps([
-                    {
-                      kind: "set_picture_crop",
-                      target: selectedObj.refId,
-                      leftPct: 10,
-                      topPct: 10,
-                      rightPct: 10,
-                      bottomPct: 10,
-                    },
-                  ])
-                }
-              >
-                裁剪10%
-              </button>
-              <button
-                type="button"
-                className="ed-tb-btn"
-                data-testid="pptx-crop-reset-btn"
-                onClick={() =>
-                  void commitOps([
-                    {
-                      kind: "set_picture_crop",
-                      target: selectedObj.refId,
-                      leftPct: 0,
-                      topPct: 0,
-                      rightPct: 0,
-                      bottomPct: 0,
-                    },
-                  ])
-                }
-              >
-                重置裁剪
-              </button>
-            </>
-          )}
-          {selectedObj?.capabilities.includes("edit_text") && (
-            <>
-              <button
-                type="button"
-                className="ed-tb-btn"
-                data-testid="pptx-style-bold-btn"
-                onClick={() =>
-                  void commitOps([{ kind: "set_text_style", target: selectedObj.refId, bold: true }])
-                }
-              >
-                <strong>B</strong>
-              </button>
-              <button
-                type="button"
-                className="ed-tb-btn"
-                data-testid="pptx-style-italic-btn"
-                onClick={() =>
-                  void commitOps([{ kind: "set_text_style", target: selectedObj.refId, italic: true }])
-                }
-              >
-                <em>I</em>
-              </button>
-              <select
-                aria-label="字号"
-                data-testid="pptx-style-fontsize-select"
-                defaultValue="18"
-                onChange={(e) => {
-                  const pt = Number(e.target.value);
-                  if (Number.isFinite(pt) && pt > 0) {
-                    void commitOps([{ kind: "set_text_style", target: selectedObj.refId, fontSizePt: pt }]);
-                  }
-                }}
-                style={{ fontSize: "12px", padding: "2px 4px" }}
-              >
-                {[12, 14, 16, 18, 20, 24, 28, 36, 48].map((pt) => (
-                  <option key={pt} value={pt}>
-                    {pt}pt
-                  </option>
-                ))}
-              </select>
-              <input
-                aria-label="文字颜色"
-                data-testid="pptx-style-color-input"
-                type="color"
-                defaultValue="#1e293b"
-                onChange={(e) =>
-                  void commitOps([{ kind: "set_text_style", target: selectedObj.refId, colorHex: e.target.value }])
-                }
-                style={{ width: "26px", height: "24px", padding: 0, border: "none", cursor: "pointer" }}
-              />
-              <button
-                type="button"
-                className="ed-tb-btn"
-                data-testid="pptx-style-align-left-btn"
-                onClick={() =>
-                  void commitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "l" }])
-                }
-              >
-                左对齐
-              </button>
-              <button
-                type="button"
-                className="ed-tb-btn"
-                data-testid="pptx-style-align-ctr-btn"
-                onClick={() =>
-                  void commitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "ctr" }])
-                }
-              >
-                居中
-              </button>
-              <button
-                type="button"
-                className="ed-tb-btn"
-                data-testid="pptx-style-align-right-btn"
-                onClick={() =>
-                  void commitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "r" }])
-                }
-              >
-                右对齐
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-add-slide-btn"
-            onClick={() =>
-              void commitOps([{ kind: "add_slide", insertAfterSlidePart: activeProjSlide?.slidePart }])
-            }
-          >
-            + 页
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-dup-slide-btn"
-            disabled={!activeProjSlide}
-            onClick={() =>
-              activeProjSlide &&
-              void commitOps([{ kind: "duplicate_slide", slidePart: activeProjSlide.slidePart }])
-            }
-          >
-            复制页
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-move-slide-up-btn"
-            disabled={!activeProjSlide || safeIndex <= 0}
-            onClick={() => void handleMoveSlide(-1)}
-          >
-            上移页
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-move-slide-down-btn"
-            disabled={!activeProjSlide || safeIndex >= slides.length - 1}
-            onClick={() => void handleMoveSlide(1)}
-          >
-            下移页
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-del-slide-btn"
-            disabled={!activeProjSlide || slides.length <= 1}
-            onClick={() =>
-              activeProjSlide &&
-              void commitOps([{ kind: "delete_slide", slidePart: activeProjSlide.slidePart }])
-            }
-          >
-            删页
-          </button>
-          <label
-            style={{ display: "inline-flex", alignItems: "center", gap: "3px", fontSize: "12px" }}
-            title="设置当前页纯色背景"
-          >
-            背景
-            <input
-              aria-label="幻灯片背景色"
-              data-testid="pptx-bg-color-input"
-              type="color"
-              defaultValue="#ffffff"
-              disabled={!activeProjSlide}
-              onChange={(e) =>
-                activeProjSlide &&
-                void commitOps([
-                  {
-                    kind: "set_slide_background",
-                    slidePart: activeProjSlide.slidePart,
-                    colorHex: e.target.value,
-                  },
-                ])
-              }
-              style={{ width: "24px", height: "22px", padding: 0, border: "none", cursor: "pointer" }}
-            />
-          </label>
-          <select
-            aria-label="幻灯片切换效果"
-            data-testid="pptx-transition-select"
-            defaultValue="none"
-            disabled={!activeProjSlide}
-            onChange={(e) => {
-              if (!activeProjSlide) return;
-              const effect = e.target.value as "none" | "fade" | "push" | "wipe" | "cut" | "cover";
-              void commitOps([
-                {
-                  kind: "set_slide_transition",
-                  slidePart: activeProjSlide.slidePart,
-                  effect,
-                  speed: "med",
-                },
-              ]);
-            }}
-            style={{ fontSize: "12px", padding: "2px 4px" }}
-          >
-            <option value="none">无切换</option>
-            <option value="fade">淡入淡出</option>
-            <option value="push">推入</option>
-            <option value="wipe">擦除</option>
-            <option value="cut">切出</option>
-            <option value="cover">覆盖</option>
-          </select>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-slideshow-btn"
-            disabled={!displaySlide}
-            onClick={() => setSlideshowOpen(true)}
-            title="全屏放映当前演示文稿"
-          >
-            ▶ 放映
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            onClick={() => setZoom((z) => stepZoom(z, -ZOOM.step))}
-            disabled={zoom <= ZOOM.min}
-          >
-            −
-          </button>
-          <span style={{ fontSize: "12px" }}>{formatZoom(zoom)}</span>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            onClick={() => setZoom((z) => stepZoom(z, ZOOM.step))}
-            disabled={zoom >= ZOOM.max}
-          >
-            +
-          </button>
-        </div>
-      </div>
+      <PptxRibbon
+        fileName={fileName}
+        activeTab={effectiveRibbonTab}
+        onSelectTab={setActiveRibbonTab}
+        contextTab={contextTab}
+        isDirty={isDirty}
+        saving={saving}
+        undoDepth={rustSnap?.undoDepth ?? 0}
+        redoDepth={rustSnap?.redoDepth ?? 0}
+        slideIndex={safeIndex}
+        slideCount={slides.length}
+        activeProjSlide={activeProjSlide}
+        selectedObj={selectedObj}
+        zoom={zoom}
+        leftRailMode={leftRailMode}
+        rightDrawerMode={rightDrawerMode}
+        notesOpen={notesOpen}
+        pendingReviewCount={pendingReviewCount}
+        onSave={() => void handleSave()}
+        onUndo={() => void handleUndo()}
+        onRedo={() => void handleRedo()}
+        onCommitOps={(ops) => void commitOps(ops)}
+        onMoveSlide={(d) => void handleMoveSlide(d)}
+        onClearSelection={() => setSelectedKey(null)}
+        onStartSlideshow={(fromStart) => {
+          if (fromStart) setActiveIndex(0);
+          setSlideshowOpen(true);
+        }}
+        onZoomChange={(z) => setZoom(clampZoom(z))}
+        onLeftRailModeChange={setLeftRailMode}
+        onRightDrawerModeChange={setRightDrawerMode}
+        onToggleNotes={() => setNotesOpen((v) => !v)}
+      />
 
       {errorMsg && (
         <div className="prv-error" role="alert" style={{ margin: "8px 12px" }}>
@@ -942,7 +614,10 @@ export function PptxEditor({ path }: { path: string }) {
         ) : (
           <>
             <SlideThumbnailRail
+              mode={leftRailMode}
+              onModeChange={setLeftRailMode}
               slides={slides}
+              projSlides={rustSnap?.projection.slides ?? []}
               activeIndex={safeIndex}
               slideSize={slideSize}
               mediaUrls={v2Session.previewDeck.mediaUrls}
@@ -951,21 +626,23 @@ export function PptxEditor({ path }: { path: string }) {
                 setActiveIndex(i);
                 setSelectedKey(null);
               }}
+              onReorderSlides={(fromIdx, toIdx) => void handleReorderSlidesDrag(fromIdx, toIdx)}
             />
 
-            <section
-              aria-label="幻灯片画布"
-              onClick={() => setSelectedKey(null)}
-              style={{
-                flex: 1,
-                overflow: "auto",
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "flex-start",
-                padding: "20px",
-                background: "var(--canvas-bg, #f3f4f6)",
-              }}
-            >
+            <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
+              <section
+                aria-label="幻灯片画布"
+                onClick={() => setSelectedKey(null)}
+                style={{
+                  flex: 1,
+                  overflow: "auto",
+                  display: "flex",
+                  justifyContent: "center",
+                  alignItems: "flex-start",
+                  padding: "20px",
+                  background: "var(--canvas-bg, #f3f4f6)",
+                }}
+              >
               <div style={{ position: "relative", flexShrink: 0 }}>
                 <div style={{ pointerEvents: "none" }}>
                   <PptxSlideView
@@ -1059,9 +736,19 @@ export function PptxEditor({ path }: { path: string }) {
                   })}
                 </div>
               </div>
-            </section>
+              </section>
+              <SlideNotesDrawer
+                open={notesOpen}
+                activeProjSlide={activeProjSlide}
+                revision={rustSnap?.revision ?? 0}
+                onToggle={() => setNotesOpen((v) => !v)}
+                onCommitOps={(ops) => void commitOps(ops)}
+              />
+            </div>
 
             <SlideInspectorDrawer
+              mode={rightDrawerMode}
+              onModeChange={setRightDrawerMode}
               activeProjSlide={activeProjSlide}
               revision={rustSnap?.revision ?? 0}
               selectedKey={selectedKey}
