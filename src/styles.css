@@ -6368,95 +6368,132 @@ body.ed-obj-dragging .ed-image-move-controls {
   color: var(--rust, #2563eb);
   font-weight: 600;
 }
-.ed-top-panel-slot {
-  position: relative;
-  z-index: 45;
-  flex: none;
-  width: 100%;
-  box-sizing: border-box;
-}
-.ed-notes-panel {
-  box-sizing: border-box;
-  width: 100%;
-  flex: none;
+/* 统一上下文面板条（脚注尾注 / 批注 / 文档质检）：融入 Binder Crafted Card-Group Ribbon */
+.ed-rb-panel-strip {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--rule-strong, #cbd5e1);
-  background: var(--bg-panel, #f8fafc);
-  font-size: 12px;
-  overflow: hidden;
+  align-items: stretch;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  color: var(--ink-2);
 }
-.ed-notes-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px;
+.ed-rb-panel-grow {
+  flex: 1 1 280px;
+  min-width: 240px;
+}
+.ed-rb-panel-grow > .ed-rb-group-body {
+  align-items: stretch;
 }
 .ed-notes-tabs {
-  display: inline-flex;
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 .ed-notes-tab,
 .ed-notes-close,
 .ed-notes-btn {
   height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--border-subtle, #cbd5e1);
-  border-radius: 4px;
-  background: var(--bg-surface, #ffffff);
-  color: var(--ink-2, #334155);
+  padding: 0 9px;
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  font-family: var(--font-sans);
   font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
-.ed-notes-tab.is-active,
-.ed-notes-btn.is-primary {
-  border-color: var(--rust, #2563eb);
-  color: var(--rust, #2563eb);
+.ed-notes-tab:hover,
+.ed-notes-close:hover,
+.ed-notes-btn:hover:not(:disabled) {
+  background: var(--bg-page);
+  border-color: var(--ink-4);
+}
+.ed-notes-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.ed-notes-tab.is-active {
+  background: var(--rust-bg);
+  border-color: var(--rust);
+  color: var(--rust);
   font-weight: 600;
 }
+.ed-notes-btn.is-primary {
+  background: var(--rust);
+  border-color: var(--rust);
+  color: var(--bg-card);
+  font-weight: 500;
+}
+.ed-notes-btn.is-primary:hover:not(:disabled) {
+  background: var(--rust-2);
+  border-color: var(--rust-2);
+}
 .ed-notes-btn.is-danger {
-  color: #dc2626;
+  color: var(--rust-2);
+}
+.ed-notes-btn.is-danger:hover:not(:disabled) {
+  background: var(--rust-bg);
+  border-color: var(--rust);
 }
 .ed-notes-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 150px;
+  gap: 4px;
+  width: 100%;
+  max-height: 76px;
   overflow-y: auto;
+  padding-right: 2px;
 }
 .ed-notes-empty {
-  color: var(--ink-4, #64748b);
+  color: var(--ink-4);
   font-size: 11px;
+  align-self: center;
+  padding: 2px 4px;
 }
 .ed-notes-item,
 .ed-notes-add {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
+}
+.ed-notes-add .ed-notes-input {
+  width: 196px;
 }
 .ed-notes-item.is-focused {
   padding: 2px 4px;
-  border-radius: 5px;
-  background: rgba(21, 96, 130, 0.08);
-  box-shadow: 0 0 0 1px rgba(21, 96, 130, 0.35);
+  border-radius: var(--r-2);
+  background: var(--rust-bg);
+  box-shadow: inset 0 0 0 0.5px var(--rust);
 }
 .ed-notes-id {
-  font-family: var(--font-mono, monospace);
-  color: var(--ink-3, #475569);
-  min-width: 24px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-3);
+  min-width: 22px;
+  flex-shrink: 0;
 }
 .ed-notes-input {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 96px;
   height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--border-subtle, #cbd5e1);
-  border-radius: 4px;
-  background: var(--bg-surface, #ffffff);
-  color: var(--ink, #0f172a);
-  font-size: 12px;
+  padding: 0 7px;
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  outline: none;
+}
+.ed-notes-input:focus {
+  background: var(--bg-card);
+  border-color: var(--rust);
 }
 .ed-ruler-handle {
   position: absolute;
@@ -6490,28 +6527,30 @@ body.ed-obj-dragging .ed-image-move-controls {
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
-  background: var(--bg-panel, #f8fafc);
-  border-bottom: 1px solid var(--rule-strong, #cbd5e1);
+  background: var(--bg-elevated);
+  border-bottom: 0.5px solid var(--rule-strong);
+  font-family: var(--font-sans);
   font-size: 12px;
+  color: var(--ink-2);
 }
 .ed-hf-inline-badge {
   font-weight: 600;
-  color: var(--rust, #2563eb);
+  color: var(--rust);
   white-space: nowrap;
 }
 .ed-hf-inline-input {
   flex: 1 1 auto;
   min-width: 120px;
   padding: 4px 8px;
-  border: 1px solid var(--rule-strong, #cbd5e1);
-  border-radius: 4px;
-  background: var(--bg-surface, #ffffff);
-  color: var(--ink, #0f172a);
+  border: 0.5px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  background: var(--bg-card);
+  color: var(--ink);
   font-size: 12px;
 }
 .ed-hf-inline-readonly {
   flex: 1 1 auto;
-  color: var(--ink-3, #64748b);
+  color: var(--ink-3);
 }
 .ed-hf-inline-toggle {
   display: inline-flex;
@@ -6526,17 +6565,17 @@ body.ed-obj-dragging .ed-image-move-controls {
 }
 .ed-hf-inline-actions button {
   padding: 3px 10px;
-  border-radius: 4px;
-  border: 1px solid var(--rule-strong, #cbd5e1);
-  background: var(--bg-surface, #ffffff);
-  color: var(--ink-2, #1e293b);
+  border-radius: var(--r-2);
+  border: 0.5px solid var(--rule-strong);
+  background: var(--bg-card);
+  color: var(--ink-2);
   font-size: 11px;
   cursor: pointer;
 }
 .ed-hf-inline-actions .ed-hf-inline-save {
-  background: var(--rust, #2563eb);
-  border-color: var(--rust, #2563eb);
-  color: #ffffff;
+  background: var(--rust);
+  border-color: var(--rust);
+  color: var(--bg-card);
 }
 .outline-subtabs {
   display: inline-flex;
@@ -6643,92 +6682,61 @@ body.ed-obj-dragging .ed-image-move-controls {
   justify-content: space-between;
 }
 
-/* DOCX2-TOOLBAR-P0-P1-01: QualityCheckPanel, Focus mode */
-.ed-qc-panel {
+/* DOCX2-TOOLBAR-P0-P1-01: QualityCheckPanel（融入 Ribbon 卡片分组） */
+.ed-qc-status-col {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 12px;
-  background: var(--bg-panel, #f8fafc);
-  border-bottom: 1px solid var(--rule-strong, #cbd5e1);
-  font-size: 12px;
-  max-height: 220px;
-}
-.ed-qc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.ed-qc-summary {
-  color: var(--ink-3, #475569);
-  font-size: 11px;
-}
-.ed-qc-actions {
-  display: inline-flex;
-  gap: 6px;
-}
-.ed-qc-actions button {
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--rule-strong, #cbd5e1);
-  background: var(--bg-surface, #ffffff);
-  color: var(--ink-2, #1e293b);
-  font-size: 11px;
-  cursor: pointer;
-}
-.ed-qc-error {
-  color: var(--rust, #b91c1c);
-  font-size: 11px;
-}
-.ed-qc-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  overflow-y: auto;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
 }
 .ed-qc-item {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   text-align: left;
-  padding: 4px 8px;
-  border: 1px solid var(--rule, #e2e8f0);
-  border-radius: 4px;
-  background: var(--bg-surface, #ffffff);
-  color: var(--ink-2, #1e293b);
-  font-size: 11.5px;
+  padding: 3px 7px;
+  border: 0.5px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--bg-page);
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 11px;
   cursor: pointer;
 }
 .ed-qc-item:hover {
-  border-color: var(--rust, #2563eb);
-  background: var(--bg-overlay, rgba(37, 99, 235, 0.04));
+  border-color: var(--rust);
+  background: var(--rust-bg);
 }
 .ed-qc-sev {
   flex: none;
   font-size: 10px;
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--r-1);
   font-weight: 600;
 }
+.ed-qc-item.is-error .ed-qc-sev,
 .ed-qc-item-error .ed-qc-sev {
-  background: rgba(185, 28, 28, 0.12);
-  color: #b91c1c;
+  background: var(--rust-bg);
+  color: var(--rust-2);
 }
+.ed-qc-item.is-warning .ed-qc-sev,
 .ed-qc-item-warning .ed-qc-sev {
-  background: rgba(180, 83, 9, 0.12);
-  color: #b45309;
+  background: var(--gold-bg);
+  color: var(--gold);
 }
+.ed-qc-item.is-info .ed-qc-sev,
 .ed-qc-item-info .ed-qc-sev {
-  background: rgba(37, 99, 235, 0.1);
-  color: #1d4ed8;
+  background: var(--forest-bg);
+  color: var(--forest);
 }
+.ed-qc-rule,
 .ed-qc-code {
   flex: none;
-  font-family: var(--font-mono, monospace);
-  font-size: 10.5px;
-  color: var(--ink-4, #64748b);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-4);
 }
 .ed-qc-msg {
   flex: 1;
@@ -6746,65 +6754,67 @@ html.ed-focus-mode .work {
   grid-template-areas: "center" !important;
 }
 
-/* DOCX2-TOOLBAR-P2-01: CommentsPanel — 统一顶部紧凑面板（不裁切右侧按钮、限高独立滚动） */
-.ed-comments-panel {
-  box-sizing: border-box;
-  width: 100%;
-  flex: none;
+/* DOCX2-TOOLBAR-P2-01: CommentsPanel — 融入 Binder 卡片分组 Ribbon，暖纸墨色体系 */
+.ed-comments-filter-stack {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 12px;
-  background: var(--bg-panel, #f8fafc);
-  border-bottom: 1px solid var(--rule-strong, #cbd5e1);
-  font-size: 12px;
-  max-height: 196px;
-  overflow: hidden;
+  justify-content: center;
+  gap: 5px;
 }
-.ed-comments-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
+.ed-comments-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
 }
 .ed-comments-filters {
   display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
 }
 .ed-comments-filters button,
-.ed-comments-add button,
 .ed-comment-actions button {
-  padding: 2px 8px;
-  border-radius: 5px;
-  border: 1px solid var(--rule-strong, #cbd5e1);
-  background: var(--bg-surface, #ffffff);
-  color: var(--ink-2, #1e293b);
-  font-size: 11px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r-2);
+  border: 0.5px solid var(--rule-strong);
+  background: var(--bg-card);
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
 }
 .ed-comments-filters button:hover,
-.ed-comments-add button:hover:not(:disabled),
 .ed-comment-actions button:hover {
-  background: var(--bg-card, #f1f5f9);
+  background: var(--bg-page);
+  border-color: var(--ink-4);
 }
 .ed-comments-filters button.active {
-  background: var(--rust, #c2410c);
-  border-color: var(--rust, #c2410c);
-  color: #ffffff;
+  background: var(--rust-bg);
+  border-color: var(--rust);
+  color: var(--rust);
+  font-weight: 600;
+}
+.ed-comment-actions button.is-danger {
+  color: var(--rust-2);
+}
+.ed-comments-compose {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 264px;
+  min-width: 0;
 }
 .ed-comments-anchor {
-  padding: 4px 8px;
-  border-radius: 5px;
-  border-left: 3px solid #d97706;
-  background: rgba(254, 243, 199, 0.55);
-  color: var(--ink-2, #334155);
-  font-size: 11.5px;
-  line-height: 1.4;
+  padding: 2px 7px;
+  border-radius: var(--r-1);
+  border-left: 2px solid var(--gold);
+  background: var(--gold-bg);
+  color: var(--ink-2);
+  font-size: 10.5px;
+  line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6812,56 +6822,64 @@ html.ed-focus-mode .work {
 .ed-comments-add {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 .ed-comments-add .ed-notes-input {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 }
 .ed-comments-list {
-  flex: 1;
+  flex: 1 1 auto;
+  width: 100%;
   min-height: 0;
+  max-height: 76px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   overflow-y: auto;
+  padding-right: 2px;
 }
 .ed-comment-card {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 6px 9px;
-  border: 1px solid var(--rule, #e2e8f0);
-  border-radius: 6px;
-  background: var(--bg-surface, #ffffff);
+  gap: 2px;
+  padding: 4px 8px;
+  border: 0.5px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--bg-page);
   min-width: 0;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 .ed-comment-card.is-resolved {
-  opacity: 0.65;
+  opacity: 0.62;
 }
 .ed-comment-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
-  color: var(--ink-4, #64748b);
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--ink-4);
 }
 .ed-comment-actions {
   display: inline-flex;
-  gap: 4px;
+  gap: 3px;
 }
 .ed-comment-quote {
   margin: 0;
-  padding: 2px 6px;
-  border-left: 2px solid var(--rust, #2563eb);
-  color: var(--ink-3, #475569);
-  font-size: 11px;
+  padding: 1px 6px;
+  border-left: 2px solid var(--gold);
+  color: var(--ink-3);
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ed-comment-body {
-  color: var(--ink, #0f172a);
-  line-height: 1.45;
+  color: var(--ink);
+  font-size: 11.5px;
+  line-height: 1.35;
 }
 
 /* DOCX2-DEEP-FIX-01: 符号栏单行不裁切（VULN-P2-01）+ 柱状图标题 */
@@ -7089,8 +7107,9 @@ html.ed-focus-mode .work {
   background-color: #fde68a !important;
 }
 .ed-comment-card.is-focused {
-  border-color: #d97706 !important;
-  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
+  border-color: var(--rust) !important;
+  background: var(--rust-bg);
+  box-shadow: 0 0 0 1px var(--rust-tint);
 }
 .ed-img-view[data-ooxml-wrap="topBottom"],
 .ed-protected-object[data-ooxml-wrap="topBottom"],

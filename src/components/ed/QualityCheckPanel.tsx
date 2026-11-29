@@ -71,47 +71,59 @@ export function QualityCheckPanel({ relPath, editor, onClose }: QualityCheckPane
 
   return (
     <div
-      className="ed-qc-panel"
+      className="ed-qc-panel ed-rb-panel-strip"
       role="region"
       aria-label="文档写作质量自检面板"
       data-testid="ed-qc-panel"
     >
-      <div className="ed-notes-header">
-        <strong>
-          文档质检（8 项写作规范）
-          {report ? ` · ${report.totalIssues === 0 ? "全部通过" : `发现 ${report.totalIssues} 项`}` : ""}
-        </strong>
-        <div className="ed-notes-tabs">
-          <button type="button" className="ed-notes-btn" onClick={() => { void runCheck(); }} disabled={loading}>
-            {loading ? "检查中…" : "重新检查"}
-          </button>
+      <div className="ed-rb-group">
+        <div className="ed-rb-group-body">
+          <div className="ed-qc-status-col">
+            <strong className="ed-comments-count">
+              文档质检（8 项写作规范）
+              {report ? ` · ${report.totalIssues === 0 ? "全部通过" : `发现 ${report.totalIssues} 项`}` : ""}
+            </strong>
+            <button type="button" className="ed-notes-btn" onClick={() => { void runCheck(); }} disabled={loading}>
+              {loading ? "检查中…" : "重新检查"}
+            </button>
+          </div>
+        </div>
+        <div className="ed-rb-group-label">质检概要</div>
+      </div>
+
+      <div className="ed-rb-group ed-rb-panel-grow">
+        <div className="ed-rb-group-body">
+          <div className="ed-notes-list">
+            {error && <div className="ed-notes-empty" role="alert">质检失败：{error}</div>}
+            {!loading && !error && report && report.issues.length === 0 && (
+              <div className="ed-notes-empty">未发现标题跳级、空标题、残留占位符、断链或空表格问题。</div>
+            )}
+            {!loading && !error && report && report.issues.length > 0 && report.issues.map((issue, idx) => (
+              <button
+                key={`${issue.ruleId}-${idx}`}
+                type="button"
+                className={`ed-qc-item is-${issue.severity}`}
+                onClick={() => jumpToIssueBlock(editor, issue)}
+                title={issue.suggestedAction ?? "点击定位至对应段落"}
+              >
+                <span className="ed-qc-sev">{SEVERITY_LABELS[issue.severity]}</span>
+                <span className="ed-qc-rule">{issue.ruleId}</span>
+                <span className="ed-qc-msg">{issue.message}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="ed-rb-group-label">检查结果</div>
+      </div>
+
+      <div className="ed-rb-group">
+        <div className="ed-rb-group-body">
           <button type="button" className="ed-notes-close" onClick={onClose} aria-label="关闭质检面板">
             关闭
           </button>
         </div>
+        <div className="ed-rb-group-label">关闭</div>
       </div>
-
-      {error && <div className="ed-notes-empty" role="alert">质检失败：{error}</div>}
-      {!loading && !error && report && report.issues.length === 0 && (
-        <div className="ed-notes-empty">未发现标题跳级、空标题、残留占位符、断链或空表格问题。</div>
-      )}
-      {!loading && !error && report && report.issues.length > 0 && (
-        <div className="ed-notes-list">
-          {report.issues.map((issue, idx) => (
-            <button
-              key={`${issue.ruleId}-${idx}`}
-              type="button"
-              className={`ed-qc-item is-${issue.severity}`}
-              onClick={() => jumpToIssueBlock(editor, issue)}
-              title={issue.suggestedAction ?? "点击定位至对应段落"}
-            >
-              <span className="ed-qc-sev">{SEVERITY_LABELS[issue.severity]}</span>
-              <span className="ed-qc-rule">{issue.ruleId}</span>
-              <span className="ed-qc-msg">{issue.message}</span>
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

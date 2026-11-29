@@ -357,7 +357,13 @@ const COMMON_FONT_FAMILIES = [
 ] as const;
 type ExportFormat = "pdf" | "docx" | "html" | "md" | "txt";
 type RegularRibbonTab = "start" | "insert" | "page" | "references" | "review" | "view";
-type RibbonTab = RegularRibbonTab | ContextualRibbonTab;
+type PanelRibbonTab = "notes" | "comments" | "qualityCheck";
+type RibbonTab = RegularRibbonTab | ContextualRibbonTab | PanelRibbonTab;
+const AUTO_HIDE_PANEL_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
+  "notes",
+  "comments",
+  "qualityCheck",
+]);
 const CONTEXTUAL_RIBBON_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
   "table",
   "pictureFormat",
@@ -371,9 +377,15 @@ const CONTEXTUAL_RIBBON_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
   "shapeFormat",
   "chartFormat",
   "headerFooter",
+  "notes",
+  "comments",
+  "qualityCheck",
 ]);
 function isContextualRibbonTab(tab: RibbonTab | null): boolean {
   return tab !== null && CONTEXTUAL_RIBBON_TABS.has(tab);
+}
+function isAutoHidePanelTab(tab: RibbonTab | null): boolean {
+  return tab !== null && AUTO_HIDE_PANEL_TABS.has(tab);
 }
 type RibbonColorKind = "font" | "highlight";
 interface RibbonColorPop { kind: RibbonColorKind; left: number; top: number }
@@ -870,6 +882,7 @@ export function EditorToolbar({
   onOpenNotesPanel,
   onOpenQualityCheck,
   onOpenCommentsPanel,
+  activePanel = null,
   focusMode = false,
   onToggleFocusMode,
   headerFooterActive = false,
@@ -929,6 +942,12 @@ export function EditorToolbar({
   onOpenNotesPanel?: () => void;
   onOpenQualityCheck?: () => void;
   onOpenCommentsPanel?: () => void;
+  activePanel?: {
+    id: PanelRibbonTab;
+    label: string;
+    content: ReactNode;
+    onClose: () => void;
+  } | null;
   focusMode?: boolean;
   onToggleFocusMode?: () => void;
   headerFooterActive?: boolean;
@@ -1176,19 +1195,48 @@ export function EditorToolbar({
   useEffect(() => () => {
   }, []);
 
+  const activePanelRef = useRef(activePanel);
+  activePanelRef.current = activePanel;
+  const activePanelId = activePanel?.id ?? null;
+
+  useEffect(() => {
+    if (activePanelId) {
+      setActiveRibbon(activePanelId);
+    } else {
+      setActiveRibbon((cur) => (isAutoHidePanelTab(cur) ? (ribbonPinned ? lastRegularTabRef.current : null) : cur));
+    }
+  }, [activePanelId, ribbonPinned]);
+
   // 功能区只展开一个；图钉固定后不因外部点击/Esc 收起。颜色盘不抢编辑选区。
   useEffect(() => {
     if (!activeRibbon) return;
     const closeWhenInteractionLeavesRibbon = (event: PointerEvent) => {
       const target = event.target;
-      if (target instanceof Element && target.closest(".ed-rb")) return;
+      const targetEl = target instanceof Element
+        ? target
+        : target instanceof Node
+          ? target.parentElement
+          : null;
+      if (targetEl?.closest(".ed-rb")) return;
       setColorPop(null);
+      if (isAutoHidePanelTab(activeRibbon)) {
+        if (ribbonPinned) return;
+        if (targetEl?.closest("[data-ooxml-note-ref], [data-comment-ids]")) return;
+        activePanelRef.current?.onClose();
+        setActiveRibbon(null);
+        return;
+      }
       // 动态对象工具跟随元素选中态，不因点击正文/其他面板而收起；失选由上下文 effect 统一处理。
       if (!ribbonPinned && !isContextualRibbonTab(activeRibbon)) setActiveRibbon(null);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setColorPop(null);
+      if (isAutoHidePanelTab(activeRibbon)) {
+        activePanelRef.current?.onClose();
+        setActiveRibbon(null);
+        return;
+      }
       if (!ribbonPinned && !isContextualRibbonTab(activeRibbon)) setActiveRibbon(null);
     };
     document.addEventListener("pointerdown", closeWhenInteractionLeavesRibbon, true);
@@ -2434,6 +2482,7 @@ export function EditorToolbar({
     ...(inShapeCtx ? [{ id: "shapeFormat" as const, label: "形状格式", contextual: true }] : []),
     ...(inChartCtx ? [{ id: "chartFormat" as const, label: "图表工具", contextual: true }] : []),
     ...(headerFooterMode ? [{ id: "headerFooter" as const, label: "页眉页脚", contextual: true }] : []),
+    ...(activePanel ? [{ id: activePanel.id, label: activePanel.label, contextual: true }] : []),
   ];
   const showTextRibbon = isPlainText || isSourceView;
   return (
@@ -4806,6 +4855,7 @@ export function EditorToolbar({
                     }}
                   />
                 )}
+                {activePanel && activeRibbon === activePanel.id && activePanel.content}
               </div>
             </>
           )}

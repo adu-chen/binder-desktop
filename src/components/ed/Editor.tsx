@@ -963,33 +963,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const [hfEdit, setHfEdit] = useState<{ kind: HeaderFooterKind; pageNumber?: number } | null>(null);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
+  const [focusedNote, setFocusedNote] = useState<{ kind: "footnote" | "endnote"; id?: string | null } | null>(null);
   const [qcPanelOpen, setQcPanelOpen] = useState(false);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
   const [focusedCommentId, setFocusedCommentId] = useState<string | null>(null);
-  useEffect(() => {
-    const paper = paperRef.current;
-    if (!paper) return;
-    const onPaperClick = (ev: MouseEvent) => {
-      const target = ev.target instanceof Element ? ev.target : null;
-      const noteEl = target?.closest<HTMLElement>("[data-ooxml-note-ref]");
-      if (noteEl) {
-        setCommentsPanelOpen(false);
-        setNotesPanelOpen(true);
-        return;
-      }
-      const anchorEl = target?.closest<HTMLElement>("[data-comment-ids]");
-      if (!anchorEl) return;
-      const rawIds = anchorEl.getAttribute("data-comment-ids") ?? "";
-      const firstId = rawIds.split(",").map((s) => s.trim()).filter(Boolean)[0] ?? null;
-      if (firstId) {
-        setNotesPanelOpen(false);
-        setFocusedCommentId(firstId);
-        setCommentsPanelOpen(true);
-      }
-    };
-    paper.addEventListener("click", onPaperClick);
-    return () => paper.removeEventListener("click", onPaperClick);
-  }, []);
   const renderedVisualsRef = useRef<Map<string, { dataUrl: string; height: number } | { error: string }>>(new Map());
   const pendingVisualRenderKeysRef = useRef<Set<string>>(new Set());
   const [visualRenderTick, setVisualRenderTick] = useState(0);
@@ -3418,9 +3395,110 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         exportTargets={exportTargetsForPath(openPath)}
         onExport={exportCurrent}
         onOpenExternal={openPath ? openCurrentExternal : undefined}
-        onOpenNotesPanel={editFormat === "html" ? () => setNotesPanelOpen((v) => !v) : undefined}
-        onOpenQualityCheck={editFormat === "html" ? () => setQcPanelOpen((v) => !v) : undefined}
-        onOpenCommentsPanel={editFormat === "html" ? () => setCommentsPanelOpen((v) => !v) : undefined}
+        onOpenNotesPanel={editFormat === "html" ? () => {
+          setNotesPanelOpen((v) => {
+            const next = !v;
+            if (next) {
+              setCommentsPanelOpen(false);
+              setQcPanelOpen(false);
+            } else {
+              setFocusedNote(null);
+            }
+            return next;
+          });
+        } : undefined}
+        onOpenQualityCheck={editFormat === "html" ? () => {
+          setQcPanelOpen((v) => {
+            const next = !v;
+            if (next) {
+              setNotesPanelOpen(false);
+              setCommentsPanelOpen(false);
+            }
+            return next;
+          });
+        } : undefined}
+        onOpenCommentsPanel={editFormat === "html" ? () => {
+          setCommentsPanelOpen((v) => {
+            const next = !v;
+            if (next) {
+              setNotesPanelOpen(false);
+              setQcPanelOpen(false);
+            } else {
+              setFocusedCommentId(null);
+            }
+            return next;
+          });
+        } : undefined}
+        activePanel={
+          openPath && editFormat === "html"
+            ? notesPanelOpen
+              ? {
+                  id: "notes",
+                  label: "脚注尾注",
+                  onClose: () => {
+                    setNotesPanelOpen(false);
+                    setFocusedNote(null);
+                  },
+                  content: (
+                    <NotesEditorPanel
+                      relPath={openPath}
+                      focusedNote={focusedNote}
+                      onDirty={() => edStore.setTabState(openPath, "dirty")}
+                      onInsertAnchor={(id, kind) => {
+                        if (!editor) return;
+                        if (editor.schema.nodes.noteRef) {
+                          editor.chain().focus().insertContent({
+                            type: "noteRef",
+                            attrs: { kind, id, label: id },
+                          }).run();
+                        } else {
+                          editor.chain().focus().insertContent(`<sup>[${id}]</sup>`).run();
+                        }
+                      }}
+                      onClose={() => {
+                        setNotesPanelOpen(false);
+                        setFocusedNote(null);
+                      }}
+                    />
+                  ),
+                }
+              : commentsPanelOpen
+                ? {
+                    id: "comments",
+                    label: "批注",
+                    onClose: () => {
+                      setCommentsPanelOpen(false);
+                      setFocusedCommentId(null);
+                    },
+                    content: (
+                      <CommentsPanel
+                        relPath={openPath}
+                        editor={editor}
+                        focusedCommentId={focusedCommentId}
+                        onDirty={() => edStore.setTabState(openPath, "dirty")}
+                        onClose={() => {
+                          setCommentsPanelOpen(false);
+                          setFocusedCommentId(null);
+                        }}
+                      />
+                    ),
+                  }
+                : qcPanelOpen
+                  ? {
+                      id: "qualityCheck",
+                      label: "文档质检",
+                      onClose: () => setQcPanelOpen(false),
+                      content: (
+                        <QualityCheckPanel
+                          relPath={openPath}
+                          editor={editor}
+                          onClose={() => setQcPanelOpen(false)}
+                        />
+                      ),
+                    }
+                  : null
+            : null
+        }
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode((v) => !v)}
         headerFooterActive={Boolean(hfEdit)}
@@ -3444,36 +3522,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           if (editor && pageSetup) editor.commands.syncPaginationLayout(true, pageSetupToGeometry(pageSetup), pageSetup.layout, { retry: true });
         }}>重试布局</button>}
       </div>}
-      {notesPanelOpen && openPath && editFormat === "html" && (
-        <NotesEditorPanel
-          relPath={openPath}
-          onDirty={() => edStore.setTabState(openPath, "dirty")}
-          onInsertAnchor={(id) => {
-            if (!editor) return;
-            editor.chain().focus().insertContent(`<sup>[${id}]</sup>`).run();
-          }}
-          onClose={() => setNotesPanelOpen(false)}
-        />
-      )}
-      {qcPanelOpen && openPath && editFormat === "html" && (
-        <QualityCheckPanel
-          relPath={openPath}
-          editor={editor}
-          onClose={() => setQcPanelOpen(false)}
-        />
-      )}
-      {commentsPanelOpen && openPath && editFormat === "html" && (
-        <CommentsPanel
-          relPath={openPath}
-          editor={editor}
-          focusedCommentId={focusedCommentId}
-          onDirty={() => edStore.setTabState(openPath, "dirty")}
-          onClose={() => {
-            setCommentsPanelOpen(false);
-            setFocusedCommentId(null);
-          }}
-        />
-      )}
       {conflictConfirm && (
         <div className="ed-inline-confirm" role="alertdialog" aria-label="保存冲突确认">
           <span>{conflictConfirm.message}</span>
@@ -3561,7 +3609,37 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }
         onContextMenu={onEditorContextMenu}
         onClick={(event) => {
-          const targetEl = event.target as HTMLElement | null;
+          const targetEl = (
+            event.target instanceof Element
+              ? event.target
+              : event.target instanceof Node
+                ? event.target.parentElement
+                : null
+          ) as HTMLElement | null;
+          if (editFormat === "html") {
+            const noteEl = targetEl?.closest?.("[data-ooxml-note-ref]") as HTMLElement | null;
+            if (noteEl) {
+              const kind = noteEl.getAttribute("data-ooxml-note-ref") === "endnote" ? "endnote" : "footnote";
+              const id = noteEl.getAttribute("data-ooxml-note-id") ?? null;
+              setCommentsPanelOpen(false);
+              setQcPanelOpen(false);
+              setFocusedNote({ kind, id });
+              setNotesPanelOpen(true);
+              setActiveLinkPop(null);
+              return;
+            }
+            const commentAnchorEl = targetEl?.closest?.("[data-comment-ids]") as HTMLElement | null;
+            if (commentAnchorEl) {
+              const rawIds = commentAnchorEl.getAttribute("data-comment-ids") ?? "";
+              const firstId = rawIds.split(",").map((s) => s.trim()).filter(Boolean)[0] ?? null;
+              if (firstId) {
+                setNotesPanelOpen(false);
+                setQcPanelOpen(false);
+                setFocusedCommentId(firstId);
+                setCommentsPanelOpen(true);
+              }
+            }
+          }
           if (hfEdit && editFormat === "html") {
             const hfStrip = targetEl?.closest?.("[data-hf-kind]") as HTMLElement | null;
             if (hfStrip) {

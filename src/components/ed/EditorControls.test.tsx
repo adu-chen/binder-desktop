@@ -1660,6 +1660,115 @@ describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () =
       clearDocxV2Session(relPath);
     }
   });
+
+  it("NotesEditorPanel 收到 focusedNote 时自动切换到对应脚注/尾注标签并高亮目标条目", async () => {
+    const { NotesEditorPanel } = await import("./NotesEditorPanel");
+    const { clearDocxV2Session } = await import("../../docxEngine/index");
+    const relPath = "notes-panel-focus-test.docx";
+    clearDocxV2Session(relPath);
+    try {
+      const { rerender } = render(
+        <NotesEditorPanel
+          relPath={relPath}
+          initialNotes={{
+            footnote: [{ id: "1", text: "脚注一" }],
+            endnote: [{ id: "2", text: "尾注二" }],
+          }}
+          focusedNote={{ kind: "endnote", id: "2" }}
+          onClose={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByRole("tab", { name: "尾注 (1)" }).getAttribute("aria-selected")).toBe("true");
+      expect(screen.getByTestId("ed-note-item-2").className).toContain("is-focused");
+
+      rerender(
+        <NotesEditorPanel
+          relPath={relPath}
+          initialNotes={{
+            footnote: [{ id: "1", text: "脚注一" }],
+            endnote: [{ id: "2", text: "尾注二" }],
+          }}
+          focusedNote={{ kind: "footnote", id: "1" }}
+          onClose={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByRole("tab", { name: "脚注 (1)" }).getAttribute("aria-selected")).toBe("true");
+      expect(screen.getByTestId("ed-note-item-1").className).toContain("is-focused");
+    } finally {
+      clearDocxV2Session(relPath);
+    }
+  });
+
+  it("EditorToolbar 将 activePanel 整合为页眉页脚同款上下文 Ribbon 标签，支持外部点击自动隐藏与图钉固定", async () => {
+    const { Editor } = await import("@tiptap/core");
+    const { buildEditorExtensions } = await import("./extensions");
+    const editor = new Editor({
+      extensions: buildEditorExtensions(),
+      content: "<p>测试正文</p>",
+    });
+    const onClose = vi.fn();
+    const panelContent = <div data-testid="mock-ctx-panel">脚注上下文内容</div>;
+    try {
+      const { rerender } = render(
+        <div>
+          <EditorToolbar
+            editor={editor}
+            zoom={1}
+            onZoomIn={vi.fn()}
+            onZoomOut={vi.fn()}
+            onZoomReset={vi.fn()}
+            editFormat="html"
+            paper="A4"
+            activePanel={{
+              id: "notes",
+              label: "脚注尾注",
+              content: panelContent,
+              onClose,
+            }}
+          />
+          <div data-testid="outside-doc-area">正文区域</div>
+        </div>,
+      );
+
+      // 上下文标签出现且面板内容直接挂载在 Ribbon 内
+      expect(screen.getByRole("tab", { name: "脚注尾注" })).toBeTruthy();
+      expect(screen.getByTestId("mock-ctx-panel")).toBeTruthy();
+
+      // 未固定时点击正文区域自动隐藏
+      fireEvent.pointerDown(screen.getByTestId("outside-doc-area"));
+      expect(onClose).toHaveBeenCalledTimes(1);
+
+      // 重新打开并点击图钉固定后，外部点击不再自动隐藏
+      onClose.mockClear();
+      rerender(
+        <div>
+          <EditorToolbar
+            editor={editor}
+            zoom={1}
+            onZoomIn={vi.fn()}
+            onZoomOut={vi.fn()}
+            onZoomReset={vi.fn()}
+            editFormat="html"
+            paper="A4"
+            activePanel={{
+              id: "comments",
+              label: "批注",
+              content: panelContent,
+              onClose,
+            }}
+          />
+          <div data-testid="outside-doc-area">正文区域</div>
+        </div>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "固定工具栏" }));
+      fireEvent.pointerDown(screen.getByTestId("outside-doc-area"));
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      editor.destroy();
+    }
+  });
 });
 
 // covers: BR-ED-DATA-003, BR-ED-DATA-007

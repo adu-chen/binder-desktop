@@ -14,6 +14,7 @@ import { NOTE_PART_PATH } from "../../docxEngine/notes";
 export interface NotesEditorPanelProps {
   relPath: string;
   initialNotes?: { footnote: NoteInfo[]; endnote: NoteInfo[] };
+  focusedNote?: { kind: NoteKind; id?: string | null } | null;
   onInsertAnchor?: (id: string, kind: NoteKind) => void;
   onDirty?: () => void;
   onClose: () => void;
@@ -48,11 +49,17 @@ function mergePendingOverrides(
 export function NotesEditorPanel({
   relPath,
   initialNotes,
+  focusedNote,
   onInsertAnchor,
   onDirty,
   onClose,
 }: NotesEditorPanelProps) {
-  const [kind, setKind] = useState<NoteKind>("footnote");
+  const [kind, setKind] = useState<NoteKind>(() => focusedNote?.kind ?? "footnote");
+  useEffect(() => {
+    if (focusedNote?.kind) {
+      setKind(focusedNote.kind);
+    }
+  }, [focusedNote]);
   const [notesByKind, setNotesByKind] = useState<{ footnote: NoteInfo[]; endnote: NoteInfo[] }>(() => ({
     footnote: mergePendingOverrides(initialNotes?.footnote ?? [], "footnote", relPath),
     endnote: mergePendingOverrides(initialNotes?.endnote ?? [], "endnote", relPath),
@@ -144,102 +151,131 @@ export function NotesEditorPanel({
 
   return (
     <div
-      className="ed-notes-panel"
+      className="ed-notes-panel ed-rb-panel-strip"
       role="region"
       aria-label="脚注与尾注编辑面板"
       data-testid="ed-notes-panel"
       onKeyDown={onPanelKeyDown}
     >
-      <div className="ed-notes-header">
-        <div className="ed-notes-tabs" role="tablist" aria-label="注释类型">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={kind === "footnote"}
-            className={`ed-notes-tab${kind === "footnote" ? " is-active" : ""}`}
-            onClick={() => setKind("footnote")}
-          >
-            脚注 ({notesByKind.footnote.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={kind === "endnote"}
-            className={`ed-notes-tab${kind === "endnote" ? " is-active" : ""}`}
-            onClick={() => setKind("endnote")}
-          >
-            尾注 ({notesByKind.endnote.length})
+      <div className="ed-rb-group">
+        <div className="ed-rb-group-body">
+          <div className="ed-notes-tabs" role="tablist" aria-label="注释类型">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={kind === "footnote"}
+              className={`ed-notes-tab${kind === "footnote" ? " is-active" : ""}`}
+              onClick={() => setKind("footnote")}
+            >
+              脚注 ({notesByKind.footnote.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={kind === "endnote"}
+              className={`ed-notes-tab${kind === "endnote" ? " is-active" : ""}`}
+              onClick={() => setKind("endnote")}
+            >
+              尾注 ({notesByKind.endnote.length})
+            </button>
+          </div>
+        </div>
+        <div className="ed-rb-group-label">注释类型</div>
+      </div>
+
+      <div className="ed-rb-group">
+        <div className="ed-rb-group-body">
+          <div className="ed-notes-add">
+            <input
+              type="text"
+              className="ed-notes-input"
+              aria-label={`新增${label}内容`}
+              placeholder={`输入新${label}正文，回车添加…`}
+              value={newText}
+              onChange={(e) => setNewText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAdd();
+                }
+              }}
+            />
+            <button type="button" className="ed-notes-btn is-primary" onClick={handleAdd}>
+              添加{label}
+            </button>
+          </div>
+        </div>
+        <div className="ed-rb-group-label">新建{label}</div>
+      </div>
+
+      <div className="ed-rb-group ed-rb-panel-grow">
+        <div className="ed-rb-group-body">
+          <div className="ed-notes-list">
+            {currentList.length === 0 ? (
+              <div className="ed-notes-empty">当前文档暂无{label}，可在左侧添加。</div>
+            ) : (
+              currentList.map((note) => {
+                const draftKey = `${kind}:${note.id}`;
+                const val = drafts[draftKey] ?? note.text;
+                const changed = drafts[draftKey] !== undefined && drafts[draftKey] !== note.text;
+                const isFocused = Boolean(
+                  focusedNote &&
+                  focusedNote.kind === kind &&
+                  focusedNote.id &&
+                  String(focusedNote.id) === String(note.id),
+                );
+                return (
+                  <div
+                    key={note.id}
+                    className={`ed-notes-item${isFocused ? " is-focused" : ""}`}
+                    data-testid={`ed-note-item-${note.id}`}
+                  >
+                    <span className="ed-notes-id">[{note.id}]</span>
+                    <input
+                      type="text"
+                      className="ed-notes-input"
+                      aria-label={`${label} ${note.id} 内容`}
+                      value={val}
+                      onChange={(e) => setDrafts((prev) => ({ ...prev, [draftKey]: e.target.value }))}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && changed) {
+                          e.preventDefault();
+                          handleUpdate(note.id);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="ed-notes-btn"
+                      disabled={!changed}
+                      onClick={() => handleUpdate(note.id)}
+                    >
+                      更新
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-notes-btn is-danger"
+                      aria-label={`删除${label} ${note.id}`}
+                      onClick={() => handleDelete(note.id)}
+                    >
+                      删除
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+        <div className="ed-rb-group-label">已有{label}</div>
+      </div>
+
+      <div className="ed-rb-group">
+        <div className="ed-rb-group-body">
+          <button type="button" className="ed-notes-close" onClick={onClose} aria-label="关闭注释面板">
+            关闭
           </button>
         </div>
-        <button type="button" className="ed-notes-close" onClick={onClose} aria-label="关闭注释面板">
-          关闭
-        </button>
-      </div>
-
-      <div className="ed-notes-list">
-        {currentList.length === 0 ? (
-          <div className="ed-notes-empty">当前文档暂无{label}，可在下方添加。</div>
-        ) : (
-          currentList.map((note) => {
-            const draftKey = `${kind}:${note.id}`;
-            const val = drafts[draftKey] ?? note.text;
-            const changed = drafts[draftKey] !== undefined && drafts[draftKey] !== note.text;
-            return (
-              <div key={note.id} className="ed-notes-item" data-testid={`ed-note-item-${note.id}`}>
-                <span className="ed-notes-id">[{note.id}]</span>
-                <input
-                  type="text"
-                  className="ed-notes-input"
-                  aria-label={`${label} ${note.id} 内容`}
-                  value={val}
-                  onChange={(e) => setDrafts((prev) => ({ ...prev, [draftKey]: e.target.value }))}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && changed) {
-                      e.preventDefault();
-                      handleUpdate(note.id);
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="ed-notes-btn"
-                  disabled={!changed}
-                  onClick={() => handleUpdate(note.id)}
-                >
-                  更新
-                </button>
-                <button
-                  type="button"
-                  className="ed-notes-btn is-danger"
-                  aria-label={`删除${label} ${note.id}`}
-                  onClick={() => handleDelete(note.id)}
-                >
-                  删除
-                </button>
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      <div className="ed-notes-add">
-        <input
-          type="text"
-          className="ed-notes-input"
-          aria-label={`新增${label}内容`}
-          placeholder={`输入新${label}正文，回车或点击添加…`}
-          value={newText}
-          onChange={(e) => setNewText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              handleAdd();
-            }
-          }}
-        />
-        <button type="button" className="ed-notes-btn is-primary" onClick={handleAdd}>
-          添加{label}
-        </button>
+        <div className="ed-rb-group-label">关闭</div>
       </div>
     </div>
   );
