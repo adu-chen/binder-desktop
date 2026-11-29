@@ -170,36 +170,38 @@ function DecisionRequestControls({ decision, sessionId }: { decision: PendingDec
   }
 
   return (
-    <div className={`decisionbar decisionbar-${decision.kind}`}>
-      <div className="decisionbar-head">
-        <span className="decisionbar-title">等待你的决策</span>
-        <span className="decisionbar-kind">{label}</span>
+    <div className={`decisionbar decisionbar-${decision.kind} decisionbar-scrollable`}>
+      <div className="decisionbar-body">
+        <div className="decisionbar-head">
+          <span className="decisionbar-title">等待你的决策</span>
+          <span className="decisionbar-kind">{label}</span>
+        </div>
+        {summary && <div className="decisionbar-summary">{summary}</div>}
+        {detail && <div className="decisionbar-note">{detail}</div>}
+        {operations.length > 0 && (
+          <ul className="decisionbar-operations">
+            {operations.map((operation, index) => (
+              <li key={String(operation.itemId ?? index)}>
+                {OPERATION_LABEL[String(operation.kind ?? "")] ?? "资源操作"}
+                {operation.sourcePath ? `：${String(operation.sourcePath)}` : ""}
+                {operation.targetPath ? ` → ${String(operation.targetPath)}` : ""}
+              </li>
+            ))}
+          </ul>
+        )}
+        {isWorkspaceOperation && consequences && (
+          <ul className="decisionbar-operations decisionbar-consequences">
+            <li>递归影响：{recursiveCount} 个资源</li>
+            <li>受影响标签：{affectedSessions.length ? affectedSessions.join("、") : "无"}</li>
+            <li>执行成功后失效的内容 Diff：{affectedDiffs.length ? affectedDiffs.join("、") : "无"}</li>
+            <li>受影响引用：{affectedReferences.length ? affectedReferences.join("、") : "无"}</li>
+            <li>恢复能力：{recoverable === false ? "不可恢复" : "可从时间轴生成恢复确认"}</li>
+            {failurePolicy && <li>失败策略：失败即停止，并按逆序补偿已完成项</li>}
+            <li>冲突边界：确认时会重新核验；目标变化、脏会话或目标已存在时不会覆盖执行</li>
+          </ul>
+        )}
+        {error && <div className="decisionbar-error">{error}</div>}
       </div>
-      {summary && <div className="decisionbar-summary">{summary}</div>}
-      {detail && <div className="decisionbar-note">{detail}</div>}
-      {operations.length > 0 && (
-        <ul className="decisionbar-operations">
-          {operations.map((operation, index) => (
-            <li key={String(operation.itemId ?? index)}>
-              {OPERATION_LABEL[String(operation.kind ?? "")] ?? "资源操作"}
-              {operation.sourcePath ? `：${String(operation.sourcePath)}` : ""}
-              {operation.targetPath ? ` → ${String(operation.targetPath)}` : ""}
-            </li>
-          ))}
-        </ul>
-      )}
-      {isWorkspaceOperation && consequences && (
-        <ul className="decisionbar-operations decisionbar-consequences">
-          <li>递归影响：{recursiveCount} 个资源</li>
-          <li>受影响标签：{affectedSessions.length ? affectedSessions.join("、") : "无"}</li>
-          <li>执行成功后失效的内容 Diff：{affectedDiffs.length ? affectedDiffs.join("、") : "无"}</li>
-          <li>受影响引用：{affectedReferences.length ? affectedReferences.join("、") : "无"}</li>
-          <li>恢复能力：{recoverable === false ? "不可恢复" : "可从时间轴生成恢复确认"}</li>
-          {failurePolicy && <li>失败策略：失败即停止，并按逆序补偿已完成项</li>}
-          <li>冲突边界：确认时会重新核验；目标变化、脏会话或目标已存在时不会覆盖执行</li>
-        </ul>
-      )}
-      {error && <div className="decisionbar-error">{error}</div>}
       <div className="decisionbar-actions">
         <button className="decisionbar-primary" disabled={busy} onClick={() => void act("confirm")}>
           {busy ? "处理中…" : isWorkspaceOperation ? "确认并执行" : decision.kind === "permission" ? "允许本次" : "确认并继续"}

@@ -2827,6 +2827,19 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
   background: var(--gold-bg); font-size: 12px;
 }
 .decisionbar-permission { border-color: var(--rust); background: var(--rust-bg); }
+/* 长操作清单：内容区独立滚动，操作按钮与说明固定在卡片底部，避免列表把按钮顶出视口。 */
+.decisionbar-scrollable {
+  display: flex;
+  flex-direction: column;
+  max-height: min(42vh, 420px);
+}
+.decisionbar-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.decisionbar-scrollable .decisionbar-actions,
+.decisionbar-scrollable > .decisionbar-note { flex: none; }
 .decisionbar-head { display: flex; align-items: center; gap: var(--sp-2); }
 .decisionbar-title { font-weight: 600; color: var(--ink-2); }
 .decisionbar-kind { margin-left: auto; text-transform: uppercase; font-size: 10px; color: var(--ink-4); }

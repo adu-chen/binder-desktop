@@ -398,6 +398,42 @@ describe("DecisionRequest identity isolation", () => {
   });
 
   // covers: BR-SYS-STATE-007
+  it("长资源操作清单放入独立滚动区，操作按钮保持在卡片底部", () => {
+    const decision = pending("long-operations");
+    agStore.setPendingDecision({
+      ...decision,
+      kind: "permission",
+      payload: {
+        summary: "确认执行 45 项工作区资源操作",
+        workspaceOperationPlanId: "plan-long",
+        operations: Array.from({ length: 45 }, (_, index) => ({
+          itemId: `item-${index}`,
+          kind: "delete_resource",
+          sourcePath: `测试与草稿/${index}.docx`,
+        })),
+        consequences: {
+          recursive_count: 45,
+          affected_sessions: [],
+          affected_diffs: [],
+          affected_references: [],
+          recoverable: true,
+        },
+        recoverable: true,
+        failurePolicy: "fail_fast_compensate",
+      },
+    });
+    const { container } = render(<DecisionBar />);
+    const card = container.querySelector(".decisionbar") as HTMLElement;
+    const body = card.querySelector(".decisionbar-body") as HTMLElement;
+    const actions = card.querySelector(".decisionbar-actions") as HTMLElement;
+    expect(card.className).toContain("decisionbar-scrollable");
+    expect(body).toBeTruthy();
+    expect(body.textContent).toContain("测试与草稿/44.docx");
+    expect(actions.textContent).toContain("确认并执行");
+    expect(body.contains(actions)).toBe(false);
+  });
+
+  // covers: BR-SYS-STATE-007
   it("clears only matching request identity and never a replacement action object", () => {
     const decision=pending("guard");
     agStore.setPendingDecision(decision);
