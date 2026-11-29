@@ -138,7 +138,10 @@ function sectionGeometryDecorations(doc: PMNode, metadata?: DocumentLayoutMetada
     const listIndent = inList ? " - var(--rm-list-indent, 1.6em)" : "";
     const leftPx = centerOffset + column.left - firstLeft;
     const style = `width:calc(${column.width}px${listIndent} - ${length(node.attrs.marginLeft)} - ${length(node.attrs.marginRight)});position:relative;left:${leftPx}px`;
-    decorations.push(Decoration.node(pos, pos + node.nodeSize, { style }));
+    const isMultiCol = (section.settings?.columns ?? 1) > 1;
+    decorations.push(
+      Decoration.node(pos, pos + node.nodeSize, isMultiCol ? { style, "data-rm-multicol": "1" } : { style }),
+    );
   });
   return DecorationSet.create(doc, decorations);
 }
@@ -559,7 +562,9 @@ export function syncPageBackdropsToRealGaps(dom: HTMLElement, plan: PageBreakPla
     const bottom = i < gutterBounds.length
       ? gutterBounds[i].top
       : Math.max(top + page.height, rootHeight);
-    const height = Math.max(120, bottom - top);
+    const rawHeight = Math.max(120, bottom - top);
+    // 守卫上限：闭环校准仅吸收合理误差/跨页表格缝增量（<= 18%），防止上游异常流把单张纸无限拉长成双页
+    const height = Math.min(rawHeight, Math.round(page.height * 1.18));
     const paper = backdropByIdx.get(page.index);
     if (paper) {
       const nextTop = `${top.toFixed(2)}px`;
@@ -1335,6 +1340,20 @@ function measurePaginationPlan(
     lastMb,
     firstMarginTop,
   );
+  // 顶层四周环绕块（square-left / square-right）防高度差分归零：
+  // 若其脱离文档流且后续块未被推至其底边之下，保底保留其真实视觉高度，避免分页器误算为 0px 吞并分页。
+  for (let i = 0; i < blocks.length; i += 1) {
+    const wrapMode = blocks[i].dom?.dataset.ooxmlWrap ?? null;
+    if (wrapMode !== "square-left" && wrapMode !== "square-right") continue;
+    if (heights[i] >= 1) continue;
+    const ownHeight = Math.max(0, blocks[i].extent.bottom - blocks[i].extent.top);
+    if (ownHeight < 1) continue;
+    const nextPushesPast =
+      i + 2 < blocks.length && blocks[i + 2].extent.top >= blocks[i].extent.bottom - 1;
+    if (!nextPushesPast) {
+      heights[i] = ownHeight;
+    }
+  }
   const planner = createPaginationFlowPlanner(budget, metadata);
   blocks.forEach((block, index) => {
     const measuredHeight = heights[index] ?? 0;

@@ -1276,5 +1276,27 @@ describe("ED-X-R-09 Phase 3 · 分页引擎浮动与浮层对象安全测量", (
     // 第 1 页紧接真实 gutter bottom (1296 - 100 = 1196)，绝不与第 0 页漂移错位
     expect(p1.style.top).toBe("1196.00px");
     expect(h1.style.top).toBe("1244.00px"); // 1196 + 48
+
+    // 异常超长拉伸守卫：当上游流把单页拉到 2200px（远超 1123 * 1.18 = 1325px）时，单页纸张钳位在 1325px 内
+    const runawayGutter = makeEl({}, { top: 2300, bottom: 2328, left: 0, right: 794, width: 794, height: 28 });
+    const runawayRoot = {
+      offsetWidth: 794,
+      getBoundingClientRect: () => ({ top: 100, bottom: 3600, left: 0, right: 794, width: 794, height: 3500 } as DOMRect),
+      querySelectorAll: (sel: string) => {
+        if (sel === ".rm-page-gap-gutter") return [runawayGutter];
+        if (sel === ".rm-page-backdrop[data-rm-page-index]") return [p0, p1];
+        if (sel === "[data-rm-strip-kind][data-rm-page-index]") return [h1, f0];
+        return [];
+      },
+    } as unknown as HTMLElement;
+    expect(syncPageBackdropsToRealGaps(runawayRoot, {
+      breaks: [],
+      lastFill: 0,
+      pages: [
+        { index: 0, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "1", slice: { start: 0, end: 900, section: 0 } },
+        { index: 1, width: 794, height: 1123, left: 96, right: 96, top: 96, bottom: 96, headerDistance: 48, footerDistance: 48, section: 0, displayNumber: "2", slice: { start: 900, end: 1800, section: 0 } },
+      ],
+    })).toBe(true);
+    expect(p0.style.height).toBe(`${Math.round(1123 * 1.18).toFixed(2)}px`);
   });
 });

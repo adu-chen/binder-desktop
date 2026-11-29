@@ -7041,6 +7041,8 @@ html.ed-focus-mode .work {
 .ed-protected-object[data-ooxml-wrap="square-left"],
 .ed-shape-node[data-ooxml-wrap="square-left"],
 .ed-column-chart[data-ooxml-wrap="square-left"] {
+  position: relative;
+  z-index: 3;
   float: left;
   margin: 4px 16px 8px 0;
   clear: left;
@@ -7049,9 +7051,29 @@ html.ed-focus-mode .work {
 .ed-protected-object[data-ooxml-wrap="square-right"],
 .ed-shape-node[data-ooxml-wrap="square-right"],
 .ed-column-chart[data-ooxml-wrap="square-right"] {
+  position: relative;
+  z-index: 3;
   float: right;
   margin: 4px 0 8px 16px;
   clear: right;
+}
+/* 多栏节内无独立栏级 BFC 容器：四周环绕降级为栏内块级靠左/靠右排布，防止 float 甩出当前栏并破坏分页测量与点击热区；
+ * 节点 ooxmlWrap 属性保持完整，保存写回 DOCX 与预览端仍按原四周环绕生效。 */
+.ProseMirror [data-rm-multicol="1"][data-ooxml-wrap="square-left"],
+.ProseMirror [data-rm-multicol="1"] > .ed-img-view[data-ooxml-wrap="square-left"] {
+  float: none !important;
+  display: block;
+  max-width: 100%;
+  margin: 6px auto 8px 0;
+  clear: both;
+}
+.ProseMirror [data-rm-multicol="1"][data-ooxml-wrap="square-right"],
+.ProseMirror [data-rm-multicol="1"] > .ed-img-view[data-ooxml-wrap="square-right"] {
+  float: none !important;
+  display: block;
+  max-width: 100%;
+  margin: 6px 0 8px auto;
+  clear: both;
 }
 /* 浮动环绕对象所在段落建立独立 BFC，避免父段高度塌缩导致分页测量失真与跨页溢出 */
 .ProseMirror p:has(> .ed-img-view[data-ooxml-wrap="square-left"]),
