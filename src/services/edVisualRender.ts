@@ -6,9 +6,112 @@
  * - 供 image_ops(insert_visual) 插入 ResizableImage 并携带 visualKind/visualSpec 持久化往返 DOCX
  */
 
-export type RenderableVisualKind = "mermaid" | "svg";
+export type RenderableVisualKind = "mermaid" | "svg" | "abc";
 export type MermaidTheme = "default" | "neutral" | "forest" | "base" | "dark";
 export type MermaidFlowDirection = "TD" | "LR" | "RL" | "BT";
+
+export const ABC_SCORE_TEMPLATES: ReadonlyArray<{
+  id: string;
+  label: string;
+  desc: string;
+  alt: string;
+  spec: string;
+}> = [
+  {
+    id: "twinkle",
+    label: "小星星（带歌词）",
+    desc: "C 大调 4/4 拍 · 单声部与中文歌词",
+    alt: "小星星五线谱",
+    spec: `X:1
+T:小星星
+M:4/4
+L:1/4
+Q:1/4=108
+K:C
+C C G G | A A G2 | F F E E | D D C2 |
+w:一 闪 一 闪 亮 晶 晶， 满 天 都 是 小 星 星。
+G G F F | E E D2 | G G F F | E E D2 |]
+w:挂 在 天 空 放 光 明， 好 像 许 多 小 眼 睛。`,
+  },
+  {
+    id: "piano-grand",
+    label: "钢琴双手大谱表",
+    desc: "高音旋律 + 低音分解和弦伴奏",
+    alt: "钢琴双手练习曲",
+    spec: `X:1
+T:C 大调钢琴小品
+M:4/4
+L:1/8
+Q:1/4=96
+%%staves {1 2}
+V:1 clef=treble
+V:2 clef=bass
+K:C
+[V:1] e4 d2 c2 | d4 G4 | A2 c2 B2 d2 | c8 |]
+[V:2] C,G,CG, C,G,CG, | G,,D,B,D, G,,D,B,D, | F,,C,A,C, G,,D,B,D, | C,G,C6 |]`,
+  },
+  {
+    id: "guitar-chords",
+    label: "吉他和弦弹唱谱",
+    desc: "和弦标记 + 旋律 + 反复记号",
+    alt: "吉他和弦弹唱谱",
+    spec: `X:1
+T:夏日和弦进行
+M:4/4
+L:1/4
+Q:1/4=112
+K:C
+|: "C"E G c B | "Am"A c E2 | "F"F A c A | "G"G B d2 :|
+"C"e2 d c | "G"B2 A G | "F"A c "G"B d | "C"c4 |]`,
+  },
+  {
+    id: "ode-to-joy",
+    label: "欢乐颂（经典旋律）",
+    desc: "附点节奏 + 经典四乐句结构",
+    alt: "欢乐颂五线谱",
+    spec: `X:1
+T:欢乐颂
+C:L. v. Beethoven
+M:4/4
+L:1/4
+Q:1/4=116
+K:C
+E E F G | G F E D | C C D E | E3/2 D/ D2 |
+E E F G | G F E D | C C D E | D3/2 C/ C2 |]`,
+  },
+  {
+    id: "duet",
+    label: "二声部视唱合唱",
+    desc: "双声部卡农与和声训练",
+    alt: "二声部视唱练习",
+    spec: `X:1
+T:二声部视唱练习
+M:3/4
+L:1/4
+Q:1/4=100
+%%staves 1 2
+V:1 name="S" clef=treble
+V:2 name="A" clef=treble
+K:G
+[V:1] G B d | c B A | B d g | f3 |
+[V:2] D G B | A G F | G B d | A3 |
+[V:1] e d c | B A G | A B A | G3 |]
+[V:2] c B A | G F E | F G F | G3 |]`,
+  },
+  {
+    id: "blank-staff",
+    label: "空白五线谱",
+    desc: "4 小节标准空白谱表（可打印手写）",
+    alt: "空白五线谱",
+    spec: `X:1
+T:五线谱练习纸
+M:4/4
+L:1/4
+K:C
+x4 | x4 | x4 | x4 |
+x4 | x4 | x4 | x4 |]`,
+  },
+];
 
 export const MERMAID_THEMES: ReadonlyArray<{ value: MermaidTheme; label: string }> = [
   { value: "default", label: "默认蓝" },
@@ -208,11 +311,11 @@ async function rasterizeSvgToPngDataUrl(
   });
 }
 
-/** 将 Mermaid 或受限 SVG 源码离线渲染为高清 PNG data URL（无 Canvas 环境回退为 SVG data URL）。 */
+/** 将 Mermaid、受限 SVG 或 ABC 乐谱源码离线渲染为高清 PNG data URL（无 Canvas 环境回退为 SVG data URL）。 */
 export async function renderVisualAssetToDataUrl(
   kind: RenderableVisualKind,
   spec: string,
-  options?: { width?: number },
+  options?: { width?: number; visualTranspose?: number },
 ): Promise<VisualRenderResult | VisualRenderError> {
   const trimmed = spec.trim();
   if (!trimmed) return { ok: false, reason: "ED_VISUAL_SPEC_EMPTY" };
@@ -223,6 +326,42 @@ export async function renderVisualAssetToDataUrl(
     const sanitized = sanitizeSvgMarkup(trimmed);
     if (!sanitized.ok) return sanitized;
     svgMarkup = sanitized.svg;
+  } else if (kind === "abc") {
+    if (typeof document === "undefined") {
+      return { ok: false, reason: "ED_VISUAL_ABC_NO_DOM" };
+    }
+    const host = document.createElement("div");
+    host.style.position = "fixed";
+    host.style.left = "-20000px";
+    host.style.top = "0";
+    host.style.width = `${Math.max(420, options?.width ?? 580)}px`;
+    document.body.append(host);
+    try {
+      const abcjs = await import("abcjs");
+      const staffwidth = Math.max(360, (options?.width ?? 580) - 36);
+      abcjs.renderAbc(host, trimmed, {
+        staffwidth,
+        paddingtop: 10,
+        paddingbottom: 12,
+        paddingleft: 14,
+        paddingright: 14,
+        ...(options?.visualTranspose ? { visualTranspose: options.visualTranspose } : {}),
+      });
+      const svgEl = host.querySelector("svg");
+      if (!svgEl) return { ok: false, reason: "ED_VISUAL_ABC_RENDER_FAILED" };
+      if (!svgEl.getAttribute("xmlns")) {
+        svgEl.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      }
+      const rawSvg = svgEl.outerHTML
+        .replace(/<svg\b([^>]*)>/i, '<svg$1><rect width="100%" height="100%" fill="#FFFFFF"/>');
+      const sanitized = sanitizeSvgMarkup(rawSvg, MAX_RENDERED_SVG_BYTES);
+      if (!sanitized.ok) return sanitized;
+      svgMarkup = sanitized.svg;
+    } catch {
+      return { ok: false, reason: "ED_VISUAL_ABC_RENDER_FAILED" };
+    } finally {
+      host.remove();
+    }
   } else {
     try {
       const mod = await import("mermaid");

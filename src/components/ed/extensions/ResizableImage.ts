@@ -149,14 +149,14 @@ export function decodeFnPlotSpecFromAlt(alt: string | null | undefined): string 
 }
 
 /** 通用视觉资产 alt 元数据标记（支持 Mermaid / 受限 SVG / 图表 spec 随 OOXML wp:docPr descr 持久化往返）。 */
-export type VisualAssetKind = "mermaid" | "svg" | "chart";
+export type VisualAssetKind = "mermaid" | "svg" | "chart" | "abc";
 export interface VisualAssetMeta {
   kind: VisualAssetKind;
   spec: string;
 }
 
 const VISUAL_ASSET_ALT_MARKER = " [visual:";
-const VALID_VISUAL_KINDS = new Set<VisualAssetKind>(["mermaid", "svg", "chart"]);
+const VALID_VISUAL_KINDS = new Set<VisualAssetKind>(["mermaid", "svg", "chart", "abc"]);
 
 export function encodeVisualAssetAlt(
   title: string | null | undefined,

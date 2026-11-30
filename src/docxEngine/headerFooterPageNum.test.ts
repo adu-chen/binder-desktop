@@ -185,7 +185,7 @@ describe("Header/Footer & Page Number persistence + Insert gallery presets", () 
     expect(chartItems).toHaveLength(16);
     expect(FUNCTION_PLOT_GROUPS.reduce((sum, g) => sum + g.items.length, 0)).toBe(12);
     expect(VISUAL_DIAGRAM_GROUPS.reduce((sum, g) => sum + g.items.length, 0)).toBe(14);
-    expect(EXTRA_SYMBOL_CATEGORIES).toHaveLength(3);
+    expect(EXTRA_SYMBOL_CATEGORIES).toHaveLength(4);
     expect(PAGE_NUMBER_PRESETS.length).toBeGreaterThanOrEqual(8);
 
     // 验证全部 16 个图表预设（含横向条形、横向堆叠、柱线组合、转化漏斗）均能渲染出合法 SVG

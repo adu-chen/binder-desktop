@@ -117,6 +117,7 @@ import {
   type FunctionPlotSpec,
 } from "./FunctionPlotDialog";
 import { VisualDiagramDialog, type VisualDiagramSpec } from "./VisualDiagramDialog";
+import { MusicScoreDialog } from "./MusicScoreDialog";
 import { ChartDataModal, ChartQuickPopover } from "./ChartDataModal";
 import {
   CHART_QUICK_ACTION_EVENT,
@@ -3985,7 +3986,17 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         }}
       />
       <VisualDiagramDialog
-        open={Boolean(editingVisual)}
+        open={Boolean(editingVisual && editingVisual.spec.kind !== "abc")}
+        initialSpec={editingVisual?.spec ?? null}
+        onClose={() => setEditingVisual(null)}
+        onSubmit={async ({ kind, spec, alt, dataUrl, width }) => {
+          if (!editingVisual) return;
+          await commitVisualUpdate(editingVisual.pos, { kind, spec, alt }, dataUrl, width);
+          setEditingVisual(null);
+        }}
+      />
+      <MusicScoreDialog
+        open={Boolean(editingVisual && editingVisual.spec.kind === "abc")}
         initialSpec={editingVisual?.spec ?? null}
         onClose={() => setEditingVisual(null)}
         onSubmit={async ({ kind, spec, alt, dataUrl, width }) => {

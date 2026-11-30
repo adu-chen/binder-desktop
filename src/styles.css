@@ -35,6 +35,7 @@
   --bg-page:     #F4F1EA;
   --bg-elevated: #F8F5EC;
   --bg-sunken:   #E6E2D8;
+  --canvas-bg:   #EDEAE4;
   --bg-card:     #FFFFFF;
   --bg-overlay:  rgba(14, 12, 10, 0.04);
 
@@ -1011,7 +1012,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* PPTX 原生只读预览（无侧边栏平铺滚动模式 · BR-PRV-DATA-001 只读硬边界）。 */
 .pptxpreview {
   display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0;
-  background: var(--bg-page); overflow: hidden; position: relative;
+  background: var(--canvas-bg); overflow: hidden; position: relative;
 }
 .pptxpreview-hint { padding: var(--sp-6); }
 .pptxpreview-viewport {
@@ -1083,7 +1084,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   width: 100%;
   height: 100%;
   min-height: 0;
-  background: var(--bg-sunken);
+  background: var(--canvas-bg);
   overflow: hidden;
 }
 .docx-preview-hint { padding: var(--sp-6); }
@@ -1561,7 +1562,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* 分页呈现（BR-ED-DATA-003）：docx 编辑开 A4 纸张观感；几何变量由 PaginationExtension 写入（TS 常量为源）。
    分页缝为 Decoration.widget（纯呈现、不改模型不产脏态、不阻挡编辑，X-FORBID-005）。 */
-.editor-paper:has(.ProseMirror.rm-paginated) { background: var(--bg-sunken); justify-content: flex-start; align-items: center; }
+.editor-paper:has(.ProseMirror.rm-paginated) { background: var(--canvas-bg); justify-content: flex-start; align-items: center; }
 .editor-paper .ProseMirror.rm-paginated {
   width: var(--rm-page-width);
   max-width: var(--rm-page-width);
@@ -10298,4 +10299,102 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-rb-pinyin-tonebar-label {
   font-size: 11px;
   color: var(--ink-3, #475569);
+}
+
+/* 五线谱乐谱编辑器弹窗 */
+.ed-music-modal {
+  width: min(860px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ed-music-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 0 2px;
+}
+.ed-music-bar-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-4, #64748b);
+}
+.ed-music-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--ink-3, #475569);
+}
+.ed-music-transpose-val {
+  min-width: 30px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink, #0f172a);
+}
+.ed-music-snippets {
+  padding: 5px 6px;
+  border-radius: 6px;
+  background: var(--bg-overlay, rgba(15, 23, 42, 0.03));
+}
+.ed-music-body {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.95fr) minmax(320px, 1.25fr);
+  gap: 12px;
+  min-height: 300px;
+  overflow: hidden;
+}
+.ed-music-editor-col,
+.ed-music-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.ed-music-field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-3, #475569);
+}
+.ed-music-textarea {
+  flex: 1;
+  min-height: 220px;
+  padding: 8px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: none;
+  color: var(--ink, #0f172a);
+  background: var(--bg-surface, #ffffff);
+}
+.ed-music-preview-hd {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-4, #64748b);
+}
+.ed-music-preview-box {
+  flex: 1;
+  min-height: 240px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--rule, #e2e8f0);
+  border-radius: 6px;
+  background: #ffffff;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.ed-music-preview-img {
+  max-width: 100%;
+  height: auto;
+  display: block;
 }

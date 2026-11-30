@@ -24,6 +24,8 @@ import {
   type FunctionPlotSpec,
 } from "./FunctionPlotDialog";
 import { VisualDiagramDialog, type VisualDiagramSpec } from "./VisualDiagramDialog";
+import { MusicScoreDialog } from "./MusicScoreDialog";
+import { ABC_SCORE_TEMPLATES } from "../../services/edVisualRender";
 import {
   CHART_GROUPS,
   EXTRA_SYMBOL_CATEGORIES,
@@ -1227,6 +1229,8 @@ export function EditorToolbar({
   const [showFunctionPlot, setShowFunctionPlot] = useState(false);
   const [showVisualDiagram, setShowVisualDiagram] = useState(false);
   const [visualDiagramInitialSpec, setVisualDiagramInitialSpec] = useState<VisualDiagramSpec | null>(null);
+  const [showMusicScore, setShowMusicScore] = useState(false);
+  const [musicScoreInitialSpec, setMusicScoreInitialSpec] = useState<VisualDiagramSpec | null>(null);
   const [activeThemeId, setActiveThemeId] = useState<string>("");
   const [pinyinEntries, setPinyinEntries] = useState<PinyinCharEntry[]>([]);
   const [pinyinToneMode, setPinyinToneMode] = useState<PinyinToneMode>("symbol");
@@ -4493,6 +4497,46 @@ export function EditorToolbar({
                                     </div>
                                   </div>
                                 </RibbonMenu>
+                                <RibbonMenu icon="symbol" label="乐谱" title="插入五线谱乐谱（支持 ABC 乐谱编辑、和弦、歌词、移调与试听）">
+                                  <div className="ed-rb-gallery-panel ed-rb-preset-gallery" role="menu" aria-label="五线谱乐谱模板">
+                                    <div className="ed-rb-gallery-section">
+                                      <div className="ed-rb-gallery-hd">经典乐谱模板</div>
+                                      <div className="ed-rb-preset-list">
+                                        {ABC_SCORE_TEMPLATES.map((tpl) => (
+                                          <button
+                                            key={tpl.id}
+                                            type="button"
+                                            className="ed-rb-preset-row"
+                                            title={`${tpl.label}：${tpl.desc}`}
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={(e) => {
+                                              e.currentTarget.closest("details")?.removeAttribute("open");
+                                              setMusicScoreInitialSpec({ kind: "abc", spec: tpl.spec, alt: tpl.alt });
+                                              setShowMusicScore(true);
+                                            }}
+                                          >
+                                            <span className="ed-rb-preset-title">{tpl.label}</span>
+                                            <span className="ed-rb-preset-sub">{tpl.desc}</span>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                    <div className="ed-rb-gallery-footer">
+                                      <button
+                                        type="button"
+                                        className="ed-rb-gallery-action"
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                          setMusicScoreInitialSpec(null);
+                                          setShowMusicScore(true);
+                                        }}
+                                      >
+                                        打开五线谱编辑器…
+                                      </button>
+                                    </div>
+                                  </div>
+                                </RibbonMenu>
                               </div>
                             </div>
                           </>
@@ -5899,6 +5943,50 @@ export function EditorToolbar({
                   ...(nextMediaSrc ? { binderMediaSrc: nextMediaSrc } : {}),
                   alt: encodedAlt,
                   width: String(width || 520),
+                  visualKind: kind,
+                  visualSpec: spec,
+                },
+              },
+            ],
+          });
+        }}
+      />
+      <MusicScoreDialog
+        open={showMusicScore}
+        initialSpec={musicScoreInitialSpec}
+        onClose={() => {
+          setShowMusicScore(false);
+          setMusicScoreInitialSpec(null);
+        }}
+        onSubmit={async ({ kind, spec, alt, dataUrl, width }) => {
+          const encodedAlt = encodeVisualAssetAlt(alt, { kind, spec });
+          const snap = edStore.getSnapshot();
+          let nextSrc = dataUrl;
+          let nextMediaSrc: string | null = null;
+          if (editFormat === "html" && snap.openPath && dataUrl.startsWith("data:image/png;base64,")) {
+            try {
+              const imported = await importProjectImageData(
+                snap.openPath,
+                `score-${Date.now()}.png`,
+                dataUrl,
+                snap.baseline,
+              );
+              nextMediaSrc = imported.mediaRef;
+              nextSrc = imported.displaySrc || dataUrl;
+            } catch {
+              // 回退 dataUrl
+            }
+          }
+          insertTopLevelBlock({
+            type: "paragraph",
+            content: [
+              {
+                type: "image",
+                attrs: {
+                  src: nextSrc,
+                  ...(nextMediaSrc ? { binderMediaSrc: nextMediaSrc } : {}),
+                  alt: encodedAlt,
+                  width: String(width || 580),
                   visualKind: kind,
                   visualSpec: spec,
                 },

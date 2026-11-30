@@ -38,23 +38,25 @@ export const DEFAULT_SVG_DIAGRAM_SPEC = `<svg xmlns="http://www.w3.org/2000/svg"
   <text x="396" y="95" text-anchor="middle" font-size="14" fill="#92400E">输出结果</text>
 </svg>`;
 
-/** 从图片节点 attrs 解析可二次编辑的视觉图示元数据（mermaid / svg）。 */
+/** 从图片节点 attrs 解析可二次编辑的视觉图示元数据（mermaid / svg / abc）。 */
 export function parseVisualDiagramSpec(
   visualKind: unknown,
   visualSpec: unknown,
   alt?: unknown,
 ): VisualDiagramSpec | null {
-  const directKind = visualKind === "mermaid" || visualKind === "svg" ? visualKind : null;
+  const directKind = visualKind === "mermaid" || visualKind === "svg" || visualKind === "abc" ? visualKind : null;
   const directSpec = typeof visualSpec === "string" && visualSpec.trim() ? visualSpec : null;
   if (directKind && directSpec) {
     const rawAlt = typeof alt === "string" ? alt : "";
-    const cleanAlt = rawAlt.replace(/\s*\[visual:[^\]]+\]\s*$/i, "").trim() || (directKind === "mermaid" ? "Mermaid 图示" : "矢量图示");
+    const cleanAlt =
+      rawAlt.replace(/\s*\[visual:\{[\s\S]*\}\]\s*$/i, "").trim()
+      || (directKind === "mermaid" ? "Mermaid 图示" : directKind === "abc" ? "五线谱" : "矢量图示");
     return { kind: directKind, spec: directSpec, alt: cleanAlt };
   }
   const decoded = decodeVisualAssetMetaFromAlt(typeof alt === "string" ? alt : null);
-  if (decoded && (decoded.kind === "mermaid" || decoded.kind === "svg") && decoded.spec.trim()) {
+  if (decoded && (decoded.kind === "mermaid" || decoded.kind === "svg" || decoded.kind === "abc") && decoded.spec.trim()) {
     const rawAlt = typeof alt === "string" ? alt : "";
-    const cleanAlt = rawAlt.replace(/\s*\[visual:[^\]]+\]\s*$/i, "").trim() || "视觉图示";
+    const cleanAlt = rawAlt.replace(/\s*\[visual:\{[\s\S]*\}\]\s*$/i, "").trim() || (decoded.kind === "abc" ? "五线谱" : "视觉图示");
     return { kind: decoded.kind, spec: decoded.spec, alt: cleanAlt };
   }
   return null;
