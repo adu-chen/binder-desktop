@@ -5425,74 +5425,141 @@ export function EditorToolbar({
                               <RibbonMenu
                                 icon="border"
                                 label="页面边框"
-                                title="设置页面边框样式、线宽与颜色"
+                                title="设置页面边框预设、四边独立开关、线型、线宽与颜色"
                                 big
                               >
-                                <div className="ed-note-dock-menu ed-note-settings-menu" onClick={(e) => e.stopPropagation()}>
-                                  <div className="ed-note-dock-sec-title">页面边框样式</div>
-                                  <div className="ed-note-filter-tabs" role="radiogroup" aria-label="页面边框样式">
-                                    {(
-                                      [
-                                        { value: "none", label: "无" },
-                                        { value: "solid", label: "单线" },
-                                        { value: "double", label: "双线" },
-                                        { value: "dashed", label: "虚线" },
-                                        { value: "shadow", label: "阴影" },
-                                      ] as const
-                                    ).map((opt) => {
-                                      const cur = viewPrefs?.pageBorder ?? { style: "none" as const, color: "#334155", widthPx: 1 };
-                                      return (
+                                {(() => {
+                                  const cur = viewPrefs?.pageBorder ?? {
+                                    style: "none" as const,
+                                    color: "#334155",
+                                    widthPx: 1,
+                                    sides: { top: true, bottom: true, left: true, right: true },
+                                  };
+                                  const curSides = cur.sides ?? { top: true, bottom: true, left: true, right: true };
+                                  const setBorder = (patch: Partial<typeof cur>) => {
+                                    onUpdateViewPrefs({
+                                      pageBorder: {
+                                        ...cur,
+                                        sides: curSides,
+                                        ...patch,
+                                      },
+                                    });
+                                  };
+                                  const toggleSide = (side: "top" | "bottom" | "left" | "right") => {
+                                    const nextSides = { ...curSides, [side]: !curSides[side] };
+                                    const anyOn = nextSides.top || nextSides.bottom || nextSides.left || nextSides.right;
+                                    setBorder({
+                                      style: anyOn ? (cur.style === "none" ? "solid" : cur.style) : "none",
+                                      sides: nextSides,
+                                    });
+                                  };
+                                  return (
+                                    <div className="ed-note-dock-menu ed-note-settings-menu" onClick={(e) => e.stopPropagation()}>
+                                      <div className="ed-note-dock-sec-title">快捷边框预设</div>
+                                      <div className="ed-border-preset-grid">
                                         <button
-                                          key={opt.value}
                                           type="button"
-                                          className={"ed-note-filter-tab" + (cur.style === opt.value ? " is-active" : "")}
-                                          onClick={() => onUpdateViewPrefs({ pageBorder: { ...cur, style: opt.value } })}
+                                          className={"ed-note-filter-tab" + (cur.style === "none" ? " is-active" : "")}
+                                          onClick={() => setBorder({ style: "none" })}
                                         >
-                                          {opt.label}
+                                          无边框
                                         </button>
-                                      );
-                                    })}
-                                  </div>
-                                  <div className="ed-note-dock-row">
-                                    <span>线宽与颜色</span>
-                                    <div className="ed-note-dock-inline">
-                                      <select
-                                        aria-label="页面边框线宽"
-                                        value={viewPrefs?.pageBorder?.widthPx ?? 1}
-                                        onChange={(e) => {
-                                          const cur = viewPrefs?.pageBorder ?? { style: "solid" as const, color: "#334155", widthPx: 1 };
-                                          onUpdateViewPrefs({
-                                            pageBorder: {
-                                              ...cur,
-                                              style: cur.style === "none" ? "solid" : cur.style,
-                                              widthPx: Number(e.target.value) || 1,
-                                            },
-                                          });
-                                        }}
-                                      >
-                                        <option value={1}>1px 细线</option>
-                                        <option value={2}>2px 标准</option>
-                                        <option value={3}>3px 粗线</option>
-                                      </select>
-                                      <input
-                                        type="color"
-                                        aria-label="页面边框颜色"
-                                        className="ed-rb-color-pick-mini"
-                                        value={viewPrefs?.pageBorder?.color ?? "#334155"}
-                                        onChange={(e) => {
-                                          const cur = viewPrefs?.pageBorder ?? { style: "solid" as const, color: "#334155", widthPx: 1 };
-                                          onUpdateViewPrefs({
-                                            pageBorder: {
-                                              ...cur,
-                                              style: cur.style === "none" ? "solid" : cur.style,
-                                              color: e.target.value.toUpperCase(),
-                                            },
-                                          });
-                                        }}
-                                      />
+                                        <button
+                                          type="button"
+                                          className={"ed-note-filter-tab" + (cur.style === "solid" && curSides.top && curSides.bottom && curSides.left && curSides.right ? " is-active" : "")}
+                                          onClick={() => setBorder({ style: "solid", widthPx: 1, sides: { top: true, bottom: true, left: true, right: true } })}
+                                        >
+                                          四周边框
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={"ed-note-filter-tab" + (cur.style !== "none" && curSides.top && curSides.bottom && !curSides.left && !curSides.right && cur.style !== "double" ? " is-active" : "")}
+                                          onClick={() => setBorder({ style: "solid", widthPx: 2, sides: { top: true, bottom: true, left: false, right: false } })}
+                                        >
+                                          仅上下
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={"ed-note-filter-tab" + (cur.style !== "none" && !curSides.top && !curSides.bottom && curSides.left && curSides.right ? " is-active" : "")}
+                                          onClick={() => setBorder({ style: "solid", widthPx: 2, sides: { top: false, bottom: false, left: true, right: true } })}
+                                        >
+                                          仅左右
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={"ed-note-filter-tab" + (cur.style === "double" && curSides.top && curSides.bottom && !curSides.left && !curSides.right ? " is-active" : "")}
+                                          onClick={() => setBorder({ style: "double", widthPx: 3, color: "#B91C1C", sides: { top: true, bottom: true, left: false, right: false } })}
+                                        >
+                                          上下双红线
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={"ed-note-filter-tab" + (cur.style === "shadow" ? " is-active" : "")}
+                                          onClick={() => setBorder({ style: "shadow", widthPx: 1, sides: { top: true, bottom: true, left: true, right: true } })}
+                                        >
+                                          阴影方框
+                                        </button>
+                                      </div>
+
+                                      <div className="ed-note-dock-row">
+                                        <span>独立边</span>
+                                        <div className="ed-note-filter-tabs" style={{ flex: 1 }}>
+                                          {(
+                                            [
+                                              ["top", "上"],
+                                              ["bottom", "下"],
+                                              ["left", "左"],
+                                              ["right", "右"],
+                                            ] as const
+                                          ).map(([side, label]) => (
+                                            <button
+                                              key={side}
+                                              type="button"
+                                              className={"ed-note-filter-tab" + (cur.style !== "none" && curSides[side] ? " is-active" : "")}
+                                              onClick={() => toggleSide(side)}
+                                            >
+                                              {label}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+
+                                      <div className="ed-note-dock-row">
+                                        <span>线型与色</span>
+                                        <div className="ed-note-dock-inline">
+                                          <select
+                                            aria-label="页面边框线型"
+                                            value={cur.style === "none" ? "solid" : cur.style}
+                                            onChange={(e) => setBorder({ style: e.target.value as typeof cur.style })}
+                                          >
+                                            <option value="solid">实线</option>
+                                            <option value="double">双线</option>
+                                            <option value="dashed">虚线</option>
+                                            <option value="dotted">点线</option>
+                                            <option value="shadow">阴影</option>
+                                          </select>
+                                          <select
+                                            aria-label="页面边框线宽"
+                                            value={cur.widthPx}
+                                            onChange={(e) => setBorder({ style: cur.style === "none" ? "solid" : cur.style, widthPx: Number(e.target.value) || 1 })}
+                                          >
+                                            <option value={1}>1px</option>
+                                            <option value={2}>2px</option>
+                                            <option value={3}>3px</option>
+                                            <option value={4}>4px</option>
+                                          </select>
+                                          <input
+                                            type="color"
+                                            aria-label="页面边框颜色"
+                                            className="ed-rb-color-pick-mini"
+                                            value={cur.color}
+                                            onChange={(e) => setBorder({ style: cur.style === "none" ? "solid" : cur.style, color: e.target.value.toUpperCase() })}
+                                          />
+                                        </div>
+                                      </div>
                                     </div>
-                                  </div>
-                                </div>
+                                  );
+                                })()}
                               </RibbonMenu>
                               <RibbonMenu
                                 icon="numbering"
@@ -5833,11 +5900,12 @@ export function EditorToolbar({
                               <RibbonMedButton
                                 icon="evenPages"
                                 label="多页"
-                                title="双页并排显示并自动适配缩放比例"
+                                title={viewPrefs?.pageLayoutMode === "multi" ? "再次点击退出多页视图，返回单页" : "双页并排显示并自动适配缩放比例"}
                                 active={viewPrefs?.pageLayoutMode === "multi"}
                                 onClick={() => {
-                                  if (onSetPageLayoutMode) onSetPageLayoutMode("multi");
-                                  else onUpdateViewPrefs?.({ pageLayoutMode: "multi" });
+                                  const next = viewPrefs?.pageLayoutMode === "multi" ? "single" : "multi";
+                                  if (onSetPageLayoutMode) onSetPageLayoutMode(next);
+                                  else onUpdateViewPrefs?.({ pageLayoutMode: next });
                                 }}
                               />
                             </>

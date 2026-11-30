@@ -10722,24 +10722,50 @@ div[data-type="callout"].ProseMirror-selectednode {
   border: 1px solid rgba(15, 23, 42, 0.14);
 }
 
-/* 页面文字方向（垂直竖排） */
-.editor-paper.ed-text-vrl .ProseMirror {
+/* 页面文字方向（仅作用于正文块级元素，保持 .ProseMirror 纵向流，避免破坏分页与页眉页脚） */
+.editor-paper.ed-text-vrl .ProseMirror > p,
+.editor-paper.ed-text-vrl .ProseMirror > h1,
+.editor-paper.ed-text-vrl .ProseMirror > h2,
+.editor-paper.ed-text-vrl .ProseMirror > h3,
+.editor-paper.ed-text-vrl .ProseMirror > h4,
+.editor-paper.ed-text-vrl .ProseMirror > blockquote {
   writing-mode: vertical-rl;
   text-orientation: upright;
+  width: 100%;
+  max-height: calc(var(--rm-page-height, 1123px) - var(--rm-page-margin-top, 60px) - var(--rm-page-margin-bottom, 60px) - 32px);
+  overflow-x: auto;
 }
-.editor-paper.ed-text-vlr .ProseMirror {
+.editor-paper.ed-text-vlr .ProseMirror > p,
+.editor-paper.ed-text-vlr .ProseMirror > h1,
+.editor-paper.ed-text-vlr .ProseMirror > h2,
+.editor-paper.ed-text-vlr .ProseMirror > h3,
+.editor-paper.ed-text-vlr .ProseMirror > h4,
+.editor-paper.ed-text-vlr .ProseMirror > blockquote {
   writing-mode: vertical-lr;
   text-orientation: upright;
+  width: 100%;
+  max-height: calc(var(--rm-page-height, 1123px) - var(--rm-page-margin-top, 60px) - var(--rm-page-margin-bottom, 60px) - 32px);
+  overflow-x: auto;
 }
 
-/* 页面边框（单线 / 双线 / 虚线 / 阴影） */
-.editor-paper.ed-page-border-on .rm-page,
-.editor-paper.ed-page-border-on .ed-docx-scaled-stage > .ProseMirror {
-  outline: var(--ed-page-border-css, 1px solid #334155);
-  outline-offset: -18px;
+/* 页面边框（挂载到每页真实纸张 .rm-page-backdrop::after，支持任意四边独立组合与阴影） */
+.ed-border-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
 }
-.editor-paper.ed-page-border-shadow .rm-page {
-  box-shadow: 4px 5px 0 rgba(15, 23, 42, 0.22), 0 4px 16px rgba(15, 23, 42, 0.08);
+.editor-paper.ed-page-border-on .rm-page-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 18px;
+  pointer-events: none;
+  border-top: var(--ed-pb-top, none);
+  border-bottom: var(--ed-pb-bottom, none);
+  border-left: var(--ed-pb-left, none);
+  border-right: var(--ed-pb-right, none);
+}
+.editor-paper.ed-page-border-shadow .rm-page-backdrop::after {
+  box-shadow: 4px 5px 0 rgba(15, 23, 42, 0.2);
 }
 
 /* 页面左侧行号（连续 / 每页重编，纯 CSS counter 不污染正文与剪贴板） */
@@ -10790,10 +10816,68 @@ div[data-type="callout"].ProseMirror-selectednode {
   pointer-events: none;
 }
 
-/* 多页并排视图 */
-.editor-paper.ed-page-layout-multi .rm-with-pagination {
-  column-count: 2;
-  column-gap: 28px;
+/* 多页并排视图（真实双页网格 + 比例自适应） */
+.ed-docx-scaled-host.is-hidden-by-multi {
+  position: absolute !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  height: 0 !important;
+  overflow: hidden !important;
+}
+.ed-multi-page-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 24px 36px;
+  box-sizing: border-box;
+}
+.ed-multi-page-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--rule, #e2e8f0);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  font-size: 12px;
+  color: var(--ink-3, #64748b);
+}
+.ed-multi-page-grid {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 24px 28px;
+  justify-content: center;
+  align-items: start;
+}
+.ed-multi-page-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.ed-multi-page-viewport {
+  position: relative;
+  overflow: hidden;
+  background: var(--ed-page-bg, var(--bg-card, #ffffff));
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.14);
+  border-radius: 2px;
+  transition: box-shadow 140ms ease, transform 140ms ease;
+}
+.ed-multi-page-card:hover .ed-multi-page-viewport {
+  box-shadow: 0 0 0 2px var(--rust, #c2410c), 0 6px 20px rgba(15, 23, 42, 0.18);
+}
+.ed-multi-page-clone {
+  position: relative;
+  pointer-events: none;
+  user-select: none;
+}
+.ed-multi-page-num {
+  font-size: 11px;
+  color: var(--ink-3, #64748b);
 }
 
 /* 文档加密锁屏遮罩 */

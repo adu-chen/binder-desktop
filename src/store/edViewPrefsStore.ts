@@ -158,11 +158,18 @@ export const CONTENT_WIDTH_OPTIONS: Array<{ value: ContentWidth; label: string; 
 export const DEFAULT_CONTENT_WIDTH = 720;
 
 export type TextDirectionMode = "horizontal" | "vertical-rl" | "vertical-lr";
-export type PageBorderStyle = "none" | "solid" | "double" | "dashed" | "shadow";
+export type PageBorderStyle = "none" | "solid" | "double" | "dashed" | "dotted" | "shadow";
+export interface PageBorderSides {
+  top: boolean;
+  bottom: boolean;
+  left: boolean;
+  right: boolean;
+}
 export interface PageBorderConfig {
   style: PageBorderStyle;
   color: string;
   widthPx: number;
+  sides?: PageBorderSides;
 }
 export type LineNumberMode = "none" | "continuous" | "perPage";
 export type PageLayoutMode = "single" | "multi";
@@ -250,14 +257,23 @@ function loadPrefs(path: string): EdViewPrefs {
         || p.pageBorder.style === "solid"
         || p.pageBorder.style === "double"
         || p.pageBorder.style === "dashed"
+        || p.pageBorder.style === "dotted"
         || p.pageBorder.style === "shadow")
     ) {
+      const rawSides = p.pageBorder.sides;
+      const sides: PageBorderSides = {
+        top: typeof rawSides?.top === "boolean" ? rawSides.top : true,
+        bottom: typeof rawSides?.bottom === "boolean" ? rawSides.bottom : true,
+        left: typeof rawSides?.left === "boolean" ? rawSides.left : true,
+        right: typeof rawSides?.right === "boolean" ? rawSides.right : true,
+      };
       base.pageBorder = {
         style: p.pageBorder.style,
         color: typeof p.pageBorder.color === "string" ? p.pageBorder.color : "#334155",
         widthPx: typeof p.pageBorder.widthPx === "number" && p.pageBorder.widthPx >= 1 && p.pageBorder.widthPx <= 6
           ? p.pageBorder.widthPx
           : 1,
+        sides,
       };
     }
     if (p.lineNumbers === "none" || p.lineNumbers === "continuous" || p.lineNumbers === "perPage") {

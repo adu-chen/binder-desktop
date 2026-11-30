@@ -1012,6 +1012,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [docLocked, setDocLocked] = useState(false);
   const [unlockInput, setUnlockInput] = useState("");
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [multiPageData, setMultiPageData] = useState<{
+    html: string;
+    pages: Array<{ index: number; top: number; height: number; width: number }>;
+  } | null>(null);
   useEffect(() => {
     if (!openPath) {
       setDocLocked(false);
@@ -1665,6 +1669,37 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       window.dispatchEvent(new CustomEvent("binder:notes-updated"));
     }
   }, [liveNotes, noteSettings, openPath]);
+
+  useEffect(() => {
+    if (editFormat !== "html" || paperPrefs?.pageLayoutMode !== "multi") {
+      setMultiPageData(null);
+      return;
+    }
+    const capture = () => {
+      const stage = zoomStageRef.current;
+      if (!stage) return;
+      const backdrops = Array.from(stage.querySelectorAll<HTMLElement>(".rm-page-backdrop"));
+      if (backdrops.length === 0) {
+        const pm = stage.querySelector<HTMLElement>(".ProseMirror");
+        const w = pm?.offsetWidth || 794;
+        const h = Math.max(pm?.offsetHeight || 1123, 600);
+        setMultiPageData({
+          html: stage.innerHTML,
+          pages: [{ index: 0, top: 0, height: h, width: w }],
+        });
+        return;
+      }
+      const pages = backdrops.map((el, idx) => ({
+        index: idx,
+        top: el.offsetTop,
+        height: el.offsetHeight || 1123,
+        width: el.offsetWidth || 794,
+      }));
+      setMultiPageData({ html: stage.innerHTML, pages });
+    };
+    const raf = window.requestAnimationFrame(capture);
+    return () => window.cancelAnimationFrame(raf);
+  }, [editFormat, paperPrefs?.pageLayoutMode, loadSeq, pageSetup, paperPrefs?.pageBorder, paperPrefs?.textDirection, paperPrefs?.lineNumbers, paperPrefs?.darkPage]);
 
   /**
    * @GOV
@@ -4135,11 +4170,18 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
               ? { "--ed-page-bg": effectivePageColor }
               : {}),
             ...(editFormat === "html" && paperPrefs?.pageBorder && paperPrefs.pageBorder.style !== "none"
-              ? {
-                  "--ed-page-border-css": `${paperPrefs.pageBorder.widthPx}px ${
-                    paperPrefs.pageBorder.style === "shadow" ? "solid" : paperPrefs.pageBorder.style
-                  } ${paperPrefs.pageBorder.color}`,
-                }
+              ? (() => {
+                  const pb = paperPrefs.pageBorder;
+                  const lineStyle = pb.style === "shadow" ? "solid" : pb.style;
+                  const decl = `${pb.widthPx}px ${lineStyle} ${pb.color}`;
+                  const s = pb.sides ?? { top: true, bottom: true, left: true, right: true };
+                  return {
+                    "--ed-pb-top": s.top ? decl : "none",
+                    "--ed-pb-bottom": s.bottom ? decl : "none",
+                    "--ed-pb-left": s.left ? decl : "none",
+                    "--ed-pb-right": s.right ? decl : "none",
+                  };
+                })()
               : {}),
           } as CSSProperties
         }
@@ -4258,7 +4300,77 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           />
         )}
         {editFormat === "html" ? (
-          <div className="ed-docx-scaled-host" ref={zoomHostRef}>
+          <>
+            {paperPrefs?.pageLayoutMode === "multi" && multiPageData && (
+              <div className="ed-multi-page-wrap" aria-label="多页并排视图">
+                <div className="ed-multi-page-bar">
+                  <span>多页并排视图（共 {multiPageData.pages.length} 页）· 点击任意页面返回单页编辑</span>
+                  <button
+                    type="button"
+                    className="ed-styles-edit-btn"
+                    onClick={() => {
+                      if (!openPath) return;
+                      edViewPrefsStore.patchPrefs(openPath, { pageLayoutMode: "single" });
+                      const hostW = paperRef.current?.clientWidth || 1000;
+                      const geo = pageSetup
+                        ? pageSetupToGeometry(pageSetup)
+                        : getPageGeometry(paperPrefs?.paper ?? "A4", paperPrefs?.orientation ?? "portrait", paperPrefs?.marginPreset);
+                      setZoom(computeAdaptivePageZoom(hostW, geo.width, "single"));
+                    }}
+                  >
+                    返回单页
+                  </button>
+                </div>
+                <div className="ed-multi-page-grid">
+                  {multiPageData.pages.map((pg) => {
+                    const scaledW = Math.round(pg.width * zoom);
+                    const scaledH = Math.round(pg.height * zoom);
+                    return (
+                      <div
+                        key={pg.index}
+                        className="ed-multi-page-card"
+                        role="button"
+                        tabIndex={0}
+                        title={`点击跳转到第 ${pg.index + 1} 页编辑`}
+                        onClick={() => {
+                          if (!openPath) return;
+                          edViewPrefsStore.patchPrefs(openPath, { pageLayoutMode: "single" });
+                          const hostW = paperRef.current?.clientWidth || 1000;
+                          const geo = pageSetup
+                            ? pageSetupToGeometry(pageSetup)
+                            : getPageGeometry(paperPrefs?.paper ?? "A4", paperPrefs?.orientation ?? "portrait", paperPrefs?.marginPreset);
+                          const nextZ = computeAdaptivePageZoom(hostW, geo.width, "single");
+                          setZoom(nextZ);
+                          window.requestAnimationFrame(() => {
+                            paperRef.current?.scrollTo({ top: Math.max(0, pg.top * nextZ), behavior: "smooth" });
+                          });
+                        }}
+                      >
+                        <div
+                          className="ed-multi-page-viewport"
+                          style={{ width: `${scaledW}px`, height: `${scaledH}px` }}
+                        >
+                          <div
+                            className="ed-multi-page-clone"
+                            style={{
+                              width: `${pg.width}px`,
+                              transform: `scale(${zoom}) translateY(${-pg.top}px)`,
+                              transformOrigin: "top left",
+                            }}
+                            dangerouslySetInnerHTML={{ __html: multiPageData.html }}
+                          />
+                        </div>
+                        <div className="ed-multi-page-num">第 {pg.index + 1} 页</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <div
+              className={`ed-docx-scaled-host${paperPrefs?.pageLayoutMode === "multi" && multiPageData ? " is-hidden-by-multi" : ""}`}
+              ref={zoomHostRef}
+            >
             <div className="ed-docx-scaled-stage" ref={zoomStageRef}>
               <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
               {liveNoteBoxes.map((box) => {
@@ -4430,7 +4542,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                 );
               })()}
             </div>
-          </div>
+            </div>
+          </>
         ) : htmlSourceMode ? (
           <textarea className="editor-source-view" aria-label="HTML 源码" spellCheck={false}
             value={edStore.getSnapshot().loadedContent ?? ""} onChange={e => updateSourceText(e.target.value)} />
