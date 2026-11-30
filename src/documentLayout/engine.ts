@@ -14,6 +14,7 @@ import {
   type DocumentLayoutMetadata,
   type HeaderFooterContent,
   type LayoutSection,
+  type PageNumberRule,
 } from "./semantics";
 
 export interface PageFrame {
@@ -21,6 +22,8 @@ export interface PageFrame {
   section: number;
   number: number;
   displayNumber: string;
+  isFirstInSection: boolean;
+  pageNumberRule?: PageNumberRule | null;
   width: number;
   height: number;
   left: number;
@@ -208,6 +211,8 @@ export function resolvePageFrames(
         number,
         section?.pageNumberFormat ?? "decimal",
       ),
+      isFirstInSection: first,
+      pageNumberRule: section?.pageNumberRule ?? null,
       width: section
         ? twipsToPx(section.pageWidth)
         : (geometry[slice.section].contentWidth ?? 600),

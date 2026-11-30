@@ -97,6 +97,7 @@ export {
 } from './styleRegistry'
 export {
   parseHeaderFooterTextToSpecs,
+  composeHeaderFooterParagraphsWithPageNumberRule,
   patchHeaderFooterXml,
   patchHeaderFooterXmlFromRichParagraphs,
   type HeaderFooterAlign,

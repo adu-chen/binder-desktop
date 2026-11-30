@@ -1,4 +1,9 @@
-import type { PageObjectParagraph, PageObjectRun } from "../documentLayout/semantics";
+import {
+  resolvePageNumberSlot,
+  type PageNumberRule,
+  type PageObjectParagraph,
+  type PageObjectRun,
+} from "../documentLayout/semantics";
 
 /**
  * 富内容页眉/页脚多段落与内置域 OOXML 补丁引擎（DOCX 2.0 Phase 4b）。
@@ -212,4 +217,75 @@ export function patchHeaderFooterXmlFromRichParagraphs(
     }
   }
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><${rootTag} xmlns:w="${W_NS}">${bodyXml}</${rootTag}>`;
+}
+
+/**
+ * 将「页眉/页脚富文本正文」与「独立页码规则层」编译合成对应变体（default / even / first）的标准段落数组，
+ * 供写入 word/footer1.xml、word/footerEven.xml、word/footerFirst.xml（及 header 对应部件）。
+ */
+export function composeHeaderFooterParagraphsWithPageNumberRule(
+  baseParagraphs: readonly PageObjectParagraph[],
+  rule: PageNumberRule | null | undefined,
+  variant: "default" | "even" | "first",
+  zone: "header" | "footer",
+): PageObjectParagraph[] {
+  const cloned: PageObjectParagraph[] = baseParagraphs.map((p) => ({
+    align: p.align,
+    runs: p.runs.map((r) => ({ ...r })),
+  }));
+  const slot = resolvePageNumberSlot(rule, {
+    pageNumber: variant === "even" ? 2 : 1,
+    isFirstPage: variant === "first",
+  });
+  if (!slot || slot.zone !== zone || !rule) {
+    return cloned;
+  }
+
+  const st = rule.style;
+  const numRuns: PageObjectRun[] = (rule.template || "{PAGE}")
+    .split(FIELD_TOKEN_RE)
+    .filter((seg) => seg.length > 0)
+    .map((seg) => {
+      const baseStyle: Pick<PageObjectRun, "bold" | "italic" | "fontFamily" | "fontSizePt" | "colorHex"> = {
+        bold: Boolean(st?.bold),
+        italic: Boolean(st?.italic),
+        ...(st?.fontFamily ? { fontFamily: st.fontFamily } : {}),
+        ...(st?.fontSizePt && Number.isFinite(st.fontSizePt) ? { fontSizePt: st.fontSizePt } : {}),
+        ...(st?.colorHex ? { colorHex: st.colorHex } : {}),
+      };
+      if (seg === "{PAGE}") return { text: "", field: "page" as const, ...baseStyle };
+      if (seg === "{NUMPAGES}") return { text: "", field: "totalPages" as const, ...baseStyle };
+      if (seg === "{DATE}") return { text: "", field: "date" as const, ...baseStyle };
+      return { text: seg, ...baseStyle };
+    });
+
+  const hasContent = cloned.some((p) => p.runs.some((r) => Boolean(r.field || r.text.trim())));
+  if (!hasContent) {
+    return [{ align: slot.align, runs: numRuns }];
+  }
+
+  if (slot.separateLine) {
+    return [...cloned, { align: slot.align, runs: numRuns }];
+  }
+
+  const first = cloned[0];
+  const rest = cloned.slice(1);
+  if (slot.align === "left") {
+    return [{ align: "left", runs: [...numRuns, { text: "\t", bold: false, italic: false, tab: true }, ...first.runs] }, ...rest];
+  }
+  if (slot.align === "right") {
+    return [{ align: "left", runs: [...first.runs, { text: "\t", bold: false, italic: false, tab: true }, ...numRuns] }, ...rest];
+  }
+  return [
+    {
+      align: "left",
+      runs: [
+        ...first.runs,
+        { text: "\t", bold: false, italic: false, tab: true },
+        ...numRuns,
+        { text: "\t", bold: false, italic: false, tab: true },
+      ],
+    },
+    ...rest,
+  ];
 }

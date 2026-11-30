@@ -10073,3 +10073,31 @@ div[data-type="callout"].ProseMirror-selectednode {
   outline: 1.5px solid var(--rust, #c2410c);
   background: rgba(194, 65, 12, 0.18);
 }
+
+/* 独立声明式页码规则面板样式 */
+.ed-rb-pagenum-placement-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.ed-rb-pagenum-card-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink, #0f172a);
+  line-height: 1.25;
+}
+.ed-rb-pagenum-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-2, #334155);
+  cursor: pointer;
+  margin-top: 2px;
+}
+.ed-rb-pagenum-style-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}

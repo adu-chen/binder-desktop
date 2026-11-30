@@ -225,6 +225,7 @@ export interface PatchDocxOptions {
     pageNumberFormat?: string;
     pageNumberStart?: number | null;
     titlePage?: boolean;
+    evenAndOddHeaders?: boolean;
     watermark?: string | null;
     watermarkStyle?: WatermarkStyle | null;
   } | null;
@@ -2576,6 +2577,19 @@ export async function patchDocxFromPmJson(
     }
   }
 
+  // 若调用方开启/关闭奇偶页不同（如奇偶页外侧/内侧自动页码），同步写入 word/settings.xml 的 <w:evenAndOddHeaders/>
+  if (options?.pageSetup?.evenAndOddHeaders !== undefined) {
+    const settingsFile = zip.file("word/settings.xml");
+    let settingsXml = settingsFile
+      ? await settingsFile.async("string")
+      : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"></w:settings>`;
+    settingsXml = settingsXml.replace(/<w:evenAndOddHeaders(?:\s[^>]*)?\/>|<w:evenAndOddHeaders(?:\s[^>]*)?>[\s\S]*?<\/w:evenAndOddHeaders>/g, "");
+    if (options.pageSetup.evenAndOddHeaders) {
+      settingsXml = settingsXml.replace(/<\/w:settings>/, "<w:evenAndOddHeaders/></w:settings>");
+    }
+    zip.file("word/settings.xml", settingsXml);
+  }
+
   // 若调用方传入页眉/页脚富内容变更，写回 word/header*.xml / word/footer*.xml，并自动补齐包关系、Content_Types 与 <w:sectPr> 引用
   if (options?.headerFooterOverrides) {
     const HEADER_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
@@ -2596,12 +2610,26 @@ export async function patchDocxFromPmJson(
       const relTarget = partPath.replace(/^word\//, "");
       const relType = spec.kind === "header" ? HEADER_REL_TYPE : FOOTER_REL_TYPE;
       const contentType = spec.kind === "header" ? HEADER_CONTENT_TYPE : FOOTER_CONTENT_TYPE;
-      ctx.relsXml = ensureRelationship(ctx.relsXml, relType, relTarget);
+      const escapedTarget = relTarget.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const targetRelRe = new RegExp(`<Relationship\\b[^>]*\\bTarget=["']${escapedTarget}["'][^>]*>`);
+      if (!targetRelRe.test(ctx.relsXml)) {
+        let maxId = 0;
+        const idRe = /\bId=["']rId(\d+)["']/g;
+        let m: RegExpExecArray | null;
+        while ((m = idRe.exec(ctx.relsXml)) !== null) {
+          const n = Number.parseInt(m[1], 10);
+          if (n > maxId) maxId = n;
+        }
+        const nextRid = `rId${maxId + 1}`;
+        const relTag = `<Relationship Id="${nextRid}" Type="${relType}" Target="${relTarget}"/>`;
+        ctx.relsXml = ctx.relsXml.includes("</Relationships>")
+          ? ctx.relsXml.replace(/<\/Relationships>/, `${relTag}</Relationships>`)
+          : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relTag}</Relationships>`;
+      }
       ctx.relsDirty = true;
       ctx.contentTypesXml = ensureContentTypeOverride(ctx.contentTypesXml, `/${partPath}`, contentType);
       ctx.ctDirty = true;
 
-      const escapedTarget = relTarget.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const ridMatch = new RegExp(
         `<Relationship\\b[^>]*\\bId=["']([^"']+)["'][^>]*\\bTarget=["']${escapedTarget}["']`,
       ).exec(ctx.relsXml)

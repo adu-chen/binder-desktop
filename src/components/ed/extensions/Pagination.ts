@@ -1,8 +1,8 @@
 import { documentFontDecorations } from "../../../documentLayout/editorFonts";
-import { sectionsForBlockMarks } from "../../../documentLayout/semantics";
+import { resolvePageNumberSlot, sectionsForBlockMarks } from "../../../documentLayout/semantics";
 import { docxLineHeight, resolveDocxFontStack } from "../../../documentLayout/fonts";
 import { awaitLayoutResources } from "../../../documentLayout/resources";
-import { populatePageObject } from "../../../documentLayout/pageObjects";
+import { appendAutoPageNumberToStrip, populatePageObject } from "../../../documentLayout/pageObjects";
 import type { DocumentLayoutMetadata } from "../../../documentLayout/semantics";
 import { LayoutRun, sectionColumnGeometry } from "../../../documentLayout/engine";
 import type { PageFrame } from "../../../documentLayout/engine";
@@ -334,9 +334,18 @@ function pageStrip(page: PageFrame, kind: "header"|"footer", totalPages?: number
   strip.dataset.hfPage = String(page.displayNumber);
   strip.dataset.hfLabel = `${kind === "header" ? "页眉" : "页脚"} · 第 ${page.displayNumber} 页`;
   const content=kind==="header"?page.header:page.footer;
+  const autoSlot = resolvePageNumberSlot(page.pageNumberRule, {
+    pageNumber: page.number,
+    isFirstPage: page.isFirstInSection,
+  });
+  const hasAutoNum = Boolean(autoSlot && autoSlot.zone === kind);
   if (content) {
     populatePageObject(strip, content, page.displayNumber, totalPages ?? 1, kind);
-  } else {
+  }
+  if (hasAutoNum && page.pageNumberRule && autoSlot) {
+    appendAutoPageNumberToStrip(strip, page.pageNumberRule, autoSlot, page.displayNumber, totalPages ?? 1);
+  }
+  if (!content && !hasAutoNum) {
     strip.dataset.hfEmpty = "1";
   }
   strip.contentEditable="false"; strip.setAttribute("aria-hidden","true");

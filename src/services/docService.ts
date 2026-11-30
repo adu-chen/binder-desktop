@@ -67,6 +67,8 @@ export interface PageSetupMeta {
   footerDistanceMm?: number;
   headerParagraphs?: import("../documentLayout/semantics").PageObjectParagraph[] | null;
   footerParagraphs?: import("../documentLayout/semantics").PageObjectParagraph[] | null;
+  /** 独立声明式页码规则层（与页眉/页脚正文内容彻底解耦，支持奇偶页镜像、首页跳过与独立字体样式）。 */
+  pageNumberRule?: import("../documentLayout/semantics").PageNumberRule | null;
 }
 
 export interface DocxDraftResult {

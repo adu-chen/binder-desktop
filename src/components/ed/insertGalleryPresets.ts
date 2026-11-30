@@ -1,6 +1,7 @@
 import type { FunctionPlotSpec } from "./FunctionPlotDialog";
 import type { VisualDiagramSpec } from "./VisualDiagramDialog";
 import type { ChartAttrs, ChartType } from "./extensions/ColumnChart";
+import type { PageNumberPlacement } from "../../documentLayout/semantics";
 
 export interface ShapePresetItem {
   preset: string;
@@ -1059,6 +1060,47 @@ export const PAGE_NUMBER_PRESETS: readonly PageNumberPreset[] = [
   { id: "header-right-plain", group: "header", label: "顶端右侧 · 纯数字", preview: "1", text: "{PAGE}", align: "right" },
   { id: "header-center-dash", group: "header", label: "顶端居中 · 公文短横", preview: "- 1 -", text: "- {PAGE} -", align: "center" },
 ];
+
+export interface PageNumberPlacementOption {
+  value: PageNumberPlacement;
+  group: "footer" | "header";
+  label: string;
+  hint: string;
+}
+
+/** 声明式页码位置选项（与页眉/页脚富文本正文解耦，支持奇偶页外侧/内侧自动镜像与独立底行）。 */
+export const PAGE_NUMBER_PLACEMENT_OPTIONS: readonly PageNumberPlacementOption[] = [
+  { value: "footer-left", group: "footer", label: "底端居左", hint: "左" },
+  { value: "footer-center", group: "footer", label: "底端居中", hint: "中" },
+  { value: "footer-right", group: "footer", label: "底端居右", hint: "右" },
+  { value: "footer-outside", group: "footer", label: "奇偶页外侧", hint: "奇右 · 偶左" },
+  { value: "footer-inside", group: "footer", label: "奇偶页内侧", hint: "奇左 · 偶右" },
+  { value: "footer-below-center", group: "footer", label: "独立底行", hint: "正文下方居中" },
+  { value: "header-left", group: "header", label: "顶端居左", hint: "左" },
+  { value: "header-center", group: "header", label: "顶端居中", hint: "中" },
+  { value: "header-right", group: "header", label: "顶端居右", hint: "右" },
+  { value: "header-outside", group: "header", label: "顶端奇偶外侧", hint: "奇右 · 偶左" },
+];
+
+export const PAGE_NUMBER_TEMPLATE_OPTIONS = [
+  { value: "{PAGE}", label: "1" },
+  { value: "- {PAGE} -", label: "- 1 -" },
+  { value: "第 {PAGE} 页", label: "第 1 页" },
+  { value: "第 {PAGE} 页 / 共 {NUMPAGES} 页", label: "第 1 页 / 共 3 页" },
+  { value: "{PAGE} / {NUMPAGES}", label: "1 / 3" },
+] as const;
+
+export const PAGE_NUMBER_FONT_OPTIONS = [
+  { value: "", label: "跟随正文" },
+  { value: "SimSun, 宋体, serif", label: "宋体" },
+  { value: "SimHei, 黑体, sans-serif", label: "黑体" },
+  { value: "Microsoft YaHei, 微软雅黑, sans-serif", label: "微软雅黑" },
+  { value: "Arial, Helvetica, sans-serif", label: "Arial" },
+  { value: "Times New Roman, serif", label: "Times New Roman" },
+  { value: "Georgia, serif", label: "Georgia" },
+] as const;
+
+export const PAGE_NUMBER_SIZE_OPTIONS = [8, 9, 10, 10.5, 11, 12, 14] as const;
 
 export const PAGE_NUMBER_FORMAT_OPTIONS = [
   { value: "decimal", label: "1, 2, 3" },

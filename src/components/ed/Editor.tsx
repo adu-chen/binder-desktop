@@ -123,6 +123,7 @@ import {
   type ChartQuickActionDetail,
 } from "./extensions/ColumnChart";
 import {
+  composeHeaderFooterParagraphsWithPageNumberRule,
   getDocxV2Session,
   recordDocxV2RichHeaderFooterOverride,
 } from "../../docxEngine/index";
@@ -3794,13 +3795,30 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                             ? (pageVariant === "first" ? "word/headerFirst.xml" : pageVariant === "even" ? "word/headerEven.xml" : "word/header1.xml")
                             : (pageVariant === "first" ? "word/footerFirst.xml" : pageVariant === "even" ? "word/footerEven.xml" : "word/footer1.xml"));
                         const hasRule = isHeader ? Boolean(pageSetup?.headerBorderRule) : Boolean(pageSetup?.footerBorderRule);
+                        const border = hasRule ? (isHeader ? "bottom" : "top") : undefined;
+                        const activeRule = pageSetup?.pageNumberRule ?? null;
                         recordDocxV2RichHeaderFooterOverride(
                           openPath,
                           partPath,
                           hfEdit.kind,
-                          paragraphs,
-                          hasRule ? (isHeader ? "bottom" : "top") : undefined,
+                          composeHeaderFooterParagraphsWithPageNumberRule(paragraphs, activeRule, pageVariant, hfEdit.kind),
+                          border,
                         );
+                        if (
+                          activeRule?.enabled
+                          && (activeRule.placement === "footer-outside"
+                            || activeRule.placement === "footer-inside"
+                            || activeRule.placement === "header-outside"
+                            || activeRule.placement === "header-inside")
+                        ) {
+                          recordDocxV2RichHeaderFooterOverride(
+                            openPath,
+                            isHeader ? "word/headerEven.xml" : "word/footerEven.xml",
+                            hfEdit.kind,
+                            composeHeaderFooterParagraphsWithPageNumberRule(paragraphs, activeRule, "even", hfEdit.kind),
+                            border,
+                          );
+                        }
                       }
                     }}
                     onSwitchKind={(nextKind) => setHfEdit((prev) => ({ kind: nextKind, pageNumber: prev?.pageNumber }))}

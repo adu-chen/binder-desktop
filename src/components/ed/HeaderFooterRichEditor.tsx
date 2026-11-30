@@ -419,69 +419,6 @@ export function HeaderFooterRichEditor({
     onChangeRef.current(tipTapDocToHeaderFooterResult(editor.getJSON()));
   };
 
-  const applyLeftTextRightPageLayout = () => {
-    if (!editor) return;
-    const current = tipTapDocToHeaderFooterResult(editor.getJSON());
-    const cleanText = current.plainText
-      .replace(/第\s*\{PAGE\}\s*页\s*[/／]\s*共\s*\{NUMPAGES\}\s*页/g, "")
-      .replace(/\{PAGE\}\s*[/／]\s*\{NUMPAGES\}/g, "")
-      .replace(/\{PAGE\}/g, "")
-      .replace(/\{NUMPAGES\}/g, "")
-      .trim() || (kind === "header" ? "文档标题" : "页脚说明");
-    editor.commands.setContent({
-      type: "doc",
-      content: [
-        {
-          type: "paragraph",
-          attrs: { textAlign: "left" },
-          content: [
-            { type: "text", text: cleanText },
-            { type: "hfTab" },
-            { type: "text", text: "第 " },
-            { type: "hfField", attrs: { field: "page" } },
-            { type: "text", text: " 页 / 共 " },
-            { type: "hfField", attrs: { field: "totalPages" } },
-            { type: "text", text: " 页" },
-          ],
-        },
-      ],
-    });
-    commitNow();
-    editor.commands.focus("end");
-  };
-
-  const applyTwoLineLayout = () => {
-    if (!editor) return;
-    const current = tipTapDocToHeaderFooterResult(editor.getJSON());
-    const cleanText = current.plainText
-      .replace(/第\s*\{PAGE\}\s*页\s*[/／]\s*共\s*\{NUMPAGES\}\s*页/g, "")
-      .replace(/\{PAGE\}\s*[/／]\s*\{NUMPAGES\}/g, "")
-      .replace(/\{PAGE\}/g, "")
-      .replace(/\{NUMPAGES\}/g, "")
-      .trim() || (kind === "header" ? "文档标题" : "页脚说明文字");
-    editor.commands.setContent({
-      type: "doc",
-      content: [
-        {
-          type: "paragraph",
-          attrs: { textAlign: "left" },
-          content: [{ type: "text", text: cleanText }],
-        },
-        {
-          type: "paragraph",
-          attrs: { textAlign: "center" },
-          content: [
-            { type: "text", text: "- " },
-            { type: "hfField", attrs: { field: "page" } },
-            { type: "text", text: " -" },
-          ],
-        },
-      ],
-    });
-    commitNow();
-    editor.commands.focus("end");
-  };
-
   if (!editor) return null;
 
   const textStyleAttrs = editor.getAttributes("textStyle") as {
@@ -617,30 +554,11 @@ export function HeaderFooterRichEditor({
         <button
           type="button"
           className="ed-hf-rich-chip"
-          title="插入制表位分栏（按 Tab 键也可插入，实现同一行左文右码或左/中/右三栏）"
+          title="插入制表位分栏（按 Tab 键也可插入，实现同一行左/右或左/中/右分栏）"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => editor.chain().focus().insertContent({ type: "hfTab" }).run()}
         >
           →| 分栏
-        </button>
-        <span className="ed-hf-rich-sep" aria-hidden="true" />
-        <button
-          type="button"
-          className="ed-hf-rich-chip is-preset"
-          title="一键排版：左侧文字 + 右侧页码（同一行分栏）"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={applyLeftTextRightPageLayout}
-        >
-          左文右码
-        </button>
-        <button
-          type="button"
-          className="ed-hf-rich-chip is-preset"
-          title="一键排版：第一行文字 + 第二行居中页码"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={applyTwoLineLayout}
-        >
-          双行分排
         </button>
         <span className="ed-hf-rich-sep" aria-hidden="true" />
         <button

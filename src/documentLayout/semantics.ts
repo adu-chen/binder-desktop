@@ -56,6 +56,78 @@ export function sectionSettings(p: SectionSettings): SectionSettings {
     columns: p.columns,
   };
 }
+export type PageNumberPlacement =
+  | "none"
+  | "footer-left"
+  | "footer-center"
+  | "footer-right"
+  | "footer-outside"
+  | "footer-inside"
+  | "footer-below-center"
+  | "header-left"
+  | "header-center"
+  | "header-right"
+  | "header-outside"
+  | "header-inside";
+
+export interface PageNumberStyle {
+  fontFamily?: string | null;
+  fontSizePt?: number | null;
+  bold?: boolean;
+  italic?: boolean;
+  colorHex?: string | null;
+}
+
+export interface PageNumberRule {
+  enabled: boolean;
+  placement: PageNumberPlacement;
+  template: string;
+  skipFirstPage: boolean;
+  style?: PageNumberStyle;
+}
+
+export interface ResolvedPageNumberSlot {
+  zone: "header" | "footer";
+  align: "left" | "center" | "right";
+  separateLine: boolean;
+}
+
+/** 声明式解析某页的自动页码落点（支持奇偶页自动外侧/内侧镜像、独立底行与首页跳过）。 */
+export function resolvePageNumberSlot(
+  rule: PageNumberRule | null | undefined,
+  ctx: { pageNumber: number; isFirstPage: boolean },
+): ResolvedPageNumberSlot | null {
+  if (!rule || !rule.enabled || rule.placement === "none") return null;
+  if (rule.skipFirstPage && ctx.isFirstPage) return null;
+  const isOdd = ctx.pageNumber % 2 !== 0;
+  switch (rule.placement) {
+    case "footer-left":
+      return { zone: "footer", align: "left", separateLine: false };
+    case "footer-center":
+      return { zone: "footer", align: "center", separateLine: false };
+    case "footer-right":
+      return { zone: "footer", align: "right", separateLine: false };
+    case "footer-outside":
+      return { zone: "footer", align: isOdd ? "right" : "left", separateLine: false };
+    case "footer-inside":
+      return { zone: "footer", align: isOdd ? "left" : "right", separateLine: false };
+    case "footer-below-center":
+      return { zone: "footer", align: "center", separateLine: true };
+    case "header-left":
+      return { zone: "header", align: "left", separateLine: false };
+    case "header-center":
+      return { zone: "header", align: "center", separateLine: false };
+    case "header-right":
+      return { zone: "header", align: "right", separateLine: false };
+    case "header-outside":
+      return { zone: "header", align: isOdd ? "right" : "left", separateLine: false };
+    case "header-inside":
+      return { zone: "header", align: isOdd ? "left" : "right", separateLine: false };
+    default:
+      return null;
+  }
+}
+
 export interface LayoutSection {
   id: string;
   startIndex: number;
@@ -71,6 +143,7 @@ export interface LayoutSection {
   startType: string;
   pageNumberStart: number | null;
   pageNumberFormat: string;
+  pageNumberRule?: PageNumberRule | null;
   headers: HeaderFooterVariants;
   footers: HeaderFooterVariants;
 }
@@ -183,6 +256,7 @@ export function projectPageSetup(
     footerBorderRule: section.footers[variant]?.borderRule ?? ps.footerBorderRule,
     headerDistanceMm: Number(((section.headerDistance / 1440) * 25.4).toFixed(1)),
     footerDistanceMm: Number(((section.footerDistance / 1440) * 25.4).toFixed(1)),
+    pageNumberRule: section.pageNumberRule ?? ps.pageNumberRule ?? null,
   };
 }
 /**
@@ -278,6 +352,7 @@ export function updateSectionSettings(
               : s.footerDistance,
           pageNumberStart: patch.pageNumberStart !== undefined ? patch.pageNumberStart : s.pageNumberStart,
           pageNumberFormat: patch.pageNumberFormat ?? s.pageNumberFormat,
+          pageNumberRule: patch.pageNumberRule !== undefined ? patch.pageNumberRule : s.pageNumberRule,
           headers:
             patch.headerText !== undefined ||
             patch.headerParagraphs !== undefined ||

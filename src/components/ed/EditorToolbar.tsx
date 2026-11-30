@@ -28,14 +28,17 @@ import {
   CHART_GROUPS,
   EXTRA_SYMBOL_CATEGORIES,
   FUNCTION_PLOT_GROUPS,
+  PAGE_NUMBER_FONT_OPTIONS,
   PAGE_NUMBER_FORMAT_OPTIONS,
-  PAGE_NUMBER_PRESETS,
+  PAGE_NUMBER_PLACEMENT_OPTIONS,
+  PAGE_NUMBER_SIZE_OPTIONS,
+  PAGE_NUMBER_TEMPLATE_OPTIONS,
   SHAPE_GROUPS,
   VISUAL_DIAGRAM_GROUPS,
   stripPageNumberTokens,
   type ChartGlyphVariant,
-  type PageNumberPreset,
 } from "./insertGalleryPresets";
+import type { PageNumberRule, PageObjectParagraph } from "../../documentLayout/semantics";
 import { encodeVisualAssetAlt } from "./extensions/ResizableImage";
 import {
   importProjectImageData,
@@ -56,8 +59,10 @@ import {
   DOCUMENT_THEMES,
   applyDocumentThemeToEditor,
   applyStyleUpdateToEditor,
+  composeHeaderFooterParagraphsWithPageNumberRule,
   parseHeaderFooterTextToSpecs,
   recordDocxV2HeaderFooterOverride,
+  recordDocxV2RichHeaderFooterOverride,
   recordDocxV2StyleOverride,
   type BuiltinStyleId,
   type DocumentThemeId,
@@ -2125,39 +2130,117 @@ export function EditorToolbar({
     });
   };
 
-  /** 一键应用页码样式（只更新页码所在区域，绝不误清空另一端已写好的页眉/页脚）。 */
-  const applyPageNumberPreset = (preset: PageNumberPreset) => {
-    if (preset.group === "footer") {
-      if (onUpdatePageSetup) {
-        onUpdatePageSetup({
-          footerText: preset.text,
-          footerAlign: preset.align,
-          showPageNumber: true,
-        });
-      } else {
-        onUpdateViewPrefs?.({ footerText: preset.text, showPageNumbers: true });
-      }
-      syncHeaderFooterOoxmlOverride("footer", preset.text, { align: preset.align });
-    } else {
-      if (onUpdatePageSetup) {
-        onUpdatePageSetup({
-          headerText: preset.text,
-          headerAlign: preset.align,
-          showHeaderPageNumber: true,
-        });
-      } else {
-        onUpdateViewPrefs?.({ headerText: preset.text });
-      }
-      syncHeaderFooterOoxmlOverride("header", preset.text, { align: preset.align });
+  const activePageNumberRule: PageNumberRule = pageSetup?.pageNumberRule ?? {
+    enabled: false,
+    placement: "none",
+    template: "{PAGE}",
+    skipFirstPage: Boolean(pageSetup?.titlePage),
+  };
+
+  /** 将独立页码规则层与现有页眉/页脚正文合成多变体 OOXML（default/even/first），绝不覆盖正文。 */
+  const syncPageNumberRuleOoxml = (rule: PageNumberRule | null) => {
+    const activePath = edStore.getSnapshot().openPath;
+    if (!activePath) return;
+    const sec = pageSetup?.layout?.sections[0];
+    const baseParagraphsOf = (kind: "header" | "footer"): PageObjectParagraph[] => {
+      const part = kind === "header" ? sec?.headers.default : sec?.footers.default;
+      if (part?.paragraphs && part.paragraphs.length > 0) return part.paragraphs;
+      const txt = stripPageNumberTokens(kind === "header" ? effectiveHeaderText : effectiveFooterText);
+      if (!txt) return [];
+      const align = kind === "header" ? (pageSetup?.headerAlign ?? "left") : (pageSetup?.footerAlign ?? "center");
+      return txt.split("\n").map((line) => ({
+        align,
+        runs: [{ text: line, bold: false, italic: false }],
+      }));
+    };
+    const isMirrored = Boolean(
+      rule?.enabled
+      && (rule.placement === "footer-outside"
+        || rule.placement === "footer-inside"
+        || rule.placement === "header-outside"
+        || rule.placement === "header-inside"),
+    );
+    const zone: "header" | "footer" = rule?.placement.startsWith("header-") ? "header" : "footer";
+    const baseParas = baseParagraphsOf(zone);
+    const borderRule = zone === "header"
+      ? (pageSetup?.headerBorderRule ? "bottom" : undefined)
+      : (pageSetup?.footerBorderRule ? "top" : undefined);
+
+    recordDocxV2RichHeaderFooterOverride(
+      activePath,
+      zone === "header" ? "word/header1.xml" : "word/footer1.xml",
+      zone,
+      composeHeaderFooterParagraphsWithPageNumberRule(baseParas, rule, "default", zone),
+      borderRule,
+    );
+    if (isMirrored) {
+      recordDocxV2RichHeaderFooterOverride(
+        activePath,
+        zone === "header" ? "word/headerEven.xml" : "word/footerEven.xml",
+        zone,
+        composeHeaderFooterParagraphsWithPageNumberRule(baseParas, rule, "even", zone),
+        borderRule,
+      );
+    }
+    if (rule?.enabled && rule.skipFirstPage) {
+      recordDocxV2RichHeaderFooterOverride(
+        activePath,
+        zone === "header" ? "word/headerFirst.xml" : "word/footerFirst.xml",
+        zone,
+        composeHeaderFooterParagraphsWithPageNumberRule(baseParas, rule, "first", zone),
+        borderRule,
+      );
     }
   };
 
-  /** 移除全部页码（同时清理文本中的页码占位符并同步写回 OOXML，避免开关与 {PAGE} 打架）。 */
-  const removeAllPageNumbers = () => {
+  /** 更新独立声明式页码规则（支持奇偶页自动镜像、独立底行、跳过首页与独立字体颜色，绝不破坏页眉/页脚正文）。 */
+  const updatePageNumberRule = (patch: Partial<PageNumberRule>) => {
+    const nextRule: PageNumberRule = {
+      ...activePageNumberRule,
+      ...patch,
+      style: patch.style !== undefined
+        ? { ...(activePageNumberRule.style ?? {}), ...patch.style }
+        : activePageNumberRule.style,
+    };
+    if (nextRule.placement !== "none" && patch.enabled === undefined) {
+      nextRule.enabled = true;
+    }
+    const isMirrored = Boolean(
+      nextRule.enabled
+      && (nextRule.placement === "footer-outside"
+        || nextRule.placement === "footer-inside"
+        || nextRule.placement === "header-outside"
+        || nextRule.placement === "header-inside"),
+    );
+    // 清理旧模型遗留的内联 {PAGE} 冲突，防止双页码重复显示，同时保留用户写好的页眉/页脚正文
     const cleanedFooter = stripPageNumberTokens(effectiveFooterText);
     const cleanedHeader = stripPageNumberTokens(effectiveHeaderText);
     if (onUpdatePageSetup) {
       onUpdatePageSetup({
+        pageNumberRule: nextRule,
+        evenAndOddHeaders: isMirrored,
+        ...(nextRule.skipFirstPage ? { titlePage: true } : {}),
+        ...(cleanedFooter !== effectiveFooterText ? { footerText: cleanedFooter || null } : {}),
+        ...(cleanedHeader !== effectiveHeaderText ? { headerText: cleanedHeader || null } : {}),
+        showPageNumber: false,
+        showHeaderPageNumber: false,
+      });
+    }
+    syncPageNumberRuleOoxml(nextRule);
+  };
+
+  /** 关闭全部页码（只关闭页码规则层并清理旧占位符，完整保留页眉/页脚正文）。 */
+  const removeAllPageNumbers = () => {
+    const disabledRule: PageNumberRule = {
+      ...activePageNumberRule,
+      enabled: false,
+      placement: "none",
+    };
+    const cleanedFooter = stripPageNumberTokens(effectiveFooterText);
+    const cleanedHeader = stripPageNumberTokens(effectiveHeaderText);
+    if (onUpdatePageSetup) {
+      onUpdatePageSetup({
+        pageNumberRule: disabledRule,
         showPageNumber: false,
         showHeaderPageNumber: false,
         footerText: cleanedFooter || null,
@@ -2166,6 +2249,7 @@ export function EditorToolbar({
     } else {
       onUpdateViewPrefs?.({ showPageNumbers: false, footerText: cleanedFooter, headerText: cleanedHeader });
     }
+    syncPageNumberRuleOoxml(disabledRule);
     syncHeaderFooterOoxmlOverride("footer", cleanedFooter);
     syncHeaderFooterOoxmlOverride("header", cleanedHeader);
   };
@@ -4248,107 +4332,198 @@ export function EditorToolbar({
                                 active={headerFooterMode}
                                 onClick={enterHeaderFooterMode}
                               />
-                              <RibbonMenu icon="pageNumber" label="页码" title="一键设置页码位置、样式、编号格式与起始页" big>
-                                <div className="ed-rb-gallery-panel ed-rb-pagenum-gallery" role="menu" aria-label="页码设置">
+                              <RibbonMenu icon="pageNumber" label="页码" title="独立页码规则（支持奇偶页镜像、独立底行、跳过首页与独立字体，不干扰页眉/页脚正文）" big>
+                                <div className="ed-rb-gallery-panel ed-rb-pagenum-gallery" role="menu" aria-label="独立页码规则设置">
                                   <div className="ed-rb-gallery-section">
-                                    <div className="ed-rb-gallery-hd">页面底端（页脚）</div>
-                                    <div className="ed-rb-pagenum-grid">
-                                      {PAGE_NUMBER_PRESETS.filter((p) => p.group === "footer").map((preset) => {
-                                        const isCurrent =
-                                          effectiveShowPageNumbers
-                                          && effectiveFooterText.trim() === preset.text
-                                          && (pageSetup?.footerAlign ?? "center") === preset.align;
+                                    <div className="ed-rb-gallery-hd">页脚位置（与正文自动分栏避让）</div>
+                                    <div className="ed-rb-pagenum-placement-grid">
+                                      {PAGE_NUMBER_PLACEMENT_OPTIONS.filter((o) => o.group === "footer").map((opt) => {
+                                        const isCurrent = activePageNumberRule.enabled && activePageNumberRule.placement === opt.value;
                                         return (
-                                          <button
-                                            key={preset.id}
-                                            type="button"
-                                            className={`ed-rb-pagenum-card${isCurrent ? " is-active" : ""}`}
-                                            title={preset.label}
-                                            onMouseDown={(e) => e.preventDefault()}
-                                            onClick={(e) => {
-                                              applyPageNumberPreset(preset);
-                                              e.currentTarget.closest("details")?.removeAttribute("open");
-                                            }}
-                                          >
-                                            <span className={`ed-rb-pagenum-preview align-${preset.align}`}>{preset.preview}</span>
-                                            <span className="ed-rb-pagenum-label">{preset.label}</span>
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                  <div className="ed-rb-gallery-section">
-                                    <div className="ed-rb-gallery-hd">页面顶端（页眉）</div>
-                                    <div className="ed-rb-pagenum-grid">
-                                      {PAGE_NUMBER_PRESETS.filter((p) => p.group === "header").map((preset) => {
-                                        const isCurrent =
-                                          Boolean(pageSetup?.showHeaderPageNumber)
-                                          && effectiveHeaderText.trim() === preset.text
-                                          && (pageSetup?.headerAlign ?? "left") === preset.align;
-                                        return (
-                                          <button
-                                            key={preset.id}
-                                            type="button"
-                                            className={`ed-rb-pagenum-card${isCurrent ? " is-active" : ""}`}
-                                            title={preset.label}
-                                            onMouseDown={(e) => e.preventDefault()}
-                                            onClick={(e) => {
-                                              applyPageNumberPreset(preset);
-                                              e.currentTarget.closest("details")?.removeAttribute("open");
-                                            }}
-                                          >
-                                            <span className={`ed-rb-pagenum-preview align-${preset.align}`}>{preset.preview}</span>
-                                            <span className="ed-rb-pagenum-label">{preset.label}</span>
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                  {onUpdatePageSetup && (
-                                    <div className="ed-rb-gallery-section">
-                                      <div className="ed-rb-gallery-hd">编号格式与起始页码</div>
-                                      <div className="ed-rb-pagenum-fmt-row">
-                                        {PAGE_NUMBER_FORMAT_OPTIONS.map((opt) => (
                                           <button
                                             key={opt.value}
                                             type="button"
-                                            className={`ed-rb-pagenum-fmt-chip${(pageSetup?.pageNumberFormat ?? "decimal") === opt.value ? " is-active" : ""}`}
+                                            className={`ed-rb-pagenum-card${isCurrent ? " is-active" : ""}`}
+                                            title={`${opt.label}（${opt.hint}）`}
                                             onMouseDown={(e) => e.preventDefault()}
-                                            onClick={() => onUpdatePageSetup({ pageNumberFormat: opt.value })}
+                                            onClick={() => updatePageNumberRule({ enabled: true, placement: opt.value })}
                                           >
-                                            {opt.label}
+                                            <span className="ed-rb-pagenum-card-title">{opt.label}</span>
+                                            <span className="ed-rb-pagenum-label">{opt.hint}</span>
                                           </button>
-                                        ))}
-                                      </div>
-                                      <div className="ed-rb-pagenum-start-row">
-                                        <span>起始页码</span>
-                                        <input
-                                          type="number"
-                                          aria-label="插入页码起始页"
-                                          className="ed-rb-input ed-rb-input-xs"
-                                          style={{ width: 64 }}
-                                          min={0}
-                                          max={4294967295}
-                                          placeholder="续前节"
-                                          value={pageSetup?.pageNumberStart ?? ""}
-                                          onChange={(event) => {
-                                            const value = event.target.value;
-                                            const parsed = Number(value);
-                                            if (!value || (Number.isInteger(parsed) && parsed >= 0 && parsed <= 4294967295)) {
-                                              onUpdatePageSetup({ pageNumberStart: value ? parsed : null });
-                                            }
-                                          }}
-                                        />
-                                        <button
-                                          type="button"
-                                          className="ed-rb-pagenum-fmt-chip"
-                                          onMouseDown={(e) => e.preventDefault()}
-                                          onClick={() => onUpdatePageSetup({ pageNumberStart: 1 })}
-                                        >
-                                          从 1 起算
-                                        </button>
-                                      </div>
+                                        );
+                                      })}
                                     </div>
+                                  </div>
+                                  <div className="ed-rb-gallery-section">
+                                    <div className="ed-rb-gallery-hd">页眉位置</div>
+                                    <div className="ed-rb-pagenum-placement-grid">
+                                      {PAGE_NUMBER_PLACEMENT_OPTIONS.filter((o) => o.group === "header").map((opt) => {
+                                        const isCurrent = activePageNumberRule.enabled && activePageNumberRule.placement === opt.value;
+                                        return (
+                                          <button
+                                            key={opt.value}
+                                            type="button"
+                                            className={`ed-rb-pagenum-card${isCurrent ? " is-active" : ""}`}
+                                            title={`${opt.label}（${opt.hint}）`}
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => updatePageNumberRule({ enabled: true, placement: opt.value })}
+                                          >
+                                            <span className="ed-rb-pagenum-card-title">{opt.label}</span>
+                                            <span className="ed-rb-pagenum-label">{opt.hint}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                  <div className="ed-rb-gallery-section">
+                                    <div className="ed-rb-gallery-hd">显示样式</div>
+                                    <div className="ed-rb-pagenum-fmt-row">
+                                      {PAGE_NUMBER_TEMPLATE_OPTIONS.map((tpl) => (
+                                        <button
+                                          key={tpl.value}
+                                          type="button"
+                                          className={`ed-rb-pagenum-fmt-chip${(activePageNumberRule.template || "{PAGE}") === tpl.value ? " is-active" : ""}`}
+                                          onMouseDown={(e) => e.preventDefault()}
+                                          onClick={() =>
+                                            updatePageNumberRule({
+                                              enabled: true,
+                                              placement: activePageNumberRule.placement === "none" ? "footer-center" : activePageNumberRule.placement,
+                                              template: tpl.value,
+                                            })
+                                          }
+                                        >
+                                          {tpl.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                  {onUpdatePageSetup && (
+                                    <>
+                                      <div className="ed-rb-gallery-section">
+                                        <div className="ed-rb-gallery-hd">编号格式、起始页与首页跳过</div>
+                                        <div className="ed-rb-pagenum-fmt-row">
+                                          {PAGE_NUMBER_FORMAT_OPTIONS.map((opt) => (
+                                            <button
+                                              key={opt.value}
+                                              type="button"
+                                              className={`ed-rb-pagenum-fmt-chip${(pageSetup?.pageNumberFormat ?? "decimal") === opt.value ? " is-active" : ""}`}
+                                              onMouseDown={(e) => e.preventDefault()}
+                                              onClick={() => onUpdatePageSetup({ pageNumberFormat: opt.value })}
+                                            >
+                                              {opt.label}
+                                            </button>
+                                          ))}
+                                        </div>
+                                        <div className="ed-rb-pagenum-start-row">
+                                          <span>起始页码</span>
+                                          <input
+                                            type="number"
+                                            aria-label="插入页码起始页"
+                                            className="ed-rb-input ed-rb-input-xs"
+                                            style={{ width: 62 }}
+                                            min={0}
+                                            max={4294967295}
+                                            placeholder="续前节"
+                                            value={pageSetup?.pageNumberStart ?? ""}
+                                            onChange={(event) => {
+                                              const value = event.target.value;
+                                              const parsed = Number(value);
+                                              if (!value || (Number.isInteger(parsed) && parsed >= 0 && parsed <= 4294967295)) {
+                                                onUpdatePageSetup({ pageNumberStart: value ? parsed : null });
+                                              }
+                                            }}
+                                          />
+                                          <button
+                                            type="button"
+                                            className="ed-rb-pagenum-fmt-chip"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => onUpdatePageSetup({ pageNumberStart: 1 })}
+                                          >
+                                            从 1 起算
+                                          </button>
+                                        </div>
+                                        <label className="ed-rb-pagenum-check">
+                                          <input
+                                            type="checkbox"
+                                            checked={Boolean(activePageNumberRule.skipFirstPage)}
+                                            onChange={(e) => updatePageNumberRule({ skipFirstPage: e.target.checked })}
+                                          />
+                                          <span>首页不显示页码（自动跳过封面/扉页）</span>
+                                        </label>
+                                      </div>
+                                      <div className="ed-rb-gallery-section">
+                                        <div className="ed-rb-gallery-hd">页码独立字体与颜色（不影响页脚正文）</div>
+                                        <div className="ed-rb-pagenum-style-row">
+                                          <select
+                                            className="ed-hf-rich-select"
+                                            aria-label="页码字体"
+                                            value={activePageNumberRule.style?.fontFamily ?? ""}
+                                            onChange={(e) =>
+                                              updatePageNumberRule({
+                                                style: { fontFamily: e.target.value || null },
+                                              })
+                                            }
+                                          >
+                                            {PAGE_NUMBER_FONT_OPTIONS.map((f) => (
+                                              <option key={f.value || "default"} value={f.value}>{f.label}</option>
+                                            ))}
+                                          </select>
+                                          <select
+                                            className="ed-hf-rich-select ed-hf-rich-select-sm"
+                                            aria-label="页码字号"
+                                            value={activePageNumberRule.style?.fontSizePt ?? 9}
+                                            onChange={(e) =>
+                                              updatePageNumberRule({
+                                                style: { fontSizePt: Number(e.target.value) || 9 },
+                                              })
+                                            }
+                                          >
+                                            {PAGE_NUMBER_SIZE_OPTIONS.map((sz) => (
+                                              <option key={sz} value={sz}>{sz}pt</option>
+                                            ))}
+                                          </select>
+                                          <button
+                                            type="button"
+                                            className={`ed-hf-rich-btn${activePageNumberRule.style?.bold ? " is-active" : ""}`}
+                                            title="页码加粗"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() =>
+                                              updatePageNumberRule({
+                                                style: { bold: !activePageNumberRule.style?.bold },
+                                              })
+                                            }
+                                          >
+                                            <strong>B</strong>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className={`ed-hf-rich-btn${activePageNumberRule.style?.italic ? " is-active" : ""}`}
+                                            title="页码斜体"
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() =>
+                                              updatePageNumberRule({
+                                                style: { italic: !activePageNumberRule.style?.italic },
+                                              })
+                                            }
+                                          >
+                                            <em>I</em>
+                                          </button>
+                                          <input
+                                            type="color"
+                                            className="ed-hf-rich-color"
+                                            aria-label="页码颜色"
+                                            title="页码专属颜色"
+                                            value={activePageNumberRule.style?.colorHex ?? "#475569"}
+                                            onChange={(e) =>
+                                              updatePageNumberRule({
+                                                style: { colorHex: e.target.value.toUpperCase() },
+                                              })
+                                            }
+                                          />
+                                        </div>
+                                      </div>
+                                    </>
                                   )}
                                   <div className="ed-rb-gallery-footer ed-rb-gallery-footer-split">
                                     <button

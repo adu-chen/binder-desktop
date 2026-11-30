@@ -5,10 +5,17 @@ import { readSections } from "./section";
 import { docxModelToPmJson } from "./docxToPmJson";
 import { patchDocxFromPmJson } from "./pmToDocxPatch";
 import {
+  composeHeaderFooterParagraphsWithPageNumberRule,
   parseHeaderFooterTextToSpecs,
   patchHeaderFooterXmlFromRichParagraphs,
 } from "./headerFooterPatch";
-import { sectionSettings, updateSectionSettings, type PageObjectParagraph } from "../documentLayout/semantics";
+import {
+  resolvePageNumberSlot,
+  sectionSettings,
+  updateSectionSettings,
+  type PageNumberRule,
+  type PageObjectParagraph,
+} from "../documentLayout/semantics";
 import {
   headerFooterPartToTipTapDoc,
   tipTapDocToHeaderFooterResult,
@@ -262,5 +269,67 @@ describe("Header/Footer & Page Number persistence + Insert gallery presets", () 
     const savedFooter = await outZip.file("word/footer1.xml")?.async("string");
     expect(savedFooter).toContain('w:ascii="Arial"');
     expect(savedFooter).toContain("<w:r><w:tab/></w:r>");
+  });
+
+  it("decouples declarative PageNumberRule (odd/even mirroring, skipFirstPage, independent font) from footer text and compiles multi-variant OOXML", async () => {
+    const rule: PageNumberRule = {
+      enabled: true,
+      placement: "footer-outside",
+      template: "第 {PAGE} 页 / 共 {NUMPAGES} 页",
+      skipFirstPage: true,
+      style: { fontFamily: "Arial", fontSizePt: 10, bold: true, colorHex: "#1D4ED8" },
+    };
+
+    // 第 1 页（首页跳过）→ null；第 2 页（偶数页外侧）→ left；第 3 页（奇数页外侧）→ right
+    expect(resolvePageNumberSlot(rule, { pageNumber: 1, isFirstPage: true })).toBeNull();
+    expect(resolvePageNumberSlot(rule, { pageNumber: 2, isFirstPage: false })).toEqual({
+      zone: "footer",
+      align: "left",
+      separateLine: false,
+    });
+    expect(resolvePageNumberSlot(rule, { pageNumber: 3, isFirstPage: false })).toEqual({
+      zone: "footer",
+      align: "right",
+      separateLine: false,
+    });
+
+    const baseFooter: PageObjectParagraph[] = [
+      { align: "left", runs: [{ text: "房屋租赁合同", bold: false, italic: false, fontFamily: "SimSun", fontSizePt: 9 }] },
+    ];
+    const oddCompiled = composeHeaderFooterParagraphsWithPageNumberRule(baseFooter, rule, "default", "footer");
+    const evenCompiled = composeHeaderFooterParagraphsWithPageNumberRule(baseFooter, rule, "even", "footer");
+    const firstCompiled = composeHeaderFooterParagraphsWithPageNumberRule(baseFooter, rule, "first", "footer");
+
+    // 奇数页：左文 + Tab + 右页码
+    expect(oddCompiled[0].runs[0].text).toBe("房屋租赁合同");
+    expect(oddCompiled[0].runs[1].tab).toBe(true);
+    expect(oddCompiled[0].runs.some((r) => r.field === "page" && r.fontFamily === "Arial" && r.bold)).toBe(true);
+    // 偶数页：左页码 + Tab + 右文（自动镜像！）
+    expect(evenCompiled[0].runs[0].text).toBe("第 ");
+    expect(evenCompiled[0].runs.some((r) => r.tab)).toBe(true);
+    expect(evenCompiled[0].runs[evenCompiled[0].runs.length - 1].text).toBe("房屋租赁合同");
+    // 首页：仅保留页脚正文，无页码
+    expect(firstCompiled[0].runs).toHaveLength(1);
+    expect(firstCompiled[0].runs[0].text).toBe("房屋租赁合同");
+
+    // 写回 DOCX：同时落盘 footer1.xml + footerEven.xml + footerFirst.xml + settings.xml(<w:evenAndOddHeaders/>)
+    const baseBytes = await buildPlainDocx();
+    const parsed = await parseDocx(baseBytes);
+    const pmDoc = docxModelToPmJson(parsed);
+    const patched = await patchDocxFromPmJson(baseBytes, pmDoc, {
+      pageSetup: { titlePage: true, evenAndOddHeaders: true, pageNumberFormat: "decimal", pageNumberStart: 1 },
+      headerFooterOverrides: {
+        "word/footer1.xml": { kind: "footer", paragraphs: [], richParagraphs: oddCompiled },
+        "word/footerEven.xml": { kind: "footer", paragraphs: [], richParagraphs: evenCompiled },
+        "word/footerFirst.xml": { kind: "footer", paragraphs: [], richParagraphs: firstCompiled },
+      },
+    });
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const settingsXml = await outZip.file("word/settings.xml")?.async("string");
+    const docXml = await outZip.file("word/document.xml")?.async("string");
+    expect(settingsXml).toContain("<w:evenAndOddHeaders/>");
+    expect(docXml).toContain('<w:footerReference w:type="even"');
+    expect(docXml).toContain('<w:footerReference w:type="first"');
+    expect(await outZip.file("word/footerEven.xml")?.async("string")).toContain("<w:r><w:tab/></w:r>");
   });
 });

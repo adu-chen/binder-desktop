@@ -5,6 +5,8 @@ import type {
   DocumentLayoutMetadata,
   HeaderFooterContent,
   HeaderFooterVariants,
+  PageNumberRule,
+  ResolvedPageNumberSlot,
 } from "./semantics";
 export interface PartHeights {
   header: number;
@@ -116,6 +118,87 @@ export function populatePageObject(
     }
     target.append(line);
   }
+}
+
+/**
+ * 独立页码规则层渲染器：与页眉/页脚富文本正文完全解耦。
+ * - 自动按奇偶页镜像（外侧/内侧）或固定位置渲染，不覆盖已有正文；
+ * - 若同区域已有正文，自动采用 Flex 两端避让（左文右码 / 左码右文）或独立底行居中；
+ * - 页码独立应用自身的字体、字号、粗斜与颜色。
+ */
+export function appendAutoPageNumberToStrip(
+  strip: HTMLElement,
+  rule: PageNumberRule,
+  slot: ResolvedPageNumberSlot,
+  pageNumber: string,
+  totalPages: number,
+): void {
+  const numEl = document.createElement("span");
+  numEl.className = "ed-auto-pagenum";
+  numEl.dataset.autoPageNum = "1";
+  numEl.style.whiteSpace = "nowrap";
+  numEl.style.flexShrink = "0";
+  const st = rule.style;
+  if (st?.fontFamily) numEl.style.fontFamily = st.fontFamily;
+  if (st?.fontSizePt && Number.isFinite(st.fontSizePt)) numEl.style.fontSize = `${st.fontSizePt}pt`;
+  if (st?.bold) numEl.style.fontWeight = "700";
+  if (st?.italic) numEl.style.fontStyle = "italic";
+  if (st?.colorHex) numEl.style.color = st.colorHex.startsWith("#") ? st.colorHex : `#${st.colorHex}`;
+  numEl.textContent = expandHeaderFooterTokens(rule.template || "{PAGE}", pageNumber, totalPages);
+
+  const hasContent = Boolean(strip.textContent?.trim());
+  if (!hasContent) {
+    strip.textContent = "";
+    const wrap = document.createElement("div");
+    wrap.style.width = "100%";
+    wrap.style.textAlign = slot.align;
+    wrap.append(numEl);
+    strip.append(wrap);
+    return;
+  }
+
+  if (slot.separateLine) {
+    const line = document.createElement("div");
+    line.className = "ed-auto-pagenum-line";
+    line.style.width = "100%";
+    line.style.textAlign = slot.align;
+    line.style.marginTop = "2px";
+    line.append(numEl);
+    strip.append(line);
+    return;
+  }
+
+  // 同行已有正文：把现有正文包入弹性容器，与独立页码槽位自动分栏避让（支持左文右码 / 左码右文 / 居中）
+  const existingNodes = Array.from(strip.childNodes);
+  const contentWrap = document.createElement("div");
+  contentWrap.className = "ed-hf-content-slot";
+  contentWrap.style.flex = "1 1 auto";
+  contentWrap.style.minWidth = "0";
+  for (const n of existingNodes) contentWrap.append(n);
+
+  const row = document.createElement("div");
+  row.className = "ed-hf-split-row";
+  row.style.display = "flex";
+  row.style.alignItems = "baseline";
+  row.style.justifyContent = "space-between";
+  row.style.gap = "12px";
+  row.style.width = "100%";
+
+  if (slot.align === "left") {
+    contentWrap.style.textAlign = "right";
+    row.append(numEl, contentWrap);
+  } else if (slot.align === "right") {
+    contentWrap.style.textAlign = "left";
+    row.append(contentWrap, numEl);
+  } else {
+    // 居中页码且已有正文时，正文置左，页码居中，右侧占位对称
+    contentWrap.style.textAlign = "left";
+    const spacer = document.createElement("span");
+    spacer.style.flex = "1 1 0";
+    numEl.style.textAlign = "center";
+    row.append(contentWrap, numEl, spacer);
+  }
+  strip.append(row);
 }
 
 /** Measure actual supported page objects at 100%; never estimate from character count. */
