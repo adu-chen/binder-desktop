@@ -10452,125 +10452,162 @@ div[data-type="callout"].ProseMirror-selectednode {
   margin-bottom: 4px;
 }
 
-/* WPS 风格「脚注和尾注」设置弹窗 */
-.ed-note-settings-modal {
-  width: 440px;
-  max-width: calc(100vw - 32px);
-}
-.ed-note-settings-body {
-  padding: 14px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.ed-note-settings-sec {
+/* 引用工具坞：脚注/尾注设置下拉 & 全部注释筛选下拉 */
+.ed-note-dock-menu {
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-.ed-note-settings-sec + .ed-note-settings-sec {
-  padding-top: 12px;
-  border-top: 1px solid var(--rule, #e5e7eb);
-}
-.ed-note-settings-sec-title {
   font-size: 12px;
-  font-weight: 600;
   color: var(--ink-2, #334155);
 }
-.ed-note-settings-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.ed-note-settings-menu {
+  width: 272px;
 }
-.ed-note-settings-row {
+.ed-note-list-menu {
+  width: 288px;
+}
+.ed-note-dock-sec-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3, #64748b);
+}
+.ed-note-dock-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 12.5px;
-  color: var(--ink-2, #334155);
-}
-.ed-note-settings-label {
-  flex: 0 0 84px;
-  color: var(--ink-3, #64748b);
-}
-.ed-note-settings-static {
-  flex: 1;
-  font-size: 12px;
-  color: var(--ink-3, #64748b);
-}
-.ed-note-settings-select {
-  flex: 1;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--rule, #cbd5e1);
-  border-radius: 5px;
-  background: var(--bg-surface, #ffffff);
-  color: var(--ink, #0f172a);
-  font-size: 12px;
-}
-.ed-note-settings-inline {
-  flex: 1;
-  display: flex;
-  align-items: center;
   gap: 8px;
 }
-.ed-note-settings-start {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
+.ed-note-dock-row > span {
+  flex: 0 0 64px;
   color: var(--ink-3, #64748b);
+  font-size: 11.5px;
 }
-.ed-note-settings-start input {
-  width: 52px;
-  height: 28px;
+.ed-note-dock-row select {
+  flex: 1;
+  min-width: 0;
+  height: 25px;
   padding: 0 6px;
   border: 1px solid var(--rule, #cbd5e1);
-  border-radius: 5px;
+  border-radius: 4px;
   background: var(--bg-surface, #ffffff);
   color: var(--ink, #0f172a);
-  font-size: 12px;
+  font-size: 11.5px;
 }
-.ed-note-settings-checks {
+.ed-note-dock-inline {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 5px;
+}
+.ed-note-dock-inline input[type="number"] {
+  width: 44px;
+  height: 25px;
+  padding: 0 5px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink, #0f172a);
+  font-size: 11.5px;
+}
+.ed-note-dock-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   padding-top: 2px;
 }
-.ed-note-settings-check {
+.ed-note-dock-check {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
-  color: var(--ink-2, #334155);
-  cursor: pointer;
-}
-.ed-note-settings-convert-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.ed-note-settings-btn {
-  padding: 5px 10px;
   font-size: 12px;
-  border: 1px solid var(--rule, #cbd5e1);
-  border-radius: 5px;
-  background: var(--bg-surface, #ffffff);
   color: var(--ink-2, #334155);
   cursor: pointer;
 }
-.ed-note-settings-btn:hover:not(:disabled) {
+.ed-note-filter-tabs {
+  display: flex;
+  gap: 4px;
+}
+.ed-note-filter-tab {
+  flex: 1;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-3, #64748b);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ed-note-filter-tab.is-active {
   border-color: var(--rust, #c2410c);
   color: var(--rust, #c2410c);
+  background: color-mix(in srgb, var(--rust, #c2410c) 8%, #ffffff);
+  font-weight: 600;
 }
-.ed-note-settings-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.ed-note-settings-notice {
+.ed-note-filter-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink, #0f172a);
   font-size: 11.5px;
-  color: #15803d;
+}
+.ed-note-dropdown-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ed-note-dropdown-empty {
+  padding: 14px 8px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--ink-4, #94a3b8);
+}
+.ed-note-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-2, #334155);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.ed-note-dropdown-item:hover {
+  background: rgba(29, 78, 216, 0.08);
+}
+.ed-note-dropdown-badge {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.ed-note-dropdown-badge.is-footnote {
+  background: rgba(29, 78, 216, 0.1);
+  color: #1d4ed8;
+}
+.ed-note-dropdown-badge.is-endnote {
+  background: rgba(126, 34, 206, 0.1);
+  color: #7e22ce;
+}
+.ed-note-dropdown-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ed-live-note-edit-row {
   display: flex;

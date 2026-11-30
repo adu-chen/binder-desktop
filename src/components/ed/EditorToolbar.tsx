@@ -62,6 +62,7 @@ import {
   detectRibbonContext,
   type ContextualRibbonTab,
 } from "./RibbonContextualTabs";
+import type { NoteConvertAction, NoteDropdownItem, NoteSettings } from "./noteSettings";
 import {
   BUILTIN_DOCX_STYLES,
   DOCUMENT_THEMES,
@@ -569,10 +570,9 @@ const COMMON_FONT_FAMILIES = [
 ] as const;
 type ExportFormat = "pdf" | "docx" | "html" | "md" | "txt";
 type RegularRibbonTab = "start" | "insert" | "page" | "references" | "review" | "view";
-type PanelRibbonTab = "notes" | "comments" | "qualityCheck";
+type PanelRibbonTab = "comments" | "qualityCheck";
 type RibbonTab = RegularRibbonTab | ContextualRibbonTab | PanelRibbonTab;
 const AUTO_HIDE_PANEL_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
-  "notes",
   "comments",
   "qualityCheck",
 ]);
@@ -589,7 +589,6 @@ const CONTEXTUAL_RIBBON_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
   "shapeFormat",
   "chartFormat",
   "headerFooter",
-  "notes",
   "comments",
   "qualityCheck",
 ]);
@@ -1106,11 +1105,14 @@ export function EditorToolbar({
   exportTargets = [],
   onExport,
   onOpenExternal,
-  onOpenNotesPanel,
   onInsertNote,
   onNavigateNote,
   onShowNotesArea,
-  onOpenNoteSettings,
+  noteSettings,
+  onUpdateNoteSettings,
+  onConvertNotes,
+  noteItems,
+  onJumpToNoteAnchor,
   onOpenQualityCheck,
   onOpenCommentsPanel,
   activePanel = null,
@@ -1174,11 +1176,14 @@ export function EditorToolbar({
   exportTargets?: ExportFormat[];
   onExport?: (format: ExportFormat) => Promise<{ ok: boolean; message?: string }>;
   onOpenExternal?: () => Promise<{ ok: boolean; message?: string }>;
-  onOpenNotesPanel?: () => void;
   onInsertNote?: (kind: "footnote" | "endnote") => void;
   onNavigateNote?: (kind: "footnote" | "endnote", dir: "next" | "prev") => void;
   onShowNotesArea?: () => void;
-  onOpenNoteSettings?: () => void;
+  noteSettings?: NoteSettings;
+  onUpdateNoteSettings?: (next: NoteSettings) => void;
+  onConvertNotes?: (action: NoteConvertAction) => void;
+  noteItems?: NoteDropdownItem[];
+  onJumpToNoteAnchor?: (kind: "footnote" | "endnote", id: string) => void;
   onOpenQualityCheck?: () => void;
   onOpenCommentsPanel?: () => void;
   activePanel?: {
@@ -4930,11 +4935,6 @@ export function EditorToolbar({
                                 </RibbonMenu>
                               </div>
                             )}
-                            {isDocx && onOpenNotesPanel && (
-                              <div className="ed-rb-row">
-                                <RibbonMedButton icon="footnote" label="脚注/尾注" title="打开脚注与尾注编辑面板" onClick={onOpenNotesPanel} />
-                              </div>
-                            )}
                           </div>
                         </div>
                       </RibbonGroup>
@@ -5795,8 +5795,11 @@ export function EditorToolbar({
                     }}
                     onNavigateNote={onNavigateNote}
                     onShowNotesArea={onShowNotesArea}
-                    onOpenNoteSettings={onOpenNoteSettings}
-                    onOpenNotesPanel={onOpenNotesPanel}
+                    noteSettings={noteSettings}
+                    onUpdateNoteSettings={onUpdateNoteSettings}
+                    onConvertNotes={onConvertNotes}
+                    noteItems={noteItems}
+                    onJumpToNoteAnchor={onJumpToNoteAnchor}
                     onInsertLink={openLinkPopover}
                     onReplaceImage={() => {
                       localImageInputRef.current?.click();

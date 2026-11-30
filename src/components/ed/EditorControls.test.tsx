@@ -1725,8 +1725,8 @@ describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () =
             editFormat="html"
             paper="A4"
             activePanel={{
-              id: "notes",
-              label: "脚注尾注",
+              id: "qualityCheck",
+              label: "文档质检",
               content: panelContent,
               onClose,
             }}
@@ -1736,7 +1736,7 @@ describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () =
       );
 
       // 上下文标签出现且面板内容直接挂载在 Ribbon 内
-      expect(screen.getByRole("tab", { name: "脚注尾注" })).toBeTruthy();
+      expect(screen.getByRole("tab", { name: "文档质检" })).toBeTruthy();
       expect(screen.getByTestId("mock-ctx-panel")).toBeTruthy();
 
       // 未固定时点击正文区域自动隐藏

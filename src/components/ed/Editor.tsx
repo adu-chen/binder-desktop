@@ -107,15 +107,14 @@ import { openExternalUrl } from "../../services/prvService";
 import { type HeaderFooterKind } from "./HeaderFooterInlineBar";
 import { HeaderFooterRichEditor } from "./HeaderFooterRichEditor";
 import type { Editor as TipTapEditor } from "@tiptap/core";
-import { NotesEditorPanel } from "./NotesEditorPanel";
 import {
   DEFAULT_NOTE_SETTINGS,
-  FootnoteSettingsDialog,
   formatNoteOrdinal,
   noteSpacingForPreset,
   type NoteConvertAction,
+  type NoteDropdownItem,
   type NoteSettings,
-} from "./FootnoteSettingsDialog";
+} from "./noteSettings";
 import { QualityCheckPanel } from "./QualityCheckPanel";
 import { CommentsPanel } from "./CommentsPanel";
 import {
@@ -144,7 +143,6 @@ import {
   type NoteKind,
 } from "../../docxEngine/index";
 import { NOTE_PART_PATH } from "../../docxEngine/notes";
-import { formatPageNumber } from "../../documentLayout/semantics";
 import { getDocxV2StylesCss, updateDocxV2PmDoc } from "../../docxEngine/v2SessionStore";
 import { preparePrintInternalLinks } from "./printLinks";
 import { PasteOptionsChip } from "./PasteOptionsChip";
@@ -994,12 +992,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [hfEditorInstance, setHfEditorInstance] = useState<TipTapEditor | null>(null);
   const [hfSelectionTick, setHfSelectionTick] = useState(0);
   const [pageNumberSelected, setPageNumberSelected] = useState(false);
-  const [notesPanelOpen, setNotesPanelOpen] = useState(false);
-  const [focusedNote, setFocusedNote] = useState<{ kind: "footnote" | "endnote"; id?: string | null } | null>(null);
   const [liveNotes, setLiveNotes] = useState<{ footnote: NoteInfo[]; endnote: NoteInfo[] }>({ footnote: [], endnote: [] });
   const [inlineNoteEdit, setInlineNoteEdit] = useState<{ kind: NoteKind; id: string; draft: string } | null>(null);
   const [noteSettings, setNoteSettings] = useState<NoteSettings>(DEFAULT_NOTE_SETTINGS);
-  const [noteSettingsOpen, setNoteSettingsOpen] = useState(false);
   const [liveNoteBoxes, setLiveNoteBoxes] = useState<
     Array<{
       key: string;
@@ -1413,7 +1408,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       window.removeEventListener("resize", schedule);
       ed?.off("update", schedule);
     };
-  }, [liveNotes, editFormat, zoom, loadSeq, notesPanelOpen, noteSettings]);
+  }, [liveNotes, editFormat, zoom, loadSeq, noteSettings]);
 
   const focusInlineNoteOnPage = useCallback((kind: NoteKind, id: string, initialText?: string) => {
     const existing = liveNotes[kind].find((n) => n.id === id);
@@ -1515,8 +1510,35 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       focusInlineNoteOnPage("endnote", firstEn.id, firstEn.text);
       return;
     }
-    setNotesPanelOpen(true);
   }, [inlineNoteEdit, liveNoteBoxes, focusInlineNoteOnPage]);
+
+  const handleJumpToNoteAnchor = useCallback((kind: NoteKind, id: string) => {
+    const ed = editorInstanceRef.current;
+    if (!ed) return;
+    let targetPos: number | null = null;
+    ed.state.doc.descendants((node, pos) => {
+      if (targetPos !== null) return false;
+      if (node.type.name === "noteRef" && node.attrs?.kind === kind && String(node.attrs?.id ?? "") === id) {
+        targetPos = pos;
+        return false;
+      }
+      return true;
+    });
+    setInlineNoteEdit(null);
+    if (targetPos !== null) {
+      try {
+        const tr = ed.state.tr.setSelection(NodeSelection.create(ed.state.doc, targetPos)).scrollIntoView();
+        ed.view.dispatch(tr);
+        ed.view.focus();
+      } catch {
+        ed.chain().focus().setTextSelection(targetPos).run();
+      }
+    }
+    const anchorEl = zoomStageRef.current?.querySelector<HTMLElement>(
+      `[data-ooxml-note-ref="${kind}"][data-ooxml-note-id="${id}"]`,
+    );
+    anchorEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, []);
 
   const handleApplyNoteSettings = useCallback((next: NoteSettings) => {
     setNoteSettings(next);
@@ -3881,24 +3903,32 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onInsertNote={editFormat === "html" ? handleInsertNote : undefined}
         onNavigateNote={editFormat === "html" ? handleNavigateNote : undefined}
         onShowNotesArea={editFormat === "html" ? handleShowNotesArea : undefined}
-        onOpenNoteSettings={editFormat === "html" ? () => setNoteSettingsOpen(true) : undefined}
-        onOpenNotesPanel={editFormat === "html" ? () => {
-          setNotesPanelOpen((v) => {
-            const next = !v;
-            if (next) {
-              setCommentsPanelOpen(false);
-              setQcPanelOpen(false);
-            } else {
-              setFocusedNote(null);
-            }
-            return next;
-          });
-        } : undefined}
+        noteSettings={noteSettings}
+        onUpdateNoteSettings={editFormat === "html" ? handleApplyNoteSettings : undefined}
+        onConvertNotes={editFormat === "html" ? handleConvertNotes : undefined}
+        noteItems={
+          editFormat === "html"
+            ? ([
+                ...liveNotes.footnote.map((n, idx): NoteDropdownItem => ({
+                  kind: "footnote",
+                  id: n.id,
+                  label: formatNoteOrdinal(idx + 1, noteSettings.footnoteFormat, noteSettings.footnoteStartAt),
+                  text: n.text,
+                })),
+                ...liveNotes.endnote.map((n, idx): NoteDropdownItem => ({
+                  kind: "endnote",
+                  id: n.id,
+                  label: formatNoteOrdinal(idx + 1, noteSettings.endnoteFormat, noteSettings.endnoteStartAt),
+                  text: n.text,
+                })),
+              ])
+            : undefined
+        }
+        onJumpToNoteAnchor={editFormat === "html" ? handleJumpToNoteAnchor : undefined}
         onOpenQualityCheck={editFormat === "html" ? () => {
           setQcPanelOpen((v) => {
             const next = !v;
             if (next) {
-              setNotesPanelOpen(false);
               setCommentsPanelOpen(false);
             }
             return next;
@@ -3908,7 +3938,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           setCommentsPanelOpen((v) => {
             const next = !v;
             if (next) {
-              setNotesPanelOpen(false);
               setQcPanelOpen(false);
             } else {
               setFocusedCommentId(null);
@@ -3918,51 +3947,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         } : undefined}
         activePanel={
           openPath && editFormat === "html"
-            ? notesPanelOpen
+            ? commentsPanelOpen
               ? {
-                  id: "notes",
-                  label: "脚注尾注",
+                  id: "comments",
+                  label: "批注",
                   onClose: () => {
-                    setNotesPanelOpen(false);
-                    setFocusedNote(null);
+                    setCommentsPanelOpen(false);
+                    setFocusedCommentId(null);
                   },
-                  content: (
-                    <NotesEditorPanel
-                      relPath={openPath}
-                      focusedNote={focusedNote}
-                      onNotesChange={(next) => setLiveNotes(next)}
-                      onDirty={() => edStore.setTabState(openPath, "dirty")}
-                      onInsertAnchor={(id, kind) => {
-                        if (!editor) return;
-                        const num = Number.parseInt(id, 10);
-                        const displayLabel =
-                          kind === "endnote" && Number.isFinite(num) && num > 0
-                            ? formatPageNumber(num, "lowerRoman")
-                            : id;
-                        if (editor.schema.nodes.noteRef) {
-                          editor.chain().focus().insertContent({
-                            type: "noteRef",
-                            attrs: { kind, id, label: displayLabel },
-                          }).run();
-                        } else {
-                          editor.chain().focus().insertContent(`<sup>[${displayLabel}]</sup>`).run();
-                        }
-                      }}
-                      onClose={() => {
-                        setNotesPanelOpen(false);
-                        setFocusedNote(null);
-                      }}
-                    />
-                  ),
-                }
-              : commentsPanelOpen
-                ? {
-                    id: "comments",
-                    label: "批注",
-                    onClose: () => {
-                      setCommentsPanelOpen(false);
-                      setFocusedCommentId(null);
-                    },
                     content: (
                       <CommentsPanel
                         relPath={openPath}
@@ -4136,7 +4128,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
               const rawIds = commentAnchorEl.getAttribute("data-comment-ids") ?? "";
               const firstId = rawIds.split(",").map((s) => s.trim()).filter(Boolean)[0] ?? null;
               if (firstId) {
-                setNotesPanelOpen(false);
                 setQcPanelOpen(false);
                 setFocusedCommentId(firstId);
                 setCommentsPanelOpen(true);
@@ -4616,16 +4607,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onDismiss={dismissAssist}
         isKeyboardScope={isAssistKeyboardScope}
       />
-      {noteSettingsOpen && (
-        <FootnoteSettingsDialog
-          settings={noteSettings}
-          footnoteCount={liveNotes.footnote.length}
-          endnoteCount={liveNotes.endnote.length}
-          onApply={handleApplyNoteSettings}
-          onConvert={handleConvertNotes}
-          onClose={() => setNoteSettingsOpen(false)}
-        />
-      )}
       {ctxMenu && ctxMenuItems && (
         <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />
       )}

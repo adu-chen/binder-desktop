@@ -62,6 +62,17 @@ import {
 } from "./FunctionPlotDialog";
 import { RibbonDropdown, RibbonMenu } from "./EditorToolbar";
 import {
+  DEFAULT_NOTE_SETTINGS,
+  NOTE_NUMBER_FORMAT_OPTIONS,
+  filterNoteDropdownItems,
+  type FootnotePosition,
+  type NoteConvertAction,
+  type NoteDropdownItem,
+  type NoteNumberFormat,
+  type NoteSettings,
+  type NoteSpacingPreset,
+} from "./noteSettings";
+import {
   SHAPE_PRESET_OPTIONS,
   SHAPE_STYLE_PRESETS,
   type ShapeAlign,
@@ -3283,6 +3294,310 @@ function PageNumberFormatTab({
   );
 }
 
+function ReferencesNotesDock({
+  onInsertNote,
+  onNavigateNote,
+  onShowNotesArea,
+  noteSettings = DEFAULT_NOTE_SETTINGS,
+  onUpdateNoteSettings,
+  onConvertNotes,
+  noteItems = [],
+  onJumpToNoteAnchor,
+}: {
+  onInsertNote: (kind: "footnote" | "endnote") => void;
+  onNavigateNote?: (kind: "footnote" | "endnote", dir: "next" | "prev") => void;
+  onShowNotesArea?: () => void;
+  noteSettings?: NoteSettings;
+  onUpdateNoteSettings?: (next: NoteSettings) => void;
+  onConvertNotes?: (action: NoteConvertAction) => void;
+  noteItems?: NoteDropdownItem[];
+  onJumpToNoteAnchor?: (kind: "footnote" | "endnote", id: string) => void;
+}) {
+  const [kindFilter, setKindFilter] = useState<"all" | "footnote" | "endnote">("all");
+  const [query, setQuery] = useState("");
+  const fnCount = noteItems.filter((n) => n.kind === "footnote").length;
+  const enCount = noteItems.filter((n) => n.kind === "endnote").length;
+  const filteredItems = filterNoteDropdownItems(noteItems, kindFilter, query);
+
+  const patchSettings = (patch: Partial<NoteSettings>) => {
+    onUpdateNoteSettings?.({ ...noteSettings, ...patch });
+  };
+
+  return (
+    <CtxGroup label="脚注与尾注">
+      <div className="ed-rb-row">
+        <CtxBigBtn
+          icon="footnote"
+          label="插入脚注"
+          title="在光标处插入脚注并跳至页底编辑"
+          onClick={() => onInsertNote("footnote")}
+        />
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="endnote"
+              label="插入尾注"
+              title="在光标处插入尾注并跳至文末编辑"
+              onClick={() => onInsertNote("endnote")}
+            />
+            {onNavigateNote && (
+              <RibbonMenu icon="jump" label="下一条" title="在文档中的脚注或尾注之间顺序跳转">
+                <div className="ed-rb-menu-list">
+                  <button
+                    type="button"
+                    className="ed-rb-menu-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onNavigateNote("footnote", "next")}
+                  >
+                    下一条脚注
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-rb-menu-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onNavigateNote("footnote", "prev")}
+                  >
+                    上一条脚注
+                  </button>
+                  <div className="ed-rb-menu-divider" />
+                  <button
+                    type="button"
+                    className="ed-rb-menu-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onNavigateNote("endnote", "next")}
+                  >
+                    下一条尾注
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-rb-menu-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onNavigateNote("endnote", "prev")}
+                  >
+                    上一条尾注
+                  </button>
+                </div>
+              </RibbonMenu>
+            )}
+            <RibbonMenu
+              icon="field"
+              label={noteItems.length > 0 ? `全部注释(${noteItems.length})` : "全部注释"}
+              title="按条件筛选文档中的脚注与尾注，点击跳转到正文引用位置"
+            >
+              <div className="ed-note-dock-menu ed-note-list-menu" onClick={(e) => e.stopPropagation()}>
+                <div className="ed-note-filter-tabs" role="tablist" aria-label="注释类型筛选">
+                  <button
+                    type="button"
+                    className={`ed-note-filter-tab${kindFilter === "all" ? " is-active" : ""}`}
+                    onClick={() => setKindFilter("all")}
+                  >
+                    全部 ({noteItems.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`ed-note-filter-tab${kindFilter === "footnote" ? " is-active" : ""}`}
+                    onClick={() => setKindFilter("footnote")}
+                  >
+                    脚注 ({fnCount})
+                  </button>
+                  <button
+                    type="button"
+                    className={`ed-note-filter-tab${kindFilter === "endnote" ? " is-active" : ""}`}
+                    onClick={() => setKindFilter("endnote")}
+                  >
+                    尾注 ({enCount})
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  className="ed-note-filter-input"
+                  aria-label="筛选注释内容"
+                  placeholder="输入编号或关键词筛选…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <div className="ed-note-dropdown-list">
+                  {filteredItems.length === 0 ? (
+                    <div className="ed-note-dropdown-empty">
+                      {noteItems.length === 0 ? "当前文档暂无脚注或尾注" : "无匹配注释"}
+                    </div>
+                  ) : (
+                    filteredItems.map((item) => (
+                      <button
+                        key={`${item.kind}-${item.id}`}
+                        type="button"
+                        className="ed-note-dropdown-item"
+                        title="点击跳转到正文中的引用位置"
+                        onClick={() => onJumpToNoteAnchor?.(item.kind, item.id)}
+                      >
+                        <span className={`ed-note-dropdown-badge is-${item.kind}`}>
+                          {item.kind === "footnote" ? "脚" : "尾"} {item.label}
+                        </span>
+                        <span className="ed-note-dropdown-text">{item.text || "(空内容)"}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            </RibbonMenu>
+          </div>
+          <div className="ed-rb-row">
+            {onShowNotesArea && (
+              <CtxMedBtn
+                icon="read"
+                label="显示备注"
+                title="定位到当前页面的脚注或文档尾注编辑区"
+                onClick={onShowNotesArea}
+              />
+            )}
+            {onUpdateNoteSettings && (
+              <RibbonMenu icon="more" label="样式与线" title="设置脚注/尾注位置、分隔线、间距与编号格式">
+                <div className="ed-note-dock-menu ed-note-settings-menu" onClick={(e) => e.stopPropagation()}>
+                  <div className="ed-note-dock-sec-title">位置与分隔线</div>
+                  <label className="ed-note-dock-row">
+                    <span>脚注位置</span>
+                    <select
+                      aria-label="脚注位置"
+                      value={noteSettings.footnotePosition}
+                      onChange={(e) => patchSettings({ footnotePosition: e.target.value as FootnotePosition })}
+                    >
+                      <option value="pageBottom">页面底端</option>
+                      <option value="beneathText">文字下方</option>
+                    </select>
+                  </label>
+                  <label className="ed-note-dock-row">
+                    <span>与正文间距</span>
+                    <select
+                      aria-label="与正文间距"
+                      value={noteSettings.spacingPreset}
+                      onChange={(e) => patchSettings({ spacingPreset: e.target.value as NoteSpacingPreset })}
+                    >
+                      <option value="compact">紧凑</option>
+                      <option value="normal">标准</option>
+                      <option value="relaxed">宽松</option>
+                    </select>
+                  </label>
+                  <div className="ed-note-dock-checks">
+                    <label className="ed-note-dock-check">
+                      <input
+                        type="checkbox"
+                        checked={noteSettings.showFootnoteSeparator}
+                        onChange={(e) => patchSettings({ showFootnoteSeparator: e.target.checked })}
+                      />
+                      <span>显示脚注分隔线</span>
+                    </label>
+                    <label className="ed-note-dock-check">
+                      <input
+                        type="checkbox"
+                        checked={noteSettings.showEndnoteSeparator}
+                        onChange={(e) => patchSettings({ showEndnoteSeparator: e.target.checked })}
+                      />
+                      <span>显示尾注分隔线</span>
+                    </label>
+                  </div>
+
+                  <div className="ed-rb-menu-divider" />
+                  <div className="ed-note-dock-sec-title">编号格式</div>
+                  <div className="ed-note-dock-row">
+                    <span>脚注</span>
+                    <div className="ed-note-dock-inline">
+                      <select
+                        aria-label="脚注编号格式"
+                        value={noteSettings.footnoteFormat}
+                        onChange={(e) => patchSettings({ footnoteFormat: e.target.value as NoteNumberFormat })}
+                      >
+                        {NOTE_NUMBER_FORMAT_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={1}
+                        max={999}
+                        aria-label="脚注起始编号"
+                        title="脚注起始编号"
+                        value={noteSettings.footnoteStartAt}
+                        onChange={(e) => {
+                          const v = Number.parseInt(e.target.value, 10);
+                          patchSettings({ footnoteStartAt: Number.isFinite(v) && v >= 1 ? v : 1 });
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className="ed-note-dock-row">
+                    <span>尾注</span>
+                    <div className="ed-note-dock-inline">
+                      <select
+                        aria-label="尾注编号格式"
+                        value={noteSettings.endnoteFormat}
+                        onChange={(e) => patchSettings({ endnoteFormat: e.target.value as NoteNumberFormat })}
+                      >
+                        {NOTE_NUMBER_FORMAT_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={1}
+                        max={999}
+                        aria-label="尾注起始编号"
+                        title="尾注起始编号"
+                        value={noteSettings.endnoteStartAt}
+                        onChange={(e) => {
+                          const v = Number.parseInt(e.target.value, 10);
+                          patchSettings({ endnoteStartAt: Number.isFinite(v) && v >= 1 ? v : 1 });
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </RibbonMenu>
+            )}
+            {onConvertNotes && (
+              <RibbonMenu icon="resetSize" label="转换" title="脚注与尾注批量互转">
+                <div className="ed-rb-menu-list">
+                  <button
+                    type="button"
+                    className="ed-rb-menu-item"
+                    disabled={fnCount === 0}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onConvertNotes("footnotesToEndnotes")}
+                  >
+                    脚注全部转为尾注 ({fnCount})
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-rb-menu-item"
+                    disabled={enCount === 0}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onConvertNotes("endnotesToFootnotes")}
+                  >
+                    尾注全部转为脚注 ({enCount})
+                  </button>
+                  <div className="ed-rb-menu-divider" />
+                  <button
+                    type="button"
+                    className="ed-rb-menu-item"
+                    disabled={fnCount === 0 && enCount === 0}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onConvertNotes("swapAll")}
+                  >
+                    脚注与尾注互换
+                  </button>
+                </div>
+              </RibbonMenu>
+            )}
+          </div>
+        </div>
+      </div>
+    </CtxGroup>
+  );
+}
+
 export interface RibbonContextualPanelsProps {
   activeRibbon: string;
   editor: Editor;
@@ -3292,8 +3607,11 @@ export interface RibbonContextualPanelsProps {
   onInsertNote: (kind: "footnote" | "endnote") => void;
   onNavigateNote?: (kind: "footnote" | "endnote", dir: "next" | "prev") => void;
   onShowNotesArea?: () => void;
-  onOpenNoteSettings?: () => void;
-  onOpenNotesPanel?: () => void;
+  noteSettings?: NoteSettings;
+  onUpdateNoteSettings?: (next: NoteSettings) => void;
+  onConvertNotes?: (action: NoteConvertAction) => void;
+  noteItems?: NoteDropdownItem[];
+  onJumpToNoteAnchor?: (kind: "footnote" | "endnote", id: string) => void;
   onInsertLink: () => void;
   onReplaceImage: () => void;
   onEditFnPlot: (pos: number, spec: FunctionPlotSpec) => void;
@@ -3368,8 +3686,11 @@ export function RibbonContextualPanels({
   onInsertNote,
   onNavigateNote,
   onShowNotesArea,
-  onOpenNoteSettings,
-  onOpenNotesPanel,
+  noteSettings,
+  onUpdateNoteSettings,
+  onConvertNotes,
+  noteItems,
+  onJumpToNoteAnchor,
   onInsertLink,
   onReplaceImage,
   onEditFnPlot,
@@ -3476,91 +3797,16 @@ export function RibbonContextualPanels({
             </div>
           </div>
         </CtxGroup>
-        <CtxGroup label="脚注与尾注">
-          <div className="ed-rb-row">
-            <CtxBigBtn
-              icon="footnote"
-              label="插入脚注"
-              title="在光标处插入脚注并跳至页底编辑"
-              onClick={() => onInsertNote("footnote")}
-            />
-            <div className="ed-rb-stack">
-              <div className="ed-rb-row">
-                <CtxMedBtn
-                  icon="endnote"
-                  label="插入尾注"
-                  title="在光标处插入尾注并跳至文末编辑"
-                  onClick={() => onInsertNote("endnote")}
-                />
-                {onNavigateNote && (
-                  <RibbonMenu icon="jump" label="下一条" title="在文档中的脚注或尾注之间顺序跳转">
-                    <div className="ed-rb-menu-list">
-                      <button
-                        type="button"
-                        className="ed-rb-menu-item"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => onNavigateNote("footnote", "next")}
-                      >
-                        下一条脚注
-                      </button>
-                      <button
-                        type="button"
-                        className="ed-rb-menu-item"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => onNavigateNote("footnote", "prev")}
-                      >
-                        上一条脚注
-                      </button>
-                      <div className="ed-rb-menu-divider" />
-                      <button
-                        type="button"
-                        className="ed-rb-menu-item"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => onNavigateNote("endnote", "next")}
-                      >
-                        下一条尾注
-                      </button>
-                      <button
-                        type="button"
-                        className="ed-rb-menu-item"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => onNavigateNote("endnote", "prev")}
-                      >
-                        上一条尾注
-                      </button>
-                    </div>
-                  </RibbonMenu>
-                )}
-              </div>
-              <div className="ed-rb-row">
-                {onShowNotesArea && (
-                  <CtxMedBtn
-                    icon="read"
-                    label="显示备注"
-                    title="定位到当前页面的脚注或文档尾注编辑区"
-                    onClick={onShowNotesArea}
-                  />
-                )}
-                {onOpenNoteSettings && (
-                  <CtxMedBtn
-                    icon="more"
-                    label="脚注设置"
-                    title="设置脚注/尾注位置、分隔线、编号格式与互转"
-                    onClick={onOpenNoteSettings}
-                  />
-                )}
-                {onOpenNotesPanel && (
-                  <CtxMedBtn
-                    icon="field"
-                    label="注释总览"
-                    title="打开右侧全部脚注与尾注列表面板"
-                    onClick={onOpenNotesPanel}
-                  />
-                )}
-              </div>
-            </div>
-          </div>
-        </CtxGroup>
+        <ReferencesNotesDock
+          onInsertNote={onInsertNote}
+          onNavigateNote={onNavigateNote}
+          onShowNotesArea={onShowNotesArea}
+          noteSettings={noteSettings}
+          onUpdateNoteSettings={onUpdateNoteSettings}
+          onConvertNotes={onConvertNotes}
+          noteItems={noteItems}
+          onJumpToNoteAnchor={onJumpToNoteAnchor}
+        />
         <CtxGroup label="题注与交叉引用">
           <div className="ed-rb-row">
             <CtxBigBtn icon="caption" label="图题注" title="插入图题注" onClick={() => onInsertCaption("figure")} />
