@@ -98,6 +98,7 @@ export {
 export {
   parseHeaderFooterTextToSpecs,
   patchHeaderFooterXml,
+  patchHeaderFooterXmlFromRichParagraphs,
   type HeaderFooterAlign,
   type HeaderFooterFieldKind,
   type HeaderFooterParagraphSpec,
@@ -112,6 +113,7 @@ export {
   getDocxV2Session,
   peekDocxV2PatchOptions,
   recordDocxV2HeaderFooterOverride,
+  recordDocxV2RichHeaderFooterOverride,
   recordDocxV2NoteOverride,
   recordDocxV2StyleOverride,
   setDocxV2BaseSession,

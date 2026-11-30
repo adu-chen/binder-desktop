@@ -4,8 +4,15 @@ import { parseDocx } from "./parse";
 import { readSections } from "./section";
 import { docxModelToPmJson } from "./docxToPmJson";
 import { patchDocxFromPmJson } from "./pmToDocxPatch";
-import { parseHeaderFooterTextToSpecs } from "./headerFooterPatch";
-import { sectionSettings, updateSectionSettings } from "../documentLayout/semantics";
+import {
+  parseHeaderFooterTextToSpecs,
+  patchHeaderFooterXmlFromRichParagraphs,
+} from "./headerFooterPatch";
+import { sectionSettings, updateSectionSettings, type PageObjectParagraph } from "../documentLayout/semantics";
+import {
+  headerFooterPartToTipTapDoc,
+  tipTapDocToHeaderFooterResult,
+} from "../components/ed/HeaderFooterRichEditor";
 import {
   CHART_GROUPS,
   EXTRA_SYMBOL_CATEGORIES,
@@ -184,5 +191,76 @@ describe("Header/Footer & Page Number persistence + Insert gallery presets", () 
     expect(stripPageNumberTokens("第 {PAGE} 页 / 共 {NUMPAGES} 页")).toBe("");
     expect(stripPageNumberTokens("- {PAGE} -")).toBe("");
     expect(stripPageNumberTokens("机密文件 第 {PAGE} 页")).toBe("机密文件");
+  });
+
+  it("round-trips rich header/footer sub-editor paragraphs with independent run fonts/colors, tabs, and multi-line OOXML", async () => {
+    const richParagraphs: PageObjectParagraph[] = [
+      {
+        align: "left",
+        runs: [
+          { text: "房屋租赁合同", bold: false, italic: false, fontFamily: "SimSun", fontSizePt: 9, colorHex: "#64748B" },
+          { text: "\t", bold: false, italic: false, tab: true },
+          { text: "", field: "page", bold: true, italic: false, fontFamily: "Arial", fontSizePt: 11, colorHex: "#1D4ED8" },
+          { text: " / ", bold: false, italic: false, fontFamily: "Arial", fontSizePt: 10, colorHex: "#475569" },
+          { text: "", field: "totalPages", bold: false, italic: false, fontFamily: "Arial", fontSizePt: 10, colorHex: "#475569" },
+        ],
+      },
+      {
+        align: "center",
+        runs: [
+          { text: "保密文件 · 禁止外传", bold: false, italic: true, underline: true, fontSizePt: 8.5, colorHex: "#94A3B8" },
+        ],
+      },
+    ];
+
+    const tipTapDoc = headerFooterPartToTipTapDoc({
+      part: "word/footer1.xml",
+      text: "",
+      pageNumber: true,
+      watermark: null,
+      paragraphs: richParagraphs,
+    });
+    const roundTripped = tipTapDocToHeaderFooterResult(tipTapDoc);
+    expect(roundTripped.hasPageNumber).toBe(true);
+    expect(roundTripped.paragraphs).toHaveLength(2);
+    expect(roundTripped.paragraphs[0].runs[0].fontFamily).toBe("SimSun");
+    expect(roundTripped.paragraphs[0].runs[0].fontSizePt).toBe(9);
+    expect(roundTripped.paragraphs[0].runs[1].tab).toBe(true);
+    expect(roundTripped.paragraphs[0].runs[2].field).toBe("page");
+    expect(roundTripped.paragraphs[0].runs[2].bold).toBe(true);
+    expect(roundTripped.paragraphs[0].runs[2].fontFamily).toBe("Arial");
+    expect(roundTripped.paragraphs[0].runs[2].fontSizePt).toBe(11);
+    expect(roundTripped.paragraphs[0].runs[2].colorHex).toBe("#1D4ED8");
+    expect(roundTripped.paragraphs[1].align).toBe("center");
+    expect(roundTripped.paragraphs[1].runs[0].underline).toBe(true);
+
+    const ftrXml = patchHeaderFooterXmlFromRichParagraphs(null, "footer", roundTripped.paragraphs, "top");
+    expect(ftrXml).toContain('<w:tab w:val="right" w:pos="9072"/>');
+    expect(ftrXml).toContain("<w:r><w:tab/></w:r>");
+    expect(ftrXml).toContain('w:ascii="SimSun"');
+    expect(ftrXml).toContain('w:ascii="Arial"');
+    expect(ftrXml).toContain('<w:sz w:val="22"/>');
+    expect(ftrXml).toContain('<w:color w:val="1D4ED8"/>');
+    expect(ftrXml).toContain('<w:fldSimple w:instr=" PAGE ">');
+    expect(ftrXml).toContain('<w:jc w:val="center"/>');
+    expect(ftrXml).toContain('<w:u w:val="single"/>');
+
+    const baseBytes = await buildPlainDocx();
+    const parsed = await parseDocx(baseBytes);
+    const pmDoc = docxModelToPmJson(parsed);
+    const patched = await patchDocxFromPmJson(baseBytes, pmDoc, {
+      headerFooterOverrides: {
+        "word/footer1.xml": {
+          kind: "footer",
+          paragraphs: [],
+          richParagraphs: roundTripped.paragraphs,
+          borderRule: "top",
+        },
+      },
+    });
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const savedFooter = await outZip.file("word/footer1.xml")?.async("string");
+    expect(savedFooter).toContain('w:ascii="Arial"');
+    expect(savedFooter).toContain("<w:r><w:tab/></w:r>");
   });
 });

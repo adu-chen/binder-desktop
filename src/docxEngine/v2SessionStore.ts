@@ -1,6 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import type { DocxStylePatch } from "./styleRegistry";
 import type { HeaderFooterParagraphSpec, HeaderFooterPartKind } from "./headerFooterPatch";
+import type { PageObjectParagraph } from "../documentLayout/semantics";
 import type { NoteKind } from "./notes";
 import type { NotePartOverrides } from "./notesPatch";
 import type { PatchDocxOptions } from "./pmToDocxPatch";
@@ -25,7 +26,12 @@ export interface DocxV2SessionEntry {
   styleOverrides: Record<string, DocxStylePatch>;
   headerFooterOverrides: Record<
     string,
-    { kind: HeaderFooterPartKind; paragraphs: readonly HeaderFooterParagraphSpec[] }
+    {
+      kind: HeaderFooterPartKind;
+      paragraphs: readonly HeaderFooterParagraphSpec[];
+      richParagraphs?: readonly PageObjectParagraph[];
+      borderRule?: "bottom" | "top";
+    }
   >;
   noteOverrides: Partial<Record<NoteKind, NotePartOverrides>>;
   comments: DocxV2CommentItem[];
@@ -128,6 +134,18 @@ export function recordDocxV2HeaderFooterOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   entry.headerFooterOverrides[partPath] = { kind, paragraphs };
+}
+
+export function recordDocxV2RichHeaderFooterOverride(
+  relPath: string,
+  partPath: string,
+  kind: HeaderFooterPartKind,
+  richParagraphs: readonly PageObjectParagraph[],
+  borderRule?: "bottom" | "top",
+): void {
+  const entry = sessions.get(relPath);
+  if (!entry) return;
+  entry.headerFooterOverrides[partPath] = { kind, paragraphs: [], richParagraphs, borderRule };
 }
 
 export function recordDocxV2NoteOverride(

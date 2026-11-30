@@ -105,6 +105,7 @@ import { HorizontalRulerBar, VerticalRuler } from "./RulerChrome";
 import type { TabStop } from "../../docxEngine/types";
 import { openExternalUrl } from "../../services/prvService";
 import { type HeaderFooterKind } from "./HeaderFooterInlineBar";
+import { HeaderFooterRichEditor } from "./HeaderFooterRichEditor";
 import { NotesEditorPanel } from "./NotesEditorPanel";
 import { QualityCheckPanel } from "./QualityCheckPanel";
 import { CommentsPanel } from "./CommentsPanel";
@@ -123,6 +124,7 @@ import {
 } from "./extensions/ColumnChart";
 import {
   getDocxV2Session,
+  recordDocxV2RichHeaderFooterOverride,
 } from "../../docxEngine/index";
 import { getDocxV2StylesCss, updateDocxV2PmDoc } from "../../docxEngine/v2SessionStore";
 import { preparePrintInternalLinks } from "./printLinks";
@@ -963,6 +965,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [pageObjectScope, setPageObjectScope] = useState<"section" | "shared">("section");
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const [hfEdit, setHfEdit] = useState<{ kind: HeaderFooterKind; pageNumber?: number } | null>(null);
+  const [hfBoxStyle, setHfBoxStyle] = useState<{ left: number; top: number; width: number; minHeight: number } | null>(null);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [focusedNote, setFocusedNote] = useState<{ kind: "footnote" | "endnote"; id?: string | null } | null>(null);
   const [qcPanelOpen, setQcPanelOpen] = useState(false);
@@ -1127,6 +1130,48 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const setZoom = (z: number) => {
     if (openPath) edViewPrefsStore.setZoom(openPath, z);
   };
+
+  useEffect(() => {
+    const stage = zoomStageRef.current;
+    if (!hfEdit || editFormat !== "html" || !stage) {
+      setHfBoxStyle(null);
+      return;
+    }
+    const clearMarks = () => {
+      stage.querySelectorAll<HTMLElement>("[data-hf-inline-editing]").forEach((el) => {
+        el.removeAttribute("data-hf-inline-editing");
+      });
+    };
+    const syncBox = () => {
+      clearMarks();
+      const strips = Array.from(stage.querySelectorAll<HTMLElement>(`[data-hf-kind="${hfEdit.kind}"]`));
+      const matched =
+        (hfEdit.pageNumber !== undefined
+          ? strips.find((el) => Number.parseInt(el.dataset.hfPage ?? "", 10) === hfEdit.pageNumber)
+          : undefined) ?? strips[0];
+      if (!matched) {
+        setHfBoxStyle(null);
+        return;
+      }
+      matched.setAttribute("data-hf-inline-editing", "1");
+      const stageRect = stage.getBoundingClientRect();
+      const stripRect = matched.getBoundingClientRect();
+      const scale = Math.max(0.25, zoom || 1);
+      setHfBoxStyle({
+        left: Math.round((stripRect.left - stageRect.left) / scale),
+        top: Math.round((stripRect.top - stageRect.top) / scale),
+        width: Math.max(200, Math.round(stripRect.width / scale)),
+        minHeight: Math.max(28, Math.round(stripRect.height / scale)),
+      });
+    };
+    const raf = window.requestAnimationFrame(syncBox);
+    window.addEventListener("resize", syncBox);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", syncBox);
+      clearMarks();
+    };
+  }, [hfEdit, editFormat, zoom, pageSetup?.headerDistanceMm, pageSetup?.footerDistanceMm]);
 
   /**
    * @GOV
@@ -3711,6 +3756,58 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           <div className="ed-docx-scaled-host" ref={zoomHostRef}>
             <div className="ed-docx-scaled-stage" ref={zoomStageRef}>
               <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
+              {hfEdit && hfBoxStyle && (() => {
+                const activeSec = pageSetup?.layout?.sections.find((s) => s.id === activeSectionId) ?? pageSetup?.layout?.sections[0];
+                const part = hfEdit.kind === "header"
+                  ? (activeSec?.headers[pageVariant] ?? null)
+                  : (activeSec?.footers[pageVariant] ?? null);
+                const totalPages = Math.max(
+                  1,
+                  zoomStageRef.current?.querySelectorAll("[data-hf-kind='header']").length || 1,
+                );
+                const pageLabel = String(hfEdit.pageNumber ?? 1);
+                return (
+                  <HeaderFooterRichEditor
+                    kind={hfEdit.kind}
+                    pageLabel={pageLabel}
+                    totalPages={totalPages}
+                    part={part}
+                    boxStyle={hfBoxStyle}
+                    onChange={({ paragraphs, plainText, hasPageNumber }) => {
+                      if (hfEdit.kind === "header") {
+                        updateActivePageSetup({
+                          headerParagraphs: paragraphs,
+                          headerText: plainText,
+                          showHeaderPageNumber: hasPageNumber,
+                        });
+                      } else {
+                        updateActivePageSetup({
+                          footerParagraphs: paragraphs,
+                          footerText: plainText,
+                          showPageNumber: hasPageNumber,
+                        });
+                      }
+                      if (openPath) {
+                        const isHeader = hfEdit.kind === "header";
+                        const partPath = part?.part
+                          || (isHeader
+                            ? (pageVariant === "first" ? "word/headerFirst.xml" : pageVariant === "even" ? "word/headerEven.xml" : "word/header1.xml")
+                            : (pageVariant === "first" ? "word/footerFirst.xml" : pageVariant === "even" ? "word/footerEven.xml" : "word/footer1.xml"));
+                        const hasRule = isHeader ? Boolean(pageSetup?.headerBorderRule) : Boolean(pageSetup?.footerBorderRule);
+                        recordDocxV2RichHeaderFooterOverride(
+                          openPath,
+                          partPath,
+                          hfEdit.kind,
+                          paragraphs,
+                          hasRule ? (isHeader ? "bottom" : "top") : undefined,
+                        );
+                      }
+                    }}
+                    onSwitchKind={(nextKind) => setHfEdit((prev) => ({ kind: nextKind, pageNumber: prev?.pageNumber }))}
+                    onClose={() => setHfEdit(null)}
+                  />
+                );
+              })()}
             </div>
           </div>
         ) : htmlSourceMode ? (

@@ -48,24 +48,71 @@ export function populatePageObject(
       (part.pageNumber && !hasPageToken ? ` ${pageNumber}` : "");
     return;
   }
-  for (const paragraph of part.paragraphs) {
-    const line = document.createElement("span");
-    line.style.display = "block";
-    line.style.textAlign =
-      part.align ??
-      (paragraph.align === "both" || paragraph.align === "distribute" ? "justify" : paragraph.align ?? "center");
-    for (const run of paragraph.runs) {
-      const span = document.createElement("span");
-      span.style.fontWeight = (part.bold || run.bold) ? "bold" : "";
-      span.style.fontStyle = (part.italic || run.italic) ? "italic" : "";
-      if (part.colorHex) span.style.color = part.colorHex;
-      span.textContent =
-        run.field === "page"
-          ? pageNumber
-          : run.field === "totalPages"
-            ? String(totalPages)
+  const today = new Date().toISOString().slice(0, 10);
+  const renderRunSpan = (run: NonNullable<HeaderFooterContent["paragraphs"]>[number]["runs"][number]): HTMLSpanElement => {
+    const span = document.createElement("span");
+    if (run.bold || part.bold) span.style.fontWeight = "700";
+    if (run.italic || part.italic) span.style.fontStyle = "italic";
+    if (run.underline) span.style.textDecoration = "underline";
+    if (run.fontFamily) span.style.fontFamily = run.fontFamily;
+    if (run.fontSizePt && Number.isFinite(run.fontSizePt)) span.style.fontSize = `${run.fontSizePt}pt`;
+    const color = run.colorHex ?? part.colorHex;
+    if (color) span.style.color = color.startsWith("#") ? color : `#${color}`;
+    span.textContent =
+      run.field === "page"
+        ? pageNumber
+        : run.field === "totalPages"
+          ? String(totalPages)
+          : run.field === "date"
+            ? today
             : expandHeaderFooterTokens(run.text, pageNumber, totalPages);
-      line.append(span);
+    return span;
+  };
+
+  for (const paragraph of part.paragraphs) {
+    const line = document.createElement("div");
+    line.style.width = "100%";
+    const hasTabs = paragraph.runs.some((r) => r.tab);
+    if (hasTabs) {
+      // 含制表位分栏符：2 段自动左/右两端对齐，3 段自动左/中/右三栏分布
+      const segments: Array<typeof paragraph.runs> = [[]];
+      for (const run of paragraph.runs) {
+        if (run.tab) {
+          segments.push([]);
+        } else {
+          segments[segments.length - 1].push(run);
+        }
+      }
+      line.style.display = "flex";
+      line.style.alignItems = "baseline";
+      line.style.justifyContent = "space-between";
+      line.style.gap = "8px";
+      segments.forEach((segRuns, segIdx) => {
+        const segEl = document.createElement("span");
+        segEl.style.display = "inline-block";
+        if (segments.length === 3 && segIdx === 1) {
+          segEl.style.textAlign = "center";
+          segEl.style.flex = "1";
+        } else if (segIdx === segments.length - 1) {
+          segEl.style.textAlign = "right";
+        } else {
+          segEl.style.textAlign = "left";
+        }
+        for (const run of segRuns) segEl.append(renderRunSpan(run));
+        line.append(segEl);
+      });
+    } else {
+      line.style.display = "block";
+      const rawAlign = paragraph.align ?? part.align ?? "center";
+      line.style.textAlign =
+        rawAlign === "both" || rawAlign === "distribute" ? "justify" : rawAlign;
+      if (paragraph.runs.length === 0) {
+        line.innerHTML = "&nbsp;";
+      } else {
+        for (const run of paragraph.runs) {
+          line.append(renderRunSpan(run));
+        }
+      }
     }
     target.append(line);
   }

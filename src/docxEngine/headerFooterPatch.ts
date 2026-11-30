@@ -1,6 +1,9 @@
+import type { PageObjectParagraph, PageObjectRun } from "../documentLayout/semantics";
+
 /**
  * 富内容页眉/页脚多段落与内置域 OOXML 补丁引擎（DOCX 2.0 Phase 4b）。
- * 支持多段文本、对齐方式、基础字体样式以及 {PAGE} / {NUMPAGES} / {DATE} 简单域。
+ * 支持多段文本、对齐方式、基础字体样式以及 {PAGE} / {NUMPAGES} / {DATE} 简单域，
+ * 以及独立富文本子编辑器产出的逐 Run 字体/字号/颜色/下划线与制表位分栏（左/中/右）。
  */
 
 export type HeaderFooterPartKind = "header" | "footer";
@@ -120,5 +123,93 @@ export function patchHeaderFooterXml(
     }
   }
 
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><${rootTag} xmlns:w="${W_NS}">${bodyXml}</${rootTag}>`;
+}
+
+function buildRichRunPropsXml(run: PageObjectRun): string {
+  const parts: string[] = [];
+  if (run.fontFamily) {
+    const fam = escapeXml(run.fontFamily.replace(/['"]/g, "").split(",")[0].trim());
+    if (fam) {
+      parts.push(`<w:rFonts w:ascii="${fam}" w:hAnsi="${fam}" w:eastAsia="${fam}"/>`);
+    }
+  }
+  if (run.bold) parts.push("<w:b/>");
+  if (run.italic) parts.push("<w:i/>");
+  if (run.underline) parts.push('<w:u w:val="single"/>');
+  const hex = normalizeHex6(run.colorHex ?? undefined);
+  if (hex) parts.push(`<w:color w:val="${hex}"/>`);
+  if (run.fontSizePt && Number.isFinite(run.fontSizePt) && run.fontSizePt > 0) {
+    const halfPt = Math.round(run.fontSizePt * 2);
+    parts.push(`<w:sz w:val="${halfPt}"/><w:szCs w:val="${halfPt}"/>`);
+  }
+  return parts.length ? `<w:rPr>${parts.join("")}</w:rPr>` : "";
+}
+
+function buildRichParagraphXml(
+  para: PageObjectParagraph,
+  borderRule?: "bottom" | "top",
+): string {
+  const pPrParts: string[] = [];
+  const hasTabs = para.runs.some((r) => r.tab);
+  if (hasTabs) {
+    const tabCount = para.runs.filter((r) => r.tab).length;
+    if (tabCount === 1) {
+      pPrParts.push('<w:tabs><w:tab w:val="right" w:pos="9072"/></w:tabs>');
+    } else {
+      pPrParts.push('<w:tabs><w:tab w:val="center" w:pos="4536"/><w:tab w:val="right" w:pos="9072"/></w:tabs>');
+    }
+  } else if (para.align && para.align !== "left") {
+    const jc = para.align === "justify" ? "both" : para.align;
+    pPrParts.push(`<w:jc w:val="${escapeXml(jc)}"/>`);
+  }
+  if (borderRule === "bottom" || borderRule === "top") {
+    pPrParts.push(`<w:pBdr><w:${borderRule} w:val="single" w:sz="6" w:space="4" w:color="94A3B8"/></w:pBdr>`);
+  }
+  const pPr = pPrParts.length ? `<w:pPr>${pPrParts.join("")}</w:pPr>` : "";
+  const runsXml = para.runs
+    .map((run) => {
+      if (run.tab) return "<w:r><w:tab/></w:r>";
+      const rPr = buildRichRunPropsXml(run);
+      if (run.field === "page" || run.field === "totalPages" || run.field === "date") {
+        const instr = run.field === "page" ? "PAGE" : run.field === "totalPages" ? "NUMPAGES" : "DATE";
+        const placeholder = run.field === "date" ? "2026-01-01" : "1";
+        return `<w:fldSimple w:instr=" ${instr} "><w:r>${rPr}<w:t>${placeholder}</w:t></w:r></w:fldSimple>`;
+      }
+      if (!run.text) return "";
+      return `<w:r>${rPr}<w:t xml:space="preserve">${escapeXml(run.text)}</w:t></w:r>`;
+    })
+    .join("");
+  return `<w:p>${pPr}${runsXml}</w:p>`;
+}
+
+/** 将独立富文本子编辑器产出的 PageObjectParagraph[] 写回 OOXML 页眉/页脚 XML（支持逐 Run 字体/字号/颜色与 Tab 分栏）。 */
+export function patchHeaderFooterXmlFromRichParagraphs(
+  baseXml: string | null,
+  kind: HeaderFooterPartKind,
+  paragraphs: readonly PageObjectParagraph[],
+  borderRule?: "bottom" | "top",
+): string {
+  const rootTag = kind === "header" ? "w:hdr" : "w:ftr";
+  const bodyXml = paragraphs.length
+    ? paragraphs
+        .map((p, idx) =>
+          buildRichParagraphXml(
+            p,
+            borderRule && idx === (borderRule === "top" ? 0 : paragraphs.length - 1) ? borderRule : undefined,
+          ),
+        )
+        .join("")
+    : "<w:p/>";
+
+  if (baseXml) {
+    const openMatch = new RegExp(`<${rootTag}\\b[^>]*>`).exec(baseXml);
+    const closeIdx = baseXml.lastIndexOf(`</${rootTag}>`);
+    if (openMatch && closeIdx > openMatch.index) {
+      const prefix = baseXml.slice(0, openMatch.index + openMatch[0].length);
+      const suffix = baseXml.slice(closeIdx);
+      return `${prefix}${bodyXml}${suffix}`;
+    }
+  }
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><${rootTag} xmlns:w="${W_NS}">${bodyXml}</${rootTag}>`;
 }

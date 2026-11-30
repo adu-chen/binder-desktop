@@ -7,9 +7,11 @@ import { latexToOmml, ommlToLatex } from "./math";
 import { patchStylesXml, type DocxStylePatch } from "./styleRegistry";
 import {
   patchHeaderFooterXml,
+  patchHeaderFooterXmlFromRichParagraphs,
   type HeaderFooterParagraphSpec,
   type HeaderFooterPartKind,
 } from "./headerFooterPatch";
+import type { PageObjectParagraph } from "../documentLayout/semantics";
 import {
   NOTE_CONTENT_TYPE,
   NOTE_PART_PATH,
@@ -199,7 +201,12 @@ export interface PatchDocxOptions {
   /** 需要同步回写的页眉/页脚部件变更（key 为 ZIP 内部件路径，如 word/header1.xml） */
   headerFooterOverrides?: Record<
     string,
-    { kind: HeaderFooterPartKind; paragraphs: readonly HeaderFooterParagraphSpec[] }
+    {
+      kind: HeaderFooterPartKind;
+      paragraphs: readonly HeaderFooterParagraphSpec[];
+      richParagraphs?: readonly PageObjectParagraph[];
+      borderRule?: "bottom" | "top";
+    }
   >;
   /** 需要同步回写的脚注/尾注变更（自动维护 Content_Types 与 document.xml.rels） */
   noteOverrides?: Partial<Record<NoteKind, NotePartOverrides>>;
@@ -2581,7 +2588,9 @@ export async function patchDocxFromPmJson(
     for (const [partPath, spec] of Object.entries(options.headerFooterOverrides)) {
       const existing = zip.file(partPath);
       const baseXml = existing ? await existing.async("string") : null;
-      const nextXml = patchHeaderFooterXml(baseXml, spec.kind, spec.paragraphs);
+      const nextXml = spec.richParagraphs
+        ? patchHeaderFooterXmlFromRichParagraphs(baseXml, spec.kind, spec.richParagraphs, spec.borderRule)
+        : patchHeaderFooterXml(baseXml, spec.kind, spec.paragraphs);
       zip.file(partPath, nextXml);
 
       const relTarget = partPath.replace(/^word\//, "");

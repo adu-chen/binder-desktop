@@ -287,7 +287,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .wsmenu-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wsmenu-caret { color: var(--ink-5); font-size: 9px; }
 .wsmenu-pop {
-  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0;
+  position: absolute; z-index: 120; top: calc(100% + 4px); left: 0;
   min-width: 280px; max-width: 420px;
   background: var(--bg-card); border: 0.5px solid var(--rule-strong);
   border-radius: var(--r-2); box-shadow: 0 6px 20px rgba(14, 12, 10, 0.14);
@@ -322,7 +322,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* 工作区移除 UI（当前为占位；B 软隐藏 / C 删除本地数据）。 */
 .wsremove-overlay {
-  position: fixed; inset: 0; z-index: 90;
+  position: fixed; inset: 0; z-index: 140;
   display: flex; align-items: center; justify-content: center;
   padding: 24px; background: rgba(14, 12, 10, 0.32);
 }
@@ -440,10 +440,10 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: var(--bg-sunken);
   border-right: 0.5px solid var(--rule-faint);
 }
-/* Logo 容器：点击打开 workspace 菜单，菜单项复用 WS 切换/关闭链路 */
+/* Logo 容器：点击打开 workspace 菜单，菜单项复用 WS 切换/关闭链路。
+   不设 z-index，避免形成低位层叠上下文锁死 .wsmenu-pop(120) 与 .wsremove-overlay(140)。 */
 .rail-logo {
   position: relative;
-  z-index: 30;
   margin-bottom: var(--sp-3);
 }
 .rail-logo-trigger {
@@ -2993,7 +2993,7 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 @keyframes composer-send-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
 /* 模型配置界面（最小可用版，含 BYOK 迁入） */
 .modelcfg-overlay {
-  position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.28);
+  position: fixed; inset: 0; z-index: 140; background: rgba(0, 0, 0, 0.28);
   display: flex; align-items: center; justify-content: center;
 }
 .modelcfg {
@@ -3036,7 +3036,7 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 
 /* 关闭前处理弹窗（BR-SYS-STATE-004，APP-CLOSE-DIFF-LIFECYCLE-01） */
 .close-dialog-overlay {
-  position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.32);
+  position: fixed; inset: 0; z-index: 140; background: rgba(0, 0, 0, 0.32);
   display: flex; align-items: center; justify-content: center;
 }
 .close-dialog {
@@ -3543,9 +3543,9 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 }
 .ftn-notice.is-error { border-color: var(--rust); background: var(--rust-bg); color: var(--rust); }
 /* 右键上下文菜单（PI-FE-13） */
-.ftn-menu-backdrop { position: fixed; inset: 0; z-index: 19; }
+.ftn-menu-backdrop { position: fixed; inset: 0; z-index: 119; }
 .ftn-menu {
-  position: fixed; z-index: 20; min-width: 120px;
+  position: fixed; z-index: 120; min-width: 120px;
   background: var(--bg-card); border: 0.5px solid var(--rule-strong);
   border-radius: var(--r-2); box-shadow: 0 4px 16px rgba(14, 12, 10, 0.14); padding: var(--sp-1);
 }
@@ -3556,9 +3556,9 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .ftn-menu-item:hover { background: var(--bg-overlay); }
 .ftn-menu-del { color: var(--rust); }
 /* 统一上下文菜单（ContextMenu，SYS 前端交互 · 右键菜单简化方案 v2）：token 基线提升自 .ftn-menu */
-.ctx-menu-backdrop { position: fixed; inset: 0; z-index: 19; }
+.ctx-menu-backdrop { position: fixed; inset: 0; z-index: 119; }
 .ctx-menu {
-  position: fixed; z-index: 20; min-width: 120px;
+  position: fixed; z-index: 120; min-width: 120px;
   background: var(--bg-card); border: 0.5px solid var(--rule-strong);
   border-radius: var(--r-2); box-shadow: 0 4px 16px rgba(14, 12, 10, 0.14); padding: var(--sp-1);
   outline: none;
@@ -9895,4 +9895,181 @@ div[data-type="callout"].ProseMirror-selectednode {
 .ed-rb-gallery-action.is-danger:hover {
   border-color: #dc2626;
   color: #dc2626;
+}
+
+/* 方案 B：页眉/页脚独立富文本子编辑器（叠加在当前激活页眉/页脚条之上） */
+.ed-docx-scaled-stage {
+  position: relative;
+}
+[data-hf-inline-editing="1"] {
+  visibility: hidden !important;
+}
+.ed-hf-rich-host {
+  position: absolute;
+  z-index: 35;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--rust, #c2410c);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--rust, #c2410c) 4%, #ffffff);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+}
+.ed-hf-rich-toolbar {
+  position: absolute;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 7px;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(760px, 120%);
+  border: 1px solid var(--rule, #e2e8f0);
+  border-radius: 7px;
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+  z-index: 40;
+  box-sizing: border-box;
+}
+.ed-hf-rich-toolbar.is-header {
+  top: calc(100% + 6px);
+}
+.ed-hf-rich-toolbar.is-footer {
+  bottom: calc(100% + 6px);
+}
+.ed-hf-rich-badge {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--rust, #c2410c);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ed-hf-rich-select {
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink, #0f172a);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ed-hf-rich-select-sm {
+  width: 58px;
+}
+.ed-hf-rich-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-2, #334155);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ed-hf-rich-btn:hover {
+  background: var(--bg-overlay, rgba(15, 23, 42, 0.06));
+}
+.ed-hf-rich-btn.is-active {
+  border-color: var(--rust, #c2410c);
+  background: color-mix(in srgb, var(--rust, #c2410c) 12%, #ffffff);
+  color: var(--rust, #c2410c);
+}
+.ed-hf-rich-color {
+  width: 22px;
+  height: 22px;
+  padding: 1px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+.ed-hf-rich-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--rule, #e2e8f0);
+  margin: 0 2px;
+}
+.ed-hf-rich-chip {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-2, #334155);
+  font-size: 10.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-hf-rich-chip:hover {
+  border-color: var(--rust, #c2410c);
+  color: var(--rust, #c2410c);
+}
+.ed-hf-rich-chip.is-preset {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  font-weight: 500;
+}
+.ed-hf-rich-done {
+  height: 22px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 4px;
+  background: var(--rust, #c2410c);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-hf-rich-done:hover {
+  opacity: 0.9;
+}
+.ed-hf-rich-canvas {
+  width: 100%;
+  padding: 3px 6px;
+  box-sizing: border-box;
+  font-size: 9.5pt;
+  line-height: 1.4;
+  color: var(--ink, #0f172a);
+}
+.ed-hf-rich-canvas .ProseMirror {
+  outline: none;
+  min-height: 22px;
+}
+.ed-hf-rich-canvas .ProseMirror p {
+  margin: 0;
+  padding: 1px 0;
+}
+.ed-hf-rich-canvas .ProseMirror p:has([data-hf-tab]) {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+}
+.ed-hf-tab-spacer {
+  display: inline-block;
+  flex: 1 1 28px;
+  min-width: 28px;
+  border-bottom: 1px dotted rgba(148, 163, 184, 0.55);
+  margin: 0 4px;
+  user-select: none;
+}
+.ed-hf-field-chip {
+  display: inline-block;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 3px;
+  background: rgba(194, 65, 12, 0.1);
+  border: 1px dashed rgba(194, 65, 12, 0.45);
+  cursor: pointer;
+}
+.ed-hf-field-chip.ProseMirror-selectednode {
+  outline: 1.5px solid var(--rust, #c2410c);
+  background: rgba(194, 65, 12, 0.18);
 }

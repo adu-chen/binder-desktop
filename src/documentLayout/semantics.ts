@@ -2,9 +2,15 @@ import type { PageSetupMeta, WatermarkStyle } from "../services/docService";
 
 export interface PageObjectRun {
   text: string;
-  field?: "page" | "totalPages" | null;
+  field?: "page" | "totalPages" | "date" | null;
   bold: boolean;
   italic: boolean;
+  underline?: boolean;
+  fontFamily?: string | null;
+  fontSizePt?: number | null;
+  colorHex?: string | null;
+  /** 当为 true 时代表制表位分栏符（同一行实现左文右码或左/中/右三栏）。 */
+  tab?: boolean;
 }
 export interface PageObjectParagraph {
   align?: string | null;
@@ -209,10 +215,13 @@ export function updateSectionSettings(
           old: HeaderFooterContent | null,
           text: string | null | undefined,
           pageNumber = old?.pageNumber ?? false,
+          explicitParagraphs?: PageObjectParagraph[] | null,
         ): HeaderFooterContent => {
           const value = text !== undefined ? text ?? "" : old?.text ?? "";
-          let paragraphs = old?.paragraphs;
-          if (paragraphs && value !== old?.text) {
+          let paragraphs = explicitParagraphs !== undefined
+            ? (explicitParagraphs ?? undefined)
+            : old?.paragraphs;
+          if (explicitParagraphs === undefined && paragraphs && value !== old?.text) {
             if (!value && !pageNumber) {
               paragraphs = undefined;
             } else if (/\{(?:PAGE|NUMPAGES|DATE)\}/.test(value)) {
@@ -228,7 +237,7 @@ export function updateSectionSettings(
               }
             }
           }
-          if (paragraphs && pageNumber !== old?.pageNumber) {
+          if (explicitParagraphs === undefined && paragraphs && pageNumber !== old?.pageNumber) {
             paragraphs = pageNumber
               ? [...paragraphs, { runs: [{ text: "", field: "page", bold: false, italic: false }] }]
               : paragraphs.map(p => ({ ...p, runs: p.runs.filter(r => r.field !== "page") })).filter(p => p.runs.length);
@@ -271,6 +280,7 @@ export function updateSectionSettings(
           pageNumberFormat: patch.pageNumberFormat ?? s.pageNumberFormat,
           headers:
             patch.headerText !== undefined ||
+            patch.headerParagraphs !== undefined ||
             patch.watermark !== undefined ||
             patch.watermarkStyle !== undefined ||
             patch.showHeaderPageNumber !== undefined ||
@@ -282,7 +292,12 @@ export function updateSectionSettings(
               ? {
                   ...s.headers,
                   [variant]: {
-                    ...content(s.headers[variant], patch.headerText, patch.showHeaderPageNumber ?? s.headers[variant]?.pageNumber),
+                    ...content(
+                      s.headers[variant],
+                      patch.headerText,
+                      patch.showHeaderPageNumber ?? s.headers[variant]?.pageNumber,
+                      patch.headerParagraphs,
+                    ),
                     watermark:
                       patch.watermark !== undefined
                         ? patch.watermark
@@ -301,6 +316,7 @@ export function updateSectionSettings(
               : s.headers,
           footers:
             patch.footerText !== undefined ||
+            patch.footerParagraphs !== undefined ||
             patch.showPageNumber !== undefined ||
             patch.footerAlign !== undefined ||
             patch.footerBold !== undefined ||
@@ -316,6 +332,7 @@ export function updateSectionSettings(
                       patch.showPageNumber ??
                         s.footers[variant]?.pageNumber ??
                         false,
+                      patch.footerParagraphs,
                     ),
                     align: patch.footerAlign !== undefined ? patch.footerAlign : s.footers[variant]?.align,
                     bold: patch.footerBold !== undefined ? patch.footerBold : s.footers[variant]?.bold,

@@ -65,6 +65,8 @@ export interface PageSetupMeta {
   footerBorderRule?: boolean;
   headerDistanceMm?: number;
   footerDistanceMm?: number;
+  headerParagraphs?: import("../documentLayout/semantics").PageObjectParagraph[] | null;
+  footerParagraphs?: import("../documentLayout/semantics").PageObjectParagraph[] | null;
 }
 
 export interface DocxDraftResult {
