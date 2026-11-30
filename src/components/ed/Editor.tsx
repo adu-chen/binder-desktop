@@ -1701,6 +1701,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     return () => window.cancelAnimationFrame(raf);
   }, [editFormat, paperPrefs?.pageLayoutMode, loadSeq, pageSetup, paperPrefs?.pageBorder, paperPrefs?.textDirection, paperPrefs?.lineNumbers, paperPrefs?.darkPage]);
 
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [paperPrefs?.textDirection]);
+
   /**
    * @GOV
    * codes:    BR-ED-DATA-012-EFFECT-ED-ED-EDIT-121

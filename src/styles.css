@@ -10722,30 +10722,61 @@ div[data-type="callout"].ProseMirror-selectednode {
   border: 1px solid rgba(15, 23, 42, 0.14);
 }
 
-/* 页面文字方向（仅作用于正文块级元素，保持 .ProseMirror 纵向流，避免破坏分页与页眉页脚） */
-.editor-paper.ed-text-vrl .ProseMirror > p,
-.editor-paper.ed-text-vrl .ProseMirror > h1,
-.editor-paper.ed-text-vrl .ProseMirror > h2,
-.editor-paper.ed-text-vrl .ProseMirror > h3,
-.editor-paper.ed-text-vrl .ProseMirror > h4,
-.editor-paper.ed-text-vrl .ProseMirror > blockquote {
-  writing-mode: vertical-rl;
-  text-orientation: upright;
-  width: 100%;
-  max-height: calc(var(--rm-page-height, 1123px) - var(--rm-page-margin-top, 60px) - var(--rm-page-margin-bottom, 60px) - 32px);
-  overflow-x: auto;
+/* 页面文字方向（真实整页竖排流：竖排时挂起横向分页间隙/衬底，由 .ProseMirror 自身按纸高横向延展列，切回水平时无缝恢复分页） */
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) {
+  align-items: flex-start !important;
+  overflow-x: auto !important;
 }
-.editor-paper.ed-text-vlr .ProseMirror > p,
-.editor-paper.ed-text-vlr .ProseMirror > h1,
-.editor-paper.ed-text-vlr .ProseMirror > h2,
-.editor-paper.ed-text-vlr .ProseMirror > h3,
-.editor-paper.ed-text-vlr .ProseMirror > h4,
-.editor-paper.ed-text-vlr .ProseMirror > blockquote {
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ed-docx-scaled-host {
+  margin: 0 auto;
+}
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .rm-page-gap,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .rm-page-backdrop,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .rm-page-header,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .rm-page-footer,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .rm-page-watermark,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ed-live-note-box {
+  display: none !important;
+}
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror.rm-paginated,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror {
+  position: relative;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  height: var(--rm-page-height, 1123px) !important;
+  min-height: var(--rm-page-height, 1123px) !important;
+  max-height: var(--rm-page-height, 1123px) !important;
+  min-width: var(--rm-page-width, 794px) !important;
+  width: max-content !important;
+  max-width: none !important;
+  padding: var(--rm-page-margin-top, 60px) var(--rm-page-margin-right, 76px) var(--rm-page-margin-bottom, 60px) var(--rm-page-margin-left, 76px) !important;
+  box-sizing: border-box;
+  overflow: visible;
+  background: var(--ed-page-bg, var(--bg-card));
+  box-shadow: 0 1px 10px rgba(14, 12, 10, 0.14);
+}
+.editor-paper.ed-text-vlr .ProseMirror.rm-paginated,
+.editor-paper.ed-text-vlr .ProseMirror {
   writing-mode: vertical-lr;
-  text-orientation: upright;
-  width: 100%;
-  max-height: calc(var(--rm-page-height, 1123px) - var(--rm-page-margin-top, 60px) - var(--rm-page-margin-bottom, 60px) - 32px);
-  overflow-x: auto;
+}
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror > p,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror > h1,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror > h2,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror > h3,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror > h4,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror > blockquote {
+  margin: 0 0.55em !important;
+  text-indent: 0;
+}
+.editor-paper.ed-page-border-on:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror::after {
+  content: "";
+  position: absolute;
+  inset: 18px;
+  pointer-events: none;
+  border-top: var(--ed-pb-top, none);
+  border-bottom: var(--ed-pb-bottom, none);
+  border-left: var(--ed-pb-left, none);
+  border-right: var(--ed-pb-right, none);
 }
 
 /* 页面边框（挂载到每页真实纸张 .rm-page-backdrop::after，支持任意四边独立组合与阴影） */
