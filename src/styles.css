@@ -10722,23 +10722,19 @@ div[data-type="callout"].ProseMirror-selectednode {
   border: 1px solid rgba(15, 23, 42, 0.14);
 }
 
-/* 页面文字方向（真实整页竖排流：竖排时挂起横向分页间隙/衬底，由 .ProseMirror 自身按纸高横向延展列，切回水平时无缝恢复分页） */
+/* 页面文字方向（真实整页竖排流：竖排时由 Editor 关闭 Pagination 插件，.ProseMirror 按纸高横向成列延展；切回水平时自动 reset 恢复标准分页） */
 .editor-paper:is(.ed-text-vrl, .ed-text-vlr) {
+  background: var(--canvas-bg);
+  justify-content: flex-start;
   align-items: flex-start !important;
   overflow-x: auto !important;
 }
 .editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ed-docx-scaled-host {
   margin: 0 auto;
 }
-.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .rm-page-gap,
-.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .rm-page-backdrop,
-.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .rm-page-header,
-.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .rm-page-footer,
-.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .rm-page-watermark,
 .editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ed-live-note-box {
   display: none !important;
 }
-.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror.rm-paginated,
 .editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror {
   position: relative;
   writing-mode: vertical-rl;
@@ -10751,13 +10747,28 @@ div[data-type="callout"].ProseMirror-selectednode {
   max-width: none !important;
   padding: var(--rm-page-margin-top, 60px) var(--rm-page-margin-right, 76px) var(--rm-page-margin-bottom, 60px) var(--rm-page-margin-left, 76px) !important;
   box-sizing: border-box;
+  border: none;
+  border-radius: 0;
   overflow: visible;
-  background: var(--ed-page-bg, var(--bg-card));
+  background-color: var(--ed-page-bg, var(--bg-card));
+  background-image: repeating-linear-gradient(
+    to left,
+    transparent 0,
+    transparent calc(var(--rm-page-width, 794px) - 1px),
+    rgba(148, 163, 184, 0.35) calc(var(--rm-page-width, 794px) - 1px),
+    rgba(148, 163, 184, 0.35) var(--rm-page-width, 794px)
+  );
   box-shadow: 0 1px 10px rgba(14, 12, 10, 0.14);
 }
-.editor-paper.ed-text-vlr .ProseMirror.rm-paginated,
 .editor-paper.ed-text-vlr .ProseMirror {
   writing-mode: vertical-lr;
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0,
+    transparent calc(var(--rm-page-width, 794px) - 1px),
+    rgba(148, 163, 184, 0.35) calc(var(--rm-page-width, 794px) - 1px),
+    rgba(148, 163, 184, 0.35) var(--rm-page-width, 794px)
+  );
 }
 .editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror > p,
 .editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror > h1,
@@ -10767,6 +10778,21 @@ div[data-type="callout"].ProseMirror-selectednode {
 .editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror > blockquote {
   margin: 0 0.55em !important;
   text-indent: 0;
+}
+/* 竖排模式下，表格/图片/代码块/封面页保持安全横向盒模型，避免 width:100% 在 max-content 容器内发生循环塌缩 */
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .tableWrapper,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror table,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror pre,
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror div[data-type="callout"],
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror .ed-cover-page {
+  writing-mode: horizontal-tb;
+  width: auto !important;
+  max-width: calc(var(--rm-page-width, 794px) - 160px);
+  margin: 0 12px;
+}
+.editor-paper:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror img {
+  max-width: calc(var(--rm-page-width, 794px) - 160px);
+  max-height: calc(var(--rm-page-height, 1123px) - 160px);
 }
 .editor-paper.ed-page-border-on:is(.ed-text-vrl, .ed-text-vlr) .ProseMirror::after {
   content: "";

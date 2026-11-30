@@ -1701,12 +1701,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     return () => window.cancelAnimationFrame(raf);
   }, [editFormat, paperPrefs?.pageLayoutMode, loadSeq, pageSetup, paperPrefs?.pageBorder, paperPrefs?.textDirection, paperPrefs?.lineNumbers, paperPrefs?.darkPage]);
 
-  useEffect(() => {
-    const raf = window.requestAnimationFrame(() => {
-      window.dispatchEvent(new Event("resize"));
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [paperPrefs?.textDirection]);
+  const prevTextDirRef = useRef<string>(paperPrefs?.textDirection ?? "horizontal");
 
   /**
    * @GOV
@@ -1822,7 +1817,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     const observer = new ResizeObserver(resize);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [editFormat, openPath, zoom]);
+  }, [editFormat, openPath, zoom, paperPrefs?.textDirection]);
 
   useEffect(() => {
     const flush = () => {
@@ -2657,7 +2652,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     setProtectedDocxPresentations(editor, new Map());
     const recoveryError = edStore.getSnapshot().sessions[openPath]?.layoutRecoveryError;
     setLayoutError(recoveryError ?? null);
-    const waitsForPagination = editFormat === "html" && !recoveryError;
+    const initialPrefsOnLoad = edViewPrefsStore.getPrefs(openPath);
+    const isVerticalOnLoad =
+      initialPrefsOnLoad.textDirection === "vertical-rl" || initialPrefsOnLoad.textDirection === "vertical-lr";
+    const waitsForPagination = editFormat === "html" && !recoveryError && !isVerticalOnLoad;
     pendingPaginationLoadSeqRef.current = waitsForPagination ? loadSeq : 0;
     if (editFormat === "html_file") {
       loadHtmlProjection(editor, openPath, loadedContent);
@@ -2715,14 +2713,22 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     );
     // 分页呈现（BR-ED-DATA-003）：内容装载后只经一个命令同步开关/纸张并丢弃上一文档 plan。
     // 防止恢复链与视图偏好链分别重置几何；纯呈现层——不触发脏态（仅 setMeta，docChanged=false）。
-    if (editFormat === "html" && openPath && !recoveryError) {
+    if (editFormat === "html" && openPath && !recoveryError && !isVerticalOnLoad) {
       const sess = edStore.getSnapshot().sessions[openPath];
       const ps = sess?.pageSetup;
-      const p = edViewPrefsStore.getPrefs(openPath);
-      const geo = ps ? pageSetupToGeometry(ps) : getPageGeometry(p.paper, p.orientation, p.marginPreset);
+      const geo = ps
+        ? pageSetupToGeometry(ps)
+        : getPageGeometry(initialPrefsOnLoad.paper, initialPrefsOnLoad.orientation, initialPrefsOnLoad.marginPreset);
       editor.commands.syncPaginationLayout(true, geo, ps?.layout);
     } else {
-      editor.commands.syncPaginationLayout(false);
+      const sess = openPath ? edStore.getSnapshot().sessions[openPath] : undefined;
+      const ps = sess?.pageSetup;
+      const geo = editFormat === "html" && openPath
+        ? (ps
+            ? pageSetupToGeometry(ps)
+            : getPageGeometry(initialPrefsOnLoad.paper, initialPrefsOnLoad.orientation, initialPrefsOnLoad.marginPreset))
+        : undefined;
+      editor.commands.syncPaginationLayout(false, geo, ps?.layout, { reset: true });
       setSettledLoadSeq(loadSeq);
       markTiming("pagination:settled");
     }
@@ -3043,7 +3049,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   }, []);
 
 
-  // 纸张偏好及文档级 PageSetup 变化（工具栏切换）→ 实时应用分页几何（PI-ED-06，仅分页文档）。
+  // 纸张偏好、文字方向及文档级 PageSetup 变化（工具栏切换）→ 实时同步分页引擎。
+  // 竖排文字方向（vertical-rl / vertical-lr）挂起横向分页引擎，避免纵向分页器误测竖排坐标；切回水平时强制 reset 完整重算分页。
   useEffect(() => {
     if (!editor || editFormat !== "html" || (openPath && edStore.getSnapshot().sessions[openPath]?.layoutRecoveryError)) return;
     const geo = pageSetup
@@ -3051,8 +3058,24 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       : paperPrefs
         ? getPageGeometry(paperPrefs.paper, paperPrefs.orientation, paperPrefs.marginPreset)
         : null;
-    if (geo) editor.commands.syncPaginationLayout(true, geo, pageSetup?.layout, { reset: false });
-  }, [editor, editFormat, pageSetup, paperPrefs?.paper, paperPrefs?.orientation, paperPrefs?.marginPreset]); // eslint-disable-line react-hooks/exhaustive-deps -- paperPrefs 对象按字段依赖
+    if (!geo) return;
+    const dir = paperPrefs?.textDirection ?? "horizontal";
+    const isVertical = dir === "vertical-rl" || dir === "vertical-lr";
+    const dirChanged = prevTextDirRef.current !== dir;
+    prevTextDirRef.current = dir;
+    if (isVertical) {
+      editor.commands.syncPaginationLayout(false, geo, pageSetup?.layout, { reset: true });
+      if (dir === "vertical-rl") {
+        window.requestAnimationFrame(() => {
+          if (paperRef.current) {
+            paperRef.current.scrollLeft = paperRef.current.scrollWidth;
+          }
+        });
+      }
+    } else {
+      editor.commands.syncPaginationLayout(true, geo, pageSetup?.layout, { reset: dirChanged });
+    }
+  }, [editor, editFormat, pageSetup, paperPrefs?.paper, paperPrefs?.orientation, paperPrefs?.marginPreset, paperPrefs?.textDirection]); // eslint-disable-line react-hooks/exhaustive-deps -- paperPrefs 对象按字段依赖
 
   // #10 滚轮/触摸板缩放：ctrl+wheel（macOS 捏合手势合成 ctrlKey）→ 步进缩放；passive:false 以阻止页面缩放。
   useEffect(() => {

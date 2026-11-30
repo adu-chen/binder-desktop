@@ -1498,7 +1498,7 @@ export const PaginationExtension = Extension.create({
     return {
       syncPaginationLayout:
         (enabled: boolean, geo?: PageGeometry, layout?: DocumentLayoutMetadata, options: { reset?: boolean; retry?: boolean } = { reset: true }) =>
-        ({ view }) => {
+        ({ view, tr, dispatch }) => {
           const current = paginationKey.getState(view.state);
           const signature = (metadata?: DocumentLayoutMetadata) => metadata && JSON.stringify([
             metadata.typography,
@@ -1515,6 +1515,7 @@ export const PaginationExtension = Extension.create({
           const before = this.storage.layout;
           const paperChanged = geo ? !samePageGeometry(this.storage.geometry, geo) : false;
           const geometryChanged = paperChanged || signature(layout) !== signature(before);
+          if (!dispatch) return true;
           this.storage.layout = layout;
           if (current?.enabled === enabled && !geometryChanged && !options.reset && !options.retry) return true;
           if (current?.enabled && enabled && !paperChanged && !options.reset && !options.retry &&
@@ -1523,7 +1524,8 @@ export const PaginationExtension = Extension.create({
             const normLayout = normalizeEditorLayoutMetadata(layout);
             const refreshed = normBefore && normLayout ? refreshPageObjects(current.plan, normBefore, normLayout) : undefined;
             if (refreshed) {
-              view.dispatch(view.state.tr.setMeta(paginationKey, { plan: refreshed } as PaginationMeta).setMeta("addToHistory", false));
+              tr.setMeta(paginationKey, { plan: refreshed } as PaginationMeta).setMeta("addToHistory", false);
+              dispatch(tr);
               return true;
             }
           }
@@ -1535,15 +1537,16 @@ export const PaginationExtension = Extension.create({
             dom.style.setProperty("--rm-doc-font-size",`${t.fontSizePt}pt`);dom.style.setProperty("--rm-doc-line-height",line);dom.style.setProperty("--rm-doc-color",t.color);
             dom.style.setProperty("--rm-doc-space-before",`${t.spaceBeforeTwips/15}px`);dom.style.setProperty("--rm-doc-space-after",`${t.spaceAfterTwips/15}px`);
           } else for(const name of ["font","font-size","line-height","color","space-before","space-after"])dom.style.removeProperty(`--rm-doc-${name}`);
-          if (geo && geometryChanged) {
+          if (geo && (geometryChanged || options.reset)) {
             this.storage.geometry = geo;
             if (options.reset || !current?.plan.pages?.length) applyGeometryVars(view.dom as HTMLElement, geo);
           }
-          view.dispatch(view.state.tr.setMeta(paginationKey, {
+          tr.setMeta(paginationKey, {
             enabled,
             geometryChanged: geometryChanged || options.retry === true,
             layoutReset: options.reset === true,
-          } as PaginationMeta));
+          } as PaginationMeta).setMeta("addToHistory", false);
+          dispatch(tr);
           if (viewportAnchor) restoreViewportAnchor(view, viewportAnchor);
           return true;
         },
