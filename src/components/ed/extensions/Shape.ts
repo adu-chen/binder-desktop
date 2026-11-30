@@ -247,16 +247,80 @@ export const Shape = Node.create({
         return `${(rx + rx * Math.cos(a)).toFixed(1)},${(ry + ry * Math.sin(a)).toFixed(1)}`;
       }).join(" ");
       graphic = ["polygon", { points: pts, fill, stroke, "stroke-width": strokeWidth }];
-    } else if (preset === "star5" || preset === "star6") {
-      const spikes = preset === "star5" ? 5 : 6;
+    } else if (preset === "star4" || preset === "star5" || preset === "star6" || preset === "star8") {
+      const spikes = preset === "star4" ? 4 : preset === "star5" ? 5 : preset === "star6" ? 6 : 8;
       const rx = width / 2;
       const ry = height / 2;
       const pts = Array.from({ length: spikes * 2 }, (_, i) => {
         const a = -Math.PI / 2 + (i * Math.PI) / spikes;
-        const rScale = i % 2 === 0 ? 1 : 0.44;
+        const rScale = i % 2 === 0 ? 1 : preset === "star4" ? 0.36 : 0.44;
         return `${(rx + rx * rScale * Math.cos(a)).toFixed(1)},${(ry + ry * rScale * Math.sin(a)).toFixed(1)}`;
       }).join(" ");
       graphic = ["polygon", { points: pts, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "snipRect") {
+      const c = Math.min(18, width * 0.16, height * 0.24);
+      const d = `M${c},0 H${width - c} L${width},${c} V${height - c} L${width - c},${height} H${c} L0,${height - c} V${c} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "ring") {
+      const cx = width / 2, cy = height / 2;
+      const rx = width / 2, ry = height / 2;
+      const irx = rx * 0.56, iry = ry * 0.56;
+      const d =
+        `M${cx},${cy - ry} A${rx},${ry} 0 1,0 ${cx},${cy + ry} A${rx},${ry} 0 1,0 ${cx},${cy - ry} Z ` +
+        `M${cx},${cy - iry} A${irx},${iry} 0 1,1 ${cx},${cy + iry} A${irx},${iry} 0 1,1 ${cx},${cy - iry} Z`;
+      graphic = ["path", { d, fill, "fill-rule": "evenodd", stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "arc") {
+      const d = `M${width * 0.1},${height * 0.85} A${width * 0.45},${height * 0.72} 0 0,1 ${width * 0.9},${height * 0.85}`;
+      graphic = ["path", { d, fill: "none", stroke, "stroke-width": Math.max(2, strokeWidth), "stroke-linecap": "round" }];
+    } else if (preset === "cube") {
+      const dx = Math.min(22, width * 0.18), dy = Math.min(18, height * 0.22);
+      const d =
+        `M0,${dy} H${width - dx} V${height} H0 Z ` +
+        `M0,${dy} L${dx},0 H${width} L${width - dx},${dy} Z ` +
+        `M${width - dx},${dy} L${width},0 V${height - dy} L${width - dx},${height} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "dottedLine") {
+      graphic = ["line", {
+        x1: 0, y1: height / 2, x2: width, y2: height / 2,
+        stroke, "stroke-width": Math.max(1.8, strokeWidth),
+        "stroke-dasharray": "2 4",
+      }];
+    } else if (preset === "leftRightBlockArrow") {
+      const shaftH = height * 0.36;
+      const headW = Math.min(width * 0.26, 36);
+      const y1 = (height - shaftH) / 2;
+      const y2 = (height + shaftH) / 2;
+      const d = `M0,${height / 2} L${headW},0 V${y1} H${width - headW} V0 L${width},${height / 2} L${width - headW},${height} V${y2} H${headW} V${height} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "chevron") {
+      const tip = Math.min(26, width * 0.22);
+      const d = `M0,0 H${width - tip} L${width},${height / 2} L${width - tip},${height} H0 L${tip},${height / 2} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "curvedArrow") {
+      const d = `M${width * 0.08},${height * 0.8} C${width * 0.08},${height * 0.15} ${width * 0.72},${height * 0.15} ${width * 0.84},${height * 0.62}`;
+      const ah = `M${width * 0.72},${height * 0.56} L${width * 0.86},${height * 0.72} L${width * 0.94},${height * 0.48}`;
+      graphic = ["path", { d: `${d} ${ah}`, fill: "none", stroke, "stroke-width": Math.max(2, strokeWidth), "stroke-linecap": "round", "stroke-linejoin": "round" }];
+    } else if (preset === "flowSubprocess") {
+      const inset = Math.min(18, width * 0.12);
+      const d = `M0,0 H${width} V${height} H0 Z M${inset},0 V${height} M${width - inset},0 V${height}`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "flowManualInput") {
+      const drop = Math.min(20, height * 0.26);
+      const d = `M0,${drop} L${width},0 V${height} H0 Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "flowDelay") {
+      const r = height / 2;
+      const bodyW = Math.max(width - r, width * 0.55);
+      const d = `M0,0 H${bodyW} A${width - bodyW},${r} 0 0,1 ${bodyW},${height} H0 Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "ribbonBanner") {
+      const fold = Math.min(20, width * 0.14);
+      const notch = Math.min(14, height * 0.2);
+      const d = `M0,${notch} L${fold},${height / 2} L0,${height - notch} H${width} L${width - fold},${height / 2} L${width},${notch} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
+    } else if (preset === "moon") {
+      const d = `M${width * 0.68},${height * 0.06} A${width * 0.44},${height * 0.44} 0 1,0 ${width * 0.68},${height * 0.94} A${width * 0.32},${height * 0.38} 0 1,1 ${width * 0.68},${height * 0.06} Z`;
+      graphic = ["path", { d, fill, stroke, "stroke-width": strokeWidth }];
     } else if (preset === "plus") {
       const x1 = width * 0.34, x2 = width * 0.66, y1 = height * 0.32, y2 = height * 0.68;
       const d = `M${x1},0 H${x2} V${y1} H${width} V${y2} H${x2} V${height} H${x1} V${y2} H0 V${y1} H${x1} Z`;

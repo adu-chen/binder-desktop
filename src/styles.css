@@ -9666,23 +9666,57 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 
 /* 插入面板有序分组下拉画廊（形状 / 图表 / 函数图 / 图示 / 页码） */
+.ed-rb-menu-panel,
+.ed-rb-menu-scroll,
+.ed-rb-sym-body {
+  overscroll-behavior: contain;
+}
 .ed-rb-gallery-panel {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 10px;
-  max-height: 440px;
+  max-height: min(440px, calc(100vh - 120px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   box-sizing: border-box;
 }
 .ed-rb-shape-gallery {
-  width: 348px;
+  width: 284px;
+}
+.ed-rb-shape-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 30px);
+  gap: 3px;
+}
+.ed-rb-shape-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2, #334155);
+  cursor: pointer;
+  transition: border-color 110ms ease, background-color 110ms ease, color 110ms ease;
+}
+.ed-rb-shape-icon-btn:hover {
+  border-color: var(--rust, #c2410c);
+  background: color-mix(in srgb, var(--rust, #c2410c) 8%, var(--bg-surface, #ffffff));
+  color: var(--rust, #c2410c);
+}
+.ed-rb-shape-svg {
+  display: block;
+  flex-shrink: 0;
 }
 .ed-rb-chart-gallery {
-  width: 288px;
+  width: 328px;
 }
 .ed-rb-preset-gallery {
-  width: 268px;
+  width: 276px;
 }
 .ed-rb-pagenum-gallery {
   width: 312px;
@@ -9701,7 +9735,7 @@ div[data-type="callout"].ProseMirror-selectednode {
 }
 .ed-rb-chart-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
 }
 .ed-rb-chart-card {

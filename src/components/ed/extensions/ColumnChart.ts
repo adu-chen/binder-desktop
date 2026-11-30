@@ -4,7 +4,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { setObjectLayoutOffset } from "../../../services/edObjectCommands";
 
 export type Column = { label: string; value: string };
-export type ChartType = "column" | "bar" | "line" | "area" | "pie" | "donut" | "scatter" | "bubble" | "radar";
+export type ChartType = "column" | "bar" | "line" | "area" | "combo" | "funnel" | "pie" | "donut" | "scatter" | "bubble" | "radar";
 export type ChartPaletteId = "office" | "academic" | "pastel" | "forest" | "vivid" | "mono";
 export type ChartStylePreset = "classic" | "modern" | "minimal" | "dark" | "academic" | "elevated";
 export type ChartLegendPos = "top" | "bottom" | "right" | "none";
@@ -51,13 +51,15 @@ export interface ChartQuickActionDetail {
 
 export const CHART_QUICK_ACTION_EVENT = "binder:chart-quick-action";
 
-const VALID_CHART_TYPES = new Set<ChartType>(["column", "bar", "line", "area", "pie", "donut", "scatter", "bubble", "radar"]);
+const VALID_CHART_TYPES = new Set<ChartType>(["column", "bar", "line", "area", "combo", "funnel", "pie", "donut", "scatter", "bubble", "radar"]);
 
 export const CHART_TYPE_LABELS: Record<ChartType, string> = {
   column: "柱状图",
   bar: "条形图",
   line: "折线图",
   area: "面积图",
+  combo: "柱线组合图",
+  funnel: "漏斗图",
   pie: "饼图",
   donut: "环形图",
   scatter: "散点图",
@@ -333,7 +335,7 @@ export function renderChartSvg(attrs: Partial<ChartAttrs>): string {
   const legendPos: ChartLegendPos =
     attrs.legendPos === "top" || attrs.legendPos === "bottom" || attrs.legendPos === "right" || attrs.legendPos === "none"
       ? attrs.legendPos
-      : series.length > 1 || chartType === "pie" || chartType === "donut"
+      : series.length > 1 || chartType === "pie" || chartType === "donut" || chartType === "funnel"
         ? "bottom"
         : "none";
   const showDataLabels = attrs.showDataLabels ?? true;
@@ -347,7 +349,7 @@ export function renderChartSvg(attrs: Partial<ChartAttrs>): string {
 
   const titleH = title ? 28 : 8;
   const legendItems =
-    chartType === "pie" || chartType === "donut"
+    chartType === "pie" || chartType === "donut" || chartType === "funnel"
       ? categories.map((label, idx) => ({ label, color: colors[idx % colors.length] }))
       : series.map((s, idx) => ({
           label: s.name,
@@ -448,6 +450,42 @@ export function renderChartSvg(attrs: Partial<ChartAttrs>): string {
           `<text x="${cx.toFixed(1)}" y="${(cy + 13).toFixed(1)}" text-anchor="middle" font-size="14" font-weight="700" fill="${styleDef.textColor}">${formatNum(total)}</text>`,
       );
     }
+    renderLegend();
+  } else if (chartType === "funnel") {
+    const vals = categories.map((_, idx) => Math.max(0, series[0]?.values[idx] ?? 0));
+    const maxV = Math.max(...vals, 1);
+    const availW = W - legendRightW;
+    const padX = Math.max(36, availW * 0.12);
+    const maxBarW = Math.max(120, availW - padX * 2);
+    const padT = titleH + legendTopH + 10;
+    const padB = legendBottomH + 12;
+    const innerH = Math.max(80, H - padT - padB);
+    const n = Math.max(1, categories.length);
+    const gap = 3;
+    const segH = Math.max(18, (innerH - gap * (n - 1)) / n);
+    const cx = availW / 2;
+
+    categories.forEach((cat, idx) => {
+      const v = vals[idx];
+      const nextV = idx < n - 1 ? vals[idx + 1] : v * 0.62;
+      const topW = Math.max(44, (v / maxV) * maxBarW);
+      const botW = Math.max(32, (Math.min(v, nextV) / maxV) * maxBarW);
+      const y1 = padT + idx * (segH + gap);
+      const y2 = y1 + segH;
+      const color = colors[idx % colors.length];
+      const pts = [
+        `${(cx - topW / 2).toFixed(1)},${y1.toFixed(1)}`,
+        `${(cx + topW / 2).toFixed(1)},${y1.toFixed(1)}`,
+        `${(cx + botW / 2).toFixed(1)},${y2.toFixed(1)}`,
+        `${(cx - botW / 2).toFixed(1)},${y2.toFixed(1)}`,
+      ].join(" ");
+      parts.push(`<polygon points="${pts}" fill="${color}" fill-opacity="0.92" />`);
+      const pct = Math.round((v / maxV) * 100);
+      const labelText = showDataLabels ? `${cat.slice(0, 8)} · ${formatNum(v)} (${pct}%)` : cat.slice(0, 10);
+      parts.push(
+        `<text x="${cx.toFixed(1)}" y="${((y1 + y2) / 2).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="10.5" font-weight="600" fill="#FFFFFF">${escapeSvgText(labelText)}</text>`,
+      );
+    });
     renderLegend();
   } else if (chartType === "radar") {
     const n = Math.max(3, categories.length);
@@ -639,7 +677,7 @@ export function renderChartSvg(attrs: Partial<ChartAttrs>): string {
 
     const slotW = innerW / Math.max(1, categories.length);
     const catCenterX = (cIdx: number) =>
-      chartType === "column"
+      chartType === "column" || chartType === "combo"
         ? padL + cIdx * slotW + slotW / 2
         : categories.length === 1
           ? padL + innerW / 2
@@ -700,6 +738,48 @@ export function renderChartSvg(attrs: Partial<ChartAttrs>): string {
           });
         }
       });
+    } else if (chartType === "combo") {
+      const rx = rounded ? 3.5 : 0;
+      const barSeries = series.length > 1 ? series.slice(0, -1) : series;
+      const lineSeries = series.length > 1 ? series[series.length - 1] : null;
+      const lineSeriesIdx = series.length - 1;
+      categories.forEach((_, cIdx) => {
+        const slotX = padL + cIdx * slotW;
+        const groupPad = slotW * 0.2;
+        const usableW = slotW - groupPad * 2;
+        const gap = barSeries.length > 1 ? 3 : 0;
+        const barW = Math.max(8, Math.min(38, (usableW - gap * (barSeries.length - 1)) / Math.max(1, barSeries.length)));
+        const totalW = barW * barSeries.length + gap * (barSeries.length - 1);
+        const startX = slotX + (slotW - totalW) / 2;
+        barSeries.forEach((s, sIdx) => {
+          const v = s.values[cIdx] ?? 0;
+          const color = resolveSeriesColor(s, sIdx, colors, barColor, series.length);
+          const x = startX + sIdx * (barW + gap);
+          const yTop = Math.min(zeroY, yOf(v));
+          const bh = Math.max(1.5, Math.abs(yOf(v) - zeroY));
+          parts.push(`<rect x="${x.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="${rx}" fill="${color}" fill-opacity="0.88" />`);
+          if (showDataLabels) {
+            const ly = v >= 0 ? yTop - 5 : yTop + bh + 11;
+            parts.push(
+              `<text x="${(x + barW / 2).toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="9.5" fill="${styleDef.textColor}">${formatNum(v)}</text>`,
+            );
+          }
+        });
+      });
+      if (lineSeries) {
+        const lineColor = resolveSeriesColor(lineSeries, lineSeriesIdx, colors, barColor, series.length);
+        const pts = categories.map((_, cIdx) => {
+          const v = lineSeries.values[cIdx] ?? 0;
+          return { x: catCenterX(cIdx), y: yOf(v), v };
+        });
+        const linePath = smooth
+          ? buildSmoothPath(pts)
+          : pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+        parts.push(`<path d="${linePath}" fill="none" stroke="${lineColor}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />`);
+        pts.forEach((p) => {
+          parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.8" fill="${lineColor}" stroke="${styleDef.dark ? styleDef.bgColor : "#fff"}" stroke-width="1.6" />`);
+        });
+      }
     } else if (chartType === "line" || chartType === "area") {
       const cumPrev = categories.map(() => 0);
       series.forEach((s, sIdx) => {

@@ -33,7 +33,7 @@ import {
   SHAPE_GROUPS,
   VISUAL_DIAGRAM_GROUPS,
   stripPageNumberTokens,
-  type InsertChartType,
+  type ChartGlyphVariant,
   type PageNumberPreset,
 } from "./insertGalleryPresets";
 import { encodeVisualAssetAlt } from "./extensions/ResizableImage";
@@ -281,7 +281,92 @@ const SYMBOL_CATEGORIES = [
   ...EXTRA_SYMBOL_CATEGORIES,
 ] as const;
 
-function ChartMiniGlyph({ type }: { type: InsertChartType }) {
+function ShapeMiniIcon({ preset }: { preset: string }) {
+  const s = {
+    stroke: "currentColor",
+    strokeWidth: 1.45,
+    fill: "currentColor",
+    fillOpacity: 0.1,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+  };
+  const l = {
+    stroke: "currentColor",
+    strokeWidth: 1.6,
+    fill: "none",
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+  };
+  return (
+    <svg width="20" height="18" viewBox="0 0 24 20" aria-hidden="true" className="ed-rb-shape-svg">
+      {preset === "rect" && <rect x="3" y="4" width="18" height="12" {...s} />}
+      {preset === "roundRect" && <rect x="3" y="4" width="18" height="12" rx="3.5" {...s} />}
+      {preset === "snipRect" && <path d="M6,4 H18 L21,7 V13 L18,16 H6 L3,13 V7 Z" {...s} />}
+      {preset === "ellipse" && <ellipse cx="12" cy="10" rx="9" ry="6.5" {...s} />}
+      {preset === "ring" && (
+        <>
+          <circle cx="12" cy="10" r="7" {...s} />
+          <circle cx="12" cy="10" r="3.4" fill="var(--bg-surface, #fff)" stroke="currentColor" strokeWidth="1.2" />
+        </>
+      )}
+      {preset === "arc" && <path d="M4,15 A9,9 0 0,1 20,15" {...l} />}
+      {(preset === "diamond" || preset === "flowDecision") && <polygon points="12,2.5 21,10 12,17.5 3,10" {...s} />}
+      {preset === "triangle" && <polygon points="12,3 21,17 3,17" {...s} />}
+      {preset === "rightTriangle" && <polygon points="4,3 20,17 4,17" {...s} />}
+      {(preset === "parallelogram" || preset === "flowData") && <polygon points="7,4 21,4 17,16 3,16" {...s} />}
+      {preset === "trapezoid" && <polygon points="7,4 17,4 21,16 3,16" {...s} />}
+      {preset === "pentagon" && <polygon points="12,2.5 20.5,8.6 17.2,17.5 6.8,17.5 3.5,8.6" {...s} />}
+      {preset === "hexagon" && <polygon points="7,3 17,3 21.5,10 17,17 7,17 2.5,10" {...s} />}
+      {preset === "octagon" && <polygon points="8,2.5 16,2.5 21,7 21,13 16,17.5 8,17.5 3,13 3,7" {...s} />}
+      {preset === "cube" && (
+        <path d="M4,7 H16 V17 H4 Z M4,7 L8,3 H20 L16,7 Z M16,7 L20,3 V13 L16,17 Z" {...s} />
+      )}
+      {preset === "line" && <line x1="3" y1="10" x2="21" y2="10" {...l} />}
+      {preset === "dashedLine" && <line x1="3" y1="10" x2="21" y2="10" {...l} strokeDasharray="4 2.5" />}
+      {preset === "dottedLine" && <line x1="3" y1="10" x2="21" y2="10" {...l} strokeDasharray="1.5 3" />}
+      {preset === "arrow" && <path d="M3,10 H20 M15.5,6 L20,10 L15.5,14" {...l} />}
+      {preset === "doubleArrow" && <path d="M4,10 H20 M8,6.5 L4,10 L8,13.5 M16,6.5 L20,10 L16,13.5" {...l} />}
+      {preset === "elbowConnector" && <path d="M3,5 H12 V15 H21" {...l} />}
+      {preset === "curvedConnector" && <path d="M3,15 C9,3 15,17 21,5" {...l} />}
+      {preset === "curvedArrow" && <path d="M4,15 C4,5 16,5 19,12 M15.5,11 L19.2,13.2 L20.5,9" {...l} />}
+      {preset === "rightBlockArrow" && <polygon points="3,7 14,7 14,3.5 21,10 14,16.5 14,13 3,13" {...s} />}
+      {preset === "leftArrow" && <polygon points="21,7 10,7 10,3.5 3,10 10,16.5 10,13 21,13" {...s} />}
+      {preset === "upArrow" && <polygon points="12,2.5 18.5,9.5 14.8,9.5 14.8,17.5 9.2,17.5 9.2,9.5 5.5,9.5" {...s} />}
+      {preset === "downArrow" && <polygon points="9.2,2.5 14.8,2.5 14.8,10.5 18.5,10.5 12,17.5 5.5,10.5 9.2,10.5" {...s} />}
+      {preset === "leftRightBlockArrow" && <polygon points="3,10 8,4.5 8,7.5 16,7.5 16,4.5 21,10 16,15.5 16,12.5 8,12.5 8,15.5" {...s} />}
+      {preset === "chevron" && <polygon points="3,4 16.5,4 21,10 16.5,16 3,16 7.5,10" {...s} />}
+      {preset === "flowProcess" && <rect x="3" y="4.5" width="18" height="11" {...s} />}
+      {preset === "flowTerminator" && <rect x="3" y="5" width="18" height="10" rx="5" {...s} />}
+      {preset === "flowDocument" && <path d="M3,4 H21 V14.5 Q16.5,12 12,14.5 T3,14.5 Z" {...s} />}
+      {preset === "flowPreparation" && <polygon points="6.5,4 17.5,4 21,10 17.5,16 6.5,16 3,10" {...s} />}
+      {preset === "flowSubprocess" && <path d="M3,4 H21 V16 H3 Z M6.5,4 V16 M17.5,4 V16" {...s} />}
+      {preset === "flowManualInput" && <polygon points="3,7 21,3.5 21,16.5 3,16.5" {...s} />}
+      {preset === "flowDelay" && <path d="M4,4 H14 A6,6 0 0,1 14,16 H4 Z" {...s} />}
+      {preset === "cylinder" && (
+        <path d="M5,6 A7,2.8 0 0,1 19,6 V14.5 A7,2.8 0 0,1 5,14.5 Z M5,6 A7,2.8 0 0,0 19,6" {...s} />
+      )}
+      {preset === "callout" && <path d="M3,3.5 H21 V13.5 H9.5 L6,17.5 L7,13.5 H3 Z" {...s} />}
+      {preset === "roundCallout" && <path d="M6,3.5 H18 Q21,3.5 21,6.5 V10.5 Q21,13.5 18,13.5 H10 L6,17.5 L7,13.5 H6 Q3,13.5 3,10.5 V6.5 Q3,3.5 6,3.5 Z" {...s} />}
+      {preset === "cloudCallout" && (
+        <path d="M6.5,14.5 C3.5,14.5 3,10.5 5.8,9.6 C6.3,6 11,5 13.5,7 C16.5,5.5 20,7.5 19.5,10.5 C21.2,11.5 20.5,14.5 17.5,14.5 Z" {...s} />
+      )}
+      {preset === "arrowCallout" && <path d="M3,3 H21 V12.5 H14.5 V14.5 L12,17.5 L9.5,14.5 V12.5 H3 Z" {...s} />}
+      {preset === "ribbonBanner" && <path d="M3,5.5 L6,10 L3,14.5 H21 L18,10 L21,5.5 Z" {...s} />}
+      {preset === "star4" && <polygon points="12,2 14.4,7.6 20,10 14.4,12.4 12,18 9.6,12.4 4,10 9.6,7.6" {...s} />}
+      {preset === "star5" && <polygon points="12,2.2 14.5,7.4 20.2,8.1 16,12 17.1,17.6 12,14.8 6.9,17.6 8,12 3.8,8.1 9.5,7.4" {...s} />}
+      {preset === "star6" && <polygon points="12,2 14.5,6 19,6 16.8,10 19,14 14.5,14 12,18 9.5,14 5,14 7.2,10 5,6 9.5,6" {...s} />}
+      {preset === "star8" && <polygon points="12,2 14,5.5 18,4 16.5,8 20,10 16.5,12 18,16 14,14.5 12,18 10,14.5 6,16 7.5,12 4,10 7.5,8 6,4 10,5.5" {...s} />}
+      {preset === "plus" && <polygon points="9.5,3 14.5,3 14.5,7.5 19,7.5 19,12.5 14.5,12.5 14.5,17 9.5,17 9.5,12.5 5,12.5 5,7.5 9.5,7.5" {...s} />}
+      {preset === "heart" && <path d="M12,17 C6.5,13 4,9.5 6.5,6.2 C8.3,4 10.8,5 12,7 C13.2,5 15.7,4 17.5,6.2 C20,9.5 17.5,13 12,17 Z" {...s} />}
+      {preset === "lightning" && <polygon points="13.5,2.5 6.5,10.8 11.5,10.8 9.8,17.8 17.5,9.2 12.6,9.2" {...s} />}
+      {preset === "moon" && <path d="M15.5,3.5 A6.8,6.8 0 1,0 15.5,16.5 A5.2,5.6 0 1,1 15.5,3.5 Z" {...s} />}
+      {preset === "braceLeft" && <path d="M15,3 C11.5,3 12,8.5 9,10 C12,11.5 11.5,17 15,17" {...l} />}
+      {preset === "braceRight" && <path d="M9,3 C12.5,3 12,8.5 15,10 C12,11.5 12.5,17 9,17" {...l} />}
+    </svg>
+  );
+}
+
+function ChartMiniGlyph({ type }: { type: ChartGlyphVariant }) {
   const s = { stroke: "currentColor", strokeWidth: 1.5, fill: "none", strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   return (
     <svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true" className="ed-rb-chart-svg">
@@ -293,12 +378,42 @@ function ChartMiniGlyph({ type }: { type: InsertChartType }) {
           <rect x="16.4" y="7" width="3.5" height="10" rx="0.6" fill="currentColor" opacity="0.68" />
         </>
       )}
+      {type === "columnStacked" && (
+        <>
+          <path d="M2 17h20" {...s} />
+          <rect x="4.5" y="11" width="3.8" height="6" fill="currentColor" opacity="0.85" />
+          <rect x="4.5" y="7" width="3.8" height="4" fill="currentColor" opacity="0.4" />
+          <rect x="10.2" y="9" width="3.8" height="8" fill="currentColor" opacity="0.85" />
+          <rect x="10.2" y="4" width="3.8" height="5" fill="currentColor" opacity="0.4" />
+          <rect x="16" y="10" width="3.8" height="7" fill="currentColor" opacity="0.85" />
+          <rect x="16" y="6" width="3.8" height="4" fill="currentColor" opacity="0.4" />
+        </>
+      )}
+      {type === "columnDark" && (
+        <>
+          <rect x="1.5" y="2" width="21" height="16" rx="2.5" fill="currentColor" opacity="0.88" />
+          <rect x="5" y="10" width="3" height="5.5" rx="0.5" fill="#fff" opacity="0.7" />
+          <rect x="10.5" y="6" width="3" height="9.5" rx="0.5" fill="#fff" />
+          <rect x="16" y="8" width="3" height="7.5" rx="0.5" fill="#fff" opacity="0.82" />
+        </>
+      )}
       {type === "bar" && (
         <>
           <path d="M3 2v16" {...s} />
           <rect x="4" y="3.5" width="12" height="3" rx="0.6" fill="currentColor" opacity="0.6" />
           <rect x="4" y="8.5" width="17" height="3" rx="0.6" fill="currentColor" opacity="0.88" />
           <rect x="4" y="13.5" width="9" height="3" rx="0.6" fill="currentColor" opacity="0.7" />
+        </>
+      )}
+      {type === "barStacked" && (
+        <>
+          <path d="M3 2v16" {...s} />
+          <rect x="4" y="3.5" width="8" height="3" fill="currentColor" opacity="0.85" />
+          <rect x="12" y="3.5" width="6" height="3" fill="currentColor" opacity="0.4" />
+          <rect x="4" y="8.5" width="10" height="3" fill="currentColor" opacity="0.85" />
+          <rect x="14" y="8.5" width="7" height="3" fill="currentColor" opacity="0.4" />
+          <rect x="4" y="13.5" width="6" height="3" fill="currentColor" opacity="0.85" />
+          <rect x="10" y="13.5" width="5" height="3" fill="currentColor" opacity="0.4" />
         </>
       )}
       {type === "line" && (
@@ -310,11 +425,43 @@ function ChartMiniGlyph({ type }: { type: InsertChartType }) {
           <circle cx="20" cy="4" r="1.4" fill="currentColor" />
         </>
       )}
+      {type === "lineSmooth" && (
+        <>
+          <path d="M2 17h20M2 3v14" {...s} opacity="0.45" />
+          <path d="M3.5 14 C7 6 11 13 14.5 7 C17 3 19.5 6 21 5" {...s} />
+        </>
+      )}
       {type === "area" && (
         <>
           <path d="M3 16 L8 9 L13 12 L20 5 L20 16 Z" fill="currentColor" opacity="0.24" />
           <path d="M3 16 L8 9 L13 12 L20 5" {...s} />
           <path d="M2 16.5h20" {...s} opacity="0.5" />
+        </>
+      )}
+      {type === "areaStacked" && (
+        <>
+          <path d="M3 16 L9 12 L15 13 L21 10 L21 16 Z" fill="currentColor" opacity="0.5" />
+          <path d="M3 12 L9 7 L15 9 L21 4 L21 10 L15 13 L9 12 Z" fill="currentColor" opacity="0.22" />
+          <path d="M3 12 L9 7 L15 9 L21 4" {...s} />
+        </>
+      )}
+      {type === "combo" && (
+        <>
+          <path d="M2 17h20" {...s} opacity="0.45" />
+          <rect x="4" y="11" width="3.2" height="6" rx="0.5" fill="currentColor" opacity="0.42" />
+          <rect x="10.4" y="8" width="3.2" height="9" rx="0.5" fill="currentColor" opacity="0.42" />
+          <rect x="16.8" y="10" width="3.2" height="7" rx="0.5" fill="currentColor" opacity="0.42" />
+          <path d="M5.5 8 L12 4.5 L18.5 6.5" {...s} />
+          <circle cx="5.5" cy="8" r="1.4" fill="currentColor" />
+          <circle cx="12" cy="4.5" r="1.4" fill="currentColor" />
+          <circle cx="18.5" cy="6.5" r="1.4" fill="currentColor" />
+        </>
+      )}
+      {type === "funnel" && (
+        <>
+          <polygon points="3,3 21,3 18.5,7 5.5,7" fill="currentColor" opacity="0.85" />
+          <polygon points="6,8.2 18,8.2 16,12.2 8,12.2" fill="currentColor" opacity="0.6" />
+          <polygon points="8.5,13.4 15.5,13.4 14,17.2 10,17.2" fill="currentColor" opacity="0.38" />
         </>
       )}
       {type === "pie" && (
@@ -611,6 +758,7 @@ export function RibbonMenu({ icon, title, label, big, hideCaret, children }: {
 }) {
   const menuRef = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
+  const lastWheelInsideAtRef = useRef(0);
   const [anchorPos, setAnchorPos] = useState<{ left: number; top: number } | null>(null);
   useEffect(() => {
     const closeWhenInteractionLeavesMenu = (event: Event) => {
@@ -620,19 +768,33 @@ export function RibbonMenu({ icon, title, label, big, hideCaret, children }: {
       if (target instanceof Node && menu.contains(target)) return;
       menu.open = false;
     };
+    const markWheelInsideMenu = (event: Event) => {
+      const menu = menuRef.current;
+      if (!menu?.open) return;
+      const target = event.target;
+      if (target instanceof Node && menu.contains(target)) {
+        lastWheelInsideAtRef.current = Date.now();
+      }
+    };
     const closeOnExternalScroll = (event: Event) => {
       const menu = menuRef.current;
       if (!menu?.open) return;
       const target = event.target;
       if (target instanceof Node && menu.contains(target)) return;
+      // 防止在下拉面板内滚动到达顶/底部时，滚轮/触控板惯性链式传导至文档容器导致下拉菜单被误关闭。
+      if (Date.now() - lastWheelInsideAtRef.current < 450) return;
       menu.open = false;
     };
     document.addEventListener("pointerdown", closeWhenInteractionLeavesMenu, true);
     document.addEventListener("focusin", closeWhenInteractionLeavesMenu);
+    document.addEventListener("wheel", markWheelInsideMenu, { capture: true, passive: true });
+    document.addEventListener("touchmove", markWheelInsideMenu, { capture: true, passive: true });
     window.addEventListener("scroll", closeOnExternalScroll, true);
     return () => {
       document.removeEventListener("pointerdown", closeWhenInteractionLeavesMenu, true);
       document.removeEventListener("focusin", closeWhenInteractionLeavesMenu);
+      document.removeEventListener("wheel", markWheelInsideMenu, true);
+      document.removeEventListener("touchmove", markWheelInsideMenu, true);
       window.removeEventListener("scroll", closeOnExternalScroll, true);
     };
   }, []);
@@ -3808,18 +3970,19 @@ export function EditorToolbar({
                         </RibbonMenu>
                         {editFormat === "html" && (
                           <>
-                            <RibbonMenu icon="shapes" title="插入形状（38 种分类预设）" label="形状" big>
+                            <RibbonMenu icon="shapes" title="插入形状（54 种分类预设）" label="形状" big>
                               <div className="ed-rb-gallery-panel ed-rb-shape-gallery" role="menu" aria-label="精选形状分类">
                                 {SHAPE_GROUPS.map((group) => (
                                   <div key={group.id} className="ed-rb-gallery-section">
                                     <div className="ed-rb-gallery-hd">{group.label}</div>
-                                    <div className="ed-rb-shape-grid" role="group" aria-label={group.label}>
+                                    <div className="ed-rb-shape-icon-grid" role="group" aria-label={group.label}>
                                       {group.items.map((s) => (
                                         <button
                                           key={s.preset}
                                           type="button"
-                                          className="ed-rb-shape-item"
-                                          title={`插入${s.label}`}
+                                          className="ed-rb-shape-icon-btn"
+                                          title={s.label}
+                                          aria-label={`插入${s.label}`}
                                           onMouseDown={(e) => e.preventDefault()}
                                           onClick={(e) => {
                                             insertTopLevelBlock({
@@ -3829,8 +3992,7 @@ export function EditorToolbar({
                                             e.currentTarget.closest("details")?.removeAttribute("open");
                                           }}
                                         >
-                                          <span className="ed-rb-shape-glyph" aria-hidden="true">{s.glyph}</span>
-                                          <span>{s.label}</span>
+                                          <ShapeMiniIcon preset={s.preset} />
                                         </button>
                                       ))}
                                     </div>
@@ -3839,7 +4001,7 @@ export function EditorToolbar({
                               </div>
                             </RibbonMenu>
                             <div className="ed-rb-stack">
-                              <RibbonMenu icon="chart" label="图表" title="插入图表（4 类 9 种可视化图表）">
+                              <RibbonMenu icon="chart" label="图表" title="插入图表（5 类 16 种预设，含横向条形、堆叠、组合与漏斗图）">
                                 <div className="ed-rb-gallery-panel ed-rb-chart-gallery" role="menu" aria-label="图表类型">
                                   {CHART_GROUPS.map((group) => (
                                     <div key={group.id} className="ed-rb-gallery-section">
@@ -3847,7 +4009,7 @@ export function EditorToolbar({
                                       <div className="ed-rb-chart-grid">
                                         {group.items.map((item) => (
                                           <button
-                                            key={item.chartType}
+                                            key={item.id}
                                             type="button"
                                             className="ed-rb-chart-card"
                                             title={`插入${item.label}：${item.desc}`}
@@ -3855,12 +4017,12 @@ export function EditorToolbar({
                                             onClick={(e) => {
                                               insertTopLevelBlock({
                                                 type: "columnChart",
-                                                attrs: { chartType: item.chartType },
+                                                attrs: item.attrs,
                                               });
                                               e.currentTarget.closest("details")?.removeAttribute("open");
                                             }}
                                           >
-                                            <ChartMiniGlyph type={item.chartType} />
+                                            <ChartMiniGlyph type={item.glyph} />
                                             <span className="ed-rb-chart-card-label">{item.label}</span>
                                           </button>
                                         ))}
