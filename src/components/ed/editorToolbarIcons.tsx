@@ -36,7 +36,10 @@ export type ToolIconName =
   | "borderGrid" | "borderThreeLine" | "borderNone"
   // 动态上下文：图片与形状
   | "replaceImage" | "wrapText" | "rotateLeft" | "rotateRight"
-  | "flipH" | "flipV" | "crop" | "resetSize" | "fillColor" | "strokeColor" | "strokeWeight";
+  | "flipH" | "flipV" | "crop" | "resetSize" | "fillColor" | "strokeColor" | "strokeWeight"
+  // 演示文稿（BPptx）专属图标
+  | "slideNew" | "slideDuplicate" | "play" | "presenter" | "layers" | "notes"
+  | "transition" | "sparkle" | "bringFront" | "sendBack" | "outline";
 
 const PATHS: Record<ToolIconName, string> = {
   // 顶部 Chrome 与剪贴板
@@ -193,6 +196,19 @@ const PATHS: Record<ToolIconName, string> = {
   fillColor: '<path d="m4 13 7-7 6 6-7 7-6-6z"/><path d="M19 15c0 2-1.5 3.5-1.5 3.5S16 17 16 15a1.5 1.5 0 0 1 3 0z" fill="currentColor" stroke="none"/>',
   strokeColor: '<rect x="4" y="4" width="16" height="16" rx="2" stroke-width="2.2"/>',
   strokeWeight: '<path d="M4 7h16" stroke-width="1.2"/><path d="M4 12h16" stroke-width="2.2"/><path d="M4 17.5h16" stroke-width="3.2"/>',
+
+  // 演示文稿（BPptx）专属图标
+  slideNew: '<rect x="3" y="4.5" width="18" height="13" rx="1.8"/><path d="M12 8.5v5M9.5 11h5M8 20.5h8"/>',
+  slideDuplicate: '<rect x="3" y="4" width="13" height="10" rx="1.5"/><rect x="8" y="9" width="13" height="10" rx="1.5" fill="var(--bg-card, #fff)"/>',
+  play: '<polygon points="7,5 19,12 7,19" fill="currentColor" stroke="currentColor" stroke-linejoin="round"/>',
+  presenter: '<rect x="3" y="4" width="12" height="9" rx="1.2"/><rect x="17" y="4" width="4" height="5" rx=".8"/><path d="M17 12h4M17 15h4M4 17h10M4 20h7"/>',
+  layers: '<polygon points="12,4 21,9 12,14 3,9"/><path d="m3 14 9 5 9-5"/>',
+  notes: '<rect x="4" y="4" width="16" height="16" rx="1.8"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  transition: '<rect x="3" y="5" width="10" height="14" rx="1.5" opacity=".45"/><rect x="11" y="5" width="10" height="14" rx="1.5"/><path d="m8 12 4 0m-2-2 2 2-2 2"/>',
+  sparkle: '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/>',
+  bringFront: '<rect x="3.5" y="9.5" width="10" height="10" rx="1.2" opacity=".45"/><rect x="9.5" y="4.5" width="11" height="11" rx="1.4" fill="var(--bg-card, #fff)"/>',
+  sendBack: '<rect x="9.5" y="4.5" width="11" height="11" rx="1.4" opacity=".45"/><rect x="3.5" y="9.5" width="10" height="10" rx="1.2" fill="var(--bg-card, #fff)"/>',
+  outline: '<path d="M4 6h16M8 11h12M8 15h12M4 20h16"/><circle cx="5" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="15" r="1" fill="currentColor" stroke="none"/>',
 };
 
 export function ToolIcon({ name, size = 15, className }: { name: ToolIconName; size?: number; className?: string }) {
