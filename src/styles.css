@@ -10620,6 +10620,107 @@ div[data-type="callout"].ProseMirror-selectednode {
   font-size: 10.5px;
   color: var(--ink-4, #94a3b8);
 }
+
+/* 开始选项卡：紧凑样式画廊 + 样式库下拉 + 修改样式 + 主题色板 */
+.ed-styles-dock {
+  gap: 6px;
+}
+.ed-styles-quick-strip {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.ed-style-card-compact {
+  min-width: 58px;
+  padding: 4px 7px;
+}
+.ed-styles-gallery-pop {
+  width: 312px;
+}
+.ed-styles-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.ed-styles-gallery-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 7px 6px;
+  border: 1px solid var(--rule, #e2e8f0);
+  border-radius: 6px;
+  background: var(--bg-surface, #ffffff);
+  cursor: pointer;
+  min-height: 52px;
+}
+.ed-styles-gallery-item:hover {
+  border-color: var(--rust, #c2410c);
+  background: color-mix(in srgb, var(--rust, #c2410c) 4%, #ffffff);
+}
+.ed-styles-gallery-item.is-active {
+  border-color: var(--rust, #c2410c);
+  background: color-mix(in srgb, var(--rust, #c2410c) 8%, #ffffff);
+}
+.ed-styles-gallery-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ed-style-mini-toggle {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-2, #334155);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ed-style-mini-toggle.is-active {
+  border-color: var(--rust, #c2410c);
+  color: var(--rust, #c2410c);
+  background: color-mix(in srgb, var(--rust, #c2410c) 10%, #ffffff);
+}
+.ed-styles-edit-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 4px;
+}
+.ed-styles-edit-btn {
+  padding: 4px 10px;
+  font-size: 11.5px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 4px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-2, #334155);
+  cursor: pointer;
+}
+.ed-styles-edit-btn.is-primary {
+  border-color: var(--rust, #c2410c);
+  background: var(--rust, #c2410c);
+  color: #ffffff;
+}
+.ed-theme-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.ed-theme-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ed-theme-swatches i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
 .ed-live-note-edit-row {
   display: flex;
   align-items: center;

@@ -115,7 +115,7 @@ import {
   type NoteDropdownItem,
   type NoteSettings,
 } from "./noteSettings";
-import { QualityCheckPanel } from "./QualityCheckPanel";
+import { jumpToCaptionRefKey } from "./captionHelper";
 import { CommentsPanel } from "./CommentsPanel";
 import {
   buildSvgFromFunctionPlotSpec,
@@ -1006,7 +1006,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       items: Array<{ id: string; label: string; text: string }>;
     }>
   >([]);
-  const [qcPanelOpen, setQcPanelOpen] = useState(false);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
   const [focusedCommentId, setFocusedCommentId] = useState<string | null>(null);
   const renderedVisualsRef = useRef<Map<string, { dataUrl: string; height: number } | { error: string }>>(new Map());
@@ -1076,6 +1075,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const navigateHyperlink = (rawHref: string) => {
     const href = rawHref.trim();
     if (!href) return;
+    if (href.startsWith("#caption:")) {
+      const refKey = decodeURIComponent(href.slice("#caption:".length)).trim();
+      if (refKey && editorInstanceRef.current) {
+        jumpToCaptionRefKey(editorInstanceRef.current, refKey);
+      }
+      return;
+    }
     if (href.startsWith("#")) {
       const targetKey = decodeURIComponent(href.slice(1)).trim();
       const root = paperRef.current?.querySelector<HTMLElement>(".ProseMirror");
@@ -3940,21 +3946,10 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             : undefined
         }
         onJumpToNoteAnchor={editFormat === "html" ? handleJumpToNoteAnchor : undefined}
-        onOpenQualityCheck={editFormat === "html" ? () => {
-          setQcPanelOpen((v) => {
-            const next = !v;
-            if (next) {
-              setCommentsPanelOpen(false);
-            }
-            return next;
-          });
-        } : undefined}
         onOpenCommentsPanel={editFormat === "html" ? () => {
           setCommentsPanelOpen((v) => {
             const next = !v;
-            if (next) {
-              setQcPanelOpen(false);
-            } else {
+            if (!next) {
               setFocusedCommentId(null);
             }
             return next;
@@ -3983,20 +3978,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                       />
                     ),
                   }
-                : qcPanelOpen
-                  ? {
-                      id: "qualityCheck",
-                      label: "文档质检",
-                      onClose: () => setQcPanelOpen(false),
-                      content: (
-                        <QualityCheckPanel
-                          relPath={openPath}
-                          editor={editor}
-                          onClose={() => setQcPanelOpen(false)}
-                        />
-                      ),
-                    }
-                  : null
+                : null
             : null
         }
         focusMode={focusMode}
@@ -4143,7 +4125,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
               const rawIds = commentAnchorEl.getAttribute("data-comment-ids") ?? "";
               const firstId = rawIds.split(",").map((s) => s.trim()).filter(Boolean)[0] ?? null;
               if (firstId) {
-                setQcPanelOpen(false);
                 setFocusedCommentId(firstId);
                 setCommentsPanelOpen(true);
               }
@@ -4179,6 +4160,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           }
           const href = anchor.getAttribute("href") ?? "";
           if (!href) return;
+          if (href.startsWith("#caption:")) {
+            event.preventDefault();
+            event.stopPropagation();
+            navigateHyperlink(href);
+            setActiveLinkPop(null);
+            return;
+          }
           if (event.metaKey || event.ctrlKey) {
             event.preventDefault();
             event.stopPropagation();

@@ -651,10 +651,14 @@ describe("EditorToolbar · 格式工具集", () => {
     openRibbonTab("页面");
     fireEvent.change(screen.getByLabelText("纸张"), { target: { value: "Letter" } });
     expect(onUpdatePageSetup).toHaveBeenCalledWith({ paperSize: "Letter" });
-    fireEvent.change(screen.getByLabelText("页眉文本"), { target: { value: "机密报告" } });
-    expect(onUpdatePageSetup).toHaveBeenCalledWith({ headerText: "机密报告" });
     fireEvent.change(screen.getByLabelText("页面水印"), { target: { value: "内部资料" } });
     expect(onUpdatePageSetup).toHaveBeenCalledWith({ watermark: "内部资料" });
+    // 页面 Tab 仅保留「页眉页脚」与「页码」两个入口按钮，分别进入各自动态工具栏
+    fireEvent.click(screen.getByTitle("进入页眉页脚富文本编辑模式"));
+    expect(screen.getByRole("tab", { name: "页眉页脚" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("页眉文本"), { target: { value: "机密报告" } });
+    expect(onUpdatePageSetup).toHaveBeenCalledWith({ headerText: "机密报告" });
+    openRibbonTab("页面");
     fireEvent.click(screen.getByTitle("打开独立「页码格式」动态工具栏（位置、奇偶镜像、样式、编号与独立字体）"));
     expect(onUpdatePageSetup).toHaveBeenCalledWith(expect.objectContaining({
       pageNumberRule: expect.objectContaining({ enabled: true, placement: "footer-center" }),
@@ -1725,8 +1729,8 @@ describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () =
             editFormat="html"
             paper="A4"
             activePanel={{
-              id: "qualityCheck",
-              label: "文档质检",
+              id: "comments",
+              label: "批注",
               content: panelContent,
               onClose,
             }}
@@ -1736,7 +1740,7 @@ describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () =
       );
 
       // 上下文标签出现且面板内容直接挂载在 Ribbon 内
-      expect(screen.getByRole("tab", { name: "文档质检" })).toBeTruthy();
+      expect(screen.getByRole("tab", { name: "批注" })).toBeTruthy();
       expect(screen.getByTestId("mock-ctx-panel")).toBeTruthy();
 
       // 未固定时点击正文区域自动隐藏
@@ -1923,7 +1927,6 @@ describe("DOCX2-TOOLBAR-P0-P1-01: P0+P1 工具栏能力补齐", () => {
       extensions: buildEditorExtensions(),
       content: "<p>段落正文</p>",
     });
-    const onOpenQualityCheck = vi.fn();
     const onToggleFocusMode = vi.fn();
 
     try {
@@ -1937,7 +1940,6 @@ describe("DOCX2-TOOLBAR-P0-P1-01: P0+P1 工具栏能力补齐", () => {
           paper="A4"
           orientation="portrait"
           editFormat="html"
-          onOpenQualityCheck={onOpenQualityCheck}
           focusMode={false}
           onToggleFocusMode={onToggleFocusMode}
         />,
@@ -1960,10 +1962,9 @@ describe("DOCX2-TOOLBAR-P0-P1-01: P0+P1 工具栏能力补齐", () => {
       expect(screen.getByRole("button", { name: "插入空白页（前后各插分页符）" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "插入水平分隔线" })).toBeTruthy();
 
-      // 审阅 Tab：文档质检
+      // 审阅 Tab：已移除文档质检入口
       fireEvent.click(screen.getByRole("tab", { name: "审阅" }));
-      fireEvent.click(screen.getByRole("button", { name: /文档 8 项结构与排版质检/ }));
-      expect(onOpenQualityCheck).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("button", { name: /文档 8 项结构与排版质检/ })).toBeNull();
 
       // 视图 Tab：专注模式
       fireEvent.click(screen.getByRole("tab", { name: "视图" }));
@@ -2057,9 +2058,10 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
       fireEvent.click(screen.getByTitle(/插入图题注/));
       expect(editor.getText()).toContain("图 2：");
 
-      // 页面 Tab：页眉页脚模板
+      // 页面 Tab：通过「页眉页脚」入口按钮进入动态工具栏并应用模板
       fireEvent.click(screen.getByRole("tab", { name: "页面" }));
-      fireEvent.change(screen.getByLabelText("页眉页脚模板"), { target: { value: "official" } });
+      fireEvent.click(screen.getByTitle("进入页眉页脚富文本编辑模式"));
+      fireEvent.click(screen.getByRole("option", { name: /套用.*公文/ }));
       expect(onUpdatePageSetup).toHaveBeenCalledWith(
         expect.objectContaining({ footerText: "- {PAGE} -", showPageNumber: true }),
       );

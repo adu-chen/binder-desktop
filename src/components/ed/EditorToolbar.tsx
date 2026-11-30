@@ -63,17 +63,16 @@ import {
   type ContextualRibbonTab,
 } from "./RibbonContextualTabs";
 import type { NoteConvertAction, NoteDropdownItem, NoteSettings } from "./noteSettings";
+import { insertSmartCaption, type CaptionKind } from "./captionHelper";
+import { StylesGalleryDock } from "./StylesGalleryDock";
 import {
-  BUILTIN_DOCX_STYLES,
   DOCUMENT_THEMES,
   applyDocumentThemeToEditor,
-  applyStyleUpdateToEditor,
   composeHeaderFooterParagraphsWithPageNumberRule,
   parseHeaderFooterTextToSpecs,
   recordDocxV2HeaderFooterOverride,
   recordDocxV2NoteOverride,
   recordDocxV2RichHeaderFooterOverride,
-  recordDocxV2StyleOverride,
   type BuiltinStyleId,
   type DocumentThemeId,
 } from "../../docxEngine/index";
@@ -211,11 +210,6 @@ const HEADER_FOOTER_TEMPLATES = [
   { id: "business", label: "商务报告（页眉+分隔线+共N页）", shortLabel: "商务", header: "内部资料 · 商务报告", footer: "第 {PAGE} 页 / 共 {NUMPAGES} 页", headerAlign: "left" as const, footerAlign: "center" as const, headerBorderRule: true, showPageNumber: true, hasHeader: true, hasFooter: true, hasRule: true },
   { id: "minimal", label: "极简页码（右对齐页码）", shortLabel: "极简", header: "", footer: "{PAGE}", headerAlign: "left" as const, footerAlign: "right" as const, headerBorderRule: false, showPageNumber: true, hasHeader: false, hasFooter: true, hasRule: false },
   { id: "clear", label: "清空页眉页脚", shortLabel: "清空", header: "", footer: "", headerAlign: "left" as const, footerAlign: "center" as const, headerBorderRule: false, showPageNumber: false, hasHeader: false, hasFooter: false, hasRule: false },
-] as const;
-const SPECIAL_SYMBOLS = [
-  "—", "…", "·", "§", "¶", "†", "©", "®", "™", "°", "±", "×", "÷", "≤", "≥", "≠",
-  "≈", "∞", "√", "µ", "€", "£", "¥", "$", "←", "→", "↑", "↓", "⇐", "⇒", "★", "☆",
-  "✓", "✗", "●", "○", "■", "□", "◆", "◇", "①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩",
 ] as const;
 const SYMBOL_CATEGORIES = [
   {
@@ -570,11 +564,10 @@ const COMMON_FONT_FAMILIES = [
 ] as const;
 type ExportFormat = "pdf" | "docx" | "html" | "md" | "txt";
 type RegularRibbonTab = "start" | "insert" | "page" | "references" | "review" | "view";
-type PanelRibbonTab = "comments" | "qualityCheck";
+type PanelRibbonTab = "comments";
 type RibbonTab = RegularRibbonTab | ContextualRibbonTab | PanelRibbonTab;
 const AUTO_HIDE_PANEL_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
   "comments",
-  "qualityCheck",
 ]);
 const CONTEXTUAL_RIBBON_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
   "table",
@@ -589,8 +582,8 @@ const CONTEXTUAL_RIBBON_TABS: ReadonlySet<RibbonTab> = new Set<RibbonTab>([
   "shapeFormat",
   "chartFormat",
   "headerFooter",
+  "pageNumberFormat",
   "comments",
-  "qualityCheck",
 ]);
 function isContextualRibbonTab(tab: RibbonTab | null): boolean {
   return tab !== null && CONTEXTUAL_RIBBON_TABS.has(tab);
@@ -725,7 +718,7 @@ function RibbonBigButton({ icon, label, title, onClick, active, disabled }: {
 }
 
 /** 中按钮：图标 + 短名称，用于需要避免歧义的动作。 */
-function RibbonMedButton({ icon, label, title, onClick, active, disabled }: {
+export function RibbonMedButton({ icon, label, title, onClick, active, disabled }: {
   icon: ToolIconName;
   label: string;
   title: string;
@@ -1113,7 +1106,6 @@ export function EditorToolbar({
   onConvertNotes,
   noteItems,
   onJumpToNoteAnchor,
-  onOpenQualityCheck,
   onOpenCommentsPanel,
   activePanel = null,
   focusMode = false,
@@ -1184,7 +1176,6 @@ export function EditorToolbar({
   onConvertNotes?: (action: NoteConvertAction) => void;
   noteItems?: NoteDropdownItem[];
   onJumpToNoteAnchor?: (kind: "footnote" | "endnote", id: string) => void;
-  onOpenQualityCheck?: () => void;
   onOpenCommentsPanel?: () => void;
   activePanel?: {
     id: PanelRibbonTab;
@@ -1481,7 +1472,21 @@ export function EditorToolbar({
         setActiveRibbon(null);
         return;
       }
-      // 动态对象工具跟随元素选中态，不因点击正文/其他面板而收起；失选由上下文 effect 统一处理。
+      if (activeRibbon === "headerFooter") {
+        if (targetEl?.closest(".ed-hf-rich-host, [data-hf-kind]")) return;
+        setHeaderFooterMode(false);
+        onToggleHeaderFooter?.(false);
+        setActiveRibbon(null);
+        return;
+      }
+      if (activeRibbon === "pageNumberFormat") {
+        if (targetEl?.closest("[data-auto-page-num]")) return;
+        setPageNumberMode(false);
+        onTogglePageNumberMode?.(false);
+        setActiveRibbon(null);
+        return;
+      }
+      // 动态对象工具跟随元素选中态，失选由上下文 effect 自动关闭。
       if (!ribbonPinned && !isContextualRibbonTab(activeRibbon)) setActiveRibbon(null);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -1489,6 +1494,18 @@ export function EditorToolbar({
       setColorPop(null);
       if (isAutoHidePanelTab(activeRibbon)) {
         activePanelRef.current?.onClose();
+        setActiveRibbon(null);
+        return;
+      }
+      if (activeRibbon === "headerFooter") {
+        setHeaderFooterMode(false);
+        onToggleHeaderFooter?.(false);
+        setActiveRibbon(null);
+        return;
+      }
+      if (activeRibbon === "pageNumberFormat") {
+        setPageNumberMode(false);
+        onTogglePageNumberMode?.(false);
         setActiveRibbon(null);
         return;
       }
@@ -1864,6 +1881,23 @@ export function EditorToolbar({
         .run();
       return;
     }
+    if (value === "pCompact") {
+      chain()
+        .setParagraph()
+        .updateAttributes("paragraph", {
+          docxStyleId: null,
+          docxStyleRole: null,
+          lineHeight: "1.15",
+          spaceBeforePt: 0,
+          spaceAfterPt: 0,
+        })
+        .run();
+      return;
+    }
+    if (value === "code") {
+      chain().toggleCodeBlock().run();
+      return;
+    }
     if (value === "quote") {
       chain().toggleBlockquote().run();
       return;
@@ -2147,34 +2181,8 @@ export function EditorToolbar({
       .run();
   };
 
-  const insertAutoCaption = (kind: "figure" | "table") => {
-    const prefix = kind === "figure" ? "图" : "表";
-    const pattern = new RegExp(`^${prefix}\\s*(\\d+)`);
-    let maxNum = 0;
-    editor.state.doc.descendants((node) => {
-      if (node.type.name === "paragraph" || node.type.name === "heading") {
-        const m = node.textContent.trim().match(pattern);
-        if (m) {
-          const n = Number.parseInt(m[1], 10);
-          if (Number.isFinite(n) && n > maxNum) maxNum = n;
-        }
-      }
-      return true;
-    });
-    const nextNum = maxNum + 1;
-    chain()
-      .insertContent({
-        type: "paragraph",
-        attrs: { textAlign: "center" },
-        content: [
-          {
-            type: "text",
-            marks: [{ type: "textStyle", attrs: { fontSize: "10.5pt", color: "#475569" } }],
-            text: `${prefix} ${nextNum}：在此输入${kind === "figure" ? "图片" : "表格"}说明`,
-          },
-        ],
-      })
-      .run();
+  const insertAutoCaption = (kind: CaptionKind, includeChapter = false) => {
+    insertSmartCaption(editor, kind, { includeChapter });
   };
 
   const applyOrderedListStyle = (listType: string) => {
@@ -4068,194 +4076,18 @@ export function EditorToolbar({
                           </label>
                         )}
                         {isDocx && (
-                          <>
-                            <button
-                              type="button"
-                              className={"ed-rb-style ed-rb-style-card" + (currentBlockValue === "p" ? " active" : "")}
-                              title="样式：正文"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => applyBlockStylePreset("p")}
-                            >
-                              <span
-                                className="ed-rb-style-sample"
-                                style={{
-                                  fontSize: 12,
-                                  fontWeight: customStylePreview.Normal?.bold ? 700 : 400,
-                                  fontStyle: customStylePreview.Normal?.italic ? "italic" : "normal",
-                                  color: customStylePreview.Normal?.color ?? "#1e293b",
-                                }}
-                              >
-                                正文 Aa
-                              </span>
-                              <span className="ed-rb-style-caption">正文</span>
-                            </button>
-                            <button
-                              type="button"
-                              className={"ed-rb-style ed-rb-style-card" + (currentBlockValue === "title" ? " active" : "")}
-                              title="样式：文档标题 (28pt 居中)"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => applyBlockStylePreset("title")}
-                            >
-                              <span
-                                className="ed-rb-style-sample"
-                                style={{
-                                  fontSize: 15,
-                                  fontWeight: 700,
-                                  fontStyle: customStylePreview.Title?.italic ? "italic" : "normal",
-                                  color: customStylePreview.Title?.color ?? "#0f172a",
-                                }}
-                              >
-                                文档标题
-                              </span>
-                              <span className="ed-rb-style-caption">Title</span>
-                            </button>
-                            <button
-                              type="button"
-                              className={"ed-rb-style ed-rb-style-card" + (currentBlockValue === "h1" ? " active" : "")}
-                              title="样式：标题 1"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => applyBlockStylePreset("h1")}
-                            >
-                              <span
-                                className="ed-rb-style-sample"
-                                style={{
-                                  fontSize: 14,
-                                  fontWeight: 700,
-                                  fontStyle: customStylePreview.Heading1?.italic ? "italic" : "normal",
-                                  color: customStylePreview.Heading1?.color ?? "#0F4761",
-                                }}
-                              >
-                                标题 1
-                              </span>
-                              <span className="ed-rb-style-caption">一级标题</span>
-                            </button>
-                            <button
-                              type="button"
-                              className={"ed-rb-style ed-rb-style-card" + (currentBlockValue === "h2" ? " active" : "")}
-                              title="样式：标题 2"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => applyBlockStylePreset("h2")}
-                            >
-                              <span
-                                className="ed-rb-style-sample"
-                                style={{
-                                  fontSize: 13,
-                                  fontWeight: 600,
-                                  fontStyle: customStylePreview.Heading2?.italic ? "italic" : "normal",
-                                  color: customStylePreview.Heading2?.color ?? "#156082",
-                                }}
-                              >
-                                标题 2
-                              </span>
-                              <span className="ed-rb-style-caption">二级标题</span>
-                            </button>
-                            <button
-                              type="button"
-                              className={"ed-rb-style ed-rb-style-card" + (currentBlockValue === "h3" ? " active" : "")}
-                              title="样式：标题 3"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => applyBlockStylePreset("h3")}
-                            >
-                              <span
-                                className="ed-rb-style-sample"
-                                style={{
-                                  fontSize: 12,
-                                  fontWeight: 600,
-                                  fontStyle: customStylePreview.Heading3?.italic ? "italic" : "normal",
-                                  color: customStylePreview.Heading3?.color ?? "#334155",
-                                }}
-                              >
-                                标题 3
-                              </span>
-                              <span className="ed-rb-style-caption">三级标题</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="ed-rb-style ed-rb-style-card"
-                              title="样式：高亮提示框"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => applyBlockStylePreset("callout")}
-                            >
-                              <span
-                                className="ed-rb-style-sample"
-                                style={{
-                                  fontSize: 11.5,
-                                  padding: "1px 5px",
-                                  borderLeft: "2.5px solid #2563eb",
-                                  backgroundColor: "#eff6ff",
-                                  color: "#1e3a8a",
-                                  borderRadius: 2,
-                                }}
-                              >
-                                提示框
-                              </span>
-                              <span className="ed-rb-style-caption">Callout</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="ed-rb-style"
-                              title="按当前段落的字体/字号/颜色/加粗更新该样式预设，并同步全文同类型段落及 word/styles.xml"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
-                                if (!editor) return;
-                                const styleMap: Record<string, BuiltinStyleId> = {
-                                  p: "Normal",
-                                  title: "Title",
-                                  subtitle: "Subtitle",
-                                  h1: "Heading1",
-                                  h2: "Heading2",
-                                  h3: "Heading3",
-                                  h4: "Heading4",
-                                };
-                                const styleId: BuiltinStyleId = styleMap[currentBlockValue] ?? "Normal";
-                                const baseDef = BUILTIN_DOCX_STYLES[styleId];
-                                const ts = editor.getAttributes("textStyle") as Record<string, string | undefined>;
-                                const parsedPt = ts.fontSize ? parseFloat(ts.fontSize) : NaN;
-                                const mergedDef = {
-                                  ...baseDef,
-                                  ...(ts.fontFamily ? { fontFamily: ts.fontFamily.replace(/['"]/g, "").split(",")[0].trim() } : {}),
-                                  ...(Number.isFinite(parsedPt) && parsedPt > 0 ? { fontSizePt: parsedPt } : {}),
-                                  ...(ts.color ? { colorHex: ts.color } : {}),
-                                  bold: editor.isActive("bold") || Boolean(baseDef.bold),
-                                  italic: editor.isActive("italic") || Boolean(baseDef.italic),
-                                };
-                                setCustomStylePreview((prev) => ({
-                                  ...prev,
-                                  [styleId]: {
-                                    color: mergedDef.colorHex,
-                                    bold: mergedDef.bold,
-                                    italic: mergedDef.italic,
-                                    fontFamily: mergedDef.fontFamily,
-                                  },
-                                }));
-                                applyStyleUpdateToEditor(editor, styleId, mergedDef);
-                                const activePath = edStore.getSnapshot().openPath;
-                                if (activePath) recordDocxV2StyleOverride(activePath, styleId, mergedDef);
-                              }}
-                            >
-                              同步全文样式
-                            </button>
-                            <RibbonMenu icon="theme" label="主题" title="文档主题" big>
-                              <div className="ed-rb-menu-list" role="menu" aria-label="文档主题">
-                                {Object.values(DOCUMENT_THEMES).map((theme) => (
-                                  <button
-                                    key={theme.id}
-                                    type="button"
-                                    className={"ed-rb-menu-item" + (activeThemeId === theme.id ? " active" : "")}
-                                    title={theme.description}
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={(e) => {
-                                      applyThemePreset(theme.id);
-                                      e.currentTarget.closest("details")?.removeAttribute("open");
-                                    }}
-                                  >
-                                    <span className="ed-rb-menu-glyph">{activeThemeId === theme.id ? "✓" : "T"}</span>
-                                    <span>{theme.label}</span>
-                                  </button>
-                                ))}
-                              </div>
-                            </RibbonMenu>
-                          </>
+                          <StylesGalleryDock
+                            editor={editor}
+                            currentBlockValue={currentBlockValue}
+                            customStylePreview={customStylePreview}
+                            setCustomStylePreview={setCustomStylePreview}
+                            activeThemeId={activeThemeId}
+                            onApplyBlockStylePreset={applyBlockStylePreset}
+                            onApplyThemePreset={applyThemePreset}
+                            onClearFormatting={() => {
+                              chain().unsetAllMarks().setParagraph().run();
+                            }}
+                          />
                         )}
                       </div>
                     </RibbonGroup>
@@ -4603,7 +4435,10 @@ export function EditorToolbar({
                                     </div>
                                   </div>
                                 </RibbonMenu>
-                                <RibbonMenu icon="codeBlock" label="图示" title="插入 Mermaid 流程图 / 时序图 / 架构图 / 思维导图或 SVG 图示">
+                              </div>
+                            </div>
+                            <div className="ed-rb-stack">
+                              <RibbonMenu icon="codeBlock" label="图示" title="插入 Mermaid 流程图 / 时序图 / 架构图 / 思维导图或 SVG 图示">
                                   <div className="ed-rb-gallery-panel ed-rb-preset-gallery" role="menu" aria-label="图示模板">
                                     {VISUAL_DIAGRAM_GROUPS.map((group) => (
                                       <div key={group.id} className="ed-rb-gallery-section">
@@ -4685,7 +4520,6 @@ export function EditorToolbar({
                                     </div>
                                   </div>
                                 </RibbonMenu>
-                              </div>
                             </div>
                           </>
                         )}
@@ -4901,39 +4735,79 @@ export function EditorToolbar({
                           )}
                           <div className="ed-rb-stack">
                             {isDocx && (
-                              <div className="ed-rb-row">
+                              <>
                                 <RibbonMedButton icon="toc" label="目录" title="插入目录" onClick={insertTableOfContents} />
                                 <RibbonMenu icon="caption" title="插入自动编号题注" label="题注">
-                                  <div className="ed-rb-menu-list" role="menu" aria-label="题注类型">
+                                  <div className="ed-rb-menu-list ed-pgnum-dock-menu" role="menu" aria-label="题注类型">
                                     <button
                                       type="button"
                                       className="ed-rb-menu-item"
-                                      title="插入图题注（自动递增编号）"
+                                      title="插入图题注（自动放到选中图片/图表下方并重排编号）"
                                       onMouseDown={(e) => e.preventDefault()}
                                       onClick={(e) => {
                                         insertAutoCaption("figure");
                                         e.currentTarget.closest("details")?.removeAttribute("open");
                                       }}
                                     >
-                                      <span className="ed-rb-menu-glyph">图</span>
-                                      <span>图题注 (图 N)</span>
+                                      <span><span className="ed-rb-menu-glyph">图</span> 图题注 (图 N)</span>
+                                      <span className="ed-pgnum-menu-hint">对象下方</span>
                                     </button>
                                     <button
                                       type="button"
                                       className="ed-rb-menu-item"
-                                      title="插入表题注（自动递增编号）"
+                                      title="插入表题注（自动放到所在表格上方并重排编号）"
                                       onMouseDown={(e) => e.preventDefault()}
                                       onClick={(e) => {
                                         insertAutoCaption("table");
                                         e.currentTarget.closest("details")?.removeAttribute("open");
                                       }}
                                     >
-                                      <span className="ed-rb-menu-glyph">表</span>
-                                      <span>表题注 (表 N)</span>
+                                      <span><span className="ed-rb-menu-glyph">表</span> 表题注 (表 N)</span>
+                                      <span className="ed-pgnum-menu-hint">表格上方</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ed-rb-menu-item"
+                                      title="插入公式题注（自动按文档顺序编号）"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        insertAutoCaption("equation");
+                                        e.currentTarget.closest("details")?.removeAttribute("open");
+                                      }}
+                                    >
+                                      <span><span className="ed-rb-menu-glyph">式</span> 公式题注 (公式 N)</span>
+                                      <span className="ed-pgnum-menu-hint">公式下方</span>
+                                    </button>
+                                    <div className="ed-rb-menu-divider" />
+                                    <button
+                                      type="button"
+                                      className="ed-rb-menu-item"
+                                      title="插入英文图题注 (Figure N)"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        insertAutoCaption("figureEn");
+                                        e.currentTarget.closest("details")?.removeAttribute("open");
+                                      }}
+                                    >
+                                      <span><span className="ed-rb-menu-glyph">F</span> Figure N</span>
+                                      <span className="ed-pgnum-menu-hint">英文图题注</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ed-rb-menu-item"
+                                      title="插入英文表题注 (Table N)"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        insertAutoCaption("tableEn");
+                                        e.currentTarget.closest("details")?.removeAttribute("open");
+                                      }}
+                                    >
+                                      <span><span className="ed-rb-menu-glyph">T</span> Table N</span>
+                                      <span className="ed-pgnum-menu-hint">英文表题注</span>
                                     </button>
                                   </div>
                                 </RibbonMenu>
-                              </div>
+                              </>
                             )}
                           </div>
                         </div>
@@ -4942,104 +4816,117 @@ export function EditorToolbar({
 
                     {isDocx && (
                       <RibbonGroup label="公式与符号">
-                        <div className="ed-rb-stack">
-                          <div className="ed-rb-row">
-                            <input
-                              aria-label="LaTeX 公式输入"
-                              className="ed-rb-input"
-                              placeholder="E = mc^2"
-                              value={formulaLatex}
-                              onChange={(event) => setFormulaLatex(event.target.value)}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") {
-                                  event.preventDefault();
-                                  insertMathFormula();
-                                }
-                              }}
-                            />
-                            <RibbonDropdown
-                              title="公式显示方式"
-                              ariaLabel="公式显示方式"
-                              value={formulaDisplay}
-                              width={72}
-                              options={[
-                                { value: "inline", label: "行内" },
-                                { value: "block", label: "独立块" },
-                              ]}
-                              onChange={(v) => setFormulaDisplay(v === "block" ? "block" : "inline")}
-                            />
-                            <RibbonDropdown
-                              title="常用公式预设"
-                              ariaLabel="常用公式预设"
-                              value=""
-                              displayLabel="常用公式"
-                              width={92}
-                              options={[
-                                { value: "", label: "常用公式…", disabled: true },
-                                ...FORMULA_PRESETS.map((fp) => ({ value: fp.latex, label: fp.label })),
-                              ]}
-                              onChange={(picked) => {
-                                if (!picked) return;
-                                setFormulaLatex(picked);
-                                editor.chain().focus().insertContent({
-                                  type: "math",
-                                  attrs: { latex: picked, display: formulaDisplay },
-                                }).run();
-                              }}
-                            />
-                            <RibbonIconButton icon="formula" title="插入数学公式" onClick={insertMathFormula} />
-                          </div>
-                          <div className="ed-rb-symbol-row" role="group" aria-label="特殊符号">
-                            {SPECIAL_SYMBOLS.slice(0, 12).map((sym) => (
+                        <RibbonMenu icon="formula" title="插入数学公式（自定义 LaTeX 或常用公式预设）" label="公式" big>
+                          <div className="ed-rb-wm-pop" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 230 }}>
+                            <div className="ed-rb-row" style={{ gap: 4 }}>
+                              <input
+                                aria-label="LaTeX 公式输入"
+                                className="ed-rb-input"
+                                style={{ flex: "1 1 auto", minWidth: 140 }}
+                                placeholder="E = mc^2"
+                                value={formulaLatex}
+                                onChange={(event) => setFormulaLatex(event.target.value)}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    insertMathFormula();
+                                    event.currentTarget.closest("details")?.removeAttribute("open");
+                                  }
+                                }}
+                              />
                               <button
-                                key={sym}
                                 type="button"
-                                className="ed-rb-symbol"
-                                title={`插入符号 ${sym}`}
-                                onMouseDown={(event) => event.preventDefault()}
-                                onClick={() => chain().insertContent(sym).run()}
+                                className="ed-tb-btn"
+                                title="插入数学公式"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => {
+                                  insertMathFormula();
+                                  e.currentTarget.closest("details")?.removeAttribute("open");
+                                }}
                               >
-                                {sym}
+                                插入
                               </button>
-                            ))}
-                            <RibbonMenu icon="symbol" title="符号库（常用 / 希腊字母 / 罗马数字 / 数学箭头）" label="符号">
-                              <div className="ed-rb-symbol-pop">
-                                <div className="ed-rb-symbol-tabs" role="tablist" aria-label="符号分类">
-                                  {SYMBOL_CATEGORIES.map((cat) => (
-                                    <button
-                                      key={cat.id}
-                                      type="button"
-                                      role="tab"
-                                      aria-selected={symbolCategory === cat.id}
-                                      className={"ed-rb-symbol-tab" + (symbolCategory === cat.id ? " active" : "")}
-                                      onMouseDown={(e) => e.preventDefault()}
-                                      onClick={() => setSymbolCategory(cat.id)}
-                                    >
-                                      {cat.label}
-                                    </button>
-                                  ))}
-                                </div>
-                                <div className="ed-rb-symbol-grid" role="group" aria-label="符号列表">
-                                  {(SYMBOL_CATEGORIES.find((c) => c.id === symbolCategory) ?? SYMBOL_CATEGORIES[0]).items.map((sym) => (
-                                    <button
-                                      key={sym}
-                                      type="button"
-                                      className="ed-rb-symbol"
-                                      title={`插入符号 ${sym}`}
-                                      onMouseDown={(event) => event.preventDefault()}
-                                      onClick={(e) => {
-                                        chain().insertContent(sym).run();
-                                        e.currentTarget.closest("details")?.removeAttribute("open");
-                                      }}
-                                    >
-                                      {sym}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            </RibbonMenu>
+                            </div>
+                            <div className="ed-rb-para-divider" />
+                            <div className="ed-rb-menu-list" role="menu" aria-label="常用公式预设">
+                              {FORMULA_PRESETS.map((fp) => (
+                                <button
+                                  key={fp.latex}
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  title={`插入公式：${fp.label} (${fp.latex})`}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    setFormulaLatex(fp.latex);
+                                    editor.chain().focus().insertContent({
+                                      type: "math",
+                                      attrs: { latex: fp.latex, display: formulaDisplay },
+                                    }).run();
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span className="ed-rb-dd-label">{fp.label}</span>
+                                  <span className="ed-rb-dd-sub">{fp.latex}</span>
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                        </div>
+                        </RibbonMenu>
+                        <span className="ed-rb-dropdown-wrap">
+                          <select
+                            className="ed-rb-hidden-input"
+                            aria-label="公式显示方式"
+                            value={formulaDisplay}
+                            tabIndex={-1}
+                            onChange={(e) => setFormulaDisplay(e.target.value === "block" ? "block" : "inline")}
+                          >
+                            <option value="inline">行内</option>
+                            <option value="block">独立块</option>
+                          </select>
+                          <RibbonBigButton
+                            icon={formulaDisplay === "block" ? "alignCenter" : "code"}
+                            label={formulaDisplay === "block" ? "独立块" : "行内"}
+                            title={formulaDisplay === "block" ? "当前为独立块公式，点击切换为行内公式" : "当前为行内公式，点击切换为独立块公式"}
+                            active={formulaDisplay === "block"}
+                            onClick={() => setFormulaDisplay((v) => (v === "block" ? "inline" : "block"))}
+                          />
+                        </span>
+                        <RibbonMenu icon="symbol" title="符号库（常用 / 希腊字母 / 罗马数字 / 数学箭头）" label="符号" big>
+                          <div className="ed-rb-symbol-pop">
+                            <div className="ed-rb-symbol-tabs" role="tablist" aria-label="符号分类">
+                              {SYMBOL_CATEGORIES.map((cat) => (
+                                <button
+                                  key={cat.id}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={symbolCategory === cat.id}
+                                  className={"ed-rb-symbol-tab" + (symbolCategory === cat.id ? " active" : "")}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => setSymbolCategory(cat.id)}
+                                >
+                                  {cat.label}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="ed-rb-symbol-grid" role="group" aria-label="符号列表">
+                              {(SYMBOL_CATEGORIES.find((c) => c.id === symbolCategory) ?? SYMBOL_CATEGORIES[0]).items.map((sym) => (
+                                <button
+                                  key={sym}
+                                  type="button"
+                                  className="ed-rb-symbol"
+                                  title={`插入符号 ${sym}`}
+                                  onMouseDown={(event) => event.preventDefault()}
+                                  onClick={(e) => {
+                                    chain().insertContent(sym).run();
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  {sym}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </RibbonMenu>
                       </RibbonGroup>
                     )}
                   </>
@@ -5048,76 +4935,150 @@ export function EditorToolbar({
                 {activeRibbon === "page" && effectivePaper !== undefined && (
                   <>
                     <RibbonGroup label="页面设置" ariaLabel="页面设置（写入文档）">
-                      <div className="ed-rb-stack">
-                        <div className="ed-rb-row">
-                          <RibbonDropdown
-                            icon="paper"
-                            title="纸张大小"
-                            ariaLabel="纸张"
-                            value={effectivePaper}
-                            width={74}
-                            options={PAPER_SIZE_OPTIONS}
-                            onChange={(next) => {
-                              const kind = next as PaperKind;
-                              if (onUpdatePageSetup) onUpdatePageSetup({ paperSize: kind });
-                              else onPaperChange?.(kind);
-                            }}
-                          />
-                          <RibbonMedButton
-                            icon={effectiveOrientation === "landscape" ? "landscape" : "portrait"}
-                            label={effectiveOrientation === "landscape" ? "横向" : "竖向"}
-                            title={effectiveOrientation === "landscape" ? "切换为竖向视图" : "切换为横向视图"}
-                            active={effectiveOrientation === "landscape"}
-                            onClick={() => {
-                              const next: PaperOrientation = effectiveOrientation === "landscape" ? "portrait" : "landscape";
-                              if (onUpdatePageSetup) onUpdatePageSetup({ orientation: next });
-                              else onOrientationChange?.(next);
-                            }}
-                          />
-                          <RibbonDropdown
-                            icon="margins"
-                            title="页边距"
-                            ariaLabel="页边距"
-                            value={effectiveMarginPreset}
-                            width={78}
-                            options={(Object.keys(MARGIN_PRESETS) as MarginPreset[]).map((preset) => ({
-                              value: preset,
-                              label: MARGIN_PRESETS[preset].label,
-                            }))}
-                            onChange={(val) => {
-                              const preset = val as MarginPreset;
-                              if (onUpdatePageSetup) {
-                                const mm = marginPresetToMm(preset);
-                                onUpdatePageSetup({
-                                  marginTopMm: mm.top,
-                                  marginRightMm: mm.right,
-                                  marginBottomMm: mm.bottom,
-                                  marginLeftMm: mm.left,
-                                });
-                              } else onUpdateViewPrefs?.({ marginPreset: preset });
-                            }}
-                          />
-                          <RibbonDropdown
-                            icon="columns"
-                            title="分栏"
-                            ariaLabel="分栏"
-                            value={String(effectiveColumns)}
-                            width={74}
-                            options={[
-                              { value: "1", label: "一栏" },
-                              { value: "2", label: "两栏" },
-                              { value: "3", label: "三栏" },
-                              { value: "4", label: "四栏" },
-                            ]}
-                            onChange={(val) => {
-                              const cols = Math.max(1, Math.min(4, Number(val) || 1)) as 1 | 2 | 3 | 4;
-                              if (onUpdatePageSetup) onUpdatePageSetup({ columns: cols });
-                              else onUpdateViewPrefs?.({ columns: cols });
-                            }}
-                          />
-                        </div>
-                        <div className="ed-rb-row">
-                          <span className="ed-rb-dropdown-wrap">
+                      <span className="ed-rb-dropdown-wrap">
+                        <select
+                          className="ed-rb-hidden-input"
+                          aria-label="纸张"
+                          value={effectivePaper}
+                          tabIndex={-1}
+                          onChange={(e) => {
+                            const kind = e.target.value as PaperKind;
+                            if (onUpdatePageSetup) onUpdatePageSetup({ paperSize: kind });
+                            else onPaperChange?.(kind);
+                          }}
+                        >
+                          {PAPER_SIZE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          ))}
+                        </select>
+                        <RibbonMenu icon="paper" title={`纸张大小（当前：${effectivePaper}）`} label={effectivePaper} big>
+                          <div className="ed-rb-menu-list" role="menu" aria-label="纸张大小">
+                            {PAPER_SIZE_OPTIONS.map((opt) => (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                className={"ed-rb-menu-item" + (effectivePaper === opt.value ? " active" : "")}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => {
+                                  const kind = opt.value as PaperKind;
+                                  if (onUpdatePageSetup) onUpdatePageSetup({ paperSize: kind });
+                                  else onPaperChange?.(kind);
+                                  e.currentTarget.closest("details")?.removeAttribute("open");
+                                }}
+                              >
+                                <span className="ed-rb-menu-glyph">{effectivePaper === opt.value ? "✓" : ""}</span>
+                                <span>{opt.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </RibbonMenu>
+                      </span>
+                      <RibbonBigButton
+                        icon={effectiveOrientation === "landscape" ? "landscape" : "portrait"}
+                        label={effectiveOrientation === "landscape" ? "横向" : "竖向"}
+                        title={effectiveOrientation === "landscape" ? "切换为竖向视图" : "切换为横向视图"}
+                        active={effectiveOrientation === "landscape"}
+                        onClick={() => {
+                          const next: PaperOrientation = effectiveOrientation === "landscape" ? "portrait" : "landscape";
+                          if (onUpdatePageSetup) onUpdatePageSetup({ orientation: next });
+                          else onOrientationChange?.(next);
+                        }}
+                      />
+                      <span className="ed-rb-dropdown-wrap">
+                        <select
+                          className="ed-rb-hidden-input"
+                          aria-label="页边距"
+                          value={effectiveMarginPreset}
+                          tabIndex={-1}
+                          onChange={(e) => {
+                            const preset = e.target.value as MarginPreset;
+                            if (onUpdatePageSetup) {
+                              const mm = marginPresetToMm(preset);
+                              onUpdatePageSetup({
+                                marginTopMm: mm.top,
+                                marginRightMm: mm.right,
+                                marginBottomMm: mm.bottom,
+                                marginLeftMm: mm.left,
+                              });
+                            } else onUpdateViewPrefs?.({ marginPreset: preset });
+                          }}
+                        >
+                          {(Object.keys(MARGIN_PRESETS) as MarginPreset[]).map((preset) => (
+                            <option key={preset} value={preset}>{MARGIN_PRESETS[preset].label}</option>
+                          ))}
+                        </select>
+                        <RibbonMenu icon="margins" title={`页边距（当前：${MARGIN_PRESETS[effectiveMarginPreset]?.label ?? "常规"}）`} label="页边距" big>
+                          <div className="ed-rb-menu-list" role="menu" aria-label="页边距预设">
+                            {(Object.keys(MARGIN_PRESETS) as MarginPreset[]).map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                className={"ed-rb-menu-item" + (effectiveMarginPreset === preset ? " active" : "")}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => {
+                                  if (onUpdatePageSetup) {
+                                    const mm = marginPresetToMm(preset);
+                                    onUpdatePageSetup({
+                                      marginTopMm: mm.top,
+                                      marginRightMm: mm.right,
+                                      marginBottomMm: mm.bottom,
+                                      marginLeftMm: mm.left,
+                                    });
+                                  } else onUpdateViewPrefs?.({ marginPreset: preset });
+                                  e.currentTarget.closest("details")?.removeAttribute("open");
+                                }}
+                              >
+                                <span className="ed-rb-menu-glyph">{effectiveMarginPreset === preset ? "✓" : ""}</span>
+                                <span>{MARGIN_PRESETS[preset].label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </RibbonMenu>
+                      </span>
+                      <span className="ed-rb-dropdown-wrap">
+                        <select
+                          className="ed-rb-hidden-input"
+                          aria-label="分栏"
+                          value={String(effectiveColumns)}
+                          tabIndex={-1}
+                          onChange={(e) => {
+                            const cols = Math.max(1, Math.min(4, Number(e.target.value) || 1)) as 1 | 2 | 3 | 4;
+                            if (onUpdatePageSetup) onUpdatePageSetup({ columns: cols });
+                            else onUpdateViewPrefs?.({ columns: cols });
+                          }}
+                        >
+                          <option value="1">一栏</option>
+                          <option value="2">两栏</option>
+                          <option value="3">三栏</option>
+                          <option value="4">四栏</option>
+                        </select>
+                        <RibbonMenu icon="columns" title={`分栏（当前：${effectiveColumns} 栏）`} label="分栏" big>
+                          <div className="ed-rb-menu-list" role="menu" aria-label="分栏数量">
+                            {([
+                              { value: 1, label: "一栏" },
+                              { value: 2, label: "两栏" },
+                              { value: 3, label: "三栏" },
+                              { value: 4, label: "四栏" },
+                            ] as const).map((opt) => (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                className={"ed-rb-menu-item" + (effectiveColumns === opt.value ? " active" : "")}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => {
+                                  if (onUpdatePageSetup) onUpdatePageSetup({ columns: opt.value });
+                                  else onUpdateViewPrefs?.({ columns: opt.value });
+                                  e.currentTarget.closest("details")?.removeAttribute("open");
+                                }}
+                              >
+                                <span className="ed-rb-menu-glyph">{effectiveColumns === opt.value ? "✓" : ""}</span>
+                                <span>{opt.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </RibbonMenu>
+                      </span>
+                      <span className="ed-rb-dropdown-wrap">
                             <select
                               className="ed-rb-hidden-input"
                               aria-label="页面背景"
@@ -5136,12 +5097,11 @@ export function EditorToolbar({
                                 <option value={effectivePageColor}>{effectivePageColor}</option>
                               )}
                             </select>
-                            <RibbonSplitCaret
-                              title="页面背景颜色（含自定义）"
-                              ariaLabel="页面背景颜色选项"
-                              summaryClassName="ed-rb-combo-trigger"
-                              summaryStyle={{ width: 106 }}
-                              summaryText={`${PAGE_COLOR_PRESETS.find((p) => p.hex.toLowerCase() === effectivePageColor.toLowerCase())?.label ?? (effectivePageColor || "默认纯白")} ▾`}
+                            <RibbonMenu
+                              icon="pageColor"
+                              title={`页面背景颜色（当前：${PAGE_COLOR_PRESETS.find((p) => p.hex.toLowerCase() === effectivePageColor.toLowerCase())?.label ?? (effectivePageColor || "默认纯白")}）`}
+                              label="页面颜色"
+                              big
                             >
                               <div className="ed-rb-wm-pop" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 218 }}>
                                 <div className="ed-rb-menu-list" role="menu" aria-label="页面背景预设">
@@ -5202,7 +5162,7 @@ export function EditorToolbar({
                                   </button>
                                 </form>
                               </div>
-                            </RibbonSplitCaret>
+                            </RibbonMenu>
                           </span>
                           <span className="ed-rb-dropdown-wrap">
                             <select
@@ -5223,12 +5183,11 @@ export function EditorToolbar({
                                 <option value={effectiveWatermark}>{effectiveWatermark}</option>
                               )}
                             </select>
-                            <RibbonSplitCaret
-                              title="页面水印（含自定义）"
-                              ariaLabel="页面水印选项"
-                              summaryClassName="ed-rb-combo-trigger"
-                              summaryStyle={{ width: 96 }}
-                              summaryText={`${effectiveWatermark || "无水印"} ▾`}
+                            <RibbonMenu
+                              icon="watermark"
+                              title={`页面水印（当前：${effectiveWatermark || "无水印"}）`}
+                              label="水印"
+                              big
                             >
                               <div className="ed-rb-wm-pop" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 210 }}>
                                 <div className="ed-rb-menu-list" role="menu" aria-label="页面水印预设">
@@ -5372,167 +5331,70 @@ export function EditorToolbar({
                                   </>
                                 )}
                               </div>
-                            </RibbonSplitCaret>
+                            </RibbonMenu>
                           </span>
-                          <RibbonDropdown
-                            icon="theme"
-                            title="页面文档主题"
-                            ariaLabel="页面文档主题"
-                            value={activeThemeId}
-                            width={108}
-                            options={[
-                              { value: "", label: "默认主题" },
-                              ...Object.values(DOCUMENT_THEMES).map((theme) => ({
-                                value: theme.id,
-                                label: theme.label,
-                              })),
-                            ]}
-                            onChange={(val) => applyThemePreset(val)}
-                          />
-                        </div>
-                      </div>
+                          <span className="ed-rb-dropdown-wrap">
+                            <select
+                              className="ed-rb-hidden-input"
+                              aria-label="页面文档主题"
+                              value={activeThemeId}
+                              tabIndex={-1}
+                              onChange={(e) => applyThemePreset(e.target.value)}
+                            >
+                              <option value="">默认主题</option>
+                              {Object.values(DOCUMENT_THEMES).map((theme) => (
+                                <option key={theme.id} value={theme.id}>{theme.label}</option>
+                              ))}
+                            </select>
+                            <RibbonMenu icon="theme" title="页面文档主题" label="主题" big>
+                              <div className="ed-rb-menu-list" role="menu" aria-label="页面文档主题">
+                                {[
+                                  { value: "", label: "默认主题" },
+                                  ...Object.values(DOCUMENT_THEMES).map((theme) => ({
+                                    value: theme.id,
+                                    label: theme.label,
+                                  })),
+                                ].map((opt) => (
+                                  <button
+                                    key={opt.value || "default"}
+                                    type="button"
+                                    className={"ed-rb-menu-item" + (activeThemeId === opt.value ? " active" : "")}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={(e) => {
+                                      applyThemePreset(opt.value);
+                                      e.currentTarget.closest("details")?.removeAttribute("open");
+                                    }}
+                                  >
+                                    <span className="ed-rb-menu-glyph">{activeThemeId === opt.value ? "✓" : ""}</span>
+                                    <span>{opt.label}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </RibbonMenu>
+                          </span>
                     </RibbonGroup>
 
-                    <RibbonGroup label="页眉页脚">
-                      <div className="ed-rb-stack">
-                        <div className="ed-rb-row">
-                          <label className="ed-rb-field" title="页眉文本">
-                            <ToolIcon name="header" size={14} />
-                            <input
-                              aria-label="页眉文本"
-                              className="ed-rb-input"
-                              style={{ width: 108 }}
-                              disabled={pageObjectTarget?.headerTextEditable === false}
-                              placeholder="输入页眉…"
-                              value={effectiveHeaderText}
-                              onChange={(event) => {
-                                if (onUpdatePageSetup) onUpdatePageSetup({ headerText: event.target.value || null });
-                                else onUpdateViewPrefs?.({ headerText: event.target.value });
-                              }}
-                            />
-                          </label>
-                          <label className="ed-rb-field" title="页脚文本">
-                            <ToolIcon name="footer" size={14} />
-                            <input
-                              aria-label="页脚文本"
-                              className="ed-rb-input"
-                              style={{ width: 108 }}
-                              disabled={pageObjectTarget?.footerTextEditable === false}
-                              placeholder="输入页脚…"
-                              value={effectiveFooterText}
-                              onChange={(event) => {
-                                if (onUpdatePageSetup) onUpdatePageSetup({ footerText: event.target.value || null });
-                                else onUpdateViewPrefs?.({ footerText: event.target.value });
-                              }}
-                            />
-                          </label>
-                          <RibbonDropdown
-                            icon="headerFooter"
-                            title="页眉页脚模板"
-                            ariaLabel="页眉页脚模板"
-                            value=""
-                            displayLabel="模板"
-                            width={74}
-                            options={[
-                              { value: "", label: "模板…", disabled: true },
-                              ...HEADER_FOOTER_TEMPLATES.map((tpl) => ({ value: tpl.id, label: tpl.label })),
-                            ]}
-                            onChange={(val) => { if (val) applyHeaderFooterTemplate(val); }}
-                          />
-                        </div>
-                        {pageObjectTarget && (
-                          <div className="ed-rb-row">
-                            <RibbonDropdown
-                              title={`第 ${pageObjectTarget.section} 节页眉页脚变体`}
-                              ariaLabel="页眉页脚变体"
-                              value={pageObjectTarget.variant}
-                              width={82}
-                              options={[
-                                { value: "default", label: "默认页" },
-                                { value: "first", label: "首页" },
-                                { value: "even", label: "偶数页" },
-                              ]}
-                              onChange={(val) => onPageObjectVariantChange?.(val as "default" | "first" | "even")}
-                            />
-                            <RibbonDropdown
-                              title="页眉页脚编辑范围"
-                              ariaLabel="页眉页脚编辑范围"
-                              value={pageObjectTarget.scope}
-                              width={88}
-                              options={[
-                                { value: "section", label: "仅此节" },
-                                { value: "shared", label: "所有链接节" },
-                              ]}
-                              onChange={(val) => onPageObjectScopeChange?.(val as "section" | "shared")}
-                            />
-                            <RibbonMedButton icon="firstPage" label="首页不同" title="首页不同" active={pageSetup?.titlePage} onClick={() => onUpdatePageSetup?.({ titlePage: !pageSetup?.titlePage })} />
-                            <RibbonMedButton icon="evenPages" label="奇偶页" title="奇偶页不同" active={pageSetup?.evenAndOddHeaders} onClick={() => onUpdatePageSetup?.({ evenAndOddHeaders: !pageSetup?.evenAndOddHeaders })} />
-                          </div>
-                        )}
-                      </div>
-                    </RibbonGroup>
-
-                    <RibbonGroup label="页码">
-                      <div className="ed-rb-stack">
-                        {(onUpdatePageSetup || pageSetup) && (
-                          <div className="ed-rb-row">
-                            <label className="ed-rb-field">
-                              <span>起始</span>
-                              <input
-                                aria-label="起始页码"
-                                className="ed-rb-input ed-rb-input-xs"
-                                type="number"
-                                min={0}
-                                max={4294967295}
-                                placeholder="续前节"
-                                value={pageSetup?.pageNumberStart ?? ""}
-                                onChange={(event) => {
-                                  const value = event.target.value;
-                                  const parsed = Number(value);
-                                  if (!value || (Number.isInteger(parsed) && parsed >= 0 && parsed <= 4294967295)) {
-                                    onUpdatePageSetup?.({ pageNumberStart: value ? parsed : null });
-                                  }
-                                }}
-                              />
-                            </label>
-                            <RibbonDropdown
-                              icon="pageNumber"
-                              title="页码编号格式"
-                              ariaLabel="页码编号格式"
-                              value={pageSetup?.pageNumberFormat ?? "decimal"}
-                              width={92}
-                              options={[
-                                { value: "decimal", label: "1, 2, 3" },
-                                { value: "upperRoman", label: "I, II, III" },
-                                { value: "lowerRoman", label: "i, ii, iii" },
-                                { value: "upperLetter", label: "A, B, C" },
-                                { value: "lowerLetter", label: "a, b, c" },
-                              ]}
-                              onChange={(val) => onUpdatePageSetup?.({ pageNumberFormat: val })}
-                            />
-                          </div>
-                        )}
-                        <div className="ed-rb-row">
-                          <RibbonMedButton
-                            icon="headerFooter"
-                            label="编辑页眉页脚"
-                            title="进入页眉页脚富文本编辑模式"
-                            active={headerFooterMode}
-                            onClick={enterHeaderFooterMode}
-                          />
-                          <RibbonMedButton
-                            icon="pageNumber"
-                            label="页码格式"
-                            title="打开独立「页码格式」动态工具栏（位置、奇偶镜像、样式、编号与独立字体）"
-                            active={pageNumberMode || activePageNumberRule.enabled}
-                            onClick={() => {
-                              if (!activePageNumberRule.enabled) {
-                                updatePageNumberRule({ enabled: true, placement: "footer-center" });
-                              }
-                              enterPageNumberMode();
-                            }}
-                          />
-                        </div>
+                    <RibbonGroup label="页眉与页码">
+                      <div className="ed-rb-row">
+                        <RibbonBigButton
+                          icon="headerFooter"
+                          label="页眉页脚"
+                          title="进入页眉页脚富文本编辑模式"
+                          active={headerFooterMode}
+                          onClick={enterHeaderFooterMode}
+                        />
+                        <RibbonBigButton
+                          icon="pageNumber"
+                          label="页码"
+                          title="打开独立「页码格式」动态工具栏（位置、奇偶镜像、样式、编号与独立字体）"
+                          active={pageNumberMode || activePageNumberRule.enabled}
+                          onClick={() => {
+                            if (!activePageNumberRule.enabled) {
+                              updatePageNumberRule({ enabled: true, placement: "footer-center" });
+                            }
+                            enterPageNumberMode();
+                          }}
+                        />
                       </div>
                     </RibbonGroup>
                   </>
@@ -5540,12 +5402,9 @@ export function EditorToolbar({
 
                 {activeRibbon === "review" && (
                   <>
-                    <RibbonGroup label="校对与统计">
+                    <RibbonGroup label="统计">
                       <div className="ed-rb-row">
                         {statsMenu}
-                        {onOpenQualityCheck && (
-                          <RibbonBigButton icon="check" label="文档质检" title="运行文档 8 项结构与排版质检" onClick={onOpenQualityCheck} />
-                        )}
                       </div>
                     </RibbonGroup>
                     {onOpenCommentsPanel && (
@@ -5642,75 +5501,76 @@ export function EditorToolbar({
                       </RibbonGroup>
                     )}
                     <RibbonGroup label="画布背景" ariaLabel="画布背景色（全局视图偏好）">
-                      <div className="ed-rb-row">
-                        <RibbonSplitCaret
-                          title="修改编辑器与预览画布背景色（全局共享，不写入文档）"
-                          ariaLabel="画布背景色"
-                          summaryClassName="ed-rb-combo-trigger"
-                          summaryStyle={{ width: 108 }}
-                          summaryText={`画布：${canvasBgLabel} ▾`}
-                        >
-                          <div className="ed-rb-wm-pop" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 196 }}>
-                            <div className="ed-rb-menu-list" role="menu" aria-label="画布背景预设">
-                              {CANVAS_BG_PRESETS.map((p) => {
-                                const active = p.hex.toUpperCase() === canvasBg.toUpperCase();
-                                return (
-                                  <button
-                                    key={p.hex}
-                                    type="button"
-                                    className={"ed-rb-menu-item" + (active ? " active" : "")}
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={(e) => {
-                                      setCanvasBg(p.hex);
-                                      e.currentTarget.closest("details")?.removeAttribute("open");
-                                    }}
-                                  >
-                                    <span className="ed-rb-dd-swatch" style={{ background: p.hex }} />
-                                    <span className="ed-rb-dd-label">{p.label}</span>
-                                    <span className="ed-rb-dd-sub">{p.hex}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <label className="ed-rb-row" style={{ gap: 6, padding: "2px 4px", fontSize: 11, color: "var(--ink-3)" }}>
-                              <span>自定义</span>
-                              <input
-                                type="color"
-                                className="ed-rb-color-input"
-                                aria-label="自定义画布背景色"
-                                value={canvasBg}
-                                onChange={(e) => setCanvasBg(e.target.value)}
-                              />
-                              <span style={{ fontFamily: "var(--font-mono)", fontSize: 10 }}>{canvasBg}</span>
-                            </label>
+                      <RibbonMenu
+                        icon="fillColor"
+                        label="画布背景"
+                        title={`修改编辑器与预览画布背景色（当前：${canvasBgLabel}，全局共享）`}
+                        big
+                      >
+                        <div className="ed-rb-wm-pop" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 196 }}>
+                          <div className="ed-rb-menu-list" role="menu" aria-label="画布背景预设">
+                            {CANVAS_BG_PRESETS.map((p) => {
+                              const active = p.hex.toUpperCase() === canvasBg.toUpperCase();
+                              return (
+                                <button
+                                  key={p.hex}
+                                  type="button"
+                                  className={"ed-rb-menu-item" + (active ? " active" : "")}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    setCanvasBg(p.hex);
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span className="ed-rb-dd-swatch" style={{ background: p.hex }} />
+                                  <span className="ed-rb-dd-label">{p.label}</span>
+                                  <span className="ed-rb-dd-sub">{p.hex}</span>
+                                </button>
+                              );
+                            })}
                           </div>
-                        </RibbonSplitCaret>
-                      </div>
+                          <label className="ed-rb-row" style={{ gap: 6, padding: "2px 4px", fontSize: 11, color: "var(--ink-3)" }}>
+                            <span>自定义</span>
+                            <input
+                              type="color"
+                              className="ed-rb-color-input"
+                              aria-label="自定义画布背景色"
+                              value={canvasBg}
+                              onChange={(e) => setCanvasBg(e.target.value)}
+                            />
+                            <span style={{ fontFamily: "var(--font-mono)", fontSize: 10 }}>{canvasBg}</span>
+                          </label>
+                        </div>
+                      </RibbonMenu>
                     </RibbonGroup>
                     <RibbonGroup label="缩放">
-                      <div className="ed-rb-row">
-                        <div className="ed-rb-seg" role="group" aria-label="缩放控制">
-                          <RibbonIconButton icon="zoomOut" title="缩小视图" onClick={onZoomOut} />
-                          <button
-                            type="button"
-                            className="ed-rb-zoom-readout"
-                            title="重置缩放为 100%"
-                            aria-label="重置缩放为 100%"
-                            onMouseDown={(event) => event.preventDefault()}
-                            onClick={onZoomReset}
-                          >
-                            {Math.round(zoom * 100)}%
-                          </button>
-                          <RibbonIconButton icon="zoomIn" title="放大视图" onClick={onZoomIn} />
+                      <div className="ed-rb-stack">
+                        <div className="ed-rb-row">
+                          <div className="ed-rb-seg" role="group" aria-label="缩放控制">
+                            <RibbonIconButton icon="zoomOut" title="缩小视图" onClick={onZoomOut} />
+                            <button
+                              type="button"
+                              className="ed-rb-zoom-readout"
+                              title="重置缩放为 100%"
+                              aria-label="重置缩放为 100%"
+                              onMouseDown={(event) => event.preventDefault()}
+                              onClick={onZoomReset}
+                            >
+                              {Math.round(zoom * 100)}%
+                            </button>
+                            <RibbonIconButton icon="zoomIn" title="放大视图" onClick={onZoomIn} />
+                          </div>
                         </div>
-                        <RibbonIconButton
-                          icon="zoomActual"
-                          title="一键调整页面比例至 100%"
-                          active={Math.round(zoom * 100) === 100}
-                          onClick={onZoomReset}
-                        />
-                        {onFitWidth && <RibbonIconButton icon="fit" title="适应页面宽度" onClick={onFitWidth} />}
-                        {pageNavMenu}
+                        <div className="ed-rb-row">
+                          <RibbonIconButton
+                            icon="zoomActual"
+                            title="一键调整页面比例至 100%"
+                            active={Math.round(zoom * 100) === 100}
+                            onClick={onZoomReset}
+                          />
+                          {onFitWidth && <RibbonIconButton icon="fit" title="适应页面宽度" onClick={onFitWidth} />}
+                          {pageNavMenu}
+                        </div>
                       </div>
                     </RibbonGroup>
                     {contentWidthControls}

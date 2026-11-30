@@ -284,15 +284,6 @@ export function CommentsPanel({ relPath, editor, focusedCommentId, onDirty, onCl
         </div>
         <div className="ed-rb-group-label">批注列表</div>
       </div>
-
-      <div className="ed-rb-group">
-        <div className="ed-rb-group-body">
-          <button type="button" className="ed-notes-close" onClick={onClose} aria-label="关闭批注面板">
-            关闭
-          </button>
-        </div>
-        <div className="ed-rb-group-label">关闭</div>
-      </div>
     </section>
   );
 }
