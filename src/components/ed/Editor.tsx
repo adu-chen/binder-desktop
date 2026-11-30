@@ -106,6 +106,7 @@ import type { TabStop } from "../../docxEngine/types";
 import { openExternalUrl } from "../../services/prvService";
 import { type HeaderFooterKind } from "./HeaderFooterInlineBar";
 import { HeaderFooterRichEditor } from "./HeaderFooterRichEditor";
+import type { Editor as TipTapEditor } from "@tiptap/core";
 import { NotesEditorPanel } from "./NotesEditorPanel";
 import { QualityCheckPanel } from "./QualityCheckPanel";
 import { CommentsPanel } from "./CommentsPanel";
@@ -967,6 +968,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const [hfEdit, setHfEdit] = useState<{ kind: HeaderFooterKind; pageNumber?: number } | null>(null);
   const [hfBoxStyle, setHfBoxStyle] = useState<{ left: number; top: number; width: number; minHeight: number } | null>(null);
+  const [hfEditorInstance, setHfEditorInstance] = useState<TipTapEditor | null>(null);
+  const [hfSelectionTick, setHfSelectionTick] = useState(0);
+  const [pageNumberSelected, setPageNumberSelected] = useState(false);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [focusedNote, setFocusedNote] = useState<{ kind: "footnote" | "endnote"; id?: string | null } | null>(null);
   const [qcPanelOpen, setQcPanelOpen] = useState(false);
@@ -3550,13 +3554,23 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         focusMode={focusMode}
         onToggleFocusMode={() => setFocusMode((v) => !v)}
         headerFooterActive={Boolean(hfEdit)}
-        onToggleHeaderFooter={editFormat === "html" ? (open) => setHfEdit(open ? { kind: "header" } : null) : undefined}
+        onToggleHeaderFooter={editFormat === "html" ? (open) => {
+          setHfEdit(open ? { kind: "header" } : null);
+          if (open) setPageNumberSelected(false);
+        } : undefined}
         headerFooterTarget={hfEdit?.kind}
         onChangeHeaderFooterTarget={
           editFormat === "html"
             ? (kind) => setHfEdit((prev) => ({ kind, pageNumber: prev?.pageNumber }))
             : undefined
         }
+        hfEditor={hfEditorInstance}
+        hfSelectionTick={hfSelectionTick}
+        pageNumberActive={pageNumberSelected}
+        onTogglePageNumberMode={editFormat === "html" ? (open) => {
+          setPageNumberSelected(open);
+          if (open) setHfEdit(null);
+        } : undefined}
         onEditFnPlot={(pos, spec) => setEditingFnPlot({ pos, spec })}
         onUpdateFnPlot={(pos, spec) => commitFnPlotUpdate(pos, spec)}
         onEditVisualDiagram={(pos, spec) => setEditingVisual({ pos, spec })}
@@ -3628,6 +3642,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           + (editFormat === "html" && paperPrefs?.showFormattingMarks ? " ed-show-pilcrow" : "")
           + (editFormat === "html" && paperPrefs?.darkPage ? " ed-dark-page" : "")
           + (editFormat === "html" && hfEdit ? " ed-hf-editing" : "")
+          + (editFormat === "html" && pageNumberSelected ? " ed-pagenum-selected" : "")
         }
         data-hf-active={hfEdit?.kind ?? undefined}
         ref={paperRef}
@@ -3686,6 +3701,18 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                 setFocusedCommentId(firstId);
                 setCommentsPanelOpen(true);
               }
+            }
+          }
+          if (editFormat === "html") {
+            const autoPageNumEl = targetEl?.closest?.("[data-auto-page-num]") as HTMLElement | null;
+            if (autoPageNumEl) {
+              event.stopPropagation();
+              setHfEdit(null);
+              setPageNumberSelected(true);
+              return;
+            }
+            if (pageNumberSelected) {
+              setPageNumberSelected(false);
             }
           }
           if (hfEdit && editFormat === "html") {
@@ -3821,7 +3848,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                         }
                       }
                     }}
-                    onSwitchKind={(nextKind) => setHfEdit((prev) => ({ kind: nextKind, pageNumber: prev?.pageNumber }))}
+                    onEditorReady={setHfEditorInstance}
+                    onSelectionChange={() => setHfSelectionTick((t) => t + 1)}
                     onClose={() => setHfEdit(null)}
                   />
                 );

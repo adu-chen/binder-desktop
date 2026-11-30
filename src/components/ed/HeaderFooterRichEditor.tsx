@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Extension, Node, mergeAttributes, type JSONContent } from "@tiptap/core";
+import { Extension, Node, mergeAttributes, type Editor as TipTapEditor, type JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
@@ -15,7 +15,7 @@ export type HfFieldKind = "page" | "totalPages" | "date";
 
 const FIELD_TOKEN_SPLIT_RE = /(\{(?:PAGE|NUMPAGES|DATE)\})/g;
 
-const HF_FONT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+export const HF_FONT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "", label: "默认字体" },
   { value: "SimSun, 宋体, serif", label: "宋体" },
   { value: "SimHei, 黑体, sans-serif", label: "黑体" },
@@ -27,7 +27,7 @@ const HF_FONT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "Georgia, serif", label: "Georgia" },
 ];
 
-const HF_FONT_SIZE_OPTIONS = ["8pt", "9pt", "10pt", "10.5pt", "11pt", "12pt", "14pt", "16pt"] as const;
+export const HF_FONT_SIZE_OPTIONS = ["8pt", "9pt", "10pt", "10.5pt", "11pt", "12pt", "14pt", "16pt"] as const;
 
 function createHfFieldExtension(preview: { pageLabel: string; totalPages: number; dateLabel: string }) {
   return Node.create({
@@ -339,11 +339,12 @@ export interface HeaderFooterRichEditorProps {
     plainText: string;
     hasPageNumber: boolean;
   }) => void;
-  onSwitchKind: (nextKind: HeaderFooterKind) => void;
+  onEditorReady?: (editor: TipTapEditor | null) => void;
+  onSelectionChange?: () => void;
   onClose: () => void;
 }
 
-/** 方案 B：页眉/页脚独立富文本子编辑器（支持多段落、逐选区字体/字号/颜色、Tab 左右/三栏分排与动态页码域芯片）。 */
+/** 页眉/页脚独立富文本子编辑器：原位极简编辑框，所有格式命令统一收口至顶部「页眉页脚」动态工具栏。 */
 export function HeaderFooterRichEditor({
   kind,
   pageLabel,
@@ -351,13 +352,18 @@ export function HeaderFooterRichEditor({
   part,
   boxStyle,
   onChange,
-  onSwitchKind,
+  onEditorReady,
+  onSelectionChange,
   onClose,
 }: HeaderFooterRichEditorProps) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onEditorReadyRef = useRef(onEditorReady);
+  onEditorReadyRef.current = onEditorReady;
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  onSelectionChangeRef.current = onSelectionChange;
   const debounceRef = useRef<number | null>(null);
   const dateLabel = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
@@ -393,22 +399,28 @@ export function HeaderFooterRichEditor({
     content: initialDoc,
     autofocus: "end",
     onUpdate: ({ editor: ed }) => {
+      onSelectionChangeRef.current?.();
       if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
       debounceRef.current = window.setTimeout(() => {
         debounceRef.current = null;
         onChangeRef.current(tipTapDocToHeaderFooterResult(ed.getJSON()));
       }, 60);
     },
+    onSelectionUpdate: () => {
+      onSelectionChangeRef.current?.();
+    },
   }, [kind, extensions]);
 
   useEffect(() => {
+    onEditorReadyRef.current?.(editor ?? null);
     return () => {
+      onEditorReadyRef.current?.(null);
       if (debounceRef.current !== null) {
         window.clearTimeout(debounceRef.current);
         debounceRef.current = null;
       }
     };
-  }, []);
+  }, [editor]);
 
   const commitNow = () => {
     if (!editor) return;
@@ -421,16 +433,6 @@ export function HeaderFooterRichEditor({
 
   if (!editor) return null;
 
-  const textStyleAttrs = editor.getAttributes("textStyle") as {
-    fontFamily?: string;
-    fontSize?: string;
-    color?: string;
-  };
-  const currentFont = textStyleAttrs.fontFamily ?? "";
-  const currentSize = textStyleAttrs.fontSize ?? "9pt";
-  const currentColor = textStyleAttrs.color && /^#[0-9a-f]{6}$/i.test(textStyleAttrs.color)
-    ? textStyleAttrs.color
-    : "#334155";
   const label = kind === "header" ? "页眉" : "页脚";
 
   return (
@@ -447,131 +449,8 @@ export function HeaderFooterRichEditor({
       onDoubleClick={(e) => e.stopPropagation()}
       data-testid="ed-hf-rich-editor"
     >
-      <div className={`ed-hf-rich-toolbar is-${kind}`} role="toolbar" aria-label={`${label}独立富文本格式栏`}>
+      <div className={`ed-hf-rich-corner is-${kind}`}>
         <span className="ed-hf-rich-badge">{label} · 第 {pageLabel} 页</span>
-        <select
-          className="ed-hf-rich-select"
-          aria-label="字体"
-          title="为选中文字或页码域单独设置字体"
-          value={currentFont}
-          onChange={(e) => {
-            const val = e.target.value;
-            if (val) editor.chain().focus().setFontFamily(val).run();
-            else editor.chain().focus().unsetFontFamily().run();
-          }}
-        >
-          {HF_FONT_OPTIONS.map((opt) => (
-            <option key={opt.value || "default"} value={opt.value}>{opt.label}</option>
-          ))}
-        </select>
-        <select
-          className="ed-hf-rich-select ed-hf-rich-select-sm"
-          aria-label="字号"
-          title="为选中文字或页码域单独设置字号"
-          value={HF_FONT_SIZE_OPTIONS.includes(currentSize as (typeof HF_FONT_SIZE_OPTIONS)[number]) ? currentSize : "9pt"}
-          onChange={(e) => editor.chain().focus().setFontSize(e.target.value).run()}
-        >
-          {HF_FONT_SIZE_OPTIONS.map((sz) => (
-            <option key={sz} value={sz}>{sz}</option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className={`ed-hf-rich-btn${editor.isActive("bold") ? " is-active" : ""}`}
-          title="粗体（作用于当前选区或页码）"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => editor.chain().focus().toggleBold().run()}
-        >
-          <strong>B</strong>
-        </button>
-        <button
-          type="button"
-          className={`ed-hf-rich-btn${editor.isActive("italic") ? " is-active" : ""}`}
-          title="斜体（作用于当前选区或页码）"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => editor.chain().focus().toggleItalic().run()}
-        >
-          <em>I</em>
-        </button>
-        <button
-          type="button"
-          className={`ed-hf-rich-btn${editor.isActive("underline") ? " is-active" : ""}`}
-          title="下划线"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => editor.chain().focus().toggleUnderline().run()}
-        >
-          <u>U</u>
-        </button>
-        <input
-          type="color"
-          className="ed-hf-rich-color"
-          aria-label="文字颜色"
-          title="为选中文字或页码域单独设置颜色"
-          value={currentColor}
-          onChange={(e) => editor.chain().focus().setColor(e.target.value).run()}
-        />
-        <span className="ed-hf-rich-sep" aria-hidden="true" />
-        {(["left", "center", "right"] as const).map((al) => (
-          <button
-            key={al}
-            type="button"
-            className={`ed-hf-rich-btn${editor.isActive({ textAlign: al }) ? " is-active" : ""}`}
-            title={al === "left" ? "当前行左对齐" : al === "center" ? "当前行居中" : "当前行右对齐"}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => editor.chain().focus().setTextAlign(al).run()}
-          >
-            {al === "left" ? "左" : al === "center" ? "中" : "右"}
-          </button>
-        ))}
-        <span className="ed-hf-rich-sep" aria-hidden="true" />
-        <button
-          type="button"
-          className="ed-hf-rich-chip"
-          title="在光标处插入动态页码域（可单独选中改字体/颜色）"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => editor.chain().focus().insertContent({ type: "hfField", attrs: { field: "page" } }).run()}
-        >
-          +页码
-        </button>
-        <button
-          type="button"
-          className="ed-hf-rich-chip"
-          title="在光标处插入总页数域"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => editor.chain().focus().insertContent({ type: "hfField", attrs: { field: "totalPages" } }).run()}
-        >
-          +总页数
-        </button>
-        <button
-          type="button"
-          className="ed-hf-rich-chip"
-          title="在光标处插入日期域"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => editor.chain().focus().insertContent({ type: "hfField", attrs: { field: "date" } }).run()}
-        >
-          +日期
-        </button>
-        <button
-          type="button"
-          className="ed-hf-rich-chip"
-          title="插入制表位分栏（按 Tab 键也可插入，实现同一行左/右或左/中/右分栏）"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => editor.chain().focus().insertContent({ type: "hfTab" }).run()}
-        >
-          →| 分栏
-        </button>
-        <span className="ed-hf-rich-sep" aria-hidden="true" />
-        <button
-          type="button"
-          className="ed-hf-rich-chip"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            commitNow();
-            onSwitchKind(kind === "header" ? "footer" : "header");
-          }}
-        >
-          切到{kind === "header" ? "页脚" : "页眉"}
-        </button>
         <button
           type="button"
           className="ed-hf-rich-done"

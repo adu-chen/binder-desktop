@@ -28,11 +28,7 @@ import {
   CHART_GROUPS,
   EXTRA_SYMBOL_CATEGORIES,
   FUNCTION_PLOT_GROUPS,
-  PAGE_NUMBER_FONT_OPTIONS,
-  PAGE_NUMBER_FORMAT_OPTIONS,
   PAGE_NUMBER_PLACEMENT_OPTIONS,
-  PAGE_NUMBER_SIZE_OPTIONS,
-  PAGE_NUMBER_TEMPLATE_OPTIONS,
   SHAPE_GROUPS,
   VISUAL_DIAGRAM_GROUPS,
   stripPageNumberTokens,
@@ -1107,6 +1103,10 @@ export function EditorToolbar({
   onToggleHeaderFooter,
   headerFooterTarget,
   onChangeHeaderFooterTarget,
+  hfEditor = null,
+  hfSelectionTick = 0,
+  pageNumberActive = false,
+  onTogglePageNumberMode,
   onEditFnPlot,
   onUpdateFnPlot,
   onEditVisualDiagram,
@@ -1172,6 +1172,10 @@ export function EditorToolbar({
   onToggleHeaderFooter?: (open: boolean) => void;
   headerFooterTarget?: "header" | "footer";
   onChangeHeaderFooterTarget?: (target: "header" | "footer") => void;
+  hfEditor?: Editor | null;
+  hfSelectionTick?: number;
+  pageNumberActive?: boolean;
+  onTogglePageNumberMode?: (open: boolean) => void;
   onEditFnPlot?: (pos: number, spec: FunctionPlotSpec) => void;
   onUpdateFnPlot?: (pos: number, spec: FunctionPlotSpec) => void | Promise<void>;
   onEditVisualDiagram?: (pos: number, spec: VisualDiagramSpec) => void;
@@ -1479,6 +1483,7 @@ export function EditorToolbar({
   }, [colorPop]);
 
   const [headerFooterMode, setHeaderFooterMode] = useState(false);
+  const [pageNumberMode, setPageNumberMode] = useState(false);
   const [readOnlyLocked, setReadOnlyLocked] = useState(false);
   const lastRegularTabRef = useRef<RegularRibbonTab | null>(null);
   const prevCtxRef = useRef({
@@ -1498,6 +1503,7 @@ export function EditorToolbar({
   useEffect(() => {
     if (headerFooterActive && !headerFooterMode) {
       setHeaderFooterMode(true);
+      setPageNumberMode(false);
       setActiveRibbon("headerFooter");
     } else if (!headerFooterActive && headerFooterMode && onToggleHeaderFooter) {
       setHeaderFooterMode(false);
@@ -1506,6 +1512,19 @@ export function EditorToolbar({
       }
     }
   }, [headerFooterActive]);
+
+  useEffect(() => {
+    if (pageNumberActive && !pageNumberMode) {
+      setPageNumberMode(true);
+      setHeaderFooterMode(false);
+      setActiveRibbon("pageNumberFormat");
+    } else if (!pageNumberActive && pageNumberMode && onTogglePageNumberMode) {
+      setPageNumberMode(false);
+      if (activeRibbon === "pageNumberFormat") {
+        setActiveRibbon(lastRegularTabRef.current);
+      }
+    }
+  }, [pageNumberActive]);
 
   // 切换任意 Ribbon 标签（含动态上下文标签）时归零横向滚动，避免残留上一标签的滚动偏移导致首屏左侧核心分组被裁切
   useEffect(() => {
@@ -1526,9 +1545,19 @@ export function EditorToolbar({
   };
 
   const enterHeaderFooterMode = () => {
+    setPageNumberMode(false);
+    onTogglePageNumberMode?.(false);
     setHeaderFooterMode(true);
     setActiveRibbon("headerFooter");
     onToggleHeaderFooter?.(true);
+  };
+
+  const enterPageNumberMode = () => {
+    setHeaderFooterMode(false);
+    onToggleHeaderFooter?.(false);
+    setPageNumberMode(true);
+    setActiveRibbon("pageNumberFormat");
+    onTogglePageNumberMode?.(true);
   };
 
   const ribbonContext = detectRibbonContext(editor, editFormat);
@@ -2868,6 +2897,7 @@ export function EditorToolbar({
     ...(inShapeCtx ? [{ id: "shapeFormat" as const, label: "形状格式", contextual: true }] : []),
     ...(inChartCtx ? [{ id: "chartFormat" as const, label: "图表工具", contextual: true }] : []),
     ...(headerFooterMode ? [{ id: "headerFooter" as const, label: "页眉页脚", contextual: true }] : []),
+    ...(pageNumberMode ? [{ id: "pageNumberFormat" as const, label: "页码格式", contextual: true }] : []),
     ...(activePanel ? [{ id: activePanel.id, label: activePanel.label, contextual: true }] : []),
   ];
   const showTextRibbon = isPlainText || isSourceView;
@@ -3000,15 +3030,23 @@ export function EditorToolbar({
               </button>
             </div>
           )}
-          {!showTextRibbon && activeRibbon && (
+          {!showTextRibbon && (
             <button
               type="button"
               className={"ed-rb-pin" + (ribbonPinned ? " active" : "")}
-              title={ribbonPinned ? "取消固定工具栏" : "固定工具栏"}
+              title={ribbonPinned ? "取消固定并收起工具栏" : "固定工具栏"}
               aria-label={ribbonPinned ? "取消固定工具栏" : "固定工具栏"}
               aria-pressed={ribbonPinned}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => setRibbonPinned((value) => !value)}
+              onClick={() => {
+                if (ribbonPinned) {
+                  setRibbonPinned(false);
+                  setActiveRibbon(null);
+                } else {
+                  setRibbonPinned(true);
+                  setActiveRibbon((cur) => cur ?? lastRegularTabRef.current ?? "start");
+                }
+              }}
             >
               <ToolIcon name="pin" size={13} />
             </button>
@@ -4332,10 +4370,10 @@ export function EditorToolbar({
                                 active={headerFooterMode}
                                 onClick={enterHeaderFooterMode}
                               />
-                              <RibbonMenu icon="pageNumber" label="页码" title="独立页码规则（支持奇偶页镜像、独立底行、跳过首页与独立字体，不干扰页眉/页脚正文）" big>
-                                <div className="ed-rb-gallery-panel ed-rb-pagenum-gallery" role="menu" aria-label="独立页码规则设置">
+                              <RibbonMenu icon="pageNumber" label="页码" title="快速插入独立页码（插入后自动激活顶部「页码格式」动态工具栏）" big>
+                                <div className="ed-rb-gallery-panel ed-rb-pagenum-gallery" role="menu" aria-label="快速插入页码">
                                   <div className="ed-rb-gallery-section">
-                                    <div className="ed-rb-gallery-hd">页脚位置（与正文自动分栏避让）</div>
+                                    <div className="ed-rb-gallery-hd">页面底端（页脚自动分栏）</div>
                                     <div className="ed-rb-pagenum-placement-grid">
                                       {PAGE_NUMBER_PLACEMENT_OPTIONS.filter((o) => o.group === "footer").map((opt) => {
                                         const isCurrent = activePageNumberRule.enabled && activePageNumberRule.placement === opt.value;
@@ -4344,9 +4382,13 @@ export function EditorToolbar({
                                             key={opt.value}
                                             type="button"
                                             className={`ed-rb-pagenum-card${isCurrent ? " is-active" : ""}`}
-                                            title={`${opt.label}（${opt.hint}）`}
+                                            title={`插入${opt.label}页码（${opt.hint}）`}
                                             onMouseDown={(e) => e.preventDefault()}
-                                            onClick={() => updatePageNumberRule({ enabled: true, placement: opt.value })}
+                                            onClick={(e) => {
+                                              updatePageNumberRule({ enabled: true, placement: opt.value });
+                                              enterPageNumberMode();
+                                              e.currentTarget.closest("details")?.removeAttribute("open");
+                                            }}
                                           >
                                             <span className="ed-rb-pagenum-card-title">{opt.label}</span>
                                             <span className="ed-rb-pagenum-label">{opt.hint}</span>
@@ -4356,7 +4398,7 @@ export function EditorToolbar({
                                     </div>
                                   </div>
                                   <div className="ed-rb-gallery-section">
-                                    <div className="ed-rb-gallery-hd">页眉位置</div>
+                                    <div className="ed-rb-gallery-hd">页面顶端（页眉）</div>
                                     <div className="ed-rb-pagenum-placement-grid">
                                       {PAGE_NUMBER_PLACEMENT_OPTIONS.filter((o) => o.group === "header").map((opt) => {
                                         const isCurrent = activePageNumberRule.enabled && activePageNumberRule.placement === opt.value;
@@ -4365,9 +4407,13 @@ export function EditorToolbar({
                                             key={opt.value}
                                             type="button"
                                             className={`ed-rb-pagenum-card${isCurrent ? " is-active" : ""}`}
-                                            title={`${opt.label}（${opt.hint}）`}
+                                            title={`插入${opt.label}页码（${opt.hint}）`}
                                             onMouseDown={(e) => e.preventDefault()}
-                                            onClick={() => updatePageNumberRule({ enabled: true, placement: opt.value })}
+                                            onClick={(e) => {
+                                              updatePageNumberRule({ enabled: true, placement: opt.value });
+                                              enterPageNumberMode();
+                                              e.currentTarget.closest("details")?.removeAttribute("open");
+                                            }}
                                           >
                                             <span className="ed-rb-pagenum-card-title">{opt.label}</span>
                                             <span className="ed-rb-pagenum-label">{opt.hint}</span>
@@ -4376,155 +4422,6 @@ export function EditorToolbar({
                                       })}
                                     </div>
                                   </div>
-                                  <div className="ed-rb-gallery-section">
-                                    <div className="ed-rb-gallery-hd">显示样式</div>
-                                    <div className="ed-rb-pagenum-fmt-row">
-                                      {PAGE_NUMBER_TEMPLATE_OPTIONS.map((tpl) => (
-                                        <button
-                                          key={tpl.value}
-                                          type="button"
-                                          className={`ed-rb-pagenum-fmt-chip${(activePageNumberRule.template || "{PAGE}") === tpl.value ? " is-active" : ""}`}
-                                          onMouseDown={(e) => e.preventDefault()}
-                                          onClick={() =>
-                                            updatePageNumberRule({
-                                              enabled: true,
-                                              placement: activePageNumberRule.placement === "none" ? "footer-center" : activePageNumberRule.placement,
-                                              template: tpl.value,
-                                            })
-                                          }
-                                        >
-                                          {tpl.label}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  </div>
-                                  {onUpdatePageSetup && (
-                                    <>
-                                      <div className="ed-rb-gallery-section">
-                                        <div className="ed-rb-gallery-hd">编号格式、起始页与首页跳过</div>
-                                        <div className="ed-rb-pagenum-fmt-row">
-                                          {PAGE_NUMBER_FORMAT_OPTIONS.map((opt) => (
-                                            <button
-                                              key={opt.value}
-                                              type="button"
-                                              className={`ed-rb-pagenum-fmt-chip${(pageSetup?.pageNumberFormat ?? "decimal") === opt.value ? " is-active" : ""}`}
-                                              onMouseDown={(e) => e.preventDefault()}
-                                              onClick={() => onUpdatePageSetup({ pageNumberFormat: opt.value })}
-                                            >
-                                              {opt.label}
-                                            </button>
-                                          ))}
-                                        </div>
-                                        <div className="ed-rb-pagenum-start-row">
-                                          <span>起始页码</span>
-                                          <input
-                                            type="number"
-                                            aria-label="插入页码起始页"
-                                            className="ed-rb-input ed-rb-input-xs"
-                                            style={{ width: 62 }}
-                                            min={0}
-                                            max={4294967295}
-                                            placeholder="续前节"
-                                            value={pageSetup?.pageNumberStart ?? ""}
-                                            onChange={(event) => {
-                                              const value = event.target.value;
-                                              const parsed = Number(value);
-                                              if (!value || (Number.isInteger(parsed) && parsed >= 0 && parsed <= 4294967295)) {
-                                                onUpdatePageSetup({ pageNumberStart: value ? parsed : null });
-                                              }
-                                            }}
-                                          />
-                                          <button
-                                            type="button"
-                                            className="ed-rb-pagenum-fmt-chip"
-                                            onMouseDown={(e) => e.preventDefault()}
-                                            onClick={() => onUpdatePageSetup({ pageNumberStart: 1 })}
-                                          >
-                                            从 1 起算
-                                          </button>
-                                        </div>
-                                        <label className="ed-rb-pagenum-check">
-                                          <input
-                                            type="checkbox"
-                                            checked={Boolean(activePageNumberRule.skipFirstPage)}
-                                            onChange={(e) => updatePageNumberRule({ skipFirstPage: e.target.checked })}
-                                          />
-                                          <span>首页不显示页码（自动跳过封面/扉页）</span>
-                                        </label>
-                                      </div>
-                                      <div className="ed-rb-gallery-section">
-                                        <div className="ed-rb-gallery-hd">页码独立字体与颜色（不影响页脚正文）</div>
-                                        <div className="ed-rb-pagenum-style-row">
-                                          <select
-                                            className="ed-hf-rich-select"
-                                            aria-label="页码字体"
-                                            value={activePageNumberRule.style?.fontFamily ?? ""}
-                                            onChange={(e) =>
-                                              updatePageNumberRule({
-                                                style: { fontFamily: e.target.value || null },
-                                              })
-                                            }
-                                          >
-                                            {PAGE_NUMBER_FONT_OPTIONS.map((f) => (
-                                              <option key={f.value || "default"} value={f.value}>{f.label}</option>
-                                            ))}
-                                          </select>
-                                          <select
-                                            className="ed-hf-rich-select ed-hf-rich-select-sm"
-                                            aria-label="页码字号"
-                                            value={activePageNumberRule.style?.fontSizePt ?? 9}
-                                            onChange={(e) =>
-                                              updatePageNumberRule({
-                                                style: { fontSizePt: Number(e.target.value) || 9 },
-                                              })
-                                            }
-                                          >
-                                            {PAGE_NUMBER_SIZE_OPTIONS.map((sz) => (
-                                              <option key={sz} value={sz}>{sz}pt</option>
-                                            ))}
-                                          </select>
-                                          <button
-                                            type="button"
-                                            className={`ed-hf-rich-btn${activePageNumberRule.style?.bold ? " is-active" : ""}`}
-                                            title="页码加粗"
-                                            onMouseDown={(e) => e.preventDefault()}
-                                            onClick={() =>
-                                              updatePageNumberRule({
-                                                style: { bold: !activePageNumberRule.style?.bold },
-                                              })
-                                            }
-                                          >
-                                            <strong>B</strong>
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className={`ed-hf-rich-btn${activePageNumberRule.style?.italic ? " is-active" : ""}`}
-                                            title="页码斜体"
-                                            onMouseDown={(e) => e.preventDefault()}
-                                            onClick={() =>
-                                              updatePageNumberRule({
-                                                style: { italic: !activePageNumberRule.style?.italic },
-                                              })
-                                            }
-                                          >
-                                            <em>I</em>
-                                          </button>
-                                          <input
-                                            type="color"
-                                            className="ed-hf-rich-color"
-                                            aria-label="页码颜色"
-                                            title="页码专属颜色"
-                                            value={activePageNumberRule.style?.colorHex ?? "#475569"}
-                                            onChange={(e) =>
-                                              updatePageNumberRule({
-                                                style: { colorHex: e.target.value.toUpperCase() },
-                                              })
-                                            }
-                                          />
-                                        </div>
-                                      </div>
-                                    </>
-                                  )}
                                   <div className="ed-rb-gallery-footer ed-rb-gallery-footer-split">
                                     <button
                                       type="button"
@@ -4532,10 +4429,10 @@ export function EditorToolbar({
                                       onMouseDown={(e) => e.preventDefault()}
                                       onClick={(e) => {
                                         e.currentTarget.closest("details")?.removeAttribute("open");
-                                        enterHeaderFooterMode();
+                                        enterPageNumberMode();
                                       }}
                                     >
-                                      自定义页眉页脚…
+                                      编辑页码格式…
                                     </button>
                                     <button
                                       type="button"
@@ -5172,28 +5069,25 @@ export function EditorToolbar({
                           </div>
                         )}
                         <div className="ed-rb-row">
-                          {pageObjectTarget && (
-                            <RibbonMedButton
-                              icon="header"
-                              label="页眉页码"
-                              title="页眉页码"
-                              disabled={!pageObjectTarget.headerPageEditable}
-                              active={pageSetup?.showHeaderPageNumber}
-                              onClick={toggleHeaderPageNumberSafe}
-                            />
-                          )}
                           <RibbonMedButton
-                            icon="footer"
-                            label={pageObjectTarget ? "页脚页码" : "页码"}
-                            title="显示页码"
-                            disabled={pageObjectTarget?.footerPageEditable === false}
-                            active={effectiveShowPageNumbers}
-                            onClick={toggleFooterPageNumberSafe}
+                            icon="headerFooter"
+                            label="编辑页眉页脚"
+                            title="进入页眉页脚富文本编辑模式"
+                            active={headerFooterMode}
+                            onClick={enterHeaderFooterMode}
                           />
-                          {pageObjectTarget && (!pageObjectTarget.headerTextEditable || !pageObjectTarget.footerTextEditable ||
-                            !pageObjectTarget.headerPageEditable || !pageObjectTarget.footerPageEditable) && (
-                            <span className="ed-rb-note">部分内容含复杂格式，Binder 会保留原内容。</span>
-                          )}
+                          <RibbonMedButton
+                            icon="pageNumber"
+                            label="页码格式"
+                            title="打开独立「页码格式」动态工具栏（位置、奇偶镜像、样式、编号与独立字体）"
+                            active={pageNumberMode || activePageNumberRule.enabled}
+                            onClick={() => {
+                              if (!activePageNumberRule.enabled) {
+                                updatePageNumberRule({ enabled: true, placement: "footer-center" });
+                              }
+                              enterPageNumberMode();
+                            }}
+                          />
                         </div>
                       </div>
                     </RibbonGroup>
@@ -5352,7 +5246,8 @@ export function EditorToolbar({
                   activeRibbon === "codeBlockFormat" ||
                   activeRibbon === "shapeFormat" ||
                   activeRibbon === "chartFormat" ||
-                  activeRibbon === "headerFooter") && (
+                  activeRibbon === "headerFooter" ||
+                  activeRibbon === "pageNumberFormat") && (
                   <RibbonContextualPanels
                     activeRibbon={activeRibbon}
                     editor={editor}
@@ -5532,6 +5427,16 @@ export function EditorToolbar({
                     onCloseHeaderFooter={() => {
                       setHeaderFooterMode(false);
                       onToggleHeaderFooter?.(false);
+                      setActiveRibbon(lastRegularTabRef.current);
+                    }}
+                    hfEditor={hfEditor}
+                    hfSelectionTick={hfSelectionTick}
+                    pageNumberRule={activePageNumberRule}
+                    onUpdatePageNumberRule={updatePageNumberRule}
+                    onRemovePageNumberRule={removeAllPageNumbers}
+                    onClosePageNumberFormat={() => {
+                      setPageNumberMode(false);
+                      onTogglePageNumberMode?.(false);
                       setActiveRibbon(lastRegularTabRef.current);
                     }}
                   />

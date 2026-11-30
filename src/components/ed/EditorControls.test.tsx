@@ -655,8 +655,11 @@ describe("EditorToolbar · 格式工具集", () => {
     expect(onUpdatePageSetup).toHaveBeenCalledWith({ headerText: "机密报告" });
     fireEvent.change(screen.getByLabelText("页面水印"), { target: { value: "内部资料" } });
     expect(onUpdatePageSetup).toHaveBeenCalledWith({ watermark: "内部资料" });
-    fireEvent.click(screen.getByTitle("显示页码"));
-    expect(onUpdatePageSetup).toHaveBeenCalledWith({ showPageNumber: true });
+    fireEvent.click(screen.getByTitle("打开独立「页码格式」动态工具栏（位置、奇偶镜像、样式、编号与独立字体）"));
+    expect(onUpdatePageSetup).toHaveBeenCalledWith(expect.objectContaining({
+      pageNumberRule: expect.objectContaining({ enabled: true, placement: "footer-center" }),
+    }));
+    expect(screen.getByRole("tab", { name: "页码格式" })).toBeTruthy();
     expect(onUpdateViewPrefs).not.toHaveBeenCalled();
 
     // 视图辅助（仅本地）绝不误写 PageSetup

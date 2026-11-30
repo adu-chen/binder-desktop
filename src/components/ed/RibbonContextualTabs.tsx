@@ -80,6 +80,15 @@ import {
   type ChartLegendPos,
   type ChartType,
 } from "./extensions/ColumnChart";
+import { HF_FONT_OPTIONS, HF_FONT_SIZE_OPTIONS } from "./HeaderFooterRichEditor";
+import {
+  PAGE_NUMBER_FONT_OPTIONS,
+  PAGE_NUMBER_FORMAT_OPTIONS,
+  PAGE_NUMBER_PLACEMENT_OPTIONS,
+  PAGE_NUMBER_SIZE_OPTIONS,
+  PAGE_NUMBER_TEMPLATE_OPTIONS,
+} from "./insertGalleryPresets";
+import type { PageNumberRule } from "../../documentLayout/semantics";
 
 export type ContextualRibbonTab =
   | "table"
@@ -93,7 +102,8 @@ export type ContextualRibbonTab =
   | "codeBlockFormat"
   | "shapeFormat"
   | "chartFormat"
-  | "headerFooter";
+  | "headerFooter"
+  | "pageNumberFormat";
 
 export interface RibbonContextState {
   inTable: boolean;
@@ -2533,9 +2543,13 @@ function HeaderFooterContextualPanel({
   pageNumberStart,
   onChangePageNumberStart,
   onCloseHeaderFooter,
+  hfEditor,
+  hfSelectionTick: _hfSelectionTick,
 }: {
   activeHfTarget?: "header" | "footer";
   onChangeHfTarget?: (target: "header" | "footer") => void;
+  hfEditor?: Editor | null;
+  hfSelectionTick?: number;
   headerText: string;
   footerText: string;
   onChangeHeaderText?: (v: string) => void;
@@ -2602,21 +2616,84 @@ function HeaderFooterContextualPanel({
     else onChangeFooterText?.(val);
   };
   const appendFieldToActive = (token: string) => {
+    if (hfEditor && !hfEditor.isDestroyed) {
+      if (token === "{PAGE}") {
+        hfEditor.chain().focus().insertContent({ type: "hfField", attrs: { field: "page" } }).run();
+      } else if (token === "{NUMPAGES}") {
+        hfEditor.chain().focus().insertContent({ type: "hfField", attrs: { field: "totalPages" } }).run();
+      } else if (token === "{DATE}") {
+        hfEditor.chain().focus().insertContent({ type: "hfField", attrs: { field: "date" } }).run();
+      } else {
+        hfEditor
+          .chain()
+          .focus()
+          .insertContent([
+            { type: "text", text: "第 " },
+            { type: "hfField", attrs: { field: "page" } },
+            { type: "text", text: " 页 / 共 " },
+            { type: "hfField", attrs: { field: "totalPages" } },
+            { type: "text", text: " 页" },
+          ])
+          .run();
+      }
+      return;
+    }
     const next = currentText ? `${currentText} ${token}` : token;
     setCurrentText(next);
   };
 
-  const currentAlign = isHeader ? headerAlign : footerAlign;
+  const hasLiveHfEditor = Boolean(hfEditor && !hfEditor.isDestroyed);
+  const hfTextStyle = hasLiveHfEditor
+    ? (hfEditor!.getAttributes("textStyle") as { fontFamily?: string; fontSize?: string; color?: string })
+    : {};
+  const hfFontFamily = hfTextStyle.fontFamily ?? "";
+  const hfFontSize = hfTextStyle.fontSize ?? "9pt";
+
+  const currentAlign = hasLiveHfEditor
+    ? (hfEditor!.isActive({ textAlign: "center" })
+      ? "center"
+      : hfEditor!.isActive({ textAlign: "right" })
+        ? "right"
+        : "left")
+    : (isHeader ? headerAlign : footerAlign);
   const setCurrentAlign = (align: "left" | "center" | "right") => {
+    if (hasLiveHfEditor) {
+      hfEditor!.chain().focus().setTextAlign(align).run();
+      return;
+    }
     if (isHeader) onChangeHeaderAlign?.(align);
     else onChangeFooterAlign?.(align);
   };
-  const currentBold = isHeader ? headerBold : footerBold;
-  const toggleCurrentBold = () => (isHeader ? onToggleHeaderBold?.() : onToggleFooterBold?.());
-  const currentItalic = isHeader ? headerItalic : footerItalic;
-  const toggleCurrentItalic = () => (isHeader ? onToggleHeaderItalic?.() : onToggleFooterItalic?.());
-  const currentColor = (isHeader ? headerColorHex : footerColorHex) ?? "#475569";
-  const setCurrentColor = (hex: string) => (isHeader ? onChangeHeaderColorHex?.(hex) : onChangeFooterColorHex?.(hex));
+  const currentBold = hasLiveHfEditor ? hfEditor!.isActive("bold") : (isHeader ? headerBold : footerBold);
+  const toggleCurrentBold = () => {
+    if (hasLiveHfEditor) {
+      hfEditor!.chain().focus().toggleBold().run();
+      return;
+    }
+    if (isHeader) onToggleHeaderBold?.();
+    else onToggleFooterBold?.();
+  };
+  const currentItalic = hasLiveHfEditor ? hfEditor!.isActive("italic") : (isHeader ? headerItalic : footerItalic);
+  const toggleCurrentItalic = () => {
+    if (hasLiveHfEditor) {
+      hfEditor!.chain().focus().toggleItalic().run();
+      return;
+    }
+    if (isHeader) onToggleHeaderItalic?.();
+    else onToggleFooterItalic?.();
+  };
+  const currentUnderline = hasLiveHfEditor ? hfEditor!.isActive("underline") : false;
+  const currentColor = hasLiveHfEditor
+    ? (hfTextStyle.color && /^#[0-9a-f]{6}$/i.test(hfTextStyle.color) ? hfTextStyle.color : "#334155")
+    : ((isHeader ? headerColorHex : footerColorHex) ?? "#475569");
+  const setCurrentColor = (hex: string) => {
+    if (hasLiveHfEditor) {
+      hfEditor!.chain().focus().setColor(hex).run();
+      return;
+    }
+    if (isHeader) onChangeHeaderColorHex?.(hex);
+    else onChangeFooterColorHex?.(hex);
+  };
   const currentBorderRule = isHeader ? headerBorderRule : footerBorderRule;
   const toggleCurrentBorderRule = () => (isHeader ? onToggleHeaderBorderRule?.() : onToggleFooterBorderRule?.());
 
@@ -2680,23 +2757,63 @@ function HeaderFooterContextualPanel({
               icon="clear"
               title={`清空当前${isHeader ? "页眉" : "页脚"}`}
               ariaLabel={`清空${isHeader ? "页眉" : "页脚"}`}
-              onClick={() => setCurrentText("")}
+              onClick={() => {
+                if (hasLiveHfEditor) hfEditor!.chain().focus().clearContent().run();
+                setCurrentText("");
+              }}
             />
           </div>
-          <div className="ed-rb-row">
-            <label className="ed-rb-field" title={isHeader ? "页眉文本" : "页脚文本"}>
-              <ToolIcon name={isHeader ? "header" : "footer"} size={14} />
-              <input
-                type="text"
-                aria-label={isHeader ? "页眉文本" : "页脚文本"}
-                className="ed-rb-input"
-                style={{ width: 152 }}
-                value={currentText}
-                placeholder={isHeader ? "输入页眉文本…" : "输入页脚文本…"}
-                onChange={(e) => setCurrentText(e.target.value)}
+          {hasLiveHfEditor ? (
+            <div className="ed-rb-row">
+              <select
+                className="ed-hf-rich-select"
+                aria-label="页眉页脚选区字体"
+                title="为页眉/页脚当前选中文字设置字体"
+                value={hfFontFamily}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val) hfEditor!.chain().focus().setFontFamily(val).run();
+                  else hfEditor!.chain().focus().unsetFontFamily().run();
+                }}
+              >
+                {HF_FONT_OPTIONS.map((opt) => (
+                  <option key={opt.value || "default"} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+              <select
+                className="ed-hf-rich-select ed-hf-rich-select-sm"
+                aria-label="页眉页脚选区字号"
+                title="为页眉/页脚当前选中文字设置字号"
+                value={HF_FONT_SIZE_OPTIONS.includes(hfFontSize as (typeof HF_FONT_SIZE_OPTIONS)[number]) ? hfFontSize : "9pt"}
+                onChange={(e) => hfEditor!.chain().focus().setFontSize(e.target.value).run()}
+              >
+                {HF_FONT_SIZE_OPTIONS.map((sz) => (
+                  <option key={sz} value={sz}>{sz}</option>
+                ))}
+              </select>
+              <CtxMedBtn
+                icon="columns"
+                label="Tab分栏"
+                title="在光标处插入制表位分栏（同一行左/右或左/中/右分栏）"
+                onClick={() => hfEditor!.chain().focus().insertContent({ type: "hfTab" }).run()}
               />
-            </label>
-          </div>
+            </div>
+          ) : (
+            <div className="ed-rb-row">
+              <label className="ed-rb-field" title={isHeader ? "页眉文本" : "页脚文本"}>
+                <ToolIcon name={isHeader ? "header" : "footer"} size={14} />
+                <input
+                  type="text"
+                  aria-label={isHeader ? "页眉文本" : "页脚文本"}
+                  className="ed-rb-input"
+                  style={{ width: 152 }}
+                  value={currentText}
+                  placeholder={isHeader ? "输入页眉文本…" : "输入页脚文本…"}
+                  onChange={(e) => setCurrentText(e.target.value)}
+                />
+              </label>
+            </div>
+          )}
         </div>
       </CtxGroup>
 
@@ -2800,6 +2917,16 @@ function HeaderFooterContextualPanel({
             </div>
             <CtxIconBtn icon="bold" title="粗体" ariaLabel="页眉页脚粗体" size={14} active={currentBold} onClick={toggleCurrentBold} />
             <CtxIconBtn icon="italic" title="斜体" ariaLabel="页眉页脚斜体" size={14} active={currentItalic} onClick={toggleCurrentItalic} />
+            {hasLiveHfEditor && (
+              <CtxIconBtn
+                icon="underline"
+                title="下划线"
+                ariaLabel="页眉页脚下划线"
+                size={14}
+                active={currentUnderline}
+                onClick={() => hfEditor!.chain().focus().toggleUnderline().run()}
+              />
+            )}
             <input
               type="color"
               className="ed-rb-color-pick-mini"
@@ -2927,6 +3054,235 @@ function HeaderFooterContextualPanel({
   );
 }
 
+/** 独立「页码格式」动态上下文工具栏：集中管理页码位置/奇偶镜像、显示样式、编号格式、起始页、首页跳过与页码独立字体。 */
+function PageNumberFormatTab({
+  rule,
+  pageNumberFormat,
+  pageNumberStart,
+  onUpdateRule,
+  onChangeFormat,
+  onChangeStart,
+  onRemove,
+  onClose,
+}: {
+  rule: PageNumberRule;
+  pageNumberFormat: string;
+  pageNumberStart: number | null;
+  onUpdateRule?: (patch: Partial<PageNumberRule>) => void;
+  onChangeFormat?: (fmt: string) => void;
+  onChangeStart?: (start: number | null) => void;
+  onRemove?: () => void;
+  onClose?: () => void;
+}) {
+  const footerPlacements = PAGE_NUMBER_PLACEMENT_OPTIONS.filter((o) => o.group === "footer");
+  const headerPlacements = PAGE_NUMBER_PLACEMENT_OPTIONS.filter((o) => o.group === "header");
+
+  return (
+    <>
+      <CtxGroup label="页码位置与奇偶镜像">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            {footerPlacements.map((opt) => (
+              <CtxMedBtn
+                key={opt.value}
+                icon="footer"
+                label={opt.label}
+                title={`${opt.label}（${opt.hint}）`}
+                active={rule.enabled && rule.placement === opt.value}
+                onClick={() => onUpdateRule?.({ enabled: true, placement: opt.value })}
+              />
+            ))}
+          </div>
+          <div className="ed-rb-row">
+            {headerPlacements.map((opt) => (
+              <CtxMedBtn
+                key={opt.value}
+                icon="header"
+                label={opt.label}
+                title={`${opt.label}（${opt.hint}）`}
+                active={rule.enabled && rule.placement === opt.value}
+                onClick={() => onUpdateRule?.({ enabled: true, placement: opt.value })}
+              />
+            ))}
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="显示样式">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            {PAGE_NUMBER_TEMPLATE_OPTIONS.slice(0, 3).map((tpl) => (
+              <CtxMedBtn
+                key={tpl.value}
+                icon="pageNumber"
+                label={tpl.label}
+                title={`页码样式：${tpl.label}`}
+                active={(rule.template || "{PAGE}") === tpl.value}
+                onClick={() =>
+                  onUpdateRule?.({
+                    enabled: true,
+                    placement: rule.placement === "none" ? "footer-center" : rule.placement,
+                    template: tpl.value,
+                  })
+                }
+              />
+            ))}
+          </div>
+          <div className="ed-rb-row">
+            {PAGE_NUMBER_TEMPLATE_OPTIONS.slice(3).map((tpl) => (
+              <CtxMedBtn
+                key={tpl.value}
+                icon="pageNumber"
+                label={tpl.label}
+                title={`页码样式：${tpl.label}`}
+                active={(rule.template || "{PAGE}") === tpl.value}
+                onClick={() =>
+                  onUpdateRule?.({
+                    enabled: true,
+                    placement: rule.placement === "none" ? "footer-center" : rule.placement,
+                    template: tpl.value,
+                  })
+                }
+              />
+            ))}
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="编号与例外">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            {onChangeFormat && (
+              <RibbonDropdown
+                icon="pageNumber"
+                title="页码编号格式"
+                ariaLabel="页码编号格式"
+                value={pageNumberFormat}
+                width={86}
+                options={PAGE_NUMBER_FORMAT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                onChange={onChangeFormat}
+              />
+            )}
+            {onChangeStart && (
+              <label className="ed-rb-field" title="起始页码（留空续前节）">
+                <span>起始</span>
+                <input
+                  type="number"
+                  aria-label="独立页码起始页"
+                  className="ed-rb-input ed-rb-input-xs"
+                  style={{ width: 48 }}
+                  min={0}
+                  max={4294967295}
+                  placeholder="续前"
+                  value={pageNumberStart ?? ""}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const n = Number(v);
+                    if (!v || (Number.isInteger(n) && n >= 0)) {
+                      onChangeStart(v ? n : null);
+                    }
+                  }}
+                />
+              </label>
+            )}
+          </div>
+          <div className="ed-rb-row">
+            <CtxMedBtn
+              icon="firstPage"
+              label="跳过首页"
+              title="首页不显示页码（自动跳过封面/扉页）"
+              active={Boolean(rule.skipFirstPage)}
+              onClick={() => onUpdateRule?.({ skipFirstPage: !rule.skipFirstPage })}
+            />
+            {onChangeStart && (
+              <CtxMedBtn
+                icon="pageNumber"
+                label="从1起算"
+                title="当前节页码从 1 重新起算"
+                active={pageNumberStart === 1}
+                onClick={() => onChangeStart(1)}
+              />
+            )}
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="页码独立样式">
+        <div className="ed-rb-stack">
+          <div className="ed-rb-row">
+            <select
+              className="ed-hf-rich-select"
+              aria-label="页码专属字体"
+              title="独立设置页码字体（不影响页脚正文）"
+              value={rule.style?.fontFamily ?? ""}
+              onChange={(e) => onUpdateRule?.({ style: { fontFamily: e.target.value || null } })}
+            >
+              {PAGE_NUMBER_FONT_OPTIONS.map((f) => (
+                <option key={f.value || "default"} value={f.value}>{f.label}</option>
+              ))}
+            </select>
+            <select
+              className="ed-hf-rich-select ed-hf-rich-select-sm"
+              aria-label="页码专属字号"
+              title="独立设置页码字号（不影响页脚正文）"
+              value={rule.style?.fontSizePt ?? 9}
+              onChange={(e) => onUpdateRule?.({ style: { fontSizePt: Number(e.target.value) || 9 } })}
+            >
+              {PAGE_NUMBER_SIZE_OPTIONS.map((sz) => (
+                <option key={sz} value={sz}>{sz}pt</option>
+              ))}
+            </select>
+          </div>
+          <div className="ed-rb-row">
+            <CtxIconBtn
+              icon="bold"
+              title="页码加粗"
+              ariaLabel="页码加粗"
+              size={14}
+              active={Boolean(rule.style?.bold)}
+              onClick={() => onUpdateRule?.({ style: { bold: !rule.style?.bold } })}
+            />
+            <CtxIconBtn
+              icon="italic"
+              title="页码斜体"
+              ariaLabel="页码斜体"
+              size={14}
+              active={Boolean(rule.style?.italic)}
+              onClick={() => onUpdateRule?.({ style: { italic: !rule.style?.italic } })}
+            />
+            <input
+              type="color"
+              className="ed-rb-color-pick-mini"
+              title="页码专属颜色"
+              aria-label="页码专属颜色"
+              value={rule.style?.colorHex ?? "#475569"}
+              onChange={(e) => onUpdateRule?.({ style: { colorHex: e.target.value.toUpperCase() } })}
+            />
+            <CtxMedBtn
+              icon="clear"
+              label="移除页码"
+              title="关闭独立页码（保留页眉/页脚正文）"
+              onClick={() => onRemove?.()}
+            />
+          </div>
+        </div>
+      </CtxGroup>
+
+      <CtxGroup label="关闭">
+        <div className="ed-rb-row">
+          <CtxBigBtn
+            icon="close"
+            label="完成"
+            title="退出页码格式工具栏"
+            active
+            onClick={() => onClose?.()}
+          />
+        </div>
+      </CtxGroup>
+    </>
+  );
+}
+
 export interface RibbonContextualPanelsProps {
   activeRibbon: string;
   editor: Editor;
@@ -2992,6 +3348,12 @@ export interface RibbonContextualPanelsProps {
   onChangePageNumberFormat?: (fmt: string) => void;
   pageNumberStart?: number | null;
   onChangePageNumberStart?: (start: number | null) => void;
+  hfEditor?: Editor | null;
+  hfSelectionTick?: number;
+  pageNumberRule?: PageNumberRule;
+  onUpdatePageNumberRule?: (patch: Partial<PageNumberRule>) => void;
+  onRemovePageNumberRule?: () => void;
+  onClosePageNumberFormat?: () => void;
 }
 
 export function RibbonContextualPanels({
@@ -3059,6 +3421,12 @@ export function RibbonContextualPanels({
   onChangePageNumberFormat,
   pageNumberStart = null,
   onChangePageNumberStart,
+  hfEditor = null,
+  hfSelectionTick = 0,
+  pageNumberRule,
+  onUpdatePageNumberRule,
+  onRemovePageNumberRule,
+  onClosePageNumberFormat,
 }: RibbonContextualPanelsProps) {
   // 1. 常驻第 4 标签：引用 (references)
   if (activeRibbon === "references") {
@@ -3965,6 +4333,8 @@ export function RibbonContextualPanels({
       <HeaderFooterContextualPanel
         activeHfTarget={activeHfTarget}
         onChangeHfTarget={onChangeHfTarget}
+        hfEditor={hfEditor}
+        hfSelectionTick={hfSelectionTick}
         headerText={headerText}
         footerText={footerText}
         onChangeHeaderText={onChangeHeaderText}
@@ -4395,6 +4765,21 @@ export function RibbonContextualPanels({
           </div>
         </CtxGroup>
       </>
+    );
+  }
+
+  if (activeRibbon === "pageNumberFormat" && pageNumberRule) {
+    return (
+      <PageNumberFormatTab
+        rule={pageNumberRule}
+        pageNumberFormat={pageNumberFormat}
+        pageNumberStart={pageNumberStart}
+        onUpdateRule={onUpdatePageNumberRule}
+        onChangeFormat={onChangePageNumberFormat}
+        onChangeStart={onChangePageNumberStart}
+        onRemove={onRemovePageNumberRule}
+        onClose={onClosePageNumberFormat}
+      />
     );
   }
 
