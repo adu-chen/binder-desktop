@@ -12,6 +12,7 @@ import {
   type PageThumbnailItem,
 } from "./OutlinePanel";
 import { extractOutline } from "../../store/outlineStore";
+import { buildPageThumbnailMirror, sanitizeThumbnailClone } from "./PageThumbnailCard";
 
 describe("OutlinePanel: pages & outline helpers", () => {
   it("extracts real page dimensions, landscape flag, displayNumber, heading, snippet, and table/image badges", () => {
@@ -136,5 +137,81 @@ describe("OutlinePanel: pages & outline helpers", () => {
     } finally {
       ed.destroy();
     }
+  });
+
+  it("builds sanitized real-DOM page thumbnail mirrors with only in-page blocks, CSS vars, and page strips", () => {
+    const root = document.createElement("div");
+    root.className = "tiptap ProseMirror rm-paginated";
+    root.style.setProperty("--rm-doc-font", '"Songti SC", serif');
+    root.style.setProperty("--rm-doc-font-size", "10.5pt");
+
+    // Backdrop & header strip for page 0
+    const decoWrap = document.createElement("span");
+    const backdrop = document.createElement("span");
+    backdrop.className = "rm-page-backdrop";
+    backdrop.dataset.rmPageIndex = "0";
+    Object.defineProperty(backdrop, "offsetTop", { value: 0 });
+    Object.defineProperty(backdrop, "offsetLeft", { value: 0 });
+    Object.defineProperty(backdrop, "offsetWidth", { value: 794 });
+    Object.defineProperty(backdrop, "offsetHeight", { value: 1123 });
+    decoWrap.appendChild(backdrop);
+
+    const headerStrip = document.createElement("span");
+    headerStrip.className = "rm-page-strip";
+    headerStrip.dataset.rmPageIndex = "0";
+    headerStrip.textContent = "测试页眉";
+    Object.defineProperty(headerStrip, "offsetTop", { value: 36 });
+    Object.defineProperty(headerStrip, "offsetLeft", { value: 96 });
+    decoWrap.appendChild(headerStrip);
+    root.appendChild(decoWrap);
+
+    // Block on page 1 (y=100..140) with interactive handles & id that must be stripped
+    const p1 = document.createElement("p");
+    p1.id = "dup-id";
+    p1.setAttribute("contenteditable", "true");
+    p1.className = "ProseMirror-selectednode";
+    p1.textContent = "第一页正文";
+    const handle = document.createElement("span");
+    handle.className = "ed-img-handle";
+    p1.appendChild(handle);
+    Object.defineProperty(p1, "offsetTop", { value: 100 });
+    Object.defineProperty(p1, "offsetHeight", { value: 40 });
+    root.appendChild(p1);
+
+    // Block on page 2 (y=1250..1290) must NOT be cloned into page 1 mirror
+    const p2 = document.createElement("p");
+    p2.textContent = "第二页正文";
+    Object.defineProperty(p2, "offsetTop", { value: 1250 });
+    Object.defineProperty(p2, "offsetHeight", { value: 40 });
+    root.appendChild(p2);
+
+    const page1: PageThumbnailItem = {
+      pageNumber: 1,
+      displayNumber: "1",
+      pos: 1,
+      endPos: 20,
+      width: 794,
+      height: 1123,
+      isLandscape: false,
+      heading: "",
+      snippet: "第一页正文",
+      hasTable: false,
+      hasImage: false,
+      hasChart: false,
+    };
+
+    const mirror = buildPageThumbnailMirror(root, page1);
+    expect(mirror).not.toBeNull();
+    expect(mirror!.style.getPropertyValue("--rm-doc-font")).toContain("Songti SC");
+    expect(mirror!.textContent).toContain("第一页正文");
+    expect(mirror!.textContent).toContain("测试页眉");
+    expect(mirror!.textContent).not.toContain("第二页正文");
+    expect(mirror!.querySelector("#dup-id")).toBeNull();
+    expect(mirror!.querySelector(".ed-img-handle")).toBeNull();
+    expect(mirror!.querySelector(".ProseMirror-selectednode")).toBeNull();
+
+    const sanitized = sanitizeThumbnailClone(p1.cloneNode(true) as HTMLElement);
+    expect(sanitized.hasAttribute("id")).toBe(false);
+    expect(sanitized.hasAttribute("contenteditable")).toBe(false);
   });
 });

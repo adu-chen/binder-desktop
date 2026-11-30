@@ -7,6 +7,7 @@ import { useEdStore } from "../../store/edStore";
 import { getActiveEditor } from "../../services/edLocate";
 import { paginationKey } from "./extensions/Pagination";
 import { SlideThumbnailRail } from "./pptx/SlideThumbnailRail";
+import { PageThumbnailCard } from "./PageThumbnailCard";
 
 export interface PageThumbnailItem {
   pageNumber: number;
@@ -210,6 +211,7 @@ export function OutlinePanel({
   const pptxNav = usePptxNav();
   const { openPath, editFormat } = useEdStore();
   const [pages, setPages] = useState<PageThumbnailItem[]>([]);
+  const [snapshotVersion, setSnapshotVersion] = useState<number>(0);
   const [thumbZoom, setThumbZoom] = useState(1);
   const [pptxOutlineCompact, setPptxOutlineCompact] = useState(false);
   const [maxOutlineLevel, setMaxOutlineLevel] = useState<number>(6);
@@ -235,6 +237,7 @@ export function OutlinePanel({
       const currentEd = getActiveEditor();
       const next = extractPageThumbnails(currentEd);
       setPages((prev) => (samePageThumbnails(prev, next) ? prev : next));
+      setSnapshotVersion((v) => v + 1);
       if (currentEd) {
         const nextActive = findActivePageNumber(next, currentEd.state.selection.from);
         setActivePageNumber((prev) => (prev === nextActive ? prev : nextActive));
@@ -532,46 +535,18 @@ export function OutlinePanel({
           >
             {pages.map((page) => {
               const isActive = page.pageNumber === activePageNumber;
-              const pageLabel =
-                page.displayNumber !== String(page.pageNumber)
-                  ? `第 ${page.displayNumber} 页 · P${page.pageNumber}`
-                  : `第 ${page.displayNumber} 页`;
               return (
-                <button
+                <PageThumbnailCard
                   key={page.pageNumber}
-                  ref={isActive ? activeCardRef : undefined}
-                  type="button"
-                  aria-current={isActive ? "page" : undefined}
-                  className={`outline-page-card${isActive ? " active" : ""}${page.isLandscape ? " is-landscape" : ""}`}
-                  title={`跳转到${pageLabel}${page.isLandscape ? "（横向）" : ""}`}
-                  onClick={() => {
+                  page={page}
+                  isActive={isActive}
+                  snapshotVersion={snapshotVersion}
+                  cardRef={isActive ? (el) => { activeCardRef.current = el; } : undefined}
+                  onSelect={() => {
                     setActivePageNumber(page.pageNumber);
                     jumpToPagePos(page.pos, page.pageNumber);
                   }}
-                >
-                  <span
-                    className="outline-page-sheet"
-                    style={{ aspectRatio: `${page.width} / ${page.height}` }}
-                  >
-                    {page.heading && (
-                      <span className="outline-page-heading">{page.heading}</span>
-                    )}
-                    {page.snippet && (
-                      <span className="outline-page-snippet">{page.snippet}</span>
-                    )}
-                    {(page.hasTable || page.hasImage || page.hasChart) && (
-                      <span className="outline-page-badges">
-                        {page.hasTable && <span className="outline-page-badge">表</span>}
-                        {page.hasImage && <span className="outline-page-badge">图</span>}
-                        {page.hasChart && <span className="outline-page-badge">图表</span>}
-                      </span>
-                    )}
-                  </span>
-                  <span className="outline-page-meta">
-                    <span className="outline-page-num">{pageLabel}</span>
-                    {page.isLandscape && <span className="outline-page-orient">横向</span>}
-                  </span>
-                </button>
+                />
               );
             })}
           </nav>
