@@ -57,6 +57,8 @@ export interface GridRenderState {
   formulaRefHighlights?: ReadonlyArray<{ range: GridRange; color: string }>;
   /** S3 · 条件格式预计算视觉映射（数据条 / 三色阶 / 突出显示） */
   conditionalVisuals?: ReadonlyMap<string, CellConditionalVisual>;
+  /** 单元格原位编辑中（隐藏底层重复红框与填充柄，交由 CellInlineEditor 单一呈现） */
+  isEditingCell?: boolean;
 }
 
 const THEME = {
@@ -129,6 +131,10 @@ export function renderSpreadsheetCanvas(
     canvas.width = targetW;
     canvas.height = targetH;
   }
+  const cssW = `${viewportWidth}px`;
+  const cssH = `${viewportHeight}px`;
+  if (canvas.style.width !== cssW) canvas.style.width = cssW;
+  if (canvas.style.height !== cssH) canvas.style.height = cssH;
 
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -637,18 +643,20 @@ function paintQuadrant(
       ctx.fillRect(sx, sy, sw, sh);
     }
 
-    // 主选区边框
-    ctx.strokeStyle = THEME.rust;
-    ctx.lineWidth = i === 0 ? 2 : 1.5;
-    ctx.strokeRect(sx + 0.5, sy + 0.5, Math.max(0, sw - 1), Math.max(0, sh - 1));
+    // 主选区边框（单元格原位编辑态由 CellInlineEditor 单一呈现，避免双红框叠加）
+    if (!(i === 0 && state.isEditingCell)) {
+      ctx.strokeStyle = THEME.rust;
+      ctx.lineWidth = i === 0 ? 2 : 1.5;
+      ctx.strokeRect(sx + 0.5, sy + 0.5, Math.max(0, sw - 1), Math.max(0, sh - 1));
 
-    // 主选区右下角 7×7 填充柄（Fill Handle）
-    if (i === 0) {
-      ctx.fillStyle = THEME.rust;
-      ctx.fillRect(sx + sw - 4, sy + sh - 4, 7, 7);
-      ctx.strokeStyle = "#FFFFFF";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(sx + sw - 4.5, sy + sh - 4.5, 8, 8);
+      // 主选区右下角 7×7 填充柄（Fill Handle）
+      if (i === 0) {
+        ctx.fillStyle = THEME.rust;
+        ctx.fillRect(sx + sw - 4, sy + sh - 4, 7, 7);
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx + sw - 4.5, sy + sh - 4.5, 8, 8);
+      }
     }
   }
 

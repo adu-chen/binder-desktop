@@ -183,7 +183,12 @@ export function SheetGlassMenu({
           role="menu"
           aria-label={label}
           className="sheet-glass-pop"
-          onMouseDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            if ((e.target as HTMLElement)?.tagName !== "INPUT") {
+              e.preventDefault();
+            }
+          }}
           style={{
             position: "fixed",
             top: `${pos.top}px`,

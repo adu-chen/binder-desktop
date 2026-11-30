@@ -658,36 +658,39 @@ export function SheetRibbon({
                     )}
                   </SheetGlassMenu>
 
-                  <div className="ed-rb-stack">
+                  <div className="ed-rb-stack" style={{ gap: "4px" }}>
+                    <div className="ed-rb-row" style={{ gap: "2px" }}>
+                      <button
+                        type="button"
+                        className="ed-rb-icon-btn"
+                        title="剪切选区 (⌘X)"
+                        aria-label="剪切"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={onCut}
+                      >
+                        <SheetIcon name="cut" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="ed-rb-icon-btn"
+                        title="复制选区 (⌘C)"
+                        aria-label="复制"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={onCopy}
+                      >
+                        <SheetIcon name="copy" size={14} />
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      className="ed-rb-icon-btn"
-                      title="剪切选区 (⌘X)"
-                      aria-label="剪切"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={onCut}
-                    >
-                      <SheetIcon name="cut" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="ed-rb-icon-btn"
-                      title="复制选区 (⌘C)"
-                      aria-label="复制"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={onCopy}
-                    >
-                      <SheetIcon name="copy" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className={"ed-rb-icon-btn" + (formatPainterActive ? " active" : "")}
+                      className={"ed-rb-med" + (formatPainterActive ? " active" : "")}
                       title="格式刷：复制当前格样式并刷至下一次选区"
                       aria-label="格式刷"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={onToggleFormatPainter}
                     >
                       <SheetIcon name="painter" size={14} />
+                      <span>格式刷</span>
                     </button>
                   </div>
                 </SheetRibbonGroup>
@@ -1513,86 +1516,86 @@ export function SheetRibbon({
                           </div>
                         )}
                       </SheetGlassMenu>
-
-                      <SheetGlassMenu
-                        label="单元格格式"
-                        title="行高、列宽、隐藏与取消隐藏行列"
-                        triggerClassName="ed-rb-med"
-                        panelWidth={168}
-                        trigger={
-                          <>
-                            <SheetIcon name="table" size={14} />
-                            <span>格式 ▾</span>
-                          </>
-                        }
-                      >
-                        {(close) => (
-                          <div>
-                            {onSetRowHeightPrompt && (
-                              <button
-                                type="button"
-                                className="sheet-menu-item"
-                                onClick={() => {
-                                  onSetRowHeightPrompt();
-                                  close();
-                                }}
-                              >
-                                <span>设置行高…</span>
-                              </button>
-                            )}
-                            {onSetColWidthPrompt && (
-                              <button
-                                type="button"
-                                className="sheet-menu-item"
-                                onClick={() => {
-                                  onSetColWidthPrompt();
-                                  close();
-                                }}
-                              >
-                                <span>设置列宽…</span>
-                              </button>
-                            )}
-                            <div className="sheet-menu-sep" />
-                            {onToggleHideRow && (
-                              <button
-                                type="button"
-                                className="sheet-menu-item"
-                                onClick={() => {
-                                  onToggleHideRow();
-                                  close();
-                                }}
-                              >
-                                <span>隐藏当前行</span>
-                              </button>
-                            )}
-                            {onToggleHideCol && (
-                              <button
-                                type="button"
-                                className="sheet-menu-item"
-                                onClick={() => {
-                                  onToggleHideCol();
-                                  close();
-                                }}
-                              >
-                                <span>隐藏当前列</span>
-                              </button>
-                            )}
-                            {onUnhideAll && (
-                              <button
-                                type="button"
-                                className="sheet-menu-item"
-                                onClick={() => {
-                                  onUnhideAll();
-                                  close();
-                                }}
-                              >
-                                <span>取消隐藏全部行列</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </SheetGlassMenu>
                     </div>
+
+                    <SheetGlassMenu
+                      label="单元格格式"
+                      title="行高、列宽、隐藏与取消隐藏行列"
+                      triggerClassName="ed-rb-big"
+                      panelWidth={168}
+                      trigger={
+                        <>
+                          <SheetIcon name="table" size={19} />
+                          <span>格式 ▾</span>
+                        </>
+                      }
+                    >
+                      {(close) => (
+                        <div>
+                          {onSetRowHeightPrompt && (
+                            <button
+                              type="button"
+                              className="sheet-menu-item"
+                              onClick={() => {
+                                onSetRowHeightPrompt();
+                                close();
+                              }}
+                            >
+                              <span>设置行高…</span>
+                            </button>
+                          )}
+                          {onSetColWidthPrompt && (
+                            <button
+                              type="button"
+                              className="sheet-menu-item"
+                              onClick={() => {
+                                onSetColWidthPrompt();
+                                close();
+                              }}
+                            >
+                              <span>设置列宽…</span>
+                            </button>
+                          )}
+                          <div className="sheet-menu-sep" />
+                          {onToggleHideRow && (
+                            <button
+                              type="button"
+                              className="sheet-menu-item"
+                              onClick={() => {
+                                onToggleHideRow();
+                                close();
+                              }}
+                            >
+                              <span>隐藏当前行</span>
+                            </button>
+                          )}
+                          {onToggleHideCol && (
+                            <button
+                              type="button"
+                              className="sheet-menu-item"
+                              onClick={() => {
+                                onToggleHideCol();
+                                close();
+                              }}
+                            >
+                              <span>隐藏当前列</span>
+                            </button>
+                          )}
+                          {onUnhideAll && (
+                            <button
+                              type="button"
+                              className="sheet-menu-item"
+                              onClick={() => {
+                                onUnhideAll();
+                                close();
+                              }}
+                            >
+                              <span>取消隐藏全部行列</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </SheetGlassMenu>
                   </SheetRibbonGroup>
                 )}
 

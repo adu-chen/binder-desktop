@@ -39,6 +39,7 @@ export class LayoutIndex {
   private _freezeRows = 0;
   private _freezeCols = 0;
   private _zoom = 1;
+  private _showHeaders = true;
 
   constructor(opts: {
     rowCount: number;
@@ -103,12 +104,16 @@ export class LayoutIndex {
     this._freezeCols = Math.max(0, Math.min(this.colCount - 1, cols));
   }
 
+  setShowHeaders(show: boolean): void {
+    this._showHeaders = show;
+  }
+
   get headerWidth(): number {
-    return Math.round(ROW_HEADER_WIDTH * this._zoom);
+    return this._showHeaders ? Math.round(ROW_HEADER_WIDTH * this._zoom) : 0;
   }
 
   get headerHeight(): number {
-    return Math.round(COL_HEADER_HEIGHT * this._zoom);
+    return this._showHeaders ? Math.round(COL_HEADER_HEIGHT * this._zoom) : 0;
   }
 
   get freezeHeight(): number {

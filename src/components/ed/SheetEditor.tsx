@@ -210,6 +210,7 @@ export function SheetEditor({ path }: { path: string }) {
   const dragRef = useRef<DragMode>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gridInputRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollPosRef = useRef({ left: 0, top: 0 });
   const viewportSizeRef = useRef({ width: 960, height: 540 });
   const txSeqRef = useRef(0);
@@ -437,15 +438,17 @@ export function SheetEditor({ path }: { path: string }) {
             }
             return first.sheetId;
           });
-          const initExpanded = getOrCreateDataModel(resolvedSheet).expandRangeForMerges({
-            startRow: 0,
-            startCol: 0,
-            endRow: 0,
-            endCol: 0,
-          });
-          setActiveRow(initExpanded.startRow);
-          setActiveCol(initExpanded.startCol);
-          setSelections([initExpanded]);
+          if (!forceReload) {
+            const initExpanded = getOrCreateDataModel(resolvedSheet).expandRangeForMerges({
+              startRow: 0,
+              startCol: 0,
+              endRow: 0,
+              endCol: 0,
+            });
+            setActiveRow(initExpanded.startRow);
+            setActiveCol(initExpanded.startCol);
+            setSelections([initExpanded]);
+          }
           await ensureTilesLoaded(first, 0, Math.min(first.rowCount + 40, TILE_ROWS - 1), 0, TILE_COLS - 1);
         }
         await refreshProposals();
@@ -525,22 +528,34 @@ export function SheetEditor({ path }: { path: string }) {
     return map;
   }, [activeSheet, pendingProposals]);
 
-  // 视口尺寸监听
+  // 视口尺寸监听（必须依赖 loading，避免首次 loading=true 时 ref 为空导致 ResizeObserver 永远未挂上）
   useEffect(() => {
+    if (loading) return;
     const el = scrollContainerRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
+    if (!el) return;
     const syncSize = () => {
-      viewportSizeRef.current = {
-        width: el.clientWidth || 960,
-        height: el.clientHeight || 540,
-      };
-      bumpRender();
+      const nextW = el.clientWidth;
+      const nextH = el.clientHeight;
+      if (nextW > 0 && nextH > 0) {
+        viewportSizeRef.current = { width: nextW, height: nextH };
+        bumpRender();
+      }
     };
     syncSize();
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(syncSize);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [bumpRender]);
+  }, [loading, bumpRender]);
+
+  // 同步行列标显隐至 LayoutIndex，确保关闭行列标时命中坐标与渲染坐标严格一致
+  useEffect(() => {
+    for (const l of layoutsRef.current.values()) {
+      l.setShowHeaders(showHeaders);
+    }
+    if (activeLayout) activeLayout.setShowHeaders(showHeaders);
+    bumpRender();
+  }, [showHeaders, activeLayout, bumpRender]);
 
   const conditionalVisuals = useMemo(() => {
     void renderTick;
@@ -571,10 +586,15 @@ export function SheetEditor({ path }: { path: string }) {
     return () => window.cancelAnimationFrame(raf);
   }, [clipboardRange]);
 
-  // Canvas 2D 主绘制循环
+  // Canvas 2D 主绘制循环（每次绘制前校准真实 clientWidth/clientHeight，确保 1:1 像素无拉伸）
   const paintCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas || !activeLayout || !activeData || loading) return;
+    const sc = scrollContainerRef.current;
+    if (sc && sc.clientWidth > 0 && sc.clientHeight > 0) {
+      viewportSizeRef.current = { width: sc.clientWidth, height: sc.clientHeight };
+    }
+    activeLayout.setShowHeaders(showHeaders);
     renderSpreadsheetCanvas(canvas, {
       layout: activeLayout,
       data: activeData,
@@ -604,6 +624,7 @@ export function SheetEditor({ path }: { path: string }) {
       formulaRefHighlights:
         editing && draftText.startsWith("=") ? extractFormulaRefHighlights(draftText) : undefined,
       conditionalVisuals,
+      isEditingCell: editing && editSource === "cell",
     });
   }, [
     activeLayout,
@@ -628,6 +649,7 @@ export function SheetEditor({ path }: { path: string }) {
     showPageBreaks,
     pageOrientation,
     editing,
+    editSource,
     draftText,
     conditionalVisuals,
   ]);
@@ -704,6 +726,7 @@ export function SheetEditor({ path }: { path: string }) {
             sc.scrollLeft = Math.max(0, right - visW);
           }
         }
+        scrollPosRef.current = { left: sc.scrollLeft, top: sc.scrollTop };
       }
     },
     [activeData, activeLayout],
@@ -1145,6 +1168,9 @@ export function SheetEditor({ path }: { path: string }) {
     if (e.button !== 0 || !activeLayout || !activeData) return;
     setContextMenu(null);
     const { sx, sy } = getLocalCoords(e);
+    // 忽略原生滚动条轨道上的点击，防止拖动滚动条误触发单元格框选
+    const sc = scrollContainerRef.current;
+    if (sc && (sx >= sc.clientWidth || sy >= sc.clientHeight)) return;
     // S4 · 编辑公式时点击画布单元格自动插入 A1 坐标（Excel 点击引用交互）
     if (editing && draftText.startsWith("=")) {
       const hitRef = activeLayout.hitCell(sx, sy, scrollPosRef.current.left, scrollPosRef.current.top);
@@ -1262,6 +1288,9 @@ export function SheetEditor({ path }: { path: string }) {
       }
     }
     const anchor = activeData.resolveAnchor(hit.row, hit.col);
+    // 立即将焦点交给常驻可编辑 <textarea> 代理，确保 macOS WKWebView 中文拼音 IME 首键直达且候选框精准定位
+    e.preventDefault();
+    gridInputRef.current?.focus({ preventScroll: true });
 
     if (e.shiftKey && selections[0]) {
       const range = activeData.expandRangeForMerges({
@@ -1435,7 +1464,11 @@ export function SheetEditor({ path }: { path: string }) {
     const hit = activeLayout.hitCell(sx, sy, scrollPosRef.current.left, scrollPosRef.current.top);
     if (!hit) return;
     const anchor = activeData.resolveAnchor(hit.row, hit.col);
+    // 立即将焦点交给常驻可编辑 <textarea> 代理，确保 macOS WKWebView 中文拼音 IME 首键直达且候选框精准定位
+    e.preventDefault();
+    gridInputRef.current?.focus({ preventScroll: true });
     selectSingleCell(anchor.row, anchor.col);
+    setEditSource("cell");
     setDraftText(cellToEditText(activeData.getCell(anchor.row, anchor.col)));
     setEditing(true);
   };
@@ -1490,10 +1523,12 @@ export function SheetEditor({ path }: { path: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleSave, handleUndo, handleRedo, handleCopy, handleApplyStyle, activeCellStyle, editing]);
 
-  // 网格键盘导航（支持 Shift+方向扩选、⌘/Ctrl+方向跳至数据边界、⌘A 全选）
-  const handleGridKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+  // 网格键盘导航（支持 Shift+方向扩选、⌘/Ctrl+方向跳至数据边界、⌘A 全选；字符输入与中文 IME 由常驻 CellInlineEditor 原生承接）
+  const handleGridKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
     if (editing || !activeLayout || !activeData) return;
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.nativeEvent.isComposing || e.keyCode === 229 || e.key === "Process") {
+      return;
+    }
     const mod = e.metaKey || e.ctrlKey;
     if (e.altKey) return;
 
@@ -1573,6 +1608,7 @@ export function SheetEditor({ path }: { path: string }) {
       selectSingleCell(activeRow, activeCol - 1);
     } else if (e.key === "Enter" || e.key === "F2") {
       e.preventDefault();
+      setEditSource("cell");
       setDraftText(cellToEditText(activeData.getCell(activeRow, activeCol)));
       setEditing(true);
     } else if (e.key === "Backspace" || e.key === "Delete") {
@@ -1582,13 +1618,10 @@ export function SheetEditor({ path }: { path: string }) {
       setClipboardRange(null);
       setFindOpen(false);
       setLastPaste(null);
-    } else if (e.key.length === 1) {
-      setDraftText(e.key);
-      setEditing(true);
     }
   };
 
-  const handlePaste = (e: ClipboardEvent<HTMLDivElement>) => {
+  const handlePaste = (e: ClipboardEvent<HTMLElement>) => {
     if (editing || !activeSheet) return;
     const html = e.clipboardData?.getData("text/html") ?? "";
     const text = e.clipboardData?.getData("text/plain") ?? "";
@@ -1894,7 +1927,7 @@ export function SheetEditor({ path }: { path: string }) {
 
   const editorRect = useMemo(() => {
     void renderTick;
-    if (!editing || !activeLayout || !activeData) return null;
+    if (!activeLayout || !activeData) return null;
     const merge = activeData.getMergeContaining(activeRow, activeCol);
     const range: GridRange = merge
       ? {
@@ -2700,9 +2733,8 @@ export function SheetEditor({ path }: { path: string }) {
               ref={canvasRef}
               style={{
                 position: "absolute",
-                inset: 0,
-                width: "100%",
-                height: "100%",
+                top: 0,
+                left: 0,
                 display: "block",
                 pointerEvents: "none",
               }}
@@ -2767,28 +2799,41 @@ export function SheetEditor({ path }: { path: string }) {
               />
             )}
 
-            {/* M3 · 绝对定位 IME 安全格内编辑器 + M4 公式自动补全（公式栏聚焦时不抢焦点） */}
+            {/* M3 · 常驻同节点 IME 安全格内编辑器（Google Sheets / Univer 范式，零焦点切换/零中文首字母脱落） + M4 公式自动补全 */}
+            <CellInlineEditor
+              inputRef={gridInputRef}
+              rect={editorRect}
+              visible={editing && editSource === "cell" && Boolean(editorRect)}
+              value={draftText}
+              address={formatA1Address(activeRow, activeCol)}
+              style={activeCellStyle}
+              zoom={zoom}
+              onStartEditFromInput={(initialText) => {
+                setEditSource("cell");
+                setDraftText(initialText);
+                setEditing(true);
+              }}
+              onChange={(next) => setDraftText(next)}
+              onCommit={(move) => {
+                commitInlineEdit(move);
+                if (move !== "none") {
+                  gridInputRef.current?.focus({ preventScroll: true });
+                }
+              }}
+              onCancel={() => {
+                cancelInlineEdit();
+                gridInputRef.current?.focus({ preventScroll: true });
+              }}
+              onGridKeyDown={handleGridKeyDown}
+              onGridPaste={handlePaste}
+            />
             {editing && editorRect && (
-              <>
-                {editSource === "cell" && (
-                  <CellInlineEditor
-                    rect={editorRect}
-                    value={draftText}
-                    address={formatA1Address(activeRow, activeCol)}
-                    style={activeCellStyle}
-                    zoom={zoom}
-                    onChange={(next) => setDraftText(next)}
-                    onCommit={(move) => commitInlineEdit(move)}
-                    onCancel={cancelInlineEdit}
-                  />
-                )}
-                <FormulaAutocomplete
-                  input={draftText}
-                  anchorLeft={editorRect.x}
-                  anchorTop={editorRect.y + editorRect.height + 2}
-                  onSelect={(nextFormula) => setDraftText(nextFormula)}
-                />
-              </>
+              <FormulaAutocomplete
+                input={draftText}
+                anchorLeft={editorRect.x}
+                anchorTop={editorRect.y + editorRect.height + 2}
+                onSelect={(nextFormula) => setDraftText(nextFormula)}
+              />
             )}
             {/* S3 · 画布原生 AI Diff 单元格悬停前后对比气泡 */}
             {hoveredDiff && (
