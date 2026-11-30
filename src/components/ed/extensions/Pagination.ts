@@ -1474,6 +1474,47 @@ function measurePaginationPlan(
   return result;
 }
 
+/** 解析竖排测量与摆位所用的物理正文宽高：有文档分节元数据时与 `framePlanner` 保持同源，无元数据时回退 `geo`。 */
+function resolveVerticalContentBox(
+  geo: PageGeometry,
+  metadata?: DocumentLayoutMetadata,
+): { lineLenPx: number; fillWidthPx: number; pageWidth: number; pageHeight: number; left: number; right: number; top: number; bottom: number } {
+  const sec = metadata?.sections?.[0];
+  if (sec && Number.isFinite(sec.pageWidth) && Number.isFinite(sec.pageHeight) && sec.pageWidth > 0 && sec.pageHeight > 0) {
+    const mmToPx = (mm: number) => (mm / 25.4) * 96;
+    const pageWidth = Math.round(sec.pageWidth / 15);
+    const pageHeight = Math.round(sec.pageHeight / 15);
+    const left = Math.round(mmToPx(sec.settings.marginLeftMm));
+    const right = Math.round(mmToPx(sec.settings.marginRightMm));
+    const top = Math.round(mmToPx(sec.settings.marginTopMm));
+    const bottom = Math.round(mmToPx(sec.settings.marginBottomMm));
+    return {
+      pageWidth,
+      pageHeight,
+      left,
+      right,
+      top,
+      bottom,
+      lineLenPx: Math.max(200, pageHeight - top - bottom),
+      fillWidthPx: Math.max(200, pageWidth - left - right),
+    };
+  }
+  const left = geo.margins?.left ?? geo.marginX;
+  const right = geo.margins?.right ?? geo.marginX;
+  const top = geo.margins?.top ?? geo.marginY;
+  const bottom = geo.margins?.bottom ?? geo.marginY;
+  return {
+    pageWidth: geo.width,
+    pageHeight: geo.height,
+    left,
+    right,
+    top,
+    bottom,
+    lineLenPx: Math.max(200, geo.height - top - bottom),
+    fillWidthPx: Math.max(200, geo.width - left - right),
+  };
+}
+
 /**
  * 竖排文字方向分页测量（移植自 GenOffice `verticalTextSpecs` 横测竖摆方案）：
  * 在 `.rm-measuring-vertical` 下按 `lineLenPx`（= 纸张正文高度）水平测量每个块的流高度（即竖排列宽），
@@ -1487,16 +1528,11 @@ function measureVerticalPaginationPlan(
 ): { plan: PageBreakPlan; verticalBlocks: VerticalBlockPlacement[] } {
   const doc = view.state.doc;
   const scale = rectScale(view);
-  const leftMargin = geo.margins?.left ?? geo.marginX;
-  const rightMargin = geo.margins?.right ?? geo.marginX;
-  const topMargin = geo.margins?.top ?? geo.marginY;
-  const bottomMargin = geo.margins?.bottom ?? geo.marginY;
-  const lineLenPx = Math.max(200, geo.height - topMargin - bottomMargin);
-  const fillWidthPx = Math.max(200, geo.width - leftMargin - rightMargin);
+  const box = resolveVerticalContentBox(geo, metadata);
+  const { lineLenPx, fillWidthPx, left: leftMargin, right: rightMargin, top: topMargin, bottom: bottomMargin } = box;
 
-  const flat = flattenBlocks(doc);
   const blockInputs: VerticalBlockInput[] = [];
-  for (const { node, pos } of flat) {
+  doc.forEach((node, pos) => {
     const dom = view.nodeDOM(pos);
     let height = 24;
     if (dom instanceof HTMLElement) {
@@ -1504,7 +1540,7 @@ function measureVerticalPaginationPlan(
       const cs = window.getComputedStyle(dom);
       const mt = parseFloat(cs.marginTop) || 0;
       const mb = parseFloat(cs.marginBottom) || 0;
-      const measured = rect.height / scale + mt + mb;
+      const measured = rect.height / scale + Math.max(mt, mb);
       if (Number.isFinite(measured) && measured > 1) {
         height = measured;
       }
@@ -1521,7 +1557,7 @@ function measureVerticalPaginationPlan(
       breakBefore,
       breakAfter,
     });
-  }
+  });
 
   const breakPositions = planVerticalPageBreaks(blockInputs, fillWidthPx);
   const verticalBlocks = computeVerticalBlockPlacements(blockInputs, breakPositions, {
@@ -1549,7 +1585,7 @@ function measureVerticalPaginationPlan(
         endPos: p + 1,
         kind: "atomic",
         breakBefore: p > 0,
-        fragments: [{ pos: p, height: Math.max(10, lineLenPx - 4), kind: "block", blockPos: p, lineIndex: 0, lineCount: 1 }],
+        fragments: [{ pos: p, height: 10, kind: "block", blockPos: p, lineIndex: 0, lineCount: 1 }],
       });
     }
     pages = framePlanner.finish().pages?.slice(0, pageCount);
@@ -1714,6 +1750,7 @@ export const PaginationExtension = Extension.create({
     const ext = this;
     let decorationDoc: PMNode | undefined;
     let decorationLayout: DocumentLayoutMetadata | undefined;
+    let decorationVertical = false;
     let bodyDecorations = DecorationSet.empty;
     return [
       new Plugin<PaginationState>({
@@ -1831,12 +1868,15 @@ export const PaginationExtension = Extension.create({
             const pagination=paginationKey.getState(state);
             if(!pagination?.enabled)return DecorationSet.empty;
             const layout = ext.storage.layout;
-            if (decorationDoc !== state.doc || decorationLayout !== layout) {
+            const isVert = isVerticalTextDirection(ext.storage.textDirection);
+            if (decorationDoc !== state.doc || decorationLayout !== layout || decorationVertical !== isVert) {
               decorationDoc = state.doc;
               decorationLayout = layout;
-              bodyDecorations = sectionGeometryDecorations(state.doc, layout).add(
-                state.doc, documentFontDecorations(state.doc, layout?.typography?.fontFamily).find(),
-              );
+              decorationVertical = isVert;
+              const fontDecos = documentFontDecorations(state.doc, layout?.typography?.fontFamily);
+              bodyDecorations = isVert
+                ? fontDecos
+                : sectionGeometryDecorations(state.doc, layout).add(state.doc, fontDecos.find());
             }
             return bodyDecorations.add(state.doc, pagination.decorations.find());
           },
@@ -1983,9 +2023,8 @@ export const PaginationExtension = Extension.create({
                 if(run.state!=="Measuring")run.advance(epoch, "Measuring");
                 if (isVertical) {
                   const geo = ext.storage.geometry;
-                  const topM = geo.margins?.top ?? geo.marginY;
-                  const bottomM = geo.margins?.bottom ?? geo.marginY;
-                  const lineLenPx = Math.max(200, geo.height - topM - bottomM);
+                  const normalizedMeta = normalizeEditorLayoutMetadata(ext.storage.layout);
+                  const { lineLenPx } = resolveVerticalContentBox(geo, normalizedMeta);
                   const dom = view.dom as HTMLElement;
                   let verticalResult: { plan: PageBreakPlan; verticalBlocks: VerticalBlockPlacement[] };
                   dom.style.setProperty("--rm-vert-measure-w", `${lineLenPx}px`);
@@ -1995,12 +2034,13 @@ export const PaginationExtension = Extension.create({
                       view,
                       geo,
                       textDir,
-                      normalizeEditorLayoutMetadata(ext.storage.layout),
+                      normalizedMeta,
                     );
                   } finally {
                     dom.classList.remove("rm-measuring-vertical");
                     dom.style.removeProperty("--rm-vert-measure-w");
                   }
+                  run.advance(epoch, "Planning");
                   run.advance(epoch, "Stable");
                   view.dispatch(
                     view.state.tr

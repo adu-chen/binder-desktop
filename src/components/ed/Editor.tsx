@@ -1699,10 +1699,16 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       setMultiPageData({ html: stage.innerHTML, pages });
     };
     const raf = window.requestAnimationFrame(capture);
-    return () => window.cancelAnimationFrame(raf);
+    const settleTimer = window.setTimeout(() => {
+      window.requestAnimationFrame(capture);
+    }, 120);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(settleTimer);
+    };
   }, [editFormat, paperPrefs?.pageLayoutMode, loadSeq, pageSetup, paperPrefs?.pageBorder, paperPrefs?.textDirection, paperPrefs?.lineNumbers, paperPrefs?.darkPage]);
 
-  const prevTextDirRef = useRef<string>(paperPrefs?.textDirection ?? "horizontal");
+  const prevTextDirRef = useRef<string>(normalizeTextDirection(paperPrefs?.textDirection));
 
   /**
    * @GOV
