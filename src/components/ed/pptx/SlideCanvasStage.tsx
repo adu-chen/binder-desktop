@@ -8,6 +8,7 @@ import type {
 import { PptxSlideView, emuToPx } from "../../prv/pptxSlideRenderer";
 import { objectKey, pxToEmu } from "./types";
 import { buildSurgicalTextOps } from "./textEditMath";
+import { findMatchingSlideElement } from "./elementMatch";
 import {
   computeResizedRect,
   computeRotation60000ths,
@@ -18,23 +19,22 @@ import {
   type SmartGuide,
 } from "./canvasMath";
 
-function findSlideElementById(elements: SlideElement[], shapeId: string): SlideElement | null {
-  for (const el of elements) {
-    if (el.id === shapeId) return el;
-    if (el.type === "group" && "children" in el && Array.isArray(el.children)) {
-      const hit = findSlideElementById(el.children, shapeId);
-      if (hit) return hit;
-    }
-  }
-  return null;
+function isLightColor(cssColor: string): boolean {
+  const m = /^#([0-9a-f]{6})$/i.exec(cssColor.trim());
+  if (!m) return false;
+  const n = parseInt(m[1]!, 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b > 205;
 }
 
 function resolveInlineEditorStyle(
   elements: SlideElement[],
-  shapeId: string,
+  obj: SlideObjectProjection,
   mainScale: number,
 ): React.CSSProperties {
-  const el = findSlideElementById(elements, shapeId);
+  const el = findMatchingSlideElement(elements, obj);
   const textBody = el && (el.type === "text" || el.type === "shape") ? el.text : undefined;
   const firstPara = textBody?.paragraphs?.[0];
   const firstRun = firstPara?.runs?.find((r) => r.text.length > 0) ?? firstPara?.runs?.[0];
@@ -63,6 +63,7 @@ function resolveInlineEditorStyle(
     fontStyle: firstRun?.italic ? "italic" : "normal",
     color,
     textAlign,
+    background: isLightColor(color) ? "#0f172a" : "#ffffff",
   };
 }
 
@@ -308,7 +309,7 @@ export function SlideCanvasStage({
     const nextVal = editingDraft;
     setEditingKey(null);
     if (nextVal !== (obj.text ?? "")) {
-      const displayEl = findSlideElementById(displaySlide.elements, obj.refId.shapeId);
+      const displayEl = findMatchingSlideElement(displaySlide.elements, obj);
       const ops = buildSurgicalTextOps(obj, displayEl, nextVal);
       if (ops.length > 0) {
         onCommitOps(ops);
@@ -563,11 +564,10 @@ export function SlideCanvasStage({
                       resize: "none",
                       border: "none",
                       outline: "2px solid var(--accent, #2563eb)",
-                      background: "rgba(255, 255, 255, 0.92)",
                       padding: "4px 6px",
                       lineHeight: 1.3,
                       boxSizing: "border-box",
-                      ...resolveInlineEditorStyle(displaySlide.elements, obj.refId.shapeId, mainScale),
+                      ...resolveInlineEditorStyle(displaySlide.elements, obj, mainScale),
                     }}
                   />
                 )}
@@ -650,7 +650,13 @@ export function SlideCanvasStage({
               style={{
                 position: "absolute",
                 left: Math.max(4, emuToPx(selectedObj.x) * mainScale),
-                top: Math.max(4, emuToPx(selectedObj.y) * mainScale - 36),
+                top:
+                  emuToPx(selectedObj.y) * mainScale < 88
+                    ? Math.min(
+                        Math.max(4, emuToPx(slideSize.cy) * mainScale - 34),
+                        emuToPx(selectedObj.y + selectedObj.cy) * mainScale + 8,
+                      )
+                    : Math.max(4, emuToPx(selectedObj.y) * mainScale - 36),
                 display: "flex",
                 alignItems: "center",
                 gap: "3px",

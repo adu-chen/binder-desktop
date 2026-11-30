@@ -164,24 +164,30 @@ function ChartPointQuickEditor({
         </label>
       </div>
       <div style={{ display: "flex", gap: "6px" }}>
-        <input
-          aria-label="图表原值"
-          type="number"
-          step="any"
-          placeholder="原值"
-          value={expectedValue}
-          onChange={(e) => setExpectedValue(e.target.value)}
-          style={{ width: "50%", padding: "4px 6px", fontSize: "12px" }}
-        />
-        <input
-          aria-label="图表新值"
-          type="number"
-          step="any"
-          placeholder="新值"
-          value={newValue}
-          onChange={(e) => setNewValue(e.target.value)}
-          style={{ width: "50%", padding: "4px 6px", fontSize: "12px" }}
-        />
+        <label style={{ display: "flex", flexDirection: "column", gap: "2px", width: "50%", fontSize: "11px" }}>
+          原值
+          <input
+            aria-label="图表原值"
+            type="number"
+            step="any"
+            placeholder="原值"
+            value={expectedValue}
+            onChange={(e) => setExpectedValue(e.target.value)}
+            style={{ width: "100%", padding: "4px 6px", fontSize: "12px", boxSizing: "border-box" }}
+          />
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: "2px", width: "50%", fontSize: "11px" }}>
+          新值
+          <input
+            aria-label="图表新值"
+            type="number"
+            step="any"
+            placeholder="新值"
+            value={newValue}
+            onChange={(e) => setNewValue(e.target.value)}
+            style={{ width: "100%", padding: "4px 6px", fontSize: "12px", boxSizing: "border-box" }}
+          />
+        </label>
       </div>
       <button
         type="button"
@@ -218,7 +224,7 @@ function kindBadge(kind: string): string {
     case "table":
       return "表";
     case "chart":
-      return "柱";
+      return "图";
     case "shape":
       return "形";
     default:

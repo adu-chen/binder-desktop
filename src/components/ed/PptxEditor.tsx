@@ -46,6 +46,7 @@ import { SlideInspectorDrawer } from "./pptx/SlideInspectorDrawer";
 import { SlideNotesDrawer } from "./pptx/SlideNotesDrawer";
 import { SlideshowOverlay } from "./pptx/SlideshowOverlay";
 import { ChartDataModal } from "./pptx/ChartDataModal";
+import { findMatchingSlideElement } from "./pptx/elementMatch";
 import { mergeIncrementalPreviewDeck } from "./pptx/incrementalPreview";
 
 /**
@@ -718,9 +719,10 @@ export function PptxEditor({ path }: { path: string }) {
       {chartModalOpen && selectedObj && selectedObj.refId.kind === "chart" && displaySlide && (
         <ChartDataModal
           chartEl={
-            displaySlide.elements.find(
-              (el) => el.type === "chart" && el.id === selectedObj.refId.shapeId,
-            ) as import("../prv/pptx-parser/types").ChartElement | null ?? null
+            (() => {
+              const matched = findMatchingSlideElement(displaySlide.elements, selectedObj);
+              return matched && matched.type === "chart" ? matched : null;
+            })()
           }
           selectedObj={selectedObj}
           onClose={() => setChartModalOpen(false)}

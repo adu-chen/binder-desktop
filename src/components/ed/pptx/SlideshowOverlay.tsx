@@ -9,6 +9,30 @@ function formatElapsed(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+const DARK_BTN_STYLE: React.CSSProperties = {
+  background: "rgba(255, 255, 255, 0.14)",
+  color: "#f8fafc",
+  border: "1px solid rgba(255, 255, 255, 0.28)",
+  borderRadius: "6px",
+  padding: "4px 10px",
+  fontSize: "12px",
+  fontWeight: 500,
+  cursor: "pointer",
+};
+
+const DARK_BTN_ACTIVE_STYLE: React.CSSProperties = {
+  ...DARK_BTN_STYLE,
+  background: "#2563eb",
+  borderColor: "#60a5fa",
+  color: "#ffffff",
+};
+
+const DARK_BTN_DISABLED_STYLE: React.CSSProperties = {
+  ...DARK_BTN_STYLE,
+  opacity: 0.4,
+  cursor: "not-allowed",
+};
+
 export function SlideshowOverlay({
   slides,
   projSlides,
@@ -153,14 +177,14 @@ export function SlideshowOverlay({
                 </span>
                 <button
                   type="button"
-                  className="ed-tb-btn"
+                  style={DARK_BTN_STYLE}
                   onClick={() => setTimerPaused((p) => !p)}
                 >
                   {timerPaused ? "继续" : "暂停"}
                 </button>
                 <button
                   type="button"
-                  className="ed-tb-btn"
+                  style={DARK_BTN_STYLE}
                   onClick={() => setElapsedSec(0)}
                 >
                   重置
@@ -202,14 +226,14 @@ export function SlideshowOverlay({
                 <div style={{ display: "flex", gap: "4px" }}>
                   <button
                     type="button"
-                    className="ed-tb-btn"
+                    style={DARK_BTN_STYLE}
                     onClick={() => setNotesFontSize((s) => Math.max(12, s - 2))}
                   >
                     A-
                   </button>
                   <button
                     type="button"
-                    className="ed-tb-btn"
+                    style={DARK_BTN_STYLE}
                     onClick={() => setNotesFontSize((s) => Math.min(24, s + 2))}
                   >
                     A+
@@ -249,45 +273,45 @@ export function SlideshowOverlay({
       >
         <button
           type="button"
-          className="ed-tb-btn"
           disabled={slideIndex <= 0}
+          style={slideIndex <= 0 ? DARK_BTN_DISABLED_STYLE : DARK_BTN_STYLE}
           onClick={onPrev}
         >
           上一页
         </button>
-        <span>
+        <span style={{ color: "#e2e8f0", fontWeight: 500 }}>
           第 {slideIndex + 1} / {slides.length} 页
         </span>
         <button
           type="button"
-          className="ed-tb-btn"
           disabled={slideIndex >= slides.length - 1}
+          style={slideIndex >= slides.length - 1 ? DARK_BTN_DISABLED_STYLE : DARK_BTN_STYLE}
           onClick={onNext}
         >
           下一页
         </button>
         <button
           type="button"
-          className="ed-tb-btn"
           data-testid="pptx-presenter-toggle"
           aria-pressed={presenterMode}
+          style={presenterMode ? DARK_BTN_ACTIVE_STYLE : DARK_BTN_STYLE}
           onClick={() => setPresenterMode((v) => !v)}
         >
           {presenterMode ? "退出演讲者视图" : "演讲者视图"}
         </button>
         <button
           type="button"
-          className="ed-tb-btn"
           data-testid="pptx-laser-toggle"
           aria-pressed={laserOn}
+          style={laserOn ? DARK_BTN_ACTIVE_STYLE : DARK_BTN_STYLE}
           onClick={() => setLaserOn((v) => !v)}
         >
           {laserOn ? "关闭激光笔" : "激光笔"}
         </button>
         <button
           type="button"
-          className="ed-tb-btn"
           data-testid="pptx-slideshow-exit-btn"
+          style={DARK_BTN_STYLE}
           onClick={onExit}
         >
           退出放映 (Esc)

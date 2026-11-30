@@ -1079,6 +1079,8 @@ export function PptxRibbon({
                 <button
                   type="button"
                   className="ed-tb-btn"
+                  aria-label="加粗"
+                  title="加粗"
                   onClick={() =>
                     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, bold: true }])
                   }
@@ -1088,6 +1090,8 @@ export function PptxRibbon({
                 <button
                   type="button"
                   className="ed-tb-btn"
+                  aria-label="斜体"
+                  title="斜体"
                   onClick={() =>
                     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, italic: true }])
                   }
@@ -1097,6 +1101,8 @@ export function PptxRibbon({
                 <button
                   type="button"
                   className="ed-tb-btn"
+                  aria-label="居中对齐"
+                  title="居中对齐"
                   onClick={() =>
                     onCommitOps([{ kind: "set_text_style", target: selectedObj.refId, align: "ctr" }])
                   }
