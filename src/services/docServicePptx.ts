@@ -85,10 +85,16 @@ export type PptxOp =
       kind: "set_text_style";
       target: SlideObjectRef;
       fontSizePt?: number;
+      fontFamily?: string;
       colorHex?: string;
       bold?: boolean;
       italic?: boolean;
+      underline?: boolean;
+      strikethrough?: boolean;
       align?: "l" | "ctr" | "r" | "just";
+      bullet?: "none" | "bullet" | "number";
+      lineSpacing?: number;
+      verticalAlign?: "t" | "ctr" | "b";
     }
   | {
       kind: "insert_picture";
@@ -106,7 +112,31 @@ export type PptxOp =
   | {
       kind: "insert_shape";
       slidePart: string;
-      preset: "rect" | "roundRect" | "ellipse" | "rightArrow" | "line";
+      preset:
+        | "rect"
+        | "roundRect"
+        | "ellipse"
+        | "triangle"
+        | "rtTriangle"
+        | "diamond"
+        | "pentagon"
+        | "hexagon"
+        | "star5"
+        | "rightArrow"
+        | "leftArrow"
+        | "upArrow"
+        | "downArrow"
+        | "leftRightArrow"
+        | "line"
+        | "flowChartProcess"
+        | "flowChartDecision"
+        | "flowChartTerminator"
+        | "wedgeRoundRectCallout"
+        | "cloud"
+        | "heart"
+        | "plus"
+        | "chevron"
+        | "homePlate";
       x: number;
       y: number;
       cx: number;
@@ -203,6 +233,43 @@ export type PptxOp =
       bodyColorHex?: string;
       backgroundHex?: string;
       transitionEffect?: "none" | "fade" | "push" | "wipe" | "cut" | "cover";
+    }
+  | {
+      kind: "set_slide_size";
+      widthEmu: number;
+      heightEmu: number;
+    }
+  | {
+      kind: "add_table_col";
+      target: SlideObjectRef;
+      widthEmu?: number;
+    }
+  | {
+      kind: "delete_table_col";
+      target: SlideObjectRef;
+      col: number;
+    }
+  | {
+      kind: "set_table_style_flags";
+      target: SlideObjectRef;
+      firstRow?: boolean;
+      bandRow?: boolean;
+    }
+  | {
+      kind: "replace_picture";
+      target: SlideObjectRef;
+      imageBase64: string;
+      mediaExt?: string;
+    }
+  | {
+      kind: "set_slide_hidden";
+      slidePart: string;
+      hidden: boolean;
+    }
+  | {
+      kind: "set_object_animation";
+      target: SlideObjectRef;
+      effect: "none" | "appear" | "fade" | "fly" | "zoom";
     };
 
 export interface PptxSaveResult {

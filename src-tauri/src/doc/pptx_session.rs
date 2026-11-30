@@ -381,10 +381,16 @@ pub enum PptxOp {
     SetTextStyle {
         target: SlideObjectRef,
         font_size_pt: Option<f32>,
+        font_family: Option<String>,
         color_hex: Option<String>,
         bold: Option<bool>,
         italic: Option<bool>,
+        underline: Option<bool>,
+        strikethrough: Option<bool>,
         align: Option<String>,
+        bullet: Option<String>,
+        line_spacing: Option<f32>,
+        vertical_align: Option<String>,
     },
     InsertPicture {
         slide_part: String,
@@ -520,6 +526,36 @@ pub enum PptxOp {
         body_color_hex: Option<String>,
         background_hex: Option<String>,
         transition_effect: Option<String>,
+    },
+    SetSlideSize {
+        width_emu: i64,
+        height_emu: i64,
+    },
+    AddTableCol {
+        target: SlideObjectRef,
+        width_emu: Option<i64>,
+    },
+    DeleteTableCol {
+        target: SlideObjectRef,
+        col: usize,
+    },
+    SetTableStyleFlags {
+        target: SlideObjectRef,
+        first_row: Option<bool>,
+        band_row: Option<bool>,
+    },
+    ReplacePicture {
+        target: SlideObjectRef,
+        media_ext: String,
+        image_bytes: Vec<u8>,
+    },
+    SetSlideHidden {
+        slide_part: String,
+        hidden: bool,
+    },
+    SetObjectAnimation {
+        target: SlideObjectRef,
+        effect: String,
     },
 }
 
@@ -1501,19 +1537,31 @@ fn apply_single_op(
         PptxOp::SetTextStyle {
             target,
             font_size_pt,
+            font_family,
             color_hex,
             bold,
             italic,
+            underline,
+            strikethrough,
             align,
+            bullet,
+            line_spacing,
+            vertical_align,
         } => {
             op_set_text_style(
                 package,
                 target,
                 *font_size_pt,
+                font_family.as_deref(),
                 color_hex.as_deref(),
                 *bold,
                 *italic,
+                *underline,
+                *strikethrough,
                 align.as_deref(),
+                bullet.as_deref(),
+                *line_spacing,
+                vertical_align.as_deref(),
             )?;
             affected.insert(target.slide_part.clone());
         }
@@ -1735,6 +1783,45 @@ fn apply_single_op(
                 affected.insert(p);
             }
         }
+        PptxOp::SetSlideSize {
+            width_emu,
+            height_emu,
+        } => {
+            op_set_slide_size(package, *width_emu, *height_emu)?;
+            affected.insert("ppt/presentation.xml".to_owned());
+        }
+        PptxOp::AddTableCol { target, width_emu } => {
+            op_add_table_col(package, target, *width_emu)?;
+            affected.insert(target.slide_part.clone());
+        }
+        PptxOp::DeleteTableCol { target, col } => {
+            op_delete_table_col(package, target, *col)?;
+            affected.insert(target.slide_part.clone());
+        }
+        PptxOp::SetTableStyleFlags {
+            target,
+            first_row,
+            band_row,
+        } => {
+            op_set_table_style_flags(package, target, *first_row, *band_row)?;
+            affected.insert(target.slide_part.clone());
+        }
+        PptxOp::ReplacePicture {
+            target,
+            media_ext,
+            image_bytes,
+        } => {
+            op_replace_picture(package, target, media_ext, image_bytes)?;
+            affected.insert(target.slide_part.clone());
+        }
+        PptxOp::SetSlideHidden { slide_part, hidden } => {
+            op_set_slide_hidden(package, slide_part, *hidden)?;
+            affected.insert(slide_part.clone());
+        }
+        PptxOp::SetObjectAnimation { target, effect } => {
+            op_set_object_animation(package, target, effect)?;
+            affected.insert(target.slide_part.clone());
+        }
         PptxOp::InsertTable {
             slide_part,
             rows,
@@ -1863,24 +1950,77 @@ fn op_replace_text_run(
     package.set(target_ref.slide_part.clone(), updated)
 }
 
+fn op_set_slide_size(package: &mut Package, width_emu: i64, height_emu: i64) -> Result<()> {
+    if !(1_828_800..=51_206_400).contains(&width_emu)
+        || !(1_828_800..=51_206_400).contains(&height_emu)
+    {
+        return Err("slide size out of valid OOXML range".into());
+    }
+    let xml = package.read("ppt/presentation.xml")?;
+    let root = parse(&xml)?;
+    let sld_sz = one(root.path(&["p:sldSz"]))?;
+    let mut attrs = sld_sz.attrs.clone();
+    attrs.insert("cx".to_owned(), width_emu.to_string());
+    attrs.insert("cy".to_owned(), height_emu.to_string());
+    if width_emu == 9_144_000 && height_emu == 6_858_000 {
+        attrs.insert("type".to_owned(), "screen4x3".to_owned());
+    } else if width_emu == 12_192_000 && height_emu == 6_858_000 {
+        attrs.remove("type");
+    } else {
+        attrs.insert("type".to_owned(), "custom".to_owned());
+    }
+    let attr_str: String = attrs
+        .iter()
+        .map(|(k, v)| format!(" {k}=\"{}\"", quick_xml::escape::escape(v)))
+        .collect();
+    let rebuilt = format!("<p:sldSz{attr_str}/>");
+    let mut out = xml.to_vec();
+    out.splice(sld_sz.outer_span.clone(), rebuilt.into_bytes());
+    package.set("ppt/presentation.xml".to_owned(), out)
+}
+
 fn op_set_text_style(
     package: &mut Package,
     target_ref: &SlideObjectRef,
     font_size_pt: Option<f32>,
+    font_family: Option<&str>,
     color_hex: Option<&str>,
     bold: Option<bool>,
     italic: Option<bool>,
+    underline: Option<bool>,
+    strikethrough: Option<bool>,
     align: Option<&str>,
+    bullet: Option<&str>,
+    line_spacing: Option<f32>,
+    vertical_align: Option<&str>,
 ) -> Result<()> {
     if let Some(a) = align {
         if !matches!(a, "l" | "ctr" | "r" | "just") {
             return Err("invalid paragraph align (expected l|ctr|r|just)".into());
         }
     }
+    if let Some(b) = bullet {
+        if !matches!(b, "none" | "bullet" | "number") {
+            return Err("invalid bullet mode (expected none|bullet|number)".into());
+        }
+    }
+    if let Some(va) = vertical_align {
+        if !matches!(va, "t" | "ctr" | "b") {
+            return Err("invalid vertical align (expected t|ctr|b)".into());
+        }
+    }
+    if let Some(ls) = line_spacing {
+        if !(0.5..=4.0).contains(&ls) {
+            return Err("line spacing out of range (0.5..=4.0)".into());
+        }
+    }
     if let Some(sz) = font_size_pt {
         if !(4.0..=400.0).contains(&sz) {
             return Err("font size out of range (4..=400pt)".into());
         }
+    }
+    if let Some(ff) = font_family {
+        validate_xml_text(ff)?;
     }
     if let Some(hex) = color_hex {
         let clean = hex.trim_start_matches('#');
@@ -1894,30 +2034,127 @@ fn op_set_text_style(
     let tx_body = one(shape.path(&["p:txBody"]))?;
 
     let mut edits: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
+
+    if let Some(va) = vertical_align {
+        if let Some(body_pr) = tx_body.path(&["a:bodyPr"]).into_iter().next() {
+            let mut attrs = body_pr.attrs.clone();
+            attrs.insert("anchor".to_owned(), va.to_owned());
+            let attr_str: String = attrs
+                .iter()
+                .map(|(k, v)| format!(" {k}=\"{}\"", quick_xml::escape::escape(v)))
+                .collect();
+            let inner = &xml[body_pr.inner_span.clone()];
+            let rebuilt = if inner.is_empty() {
+                format!("<a:bodyPr{attr_str}/>")
+            } else {
+                format!("<a:bodyPr{attr_str}>{}</a:bodyPr>", String::from_utf8_lossy(inner))
+            };
+            edits.push((body_pr.outer_span.clone(), rebuilt.into_bytes()));
+        }
+    }
+
     for p in tx_body.path(&["a:p"]) {
-        if let Some(a) = align {
+        let has_para_style = align.is_some() || bullet.is_some() || line_spacing.is_some();
+        if has_para_style {
+            let ln_spc_xml = line_spacing.map(|ls| {
+                format!(
+                    "<a:lnSpc><a:spcPct val=\"{}\"/></a:lnSpc>",
+                    (ls * 100_000.0).round() as i32
+                )
+            });
+            let bullet_xml = bullet.map(|b| match b {
+                "bullet" => "<a:buChar char=\"•\"/>".to_owned(),
+                "number" => "<a:buAutoNum type=\"arabicPeriod\"/>".to_owned(),
+                _ => "<a:buNone/>".to_owned(),
+            });
+
             if let Some(ppr) = p.path(&["a:pPr"]).into_iter().next() {
                 let mut attrs = ppr.attrs.clone();
-                attrs.insert("algn".to_owned(), a.to_owned());
+                if let Some(a) = align {
+                    attrs.insert("algn".to_owned(), a.to_owned());
+                }
+                if let Some(b) = bullet {
+                    if b == "none" {
+                        attrs.remove("marL");
+                        attrs.remove("indent");
+                    } else {
+                        attrs.entry("marL".to_owned()).or_insert_with(|| "228600".to_owned());
+                        attrs.entry("indent".to_owned()).or_insert_with(|| "-171450".to_owned());
+                    }
+                }
                 let attr_str: String = attrs
                     .iter()
                     .map(|(k, v)| format!(" {k}=\"{}\"", quick_xml::escape::escape(v)))
                     .collect();
-                let inner = &xml[ppr.inner_span.clone()];
-                let rebuilt = if inner.is_empty() {
+
+                // Strip old lnSpc / bullet children that are being replaced.
+                let mut strip_ranges: Vec<Range<usize>> = Vec::new();
+                if line_spacing.is_some() {
+                    for node in ppr.path(&["a:lnSpc"]) {
+                        strip_ranges.push(
+                            (node.outer_span.start - ppr.inner_span.start)
+                                ..(node.outer_span.end - ppr.inner_span.start),
+                        );
+                    }
+                }
+                if bullet.is_some() {
+                    for tag in ["a:buNone", "a:buChar", "a:buAutoNum"] {
+                        for node in ppr.path(&[tag]) {
+                            strip_ranges.push(
+                                (node.outer_span.start - ppr.inner_span.start)
+                                    ..(node.outer_span.end - ppr.inner_span.start),
+                            );
+                        }
+                    }
+                }
+                strip_ranges.sort_by(|a, b| b.start.cmp(&a.start));
+                let mut inner_str = String::from_utf8_lossy(&xml[ppr.inner_span.clone()]).into_owned();
+                for r in strip_ranges {
+                    inner_str.replace_range(r, "");
+                }
+                if let Some(ls_xml) = &ln_spc_xml {
+                    inner_str.insert_str(0, ls_xml);
+                }
+                if let Some(bu_xml) = &bullet_xml {
+                    inner_str.push_str(bu_xml);
+                }
+                let rebuilt = if inner_str.is_empty() {
                     format!("<a:pPr{attr_str}/>")
                 } else {
-                    format!("<a:pPr{attr_str}>{}</a:pPr>", String::from_utf8_lossy(inner))
+                    format!("<a:pPr{attr_str}>{inner_str}</a:pPr>")
                 };
                 edits.push((ppr.outer_span.clone(), rebuilt.into_bytes()));
             } else {
-                let tag = format!("<a:pPr algn=\"{a}\"/>");
+                let mut attrs = String::new();
+                if let Some(a) = align {
+                    attrs.push_str(&format!(" algn=\"{a}\""));
+                }
+                if matches!(bullet, Some("bullet") | Some("number")) {
+                    attrs.push_str(" marL=\"228600\" indent=\"-171450\"");
+                }
+                let mut inner = String::new();
+                if let Some(ls_xml) = &ln_spc_xml {
+                    inner.push_str(ls_xml);
+                }
+                if let Some(bu_xml) = &bullet_xml {
+                    inner.push_str(bu_xml);
+                }
+                let tag = if inner.is_empty() {
+                    format!("<a:pPr{attrs}/>")
+                } else {
+                    format!("<a:pPr{attrs}>{inner}</a:pPr>")
+                };
                 edits.push((p.inner_span.start..p.inner_span.start, tag.into_bytes()));
             }
         }
         for r in p.path(&["a:r"]) {
-            let has_run_style =
-                font_size_pt.is_some() || color_hex.is_some() || bold.is_some() || italic.is_some();
+            let has_run_style = font_size_pt.is_some()
+                || font_family.is_some()
+                || color_hex.is_some()
+                || bold.is_some()
+                || italic.is_some()
+                || underline.is_some()
+                || strikethrough.is_some();
             if !has_run_style {
                 continue;
             }
@@ -1932,26 +2169,59 @@ fn op_set_text_style(
                 if let Some(i) = italic {
                     attrs.insert("i".to_owned(), if i { "1" } else { "0" }.to_owned());
                 }
+                if let Some(u) = underline {
+                    if u {
+                        attrs.insert("u".to_owned(), "sng".to_owned());
+                    } else {
+                        attrs.remove("u");
+                    }
+                }
+                if let Some(s) = strikethrough {
+                    if s {
+                        attrs.insert("strike".to_owned(), "sngStrike".to_owned());
+                    } else {
+                        attrs.remove("strike");
+                    }
+                }
                 let attr_str: String = attrs
                     .iter()
                     .map(|(k, v)| format!(" {k}=\"{}\"", quick_xml::escape::escape(v)))
                     .collect();
-                let mut inner_str = String::from_utf8_lossy(&xml[rpr.inner_span.clone()]).into_owned();
-                if let Some(hex) = color_hex {
-                    let clean = hex.trim_start_matches('#').to_ascii_uppercase();
-                    if let Some(sf) = rpr.path(&["a:solidFill"]).into_iter().next() {
-                        let rel_start = sf.outer_span.start - rpr.inner_span.start;
-                        let rel_end = sf.outer_span.end - rpr.inner_span.start;
-                        inner_str.replace_range(
-                            rel_start..rel_end,
-                            &format!("<a:solidFill><a:srgbClr val=\"{clean}\"/></a:solidFill>"),
-                        );
-                    } else {
-                        inner_str.insert_str(
-                            0,
-                            &format!("<a:solidFill><a:srgbClr val=\"{clean}\"/></a:solidFill>"),
+
+                let mut strip_ranges: Vec<Range<usize>> = Vec::new();
+                if color_hex.is_some() {
+                    for sf in rpr.path(&["a:solidFill"]) {
+                        strip_ranges.push(
+                            (sf.outer_span.start - rpr.inner_span.start)
+                                ..(sf.outer_span.end - rpr.inner_span.start),
                         );
                     }
+                }
+                if font_family.is_some() {
+                    for tag in ["a:latin", "a:ea"] {
+                        for node in rpr.path(&[tag]) {
+                            strip_ranges.push(
+                                (node.outer_span.start - rpr.inner_span.start)
+                                    ..(node.outer_span.end - rpr.inner_span.start),
+                            );
+                        }
+                    }
+                }
+                strip_ranges.sort_by(|a, b| b.start.cmp(&a.start));
+                let mut inner_str = String::from_utf8_lossy(&xml[rpr.inner_span.clone()]).into_owned();
+                for range in strip_ranges {
+                    inner_str.replace_range(range, "");
+                }
+                if let Some(hex) = color_hex {
+                    let clean = hex.trim_start_matches('#').to_ascii_uppercase();
+                    inner_str.insert_str(
+                        0,
+                        &format!("<a:solidFill><a:srgbClr val=\"{clean}\"/></a:solidFill>"),
+                    );
+                }
+                if let Some(ff) = font_family {
+                    let esc = quick_xml::escape::escape(ff);
+                    inner_str.push_str(&format!("<a:latin typeface=\"{esc}\"/><a:ea typeface=\"{esc}\"/>"));
                 }
                 let rebuilt = if inner_str.is_empty() {
                     format!("<a:rPr{attr_str}/>")
@@ -1970,18 +2240,27 @@ fn op_set_text_style(
                 if let Some(i) = italic {
                     attrs.push_str(&format!(" i=\"{}\"", if i { "1" } else { "0" }));
                 }
-                let color_xml = color_hex
-                    .map(|h| {
-                        format!(
-                            "<a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill>",
-                            h.trim_start_matches('#').to_ascii_uppercase()
-                        )
-                    })
-                    .unwrap_or_default();
-                let tag = if color_xml.is_empty() {
+                if underline == Some(true) {
+                    attrs.push_str(" u=\"sng\"");
+                }
+                if strikethrough == Some(true) {
+                    attrs.push_str(" strike=\"sngStrike\"");
+                }
+                let mut inner = String::new();
+                if let Some(h) = color_hex {
+                    inner.push_str(&format!(
+                        "<a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill>",
+                        h.trim_start_matches('#').to_ascii_uppercase()
+                    ));
+                }
+                if let Some(ff) = font_family {
+                    let esc = quick_xml::escape::escape(ff);
+                    inner.push_str(&format!("<a:latin typeface=\"{esc}\"/><a:ea typeface=\"{esc}\"/>"));
+                }
+                let tag = if inner.is_empty() {
                     format!("<a:rPr{attrs}/>")
                 } else {
-                    format!("<a:rPr{attrs}>{color_xml}</a:rPr>")
+                    format!("<a:rPr{attrs}>{inner}</a:rPr>")
                 };
                 edits.push((r.inner_span.start..r.inner_span.start, tag.into_bytes()));
             }
@@ -2167,7 +2446,30 @@ fn op_insert_shape(
 ) -> Result<()> {
     if !matches!(
         preset,
-        "rect" | "roundRect" | "ellipse" | "rightArrow" | "line"
+        "rect"
+            | "roundRect"
+            | "ellipse"
+            | "triangle"
+            | "rtTriangle"
+            | "diamond"
+            | "pentagon"
+            | "hexagon"
+            | "star5"
+            | "rightArrow"
+            | "leftArrow"
+            | "upArrow"
+            | "downArrow"
+            | "leftRightArrow"
+            | "line"
+            | "flowChartProcess"
+            | "flowChartDecision"
+            | "flowChartTerminator"
+            | "wedgeRoundRectCallout"
+            | "cloud"
+            | "heart"
+            | "plus"
+            | "chevron"
+            | "homePlate"
     ) {
         return Err("unsupported shape preset".into());
     }
@@ -3296,6 +3598,243 @@ fn op_delete_table_row(
     package.set(target_ref.slide_part.clone(), out)
 }
 
+fn op_add_table_col(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    width_emu: Option<i64>,
+) -> Result<()> {
+    let col_w = width_emu.unwrap_or(1_524_000).clamp(200_000, 12_000_000);
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let frame = find_target_node(&root, target_ref)?;
+    let tbl = one(frame.path(&["a:graphic", "a:graphicData", "a:tbl"]))?;
+    let tbl_grid = one(tbl.path(&["a:tblGrid"]))?;
+    let rows = tbl.path(&["a:tr"]);
+    if rows.is_empty() {
+        return Err("table has no rows".into());
+    }
+    let mut edits: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
+    let grid_col_xml = format!("<a:gridCol w=\"{col_w}\"/>");
+    edits.push((tbl_grid.inner_span.end..tbl_grid.inner_span.end, grid_col_xml.into_bytes()));
+    let empty_cell = "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t></a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>";
+    for row in rows {
+        edits.push((row.inner_span.end..row.inner_span.end, empty_cell.as_bytes().to_vec()));
+    }
+    edits.sort_by(|a, b| b.0.start.cmp(&a.0.start));
+    let mut out = xml.to_vec();
+    for (range, bytes) in edits {
+        out.splice(range, bytes);
+    }
+    package.set(target_ref.slide_part.clone(), out)
+}
+
+fn op_delete_table_col(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    col_idx: usize,
+) -> Result<()> {
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let frame = find_target_node(&root, target_ref)?;
+    let tbl = one(frame.path(&["a:graphic", "a:graphicData", "a:tbl"]))?;
+    let grid_cols = tbl.path(&["a:tblGrid", "a:gridCol"]);
+    if grid_cols.len() <= 1 {
+        return Err("cannot delete the last remaining table column".into());
+    }
+    let target_col = grid_cols.get(col_idx).ok_or("table column out of range")?;
+    let mut edits: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
+    edits.push((target_col.outer_span.clone(), Vec::new()));
+    for row in tbl.path(&["a:tr"]) {
+        let cells = row.path(&["a:tc"]);
+        if let Some(tc) = cells.get(col_idx) {
+            edits.push((tc.outer_span.clone(), Vec::new()));
+        }
+    }
+    edits.sort_by(|a, b| b.0.start.cmp(&a.0.start));
+    let mut out = xml.to_vec();
+    for (range, bytes) in edits {
+        out.splice(range, bytes);
+    }
+    package.set(target_ref.slide_part.clone(), out)
+}
+
+fn op_set_table_style_flags(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    first_row: Option<bool>,
+    band_row: Option<bool>,
+) -> Result<()> {
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let frame = find_target_node(&root, target_ref)?;
+    let tbl = one(frame.path(&["a:graphic", "a:graphicData", "a:tbl"]))?;
+    let mut out = xml.to_vec();
+    if let Some(tbl_pr) = tbl.path(&["a:tblPr"]).into_iter().next() {
+        let mut attrs = tbl_pr.attrs.clone();
+        if let Some(fr) = first_row {
+            attrs.insert("firstRow".to_owned(), if fr { "1" } else { "0" }.to_owned());
+        }
+        if let Some(br) = band_row {
+            attrs.insert("bandRow".to_owned(), if br { "1" } else { "0" }.to_owned());
+        }
+        let attr_str: String = attrs
+            .iter()
+            .map(|(k, v)| format!(" {k}=\"{}\"", quick_xml::escape::escape(v)))
+            .collect();
+        let inner = &xml[tbl_pr.inner_span.clone()];
+        let rebuilt = if inner.is_empty() {
+            format!("<a:tblPr{attr_str}/>")
+        } else {
+            format!("<a:tblPr{attr_str}>{}</a:tblPr>", String::from_utf8_lossy(inner))
+        };
+        out.splice(tbl_pr.outer_span.clone(), rebuilt.into_bytes());
+    } else {
+        let mut attrs = String::new();
+        if let Some(fr) = first_row {
+            attrs.push_str(&format!(" firstRow=\"{}\"", if fr { "1" } else { "0" }));
+        }
+        if let Some(br) = band_row {
+            attrs.push_str(&format!(" bandRow=\"{}\"", if br { "1" } else { "0" }));
+        }
+        let tag = format!("<a:tblPr{attrs}/>");
+        out.splice(tbl.inner_span.start..tbl.inner_span.start, tag.into_bytes());
+    }
+    package.set(target_ref.slide_part.clone(), out)
+}
+
+fn op_replace_picture(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    media_ext: &str,
+    image_bytes: &[u8],
+) -> Result<()> {
+    let ext = media_ext.trim_start_matches('.').to_ascii_lowercase();
+    let content_type = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        _ => return Err("unsupported image extension".into()),
+    };
+    if image_bytes.is_empty() {
+        return Err("replacement image bytes cannot be empty".into());
+    }
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let pic = find_target_node(&root, target_ref)?;
+    let blip = one(pic.path(&["p:blipFill", "a:blip"]))?;
+
+    let media_num = next_media_number(package);
+    let media_part = format!("ppt/media/image{media_num}.{ext}");
+    package.set(media_part, image_bytes.to_vec())?;
+
+    let ct_xml = package.read("[Content_Types].xml")?;
+    let ct_root = parse(&ct_xml)?;
+    let has_ext = ct_root
+        .path(&["ct:Default"])
+        .iter()
+        .any(|d| d.attr("Extension").ok().is_some_and(|e| e.eq_ignore_ascii_case(&ext)));
+    if !has_ext {
+        let tag = format!("<Default Extension=\"{ext}\" ContentType=\"{content_type}\"/>");
+        let mut out_ct = ct_xml.to_vec();
+        let pos = ct_root.inner_span.end;
+        out_ct.splice(pos..pos, tag.into_bytes());
+        package.set("[Content_Types].xml".to_owned(), out_ct)?;
+    }
+
+    let rels_path = rels_path_for(&target_ref.slide_part)?;
+    let rels_xml = package.read(&rels_path)?;
+    let rels_root = parse(&rels_xml)?;
+    let new_rid = next_rel_id(&rels_root);
+    let rel_tag = format!(
+        "<Relationship Id=\"{new_rid}\" Type=\"{OFFICE_RELS}/image\" Target=\"../media/image{media_num}.{ext}\"/>"
+    );
+    let mut out_rels = rels_xml.to_vec();
+    out_rels.splice(rels_root.inner_span.end..rels_root.inner_span.end, rel_tag.into_bytes());
+    package.set(rels_path, out_rels)?;
+
+    let mut attrs = blip.attrs.clone();
+    attrs.insert("r:embed".to_owned(), new_rid);
+    let attr_str: String = attrs
+        .iter()
+        .map(|(k, v)| format!(" {k}=\"{}\"", quick_xml::escape::escape(v)))
+        .collect();
+    let inner = &xml[blip.inner_span.clone()];
+    let rebuilt = if inner.is_empty() {
+        format!("<a:blip{attr_str}/>")
+    } else {
+        format!("<a:blip{attr_str}>{}</a:blip>", String::from_utf8_lossy(inner))
+    };
+    let mut out_slide = xml.to_vec();
+    out_slide.splice(blip.outer_span.clone(), rebuilt.into_bytes());
+    package.set(target_ref.slide_part.clone(), out_slide)
+}
+
+fn op_set_slide_hidden(package: &mut Package, slide_part: &str, hidden: bool) -> Result<()> {
+    let xml = package.read(slide_part)?;
+    let root = parse(&xml)?;
+    let mut attrs = root.attrs.clone();
+    if hidden {
+        attrs.insert("show".to_owned(), "0".to_owned());
+    } else {
+        attrs.remove("show");
+    }
+    let attr_str: String = attrs
+        .iter()
+        .map(|(k, v)| format!(" {k}=\"{}\"", quick_xml::escape::escape(v)))
+        .collect();
+    let inner = String::from_utf8_lossy(&xml[root.inner_span.clone()]);
+    let rebuilt = format!("<p:sld{attr_str}>{inner}</p:sld>");
+    let mut out = xml.to_vec();
+    out.splice(root.outer_span.clone(), rebuilt.into_bytes());
+    package.set(slide_part.to_owned(), out)
+}
+
+fn op_set_object_animation(
+    package: &mut Package,
+    target_ref: &SlideObjectRef,
+    effect: &str,
+) -> Result<()> {
+    let preset_id = match effect {
+        "none" => None,
+        "appear" => Some(1),
+        "fly" => Some(2),
+        "fade" => Some(10),
+        "zoom" => Some(23),
+        _ => return Err("unsupported object animation effect".into()),
+    };
+    let xml = package.read(&target_ref.slide_part)?;
+    let root = parse(&xml)?;
+    let _ = find_target_node(&root, target_ref)?;
+    let existing = root.path(&["p:timing"]).into_iter().next();
+    let mut out = xml.to_vec();
+    match preset_id {
+        None => {
+            if let Some(t) = existing {
+                out.splice(t.outer_span.clone(), std::iter::empty());
+            }
+        }
+        Some(pid) => {
+            let spid = quick_xml::escape::escape(&target_ref.shape_id);
+            let timing_xml = format!(
+                "<p:timing><p:tnLst><p:par><p:cTn id=\"1\" dur=\"indefinite\" restart=\"never\" nodeType=\"tmRoot\"><p:childTnLst><p:seq concurrent=\"1\" nextAc=\"seek\"><p:cTn id=\"2\" dur=\"indefinite\" nodeType=\"mainSeq\"><p:childTnLst><p:par><p:cTn id=\"3\" fill=\"hold\"><p:stCondLst><p:cond delay=\"indefinite\"/></p:stCondLst><p:childTnLst><p:par><p:cTn id=\"4\" presetID=\"{pid}\" presetClass=\"entr\" presetSubtype=\"0\" fill=\"hold\" nodeType=\"clickEffect\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst><p:set><p:cBhvr><p:cTn id=\"5\" dur=\"1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid=\"{spid}\"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val=\"visible\"/></p:to></p:set></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"
+            );
+            if let Some(t) = existing {
+                out.splice(t.outer_span.clone(), timing_xml.into_bytes());
+            } else {
+                let insert_pos = root
+                    .path(&["p:extLst"])
+                    .into_iter()
+                    .next()
+                    .map(|n| n.outer_span.start)
+                    .unwrap_or(root.inner_span.end);
+                out.splice(insert_pos..insert_pos, timing_xml.into_bytes());
+            }
+        }
+    }
+    package.set(target_ref.slide_part.clone(), out)
+}
+
 fn op_set_slide_background(
     package: &mut Package,
     slide_part: &str,
@@ -3508,7 +4047,21 @@ fn op_apply_deck_uniform_style(
                 let sz = if is_title { title_font_size_pt } else { body_font_size_pt };
                 let clr = if is_title { title_color_hex } else { body_color_hex };
                 if sz.is_some() || clr.is_some() {
-                    op_set_text_style(package, &obj.ref_id, sz, clr, None, None, None)?;
+                    op_set_text_style(
+                        package,
+                        &obj.ref_id,
+                        sz,
+                        None,
+                        clr,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )?;
                     changed_this = true;
                 }
             }
@@ -3769,10 +4322,16 @@ mod tests {
                     PptxOp::SetTextStyle {
                         target: title_ref,
                         font_size_pt: Some(36.0),
+                        font_family: Some("Microsoft YaHei".into()),
                         color_hex: Some("#DC2626".into()),
                         bold: Some(true),
                         italic: Some(true),
+                        underline: Some(true),
+                        strikethrough: Some(false),
                         align: Some("ctr".into()),
+                        bullet: Some("bullet".into()),
+                        line_spacing: Some(1.5),
+                        vertical_align: Some("ctr".into()),
                     },
                     PptxOp::InsertPicture {
                         slide_part: "ppt/slides/slide1.xml".into(),
@@ -4363,5 +4922,170 @@ mod tests {
         let (_, saved) = session.save_snapshot().unwrap();
         let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
         assert!(val.ok, "P0 table/shape style validator errors: {:?}", val.errors);
+    }
+
+    #[test]
+    fn pptx_phase2_text_style_shapes_and_slide_size_pass_validator() {
+        let mut session = Session::create_blank().expect("blank");
+        let title_ref = session.project().unwrap().slides[0].objects[0].ref_id.clone();
+
+        session
+            .apply_ops(
+                0,
+                &[
+                    PptxOp::SetTextStyle {
+                        target: title_ref,
+                        font_size_pt: Some(24.0),
+                        font_family: Some("Microsoft YaHei".into()),
+                        color_hex: Some("#0F172A".into()),
+                        bold: Some(true),
+                        italic: Some(false),
+                        underline: Some(true),
+                        strikethrough: Some(true),
+                        align: Some("l".into()),
+                        bullet: Some("number".into()),
+                        line_spacing: Some(1.5),
+                        vertical_align: Some("ctr".into()),
+                    },
+                    PptxOp::InsertShape {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        preset: "star5".into(),
+                        x: 1_000_000,
+                        y: 1_000_000,
+                        cx: 1_500_000,
+                        cy: 1_500_000,
+                        text: Some("五角星".into()),
+                        fill_hex: Some("#D97706".into()),
+                        stroke_hex: None,
+                    },
+                    PptxOp::SetSlideSize {
+                        width_emu: 9_144_000,
+                        height_emu: 6_858_000,
+                    },
+                ],
+            )
+            .unwrap();
+
+        let s1 = String::from_utf8(
+            session.live.read("ppt/slides/slide1.xml").unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(s1.contains(r#"typeface="Microsoft YaHei""#));
+        assert!(s1.contains(r#"u="sng""#));
+        assert!(s1.contains(r#"strike="sngStrike""#));
+        assert!(s1.contains(r#"<a:buAutoNum type="arabicPeriod"/>"#));
+        assert!(s1.contains(r#"<a:spcPct val="150000"/>"#));
+        assert!(s1.contains(r#"anchor="ctr""#));
+        assert!(s1.contains(r#"prst="star5""#));
+
+        let pres = String::from_utf8(
+            session.live.read("ppt/presentation.xml").unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(pres.contains(r#"cx="9144000""#));
+        assert!(pres.contains(r#"type="screen4x3""#));
+
+        let (_, saved) = session.save_snapshot().unwrap();
+        let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+        assert!(val.ok, "Phase 2 validator errors: {:?}", val.errors);
+    }
+
+    #[test]
+    fn pptx_phase3_table_cols_replace_pic_hidden_and_animation_pass_validator() {
+        let mut session = Session::create_blank().expect("blank");
+        let tiny_png: Vec<u8> = vec![
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ];
+        session
+            .apply_ops(
+                0,
+                &[
+                    PptxOp::InsertTable {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        rows: 2,
+                        cols: 2,
+                        x: 500_000,
+                        y: 1_200_000,
+                        cx: 4_000_000,
+                        cy: 1_500_000,
+                    },
+                    PptxOp::InsertPicture {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        media_ext: "png".into(),
+                        image_bytes: tiny_png.clone(),
+                        x: 5_000_000,
+                        y: 1_200_000,
+                        cx: 2_000_000,
+                        cy: 1_500_000,
+                    },
+                ],
+            )
+            .unwrap();
+
+        let objs = &session.project().unwrap().slides[0].objects;
+        let tbl_ref = objs
+            .iter()
+            .find(|o| o.ref_id.kind == "table")
+            .unwrap()
+            .ref_id
+            .clone();
+        let pic_ref = objs
+            .iter()
+            .find(|o| o.ref_id.kind == "picture")
+            .unwrap()
+            .ref_id
+            .clone();
+
+        session
+            .apply_ops(
+                1,
+                &[
+                    PptxOp::AddTableCol {
+                        target: tbl_ref.clone(),
+                        width_emu: Some(1_800_000),
+                    },
+                    PptxOp::SetTableStyleFlags {
+                        target: tbl_ref.clone(),
+                        first_row: Some(true),
+                        band_row: Some(true),
+                    },
+                    PptxOp::DeleteTableCol {
+                        target: tbl_ref,
+                        col: 0,
+                    },
+                    PptxOp::ReplacePicture {
+                        target: pic_ref.clone(),
+                        media_ext: "png".into(),
+                        image_bytes: tiny_png,
+                    },
+                    PptxOp::SetObjectAnimation {
+                        target: pic_ref,
+                        effect: "fade".into(),
+                    },
+                    PptxOp::SetSlideHidden {
+                        slide_part: "ppt/slides/slide1.xml".into(),
+                        hidden: true,
+                    },
+                ],
+            )
+            .unwrap();
+
+        let s1 = String::from_utf8(
+            session.live.read("ppt/slides/slide1.xml").unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(s1.contains(r#"firstRow="1""#));
+        assert!(s1.contains(r#"bandRow="1""#));
+        assert!(s1.contains(r#"show="0""#));
+        assert!(s1.contains(r#"presetID="10""#));
+        assert!(s1.contains("<p:timing>"));
+
+        let (_, saved) = session.save_snapshot().unwrap();
+        let val = crate::doc::pptx_validator::validate_pptx_bytes(&saved);
+        assert!(val.ok, "Phase 3 validator errors: {:?}", val.errors);
     }
 }

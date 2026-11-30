@@ -111,13 +111,15 @@ const HANDLES: Array<{ id: ResizeHandle; left: string; top: string; cursor: stri
 ];
 
 export function SlideCanvasStage({
-  relPath,
+  relPath: _relPath,
   displaySlide,
   activeProjSlide,
   slideSize,
   mediaUrls,
   mainScale,
   selectedKey,
+  showRulers = false,
+  showGrid = false,
   pendingAiCard,
   onSelectKey,
   onCommitOps,
@@ -131,6 +133,8 @@ export function SlideCanvasStage({
   mediaUrls: Record<string, string>;
   mainScale: number;
   selectedKey: string | null;
+  showRulers?: boolean;
+  showGrid?: boolean;
   pendingAiCard?: {
     diffId: string;
     opCount: number;
@@ -419,6 +423,86 @@ export function SlideCanvasStage({
           />
         </div>
 
+        {/* Center-Symmetric PowerPoint Rulers (Phase 2) */}
+        {showRulers && (
+          <>
+            <div
+              data-testid="pptx-ruler-h"
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                top: "-20px",
+                left: 0,
+                width: "100%",
+                height: "18px",
+                background: "var(--bg-elevated, #faf8f4)",
+                border: "0.5px solid var(--rule, #d1d5db)",
+                borderRadius: "3px 3px 0 0",
+                display: "flex",
+                alignItems: "flex-end",
+                justifyContent: "space-between",
+                padding: "0 6px",
+                boxSizing: "border-box",
+                fontSize: "9px",
+                fontFamily: "var(--font-mono)",
+                color: "var(--ink-4, #64748b)",
+                pointerEvents: "none",
+                userSelect: "none",
+              }}
+            >
+              {[-16, -12, -8, -4, 0, 4, 8, 12, 16].map((cm) => (
+                <span key={cm}>{Math.abs(cm)}</span>
+              ))}
+            </div>
+            <div
+              data-testid="pptx-ruler-v"
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                top: 0,
+                left: "-22px",
+                width: "20px",
+                height: "100%",
+                background: "var(--bg-elevated, #faf8f4)",
+                border: "0.5px solid var(--rule, #d1d5db)",
+                borderRadius: "3px 0 0 3px",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "6px 0",
+                boxSizing: "border-box",
+                fontSize: "9px",
+                fontFamily: "var(--font-mono)",
+                color: "var(--ink-4, #64748b)",
+                pointerEvents: "none",
+                userSelect: "none",
+              }}
+            >
+              {[-8, -4, 0, 4, 8].map((cm) => (
+                <span key={cm}>{Math.abs(cm)}</span>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* Alignment Gridlines Overlay (Phase 2) */}
+        {showGrid && (
+          <div
+            data-testid="pptx-grid-overlay"
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              zIndex: 8,
+              backgroundImage:
+                "linear-gradient(to right, rgba(148, 163, 184, 0.25) 1px, transparent 1px), linear-gradient(to bottom, rgba(148, 163, 184, 0.25) 1px, transparent 1px)",
+              backgroundSize: "24px 24px",
+            }}
+          />
+        )}
+
         {/* Direct-Manipulation Interaction Overlay */}
         <div style={{ position: "absolute", inset: 0 }}>
           {objects.map((obj) => {
@@ -679,27 +763,6 @@ export function SlideCanvasStage({
                   编辑文字
                 </button>
               )}
-              <button
-                type="button"
-                className="ed-tb-btn"
-                data-testid="pptx-float-ai-trigger"
-                title="带着当前对象上下文唤起 Binder AI 润色或改写"
-                style={{ color: "#1d4ed8", fontWeight: 600 }}
-                onClick={() => {
-                  window.dispatchEvent(
-                    new CustomEvent("binder:ai-prompt-prefill", {
-                      detail: {
-                        relPath,
-                        slidePart: selectedObj.refId.slidePart,
-                        shapeId: selectedObj.refId.shapeId,
-                        prompt: `请优化演示文稿 ${relPath ?? ""} 中 ${selectedObj.refId.slidePart} 的对象 #${selectedObj.refId.shapeId}（${selectedObj.name || selectedObj.refId.kind}）`,
-                      },
-                    }),
-                  );
-                }}
-              >
-                ✦ AI 润色
-              </button>
               {selectedObj.capabilities.includes("move_resize") && (
                 <button
                   type="button"

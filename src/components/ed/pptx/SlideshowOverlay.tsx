@@ -40,6 +40,7 @@ export function SlideshowOverlay({
   mediaUrls,
   logicalWidth,
   slideIndex,
+  initialPresenterMode = false,
   onPrev,
   onNext,
   onExit,
@@ -50,11 +51,12 @@ export function SlideshowOverlay({
   mediaUrls: Record<string, string>;
   logicalWidth: number;
   slideIndex: number;
+  initialPresenterMode?: boolean;
   onPrev: () => void;
   onNext: () => void;
   onExit: () => void;
 }) {
-  const [presenterMode, setPresenterMode] = useState(false);
+  const [presenterMode, setPresenterMode] = useState(initialPresenterMode);
   const [laserOn, setLaserOn] = useState(false);
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);

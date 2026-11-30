@@ -469,20 +469,6 @@ export function Composer() {
     return () => registerReferenceInsertHandler(() => {});
   }, [editor, insertReferencePayload]);
 
-  // 演示文稿 / 编辑器浮动条快捷 AI 润色入口（binder:ai-prompt-prefill）
-  useEffect(() => {
-    if (!editor) return;
-    const onPrefill = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ prompt?: string; relPath?: string }>).detail;
-      const text = detail?.prompt?.trim();
-      if (!text) return;
-      safeFocusEditor(editor);
-      editor.chain().insertContent(`${text} `).run();
-    };
-    window.addEventListener("binder:ai-prompt-prefill", onPrefill);
-    return () => window.removeEventListener("binder:ai-prompt-prefill", onPrefill);
-  }, [editor]);
-
   const selectAtMention = (relPath: string) => {
     if (!atQuery) return;
     insertReferencePayload(makeDocReference(relPath), { from: atQuery.from, to: atQuery.to });

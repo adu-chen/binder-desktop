@@ -4528,10 +4528,8 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     );
     unmountRibbon();
 
-    // 5. SlideCanvasStage 对象级 AI Diff 角标 + 浮动条 AI 润色事件派发
+    // 5. SlideCanvasStage 对象级 AI Diff 角标（不私造独立 AI 旁路按钮，严格对齐 Binder 三层架构）
     const { objectKey } = await import("./pptx/types");
-    const prefillSpy = vi.fn();
-    window.addEventListener("binder:ai-prompt-prefill", prefillSpy);
     const { unmount: unmountStage } = render(
       <SlideCanvasStage
         relPath="deck.draft.pptx"
@@ -4552,9 +4550,7 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
       />,
     );
     expect(screen.getByTestId("pptx-obj-ai-badge-2")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("pptx-float-ai-trigger"));
-    expect(prefillSpy).toHaveBeenCalledTimes(1);
-    window.removeEventListener("binder:ai-prompt-prefill", prefillSpy);
+    expect(screen.queryByTestId("pptx-float-ai-trigger")).toBeNull();
     unmountStage();
     cleanup();
   });

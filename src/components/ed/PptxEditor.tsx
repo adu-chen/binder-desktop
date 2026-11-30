@@ -31,6 +31,7 @@ import {
 import { emuToPx } from "../prv/pptxSlideRenderer";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { EditorStatusBar, type StatusMetrics } from "./EditorStatusBar";
+import { openExternal } from "../../services/prvService";
 import { ZOOM, clampZoom, stepZoom } from "./zoom";
 import {
   objectKey,
@@ -83,11 +84,18 @@ export function PptxEditor({ path }: { path: string }) {
   const [reloadToken, setReloadToken] = useState(0);
   const [reviewCards, setReviewCards] = useState<PptxReviewCard[]>([]);
   const [slideshowOpen, setSlideshowOpen] = useState(false);
+  const [defaultPresenterMode, setDefaultPresenterMode] = useState(false);
   const [chartModalOpen, setChartModalOpen] = useState(false);
   const [activeRibbonTab, setActiveRibbonTab] = useState<PptxRibbonTab | PptxContextTab>("home");
   const [leftRailMode, setLeftRailMode] = useState<PptxLeftRailMode>("thumbnails");
   const [rightDrawerMode, setRightDrawerMode] = useState<PptxRightDrawerMode>("properties");
   const [notesOpen, setNotesOpen] = useState(true);
+  const [showRulers, setShowRulers] = useState(false);
+  const [showGrid, setShowGrid] = useState(false);
+  const [findReplaceOpen, setFindReplaceOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [replaceQuery, setReplaceQuery] = useState("");
+  const [findStatus, setFindStatus] = useState("");
 
   const rustSessionIdRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
@@ -520,11 +528,15 @@ export function PptxEditor({ path }: { path: string }) {
         slideIndex={safeIndex}
         slideCount={slides.length}
         activeProjSlide={activeProjSlide}
+        slideSize={slideSize}
         selectedObj={selectedObj}
         zoom={zoom}
         leftRailMode={leftRailMode}
         rightDrawerMode={rightDrawerMode}
         notesOpen={notesOpen}
+        showRulers={showRulers}
+        showGrid={showGrid}
+        defaultPresenterMode={defaultPresenterMode}
         pendingReviewCount={pendingReviewCount}
         onSave={() => void handleSave()}
         onUndo={() => void handleUndo()}
@@ -536,11 +548,52 @@ export function PptxEditor({ path }: { path: string }) {
           if (fromStart) setActiveIndex(0);
           setSlideshowOpen(true);
         }}
+        onToggleDefaultPresenterMode={() => setDefaultPresenterMode((v) => !v)}
+        onResolveActiveCard={
+          activePendingCard
+            ? (decision) => {
+                void agentResolvePptxCard(activePendingCard.diffId, decision)
+                  .then(() => {
+                    if (decision === "reject") setReloadToken((n) => n + 1);
+                    return refreshReviewCards();
+                  })
+                  .catch((e: { message?: string }) =>
+                    setErrorMsg(e?.message ?? (decision === "accept" ? "接受失败" : "拒绝失败")),
+                  );
+              }
+            : undefined
+        }
         onZoomChange={(z) => setZoom(clampZoom(z))}
         onLeftRailModeChange={setLeftRailMode}
         onRightDrawerModeChange={setRightDrawerMode}
         onToggleNotes={() => setNotesOpen((v) => !v)}
+        onToggleRulers={() => setShowRulers((v) => !v)}
+        onToggleGrid={() => setShowGrid((v) => !v)}
+        onOpenFindReplace={() => setFindReplaceOpen((v) => !v)}
         onOpenChartDataModal={() => setChartModalOpen(true)}
+        onPrint={() => {
+          if (typeof window !== "undefined" && typeof window.print === "function") {
+            window.print();
+          }
+        }}
+        onOpenExternal={async () => {
+          try {
+            if (isDirty) {
+              await handleSave();
+            }
+            const outcome = await openExternal(path);
+            if (outcome.mode === "reveal") {
+              return { ok: true, message: "未检测到本地演示工具，已打开文件位置" };
+            }
+            if (outcome.app) {
+              return { ok: true, message: `已用 ${outcome.app} 打开` };
+            }
+            return { ok: true, message: "已在本地打开" };
+          } catch (error) {
+            const msg = (error as { message?: string })?.message ?? "本地打开失败";
+            return { ok: false, message: msg };
+          }
+        }}
       />
 
       {errorMsg && (
@@ -646,7 +699,125 @@ export function PptxEditor({ path }: { path: string }) {
               onReorderSlides={(fromIdx, toIdx) => void handleReorderSlidesDrag(fromIdx, toIdx)}
             />
 
-            <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
+            <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0, position: "relative" }}>
+              {findReplaceOpen && (
+                <div
+                  data-testid="pptx-find-replace-bar"
+                  style={{
+                    position: "absolute",
+                    top: "10px",
+                    right: "14px",
+                    zIndex: 60,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "6px 10px",
+                    background: "var(--bg-card, #ffffff)",
+                    border: "0.5px solid var(--rule, #cbd5e1)",
+                    borderRadius: "8px",
+                    boxShadow: "0 8px 24px rgba(15, 23, 42, 0.14)",
+                    fontSize: "12px",
+                  }}
+                >
+                  <input
+                    type="text"
+                    aria-label="跨页查找内容"
+                    placeholder="跨页查找…"
+                    value={findQuery}
+                    onChange={(e) => {
+                      setFindQuery(e.target.value);
+                      setFindStatus("");
+                    }}
+                    style={{
+                      width: "120px",
+                      height: "24px",
+                      padding: "0 6px",
+                      border: "0.5px solid var(--rule)",
+                      borderRadius: "4px",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <input
+                    type="text"
+                    aria-label="替换为"
+                    placeholder="替换为…"
+                    value={replaceQuery}
+                    onChange={(e) => setReplaceQuery(e.target.value)}
+                    style={{
+                      width: "120px",
+                      height: "24px",
+                      padding: "0 6px",
+                      border: "0.5px solid var(--rule)",
+                      borderRadius: "4px",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="ed-tb-btn"
+                    onClick={() => {
+                      const q = findQuery.trim();
+                      if (!q || !rustSnap) return;
+                      const allSlides = rustSnap.projection.slides;
+                      for (let offset = 0; offset < allSlides.length; offset += 1) {
+                        const idx = (safeIndex + offset) % allSlides.length;
+                        const hit = allSlides[idx]?.objects.find(
+                          (o) => o.capabilities.includes("edit_text") && (o.text ?? "").includes(q),
+                        );
+                        if (hit) {
+                          setActiveIndex(idx);
+                          setSelectedKey(objectKey(hit));
+                          setFindStatus(`已定位第 ${idx + 1} 页`);
+                          return;
+                        }
+                      }
+                      setFindStatus("未找到匹配项");
+                    }}
+                  >
+                    查找
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-tb-btn"
+                    onClick={() => {
+                      const q = findQuery.trim();
+                      if (!q || !rustSnap) return;
+                      const ops: PptxOp[] = [];
+                      for (const sl of rustSnap.projection.slides) {
+                        for (const o of sl.objects) {
+                          if (o.capabilities.includes("edit_text") && o.text && o.text.includes(q)) {
+                            ops.push({
+                              kind: "set_text",
+                              target: o.refId,
+                              expectedText: o.text,
+                              newText: o.text.split(q).join(replaceQuery),
+                            });
+                          }
+                        }
+                      }
+                      if (ops.length === 0) {
+                        setFindStatus("无匹配项可替换");
+                        return;
+                      }
+                      void commitOps(ops);
+                      setFindStatus(`已替换 ${ops.length} 处对象`);
+                    }}
+                  >
+                    全部替换
+                  </button>
+                  {findStatus && (
+                    <span style={{ fontSize: "11px", color: "var(--ink-4)" }}>{findStatus}</span>
+                  )}
+                  <button
+                    type="button"
+                    className="ed-tb-btn"
+                    aria-label="关闭查找替换"
+                    onClick={() => setFindReplaceOpen(false)}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
               <SlideCanvasStage
                 relPath={path}
                 displaySlide={displaySlide}
@@ -655,6 +826,8 @@ export function PptxEditor({ path }: { path: string }) {
                 mediaUrls={v2Session.previewDeck.mediaUrls}
                 mainScale={mainScale}
                 selectedKey={selectedKey}
+                showRulers={showRulers}
+                showGrid={showGrid}
                 pendingAiCard={
                   activePendingCard
                     ? {
@@ -738,6 +911,7 @@ export function PptxEditor({ path }: { path: string }) {
           mediaUrls={v2Session.previewDeck.mediaUrls}
           logicalWidth={logicalW}
           slideIndex={safeIndex}
+          initialPresenterMode={defaultPresenterMode}
           onPrev={() => setActiveIndex((i) => Math.max(0, i - 1))}
           onNext={() => setActiveIndex((i) => Math.min(slides.length - 1, i + 1))}
           onExit={() => setSlideshowOpen(false)}

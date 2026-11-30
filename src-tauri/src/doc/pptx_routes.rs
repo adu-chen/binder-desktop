@@ -165,10 +165,22 @@ pub(crate) enum PptxOpDto {
     SetTextStyle {
         target: SlideObjectRefDto,
         font_size_pt: Option<f32>,
+        #[serde(default)]
+        font_family: Option<String>,
         color_hex: Option<String>,
         bold: Option<bool>,
         italic: Option<bool>,
+        #[serde(default)]
+        underline: Option<bool>,
+        #[serde(default)]
+        strikethrough: Option<bool>,
         align: Option<String>,
+        #[serde(default)]
+        bullet: Option<String>,
+        #[serde(default)]
+        line_spacing: Option<f32>,
+        #[serde(default)]
+        vertical_align: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     InsertPicture {
@@ -322,6 +334,47 @@ pub(crate) enum PptxOpDto {
         background_hex: Option<String>,
         transition_effect: Option<String>,
     },
+    #[serde(rename_all = "camelCase")]
+    SetSlideSize {
+        width_emu: i64,
+        height_emu: i64,
+    },
+    #[serde(rename_all = "camelCase")]
+    AddTableCol {
+        target: SlideObjectRefDto,
+        #[serde(default)]
+        width_emu: Option<i64>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeleteTableCol {
+        target: SlideObjectRefDto,
+        col: usize,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetTableStyleFlags {
+        target: SlideObjectRefDto,
+        #[serde(default)]
+        first_row: Option<bool>,
+        #[serde(default)]
+        band_row: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ReplacePicture {
+        target: SlideObjectRefDto,
+        image_base64: String,
+        #[serde(default)]
+        media_ext: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetSlideHidden {
+        slide_part: String,
+        hidden: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetObjectAnimation {
+        target: SlideObjectRefDto,
+        effect: String,
+    },
 }
 
 fn decode_base64_bytes(input: &str) -> Result<Vec<u8>, &'static str> {
@@ -397,17 +450,29 @@ pub(crate) fn resolve_dto_ops(
             PptxOpDto::SetTextStyle {
                 target,
                 font_size_pt,
+                font_family,
                 color_hex,
                 bold,
                 italic,
+                underline,
+                strikethrough,
                 align,
+                bullet,
+                line_spacing,
+                vertical_align,
             } => PptxOp::SetTextStyle {
                 target: target.into(),
                 font_size_pt,
+                font_family,
                 color_hex,
                 bold,
                 italic,
+                underline,
+                strikethrough,
                 align,
+                bullet,
+                line_spacing,
+                vertical_align,
             },
             PptxOpDto::InsertPicture {
                 slide_part,
@@ -711,6 +776,67 @@ pub(crate) fn resolve_dto_ops(
                 body_color_hex,
                 background_hex,
                 transition_effect,
+            },
+            PptxOpDto::SetSlideSize {
+                width_emu,
+                height_emu,
+            } => PptxOp::SetSlideSize {
+                width_emu,
+                height_emu,
+            },
+            PptxOpDto::AddTableCol { target, width_emu } => PptxOp::AddTableCol {
+                target: target.into(),
+                width_emu,
+            },
+            PptxOpDto::DeleteTableCol { target, col } => PptxOp::DeleteTableCol {
+                target: target.into(),
+                col,
+            },
+            PptxOpDto::SetTableStyleFlags {
+                target,
+                first_row,
+                band_row,
+            } => PptxOp::SetTableStyleFlags {
+                target: target.into(),
+                first_row,
+                band_row,
+            },
+            PptxOpDto::ReplacePicture {
+                target,
+                image_base64,
+                media_ext,
+            } => {
+                let (inferred_ext, raw_b64) = if let Some(rest) = image_base64.strip_prefix("data:") {
+                    let (meta, payload) = rest
+                        .split_once(',')
+                        .ok_or_else(|| IpcError::new("INVALID_ARGS", "图片 data URL 格式无效", false, false))?;
+                    let ext = if meta.contains("jpeg") || meta.contains("jpg") {
+                        "jpg"
+                    } else if meta.contains("webp") {
+                        "webp"
+                    } else if meta.contains("gif") {
+                        "gif"
+                    } else {
+                        "png"
+                    };
+                    (ext.to_owned(), payload)
+                } else {
+                    (media_ext.clone().unwrap_or_else(|| "png".to_owned()), image_base64.as_str())
+                };
+                let bytes = decode_base64_bytes(raw_b64)
+                    .map_err(|m| IpcError::new("INVALID_ARGS", &format!("替换图片 Base64 无效：{m}"), false, false))?;
+                PptxOp::ReplacePicture {
+                    target: target.into(),
+                    media_ext: media_ext.unwrap_or(inferred_ext),
+                    image_bytes: bytes,
+                }
+            }
+            PptxOpDto::SetSlideHidden { slide_part, hidden } => {
+                PptxOp::SetSlideHidden { slide_part, hidden }
+            }
+            PptxOpDto::SetObjectAnimation { target, effect } => PptxOp::SetObjectAnimation {
+                target: target.into(),
+                effect,
             },
         };
         out.push(op);
