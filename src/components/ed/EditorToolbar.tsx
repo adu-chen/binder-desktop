@@ -17,8 +17,25 @@ import {
 } from "../../store/edViewPrefsStore";
 import type { PageSetupMeta, WatermarkStyle } from "../../services/docService";
 import { edStore, type EditFormat, type TabState } from "../../store/edStore";
-import { FunctionPlotDialog, type FunctionPlotSpec } from "./FunctionPlotDialog";
+import {
+  FunctionPlotDialog,
+  buildSvgFromFunctionPlotSpec,
+  rasterizeSvgToPngDataUrl,
+  type FunctionPlotSpec,
+} from "./FunctionPlotDialog";
 import { VisualDiagramDialog, type VisualDiagramSpec } from "./VisualDiagramDialog";
+import {
+  CHART_GROUPS,
+  EXTRA_SYMBOL_CATEGORIES,
+  FUNCTION_PLOT_GROUPS,
+  PAGE_NUMBER_FORMAT_OPTIONS,
+  PAGE_NUMBER_PRESETS,
+  SHAPE_GROUPS,
+  VISUAL_DIAGRAM_GROUPS,
+  stripPageNumberTokens,
+  type InsertChartType,
+  type PageNumberPreset,
+} from "./insertGalleryPresets";
 import { encodeVisualAssetAlt } from "./extensions/ResizableImage";
 import {
   importProjectImageData,
@@ -73,51 +90,6 @@ const CHINESE_FONT_SIZES = [
   { label: "八号 (5pt)", pt: 5 },
 ] as const;
 const FONT_SIZES = [5, 5.5, 6.5, 7.5, 8, 9, 10, 10.5, 11, 12, 14, 15, 16, 18, 20, 22, 24, 26, 28, 36, 42, 48, 72] as const;
-const CURATED_22_SHAPES: ReadonlyArray<{ preset: string; label: string; glyph: string; isLine?: boolean }> = [
-  // 线条与箭头 (10)
-  { preset: "line", label: "直线", glyph: "─", isLine: true },
-  { preset: "dashedLine", label: "虚线", glyph: "╌", isLine: true },
-  { preset: "arrow", label: "单箭头", glyph: "→", isLine: true },
-  { preset: "doubleArrow", label: "双箭头", glyph: "↔", isLine: true },
-  { preset: "elbowConnector", label: "肘形线", glyph: "┐", isLine: true },
-  { preset: "curvedConnector", label: "曲线", glyph: "∿", isLine: true },
-  { preset: "rightBlockArrow", label: "右粗箭头", glyph: "➡" },
-  { preset: "leftArrow", label: "左粗箭头", glyph: "⬅" },
-  { preset: "upArrow", label: "上粗箭头", glyph: "⬆" },
-  { preset: "downArrow", label: "下粗箭头", glyph: "⬇" },
-  // 基本几何 (11)
-  { preset: "rect", label: "矩形", glyph: "▭" },
-  { preset: "roundRect", label: "圆角矩形", glyph: "▢" },
-  { preset: "ellipse", label: "椭圆", glyph: "○" },
-  { preset: "diamond", label: "菱形", glyph: "◇" },
-  { preset: "triangle", label: "三角形", glyph: "△" },
-  { preset: "rightTriangle", label: "直角三角", glyph: "◿" },
-  { preset: "parallelogram", label: "平行四边形", glyph: "▱" },
-  { preset: "trapezoid", label: "梯形", glyph: "⏢" },
-  { preset: "pentagon", label: "五边形", glyph: "⬠" },
-  { preset: "hexagon", label: "六边形", glyph: "⬡" },
-  { preset: "octagon", label: "八边形", glyph: "🛑" },
-  // 星形与装饰 (7)
-  { preset: "star5", label: "五角星", glyph: "★" },
-  { preset: "star6", label: "六角星", glyph: "✡" },
-  { preset: "plus", label: "十字形", glyph: "✚" },
-  { preset: "heart", label: "心形", glyph: "♥" },
-  { preset: "lightning", label: "闪电", glyph: "⚡" },
-  { preset: "braceLeft", label: "左大括号", glyph: "{" },
-  { preset: "braceRight", label: "右大括号", glyph: "}" },
-  // 基础流程图 (7)
-  { preset: "flowProcess", label: "流程·过程", glyph: "▯" },
-  { preset: "flowDecision", label: "流程·决策", glyph: "◈" },
-  { preset: "flowTerminator", label: "流程·终止", glyph: "⬭" },
-  { preset: "flowDocument", label: "流程·文档", glyph: "📄" },
-  { preset: "flowData", label: "流程·数据", glyph: "⏥" },
-  { preset: "flowPreparation", label: "流程·准备", glyph: "⬢" },
-  { preset: "cylinder", label: "数据库/圆柱", glyph: "🛢" },
-  // 标注框 (3)
-  { preset: "callout", label: "矩形标注", glyph: "💬" },
-  { preset: "roundCallout", label: "圆角标注", glyph: "🗨" },
-  { preset: "cloudCallout", label: "云形标注", glyph: "☁" },
-];
 const MODERN_COVER_PRESETS = [
   { id: "minimal", coverStyle: "minimal" as const, accentColor: "#0F172A", label: "极简封面", title: "文档标题", subtitle: "副标题与核心摘要", author: "作者 · Binder" },
   { id: "business", coverStyle: "accent" as const, accentColor: "#156082", label: "商务封面", title: "2026 年度商业分析报告", subtitle: "季度复盘与增长策略", author: "战略分析部" },
@@ -306,7 +278,86 @@ const SYMBOL_CATEGORIES = [
       "▲", "△", "▶", "▷", "▼", "▽", "◀", "◁", "★", "☆", "✦", "✧", "❖", "✿",
     ],
   },
+  ...EXTRA_SYMBOL_CATEGORIES,
 ] as const;
+
+function ChartMiniGlyph({ type }: { type: InsertChartType }) {
+  const s = { stroke: "currentColor", strokeWidth: 1.5, fill: "none", strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  return (
+    <svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true" className="ed-rb-chart-svg">
+      {type === "column" && (
+        <>
+          <path d="M2 17h20" {...s} />
+          <rect x="4" y="9" width="3.5" height="8" rx="0.6" fill="currentColor" opacity="0.55" />
+          <rect x="10.2" y="4" width="3.5" height="13" rx="0.6" fill="currentColor" opacity="0.85" />
+          <rect x="16.4" y="7" width="3.5" height="10" rx="0.6" fill="currentColor" opacity="0.68" />
+        </>
+      )}
+      {type === "bar" && (
+        <>
+          <path d="M3 2v16" {...s} />
+          <rect x="4" y="3.5" width="12" height="3" rx="0.6" fill="currentColor" opacity="0.6" />
+          <rect x="4" y="8.5" width="17" height="3" rx="0.6" fill="currentColor" opacity="0.88" />
+          <rect x="4" y="13.5" width="9" height="3" rx="0.6" fill="currentColor" opacity="0.7" />
+        </>
+      )}
+      {type === "line" && (
+        <>
+          <path d="M2 17h20M2 3v14" {...s} opacity="0.45" />
+          <path d="M4 13l5-5 4 3 7-7" {...s} />
+          <circle cx="9" cy="8" r="1.4" fill="currentColor" />
+          <circle cx="13" cy="11" r="1.4" fill="currentColor" />
+          <circle cx="20" cy="4" r="1.4" fill="currentColor" />
+        </>
+      )}
+      {type === "area" && (
+        <>
+          <path d="M3 16 L8 9 L13 12 L20 5 L20 16 Z" fill="currentColor" opacity="0.24" />
+          <path d="M3 16 L8 9 L13 12 L20 5" {...s} />
+          <path d="M2 16.5h20" {...s} opacity="0.5" />
+        </>
+      )}
+      {type === "pie" && (
+        <>
+          <circle cx="12" cy="10" r="7.5" {...s} opacity="0.75" />
+          <path d="M12 10 L12 2.5 A7.5 7.5 0 0 1 19.5 10 Z" fill="currentColor" opacity="0.7" />
+          <path d="M12 10 L19.5 10 A7.5 7.5 0 0 1 8 16.3 Z" fill="currentColor" opacity="0.3" />
+        </>
+      )}
+      {type === "donut" && (
+        <>
+          <circle cx="12" cy="10" r="6" stroke="currentColor" strokeWidth="3.2" fill="none" opacity="0.28" />
+          <path d="M12 4 A6 6 0 0 1 18 10" stroke="currentColor" strokeWidth="3.2" fill="none" opacity="0.85" />
+          <path d="M18 10 A6 6 0 0 1 9.5 15.5" stroke="currentColor" strokeWidth="3.2" fill="none" opacity="0.55" />
+        </>
+      )}
+      {type === "scatter" && (
+        <>
+          <path d="M2 17h20M2 3v14" {...s} opacity="0.45" />
+          <circle cx="6" cy="13" r="1.6" fill="currentColor" opacity="0.75" />
+          <circle cx="10" cy="9" r="1.6" fill="currentColor" opacity="0.85" />
+          <circle cx="13" cy="12" r="1.6" fill="currentColor" opacity="0.65" />
+          <circle cx="16" cy="6" r="1.6" fill="currentColor" opacity="0.9" />
+          <circle cx="19" cy="8" r="1.6" fill="currentColor" opacity="0.75" />
+        </>
+      )}
+      {type === "bubble" && (
+        <>
+          <path d="M2 17h20M2 3v14" {...s} opacity="0.45" />
+          <circle cx="7.5" cy="12" r="2.6" fill="currentColor" opacity="0.35" stroke="currentColor" strokeWidth="1" />
+          <circle cx="14" cy="7.5" r="3.4" fill="currentColor" opacity="0.5" stroke="currentColor" strokeWidth="1" />
+          <circle cx="18.5" cy="12.5" r="1.9" fill="currentColor" opacity="0.7" />
+        </>
+      )}
+      {type === "radar" && (
+        <>
+          <polygon points="12,2.5 19.5,7.5 16.5,16.5 7.5,16.5 4.5,7.5" {...s} opacity="0.4" />
+          <polygon points="12,5 17,8.8 14.8,14.5 9.2,13.5 7.5,8.5" fill="currentColor" opacity="0.3" stroke="currentColor" strokeWidth="1.2" />
+        </>
+      )}
+    </svg>
+  );
+}
 const CALLOUT_COLOR_PRESETS = [
   { label: "信息蓝", borderColor: "#2563EB", bgColor: "#EFF6FF" },
   { label: "警示琥珀", borderColor: "#D97706", bgColor: "#FFFBEB" },
@@ -997,6 +1048,7 @@ export function EditorToolbar({
   const [tableGridHover, setTableGridHover] = useState<{ r: number; c: number } | null>(null);
   const [showFunctionPlot, setShowFunctionPlot] = useState(false);
   const [showVisualDiagram, setShowVisualDiagram] = useState(false);
+  const [visualDiagramInitialSpec, setVisualDiagramInitialSpec] = useState<VisualDiagramSpec | null>(null);
   const [activeThemeId, setActiveThemeId] = useState<string>("");
   const [pinyinInput, setPinyinInput] = useState("");
   const [customStylePreview, setCustomStylePreview] = useState<
@@ -1909,6 +1961,94 @@ export function EditorToolbar({
       align: tpl.footerAlign,
       borderRule: false,
     });
+  };
+
+  /** 一键应用页码样式（只更新页码所在区域，绝不误清空另一端已写好的页眉/页脚）。 */
+  const applyPageNumberPreset = (preset: PageNumberPreset) => {
+    if (preset.group === "footer") {
+      if (onUpdatePageSetup) {
+        onUpdatePageSetup({
+          footerText: preset.text,
+          footerAlign: preset.align,
+          showPageNumber: true,
+        });
+      } else {
+        onUpdateViewPrefs?.({ footerText: preset.text, showPageNumbers: true });
+      }
+      syncHeaderFooterOoxmlOverride("footer", preset.text, { align: preset.align });
+    } else {
+      if (onUpdatePageSetup) {
+        onUpdatePageSetup({
+          headerText: preset.text,
+          headerAlign: preset.align,
+          showHeaderPageNumber: true,
+        });
+      } else {
+        onUpdateViewPrefs?.({ headerText: preset.text });
+      }
+      syncHeaderFooterOoxmlOverride("header", preset.text, { align: preset.align });
+    }
+  };
+
+  /** 移除全部页码（同时清理文本中的页码占位符并同步写回 OOXML，避免开关与 {PAGE} 打架）。 */
+  const removeAllPageNumbers = () => {
+    const cleanedFooter = stripPageNumberTokens(effectiveFooterText);
+    const cleanedHeader = stripPageNumberTokens(effectiveHeaderText);
+    if (onUpdatePageSetup) {
+      onUpdatePageSetup({
+        showPageNumber: false,
+        showHeaderPageNumber: false,
+        footerText: cleanedFooter || null,
+        headerText: cleanedHeader || null,
+      });
+    } else {
+      onUpdateViewPrefs?.({ showPageNumbers: false, footerText: cleanedFooter, headerText: cleanedHeader });
+    }
+    syncHeaderFooterOoxmlOverride("footer", cleanedFooter);
+    syncHeaderFooterOoxmlOverride("header", cleanedHeader);
+  };
+
+  /** 统一开关页脚页码（开启确保含 {PAGE} 并落盘，关闭剥离页码占位并落盘）。 */
+  const toggleFooterPageNumberSafe = () => {
+    const next = !effectiveShowPageNumbers;
+    const nextText = next
+      ? (effectiveFooterText.includes("{PAGE}")
+        ? effectiveFooterText
+        : effectiveFooterText.trim()
+          ? `${effectiveFooterText.trim()} {PAGE}`
+          : "{PAGE}")
+      : stripPageNumberTokens(effectiveFooterText);
+    if (onUpdatePageSetup) {
+      onUpdatePageSetup({ showPageNumber: next, footerText: nextText || null });
+    } else {
+      onUpdateViewPrefs?.({ showPageNumbers: next, footerText: nextText });
+    }
+    syncHeaderFooterOoxmlOverride("footer", nextText);
+  };
+
+  /** 统一开关页眉页码（开启确保含 {PAGE} 并落盘，关闭剥离页码占位并落盘）。 */
+  const toggleHeaderPageNumberSafe = () => {
+    const next = !pageSetup?.showHeaderPageNumber;
+    const nextText = next
+      ? (effectiveHeaderText.includes("{PAGE}")
+        ? effectiveHeaderText
+        : effectiveHeaderText.trim()
+          ? `${effectiveHeaderText.trim()} {PAGE}`
+          : "{PAGE}")
+      : stripPageNumberTokens(effectiveHeaderText);
+    onUpdatePageSetup?.({ showHeaderPageNumber: next, headerText: nextText || null });
+    syncHeaderFooterOoxmlOverride("header", nextText);
+  };
+
+  /** 一键生成并插入预设函数图像。 */
+  const insertFunctionPlotPreset = async (spec: FunctionPlotSpec) => {
+    try {
+      const svg = buildSvgFromFunctionPlotSpec(spec);
+      const pngDataUrl = await rasterizeSvgToPngDataUrl(svg, 480, 360);
+      await insertFunctionPlot(svg, spec, pngDataUrl);
+    } catch {
+      setShowFunctionPlot(true);
+    }
   };
 
   const insertCalloutBox = () => {
@@ -3668,68 +3808,150 @@ export function EditorToolbar({
                         </RibbonMenu>
                         {editFormat === "html" && (
                           <>
-                            <RibbonMenu icon="shapes" title="插入形状（38 种精选预设）" label="形状" big>
-                              <div className="ed-rb-shape-grid" role="group" aria-label="精选形状">
-                                {CURATED_22_SHAPES.map((s) => (
-                                  <button
-                                    key={s.preset}
-                                    type="button"
-                                    className="ed-rb-shape-item"
-                                    title={`插入${s.label}`}
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={(e) => {
-                                      insertTopLevelBlock({
-                                        type: "shape",
-                                        attrs: { preset: s.preset, width: 160, height: s.isLine ? 24 : 90 },
-                                      });
-                                      e.currentTarget.closest("details")?.removeAttribute("open");
-                                    }}
-                                  >
-                                    <span className="ed-rb-shape-glyph" aria-hidden="true">{s.glyph}</span>
-                                    <span>{s.label}</span>
-                                  </button>
+                            <RibbonMenu icon="shapes" title="插入形状（38 种分类预设）" label="形状" big>
+                              <div className="ed-rb-gallery-panel ed-rb-shape-gallery" role="menu" aria-label="精选形状分类">
+                                {SHAPE_GROUPS.map((group) => (
+                                  <div key={group.id} className="ed-rb-gallery-section">
+                                    <div className="ed-rb-gallery-hd">{group.label}</div>
+                                    <div className="ed-rb-shape-grid" role="group" aria-label={group.label}>
+                                      {group.items.map((s) => (
+                                        <button
+                                          key={s.preset}
+                                          type="button"
+                                          className="ed-rb-shape-item"
+                                          title={`插入${s.label}`}
+                                          onMouseDown={(e) => e.preventDefault()}
+                                          onClick={(e) => {
+                                            insertTopLevelBlock({
+                                              type: "shape",
+                                              attrs: { preset: s.preset, width: 160, height: s.isLine ? 24 : 90 },
+                                            });
+                                            e.currentTarget.closest("details")?.removeAttribute("open");
+                                          }}
+                                        >
+                                          <span className="ed-rb-shape-glyph" aria-hidden="true">{s.glyph}</span>
+                                          <span>{s.label}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
                                 ))}
                               </div>
                             </RibbonMenu>
                             <div className="ed-rb-stack">
-                              <RibbonMenu icon="chart" label="图表" title="插入图表（柱状图 / 条形图 / 折线图 / 面积图 / 饼图 / 环形图 / 散点图 / 雷达图）">
-                                <div className="ed-rb-menu-list" role="menu" aria-label="图表类型">
-                                  {(
-                                    [
-                                      { chartType: "column", glyph: "📊", label: "柱状图", title: "插入柱状图" },
-                                      { chartType: "bar", glyph: "▤", label: "条形图", title: "插入条形图" },
-                                      { chartType: "line", glyph: "📈", label: "折线图", title: "插入折线图" },
-                                      { chartType: "area", glyph: "⛰", label: "面积图", title: "插入面积图" },
-                                      { chartType: "pie", glyph: "◔", label: "饼图", title: "插入饼图" },
-                                      { chartType: "donut", glyph: "◎", label: "环形图", title: "插入环形图" },
-                                      { chartType: "scatter", glyph: "⁘", label: "散点图", title: "插入散点图" },
-                                      { chartType: "bubble", glyph: "🫧", label: "气泡图", title: "插入气泡图" },
-                                      { chartType: "radar", glyph: "🕸", label: "雷达图", title: "插入雷达图" },
-                                    ] as const
-                                  ).map((item) => (
-                                    <button
-                                      key={item.chartType}
-                                      type="button"
-                                      className="ed-rb-menu-item"
-                                      title={item.title}
-                                      onMouseDown={(e) => e.preventDefault()}
-                                      onClick={(e) => {
-                                        insertTopLevelBlock({
-                                          type: "columnChart",
-                                          attrs: { chartType: item.chartType },
-                                        });
-                                        e.currentTarget.closest("details")?.removeAttribute("open");
-                                      }}
-                                    >
-                                      <span className="ed-rb-menu-glyph" aria-hidden="true">{item.glyph}</span>
-                                      <span>{item.label}</span>
-                                    </button>
+                              <RibbonMenu icon="chart" label="图表" title="插入图表（4 类 9 种可视化图表）">
+                                <div className="ed-rb-gallery-panel ed-rb-chart-gallery" role="menu" aria-label="图表类型">
+                                  {CHART_GROUPS.map((group) => (
+                                    <div key={group.id} className="ed-rb-gallery-section">
+                                      <div className="ed-rb-gallery-hd">{group.label}</div>
+                                      <div className="ed-rb-chart-grid">
+                                        {group.items.map((item) => (
+                                          <button
+                                            key={item.chartType}
+                                            type="button"
+                                            className="ed-rb-chart-card"
+                                            title={`插入${item.label}：${item.desc}`}
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={(e) => {
+                                              insertTopLevelBlock({
+                                                type: "columnChart",
+                                                attrs: { chartType: item.chartType },
+                                              });
+                                              e.currentTarget.closest("details")?.removeAttribute("open");
+                                            }}
+                                          >
+                                            <ChartMiniGlyph type={item.chartType} />
+                                            <span className="ed-rb-chart-card-label">{item.label}</span>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
                                   ))}
                                 </div>
                               </RibbonMenu>
                               <div className="ed-rb-row">
-                                <RibbonMedButton icon="fnPlot" label="函数图" title="插入函数图像（生成 SVG 图片）" active={showFunctionPlot} onClick={() => setShowFunctionPlot(true)} />
-                                <RibbonMedButton icon="codeBlock" label="图示" title="插入 Mermaid 流程图 / 架构图 / 思维导图或 SVG 图示" active={showVisualDiagram} onClick={() => setShowVisualDiagram(true)} />
+                                <RibbonMenu icon="fnPlot" label="函数图" title="插入数学函数图像（常用预设或自定义）">
+                                  <div className="ed-rb-gallery-panel ed-rb-preset-gallery" role="menu" aria-label="函数图预设">
+                                    {FUNCTION_PLOT_GROUPS.map((group) => (
+                                      <div key={group.id} className="ed-rb-gallery-section">
+                                        <div className="ed-rb-gallery-hd">{group.label}</div>
+                                        <div className="ed-rb-preset-list">
+                                          {group.items.map((preset) => (
+                                            <button
+                                              key={preset.id}
+                                              type="button"
+                                              className="ed-rb-preset-row"
+                                              title={`一键插入：${preset.label}（${preset.formula}）`}
+                                              onMouseDown={(e) => e.preventDefault()}
+                                              onClick={(e) => {
+                                                e.currentTarget.closest("details")?.removeAttribute("open");
+                                                void insertFunctionPlotPreset(preset.spec);
+                                              }}
+                                            >
+                                              <span className="ed-rb-preset-title">{preset.label}</span>
+                                              <span className="ed-rb-preset-sub">{preset.formula}</span>
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    ))}
+                                    <div className="ed-rb-gallery-footer">
+                                      <button
+                                        type="button"
+                                        className="ed-rb-gallery-action"
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                          setShowFunctionPlot(true);
+                                        }}
+                                      >
+                                        自定义函数编辑器…
+                                      </button>
+                                    </div>
+                                  </div>
+                                </RibbonMenu>
+                                <RibbonMenu icon="codeBlock" label="图示" title="插入 Mermaid 流程图 / 时序图 / 架构图 / 思维导图或 SVG 图示">
+                                  <div className="ed-rb-gallery-panel ed-rb-preset-gallery" role="menu" aria-label="图示模板">
+                                    {VISUAL_DIAGRAM_GROUPS.map((group) => (
+                                      <div key={group.id} className="ed-rb-gallery-section">
+                                        <div className="ed-rb-gallery-hd">{group.label}</div>
+                                        <div className="ed-rb-preset-list">
+                                          {group.items.map((preset) => (
+                                            <button
+                                              key={preset.id}
+                                              type="button"
+                                              className="ed-rb-preset-row"
+                                              title={`${preset.label}：${preset.desc}`}
+                                              onMouseDown={(e) => e.preventDefault()}
+                                              onClick={(e) => {
+                                                e.currentTarget.closest("details")?.removeAttribute("open");
+                                                setVisualDiagramInitialSpec(preset.spec);
+                                                setShowVisualDiagram(true);
+                                              }}
+                                            >
+                                              <span className="ed-rb-preset-title">{preset.label}</span>
+                                              <span className="ed-rb-preset-sub">{preset.desc}</span>
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    ))}
+                                    <div className="ed-rb-gallery-footer">
+                                      <button
+                                        type="button"
+                                        className="ed-rb-gallery-action"
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                          setVisualDiagramInitialSpec(null);
+                                          setShowVisualDiagram(true);
+                                        }}
+                                      >
+                                        自定义 Mermaid / SVG 编辑器…
+                                      </button>
+                                    </div>
+                                  </div>
+                                </RibbonMenu>
                               </div>
                             </div>
                           </>
@@ -3856,13 +4078,143 @@ export function EditorToolbar({
                       <RibbonGroup label="结构与页眉">
                         <div className="ed-rb-row">
                           {isDocx && (
-                            <RibbonBigButton
-                              icon="headerFooter"
-                              label="页眉页脚"
-                              title="进入页眉和页脚编辑模式（打开页眉和页脚动态工具栏）"
-                              active={headerFooterMode}
-                              onClick={enterHeaderFooterMode}
-                            />
+                            <>
+                              <RibbonBigButton
+                                icon="headerFooter"
+                                label="页眉页脚"
+                                title="进入页眉和页脚编辑模式（打开页眉和页脚动态工具栏）"
+                                active={headerFooterMode}
+                                onClick={enterHeaderFooterMode}
+                              />
+                              <RibbonMenu icon="pageNumber" label="页码" title="一键设置页码位置、样式、编号格式与起始页" big>
+                                <div className="ed-rb-gallery-panel ed-rb-pagenum-gallery" role="menu" aria-label="页码设置">
+                                  <div className="ed-rb-gallery-section">
+                                    <div className="ed-rb-gallery-hd">页面底端（页脚）</div>
+                                    <div className="ed-rb-pagenum-grid">
+                                      {PAGE_NUMBER_PRESETS.filter((p) => p.group === "footer").map((preset) => {
+                                        const isCurrent =
+                                          effectiveShowPageNumbers
+                                          && effectiveFooterText.trim() === preset.text
+                                          && (pageSetup?.footerAlign ?? "center") === preset.align;
+                                        return (
+                                          <button
+                                            key={preset.id}
+                                            type="button"
+                                            className={`ed-rb-pagenum-card${isCurrent ? " is-active" : ""}`}
+                                            title={preset.label}
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={(e) => {
+                                              applyPageNumberPreset(preset);
+                                              e.currentTarget.closest("details")?.removeAttribute("open");
+                                            }}
+                                          >
+                                            <span className={`ed-rb-pagenum-preview align-${preset.align}`}>{preset.preview}</span>
+                                            <span className="ed-rb-pagenum-label">{preset.label}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                  <div className="ed-rb-gallery-section">
+                                    <div className="ed-rb-gallery-hd">页面顶端（页眉）</div>
+                                    <div className="ed-rb-pagenum-grid">
+                                      {PAGE_NUMBER_PRESETS.filter((p) => p.group === "header").map((preset) => {
+                                        const isCurrent =
+                                          Boolean(pageSetup?.showHeaderPageNumber)
+                                          && effectiveHeaderText.trim() === preset.text
+                                          && (pageSetup?.headerAlign ?? "left") === preset.align;
+                                        return (
+                                          <button
+                                            key={preset.id}
+                                            type="button"
+                                            className={`ed-rb-pagenum-card${isCurrent ? " is-active" : ""}`}
+                                            title={preset.label}
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={(e) => {
+                                              applyPageNumberPreset(preset);
+                                              e.currentTarget.closest("details")?.removeAttribute("open");
+                                            }}
+                                          >
+                                            <span className={`ed-rb-pagenum-preview align-${preset.align}`}>{preset.preview}</span>
+                                            <span className="ed-rb-pagenum-label">{preset.label}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                  {onUpdatePageSetup && (
+                                    <div className="ed-rb-gallery-section">
+                                      <div className="ed-rb-gallery-hd">编号格式与起始页码</div>
+                                      <div className="ed-rb-pagenum-fmt-row">
+                                        {PAGE_NUMBER_FORMAT_OPTIONS.map((opt) => (
+                                          <button
+                                            key={opt.value}
+                                            type="button"
+                                            className={`ed-rb-pagenum-fmt-chip${(pageSetup?.pageNumberFormat ?? "decimal") === opt.value ? " is-active" : ""}`}
+                                            onMouseDown={(e) => e.preventDefault()}
+                                            onClick={() => onUpdatePageSetup({ pageNumberFormat: opt.value })}
+                                          >
+                                            {opt.label}
+                                          </button>
+                                        ))}
+                                      </div>
+                                      <div className="ed-rb-pagenum-start-row">
+                                        <span>起始页码</span>
+                                        <input
+                                          type="number"
+                                          aria-label="插入页码起始页"
+                                          className="ed-rb-input ed-rb-input-xs"
+                                          style={{ width: 64 }}
+                                          min={0}
+                                          max={4294967295}
+                                          placeholder="续前节"
+                                          value={pageSetup?.pageNumberStart ?? ""}
+                                          onChange={(event) => {
+                                            const value = event.target.value;
+                                            const parsed = Number(value);
+                                            if (!value || (Number.isInteger(parsed) && parsed >= 0 && parsed <= 4294967295)) {
+                                              onUpdatePageSetup({ pageNumberStart: value ? parsed : null });
+                                            }
+                                          }}
+                                        />
+                                        <button
+                                          type="button"
+                                          className="ed-rb-pagenum-fmt-chip"
+                                          onMouseDown={(e) => e.preventDefault()}
+                                          onClick={() => onUpdatePageSetup({ pageNumberStart: 1 })}
+                                        >
+                                          从 1 起算
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                  <div className="ed-rb-gallery-footer ed-rb-gallery-footer-split">
+                                    <button
+                                      type="button"
+                                      className="ed-rb-gallery-action"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        e.currentTarget.closest("details")?.removeAttribute("open");
+                                        enterHeaderFooterMode();
+                                      }}
+                                    >
+                                      自定义页眉页脚…
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ed-rb-gallery-action is-danger"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        removeAllPageNumbers();
+                                        e.currentTarget.closest("details")?.removeAttribute("open");
+                                      }}
+                                    >
+                                      移除页码
+                                    </button>
+                                  </div>
+                                </div>
+                              </RibbonMenu>
+                            </>
                           )}
                           <div className="ed-rb-stack">
                             {isDocx && (
@@ -4490,7 +4842,7 @@ export function EditorToolbar({
                               title="页眉页码"
                               disabled={!pageObjectTarget.headerPageEditable}
                               active={pageSetup?.showHeaderPageNumber}
-                              onClick={() => onUpdatePageSetup?.({ showHeaderPageNumber: !pageSetup?.showHeaderPageNumber })}
+                              onClick={toggleHeaderPageNumberSafe}
                             />
                           )}
                           <RibbonMedButton
@@ -4499,11 +4851,7 @@ export function EditorToolbar({
                             title="显示页码"
                             disabled={pageObjectTarget?.footerPageEditable === false}
                             active={effectiveShowPageNumbers}
-                            onClick={() => {
-                              const next = !effectiveShowPageNumbers;
-                              if (onUpdatePageSetup) onUpdatePageSetup({ showPageNumber: next });
-                              else onUpdateViewPrefs?.({ showPageNumbers: next });
-                            }}
+                            onClick={toggleFooterPageNumberSafe}
                           />
                           {pageObjectTarget && (!pageObjectTarget.headerTextEditable || !pageObjectTarget.footerTextEditable ||
                             !pageObjectTarget.headerPageEditable || !pageObjectTarget.footerPageEditable) && (
@@ -4838,12 +5186,8 @@ export function EditorToolbar({
                     onToggleEvenAndOddHeaders={onUpdatePageSetup ? () => onUpdatePageSetup({ evenAndOddHeaders: !pageSetup?.evenAndOddHeaders }) : undefined}
                     showHeaderPageNumber={Boolean(pageSetup?.showHeaderPageNumber)}
                     showFooterPageNumber={effectiveShowPageNumbers}
-                    onToggleHeaderPageNumber={onUpdatePageSetup ? () => onUpdatePageSetup({ showHeaderPageNumber: !pageSetup?.showHeaderPageNumber }) : undefined}
-                    onToggleFooterPageNumber={() => {
-                      const next = !effectiveShowPageNumbers;
-                      if (onUpdatePageSetup) onUpdatePageSetup({ showPageNumber: next });
-                      else onUpdateViewPrefs?.({ showPageNumbers: next });
-                    }}
+                    onToggleHeaderPageNumber={onUpdatePageSetup ? toggleHeaderPageNumberSafe : undefined}
+                    onToggleFooterPageNumber={toggleFooterPageNumberSafe}
                     pageNumberFormat={pageSetup?.pageNumberFormat ?? "decimal"}
                     onChangePageNumberFormat={onUpdatePageSetup ? (fmt) => onUpdatePageSetup({ pageNumberFormat: fmt }) : undefined}
                     pageNumberStart={pageSetup?.pageNumberStart ?? null}
@@ -5022,7 +5366,11 @@ export function EditorToolbar({
       />
       <VisualDiagramDialog
         open={showVisualDiagram}
-        onClose={() => setShowVisualDiagram(false)}
+        initialSpec={visualDiagramInitialSpec ?? undefined}
+        onClose={() => {
+          setShowVisualDiagram(false);
+          setVisualDiagramInitialSpec(null);
+        }}
         onSubmit={async ({ kind, spec, alt, dataUrl, width }) => {
           const encodedAlt = encodeVisualAssetAlt(alt, { kind, spec });
           const snap = edStore.getSnapshot();

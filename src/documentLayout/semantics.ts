@@ -213,12 +213,19 @@ export function updateSectionSettings(
           const value = text !== undefined ? text ?? "" : old?.text ?? "";
           let paragraphs = old?.paragraphs;
           if (paragraphs && value !== old?.text) {
-            const candidates = paragraphs.flatMap(p => p.runs).filter(r => !r.field && r.text.trim() === old?.text);
-            if (candidates.length === 1 && old?.text) {
-              paragraphs = paragraphs.map(p => ({ ...p, runs: p.runs.map(r => r === candidates[0] ?
-                { ...r, text: r.text.replace(old.text, value) } : r) }));
-            } else if (!old?.text && value) {
-              paragraphs = [...paragraphs, { runs: [{ text: value, bold: false, italic: false }] }];
+            if (!value && !pageNumber) {
+              paragraphs = undefined;
+            } else if (/\{(?:PAGE|NUMPAGES|DATE)\}/.test(value)) {
+              // 用户显式设置了含域模板的页眉/页脚或页码样式，以新文本模板为准，不再被旧 paragraphs 遮蔽
+              paragraphs = undefined;
+            } else {
+              const candidates = paragraphs.flatMap(p => p.runs).filter(r => !r.field && r.text.trim() === old?.text);
+              if (candidates.length === 1 && old?.text) {
+                paragraphs = paragraphs.map(p => ({ ...p, runs: p.runs.map(r => r === candidates[0] ?
+                  { ...r, text: r.text.replace(old.text, value) } : r) }));
+              } else if (!old?.text && value) {
+                paragraphs = [...paragraphs, { runs: [{ text: value, bold: false, italic: false }] }];
+              }
             }
           }
           if (paragraphs && pageNumber !== old?.pageNumber) {

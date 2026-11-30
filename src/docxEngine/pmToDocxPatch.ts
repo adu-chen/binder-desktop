@@ -215,6 +215,9 @@ export interface PatchDocxOptions {
     marginLeftMm?: number;
     headerDistanceMm?: number;
     footerDistanceMm?: number;
+    pageNumberFormat?: string;
+    pageNumberStart?: number | null;
+    titlePage?: boolean;
     watermark?: string | null;
     watermarkStyle?: WatermarkStyle | null;
   } | null;
@@ -355,7 +358,11 @@ function patchSectPrPageSetup(
   const hasHfDist =
     (typeof pageSetup.headerDistanceMm === "number" && Number.isFinite(pageSetup.headerDistanceMm))
     || (typeof pageSetup.footerDistanceMm === "number" && Number.isFinite(pageSetup.footerDistanceMm));
-  if (!hasSize && !hasMargins && !hasHfDist) return trailingSectPr;
+  const hasPageNum =
+    (typeof pageSetup.pageNumberFormat === "string" && pageSetup.pageNumberFormat.length > 0)
+    || pageSetup.pageNumberStart !== undefined;
+  const hasTitlePage = typeof pageSetup.titlePage === "boolean";
+  if (!hasSize && !hasMargins && !hasHfDist && !hasPageNum && !hasTitlePage) return trailingSectPr;
 
   let sectPr = trailingSectPr && trailingSectPr.includes("<w:sectPr")
     ? trailingSectPr
@@ -402,6 +409,36 @@ function patchSectPrPageSetup(
       sectPr = sectPr.replace(/(<w:pgSz\b[^>]*\/>)/, `$1${pgMarTag}`);
     } else {
       sectPr = sectPr.replace(/<\/w:sectPr>/, `${pgMarTag}</w:sectPr>`);
+    }
+  }
+
+  if (hasPageNum) {
+    const existingPgNum = /<w:pgNumType\b([^>]*)\/>/.exec(sectPr)?.[1] ?? "";
+    const fmt = typeof pageSetup.pageNumberFormat === "string" && pageSetup.pageNumberFormat.trim()
+      ? pageSetup.pageNumberFormat.trim()
+      : (/\bw:fmt="([^"]+)"/.exec(existingPgNum)?.[1] ?? undefined);
+    const start = pageSetup.pageNumberStart === null
+      ? undefined
+      : typeof pageSetup.pageNumberStart === "number" && Number.isInteger(pageSetup.pageNumberStart) && pageSetup.pageNumberStart >= 0
+        ? pageSetup.pageNumberStart
+        : (() => {
+            const raw = /\bw:start="(\d+)"/.exec(existingPgNum)?.[1];
+            return raw !== undefined ? Number(raw) : undefined;
+          })();
+    sectPr = sectPr.replace(/<w:pgNumType\b[^>]*\/>/g, "");
+    if (fmt !== undefined || start !== undefined) {
+      const attrs = [
+        fmt !== undefined ? `w:fmt="${escapeXml(fmt)}"` : "",
+        start !== undefined ? `w:start="${start}"` : "",
+      ].filter(Boolean).join(" ");
+      sectPr = sectPr.replace(/<\/w:sectPr>/, `<w:pgNumType ${attrs}/></w:sectPr>`);
+    }
+  }
+
+  if (hasTitlePage) {
+    sectPr = sectPr.replace(/<w:titlePg\b[^>]*\/>/g, "");
+    if (pageSetup.titlePage) {
+      sectPr = sectPr.replace(/<\/w:sectPr>/, "<w:titlePg/></w:sectPr>");
     }
   }
 
@@ -2532,6 +2569,56 @@ export async function patchDocxFromPmJson(
     }
   }
 
+  // 若调用方传入页眉/页脚富内容变更，写回 word/header*.xml / word/footer*.xml，并自动补齐包关系、Content_Types 与 <w:sectPr> 引用
+  if (options?.headerFooterOverrides) {
+    const HEADER_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+    const FOOTER_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+    const HEADER_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml";
+    const FOOTER_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
+    if (!finalSectPr || !finalSectPr.includes("<w:sectPr")) {
+      finalSectPr = "<w:sectPr></w:sectPr>";
+    }
+    for (const [partPath, spec] of Object.entries(options.headerFooterOverrides)) {
+      const existing = zip.file(partPath);
+      const baseXml = existing ? await existing.async("string") : null;
+      const nextXml = patchHeaderFooterXml(baseXml, spec.kind, spec.paragraphs);
+      zip.file(partPath, nextXml);
+
+      const relTarget = partPath.replace(/^word\//, "");
+      const relType = spec.kind === "header" ? HEADER_REL_TYPE : FOOTER_REL_TYPE;
+      const contentType = spec.kind === "header" ? HEADER_CONTENT_TYPE : FOOTER_CONTENT_TYPE;
+      ctx.relsXml = ensureRelationship(ctx.relsXml, relType, relTarget);
+      ctx.relsDirty = true;
+      ctx.contentTypesXml = ensureContentTypeOverride(ctx.contentTypesXml, `/${partPath}`, contentType);
+      ctx.ctDirty = true;
+
+      const escapedTarget = relTarget.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const ridMatch = new RegExp(
+        `<Relationship\\b[^>]*\\bId=["']([^"']+)["'][^>]*\\bTarget=["']${escapedTarget}["']`,
+      ).exec(ctx.relsXml)
+        ?? new RegExp(
+          `<Relationship\\b[^>]*\\bTarget=["']${escapedTarget}["'][^>]*\\bId=["']([^"']+)["']`,
+        ).exec(ctx.relsXml);
+      const rid = ridMatch?.[1];
+      if (rid) {
+        const refTag = spec.kind === "header" ? "w:headerReference" : "w:footerReference";
+        const refType = /First\.xml$/i.test(partPath)
+          ? "first"
+          : /Even\.xml$/i.test(partPath)
+            ? "even"
+            : "default";
+        const hasRef = new RegExp(`<${refTag}\\b[^>]*\\bw:type=["']${refType}["']`).test(finalSectPr);
+        if (!hasRef) {
+          finalSectPr = finalSectPr.replace(
+            /<w:sectPr\b([^>]*)>/,
+            `<w:sectPr$1><${refTag} w:type="${refType}" r:id="${rid}"/>`,
+          );
+          finalSectPr = normalizeSectPrChildOrder(finalSectPr);
+        }
+      }
+    }
+  }
+
   if (ctx.relsDirty) {
     zip.file(relsPath, ctx.relsXml);
   }
@@ -2564,16 +2651,6 @@ export async function patchDocxFromPmJson(
         }
         zip.file("word/styles.xml", stylesXml);
       }
-    }
-  }
-
-  // 若调用方传入页眉/页脚富内容变更，写回对应的 word/header*.xml / word/footer*.xml 部件
-  if (options?.headerFooterOverrides) {
-    for (const [partPath, spec] of Object.entries(options.headerFooterOverrides)) {
-      const existing = zip.file(partPath);
-      const baseXml = existing ? await existing.async("string") : null;
-      const nextXml = patchHeaderFooterXml(baseXml, spec.kind, spec.paragraphs);
-      zip.file(partPath, nextXml);
     }
   }
 
