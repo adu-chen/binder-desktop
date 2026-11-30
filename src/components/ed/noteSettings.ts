@@ -9,11 +9,13 @@ export type NoteNumberFormat =
   | "upperLetter";
 
 export type FootnotePosition = "pageBottom" | "beneathText";
+export type EndnotePosition = "documentEnd" | "pageBottom" | "sectionEnd";
 export type NoteSpacingPreset = "compact" | "normal" | "relaxed";
 export type NoteConvertAction = "footnotesToEndnotes" | "endnotesToFootnotes" | "swapAll";
 
 export interface NoteSettings {
   footnotePosition: FootnotePosition;
+  endnotePosition: EndnotePosition;
   footnoteFormat: NoteNumberFormat;
   endnoteFormat: NoteNumberFormat;
   footnoteStartAt: number;
@@ -32,6 +34,7 @@ export interface NoteDropdownItem {
 
 export const DEFAULT_NOTE_SETTINGS: NoteSettings = {
   footnotePosition: "pageBottom",
+  endnotePosition: "documentEnd",
   footnoteFormat: "decimal",
   endnoteFormat: "lowerRoman",
   footnoteStartAt: 1,

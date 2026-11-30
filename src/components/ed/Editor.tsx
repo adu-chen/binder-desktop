@@ -1370,23 +1370,38 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         ]),
       ).sort((a, b) => Number(a) - Number(b));
       if (enIds.length > 0) {
-        const lastFooter = footers[lastPageIdx];
-        const lastPageFnCount = byPage.get(lastPageIdx)?.length ?? 0;
+        let targetPageIdx = lastPageIdx;
+        if (noteSettings.endnotePosition === "sectionEnd" && enAnchors.length > 0) {
+          let maxRefPage = 0;
+          for (const a of enAnchors) {
+            const aTop = Math.round((a.getBoundingClientRect().top - stageRect.top) / scale);
+            const f = footers.find((ft) => ft.top >= aTop) ?? footers[lastPageIdx];
+            if (f.pageIdx > maxRefPage) maxRefPage = f.pageIdx;
+          }
+          targetPageIdx = maxRefPage;
+        }
+        const targetFooter = footers[targetPageIdx] ?? footers[lastPageIdx];
+        const targetPageFnCount = byPage.get(targetPageIdx)?.length ?? 0;
         const estEndnoteH = enIds.length * 22 + 26;
-        // 尾注默认紧跟文章最后一段正文下方；若最后一页正文已满（无剩余空间），则安全落在页底脚注上方。
+        const fnOffset = targetPageFnCount > 0 ? targetPageFnCount * 22 + 24 : 0;
+        // 尾注位置：
+        // - pageBottom：固定沉在末页底端（脚注上方）
+        // - sectionEnd：落在最后一个尾注引用所在节末页（若为末页且有空间则跟在正文后，否则贴该页底端）
+        // - documentEnd（默认）：紧跟文章最后一段正文下方；若最后一页正文已满则安全落在页底脚注上方
         const canSitAfterContent =
-          lastContentBottom !== null
-          && lastContentBottom + spacing.endnote + estEndnoteH < lastFooter.top - (lastPageFnCount > 0 ? lastPageFnCount * 22 + 24 : 8);
-        const fnOffset = lastPageFnCount > 0 ? lastPageFnCount * 22 + 24 : 0;
+          noteSettings.endnotePosition !== "pageBottom"
+          && targetPageIdx === lastPageIdx
+          && lastContentBottom !== null
+          && lastContentBottom + spacing.endnote + estEndnoteH < targetFooter.top - (targetPageFnCount > 0 ? fnOffset : 8);
         boxes.push({
           key: "en-doc-end",
           kind: "endnote",
-          left: lastFooter.left,
+          left: targetFooter.left,
           anchorY: canSitAfterContent
             ? lastContentBottom! + spacing.endnote
-            : lastFooter.top - spacing.endnote - fnOffset,
+            : targetFooter.top - spacing.endnote - fnOffset,
           anchorEdge: canSitAfterContent ? "top" : "bottom",
-          width: lastFooter.width,
+          width: targetFooter.width,
           items: enIds.map((id, idx) => {
             const label = formatNoteOrdinal(idx + 1, noteSettings.endnoteFormat, noteSettings.endnoteStartAt);
             return { id, label, text: enTextMap.get(id) ?? `尾注 ${label}` };

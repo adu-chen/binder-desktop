@@ -65,6 +65,7 @@ import {
   DEFAULT_NOTE_SETTINGS,
   NOTE_NUMBER_FORMAT_OPTIONS,
   filterNoteDropdownItems,
+  type EndnotePosition,
   type FootnotePosition,
   type NoteConvertAction,
   type NoteDropdownItem,
@@ -3391,6 +3392,18 @@ function ReferencesNotesDock({
                     >
                       <option value="pageBottom">页面底端</option>
                       <option value="beneathText">文字下方</option>
+                    </select>
+                  </label>
+                  <label className="ed-note-dock-row">
+                    <span>尾注位置</span>
+                    <select
+                      aria-label="尾注位置"
+                      value={noteSettings.endnotePosition}
+                      onChange={(e) => patchSettings({ endnotePosition: e.target.value as EndnotePosition })}
+                    >
+                      <option value="documentEnd">文档结尾（内容末尾）</option>
+                      <option value="pageBottom">末页底端</option>
+                      <option value="sectionEnd">节的结尾</option>
                     </select>
                   </label>
                   <label className="ed-note-dock-row">

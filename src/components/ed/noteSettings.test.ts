@@ -19,7 +19,9 @@ describe("noteSettings helpers (References dock)", () => {
     expect(formatNoteOrdinal(1, "upperLetter", 2)).toBe("B");
   });
 
-  it("maps spacing presets and preserves separator line defaults", () => {
+  it("maps spacing presets and preserves separator line & position defaults", () => {
+    expect(DEFAULT_NOTE_SETTINGS.footnotePosition).toBe("pageBottom");
+    expect(DEFAULT_NOTE_SETTINGS.endnotePosition).toBe("documentEnd");
     expect(DEFAULT_NOTE_SETTINGS.showFootnoteSeparator).toBe(true);
     expect(DEFAULT_NOTE_SETTINGS.showEndnoteSeparator).toBe(true);
     expect(noteSpacingForPreset("compact")).toEqual({ footnote: 4, endnote: 10 });
