@@ -1406,7 +1406,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* EditorContent 包装 div（2026-07-03 修复：内容极少时 flex item shrink-to-fit 使纸张塌缩成窄条）——
    占满可用宽、内部再居中；纸张宽度恒由 .ProseMirror 自身规则决定（常规 max-width / 分页固定纸宽）。 */
-.editor-paper > div:not(.ed-docx-scaled-host):not(.ed-paper-ruler):not(.editor-loading):not(.editor-image-drop-error) {
+.editor-paper > div:not(.ed-docx-scaled-host):not(.ed-paper-ruler):not(.editor-loading):not(.editor-image-drop-error):not(.ed-multi-page-wrap) {
   width: 100%; display: flex; justify-content: center; align-items: flex-start;
 }
 /* 覆盖式 Ribbon 的顶部可滚动留白；由 Editor 按实际 Ribbon 高度写入 height。 */
@@ -10850,7 +10850,7 @@ div[data-type="callout"].ProseMirror-selectednode {
   height: 0 !important;
   overflow: hidden !important;
 }
-.ed-multi-page-wrap {
+.editor-paper > .ed-multi-page-wrap {
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -10877,6 +10877,10 @@ div[data-type="callout"].ProseMirror-selectednode {
   gap: 24px 28px;
   justify-content: center;
   align-items: start;
+  margin-inline: auto;
+}
+.ed-multi-page-grid.is-single-card {
+  grid-template-columns: max-content;
 }
 .ed-multi-page-card {
   display: flex;
@@ -10900,6 +10904,10 @@ div[data-type="callout"].ProseMirror-selectednode {
   position: relative;
   pointer-events: none;
   user-select: none;
+}
+/* 防止 .editor-paper .ProseMirror 的 zoom: var(--ed-zoom) 与外层 transform: scale(zoom) 双重缩放导致页面缩成 30% 且第 2 页偏移空白 */
+.editor-paper .ed-multi-page-clone .ProseMirror {
+  zoom: 1 !important;
 }
 .ed-multi-page-num {
   font-size: 11px;

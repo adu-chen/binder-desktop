@@ -35,13 +35,13 @@ export function computeAdaptivePageZoom(
   singlePageWidthPx: number,
   mode: "single" | "multi",
 ): number {
-  const safeContainer = Math.max(320, containerWidthPx - 48);
+  const safeContainer = Math.max(320, containerWidthPx - 72);
   const safePage = Math.max(320, singlePageWidthPx);
   if (mode === "multi") {
     const twoPageSpan = safePage * 2 + 28;
     const raw = safeContainer / twoPageSpan;
-    return Math.max(0.4, Math.min(1.0, Math.round(raw * 20) / 20));
+    return Math.max(0.35, Math.min(1.0, Math.floor(raw * 20) / 20));
   }
   const raw = safeContainer / safePage;
-  return Math.max(0.5, Math.min(1.15, Math.round(raw * 20) / 20));
+  return Math.max(0.5, Math.min(1.15, Math.floor(raw * 20) / 20));
 }

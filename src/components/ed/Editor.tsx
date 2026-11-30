@@ -1679,13 +1679,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     const capture = () => {
       const stage = zoomStageRef.current;
       if (!stage) return;
+      const sanitizedHtml = stage.innerHTML.replace(/\scontenteditable="true"/gi, "");
       const backdrops = Array.from(stage.querySelectorAll<HTMLElement>(".rm-page-backdrop"));
       if (backdrops.length === 0) {
         const pm = stage.querySelector<HTMLElement>(".ProseMirror");
         const w = pm?.offsetWidth || 794;
         const h = Math.max(pm?.offsetHeight || 1123, 600);
         setMultiPageData({
-          html: stage.innerHTML,
+          html: sanitizedHtml,
           pages: [{ index: 0, top: 0, height: h, width: w }],
         });
         return;
@@ -1696,17 +1697,17 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         height: el.offsetHeight || 1123,
         width: el.offsetWidth || 794,
       }));
-      setMultiPageData({ html: stage.innerHTML, pages });
+      setMultiPageData({ html: sanitizedHtml, pages });
     };
     const raf = window.requestAnimationFrame(capture);
     const settleTimer = window.setTimeout(() => {
       window.requestAnimationFrame(capture);
-    }, 120);
+    }, 140);
     return () => {
       window.cancelAnimationFrame(raf);
       window.clearTimeout(settleTimer);
     };
-  }, [editFormat, paperPrefs?.pageLayoutMode, loadSeq, pageSetup, paperPrefs?.pageBorder, paperPrefs?.textDirection, paperPrefs?.lineNumbers, paperPrefs?.darkPage]);
+  }, [editFormat, openPath, paperPrefs?.pageLayoutMode, loadSeq, pageSetup, paperPrefs?.pageBorder, paperPrefs?.textDirection, paperPrefs?.lineNumbers, paperPrefs?.darkPage]);
 
   const prevTextDirRef = useRef<string>(normalizeTextDirection(paperPrefs?.textDirection));
 
@@ -1824,7 +1825,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
     const observer = new ResizeObserver(resize);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [editFormat, openPath, zoom, paperPrefs?.textDirection]);
+  }, [editFormat, openPath, zoom, paperPrefs?.textDirection, paperPrefs?.pageLayoutMode]);
 
   useEffect(() => {
     const flush = () => {
@@ -4038,6 +4039,11 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             : getPageGeometry(paperPrefs?.paper ?? "A4", paperPrefs?.orientation ?? "portrait", paperPrefs?.marginPreset);
           const nextZoom = computeAdaptivePageZoom(hostW, geo.width, mode);
           setZoom(nextZoom);
+          if (mode === "multi") {
+            window.requestAnimationFrame(() => {
+              paperRef.current?.scrollTo({ top: 0, behavior: "instant" });
+            });
+          }
         } : undefined}
         activePanel={
           openPath && editFormat === "html"
@@ -4340,7 +4346,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                     返回单页
                   </button>
                 </div>
-                <div className="ed-multi-page-grid">
+                <div className={`ed-multi-page-grid${multiPageData.pages.length === 1 ? " is-single-card" : ""}`}>
                   {multiPageData.pages.map((pg) => {
                     const scaledW = Math.round(pg.width * zoom);
                     const scaledH = Math.round(pg.height * zoom);
@@ -4361,7 +4367,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                           const nextZ = computeAdaptivePageZoom(hostW, geo.width, "single");
                           setZoom(nextZ);
                           window.requestAnimationFrame(() => {
-                            paperRef.current?.scrollTo({ top: Math.max(0, pg.top * nextZ), behavior: "smooth" });
+                            window.requestAnimationFrame(() => {
+                              paperRef.current?.scrollTo({ top: Math.max(0, pg.top * nextZ), behavior: "smooth" });
+                            });
                           });
                         }}
                       >
