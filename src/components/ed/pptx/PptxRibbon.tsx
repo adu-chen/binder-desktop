@@ -880,7 +880,7 @@ export function PptxRibbon({
             data-testid="pptx-toggle-notes-btn"
             aria-pressed={notesOpen}
             aria-label="演讲者备注抽屉"
-            title="展开或收起演讲者备注抽屉"
+            title="显示或隐藏演讲者备注"
             onClick={onToggleNotes}
           >
             <ToolIcon name="notes" size={15} />
@@ -904,7 +904,7 @@ export function PptxRibbon({
             data-testid="pptx-toggle-inspector-btn"
             aria-pressed={rightDrawerMode === "properties"}
             aria-label="右侧属性检查器"
-            title="展开或收起右侧属性检查器"
+            title="显示或隐藏右侧属性检查器"
             onClick={() =>
               onRightDrawerModeChange(rightDrawerMode === "properties" ? "closed" : "properties")
             }
@@ -913,7 +913,7 @@ export function PptxRibbon({
           </button>
           <button
             type="button"
-            className={`ed-rb-icon-btn${!ribbonCollapsed ? " active" : ""}`}
+            className="ed-rb-icon-btn"
             data-testid="pptx-ribbon-pin-btn"
             aria-pressed={!ribbonCollapsed}
             aria-label={ribbonCollapsed ? "展开功能区" : "折叠功能区"}
@@ -2272,7 +2272,7 @@ export function PptxRibbon({
                   onClick={onToggleNotes}
                 >
                   <ToolIcon name="notes" size={20} />
-                  <span>{notesOpen ? "收起备注" : "展开备注"}</span>
+                  <span>{notesOpen ? "隐藏备注" : "显示备注"}</span>
                 </button>
               </RibbonGroup>
             </>

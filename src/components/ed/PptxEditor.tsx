@@ -88,8 +88,8 @@ export function PptxEditor({ path }: { path: string }) {
   const [chartModalOpen, setChartModalOpen] = useState(false);
   const [activeRibbonTab, setActiveRibbonTab] = useState<PptxRibbonTab | PptxContextTab>("home");
   const [leftRailMode, setLeftRailMode] = useState<PptxLeftRailMode>("thumbnails");
-  const [rightDrawerMode, setRightDrawerMode] = useState<PptxRightDrawerMode>("properties");
-  const [notesOpen, setNotesOpen] = useState(true);
+  const [rightDrawerMode, setRightDrawerMode] = useState<PptxRightDrawerMode>("closed");
+  const [notesOpen, setNotesOpen] = useState(false);
   const [showRulers, setShowRulers] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
   const [findReplaceOpen, setFindReplaceOpen] = useState(false);

@@ -4175,6 +4175,8 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
           <PptxEditor path="deck.draft.pptx" />
         </>,
       );
+      // 面板默认全部关闭：经工具栏右上角开关显式打开属性检查器与演讲者备注
+      fireEvent.click(await screen.findByTestId("pptx-toggle-inspector-btn"));
       const textarea = await screen.findByLabelText("编辑 标题 1");
       expect((textarea as HTMLTextAreaElement).value).toBe("原始幻灯片标题");
       expect(promoteSpy).toHaveBeenCalledWith("sess-pptx-1", "deck.draft.pptx");
@@ -4202,6 +4204,10 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
       });
 
       // F5 表格单元格 & 图表双写数据点编辑
+      // 备注默认隐藏（非收起）：打开前抽屉不在 DOM 中
+      expect(screen.queryByTestId("pptx-notes-drawer")).toBeNull();
+      fireEvent.click(screen.getByTestId("pptx-toggle-notes-btn"));
+
       fireEvent.change(screen.getByLabelText("单元格文本"), { target: { value: "Q4营收" } });
       fireEvent.click(screen.getByRole("button", { name: "更新单元格" }));
       await waitFor(() => {

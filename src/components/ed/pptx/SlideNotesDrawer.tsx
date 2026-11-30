@@ -13,7 +13,7 @@ export function SlideNotesDrawer({
   onToggle: () => void;
   onCommitOps: (ops: PptxOp[]) => void;
 }) {
-  if (!activeProjSlide) return null;
+  if (!open || !activeProjSlide) return null;
   const notesText = activeProjSlide.notesText ?? "";
 
   return (
@@ -49,7 +49,7 @@ export function SlideNotesDrawer({
           onClick={onToggle}
           style={{ fontSize: "11px", padding: "1px 6px" }}
         >
-          {open ? "收起" : "展开"}
+          关闭
         </button>
       </div>
       {open && (
