@@ -157,7 +157,7 @@ export const CONTENT_WIDTH_OPTIONS: Array<{ value: ContentWidth; label: string; 
 ];
 export const DEFAULT_CONTENT_WIDTH = 720;
 
-export type TextDirectionMode = "horizontal" | "vertical-rl" | "vertical-lr";
+export type TextDirectionMode = "lrTb" | "tbRl" | "tbRlV" | "btLr" | "horizontal" | "vertical-rl" | "vertical-lr";
 export type PageBorderStyle = "none" | "solid" | "double" | "dashed" | "dotted" | "shadow";
 export interface PageBorderSides {
   top: boolean;
@@ -247,7 +247,15 @@ function loadPrefs(path: string): EdViewPrefs {
     if (typeof p.showGridlines === "boolean") base.showGridlines = p.showGridlines;
     if (typeof p.showFormattingMarks === "boolean") base.showFormattingMarks = p.showFormattingMarks;
     if (typeof p.darkPage === "boolean") base.darkPage = p.darkPage;
-    if (p.textDirection === "horizontal" || p.textDirection === "vertical-rl" || p.textDirection === "vertical-lr") {
+    if (
+      p.textDirection === "lrTb"
+      || p.textDirection === "tbRl"
+      || p.textDirection === "tbRlV"
+      || p.textDirection === "btLr"
+      || p.textDirection === "horizontal"
+      || p.textDirection === "vertical-rl"
+      || p.textDirection === "vertical-lr"
+    ) {
       base.textDirection = p.textDirection;
     }
     if (

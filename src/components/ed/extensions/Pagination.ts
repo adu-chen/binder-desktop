@@ -36,6 +36,16 @@ import {
   type MeasuredBlockSnapshot,
 } from "./paginationFastPath";
 import { installProseMirrorPerf } from "./prosemirrorPerf";
+import {
+  computeVerticalBlockPlacements,
+  isVerticalTextDirection,
+  normalizeTextDirection,
+  planVerticalPageBreaks,
+  type DocTextDirection,
+  type TextFlowDirection,
+  type VerticalBlockInput,
+  type VerticalBlockPlacement,
+} from "./verticalTextLayout";
 
 export type { PageBreak, PageBreakKind, PageBreakPlan } from "../../../documentLayout/editorAdapter";
 
@@ -262,6 +272,7 @@ interface PaginationState {
   error: string | null;
   enabled: boolean;
   plan: PageBreakPlan;
+  verticalBlocks: VerticalBlockPlacement[];
   decorations: DecorationSet;
   /** 同一帧内撤下段内 widget 读取真实可见自然行；Block 页缝继续保留。 */
   measuringNaturalLines: boolean;
@@ -278,13 +289,14 @@ interface PaginationMeta {
   failed?: string;
   enabled?: boolean;
   plan?: PageBreakPlan;
+  verticalBlocks?: VerticalBlockPlacement[];
   /** 几何变更（纸张/方向切换）：更新 CSS 变量并强制下轮重测。 */
   geometryChanged?: boolean;
   /** 新文档已装载：即使几何相同，也必须丢弃上一文档的分页方案并重新测量。 */
   layoutReset?: boolean;
   /** 本轮分页测量已收敛；供 Editor 按当前 loadSeq 揭示 BDocx。 */
   settled?: boolean;
-  /** 仅供同步测量事务：true 时 DecorationSet 暂时排除 paragraph-line 页缝。 */
+  /** 仅供同步测量事务：true 时 DecorationSet 暂时排除 paragraph-line 页缝与竖排位移装饰。 */
   measuringNaturalLines?: boolean;
 }
 
@@ -428,12 +440,25 @@ function buildDecorations(
   doc: PMNode,
   plan: PageBreakPlan,
   measuringNaturalLines = false,
+  verticalBlocks: readonly VerticalBlockPlacement[] = [],
 ): DecorationSet {
   const decos: Decoration[] = [];
   if(!measuringNaturalLines) for(const placement of plan.placements??[]) {
     if(placement.from<0||placement.to>doc.content.size||placement.to<=placement.from)continue;
     const attrs={style:placement.inline?`position:relative;left:${placement.dx}px;top:${placement.dy}px`:`transform:translate(${placement.dx}px,${placement.dy}px)`};
     decos.push(placement.inline?Decoration.inline(placement.from,placement.to,attrs):Decoration.node(placement.from,placement.to,attrs));
+  }
+  if (!measuringNaturalLines && verticalBlocks.length > 0) {
+    for (const vb of verticalBlocks) {
+      if (vb.from < 0 || vb.to > doc.content.size || vb.to <= vb.from) continue;
+      const cls = `rm-vert-block rm-vert-${vb.mode}${vb.firstOnPage ? " rm-vert-first" : ""}`;
+      decos.push(
+        Decoration.node(vb.from, vb.to, {
+          class: cls,
+          style: `--rm-vert-h:${vb.lineLenPx}px;--rm-vert-dx:${vb.dx}px;--rm-vert-dy:${vb.dy}px;--rm-vert-mb:${vb.marginBottomPx}px;`,
+        }),
+      );
+    }
   }
   plan.breaks.forEach((brk, ord) => {
     if (!shouldRenderPageBreak(brk, measuringNaturalLines)) return;
@@ -1449,6 +1474,117 @@ function measurePaginationPlan(
   return result;
 }
 
+/**
+ * 竖排文字方向分页测量（移植自 GenOffice `verticalTextSpecs` 横测竖摆方案）：
+ * 在 `.rm-measuring-vertical` 下按 `lineLenPx`（= 纸张正文高度）水平测量每个块的流高度（即竖排列宽），
+ * 按 `fillWidthPx`（= 纸张正文宽度）切分多页，再为每页块生成 `rm-vert-block` 竖排位移与负底边距规格。
+ */
+function measureVerticalPaginationPlan(
+  view: EditorView,
+  geo: PageGeometry,
+  mode: TextFlowDirection,
+  metadata?: DocumentLayoutMetadata,
+): { plan: PageBreakPlan; verticalBlocks: VerticalBlockPlacement[] } {
+  const doc = view.state.doc;
+  const scale = rectScale(view);
+  const leftMargin = geo.margins?.left ?? geo.marginX;
+  const rightMargin = geo.margins?.right ?? geo.marginX;
+  const topMargin = geo.margins?.top ?? geo.marginY;
+  const bottomMargin = geo.margins?.bottom ?? geo.marginY;
+  const lineLenPx = Math.max(200, geo.height - topMargin - bottomMargin);
+  const fillWidthPx = Math.max(200, geo.width - leftMargin - rightMargin);
+
+  const flat = flattenBlocks(doc);
+  const blockInputs: VerticalBlockInput[] = [];
+  for (const { node, pos } of flat) {
+    const dom = view.nodeDOM(pos);
+    let height = 24;
+    if (dom instanceof HTMLElement) {
+      const rect = dom.getBoundingClientRect();
+      const cs = window.getComputedStyle(dom);
+      const mt = parseFloat(cs.marginTop) || 0;
+      const mb = parseFloat(cs.marginBottom) || 0;
+      const measured = rect.height / scale + mt + mb;
+      if (Number.isFinite(measured) && measured > 1) {
+        height = measured;
+      }
+    }
+    const breakBefore = Boolean(node.attrs?.pageBreakBefore);
+    const breakAfter =
+      (node.type.name === "coverPage" && Boolean(node.attrs?.breakAfter))
+      || (node.type.name === "tocBlock" && Boolean(node.attrs?.breakAfter))
+      || (node.type.name === "horizontalRule" && node.attrs?.dataPageBreak === "1");
+    blockInputs.push({
+      from: pos,
+      to: pos + node.nodeSize,
+      height,
+      breakBefore,
+      breakAfter,
+    });
+  }
+
+  const breakPositions = planVerticalPageBreaks(blockInputs, fillWidthPx);
+  const verticalBlocks = computeVerticalBlockPlacements(blockInputs, breakPositions, {
+    mode,
+    lineLenPx,
+    fillWidthPx,
+  });
+
+  const breaks: PageBreak[] = breakPositions.map((pos, idx) => ({
+    id: `vbrk-${idx + 1}-${pos}`,
+    pos,
+    fill: 0,
+    compression: 0,
+    kind: "block",
+  }));
+
+  // 复用文档布局元数据生成真实物理页框（含页眉/页脚/水印/页边距），页数与竖排断点一一对应。
+  const pageCount = Math.max(1, breaks.length + 1);
+  let pages: PageFrame[] | undefined;
+  if (metadata) {
+    const framePlanner = createPaginationFlowPlanner(lineLenPx, metadata);
+    for (let p = 0; p < pageCount; p += 1) {
+      framePlanner.append({
+        blockPos: p,
+        endPos: p + 1,
+        kind: "atomic",
+        breakBefore: p > 0,
+        fragments: [{ pos: p, height: Math.max(10, lineLenPx - 4), kind: "block", blockPos: p, lineIndex: 0, lineCount: 1 }],
+      });
+    }
+    pages = framePlanner.finish().pages?.slice(0, pageCount);
+  } else {
+    pages = Array.from({ length: pageCount }, (_, i) => ({
+      index: i,
+      section: 0,
+      number: i + 1,
+      displayNumber: String(i + 1),
+      isFirstInSection: i === 0,
+      width: geo.width,
+      height: geo.height,
+      left: leftMargin,
+      right: rightMargin,
+      top: topMargin,
+      bottom: bottomMargin,
+      headerDistance: 36,
+      footerDistance: 36,
+      header: null,
+      footer: null,
+      slice: { start: i * lineLenPx, end: (i + 1) * lineLenPx, section: 0, fill: 0 },
+    }));
+  }
+
+  return {
+    plan: {
+      breaks,
+      lastFill: 0,
+      lastCompression: 0,
+      pages,
+    },
+    verticalBlocks,
+  };
+}
+
 /** 把几何写为编辑器 CSS 变量（TS 值为单一来源，CSS 消费）。 */
 function applyGeometryVars(dom: HTMLElement, geo: PageGeometry) {
   dom.style.setProperty("--rm-page-width", `${geo.width}px`);
@@ -1462,12 +1598,17 @@ function applyGeometryVars(dom: HTMLElement, geo: PageGeometry) {
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
     pagination: {
-      /** 同步纸张与分节，只有装载文档才重置已显示的计划。 */
-      syncPaginationLayout: (enabled: boolean, geo?: PageGeometry, layout?: DocumentLayoutMetadata, options?: { reset?: boolean; retry?: boolean }) => ReturnType;
+      /** 同步纸张、分节与文字方向，只有装载文档或方向切换才重置已显示的计划。 */
+      syncPaginationLayout: (
+        enabled: boolean,
+        geo?: PageGeometry,
+        layout?: DocumentLayoutMetadata,
+        options?: { reset?: boolean; retry?: boolean; textDirection?: DocTextDirection },
+      ) => ReturnType;
     };
   }
   interface Storage {
-    pagination: { geometry: PageGeometry; layout?: DocumentLayoutMetadata };
+    pagination: { geometry: PageGeometry; layout?: DocumentLayoutMetadata; textDirection: DocTextDirection };
   }
 }
 
@@ -1487,7 +1628,11 @@ export const PaginationExtension = Extension.create({
   name: "pagination",
 
   addStorage() {
-    return { geometry: PAGE_GEOMETRY, layout: undefined as DocumentLayoutMetadata | undefined };
+    return {
+      geometry: PAGE_GEOMETRY,
+      layout: undefined as DocumentLayoutMetadata | undefined,
+      textDirection: "lrTb" as DocTextDirection,
+    };
   },
 
   onCreate() {
@@ -1497,7 +1642,12 @@ export const PaginationExtension = Extension.create({
   addCommands() {
     return {
       syncPaginationLayout:
-        (enabled: boolean, geo?: PageGeometry, layout?: DocumentLayoutMetadata, options: { reset?: boolean; retry?: boolean } = { reset: true }) =>
+        (
+          enabled: boolean,
+          geo?: PageGeometry,
+          layout?: DocumentLayoutMetadata,
+          options: { reset?: boolean; retry?: boolean; textDirection?: DocTextDirection } = { reset: true },
+        ) =>
         ({ view, tr, dispatch }) => {
           const current = paginationKey.getState(view.state);
           const signature = (metadata?: DocumentLayoutMetadata) => metadata && JSON.stringify([
@@ -1513,12 +1663,18 @@ export const PaginationExtension = Extension.create({
             }),
           ]);
           const before = this.storage.layout;
+          const nextDir = options.textDirection !== undefined
+            ? normalizeTextDirection(options.textDirection)
+            : this.storage.textDirection;
+          const dirChanged = nextDir !== this.storage.textDirection;
           const paperChanged = geo ? !samePageGeometry(this.storage.geometry, geo) : false;
-          const geometryChanged = paperChanged || signature(layout) !== signature(before);
+          const geometryChanged = paperChanged || dirChanged || signature(layout) !== signature(before);
           if (!dispatch) return true;
           this.storage.layout = layout;
-          if (current?.enabled === enabled && !geometryChanged && !options.reset && !options.retry) return true;
-          if (current?.enabled && enabled && !paperChanged && !options.reset && !options.retry &&
+          this.storage.textDirection = nextDir;
+          const forceReset = options.reset === true || dirChanged;
+          if (current?.enabled === enabled && !geometryChanged && !forceReset && !options.retry) return true;
+          if (current?.enabled && enabled && !paperChanged && !forceReset && !options.retry &&
               !view.composing && current.settledRevision === current.measureRevision && before && layout) {
             const normBefore = normalizeEditorLayoutMetadata(before);
             const normLayout = normalizeEditorLayoutMetadata(layout);
@@ -1537,14 +1693,14 @@ export const PaginationExtension = Extension.create({
             dom.style.setProperty("--rm-doc-font-size",`${t.fontSizePt}pt`);dom.style.setProperty("--rm-doc-line-height",line);dom.style.setProperty("--rm-doc-color",t.color);
             dom.style.setProperty("--rm-doc-space-before",`${t.spaceBeforeTwips/15}px`);dom.style.setProperty("--rm-doc-space-after",`${t.spaceAfterTwips/15}px`);
           } else for(const name of ["font","font-size","line-height","color","space-before","space-after"])dom.style.removeProperty(`--rm-doc-${name}`);
-          if (geo && (geometryChanged || options.reset)) {
+          if (geo && (geometryChanged || forceReset)) {
             this.storage.geometry = geo;
-            if (options.reset || !current?.plan.pages?.length) applyGeometryVars(view.dom as HTMLElement, geo);
+            if (forceReset || !current?.plan.pages?.length) applyGeometryVars(view.dom as HTMLElement, geo);
           }
           tr.setMeta(paginationKey, {
             enabled,
             geometryChanged: geometryChanged || options.retry === true,
-            layoutReset: options.reset === true,
+            layoutReset: forceReset,
           } as PaginationMeta).setMeta("addToHistory", false);
           dispatch(tr);
           if (viewportAnchor) restoreViewportAnchor(view, viewportAnchor);
@@ -1567,6 +1723,7 @@ export const PaginationExtension = Extension.create({
             error: null,
             enabled: false,
             plan: EMPTY_PLAN,
+            verticalBlocks: [],
             decorations: DecorationSet.empty,
             measuringNaturalLines: false,
             measureRevision: 0,
@@ -1576,11 +1733,20 @@ export const PaginationExtension = Extension.create({
             const meta = tr.getMeta(paginationKey) as PaginationMeta | undefined;
             let enabled = prev.enabled;
             let plan = prev.plan;
+            let verticalBlocks = prev.verticalBlocks;
             const measuringNaturalLines = meta?.measuringNaturalLines ?? prev.measuringNaturalLines;
             const measurementModeChanged = measuringNaturalLines !== prev.measuringNaturalLines;
             if (meta?.enabled !== undefined) enabled = meta.enabled;
             if (meta?.plan !== undefined) plan = meta.plan;
             else if (tr.docChanged) plan = mapPageBreakPlan(prev.plan, tr);
+            if (meta?.verticalBlocks !== undefined) verticalBlocks = meta.verticalBlocks;
+            else if (tr.docChanged && prev.verticalBlocks.length > 0) {
+              verticalBlocks = prev.verticalBlocks.map((vb) => ({
+                ...vb,
+                from: tr.mapping.map(vb.from),
+                to: tr.mapping.map(vb.to),
+              }));
+            }
             const requestedDelay = paginationMeasureDelay({
               wasEnabled: prev.enabled,
               enabled,
@@ -1592,13 +1758,14 @@ export const PaginationExtension = Extension.create({
             const measureDelay = requestedDelay ?? prev.measureDelay;
             const settledRevision = meta?.settled ? measureRevision : prev.settledRevision;
             const error = requestedDelay !== null ? null : meta?.failed ?? prev.error;
-            if (meta?.failed) return { ...prev, error, plan: EMPTY_PLAN, decorations: DecorationSet.empty, measuringNaturalLines: false };
+            if (meta?.failed) return { ...prev, error, plan: EMPTY_PLAN, verticalBlocks: [], decorations: DecorationSet.empty, measuringNaturalLines: false };
             if (!enabled) {
               // 关闭：复位所有分页缝 + end-fill，无残留。
               return {
                 error,
                 enabled,
                 plan: EMPTY_PLAN,
+                verticalBlocks: [],
                 decorations: DecorationSet.empty,
                 measuringNaturalLines: false,
                 measureRevision,
@@ -1606,12 +1773,13 @@ export const PaginationExtension = Extension.create({
                 settledRevision,
               };
             }
-            // 新文档必须清空上一文档 plan；纸张变化则保留旧断点到即时结算，避免先撤缝再加缝。
+            // 新文档或文字方向切换必须清空上一计划；纸张变化则保留旧断点到即时结算，避免先撤缝再加缝。
             if (meta?.layoutReset) {
               return {
                 error,
                 enabled,
                 plan: EMPTY_PLAN,
+                verticalBlocks: [],
                 decorations: DecorationSet.empty,
                 measuringNaturalLines: false,
                 measureRevision,
@@ -1619,15 +1787,16 @@ export const PaginationExtension = Extension.create({
                 settledRevision,
               };
             }
-            // 同步自然行测量会暂时撤下 paragraph-line widget；最终 plan 与测量模式在同一事务恢复。
-            // 普通结算仍仅在断点结构变化时重建，fill 继续走稳定 DOM CSS 变量。
-            if (meta?.plan !== undefined || measurementModeChanged) {
+            // 同步自然行测量会暂时撤下 paragraph-line widget 与竖排变换装饰；最终 plan 与测量模式在同一事务恢复。
+            if (meta?.plan !== undefined || meta?.verticalBlocks !== undefined || measurementModeChanged) {
+              const verticalChanged = meta?.verticalBlocks !== undefined;
               return {
                 error,
                 enabled,
                 plan,
-                decorations: measurementModeChanged || shouldRebuildPageGapDecorations(prev.plan, plan)
-                  ? buildDecorations(newState.doc, plan, measuringNaturalLines)
+                verticalBlocks,
+                decorations: measurementModeChanged || verticalChanged || shouldRebuildPageGapDecorations(prev.plan, plan)
+                  ? buildDecorations(newState.doc, plan, measuringNaturalLines, verticalBlocks)
                   : prev.decorations,
                 measuringNaturalLines,
                 measureRevision,
@@ -1642,9 +1811,10 @@ export const PaginationExtension = Extension.create({
               error,
               enabled,
               plan,
+              verticalBlocks,
               // 输入事务先映射 widget，下一测量帧按当前正文结算。
               decorations: tr.docChanged && plan.breaks.length !== prev.plan.breaks.length
-                ? buildDecorations(newState.doc, plan, measuringNaturalLines)
+                ? buildDecorations(newState.doc, plan, measuringNaturalLines, verticalBlocks)
                 : mappedDecorations,
               measuringNaturalLines,
               measureRevision,
@@ -1772,6 +1942,7 @@ export const PaginationExtension = Extension.create({
               view.state.tr
                 .setMeta(paginationKey, {
                   plan: next,
+                  verticalBlocks: [],
                   settled: true,
                   measuringNaturalLines: false,
                 } as PaginationMeta)
@@ -1790,11 +1961,17 @@ export const PaginationExtension = Extension.create({
                 if (destroyed || isComposing || view.composing || epoch !== measureEpoch) return;
                 const beforeMeasure = paginationKey.getState(view.state);
                 if (!beforeMeasure?.enabled) return;
-                const hasParagraphGaps = Boolean(beforeMeasure.plan.placements?.length) || beforeMeasure.plan.breaks.some(
-                  (pageBreak) => pageBreak.kind === "paragraph-line",
-                );
+                const textDir = ext.storage.textDirection;
+                const isVertical = isVerticalTextDirection(textDir);
+                const hasParagraphGaps =
+                  isVertical
+                  || Boolean(beforeMeasure.verticalBlocks.length)
+                  || Boolean(beforeMeasure.plan.placements?.length)
+                  || beforeMeasure.plan.breaks.some(
+                    (pageBreak) => pageBreak.kind === "paragraph-line",
+                  );
                 if (hasParagraphGaps) {
-                  // 同一 rAF 回调内先撤下段内 widget、强制读取真实可见行盒、再恢复最终 plan。
+                  // 同一 rAF 回调内先撤下段内 widget 与竖排变换装饰、强制读取真实可见行盒、再恢复最终 plan。
                   // 浏览器在回调返回前不会绘制中间态；Block 页缝始终保留，物理分页未被关闭。
                   preMeasurementAnchor = captureViewportAnchor(view);
                   view.dispatch(
@@ -1804,6 +1981,42 @@ export const PaginationExtension = Extension.create({
                   );
                 }
                 if(run.state!=="Measuring")run.advance(epoch, "Measuring");
+                if (isVertical) {
+                  const geo = ext.storage.geometry;
+                  const topM = geo.margins?.top ?? geo.marginY;
+                  const bottomM = geo.margins?.bottom ?? geo.marginY;
+                  const lineLenPx = Math.max(200, geo.height - topM - bottomM);
+                  const dom = view.dom as HTMLElement;
+                  let verticalResult: { plan: PageBreakPlan; verticalBlocks: VerticalBlockPlacement[] };
+                  dom.style.setProperty("--rm-vert-measure-w", `${lineLenPx}px`);
+                  dom.classList.add("rm-measuring-vertical");
+                  try {
+                    verticalResult = measureVerticalPaginationPlan(
+                      view,
+                      geo,
+                      textDir,
+                      normalizeEditorLayoutMetadata(ext.storage.layout),
+                    );
+                  } finally {
+                    dom.classList.remove("rm-measuring-vertical");
+                    dom.style.removeProperty("--rm-vert-measure-w");
+                  }
+                  run.advance(epoch, "Stable");
+                  view.dispatch(
+                    view.state.tr
+                      .setMeta(paginationKey, {
+                        plan: verticalResult.plan,
+                        verticalBlocks: verticalResult.verticalBlocks,
+                        settled: true,
+                        measuringNaturalLines: false,
+                      } as PaginationMeta)
+                      .setMeta("addToHistory", false),
+                  );
+                  if (preMeasurementAnchor && !destroyed && epoch === measureEpoch) {
+                    restoreViewportAnchor(view, preMeasurementAnchor);
+                  }
+                  return;
+                }
                 const budget = pageContentHeight(ext.storage.geometry);
                 const nextPlan = measurePaginationPlan(
                   view,
@@ -1921,6 +2134,7 @@ export const PaginationExtension = Extension.create({
               }
               if (st?.enabled && st.measureRevision !== previous?.measureRevision) {
                 if (
+                  !isVerticalTextDirection(ext.storage.textDirection) &&
                   view.state.doc !== previousState.doc &&
                   st.lastInlineEditIndex != null &&
                   st.lastInlineEditIndex < view.state.doc.childCount

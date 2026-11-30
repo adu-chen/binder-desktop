@@ -5398,12 +5398,22 @@ export function EditorToolbar({
                                 <div className="ed-rb-menu-list ed-pgnum-dock-menu" role="menu" aria-label="文字方向">
                                   {(
                                     [
-                                      { value: "horizontal", label: "水平", hint: "常规横排" },
-                                      { value: "vertical-rl", label: "垂直（从右向左）", hint: "古籍/传统竖排" },
-                                      { value: "vertical-lr", label: "垂直（从左向右）", hint: "现代竖排" },
+                                      { value: "lrTb", label: "水平", hint: "常规横排" },
+                                      { value: "tbRl", label: "垂直", hint: "中文直立 · 右→左" },
+                                      { value: "tbRlV", label: "旋转 90°", hint: "全部顺时针旋转" },
+                                      { value: "btLr", label: "旋转 270°", hint: "全部逆时针旋转" },
                                     ] as const
                                   ).map((opt) => {
-                                    const active = (viewPrefs?.textDirection ?? "horizontal") === opt.value;
+                                    const rawDir = viewPrefs?.textDirection;
+                                    const curDir =
+                                      rawDir === "tbRl" || rawDir === "vertical-rl"
+                                        ? "tbRl"
+                                        : rawDir === "tbRlV"
+                                          ? "tbRlV"
+                                          : rawDir === "btLr" || rawDir === "vertical-lr"
+                                            ? "btLr"
+                                            : "lrTb";
+                                    const active = curDir === opt.value;
                                     return (
                                       <button
                                         key={opt.value}
