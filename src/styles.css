@@ -1981,11 +1981,22 @@ button.docx-toc-line:hover .docx-toc-text { text-decoration: underline; }
 .editor-paper.ed-show-pilcrow .ProseMirror h1::after,
 .editor-paper.ed-show-pilcrow .ProseMirror h2::after,
 .editor-paper.ed-show-pilcrow .ProseMirror h3::after,
-.editor-paper.ed-show-pilcrow .ProseMirror h4::after {
+.editor-paper.ed-show-pilcrow .ProseMirror h4::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h5::after,
+.editor-paper.ed-show-pilcrow .ProseMirror h6::after {
   content: " ¶";
-  color: var(--ink-5);
+  color: var(--ink-5, #94a3b8);
   font-family: var(--font-mono);
   font-size: 0.78em;
+  pointer-events: none;
+  user-select: none;
+}
+.editor-paper.ed-show-pilcrow .ProseMirror br:not(.ProseMirror-trailingBreak)::before {
+  content: "↵";
+  color: var(--ink-5, #94a3b8);
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  margin-right: 1px;
   pointer-events: none;
   user-select: none;
 }
@@ -10397,4 +10408,15 @@ div[data-type="callout"].ProseMirror-selectednode {
   max-width: 100%;
   height: auto;
   display: block;
+}
+
+/* 段首缩进下拉面板 */
+.ed-rb-indent-pop {
+  min-width: 236px;
+}
+.ed-rb-indent-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px 2px;
 }

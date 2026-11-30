@@ -3,12 +3,15 @@ import type { Editor } from "@tiptap/react";
 import { NodeSelection } from "@tiptap/pm/state";
 import { encodeFnPlotAlt } from "./extensions/ResizableImage";
 import {
+  CANVAS_BG_PRESETS,
   CONTENT_WIDTH_OPTIONS,
   DEFAULT_CONTENT_WIDTH,
   MARGIN_PRESETS,
   marginPresetFromMm,
   marginPresetToMm,
   paperKindFromPageSetup,
+  setCanvasBg,
+  useCanvasBg,
   type ContentWidth,
   type EdViewPrefs,
   type MarginPreset,
@@ -1207,6 +1210,8 @@ export function EditorToolbar({
   const [formatBrush, setFormatBrush] = useState<FormatBrushSnapshot | null>(null);
   const [activeRibbon, setActiveRibbon] = useState<RibbonTab | null>(null);
   const [ribbonPinned, setRibbonPinned] = useState(false);
+  const canvasBg = useCanvasBg();
+  const canvasBgLabel = CANVAS_BG_PRESETS.find((p) => p.hex.toUpperCase() === canvasBg.toUpperCase())?.label ?? canvasBg;
   const [textToolsOpen, setTextToolsOpen] = useState(false);
   const [colorPop, setColorPop] = useState<RibbonColorPop | null>(null);
   const [formulaLatex, setFormulaLatex] = useState("E = mc^2");
@@ -3890,16 +3895,145 @@ export function EditorToolbar({
                                   </div>
                                 </div>
                               </RibbonMenu>
-                              <RibbonIconButton
-                                icon="firstIndent"
-                                title="首行缩进 2字符"
-                                active={currentTextIndent === "2em" || currentTextIndent === "24pt"}
-                                onClick={() => updateCurrentBlockFormatting({
-                                  textIndent: currentTextIndent === "2em" || currentTextIndent === "24pt" ? null : "2em",
-                                })}
-                              />
+                              <span className="ed-rb-split">
+                                <RibbonIconButton
+                                  icon="firstIndent"
+                                  title="首行缩进 2字符"
+                                  active={currentTextIndent === "2em" || currentTextIndent === "24pt"}
+                                  onClick={() => updateCurrentBlockFormatting({
+                                    textIndent: currentTextIndent === "2em" || currentTextIndent === "24pt" ? null : "2em",
+                                  })}
+                                />
+                                <RibbonSplitCaret title="段首缩进与悬挂缩进设置">
+                                  <div className="ed-rb-para-pop ed-rb-indent-pop" role="menu" aria-label="段首缩进选项">
+                                    <div className="ed-rb-menu-hd">段首缩进预设</div>
+                                    <div className="ed-rb-menu-list">
+                                      <button
+                                        type="button"
+                                        className={"ed-rb-menu-item" + (!currentTextIndent ? " active" : "")}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          updateCurrentBlockFormatting({ textIndent: null, marginLeft: null, marginRight: null });
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                        }}
+                                      >
+                                        <span className="ed-rb-menu-glyph">≡</span>
+                                        <span>无缩进（顶格）</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={"ed-rb-menu-item" + (currentTextIndent === "2em" || currentTextIndent === "24pt" ? " active" : "")}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          updateCurrentBlockFormatting({ textIndent: "2em" });
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                        }}
+                                      >
+                                        <span className="ed-rb-menu-glyph">⇥</span>
+                                        <span>首行缩进 2 字符（正文标准）</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={"ed-rb-menu-item" + (currentTextIndent === "4em" ? " active" : "")}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          updateCurrentBlockFormatting({ textIndent: "4em" });
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                        }}
+                                      >
+                                        <span className="ed-rb-menu-glyph">⇥</span>
+                                        <span>首行缩进 4 字符</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={"ed-rb-menu-item" + (currentTextIndent === "-2em" ? " active" : "")}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          updateCurrentBlockFormatting({ marginLeft: "2em", textIndent: "-2em" });
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                        }}
+                                      >
+                                        <span className="ed-rb-menu-glyph">⇤</span>
+                                        <span>悬挂缩进 2 字符（文献标准）</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={"ed-rb-menu-item" + (currentTextIndent === "-4em" ? " active" : "")}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          updateCurrentBlockFormatting({ marginLeft: "4em", textIndent: "-4em" });
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                        }}
+                                      >
+                                        <span className="ed-rb-menu-glyph">⇤</span>
+                                        <span>悬挂缩进 4 字符</span>
+                                      </button>
+                                    </div>
+                                    <div className="ed-rb-menu-sep" />
+                                    <div className="ed-rb-menu-hd">自定义缩进量（字符）</div>
+                                    <div className="ed-rb-indent-row">
+                                      <select
+                                        className="ed-hf-rich-select"
+                                        aria-label="段首缩进模式"
+                                        value={
+                                          currentTextIndent.startsWith("-")
+                                            ? "hanging"
+                                            : currentTextIndent
+                                              ? "firstLine"
+                                              : "none"
+                                        }
+                                        onChange={(e) => {
+                                          const mode = e.target.value;
+                                          const absVal = Math.max(0.5, Math.abs(Number.parseFloat(currentTextIndent) || 2));
+                                          if (mode === "none") {
+                                            updateCurrentBlockFormatting({ textIndent: null });
+                                          } else if (mode === "firstLine") {
+                                            updateCurrentBlockFormatting({ textIndent: `${absVal}em` });
+                                          } else {
+                                            updateCurrentBlockFormatting({ marginLeft: `${absVal}em`, textIndent: `-${absVal}em` });
+                                          }
+                                        }}
+                                      >
+                                        <option value="none">无特殊缩进</option>
+                                        <option value="firstLine">首行缩进</option>
+                                        <option value="hanging">悬挂缩进</option>
+                                      </select>
+                                      <input
+                                        type="number"
+                                        aria-label="段首缩进字符数"
+                                        className="ed-rb-input ed-rb-input-xs"
+                                        style={{ width: 56 }}
+                                        min={0}
+                                        max={10}
+                                        step={0.5}
+                                        value={currentTextIndent ? Math.abs(Number.parseFloat(currentTextIndent) || 0) : 0}
+                                        onChange={(e) => {
+                                          const n = Number(e.target.value);
+                                          if (!Number.isFinite(n) || n < 0 || n > 10) return;
+                                          if (n === 0) {
+                                            updateCurrentBlockFormatting({ textIndent: null });
+                                          } else if (currentTextIndent.startsWith("-")) {
+                                            updateCurrentBlockFormatting({ marginLeft: `${n}em`, textIndent: `-${n}em` });
+                                          } else {
+                                            updateCurrentBlockFormatting({ textIndent: `${n}em` });
+                                          }
+                                        }}
+                                      />
+                                      <span style={{ fontSize: 11, color: "var(--ink-4)" }}>字符</span>
+                                    </div>
+                                  </div>
+                                </RibbonSplitCaret>
+                              </span>
                               <RibbonIconButton icon="outdent" title="减少段落缩进" onClick={() => adjustParagraphIndent(-21)} />
                               <RibbonIconButton icon="indent" title="增加段落缩进" onClick={() => adjustParagraphIndent(21)} />
+                              {onUpdateViewPrefs && (
+                                <RibbonIconButton
+                                  icon="marks"
+                                  title="显示 / 隐藏分段符与软换行符 ¶"
+                                  active={Boolean(viewPrefs?.showFormattingMarks)}
+                                  onClick={() => onUpdateViewPrefs({ showFormattingMarks: !viewPrefs?.showFormattingMarks })}
+                                />
+                              )}
                             </>
                           )}
                           <RibbonIconButton icon="quote" title="引用" active={isEdCommandActive(editor, "blockquote")} onClick={() => runEdCommand(editor, "blockquote")} />
@@ -5498,6 +5632,52 @@ export function EditorToolbar({
                         </div>
                       </RibbonGroup>
                     )}
+                    <RibbonGroup label="画布背景" ariaLabel="画布背景色（全局视图偏好）">
+                      <div className="ed-rb-row">
+                        <RibbonSplitCaret
+                          title="修改编辑器与预览画布背景色（全局共享，不写入文档）"
+                          ariaLabel="画布背景色"
+                          summaryClassName="ed-rb-combo-trigger"
+                          summaryStyle={{ width: 108 }}
+                          summaryText={`画布：${canvasBgLabel} ▾`}
+                        >
+                          <div className="ed-rb-wm-pop" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 196 }}>
+                            <div className="ed-rb-menu-list" role="menu" aria-label="画布背景预设">
+                              {CANVAS_BG_PRESETS.map((p) => {
+                                const active = p.hex.toUpperCase() === canvasBg.toUpperCase();
+                                return (
+                                  <button
+                                    key={p.hex}
+                                    type="button"
+                                    className={"ed-rb-menu-item" + (active ? " active" : "")}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={(e) => {
+                                      setCanvasBg(p.hex);
+                                      e.currentTarget.closest("details")?.removeAttribute("open");
+                                    }}
+                                  >
+                                    <span className="ed-rb-dd-swatch" style={{ background: p.hex }} />
+                                    <span className="ed-rb-dd-label">{p.label}</span>
+                                    <span className="ed-rb-dd-sub">{p.hex}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <label className="ed-rb-row" style={{ gap: 6, padding: "2px 4px", fontSize: 11, color: "var(--ink-3)" }}>
+                              <span>自定义</span>
+                              <input
+                                type="color"
+                                className="ed-rb-color-input"
+                                aria-label="自定义画布背景色"
+                                value={canvasBg}
+                                onChange={(e) => setCanvasBg(e.target.value)}
+                              />
+                              <span style={{ fontFamily: "var(--font-mono)", fontSize: 10 }}>{canvasBg}</span>
+                            </label>
+                          </div>
+                        </RibbonSplitCaret>
+                      </div>
+                    </RibbonGroup>
                     <RibbonGroup label="缩放">
                       <div className="ed-rb-row">
                         <div className="ed-rb-seg" role="group" aria-label="缩放控制">

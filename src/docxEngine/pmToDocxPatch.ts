@@ -1608,11 +1608,40 @@ function serializeTabsXml(rawTabs: unknown): string {
   return items.length ? `<w:tabs>${items.join("")}</w:tabs>` : "";
 }
 
+function parseEmCharsHundredths(raw: unknown): number | null {
+  if (typeof raw !== "string") return null;
+  const m = raw.trim().toLowerCase().match(/^(-?\d+(?:\.\d+)?)\s*em$/);
+  if (!m) return null;
+  const n = Number.parseFloat(m[1]);
+  return Number.isFinite(n) && n !== 0 ? Math.round(n * 100) : null;
+}
+
+function buildIndXml(attrs: Record<string, unknown>): string {
+  const indL = parsePtToTwips(attrs.marginLeft);
+  const indR = parsePtToTwips(attrs.marginRight);
+  const indF = parsePtToTwips(attrs.textIndent);
+  if (indL === null && indR === null && indF === null) return "";
+  const l = indL !== null && indL !== 0 ? ` w:left="${Math.max(0, indL)}"` : "";
+  const r = indR !== null && indR !== 0 ? ` w:right="${Math.max(0, indR)}"` : "";
+  let f = "";
+  if (indF !== null && indF !== 0) {
+    const emChars = parseEmCharsHundredths(attrs.textIndent);
+    if (indF > 0) {
+      f = ` w:firstLine="${indF}"${emChars && emChars > 0 ? ` w:firstLineChars="${emChars}"` : ""}`;
+    } else {
+      f = ` w:hanging="${-indF}"${emChars && emChars < 0 ? ` w:hangingChars="${-emChars}"` : ""}`;
+    }
+  }
+  if (!l && !r && !f) return "";
+  return `<w:ind${l}${r}${f}/>`;
+}
+
 function buildParagraphPPr(node: JSONContent): string {
   const attrs = node.attrs ?? {};
   const tabsXml = serializeTabsXml(attrs.ooxmlTabs);
+  const nextIndXml = buildIndXml(attrs);
   if (typeof attrs.ooxmlRawPPr === "string" && attrs.ooxmlRawPPr.startsWith("<w:pPr") && !tabsXml) {
-    // 保留原 <w:pPr> 中未知 OOXML 子节点（如 w:sectPr/w:pBdr/w:rPr），但同步用户对对齐/底纹/分页控制的修改
+    // 保留原 <w:pPr> 中未知 OOXML 子节点（如 w:sectPr/w:pBdr/w:rPr），但同步用户对对齐/底纹/缩进/分页控制的修改
     let patched = attrs.ooxmlRawPPr;
     const pmAlign = typeof attrs.textAlign === "string" && attrs.textAlign ? attrs.textAlign : "left";
     const origJc = /<w:jc\b[^>]*\bw:val="([^"]+)"/.exec(patched)?.[1];
@@ -1630,6 +1659,18 @@ function buildParagraphPPr(node: JSONContent): string {
       patched = patched.replace(/<w:shd\b[^>]*\/?>/g, "");
       if (bg) {
         patched = patched.replace(/<\/w:pPr>$/, `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/></w:pPr>`);
+      }
+    }
+    const origIndMatch = /<w:ind\b[^>]*\/?>/.exec(patched)?.[0] ?? "";
+    if (nextIndXml !== origIndMatch) {
+      const hasAnyIndentAttr =
+        attrs.marginLeft !== undefined || attrs.marginRight !== undefined || attrs.textIndent !== undefined;
+      if (nextIndXml) {
+        patched = origIndMatch
+          ? patched.replace(/<w:ind\b[^>]*\/?>/, nextIndXml)
+          : patched.replace(/<\/w:pPr>$/, `${nextIndXml}</w:pPr>`);
+      } else if (hasAnyIndentAttr && origIndMatch) {
+        patched = patched.replace(/<w:ind\b[^>]*\/?>/g, "");
       }
     }
     if (attrs.keepNext === true && !patched.includes("<w:keepNext")) {
@@ -1681,14 +1722,8 @@ function buildParagraphPPr(node: JSONContent): string {
     parts.push(`<w:spacing${b}${a}${lineAttr}/>`);
   }
 
-  const indL = parsePtToTwips(attrs.marginLeft);
-  const indR = parsePtToTwips(attrs.marginRight);
-  const indF = parsePtToTwips(attrs.textIndent);
-  if (indL !== null || indR !== null || indF !== null) {
-    const l = indL !== null ? ` w:left="${Math.max(0, indL)}"` : "";
-    const r = indR !== null ? ` w:right="${Math.max(0, indR)}"` : "";
-    const f = indF !== null ? (indF >= 0 ? ` w:firstLine="${indF}"` : ` w:hanging="${-indF}"`) : "";
-    parts.push(`<w:ind${l}${r}${f}/>`);
+  if (nextIndXml) {
+    parts.push(nextIndXml);
   }
 
   if (typeof attrs.textAlign === "string" && attrs.textAlign !== "left") {

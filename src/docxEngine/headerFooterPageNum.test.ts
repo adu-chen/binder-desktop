@@ -332,4 +332,35 @@ describe("Header/Footer & Page Number persistence + Insert gallery presets", () 
     expect(docXml).toContain('<w:footerReference w:type="first"');
     expect(await outZip.file("word/footerEven.xml")?.async("string")).toContain("<w:r><w:tab/></w:r>");
   });
+
+  it("persists first-line indent (2em -> firstLineChars=200) and hanging indent (-2em) into existing ooxmlRawPPr paragraphs", async () => {
+    const baseBytes = await buildPlainDocx();
+    const pmDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: {
+            ooxmlRawPPr: '<w:pPr><w:pStyle w:val="Normal"/></w:pPr>',
+            textIndent: "2em",
+          },
+          content: [{ type: "text", text: "首行缩进两字符段落" }],
+        },
+        {
+          type: "paragraph",
+          attrs: {
+            ooxmlRawPPr: '<w:pPr><w:pStyle w:val="Normal"/></w:pPr>',
+            marginLeft: "2em",
+            textIndent: "-2em",
+          },
+          content: [{ type: "text", text: "悬挂缩进两字符段落" }],
+        },
+      ],
+    };
+    const patched = await patchDocxFromPmJson(baseBytes, pmDoc);
+    const outZip = await JSZip.loadAsync(patched.bytes);
+    const docXml = await outZip.file("word/document.xml")?.async("string");
+    expect(docXml).toContain('<w:ind w:firstLine="480" w:firstLineChars="200"/>');
+    expect(docXml).toContain('<w:ind w:left="480" w:hanging="480" w:hangingChars="200"/>');
+  });
 });
