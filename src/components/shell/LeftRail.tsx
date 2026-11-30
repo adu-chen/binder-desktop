@@ -12,8 +12,8 @@ import { WorkspaceMenu } from "./WorkspaceMenu";
  * 各面板的业务内容（文件树/记忆/知识等）才经各自 Store 投影后端（后续 PI）。
  */
 
-/** 侧栏面板；outline 是工作区内的子视图，不占模块栏。 */
-export type RailPanelId = "files" | "outline" | "memory" | "knowledge" | "templates" | "timeline";
+/** 侧栏面板；pages / outline 是工作区内的同级子视图，不占模块栏。 */
+export type RailPanelId = "files" | "pages" | "outline" | "memory" | "knowledge" | "templates" | "timeline";
 
 interface RailItem {
   id: RailPanelId;

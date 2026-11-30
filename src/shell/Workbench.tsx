@@ -11,6 +11,7 @@ import { PrvPanel } from "../components/prv/PrvPanel";
 import { TabStrip } from "../components/shell/TabStrip";
 import { useTabsStore } from "../store/tabsStore";
 import { edStore } from "../store/edStore";
+import { pptxNavStore } from "../store/pptxNavStore";
 import { Editor } from "../components/ed/Editor";
 import { PptxEditor } from "../components/ed/PptxEditor";
 import { SheetEditor } from "../components/ed/SheetEditor";
@@ -67,12 +68,24 @@ export function Workbench() {
       setEditorVisible(false);
     } else if (prev.count === 0 || activeTabId !== prev.activeId) {
       setEditorVisible(true);
+      const nextActiveTab = tabs.find((t) => t.id === activeTabId);
+      if (nextActiveTab && resolveEditorHostKind(nextActiveTab.kind) === "pptx") {
+        // 打开/切入 PPTX 演示文稿时，左侧栏自动切换至「缩略图」页签，为主画布释放视口。
+        setActivePanel("pages");
+      }
     }
     prevTabsRef.current = {
       count: tabs.length,
       activeId: activeTabId,
     };
   }, [tabs, activeTabId]);
+
+  useEffect(() => {
+    return pptxNavStore.onFocusSidebar(() => {
+      const snap = pptxNavStore.getSnapshot();
+      setActivePanel(snap?.mode === "outline" ? "outline" : "pages");
+    });
+  }, []);
   // 面板重挂键：workspace 变更即重挂 FileTree/Editor/AgentPanel，载入新项目内容。
   const wsKey = activeWorkspace?.workspaceId ?? "none";
   // 启动状态机广播监听（A-CORE-X-L-04 §5.5 · X-FORBID-007）与前端 UI 代理桥接（SYS-UI-BRIDGE）。
@@ -95,6 +108,7 @@ export function Workbench() {
       const aliasMap: Record<string, RailPanelId> = {
         ws: "files",
         files: "files",
+        pages: "pages",
         outline: "outline",
         ast: "memory",
         memory: "memory",
@@ -217,7 +231,7 @@ export function Workbench() {
     : "0px";
   // 编辑器与 Agent 同时隐藏时，侧栏独占剩余宽度；不再留下无内容轨道。
   const sideOnly = !editorVisible && !agentVisible;
-  // 侧栏视图页签：工作区（文件树）与大纲同属 WS 模块，共用一个头部切换。
+  // 侧栏视图页签：工作区（文件树）、页面（缩略图/分页导航）、大纲（标题树）同属 WS 模块，共用一个头部切换。
   // 页签只改视图投影，不改变大纲 store / 跳转逻辑，也不产生后端状态。
   const sidePanelTabs = (
     <div className="side-tabs" role="group" aria-label="工作区视图">
@@ -229,6 +243,15 @@ export function Workbench() {
         onClick={() => setActivePanel("files")}
       >
         工作区
+      </button>
+      <button
+        type="button"
+        data-ui-target="side-tab-pages"
+        className={"side-tab" + (activePanel === "pages" ? " active" : "")}
+        aria-pressed={activePanel === "pages"}
+        onClick={() => setActivePanel("pages")}
+      >
+        {activeTab && resolveEditorHostKind(activeTab.kind) === "pptx" ? "缩略图" : "页面"}
       </button>
       <button
         type="button"
@@ -287,7 +310,7 @@ export function Workbench() {
           : `var(--rail-w) ${sideTrack} ${editorVisible || agentVisible ? "var(--gutter-w)" : "0px"} ${editorTrack} ${editorVisible && agentVisible ? "var(--gutter-w)" : "0px"} ${agentTrack}`,
       }}>
         <LeftRail
-          active={activePanel === "outline" ? "files" : activePanel}
+          active={activePanel === "outline" || activePanel === "pages" ? "files" : activePanel}
           onChange={setActivePanel}
           onOpenSettings={() => setSettingsOpen(true)}
         />
@@ -295,8 +318,10 @@ export function Workbench() {
           {activePanel === "files" ? (
             // 按 workspaceId 重挂：切换项目即刷新文件树为新项目内容（PI-FE-10）。
             <FileTree key={wsKey} headerTabs={sidePanelTabs} />
+          ) : activePanel === "pages" ? (
+            <OutlinePanel headerTabs={sidePanelTabs} view="pages" />
           ) : activePanel === "outline" ? (
-            <OutlinePanel headerTabs={sidePanelTabs} />
+            <OutlinePanel headerTabs={sidePanelTabs} view="outline" />
           ) : activePanel === "timeline" ? (
             <TimelinePanel key={wsKey} />
           ) : activePanel === "memory" ? (
