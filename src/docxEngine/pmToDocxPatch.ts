@@ -2215,6 +2215,30 @@ export async function patchDocxFromPmJson(
         preservedByteIdentical += 1;
         continue;
       }
+      if (
+        origXml
+        && isEditableTextBox
+        && !hasExplicitWrap
+        && origXml.includes("<wps:wsp")
+        && origXml.includes("<w:txbxContent>")
+      ) {
+        const lineNodes = Array.isArray(node.content) && node.content.length ? node.content : null;
+        const nextParas = lineNodes
+          ? lineNodes.map((line) => {
+              const lineText = extractPlainTextFromPmNode(line);
+              return lineText
+                ? `<w:p><w:r><w:t xml:space="preserve">${escapeXml(lineText)}</w:t></w:r></w:p>`
+                : "<w:p/>";
+            })
+          : [`<w:p><w:r><w:t xml:space="preserve">${escapeXml(extractPlainTextFromPmNode(node))}</w:t></w:r></w:p>`];
+        const patchedDml = origXml.replace(
+          /<w:txbxContent>[\s\S]*?<\/w:txbxContent>/,
+          `<w:txbxContent>${nextParas.join("")}</w:txbxContent>`,
+        );
+        pushFragmentWithAnchor(node, patchedDml);
+        patchedBlocks += 1;
+        continue;
+      }
       pushFragmentWithAnchor(node, buildProtectedObjectBlockXml(ctx, node));
       if (origXml) patchedBlocks += 1;
       else insertedBlocks += 1;

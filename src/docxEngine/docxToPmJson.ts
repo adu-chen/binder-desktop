@@ -492,8 +492,8 @@ function tryDecodeShapeBlock(block: Block, allocBlockId: () => string): JSONCont
     };
   }
 
-  // 2) OOXML DrawingML wps:wsp shape
-  if (xml.includes("<wps:wsp")) {
+  // 2) OOXML DrawingML wps:wsp shape（txBox="1" 为原生文本框，交由 tryDecodeTextBoxBlock 解码为多段实时可编辑文本框）
+  if (xml.includes("<wps:wsp") && !/<wps:cNvSpPr\b[^>]*\btxBox="(?:1|true)"/i.test(xml)) {
     const prst = /<a:prstGeom\b[^>]*\bprst="([^"]+)"/.exec(xml)?.[1] ?? "rect";
     const extMatch = /<a:ext\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/.exec(xml)
       ?? /<wp:extent\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/.exec(xml);
@@ -541,22 +541,41 @@ function tryDecodeTextBoxBlock(block: Block, allocBlockId: () => string): JSONCo
   const vShapeOpen = /<v:shape\b([^>]*)>/.exec(xml)?.[1] ?? "";
   const vStrokeTag = /<v:stroke\b([^>]*)\/?>/i.exec(xml)?.[1] ?? "";
   const styleRaw = /\bstyle="([^"]+)"/.exec(vShapeOpen)?.[1] ?? "";
-  const widthStr = /\bwidth:\s*([^;]+)/i.exec(styleRaw)?.[1]?.trim() ?? "240pt";
-  const heightStr = /\bheight:\s*([^;]+)/i.exec(styleRaw)?.[1]?.trim() ?? "96pt";
+  const dmlExt = /<a:ext\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/.exec(xml)
+    ?? /<wp:extent\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/.exec(xml);
+  const emuToPt = (emuStr: string) => `${Math.round((Number(emuStr) / 12700) * 10) / 10}pt`;
+  const widthStr =
+    /\bwidth:\s*([^;]+)/i.exec(styleRaw)?.[1]?.trim()
+    ?? (dmlExt ? emuToPt(dmlExt[1]) : "240pt");
+  const heightStr =
+    /\bheight:\s*([^;]+)/i.exec(styleRaw)?.[1]?.trim()
+    ?? (dmlExt ? emuToPt(dmlExt[2]) : "96pt");
+  const spPrBlock = /<wps:spPr\b[^>]*>([\s\S]*?)<\/wps:spPr>/.exec(xml)?.[1] ?? "";
+  const lnBlock = /<a:ln\b([\s\S]*?)<\/a:ln>/.exec(spPrBlock)?.[0] ?? "";
+  const spPrWithoutLn = lnBlock ? spPrBlock.replace(lnBlock, "") : spPrBlock;
+  const dmlFillHex = /<a:solidFill>\s*<a:srgbClr\b[^>]*\bval="([0-9A-Fa-f]{6})"/.exec(spPrWithoutLn)?.[1];
+  const dmlStrokeHex = /<a:srgbClr\b[^>]*\bval="([0-9A-Fa-f]{6})"/.exec(lnBlock)?.[1];
+  const dmlStrokeW = /\bw="(\d+)"/.exec(lnBlock)?.[1];
+  const dmlNoStroke = Boolean(lnBlock && /<a:noFill\s*\/>/.test(lnBlock));
+  const isRoundRect = /<a:prstGeom\b[^>]*\bprst="roundRect"/i.test(spPrBlock);
   const tbDisplay = block.textboxes?.[0];
   const fill =
     /\bfillcolor="([^"]+)"/i.exec(vShapeOpen)?.[1]
-    ?? (tbDisplay?.fill ? `#${tbDisplay.fill.replace(/^#/, "")}` : undefined);
+    ?? (tbDisplay?.fill ? `#${tbDisplay.fill.replace(/^#/, "")}` : undefined)
+    ?? (dmlFillHex ? `#${dmlFillHex.toUpperCase()}` : undefined);
   const strokeOff =
     /\bstroked="(?:f|false)"/i.test(vShapeOpen)
-    || /\bon="(?:f|false)"/i.test(vStrokeTag);
+    || /\bon="(?:f|false)"/i.test(vStrokeTag)
+    || dmlNoStroke;
   const stroke =
     /\bcolor="([^"]+)"/i.exec(vStrokeTag)?.[1]
     ?? /\bstrokecolor="([^"]+)"/i.exec(vShapeOpen)?.[1]
-    ?? (tbDisplay?.borderColor ? `#${tbDisplay.borderColor.replace(/^#/, "")}` : undefined);
+    ?? (tbDisplay?.borderColor ? `#${tbDisplay.borderColor.replace(/^#/, "")}` : undefined)
+    ?? (dmlStrokeHex ? `#${dmlStrokeHex.toUpperCase()}` : undefined);
   const strokeWeight =
     /\bweight="([^"]+)"/i.exec(vStrokeTag)?.[1]?.trim()
-    ?? /\bstrokeweight="([^"]+)"/i.exec(vShapeOpen)?.[1]?.trim();
+    ?? /\bstrokeweight="([^"]+)"/i.exec(vShapeOpen)?.[1]?.trim()
+    ?? (dmlStrokeW ? emuToPt(dmlStrokeW) : undefined);
   const styleParts = [`width:${widthStr}`, `min-height:${heightStr}`];
   if (fill) styleParts.push(`background:${fill}`);
   if (strokeOff) {
@@ -565,17 +584,31 @@ function tryDecodeTextBoxBlock(block: Block, allocBlockId: () => string): JSONCo
     if (stroke) styleParts.push(`border-color:${stroke}`);
     if (strokeWeight) styleParts.push(`border-width:${strokeWeight}`);
   }
+  if (isRoundRect) styleParts.push("border-radius:8px");
 
-  const lines: JSONContent[] = nonEmptyOrOne.map((lineText) => ({
-    type: "protectedDocxLine",
-    content: [
-      {
-        type: "protectedDocxRun",
-        attrs: { slot: 0 },
-        content: lineText ? [{ type: "text", text: lineText }] : [],
-      },
-    ],
-  }));
+  const paraXmlMatches = Array.from(txbxInner.matchAll(/<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g));
+  const lines: JSONContent[] = nonEmptyOrOne.map((lineText, idx) => {
+    const pXml = paraXmlMatches[idx]?.[1] ?? "";
+    const rPr = /<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(pXml)?.[1] ?? "";
+    const runStyles: string[] = [];
+    const colorHex = /<w:color\b[^>]*\bw:val="([0-9A-Fa-f]{6})"/.exec(rPr)?.[1];
+    if (colorHex) runStyles.push(`color:#${colorHex.toUpperCase()}`);
+    if (/<w:b(?:\s*\/>|\s+w:val="(?:1|true)")/i.test(rPr)) runStyles.push("font-weight:700");
+    if (/<w:i(?:\s*\/>|\s+w:val="(?:1|true)")/i.test(rPr)) runStyles.push("font-style:italic");
+    return {
+      type: "protectedDocxLine",
+      content: [
+        {
+          type: "protectedDocxRun",
+          attrs: {
+            slot: 0,
+            ...(runStyles.length ? { paperStyle: runStyles.join("; ") } : {}),
+          },
+          content: lineText ? [{ type: "text", text: lineText }] : [],
+        },
+      ],
+    };
+  });
 
   const layout = extractOoxmlLayoutFromXml(xml);
   return {

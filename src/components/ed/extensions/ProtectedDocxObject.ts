@@ -163,7 +163,7 @@ export const ProtectedDocxObject = Node.create({
         ...dataAttribute("data-docx-revision-model"),
         renderHTML: (attrs) => attrs.revisionModel ? { "data-docx-revision-model": attrs.revisionModel } : {},
       },
-      paperStyle: presentationStyle(["width", "min-height", "background-color", "border-color", "border-width"]),
+      paperStyle: presentationStyle(["width", "min-height", "background-color", "border-color", "border-width", "border-style", "border-radius"]),
     };
   },
 
