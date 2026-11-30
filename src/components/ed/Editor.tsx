@@ -127,8 +127,15 @@ import {
 import {
   composeHeaderFooterParagraphsWithPageNumberRule,
   getDocxV2Session,
+  loadDocxZip,
+  parseNotesXml,
+  peekDocxV2PatchOptions,
   recordDocxV2RichHeaderFooterOverride,
+  type NoteInfo,
+  type NoteKind,
 } from "../../docxEngine/index";
+import { NOTE_PART_PATH } from "../../docxEngine/notes";
+import { formatPageNumber } from "../../documentLayout/semantics";
 import { getDocxV2StylesCss, updateDocxV2PmDoc } from "../../docxEngine/v2SessionStore";
 import { preparePrintInternalLinks } from "./printLinks";
 import { PasteOptionsChip } from "./PasteOptionsChip";
@@ -980,6 +987,17 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [pageNumberSelected, setPageNumberSelected] = useState(false);
   const [notesPanelOpen, setNotesPanelOpen] = useState(false);
   const [focusedNote, setFocusedNote] = useState<{ kind: "footnote" | "endnote"; id?: string | null } | null>(null);
+  const [liveNotes, setLiveNotes] = useState<{ footnote: NoteInfo[]; endnote: NoteInfo[] }>({ footnote: [], endnote: [] });
+  const [liveNoteBoxes, setLiveNoteBoxes] = useState<
+    Array<{
+      key: string;
+      kind: NoteKind;
+      left: number;
+      anchorBottomTop: number;
+      width: number;
+      items: Array<{ id: string; label: string; text: string }>;
+    }>
+  >([]);
   const [qcPanelOpen, setQcPanelOpen] = useState(false);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
   const [focusedCommentId, setFocusedCommentId] = useState<string | null>(null);
@@ -1184,6 +1202,155 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
       clearMarks();
     };
   }, [hfEdit, editFormat, zoom, pageSetup?.headerDistanceMm, pageSetup?.footerDistanceMm]);
+
+  // 实时加载并合并当前 DOCX 文档的脚注/尾注内容（含未保存的新增与修改），供页面底部/文末所见即所得渲染。
+  useEffect(() => {
+    if (!openPath || editFormat !== "html") {
+      setLiveNotes({ footnote: [], endnote: [] });
+      return;
+    }
+    let cancelled = false;
+    const mergeOv = (base: NoteInfo[], kind: NoteKind): NoteInfo[] => {
+      const ov = peekDocxV2PatchOptions(openPath)?.noteOverrides?.[kind];
+      if (!ov) return base;
+      const map = new Map<string, NoteInfo>(base.map((n) => [n.id, { ...n }]));
+      for (const id of ov.deleteIds ?? []) map.delete(id);
+      for (const entry of ov.upsert ?? []) {
+        if (entry.id?.trim()) map.set(entry.id.trim(), { id: entry.id.trim(), text: entry.text });
+      }
+      return Array.from(map.values()).sort((a, b) => Number(a.id) - Number(b.id));
+    };
+    const refreshNotes = async () => {
+      const sess = getDocxV2Session(openPath);
+      if (!sess?.baseBytes) {
+        if (!cancelled) {
+          setLiveNotes({
+            footnote: mergeOv([], "footnote"),
+            endnote: mergeOv([], "endnote"),
+          });
+        }
+        return;
+      }
+      try {
+        const zip = await loadDocxZip(sess.baseBytes);
+        const fnFile = zip.file(NOTE_PART_PATH.footnote);
+        const enFile = zip.file(NOTE_PART_PATH.endnote);
+        const fnBase = fnFile ? parseNotesXml(await fnFile.async("string"), "footnote") : [];
+        const enBase = enFile ? parseNotesXml(await enFile.async("string"), "endnote") : [];
+        if (cancelled) return;
+        setLiveNotes({
+          footnote: mergeOv(fnBase, "footnote"),
+          endnote: mergeOv(enBase, "endnote"),
+        });
+      } catch {
+        if (!cancelled) {
+          setLiveNotes({
+            footnote: mergeOv([], "footnote"),
+            endnote: mergeOv([], "endnote"),
+          });
+        }
+      }
+    };
+    void refreshNotes();
+    const onUpdated = () => void refreshNotes();
+    window.addEventListener("binder:notes-updated", onUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("binder:notes-updated", onUpdated);
+    };
+  }, [openPath, editFormat, loadSeq]);
+
+  // 将已引用脚注按所在页定位到每页页脚上方，并将全部尾注定位到最后一页末尾。
+  useEffect(() => {
+    const stage = zoomStageRef.current;
+    if (!stage || editFormat !== "html" || (liveNotes.footnote.length === 0 && liveNotes.endnote.length === 0)) {
+      setLiveNoteBoxes([]);
+      return;
+    }
+    const compute = () => {
+      const stageRect = stage.getBoundingClientRect();
+      const scale = Math.max(0.25, zoom || 1);
+      const footers = Array.from(stage.querySelectorAll<HTMLElement>(".rm-page-footer")).map((el, idx) => {
+        const r = el.getBoundingClientRect();
+        return {
+          pageIdx: idx,
+          left: Math.round((r.left - stageRect.left) / scale),
+          top: Math.round((r.top - stageRect.top) / scale),
+          width: Math.max(200, Math.round(r.width / scale)),
+        };
+      });
+      if (footers.length === 0) {
+        setLiveNoteBoxes([]);
+        return;
+      }
+      const fnTextMap = new Map(liveNotes.footnote.map((n) => [n.id, n.text]));
+      const byPage = new Map<number, Array<{ id: string; label: string; text: string }>>();
+      const anchors = Array.from(stage.querySelectorAll<HTMLElement>('[data-ooxml-note-ref="footnote"]'));
+      const seenFn = new Set<string>();
+      for (const a of anchors) {
+        const id = a.getAttribute("data-ooxml-note-id") ?? "";
+        if (!id || seenFn.has(id)) continue;
+        seenFn.add(id);
+        const aTop = Math.round((a.getBoundingClientRect().top - stageRect.top) / scale);
+        const targetFooter = footers.find((f) => f.top >= aTop) ?? footers[footers.length - 1];
+        const list = byPage.get(targetFooter.pageIdx) ?? [];
+        list.push({ id, label: id, text: fnTextMap.get(id) ?? `脚注 ${id}` });
+        byPage.set(targetFooter.pageIdx, list);
+      }
+      const boxes: Array<{
+        key: string;
+        kind: NoteKind;
+        left: number;
+        anchorBottomTop: number;
+        width: number;
+        items: Array<{ id: string; label: string; text: string }>;
+      }> = [];
+      for (const [pageIdx, items] of byPage.entries()) {
+        const f = footers[pageIdx];
+        if (!f || items.length === 0) continue;
+        boxes.push({
+          key: `fn-page-${pageIdx}`,
+          kind: "footnote",
+          left: f.left,
+          anchorBottomTop: f.top - 8,
+          width: f.width,
+          items,
+        });
+      }
+      const enAnchors = Array.from(stage.querySelectorAll<HTMLElement>('[data-ooxml-note-ref="endnote"]'));
+      const enTextMap = new Map(liveNotes.endnote.map((n) => [n.id, n.text]));
+      const enIds = Array.from(
+        new Set([
+          ...enAnchors.map((a) => a.getAttribute("data-ooxml-note-id") ?? "").filter(Boolean),
+          ...liveNotes.endnote.map((n) => n.id),
+        ]),
+      ).sort((a, b) => Number(a) - Number(b));
+      if (enIds.length > 0) {
+        const lastFooter = footers[footers.length - 1];
+        const lastPageFnCount = byPage.get(lastFooter.pageIdx)?.length ?? 0;
+        const offsetAboveFn = lastPageFnCount > 0 ? lastPageFnCount * 22 + 24 : 0;
+        boxes.push({
+          key: "en-doc-end",
+          kind: "endnote",
+          left: lastFooter.left,
+          anchorBottomTop: lastFooter.top - 8 - offsetAboveFn,
+          width: lastFooter.width,
+          items: enIds.map((id) => {
+            const num = Number.parseInt(id, 10);
+            const roman = Number.isFinite(num) && num > 0 ? formatPageNumber(num, "lowerRoman") : id;
+            return { id, label: roman, text: enTextMap.get(id) ?? `尾注 ${roman}` };
+          }),
+        });
+      }
+      setLiveNoteBoxes(boxes);
+    };
+    const raf = window.requestAnimationFrame(compute);
+    window.addEventListener("resize", compute);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", compute);
+    };
+  }, [liveNotes, editFormat, zoom, loadSeq, notesPanelOpen]);
 
   /**
    * @GOV
@@ -3502,16 +3669,22 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
                     <NotesEditorPanel
                       relPath={openPath}
                       focusedNote={focusedNote}
+                      onNotesChange={(next) => setLiveNotes(next)}
                       onDirty={() => edStore.setTabState(openPath, "dirty")}
                       onInsertAnchor={(id, kind) => {
                         if (!editor) return;
+                        const num = Number.parseInt(id, 10);
+                        const displayLabel =
+                          kind === "endnote" && Number.isFinite(num) && num > 0
+                            ? formatPageNumber(num, "lowerRoman")
+                            : id;
                         if (editor.schema.nodes.noteRef) {
                           editor.chain().focus().insertContent({
                             type: "noteRef",
-                            attrs: { kind, id, label: id },
+                            attrs: { kind, id, label: displayLabel },
                           }).run();
                         } else {
-                          editor.chain().focus().insertContent(`<sup>[${id}]</sup>`).run();
+                          editor.chain().focus().insertContent(`<sup>[${displayLabel}]</sup>`).run();
                         }
                       }}
                       onClose={() => {
@@ -3791,6 +3964,41 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           <div className="ed-docx-scaled-host" ref={zoomHostRef}>
             <div className="ed-docx-scaled-stage" ref={zoomStageRef}>
               <EditorContent editor={editor} className={loading ? "editor-content-loading" : undefined} />
+              {liveNoteBoxes.map((box) => (
+                <div
+                  key={box.key}
+                  className={`ed-live-note-box is-${box.kind}`}
+                  style={{
+                    left: `${box.left}px`,
+                    top: `${box.anchorBottomTop}px`,
+                    width: `${box.width}px`,
+                    transform: "translateY(-100%)",
+                  }}
+                  role="region"
+                  aria-label={box.kind === "footnote" ? "页面脚注区" : "文档尾注区"}
+                >
+                  <div className="ed-live-note-rule" aria-hidden="true" />
+                  {box.kind === "endnote" && <div className="ed-live-note-title">尾注</div>}
+                  {box.items.map((item) => (
+                    <button
+                      key={`${box.kind}-${item.id}`}
+                      type="button"
+                      className="ed-live-note-item"
+                      title="点击在右侧注释面板中编辑"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCommentsPanelOpen(false);
+                        setQcPanelOpen(false);
+                        setFocusedNote({ kind: box.kind, id: item.id });
+                        setNotesPanelOpen(true);
+                      }}
+                    >
+                      <span className={`ed-live-note-num is-${box.kind}`}>{item.label}</span>
+                      <span className="ed-live-note-text">{item.text}</span>
+                    </button>
+                  ))}
+                </div>
+              ))}
               {hfEdit && hfBoxStyle && (() => {
                 const activeSec = pageSetup?.layout?.sections.find((s) => s.id === activeSectionId) ?? pageSetup?.layout?.sections[0];
                 const part = hfEdit.kind === "header"

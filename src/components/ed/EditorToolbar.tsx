@@ -70,6 +70,7 @@ import {
   composeHeaderFooterParagraphsWithPageNumberRule,
   parseHeaderFooterTextToSpecs,
   recordDocxV2HeaderFooterOverride,
+  recordDocxV2NoteOverride,
   recordDocxV2RichHeaderFooterOverride,
   recordDocxV2StyleOverride,
   type BuiltinStyleId,
@@ -5747,29 +5748,38 @@ export function EditorToolbar({
                     onInsertToc={insertTableOfContents}
                     onInsertCaption={insertAutoCaption}
                     onInsertNote={(kind) => {
-                      const romanList = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
-                      let maxFn = 0;
-                      let maxEn = 0;
+                      const activePath = edStore.getSnapshot().openPath;
+                      let maxId = 0;
                       editor.state.doc.descendants((node) => {
-                        if (node.isText && node.text && node.marks.some((m) => m.type.name === "superscript")) {
-                          const fnMatch = node.text.match(/^\[(\d+)\]$/);
-                          if (fnMatch) maxFn = Math.max(maxFn, Number(fnMatch[1]));
-                          const enMatch = node.text.match(/^\[([ivx]+)\]$/);
-                          if (enMatch) {
-                            const idx = romanList.indexOf(enMatch[1]);
-                            if (idx >= 0) maxEn = Math.max(maxEn, idx + 1);
-                          }
+                        if (node.type.name === "noteRef" && node.attrs?.kind === kind) {
+                          const n = Number.parseInt(String(node.attrs.id ?? ""), 10);
+                          if (Number.isFinite(n)) maxId = Math.max(maxId, n);
                         }
                         return true;
                       });
-                      const marker = kind === "footnote"
-                        ? `[${maxFn + 1}]`
-                        : `[${romanList[maxEn] ?? `${maxEn + 1}`}]`;
-                      editor.chain().focus().insertContent({
-                        type: "text",
-                        text: marker,
-                        marks: [{ type: "superscript" }],
-                      }).run();
+                      const nextId = String(maxId + 1);
+                      if (editor.schema.nodes.noteRef) {
+                        const romanList = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+                        const displayLabel = kind === "endnote" ? (romanList[maxId] ?? nextId) : nextId;
+                        editor.chain().focus().insertContent({
+                          type: "noteRef",
+                          attrs: { kind, id: nextId, label: displayLabel },
+                        }).run();
+                        if (activePath) {
+                          recordDocxV2NoteOverride(activePath, kind, {
+                            upsert: [{ id: nextId, text: kind === "footnote" ? `脚注 ${nextId}` : `尾注 ${displayLabel}` }],
+                          });
+                        }
+                        window.dispatchEvent(new CustomEvent("binder:notes-updated"));
+                      } else {
+                        const romanList = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+                        const marker = kind === "footnote" ? `[${nextId}]` : `[${romanList[maxId] ?? nextId}]`;
+                        editor.chain().focus().insertContent({
+                          type: "text",
+                          text: marker,
+                          marks: [{ type: "superscript" }],
+                        }).run();
+                      }
                       onOpenNotesPanel?.();
                     }}
                     onOpenNotesPanel={onOpenNotesPanel}

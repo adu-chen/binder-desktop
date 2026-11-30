@@ -119,4 +119,28 @@ describe("Auto-Pinyin (Ruby) & Standalone EmphasisMark (上下重标)", () => {
       editor.destroy();
     }
   });
+
+  it("distinguishes footnote (arabic 1,2) and endnote (lowerRoman i,ii) noteRef markers in HTML rendering", () => {
+    const editor = new Editor({
+      element: document.createElement("div"),
+      extensions: buildEditorExtensions("full"),
+      content: "<p>正文</p>",
+    });
+    try {
+      editor.commands.insertContentAt(3, [
+        { type: "noteRef", attrs: { kind: "footnote", id: "1", label: "1" } },
+        { type: "text", text: " 尾注示例" },
+        { type: "noteRef", attrs: { kind: "endnote", id: "1", label: "1" } },
+        { type: "noteRef", attrs: { kind: "endnote", id: "2", label: "2" } },
+      ]);
+      const html = editor.getHTML();
+      expect(html).toContain('class="ed-note-ref ed-note-ref-footnote"');
+      expect(html).toContain('data-ooxml-note-ref="footnote" data-ooxml-note-id="1"');
+      expect(html).toContain('class="ed-note-ref ed-note-ref-endnote"');
+      expect(html).toContain(">i</sup>");
+      expect(html).toContain(">ii</sup>");
+    } finally {
+      editor.destroy();
+    }
+  });
 });

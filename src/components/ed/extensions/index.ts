@@ -41,6 +41,7 @@ import { ProtectedDocxLine, ProtectedDocxObject, ProtectedDocxRun } from "./Prot
 import { EmbeddedComponent } from "./EmbeddedComponent";
 import { MathNode } from "./MathNode";
 import { EmphasisMark } from "./EmphasisMark";
+import { formatPageNumber } from "../../../documentLayout/semantics";
 
 const tableResizeAffordanceKey = new PluginKey("binderTableResizeAffordance");
 
@@ -271,14 +272,19 @@ const NoteRefNode = TiptapNode.create({
   renderHTML({ node }) {
     const kind = node.attrs.kind === "endnote" ? "endnote" : "footnote";
     const id = String(node.attrs.id ?? "");
-    const label = String(node.attrs.label ?? "") || id;
+    const rawLabel = String(node.attrs.label ?? "").trim();
+    const numericId = Number.parseInt(id, 10);
+    const label =
+      kind === "endnote" && Number.isFinite(numericId) && numericId > 0 && (!rawLabel || /^\d+$/.test(rawLabel))
+        ? formatPageNumber(numericId, "lowerRoman")
+        : (rawLabel || id);
     return [
       "sup",
       {
-        class: "ed-note-ref",
+        class: `ed-note-ref ed-note-ref-${kind}`,
         "data-ooxml-note-ref": kind,
         "data-ooxml-note-id": id,
-        title: kind === "endnote" ? "点击查看/编辑尾注" : "点击查看/编辑脚注",
+        title: kind === "endnote" ? `尾注 ${label}（点击查看/编辑）` : `脚注 ${label}（点击查看/编辑）`,
       },
       label,
     ];

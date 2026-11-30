@@ -16,6 +16,7 @@ export interface NotesEditorPanelProps {
   initialNotes?: { footnote: NoteInfo[]; endnote: NoteInfo[] };
   focusedNote?: { kind: NoteKind; id?: string | null } | null;
   onInsertAnchor?: (id: string, kind: NoteKind) => void;
+  onNotesChange?: (notes: { footnote: NoteInfo[]; endnote: NoteInfo[] }) => void;
   onDirty?: () => void;
   onClose: () => void;
 }
@@ -51,6 +52,7 @@ export function NotesEditorPanel({
   initialNotes,
   focusedNote,
   onInsertAnchor,
+  onNotesChange,
   onDirty,
   onClose,
 }: NotesEditorPanelProps) {
@@ -107,10 +109,14 @@ export function NotesEditorPanel({
     if (!trimmed) return;
     const nextId = nextNoteId(currentList);
     recordDocxV2NoteOverride(relPath, kind, { upsert: [{ id: nextId, text: trimmed }] });
-    setNotesByKind((prev) => ({
-      ...prev,
-      [kind]: [...prev[kind], { id: nextId, text: trimmed }],
-    }));
+    setNotesByKind((prev) => {
+      const next = {
+        ...prev,
+        [kind]: [...prev[kind], { id: nextId, text: trimmed }],
+      };
+      onNotesChange?.(next);
+      return next;
+    });
     onInsertAnchor?.(nextId, kind);
     setNewText("");
     onDirty?.();
@@ -121,10 +127,14 @@ export function NotesEditorPanel({
     const value = drafts[key];
     if (value === undefined) return;
     recordDocxV2NoteOverride(relPath, kind, { upsert: [{ id, text: value }] });
-    setNotesByKind((prev) => ({
-      ...prev,
-      [kind]: prev[kind].map((n) => (n.id === id ? { ...n, text: value } : n)),
-    }));
+    setNotesByKind((prev) => {
+      const next = {
+        ...prev,
+        [kind]: prev[kind].map((n) => (n.id === id ? { ...n, text: value } : n)),
+      };
+      onNotesChange?.(next);
+      return next;
+    });
     setDrafts((prev) => {
       const next = { ...prev };
       delete next[key];
@@ -135,10 +145,14 @@ export function NotesEditorPanel({
 
   const handleDelete = (id: string) => {
     recordDocxV2NoteOverride(relPath, kind, { deleteIds: [id] });
-    setNotesByKind((prev) => ({
-      ...prev,
-      [kind]: prev[kind].filter((n) => n.id !== id),
-    }));
+    setNotesByKind((prev) => {
+      const next = {
+        ...prev,
+        [kind]: prev[kind].filter((n) => n.id !== id),
+      };
+      onNotesChange?.(next);
+      return next;
+    });
     onDirty?.();
   };
 
