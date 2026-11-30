@@ -7,6 +7,18 @@ export interface SheetDiffOverlayProps {
   onReject: (planId: string) => void;
 }
 
+function formatSampleValue(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "(空)";
+  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
+  if (typeof v === "object") {
+    const obj = v as { kind?: string; value?: unknown; formula?: string };
+    if (obj.formula) return obj.formula;
+    if (obj.kind === "empty") return "(空)";
+    if (obj.value !== undefined && obj.value !== null) return String(obj.value);
+  }
+  return String(v);
+}
+
 /**
  * M3 · Binder 特色画布原生 AI Diff 范围裁决条（DE-DIFF / BR-DE-DATA-004）。
  * 接受进入后端 LogicalState（置脏待显式 ⌘S 落盘），拒绝仅移除提案层并完整保留手工修改。
@@ -55,7 +67,7 @@ export function SheetDiffOverlay({
                 {p.samples.length > 0
                   ? ` · ${p.samples
                       .slice(0, 3)
-                      .map((s) => `${s.address}: ${s.before || "(空)"} → ${s.after || "(空)"}`)
+                      .map((s) => `${s.address}: ${formatSampleValue(s.before)} → ${formatSampleValue(s.after)}`)
                       .join("；")}`
                   : ""}
               </span>

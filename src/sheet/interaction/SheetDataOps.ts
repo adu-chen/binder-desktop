@@ -241,11 +241,13 @@ export function serializeSheetToCsv(
   data: SheetDataModel,
   rowCount: number,
   colCount: number,
+  hiddenRows?: ReadonlySet<number>,
 ): string {
   const lines: string[] = [];
   const maxR = Math.min(rowCount, 10_000);
   const maxC = Math.min(colCount, 128);
   for (let r = 0; r < maxR; r += 1) {
+    if (hiddenRows?.has(r)) continue;
     const cols: string[] = [];
     let rowHasValue = false;
     for (let c = 0; c < maxC; c += 1) {

@@ -149,10 +149,14 @@ export function SheetEditor({ path }: { path: string }) {
     { startRow: 0, startCol: 0, endRow: 0, endCol: 0 },
   ]);
   const [editing, setEditing] = useState(false);
+  const [editSource, setEditSource] = useState<"cell" | "formula_bar">("cell");
   const [draftText, setDraftText] = useState("");
   const [showGridlines, setShowGridlines] = useState(true);
   const [showHeaders, setShowHeaders] = useState(true);
   const [showFormulas, setShowFormulas] = useState(false);
+  const [showFormulaBar, setShowFormulaBar] = useState(true);
+  const [selectedChartId, setSelectedChartId] = useState<string | null>(null);
+  const [proposalCursor, setProposalCursor] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [freezeRows, setFreezeRows] = useState(0);
   const [freezeCols, setFreezeCols] = useState(0);
@@ -173,7 +177,9 @@ export function SheetEditor({ path }: { path: string }) {
   const [replaceText, setReplaceText] = useState("");
   const [findMatchIdx, setFindMatchIdx] = useState(0);
   const [formatPainterStyle, setFormatPainterStyle] = useState<XlsxStyleDef | null>(null);
-  const [autoFilterRowsBySheet, setAutoFilterRowsBySheet] = useState<Record<string, number | null>>({});
+  const [autoFilterSpecsBySheet, setAutoFilterSpecsBySheet] = useState<
+    Record<string, { row: number; startCol: number; endCol: number } | null>
+  >({});
   const [activeFiltersBySheet, setActiveFiltersBySheet] = useState<Record<string, Map<number, Set<string>>>>({});
   const [filterPopover, setFilterPopover] = useState<{ col: number; x: number; y: number } | null>(null);
   const [charts, setCharts] = useState<FloatingChartSpec[]>([]);
@@ -188,6 +194,10 @@ export function SheetEditor({ path }: { path: string }) {
   } | null>(null);
   const [showPageBreaks, setShowPageBreaks] = useState(false);
   const [pageOrientation, setPageOrientation] = useState<"portrait" | "landscape">("portrait");
+  const [pageMargin, setPageMargin] = useState<"normal" | "narrow" | "wide">("normal");
+  const [pageSize, setPageSize] = useState<"A4" | "A3" | "A5" | "B5" | "Letter">("A4");
+  const [printAreaLabel, setPrintAreaLabel] = useState<string | null>(null);
+  const [fitToPage, setFitToPage] = useState<"auto" | "fit_width" | "fit_height" | "fit_one">("auto");
 
   // 提案与数据版本号（触发 Canvas 重绘与统计更新）
   const [proposals, setProposals] = useState<XlsxProposal[]>([]);
@@ -214,7 +224,12 @@ export function SheetEditor({ path }: { path: string }) {
   );
   const styles = snapshot?.overview.styles ?? [];
   const currentSheetKey = activeSheet?.sheetId ?? "";
-  const autoFilterRow = autoFilterRowsBySheet[currentSheetKey] ?? null;
+  const autoFilterSpec = autoFilterSpecsBySheet[currentSheetKey] ?? null;
+  const autoFilterRow = autoFilterSpec?.row ?? null;
+  const autoFilterColRange = useMemo(
+    () => (autoFilterSpec ? { startCol: autoFilterSpec.startCol, endCol: autoFilterSpec.endCol } : null),
+    [autoFilterSpec],
+  );
   const activeFilters = useMemo(
     () => activeFiltersBySheet[currentSheetKey] ?? new Map<number, Set<string>>(),
     [activeFiltersBySheet, currentSheetKey],
@@ -375,13 +390,18 @@ export function SheetEditor({ path }: { path: string }) {
         dataModelsRef.current.clear();
         layoutsRef.current.clear();
         // S4 · 从工作簿元数据恢复已持久化的自动筛选与数据验证规则
-        const restoredAf: Record<string, number | null> = {};
+        const restoredAf: Record<string, { row: number; startCol: number; endCol: number } | null> = {};
         const restoredDv: DataValidationRule[] = [];
         for (const sh of snap.overview.sheets) {
           if (sh.autoFilterRef) {
-            const firstPart = sh.autoFilterRef.split(":")[0] ?? "";
-            const parsed = parseA1Address(firstPart);
-            restoredAf[sh.sheetId] = parsed ? parsed.row : 0;
+            const parts = sh.autoFilterRef.split(":");
+            const p0 = parseA1Address(parts[0] ?? "");
+            const p1 = parseA1Address(parts[1] ?? parts[0] ?? "");
+            restoredAf[sh.sheetId] = {
+              row: p0 ? p0.row : 0,
+              startCol: p0 ? Math.min(p0.col, p1?.col ?? p0.col) : 0,
+              endCol: p1 ? Math.max(p0?.col ?? p1.col, p1.col) : Math.max(sh.colCount, 1) - 1,
+            };
           }
           if (sh.dataValidations?.length) {
             sh.dataValidations.forEach((dv, idx) => {
@@ -404,13 +424,28 @@ export function SheetEditor({ path }: { path: string }) {
             });
           }
         }
-        setAutoFilterRowsBySheet(restoredAf);
+        setAutoFilterSpecsBySheet(restoredAf);
         setDvRules(restoredDv);
         const first = snap.overview.sheets[0];
         if (first) {
-          setActiveSheetId((prev) =>
-            snap.overview.sheets.some((s) => s.sheetId === prev) ? prev : first.sheetId,
-          );
+          let resolvedSheet = first;
+          setActiveSheetId((prev) => {
+            const existing = snap.overview.sheets.find((s) => s.sheetId === prev);
+            if (existing) {
+              resolvedSheet = existing;
+              return prev;
+            }
+            return first.sheetId;
+          });
+          const initExpanded = getOrCreateDataModel(resolvedSheet).expandRangeForMerges({
+            startRow: 0,
+            startCol: 0,
+            endRow: 0,
+            endCol: 0,
+          });
+          setActiveRow(initExpanded.startRow);
+          setActiveCol(initExpanded.startCol);
+          setSelections([initExpanded]);
           await ensureTilesLoaded(first, 0, Math.min(first.rowCount + 40, TILE_ROWS - 1), 0, TILE_COLS - 1);
         }
         await refreshProposals();
@@ -562,6 +597,7 @@ export function SheetEditor({ path }: { path: string }) {
       proposalBadges,
       antsOffset: antsOffsetRef.current,
       autoFilterRow,
+      autoFilterColRange,
       filteredCols: new Set(activeFilters.keys()),
       showPageBreaks,
       pageOrientation,
@@ -587,6 +623,7 @@ export function SheetEditor({ path }: { path: string }) {
     resizeGuideY,
     proposalBadges,
     autoFilterRow,
+    autoFilterColRange,
     activeFilters,
     showPageBreaks,
     pageOrientation,
@@ -678,6 +715,7 @@ export function SheetEditor({ path }: { path: string }) {
       const val = overrideVal ?? draftText;
       const prevText = cellToEditText(activeData.getCell(activeRow, activeCol));
       setEditing(false);
+      setEditSource("cell");
       if (val !== prevText) {
         const patch = normalizeRawInputToPatch(activeSheet.sheetId, activeRow, activeCol, val);
         void commitPatches([patch], prevText);
@@ -694,6 +732,7 @@ export function SheetEditor({ path }: { path: string }) {
       setDraftText(cellToEditText(activeData.getCell(activeRow, activeCol)));
     }
     setEditing(false);
+    setEditSource("cell");
   }, [activeData, activeRow, activeCol]);
 
   const handleApplyStyle = useCallback(
@@ -1195,10 +1234,16 @@ export function SheetEditor({ path }: { path: string }) {
       return;
     }
 
-    // 7. 普通单元格点击 / 拖选（若命中自动筛选下拉按钮则弹出筛选浮层）
+    // 7. 普通单元格点击 / 拖选（点击网格取消图表选中；若命中自动筛选下拉按钮则弹出筛选浮层）
+    setSelectedChartId(null);
     const hit = activeLayout.hitCell(sx, sy, scrollPosRef.current.left, scrollPosRef.current.top);
     if (!hit) return;
-    if (autoFilterRow !== null && hit.row === autoFilterRow) {
+    if (
+      autoFilterSpec !== null &&
+      hit.row === autoFilterSpec.row &&
+      hit.col >= autoFilterSpec.startCol &&
+      hit.col <= autoFilterSpec.endCol
+    ) {
       const cellRect = activeLayout.cellScreenRect(
         hit.row,
         hit.col,
@@ -1679,30 +1724,85 @@ export function SheetEditor({ path }: { path: string }) {
 
   const handleToggleAutoFilter = () => {
     if (!currentSheetKey || !activeSheet) return;
-    if (autoFilterRow !== null) {
-      setAutoFilterRowsBySheet((prev) => ({ ...prev, [currentSheetKey]: null }));
+    if (autoFilterSpec !== null) {
+      setAutoFilterSpecsBySheet((prev) => ({ ...prev, [currentSheetKey]: null }));
       setFilterPopover(null);
       applyFiltersToLayout(new Map(), null);
       void persistSheetLayout({ autoFilterRef: null });
       setNoticeMsg("已关闭自动筛选并恢复全部行显示");
     } else {
-      const headerRow = 0;
-      setAutoFilterRowsBySheet((prev) => ({ ...prev, [currentSheetKey]: headerRow }));
-      const maxCol = Math.max(activeSheet.colCount, 1) - 1;
-      const maxRow = Math.max(activeSheet.rowCount, 1) - 1;
-      const refA1 = `A1:${formatA1Address(maxRow, maxCol)}`;
+      // 智能跳过合并标题行（如 A1:E1 跨列大标题），自动定位首个有效表头行与有效列范围
+      const scanMaxRow = Math.min(Math.max(activeSheet.rowCount - 1, 0), 10);
+      const scanMaxCol = Math.max(activeSheet.colCount - 1, 0);
+      let headerRow = 0;
+      let startCol = 0;
+      let endCol = scanMaxCol;
+      if (activeData) {
+        let fallbackRow: number | null = null;
+        let fallbackRange: { startCol: number; endCol: number } | null = null;
+        for (let r = 0; r <= scanMaxRow; r += 1) {
+          const mergeAt0 = activeData.getMergeContaining(r, 0);
+          const nonEmptyCols: number[] = [];
+          for (let c = 0; c <= scanMaxCol; c += 1) {
+            const cell = activeData.getCell(r, c);
+            if (cell && cell.value.kind !== "empty") {
+              nonEmptyCols.push(c);
+            }
+          }
+          if (nonEmptyCols.length === 0) continue;
+          const isMergedTitleBanner =
+            Boolean(mergeAt0) &&
+            mergeAt0!.endCol > mergeAt0!.startCol &&
+            nonEmptyCols.every((c) => c >= mergeAt0!.startCol && c <= mergeAt0!.endCol);
+          if (isMergedTitleBanner) continue;
+          if (nonEmptyCols.length >= 2) {
+            headerRow = r;
+            startCol = nonEmptyCols[0];
+            endCol = nonEmptyCols[nonEmptyCols.length - 1];
+            fallbackRow = null;
+            break;
+          }
+          if (fallbackRow === null) {
+            fallbackRow = r;
+            fallbackRange = { startCol: nonEmptyCols[0], endCol: nonEmptyCols[nonEmptyCols.length - 1] };
+          }
+        }
+        if (fallbackRow !== null && fallbackRange) {
+          headerRow = fallbackRow;
+          startCol = fallbackRange.startCol;
+          endCol = fallbackRange.endCol;
+        }
+      }
+      setAutoFilterSpecsBySheet((prev) => ({
+        ...prev,
+        [currentSheetKey]: { row: headerRow, startCol, endCol },
+      }));
+      const maxRow = Math.max(activeSheet.rowCount - 1, headerRow);
+      const refA1 = `${formatA1Address(headerRow, startCol)}:${formatA1Address(maxRow, endCol)}`;
       void persistSheetLayout({ autoFilterRef: refA1 });
-      setNoticeMsg("已在第 1 行开启自动筛选，点击表头右侧 ▾ 按钮筛选数据");
+      setNoticeMsg(
+        `已在第 ${headerRow + 1} 行（${colIndexToLetters0(startCol)}:${colIndexToLetters0(endCol)}）开启自动筛选，点击表头右侧 ▾ 按钮筛选数据`,
+      );
       bumpRender();
     }
   };
 
   const handleExportCsv = () => {
     if (!activeData || !activeSheet) return;
+    const hiddenRows =
+      autoFilterRow !== null && activeFilters.size > 0
+        ? computeHiddenRowsForFilters(
+            activeData,
+            Math.max(activeSheet.rowCount, 200),
+            autoFilterRow,
+            activeFilters,
+          )
+        : undefined;
     const csv = serializeSheetToCsv(
       activeData,
       Math.max(activeSheet.rowCount + 20, 200),
       Math.max(activeSheet.colCount + 4, 30),
+      hiddenRows,
     );
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -1711,7 +1811,11 @@ export function SheetEditor({ path }: { path: string }) {
     a.download = `${activeSheet.name || "sheet"}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    setNoticeMsg(`已导出当前工作表「${activeSheet.name}」为 UTF-8 CSV`);
+    setNoticeMsg(
+      hiddenRows && hiddenRows.size > 0
+        ? `已导出当前工作表「${activeSheet.name}」的可见筛选行（已跳过 ${hiddenRows.size} 条隐藏行）为 UTF-8 CSV`
+        : `已导出当前工作表「${activeSheet.name}」为 UTF-8 CSV`,
+    );
   };
 
   const handleCiteToAgent = () => {
@@ -1820,6 +1924,8 @@ export function SheetEditor({ path }: { path: string }) {
     primaryLabel: activeSheet ? activeSheet.name : "空白工作簿",
     primaryTitle: "当前工作表",
     charCount: activeData?.cellCount ?? 0,
+    countLabel: "单元格",
+    hideZoom: true,
     cursorLabel: addressLabel,
     formatLabel: "BXLSX",
   };
@@ -1843,6 +1949,125 @@ export function SheetEditor({ path }: { path: string }) {
     });
   };
 
+  const selectedChart = useMemo(
+    () => (activeSheet ? charts.find((c) => c.sheetId === activeSheet.sheetId && c.id === selectedChartId) ?? null : null),
+    [charts, activeSheet, selectedChartId],
+  );
+  const inAutoFilterRange = Boolean(
+    autoFilterSpec !== null &&
+      activeRow >= autoFilterSpec.row &&
+      activeCol >= autoFilterSpec.startCol &&
+      activeCol <= autoFilterSpec.endCol,
+  );
+
+  const handleCopyMarkdown = () => {
+    if (!activeData || !activeSheet) return;
+    const sel = selections[0] ?? { startRow: activeRow, endRow: activeRow, startCol: activeCol, endCol: activeCol };
+    const lines: string[] = [];
+    const colCount = sel.endCol - sel.startCol + 1;
+    for (let r = sel.startRow; r <= sel.endRow; r += 1) {
+      const cells: string[] = [];
+      for (let c = sel.startCol; c <= sel.endCol; c += 1) {
+        const txt = cellToEditText(activeData.getCell(r, c)).replace(/\|/g, "\\|").replace(/\n/g, " ");
+        cells.push(txt || " ");
+      }
+      lines.push(`| ${cells.join(" | ")} |`);
+      if (r === sel.startRow) {
+        lines.push(`| ${Array.from({ length: colCount }, () => "---").join(" | ")} |`);
+      }
+    }
+    const md = lines.join("\n");
+    void navigator.clipboard?.writeText(md).catch(() => {});
+    setNoticeMsg(`已将选区 ${addressLabel} 复制为 Markdown 表格`);
+  };
+
+  const handleRemoveDuplicates = () => {
+    if (!activeData || !activeSheet) return;
+    const sel = selections[0] ?? { startRow: 0, endRow: Math.max(activeSheet.rowCount - 1, 0), startCol: 0, endCol: Math.max(activeSheet.colCount - 1, 0) };
+    const seen = new Set<string>();
+    const patches: XlsxCellPatch[] = [];
+    let removed = 0;
+    for (let r = sel.startRow; r <= sel.endRow; r += 1) {
+      const rowKeyParts: string[] = [];
+      let allEmpty = true;
+      for (let c = sel.startCol; c <= sel.endCol; c += 1) {
+        const t = cellToEditText(activeData.getCell(r, c));
+        if (t !== "") allEmpty = false;
+        rowKeyParts.push(t);
+      }
+      if (allEmpty) continue;
+      const key = rowKeyParts.join("\u0001");
+      if (seen.has(key)) {
+        removed += 1;
+        for (let c = sel.startCol; c <= sel.endCol; c += 1) {
+          patches.push({ sheetId: activeSheet.sheetId, row: r, col: c, op: "clear" });
+        }
+      } else {
+        seen.add(key);
+      }
+    }
+    if (removed === 0) {
+      setNoticeMsg("所选区域未发现重复行");
+    } else {
+      void commitPatches(patches);
+      setNoticeMsg(`已清除 ${removed} 行重复数据（⌘Z 可一键撤销）`);
+    }
+  };
+
+  const handleCheckFormulaErrors = () => {
+    if (!activeData || !activeSheet) return;
+    const maxR = Math.max(activeSheet.rowCount, 50);
+    const maxC = Math.max(activeSheet.colCount, 20);
+    const errors: Array<{ row: number; col: number; addr: string; err: string }> = [];
+    for (let r = 0; r < maxR; r += 1) {
+      for (let c = 0; c < maxC; c += 1) {
+        const cell = activeData.getCell(r, c);
+        if (cell?.value.kind === "error") {
+          errors.push({ row: r, col: c, addr: formatA1Address(r, c), err: cell.value.value });
+        }
+      }
+    }
+    if (errors.length === 0) {
+      setNoticeMsg("公式错误检查通过：当前工作表未发现 #REF! / #DIV/0! / #NAME? 等错误");
+    } else {
+      selectSingleCell(errors[0]!.row, errors[0]!.col);
+      setNoticeMsg(
+        `发现 ${errors.length} 处公式错误（已定位首个 ${errors[0]!.addr}: ${errors[0]!.err}）`,
+      );
+    }
+  };
+
+  const handleFocusProposal = (dir: "prev" | "next" | "current") => {
+    if (pendingProposals.length === 0) return;
+    const nextIdx =
+      dir === "current"
+        ? proposalCursor % pendingProposals.length
+        : dir === "next"
+          ? (proposalCursor + 1) % pendingProposals.length
+          : (proposalCursor - 1 + pendingProposals.length) % pendingProposals.length;
+    setProposalCursor(nextIdx);
+    const p = pendingProposals[nextIdx]!;
+    if (p.sheetId !== activeSheet?.sheetId) {
+      setActiveSheetId(p.sheetId);
+    }
+    const firstPart = p.targetRangeA1.split(":")[0] ?? "A1";
+    const parsed = parseA1Address(firstPart);
+    if (parsed) selectSingleCell(parsed.row, parsed.col);
+    setNoticeMsg(`已定位 AI 提案 ${nextIdx + 1}/${pendingProposals.length}：${p.sheetName}!${p.targetRangeA1}`);
+  };
+
+  const handleAcceptAllProposals = async () => {
+    for (const p of pendingProposals) {
+      await handleAcceptProposal(p.planId);
+    }
+  };
+
+  const handleRejectAllProposals = async () => {
+    for (const p of pendingProposals) {
+      await handleRejectProposal(p.planId);
+    }
+  };
+
   return (
     <div
       className="ed-host sheet-editor"
@@ -1852,10 +2077,12 @@ export function SheetEditor({ path }: { path: string }) {
         flexDirection: "column",
         height: "100%",
         minHeight: 0,
+        minWidth: 0,
+        overflow: "hidden",
         background: "var(--bg-page, #F4F1EA)",
       }}
     >
-      {/* M1+M3 · Binder 原生 6 标签 Ribbon */}
+      {/* ED-X-R-16 · Binder 方案 C 卡片分组精工 Ribbon（6 常驻 + 3 动态上下文） */}
       <SheetRibbon
         fileName={fileName}
         relPath={path}
@@ -1871,20 +2098,63 @@ export function SheetEditor({ path }: { path: string }) {
         showGridlines={showGridlines}
         showHeaders={showHeaders}
         showFormulas={showFormulas}
+        showFormulaBar={showFormulaBar}
         autoFilterActive={autoFilterRow !== null}
         hasActiveFilters={activeFilters.size > 0}
+        inAutoFilterRange={inAutoFilterRange}
         showPageBreaks={showPageBreaks}
         pageOrientation={pageOrientation}
         freezeRows={freezeRows}
         freezeCols={freezeCols}
         zoom={zoom}
+        selectionAddress={addressLabel}
+        selectedChart={selectedChart}
+        pendingProposalsCount={pendingProposals.length}
         onUndo={() => void handleUndo()}
         onRedo={() => void handleRedo()}
         onSave={() => void handleSave()}
         onCopy={() => handleCopy(false)}
         onCut={() => handleCopy(true)}
         onPaste={() => void handlePasteFromClipboard(false)}
+        onPasteValuesOnly={() => void handlePasteFromClipboard(true)}
+        onPasteTranspose={async () => {
+          if (!activeSheet) return;
+          try {
+            const text = await navigator.clipboard?.readText();
+            if (!text) return;
+            const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+            if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+            const rawMatrix = lines.map((l) => l.split("\t"));
+            const maxCols = Math.max(0, ...rawMatrix.map((r) => r.length));
+            const transposed: string[][] = Array.from({ length: maxCols }, (_, c) =>
+              rawMatrix.map((r) => r[c] ?? ""),
+            );
+            const patches = buildMatrixPastePatches(activeSheet.sheetId, activeRow, activeCol, transposed);
+            if (patches.length > 0) {
+              void commitPatches(patches);
+              setNoticeMsg(`已转置粘贴 ${transposed.length} 行 × ${rawMatrix.length} 列`);
+            }
+          } catch {
+            setNoticeMsg("请先复制单元格区域后再执行转置粘贴");
+          }
+        }}
         onClearSelection={handleClearSelection}
+        onClearFormats={handleClearFormats}
+        onClearAll={() => {
+          if (!activeData || !activeSheet || selections.length === 0) return;
+          const patches: XlsxCellPatch[] = [];
+          for (const range of selections) {
+            for (let r = range.startRow; r <= range.endRow; r += 1) {
+              for (let c = range.startCol; c <= range.endCol; c += 1) {
+                if (!activeData.isMergeCoveredNonAnchor(r, c)) {
+                  patches.push({ sheetId: activeSheet.sheetId, row: r, col: c, op: "clear" });
+                }
+                patches.push({ sheetId: activeSheet.sheetId, row: r, col: c, op: "set_style", styleIndex: 0 });
+              }
+            }
+          }
+          void commitPatches(patches);
+        }}
         onToggleFormatPainter={() => {
           if (formatPainterStyle) {
             setFormatPainterStyle(null);
@@ -1896,19 +2166,110 @@ export function SheetEditor({ path }: { path: string }) {
         onApplyStyle={(patch) => void handleApplyStyle(patch)}
         onToggleMerge={() => void handleToggleMerge()}
         onMutateGrid={(axis, delta) => void handleMutateGrid(axis, delta)}
+        onSetRowHeightPrompt={() => {
+          if (!activeLayout) return;
+          const cur = Math.round(activeLayout.getRowHeight(activeRow));
+          const raw = window.prompt(`设置第 ${activeRow + 1} 行高度（像素 14–400）：`, String(cur));
+          if (!raw) return;
+          const px = Math.max(14, Math.min(400, Number(raw)));
+          if (!Number.isFinite(px)) return;
+          activeLayout.setRowHeight(activeRow, px);
+          bumpRender();
+          void persistSheetLayout({ rowHeights: { [String(activeRow)]: Number(((px * 3) / 4).toFixed(1)) } });
+        }}
+        onSetColWidthPrompt={() => {
+          if (!activeLayout) return;
+          const cur = Math.round(activeLayout.getColWidth(activeCol));
+          const raw = window.prompt(`设置第 ${colIndexToLetters0(activeCol)} 列宽度（像素 28–600）：`, String(cur));
+          if (!raw) return;
+          const px = Math.max(28, Math.min(600, Number(raw)));
+          if (!Number.isFinite(px)) return;
+          activeLayout.setColWidth(activeCol, px);
+          bumpRender();
+          void persistSheetLayout({ colWidths: { [String(activeCol)]: Number(((px - 8) / 7.5).toFixed(2)) } });
+        }}
+        onToggleHideRow={() => {
+          if (!activeLayout || !activeSheet) return;
+          const next = Array.from(new Set([...(activeSheet.hiddenRows ?? []), activeRow]));
+          activeLayout.setHiddenRows(next);
+          bumpRender();
+          void persistSheetLayout({ hiddenRows: next });
+          setNoticeMsg(`已隐藏第 ${activeRow + 1} 行`);
+        }}
+        onToggleHideCol={() => {
+          if (!activeLayout || !activeSheet) return;
+          const next = Array.from(new Set([...(activeSheet.hiddenCols ?? []), activeCol]));
+          activeLayout.setHiddenCols(next);
+          bumpRender();
+          void persistSheetLayout({ hiddenCols: next });
+          setNoticeMsg(`已隐藏第 ${colIndexToLetters0(activeCol)} 列`);
+        }}
+        onUnhideAll={() => {
+          if (!activeLayout) return;
+          activeLayout.setHiddenRows([]);
+          activeLayout.setHiddenCols([]);
+          bumpRender();
+          void persistSheetLayout({ hiddenRows: [], hiddenCols: [] });
+          setNoticeMsg("已取消隐藏全部行和列");
+        }}
+        onInsertHyperlink={() => {
+          if (!activeSheet) return;
+          const rawUrl = window.prompt("请输入链接地址（如 https://example.com）：", "https://");
+          if (!rawUrl || !rawUrl.trim()) return;
+          const url = /^https?:\/\//i.test(rawUrl.trim()) ? rawUrl.trim() : `https://${rawUrl.trim()}`;
+          const label = window.prompt("请输入显示文字（留空则显示链接地址）：", draftText || url) ?? url;
+          const safeUrl = url.replace(/"/g, '""');
+          const safeLabel = (label.trim() || url).replace(/"/g, '""');
+          const formula = `=HYPERLINK("${safeUrl}","${safeLabel}")`;
+          void commitPatches([normalizeRawInputToPatch(activeSheet.sheetId, activeRow, activeCol, formula)]);
+          setNoticeMsg(`已在 ${formatA1Address(activeRow, activeCol)} 插入超链接`);
+        }}
+        onAddSheet={async () => {
+          setErrorMsg(null);
+          try {
+            const idx = sheets.length + 1;
+            let name = `Sheet${idx}`;
+            let n = idx;
+            while (sheets.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
+              n += 1;
+              name = `Sheet${n}`;
+            }
+            const nextSnap = await addXlsxSheet(path, name);
+            syncXlsxRustSession(path, nextSnap);
+            setSnapshot(nextSnap);
+            const added = nextSnap.overview.sheets[nextSnap.overview.sheets.length - 1];
+            if (added) {
+              setActiveSheetId(added.sheetId);
+              setActiveRow(0);
+              setActiveCol(0);
+              setSelections([{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }]);
+            }
+            bumpRender();
+          } catch (e) {
+            const err = e as { code?: string; message?: string };
+            setErrorMsg(err?.message ? `[${err.code ?? "ADD_SHEET_FAILED"}] ${err.message}` : String(e));
+          }
+        }}
         onInsertAutoSum={handleAutoSum}
         onInsertFormulaPrefix={(fn) => {
           setDraftText(`=${fn}(`);
+          setEditSource("formula_bar");
           setEditing(true);
+        }}
+        onCheckFormulaErrors={handleCheckFormulaErrors}
+        onRecalculate={() => {
+          setReloadToken((n) => n + 1);
+          setNoticeMsg("已触发工作簿公式重算与刷新");
         }}
         onInsertChart={(kind: SheetChartKind) => {
           if (!activeSheet) return;
           const range = selections[0] ?? { startRow: 0, endRow: 5, startCol: 0, endCol: 1 };
           const label = formatSelectionLabel(activeRow, activeCol, range);
+          const id = `chart-${Date.now()}`;
           setCharts((prev) => [
             ...prev,
             {
-              id: `chart-${Date.now()}`,
+              id,
               sheetId: activeSheet.sheetId,
               kind,
               title: `${activeSheet.name}!${label}`,
@@ -1919,11 +2280,50 @@ export function SheetEditor({ path }: { path: string }) {
               height: 240,
             },
           ]);
+          setSelectedChartId(id);
+        }}
+        onUpdateSelectedChart={(patch) => {
+          if (!selectedChartId) return;
+          setCharts((prev) => prev.map((c) => (c.id === selectedChartId ? { ...c, ...patch } : c)));
+        }}
+        onDeleteSelectedChart={() => {
+          if (!selectedChartId) return;
+          setCharts((prev) => prev.filter((c) => c.id !== selectedChartId));
+          setSelectedChartId(null);
         }}
         onTogglePageBreaks={() => setShowPageBreaks((v) => !v)}
         onTogglePageOrientation={() =>
           setPageOrientation((o) => (o === "portrait" ? "landscape" : "portrait"))
         }
+        pageMargin={pageMargin}
+        onPageMarginChange={(m) => {
+          setPageMargin(m);
+          setNoticeMsg(`打印页边距已设为：${m === "narrow" ? "窄" : m === "wide" ? "宽" : "常规"}`);
+        }}
+        pageSize={pageSize}
+        onPageSizeChange={(sz) => {
+          setPageSize(sz);
+          setNoticeMsg(`打印纸张已设为：${sz}`);
+        }}
+        printAreaLabel={printAreaLabel}
+        onSetPrintArea={() => {
+          setPrintAreaLabel(addressLabel);
+          setShowPageBreaks(true);
+          setNoticeMsg(`已将 ${addressLabel} 设为打印区域并开启分页预览`);
+        }}
+        onClearPrintArea={() => {
+          setPrintAreaLabel(null);
+          setNoticeMsg("已清除自定义打印区域");
+        }}
+        fitToPage={fitToPage}
+        onFitToPageChange={(mode) => {
+          setFitToPage(mode);
+          setNoticeMsg(
+            `打印缩放已设为：${
+              mode === "fit_width" ? "所有列一页" : mode === "fit_height" ? "所有行一页" : mode === "fit_one" ? "整表一页" : "自动"
+            }`,
+          );
+        }}
         onPrintSheet={() => window.print()}
         onSortAsc={() => handleSort(true)}
         onSortDesc={() => handleSort(false)}
@@ -1932,6 +2332,26 @@ export function SheetEditor({ path }: { path: string }) {
           applyFiltersToLayout(new Map(), autoFilterRow);
           setNoticeMsg("已清除全部列筛选条件");
         }}
+        onFreezeFilterHeader={() => {
+          if (autoFilterSpec) applyFreeze(autoFilterSpec.row + 1, 0);
+        }}
+        onApplyZebraStripes={() => {
+          if (!autoFilterSpec || !activeSheet) return;
+          const maxR = Math.max(activeSheet.rowCount - 1, autoFilterSpec.row + 1);
+          for (let r = autoFilterSpec.row + 1; r <= maxR; r += 2) {
+            void handleApplyStyle(
+              { bgColor: "#F8F5EC" },
+              {
+                startRow: r,
+                endRow: r,
+                startCol: autoFilterSpec.startCol,
+                endCol: autoFilterSpec.endCol,
+              },
+            );
+          }
+          setNoticeMsg("已对筛选数据区应用暖纸隔行斑马纹");
+        }}
+        onInsertTotalRow={handleAutoSum}
         onAddConditionalFormat={(preset) => {
           if (!activeSheet) return;
           const range = selections[0] ?? {
@@ -2018,36 +2438,86 @@ export function SheetEditor({ path }: { path: string }) {
           void persistSheetLayout({ dataValidations: sheetDvs });
           setNoticeMsg(`已为 ${formatSelectionLabel(activeRow, activeCol, range)} 设置下拉列表验证（${options.length} 项）`);
         }}
+        onClearDataValidations={() => {
+          if (!activeSheet) return;
+          setDvRules((prev) => prev.filter((r) => r.sheetId !== activeSheet.sheetId));
+          void persistSheetLayout({ dataValidations: [] });
+          setNoticeMsg("已清除当前工作表全部数据验证规则");
+        }}
+        onRemoveDuplicates={handleRemoveDuplicates}
         onExportCsv={handleExportCsv}
+        onCopyMarkdown={handleCopyMarkdown}
         onCiteToAgent={handleCiteToAgent}
         onToggleGridlines={() => setShowGridlines((v) => !v)}
         onToggleHeaders={() => setShowHeaders((v) => !v)}
         onToggleFormulas={() => setShowFormulas((v) => !v)}
+        onToggleFormulaBar={() => setShowFormulaBar((v) => !v)}
         onFreezeTopRow={() => applyFreeze(1, 0)}
         onFreezeFirstCol={() => applyFreeze(0, 1)}
         onFreezeAtActive={() => applyFreeze(activeRow, activeCol)}
         onUnfreeze={() => applyFreeze(0, 0)}
         onZoomChange={applyZoom}
+        onZoomToSelection={() => {
+          if (!activeLayout) return;
+          const sel = selections[0] ?? { startRow: activeRow, endRow: activeRow, startCol: activeCol, endCol: activeCol };
+          let selW = 0;
+          for (let c = sel.startCol; c <= sel.endCol; c += 1) {
+            selW += activeLayout.getColWidth(c) / zoom;
+          }
+          const availW = Math.max(200, viewportSizeRef.current.width - activeLayout.headerWidth - 40);
+          const next = Math.max(0.5, Math.min(2.0, availW / Math.max(80, selW)));
+          applyZoom(next);
+          setNoticeMsg(`已缩放到选区 ${addressLabel}（${Math.round(next * 100)}%）`);
+        }}
         onOpenFind={() => setFindOpen(true)}
+        onFocusProposal={handleFocusProposal}
+        onAcceptCurrentProposal={() => {
+          const p = pendingProposals[proposalCursor % Math.max(pendingProposals.length, 1)];
+          if (p) void handleAcceptProposal(p.planId);
+        }}
+        onRejectCurrentProposal={() => {
+          const p = pendingProposals[proposalCursor % Math.max(pendingProposals.length, 1)];
+          if (p) void handleRejectProposal(p.planId);
+        }}
+        onAcceptAllProposals={() => void handleAcceptAllProposals()}
+        onRejectAllProposals={() => void handleRejectAllProposals()}
+        onAskAgentAboutProposal={() => {
+          const p = pendingProposals[proposalCursor % Math.max(pendingProposals.length, 1)];
+          if (p) {
+            requestReferenceInsert({
+              kind: "selection",
+              relPath: path,
+              blockId: `${p.sheetName}!${p.targetRangeA1}`,
+              text: `关于 AI 提案（${p.sheetName}!${p.targetRangeA1}）：${p.summary}`,
+              label: `提案 ${p.sheetName}!${p.targetRangeA1}`,
+            });
+            setNoticeMsg(`已将提案 ${p.sheetName}!${p.targetRangeA1} 注入右侧 Agent 对话框`);
+          }
+        }}
         onNotice={(msg) => setNoticeMsg(msg)}
       />
 
       {/* M1 · 名称框 + fx 公式编辑栏 */}
-      <FormulaBar
-        addressLabel={addressLabel}
-        value={draftText}
-        editing={editing}
-        onValueChange={(next) => setDraftText(next)}
-        onCommit={(nextVal) => commitInlineEdit("none", nextVal)}
-        onCancel={cancelInlineEdit}
-        onFocusEdit={() => setEditing(true)}
-        onJumpToAddress={(raw) => {
-          const parsed = parseA1Address(raw);
-          if (!parsed) return false;
-          selectSingleCell(parsed.row, parsed.col);
-          return true;
-        }}
-      />
+      {showFormulaBar && (
+        <FormulaBar
+          addressLabel={addressLabel}
+          value={draftText}
+          editing={editing}
+          onValueChange={(next) => setDraftText(next)}
+          onCommit={(nextVal) => commitInlineEdit("none", nextVal)}
+          onCancel={cancelInlineEdit}
+          onFocusEdit={() => {
+            setEditSource("formula_bar");
+            setEditing(true);
+          }}
+          onJumpToAddress={(raw) => {
+            const parsed = parseA1Address(raw);
+            if (!parsed) return false;
+            selectSingleCell(parsed.row, parsed.col);
+            return true;
+          }}
+        />
+      )}
 
       {/* 内联查找与替换条（⌘F / ⌘H） */}
       {findOpen && (
@@ -2285,26 +2755,33 @@ export function SheetEditor({ path }: { path: string }) {
               <FloatingChartLayer
                 charts={charts.filter((c) => c.sheetId === activeSheet.sheetId)}
                 data={activeData}
+                selectedChartId={selectedChartId}
+                onSelectChart={(id) => setSelectedChartId(id)}
                 onUpdateChart={(id, patch) =>
                   setCharts((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
                 }
-                onRemoveChart={(id) => setCharts((prev) => prev.filter((c) => c.id !== id))}
+                onRemoveChart={(id) => {
+                  setCharts((prev) => prev.filter((c) => c.id !== id));
+                  if (selectedChartId === id) setSelectedChartId(null);
+                }}
               />
             )}
 
-            {/* M3 · 绝对定位 IME 安全格内编辑器 + M4 公式自动补全 */}
+            {/* M3 · 绝对定位 IME 安全格内编辑器 + M4 公式自动补全（公式栏聚焦时不抢焦点） */}
             {editing && editorRect && (
               <>
-                <CellInlineEditor
-                  rect={editorRect}
-                  value={draftText}
-                  address={formatA1Address(activeRow, activeCol)}
-                  style={activeCellStyle}
-                  zoom={zoom}
-                  onChange={(next) => setDraftText(next)}
-                  onCommit={(move) => commitInlineEdit(move)}
-                  onCancel={cancelInlineEdit}
-                />
+                {editSource === "cell" && (
+                  <CellInlineEditor
+                    rect={editorRect}
+                    value={draftText}
+                    address={formatA1Address(activeRow, activeCol)}
+                    style={activeCellStyle}
+                    zoom={zoom}
+                    onChange={(next) => setDraftText(next)}
+                    onCommit={(move) => commitInlineEdit(move)}
+                    onCancel={cancelInlineEdit}
+                  />
+                )}
                 <FormulaAutocomplete
                   input={draftText}
                   anchorLeft={editorRect.x}
@@ -2561,10 +3038,20 @@ export function SheetEditor({ path }: { path: string }) {
         zoom={zoom}
         onSelectSheet={(sid) => {
           setEditing(false);
+          setEditSource("cell");
           setActiveSheetId(sid);
-          setActiveRow(0);
-          setActiveCol(0);
-          setSelections([{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }]);
+          const nextSheet = sheets.find((s) => s.sheetId === sid);
+          const initSel = nextSheet
+            ? getOrCreateDataModel(nextSheet).expandRangeForMerges({
+                startRow: 0,
+                startCol: 0,
+                endRow: 0,
+                endCol: 0,
+              })
+            : { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
+          setActiveRow(initSel.startRow);
+          setActiveCol(initSel.startCol);
+          setSelections([initSel]);
           if (scrollContainerRef.current) {
             scrollContainerRef.current.scrollTop = 0;
             scrollContainerRef.current.scrollLeft = 0;

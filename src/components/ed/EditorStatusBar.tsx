@@ -26,6 +26,10 @@ export interface StatusMetrics {
   primaryLabel: string;
   primaryTitle?: string;
   charCount: number;
+  /** 可选：计数标签文案（默认「字数」，BXlsx 传入「单元格」）。 */
+  countLabel?: string;
+  /** 可选：宿主已有独立缩放控件（如 SheetTabBar）时隐藏状态栏重复缩放条。 */
+  hideZoom?: boolean;
   selectedCount?: number;
   lineCount?: number;
   cursorLabel?: string;
@@ -169,6 +173,8 @@ export function EditorStatusBar({
     : "第 1/1 页";
   const primaryTitle = metrics?.primaryTitle ?? (showPage ? "分页" : "行数");
   const primaryLabel = metrics?.primaryLabel ?? (showPage ? pageLabel : `行 ${lineCount}`);
+  const countLabel = metrics?.countLabel ?? "字数";
+  const hideZoom = Boolean(metrics?.hideZoom);
   const cursorLabel = metrics?.cursorLabel ?? `${cursorLine}:${cursorCol}`;
   const formatLabel = metrics?.formatLabel ?? (sourceView ? `${FORMAT_TEXT[editFormat]} · 源码` : FORMAT_TEXT[editFormat]);
   const statusSummary = converting ? "解析中" : STATE_TEXT[tabState];
@@ -190,8 +196,8 @@ export function EditorStatusBar({
       <span className="ed-rb-status-item ed-rb-status-page" title={primaryTitle}>
         {primaryLabel}
       </span>
-      <span className="ed-rb-status-item ed-rb-status-words" title="字数">
-        字数 {selectedCount > 0 ? `${selectedCount}/${charCount}` : charCount}
+      <span className="ed-rb-status-item ed-rb-status-words" title={countLabel}>
+        {countLabel} {selectedCount > 0 ? `${selectedCount}/${charCount}` : charCount}
       </span>
       <span className="ed-rb-status-item ed-rb-status-cursor" title="光标位置">{cursorLabel}</span>
       <span className="ed-rb-status-item ed-rb-status-format" title="文档格式">{formatLabel}</span>
@@ -207,30 +213,32 @@ export function EditorStatusBar({
         </span>
       )}
       <span className="ed-rb-status-item ed-rb-status-message">{statusSummary}</span>
-      <div className="ed-rb-status-zoom" aria-label="缩放">
-        <button type="button" title="缩小" aria-label="缩小" onClick={onZoomOut} disabled={!onZoomOut}>−</button>
-        <input
-          type="range"
-          aria-label="缩放比例"
-          min={50}
-          max={200}
-          step={5}
-          value={Math.round(zoom * 100)}
-          disabled={!onZoomChange}
-          onChange={(event) => onZoomChange?.(Number(event.target.value) / 100)}
-        />
-        <button
-          type="button"
-          className="ed-rb-status-zoom-value"
-          title="重置缩放（100%）"
-          aria-label={`当前缩放 ${formatZoom(zoom)}，点击重置为 100%`}
-          onClick={onZoomReset}
-          disabled={!onZoomReset}
-        >
-          {formatZoom(zoom)}
-        </button>
-        <button type="button" title="放大" aria-label="放大" onClick={onZoomIn} disabled={!onZoomIn}>+</button>
-      </div>
+      {!hideZoom && (
+        <div className="ed-rb-status-zoom" aria-label="缩放">
+          <button type="button" title="缩小" aria-label="缩小" onClick={onZoomOut} disabled={!onZoomOut}>−</button>
+          <input
+            type="range"
+            aria-label="缩放比例"
+            min={50}
+            max={200}
+            step={5}
+            value={Math.round(zoom * 100)}
+            disabled={!onZoomChange}
+            onChange={(event) => onZoomChange?.(Number(event.target.value) / 100)}
+          />
+          <button
+            type="button"
+            className="ed-rb-status-zoom-value"
+            title="重置缩放（100%）"
+            aria-label={`当前缩放 ${formatZoom(zoom)}，点击重置为 100%`}
+            onClick={onZoomReset}
+            disabled={!onZoomReset}
+          >
+            {formatZoom(zoom)}
+          </button>
+          <button type="button" title="放大" aria-label="放大" onClick={onZoomIn} disabled={!onZoomIn}>+</button>
+        </div>
+      )}
       <details className="ed-rb-status-more">
         <summary title="更多状态" aria-label="更多状态">···</summary>
         <div className="ed-rb-status-pop">

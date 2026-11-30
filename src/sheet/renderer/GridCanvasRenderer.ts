@@ -46,6 +46,8 @@ export interface GridRenderState {
   antsOffset: number;
   /** 自动筛选表头行号（null 表示未开启筛选） */
   autoFilterRow?: number | null;
+  /** 自动筛选覆盖的列范围（闭区间；缺省时仅在有效数据列显示） */
+  autoFilterColRange?: { startCol: number; endCol: number } | null;
   /** 已有生效筛选条件的列号集合 */
   filteredCols?: ReadonlySet<number>;
   /** M6 · 是否显示打印分页虚线（A4 纵向/横向） */
@@ -571,8 +573,11 @@ function paintQuadrant(
       ctx.restore();
     }
 
-    // M5 · 自动筛选表头下拉按钮（右下角 14×14 徽章，已筛选列用锈红高亮）
-    if (state.autoFilterRow === row && w >= 24 && h >= 16) {
+    // M5 · 自动筛选表头下拉按钮（右下角 14×14 徽章，已筛选列用锈红高亮，仅在筛选列范围内绘制）
+    const inFilterCols =
+      !state.autoFilterColRange ||
+      (col >= state.autoFilterColRange.startCol && col <= state.autoFilterColRange.endCol);
+    if (state.autoFilterRow === row && inFilterCols && w >= 24 && h >= 16) {
       const isFiltered = Boolean(state.filteredCols?.has(col));
       const bx = x + w - 16;
       const by = y + Math.floor((h - 14) / 2);

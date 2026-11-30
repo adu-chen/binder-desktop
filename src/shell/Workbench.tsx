@@ -206,8 +206,15 @@ export function Workbench() {
     pointerEvents: "none",
     height: "100%",
   };
-  const editorTrack = editorVisible ? "minmax(0, 1fr)" : "0px";
-  const agentTrack = agentVisible ? (editorVisible ? "var(--chat-w)" : "minmax(0, 1fr)") : "0px";
+  const sideTrack = editorVisible && agentVisible
+    ? "minmax(150px, var(--side-w))"
+    : "var(--side-w)";
+  const editorTrack = editorVisible
+    ? (agentVisible ? "minmax(min(320px, 50%), 1fr)" : "minmax(0, 1fr)")
+    : "0px";
+  const agentTrack = agentVisible
+    ? (editorVisible ? "minmax(200px, var(--chat-w))" : "minmax(0, 1fr)")
+    : "0px";
   // 编辑器与 Agent 同时隐藏时，侧栏独占剩余宽度；不再留下无内容轨道。
   const sideOnly = !editorVisible && !agentVisible;
   // 侧栏视图页签：工作区（文件树）与大纲同属 WS 模块，共用一个头部切换。
@@ -277,7 +284,7 @@ export function Workbench() {
         position: "relative",
         gridTemplateColumns: sideOnly
           ? "var(--rail-w) minmax(0, 1fr) 0px 0px 0px 0px"
-          : `var(--rail-w) var(--side-w) ${editorVisible || agentVisible ? "var(--gutter-w)" : "0px"} ${editorTrack} ${editorVisible && agentVisible ? "var(--gutter-w)" : "0px"} ${agentTrack}`,
+          : `var(--rail-w) ${sideTrack} ${editorVisible || agentVisible ? "var(--gutter-w)" : "0px"} ${editorTrack} ${editorVisible && agentVisible ? "var(--gutter-w)" : "0px"} ${agentTrack}`,
       }}>
         <LeftRail
           active={activePanel === "outline" ? "files" : activePanel}
