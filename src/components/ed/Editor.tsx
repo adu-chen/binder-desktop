@@ -639,10 +639,10 @@ export function copyEditorSelection(view: EditorView, event: ClipboardEvent): bo
     if (node.type.name === "math") hasMath = true;
     if (node.attrs.docxProtected === "1") hasProtectedBlock = true;
   });
-  const copyRichMath = hasMath && !hasProtectedBlock;
-  if (!ref && !copyRichMath) return false;
+  const copyRichSlice = !hasProtectedBlock;
+  if (!ref && !(hasMath && copyRichSlice)) return false;
   if (ref) writeSelectionRefData(clipboard, { ...ref, path: edStore.getSnapshot().openPath ?? "" });
-  if (copyRichMath) {
+  if (copyRichSlice) {
     // Copied blocks are new content in the destination, including when pasted into another DOCX.
     const copyContent = (content: Fragment): Fragment => {
       const nodes: PMNode[] = [];
@@ -661,10 +661,16 @@ export function copyEditorSelection(view: EditorView, event: ClipboardEvent): bo
     };
     const { dom } = view.serializeForClipboard(new Slice(copyContent(slice.content), slice.openStart, slice.openEnd));
     clipboard.setData("text/html", dom.innerHTML);
-    clipboard.setData("text/plain", slice.content.textBetween(0, slice.content.size, "\n\n", (node) => {
-      if (node.type.name !== "math") return "";
-      return mathClipboardText(String(node.attrs.latex ?? ""), node.attrs.display);
-    }));
+    const plain = slice.content
+      .textBetween(0, slice.content.size, "\n\n", (node) => {
+        if (node.type.name === "hardBreak") return "\n";
+        if (node.type.name === "math") {
+          return mathClipboardText(String(node.attrs.latex ?? ""), node.attrs.display);
+        }
+        return "";
+      })
+      .replace(/\uFFFC/g, "");
+    clipboard.setData("text/plain", plain);
   }
   event.preventDefault();
   return true;

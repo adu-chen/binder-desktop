@@ -64,6 +64,31 @@ it("公式富文本粘贴保留显示模式，选区引用同时可用", () => {
   }
 });
 
+it("复制含软换行（hardBreak）正文时不向剪贴板泄露 U+FFFC（[OBJ]）占位符且保留富文本结构", () => {
+  const editor = new Editor({
+    element: document.createElement("div"),
+    extensions: buildEditorExtensions(),
+    content: '<p data-block-id="b1">第一行内容<br>第二行内容</p><p>目标段落</p>',
+  });
+  registerEditor(editor);
+  try {
+    editor.commands.setTextSelection({ from: 1, to: editor.state.doc.firstChild!.nodeSize - 1 });
+    const formats = new Map<string, string>();
+    const event = { clipboardData: { setData: formats.set.bind(formats) }, preventDefault: vi.fn() };
+    expect(copyEditorSelection(editor.view, event as unknown as ClipboardEvent)).toBe(true);
+    const plain = formats.get("text/plain") ?? "";
+    const html = formats.get("text/html") ?? "";
+    expect(plain).toBe("第一行内容\n第二行内容");
+    expect(plain).not.toContain("\uFFFC");
+    expect(html).not.toContain("\uFFFC");
+    expect(html).toContain("<br");
+    expect(JSON.parse(formats.get(SELECTION_REF_MIME)!).text).toBe("第一行内容\n第二行内容");
+  } finally {
+    registerEditor(null);
+    editor.destroy();
+  }
+});
+
 // covers: BR-ED-DATA-003
 it("正文粘贴 MathLive 剪贴板片段为可编辑行内公式", () => {
   const editor = new Editor({

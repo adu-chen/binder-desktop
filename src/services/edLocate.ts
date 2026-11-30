@@ -500,7 +500,14 @@ export function getSelectionRef(): SelectionRef | null {
   const { from, to } = ed.state.selection;
   const anchor = resolveSelectionAnchor(ed.state.doc, from, to);
   if (!anchor) return null;
-  const text = ed.state.doc.textBetween(from, to, "\n", LEAF_CHAR).trim();
+  const text = ed.state.doc
+    .textBetween(from, to, "\n", (leaf) => {
+      if (leaf.type.name === "hardBreak") return "\n";
+      if (leaf.type.name === "math") return String(leaf.attrs?.latex ?? "").trim() || "公式";
+      return "";
+    })
+    .replace(/\uFFFC/g, "")
+    .trim();
   if (!text) return null;
   return { path: "", ...anchor, text };
 }
