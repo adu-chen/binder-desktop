@@ -2545,14 +2545,14 @@ function HeaderFooterContextualPanel({
   evenAndOddHeaders,
   onToggleTitlePage,
   onToggleEvenAndOddHeaders,
-  showHeaderPageNumber,
+  showHeaderPageNumber: _showHeaderPageNumber,
   showFooterPageNumber,
-  onToggleHeaderPageNumber,
-  onToggleFooterPageNumber,
-  pageNumberFormat,
-  onChangePageNumberFormat,
-  pageNumberStart,
-  onChangePageNumberStart,
+  onToggleHeaderPageNumber: _onToggleHeaderPageNumber,
+  onToggleFooterPageNumber: _onToggleFooterPageNumber,
+  pageNumberFormat: _pageNumberFormat,
+  onChangePageNumberFormat: _onChangePageNumberFormat,
+  pageNumberStart: _pageNumberStart,
+  onChangePageNumberStart: _onChangePageNumberStart,
   onCloseHeaderFooter,
   hfEditor,
   hfSelectionTick: _hfSelectionTick,
@@ -2764,6 +2764,12 @@ function HeaderFooterContextualPanel({
                 onClick={() => setTarget("footer")}
               />
             </div>
+            <CtxMedBtn
+              icon="date"
+              label="日期"
+              title={`在当前${isHeader ? "页眉" : "页脚"}追加日期域 {DATE}`}
+              onClick={() => appendFieldToActive("{DATE}")}
+            />
             <CtxIconBtn
               icon="clear"
               title={`清空当前${isHeader ? "页眉" : "页脚"}`}
@@ -2825,96 +2831,6 @@ function HeaderFooterContextualPanel({
               </label>
             </div>
           )}
-        </div>
-      </CtxGroup>
-
-      <CtxGroup label="页码与域">
-        <div className="ed-rb-stack">
-          <div className="ed-rb-row">
-            <CtxMedBtn
-              icon="pageNumber"
-              label="页码"
-              title={`在当前${isHeader ? "页眉" : "页脚"}追加页码域 {PAGE}`}
-              onClick={() => appendFieldToActive("{PAGE}")}
-            />
-            <CtxMedBtn
-              icon="field"
-              label="总页数"
-              title={`在当前${isHeader ? "页眉" : "页脚"}追加总页数域 {NUMPAGES}`}
-              onClick={() => appendFieldToActive("{NUMPAGES}")}
-            />
-            <CtxMedBtn
-              icon="date"
-              label="日期"
-              title={`在当前${isHeader ? "页眉" : "页脚"}追加日期域 {DATE}`}
-              onClick={() => appendFieldToActive("{DATE}")}
-            />
-            <CtxMedBtn
-              icon="caption"
-              label="第X/Y页"
-              title={`在当前${isHeader ? "页眉" : "页脚"}插入“第 {PAGE} 页 / 共 {NUMPAGES} 页”`}
-              onClick={() => appendFieldToActive("第 {PAGE} 页 / 共 {NUMPAGES} 页")}
-            />
-          </div>
-          <div className="ed-rb-row">
-            {onToggleHeaderPageNumber && (
-              <CtxMedBtn
-                icon="header"
-                label="眉码"
-                title="页眉自动显示页码"
-                active={showHeaderPageNumber}
-                onClick={onToggleHeaderPageNumber}
-              />
-            )}
-            {onToggleFooterPageNumber && (
-              <CtxMedBtn
-                icon="footer"
-                label="脚码"
-                title="页脚自动显示页码"
-                active={showFooterPageNumber}
-                onClick={onToggleFooterPageNumber}
-              />
-            )}
-            {onChangePageNumberFormat && (
-              <RibbonDropdown
-                icon="pageNumber"
-                title="页眉页脚页码格式"
-                ariaLabel="页眉页脚页码格式"
-                value={pageNumberFormat}
-                width={86}
-                options={[
-                  { value: "decimal", label: "1, 2, 3" },
-                  { value: "upperRoman", label: "I, II, III" },
-                  { value: "lowerRoman", label: "i, ii, iii" },
-                  { value: "upperLetter", label: "A, B, C" },
-                  { value: "lowerLetter", label: "a, b, c" },
-                ]}
-                onChange={(val) => onChangePageNumberFormat(val)}
-              />
-            )}
-            {onChangePageNumberStart && (
-              <label className="ed-rb-field" title="起始页码（留空续前节）">
-                <span>起始</span>
-                <input
-                  type="number"
-                  aria-label="页眉页脚起始页码"
-                  className="ed-rb-input ed-rb-input-xs"
-                  style={{ width: 46 }}
-                  min={0}
-                  max={4294967295}
-                  placeholder="续前"
-                  value={pageNumberStart ?? ""}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    const n = Number(v);
-                    if (!v || (Number.isInteger(n) && n >= 0)) {
-                      onChangePageNumberStart(v ? n : null);
-                    }
-                  }}
-                />
-              </label>
-            )}
-          </div>
         </div>
       </CtxGroup>
 
@@ -3065,7 +2981,7 @@ function HeaderFooterContextualPanel({
   );
 }
 
-/** 独立「页码格式」动态上下文工具栏：集中管理页码位置/奇偶镜像、显示样式、编号格式、起始页、首页跳过与页码独立字体。 */
+/** 独立「页码格式」动态上下文工具栏：紧凑工具坞风格，将位置/奇偶镜像、显示样式、编号起始与独立字形收口至下拉菜单，零冗余平铺。 */
 function PageNumberFormatTab({
   rule,
   pageNumberFormat,
@@ -3087,80 +3003,101 @@ function PageNumberFormatTab({
 }) {
   const footerPlacements = PAGE_NUMBER_PLACEMENT_OPTIONS.filter((o) => o.group === "footer");
   const headerPlacements = PAGE_NUMBER_PLACEMENT_OPTIONS.filter((o) => o.group === "header");
+  const activePlacement = PAGE_NUMBER_PLACEMENT_OPTIONS.find((o) => o.value === rule.placement);
+  const activeTemplate =
+    PAGE_NUMBER_TEMPLATE_OPTIONS.find((t) => t.value === (rule.template || "{PAGE}"))
+    ?? PAGE_NUMBER_TEMPLATE_OPTIONS[0];
+  const fontSizeLabel = `${rule.style?.fontSizePt ?? 9}pt${rule.style?.bold ? " · 粗" : ""}${rule.style?.italic ? " · 斜" : ""}`;
 
   return (
     <>
-      <CtxGroup label="页码位置与奇偶镜像">
+      <CtxGroup label="位置与样式">
         <div className="ed-rb-stack">
           <div className="ed-rb-row">
-            {footerPlacements.map((opt) => (
-              <CtxMedBtn
-                key={opt.value}
-                icon="footer"
-                label={opt.label}
-                title={`${opt.label}（${opt.hint}）`}
-                active={rule.enabled && rule.placement === opt.value}
-                onClick={() => onUpdateRule?.({ enabled: true, placement: opt.value })}
-              />
-            ))}
+            <RibbonMenu
+              icon={activePlacement?.group === "header" ? "header" : "footer"}
+              label={rule.enabled && activePlacement ? activePlacement.label : "页码位置"}
+              title="选择页码所在位置（支持页眉/页脚与奇偶页外侧镜像）"
+            >
+              <div className="ed-rb-menu-list ed-pgnum-dock-menu">
+                <div className="ed-rb-menu-section-title">页脚位置</div>
+                {footerPlacements.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`ed-rb-menu-item${rule.enabled && rule.placement === opt.value ? " is-active" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onUpdateRule?.({ enabled: true, placement: opt.value })}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="ed-pgnum-menu-hint">{opt.hint}</span>
+                  </button>
+                ))}
+                <div className="ed-rb-menu-divider" />
+                <div className="ed-rb-menu-section-title">页眉位置</div>
+                {headerPlacements.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`ed-rb-menu-item${rule.enabled && rule.placement === opt.value ? " is-active" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onUpdateRule?.({ enabled: true, placement: opt.value })}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="ed-pgnum-menu-hint">{opt.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </RibbonMenu>
+            <RibbonMenu
+              icon="pageNumber"
+              label={activeTemplate.label}
+              title="选择页码显示模板样式"
+            >
+              <div className="ed-rb-menu-list ed-pgnum-dock-menu">
+                <div className="ed-rb-menu-section-title">显示模板</div>
+                {PAGE_NUMBER_TEMPLATE_OPTIONS.map((tpl) => (
+                  <button
+                    key={tpl.value}
+                    type="button"
+                    className={`ed-rb-menu-item${(rule.template || "{PAGE}") === tpl.value ? " is-active" : ""}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      onUpdateRule?.({
+                        enabled: true,
+                        placement: rule.placement === "none" ? "footer-center" : rule.placement,
+                        template: tpl.value,
+                      })
+                    }
+                  >
+                    <span>{tpl.label}</span>
+                  </button>
+                ))}
+              </div>
+            </RibbonMenu>
           </div>
           <div className="ed-rb-row">
-            {headerPlacements.map((opt) => (
+            <CtxMedBtn
+              icon="firstPage"
+              label="跳过首页"
+              title="首页不显示页码（自动跳过封面/扉页）"
+              active={Boolean(rule.skipFirstPage)}
+              onClick={() => onUpdateRule?.({ skipFirstPage: !rule.skipFirstPage })}
+            />
+            {onChangeStart && (
               <CtxMedBtn
-                key={opt.value}
-                icon="header"
-                label={opt.label}
-                title={`${opt.label}（${opt.hint}）`}
-                active={rule.enabled && rule.placement === opt.value}
-                onClick={() => onUpdateRule?.({ enabled: true, placement: opt.value })}
+                icon="pageNumber"
+                label="从1起算"
+                title="当前节页码从 1 重新起算"
+                active={pageNumberStart === 1}
+                onClick={() => onChangeStart(1)}
               />
-            ))}
+            )}
           </div>
         </div>
       </CtxGroup>
 
-      <CtxGroup label="显示样式">
-        <div className="ed-rb-stack">
-          <div className="ed-rb-row">
-            {PAGE_NUMBER_TEMPLATE_OPTIONS.slice(0, 3).map((tpl) => (
-              <CtxMedBtn
-                key={tpl.value}
-                icon="pageNumber"
-                label={tpl.label}
-                title={`页码样式：${tpl.label}`}
-                active={(rule.template || "{PAGE}") === tpl.value}
-                onClick={() =>
-                  onUpdateRule?.({
-                    enabled: true,
-                    placement: rule.placement === "none" ? "footer-center" : rule.placement,
-                    template: tpl.value,
-                  })
-                }
-              />
-            ))}
-          </div>
-          <div className="ed-rb-row">
-            {PAGE_NUMBER_TEMPLATE_OPTIONS.slice(3).map((tpl) => (
-              <CtxMedBtn
-                key={tpl.value}
-                icon="pageNumber"
-                label={tpl.label}
-                title={`页码样式：${tpl.label}`}
-                active={(rule.template || "{PAGE}") === tpl.value}
-                onClick={() =>
-                  onUpdateRule?.({
-                    enabled: true,
-                    placement: rule.placement === "none" ? "footer-center" : rule.placement,
-                    template: tpl.value,
-                  })
-                }
-              />
-            ))}
-          </div>
-        </div>
-      </CtxGroup>
-
-      <CtxGroup label="编号与例外">
+      <CtxGroup label="编号与字形">
         <div className="ed-rb-stack">
           <div className="ed-rb-row">
             {onChangeFormat && (
@@ -3198,77 +3135,68 @@ function PageNumberFormatTab({
             )}
           </div>
           <div className="ed-rb-row">
-            <CtxMedBtn
-              icon="firstPage"
-              label="跳过首页"
-              title="首页不显示页码（自动跳过封面/扉页）"
-              active={Boolean(rule.skipFirstPage)}
-              onClick={() => onUpdateRule?.({ skipFirstPage: !rule.skipFirstPage })}
-            />
-            {onChangeStart && (
-              <CtxMedBtn
-                icon="pageNumber"
-                label="从1起算"
-                title="当前节页码从 1 重新起算"
-                active={pageNumberStart === 1}
-                onClick={() => onChangeStart(1)}
-              />
-            )}
-          </div>
-        </div>
-      </CtxGroup>
-
-      <CtxGroup label="页码独立样式">
-        <div className="ed-rb-stack">
-          <div className="ed-rb-row">
-            <select
-              className="ed-hf-rich-select"
-              aria-label="页码专属字体"
-              title="独立设置页码字体（不影响页脚正文）"
-              value={rule.style?.fontFamily ?? ""}
-              onChange={(e) => onUpdateRule?.({ style: { fontFamily: e.target.value || null } })}
+            <RibbonMenu
+              icon="more"
+              label={`字形 ${fontSizeLabel}`}
+              title="独立设置页码字体、字号、粗斜与颜色（不影响页眉/页脚正文）"
             >
-              {PAGE_NUMBER_FONT_OPTIONS.map((f) => (
-                <option key={f.value || "default"} value={f.value}>{f.label}</option>
-              ))}
-            </select>
-            <select
-              className="ed-hf-rich-select ed-hf-rich-select-sm"
-              aria-label="页码专属字号"
-              title="独立设置页码字号（不影响页脚正文）"
-              value={rule.style?.fontSizePt ?? 9}
-              onChange={(e) => onUpdateRule?.({ style: { fontSizePt: Number(e.target.value) || 9 } })}
-            >
-              {PAGE_NUMBER_SIZE_OPTIONS.map((sz) => (
-                <option key={sz} value={sz}>{sz}pt</option>
-              ))}
-            </select>
-          </div>
-          <div className="ed-rb-row">
-            <CtxIconBtn
-              icon="bold"
-              title="页码加粗"
-              ariaLabel="页码加粗"
-              size={14}
-              active={Boolean(rule.style?.bold)}
-              onClick={() => onUpdateRule?.({ style: { bold: !rule.style?.bold } })}
-            />
-            <CtxIconBtn
-              icon="italic"
-              title="页码斜体"
-              ariaLabel="页码斜体"
-              size={14}
-              active={Boolean(rule.style?.italic)}
-              onClick={() => onUpdateRule?.({ style: { italic: !rule.style?.italic } })}
-            />
-            <input
-              type="color"
-              className="ed-rb-color-pick-mini"
-              title="页码专属颜色"
-              aria-label="页码专属颜色"
-              value={rule.style?.colorHex ?? "#475569"}
-              onChange={(e) => onUpdateRule?.({ style: { colorHex: e.target.value.toUpperCase() } })}
-            />
+              <div className="ed-note-dock-menu ed-note-settings-menu" onClick={(e) => e.stopPropagation()}>
+                <div className="ed-note-dock-sec-title">页码独立字形</div>
+                <label className="ed-note-dock-row">
+                  <span>字体</span>
+                  <select
+                    aria-label="页码专属字体"
+                    value={rule.style?.fontFamily ?? ""}
+                    onChange={(e) => onUpdateRule?.({ style: { fontFamily: e.target.value || null } })}
+                  >
+                    {PAGE_NUMBER_FONT_OPTIONS.map((f) => (
+                      <option key={f.value || "default"} value={f.value}>{f.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="ed-note-dock-row">
+                  <span>字号</span>
+                  <select
+                    aria-label="页码专属字号"
+                    value={rule.style?.fontSizePt ?? 9}
+                    onChange={(e) => onUpdateRule?.({ style: { fontSizePt: Number(e.target.value) || 9 } })}
+                  >
+                    {PAGE_NUMBER_SIZE_OPTIONS.map((sz) => (
+                      <option key={sz} value={sz}>{sz}pt</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="ed-note-dock-row">
+                  <span>修饰与颜色</span>
+                  <div className="ed-note-dock-inline">
+                    <CtxIconBtn
+                      icon="bold"
+                      title="页码加粗"
+                      ariaLabel="页码加粗"
+                      size={14}
+                      active={Boolean(rule.style?.bold)}
+                      onClick={() => onUpdateRule?.({ style: { bold: !rule.style?.bold } })}
+                    />
+                    <CtxIconBtn
+                      icon="italic"
+                      title="页码斜体"
+                      ariaLabel="页码斜体"
+                      size={14}
+                      active={Boolean(rule.style?.italic)}
+                      onClick={() => onUpdateRule?.({ style: { italic: !rule.style?.italic } })}
+                    />
+                    <input
+                      type="color"
+                      className="ed-rb-color-pick-mini"
+                      title="页码专属颜色"
+                      aria-label="页码专属颜色"
+                      value={rule.style?.colorHex ?? "#475569"}
+                      onChange={(e) => onUpdateRule?.({ style: { colorHex: e.target.value.toUpperCase() } })}
+                    />
+                  </div>
+                </div>
+              </div>
+            </RibbonMenu>
             <CtxMedBtn
               icon="clear"
               label="移除页码"

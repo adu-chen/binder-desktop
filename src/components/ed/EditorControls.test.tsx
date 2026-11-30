@@ -3345,11 +3345,13 @@ describe("ED-HF-RIBBON-01: 页眉页脚编辑能力与动态工具栏升级", ()
         }),
       );
 
-      // 2) 当前焦点为「页眉」时，点击「第X/Y页」精准追加到 headerText（不再硬编码到页脚）
+      // 2) 页眉页脚工具栏不再混入页码功能，仅保留非页码域（如日期）且精准追加到当前 headerText
       onUpdatePageSetup.mockClear();
-      fireEvent.click(screen.getByRole("button", { name: "在当前页眉插入“第 {PAGE} 页 / 共 {NUMPAGES} 页”" }));
+      expect(screen.queryByRole("button", { name: "页眉自动显示页码" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "页脚自动显示页码" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "在当前页眉追加日期域 {DATE}" }));
       expect(onUpdatePageSetup).toHaveBeenCalledWith({
-        headerText: "初始页眉 第 {PAGE} 页 / 共 {NUMPAGES} 页",
+        headerText: "初始页眉 {DATE}",
       });
 
       // 3) 样式与距边距离控制
