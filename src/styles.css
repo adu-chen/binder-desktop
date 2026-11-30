@@ -10449,7 +10449,67 @@ div[data-type="callout"].ProseMirror-selectednode {
   width: 136px;
   height: 1px;
   background: #94a3b8;
+}
+.ed-live-note-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   margin-bottom: 4px;
+}
+.ed-live-note-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.ed-live-note-box:hover .ed-live-note-tools,
+.ed-live-note-box.is-editing .ed-live-note-tools {
+  opacity: 1;
+}
+.ed-live-note-tool {
+  padding: 0 5px;
+  height: 18px;
+  font-size: 10px;
+  border: 1px solid var(--rule, #cbd5e1);
+  border-radius: 3px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-3, #475569);
+  cursor: pointer;
+}
+.ed-live-note-tool:hover {
+  border-color: var(--rust, #c2410c);
+  color: var(--rust, #c2410c);
+}
+.ed-live-note-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border: 1px dashed var(--rust, #c2410c);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--rust, #c2410c) 4%, #ffffff);
+}
+.ed-live-note-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  color: var(--ink, #0f172a);
+}
+.ed-live-note-del {
+  border: none;
+  background: transparent;
+  color: var(--ink-4, #94a3b8);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 3px;
+}
+.ed-live-note-del:hover {
+  color: #dc2626;
 }
 .ed-live-note-title {
   font-size: 8pt;
