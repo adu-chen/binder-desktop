@@ -1520,6 +1520,34 @@ function buildRunXml(node: JSONContent): string {
   if (node.type === "hardBreak") {
     return node.attrs?.docxPageBreak ? '<w:r><w:br w:type="page"/></w:r>' : "<w:r><w:br/></w:r>";
   }
+  if (node.type === "ruby") {
+    const base = String(node.attrs?.base ?? "");
+    const reading = String(node.attrs?.reading ?? "");
+    if (!base) return "";
+    const rprParts: string[] = [];
+    for (const mark of Array.isArray(node.marks) ? node.marks : []) {
+      if (mark.type === "bold") rprParts.push("<w:b/>");
+      else if (mark.type === "italic") rprParts.push("<w:i/>");
+      else if (mark.type === "underline") rprParts.push('<w:u w:val="single"/>');
+      else if (mark.type === "emphasisMark") {
+        const emVal = mark.attrs?.style === "circle" ? "circle" : "dot";
+        rprParts.push(`<w:em w:val="${emVal}"/>`);
+      } else if (mark.type === "textStyle" && mark.attrs) {
+        const hex = parseHex6(mark.attrs.color);
+        if (hex) rprParts.push(`<w:color w:val="${hex}"/>`);
+        const sz = parseFontSizeHalfPt(mark.attrs.fontSize);
+        if (sz) rprParts.push(`<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>`);
+      }
+    }
+    const baseRpr = rprParts.length ? `<w:rPr>${rprParts.join("")}</w:rPr>` : "";
+    return (
+      `<w:r><w:ruby>`
+      + `<w:rubyPr><w:rubyAlign w:val="distributeSpace"/><w:hps w:val="12"/><w:hpsRaise w:val="20"/><w:hpsBaseText w:val="21"/><w:lid w:val="zh-CN"/></w:rubyPr>`
+      + `<w:rt><w:r><w:rPr><w:sz w:val="12"/><w:szCs w:val="12"/></w:rPr><w:t xml:space="preserve">${escapeXml(reading)}</w:t></w:r></w:rt>`
+      + `<w:rubyBase><w:r>${baseRpr}<w:t xml:space="preserve">${escapeXml(base)}</w:t></w:r></w:rubyBase>`
+      + `</w:ruby></w:r>`
+    );
+  }
   if (node.type !== "text" || !node.text) return "";
 
   const rprParts: string[] = [];
@@ -1546,6 +1574,9 @@ function buildRunXml(node: JSONContent): string {
     } else if (mark.type === "highlight" && mark.attrs) {
       const hex = parseHex6(mark.attrs.color);
       if (hex) rprParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${hex}"/>`);
+    } else if (mark.type === "emphasisMark") {
+      const emVal = mark.attrs?.style === "circle" ? "circle" : "dot";
+      rprParts.push(`<w:em w:val="${emVal}"/>`);
     }
   }
   const rpr = rprParts.length ? `<w:rPr>${rprParts.join("")}</w:rPr>` : "";

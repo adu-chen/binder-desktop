@@ -41,6 +41,13 @@ import {
   writeEditMedia,
 } from "../../services/docService";
 import { triggerActiveSave } from "../../services/edLocate";
+import {
+  applyToneToSyllable,
+  buildPinyinEntries,
+  normalizeNumberedPinyin,
+  type PinyinCharEntry,
+  type PinyinToneMode,
+} from "../../services/pinyinHelper";
 import { TbBtn } from "./edToolbarParts";
 import { canRunEdCommand, isEdCommandActive, runEdCommand } from "./edCommands";
 import { listLocalFonts } from "../../services/fontService";
@@ -1221,7 +1228,9 @@ export function EditorToolbar({
   const [showVisualDiagram, setShowVisualDiagram] = useState(false);
   const [visualDiagramInitialSpec, setVisualDiagramInitialSpec] = useState<VisualDiagramSpec | null>(null);
   const [activeThemeId, setActiveThemeId] = useState<string>("");
-  const [pinyinInput, setPinyinInput] = useState("");
+  const [pinyinEntries, setPinyinEntries] = useState<PinyinCharEntry[]>([]);
+  const [pinyinToneMode, setPinyinToneMode] = useState<PinyinToneMode>("symbol");
+  const [activePinyinIdx, setActivePinyinIdx] = useState<number | null>(null);
   const [customStylePreview, setCustomStylePreview] = useState<
     Partial<Record<BuiltinStyleId, { color?: string; bold?: boolean; italic?: boolean; fontFamily?: string }>>
   >({});
@@ -1975,25 +1984,94 @@ export function EditorToolbar({
     editor.commands.focus();
   };
 
-  const applyPinyinAnnotation = () => {
+  const readSelectedBaseTextForPinyin = (): string => {
     const { from, to, empty } = editor.state.selection;
-    const py = pinyinInput.trim() || "pīn yīn";
-    const base = empty ? "汉字" : editor.state.doc.textBetween(from, to, "").trim();
-    if (!base) return;
+    if (empty) return "";
+    return editor.state.doc
+      .textBetween(from, to, "", (leaf) =>
+        leaf.type.name === "ruby" ? String(leaf.attrs?.base ?? "") : "",
+      )
+      .trim();
+  };
+
+  const preparePinyinDraft = (mode: PinyinToneMode = pinyinToneMode) => {
+    const base = readSelectedBaseTextForPinyin();
+    const entries = buildPinyinEntries(base, mode);
+    setPinyinEntries(entries);
+    const firstHan = entries.findIndex((e) => e.isHan);
+    setActivePinyinIdx(firstHan >= 0 ? firstHan : null);
+  };
+
+  const applyPinyinEntries = () => {
+    const { from, to, empty } = editor.state.selection;
+    const entries = pinyinEntries.length > 0 ? pinyinEntries : buildPinyinEntries(readSelectedBaseTextForPinyin(), pinyinToneMode);
+    if (entries.length === 0) return;
     const hasRubyNode = Boolean(editor.schema?.nodes?.ruby);
+    const activeMarks = (editor.state.storedMarks ?? editor.state.selection.$from.marks()).map((m) => ({
+      type: m.type.name,
+      ...(Object.keys(m.attrs ?? {}).length > 0 ? { attrs: m.attrs } : {}),
+    }));
     if (hasRubyNode) {
+      const nodes = entries.map((entry) => {
+        const reading = normalizeNumberedPinyin(entry.reading).trim();
+        if (entry.isHan && reading) {
+          return {
+            type: "ruby",
+            attrs: { base: entry.char, reading },
+            ...(activeMarks.length ? { marks: activeMarks } : {}),
+          };
+        }
+        return {
+          type: "text",
+          text: entry.char,
+          ...(activeMarks.length ? { marks: activeMarks } : {}),
+        };
+      });
       if (empty) {
-        editor.chain().focus().insertContent({ type: "ruby", attrs: { base, reading: py } }).run();
+        editor.chain().focus().insertContent(nodes).run();
       } else {
-        editor.chain().focus().insertContentAt({ from, to }, { type: "ruby", attrs: { base, reading: py } }).run();
+        editor.chain().focus().insertContentAt({ from, to }, nodes).run();
       }
-    } else if (empty) {
-      editor.chain().focus().insertContent(`${base}(${py})`).run();
     } else {
-      editor.view.dispatch(editor.state.tr.insertText(`${base}(${py})`, from, to));
-      editor.commands.focus();
+      const plain = entries
+        .map((e) => (e.isHan && e.reading.trim() ? `${e.char}(${normalizeNumberedPinyin(e.reading).trim()})` : e.char))
+        .join("");
+      if (empty) editor.chain().focus().insertContent(plain).run();
+      else editor.view.dispatch(editor.state.tr.insertText(plain, from, to));
     }
-    setPinyinInput("");
+  };
+
+  const clearPinyinInSelection = () => {
+    const { from, to, empty } = editor.state.selection;
+    if (empty) return;
+    const plain = readSelectedBaseTextForPinyin();
+    if (!plain) return;
+    const activeMarks = (editor.state.storedMarks ?? editor.state.selection.$from.marks()).map((m) => ({
+      type: m.type.name,
+      ...(Object.keys(m.attrs ?? {}).length > 0 ? { attrs: m.attrs } : {}),
+    }));
+    editor
+      .chain()
+      .focus()
+      .insertContentAt({ from, to }, {
+        type: "text",
+        text: plain,
+        ...(activeMarks.length ? { marks: activeMarks } : {}),
+      })
+      .run();
+    setPinyinEntries([]);
+  };
+
+  const applyEmphasisMarkOption = (style: "dot" | "circle", position: "under" | "over") => {
+    const c = chain() as unknown as {
+      toggleEmphasisMark?: (attrs: { style: "dot" | "circle"; position: "under" | "over" }) => { run: () => boolean };
+    };
+    c.toggleEmphasisMark?.({ style, position }).run();
+  };
+
+  const clearEmphasisMarkOption = () => {
+    const c = chain() as unknown as { unsetEmphasisMark?: () => { run: () => boolean } };
+    c.unsetEmphasisMark?.().run();
   };
 
   const applyBulletListStyle = (bulletStyle: string) => {
@@ -3238,42 +3316,221 @@ export function EditorToolbar({
                                 </div>
                               </RibbonMenu>
                               <RibbonSplitCaret
-                                title="注音（拼音指南）"
+                                title="自动拼音指南（支持词组多音字、声调模式与一键清除）"
                                 summaryText="ĀH"
                                 summaryClassName="ed-rb-icon-btn"
                                 summaryStyle={{ width: 26, height: 26, fontSize: 11, fontWeight: 600 }}
                               >
-                                <div className="ed-rb-para-pop" style={{ minWidth: 200 }}>
-                                  <div style={{ fontSize: 11, color: "var(--ink-3)" }}>为选中文字添加注音</div>
-                                  <div className="ed-rb-row">
-                                    <input
-                                      type="text"
-                                      className="ed-rb-input"
-                                      aria-label="注音拼音输入"
-                                      placeholder="如：pīn yīn"
-                                      value={pinyinInput}
-                                      onChange={(e) => setPinyinInput(e.target.value)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter") {
-                                          e.preventDefault();
-                                          applyPinyinAnnotation();
-                                          e.currentTarget.closest("details")?.removeAttribute("open");
-                                        }
-                                      }}
-                                    />
+                                <div
+                                  className="ed-rb-pinyin-pop"
+                                  onMouseEnter={() => {
+                                    if (pinyinEntries.length === 0) preparePinyinDraft();
+                                  }}
+                                >
+                                  <div className="ed-rb-pinyin-head">
+                                    <span>拼音指南</span>
+                                    <div className="ed-rb-pinyin-modes" role="group" aria-label="声调显示模式">
+                                      {(
+                                        [
+                                          { id: "symbol", label: "带声调" },
+                                          { id: "none", label: "无声调" },
+                                          { id: "toneOnly", label: "仅声调" },
+                                        ] as const
+                                      ).map((m) => (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          className={`ed-rb-pagenum-fmt-chip${pinyinToneMode === m.id ? " is-active" : ""}`}
+                                          onMouseDown={(e) => e.preventDefault()}
+                                          onClick={() => {
+                                            setPinyinToneMode(m.id);
+                                            preparePinyinDraft(m.id);
+                                          }}
+                                        >
+                                          {m.label}
+                                        </button>
+                                      ))}
+                                    </div>
                                     <button
                                       type="button"
-                                      className="ed-rb-pill primary"
-                                      title="确认添加注音"
+                                      className="ed-rb-pagenum-fmt-chip"
+                                      title="重新读取当前选中文字并自动生成拼音"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={() => preparePinyinDraft()}
+                                    >
+                                      识别选区
+                                    </button>
+                                  </div>
+                                  {pinyinEntries.length === 0 ? (
+                                    <div className="ed-rb-pinyin-empty">
+                                      请先在正文中选中汉字，再点击「识别选区」自动生成拼音（支持多音字校对与 pin1 自动标调）。
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <div className="ed-rb-pinyin-grid">
+                                        {pinyinEntries.map((entry, idx) =>
+                                          entry.isHan ? (
+                                            <div
+                                              key={`${entry.char}-${idx}`}
+                                              className={`ed-rb-pinyin-cell${activePinyinIdx === idx ? " is-active" : ""}`}
+                                              onClick={() => setActivePinyinIdx(idx)}
+                                            >
+                                              <input
+                                                type="text"
+                                                className="ed-rb-pinyin-cell-input"
+                                                aria-label={`${entry.char} 的拼音`}
+                                                value={entry.reading}
+                                                onFocus={() => setActivePinyinIdx(idx)}
+                                                onChange={(e) => {
+                                                  const nextVal = normalizeNumberedPinyin(e.target.value);
+                                                  setPinyinEntries((prev) =>
+                                                    prev.map((item, i) => (i === idx ? { ...item, reading: nextVal } : item)),
+                                                  );
+                                                }}
+                                              />
+                                              <span className="ed-rb-pinyin-cell-char">{entry.char}</span>
+                                              {entry.candidates.length > 1 && (
+                                                <div className="ed-rb-pinyin-cands">
+                                                  {entry.candidates.slice(0, 4).map((cand) => (
+                                                    <button
+                                                      key={cand}
+                                                      type="button"
+                                                      className={`ed-rb-pinyin-cand${entry.reading === cand ? " is-active" : ""}`}
+                                                      onMouseDown={(e) => e.preventDefault()}
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setPinyinEntries((prev) =>
+                                                          prev.map((item, i) => (i === idx ? { ...item, reading: cand } : item)),
+                                                        );
+                                                      }}
+                                                    >
+                                                      {cand}
+                                                    </button>
+                                                  ))}
+                                                </div>
+                                              )}
+                                            </div>
+                                          ) : (
+                                            <div key={`${entry.char}-${idx}`} className="ed-rb-pinyin-cell is-punct">
+                                              <span className="ed-rb-pinyin-cell-char">{entry.char}</span>
+                                            </div>
+                                          ),
+                                        )}
+                                      </div>
+                                      {activePinyinIdx !== null && pinyinEntries[activePinyinIdx]?.isHan && (
+                                        <div className="ed-rb-pinyin-tonebar">
+                                          <span className="ed-rb-pinyin-tonebar-label">
+                                            调「{pinyinEntries[activePinyinIdx].char}」声调：
+                                          </span>
+                                          {(
+                                            [
+                                              { tone: 1, label: "1声 ˉ" },
+                                              { tone: 2, label: "2声 ˊ" },
+                                              { tone: 3, label: "3声 ˇ" },
+                                              { tone: 4, label: "4声 ˋ" },
+                                              { tone: 0, label: "轻声" },
+                                            ] as const
+                                          ).map((t) => (
+                                            <button
+                                              key={t.tone}
+                                              type="button"
+                                              className="ed-rb-pagenum-fmt-chip"
+                                              onMouseDown={(e) => e.preventDefault()}
+                                              onClick={() => {
+                                                const targetIdx = activePinyinIdx;
+                                                setPinyinEntries((prev) =>
+                                                  prev.map((item, i) =>
+                                                    i === targetIdx
+                                                      ? { ...item, reading: applyToneToSyllable(item.reading, t.tone) }
+                                                      : item,
+                                                  ),
+                                                );
+                                              }}
+                                            >
+                                              {t.label}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </>
+                                  )}
+                                  <div className="ed-rb-gallery-footer ed-rb-gallery-footer-split">
+                                    <button
+                                      type="button"
+                                      className="ed-rb-gallery-action"
                                       onMouseDown={(e) => e.preventDefault()}
                                       onClick={(e) => {
-                                        applyPinyinAnnotation();
+                                        clearPinyinInSelection();
                                         e.currentTarget.closest("details")?.removeAttribute("open");
                                       }}
                                     >
-                                      确定
+                                      清除注音
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ed-rb-pill primary"
+                                      title="将拼音写入选中文字"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        applyPinyinEntries();
+                                        e.currentTarget.closest("details")?.removeAttribute("open");
+                                      }}
+                                    >
+                                      应用注音
                                     </button>
                                   </div>
+                                </div>
+                              </RibbonSplitCaret>
+                              <RibbonSplitCaret
+                                title="着重号 / 重标（独立支持下着重号、上着重号与空心圈）"
+                                summaryText="Ạ"
+                                summaryClassName={"ed-rb-icon-btn" + (editor.isActive("emphasisMark") ? " active" : "")}
+                                summaryStyle={{ width: 26, height: 26, fontSize: 12, fontWeight: 700 }}
+                              >
+                                <div className="ed-rb-menu-list" role="menu" aria-label="着重号（上下重标）选项">
+                                  {(
+                                    [
+                                      { style: "dot", position: "under", glyph: "字̣", label: "下着重号（中文圆点）" },
+                                      { style: "dot", position: "over", glyph: "字̇", label: "上着重号（顶部圆点）" },
+                                      { style: "circle", position: "under", glyph: "字̥", label: "下重标（空心圆圈）" },
+                                      { style: "circle", position: "over", glyph: "字̊", label: "上重标（顶部空心圈）" },
+                                    ] as const
+                                  ).map((opt) => {
+                                    const cur = editor.getAttributes("emphasisMark") as { style?: string; position?: string };
+                                    const active =
+                                      editor.isActive("emphasisMark")
+                                      && (cur.style ?? "dot") === opt.style
+                                      && (cur.position ?? "under") === opt.position;
+                                    return (
+                                      <button
+                                        key={`${opt.style}-${opt.position}`}
+                                        type="button"
+                                        className={"ed-rb-menu-item" + (active ? " active" : "")}
+                                        title={opt.label}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          applyEmphasisMarkOption(opt.style, opt.position);
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                        }}
+                                      >
+                                        <span className="ed-rb-menu-glyph">{opt.glyph}</span>
+                                        <span>{opt.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                  <button
+                                    type="button"
+                                    className="ed-rb-menu-item"
+                                    title="清除选中文字的着重号"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={(e) => {
+                                      clearEmphasisMarkOption();
+                                      e.currentTarget.closest("details")?.removeAttribute("open");
+                                    }}
+                                  >
+                                    <span className="ed-rb-menu-glyph">✕</span>
+                                    <span>清除重标</span>
+                                  </button>
                                 </div>
                               </RibbonSplitCaret>
                             </div>

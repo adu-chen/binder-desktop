@@ -503,6 +503,7 @@ export function getSelectionRef(): SelectionRef | null {
   const text = ed.state.doc
     .textBetween(from, to, "\n", (leaf) => {
       if (leaf.type.name === "hardBreak") return "\n";
+      if (leaf.type.name === "ruby") return String(leaf.attrs?.base ?? "");
       if (leaf.type.name === "math") return String(leaf.attrs?.latex ?? "").trim() || "公式";
       return "";
     })

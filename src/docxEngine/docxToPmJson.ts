@@ -1127,6 +1127,24 @@ function runsToPmInline(
     if (run.link?.href) {
       marks.push({ type: "link", attrs: { href: run.link.href } });
     }
+    if (run.em) {
+      marks.push({
+        type: "emphasisMark",
+        attrs: {
+          style: run.em === "circle" ? "circle" : "dot",
+          position: "under",
+        },
+      });
+    }
+
+    if (run.ruby) {
+      out.push({
+        type: "ruby",
+        attrs: { base: text, reading: run.ruby.rt ?? "" },
+        ...(marks.length ? { marks } : {}),
+      });
+      continue;
+    }
 
     // 处理段内显式换行符
     const segments = text.split("\n");
