@@ -2101,17 +2101,46 @@ export async function patchDocxFromPmJson(
     resolveMediaBytes: options?.resolveMediaBytes,
   };
 
-  // 按原 document.xml 顶层元素索引建立原始 XML 切片查找表，末尾 <w:sectPr> 原位保留
+  // 按原 document.xml 顶层元素索引建立原始 XML 切片查找表，末尾 <w:sectPr> 原位保留；
+  // 顶层不可见范围标记（w:bookmarkStart/End 等）在编辑层被跳过，这里按原相邻可视块位置挂载，写回时原位保真。
+  const INVISIBLE_BODY_MARKERS = new Set([
+    "w:bookmarkStart",
+    "w:bookmarkEnd",
+    "w:commentRangeStart",
+    "w:commentRangeEnd",
+    "w:proofErr",
+    "w:permStart",
+    "w:permEnd",
+    "w:moveFromRangeStart",
+    "w:moveFromRangeEnd",
+    "w:moveToRangeStart",
+    "w:moveToRangeEnd",
+    "w:customXmlInsRangeStart",
+    "w:customXmlInsRangeEnd",
+    "w:customXmlDelRangeStart",
+    "w:customXmlDelRangeEnd",
+  ]);
   const origElementsByIndex = new Map<number, string>();
+  const leadingMarkersByIndex = new Map<number, string[]>();
+  let pendingLeadingMarkers: string[] = [];
   let trailingSectPr = "";
   bodyScan.elements.forEach((el, idx) => {
     const slice = originalDocXml.slice(el.start, el.end);
     if (el.name === "w:sectPr" && idx === bodyScan.elements.length - 1) {
       trailingSectPr = slice;
+    } else if (INVISIBLE_BODY_MARKERS.has(el.name)) {
+      origElementsByIndex.set(idx, slice);
+      pendingLeadingMarkers.push(slice);
     } else {
       origElementsByIndex.set(idx, slice);
+      if (pendingLeadingMarkers.length > 0) {
+        leadingMarkersByIndex.set(idx, pendingLeadingMarkers);
+        pendingLeadingMarkers = [];
+      }
     }
   });
+  const trailingMarkers = pendingLeadingMarkers;
+  const emittedMarkerIndices = new Set<number>();
 
   const flatNodes: JSONContent[] = [];
   for (const child of pmDoc.content ?? []) {
@@ -2156,6 +2185,13 @@ export async function patchDocxFromPmJson(
       attrs.docxIndex !== null && attrs.docxIndex !== undefined && attrs.docxIndex !== ""
         ? Number.parseInt(String(attrs.docxIndex), 10)
         : Number.NaN;
+    if (Number.isFinite(docxIdx) && !emittedMarkerIndices.has(docxIdx)) {
+      const leading = leadingMarkersByIndex.get(docxIdx);
+      if (leading?.length) {
+        outFragments.push(...leading);
+        emittedMarkerIndices.add(docxIdx);
+      }
+    }
     const origXml = origXmlFromAttr ?? (Number.isFinite(docxIdx) ? (origElementsByIndex.get(docxIdx) ?? null) : null);
 
     // 1. 受保护复杂对象：可编辑文本框（textbox/binderAuthored）检测内容变更并原生写回；其余受保护对象字节级透传
@@ -2477,6 +2513,10 @@ export async function patchDocxFromPmJson(
   }
   if (ctx.ctDirty) {
     zip.file("[Content_Types].xml", ctx.contentTypesXml);
+  }
+
+  if (trailingMarkers.length > 0) {
+    outFragments.push(...trailingMarkers);
   }
 
   const nextBodyInner = normalizeAllSectPrsInXml(outFragments.join("") + finalSectPr);

@@ -1312,6 +1312,13 @@ export function docxModelToPmJson(
       continue;
     }
 
+    // 0a. 跳过顶层不可见范围标记（w:bookmarkStart/End、w:commentRangeStart/End、w:proofErr 等）：
+    // 与预览层 docxEngineBridge（!b.invisibleMarker）对齐，绝不渲染为可见 protectedDocxObject 块；
+    // 写回时由 pmToDocxPatch 按原 document.xml 相邻块位置原位保真还原。
+    if (block.invisibleMarker) {
+      continue;
+    }
+
     // 0b. 聚合 parseDocx 拆开的 Cover Pages / Table of Contents SDT 块组（同一 sdtShell.group）
     if (
       block.sdtShell?.openXml
