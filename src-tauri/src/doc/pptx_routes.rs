@@ -998,6 +998,43 @@ pub(crate) fn route_pptx_get_render_bytes(
     }))
 }
 
+pub(crate) fn route_pptx_get_slide_parts(
+    request: &CommandRequest,
+    _state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let session_id = str_param(request, "sessionId", "DOC_PPTX_SESSION_REQUIRED")?;
+    let slide_parts: Vec<String> = request
+        .params
+        .get("slideParts")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    let guard = pptx_sessions()
+        .lock()
+        .map_err(|_| IpcError::new("DOC_LOCK_ERROR", "PPTX 会话锁不可用", true, false))?;
+    let managed = guard.get(&session_id).ok_or_else(|| {
+        IpcError::new(
+            "DOC_PPTX_SESSION_NOT_FOUND",
+            "未找到对应的 PPTX 编辑会话",
+            false,
+            false,
+        )
+    })?;
+    let (revision, media_count, pairs) = managed
+        .session
+        .read_slide_parts_utf8(&slide_parts)
+        .map_err(pptx_err)?;
+    let mut parts_map = serde_json::Map::new();
+    for (k, v) in pairs {
+        parts_map.insert(k, serde_json::Value::String(v));
+    }
+    Ok(serde_json::json!({
+        "sessionId": session_id,
+        "revision": revision,
+        "mediaCount": media_count,
+        "parts": parts_map,
+    }))
+}
+
 pub(crate) fn route_pptx_save_session(
     request: &CommandRequest,
     state: &AppState,

@@ -267,6 +267,18 @@ export async function getPptxRenderBytes(sessionId: string): Promise<{ revision:
   return { revision: res.revision, bytes };
 }
 
+export async function getPptxSlideParts(
+  sessionId: string,
+  slideParts: string[],
+): Promise<{ revision: number; mediaCount: number; parts: Record<string, string> }> {
+  return callPptxCommand<{
+    sessionId: string;
+    revision: number;
+    mediaCount: number;
+    parts: Record<string, string>;
+  }>("doc.pptx_get_slide_parts", { sessionId, slideParts });
+}
+
 export async function savePptxSession(
   sessionId: string,
   overrideConflict = false,

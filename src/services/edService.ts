@@ -12,7 +12,6 @@ import {
   prepareDocxSnapshotHtml,
   restoreDocxEditMedia,
   saveOoxmlPackage,
-  savePptxPackage,
   saveXlsxPackage,
   type PageSetupMeta,
 } from "./docService";
@@ -38,7 +37,6 @@ import {
   listDirtyPptxV2Paths,
   listPptxV2SessionPaths,
   openPptxForPreview,
-  patchPptxPackageBytes,
 } from "../pptxEngine";
 import { getPptxRenderBytes, savePptxSession } from "./docServicePptx";
 import {
@@ -1047,26 +1045,15 @@ registerSessionAdapter({
     const current = getPptxV2Session(relPath);
     if (!current) return { ok: false, message: "BPptx 会话未载入" };
     try {
-      if (current.rustSessionId) {
-        const saved = await savePptxSession(current.rustSessionId, false);
-        const { bytes } = await getPptxRenderBytes(current.rustSessionId);
-        const nextDeck = await openPptxForPreview(bytes);
-        commitPptxV2SavedBytes(relPath, bytes, saved.newBaseSha256, nextDeck);
-        const updated = getPptxV2Session(relPath);
-        if (updated) updated.rustSessionId = current.rustSessionId;
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path: relPath } }));
-        }
-        return { ok: true };
+      if (!current.rustSessionId) {
+        return { ok: false, message: "BPptx Rust 会话未就绪，禁止绕过后端硬校验写回" };
       }
-      const patchedBytes = await patchPptxPackageBytes(
-        current.baseBytes,
-        current.previewDeck.deck,
-        current.textOverrides,
-      );
-      const saved = await savePptxPackage(relPath, patchedBytes, current.baseline, false);
-      const nextDeck = await openPptxForPreview(patchedBytes);
-      commitPptxV2SavedBytes(relPath, patchedBytes, saved.baseline, nextDeck);
+      const saved = await savePptxSession(current.rustSessionId, false);
+      const { bytes } = await getPptxRenderBytes(current.rustSessionId);
+      const nextDeck = await openPptxForPreview(bytes);
+      commitPptxV2SavedBytes(relPath, bytes, saved.newBaseSha256, nextDeck);
+      const updated = getPptxV2Session(relPath);
+      if (updated) updated.rustSessionId = current.rustSessionId;
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("binder:doc-saved", { detail: { path: relPath } }));
       }

@@ -261,6 +261,7 @@ fn build_registry() -> CommandRegistry {
     reg.register("doc.pptx_undo");
     reg.register("doc.pptx_redo");
     reg.register("doc.pptx_get_render_bytes");
+    reg.register("doc.pptx_get_slide_parts");
     reg.register("doc.pptx_save_session");
     reg.register("doc.pptx_close_session");
     reg.register("doc.pptx_agent_read");
@@ -453,6 +454,9 @@ fn dispatch(
             "doc.pptx_redo" => doc::pptx_routes::route_pptx_redo(&request, &state),
             "doc.pptx_get_render_bytes" => {
                 doc::pptx_routes::route_pptx_get_render_bytes(&request, &state)
+            }
+            "doc.pptx_get_slide_parts" => {
+                doc::pptx_routes::route_pptx_get_slide_parts(&request, &state)
             }
             "doc.pptx_save_session" => doc::pptx_routes::route_pptx_save_session(&request, &state),
             "doc.pptx_close_session" => {

@@ -1515,7 +1515,8 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
     const xlsxPath = "sheets/budget.draft.xlsx";
     const parsedDeck = await openPptxForPreview(pptxBytes);
     const parsedWb = await parseXlsxWorkbook(xlsxBytes);
-    setPptxV2BaseSession(pptxPath, pptxBytes, "p1", parsedDeck);
+    const pptxEntry = setPptxV2BaseSession(pptxPath, pptxBytes, "p1", parsedDeck);
+    pptxEntry.rustSessionId = "rust-pptx-1";
     setXlsxV2BaseSession(xlsxPath, xlsxBytes, "x1", parsedWb);
     updatePptxElementTextOverride(pptxPath, parsedDeck.deck.slides[0]!.path, parsedDeck.deck.slides[0]!.elements[0]!.id, "新标题");
     updateXlsxCellOverride(xlsxPath, "xl/worksheets/sheet1.xml", "A1", "99");
@@ -1532,13 +1533,23 @@ describe("DOCX 2.0 Block ID 跨会话继承（w14:paraId + customXml/binder-anch
     expect(tabsStore.getPendingCloseTabId()).toBe(pptxTab.id);
     tabsStore.cancelPendingClose();
 
-    // 2. saveAllOpenDocuments() 统一保存 BPptx 与 BXlsx 脏会话并清脏
+    // 2. saveAllOpenDocuments() 统一保存 BPptx（纯 Rust 会话）与 BXlsx 脏会话并清脏
     const savedPaths: string[] = [];
+    let pptxB64 = "";
+    for (let i = 0; i < pptxBytes.length; i += 1) pptxB64 += String.fromCharCode(pptxBytes[i]!);
+    pptxB64 = btoa(pptxB64);
     invokeMock.mockImplementation((_command, args) => {
-      const request = (args as { request: { command: string; params?: { relPath?: string } } }).request;
+      const request = (args as { request: { command: string; params?: { relPath?: string; sessionId?: string } } }).request;
       if (request.command === "doc.save_ooxml_package") {
         savedPaths.push(String(request.params?.relPath ?? ""));
         return Promise.resolve(ok({ baseline: "saved-next" }));
+      }
+      if (request.command === "doc.pptx_save_session") {
+        savedPaths.push(pptxPath);
+        return Promise.resolve(ok({ sessionId: "rust-pptx-1", savedRevision: 1, newBaseSha256: "p2", dirty: false }));
+      }
+      if (request.command === "doc.pptx_get_render_bytes") {
+        return Promise.resolve(ok({ sessionId: "rust-pptx-1", revision: 1, bytesBase64: pptxB64 }));
       }
       return Promise.resolve(ok({}));
     });

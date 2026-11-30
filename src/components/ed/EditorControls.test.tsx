@@ -3948,9 +3948,9 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     const {
       clearAllPptxV2Sessions,
       openPptxForPreview,
-      patchPptxPackageBytes,
-      pptxTextOverrideKey,
+      patchPptxPreviewSlideParts,
     } = await import("../../pptxEngine");
+    const { buildSurgicalTextOps } = await import("./pptx/textEditMath");
     const { PptxEditor } = await import("./PptxEditor");
     const { getEditorHostDescriptor } = await import("./editorHostRegistry");
 
@@ -4001,17 +4001,63 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     zip.file("ppt/custom/keep.txt", "untouched-entry");
     const baseBytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 
-    // 1. 纯引擎层外科 Patch 与坐标一致性校验：仅改写目标文本框，非文本条目原样保留，坐标与 EMU 一致
+    // 1. 内存 Archive 单页热更新 + 智能 Run 级外科文本差异校验
     const parsed = await openPptxForPreview(baseBytes);
     const slide = parsed.deck.slides[0]!;
     const titleEl = slide.elements[0]!;
     expect(titleEl.transform.offset).toMatchObject({ x: 457200, y: 457200, cx: 9144000, cy: 1143000 });
-    const patchedBytes = await patchPptxPackageBytes(baseBytes, parsed.deck, {
-      [pptxTextOverrideKey(slide.path, titleEl.id)]: "更新后的标题",
-    });
-    const reparsedZip = await JSZip.loadAsync(patchedBytes);
-    expect(await reparsedZip.file("ppt/slides/slide1.xml")!.async("string")).toContain("更新后的标题");
-    expect(await reparsedZip.file("ppt/custom/keep.txt")!.async("string")).toBe("untouched-entry");
+    const updatedSlideXml = slide.originalXml.replace("原始幻灯片标题", "热更新后的标题");
+    const hotPatched = patchPptxPreviewSlideParts(
+      parsed,
+      { "ppt/slides/slide1.xml": updatedSlideXml },
+      ["ppt/slides/slide1.xml"],
+    );
+    expect(hotPatched).not.toBeNull();
+    const patchedEl = hotPatched!.deck.slides[0]!.elements[0] as any;
+    expect(patchedEl.text.paragraphs[0].runs[0].text).toBe("热更新后的标题");
+
+    // 多 Run + 字段场景自动生成 replace_text_run，保留相邻 run 格式与 <a:fld> 字段
+    const multiRunEl = {
+      id: "2",
+      type: "text",
+      text: {
+        paragraphs: [
+          {
+            runs: [
+              { text: "第" },
+              { text: "1", field: "slidenum" },
+              { text: "页 · " },
+              { text: "核心结论", bold: true },
+            ],
+          },
+        ],
+      },
+    } as any;
+    const multiOps = buildSurgicalTextOps(
+      {
+        refId: { slidePart: "ppt/slides/slide1.xml", shapeId: "2", groupPath: [], kind: "title" },
+        name: "标题",
+        x: 0,
+        y: 0,
+        cx: 1000000,
+        cy: 500000,
+        rot: 0,
+        text: "第1页 · 核心结论",
+        capabilities: ["edit_text"],
+        objectHash: "h",
+      },
+      multiRunEl,
+      "第1页 · 最终结论",
+    );
+    expect(multiOps).toEqual([
+      expect.objectContaining({
+        kind: "replace_text_run",
+        paragraphIndex: 0,
+        runIndex: 2, // skips field run "1", counts XML <a:r> indices: "第"(0), "页 · "(1), "核心结论"(2)
+        expectedText: "核心结论",
+        newText: "最终结论",
+      }),
+    ]);
 
     // 2. PptxEditor（Route A 纯 Rust DOC 会话）：加载 → F1-F5 交互（文本/样式/表格/图表/备注）→ 审阅卡片 → 单飞保存
     await import("../../services/edService");

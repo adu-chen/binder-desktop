@@ -7,6 +7,7 @@ import type {
 } from "../../../services/docServicePptx";
 import { PptxSlideView, emuToPx } from "../../prv/pptxSlideRenderer";
 import { objectKey, pxToEmu } from "./types";
+import { buildSurgicalTextOps } from "./textEditMath";
 import {
   computeResizedRect,
   computeRotation60000ths,
@@ -307,14 +308,11 @@ export function SlideCanvasStage({
     const nextVal = editingDraft;
     setEditingKey(null);
     if (nextVal !== (obj.text ?? "")) {
-      onCommitOps([
-        {
-          kind: "set_text",
-          target: obj.refId,
-          expectedText: obj.text ?? undefined,
-          newText: nextVal,
-        },
-      ]);
+      const displayEl = findSlideElementById(displaySlide.elements, obj.refId.shapeId);
+      const ops = buildSurgicalTextOps(obj, displayEl, nextVal);
+      if (ops.length > 0) {
+        onCommitOps(ops);
+      }
     }
   };
 

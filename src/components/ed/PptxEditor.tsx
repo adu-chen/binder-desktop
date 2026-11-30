@@ -14,6 +14,7 @@ import {
   applyPptxOps,
   closePptxSession,
   getPptxRenderBytes,
+  getPptxSlideParts,
   openPptxSession,
   redoPptx,
   undoPptx,
@@ -23,6 +24,7 @@ import {
 } from "../../services/docServicePptx";
 import {
   getPptxV2Session,
+  patchPptxPreviewSlideParts,
   refreshPptxPreviewIncremental,
   setPptxV2BaseSession,
 } from "../../pptxEngine";
@@ -92,9 +94,44 @@ export function PptxEditor({ path }: { path: string }) {
 
   const syncRustRenderToV2Store = useCallback(
     async (snap: PptxSessionSnapshot) => {
+      const prevEntry = getPptxV2Session(path);
+      const prevPreviewDeck = prevEntry?.previewDeck;
+      const canFastPatch =
+        Boolean(prevEntry && prevPreviewDeck?.archive) &&
+        snap.affectedSlideParts.length > 0 &&
+        snap.affectedSlideParts.every((p) => p.startsWith("ppt/slides/slide")) &&
+        prevPreviewDeck!.deck.slides.length === snap.projection.slides.length;
+
+      if (canFastPatch && prevEntry && prevPreviewDeck) {
+        try {
+          const delta = await getPptxSlideParts(snap.sessionId, snap.affectedSlideParts);
+          if (!isMountedRef.current) return;
+          if (delta.mediaCount === prevPreviewDeck.mediaCount) {
+            const patchedDeck = patchPptxPreviewSlideParts(
+              prevPreviewDeck,
+              delta.parts,
+              snap.affectedSlideParts,
+            );
+            if (patchedDeck) {
+              const entry = setPptxV2BaseSession(
+                path,
+                prevEntry.baseBytes,
+                snap.baseSha256,
+                patchedDeck,
+              );
+              entry.rustSessionId = snap.sessionId;
+              entry.dirty = snap.dirty;
+              if (isMountedRef.current) setRustSnap(snap);
+              return;
+            }
+          }
+        } catch {
+          /* fall back to full bytes fetch when slide-parts IPC is unavailable */
+        }
+      }
+
       const { bytes } = await getPptxRenderBytes(snap.sessionId);
       if (!isMountedRef.current) return;
-      const prevPreviewDeck = getPptxV2Session(path)?.previewDeck;
       const rawPreviewDeck = await refreshPptxPreviewIncremental(
         prevPreviewDeck,
         bytes,
