@@ -127,6 +127,13 @@ export function Workbench() {
       setActivePanel(resolved);
       return { activePanel: resolved };
     });
+    const onSidePanelEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: "files" | "pages" | "outline" }>).detail;
+      if (detail?.tab === "files" || detail?.tab === "pages" || detail?.tab === "outline") {
+        setActivePanel(detail.tab);
+      }
+    };
+    window.addEventListener("binder:side-panel-tab", onSidePanelEvent);
     registerUiCommandHandler("ui.layout.toggleEditor", (params) => {
       const next =
         typeof params.visible === "boolean"
@@ -200,6 +207,7 @@ export function Workbench() {
     void startSmListeners();
     void startUiAgentBridge();
     return () => {
+      window.removeEventListener("binder:side-panel-tab", onSidePanelEvent);
       registerUiCommandHandler("ui.panel.switch", null);
       registerUiCommandHandler("ui.layout.toggleEditor", null);
       registerUiCommandHandler("ui.modal.open", null);
@@ -231,7 +239,7 @@ export function Workbench() {
     : "0px";
   // 编辑器与 Agent 同时隐藏时，侧栏独占剩余宽度；不再留下无内容轨道。
   const sideOnly = !editorVisible && !agentVisible;
-  // 侧栏视图页签：工作区（文件树）、页面（缩略图/分页导航）、大纲（标题树）同属 WS 模块，共用一个头部切换。
+  // 侧栏视图页签：项目（文件树）、缩览（缩略图/分页导航）、大纲（标题树）同属 WS 模块，共用一个头部切换。
   // 页签只改视图投影，不改变大纲 store / 跳转逻辑，也不产生后端状态。
   const sidePanelTabs = (
     <div className="side-tabs" role="group" aria-label="工作区视图">
@@ -242,7 +250,7 @@ export function Workbench() {
         aria-pressed={activePanel === "files"}
         onClick={() => setActivePanel("files")}
       >
-        工作区
+        项目
       </button>
       <button
         type="button"
@@ -251,7 +259,7 @@ export function Workbench() {
         aria-pressed={activePanel === "pages"}
         onClick={() => setActivePanel("pages")}
       >
-        {activeTab && resolveEditorHostKind(activeTab.kind) === "pptx" ? "缩略图" : "页面"}
+        缩览
       </button>
       <button
         type="button"

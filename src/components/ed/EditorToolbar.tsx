@@ -65,6 +65,7 @@ import {
 import type { NoteConvertAction, NoteDropdownItem, NoteSettings } from "./noteSettings";
 import { insertSmartCaption, type CaptionKind } from "./captionHelper";
 import { StylesGalleryDock } from "./StylesGalleryDock";
+import { ReviewCommentsDock, ReviewDiffDock, ReviewEncryptMenu } from "./ReviewDocks";
 import {
   DOCUMENT_THEMES,
   applyDocumentThemeToEditor,
@@ -692,7 +693,7 @@ function RibbonIconButton({ icon, title, onClick, active, disabled }: {
 }
 
 /** 大按钮：占两行高，图标 + 名称；用于格式刷、插入对象等主操作。 */
-function RibbonBigButton({ icon, label, title, onClick, active, disabled }: {
+export function RibbonBigButton({ icon, label, title, onClick, active, disabled }: {
   icon: ToolIconName;
   label: string;
   title: string;
@@ -744,7 +745,7 @@ export function RibbonMedButton({ icon, label, title, onClick, active, disabled 
 }
 
 /** 统一功能区分组：带底部极细分组名，与动态上下文分组保持一致。 */
-function RibbonGroup({ label, ariaLabel, children }: { label: string; ariaLabel?: string; children: ReactNode }) {
+export function RibbonGroup({ label, ariaLabel, children }: { label: string; ariaLabel?: string; children: ReactNode }) {
   return (
     <div className="ed-rb-group" role="group" aria-label={ariaLabel ?? label}>
       <div className="ed-rb-group-body">{children}</div>
@@ -1086,7 +1087,7 @@ export function EditorToolbar({
   onInsertWorkspaceComponent,
   onPickLocalImageFile,
   editFormat = "html",
-  tabState = "normal",
+  tabState: _tabState = "normal",
   sourceView,
   onToggleSourceView,
   htmlPreview,
@@ -1107,6 +1108,8 @@ export function EditorToolbar({
   noteItems,
   onJumpToNoteAnchor,
   onOpenCommentsPanel,
+  onLockEncryptedDoc,
+  onSetPageLayoutMode,
   activePanel = null,
   focusMode = false,
   onToggleFocusMode,
@@ -1177,6 +1180,8 @@ export function EditorToolbar({
   noteItems?: NoteDropdownItem[];
   onJumpToNoteAnchor?: (kind: "footnote" | "endnote", id: string) => void;
   onOpenCommentsPanel?: () => void;
+  onLockEncryptedDoc?: () => void;
+  onSetPageLayoutMode?: (mode: "single" | "multi") => void;
   activePanel?: {
     id: PanelRibbonTab;
     label: string;
@@ -4929,6 +4934,16 @@ export function EditorToolbar({
                         </RibbonMenu>
                       </RibbonGroup>
                     )}
+                    {isDocx && onOpenCommentsPanel && (
+                      <RibbonGroup label="注释">
+                        <RibbonBigButton
+                          icon="commentNew"
+                          label="插入注释"
+                          title="在当前选区或光标处插入批注/注释"
+                          onClick={onOpenCommentsPanel}
+                        />
+                      </RibbonGroup>
+                    )}
                   </>
                 )}
 
@@ -5372,6 +5387,226 @@ export function EditorToolbar({
                               </div>
                             </RibbonMenu>
                           </span>
+                          {onUpdateViewPrefs && (
+                            <>
+                              <RibbonMenu
+                                icon="alignLeft"
+                                label="文字方向"
+                                title="设置页面文字排布方向（水平 / 垂直竖排）"
+                                big
+                              >
+                                <div className="ed-rb-menu-list ed-pgnum-dock-menu" role="menu" aria-label="文字方向">
+                                  {(
+                                    [
+                                      { value: "horizontal", label: "水平", hint: "常规横排" },
+                                      { value: "vertical-rl", label: "垂直（从右向左）", hint: "古籍/传统竖排" },
+                                      { value: "vertical-lr", label: "垂直（从左向右）", hint: "现代竖排" },
+                                    ] as const
+                                  ).map((opt) => {
+                                    const active = (viewPrefs?.textDirection ?? "horizontal") === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        className={"ed-rb-menu-item" + (active ? " active" : "")}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          onUpdateViewPrefs({ textDirection: opt.value });
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                        }}
+                                      >
+                                        <span>{active ? "✓ " : ""}{opt.label}</span>
+                                        <span className="ed-pgnum-menu-hint">{opt.hint}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </RibbonMenu>
+                              <RibbonMenu
+                                icon="border"
+                                label="页面边框"
+                                title="设置页面边框样式、线宽与颜色"
+                                big
+                              >
+                                <div className="ed-note-dock-menu ed-note-settings-menu" onClick={(e) => e.stopPropagation()}>
+                                  <div className="ed-note-dock-sec-title">页面边框样式</div>
+                                  <div className="ed-note-filter-tabs" role="radiogroup" aria-label="页面边框样式">
+                                    {(
+                                      [
+                                        { value: "none", label: "无" },
+                                        { value: "solid", label: "单线" },
+                                        { value: "double", label: "双线" },
+                                        { value: "dashed", label: "虚线" },
+                                        { value: "shadow", label: "阴影" },
+                                      ] as const
+                                    ).map((opt) => {
+                                      const cur = viewPrefs?.pageBorder ?? { style: "none" as const, color: "#334155", widthPx: 1 };
+                                      return (
+                                        <button
+                                          key={opt.value}
+                                          type="button"
+                                          className={"ed-note-filter-tab" + (cur.style === opt.value ? " is-active" : "")}
+                                          onClick={() => onUpdateViewPrefs({ pageBorder: { ...cur, style: opt.value } })}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="ed-note-dock-row">
+                                    <span>线宽与颜色</span>
+                                    <div className="ed-note-dock-inline">
+                                      <select
+                                        aria-label="页面边框线宽"
+                                        value={viewPrefs?.pageBorder?.widthPx ?? 1}
+                                        onChange={(e) => {
+                                          const cur = viewPrefs?.pageBorder ?? { style: "solid" as const, color: "#334155", widthPx: 1 };
+                                          onUpdateViewPrefs({
+                                            pageBorder: {
+                                              ...cur,
+                                              style: cur.style === "none" ? "solid" : cur.style,
+                                              widthPx: Number(e.target.value) || 1,
+                                            },
+                                          });
+                                        }}
+                                      >
+                                        <option value={1}>1px 细线</option>
+                                        <option value={2}>2px 标准</option>
+                                        <option value={3}>3px 粗线</option>
+                                      </select>
+                                      <input
+                                        type="color"
+                                        aria-label="页面边框颜色"
+                                        className="ed-rb-color-pick-mini"
+                                        value={viewPrefs?.pageBorder?.color ?? "#334155"}
+                                        onChange={(e) => {
+                                          const cur = viewPrefs?.pageBorder ?? { style: "solid" as const, color: "#334155", widthPx: 1 };
+                                          onUpdateViewPrefs({
+                                            pageBorder: {
+                                              ...cur,
+                                              style: cur.style === "none" ? "solid" : cur.style,
+                                              color: e.target.value.toUpperCase(),
+                                            },
+                                          });
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              </RibbonMenu>
+                              <RibbonMenu
+                                icon="numbering"
+                                label="行号"
+                                title="在页面左侧显示或隐藏行号"
+                                big
+                              >
+                                <div className="ed-rb-menu-list ed-pgnum-dock-menu" role="menu" aria-label="行号模式">
+                                  {(
+                                    [
+                                      { value: "none", label: "无", hint: "隐藏行号" },
+                                      { value: "continuous", label: "连续", hint: "全文顺序编号" },
+                                      { value: "perPage", label: "每页重编", hint: "按页重新起算" },
+                                    ] as const
+                                  ).map((opt) => {
+                                    const active = (viewPrefs?.lineNumbers ?? "none") === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        className={"ed-rb-menu-item" + (active ? " active" : "")}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                          onUpdateViewPrefs({ lineNumbers: opt.value });
+                                          e.currentTarget.closest("details")?.removeAttribute("open");
+                                        }}
+                                      >
+                                        <span>{active ? "✓ " : ""}{opt.label}</span>
+                                        <span className="ed-pgnum-menu-hint">{opt.hint}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </RibbonMenu>
+                            </>
+                          )}
+                    </RibbonGroup>
+
+                    <RibbonGroup label="分页与章节">
+                      <div className="ed-rb-row">
+                        <RibbonBigButton
+                          icon="blankPage"
+                          label="空白页"
+                          title="在当前位置插入空白页"
+                          onClick={insertBlankPage}
+                        />
+                        <RibbonBigButton
+                          icon="toc"
+                          label="目录"
+                          title="插入或更新文档目录"
+                          onClick={insertTableOfContents}
+                        />
+                        <RibbonMenu icon="pageBreak" label="分页" title="插入分页符、分栏符或分节符" big>
+                          <div className="ed-rb-menu-list ed-pgnum-dock-menu" role="menu" aria-label="分隔符类型">
+                            <button
+                              type="button"
+                              className="ed-rb-menu-item"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                insertPageBreak();
+                                e.currentTarget.closest("details")?.removeAttribute("open");
+                              }}
+                            >
+                              <span>分页符</span>
+                              <span className="ed-pgnum-menu-hint">强制换页</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="ed-rb-menu-item"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                chain().insertContent({ type: "horizontalRule", attrs: { "data-column-break": "true" } }).run();
+                                e.currentTarget.closest("details")?.removeAttribute("open");
+                              }}
+                            >
+                              <span>分栏符</span>
+                              <span className="ed-pgnum-menu-hint">跳至下一栏</span>
+                            </button>
+                            <div className="ed-rb-menu-divider" />
+                            <button
+                              type="button"
+                              className="ed-rb-menu-item"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                insertPageBreak();
+                                e.currentTarget.closest("details")?.removeAttribute("open");
+                              }}
+                            >
+                              <span>下一页分节符</span>
+                              <span className="ed-pgnum-menu-hint">新节并换页</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="ed-rb-menu-item"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                chain().insertContent({ type: "paragraph" }).run();
+                                e.currentTarget.closest("details")?.removeAttribute("open");
+                              }}
+                            >
+                              <span>连续分节符</span>
+                              <span className="ed-pgnum-menu-hint">同页起新节</span>
+                            </button>
+                          </div>
+                        </RibbonMenu>
+                        <RibbonBigButton
+                          icon="jump"
+                          label="章节导航"
+                          title="打开左侧章节大纲导航面板"
+                          onClick={() => {
+                            window.dispatchEvent(new CustomEvent("binder:side-panel-tab", { detail: { tab: "outline" } }));
+                          }}
+                        />
+                      </div>
                     </RibbonGroup>
 
                     <RibbonGroup label="页眉与页码">
@@ -5408,12 +5643,7 @@ export function EditorToolbar({
                       </div>
                     </RibbonGroup>
                     {onOpenCommentsPanel && (
-                      <RibbonGroup label="批注">
-                        <div className="ed-rb-row">
-                          <RibbonBigButton icon="commentNew" label="新建批注" title="针对当前选区新建批注" onClick={onOpenCommentsPanel} />
-                          <RibbonBigButton icon="comment" label="批注面板" title="打开文档批注侧边面板" onClick={onOpenCommentsPanel} />
-                        </div>
-                      </RibbonGroup>
+                      <ReviewCommentsDock editor={editor} onOpenCommentsPanel={onOpenCommentsPanel} />
                     )}
                     <RibbonGroup label="查找与导航">
                       <div className="ed-rb-row">
@@ -5422,14 +5652,7 @@ export function EditorToolbar({
                         {pageNavMenu}
                       </div>
                     </RibbonGroup>
-                    <RibbonGroup label="审阅与修订">
-                      <div className="ed-rb-stack">
-                        <span className={"ed-rb-review-state" + (tabState === "pending_diff" ? " pending" : "")}>
-                          待裁决修改：{tabState === "pending_diff" ? "有" : "无"}
-                        </span>
-                        <span className="ed-rb-note">待裁决修改在右侧代理面板处理</span>
-                      </div>
-                    </RibbonGroup>
+                    <ReviewDiffDock />
                     <RibbonGroup label="保护">
                       <div className="ed-rb-row">
                         <RibbonBigButton
@@ -5439,6 +5662,13 @@ export function EditorToolbar({
                           active={readOnlyLocked}
                           onClick={toggleReadOnlyProtection}
                         />
+                        {onUpdateViewPrefs && (
+                          <ReviewEncryptMenu
+                            passwordHash={viewPrefs?.docPasswordHash}
+                            onSetPasswordHash={(hash) => onUpdateViewPrefs({ docPasswordHash: hash })}
+                            onLockNow={onLockEncryptedDoc}
+                          />
+                        )}
                       </div>
                     </RibbonGroup>
                   </>
@@ -5486,6 +5716,26 @@ export function EditorToolbar({
                         )}
                       </div>
                     </RibbonGroup>
+                    <RibbonGroup label="导航窗格">
+                      <div className="ed-rb-row">
+                        <RibbonBigButton
+                          icon="evenPages"
+                          label="缩览"
+                          title="切换到左侧页面缩略图面板"
+                          onClick={() => {
+                            window.dispatchEvent(new CustomEvent("binder:side-panel-tab", { detail: { tab: "pages" } }));
+                          }}
+                        />
+                        <RibbonBigButton
+                          icon="toc"
+                          label="大纲"
+                          title="切换到左侧文档大纲面板"
+                          onClick={() => {
+                            window.dispatchEvent(new CustomEvent("binder:side-panel-tab", { detail: { tab: "outline" } }));
+                          }}
+                        />
+                      </div>
+                    </RibbonGroup>
                     {onUpdateViewPrefs && (
                       <RibbonGroup label="显示辅助" ariaLabel="视图辅助（仅本地）">
                         <div className="ed-rb-stack">
@@ -5495,7 +5745,6 @@ export function EditorToolbar({
                           </div>
                           <div className="ed-rb-row">
                             <RibbonMedButton icon="marks" label="标记" title="显示段落标记 ¶" active={Boolean(viewPrefs?.showFormattingMarks)} onClick={() => onUpdateViewPrefs({ showFormattingMarks: !viewPrefs?.showFormattingMarks })} />
-                            <RibbonMedButton icon="moon" label="深色纸张" title="深色纸张模式" active={Boolean(viewPrefs?.darkPage)} onClick={() => onUpdateViewPrefs({ darkPage: !viewPrefs?.darkPage })} />
                           </div>
                         </div>
                       </RibbonGroup>
@@ -5569,6 +5818,30 @@ export function EditorToolbar({
                             onClick={onZoomReset}
                           />
                           {onFitWidth && <RibbonIconButton icon="fit" title="适应页面宽度" onClick={onFitWidth} />}
+                          {isDocx && (onSetPageLayoutMode || onUpdateViewPrefs) && (
+                            <>
+                              <RibbonMedButton
+                                icon="pageView"
+                                label="单页"
+                                title="单页居中显示并适配比例"
+                                active={(viewPrefs?.pageLayoutMode ?? "single") === "single"}
+                                onClick={() => {
+                                  if (onSetPageLayoutMode) onSetPageLayoutMode("single");
+                                  else onUpdateViewPrefs?.({ pageLayoutMode: "single" });
+                                }}
+                              />
+                              <RibbonMedButton
+                                icon="evenPages"
+                                label="多页"
+                                title="双页并排显示并自动适配缩放比例"
+                                active={viewPrefs?.pageLayoutMode === "multi"}
+                                onClick={() => {
+                                  if (onSetPageLayoutMode) onSetPageLayoutMode("multi");
+                                  else onUpdateViewPrefs?.({ pageLayoutMode: "multi" });
+                                }}
+                              />
+                            </>
+                          )}
                           {pageNavMenu}
                         </div>
                       </div>
@@ -5582,6 +5855,17 @@ export function EditorToolbar({
                         <TbBtn title="重新加载 HTML 预览" onClick={htmlPreview.reload}>重新加载</TbBtn>
                       </div>
                     </RibbonGroup>}
+                    {onUpdateViewPrefs && (
+                      <RibbonGroup label="外观">
+                        <RibbonBigButton
+                          icon="moon"
+                          label="深色模式"
+                          title="切换深色纸张护眼模式"
+                          active={Boolean(viewPrefs?.darkPage)}
+                          onClick={() => onUpdateViewPrefs({ darkPage: !viewPrefs?.darkPage })}
+                        />
+                      </RibbonGroup>
+                    )}
                   </>
                 )}
                 {(activeRibbon === "references" ||

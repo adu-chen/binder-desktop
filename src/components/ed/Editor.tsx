@@ -116,6 +116,7 @@ import {
   type NoteSettings,
 } from "./noteSettings";
 import { jumpToCaptionRefKey } from "./captionHelper";
+import { computeAdaptivePageZoom, verifyDocPassword } from "./docEncryption";
 import { CommentsPanel } from "./CommentsPanel";
 import {
   buildSvgFromFunctionPlotSpec,
@@ -1008,6 +1009,19 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   >([]);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
   const [focusedCommentId, setFocusedCommentId] = useState<string | null>(null);
+  const [docLocked, setDocLocked] = useState(false);
+  const [unlockInput, setUnlockInput] = useState("");
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openPath) {
+      setDocLocked(false);
+      return;
+    }
+    const savedHash = edViewPrefsStore.getPrefs(openPath)?.docPasswordHash;
+    setDocLocked(Boolean(savedHash));
+    setUnlockInput("");
+    setUnlockError(null);
+  }, [openPath]);
   const renderedVisualsRef = useRef<Map<string, { dataUrl: string; height: number } | { error: string }>>(new Map());
   const pendingVisualRenderKeysRef = useRef<Set<string>>(new Set());
   const [visualRenderTick, setVisualRenderTick] = useState(0);
@@ -3955,6 +3969,20 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             return next;
           });
         } : undefined}
+        onLockEncryptedDoc={editFormat === "html" ? () => {
+          setUnlockInput("");
+          setUnlockError(null);
+          setDocLocked(true);
+        } : undefined}
+        onSetPageLayoutMode={editFormat === "html" && openPath ? (mode) => {
+          edViewPrefsStore.patchPrefs(openPath, { pageLayoutMode: mode });
+          const hostW = paperRef.current?.clientWidth || 1000;
+          const geo = pageSetup
+            ? pageSetupToGeometry(pageSetup)
+            : getPageGeometry(paperPrefs?.paper ?? "A4", paperPrefs?.orientation ?? "portrait", paperPrefs?.marginPreset);
+          const nextZoom = computeAdaptivePageZoom(hostW, geo.width, mode);
+          setZoom(nextZoom);
+        } : undefined}
         activePanel={
           openPath && editFormat === "html"
             ? commentsPanelOpen
@@ -4071,6 +4099,14 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           + (editFormat === "html" && paperPrefs?.showGridlines ? " ed-show-gridlines" : "")
           + (editFormat === "html" && paperPrefs?.showFormattingMarks ? " ed-show-pilcrow" : "")
           + (editFormat === "html" && paperPrefs?.darkPage ? " ed-dark-page" : "")
+          + (editFormat === "html" && paperPrefs?.textDirection === "vertical-rl" ? " ed-text-vrl" : "")
+          + (editFormat === "html" && paperPrefs?.textDirection === "vertical-lr" ? " ed-text-vlr" : "")
+          + (editFormat === "html" && paperPrefs?.pageBorder && paperPrefs.pageBorder.style !== "none"
+            ? ` ed-page-border-on${paperPrefs.pageBorder.style === "shadow" ? " ed-page-border-shadow" : ""}`
+            : "")
+          + (editFormat === "html" && paperPrefs?.lineNumbers === "continuous" ? " ed-line-numbers-continuous" : "")
+          + (editFormat === "html" && paperPrefs?.lineNumbers === "perPage" ? " ed-line-numbers-perpage" : "")
+          + (editFormat === "html" && paperPrefs?.pageLayoutMode === "multi" ? " ed-page-layout-multi" : "")
           + (editFormat === "html" && hfEdit ? " ed-hf-editing" : "")
           + (editFormat === "html" && pageNumberSelected ? " ed-pagenum-selected" : "")
         }
@@ -4097,6 +4133,13 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
             "--ed-content-width": contentWidth === "full" ? "none" : `${contentWidth}px`,
             ...(editFormat === "html" && effectivePageColor && !paperPrefs?.darkPage
               ? { "--ed-page-bg": effectivePageColor }
+              : {}),
+            ...(editFormat === "html" && paperPrefs?.pageBorder && paperPrefs.pageBorder.style !== "none"
+              ? {
+                  "--ed-page-border-css": `${paperPrefs.pageBorder.widthPx}px ${
+                    paperPrefs.pageBorder.style === "shadow" ? "solid" : paperPrefs.pageBorder.style
+                  } ${paperPrefs.pageBorder.color}`,
+                }
               : {}),
           } as CSSProperties
         }
@@ -4610,6 +4653,55 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         onDismiss={dismissAssist}
         isKeyboardScope={isAssistKeyboardScope}
       />
+      {docLocked && paperPrefs?.docPasswordHash && (
+        <div className="ed-doc-lock-overlay" role="dialog" aria-modal="true" aria-label="文档已加密锁定">
+          <div className="ed-doc-lock-card">
+            <div className="ed-doc-lock-title">文档已加密保护</div>
+            <div className="ed-doc-lock-sub">请输入密码以解锁并继续编辑</div>
+            <input
+              type="password"
+              autoFocus
+              className="ed-note-filter-input"
+              aria-label="输入解锁密码"
+              placeholder="请输入文档密码"
+              value={unlockInput}
+              onChange={(e) => { setUnlockInput(e.target.value); setUnlockError(null); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && paperPrefs.docPasswordHash) {
+                  void verifyDocPassword(unlockInput, paperPrefs.docPasswordHash).then((ok) => {
+                    if (ok) {
+                      setDocLocked(false);
+                      setUnlockInput("");
+                      setUnlockError(null);
+                    } else {
+                      setUnlockError("密码错误，请重试");
+                    }
+                  });
+                }
+              }}
+            />
+            {unlockError && <div className="ed-doc-lock-err">{unlockError}</div>}
+            <button
+              type="button"
+              className="ed-styles-edit-btn is-primary"
+              onClick={() => {
+                if (!paperPrefs.docPasswordHash) return;
+                void verifyDocPassword(unlockInput, paperPrefs.docPasswordHash).then((ok) => {
+                  if (ok) {
+                    setDocLocked(false);
+                    setUnlockInput("");
+                    setUnlockError(null);
+                  } else {
+                    setUnlockError("密码错误，请重试");
+                  }
+                });
+              }}
+            >
+              解锁文档
+            </button>
+          </div>
+        </div>
+      )}
       {ctxMenu && ctxMenuItems && (
         <ContextMenu items={ctxMenuItems} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />
       )}

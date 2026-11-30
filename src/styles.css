@@ -10721,6 +10721,116 @@ div[data-type="callout"].ProseMirror-selectednode {
   border-radius: 50%;
   border: 1px solid rgba(15, 23, 42, 0.14);
 }
+
+/* 页面文字方向（垂直竖排） */
+.editor-paper.ed-text-vrl .ProseMirror {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+}
+.editor-paper.ed-text-vlr .ProseMirror {
+  writing-mode: vertical-lr;
+  text-orientation: upright;
+}
+
+/* 页面边框（单线 / 双线 / 虚线 / 阴影） */
+.editor-paper.ed-page-border-on .rm-page,
+.editor-paper.ed-page-border-on .ed-docx-scaled-stage > .ProseMirror {
+  outline: var(--ed-page-border-css, 1px solid #334155);
+  outline-offset: -18px;
+}
+.editor-paper.ed-page-border-shadow .rm-page {
+  box-shadow: 4px 5px 0 rgba(15, 23, 42, 0.22), 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+/* 页面左侧行号（连续 / 每页重编，纯 CSS counter 不污染正文与剪贴板） */
+.editor-paper.ed-line-numbers-continuous .ProseMirror,
+.editor-paper.ed-line-numbers-perpage .ProseMirror {
+  counter-reset: ed-line-no;
+}
+.editor-paper.ed-line-numbers-perpage .rm-page-break {
+  counter-reset: ed-line-no;
+}
+.editor-paper.ed-line-numbers-continuous .ProseMirror > p,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h1,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h2,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h3,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h4,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > blockquote,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > p,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h1,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h2,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h3,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h4,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > blockquote {
+  position: relative;
+  counter-increment: ed-line-no;
+}
+.editor-paper.ed-line-numbers-continuous .ProseMirror > p::before,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h1::before,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h2::before,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h3::before,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > h4::before,
+.editor-paper.ed-line-numbers-continuous .ProseMirror > blockquote::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > p::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h1::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h2::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h3::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > h4::before,
+.editor-paper.ed-line-numbers-perpage .ProseMirror > blockquote::before {
+  content: counter(ed-line-no);
+  position: absolute;
+  left: -34px;
+  top: 2px;
+  width: 24px;
+  text-align: right;
+  font-size: 9.5px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: #94a3b8;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* 多页并排视图 */
+.editor-paper.ed-page-layout-multi .rm-with-pagination {
+  column-count: 2;
+  column-gap: 28px;
+}
+
+/* 文档加密锁屏遮罩 */
+.ed-doc-lock-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(6px);
+}
+.ed-doc-lock-card {
+  width: 320px;
+  max-width: calc(100% - 32px);
+  padding: 20px 22px;
+  border-radius: 10px;
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ed-doc-lock-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink, #0f172a);
+}
+.ed-doc-lock-sub {
+  font-size: 12px;
+  color: var(--ink-3, #64748b);
+}
+.ed-doc-lock-err {
+  font-size: 11.5px;
+  color: #dc2626;
+}
 .ed-live-note-edit-row {
   display: flex;
   align-items: center;

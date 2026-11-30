@@ -157,6 +157,16 @@ export const CONTENT_WIDTH_OPTIONS: Array<{ value: ContentWidth; label: string; 
 ];
 export const DEFAULT_CONTENT_WIDTH = 720;
 
+export type TextDirectionMode = "horizontal" | "vertical-rl" | "vertical-lr";
+export type PageBorderStyle = "none" | "solid" | "double" | "dashed" | "shadow";
+export interface PageBorderConfig {
+  style: PageBorderStyle;
+  color: string;
+  widthPx: number;
+}
+export type LineNumberMode = "none" | "continuous" | "perPage";
+export type PageLayoutMode = "single" | "multi";
+
 export interface EdViewPrefs {
   paper: PaperKind;
   orientation: PaperOrientation;
@@ -179,6 +189,12 @@ export interface EdViewPrefs {
   showGridlines?: boolean;
   showFormattingMarks?: boolean;
   darkPage?: boolean;
+  textDirection?: TextDirectionMode;
+  pageBorder?: PageBorderConfig;
+  lineNumbers?: LineNumberMode;
+  pageLayoutMode?: PageLayoutMode;
+  /** 文档加密密码哈希（SHA-256 hex，非空表示启用密码保护）。 */
+  docPasswordHash?: string | null;
 }
 
 const DEFAULT_PREFS: EdViewPrefs = { paper: "A4", orientation: "portrait", zoom: 1, fitInitialized: false, contentWidth: DEFAULT_CONTENT_WIDTH };
@@ -224,6 +240,35 @@ function loadPrefs(path: string): EdViewPrefs {
     if (typeof p.showGridlines === "boolean") base.showGridlines = p.showGridlines;
     if (typeof p.showFormattingMarks === "boolean") base.showFormattingMarks = p.showFormattingMarks;
     if (typeof p.darkPage === "boolean") base.darkPage = p.darkPage;
+    if (p.textDirection === "horizontal" || p.textDirection === "vertical-rl" || p.textDirection === "vertical-lr") {
+      base.textDirection = p.textDirection;
+    }
+    if (
+      p.pageBorder
+      && typeof p.pageBorder === "object"
+      && (p.pageBorder.style === "none"
+        || p.pageBorder.style === "solid"
+        || p.pageBorder.style === "double"
+        || p.pageBorder.style === "dashed"
+        || p.pageBorder.style === "shadow")
+    ) {
+      base.pageBorder = {
+        style: p.pageBorder.style,
+        color: typeof p.pageBorder.color === "string" ? p.pageBorder.color : "#334155",
+        widthPx: typeof p.pageBorder.widthPx === "number" && p.pageBorder.widthPx >= 1 && p.pageBorder.widthPx <= 6
+          ? p.pageBorder.widthPx
+          : 1,
+      };
+    }
+    if (p.lineNumbers === "none" || p.lineNumbers === "continuous" || p.lineNumbers === "perPage") {
+      base.lineNumbers = p.lineNumbers;
+    }
+    if (p.pageLayoutMode === "single" || p.pageLayoutMode === "multi") {
+      base.pageLayoutMode = p.pageLayoutMode;
+    }
+    if (typeof p.docPasswordHash === "string" || p.docPasswordHash === null) {
+      base.docPasswordHash = p.docPasswordHash;
+    }
     return base;
   } catch {
     return { ...DEFAULT_PREFS };
@@ -332,4 +377,71 @@ export const edViewPrefsStore = {
 /** React hook：订阅偏好表（组件内以 getPrefs(path) 取具体文档）。 */
 export function useEdViewPrefs(): Record<string, EdViewPrefs> {
   return useSyncExternalStore(edViewPrefsStore.subscribe, edViewPrefsStore.getSnapshot);
+}
+
+/** 全局共享画布底色偏好（纯视图态，驱动 :root --canvas-bg，不写入任何文档文件）。 */
+export const DEFAULT_CANVAS_BG = "#EDEAE4";
+
+export const CANVAS_BG_PRESETS = [
+  { label: "暖亮灰", hex: "#EDEAE4" },
+  { label: "浅暖纸", hex: "#F4F1EA" },
+  { label: "极简浅灰", hex: "#EAECEF" },
+  { label: "护眼柔绿", hex: "#E6EFE8" },
+  { label: "暗色画布", hex: "#242529" },
+] as const;
+
+const CANVAS_BG_STORAGE_KEY = "binder.ui.canvasBg";
+
+function normalizeCanvasBg(raw: string | null | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toUpperCase();
+  return DEFAULT_CANVAS_BG;
+}
+
+function applyCanvasBgToRoot(color: string): void {
+  if (typeof document !== "undefined") {
+    document.documentElement.style.setProperty("--canvas-bg", color);
+  }
+}
+
+function loadPersistedCanvasBg(): string {
+  try {
+    if (typeof localStorage === "undefined") return DEFAULT_CANVAS_BG;
+    return normalizeCanvasBg(localStorage.getItem(CANVAS_BG_STORAGE_KEY));
+  } catch {
+    return DEFAULT_CANVAS_BG;
+  }
+}
+
+let currentCanvasBg = loadPersistedCanvasBg();
+applyCanvasBgToRoot(currentCanvasBg);
+const canvasBgListeners = new Set<() => void>();
+
+export function getCanvasBg(): string {
+  return currentCanvasBg;
+}
+
+export function setCanvasBg(hex: string): void {
+  const next = normalizeCanvasBg(hex);
+  if (next === currentCanvasBg) return;
+  currentCanvasBg = next;
+  applyCanvasBgToRoot(next);
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(CANVAS_BG_STORAGE_KEY, next);
+    }
+  } catch {
+    // 无痕或受限环境忽略写入失败，保持内存态生效
+  }
+  for (const l of canvasBgListeners) l();
+}
+
+export function useCanvasBg(): string {
+  return useSyncExternalStore(
+    (cb) => {
+      canvasBgListeners.add(cb);
+      return () => canvasBgListeners.delete(cb);
+    },
+    getCanvasBg,
+  );
 }
