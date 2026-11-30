@@ -41,7 +41,7 @@ import {
   type PptxRightDrawerMode,
 } from "./pptx/types";
 import { PptxRibbon, detectContextTab } from "./pptx/PptxRibbon";
-import { SlideThumbnailRail } from "./pptx/SlideThumbnailRail";
+import { pptxNavStore } from "../../store/pptxNavStore";
 import { SlideCanvasStage } from "./pptx/SlideCanvasStage";
 import { SlideInspectorDrawer } from "./pptx/SlideInspectorDrawer";
 import { SlideNotesDrawer } from "./pptx/SlideNotesDrawer";
@@ -510,6 +510,50 @@ export function PptxEditor({ path }: { path: string }) {
   const activePendingCard = reviewCards.find((c) => c.status === "pending") ?? null;
   const affectedSlideParts = activePendingCard?.summary.affectedSlideParts ?? [];
 
+  // 将 PPTX 缩略图 / 大纲导航投影发布至左侧栏 OutlinePanel，为主画布释放约 184px 视口。
+  useEffect(() => {
+    if (!v2Session || slides.length === 0) {
+      pptxNavStore.clear(path);
+      return;
+    }
+    pptxNavStore.set({
+      path,
+      mode: leftRailMode,
+      slides,
+      projSlides: rustSnap?.projection.slides ?? [],
+      affectedSlideParts,
+      activeIndex: safeIndex,
+      slideSize,
+      mediaUrls: v2Session.previewDeck.mediaUrls,
+      thumbScale,
+      onSelectSlide: (i) => {
+        setActiveIndex(i);
+        setSelectedKey(null);
+      },
+      onReorderSlides: (fromIdx, toIdx) => void handleReorderSlidesDrag(fromIdx, toIdx),
+      onModeChange: setLeftRailMode,
+      onAddSlide: () =>
+        void commitOps([
+          { kind: "add_slide", insertAfterSlidePart: activeProjSlide?.slidePart },
+        ]),
+    });
+  }, [
+    path,
+    leftRailMode,
+    v2Session,
+    slides,
+    rustSnap,
+    affectedSlideParts,
+    safeIndex,
+    slideSize,
+    thumbScale,
+    handleReorderSlidesDrag,
+  ]);
+
+  useEffect(() => {
+    return () => pptxNavStore.clear(path);
+  }, [path]);
+
   return (
     <div
       className="ed-host pptx-editor"
@@ -564,7 +608,10 @@ export function PptxEditor({ path }: { path: string }) {
             : undefined
         }
         onZoomChange={(z) => setZoom(clampZoom(z))}
-        onLeftRailModeChange={setLeftRailMode}
+        onLeftRailModeChange={(mode) => {
+          setLeftRailMode(mode);
+          pptxNavStore.requestFocusSidebar();
+        }}
         onRightDrawerModeChange={setRightDrawerMode}
         onToggleNotes={() => setNotesOpen((v) => !v)}
         onToggleRulers={() => setShowRulers((v) => !v)}
@@ -682,23 +729,6 @@ export function PptxEditor({ path }: { path: string }) {
           </div>
         ) : (
           <>
-            <SlideThumbnailRail
-              mode={leftRailMode}
-              onModeChange={setLeftRailMode}
-              slides={slides}
-              projSlides={rustSnap?.projection.slides ?? []}
-              affectedSlideParts={affectedSlideParts}
-              activeIndex={safeIndex}
-              slideSize={slideSize}
-              mediaUrls={v2Session.previewDeck.mediaUrls}
-              thumbScale={thumbScale}
-              onSelectSlide={(i) => {
-                setActiveIndex(i);
-                setSelectedKey(null);
-              }}
-              onReorderSlides={(fromIdx, toIdx) => void handleReorderSlidesDrag(fromIdx, toIdx)}
-            />
-
             <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0, position: "relative" }}>
               {findReplaceOpen && (
                 <div

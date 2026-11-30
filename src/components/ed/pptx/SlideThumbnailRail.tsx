@@ -107,6 +107,8 @@ export function SlideThumbnailRail({
   thumbScale,
   onSelectSlide,
   onReorderSlides,
+  embeddedInSidebar = false,
+  outlineCompact = false,
 }: {
   mode: PptxLeftRailMode;
   onModeChange: (mode: PptxLeftRailMode) => void;
@@ -119,6 +121,8 @@ export function SlideThumbnailRail({
   thumbScale: number;
   onSelectSlide: (idx: number) => void;
   onReorderSlides?: (fromIdx: number, toIdx: number) => void;
+  embeddedInSidebar?: boolean;
+  outlineCompact?: boolean;
 }) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
@@ -127,49 +131,61 @@ export function SlideThumbnailRail({
     <aside
       aria-label="幻灯片缩略图"
       data-testid="pptx-left-rail"
-      style={{
-        width: mode === "outline" ? "210px" : "172px",
-        borderRight: "0.5px solid var(--rule, #e5e7eb)",
-        background: "var(--bg-subtle, #f8f6f2)",
-        display: "flex",
-        flexDirection: "column",
-        flexShrink: 0,
-        minHeight: 0,
-      }}
+      style={
+        embeddedInSidebar
+          ? {
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              minHeight: 0,
+              background: "transparent",
+            }
+          : {
+              width: mode === "outline" ? "210px" : "172px",
+              borderRight: "0.5px solid var(--rule, #e5e7eb)",
+              background: "var(--bg-subtle, #f8f6f2)",
+              display: "flex",
+              flexDirection: "column",
+              flexShrink: 0,
+              minHeight: 0,
+            }
+      }
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "6px 8px",
-          borderBottom: "0.5px solid var(--rule-faint, #ebe7e0)",
-          gap: "4px",
-        }}
-      >
-        <div className="ed-rb-seg" style={{ width: "100%" }}>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-rail-tab-thumbnails"
-            aria-pressed={mode === "thumbnails"}
-            onClick={() => onModeChange("thumbnails")}
-            style={{ flex: 1, fontSize: "11px", padding: "2px 4px" }}
-          >
-            缩略图
-          </button>
-          <button
-            type="button"
-            className="ed-tb-btn"
-            data-testid="pptx-rail-tab-outline"
-            aria-pressed={mode === "outline"}
-            onClick={() => onModeChange("outline")}
-            style={{ flex: 1, fontSize: "11px", padding: "2px 4px" }}
-          >
-            大纲
-          </button>
+      {!embeddedInSidebar && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "6px 8px",
+            borderBottom: "0.5px solid var(--rule-faint, #ebe7e0)",
+            gap: "4px",
+          }}
+        >
+          <div className="ed-rb-seg" style={{ width: "100%" }}>
+            <button
+              type="button"
+              className="ed-tb-btn"
+              data-testid="pptx-rail-tab-thumbnails"
+              aria-pressed={mode === "thumbnails"}
+              onClick={() => onModeChange("thumbnails")}
+              style={{ flex: 1, fontSize: "11px", padding: "2px 4px" }}
+            >
+              缩略图
+            </button>
+            <button
+              type="button"
+              className="ed-tb-btn"
+              data-testid="pptx-rail-tab-outline"
+              aria-pressed={mode === "outline"}
+              onClick={() => onModeChange("outline")}
+              style={{ flex: 1, fontSize: "11px", padding: "2px 4px" }}
+            >
+              大纲
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div
         style={{
@@ -245,7 +261,7 @@ export function SlideThumbnailRail({
                   <div style={{ fontSize: "11px", fontWeight: 600, color: "var(--ink, #1e293b)" }}>
                     {idx + 1}. {title}
                   </div>
-                  {snippets.map((line, i) => (
+                  {!outlineCompact && snippets.map((line, i) => (
                     <div
                       key={i}
                       style={{

@@ -4168,7 +4168,13 @@ describe("ED-MATH-CALLOUT-TOC-RIBBON-01: 公式工具、提示框、目录工具
     const closeSpy = vi.spyOn(docServicePptx, "closePptxSession").mockResolvedValue(undefined);
 
     try {
-      render(<PptxEditor path="deck.draft.pptx" />);
+      const { OutlinePanel } = await import("./OutlinePanel");
+      render(
+        <>
+          <OutlinePanel />
+          <PptxEditor path="deck.draft.pptx" />
+        </>,
+      );
       const textarea = await screen.findByLabelText("编辑 标题 1");
       expect((textarea as HTMLTextAreaElement).value).toBe("原始幻灯片标题");
       expect(promoteSpy).toHaveBeenCalledWith("sess-pptx-1", "deck.draft.pptx");
