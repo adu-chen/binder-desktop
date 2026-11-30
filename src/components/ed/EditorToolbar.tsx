@@ -1107,6 +1107,10 @@ export function EditorToolbar({
   onExport,
   onOpenExternal,
   onOpenNotesPanel,
+  onInsertNote,
+  onNavigateNote,
+  onShowNotesArea,
+  onOpenNoteSettings,
   onOpenQualityCheck,
   onOpenCommentsPanel,
   activePanel = null,
@@ -1171,6 +1175,10 @@ export function EditorToolbar({
   onExport?: (format: ExportFormat) => Promise<{ ok: boolean; message?: string }>;
   onOpenExternal?: () => Promise<{ ok: boolean; message?: string }>;
   onOpenNotesPanel?: () => void;
+  onInsertNote?: (kind: "footnote" | "endnote") => void;
+  onNavigateNote?: (kind: "footnote" | "endnote", dir: "next" | "prev") => void;
+  onShowNotesArea?: () => void;
+  onOpenNoteSettings?: () => void;
   onOpenQualityCheck?: () => void;
   onOpenCommentsPanel?: () => void;
   activePanel?: {
@@ -5748,6 +5756,10 @@ export function EditorToolbar({
                     onInsertToc={insertTableOfContents}
                     onInsertCaption={insertAutoCaption}
                     onInsertNote={(kind) => {
+                      if (onInsertNote) {
+                        onInsertNote(kind);
+                        return;
+                      }
                       const activePath = edStore.getSnapshot().openPath;
                       let maxId = 0;
                       editor.state.doc.descendants((node) => {
@@ -5780,8 +5792,10 @@ export function EditorToolbar({
                           marks: [{ type: "superscript" }],
                         }).run();
                       }
-                      onOpenNotesPanel?.();
                     }}
+                    onNavigateNote={onNavigateNote}
+                    onShowNotesArea={onShowNotesArea}
+                    onOpenNoteSettings={onOpenNoteSettings}
                     onOpenNotesPanel={onOpenNotesPanel}
                     onInsertLink={openLinkPopover}
                     onReplaceImage={() => {

@@ -3290,6 +3290,9 @@ export interface RibbonContextualPanelsProps {
   onInsertToc: () => void;
   onInsertCaption: (kind: "figure" | "table") => void;
   onInsertNote: (kind: "footnote" | "endnote") => void;
+  onNavigateNote?: (kind: "footnote" | "endnote", dir: "next" | "prev") => void;
+  onShowNotesArea?: () => void;
+  onOpenNoteSettings?: () => void;
   onOpenNotesPanel?: () => void;
   onInsertLink: () => void;
   onReplaceImage: () => void;
@@ -3363,6 +3366,9 @@ export function RibbonContextualPanels({
   onInsertToc,
   onInsertCaption,
   onInsertNote,
+  onNavigateNote,
+  onShowNotesArea,
+  onOpenNoteSettings,
   onOpenNotesPanel,
   onInsertLink,
   onReplaceImage,
@@ -3472,12 +3478,86 @@ export function RibbonContextualPanels({
         </CtxGroup>
         <CtxGroup label="脚注与尾注">
           <div className="ed-rb-row">
-            <CtxBigBtn icon="footnote" label="插入脚注" title="插入脚注" onClick={() => onInsertNote("footnote")} />
+            <CtxBigBtn
+              icon="footnote"
+              label="插入脚注"
+              title="在光标处插入脚注并跳至页底编辑"
+              onClick={() => onInsertNote("footnote")}
+            />
             <div className="ed-rb-stack">
-              <CtxMedBtn icon="endnote" label="插入尾注" title="插入尾注" onClick={() => onInsertNote("endnote")} />
-              {onOpenNotesPanel && (
-                <CtxMedBtn icon="field" label="管理注脚" title="打开脚注与尾注编辑面板" onClick={onOpenNotesPanel} />
-              )}
+              <div className="ed-rb-row">
+                <CtxMedBtn
+                  icon="endnote"
+                  label="插入尾注"
+                  title="在光标处插入尾注并跳至文末编辑"
+                  onClick={() => onInsertNote("endnote")}
+                />
+                {onNavigateNote && (
+                  <RibbonMenu icon="jump" label="下一条" title="在文档中的脚注或尾注之间顺序跳转">
+                    <div className="ed-rb-menu-list">
+                      <button
+                        type="button"
+                        className="ed-rb-menu-item"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => onNavigateNote("footnote", "next")}
+                      >
+                        下一条脚注
+                      </button>
+                      <button
+                        type="button"
+                        className="ed-rb-menu-item"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => onNavigateNote("footnote", "prev")}
+                      >
+                        上一条脚注
+                      </button>
+                      <div className="ed-rb-menu-divider" />
+                      <button
+                        type="button"
+                        className="ed-rb-menu-item"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => onNavigateNote("endnote", "next")}
+                      >
+                        下一条尾注
+                      </button>
+                      <button
+                        type="button"
+                        className="ed-rb-menu-item"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => onNavigateNote("endnote", "prev")}
+                      >
+                        上一条尾注
+                      </button>
+                    </div>
+                  </RibbonMenu>
+                )}
+              </div>
+              <div className="ed-rb-row">
+                {onShowNotesArea && (
+                  <CtxMedBtn
+                    icon="read"
+                    label="显示备注"
+                    title="定位到当前页面的脚注或文档尾注编辑区"
+                    onClick={onShowNotesArea}
+                  />
+                )}
+                {onOpenNoteSettings && (
+                  <CtxMedBtn
+                    icon="more"
+                    label="脚注设置"
+                    title="设置脚注/尾注位置、分隔线、编号格式与互转"
+                    onClick={onOpenNoteSettings}
+                  />
+                )}
+                {onOpenNotesPanel && (
+                  <CtxMedBtn
+                    icon="field"
+                    label="注释总览"
+                    title="打开右侧全部脚注与尾注列表面板"
+                    onClick={onOpenNotesPanel}
+                  />
+                )}
+              </div>
             </div>
           </div>
         </CtxGroup>
