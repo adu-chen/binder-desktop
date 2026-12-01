@@ -2884,6 +2884,18 @@ pub fn apply_workbook_edits_to_bytes(
 
                 if charts.is_empty() {
                     sheet_drawing_rids.insert(sheet_meta.part_path.clone(), None);
+                    // 仅剥离 rIdBinderDrawing，保留同一工作表中原有的超链接/批注等其他关系
+                    if let Ok(existing_bytes) = read_zip_part(&mut archive, &sheet_rels_path) {
+                        let mut old = String::from_utf8_lossy(&existing_bytes).into_owned();
+                        if let Some(pos) = old.find("<Relationship Id=\"rIdBinderDrawing\"") {
+                            if let Some(end_rel) = old[pos..].find("/>") {
+                                old.replace_range(pos..pos + end_rel + 2, "");
+                            }
+                        }
+                        if old.contains("<Relationship ") {
+                            extra_zip_parts.insert(sheet_rels_path, old.into_bytes());
+                        }
+                    }
                 } else {
                     sheet_drawing_rids.insert(
                         sheet_meta.part_path.clone(),

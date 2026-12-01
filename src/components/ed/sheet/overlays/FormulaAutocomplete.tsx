@@ -84,33 +84,39 @@ export const FORMULA_CATALOG: readonly FormulaFuncCatalogItem[] = [
   { name: "LCM", signature: "LCM(数1, 数2, ...)", desc: "计算最小公倍数" },
 ];
 
-/** 从正在输入的公式中解析当前光标所处的函数调用上下文与第 N 个参数（如 `=VLOOKUP(A1, B2:E6,` -> VLOOKUP, argIdx=2）。 */
+/** 从正在输入的公式中解析当前光标所处的函数调用上下文与第 N 个参数（前向栈扫描，准确处理未闭合字符串与多层嵌套调用）。 */
 export function extractActiveFunctionCall(input: string): { fnName: string; argIndex: number } | null {
   if (!input.startsWith("=")) return null;
-  let depth = 0;
-  let commasAtTop = 0;
+  const stack: Array<{ fnName: string | null; argIndex: number }> = [];
   let inStr = false;
-  for (let i = input.length - 1; i >= 1; i -= 1) {
+  for (let i = 1; i < input.length; i += 1) {
     const ch = input[i]!;
     if (ch === '"') {
+      if (inStr && input[i + 1] === '"') {
+        i += 1; // Excel 双引号转义 ""
+        continue;
+      }
       inStr = !inStr;
       continue;
     }
     if (inStr) continue;
-    if (ch === ")") {
-      depth += 1;
-    } else if (ch === "(") {
-      if (depth === 0) {
-        const before = input.slice(0, i);
-        const m = before.match(/([A-Za-z][A-Za-z0-9.]*)$/);
-        if (m) {
-          return { fnName: m[1]!.toUpperCase(), argIndex: commasAtTop };
-        }
-        return null;
+    if (ch === "(") {
+      const before = input.slice(0, i);
+      const m = before.match(/([A-Za-z][A-Za-z0-9.]*)$/);
+      stack.push({ fnName: m ? m[1]!.toUpperCase() : null, argIndex: 0 });
+    } else if (ch === ",") {
+      if (stack.length > 0) {
+        stack[stack.length - 1]!.argIndex += 1;
       }
-      depth -= 1;
-    } else if (ch === "," && depth === 0) {
-      commasAtTop += 1;
+    } else if (ch === ")") {
+      if (stack.length > 0) {
+        stack.pop();
+      }
+    }
+  }
+  for (let j = stack.length - 1; j >= 0; j -= 1) {
+    if (stack[j]!.fnName) {
+      return { fnName: stack[j]!.fnName!, argIndex: stack[j]!.argIndex };
     }
   }
   return null;

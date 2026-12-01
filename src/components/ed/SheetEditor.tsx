@@ -830,11 +830,14 @@ export function SheetEditor({ path }: { path: string }) {
         if (activeLayout && (val.includes("\n") || cellStyle?.wrapText)) {
           const colPx = Math.max(48, activeLayout.getColWidth(activeCol));
           const explicitLines = val.split("\n");
-          const charsPerLine = Math.max(6, Math.floor((colPx - 12) / 9));
-          const wrappedLines = explicitLines.reduce(
-            (sum, line) => sum + Math.max(1, Math.ceil(line.length / charsPerLine)),
-            0,
-          );
+          const unitsPerLine = Math.max(4, Math.floor((colPx - 12) / 7.5));
+          const wrappedLines = explicitLines.reduce((sum, line) => {
+            let units = 0;
+            for (let i = 0; i < line.length; i += 1) {
+              units += line.charCodeAt(i) > 0x2e7f ? 1.75 : 1.0;
+            }
+            return sum + Math.max(1, Math.ceil(units / unitsPerLine));
+          }, 0);
           const neededPx = Math.min(320, Math.max(24, wrappedLines * 20 + 8));
           if (neededPx > activeLayout.getRowHeight(activeRow) + 2) {
             activeLayout.setRowHeight(activeRow, neededPx);
@@ -1662,15 +1665,22 @@ export function SheetEditor({ path }: { path: string }) {
       setActiveRow(range.startRow);
       setActiveCol(range.startCol);
       setSelections([range]);
-      const layout = layoutsRef.current.get(targetSheetId) ?? activeLayout;
-      const sc = scrollContainerRef.current;
-      if (layout && sc) {
-        const top = Math.max(0, layout.rowTop(range.startRow) - 48);
-        const left = Math.max(0, layout.colLeft(range.startCol) - 48);
-        sc.scrollTo({ top, left, behavior: "smooth" });
-        scrollPosRef.current = { left, top };
+      const scrollToTarget = () => {
+        const layout = layoutsRef.current.get(targetSheetId) ?? activeLayout;
+        const sc = scrollContainerRef.current;
+        if (layout && sc) {
+          const top = Math.max(0, layout.rowTop(range.startRow) - 48);
+          const left = Math.max(0, layout.colLeft(range.startCol) - 48);
+          sc.scrollTo({ top, left, behavior: "smooth" });
+          scrollPosRef.current = { left, top };
+        }
+        bumpRender();
+      };
+      if (targetSheetId !== activeSheetId) {
+        requestAnimationFrame(() => requestAnimationFrame(scrollToTarget));
+      } else {
+        scrollToTarget();
       }
-      bumpRender();
       setNoticeMsg(`已定位至 ${detail.sheetName ? `${detail.sheetName}!` : ""}${detail.rangeA1}`);
     };
     window.addEventListener("binder:xlsx-jump-ref", onJumpRef);
@@ -3061,9 +3071,10 @@ export function SheetEditor({ path }: { path: string }) {
                 data={activeData}
                 selectedChartId={selectedChartId}
                 onSelectChart={(id) => setSelectedChartId(id)}
-                onUpdateChart={(id, patch) => {
+                onUpdateChart={(id, patch, commit = true) => {
                   const nextCharts = charts.map((c) => (c.id === id ? { ...c, ...patch } : c));
                   setCharts(nextCharts);
+                  if (!commit) return;
                   const sheetCharts: XlsxChartDef[] = nextCharts
                     .filter((c) => c.sheetId === activeSheet.sheetId)
                     .map((c) => ({

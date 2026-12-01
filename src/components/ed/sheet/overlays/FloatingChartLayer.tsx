@@ -408,7 +408,7 @@ export interface FloatingChartLayerProps {
   data: SheetDataModel;
   selectedChartId?: string | null;
   onSelectChart?: (id: string) => void;
-  onUpdateChart: (id: string, patch: Partial<FloatingChartSpec>) => void;
+  onUpdateChart: (id: string, patch: Partial<FloatingChartSpec>, commit?: boolean) => void;
   onRemoveChart: (id: string) => void;
 }
 
@@ -435,25 +435,32 @@ export function FloatingChartLayer({
       | { kind: "resize"; id: string; startX: number; startY: number; origW: number; origH: number },
   ) => {
     dragState.current = next;
+    let lastPatch: Partial<FloatingChartSpec> | null = null;
     const onMove = (ev: MouseEvent) => {
       const d = dragState.current;
       if (!d) return;
       if (d.kind === "move") {
-        onUpdateChart(d.id, {
+        lastPatch = {
           x: Math.max(8, d.origX + (ev.clientX - d.startX)),
           y: Math.max(8, d.origY + (ev.clientY - d.startY)),
-        });
+        };
+        onUpdateChart(d.id, lastPatch, false);
       } else {
-        onUpdateChart(d.id, {
+        lastPatch = {
           width: Math.max(240, Math.min(820, d.origW + (ev.clientX - d.startX))),
           height: Math.max(160, Math.min(620, d.origH + (ev.clientY - d.startY))),
-        });
+        };
+        onUpdateChart(d.id, lastPatch, false);
       }
     };
     const onUp = () => {
+      const d = dragState.current;
       dragState.current = null;
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      if (d && lastPatch) {
+        onUpdateChart(d.id, lastPatch, true);
+      }
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
