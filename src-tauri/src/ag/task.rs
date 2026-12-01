@@ -724,9 +724,6 @@ pub(crate) fn settle_turn(
         )?;
     }
     let status = match outcome {
-        TurnOutcome::Completed if has_pending_preview_checkpoint(conn, task_run_id)? => {
-            TaskRunStatus::Active
-        }
         TurnOutcome::Completed if has_pending_decision(conn, task_run_id)? => {
             TaskRunStatus::Waiting
         }
@@ -2040,10 +2037,21 @@ mod tests {
         .unwrap();
         assert!(has_pending_preview_checkpoint(&conn, &task_run_id).unwrap());
         assert_eq!(
-            settle_turn(&conn, &task_run_id, TurnOutcome::Completed).unwrap(),
+            settle_turn(&conn, &task_run_id, TurnOutcome::Partial).unwrap(),
             Active,
-            "等待真实预览时不得把 TaskRun 伪装为 completed"
+            "模型明确 partial 时 TaskRun 保持 Active 等待续跑"
         );
+        assert_eq!(
+            settle_turn(&conn, &task_run_id, TurnOutcome::Completed).unwrap(),
+            Completed,
+            "Diff 裁决与预览回执不阻断 Agent 任务终态收敛"
+        );
+        // 恢复为 active 以继续校验 preview_checkpoint 的消费状态机
+        conn.execute(
+            "UPDATE task_runs SET status='active' WHERE task_run_id=?1",
+            [&task_run_id],
+        )
+        .unwrap();
 
         let valid = PreviewCheckpoint {
             diff_id: "diff-preview".to_string(),

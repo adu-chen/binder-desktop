@@ -750,21 +750,14 @@ fn settle_completed_turn<R: tauri::Runtime>(
             serde_json::json!({"completionStatus": final_stop_reason}),
         )?;
     }
-    // 已生成待预览卡片、但编辑器尚未回执时，TaskRun 仍在等宿主事实：
-    // 不能因为模型以 partial 收尾就把任务判失败，否则自动续跑与统一接受都失去身份。
-    let preview_waiting = task_run_id
-        .and_then(|task_run_id| {
-            state.db.lock().ok().map(|conn| {
-                ag::task::has_pending_preview_checkpoint(&conn, task_run_id).unwrap_or(false)
-            })
-        })
-        .unwrap_or(false);
+    // Diff 裁决与预览回执只属于编辑器审阅层，不阻断或拖延 TaskRun 终态收敛；
+    // 只有模型明确声明 partial（尚有未完成步骤）时才保持 Active 等待续跑。
     if let Ok(conn) = state.db.lock() {
         settle_optional_task_run(
             &conn,
             task_run_id,
             turn_id,
-            if final_stop_reason == "partial" || preview_waiting {
+            if final_stop_reason == "partial" {
                 ag::task::TurnOutcome::Partial
             } else if completion_settles_as_failed(completion, side_effect_intent) {
                 ag::task::TurnOutcome::Failed

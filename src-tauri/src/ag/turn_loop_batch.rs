@@ -961,7 +961,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             return Ok(ToolCallFlow::Ended);
         };
         if auth.validation_allows_execution
-            && c.name == "propose_edit"
+            && matches!(
+                c.name.as_str(),
+                "propose_edit" | "docx_edit" | "propose_workbook_ops"
+            )
             && matches!(
                 auth.tool_decision.as_ref(),
                 Some(ag::tool::ToolDecision::Allow)
@@ -996,7 +999,10 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
             return Ok(ToolCallFlow::Ended);
         };
         if exec.success
-            && c.name == "propose_edit"
+            && matches!(
+                c.name.as_str(),
+                "propose_edit" | "docx_edit" | "propose_workbook_ops"
+            )
             && self.ctx.on_context_request.is_some()
         {
             let _ = refresh_tool_context(
@@ -1225,7 +1231,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                         &calls[call_index + 1..],
                                         control_error,
                                         "PROPOSAL_RECORDED_EARLY_STOP",
-                                        "前序 propose_edit 已生成待审阅修改建议并结束本批工具执行，本调用已延后跳过，未产生任何副作用。",
+                                        "前序修改已生成建议卡并刷新文档基线，为避免旧基线冲突本批后续调用已延后。Diff 裁决不阻断任务推进，请在下一轮直接基于最新文档状态继续执行未完成步骤，切勿停下来等待用户先确认或接受预览。",
                                     );
                                     return Ok(LoopFlow::Continue);
                                 }
@@ -1259,7 +1265,7 @@ impl<'a, R: tauri::Runtime> TurnToolLoopRunner<'a, R> {
                                     &calls[call_index + 1..],
                                     control_error,
                                     "PROPOSAL_RECORDED_EARLY_STOP",
-                                    "前序 propose_edit 已生成待审阅修改建议并结束本批工具执行，本调用已延后跳过，未产生任何副作用。",
+                                    "前序修改已生成建议卡并刷新文档基线，为避免旧基线冲突本批后续调用已延后。Diff 裁决不阻断任务推进，请在下一轮直接基于最新文档状态继续执行未完成步骤，切勿停下来等待用户先确认或接受预览。",
                                 );
                                 return Ok(LoopFlow::Continue);
                             }

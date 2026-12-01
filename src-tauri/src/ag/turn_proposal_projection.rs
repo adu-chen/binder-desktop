@@ -387,7 +387,7 @@ pub(super) fn proposal_result_projection(
     let pacing_guidance = if pacing_hint == "wrap_up" {
         "当前已连续提交多批，建议在完成收尾后直接总结交付。"
     } else {
-        "若仍有剩余章节，可在同一回合继续提交下一批。"
+        "DiffCard 裁决由用户异步处理，不阻断任务推进；若本轮任务仍有未完成步骤（如补充样式/标红/后续章节），请直接在下一轮继续调用工具完成，切勿停下来等待用户先确认或接受预览。"
     };
     let host_diagnostics = inspect_proposal_diagnostics(rel_path, projections);
     let health_warnings: Vec<String> = host_diagnostics.iter().map(|d| d.message.clone()).collect();
