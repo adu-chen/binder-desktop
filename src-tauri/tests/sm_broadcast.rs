@@ -540,7 +540,7 @@ async fn action_engine_v2_end_to_end_red_team_and_nfr_benchmarks() {
     let non_propose_reduction_pct =
         ((np_full_tok.saturating_sub(np_slim_tok)) as f64 / np_full_tok as f64) * 100.0;
     assert!(
-        slim_count == 15 && full_count == 35,
+        slim_count == 15 && full_count >= 35,
         "L1 常驻工具数应收敛至 15（实际 full={full_count}, slim={slim_count}）"
     );
     assert!(

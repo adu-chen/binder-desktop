@@ -1501,7 +1501,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 5_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
-        defer_loading: false,
+        defer_loading: true,
     },
     ToolDef {
         name: "docx_inspect",
@@ -1510,7 +1510,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
-        defer_loading: false,
+        defer_loading: true,
     },
     ToolDef {
         name: "docx_edit",
@@ -1519,7 +1519,7 @@ pub const TOOLS: &[ToolDef] = &[
         requires_fresh_host_context: false,
         timeout_ms: 15_000,
         ui_view_kind: super::tool_platform::ToolPresentationKind::EditDiff,
-        defer_loading: false,
+        defer_loading: true,
     },
 ];
 

@@ -21,6 +21,7 @@ import { generateJSON, getHTMLFromFragment, type Editor as TiptapEditor } from "
 import { HtmlFilePreviewNode, HtmlPreviewSettings, LegacyHtmlDraft, loadHtmlProjection, clearHtmlProjection, resetEditorHistory, serializeHtmlProjection } from "./HtmlFileEditor";
 import { buildEditorExtensions } from "./extensions";
 import { enqueueSelectionEdit } from "../../services/edEditQueue";
+import { executeEditorUdeTransaction } from "../../services/edUdeBridge";
 import { componentReferenceFromPaths, EMBEDDED_COMPONENT_TYPE } from "./extensions/EmbeddedComponent";
 import { applyAssistAdoption } from "./assistAdoption";
 import {
@@ -3279,11 +3280,23 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           void compensateCreateDocumentPreviewFailure(d.diffId);
         }
       };
-      if (!d.blockId && !hasStyleOps && !hasBlockOps && !hasTableOps && !hasImageOps && syntheticAfter) {
+      const hasUdeBatch = d.patchKind === "ude_batch" && Boolean(d.udeBatchPayload?.operations?.length);
+      if (!d.blockId && !hasStyleOps && !hasBlockOps && !hasTableOps && !hasImageOps && !hasUdeBatch && syntheticAfter) {
         failDraftPreview("ED_DRAFT_CONTENT_MISSING");
         continue;
       }
-      if (hasBlockOps && d.blockOpsPayload) {
+      if (hasUdeBatch && d.udeBatchPayload) {
+        const udeApplied = executeEditorUdeTransaction(open, {
+          operations: d.udeBatchPayload.operations,
+          expectedRevision: d.udeBatchPayload.expectedRevision,
+          expectedContentHash: d.udeBatchPayload.expectedContentHash,
+          commitMode: "apply",
+        });
+        if (!udeApplied.ok) {
+          failDraftPreview(`UDE_${udeApplied.error.code}`);
+          continue;
+        }
+      } else if (hasBlockOps && d.blockOpsPayload) {
         const session = open ? ed.sessions[open] : undefined;
         if (!session) {
           failDraftPreview("ED_BLOCK_OPERATION_SESSION_MISSING");

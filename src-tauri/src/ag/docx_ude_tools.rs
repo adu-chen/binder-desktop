@@ -7,12 +7,18 @@
 //! - `docx_edit`（S2 暂存试算）：经 `SYS-DOC-BRIDGE`（`UiBridgeOp::UdeStage`）在前端 UDE 上以 `stage`/`dry_run`
 //!   模式原子试算复合操作批次（字符级/块/表/对象/D1–D8 非内容域任意混排），零写盘，返回受影响范围与编辑后 Linter 报告。
 
+use super::edit_support::{gen_id, now_millis};
+use crate::de::generate::{build_payload, generate_diff, ChangeProposal};
+use crate::de::store::persist_proposal_batch;
 use crate::ipc::ui_bridge::{
     request_frontend, UiBridgeOp, UiBridgeRequestV1, DEFAULT_UI_BRIDGE_TIMEOUT_MS,
 };
 use crate::ipc::IpcError;
+use crate::types::{DocRef, LocateResult, ProposalBatch};
+use crate::{active_ws, lock_db, AppState};
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
+use tauri::Manager;
 
 pub const UDE_OP_CATALOG_VERSION: &str = "ude-catalog-v1";
 const ALLOWED_INSPECT_MODES: &[&str] = &[
@@ -392,12 +398,13 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
     cancel: Option<&AtomicBool>,
 ) -> Result<String, IpcError> {
     let (rel_path, _op_count) = validate_docx_edit_args(args)?;
+    let dry_run = args.get("dryRun").and_then(Value::as_bool).unwrap_or(false);
     let bridge_args = json!({
         "relPath": rel_path,
         "operations": args.get("operations").cloned().unwrap_or(Value::Array(vec![])),
         "expectedRevision": args.get("expectedRevision").cloned().unwrap_or(Value::Null),
         "expectedContentHash": args.get("expectedContentHash").cloned().unwrap_or(Value::Null),
-        "dryRun": args.get("dryRun").and_then(Value::as_bool).unwrap_or(false),
+        "dryRun": dry_run,
     });
     let req = UiBridgeRequestV1::new(
         call_id,
@@ -421,9 +428,118 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
         }))
         .map_err(|e| IpcError::new("AG_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false));
     }
+    let staged = resp.payload.unwrap_or(Value::Null);
+
+    // F-01 闭环：非 dryRun 且存在活跃工作区时，将试算通过的复合批次持久化为真正的 PendingDiff（kind="ude_batch"）
+    let mut created_diff_id: Option<String> = None;
+    if !dry_run {
+        if let Some(app_state) = app.try_state::<AppState>() {
+            if let Ok(ws) = active_ws(&app_state) {
+                let diff_id = gen_id("diff");
+                let batch_id = gen_id("batch");
+                let payload_ref = format!("pl_{diff_id}");
+                let created_at = now_millis();
+                let affected_block_ids = staged
+                    .get("affectedBlockIds")
+                    .cloned()
+                    .unwrap_or_else(|| json!([]));
+                let affected_domains = staged
+                    .get("affectedDomains")
+                    .cloned()
+                    .unwrap_or_else(|| json!([]));
+                let primary_block_id = affected_block_ids
+                    .as_array()
+                    .and_then(|a| a.first())
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let highlights = staged
+                    .get("highlights")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let before_text = highlights
+                    .iter()
+                    .filter_map(|h| h.get("beforeText").and_then(Value::as_str))
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let after_text = highlights
+                    .iter()
+                    .filter_map(|h| h.get("afterText").and_then(Value::as_str))
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let ude_batch_payload = json!({
+                    "operations": args.get("operations").cloned().unwrap_or_else(|| json!([])),
+                    "expectedRevision": staged.get("prevRevision").cloned().unwrap_or(Value::Null),
+                    "affectedBlockIds": affected_block_ids,
+                    "affectedDomains": affected_domains,
+                });
+                let persisted_ops = json!({
+                    "kind": "ude_batch",
+                    "payloadVersion": 1,
+                    "payload": ude_batch_payload,
+                    "_projection": {
+                        "patchKind": "ude_batch",
+                        "blockId": primary_block_id,
+                        "beforeText": before_text,
+                        "afterText": after_text,
+                        "locationLabel": format!("UDE 复合修改（{} 项操作）", highlights.len().max(1)),
+                        "draftMode": "current_editor",
+                        "snapshotSource": "active_editor",
+                    }
+                });
+                let proposal = ChangeProposal {
+                    origin_task: "ag_turn".to_string(),
+                    target: DocRef {
+                        workspace_id: ws.workspace_id.clone(),
+                        doc_type: "docx".to_string(),
+                        rel_path: rel_path.clone(),
+                    },
+                    after_content: after_text.into_bytes(),
+                    before_snapshot: Some(before_text),
+                    style_ops: Some(persisted_ops.to_string()),
+                };
+                if let Ok(mut pending) = generate_diff(
+                    &proposal,
+                    &diff_id,
+                    "AG",
+                    &payload_ref,
+                    created_at,
+                    LocateResult::Located,
+                ) {
+                    pending.proposal_batch_id = batch_id.clone();
+                    pending.group_index = 0;
+                    pending.group_count = 1;
+                    let batch = ProposalBatch {
+                        proposal_batch_id: batch_id,
+                        workspace_id: ws.workspace_id,
+                        turn_id: Some(turn_id.to_string()),
+                        tool_call_id: Some(call_id.to_string()),
+                        grouping_version: 1,
+                        created_at,
+                    };
+                    if let Ok(conn) = lock_db(&app_state) {
+                        if persist_proposal_batch(
+                            &conn,
+                            &batch,
+                            &[(payload_ref, build_payload(&proposal), pending)],
+                        )
+                        .is_ok()
+                        {
+                            created_diff_id = Some(diff_id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     serde_json::to_string(&json!({
         "ok": true,
-        "staged": resp.payload.unwrap_or(Value::Null),
+        "diff_id": created_diff_id,
+        "status": if created_diff_id.is_some() { "pending" } else if dry_run { "dry_run" } else { "staged" },
+        "staged": staged,
     }))
     .map_err(|e| IpcError::new("AG_UDE_SERIALIZE_FAILED", &format!("{e}"), false, false))
 }

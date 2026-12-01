@@ -28,6 +28,7 @@ pub const DOCUMENT_EDIT_INSTRUCTIONS: &str = r###"【文档修改能力】
 - 纯文本局部修改用 replace_block（仅限纯文本，不接受 HTML 标签）；整篇重写用 replace_document（当前 BDocx 仅在确认无表格、无图片且无受保护高级块时可用）。
 - 富文档局部修改用 block_ops（已有块 replace_node 保留节点类型，既有块类型转换为人工专属；支持原样带回 base/blockId/fingerprint/expectedNodeType，也支持直接传入轻量 blocks 数组与 action=append|insert_before|insert_after 由运行时编译）。
 - 样式修改用 style_ops；表格/图片先 list_tables/list_images 再用 table_ops/image_ops。
+- DOCX 2.0 高精度字符级编辑（span.*）、块类型转换、富文本表格、以及分节竖排/页眉页脚/样式表/多级编号/脚注尾注/批注修订/水印/目录刷新等非内容域操作，优先调用 docx_inspect（实时只读/AST 查询/15 规则 Linter）与 docx_op_catalog（按域查算子），再通过 docx_edit 提交复合原子事务生成 GreenReview 审阅卡。
 后续批次直接使用 currentDocument 的最新 LogicalState；长文按本轮 [RUNTIME DIRECTIVE] 输出预算分章节拆批并在同一回合内继续提交下一批，无需等待用户先接受上一批。"###;
 
 pub const DOCUMENT_EDIT_MICRO_INSTRUCTIONS: &str =
