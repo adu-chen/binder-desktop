@@ -1,4 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
+import { computeCanonicalBlockFingerprint } from "../docxUde/fingerprint";
+import { parsePmDocFromJson } from "../docxUde/schema";
+import { projectAgentEditableBlocksFromPmDoc } from "./edBlockOps";
 import type {
   AgentEditableBlockSnapshot,
   StructuredBlockEditPayload,
@@ -26,15 +29,6 @@ function extractPlainText(node: JSONContent | null | undefined): string {
   if (typeof node.text === "string") return node.text;
   if (!Array.isArray(node.content)) return "";
   return node.content.map(extractPlainText).join("");
-}
-
-function fnv1a64Hex(input: string): string {
-  let h = 0xcbf29ce484222325n;
-  for (let i = 0; i < input.length; i += 1) {
-    h ^= BigInt(input.charCodeAt(i));
-    h = BigInt.asUintN(64, h * 0x100000001b3n);
-  }
-  return h.toString(16).padStart(16, "0");
 }
 
 function nodeBlockId(node: JSONContent | null | undefined): string | null {
@@ -209,36 +203,43 @@ export function applyHeadlessReplaceBlock(
   return { ok: true, nextDoc: working, affectedBlockIds: id ? [id] : [] };
 }
 
-/** 从无头 ProseMirror JSON 投影 `AgentEditableBlockSnapshot[]`，供 AG `block_ops` 在未打开 BDocx 上直接寻址。 */
+/** 从无头 ProseMirror JSON 投影 `AgentEditableBlockSnapshot[]`（与活跃编辑器 100% 同构）。 */
 export function extractHeadlessBlockSnapshots(pmDoc: JSONContent): AgentEditableBlockSnapshot[] {
-  const out: AgentEditableBlockSnapshot[] = [];
-  const content = Array.isArray(pmDoc.content) ? pmDoc.content : [];
-  content.forEach((node, index) => {
-    const blockId = nodeBlockId(node);
-    if (!blockId) return;
-    const nodeType = node.type ?? "paragraph";
-    const text = extractPlainText(node);
-    const role = nodeType === "bulletList" || nodeType === "orderedList"
-      ? "container"
-      : nodeType === "horizontalRule" || nodeType === "protectedDocxObject"
-        ? "atom"
-        : "content";
-    out.push({
-      blockId,
-      blockIndex: index,
-      blockType: nodeType === "heading" ? `h${Number(node.attrs?.level ?? 1)}` : nodeType,
-      nodeType,
-      role,
-      parentBlockId: null,
-      depth: 0,
-      ordinal: index,
-      text,
-      attrs: { ...(node.attrs ?? {}) },
-      marks: [],
-      nodeJson: cloneJson(node) as Record<string, unknown>,
-      fingerprint: fnv1a64Hex(JSON.stringify({ type: nodeType, attrs: node.attrs ?? {}, text })),
-      capabilities: role === "content" ? ["replace_node", "insert_before", "insert_after", "delete_node"] : [],
+  try {
+    const parsedDoc = parsePmDocFromJson(pmDoc);
+    return projectAgentEditableBlocksFromPmDoc(parsedDoc);
+  } catch {
+    // 兼容极少数非标准测试片段：保留统一规范指纹算法，绝不退回不兼容的旧哈希
+    const out: AgentEditableBlockSnapshot[] = [];
+    const content = Array.isArray(pmDoc.content) ? pmDoc.content : [];
+    content.forEach((node, index) => {
+      const blockId = nodeBlockId(node);
+      if (!blockId) return;
+      const nodeType = node.type ?? "paragraph";
+      const text = extractPlainText(node);
+      const isProtected = node.attrs?.docxProtected === "1";
+      const role = nodeType === "bulletList" || nodeType === "orderedList" || nodeType === "taskList" || nodeType === "table"
+        ? "container"
+        : nodeType === "horizontalRule" || nodeType === "protectedDocxObject" || nodeType === "coverPage" || nodeType === "tocBlock" || nodeType === "shape" || nodeType === "columnChart" || nodeType === "math" || nodeType === "embeddedComponent"
+          ? "atom"
+          : "content";
+      out.push({
+        blockId,
+        blockIndex: index,
+        blockType: nodeType === "paragraph" ? "p" : nodeType === "heading" ? `h${Number(node.attrs?.level ?? 1)}` : nodeType,
+        nodeType,
+        role,
+        parentBlockId: null,
+        depth: 0,
+        ordinal: index,
+        text,
+        attrs: { ...(node.attrs ?? {}) },
+        marks: [],
+        nodeJson: cloneJson(node) as Record<string, unknown>,
+        fingerprint: computeCanonicalBlockFingerprint(node),
+        capabilities: role === "content" && !isProtected ? ["replace_node", "style_ops", "delete_node"] : [],
+      });
     });
-  });
-  return out;
+    return out;
+  }
 }

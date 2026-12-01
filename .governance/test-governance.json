@@ -278,6 +278,7 @@
         "docs/01_modules/ED/**",
         "src/documentLayout/**",
         "src/docxEngine/**",
+        "src/docxUde/**",
         "src/pptxEngine/**",
         "src/xlsxEngine/**",
         "src/sheet/**",
@@ -286,6 +287,7 @@
       "test_globs": [
         "src/components/ed/**/*.test.ts",
         "src/components/ed/**/*.test.tsx",
+        "src/docxUde/**/*.test.ts",
         "src/sheet/**/*.test.ts",
         "src/services/ed*.test.ts",
         "src/services/fontService.test.ts",
@@ -303,8 +305,8 @@
         "SYS",
         "PRV"
       ],
-      "baseline_frontend_test_files": 25,
-      "target_frontend_test_files": 25,
+      "baseline_frontend_test_files": 26,
+      "target_frontend_test_files": 26,
       "requires_rust_on_related": true
     },
     {

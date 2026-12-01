@@ -1,5 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
+import { computeCanonicalBlockFingerprint, stableJson } from "../docxUde/fingerprint";
 import type {
   AgentEditableBlockSnapshot,
   StructuredBlockEditPayload,
@@ -16,14 +17,6 @@ const PROTECTED_ANCESTOR_TYPES = new Set([
   "tableHeader",
 ]);
 
-function stableJson(value: unknown): string {
-  if (value === undefined) return "null";
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  const record = value as Record<string, unknown>;
-  return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(",")}}`;
-}
-
 function semanticBlockType(node: PMNode): string {
   if (node.type.name === "paragraph") return "p";
   if (node.type.name === "heading") {
@@ -38,21 +31,9 @@ function semanticBlockType(node: PMNode): string {
   return node.type.name;
 }
 
-function fnv1a(value: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
-
-/** ProseMirror Block 节点指纹；只覆盖节点类型、attrs 与内容，不包含易漂移的文档位置。 */
+/** ProseMirror Block 节点指纹；与 UDE 无头引擎共用唯一规范算法，不包含易漂移的文档位置。 */
 export function fingerprintBlockNode(node: PMNode | Record<string, unknown>): string {
-  const json = "toJSON" in node && typeof node.toJSON === "function"
-    ? node.toJSON()
-    : node;
-  return `block-v1-${fnv1a(stableJson(json))}`;
+  return computeCanonicalBlockFingerprint(node);
 }
 
 function nearestParentBlock(doc: PMNode, pos: number): { blockId: string | null; depth: number } {
@@ -128,27 +109,26 @@ function projectMarks(node: PMNode): AgentEditableBlockSnapshot["marks"] {
 }
 
 /**
- * 从当前 ProseMirror LogicalState 直接生成代理层级块投影。
+ * 从任意 ProseMirror `doc`（活跃编辑器或 UDE 无头 `EditorState`）直接生成同构代理层级块投影。
  *
  * 所有带 blockId 的节点都提供上下文；只有不处于表格、且不含图片/结构节点的 textblock
  * 具备 replace_node 能力。列表项和列表容器因此只作为层级上下文，其段落子节点才是可写目标。
  */
-export function projectAgentEditableBlocks(editor: Editor | null): AgentEditableBlockSnapshot[] {
-  if (!editor) return [];
+export function projectAgentEditableBlocksFromPmDoc(doc: PMNode): AgentEditableBlockSnapshot[] {
   const blocks: AgentEditableBlockSnapshot[] = [];
-  editor.state.doc.descendants((node, pos, _parent, ordinal) => {
+  doc.descendants((node, pos, _parent, ordinal) => {
     const blockId = node.attrs?.blockId;
     if (typeof blockId !== "string" || !blockId) return true;
-    const parent = nearestParentBlock(editor.state.doc, pos);
+    const parent = nearestParentBlock(doc, pos);
     const role = node.isAtom ? "atom" : node.isTextblock ? "content" : "container";
     const writable = role === "content"
       && !isDocxProtectedBlock(node)
-      && !hasProtectedAncestor(editor.state.doc, pos)
+      && !hasProtectedAncestor(doc, pos)
       && !containsProtectedDescendant(node);
     const deletableContainer = role === "container"
       && INSERTABLE_CONTAINER_NODE_TYPES.has(node.type.name)
       && !isDocxProtectedBlock(node)
-      && !hasProtectedAncestor(editor.state.doc, pos)
+      && !hasProtectedAncestor(doc, pos)
       && !containsProtectedDescendant(node);
     const nodeJson = node.toJSON() as Record<string, unknown>;
     blocks.push({
@@ -174,6 +154,11 @@ export function projectAgentEditableBlocks(editor: Editor | null): AgentEditable
     return true;
   });
   return blocks;
+}
+
+export function projectAgentEditableBlocks(editor: Editor | null): AgentEditableBlockSnapshot[] {
+  if (!editor) return [];
+  return projectAgentEditableBlocksFromPmDoc(editor.state.doc);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

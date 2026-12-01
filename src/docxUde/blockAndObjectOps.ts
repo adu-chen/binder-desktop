@@ -1,0 +1,776 @@
+import { Fragment, type Mark, type Node as PMNode, type Schema } from "@tiptap/pm/model";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { TableMap } from "@tiptap/pm/tables";
+import {
+  allocateUniqueImageId,
+  allocateUniqueNonParaBlockId,
+  allocateUniqueParaBlockId,
+  allocateUniqueTableId,
+} from "../docxEngine/blockAnchors";
+import { buildCharIndexMap } from "./charIndexMap";
+import { applyFormatPatchToMarks, findBlockById } from "./spanOps";
+import {
+  applyParagraphStylePatch,
+  extractDominantRunMarks,
+  extractInheritedParagraphAttrs,
+} from "./styleCascade";
+import type {
+  BlockInsertSpec,
+  InlineRunSpec,
+  UdeBlockAndObjectOperation,
+  UdeDiagnosticError,
+  UdeDiffHighlight,
+} from "./types";
+
+/**
+ * @GOV
+ * codes:    BR-ED-DATA-001-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-138, BR-ED-DATA-007-EFFECT-ED-ED-EDIT-138
+ * type:     EFFECT
+ * chain:    ED-EDIT
+ * rules:    BR-ED-DATA-001, BR-ED-DATA-003, BR-ED-DATA-007
+ * boundary: in=EditorStateAndBlockTableObjectOp | out=SingleStepPmTransactionOrDiagnosticError | does_not=write_disk_or_mount_dom
+ */
+
+export interface UsedIdsPool {
+  blockIds: Set<string>;
+  tableIds: Set<string>;
+  imageIds: Set<string>;
+}
+
+export function collectUsedIds(doc: PMNode): UsedIdsPool {
+  const blockIds = new Set<string>();
+  const tableIds = new Set<string>();
+  const imageIds = new Set<string>();
+  doc.descendants((node) => {
+    if (typeof node.attrs?.blockId === "string" && node.attrs.blockId) blockIds.add(node.attrs.blockId);
+    if (typeof node.attrs?.tableId === "string" && node.attrs.tableId) tableIds.add(node.attrs.tableId);
+    if (typeof node.attrs?.binderImageId === "string" && node.attrs.binderImageId) imageIds.add(node.attrs.binderImageId);
+  });
+  return { blockIds, tableIds, imageIds };
+}
+
+function buildInlineNodes(
+  schema: Schema,
+  content: string | InlineRunSpec[] | undefined,
+  baseMarks: readonly Mark[] = [],
+): PMNode[] {
+  if (!content) return [];
+  if (typeof content === "string") {
+    return content.length > 0 ? [schema.text(content, baseMarks)] : [];
+  }
+  const out: PMNode[] = [];
+  for (const run of content) {
+    if (!run.text) continue;
+    const marks = run.format
+      ? applyFormatPatchToMarks(schema, baseMarks, run.format)
+      : baseMarks;
+    out.push(schema.text(run.text, marks));
+  }
+  return out;
+}
+
+function plainTextOfInlineSpec(content: string | InlineRunSpec[] | undefined): string {
+  if (!content) return "";
+  return typeof content === "string" ? content : content.map((r) => r.text).join("");
+}
+
+function buildParagraphNode(
+  schema: Schema,
+  content: string | InlineRunSpec[] | undefined,
+  attrs: Record<string, unknown>,
+  baseMarks: readonly Mark[] = [],
+): PMNode {
+  const inline = buildInlineNodes(schema, content, baseMarks);
+  return schema.nodes.paragraph.create(attrs, inline);
+}
+
+/** 根据 `BlockInsertSpec` 构建符合统一 Schema 且携带持久化 ID 的 ProseMirror 块节点。 */
+export function buildBlockNodeFromSpec(
+  schema: Schema,
+  spec: BlockInsertSpec,
+  pool: UsedIdsPool,
+  inheritedSiblingAttrs: Record<string, unknown> = {},
+): { ok: true; node: PMNode; primaryBlockId: string } | { ok: false; error: UdeDiagnosticError } {
+  if (spec.nodeType === "paragraph" || spec.nodeType === "heading" || spec.nodeType === "codeBlock") {
+    const nodeType = schema.nodes[spec.nodeType];
+    if (!nodeType) {
+      return {
+        ok: false,
+        error: { code: "INVALID_OPERATION", message: `Schema 缺少节点 ${spec.nodeType}`, reason: "missing_node_type" },
+      };
+    }
+    const blockId = allocateUniqueParaBlockId(spec.blockId ?? null, pool.blockIds);
+    let attrs: Record<string, unknown> = {
+      ...(spec.nodeType === "paragraph" ? inheritedSiblingAttrs : {}),
+      blockId,
+    };
+    if (spec.nodeType === "heading") attrs.level = spec.level ?? 1;
+    if (spec.nodeType === "codeBlock" && spec.language) attrs.language = spec.language;
+    if (spec.style) attrs = applyParagraphStylePatch(attrs, spec.style);
+    const inline = spec.nodeType === "codeBlock"
+      ? buildInlineNodes(schema, plainTextOfInlineSpec(spec.content))
+      : buildInlineNodes(schema, spec.content);
+    return { ok: true, node: nodeType.create(attrs, inline), primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "blockquote" || spec.nodeType === "callout") {
+    const nodeType = schema.nodes[spec.nodeType];
+    if (!nodeType) {
+      return {
+        ok: false,
+        error: { code: "INVALID_OPERATION", message: `Schema 缺少节点 ${spec.nodeType}`, reason: "missing_node_type" },
+      };
+    }
+    const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const paras = (spec.paragraphs.length ? spec.paragraphs : [""]).map((p) =>
+      buildParagraphNode(schema, p, { blockId: allocateUniqueParaBlockId(null, pool.blockIds) }),
+    );
+    const attrs: Record<string, unknown> = {
+      blockId,
+      ...(spec.nodeType === "callout" && spec.variant ? { variant: spec.variant } : {}),
+      ...(spec.nodeType === "callout" && spec.title !== undefined ? { title: spec.title } : {}),
+    };
+    return { ok: true, node: nodeType.create(attrs, paras), primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "bulletList" || spec.nodeType === "orderedList" || spec.nodeType === "taskList") {
+    const listType = schema.nodes[spec.nodeType];
+    const itemType = spec.nodeType === "taskList" ? schema.nodes.taskItem : schema.nodes.listItem;
+    if (!listType || !itemType) {
+      return {
+        ok: false,
+        error: { code: "INVALID_OPERATION", message: `Schema 缺少列表节点 ${spec.nodeType}`, reason: "missing_node_type" },
+      };
+    }
+    const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const items = (spec.items.length ? spec.items : [{ content: "" }]).map((item) => {
+      const pId = allocateUniqueParaBlockId(null, pool.blockIds);
+      const liId = allocateUniqueNonParaBlockId(`${pId}_li`, pool.blockIds);
+      const para = buildParagraphNode(schema, item.content, { blockId: pId });
+      const itemAttrs: Record<string, unknown> = {
+        blockId: liId,
+        ...(spec.nodeType === "taskList" ? { checked: Boolean(item.checked) } : {}),
+      };
+      return itemType.create(itemAttrs, [para]);
+    });
+    return { ok: true, node: listType.create({ blockId }, items), primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "horizontalRule") {
+    const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const node = schema.nodes.horizontalRule.create({
+      blockId,
+      ...(spec.isPageBreak ? { dataPageBreak: "1" } : {}),
+    });
+    return { ok: true, node, primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "table") {
+    if (!spec.rows.length || !spec.rows[0]?.length) {
+      return {
+        ok: false,
+        error: { code: "INVALID_OPERATION", message: "新建表格至少需要 1 行 1 列", reason: "empty_table" },
+      };
+    }
+    const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const tableId = allocateUniqueTableId(spec.tableId ?? null, pool.tableIds);
+    const colCount = Math.max(...spec.rows.map((r) => r.length));
+    const rowNodes = spec.rows.map((row, rIdx) => {
+      const isHeader = Boolean(spec.hasHeaderRow && rIdx === 0);
+      const cellType = isHeader ? schema.nodes.tableHeader : schema.nodes.tableCell;
+      const cellNodes: PMNode[] = [];
+      for (let cIdx = 0; cIdx < colCount; cIdx += 1) {
+        const cellId = allocateUniqueNonParaBlockId(`${blockId}_c_${rIdx}_${cIdx}`, pool.blockIds);
+        const paraId = allocateUniqueParaBlockId(`${blockId}_p_${rIdx}_${cIdx}_0`, pool.blockIds);
+        const para = buildParagraphNode(schema, row[cIdx] ?? "", { blockId: paraId });
+        cellNodes.push(cellType.create({ blockId: cellId }, [para]));
+      }
+      return schema.nodes.tableRow.create(isHeader ? { repeatHeader: true } : {}, cellNodes);
+    });
+    const tblAttrs: Record<string, unknown> = {
+      blockId,
+      tableId,
+      ...(spec.borderStyle !== undefined ? { borderStyle: spec.borderStyle } : {}),
+      ...(spec.ooxmlTblStyleId !== undefined ? { ooxmlTblStyleId: spec.ooxmlTblStyleId } : {}),
+      ...(spec.colWidthsTwips !== undefined ? { ooxmlColWidthsTwips: spec.colWidthsTwips } : {}),
+    };
+    return { ok: true, node: schema.nodes.table.create(tblAttrs, rowNodes), primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "tocBlock") {
+    const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const node = schema.nodes.tocBlock.create({
+      blockId,
+      ...(spec.title !== undefined ? { tocTitle: spec.title } : {}),
+      ...(spec.maxLevel !== undefined ? { maxLevel: spec.maxLevel } : {}),
+    });
+    return { ok: true, node, primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "columnChart") {
+    const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const node = schema.nodes.columnChart.create({
+      blockId,
+      ...(spec.title !== undefined ? { title: spec.title } : {}),
+      ...(spec.chartType !== undefined ? { chartType: spec.chartType } : {}),
+      ...(spec.categories !== undefined ? { categories: spec.categories } : {}),
+      ...(spec.series !== undefined ? { series: spec.series } : {}),
+      ...(spec.columns !== undefined ? { columns: spec.columns } : {}),
+    });
+    return { ok: true, node, primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "shape" || spec.nodeType === "coverPage") {
+    const nodeType = schema.nodes[spec.nodeType];
+    const blockId = allocateUniqueNonParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const node = nodeType.createAndFill({ ...(spec.attrs ?? {}), blockId });
+    if (!node) {
+      return {
+        ok: false,
+        error: { code: "INVALID_OPERATION", message: `无法构造节点 ${spec.nodeType}`, reason: "node_create_failed" },
+      };
+    }
+    return { ok: true, node, primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "mathBlock") {
+    const blockId = allocateUniqueParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const mathId = allocateUniqueNonParaBlockId(null, pool.blockIds);
+    const mathNode = schema.nodes.math.create({ blockId: mathId, latex: spec.latex, display: true });
+    const para = schema.nodes.paragraph.create({ blockId, textAlign: "center" }, [mathNode]);
+    return { ok: true, node: para, primaryBlockId: blockId };
+  }
+
+  if (spec.nodeType === "imageBlock") {
+    const blockId = allocateUniqueParaBlockId(spec.blockId ?? null, pool.blockIds);
+    const binderImageId = allocateUniqueImageId(spec.binderImageId ?? null, pool.imageIds);
+    const imgNode = schema.nodes.image.create({
+      src: spec.src,
+      binderImageId,
+      ...(spec.alt !== undefined ? { alt: spec.alt } : {}),
+      ...(spec.width !== undefined ? { width: spec.width } : {}),
+      ...(spec.height !== undefined ? { height: spec.height } : {}),
+      ...(spec.ooxmlWrap !== undefined ? { ooxmlWrap: spec.ooxmlWrap } : {}),
+    });
+    const para = schema.nodes.paragraph.create(
+      { blockId, ...(spec.textAlign ? { textAlign: spec.textAlign } : {}) },
+      [imgNode],
+    );
+    return { ok: true, node: para, primaryBlockId: blockId };
+  }
+
+  return {
+    ok: false,
+    error: { code: "INVALID_OPERATION", message: "未知块插入类型", reason: "unknown_insert_node_type" },
+  };
+}
+
+function findTableById(doc: PMNode, tableId: string): { node: PMNode; pos: number } | null {
+  let found: { node: PMNode; pos: number } | null = null;
+  doc.descendants((node, pos) => {
+    if (found) return false;
+    if (node.type.name === "table" && (node.attrs?.tableId === tableId || node.attrs?.blockId === tableId)) {
+      found = { node, pos };
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+function findObjectByTargetId(doc: PMNode, targetId: string): { node: PMNode; pos: number } | null {
+  let found: { node: PMNode; pos: number } | null = null;
+  doc.descendants((node, pos) => {
+    if (found) return false;
+    if (
+      node.attrs?.blockId === targetId
+      || node.attrs?.binderImageId === targetId
+      || node.attrs?.tableId === targetId
+    ) {
+      found = { node, pos };
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+export type SingleOpApplyResult =
+  | { ok: true; tr: Transaction; affectedBlockIds: string[]; highlight: UdeDiffHighlight }
+  | { ok: false; error: UdeDiagnosticError };
+
+/** 执行单条 Stage 3 块/表格/对象/受保护槽位算子，返回单一 ProseMirror `Transaction` 或机器可恢复诊断错误。 */
+export function applySingleBlockOrObjectOperation(
+  state: EditorState,
+  op: UdeBlockAndObjectOperation,
+): SingleOpApplyResult {
+  const { doc, schema } = state;
+  const pool = collectUsedIds(doc);
+  const tr = state.tr;
+
+  if (op.op === "block.replace") {
+    const loc = findBlockById(doc, op.blockId);
+    if (!loc) {
+      return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.blockId, message: `未找到块 ${op.blockId}`, reason: "block_not_found" } };
+    }
+    if (loc.node.attrs?.docxProtected === "1") {
+      return { ok: false, error: { code: "PROTECTED_BLOCK", targetId: op.blockId, message: `块 ${op.blockId} 受 OOXML 保护`, reason: "protected_block" } };
+    }
+    if (!loc.node.isTextblock) {
+      return { ok: false, error: { code: "BLOCK_NOT_TEXTBLOCK", targetId: op.blockId, message: `块 ${op.blockId} 不是文本块`, reason: "block_not_textblock" } };
+    }
+    const map = buildCharIndexMap(loc.node, loc.pos);
+    const allowSet = new Set(op.allowAtomRemoval ?? []);
+    const blockedAtoms = map.atoms.filter((a) => !a.autoRemovable && (!a.id || !allowSet.has(a.id)));
+    if (blockedAtoms.length > 0) {
+      return {
+        ok: false,
+        error: {
+          code: "PROTECTED_INLINE_ATOM",
+          targetId: op.blockId,
+          message: `块 ${op.blockId} 包含受保护内联对象（${blockedAtoms.map((a) => a.label).join(", ")}），禁止整块覆盖`,
+          reason: "protected_inline_atom_in_block",
+          availableValues: blockedAtoms.map((a) => a.id ?? a.label),
+        },
+      };
+    }
+
+    const inherit = op.inheritFormatting !== false;
+    const nextAttrs = inherit
+      ? { ...loc.node.attrs, ...extractInheritedParagraphAttrs(loc.node, "replace"), ooxmlOriginalXml: null }
+      : { blockId: op.blockId, ...(loc.node.type.name === "heading" ? { level: loc.node.attrs.level } : {}) };
+    const dominantMarks = inherit ? extractDominantRunMarks(loc.node) : [];
+    const inline = buildInlineNodes(schema, op.content, dominantMarks);
+    const nextNode = loc.node.type.create(nextAttrs, inline);
+    tr.replaceWith(loc.pos, loc.pos + loc.node.nodeSize, nextNode);
+    return {
+      ok: true,
+      tr,
+      affectedBlockIds: [op.blockId],
+      highlight: {
+        blockId: op.blockId,
+        op: "block.replace",
+        beforeText: map.logicalText,
+        afterText: plainTextOfInlineSpec(op.content),
+      },
+    };
+  }
+
+  if (op.op === "block.insert") {
+    let insertPos = doc.content.size;
+    let siblingAttrs: Record<string, unknown> = {};
+    if (op.position === "prepend") {
+      insertPos = 0;
+    } else if (op.position === "append") {
+      insertPos = doc.content.size;
+      if (op.inheritSiblingStyle !== false && doc.childCount > 0) {
+        const last = doc.child(doc.childCount - 1);
+        if (last.type.name === "paragraph") siblingAttrs = extractInheritedParagraphAttrs(last, "insert_sibling");
+      }
+    } else {
+      if (!op.anchorBlockId) {
+        return { ok: false, error: { code: "INVALID_OPERATION", message: `${op.position} 插入必须提供 anchorBlockId`, reason: "missing_anchor_block_id" } };
+      }
+      const anchor = findBlockById(doc, op.anchorBlockId);
+      if (!anchor) {
+        return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.anchorBlockId, message: `未找到锚点块 ${op.anchorBlockId}`, reason: "anchor_not_found" } };
+      }
+      insertPos = op.position === "before" ? anchor.pos : anchor.pos + anchor.node.nodeSize;
+      if (op.inheritSiblingStyle !== false && anchor.node.type.name === "paragraph") {
+        siblingAttrs = extractInheritedParagraphAttrs(anchor.node, "insert_sibling");
+      }
+    }
+    const built = buildBlockNodeFromSpec(schema, op.spec, pool, siblingAttrs);
+    if (!built.ok) return built;
+    tr.insert(insertPos, built.node);
+    return {
+      ok: true,
+      tr,
+      affectedBlockIds: [built.primaryBlockId],
+      highlight: {
+        blockId: built.primaryBlockId,
+        op: "block.insert",
+        beforeText: "",
+        afterText: built.node.textContent || `[${op.spec.nodeType}]`,
+      },
+    };
+  }
+
+  if (op.op === "block.delete") {
+    const loc = findBlockById(doc, op.blockId);
+    if (!loc) {
+      return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.blockId, message: `未找到块 ${op.blockId}`, reason: "block_not_found" } };
+    }
+    if (loc.node.attrs?.docxProtected === "1" && !op.allowProtected) {
+      return { ok: false, error: { code: "PROTECTED_BLOCK", targetId: op.blockId, message: `块 ${op.blockId} 受保护，删除需显式声明 allowProtected`, reason: "protected_block" } };
+    }
+    tr.delete(loc.pos, loc.pos + loc.node.nodeSize);
+    return {
+      ok: true,
+      tr,
+      affectedBlockIds: [op.blockId],
+      highlight: {
+        blockId: op.blockId,
+        op: "block.delete",
+        beforeText: loc.node.textContent || `[${loc.node.type.name}]`,
+        afterText: "",
+      },
+    };
+  }
+
+  if (op.op === "block.convert") {
+    const loc = findBlockById(doc, op.blockId);
+    if (!loc) {
+      return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.blockId, message: `未找到块 ${op.blockId}`, reason: "block_not_found" } };
+    }
+    if (loc.node.attrs?.docxProtected === "1") {
+      return { ok: false, error: { code: "PROTECTED_BLOCK", targetId: op.blockId, message: `受保护块 ${op.blockId} 不支持类型转换`, reason: "protected_block" } };
+    }
+    // 提取源节点的段落内容（兼容 textblock 与 blockquote/callout/list 容器）
+    const extractInnerContent = (node: PMNode): Fragment => {
+      if (node.isTextblock) return node.content;
+      const texts: PMNode[] = [];
+      node.descendants((child) => {
+        if (child.isTextblock && child.content.size > 0) {
+          child.content.forEach((c) => texts.push(c));
+          return false;
+        }
+        return true;
+      });
+      return Fragment.fromArray(texts);
+    };
+    const innerFrag = extractInnerContent(loc.node);
+    const inherited = loc.node.isTextblock ? extractInheritedParagraphAttrs(loc.node, "replace") : {};
+    let converted: PMNode | null = null;
+
+    if (op.target.nodeType === "paragraph") {
+      converted = schema.nodes.paragraph.create({ ...inherited, blockId: op.blockId, ooxmlOriginalXml: null }, innerFrag);
+    } else if (op.target.nodeType === "heading") {
+      converted = schema.nodes.heading.create(
+        { ...inherited, blockId: op.blockId, level: op.target.level, ooxmlOriginalXml: null },
+        innerFrag,
+      );
+    } else if (op.target.nodeType === "codeBlock") {
+      const plain = loc.node.textContent;
+      converted = schema.nodes.codeBlock.create(
+        { blockId: op.blockId, ...(op.target.language ? { language: op.target.language } : {}) },
+        plain ? [schema.text(plain)] : [],
+      );
+    } else if (op.target.nodeType === "blockquote" || op.target.nodeType === "callout") {
+      const innerPId = allocateUniqueParaBlockId(null, pool.blockIds);
+      const innerP = schema.nodes.paragraph.create({ ...inherited, blockId: innerPId, ooxmlOriginalXml: null }, innerFrag);
+      converted = schema.nodes[op.target.nodeType].create(
+        { blockId: op.blockId, ...(op.target.nodeType === "callout" && op.target.variant ? { variant: op.target.variant } : {}) },
+        [innerP],
+      );
+    } else if (op.target.nodeType === "bulletList" || op.target.nodeType === "orderedList" || op.target.nodeType === "taskList") {
+      const innerPId = allocateUniqueParaBlockId(null, pool.blockIds);
+      const liId = allocateUniqueNonParaBlockId(`${innerPId}_li`, pool.blockIds);
+      const innerP = schema.nodes.paragraph.create({ blockId: innerPId }, innerFrag);
+      const itemType = op.target.nodeType === "taskList" ? schema.nodes.taskItem : schema.nodes.listItem;
+      const item = itemType.create(
+        { blockId: liId, ...(op.target.nodeType === "taskList" ? { checked: Boolean(op.target.checked) } : {}) },
+        [innerP],
+      );
+      converted = schema.nodes[op.target.nodeType].create({ blockId: op.blockId }, [item]);
+    }
+
+    if (!converted) {
+      return { ok: false, error: { code: "UNSUPPORTED_CONVERSION", targetId: op.blockId, message: "不支持的目标转换类型", reason: "unsupported_conversion" } };
+    }
+    tr.replaceWith(loc.pos, loc.pos + loc.node.nodeSize, converted);
+    return {
+      ok: true,
+      tr,
+      affectedBlockIds: [op.blockId],
+      highlight: {
+        blockId: op.blockId,
+        op: "block.convert",
+        beforeText: loc.node.textContent,
+        afterText: converted.textContent,
+      },
+    };
+  }
+
+  if (op.op === "block.format") {
+    const loc = findBlockById(doc, op.blockId);
+    if (!loc) {
+      return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.blockId, message: `未找到块 ${op.blockId}`, reason: "block_not_found" } };
+    }
+    const nextAttrs = applyParagraphStylePatch(loc.node.attrs ?? {}, op.style);
+    tr.setNodeMarkup(loc.pos, undefined, nextAttrs);
+    return {
+      ok: true,
+      tr,
+      affectedBlockIds: [op.blockId],
+      highlight: {
+        blockId: op.blockId,
+        op: "block.format",
+        beforeText: loc.node.textContent,
+        afterText: loc.node.textContent,
+      },
+    };
+  }
+
+  if (op.op === "block.move") {
+    if (op.blockId === op.anchorBlockId) {
+      return { ok: false, error: { code: "INVALID_OPERATION", targetId: op.blockId, message: "不能将块移动到自身", reason: "move_to_self" } };
+    }
+    const src = findBlockById(doc, op.blockId);
+    if (!src) {
+      return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.blockId, message: `未找到源块 ${op.blockId}`, reason: "block_not_found" } };
+    }
+    const anchor = findBlockById(doc, op.anchorBlockId);
+    if (!anchor) {
+      return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.anchorBlockId, message: `未找到锚点块 ${op.anchorBlockId}`, reason: "anchor_not_found" } };
+    }
+    const rawTargetPos = op.position === "before" ? anchor.pos : anchor.pos + anchor.node.nodeSize;
+    tr.delete(src.pos, src.pos + src.node.nodeSize);
+    const mappedTargetPos = tr.mapping.map(rawTargetPos);
+    tr.insert(mappedTargetPos, src.node);
+    return {
+      ok: true,
+      tr,
+      affectedBlockIds: [op.blockId],
+      highlight: {
+        blockId: op.blockId,
+        op: "block.move",
+        beforeText: src.node.textContent || `[${src.node.type.name}]`,
+        afterText: src.node.textContent || `[${src.node.type.name}]`,
+      },
+    };
+  }
+
+  // --- Table Operations (TableMap based, 100% zero-DOM) ---
+  if (op.op.startsWith("table.")) {
+    const tblOp = op as Extract<UdeBlockAndObjectOperation, { tableId: string }>;
+    const foundTbl = findTableById(doc, tblOp.tableId);
+    if (!foundTbl) {
+      return { ok: false, error: { code: "TABLE_NOT_FOUND", targetId: tblOp.tableId, message: `未找到表格 ${tblOp.tableId}`, reason: "table_not_found" } };
+    }
+    const tblNode = foundTbl.node;
+    const tblPos = foundTbl.pos;
+    const tblBlockId = typeof tblNode.attrs?.blockId === "string" ? tblNode.attrs.blockId : tblOp.tableId;
+    const map = TableMap.get(tblNode);
+
+    if (op.op === "table.format") {
+      const nextAttrs: Record<string, unknown> = { ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null };
+      if (op.format.ooxmlTblStyleId !== undefined) nextAttrs.ooxmlTblStyleId = op.format.ooxmlTblStyleId;
+      if (op.format.borderStyle !== undefined) nextAttrs.borderStyle = op.format.borderStyle;
+      if (op.format.ooxmlBorders !== undefined) nextAttrs.ooxmlBorders = op.format.ooxmlBorders;
+      if (op.format.ooxmlColWidthsTwips !== undefined) nextAttrs.ooxmlColWidthsTwips = op.format.ooxmlColWidthsTwips;
+      tr.setNodeMarkup(tblPos, undefined, nextAttrs);
+      return {
+        ok: true,
+        tr,
+        affectedBlockIds: [tblBlockId],
+        highlight: { blockId: tblBlockId, op: "table.format", beforeText: "", afterText: "" },
+      };
+    }
+
+    if (op.op === "table.set_cell") {
+      if (op.row < 0 || op.row >= map.height || op.col < 0 || op.col >= map.width) {
+        return {
+          ok: false,
+          error: {
+            code: "TABLE_CELL_OUT_OF_RANGE",
+            targetId: op.tableId,
+            message: `单元格 (${op.row}, ${op.col}) 越界`,
+            reason: "cell_out_of_range",
+            validRange: `row: 0..${map.height - 1}, col: 0..${map.width - 1}`,
+          },
+        };
+      }
+      const cellRelPos = map.positionAt(op.row, op.col, tblNode);
+      const cellAbsPos = tblPos + 1 + cellRelPos;
+      const cellNode = doc.nodeAt(cellAbsPos);
+      if (!cellNode) {
+        return { ok: false, error: { code: "TABLE_CELL_OUT_OF_RANGE", targetId: op.tableId, message: "无法解析目标单元格节点", reason: "cell_node_missing" } };
+      }
+      const beforeText = cellNode.textContent;
+      const nextCellAttrs: Record<string, unknown> = { ...(cellNode.attrs ?? {}) };
+      if (op.cellStyle) {
+        if (op.cellStyle.backgroundColor !== undefined) nextCellAttrs.backgroundColor = op.cellStyle.backgroundColor;
+        if (op.cellStyle.ooxmlVAlign !== undefined) nextCellAttrs.ooxmlVAlign = op.cellStyle.ooxmlVAlign;
+        if (op.cellStyle.ooxmlBorders !== undefined) nextCellAttrs.ooxmlBorders = op.cellStyle.ooxmlBorders;
+        if (op.cellStyle.colwidth !== undefined) nextCellAttrs.colwidth = op.cellStyle.colwidth;
+      }
+
+      let nextContent: PMNode[] = [];
+      if (op.content !== undefined) {
+        const paraSpecs: Array<string | InlineRunSpec[]> =
+          Array.isArray(op.content) && op.content.length > 0 && (typeof op.content[0] === "string" || Array.isArray(op.content[0]))
+            ? (op.content as Array<string | InlineRunSpec[]>)
+            : [op.content as string | InlineRunSpec[]];
+        nextContent = paraSpecs.map((pSpec, pIdx) => {
+          const existingP = cellNode.childCount > pIdx ? cellNode.child(pIdx) : null;
+          const pId = typeof existingP?.attrs?.blockId === "string" && existingP.attrs.blockId
+            ? existingP.attrs.blockId
+            : allocateUniqueParaBlockId(`${tblBlockId}_p_${op.row}_${op.col}_${pIdx}`, pool.blockIds);
+          let pAttrs: Record<string, unknown> = existingP
+            ? { ...extractInheritedParagraphAttrs(existingP, "replace"), blockId: pId }
+            : { blockId: pId };
+          if (op.paragraphStyle) pAttrs = applyParagraphStylePatch(pAttrs, op.paragraphStyle);
+          const dominant = existingP ? extractDominantRunMarks(existingP) : [];
+          return buildParagraphNode(schema, pSpec, pAttrs, dominant);
+        });
+      } else {
+        cellNode.forEach((child) => {
+          if (op.paragraphStyle && child.type.name === "paragraph") {
+            nextContent.push(child.type.create(applyParagraphStylePatch(child.attrs ?? {}, op.paragraphStyle), child.content));
+          } else {
+            nextContent.push(child);
+          }
+        });
+      }
+      const nextCell = cellNode.type.create(nextCellAttrs, nextContent);
+      tr.replaceWith(cellAbsPos, cellAbsPos + cellNode.nodeSize, nextCell);
+      // 清除表格原 XML 透传快照以保证写回更新
+      tr.setNodeMarkup(tblPos, undefined, { ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null });
+      return {
+        ok: true,
+        tr,
+        affectedBlockIds: [tblBlockId],
+        highlight: {
+          blockId: tblBlockId,
+          op: "table.set_cell",
+          beforeText,
+          afterText: nextCell.textContent,
+        },
+      };
+    }
+
+    if (op.op === "table.insert_row") {
+      if (op.at < 0 || op.at > tblNode.childCount) {
+        return { ok: false, error: { code: "TABLE_CELL_OUT_OF_RANGE", targetId: op.tableId, message: `行索引 ${op.at} 越界`, reason: "row_out_of_range", validRange: `0..${tblNode.childCount}` } };
+      }
+      const cellType = op.isHeader ? schema.nodes.tableHeader : schema.nodes.tableCell;
+      const newCells: PMNode[] = [];
+      for (let c = 0; c < map.width; c += 1) {
+        const cId = allocateUniqueNonParaBlockId(null, pool.blockIds);
+        const pId = allocateUniqueParaBlockId(null, pool.blockIds);
+        newCells.push(cellType.create({ blockId: cId }, [buildParagraphNode(schema, op.cells?.[c] ?? "", { blockId: pId })]));
+      }
+      const newRow = schema.nodes.tableRow.create(op.isHeader ? { repeatHeader: true } : {}, newCells);
+      const rows: PMNode[] = [];
+      tblNode.forEach((r) => rows.push(r));
+      rows.splice(op.at, 0, newRow);
+      tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create({ ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null }, rows));
+      return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.insert_row", beforeText: "", afterText: newRow.textContent } };
+    }
+
+    if (op.op === "table.delete_row") {
+      if (tblNode.childCount <= 1 || op.row < 0 || op.row >= tblNode.childCount) {
+        return { ok: false, error: { code: "TABLE_CELL_OUT_OF_RANGE", targetId: op.tableId, message: `无法删除行 ${op.row}`, reason: "delete_row_invalid", validRange: tblNode.childCount > 1 ? `0..${tblNode.childCount - 1}` : "min_1_row" } };
+      }
+      const rows: PMNode[] = [];
+      tblNode.forEach((r) => rows.push(r));
+      const [removed] = rows.splice(op.row, 1);
+      tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create({ ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null }, rows));
+      return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.delete_row", beforeText: removed.textContent, afterText: "" } };
+    }
+
+    if (op.op === "table.insert_column") {
+      if (op.at < 0 || op.at > map.width) {
+        return { ok: false, error: { code: "TABLE_CELL_OUT_OF_RANGE", targetId: op.tableId, message: `列索引 ${op.at} 越界`, reason: "col_out_of_range", validRange: `0..${map.width}` } };
+      }
+      const nextRows: PMNode[] = [];
+      tblNode.forEach((rowNode, _off, rIdx) => {
+        const isHeaderRow = rowNode.childCount > 0 && rowNode.child(0).type.name === "tableHeader";
+        const cellType = isHeaderRow ? schema.nodes.tableHeader : schema.nodes.tableCell;
+        const cells: PMNode[] = [];
+        rowNode.forEach((c) => cells.push(c));
+        const cId = allocateUniqueNonParaBlockId(null, pool.blockIds);
+        const pId = allocateUniqueParaBlockId(null, pool.blockIds);
+        cells.splice(Math.min(op.at, cells.length), 0, cellType.create({ blockId: cId }, [buildParagraphNode(schema, op.cells?.[rIdx] ?? "", { blockId: pId })]));
+        nextRows.push(rowNode.type.create(rowNode.attrs, cells));
+      });
+      tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create({ ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null }, nextRows));
+      return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.insert_column", beforeText: "", afterText: "" } };
+    }
+
+    if (op.op === "table.delete_column") {
+      if (map.width <= 1 || op.col < 0 || op.col >= map.width) {
+        return { ok: false, error: { code: "TABLE_CELL_OUT_OF_RANGE", targetId: op.tableId, message: `无法删除列 ${op.col}`, reason: "delete_col_invalid", validRange: map.width > 1 ? `0..${map.width - 1}` : "min_1_col" } };
+      }
+      const nextRows: PMNode[] = [];
+      tblNode.forEach((rowNode) => {
+        const cells: PMNode[] = [];
+        rowNode.forEach((c) => cells.push(c));
+        if (op.col < cells.length && cells.length > 1) cells.splice(op.col, 1);
+        nextRows.push(rowNode.type.create(rowNode.attrs, cells));
+      });
+      tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create({ ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null }, nextRows));
+      return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.delete_column", beforeText: "", afterText: "" } };
+    }
+
+    if (op.op === "table.set_header_row") {
+      if (op.row < 0 || op.row >= tblNode.childCount) {
+        return { ok: false, error: { code: "TABLE_CELL_OUT_OF_RANGE", targetId: op.tableId, message: `行索引 ${op.row} 越界`, reason: "row_out_of_range", validRange: `0..${tblNode.childCount - 1}` } };
+      }
+      const nextRows: PMNode[] = [];
+      tblNode.forEach((rowNode, _off, rIdx) => {
+        if (rIdx !== op.row) {
+          nextRows.push(rowNode);
+          return;
+        }
+        const targetCellType = op.repeatHeader ? schema.nodes.tableHeader : schema.nodes.tableCell;
+        const cells: PMNode[] = [];
+        rowNode.forEach((c) => cells.push(targetCellType.create(c.attrs, c.content)));
+        nextRows.push(rowNode.type.create({ ...(rowNode.attrs ?? {}), repeatHeader: op.repeatHeader }, cells));
+      });
+      tr.replaceWith(tblPos, tblPos + tblNode.nodeSize, schema.nodes.table.create({ ...(tblNode.attrs ?? {}), ooxmlOriginalXml: null }, nextRows));
+      return { ok: true, tr, affectedBlockIds: [tblBlockId], highlight: { blockId: tblBlockId, op: "table.set_header_row", beforeText: "", afterText: "" } };
+    }
+  }
+
+  if (op.op === "object.update") {
+    const found = findObjectByTargetId(doc, op.targetId);
+    if (!found) {
+      return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.targetId, message: `未找到对象 ${op.targetId}`, reason: "object_not_found" } };
+    }
+    const nextAttrs: Record<string, unknown> = { ...(found.node.attrs ?? {}), ...op.attrs };
+    if ("ooxmlOriginalXml" in nextAttrs && !("ooxmlOriginalXml" in op.attrs)) {
+      nextAttrs.ooxmlOriginalXml = null;
+    }
+    tr.setNodeMarkup(found.pos, undefined, nextAttrs);
+    const affectedId = typeof found.node.attrs?.blockId === "string" ? found.node.attrs.blockId : op.targetId;
+    return {
+      ok: true,
+      tr,
+      affectedBlockIds: [affectedId],
+      highlight: { blockId: affectedId, op: "object.update", beforeText: "", afterText: "" },
+    };
+  }
+
+  if (op.op === "protected.edit_slot") {
+    const loc = findBlockById(doc, op.blockId);
+    if (!loc || loc.node.type.name !== "protectedDocxObject") {
+      return { ok: false, error: { code: "BLOCK_NOT_FOUND", targetId: op.blockId, message: `未找到受保护对象 ${op.blockId}`, reason: "protected_object_not_found" } };
+    }
+    const isEditableSlot = loc.node.attrs?.docxProtectedKind === "textbox" || loc.node.attrs?.binderAuthored === "1";
+    if (!isEditableSlot) {
+      return { ok: false, error: { code: "PROTECTED_BLOCK", targetId: op.blockId, message: `受保护对象 ${op.blockId}（${loc.node.attrs?.docxProtectedKind ?? "unknown"}）不支持安全槽位文本编辑`, reason: "protected_object_readonly" } };
+    }
+    const lineType = schema.nodes.protectedDocxLine;
+    const beforeText = loc.node.textContent;
+    const lineNodes = (op.lines.length ? op.lines : [""]).map((line, idx) =>
+      lineType.create({ slot: `line_${idx}` }, line ? [schema.text(line)] : []),
+    );
+    const nextNode = loc.node.type.create(loc.node.attrs, lineNodes);
+    tr.replaceWith(loc.pos, loc.pos + loc.node.nodeSize, nextNode);
+    return {
+      ok: true,
+      tr,
+      affectedBlockIds: [op.blockId],
+      highlight: {
+        blockId: op.blockId,
+        op: "protected.edit_slot",
+        beforeText,
+        afterText: op.lines.join("\n"),
+      },
+    };
+  }
+
+  return { ok: false, error: { code: "INVALID_OPERATION", message: "未知操作类型", reason: "unknown_op" } };
+}

@@ -12,9 +12,12 @@ import type {
 import { decodeFnPlotSpecFromAlt, decodeVisualAssetMetaFromAlt } from "../components/ed/extensions/ResizableImage";
 import { ommlToLatex } from "./math";
 import {
+  allocateUniqueImageId,
   allocateUniqueNonParaBlockId,
   allocateUniqueParaBlockId,
+  allocateUniqueTableId,
   computeBlockAnchorFingerprint,
+  computeImageAnchorFingerprint,
   createAnchorResolver,
   extractParaBlockIdFromXml,
   type BinderAnchorEntry,
@@ -1827,7 +1830,27 @@ export function docxModelToPmJson(
     }
   }
   const usedBlockIds = new Set<string>();
+  const usedTableIds = new Set<string>();
+  const usedImageIds = new Set<string>();
   const anchorResolver = createAnchorResolver(parsed.binderAnchors ?? []);
+
+  const assignImageIdsRecursive = (node: JSONContent, ownerDocxIdx: number | null): void => {
+    if (node.type === "image") {
+      const existingId = typeof node.attrs?.binderImageId === "string" && node.attrs.binderImageId.trim()
+        ? node.attrs.binderImageId.trim()
+        : null;
+      const fp = computeImageAnchorFingerprint(node.attrs as Record<string, unknown> | undefined);
+      const matched = existingId ?? anchorResolver.match(ownerDocxIdx, "image", fp);
+      const imageId = allocateUniqueImageId(matched, usedImageIds);
+      node.attrs = { ...(node.attrs ?? {}), binderImageId: imageId };
+      return;
+    }
+    if (Array.isArray(node.content)) {
+      for (const child of node.content) {
+        assignImageIdsRecursive(child, ownerDocxIdx);
+      }
+    }
+  };
 
   const extractPmPlainText = (node: JSONContent): string => {
     if (typeof node.text === "string") return node.text;
@@ -1845,7 +1868,7 @@ export function docxModelToPmJson(
   const assignListIds = (listNode: JSONContent): string | null => {
     let firstItemParaId: string | null = null;
     for (const item of listNode.content ?? []) {
-      if (item.type !== "listItem") continue;
+      if (item.type !== "listItem" && item.type !== "taskItem") continue;
       let itemParaId: string | null = null;
       for (const child of item.content ?? []) {
         if (child.type === "paragraph" || child.type === "heading") {
@@ -1854,8 +1877,9 @@ export function docxModelToPmJson(
           const preferred = srcBlock?.persistedBlockId ?? extractParaBlockIdFromXml(srcBlock?.originalXml);
           const id = allocateUniqueParaBlockId(preferred, usedBlockIds);
           child.attrs = { ...(child.attrs ?? {}), blockId: id };
+          assignImageIdsRecursive(child, idx);
           if (!itemParaId) itemParaId = id;
-        } else if (child.type === "bulletList" || child.type === "orderedList") {
+        } else if (child.type === "bulletList" || child.type === "orderedList" || child.type === "taskList") {
           assignListIds(child);
         }
       }
@@ -1878,14 +1902,20 @@ export function docxModelToPmJson(
       const preferred = srcBlock?.persistedBlockId ?? extractParaBlockIdFromXml(srcBlock?.originalXml);
       const id = allocateUniqueParaBlockId(preferred, usedBlockIds);
       node.attrs = { ...(node.attrs ?? {}), blockId: id };
-    } else if (type === "bulletList" || type === "orderedList") {
+      assignImageIdsRecursive(node, docxIdx);
+    } else if (type === "bulletList" || type === "orderedList" || type === "taskList") {
       assignListIds(node);
     } else {
       const fp = computeBlockAnchorFingerprint(type, extractPmPlainText(node));
-      const matched = anchorResolver.match(docxIdx, type, fp);
-      const id = allocateUniqueNonParaBlockId(matched, usedBlockIds);
+      const matchedEntry = anchorResolver.matchEntry(docxIdx, type, fp);
+      const id = allocateUniqueNonParaBlockId(matchedEntry?.blockId ?? null, usedBlockIds);
       node.attrs = { ...(node.attrs ?? {}), blockId: id };
       if (type === "table") {
+        const preferredTableId =
+          matchedEntry?.tableId
+          ?? (id.startsWith("b_x_") ? `b_tbl_${id.slice(4)}` : null);
+        const tableId = allocateUniqueTableId(preferredTableId, usedTableIds);
+        node.attrs = { ...(node.attrs ?? {}), tableId };
         const rows = Array.isArray(node.content) ? node.content : [];
         rows.forEach((row, rIdx) => {
           const cells = Array.isArray(row.content) ? row.content : [];
@@ -1896,9 +1926,21 @@ export function docxModelToPmJson(
             paras.forEach((p, pIdx) => {
               const pId = allocateUniqueParaBlockId(`${id}_p_${rIdx}_${cIdx}_${pIdx}`, usedBlockIds);
               p.attrs = { ...(p.attrs ?? {}), blockId: pId };
+              assignImageIdsRecursive(p, docxIdx);
             });
           });
         });
+      } else if (type === "callout" || type === "blockquote") {
+        const inner = Array.isArray(node.content) ? node.content : [];
+        inner.forEach((child, cIdx) => {
+          if (child.type === "paragraph" || child.type === "heading") {
+            const cId = allocateUniqueParaBlockId(`${id}_p_${cIdx}`, usedBlockIds);
+            child.attrs = { ...(child.attrs ?? {}), blockId: cId };
+          }
+          assignImageIdsRecursive(child, docxIdx);
+        });
+      } else {
+        assignImageIdsRecursive(node, docxIdx);
       }
     }
   }

@@ -44,6 +44,7 @@ import {
   blockIdToParaIdHex,
   buildBinderAnchorsXml,
   computeBlockAnchorFingerprint,
+  computeImageAnchorFingerprint,
   ensureParaIdOnParagraphXml,
   type BinderAnchorEntry,
 } from "./blockAnchors";
@@ -2417,18 +2418,42 @@ export async function patchDocxFromPmJson(
   const usedParaIds = new Set<string>();
   const binderAnchors: BinderAnchorEntry[] = [];
 
+  const collectImageAnchors = (node: JSONContent, ownerDocxIndex: number) => {
+    if (node.type === "image") {
+      const imgId = typeof node.attrs?.binderImageId === "string" && node.attrs.binderImageId.trim()
+        ? node.attrs.binderImageId.trim()
+        : null;
+      if (imgId) {
+        binderAnchors.push({
+          docxIndex: ownerDocxIndex,
+          kind: "image",
+          blockId: imgId,
+          fingerprint: computeImageAnchorFingerprint(node.attrs as Record<string, unknown> | undefined),
+        });
+      }
+      return;
+    }
+    if (Array.isArray(node.content)) {
+      for (const child of node.content) {
+        collectImageAnchors(child, ownerDocxIndex);
+      }
+    }
+  };
+
   const pushFragmentWithAnchor = (node: JSONContent, fragment: string) => {
     const attrs = node.attrs ?? {};
     const blockId = typeof attrs.blockId === "string" && attrs.blockId.trim() ? attrs.blockId.trim() : null;
+    const tableId = typeof attrs.tableId === "string" && attrs.tableId.trim() ? attrs.tableId.trim() : undefined;
     const nodeType = node.type ?? "paragraph";
+    const docxIndex = outFragments.length;
     const isParagraphXml = /^\s*<w:p(?:\s|>|\/)/.test(fragment);
     if (isParagraphXml && (nodeType === "paragraph" || nodeType === "heading")) {
       const paraIdHex = blockIdToParaIdHex(blockId, usedParaIds);
       ctx.neededNamespaces.add("w14");
       outFragments.push(ensureParaIdOnParagraphXml(fragment, paraIdHex));
+      collectImageAnchors(node, docxIndex);
       return;
     }
-    const docxIndex = outFragments.length;
     outFragments.push(fragment);
     if (blockId) {
       binderAnchors.push({
@@ -2436,8 +2461,10 @@ export async function patchDocxFromPmJson(
         kind: nodeType,
         blockId,
         fingerprint: computeBlockAnchorFingerprint(nodeType, extractPlainTextFromPmNode(node)),
+        ...(nodeType === "table" && tableId ? { tableId } : {}),
       });
     }
+    collectImageAnchors(node, docxIndex);
   };
 
   for (const node of flatNodes) {

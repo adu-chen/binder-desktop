@@ -27,6 +27,8 @@ export interface BinderAnchorEntry {
   kind: string;
   blockId: string;
   fingerprint: string;
+  /** 表格跨会话持久化语义 ID（`tableId`，UDE Stage 1）；向后兼容可选字段。 */
+  tableId?: string;
 }
 
 const PARA_BLOCK_ID_RE = /^b_p_([0-9A-Fa-f]{8})$/;
@@ -129,6 +131,56 @@ export function allocateUniqueNonParaBlockId(
   return candidate;
 }
 
+/** 分配一个在 `usedTableIds` 中不冲突的跨会话持久化表格 ID（`b_tbl_<HEX8>`）。 */
+export function allocateUniqueTableId(
+  preferred: string | null | undefined,
+  usedTableIds: Set<string>,
+): string {
+  if (preferred && preferred.trim() && !usedTableIds.has(preferred.trim())) {
+    const clean = preferred.trim();
+    usedTableIds.add(clean);
+    return clean;
+  }
+  let candidate = `b_tbl_${randomValidHex8()}`;
+  while (usedTableIds.has(candidate)) {
+    candidate = `b_tbl_${randomValidHex8()}`;
+  }
+  usedTableIds.add(candidate);
+  return candidate;
+}
+
+/** 分配一个在 `usedImageIds` 中不冲突的跨会话持久化图片 ID（`b_img_<HEX8>`）。 */
+export function allocateUniqueImageId(
+  preferred: string | null | undefined,
+  usedImageIds: Set<string>,
+): string {
+  if (preferred && preferred.trim() && !usedImageIds.has(preferred.trim())) {
+    const clean = preferred.trim();
+    usedImageIds.add(clean);
+    return clean;
+  }
+  let candidate = `b_img_${randomValidHex8()}`;
+  while (usedImageIds.has(candidate)) {
+    candidate = `b_img_${randomValidHex8()}`;
+  }
+  usedImageIds.add(candidate);
+  return candidate;
+}
+
+/** 计算图片节点的稳定锚点指纹（覆盖 alt/视觉类型/尺寸与 src 首尾摘要，抗外部索引偏移）。 */
+export function computeImageAnchorFingerprint(attrs: Record<string, unknown> | null | undefined): string {
+  const a = attrs ?? {};
+  const src = typeof a.src === "string" ? a.src : "";
+  const srcSig = src.length > 96
+    ? `${src.length}:${src.slice(0, 48)}:${src.slice(-48)}`
+    : `${src.length}:${src}`;
+  const alt = typeof a.alt === "string" ? a.alt.trim().slice(0, 128) : "";
+  const visualKind = typeof a.visualKind === "string" ? a.visualKind : "";
+  const width = a.width != null ? String(a.width) : "";
+  const height = a.height != null ? String(a.height) : "";
+  return `image:${toValidHex8(fnv1a32(`${srcSig}|${alt}|${visualKind}|${width}x${height}`))}`;
+}
+
 /**
  * 若 `<w:p ...>` 尚未携带 `w14:paraId`，仅在开标签注入 `w14:paraId="..."`，
  * 不修改 `<w:pPr>` 与 `<w:r>` 内部字节；若已有 `w14:paraId` 则按目标值保持一致。
@@ -174,7 +226,7 @@ export function buildBinderAnchorsXml(entries: readonly BinderAnchorEntry[]): st
   const items = entries
     .map(
       (e) =>
-        `  <anchor docxIndex="${e.docxIndex}" kind="${escapeXmlAttr(e.kind)}" blockId="${escapeXmlAttr(e.blockId)}" fingerprint="${escapeXmlAttr(e.fingerprint)}"/>`,
+        `  <anchor docxIndex="${e.docxIndex}" kind="${escapeXmlAttr(e.kind)}" blockId="${escapeXmlAttr(e.blockId)}" fingerprint="${escapeXmlAttr(e.fingerprint)}"${e.tableId ? ` tableId="${escapeXmlAttr(e.tableId)}"` : ""}/>`,
     )
     .join("\n");
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<binderAnchors version="1">\n${items}\n</binderAnchors>\n`;
@@ -192,6 +244,7 @@ export function parseBinderAnchorsXml(xml: string | null | undefined): BinderAnc
     const kind = /\bkind="([^"]+)"/.exec(attrs)?.[1];
     const blockId = /\bblockId="([^"]+)"/.exec(attrs)?.[1];
     const fingerprint = /\bfingerprint="([^"]*)"/.exec(attrs)?.[1] ?? "";
+    const tableId = /\btableId="([^"]+)"/.exec(attrs)?.[1];
     if (!idxRaw || !kind || !blockId) continue;
     const docxIndex = Number.parseInt(idxRaw, 10);
     if (!Number.isFinite(docxIndex)) continue;
@@ -200,6 +253,7 @@ export function parseBinderAnchorsXml(xml: string | null | undefined): BinderAnc
       kind: unescapeXmlAttr(kind),
       blockId: unescapeXmlAttr(blockId),
       fingerprint: unescapeXmlAttr(fingerprint),
+      ...(tableId ? { tableId: unescapeXmlAttr(tableId) } : {}),
     });
   }
   return out;
@@ -211,29 +265,33 @@ export function parseBinderAnchorsXml(xml: string | null | undefined): BinderAnc
  */
 export function createAnchorResolver(entries: readonly BinderAnchorEntry[]) {
   const consumed = new Set<number>();
+  const matchEntry = (docxIndex: number | null, kind: string, fingerprint: string): BinderAnchorEntry | null => {
+    if (docxIndex !== null) {
+      for (let i = 0; i < entries.length; i += 1) {
+        if (consumed.has(i)) continue;
+        const e = entries[i];
+        if (e.docxIndex === docxIndex && e.kind === kind) {
+          consumed.add(i);
+          return e;
+        }
+      }
+    }
+    if (fingerprint) {
+      for (let i = 0; i < entries.length; i += 1) {
+        if (consumed.has(i)) continue;
+        const e = entries[i];
+        if (e.kind === kind && e.fingerprint === fingerprint) {
+          consumed.add(i);
+          return e;
+        }
+      }
+    }
+    return null;
+  };
   return {
     match(docxIndex: number | null, kind: string, fingerprint: string): string | null {
-      if (docxIndex !== null) {
-        for (let i = 0; i < entries.length; i += 1) {
-          if (consumed.has(i)) continue;
-          const e = entries[i];
-          if (e.docxIndex === docxIndex && e.kind === kind) {
-            consumed.add(i);
-            return e.blockId;
-          }
-        }
-      }
-      if (fingerprint) {
-        for (let i = 0; i < entries.length; i += 1) {
-          if (consumed.has(i)) continue;
-          const e = entries[i];
-          if (e.kind === kind && e.fingerprint === fingerprint) {
-            consumed.add(i);
-            return e.blockId;
-          }
-        }
-      }
-      return null;
+      return matchEntry(docxIndex, kind, fingerprint)?.blockId ?? null;
     },
+    matchEntry,
   };
 }

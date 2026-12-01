@@ -18,13 +18,25 @@ import { mark as markTiming } from "../../../services/edTiming";
  */
 
 /** 内容块：直接包含内联内容，是分页/样式/光标定位的基本单元。 */
-const CONTENT_BLOCK_TYPES = ["paragraph", "heading", "blockquote", "codeBlock", "listItem", "tableCell", "tableHeader", "protectedDocxObject"];
+const CONTENT_BLOCK_TYPES = ["paragraph", "heading", "blockquote", "codeBlock", "listItem", "taskItem", "tableCell", "tableHeader", "protectedDocxObject"];
 
 /** 容器块：包含其他块，对分页/投影透明但可寻址。 */
-const CONTAINER_BLOCK_TYPES = ["orderedList", "bulletList"];
+const CONTAINER_BLOCK_TYPES = ["orderedList", "bulletList", "taskList"];
 
-/** 所有应获得 blockId 的块类型（内容块 + 容器块）。 */
-const BINDER_BLOCK_TYPES = [...CONTENT_BLOCK_TYPES, ...CONTAINER_BLOCK_TYPES, "table", "coverPage", "tocBlock", "shape", "columnChart"];
+/** 所有应获得 blockId 的块类型（内容块 + 容器块 + 富对象/分割块）。 */
+const BINDER_BLOCK_TYPES = [
+  ...CONTENT_BLOCK_TYPES,
+  ...CONTAINER_BLOCK_TYPES,
+  "table",
+  "coverPage",
+  "tocBlock",
+  "shape",
+  "columnChart",
+  "callout",
+  "math",
+  "embeddedComponent",
+  "horizontalRule",
+];
 
 /** 内容块类型集合（导出供其他模块使用）。 */
 export const CONTENT_BLOCK_SET = new Set(CONTENT_BLOCK_TYPES);
@@ -201,14 +213,6 @@ export const BlockIdExtension = Extension.create({
             renderHTML: (attrs) =>
               attrs.dataPageBreak
                 ? { "data-page-break": String(attrs.dataPageBreak), class: "ed-page-break" }
-                : {},
-          },
-          docxIndex: {
-            default: null,
-            parseHTML: (el) => el.getAttribute("data-docx-index"),
-            renderHTML: (attrs) =>
-              attrs.docxIndex !== null && attrs.docxIndex !== undefined && attrs.docxIndex !== ""
-                ? { "data-docx-index": String(attrs.docxIndex) }
                 : {},
           },
         },

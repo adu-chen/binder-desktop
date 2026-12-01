@@ -1,0 +1,1363 @@
+/**
+ * @TEST
+ * covers: BR-ED-DATA-001, BR-DOC-DATA-002, BR-ED-DATA-003, BR-CORE-STATE-001
+ * layer: unit
+ * owner: ED
+ */
+import { describe, expect, it } from "vitest";
+import JSZip from "jszip";
+import type { JSONContent } from "@tiptap/core";
+import {
+  INLINE_ATOM_SENTINEL,
+  buildCharIndexMap,
+  buildDocumentOutline,
+  computeCanonicalBlockFingerprint,
+  computeDocContentHash,
+  createHeadlessEditorState,
+  createUniversalDocxSchema,
+  createUniversalState,
+  executeUdeTransaction,
+  findBlockById,
+  headerFooterUri,
+  lintDocxUniversalState,
+  parsePmDocFromJson,
+  projectBlocksWithDeltaStyle,
+  projectDocumentOverview,
+  projectLayoutGeometryFeedback,
+  queryBlocks,
+  querySpans,
+  queryTableCells,
+  resolveEffectiveBlockStyle,
+  resolveSpanSelector,
+  rollbackUdeTransaction,
+  runUdeTransactionOnV2Session,
+} from "./index";
+import {
+  buildBinderAnchorsXml,
+  computeImageAnchorFingerprint,
+  createAnchorResolver,
+  parseBinderAnchorsXml,
+} from "../docxEngine/blockAnchors";
+import { parseDocx } from "../docxEngine/parse";
+import { docxModelToPmJson } from "../docxEngine/docxToPmJson";
+import { patchDocxFromPmJson } from "../docxEngine/pmToDocxPatch";
+import {
+  clearDocxV2Session,
+  commitDocxV2SavedBytes,
+  getDocxV2Revision,
+  recordDocxV2StyleOverride,
+  setDocxV2BaseSession,
+  updateDocxV2PmDoc,
+  upsertDocxV2Comment,
+} from "../docxEngine/v2SessionStore";
+import { fingerprintBlockNode, projectAgentEditableBlocksFromPmDoc } from "../services/edBlockOps";
+import { extractHeadlessBlockSnapshots } from "../services/edHeadlessPm";
+
+/** 构造包含段落、表格与 1x1 PNG 图片的最小合法 OOXML .docx 二进制，用于端到端跨会话 ID 往返测试。 */
+async function buildMinimalRichDocxBytes(): Promise<Uint8Array> {
+  const zip = new JSZip();
+  const tinyPngBase64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const pngBytes = Uint8Array.from(atob(tinyPngBase64), (c) => c.charCodeAt(0));
+
+  zip.file(
+    "[Content_Types].xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="png" ContentType="image/png"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`,
+  );
+  zip.file(
+    "_rels/.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`,
+  );
+  zip.file(
+    "word/_rels/document.xml.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>
+</Relationships>`,
+  );
+  zip.file("word/media/image1.png", pngBytes);
+  zip.file(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+  xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+  xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+  <w:body>
+    <w:p><w:r><w:t>第一段正文</w:t></w:r></w:p>
+    <w:tbl>
+      <w:tr>
+        <w:tc><w:p><w:r><w:t>表头A</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>表头B</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:r>
+        <w:drawing>
+          <wp:inline distT="0" distB="0" distL="0" distR="0">
+            <wp:extent cx="914400" cy="914400"/>
+            <wp:docPr id="1" name="Picture 1" descr="示例图片"/>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr><pic:cNvPr id="1" name="image1.png"/><pic:cNvPicPr/></pic:nvPicPr>
+                  <pic:blipFill><a:blip r:embed="rIdImg1"/></pic:blipFill>
+                  <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm></pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
+  </w:body>
+</w:document>`,
+  );
+  return zip.generateAsync({ type: "uint8array" });
+}
+
+describe("UDE Stage 1: 全节点 ID 注册、跨会话持久化、零 DOM Schema 与指纹同构", () => {
+  it("零 DOM 统一 Schema 完整保留 callout/math/embeddedComponent/horizontalRule/taskList/taskItem 的 blockId", () => {
+    const schema = createUniversalDocxSchema();
+    for (const typeName of [
+      "callout",
+      "math",
+      "embeddedComponent",
+      "horizontalRule",
+      "taskList",
+      "taskItem",
+      "table",
+      "paragraph",
+      "heading",
+    ]) {
+      expect(schema.nodes[typeName]?.spec.attrs?.blockId, `${typeName} 必须注册 blockId`).toBeDefined();
+    }
+
+    const docJson: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "callout",
+          attrs: { blockId: "b_x_CALL0001", variant: "info" },
+          content: [{ type: "paragraph", attrs: { blockId: "b_p_CALL0002" }, content: [{ type: "text", text: "提示框内容" }] }],
+        },
+        {
+          type: "horizontalRule",
+          attrs: { blockId: "b_x_HR000001", dataPageBreak: "1" },
+        },
+        {
+          type: "taskList",
+          attrs: { blockId: "b_x_TL000001" },
+          content: [
+            {
+              type: "taskItem",
+              attrs: { blockId: "b_x_TI000001", checked: true },
+              content: [{ type: "paragraph", attrs: { blockId: "b_p_TI000002" }, content: [{ type: "text", text: "待办项" }] }],
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_MATH0001" },
+          content: [{ type: "math", attrs: { blockId: "b_x_MATH0002", latex: "E=mc^2", display: false } }],
+        },
+      ],
+    };
+
+    const state = createHeadlessEditorState(docJson, schema);
+    const roundTripped = state.doc.toJSON() as JSONContent;
+    expect(roundTripped.content?.[0]?.attrs?.blockId).toBe("b_x_CALL0001");
+    expect(roundTripped.content?.[1]?.attrs?.blockId).toBe("b_x_HR000001");
+    expect(roundTripped.content?.[2]?.attrs?.blockId).toBe("b_x_TL000001");
+    expect(roundTripped.content?.[2]?.content?.[0]?.attrs?.blockId).toBe("b_x_TI000001");
+    expect(roundTripped.content?.[3]?.content?.[0]?.attrs?.blockId).toBe("b_x_MATH0002");
+  });
+
+  it("binder-anchors.xml 完整往返持久化 tableId 与 image binderImageId", () => {
+    const imgFp = computeImageAnchorFingerprint({ src: "data:image/png;base64,AAAA", alt: "图1", width: "320" });
+    const xml = buildBinderAnchorsXml([
+      { docxIndex: 1, kind: "table", blockId: "b_x_AAA11111", tableId: "b_tbl_AAA11111", fingerprint: "table:12345678" },
+      { docxIndex: 2, kind: "image", blockId: "b_img_BBB22222", fingerprint: imgFp },
+    ]);
+    const parsed = parseBinderAnchorsXml(xml);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]).toMatchObject({ kind: "table", blockId: "b_x_AAA11111", tableId: "b_tbl_AAA11111" });
+    expect(parsed[1]).toMatchObject({ kind: "image", blockId: "b_img_BBB22222", fingerprint: imgFp });
+
+    const resolver = createAnchorResolver(parsed);
+    expect(resolver.matchEntry(1, "table", "table:12345678")?.tableId).toBe("b_tbl_AAA11111");
+    // 即使外部编辑导致 docxIndex 偏移，也能按 kind+fingerprint 找回原图片 ID
+    expect(resolver.match(99, "image", imgFp)).toBe("b_img_BBB22222");
+  });
+
+  it("DOCX 2.0 端到端保存再重开后，段落 blockId、表格 blockId+tableId、图片 binderImageId 100% 稳定不变", async () => {
+    const initialBytes = await buildMinimalRichDocxBytes();
+    const parsed1 = await parseDocx(initialBytes);
+    const { doc: pmDoc1 } = docxModelToPmJson(parsed1);
+
+    const p1 = pmDoc1.content?.find((n) => n.type === "paragraph" && n.content?.[0]?.type === "text");
+    const tbl1 = pmDoc1.content?.find((n) => n.type === "table");
+    const imgPara1 = pmDoc1.content?.find((n) => n.type === "paragraph" && n.content?.[0]?.type === "image");
+    const img1 = imgPara1?.content?.[0];
+
+    expect(p1?.attrs?.blockId).toMatch(/^b_p_[0-9A-F]{8}$/);
+    expect(tbl1?.attrs?.blockId).toMatch(/^b_x_[0-9A-F]{8}$/);
+    expect(tbl1?.attrs?.tableId).toMatch(/^b_tbl_[0-9A-F]{8}$/);
+    expect(img1?.attrs?.binderImageId).toMatch(/^b_img_[0-9A-F]{8}$/);
+
+    // 写回保存
+    const saved = await patchDocxFromPmJson(initialBytes, pmDoc1);
+
+    // 重新打开解析
+    const parsed2 = await parseDocx(saved.bytes);
+    const { doc: pmDoc2 } = docxModelToPmJson(parsed2);
+
+    const p2 = pmDoc2.content?.find((n) => n.type === "paragraph" && n.content?.[0]?.type === "text");
+    const tbl2 = pmDoc2.content?.find((n) => n.type === "table");
+    const imgPara2 = pmDoc2.content?.find((n) => n.type === "paragraph" && n.content?.[0]?.type === "image");
+    const img2 = imgPara2?.content?.[0];
+
+    expect(p2?.attrs?.blockId).toBe(p1?.attrs?.blockId);
+    expect(tbl2?.attrs?.blockId).toBe(tbl1?.attrs?.blockId);
+    expect(tbl2?.attrs?.tableId).toBe(tbl1?.attrs?.tableId);
+    expect(img2?.attrs?.binderImageId).toBe(img1?.attrs?.binderImageId);
+  });
+
+  it("Headless 块投影与活跃编辑器 PM 投影 100% 同构（相同指纹、递归列表、Mark 与保护守卫）", () => {
+    const docJson: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 1, blockId: "b_p_11111111" },
+          content: [{ type: "text", text: "标题", marks: [{ type: "bold" }] }],
+        },
+        {
+          type: "bulletList",
+          attrs: { blockId: "b_x_22222222" },
+          content: [
+            {
+              type: "listItem",
+              attrs: { blockId: "b_x_33333333" },
+              content: [
+                {
+                  type: "paragraph",
+                  attrs: { blockId: "b_p_44444444" },
+                  content: [{ type: "text", text: "列表项正文" }],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: "protectedDocxObject",
+          attrs: { blockId: "b_x_55555555", docxProtected: "1", fallback: "受保护对象" },
+        },
+      ],
+    };
+
+    const pmDoc = parsePmDocFromJson(docJson);
+    const fromActiveLogic = projectAgentEditableBlocksFromPmDoc(pmDoc);
+    const fromHeadless = extractHeadlessBlockSnapshots(docJson);
+
+    expect(fromHeadless).toEqual(fromActiveLogic);
+    expect(fromHeadless.map((b) => b.blockId)).toEqual([
+      "b_p_11111111",
+      "b_x_22222222",
+      "b_x_33333333",
+      "b_p_44444444",
+      "b_x_55555555",
+    ]);
+    // 规范指纹统一以 block-v1- 开头且与 fingerprintBlockNode 完全一致
+    expect(fromHeadless[0].fingerprint).toMatch(/^block-v1-[0-9a-f]{8}$/);
+    expect(fromHeadless[0].fingerprint).toBe(fingerprintBlockNode(pmDoc.child(0)));
+    expect(fromHeadless[0].fingerprint).toBe(computeCanonicalBlockFingerprint(pmDoc.child(0)));
+    expect(fromHeadless[0].marks).toEqual([{ type: "bold", range: [0, 2] }]);
+    // 受保护对象不得获得可写能力
+    expect(fromHeadless[4].capabilities).toEqual([]);
+    // 文档内容哈希对属性顺序稳定
+    expect(computeDocContentHash(pmDoc)).toMatch(/^doc-v1-[0-9a-f]{8}$/);
+  });
+
+  it("v2SessionStore 维护单调递增 docRevision 覆盖正文、样式表、批注与保存提交", () => {
+    const relPath = "__ude_stage1_rev_test__.docx";
+    clearDocxV2Session(relPath);
+    expect(getDocxV2Revision(relPath)).toBe(0);
+
+    setDocxV2BaseSession(relPath, new Uint8Array([1, 2, 3]), { type: "doc", content: [] });
+    const r1 = getDocxV2Revision(relPath);
+    expect(r1).toBe(1);
+
+    updateDocxV2PmDoc(relPath, { type: "doc", content: [{ type: "paragraph" }] });
+    expect(getDocxV2Revision(relPath)).toBe(r1 + 1);
+
+    recordDocxV2StyleOverride(relPath, "Heading1", { colorHex: "#112233" });
+    expect(getDocxV2Revision(relPath)).toBe(r1 + 2);
+
+    upsertDocxV2Comment(relPath, {
+      id: "c1",
+      author: "tester",
+      text: "批注",
+      quote: "正文",
+      blockId: "b_p_11111111",
+      resolved: false,
+      createdAt: "2026-12-01T00:00:00Z",
+    });
+    expect(getDocxV2Revision(relPath)).toBe(r1 + 3);
+
+    commitDocxV2SavedBytes(relPath, new Uint8Array([4, 5, 6]));
+    expect(getDocxV2Revision(relPath)).toBe(r1 + 4);
+
+    clearDocxV2Session(relPath);
+  });
+});
+
+describe("UDE Stage 2: 高精度字符级编辑引擎（Precision Span Engine）与复合事务", () => {
+  it("CharIndexMap 精确映射中英文混排、多 Run 与内联原子哨兵（\\uFFFC）", () => {
+    const docJson: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_SPAN0001" },
+          content: [
+            { type: "text", text: "合同金额：" },
+            { type: "text", text: "¥12,500", marks: [{ type: "bold" }, { type: "textStyle", attrs: { color: "#CC0000" } }] },
+            { type: "noteRef", attrs: { kind: "footnote", id: "fn1", label: "1" } },
+            { type: "text", text: "元整。" },
+          ],
+        },
+      ],
+    };
+    const state = createUniversalState(docJson);
+    const loc = findBlockById(state.editorState.doc, "b_p_SPAN0001");
+    expect(loc).not.toBeNull();
+    const map = buildCharIndexMap(loc!.node, loc!.pos);
+
+    expect(map.logicalText).toBe(`合同金额：¥12,500${INLINE_ATOM_SENTINEL}元整。`);
+    expect(map.logicalLength).toBe(16);
+    expect(map.atoms).toHaveLength(1);
+    expect(map.atoms[0]).toMatchObject({
+      offset: 12,
+      kind: "noteRef",
+      id: "footnote:fn1",
+      autoRemovable: false,
+    });
+    expect(map.runs).toHaveLength(3);
+    expect(map.runs[1]).toMatchObject({ runIndex: 1, start: 5, end: 12, text: "¥12,500" });
+
+    // 双向映射精确互逆
+    for (let i = 0; i <= map.logicalLength; i += 1) {
+      const pmPos = map.logicalOffsetToPmPos(i);
+      expect(map.pmPosToLogicalOffset(pmPos)).toBe(i);
+    }
+  });
+
+  it("4 种确定性定位器（offset+expectedText / quote+歧义候选 / regex+捕获组 / run）全覆盖", () => {
+    const docJson: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_SEL00001" },
+          content: [
+            { type: "text", text: "甲方支付" },
+            { type: "text", text: "100万元", marks: [{ type: "bold" }] },
+            { type: "text", text: "，乙方确认100万元无误。" },
+          ],
+        },
+      ],
+    };
+    const state = createUniversalState(docJson);
+    const loc = findBlockById(state.editorState.doc, "b_p_SEL00001")!;
+    const map = buildCharIndexMap(loc.node, loc.pos);
+
+    // 1. offset + expectedText 失配返回 didYouMean
+    const badOffset = resolveSpanSelector(map, { mode: "offset", start: 0, end: 5, expectedText: "100万元" });
+    expect(badOffset.ok).toBe(false);
+    if (!badOffset.ok) {
+      expect(badOffset.error.code).toBe("EXPECTED_TEXT_MISMATCH");
+      expect(badOffset.error.didYouMean).toBe("offset [4, 9)");
+    }
+
+    // 2. quote 歧义返回全部候选；加 prefix 精确命中第 2 处
+    const ambig = resolveSpanSelector(map, { mode: "quote", exact: "100万元" });
+    expect(ambig.ok).toBe(false);
+    if (!ambig.ok) {
+      expect(ambig.error.code).toBe("QUOTE_AMBIGUOUS");
+      expect(ambig.error.candidates).toHaveLength(2);
+    }
+    const disambig = resolveSpanSelector(map, { mode: "quote", exact: "100万元", prefix: "乙方确认" });
+    expect(disambig).toEqual({ ok: true, start: 14, end: 19, matchedText: "100万元" });
+
+    // 3. regex 捕获组精确锁定数字部分
+    const rx = resolveSpanSelector(map, { mode: "regex", pattern: "(\\d+)万元", captureGroup: 1, occurrence: 2 });
+    expect(rx).toEqual({ ok: true, start: 14, end: 17, matchedText: "100" });
+
+    // 4. run 索引定位 + 越界诊断
+    expect(resolveSpanSelector(map, { mode: "run", runIndex: 1 })).toEqual({
+      ok: true,
+      start: 4,
+      end: 9,
+      matchedText: "100万元",
+    });
+    const badRun = resolveSpanSelector(map, { mode: "run", runIndex: 9 });
+    expect(badRun.ok).toBe(false);
+    if (!badRun.ok) {
+      expect(badRun.error.code).toBe("RUN_INDEX_OUT_OF_RANGE");
+      expect(badRun.error.validRange).toBe("0..2");
+    }
+  });
+
+  it("span.replace 默认继承原位置字符样式，并拦截静默删除受保护内联原子", () => {
+    const docJson: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_REP00001" },
+          content: [
+            { type: "text", text: "总额：" },
+            { type: "text", text: "500元", marks: [{ type: "bold" }, { type: "textStyle", attrs: { color: "#B91C1C" } }] },
+            { type: "noteRef", attrs: { kind: "footnote", id: "fn9", label: "9" } },
+            { type: "text", text: "。" },
+          ],
+        },
+      ],
+    };
+    const state = createUniversalState(docJson);
+
+    // 1. 仅替换加粗红色子串 "500" → "888"，自动继承 bold + #B91C1C
+    const res1 = executeUdeTransaction(state, {
+      expectedRevision: 1,
+      operations: [
+        {
+          op: "span.replace",
+          blockId: "b_p_REP00001",
+          selector: { mode: "quote", exact: "500" },
+          replacement: "888",
+        },
+      ],
+    });
+    expect(res1.ok).toBe(true);
+    if (!res1.ok) return;
+    const loc1 = findBlockById(res1.nextState.editorState.doc, "b_p_REP00001")!;
+    const map1 = buildCharIndexMap(loc1.node, loc1.pos);
+    expect(map1.logicalText).toBe(`总额：888元${INLINE_ATOM_SENTINEL}。`);
+    expect(map1.runs[1].marks).toHaveLength(2);
+    expect(map1.runs[1].marks).toEqual(expect.arrayContaining([
+      { type: "bold" },
+      { type: "textStyle", attrs: { color: "#B91C1C", fontFamily: null, fontSize: null, letterSpacing: null } },
+    ]));
+
+    // 2. 试图覆盖包含 noteRef 的区间 → 默认硬拦截
+    const blocked = executeUdeTransaction(res1.nextState, {
+      operations: [
+        {
+          op: "span.delete",
+          blockId: "b_p_REP00001",
+          selector: { mode: "offset", start: 6, end: 8 },
+        },
+      ],
+    });
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.error.code).toBe("PROTECTED_INLINE_ATOM");
+      expect(blocked.error.availableValues).toContain("footnote:fn9");
+    }
+
+    // 3. 显式声明 allowAtomRemoval 后允许删除
+    const allowed = executeUdeTransaction(res1.nextState, {
+      operations: [
+        {
+          op: "span.delete",
+          blockId: "b_p_REP00001",
+          selector: { mode: "offset", start: 6, end: 8 },
+          allowAtomRemoval: ["footnote:fn9"],
+        },
+      ],
+    });
+    expect(allowed.ok).toBe(true);
+    if (allowed.ok) {
+      const loc2 = findBlockById(allowed.nextState.editorState.doc, "b_p_REP00001")!;
+      expect(buildCharIndexMap(loc2.node, loc2.pos).atoms).toHaveLength(0);
+    }
+  });
+
+  it("span.insert（内联原子+富文本）、span.format（三态）与 span.annotate（批注不覆写底色）", () => {
+    const docJson: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_FMT00001" },
+          content: [{ type: "text", text: "中华人民共和国合同法" }],
+        },
+      ],
+    };
+    const state = createUniversalState(docJson);
+
+    const res = executeUdeTransaction(state, {
+      operations: [
+        {
+          op: "span.format",
+          blockId: "b_p_FMT00001",
+          selector: { mode: "quote", exact: "合同法" },
+          format: {
+            bold: true,
+            color: "#1D4ED8",
+            letterSpacing: "1px",
+            highlight: "#FEF08A",
+            underline: true,
+            underlineStyle: "wavy",
+            emphasisMark: true,
+          },
+        },
+        {
+          op: "span.insert",
+          blockId: "b_p_FMT00001",
+          position: { mode: "quote", exact: "中华人民共和国", edge: "after" },
+          content: { kind: "noteRef", noteKind: "footnote", id: "fn_law", label: "1" },
+        },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    // 追加批注不破坏已有 highlight 黄色底色，随后三态清除 bold 与 highlight
+    const res2 = executeUdeTransaction(res.nextState, {
+      operations: [
+        {
+          op: "span.annotate",
+          blockId: "b_p_FMT00001",
+          selector: { mode: "quote", exact: "合同法" },
+          action: "add_comment",
+          commentId: "cmt_01",
+        },
+      ],
+    });
+    expect(res2.ok).toBe(true);
+    if (!res2.ok) return;
+
+    const loc = findBlockById(res2.nextState.editorState.doc, "b_p_FMT00001")!;
+    const map = buildCharIndexMap(loc.node, loc.pos);
+    expect(map.atoms).toHaveLength(1);
+    const lawRun = map.runs.find((r) => r.text === "合同法")!;
+    expect(lawRun.marks.some((m) => m.type === "highlight" && m.attrs?.color === "#FEF08A" && m.attrs?.commentIds === "cmt_01")).toBe(true);
+    expect(lawRun.marks.some((m) => m.type === "underline" && m.attrs?.decorationStyle === "wavy")).toBe(true);
+    expect(lawRun.marks.some((m) => m.type === "emphasisMark")).toBe(true);
+
+    // 三态 null 清除 bold 与 color，同时保留 letterSpacing 与 commentIds
+    const res3 = executeUdeTransaction(res2.nextState, {
+      operations: [
+        {
+          op: "span.format",
+          blockId: "b_p_FMT00001",
+          selector: { mode: "quote", exact: "合同法" },
+          format: { bold: null, color: null, highlight: null },
+        },
+      ],
+    });
+    expect(res3.ok).toBe(true);
+    if (!res3.ok) return;
+    const loc3 = findBlockById(res3.nextState.editorState.doc, "b_p_FMT00001")!;
+    const lawRun3 = buildCharIndexMap(loc3.node, loc3.pos).runs.find((r) => r.text === "合同法")!;
+    expect(lawRun3.marks.some((m) => m.type === "bold")).toBe(false);
+    expect(lawRun3.marks.some((m) => m.type === "textStyle" && m.attrs?.letterSpacing === "1px" && m.attrs?.color === null)).toBe(true);
+    expect(lawRun3.marks.some((m) => m.type === "highlight" && m.attrs?.commentIds === "cmt_01")).toBe(true);
+  });
+
+  it("同块多 Span 自右向左无偏移碰撞执行 + 重叠 Span 前置拒绝 + 拆分合并 + 乐观锁与无损回滚", () => {
+    const docJson: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_BATCH001", textAlign: "justify" },
+          content: [{ type: "text", text: "第一条：甲方向乙方支付100元，违约金为20元。" }],
+        },
+      ],
+    };
+    const state = createUniversalState(docJson, { docRevision: 5 });
+
+    // 1. 陈旧版本号乐观锁拦截
+    const stale = executeUdeTransaction(state, {
+      expectedRevision: 4,
+      operations: [{ op: "span.replace", blockId: "b_p_BATCH001", selector: { mode: "quote", exact: "100" }, replacement: "200" }],
+    });
+    expect(stale.ok).toBe(false);
+    if (!stale.ok) {
+      expect(stale.error.code).toBe("STALE_DOCUMENT");
+      expect(stale.error.currentRevision).toBe(5);
+    }
+
+    // 2. 重叠 Span 冲突前置拒绝
+    const overlap = executeUdeTransaction(state, {
+      operations: [
+        { op: "span.replace", blockId: "b_p_BATCH001", selector: { mode: "offset", start: 4, end: 10 }, replacement: "X" },
+        { op: "span.replace", blockId: "b_p_BATCH001", selector: { mode: "offset", start: 8, end: 12 }, replacement: "Y" },
+      ],
+    });
+    expect(overlap.ok).toBe(false);
+    if (!overlap.ok) expect(overlap.error.code).toBe("OVERLAPPING_SPANS");
+
+    // 3. 同块 2 处不等长替换在单事务中自右向左执行，偏移零漂移
+    const multi = executeUdeTransaction(state, {
+      expectedRevision: 5,
+      operations: [
+        { op: "span.replace", blockId: "b_p_BATCH001", selector: { mode: "quote", exact: "100元" }, replacement: "壹万元整" },
+        { op: "span.replace", blockId: "b_p_BATCH001", selector: { mode: "quote", exact: "20元" }, replacement: "贰仟元整" },
+      ],
+    });
+    expect(multi.ok).toBe(true);
+    if (!multi.ok) return;
+    expect(multi.nextRevision).toBe(6);
+    expect(multi.nextState.editorState.doc.child(0).textContent).toBe("第一条：甲方向乙方支付壹万元整，违约金为贰仟元整。");
+
+    // 4. dry_run 不推进版本号，且不改变原 state
+    const dry = executeUdeTransaction(multi.nextState, {
+      commitMode: "dry_run",
+      operations: [
+        {
+          op: "span.split_block",
+          blockId: "b_p_BATCH001",
+          position: { mode: "quote", exact: "，", edge: "after" },
+          newBlockId: "b_p_SPLIT002",
+        },
+      ],
+    });
+    expect(dry.ok).toBe(true);
+    if (!dry.ok) return;
+    expect(dry.nextRevision).toBe(6);
+    expect(dry.nextState.editorState.doc.childCount).toBe(2);
+    expect(dry.nextState.editorState.doc.child(1).attrs.blockId).toBe("b_p_SPLIT002");
+    expect(dry.nextState.editorState.doc.child(1).attrs.textAlign).toBe("justify");
+
+    // 5. 正式 split + merge + inverseSnapshot 精确回滚
+    const splitRes = executeUdeTransaction(multi.nextState, {
+      operations: [
+        {
+          op: "span.split_block",
+          blockId: "b_p_BATCH001",
+          position: { mode: "quote", exact: "，", edge: "after" },
+          newBlockId: "b_p_SPLIT002",
+        },
+      ],
+    });
+    expect(splitRes.ok).toBe(true);
+    if (!splitRes.ok) return;
+    const merged = executeUdeTransaction(splitRes.nextState, {
+      operations: [{ op: "block.merge", targetBlockId: "b_p_BATCH001", sourceBlockId: "b_p_SPLIT002" }],
+    });
+    expect(merged.ok).toBe(true);
+    if (!merged.ok) return;
+    expect(merged.nextState.editorState.doc.childCount).toBe(1);
+    expect(merged.nextState.editorState.doc.child(0).textContent).toBe("第一条：甲方向乙方支付壹万元整，违约金为贰仟元整。");
+
+    const rolledBack = rollbackUdeTransaction(multi.nextState, multi.inverseSnapshot);
+    expect(rolledBack.editorState.doc.child(0).textContent).toBe("第一条：甲方向乙方支付100元，违约金为20元。");
+  });
+
+  it("Headless Runtime Adapter 直接在 v2SessionStore 上完成高精度字符级编辑并推进 docRevision", () => {
+    const relPath = "__ude_stage2_headless_test__.docx";
+    clearDocxV2Session(relPath);
+    setDocxV2BaseSession(relPath, new Uint8Array([1, 2]), {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_HL000001" },
+          content: [{ type: "text", text: "无头模式精准改字测试" }],
+        },
+      ],
+    });
+
+    const revBefore = getDocxV2Revision(relPath);
+    const res = runUdeTransactionOnV2Session(relPath, {
+      expectedRevision: revBefore,
+      operations: [
+        {
+          op: "span.replace",
+          blockId: "b_p_HL000001",
+          selector: { mode: "quote", exact: "精准改字" },
+          replacement: [{ text: "外科手术级编辑", format: { bold: true, color: "#059669" } }],
+        },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    expect(getDocxV2Revision(relPath)).toBe(revBefore + 1);
+    if (res.ok) {
+      expect(res.nextState.editorState.doc.child(0).textContent).toBe("无头模式外科手术级编辑测试");
+    }
+    clearDocxV2Session(relPath);
+  });
+});
+
+describe("UDE Stage 3: 全内容模型算子化、自动格式继承与 own/effective 级联分离", () => {
+  it("block.replace 自动继承段落 20+ 属性、docxIndex 与主导字符样式；resolveEffectiveBlockStyle 严格分离 own/effective", () => {
+    const docJson: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: {
+            blockId: "b_p_INH00001",
+            docxIndex: "3",
+            ooxmlStyleId: "BodyText",
+            textAlign: "justify",
+            lineHeight: "1.75",
+            textIndent: "2em",
+            keepNext: true,
+          },
+          content: [
+            { type: "text", text: "旧段落内容", marks: [{ type: "bold" }, { type: "textStyle", attrs: { color: "#1E293B" } }] },
+          ],
+        },
+      ],
+    };
+    const state = createUniversalState(docJson);
+    const registry = new Map([
+      ["Normal", { styleId: "Normal", paragraph: { marginBottom: "8pt", lineHeight: "1.5" } }],
+      ["BodyText", { styleId: "BodyText", basedOn: "Normal", paragraph: { textIndent: "2em" } }],
+    ]);
+
+    const viewBefore = resolveEffectiveBlockStyle(state.editorState.doc.child(0), registry);
+    expect(viewBefore.styleId).toBe("BodyText");
+    expect(viewBefore.own.marginBottom).toBeUndefined();
+    expect(viewBefore.inherited.marginBottom).toBe("8pt");
+    expect(viewBefore.effective.marginBottom).toBe("8pt");
+    expect(viewBefore.effective.lineHeight).toBe("1.75");
+
+    const res = executeUdeTransaction(state, {
+      operations: [{ op: "block.replace", blockId: "b_p_INH00001", content: "替换后的新正文" }],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const replaced = res.nextState.editorState.doc.child(0);
+    expect(replaced.textContent).toBe("替换后的新正文");
+    expect(replaced.attrs.ooxmlStyleId).toBe("BodyText");
+    expect(replaced.attrs.docxIndex).toBe("3");
+    expect(replaced.attrs.lineHeight).toBe("1.75");
+    expect(replaced.attrs.keepNext).toBe(true);
+    // 主导字符样式自动继承
+    const firstChildMarks = replaced.firstChild?.marks.map((m) => m.type.name) ?? [];
+    expect(firstChildMarks).toEqual(expect.arrayContaining(["bold", "textStyle"]));
+  });
+
+  it("block.convert 全路径块类型转换 + block.format 三态清除 + block.move 保持 blockId 稳定", () => {
+    const docJson: JSONContent = {
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { blockId: "b_p_CVT00001", textAlign: "center", lineHeight: "2.0" }, content: [{ type: "text", text: "第一章 总则" }] },
+        { type: "paragraph", attrs: { blockId: "b_p_CVT00002" }, content: [{ type: "text", text: "第二段" }] },
+      ],
+    };
+    const state = createUniversalState(docJson);
+
+    const res = executeUdeTransaction(state, {
+      operations: [
+        { op: "block.convert", blockId: "b_p_CVT00001", target: { nodeType: "heading", level: 2 } },
+        { op: "block.format", blockId: "b_p_CVT00001", style: { textAlign: null, keepNext: true, ooxmlStyleId: "Heading2" } },
+        { op: "block.convert", blockId: "b_p_CVT00002", target: { nodeType: "callout", variant: "warning" } },
+        { op: "block.move", blockId: "b_p_CVT00002", anchorBlockId: "b_p_CVT00001", position: "before" },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const doc = res.nextState.editorState.doc;
+    expect(doc.child(0).type.name).toBe("callout");
+    expect(doc.child(0).attrs.blockId).toBe("b_p_CVT00002");
+    expect(doc.child(0).textContent).toBe("第二段");
+
+    expect(doc.child(1).type.name).toBe("heading");
+    expect(doc.child(1).attrs.level).toBe(2);
+    expect(doc.child(1).attrs.blockId).toBe("b_p_CVT00001");
+    expect(doc.child(1).attrs.textAlign).toBeNull();
+    expect(doc.child(1).attrs.lineHeight).toBe("2.0");
+    expect(doc.child(1).attrs.keepNext).toBe(true);
+    expect(doc.child(1).attrs.ooxmlStyleId).toBe("Heading2");
+  });
+
+  it("零 DOM 全量表格引擎：新建表、富文本多段写单元格、增删行列、表头重复与表格样式", () => {
+    const state = createUniversalState({
+      type: "doc",
+      content: [{ type: "paragraph", attrs: { blockId: "b_p_TBL00001" }, content: [{ type: "text", text: "报价表" }] }],
+    });
+
+    const res = executeUdeTransaction(state, {
+      operations: [
+        {
+          op: "block.insert",
+          position: "after",
+          anchorBlockId: "b_p_TBL00001",
+          spec: {
+            nodeType: "table",
+            tableId: "b_tbl_QUOTE001",
+            hasHeaderRow: true,
+            rows: [
+              ["项目", "金额"],
+              ["研发服务", "100,000"],
+            ],
+          },
+        },
+        {
+          op: "table.set_cell",
+          tableId: "b_tbl_QUOTE001",
+          row: 1,
+          col: 1,
+          content: [
+            [{ text: "¥120,000", format: { bold: true, color: "#B91C1C" } }],
+            "（含税 6%）",
+          ],
+          cellStyle: { backgroundColor: "#FEF3C7", ooxmlVAlign: "center" },
+          paragraphStyle: { textAlign: "right" },
+        },
+        {
+          op: "table.insert_row",
+          tableId: "b_tbl_QUOTE001",
+          at: 2,
+          cells: ["合计", "¥120,000"],
+        },
+        {
+          op: "table.insert_column",
+          tableId: "b_tbl_QUOTE001",
+          at: 2,
+          cells: ["备注", "首期款", "最终确认"],
+        },
+        {
+          op: "table.format",
+          tableId: "b_tbl_QUOTE001",
+          format: { borderStyle: "grid", ooxmlTblStyleId: "TableGrid" },
+        },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const tbl = res.nextState.editorState.doc.child(1);
+    expect(tbl.type.name).toBe("table");
+    expect(tbl.attrs.tableId).toBe("b_tbl_QUOTE001");
+    expect(tbl.attrs.ooxmlTblStyleId).toBe("TableGrid");
+    expect(tbl.childCount).toBe(3); // 3 rows
+    expect(tbl.child(0).childCount).toBe(3); // 3 cols
+    const richCell = tbl.child(1).child(1);
+    expect(richCell.attrs.backgroundColor).toBe("#FEF3C7");
+    expect(richCell.attrs.ooxmlVAlign).toBe("center");
+    expect(richCell.childCount).toBe(2); // 2 paragraphs inside cell
+    expect(richCell.child(0).attrs.textAlign).toBe("right");
+    expect(richCell.child(0).textContent).toBe("¥120,000");
+    expect(richCell.child(1).textContent).toBe("（含税 6%）");
+  });
+
+  it("富对象（columnChart/image/tocBlock/mathBlock）与受保护对象安全槽位编辑 + 混合批次失败零写入", () => {
+    const state = createUniversalState({
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { blockId: "b_p_OBJ00001" }, content: [{ type: "text", text: "季度营收报告" }] },
+        {
+          type: "protectedDocxObject",
+          attrs: { blockId: "b_x_TBX00001", docxProtected: "1", docxProtectedKind: "textbox" },
+          content: [{ type: "protectedDocxLine", attrs: { slot: "line_0" }, content: [{ type: "text", text: "旧文本框" }] }],
+        },
+        {
+          type: "protectedDocxObject",
+          attrs: { blockId: "b_x_SMT00001", docxProtected: "1", docxProtectedKind: "SmartArt" },
+        },
+      ],
+    });
+
+    // 混合事务：Stage 2 字符替换 + 插入图表/图片/目录 + 更新对象属性 + 编辑文本框槽位
+    const res = executeUdeTransaction(state, {
+      operations: [
+        { op: "span.replace", blockId: "b_p_OBJ00001", selector: { mode: "quote", exact: "季度" }, replacement: "2026年度" },
+        {
+          op: "block.insert",
+          position: "after",
+          anchorBlockId: "b_p_OBJ00001",
+          spec: {
+            nodeType: "columnChart",
+            blockId: "b_x_CHT00001",
+            title: "季度营收",
+            categories: ["Q1", "Q2"],
+            series: [{ name: "营收", values: [100, 180] }],
+          },
+        },
+        {
+          op: "block.insert",
+          position: "append",
+          spec: {
+            nodeType: "imageBlock",
+            binderImageId: "b_img_HERO0001",
+            src: "data:image/png;base64,AAAA",
+            width: "320",
+          },
+        },
+        {
+          op: "object.update",
+          targetId: "b_x_CHT00001",
+          attrs: { title: "2026 营收趋势", chartType: "line" },
+        },
+        {
+          op: "object.update",
+          targetId: "b_img_HERO0001",
+          attrs: { ooxmlWrap: "square-right", layoutOffsetX: 24 },
+        },
+        {
+          op: "protected.edit_slot",
+          blockId: "b_x_TBX00001",
+          lines: ["更新后的文本框第一行", "第二行"],
+        },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.nextState.editorState.doc.child(0).textContent).toBe("2026年度营收报告");
+    expect(res.nextState.editorState.doc.child(1).attrs.title).toBe("2026 营收趋势");
+    expect(res.nextState.editorState.doc.child(1).attrs.chartType).toBe("line");
+    const tbx = findBlockById(res.nextState.editorState.doc, "b_x_TBX00001")!;
+    expect(tbx.node.textContent).toBe("更新后的文本框第一行第二行");
+
+    // 混合事务后半段失败（试图编辑只读 SmartArt）→ 整批次原子回滚，零部分写入
+    const failedBatch = executeUdeTransaction(res.nextState, {
+      operations: [
+        { op: "span.replace", blockId: "b_p_OBJ00001", selector: { mode: "quote", exact: "2026年度" }, replacement: "不应生效" },
+        { op: "protected.edit_slot", blockId: "b_x_SMT00001", lines: ["非法写入"] },
+      ],
+    });
+    expect(failedBatch.ok).toBe(false);
+    if (!failedBatch.ok) expect(failedBatch.error.code).toBe("PROTECTED_BLOCK");
+    expect(res.nextState.editorState.doc.child(0).textContent).toBe("2026年度营收报告");
+  });
+});
+
+describe("UDE Stage 4: 8 大非内容模块（D1–D8）一等基础能力与跨正文原子联动事务", () => {
+  it("D1 分节竖排边框行号 + D2 Mini-PM 页眉字符级编辑 + D3 样式主题 + D4 多级编号", () => {
+    const state = createUniversalState({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 1, blockId: "b_p_D1_H1" }, content: [{ type: "text", text: "古籍竖排章节" }] },
+        { type: "paragraph", attrs: { blockId: "b_p_D1_P1" }, content: [{ type: "text", text: "正文第一段" }] },
+      ],
+    });
+
+    const res = executeUdeTransaction(state, {
+      operations: [
+        {
+          op: "section.update",
+          sectionIndex: 0,
+          patch: {
+            textDirection: "tbRl",
+            columns: 2,
+            lineNumbers: { countBy: 5, start: 1, restart: "newPage" },
+            pageBorders: { style: "double", color: "#1E293B" },
+          },
+        },
+        {
+          op: "section.insert",
+          atIndex: 1,
+          spec: { orientation: "landscape", textDirection: "lrTb" },
+          afterBlockId: "b_p_D1_P1",
+        },
+        {
+          op: "headerFooter.set",
+          kind: "header",
+          sectionIndex: 0,
+          slot: "default",
+          paragraphs: ["机密文件 · 第一版"],
+          borderRule: "bottom",
+        },
+        // 直接在页眉 Mini-PM 文档内执行高精度字符级替换与格式化！
+        {
+          op: "headerFooter.mutate",
+          kind: "header",
+          sectionIndex: 0,
+          slot: "default",
+          operations: [
+            {
+              op: "span.replace",
+              blockId: "header_0_default_p_0",
+              selector: { mode: "quote", exact: "第一版" },
+              replacement: [{ text: "2026 终稿", format: { bold: true, color: "#B91C1C" } }],
+            },
+          ],
+        },
+        {
+          op: "style.upsert",
+          styleId: "Heading1",
+          definition: { name: "标题 1", kind: "paragraph", run: { fontFamily: "黑体", fontSizePt: 16 } },
+        },
+        {
+          op: "theme.update",
+          patch: { majorFont: "思源黑体", colorScheme: { accent1: "#1D4ED8" } },
+        },
+        {
+          op: "numbering.upsert",
+          numId: "num_legal_1",
+          definition: {
+            name: "合同法条编号",
+            levels: [
+              { ilvl: 0, format: "chineseCounting", text: "第%1条", start: 1, linkedStyleId: "Heading1" },
+              { ilvl: 1, format: "decimal", text: "%1.%2", start: 1 },
+            ],
+          },
+        },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const side = res.nextState.sideState;
+    expect(side.sections).toHaveLength(2);
+    expect(side.sections[0].textDirection).toBe("tbRl");
+    expect(side.sections[0].columns).toBe(2);
+    expect(side.sections[1].orientation).toBe("landscape");
+    expect(findBlockById(res.nextState.editorState.doc, "b_p_D1_P1")!.node.attrs.layoutSectionEnd).toBe("section-0");
+
+    const hdr = side.headersFooters[headerFooterUri("header", 0, "default")];
+    expect(hdr.borderRule).toBe("bottom");
+    const hdrPara = hdr.doc.content?.[0];
+    expect(hdrPara?.content?.map((c) => c.text).join("")).toBe("机密文件 · 2026 终稿");
+    expect(side.styles.Heading1.run?.fontFamily).toBe("黑体");
+    expect(side.theme.colorScheme.accent1).toBe("#1D4ED8");
+    expect(side.numbering.num_legal_1.levels[0].text).toBe("第%1条");
+  });
+
+  it("D5 脚注正文联动插删与 Mini-PM 字符级编辑 + D6 批注正文联动插删与修订裁决", () => {
+    const state = createUniversalState(
+      {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            attrs: { blockId: "b_p_D5_P1" },
+            content: [{ type: "text", text: "依据民法典第五百七十七条承担违约责任。" }],
+          },
+        ],
+      },
+      {
+        sideState: {
+          review: {
+            comments: {},
+            revisions: {
+              rev_1: { id: "rev_1", kind: "ins", author: "法务", blockId: "b_p_D5_P1", text: "违约责任", status: "pending" },
+            },
+          },
+        },
+      },
+    );
+
+    const res = executeUdeTransaction(state, {
+      operations: [
+        // 插入脚注：自动同步在正文指定位置插入 noteRef 原子
+        {
+          op: "note.insert",
+          kind: "footnote",
+          noteId: "fn_civil",
+          text: "参见《中华人民共和国民法典》第577条原文。",
+          anchorBlockId: "b_p_D5_P1",
+          position: { mode: "quote", exact: "第五百七十七条", edge: "after" },
+        },
+        // 直接在脚注 Mini-PM 文档中执行高精度字符替换
+        {
+          op: "note.mutate",
+          kind: "footnote",
+          noteId: "fn_civil",
+          operations: [
+            {
+              op: "span.replace",
+              blockId: "footnote_fn_civil_p_0",
+              selector: { mode: "quote", exact: "第577条" },
+              replacement: "第 577 条（2021 施行）",
+            },
+          ],
+        },
+        // 创建批注：自动同步在正文精确跨度上挂 commentIds
+        {
+          op: "comment.create",
+          commentId: "cmt_law",
+          author: "合规顾问",
+          text: "建议补充违约金比例上限",
+          anchorBlockId: "b_p_D5_P1",
+          selector: { mode: "quote", exact: "违约责任" },
+        },
+        { op: "comment.reply", commentId: "cmt_law", author: "经办人", text: "已核实，按 20% 上限" },
+        { op: "comment.resolve", commentId: "cmt_law", resolved: true },
+        { op: "bookmark.upsert", name: "bm_liability", blockId: "b_p_D5_P1", startOffset: 0, endOffset: 5 },
+        { op: "revision.decide", revisionId: "rev_1", decision: "accept" },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const loc = findBlockById(res.nextState.editorState.doc, "b_p_D5_P1")!;
+    const map = buildCharIndexMap(loc.node, loc.pos);
+    expect(map.atoms.some((a) => a.kind === "noteRef" && a.id === "footnote:fn_civil")).toBe(true);
+    expect(map.runs.some((r) => r.text === "违约责任" && r.marks.some((m) => m.type === "highlight" && m.attrs?.commentIds === "cmt_law"))).toBe(true);
+    expect(res.nextState.sideState.notes.footnotes.fn_civil.doc.content?.[0]?.content?.[0]?.text).toContain("第 577 条（2021 施行）");
+    expect(res.nextState.sideState.review.comments.cmt_law.resolved).toBe(true);
+    expect(res.nextState.sideState.review.comments.cmt_law.replies).toHaveLength(1);
+    expect(res.nextState.sideState.review.revisions.rev_1.status).toBe("accepted");
+
+    // 删除脚注与批注 → 自动双向清理正文 noteRef 与 commentIds
+    const cleaned = executeUdeTransaction(res.nextState, {
+      operations: [
+        { op: "note.delete", kind: "footnote", noteId: "fn_civil" },
+        { op: "comment.delete", commentId: "cmt_law" },
+      ],
+    });
+    expect(cleaned.ok).toBe(true);
+    if (!cleaned.ok) return;
+    const locClean = findBlockById(cleaned.nextState.editorState.doc, "b_p_D5_P1")!;
+    const mapClean = buildCharIndexMap(locClean.node, locClean.pos);
+    expect(mapClean.atoms).toHaveLength(0);
+    expect(mapClean.runs.every((r) => !r.marks.some((m) => m.type === "highlight"))).toBe(true);
+  });
+
+  it("D7 水印/目录刷新 + D8 元数据/媒体 GC + 跨正文与 8 大非内容域单事务整体原子回滚", () => {
+    const state = createUniversalState({
+      type: "doc",
+      content: [
+        { type: "tocBlock", attrs: { blockId: "b_x_TOC00001", title: "目录", maxLevel: 2 } },
+        { type: "heading", attrs: { level: 1, blockId: "b_p_H1_0001" }, content: [{ type: "text", text: "一、项目概述" }] },
+        { type: "heading", attrs: { level: 2, blockId: "b_p_H2_0001" }, content: [{ type: "text", text: "1.1 核心目标" }] },
+        { type: "heading", attrs: { level: 3, blockId: "b_p_H3_0001" }, content: [{ type: "text", text: "三级不入目录" }] },
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_IMG_001" },
+          content: [{ type: "image", attrs: { src: "data:image/png;base64,LIVE", binderImageId: "b_img_LIVE0001" } }],
+        },
+      ],
+    });
+
+    const res = executeUdeTransaction(state, {
+      operations: [
+        { op: "span.replace", blockId: "b_p_H1_0001", selector: { mode: "quote", exact: "项目概述" }, replacement: "总体方案" },
+        { op: "toc.refresh", blockId: "b_x_TOC00001", maxLevel: 2 },
+        { op: "watermark.set", sectionIndex: 0, spec: { text: "内部评审稿", opacity: 0.15, diagonal: true } },
+        { op: "meta.update", core: { title: "总体方案 V2", author: "Binder" }, custom: { dept: "架构组" } },
+        { op: "asset.register", asset: { assetId: "b_img_LIVE0001", mimeType: "image/png", byteLength: 1024 } },
+        { op: "asset.register", asset: { assetId: "b_img_ORPHAN01", mimeType: "image/png", byteLength: 2048 } },
+        { op: "asset.gc" },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const toc = findBlockById(res.nextState.editorState.doc, "b_x_TOC00001")!;
+    expect(JSON.parse(String(toc.node.attrs.entriesJson))).toEqual([
+      { level: 1, text: "一、总体方案", targetBlockId: "b_p_H1_0001" },
+      { level: 2, text: "1.1 核心目标", targetBlockId: "b_p_H2_0001" },
+    ]);
+    expect(res.nextState.sideState.watermarks[0].text).toBe("内部评审稿");
+    expect(res.nextState.sideState.meta.title).toBe("总体方案 V2");
+    expect(res.nextState.sideState.meta.custom.dept).toBe("架构组");
+    expect(Object.keys(res.nextState.sideState.assets)).toEqual(["b_img_LIVE0001"]);
+
+    // 一次原子回滚：正文 + 水印 + 元数据 + 资产全部精确恢复到事务前！
+    const rolled = rollbackUdeTransaction(res.nextState, res.inverseSnapshot);
+    expect(findBlockById(rolled.editorState.doc, "b_p_H1_0001")!.node.textContent).toBe("一、项目概述");
+    expect(rolled.sideState.watermarks[0]).toBeUndefined();
+    expect(rolled.sideState.meta.title).toBeUndefined();
+    expect(Object.keys(rolled.sideState.assets)).toHaveLength(0);
+  });
+});
+
+describe("UDE Stage 5: 结构化 AST 查询、主样式差量观测、分页几何反馈桥与 DOCX 2.0 15 规则 Linter", () => {
+  it("AST 查询引擎支持标题子树 queryBlocks、跨正文与页眉/脚注 querySpans、语义列 queryTableCells", () => {
+    const state = createUniversalState({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 1, blockId: "b_p_Q_H1" }, content: [{ type: "text", text: "第一章 商务条款" }] },
+        { type: "paragraph", attrs: { blockId: "b_p_Q_P1" }, content: [{ type: "text", text: "总预算 500 万元，分两期支付。" }] },
+        {
+          type: "table",
+          attrs: { blockId: "b_x_Q_T1", tableId: "b_tbl_Q_T1" },
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableHeader", attrs: { blockId: "b_x_c00" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_c00" }, content: [{ type: "text", text: "阶段" }] }] },
+                { type: "tableHeader", attrs: { blockId: "b_x_c01" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_c01" }, content: [{ type: "text", text: "金额" }] }] },
+              ],
+            },
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableCell", attrs: { blockId: "b_x_c10" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_c10" }, content: [{ type: "text", text: "一期" }] }] },
+                { type: "tableCell", attrs: { blockId: "b_x_c11" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_c11" }, content: [{ type: "text", text: "300 万元" }] }] },
+              ],
+            },
+          ],
+        },
+        { type: "heading", attrs: { level: 1, blockId: "b_p_Q_H2" }, content: [{ type: "text", text: "第二章 验收标准" }] },
+        { type: "paragraph", attrs: { blockId: "b_p_Q_P2" }, content: [{ type: "text", text: "交付后 10 日内验收。" }] },
+      ],
+    });
+
+    const enriched = executeUdeTransaction(state, {
+      operations: [
+        { op: "headerFooter.set", kind: "header", sectionIndex: 0, slot: "default", paragraphs: ["商务条款 · 500 万元合同"] },
+        { op: "note.insert", kind: "footnote", noteId: "fn_amt", text: "500 万元含增值税。" },
+      ],
+    });
+    expect(enriched.ok).toBe(true);
+    if (!enriched.ok) return;
+
+    // 1. 大纲与标题子树查询
+    expect(buildDocumentOutline(enriched.nextState).map((h) => h.blockId)).toEqual(["b_p_Q_H1", "b_p_Q_H2"]);
+    const ch1Blocks = queryBlocks(enriched.nextState, { underHeadingBlockId: "b_p_Q_H1", nodeTypes: ["paragraph"] });
+    expect(ch1Blocks.map((b) => b.blockId)).toContain("b_p_Q_P1");
+    expect(ch1Blocks.map((b) => b.blockId)).not.toContain("b_p_Q_P2");
+
+    // 2. 跨正文 + 页眉 + 脚注检索 "500 万元"
+    const spans = querySpans(enriched.nextState, {
+      quote: "500 万元",
+      includeSideDomains: ["headersFooters", "footnotes"],
+    });
+    expect(spans.map((s) => s.domainUri)).toEqual(["body", "header:0:default", "footnote:fn_amt"]);
+
+    // 3. 表格按表头语义列 "金额" 检索
+    const amountCells = queryTableCells(enriched.nextState, { tableId: "b_tbl_Q_T1", columnHeaderText: "金额", rowRange: [1, 1] });
+    expect(amountCells).toHaveLength(1);
+    expect(amountCells[0]).toMatchObject({ row: 1, col: 1, text: "300 万元" });
+  });
+
+  it("主样式差量观测器压缩冗余 Run + Layout Geometry Bridge 检出孤立标题与跨页断表", () => {
+    const state = createUniversalState({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 1, blockId: "b_p_PROJ_H1" }, content: [{ type: "text", text: "结论" }] },
+        {
+          type: "paragraph",
+          attrs: { blockId: "b_p_PROJ_P1" },
+          content: [
+            { type: "text", text: "这是一段绝大多数都是普通样式的正文，仅有" },
+            { type: "text", text: "关键结论", marks: [{ type: "bold" }] },
+            { type: "text", text: "四个字加粗展示。" },
+          ],
+        },
+        {
+          type: "table",
+          attrs: { blockId: "b_x_PROJ_T1", tableId: "b_tbl_PROJ_T1" },
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableCell", attrs: { blockId: "b_x_pc0" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_pc0" }, content: [{ type: "text", text: "数据" }] }] },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const layoutMetrics = {
+      totalPages: 3,
+      prevTotalPages: 2,
+      blockMetrics: {
+        b_p_PROJ_H1: { page: 1, heightPx: 32 },
+        b_p_PROJ_P1: { page: 2, heightPx: 80 },
+        b_x_PROJ_T1: { page: 2, heightPx: 420, splitAcrossPages: true },
+      },
+    };
+
+    const overview = projectDocumentOverview(state, layoutMetrics);
+    expect(overview.layoutFeedback?.pageDelta).toBe(1);
+    expect(overview.layoutFeedback?.orphanHeadings).toEqual([
+      { blockId: "b_p_PROJ_H1", text: "结论", headingPage: 1, nextBlockPage: 2 },
+    ]);
+    expect(overview.layoutFeedback?.splitTables).toEqual([{ blockId: "b_x_PROJ_T1", page: 2 }]);
+
+    const projected = projectBlocksWithDeltaStyle(state, { blockIds: ["b_p_PROJ_P1"], layoutMetrics });
+    expect(projected).toHaveLength(1);
+    expect(projected[0].page).toBe(2);
+    expect(projected[0].dominantMarks).toEqual([]);
+    // deltaRuns 仅包含与主导样式不同的 "关键结论" 1 个片段！
+    expect(projected[0].deltaRuns).toHaveLength(1);
+    expect(projected[0].deltaRuns[0].text).toBe("关键结论");
+  });
+
+  it("DOCX 2.0 内置 15 规则 Linter 精准检出结构/语义/非内容域/分页几何问题，且修复后清零", () => {
+    const state = createUniversalState(
+      {
+        type: "doc",
+        content: [
+          { type: "tocBlock", attrs: { blockId: "b_x_LINT_TOC", maxLevel: 3, entriesJson: "[]" } },
+          { type: "heading", attrs: { level: 1, blockId: "b_p_LINT_H1" }, content: [{ type: "text", text: "一级标题" }] },
+          { type: "heading", attrs: { level: 3, blockId: "b_p_LINT_H3" }, content: [{ type: "text", text: "跳级标题" }] },
+          { type: "paragraph", attrs: { blockId: "b_p_LINT_E1" } },
+          { type: "paragraph", attrs: { blockId: "b_p_LINT_E2" } },
+          {
+            type: "paragraph",
+            attrs: { blockId: "b_p_LINT_P1" },
+            content: [
+              { type: "text", text: "悬空脚注" },
+              { type: "noteRef", attrs: { kind: "footnote", id: "fn_missing", label: "1" } },
+            ],
+          },
+        ],
+      },
+      {
+        sideState: {
+          notes: {
+            footnotes: {
+              fn_orphan: { id: "fn_orphan", kind: "footnote", doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "孤儿脚注" }] }] } },
+            },
+            endnotes: {},
+            footnoteConfig: { numberFormat: "decimal", position: "pageBottom", restartRule: "continuous", startNumber: 1 },
+            endnoteConfig: { numberFormat: "lowerRoman", position: "docEnd", restartRule: "continuous", startNumber: 1 },
+            bookmarks: {},
+          },
+        },
+      },
+    );
+
+    const feedback = projectLayoutGeometryFeedback(state, {
+      totalPages: 2,
+      blockMetrics: {
+        b_p_LINT_H1: { page: 1, heightPx: 30 },
+        b_p_LINT_H3: { page: 2, heightPx: 28 },
+      },
+    });
+    const report = lintDocxUniversalState(state, feedback);
+    const ruleIds = new Set(report.issues.map((i) => i.ruleId));
+
+    expect(report.ok).toBe(false);
+    expect(ruleIds.has("HEADING_LEVEL_SKIP")).toBe(true);
+    expect(ruleIds.has("EXCESSIVE_EMPTY_PARAGRAPHS")).toBe(true);
+    expect(ruleIds.has("DANGLING_NOTE_REF")).toBe(true);
+    expect(ruleIds.has("ORPHAN_NOTE_BODY")).toBe(true);
+    expect(ruleIds.has("STALE_TOC_SNAPSHOT")).toBe(true);
+    expect(ruleIds.has("LAYOUT_GEOMETRY_WARNING")).toBe(true);
+
+    // 通过 UDE 单次复合事务一键修复全部问题 → Linter 复检转绿
+    const fixed = executeUdeTransaction(state, {
+      operations: [
+        { op: "block.convert", blockId: "b_p_LINT_H3", target: { nodeType: "heading", level: 2 } },
+        { op: "block.delete", blockId: "b_p_LINT_E2" },
+        { op: "note.insert", kind: "footnote", noteId: "fn_missing", text: "补齐缺失脚注体" },
+        { op: "note.delete", kind: "footnote", noteId: "fn_orphan" },
+        { op: "toc.refresh", blockId: "b_x_LINT_TOC", maxLevel: 3 },
+      ],
+    });
+    expect(fixed.ok).toBe(true);
+    if (!fixed.ok) return;
+    const cleanReport = lintDocxUniversalState(fixed.nextState);
+    expect(cleanReport.ok).toBe(true);
+    expect(cleanReport.counts.error).toBe(0);
+    expect(cleanReport.counts.warning).toBe(0);
+    expect(cleanReport.score).toBe(100);
+  });
+});

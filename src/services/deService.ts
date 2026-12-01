@@ -387,14 +387,30 @@ export async function applyOpenSessionDiff(diffId: string, isCurrent?: () => boo
         nextPmDoc = res.nextDoc;
         nextContent = JSON.stringify(res.nextDoc);
       } else if (diff.patchKind === "replace_document") {
+        let parsedDoc: JSONContent | null = null;
         try {
           const parsedAfter = JSON.parse(diff.after) as JSONContent;
           if (parsedAfter && typeof parsedAfter === "object" && parsedAfter.type === "doc") {
-            nextPmDoc = parsedAfter;
-            nextContent = diff.after;
+            parsedDoc = parsedAfter;
           }
         } catch {
-          nextContent = null;
+          parsedDoc = null;
+        }
+        if (!parsedDoc && typeof DOMParser !== "undefined" && diff.after.trim().startsWith("<")) {
+          try {
+            const { DOMParser: PmDOMParser } = await import("@tiptap/pm/model");
+            const { createUniversalDocxSchema } = await import("../docxUde/schema");
+            const schema = createUniversalDocxSchema();
+            const htmlDoc = new DOMParser().parseFromString(diff.after, "text/html");
+            const pmNode = PmDOMParser.fromSchema(schema).parse(htmlDoc.body);
+            parsedDoc = pmNode.toJSON() as JSONContent;
+          } catch {
+            parsedDoc = null;
+          }
+        }
+        if (parsedDoc) {
+          nextPmDoc = parsedDoc;
+          nextContent = JSON.stringify(parsedDoc);
         }
       }
     }

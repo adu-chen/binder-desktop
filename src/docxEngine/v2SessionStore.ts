@@ -23,6 +23,8 @@ export interface DocxV2SessionEntry {
   pmDoc: JSONContent | null;
   /** 惰性 PM JSON 采样器：长文档每次击键只挂轻量闭包，读取时按需 materialize 并缓存。 */
   pendingPmDocGetter?: (() => JSONContent) | null;
+  /** UDE 文档级单调递增版本号（每次正文或 SideState 变更原子自增，防陈旧写入）。 */
+  docRevision: number;
   styleOverrides: Record<string, DocxStylePatch>;
   headerFooterOverrides: Record<
     string,
@@ -64,6 +66,7 @@ export function setDocxV2BaseSession(
     baseBytes,
     initialPmDoc,
     pmDoc: initialPmDoc ?? existing?.pmDoc ?? null,
+    docRevision: (existing?.docRevision ?? 0) + 1,
     styleOverrides: existing?.styleOverrides ?? {},
     headerFooterOverrides: existing?.headerFooterOverrides ?? {},
     noteOverrides: existing?.noteOverrides ?? {},
@@ -79,12 +82,18 @@ export function setDocxV2BaseSession(
 export function updateDocxV2PmDoc(relPath: string, pmDocOrGetter: JSONContent | (() => JSONContent)): void {
   const existing = sessions.get(relPath);
   if (!existing) return;
+  existing.docRevision += 1;
   if (typeof pmDocOrGetter === "function") {
     existing.pendingPmDocGetter = pmDocOrGetter;
   } else {
     existing.pendingPmDocGetter = null;
     existing.pmDoc = pmDocOrGetter;
   }
+}
+
+/** 读取当前 BDocx 会话的单调递增版本号（未加载会话返回 0）。 */
+export function getDocxV2Revision(relPath: string): number {
+  return sessions.get(relPath)?.docRevision ?? 0;
 }
 
 export function getDocxV2Session(relPath: string): DocxV2SessionEntry | null {
@@ -124,6 +133,7 @@ export function recordDocxV2StyleOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   entry.styleOverrides[styleId] = { ...(entry.styleOverrides[styleId] ?? {}), ...patch };
+  entry.docRevision += 1;
 }
 
 export function recordDocxV2HeaderFooterOverride(
@@ -135,6 +145,7 @@ export function recordDocxV2HeaderFooterOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   entry.headerFooterOverrides[partPath] = { kind, paragraphs };
+  entry.docRevision += 1;
 }
 
 export function recordDocxV2RichHeaderFooterOverride(
@@ -147,6 +158,7 @@ export function recordDocxV2RichHeaderFooterOverride(
   const entry = sessions.get(relPath);
   if (!entry) return;
   entry.headerFooterOverrides[partPath] = { kind, paragraphs: [], richParagraphs, borderRule };
+  entry.docRevision += 1;
 }
 
 export function recordDocxV2NoteOverride(
@@ -161,6 +173,7 @@ export function recordDocxV2NoteOverride(
     upsert: [...(prev.upsert ?? []), ...(override.upsert ?? [])],
     deleteIds: [...(prev.deleteIds ?? []), ...(override.deleteIds ?? [])],
   };
+  entry.docRevision += 1;
 }
 
 export function peekDocxV2PatchOptions(relPath: string): PatchDocxOptions | undefined {
@@ -188,11 +201,13 @@ export function commitDocxV2SavedBytes(relPath: string, nextBytes: Uint8Array): 
     baseBytes: nextBytes,
     initialPmDoc: null,
     pmDoc: existing?.pmDoc ?? null,
+    docRevision: (existing?.docRevision ?? 0) + 1,
     styleOverrides: {},
     headerFooterOverrides: {},
     noteOverrides: {},
     comments: existing?.comments ?? [],
     commentsDirty: false,
+    stylesCss: existing?.stylesCss,
   });
 }
 
@@ -212,6 +227,7 @@ export function upsertDocxV2Comment(relPath: string, comment: DocxV2CommentItem)
   if (entry) {
     entry.comments = next;
     entry.commentsDirty = true;
+    entry.docRevision += 1;
   } else {
     standaloneComments.set(relPath, next);
   }
@@ -225,6 +241,7 @@ export function deleteDocxV2Comment(relPath: string, commentId: string): DocxV2C
   if (entry) {
     entry.comments = next;
     entry.commentsDirty = true;
+    entry.docRevision += 1;
   } else {
     standaloneComments.set(relPath, next);
   }
