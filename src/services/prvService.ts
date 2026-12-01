@@ -29,15 +29,56 @@ export async function previewDoc(relPath: string): Promise<string> {
   return convertFileSrc(res.abs_path);
 }
 
+export type OpenExternalTarget = "auto" | "default" | "browser" | "reveal" | "app";
+
+export interface OpenExternalOptions {
+  target?: OpenExternalTarget;
+  appName?: string;
+}
+
 export interface OpenExternalResult {
   opened: boolean;
-  mode?: "office" | "system" | "reveal";
+  mode?: "office" | "browser" | "app" | "system" | "reveal";
   app?: string | null;
 }
 
-/** 本地打开：Office 优先 Word/WPS，无办公工具则打开文件路径；非 Office 走系统默认应用（只读查看，X-FORBID-004 守界）。 */
-export async function openExternal(relPath: string): Promise<OpenExternalResult> {
-  return callCommand<OpenExternalResult>("prv.open_external", { relPath });
+export interface OpenAppCandidate {
+  id: string;
+  label: string;
+  kind: "office" | "browser" | "editor";
+}
+
+export interface ListOpenAppsResult {
+  apps: OpenAppCandidate[];
+  browserSupported: boolean;
+}
+
+/** 本地打开：支持 auto / default / browser / reveal / 指定白名单 app（只读查看，X-FORBID-004 守界）。 */
+export async function openExternal(
+  relPath: string,
+  options?: OpenExternalOptions,
+): Promise<OpenExternalResult> {
+  const params: Record<string, unknown> = { relPath };
+  if (options?.target) params.target = options.target;
+  if (options?.appName) params.appName = options.appName;
+  return callCommand<OpenExternalResult>("prv.open_external", params);
+}
+
+const BROWSER_OPENABLE_EXTS = new Set([
+  "html", "htm", "xhtml", "svg", "pdf", "png", "jpg", "jpeg", "gif", "webp",
+]);
+
+/** 判断文件路径是否为浏览器可直接打开渲染的 Web / PDF / 图片格式（与后端 prv::is_browser_openable_ext 保持一致）。 */
+export function isBrowserOpenablePath(path?: string | null): boolean {
+  if (!path) return false;
+  const idx = path.lastIndexOf(".");
+  if (idx < 0 || idx === path.length - 1) return false;
+  return BROWSER_OPENABLE_EXTS.has(path.slice(idx + 1).toLowerCase());
+}
+
+/** 探测本机已安装且可用于打开该文件的候选应用列表与浏览器直开支持度（只读探测）。 */
+export async function listOpenApps(relPath: string): Promise<ListOpenAppsResult> {
+  return callCommand<ListOpenAppsResult>("prv.list_open_apps", { relPath });
 }
 
 /** 外部超链接跳转：桌面端经 prv.open_url 调系统默认浏览器打开，Web/测试环境回退 window.open。 */
@@ -57,6 +98,22 @@ export async function openExternalUrl(url: string): Promise<void> {
 export async function exportDoc(relPath: string, format: "docx" | "html" | "md" | "txt"): Promise<string> {
   const res = await callCommand<{ rel_path: string }>("prv.export", { relPath, format });
   return res.rel_path;
+}
+
+/**
+ * 调起系统原生打印预览（支持「存储为 PDF」，无需连接实体打印机）：
+ * Tauri 2 macOS WKWebView 下直接调 `window.print()` 默认无响应，优先经 `prv.print` 调用 `WebviewWindow::print()`，
+ * 仅在纯浏览器或测试环境回退 `window.print()`。
+ */
+export async function printCurrentWindow(): Promise<void> {
+  const hasTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  if (hasTauri) {
+    await callCommand<{ opened: boolean }>("prv.print", {});
+    return;
+  }
+  if (typeof window !== "undefined" && typeof window.print === "function") {
+    window.print();
+  }
 }
 
 /**

@@ -71,7 +71,7 @@ import {
 } from "../../services/docService";
 import { useWsStore } from "../../store/wsStore";
 import { loadDocs } from "../../services/wsService";
-import { exportDoc, openExternal } from "../../services/prvService";
+import { exportDoc, openExternal, printCurrentWindow } from "../../services/prvService";
 import { renderVisualAssetToDataUrl } from "../../services/edVisualRender";
 import { serializeMarkdownDocument, parseMarkdownForEditing } from "./markdown/markdownCodec";
 import {
@@ -3000,8 +3000,8 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
         { once: true },
       );
       try {
-        window.print();
-        return { ok: true, message: "已打开系统打印，请选择「存储为 PDF」" };
+        await printCurrentWindow();
+        return { ok: true, message: "已打开系统打印预览，可选择「存储为 PDF」" };
       } catch (error) {
         window.clearTimeout(fallbackTimer);
         cleanup();

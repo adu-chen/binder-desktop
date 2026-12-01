@@ -47,6 +47,12 @@ import {
 } from "../../services/docService";
 import { triggerActiveSave } from "../../services/edLocate";
 import {
+  isBrowserOpenablePath,
+  listOpenApps,
+  type OpenAppCandidate,
+  type OpenExternalOptions,
+} from "../../services/prvService";
+import {
   applyToneToSyllable,
   buildPinyinEntries,
   normalizeNumberedPinyin,
@@ -755,12 +761,13 @@ export function RibbonGroup({ label, ariaLabel, children }: { label: string; ari
 }
 
 /** 图标弹出菜单：保留原生 details 可访问语义，展开时紧锁触发按钮正下方，外部 pointer/focus 关闭。 */
-export function RibbonMenu({ icon, title, label, big, hideCaret, children }: {
+export function RibbonMenu({ icon, title, label, big, hideCaret, onOpenChange, children }: {
   icon: ToolIconName;
   title: string;
   label?: string;
   big?: boolean;
   hideCaret?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }) {
   const menuRef = useRef<HTMLDetailsElement>(null);
@@ -808,6 +815,7 @@ export function RibbonMenu({ icon, title, label, big, hideCaret, children }: {
   const syncAnchor = () => {
     const menu = menuRef.current;
     const sum = summaryRef.current;
+    onOpenChange?.(Boolean(menu?.open));
     if (!menu?.open || !sum || typeof window === "undefined") {
       setAnchorPos(null);
       return;
@@ -1098,6 +1106,7 @@ export function EditorToolbar({
   onContentWidthChange,
   exportTargets = [],
   onExport,
+  docPath = null,
   onOpenExternal,
   onInsertNote,
   onNavigateNote,
@@ -1170,7 +1179,8 @@ export function EditorToolbar({
   onContentWidthChange?: (width: ContentWidth) => void;
   exportTargets?: ExportFormat[];
   onExport?: (format: ExportFormat) => Promise<{ ok: boolean; message?: string }>;
-  onOpenExternal?: () => Promise<{ ok: boolean; message?: string }>;
+  docPath?: string | null;
+  onOpenExternal?: (options?: OpenExternalOptions) => Promise<{ ok: boolean; message?: string }>;
   onInsertNote?: (kind: "footnote" | "endnote") => void;
   onNavigateNote?: (kind: "footnote" | "endnote", dir: "next" | "prev") => void;
   onShowNotesArea?: () => void;
@@ -2466,9 +2476,10 @@ export function EditorToolbar({
     }
   };
 
-  // Binder 新建浮动文本框：先以无 docxIndex 的受保护文本布局进入编辑器，
-  // 保存时由 native_docx 生成 VML textbox；重开后沿用可编辑受保护文本布局。
-  const insertFloatingTextBox = () => {
+  // Binder 新建浮动文本框（支持横排与多角度竖排）：先以无 docxIndex 的受保护文本布局进入编辑器，
+  // 保存时由 native_docx 生成 VML textbox（含对应 layout-flow）；重开后沿用可编辑受保护文本布局。
+  const insertFloatingTextBox = (textDirection: "lrTb" | "tbRl" | "tbRlV" | "btLr" = "lrTb") => {
+    const isVertical = textDirection !== "lrTb";
     insertTopLevelBlock({
       type: "protectedDocxObject",
       attrs: {
@@ -2477,7 +2488,10 @@ export function EditorToolbar({
         binderAuthored: "1",
         editLayout: "1",
         fallback: "",
-        paperStyle: "width:240pt; min-height:96pt",
+        paperStyle: isVertical
+          ? "width:96pt; height:240pt; min-height:240pt"
+          : "width:240pt; min-height:96pt",
+        ...(isVertical ? { textDirection } : {}),
       },
       content: [
         {
@@ -2486,7 +2500,7 @@ export function EditorToolbar({
             {
               type: "protectedDocxRun",
               attrs: { slot: 0 },
-              content: [{ type: "text", text: "请输入文本框内容" }],
+              content: [{ type: "text", text: isVertical ? "竖排文本框内容" : "请输入文本框内容" }],
             },
           ],
         },
@@ -2836,12 +2850,47 @@ export function EditorToolbar({
     setExportState(outcome.ok ? "success" : "error");
     setExportMessage(outcome.message ?? (outcome.ok ? "导出完成" : "导出失败"));
   };
-  const openExternalCurrent = async () => {
+  const [openApps, setOpenApps] = useState<OpenAppCandidate[]>([]);
+  const [browserOpenSupported, setBrowserOpenSupported] = useState(() => isBrowserOpenablePath(docPath));
+  const [openAppsLoaded, setOpenAppsLoaded] = useState(false);
+
+  useEffect(() => {
+    setOpenApps([]);
+    setOpenAppsLoaded(false);
+    setBrowserOpenSupported(isBrowserOpenablePath(docPath));
+  }, [docPath]);
+
+  const loadOpenApps = async () => {
+    if (!docPath || openAppsLoaded) return;
+    setOpenAppsLoaded(true);
+    try {
+      const res = await listOpenApps(docPath);
+      setOpenApps(res.apps ?? []);
+      setBrowserOpenSupported(Boolean(res.browserSupported));
+    } catch {
+      setOpenApps([]);
+      setBrowserOpenSupported(isBrowserOpenablePath(docPath));
+    }
+  };
+
+  const copyDocPath = async () => {
+    if (!docPath) return;
+    try {
+      await navigator.clipboard?.writeText(docPath);
+      setLocalOpenState("done");
+      setLocalOpenMessage("已复制文件路径");
+    } catch {
+      setLocalOpenState("error");
+      setLocalOpenMessage("复制路径失败");
+    }
+  };
+
+  const openExternalCurrent = async (options?: OpenExternalOptions) => {
     if (!onOpenExternal || localOpenState === "opening") return;
     setLocalOpenState("opening");
     setLocalOpenMessage("");
     try {
-      const outcome = await onOpenExternal();
+      const outcome = await onOpenExternal(options);
       setLocalOpenState(outcome.ok ? "done" : "error");
       setLocalOpenMessage(outcome.message ?? "");
     } catch (error) {
@@ -2927,40 +2976,70 @@ export function EditorToolbar({
     </RibbonMenu>
   );
 
-  const pageNavMenu = pageInfo.total > 0 ? (
+  const pageNavControls = pageInfo.total > 0 ? (
+    <div className="ed-rb-seg" role="group" aria-label="分页导航">
+      <button
+        type="button"
+        className="ed-rb-icon-btn"
+        title="上一页"
+        aria-label="上一页"
+        disabled={pageInfo.current <= 1}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => goToPage(pageInfo.current - 1)}
+      >
+        ‹
+      </button>
+      <select
+        className="ed-rb-seg-select"
+        aria-label="选择页码"
+        title="选择页码"
+        value={pageInfo.current}
+        onChange={(event) => goToPage(Number(event.target.value))}
+      >
+        {Array.from({ length: pageInfo.total }, (_, index) => (
+          <option key={index + 1} value={index + 1}>第 {index + 1} 页</option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="ed-rb-icon-btn"
+        title="下一页"
+        aria-label="下一页"
+        disabled={pageInfo.current >= pageInfo.total}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => goToPage(pageInfo.current + 1)}
+      >
+        ›
+      </button>
+    </div>
+  ) : null;
+
+  const pageNavMenu = pageNavControls ? (
     <RibbonMenu icon="paper" title="分页导航" label={isReviewBig ? "分页导航" : undefined} big={isReviewBig}>
-      <div className="ed-rb-row">
-        <TbBtn title="上一页" disabled={pageInfo.current <= 1} onClick={() => goToPage(pageInfo.current - 1)}>上一页</TbBtn>
-        <label className="ed-rb-field">
-          <span>页码</span>
-          <select
-            aria-label="选择页码"
-            value={pageInfo.current}
-            onChange={(event) => goToPage(Number(event.target.value))}
-          >
-            {Array.from({ length: pageInfo.total }, (_, index) => (
-              <option key={index + 1} value={index + 1}>第 {index + 1} 页</option>
-            ))}
-          </select>
-        </label>
-        <TbBtn title="下一页" disabled={pageInfo.current >= pageInfo.total} onClick={() => goToPage(pageInfo.current + 1)}>下一页</TbBtn>
-      </div>
+      {pageNavControls}
     </RibbonMenu>
   ) : null;
 
   const exportMenu = exportTargets.length > 0 && onExport ? (
     <RibbonMenu icon="export" title="导出文档">
-      {exportTargets.map((format) => (
-        <TbBtn
-          key={format}
-          title={format === "pdf" ? "输出 PDF（系统打印）" : `导出为 ${format.toUpperCase()}`}
-          disabled={exportState === "exporting"}
-          onClick={() => { void exportCurrent(format); }}
-        >
-          {format === "pdf" ? "输出 PDF" : `导出 ${format.toUpperCase()}`}
-        </TbBtn>
-      ))}
-      {exportMessage && <span className={`ed-rb-menu-state ${exportState}`} role="status">{exportMessage}</span>}
+      <div className="ed-rb-menu-col" style={{ minWidth: 132 }}>
+        {exportTargets.map((format) => (
+          <button
+            key={format}
+            type="button"
+            className="ed-rb-menu-item"
+            title={format === "pdf" ? "输出 PDF（系统打印预览）" : `导出为 ${format.toUpperCase()}`}
+            disabled={exportState === "exporting"}
+            onClick={(e) => {
+              e.currentTarget.closest("details")?.removeAttribute("open");
+              void exportCurrent(format);
+            }}
+          >
+            {format === "pdf" ? "输出 PDF" : `导出 ${format.toUpperCase()}`}
+          </button>
+        ))}
+        {exportMessage && <span className={`ed-rb-menu-state ${exportState}`} role="status">{exportMessage}</span>}
+      </div>
     </RibbonMenu>
   ) : null;
 
@@ -2990,6 +3069,42 @@ export function EditorToolbar({
     </>
   );
 
+  const toggleRibbonPin = () => {
+    if (ribbonPinned) {
+      setRibbonPinned(false);
+      setActiveRibbon(null);
+    } else {
+      setRibbonPinned(true);
+      setActiveRibbon((cur) => cur ?? lastRegularTabRef.current ?? "start");
+    }
+  };
+  const dynamicRibbonItems: Array<{ id: RibbonTab; label: string }> = [
+    { id: "table", label: "表格工具" },
+    { id: "pictureFormat", label: "图片格式" },
+    { id: "shapeFormat", label: "形状格式" },
+    { id: "chartFormat", label: "图表工具" },
+    { id: "mathFormat", label: "公式工具" },
+    { id: "functionPlot", label: "函数图像" },
+    { id: "visualDiagram", label: "图示工具" },
+    { id: "calloutFormat", label: "提示框" },
+    { id: "tocFormat", label: "目录工具" },
+    { id: "coverFormat", label: "封面页" },
+    { id: "codeBlockFormat", label: "代码块" },
+    { id: "headerFooter", label: "页眉页脚" },
+    { id: "pageNumberFormat", label: "页码格式" },
+  ];
+  const openDynamicRibbon = (tab: RibbonTab) => {
+    setColorPop(null);
+    if (tab === "headerFooter") {
+      enterHeaderFooterMode();
+      return;
+    }
+    if (tab === "pageNumberFormat") {
+      enterPageNumberMode();
+      return;
+    }
+    setActiveRibbon(tab);
+  };
   const ribbonTabs: Array<{ id: RibbonTab; label: string; contextual?: boolean }> = [
     { id: "start", label: "开始" },
     { id: "insert", label: "插入" },
@@ -2997,21 +3112,21 @@ export function EditorToolbar({
     ...(effectivePaper !== undefined ? [{ id: "references" as const, label: "引用" }] : []),
     { id: "review", label: "审阅" },
     { id: "view", label: "视图" },
-    ...(ribbonContext.inTable
+    ...(ribbonContext.inTable || activeRibbon === "table"
       ? [{ id: "table" as const, label: "表格工具", contextual: true }]
       : []),
-    ...(inImageCtx ? [{ id: "pictureFormat" as const, label: "图片格式", contextual: true }] : []),
-    ...(inFnPlotCtx ? [{ id: "functionPlot" as const, label: "函数图像", contextual: true }] : []),
-    ...(inVisualCtx ? [{ id: "visualDiagram" as const, label: "图示工具", contextual: true }] : []),
-    ...(inMathCtx ? [{ id: "mathFormat" as const, label: "公式工具", contextual: true }] : []),
-    ...(inCalloutCtx ? [{ id: "calloutFormat" as const, label: "提示框", contextual: true }] : []),
-    ...(inTocCtx ? [{ id: "tocFormat" as const, label: "目录工具", contextual: true }] : []),
-    ...(inCoverCtx ? [{ id: "coverFormat" as const, label: "封面页", contextual: true }] : []),
-    ...(inCodeBlockCtx ? [{ id: "codeBlockFormat" as const, label: "代码块", contextual: true }] : []),
-    ...(inShapeCtx ? [{ id: "shapeFormat" as const, label: "形状格式", contextual: true }] : []),
-    ...(inChartCtx ? [{ id: "chartFormat" as const, label: "图表工具", contextual: true }] : []),
-    ...(headerFooterMode ? [{ id: "headerFooter" as const, label: "页眉页脚", contextual: true }] : []),
-    ...(pageNumberMode ? [{ id: "pageNumberFormat" as const, label: "页码格式", contextual: true }] : []),
+    ...(inImageCtx || activeRibbon === "pictureFormat" ? [{ id: "pictureFormat" as const, label: "图片格式", contextual: true }] : []),
+    ...(inFnPlotCtx || activeRibbon === "functionPlot" ? [{ id: "functionPlot" as const, label: "函数图像", contextual: true }] : []),
+    ...(inVisualCtx || activeRibbon === "visualDiagram" ? [{ id: "visualDiagram" as const, label: "图示工具", contextual: true }] : []),
+    ...(inMathCtx || activeRibbon === "mathFormat" ? [{ id: "mathFormat" as const, label: "公式工具", contextual: true }] : []),
+    ...(inCalloutCtx || activeRibbon === "calloutFormat" ? [{ id: "calloutFormat" as const, label: "提示框", contextual: true }] : []),
+    ...(inTocCtx || activeRibbon === "tocFormat" ? [{ id: "tocFormat" as const, label: "目录工具", contextual: true }] : []),
+    ...(inCoverCtx || activeRibbon === "coverFormat" ? [{ id: "coverFormat" as const, label: "封面页", contextual: true }] : []),
+    ...(inCodeBlockCtx || activeRibbon === "codeBlockFormat" ? [{ id: "codeBlockFormat" as const, label: "代码块", contextual: true }] : []),
+    ...(inShapeCtx || activeRibbon === "shapeFormat" ? [{ id: "shapeFormat" as const, label: "形状格式", contextual: true }] : []),
+    ...(inChartCtx || activeRibbon === "chartFormat" ? [{ id: "chartFormat" as const, label: "图表工具", contextual: true }] : []),
+    ...(headerFooterMode || activeRibbon === "headerFooter" ? [{ id: "headerFooter" as const, label: "页眉页脚", contextual: true }] : []),
+    ...(pageNumberMode || activeRibbon === "pageNumberFormat" ? [{ id: "pageNumberFormat" as const, label: "页码格式", contextual: true }] : []),
     ...(activePanel ? [{ id: activePanel.id, label: activePanel.label, contextual: true }] : []),
   ];
   const showTextRibbon = isPlainText || isSourceView;
@@ -3152,15 +3267,7 @@ export function EditorToolbar({
               aria-label={ribbonPinned ? "取消固定工具栏" : "固定工具栏"}
               aria-pressed={ribbonPinned}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                if (ribbonPinned) {
-                  setRibbonPinned(false);
-                  setActiveRibbon(null);
-                } else {
-                  setRibbonPinned(true);
-                  setActiveRibbon((cur) => cur ?? lastRegularTabRef.current ?? "start");
-                }
-              }}
+              onClick={toggleRibbonPin}
             >
               <ToolIcon name="pin" size={13} />
             </button>
@@ -4572,7 +4679,58 @@ export function EditorToolbar({
                                 ))}
                               </div>
                             </RibbonMenu>
-                            <RibbonBigButton icon="textBox" label="文本框" title="插入浮动文本框" onClick={insertFloatingTextBox} />
+                            <RibbonMenu icon="textBox" label="文本框" title="插入文本框（横排 / 竖排）" big>
+                              <div className="ed-rb-menu-list" role="menu" aria-label="文本框方向">
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  title="插入浮动文本框"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    insertFloatingTextBox("lrTb");
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span>横向文本框</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  title="插入竖排文本框"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    insertFloatingTextBox("tbRl");
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span>竖排文本框（中文）</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  title="插入旋转 90° 文本框"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    insertFloatingTextBox("tbRlV");
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span>竖排文本框（旋转 90°）</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  title="插入旋转 270° 文本框"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    insertFloatingTextBox("btLr");
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                  }}
+                                >
+                                  <span>竖排文本框（旋转 270°）</span>
+                                </button>
+                              </div>
+                            </RibbonMenu>
                           </>
                         )}
                         <div className="ed-rb-stack">
@@ -5748,6 +5906,116 @@ export function EditorToolbar({
                         )}
                       </div>
                     </RibbonGroup>
+                    {onOpenExternal && (
+                      <RibbonGroup label="外部打开">
+                        <div className="ed-rb-row">
+                          <RibbonBigButton
+                            icon="openExternal"
+                            label="本地打开"
+                            title="使用本机推荐应用打开当前文档"
+                            disabled={localOpenState === "opening"}
+                            onClick={() => { void openExternalCurrent({ target: "auto" }); }}
+                          />
+                          <RibbonMenu
+                            icon="layers"
+                            label="打开方式"
+                            title="选择外部打开方式（默认应用 / 浏览器 / 其他本机工具 / 访达定位）"
+                            big
+                            onOpenChange={(open) => { if (open) void loadOpenApps(); }}
+                          >
+                            <div className="ed-rb-menu-list" role="menu" aria-label="外部打开方式">
+                              <button
+                                type="button"
+                                className="ed-rb-menu-item"
+                                disabled={localOpenState === "opening"}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => {
+                                  e.currentTarget.closest("details")?.removeAttribute("open");
+                                  void openExternalCurrent({ target: "default" });
+                                }}
+                              >
+                                <span className="ed-rb-menu-glyph"><ToolIcon name="openExternal" size={14} /></span>
+                                <span>默认应用打开</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="ed-rb-menu-item"
+                                disabled={!browserOpenSupported || localOpenState === "opening"}
+                                title={browserOpenSupported ? "使用系统默认浏览器打开" : "仅支持 HTML / PDF / 图片等浏览器可渲染格式"}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => {
+                                  e.currentTarget.closest("details")?.removeAttribute("open");
+                                  void openExternalCurrent({ target: "browser" });
+                                }}
+                              >
+                                <span className="ed-rb-menu-glyph"><ToolIcon name="link" size={14} /></span>
+                                <span>在浏览器中打开{!browserOpenSupported ? "（不支持）" : ""}</span>
+                              </button>
+                              <div className="ed-rb-menu-sep" role="separator" />
+                              <div className="ed-rb-menu-section-label">本机已安装应用</div>
+                              {openApps.length > 0 ? (
+                                openApps.map((app) => (
+                                  <button
+                                    key={app.id}
+                                    type="button"
+                                    className="ed-rb-menu-item"
+                                    disabled={localOpenState === "opening"}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={(e) => {
+                                      e.currentTarget.closest("details")?.removeAttribute("open");
+                                      void openExternalCurrent({ target: "app", appName: app.id });
+                                    }}
+                                  >
+                                    <span className="ed-rb-menu-glyph"><ToolIcon name="layers" size={14} /></span>
+                                    <span>用 {app.label} 打开</span>
+                                  </button>
+                                ))
+                              ) : (
+                                <span className="ed-rb-menu-state">
+                                  {openAppsLoaded ? "未检测到其他匹配应用" : "正在探测本机应用…"}
+                                </span>
+                              )}
+                              <div className="ed-rb-menu-sep" role="separator" />
+                              <button
+                                type="button"
+                                className="ed-rb-menu-item"
+                                disabled={localOpenState === "opening"}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={(e) => {
+                                  e.currentTarget.closest("details")?.removeAttribute("open");
+                                  void openExternalCurrent({ target: "reveal" });
+                                }}
+                              >
+                                <span className="ed-rb-menu-glyph"><ToolIcon name="folder" size={14} /></span>
+                                <span>在访达中显示</span>
+                              </button>
+                              {docPath && (
+                                <button
+                                  type="button"
+                                  className="ed-rb-menu-item"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    e.currentTarget.closest("details")?.removeAttribute("open");
+                                    void copyDocPath();
+                                  }}
+                                >
+                                  <span className="ed-rb-menu-glyph"><ToolIcon name="copy" size={14} /></span>
+                                  <span>复制文件路径</span>
+                                </button>
+                              )}
+                              {localOpenMessage && (
+                                <span
+                                  className={`ed-rb-menu-state${localOpenState === "error" ? " error" : localOpenState === "done" ? " success" : ""}`}
+                                  role="status"
+                                >
+                                  {localOpenMessage}
+                                </span>
+                              )}
+                            </div>
+                          </RibbonMenu>
+                        </div>
+                      </RibbonGroup>
+                    )}
                   </>
                 )}
 
@@ -5869,6 +6137,34 @@ export function EditorToolbar({
                         </div>
                       </RibbonMenu>
                     </RibbonGroup>
+                    <RibbonGroup label="工具栏">
+                      <RibbonBigButton
+                        icon="pin"
+                        label={ribbonPinned ? "取消固定" : "固定工具栏"}
+                        title={ribbonPinned ? "取消固定并收起工具栏" : "固定展开工具栏"}
+                        active={ribbonPinned}
+                        onClick={toggleRibbonPin}
+                      />
+                      <RibbonMenu icon="layers" label="动态工具栏" title="调出对象与上下文动态工具栏" big>
+                        <div className="ed-rb-menu-list ed-rb-menu-scroll" role="menu" aria-label="动态工具栏列表">
+                          {dynamicRibbonItems.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              className={"ed-rb-menu-item" + (activeRibbon === item.id ? " active" : "")}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                openDynamicRibbon(item.id);
+                                e.currentTarget.closest("details")?.removeAttribute("open");
+                              }}
+                            >
+                              <span className="ed-rb-menu-glyph">{activeRibbon === item.id ? "✓" : ""}</span>
+                              <span>{item.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </RibbonMenu>
+                    </RibbonGroup>
                     <RibbonGroup label="缩放">
                       <div className="ed-rb-stack">
                         <div className="ed-rb-row">
@@ -5886,6 +6182,7 @@ export function EditorToolbar({
                             </button>
                             <RibbonIconButton icon="zoomIn" title="放大视图" onClick={onZoomIn} />
                           </div>
+                          {pageNavControls}
                         </div>
                         <div className="ed-rb-row">
                           <RibbonIconButton
@@ -5920,7 +6217,6 @@ export function EditorToolbar({
                               />
                             </>
                           )}
-                          {pageNavMenu}
                         </div>
                       </div>
                     </RibbonGroup>

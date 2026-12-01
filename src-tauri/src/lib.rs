@@ -216,12 +216,14 @@ fn build_registry() -> CommandRegistry {
     reg.register("ws.compensate_create_document_preview_failure");
     reg.register("prv.preview");
     reg.register("prv.export");
+    reg.register("prv.print");
     reg.register("prv.media_src");
     reg.register("prv.open_component");
     reg.register("prv.open_html_preview");
     reg.register("prv.close_component");
     reg.register("prv.table_data");
     reg.register("prv.open_external");
+    reg.register("prv.list_open_apps");
     reg.register("prv.open_url");
     reg.register("fonts.list_fonts");
     reg.register("doc.create_draft");
@@ -408,12 +410,14 @@ fn dispatch(
             }
             "prv.preview" => route_preview(&request, &state, &app),
             "prv.export" => route_export(&request, &state),
+            "prv.print" => prv::routes::route_print(&app),
             "prv.media_src" => route_media_src(&request, &state, &app),
             "prv.open_component" => route_open_component(&request, &state, &app.state()),
             "prv.open_html_preview" => route_open_html_preview(&request, &state, &app.state()),
             "prv.close_component" => route_close_component(&request, &app.state()),
             "prv.table_data" => route_table_data(&request, &state),
             "prv.open_external" => route_open_external(&request, &state),
+            "prv.list_open_apps" => route_list_open_apps(&request, &state),
             "prv.open_url" => route_open_url(&request),
             "fonts.list_fonts" => route_list_fonts(),
             "doc.create_draft" => route_create_draft(&request, &state),

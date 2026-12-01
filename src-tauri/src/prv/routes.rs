@@ -31,18 +31,72 @@ pub(crate) fn route_preview(
     Ok(serde_json::json!({ "format": "pdf", "abs_path": pdf_path.to_string_lossy() }))
 }
 
-/// 路由 `prv.open_external`：以系统默认应用打开 workspace 内文件（只读查看，X-FORBID-004 守界）。
+/// 路由 `prv.open_external`：按目标策略外部打开 workspace 内文件（只读查看，X-FORBID-004 守界）。
 pub(crate) fn route_open_external(
     request: &CommandRequest,
     state: &AppState,
 ) -> Result<serde_json::Value, IpcError> {
     let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
     let (_, abs) = resolve_active(state, &rel_path)?;
-    let outcome = prv::open_external(&abs)?;
+    let target_raw = request
+        .params
+        .get("target")
+        .and_then(|v| v.as_str())
+        .unwrap_or("auto");
+    let app_name = request
+        .params
+        .get("appName")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let target = match target_raw {
+        "auto" | "" => prv::OpenExternalTarget::Auto,
+        "default" => prv::OpenExternalTarget::Default,
+        "browser" => prv::OpenExternalTarget::Browser,
+        "reveal" => prv::OpenExternalTarget::Reveal,
+        "app" => {
+            if app_name.trim().is_empty() {
+                return Err(IpcError::new(
+                    "PRV_APP_NAME_REQUIRED",
+                    "缺少目标应用名称",
+                    false,
+                    false,
+                ));
+            }
+            prv::OpenExternalTarget::App(app_name.trim())
+        }
+        _ => {
+            return Err(IpcError::new(
+                "PRV_INVALID_TARGET",
+                "不支持的外部打开方式",
+                false,
+                false,
+            ));
+        }
+    };
+    let outcome = prv::open_external_with_target(&abs, target)?;
     Ok(serde_json::json!({
         "opened": true,
         "mode": outcome.mode,
         "app": outcome.app,
+    }))
+}
+
+/// 路由 `prv.list_open_apps`：只读探测本机可用于打开该 workspace 文件的已安装应用（X-FORBID-004 守界）。
+pub(crate) fn route_list_open_apps(
+    request: &CommandRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, IpcError> {
+    let rel_path = str_param(request, "relPath", "WS_REL_PATH_REQUIRED")?;
+    let (_, abs) = resolve_active(state, &rel_path)?;
+    let ext_lower = abs
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let apps = prv::list_open_apps(&abs)?;
+    Ok(serde_json::json!({
+        "apps": apps,
+        "browserSupported": prv::is_browser_openable_ext(&ext_lower),
     }))
 }
 
@@ -104,6 +158,25 @@ pub(crate) fn route_table_data(
     }
     let (sheets, truncated) = doc::table_preview::xlsx_to_sheets(&abs)?;
     Ok(serde_json::json!({ "sheets": sheets, "truncated": truncated }))
+}
+
+/// 路由 `prv.print`：调起 macOS/系统原生 WebView 打印预览对话框（支持「存储为 PDF」，无需实体打印机）。
+/// macOS WKWebView 中前端直接调 `window.print()` 默认无响应，必须经 Tauri 2 `WebviewWindow::print()` 触发。
+pub(crate) fn route_print(app: &tauri::AppHandle) -> Result<serde_json::Value, IpcError> {
+    use tauri::Manager;
+    let win = app
+        .get_webview_window("main")
+        .or_else(|| app.webview_windows().into_values().next())
+        .ok_or_else(|| IpcError::new("PRV_PRINT_NO_WINDOW", "找不到可打印的主窗口", false, false))?;
+    win.print().map_err(|e| {
+        IpcError::new(
+            "PRV_PRINT_FAILED",
+            &format!("调起系统打印预览失败: {e}"),
+            true,
+            false,
+        )
+    })?;
+    Ok(serde_json::json!({ "opened": true }))
 }
 
 /// 路由 `prv.export`：源文档导出为目标格式，落点 = 同目录同名换扩展（workspace 内，守界 X-FORBID-004）。
