@@ -115,7 +115,13 @@ export async function parseDocxOffThread(bytes: Uint8Array): Promise<ParsedDocxR
     parseDocxStats.worker += 1;
     return response.parsed;
   }
-  // Worker crashed or errored: retry cleanly inline with the caller's intact `bytes`.
+  const isWorkerTransportFailure =
+    response.error === "PRV_DOCX_WORKER_CRASHED" ||
+    response.error === "PRV_DOCX_WORKER_POST_FAILED";
+  if (!isWorkerTransportFailure) {
+    throw new Error(response.error || "PRV_DOCX_PARSE_FAILED");
+  }
+  // Worker crashed or post failed: retry cleanly inline with the caller's intact `bytes`.
   parseDocxStats.inline += 1;
   return parseDocx(bytes);
 }

@@ -3,7 +3,14 @@ const { webcrypto } = await import("node:" + "crypto");
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import JSZip from "jszip";
-import { PrvToolbar, canCreateDraft, draftPathForNativeDocx, draftPathForNativePreview } from "./PrvToolbar";
+import {
+  PrvToolbar,
+  canCreateDraft,
+  draftPathForNativeDocx,
+  draftPathForNativePreview,
+  formatPreviewBadge,
+  getPreviewToolbarCapabilities,
+} from "./PrvToolbar";
 import { PrvPanel } from "./PrvPanel";
 import * as prvService from "../../services/prvService";
 import * as docService from "../../services/docService";
@@ -203,7 +210,7 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     onEnterEdit: vi.fn(),
   };
 
-  it("所有预览统一只读徽标；不提供导出/打印/关闭", () => {
+  it("所有预览统一只读眼睛图标徽标与悬浮提示；不提供关闭按钮", () => {
     for (const [mode, path] of [
       ["docx", "note.docx"],
       ["pdf", "note.pdf"],
@@ -216,9 +223,9 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
       const { unmount } = render(<PrvToolbar mode={mode} path={path} {...base} />);
       const badge = screen.getByTitle("只读预览，绝不改写源文件");
       expect(badge.className).toContain("prv-readonly-badge");
-      expect(badge.textContent).toBe("只读预览");
-      expect(screen.queryByTitle("导出文档")).toBeNull();
-      expect(screen.queryByTitle("打印")).toBeNull();
+      expect(badge.getAttribute("aria-label")).toBe("只读预览");
+      expect(badge.querySelector("svg")).toBeTruthy();
+      expect(badge.textContent?.trim()).toBe("");
       expect(screen.queryByText("关闭")).toBeNull();
       unmount();
     }
@@ -324,6 +331,99 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(screen.getByTitle("在本地应用中打开")).toBeTruthy();
     fireEvent.click(screen.getByTitle("在本地应用中打开"));
     expect(onOpenExternal).toHaveBeenCalledOnce();
+  });
+
+  it("三段式工具栏：展示格式徽标/文件名、支持缩放预设菜单、页码导航、打印/格式转换与刷新/旋转回调", () => {
+    const onZoomChange = vi.fn();
+    const onPrev = vi.fn();
+    const onNext = vi.fn();
+    const onFitView = vi.fn();
+    const onRotate = vi.fn();
+    const onReload = vi.fn();
+    const onPrint = vi.fn();
+    const onExport = vi.fn();
+
+    expect(formatPreviewBadge("docx", "docs/report.docx")).toBe("DOCX");
+    expect(formatPreviewBadge("table", "data/budget.xlsx")).toBe("XLSX");
+    expect(getPreviewToolbarCapabilities("image", "img/a.png")).toEqual({
+      canZoom: true,
+      canRotate: true,
+      canPrint: true,
+      exportFormats: [],
+      canCreateDraft: false,
+      fitLabel: "适应窗口",
+    });
+    expect(getPreviewToolbarCapabilities("pdf", "docs/a.pdf")).toEqual({
+      canZoom: false,
+      canRotate: false,
+      canPrint: true,
+      exportFormats: [],
+      canCreateDraft: false,
+      fitLabel: null,
+    });
+    expect(getPreviewToolbarCapabilities("docx", "docs/a.docx")).toEqual({
+      canZoom: true,
+      canRotate: false,
+      canPrint: true,
+      exportFormats: ["html", "md", "txt"],
+      canCreateDraft: true,
+      fitLabel: "适应页宽",
+    });
+    expect(getPreviewToolbarCapabilities("video", "media/a.mp4").canPrint).toBe(false);
+
+    const { container, unmount } = render(
+      <PrvToolbar
+        mode="docx"
+        path="docs/annual_report.docx"
+        zoom={1}
+        pageNav={{ currentPage: 2, totalPages: 5, onPrev, onNext }}
+        onZoomChange={onZoomChange}
+        onFitView={onFitView}
+        onReload={onReload}
+        onPrint={onPrint}
+        onExport={onExport}
+        onEnterEdit={base.onEnterEdit}
+      />,
+    );
+    expect(screen.getByTestId("prv-format-badge").textContent).toBe("DOCX");
+    expect(screen.getByTitle("docs/annual_report.docx").textContent).toBe("annual_report.docx");
+    expect(screen.getByTestId("prv-toolbar-page").textContent).toBe("2 / 5");
+
+    fireEvent.click(screen.getByTitle("上一页"));
+    expect(onPrev).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTitle("下一页"));
+    expect(onNext).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByText("150%"));
+    expect(onZoomChange).toHaveBeenCalledWith(1.5);
+    fireEvent.click(screen.getByTitle("适应页宽"));
+    expect(onFitView).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTitle("重新加载预览"));
+    expect(onReload).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTitle("打印"));
+    expect(onPrint).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByText("Markdown"));
+    expect(onExport).toHaveBeenCalledWith("md");
+    expect(container.querySelectorAll("input, textarea, [contenteditable='true']").length).toBe(0);
+    unmount();
+
+    render(
+      <PrvToolbar
+        mode="image"
+        path="images/diagram.png"
+        zoom={1}
+        onZoomChange={onZoomChange}
+        onRotate={onRotate}
+        onPrint={onPrint}
+        onEnterEdit={base.onEnterEdit}
+      />,
+    );
+    fireEvent.click(screen.getByTitle("向左旋转 90°"));
+    expect(onRotate).toHaveBeenCalledWith(-90);
+    fireEvent.click(screen.getByTitle("向右旋转 90°"));
+    expect(onRotate).toHaveBeenCalledWith(90);
+    expect(screen.getByTitle("打印")).toBeTruthy();
+    expect(screen.queryByTitle("格式转换（输出到当前工作区）")).toBeNull();
   });
 });
 
@@ -579,18 +679,41 @@ describe("PrvPanel · 图片、音视频与文档预览分流（PRV-VIEW）", ()
     vi.restoreAllMocks();
   });
 
-  it("图片格式（png/jpg/webp/svg等）走 mediaSrc 授权并挂载 img.prv-image", async () => {
+  it("图片格式（png/jpg/webp/svg等）走 mediaSrc 授权并挂载 img.prv-image，支持视图旋转、适应窗口与快捷键缩放", async () => {
     const mediaSpy = vi.spyOn(prvService, "mediaSrc").mockResolvedValue("asset://localhost/ws/photo.png");
     const previewSpy = vi.spyOn(prvService, "previewDoc");
 
     const { container } = render(<PrvPanel path="images/photo.png" />);
-    await waitFor(() => {
-      const img = container.querySelector("img.prv-image") as HTMLImageElement;
-      expect(img).toBeTruthy();
-      expect(img.getAttribute("src")).toBe("asset://localhost/ws/photo.png");
+    const img = await waitFor(() => {
+      const el = container.querySelector("img.prv-image") as HTMLImageElement;
+      expect(el).toBeTruthy();
+      expect(el.getAttribute("src")).toBe("asset://localhost/ws/photo.png");
+      return el;
     });
     expect(mediaSpy).toHaveBeenCalledWith("images/photo.png");
     expect(previewSpy).not.toHaveBeenCalled();
+
+    // 视图旋转 90°（纯 CSS 视图态，不改原图）
+    fireEvent.click(screen.getByTitle("向右旋转 90°"));
+    expect(img.getAttribute("data-rotation")).toBe("90");
+    expect(img.style.transform).toContain("rotate(90deg)");
+
+    // 适应窗口切换
+    expect(img.className).toContain("is-fit");
+    fireEvent.click(screen.getByTitle("适应窗口"));
+    expect(img.className).toContain("is-actual");
+
+    // 键盘 Cmd/Ctrl + = 放大与 Cmd/Ctrl + 0 重置
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    expect(screen.getByTitle("缩放比例（当前 110%）")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "0", ctrlKey: true });
+    expect(screen.getByTitle("缩放比例（当前 100%）")).toBeTruthy();
+
+    // 重新加载预览再次调用 mediaSrc
+    fireEvent.click(screen.getByTitle("重新加载预览"));
+    await waitFor(() => {
+      expect(mediaSpy).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("视频格式（mp4/mov/webm等）走 mediaSrc 授权并挂载 video.prv-media", async () => {
@@ -954,7 +1077,27 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
       expect(recovered.blocks.length).toBeGreaterThanOrEqual(1);
       expect(parseDocxStats.inline).toBe(fallbackBefore + 1);
 
-      // 4. DOCX 2.0 Phase 1：统一 src/docxEngine 入口与 summarizeDocxModel 摘要验证
+      // 4. Worker 返回确定性解析错误时直接拒绝，不再阻塞主线程重复解析
+      _setDocxParseWorkerFactoryForTest(() => {
+        const errorWorker: import("./docxParseOffThread").DocxParseWorkerLike = {
+          onmessage: null,
+          onerror: null,
+          postMessage(msg) {
+            queueMicrotask(() => {
+              errorWorker.onmessage?.({
+                data: { id: msg.id, ok: false, error: "CORRUPT_DOCX_XML" },
+              } as MessageEvent);
+            });
+          },
+          terminate: vi.fn(),
+        };
+        return errorWorker;
+      });
+      const inlineBeforeErr = parseDocxStats.inline;
+      await expect(parseDocxOffThread(blankBytes)).rejects.toThrow("CORRUPT_DOCX_XML");
+      expect(parseDocxStats.inline).toBe(inlineBeforeErr);
+
+      // 5. DOCX 2.0 Phase 1：统一 src/docxEngine 入口与 summarizeDocxModel 摘要验证
       const summary = summarizeDocxModel(recovered);
       expect(summary.totalBlocks).toBe(recovered.blocks.length);
       expect(summary.paragraphs).toBeGreaterThanOrEqual(1);
@@ -962,6 +1105,89 @@ describe("DocxPreview / PrvPanel · 状态横幅与文档事件联动", () => {
     } finally {
       _setDocxParseWorkerFactoryForTest(null);
     }
+  });
+
+  // covers: BR-PRV-DATA-001, BR-PRV-DATA-002
+  it("DocxPreview 正确呈现表格 colSpan+vMerge 网格对齐、单元格竖排、右对齐/间距、着重号与脚注点击联动", async () => {
+    const baseBytes = await buildBlankDocx();
+    const zip = await JSZip.loadAsync(baseBytes);
+    const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+    zip.file(
+      "word/footnotes.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<w:footnotes xmlns:w="${NS_W}">` +
+        `<w:footnote w:id="1"><w:p><w:r><w:t>这是第一条脚注说明</w:t></w:r></w:p></w:footnote>` +
+        `</w:footnotes>`,
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+        `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>` +
+        `</Relationships>`,
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<w:document xmlns:w="${NS_W}" xmlns:r="${NS_R}"><w:body>` +
+        `<w:p><w:r><w:rPr><w:em w:val="dot"/></w:rPr><w:t>重点强调</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>` +
+        `<w:tbl>` +
+        `<w:tblPr><w:tblW w:w="4000" w:type="pct"/><w:jc w:val="right"/><w:tblCellSpacing w:w="60" w:type="dxa"/></w:tblPr>` +
+        `<w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>` +
+        `<w:tr>` +
+        `<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>跨两列表头</w:t></w:r></w:p></w:tc>` +
+        `<w:tc><w:tcPr><w:vMerge w:val="restart"/><w:textDirection w:val="tbRl"/></w:tcPr><w:p><w:r><w:t>竖排合并</w:t></w:r></w:p></w:tc>` +
+        `</w:tr>` +
+        `<w:tr>` +
+        `<w:tc><w:p><w:r><w:t>左一</w:t></w:r></w:p></w:tc>` +
+        `<w:tc><w:p><w:r><w:t>左二</w:t></w:r></w:p></w:tc>` +
+        `<w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>` +
+        `</w:tr>` +
+        `</w:tbl>` +
+        `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>` +
+        `</w:body></w:document>`,
+    );
+    const bytes = await zip.generateAsync({ type: "uint8array" });
+
+    mockDocxGeometry();
+    const { container } = render(
+      <DocxPreview path="rich_features.docx" zoom={1} customBytesLoader={async () => bytes} />,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("docx-paper-sheet").textContent).toContain("竖排合并");
+    });
+
+    const paper = screen.getByTestId("docx-paper-sheet");
+    // 1. 表格右对齐与 cellSpacing (separate)
+    const table = paper.querySelector("table.docx-table") as HTMLTableElement;
+    expect(table).toBeTruthy();
+    expect(table.style.marginLeft).toBe("auto");
+    expect(table.style.borderCollapse).toBe("separate");
+
+    // 2. colSpan=2 之后第 3 网格列的 vMerge 正确计算 rowSpan=2 且带有竖排标记
+    const verticalCell = paper.querySelector('td[data-text-direction="tbRl"]') as HTMLTableCellElement;
+    expect(verticalCell).toBeTruthy();
+    expect(verticalCell.rowSpan).toBe(2);
+    expect(verticalCell.style.writingMode).toBe("vertical-rl");
+
+    // 3. 着重号样式落地
+    const emSpan = Array.from(paper.querySelectorAll("span")).find((el) => el.textContent === "重点强调") as HTMLElement;
+    expect(emSpan).toBeTruthy();
+    expect(emSpan.style.textEmphasisStyle || emSpan.style.getPropertyValue("-webkit-text-emphasis-style")).toContain("dot");
+
+    // 4. 点击脚注上标展开并高亮对应脚注
+    const noteRef = paper.querySelector('[data-docx-note-id="1"]') as HTMLElement;
+    expect(noteRef).toBeTruthy();
+    fireEvent.click(noteRef);
+    const drawer = await waitFor(() => screen.getByTestId("docx-notes-drawer"));
+    expect(drawer.textContent).toContain("这是第一条脚注说明");
+    const activeNote = drawer.querySelector('[data-note-key="footnote:1"]') as HTMLElement;
+    expect(activeNote).toBeTruthy();
+    expect(activeNote.style.backgroundColor).toBeTruthy();
+    expect(container.querySelectorAll("input, textarea, [contenteditable='true']").length).toBe(0);
   });
 
   // covers: BR-PRV-DATA-002

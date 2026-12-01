@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { previewDoc, mediaSrc, openExternal } from "../../services/prvService";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { previewDoc, mediaSrc, openExternal, exportDoc } from "../../services/prvService";
+import { loadDocs } from "../../services/wsService";
 import { TablePreview } from "./TablePreview";
 import { isTableFile } from "../../services/tableData";
-import { PptxPreview } from "./PptxPreview";
+import { PptxPreview, type PptxPreviewToolbarState } from "./PptxPreview";
 import { isPptxFile } from "./pptxEngineBridge";
-import { DocxPreview } from "./DocxPreview";
-import { isDocxPreviewFile } from "./docxEngineBridge";
-import { PrvToolbar } from "./PrvToolbar";
-import { invalidateDocxPreviewCache } from "./docxEngineBridge";
+import { DocxPreview, type DocxPreviewToolbarState } from "./DocxPreview";
+import { isDocxPreviewFile, invalidateDocxPreviewCache } from "./docxEngineBridge";
+import { PrvToolbar, type PreviewExportFormat, type PreviewToolbarPageNav } from "./PrvToolbar";
+import { TbBtn } from "../ed/edToolbarParts";
 import { openNativeDraft } from "../../services/edDraft";
 import { ZOOM, stepZoom, clampZoom } from "../ed/zoom";
 
@@ -56,14 +57,48 @@ export function PrvPanel({ path }: { path: string }) {
   const [errMsg, setErrMsg] = useState("");
   const [zoom, setZoom] = useState<number>(ZOOM.default);
   const [docReloadKey, setDocReloadKey] = useState(0);
+  const [rotation, setRotation] = useState(0);
+  const [imageFit, setImageFit] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [docxToolbar, setDocxToolbar] = useState<DocxPreviewToolbarState | null>(null);
+  const [pptxToolbar, setPptxToolbar] = useState<PptxPreviewToolbarState | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+  const noticeTimerRef = useRef<number | null>(null);
 
-  // 鼠标/触控板缩放适配（image/table 视图态，PRV-PREVIEW-OPT-01 追加）：
+  const showNotice = useCallback((msg: string) => {
+    setStatusNotice(msg);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setStatusNotice(null);
+      noticeTimerRef.current = null;
+    }, 5000);
+  }, []);
+
+  useEffect(() => () => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+  }, []);
+
+  useEffect(() => {
+    setRotation(0);
+    setImageFit(true);
+    setZoom(ZOOM.default);
+    setStatusNotice(null);
+    setDocxToolbar(null);
+    setPptxToolbar(null);
+  }, [path]);
+
+  // 鼠标/触控板缩放 + 键盘缩放快捷键（image/table/pptx/docx 纯视图态）：
   // - Ctrl/Cmd + 滚轮 → 步进缩放（普通滚轮留给滚动，不拦截）；
+  // - Ctrl/Cmd + = / - / 0 → 放大 / 缩小 / 重置 100%；
   // - 触控板捏合 → WebKit gesture 事件（scale 相对手势起始基线）。
-  // 只作用于 CSS zoom 视图态（--prv-zoom），无文档模型变更、无脏态（BR-PRV-DATA-001）。
+  // 只作用于视图态，无文档模型变更、无脏态（BR-PRV-DATA-001）。
   // pdf 模式不在此列：iframe 内 WKWebView 原生查看器自持缩放（悬浮条 + 原生捏合）。
   useEffect(() => {
     if (mode !== "image" && mode !== "table" && mode !== "pptx" && mode !== "docx") return;
@@ -72,7 +107,27 @@ export function PrvPanel({ path }: { path: string }) {
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
+      if (mode === "image") setImageFit(false);
       setZoom((z) => stepZoom(z, event.deltaY < 0 ? ZOOM.step : -ZOOM.step));
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (event.key === "=" || event.key === "+") {
+        event.preventDefault();
+        if (mode === "image") setImageFit(false);
+        setZoom((z) => stepZoom(z, ZOOM.step));
+      } else if (event.key === "-") {
+        event.preventDefault();
+        if (mode === "image") setImageFit(false);
+        setZoom((z) => stepZoom(z, -ZOOM.step));
+      } else if (event.key === "0") {
+        event.preventDefault();
+        setZoom(ZOOM.default);
+      }
     };
     let base = zoomRef.current;
     const onGestureStart = () => {
@@ -81,15 +136,18 @@ export function PrvPanel({ path }: { path: string }) {
     const onGestureChange = (event: Event) => {
       const scale = (event as unknown as { scale?: number }).scale;
       if (typeof scale !== "number" || !Number.isFinite(scale)) return;
+      if (mode === "image") setImageFit(false);
       setZoom(clampZoom(base * scale));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("gesturestart", onGestureStart);
     el.addEventListener("gesturechange", onGestureChange);
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("gesturestart", onGestureStart);
       el.removeEventListener("gesturechange", onGestureChange);
+      window.removeEventListener("keydown", onKeyDown);
     };
   }, [mode]);
 
@@ -129,6 +187,50 @@ export function PrvPanel({ path }: { path: string }) {
     }
   };
 
+  const handleReload = useCallback(() => {
+    if (mode === "docx") {
+      invalidateDocxPreviewCache(path);
+    }
+    setErrMsg("");
+    setDocReloadKey((k) => k + 1);
+  }, [mode, path]);
+
+  const handleZoomChange = useCallback(
+    (nextZoom: number) => {
+      if (mode === "image") setImageFit(false);
+      setZoom(nextZoom);
+    },
+    [mode],
+  );
+
+  const handleRotate = useCallback((deltaDeg: -90 | 90) => {
+    setRotation((deg) => (deg + deltaDeg + 360) % 360);
+  }, []);
+
+  const handlePrint = useCallback(() => {
+    if (typeof window !== "undefined" && typeof window.print === "function") {
+      window.print();
+    }
+  }, []);
+
+  const handleExport = useCallback(
+    async (format: PreviewExportFormat) => {
+      if (exporting) return;
+      setExporting(true);
+      try {
+        const dest = await exportDoc(path, format);
+        await loadDocs().catch(() => {});
+        showNotice(`已转换：${dest}`);
+      } catch (e) {
+        const err = e as { code?: string; message?: string };
+        showNotice(`转换失败：${err?.message ?? String(e)}`);
+      } finally {
+        setExporting(false);
+      }
+    },
+    [exporting, path, showNotice],
+  );
+
   useEffect(() => {
     let alive = true;
     if (mode === "table" || mode === "pptx" || mode === "docx") return; // 表格、PPTX 与 DOCX 预览由各自组件自管数据加载
@@ -159,7 +261,69 @@ export function PrvPanel({ path }: { path: string }) {
     return () => {
       alive = false;
     };
-  }, [path, mode]);
+  }, [path, mode, docReloadKey]);
+
+  const pageNav: PreviewToolbarPageNav | null =
+    mode === "docx" && docxToolbar
+      ? {
+          currentPage: docxToolbar.currentPage,
+          totalPages: docxToolbar.totalPages,
+          onPrev: docxToolbar.onPrev,
+          onNext: docxToolbar.onNext,
+        }
+      : mode === "pptx" && pptxToolbar
+        ? {
+            currentPage: pptxToolbar.currentPage,
+            totalPages: pptxToolbar.totalPages,
+            onPrev: pptxToolbar.onPrev,
+            onNext: pptxToolbar.onNext,
+          }
+        : null;
+
+  const onFitView =
+    mode === "docx" && docxToolbar
+      ? docxToolbar.onFitWidth
+      : mode === "image"
+        ? () => {
+            setImageFit((prev) => {
+              const next = !prev;
+              if (next) setZoom(ZOOM.default);
+              return next;
+            });
+          }
+        : undefined;
+
+  const extraActions =
+    mode === "docx" && docxToolbar && (docxToolbar.commentCount > 0 || docxToolbar.noteCount > 0) ? (
+      <>
+        {docxToolbar.commentCount > 0 && (
+          <TbBtn
+            title="切换文档批注面板"
+            active={docxToolbar.commentsOpen}
+            onClick={docxToolbar.onToggleComments}
+          >
+            <span className="prv-tb-btn-text">批注 ({docxToolbar.commentCount})</span>
+          </TbBtn>
+        )}
+        {docxToolbar.noteCount > 0 && (
+          <TbBtn
+            title="切换文档脚注与尾注面板"
+            active={docxToolbar.notesOpen}
+            onClick={docxToolbar.onToggleNotes}
+          >
+            <span className="prv-tb-btn-text">脚注 ({docxToolbar.noteCount})</span>
+          </TbBtn>
+        )}
+      </>
+    ) : mode === "pptx" && pptxToolbar?.hasNotes ? (
+      <TbBtn
+        title={pptxToolbar.showNotes ? "隐藏演讲者备注" : "查看演讲者备注"}
+        active={pptxToolbar.showNotes}
+        onClick={pptxToolbar.onToggleNotes}
+      >
+        <span className="prv-tb-btn-text">{pptxToolbar.showNotes ? "隐藏备注" : "备注"}</span>
+      </TbBtn>
+    ) : null;
 
   const name = path.split("/").pop();
   return (
@@ -168,7 +332,18 @@ export function PrvPanel({ path }: { path: string }) {
         mode={mode}
         path={path}
         zoom={zoom}
-        onZoomChange={setZoom}
+        status={status}
+        statusNotice={statusNotice}
+        pageNav={pageNav}
+        fitActive={mode === "image" ? imageFit : false}
+        exporting={exporting}
+        extraActions={extraActions}
+        onZoomChange={handleZoomChange}
+        onFitView={onFitView}
+        onRotate={mode === "image" ? handleRotate : undefined}
+        onReload={handleReload}
+        onPrint={handlePrint}
+        onExport={(fmt) => void handleExport(fmt)}
         onEnterEdit={() => void enterEdit()}
         onOpenExternal={() => void openLocal()}
       />
@@ -177,8 +352,16 @@ export function PrvPanel({ path }: { path: string }) {
         className="prv-body"
         style={{ "--prv-zoom": mode === "pptx" || mode === "docx" ? "1" : String(zoom) } as React.CSSProperties}
       >
-        {mode === "table" && status !== "error" && <TablePreview path={path} />}
-        {mode === "pptx" && <PptxPreview path={path} zoom={zoom} onStatusChange={setStatus} />}
+        {mode === "table" && status !== "error" && <TablePreview key={`${path}:${docReloadKey}`} path={path} />}
+        {mode === "pptx" && (
+          <PptxPreview
+            path={path}
+            zoom={zoom}
+            reloadKey={docReloadKey}
+            onStatusChange={setStatus}
+            onToolbarSync={setPptxToolbar}
+          />
+        )}
         {mode === "docx" && (
           <DocxPreview
             path={path}
@@ -186,6 +369,7 @@ export function PrvPanel({ path }: { path: string }) {
             reloadKey={docReloadKey}
             onZoomChange={setZoom}
             onStatusChange={setStatus}
+            onToolbarSync={setDocxToolbar}
           />
         )}
         {mode !== "table" && mode !== "pptx" && mode !== "docx" && status === "loading" && (
@@ -223,9 +407,11 @@ export function PrvPanel({ path }: { path: string }) {
         )}
         {status === "ready" && url && mode === "image" && (
           <img
-            className="prv-media prv-image"
+            className={`prv-media prv-image${imageFit ? " is-fit" : " is-actual"}`}
             src={url}
             alt={name}
+            data-rotation={rotation}
+            style={rotation ? { transform: `rotate(${rotation}deg)` } : undefined}
             onError={() => {
               setErrMsg("图片加载失败或格式不受支持，请使用「本地打开」查看");
               setStatus("error");

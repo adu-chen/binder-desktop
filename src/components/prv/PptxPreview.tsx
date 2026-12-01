@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
-import { isNativeDraftablePreview, openNativeDraft } from "../../services/edDraft";
 import {
   loadPptxPreviewDeck,
   type PptxPreviewDeck,
 } from "./pptxEngineBridge";
 import { emuToPx, PptxSlideView } from "./pptxSlideRenderer";
+
+export interface PptxPreviewToolbarState {
+  currentPage: number;
+  totalPages: number;
+  onPrev: () => void;
+  onNext: () => void;
+  hasNotes: boolean;
+  showNotes: boolean;
+  onToggleNotes: () => void;
+}
 
 /**
  * PRV-VIEW · BR-PRV-DATA-001, BR-PRV-DATA-002
@@ -18,13 +27,17 @@ import { emuToPx, PptxSlideView } from "./pptxSlideRenderer";
 export function PptxPreview({
   path,
   zoom = 1,
+  reloadKey = 0,
   customBytesLoader,
   onStatusChange,
+  onToolbarSync,
 }: {
   path: string;
   zoom?: number;
+  reloadKey?: number;
   customBytesLoader?: (relPath: string) => Promise<Uint8Array>;
   onStatusChange?: (status: "loading" | "ready" | "error", errorMsg?: string) => void;
+  onToolbarSync?: (state: PptxPreviewToolbarState | null) => void;
 }) {
   const [data, setData] = useState<PptxPreviewDeck | null>(null);
   const [active, setActive] = useState(0);
@@ -112,7 +125,7 @@ export function PptxPreview({
       releaseFonts?.();
       releaseFonts = null;
     };
-  }, [path, customBytesLoader]);
+  }, [path, reloadKey, customBytesLoader]);
 
   // Observe viewport container width for responsive fit
   useEffect(() => {
@@ -194,6 +207,36 @@ export function PptxPreview({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [status, data, active]);
+
+  const jumpToSlideRef = useRef(jumpToSlide);
+  jumpToSlideRef.current = jumpToSlide;
+  const toolbarSyncRef = useRef(onToolbarSync);
+  toolbarSyncRef.current = onToolbarSync;
+  const totalSlides = data?.deck.slides.length ?? 0;
+  const hasAnyNotesState = Boolean(data?.notesBySlide.some((n) => n && n.trim().length > 0));
+
+  useEffect(() => {
+    const sync = toolbarSyncRef.current;
+    if (!sync) return;
+    if (status !== "ready" || !data || totalSlides === 0) {
+      sync(null);
+      return;
+    }
+    const clamped = Math.min(active, totalSlides - 1);
+    sync({
+      currentPage: clamped + 1,
+      totalPages: totalSlides,
+      onPrev: () => jumpToSlideRef.current(Math.max(0, clamped - 1)),
+      onNext: () => jumpToSlideRef.current(Math.min(totalSlides - 1, clamped + 1)),
+      hasNotes: hasAnyNotesState,
+      showNotes,
+      onToggleNotes: () => setShowNotes((v) => !v),
+    });
+  }, [status, data, active, totalSlides, hasAnyNotesState, showNotes]);
+
+  useEffect(() => () => {
+    toolbarSyncRef.current?.(null);
+  }, []);
 
   if (status === "loading") {
     return <p className="muted pptxpreview-hint">解析演示文稿中…</p>;
@@ -291,19 +334,6 @@ export function PptxPreview({
               onClick={() => setShowNotes((v) => !v)}
             >
               {showNotes ? "隐藏备注" : "查看备注"}
-            </button>
-          )}
-          {isNativeDraftablePreview(path) && /\.pptx$/i.test(path) && (
-            <button
-              type="button"
-              className="pptxpreview-nav-btn"
-              data-testid="pptx-preview-edit-draft-btn"
-              title="派生可编辑 BPptx 草稿（原始 .pptx 保持只读）"
-              onClick={() => {
-                void openNativeDraft(path).catch(() => {});
-              }}
-            >
-              编辑草稿
             </button>
           )}
         </div>

@@ -21,14 +21,16 @@ export function previewMetadata(
     rid: string | undefined,
     previous: HeaderFooterContent | null,
     fallback?: HfPartInfo | null,
+    fallbackKey = "default",
+    fallbackWatermark: string | null = null,
   ): HeaderFooterContent | null => {
     const part = rid ? parsed.hfParts?.[rid] : fallback;
     return rid || fallback
       ? {
-          part: rid ?? "default",
+          part: rid ?? fallbackKey,
           text: part?.text ?? "",
           pageNumber: part?.hasPageNumber ?? false,
-          watermark: rid ? watermarks.get(rid) ?? null : null,
+          watermark: rid ? watermarks.get(rid) ?? null : fallbackWatermark,
         }
       : previous;
   };
@@ -48,46 +50,55 @@ export function previewMetadata(
         default: resolve(
           s.headerRefs.default,
           headers.default,
-          i === 0 && parsed.headerText
+          i === 0 && (parsed.headerText || parsed.headerParas?.length || parsed.headerImages?.length || parsed.watermarkText)
             ? {
-                text: parsed.headerText,
+                text: parsed.headerText ?? "",
                 hasPageNumber: parsed.headerHasPageNumber ?? false,
                 paras: parsed.headerParas ?? [],
+                images: parsed.headerImages ?? undefined,
               }
             : null,
+          "__default_header__",
+          i === 0 ? parsed.watermarkText ?? null : null,
         ),
         first: resolve(
           s.headerRefs.first,
           headers.first,
           i === 0 ? parsed.headerFirst : null,
+          "__first_header__",
         ),
         even: resolve(
           s.headerRefs.even,
           headers.even,
           i === 0 ? parsed.headerEven : null,
+          "__even_header__",
         ),
       };
       footers = {
         default: resolve(
           s.footerRefs.default,
           footers.default,
-          i === 0 && parsed.footerText
+          i === 0 && (parsed.footerText || parsed.footerParas?.length || parsed.footerImages?.length)
             ? {
-                text: parsed.footerText,
+                text: parsed.footerText ?? "",
                 hasPageNumber: parsed.footerHasPageNumber ?? false,
                 paras: parsed.footerParas ?? [],
+                images: parsed.footerImages ?? undefined,
               }
             : null,
+          "__default_footer__",
         ),
         first: resolve(
           s.footerRefs.first,
           footers.first,
           i === 0 ? parsed.footerFirst : null,
+          "__first_footer__",
         ),
         even: resolve(
           s.footerRefs.even,
           footers.even,
           i === 0 ? parsed.footerEven : null,
+          "__even_footer__",
         ),
       };
       return {
@@ -154,10 +165,13 @@ export function measurePreviewPages(
     throw new Error("DOC_LAYOUT_MEASUREMENT_EMPTY: 未取得正文行盒");
   assignSections(measured.blocks, doc.sections);
 
+  const blockByIndex = new Map<number, Block>();
+  renderedBlocks.forEach((b, i) => {
+    blockByIndex.set(b.docxIndex ?? i, b);
+  });
+
   measured.blocks.forEach((b) => {
-    const block = renderedBlocks.find(
-      (v, i) => (v.docxIndex ?? i) === b.docxIndex,
-    );
+    const block = b.docxIndex !== undefined ? blockByIndex.get(b.docxIndex) : undefined;
     if (block?.fieldDisplay?.kind === "pageBreak") {
       b.breakAfter = true;
       b.breakForce = true;
@@ -170,9 +184,7 @@ export function measurePreviewPages(
     doc.metadata,
     renderPageObject,
     (docxIdx) => {
-      const match = renderedBlocks.find(
-        (b, vi) => (b.docxIndex ?? vi) === docxIdx,
-      );
+      const match = blockByIndex.get(docxIdx);
       if (!match) return undefined;
       const styleDisp = match.styleId
         ? doc.parsed.styles.get(match.styleId)?.display

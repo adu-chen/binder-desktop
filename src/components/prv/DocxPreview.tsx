@@ -32,7 +32,9 @@ import type {
   CellBorder,
   CellBorders,
   TableBorders,
+  HfImage,
   HfParagraph,
+  HfPartInfo,
   TextboxDisplay,
   DiagramDisplay,
 } from "../../docxEngine/types";
@@ -140,14 +142,18 @@ function clonePageFragment(source: HTMLElement, from: number, to: number): {el: 
     if(!(node instanceof Element))return node.cloneNode(false);
     if(node.matches("img,svg,canvas,.docx-formula-inline")) {
       const box=node.getBoundingClientRect();
+      if (firstOriginal === undefined && box.height > 0) firstOriginal = box.top;
       if (node.matches(".docx-formula-inline")) {
-        if (firstOriginal === undefined) firstOriginal = box.top;
         const center = (box.top + box.bottom) / 2;
         if (center < rect.top + from || center >= rect.top + to) return null;
         if (firstKept === undefined) firstKept = box.top;
         return node.cloneNode(true);
       }
-      return box.bottom>rect.top+from&&box.top<rect.top+to?node.cloneNode(true):null;
+      if (box.bottom > rect.top + from && box.top < rect.top + to) {
+        if (firstKept === undefined && box.height > 0) firstKept = box.top;
+        return node.cloneNode(true);
+      }
+      return null;
     }
     const cloned=node.cloneNode(false) as Element;
     for(const child of Array.from(node.childNodes)){const part=clone(child);if(part)cloned.appendChild(part);}
@@ -164,7 +170,9 @@ function FrozenPageBody({frame,sourceBlocks,doc,tocPageLabels}:{frame:PageFrame;
     const root=ref.current;if(!root)return;root.replaceChildren();
     const columns=frame.slice.regions??[{top:0,height:frame.height-frame.top-frame.bottom,section:frame.section,columns:[{start:frame.slice.start,end:frame.slice.end}]}];
     for(const region of columns) {
-      const { width: colW, gap } = sectionColumnGeometry(doc.metadata.sections[region.section]);
+      const regionSection = doc.metadata.sections[region.section] ?? doc.metadata.sections[0];
+      if (!regionSection) continue;
+      const { width: colW, gap } = sectionColumnGeometry(regionSection);
       region.columns.forEach((column,c)=>{
         const clip=document.createElement("div");clip.className="docx-page-column";
         Object.assign(clip.style,{position:"absolute",overflow:"hidden",left:`${c*(colW+gap)}px`,top:`${region.top}px`,width:`${colW}px`,height:`${Math.min(region.height,frame.height-frame.top-frame.bottom-region.top)}px`});
@@ -300,6 +308,17 @@ function renderRunNode(
   if (isStrike || run.del) decorations.push("line-through");
   if (run.ins && !decorations.includes("underline")) decorations.push("underline");
 
+  const emphasisStyle =
+    run.em === "circle"
+      ? "open circle"
+      : run.em === "comma"
+        ? "filled sesame"
+        : run.em === "dot" || run.em === "underDot"
+          ? "filled dot"
+          : undefined;
+  const emphasisPosition =
+    run.em === "underDot" ? "under right" : run.em ? "over right" : undefined;
+
   const style: CSSProperties = {
     fontFamily,
     fontSize: `${fontSizePt}pt`,
@@ -311,6 +330,23 @@ function renderRunNode(
     textTransform: caps === "all" ? "uppercase" : undefined,
     fontVariant: caps === "small" ? "small-caps" : undefined,
     letterSpacing: charSpacingTwips ? `${twipsToPx(charSpacingTwips)}px` : undefined,
+    direction: run.rtl ? "rtl" : undefined,
+    unicodeBidi: run.rtl ? "embed" : undefined,
+    ...(emphasisStyle
+      ? {
+          textEmphasisStyle: emphasisStyle,
+          WebkitTextEmphasisStyle: emphasisStyle,
+          textEmphasisPosition: emphasisPosition,
+          WebkitTextEmphasisPosition: run.em === "underDot" ? "under" : "over",
+        }
+      : {}),
+    ...(typeof run.charScalePct === "number" && Number.isFinite(run.charScalePct) && run.charScalePct > 0 && run.charScalePct !== 100
+      ? {
+          display: "inline-block",
+          transform: `scaleX(${run.charScalePct / 100})`,
+          transformOrigin: "left baseline",
+        }
+      : {}),
     verticalAlign:
       run.vertAlign === "superscript"
         ? "super"
@@ -348,8 +384,10 @@ function renderRunNode(
       <sup
         key={key}
         className="docx-note-ref"
-        title={`${run.noteRef.kind === "footnote" ? "脚注" : "尾注"} ${run.text}`}
-        style={{ ...style, fontSize: `${Math.max(7, fontSizePt * 0.72)}pt`, color: "#1677ff" }}
+        data-docx-note-id={run.noteRef.id}
+        data-docx-note-kind={run.noteRef.kind}
+        title={`${run.noteRef.kind === "footnote" ? "脚注" : "尾注"} ${run.text}（点击查看）`}
+        style={{ ...style, fontSize: `${Math.max(7, fontSizePt * 0.72)}pt`, color: "#1677ff", cursor: "pointer" }}
       >
         [{displayText}]
       </sup>
@@ -378,8 +416,46 @@ function renderRunNode(
   );
 }
 
+function resolveHfPart(
+  doc: DocxPreviewDocument,
+  partKey: string,
+  kind: "header" | "footer",
+): HfPartInfo | undefined {
+  const direct = doc.parsed.hfParts?.[partKey];
+  if (direct) return direct;
+  if (kind === "header") {
+    if (partKey === "__first_header__") return doc.parsed.headerFirst ?? undefined;
+    if (partKey === "__even_header__") return doc.parsed.headerEven ?? undefined;
+    if (partKey === "__default_header__" || partKey === "default") {
+      if (doc.parsed.headerParas?.length || doc.parsed.headerImages?.length || doc.parsed.headerText) {
+        return {
+          text: doc.parsed.headerText ?? "",
+          hasPageNumber: doc.parsed.headerHasPageNumber ?? false,
+          paras: doc.parsed.headerParas ?? [],
+          images: doc.parsed.headerImages ?? undefined,
+        };
+      }
+    }
+  } else {
+    if (partKey === "__first_footer__") return doc.parsed.footerFirst ?? undefined;
+    if (partKey === "__even_footer__") return doc.parsed.footerEven ?? undefined;
+    if (partKey === "__default_footer__" || partKey === "default") {
+      if (doc.parsed.footerParas?.length || doc.parsed.footerImages?.length || doc.parsed.footerText) {
+        return {
+          text: doc.parsed.footerText ?? "",
+          hasPageNumber: doc.parsed.footerHasPageNumber ?? false,
+          paras: doc.parsed.footerParas ?? [],
+          images: doc.parsed.footerImages ?? undefined,
+        };
+      }
+    }
+  }
+  return undefined;
+}
+
 function HeaderFooterStrip({
   paras,
+  images,
   fallbackText,
   doc,
   pageNumber,
@@ -387,6 +463,7 @@ function HeaderFooterStrip({
   kind,
 }: {
   paras?: HfParagraph[] | null;
+  images?: HfImage[] | null;
   fallbackText?: string | null;
   doc: DocxPreviewDocument;
   pageNumber: number|string;
@@ -394,6 +471,7 @@ function HeaderFooterStrip({
   kind: "header" | "footer";
 }) {
   const hasParas = Boolean(paras && paras.length > 0);
+  const hasImages = Boolean(images && images.length > 0);
   const cleanFallback = fallbackText
     ?.split(PAGE_MARK)
     .join(String(pageNumber))
@@ -401,12 +479,36 @@ function HeaderFooterStrip({
     .join(String(totalPages))
     .trim();
 
-  if (!hasParas && !cleanFallback) {
+  if (!hasParas && !hasImages && !cleanFallback) {
     return null;
   }
 
   return (
     <div className={`docx-hf-strip docx-hf-${kind}`} aria-hidden="true" style={{fontFamily:resolveDocxFontStack(doc.defaults.eastAsiaFont,undefined,doc.fontSubstitutions,doc.embeddedFontAliases).fontFamily,fontSize:"9pt",lineHeight:1.35}}>
+      {hasImages && images!.map((img, idx) => (
+        <div
+          key={`hf-img-${idx}`}
+          className="docx-hf-image"
+          style={{
+            textAlign: img.posH ?? img.align ?? "left",
+            marginBottom: 2,
+          }}
+        >
+          <img
+            src={img.dataUrl}
+            alt=""
+            style={{
+              display: "inline-block",
+              width: img.widthPx ? `${img.widthPx}px` : undefined,
+              height: img.heightPx ? `${img.heightPx}px` : undefined,
+              maxWidth: "100%",
+              maxHeight: 96,
+              objectFit: "contain",
+              opacity: img.washout ? 0.25 : undefined,
+            }}
+          />
+        </div>
+      ))}
       {hasParas ? (
         paras!.map((p, idx) => (
           <div
@@ -438,8 +540,8 @@ function PageHeaderFooter({frame,kind,doc,totalPages}:{frame?:PageFrame;kind:"he
   if(!frame)return null;
   const content=kind==="header"?frame.header:frame.footer;
   if(!content)return null;
-  const part=doc.parsed.hfParts?.[content.part];
-  return <HeaderFooterStrip paras={part?.paras} fallbackText={content.pageNumber && !content.text.includes(PAGE_MARK) ? `${content.text} ${PAGE_MARK}` : content.text} doc={doc} pageNumber={frame.displayNumber} totalPages={totalPages} kind={kind}/>;
+  const part=resolveHfPart(doc, content.part, kind);
+  return <HeaderFooterStrip paras={part?.paras} images={part?.images} fallbackText={content.pageNumber && !content.text.includes(PAGE_MARK) ? `${content.text} ${PAGE_MARK}` : content.text} doc={doc} pageNumber={frame.displayNumber} totalPages={totalPages} kind={kind}/>;
 }
 
 function renderTextboxDisplay(tb: TextboxDisplay, idx: number, doc: DocxPreviewDocument): ReactNode {
@@ -447,13 +549,39 @@ function renderTextboxDisplay(tb: TextboxDisplay, idx: number, doc: DocxPreviewD
   const borderColor = normalizeHexColor(tb.borderColor) ?? "#d0d7de";
   const borderWidth = tb.borderWidthPx ?? (tb.borderColor ? 1 : 0);
   const borderStyle = tb.borderDash === "dashed" ? "dashed" : tb.borderDash === "dotted" ? "dotted" : "solid";
+  const isVertical = tb.textDirection === "tbRl" || tb.textDirection === "tbRlV" || tb.textDirection === "btLr";
+  const writingMode: React.CSSProperties["writingMode"] =
+    tb.textDirection === "tbRl" || tb.textDirection === "tbRlV"
+      ? "vertical-rl"
+      : tb.textDirection === "btLr"
+        ? "sideways-lr"
+        : undefined;
+  const textOrientation: React.CSSProperties["textOrientation"] =
+    tb.textDirection === "tbRlV" ? "sideways" : tb.textDirection === "tbRl" ? "mixed" : undefined;
+
+  const borderRadius =
+    tb.prst === "ellipse" ? "50%" : tb.prst === "roundRect" ? 6 : 2;
+  const textOutlineCss = tb.textOutline
+    ? `${tb.textOutline.widthPx}px #${tb.textOutline.colorHex.replace(/^#/, "")}`
+    : undefined;
 
   return (
     <div
       key={`tb-${idx}`}
       className="docx-textbox-card"
+      data-text-direction={isVertical ? tb.textDirection : undefined}
       style={{
-        width: tb.widthPx ? `${tb.widthPx}px` : undefined,
+        display: tb.vAlign ? "flex" : undefined,
+        flexDirection: tb.vAlign ? "column" : undefined,
+        justifyContent:
+          tb.vAlign === "center"
+            ? "center"
+            : tb.vAlign === "bottom"
+              ? "flex-end"
+              : undefined,
+        width: isVertical ? undefined : (tb.widthPx ? `${tb.widthPx}px` : undefined),
+        minWidth: isVertical && tb.widthPx ? `${tb.widthPx}px` : undefined,
+        height: isVertical && tb.heightPx ? `${tb.heightPx}px` : undefined,
         minHeight: tb.heightPx ? `${tb.heightPx}px` : undefined,
         maxWidth: "100%",
         backgroundColor: fill,
@@ -461,7 +589,11 @@ function renderTextboxDisplay(tb: TextboxDisplay, idx: number, doc: DocxPreviewD
         padding: `${tb.insetTopPx ?? 6}px ${tb.insetRightPx ?? 10}px ${tb.insetBottomPx ?? 6}px ${tb.insetLeftPx ?? 10}px`,
         margin: "6px 0",
         boxSizing: "border-box",
-        borderRadius: tb.prst === "roundRect" ? 6 : 2,
+        borderRadius,
+        whiteSpace: tb.nowrap ? "nowrap" : undefined,
+        WebkitTextStroke: textOutlineCss,
+        writingMode,
+        textOrientation,
       }}
     >
       {tb.paras.map((p, pi) => (
@@ -575,13 +707,26 @@ function DocxTableView({
     rowIndices.push(r);
   }
 
+  // 按逻辑网格列定位下一行单元格（避免行内存在 colSpan > 1 时下标错位）
+  const findCellAtGridCol = (row: TableCell[] | undefined, targetCol: number): TableCell | undefined => {
+    if (!row) return undefined;
+    let col = 0;
+    for (const c of row) {
+      const span = Math.max(1, c.colSpan ?? 1);
+      if (col === targetCol) return c;
+      if (col > targetCol) return undefined;
+      col += span;
+    }
+    return undefined;
+  };
+
   // 计算本分片内的纵向合并 rowSpan（基于 vMerge: 'restart' | 'continue'；重复表头段与正文切片各自独立闭合）
-  const computeRowSpan = (listPos: number, colIdx: number): number => {
+  const computeRowSpan = (listPos: number, gridCol: number): number => {
     const limitPos = listPos < repeatCount ? repeatCount : rowIndices.length;
     let span = 1;
     for (let nextPos = listPos + 1; nextPos < limitPos; nextPos++) {
       const nextRow = table.rows[rowIndices[nextPos]];
-      const nextCell = nextRow?.[colIdx];
+      const nextCell = findCellAtGridCol(nextRow, gridCol);
       if (nextCell?.vMerge === "continue") {
         span += 1;
       } else {
@@ -591,17 +736,29 @@ function DocxTableView({
     return span;
   };
 
+  const hasCellSpacing = Boolean(table.cellSpacingTwips && table.cellSpacingTwips > 0);
+  const tableMarginLeft =
+    table.align === "center" || table.align === "right"
+      ? "auto"
+      : table.indentTwips
+        ? twipsToPx(table.indentTwips)
+        : undefined;
+  const tableMarginRight =
+    table.align === "center" ? "auto" : table.align === "right" ? 0 : undefined;
+
   return (
     <table
       data-idx={dataIdx}
       className="docx-table"
       style={{
-        borderCollapse: "collapse",
+        borderCollapse: hasCellSpacing ? "separate" : "collapse",
+        borderSpacing: hasCellSpacing ? `${twipsToPx((table.cellSpacingTwips ?? 0) * 2)}px` : undefined,
+        direction: table.bidiVisual ? "rtl" : undefined,
         width: table.widthPct ? `${table.widthPct}%` : "100%",
         tableLayout: table.colWidthsPct?.length || table.colWidthsTwips?.length ? "fixed" : "auto",
         margin: startRow > 0 ? "0 0 8px" : "6px 0 10px",
-        marginLeft: table.align === "center" ? "auto" : table.indentTwips ? twipsToPx(table.indentTwips) : undefined,
-        marginRight: table.align === "center" ? "auto" : undefined,
+        marginLeft: tableMarginLeft,
+        marginRight: tableMarginRight,
         backgroundColor: normalizeHexColor(table.fill) ?? normalizeHexColor(tblStyle?.fill),
       }}
     >
@@ -623,21 +780,26 @@ function DocxTableView({
           if (!row) return null;
           const isFirstRow = rowIndex === 0 && (table.tableLook?.firstRow ?? true);
           const isLastRow = rowIndex === totalRows - 1 && Boolean(table.tableLook?.lastRow);
-          const isBandRow =
-            !isFirstRow &&
-            !isLastRow &&
-            (table.tableLook?.bandedRows ?? false) &&
-            rowIndex % 2 === 1;
+          const isBanded = !isFirstRow && !isLastRow && (table.tableLook?.bandedRows ?? false);
+          const isOddBandRow = isBanded && rowIndex % 2 === 1;
+          const isEvenBandRow = isBanded && rowIndex % 2 === 0;
           const rowHeightTwips = table.rowHeightsTwips?.[rowIndex];
+          const rowHeightRule = table.rowHeightRules?.[rowIndex];
+          const rowRev = table.rowRevisions?.[rowIndex];
+          let gridColCursor = 0;
 
           return (
             <tr
               key={rowIndex}
               style={{
                 height: rowHeightTwips ? `${twipsToPx(rowHeightTwips)}px` : undefined,
+                maxHeight: rowHeightTwips && rowHeightRule === "exact" ? `${twipsToPx(rowHeightTwips)}px` : undefined,
+                backgroundColor: rowRev?.kind === "ins" ? "#f0fdf4" : rowRev?.kind === "del" ? "#fef2f2" : undefined,
               }}
             >
               {row.map((cell: TableCell, ci: number) => {
+                const cellGridCol = gridColCursor;
+                gridColCursor += Math.max(1, cell.colSpan ?? 1);
                 const isFirstBodyRow = listPos === repeatCount;
                 // 若当前单元格是 vMerge: 'continue' 且本分片上方已有起始行，则由上方 rowSpan 覆盖
                 if (cell.vMerge === "continue" && listPos > 0 && !isFirstBodyRow) {
@@ -645,22 +807,33 @@ function DocxTableView({
                 }
                 const rowSpan =
                   cell.vMerge === "restart" || (cell.vMerge === "continue" && (listPos === 0 || isFirstBodyRow))
-                    ? computeRowSpan(listPos, ci)
+                    ? computeRowSpan(listPos, cellGridCol)
                     : 1;
 
                 const isFirstCol = ci === 0 && Boolean(table.tableLook?.firstColumn);
+                const isLastCol = ci === row.length - 1 && Boolean(table.tableLook?.lastColumn);
                 const condStyle = isFirstRow
                   ? tblStyle?.firstRow
                   : isLastRow
                     ? tblStyle?.lastRow
                     : isFirstCol
                       ? tblStyle?.firstCol
-                      : undefined;
+                      : isLastCol
+                        ? tblStyle?.lastCol
+                        : undefined;
 
+                const cellRevFill =
+                  cell.cellRevision?.kind === "ins"
+                    ? "#dcfce7"
+                    : cell.cellRevision?.kind === "del"
+                      ? "#fee2e2"
+                      : undefined;
                 const cellFill =
                   normalizeHexColor(cell.fill) ??
+                  cellRevFill ??
                   normalizeHexColor(condStyle?.fill) ??
-                  (isBandRow ? normalizeHexColor(tblStyle?.band1Fill) : undefined) ??
+                  (isOddBandRow ? normalizeHexColor(tblStyle?.band1Fill) : undefined) ??
+                  (isEvenBandRow ? normalizeHexColor(tblStyle?.band2Fill) : undefined) ??
                   normalizeHexColor(tblStyle?.fill);
 
                 const cb: CellBorders | undefined = cell.borders;
@@ -690,11 +863,21 @@ function DocxTableView({
                     ? tblStyle.wholeTable.sizeHalfPoints / 2
                     : doc.defaults.sizePt;
 
+                const cellWritingMode: CSSProperties["writingMode"] =
+                  cell.textDirection === "tbRl"
+                    ? "vertical-rl"
+                    : cell.textDirection === "btLr"
+                      ? "sideways-lr"
+                      : undefined;
+                const cellTextOrientation: CSSProperties["textOrientation"] =
+                  cell.textDirection === "tbRl" ? "mixed" : undefined;
+
                 return (
                   <td
                     key={ci}
                     colSpan={cell.colSpan && cell.colSpan > 1 ? cell.colSpan : undefined}
                     rowSpan={rowSpan > 1 ? rowSpan : undefined}
+                    data-text-direction={cell.textDirection}
                     style={{
                       borderTop: cell.gridGap ? "none" : bTop ?? "1px solid #d0d7de",
                       borderBottom: cell.gridGap ? "none" : bBottom ?? "1px solid #d0d7de",
@@ -704,6 +887,8 @@ function DocxTableView({
                       backgroundColor: cellFill,
                       verticalAlign: cell.vAlign === "center" ? "middle" : cell.vAlign ?? "top",
                       textAlign: cell.align === "distribute" ? "justify" : cell.align,
+                      writingMode: cellWritingMode,
+                      textOrientation: cellTextOrientation,
                       overflowWrap: "break-word",
                       wordBreak: "break-word",
                     }}
@@ -712,15 +897,20 @@ function DocxTableView({
                       cell.richParas.map((rp, rpi) => {
                         const rpStyle = rp.styleId ? doc.parsed.styles.get(rp.styleId)?.display : undefined;
                         const rpAlign = rp.align ?? rpStyle?.align ?? cell.align;
+                        const rpBg = normalizeHexColor(rp.shadingDisplay ?? rp.shadingFill ?? rpStyle?.shadingFill);
                         return (
                           <div
                             key={rpi}
                             style={{
                               textAlign: rpAlign === "distribute" ? "justify" : rpAlign,
                               textAlignLast: rpAlign === "distribute" ? "justify" : undefined,
+                              direction: rp.bidi ? "rtl" : undefined,
                               marginTop: twipsToPx(rp.spaceBefore ?? tblStyle?.paraSpacing?.beforeTwips ?? 0),
                               marginBottom: twipsToPx(rp.spaceAfter ?? tblStyle?.paraSpacing?.afterTwips ?? 0),
+                              marginLeft: rp.indentLeft ? twipsToPx(rp.indentLeft) : undefined,
+                              marginRight: rp.indentRight ? twipsToPx(rp.indentRight) : undefined,
                               textIndent: rp.indentFirstLine ? twipsToPx(rp.indentFirstLine) : undefined,
+                              backgroundColor: rpBg,
                               lineHeight:
                                 rp.lineRule === "exact" && rp.lineRawTwips
                                   ? `${twipsToPx(rp.lineRawTwips)}px`
@@ -728,6 +918,11 @@ function DocxTableView({
                               minHeight: rp.runs.length === 0 ? "1.15em" : undefined,
                             }}
                           >
+                            {rp.list && (
+                              <span data-docx-list-marker style={{ marginRight: 4 }}>
+                                {rp.list.kind === "bullet" ? "•" : `${rpi + 1}.`}
+                              </span>
+                            )}
                             {rp.runs.length > 0
                               ? rp.runs.map((r, ri) =>
                                   renderRunNode(
@@ -757,6 +952,7 @@ function DocxTableView({
                         {cell.paras.join("\n") || "\u00a0"}
                       </div>
                     )}
+                    {cell.anchoredBoxes?.map((tb, tbi) => renderTextboxDisplay(tb, tbi, doc))}
                     {cell.nestedTables?.map((nt, nti) => (
                       <DocxTableView key={`nt-${nti}`} block={block} table={nt} doc={doc} />
                     ))}
@@ -980,11 +1176,15 @@ function DocxBlockView({
   const spaceBeforeTwips =
     sameStyleAsPrev
       ? 0
-      : fmt?.spaceBefore ?? styleDisp?.spaceBeforeTwips ?? doc.defaults.spaceBeforeTwips;
+      : fmt?.spaceBeforeAuto
+        ? 280
+        : fmt?.spaceBefore ?? styleDisp?.spaceBeforeTwips ?? doc.defaults.spaceBeforeTwips;
   const spaceAfterTwips =
     sameStyleAsNext
       ? 0
-      : fmt?.spaceAfter ?? styleDisp?.spaceAfterTwips ?? doc.defaults.spaceAfterTwips;
+      : fmt?.spaceAfterAuto
+        ? 280
+        : fmt?.spaceAfter ?? styleDisp?.spaceAfterTwips ?? doc.defaults.spaceAfterTwips;
 
   const markerInfo = doc.listMarkers.get(fullBlockIndex);
   const indentLeftTwips = fmt?.indentLeft ?? styleDisp?.indentLeftTwips ?? markerInfo?.indentLeft ?? 0;
@@ -994,10 +1194,22 @@ function DocxBlockView({
       (markerInfo?.hanging ? -markerInfo.hanging : markerInfo?.firstLine ?? 0);
 
   const shadingBg = normalizeHexColor(fmt?.shadingDisplay ?? fmt?.shadingFill ?? styleDisp?.shadingFill);
-  const bdrTop = fmt?.borderLines?.t ?? styleDisp?.borderSides?.t;
-  const bdrRight = fmt?.borderLines?.r ?? styleDisp?.borderSides?.r;
-  const bdrBottom = fmt?.borderLines?.b ?? styleDisp?.borderSides?.b;
-  const bdrLeft = fmt?.borderLines?.l ?? styleDisp?.borderSides?.l;
+  const resolveParaBorderSide = (side: "t" | "r" | "b" | "l") => {
+    if (fmt?.borderReset?.includes(side)) return undefined;
+    const direct = fmt?.borderLines?.[side];
+    if (direct) return direct;
+    if (fmt?.borders?.includes(side)) {
+      return {
+        szPt: fmt.borderStyle?.szEighths ? fmt.borderStyle.szEighths / 8 : 0.75,
+        color: fmt.borderStyle?.color,
+      };
+    }
+    return styleDisp?.borderSides?.[side];
+  };
+  const bdrTop = resolveParaBorderSide("t");
+  const bdrRight = resolveParaBorderSide("r");
+  const bdrBottom = resolveParaBorderSide("b");
+  const bdrLeft = resolveParaBorderSide("l");
   const fmtBorderCss = (b: { szPt?: number; color?: string } | null | undefined) =>
     b ? `${b.szPt ?? 0.75}pt solid ${normalizeHexColor(b.color) ?? "#595959"}` : undefined;
   const isQuoteStyle = /^(quote|intensequote|blocktext|blockquote)$/i.test(block.styleId ?? "");
@@ -1010,6 +1222,7 @@ function DocxBlockView({
     fontWeight: paraBold ? 700 : paraSuffixWeight ?? 400,
     fontStyle: paraItalic ? "italic" : undefined,
     color: paraColor,
+    direction: fmt?.bidi ? "rtl" : undefined,
     textAlign: align === "distribute" ? "justify" : align,
     textAlignLast: align === "distribute" ? "justify" : undefined,
     lineHeight: docxLineHeight(lineRule,lineRawTwips,lineSpacing,paraSizePt),
@@ -1018,6 +1231,10 @@ function DocxBlockView({
     marginLeft: twipsToPx(indentLeftTwips),
     marginRight: twipsToPx(indentRightTwips),
     textIndent: twipsToPx(indentFirstLineTwips),
+    tabSize:
+      typeof doc.parsed.defaultTabStopTwips === "number" && doc.parsed.defaultTabStopTwips > 0
+        ? `${twipsToPx(doc.parsed.defaultTabStopTwips)}px`
+        : undefined,
     backgroundColor: shadingBg,
     borderTop: fmtBorderCss(bdrTop),
     borderRight: fmtBorderCss(bdrRight),
@@ -1171,6 +1388,20 @@ export function isPreviewPageMounted(
   return Math.abs(pageIndex - activeIdx) <= overscan;
 }
 
+export interface DocxPreviewToolbarState {
+  currentPage: number;
+  totalPages: number;
+  onPrev: () => void;
+  onNext: () => void;
+  onFitWidth: () => void;
+  commentCount: number;
+  noteCount: number;
+  commentsOpen: boolean;
+  notesOpen: boolean;
+  onToggleComments: () => void;
+  onToggleNotes: () => void;
+}
+
 export function DocxPreview({
   path,
   zoom = 1,
@@ -1178,6 +1409,7 @@ export function DocxPreview({
   customBytesLoader,
   onZoomChange,
   onStatusChange,
+  onToolbarSync,
   maxBlocks = MAX_DOCX_BLOCKS,
 }: {
   path: string;
@@ -1186,6 +1418,7 @@ export function DocxPreview({
   customBytesLoader?: (path: string, signal?: AbortSignal) => Promise<Uint8Array>;
   onZoomChange?: (zoom: number) => void;
   onStatusChange?: (status: "loading" | "ready" | "error", message?: string) => void;
+  onToolbarSync?: (state: DocxPreviewToolbarState | null) => void;
   maxBlocks?: number;
 }) {
   const effectiveMaxBlocks = Math.max(1, maxBlocks);
@@ -1195,6 +1428,7 @@ export function DocxPreview({
   const [layout, setLayout] = useState<ComputedLayout>({ frames: [], sourceBlocks: [], totalPages: 1 });
   const [currentPage, setCurrentPage] = useState(1);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [activeNoteKey, setActiveNoteKey] = useState<string | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
 
@@ -1325,21 +1559,47 @@ export function DocxPreview({
     return targets;
   }, [renderedBlocks]);
 
+  const findFrameIndexForTop = (top: number): number =>
+    layout.frames.findIndex((frame) => {
+      if (frame.slice.regions?.length) {
+        return frame.slice.regions.some((region) =>
+          region.columns.some((col) => top >= col.start - 0.01 && top < col.end - 0.01),
+        );
+      }
+      return top >= frame.slice.start - 0.01 && top < frame.slice.end - 0.01;
+    });
+
+  const sourceBlockByIdx = useMemo(() => {
+    const map = new Map<number, ComputedLayout["sourceBlocks"][number]>();
+    for (const block of layout.sourceBlocks) {
+      const idx = Number(block.el.dataset.idx);
+      if (Number.isFinite(idx)) map.set(idx, block);
+    }
+    return map;
+  }, [layout.sourceBlocks]);
+
   const tocPageLabels = useMemo(() => {
     const labels = new Map<number, string>();
     for (const target of new Set(tocTargets.values())) {
-      const source = layout.sourceBlocks.find((block) => Number(block.el.dataset.idx) === target);
-      const page = source && layout.frames.find((frame) =>
-        source.top >= frame.slice.start - 0.01 && source.top < frame.slice.end - 0.01);
-      if (page) labels.set(target, page.displayNumber);
+      const source = sourceBlockByIdx.get(target);
+      const frameIdx = source ? findFrameIndexForTop(source.top) : -1;
+      if (frameIdx >= 0) labels.set(target, layout.frames[frameIdx].displayNumber);
     }
     return labels;
-  }, [tocTargets, layout]);
+  }, [tocTargets, sourceBlockByIdx, layout.frames]);
 
   // 在未缩放（100%）隐藏测量流上执行 measureBlocks + sliceWithLineSplit，计算行级/表格行级精确分页
   useLayoutEffect(() => {
     const flowEl = measureFlowRef.current;
-    if (!doc || !flowEl || doc.sections.length === 0) return;
+    if (!doc || !flowEl) return;
+    if (doc.sections.length === 0) {
+      const message = "DOC_LAYOUT_SECTIONS_EMPTY: 文档缺少有效分节信息，无法分页预览";
+      setLayout({ frames: [], sourceBlocks: [], totalPages: 1 });
+      setErrMsg(message);
+      setStatus("error");
+      statusCallback.current?.("error", message);
+      return;
+    }
 
     let cancelled = false;
     const token = layoutRun.current.begin();
@@ -1348,7 +1608,10 @@ export function DocxPreview({
       layoutRun.current.advance(token, "Measuring");
       const el = measureFlowRef.current;
       const result=measurePreviewPages(doc,renderedBlocks,el,`${path}:${reloadKey}:${token}`,
-        (content,kind,number,total)=>renderToStaticMarkup(<HeaderFooterStrip paras={doc.parsed.hfParts?.[content.part]?.paras} fallbackText={content.pageNumber&&!content.text.includes(PAGE_MARK)?`${content.text} ${PAGE_MARK}`:content.text} doc={doc} pageNumber={number} totalPages={total} kind={kind}/>),
+        (content,kind,number,total)=>{
+          const part = resolveHfPart(doc, content.part, kind);
+          return renderToStaticMarkup(<HeaderFooterStrip paras={part?.paras} images={part?.images} fallbackText={content.pageNumber&&!content.text.includes(PAGE_MARK)?`${content.text} ${PAGE_MARK}`:content.text} doc={doc} pageNumber={number} totalPages={total} kind={kind}/>);
+        },
         ()=>{layoutRun.current.advance(token,"Planning");});
       if (!layoutRun.current.advance(token, "Stable")) return;
       statusCallback.current?.("ready");
@@ -1425,6 +1688,42 @@ export function DocxPreview({
     onZoomChange(Math.max(0.5, Math.min(2, ratio)));
   };
 
+  const scrollToPageRef = useRef(scrollToPage);
+  scrollToPageRef.current = scrollToPage;
+  const fitPageWidthRef = useRef(fitPageWidth);
+  fitPageWidthRef.current = fitPageWidth;
+  const toolbarSyncRef = useRef(onToolbarSync);
+  toolbarSyncRef.current = onToolbarSync;
+
+  const commentCount = doc?.parsed.comments?.length ?? 0;
+  const noteCount = (doc?.parsed.footnotes?.length ?? 0) + (doc?.parsed.endnotes?.length ?? 0);
+
+  useEffect(() => {
+    const sync = toolbarSyncRef.current;
+    if (!sync) return;
+    if (status !== "ready" || !doc) {
+      sync(null);
+      return;
+    }
+    sync({
+      currentPage,
+      totalPages: layout.totalPages,
+      onPrev: () => scrollToPageRef.current(currentPage - 1),
+      onNext: () => scrollToPageRef.current(currentPage + 1),
+      onFitWidth: () => fitPageWidthRef.current(),
+      commentCount,
+      noteCount,
+      commentsOpen,
+      notesOpen,
+      onToggleComments: () => setCommentsOpen((v) => !v),
+      onToggleNotes: () => setNotesOpen((v) => !v),
+    });
+  }, [status, doc, currentPage, layout.totalPages, commentCount, noteCount, commentsOpen, notesOpen]);
+
+  useEffect(() => () => {
+    toolbarSyncRef.current?.(null);
+  }, []);
+
   if (status === "loading") {
     return (
       <div className="docx-preview-state">
@@ -1443,7 +1742,9 @@ export function DocxPreview({
     );
   }
 
-  const allNotes = [...(doc.parsed.footnotes ?? []), ...(doc.parsed.endnotes ?? [])];
+  const footnotes = doc.parsed.footnotes ?? [];
+  const endnotes = doc.parsed.endnotes ?? [];
+  const allNotes = [...footnotes, ...endnotes];
   const allComments = doc.parsed.comments ?? [];
   const substitutionEntries = Array.from(doc.fontSubstitutions.entries());
 
@@ -1479,7 +1780,6 @@ export function DocxPreview({
           pointerEvents: "none",
           zIndex: -1,
         }}
-        onLoadCapture={() => setMeasureTick((t) => t + 1)}
       >
         {renderedBlocks.map((block,index)=>{
           const sourceIndex=block.docxIndex??index;
@@ -1494,6 +1794,14 @@ export function DocxPreview({
       {/* Fixed pages consume the measured fragments; zoom never reflows their text. */}
       <div ref={canvasRef} className="docx-preview-canvas" onScroll={handleCanvasScroll} onClick={(event) => {
         if (!(event.target instanceof Element)) return;
+        const noteHit = event.target.closest<HTMLElement>("[data-docx-note-id]");
+        const noteId = noteHit?.dataset.docxNoteId;
+        const noteKind = noteHit?.dataset.docxNoteKind;
+        if (noteId && noteKind && allNotes.length > 0) {
+          setActiveNoteKey(`${noteKind}:${noteId}`);
+          setNotesOpen(true);
+          return;
+        }
         const commentHit = event.target.closest<HTMLElement>("[data-docx-comment-id]");
         const commentId = commentHit?.dataset.docxCommentId;
         if (commentId && allComments.length > 0) {
@@ -1509,18 +1817,25 @@ export function DocxPreview({
           mountedEl.scrollIntoView({ block: "start", behavior: "smooth" });
           return;
         }
-        const src = layout.sourceBlocks.find((b) => b.el.dataset.idx === target);
+        const src = sourceBlockByIdx.get(Number(target));
         if (src) {
-          const frameIdx = layout.frames.findIndex((f) => src.top >= f.slice.start && src.top < f.slice.end);
+          const frameIdx = findFrameIndexForTop(src.top);
           if (frameIdx >= 0) scrollToPage(frameIdx + 1);
         }
       }}>
-        <div className="docx-paper-zoom-host" style={{width:Math.max(pageBox.width,...layout.frames.map(f=>f.width))*zoom,height:layout.frames.reduce((sum,f)=>sum+f.height+22,0)*zoom}}>
-          <article ref={paperRef} data-testid="docx-paper-sheet" style={{transform:`scale(${zoom>0?zoom:1})`,transformOrigin:"top left",width:Math.max(pageBox.width,...layout.frames.map(f=>f.width))}}>
+        {(() => {
+          const maxFrameWidth = layout.frames.reduce((max, f) => (f.width > max ? f.width : max), pageBox.width);
+          const totalFramesHeight =
+            layout.frames.reduce((sum, f) => sum + f.height, 0) +
+            Math.max(0, layout.frames.length - 1) * 22;
+          return (
+        <div className="docx-paper-zoom-host" style={{width:maxFrameWidth*zoom,height:totalFramesHeight*zoom}}>
+          <article ref={paperRef} data-testid="docx-paper-sheet" style={{transform:`scale(${zoom>0?zoom:1})`,transformOrigin:"top left",width:maxFrameWidth}}>
             {layout.frames.map((frame,index)=>{
               const mounted = isPreviewPageMounted(index, currentPage, layout.frames.length);
               const watermark = mounted ? (frame.header?.watermark ?? frame.footer?.watermark) : undefined;
               const pageBorderStyle = mounted ? pageBorderOverlayStyle(doc.sections[frame.section], frame, index) : null;
+              const sectionMeta = doc.metadata.sections[frame.section] ?? doc.metadata.sections[0];
               return <Fragment key={index}>
               {index>0&&<div data-testid="docx-page-seam" data-docx-page-seam={index+1} style={{height:22}}/>}
               <section
@@ -1532,16 +1847,18 @@ export function DocxPreview({
                 {mounted && (
                   <>
                     {pageBorderStyle&&<div className="docx-page-border" data-testid="docx-page-border" aria-hidden="true" style={pageBorderStyle}/>}
-                    <div style={{position:"absolute",left:frame.left,top:twipsToPx(doc.metadata.sections[frame.section].headerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="header" doc={doc} totalPages={layout.totalPages}/></div>
+                    <div style={{position:"absolute",left:frame.left,top:twipsToPx(sectionMeta?.headerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="header" doc={doc} totalPages={layout.totalPages}/></div>
                     {watermark&&<div className="docx-watermark" aria-hidden="true">{watermark}</div>}
                     <FrozenPageBody frame={frame} sourceBlocks={layout.sourceBlocks} doc={doc} tocPageLabels={tocPageLabels}/>
-                    <div style={{position:"absolute",left:frame.left,bottom:twipsToPx(doc.metadata.sections[frame.section].footerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="footer" doc={doc} totalPages={layout.totalPages}/></div>
+                    <div style={{position:"absolute",left:frame.left,bottom:twipsToPx(sectionMeta?.footerDistance),width:frame.width-frame.left-frame.right}}><PageHeaderFooter frame={frame} kind="footer" doc={doc} totalPages={layout.totalPages}/></div>
                   </>
                 )}
               </section>
             </Fragment>;})}
           </article>
         </div>
+          );
+        })()}
       </div>
 
       {/* 只读批注折叠抽屉（点击批注高亮或底部「批注」按钮展开查看作者与正文） */}
@@ -1561,10 +1878,14 @@ export function DocxPreview({
                   key={`${c.id}-${idx}`}
                   className="docx-note-item"
                   data-comment-id={c.id}
-                  style={isActive ? { backgroundColor: "#fef3c7", borderRadius: 4, padding: "2px 6px" } : undefined}
+                  style={{
+                    ...(c.parentId ? { marginLeft: 16, borderLeft: "2px solid #e5e7eb", paddingLeft: 8 } : {}),
+                    ...(isActive ? { backgroundColor: "#fef3c7", borderRadius: 4, padding: "2px 6px" } : {}),
+                  }}
                 >
                   <strong>{c.author || "匿名"}</strong>
                   {c.date ? <span style={{ marginLeft: 6, fontSize: "0.85em", opacity: 0.7 }}>{c.date.slice(0, 10)}</span> : null}
+                  {c.done ? <span style={{ marginLeft: 6, fontSize: "0.8em", color: "#15803d" }}>[已解决]</span> : null}
                   {"："}
                   {c.text}
                 </div>
@@ -1577,7 +1898,7 @@ export function DocxPreview({
 
       {/* 脚注/尾注折叠抽屉（当文档含脚注/尾注时可展开查看） */}
       {allNotes.length > 0 && notesOpen && (
-        <div className="docx-notes-drawer" role="region" aria-label="文档脚注与尾注">
+        <div className="docx-notes-drawer" data-testid="docx-notes-drawer" role="region" aria-label="文档脚注与尾注">
           <div className="docx-notes-hd">
             <span>脚注 / 尾注（{allNotes.length}）</span>
             <button type="button" className="pptx-nav-btn" onClick={() => setNotesOpen(false)}>
@@ -1585,11 +1906,44 @@ export function DocxPreview({
             </button>
           </div>
           <div className="docx-notes-body">
-            {allNotes.map((n, idx) => (
-              <div key={`${n.id}-${idx}`} className="docx-note-item">
-                <strong>[{ idx + 1 }]</strong> {n.text}
+            {footnotes.length > 0 && (
+              <div className="docx-notes-group">
+                <div className="docx-notes-title">脚注（{footnotes.length}）</div>
+                {footnotes.map((n, idx) => {
+                  const key = `footnote:${n.id}`;
+                  const isActive = activeNoteKey === key;
+                  return (
+                    <div
+                      key={key}
+                      className="docx-note-item"
+                      data-note-key={key}
+                      style={isActive ? { backgroundColor: "#dbeafe", borderRadius: 4, padding: "2px 6px" } : undefined}
+                    >
+                      <strong>[{idx + 1}]</strong> {n.text}
+                    </div>
+                  );
+                })}
               </div>
-            ))}
+            )}
+            {endnotes.length > 0 && (
+              <div className="docx-notes-group">
+                <div className="docx-notes-title">尾注（{endnotes.length}）</div>
+                {endnotes.map((n, idx) => {
+                  const key = `endnote:${n.id}`;
+                  const isActive = activeNoteKey === key;
+                  return (
+                    <div
+                      key={key}
+                      className="docx-note-item"
+                      data-note-key={key}
+                      style={isActive ? { backgroundColor: "#dbeafe", borderRadius: 4, padding: "2px 6px" } : undefined}
+                    >
+                      <strong>[{idx + 1}]</strong> {n.text}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1622,11 +1976,35 @@ export function DocxPreview({
         <div className="docx-bottom-actions">
           {onZoomChange && (
             <>
-              <button type="button" className="pptx-nav-btn" onClick={fitPageWidth} title="适应页面宽度">
-                适应页宽
+              <button
+                type="button"
+                className="pptx-nav-btn docx-icon-btn"
+                onClick={fitPageWidth}
+                title="适应页面宽度"
+                aria-label="适应页面宽度"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 12h16" />
+                  <path d="M8 8l-4 4 4 4" />
+                  <path d="M16 8l4 4-4 4" />
+                  <line x1="2" y1="5" x2="2" y2="19" />
+                  <line x1="22" y1="5" x2="22" y2="19" />
+                </svg>
               </button>
-              <button type="button" className="pptx-nav-btn" onClick={() => onZoomChange(1)} title="重置为 100%">
-                100%
+              <button
+                type="button"
+                className="pptx-nav-btn docx-icon-btn"
+                onClick={() => onZoomChange(1)}
+                title="重置为 100%"
+                aria-label="重置为 100%"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                  <path d="M8 9.5v5" />
+                  <circle cx="12" cy="10.5" r="0.6" fill="currentColor" stroke="none" />
+                  <circle cx="12" cy="13.5" r="0.6" fill="currentColor" stroke="none" />
+                  <path d="M16 9.5v5" />
+                </svg>
               </button>
             </>
           )}

@@ -691,16 +691,21 @@ button:disabled { opacity: 0.5; cursor: default; }
 .prv-tb-zone {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
 }
-.prv-tb-left { justify-content: flex-start; overflow: hidden; }
+.prv-tb-left { justify-content: flex-start; }
 .prv-tb-center { justify-content: center; flex-shrink: 0; }
 .prv-tb-right { justify-content: flex-end; flex-shrink: 0; }
 .prv-tb-group {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
+}
+.prv-toolbar .ed-tb-btn {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
 }
 .prv-format-badge {
   flex-shrink: 0;
@@ -778,17 +783,55 @@ button:disabled { opacity: 0.5; cursor: default; }
 .prv-toolbar .ed-tb-menu > summary {
   white-space: nowrap;
   flex-shrink: 0;
+  height: 26px;
+  padding: 0 5px;
+}
+.prv-toolbar .ed-tb-menu-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 136px;
+  padding: 5px;
+  z-index: 120;
 }
 .prv-icon-menu > summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 0 6px;
+  padding: 0 5px;
 }
-.prv-menu-panel-right {
+.prv-toolbar .prv-menu-panel-right {
   right: 0;
   left: auto;
+  min-width: 176px;
+}
+.prv-menu-heading {
+  padding: 3px 8px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-4);
+  letter-spacing: 0.03em;
+  user-select: none;
+}
+.prv-menu-ext {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-4);
+  margin-left: 12px;
+}
+.docx-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
 }
 .prv-zoom-option {
   display: flex;
