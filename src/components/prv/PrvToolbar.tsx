@@ -147,7 +147,7 @@ export function PrvToolbar({
   hasDraft,
   status,
   statusNotice,
-  pageNav,
+  hideZoom = false,
   fitActive,
   exporting,
   extraActions,
@@ -170,8 +170,8 @@ export function PrvToolbar({
   status?: "loading" | "ready" | "error";
   /** 可选轻量提示（如格式转换落盘路径或错误提示）。 */
   statusNotice?: string | null;
-  /** 可选分页导航状态（docx / pptx 模式下由子视图同步到顶栏）。 */
-  pageNav?: PreviewToolbarPageNav | null;
+  /** 隐藏顶栏缩放控件（如 docx/pptx 将比例控件置于底部栏右侧时开启）。 */
+  hideZoom?: boolean;
   /** 图片「适应窗口」是否处于激活态（纯视图态）。 */
   fitActive?: boolean;
   /** 是否正在执行格式转换。 */
@@ -204,8 +204,8 @@ export function PrvToolbar({
   const caps = getPreviewToolbarCapabilities(mode, path);
   const fileName = path.split("/").pop() || path;
   const formatBadge = formatPreviewBadge(mode, path);
-  const showPageNav = Boolean(pageNav && pageNav.totalPages > 0);
-  const showCenter = showPageNav || caps.canZoom || (caps.canRotate && Boolean(onRotate));
+  const showZoom = caps.canZoom && !hideZoom;
+  const showCenter = showZoom || (caps.canRotate && Boolean(onRotate));
   const showExport = Boolean(onExport && caps.exportFormats.length > 0);
   const showPrint = Boolean(onPrint && caps.canPrint);
   const hasOutputGroup = showExport || showPrint;
@@ -272,35 +272,11 @@ export function PrvToolbar({
           )}
         </div>
 
-        {/* 中区：按格式能力矩阵自适应的核心查看与导航控制 */}
+        {/* 中区：按格式能力矩阵自适应的核心查看控制（无底部栏格式在此展示缩放与旋转） */}
         <div className="prv-tb-zone prv-tb-center">
           {showCenter && (
             <>
-              {showPageNav && pageNav && (
-                <div className="prv-tb-group" role="group" aria-label="页面导航">
-                  <TbBtn
-                    title="上一页"
-                    disabled={pageNav.currentPage <= 1}
-                    onClick={pageNav.onPrev}
-                  >
-                    ‹
-                  </TbBtn>
-                  <span className="prv-page-chip" aria-live="polite" data-testid="prv-toolbar-page">
-                    {pageNav.currentPage} / {pageNav.totalPages}
-                  </span>
-                  <TbBtn
-                    title="下一页"
-                    disabled={pageNav.currentPage >= pageNav.totalPages}
-                    onClick={pageNav.onNext}
-                  >
-                    ›
-                  </TbBtn>
-                </div>
-              )}
-
-              {showPageNav && caps.canZoom && <Sep />}
-
-              {caps.canZoom && (
+              {showZoom && (
                 <div className="prv-tb-group" role="group" aria-label="缩放控制">
                   <TbBtn
                     title="缩小"

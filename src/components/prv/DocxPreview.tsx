@@ -3,6 +3,7 @@ import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
 import { docxLineHeight } from "../../documentLayout/fonts";
 import { bumpLineSampleFontEpoch } from "../../documentLayout/pagination-lines";
 import { Fragment } from "react";
+import { ZOOM, stepZoom, formatZoom } from "../ed/zoom";
 import { renderChartDisplay } from "./chartDisplayRender";
 import { renderToStaticMarkup } from "react-dom/server";
 import { awaitLayoutResources } from "../../documentLayout/resources";
@@ -1974,8 +1975,26 @@ export function DocxPreview({
           </button>
         </div>
         <div className="docx-bottom-actions">
+          {allComments.length > 0 && (
+            <button
+              type="button"
+              className={`pptx-nav-btn${commentsOpen ? " is-active" : ""}`}
+              onClick={() => setCommentsOpen((v) => !v)}
+            >
+              批注 ({allComments.length})
+            </button>
+          )}
+          {allNotes.length > 0 && (
+            <button
+              type="button"
+              className={`pptx-nav-btn${notesOpen ? " is-active" : ""}`}
+              onClick={() => setNotesOpen((v) => !v)}
+            >
+              脚注 ({allNotes.length})
+            </button>
+          )}
           {onZoomChange && (
-            <>
+            <div className="docx-zoom-group" role="group" aria-label="缩放控制">
               <button
                 type="button"
                 className="pptx-nav-btn docx-icon-btn"
@@ -1994,7 +2013,7 @@ export function DocxPreview({
               <button
                 type="button"
                 className="pptx-nav-btn docx-icon-btn"
-                onClick={() => onZoomChange(1)}
+                onClick={() => onZoomChange(ZOOM.default)}
                 title="重置为 100%"
                 aria-label="重置为 100%"
               >
@@ -2006,25 +2025,35 @@ export function DocxPreview({
                   <path d="M16 9.5v5" />
                 </svg>
               </button>
-            </>
-          )}
-          {allComments.length > 0 && (
-            <button
-              type="button"
-              className={`pptx-nav-btn${commentsOpen ? " is-active" : ""}`}
-              onClick={() => setCommentsOpen((v) => !v)}
-            >
-              批注 ({allComments.length})
-            </button>
-          )}
-          {allNotes.length > 0 && (
-            <button
-              type="button"
-              className={`pptx-nav-btn${notesOpen ? " is-active" : ""}`}
-              onClick={() => setNotesOpen((v) => !v)}
-            >
-              脚注 ({allNotes.length})
-            </button>
+              <button
+                type="button"
+                className="pptx-nav-btn docx-icon-btn"
+                disabled={zoom <= ZOOM.min}
+                onClick={() => onZoomChange(stepZoom(zoom, -ZOOM.step))}
+                title="缩小"
+                aria-label="缩小"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className="pptx-nav-btn docx-zoom-readout"
+                onClick={() => onZoomChange(ZOOM.default)}
+                title={`当前比例 ${formatZoom(zoom)}，点击重置为 100%`}
+              >
+                {formatZoom(zoom)}
+              </button>
+              <button
+                type="button"
+                className="pptx-nav-btn docx-icon-btn"
+                disabled={zoom >= ZOOM.max}
+                onClick={() => onZoomChange(stepZoom(zoom, ZOOM.step))}
+                title="放大"
+                aria-label="放大"
+              >
+                +
+              </button>
+            </div>
           )}
         </div>
       </div>

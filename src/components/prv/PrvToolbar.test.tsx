@@ -333,10 +333,8 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(onOpenExternal).toHaveBeenCalledOnce();
   });
 
-  it("三段式工具栏：展示格式徽标/文件名、支持缩放预设菜单、页码导航、打印/格式转换与刷新/旋转回调", () => {
+  it("三段式工具栏：展示格式徽标/文件名、支持缩放预设菜单、hideZoom、打印/格式转换与刷新/旋转回调", () => {
     const onZoomChange = vi.fn();
-    const onPrev = vi.fn();
-    const onNext = vi.fn();
     const onFitView = vi.fn();
     const onRotate = vi.fn();
     const onReload = vi.fn();
@@ -376,7 +374,6 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
         mode="docx"
         path="docs/annual_report.docx"
         zoom={1}
-        pageNav={{ currentPage: 2, totalPages: 5, onPrev, onNext }}
         onZoomChange={onZoomChange}
         onFitView={onFitView}
         onReload={onReload}
@@ -387,12 +384,7 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     );
     expect(screen.getByTestId("prv-format-badge").textContent).toBe("DOCX");
     expect(screen.getByTitle("docs/annual_report.docx").textContent).toBe("annual_report.docx");
-    expect(screen.getByTestId("prv-toolbar-page").textContent).toBe("2 / 5");
-
-    fireEvent.click(screen.getByTitle("上一页"));
-    expect(onPrev).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByTitle("下一页"));
-    expect(onNext).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId("prv-toolbar-page")).toBeNull();
 
     fireEvent.click(screen.getByText("150%"));
     expect(onZoomChange).toHaveBeenCalledWith(1.5);
@@ -406,6 +398,20 @@ describe("PrvToolbar · 预览模式工具栏自适应（PRV-VIEW）", () => {
     expect(onExport).toHaveBeenCalledWith("md");
     expect(container.querySelectorAll("input, textarea, [contenteditable='true']").length).toBe(0);
     unmount();
+
+    const hiddenZoom = render(
+      <PrvToolbar
+        mode="docx"
+        path="docs/annual_report.docx"
+        zoom={1}
+        hideZoom
+        onZoomChange={onZoomChange}
+        onEnterEdit={base.onEnterEdit}
+      />,
+    );
+    expect(screen.queryByTitle("缩小")).toBeNull();
+    expect(screen.queryByTitle("放大")).toBeNull();
+    hiddenZoom.unmount();
 
     render(
       <PrvToolbar

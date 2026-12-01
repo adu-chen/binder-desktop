@@ -833,6 +833,19 @@ button:disabled { opacity: 0.5; cursor: default; }
   height: 22px;
   padding: 0;
 }
+.docx-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.docx-zoom-readout {
+  min-width: 44px;
+  height: 22px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: center;
+}
 .prv-zoom-option {
   display: flex;
   align-items: center;

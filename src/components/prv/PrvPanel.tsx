@@ -7,7 +7,7 @@ import { PptxPreview, type PptxPreviewToolbarState } from "./PptxPreview";
 import { isPptxFile } from "./pptxEngineBridge";
 import { DocxPreview, type DocxPreviewToolbarState } from "./DocxPreview";
 import { isDocxPreviewFile, invalidateDocxPreviewCache } from "./docxEngineBridge";
-import { PrvToolbar, type PreviewExportFormat, type PreviewToolbarPageNav } from "./PrvToolbar";
+import { PrvToolbar, type PreviewExportFormat } from "./PrvToolbar";
 import { TbBtn } from "../ed/edToolbarParts";
 import { openNativeDraft } from "../../services/edDraft";
 import { ZOOM, stepZoom, clampZoom } from "../ed/zoom";
@@ -263,35 +263,16 @@ export function PrvPanel({ path }: { path: string }) {
     };
   }, [path, mode, docReloadKey]);
 
-  const pageNav: PreviewToolbarPageNav | null =
-    mode === "docx" && docxToolbar
-      ? {
-          currentPage: docxToolbar.currentPage,
-          totalPages: docxToolbar.totalPages,
-          onPrev: docxToolbar.onPrev,
-          onNext: docxToolbar.onNext,
-        }
-      : mode === "pptx" && pptxToolbar
-        ? {
-            currentPage: pptxToolbar.currentPage,
-            totalPages: pptxToolbar.totalPages,
-            onPrev: pptxToolbar.onPrev,
-            onNext: pptxToolbar.onNext,
-          }
-        : null;
-
   const onFitView =
-    mode === "docx" && docxToolbar
-      ? docxToolbar.onFitWidth
-      : mode === "image"
-        ? () => {
-            setImageFit((prev) => {
-              const next = !prev;
-              if (next) setZoom(ZOOM.default);
-              return next;
-            });
-          }
-        : undefined;
+    mode === "image"
+      ? () => {
+          setImageFit((prev) => {
+            const next = !prev;
+            if (next) setZoom(ZOOM.default);
+            return next;
+          });
+        }
+      : undefined;
 
   const extraActions =
     mode === "docx" && docxToolbar && (docxToolbar.commentCount > 0 || docxToolbar.noteCount > 0) ? (
@@ -334,7 +315,7 @@ export function PrvPanel({ path }: { path: string }) {
         zoom={zoom}
         status={status}
         statusNotice={statusNotice}
-        pageNav={pageNav}
+        hideZoom={mode === "docx" || mode === "pptx"}
         fitActive={mode === "image" ? imageFit : false}
         exporting={exporting}
         extraActions={extraActions}
@@ -358,6 +339,7 @@ export function PrvPanel({ path }: { path: string }) {
             path={path}
             zoom={zoom}
             reloadKey={docReloadKey}
+            onZoomChange={handleZoomChange}
             onStatusChange={setStatus}
             onToolbarSync={setPptxToolbar}
           />

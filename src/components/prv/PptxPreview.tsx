@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { retainEmbeddedFonts } from "../../documentLayout/embeddedFonts";
+import { ZOOM, stepZoom, formatZoom } from "../ed/zoom";
 import {
   loadPptxPreviewDeck,
   type PptxPreviewDeck,
@@ -29,6 +30,7 @@ export function PptxPreview({
   zoom = 1,
   reloadKey = 0,
   customBytesLoader,
+  onZoomChange,
   onStatusChange,
   onToolbarSync,
 }: {
@@ -36,6 +38,7 @@ export function PptxPreview({
   zoom?: number;
   reloadKey?: number;
   customBytesLoader?: (relPath: string) => Promise<Uint8Array>;
+  onZoomChange?: (zoom: number) => void;
   onStatusChange?: (status: "loading" | "ready" | "error", errorMsg?: string) => void;
   onToolbarSync?: (state: PptxPreviewToolbarState | null) => void;
 }) {
@@ -326,7 +329,7 @@ export function PptxPreview({
           </button>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div className="docx-bottom-actions">
           {hasAnyNotes && (
             <button
               type="button"
@@ -335,6 +338,38 @@ export function PptxPreview({
             >
               {showNotes ? "隐藏备注" : "查看备注"}
             </button>
+          )}
+          {onZoomChange && (
+            <div className="docx-zoom-group" role="group" aria-label="缩放控制">
+              <button
+                type="button"
+                className="pptx-nav-btn docx-icon-btn"
+                disabled={zoom <= ZOOM.min}
+                onClick={() => onZoomChange(stepZoom(zoom, -ZOOM.step))}
+                title="缩小"
+                aria-label="缩小"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className="pptx-nav-btn docx-zoom-readout"
+                onClick={() => onZoomChange(ZOOM.default)}
+                title={`当前比例 ${formatZoom(zoom)}，点击重置为 100%`}
+              >
+                {formatZoom(zoom)}
+              </button>
+              <button
+                type="button"
+                className="pptx-nav-btn docx-icon-btn"
+                disabled={zoom >= ZOOM.max}
+                onClick={() => onZoomChange(stepZoom(zoom, ZOOM.step))}
+                title="放大"
+                aria-label="放大"
+              >
+                +
+              </button>
+            </div>
           )}
         </div>
       </footer>
