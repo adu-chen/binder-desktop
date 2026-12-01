@@ -42,7 +42,7 @@ function extractPlainParagraphTexts(doc: JSONContent): string[] {
 }
 
 /** 将 UDE 事务变更的非内容域（样式表/页眉页脚/脚注尾注/批注）同步写入 `v2SessionStore`，直通 DOCX 2.0 落盘写回。 */
-function syncSideDomainsToV2Session(
+export function syncSideDomainsToV2Session(
   relPath: string,
   nextSide: UdeSideState,
   affectedDomains: readonly string[],

@@ -54,6 +54,7 @@ import {
   hydrateDiffRefsForTurns,
   parseImageOps,
   parseTableOps,
+  parseUdeBatchPayload,
   projectTurns,
   projectionFromDetail,
   serializeMessage,
@@ -2341,6 +2342,14 @@ async function startTurnWithOptions(
           const imageOpsPayload = projection
             ? parseImageOps(projection.image_ops, projection.rel_path)
             : undefined;
+          const udeBatchPayload = projection
+            ? parseUdeBatchPayload(projection.ude_batch)
+            : undefined;
+          if (projection?.patch_kind === "ude_batch" && !udeBatchPayload) {
+            title = `⚠ UDE 复合修改载荷无效，请重试 · ${ev.relPath}`;
+            state = "error";
+            errorCode = "AG_UDE_BATCH_INVALID";
+          }
           if (projection?.patch_kind === "style_ops" && styleOpsPayload.length === 0) {
             title = `⚠ 样式修改载荷无效，请重试 · ${ev.relPath}`;
             state = "error";
@@ -2402,6 +2411,7 @@ async function startTurnWithOptions(
             tableOps: tableOpsPayload?.operations.map(summarizeTableOperation),
             imageOpsPayload,
             imageOps: imageOpsPayload?.operations.map(summarizeImageOperation),
+            udeBatchPayload,
           });
           // 新 Proposal 不再自动让旧 pending 卡失效：分块任务需要多张卡并存并统一裁决。
           // 旧卡是否还能安全裁决由 accept/save 路径按实际基线校验，不在生成时静默改写生命周期。

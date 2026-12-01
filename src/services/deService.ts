@@ -18,6 +18,7 @@ import {
   applyHeadlessReplaceBlock,
 } from "./edHeadlessPm";
 import { getDocxV2Session, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import { syncSideDomainsToV2Session } from "../docxUde/adapters";
 import { parseMarkdownForEditing } from "../components/ed/markdown/markdownCodec";
 import type { JSONContent } from "@tiptap/core";
 import { captureWorkspaceScope } from "./agWorkspaceRuntime";
@@ -114,7 +115,7 @@ function replaceTextBlock(content: string, blockIndex: number | undefined, nextT
 }
 
 function applyOpenSessionPatch(diff: DiffView, content: string, editFormat: string, contentFormat: string): string | null {
-  if (diff.patchKind === "block_ops" || diff.patchKind === "style_ops" || diff.patchKind === "table_ops" || diff.patchKind === "image_ops") return null;
+  if (diff.patchKind === "block_ops" || diff.patchKind === "style_ops" || diff.patchKind === "table_ops" || diff.patchKind === "image_ops" || diff.patchKind === "ude_batch") return null;
   // 非激活 Markdown WYSIWYG 会话（contentFormat=html）：replace_document 经同一 Codec 解析为安全 HTML LogicalState。
   if (editFormat === "markdown" && contentFormat === "html") {
     if (diff.patchKind !== "replace_document") return null;
@@ -315,6 +316,9 @@ export async function loadPersistedDiffs(isCurrent?: () => boolean): Promise<voi
           groupIndex: groupIndex!,
           groupCount: groupCount!,
         } : undefined,
+        udeBatchPayload: projection?.ude_batch && typeof projection.ude_batch === "object" && Array.isArray((projection.ude_batch as Record<string, unknown>).operations)
+          ? (projection.ude_batch as NonNullable<DiffView["udeBatchPayload"]>)
+          : undefined,
         createdAt: d.created_at,
       });
     }
@@ -827,7 +831,7 @@ export async function rejectDiff(diffId: string): Promise<void> {
     if (
       diff?.draftApplied &&
       diff.relPath === openPath &&
-      (!diff.blockId || diff.styleOpsPayload?.length || diff.tableOpsPayload || diff.imageOpsPayload) &&
+      (!diff.blockId || diff.styleOpsPayload?.length || diff.tableOpsPayload || diff.imageOpsPayload || diff.patchKind === "ude_batch") &&
       diff.draftBaseContent !== undefined
     ) {
       // D4 后置编辑检测（A-CORE-C-T-01 §5.4）：比较当前内容与 draftAfterContent。
@@ -846,6 +850,13 @@ export async function rejectDiff(diffId: string): Promise<void> {
       if (!restored.ok) {
         deStore.setLocalView(diffId, "error", { errorCode: "ED_DRAFT_ROLLBACK_RESTORE_FAILED" });
         return;
+      }
+      if (diff.patchKind === "ude_batch" && diff.udeInverseSnapshot?.sideState) {
+        syncSideDomainsToV2Session(
+          openPath,
+          diff.udeInverseSnapshot.sideState,
+          diff.udeBatchPayload?.affectedDomains ?? [],
+        );
       }
       edStore.updateContent(openPath, diff.draftBaseContent);
       // draftBaseDirty（前置脏态）与 hasPostDraftEdit（后置编辑）二者取或。

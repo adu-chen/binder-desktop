@@ -189,11 +189,21 @@ pub(super) fn resolve_capability_grant_v2(
                 "list_images",
                 "import_image_asset",
             ]);
+            if factors.active_bdocx {
+                allowed_tools.extend(["docx_op_catalog", "docx_inspect", "docx_edit"]);
+            }
         }
     } else {
         // V2 副本拆门禁 #7: 放宽工作区内既有文档编辑授权（仍严格经 DE DiffCard 审阅、不直写盘）。
         if runtime_is_active {
-            allowed_tools.extend(["propose_edit", "propose_workbook_ops", "edit_blocked"]);
+            allowed_tools.extend([
+                "propose_edit",
+                "propose_workbook_ops",
+                "edit_blocked",
+                "docx_op_catalog",
+                "docx_inspect",
+                "docx_edit",
+            ]);
         }
         if runtime_is_active && factors.active_bdocx && factors.table_ops_available {
             allowed_tools.push("list_tables");
@@ -1566,6 +1576,9 @@ pub fn is_parallel_read_prefetch_safe(name: &str) -> bool {
                 | "ui_highlight_target"
                 | "discover_actions"
                 | "invoke_action"
+                | "docx_op_catalog"
+                | "docx_inspect"
+                | "docx_edit"
         )
 }
 
@@ -2792,7 +2805,10 @@ pub fn tool_definitions_json_for_grant(
                     }
                     // WP-AE-11（BR-AG-DATA-018）：PromptManifest L1 只暴露核心常驻原语（defer_loading == false），
                     // 长尾工具移出 L1 由 discover_actions / invoke_action 按需发现；执行期仍保留完整兼容授权。
+                    // UDE 三原语仅在 active_bdocx==true 时进入 PromptManifest，不影响空工作区 L1 预算。
+                    let is_active_docx_ude = matches!(name, "docx_op_catalog" | "docx_inspect" | "docx_edit");
                     if grant.is_prompt_manifest()
+                        && !is_active_docx_ude
                         && lookup(name).is_some_and(|tool| tool.defer_loading)
                     {
                         return false;

@@ -439,6 +439,9 @@ pub fn production_tool_platform() -> &'static (ToolPlatformRegistry, ToolPipelin
             ("ask_user_question", "向用户发起结构化澄清确认卡"),
             ("discover_actions", "本地检索 Binder 统一应用动作注册表"),
             ("invoke_action", "按策略分级执行已发现的应用动作"),
+            ("docx_op_catalog", "查询 DOCX 2.0 UDE 全域算子目录（按域按需展开）"),
+            ("docx_inspect", "经 SYS-DOC-BRIDGE 只读观测 DOCX 2.0 实时文档结构、字符区间与 15 规则 Linter"),
+            ("docx_edit", "经 SYS-DOC-BRIDGE 执行 DOCX 2.0 UDE 复合原子编辑并生成 GreenReview PendingDiff"),
         ];
         for &(name, description) in hosted_tools {
             registry

@@ -9,7 +9,7 @@ import {
   type ToolCallView,
   type TurnSegment,
 } from "../store/agStore";
-import { deStore, type DiffCardState, type DiffView } from "../store/deStore";
+import { deStore, type DiffCardState, type DiffView, type UdeBatchDiffPayload } from "../store/deStore";
 import { loadDiffDetails, type DiffDetailDto } from "./deService";
 import { parseStyleOps, type StyleOp } from "./edStyleOps";
 import { parseStructuredBlockEditPayload } from "./edBlockOps";
@@ -47,7 +47,8 @@ export function projectionFromDetail(
       p.patch_kind !== "replace_document" &&
       p.patch_kind !== "style_ops" &&
       p.patch_kind !== "table_ops" &&
-      p.patch_kind !== "image_ops")
+      p.patch_kind !== "image_ops" &&
+      p.patch_kind !== "ude_batch")
   ) {
     return null;
   }
@@ -100,6 +101,19 @@ export function summarizeStyleOp(op: StyleOp): string {
 
 export function parseTableOps(value: unknown): TableEditPayload | undefined {
   return parseTableEditPayload(value);
+}
+
+export function parseUdeBatchPayload(value: unknown): UdeBatchDiffPayload | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  if (!Array.isArray(raw.operations) || raw.operations.length === 0) return undefined;
+  return {
+    operations: raw.operations as UdeBatchDiffPayload["operations"],
+    expectedRevision: typeof raw.expectedRevision === "number" ? raw.expectedRevision : undefined,
+    expectedContentHash: typeof raw.expectedContentHash === "string" ? raw.expectedContentHash : undefined,
+    affectedBlockIds: Array.isArray(raw.affectedBlockIds) ? raw.affectedBlockIds.filter((v): v is string => typeof v === "string") : undefined,
+    affectedDomains: Array.isArray(raw.affectedDomains) ? raw.affectedDomains.filter((v): v is string => typeof v === "string") : undefined,
+  };
 }
 
 export function parseImageOps(value: unknown, relPath?: string | null): ImageEditPayload | undefined {
@@ -436,6 +450,7 @@ export function hydratedDiffPatch(ref: TurnDiffRef, detail: DiffDetailDto): Part
   const blockOpsPayload = parseStructuredBlockEditPayload(projection?.block_ops);
   const tableOpsPayload = parseTableOps(projection?.table_ops);
   const imageOpsPayload = parseImageOps(projection?.image_ops);
+  const udeBatchPayload = parseUdeBatchPayload(projection?.ude_batch);
   const imageSnapshots = parseImageDiffSnapshotProjection(
     projection?.image_before,
     projection?.image_after,
@@ -483,6 +498,7 @@ export function hydratedDiffPatch(ref: TurnDiffRef, detail: DiffDetailDto): Part
     imageBefore: imageSnapshots?.before,
     imageAfter: imageSnapshots?.after,
     imageAffectedBlockIds: imageSnapshots?.affectedBlockIds,
+    udeBatchPayload,
   };
 }
 

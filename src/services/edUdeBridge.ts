@@ -27,6 +27,7 @@ import {
   type UdeTransactionRequest,
 } from "../docxUde";
 import { getDocxV2Revision, updateDocxV2PmDoc } from "../docxEngine/v2SessionStore";
+import { syncSideDomainsToV2Session } from "../docxUde/adapters";
 import { getActiveEditor, getActiveEditorBinding } from "./edLocate";
 
 /**
@@ -75,6 +76,9 @@ export function executeEditorUdeTransaction(
     const result = runUdeTransactionOnEditor(active, request, rev);
     if (result.ok && result.commitMode === "apply" && request.operations.length > 0) {
       updateDocxV2PmDoc(relPath, result.nextState.editorState.doc.toJSON() as JSONContent);
+      if (result.affectedDomains.length > 0) {
+        syncSideDomainsToV2Session(relPath, result.nextState.sideState, result.affectedDomains);
+      }
     }
     return result;
   }

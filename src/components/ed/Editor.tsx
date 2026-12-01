@@ -3296,6 +3296,7 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           failDraftPreview(`UDE_${udeApplied.error.code}`);
           continue;
         }
+        deStore.attachMeta(d.diffId, { udeInverseSnapshot: udeApplied.inverseSnapshot });
       } else if (hasBlockOps && d.blockOpsPayload) {
         const session = open ? ed.sessions[open] : undefined;
         if (!session) {
@@ -3376,6 +3377,9 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           continue;
         }
         deStore.setTableSnapshots(d.diffId, tableApplied.before, tableApplied.after);
+      } else if (d.patchKind === "ude_batch") {
+        failDraftPreview("UDE_BATCH_PAYLOAD_MISSING");
+        continue;
       } else if (d.blockId && !syntheticAfter) {
         const applied = applyEditOps([{ op: "replace_block", blockId: d.blockId, text: d.after }]);
         if (!applied.ok) {

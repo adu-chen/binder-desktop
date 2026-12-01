@@ -458,6 +458,46 @@ pub(super) async fn execute_tool_call<R: tauri::Runtime>(
                     }
                 }
             }
+            // UDE-AGENT-BRIDGE: WriteIntent 写工具 docx_edit（经 SYS-DOC-BRIDGE 预演并落库 ude_batch PendingDiff，发出 diff_events 触发前端 GreenReview）。
+            ag::tool::ToolDecision::Allow if facts.call.name == "docx_edit" => {
+                match ag::docx_ude_tools::exec_docx_edit(
+                    app,
+                    facts.turn_id,
+                    &facts.call.id,
+                    facts.params,
+                    Some(facts.cancelled.as_ref()),
+                )
+                .await
+                {
+                    Ok(json_str) => {
+                        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&json_str) {
+                            if let (Some(batch_id), Some(diff_id), Some(rel_path)) = (
+                                parsed.get("proposal_batch_id").and_then(|v| v.as_str()),
+                                parsed.get("diff_id").and_then(|v| v.as_str()),
+                                parsed.get("rel_path").and_then(|v| v.as_str()),
+                            ) {
+                                proposed_diff = true;
+                                end_after_diff = true;
+                                diff_events.push((
+                                    batch_id.to_string(),
+                                    1,
+                                    1,
+                                    diff_id.to_string(),
+                                    rel_path.to_string(),
+                                ));
+                            }
+                        }
+                        (json_str, true)
+                    }
+                    Err(e) => {
+                        execution_failure = Some(e.clone());
+                        (
+                            format!("生成 DOCX UDE 修改提案失败：[{}] {}", e.code, e.message),
+                            false,
+                        )
+                    }
+                }
+            }
             // 只读工具：经 WS/KB 执行（限 active workspace）。
             ag::tool::ToolDecision::Allow => match facts.ws_root {
                 None => ("无活动 workspace，无法执行工具".to_string(), false),

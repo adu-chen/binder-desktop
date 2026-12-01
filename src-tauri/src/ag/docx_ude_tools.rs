@@ -127,11 +127,22 @@ fn catalog_domains_json() -> Value {
     json!({
         "span": {
             "summary": "高精度字符级编辑（4 种定位器：offset+expectedText / quote+prefix/suffix/occurrence / regex+captureGroup / run）",
+            "selectorSchema": {
+                "offset": { "mode": "offset", "start": 0, "end": 4, "expectedText": "原词" },
+                "quote": { "mode": "quote", "exact": "原词", "prefix": "可选前文", "suffix": "可选后文", "occurrence": 1 },
+                "regex": { "mode": "regex", "pattern": "正则", "captureGroup": 0, "occurrence": 1 },
+                "run": { "mode": "run", "runIndex": 0 }
+            },
             "ops": [
-                { "op": "span.replace", "required": ["blockId", "selector", "replacement"], "optional": ["markPolicy", "allowAtomRemoval"] },
-                { "op": "span.insert", "required": ["blockId", "position", "content"], "optional": ["markPolicy"] },
+                {
+                    "op": "span.replace",
+                    "required": ["blockId", "selector", "replacement"],
+                    "optional": ["markPolicy", "allowAtomRemoval"],
+                    "note": "replacement 支持纯字符串 \"新词\"，或带样式的富文本片段数组 [{\"text\":\"新词\",\"format\":{\"bold\":true,\"color\":\"#0055CC\"}}]（推荐：同一区间既改字又改样式时直接用带 format 的 replacement 单步完成，无需再叠加 span.format）"
+                },
+                { "op": "span.insert", "required": ["blockId", "position", "content"], "optional": ["markPolicy"], "note": "position 为 {\"mode\":\"offset\",\"offset\":N} 或 {\"mode\":\"quote\",\"exact\":\"锚点\",\"edge\":\"before\"|\"after\"}" },
                 { "op": "span.delete", "required": ["blockId", "selector"], "optional": ["allowAtomRemoval"] },
-                { "op": "span.format", "required": ["blockId", "selector", "format"], "note": "三态格式 Patch：非null设值 / null清除 / 缺省不动" },
+                { "op": "span.format", "required": ["blockId", "selector", "format"], "note": "三态格式 Patch（如 {\"bold\":true,\"color\":\"#FF0000\"}）：非null设值 / null清除 / 缺省不动" },
                 { "op": "span.annotate", "required": ["blockId", "selector", "action", "commentId"] },
                 { "op": "span.split_block", "required": ["blockId", "position"], "optional": ["newBlockId"] },
                 { "op": "block.merge", "required": ["targetBlockId", "sourceBlockId"] }
@@ -432,6 +443,7 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
 
     // F-01 闭环：非 dryRun 且存在活跃工作区时，将试算通过的复合批次持久化为真正的 PendingDiff（kind="ude_batch"）
     let mut created_diff_id: Option<String> = None;
+    let mut created_batch_id: Option<String> = None;
     if !dry_run {
         if let Some(app_state) = app.try_state::<AppState>() {
             if let Ok(ws) = active_ws(&app_state) {
@@ -509,10 +521,10 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                     LocateResult::Located,
                 ) {
                     pending.proposal_batch_id = batch_id.clone();
-                    pending.group_index = 0;
+                    pending.group_index = 1;
                     pending.group_count = 1;
                     let batch = ProposalBatch {
-                        proposal_batch_id: batch_id,
+                        proposal_batch_id: batch_id.clone(),
                         workspace_id: ws.workspace_id,
                         turn_id: Some(turn_id.to_string()),
                         tool_call_id: Some(call_id.to_string()),
@@ -528,6 +540,7 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
                         .is_ok()
                         {
                             created_diff_id = Some(diff_id);
+                            created_batch_id = Some(batch_id);
                         }
                     }
                 }
@@ -538,6 +551,8 @@ pub async fn exec_docx_edit<R: tauri::Runtime>(
     serde_json::to_string(&json!({
         "ok": true,
         "diff_id": created_diff_id,
+        "proposal_batch_id": created_batch_id,
+        "rel_path": rel_path,
         "status": if created_diff_id.is_some() { "pending" } else if dry_run { "dry_run" } else { "staged" },
         "staged": staged,
     }))

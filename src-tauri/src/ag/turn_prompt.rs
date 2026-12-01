@@ -193,7 +193,7 @@ pub(super) fn prepare_turn_prompt(
 
     // P0 当前文档块视图（PI-AG-08E/08F/08G）。短文档注入完整块内容；超长文档注入块目录并要求工具读取。
     // 2026-08-09：DOC_CTX_CAP 9000→16000（AG-LIMIT-01 扩大内联注入上限，长文档测试可直接编辑；G5 标定）。
-    let (active_bdocx, has_bdocx_tables, _has_bdocx_images) =
+    let (active_bdocx, has_bdocx_tables, has_bdocx_snapshot) =
         match (active_doc_path, active_snapshot) {
             (Some(path), Some(snapshot))
                 if snapshot.editable_kind == "bdocx"
@@ -201,7 +201,16 @@ pub(super) fn prepare_turn_prompt(
                     && super::edit_support::is_active_editor_snapshot_source(&snapshot.source) =>
             {
                 let presence = bdocx_structure_presence_from_context(read_ctx, path, snapshot);
-                (true, presence.has_tables, presence.has_images)
+                (true, presence.has_tables, true)
+            }
+            (Some(path), None)
+                if path.to_ascii_lowercase().ends_with(".docx")
+                    || path.to_ascii_lowercase().ends_with(".bdocx") =>
+            {
+                // F-08: 活动目标为 .docx/.bdocx 但尚未懒加载快照（openDocCount==0）时，
+                // 仍应向模型暴露 UDE 三原语（docx_inspect/docx_op_catalog/docx_edit），
+                // 同时保持 table_ops_available/image_ops_available=false。
+                (true, false, false)
             }
             _ => (false, false, false),
         };
@@ -238,9 +247,9 @@ pub(super) fn prepare_turn_prompt(
         has_task_run: task_run_id.is_some(),
         active_bdocx,
         table_ops_available: has_bdocx_tables,
-        // 图片插入需要先调用 list_images 发现受控资产；活动 BDocx 即具备查询动态能力，
+        // 图片插入需要先调用 list_images 发现受控资产；活动 BDocx 快照已加载时具备查询动态能力，
         // 具体图片实例能力仍由 ToolCall 执行层校验。
-        image_ops_available: active_bdocx,
+        image_ops_available: has_bdocx_snapshot,
         edit_granularity: intent_result.edit_granularity,
         has_verified_selection,
         // V2 层 B 修复 (B-3): 永不清空 PromptManifest 的 tools 数组，避免 tools=0 击穿 KV-Cache。

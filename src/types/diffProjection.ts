@@ -8,7 +8,8 @@ export type AgentEditPatchKind =
   | "replace_document"
   | "style_ops"
   | "table_ops"
-  | "image_ops";
+  | "image_ops"
+  | "ude_batch";
 
 export interface DiffProjectionDto {
   diff_id: string;
@@ -35,6 +36,7 @@ export interface DiffProjectionDto {
   block_ops?: unknown;
   table_ops?: unknown;
   image_ops?: unknown;
+  ude_batch?: unknown;
   preview_checkpoint_required?: boolean;
   cross_doc?: boolean | null;
 }

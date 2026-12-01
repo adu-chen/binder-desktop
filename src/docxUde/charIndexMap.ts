@@ -176,9 +176,35 @@ export type ResolvedSpanResult =
   | { ok: true; start: number; end: number; matchedText: string }
   | { ok: false; error: UdeDiagnosticError };
 
-/** 将 4 种确定性 `SpanSelector` 解析为精确逻辑字符区间 `[start, end)`，失败返回机器可恢复诊断。 */
-export function resolveSpanSelector(map: CharIndexMap, selector: SpanSelector): ResolvedSpanResult {
+/** 将 4 种确定性 `SpanSelector` 解析为精确逻辑字符区间 `[start, end)`，失败返回机器可恢复诊断（Fail-Closed，绝不静默回退整段）。 */
+export function resolveSpanSelector(map: CharIndexMap, rawSelector: SpanSelector): ResolvedSpanResult {
   const { logicalText, logicalLength, blockId } = map;
+  if (!rawSelector || typeof rawSelector !== "object") {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_OPERATION",
+        targetId: blockId,
+        message: "selector 必须是对象，例如 {\"mode\":\"quote\",\"exact\":\"目标文本\"} 或 {\"mode\":\"offset\",\"start\":0,\"end\":4,\"expectedText\":\"目标文本\"}",
+        reason: "invalid_selector",
+      },
+    };
+  }
+  const sRec = rawSelector as unknown as Record<string, unknown>;
+  const inferredMode: string | undefined = typeof sRec.mode === "string"
+    ? sRec.mode
+    : typeof sRec.type === "string"
+      ? sRec.type
+      : typeof sRec.start === "number" && typeof sRec.end === "number"
+        ? "offset"
+        : typeof sRec.exact === "string"
+          ? "quote"
+          : typeof sRec.pattern === "string"
+            ? "regex"
+            : typeof sRec.runIndex === "number"
+              ? "run"
+              : undefined;
+  const selector = { ...sRec, mode: inferredMode } as unknown as SpanSelector;
 
   if (selector.mode === "offset") {
     const { start, end, expectedText } = selector;
@@ -377,51 +403,93 @@ export function resolveSpanSelector(map: CharIndexMap, selector: SpanSelector): 
     return { ok: true, start: matches[0].start, end: matches[0].end, matchedText: matches[0].matchedText };
   }
 
-  // mode === "run"
-  const run = map.runs[selector.runIndex];
-  if (!run) {
-    return {
-      ok: false,
-      error: {
-        code: "RUN_INDEX_OUT_OF_RANGE",
-        targetId: blockId,
-        message: `runIndex=${selector.runIndex} 越界（共 ${map.runs.length} 个文本 Run）`,
-        reason: "run_index_out_of_range",
-        validRange: map.runs.length > 0 ? `0..${map.runs.length - 1}` : "empty",
-      },
-    };
+  if (selector.mode === "run") {
+    const run = map.runs[selector.runIndex];
+    if (!run) {
+      return {
+        ok: false,
+        error: {
+          code: "RUN_INDEX_OUT_OF_RANGE",
+          targetId: blockId,
+          message: `runIndex=${selector.runIndex} 越界（共 ${map.runs.length} 个文本 Run）`,
+          reason: "run_index_out_of_range",
+          validRange: map.runs.length > 0 ? `0..${map.runs.length - 1}` : "empty",
+        },
+      };
+    }
+    return { ok: true, start: run.start, end: run.end, matchedText: run.text };
   }
-  return { ok: true, start: run.start, end: run.end, matchedText: run.text };
+
+  return {
+    ok: false,
+    error: {
+      code: "INVALID_OPERATION",
+      targetId: blockId,
+      message: "无法识别的 selector：请传 {\"mode\":\"quote\",\"exact\":\"...\"} 或 {\"mode\":\"offset\",\"start\":N,\"end\":M,\"expectedText\":\"...\"}",
+      reason: "unknown_selector_mode",
+    },
+  };
 }
 
 export type ResolvedInsertResult =
   | { ok: true; offset: number }
   | { ok: false; error: UdeDiagnosticError };
 
-/** 将 `InsertPosition` 解析为精确逻辑插入偏移 `0..logicalLength`。 */
-export function resolveInsertPosition(map: CharIndexMap, position: InsertPosition): ResolvedInsertResult {
-  if (position.mode === "offset") {
-    if (!Number.isInteger(position.offset) || position.offset < 0 || position.offset > map.logicalLength) {
+/** 将 `InsertPosition` 解析为精确逻辑插入偏移 `0..logicalLength`（Fail-Closed）。 */
+export function resolveInsertPosition(map: CharIndexMap, rawPosition: InsertPosition): ResolvedInsertResult {
+  if (!rawPosition || typeof rawPosition !== "object") {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_OPERATION",
+        targetId: map.blockId,
+        message: "position 必须是对象，例如 {\"mode\":\"offset\",\"offset\":0} 或 {\"mode\":\"quote\",\"exact\":\"锚点\",\"edge\":\"after\"}",
+        reason: "invalid_insert_position",
+      },
+    };
+  }
+  const pRec = rawPosition as unknown as Record<string, unknown>;
+  const mode = typeof pRec.mode === "string"
+    ? pRec.mode
+    : typeof pRec.offset === "number"
+      ? "offset"
+      : typeof pRec.exact === "string"
+        ? "quote"
+        : undefined;
+  if (mode === "offset") {
+    const offset = pRec.offset as number;
+    if (!Number.isInteger(offset) || offset < 0 || offset > map.logicalLength) {
       return {
         ok: false,
         error: {
           code: "OFFSET_OUT_OF_RANGE",
           targetId: map.blockId,
-          message: `插入偏移 ${position.offset} 越界`,
+          message: `插入偏移 ${offset} 越界`,
           reason: "insert_offset_out_of_range",
           validRange: `0..${map.logicalLength}`,
         },
       };
     }
-    return { ok: true, offset: position.offset };
+    return { ok: true, offset };
   }
-  const resolved = resolveSpanSelector(map, {
-    mode: "quote",
-    exact: position.exact,
-    prefix: position.prefix,
-    suffix: position.suffix,
-    occurrence: position.occurrence,
-  });
-  if (!resolved.ok) return resolved;
-  return { ok: true, offset: position.edge === "before" ? resolved.start : resolved.end };
+  if (mode === "quote") {
+    const resolved = resolveSpanSelector(map, {
+      mode: "quote",
+      exact: String(pRec.exact ?? ""),
+      prefix: typeof pRec.prefix === "string" ? pRec.prefix : undefined,
+      suffix: typeof pRec.suffix === "string" ? pRec.suffix : undefined,
+      occurrence: typeof pRec.occurrence === "number" ? pRec.occurrence : undefined,
+    });
+    if (!resolved.ok) return resolved;
+    return { ok: true, offset: pRec.edge === "before" ? resolved.start : resolved.end };
+  }
+  return {
+    ok: false,
+    error: {
+      code: "INVALID_OPERATION",
+      targetId: map.blockId,
+      message: "无法识别的 position：请传 {\"mode\":\"offset\",\"offset\":N} 或 {\"mode\":\"quote\",\"exact\":\"...\",\"edge\":\"before\"|\"after\"}",
+      reason: "unknown_insert_position_mode",
+    },
+  };
 }
