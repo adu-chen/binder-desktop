@@ -158,7 +158,6 @@ import {
   deleteDocxV2Comment,
   getDocxV2Comments,
   getDocxV2StylesCss,
-  subscribeDocxV2Comments,
   updateDocxV2PmDoc,
   upsertDocxV2Comment,
 } from "../../docxEngine/v2SessionStore";
@@ -1027,7 +1026,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
   const [focusedCommentId, setFocusedCommentId] = useState<string | null>(null);
   const [composeCommentTick, setComposeCommentTick] = useState(0);
-  const [unresolvedCommentsCount, setUnresolvedCommentsCount] = useState(0);
   const [commentsOverlay, setCommentsOverlay] = useState(false);
   const paperWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const [docLocked, setDocLocked] = useState(false);
@@ -1039,20 +1037,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
 
   useEffect(() => {
     setFocusedCommentId(null);
-    if (!openPath || editFormat !== "html") {
-      setUnresolvedCommentsCount(0);
-      return;
-    }
-    const syncCount = () => {
-      const list = getDocxV2Comments(openPath);
-      setUnresolvedCommentsCount(list.filter((c) => !c.resolved).length);
-    };
-    syncCount();
-    return subscribeDocxV2Comments((changedPath) => {
-      if (changedPath === null || changedPath === openPath) {
-        syncCount();
-      }
-    });
   }, [openPath, editFormat]);
 
   useEffect(() => {
@@ -4281,7 +4265,6 @@ export function Editor({ visible = true }: { visible?: boolean } = {}) {
           edStore.setTabState(openPath, "dirty");
         } : undefined}
         commentsPanelOpen={commentsPanelOpen}
-        unresolvedCommentsCount={unresolvedCommentsCount}
         onLockEncryptedDoc={editFormat === "html" ? () => {
           setDocLocked(true);
         } : undefined}

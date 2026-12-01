@@ -1117,7 +1117,6 @@ export function EditorToolbar({
   onNavigateComment,
   onDeleteCurrentComment,
   commentsPanelOpen = false,
-  unresolvedCommentsCount = 0,
   onLockEncryptedDoc,
   onSetPageLayoutMode,
   focusMode = false,
@@ -1198,7 +1197,6 @@ export function EditorToolbar({
   onNavigateComment?: (dir: "prev" | "next") => void;
   onDeleteCurrentComment?: () => void;
   commentsPanelOpen?: boolean;
-  unresolvedCommentsCount?: number;
   onLockEncryptedDoc?: () => void;
   onSetPageLayoutMode?: (mode: "single" | "multi") => void;
   focusMode?: boolean;
@@ -3199,28 +3197,6 @@ export function EditorToolbar({
           )}
           {!showTextRibbon && (
             <div className="ed-rb-top-quick" role="group" aria-label="快捷视图控制">
-              {isDocx && onOpenCommentsPanel && (
-                <button
-                  type="button"
-                  className={"ed-rb-top-qbtn ed-rb-top-qbtn-comments" + (commentsPanelOpen ? " active" : "")}
-                  title={
-                    unresolvedCommentsCount > 0
-                      ? `${commentsPanelOpen ? "收起" : "展开"}批注侧边栏（${unresolvedCommentsCount} 条未解决）`
-                      : `${commentsPanelOpen ? "收起" : "展开"}批注侧边栏`
-                  }
-                  aria-label="批注侧边栏"
-                  aria-pressed={Boolean(commentsPanelOpen)}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={onOpenCommentsPanel}
-                >
-                  <ToolIcon name="comment" size={14} />
-                  {unresolvedCommentsCount > 0 && (
-                    <span className="ed-rb-qbtn-badge" aria-label={`${unresolvedCommentsCount} 条未解决批注`}>
-                      {unresolvedCommentsCount > 99 ? "99+" : unresolvedCommentsCount}
-                    </span>
-                  )}
-                </button>
-              )}
               {onToggleFocusMode && (
                 <button
                   type="button"

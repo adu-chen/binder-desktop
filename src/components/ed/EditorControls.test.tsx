@@ -1708,7 +1708,7 @@ describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () =
     }
   });
 
-  it("EditorToolbar 批注已迁出顶部 Ribbon，由顶栏常驻按钮控制独立侧边栏且不再生成临时批注标签", async () => {
+  it("EditorToolbar 批注已迁出顶部 Ribbon 且不占用顶栏快捷入口，外部点击不自动关闭独立侧边栏", async () => {
     const { Editor } = await import("@tiptap/core");
     const { buildEditorExtensions } = await import("./extensions");
     const editor = new Editor({
@@ -1729,26 +1729,22 @@ describe("DOCX 2.0 Phase 6b: NotesEditorPanel 脚注与尾注交互面板", () =
             paper="A4"
             onOpenCommentsPanel={onOpenCommentsPanel}
             commentsPanelOpen={true}
-            unresolvedCommentsCount={2}
           />
           <div data-testid="outside-doc-area">正文区域</div>
         </div>,
       );
 
-      // 不再在顶部 Ribbon 生成「批注」临时标签
+      // 不再在顶部 Ribbon 生成「批注」临时标签，也不在顶栏右侧放置快捷入口按钮
       expect(screen.queryByRole("tab", { name: "批注" })).toBeNull();
-
-      // 顶栏右侧常驻批注按钮反映展开态与未解决角标
-      const btn = screen.getByRole("button", { name: "批注侧边栏" });
-      expect(btn.getAttribute("aria-pressed")).toBe("true");
-      expect(btn.textContent).toContain("2");
+      expect(screen.queryByRole("button", { name: "批注侧边栏" })).toBeNull();
 
       // 点击正文区域不会自动触发关闭独立侧边栏
       fireEvent.pointerDown(screen.getByTestId("outside-doc-area"));
       expect(onOpenCommentsPanel).not.toHaveBeenCalled();
 
-      // 手动点击顶栏按钮触发切换
-      fireEvent.click(btn);
+      // 通过审阅 Tab 中的「批注侧栏」按钮手动切换
+      fireEvent.click(screen.getByRole("tab", { name: "审阅" }));
+      fireEvent.click(screen.getByRole("button", { name: /关闭文档批注侧边栏/ }));
       expect(onOpenCommentsPanel).toHaveBeenCalledTimes(1);
     } finally {
       editor.destroy();
@@ -2020,15 +2016,11 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
           onUpdatePageSetup={onUpdatePageSetup}
           onOpenCommentsPanel={onOpenCommentsPanel}
           onNewComment={onNewComment}
-          unresolvedCommentsCount={3}
         />,
       );
 
-      // 顶栏右侧常驻批注侧边栏快捷按钮 + 未解决数量角标
-      const topCommentsBtn = screen.getByRole("button", { name: "批注侧边栏" });
-      expect(topCommentsBtn.textContent).toContain("3");
-      fireEvent.click(topCommentsBtn);
-      expect(onOpenCommentsPanel).toHaveBeenCalledTimes(1);
+      // 顶栏不渲染批注快捷入口
+      expect(screen.queryByRole("button", { name: "批注侧边栏" })).toBeNull();
 
       // 开始 Tab：文档主题大按钮（合并原混排入口）+ 有序列表分裂编号样式
       fireEvent.click(screen.getByRole("tab", { name: "开始" }));
@@ -2060,7 +2052,7 @@ describe("DOCX2-TOOLBAR-P2-01: P2 表格预设/题注/编号/中西文混排/页
       fireEvent.click(screen.getByRole("tab", { name: "审阅" }));
       expect(screen.queryByText("批注与注释")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /打开文档批注侧边栏/ }));
-      expect(onOpenCommentsPanel).toHaveBeenCalledTimes(2);
+      expect(onOpenCommentsPanel).toHaveBeenCalledTimes(1);
     } finally {
       editor.destroy();
     }
