@@ -145,6 +145,21 @@ async fn ui_bridge_tauri_event_roundtrip_end_to_end() {
                 "cropRect": { "x": 0, "y": 0, "width": 640, "height": 360 },
                 "dataBase64": "iVBORw0KGgo="
             }),
+            binder_lib::ipc::ui_bridge::UiBridgeOp::UdeInspect => json!({
+                "docRevision": 1,
+                "contentHash": "doc-v1-00000001",
+                "totalBlocks": 1,
+                "outline": []
+            }),
+            binder_lib::ipc::ui_bridge::UiBridgeOp::UdeStage => json!({
+                "commitMode": "stage",
+                "prevRevision": 1,
+                "nextRevision": 1,
+                "affectedBlockIds": [],
+                "affectedDomains": [],
+                "highlights": [],
+                "lint": { "ok": true, "score": 100, "counts": { "error": 0, "warning": 0, "info": 0 }, "issues": [] }
+            }),
         };
         hub.deliver_response(UiBridgeResponseV1 {
             call_id: req.call_id,

@@ -37,6 +37,10 @@ pub enum UiBridgeOp {
     CaptureVisual,
     ExecCommand,
     HighlightTarget,
+    /// SYS-DOC-BRIDGE（S0 只读）：经前端 `edUdeBridge` 实时执行 DOCX 2.0 观测、AST 查询与 15 规则 Linter。
+    UdeInspect,
+    /// SYS-DOC-BRIDGE（S2 暂存试算）：经前端 `edUdeBridge` 在 `stage`/`dry_run` 模式试算复合 UDE 事务（零写盘、不改活跃视图）。
+    UdeStage,
 }
 
 /**

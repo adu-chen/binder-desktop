@@ -1494,6 +1494,33 @@ pub const TOOLS: &[ToolDef] = &[
         ui_view_kind: super::tool_platform::ToolPresentationKind::Generic,
         defer_loading: false,
     },
+    ToolDef {
+        name: "docx_op_catalog",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 5_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: false,
+    },
+    ToolDef {
+        name: "docx_inspect",
+        permission: ToolPermission::ReadOnly,
+        capability_id: "document_read",
+        requires_fresh_host_context: false,
+        timeout_ms: 15_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::Read,
+        defer_loading: false,
+    },
+    ToolDef {
+        name: "docx_edit",
+        permission: ToolPermission::WriteIntent,
+        capability_id: "document_edit",
+        requires_fresh_host_context: false,
+        timeout_ms: 15_000,
+        ui_view_kind: super::tool_platform::ToolPresentationKind::EditDiff,
+        defer_loading: false,
+    },
 ];
 
 /// 按名查注册项。
@@ -2341,6 +2368,9 @@ fn build_common_tool_definitions_json() -> serde_json::Value {
     if let Some(arr) = defs.as_array_mut() {
         arr.push(super::action_meta_tools::discover_actions_definition_json());
         arr.push(super::action_meta_tools::invoke_action_definition_json());
+        arr.push(super::docx_ude_tools::docx_op_catalog_definition_json());
+        arr.push(super::docx_ude_tools::docx_inspect_definition_json());
+        arr.push(super::docx_ude_tools::docx_edit_definition_json());
     }
     defs
 }

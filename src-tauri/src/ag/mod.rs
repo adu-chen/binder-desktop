@@ -76,6 +76,9 @@ pub mod action_meta_tools;
 /// AGENT-ACTION-ENGINE-V2 · 跨领域宿主能力内置 ActionProvider 自注册集合。
 pub mod action_providers;
 
+/// UDE-AGENT-BRIDGE · DOCX 2.0 通用文档引擎极简 3 原语工具（docx_inspect / docx_edit / docx_op_catalog）。
+pub mod docx_ude_tools;
+
 /// Phase 2 · 受控格式转换提案工具（propose_format_convert，BR-AG-DATA-016）。
 pub mod format_convert_tools;
 

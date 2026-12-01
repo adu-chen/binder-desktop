@@ -60,6 +60,7 @@ import {
   lintEditorDocx,
   queryEditorDocxBlocks,
 } from "../services/edUdeBridge";
+import { executeUiBridgeRequest } from "../services/uiAgentBridge";
 
 /** 构造包含段落、表格与 1x1 PNG 图片的最小合法 OOXML .docx 二进制，用于端到端跨会话 ID 往返测试。 */
 async function buildMinimalRichDocxBytes(): Promise<Uint8Array> {
@@ -1534,5 +1535,84 @@ describe("编辑器端 UDE 接入（edUdeBridge + edHeadlessPm 精确回滚与�
       operations: [{ op: "insert_row", at: 1 }],
     });
     expect(badFp).toEqual({ ok: false, reason: "table_fingerprint_mismatch" });
+  });
+});
+
+describe("Agent 跨进程协议桥（SYS-DOC-BRIDGE: ude_inspect & ude_stage）", () => {
+  it("executeUiBridgeRequest 完整处理 ude_inspect 与 ude_stage（含编辑后 Linter 与错误诊断，零副作用）", async () => {
+    const relPath = "__sys_doc_bridge_test__.docx";
+    clearDocxV2Session(relPath);
+    setDocxV2BaseSession(relPath, new Uint8Array([1, 2]), {
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 1, blockId: "b_p_BRIDGE_H1" }, content: [{ type: "text", text: "服务协议" }] },
+        { type: "paragraph", attrs: { blockId: "b_p_BRIDGE_P1" }, content: [{ type: "text", text: "服务费为人民币 100 万元。" }] },
+      ],
+    });
+
+    // 1. ude_inspect (overview)
+    const inspResp = await executeUiBridgeRequest({
+      callId: "call_1",
+      turnId: "turn_1",
+      op: "ude_inspect",
+      args: { relPath, mode: "overview" },
+      timeoutMs: 5000,
+      issuedAt: Date.now(),
+    });
+    expect(inspResp.ok).toBe(true);
+    const overview = inspResp.payload as { docRevision: number; outline: Array<{ blockId: string }> };
+    expect(overview.docRevision).toBe(1);
+    expect(overview.outline[0].blockId).toBe("b_p_BRIDGE_H1");
+
+    // 2. ude_stage (复合字符替换 + 批注暂存，零写入 v2SessionStore)
+    const stageResp = await executeUiBridgeRequest({
+      callId: "call_2",
+      turnId: "turn_1",
+      op: "ude_stage",
+      args: {
+        relPath,
+        expectedRevision: 1,
+        operations: [
+          { op: "span.replace", blockId: "b_p_BRIDGE_P1", selector: { mode: "quote", exact: "100 万元" }, replacement: "150 万元" },
+          { op: "comment.create", commentId: "cmt_b1", author: "AI", text: "已按最新报价更新", anchorBlockId: "b_p_BRIDGE_P1", selector: { mode: "quote", exact: "150 万元" } },
+        ],
+      },
+      timeoutMs: 5000,
+      issuedAt: Date.now(),
+    });
+    expect(stageResp.ok).toBe(true);
+    const staged = stageResp.payload as {
+      commitMode: string;
+      affectedBlockIds: string[];
+      affectedDomains: string[];
+      lint: { ok: boolean; score: number };
+    };
+    expect(staged.commitMode).toBe("stage");
+    expect(staged.affectedBlockIds).toContain("b_p_BRIDGE_P1");
+    expect(staged.affectedDomains).toContain("comment:cmt_b1");
+    expect(staged.lint.ok).toBe(true);
+
+    // stage 模式绝不修改内存会话真实状态（docRevision 仍为 1，正文仍为 100 万元）
+    expect(getDocxV2Revision(relPath)).toBe(1);
+    expect(getEditorUdeState(relPath)!.editorState.doc.child(1).textContent).toBe("服务费为人民币 100 万元。");
+
+    // 3. 乐观锁冲突返回结构化 diagnostic
+    const staleResp = await executeUiBridgeRequest({
+      callId: "call_3",
+      turnId: "turn_1",
+      op: "ude_stage",
+      args: {
+        relPath,
+        expectedRevision: 99,
+        operations: [{ op: "span.replace", blockId: "b_p_BRIDGE_P1", selector: { mode: "quote", exact: "100" }, replacement: "200" }],
+      },
+      timeoutMs: 5000,
+      issuedAt: Date.now(),
+    });
+    expect(staleResp.ok).toBe(false);
+    expect(staleResp.error?.code).toBe("UDE_STALE_DOCUMENT");
+    expect(staleResp.error?.retriable).toBe(true);
+
+    clearDocxV2Session(relPath);
   });
 });

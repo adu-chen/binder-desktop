@@ -1062,6 +1062,10 @@ pub(crate) fn route_list_diff_details(
                 .get("kind")
                 .and_then(|kind| (kind == "image_ops").then_some(()))
                 .and_then(|_| raw_style_ops.get("payload").cloned());
+            let ude_batch = raw_style_ops
+                .get("kind")
+                .and_then(|kind| (kind == "ude_batch").then_some(()))
+                .and_then(|_| raw_style_ops.get("payload").cloned());
             let style_ops_payload = if raw_style_ops
                 .get("kind")
                 .and_then(|kind| kind.as_str())
@@ -1145,6 +1149,8 @@ pub(crate) fn route_list_diff_details(
                         "table_ops"
                     } else if image_ops.is_some() {
                         "image_ops"
+                    } else if ude_batch.is_some() {
+                        "ude_batch"
                     } else if style_ops_payload.is_some() {
                         "style_ops"
                     } else {
@@ -1163,6 +1169,7 @@ pub(crate) fn route_list_diff_details(
                     "block_ops": block_ops,
                     "table_ops": table_ops,
                     "image_ops": image_ops,
+                    "ude_batch": ude_batch,
                     "image_before": image_before,
                     "image_after": image_after,
                     "image_affected_block_ids": image_affected_block_ids,

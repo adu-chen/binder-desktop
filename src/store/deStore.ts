@@ -7,6 +7,15 @@ import type {
   ImageEditPayload,
 } from "../services/edImageOps";
 import type { StructuredBlockEditPayload } from "./edStore";
+import type { UdeInverseSnapshot, UdeOperation } from "../docxUde";
+
+export interface UdeBatchDiffPayload {
+  operations: UdeOperation[];
+  expectedRevision?: number;
+  expectedContentHash?: string;
+  affectedBlockIds?: string[];
+  affectedDomains?: string[];
+}
 
 /**
  * DE diff 裁决状态投影层（DE-DIFF · SM-DE-01 · X-FORBID-007）。
@@ -138,7 +147,7 @@ export interface DiffView {
   /** 人读位置摘要（如“Block 3”或“整篇”），与 blockId 一起用于 DiffCard 定位呈现。 */
   locationLabel?: string;
   /** AgentEdit 修改类型；Editor 只允许显式 replace_document 执行整篇草稿替换。 */
-  patchKind?: "replace_block" | "block_ops" | "replace_document" | "style_ops" | "table_ops" | "image_ops";
+  patchKind?: "replace_block" | "block_ops" | "replace_document" | "style_ops" | "table_ops" | "image_ops" | "ude_batch";
   /** DiffProjection 分流路径：active 草稿 / open session 自动应用 / 未打开后台路径。 */
   draftMode?: DiffDraftMode;
   /** DiffProjection 生成基线来源。 */
@@ -175,6 +184,10 @@ export interface DiffView {
   imageBefore?: DocumentImageSnapshot[];
   imageAfter?: DocumentImageSnapshot[];
   imageAffectedBlockIds?: string[];
+  /** UDE 复合事务载荷（高精度字符级 / 全内容模型 / D1–D8 非内容域原子批次）。 */
+  udeBatchPayload?: UdeBatchDiffPayload;
+  /** UDE 预览前的完整正文 + 非内容域快照，供 Reject 100% 无损回滚。 */
+  udeInverseSnapshot?: UdeInverseSnapshot;
   /** 当前编辑器草稿预览的实际结果。queued 仅表示客户端尚待应用，并不代表文档已改变。 */
   draftPreviewState?: DraftPreviewState;
   /** 已将 after 应用到当前编辑器草稿；accept 只确认，save 才落盘。 */

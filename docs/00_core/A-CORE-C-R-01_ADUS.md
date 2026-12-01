@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-01T14:25:26.047Z -->
+<!-- 最后生成时间：2026-12-01T14:44:40.471Z -->
 
 ### 模块编码表
 
@@ -866,6 +866,9 @@
 | BR-AG-DATA-003-QUERY-AG-AG-TOOL-102                                                                                                                     | QUERY  | BR-AG-DATA-003 term_ref: TERM-AG-002                                                                                           | src-tauri/src/ag/doc_review_tools.rs         | 96   | -                |
 | BR-AG-DATA-003-QUERY-AG-AG-TOOL-103                                                                                                                     | QUERY  | BR-AG-DATA-003 term_ref: TERM-AG-002, TERM-CORE-002                                                                            | src-tauri/src/ag/doc_review_tools.rs         | 313  | -                |
 | BR-WS-DATA-002-QUERY-AG-AG-TOOL-104                                                                                                                     | QUERY  | BR-WS-DATA-002 term_ref: TERM-AG-002, TERM-WS-002                                                                              | src-tauri/src/ag/doc_review_tools.rs         | 468  | -                |
+| BR-AG-DATA-018-QUERY-AG-AG-TOOL-310                                                                                                                     | QUERY  | BR-AG-DATA-018                                                                                                                 | src-tauri/src/ag/docx_ude_tools.rs           | 240  | -                |
+| BR-AG-DATA-018-QUERY-AG-AG-TOOL-311                                                                                                                     | QUERY  | BR-AG-DATA-018                                                                                                                 | src-tauri/src/ag/docx_ude_tools.rs           | 337  | -                |
+| BR-AG-DATA-018-EFFECT-AG-AG-TOOL-312                                                                                                                    | EFFECT | BR-AG-DATA-018                                                                                                                 | src-tauri/src/ag/docx_ude_tools.rs           | 379  | -                |
 | BR-SYS-DATA-006-GUARD-AG-AG-TOOL-004, BR-ED-DATA-001-GUARD-AG-AG-TOOL-004, BR-ED-DATA-003-GUARD-AG-AG-TOOL-004                                          | GUARD  | BR-SYS-DATA-006, BR-ED-DATA-001, BR-ED-DATA-003 term_ref: TERM-SYS-002, TERM-ED-008                                            | src-tauri/src/ag/edit_image_runtime.rs       | 8    | -                |
 | BR-DE-DATA-002-DATA-AG-AG-TOOL-060, BR-DE-DATA-001-DATA-AG-AG-TOOL-060                                                                                  | DATA   | BR-DE-DATA-002, BR-DE-DATA-001                                                                                                 | src-tauri/src/ag/edit_projection.rs          | 12   | DE-DIFF          |
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-047, BR-AG-DATA-003-EFFECT-AG-AG-TOOL-047                                                                             | EFFECT | BR-AG-STATE-002, BR-AG-DATA-003                                                                                                | src-tauri/src/ag/edit_runtime.rs             | 17   | DE-DIFF          |
@@ -895,7 +898,7 @@
 | BR-SYS-STATE-008-GUARD-AG-AG-TOOL-040, BR-WS-STATE-003-GUARD-AG-AG-TOOL-040                                                                             | GUARD  | BR-SYS-STATE-008, BR-WS-STATE-003 term_ref: TERM-AG-014, TERM-AG-015, TERM-WS-003                                              | src-tauri/src/ag/tool_registry.rs            | 403  | WS-OPERATION     |
 | BR-AG-STATE-002-GUARD-AG-AG-TOOL-035, BR-SYS-STATE-007-GUARD-AG-AG-TOOL-035, BR-AG-DATA-003-GUARD-AG-AG-TOOL-035, BR-WS-DATA-001-GUARD-AG-AG-TOOL-035   | GUARD  | BR-AG-STATE-002, BR-SYS-STATE-007, BR-AG-DATA-003, BR-WS-DATA-001 term_ref: TERM-AG-014, TERM-AG-017, TERM-AG-019, TERM-WS-001 | src-tauri/src/ag/tool_registry.rs            | 444  | -                |
 | BR-AG-DATA-003-GUARD-AG-AG-TOOL-033, BR-AG-STATE-002-GUARD-AG-AG-TOOL-033                                                                               | GUARD  | BR-AG-DATA-003, BR-AG-STATE-002 term_ref: TERM-AG-019, TERM-AG-017                                                             | src-tauri/src/ag/tool_registry.rs            | 1085 | -                |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-078, BR-AG-STATE-001-RB-AG-AG-TOOL-078                                                                                    | RB     | BR-AG-STATE-002, BR-AG-STATE-001                                                                                               | src-tauri/src/ag/turn_loop_batch.rs          | 875  | AG-TURN          |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-078, BR-AG-STATE-001-RB-AG-AG-TOOL-078                                                                                    | RB     | BR-AG-STATE-002, BR-AG-STATE-001                                                                                               | src-tauri/src/ag/turn_loop_batch.rs          | 898  | AG-TURN          |
 | BR-AG-DATA-012-DATA-AG-AG-TOOL-063                                                                                                                      | DATA   | BR-AG-DATA-012                                                                                                                 | src-tauri/src/ag/turn_proposal_projection.rs | 61   | -                |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-068                                                                                                                       | RB     | BR-AG-STATE-002                                                                                                                | src-tauri/src/ag/turn_tool_dispatch.rs       | 49   | -                |
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-038                                                                                                                   | EFFECT | BR-AG-STATE-002 term_ref: TERM-AG-002                                                                                          | src-tauri/src/ag/turn_tool_loop.rs           | 578  | -                |
@@ -1136,17 +1139,17 @@
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------- | ------------------------------------- | ---- | ------------------------------- |
 | BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003                                                         | RB     | BR-DE-DATA-001, BR-DE-DATA-002, BR-DE-STATE-001 term_ref: TERM-DE-003, TERM-DE-005, TERM-ED-008 | src/components/de/DiffCard.tsx        | 301  | -                               |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | BR-CORE-STATE-001, BR-CORE-STATE-003, BR-DE-DATA-001, BR-DE-STATE-001                           | src/components/ed/Editor.tsx          | 3169 | ED-EDIT, ED-DECOR               |
-| BR-SYS-STATE-008-EFFECT-DE-DE-DIFF-008                                                                                                                        | EFFECT | BR-SYS-STATE-008                                                                                | src/services/deService.ts             | 210  | ED-EDIT                         |
-| BR-DE-DATA-002-EFFECT-DE-DE-DIFF-009                                                                                                                          | EFFECT | BR-DE-DATA-002 term_ref: TERM-DE-004, TERM-ED-008                                               | src/services/deService.ts             | 247  | -                               |
-| BR-CORE-STATE-001-EFFECT-DE-ED-EDIT-010                                                                                                                       | EFFECT | BR-CORE-STATE-001                                                                               | src/services/deService.ts             | 321  | ED-EDIT                         |
-| BR-CORE-STATE-003-EFFECT-DE-ED-EDIT-011                                                                                                                       | EFFECT | BR-CORE-STATE-003                                                                               | src/services/deService.ts             | 460  | ED-EDIT, ED-DECOR, WS-SAVE      |
-| BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001                                              | API    | BR-CORE-STATE-001, BR-CORE-STATE-002, BR-CORE-STATE-003                                         | src/services/deService.ts             | 517  | ED-EDIT, WS-SAVE, WS-DIFF-APPLY |
+| BR-SYS-STATE-008-EFFECT-DE-DE-DIFF-008                                                                                                                        | EFFECT | BR-SYS-STATE-008                                                                                | src/services/deService.ts             | 216  | ED-EDIT                         |
+| BR-DE-DATA-002-EFFECT-DE-DE-DIFF-009                                                                                                                          | EFFECT | BR-DE-DATA-002 term_ref: TERM-DE-004, TERM-ED-008                                               | src/services/deService.ts             | 253  | -                               |
+| BR-CORE-STATE-001-EFFECT-DE-ED-EDIT-010                                                                                                                       | EFFECT | BR-CORE-STATE-001                                                                               | src/services/deService.ts             | 327  | ED-EDIT                         |
+| BR-CORE-STATE-003-EFFECT-DE-ED-EDIT-011                                                                                                                       | EFFECT | BR-CORE-STATE-003                                                                               | src/services/deService.ts             | 480  | ED-EDIT, ED-DECOR, WS-SAVE      |
+| BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001                                              | API    | BR-CORE-STATE-001, BR-CORE-STATE-002, BR-CORE-STATE-003                                         | src/services/deService.ts             | 537  | ED-EDIT, WS-SAVE, WS-DIFF-APPLY |
 | BR-DE-DATA-002-RB-ED-DE-DIFF-028                                                                                                                              | RB     | BR-DE-DATA-002 term_ref: TERM-DE-004, TERM-ED-008                                               | src/services/edImageOps.ts            | 547  | -                               |
 | BR-CORE-STATE-001-EFFECT-ED-WS-SAVE-001, BR-CORE-STATE-003-EFFECT-ED-WS-SAVE-001                                                                              | EFFECT | BR-CORE-STATE-001, BR-CORE-STATE-003                                                            | src/services/edService.ts             | 159  | ED-EDIT, WS-SAVE                |
 | BR-DE-DATA-004-API-DE-DE-DIFF-301                                                                                                                             | API    | BR-DE-DATA-004                                                                                  | src/services/xlsxService.ts           | 499  | -                               |
 | BR-DE-DATA-004-API-DE-DE-DIFF-302                                                                                                                             | API    | BR-DE-DATA-004                                                                                  | src/services/xlsxService.ts           | 512  | -                               |
-| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007                                                                                           | RB     | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-005                              | src/store/deStore.ts                  | 229  | ED-EDIT                         |
-| BR-DE-STATE-001-RB-DE-DE-DIFF-002                                                                                                                             | RB     | BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003                                              | src/store/deStore.ts                  | 325  | -                               |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007                                                                                           | RB     | BR-DE-DATA-001, BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-005                              | src/store/deStore.ts                  | 242  | ED-EDIT                         |
+| BR-DE-STATE-001-RB-DE-DE-DIFF-002                                                                                                                             | RB     | BR-DE-STATE-001 term_ref: TERM-DE-001, TERM-DE-003                                              | src/store/deStore.ts                  | 338  | -                               |
 | BR-DE-DATA-001-RB-DE-DE-DIFF-006                                                                                                                              | RB     | BR-DE-DATA-001 term_ref: TERM-DE-005                                                            | src-tauri/src/ag/block_ops.rs         | 913  | -                               |
 | BR-DE-STATE-002-GUARD-DE-DE-DIFF-001                                                                                                                          | GUARD  | BR-DE-STATE-002                                                                                 | src-tauri/src/de/expiry.rs            | 34   | -                               |
 | BR-DE-DATA-003-GUARD-DE-DE-DIFF-003                                                                                                                           | GUARD  | BR-DE-DATA-003                                                                                  | src-tauri/src/de/expiry.rs            | 62   | -                               |
@@ -1519,15 +1522,15 @@
 | codes                                                                                  | type   | rules                                                      | 文件                                | 行号  | consumer_chains |
 | -------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------- | --------------------------------- | --- | --------------- |
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-006                                            | QUERY  | BR-SYS-DATA-009 term_ref: TERM-AG-025                      | src/services/layoutAuditProbe.ts  | 120 | -               |
-| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007                                            | API    | BR-SYS-VERIFY-002, BR-SYS-STATE-009 term_ref: TERM-SYS-003 | src/services/uiAgentBridge.ts     | 75  | -               |
+| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007                                            | API    | BR-SYS-VERIFY-002, BR-SYS-STATE-009 term_ref: TERM-SYS-003 | src/services/uiAgentBridge.ts     | 96  | -               |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-010                                            | API    | BR-SYS-VERIFY-002 term_ref: TERM-SYS-004                   | src/services/uiCommandRegistry.ts | 230 | -               |
 | BR-SYS-VERIFY-002-GUARD-SYS-SYS-UI-BRIDGE-009                                          | GUARD  | BR-SYS-VERIFY-002 term_ref: TERM-SYS-003                   | src/services/uiInteractionLock.ts | 60  | -               |
 | BR-SYS-DATA-009-QUERY-SYS-SYS-UI-BRIDGE-005                                            | QUERY  | BR-SYS-DATA-009 term_ref: TERM-AG-024                      | src/services/uiSnapshot.ts        | 72  | -               |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API    | BR-SYS-VERIFY-002, BR-SYS-DATA-009 term_ref: TERM-AG-026   | src/services/visualCapture.ts     | 86  | -               |
-| BR-SYS-DATA-009-DATA-SYS-SYS-UI-BRIDGE-001                                             | DATA   | BR-SYS-DATA-009 term_ref: TERM-SYS-003                     | src-tauri/src/ipc/ui_bridge.rs    | 43  | -               |
-| BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-002                                          | EFFECT | BR-SYS-STATE-009 term_ref: TERM-SYS-003                    | src-tauri/src/ipc/ui_bridge.rs    | 124 | -               |
-| BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-003                                          | EFFECT | BR-SYS-STATE-009 term_ref: TERM-SYS-003                    | src-tauri/src/ipc/ui_bridge.rs    | 166 | -               |
-| BR-SYS-STATE-009-API-SYS-SYS-UI-BRIDGE-004                                             | API    | BR-SYS-STATE-009 term_ref: TERM-SYS-003                    | src-tauri/src/ipc/ui_bridge.rs    | 255 | -               |
+| BR-SYS-DATA-009-DATA-SYS-SYS-UI-BRIDGE-001                                             | DATA   | BR-SYS-DATA-009 term_ref: TERM-SYS-003                     | src-tauri/src/ipc/ui_bridge.rs    | 47  | -               |
+| BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-002                                          | EFFECT | BR-SYS-STATE-009 term_ref: TERM-SYS-003                    | src-tauri/src/ipc/ui_bridge.rs    | 128 | -               |
+| BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-003                                          | EFFECT | BR-SYS-STATE-009 term_ref: TERM-SYS-003                    | src-tauri/src/ipc/ui_bridge.rs    | 170 | -               |
+| BR-SYS-STATE-009-API-SYS-SYS-UI-BRIDGE-004                                             | API    | BR-SYS-STATE-009 term_ref: TERM-SYS-003                    | src-tauri/src/ipc/ui_bridge.rs    | 259 | -               |
 
 #### TPL-FLOW
 
@@ -1890,9 +1893,12 @@
 
 #### BR-AG-DATA-018
 
-| codes                                                                                 | type | chain            | 文件                                    | 行号  |
-| ------------------------------------------------------------------------------------- | ---- | ---------------- | ------------------------------------- | --- |
-| BR-AG-DATA-018-RB-AG-AG-ACTION-ENGINE-003, BR-AG-STATE-007-RB-AG-AG-ACTION-ENGINE-003 | RB   | AG-ACTION-ENGINE | src-tauri/src/ag/action_meta_tools.rs | 248 |
+| codes                                                                                 | type   | chain            | 文件                                    | 行号  |
+| ------------------------------------------------------------------------------------- | ------ | ---------------- | ------------------------------------- | --- |
+| BR-AG-DATA-018-RB-AG-AG-ACTION-ENGINE-003, BR-AG-STATE-007-RB-AG-AG-ACTION-ENGINE-003 | RB     | AG-ACTION-ENGINE | src-tauri/src/ag/action_meta_tools.rs | 248 |
+| BR-AG-DATA-018-QUERY-AG-AG-TOOL-310                                                   | QUERY  | AG-TOOL          | src-tauri/src/ag/docx_ude_tools.rs    | 240 |
+| BR-AG-DATA-018-QUERY-AG-AG-TOOL-311                                                   | QUERY  | AG-TOOL          | src-tauri/src/ag/docx_ude_tools.rs    | 337 |
+| BR-AG-DATA-018-EFFECT-AG-AG-TOOL-312                                                  | EFFECT | AG-TOOL          | src-tauri/src/ag/docx_ude_tools.rs    | 379 |
 
 #### BR-AG-DATA-018 term_ref: TERM-AG-030
 
@@ -1987,7 +1993,7 @@
 | BR-AG-STATE-001-API-AG-AG-TURN-019, BR-AG-PERSIST-001-API-AG-AG-TURN-019, BR-SYS-STATE-007-API-AG-AG-TURN-019                                                                                                                                           | API    | AG-TURN               | src-tauri/src/ag/turn_control.rs      | 722  |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-002-EFFECT-AG-AG-TURN-044, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-044, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-044                                                      | EFFECT | AG-TURN, AG-TOOL      | src-tauri/src/ag/turn_events.rs       | 495  |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-069, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-069                                                                                                                                                                          | EFFECT | AG-TURN, WS-OPERATION | src-tauri/src/ag/turn_events.rs       | 1299 |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-078, BR-AG-STATE-001-RB-AG-AG-TOOL-078                                                                                                                                                                                    | RB     | AG-TOOL, AG-TURN      | src-tauri/src/ag/turn_loop_batch.rs   | 875  |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-078, BR-AG-STATE-001-RB-AG-AG-TOOL-078                                                                                                                                                                                    | RB     | AG-TOOL, AG-TURN      | src-tauri/src/ag/turn_loop_batch.rs   | 898  |
 | BR-AG-OBS-001-API-AG-AG-TURN-018, BR-AG-STATE-001-API-AG-AG-TURN-018, BR-AG-STATE-004-API-AG-AG-TURN-018, BR-AG-DATA-008-API-AG-AG-TURN-018, BR-ED-DATA-008-API-AG-AG-TURN-018, BR-SYS-STATE-007-API-AG-AG-TURN-018, BR-SYS-DATA-008-API-AG-AG-TURN-018 | API    | AG-TURN, AG-TOOL      | src-tauri/src/ag/turn_runtime.rs      | 1009 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-074                                                                                                                                                                                                                   | EFFECT | AG-TURN               | src-tauri/src/ag/turn_tool_loop.rs    | 1102 |
 | BR-AG-STATE-001-EFFECT-AG-AG-TURN-075                                                                                                                                                                                                                   | EFFECT | AG-TURN               | src-tauri/src/ag/turn_tool_loop.rs    | 1921 |
@@ -2039,7 +2045,7 @@
 | BR-AG-STATE-002-DATA-AG-AG-TOOL-039, BR-AG-DATA-004-DATA-AG-AG-TOOL-039                                                                                                                                                                              | DATA   | AG-TURN, AG-TOOL               | src-tauri/src/ag/tool_registry.rs      | 90   |
 | BR-AG-STATE-002-GUARD-AG-AG-TOOL-035, BR-SYS-STATE-007-GUARD-AG-AG-TOOL-035, BR-AG-DATA-003-GUARD-AG-AG-TOOL-035, BR-WS-DATA-001-GUARD-AG-AG-TOOL-035                                                                                                | GUARD  | AG-TOOL                        | src-tauri/src/ag/tool_registry.rs      | 444  |
 | BR-AG-OBS-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-001-EFFECT-AG-AG-TURN-044, BR-AG-STATE-002-EFFECT-AG-AG-TURN-044, BR-AG-PERSIST-001-EFFECT-AG-AG-TURN-044, BR-SYS-STATE-007-EFFECT-AG-AG-TURN-044                                                   | EFFECT | AG-TURN, AG-TOOL               | src-tauri/src/ag/turn_events.rs        | 495  |
-| BR-AG-STATE-002-RB-AG-AG-TOOL-078, BR-AG-STATE-001-RB-AG-AG-TOOL-078                                                                                                                                                                                 | RB     | AG-TOOL, AG-TURN               | src-tauri/src/ag/turn_loop_batch.rs    | 875  |
+| BR-AG-STATE-002-RB-AG-AG-TOOL-078, BR-AG-STATE-001-RB-AG-AG-TOOL-078                                                                                                                                                                                 | RB     | AG-TOOL, AG-TURN               | src-tauri/src/ag/turn_loop_batch.rs    | 898  |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-068                                                                                                                                                                                                                    | RB     | AG-TOOL                        | src-tauri/src/ag/turn_tool_dispatch.rs | 49   |
 | BR-AG-STATE-002-RB-AG-AG-TOOL-067                                                                                                                                                                                                                    | RB     | AG-TOOL                        | src-tauri/src/ag/turn_tool_loop.rs     | 1428 |
 | BR-AG-STATE-002-GUARD-AG-AG-TOOL-066                                                                                                                                                                                                                 | GUARD  | AG-TOOL                        | src-tauri/src/ag/turn_tool_loop.rs     | 1557 |
@@ -2272,8 +2278,8 @@
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-134, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-134                                                                                 | EFFECT | ED-EDIT                                  | src/docxUde/spanOps.ts       | 16   |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-135, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-135                                                                                 | EFFECT | ED-EDIT                                  | src/docxUde/state.ts         | 28   |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-145, BR-CORE-STATE-001-DATA-ED-ED-EDIT-145                                                                                     | DATA   | ED-EDIT                                  | src/docxUde/types.ts         | 6    |
-| BR-CORE-STATE-001-EFFECT-DE-ED-EDIT-010                                                                                                                       | EFFECT | DE-DIFF, ED-EDIT                         | src/services/deService.ts    | 321  |
-| BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001                                              | API    | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts    | 517  |
+| BR-CORE-STATE-001-EFFECT-DE-ED-EDIT-010                                                                                                                       | EFFECT | DE-DIFF, ED-EDIT                         | src/services/deService.ts    | 327  |
+| BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001                                              | API    | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts    | 537  |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120                                                                                 | EFFECT | ED-EDIT, DE-DIFF                         | src/services/edHeadlessPm.ts | 168  |
 | BR-CORE-STATE-001-EFFECT-ED-WS-SAVE-001, BR-CORE-STATE-003-EFFECT-ED-WS-SAVE-001                                                                              | EFFECT | DE-DIFF, ED-EDIT, WS-SAVE                | src/services/edService.ts    | 159  |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310                                                                                 | EFFECT | ED-EDIT, DE-DIFF                         | src/services/edService.ts    | 1175 |
@@ -2284,7 +2290,7 @@
 
 | codes                                                                                                            | type   | chain                                    | 文件                         | 行号  |
 | ---------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------- | -------------------------- | --- |
-| BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001 | API    | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts  | 517 |
+| BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001 | API    | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts  | 537 |
 | BR-CORE-STATE-002-EFFECT-DE-DE-DIFF-007                                                                          | EFFECT | DE-DIFF, WS-DIFF-APPLY                   | src-tauri/src/de/routes.rs | 640 |
 
 #### BR-CORE-STATE-003
@@ -2292,8 +2298,8 @@
 | codes                                                                                                                                                         | type   | chain                                    | 文件                           | 行号   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------- | ---------------------------- | ---- |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR               | src/components/ed/Editor.tsx | 3169 |
-| BR-CORE-STATE-003-EFFECT-DE-ED-EDIT-011                                                                                                                       | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR, WS-SAVE      | src/services/deService.ts    | 460  |
-| BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001                                              | API    | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts    | 517  |
+| BR-CORE-STATE-003-EFFECT-DE-ED-EDIT-011                                                                                                                       | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR, WS-SAVE      | src/services/deService.ts    | 480  |
+| BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001                                              | API    | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts    | 537  |
 | BR-CORE-STATE-001-EFFECT-ED-WS-SAVE-001, BR-CORE-STATE-003-EFFECT-ED-WS-SAVE-001                                                                              | EFFECT | DE-DIFF, ED-EDIT, WS-SAVE                | src/services/edService.ts    | 159  |
 | BR-CORE-STATE-003-EFFECT-DE-DE-DIFF-006                                                                                                                       | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR, WS-SAVE      | src-tauri/src/de/routes.rs   | 528  |
 
@@ -2303,7 +2309,7 @@
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ----------------------------------- | ---- |
 | BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003                                                         | RB     | DE-DIFF                    | src/components/de/DiffCard.tsx      | 301  |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-001, BR-CORE-STATE-003-EFFECT-ED-ED-EDIT-001, BR-DE-DATA-001-EFFECT-ED-ED-EDIT-001, BR-DE-STATE-001-EFFECT-ED-ED-EDIT-001 | EFFECT | DE-DIFF, ED-EDIT, ED-DECOR | src/components/ed/Editor.tsx        | 3169 |
-| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007                                                                                           | RB     | DE-DIFF, ED-EDIT           | src/store/deStore.ts                | 229  |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007                                                                                           | RB     | DE-DIFF, ED-EDIT           | src/store/deStore.ts                | 242  |
 | BR-DE-DATA-002-DATA-AG-AG-TOOL-060, BR-DE-DATA-001-DATA-AG-AG-TOOL-060                                                                                        | DATA   | AG-TOOL, DE-DIFF           | src-tauri/src/ag/edit_projection.rs | 12   |
 | BR-AG-STATE-002-EFFECT-AG-AG-TOOL-017, BR-AG-DATA-003-EFFECT-AG-AG-TOOL-017, BR-DE-DATA-001-EFFECT-AG-AG-TOOL-017, BR-DE-DATA-002-EFFECT-AG-AG-TOOL-017       | EFFECT | AG-TOOL, DE-DIFF, ED-EDIT  | src-tauri/src/ag/edit_runtime.rs    | 72   |
 | BR-DE-DATA-001-GUARD-DE-DE-DIFF-005                                                                                                                           | GUARD  | DE-DIFF                    | src-tauri/src/de/generate.rs        | 87   |
@@ -2342,7 +2348,7 @@
 
 | codes                                | type   | chain   | 文件                                    | 行号  |
 | ------------------------------------ | ------ | ------- | ------------------------------------- | --- |
-| BR-DE-DATA-002-EFFECT-DE-DE-DIFF-009 | EFFECT | DE-DIFF | src/services/deService.ts             | 247 |
+| BR-DE-DATA-002-EFFECT-DE-DE-DIFF-009 | EFFECT | DE-DIFF | src/services/deService.ts             | 253 |
 | BR-DE-DATA-002-RB-ED-DE-DIFF-028     | RB     | DE-DIFF | src/services/edImageOps.ts            | 547 |
 | BR-DE-DATA-002-IO-DE-DE-DIFF-002     | IO     | DE-DIFF | src-tauri/src/de/store.rs             | 33  |
 | BR-DE-DATA-002-QUERY-DE-DE-DIFF-002  | QUERY  | DE-DIFF | src-tauri/src/de/store.rs             | 108 |
@@ -2383,8 +2389,8 @@
 
 | codes                                                                 | type | chain            | 文件                         | 行号  |
 | --------------------------------------------------------------------- | ---- | ---------------- | -------------------------- | --- |
-| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007   | RB   | DE-DIFF, ED-EDIT | src/store/deStore.ts       | 229 |
-| BR-DE-STATE-001-RB-DE-DE-DIFF-002                                     | RB   | DE-DIFF          | src/store/deStore.ts       | 325 |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007   | RB   | DE-DIFF, ED-EDIT | src/store/deStore.ts       | 242 |
+| BR-DE-STATE-001-RB-DE-DE-DIFF-002                                     | RB   | DE-DIFF          | src/store/deStore.ts       | 338 |
 | BR-DE-DATA-001-API-DE-DE-DIFF-030, BR-DE-STATE-001-API-DE-DE-DIFF-030 | API  | DE-DIFF          | src-tauri/src/de/routes.rs | 193 |
 
 #### BR-DE-STATE-001 term_ref: TERM-DE-003
@@ -3268,7 +3274,7 @@
 
 | codes                                      | type | chain         | 文件                             | 行号 |
 | ------------------------------------------ | ---- | ------------- | ------------------------------ | -- |
-| BR-SYS-DATA-009-DATA-SYS-SYS-UI-BRIDGE-001 | DATA | SYS-UI-BRIDGE | src-tauri/src/ipc/ui_bridge.rs | 43 |
+| BR-SYS-DATA-009-DATA-SYS-SYS-UI-BRIDGE-001 | DATA | SYS-UI-BRIDGE | src-tauri/src/ipc/ui_bridge.rs | 47 |
 
 #### BR-SYS-DATA-010 term_ref: TERM-SYS-005
 
@@ -3401,7 +3407,7 @@
 | codes                                                                                                                                                                                                                                                | type   | chain                          | 文件                                 | 行号   |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------ | ---------------------------------- | ---- |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006                                                                                                                                                                         | EFFECT | AG-TURN, DE-DIFF, ED-EDIT      | src/services/agService.ts          | 913  |
-| BR-SYS-STATE-008-EFFECT-DE-DE-DIFF-008                                                                                                                                                                                                               | EFFECT | DE-DIFF, ED-EDIT               | src/services/deService.ts          | 210  |
+| BR-SYS-STATE-008-EFFECT-DE-DE-DIFF-008                                                                                                                                                                                                               | EFFECT | DE-DIFF, ED-EDIT               | src/services/deService.ts          | 216  |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-032, BR-AG-DATA-001-EFFECT-AG-AG-TURN-032                                                                                                                                                                         | EFFECT | AG-TURN, DE-DIFF, ED-EDIT      | src-tauri/src/ag/task.rs           | 176  |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-005, BR-AG-DATA-001-GUARD-AG-AG-TURN-005                                                                                                                                                                           | GUARD  | AG-TURN, DE-DIFF, ED-EDIT      | src-tauri/src/ag/task.rs           | 235  |
 | BR-SYS-STATE-008-GUARD-AG-AG-TURN-006, BR-AG-DATA-001-GUARD-AG-AG-TURN-006                                                                                                                                                                           | GUARD  | AG-TURN, ED-EDIT               | src-tauri/src/ag/task.rs           | 353  |
@@ -3461,10 +3467,10 @@
 
 | codes                                         | type   | chain         | 文件                             | 行号  |
 | --------------------------------------------- | ------ | ------------- | ------------------------------ | --- |
-| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007   | API    | SYS-UI-BRIDGE | src/services/uiAgentBridge.ts  | 75  |
-| BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-002 | EFFECT | SYS-UI-BRIDGE | src-tauri/src/ipc/ui_bridge.rs | 124 |
-| BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-003 | EFFECT | SYS-UI-BRIDGE | src-tauri/src/ipc/ui_bridge.rs | 166 |
-| BR-SYS-STATE-009-API-SYS-SYS-UI-BRIDGE-004    | API    | SYS-UI-BRIDGE | src-tauri/src/ipc/ui_bridge.rs | 255 |
+| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007   | API    | SYS-UI-BRIDGE | src/services/uiAgentBridge.ts  | 96  |
+| BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-002 | EFFECT | SYS-UI-BRIDGE | src-tauri/src/ipc/ui_bridge.rs | 128 |
+| BR-SYS-STATE-009-EFFECT-SYS-SYS-UI-BRIDGE-003 | EFFECT | SYS-UI-BRIDGE | src-tauri/src/ipc/ui_bridge.rs | 170 |
+| BR-SYS-STATE-009-API-SYS-SYS-UI-BRIDGE-004    | API    | SYS-UI-BRIDGE | src-tauri/src/ipc/ui_bridge.rs | 259 |
 
 #### BR-SYS-VERIFY-001
 
@@ -3476,7 +3482,7 @@
 
 | codes                                                                                  | type | chain         | 文件                            | 行号 |
 | -------------------------------------------------------------------------------------- | ---- | ------------- | ----------------------------- | -- |
-| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007                                            | API  | SYS-UI-BRIDGE | src/services/uiAgentBridge.ts | 75 |
+| BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-007                                            | API  | SYS-UI-BRIDGE | src/services/uiAgentBridge.ts | 96 |
 | BR-SYS-VERIFY-002-API-SYS-SYS-UI-BRIDGE-008, BR-SYS-DATA-009-API-SYS-SYS-UI-BRIDGE-008 | API  | SYS-UI-BRIDGE | src/services/visualCapture.ts | 86 |
 
 #### BR-SYS-VERIFY-002 term_ref: TERM-SYS-003
@@ -3948,7 +3954,7 @@
 
 | codes                                                                                                                  | type | chain                          | 文件                                | 行号   |
 | ---------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------ | --------------------------------- | ---- |
-| BR-DE-STATE-001-RB-DE-DE-DIFF-002                                                                                      | RB   | DE-DIFF                        | src/store/deStore.ts              | 325  |
+| BR-DE-STATE-001-RB-DE-DE-DIFF-002                                                                                      | RB   | DE-DIFF                        | src/store/deStore.ts              | 338  |
 | BR-WS-STATE-003-API-WS-WS-OPERATION-004, BR-WS-DATA-003-API-WS-WS-OPERATION-004, BR-WS-OBS-002-API-WS-WS-OPERATION-004 | API  | WS-OPERATION, DE-DIFF, ED-EDIT | src-tauri/src/workspace/routes.rs | 2272 |
 
 #### TERM-DE-004
@@ -3962,7 +3968,7 @@
 | codes                                                                                                 | type | chain            | 文件                             | 行号  |
 | ----------------------------------------------------------------------------------------------------- | ---- | ---------------- | ------------------------------ | --- |
 | BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003 | RB   | DE-DIFF          | src/components/de/DiffCard.tsx | 301 |
-| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007                                   | RB   | DE-DIFF, ED-EDIT | src/store/deStore.ts           | 229 |
+| BR-DE-DATA-001-RB-DE-DE-DIFF-007, BR-DE-STATE-001-RB-DE-DE-DIFF-007                                   | RB   | DE-DIFF, ED-EDIT | src/store/deStore.ts           | 242 |
 | BR-DE-DATA-001-IO-DE-DE-DIFF-006, BR-DE-DATA-002-IO-DE-DE-DIFF-006                                    | IO   | DE-DIFF          | src-tauri/src/de/store.rs      | 73  |
 
 #### TERM-DOC-002
@@ -4046,7 +4052,7 @@
 | BR-DE-DATA-002-RB-DE-DE-DIFF-003, BR-DE-DATA-001-RB-DE-DE-DIFF-003, BR-DE-STATE-001-RB-DE-DE-DIFF-003                  | RB     | DE-DIFF                        | src/components/de/DiffCard.tsx         | 301  |
 | BR-AG-DATA-001-EFFECT-AG-AG-TURN-005                                                                                   | EFFECT | AG-TURN                        | src/services/agContextCollector.ts     | 479  |
 | BR-SYS-STATE-008-EFFECT-AG-AG-TURN-006, BR-AG-DATA-001-EFFECT-AG-AG-TURN-006                                           | EFFECT | AG-TURN, DE-DIFF, ED-EDIT      | src/services/agService.ts              | 913  |
-| BR-DE-DATA-002-EFFECT-DE-DE-DIFF-009                                                                                   | EFFECT | DE-DIFF                        | src/services/deService.ts              | 247  |
+| BR-DE-DATA-002-EFFECT-DE-DE-DIFF-009                                                                                   | EFFECT | DE-DIFF                        | src/services/deService.ts              | 253  |
 | BR-SYS-DATA-006-RB-ED-ED-EDIT-027, BR-ED-DATA-003-RB-ED-ED-EDIT-027                                                    | RB     | ED-EDIT                        | src/services/edImageOps.ts             | 279  |
 | BR-DE-DATA-002-RB-ED-DE-DIFF-028                                                                                       | RB     | DE-DIFF                        | src/services/edImageOps.ts             | 547  |
 | BR-SYS-DATA-006-DATA-AG-AG-TOOL-002                                                                                    | DATA   | AG-TOOL                        | src-tauri/src/ag/bdocx_capabilities.rs | 913  |
@@ -4169,18 +4175,18 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 42；Rust 内联测试文件 125；Rust 集成测试文件 2；测试用例约 1723。
+动态发现：前端测试文件 42；Rust 内联测试文件 126；Rust 集成测试文件 2；测试用例约 1727。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
-| CORE | high | 9 | 226 | component:1, governance:1, service:2, unit:5 | 1/1 → 1 |
+| CORE | high | 9 | 227 | component:1, governance:1, service:2, unit:5 | 1/1 → 1 |
 | SYS | critical | 53 | 788 | component:3, integration:2, service:6, state:1, unit:41 | 3/3 → 3 |
 | WS | critical | 27 | 457 | component:1, integration:1, service:4, unit:21 | 2/2 → 2 |
-| ED | critical | 45 | 921 | component:5, service:10, state:1, unit:29 | 26/26 → 26 |
+| ED | critical | 45 | 922 | component:5, service:10, state:1, unit:29 | 26/26 → 26 |
 | DE | critical | 25 | 473 | component:3, integration:1, service:3, unit:18 | 2/2 → 2 |
-| AG | critical | 69 | 721 | component:2, integration:2, service:1, state:1, unit:63 | 3/3 → 3 |
+| AG | critical | 70 | 724 | component:2, integration:2, service:1, state:1, unit:64 | 3/3 → 3 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
-| DOC | critical | 34 | 498 | component:2, service:2, unit:30 | 1/1 → 1 |
+| DOC | critical | 34 | 499 | component:2, service:2, unit:30 | 1/1 → 1 |
 | PRV | high | 10 | 166 | component:2, service:1, unit:7 | 3/2 → 2 |
 | REF | high | 9 | 232 | component:1, service:2, unit:6 | 1/1 → 1 |
 | AST | high | 3 | 8 | unit:3 | 0/0 → 0 |

@@ -82,7 +82,7 @@ export interface DiffDetailDto extends PendingDiffDto {
     proposal_batch_id?: string;
     group_index?: number;
     group_count?: number;
-    patch_kind?: "replace_block" | "block_ops" | "replace_document" | "style_ops" | "table_ops" | "image_ops";
+    patch_kind?: "replace_block" | "block_ops" | "replace_document" | "style_ops" | "table_ops" | "image_ops" | "ude_batch";
     block_id?: string | null;
     block_index?: number | null;
     before_text?: string;
@@ -96,6 +96,7 @@ export interface DiffDetailDto extends PendingDiffDto {
     block_ops?: unknown;
     table_ops?: unknown;
     image_ops?: unknown;
+    ude_batch?: unknown;
     image_before?: unknown;
     image_after?: unknown;
     image_affected_block_ids?: unknown;
@@ -172,6 +173,11 @@ export function extractDiffTargetBlockIds(diff: DiffView): string[] {
   }
   if (diff.tableOpsPayload?.tableId?.trim()) {
     ids.add(diff.tableOpsPayload.tableId.trim());
+  }
+  if (diff.udeBatchPayload?.affectedBlockIds?.length) {
+    for (const id of diff.udeBatchPayload.affectedBlockIds) {
+      if (id?.trim()) ids.add(id.trim());
+    }
   }
   return [...ids];
 }
@@ -366,7 +372,21 @@ export async function applyOpenSessionDiff(diffId: string, isCurrent?: () => boo
       }
     }
     if (basePmDoc) {
-      if (diff.patchKind === "block_ops" && diff.blockOpsPayload) {
+      if (diff.patchKind === "ude_batch" && diff.udeBatchPayload) {
+        const { executeEditorUdeTransaction } = await import("./edUdeBridge");
+        const udeRes = executeEditorUdeTransaction(diff.relPath, {
+          operations: diff.udeBatchPayload.operations,
+          expectedRevision: diff.udeBatchPayload.expectedRevision,
+          expectedContentHash: diff.udeBatchPayload.expectedContentHash,
+          commitMode: "apply",
+        });
+        if (!udeRes.ok) {
+          await expireDiff(diffId, "block_resolve_failed", `UDE_${udeRes.error.code}`, isCurrent);
+          return;
+        }
+        nextPmDoc = udeRes.nextState.editorState.doc.toJSON() as JSONContent;
+        nextContent = JSON.stringify(nextPmDoc);
+      } else if (diff.patchKind === "block_ops" && diff.blockOpsPayload) {
         const res = applyHeadlessBlockOps(basePmDoc, diff.blockOpsPayload, "forward");
         if (!res.ok) {
           await expireDiff(diffId, "block_resolve_failed", res.reason, isCurrent);

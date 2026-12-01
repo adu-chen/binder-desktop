@@ -18,13 +18,34 @@ import {
   triggerUiSpotlight,
 } from "./uiCommandRegistry";
 import { isUserInteracting } from "./uiInteractionLock";
+import { ensureHeadlessSession } from "./edService";
+import {
+  executeEditorUdeTransaction,
+  getEditorUdeState,
+  lintEditorDocx,
+  projectEditorDocxBlocks,
+  projectEditorDocxOverview,
+  queryEditorDocxBlocks,
+  queryEditorDocxSpans,
+  queryEditorDocxTableCells,
+} from "./edUdeBridge";
+import { lintDocxUniversalState } from "../docxUde";
+import type {
+  BlockQueryFilter,
+  ProjectBlocksOptions,
+  SpanQueryFilter,
+  TableCellQueryFilter,
+  UdeOperation,
+} from "../docxUde";
 
 export type UiBridgeOp =
   | "get_snapshot"
   | "audit_layout"
   | "capture_visual"
   | "exec_command"
-  | "highlight_target";
+  | "highlight_target"
+  | "ude_inspect"
+  | "ude_stage";
 
 export interface UiBridgeRequestV1 {
   callId: string;
@@ -271,6 +292,141 @@ export async function executeUiBridgeRequest(
           highlighted: Boolean(targetId),
           targetId: targetId || null,
           openedModal: openModal || null,
+        },
+        deferredByUserLock: false,
+      };
+    }
+
+    if (req.op === "ude_inspect") {
+      const relPath = typeof req.args?.relPath === "string" ? req.args.relPath.trim() : "";
+      if (!relPath) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: { code: "UDE_REL_PATH_REQUIRED", message: "ude_inspect 缺少 relPath 参数", retriable: false, reauth_required: false },
+          deferredByUserLock: false,
+        };
+      }
+      if (!getEditorUdeState(relPath)) {
+        await ensureHeadlessSession(relPath);
+      }
+      const mode = typeof req.args?.mode === "string" ? req.args.mode : "overview";
+      let payload: unknown;
+      if (mode === "overview") {
+        payload = projectEditorDocxOverview(relPath);
+      } else if (mode === "blocks") {
+        const opts = (req.args?.options && typeof req.args.options === "object"
+          ? req.args.options
+          : {}) as ProjectBlocksOptions;
+        payload = { blocks: projectEditorDocxBlocks(relPath, opts) };
+      } else if (mode === "query_blocks") {
+        const filter = (req.args?.filter && typeof req.args.filter === "object"
+          ? req.args.filter
+          : {}) as BlockQueryFilter;
+        payload = { hits: queryEditorDocxBlocks(relPath, filter) };
+      } else if (mode === "query_spans") {
+        const filter = (req.args?.filter && typeof req.args.filter === "object"
+          ? req.args.filter
+          : {}) as SpanQueryFilter;
+        payload = { hits: queryEditorDocxSpans(relPath, filter) };
+      } else if (mode === "query_table_cells") {
+        const filter = (req.args?.filter && typeof req.args.filter === "object"
+          ? req.args.filter
+          : {}) as TableCellQueryFilter;
+        payload = { hits: queryEditorDocxTableCells(relPath, filter) };
+      } else if (mode === "lint") {
+        payload = lintEditorDocx(relPath);
+      } else {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: {
+            code: "UDE_INSPECT_MODE_INVALID",
+            message: `不支持的 ude_inspect mode: ${mode}（可选 overview/blocks/query_blocks/query_spans/query_table_cells/lint）`,
+            retriable: false,
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
+      if (payload === null) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: { code: "UDE_SESSION_UNAVAILABLE", message: `无法加载 DOCX 2.0 会话: ${relPath}`, retriable: false, reauth_required: false },
+          deferredByUserLock: false,
+        };
+      }
+      return {
+        callId: req.callId,
+        turnId: req.turnId,
+        ok: true,
+        payload,
+        deferredByUserLock: false,
+      };
+    }
+
+    if (req.op === "ude_stage") {
+      const relPath = typeof req.args?.relPath === "string" ? req.args.relPath.trim() : "";
+      const operations = Array.isArray(req.args?.operations) ? (req.args.operations as UdeOperation[]) : null;
+      if (!relPath || !operations || operations.length === 0) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          error: { code: "UDE_STAGE_ARGS_INVALID", message: "ude_stage 必须提供 relPath 与非空 operations 数组", retriable: false, reauth_required: false },
+          deferredByUserLock: false,
+        };
+      }
+      if (!getEditorUdeState(relPath)) {
+        await ensureHeadlessSession(relPath);
+      }
+      const dryRun = Boolean(req.args?.dryRun);
+      const expectedRevision = typeof req.args?.expectedRevision === "number" ? req.args.expectedRevision : undefined;
+      const expectedContentHash = typeof req.args?.expectedContentHash === "string" ? req.args.expectedContentHash : undefined;
+      const staged = executeEditorUdeTransaction(relPath, {
+        operations,
+        expectedRevision,
+        expectedContentHash,
+        commitMode: dryRun ? "dry_run" : "stage",
+      });
+      if (!staged.ok) {
+        return {
+          callId: req.callId,
+          turnId: req.turnId,
+          ok: false,
+          payload: { diagnostic: staged.error },
+          error: {
+            code: `UDE_${staged.error.code}`,
+            message: staged.error.message,
+            retriable: staged.error.code === "STALE_DOCUMENT",
+            reauth_required: false,
+          },
+          deferredByUserLock: false,
+        };
+      }
+      const postLint = lintDocxUniversalState(staged.nextState);
+      return {
+        callId: req.callId,
+        turnId: req.turnId,
+        ok: true,
+        payload: {
+          commitMode: staged.commitMode,
+          prevRevision: staged.prevRevision,
+          nextRevision: staged.nextRevision,
+          contentHash: staged.contentHash,
+          affectedBlockIds: staged.affectedBlockIds,
+          affectedDomains: staged.affectedDomains,
+          highlights: staged.highlights,
+          lint: {
+            ok: postLint.ok,
+            score: postLint.score,
+            counts: postLint.counts,
+            issues: postLint.issues.slice(0, 12),
+          },
         },
         deferredByUserLock: false,
       };
