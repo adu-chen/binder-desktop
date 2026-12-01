@@ -40,7 +40,7 @@
 
 <!-- 自动生成。禁止人工编辑。-->
 <!-- 运行：npm run governance:generate -->
-<!-- 最后生成时间：2026-12-01T14:09:54.012Z -->
+<!-- 最后生成时间：2026-12-01T14:25:26.047Z -->
 
 ### 模块编码表
 
@@ -1375,7 +1375,7 @@
 | BR-ED-DATA-003-RB-ED-ED-EDIT-026                                                                                  | RB     | BR-ED-DATA-003 term_ref: TERM-ED-008                                   | src/services/docService.ts                                | 382  | -               |
 | BR-ED-DATA-003-EFFECT-ED-ED-EDIT-026                                                                              | EFFECT | BR-ED-DATA-003 term_ref: TERM-ED-008                                   | src/services/docService.ts                                | 401  | -               |
 | BR-ED-DATA-001-RB-ED-ED-EDIT-094                                                                                  | RB     | BR-ED-DATA-001 term_ref: TERM-ED-001, TERM-ED-005                      | src/services/edEditQueue.ts                               | 122  | -               |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120                                     | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001                                      | src/services/edHeadlessPm.ts                              | 160  | DE-DIFF         |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120                                     | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001                                      | src/services/edHeadlessPm.ts                              | 168  | DE-DIFF         |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-024, BR-ED-DATA-003-QUERY-ED-ED-EDIT-024                                          | QUERY  | BR-ED-DATA-001, BR-ED-DATA-003 term_ref: TERM-ED-008                   | src/services/edImageOps.ts                                | 251  | -               |
 | BR-SYS-DATA-006-RB-ED-ED-EDIT-027, BR-ED-DATA-003-RB-ED-ED-EDIT-027                                               | RB     | BR-SYS-DATA-006, BR-ED-DATA-003 term_ref: TERM-SYS-002, TERM-ED-008    | src/services/edImageOps.ts                                | 279  | -               |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-021, BR-ED-DATA-003-QUERY-ED-ED-EDIT-021                                          | QUERY  | BR-ED-DATA-001, BR-ED-DATA-003                                         | src/services/edImageOps.ts                                | 624  | -               |
@@ -1395,6 +1395,7 @@
 | BR-ED-DATA-005-RB-ED-ED-EDIT-008                                                                                  | RB     | BR-ED-DATA-005 term_ref: TERM-ED-006, TERM-ED-004                      | src/services/edStyleOps.ts                                | 302  | -               |
 | BR-ED-DATA-007-RB-ED-ED-EDIT-018                                                                                  | RB     | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005                     | src/services/edTableOps.ts                                | 417  | DE-DIFF         |
 | BR-ED-DATA-007-EFFECT-ED-ED-EDIT-014                                                                              | EFFECT | BR-ED-DATA-007 term_ref: TERM-ED-007, TERM-DOC-005                     | src/services/edTableOps.ts                                | 465  | DE-DIFF         |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-146, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-146                                     | EFFECT | BR-CORE-STATE-001, BR-ED-DATA-001                                      | src/services/edUdeBridge.ts                               | 33   | -               |
 | BR-ED-DATA-011-API-ED-ED-EDIT-301                                                                                 | API    | BR-ED-DATA-011                                                         | src/services/xlsxService.ts                               | 290  | -               |
 | BR-ED-DATA-011-API-ED-ED-EDIT-302                                                                                 | API    | BR-ED-DATA-011                                                         | src/services/xlsxService.ts                               | 317  | -               |
 | BR-ED-DATA-011-API-ED-ED-EDIT-303                                                                                 | API    | BR-ED-DATA-011                                                         | src/services/xlsxService.ts                               | 342  | -               |
@@ -2273,9 +2274,10 @@
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-145, BR-CORE-STATE-001-DATA-ED-ED-EDIT-145                                                                                     | DATA   | ED-EDIT                                  | src/docxUde/types.ts         | 6    |
 | BR-CORE-STATE-001-EFFECT-DE-ED-EDIT-010                                                                                                                       | EFFECT | DE-DIFF, ED-EDIT                         | src/services/deService.ts    | 321  |
 | BR-CORE-STATE-001-API-DE-DE-DIFF-001, BR-CORE-STATE-002-API-DE-DE-DIFF-001, BR-CORE-STATE-003-API-DE-DE-DIFF-001                                              | API    | DE-DIFF, ED-EDIT, WS-SAVE, WS-DIFF-APPLY | src/services/deService.ts    | 517  |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120                                                                                 | EFFECT | ED-EDIT, DE-DIFF                         | src/services/edHeadlessPm.ts | 160  |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120                                                                                 | EFFECT | ED-EDIT, DE-DIFF                         | src/services/edHeadlessPm.ts | 168  |
 | BR-CORE-STATE-001-EFFECT-ED-WS-SAVE-001, BR-CORE-STATE-003-EFFECT-ED-WS-SAVE-001                                                                              | EFFECT | DE-DIFF, ED-EDIT, WS-SAVE                | src/services/edService.ts    | 159  |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-310, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-310                                                                                 | EFFECT | ED-EDIT, DE-DIFF                         | src/services/edService.ts    | 1175 |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-146, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-146                                                                                 | EFFECT | ED-EDIT                                  | src/services/edUdeBridge.ts  | 33   |
 | BR-CORE-STATE-001-EFFECT-DE-DE-DIFF-005                                                                                                                       | EFFECT | DE-DIFF, ED-EDIT, WS-SAVE                | src-tauri/src/de/routes.rs   | 384  |
 
 #### BR-CORE-STATE-002
@@ -2611,12 +2613,13 @@
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-134, BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-134                                              | EFFECT | ED-EDIT              | src/docxUde/spanOps.ts                           | 16   |
 | BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-135, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-135                                              | EFFECT | ED-EDIT              | src/docxUde/state.ts                             | 28   |
 | BR-ED-DATA-001-DATA-ED-ED-EDIT-145, BR-CORE-STATE-001-DATA-ED-ED-EDIT-145                                                  | DATA   | ED-EDIT              | src/docxUde/types.ts                             | 6    |
-| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120                                              | EFFECT | ED-EDIT, DE-DIFF     | src/services/edHeadlessPm.ts                     | 160  |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-120, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-120                                              | EFFECT | ED-EDIT, DE-DIFF     | src/services/edHeadlessPm.ts                     | 168  |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-024, BR-ED-DATA-003-QUERY-ED-ED-EDIT-024                                                   | QUERY  | ED-EDIT              | src/services/edImageOps.ts                       | 251  |
 | BR-ED-DATA-001-QUERY-ED-ED-EDIT-021, BR-ED-DATA-003-QUERY-ED-ED-EDIT-021                                                   | QUERY  | ED-EDIT              | src/services/edImageOps.ts                       | 624  |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-022, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-022, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-022          | EFFECT | ED-EDIT              | src/services/edImageOps.ts                       | 653  |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-023, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-023, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-023          | EFFECT | ED-EDIT              | src/services/edImageOps.ts                       | 694  |
 | BR-ED-DATA-001-EFFECT-ED-ED-EDIT-025, BR-ED-DATA-003-EFFECT-ED-ED-EDIT-025, BR-ED-STATE-001-EFFECT-ED-ED-EDIT-025          | EFFECT | ED-EDIT              | src/services/edImageOps.ts                       | 785  |
+| BR-CORE-STATE-001-EFFECT-ED-ED-EDIT-146, BR-ED-DATA-001-EFFECT-ED-ED-EDIT-146                                              | EFFECT | ED-EDIT              | src/services/edUdeBridge.ts                      | 33   |
 | BR-AG-DATA-003-RB-AG-AG-TOOL-016, BR-ED-DATA-001-RB-AG-AG-TOOL-016, BR-DE-DATA-001-RB-AG-AG-TOOL-016                       | RB     | AG-TOOL              | src-tauri/src/ag/block_ops.rs                    | 501  |
 | BR-SYS-DATA-006-GUARD-AG-AG-TOOL-004, BR-ED-DATA-001-GUARD-AG-AG-TOOL-004, BR-ED-DATA-003-GUARD-AG-AG-TOOL-004             | GUARD  | AG-TOOL              | src-tauri/src/ag/edit_image_runtime.rs           | 8    |
 
@@ -4166,18 +4169,18 @@
 
 ### 测试能力索引
 
-动态发现：前端测试文件 42；Rust 内联测试文件 125；Rust 集成测试文件 2；测试用例约 1721。
+动态发现：前端测试文件 42；Rust 内联测试文件 125；Rust 集成测试文件 2；测试用例约 1723。
 
 | module | risk | test assets | test cases | layers | frontend baseline → target |
 |---|---|---:|---:|---|---:|
-| CORE | high | 9 | 224 | component:1, governance:1, service:2, unit:5 | 1/1 → 1 |
+| CORE | high | 9 | 226 | component:1, governance:1, service:2, unit:5 | 1/1 → 1 |
 | SYS | critical | 53 | 788 | component:3, integration:2, service:6, state:1, unit:41 | 3/3 → 3 |
 | WS | critical | 27 | 457 | component:1, integration:1, service:4, unit:21 | 2/2 → 2 |
-| ED | critical | 45 | 919 | component:5, service:10, state:1, unit:29 | 26/26 → 26 |
+| ED | critical | 45 | 921 | component:5, service:10, state:1, unit:29 | 26/26 → 26 |
 | DE | critical | 25 | 473 | component:3, integration:1, service:3, unit:18 | 2/2 → 2 |
 | AG | critical | 69 | 721 | component:2, integration:2, service:1, state:1, unit:63 | 3/3 → 3 |
 | CBT | critical | 4 | 12 | unit:4 | 0/0 → 0 |
-| DOC | critical | 34 | 496 | component:2, service:2, unit:30 | 1/1 → 1 |
+| DOC | critical | 34 | 498 | component:2, service:2, unit:30 | 1/1 → 1 |
 | PRV | high | 10 | 166 | component:2, service:1, unit:7 | 3/2 → 2 |
 | REF | high | 9 | 232 | component:1, service:2, unit:6 | 1/1 → 1 |
 | AST | high | 3 | 8 | unit:3 | 0/0 → 0 |

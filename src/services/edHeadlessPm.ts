@@ -1,7 +1,8 @@
 import type { JSONContent } from "@tiptap/core";
 import { computeCanonicalBlockFingerprint } from "../docxUde/fingerprint";
-import { parsePmDocFromJson } from "../docxUde/schema";
+import { createHeadlessEditorState, parsePmDocFromJson } from "../docxUde/schema";
 import { projectAgentEditableBlocksFromPmDoc } from "./edBlockOps";
+import { planTableOperations, type TableEditPayload } from "./edTableOps";
 import type {
   AgentEditableBlockSnapshot,
   StructuredBlockEditPayload,
@@ -64,6 +65,9 @@ function findTopBlockByIndex(doc: JSONContent, blockIndex: number): NodeLocation
   return { parentContent: content, index: blockIndex, node: content[blockIndex] };
 }
 
+/** 记录无头 `delete_node` 删除前的原始插入索引，确保逆向回滚精确还原原位而非末尾追加。 */
+const deletedNodeOriginByBlockId = new Map<string, { index: number }>();
+
 function applySingleOpForward(doc: JSONContent, op: StructuredBlockOperation): { ok: true; affected: string[] } | { ok: false; reason: string } {
   const affected: string[] = [];
   if (op.op === "append") {
@@ -109,6 +113,7 @@ function applySingleOpForward(doc: JSONContent, op: StructuredBlockOperation): {
   }
 
   if (op.op === "delete_node") {
+    deletedNodeOriginByBlockId.set(op.blockId, { index: loc.index });
     loc.parentContent.splice(loc.index, 1);
     affected.push(op.blockId);
     return { ok: true, affected };
@@ -148,7 +153,10 @@ function applySingleOpReverse(doc: JSONContent, op: StructuredBlockOperation): {
     if (!nodeBlockId(prev)) {
       prev.attrs = { ...(prev.attrs ?? {}), blockId: op.blockId };
     }
-    doc.content.push(prev);
+    const origin = deletedNodeOriginByBlockId.get(op.blockId);
+    deletedNodeOriginByBlockId.delete(op.blockId);
+    const insertAt = origin ? Math.max(0, Math.min(doc.content.length, origin.index)) : doc.content.length;
+    doc.content.splice(insertAt, 0, prev);
     affected.push(op.blockId);
     return { ok: true, affected };
   }
@@ -241,5 +249,27 @@ export function extractHeadlessBlockSnapshots(pmDoc: JSONContent): AgentEditable
       });
     });
     return out;
+  }
+}
+
+/**
+ * 借助 UDE 零 DOM 统一 Schema `EditorState`，在无头 ProseMirror JSON 上执行与活跃编辑器
+ * 100% 同构的 `table_ops` 事务（消除 Headless BDocx 无法执行表格操作的缺口）。
+ */
+export function applyHeadlessTableOps(
+  pmDoc: JSONContent,
+  payload: TableEditPayload,
+): HeadlessApplyResult {
+  try {
+    const state = createHeadlessEditorState(pmDoc);
+    const planned = planTableOperations(state, payload);
+    if (!planned.ok) return { ok: false, reason: planned.reason };
+    return {
+      ok: true,
+      nextDoc: planned.state.doc.toJSON() as JSONContent,
+      affectedBlockIds: [payload.tableId],
+    };
+  } catch (err) {
+    return { ok: false, reason: `ED_HEADLESS_TABLE_OPS_FAILED:${String(err)}` };
   }
 }

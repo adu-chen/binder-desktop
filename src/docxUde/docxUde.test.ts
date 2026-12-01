@@ -53,7 +53,13 @@ import {
   upsertDocxV2Comment,
 } from "../docxEngine/v2SessionStore";
 import { fingerprintBlockNode, projectAgentEditableBlocksFromPmDoc } from "../services/edBlockOps";
-import { extractHeadlessBlockSnapshots } from "../services/edHeadlessPm";
+import { applyHeadlessBlockOps, applyHeadlessTableOps, extractHeadlessBlockSnapshots } from "../services/edHeadlessPm";
+import {
+  executeEditorUdeTransaction,
+  getEditorUdeState,
+  lintEditorDocx,
+  queryEditorDocxBlocks,
+} from "../services/edUdeBridge";
 
 /** 构造包含段落、表格与 1x1 PNG 图片的最小合法 OOXML .docx 二进制，用于端到端跨会话 ID 往返测试。 */
 async function buildMinimalRichDocxBytes(): Promise<Uint8Array> {
@@ -1440,5 +1446,93 @@ describe("UDE 端到端真实 OOXML .docx 往返自验证", () => {
     expect(parsed2.comments?.some((c) => c.text.includes("确认已精修"))).toBe(true);
 
     clearDocxV2Session(relPath);
+  });
+});
+
+describe("编辑器端 UDE 接入（edUdeBridge + edHeadlessPm 精确回滚与无头表格）", () => {
+  it("edUdeBridge 统一驱动无头会话事务、AST 查询与 15 规则 Linter", () => {
+    const relPath = "__ed_ude_bridge_test__.docx";
+    clearDocxV2Session(relPath);
+    setDocxV2BaseSession(relPath, new Uint8Array([1, 2]), {
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 1, blockId: "b_p_BR_H1" }, content: [{ type: "text", text: "引言" }] },
+        { type: "paragraph", attrs: { blockId: "b_p_BR_P1" }, content: [{ type: "text", text: "初稿内容。" }] },
+      ],
+    });
+
+    expect(getEditorUdeState(relPath)?.docRevision).toBe(1);
+    const res = executeEditorUdeTransaction(relPath, {
+      operations: [
+        { op: "span.replace", blockId: "b_p_BR_P1", selector: { mode: "quote", exact: "初稿" }, replacement: "定稿" },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    const hits = queryEditorDocxBlocks(relPath, { underHeadingBlockId: "b_p_BR_H1", nodeTypes: ["paragraph"] });
+    expect(hits).toHaveLength(1);
+    expect(hits[0].text).toBe("定稿内容。");
+    expect(lintEditorDocx(relPath)?.ok).toBe(true);
+    clearDocxV2Session(relPath);
+  });
+
+  it("edHeadlessPm delete_node 逆向回滚精确还原原位，且 applyHeadlessTableOps 零 DOM 正常执行", () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { blockId: "b_p_01" }, content: [{ type: "text", text: "第一段" }] },
+        { type: "paragraph", attrs: { blockId: "b_p_02" }, content: [{ type: "text", text: "第二段" }] },
+        { type: "paragraph", attrs: { blockId: "b_p_03" }, content: [{ type: "text", text: "第三段" }] },
+      ],
+    };
+    const payload = {
+      payloadVersion: 1 as const,
+      base: { sessionVersion: 1, contentHash: "hash_1" },
+      operations: [
+        {
+          op: "delete_node" as const,
+          blockId: "b_p_02",
+          fingerprint: "fp",
+          expectedNodeType: "paragraph",
+          beforeNode: doc.content![1] as Record<string, unknown>,
+          afterNode: null,
+        },
+      ],
+    };
+    const fwd = applyHeadlessBlockOps(doc, payload, "forward");
+    expect(fwd.ok).toBe(true);
+    if (!fwd.ok) return;
+    expect(fwd.nextDoc.content?.map((n) => n.attrs?.blockId)).toEqual(["b_p_01", "b_p_03"]);
+
+    const rev = applyHeadlessBlockOps(fwd.nextDoc, payload, "reverse");
+    expect(rev.ok).toBe(true);
+    if (!rev.ok) return;
+    // 精确插回原位（索引 1），不再错误追加到末尾！
+    expect(rev.nextDoc.content?.map((n) => n.attrs?.blockId)).toEqual(["b_p_01", "b_p_02", "b_p_03"]);
+
+    // 验证 applyHeadlessTableOps 可直接在无头 PM JSON 上跑通 table_ops 规划器
+    const tblDoc: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          attrs: { blockId: "b_x_t1", tableId: "b_tbl_t1" },
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableCell", attrs: { blockId: "b_x_c0" }, content: [{ type: "paragraph", attrs: { blockId: "b_p_c0" }, content: [{ type: "text", text: "原值" }] }] },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    // 传入不匹配指纹时应走真实 TableOps 校验而非报错崩溃
+    const badFp = applyHeadlessTableOps(tblDoc, {
+      tableId: "b_tbl_t1",
+      fingerprint: "stale_fp",
+      operations: [{ op: "insert_row", at: 1 }],
+    });
+    expect(badFp).toEqual({ ok: false, reason: "table_fingerprint_mismatch" });
   });
 });
